@@ -115,3 +115,13 @@ test("标签没闭合 / 不是 svg：拒，不抛异常", () => {
     assert.ok(out.reason.length > 0);
   }
 });
+
+test("根上补了 xmlns：不写的模型也照样能被当成 SVG（否则 XML 解析出来是没有 .style 的普通 Element）", () => {
+  const bare = prepareSvg('<svg viewBox="0 0 10 10"><rect x="1" y="1" width="5" height="5"/></svg>', "d9");
+  assert.equal(bare.ok, true);
+  assert.match(bare.markup, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 10 10">/);
+
+  // 模型自己写了一条也不许出现两条（白名单不放 xmlns 进来，我们那条永远只有一个）。
+  const says = prepareSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>', "d9");
+  assert.equal((says.markup.match(/xmlns=/g) ?? []).length, 1);
+});

@@ -44,7 +44,8 @@ export interface LearningSettings {
 
 export interface TopicDetail {
   meta: { slug: string; title: string; ask: string; path?: string; createdAt: number; updatedAt: number };
-  qa: { id: string; at: number; q: string }[];
+  /** 一条问答一个文件（`qa/<id>.json`）：`text` 是模型写的原文，块结构由页面自己解析。 */
+  qa: { id: string; at: number; q: string; text?: string; interrupted?: boolean; thread?: string }[];
 }
 
 /** 桥回的错误体：`{ ok:false, code, error }`。错误文案原样给页面，别自己编。 */

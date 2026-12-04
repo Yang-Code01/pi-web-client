@@ -76,3 +76,21 @@ test("补全补不到就回退到上一个逗号：宁可少一点，也不要�
   assert.equal(done.length, 1);
   assert.deepEqual(live, { t: "view", kind: "draw" });
 });
+
+test("正文里一个游离的左括号不吞掉后面的块（JSON 对象在 `{` 之后紧跟的一定是键名引号）", () => {
+  // 模型先写了一句带花括号的话，再开始吐块：`{这不是 JSON` 这种候选必须当场丢掉，
+  // 否则它的深度永远回不到 0，后面每一个块都会被当成它的内容。
+  const input = `好，先看这段 {这不是 JSON\n${text("第一块")}\n${text("第二块")}\n`;
+  const { done } = scanStream(input);
+  assert.deepEqual(
+    done.map((b) => b.md),
+    ["第一块", "第二块"],
+  );
+});
+
+test("漂亮的缩进（`{` 之后先换行）照样是一个块", () => {
+  const pretty = `{\n  "t": "text",\n  "md": "缩进写也对"\n}`;
+  const { done } = scanStream(`${pretty}\n`);
+  assert.equal(done.length, 1);
+  assert.equal(done[0].md, "缩进写也对");
+});

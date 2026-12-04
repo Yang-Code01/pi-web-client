@@ -1,0 +1,556 @@
+/**
+ * Probe: Learning 学习页（#866）—— 边收边画、坏行不炸、两张同名 id 的图不串、`steps` 翻页只切显隐、
+ * 停止保内容、模型按钮开的是主站那扇真窗。
+ *
+ * 桥是假的（`/api/learning/*` 全在内存里 + 一条自己控制的 NDJSON 流），只服务真构建产物：
+ * 不碰 pi、不花模型调用，也不会动这台机器上真的学习记录。
+ *
+ * Run: npm run build:web && PW_PATH=… node probes/learning-ask.mjs
+ */
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadPlaywright } from "../tools/playwright.mjs";
+import { freePort } from "./port.mjs";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DIST = process.env.LEARNING_DIST ? path.resolve(process.env.LEARNING_DIST) : path.join(REPO, "web/dist");
+const PORT = await freePort(Number(process.env.PI_WEB_PORT ?? 7946));
+const BASE = `http://127.0.0.1:${PORT}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let bad = 0;
+const ok = (cond, what) => {
+  console.log(`${cond ? "ok  " : "FAIL"} ${what}`);
+  if (!cond) bad += 1;
+};
+const until = async (fn, ms, what) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return true;
+    await sleep(60);
+  }
+  console.log(`     （超时：${what}）`);
+  return false;
+};
+
+const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
+const CWD = "F:/proj-02";
+const GROUP = { id: "f:/proj-02", name: "proj-02", key: CWD, manual: false };
+const SESSION = {
+  id: "s-2",
+  name: "学习页探针",
+  cwd: CWD,
+  ws: GROUP.id,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  preview: "",
+  locked: false,
+  owned: true,
+};
+const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { [GROUP.id]: GROUP.id } });
+const MODELS = [
+  { id: "glm-5.4", name: "GLM 5.4", provider: "wb2api", levels: ["low", "medium", "high"], contextWindow: 200000 },
+  { id: "kimi-k3", name: "Kimi K3", provider: "wb2api", levels: ["low", "high"], contextWindow: 128000 },
+];
+
+// ---------------------------------------------------------------- 假桥里的学习台
+
+const SLUG = "db-index";
+/** 历史里那条：上一轮被中断的回答（页面要把它画出来並标「中断了」）。 */
+const HISTORY = [
+  {
+    id: "qa-1",
+    at: Date.now() - 60000,
+    q: "索引为什么快",
+    text:
+      JSON.stringify({ t: "text", md: "因为它跳过了大部分行。" }) +
+      "\n" +
+      JSON.stringify({ t: "text", md: "就像查字典。" }) +
+      "\n",
+    interrupted: true,
+  },
+];
+
+const state = {
+  location: "workspace",
+  settings: { location: "workspace" },
+  /** `/ask` 的剧本：由用例一段段填。 */
+  plan: null,
+  /** 收到的提问体（断言「模型跟着设置走」用）。 */
+  asks: [],
+  /** 收到的设置 POST。 */
+  settingsPosts: [],
+};
+
+const meta = (title = "数据库索引为什么快") => ({
+  slug: SLUG,
+  title,
+  ask: "数据库索引为什么快",
+  createdAt: Date.now() - 60000,
+  updatedAt: Date.now(),
+});
+
+// ---------------------------------------------------------------- HTTP
+
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
+
+async function readJson(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+const ndjson = (res, frame) => res.write(`${JSON.stringify(frame)}\n`);
+
+/** `/ask`：按剧本一段段写，最后等用例放行再收尾（这样「边收边画」才量得到）。 */
+async function askRoute(req, res) {
+  const body = await readJson(req);
+  state.asks.push(body);
+  res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
+  res.flushHeaders?.();
+  const plan = state.plan;
+  if (!plan) {
+    ndjson(res, { done: true, text: "", interrupted: false });
+    return res.end();
+  }
+  const onClose = () => {
+    plan.closed = true;
+    plan.release?.();
+  };
+  res.on("close", onClose);
+  for (const step of plan.steps) {
+    if (res.writableEnded) break;
+    if (step.frame) ndjson(res, step.frame);
+    if (step.raw) res.write(step.raw);
+    await sleep(step.wait ?? 80);
+  }
+  await plan.gate;
+  ndjson(res, { done: true, text: plan.full, interrupted: false });
+  res.end();
+}
+
+async function learningApi(req, res, url, json) {
+  const method = req.method ?? "GET";
+  const pathname = url.pathname;
+  if (pathname === "/api/learning/settings") {
+    if (method === "GET") return json(200, { ok: true, settings: state.settings });
+    const body = await readJson(req);
+    state.settingsPosts.push(body);
+    state.settings = { ...state.settings, ...body };
+    return json(200, { ok: true, settings: state.settings });
+  }
+  if (pathname === "/api/learning/topics" && method === "GET") {
+    const row = {
+      slug: SLUG,
+      title: meta().title,
+      asks: meta().ask,
+      lastQuestion: "索引为什么快",
+      qaCount: 1,
+      updatedAt: Date.now(),
+    };
+    return json(200, { ok: true, location: "workspace", topics: [row], other: { location: "global", count: 0 } });
+  }
+  if (pathname === "/api/learning/topics" && method === "POST") {
+    const body = await readJson(req);
+    return json(200, { ok: true, topic: { slug: SLUG, title: String(body.title ?? "") } });
+  }
+  const ask = /^\/api\/learning\/topics\/([^/]+)\/ask$/.exec(pathname);
+  if (ask && method === "POST") return askRoute(req, res);
+  const one = /^\/api\/learning\/topics\/([^/]+)$/.exec(pathname);
+  if (one && method === "GET") return json(200, { ok: true, meta: meta(), qa: HISTORY });
+  if (pathname === "/api/learning/deleted") return json(200, { ok: true, items: [] });
+  return json(404, { ok: false, error: "no route" });
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "/", BASE);
+  const json = (code, body) => {
+    res.writeHead(code, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (url.pathname.startsWith("/api/learning")) {
+    void learningApi(req, res, url, json);
+    return;
+  }
+  if (url.pathname === "/healthz") return json(200, { ok: true });
+  if (url.pathname === "/api/me") return json(200, ME);
+  if (url.pathname === "/api/git") return json(200, { repo: null });
+  const clean = url.pathname === "/learning" || url.pathname === "/learning/" ? "/learning.html" : url.pathname;
+  const rel = clean === "/" ? "index.html" : clean.replace(/^\//, "");
+  const file = path.join(DIST, rel);
+  if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404).end("nope");
+    return;
+  }
+  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+});
+
+const { WebSocketServer } = await import(pathToFileURL(path.join(REPO, "bridge/node_modules/ws/wrapper.mjs")).href);
+const wss = new WebSocketServer({ noServer: true });
+const clients = new Set();
+const broadcast = (msg) => {
+  const raw = JSON.stringify(msg);
+  for (const ws of clients) ws.send(raw);
+};
+const uiPayload = () => ({ showExtButton: true, chrome: { learning: true }, labels: true });
+
+server.on("upgrade", (req, socket, head) => {
+  if (!(req.url ?? "").startsWith("/ws")) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    clients.add(ws);
+    ws.on("close", () => clients.delete(ws));
+    ws.on("message", (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (msg.type === "subscribe") {
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
+      }
+      if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
+      // 模型目录：主站那扇真的模型窗要靠它才能列出可选的模型。
+      if (msg.type === "models") ws.send(JSON.stringify({ type: "catalog", models: MODELS }));
+    });
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: [SESSION],
+        manage: { pin: [], order: [SESSION.id], archived: [] },
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+        ui: uiPayload(),
+      }),
+    );
+  });
+});
+await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
+
+// ---------------------------------------------------------------- 跑
+
+const { chromium } = await loadPlaywright();
+const browser = await chromium.launch();
+const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 900 } });
+// 字号钉在 100%：`#app` 挂着 `zoom`（这台机器默认 125%），在「zoom 子树 + iframe」里算鼠标落点会差一个倍率。
+await context.addInitScript(() => {
+  try {
+    const prefs = JSON.parse(localStorage.getItem("pi.prefs") ?? "null") ?? {};
+    localStorage.setItem("pi.prefs", JSON.stringify({ ...prefs, scale: 1 }));
+  } catch {
+    /* 隐私模式：本来就存不了 */
+  }
+});
+const page = await context.newPage();
+const errors = [];
+page.on("pageerror", (e) => {
+  errors.push(String(e));
+  console.log(`     [pageerror] ${e}`); // 排查用：异常往往就是某一段没画出来
+});
+page.on("requestfailed", (r) => console.log(`     [reqfail] ${r.url()} ${r.failure()?.errorText}`));
+page.on("console", (msg) => {
+  if (msg.type() === "error") console.log(`     [console] ${msg.text()}`);
+});
+await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+await page.waitForSelector(".topbar", { timeout: 15000 });
+await sleep(400);
+broadcast({ type: "ui", ui: uiPayload() });
+broadcast({ type: "catalog", models: MODELS });
+await sleep(300);
+// 先选一个会话：主站那扇模型窗要有「当前会话」才开得出来（`ModelSheet.open` 的 `currentId` 闸）。
+await page.locator(".session-card").first().click();
+await sleep(400);
+
+await page.click('.topbar [data-act="learning"]');
+await until(async () => (await page.locator(".learning-frame").count()) === 1, 5000, "弹窗起来");
+for (const f of page.frames()) {
+  if (!f.url().includes("/learning")) continue;
+  f.on("console", (m) => console.log(`     [iframe ${m.type()}] ${m.text()}`));
+  f.on("pageerror", (e) => console.log(`     [iframe pageerror] ${e}`));
+}
+const frame = page.frameLocator(".learning-frame");
+
+// 直接进学习页（列表页的行为归 `probes/learning-list.mjs` 管）。
+const inner = await (await page.locator(".learning-frame").elementHandle()).contentFrame();
+await inner.evaluate(() => {
+  location.hash = "#/t/db-index";
+});
+await until(async () => (await frame.locator("textarea.tp-input").count()) === 1, 8000, "学习页骨架");
+ok(
+  await until(
+    () =>
+      frame
+        .locator(".ln-title")
+        .first()
+        .textContent()
+        .then((t) => !!t && t.length > 0),
+    5000,
+    "标题",
+  ),
+  "学习页上有标题",
+);
+
+// ---------------------------------------------------------------- 历史问答
+
+ok(
+  await until(async () => (await frame.locator(".lp-text").count()) >= 2, 5000, "历史两条 text 块"),
+  "历史里那条被中断的回答画出了两个文本块",
+);
+ok((await frame.locator(".lp-flag", { hasText: "中断了" }).count()) === 1, "历史里标了「中断了」");
+const historyText = await frame.locator(".lp-text").first().innerText();
+ok(/跳过了大部分行/.test(historyText), `文本块显示的是正文（${historyText}）`);
+
+// ---------------------------------------------------------------- 边收边画
+
+const SVG_A =
+  '<svg viewBox="0 0 200 100"><defs><marker id="arrow"><path d="M0 0L6 3L0 6Z"/></marker></defs><text x="10" y="30">甲</text><path d="M10 50L100 50" marker-end="url(#arrow)"/></svg>';
+const SVG_B =
+  '<svg viewBox="0 0 200 100"><defs><marker id="arrow"><path d="M0 0L6 3L0 6Z"/></marker></defs><text x="10" y="30">乙</text><path d="M10 50L100 50" marker-end="url(#arrow)"/></svg>';
+const stepSvg = (n) => `<svg viewBox="0 0 120 60"><text x="6" y="20">第 ${n} 页</text></svg>`;
+
+const blocks = [
+  { t: "text", md: "先说一句：字典按拼音排。" },
+  { t: "view", kind: "draw", title: "两张同名 id 的图", alt: "两个箭头", svg: SVG_A },
+  "{这不是 JSON",
+  { t: "view", kind: "draw", title: "第二张", alt: "另一个箭头", svg: SVG_B },
+  {
+    t: "view",
+    kind: "steps",
+    title: "一步一步看",
+    alt: "三页",
+    steps: [
+      { say: "第一步", svg: stepSvg(1) },
+      { say: "第二步", svg: stepSvg(2) },
+      { say: "第三步", svg: stepSvg(3) },
+    ],
+  },
+  { t: "text", md: "收尾一句。" },
+];
+const full = blocks.map((b) => (typeof b === "string" ? b : JSON.stringify(b))).join("\n") + "\n";
+
+let openGateResolve = null;
+const gate = new Promise((r) => {
+  openGateResolve = r;
+});
+state.plan = {
+  steps: [
+    // ① 先给一个字块：这时候流还开着，页面上就该有字了。
+    { frame: { delta: JSON.stringify(blocks[0]) + "\n" }, wait: 260 },
+    // ② 第一张图 + 一行坏的 + 第二张图（同 id）。
+    { frame: { delta: `${JSON.stringify(blocks[1])}\n${blocks[2]}\n${JSON.stringify(blocks[3])}\n` }, wait: 260 },
+    // ③ steps 与收尾。
+    { frame: { delta: `${JSON.stringify(blocks[4])}\n${JSON.stringify(blocks[5])}\n` }, wait: 260 },
+  ],
+  gate,
+  full,
+};
+
+const input = frame.locator("textarea.tp-input");
+await input.fill("索引为什么快");
+await frame.locator(".tp-send").click();
+
+ok(
+  await until(async () => (await frame.locator(".lp-text").count()) >= 3, 4000, "第一条 delta 就到字"),
+  "还没答完，字先出现（边收边画）",
+);
+ok(
+  await until(async () => (await frame.locator(".lp-fig").count()) >= 2, 4000, "流没结束就先画出前两张图"),
+  "写完的图在流还没结束时就画出来了",
+);
+const statusText = await frame.locator(".tp-status").innerText();
+ok(/正在回答/.test(statusText), `还在回答时状态写着「正在回答」（${statusText}）`);
+ok((await frame.locator(".tp-send", { hasText: "停止" }).count()) === 1, "回答中按钮变成「停止」");
+
+// 坏行（`{这不是 JSON`）之后照样继续画：一共两张 draw + 一组 steps。
+ok(
+  await until(async () => (await frame.locator(".lp-fig").count()) === 3, 4000, "坏行后面的块还在"),
+  "夹了一行坏的 JSON，后面的图与步骤照样出来",
+);
+
+// 两张图都写了 `<marker id="arrow">`：命名空间化之后 id 必须各归各。
+const ids = await frame.locator(".lp-fig svg [id]").evaluateAll((els) => els.map((e) => e.id));
+ok(new Set(ids).size === ids.length, `两张同名 id 的图没串（${ids.join(", ")}）`);
+const refs = await frame
+  .locator(".lp-fig svg path[marker-end]")
+  .evaluateAll((els) => els.map((e) => e.getAttribute("marker-end")));
+ok(
+  refs.length >= 2 && refs.every((r) => /^url\(#d\d+-arrow\)$/.test(r ?? "")),
+  `箭头的引用改到了各自的命名空间（${refs.join(", ")}）`,
+);
+
+// ---------------------------------------------------------------- steps 翻页只切显隐
+
+const pages = frame.locator(".lp-page");
+ok((await pages.count()) === 3, "steps 三页都在 DOM 里（不是翻到才建）");
+const visiblePages = async () => await pages.evaluateAll((els) => els.filter((e) => !e.hidden).length);
+ok((await visiblePages()) === 1, "先只露一页");
+// 打个记号：翻页之后还在 = 没有重建节点。
+await pages.evaluateAll((els) => els.forEach((e) => (e.dataset.marked = "keep")));
+const firstSvgPath = await pages
+  .first()
+  .locator("svg")
+  .evaluate((el) => {
+    el.dataset.identity = "same";
+    return el.getAttribute("viewBox");
+  });
+await frame.locator(".lp-pager-btn", { hasText: "›" }).click();
+ok((await visiblePages()) === 1, "翻页之后还只有一页露着");
+ok((await pages.nth(1).evaluate((el) => !el.hidden)) === true, "翻到的是第二页");
+ok(
+  (await pages
+    .first()
+    .locator("svg")
+    .evaluate((el) => el.dataset.identity)) === "same" &&
+    (await pages.nth(2).evaluate((el) => el.dataset.marked)) === "keep",
+  "翻页只是切显隐：三个页面节点还是原来那几个（没有重建）",
+);
+ok(
+  /第 1 页/.test(await pages.first().locator("svg text").textContent()),
+  `第一页的图还是原来那张（viewBox ${firstSvgPath}）`,
+);
+
+// ---------------------------------------------------------------- 收尾：正文落到最后一块
+
+openGateResolve();
+await until(async () => (await frame.locator(".tp-send", { hasText: "发一句" }).count()) === 1, 5000, "答完按钮回来");
+ok((await frame.locator(".lp-text").last().innerText()).includes("收尾一句"), "答完之后最后一块也在");
+ok((await frame.locator(".lp-flag", { hasText: "中断了" }).count()) === 1, "没被打断的实现不会多出一个「中断了」");
+
+// ---------------------------------------------------------------- 模型按钮：主站那扇真窗
+
+const chipBefore = await frame.locator(".tp-chip").innerText();
+ok(chipBefore === "默认模型", `还没挑过时按钮写着「默认模型」（${chipBefore}）`);
+await frame.locator(".tp-chip").click();
+ok(
+  await until(async () => (await page.locator(".model-sheet").count()) === 1, 5000, "主站那扇模型窗"),
+  "点模型按钮，弹的是主站那扇真的模型窗",
+);
+ok((await page.locator(".learning-back").count()) === 1, "学习台窗还开着（模型窗压在它上面，不是替换它）");
+const iframeAlive = await page.locator(".learning-frame").evaluate((el) => Boolean(el.contentWindow));
+ok(iframeAlive, "iframe 还活着（面板槽被换掉的话它会被拆掉）");
+
+// 取消：什么都不改（底栏的「取消」要等草稿变了才出现，所以走标题栏那个「关闭」）。
+await page.locator(".model-sheet .st-head__actions button", { hasText: "关闭" }).click();
+ok(
+  await until(async () => (await page.locator(".model-sheet").count()) === 0, 4000, "模型窗关掉"),
+  "点「取消」把模型窗收起来",
+);
+await sleep(200);
+ok((await frame.locator(".tp-chip").innerText()) === "默认模型", "取消之后按钮保持原值");
+ok(state.settingsPosts.length === 0, "取消不写设置（一次都不许提交）");
+
+// 选一个：写进设置，后面每一句都带着它。
+await frame.locator(".tp-chip").click();
+await until(async () => (await page.locator(".model-sheet").count()) === 1, 5000, "模型窗再开");
+const row = page.locator(".model-sheet .pm-row", { hasText: "Kimi K3" });
+await until(async () => (await row.count()) === 1, 5000, "模型目录里那一行");
+await row.click();
+await page.locator(".model-sheet .pm-foot-actions button.primary").click();
+ok(await until(async () => state.settingsPosts.length === 1, 5000, "设置写进了桥"), "选完把模型写进了桥的设置");
+ok(state.settingsPosts[0].model === "wb2api/kimi-k3", `存的是 provider/id（${state.settingsPosts[0].model}）`);
+ok(
+  state.settingsPosts[0].thinking === "high",
+  `连思考档位一起存（${state.settingsPosts[0].thinking}＝这个模型的最高档，模型窗就是这么落的）`,
+);
+ok(
+  await until(async () => (await frame.locator(".tp-chip").innerText()) === "kimi-k3", 4000, "按钮换成新模型"),
+  "按钮就地换成新选的模型",
+);
+ok(await page.locator(".learning-back").evaluate((el) => el.contains(document.activeElement)), "关窗后焦点交回 iframe");
+
+// 下一句带着它。
+state.plan = { steps: [], gate: Promise.resolve(), full: JSON.stringify({ t: "text", md: "收到。" }) + "\n" };
+await frame.locator("textarea.tp-input").fill("用新模型再说一句");
+await frame.locator(".tp-send").click();
+ok(await until(async () => state.asks.length >= 2, 5000, "第二句发出去"), "换完模型能接着问");
+const lastAsk = state.asks[state.asks.length - 1];
+ok(lastAsk.model === "wb2api/kimi-k3", `后面的提问带着新模型（${lastAsk.model}）`);
+ok(lastAsk.thinking === "high", `也带着档位（${lastAsk.thinking}）`);
+
+// ---------------------------------------------------------------- 停止：内容留着，标中断
+
+let stopRelease = null;
+state.plan = {
+  steps: [{ frame: { delta: JSON.stringify({ t: "text", md: "说到一半就停。" }) + "\n" }, wait: 120 }],
+  gate: new Promise((r) => {
+    stopRelease = r;
+  }),
+  full: "",
+  release: () => stopRelease?.(),
+};
+await frame.locator("textarea.tp-input").fill("停一下试试");
+await frame.locator(".tp-send").click();
+ok(
+  await until(
+    async () => (await frame.locator(".lp-text", { hasText: "说到一半就停" }).count()) === 1,
+    5000,
+    "半句出现",
+  ),
+  "停止之前，已经说的那半句在页面上",
+);
+await frame.locator(".tp-send", { hasText: "停止" }).click();
+ok(
+  await until(async () => (await frame.locator(".lp-flag", { hasText: "中断了" }).count()) === 2, 5000, "标了中断"),
+  "点停止之后，那半句还在并标了「中断了」",
+);
+ok(
+  (await frame.locator(".lp-text", { hasText: "说到一半就停" }).count()) === 1,
+  "停下来不是把内容清掉（用户读的那句话还在）",
+);
+ok(
+  await until(async () => (await frame.locator(".tp-send", { hasText: "发一句" }).count()) === 1, 4000, "按钮回来"),
+  "停下来之后能接着问",
+);
+
+// ---------------------------------------------------------------- 收尾
+
+ok(errors.length === 0, `页面没有 JS 异常（${errors.join(" / ") || "无"}）`);
+await browser.close();
+wss.close();
+for (const ws of clients) ws.terminate();
+clients.clear();
+server.closeAllConnections?.();
+await Promise.race([new Promise((r) => server.close(r)), sleep(1500)]);
+console.log(bad ? `\n${bad} 项不通过` : "\n全部通过");
+process.exit(bad ? 1 : 0);

@@ -27,6 +27,18 @@ export type SvgResult =
 /** 单张图的上限（计划里定的数）：超了不画，显示源码折叠。 */
 const MAX_BYTES = 12 * 1024;
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/**
+ * 根上由我们写死这一条：**模型几乎都不写 `xmlns`**，而 `DOMParser` 用 `image/svg+xml` 解析一段
+ * 没写命名空间的 `<svg>` 时，得到的是**无命名空间的 `Element`** —— 没有 `.style`、浏览器也不把它
+ * 当图渲染（`mountSvg` 实测撞 `Cannot set properties of undefined (setting 'maxWidth')`）。
+ *
+ * 模型自己写的那条也进不了输出：`xmlns` 不在属性白名单里（白名单只认画图属性），所以这里永远
+ * 只有一条、且是我们这一条。
+ */
+const SVGNS = ` xmlns="${SVG_NS}"`;
+
 /** 整段丢掉（连内容一起）。 */
 const DROP = new Set(["script", "style", "image", "foreignobject"]);
 /** 只拆标签、留下里面的东西（链接元素包着的字是图上的一部分）。 */
@@ -274,7 +286,7 @@ function emitOpen(scan: Scan, tok: { name: string; rest: string; selfClosing: bo
     scan.seenRoot = true;
     scan.width = attrs.viewBox ? Number(attrs.viewBox.trim().split(/[\s,]+/)[2]) : null;
   }
-  scan.out += `<${ELEM_CANON[tok.name] ?? tok.name}${attrs.text}${tok.selfClosing ? "/>" : ">"}`;
+  scan.out += `<${ELEM_CANON[tok.name] ?? tok.name}${isRoot ? SVGNS : ""}${attrs.text}${tok.selfClosing ? "/>" : ">"}`;
   if (!tok.selfClosing) scan.stack.push(tok.name);
   return null;
 }
@@ -352,20 +364,36 @@ export function prepareSvg(source: string, ns: string): SvgResult {
 /**
  * 把清干净的 markup 挂进一个 SVG 节点。浏览器侧的最后一步：走 `DOMParser`，不拼 `innerHTML`。
  *
- * 进来的串已经过 `prepareSvg`；这里再解析一次是为了拿到真节点（`<text>` 之类也要能进 DOM），
- * 解析失败就当没有 —— 页面降级成「这张图没画出来」，不要抛给调用方。
+ * 进来的串已经过 `prepareSvg`（根上有 xmlns）；这里再解析一次是为了拿到真节点（`<text>` 之类也要能进
+ * DOM），解析失败就当没有 —— 页面降级成「这张图没画出来」，不要抛给调用方。
  */
 export function mountSvg(markup: string): SVGSVGElement | null {
   const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
   if (doc.documentElement?.nodeName.toLowerCase() !== "svg") return null;
   if (doc.querySelector("parsererror")) return null;
-  const node = doc.documentElement;
-  // SAFETY: 上一行已经确认 nodeName 是 svg，且文档以 image/svg+xml 解析 —— 运行时的根元素必然是
-  // SVGSVGElement；TS 只看到 Element，所以这里的转换不改变任何行为。
-  const svg = document.importNode(node, true) as unknown as SVGSVGElement;
+  const svg = adoptSvg(document.importNode(doc.documentElement, true)) ?? fromHtml(markup);
+  if (!svg) return null;
   // 宽度交给 CSS 夹，图自己一律铺满这一格（`width` / `height` 在 prepareSvg 里已经去掉了）。
   svg.style.maxWidth = "100%";
   svg.style.height = "auto";
   svg.dataset.fixed = "1";
   return svg;
+}
+
+/** 根元素是不是真的在 SVG 命名空间里；是就交回类型。 */
+function adoptSvg(node: Element): SVGSVGElement | null {
+  // SAFETY: 同一个节点名在 HTML / XML 里可以属于任意命名空间（`<foo:svg>`）——只有 namespaceURI
+  // 对得上才真的是 SVG 根元素；对得上时运行时的构造器就是 SVGSVGElement，TS 只看到 Element。
+  return node.namespaceURI === SVG_NS ? (node as unknown as SVGSVGElement) : null;
+}
+
+/**
+ * 兵分两路时的那一路：用 HTML 解析器再走一遍。
+ *
+ * 没有 `xmlns` 的 `<svg>` 在 XML 文档里只是个普通 `Element`（没有 `.style`、不会被当图画）。
+ * HTML 解析器会给它带上 SVG 命名空间。markup 已经过白名单，这一步不是安全边界。
+ */
+function fromHtml(markup: string): SVGSVGElement | null {
+  const doc = new DOMParser().parseFromString(markup, "text/html");
+  return adoptSvg(doc.body.firstElementChild ?? doc.body);
 }

@@ -23,6 +23,8 @@ bootTheme();
 const root = document.getElementById("learning-root");
 let ws = NO_WORKSPACE;
 let ready = false;
+/** 上一页留下的监听与在途请求（学习页要摘掉 `message` 监听与正在跑的那一句）。 */
+let dispose: (() => void) | null = null;
 
 function isLocation(value: string): value is LearningLocation {
   return value === "workspace" || value === "global";
@@ -30,6 +32,8 @@ function isLocation(value: string): value is LearningLocation {
 
 function route(): void {
   if (!root) return;
+  dispose?.();
+  dispose = null;
   if (!ready) {
     root.replaceChildren(el("p", "ln-muted", tr("正在打开…")));
     return;
@@ -38,7 +42,7 @@ function route(): void {
   const readOnlyTopic = /^#\/ro\/([^/]+)\/(.+)$/.exec(hash);
   if (readOnlyTopic && isLocation(readOnlyTopic[1])) {
     const from = readOnlyTopic[1];
-    mountTopic(root, decodeURIComponent(readOnlyTopic[2]), {
+    dispose = mountTopic(root, decodeURIComponent(readOnlyTopic[2]), {
       ws: () => ws,
       back: () => {
         location.hash = `#/o/${from}`;
@@ -49,7 +53,7 @@ function route(): void {
   }
   const topic = /^#\/t\/(.+)$/.exec(hash);
   if (topic) {
-    mountTopic(root, decodeURIComponent(topic[1]), {
+    dispose = mountTopic(root, decodeURIComponent(topic[1]), {
       ws: () => ws,
       back: () => {
         location.hash = "#/";
