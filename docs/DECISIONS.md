@@ -10722,6 +10722,8 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`web/tests/dialog-geom-browser.mjs` 新加位置段落（假窗带 `.sheet-head`）：拖顶栏的位移=鼠标位移、落盘 `l`/`t`、重开还原、拉大小不清 `l`/`t`、双击顶栏清干净、Alt+→ 挪 16 再回车复原、`edge:"left"` 抽屉顶栏拖不动、窄屏不装、视口变小只夹显示而存储值不变、`width:auto` 的窗拖完不窄、顶栏按钮上的 Enter 照旧点击且不清位置、拖动中面板有阴影、淡入只在打开铺位置那一下（第一下拖动不重播）；原有 63 条断言（尺寸 / 抓手 / 键盘 / 收纳 / 让位）一条不动。
 
+**追补（2026-12-06，用户报「内网通选文件浮层点 × 关不掉」）**：`pressIsControl` / `onControl` 原来只认 `target instanceof HTMLElement`，而按钮里那颗手绘图标是 SVG —— 按在笔画上 `ev.target` 是 `<path>`（`SVGElement`），于是被当成「不是控件」，这一下走拖动分支：`preventDefault()` 把随后的 click 一起吃掉（连 `setPointerCapture` 都不必），双击还会顺手把窗的位置复原。同一根因也压在表格浮窗 / 幻灯片的 `.sd-close` 上。修法：两处判据换成 `Element`（`closest` 本来就只在 Element 上）。`dialog-geom-browser.mjs` 补 18l / 18m：往顶栏里塞一颗带 SVG 的按钮，真鼠标点图标要触发按钮自己的 click、`pointerdown.defaultPrevented` 必须为 false，双击图标不重置位置（改前实测 3 条红，改后全绿）；`probes/peer-picker-preview.mjs` 与内网通选文件浮层的真鼠标点 × 复现（改前 `clicks:[]` / `prevented:true`，改后 `clicks:['btn']`）一起验。
+
 ## D537 热部署不再写死任何代理端口：候选只剩「用户真的配过的东西」（用户 2026-12-05「写死的代理不具备所有用户都能用的情况，删除」）
 
 **问题。** 热部署的代理候选链尾部一直挂着一个写死的端口（`http://127.0.0.1:18791`，D272 留下的「历史默认端口」），`.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 也把 `BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791"` 当回退。这两处只对写代码那台机器成立：别的用户机器上 18791 多半没在听，而 `BILLION_CONTEXT_PROXY` 是模型网关的占位主机名（`http://billion-context.inline`），根本不是 HTTP 出口代理 —— 拿去连只是白等满 90s（`bridge/src/netroute.ts` 早已因此把它排除在候选外）。D376 已经加了 pi 设置与系统代理两段，写死的兜底就只是在「谁都没配」时多拖两段超时，换不来任何成功。

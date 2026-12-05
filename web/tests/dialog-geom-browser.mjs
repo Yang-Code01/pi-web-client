@@ -1126,6 +1126,55 @@ try {
   ok(await page.evaluate(() => !!window.__headClicked), "顶栏按钮上的 Enter 照旧触发点击");
   ok((await stored("settings"))?.l === lBefore, "顶栏按钮上的 Enter 不清位置");
 
+  // 18l. 顶栏按钮里的 SVG 图标：按在笔画上也是「这个按钮的」
+  // 用户 2026-12-06：内网通选文件浮层的 × 点下去关不掉。按钮里那颗图标是手绘 SVG，按在笔画上
+  // `ev.target` 是 `<path>`（SVGElement）—— 早先 `pressIsControl` / `onControl` 只认 HTMLElement，
+  // 这一下于是走了拖动分支：`preventDefault()` 把随后的 click 一起吃掉，双击还会顺手复原位置。
+  const addIconButton = () =>
+    page.evaluate(() => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>';
+      window.__iconClicks = 0;
+      btn.addEventListener("click", () => {
+        window.__iconClicks = (window.__iconClicks ?? 0) + 1;
+      });
+      btn.addEventListener("pointerdown", (ev) => {
+        // 整轮冒泡跑完（顶栏那一手也跑过）之后再看这一下被怎么处理了。`queueMicrotask` 不行：
+        // 微任务在每个监听回调之间就排空了，那时顶栏的监听还没跑。
+        setTimeout(() => {
+          window.__iconDown = { prevented: ev.defaultPrevented };
+        }, 0);
+      });
+      document.querySelector(".win-head-drag").append(btn);
+    });
+  const iconCenter = async () => {
+    const box = await page.locator(".win-head-drag button svg").boundingBox();
+    assert.ok(box, "顶栏里没挂上带 SVG 图标的按钮");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  await addIconButton();
+  let iconPt = await iconCenter();
+  await page.mouse.click(iconPt.x, iconPt.y);
+  ok(await page.evaluate(() => window.__iconClicks === 1), "顶栏按钮里的 SVG 图标：点一下触发按钮自己的 click");
+  await page.waitForTimeout(50);
+  const iconDown = await page.evaluate(() => window.__iconDown);
+  ok(iconDown?.prevented === false, `按在 SVG 图标上不吞掉这一下（${JSON.stringify(iconDown)}）`);
+
+  // 18m. 图标上双击：复原位置是顶栏空白处的事，按钮里的图标不该触发
+  await clear();
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { l: 120, t: 90 } })));
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  await addIconButton();
+  iconPt = await iconCenter();
+  await page.mouse.dblclick(iconPt.x, iconPt.y);
+  const keptPos = await stored("settings");
+  ok(keptPos?.l === 120 && keptPos?.t === 90, `图标上双击不重置窗口位置（${JSON.stringify(keptPos)}）`);
+
   // 18k. 拖动中阴影抬到 --mac-shadow-window（不然贴边的窗抓起来连影子都没有）
   // 真身里的 token 在 mac-base.css，这段测只验「拖动中有没有那条规则」，所以自己先给个可见的值。
   await page.addStyleTag({ content: ":root { --mac-shadow-window: 0 0 12px rgb(0 0 0 / 0.35); }" });
