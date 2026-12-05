@@ -209,16 +209,57 @@
   line-height: 1.6;
 }
 
+/* 三格：按钮 / 圆点 / 按钮。圆点居中，按钮多宽都不把它挤歪。 */
 .lp-pager {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 8px;
-  justify-content: flex-end;
+  margin-top: 2px;
 }
 
 .lp-pager-btn {
-  padding: 2px 8px;
+  padding: 3px 10px;
   line-height: 1.4;
+}
+
+.lp-pager-btn[data-act="prev"] {
+  justify-self: start;
+}
+
+.lp-pager-btn[data-act="next"] {
+  justify-self: end;
+}
+
+.lp-pager-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 8px;
+}
+
+.lp-pager-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--line-strong);
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    transform var(--dur-1) var(--mac-ease);
+}
+
+.lp-pager-dot:hover {
+  background: var(--dim);
+}
+
+/* 当前这一页：实心强调色。放大不位移（圆点没有落点可挪，只长一点点）。 */
+.lp-pager-dot.on {
+  background: var(--accent);
+  transform: scale(1.15);
 }
 
 .lp-pager-at {
@@ -380,35 +421,84 @@
   color: var(--accent);
 }
 
-/* 选中一段之后冒出来的入口：跟主站那颗「问一下」同一个形状（D416），fixed 在选区下方。 */
+/*
+ * 选中一段之后冒出来的入口（#868）：一张小卡，不是一颗胶囊。
+ *
+ * 形状按用户给的稿子：上面一行是「选中的那段」（短就原样、长就截断），下面一个输入框
+ * 「想问这段什么？」，右下角「取消」。回车就带着这段选文开一张追问卡片并当场发出去。
+ * fixed 在选区最后一行下方（跟主站那颗「问一下」同一个摆法，D416）。
+ */
 .lp-pick {
   position: fixed;
   z-index: 20;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 300px;
+  padding: 10px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--panel);
   box-shadow: var(--mac-shadow-menu);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--dur-1) var(--mac-ease),
-    border-color var(--dur-1) var(--mac-ease);
-}
-
-.lp-pick:hover {
-  background: var(--panel-2);
-  border-color: var(--accent);
+  font-size: 13px;
+  transition: border-color var(--dur-1) var(--mac-ease);
 }
 
 /* `hidden` 在这一页是真开关：上面那条 `display: flex` 比 UA 的 `display: none` 更具体。 */
 .lp-pick[hidden] {
+  display: none;
+}
+
+.lp-pick-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 选中的那段：左边一根强调色引用条，长选文截断（全文在 title 里）。 */
+.lp-pick-tag {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 8px;
+  border-left: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-pick-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.lp-pick-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.lp-pick-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.lp-pick-foot[hidden],
+.lp-pick-input[hidden] {
   display: none;
 }
 
@@ -965,12 +1055,7 @@
   text-align: center;
 }
 
-/* 选中之后那颗胶囊现在是两个动作（标黄 / 追问）：容器不再自己是一颗按钮。 */
-.lp-pick {
-  gap: 2px;
-  padding: 3px;
-}
-
+/* 卡片里的那几颗小按钮（标黄 / 取消）：一颗胶囊，不是一整个可点的容器。 */
 .lp-pick-btn {
   padding: 3px 8px;
   border: 0;
@@ -988,7 +1073,7 @@
   background: var(--panel-2);
 }
 
-/* 问题里只能标黄：那颗「追问」收起来时不占位。 */
+/* 问题里只能标黄：输入框与底栏一起收起来，不占位。 */
 .lp-pick-btn[hidden] {
   display: none;
 }

@@ -35,6 +35,8 @@ export interface ChainCardOpts {
   onChanged: () => void;
   /** 删掉自己之后（整页里被删的可能正是当前这一层）。 */
   onDeleted: () => void;
+  /** 建卡时就带着的问题：从选文入口打的那句，卡一出现就发出去（没给就只是摆一张空卡）。 */
+  first?: string;
 }
 
 /** 卡片里用得上的那几个节点（几个小函数之间传这一把，免得一路带七个参数）。 */
@@ -174,6 +176,11 @@ function cardFoot(opts: ChainCardOpts, card: HTMLElement, body: HTMLElement): HT
     ev.preventDefault();
     if (!running) go();
   };
+  // 从选文入口来的那句：卡片一出现就发出去，用户不用再把它抄一遍进卡片。
+  if (opts.first) {
+    input.value = opts.first;
+    go();
+  }
   return foot;
 }
 

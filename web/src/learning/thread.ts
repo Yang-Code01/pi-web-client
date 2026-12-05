@@ -56,7 +56,7 @@ export class ThreadBody {
     this.host = host;
     this.chip = new PickChip({
       scope: () => this.node,
-      onPick: (pick) => this.compose(pick),
+      onPick: (pick, question) => this.compose(pick, question),
       onMark: (pick) => host.onMark(pick.qa, pick.where, { start: pick.start, end: pick.end, text: pick.text }),
     });
     this.chip.start();
@@ -193,7 +193,7 @@ export class ThreadBody {
    *
    * `all` 要是**这一份详情里的全部问答**，不是这一页过滤后的那些 —— 链的问答不在这一页的线程里。
    */
-  private card(chain: ChainRow, all: QaRow[]): HTMLElement {
+  private card(chain: ChainRow, all: QaRow[], first = ""): HTMLElement {
     const host = this.host;
     return chainCard({
       ws: host.ws,
@@ -208,6 +208,7 @@ export class ThreadBody {
       onExpand: host.onExpand,
       onChanged: host.onChanged,
       onDeleted: () => host.onDeleted(chain.id),
+      first,
     });
   }
 
@@ -225,8 +226,12 @@ export class ThreadBody {
     card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }
 
-  /** 选中一段 → 当场摆一张空卡片（还没落盘：第一轮答完才是一条真的链）。 */
-  private compose(pick: Pick): void {
+  /**
+   * 选中一段 + 在入口里打的那句 → 当场摆一张卡片，并把问题发出去（还没落盘：第一轮答完才是一条真的链）。
+   *
+   * `question` 为空是「用它追问」那条路：只摆空卡片、把光标放进去，问什么由用户在卡里打。
+   */
+  private compose(pick: Pick, question = ""): void {
     const id = newChainId();
     const chain: ChainRow = {
       id,
@@ -236,13 +241,13 @@ export class ThreadBody {
       qaCount: 0,
       lastQuestion: "",
     };
-    const card = this.card(chain, []);
+    const card = this.card(chain, [], question);
     const span = { id: chain.id, start: pick.start, end: pick.end, ids: [chain.id] };
     const block = blockAfter(pick.root, span);
     if (block) block.after(card);
     else pick.root.append(card);
     card.scrollIntoView({ block: "nearest" });
-    card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    if (!question) card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }
 }
 

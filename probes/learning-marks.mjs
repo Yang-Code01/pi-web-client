@@ -465,7 +465,7 @@ ok(
 const picked = await selectIn('[data-qa="m1"]', "就像查字典", "不用从头翻");
 ok(!!picked, `选中了一段（${picked?.text ?? ""}）`);
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "胶囊");
-ok((await frame.locator('.lp-pick-btn[data-act="ask"]').isVisible()) === true, "回答里两个动作都在（标黄 / 追问）");
+ok((await frame.locator(".lp-pick-input").isVisible()) === true, "回答里两个动作都在（标黄 / 就这段问一句）");
 await frame.locator('.lp-pick-btn[data-act="mark"]').click();
 ok(
   await until(
@@ -490,7 +490,7 @@ ok(
 const asked = await selectIn('[data-q="m1"]', "为什么快", "为什么快");
 ok(!!asked, "问题里也能选中");
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "胶囊");
-ok((await frame.locator('.lp-pick-btn[data-act="ask"]').isVisible()) === false, "问题里只给「标黄」，不给「追问」");
+ok((await frame.locator(".lp-pick-input").isVisible()) === false, "问题里只给「标黄」，不给输入框");
 await frame.locator('.lp-pick-btn[data-act="mark"]').click();
 ok(
   await until(

@@ -302,29 +302,50 @@ function keysOn(fig: HTMLElement, bar: ReturnType<typeof pager>): void {
   });
 }
 
-/** 翻页器：`‹ 2 / 5 ›`。它只管页码，切什么由 `apply` 决定（两套模式共用）。 */
+/**
+ * 翻页器：「上一步 · ● ○ ○ · 下一步」。它只管页码，切什么由 `apply` 决定（两套模式共用）。
+ *
+ * 圆点同时也是按钮（点第几颗就翻到第几页）：一页一颗，页数多了它自己会挤，所以超过 12 页
+ * 就只留页码——那种长度本来也不该逐页翻。
+ */
 function pager(count: number, apply: (at: number) => void) {
   const bar = el("div", "lp-pager");
-  const prev = el("button", "lp-pager-btn", "‹");
-  const next = el("button", "lp-pager-btn", "›");
-  for (const btn of [prev, next]) {
-    btn.type = "button";
-    btn.classList.add("ln-btn");
+  const prev = el("button", "ln-btn lp-pager-btn", tr("上一步"));
+  const next = el("button", "ln-btn lp-pager-btn", tr("下一步"));
+  prev.type = "button";
+  next.type = "button";
+  prev.dataset.act = "prev";
+  next.dataset.act = "next";
+  const dots = el("span", "lp-pager-dots");
+  const marks: HTMLButtonElement[] = [];
+  if (count <= 12) {
+    for (let i = 0; i < count; i += 1) {
+      const dot = el("button", "lp-pager-dot");
+      dot.type = "button";
+      dot.dataset.act = "dot";
+      dot.dataset.at = String(i);
+      dot.setAttribute("aria-label", tr("第 {i} 页", { i: i + 1 }));
+      dot.title = tr("第 {i} 页", { i: i + 1 });
+      dot.onclick = () => to(i);
+      dots.append(dot);
+      marks.push(dot);
+    }
+  } else {
+    dots.append(el("span", "lp-pager-at"));
   }
-  const at = el("span", "lp-pager-at");
+  const at = dots.querySelector<HTMLElement>(".lp-pager-at");
   let current = 0;
   const to = (i: number): void => {
     current = Math.max(0, Math.min(count - 1, i));
     apply(current);
-    at.textContent = tr("{i} / {n}", { i: current + 1, n: count });
+    if (at) at.textContent = tr("{i} / {n}", { i: current + 1, n: count });
+    for (let k = 0; k < marks.length; k += 1) marks[k]?.classList.toggle("on", k === current);
     prev.disabled = current === 0;
     next.disabled = current === count - 1;
   };
   prev.onclick = () => to(current - 1);
   next.onclick = () => to(current + 1);
-  prev.title = tr("上一页");
-  next.title = tr("下一页");
-  bar.append(prev, at, next);
+  bar.append(prev, dots, next);
   to(0);
   return { node: bar, to, next: () => to(current + 1), prev: () => to(current - 1), count: () => count };
 }

@@ -454,11 +454,12 @@ ok(
 const pickedText = String(picked?.text ?? "");
 ok(pickedText.includes("大部分行") && pickedText.includes("不用从头翻"), `选中的是跨段落那一整段（${pickedText}）`);
 
-// 点它：先看「点击不丢选区」——mousedown 被拦下，选区还在（入口拿到的就是这段文字）。
-await frame.locator('.lp-pick-btn[data-act="ask"]').click();
+// 在入口里打一句回车：先看「点击不丢选区」——mousedown 被拦下，选中的还是那段文字。
+await frame.locator(".lp-pick-input").fill("为什么说「跳过」？");
+await frame.locator(".lp-pick-input").press("Enter");
 ok(
   await until(async () => (await frame.locator(".lp-card").count()) === 1, 3000, "卡片冒出来"),
-  "点入口当场在旁边摆出一张卡片",
+  "回车当场在旁边摆出一张卡片",
 );
 const quote = await frame.locator(".lp-card-quote").first().innerText();
 ok(pickedText.startsWith("大部分行") && quote.length > 4, `卡片顶上引的是选中的那段（${quote}）`);
@@ -466,8 +467,6 @@ ok((await frame.locator(".lp-pick").isVisible()) === false, "点完之后入口�
 
 // ---------------------------------------------------------------- 卡片里问：短回答 + 对齐那段
 
-await frame.locator(".lp-card textarea").fill("为什么说「跳过」？");
-await frame.locator(".lp-card textarea").press("Enter");
 ok(
   await until(async () => (await frame.locator(".lp-card .lp-text").count()) >= 1, 5000, "卡片里的回答"),
   "卡片里长出了回答",
@@ -545,9 +544,8 @@ ok(/只扫那一小段/.test(fullText), `整页里的回答是完整那条（${f
 const nested = await selectText(chainQaId, "只扫那一小段", "只扫那一小段");
 ok(!!nested, "整页里也能选中一段");
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "整页里的追问入口");
-await frame.locator('.lp-pick-btn[data-act="ask"]').click();
-await frame.locator(".lp-card textarea").fill("那一段有多大？");
-await frame.locator(".lp-card textarea").press("Enter");
+await frame.locator(".lp-pick-input").fill("那一段有多大？");
+await frame.locator(".lp-pick-input").press("Enter");
 ok(
   await until(
     async () => state.asks.filter((body) => (body.thread ?? "main") !== "main").length >= 2,

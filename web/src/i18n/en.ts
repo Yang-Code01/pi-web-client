@@ -1684,8 +1684,9 @@ export const en: Dict = {
   回到现在用的这份: "Back to the copy in use",
   "读不出这一份：{why}": "Could not read this topic: {why}",
   // ---- Learning 学习页（#866）：问答、翻页、模型按钮
-  上一页: "Previous page",
-  下一页: "Next page",
+  上一步: "Back",
+  下一步: "Next",
+  "第 {i} 页": "Page {i}",
   中断了: "Interrupted",
   停下来了: "Stopped",
   发一句: "Send",
@@ -1715,9 +1716,8 @@ export const en: Dict = {
   "（没写路径）": "(no path given)",
   // ---- Learning 追问链（#868）：选中一段接着问、卡片、展开成整页、级联删
   追问: "Follow-up",
-  追问这段: "Ask about this",
-  "把选中的这段单独问一轮，回答落在旁边一张卡片里":
-    "Ask this selection one short round; the answer lands in the card beside it",
+  就这一段问一句: "Ask about this passage",
+  "想问这段什么？": "What would you like to ask about this?",
   追问这一段: "Ask about this passage",
   "这一段哪里不明白？": "What is unclear in this passage?",
   问: "Ask",

@@ -653,7 +653,7 @@ const firstSvgPath = await pages
     el.dataset.identity = "same";
     return el.getAttribute("viewBox");
   });
-await frame.locator(".lp-pager-btn", { hasText: "›" }).click();
+await frame.locator('.lp-pager-btn[data-act="next"]').click();
 ok((await visiblePages()) === 1, "翻页之后还只有一页露着");
 ok((await pages.nth(1).evaluate((el) => !el.hidden)) === true, "翻到的是第二页");
 ok(
@@ -845,7 +845,7 @@ ok((await frame.locator(".lp-text", { hasText: "先有一个桶" }).count()) ===
 await inside("svg [data-step='1']").evaluate((el) => {
   el.dataset.marked = "keep";
 });
-await inside(".lp-pager").locator("button").nth(1).click(); // [0] 是「‹」
+await inside('.lp-pager-btn[data-act="next"]').click();
 ok((await inside("[data-step='1'].lp-old").count()) === 1, "翻到第二页：刚才那处淡下去了");
 ok((await inside("[data-step='2'].lp-new").count()) === 1, "翻到第二页：这一处被点出来");
 ok(
