@@ -586,6 +586,18 @@ export class LearningStore {
     return { path: `files/${segments.slice(1).join("/")}`, text: fs.readFileSync(file, "utf8") };
   }
 
+  /**
+   * 这个学习台的 `files/` 目录（绝对路径，顺手建出来）：模型只许往这里写（#893）。
+   *
+   * 与 `readFile` 用同一个 `topicDir`：读的那一侧只认 `files/` 前缀、写的那一侧也只放这个目录，
+   * 两边是同一份事实（扩展里的判定在 `bridge/ext/learning-guard.ts`）。
+   */
+  filesDir(input: { wsKey: string; slug: string; location?: LearningLocation }): string {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    return ensureDir(path.join(this.topicDir(location, wsKey, slugOf(input.slug)), "files"));
+  }
+
   // ------------------------------------------------------------ 追问链（#868）
 
   /**

@@ -57,6 +57,8 @@ function makePool(opts = {}) {
     logDir: "/state/logs",
     idleMs: opts.idleMs ?? 60 * 60 * 1000,
     now: opts.now,
+    ...(opts.filesDirOf ? { filesDirOf: opts.filesDirOf } : {}),
+    ...(opts.guardPath ? { guardPath: opts.guardPath } : {}),
     spawn: (options) => {
       spawns.push(options);
       const child = fakeChild();
@@ -271,6 +273,34 @@ test("每一条链都带 `--session-id`：闲置释放后重新拉起时上下�
   assert.ok(spawns[0].args.includes("--session-id"), JSON.stringify(spawns[0].args));
   assert.equal(spawns[0].args[spawns[0].args.indexOf("--session-id") + 1], "chain");
   assert.ok(spawns[0].args.includes("--session-dir"));
+  spawned[0].emit("event", { type: "agent_settled" });
+  await running;
+});
+
+test("工具面与写入线（#893）：只声明五个工具、只加载写入线扩展、cwd 落在学习台目录", async () => {
+  const files = path.join("/state/learning/topics/topic-1", "files");
+  const { agent, spawned, spawns } = makePool({ filesDirOf: () => files, guardPath: "/state/ext/learning-guard.ts" });
+  const running = agent.ask(KEY, { text: "讲讲索引" });
+  await Promise.resolve();
+
+  const at = (flag) => spawns[0].args[spawns[0].args.indexOf(flag) + 1];
+  assert.equal(at("--tools"), "read,grep,find,ls,write", "工具面就是这五个（不给 bash / codemode）");
+  assert.ok(spawns[0].args.includes("--no-extensions"), "别把网页会话那些扩展带进学习台");
+  assert.equal(at("--extension"), "/state/ext/learning-guard.ts", "写入线扩展要在 -e 里");
+  assert.equal(spawns[0].cwd, path.dirname(files), "cwd 是这个学习台自己的目录（相对路径就落在这儿）");
+  assert.equal(spawns[0].env?.PI_LEARNING_FILES, files, "扩展靠这个环境变量知道唯一可写根");
+
+  spawned[0].emit("event", { type: "agent_settled" });
+  await running;
+});
+
+test("没给 filesDirOf（老用法）时不硬塞 cwd 与工具面：行为与 #893 之前一样", async () => {
+  const { agent, spawned, spawns } = makePool();
+  const running = agent.ask(KEY, { text: "讲讲索引" });
+  await Promise.resolve();
+  // 工具面与扩展仍然收紧（这是会话本身的性质，不取决于谁知道 files/ 在哪）。
+  assert.ok(spawns[0].args.includes("--tools"));
+  assert.equal(spawns[0].env?.PI_LEARNING_FILES, undefined);
   spawned[0].emit("event", { type: "agent_settled" });
   await running;
 });

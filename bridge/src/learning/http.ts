@@ -356,7 +356,7 @@ async function metaRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
  */
 async function stopRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
   const body = await bodyOf(ctx);
-  const agent = ctx.agent ?? defaultAgent();
+  const agent = ctx.agent ?? defaultAgent(ctx.store);
   agent.stop({ wsKey: text(body.ws), slug, thread: text(body.thread) || "main" });
   return reply(ctx, { stopped: true });
 }
@@ -374,7 +374,7 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
   if (!question) throw new LearningError("bad-input", "先写一句想问的");
   // 发给模型的可能与「显示的那一句」不同：页面会把底稿与格式说明拼在 `prompt` 里，而历史要存短的那句。
   const prompt = text(body.prompt).trim() || question;
-  const agent = ctx.agent ?? defaultAgent();
+  const agent = ctx.agent ?? defaultAgent(ctx.store);
   const thread = threadIn(body);
   const key = { wsKey, slug, thread };
   // 先确认真有这一份：别往不存在的学习台目录里写问答。
@@ -475,13 +475,17 @@ function saveQa(
 /**
  * 真的会话池：第一次提问时才建（在这之前一个 pi 子进程都没有，这正是「不开就没痕迹」）。
  * 闲置释放归池子自己管；桥退出时子进程跟着父进程走，不需要额外收尾。
+ *
+ * #893：池子要知道「这个学习台的 files/ 在哪儿」—— 子进程的 cwd 是它上一级，写入线扩展也拿它
+ * 当唯一可写根。位置只有 store 知道（工作区 / 全局两种根），所以这里把 store 递进去。
  */
 let realAgent: LearningAskHost | null = null;
-function defaultAgent(): LearningAskHost {
+function defaultAgent(store: LearningStore): LearningAskHost {
   realAgent ??= new LearningAgent({
     cli: resolvePi().cli,
     sessionsRoot: statePath("learning", "sessions"),
     logDir: statePath("logs"),
+    filesDirOf: (key) => store.filesDir({ wsKey: key.wsKey, slug: key.slug }),
   });
   return realAgent;
 }

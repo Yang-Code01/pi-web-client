@@ -9,11 +9,14 @@
  *
  * 子进程是注入的（`spawn`）：测试拿假的顶上，不用真 pi、不花模型调用；真身是 `RpcChild`。
  *
- * 未定：pi 侧的「只读工作区 + 只写学习目录」工具白名单还没核实（`docs/PLAN-learning.md` §14 的
- * 唯一阻塞项），所以这里只传模型与思考档位，**不猜** `--tools` 之类的参数。
+ * 工具面收在 #893 落地：`--tools read,grep,find,ls,write`（不给 bash / powershell / codemode），
+ * 子进程的 cwd 就是这个学习台自己的目录，写入范围由 `bridge/ext/learning-guard.ts` 按
+ * `PI_LEARNING_FILES` 把住（只许写 `files/`）。pi 没有内置沙箱（`docs/security.md`），
+ * 所以「写只写学习目录」必须自己拦，不能靠参数。
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { launchArgs } from "../launch.ts";
 import { RpcChild } from "../rpc.ts";
 import { wsDirOf } from "./store.ts";
@@ -55,6 +58,8 @@ export interface AgentSpawn {
   args: string[];
   cwd: string;
   logFile: string;
+  /** 交给子进程的环境变量（现在只有 `PI_LEARNING_FILES`）。 */
+  env?: Record<string, string | undefined>;
 }
 
 export interface LearningAgentOptions {
@@ -66,6 +71,13 @@ export interface LearningAgentOptions {
   logDir: string;
   /** 闲置多久释放（默认 10 分钟，D522）。0 = 不释放（测试里用）。 */
   idleMs?: number;
+  /**
+   * 这个学习台的 `files/` 目录（绝对路径）：子进程的 cwd 用它上一级，扩展拿它当唯一可写根。
+   * 不传就退回老行为（cwd = 工作区 / 会话根，写入范围 = 任何地方）—— 只有测试会这么用。
+   */
+  filesDirOf?: (key: AgentKey) => string;
+  /** 写入线的扩展文件（默认 `bridge/ext/learning-guard.ts`）；测试里可换。 */
+  guardPath?: string;
   /** 注入子进程（测试用）。 */
   spawn?: (opts: AgentSpawn) => AgentChild;
 }
@@ -82,6 +94,17 @@ const SESSION_ID = "chain";
 
 /** 没有工作区时的中立 cwd（`~no-workspace`）：不写进任何人的工程目录。 */
 export const NO_WORKSPACE = "~no-workspace";
+
+/**
+ * 学习台会话的工具面（#893）：读、搜、找、列，加一个写。
+ *
+ * 不给 `bash` / `powershell`（真跑撞过模型绕到命令行改 SVG，240 秒不产出文本）、也不给 `codemode`
+ * （它能拿着别的工具跑 JS）。`write` 留着是因为「存资料」要靠它，写到哪儿由扩展把关。
+ */
+export const LEARNING_TOOLS = "read,grep,find,ls,write";
+
+/** 扩展文件目录（`bridge/ext/*.ts`）：`-e` 交给 pi 的都是这里的路径（与 `sessions.ts` 同一个算法）。 */
+const EXT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "ext");
 
 /** 只认字符串与数字：退出原因不该变成 `[object Object]` 甩给用户。 */
 function textOf(value: unknown): string {
@@ -201,11 +224,16 @@ ode.exe ENOENT`，
   private open(key: AgentKey, input: AgentAsk): Slot {
     const args = ["--mode", "rpc", "--session-dir", this.sessionDir(key), "--session-id", SESSION_ID];
     args.push(...launchArgs({ model: input.model, thinking: input.thinking }));
-    const cwd = this.cwdOf(key.wsKey);
+    // #893：工具面只声明这五个；写入范围由这一个扩展把住（`--no-extensions` 只留它，别把仓库里
+    // 那些给网页会话用的扩展（审批卡、终端、内网通…）带进学习台）。
+    args.push("--tools", LEARNING_TOOLS, "--no-extensions", "--extension", this.guardPath());
+    const files = this.opts.filesDirOf?.(key) ?? "";
+    const cwd = files ? path.dirname(files) : this.cwdOf(key.wsKey);
+    if (files) fs.mkdirSync(files, { recursive: true });
+    const env: Record<string, string | undefined> = files ? { PI_LEARNING_FILES: files } : {};
     const id = this.idOf(key);
-    const child = this.opts.spawn
-      ? this.opts.spawn({ args, cwd, logFile: path.join(this.opts.logDir, `learning-${Date.now()}.log`) })
-      : this.spawnReal({ args, cwd, logFile: path.join(this.opts.logDir, `learning-${Date.now()}.log`) });
+    const spawnOpts = { args, cwd, env, logFile: path.join(this.opts.logDir, `learning-${Date.now()}.log`) };
+    const child = this.opts.spawn ? this.opts.spawn(spawnOpts) : this.spawnReal(spawnOpts);
     const slot: Slot = {
       id,
       child,
@@ -219,8 +247,19 @@ ode.exe ENOENT`，
     return slot;
   }
 
+  /** 写入线扩展的路径：默认仓库里的那份，测试与特殊部署可以用环境变量顶掉。 */
+  private guardPath(): string {
+    return this.opts.guardPath ?? process.env.PI_LEARNING_GUARD ?? path.join(EXT_DIR, "learning-guard.ts");
+  }
+
   private spawnReal(opts: AgentSpawn): AgentChild {
-    const rpc = new RpcChild({ cli: this.opts.cli, args: opts.args, cwd: opts.cwd, logPath: opts.logFile });
+    const rpc = new RpcChild({
+      cli: this.opts.cli,
+      args: opts.args,
+      cwd: opts.cwd,
+      env: opts.env,
+      logPath: opts.logFile,
+    });
     rpc.start();
     return rpc;
   }
