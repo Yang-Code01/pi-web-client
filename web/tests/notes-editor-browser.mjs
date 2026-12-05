@@ -354,6 +354,211 @@ await page.click(".tb-pop .tb-swatch");
 out = await html();
 assert.equal(out, "<p>没选</p>", "没选区时不该改到正文");
 
+// 字号是绝对档位（用户报的 bug）：连点两次「最大」直接套 em 会 2em × 2em 越点越大，
+// 选「正常」也只是在 4em 里面再套一层 1em，字回不去。
+const fontPx = () =>
+  page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.data.trim()) return parseFloat(getComputedStyle(node.parentElement).fontSize);
+    }
+    return 0;
+  });
+const selectP = () =>
+  page.evaluate(() => {
+    window.ed.focus();
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("#doc p"));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+const pickSize = async (label) => {
+  await page.click("#tb .tb-btn[title='字号']");
+  await page.click(`.tb-pop .tb-size:text-is("${label}")`);
+};
+
+await page.evaluate(() => window.ed.setHtml("<p>字号</p>"));
+const basePx = await fontPx();
+await selectP();
+await pickSize("最大");
+assert.equal(await fontPx(), basePx * 2, "「最大」应把字放大到正文字号的 2 倍");
+await selectP();
+await pickSize("最大");
+assert.equal(await fontPx(), basePx * 2, "再点一次同一档不该继续放大");
+assert.equal((await html()).match(/font-size/g)?.length, 1, "重复点不该一层层套 span");
+await selectP();
+await pickSize("正常");
+assert.equal(await fontPx(), basePx, "「正常」要回到正文字号");
+assert.ok(!(await html()).includes("font-size"), "正常档不该再留字号标记");
+
+// 老正文里已经被这个 bug 套了几层 em：选里面一段点「正常」也要回到正文字号。
+await page.evaluate(() =>
+  window.ed.setHtml('<p><span style="font-size: 2em"><span style="font-size: 2em">老字</span></span></p>'),
+);
+assert.ok((await fontPx()) > basePx * 2, "夹具本身应该是放大的");
+await page.evaluate(() => {
+  window.ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("#doc p span span").firstChild);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("正常");
+assert.equal(await fontPx(), basePx, "老字号套娃也要能回到正文字号");
+
+// 选区在旧字号 span 里面点「最大」：目标是正文字号 × 2，不该再乘上外面那层 1.5em。
+await page.evaluate(() => window.ed.setHtml('<p><span style="font-size: 1.5em">外面大字</span></p>'));
+assert.ok((await fontPx()) > basePx, "夹具本身应该是放大的");
+await page.evaluate(() => {
+  window.ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("#doc p span"));
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("最大");
+assert.equal(await fontPx(), basePx * 2, "新档位要绝对，不能跟旧 em 相乘");
+
+// 字号和颜色 / 底色写在同一个 span 上（粘贴、导入的 HTML 很常见）：抬到旧字号外面时不能把颜色弄丢。
+const paint = () =>
+  page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.data.trim()) {
+        const cs = getComputedStyle(node.parentElement);
+        return { px: parseFloat(cs.fontSize), color: cs.color, bg: cs.backgroundColor };
+      }
+    }
+    return null;
+  });
+const selectText = () =>
+  page.evaluate(() => {
+    window.ed.focus();
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.data.trim()) break;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+
+await page.evaluate(() =>
+  window.ed.setHtml(
+    '<p><span style="font-size: 1.5em; color: rgb(255, 0, 0); background-color: rgb(255, 255, 0)">彩色大字</span></p>',
+  ),
+);
+await selectText();
+await pickSize("最大");
+let look = await paint();
+assert.equal(look.px, basePx * 2, "「最大」按正文字号算");
+assert.equal(look.color, "rgb(255, 0, 0)", "改字号不该把字色丢掉");
+assert.equal(look.bg, "rgb(255, 255, 0)", "改字号不该把底色丢掉");
+await selectText();
+await pickSize("正常");
+look = await paint();
+assert.equal(look.px, basePx, "「正常」回到正文字号");
+assert.equal(look.color, "rgb(255, 0, 0)", "「正常」也不该把字色丢掉");
+assert.equal(look.bg, "rgb(255, 255, 0)", "「正常」也不该把底色丢掉");
+
+// 颜色写在没有字号的里层 span 上，字号写在外层：抬出去之后颜色也得跟着。
+await page.evaluate(() =>
+  window.ed.setHtml('<p><span style="font-size: 2em"><span style="color: rgb(0, 0, 255)">里层蓝</span></span></p>'),
+);
+await selectText();
+await pickSize("正常");
+look = await paint();
+assert.equal(look.px, basePx, "「正常」回到正文字号");
+assert.equal(look.color, "rgb(0, 0, 255)", "里层 span 的颜色也要跟着走");
+
+// 选区从旧字号 span 里跨到外面：颜色只跟 span 里那段，span 外的字不能被染上。
+const looks = () =>
+  page.evaluate(() => {
+    const out = [];
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.data.trim()) continue;
+      const cs = getComputedStyle(node.parentElement);
+      out.push({ text: node.data, px: parseFloat(cs.fontSize), color: cs.color });
+    }
+    return out;
+  });
+
+await page.evaluate(() => {
+  window.ed.setHtml('<p><span style="font-size: 2em; color: rgb(255, 0, 0)">里面</span>外面</p>');
+  window.ed.focus();
+  const texts = [];
+  const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) if (node.data.trim()) texts.push(node);
+  const range = document.createRange();
+  range.setStart(texts[0], 0);
+  range.setEnd(texts[1], texts[1].data.length);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("最大");
+const crossed = await looks();
+assert.equal(crossed.length, 2, `跨 span 的选区被拆丢了：${JSON.stringify(crossed)}`);
+assert.equal(crossed[0].px, basePx * 2, "span 里的字按正文字号 × 2");
+assert.equal(crossed[1].px, basePx * 2, "span 外的字也按正文字号 × 2");
+assert.equal(crossed[0].color, "rgb(255, 0, 0)", "span 里的字保留原色");
+assert.equal(crossed[1].color, "rgb(0, 0, 0)", "span 外的字不该被染色");
+
+// 没跨出字号 span、但跨出了里面的彩色 span：颜色只属于「AB」，不能刷到同一层的「CD」上。
+await page.evaluate(() => {
+  window.ed.setHtml('<p><span style="font-size: 2em"><span style="color: rgb(255, 0, 0)">AB</span>CD</span></p>');
+  window.ed.focus();
+  const texts = [];
+  const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) if (node.data.trim()) texts.push(node);
+  const range = document.createRange();
+  range.setStart(texts[0], 0);
+  range.setEnd(texts[1], texts[1].data.length);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("最大");
+const innerSpan = await looks();
+assert.equal(innerSpan.length, 2, `彩色 span 内外两段应都在：${JSON.stringify(innerSpan)}`);
+assert.equal(innerSpan[0].px, basePx * 2, "彩色 span 里的字按正文字号 × 2");
+assert.equal(innerSpan[1].px, basePx * 2, "彩色 span 外的字按正文字号 × 2");
+assert.equal(innerSpan[0].color, "rgb(255, 0, 0)", "彩色 span 里的字保留原色");
+assert.equal(innerSpan[1].color, "rgb(0, 0, 0)", "彩色 span 外的字不该被补成同一个颜色");
+
+// 改一处字号不能顺手删掉正文别处的空样式 span（粘贴残留 / 光标锚点）。
+await page.evaluate(() =>
+  window.ed.setHtml(
+    '<p><span style="font-size: 2em">改</span></p><p><span style="color: rgb(255, 0, 0)"></span>另一段</p>',
+  ),
+);
+await page.evaluate(() => {
+  window.ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("#doc p"));
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("正常");
+assert.equal(
+  await page.evaluate(() => document.querySelectorAll("#doc p")[1].querySelectorAll("span").length),
+  1,
+  "别的段落里的空 span 不该被删",
+);
+
 // ---------------------------------------------------------------- 保存读回
 
 await page.evaluate(() => window.ed.setHtml('<p style="position:fixed">坏样式</p><p onclick="x()">好</p>'));
