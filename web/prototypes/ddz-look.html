@@ -55,6 +55,7 @@
 
       const q = new URLSearchParams(location.search);
       const scene = q.get("scene") || "cards";
+      const freeze = q.get("adv") === null ? null : "1";
       const mast = q.get("mast") === "1";
 
       const stage = document.getElementById("stage");
@@ -115,23 +116,32 @@
           sfx: { whoosh() {}, splat() {} },
         };
         const START = 200;
-        setTimeout(() => playProp(kind, host), START);
-        const freeze = Number(q.get("freeze") || 0);
-        if (freeze) {
-          // 定格在演出第 freeze 毫秒：逐条动画停在同一时刻，截图才看得出路上 / 落地长什么样
-          setTimeout(() => {
-            const elapsed = freeze;
-            for (const a of document.getAnimations()) {
-              try {
-                const end = a.effect?.getComputedTiming?.().endTime ?? elapsed;
-                a.pause();
-                a.currentTime = Math.min(elapsed, typeof end === "number" ? end : elapsed);
-              } catch {
-                /* 停不下来的就让它继续跑 */
-              }
+        // 定格：等落点那一下（`.ddz-fx-splat` 出现）之后再把所有动画停住，并统一往前推 adv 毫秒。
+        // 这样每张图的时刻都是「落地 + adv」，不受页面加载快慢影响。
+        const adv = Number(q.get("adv") || 0);
+        const freezeAfterImpact = (want) => {
+          const tick = () => {
+            if (!document.querySelector(".ddz-fx-splat")) {
+              requestAnimationFrame(tick);
+              return;
             }
-          }, START + freeze + 30);
-        }
+            requestAnimationFrame(() => {
+              for (const a of document.getAnimations()) {
+                try {
+                  a.pause();
+                  if (want) a.currentTime = (a.currentTime ?? 0) + want;
+                } catch {
+                  /* 停不住的就算了 */
+                }
+              }
+            });
+          };
+          requestAnimationFrame(tick);
+        };
+        setTimeout(() => {
+          playProp(kind, host);
+          if (freeze !== null) freezeAfterImpact(adv);
+        }, START);
       }
     </script>
   </body>

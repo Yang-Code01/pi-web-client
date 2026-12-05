@@ -219,25 +219,42 @@ function eggEl(): HTMLElement {
 }
 
 /**
- * 番茄（照 `FX_ThrowTomato` 那颗）：饱满的球体、果肩的高光、五瓣绿蒂和一小截梗。
- * 挂牌子那一下（转着飞）能看出它是个立体的东西，不是一张红圆片。
+ * 番茄（照真机那颗）：球面光照 —— 左上强高光、右下边缘反光、底部暖色反光，
+ * 上面盖五瓣绿蒂和一小截带弯的梗。牌子一转起来能看出是个立体的球。
  */
 function tomatoEl(): HTMLElement {
   const tom = h("div", "ddz-fx-tomato");
   tom.innerHTML =
     '<svg width="48" height="46" viewBox="0 0 48 46" aria-hidden="true">' +
-    '<defs><radialGradient id="ddzTomShade" cx="33%" cy="26%" r="80%">' +
-    '<stop offset="0" stop-color="#ff8168"></stop><stop offset="46%" stop-color="#e63a2a"></stop>' +
-    '<stop offset="82%" stop-color="#b81f16"></stop><stop offset="100%" stop-color="#8a120c"></stop>' +
-    "</radialGradient></defs>" +
-    '<ellipse cx="24" cy="26" rx="20.5" ry="17.5" fill="url(#ddzTomShade)"></ellipse>' +
-    // 果肩高光 + 一条压暗的接缝，让球体有体积
-    '<ellipse cx="15" cy="18" rx="6.5" ry="4.6" fill="#ffc0b0" opacity=".5"></ellipse>' +
-    '<path d="M24 9.2c-4 6-5.4 13-4.2 20" fill="none" stroke="#7d0f0a" stroke-width="1.6" opacity=".28"></path>' +
-    // 五瓣绿蒂
-    '<path d="M24 10.5 29 5.5l-1.6 5 5.6-1.2-4 4.4 4.6 1.4-5.4 2.6z" fill="#3d9a4a"></path>' +
-    '<path d="M24 10.5 19 5.5l1.6 5-5.6-1.2 4 4.4-4.6 1.4 5.4 2.6z" fill="#357f3f"></path>' +
-    '<path d="M24 11.4V5" stroke="#2f7a39" stroke-width="2.6" stroke-linecap="round"></path>' +
+    "<defs>" +
+    '<radialGradient id="ddzTomBody" cx="33%" cy="23%" r="78%">' +
+    '<stop offset="0" stop-color="#ff9a7c"></stop>' +
+    '<stop offset="34%" stop-color="#f04a32"></stop>' +
+    '<stop offset="72%" stop-color="#c6221a"></stop>' +
+    '<stop offset="100%" stop-color="#8b100a"></stop>' +
+    "</radialGradient>" +
+    '<radialGradient id="ddzTomSpec" cx="50%" cy="50%" r="50%">' +
+    '<stop offset="0" stop-color="#ffffff" stop-opacity=".95"></stop>' +
+    '<stop offset="65%" stop-color="#ffffff" stop-opacity=".35"></stop>' +
+    '<stop offset="100%" stop-color="#ffffff" stop-opacity="0"></stop>' +
+    "</radialGradient>" +
+    '<radialGradient id="ddzTomBounce" cx="50%" cy="50%" r="50%">' +
+    '<stop offset="0" stop-color="#ff8a5e" stop-opacity=".55"></stop>' +
+    '<stop offset="100%" stop-color="#ff8a5e" stop-opacity="0"></stop>' +
+    "</radialGradient>" +
+    "</defs>" +
+    '<ellipse cx="24" cy="26" rx="21" ry="17.5" fill="url(#ddzTomBody)"></ellipse>' +
+    // 右下边缘反光 + 底部暖色反光：没有这两笔，球就是一张红纸
+    '<path d="M7 32a20 16 0 0 0 30 8" fill="none" stroke="#ff8f6a" stroke-width="2.2" stroke-linecap="round" opacity=".35"></path>' +
+    '<ellipse cx="28" cy="37" rx="10" ry="4.6" fill="url(#ddzTomBounce)"></ellipse>' +
+    // 左上高光
+    '<ellipse cx="15.5" cy="17" rx="8.5" ry="5.4" fill="url(#ddzTomSpec)"></ellipse>' +
+    '<ellipse cx="14" cy="15.6" rx="3.4" ry="2" fill="#ffffff" opacity=".8"></ellipse>' +
+    // 五瓣绿蒂（深浅各一片，蒂尖往外翻）+ 一小截弯梗
+    '<path d="M24 11.6 28.4 6.6l-.9 4.6 4.9-.9-3.4 4.1 4.2 1.5-5 2.3z" fill="#4e9c3c"></path>' +
+    '<path d="M24 11.6 19.6 6.6l.9 4.6-4.9-.9 3.4 4.1-4.2 1.5 5 2.3z" fill="#3c7d30"></path>' +
+    '<path d="M24 12.4c-1.8 2-3 3.6-3.4 5.6 1.6-1 2.6-1.6 3.4-1.6s1.8.6 3.4 1.6c-.4-2-1.6-3.6-3.4-5.6z" fill="#5cae46"></path>' +
+    '<path d="M24 11.4c-.6-2.4.6-4 2.6-4.4-.4 2-1.2 3.4-2.6 4.4z" fill="#3c7d30"></path>' +
     "</svg>";
   return tom;
 }
@@ -671,110 +688,124 @@ async function eggFx(scene: Scene): Promise<void> {
 /* ---------------------------------------------------------------- 番茄 */
 
 /**
- * 番茄汁滩：几瓣不规则的汁压在一起（一颗正的圆看着像个红球，不是「打撒了」）。
- * 每一瓣都带一圈更深的边和几粒籽的样子，叠起来才有「摔烂了」的层次。
+ * 番茄打撒（照真机 f70→f90 那 0.4 秒）：
+ * 落点先摊出一朵「五瓣汁花」（每瓣一块糊开的果肉，蒂还在中间），
+ * 然后一圈汁丝甩出去、带籽的汁水点子散开。汁花不是圆的 —— 圆的像红球，花的才像「拍在脸上」。
  */
 function pulp(scene: Scene, spot: Spot): void {
   const s = scene.s;
-  const lobes: { dx: number; dy: number; rx: number; ry: number; rot: number }[] = [
-    { dx: 0, dy: 0, rx: 31, ry: 21, rot: -6 },
-    { dx: -24, dy: 7, rx: 20, ry: 14, rot: 18 },
-    { dx: 23, dy: 8, rx: 17, ry: 12, rot: -22 },
-    { dx: 6, dy: 15, rx: 15, ry: 9, rot: 8 },
-  ];
-  for (const [i, lobe] of lobes.entries()) {
-    const node = h("div", "ddz-fx-juice");
-    node.style.width = `${lobe.rx * 2 * s}px`;
-    node.style.height = `${lobe.ry * 2 * s}px`;
-    node.style.rotate = `${lobe.rot}deg`;
-    scene.felt.append(at(node, { x: spot.x + lobe.dx * s, y: spot.y + 8 * s + lobe.dy * s }));
-    anim(
-      node,
-      [
-        { transform: "translate(-50%, -50%) scale(.3, .16)", opacity: 0 },
-        { transform: `translate(-50%, -50%) scale(${1.1 + i * 0.04}, ${1.06 + i * 0.05})`, opacity: 1, offset: 0.34 },
-        { transform: "translate(-50%, -50%) scale(1.42, 1.3)", opacity: 1 },
-      ],
-      { duration: 420 + i * 50, easing: "cubic-bezier(.2,.8,.4,1)" },
-    );
-    fadeLater(node, 1700 + i * 80, 460);
+  const splat = h("div", "ddz-fx-juice ddz-fx-splat");
+  splat.style.width = `${54 * s}px`;
+  splat.style.height = `${48 * s}px`;
+  scene.felt.append(at(splat, { x: spot.x, y: spot.y + 6 * s }));
+  const lobes = 5;
+  for (let i = 0; i < lobes; i += 1) {
+    const lobe = h("i", "ddz-fx-lobe");
+    const angle = (i / lobes) * Math.PI * 2 - Math.PI / 2;
+    // 瓣心互相压住一半以上才连得成一整块（分得太开就变成一把红球，不像「拍在脸上」）
+    const dist = 13;
+    lobe.style.left = `${50 + Math.cos(angle) * dist}%`;
+    lobe.style.top = `${50 + Math.sin(angle) * dist * 0.8}%`;
+    lobe.style.width = `${rnd(84, 98)}%`;
+    lobe.style.height = `${rnd(76, 90)}%`;
+    lobe.style.rotate = `${(angle * 180) / Math.PI + 90}deg`;
+    splat.append(lobe);
   }
-  // 中心一抹更亮的汁，压在那几瓣下面会显得平平的，所以放上面
-  const core = h("div", "ddz-fx-juice core");
-  core.style.width = `${26 * s}px`;
-  core.style.height = `${17 * s}px`;
-  scene.felt.append(at(core, { x: spot.x + 2 * s, y: spot.y + 7 * s }));
   anim(
-    core,
+    splat,
     [
-      { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
-      { transform: "translate(-50%, -50%) scale(1)", opacity: 1, offset: 0.4 },
-      { transform: "translate(-50%, -50%) scale(1.25)", opacity: 0.9 },
+      { transform: "translate(-50%, -50%) scale(.18, .1)", opacity: 0 },
+      { transform: "translate(-50%, -50%) scale(.72, .5)", opacity: 1, offset: 0.28 },
+      { transform: "translate(-50%, -50%) scale(1.08, .92)", opacity: 1, offset: 0.62 },
+      { transform: "translate(-50%, -50%) scale(1.16, 1.02)", opacity: 0.95 },
     ],
-    { duration: 380, easing: "cubic-bezier(.2,.8,.4,1)" },
+    { duration: 420, easing: "cubic-bezier(.2,.9,.3,1)" },
   );
-  fadeLater(core, 1700, 460);
+  fadeLater(splat, 1800, 520);
+
+  // 蒂：打撒之后它还在中间（真机 f84 里那一小撮绿）
+  const calyx = h("div", "ddz-fx-calyx");
+  calyx.style.width = `${16 * s}px`;
+  calyx.style.height = `${16 * s}px`;
+  scene.felt.append(at(calyx, { x: spot.x, y: spot.y + 6 * s }));
+  anim(
+    calyx,
+    [
+      { transform: "translate(-50%, -50%) scale(1.6)", opacity: 0 },
+      { transform: "translate(-50%, -50%) rotate(-14deg) scale(1)", opacity: 1, offset: 0.35 },
+      { transform: "translate(-50%, -50%) rotate(6deg) scale(.94)", opacity: 1 },
+    ],
+    { duration: 460, easing: "cubic-bezier(.3,.7,.4,1)" },
+  );
+  fadeLater(calyx, 1800, 520);
 }
 
-/** 甩出去的汁水点子：圆、带一两粒籽的影子，落在汁滩周围。 */
+/** 汁丝：甩出去的一道细长「泪滴」，外侧有鼓包、内侧收成尖（真机那几根最显眼）。 */
+function juiceArcs(scene: Scene, spot: Spot): void {
+  const s = scene.s;
+  for (let i = 0; i < 8; i += 1) {
+    const arc = h("div", "ddz-fx-arc");
+    const len = rnd(28, 54) * s;
+    arc.style.width = `${len}px`;
+    arc.style.height = `${rnd(3, 5) * s}px`;
+    scene.felt.append(at(arc, { x: spot.x, y: spot.y + 4 * s }));
+    const deg = -170 + (i / 8) * 170 + rnd(-8, 8);
+    const far = rnd(34 * s, Math.min(86 * s, reach(scene, spot, 86 * s) / 1.25));
+    const rad = (deg * Math.PI) / 180;
+    const dx = Math.cos(rad) * far;
+    const dy = Math.sin(rad) * far;
+    anim(
+      arc,
+      [
+        { transform: `translate(-50%, -50%) rotate(${deg}deg) scaleX(.15)`, opacity: 0 },
+        {
+          transform: `translate(calc(-50% + ${dx * 0.62}px), calc(-50% + ${dy * 0.62}px)) rotate(${deg}deg) scaleX(.72)`,
+          opacity: 1,
+          offset: 0.3,
+        },
+        {
+          transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${deg}deg) scaleX(1)`,
+          opacity: 1,
+          offset: 0.62,
+        },
+        {
+          transform: `translate(calc(-50% + ${dx * 1.22}px), calc(-50% + ${dy * 1.22 + rnd(8, 20) * s}px)) rotate(${deg + rnd(-10, 10)}deg) scaleX(.92)`,
+          opacity: 0,
+        },
+      ],
+      { duration: rnd(560, 760), delay: i * 26, easing: "cubic-bezier(.2,.7,.4,1)" },
+    ).onfinish = () => arc.remove();
+  }
+}
+
+/** 甩出去的汁水点子：圆的、带一点高光和籽的影子。 */
 function drops(scene: Scene, spot: Spot): void {
   const s = scene.s;
   for (let i = 0; i < 7; i += 1) {
     const drop = h("div", "ddz-fx-drop");
-    const r = rnd(4, 8);
+    const r = rnd(2.2, 4.2);
     drop.style.width = `${r * 2 * s}px`;
-    drop.style.height = `${r * 1.7 * s}px`;
+    drop.style.height = `${r * 1.8 * s}px`;
     scene.felt.append(at(drop, spot));
     const angle = rnd(-Math.PI * 0.94, -Math.PI * 0.06);
-    const far = rnd(38 * s, Math.min(96 * s, reach(scene, spot, 96 * s) / 1.2));
+    const far = rnd(42 * s, Math.min(104 * s, reach(scene, spot, 104 * s) / 1.2));
     anim(
       drop,
       [
-        { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
+        { transform: "translate(-50%, -50%) scale(.3)", opacity: 0 },
         {
           transform: `translate(calc(-50% + ${Math.cos(angle) * far}px), calc(-50% + ${Math.sin(angle) * far}px)) scale(1)`,
           opacity: 1,
-          offset: 0.5,
+          offset: 0.42,
         },
         {
-          transform: `translate(calc(-50% + ${Math.cos(angle) * far * 1.08}px), calc(-50% + ${rnd(26, 58) * s}px)) scale(.86)`,
-          opacity: 0.88,
+          transform: `translate(calc(-50% + ${Math.cos(angle) * far * 1.1}px), calc(-50% + ${rnd(30, 64) * s}px)) scale(.88)`,
+          opacity: 0.9,
         },
       ],
-      { duration: rnd(560, 780), delay: i * 22, easing: "cubic-bezier(.3,.6,.5,1)" },
+      { duration: rnd(600, 820), delay: i * 24, easing: "cubic-bezier(.3,.6,.5,1)" },
     );
-    fadeLater(drop, 1600, 380);
-  }
-}
-
-/** 汁丝：甩出去的一道细长弧线（番茄打撒时最显眼的那几根）。 */
-function juiceArcs(scene: Scene, spot: Spot): void {
-  const s = scene.s;
-  for (let i = 0; i < 4; i += 1) {
-    const arc = h("div", "ddz-fx-arc");
-    const len = rnd(26, 46) * s;
-    arc.style.width = `${len}px`;
-    arc.style.height = `${rnd(3, 4.6) * s}px`;
-    scene.felt.append(at(arc, { x: spot.x, y: spot.y + 6 * s }));
-    const deg = rnd(-172, -8);
-    const far = rnd(30 * s, Math.min(80 * s, reach(scene, spot, 80 * s) / 1.3));
-    const rad = (deg * Math.PI) / 180;
-    anim(
-      arc,
-      [
-        { transform: `translate(-50%, -50%) rotate(${deg}deg) scaleX(.2)`, opacity: 0 },
-        {
-          transform: `translate(calc(-50% + ${Math.cos(rad) * far}px), calc(-50% + ${Math.sin(rad) * far}px)) rotate(${deg}deg) scaleX(1)`,
-          opacity: 0.95,
-          offset: 0.45,
-        },
-        {
-          transform: `translate(calc(-50% + ${Math.cos(rad) * far * 1.6}px), calc(-50% + ${rnd(6, 22) * s}px)) rotate(${deg + rnd(-14, 14)}deg) scaleX(.7)`,
-          opacity: 0,
-        },
-      ],
-      { duration: rnd(520, 700), delay: i * 40, easing: "cubic-bezier(.2,.6,.5,1)" },
-    ).onfinish = () => arc.remove();
+    fadeLater(drop, 1700, 400);
   }
 }
 
