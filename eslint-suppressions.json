@@ -3553,7 +3553,7 @@
   },
   "web/src/dialoggeom.ts": {
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
       "count": 1

@@ -19,7 +19,6 @@ import {
   tailLines,
 } from "../src/hotdeploy.ts";
 import {
-  DEFAULT_HOTDEPLOY_PROXY,
   FETCH_ATTEMPTS,
   FETCH_DIRECT_TIMEOUT_MS,
   FETCH_DIRECT_TIMEOUT_SLOW_MS,
@@ -130,33 +129,32 @@ assert.deepEqual(tailLines(path.join(path.dirname(log), "nope.log"), 5), [], "�
 
 // ------------------------------------------------- ⑥ 热部署 fetch 的代理候选
 
-const DEFAULT_PROXY = DEFAULT_HOTDEPLOY_PROXY;
 assert.deepEqual(
   proxyCandidates({ BILLION_CONTEXT_PROXY: "http://127.0.0.1:7899", HTTPS_PROXY: "http://127.0.0.1:7899" }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
-  "显式代理优先，重复值只留一次，默认代理兜底",
+  ["http://127.0.0.1:7899"],
+  "显式代理去重；BILLION_CONTEXT_PROXY 是网关占位主机名，不当出口代理",
 );
 assert.deepEqual(
   proxyCandidates({ HTTPS_PROXY: " http://127.0.0.1:7899 ", HTTP_PROXY: "http://127.0.0.1:7899" }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
+  ["http://127.0.0.1:7899"],
   "环境代理去空白后去重",
 );
 assert.deepEqual(
   proxyCandidates({ HTTPS_PROXY: "HTTP://127.0.0.1:7899/", HTTP_PROXY: "http://127.0.0.1:7899" }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
+  ["http://127.0.0.1:7899"],
   "代理 URL 正规化后去重",
 );
-assert.deepEqual(proxyCandidates({}), [DEFAULT_PROXY], "没有环境代理时仍尝试历史默认端口");
+assert.deepEqual(proxyCandidates({}), [], "没有环境代理、也没选设置/系统代理时就是空：不留写死的端口兜底");
 assert.deepEqual(
   proxyCandidates({ BILLION_CONTEXT_PROXY: "http://127.0.0.1:7899", ALL_PROXY: "socks5://127.0.0.1:1080" }),
-  ["http://127.0.0.1:7899", "socks5://127.0.0.1:1080", DEFAULT_PROXY],
-  "ALL_PROXY 排在 HTTP(S)_PROXY 之后",
+  ["socks5://127.0.0.1:1080"],
+  "ALL_PROXY 排在 HTTP(S)_PROXY 之后，网关占位不算候选",
 );
 
-// D376：只看 env 等于只试写死的那个端口 —— bridge 是手起的，env 里常常什么都没有。
+// D376：只看 env 常常等于没有候选 —— bridge 是手起的，env 里常常什么都没有。
 assert.deepEqual(
   proxyCandidates({}, { httpProxy: "127.0.0.1:7899", system: ["http://127.0.0.1:7899"] }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
+  ["http://127.0.0.1:7899"],
   "pi 设置排在最前，同一代理只留一次",
 );
 assert.deepEqual(
@@ -164,10 +162,15 @@ assert.deepEqual(
     { HTTPS_PROXY: "http://127.0.0.1:1087" },
     { httpProxy: "http://127.0.0.1:7899", system: ["http://127.0.0.1:7890"] },
   ),
-  ["http://127.0.0.1:7899", "http://127.0.0.1:7890", "http://127.0.0.1:1087", DEFAULT_PROXY],
-  "顺序：pi 设置 → 系统代理 → env → 默认",
+  ["http://127.0.0.1:7899", "http://127.0.0.1:7890", "http://127.0.0.1:1087"],
+  "顺序：pi 设置 → 系统代理 → env",
 );
-assert.deepEqual(proxyCandidates({}, { httpProxy: "  ", system: [] }), [DEFAULT_PROXY], "设置里是空的就当没填");
+assert.deepEqual(proxyCandidates({}, { httpProxy: "  ", system: [] }), [], "设置里是空的就当没填");
+// 守卫：候选链里不许再长出写死的兜底端口或网关占位（D537）。
+const gitSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "hotdeploy-git.mjs"), "utf8");
+assert.ok(!/DEFAULT_HOTDEPLOY_PROXY/.test(gitSrc), "不许再导出写死的默认代理");
+assert.ok(!/"BILLION_CONTEXT_PROXY"/.test(gitSrc), "网关占位主机名不进候选链");
+assert.ok(!/18791/.test(gitSrc), "候选链里不许再出现历史默认端口");
 
 // 系统代理的两种写法（只解文本，不去碰真注册表）
 assert.deepEqual(parseWindowsProxyServer("127.0.0.1:7899"), ["http://127.0.0.1:7899"], "一个地址时所有协议共用");
@@ -300,18 +303,18 @@ assert.ok(
 const steps = (list) => list.map((s) => (s.kind === "proxy" ? `proxy:${s.proxy}` : s.kind));
 
 assert.deepEqual(
-  steps(orderCandidates(null, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"], ssh: true })),
-  ["direct", "proxy:http://127.0.0.1:7899", "proxy:http://127.0.0.1:18791", "ssh"],
+  steps(orderCandidates(null, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:1086"], ssh: true })),
+  ["direct", "proxy:http://127.0.0.1:7899", "proxy:http://127.0.0.1:1086", "ssh"],
   "没有记忆时顺序照旧：直连 → 代理 → 换传输",
 );
 assert.deepEqual(
   steps(
     orderCandidates(
-      { kind: "proxy", proxy: "http://127.0.0.1:18791/" },
-      { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"] },
+      { kind: "proxy", proxy: "http://127.0.0.1:1086/" },
+      { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:1086"] },
     ),
   ),
-  ["proxy:http://127.0.0.1:18791", "direct", "proxy:http://127.0.0.1:7899"],
+  ["proxy:http://127.0.0.1:1086", "direct", "proxy:http://127.0.0.1:7899"],
   "上次走通的代理提到最前（URL 写法不同也算同一个），其余保持原序",
 );
 assert.deepEqual(

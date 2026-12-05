@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { appendLog, argOf, lockFresh, readJson } from "./lib.mjs";
 
 const WIN = process.platform === "win32";
@@ -69,13 +70,31 @@ function git(args) {
   return sh("git", args);
 }
 
-/** 本机 GitHub 直连常不通；AGENTS.md 规定按需带代理，不写进全局 config。 */
-function fetchMain() {
+/**
+ * 本机 GitHub 直连常不通；AGENTS.md 规定按需带代理，不写进全局 config。
+ * 候选链跟热部署 worker 是同一份（`scripts/hotdeploy-git.mjs` 的 `resolveProxyCandidates()`：
+ * pi 设置 → 系统代理 → env），不再写死某个端口（D537）。老检出里没有这份脚本时只试直连。
+ */
+async function fetchMain() {
   const direct = git(["fetch", "--quiet", "origin", "main"]);
   if (direct.status === 0) return direct;
-  const proxy = process.env.BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791";
-  log("git fetch 直连失败，改用代理", proxy, (direct.stderr || "").trim().slice(0, 300));
-  return git(["-c", `http.https://github.com/.proxy=${proxy}`, "fetch", "--quiet", "origin", "main"]);
+  const script = path.join(REPO, "scripts", "hotdeploy-git.mjs");
+  if (!fs.existsSync(script)) return direct;
+  let proxies;
+  try {
+    const { resolveProxyCandidates } = await import(pathToFileURL(script).href);
+    proxies = resolveProxyCandidates();
+  } catch (e) {
+    log("读代理候选失败，按直连结果收尾", e?.message ?? String(e));
+    return direct;
+  }
+  let last = direct;
+  for (const proxy of proxies) {
+    last = git(["-c", `http.https://github.com/.proxy=${proxy}`, "fetch", "--quiet", "origin", "main"]);
+    log("git fetch 直连失败，改用代理", proxy, last.status === 0 ? "成功" : (last.stderr || "").trim().slice(0, 300));
+    if (last.status === 0) return last;
+  }
+  return last;
 }
 
 function distSha() {
@@ -311,7 +330,7 @@ function finish(result, extra = {}) {
   process.exit(result === "ok" || result === "up-to-date" || result === "behind" || result === "dry-run" ? 0 : 1);
 }
 
-function mergeRepo() {
+async function mergeRepo() {
   try {
     fs.mkdirSync(WORK, { recursive: true });
   } catch {}
@@ -331,7 +350,7 @@ function mergeRepo() {
       if (!takeLock()) finish("aborted", { error: `拿不到 ${LOCK}，另一个更新可能正在起` });
     }
   }
-  const fetched = fetchMain();
+  const fetched = await fetchMain();
   if (fetched.status !== 0) {
     if (CHECK) {
       console.log(JSON.stringify({ behind: null, error: (fetched.stderr || fetched.stdout || "").trim(), repo: REPO }));
@@ -382,7 +401,7 @@ function mergeRepo() {
 }
 
 async function main() {
-  mergeRepo();
+  await mergeRepo();
 
   // 先 build，后杀进程：编译失败时 7864 上还是旧代码在服务，窗口期为零。
   log("npm run build …");
