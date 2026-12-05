@@ -10721,3 +10721,19 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：拖过的窗失去「居中」这个响应式属性——视口变了它不会跟着重新居中，只会被夹回可视区；这是「记住位置」的必然代价，用户双击顶栏即可回到居中。顶栏里带搜索框 / 页签的窗（设置控制台、任务卡）在顶栏空白处才能拖，让开的名单是 `windowdrag.ts` 的 `HEAD_IGNORE`（`button, a, input, textarea, select, [contenteditable='true'], [role='tab']`），以后顶栏里加了新的交互控件要记得补进来。
 
 **验证**：`web/tests/dialog-geom-browser.mjs` 新加位置段落（假窗带 `.sheet-head`）：拖顶栏的位移=鼠标位移、落盘 `l`/`t`、重开还原、拉大小不清 `l`/`t`、双击顶栏清干净、Alt+→ 挪 16 再回车复原、`edge:"left"` 抽屉顶栏拖不动、窄屏不装、视口变小只夹显示而存储值不变、`width:auto` 的窗拖完不窄、顶栏按钮上的 Enter 照旧点击且不清位置、拖动中面板有阴影、淡入只在打开铺位置那一下（第一下拖动不重播）；原有 63 条断言（尺寸 / 抓手 / 键盘 / 收纳 / 让位）一条不动。
+
+## D537 热部署不再写死任何代理端口：候选只剩「用户真的配过的东西」（用户 2026-12-05「写死的代理不具备所有用户都能用的情况，删除」）
+
+**问题。** 热部署的代理候选链尾部一直挂着一个写死的端口（`http://127.0.0.1:18791`，D272 留下的「历史默认端口」），`.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 也把 `BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791"` 当回退。这两处只对写代码那台机器成立：别的用户机器上 18791 多半没在听，而 `BILLION_CONTEXT_PROXY` 是模型网关的占位主机名（`http://billion-context.inline`），根本不是 HTTP 出口代理 —— 拿去连只是白等满 90s（`bridge/src/netroute.ts` 早已因此把它排除在候选外）。D376 已经加了 pi 设置与系统代理两段，写死的兜底就只是在「谁都没配」时多拖两段超时，换不来任何成功。
+
+**决定。**
+
+- `scripts/hotdeploy-git.mjs` 删掉 `DEFAULT_HOTDEPLOY_PROXY` 与 `proxyCandidates()` 尾部的 `push(...)`，同时不再读 `BILLION_CONTEXT_PROXY`。候选顺序保持**pi 设置 `httpProxy` → 系统代理 → 进程 env**，同一代理只留一次；谁都没配时返回空数组，worker 只走「直连 → SSH over 443」两条不依赖代理的路。
+- `.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 改成直连失败后动态 import 被更新检出的 `scripts/hotdeploy-git.mjs`、复用 `resolveProxyCandidates()` 逐个试；检出里没有这份脚本（很老的仓库）时按直连结果收尾。`mergeRepo()` 随之变 `async`，`main()` 里 `await`。
+- `bridge/src/netroute.ts` 的注释同步：两份候选链现在同构，不再记「hotdeploy 那边还留着」的差异。
+
+**为什么。** 代理端口是机器的事实，不是产品的事实；用户配过的地方只有三个（pi 设置、系统代理、env），其余都该由这台机器自己回答。留一个写死的兜底等于把「哪台机器上能用」编进代码，换台机器就是赌运气，还让「检查更新」在没配代理时多等一轮。
+
+**代价 / 可改。** ①完全没配代理且 GitHub 直连被墙、SSH 443 也不通的机器，热部署的 fetch 会更快地报失败（以前是「等 90s 后照样失败」）；修法是让用户配 pi 的 `httpProxy` 或系统代理。②`bridge/src/netroute.ts` 的 `discoverLocalProxies()`（现探本机监听端口）没有搬进 `scripts/hotdeploy-git.mjs`（scripts 不在 bridge 的 TS rootDir 里），所以热部署不会自动猜「本机哪个端口像代理」；要让热部署也用现探，得把那段逻辑做成两份共用的 .mjs。
+
+**验证。** `bridge/tests/hotdeploy-unit.mjs` ⑥ 改成断言「没配就是空数组」、`BILLION_CONTEXT_PROXY` 不进候选、顺序仍是 设置 → 系统 → env，并加源码守卫（`hotdeploy-git.mjs` 里不许再出现 `DEFAULT_HOTDEPLOY_PROXY` / `BILLION_CONTEXT_PROXY`）；⑩ 的路线记忆夹具换掉 18791。`node bridge/tests/hotdeploy-unit.mjs`、`node bridge/tests/netroute-unit.mjs` 全绿；`npm run lint` / `prettier --check` 干净。

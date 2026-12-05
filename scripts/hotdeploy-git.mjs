@@ -18,9 +18,6 @@ function gitIn(repo, args) {
   };
 }
 
-const DEFAULT_HOTDEPLOY_PROXY = "http://127.0.0.1:18791";
-export { DEFAULT_HOTDEPLOY_PROXY };
-
 /**
  * `git fetch` 每次尝试的等待上限（D375）。libcurl 的连接超时是 300s，直连被墙时
  * 「检查更新」会静默坐满五分钟、界面看起来就是卡死；部署用的 fetch 宁可早点判不通。
@@ -211,8 +208,13 @@ export function readPiHttpProxy(env = process.env) {
 }
 
 /**
- * 热部署 fetch 的代理候选，按可信度排：pi 设置里显式填的 → 系统代理 → 当前进程 env → 历史默认端口。
+ * 热部署 fetch 的代理候选，按可信度排：pi 设置里显式填的 → 系统代理 → 当前进程 env。
  * 同一代理只留一次。**纯函数**：系统代理由调用方探好后从 `extra.system` 传进来，好测。
+ *
+ * 一个写死的端口都不留（D536）：写死等于把「哪台机器上能用」编进代码，换台机器就是赌运气。
+ * 谁都没配时候选为空，fetch 只走直连与换传输 —— 这两种「没配代理」的机器上本来就够用。
+ * `BILLION_CONTEXT_PROXY` 也不读：它是模型网关的占位主机名（`http://billion-context.inline`），
+ * 不是 HTTP 出口代理，拿去连只是一次白等满 90s（`bridge/src/netroute.ts` 早已同样不认）。
  */
 export function proxyCandidates(env = process.env, extra = {}) {
   const out = [];
@@ -222,17 +224,8 @@ export function proxyCandidates(env = process.env, extra = {}) {
   };
   push(extra.httpProxy);
   for (const value of extra.system ?? []) push(value);
-  for (const key of [
-    "BILLION_CONTEXT_PROXY",
-    "HTTPS_PROXY",
-    "https_proxy",
-    "HTTP_PROXY",
-    "http_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-  ])
+  for (const key of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"])
     push(env[key]);
-  push(DEFAULT_HOTDEPLOY_PROXY);
   return out;
 }
 

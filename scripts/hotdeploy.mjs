@@ -440,8 +440,8 @@ function failAfterStash(step, result, code, message) {
 /**
  * 本机 GitHub 直连常不通：按 AGENTS.md，失败才按需带代理，不写进全局 config。
  *
- * 候选不能只看 env：worker 的 env 通常是空的（bridge 是手起的），只看 env 等于只试那个写死的
- * 18791 —— 它现在多数机器上都不在监听。所以先读 pi 设置里的 httpProxy，再读系统代理（D376）。
+ * 候选只看「用户真的配过的东西」：pi 设置里的 httpProxy、系统代理、进程 env，一个写死的端口都不留（D536）。
+ * worker 的 env 通常是空的（bridge 是手起的），那就只剩前两样；全都没有时只走直连与换传输。
  */
 /** 直连：清掉代理变量，上限见 FETCH_DIRECT_TIMEOUT_MS（D375）。首轮短、重试轮才放宽。 */
 function fetchDirectOnce(nth, budget, limit = FETCH_DIRECT_TIMEOUT_MS) {
