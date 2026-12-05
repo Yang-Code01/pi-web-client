@@ -110,6 +110,9 @@ function mountChain(hash: string): boolean {
     openChain: (child) => {
       location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(child)}`;
     },
+    onRetell: (qaId) => {
+      location.hash = `#/t/${encodeURIComponent(slug)}/r/${encodeURIComponent(qaId)}`;
+    },
   });
   return true;
 }

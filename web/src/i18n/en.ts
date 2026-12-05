@@ -1966,6 +1966,8 @@ export const en: Dict = {
   "在同一个进程里换一条新会话：上下文和 token 归零，不等重启":
     "Start a fresh session inside the same process: context and tokens go to zero, no restart",
   我: "Me",
+  停: "Stop",
+  "在这条线里接着问…": "Keep asking in this thread…",
   发送: "Send",
   "问一句就行。它不进会话列表，也不记得上一次的上下文——除非你没点「清空」。":
     "Just ask. It never joins the session list and does not remember past context — unless you have not pressed Clear.",

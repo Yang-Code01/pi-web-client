@@ -8,10 +8,13 @@
  * 就少一处「卡片里能选中、整页里选不中」这种两页漂移。
  */
 import { tr } from "../i18n/index.ts";
+import { askTopic, stopTopic } from "./ask.ts";
+import { AnswerView } from "./answer.ts";
 import { deleteChain, getSettings, readTopic, type ChainRow, type TopicDetail } from "./api.ts";
 import { button, el } from "./dom.ts";
 import { filesOf } from "./blocks.ts";
-import { modelRefOfKey, type LearningModelRef } from "./frame.ts";
+import { askPrompt } from "./prompt.ts";
+import { modelKeyOf, modelRefOfKey, type LearningModelRef } from "./frame.ts";
 import { scanStream } from "./stream.ts";
 import { saveMarks } from "./save.ts";
 import { ThreadBody } from "./thread.ts";
@@ -23,6 +26,8 @@ export interface ChainPageHost {
   /** 回上一层：主干的链回学习页，嵌在链里的回它父链那一页。 */
   back(parent: string | null): void;
   openChain(chainId: string): void;
+  /** 去某条问答的复述页（回答右上角那颗「复述」，#871）。 */
+  onRetell(qaId: string): void;
 }
 
 class ChainPage {
@@ -40,6 +45,11 @@ class ChainPage {
   /** 两下删除的第一下之后：头上那颗按钮变成「真的删掉」。 */
   private confirming = false;
   private closed = false;
+  /** 底栏：在这条链里接着问（展开之后也要能问，用户截图里缺的就是它）。 */
+  private readonly input = el("textarea", "ln-input tp-input");
+  private readonly send = button(tr("发送"), "ln-go");
+  private readonly foot = el("footer", "tp-foot");
+  private running: AbortController | null = null;
 
   constructor(root: HTMLElement, host: ChainPageHost) {
     this.root = root;
@@ -56,6 +66,7 @@ class ChainPage {
       onMark: (qaId, where, mark) => void this.changeMarks(qaId, where, { add: mark }),
       onUnmark: (qaId, where, span) => void this.changeMarks(qaId, where, { remove: span }),
       onChanged: () => void this.load(),
+      onRetell: (qaId) => host.onRetell(qaId),
       // 被删的正是当前这一条：页没了，往上一层走。
       onDeleted: (id) => {
         if (id === this.host.chainId) this.leave();
@@ -76,9 +87,22 @@ class ChainPage {
     head.append(acts);
 
     this.note.hidden = true;
-    // 三栏：左边这条链的正文、右边新长出来的那条线（与学习页同形，`ThreadBody` 里那份 `SidePane`）。
+    this.input.rows = 2;
+    this.input.placeholder = tr("在这条线里接着问…");
+    this.input.setAttribute("aria-label", tr("接着问"));
+    this.input.onkeydown = (ev) => {
+      if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
+      ev.preventDefault();
+      void this.submit();
+    };
+    this.send.onclick = () => {
+      if (this.running) this.stop();
+      else void this.submit();
+    };
+    this.foot.append(this.input, this.send);
+    // 三栏：左边这条链的正文（含底栏）、右边新长出来的那条线（与学习页同形，`ThreadBody` 里那份 `SidePane`）。
     const col = el("div", "tp-col");
-    col.append(this.quote, this.note, this.body.node);
+    col.append(this.quote, this.note, this.body.node, this.foot);
     const row = el("div", "tp-cols");
     row.append(col, this.body.pane.node);
     this.root.replaceChildren(head, row);
@@ -87,6 +111,69 @@ class ChainPage {
       this.closed = true;
       this.body.dispose();
     };
+  }
+
+  /** 在这条链里接着问：先挂到列表上，边收边画，答完重取一遍。 */
+  private async submit(): Promise<void> {
+    if (this.running || this.closed) return;
+    const q = this.input.value.trim();
+    if (!q) return;
+    this.input.value = "";
+    const turn = el("section", "lp-turn");
+    turn.append(el("p", "lp-q", q));
+    const view = new AnswerView();
+    turn.append(view.root);
+    this.body.node.append(turn);
+    this.body.node.scrollTop = this.body.node.scrollHeight;
+    this.note.textContent = tr("正在回答…");
+    this.note.hidden = false;
+    this.setBusy(true);
+
+    const controller = new AbortController();
+    this.running = controller;
+    let text = "";
+    try {
+      await askTopic(
+        {
+          ws: this.host.ws(),
+          slug: this.host.slug,
+          thread: this.host.chainId,
+          q,
+          prompt: askPrompt(this.detail?.meta.draft ?? "", filesOf(scanStream(this.detail?.meta.draft ?? "").done), q),
+          model: this.pick ? modelKeyOf(this.pick) : undefined,
+          thinking: this.pick?.level,
+          signal: controller.signal,
+        },
+        {
+          onDelta: (chunk) => {
+            text += chunk;
+            view.update(text);
+          },
+          onReset: () => {
+            text = "";
+          },
+          onDone: () => undefined,
+        },
+      );
+    } catch (err) {
+      this.note.textContent = (err as Error).message;
+      this.note.hidden = false;
+    } finally {
+      if (this.running === controller) this.running = null;
+      this.setBusy(false);
+      void this.load();
+    }
+  }
+
+  /** 停：按钮在跑的时候变成「停」。 */
+  private stop(): void {
+    stopTopic({ ws: this.host.ws(), slug: this.host.slug, thread: this.host.chainId });
+    this.running?.abort();
+  }
+
+  private setBusy(on: boolean): void {
+    this.send.textContent = on ? tr("停") : tr("发送");
+    this.send.classList.toggle("stop", on);
   }
 
   /** 标一处 / 取消一处（链页里也一样能标黄）。 */
