@@ -34,6 +34,7 @@ import {
   writeRoute,
 } from "./hotdeploy-git.mjs";
 import { PACKAGES, buildSha, changedPackages, noChangeHit } from "./hotdeploy-plan.mjs";
+import { failureLines, readSince } from "./hotdeploy-log.mjs";
 import { bridgeEntry, isShellEntry } from "./bridge-entry.mjs";
 import { psQuote, windowHostOf, windowScript } from "./hotdeploy-window.mjs";
 
@@ -440,7 +441,7 @@ function failAfterStash(step, result, code, message) {
  * 本机 GitHub 直连常不通：按 AGENTS.md，失败才按需带代理，不写进全局 config。
  *
  * 候选不能只看 env：worker 的 env 通常是空的（bridge 是手起的）。所以先读 pi 设置里的 `httpProxy`，
- * 再读系统代理（D376）。一个都读不到就是没有候选 —— 不放写死的端口兜底（D535）。
+ * 再读系统代理（D376）。一个都读不到就是没有候选 —— 不放写死的端口兜底（D536）。
  */
 /** 直连：清掉代理变量，上限见 FETCH_DIRECT_TIMEOUT_MS（D375）。首轮短、重试轮才放宽。 */
 function fetchDirectOnce(nth, budget, limit = FETCH_DIRECT_TIMEOUT_MS) {
@@ -546,7 +547,7 @@ function fetchOrigin() {
       return { ok: true };
     }
   }
-  // 没有任何候选时说「重启 bridge 再试」只会把人送进死循环：这台机器压根没配过代理（D535）。
+  // 没有任何候选时说「重启 bridge 再试」只会把人送进死循环：这台机器压根没配过代理（D536）。
   const hint =
     proxies.length === 0
       ? "；这台机器没读到任何代理（pi 设置的 httpProxy、系统代理、环境变量都是空的）—— 先开代理，或在设置里填上 HTTP 代理"
@@ -628,6 +629,13 @@ function build(plan) {
   // Node 在 Windows 上不能直接 spawn .cmd（EINVAL），整条命令过 shell；输出走日志文件，不占终端。
   const args = plan.full ? ["run", "build"] : ["run", "build", "--", "--only", plan.packages.join(",")];
   log(`编译 ${plan.full ? "三个包（全量）" : plan.packages.join(" + ")}：${plan.why}`);
+  // 日志是整轮共用的追加文件：先记下当前位置，失败时只从这里面挑报错（原因见 hotdeploy-log.mjs 抬头）。
+  let from = 0;
+  try {
+    from = fs.statSync(LOG).size;
+  } catch {
+    /* 还没有日志文件：从头算，反正只会在本轮写入后读它 */
+  }
   const out = fs.openSync(LOG, "a");
   const opts = { stdio: ["ignore", out, out], env: process.env };
   if (WIN) opts.shell = true;
@@ -635,10 +643,7 @@ function build(plan) {
   fs.closeSync(out);
   if (r.error) return { code: 1, why: r.error.message };
   const code = r.status ?? 1;
-  if (code !== 0) {
-    const tail = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split(/\r?\n/).slice(-12).join("\n") : "";
-    return { code, why: tail.slice(-1200) };
-  }
+  if (code !== 0) return { code, why: failureLines(readSince(LOG, from)) };
   return { code: 0, why: "" };
 }
 

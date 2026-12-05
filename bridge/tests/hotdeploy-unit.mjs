@@ -9,7 +9,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, pickRun, tailLines } from "../src/hotdeploy.ts";
+import {
+  buildBranchRows,
+  failureReasonFromRun,
+  parseRefLines,
+  parseTrack,
+  parseWorktrees,
+  pickRun,
+  tailLines,
+} from "../src/hotdeploy.ts";
 import {
   FETCH_ATTEMPTS,
   FETCH_DIRECT_TIMEOUT_MS,
@@ -28,6 +36,7 @@ import {
   writeRoute,
 } from "../../scripts/hotdeploy-git.mjs";
 import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
+import { failureLines, readSince } from "../../scripts/hotdeploy-log.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
 
 const TAB = String.fromCharCode(9);
@@ -135,7 +144,7 @@ assert.deepEqual(
   ["http://127.0.0.1:7899"],
   "代理 URL 正规化后去重",
 );
-assert.deepEqual(proxyCandidates({}), [], "没有环境代理、也没配系统代理时就是没有候选（D535）");
+assert.deepEqual(proxyCandidates({}), [], "没有环境代理、也没配系统代理时就是没有候选（D536）");
 assert.deepEqual(
   proxyCandidates({ BILLION_CONTEXT_PROXY: "http://127.0.0.1:7899", ALL_PROXY: "socks5://127.0.0.1:1080" }),
   ["http://127.0.0.1:7899", "socks5://127.0.0.1:1080"],
@@ -165,7 +174,7 @@ const gitCode = gitSrc
   .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
   .join("\n");
 const hardcoded = /\b\d{1,3}(?:\.\d{1,3}){3}:\d+/.exec(gitCode);
-assert.equal(hardcoded, null, `scripts/hotdeploy-git.mjs 里不许写死代理地址或端口（D535）：${hardcoded?.[0]}`);
+assert.equal(hardcoded, null, `scripts/hotdeploy-git.mjs 里不许写死代理地址或端口（D536）：${hardcoded?.[0]}`);
 
 // 系统代理的两种写法（只解文本，不去碰真注册表）
 assert.deepEqual(parseWindowsProxyServer("127.0.0.1:7899"), ["http://127.0.0.1:7899"], "一个地址时所有协议共用");
@@ -399,7 +408,7 @@ assert.ok(
 assert.ok(/\.\.\.changedPackages\(|changedPackages\(/.test(workerSrc), "worker 要按改动文件选包");
 // 「已是最新」比的是正在跑的脑：两个起 worker 的地方都要传 --running，worker 要交给 noChangeHit。
 assert.ok(/runningId:\s*RUNNING/.test(workerSrc), "worker 要把 --running 交给 noChangeHit");
-for (const name of ["hotdeploy.ts", "host.ts"]) {
+for (const name of ["hotdeploy.ts", "host/deploy-run.ts"]) {
   const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", name), "utf8");
   assert.ok(/args\.push\("--running"/.test(src), `${name} 起 worker 时要传 --running`);
 }
@@ -474,6 +483,103 @@ assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSr
   );
   assert.equal(live?.phase, "running");
   assert.equal(live?.stage, "running");
+
+  // 壳报失败：面板拿到的 run.error 就是壳的那句话（不能又被换回退出码）。
+  const failed = pickRun(
+    worker("build-failed", "2026-12-01T10:05:00Z"),
+    {
+      phase: "failed",
+      at: Date.parse("2026-12-01T10:06:00Z"),
+      ok: false,
+      reason: "构建失败：src/a.ts(1,2): error TS1: x",
+    },
+    "host",
+    7864,
+  );
+  assert.match(String(failed?.error), /error TS1/, "失败原因要原样送到面板");
+  assert.equal(failed?.phase, "fail");
+}
+
+// ------------------------------------------------- ⑭ 失败原因：从本轮 state 里读，别只剩退出码
+
+{
+  const since = Date.parse("2026-12-05T14:29:00Z");
+  assert.equal(
+    failureReasonFromRun(
+      {
+        result: "build-failed",
+        error: "src/windowdrag.ts(221,7): error TS2353: 假的报错\n✗ 类型检查没过：web/dist 保持原样\n\n✗ 构建失败：web",
+        finishedAt: "2026-12-05T14:29:16Z",
+      },
+      1,
+      since,
+    ),
+    "构建失败：src/windowdrag.ts(221,7): error TS2353: 假的报错 / ✗ 类型检查没过：web/dist 保持原样 / ✗ 构建失败：web",
+  );
+  assert.equal(failureReasonFromRun(null, 1, since), "构建失败（退出码 1）");
+  // 陈旧记录（finishedAt 早于本轮开跑）不能当这一轮的原因。
+  assert.equal(
+    failureReasonFromRun(
+      { result: "build-failed", error: "上一轮的报错", finishedAt: "2026-12-05T14:28:00Z" },
+      1,
+      since,
+    ),
+    "构建失败（退出码 1）",
+  );
+  assert.equal(
+    failureReasonFromRun(
+      { result: "stash-failed", error: "git stash 冲突", finishedAt: "2026-12-05T14:29:16Z" },
+      2,
+      since,
+    ),
+    "部署失败（stash-failed）：git stash 冲突",
+  );
+  // failAfterStash 把「本地改动恢复失败」接在 message 最后，前 4 行截不到它，但它最要紧。
+  const why = [
+    "error TS1: 第一行",
+    "noise 2",
+    "noise 3",
+    "noise 4",
+    "noise 5",
+    "本地改动恢复失败（stash: abc123）：boom",
+  ];
+  const reason = failureReasonFromRun(
+    { result: "build-failed", error: why.join("\n"), finishedAt: "2026-12-05T14:29:16Z" },
+    1,
+    since,
+  );
+  assert.match(reason, /error TS1/);
+  assert.match(reason, /本地改动恢复失败（stash: abc123）/, "恢复失败的那行不能被前 4 行截掉");
+}
+
+// ------------------------------------------------- ⑮ 构建失败原因：只取本轮输出里的报错行，不拿日志尾凑数
+
+{
+  const noisy = [
+    "> fake@1.0.0 build",
+    "src/windowdrag.ts(221,7): error TS2353: Object literal may only specify known properties",
+    ...Array.from({ length: 20 }, (_, i) => `dist.next/assets/chunk-${i}.js   10.00 kB │ gzip: 1.00 kB`),
+    "(!) Some chunks are larger than 500 kB after minification.",
+    "✗ 类型检查没过：web/dist 保持原样",
+    "✗ 构建失败：web",
+  ].join("\n");
+  const why = failureLines(noisy);
+  assert.match(why, /error TS2353/, "tsc 报错要留下");
+  assert.match(why, /✗ 构建失败：web/);
+  assert.doesNotMatch(why, /chunk-\d+\.js/, "产物体积表不是原因，不能占位置");
+  assert.equal(failureLines(""), "", "一行都挑不到也不编");
+
+  // readSince：只读 offset 之后新增的那一段；文件变短读不到、文件不存在=空串。
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-log-"));
+  const file = path.join(dir, "worker.log");
+  fs.writeFileSync(file, "old-1\nold-2\n");
+  const from = fs.statSync(file).size;
+  fs.appendFileSync(file, "error TS1: 新的报错\nasset 1\n");
+  assert.equal(readSince(file, from).trim(), "error TS1: 新的报错\nasset 1");
+  assert.match(failureLines(readSince(file, from)), /error TS1/);
+  assert.equal(readSince(file, 999999), "", "offset 超过文件长度就当没读到");
+  assert.equal(readSince(path.join(dir, "nope.log"), 0), "");
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log("hotdeploy-unit: ok");
