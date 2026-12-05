@@ -139,11 +139,7 @@ function pointNode(pieces: Piece[], at: number, isEnd: boolean): { node: Text; o
  * 逐个区间去 `Range.surroundContents` 会把前面算好的偏移弄坏；这里按节点走一遍，
  * 每个节点上把要包的那几截切出来，切完再挂回去，`textContent` 一个字都不多不少。
  */
-export function paintRanges(
-  root: HTMLElement,
-  spans: RangeSpan[],
-  onPick: (id: string) => void,
-): HTMLButtonElement[] {
+export function paintRanges(root: HTMLElement, spans: RangeSpan[], onPick: (id: string) => void): HTMLButtonElement[] {
   return wrapSpans(root, spans, (span, text) => {
     const btn = document.createElement("button");
     btn.type = "button";

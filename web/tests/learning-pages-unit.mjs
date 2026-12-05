@@ -15,7 +15,14 @@ import { test } from "node:test";
 const { outlineOf } = await import("../src/learning/pages.ts");
 
 const qa = (id, thread, q, at) => ({ id, thread, q, at, text: "{}" });
-const chain = (id, parent, qaId, text, at) => ({ id, parent, at, anchor: { qa: qaId, start: 0, end: 2, text }, qaCount: 1, lastQuestion: "" });
+const chain = (id, parent, qaId, text, at) => ({
+  id,
+  parent,
+  at,
+  anchor: { qa: qaId, start: 0, end: 2, text },
+  qaCount: 1,
+  lastQuestion: "",
+});
 
 /** 主干两页 + 一条挂在第二页的链（两轮）+ 挂在链上的第二层。 */
 function sample() {

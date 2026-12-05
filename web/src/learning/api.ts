@@ -237,7 +237,11 @@ export function listDeleted(input: { ws: string }): Promise<{ items: DeletedRow[
 }
 
 /** 删一条追问链（连挂在它下面的链一起进回收处）。 */
-export function deleteChain(input: { ws: string; slug: string; chainId: string }): Promise<{ name: string; qa: string[] }> {
+export function deleteChain(input: {
+  ws: string;
+  slug: string;
+  chainId: string;
+}): Promise<{ name: string; qa: string[] }> {
   return call(`/topics/${encodeURIComponent(input.slug)}/chains/${encodeURIComponent(input.chainId)}/delete`, {
     method: "POST",
     body: JSON.stringify({ ws: input.ws }),

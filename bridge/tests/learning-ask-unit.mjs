@@ -291,7 +291,10 @@ test("追问链的提问带着锚点落盘：哪条回答的第几个字到第�
     assert.deepEqual(chainQa.anchor, { qa: main.id, start: 3, end: 5, text: "跳过" });
     assert.equal(chainQa.q, "为什么叫跳过", "落盘的是短的那一句");
     const chains = store.listChains({ wsKey: WS, slug });
-    assert.deepEqual(chains.map((chain) => chain.id), ["c-1"]);
+    assert.deepEqual(
+      chains.map((chain) => chain.id),
+      ["c-1"],
+    );
     assert.equal(chains[0].anchor.qa, main.id);
   } finally {
     server.close();

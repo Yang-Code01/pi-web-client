@@ -21,18 +21,7 @@ import {
   uiPrefsFrom,
 } from "../src/chrome.ts";
 
-const TOP = [
-  "artifacts",
-  "terminal",
-  "files",
-  "notes",
-  "peer",
-  "learning",
-  "scratch",
-  "jira",
-  "mail",
-  "filesearch",
-];
+const TOP = ["artifacts", "terminal", "files", "notes", "peer", "learning", "scratch", "jira", "mail", "filesearch"];
 const BOTTOM = ["skills", "context", "ext", "attach", "model"];
 // D332 之后宽度不再参与可见性：场景只剩「有会话 / 没会话」一个维度（原先按桌面 / 390 分四组）。
 const SESSION = { hasSession: true };

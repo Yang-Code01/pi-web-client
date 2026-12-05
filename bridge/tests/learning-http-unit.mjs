@@ -343,8 +343,15 @@ test("链的坏请求：坏 id 400、不存在的链 404、名字不合法 400�
     const slug = await seedChains(store);
     assert.equal((await call("POST", `/api/learning/topics/${slug}/chains/main/delete`, { ws: WS })).status, 400);
     assert.equal((await call("POST", `/api/learning/topics/${slug}/chains/c-9/delete`, { ws: WS })).status, 404);
-    assert.equal((await call("POST", `/api/learning/topics/${slug}/chains/restore`, { ws: WS, name: "../x" })).status, 400);
-    assert.equal((await call("GET", `/api/learning/topics/nope-1/chains/deleted?ws=${WS}`)).status, 200, "空台也照常回空列表");
+    assert.equal(
+      (await call("POST", `/api/learning/topics/${slug}/chains/restore`, { ws: WS, name: "../x" })).status,
+      400,
+    );
+    assert.equal(
+      (await call("GET", `/api/learning/topics/nope-1/chains/deleted?ws=${WS}`)).status,
+      200,
+      "空台也照常回空列表",
+    );
     // 服务还活着：紧接着列一次台子
     assert.equal((await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`)).status, 200);
   } finally {
@@ -405,8 +412,16 @@ test("思维模型：GET /thoughts 跨学习台给收藏的图；复述稿不计
   try {
     const one = store.createTopic({ wsKey: WS, title: "索引" });
     const two = store.createTopic({ wsKey: WS, title: "哈希" });
-    store.writeQa({ wsKey: WS, slug: one.slug, qa: { id: "m1", at: 10, q: "问一", thread: "main", text: "答一", kept: [1] } });
-    store.writeQa({ wsKey: WS, slug: two.slug, qa: { id: "r1", at: 20, q: "复述", thread: "retell-m1", text: "复述稿", kept: [0] } });
+    store.writeQa({
+      wsKey: WS,
+      slug: one.slug,
+      qa: { id: "m1", at: 10, q: "问一", thread: "main", text: "答一", kept: [1] },
+    });
+    store.writeQa({
+      wsKey: WS,
+      slug: two.slug,
+      qa: { id: "r1", at: 20, q: "复述", thread: "retell-m1", text: "复述稿", kept: [0] },
+    });
 
     const thoughts = await call("GET", `/api/learning/thoughts?ws=${encodeURIComponent(WS)}`);
     assert.equal(thoughts.status, 200);
@@ -449,7 +464,10 @@ test("读资料：GET /files 给回正文；带上级目录的 400、不存在 4
     fs.mkdirSync(path.dirname(path.join(base, "速查.md")), { recursive: true });
     fs.writeFileSync(path.join(base, "速查.md"), "# 速查\n跳过大半行\n");
 
-    const got = await call("GET", `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/${encodeURIComponent("速查.md")}`);
+    const got = await call(
+      "GET",
+      `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/${encodeURIComponent("速查.md")}`,
+    );
     assert.equal(got.status, 200);
     assert.equal(got.body.text, "# 速查\n跳过大半行\n");
 
@@ -460,7 +478,10 @@ test("读资料：GET /files 给回正文；带上级目录的 400、不存在 4
     assert.equal(up.status, 400, "带上级目录的读不到");
     const inner = await call("GET", `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=topic.json`);
     assert.equal(inner.status, 400, "不在 files/ 下的读不到");
-    const missing = await call("GET", `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/nope.md`);
+    const missing = await call(
+      "GET",
+      `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/nope.md`,
+    );
     assert.equal(missing.status, 404);
   } finally {
     server.close();

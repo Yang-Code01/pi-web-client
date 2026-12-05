@@ -403,10 +403,7 @@ test("回收处的链按时间倒序；同一个链名删两次各占一条", as
   const trash = store.listDeletedChains({ wsKey: WS_A, slug });
   assert.equal(trash.length, 2);
   assert.equal(trash[0].chain, "c-2", "最近删的排前面");
-  assert.deepEqual(
-    trash.map((row) => row.qaCount).sort(),
-    [1, 3],
-  );
+  assert.deepEqual(trash.map((row) => row.qaCount).sort(), [1, 3]);
 });
 
 // ---------------------------------------------------------------- 标记与页颜色（#870）
@@ -415,7 +412,11 @@ test("改写一条问答的标记与页颜色：只动给的那一项，问题�
   const { store } = freshRoot();
   const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
   const slug = made.slug;
-  store.writeQa({ wsKey: WS_A, slug, qa: { id: "qa-1", at: 1, q: "问", thread: "main", text: "答", interrupted: true } });
+  store.writeQa({
+    wsKey: WS_A,
+    slug,
+    qa: { id: "qa-1", at: 1, q: "问", thread: "main", text: "答", interrupted: true },
+  });
 
   const marked = store.updateQa({
     wsKey: WS_A,
@@ -439,7 +440,11 @@ test("页颜色只认 0~17：写成 18 / -1 / 字符串一律 400，不改文件
   const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
   store.writeQa({ wsKey: WS_A, slug: made.slug, qa: { id: "qa-1", at: 1, q: "问", text: "答" } });
   for (const color of [18, -1, 3.5, "3"]) {
-    assert.throws(() => store.updateQa({ wsKey: WS_A, slug: made.slug, id: "qa-1", color }), /颜色|color|档/i, String(color));
+    assert.throws(
+      () => store.updateQa({ wsKey: WS_A, slug: made.slug, id: "qa-1", color }),
+      /颜色|color|档/i,
+      String(color),
+    );
   }
   assert.equal(store.readTopic({ wsKey: WS_A, slug: made.slug }).qa[0].color, undefined);
 });

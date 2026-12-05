@@ -571,8 +571,7 @@ export class LearningStore {
       .replace(/\\\\/g, "/")
       .trim();
     const segments = rel.split("/");
-    const bad =
-      !rel.startsWith("files/") || segments.some((seg) => seg === ".." || seg === ".") || rel.includes("\\0");
+    const bad = !rel.startsWith("files/") || segments.some((seg) => seg === ".." || seg === ".") || rel.includes("\\0");
     if (bad) throw new LearningError("bad-path", "资料只能读学习台自己的 files/ 目录");
     if (!this.readMeta(location, wsKey, slug)) throw new LearningError("not-found", "没有这个学习台");
     const base = path.resolve(this.topicDir(location, wsKey, slug), "files");
@@ -890,7 +889,7 @@ function cascadeOf(chainId: string, qa: QaRecord[]): Set<string> {
   const doomed = new Set<string>();
   if (!parentOfThread.has(chainId)) return doomed;
   doomed.add(chainId);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const [thread, parent] of parentOfThread) {
       if (doomed.has(thread) || !parent || !doomed.has(parent)) continue;

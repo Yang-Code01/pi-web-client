@@ -28,14 +28,19 @@ test("按序号取块：收了两张就取两张，序号是原文里的位置",
 });
 
 test("越界 / 重复 / 坏序号都跳过，不抛错", () => {
-  assert.deepEqual(keptBlocks(TEXT, [9, 1, 1, -2, 1.5, "2", null]).map((item) => item.index), [1]);
+  assert.deepEqual(
+    keptBlocks(TEXT, [9, 1, 1, -2, 1.5, "2", null]).map((item) => item.index),
+    [1],
+  );
   assert.deepEqual(keptBlocks(TEXT, []), []);
   assert.deepEqual(keptBlocks(TEXT, "不是数组"), []);
   assert.deepEqual(keptBlocks("", [0]), [], "原文空的时候一处也取不到");
 });
 
 test("列表页只画图：文字块与「已存到资料」那行不算思维模型", () => {
-  const text =
-    TEXT + JSON.stringify({ t: "saved", path: "files/x.md", note: "存了" }) + String.fromCharCode(10);
-  assert.deepEqual(keptViews(text, [0, 1]).map((item) => item.index), [1]);
+  const text = TEXT + JSON.stringify({ t: "saved", path: "files/x.md", note: "存了" }) + String.fromCharCode(10);
+  assert.deepEqual(
+    keptViews(text, [0, 1]).map((item) => item.index),
+    [1],
+  );
 });

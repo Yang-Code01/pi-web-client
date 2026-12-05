@@ -9,9 +9,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { TONE_COUNT, toneClass, markSpans, markOfSelection, addMark, removeMark } = await import(
-  "../src/learning/marks.ts"
-);
+const { TONE_COUNT, toneClass, markSpans, markOfSelection, addMark, removeMark } =
+  await import("../src/learning/marks.ts");
 
 const TEXT = "索引之所以快，是因为它跳过大部分行。就像查字典不用从头翻。";
 

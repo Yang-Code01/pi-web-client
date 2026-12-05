@@ -79,7 +79,11 @@ export function chainCard(opts: ChainCardOpts): HTMLElement {
   for (const row of opts.qa) body.append(cardTurn(row));
   card.append(cardHead(opts, body));
   if (opts.qa.length) {
-    const meta = el("p", "lp-card-meta", tr("问过 {n} 轮 · {p1}", { n: opts.qa.length, p1: fmtRelative(opts.qa[0].at) }));
+    const meta = el(
+      "p",
+      "lp-card-meta",
+      tr("问过 {n} 轮 · {p1}", { n: opts.qa.length, p1: fmtRelative(opts.qa[0].at) }),
+    );
     card.append(meta);
   }
   card.append(body);

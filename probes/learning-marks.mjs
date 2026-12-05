@@ -37,7 +37,15 @@ const until = async (fn, ms, what) => {
 };
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const CWD = "F:/proj-05";
 const GROUP = { id: "f:/proj-05", name: "proj-05", key: CWD, manual: false };
 const SESSION = {
@@ -158,7 +166,16 @@ async function learningApi(req, res, url, json) {
     return json(200, {
       ok: true,
       location: "workspace",
-      topics: [{ slug: SLUG, title: meta().title, asks: meta().ask, lastQuestion: "第三页", qaCount: 3, updatedAt: Date.now() }],
+      topics: [
+        {
+          slug: SLUG,
+          title: meta().title,
+          asks: meta().ask,
+          lastQuestion: "第三页",
+          qaCount: 3,
+          updatedAt: Date.now(),
+        },
+      ],
       other: { location: "global", count: 0 },
     });
   }
@@ -222,7 +239,15 @@ server.on("upgrade", (req, socket, head) => {
       }
       if (msg.type === "subscribe") {
         ws.send(
-          JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }),
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
         );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
@@ -325,26 +350,33 @@ async function selectIn(selector, from, to) {
 
 // ---------------------------------------------------------------- 标记画在哪儿
 
-const marks = () => inner.evaluate(() =>
-  Array.from(document.querySelectorAll(".lp-mark")).map((mark) => ({
-    qa: mark.closest("[data-qa]")?.dataset.qa ?? mark.closest("[data-q]")?.dataset.q ?? "",
-    where: mark.closest("[data-q]") ? "question" : "answer",
-    text: mark.textContent,
-    start: Number(mark.dataset.markStart),
-    end: Number(mark.dataset.markEnd),
-    bg: getComputedStyle(mark).backgroundColor,
-  })),
-);
+const marks = () =>
+  inner.evaluate(() =>
+    Array.from(document.querySelectorAll(".lp-mark")).map((mark) => ({
+      qa: mark.closest("[data-qa]")?.dataset.qa ?? mark.closest("[data-q]")?.dataset.q ?? "",
+      where: mark.closest("[data-q]") ? "question" : "answer",
+      text: mark.textContent,
+      start: Number(mark.dataset.markStart),
+      end: Number(mark.dataset.markEnd),
+      bg: getComputedStyle(mark).backgroundColor,
+    })),
+  );
 const drawn = await marks();
 ok(drawn.length === 3, `画出来三处（m1 回答 / m1 问题 / m2 回退）——实际 ${drawn.length}`);
 const inAnswer = drawn.find((mark) => mark.qa === "m1" && mark.where === "answer");
 ok(inAnswer?.text === "跳过了大部分行", `回答里的标记落在原句上（${inAnswer?.text}）`);
-ok(inAnswer?.bg && inAnswer.bg !== "rgba(0, 0, 0, 0)" && inAnswer.bg !== "transparent", `黄底真的铺上了（${inAnswer?.bg}）`);
+ok(
+  inAnswer?.bg && inAnswer.bg !== "rgba(0, 0, 0, 0)" && inAnswer.bg !== "transparent",
+  `黄底真的铺上了（${inAnswer?.bg}）`,
+);
 const inQuestion = drawn.find((mark) => mark.where === "question");
 ok(inQuestion?.qa === "m1" && inQuestion.text === "索引", `问题里也能标（${inQuestion?.qa} / ${inQuestion?.text}）`);
 const relocated = drawn.find((mark) => mark.qa === "m2");
 ok(relocated?.text === "第二页讲", `偏移写错时按原文回退（${relocated?.text}）`);
-ok(drawn.every((mark) => mark.qa !== "m3"), "找不到原文的那处不画（数据还留在磁盘上）");
+ok(
+  drawn.every((mark) => mark.qa !== "m3"),
+  "找不到原文的那处不画（数据还留在磁盘上）",
+);
 
 // ---------------------------------------------------------------- 100% 与 150%：同一段字
 
@@ -368,7 +400,10 @@ await inner.evaluate(() => {
 });
 await sleep(150);
 ok(at100[0]?.text === at150[0]?.text, `字号 150% 下还是同一段字（${at100[0]?.text} ⇄ ${at150[0]?.text}）`);
-ok(at150[0]?.width > at100[0]?.width * 1.3, `几何跟着字号变（${Math.round(at100[0]?.width)} → ${Math.round(at150[0]?.width)}）`);
+ok(
+  at150[0]?.width > at100[0]?.width * 1.3,
+  `几何跟着字号变（${Math.round(at100[0]?.width)} → ${Math.round(at150[0]?.width)}）`,
+);
 ok(at100[0]?.start === at150[0]?.start, "锚的还是同一个字符位置");
 
 // ---------------------------------------------------------------- 页颜色：色点、淡色底、18 档
@@ -381,27 +416,42 @@ const dots = await inner.evaluate(() =>
   })),
 );
 ok(dots.length === 3, `每一页（底稿不算）行末都有一颗色点（${dots.length}）`);
-ok(dots.find((dot) => dot.key === "m1")?.tone === "tone-5", `m1 的色点是它的第 5 档（${dots.find((d) => d.key === "m1")?.tone}）`);
+ok(
+  dots.find((dot) => dot.key === "m1")?.tone === "tone-5",
+  `m1 的色点是它的第 5 档（${dots.find((d) => d.key === "m1")?.tone}）`,
+);
 ok(dots.find((dot) => dot.key === "m3")?.tone === "tone-17", "第 18 档也在（tone-17）");
 ok(dots.find((dot) => dot.key === "m2")?.tone === "", "没标颜色的那一页是空心点");
 const tint = await inner.evaluate(() => {
   const turn = document.querySelector('[data-qa="m1"]').closest(".lp-turn");
-  return { tone: Array.from(turn.classList).find((name) => /^tone-\d+$/.test(name)) ?? "", bg: getComputedStyle(turn).backgroundColor };
+  return {
+    tone: Array.from(turn.classList).find((name) => /^tone-\d+$/.test(name)) ?? "",
+    bg: getComputedStyle(turn).backgroundColor,
+  };
 });
 ok(tint.tone === "tone-5" && tint.bg !== "rgba(0, 0, 0, 0)", `那一页自己也铺了同一档的淡色（${tint.bg}）`);
 
 // 点色点：18 档 + 「不标颜色」；挑一档就存下来，回来变。
 await frame.locator('.tp-toc .toc-dot[data-key="m2"]').click();
-ok(await until(async () => (await frame.locator(".lp-pop-palette").count()) === 1, 3000, "色盘"), "点色点开出 18 档色盘");
+ok(
+  await until(async () => (await frame.locator(".lp-pop-palette").count()) === 1, 3000, "色盘"),
+  "点色点开出 18 档色盘",
+);
 const swatches = await frame.locator(".lp-swatch.has-tone").count();
 ok(swatches === 18, `18 档都在（${swatches}）`);
 await frame.locator('.lp-swatch[data-tone="9"]').click();
-ok(await until(async () => state.posts.some((post) => post.id === "m2" && post.body.color === 9), 4000, "存颜色"), "挑一档就存进这条问答");
+ok(
+  await until(async () => state.posts.some((post) => post.id === "m2" && post.body.color === 9), 4000, "存颜色"),
+  "挑一档就存进这条问答",
+);
 ok(
   await until(
     async () =>
       (await inner.evaluate(
-        () => Array.from(document.querySelectorAll('.tp-toc .toc-dot[data-key="m2"]')[0].classList).find((n) => /^tone-\d+$/.test(n)) ?? "",
+        () =>
+          Array.from(document.querySelectorAll('.tp-toc .toc-dot[data-key="m2"]')[0].classList).find((n) =>
+            /^tone-\d+$/.test(n),
+          ) ?? "",
       )) === "tone-9",
     4000,
     "色点跟着变",
@@ -417,14 +467,22 @@ await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "胶�
 ok((await frame.locator('.lp-pick-btn[data-act="ask"]').isVisible()) === true, "回答里两个动作都在（标黄 / 追问）");
 await frame.locator('.lp-pick-btn[data-act="mark"]').click();
 ok(
-  await until(async () => {
-    const posts = state.posts.filter((post) => post.id === "m1" && post.body.marks);
-    return posts.length > 0 && posts.at(-1).body.marks.some((mark) => mark.text.includes("就像查字典"));
-  }, 4000, "存标记"),
+  await until(
+    async () => {
+      const posts = state.posts.filter((post) => post.id === "m1" && post.body.marks);
+      return posts.length > 0 && posts.at(-1).body.marks.some((mark) => mark.text.includes("就像查字典"));
+    },
+    4000,
+    "存标记",
+  ),
   "标黄存进了 marks",
 );
 ok(
-  await until(async () => (await frame.locator('[data-qa="m1"] .lp-mark', { hasText: "就像查字典" }).count()) >= 1, 4000, "新标记出现"),
+  await until(
+    async () => (await frame.locator('[data-qa="m1"] .lp-mark', { hasText: "就像查字典" }).count()) >= 1,
+    4000,
+    "新标记出现",
+  ),
   "重画之后新标记就在页面上",
 );
 
@@ -434,10 +492,14 @@ await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "胶�
 ok((await frame.locator('.lp-pick-btn[data-act="ask"]').isVisible()) === false, "问题里只给「标黄」，不给「追问」");
 await frame.locator('.lp-pick-btn[data-act="mark"]').click();
 ok(
-  await until(async () => {
-    const posts = state.posts.filter((post) => post.id === "m1" && post.body.qmarks);
-    return posts.length > 0 && posts.at(-1).body.qmarks.some((mark) => mark.text === "为什么快");
-  }, 4000, "存问题里的标记"),
+  await until(
+    async () => {
+      const posts = state.posts.filter((post) => post.id === "m1" && post.body.qmarks);
+      return posts.length > 0 && posts.at(-1).body.qmarks.some((mark) => mark.text === "为什么快");
+    },
+    4000,
+    "存问题里的标记",
+  ),
   "问题里的标记存进了 qmarks（不是 marks）",
 );
 
@@ -446,12 +508,12 @@ ok(
 await frame.locator('[data-qa="m1"] .lp-mark', { hasText: "跳过了大部分行" }).click();
 ok(await until(async () => (await frame.locator(".lp-pop-menu").count()) === 1, 3000, "标记菜单"), "点标记弹出菜单");
 const actions = await frame.locator(".lp-pop-item").allInnerTexts();
-ok(actions.length === 2 && actions[0].includes("取消标记") && actions[1].includes("用它追问"), `两颗按钮（${actions.join(" / ")}）`);
-await frame.locator(".lp-pop-item", { hasText: "用它追问" }).click();
 ok(
-  await until(async () => (await frame.locator(".lp-card").count()) === 1, 4000, "卡片"),
-  "「用它追问」开出了卡片",
+  actions.length === 2 && actions[0].includes("取消标记") && actions[1].includes("用它追问"),
+  `两颗按钮（${actions.join(" / ")}）`,
 );
+await frame.locator(".lp-pop-item", { hasText: "用它追问" }).click();
+ok(await until(async () => (await frame.locator(".lp-card").count()) === 1, 4000, "卡片"), "「用它追问」开出了卡片");
 const quote = await frame.locator(".lp-card-quote").first().innerText();
 ok(quote.includes("跳过了大部分行"), `卡片引的就是标黄的那一段（${quote}）`);
 
@@ -459,11 +521,15 @@ ok(quote.includes("跳过了大部分行"), `卡片引的就是标黄的那一�
 await frame.locator('[data-qa="m1"] .lp-mark', { hasText: "跳过了大部分行" }).click();
 await frame.locator(".lp-pop-item", { hasText: "取消标记" }).click();
 ok(
-  await until(async () => {
-    const posts = state.posts.filter((post) => post.id === "m1" && post.body.marks);
-    const last = posts.at(-1)?.body.marks ?? [];
-    return posts.length > 0 && !last.some((mark) => mark.text.includes("跳过了大部分行"));
-  }, 4000, "存取消"),
+  await until(
+    async () => {
+      const posts = state.posts.filter((post) => post.id === "m1" && post.body.marks);
+      const last = posts.at(-1)?.body.marks ?? [];
+      return posts.length > 0 && !last.some((mark) => mark.text.includes("跳过了大部分行"));
+    },
+    4000,
+    "存取消",
+  ),
   "取消标记存下去了（marks 里没有那一处了）",
 );
 ok(
@@ -474,10 +540,7 @@ ok(
   ),
   "重画之后那一处黄底没了",
 );
-ok(
-  (await frame.locator('[data-qa="m1"] .lp-mark').count()) >= 1,
-  "同一页上别的标记（「就像查字典」）还在",
-);
+ok((await frame.locator('[data-qa="m1"] .lp-mark').count()) >= 1, "同一页上别的标记（「就像查字典」）还在");
 
 // ---------------------------------------------------------------- 刷新：标记还在（换主题也不丢）
 

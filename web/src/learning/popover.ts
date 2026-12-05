@@ -73,7 +73,12 @@ export function openMarkMenu(at: DOMRect, actions: { label: string; run: () => v
 }
 
 /** 18 档页颜色：每颗一个色块，最后加一个「不标颜色」。 */
-export function openPalette(at: DOMRect, count: number, current: number | null, onPick: (tone: number | null) => void): void {
+export function openPalette(
+  at: DOMRect,
+  count: number,
+  current: number | null,
+  onPick: (tone: number | null) => void,
+): void {
   openPopover(at, (close) => {
     const box = el("div", "lp-pop-palette");
     for (let tone = 0; tone < count; tone += 1) {

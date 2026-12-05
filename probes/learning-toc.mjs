@@ -37,7 +37,15 @@ const until = async (fn, ms, what) => {
 };
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const CWD = "F:/proj-04";
 const GROUP = { id: "f:/proj-04", name: "proj-04", key: CWD, manual: false };
 const SESSION = {
@@ -93,9 +101,27 @@ const CHAINS = [
 
 const QA = [
   ...PAGES,
-  { id: "c1a", at: 1_700_000_110_000, q: "链里的第一问：为什么是这一页", thread: "c-1", text: JSON.stringify({ t: "text", md: "因为它先看大范围。" }) + SLUG_NL },
-  { id: "c1b", at: 1_700_000_120_000, q: "链里的第二问：那范围怎么定", thread: "c-1", text: JSON.stringify({ t: "text", md: "按树的高度定。" }) + SLUG_NL },
-  { id: "c2a", at: 1_700_000_210_000, q: "第二层的问", thread: "c-2", text: JSON.stringify({ t: "text", md: "第二层的答。" }) + SLUG_NL },
+  {
+    id: "c1a",
+    at: 1_700_000_110_000,
+    q: "链里的第一问：为什么是这一页",
+    thread: "c-1",
+    text: JSON.stringify({ t: "text", md: "因为它先看大范围。" }) + SLUG_NL,
+  },
+  {
+    id: "c1b",
+    at: 1_700_000_120_000,
+    q: "链里的第二问：那范围怎么定",
+    thread: "c-1",
+    text: JSON.stringify({ t: "text", md: "按树的高度定。" }) + SLUG_NL,
+  },
+  {
+    id: "c2a",
+    at: 1_700_000_210_000,
+    q: "第二层的问",
+    thread: "c-2",
+    text: JSON.stringify({ t: "text", md: "第二层的答。" }) + SLUG_NL,
+  },
   ...Array.from({ length: 10 }, (_, i) => ({
     id: `c${i + 3}a`,
     at: 1_700_000_310_000 + i * 1000,
@@ -230,7 +256,15 @@ server.on("upgrade", (req, socket, head) => {
       }
       if (msg.type === "subscribe") {
         ws.send(
-          JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }),
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
         );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
@@ -335,7 +369,10 @@ const inView = await inner.evaluate(() => {
   const at = document.querySelector(".lp-open, .lp-ask").getBoundingClientRect();
   return { delta: at.top - box.top, scrollTop: document.querySelector(".tp-list").scrollTop };
 });
-ok(inView.scrollTop < 40 && Math.abs(inView.delta) < 60, `跳过去真的滚到那儿（scrollTop=${Math.round(inView.scrollTop)}，差 ${Math.round(inView.delta)}px）`);
+ok(
+  inView.scrollTop < 40 && Math.abs(inView.delta) < 60,
+  `跳过去真的滚到那儿（scrollTop=${Math.round(inView.scrollTop)}，差 ${Math.round(inView.delta)}px）`,
+);
 
 // 先站到中段某一页（让「返回」有东西可回），再挪一点，让位置不是一个整数边界。
 await frame.locator('.tp-toc .toc-page[data-key="m10"]').click();
@@ -371,10 +408,7 @@ ok(blocks[2].rows.length === 2, `链那一块里是它自己的两轮问答（${
 ok(blocks[1].rows.length === 24, `主干一块里 24 行（${blocks[1].rows.length}）`);
 ok(blocks[2].depth === 1 && blocks[3].depth === 2, `层级在地图上也看得见（${blocks[2].depth} / ${blocks[3].depth}）`);
 // 块内一行一个问题：点一行要能落到那条问答上。
-ok(
-  await frame.locator(".tp-map-block .tp-map-row").count() === 24 + 2 + 1 + 10,
-  "地图上的行数 = 每条线的问答数之和",
-);
+ok((await frame.locator(".tp-map-block .tp-map-row").count()) === 24 + 2 + 1 + 10, "地图上的行数 = 每条线的问答数之和");
 
 // ---------------------------------------------------------------- 页多了：两边都能滚，不撑破弹窗
 
@@ -413,7 +447,10 @@ const restored = await inner.evaluate(() => ({
   scrollTop: document.querySelector(".tp-list").scrollTop,
 }));
 ok(restored.key === before.key, `返回回到跳之前那一页（${before.key} → ${restored.key}）`);
-ok(Math.abs(restored.scrollTop - before.scrollTop) < 4, `滚动位置也回去了（${Math.round(before.scrollTop)} → ${Math.round(restored.scrollTop)}）`);
+ok(
+  Math.abs(restored.scrollTop - before.scrollTop) < 4,
+  `滚动位置也回去了（${Math.round(before.scrollTop)} → ${Math.round(restored.scrollTop)}）`,
+);
 ok((await frame.locator(".tp-back").isVisible()) === false, "回来之后那颗按钮自己收起来");
 
 // ---------------------------------------------------------------- 窄版：目录收成按钮 + 浮层
@@ -428,7 +465,8 @@ await inner.evaluate(() => {
 await sleep(300);
 const narrow = await inner.evaluate(() => ({
   width: document.querySelector(".learning-root").clientWidth,
-  btnVisible: !document.querySelector(".tp-toc-btn")?.hidden &&
+  btnVisible:
+    !document.querySelector(".tp-toc-btn")?.hidden &&
     getComputedStyle(document.querySelector(".tp-toc-btn")).display !== "none",
   tocVisible: getComputedStyle(document.querySelector(".tp-toc")).display !== "none",
 }));
@@ -438,7 +476,10 @@ ok(!narrow.tocVisible, "窄版里目录默认收起来");
 await frame.locator(".tp-toc-btn").click();
 ok(await until(async () => await frame.locator(".tp-toc").isVisible(), 3000, "目录浮层"), "点按钮把目录放出来");
 await frame.locator(".tp-toc .toc-page").nth(1).click();
-ok(await until(async () => !(await frame.locator(".tp-toc").isVisible()), 3000, "跳完收起"), "在浮层里点一行：跳过去并收起浮层");
+ok(
+  await until(async () => !(await frame.locator(".tp-toc").isVisible()), 3000, "跳完收起"),
+  "在浮层里点一行：跳过去并收起浮层",
+);
 ok(errors.length === 0, `页面没有抛错（${errors.join(" | ") || "0"}）`);
 
 await browser.close();

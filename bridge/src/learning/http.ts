@@ -236,12 +236,7 @@ async function qaRoute(ctx: LearningHttpCtx, slug: string, id: string): Promise<
  * 但回收处按学习台分开放在 `<学习台>/_deleted/`：学习台被删走时链的备份跟着走，恢复学习台时
  * 也一起回来，不会出现「链的备份还在、台子没了」这种修不好的状态。
  */
-async function chainsRoute(
-  ctx: LearningHttpCtx,
-  method: string,
-  slug: string,
-  tail: string[],
-): Promise<boolean> {
+async function chainsRoute(ctx: LearningHttpCtx, method: string, slug: string, tail: string[]): Promise<boolean> {
   const [what = "", ...more] = tail;
   if (what === "deleted" && method === "GET") {
     return reply(ctx, {
@@ -385,10 +380,7 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
   // 先确认真有这一份：别往不存在的学习台目录里写问答。
   const topic = ctx.store.readTopic({ wsKey, slug });
   // 锚点要先认出「出自哪条问答」：认不出来就只丢锚点（见 `anchorIn`）。
-  const anchor = anchorIn(
-    body,
-    new Set(topic.qa.map((record) => String(record.id))),
-  );
+  const anchor = anchorIn(body, new Set(topic.qa.map((record) => String(record.id))));
   if (agent.busy(key)) {
     ctx.json(ctx.res, 409, { ok: false, error: "这一条正在回答，等它说完再问" });
     return true;
