@@ -107,7 +107,17 @@ function makeRepo() {
   git(repo, "config", "core.autocrlf", "false");
   fs.mkdirSync(path.join(repo, "bridge"));
   write(repo, "bridge/package.json", JSON.stringify({ name: "fake-bridge", private: true }));
-  write(repo, "build.mjs", "process.exit(1);\n");
+  // 真构建的失败现场长这样：tsc 的报错先出来，vite 随后刷几十行产物体积。面板要的是
+  // 「为什么失败」，不是最后那几行 asset 清单（2026-12-05 截图里原因就是这么丢的）。
+  write(
+    repo,
+    "build.mjs",
+    [
+      'console.log("src/fake.ts(1,2): error TS9999: 假的类型错误");',
+      "for (let i = 0; i < 20; i++) console.log(`dist.next/assets/chunk-${i}.js   10.00 kB | gzip: 1.00 kB`);",
+      "process.exit(1);",
+    ].join("\n") + "\n",
+  );
   write(repo, "package.json", JSON.stringify({ name: "fake", private: true, scripts: { build: "node build.mjs" } }));
   write(repo, ".gitignore", ".scratch/\n");
   write(repo, "tracked.txt", "base\n");
@@ -129,6 +139,11 @@ function makeRepo() {
   // 必须真的走到编译那一步：工作区里有未跟踪文件时，stash 后的校验不能把它们当成「没暂存干净」。
   const state = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
   assert.equal(state.result, "build-failed", `应该挂在编译，实际是 ${state.result}：${state.error}`);
+  assert.match(
+    String(state.error ?? ""),
+    /error TS9999/,
+    `失败原因要带编译报错，不能只有最后几行产物体积：${state.error}`,
+  );
   assert.equal(read(repo, "tracked.txt"), "base\nlocal\n", "失败后 tracked 改动要恢复");
   assert.equal(read(repo, "new.txt"), "untracked\n", "失败后未跟踪文件要恢复");
   assert.equal(git(repo, "stash", "list"), "", "失败恢复后不应留下本轮 stash");

@@ -802,19 +802,19 @@ export class DisplaySheet {
 
     // #755：几十扇窗各自的宽高都记在这台浏览器里，这里给一颗「都回到默认」——
     // 一扇一扇双击抓手太累，而且有些窗要开到那一步才点得到。
-    const winReset = el("button", "btn ghost", tr("还原所有窗口尺寸")) as HTMLButtonElement;
+    const winReset = el("button", "btn ghost", tr("还原所有窗口尺寸与位置")) as HTMLButtonElement;
     winReset.type = "button";
-    winReset.title = tr("把所有窗口拉过的大小都忘掉（终端与表格浮窗的位置也算），下次打开各自回到默认");
+    winReset.title = tr("把所有窗口拉过的大小、拖过的位置都忘掉（终端与表格浮窗也算），下次打开各自回到默认");
     winReset.onclick = () => {
       resetAllWindowGeom();
       // 开着的窗**当场**回到默认（不是「保持现在的样子」）：只清记忆的话，面板上拖过的 inline 尺寸还在，
       // 用户下一次碰抓手就又把老尺寸写回盘 —— 那就不叫「还原」。终端 dock 与其它窗口同一个规矩。
       resetOpenWindowGeom();
       this.host.resetTermGeom();
-      this.host.flashSettings(tr("窗口尺寸已全部还原：开着的窗也当场回到默认大小"));
+      this.host.flashSettings(tr("窗口尺寸与位置已全部还原：开着的窗也当场回到默认"));
     };
     langPanel.append(
-      stRow(tr("窗口尺寸"), tr("每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇"), winReset),
+      stRow(tr("窗口尺寸与位置"), tr("拉过的大小、拖顶栏挪的位置都记着；双击抓手清大小、双击顶栏清位置"), winReset),
     );
 
     // 主题：带小样的 chip。小样的强调色跟着当前选的强调色走，换强调色时这里一起重画。

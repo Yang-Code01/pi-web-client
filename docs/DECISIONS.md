@@ -10683,3 +10683,57 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①深度 3 / 8 个文件的上限意味着极端嵌套（脚本→脚本→脚本→脚本）能绕过去，要紧就把 `SCRIPT_SCAN` 调大，代价是每条 shell 命令多几次 stat。②`.vbs` / `.js` / `.mjs` 不在扫描范围（不靠 `Start-Process` 这种写法，另有判据），需要时加进 `SCRIPT_REF`。③带通配符的引用（`-File *.ps1`）按字面量解析，读不到就连过。④已知还能绕的三条（都不只属于脚本扫描，先记下）：`-EncodedCommand`（base64 包一层，命令文本里看不到任何写法）、`Copy-Item wrap.ps1 wrap.txt` 后 `-File wrap.txt`（扩展名白名单外）、POSIX 的 `. ./x.sh`（dot-source，`EXEC_PREFIX` 里没有它）。
 
 **验证**：`node bridge/tests/gate-window.mjs` 新增 13 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、**.cmd 里缩进的 `start`**、嵌套一层、**子目录脚本里的 `.\inner.ps1` 按同目录解析**、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、**`git diff -- ./wrap.ps1` 放行**、readonly 模式同样挡、**`term_run` 的 reason 不自指**），35/35 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；`gate-window.mjs` 也接进了 `npm run test:permission`（此前只跑 `default-permission` + `gate-modes`，这份测试只能手动跑）。eslint / prettier 干净。
+
+## D535 热部署失败要说清「为什么」：取本轮构建输出里的报错行，不拿整份日志的尾巴凑数（用户 2026-12-05「出现了构建失败的现象，但是没有提示构建失败的原因」）
+
+**问题**：用户截图里热部署横幅只有「构建失败（退出码 1）」，日志尾全是 `dist.next/assets/*.js  688.54 kB │ gzip: 152.37 kB` 与大 chunk 警告，tsc 的 `error TS2353` 一个字都没露。worker 实际把 `npm run build` 的 stdout/stderr 追加进共享的 `.scratch/hot-deploy/worker.log`，失败时取**整份日志最后 12 行**当原因；根 `scripts/build.mjs` 让三个包并行编译、web 内部 tsc 与 vite 也并行 —— tsc 先红（~8s），vite 继续刷几百行产物体积（~19s），构建退出时末尾 12 行早被 asset 清单占满。壳这一侧更直接：只报 `构建失败（退出码 ${code}）`，根本没读 worker 写进 `state.json` 的 `error`。
+
+**决定**：
+
+- 新增 `scripts/hotdeploy-log.mjs`：`readSince(file, offset)` 只读本轮构建新写进日志的那一段（offset 缺省或 ≤0 时从头读，offset 超过文件长度——文件被截短——返回空串），`failureLines(text)` 剥 ANSI 后按 `error TS\d+`、行首 `✗` / `error` / `Error:`、`Could not resolve`、`Transform failed`、`Build failed`、`[vite:…]…error` 挑行，一行都挑不到才退回最后 ≤12 行；结果截 1600 字。
+- `scripts/hotdeploy.mjs` 的 `build()` spawn 前记日志长度，失败时 `why = failureLines(readSince(LOG, from))`；`failAfterStash` 照旧把它写进 `state.json` 的 `error`（截 1200）。
+- 壳侧 `bridge/src/hotdeploy.ts` 新增 `failureReasonFromRun(run, code, since)` 与 `deployFailReason(spawnError, code, since)`：只在 `state.json` 的 `finishedAt` 不早于本轮开跑时刻时才信它（避免把上一轮的报错当成这一轮），取前 4 行（外加 `本地改动…` 那类尾巴行）join `" / "` 截 600 字，前缀 `构建失败：` 或 `部署失败（${result}）：`，否则退回退出码。
+- `runDeploy` 的 spawn / relay / 等退出 / 失败原因整段抽到 `bridge/src/host/deploy-run.ts`（`runDeployWorker`），`host.ts` 只留一行转调。`host.ts` 从 1210 行降到 1174（仍高于 800 行的通则，靠 `size-budget.json` 里它自己的额度），额度随之收紧到 1174。
+
+**为什么**：日志是「整轮共用」的追加文件，构建失败时「最后几行」与「本轮输出」是两件事；不记 offset 就只能靠猜。原因由 worker 自己挑（它知道这次跑了哪些包、是 tsc 还是 vite 挂的），壳只负责把 `state.json` 里的那句话翻给面板，不必重复解析日志。新鲜度用 `finishedAt` 比较而不是 `pid`，是因为 `spawn` 失败时根本没有 pid 文件可读，而时间戳在 `finish()` 里落盘、早于进程退出。
+
+**代价 / 可改**：①`failureLines` 是关键词白名单，新工具（biome / esbuild 原样输出）可能漏，兜底是「最后 ≤12 行」；②`state.json` 仍是「最后一轮」的记录，壳起 worker 前若被外部同时改 `state.json` 会读到别人的（概率极低，未加锁）；③面板红框里 600 字上限，长 TS 报错会被 ` / ` 拼后截断（完整内容在日志尾与 `.scratch/hot-deploy/state.json`）；④`FAIL_WHY["build-failed"]`（「编译没过，日志尾部有 tsc / vite 的报错」）保留给老状态，新记录不再命中它；⑤「展开日志」那块仍是整份日志的最后 160 行，线上原因已经进红框，但日志区里 tsc 报错照样可能被 asset 清单挤走 —— 本次没动它。
+
+**验证**：`bridge/tests/hotdeploy-stash-unit.mjs` ③ 把假构建改成「先打 `error TS9999`、再刷 20 行 asset、exit 1」，改动前实测 `state.error` 只剩 chunk 行（复现用户截图）、加断言后红；改完绿。`hotdeploy-unit.mjs` 新增 `failureLines` / `readSince` / `failureReasonFromRun`（含陈旧记录退回退出码、**`本地改动恢复失败` 那行不被前 4 行截掉**）三组断言，并在 ⑬ 补一条「壳报失败时 run.error 原话透到面板」。`npm run typecheck`（含 size-budget）、`npm run lint`、`prettier --check .` 全绿。
+
+## D536 窗口能拖了：顶栏当拖动条，`l` / `t` 写进同一个 `pi.dialogGeom`（翻掉 D463 的「不做移动」）
+
+**问题**：D463 给 49 扇 `window`（`WINDOW_IDS`）加了右下角抓手，能改大小，但位置全归样式表：`.sheet-back` 默认 `align-items:end` 贴底、`.sheet` 满宽（`styles.css`），`.sheet-back.center` 居中。用户的原话是「给本项目的每个 dialog 添加可拖动位置的功能」——窗口压在正在看的内容上时，唯一能挪它的办法是先关掉。
+
+**决定**：
+- **顶栏当拖动条**（面板的第一条横条：`.sheet-head` / `.rv-sheet-head` / `.st-head` / `.mc-head` / `.jc-head` / `header`，认不出来退到第一个子元素但要排除交互控件与自滚容器，见 `dialoggeom.ts` 的 `findHead`）。面板空白处**不接**：对话正文里拖选文字不该把整扇窗挪走。
+- 位置写进**现成的** `pi.dialogGeom`：`{ w, h, l, t }`，`l` / `t` 是相对遮罩的布局 px（`(panel rect - back rect) ÷ panel 缩放`）。D463 早就在 schema 里留了这两格，只是窗口从没写过。**拖过才写**，没拖过的窗一个字节都不碰，位置仍归样式表 —— 所以没拖过的窗还是居中 / 贴底，行为与今天完全一样。
+- 拖过的窗改成遮罩里的**绝对定位**（`.win-moved`）；绝对定位会把「遮罩网格 stretch 出来的宽」变成「贴着内容的宽」，所以挪之前先把当时的宽钉成 inline px（不改宽，只钉住原值；用户拉过抓手的已经有 inline 宽，不去覆盖）。入场动画换成「就地淡入」（`.win-moved.win-enter`，下次打开就在记住的位置上出现，这时再从底往上滑进来自相矛盾，拖第一下也不重播）；`[data-mac-enter="none"]` 的 `!important` 仍然赢——那本来就是「不要动画」。拖动全程阴影抬到 `--mac-shadow-window`（`body.win-dragging`），不然贴边的窗抓起来连影子都没有。
+- **顶栏可以 Tab 到**（`tabIndex = 0` + `aria-label`，方向键 / 回车在那里才用得上）；顶栏里的控件（按钮 / 链接 / 输入框 / 页签，`HEAD_IGNORE`）自己接事件——按在它们上面、焦点在它们上面时，Enter、双击、拖动都不是窗的。
+- **只改位置、不改宽度**：满宽的贴底条拖到中间还是满宽，想窄去拉抓手。双击顶栏 / 回车复原位置，Alt+方向键 ±16（Shift ±64）挪；双击抓手仍只复原大小（两支互不覆盖，`save()` 合并写而不是整条覆盖）。
+- **视口变小只夹显示、不覆写存储**（D465 的同一条道理）：换回大屏时窗还在原来的位置。
+- **不拖的三种**：`edge:"left"` 的贴边满高抽屉（随手问 `.scratch-sheet` 那类，钉在边上就没有「位置」可言，`head = null`）；`EXEMPT_IDS` 那 8 扇（灯箱 / 选人 / 翻译选词 / 邮件确认 / Jira 追问 / step-up / 局域网安装 / pi 更新——都是一次性决策窗，跟着遮罩走更好）；窄屏（布局宽 < 900，同 D463 的 `COMPACT`，窗本来就接近满屏，拖动只会把自己卡住）。`embedded` 子面板跟父窗走、dock（终端 / 表格 / 幻灯片 / 预览，`dragFloat`）一个字不改。
+- 设置 → 语言与字号 底下那颗「还原所有窗口尺寸」改名为**「还原所有窗口尺寸与位置」**，一次清干净（尺寸 + 位置 + 旧键）。
+- **第二批单独 PR，这里不承诺**：共享遮罩（全页一张、下层窗可见可点）+ 点一下抬到最前 + Esc 栈与 `LayerBand` 跟着同一份顺序。现在两扇 window 同开时上面那扇的整块遮罩仍压住下面那扇——拖动只在最上面那扇上有意义。
+
+**为什么**：①不新开存储键、不新造手势——`l` / `t` 与 `dragFloat` 都是现成的，接上就行，记忆与「还原」也就自动跟尺寸共用一套；②顶栏拖动条是这类窗的通用语（macOS / Windows / 网页里的 modal 都这么干），而面板空白处拖选是阅读正文的刚需，两者不能共用左键；③拖过才绝对定位，等于把「新行为」圈在一小撮已经表示过「我要挪它」的窗上，形态变化（居中→任意位置）不会波及没碰过的窗；④第二批（共享遮罩）要动 49 扇窗的遮罩结构与 Esc 栈，风险与第一批不是一个量级，混在一个 PR 里评审看不出来。
+
+**代价 / 可改**：拖过的窗失去「居中」这个响应式属性——视口变了它不会跟着重新居中，只会被夹回可视区；这是「记住位置」的必然代价，用户双击顶栏即可回到居中。顶栏里带搜索框 / 页签的窗（设置控制台、任务卡）在顶栏空白处才能拖，让开的名单是 `windowdrag.ts` 的 `HEAD_IGNORE`（`button, a, input, textarea, select, [contenteditable='true'], [role='tab']`），以后顶栏里加了新的交互控件要记得补进来。
+
+**验证**：`web/tests/dialog-geom-browser.mjs` 新加位置段落（假窗带 `.sheet-head`）：拖顶栏的位移=鼠标位移、落盘 `l`/`t`、重开还原、拉大小不清 `l`/`t`、双击顶栏清干净、Alt+→ 挪 16 再回车复原、`edge:"left"` 抽屉顶栏拖不动、窄屏不装、视口变小只夹显示而存储值不变、`width:auto` 的窗拖完不窄、顶栏按钮上的 Enter 照旧点击且不清位置、拖动中面板有阴影、淡入只在打开铺位置那一下（第一下拖动不重播）；原有 63 条断言（尺寸 / 抓手 / 键盘 / 收纳 / 让位）一条不动。
+
+## D537 热部署不再写死任何代理端口：候选只剩「用户真的配过的东西」（用户 2026-12-05「写死的代理不具备所有用户都能用的情况，删除」）
+
+**问题。** 热部署的代理候选链尾部一直挂着一个写死的端口（`http://127.0.0.1:18791`，D272 留下的「历史默认端口」），`.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 也把 `BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791"` 当回退。这两处只对写代码那台机器成立：别的用户机器上 18791 多半没在听，而 `BILLION_CONTEXT_PROXY` 是模型网关的占位主机名（`http://billion-context.inline`），根本不是 HTTP 出口代理 —— 拿去连只是白等满 90s（`bridge/src/netroute.ts` 早已因此把它排除在候选外）。D376 已经加了 pi 设置与系统代理两段，写死的兜底就只是在「谁都没配」时多拖两段超时，换不来任何成功。
+
+**决定。**
+
+- `scripts/hotdeploy-git.mjs` 删掉 `DEFAULT_HOTDEPLOY_PROXY` 与 `proxyCandidates()` 尾部的 `push(...)`，同时不再读 `BILLION_CONTEXT_PROXY`。候选顺序保持**pi 设置 `httpProxy` → 系统代理 → 进程 env**，同一代理只留一次；谁都没配时返回空数组，worker 只走「直连 → SSH over 443」两条不依赖代理的路。
+- `.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 改成直连失败后动态 import 被更新检出的 `scripts/hotdeploy-git.mjs`、复用 `resolveProxyCandidates()` 逐个试；检出里没有这份脚本（很老的仓库）时按直连结果收尾。`mergeRepo()` 随之变 `async`，`main()` 里 `await`。
+- `bridge/src/netroute.ts` 的注释同步：两份候选链现在同构，不再记「hotdeploy 那边还留着」的差异。
+
+**为什么。** 代理端口是机器的事实，不是产品的事实；用户配过的地方只有三个（pi 设置、系统代理、env），其余都该由这台机器自己回答。留一个写死的兜底等于把「哪台机器上能用」编进代码，换台机器就是赌运气，还让「检查更新」在没配代理时多等一轮。
+
+**代价 / 可改。** ①完全没配代理且 GitHub 直连被墙、SSH 443 也不通的机器，热部署的 fetch 会更快地报失败（以前是「等 90s 后照样失败」）；修法是让用户配 pi 的 `httpProxy` 或系统代理。②`bridge/src/netroute.ts` 的 `discoverLocalProxies()`（现探本机监听端口）没有搬进 `scripts/hotdeploy-git.mjs`（scripts 不在 bridge 的 TS rootDir 里），所以热部署不会自动猜「本机哪个端口像代理」；要让热部署也用现探，得把那段逻辑做成两份共用的 .mjs。
+
+**验证。** `bridge/tests/hotdeploy-unit.mjs` ⑥ 改成断言「没配就是空数组」、`BILLION_CONTEXT_PROXY` 不进候选、顺序仍是 设置 → 系统 → env，并加源码守卫（`hotdeploy-git.mjs` 里不许再出现 `DEFAULT_HOTDEPLOY_PROXY` / `BILLION_CONTEXT_PROXY`）；⑩ 的路线记忆夹具换掉 18791。`node bridge/tests/hotdeploy-unit.mjs`、`node bridge/tests/netroute-unit.mjs` 全绿；`npm run lint` / `prettier --check` 干净。

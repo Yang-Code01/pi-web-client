@@ -127,11 +127,12 @@ export function readPiHttpProxy(): string {
  * 代理候选，按可信度排：pi 设置里显式填的 → 系统代理 → 当前进程 env，同一代理只留一次。
  * **纯函数**：系统代理由调用方探好后从 `extra.system` 传进来，好测。
  *
- * 这里没有「历史默认端口」那种兜底：写死端口等于把候选绑到某台机器上（18791 就是热部署
- * 留下的一个）。谁都没配时交给 `discoverLocalProxies()` 现探。
+ * 这里没有「历史默认端口」那种兜底：写死端口等于把候选绑到某台机器上。谁都没配时交给
+ * `discoverLocalProxies()` 现探。
  *
  * `BILLION_CONTEXT_PROXY` 故意不在名单里：它是模型网关的占位主机名（`http://billion-context.inline`），
- * 不是 HTTP 出口代理，拿去连只是一次白等满 90s。hotdeploy 那边还留着它，两份实现的差异由测试锁住。
+ * 不是 HTTP 出口代理，拿去连只是一次白等满 90s。热部署那份（`scripts/hotdeploy-git.mjs`）从 D537
+ * 起也去掉了写死的兜底端口与这个占位，两份候选链现在同构；各自的测试锁各自的顺序。
  */
 export function proxyCandidates(
   env: NodeJS.ProcessEnv = process.env,

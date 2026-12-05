@@ -844,16 +844,18 @@ export const en: Dict = {
   "拖动调整右栏宽度 · 双击复位": "Drag to resize the right column · double-click to reset",
   拖动调整宽度: "Drag to resize",
   "拖动调整终端大小（双击复原）": "Drag to resize the terminal (double-click to restore)",
+  "窗口顶栏：按住拖动窗口，方向键移动，回车复原位置":
+    "Window title bar: drag to move the window, arrow keys to nudge, Enter to restore the position",
   "拖动调整窗口大小（双击复原）": "Drag to resize the window (double-click to restore)",
   "拖动左缘调整宽度（双击复原）": "Drag the left edge to resize the width (double-click to restore)",
-  窗口尺寸: "Window sizes",
-  "每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇":
-    "Sizes you drag from the grip in the bottom-right corner are remembered in this browser; double-clicking that grip restores only this one window",
-  还原所有窗口尺寸: "Reset all window sizes",
-  "把所有窗口拉过的大小都忘掉（终端与表格浮窗的位置也算），下次打开各自回到默认":
-    "Forget every window size you have dragged (terminal and spreadsheet positions too); each window opens at its default size next time",
-  "窗口尺寸已全部还原：开着的窗也当场回到默认大小":
-    "All window sizes reset — windows that are open have gone back to their default size too",
+  窗口尺寸与位置: "Window sizes and positions",
+  "拉过的大小、拖顶栏挪的位置都记着；双击抓手清大小、双击顶栏清位置":
+    "Sizes you drag from the grip and positions you drag by the title bar are remembered in this browser; double-clicking the grip restores only the size, double-clicking the title bar only the position",
+  还原所有窗口尺寸与位置: "Reset all window sizes and positions",
+  "把所有窗口拉过的大小、拖过的位置都忘掉（终端与表格浮窗也算），下次打开各自回到默认":
+    "Forget every window size you have dragged and every position you have dragged by the title bar (terminal and spreadsheet positions too); each window opens at its default next time",
+  "窗口尺寸与位置已全部还原：开着的窗也当场回到默认":
+    "All window sizes and positions reset — windows that are open have gone back to their defaults too",
   "拖动调整终端高度（双击复原）": "Drag to resize the terminal height (double-click to restore)",
   "按 GBK 编码写出，但内容里有无 GBK 字符": "Written as GBK, but the content has characters GBK can't encode",
   "按下组合键…": "Press the key combination…",
