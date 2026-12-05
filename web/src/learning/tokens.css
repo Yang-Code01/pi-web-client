@@ -60,6 +60,15 @@
   --muted: var(--dim);
   --subtle: var(--dim);
   --faint: var(--dim);
+  /* 模型还常写 `--fg`（一些设计系统里正文就是这么叫的）与几个同义词。照旧给别名，别让它变成黑块。 */
+  --fg: var(--text);
+  --text-2: var(--dim);
+  --text-muted: var(--dim);
+  --stroke: var(--line);
+  --outline: var(--line);
+  --paper: var(--panel);
+  --primary: var(--accent);
+  --secondary: var(--dim);
 
   --bad: var(--danger);
   --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);

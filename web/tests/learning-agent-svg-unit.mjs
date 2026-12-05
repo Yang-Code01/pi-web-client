@@ -187,3 +187,13 @@ test("根上补了 xmlns：不写的模型也照样能被当成 SVG（否则 XML
   const says = prepareSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>', "d9");
   assert.equal((says.markup.match(/xmlns=/g) ?? []).length, 1);
 });
+
+test("不认识的变量补 currentColor 兜底（深色模式里冒出黑块就是这个）", () => {
+  const out = prepareSvg(svg('<rect fill="var(--totally-made-up)"/>'), "d1");
+  assert.equal(out.ok, true);
+  assert.match(out.markup, /fill:var\(--totally-made-up, currentColor\)/, "不认识的变量要带兜底值");
+  // 认识的变量保持原样，别在样式里堆一串 fallback（`--fg` 在 tokens.css 里有别名）。
+  const ink = prepareSvg(svg('<rect fill="var(--ink)"/><rect fill="var(--fg)"/>'), "d2");
+  assert.match(ink.markup, /fill:var\(--ink\)/);
+  assert.match(ink.markup, /fill:var\(--fg\)/);
+});

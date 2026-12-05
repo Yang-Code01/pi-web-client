@@ -199,7 +199,7 @@ function filterStyle(value: string, prefix: string): string {
     const name = part.slice(0, at).trim().toLowerCase();
     const raw = part.slice(at + 1).trim();
     if (!STYLE_OK.has(name) || !raw) continue;
-    kept.push(`${name}:${rewriteUrls(raw, prefix)}`);
+    kept.push(`${name}:${withVarFallback(rewriteUrls(raw, prefix))}`);
   }
   return kept.join(";");
 }
@@ -211,6 +211,74 @@ interface AttrCtx {
 }
 
 const REF_ATTRS = new Set(["href", "xlink:href"]);
+
+/**
+ * 图里能认的变量名（主站 token + 学习页那套别名 + 18 档页色）。模型偶尔会写一个不存在的名字
+ * （用户报过「深色模式看不清」：整张图用 `var(--fg)`，那名字主站没有，fill 落回 initial 黑）。
+ * 认不出来的给 `currentColor` 兜底 —— 至少跟正文同色，看得见；不会留一条无效声明变成黑块。
+ */
+const KNOWN_VARS = new Set([
+  "bg",
+  "panel",
+  "panel-2",
+  "panel-3",
+  "line",
+  "line-soft",
+  "line-strong",
+  "line-lit",
+  "text",
+  "dim",
+  "accent",
+  "accent-hover",
+  "accent-bg",
+  "accent-dim",
+  "accent-ink",
+  "ok",
+  "ok-bg",
+  "ok-dim",
+  "ok-ink",
+  "warn",
+  "warn-bg",
+  "warn-dim",
+  "warn-ink",
+  "danger",
+  "danger-bg",
+  "danger-dim",
+  "danger-ink",
+  "marker",
+  "ink",
+  "ink-2",
+  "rule",
+  "sheet",
+  "surface",
+  "card",
+  "background",
+  "border",
+  "divider",
+  "muted",
+  "subtle",
+  "faint",
+  "bad",
+  "accent-soft",
+  "r-causes",
+  "r-contrast",
+  "fg",
+  "text-2",
+  "text-muted",
+  "stroke",
+  "outline",
+  "paper",
+  "primary",
+  "secondary",
+]);
+
+/** 不在名单里的 `var(--x)` 补一个 `currentColor` 兜底（已有 fallback 的原样留着）。 */
+function withVarFallback(value: string): string {
+  return value.replace(/var\(\s*--([\w-]+)\s*\)/g, (all: string, name: string) => {
+    if (KNOWN_VARS.has(name) || name.startsWith("tone-")) return all;
+    return `var(--${name}, currentColor)`;
+  });
+}
 
 /** 事件属性与取外部资源的那两个：一个不留。 */
 const isDroppedAttr = (name: string): boolean => name.startsWith("on") || name === "src" || name === "srcset";
@@ -228,7 +296,7 @@ function asDecl(name: string, value: string, prefix: string): string[] | null {
   }
   if (!value.includes("var(") || isDroppedAttr(name) || name === "id") return null;
   if (!ATTRS.has(name) || !safeDecl(value)) return null;
-  return [`${name}:${rewriteUrls(value, prefix)}`];
+  return [`${name}:${withVarFallback(rewriteUrls(value, prefix))}`];
 }
 
 /** `url(…)` 只许指本文档里的 id（`url(#a)`）；其它 url( 一律算外链。 */
@@ -558,7 +626,7 @@ function readDecls(body: string): [string, string][] {
       .replace(/!important/i, "")
       .trim();
     if (!CSS_PROPS.has(name) || !value || value.length > 160 || CSS_BAD_VALUE.test(value)) continue;
-    out.push([name, value]);
+    out.push([name, withVarFallback(value)]);
   }
   return out;
 }
