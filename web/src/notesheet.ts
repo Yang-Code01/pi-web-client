@@ -31,6 +31,7 @@ import {
 import { openImageLightbox } from "./lightbox.ts";
 import { notePeerGuard, type PeerNoteBlock } from "./notes/peer-guard.ts";
 import { isRichEmpty, plainText, richToMarkdown, textToRich } from "./notes/rich.ts";
+import { readLayout, readMemory, writeLayout, writeMemory, type NotesView } from "./notes/memory.ts";
 import type { RuleBook } from "./rules.ts";
 import type { Note, NoteKind, NoteStatus, NotesLayout } from "./types.ts";
 import "./notes.css";
@@ -45,67 +46,9 @@ export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string
 ];
 
 /** 左栏在看哪一堆：在列表里 / 归档 / 垃圾箱 / AI 出错记录（只读，不算笔记）。 */
-type View = "active" | "archived" | "trash" | "failures";
+type View = NotesView;
 /** 列表头的分段筛选；`all` 以外都直接对 `Note.status`。 */
 type SegFilter = "all" | NoteStatus;
-
-const LAYOUT_KEY: Record<keyof NotesLayout, string> = { nav: "notes.nav", list: "notes.list" };
-
-function readLayout(): NotesLayout {
-  const read = (key: string, ok: string[], fallback: string): string => {
-    try {
-      const value = localStorage.getItem(key);
-      return value && ok.includes(value) ? value : fallback;
-    } catch {
-      return fallback;
-    }
-  };
-  return {
-    nav: read(LAYOUT_KEY.nav, ["open", "rail"], "open") as NotesLayout["nav"],
-    list: read(LAYOUT_KEY.list, ["open", "closed"], "open") as NotesLayout["list"],
-  };
-}
-
-/** 保存布局；记住了就记住了，隐私模式下写不进去也不是错。 */
-function writeLayout(layout: NotesLayout): void {
-  try {
-    localStorage.setItem(LAYOUT_KEY.nav, layout.nav);
-    localStorage.setItem(LAYOUT_KEY.list, layout.list);
-  } catch {
-    /* 存不了就按默认来 */
-  }
-}
-
-/** 面板上次的样子（#510）：分区、去向、选中的记录。 */
-const MEMORY_KEY = "notes.memory";
-interface NotesMemory {
-  kind: NoteKind;
-  view: View;
-  sel: string | null;
-}
-
-function readMemory(): NotesMemory {
-  const fallback: NotesMemory = { kind: "bug", view: "active", sel: null };
-  try {
-    const raw = localStorage.getItem(MEMORY_KEY);
-    if (!raw) return fallback;
-    const v = JSON.parse(raw) as Partial<Record<keyof NotesMemory, unknown>>;
-    const kind = NOTE_KINDS.some((k) => k.id === v.kind) ? (v.kind as NoteKind) : fallback.kind;
-    const view = (["active", "archived", "trash", "failures"] as const).find((x) => x === v.view) ?? fallback.view;
-    return { kind, view, sel: typeof v.sel === "string" ? v.sel : null };
-  } catch {
-    return fallback;
-  }
-}
-
-/** 记住面板的样子；隐私模式下写不进去也不是错。 */
-function writeMemory(memory: NotesMemory): void {
-  try {
-    localStorage.setItem(MEMORY_KEY, JSON.stringify(memory));
-  } catch {
-    /* 存不了就按默认来 */
-  }
-}
 
 /** 内网通连动（#509）：最后一位收件人只记 nodeId，换人或换机器就在列表里重选。 */
 const PEER_LAST_KEY = "notes.peerLast";
@@ -231,7 +174,7 @@ export class NotesSheet {
   private hintEl!: HTMLElement;
   private headCountEl!: HTMLElement;
 
-  private readonly memory = readMemory();
+  private readonly memory = readMemory(NOTE_KINDS.map((k) => k.id));
   private kind: NoteKind = this.memory.kind;
   private view: View = this.memory.view;
   /** 面板第一次拿到列表时把上次的记录接回来；接完就关掉。 */
@@ -275,7 +218,7 @@ export class NotesSheet {
   private saveWaiters: Array<{ resolve: (note: Note | null) => void; timer: number }> = [];
   /** 内网通请求在飞：菜单与按钮置灰，防连点。 */
   private peerBusy = false;
-  private layout: NotesLayout = readLayout();
+  private layout = readLayout();
 
   // 正文区那几个长期存在的部件：只有换记录时才重填，避免打一个字就被广播重画（caret 会跳）。
   private titleEl!: HTMLInputElement;
@@ -1748,6 +1691,15 @@ export class NotesSheet {
     this.editing.note.shots = (this.editing.note.shots ?? []).filter((s) => s !== path);
     this.host.send({ type: "notes.shot.remove", id: this.editing.id, path });
     this.paintEditor();
+  }
+
+  /** 面板开着、焦点不在正文里时粘 / 拖进来的文件（看工具栏、列表、空白处之后最常见）；「＋图」自己收过的不重收。 */
+  attachFiles(files: File[]): void {
+    if (this.view === "failures") return this.failPanel.note(tr("AI 出错记录只是看：图片不往这里收"));
+    const note = this.editing?.note;
+    if (!note) return this.say(tr("先选一条记录再贴图"), true);
+    if (note.deletedAt || note.archivedAt) return this.say(tr("归档 / 垃圾箱里的记录只读，先复原再贴图"), true);
+    void this.addFiles(files);
   }
 
   private async addFiles(files: File[]): Promise<void> {
