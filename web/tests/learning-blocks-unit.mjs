@@ -21,15 +21,14 @@ test("三种认识的块：text / draw / steps", () => {
   assert.equal(blockKind({ t: "saved", path: "files/x.md" }), "saved");
 });
 
-test("不认识的种类归 other：11 种结构化图还没画法，别当 text 硬渲染", () => {
-  for (const block of [
-    { t: "view", kind: "tree", root: { name: "x" } },
-    { t: "view", kind: "compare" },
-    { t: "view" },
-    { t: "blob" },
-    {},
-    { t: "text" },
-  ]) {
+test("有三种结构化图归 view：树 / 关联 / 时序（#874），别的先给占位", () => {
+  assert.equal(blockKind({ t: "view", kind: "tree", root: { name: "x" } }), "view");
+  assert.equal(blockKind({ t: "view", kind: "web", center: { name: "x" }, links: [] }), "view");
+  assert.equal(blockKind({ t: "view", kind: "flow", actors: [], steps: [] }), "view");
+});
+
+test("不认识的种类归 other：还没画的图别当 text 硬渲染", () => {
+  for (const block of [{ t: "view", kind: "compare" }, { t: "view" }, { t: "blob" }, {}, { t: "text" }]) {
     const kind = blockKind(block);
     assert.ok(["other", "text"].includes(kind), JSON.stringify(block));
     if (block.t === "view" || block.t === undefined || block.t === "blob") assert.equal(kind, "other");

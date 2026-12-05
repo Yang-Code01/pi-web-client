@@ -777,24 +777,60 @@
 /* ---------------------------------------------------------------- 荧光笔与页颜色（#870） */
 
 /* 18 档：类名只负责把「那一档」映射成一个变量，样式在下面三处共用（页底、目录色点、色盘）。 */
-.tone-0 { --tone: var(--tone-0); }
-.tone-1 { --tone: var(--tone-1); }
-.tone-2 { --tone: var(--tone-2); }
-.tone-3 { --tone: var(--tone-3); }
-.tone-4 { --tone: var(--tone-4); }
-.tone-5 { --tone: var(--tone-5); }
-.tone-6 { --tone: var(--tone-6); }
-.tone-7 { --tone: var(--tone-7); }
-.tone-8 { --tone: var(--tone-8); }
-.tone-9 { --tone: var(--tone-9); }
-.tone-10 { --tone: var(--tone-10); }
-.tone-11 { --tone: var(--tone-11); }
-.tone-12 { --tone: var(--tone-12); }
-.tone-13 { --tone: var(--tone-13); }
-.tone-14 { --tone: var(--tone-14); }
-.tone-15 { --tone: var(--tone-15); }
-.tone-16 { --tone: var(--tone-16); }
-.tone-17 { --tone: var(--tone-17); }
+.tone-0 {
+  --tone: var(--tone-0);
+}
+.tone-1 {
+  --tone: var(--tone-1);
+}
+.tone-2 {
+  --tone: var(--tone-2);
+}
+.tone-3 {
+  --tone: var(--tone-3);
+}
+.tone-4 {
+  --tone: var(--tone-4);
+}
+.tone-5 {
+  --tone: var(--tone-5);
+}
+.tone-6 {
+  --tone: var(--tone-6);
+}
+.tone-7 {
+  --tone: var(--tone-7);
+}
+.tone-8 {
+  --tone: var(--tone-8);
+}
+.tone-9 {
+  --tone: var(--tone-9);
+}
+.tone-10 {
+  --tone: var(--tone-10);
+}
+.tone-11 {
+  --tone: var(--tone-11);
+}
+.tone-12 {
+  --tone: var(--tone-12);
+}
+.tone-13 {
+  --tone: var(--tone-13);
+}
+.tone-14 {
+  --tone: var(--tone-14);
+}
+.tone-15 {
+  --tone: var(--tone-15);
+}
+.tone-16 {
+  --tone: var(--tone-16);
+}
+.tone-17 {
+  --tone: var(--tone-17);
+}
 
 /* 标了颜色的那一页（整格铺一层淡色）：字色不动，只换纸。 */
 .lp-turn.has-tone {
@@ -1171,4 +1207,228 @@
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ---------------------------------------------------------------- 结构化图（#874） */
+
+/*
+ * 十一种结构化图由我们自己摆（`web/src/learning/views/`），外壳仍是 `.lp-fig`。
+ * 里面一律是语义结构（`ul` / `ol`），不是画布：
+ * - 缩进与竖线由 CSS 算，字号 200%、窄弹窗、三套主题都不会让两个名字叠在一起；
+ * - 换行就是换行，永远不会把图撑出横向滚动条；
+ * - 读屏拿到的是「列表里有几项、每项写了什么」，而不是一团 `<path>`。
+ */
+
+/* --- 层级树：缩进 + 一根竖线（谁和谁是兄弟，一眼看得出来）。 */
+
+.lp-tree-root,
+.lp-tree-kids {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-tree-node {
+  position: relative;
+  padding: 2px 0;
+}
+
+/* 子层从父节点名下挂下来：竖线在左，每个孩子一根横钩连过去。 */
+.lp-tree-node > .lp-tree-kids {
+  margin-left: 5px;
+  padding-left: 13px;
+  border-left: 1px solid var(--line);
+}
+
+.lp-tree-node > .lp-tree-kids > .lp-tree-node::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: -13px;
+  width: 9px;
+  height: 1px;
+  background: var(--line);
+}
+
+.lp-tree-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.lp-tree-name,
+.lp-web-name,
+.lp-flow-actor,
+.lp-flow-title {
+  overflow-wrap: anywhere;
+}
+
+.lp-tree-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lp-tree-note {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+/* --- 关联：一个中心，下面一条脊线挂出每一条关系。 */
+
+.lp-web-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-web-center {
+  align-self: flex-start;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.lp-web-center .lp-web-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lp-web-links {
+  margin: 0;
+  padding: 0 0 0 13px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+
+.lp-web-link {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.lp-web-link::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: -13px;
+  width: 9px;
+  height: 1px;
+  background: var(--line);
+}
+
+/* 关系词是个小胶囊：它说的是「这条线是什么关系」，不是重点，所以压成 11px。 */
+.lp-web-rel {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.lp-web-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lp-web-note {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+/* --- 时序：角色先认一遍，然后一步一行地交接。 */
+
+.lp-flow-cast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.lp-flow-cast .lp-flow-actor {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lp-flow-steps {
+  margin: 2px 0 0;
+  padding: 0 0 0 13px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+
+.lp-flow-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+}
+
+.lp-flow-step::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: -13px;
+  width: 9px;
+  height: 1px;
+  background: var(--line);
+}
+
+.lp-flow-at {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* 「谁交给谁」：两个名字中间一支真箭头（`.lp-arrow` 是手画的 SVG，不是 `→` 这个字）。 */
+.lp-flow-hand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.lp-flow-hand .lp-flow-actor {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lp-flow-title {
+  margin: 0;
+  font-size: 13px;
+}
+
+.lp-flow-body {
+  margin: 0;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.lp-arrow {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 8px;
+  color: var(--ink-2);
+}
+
+/* 降级那一行：外壳不再画图，把内边距收掉，免得一行字被包成一张空卡片。 */
+.lp-view-bad {
+  padding: 0;
+  border: 0;
+  background: none;
 }

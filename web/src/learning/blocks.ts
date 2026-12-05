@@ -16,8 +16,9 @@ import { tr } from "../i18n/index.ts";
 import { mountSvg, prepareSvg } from "./agent-svg.ts";
 import { el } from "./dom.ts";
 import type { Block } from "./stream.ts";
+import { isViewKind, renderView } from "./views/index.ts";
 
-export type BlockKind = "text" | "draw" | "steps" | "saved" | "meta" | "other";
+export type BlockKind = "text" | "draw" | "steps" | "view" | "saved" | "meta" | "other";
 
 /** 开题（#872）那一轮里的「元信息块」：它们不上正文，页面拿去起标题 / 列资料 / 摆起步问题。 */
 const META = new Set(["title", "start", "files"]);
@@ -25,15 +26,17 @@ const META = new Set(["title", "start", "files"]);
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /**
- * 这个块归谁画。不认识的 `kind` 归 `other` —— 这一版只认 `draw` / `steps`，
- * 11 种结构化图（`tree` / `web` / `flow`…）由 #868 补，页面先给一行占位而不是留个窟窿。
+ * 这个块归谁画。不认识的 `kind` 归 `other` —— `draw` / `steps` 是模型自己写 SVG，
+ * 其余十一种结构化图（`tree` / `web` / `flow`…）由我们自己摆，名字在 `views/index.ts` 里。
+ * 一个都不认的给一行占位，而不是留个窟窿。
  */
 export function blockKind(block: Block): BlockKind {
   if (block.t === "text") return "text";
   if (block.t === "saved") return "saved";
   if (typeof block.t === "string" && META.has(block.t)) return "meta";
   if (block.t !== "view") return "other";
-  return block.kind === "draw" || block.kind === "steps" ? block.kind : "other";
+  if (block.kind === "draw" || block.kind === "steps") return block.kind;
+  return isViewKind(typeof block.kind === "string" ? block.kind : "") ? "view" : "other";
 }
 
 /** `text` 块的正文。空块（模型只写了个 `{"t":"text"}`）就是空串。 */
@@ -343,6 +346,9 @@ export function renderBlock(block: Block, ns: string, opts: RenderOpts = {}): HT
       return drawBlock(block, ns, opts);
     case "steps":
       return stepsBlock(block, ns, opts);
+    case "view":
+      // 结构化图自己摆（`views/index.ts`）：读不全 / 越界时它自己降级，`live` 时静默等写完。
+      return renderView(block, opts.live === true);
     case "meta":
       // 标题 / 资料 / 起步问题由 `titleOf()` 那几个取走，正文里不画。
       return null;
@@ -364,7 +370,7 @@ export function renderBlock(block: Block, ns: string, opts: RenderOpts = {}): HT
       return line;
     }
     default: {
-      // 11 种结构化图归 #868：留一行占位，别让一条回答中间凭空少一块。
+      // 认不出的 `kind`：留一行占位，别让一条回答中间凭空少一块。
       const kind = str(block.kind).trim() || str(block.t).trim();
       return el("p", "lp-note", tr("这种图还没有画法（{kind}）", { kind: kind || "?" }));
     }
