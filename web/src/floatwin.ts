@@ -58,9 +58,15 @@ export function pinFloat(dock: HTMLElement, box: FloatBox, scale: number, inset:
   return { l, t, w: box.w, h: box.h };
 }
 
-/** 按在按钮 / 顶栏里那些「自己的控件」上时，这一下是它们的，不是拖走。 */
+/**
+ * 按在按钮 / 顶栏里那些「自己的控件」上时，这一下是它们的，不是拖走。
+ *
+ * 判据用 `Element` 而不是 `HTMLElement`：按钮里那颗图标是手绘 SVG，按在笔画上 `ev.target`
+ * 是 `<path>`（SVGElement）—— 判成「不是控件」就会走拖动分支，`preventDefault()` 把随后的
+ * click 一起吃掉（内网通选文件浮层的 × 因此关不掉，D530 回归）。
+ */
 function pressIsControl(target: EventTarget | null, ignore?: string): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof Element)) return false;
   return target.closest(ignore === undefined ? "button" : `button, ${ignore}`) !== null;
 }
 

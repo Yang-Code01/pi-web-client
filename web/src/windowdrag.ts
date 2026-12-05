@@ -70,9 +70,12 @@ const HEAD_SEL = [
  */
 const HEAD_IGNORE = "button, a, input, textarea, select, [contenteditable='true'], [role='tab']";
 
-/** 按在顶栏的控件上这一下就归它。 */
+/**
+ * 按在顶栏的控件上这一下就归它。`Element` 而不是 `HTMLElement`：按钮里的 SVG 图标是
+ * `SVGElement`，按在笔画上也是「这个按钮的」，双击不该顺手把整扇窗的位置复原（D530 回归）。
+ */
 function onControl(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.closest(HEAD_IGNORE) !== null;
+  return target instanceof Element && target.closest(HEAD_IGNORE) !== null;
 }
 
 /** 方向键各挪一步（Shift 把步子放大 4 倍；抓手与顶栏共用这一份）。 */
