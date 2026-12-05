@@ -10700,3 +10700,19 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①`failureLines` 是关键词白名单，新工具（biome / esbuild 原样输出）可能漏，兜底是「最后 ≤12 行」；②`state.json` 仍是「最后一轮」的记录，壳起 worker 前若被外部同时改 `state.json` 会读到别人的（概率极低，未加锁）；③面板红框里 600 字上限，长 TS 报错会被 ` / ` 拼后截断（完整内容在日志尾与 `.scratch/hot-deploy/state.json`）；④`FAIL_WHY["build-failed"]`（「编译没过，日志尾部有 tsc / vite 的报错」）保留给老状态，新记录不再命中它；⑤「展开日志」那块仍是整份日志的最后 160 行，线上原因已经进红框，但日志区里 tsc 报错照样可能被 asset 清单挤走 —— 本次没动它。
 
 **验证**：`bridge/tests/hotdeploy-stash-unit.mjs` ③ 把假构建改成「先打 `error TS9999`、再刷 20 行 asset、exit 1」，改动前实测 `state.error` 只剩 chunk 行（复现用户截图）、加断言后红；改完绿。`hotdeploy-unit.mjs` 新增 `failureLines` / `readSince` / `failureReasonFromRun`（含陈旧记录退回退出码、**`本地改动恢复失败` 那行不被前 4 行截掉**）三组断言，并在 ⑬ 补一条「壳报失败时 run.error 原话透到面板」。`npm run typecheck`（含 size-budget）、`npm run lint`、`prettier --check .` 全绿。
+
+## D536 模型 chip 名字太长时收得起来：左边多一颗按钮，折成「简称 · 用量 · ▾」（用户 2026-12-05「当模型名称很长的时候，会占用很多显示内容。给这个按钮左边加一个能够折叠的按钮」，并指定「留一个模型简称和token速率和上下文的小图标里面显示内嵌」）
+
+**问题**：`.model-chip` 一行里挤着模型名 + 档位 + 上下文条 + 用量 + 倍率 + 速率 + `▾`，`Deepseek-V4.1-Flash` 这种名字能把整格撑到三四百 px，而这行本来就还站着技能 / 上下文 / 插件 / 文件 / 释放会话五颗按钮。
+
+**决定**：
+
+- chip 左边新增一颗独立的 `.model-fold`（`icon-btn` 尺寸 22px，`chevron` 图标，展开时镜像朝左、收起时朝右，`aria-expanded` 跟着走），点击切换折叠；状态存 localStorage `pi.modelChipFolded`（`"1"` / `"0"`），刷新后保持。
+- 收起态 `.model-chip.folded` 只留：模型简称（`.chip-model` 收到 `max-width: 9ch`，超了省略号）、上下文用量（`.chip-ctx`，去掉左边的分隔线、贴上来）、流式时的速率（`.chip-rate`）、`▾`。档位 `.chip-level`、倍率 `.chip-mult`、进度条 `.chip-meter` 一并藏掉。点 chip 本身仍然一键开模型面板 —— 收起的是信息量，不是入口。
+- 折叠按钮在 `@container (max-width: 700px)` 里不显示：这一档 `.chip-ctx` / `.chip-mult` 早就让位了，chip 自己只剩「模型 · ▾」，折叠没有东西可收，而多出来的 22px + 8px 间隙正好超过那行剩下的余量（1440 视口下工具行 525 CSS px，去掉 ctx 后只剩 ~7px 富余），会把「释放会话」顶到第二行。**已经收着的 chip 例外**（`.hint-tools:has(.model-chip.folded) .model-fold:not([hidden])`），否则窄窗里收起来就收不回去了。
+
+**为什么**：折叠解决的是「名字占地方」，而名字占地方的场景只在宽窗出现（窄窗里 `.chip-model` 已经被 `20vw` 卡住、ctx 与倍率也都让位），所以按钮的显隐阈值跟「有没有东西可收」对齐，而不是跟窗口宽窄对齐。用 localStorage 而不是会话状态：这是「我习惯让它收着」的口味，不该每次开会话都重新点；反过来它是每个浏览器一份、不跟会话走。
+
+**代价 / 可改**：①简称仍是真名字的前 9ch，不是 `Kimi-K3` 那种「去掉版本号」的缩写 —— 想更短要改 `shortModelName()`，那是模型面板也在用的同一个变换；②收起态不给悬停提示展开内容（只有 `title` / `aria-label` 说「展开模型信息」），要看得展开；③`9ch` 是写死的：字号跟着 `--ui-scale` 走，ch 也跟着缩放，但名字特别短的模型（`GPT-4o`）在收起态看不出变化；④折叠状态与「设置 → 外观」里关掉 chip 这件事互不干扰（`chrome` 的 `model` 一关，chip 和这颗按钮一起藏）。
+
+**验证**：`probes/model-sheet-ui.mjs` 新增四条 —— 宽窗（1920）有按钮且 `aria-expanded="true"`、点一下 chip 从 334px 变 160px 且只剩「Kimi-K3.1-Pro 12K/1M ▾」（不含 `max` / `x0.97`）、1440 窄窗收起态按钮仍在且整行 35px 还是一行、再点回完整信息；既有「窄容器整行仍是一行」在未收起时依旧 35px。`npm --prefix web run typecheck`（含 i18n / ui-style / viewport / size-budget）、`npm run lint`、`prettier --check` 全绿。
