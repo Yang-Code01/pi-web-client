@@ -37,7 +37,15 @@ const until = async (fn, ms, what) => {
 };
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const CWD = "F:/proj-06";
 const GROUP = { id: "f:/proj-06", name: "proj-06", key: CWD, manual: false };
 const SESSION = {
@@ -93,7 +101,15 @@ const RETELL_ONE =
   ].join(NL) + NL;
 
 const state = {
-  qa: [{ id: "m1", at: 1_700_000_001_000, q: SOURCE_Q, thread: "main", text: JSON.stringify({ t: "text", md: BODY }) + NL }],
+  qa: [
+    {
+      id: "m1",
+      at: 1_700_000_001_000,
+      q: SOURCE_Q,
+      thread: "main",
+      text: JSON.stringify({ t: "text", md: BODY }) + NL,
+    },
+  ],
   asks: [],
   posts: [],
   seq: 0,
@@ -142,7 +158,11 @@ async function askRoute(req, res) {
   res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
   res.flushHeaders?.();
   const allRight = String(body.q ?? "").includes("全对");
-  const text = !isRetell ? JSON.stringify({ t: "text", md: "它跳过了大部分行。" }) + NL : allRight ? RETELL_ONE : RETELL_TWO;
+  const text = !isRetell
+    ? JSON.stringify({ t: "text", md: "它跳过了大部分行。" }) + NL
+    : allRight
+      ? RETELL_ONE
+      : RETELL_TWO;
   ndjson(res, { delta: text });
   const id = `qa-${++state.seq}`;
   state.qa.push({ id, at: Date.now(), q: String(body.q ?? ""), thread, text });
@@ -255,7 +275,15 @@ server.on("upgrade", (req, socket, head) => {
       }
       if (msg.type === "subscribe") {
         ws.send(
-          JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }),
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
         );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
@@ -337,7 +365,10 @@ ok(!bodySeen, "复述页上看不到原回答的正文");
 
 await frame.locator(".rl-input").fill("它跳过大部分行，因为它是排好序的。");
 await frame.locator(".rl-send, .tp-send").first().click();
-ok(await until(async () => state.asks.some((body) => String(body.thread ?? "").startsWith("retell-")), 6000, "复述请求"), "复述那一轮发出去了");
+ok(
+  await until(async () => state.asks.some((body) => String(body.thread ?? "").startsWith("retell-")), 6000, "复述请求"),
+  "复述那一轮发出去了",
+);
 const ask = state.asks.find((body) => String(body.thread ?? "").startsWith("retell-")) ?? {};
 ok(ask.thread === "retell-m1", `走的是这条问答的复述线程（${ask.thread}）`);
 ok(String(ask.prompt ?? "").includes(BODY), "提示词里带上了原文（模型要拿它对账）");
@@ -380,10 +411,14 @@ const firstKeep = frame.locator(".lp-keep").first();
 ok((await frame.locator(".lp-keep").count()) >= 3, "每张图右上角都有书签");
 await firstKeep.click();
 ok(
-  await until(async () => {
-    const post = state.posts.find((item) => item.body.kept?.length);
-    return Boolean(post);
-  }, 5000, "收藏落盘"),
+  await until(
+    async () => {
+      const post = state.posts.find((item) => item.body.kept?.length);
+      return Boolean(post);
+    },
+    5000,
+    "收藏落盘",
+  ),
   "点书签把那块图的序号存进了 kept",
 );
 const keptIndex = state.posts.find((item) => item.body.kept?.length)?.body.kept?.[0];

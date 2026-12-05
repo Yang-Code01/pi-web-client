@@ -38,7 +38,15 @@ const until = async (fn, ms, what) => {
 };
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const CWD = "F:/proj-07";
 const GROUP = { id: "f:/proj-07", name: "proj-07", key: CWD, manual: false };
 const SESSION = {
@@ -131,7 +139,14 @@ async function learningApi(req, res, url, json) {
       ok: true,
       location: "workspace",
       topics: [
-        { slug: SLUG, title: meta().title, asks: meta().ask, lastQuestion: "整理一份速查表", qaCount: 1, updatedAt: Date.now() },
+        {
+          slug: SLUG,
+          title: meta().title,
+          asks: meta().ask,
+          lastQuestion: "整理一份速查表",
+          qaCount: 1,
+          updatedAt: Date.now(),
+        },
       ],
       other: { location: "global", count: 0 },
     });
@@ -203,7 +218,15 @@ server.on("upgrade", (req, socket, head) => {
       }
       if (msg.type === "subscribe") {
         ws.send(
-          JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }),
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
         );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
@@ -270,9 +293,16 @@ const savedText = await saved.first().innerText();
 ok(/已存到资料/.test(savedText) && /速查表\.md/.test(savedText), `那一行写着文件名（${savedText}）`);
 
 await saved.first().click();
-ok(await until(async () => (await frame.locator(".lp-saved-panel").count()) === 1, 4000, "面板"), "点一下打开了阅读面板");
 ok(
-  await until(async () => (await frame.locator(".lp-saved-body").innerText()).includes("一次比较扔掉一大半"), 4000, "正文"),
+  await until(async () => (await frame.locator(".lp-saved-panel").count()) === 1, 4000, "面板"),
+  "点一下打开了阅读面板",
+);
+ok(
+  await until(
+    async () => (await frame.locator(".lp-saved-body").innerText()).includes("一次比较扔掉一大半"),
+    4000,
+    "正文",
+  ),
   "面板里就是那份资料的内容",
 );
 const panelPath = await frame.locator(".lp-saved-path").innerText();
@@ -291,7 +321,10 @@ ok(/files\//.test(refusal), `原因是「只认 files/」（${refusal.slice(0, 4
 // Esc 先收面板（面板开着的时候按，才验得到「它先吃掉这一下」）。
 // 在 iframe 里发 Esc：主站那条「Esc → 关整扇窗」听在 window 上，这里要验的是「面板先吃掉它」。
 await inner.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-ok(await until(async () => (await frame.locator(".lp-saved-panel").count()) === 0, 3000, "Esc 收面板"), "Esc 收起了面板");
+ok(
+  await until(async () => (await frame.locator(".lp-saved-panel").count()) === 0, 3000, "Esc 收面板"),
+  "Esc 收起了面板",
+);
 ok((await page.locator(".learning-frame").count()) === 1, "Learning 弹窗还在（Esc 没把整扇窗关掉）");
 
 // ---------------------------------------------------------------- 读不到的时候说清楚
@@ -302,7 +335,9 @@ await inner.evaluate(() => {
   return mod?.textContent ?? "";
 });
 const traversal = await inner.evaluate(async () => {
-  const res = await fetch(`/api/learning/files?ws=${encodeURIComponent("~no-workspace")}&slug=db-index&path=${encodeURIComponent("files/../topic.json")}`);
+  const res = await fetch(
+    `/api/learning/files?ws=${encodeURIComponent("~no-workspace")}&slug=db-index&path=${encodeURIComponent("files/../topic.json")}`,
+  );
   return { status: res.status, body: await res.json() };
 });
 ok(traversal.status === 400, `带上级目录的路径读不到（HTTP ${traversal.status}）`);
@@ -323,7 +358,11 @@ ok(
 );
 await frame.locator(".lp-saved-hit").first().click();
 ok(
-  await until(async () => (await frame.locator(".lp-saved-body").innerText()).includes("分页是上一层的事"), 4000, "再读一次"),
+  await until(
+    async () => (await frame.locator(".lp-saved-body").innerText()).includes("分页是上一层的事"),
+    4000,
+    "再读一次",
+  ),
   "再点开还是那份内容",
 );
 
