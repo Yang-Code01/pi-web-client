@@ -502,6 +502,14 @@ ok(
   /哈希表把键算成一个位置/.test(String((state.asks[state.asks.length - 1] ?? {}).prompt ?? "")),
   "底稿的正文也在 prompt 里",
 );
+// #877 真跑撞出来的：主干是**另一条会话**，开题那份 spec 它看不到 —— 所以每轮都要带格式提要，
+// 否则模型会按 markdown 小标题和表格答一整页，页面一个字都画不出来。
+const askPromptText = String((state.asks[state.asks.length - 1] ?? {}).prompt ?? "");
+ok(/【回答格式】只输出 JSON/.test(askPromptText), "主干第一问带着「只输出 JSON」这句格式提要");
+ok(
+  /tree：\{"root"/.test(askPromptText) && /formula：\{"tex"/.test(askPromptText),
+  "提要里写着结构化图的数据形状（不是只有一句话）",
+);
 ok(
   await until(async () => (await frame.locator(".lp-starter").count()) === 0, 4000, "起步问题收起来了"),
   "问出第一句之后起步问题就消失（它们只属于「还没有问答」的那一刻）",
