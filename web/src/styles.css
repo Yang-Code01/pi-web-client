@@ -7444,6 +7444,30 @@ button.exec-now-child:hover .exec-now-open {
     opacity: 0.4;
   }
 }
+/* ── 拖过顶栏的窗口（D536） ────────────────────────────────────────────────
+   一旦拖过，位置就该由 inline 的 left/top 说了算（dialoggeom.ts 的 setPos 写的），遮罩里的居中 /
+   贴底都不该再管它 —— 所以改成绝对定位、margin 归零。
+
+   入场改成「就地淡入」：拖过的窗下次打开是在记住的位置出现的，这时再播 `sheet-up` 从底往上滑
+   就自相矛盾了（D536）。基线盖掉 `.sheet` 的 `sheet-up`、`:where()` 把特定性压到 0、让 mac 主题
+   那档入场（`mac.css` 里 `[data-mac-enter=…]`）照常赢；「就地淡入」真正压过 mac 入场的地方在
+   `mac.css` 那一份里（那边特定性更高）。 */
+.sheet-back > .sheet.win-moved,
+[data-mac-surface="window"] > :first-child.win-moved {
+  position: absolute;
+  margin: 0;
+  animation: win-fade-in var(--dur-2) var(--ease) backwards;
+}
+@keyframes win-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* 顶栏当拖动条：光标提示能拖；`touch-action` 让触屏上竖向手势不被当成滚动接管掉。 */
+.win-head-drag {
+  cursor: grab;
+  touch-action: none;
+}
 .sheet-head {
   display: flex;
   align-items: center;
@@ -11981,6 +12005,9 @@ video.md-media {
 body.win-dragging {
   cursor: grabbing;
   user-select: none;
+}
+body.win-dragging .win-head-drag {
+  cursor: grabbing;
 }
 /* D506 追补：拖终端 dock 的全程都不出现「手」（用户 2026-12-03：抓在标题条上拖，还是会冒出一只抓手）。
    上面那条原来带一个 `.term-head` 分支，特定性 (0,2,1) 压过 `.term-head` 自己的 `cursor: default`，

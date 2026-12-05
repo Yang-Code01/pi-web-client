@@ -108,7 +108,7 @@ try {
   const mount = async (id, opts = {}) => {
     const out = await page.evaluate(
       ({ id, opts }) => {
-        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false, edge } = opts;
+        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false, edge, head = false } = opts;
         const app = document.getElementById("app");
         app.replaceChildren();
         // 上一扇挂在 body 上的窗不会跟着 `replaceChildren` 走，手动清掉。
@@ -121,6 +121,12 @@ try {
         panel.style.setProperty("--test-h", `${height}px`);
         // 「控制台式宿主」（D463）：遮罩挂 body、面板自己带 zoom —— 两套缩放不相等。
         if (panelZoom !== 1) panel.style.zoom = String(panelZoom);
+        if (head) {
+          const bar = document.createElement("div");
+          bar.className = "sheet-head";
+          bar.textContent = "window title";
+          panel.append(bar);
+        }
         if (footer) {
           const foot = document.createElement("div");
           foot.className = "sheet-foot";
@@ -171,6 +177,25 @@ try {
   };
 
   const clear = () => page.evaluate(() => localStorage.clear());
+
+  /** 面板左上角（视口 px，四舍五入）——拖动的位移就量这个。 */
+  const pos = () =>
+    page.evaluate(() => {
+      const r = document.querySelector(".sheet").getBoundingClientRect();
+      return { x: Math.round(r.left), y: Math.round(r.top) };
+    });
+
+  /** 拖顶栏：真顶栏里的按钮『按下去是它自己的事』，所以按住标题文字左边那块空白。 */
+  const dragHead = async (dx, dy) => {
+    const box = await page.locator(".win-head-drag").boundingBox();
+    assert.ok(box, "页面上没有可拖的顶栏");
+    const x = box.x + 6;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
 
   // ---------------------------------------------------------------- 1. 拖动改大小 + 落盘
   await clear();
@@ -999,6 +1024,101 @@ try {
       (await page.evaluate(() => JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").settings)) === undefined,
     "「还原所有窗口尺寸」清掉了窗口条目",
   );
+
+  // ---------------------------------------------------------------- 18. 拖动位置（D536）
+  // 顶栏当拖动条：按住顶栏挪走整扇窗，落进同一个 `pi.dialogGeom` 的 `l` / `t`。
+  let p0;
+  let p1;
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  p0 = await pos();
+  await dragHead(120, -60);
+  p1 = await pos();
+  ok(
+    Math.abs(p1.x - p0.x - 120) <= 1 && Math.abs(p1.y - p0.y + 60) <= 1,
+    `拖顶栏 (+120,-60)：面板从 ${p0.x},${p0.y} 到 ${p1.x},${p1.y}`,
+  );
+  let pg = await stored("settings");
+  ok(pg && pg.l === p1.x && pg.t === p1.y, `位置落盘 ${JSON.stringify(pg)}（面板在 ${p1.x},${p1.y}）`);
+  ok(
+    await page.evaluate(() => document.querySelector(".sheet").classList.contains("win-moved")),
+    "拖过的窗标上了 .win-moved",
+  );
+
+  // 18b. 重开在同一处（位置跨会话记着）
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  const p2 = await pos();
+  ok(p2.x === p1.x && p2.y === p1.y, `重开还在原地（${p2.x},${p2.y}）`);
+
+  // 18c. 拉大小不清位置：两支抓手各写各的，不能互相覆盖
+  await drag(80, 60);
+  s = await stored("settings");
+  ok(s?.l === p1.x && s?.t === p1.y, `拉完大小位置还在（${JSON.stringify(s)}）`);
+
+  // 18d. 双击顶栏只忘位置：大小留着，面板回到样式表的居中处
+  await page.locator(".win-head-drag").dblclick();
+  s = await stored("settings");
+  ok(s && s.l === undefined && s.t === undefined, `双击顶栏只清位置（${JSON.stringify(s)}）`);
+  ok(s && s.w === 500 && s.h === 380, `双击顶栏不动大小（${JSON.stringify(s)}，期望 w500 h380）`);
+  ok(
+    !(await page.evaluate(() => document.querySelector(".sheet").classList.contains("win-moved"))),
+    "双击顶栏后位置交回样式表",
+  );
+
+  // 18e. 顶栏键盘：Alt+→ 挪 16，Enter 只忘位置
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { l: 100, t: 80 } })));
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  p0 = await pos();
+  await page.locator(".win-head-drag").focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  p1 = await pos();
+  ok(p1.x === p0.x + 16, `Alt+→ 挪了 ${p1.x - p0.x}（期望 16）`);
+  await page.keyboard.press("Shift+Alt+ArrowDown");
+  const p3 = await pos();
+  ok(p3.y === p1.y + 64, `Shift+Alt+↓ 挪了 ${p3.y - p1.y}（期望 64）`);
+  await page.keyboard.press("ArrowRight");
+  const p4 = await pos();
+  ok(p4.x === p3.x, "普通方向键不挪窗（留给顶栏里的页签 / 列表）");
+  await page.keyboard.press("Enter");
+  s = await stored("settings");
+  ok(!s || (s.l === undefined && s.t === undefined), `顶栏 Enter 忘位置（${JSON.stringify(s)}）`);
+
+  // 18f. 贴边满高的抽屉顶栏不拖（`edge: "left"` 就没有位置可言）
+  await clear();
+  await mount("scratch", { width: 360, height: 600, min: [320, 240], edge: "left", head: true });
+  const hasHead = await page.evaluate(() => !!document.querySelector(".win-head-drag"));
+  ok(!hasHead, "贴边抽屉的顶栏不装拖动条");
+  ok((await stored("scratch")) === null, "贴边抽屉不写位置");
+
+  // 18g. 窄屏不装（窗本来就快满屏了，拖动只会把自己卡住）
+  await clear();
+  await page.setViewportSize({ width: 820, height: 800 });
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  p0 = await pos();
+  await dragHead(80, 80);
+  p1 = await pos();
+  ok(p1.x === p0.x && p1.y === p0.y, "窄屏上拖顶栏不动（窗本来就快满屏了）");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // 18h. 视口变小只夹显示、不覆写存下来的位置（D465 的同一条）
+  await clear();
+  await page.evaluate(() =>
+    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { l: 700, t: 400, w: 420, h: 320 } })),
+  );
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  p0 = await pos();
+  ok(p0.x === 700 && p0.y === 400, `大屏上回到记下的位置（${p0.x},${p0.y}）`);
+  await page.setViewportSize({ width: 900, height: 560 });
+  await page.waitForTimeout(120);
+  p1 = await pos();
+  ok(p1.x < p0.x && p1.y < p0.y, `小屏上夹回可视区（${p1.x},${p1.y}）`);
+  ok(p1.x + 420 <= 900 && p1.y + 320 <= 560, `夹完之后整扇窗都在屏内（右下角 ${p1.x + 420},${p1.y + 320}）`);
+  s = await stored("settings");
+  ok(s?.l === 700 && s?.t === 400, `夹显示不覆写存储（${JSON.stringify(s)}）`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(120);
+  const p5 = await pos();
+  ok(p5.x === 700 && p5.y === 400, `换回大屏还在原处（${p5.x},${p5.y}）`);
 
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {
