@@ -338,6 +338,9 @@ bridge/src/learning/http.ts       /api/learning/* 路由
 ## 14. 未核实 / 开工前必须先确认
 
 1. **pi 侧的权限白名单**：上游用 Claude 的 `--allowedTools` + `--permission-mode dontAsk`。pi 的对应开关（工具白名单 / 只读目录 / 允许写的目录）**没有核实过**，这是唯一会阻塞开工的技术点。
+   → **2026-12-05 已核实（#893，结论见 §24）**：`--tools` 有、`--mode rpc` 下也生效；但 pi
+   **没有**「只读目录 / 允许写某个目录」的参数，也没有内置沙箱，所以写入范围只能自己用扩展在
+   `tool_call` 上拦（`bridge/ext/learning-guard.ts`）。
 2. **专用会话的「续接」**：闲置释放后重新拉起，是 `--session <id>` 还是从 `--session-dir` 里挑最新一份？要看 `RpcChild` / `pi` 的 rpc 参数（`bridge/src/rpc.ts:46`、`bridge/src/sessions.ts:1704`）。若不能续，退化为「释放前把本链的全部问答拼进下一轮 prompt」。
 3. **`/learning` 与 `/peer` 的路径改写**必须在同一处 `serveStatic`（`bridge/src/index.ts:439`），漏了会掉进 `index.html` 兜底、打开成聊天界面。
 4. **`bridge/src/extmgr.ts` 的白名单常量名**没逐行核对（scout 只给了位置）；两端不一致时开关会静默失效。
@@ -529,3 +532,24 @@ bridge/src/learning/http.ts       /api/learning/* 路由
    `npm install --prefix web` 会**把 junction 拆掉、在 worktree 里重装一份**。这次的做法是：把
    `katex@0.16.47`（连同它内部的 `commander@8.3.0`）放进主检出的 `web/node_modules`，再把 junction 建回去
    —— 主检出的 `package.json` / lock 一个字节都没动。
+
+## 24. #893 落地时定的（2026-12-05，工具面收紧）
+
+§14.1 从开工起挂着「pi 侧的工具白名单 / 只读目录未核实」。这一票核实完了，结论如下：
+
+1. **`--tools` 是有的、`--mode rpc` 下也生效**（`pi` 的 `docs/cli.md` Tools 一节）：普通名字替换整个
+   选择，`+x` / `-x` 只做增删，两者不能混用。学习台用 **`read,grep,find,ls,write`**：读、搜、找、列，
+   加一个写（「存资料」要靠它）。
+2. **pi 没有「只读目录 / 允许写某个目录」的参数，也没有内置沙箱**（`docs/security.md` 明说
+   「Pi can read, change, and execute files with the permissions of the account that started it」）。
+   所以「写只写学习台目录」**不能靠参数**，只能靠扩展在 `tool_call` 上拦 —— 这是这一票的主要工作量。
+3. **新增 `bridge/ext/learning-guard.ts`**：`tool_call` 上做两件事 —— 命令行类工具（`bash` / `powershell` /
+   `term_run` / `codemode`…）一律拦；写盘类工具（`write` / `edit` / …）的目标路径解析成绝对路径后必须
+   落在 `PI_LEARNING_FILES`（= `<学习台>/files`）里面。没配这个变量时**任何写入都拒**（fail-closed）。
+   判定是纯函数 `verdictOf`，`bridge/tests/learning-guard-unit.mjs` 8 条钉住。
+4. **子进程的 cwd 换成这个学习台自己的目录**（原来是工作区）：相对路径 `files/x.md` 就落在里面，
+   工作区一个字节都不会被它改（#862 第 33 条）。老用法（没人告诉池子 `files/` 在哪）保持原样。
+5. **`--no-extensions` 只带写入线这一个扩展**：仓库里那些给网页会话用的（审批卡、终端、内网通、交接）
+   一件都不进学习台 —— 它们各自会开自己的口子（例如终端扩展能跑命令）。
+6. 「模型绕去 `bash` 写文件、240 秒不产出文本」（#868 / #871 真跑撞到的那次）现在从两头堵住：
+   工具面里没有它，扩展里也拦它。`spec.md` 里同时明说「你没有命令行」。
