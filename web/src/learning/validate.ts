@@ -41,6 +41,15 @@ export const LIMITS = {
   /** 按比例：最少两样、最多八样。 */
   scaleMin: 2,
   scaleItems: 8,
+  /** 因果链：最少两环（一环不是链）、最多六环。 */
+  causeMin: 2,
+  cause: 6,
+  /** 比喻：最多 6 对「像的地方」（再多就不是一个比喻了）。 */
+  analogyPairs: 6,
+  /** 公式：最多解释 8 个符号（一屏读不完就该拆成两句）。 */
+  formulaParts: 8,
+  /** 公式：TeX 源码上限（再长就不是一句公式）。 */
+  formulaTex: 400,
 } as const;
 
 /**
@@ -84,7 +93,10 @@ export type Problem =
   | { code: "bad-child" }
   | { code: "unknown-rel" }
   | { code: "no-title" }
-  | { code: "bad-line" };
+  | { code: "bad-line" }
+  | { code: "no-breaks" }
+  | { code: "no-parts" }
+  | { code: "no-read" };
 
 /** 一个读者的结果：能用就给值（外加几条警告），不能用就说明原因。 */
 export type Read<T> = { ok: true; value: T; warns: Problem[] } | { ok: false; problem: Problem };
@@ -484,4 +496,130 @@ export function readScale(block: Block): Read<Scale> {
   // 全是 0：画出来是一排空条，等于什么都没说。
   if (max <= 0) return { ok: false, problem: { code: "bad-value", id: items[0]?.name ?? "?" } };
   return { ok: true, value: { items, max }, warns };
+}
+
+// ---------------------------------------------------------------- 因果链（#876）
+
+export interface CauseLink {
+  title: string;
+  note: string;
+}
+
+export interface Cause {
+  links: CauseLink[];
+}
+
+/** 一环：`chain` 里写字符串也行（只记那一环的名字），写 `{name,note}` 也行。 */
+export function readCause(block: Block): Read<Cause> {
+  const raw = arr(block.chain);
+  if (!raw.length) return { ok: false, problem: { code: "empty" } };
+  if (raw.length < LIMITS.causeMin) return { ok: false, problem: { code: "too-few", min: LIMITS.causeMin } };
+  if (raw.length > LIMITS.cause) return { ok: false, problem: { code: "too-many", max: LIMITS.cause } };
+  const links: CauseLink[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const link = obj(item);
+    const title = str(item) || str(link?.name) || str(link?.title) || str(link?.step);
+    if (!title) {
+      warns.push({ code: "bad-shape" });
+      continue;
+    }
+    const note = str(link?.note);
+    if (!note) warns.push({ code: "no-note" });
+    links.push({ title, note });
+  }
+  if (links.length < LIMITS.causeMin) return { ok: false, problem: { code: "too-few", min: LIMITS.causeMin } };
+  return { ok: true, value: { links }, warns };
+}
+
+// ---------------------------------------------------------------- 比喻（#876）
+
+export interface AnalogyPair {
+  left: string;
+  right: string;
+}
+
+export interface Analogy {
+  pairs: AnalogyPair[];
+  /** 「哪里不像」：比喻必须写这一半，否则整张不画（只讲像的比喻会把人带偏）。 */
+  breaks: string[];
+}
+
+/** 一对「像的地方」：`{left,right}` / `{a,b}` / `["左","右"]` 三种写法都收。 */
+function pairOf(item: unknown): AnalogyPair | null {
+  if (Array.isArray(item)) {
+    const left = str(item[0]);
+    return left ? { left, right: str(item[1]) } : null;
+  }
+  const pair = obj(item);
+  const left = str(pair?.left) || str(pair?.a) || str(pair?.from);
+  if (!left) return null;
+  return { left, right: str(pair?.right) || str(pair?.b) || str(pair?.to) };
+}
+
+export function readAnalogy(block: Block): Read<Analogy> {
+  const raw = arr(block.pairs);
+  if (!raw.length) return { ok: false, problem: { code: "empty" } };
+  if (raw.length > LIMITS.analogyPairs) return { ok: false, problem: { code: "too-many", max: LIMITS.analogyPairs } };
+  const pairs: AnalogyPair[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const pair = pairOf(item);
+    if (!pair) {
+      warns.push({ code: "bad-shape" });
+      continue;
+    }
+    if (!pair.right) warns.push({ code: "bad-shape" });
+    pairs.push(pair);
+  }
+  if (!pairs.length) return { ok: false, problem: { code: "empty" } };
+  const breaks = breaksOf(block.breaks);
+  if (!breaks.length) return { ok: false, problem: { code: "no-breaks" } };
+  return { ok: true, value: { pairs, breaks }, warns };
+}
+
+/** 「哪里不像」：一句也行、几句也行（最多四条，再多就成另一段正文了）。 */
+function breaksOf(raw: unknown): string[] {
+  const list = typeof raw === "string" ? [raw] : arr(raw);
+  return list.map(str).filter(Boolean).slice(0, 4);
+}
+
+// ---------------------------------------------------------------- 公式（#876）
+
+export interface FormulaPart {
+  sym: string;
+  means: string;
+}
+
+export interface Formula {
+  tex: string;
+  parts: FormulaPart[];
+  /** 一句大白话：这句公式怎么念、在说什么。 */
+  read: string;
+}
+
+/** 公式由 `katex` 排版（懒加载），但「每个符号什么意思」必须由模型给，不给就不画。 */
+export function readFormula(block: Block): Read<Formula> {
+  const tex = str(block.tex);
+  if (!tex) return { ok: false, problem: { code: "empty" } };
+  if (tex.length > LIMITS.formulaTex) return { ok: false, problem: { code: "too-many", max: LIMITS.formulaTex } };
+  const raw = arr(block.parts);
+  if (!raw.length) return { ok: false, problem: { code: "no-parts" } };
+  if (raw.length > LIMITS.formulaParts) return { ok: false, problem: { code: "too-many", max: LIMITS.formulaParts } };
+  const parts: FormulaPart[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const part = obj(item);
+    const sym = str(part?.sym);
+    const means = str(part?.means);
+    if (!sym || !means) {
+      warns.push({ code: "bad-shape" });
+      continue;
+    }
+    parts.push({ sym, means });
+  }
+  if (!parts.length) return { ok: false, problem: { code: "no-parts" } };
+  const read = str(block.read);
+  if (!read) return { ok: false, problem: { code: "no-read" } };
+  return { ok: true, value: { tex, parts, read }, warns };
 }

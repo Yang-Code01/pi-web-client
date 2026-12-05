@@ -199,6 +199,58 @@ const TEXT =
         { name: "网络往返（毫秒）", value: 100000 },
       ],
     }),
+    // 因果链：三环，两段之间各一支向下的箭头。
+    JSON.stringify({
+      t: "view",
+      kind: "cause",
+      title: "为什么索引快",
+      alt: "三环相扣：先排好序、再少比几轮、最终少读很多行",
+      chain: [
+        { name: "目录排好序了", note: "按大小排好，不用一个个看" },
+        "比到一半就能停",
+        { name: "少读很多行", note: "比较次数掉下来" },
+      ],
+    }),
+    // 比喻：像的地方 + 哪里不像（两半都得在）。
+    JSON.stringify({
+      t: "view",
+      kind: "analogy",
+      title: "索引就像字典的目录",
+      alt: "索引像字典目录，但字典目录只给页码，索引还要自己判断这一行符不符合条件",
+      pairs: [
+        { left: "索引", right: "字典的目录" },
+        { left: "全表扫描", right: "一页页翻" },
+      ],
+      breaks: "字典的目录只指向页码；索引还要自己判断这行符不符合条件。",
+    }),
+    // 公式：katex 排版 + 每个符号一句 + 一句大白话。
+    JSON.stringify({
+      t: "view",
+      kind: "formula",
+      title: "一页能装多少行，能省多少比较",
+      alt: "T 等于 1 减 N 分之一，N 是一页能装的次数",
+      tex: "T = 1 - \\frac{1}{N}",
+      parts: [
+        { sym: "T", means: "省下的比较次数（读得有多快）" },
+        { sym: "N", means: "这一页能装几行" },
+      ],
+      read: "一页能装 N 行，那么最多比 N 次就找到，省下的是 1 减掉它的倒数。",
+    }),
+    // 比喻只讲了像的一半 → 拒绝画。
+    JSON.stringify({
+      t: "view",
+      kind: "analogy",
+      title: "只讲像的那一半",
+      pairs: [{ left: "索引", right: "目录" }],
+    }),
+    // 公式没写大白话读法 → 拒绝画。
+    JSON.stringify({
+      t: "view",
+      kind: "formula",
+      title: "没写怎么读的那句公式",
+      tex: "x = 1",
+      parts: [{ sym: "x", means: "那个未知数" }],
+    }),
     // 越界：对比表的行列对不齐 → 只降级这一张。
     JSON.stringify({
       t: "view",
@@ -231,12 +283,25 @@ const TEXT =
   ].join(NL) + NL;
 
 const state = {
-  qa: [{ id: "m1", at: 1_700_000_001_000, q: "索引是什么", thread: "main", text: TEXT }],
+  qaBySlug: {
+    [SLUG]: [{ id: "m1", at: 1_700_000_001_000, q: "索引是什么", thread: "main", text: TEXT }],
+    // 第二份学习台：只有一句正文，没有任何图 —— 用来验「没有公式就不下载 katex」。
+    plain: [
+      {
+        id: "p1",
+        at: 1_700_000_002_000,
+        q: "索引是什么",
+        thread: "main",
+        text: JSON.stringify({ t: "text", md: "索引就是排好序的目录。" }),
+      },
+    ],
+  },
 };
 
-const meta = () => ({
-  slug: SLUG,
-  title: "关系图探针",
+const titleOf = (slug) => (slug === "plain" ? "没有公式的那份" : "关系图探针");
+const meta = (slug = SLUG) => ({
+  slug,
+  title: titleOf(slug),
   ask: "索引是什么",
   draft: JSON.stringify({ t: "text", md: "底稿：索引是一张排好序的目录。" }) + NL,
   createdAt: Date.now() - 60000,
@@ -273,21 +338,15 @@ async function learningApi(req, res, url, json) {
   if (pathname === "/api/learning/thoughts") return json(200, { ok: true, items: [] });
   if (pathname === "/api/learning/deleted") return json(200, { ok: true, items: [] });
   if (pathname === "/api/learning/topics" && method === "GET") {
-    return json(200, {
-      ok: true,
-      location: "workspace",
-      topics: [
-        {
-          slug: SLUG,
-          title: meta().title,
-          asks: meta().ask,
-          lastQuestion: "索引是什么",
-          qaCount: 1,
-          updatedAt: Date.now(),
-        },
-      ],
-      other: { location: "global", count: 0 },
-    });
+    const topics = [SLUG, "plain"].map((slug) => ({
+      slug,
+      title: titleOf(slug),
+      asks: "索引是什么",
+      lastQuestion: "索引是什么",
+      qaCount: 1,
+      updatedAt: Date.now(),
+    }));
+    return json(200, { ok: true, location: "workspace", topics, other: { location: "global", count: 0 } });
   }
   const ask = /^\/api\/learning\/topics\/([^/]+)\/ask$/.exec(pathname);
   if (ask && method === "POST") {
@@ -298,7 +357,10 @@ async function learningApi(req, res, url, json) {
     return;
   }
   const one = /^\/api\/learning\/topics\/([^/]+)$/.exec(pathname);
-  if (one && method === "GET") return json(200, { ok: true, meta: meta(), qa: state.qa, chains: [] });
+  if (one && method === "GET") {
+    const slug = decodeURIComponent(one[1]);
+    return json(200, { ok: true, meta: meta(slug), qa: state.qaBySlug[slug] ?? [], chains: [] });
+  }
   return json(404, { ok: false, error: "no route" });
 }
 
@@ -410,11 +472,28 @@ await until(async () => (await page.locator(".learning-frame").count()) === 1, 5
 const frame = page.frameLocator(".learning-frame");
 const inner = await (await page.locator(".learning-frame").elementHandle()).contentFrame();
 inner.on("pageerror", (e) => console.log(`     [iframe pageerror] ${e}`));
+// 先记下 iframe 里所有请求：`katex`（连同它的样式与字体）只该在真有公式时才来。
+const katexRequests = [];
+page.on("request", (req) => {
+  if (/katex/i.test(req.url())) katexRequests.push(req.url());
+});
+
+// 没有任何公式的那份学习台：一个 katex 字节都不下载（这是「关着的时候零痕迹」的一条）。
+await inner.evaluate(() => {
+  location.hash = "#/t/plain";
+});
+ok(
+  await until(async () => (await frame.locator(".lp-text").count()) >= 1, 8000, "没有公式的那份"),
+  "没有公式的那份也画得出来",
+);
+await sleep(600);
+ok(katexRequests.length === 0, `没有公式的学习台不下载 katex（${katexRequests.length} 个请求）`);
+
 await inner.evaluate(() => {
   location.hash = "#/t/db-index";
 });
 ok(
-  await until(async () => (await frame.locator('.lp-tree[data-view="tree"]').count()) >= 1, 8000, "学习页"),
+  await until(async () => (await frame.locator('figure[data-view="tree"]').count()) >= 1, 8000, "学习页"),
   "学习页画出来了",
 );
 
@@ -536,6 +615,39 @@ ok(
 );
 ok(widths[0].px > 0, `最细的那根也画得出来（${widths[0].px.toFixed(2)}px）`);
 
+// ---------------------------------------------------------------- 因果链 / 比喻 / 公式（#876）
+
+const cause = frame.locator('figure[data-view="cause"]').first();
+ok(
+  (await cause.locator(".lp-cause-link").count()) === 3,
+  `因果链三环都在（${await cause.locator(".lp-cause-link").count()}）`,
+);
+ok((await cause.locator("svg.lp-arrow-down").count()) === 2, "环与环之间各一支向下的箭头（最后一环后面没有）");
+const causeTitles = await cause.locator(".lp-cause-title").allInnerTexts();
+ok(
+  causeTitles[0] === "目录排好序了" && causeTitles[2] === "少读很多行",
+  `三环顺序对得上（${causeTitles.join(" → ")}）`,
+);
+
+const ana = frame.locator('figure[data-view="analogy"]').first();
+ok((await ana.locator(".lp-analogy-pair").count()) === 2, "比喻：像的地方一行一对");
+ok((await ana.locator(".lp-analogy-pair .lp-arrow").count()) === 2, "每对中间一支箭头（不是 ～ 这种字）");
+const anaBreaks = await ana.locator(".lp-analogy-break").allInnerTexts();
+ok(anaBreaks.length === 1 && anaBreaks[0].includes("只指向页码"), "「哪里不像」单独写在虚线框里");
+
+const fm = frame.locator('figure[data-view="formula"]').first();
+ok(await until(async () => (await fm.locator(".katex").count()) >= 1, 5000, "katex 排版"), "公式由 katex 排出来了");
+ok((await fm.locator(".lp-formula-plain").count()) === 0, "排出来了就不该退回纯文本");
+ok((await fm.locator(".lp-formula-sym").allInnerTexts()).join() === "T,N", "每个符号都列了出来");
+ok((await fm.locator(".lp-formula-means").count()) === 2, "每个符号都有一句解释");
+ok(/省下的是 1 减掉它的倒数/.test(await fm.locator(".lp-formula-read").innerText()), "最后那句大白话读法也在");
+ok(katexRequests.length > 0, `真有公式时才去下载 katex（${katexRequests.length} 个请求）`);
+
+const noBreak = frame.locator('figure[data-view="view-bad"][data-why="no-breaks"]');
+ok((await noBreak.count()) === 1 && /哪里不像/.test(await noBreak.innerText()), "只讲像的比喻被拒了，并说清缺哪一半");
+const noRead = frame.locator('figure[data-view="view-bad"][data-why="no-read"]');
+ok((await noRead.count()) === 1 && /大白话/.test(await noRead.innerText()), "没写大白话读法的公式也被拒了");
+
 const skew = frame.locator('figure[data-view="view-bad"][data-why="misaligned"]');
 ok((await skew.count()) === 1 && /对不齐/.test(await skew.innerText()), "行列对不齐的那张表降级了，并说清原因");
 const dumb = frame.locator('figure[data-view="view-bad"][data-why="bad-value"]');
@@ -575,6 +687,9 @@ const contrastOf = () =>
       instSrc: 'figure[data-view="instance"] .lp-inst-src',
       timeTitle: 'figure[data-view="timeline"] .lp-time-title',
       scaleName: 'figure[data-view="scale"] .lp-scale-name',
+      causeTitle: 'figure[data-view="cause"] .lp-cause-title',
+      analogyLeft: 'figure[data-view="analogy"] .lp-analogy-left',
+      formulaRead: 'figure[data-view="formula"] .lp-formula-read',
     };
     for (const [key, sel] of Object.entries(pick)) {
       const node = document.querySelector(sel);
@@ -606,7 +721,8 @@ for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
   await sleep(150);
   const got = await contrastOf();
   const worst = Math.min(...Object.values(got).filter((value) => typeof value === "number"));
-  ok(worst >= 4.5, `${theme} 下八张图的字对比度 ≥ 4.5:1（最低 ${worst.toFixed(2)}:1）`);
+  const measured = Object.values(got).filter((value) => typeof value === "number").length;
+  ok(worst >= 4.5, `${theme} 下 ${measured} 处字对比度 ≥ 4.5:1（最低 ${worst.toFixed(2)}:1）`);
   ok(got.lineMatches, `${theme} 下的竖线用的是主题的 --line（不是写死的颜色）`);
   ok(got.radius === "8px", `${theme} 下圆角只用既有刻度（${got.radius}）`);
 }
@@ -634,6 +750,34 @@ const narrow = await inner.evaluate(() => {
 ok(narrow.overflow <= 1, `窄窗（420px）下页面自己没有横向滚动（溢出 ${narrow.overflow}px）`);
 ok(narrow.wide === 0, `没有一张图撑着横向滚（${narrow.figures} 张，${narrow.wide} 张溢出）`);
 ok(narrow.root <= 1, `学习台这一列也没被图撑宽（溢出 ${narrow.root}px）`);
+
+// ---------------------------------------------------------------- katex 加载失败：退回纯文本，不白屏
+
+const offline = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 900 } });
+// 把 katex 的 chunk 与字体一起掐掉：模拟「网断了 / 依赖没加载上」。
+await offline.route("**/*katex*", (route) => route.abort());
+await offline.route("**/*.woff2", (route) => route.abort());
+const page2 = await offline.newPage();
+await page2.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+await until(async () => (await page2.locator('.topbar [data-act="learning"]').count()) === 1, 12000);
+await page2.click('.topbar [data-act="learning"]');
+await until(async () => (await page2.locator(".learning-frame").count()) === 1, 6000);
+const frame2 = page2.frameLocator(".learning-frame");
+const inner2 = await (await page2.locator(".learning-frame").elementHandle()).contentFrame();
+await inner2.evaluate(() => {
+  location.hash = "#/t/db-index";
+});
+ok(
+  await until(async () => (await frame2.locator(".lp-formula-plain").count()) === 1, 12000, "纯文本兜底"),
+  "katex 加载失败时公式退回纯文本",
+);
+ok(/(1 -|frac)/.test(await frame2.locator(".lp-formula-plain").innerText()), "纯文本里就是模型写的 TeX 原文");
+ok(
+  /排版没加载出来/.test(await frame2.locator('figure[data-view="formula"] .lp-note').innerText()),
+  "并写清了为什么退回",
+);
+ok((await frame2.locator('figure[data-view="formula"] .katex').count()) === 0, "没有半张排坏的公式");
+await offline.close();
 
 ok(errors.length === 0, `页面没有抛错（${errors.join(" | ") || "0"}）`);
 await browser.close();

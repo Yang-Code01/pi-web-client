@@ -404,3 +404,109 @@ test("按比例最多八样；少于两样就不叫比", () => {
   assert.equal(readScale(view("scale", { items: many })).problem.code, "too-many");
   assert.equal(readScale(view("scale", { items: [{ name: "只有一个", value: 1 }] })).problem.code, "too-few");
 });
+
+// ---------------------------------------------------------------- 因果链（#876）
+
+const { readCause, readAnalogy, readFormula } = await import("../src/learning/validate.ts");
+
+test("因果链：一环接一环，至少两环", () => {
+  const got = readCause(
+    view("cause", {
+      chain: [
+        { name: "索引排好序", note: "目录按大小排好了" },
+        "比到一半就能停",
+        { name: "少读很多行", note: "比较次数掉下来" },
+      ],
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.links.map((link) => link.title),
+    ["索引排好序", "比到一半就能停", "少读很多行"],
+  );
+  assert.equal(got.value.links[1].note, "");
+  assert.equal(got.warns[0].code, "no-note");
+});
+
+test("因果链只有一环（或者环太多）：不画", () => {
+  assert.equal(readCause(view("cause", { chain: ["只有一环"] })).problem.code, "too-few");
+  const many = Array.from({ length: LIMITS.cause + 1 }, (_, i) => `第 ${i} 环`);
+  assert.equal(readCause(view("cause", { chain: many })).problem.code, "too-many");
+});
+
+test("没有链：没东西可画", () => {
+  assert.equal(readCause(view("cause", {})).problem.code, "empty");
+});
+
+// ---------------------------------------------------------------- 比喻
+
+test("比喻：像的地方 + 哪里不像，两样都要", () => {
+  const got = readAnalogy(
+    view("analogy", {
+      pairs: [
+        { left: "索引", right: "字典的目录" },
+        { left: "全表扫描", right: "一页页翻" },
+      ],
+      breaks: "书里的目录只指向页码，索引还要自己判断这行符不符合条件",
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(got.value.pairs[1], { left: "全表扫描", right: "一页页翻" });
+  assert.deepEqual(got.value.breaks, ["书里的目录只指向页码，索引还要自己判断这行符不符合条件"]);
+});
+
+test("比喻没写「哪里不像」：拒绝画（只讲像的比喻会把人带偏）", () => {
+  const got = readAnalogy(view("analogy", { pairs: [{ left: "索引", right: "目录" }] }));
+  assert.equal(got.ok, false);
+  assert.equal(got.problem.code, "no-breaks");
+});
+
+test("比喻：像的地方可以成对写，也可以只给一边的名字（另一边照抄）", () => {
+  const got = readAnalogy(view("analogy", { pairs: [["索引", "目录"], { left: "日志" }], breaks: ["不一样的地方"] }));
+  assert.equal(got.ok, true);
+  assert.deepEqual(got.value.pairs[0], { left: "索引", right: "目录" });
+  assert.deepEqual(got.value.pairs[1], { left: "日志", right: "" });
+  assert.equal(got.warns[0].code, "bad-shape");
+});
+
+test("比喻一对都没写：没东西可画", () => {
+  assert.equal(readAnalogy(view("analogy", { pairs: [], breaks: ["不像"] })).problem.code, "empty");
+});
+
+// ---------------------------------------------------------------- 公式
+
+test("公式：tex + 每个符号的解释 + 一句大白话读法", () => {
+  const got = readFormula(
+    view("formula", {
+      tex: "T = 1 - \frac{1}{N}",
+      parts: [
+        { sym: "T", means: "读得有多快（省下的比例）" },
+        { sym: "N", means: "索引这一页能装几行" },
+      ],
+      read: "一页能装 N 行，那么比较次数最多是 N 分之一，省下的是 1 减掉它。",
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.equal(got.value.tex, "T = 1 - \frac{1}{N}");
+  assert.equal(got.value.parts[1].sym, "N");
+  assert.ok(got.value.read.includes("一页能装 N 行"));
+});
+
+test("公式缺符号解释、或缺大白话读法：不画（排版得再漂亮也不解释不了它）", () => {
+  assert.equal(readFormula(view("formula", { tex: "x", read: "读一遍" })).problem.code, "no-parts");
+  assert.equal(
+    readFormula(view("formula", { tex: "x", parts: [{ sym: "x", means: "那个未知数" }] })).problem.code,
+    "no-read",
+  );
+  assert.equal(
+    readFormula(view("formula", { parts: [{ sym: "x", means: "那个未知数" }], read: "读" })).problem.code,
+    "empty",
+  );
+});
+
+test("公式的符号太多：降级（一屏解释不完就不该塞）", () => {
+  const parts = Array.from({ length: LIMITS.formulaParts + 1 }, (_, i) => ({ sym: `s${i}`, means: `第 ${i} 个` }));
+  const got = readFormula(view("formula", { tex: "x", parts, read: "读一遍" }));
+  assert.equal(got.problem.code, "too-many");
+  assert.equal(got.problem.max, LIMITS.formulaParts);
+});

@@ -54,6 +54,12 @@ export function reasonOf(problem: Problem): string {
       return tr("对比表的行与列对不齐（「{id}」这一行）", { id: problem.id });
     case "bad-value":
       return tr("数值读不出来（「{id}」这一项）", { id: problem.id });
+    case "no-breaks":
+      return tr("比喻没写「哪里不像」——只讲像的比喻会把人带偏");
+    case "no-parts":
+      return tr("没有解释公式里的符号");
+    case "no-read":
+      return tr("没写这句公式用大白话怎么读");
     case "empty":
       return tr("这一块里什么也没写");
     default:
@@ -86,23 +92,31 @@ export function drawFigure<T>(
  * 用户看到的是「甲→乙」三个字，而不是「甲交给乙」这件事。
  */
 export function arrowSvg(cls = "lp-arrow"): SVGSVGElement {
+  return arrowIn(cls, "0 0 16 8", "M0 4 H11", "M9 1 L13 4 L9 7");
+}
+
+/** 向下的箭头（因果链用）：同样的画法，转 90°。 */
+export function arrowDownSvg(cls = "lp-arrow lp-arrow-down"): SVGSVGElement {
+  return arrowIn(cls, "0 0 8 16", "M4 0 V11", "M1 8 L4 12 L7 8");
+}
+
+/** 一支手画的箭头：`viewBox` + 一条线 + 一个尖，全部 `currentColor`（跟着主题走）。 */
+function arrowIn(cls: string, viewBox: string, line: string, head: string): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 8");
+  svg.setAttribute("viewBox", viewBox);
   svg.setAttribute("class", cls);
   svg.setAttribute("aria-hidden", "true");
-  const line = document.createElementNS(SVG_NS, "path");
-  line.setAttribute("d", "M0 4 H11");
-  line.setAttribute("fill", "none");
-  line.setAttribute("stroke", "currentColor");
-  line.setAttribute("stroke-width", "1.5");
-  line.setAttribute("stroke-linecap", "round");
-  const head = document.createElementNS(SVG_NS, "path");
-  head.setAttribute("d", "M9 1 L13 4 L9 7");
-  head.setAttribute("fill", "none");
-  head.setAttribute("stroke", "currentColor");
-  head.setAttribute("stroke-width", "1.5");
-  head.setAttribute("stroke-linecap", "round");
-  head.setAttribute("stroke-linejoin", "round");
-  svg.append(line, head);
+  const body = document.createElementNS(SVG_NS, "path");
+  body.setAttribute("d", line);
+  const tip = document.createElementNS(SVG_NS, "path");
+  tip.setAttribute("d", head);
+  for (const path of [body, tip]) {
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+  }
+  svg.append(body, tip);
   return svg;
 }

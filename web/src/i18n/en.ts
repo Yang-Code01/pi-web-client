@@ -1803,6 +1803,14 @@ export const en: Dict = {
   "太少了（至少要 {min} 项）": "Too few items (at least {min})",
   "对比表的行与列对不齐（「{id}」这一行）": "The comparison table's rows and columns do not line up (row “{id}”)",
   "数值读不出来（「{id}」这一项）": "A value could not be read (item “{id}”)",
+  // ---- Learning 结构化图（#876）：因果链 / 比喻 / 公式
+  "（没写像的东西）": "(nothing to compare it with)",
+  哪里不像: "Where it stops holding",
+  "排版没加载出来，先按原文给你看": "The typesetting library did not load; here it is as plain text",
+  "比喻没写「哪里不像」——只讲像的比喻会把人带偏":
+    "The analogy does not say where it stops holding — one that only says what is alike leads people astray",
+  没有解释公式里的符号: "It does not explain the symbols in the formula",
+  没写这句公式用大白话怎么读: "It does not say how to read the formula in plain words",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
   "这个块不是一张 SVG": "That block is not an SVG",
   这张图是空的: "That image is empty",

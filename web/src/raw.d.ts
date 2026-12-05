@@ -8,3 +8,13 @@ declare module "*?raw" {
   const content: string;
   export default content;
 }
+
+/**
+ * `.css` 的类型：Vite 把样式表当副作用导入（构建时抽成独立文件 / 按需注入）。
+ * 只有 `formula` 的 katex 样式是**动态** import 的（没有公式的页面不下载它），
+ * 其余样式都在入口静态导入、走同一份声明。
+ */
+declare module "*.css" {
+  const css: string;
+  export default css;
+}
