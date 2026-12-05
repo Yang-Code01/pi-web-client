@@ -3738,9 +3738,9 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
   sheetWin = dlg;
   document.body.append(dlg.root);
   dlg.root.classList.add("front");
-  // 层带不用单独抬：浮窗已经挂上 `body`、`sheetWin` 也已就位，`sync()` 算出来的就是真实状态
-  // （`lift()` 那份重复的判据删掉了，PR #898 评审）。
-  band.sync();
+  // 层带按真实状态算（`lift()` 那份重复判据删掉了）；只有从选择器里点开的才记成「选择器的预览」，
+  // 从聊天卡片里点开的那扇之后不会被选择器顶上来（PR #898 第三轮评审）。
+  band.adoptSheet();
   dlg.open();
 }
 

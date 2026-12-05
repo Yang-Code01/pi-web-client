@@ -64,7 +64,17 @@ const base = (id, from, extra = {}) => ({
   ...extra,
 });
 const PLAIN = "aaaaaaaa-0000-4000-8000-0000000000b3";
-const messageEntries = [base(PLAIN, ZHANG, { kind: "text", text: "<p>在的</p>" })];
+const CHAT_XLSX = "aaaaaaaa-0000-4000-8000-0000000000b4";
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const messageEntries = [
+  base(PLAIN, ZHANG, { kind: "text", text: "<p>在的</p>" }),
+  // ⑨ 要用：聊天里对方发来的一张 xlsx（从卡片点预览 = 选择器**没开**时开的浮窗）。
+  base(CHAT_XLSX, ZHANG, {
+    kind: "file",
+    file: { name: "台账.xlsx", size: 9600, mime: XLSX_MIME },
+    at: at + 1000,
+  }),
+];
 const thread = {
   nodeId: ZHANG,
   nickname: "小张",
@@ -120,7 +130,7 @@ const files = [
     dir: false,
     size: 9600,
     mtime: at,
-    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    mime: XLSX_MIME,
   },
 ];
 const TXT = "这是一份说明。\n第二行。\n";
@@ -217,6 +227,17 @@ try {
       return true;
     }, name);
     check(`选择器里找得到「${name}」那一行的「预览」`, ok === true);
+  };
+  /** 同上，但直接派发 DOM click：⑨ 里那扇浮窗（46/47）盖住了输入区，真鼠标点不到「发文件」。 */
+  const openPickerViaDom = async () => {
+    const ok = await page.evaluate(() => {
+      const btn = document.querySelector('.bar2 [title="发文件"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    });
+    check("找得到「发文件」按钮", ok === true);
+    await page.waitForSelector("#files li button", { timeout: 5000 });
   };
   /**
    * 量一下「窗口中心那一点归谁」：返回最顶上那个元素离 `sel` 最近的是不是它自己，
@@ -369,6 +390,67 @@ try {
   await page.keyboard.press("Escape");
   await sleep(200);
   check("⑧ 最后一下 Esc 关的是弹窗", (await page.locator(".modal.preview").count()) === 0);
+
+  // ---- ⑨ 选择器没开时从聊天卡片开的浮窗：之后点「发文件」，浮窗该压在选择器**下面** ----
+  // （PR #898 第三轮评审：早先 `sync()` / `sheetOnTop()` 把「选择器开着」当成「浮窗该抬到 83」的
+  //   唯一判据，而 `openPicker()` 只改 `picker.hidden` 不调 `sync()`：浮窗实际还在 46/47、看得见的
+  //   是选择器，Esc 却先关掉那扇看不见的浮窗；在选择器里再点别的「预览」还会给它补上 `.hi`。）
+  await page.keyboard.press("Escape");
+  await sleep(200);
+  check("⑨ 先把选择器关掉", await page.evaluate(() => document.querySelector("#picker").hidden));
+  // 聊天里那张 xlsx 卡片：点卡片本身就是预览（`fileCard()` 的 click → `previewEntry`）。
+  await page.locator(`.fcard`).first().click();
+  await page.waitForSelector(".sd", { timeout: 10000 });
+  await sleep(400);
+  const chatSheet = await page.evaluate(() => ({
+    sheet: document.querySelectorAll(".sd").length,
+    hi: Boolean(document.querySelector(".sd.hi")),
+    pickerShown: !document.querySelector("#picker").hidden,
+  }));
+  check(
+    "⑨ 从聊天卡片开出了浮窗，选择器没开、没抬层",
+    chatSheet.sheet === 1 && chatSheet.hi === false && chatSheet.pickerShown === false,
+    JSON.stringify(chatSheet),
+  );
+  await openPickerViaDom();
+  await sleep(300);
+  const under = await stack(".sd");
+  check("⑨ 选择器开了之后，浮窗压在选择器下面", under.exists && under.onTop === false, JSON.stringify(under));
+  check("⑨ 选择器在上面", under.topIsPicker === true, JSON.stringify(under));
+  await page.keyboard.press("Escape");
+  await sleep(250);
+  const afterPickerEsc = await page.evaluate(() => ({
+    sheet: document.querySelectorAll(".sd").length,
+    pickerShown: !document.querySelector("#picker").hidden,
+  }));
+  check(
+    "⑨ Esc 关的是看得见的选择器，浮窗还在",
+    afterPickerEsc.sheet === 1 && afterPickerEsc.pickerShown === false,
+    JSON.stringify(afterPickerEsc),
+  );
+  await openPickerViaDom();
+  await dispatchPreview("说明.txt");
+  await page.waitForSelector(".modal.preview", { timeout: 5000 });
+  await sleep(250);
+  const stray = await page.evaluate(() => ({
+    hi: Boolean(document.querySelector(".sd.hi")),
+    sheet: document.querySelectorAll(".sd").length,
+  }));
+  check(
+    "⑨ 选择器里点别的预览，不会把那扇不相干的浮窗抬上来",
+    stray.hi === false && stray.sheet === 1,
+    JSON.stringify(stray),
+  );
+  const overStray = await stack(".modal.preview");
+  check("⑨ 新开的预览压在选择器之上", overStray.exists && overStray.onTop === true, JSON.stringify(overStray));
+  // 收尾
+  await page.locator(".modal.preview header button").first().click();
+  await sleep(200);
+  await page.keyboard.press("Escape");
+  await sleep(200);
+  await page.locator(".sd .sd-close").first().click();
+  await sleep(250);
+  check("⑨ 收尾：浮窗关掉、选择器关掉", await page.evaluate(() => document.querySelector("#picker").hidden));
 } finally {
   await browser.close();
   server.close();

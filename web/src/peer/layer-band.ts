@@ -9,6 +9,10 @@
  * `#layer` 加 `.over-picker`（65，见 peer.css），表格浮窗加 `.hi`（83，sheet.css 本来就有这一档）。
  * 抬落都走 `sync()`：按当前真实状态重算，两层同时开着时关掉一层不会把另一层带下去。
  * 预览挂上 DOM 之后才调 `sync()`（早于 append 抬不起来），所以不需要另一份「先抬再抬」的判据。
+ *
+ * 表格浮窗只在**它是从选择器里点开的**时候才抬到 `.hi`（`adoptSheet()` 记下这一扇）：从聊天卡片
+ * 里先开着浮窗、再点「发文件」时，选择器（60）该压在浮窗（46/47）上面，Esc 也该先关选择器 —— 不能
+ * 因为选择器开了就把一扇不相干的浮窗突然抬到它上面去（PR #898 第三轮评审）。
  */
 import type { SheetDialog } from "../sheet/dialog.ts";
 
@@ -29,6 +33,8 @@ export class LayerBand {
   private readonly host: LayerBandHost;
   /** `#layer` 里那几层自己挂的 Esc 监听：关层时要一并摘掉，不然下一次按 Esc 会重复触发。 */
   private readonly escHandlers = new Set<(ev: KeyboardEvent) => void>();
+  /** 从选择器里点开的那扇表格浮窗（只有它该抬到选择器之上）；换一扇 / 关掉就没了。 */
+  private raisedSheet: SheetDialog | null = null;
 
   constructor(host: LayerBandHost) {
     this.host = host;
@@ -41,18 +47,32 @@ export class LayerBand {
    * 关掉其中一层，另一层必须留在选择器之上。早先那种无条件 `drop()` 会把另一层一起落回去
    * （PR #898 评审）。
    *
-   * 判据：`#layer` 里有东西 + 选择器开着 → `.over-picker`；表格浮窗在 + 选择器开着 → `.hi`。
-   * 每次开 / 关一层都调它（挂在 DOM 之后），不再另写一份抬升分支。
+   * 判据：`#layer` 里有东西 + 选择器开着 → `.over-picker`；表格浮窗在 + 选择器开着 + **它是从
+   * 选择器里点开的** → `.hi`。每次开 / 关一层都调它（挂在 DOM 之后），不再另写一份抬升分支。
    */
   sync(): void {
     const over = !this.host.picker.hidden;
     this.host.layer.classList.toggle("over-picker", over && this.host.layer.childElementCount > 0);
-    this.host.sheet()?.root.classList.toggle("hi", over);
+    const sheet = this.host.sheet();
+    if (!sheet) this.raisedSheet = null;
+    sheet?.root.classList.toggle("hi", over && sheet === this.raisedSheet);
   }
 
-  /** 表格浮窗压在 `#layer.over-picker`（65）之上（`.hi` 83）：现在「谁在最上面」由它说了算。 */
+  /**
+   * 表格浮窗挂上 `body` 之后认领一次：选择器开着时点开的才记成「选择器的预览」。
+   * 从聊天卡片里点开的那扇（选择器没开）不记，所以后面选择器开了也不会把它抬上来。
+   */
+  adoptSheet(): void {
+    this.raisedSheet = this.host.picker.hidden ? null : this.host.sheet();
+    this.sync();
+  }
+
+  /**
+   * 现在「谁在最上面」由浮窗说了算 —— 判据直接读它**实际**的 `.hi`，不另猜一遍
+   * （「有浮窗 + 选择器开着」与真实层带可能不一致，PR #898 第三轮评审）。
+   */
   sheetOnTop(): boolean {
-    return Boolean(this.host.sheet()) && !this.host.picker.hidden;
+    return this.host.sheet()?.root.classList.contains("hi") === true;
   }
 
   /**
@@ -85,6 +105,7 @@ export class LayerBand {
   /** 关掉文件选择器。 */
   closePicker(): void {
     this.host.picker.hidden = true;
+    this.raisedSheet = null;
     this.sync();
     this.host.onPickerClosed();
   }
