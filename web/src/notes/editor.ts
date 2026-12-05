@@ -485,13 +485,20 @@ export class RichEditor {
    * 无论点几次、正文里原本套了几层，结果都是「正文字号 × 档位」。
    */
   private applyFontSize(range: Range, factor: number): void {
+    // 抬到旧字号 span 外面会同时离开它身上的颜色 / 底色（粘贴来的 span 常见三者写在一起），
+    // 所以先把这些非字号样式记下来，补到新包的那层上。
+    const inherited = this.sizeInheritedStyles(range);
     const frag = range.extractContents();
     for (const span of [...frag.querySelectorAll<HTMLElement>("span[style]")]) {
       span.style.removeProperty("font-size");
       if (!span.getAttribute("style")) span.replaceWith(...span.childNodes);
     }
     const at = this.liftOutOfSize(range);
-    if (Math.abs(factor - 1) < 0.001) {
+    const dress = (span: HTMLElement): void => {
+      for (const [prop, value] of inherited) span.style.setProperty(prop, value);
+      if (Math.abs(factor - 1) >= 0.001) span.style.setProperty("font-size", `${factor}em`);
+    };
+    if (Math.abs(factor - 1) < 0.001 && !inherited.length) {
       // 「正常」就是正文原样：拆掉字号标记，不再留一层 1em。
       const first = frag.firstChild;
       const last = frag.lastChild;
@@ -510,7 +517,7 @@ export class RichEditor {
       return;
     }
     const wrap = document.createElement("span");
-    wrap.style.setProperty("font-size", `${factor}em`);
+    dress(wrap);
     wrap.append(frag);
     at.insertNode(wrap);
     const after = document.createRange();
@@ -521,8 +528,27 @@ export class RichEditor {
   }
 
   /**
+   * 选中的文字原来在哪些带样式的祖先里，这些颜色 / 底色在字抬出去之后就不会再被继承了。
+   * 只有确实要抬出字号 span 时才需要：从里往外取，内层覆盖外层（背景色不继承，取最近的那层最接近原样）。
+   */
+  private sizeInheritedStyles(range: Range): [string, string][] {
+    const styles = new Map<string, string>();
+    let hasSize = false;
+    let el = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
+    for (; el && el !== this.body; el = el.parentElement) {
+      if (el.style?.fontSize) hasSize = true;
+      for (const prop of ["color", "background-color"]) {
+        const value = el.style.getPropertyValue(prop);
+        if (value && !styles.has(prop)) styles.set(prop, value);
+      }
+    }
+    return hasSize ? [...styles] : [];
+  }
+
+  /**
    * 把收拢的插入点抬到最外层「带字号」的 span 外面：在插入点把它切成前后两半（后半段克隆同样的
    * 字号），新字号就不会被旧的 em 再乘一次。没有这种祖先时原样返回。
+   * （被留下的后半段靠 clone 保住字号和颜色；选中的前半段由 applyFontSize 补样式。）
    */
   private liftOutOfSize(range: Range): Range {
     let outer: HTMLElement | null = null;

@@ -423,6 +423,62 @@ await page.evaluate(() => {
 await pickSize("最大");
 assert.equal(await fontPx(), basePx * 2, "新档位要绝对，不能跟旧 em 相乘");
 
+// 字号和颜色 / 底色写在同一个 span 上（粘贴、导入的 HTML 很常见）：抬到旧字号外面时不能把颜色弄丢。
+const paint = () =>
+  page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.data.trim()) {
+        const cs = getComputedStyle(node.parentElement);
+        return { px: parseFloat(cs.fontSize), color: cs.color, bg: cs.backgroundColor };
+      }
+    }
+    return null;
+  });
+const selectText = () =>
+  page.evaluate(() => {
+    window.ed.focus();
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.data.trim()) break;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+
+await page.evaluate(() =>
+  window.ed.setHtml(
+    '<p><span style="font-size: 1.5em; color: rgb(255, 0, 0); background-color: rgb(255, 255, 0)">彩色大字</span></p>',
+  ),
+);
+await selectText();
+await pickSize("最大");
+let look = await paint();
+assert.equal(look.px, basePx * 2, "「最大」按正文字号算");
+assert.equal(look.color, "rgb(255, 0, 0)", "改字号不该把字色丢掉");
+assert.equal(look.bg, "rgb(255, 255, 0)", "改字号不该把底色丢掉");
+await selectText();
+await pickSize("正常");
+look = await paint();
+assert.equal(look.px, basePx, "「正常」回到正文字号");
+assert.equal(look.color, "rgb(255, 0, 0)", "「正常」也不该把字色丢掉");
+assert.equal(look.bg, "rgb(255, 255, 0)", "「正常」也不该把底色丢掉");
+
+// 颜色写在没有字号的里层 span 上，字号写在外层：抬出去之后颜色也得跟着。
+await page.evaluate(() =>
+  window.ed.setHtml('<p><span style="font-size: 2em"><span style="color: rgb(0, 0, 255)">里层蓝</span></span></p>'),
+);
+await selectText();
+await pickSize("正常");
+look = await paint();
+assert.equal(look.px, basePx, "「正常」回到正文字号");
+assert.equal(look.color, "rgb(0, 0, 255)", "里层 span 的颜色也要跟着走");
+
 // ---------------------------------------------------------------- 保存读回
 
 await page.evaluate(() => window.ed.setHtml('<p style="position:fixed">坏样式</p><p onclick="x()">好</p>'));
