@@ -1591,9 +1591,29 @@ html[data-ui="mac"] .learning-frame {
   border: 0;
   border-radius: 50%;
   cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
   transition:
     filter var(--dur-1) var(--mac-ease),
     transform var(--dur-1) var(--mac-ease);
+}
+/* 点上那个小符号跟着底色走：深色字、只透一半 —— 圆的颜色本来就是给「先认形状」的，
+   字只是补一句「这是关 / 这是铺满」。最大化之后绿的变成「还原」，符号跟着换。 */
+.sheet-dot::after {
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+.sheet-dot-close::after {
+  content: "×";
+}
+.sheet-dot-max::after {
+  content: "+";
+}
+.sheet-dot-max[aria-pressed="true"]::after {
+  content: "−";
 }
 .sheet-dot:hover {
   filter: brightness(0.86);
