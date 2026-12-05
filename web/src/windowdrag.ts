@@ -10,6 +10,7 @@
  */
 
 import { clampNum, dragFloat } from "./floatwin";
+import { tr } from "./i18n/index.ts";
 
 /** `pi.dialogGeom` 里一条记录（与 `dialoggeom.ts` 的 `Geom` 同形）。 */
 export interface WindowGeomLike {
@@ -55,7 +56,6 @@ export interface WindowDragHandle {
  * `:scope >` 是刻意的：窗里嵌着别的 `.sheet`（分支工作台里的详情卡那类）时，别把里层的标题栏拖走。
  */
 const HEAD_SEL = [
-  ":scope > [data-win-head]",
   ":scope > .sheet-head",
   ":scope > .rv-sheet-head",
   ":scope > .st-head",
@@ -64,8 +64,20 @@ const HEAD_SEL = [
   ":scope > header",
 ].join(", ");
 
-/** 方向键各挪一步（Shift 把步子放大 4 倍，与抓手同一套）。 */
-const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
+/**
+ * 顶栏里「按下去算它自己」的东西：按钮、链接、输入框、页签。双击、Enter、拖动都要让开。
+ * 顶栏本身不是控件，所以它自己要接事件 —— 不能用 `<button>` 那种「整个顶栏就是一个按钮」的写法。
+ */
+const HEAD_IGNORE =
+  "button, a, input, textarea, select, [contenteditable='true'], [role='tab']";
+
+/** 按在顶栏的控件上这一下就归它。 */
+function onControl(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest(HEAD_IGNORE) !== null;
+}
+
+/** 方向键各挪一步（Shift 把步子放大 4 倍；抓手与顶栏共用这一份）。 */
+export const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
   ArrowRight: [1, 0],
   ArrowLeft: [-1, 0],
   ArrowDown: [0, 1],
@@ -101,6 +113,8 @@ export function findHead(panel: HTMLElement): HTMLElement | null {
  */
 function positionTools(opts: WindowDragOpts): WindowDragHandle {
   const { panel, back } = opts;
+  /** 钉宽时写进去的 inline 值（`null` = 没钉过）；只有它还等于我们写的那个才摘掉。 */
+  let pinnedWidth: string | null = null;
 
   const setPos = (l: number, t: number): void => {
     panel.classList.add("win-moved");
@@ -118,6 +132,13 @@ function positionTools(opts: WindowDragOpts): WindowDragHandle {
     panel.style.margin = "0";
     panel.style.right = "auto";
     panel.style.bottom = "auto";
+    // 全宽的窗靠遮罩的网格 stretch 撑开，绝对定位之后 `width:auto` 变成「贴着内容的宽」——
+    // 拖一下就窄一圈（还窄得不落盘，重开又变回去）。把当时的宽钉住，位置换了、宽一点不动（D536）。
+    // 只钉「本来没有显式宽」的：用户拉过抓手的窗已经有 inline 宽，别去覆盖它。
+    if (!panel.style.width) {
+      panel.style.width = `${w}px`;
+      pinnedWidth = panel.style.width;
+    }
     panel.style.left = `${Math.round(clampNum(l, minL, Math.max(minL, maxL)))}px`;
     panel.style.top = `${Math.round(clampNum(t, minT, Math.max(minT, maxT)))}px`;
   };
@@ -126,9 +147,12 @@ function positionTools(opts: WindowDragOpts): WindowDragHandle {
   const clearPos = (): void => {
     if (!panel.classList.contains("win-moved")) return;
     panel.classList.remove("win-moved");
+    panel.classList.remove("win-enter");
     for (const prop of ["position", "margin", "left", "top", "right", "bottom"]) {
       panel.style.removeProperty(prop);
     }
+    if (pinnedWidth !== null && panel.style.width === pinnedWidth) panel.style.removeProperty("width");
+    pinnedWidth = null;
   };
 
   /** 把记过的位置铺回去；没记过就交还样式表。 */
@@ -138,6 +162,8 @@ function positionTools(opts: WindowDragOpts): WindowDragHandle {
       clearPos();
       return;
     }
+    // 落过位置的窗在打开的这一刻淡入（不位移）；拖第一下的时候不能再淡一次，所以这个类只在这里加。
+    panel.classList.add("win-enter");
     setPos(geom.l, geom.t);
   };
 
@@ -173,12 +199,15 @@ function wireHead(head: HTMLElement, pos: WindowDragHandle, opts: WindowDragOpts
   const { panel, back } = opts;
   head.classList.add("win-head-drag");
   head.tabIndex = 0;
-  // 顶栏里的按钮 / 搜索框按下去是它们自己的事（`dragFloat` 也会跳过它们）。
+  head.setAttribute("aria-label", tr("窗口顶栏：按住拖动窗口，方向键移动，回车复原位置"));
+  // 顶栏里的按钮 / 搜索框按下去是它们自己的事（`dragFloat` 也跳过它们）。
   head.addEventListener("dblclick", (ev) => {
-    if ((ev.target as HTMLElement).closest("button")) return;
+    if (onControl(ev.target)) return;
     pos.resetPos();
   });
   head.addEventListener("keydown", (ev) => {
+    // 焦点在顶栏的按钮上时，Enter 是那个按钮的 —— 不能既吞掉它的点击又顺手抹了位置。
+    if (onControl(ev.target)) return;
     if (ev.key === "Enter") {
       ev.preventDefault();
       pos.resetPos();
@@ -218,7 +247,7 @@ function wireHead(head: HTMLElement, pos: WindowDragHandle, opts: WindowDragOpts
       inset: () => 0,
       pin: false,
       save: pos.savePos,
-      ignore: "a[href], input, textarea, select, [contenteditable='true'], [role='tab']",
+      ignore: HEAD_IGNORE,
     },
   );
 }

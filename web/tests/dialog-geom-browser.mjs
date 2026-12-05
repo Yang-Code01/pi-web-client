@@ -117,7 +117,7 @@ try {
         back.className = "sheet-back center";
         const panel = document.createElement("div");
         panel.className = "sheet";
-        panel.style.setProperty("--test-w", `${width}px`);
+        panel.style.setProperty("--test-w", width === "auto" ? "auto" : `${width}px`);
         panel.style.setProperty("--test-h", `${height}px`);
         // 「控制台式宿主」（D463）：遮罩挂 body、面板自己带 zoom —— 两套缩放不相等。
         if (panelZoom !== 1) panel.style.zoom = String(panelZoom);
@@ -1044,11 +1044,19 @@ try {
     await page.evaluate(() => document.querySelector(".sheet").classList.contains("win-moved")),
     "拖过的窗标上了 .win-moved",
   );
+  ok(
+    !(await page.evaluate(() => document.querySelector(".sheet").classList.contains("win-enter"))),
+    "第一下拖动不重播淡入（win-enter 只在打开时铺位置那一下加）",
+  );
 
   // 18b. 重开在同一处（位置跨会话记着）
   await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
   const p2 = await pos();
   ok(p2.x === p1.x && p2.y === p1.y, `重开还在原地（${p2.x},${p2.y}）`);
+  ok(
+    await page.evaluate(() => document.querySelector(".sheet").classList.contains("win-enter")),
+    "落过位置的窗打开时淡入一次",
+  );
 
   // 18c. 拉大小不清位置：两支抓手各写各的，不能互相覆盖
   await drag(80, 60);
@@ -1082,6 +1090,47 @@ try {
   await page.keyboard.press("Enter");
   s = await stored("settings");
   ok(!s || (s.l === undefined && s.t === undefined), `顶栏 Enter 忘位置（${JSON.stringify(s)}）`);
+
+  // 18i. 宽不缩：绝对定位之后 `width:auto` 会变成「贴着内容的宽」，拖一下就窄一圈
+  await clear();
+  await mount("settings", { width: "auto", height: 320, min: [320, 240], head: true });
+  const w0 = await page.evaluate(() => document.querySelector(".sheet").offsetWidth);
+  await dragHead(90, 40);
+  const w1 = await page.evaluate(() => document.querySelector(".sheet").offsetWidth);
+  ok(w1 === w0, `拖完宽度不变（${w0} → ${w1}）`);
+
+  // 18j. 焦点在顶栏的按钮上按 Enter：那是按钮的，别顺手抹了位置
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  await dragHead(60, 30);
+  const lBefore = (await stored("settings"))?.l;
+  await page.evaluate(() => {
+    const btn = document.createElement("button");
+    btn.textContent = "close";
+    btn.addEventListener("click", () => {
+      window.__headClicked = true;
+    });
+    document.querySelector(".win-head-drag").append(btn);
+    btn.focus();
+  });
+  await page.keyboard.press("Enter");
+  ok(await page.evaluate(() => !!window.__headClicked), "顶栏按钮上的 Enter 照旧触发点击");
+  ok((await stored("settings"))?.l === lBefore, "顶栏按钮上的 Enter 不清位置");
+
+  // 18k. 拖动中阴影抬到 --mac-shadow-window（不然贴边的窗抓起来连影子都没有）
+  // 真身里的 token 在 mac-base.css，这段测只验「拖动中有没有那条规则」，所以自己先给个可见的值。
+  await page.addStyleTag({ content: ":root { --mac-shadow-window: 0 0 12px rgb(0 0 0 / 0.35); }" });
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  const hb = await page.locator(".win-head-drag").boundingBox();
+  await page.mouse.move(hb.x + 6, hb.y + hb.height / 2);
+  await page.mouse.down();
+  const shadow = await page.evaluate(() => {
+    const el = document.querySelector(".sheet");
+    return { box: getComputedStyle(el).boxShadow, dragging: document.body.classList.contains("win-dragging") };
+  });
+  await page.mouse.up();
+  ok(shadow.box !== "none", `拖动中面板有阴影（${JSON.stringify(shadow)}）`);
 
   // 18f. 贴边满高的抽屉顶栏不拖（`edge: "left"` 就没有位置可言）
   await clear();

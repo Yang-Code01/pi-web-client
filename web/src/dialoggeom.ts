@@ -24,7 +24,7 @@
 
 import { appZoom } from "./modal.ts";
 import { clampNum, dragFloat, type FloatBox } from "./floatwin.ts";
-import { attachWindowDrag } from "./windowdrag.ts";
+import { attachWindowDrag, KEY_STEP } from "./windowdrag.ts";
 import { tr } from "./i18n/index.ts";
 import { isExempt, type DialogId } from "./dialoggeom-ids.ts";
 
@@ -62,13 +62,6 @@ export function wireGripKeys(
   });
 }
 
-/** 方向键各挪一步（Shift 把步子放大 4 倍，见 `wireGripKeys`）。 */
-const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
-  ArrowRight: [1, 0],
-  ArrowLeft: [-1, 0],
-  ArrowDown: [0, 1],
-  ArrowUp: [0, -1],
-};
 /** 布局宽小于它就当作窄屏（与 `App.compact()` 同一个阈值）。 */
 const COMPACT = 900;
 /**
@@ -751,9 +744,6 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     },
     reset: resetSize,
   });
-
-  // 拖动位置（D536）：**顶栏当拖动条**，面板空白处不接 —— 对话正文里拖选文字不该把整扇窗挪走。
-  // 接线在 `windowdrag.ts`（与上面那段 `attachWindowDrag` 是同一份），这里只剩「贴边抽屉不拖」的口径。
 
   // 面板自己变尺寸（内容变多、字号变了）时爪子跟着走。面板从文档里被摘掉（关窗）之后这一步
   // 由下面的常驻登记表收摊 —— 一扇窗一个 ResizeObserver，不摘就是几十个僵尸观察者。
