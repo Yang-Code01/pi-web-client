@@ -10071,7 +10071,7 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 - **预填整段消失。** 纯文本消息走 `escapeHtml` 后是一颗文本节点，`RichEditor.setHtml()` 末尾的 `ensureBlock()` 只数 `body.children`（元素），把「只有文本节点」当成空内容、用 `<p><br></p>` 覆盖掉了 —— 富文本消息（`<p>…</p>`）反而正常。修法：`ensureBlock()` 里把已有子节点包进段落（`p.append(...childNodes)`），仍然只在真的什么都没有时补 `<br>`；`edit-ui.ts` 的纯文本目标改成按行转义后拼 `<p>…<br>…</p>`（顺手保住换行，`textToRich` 会 trim 掉缩进，不用）。回归：`web/tests/notes-editor-browser.mjs` 加了 `setHtml("纯文本")` 两条（先红后绿）。
 - **编辑提示仍是发送口径。** 占位符 / 按钮 / Enter 提示现在跟着编辑态换：`编辑这条消息` · `保存` · `Enter 保存，Shift+Enter 换行`，退出（取消 / 保存 / 换会话）恢复 `发给 {p1}` · `发送` · 原文提示。逻辑在独立模块 `web/src/peer/compose-hint.ts`（`main.ts` 在预算上只许变小），`edit-ui.ts` 在 start/cancel/save/reset 各钉一次；重画 `composeBox` 时也重新钉 —— 以前那里直接 `replaceChildren()` 清空 hintline，重画一次提示就永久消失。
-- **空输入框 82px、占位符自己占一行。** `.peer-rich` 里的 `<p>` 带着浏览器默认 13px 上下外边距，`::before` 占位符又是行内内容：一行字 + 一颗带边距的空段落 = 82px。现在 `.peer-rich p { margin: 0 }`、占位符 `position: absolute` 压在光标那一行上（空态 44px）。
+- **空输入框 82px、占位符自己占一行。** `.peer-rich` 里的 `<p>` 带着浏览器默认 13px 上下外边距，`::before` 占位符又是行内内容：一行字 + 一颗带边距的空段落 = 82px。现在 `.peer-rich p { margin: 0 0 4px }`（与气泡里同口径，末段清零）、占位符 `position: absolute` 压在光标那一行上（空态 44px）。
 - **探针自身两处假红**（这台机器装了 Playwright 后才第一次真跑）：①「菜单里有编辑」点的是对方那条消息，改成翻自己那条；④ 用 `keyboard.type` 敲 20 行「第 N 行」+ Enter，Enter 是发送，输入框当然不长高 —— 改用 Shift+Enter。现在 `probes/peer-message-edit.mjs` 全绿，并补了编辑提示切换 / 保存后恢复 / 取消还原草稿三组断言。
 
 ## D500 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）

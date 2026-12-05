@@ -968,9 +968,12 @@ body.embedded .brand .nm {
   line-height: 1.65;
   word-break: break-word;
 }
-/* 段落不额外吃外边距：编辑器的空态就是一行，输入多段时也不能比气泡里稀（气泡里 p 是 0 0 4px）。 */
+/* 段落间距与气泡里一致（`0 0 4px`，末段不留）：多段预填 / 粘贴进来的内容不能比发送后更稀。 */
 .peer-rich p {
-  margin: 0;
+  margin: 0 0 4px;
+}
+.peer-rich p:last-child {
+  margin-bottom: 0;
 }
 .peer-rich[data-empty="1"]::before {
   /* 占位符不占行：压到光标那一行上，否则空输入框会多出一条空行（44 → 82px）。 */
