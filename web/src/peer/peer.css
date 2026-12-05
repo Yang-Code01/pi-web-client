@@ -959,6 +959,7 @@ body.embedded .brand .nm {
  * 上限按「面板可用高 × 50%（窄版 40%，再封顶 520px）」算，由 `fitPeerComposer()` 写 inline
  * height（D499，与大界面会话框同一套口径）。这里不要写 max-height：会把 inline 那一路顶掉。 */
 .peer-rich {
+  position: relative;
   min-height: 44px;
   overflow-y: auto;
   padding: 9px 11px 4px;
@@ -967,7 +968,14 @@ body.embedded .brand .nm {
   line-height: 1.65;
   word-break: break-word;
 }
+/* 段落不额外吃外边距：编辑器的空态就是一行，输入多段时也不能比气泡里稀（气泡里 p 是 0 0 4px）。 */
+.peer-rich p {
+  margin: 0;
+}
 .peer-rich[data-empty="1"]::before {
+  /* 占位符不占行：压到光标那一行上，否则空输入框会多出一条空行（44 → 82px）。 */
+  position: absolute;
+  inset: 9px 11px auto;
   content: attr(data-placeholder);
   color: var(--faint);
   pointer-events: none;
