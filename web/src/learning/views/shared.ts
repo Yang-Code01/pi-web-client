@@ -48,6 +48,12 @@ export function reasonOf(problem: Problem): string {
       return tr("引用了不存在的角色：{id}", { id: problem.id });
     case "too-many":
       return tr("东西太多了（最多 {max} 项）", { max: problem.max });
+    case "too-few":
+      return tr("太少了（至少要 {min} 项）", { min: problem.min });
+    case "misaligned":
+      return tr("对比表的行与列对不齐（「{id}」这一行）", { id: problem.id });
+    case "bad-value":
+      return tr("数值读不出来（「{id}」这一项）", { id: problem.id });
     case "empty":
       return tr("这一块里什么也没写");
     default:

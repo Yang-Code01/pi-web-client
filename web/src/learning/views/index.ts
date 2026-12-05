@@ -8,7 +8,12 @@
  */
 import type { Block } from "../stream.ts";
 import { str } from "../validate.ts";
+import { drawCompare } from "./compare.ts";
 import { drawFlow } from "./flow.ts";
+import { drawInstance } from "./instance.ts";
+import { drawLayers } from "./layers.ts";
+import { drawScale } from "./scale.ts";
+import { drawTimeline } from "./timeline.ts";
 import { drawTree } from "./tree.ts";
 import { drawWeb } from "./web.ts";
 
@@ -18,6 +23,11 @@ const DRAWERS: Record<string, Drawer> = {
   tree: drawTree,
   web: drawWeb,
   flow: drawFlow,
+  compare: drawCompare,
+  layers: drawLayers,
+  instance: drawInstance,
+  timeline: drawTimeline,
+  scale: drawScale,
 };
 
 /** 认得的 `kind`（`spec.md` 里写的名字，别处不要再自造同义词）。 */

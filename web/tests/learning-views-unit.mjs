@@ -12,6 +12,7 @@ import { test } from "node:test";
 
 const { readTree, readWeb, readFlow, LIMITS, RELS } = await import("../src/learning/validate.ts");
 
+const NL_JS = String.fromCharCode(10);
 const node = (name, note = "", children = []) => ({ name, note, children });
 const view = (kind, rest) => ({ t: "view", kind, title: "图上看什么", alt: "一句话", ...rest });
 
@@ -188,4 +189,218 @@ test("一步缺标题只警告：谁交给谁仍然画得出来", () => {
   );
   assert.equal(got.ok, true);
   assert.equal(got.warns[0].code, "no-title");
+});
+
+// ---------------------------------------------------------------- 对比（#875）
+
+const { readCompare, readLayers, readInstance, readTimeline, readScale } = await import("../src/learning/validate.ts");
+
+test("一张正常的对比表：几样东西 × 几个方面", () => {
+  const got = readCompare(
+    view("compare", {
+      items: [{ name: "索引" }, { name: "全表扫描" }],
+      rows: [
+        { aspect: "一次比较", values: ["扔掉一大半", "一行都不扔"] },
+        { aspect: "额外占的地方", values: ["一棵树", "没有"] },
+      ],
+      bottom: "索引是拿空间换比较次数。",
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.items.map((item) => item.name),
+    ["索引", "全表扫描"],
+  );
+  assert.equal(got.value.rows[0].values[1], "一行都不扔");
+  assert.equal(got.value.bottom, "索引是拿空间换比较次数。");
+  assert.deepEqual(got.warns, []);
+});
+
+test("对比表行列对不齐：整张降级，说清是哪一行", () => {
+  const got = readCompare(
+    view("compare", {
+      items: [{ name: "索引" }, { name: "全表扫描" }],
+      rows: [{ aspect: "一次比较", values: ["扔掉一大半"] }],
+    }),
+  );
+  assert.equal(got.ok, false);
+  assert.equal(got.problem.code, "misaligned");
+  assert.equal(got.problem.id, "一次比较");
+});
+
+test("对比表列数不在 2~4：降级（一列不是对比，五列窄窗挤不下）", () => {
+  const one = readCompare(view("compare", { items: [{ name: "索引" }], rows: [] }));
+  assert.equal(one.problem.code, "too-few");
+  const many = readCompare(
+    view("compare", {
+      items: [{ name: "a" }, { name: "b" }, { name: "c" }, { name: "d" }, { name: "e" }],
+      rows: [{ aspect: "一次比较", values: ["1", "2", "3", "4", "5"] }],
+    }),
+  );
+  assert.equal(many.problem.code, "too-many");
+  assert.equal(many.problem.max, LIMITS.compareItems);
+});
+
+test("对比表没有方面或者没有东西：没东西可画", () => {
+  assert.equal(
+    readCompare(view("compare", { items: [{ name: "索引" }, { name: "缓存" }], rows: [] })).problem.code,
+    "empty",
+  );
+  assert.equal(readCompare(view("compare", { items: [], rows: [] })).problem.code, "too-few");
+});
+
+// ---------------------------------------------------------------- 一层套一层
+
+test("一层套一层：由外到里，名字 + 大白话", () => {
+  const got = readLayers(
+    view("layers", {
+      layers: [
+        { name: "应用", note: "你写的 SQL" },
+        { name: "存储引擎", note: "决定数据怎么放" },
+        { name: "页", note: "搬东西的最小单位" },
+      ],
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.layers.map((layer) => layer.name),
+    ["应用", "存储引擎", "页"],
+  );
+  assert.equal(got.value.layers[2].note, "搬东西的最小单位");
+});
+
+test("一层套一层至少要两层、最多六层", () => {
+  assert.equal(readLayers(view("layers", { layers: [{ name: "只有一层" }] })).problem.code, "too-few");
+  const many = Array.from({ length: LIMITS.layers + 1 }, (_, i) => ({ name: `第 ${i} 层` }));
+  const got = readLayers(view("layers", { layers: many }));
+  assert.equal(got.problem.code, "too-many");
+  assert.equal(got.problem.max, LIMITS.layers);
+});
+
+test("层也可以只写一个名字（字符串）", () => {
+  const got = readLayers(view("layers", { layers: ["应用", "存储引擎"] }));
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.layers.map((layer) => layer.name),
+    ["应用", "存储引擎"],
+  );
+  assert.equal(got.warns[0].code, "no-note");
+});
+
+// ---------------------------------------------------------------- 实物片段
+
+test("贴一段代码：带行号、标出要看的那几行、注释挂在行尾", () => {
+  const code = ["SELECT * FROM t WHERE a = 1;", "  -- 走索引", "SELECT * FROM t WHERE f(a) = 1;"].join(NL_JS);
+  const got = readInstance(view("instance", { code, lang: "sql", marks: [{ line: 1, note: "这一句能走索引" }] }));
+  assert.equal(got.ok, true);
+  assert.equal(got.value.code.length, 3);
+  assert.equal(got.value.code[1], "  -- 走索引");
+  assert.equal(got.value.marks[0].line, 1);
+  assert.equal(got.value.marks[0].note, "这一句能走索引");
+});
+
+test("标了一行不存在的行号：跳过它并警告，代码照画", () => {
+  const got = readInstance(view("instance", { code: "a\nb", marks: [{ line: 9, note: "没有这一行" }] }));
+  assert.equal(got.ok, true);
+  assert.deepEqual(got.value.marks, []);
+  assert.equal(got.warns[0].code, "bad-line");
+});
+
+test("也可以给一张「标签 - 值」表（没有代码的时候）", () => {
+  const got = readInstance(
+    view("instance", {
+      rows: [
+        { label: "端口", value: "17864" },
+        { label: "口令", value: "test" },
+      ],
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.rows.map((row) => [row.label, row.value]),
+    [
+      ["端口", "17864"],
+      ["口令", "test"],
+    ],
+  );
+});
+
+test("既没有代码也没有标签表：降级", () => {
+  assert.equal(readInstance(view("instance", {})).problem.code, "empty");
+});
+
+// ---------------------------------------------------------------- 时间线
+
+test("时间线：按先后一串事件", () => {
+  const got = readTimeline(
+    view("timeline", {
+      events: [
+        { at: "2026-11", title: "先有单机数据库", body: "一台机器一个库" },
+        { at: "2026-12", title: "再分库分表", body: "一张表放不下" },
+      ],
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.events.map((event) => event.at),
+    ["2026-11", "2026-12"],
+  );
+});
+
+test("时间线超过十件事就降级；一件都没有也降级", () => {
+  const many = Array.from({ length: LIMITS.timelineEvents + 1 }, (_, i) => ({ title: `第 ${i + 1} 件` }));
+  assert.equal(readTimeline(view("timeline", { events: many })).problem.code, "too-many");
+  assert.equal(readTimeline(view("timeline", { events: [] })).problem.code, "empty");
+});
+
+test("时间线的事件缺标题：只警告，那一行照样画（有正文就还有话可说）", () => {
+  const got = readTimeline(view("timeline", { events: [{ at: "2026-11", body: "单机数据库就够用了" }] }));
+  assert.equal(got.ok, true);
+  assert.equal(got.warns[0].code, "no-title");
+});
+
+test("时间线的事件只有时间、什么也没说：整张降级", () => {
+  assert.equal(readTimeline(view("timeline", { events: [{ at: "2026-11" }] })).problem.code, "empty");
+});
+
+// ---------------------------------------------------------------- 按比例
+
+test("按比例画大小：宽度按数值比", () => {
+  const got = readScale(
+    view("scale", {
+      items: [
+        { name: "一次内存读", value: 100 },
+        { name: "一次磁盘读", value: 100000 },
+        { name: "一次网络往返", value: 10000000 },
+      ],
+    }),
+  );
+  assert.equal(got.ok, true);
+  assert.deepEqual(
+    got.value.items.map((item) => item.value),
+    [100, 100000, 10000000],
+  );
+  assert.equal(got.value.max, 10000000);
+});
+
+test("数值读不出来（字符串 / null / 负数）：整张降级，说清是哪一样", () => {
+  for (const value of ["很快", null, -5, Number.NaN]) {
+    const got = readScale(
+      view("scale", {
+        items: [
+          { name: "内存读", value: 1 },
+          { name: "磁盘读", value },
+        ],
+      }),
+    );
+    assert.equal(got.ok, false, `value = ${String(value)}`);
+    assert.equal(got.problem.code, "bad-value");
+    assert.equal(got.problem.id, "磁盘读");
+  }
+});
+
+test("按比例最多八样；少于两样就不叫比", () => {
+  const many = Array.from({ length: LIMITS.scaleItems + 1 }, (_, i) => ({ name: `东西 ${i}`, value: i + 1 }));
+  assert.equal(readScale(view("scale", { items: many })).problem.code, "too-many");
+  assert.equal(readScale(view("scale", { items: [{ name: "只有一个", value: 1 }] })).problem.code, "too-few");
 });

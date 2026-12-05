@@ -129,6 +129,94 @@ const TEXT =
         { from: "db", to: "app", at: "第 2 步", title: "回一串行号" },
       ],
     }),
+    // 对比表：两样东西 × 两个方面 + 一句结论。
+    JSON.stringify({
+      t: "view",
+      kind: "compare",
+      title: "索引和全表扫描差在哪",
+      alt: "两样东西逐项对比，结论是索引拿空间换比较次数",
+      items: [{ name: "索引" }, { name: "全表扫描" }],
+      rows: [
+        { aspect: "一次比较", values: ["扔掉一大半", "一行都不扔"] },
+        { aspect: "额外占的地方", values: ["一棵树", "没有"] },
+      ],
+      bottom: "索引是拿空间换比较次数。",
+    }),
+    // 一层套一层：三层，外层包内层。
+    JSON.stringify({
+      t: "view",
+      kind: "layers",
+      title: "一次查询套着几层",
+      alt: "从应用一层层套到页",
+      layers: [
+        { name: "应用", note: "你写的那句 SQL" },
+        { name: "存储引擎", note: "决定数据怎么放" },
+        { name: "页", note: "磁盘和内存之间搬东西的最小单位" },
+      ],
+    }),
+    // 实物片段：30 行代码，第 29 行被截掉，但它的批注要照抄出来。
+    JSON.stringify({
+      t: "view",
+      kind: "instance",
+      title: "这种情况索引用不上",
+      alt: "两段 SQL，第二段在列上做了函数运算，索引用不上",
+      lang: "sql",
+      code: Array.from({ length: 30 }, (_, i) => `  select col_${i + 1} from t where a = ${i + 1};`).join(NL),
+      marks: [
+        { line: 2, note: "这一句能走索引" },
+        { line: 29, note: "这一行被截掉了，批注也要在" },
+      ],
+    }),
+    // 「标签 - 值」那张表（没有代码的时候）。
+    JSON.stringify({
+      t: "view",
+      kind: "instance",
+      title: "这台机器上的数",
+      rows: [
+        { label: "端口", value: "17864" },
+        { label: "口令", value: "test" },
+      ],
+    }),
+    // 时间线：三件事。
+    JSON.stringify({
+      t: "view",
+      kind: "timeline",
+      title: "索引是怎么长出来的",
+      events: [
+        { at: "一开始", title: "全表扫描", body: "一行一行比，谁也快不了" },
+        { at: "后来", title: "排好序的目录", body: "二分查找，少比一大半" },
+        { at: "再后来", title: "B+ 树", body: "三层就能定位一行" },
+      ],
+    }),
+    // 按比例：三个数量级。
+    JSON.stringify({
+      t: "view",
+      kind: "scale",
+      title: "三种读差几个数量级",
+      items: [
+        { name: "内存读（纳秒）", value: 100 },
+        { name: "磁盘读（微秒）", value: 4000 },
+        { name: "网络往返（毫秒）", value: 100000 },
+      ],
+    }),
+    // 越界：对比表的行列对不齐 → 只降级这一张。
+    JSON.stringify({
+      t: "view",
+      kind: "compare",
+      title: "对不齐的那张表",
+      items: [{ name: "索引" }, { name: "全表扫描" }],
+      rows: [{ aspect: "一次比较", values: ["扔掉一大半"] }],
+    }),
+    // 越界：按比例的数值读不出来 → 只降级这一张。
+    JSON.stringify({
+      t: "view",
+      kind: "scale",
+      title: "数值写坏的那张",
+      items: [
+        { name: "内存读", value: 1 },
+        { name: "磁盘读", value: "很快" },
+      ],
+    }),
     // 越界：层级太深 → 只降级这一张。
     JSON.stringify({ t: "view", kind: "tree", title: "太深的那棵树", root: deepRoot() }),
     // 越界：引用了不存在的角色 → 只降级这一张。
@@ -382,6 +470,77 @@ ok(/cache/.test(await ghost.innerText()), "降级那一行写出了是哪个 id 
 ok((await frame.locator(".lp-tree").count()) === 1, "降级的树不影响别处那张好好的树");
 ok(/后面这段正文还在/.test(await frame.locator(".lp-text").last().innerText()), "降级也不吞掉后面的正文");
 
+// ---------------------------------------------------------------- 对比 / 层 / 片段 / 时间线 / 按比例（#875）
+
+const cmp = frame.locator('figure[data-view="compare"]').first();
+const cmpNames = await cmp.locator(".lp-cmp-name").allInnerTexts();
+ok(
+  JSON.stringify(cmpNames) === JSON.stringify(["索引", "全表扫描"]),
+  `对比表的列头是每样东西（${cmpNames.join(" | ")}）`,
+);
+const aspects = await cmp.locator(".lp-cmp-aspect").allInnerTexts();
+ok(JSON.stringify(aspects) === JSON.stringify(["一次比较", "额外占的地方"]), "每行开头是「比哪个方面」");
+ok((await cmp.locator(".lp-cmp-value").nth(1).innerText()) === "一行都不扔", "单元格按列对齐（第二样东西的第二格）");
+ok((await cmp.locator("table").count()) === 1, "对比用的是真表格（读屏拿得到行列关系）");
+ok((await cmp.locator(".lp-cmp-bottom").innerText()).includes("拿空间换比较次数"), "结论写在表下面");
+
+const layers = frame.locator('figure[data-view="layers"]').first();
+ok((await layers.locator(".lp-layer").count()) === 3, "一层套一层：三层都在");
+ok((await layers.locator(".lp-layer .lp-layer").count()) === 2, "盒子是真嵌套（外层的框包着内层）");
+ok((await layers.locator('[data-outer="0"] .lp-layer-name').innerText()) === "页", "最里面那层是「页」");
+
+const inst = frame.locator('figure[data-view="instance"]').first();
+ok(
+  (await inst.locator(".lp-inst-line").count()) === 24,
+  `长代码截到 24 行（${await inst.locator(".lp-inst-line").count()} 行）`,
+);
+ok(/还有 6 行没显示/.test(await inst.locator(".lp-inst-more").innerText()), "说清还有几行没显示");
+ok((await inst.locator(".lp-inst-line[data-marked]").count()) === 1, "要看的那一行加了底色");
+const instNotes = await inst.locator(".lp-inst-note").allInnerTexts();
+ok(instNotes.length === 2, `两条批注都在（${instNotes.length}）`);
+ok(
+  instNotes.some((note) => note.includes("第 29 行") && note.includes("被截掉了")),
+  "被截掉那行的批注照抄出来了",
+);
+const kv = frame.locator('figure[data-view="instance"]').nth(1);
+ok(
+  (await kv.locator(".lp-kv").count()) === 1 && (await kv.locator(".lp-kv-label").first().innerText()) === "端口",
+  "没有代码时可以给一张「标签-值」表",
+);
+
+const time = frame.locator('figure[data-view="timeline"]').first();
+ok((await time.locator(".lp-time-item").count()) === 3, "时间线三件事都在");
+const whenList = await time.locator(".lp-time-at").allInnerTexts();
+ok(
+  JSON.stringify(whenList) === JSON.stringify(["一开始", "后来", "再后来"]),
+  `先后写在每一件事头上（${whenList.join(" → ")}）`,
+);
+
+const scale = frame.locator('figure[data-view="scale"]').first();
+ok((await scale.locator(".lp-scale-row").count()) === 3, "按比例：三样东西三根条");
+const widths = await scale.evaluate((node) =>
+  [...node.querySelectorAll(".lp-scale-fill")].map((el) => ({
+    px: el.getBoundingClientRect().width,
+    style: el.style.width,
+  })),
+);
+// 比例写在 style 上（像素会被亚像素四舍五入，0.1% 那根量出来只剩几位小数，拿它算比例会失真）。
+const pct = widths.map((item) => Number(item.style.replace("%", "")));
+ok(
+  widths.every((item, i) => i === 0 || item.px > widths[i - 1].px),
+  "条的长度随数值变大而变长",
+);
+ok(
+  Math.abs(pct[1] / pct[0] - 40) < 0.5 && Math.abs(pct[2] / pct[0] - 1000) < 10,
+  `条的长度就是数值比（40× / 1000× 实测 ${pct.map((value) => value.toFixed(2)).join(" / ")}%）`,
+);
+ok(widths[0].px > 0, `最细的那根也画得出来（${widths[0].px.toFixed(2)}px）`);
+
+const skew = frame.locator('figure[data-view="view-bad"][data-why="misaligned"]');
+ok((await skew.count()) === 1 && /对不齐/.test(await skew.innerText()), "行列对不齐的那张表降级了，并说清原因");
+const dumb = frame.locator('figure[data-view="view-bad"][data-why="bad-value"]');
+ok((await dumb.count()) === 1 && /磁盘读/.test(await dumb.innerText()), "数值写坏的那张降级了，并点名是哪一项");
+
 // ---------------------------------------------------------------- 三套主题都读得清
 
 /**
@@ -411,6 +570,11 @@ const contrastOf = () =>
       webName: 'figure[data-view="web"] .lp-web-name',
       flowTitle: 'figure[data-view="flow"] .lp-flow-title',
       flowActor: 'figure[data-view="flow"] .lp-flow-hand .lp-flow-actor',
+      cmpName: 'figure[data-view="compare"] .lp-cmp-name',
+      layerName: 'figure[data-view="layers"] .lp-layer-name',
+      instSrc: 'figure[data-view="instance"] .lp-inst-src',
+      timeTitle: 'figure[data-view="timeline"] .lp-time-title',
+      scaleName: 'figure[data-view="scale"] .lp-scale-name',
     };
     for (const [key, sel] of Object.entries(pick)) {
       const node = document.querySelector(sel);
@@ -441,8 +605,8 @@ for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
   }, theme);
   await sleep(150);
   const got = await contrastOf();
-  const worst = Math.min(got.treeName, got.webName, got.flowTitle, got.flowActor);
-  ok(worst >= 4.5, `${theme} 下三张图的字对比度 ≥ 4.5:1（最低 ${worst.toFixed(2)}:1）`);
+  const worst = Math.min(...Object.values(got).filter((value) => typeof value === "number"));
+  ok(worst >= 4.5, `${theme} 下八张图的字对比度 ≥ 4.5:1（最低 ${worst.toFixed(2)}:1）`);
   ok(got.lineMatches, `${theme} 下的竖线用的是主题的 --line（不是写死的颜色）`);
   ok(got.radius === "8px", `${theme} 下圆角只用既有刻度（${got.radius}）`);
 }

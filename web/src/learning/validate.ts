@@ -24,6 +24,23 @@ export const LIMITS = {
   flowActors: 5,
   /** 时序：最多十步。 */
   flowSteps: 10,
+  /** 对比：最少两样（一样东西不叫对比）、最多四样（窄窗再宽就挤了）。 */
+  compareMin: 2,
+  compareItems: 4,
+  /** 对比：最多几个方面。 */
+  compareRows: 8,
+  /** 一层套一层：最少两层、最多六层。 */
+  layersMin: 2,
+  layers: 6,
+  /** 实物片段：页面上最多铺几行代码（多的截掉，别把一条回答撑成一千行）。 */
+  instanceLines: 24,
+  /** 实物片段：最多标几行。 */
+  instanceMarks: 12,
+  /** 时间线：最多十件事。 */
+  timelineEvents: 10,
+  /** 按比例：最少两样、最多八样。 */
+  scaleMin: 2,
+  scaleItems: 8,
 } as const;
 
 /**
@@ -60,10 +77,14 @@ export type Problem =
   | { code: "too-many"; max: number }
   | { code: "no-actors" }
   | { code: "unknown-actor"; id: string }
+  | { code: "too-few"; min: number }
+  | { code: "misaligned"; id: string }
+  | { code: "bad-value"; id: string }
   | { code: "no-note" }
   | { code: "bad-child" }
   | { code: "unknown-rel" }
-  | { code: "no-title" };
+  | { code: "no-title" }
+  | { code: "bad-line" };
 
 /** 一个读者的结果：能用就给值（外加几条警告），不能用就说明原因。 */
 export type Read<T> = { ok: true; value: T; warns: Problem[] } | { ok: false; problem: Problem };
@@ -253,4 +274,214 @@ function readSteps(
     steps.push({ from, to, at: str(step?.at), title, body: str(step?.body) });
   }
   return { ok: true, value: steps, warns };
+}
+
+// ---------------------------------------------------------------- 对比（#875）
+
+export interface CompareItem {
+  name: string;
+}
+
+export interface CompareRow {
+  aspect: string;
+  /** 与 `items` 一一对应（`values[i]` 是第 i 样东西在这个方面的样子）。 */
+  values: string[];
+}
+
+export interface Compare {
+  items: CompareItem[];
+  rows: CompareRow[];
+  bottom: string;
+}
+
+/** 名字也好、字符串也好，都收下：模型有时把 `items` 写成 `["内存","磁盘"]`。 */
+function nameOf(raw: unknown): string {
+  return str(raw) || str(obj(raw)?.name);
+}
+
+export function readCompare(block: Block): Read<Compare> {
+  const items = arr(block.items)
+    .map(nameOf)
+    .filter((name) => name);
+  if (items.length < LIMITS.compareMin) return { ok: false, problem: { code: "too-few", min: LIMITS.compareMin } };
+  if (items.length > LIMITS.compareItems) return { ok: false, problem: { code: "too-many", max: LIMITS.compareItems } };
+  const rawRows = arr(block.rows);
+  if (!rawRows.length) return { ok: false, problem: { code: "empty" } };
+  if (rawRows.length > LIMITS.compareRows) return { ok: false, problem: { code: "too-many", max: LIMITS.compareRows } };
+
+  const rows: CompareRow[] = [];
+  const warns: Problem[] = [];
+  for (const raw of rawRows) {
+    const row = obj(raw);
+    const aspect = str(row?.aspect);
+    if (!aspect) {
+      warns.push({ code: "bad-shape" });
+      continue;
+    }
+    const rawValues = arr(row?.values);
+    // 列数与值数必须一一对应：对不齐就说清是哪一行，别把错位的那张表画出来（读起来全是错的）。
+    if (rawValues.length !== items.length) return { ok: false, problem: { code: "misaligned", id: aspect } };
+    rows.push({ aspect, values: rawValues.map(str) });
+  }
+  if (!rows.length) return { ok: false, problem: { code: "empty" } };
+  return { ok: true, value: { items: items.map((name) => ({ name })), rows, bottom: str(block.bottom) }, warns };
+}
+
+// ---------------------------------------------------------------- 一层套一层
+
+export interface Layer {
+  name: string;
+  note: string;
+}
+
+export interface Layers {
+  layers: Layer[];
+}
+
+export function readLayers(block: Block): Read<Layers> {
+  const raw = arr(block.layers);
+  if (raw.length < LIMITS.layersMin) return { ok: false, problem: { code: "too-few", min: LIMITS.layersMin } };
+  if (raw.length > LIMITS.layers) return { ok: false, problem: { code: "too-many", max: LIMITS.layers } };
+  const layers: Layer[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const note = str(obj(item)?.note);
+    const name = nameOf(item);
+    if (!name) {
+      warns.push({ code: "bad-shape" });
+      continue;
+    }
+    if (!note) warns.push({ code: "no-note" });
+    layers.push({ name, note });
+  }
+  if (layers.length < LIMITS.layersMin) return { ok: false, problem: { code: "too-few", min: LIMITS.layersMin } };
+  return { ok: true, value: { layers }, warns };
+}
+
+// ---------------------------------------------------------------- 实物片段
+
+export interface InstanceMark {
+  /** 从 1 起的行号（与编辑器、与模型读到的行号一致）。 */
+  line: number;
+  note: string;
+}
+
+export interface InstanceRow {
+  label: string;
+  value: string;
+}
+
+export interface Instance {
+  lang: string;
+  /** 代码按行拆好（页面再按 `instanceLines` 截断）。空数组 = 走「标签-值」那一套。 */
+  code: string[];
+  marks: InstanceMark[];
+  rows: InstanceRow[];
+}
+
+export function readInstance(block: Block): Read<Instance> {
+  const code = text2lines(str(block.code));
+  const rows = readRows(block.rows);
+  if (!code.length && !rows.length) return { ok: false, problem: { code: "empty" } };
+
+  const raw = arr(block.marks);
+  if (raw.length > LIMITS.instanceMarks) return { ok: false, problem: { code: "too-many", max: LIMITS.instanceMarks } };
+  const marks: InstanceMark[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const line = Number(obj(item)?.line);
+    const note = str(obj(item)?.note);
+    // 行号必须是这段代码里真有的那一行：跳过去并警告，不连累整张代码块。
+    if (!Number.isInteger(line) || line < 1 || line > code.length) {
+      warns.push({ code: "bad-line" });
+      continue;
+    }
+    if (!note) warns.push({ code: "no-note" });
+    marks.push({ line, note });
+  }
+  return { ok: true, value: { lang: str(block.lang), code, marks, rows }, warns };
+}
+
+/** 「标签 - 值」那张表（没有代码的时候用它）。空行（标签与值都没写）直接不收。 */
+function readRows(raw: unknown): InstanceRow[] {
+  const rows: InstanceRow[] = [];
+  for (const item of arr(raw)) {
+    const label = str(obj(item)?.label);
+    const value = str(obj(item)?.value);
+    if (!label && !value) continue;
+    rows.push({ label, value });
+  }
+  return rows;
+}
+
+/** 一段代码按行拆开，两端的空行不算（模型常在前面多写一个换行）。 */
+function text2lines(code: string): string[] {
+  if (!code.trim()) return [];
+  const lines = code.split(/\r?\n/);
+  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines;
+}
+
+// ---------------------------------------------------------------- 时间线
+
+export interface TimelineEvent {
+  at: string;
+  title: string;
+  body: string;
+}
+
+export interface Timeline {
+  events: TimelineEvent[];
+}
+
+export function readTimeline(block: Block): Read<Timeline> {
+  const raw = arr(block.events);
+  if (!raw.length) return { ok: false, problem: { code: "empty" } };
+  if (raw.length > LIMITS.timelineEvents)
+    return { ok: false, problem: { code: "too-many", max: LIMITS.timelineEvents } };
+  const events: TimelineEvent[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const event = obj(item);
+    const title = str(event?.title);
+    if (!title) warns.push({ code: "no-title" });
+    events.push({ at: str(event?.at), title, body: str(event?.body) });
+  }
+  if (events.every((event) => !event.title && !event.body)) return { ok: false, problem: { code: "empty" } };
+  return { ok: true, value: { events }, warns };
+}
+
+// ---------------------------------------------------------------- 按比例
+
+export interface ScaleItem {
+  name: string;
+  value: number;
+}
+
+export interface Scale {
+  items: ScaleItem[];
+  /** 最大那样东西的数值：每根条的宽度按 `value / max` 算。 */
+  max: number;
+}
+
+export function readScale(block: Block): Read<Scale> {
+  const raw = arr(block.items);
+  if (raw.length < LIMITS.scaleMin) return { ok: false, problem: { code: "too-few", min: LIMITS.scaleMin } };
+  if (raw.length > LIMITS.scaleItems) return { ok: false, problem: { code: "too-many", max: LIMITS.scaleItems } };
+  const items: ScaleItem[] = [];
+  const warns: Problem[] = [];
+  for (const item of raw) {
+    const name = nameOf(item);
+    const value = Number(obj(item)?.value ?? (typeof item === "number" ? item : Number.NaN));
+    // 数值是这张图的全部内容：读不出来、或者写了个负数（长度没有负的），整张不画。
+    if (!name || !Number.isFinite(value) || value < 0) {
+      return { ok: false, problem: { code: "bad-value", id: name || "?" } };
+    }
+    items.push({ name, value });
+  }
+  const max = items.reduce((top, item) => Math.max(top, item.value), 0);
+  // 全是 0：画出来是一排空条，等于什么都没说。
+  if (max <= 0) return { ok: false, problem: { code: "bad-value", id: items[0]?.name ?? "?" } };
+  return { ok: true, value: { items, max }, warns };
 }

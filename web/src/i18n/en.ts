@@ -1796,6 +1796,13 @@ export const en: Dict = {
   这一块里什么也没写: "This block is empty",
   "这一块的数据形状不对，读不出来": "This block's data is malformed and could not be read",
   按先后排的几步: "Steps in order",
+  // ---- Learning 结构化图（#875）：对比 / 由外到里 / 实物片段 / 时间线 / 按比例
+  由外到里: "Outside in",
+  "第 {n} 行": "Line {n}",
+  "还有 {n} 行没显示": "{n} more lines not shown",
+  "太少了（至少要 {min} 项）": "Too few items (at least {min})",
+  "对比表的行与列对不齐（「{id}」这一行）": "The comparison table's rows and columns do not line up (row “{id}”)",
+  "数值读不出来（「{id}」这一项）": "A value could not be read (item “{id}”)",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
   "这个块不是一张 SVG": "That block is not an SVG",
   这张图是空的: "That image is empty",
