@@ -1578,6 +1578,39 @@ html[data-ui="mac"] .learning-frame {
   gap: 4px;
   flex: none;
 }
+/* 学习台右上角那两颗：macOS 交通灯的颜色、圆点形状（红的关、绿的铺满）。
+   颜色只在 mac-base 里定义，这里只引用。 */
+.sheet-dots {
+  gap: 8px;
+  padding-inline: 6px;
+}
+.sheet-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    filter var(--dur-1) var(--mac-ease),
+    transform var(--dur-1) var(--mac-ease);
+}
+.sheet-dot:hover {
+  filter: brightness(0.86);
+}
+.sheet-dot:active {
+  filter: brightness(0.7);
+}
+.sheet-dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sheet-dot-close {
+  background: var(--mac-traffic-close);
+}
+.sheet-dot-max {
+  background: var(--mac-traffic-max);
+}
 .sheet.mgr-sheet {
   width: min(1100px, calc(var(--vw1) * 96));
   height: min(calc(var(--vh1) * 88), 900px);

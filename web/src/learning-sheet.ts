@@ -67,11 +67,15 @@ function buildShell(label: string): Shell {
   const back = el("div", "sheet-back center learning-back");
   const sheet = el("div", "sheet learning-sheet");
   const head = el("div", "sheet-head");
-  const maxBtn = el("button", "btn ghost sheet-max");
+  // 右上角两颗粒子：绿的铺满、红的关掉 —— macOS 交通灯那套颜色，但留在这一侧（这一扇的标题栏
+  // 是「标题在左、动作在右」，把红绿灯挪到左边会和另外几扇窗打架）。
+  const maxBtn = el("button", "sheet-dot sheet-dot-max sheet-max");
   maxBtn.type = "button";
-  const closeBtn = el("button", "btn ghost", label);
+  const closeBtn = el("button", "sheet-dot sheet-dot-close");
   closeBtn.type = "button";
-  const acts = el("div", "peer-head-acts");
+  closeBtn.title = tr("关闭");
+  closeBtn.setAttribute("aria-label", tr("关闭"));
+  const acts = el("div", "peer-head-acts sheet-dots");
   acts.append(maxBtn, closeBtn);
   head.append(el("div", "sheet-title", label), acts);
 
@@ -96,7 +100,7 @@ function wireMaximize(shell: Shell, geom: () => ReturnType<typeof attachWindowGe
     back.classList.toggle("sheet-max-on", on);
     sheet.classList.toggle("max", on);
     geom()?.suspend(on);
-    maxBtn.textContent = on ? tr("还原") : tr("最大化");
+    maxBtn.setAttribute("aria-pressed", on ? "true" : "false");
     maxBtn.title = on ? tr("还原成弹框") : tr("铺满整个窗口（双击标题栏也行）");
   };
   const toggle = (): void => {
