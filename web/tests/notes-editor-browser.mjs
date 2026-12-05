@@ -515,6 +515,29 @@ assert.equal(crossed[1].px, basePx * 2, "span 外的字也按正文字号 × 2")
 assert.equal(crossed[0].color, "rgb(255, 0, 0)", "span 里的字保留原色");
 assert.equal(crossed[1].color, "rgb(0, 0, 0)", "span 外的字不该被染色");
 
+// 没跨出字号 span、但跨出了里面的彩色 span：颜色只属于「AB」，不能刷到同一层的「CD」上。
+await page.evaluate(() => {
+  window.ed.setHtml('<p><span style="font-size: 2em"><span style="color: rgb(255, 0, 0)">AB</span>CD</span></p>');
+  window.ed.focus();
+  const texts = [];
+  const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) if (node.data.trim()) texts.push(node);
+  const range = document.createRange();
+  range.setStart(texts[0], 0);
+  range.setEnd(texts[1], texts[1].data.length);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("最大");
+const innerSpan = await looks();
+assert.equal(innerSpan.length, 2, `彩色 span 内外两段应都在：${JSON.stringify(innerSpan)}`);
+assert.equal(innerSpan[0].px, basePx * 2, "彩色 span 里的字按正文字号 × 2");
+assert.equal(innerSpan[1].px, basePx * 2, "彩色 span 外的字按正文字号 × 2");
+assert.equal(innerSpan[0].color, "rgb(255, 0, 0)", "彩色 span 里的字保留原色");
+assert.equal(innerSpan[1].color, "rgb(0, 0, 0)", "彩色 span 外的字不该被补成同一个颜色");
+
 // 改一处字号不能顺手删掉正文别处的空样式 span（粘贴残留 / 光标锚点）。
 await page.evaluate(() =>
   window.ed.setHtml(

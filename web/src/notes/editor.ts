@@ -531,7 +531,8 @@ export class RichEditor {
   /**
    * 选中的文字原来在哪些带样式的祖先里，这些颜色 / 底色在字抬出去之后就不会再被继承了。
    * 只有整个选区都在最外层字号 span 里才需要补：跨出去时被部分选中的 span 会整段克隆进
-   * fragment（颜色本来就跟着走），再补就会把 span 外的文字一起染色。
+   * fragment（颜色本来就跟着走），再补就会把 span 外的文字一起染色。颜色 / 底色同理，
+   * 只取盖住整个选区的那几层：只盖住一半的彩色 span 自己会带着颜色进 fragment。
    * 从里往外取，内层覆盖外层（背景色不继承，取最近的那层最接近原样）。
    */
   private sizeInheritedStyles(range: Range): [string, string][] {
@@ -540,6 +541,7 @@ export class RichEditor {
     let el = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
     for (; el && el !== this.body; el = el.parentElement) {
       if (el.style?.fontSize) outer = el;
+      if (!el.contains(range.endContainer)) continue;
       for (const prop of ["color", "background-color"]) {
         const value = el.style.getPropertyValue(prop);
         if (value && !styles.has(prop)) styles.set(prop, value);
