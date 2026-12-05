@@ -15,6 +15,7 @@ import { el } from "./dom.ts";
 import { NO_WORKSPACE, parseFrame } from "./frame.ts";
 import { TopicList } from "./list.ts";
 import { closeSaved } from "./saved.ts";
+import { bindScrollSaver, lastHash, restoreScroll } from "./remember.ts";
 import { mountChain as mountChainPage } from "./chain.ts";
 import { mountRetell as mountRetellPage, RETELL_PREFIX } from "./retell.ts";
 import { mountTopic as mountTopicPage } from "./topic.ts";
@@ -30,13 +31,19 @@ let ready = false;
 let flashQa = "";
 /** 上一页留下的监听与在途请求（学习页要摘掉 `message` 监听与正在跑的那一句）。 */
 let dispose: (() => void) | null = null;
+/** 已经画在屏上的那一页（同一页的 hashchange 不重画，见 `route()`）。 */
+let mountedHash = "";
 
 function isLocation(value: string): value is LearningLocation {
   return value === "workspace" || value === "global";
 }
 
-function route(): void {
+function route(force = false): void {
   if (!root) return;
+  const hash = location.hash || "#/";
+  // 同一页不用重画：启动时把地址栏补回上次那一页，会额外收到一个 hashchange（先挂载一次，
+  // 事件再来一次），重画一遍等于把已经在跑的请求掐掉再发一遍。换工作区 / 数据变了的重画走 force。
+  if (!force && ready && hash === mountedHash) return;
   // 资料阅读面板挂在 body 上（全屏遮罩），不跟着上一页的 dispose 走 —— 换页时先收掉它。
   closeSaved();
   dispose?.();
@@ -45,12 +52,15 @@ function route(): void {
     root.replaceChildren(el("p", "ln-muted", tr("正在打开…")));
     return;
   }
-  const hash = location.hash || "#/";
+  mountedHash = hash;
   const wide = mountReadOnly(hash) || mountRetell(hash) || mountChain(hash) || mountTopic(hash);
   // 学习页 / 链页 / 复述页里有图有表，弹窗拖多大就用多大；列表页是一列表单，仍旧窄栏。
   // 这是同一份 `#learning-root`，所以每次换页都得把它重新定下来（上一页的类不能留）。
   root.classList.toggle("ln-wide", wide);
   if (!wide) mountList(hash);
+  // 换页之后重新认领「这一页滚到哪儿」（上一页的监听要摘掉，否则会把它记到新地址名下）。
+  bindScrollSaver(hash);
+  restoreScroll(hash);
 }
 
 /** 只读看另一套根里的某一份（`#/ro/<root>/<slug>`）：能看完整篇，但不长新链、没有复述入口。 */
@@ -170,7 +180,13 @@ function mountList(hash: string): void {
   dispose = () => page.dispose();
 }
 
-window.addEventListener("hashchange", route);
+// 上次看的那一页：启动时先补回地址栏（`route()` 只认 hash，不另做一套「恢复」分支）。
+const back = lastHash();
+if (back && (!location.hash || location.hash === "#/")) location.hash = back;
+
+window.addEventListener("hashchange", () => {
+  route();
+});
 
 window.addEventListener("message", (ev) => {
   // 同源 + 只能来自父窗口（主站）。两个都查，缺一个就等于谁都能改你的语言。
@@ -184,7 +200,7 @@ window.addEventListener("message", (ev) => {
   const changed = !ready || msg.ws !== ws;
   ws = msg.ws;
   ready = true;
-  if (changed) route();
+  if (changed) route(true);
 });
 
 // 直接打开 `/learning`（没有父窗口送 init）时别一直空着：1 秒后按「没有会话」起步。
