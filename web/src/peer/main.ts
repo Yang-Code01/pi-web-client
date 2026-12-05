@@ -28,9 +28,10 @@ import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mentio
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { LayerBand } from "./layer-band.ts";
-import { makeModalMovable, type ModalMove } from "./modal-move.ts";
+import type { ModalMove } from "./modal-move.ts";
 import { composeHint } from "./compose-hint.ts";
-import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.ts";
+import { openPreviewModal } from "./preview-modal.ts";
+import type { PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -3754,56 +3755,18 @@ function showPreview(src: PreviewSrc): void {
     return;
   }
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal preview");
-  const head = h("header");
-  let move: ModalMove | null = null;
-  const maxBtn = iconBtn("maximize", tr("最大化"), () => move?.toggleMax());
-  const acts = h("div", "modal-acts");
-  acts.append(maxBtn, iconBtn("close", tr("关掉预览"), closeLayer));
-  head.append(h("strong", "nm", src.name), acts);
-  const meta = h("div", "meta");
-  meta.append(h("span", "", `${sizeOf(src.size)} · `), h("span", "", typeLabel(src, kindOf(src))));
-  const body = h("div", "body");
-  modal.append(head, meta, body);
-  layerEl.append(scrim, modal);
-  move = makeModalMovable(modal, head, { maxButton: maxBtn });
-  layerMove = move;
+  layerMove = openPreviewModal(layerEl, src, {
+    close: closeLayer,
+    sizeOf,
+    copyPath: (path) => void copyPath(path),
+    openOnMachine: async (s) => {
+      await postJson("/api/peer/open", s.entryId ? { id: s.entryId } : { path: s.path });
+    },
+    toast,
+  });
   // 挂上去之后再算层带：`sync()` 看的是 `#layer` 里有没有东西，早于 append 抬不起来。
   band.sync();
   band.bindLayerEsc(closeLayer);
-  void fillPreview(body, src, { sizeOf, copyPath: (path) => void copyPath(path), fallbackCard });
-}
-
-/** 「这里看不了」的那张卡：说清楚原因，给出口（本机程序 / 下载）。 */
-function fallbackCard(src: PreviewSrc, msg: string): HTMLElement {
-  const box = h("div", "none");
-  box.append(h("div", "", msg));
-  const acts = h("div", "acts");
-  const open = h("button", "btn", tr("用本机程序打开"));
-  open.type = "button";
-  open.addEventListener("click", async () => {
-    open.disabled = true;
-    try {
-      await postJson("/api/peer/open", src.entryId ? { id: src.entryId } : { path: src.path });
-    } catch (err) {
-      toast((err as Error).message);
-    } finally {
-      open.disabled = false;
-    }
-  });
-  acts.append(open);
-  // 选择器里的那份本来就在本机，不需要下载；历史里的那条才给。
-  if (src.entryId) {
-    const dl = h("a", "btn", tr("下载"));
-    dl.href = src.url;
-    dl.download = src.name;
-    dl.rel = "noopener";
-    acts.append(dl);
-  }
-  box.append(acts);
-  return box;
 }
 
 /** 引用条（P3）：换会话会重建，引用 / 取消引用只重画这一条。 */
