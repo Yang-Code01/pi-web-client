@@ -23,7 +23,8 @@ import { actBtn, h, iconBtn } from "./dom.ts";
 import { paintNav } from "./nav-rail.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
-import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
+import { mixedTextNode, paintMentions, richBubble, richContent } from "./bubble-text.ts";
+import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mention-picker.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { LayerBand } from "./layer-band.ts";
@@ -386,6 +387,8 @@ let prevScroll = 0;
 let textInput: HTMLElement | null = null;
 /** 输入区的富文本实例：换会话要 destroy（它在 document 上挂了监听）。 */
 let composer: RichEditor | null = null;
+/** 输入框旁的 @ 候选层：跟 composer 同生命周期（换会话一起 destroy）。 */
+let atPicker: ReturnType<typeof mountPicker> | null = null;
 let sendBtn: HTMLButtonElement | null = null;
 
 /** 编辑一条已发消息的输入态（D499）：写的是底部这个输入框，不是气泡里就地改。 */
@@ -2661,6 +2664,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
       body.append(renderMarkdown(text, MD_OPTS));
     }
     bub.append(body);
+    if (t.group) paintMentions(body, [MENTION_ALL, tr(MENTION_ALL), S.view?.status?.nickname ?? ""]);
     bub.addEventListener("click", (ev) => {
       const el = ev.target instanceof Element ? ev.target : null;
       // 链接 / 代码块 / 表格要能自己选中或跳转，不抢成「复制全文」；卡片得自己去开详情（#808）。
@@ -3094,23 +3098,13 @@ function mentionsMe(e: Entry | null | undefined): boolean {
   return text.includes(MENTION_ALL) || text.includes(tr(MENTION_ALL)) || (Boolean(nick) && text.includes(`@${nick}`));
 }
 
-/** 「@」按钮：成员菜单，选一个把「@名字 」插进光标处。 */
-function mentionMenu(anchor: HTMLElement, t: Thread): void {
-  const r = anchor.getBoundingClientRect();
-  const others = (t.group?.members ?? []).filter((m) => m.nodeId !== myId());
-  const insert = (name: string): void => {
-    closeLayer();
-    insertEmoji(`${name} `);
-  };
-  openMenu(r.left, r.top - 8, [
-    { label: tr(MENTION_ALL), icon: "group", run: () => insert(tr(MENTION_ALL)) },
-    ...others.map((m) => ({
-      label: nameOf(m.nodeId, m.nickname),
-      icon: "at",
-      run: () => insert(`@${m.nickname || nameOf(m.nodeId)}`),
-    })),
-  ]);
-}
+const peopleOf = (t: Thread): MentionUser[] =>
+  mentionPeopleOf(
+    t.group?.members ?? [],
+    (S.view?.status?.online ?? []).map((p) => p.nodeId),
+    myId(),
+    nameOf,
+  );
 
 /** 标为未读：已读水位退到对方最后一条之前；正开着这个会话就先离开它，不然马上又被标成已读。 */
 async function markUnread(t: Thread): Promise<void> {
@@ -3867,6 +3861,8 @@ function composeBox(t: Thread): HTMLElement {
   editUi.reset();
   composer?.destroy();
   composer = null;
+  atPicker?.destroy();
+  atPicker = null;
   // 换会话本身已经结束了组字：别让旧编辑器留下的「组字中」把主区永久卡住。
   clearImeState();
   repaintAfterIme = false;
@@ -3896,6 +3892,8 @@ function composeBox(t: Thread): HTMLElement {
   body.dataset.empty = isRichEmpty(ed.html()) ? "1" : "0";
   composer = ed;
   textInput = body;
+  const atOpts = { people: () => peopleOf(t), label: () => tr(MENTION_ALL), insert: insertEmoji, close: closeEmoji };
+  atPicker = mountPicker(body, wrap, atOpts, () => Boolean(t.group));
   // 组字开始 / 结束：把「组字中攒下的重画」推迟到结束之后（D335 的过滤框、搜索列表是同一套做法）。
   guardIme(body);
 
@@ -3912,7 +3910,7 @@ function composeBox(t: Thread): HTMLElement {
   btn.type = "button";
   btn.addEventListener("click", () => void send());
   const at = t.group
-    ? iconBtn("at", tr("提到某人（@）"), (ev) => mentionMenu(ev.currentTarget as HTMLElement, t))
+    ? iconBtn("at", tr("提到某人（@）"), (ev) => atPicker?.openAtButton(ev.currentTarget as HTMLElement))
     : null;
   at?.addEventListener("mousedown", (ev) => ev.preventDefault());
   bar2.append(smile, ...(at ? [at] : []), attach, prioButton(t.nodeId), hint, btn);
@@ -4050,6 +4048,8 @@ async function send(): Promise<void> {
   // 有格式就发 HTML（接收端按 hasRichMarkup 判定为富文本）；纯文字仍发纯文本，老气泡不变。
   const text = hasText ? (hasFormat(html) ? html : plainText(html)) : "";
   if (byteLen(text) > MAX_TEXT_BYTES) return toast(tr("太长（上限 32 KB），改用文件发"));
+  const room = threadOf(id);
+  if (room?.group && text && !hasRichMarkup(text)) warnAt(text, peopleOf(room), toast);
   const mixed = isMixedSend(files.length, hasText);
   const attachmentBytes = files.reduce((total, item) => total + item.size, 0);
   if (mixed && attachmentBytes > 10 * 1024 ** 3) return toast(tr("附件总量不能超过 10 GB"));

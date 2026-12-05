@@ -47,3 +47,63 @@ export function mixedTextNode(text: string, opts: MdOptions): HTMLElement {
   }
   return node;
 }
+
+/** 名字后面接这些字符就不算「@ 到了这个名字」：`@张三丰` 不该把 `@张三` 染上。 */
+const NAME_CONTINUES = /[\u3400-\u9fffA-Za-z0-9_]/;
+
+/**
+ * 气泡正文里给 `@所有人` 与「@到我」上色（D538）。
+ *
+ * 只改渲染，不改消息内容、也不碰 `peer/src/thread-tail.ts` 的 `mentioned()`：提醒语义仍由协议按
+ * 纯文本判定，这里多染一点少染一点都不该影响「会不会提醒」。名字按长度倒序试，`@所有人` 先于
+ * 短名字命中；代码块与链接里的 `@` 不动（`@param`、`@media` 这些不是人）。
+ */
+export function paintMentions(root: HTMLElement, names: string[]): void {
+  // 传进来的名字带不带 @ 都行（i18n 里的「@所有人 / @everyone」自带 @）。
+  const wanted = [...new Set(names.filter(Boolean).map((n) => n.replace(/^@/, "")))].sort(
+    (a, b) => b.length - a.length,
+  );
+  if (!wanted.length) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => {
+      if (node.nodeType !== Node.TEXT_NODE) return NodeFilter.FILTER_REJECT;
+      const text = node as Text;
+      const parent = text.parentElement;
+      if (!parent || parent.closest("pre, code, a")) return NodeFilter.FILTER_REJECT;
+      return text.data.includes("@") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  const hits: Text[] = [];
+  while (walker.nextNode()) hits.push(walker.currentNode as Text);
+  for (const node of hits) paintText(node, wanted);
+}
+
+function paintText(node: Text, names: string[]): void {
+  const text = node.data;
+  const frag = document.createDocumentFragment();
+  let pos = 0;
+  let painted = false;
+  while (pos < text.length) {
+    const at = text.indexOf("@", pos);
+    if (at < 0) break;
+    const name = names.find((n) => {
+      if (!text.startsWith(n, at + 1)) return false;
+      const next = text[at + 1 + n.length];
+      return !next || !NAME_CONTINUES.test(next);
+    });
+    if (!name) {
+      pos = at + 1;
+      continue;
+    }
+    frag.append(text.slice(pos, at));
+    const span = document.createElement("span");
+    span.className = "at-hit";
+    span.textContent = `@${name}`;
+    frag.append(span);
+    pos = at + 1 + name.length;
+    painted = true;
+  }
+  if (!painted) return;
+  frag.append(text.slice(pos));
+  node.replaceWith(frag);
+}
