@@ -12,6 +12,7 @@ import { tr } from "../i18n/index.ts";
 import { face, type IconName } from "../icons.ts";
 import { matchBlock, matchInline, type BlockHit } from "../md-input.ts";
 import { fenceLanguage, hasAnyStructure, sanitizeRich, textToRich } from "./rich.ts";
+import { applyInlineStyle } from "./inline-style.ts";
 import { appZoom, markSurface, mountOverlay } from "../modal.ts";
 
 const SIZES: [string, string][] = [
@@ -462,13 +463,7 @@ export class RichEditor {
       return;
     }
     this.restore(range);
-    const wrap = document.createElement("span");
-    wrap.style.setProperty(prop, value);
-    wrap.appendChild(range.extractContents());
-    range.insertNode(wrap);
-    const after = document.createRange();
-    after.selectNodeContents(wrap);
-    this.restore(after);
+    this.restore(applyInlineStyle(range, prop, value, this.body));
     this.onChange();
   }
 
