@@ -83,3 +83,11 @@ test("cap: false 的浮层（.ws-pop）只摆位置不封顶，翻转按它自�
   assert.equal(at.top, a.top - 6 - 350, "翻转后底边紧贴组头，不按封顶高度多空一段");
   assert.ok(at.top >= 8, `浮层顶 ${at.top} 钻出了窗口`);
 });
+
+test("align: end：菜单右边贴锚点右边，仍受左右夹的约束", () => {
+  const a = { ...head(200), left: 700, right: 780 };
+  assert.equal(placeMenu(a, menu(169, 260), VP, { align: "end" }).left, 520);
+  // 锚点贴着右边时同样是夹回窗口内，而不是让菜单越界。
+  const edge = { ...head(200), left: 1160, right: 1250 };
+  assert.equal(placeMenu(edge, menu(169, 260), VP, { align: "end" }).left, VP.w - 260 - 8);
+});

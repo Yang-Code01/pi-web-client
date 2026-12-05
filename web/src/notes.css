@@ -1287,6 +1287,8 @@
   border: 1px solid var(--line);
   background: var(--panel-2);
   box-shadow: var(--mac-shadow-window);
+  /* 窗口太矮时 `stickMenu()` 会封顶 `max-height`：封了也得能滚到「删除」那一条。 */
+  overflow-y: auto;
 }
 .note-handoff button {
   display: grid;
@@ -1308,6 +1310,30 @@
 .handoff-hint {
   font-size: 11px;
   color: var(--faint);
+}
+/* 「交给 agent」最上面那行技能勾选：点整行就是勾/取消，不关菜单（先勾、再选去处）。 */
+.handoff-skill {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 8px;
+  padding: 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.handoff-skill:hover {
+  background: var(--line-soft);
+}
+.handoff-skill input {
+  grid-row: span 2;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.handoff-skill .handoff-hint {
+  grid-column: 2;
 }
 .note-handoff button:disabled {
   opacity: 0.42;

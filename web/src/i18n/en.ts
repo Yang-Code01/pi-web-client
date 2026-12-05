@@ -1713,6 +1713,8 @@ export const en: Dict = {
   这条记录: "this note",
   "附图失败：{p1}": "Couldn't attach image: {p1}",
   预填到当前会话: "Prefill current session",
+  "用 /skill:{p1} 开头": "Start with /skill:{p1}",
+  "让 agent 先按诊断流程走，再动手": "Have the agent read the diagnosing flow before acting",
   "＋ 图": "+ Image",
   "＋ 记一条": "+ New note",
   " / {p1}（{p2}%）": " / {p1} ({p2}%)",
