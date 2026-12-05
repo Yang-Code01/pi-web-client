@@ -2461,9 +2461,9 @@ export class App {
     this.shortcuts.installShortcuts();
     // 粘贴截图：桌面端 Ctrl+V / ⌘V 无论焦点在输入框还是页面上都落到待发图片里。
     window.addEventListener("paste", (ev) => this.onPaste(ev));
-    // 拖文件放行：会话、随手问、记录面板任一开着（记录面板不要求有会话）。
+    // 拖文件放行：会话、随手问、记录面板任一开着（记录面板不要求有会话）。用 `!== null` 而非 `||`：`??` 遇空串不同。
     window.addEventListener("dragover", (ev) => {
-      const take = this.currentId || this.scratch.isOpen || this.notesSheet;
+      const take = this.currentId !== null || this.scratch.isOpen || this.notesSheet !== null;
       if (take && ev.dataTransfer?.types.includes("Files")) ev.preventDefault();
     });
     window.addEventListener("drop", (ev) => {
