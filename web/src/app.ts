@@ -197,6 +197,7 @@ import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet } from "./workflow-graph-sheet.ts";
 import { attachWindowGeom, clearGeom, loadGeom, saveGeom, type WindowGeomHandle } from "./dialoggeom.ts";
+import { patchSameShape } from "./dom-patch.ts";
 import { LearningButton, type LearningButtonHost } from "./learning-button.ts";
 import {
   buildMatrix,
@@ -294,66 +295,6 @@ type QueueFocus = {
 
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
-/**
- * 同形状就地更新：把 `next` 上的属性、文字与回调搬到 `old` 上，**节点本身留在原地**。
- *
- * 「现在」卡每个流式 delta 和每秒时钟都要重画一次，以前是整块 `replaceWith()` —— 用户按住
- * 「思考中 · 已 N 字」的那 100–200 毫秒里按钮几乎必然被换成新节点，而按下目标一旦被移出文档，
- * 浏览器连捕获阶段的 click 都不派发（`document` 上的监听同样收不到），点击就成了「点了没反应」。
- * 同样的形状只改字，按下与松开落在同一个节点上，click 照常派发（D481）。
- *
- * 回调必须跟着搬：「现在」卡里的按钮闭包捕获的是**建卡那一刻**的 view（`active.args` / 子代理的
- * `child.step` / 空闲行的上一轮正文）。节点留在原地、回调还是旧的那个，同一位置上换成另一个工具、
- * 换下一位子代理、或又跑完一轮时，点开读到的就是上一次的内容（标题说 B、弹窗里是 A）。
- *
- * 形状（节点类型 / 标签 / class / 属性个数 / 子节点个数）有一处对不上就返回 false，调用方照旧
- * 整块换掉；途中已经搬过去的属性留在原地不影响结果 —— 接下来那块整个就没影了。
- */
-const PATCHED_HANDLERS = [
-  "onclick",
-  "ondblclick",
-  "oncontextmenu",
-  "onkeydown",
-  "oninput",
-  "onchange",
-  "onmouseenter",
-  "onmouseleave",
-  "onfocus",
-  "onblur",
-] as const;
-
-function patchSameShape(old: Node, next: Node): boolean {
-  if (old.nodeType !== next.nodeType) return false;
-  // 文字节点直接改值：带子元素的节点也可能夹着字（`<span>已 <b>3</b> 字</span>`），只递归元素会
-  // 把外层那句永久留在旧值上（评审 2）。
-  if (old.nodeType === Node.TEXT_NODE) {
-    if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue;
-    return true;
-  }
-  if (old.nodeType !== Node.ELEMENT_NODE) return false;
-  const before = old as Element;
-  const after = next as Element;
-  if (before.tagName !== after.tagName || before.className !== after.className) return false;
-  if (before.attributes.length !== after.attributes.length) return false;
-  for (const attr of after.attributes) {
-    if (before.getAttribute(attr.name) !== attr.value) before.setAttribute(attr.name, attr.value);
-  }
-  const oldLive = before as unknown as Record<string, unknown>;
-  const newLive = after as unknown as Record<string, unknown>;
-  for (const key of PATCHED_HANDLERS) {
-    const handler = newLive[key] ?? null;
-    if (oldLive[key] !== handler) oldLive[key] = handler;
-  }
-  const kids = before.childNodes;
-  if (kids.length !== after.childNodes.length) return false;
-  for (let i = 0; i < kids.length; i += 1) {
-    const kid = kids[i];
-    const fresh = after.childNodes[i];
-    if (!kid || !fresh || !patchSameShape(kid, fresh)) return false;
-  }
-  return true;
-}
 
 export class App {
   private socket = new Socket();
@@ -4723,11 +4664,6 @@ export class App {
     tools.hidden = !Array.from(tools.children).some((child) => !(child as HTMLElement).hidden);
   }
 
-  /**
-   * #289：顶栏八颗的文字与可见性**只在这一处**写。切语言、换壳、收到 `ui`、建 / 关 / 接管会话
-   * 最后都落回这里；可见性问纯函数 `isChromeVisible()`（web/src/chrome.ts），不在别处再拼条件。
-   * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这八颗。
-   */
   /** #864：Learning 那颗按钮（顶栏里唯一「关着就没有节点」的一颗）。实现在 `learning-button.ts`。 */
   private readonly learnBtn = new LearningButton(this.learningButtonHost());
 
@@ -4740,9 +4676,15 @@ export class App {
       sheetHost: () => this.sheetHost(),
       cwd: () => this.session?.cwd ?? "",
       pickModel: (pick) => this.modelSheet.open(false, pick),
+      toast: (text, bad) => this.flashToast(text, bad === true, 4000),
     };
   }
 
+  /**
+   * #289：顶栏十颗的文字与可见性**只在这一处**写。切语言、换壳、收到 `ui`、建 / 关 / 接管会话
+   * 最后都落回这里；可见性问纯函数 `isChromeVisible()`（web/src/chrome.ts），不在别处再拼条件。
+   * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这十颗。
+   */
   private paintChrome(): void {
     const { look, files, term, fs, notes, peer, scratch, jira, mail, fsearch, manageBtn, binBtn, tabs } = this.els;
     const newBtn = this.els.newBtn as HTMLButtonElement;
