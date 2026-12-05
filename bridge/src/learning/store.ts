@@ -365,6 +365,8 @@ export class LearningStore {
     const dir = this.topicsDir(location, wsKey);
     const rows: TopicRow[] = [];
     for (const slug of readDirs(dir)) {
+      // 目录名自己就不是 slug（手工改名、加了中文/大写）：跳过，别让它把整页列表炸成 400。
+      if (!SLUG_RE.test(slug)) continue;
       const meta = this.readMeta(location, wsKey, slug);
       if (!meta) continue; // 坏掉的目录（写一半、手工动过）不拖垮整页列表
       const qa = this.readQa(location, wsKey, slug);
@@ -540,6 +542,7 @@ export class LearningStore {
     const dir = this.topicsDir(location, wsKey);
     const out: ThoughtItem[] = [];
     for (const slug of readDirs(dir)) {
+      if (!SLUG_RE.test(slug)) continue; // 同上：坏名字的目录不配拖垮整页
       const meta = this.readMeta(location, wsKey, slug);
       if (!meta) continue;
       for (const record of this.readQa(location, wsKey, slug)) {
@@ -568,10 +571,10 @@ export class LearningStore {
     const location = input.location ?? this.settings().location;
     const slug = slugOf(input.slug);
     const rel = String(input.path ?? "")
-      .replace(/\\\\/g, "/")
+      .replace(/\\/g, "/")
       .trim();
     const segments = rel.split("/");
-    const bad = !rel.startsWith("files/") || segments.some((seg) => seg === ".." || seg === ".") || rel.includes("\\0");
+    const bad = !rel.startsWith("files/") || segments.some((seg) => seg === ".." || seg === ".") || rel.includes("\0");
     if (bad) throw new LearningError("bad-path", "资料只能读学习台自己的 files/ 目录");
     if (!this.readMeta(location, wsKey, slug)) throw new LearningError("not-found", "没有这个学习台");
     const base = path.resolve(this.topicDir(location, wsKey, slug), "files");

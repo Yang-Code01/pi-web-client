@@ -71,7 +71,7 @@ const MODELS = [
 // ---------------------------------------------------------------- 假桥里的学习台
 
 const SLUG = "db-index";
-/** 历史里那条：上一轮被中断的回答（页面要把它画出来並标「中断了」）。 */
+/** 历史里那条：上一轮被中断的回答（页面要把它画出来并标「中断了」）。 */
 const HISTORY = [
   {
     id: "qa-1",
@@ -161,13 +161,14 @@ async function askRoute(req, res) {
     res.end(JSON.stringify({ ok: false, code: "busy", error: "这一条正在回答，等它说完再问" }));
     return;
   }
-  state.busy = true;
   if (typeof body.ws !== "string" || !body.ws.trim()) {
     res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8" });
     ndjson(res, { error: true, code: "bad-input", message: "没有工作区", partial: "" });
     res.end();
     return;
   }
+  // 通过校验才占坑：占完直接 return 的话，假桥从此对每条 /ask 都回 409，后面的原因就被盖住了。
+  state.busy = true;
   res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
   res.flushHeaders?.();
   const plan = state.plan;

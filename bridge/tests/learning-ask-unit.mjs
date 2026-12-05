@@ -39,7 +39,8 @@ function fakeAgent(behaviour = {}) {
       input.onDelta?.("第一段");
       input.onDelta?.("第二段");
       if (behaviour.hold) await new Promise((r) => setTimeout(r, behaviour.hold));
-      return { text: behaviour.reset ? "第一段第二段" : "第一段第二段", interrupted: Boolean(behaviour.interrupted) };
+      // reset 之后前面那截作废：最终正文只有 reset 之后的「第一段第二段」（两条分支本来就应该一样）。
+      return { text: "第一段第二段", interrupted: Boolean(behaviour.interrupted) };
     },
   };
 }

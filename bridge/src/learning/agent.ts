@@ -178,6 +178,9 @@ export class LearningAgent {
       // 送都没送出去：这一轮没开始，别把 slot 挂成「正在回答」。
       slot.pending = null;
       this.armIdle(slot);
+      // 子进程恰好这时退出的话，`onExit` 也会 reject 这个 promise —— 这里已经 throw，没人再 await 它，
+      // 不接住就多一条 unhandledRejection 日志，和真正的失败原因混在一起。
+      void done.catch(() => undefined);
       throw err;
     }
     return done;

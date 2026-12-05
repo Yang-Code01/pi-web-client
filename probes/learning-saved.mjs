@@ -329,11 +329,7 @@ ok((await page.locator(".learning-frame").count()) === 1, "Learning 弹窗还在
 
 // ---------------------------------------------------------------- 读不到的时候说清楚
 
-// 直接让页面去读那条带上级目录的：面板要把桥的 400 翻成一句人话。
-await inner.evaluate(() => {
-  const mod = document.querySelector(".lp-saved-text");
-  return mod?.textContent ?? "";
-});
+// 直接让页面去读那条带上级目录的（下面这次 fetch 就是全部验证）：面板要把桥的 400 翻成一句人话。
 const traversal = await inner.evaluate(async () => {
   const res = await fetch(
     `/api/learning/files?ws=${encodeURIComponent("~no-workspace")}&slug=db-index&path=${encodeURIComponent("files/../topic.json")}`,

@@ -322,8 +322,9 @@ async function selectIn(selector, from, to) {
       walk(root);
       const flat = nodes.map((n) => n.data).join("");
       const a = flat.indexOf(from);
-      const b = flat.indexOf(to, a) + to.length;
-      if (a < 0 || b <= a) return null;
+      // to 没找到时 indexOf 回 -1，b 会退化成 to.length - 1 —— 只判 b <= a 挡不住，造出的是错位区间。
+      const b = a < 0 ? -1 : flat.indexOf(to, a);
+      if (a < 0 || b < a) return null;
       const point = (offset) => {
         let acc = 0;
         for (const node of nodes) {
@@ -333,7 +334,7 @@ async function selectIn(selector, from, to) {
         return null;
       };
       const startPoint = point(a);
-      const endPoint = point(b);
+      const endPoint = point(b + to.length);
       if (!startPoint || !endPoint) return null;
       const range = document.createRange();
       range.setStart(startPoint[0], startPoint[1]);
@@ -342,7 +343,7 @@ async function selectIn(selector, from, to) {
       sel.removeAllRanges();
       sel.addRange(range);
       document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
-      return { start: a, end: b, text: flat.slice(a, b) };
+      return { start: a, end: b + to.length, text: flat.slice(a, b + to.length) };
     },
     { selector, from, to },
   );

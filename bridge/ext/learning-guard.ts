@@ -64,7 +64,8 @@ function targetOf(input: Record<string, unknown>): string {
 /** `target` 是否在 `root` 里面（等于 `root` 不算写文件，也拒）。 */
 function inside(root: string, target: string): boolean {
   const rel = path.relative(root, target);
-  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+  // 以两个点开头的合法文件名（`..notes.md`）不算越界：越界只有 `..` 本身或 `../` 开头。
+  return Boolean(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 /** 一次工具调用该不该拦：拦就给一句能读的话，放行给 `null`。 */

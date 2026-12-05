@@ -759,9 +759,13 @@ await offline.route("**/*katex*", (route) => route.abort());
 await offline.route("**/*.woff2", (route) => route.abort());
 const page2 = await offline.newPage();
 await page2.goto(BASE + "/", { waitUntil: "domcontentloaded" });
-await until(async () => (await page2.locator('.topbar [data-act="learning"]').count()) === 1, 12000);
+await until(
+  async () => (await page2.locator('.topbar [data-act="learning"]').count()) === 1,
+  12000,
+  "离线时顶栏还有 Learning 那颗",
+);
 await page2.click('.topbar [data-act="learning"]');
-await until(async () => (await page2.locator(".learning-frame").count()) === 1, 6000);
+await until(async () => (await page2.locator(".learning-frame").count()) === 1, 6000, "离线时学习台弹窗也要起来");
 const frame2 = page2.frameLocator(".learning-frame");
 const inner2 = await (await page2.locator(".learning-frame").elementHandle()).contentFrame();
 await inner2.evaluate(() => {

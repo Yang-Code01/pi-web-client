@@ -16,5 +16,8 @@ const ENTRY: Record<string, string> = {
 
 /** 静态服务用：把入口路径换成真实文件；不在表里就原样返回。 */
 export function entryPage(clean: string): string {
-  return ENTRY[clean] ?? clean;
+  // 必须 hasOwn：`/constructor`、`/__proto__`、`/toString` 会命中原型链上的成员，
+  // 拿到一个非字符串往 path.normalize 里送，整个请求就悬住了（只有 500 没有响应）。
+  const hit = ENTRY[clean];
+  return typeof hit === "string" ? hit : clean;
 }

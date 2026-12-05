@@ -574,6 +574,18 @@ test("读 AI 存下的资料：只认学习台自己的 files/，正文原样给
   assert.equal(got.path, "files/速查表.md");
 });
 
+test("Windows 风格的分隔符认作同一份路径；NUL 字节当场当坏路径拒掉", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  seedFile(store, "速查表.md", "# 速查表\n");
+  assert.equal(store.readFile({ wsKey: WS_A, slug: made.slug, path: "files\\速查表.md" }).text, "# 速查表\n");
+  assert.throws(
+    () => store.readFile({ wsKey: WS_A, slug: made.slug, path: `files/速查${String.fromCharCode(0)}表.md` }),
+    /路径|path|资料/i,
+    "NUL 要在这里就拒，不能落到 fs 上变成 500",
+  );
+});
+
 test("资料路径：带上级目录 / 绝对路径 / 不在 files/ 下的，一律拒绝", () => {
   const { store } = freshRoot();
   const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });

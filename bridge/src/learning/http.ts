@@ -156,7 +156,11 @@ async function settingsRoute(ctx: LearningHttpCtx, method: string): Promise<bool
   const wanted = locationOf(text(body.location) || null);
   if (wanted) ctx.store.setLocation(wanted);
   if (body.model !== undefined || body.thinking !== undefined) {
-    ctx.store.setModel({ model: text(body.model), thinking: text(body.thinking) });
+    // 「没给」和「给了空串」不是一回事：前者原地不动，后者是清掉（`setModel` 按 undefined 判）。
+    ctx.store.setModel({
+      model: body.model === undefined ? undefined : text(body.model),
+      thinking: body.thinking === undefined ? undefined : text(body.thinking),
+    });
   }
   return reply(ctx, view());
 }

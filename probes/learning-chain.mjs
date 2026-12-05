@@ -418,8 +418,10 @@ async function selectText(qaId, from, to) {
       walk(root);
       const flat = nodes.map((n) => n.data).join("");
       const at = flat.indexOf(from);
-      const end = flat.indexOf(to, at) + to.length;
-      if (at < 0 || end <= at) return null;
+      // to 没找到时 indexOf 回 -1，end 会退化成 to.length - 1 —— 只判 end <= at 挡不住，会静默造出错位的 Range。
+      const hit = at < 0 ? -1 : flat.indexOf(to, at);
+      if (at < 0 || hit < at) return null;
+      const end = hit + to.length;
       const point = (offset) => {
         let acc = 0;
         for (const node of nodes) {

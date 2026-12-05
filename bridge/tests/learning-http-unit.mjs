@@ -182,9 +182,14 @@ test("选完模型存得住：POST settings 带 model/thinking，GET 回得来�
     assert.equal(moved.body.settings.location, "global");
     assert.equal(moved.body.settings.model, "wb2api/cn:glm-5.4");
 
+    // 只改一项：另一项原地不动（undefined 与空串不是一回事，空串才是「清掉」）。
+    const level = await call("POST", "/api/learning/settings", { thinking: "low" });
+    assert.equal(level.body.settings.model, "wb2api/cn:glm-5.4", "只改思考档位不能把模型清掉");
+    assert.equal(level.body.settings.thinking, "low");
+
     const bad = await call("POST", "/api/learning/settings", { thinking: "insane" });
     assert.equal(bad.status, 400, "档位不认识就当场拒，别存进去等开题失败");
-    assert.equal((await call("GET", "/api/learning/settings")).body.settings.thinking, "high");
+    assert.equal((await call("GET", "/api/learning/settings")).body.settings.thinking, "low");
   } finally {
     server.close();
   }
@@ -460,10 +465,12 @@ test("读资料：GET /files 给回正文；带上级目录的 400、不存在 4
     const slug = made.slug;
     // 模型写下的那份资料：直接按目录结构落到 files/ 里（写那一侧归 #893，这里不模拟模型）。
     const files = path.join(store.root(), "ws");
-    let base = "";
-    for (const entry of fs.readdirSync(files, { recursive: true, withFileTypes: true })) {
-      if (entry.isDirectory() && entry.name === "files") base = path.join(entry.parentPath ?? entry.path, entry.name);
-    }
+    const hit = fs
+      .readdirSync(files, { recursive: true, withFileTypes: true })
+      .find((entry) => entry.isDirectory() && entry.name === "files");
+    // 开题时 store 就会建好 files/；找不到说明夹具坏了 —— 宁可在这里炸，也别把文件写进进程 cwd。
+    assert.ok(hit, "开题之后 topics/<slug>/files 应该存在");
+    const base = path.join(hit.parentPath ?? hit.path, hit.name);
     fs.mkdirSync(path.dirname(path.join(base, "速查.md")), { recursive: true });
     fs.writeFileSync(path.join(base, "速查.md"), "# 速查\n跳过大半行\n");
 

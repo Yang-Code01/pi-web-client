@@ -344,7 +344,7 @@ ok(await until(async () => (await frame.locator('[data-qa="m1"]').count()) === 1
 
 // ---------------------------------------------------------------- 入口：回答右上角那颗「复述」
 
-ok((await frame.locator(".lp-retell").count()) === 1, "回答右上角有一顆「复述」");
+ok((await frame.locator(".lp-retell").count()) === 1, "回答右上角有一颗「复述」");
 await frame.locator(".lp-retell").click();
 ok(
   await until(async () => (await inner.evaluate(() => location.hash)).includes("/r/"), 4000, "进复述页"),
