@@ -4783,6 +4783,10 @@ export const en: Dict = {
   "建群（{p1} 人）": "Create group ({p1})",
   拉人建群: "Add people (new group)",
   "提到某人（@）": "Mention someone (@)",
+  没有匹配的成员: "No matching member",
+  "「{p1}」是备注名，对方自报昵称是「{p2}」，这条不会提醒到":
+    "{p1} is a local alias — their self-reported nickname is {p2}, so this will not notify anyone",
+  "这条「{p1}」不会提醒到任何人": "Nobody will be notified by {p1}",
   改群名: "Rename group",
   放进输入框: "Add to message",
   标为未读: "Mark as unread",
