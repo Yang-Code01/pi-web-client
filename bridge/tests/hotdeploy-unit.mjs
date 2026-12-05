@@ -418,6 +418,14 @@ assert.ok(
 // #917：id / sha 只描述 bridge 的产物 —— 判据在 build-record.mjs，build.mjs 必须真的用它。
 assert.ok(/shouldAdvanceBridgeId\(/.test(buildSrc), "build.mjs 要用 build-record 的判据决定 id / sha");
 assert.ok(/changedSince\(previous\.sha\)/.test(buildSrc), "要把「上一份产物之后改了什么」交给判据");
+// 重命名默认只报新路径：bridge/ 里搬出去的文件会被当成 web 改动，只编 web 也会把 id 推到新提交。
+assert.ok(/"--no-renames"/.test(buildSrc), "diff 要关掉重命名检测，两侧路径都要进清单");
+// 没有基线（build-id.json 被删 / 写坏）时也要留下 webId，否则页面永远等一个比不上的 id（D497）。
+assert.ok(
+  /\.\.\.\(recordId \? \{ id: recordId, sha: recordSha \} : \{\}\)/.test(buildSrc) &&
+    /if \(!recordId && !webId\)/.test(buildSrc),
+  "没有基线时只留 webId，不要整份不写",
+);
 const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
 assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
 // 并行编译不能让没过门禁的页面先上线：桥直接从磁盘的 web/dist 给页面。

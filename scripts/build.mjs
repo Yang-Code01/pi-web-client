@@ -97,7 +97,9 @@ function gitOut(args) {
 function changedSince(sha) {
   if (!sha) return null;
   if (gitOut(["merge-base", "--is-ancestor", sha, "HEAD"]) === null) return null;
-  const out = gitOut(["diff", "--name-only", `${sha}..HEAD`]);
+  // 重命名默认只报新路径：一个文件从 bridge/ 搬到 web/，bridge 那一侧的变化就被吞了，
+  // 只编 web 时会据此把 id 推到新提交。--no-renames 让两侧路径都出现在清单里。
+  const out = gitOut(["diff", "--no-renames", "--name-only", `${sha}..HEAD`]);
   if (out === null) return null;
   return out
     .split(/\r?\n/)
@@ -186,21 +188,21 @@ const verdict = shouldAdvanceBridgeId({
 const recordId = verdict.advance ? id : previous.id;
 const recordSha = verdict.advance ? sha : previous.sha;
 const webId = targets.includes("web") ? id : previous.webId || previous.id;
+// 没有基线时 `id`/`sha` 留空（脑会读到版本号），但 webId 单独记：
+// web 的 id 是 vite 编译时嵌进 bundle 的，这次就算没编 bridge 也得让它和页面比得上（D497）。
+const record = {
+  ...(recordId ? { id: recordId, sha: recordSha } : {}),
+  ...(webId ? { webId } : {}),
+  at: new Date().toISOString(),
+};
 if (fs.existsSync(path.join(root, "bridge", "dist"))) {
-  if (!recordId) {
-    // 没有可参照的基线、这次也没编 bridge：宁可让它读到版号，也别写个空 id 搅乱热部署。
+  if (!recordId && !webId) {
+    // 什么都没编：写个空对象只会让脑读到 undefined。
     console.log(`不写 bridge/dist/build-id.json：${verdict.why}`);
   } else {
-    if (!verdict.advance) console.log(`build-id 不前进（仍是 ${recordId}）：${verdict.why}`);
+    if (!verdict.advance && recordId) console.log(`build-id 不前进（仍是 ${recordId}）：${verdict.why}`);
     try {
-      fs.writeFileSync(
-        idFile,
-        JSON.stringify(
-          { id: recordId, sha: recordSha, ...(webId ? { webId } : {}), at: new Date().toISOString() },
-          null,
-          2,
-        ) + "\n",
-      );
+      fs.writeFileSync(idFile, JSON.stringify(record, null, 2) + "\n");
     } catch (e) {
       console.error(`写 bridge/dist/build-id.json 失败：${e.message}`);
       process.exit(1);
