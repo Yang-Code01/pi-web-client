@@ -5752,4 +5752,11 @@ export const en: Dict = {
   "这台机器上找不到这个程序：{p1}": "This machine has no such program: {p1}",
   "「启动 RMS」= 用这里的账号登录 PMS 拿 token，再把 RMS://Bearer <token>/ 交给 ResourceManagerSystem.exe；它已经在跑的时候只会把窗口切到前台，不会重开。":
     "Start RMS signs in to PMS with the account above to get a token, then hands RMS://Bearer <token>/ to ResourceManagerSystem.exe. If it is already running, it only brings the window to the front.",
+  // 内网通「自己」那个会话（D-new）。
+  自己: "You",
+  "写点什么，存给自己": "Write something and keep it for yourself",
+  写给自己: "To yourself",
+  "本机 · 在线": "This device · online",
+  "发在这里的文字和文件只留在本机；文件会复制一份到收件目录。":
+    "Text and files you send here stay on this machine; files get copied into the inbox folder.",
 };

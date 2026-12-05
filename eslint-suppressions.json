@@ -4215,13 +4215,13 @@
       "count": 5
     },
     "complexity": {
-      "count": 18
+      "count": 17
     },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 8
+      "count": 7
     },
     "prefer-const": {
       "count": 1
