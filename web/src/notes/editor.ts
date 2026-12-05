@@ -491,9 +491,10 @@ export class RichEditor {
     const frag = range.extractContents();
     for (const span of [...frag.querySelectorAll<HTMLElement>("span[style]")]) {
       span.style.removeProperty("font-size");
-      if (!span.getAttribute("style")) span.replaceWith(...span.childNodes);
+      const empty = !span.textContent && !span.querySelector("br,[data-rich-token]");
+      if (empty || !span.getAttribute("style")) span.replaceWith(...span.childNodes);
     }
-    const at = this.liftOutOfSize(range);
+    const { at, leftovers } = this.liftOutOfSize(range);
     const dress = (span: HTMLElement): void => {
       for (const [prop, value] of inherited) span.style.setProperty(prop, value);
       if (Math.abs(factor - 1) >= 0.001) span.style.setProperty("font-size", `${factor}em`);
@@ -503,6 +504,7 @@ export class RichEditor {
       const first = frag.firstChild;
       const last = frag.lastChild;
       at.insertNode(frag);
+      for (const span of leftovers) this.dropIfEmpty(span);
       const after = document.createRange();
       if (first && last) {
         after.setStartBefore(first);
@@ -511,7 +513,6 @@ export class RichEditor {
         after.setStart(at.startContainer, at.startOffset);
         after.collapse(true);
       }
-      this.dropEmptySpans();
       this.restore(after);
       this.onChange();
       return;
@@ -520,43 +521,46 @@ export class RichEditor {
     dress(wrap);
     wrap.append(frag);
     at.insertNode(wrap);
+    for (const span of leftovers) this.dropIfEmpty(span);
     const after = document.createRange();
     after.selectNodeContents(wrap);
-    this.dropEmptySpans(wrap);
     this.restore(after);
     this.onChange();
   }
 
   /**
    * 选中的文字原来在哪些带样式的祖先里，这些颜色 / 底色在字抬出去之后就不会再被继承了。
-   * 只有确实要抬出字号 span 时才需要：从里往外取，内层覆盖外层（背景色不继承，取最近的那层最接近原样）。
+   * 只有整个选区都在最外层字号 span 里才需要补：跨出去时被部分选中的 span 会整段克隆进
+   * fragment（颜色本来就跟着走），再补就会把 span 外的文字一起染色。
+   * 从里往外取，内层覆盖外层（背景色不继承，取最近的那层最接近原样）。
    */
   private sizeInheritedStyles(range: Range): [string, string][] {
     const styles = new Map<string, string>();
-    let hasSize = false;
+    let outer: HTMLElement | null = null;
     let el = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
     for (; el && el !== this.body; el = el.parentElement) {
-      if (el.style?.fontSize) hasSize = true;
+      if (el.style?.fontSize) outer = el;
       for (const prop of ["color", "background-color"]) {
         const value = el.style.getPropertyValue(prop);
         if (value && !styles.has(prop)) styles.set(prop, value);
       }
     }
-    return hasSize ? [...styles] : [];
+    if (!outer?.contains(range.endContainer)) return [];
+    return [...styles];
   }
 
   /**
    * 把收拢的插入点抬到最外层「带字号」的 span 外面：在插入点把它切成前后两半（后半段克隆同样的
    * 字号），新字号就不会被旧的 em 再乘一次。没有这种祖先时原样返回。
-   * （被留下的后半段靠 clone 保住字号和颜色；选中的前半段由 applyFontSize 补样式。）
+   * 返回拆出来的两块（前缀和克隆的后缀），让调用方只清理这两块里的空壳。
    */
-  private liftOutOfSize(range: Range): Range {
+  private liftOutOfSize(range: Range): { at: Range; leftovers: HTMLElement[] } {
     let outer: HTMLElement | null = null;
     let el = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
     for (; el && el !== this.body; el = el.parentElement) {
       if (el.style?.fontSize) outer = el;
     }
-    if (!outer) return range;
+    if (!outer) return { at: range, leftovers: [] };
     const tail = document.createRange();
     tail.setStart(range.startContainer, range.startOffset);
     tail.setEnd(outer, outer.childNodes.length);
@@ -567,17 +571,15 @@ export class RichEditor {
     const at = document.createRange();
     at.setStartAfter(outer);
     at.collapse(true);
-    return at;
+    return { at, leftovers: [outer, next] };
   }
 
-  /** 拆字号的副作用：留一堆空 span。连内容都没有的直接清掉（别碰新插入的那层）。 */
-  private dropEmptySpans(keep?: Node): void {
-    for (const span of [...this.body.querySelectorAll<HTMLElement>("span")]) {
-      if (keep && span.contains(keep)) continue;
-      if (span.textContent) continue;
-      if (span.querySelector("br,[data-rich-token]")) continue;
-      span.remove();
-    }
+  /** 拆字号本身会留下空壳：只清这次拆出来的那两块，别动正文里别人的空 span。 */
+  private dropIfEmpty(span: HTMLElement | null | undefined): void {
+    if (!span?.isConnected) return;
+    if (span.textContent) return;
+    if (span.querySelector("br,[data-rich-token]")) return;
+    span.remove();
   }
 
   /**

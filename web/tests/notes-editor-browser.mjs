@@ -479,6 +479,63 @@ look = await paint();
 assert.equal(look.px, basePx, "「正常」回到正文字号");
 assert.equal(look.color, "rgb(0, 0, 255)", "里层 span 的颜色也要跟着走");
 
+// 选区从旧字号 span 里跨到外面：颜色只跟 span 里那段，span 外的字不能被染上。
+const looks = () =>
+  page.evaluate(() => {
+    const out = [];
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.data.trim()) continue;
+      const cs = getComputedStyle(node.parentElement);
+      out.push({ text: node.data, px: parseFloat(cs.fontSize), color: cs.color });
+    }
+    return out;
+  });
+
+await page.evaluate(() => {
+  window.ed.setHtml('<p><span style="font-size: 2em; color: rgb(255, 0, 0)">里面</span>外面</p>');
+  window.ed.focus();
+  const texts = [];
+  const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) if (node.data.trim()) texts.push(node);
+  const range = document.createRange();
+  range.setStart(texts[0], 0);
+  range.setEnd(texts[1], texts[1].data.length);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("最大");
+const crossed = await looks();
+assert.equal(crossed.length, 2, `跨 span 的选区被拆丢了：${JSON.stringify(crossed)}`);
+assert.equal(crossed[0].px, basePx * 2, "span 里的字按正文字号 × 2");
+assert.equal(crossed[1].px, basePx * 2, "span 外的字也按正文字号 × 2");
+assert.equal(crossed[0].color, "rgb(255, 0, 0)", "span 里的字保留原色");
+assert.equal(crossed[1].color, "rgb(0, 0, 0)", "span 外的字不该被染色");
+
+// 改一处字号不能顺手删掉正文别处的空样式 span（粘贴残留 / 光标锚点）。
+await page.evaluate(() =>
+  window.ed.setHtml(
+    '<p><span style="font-size: 2em">改</span></p><p><span style="color: rgb(255, 0, 0)"></span>另一段</p>',
+  ),
+);
+await page.evaluate(() => {
+  window.ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("#doc p"));
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("正常");
+assert.equal(
+  await page.evaluate(() => document.querySelectorAll("#doc p")[1].querySelectorAll("span").length),
+  1,
+  "别的段落里的空 span 不该被删",
+);
+
 // ---------------------------------------------------------------- 保存读回
 
 await page.evaluate(() => window.ed.setHtml('<p style="position:fixed">坏样式</p><p onclick="x()">好</p>'));
