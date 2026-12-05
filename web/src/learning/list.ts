@@ -61,6 +61,8 @@ export class TopicList {
   private confirming: string | null = null;
   private settingsOpen = false;
   private note = "";
+  /** 刚才那句「还没写」的提示是谁写的：一动手打字就该收掉。 */
+  private emptyHint = false;
 
   private input!: HTMLInputElement;
   private banner!: HTMLElement;
@@ -131,6 +133,13 @@ export class TopicList {
       ev.preventDefault();
       void this.create();
     };
+    // 空着点「开一个」以前什么都不发生 —— 看起来就是那颗按钮坏了。
+    this.input.addEventListener("input", () => {
+      if (!this.emptyHint || !this.input.value.trim()) return;
+      this.emptyHint = false;
+      this.note = "";
+      this.paintNotes();
+    });
 
     this.banner = el("div", "ln-banner");
     this.noteBox = el("div", "ln-notes");
@@ -179,8 +188,17 @@ export class TopicList {
 
   private async create(): Promise<void> {
     const title = this.input.value.trim();
-    if (!title || this.busy) return;
+    if (this.busy) return;
+    if (!title) {
+      // 一个字没写时静默返回，用户只能看到「点了没反应」：把话说在这里，并把焦点送回输入框。
+      this.emptyHint = true;
+      this.note = tr("先写一句想学什么，再点「开一个」。");
+      this.paintNotes();
+      this.input.focus();
+      return;
+    }
     this.busy = true;
+    this.emptyHint = false;
     this.note = tr("正在开一个学习台…");
     this.paint();
     try {

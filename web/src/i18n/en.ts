@@ -5906,4 +5906,5 @@ export const en: Dict = {
   "这台机器上找不到这个程序：{p1}": "This machine has no such program: {p1}",
   "「启动 RMS」= 用这里的账号登录 PMS 拿 token，再把 RMS://Bearer <token>/ 交给 ResourceManagerSystem.exe；它已经在跑的时候只会把窗口切到前台，不会重开。":
     "Start RMS signs in to PMS with the account above to get a token, then hands RMS://Bearer <token>/ to ResourceManagerSystem.exe. If it is already running, it only brings the window to the front.",
+  "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
 };
