@@ -10663,13 +10663,16 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **决定**：
 
 - `bridge/ext/approval-gate.ts` 新增 `windowOpenerBlock()`：命令文本之外，再把命令**引用**的脚本按同一组 `WINDOW_PATTERNS` 扫一遍。认 `.ps1` / `.psm1` / `.cmd` / `.bat` / `.sh`，带引号与裸写法都认，相对路径按 `cwd` 解析；脚本里再引用的脚本跟着扫，深度 3、最多 8 个文件、单文件 256 KB。
-- **只扫「被执行」的引用**（`looksExecuted()`）：`-File` / `-f` / `/c` / `-c` / `call` / `source` / `powershell` / `pwsh` / `cmd` / `bash` / `sh` 之后，或命令 / 行首，或以 `./`、`.\`、`/` 开头的路径。这一条是误伤闸：没有它，`git log --grep wrap.ps1`、`ls *.ps1` 这类只是**提到**名字的命令，会因为旁边某个脚本里有开窗写法而被拦下（第一版实测就是这么红的）。
+- **只扫「被执行」的引用**（`looksExecuted()`）：`-File` / `-f` / `/c` / `-c` / `call` / `source` / `powershell` / `pwsh` / `cmd` / `bash` / `sh` 之后，命令 / 行首，或 `&` / `;` / `|` / `(` 之后。这一条是误伤闸：没有它，`git log --grep wrap.ps1`、`ls *.ps1` 这类只是**提到**名字的命令，会因为旁边某个脚本里有开窗写法而被拦下（第一版实测就是这么红的）。**不按「以 `./` 开头」泛判**：`git diff -- ./tools/x.ps1` 也是 `./` 开头，那只是把文件交给 git 比；`& "./wrap.ps1"` 靠 `&` 那条判据照样算执行。
+- 脚本里的相对引用先按**引用者所在目录**找（`.\inner.ps1` 说的是「同一个目录下的」），找不到再退回 `cwd`：`scripts/outer.ps1` 里写 `.\inner.ps1` 不可能指仓库根那份。
+- `start` 那两条规则的行首允许缩进（`^[ \t]*`）：`.cmd` 里 `if … (` 换行后的 `  start notepad`、`.ps1` 里缩进写的 `start` 都是常见写法，按列 0 锰定会漏（复审时实测漏掉）。只放 `[ \t]` 不放 `\s`，`npm start` 那种行首是别的词的本来就不会命中。
+- `term_run` 自己也在 `SHELL_TOOLS` 里，它被挡时 reason 换成「term_run 里也别再开桌面窗口」—— 让它「改用 term_run」是自指。
 - 命中直接 `block`，不给审批卡（与 #814 同口径：人点了「允许」窗口照样弹），reason 带上 `文件:行号` 与那一行原文。
 - **读不到就跳过**（不存在 / 超 256 KB / 无权限）：那本来也执行不了，把 IO 错误当危险只会误伤。
 - 脚本里的**其它**危险规则（`rm -rf`、`npm install` 之类）不跟着扫：合法构建脚本里这些是常态，扫了只会逼大家关闸门。这条边界是故意的。
 
 **为什么不在 `write` / `edit` 时拦**：那等于禁掉一类文件（本仓库自己就有带开窗写法的 `.ps1`）。拦截点放在「真的要执行它」的那一刻，那里才有窗口可弹。
 
-**代价 / 可改**：①深度 3 / 8 个文件的上限意味着极端嵌套（脚本→脚本→脚本→脚本）能绕过去，要紧就把 `SCRIPT_SCAN` 调大，代价是每条 shell 命令多几次 stat。②`.vbs` / `.js` / `.mjs` 不在扫描范围（不靠 `Start-Process` 这种写法，另有判据），需要时加进 `SCRIPT_REF`。③带通配符的引用（`-File *.ps1`）按字面量解析，读不到就连过。
+**代价 / 可改**：①深度 3 / 8 个文件的上限意味着极端嵌套（脚本→脚本→脚本→脚本）能绕过去，要紧就把 `SCRIPT_SCAN` 调大，代价是每条 shell 命令多几次 stat。②`.vbs` / `.js` / `.mjs` 不在扫描范围（不靠 `Start-Process` 这种写法，另有判据），需要时加进 `SCRIPT_REF`。③带通配符的引用（`-File *.ps1`）按字面量解析，读不到就连过。④已知还能绕的三条（都不只属于脚本扫描，先记下）：`-EncodedCommand`（base64 包一层，命令文本里看不到任何写法）、`Copy-Item wrap.ps1 wrap.txt` 后 `-File wrap.txt`（扩展名白名单外）、POSIX 的 `. ./x.sh`（dot-source，`EXEC_PREFIX` 里没有它）。
 
-**验证**：`node bridge/tests/gate-window.mjs` 新增 9 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、嵌套一层、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、readonly 模式同样挡），30/30 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；eslint / prettier 干净。
+**验证**：`node bridge/tests/gate-window.mjs` 新增 13 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、**.cmd 里缩进的 `start`**、嵌套一层、**子目录脚本里的 `.\inner.ps1` 按同目录解析**、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、**`git diff -- ./wrap.ps1` 放行**、readonly 模式同样挡、**`term_run` 的 reason 不自指**），35/35 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；`gate-window.mjs` 也接进了 `npm run test:permission`（此前只跑 `default-permission` + `gate-modes`，这份测试只能手动跑）。eslint / prettier 干净。

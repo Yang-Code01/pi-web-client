@@ -136,6 +136,22 @@ expect(
 );
 write("run.cmd", "echo hi\nstart notepad\n");
 expect(await call("bash", { command: "cmd /c run.cmd" }), { blocked: true, asked: false }, "ask: .cmd 里的 start 挡下");
+// 缩进写法：`if … (` 换行后的 `  start` 是 .cmd 里最常见的样子，按列 0 锚定会漏。
+write("indent.cmd", 'if "%1"=="" (\n  start notepad\n)\n');
+expect(
+  await call("bash", { command: "cmd /c indent.cmd" }),
+  { blocked: true, asked: false },
+  "ask: .cmd 里缩进的 start 也挡",
+);
+// 子目录里的脚本引用同目录的脚本：按引用者所在目录解析，不能只看 cwd。
+fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+write("scripts/outer.ps1", ".\\inner.ps1\n");
+write("scripts/inner.ps1", "Start-Process calc\n");
+expect(
+  await call("bash", { command: "powershell -File scripts/outer.ps1" }),
+  { blocked: true, asked: false },
+  "ask: 子目录脚本里的 .\\inner.ps1 按同目录解析",
+);
 write("outer.ps1", ".\\inner.ps1\n");
 write("inner.ps1", "Start-Process calc\n");
 expect(
@@ -170,6 +186,12 @@ expect(
   { blocked: false, asked: false },
   "ask: 只在参数里提到 .ps1、并不执行时放行",
 );
+// `./` 开头的引用不一定是要执行它：交给 git 比较同一样是参数。
+expect(
+  await call("bash", { command: "git diff -- ./wrap.ps1" }),
+  { blocked: false, asked: false },
+  "ask: git diff -- ./wrap.ps1（只是比较文件）放行",
+);
 setMode("readonly");
 expect(
   await call("bash", { command: `powershell -File ${wrapAbs}` }),
@@ -187,6 +209,12 @@ expect(
   "ask: term_run 带 rm -rf 要确认",
 );
 expect(await call("term_run", { command: "ls" }), { blocked: false, asked: false }, "ask: term_run 普通命令不问");
+// term_run 自己就是网页终端，reason 不能再把人引向 term_run。
+const inTerm = await call("term_run", { command: "Start-Process notepad" });
+expect(inTerm, { blocked: true, asked: false }, "ask: term_run 里开桌面窗口也挡");
+const selfRef = inTerm.reason.includes("改用 term_run");
+if (selfRef) failed = true;
+console.log(`  ${selfRef ? "FAIL" : "ok"} ${++n}  term_run 的 reason 不自指改用它`);
 setMode("auto");
 expect(
   await call("term_run", { command: "rm -rf x" }),
