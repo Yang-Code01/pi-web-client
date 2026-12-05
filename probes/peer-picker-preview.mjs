@@ -203,14 +203,20 @@ try {
   };
   /**
    * 同上，但直接派发 DOM click：表格浮窗（1180×772）盖住选择器时，真鼠标点不到选择器里那一行。
-   * ⑥/⑦ 就是要「两层同时开着」这个状态，浮窗挪开与否与层带逻辑无关。
+   * ⑥/⑦/⑧ 就是要「两层同时开着」这个状态，浮窗挪开与否与层带逻辑无关。
+   *
+   * 找不到那一行 / 那颗「预览」按钮时报一条 FAIL 而不是抛 TypeError —— 抛堆栈会让后面想验的
+   * 层带状态无从判断（PR #898 评审）。
    */
   const dispatchPreview = async (name) => {
-    await page.evaluate((n) => {
+    const ok = await page.evaluate((n) => {
       const li = [...document.querySelectorAll("#files li")].find((el) => el.textContent.includes(n));
-      const btn = [...li.querySelectorAll("button")].find((b) => b.textContent.includes("预览"));
+      const btn = li && [...li.querySelectorAll("button")].find((b) => b.textContent.includes("预览"));
+      if (!btn) return false;
       btn.click();
+      return true;
     }, name);
+    check(`选择器里找得到「${name}」那一行的「预览」`, ok === true);
   };
   /**
    * 量一下「窗口中心那一点归谁」：返回最顶上那个元素离 `sel` 最近的是不是它自己，
@@ -291,13 +297,15 @@ try {
   check("⑥ 浮窗关掉后，弹窗仍在选择器之上", afterSheet.exists && afterSheet.onTop === true, JSON.stringify(afterSheet));
 
   // ---- ⑦ 反方向：关掉 `#layer` 那层，剩下的浮窗得还在选择器之上 ----
+  // （两层同开时 Esc 先关最上面的浮窗——见 ⑧——所以这里用预览弹窗自己的关闭按钮关 `#layer`。）
   await dispatchPreview("台账.xlsx");
   await page.waitForSelector(".sd", { timeout: 10000 });
   await sleep(300);
   await dispatchPreview("说明.txt");
   await page.waitForSelector(".modal.preview", { timeout: 5000 });
   await sleep(250);
-  await page.keyboard.press("Escape"); // 关的是弹窗（它在 `#layer` 里）
+  // 浮窗（83）盖住弹窗（65）时真鼠标点不到弹窗的关闭按钮，直接派发 DOM click。
+  await page.evaluate(() => document.querySelector(".modal.preview header button")?.click());
   await sleep(300);
   const afterLayer = await stack(".sd");
   check("⑦ 弹窗关掉后，浮窗仍在选择器之上", afterLayer.exists && afterLayer.onTop === true, JSON.stringify(afterLayer));
@@ -314,6 +322,53 @@ try {
     Number(band2.layer) < Number(band2.picker) && band2.hi === false,
     JSON.stringify(band2),
   );
+  // ---- ⑧ 两层同开（浮窗 83 压在弹窗 65 之上）时按 Esc：关的是最上面那层（浮窗）----
+  // （PR #898 评审：早先按 `#layer` 是否为空排顺序，按一下关掉的是被盖住的弹窗；而且弹窗自己
+  //   捕获阶段的 `stopPropagation()` 会把这一下吃掉，浮窗的查找栏 / 单元格编辑的 Esc 也跟着失效。）
+  await dispatchPreview("台账.xlsx");
+  await page.waitForSelector(".sd", { timeout: 10000 });
+  await sleep(300);
+  await dispatchPreview("说明.txt");
+  await page.waitForSelector(".modal.preview", { timeout: 5000 });
+  await sleep(250);
+  // 先验浮窗自己的 Esc：两层同开时开查找栏（Ctrl+F）再按 Esc，查找栏要收起来。
+  // 焦点得放进浮窗里（`.sd-view` 是 `tabIndex=0` 的网格），浮窗的 keydown 挂在它自己根上。
+  await page.locator(".sd .sd-view").first().focus();
+  await page.keyboard.press("Control+f");
+  await sleep(200);
+  const findOpen = await page.evaluate(() => {
+    const bar = document.querySelector(".sd .sd-find");
+    return Boolean(bar && !bar.hidden);
+  });
+  check("⑧ 两层同开时 Ctrl+F 开出了浮窗的查找栏", findOpen === true);
+  // 焦点得回到浮窗的查找框里再按 Esc：peer 自己那个「Ctrl+F 搜聊天记录」的 document 监听
+  // （`openSearch()`）和浮窗的 Ctrl+F 同时命中，那一下之后焦点被聊天搜索框抢走（与本轮层带
+  // 修复无关的既有行为），Esc 就落到聊天搜索框上而不是浮窗。
+  await page.locator(".sd .sd-find-in").focus();
+  await page.keyboard.press("Escape");
+  await sleep(250);
+  const findClosed = await page.evaluate(() => {
+    const bar = document.querySelector(".sd .sd-find");
+    return Boolean(bar && bar.hidden);
+  });
+  check("⑧ Esc 先收浮窗的查找栏（没被弹窗的捕获监听截断）", findClosed === true);
+  // 查找栏已经收起来了，再按一下：现在才轮到关浮窗。
+  await page.keyboard.press("Escape");
+  await sleep(300);
+  const afterEsc = await page.evaluate(() => ({
+    sheet: document.querySelectorAll(".sd").length,
+    modal: document.querySelectorAll(".modal.preview").length,
+    pickerShown: !document.querySelector("#picker").hidden,
+  }));
+  check(
+    "⑧ 再按一次 Esc 关的是最上面的浮窗，弹窗与选择器都还在",
+    afterEsc.sheet === 0 && afterEsc.modal === 1 && afterEsc.pickerShown === true,
+    JSON.stringify(afterEsc),
+  );
+  // 收尾：只剩弹窗，再按一下关它。
+  await page.keyboard.press("Escape");
+  await sleep(200);
+  check("⑧ 最后一下 Esc 关的是弹窗", (await page.locator(".modal.preview").count()) === 0);
 } finally {
   await browser.close();
   server.close();

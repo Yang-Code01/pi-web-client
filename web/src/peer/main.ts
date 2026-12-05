@@ -3738,7 +3738,9 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
   sheetWin = dlg;
   document.body.append(dlg.root);
   dlg.root.classList.add("front");
-  liftLayerOverPicker();
+  // 层带不用单独抬：浮窗已经挂上 `body`、`sheetWin` 也已就位，`sync()` 算出来的就是真实状态
+  // （`lift()` 那份重复的判据删掉了，PR #898 评审）。
+  band.sync();
   dlg.open();
 }
 
@@ -3754,7 +3756,6 @@ function showPreview(src: PreviewSrc): void {
     return;
   }
   closeLayer();
-  liftLayerOverPicker();
   const scrim = h("div", "scrim");
   scrim.addEventListener("click", closeLayer);
   const modal = h("div", "modal preview");
@@ -3765,15 +3766,9 @@ function showPreview(src: PreviewSrc): void {
   const body = h("div", "body");
   modal.append(head, meta, body);
   layerEl.append(scrim, modal);
-  const onKey = (ev: KeyboardEvent): void => {
-    if (ev.key !== "Escape") return;
-    // 捕获阶段就把这一下吃掉：不冒泡到「Esc 关选择器」那条全局监听
-    // （否则在预览里按 Esc，预览关了、下面的选择器也一起关了）。
-    ev.stopPropagation();
-    document.removeEventListener("keydown", onKey, true);
-    closeLayer();
-  };
-  document.addEventListener("keydown", onKey, true);
+  // 挂上去之后再算层带：`sync()` 看的是 `#layer` 里有没有东西，早于 append 抬不起来。
+  band.sync();
+  band.bindLayerEsc(closeLayer);
   void fillPreview(body, src, { sizeOf, copyPath: (path) => void copyPath(path), fallbackCard });
 }
 
@@ -5258,11 +5253,6 @@ function closeLayer(): void {
   band.closeLayer();
 }
 
-/** 预览要压在选择器之上：选择器（z-index 60）开着时，把 `#layer`（40）与表格浮窗抬到它上面去。 */
-function liftLayerOverPicker(): void {
-  band.lift();
-}
-
 /**
  * 贴着 (x, y) 弹一张菜单。`top` 是塞在最上面的自定义行（现在只有右键菜单那排快捷回应 `rstrip`）。
  *
@@ -5659,11 +5649,11 @@ pickerSendBtn.addEventListener("click", () => {
 document.addEventListener("keydown", (ev) => {
   // 已经有人吃掉这一下（搜索框、表情面板…）就不再往下：否则会误关外面的弹层。
   if (ev.key !== "Escape" || ev.defaultPrevented) return;
-  // 先关最上面那层：预览弹窗 / 菜单（`#layer`）优先于选择器 —— 否则在预览里按 Esc
-  // 会把下面整个选择器关掉，用户还得重新找一遍文件。
+  // 先关最上面那层。表格浮窗抬到 `.hi`（83）后压在 `#layer.over-picker`（65）之上：两层同开时
+  // 用户看到最上面是浮窗，这一按就该关浮窗（而不是被盖在下面的弹窗）。
+  if (band.sheetOnTop()) return sheetWin?.close();
+  // 再是预览弹窗 / 菜单（`#layer`）：优先于选择器 —— 否则在预览里按 Esc 会把下面整个选择器关掉。
   if (layerEl.childElementCount) return closeLayer();
-  // 表格浮窗挂在 body 上、不在 `#layer` 里：它压在选择器上面时，Esc 先关它（否则关掉的是下面的选择器）。
-  if (sheetWin && !picker.hidden) return sheetWin.close();
   if (!picker.hidden) return closePicker();
   // 页内已经没有可关的东西：在外面弹层的 iframe 里时，把 Esc 交给父页去关那一层（app.ts openPeerSheet）。
   if (window.parent !== window) window.parent.postMessage({ type: "peer-esc" }, window.location.origin);

@@ -8,6 +8,7 @@
  * 修法不在各处改 z-index，而是只在「选择器开着时开着预览」时抬一层、关掉时落回来：
  * `#layer` 加 `.over-picker`（65，见 peer.css），表格浮窗加 `.hi`（83，sheet.css 本来就有这一档）。
  * 抬落都走 `sync()`：按当前真实状态重算，两层同时开着时关掉一层不会把另一层带下去。
+ * 预览挂上 DOM 之后才调 `sync()`（早于 append 抬不起来），所以不需要另一份「先抬再抬」的判据。
  */
 import type { SheetDialog } from "../sheet/dialog.ts";
 
@@ -26,16 +27,11 @@ export interface LayerBandHost {
 
 export class LayerBand {
   private readonly host: LayerBandHost;
+  /** `#layer` 里那几层自己挂的 Esc 监听：关层时要一并摘掉，不然下一次按 Esc 会重复触发。 */
+  private readonly escHandlers = new Set<(ev: KeyboardEvent) => void>();
 
   constructor(host: LayerBandHost) {
     this.host = host;
-  }
-
-  /** 刚开出一层预览（弹窗已挂进 `#layer` / 浮窗已挂上 `body`）：选择器开着就把它抬上去。 */
-  lift(): void {
-    if (this.host.picker.hidden) return;
-    this.host.layer.classList.add("over-picker");
-    this.host.sheet()?.root.classList.add("hi");
   }
 
   /**
@@ -46,6 +42,7 @@ export class LayerBand {
    * （PR #898 评审）。
    *
    * 判据：`#layer` 里有东西 + 选择器开着 → `.over-picker`；表格浮窗在 + 选择器开着 → `.hi`。
+   * 每次开 / 关一层都调它（挂在 DOM 之后），不再另写一份抬升分支。
    */
   sync(): void {
     const over = !this.host.picker.hidden;
@@ -53,8 +50,33 @@ export class LayerBand {
     this.host.sheet()?.root.classList.toggle("hi", over);
   }
 
+  /** 表格浮窗压在 `#layer.over-picker`（65）之上（`.hi` 83）：现在「谁在最上面」由它说了算。 */
+  sheetOnTop(): boolean {
+    return Boolean(this.host.sheet()) && !this.host.picker.hidden;
+  }
+
+  /**
+   * `#layer` 里那一层的 Esc 收尾（捕获阶段）。两层同开时表格浮窗（83）压在弹窗（65）之上，用户
+   * 看到最上面是浮窗，这一按就该归浮窗：所以浮窗在的时候**不截断**，留给浮窗自己（查找栏收起、
+   * 取消单元格编辑）和那条全局监听（`sheetOnTop()` 优先）。早先无条件 `stopPropagation()` 会让
+   * 浮窗按一次 Esc 只关掉被盖住的弹窗、浮窗自己的 Esc 也被吃掉（PR #898 评审）。
+   */
+  bindLayerEsc(close: () => void): void {
+    const onKey = (ev: KeyboardEvent): void => {
+      if (ev.key !== "Escape" || this.sheetOnTop()) return;
+      // 捕获阶段就把这一下吃掉：不冒泡到「Esc 关选择器」那条全局监听
+      // （否则在预览里按 Esc，预览关了、下面的选择器也一起关了）。
+      ev.stopPropagation();
+      close();
+    };
+    this.escHandlers.add(onKey);
+    document.addEventListener("keydown", onKey, true);
+  }
+
   /** 关掉 `#layer` 里最上面那层：预览弹窗 / 菜单 / 看图器。 */
   closeLayer(): void {
+    for (const onKey of this.escHandlers) document.removeEventListener("keydown", onKey, true);
+    this.escHandlers.clear();
     this.host.onClearLayer();
     this.host.layer.replaceChildren();
     this.sync();
