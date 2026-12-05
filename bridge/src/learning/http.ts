@@ -101,6 +101,15 @@ async function route(ctx: LearningHttpCtx, path: string): Promise<boolean> {
   const method = ctx.req.method ?? "GET";
   if (path === `${PREFIX}/settings`) return settingsRoute(ctx, method);
   if (path === `${PREFIX}/topics`) return topicsRoute(ctx, method);
+  if (path === `${PREFIX}/thoughts` && method === "GET") {
+    // 思维模型（#871）：当前这一级里所有学习台收藏的那几张图，跨学习台一起给。
+    return reply(ctx, {
+      items: ctx.store.listThoughts({
+        wsKey: text(ctx.url.searchParams.get("ws")),
+        location: locationOf(ctx.url.searchParams.get("location")),
+      }),
+    });
+  }
   if (path === `${PREFIX}/deleted` && method === "GET") {
     return reply(ctx, {
       items: ctx.store.listDeleted({
@@ -204,6 +213,7 @@ async function qaRoute(ctx: LearningHttpCtx, slug: string, id: string): Promise<
     ...(body.color !== undefined ? { color: body.color } : {}),
     marks: body.marks,
     qmarks: body.qmarks,
+    kept: body.kept,
   });
   return reply(ctx, { qa });
 }

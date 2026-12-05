@@ -397,3 +397,38 @@ test("看法写坏：颜色越界 400、问答不存在 404、坏标记逐条丢
     server.close();
   }
 });
+
+// ---------------------------------------------------------------- 复述与思维模型（#871）
+
+test("思维模型：GET /thoughts 跨学习台给收藏的图；复述稿不计入列表页问答数", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const one = store.createTopic({ wsKey: WS, title: "索引" });
+    const two = store.createTopic({ wsKey: WS, title: "哈希" });
+    store.writeQa({ wsKey: WS, slug: one.slug, qa: { id: "m1", at: 10, q: "问一", thread: "main", text: "答一", kept: [1] } });
+    store.writeQa({ wsKey: WS, slug: two.slug, qa: { id: "r1", at: 20, q: "复述", thread: "retell-m1", text: "复述稿", kept: [0] } });
+
+    const thoughts = await call("GET", `/api/learning/thoughts?ws=${encodeURIComponent(WS)}`);
+    assert.equal(thoughts.status, 200);
+    assert.deepEqual(
+      thoughts.body.items.map((item) => [item.qaId, item.title, item.kept]),
+      [
+        ["r1", "哈希", [0]],
+        ["m1", "索引", [1]],
+      ],
+    );
+
+    const list = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    const row = list.body.topics.find((topic) => topic.slug === two.slug);
+    assert.equal(row.qaCount, 0, "复述稿不是一轮问答");
+    assert.equal(row.lastQuestion, null);
+
+    const saved = await call("POST", `/api/learning/topics/${one.slug}/qa/m1`, { ws: WS, kept: [0, 2] });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.qa.kept, [0, 2]);
+    const cleared = await call("POST", `/api/learning/topics/${one.slug}/qa/m1`, { ws: WS, kept: [] });
+    assert.deepEqual(cleared.body.qa.kept, [], "再点一下取消：空数组");
+  } finally {
+    server.close();
+  }
+});

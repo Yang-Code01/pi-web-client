@@ -108,6 +108,16 @@ const MARK_TEXT_MAX = 1000;
 /** 页颜色的档数（18 档淡色，见 `web/src/learning/tokens.css`）。 */
 export const TONE_COUNT = 18;
 
+/** 思维模型里的一条：哪一份学习台的哪条问答收了哪几张图（`text` 是原文，列表页靠它重画）。 */
+export interface ThoughtItem {
+  slug: string;
+  title: string;
+  qaId: string;
+  at: number;
+  kept: number[];
+  text: string;
+}
+
 /** 列链用的一行。`id` 就是这些问答共用的 `thread`；`parent` 由锚点落在哪条问答上推出来。 */
 export interface ChainInfo {
   id: string;
@@ -121,6 +131,18 @@ export interface ChainInfo {
 
 /** 主干与开题不是追问链：它们是学习台自己的两条线程，不能当链子删掉。 */
 const RESERVED_THREADS = new Set(["main", "opening"]);
+
+/**
+ * 复述（#871）那一轮存成的问答，`thread` 是 `retell-<出自的问答 id>`。
+ *
+ * 它**不是一条追问链**：目录、地图、列表页的问答数都不该看见它；但它照样是一条真问答 ——
+ * 能标黄、能被追问、能收进思维模型。于是「复述页和普通页一样能追问」不用另写一套。
+ */
+export const RETELL_PREFIX = "retell-";
+
+export function isRetellThread(thread: string): boolean {
+  return thread.startsWith(RETELL_PREFIX);
+}
 /** 回收处里的一条链：`<时间戳>-<链 id>.json`。 */
 const CHAIN_TRASH_RE = /^(\d{10,16})-([a-z0-9][a-z0-9-]{0,63})\.json$/;
 
@@ -343,13 +365,15 @@ export class LearningStore {
       const meta = this.readMeta(location, wsKey, slug);
       if (!meta) continue; // 坏掉的目录（写一半、手工动过）不拖垮整页列表
       const qa = this.readQa(location, wsKey, slug);
-      const latest = qa.reduce<QaRecord | null>((a, b) => (!a || b.at >= a.at ? b : a), null);
+      // 复述稿不是「一轮问答」：列表页的问答数与「最后问的那句」都不该被它顶掉。
+      const turns = qa.filter((record) => !isRetellThread(threadOf(record)));
+      const latest = turns.reduce<QaRecord | null>((a, b) => (!a || b.at >= a.at ? b : a), null);
       rows.push({
         slug: meta.slug,
         title: meta.title,
         asks: meta.ask,
         lastQuestion: latest?.q ?? null,
-        qaCount: qa.length,
+        qaCount: turns.length,
         preparing: meta.preparing === true,
         updatedAt: meta.updatedAt,
       });
@@ -474,6 +498,7 @@ export class LearningStore {
     color?: unknown;
     marks?: unknown;
     qmarks?: unknown;
+    kept?: unknown;
   }): QaRecord {
     const wsKey = wsKeyOf(input.wsKey);
     const location = input.location ?? this.settings().location;
@@ -494,8 +519,33 @@ export class LearningStore {
     if (marks) next.marks = marks;
     const qmarks = marksOf(input.qmarks);
     if (qmarks) next.qmarks = qmarks;
+    const kept = keptOf(input.kept);
+    if (kept) next.kept = kept;
     writeJson(file, next);
     return next;
+  }
+
+  /**
+   * 思维模型（#871）：当前这一级里**标了 `kept` 的那几条**，跨学习台一起收，按时间倒序。
+   *
+   * 不收「图」本身：一条问答里哪几张图被收了记在 `kept`（块序号），列表页拿 `text` 重画那几张 ——
+   * 存第二份图像等于让「模型写的原文」和「被收藏的副本」慢慢漂开。
+   */
+  listThoughts(input: { wsKey: string; location?: LearningLocation }): ThoughtItem[] {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const dir = this.topicsDir(location, wsKey);
+    const out: ThoughtItem[] = [];
+    for (const slug of readDirs(dir)) {
+      const meta = this.readMeta(location, wsKey, slug);
+      if (!meta) continue;
+      for (const record of this.readQa(location, wsKey, slug)) {
+        const kept = keptOf(record.kept);
+        if (!kept?.length || typeof record.text !== "string") continue;
+        out.push({ slug: meta.slug, title: meta.title, qaId: record.id, at: record.at, kept, text: record.text });
+      }
+    }
+    return out.sort((a, b) => b.at - a.at);
   }
 
   // ------------------------------------------------------------ 追问链（#868）
@@ -515,10 +565,10 @@ export class LearningStore {
     const groups = new Map<string, QaRecord[]>();
     for (const record of qa) {
       const thread = threadOf(record);
-      if (RESERVED_THREADS.has(thread)) continue;
-      const rows = groups.get(thread) ?? [];
-      rows.push(record);
-      groups.set(thread, rows);
+      if (RESERVED_THREADS.has(thread) || isRetellThread(thread)) continue;
+      const records = groups.get(thread) ?? [];
+      records.push(record);
+      groups.set(thread, records);
     }
     const chains: ChainInfo[] = [];
     for (const [id, rows] of groups) {
@@ -759,6 +809,21 @@ function marksOf(raw: unknown): QaMark[] | undefined {
     out.push({ start, end, text });
   }
   return out;
+}
+
+/**
+ * 被收进「思维模型」的那几张图：块序号（一条回答里从 0 数）。
+ * 只收非负整数，去重排序，坏值丢掉；空数组是「全取消」（与 `marks` 同一个口径）。
+ */
+function keptOf(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = new Set<number>();
+  for (const item of raw) {
+    if (typeof item !== "number" || !Number.isInteger(item) || item < 0) continue;
+    out.add(item);
+    if (out.size >= MARK_COUNT_MAX) break;
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 /**

@@ -480,3 +480,65 @@ test("改一条不存在的问答：not-found，不建文件", () => {
   const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
   assert.throws(() => store.updateQa({ wsKey: WS_A, slug: made.slug, id: "nope-1", color: 1 }), /没有这条问答/);
 });
+
+// ---------------------------------------------------------------- 复述与思维模型（#871）
+
+test("复述那一轮不算追问链，也不进列表页的问答数", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  const slug = made.slug;
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "m1", at: 10, q: "问", thread: "main", text: "答" } });
+  store.writeQa({
+    wsKey: WS_A,
+    slug,
+    qa: { id: "r1", at: 20, q: "我的复述", thread: "retell-m1", text: "复述的回答" },
+  });
+  const list = store.listTopics({ wsKey: WS_A });
+  assert.equal(list[0].qaCount, 1, "列表页数的是一轮问答，不是复述稿");
+  assert.equal(list[0].lastQuestion, "问", "「最后问的那句」不该被复述顶掉");
+  assert.deepEqual(store.listChains({ wsKey: WS_A, slug }), [], "复述那一轮不是一条追问链");
+  // 但复述稿本身还在（页面要读它）。
+  assert.equal(store.readTopic({ wsKey: WS_A, slug }).qa.length, 2);
+});
+
+test("思维模型：跨学习台收集标了 kept 的问答，按时间倒序", async () => {
+  const { store } = freshRoot();
+  const one = store.createTopic({ wsKey: WS_A, title: "索引" });
+  const two = store.createTopic({ wsKey: WS_A, title: "哈希" });
+  store.writeQa({
+    wsKey: WS_A,
+    slug: one.slug,
+    qa: { id: "m1", at: 10, q: "问一", thread: "main", text: "答一", kept: [1] },
+  });
+  await sleep(4);
+  store.writeQa({
+    wsKey: WS_A,
+    slug: two.slug,
+    qa: { id: "r9", at: 20, q: "复述", thread: "retell-m1", text: "复述稿", kept: [0, 2] },
+  });
+  store.writeQa({ wsKey: WS_A, slug: two.slug, qa: { id: "m2", at: 30, q: "没收藏", thread: "main", text: "答" } });
+  const items = store.listThoughts({ wsKey: WS_A });
+  assert.deepEqual(
+    items.map((item) => [item.qaId, item.slug, item.title, item.kept]),
+    [
+      ["r9", two.slug, "哈希", [0, 2]],
+      ["m1", one.slug, "索引", [1]],
+    ],
+  );
+  assert.equal(items[0].text, "复述稿", "列表页要靠它把那几张图重画出来");
+});
+
+test("kept 只收非负整数：空数组是「全取消」，坏值丢掉", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引" });
+  store.writeQa({ wsKey: WS_A, slug: made.slug, qa: { id: "m1", at: 1, q: "问", text: "答" } });
+  const kept = store.updateQa({
+    wsKey: WS_A,
+    slug: made.slug,
+    id: "m1",
+    kept: [2, 2, 0, -1, 1.5, "3", null],
+  });
+  assert.deepEqual(kept.kept, [0, 2], "去重、排序、坏值丢掉");
+  const cleared = store.updateQa({ wsKey: WS_A, slug: made.slug, id: "m1", kept: [] });
+  assert.deepEqual(cleared.kept, [], "空数组就是全取消（不是「什么都不动」）");
+});
