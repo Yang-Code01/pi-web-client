@@ -24,6 +24,9 @@ import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 // 轮数与槽位是纯函数，住在 `reviewauto-rounds.ts`（D519 拆出）；这里转出去，老调用点不用改。
 import { clampRounds, clampRoundsForEdit, slotOf } from "./reviewauto-rounds.ts";
+// 「同一处连续两轮还在」的口径与提示（D530）：只提示、不熔断。主文件在体积棘轮上，只能变小。
+import { priorLines, repeatPairs } from "./reviewauto-repeat.ts";
+export { themeOf } from "./reviewauto-repeat.ts";
 export {
   DEFAULT_MAX_ROUNDS,
   MAX_ROUNDS_CAP,
@@ -221,13 +224,9 @@ export interface AutoRound {
   /** 这一轮里「可评但模型既没给意见也没说 skip」的文件数：评没评全，签收要看它。 */
   notReported?: number;
   severity: Record<string, number>;
-  /** 意见的 `findingKey`：认「还是那一条」（跨轮判「原地打转」）。 */
+  /** 意见的 `findingKey`：新轮不再落盘（无生产读者），只为兼容老状态文件。 */
   keys: string[];
-  /**
-   * 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。
-   * `keys` 里带着命中的原文片段，代码一改就变 —— 27 轮里 22 对相邻意见轮一个相同的 key 都没有，
-   * 所以「原地打转」的熔断从来没触发过（D476）。主题键在改了几个字之后仍能对上。
-   */
+  /** 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。同样新轮不再落盘。 */
   themes?: string[];
   tokens: number;
   ms: number;
@@ -436,59 +435,16 @@ export function signedOff(rounds: readonly AutoRound[]): boolean {
   return Boolean(a.sha) && a.sha === b.sha;
 }
 
-/** 熔断之一：同一个 `findingKey` 连续两轮还在（改了也没消掉 / 两家对着提）。 */
-export function repeatedKeys(rounds: readonly AutoRound[]): string[] {
-  const done = rounds.filter((r) => r.status === "findings");
-  if (done.length < 2) return [];
-  const prev = new Set(done[done.length - 2].keys);
-  return done[done.length - 1].keys.filter((k) => prev.has(k));
-}
-
-/** 主题键里的行号分桶：同一件事挪了几行仍算同一件。 */
-export const THEME_BUCKET = 10;
-
 /**
- * 一条意见的「主题」：**文件 + 类别 + 行号桶**。
+ * 熔断检查：返回原因码，没撞线就是空串。
  *
- * 与 `findingKey` 的区别是它不含命中的原文片段 —— 那一段一改，key 就变了，跨轮就对不上了
- * （#778 的 22 对相邻意见轮里，`findingKey` 的交集是 0）。主题键的用途只有一个：
- * 判「这轮说的还是上轮那件事」，以及给下一家模型看的历史（D476）。标记 / 合并仍用 `findingKey`。
+ * 只剩「轮数上限」一条（D530）：「同一处连续两轮还在」不再熔断 —— 主题键的 ±10 行容差会把
+ * 「上一轮修 A 时带出来的、紧挨着 A 的新问题」误判成同一件事（#898），停下来等人点「继续」
+ * 的代价比多跑一轮大得多。它现在只作为提示写进修复指令（`priorLines()`），真死循环由轮数上限兜底。
  */
-export function themeOf(f: Pick<ReviewFinding, "path" | "category" | "startLine">): string {
-  const line = Math.floor(Number(f.startLine) || 0);
-  // 行号 ≤ 0 是「定位不到行」（提示词允许），它跟 1–9 行不是同一处：单独一档，别混进 0 号桶。
-  const bucket = line > 0 ? Math.floor(line / THEME_BUCKET) : -1;
-  return `${String(f.path ?? "")}\0${String(f.category ?? "")}\0${bucket}`;
-}
-
-function themeHead(t: string): { head: string; n: number } {
-  const parts = String(t ?? "").split("\0");
-  const n = Number(parts.pop()) || 0;
-  return { head: parts.join("\0"), n };
-}
-
-/** 同一个文件、同一个类别、行号桶相差不超过一档（±10 行）就算「同一处」。 */
-function themeNear(set: ReadonlySet<string>, t: string): boolean {
-  const { head, n } = themeHead(t);
-  // 定位不到行的（n < 0）只跟同样定位不到的认「同一处」，不参与 ±1 桶的容差。
-  const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
-  return buckets.some((i) => set.has(`${head}\0${i}`));
-}
-
-/** 熔断之二：同一处（见 `themeOf`）连续两轮还在 —— 换了说法、挪了几行也算。 */
-export function repeatedThemes(rounds: readonly AutoRound[]): string[] {
-  const done = rounds.filter((r) => r.status === "findings");
-  if (done.length < 2) return [];
-  const prev = new Set(done[done.length - 2].themes ?? []);
-  return (done[done.length - 1].themes ?? []).filter((t) => themeNear(prev, t));
-}
-
-/** 熔断检查：返回原因码，没撞线就是空串。 */
 export function fuseReason(state: Pick<AutoState, "rounds" | "config">): { code: string; keys: string[] } | null {
   const counted = state.rounds.filter((r) => r.status !== "skipped");
   if (counted.length >= clampRounds(state.config.maxRounds)) return { code: "max-rounds", keys: [] };
-  const dup = [...repeatedKeys(state.rounds), ...repeatedThemes(state.rounds)];
-  if (dup.length) return { code: "repeat", keys: dup };
   return null;
 }
 
@@ -687,6 +643,8 @@ export function fixPrompt(o: {
   findings: readonly ReviewFinding[];
   config: AutoConfig;
   where: string;
+  /** 上一轮在同一处已经提过的那些（D530）：非空就多一段「上一轮提过」的事实说明，不改变怎么修。 */
+  prior?: { prevRound: number; repeats: readonly { cur: ReviewFinding; prev: ReviewFinding }[]; prevNote: string };
 }): string {
   const { round, findings, config, where } = o;
   const lines: string[] = [];
@@ -707,6 +665,7 @@ export function fixPrompt(o: {
     }
   }
   lines.push("");
+  if (o.prior) lines.push(...priorLines(o.prior), "");
   lines.push(
     "每条都先判断是否真的成立：不成立就说明理由、跳过；成立就修掉，并说明改了什么。不要为了对齐意见而改无关代码。",
   );
@@ -1753,10 +1712,9 @@ export class AutoRunner {
     for (const f of findings) round.severity[f.severity] = (round.severity[f.severity] ?? 0) + 1;
     const blocking = blockingFindings(findings);
     round.blocking = blocking.length;
-    // 熔断只记**阻塞**意见：非阻塞的不拦轮次、修复轮也不要求改（只修阻塞项），把「同一批 low
-    // 连续两轮还在」也算原地打转，就会反复暂停一个本来能签收的评审。
-    round.keys = blocking.map((f) => String(f.key ?? ""));
-    round.themes = blocking.map((f) => themeOf(f));
+    // 熔断只记**阻塞**意见：非阻塞的不拦轮次、修复轮也不要求改（只修阻塞项）。
+    // D530 之后 `keys` / `themes` 不再落盘：熔断只看轮数上限，「上一轮在同一处提过」由 `priorOf()`
+    // 从上一轮自己的 run 里重算。写盘只会让状态文件白涨、注释误导后来的人。
     // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
     // 两家并行时按「两家都没交代」算 —— 只要有一家认真评过那个文件，就不算没人看（D477）。
     round.notReported = this.coverOf(state, round);
@@ -1789,15 +1747,11 @@ export class AutoRunner {
     this.save(state);
     // 意见还没交给会话：继续时仍要回到「修这一轮」，不能直接开下一轮。
     if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
+    // D530：「同一处连续两轮还在」不再熔断（误判多于真打转，见 `reviewauto-repeat.ts`）；
+    // 撞线的意见照常交给会话修，只是提示词里多一段「上一轮提过」。这里只剩轮数上限。
     const fuse = fuseReason(state);
     if (fuse) {
-      this.pause(
-        state,
-        fuse.code,
-        fuse.code === "max-rounds"
-          ? `到了轮数上限（${clampRounds(state.config.maxRounds)} 轮）`
-          : `同一批意见连续两轮还在（${fuse.keys.length} 条）`,
-      );
+      this.pause(state, fuse.code, `到了轮数上限（${clampRounds(state.config.maxRounds)} 轮）`);
       return;
     }
     void this.injectFix(state, round, findings);
@@ -2001,13 +1955,44 @@ export class AutoRunner {
     return last;
   }
 
+  /**
+   * 上一轮里「这一轮又提在同一处」的意见 + 上一轮的处理记录（D530）：只用于提示，不拦流程。
+   *
+   * 「上一轮」= 轮次号紧挨着的那一轮（`n - 1`），**不看它的状态**：中间隔一轮 clean / skipped
+   * 时不能再往回捞一个 findings 轮当「上一轮」—— 那会把更早那轮的意见和 `fix.note` 当成本轮的
+   * 前情，agent 会把「新问题」误判成「没修好」。那一轮没有阻塞意见就返回 `null`。
+   */
+  private priorOf(
+    state: AutoState,
+    round: AutoRound,
+    findings: readonly ReviewFinding[],
+  ): { prevRound: number; repeats: { cur: ReviewFinding; prev: ReviewFinding }[]; prevNote: string } | null {
+    const prev = state.rounds.find((r) => r.n === round.n - 1);
+    if (!prev) return null;
+    // 上一轮的意见要从**上一轮的 run** 里重读：`findingsFor()` 把两家的同一处并成一条，
+    // 拿当前轮的意见去比就是拿自己比自己，提示里会列成本轮的原文。
+    const before = blockingFindings(this.findingsFor(state, prev));
+    // 当前轮的也按同一口径重取一次；盘上读不到（老记录 / run 已清理）就退回传进来的那批。
+    const now = blockingFindings(this.findingsFor(state, round));
+    const repeats = repeatPairs(now.length ? now : [...findings], before);
+    if (!repeats.length) return null;
+    const note = [prev.note, prev.fix?.note].filter(Boolean).join("；");
+    return { prevRound: prev.n, repeats, prevNote: note };
+  }
+
   private async injectFix(state: AutoState, round: AutoRound, findings: ReviewFinding[]): Promise<void> {
     const sess = this.host.session(state.session);
     if (!sess) {
       this.pause(state, "session-gone", "会话没在运行，没法把意见交给它");
       return;
     }
-    const text = fixPrompt({ round: round.n, findings, config: state.config, where: whereOf(state.config) });
+    const text = fixPrompt({
+      round: round.n,
+      findings,
+      config: state.config,
+      where: whereOf(state.config),
+      prior: this.priorOf(state, round, findings) ?? undefined,
+    });
     round.fix = {
       promptAt: nowIso(),
       shaBefore: round.sha || this.host.head(state.config.cwd) || "",

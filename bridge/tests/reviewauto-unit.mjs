@@ -43,8 +43,6 @@ const {
   parseVerdict,
   readAuto,
   redactGitError,
-  repeatedKeys,
-  repeatedThemes,
   themeOf,
   markerLine,
   scopeForRound,
@@ -55,6 +53,7 @@ const {
   writeAuto,
 } = await import("../src/reviewauto.ts");
 const { trimRuns, RUN_KEEP, AUTO_RUN_KEEP } = await import("../src/review.ts");
+const { priorLines, repeatPairs } = await import("../src/reviewauto-repeat.ts");
 
 let failures = 0;
 const check = (name, fn) => {
@@ -90,7 +89,8 @@ check("轮数上限：默认 10，最小 2，封顶 30", () => {
   assert.equal(clampRounds(500), 30);
 });
 
-const round = (n, status, sha, keys = [], themes = []) => ({
+// 只带生产还会写盘的那几项（D530 之后 `keys` / `themes` 不再落盘，测试里造它们只会让人以为熔断还在）。
+const round = (n, status, sha) => ({
   n,
   slot: n % 2 === 1 ? "A" : "B",
   model: "m",
@@ -101,10 +101,8 @@ const round = (n, status, sha, keys = [], themes = []) => ({
   finishedAt: "",
   status,
   sha,
-  findings: keys.length,
+  findings: 0,
   severity: {},
-  keys,
-  ...(themes.length ? { themes } : {}),
   tokens: 0,
   ms: 0,
   note: "",
@@ -112,7 +110,7 @@ const round = (n, status, sha, keys = [], themes = []) => ({
 });
 
 check("签收：末两轮都干净且是同一份 diff", () => {
-  assert.equal(signedOff([round(1, "findings", "s0", ["k"]), round(2, "clean", "s1"), round(3, "clean", "s1")]), true);
+  assert.equal(signedOff([round(1, "findings", "s0"), round(2, "clean", "s1"), round(3, "clean", "s1")]), true);
   assert.equal(signedOff([round(1, "clean", "s0"), round(2, "clean", "s0")]), true);
 });
 
@@ -161,24 +159,23 @@ check("签收：有文件没交代的干净轮不算", () => {
 check("熔断 · 轮数上限", () => {
   const state = {
     config: { maxRounds: 3 },
-    rounds: [round(1, "findings", "s0", ["a"]), round(2, "findings", "s1", ["b"])],
+    rounds: [round(1, "findings", "s0"), round(2, "findings", "s1")],
   };
   assert.equal(fuseReason(state), null);
   state.rounds.push(round(3, "clean", "s2"));
   assert.equal(fuseReason(state)?.code, "max-rounds");
 });
 
-check("熔断 · 同一个 key 连续两轮还在", () => {
+check("熔断 · 重复的意见不再停（只剩轮数上限）", () => {
   const state = {
     config: { maxRounds: 10 },
-    rounds: [round(1, "findings", "s0", ["a", "b"]), round(2, "findings", "s1", ["b", "c"])],
+    rounds: [round(1, "findings", "s0"), round(2, "findings", "s1")],
   };
-  assert.deepEqual(repeatedKeys(state.rounds), ["b"]);
-  assert.equal(fuseReason(state)?.code, "repeat");
+  assert.equal(fuseReason(state), null, "D530：重复不再停给人看，只剩轮数上限这一条");
 });
 
 check("熔断 · 跳过的那一轮不进计数", () => {
-  const state = { config: { maxRounds: 2 }, rounds: [round(1, "findings", "s0", ["a"]), round(2, "skipped", "s0")] };
+  const state = { config: { maxRounds: 2 }, rounds: [round(1, "findings", "s0"), round(2, "skipped", "s0")] };
   assert.equal(fuseReason(state), null);
 });
 
@@ -197,30 +194,29 @@ check("主题键：同一处换了说法、挪了几行，仍算同一件事", (
   const t = (path, line, category = "bug") => themeOf({ path, category, startLine: line });
   // 定位不到行（0）是另一档：不能借 ±1 桶的容差，把「没行号的意见」和「第 8 行」当成同一处。
   assert.notEqual(t("a.ts", 0), t("a.ts", 8), "行号 0 单独一档");
-  const noLine = {
-    config: { maxRounds: 10 },
-    rounds: [round(1, "findings", "s0", [], [t("a.ts", 0)]), round(2, "findings", "s1", [], [t("a.ts", 8)])],
-  };
-  assert.deepEqual(repeatedThemes(noLine.rounds), [], "定位不到行 ≠ 第 8 行，不该判成原地打转");
-  // 27 轮里 22 对相邻意见轮 findingKey 交集为 0：代码改了几个字，键就变了。
-  const state = {
-    config: { maxRounds: 10 },
-    rounds: [round(1, "findings", "s0", ["k1"], [t("a.ts", 40)]), round(2, "findings", "s1", ["k2"], [t("a.ts", 44)])],
-  };
-  assert.deepEqual(repeatedKeys(state.rounds), [], "字面键确实对不上");
-  assert.equal(repeatedThemes(state.rounds).length, 1, "主题键要对上（±10 行）");
-  assert.equal(fuseReason(state)?.code, "repeat");
-  // 隔得太远、或在别的文件里，不能误判成原地打转。
-  const far = {
-    config: { maxRounds: 10 },
-    rounds: [round(1, "findings", "s0", [], [t("a.ts", 10)]), round(2, "findings", "s1", [], [t("a.ts", 60)])],
-  };
-  assert.deepEqual(repeatedThemes(far.rounds), []);
-  const other = {
-    config: { maxRounds: 10 },
-    rounds: [round(1, "findings", "s0", [], [t("a.ts", 10)]), round(2, "findings", "s1", [], [t("b.ts", 10)])],
-  };
-  assert.deepEqual(repeatedThemes(other.rounds), []);
+  const f = (line, key) => ({ key, path: "a.ts", category: "bug", startLine: line, content: "" });
+  assert.equal(repeatPairs([f(8, "k8")], [f(0, "k0")]).length, 0, "定位不到行 ≠ 第 8 行");
+});
+
+// 提示（`repeatPairs`）的容差只有一处定义（`nearThemes`）。这里把边界钉死：相邻两档最远差 19 行
+// （10 / 29），再远一档（10 / 30）就不算同一处。
+check("同一处的容差只有一处定义：配对口径与提示词口径一致", () => {
+  const f = (line) => ({ key: `k${line}`, path: "a.ts", category: "bug", startLine: line, content: `c${line}` });
+  for (const [a, b, same] of [
+    [10, 29, true],
+    [10, 30, false],
+    [40, 44, true],
+    [0, 8, false],
+  ]) {
+    assert.equal(repeatPairs([f(b)], [f(a)]).length, same ? 1 : 0, `repeatPairs(${a}, ${b})`);
+  }
+});
+
+check("提示词里「同一处」的口径不能报小", () => {
+  const f = (line) => ({ key: `k${line}`, path: "a.ts", category: "bug", startLine: line, content: `c${line}` });
+  const [first] = priorLines({ prevRound: 1, repeats: repeatPairs([f(29)], [f(10)]), prevNote: "" });
+  assert.ok(first.includes("19 行"), `应说出真实上界（相邻两档最远 19 行）：${first}`);
+  assert.ok(!first.includes("相距十行以内"), `不能报小成「十行以内」：${first}`);
 });
 
 check("下一轮号取最大值 +1（跳过后不倒退）", () => {
@@ -1180,7 +1176,7 @@ await checkAsync("状态机：轮数上限熔断", async () => {
   assert.equal(st.reasonCode, "max-rounds");
 });
 
-await checkAsync("状态机：同一个 key 连续两轮还在 → 原地打转", async () => {
+await checkAsync("状态机：同一个 key 连续两轮还在 → 照常修，只是提示词多一段（D530）", async () => {
   const host = makeHost();
   const runner = mkRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
@@ -1190,8 +1186,73 @@ await checkAsync("状态机：同一个 key 连续两轮还在 → 原地打转"
   runner.tick();
   await flush();
   await reviewRound(runner, host, ["k1"]);
-  assert.equal(runner.get(S).status, "paused");
-  assert.equal(runner.get(S).reasonCode, "repeat");
+  const st = runner.get(S);
+  assert.equal(st.status, "running", "重复意见不停给人看");
+  assert.equal(st.wait, "fix", "照常把这一轮交给会话修");
+  const text = host.prompts[host.prompts.length - 1];
+  assert.match(text, /上一轮（第 1 轮）在同一处已经提过意见/, "提示词里带上一轮的事实");
+  assert.match(text, /f0\.ts:1 · bug — 问题/, "带上上一轮那条意见的位置与内容");
+  assert.match(text, /上一轮的处理：/, "带上上一轮怎么处理的");
+});
+
+await checkAsync("状态机：同一处重复 → 提示词里只陈述事实，不让 agent 跳过", async () => {
+  const host = makeHost();
+  const runner = mkRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRoundWith(runner, host, [{ key: "k1", path: "a.ts", startLine: 5664, content: "Esc 先关浮窗" }]);
+  host.state.head = "s1";
+  host.state.running = false;
+  runner.tick();
+  await flush();
+  // #898 的形状：上一轮修 A 带出紧挨着的新问题（相距 10 行），以前当场熔断。
+  await reviewRoundWith(runner, host, [{ key: "k2", path: "a.ts", startLine: 5654, content: "openPicker 没调 sync" }]);
+  const st = runner.get(S);
+  assert.equal(st.status, "running", "相距 10 行的新问题不该把评审停住");
+  const text = host.prompts[host.prompts.length - 1];
+  assert.match(text, /上一轮（第 1 轮）在同一处已经提过意见/);
+  assert.match(text, /Esc 先关浮窗/);
+  assert.match(text, /不要因为「上一轮提过」就跳过/);
+});
+
+await checkAsync("状态机：首轮没有上一轮 → 提示词不带「上一轮」段", async () => {
+  const host = makeHost();
+  const runner = mkRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  assert.doesNotMatch(host.prompts[host.prompts.length - 1], /上一轮（第/);
+});
+
+await checkAsync("状态机：上一轮干净时不能往回捞更早那轮当「上一轮」", async () => {
+  // 第二家起不来（会话里已经有两条在评）：这样是单家交替，「有意见 → 干净 → 又有意见」能走到第 3 轮
+  // 而不当场签收（双家时一轮干净就签收了，根本到不了第 3 轮）。
+  let busy = true;
+  const host = makeHost({
+    async start({ scope, model, history, twin }) {
+      if (twin && busy) throw Object.assign(new Error("会话里已经有两条在评"), { code: "busy" });
+      const runId = `run-${this.runs.length + 1}`;
+      this.runs.push({ runId, scope, model, history, twin: Boolean(twin) });
+      return { runId, repo: "/repo" };
+    },
+  });
+  const runner = mkRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  const same = { key: "k1", path: "a.ts", startLine: 5664, content: "Esc 先关浮窗" };
+  await reviewRoundWith(runner, host, [same]); // #1 有意见
+  host.state.head = "s1";
+  host.state.running = false;
+  host.state.last = '{"verdicts":[{"path":"a.ts","line":5664,"verdict":"fixed","why":"改了"}],"note":"修了"}';
+  runner.tick();
+  await flush();
+  busy = false;
+  await reviewRoundWith(runner, host, []); // #2 干净（单家 → 不签收，直接开第 3 轮）
+  assert.equal(runner.get(S).rounds[1].status, "clean", "第 2 轮跑完且干净");
+  assert.equal(runner.get(S).rounds.length, 3, "第 3 轮已经开起来了");
+  await reviewRoundWith(runner, host, [same]); // #3 同一处又出现
+  const st = runner.get(S);
+  assert.equal(st.wait, "fix", "照常交给会话修");
+  const text = host.prompts[host.prompts.length - 1];
+  assert.doesNotMatch(text, /上一轮（第/, "上一轮是第 2 轮（干净）→ 不带那一段");
+  assert.doesNotMatch(text, /上一轮的处理：修了/, "更早那轮的 fix.note 不能当成上一轮的处理");
 });
 
 await checkAsync("状态机：非阻塞意见连着两轮还在，不算原地打转", async () => {
