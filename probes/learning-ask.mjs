@@ -510,6 +510,8 @@ ok(
   /tree：\{"root"/.test(askPromptText) && /formula：\{"tex"/.test(askPromptText),
   "提要里写着结构化图的数据形状（不是只有一句话）",
 );
+// `text` 块是纯文本渲染的：模型写 `**` / `##` 会在页面上原样显示成一堆符号（#877 真跑撞到）。
+ok(/纯文本/.test(askPromptText) && /markdown/.test(askPromptText), "提要里说明了 md 是纯文本、不写 markdown 记号");
 ok(
   await until(async () => (await frame.locator(".lp-starter").count()) === 0, 4000, "起步问题收起来了"),
   "问出第一句之后起步问题就消失（它们只属于「还没有问答」的那一刻）",
