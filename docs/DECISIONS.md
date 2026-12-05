@@ -10700,3 +10700,24 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①`failureLines` 是关键词白名单，新工具（biome / esbuild 原样输出）可能漏，兜底是「最后 ≤12 行」；②`state.json` 仍是「最后一轮」的记录，壳起 worker 前若被外部同时改 `state.json` 会读到别人的（概率极低，未加锁）；③面板红框里 600 字上限，长 TS 报错会被 ` / ` 拼后截断（完整内容在日志尾与 `.scratch/hot-deploy/state.json`）；④`FAIL_WHY["build-failed"]`（「编译没过，日志尾部有 tsc / vite 的报错」）保留给老状态，新记录不再命中它；⑤「展开日志」那块仍是整份日志的最后 160 行，线上原因已经进红框，但日志区里 tsc 报错照样可能被 asset 清单挤走 —— 本次没动它。
 
 **验证**：`bridge/tests/hotdeploy-stash-unit.mjs` ③ 把假构建改成「先打 `error TS9999`、再刷 20 行 asset、exit 1」，改动前实测 `state.error` 只剩 chunk 行（复现用户截图）、加断言后红；改完绿。`hotdeploy-unit.mjs` 新增 `failureLines` / `readSince` / `failureReasonFromRun`（含陈旧记录退回退出码、**`本地改动恢复失败` 那行不被前 4 行截掉**）三组断言，并在 ⑬ 补一条「壳报失败时 run.error 原话透到面板」。`npm run typecheck`（含 size-budget）、`npm run lint`、`prettier --check .` 全绿。
+
+## D536 内网通 @ 人：打 `@` 弹候选层，插的是自报昵称（用户 2026-12-05「内网通现在@ 用户 手动输入@无法使用，一定使用下面的按钮……输入@后，弹出小dialog」）
+
+**问题**：@ 人只有一条入口 —— 输入框下方那颗 @ 按钮（`web/src/peer/main.ts` 的 `mentionMenu()`），手打 `@` 一个字都不会发生。更糟的是那条路径本身是坏的：菜单标签用 `nameOf()`（本机的备注名），插进正文的却是 `m.nickname || nameOf(...)`（自报昵称），接收端 `mentioned()`（`peer/src/thread-tail.ts`）只按自报昵称匹配。于是「列表上写着老王、敲出来是老王、对方收不到提醒」—— 用户照着界面上看到的字打，一个都到不了。备注名只存在本机，接收端永远不可能认它。
+
+**决定**：
+
+- **候选层不是 modal**：光标旁一块 264px 的浮层（`web/src/peer/mention-picker.ts`），顶部固定一行 `@所有人`，其余是群成员（28px 头像、备注名、自报昵称当副标题、在线点）。边打边筛，`↑↓` 选、`Enter` / `Tab` 确认、`Esc` 关；`isComposing` / `keyCode 229` 期间一个键都不抢（拼音候选框里的空格、回车属于输入法）；`Esc` 之后同一个 `@` 不再弹，删掉重打才弹；点外面、光标移出、删掉 `@` 都自动关。工具栏那颗 @ 按钮改成开同一层（锚点是按钮），`mentionMenu()` 与 `openMenu` 的那份菜单数据一起下线。
+- **插纯文本 `@自报昵称 `**：一次 `document.execCommand("insertText")` 把 `[token.start, token.end]` 整体替换掉筛选词。选它是因为它是唯一既进撤销栈、又触发 `input`（编辑器靠这个存草稿）的插法；富文本 span 会让 `mixed` 分支与 `mentioned()` 都变复杂，收益不值。后面已经有一个空格就不重复补。
+- **名字两个都记着**：`MentionUser { name, nick }` —— `name` 是这台机器上的叫法（`nameOf()`，备注名优先）只用于显示，`nick` 是自报昵称，插入与匹配只用它；两者不同时把昵称当副标题显示（「老王 / 王小明」），相同就不显示副标题。
+- **筛选走拼音**：`web/src/peer/pinyin.ts` + 生成的 `web/src/peer/pinyin-table.ts`（GB2312 一级字库 3740 字 / 403 个多音字，`tools/gen-pinyin-table.mjs` 从 `pinyin-pro` 生成，`pinyin-pro` 只是生成期依赖）。首字母、全拼、多音字的其它读音（一次换一个字，上限 24 个变体）都参与；`@所有人` 另有 `所有 / 全员 / all / everyone / suoyou / quanyuan` 几个别名。排序：前缀命中 → 在线 → 群成员原顺序。
+- **触发判据**：只看光标所在的那个文本节点、往前扫到空白/`@` 为止；`@` 前面若是 `[A-Za-z0-9_.-]` 不弹（`a@b.com`、`@decorator`）；1:1 会话不弹。光标锚在元素上（空框点一下、`execCommand` 插完）时先按「正文里的字符下标」换算回文本节点 —— 不这么做会静默不弹，正是用户报的那个形状。
+- **气泡上色只染两种**：`@所有人` 与 `@到我`，在渲染层（`web/src/peer/bubble-text.ts` 的 `paintMentions`）把命中的文本包成 `.at-hit`，边界按「`@名字` 后面不能再接汉字/字母/数字」判（`@张三丰` 不会把 `@张三` 染了）。不动消息内容、不动 `mentioned()`。
+- **手敲兜底**：`send()` 发之前扫 `@[\u4e00-\u9fa5]{2,20}`，对不上任何自报昵称就弹一句（不拦发送）；对上了某个**备注名**时直说「「老王」是备注名，对方自报昵称是「王小明」，这条不会提醒到」。
+- **键盘挂 document 捕获阶段**：候选层也可能由 @ 按钮打开，那时焦点在按钮上，键盘事件根本到不了输入框。
+
+**为什么**：用户要的是「打 @ 就能选人」，而 modal 会打断输入节奏 —— 光标旁的小列表跟输入框同一视线，打完筛选词回车即可。插自报昵称是唯一能让提醒真的到达对方的选择；显示备注名是因为那才是这个人在这台机器上的叫法。拼音是群里改名频率高时的必需项（「张伟」在列表里叫「小张」，用户先想到的是读音）。
+
+**代价 / 可改**：①**同名两人会一起被 @ 到** —— 纯文本匹配的固有代价，要精确得到人得在协议里加带 nodeId 的 mention 段（`mentioned()`、`thread-tail.ts`、历史回放都要动），本次明确不做。②拼音表是生成的，多音字顺序取 `pinyin-pro` 的，个别名字（「乐正」）两种读音都进变体，代价是极端情况下排序不完全符合直觉。③`@所有人` 的别名表写死在 `ALL_ALIASES`（`i18n-ignore` 包住，不是界面文案）。④候选层用 `--mac-glass-solid`（92% 不透明）而不是 `--mac-glass` + `backdrop-filter`：320px 高滚动层 + 圆角 + 模糊在 Chromium 会把面板右侧画成透底的虚影，`ui-style-unit` 的守卫本来就把 `-solid` 排除在「必须配模糊」之外。⑤面板坐标直接用视觉 px：内网通页面没有 `zoom`（与主界面 `#app` 的规矩不同），`range.getBoundingClientRect()` 可以直接用。
+
+**验证**：`web/tests/pinyin-unit.mjs`（6 组：首字母/全拼前缀、中间命中、大小写与汉字返回 0、多音字两种读音、表外字符不炸）。浏览器手测（隔离测试环境 `pi-web-client-test-dev`，两个 peer 建群）：22 项断言全过 —— 打 `@` 弹 9 行、第一行 `@所有人`、`zw` 筛到「小张」、`Enter` 插 `@张伟 `（自报昵称，不是备注名）、`xz` 命中 `xiaozhang`、`Esc` 后不重弹、`a@` 不弹、按钮开同一层并插到光标处、全拼 `chenqiang`、`suoyou` 只留 `@所有人`、气泡只染 `@所有人` / `@Cindy`；真实页面里建群 → 选人 → 发送 → 对方 history 收到 `请@同事2 atpk`、手敲 `@张三` 弹「这条「@张三」不会提醒到任何人」。`npm run typecheck` / `lint` / `prettier --check` / `size-budget` 全绿（`main.ts` 只留 `peopleOf` 与接线，5789 行没超）。
