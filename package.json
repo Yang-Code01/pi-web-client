@@ -108,7 +108,7 @@
     "test:theme": "node --experimental-strip-types --test web/tests/theme-unit.mjs",
     "test:ports": "node tools/port-guard.mjs",
     "test:defaults": "node --experimental-strip-types bridge/tests/settings-defaults.mjs",
-    "test:permission": "node bridge/tests/default-permission.mjs && node bridge/tests/gate-modes.mjs",
+    "test:permission": "node bridge/tests/default-permission.mjs && node bridge/tests/gate-modes.mjs && node bridge/tests/gate-window.mjs",
     "test:github": "node --experimental-strip-types bridge/tests/github-e2e.mjs && node --experimental-strip-types web/tests/github-unit.mjs && node --experimental-strip-types bridge/tests/github-issue.mjs && node --experimental-strip-types web/tests/github-issue-unit.mjs && npm run build:bridge && node bridge/tests/github-shim.mjs",
     "test:pending": "node --experimental-strip-types web/tests/pending-unit.mjs",
     "test:frames": "node --experimental-strip-types web/tests/frames-unit.mjs",

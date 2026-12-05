@@ -10067,6 +10067,13 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **已知缺口。** 群编辑只扇出到在线成员（与撤回同口径，离线成员一直看到旧文本）；文件卡改名只改显示字段（对端已落盘的文件名不动）；混合消息编辑不能增删附件、不能调顺序；旧版本在 JSONL 里但没有「修改记录」界面；记录包正文按纯文本编辑（没动正文时原样发回，改了就把富文本压成纯文本）。
 
+**补丁（2026-12-05，用户截图：编辑纯文本消息时输入框是空的、占位符还写着「发给 xxx」）。** 两个问题叠在一起：
+
+- **预填整段消失。** 纯文本消息走 `escapeHtml` 后是一颗文本节点，`RichEditor.setHtml()` 末尾的 `ensureBlock()` 只数 `body.children`（元素），把「只有文本节点」当成空内容、用 `<p><br></p>` 覆盖掉了 —— 富文本消息（`<p>…</p>`）反而正常。修法：`ensureBlock()` 里把已有子节点包进段落（`p.append(...childNodes)`），仍然只在真的什么都没有时补 `<br>`；`edit-ui.ts` 的纯文本目标改成按行转义后拼 `<p>…<br>…</p>`（顺手保住换行，`textToRich` 会 trim 掉缩进，不用）。回归：`web/tests/notes-editor-browser.mjs` 加了 `setHtml("纯文本")` 两条（先红后绿）。
+- **编辑提示仍是发送口径。** 占位符 / 按钮 / Enter 提示现在跟着编辑态换：`编辑这条消息` · `保存` · `Enter 保存，Shift+Enter 换行`，退出（取消 / 保存 / 换会话）恢复 `发给 {p1}` · `发送` · 原文提示。逻辑在独立模块 `web/src/peer/compose-hint.ts`（`main.ts` 在预算上只许变小），`edit-ui.ts` 在 start/cancel/save/reset 各钉一次；重画 `composeBox` 时也重新钉 —— 以前那里直接 `replaceChildren()` 清空 hintline，重画一次提示就永久消失。
+- **空输入框 82px、占位符自己占一行。** `.peer-rich` 里的 `<p>` 带着浏览器默认 13px 上下外边距，`::before` 占位符又是行内内容：一行字 + 一颗带边距的空段落 = 82px。现在 `.peer-rich p { margin: 0 0 4px }`（与气泡里同口径，末段清零）、占位符 `position: absolute` 压在光标那一行上（空态 44px）。
+- **探针自身两处假红**（这台机器装了 Playwright 后才第一次真跑）：①「菜单里有编辑」点的是对方那条消息，改成翻自己那条；④ 用 `keyboard.type` 敲 20 行「第 N 行」+ Enter，Enter 是发送，输入框当然不长高 —— 改用 Shift+Enter。现在 `probes/peer-message-edit.mjs` 全绿，并补了编辑提示切换 / 保存后恢复 / 取消还原草稿三组断言。
+
 ## D500 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）
 
 **决定**：复制行为从「只有消息头一颗 ⧉ 拷 markdown 原文」扩成三层，都在同一个 PR 里。
@@ -10602,7 +10609,6 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 全绿，含「重复的意见不再停（只剩轮数上限）」「同一处重复 → 提示词带上一轮原文 + 不让 agent 跳过」「首轮没有上一轮 → 不带那一段」「上一轮干净时不往回捞更早那轮」「状态机：#898 形状（相距 10 行的新问题）不停住」；`npm run typecheck`（含 i18n 两条新文案与体积棘轮）。
 
-
 ## D531 记录面板开着时，粘 / 拖进来的文件归面板，不落进主会话的待发图片
 
 **问题**：记录面板是 `.sheet-back`（不是 `.modal`），App 的页面级 paste / drop 只认 `.modal` 与「焦点在可编辑元素里」。用户在面板正文里写完、点了一下标题 / 工具栏 / 列表（正文失焦），再 Ctrl+V 粘截图：`target` 是 `body`，全局 handler 当成聊天区粘贴，图进了背后主会话的待发图片，眼前这条记录反而一张没加。
@@ -10614,6 +10620,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：以后新加会收文件的弹层，要在 `overlay-files.ts` 里排一层优先级，不写第二条全局判断。
 
 **验证**：`probes/notes-paste-focus.mjs`（隔离桥 + fake-pi + 真 Chromium）五段：失焦后粘 → 记录 +1 / 主会话徽标不出现；正文有焦点粘 → 只收一张（不重复）；拖到面板空白处 → 归记录；拖到 `＋图` → 只收一张；没有会话时拖进面板 → 照样 +1（dragover 必须放行，否则浏览器不派发 drop）。
+
 ## D532 原生 `confirm()` 换成项目自己的小框：Esc / Tab / Enter 归最上层那颗小框，用 `window` 捕获占住（用户 2026-12-05「热部署暂存提示 dialog 和本项目 dialog 不统一，现在是原生的」）
 
 **问题**：设置 → 工具 → 热部署，主检出有未提交的改动时那颗「暂存后热部署」弹的是浏览器原生 `confirm()` —— 白底、直角、系统字体，和项目里 `.choose` 那套（毛玻璃遮罩 + 实心 `--panel` + 12px + 窗口阴影）两样。项目里小框本来只有 `App.choose()` 一处就地拼 DOM，`file-editor` 还带着一份「保存 / 放弃 / 取消」。
@@ -10629,3 +10636,50 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①背景没有 `inert`（D232 那套）：只有一个焦点循环，鼠标仍可点背后；小框只活几秒，没做。②`window` 捕获意味着小框开着时任何额外交互键都不穿透 —— 这是模态的应有语义，但以后若有面板把快捷键挂在 window 捕获上，要记得它在小框下面。③`.choose-note` 只这一档，字号可改。④文字里带上了 `{files}`（前三个脏文件），与原生框的信息量对齐；后两个键是一整句，en / ja 各一条。
 
 **验证**：真 Chromium（Vite dev + `api.hotdeploy` 桩快照，两处 `probes/` 都没覆盖这条路径）：外观量数（12px / 窗口阴影 / 标题 14 / 说明 13 / 默认焦点主按钮）；单框 Esc→false、Enter→true、点取消→false、无主按钮时 Enter 落第一颗；热部署面板上压一颗：Esc 只关小框、面板还在、第二下才关面板（z 86 > 80，`elementFromPoint` 命中框内）；模态壳上压一颗：Tab 停在框内、Esc 只关小框、壳还在。`npm --prefix web run typecheck`（含 i18n 键校验与 ui-style / 图层 / 几何守卫）、eslint、prettier 全绿。
+
+
+## D533 自动评审核对推送的超时必须计入重试预算：8s × 3，预算跟着算，超时说成人话（#901）
+
+**问题**：PR #901 第 1 轮在 `completeFix` 收口时暂停成 `push-unreadable`：「读不到远端 fix/notes-paste-target（Command failed: git ls-remote --heads origin fix/notes-paste-target）：核对不了这一轮的提交推没推，本地是 4a551de」。可旁边会话的回执写着「提交 4a551de6 并已推送（直连被重置，走本机 7890 代理推成功）」，远端那一刻也确实已经是 `4a551de`。三个事实叠在一起看：
+
+- ① 那句 `Command failed: …` 是 Node 的 `execFile` 错误，不是 git 的：`stderr` 是空的，说明 `git ls-remote` 在 **20s 单次超时**里一个字节都没输出就被杀了（D474 定的 `timeout: 20_000`）。桥的 git 不带代理，直连 GitHub 在这台机器上本来就慢（复查时 `ls-remote` 2.9s），吊住时 git 不打印任何东西。
+- ② D474 的「重试三次」在超时那一路**一次都没发生**：`pushRetryBudgetMs = 15_000` 比单次超时 `20_000` 还小，第一次尝试超时后 `Date.now() - started + wait >= 15_000` 必然成立，`break` 直接收口。单测里的 `[0, 0]` 间隔 + 瞬时返回的假 host 永远进不了这个分支。
+- ③ 面板只剩 `Command failed: git ls-remote …`，看不出是超时还是没网 —— 人只能对着两句话互掐。
+
+**决定**：
+
+- **单次超时变成 runner 自己的刻度** `pushAttemptTimeoutMs = 8_000`，经 `AutoHost.remoteHead(cwd, branch, remote, timeoutMs)` 传给实现（`bridge/src/index.ts` 不再写死 20s）。8s 的来历：本机直连实测 1~3s，抖动留一倍余量；再长就会把重试窗口撑到分钟级。
+- **预算跟着超时算**：`pushRetryBudgetMs = 超时 × 次数 + 全部间隔 + 2s 余量`（默认 8×3 + 1.2 + 2.8 + 2 = 30s）。它是字段初值里的算式，不是写死的数字 —— 以后调大超时，预算自动跟上；「超时 ≥ 预算」这种组合在默认值里不可能再出现。
+- **跳过重试的判据改成「容得下一次完整尝试」**：`Date.now() - started + wait + pushAttemptTimeoutMs > pushRetryBudgetMs` 才 break。只比等待的话，上一次超时吃掉的 20s 根本不算进去，这就是 ② 的机制。
+- **超时说成人话**：`bridge/src/gitremote.ts` 新增 `remoteFailure(err, stderr, timeoutMs)`，`killed` 且 stderr 为空、又不是 maxBuffer 溢出时给「git ls-remote 8s 内没有输出，已超时终止」；其余仍退回 `redactGitError(stderr)` / Node 的 message。面板那句于是能分清「超时」「连不上」「远端没这条分支」。
+- `ls-remote` 的 spawn、两种话术搬进 `bridge/src/gitremote.ts`；`reviewauto.ts` 与 `index.ts` 都在体积棘轮上，这次只让它们变小（`index.ts` 顺便收紧 28 行）。
+
+**为什么不在桥里给 git 加代理。** 代理端口与「这台机器该不该走代理」是人的环境约定（7890 / 18791 轮换过好几次），写进桥等于把它钉死在一个会过期的数字上；D474 已经把「读不到」与「没推上去」分开，这里把「读不到」的窗口做够、话说清即可。真需要固定走代理，正路是仓库/环境自己的 `http.proxy`，桥照常量走同一套 git 配置。
+
+**代价 / 可改**：①真断网时暂停会比以前晚 ~30s 才出现（三次尝试走完），面板这段时间显示「核对中」；想更早收口就调小 `pushRetryMs` 或 `pushAttemptTimeoutMs`（预算是算出来的，会跟着缩）。②8s 对极慢的链路仍可能不够 —— 那种情况会给「超时终止」而不是「没网」，点「继续」只重核一次，不会重发修复指令（D474 已定）。③`remoteHead` 多了一个可选参数，测试里的假 host 忽略它即可，不传就退回 20s（只在直接调用时才走到）。
+
+**验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 新增三条 —— 「预算容得下每一次尝试」（把 `pushAttemptTimeoutMs` 改回 20s、预算改回 15s 时该条会红，实测 `预算 15000ms 容不下 3 次「刚好超时」的尝试（需 ≥ 64000ms）`）、「单次超时由 runner 给 host，不在调用方写死」、「超时杀掉的 ls-remote 说成人话（有 stderr 时仍以 git 原话为准、maxBuffer 溢出不算超时）」；`npm run typecheck`（含体积棘轮）与 `npx eslint` 全绿。
+
+## D534 审批闸门也扫命令引用的脚本：`Start-Process` 写进 `.ps1` 再执行同样挡下（#814 补丁）
+
+**问题**：2026-12-05 排查「命令行窗口被呼出」时实测出来的两件事：
+
+- ① 闸门只看 shell 命令**文本**。为了自测控制台记录器，把 `Start-Process powershell -File …` 写进一个 `.ps1`，再 `powershell -File x.ps1` 跑 —— 三道审批全过，窗口真的弹了三次。写进 `.cmd` 的 `start` 同理。
+- ② 真正频繁闪的是另一件事：MCP `browser-use` 起的 python 自己 `AllocConsole`，默认终端是 Windows Terminal，于是跑 bridge 的那个 WT 被拉到前台（`console-watch.jsonl` 里 `PseudoConsoleWindow | python.exe` 与 `fg WindowsTerminal.exe(12088)` 同一毫秒）。这件事不归闸门管，处置是把该 MCP 改成 `enabled: false`（`~/.pi/agent/mcp.json`，要时在会话里 `/mcp` 启用）。但它说明「窗口弹出来」只能靠**提前拦**。
+
+**决定**：
+
+- `bridge/ext/approval-gate.ts` 新增 `windowOpenerBlock()`：命令文本之外，再把命令**引用**的脚本按同一组 `WINDOW_PATTERNS` 扫一遍。认 `.ps1` / `.psm1` / `.cmd` / `.bat` / `.sh`，带引号与裸写法都认，相对路径按 `cwd` 解析；脚本里再引用的脚本跟着扫，深度 3、最多 8 个文件、单文件 256 KB。
+- **只扫「被执行」的引用**（`looksExecuted()`）：`-File` / `-f` / `/c` / `-c` / `call` / `source` / `powershell` / `pwsh` / `cmd` / `bash` / `sh` 之后，命令 / 行首，或 `&` / `;` / `|` / `(` 之后。这一条是误伤闸：没有它，`git log --grep wrap.ps1`、`ls *.ps1` 这类只是**提到**名字的命令，会因为旁边某个脚本里有开窗写法而被拦下（第一版实测就是这么红的）。**不按「以 `./` 开头」泛判**：`git diff -- ./tools/x.ps1` 也是 `./` 开头，那只是把文件交给 git 比；`& "./wrap.ps1"` 靠 `&` 那条判据照样算执行。
+- 脚本里的相对引用先按**引用者所在目录**找（`.\inner.ps1` 说的是「同一个目录下的」），找不到再退回 `cwd`：`scripts/outer.ps1` 里写 `.\inner.ps1` 不可能指仓库根那份。
+- `start` 那两条规则的行首允许缩进（`^[ \t]*`）：`.cmd` 里 `if … (` 换行后的 `  start notepad`、`.ps1` 里缩进写的 `start` 都是常见写法，按列 0 锰定会漏（复审时实测漏掉）。只放 `[ \t]` 不放 `\s`，`npm start` 那种行首是别的词的本来就不会命中。
+- `term_run` 自己也在 `SHELL_TOOLS` 里，它被挡时 reason 换成「term_run 里也别再开桌面窗口」—— 让它「改用 term_run」是自指。
+- 命中直接 `block`，不给审批卡（与 #814 同口径：人点了「允许」窗口照样弹），reason 带上 `文件:行号` 与那一行原文。
+- **读不到就跳过**（不存在 / 超 256 KB / 无权限）：那本来也执行不了，把 IO 错误当危险只会误伤。
+- 脚本里的**其它**危险规则（`rm -rf`、`npm install` 之类）不跟着扫：合法构建脚本里这些是常态，扫了只会逼大家关闸门。这条边界是故意的。
+
+**为什么不在 `write` / `edit` 时拦**：那等于禁掉一类文件（本仓库自己就有带开窗写法的 `.ps1`）。拦截点放在「真的要执行它」的那一刻，那里才有窗口可弹。
+
+**代价 / 可改**：①深度 3 / 8 个文件的上限意味着极端嵌套（脚本→脚本→脚本→脚本）能绕过去，要紧就把 `SCRIPT_SCAN` 调大，代价是每条 shell 命令多几次 stat。②`.vbs` / `.js` / `.mjs` 不在扫描范围（不靠 `Start-Process` 这种写法，另有判据），需要时加进 `SCRIPT_REF`。③带通配符的引用（`-File *.ps1`）按字面量解析，读不到就连过。④已知还能绕的三条（都不只属于脚本扫描，先记下）：`-EncodedCommand`（base64 包一层，命令文本里看不到任何写法）、`Copy-Item wrap.ps1 wrap.txt` 后 `-File wrap.txt`（扩展名白名单外）、POSIX 的 `. ./x.sh`（dot-source，`EXEC_PREFIX` 里没有它）。
+
+**验证**：`node bridge/tests/gate-window.mjs` 新增 13 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、**.cmd 里缩进的 `start`**、嵌套一层、**子目录脚本里的 `.\inner.ps1` 按同目录解析**、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、**`git diff -- ./wrap.ps1` 放行**、readonly 模式同样挡、**`term_run` 的 reason 不自指**），35/35 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；`gate-window.mjs` 也接进了 `npm run test:permission`（此前只跑 `default-permission` + `gate-modes`，这份测试只能手动跑）。eslint / prettier 干净。
