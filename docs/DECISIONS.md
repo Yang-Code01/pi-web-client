@@ -10700,3 +10700,19 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①`failureLines` 是关键词白名单，新工具（biome / esbuild 原样输出）可能漏，兜底是「最后 ≤12 行」；②`state.json` 仍是「最后一轮」的记录，壳起 worker 前若被外部同时改 `state.json` 会读到别人的（概率极低，未加锁）；③面板红框里 600 字上限，长 TS 报错会被 ` / ` 拼后截断（完整内容在日志尾与 `.scratch/hot-deploy/state.json`）；④`FAIL_WHY["build-failed"]`（「编译没过，日志尾部有 tsc / vite 的报错」）保留给老状态，新记录不再命中它；⑤「展开日志」那块仍是整份日志的最后 160 行，线上原因已经进红框，但日志区里 tsc 报错照样可能被 asset 清单挤走 —— 本次没动它。
 
 **验证**：`bridge/tests/hotdeploy-stash-unit.mjs` ③ 把假构建改成「先打 `error TS9999`、再刷 20 行 asset、exit 1」，改动前实测 `state.error` 只剩 chunk 行（复现用户截图）、加断言后红；改完绿。`hotdeploy-unit.mjs` 新增 `failureLines` / `readSince` / `failureReasonFromRun`（含陈旧记录退回退出码、**`本地改动恢复失败` 那行不被前 4 行截掉**）三组断言，并在 ⑬ 补一条「壳报失败时 run.error 原话透到面板」。`npm run typecheck`（含 size-budget）、`npm run lint`、`prettier --check .` 全绿。
+
+## D536 热部署不再写死任何代理端口：候选只剩「用户真的配过的东西」（用户 2026-12-05「写死的代理不具备所有用户都能用的情况，删除」）
+
+**问题。** 热部署的代理候选链尾部一直挂着一个写死的端口（`http://127.0.0.1:18791`，D272 留下的「历史默认端口」），`.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 也把 `BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791"` 当回退。这两处只对写代码那台机器成立：别的用户机器上 18791 多半没在听，而 `BILLION_CONTEXT_PROXY` 是模型网关的占位主机名（`http://billion-context.inline`），根本不是 HTTP 出口代理 —— 拿去连只是白等满 90s（`bridge/src/netroute.ts` 早已因此把它排除在候选外）。D376 已经加了 pi 设置与系统代理两段，写死的兜底就只是在「谁都没配」时多拖两段超时，换不来任何成功。
+
+**决定。**
+
+- `scripts/hotdeploy-git.mjs` 删掉 `DEFAULT_HOTDEPLOY_PROXY` 与 `proxyCandidates()` 尾部的 `push(...)`，同时不再读 `BILLION_CONTEXT_PROXY`。候选顺序保持**pi 设置 `httpProxy` → 系统代理 → 进程 env**，同一代理只留一次；谁都没配时返回空数组，worker 只走「直连 → SSH over 443」两条不依赖代理的路。
+- `.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 改成直连失败后动态 import 被更新检出的 `scripts/hotdeploy-git.mjs`、复用 `resolveProxyCandidates()` 逐个试；检出里没有这份脚本（很老的仓库）时按直连结果收尾。`mergeRepo()` 随之变 `async`，`main()` 里 `await`。
+- `bridge/src/netroute.ts` 的注释同步：两份候选链现在同构，不再记「hotdeploy 那边还留着」的差异。
+
+**为什么。** 代理端口是机器的事实，不是产品的事实；用户配过的地方只有三个（pi 设置、系统代理、env），其余都该由这台机器自己回答。留一个写死的兜底等于把「哪台机器上能用」编进代码，换台机器就是赌运气，还让「检查更新」在没配代理时多等一轮。
+
+**代价 / 可改。** ①完全没配代理且 GitHub 直连被墙、SSH 443 也不通的机器，热部署的 fetch 会更快地报失败（以前是「等 90s 后照样失败」）；修法是让用户配 pi 的 `httpProxy` 或系统代理。②`bridge/src/netroute.ts` 的 `discoverLocalProxies()`（现探本机监听端口）没有搬进 `scripts/hotdeploy-git.mjs`（scripts 不在 bridge 的 TS rootDir 里），所以热部署不会自动猜「本机哪个端口像代理」；要让热部署也用现探，得把那段逻辑做成两份共用的 .mjs。
+
+**验证。** `bridge/tests/hotdeploy-unit.mjs` ⑥ 改成断言「没配就是空数组」、`BILLION_CONTEXT_PROXY` 不进候选、顺序仍是 设置 → 系统 → env，并加源码守卫（`hotdeploy-git.mjs` 里不许再出现 `DEFAULT_HOTDEPLOY_PROXY` / `BILLION_CONTEXT_PROXY`）；⑩ 的路线记忆夹具换掉 18791。`node bridge/tests/hotdeploy-unit.mjs`、`node bridge/tests/netroute-unit.mjs` 全绿；`npm run lint` / `prettier --check` 干净。
