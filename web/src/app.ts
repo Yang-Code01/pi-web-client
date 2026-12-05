@@ -8707,7 +8707,9 @@ export class App {
     };
   }
 
-  /** 两三个选项的小弹窗，返回选中的 id（背景点击 / Esc 算 cancel）。 */
+  /**
+   * 两三个选项的小弹窗，返回选中的 id（Esc 算 cancel；点遮罩只轻弹、不关 —— D437）。
+   */
   private choose(
     title: string,
     buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[],

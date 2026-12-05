@@ -83,7 +83,7 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
   };
 
   const onKey = (ev: KeyboardEvent) => {
-    // 上面还压着一颗 alert 小框（`.choose-back`）：Tab / Esc 都归它，别把下面的窗关掉（Dxxx）。
+    // 上面还压着一颗 alert 形小框（`confirm.ts`）：Tab / Esc 都归它，别把下面的窗关掉（D532）。
     if (alertOnTop()) return;
     if (ev.key === "Tab") {
       // 只留**当下真能按**的：摘掉的不算，`hidden` 的也不算 —— 窄屏那只抓手是 hidden 的，

@@ -9,7 +9,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { markSurface, mountOverlay, retireOverlay } from "./modal.ts";
+import { escapeTopLayer, markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
 
 export interface ChooseButton {
   id: string;
@@ -41,6 +41,7 @@ export function askChoice(title: string, buttons: ChooseButton[], body?: string)
       if (settled) return;
       settled = true;
       window.removeEventListener("keydown", onWinKey, true);
+      untrap();
       retireOverlay(back);
       resolve(id);
     };
@@ -52,27 +53,39 @@ export function askChoice(title: string, buttons: ChooseButton[], body?: string)
       row.append(btn);
     }
     /**
-     * Esc / Enter 在 `window` 捕获阶段截住并停掉传播：底下的浮层（热部署面板 `hotdeploy.ts:163`、
-     * 模态窗外壳 `modalshell.ts:115`）各自也有捕获监听，注册得比这里早的会先抢走 Esc、把自己关掉。
-     * 原生 `confirm()` 阻塞 JS 时没人抢，换成自家小框之后就得自己占住最上层（2026-12-05 实测热部署
-     * 面板按 Esc 会连同面板一起消失）。没主按钮时 Enter 落到第一颗。
+     * Esc / Tab / Enter 在 `window` 捕获阶段截住并停掉传播（D531）：底下的浮层（热部署面板
+     * `hotdeploy.ts:163` 在 document 上、模态窗外壳 `modalshell.ts:115` 在 window 上）各自也有捕获
+     * 监听，注册得比这里早的会先抢走 Esc、把自己关掉。原生 `confirm()` 阻塞 JS 时没人抢，换成自家
+     * 小框之后就得自己占住最上层（2026-12-05 实测热部署面板按 Esc 会连同面板一起消失）。
+     * Esc 走 `escapeTopLayer()` 而不是直接 done：内网通 iframe 转发过来的 Esc 也走同一张弹层栈。
      */
     const onWinKey = (ev: KeyboardEvent): void => {
       if (ev.isComposing || settled) return;
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopPropagation();
-        done("cancel");
+        if (!escapeTopLayer(ev)) done("cancel");
+        return;
+      }
+      if (ev.key === "Tab") {
+        // alert 形的小框也把 Tab 关在自己里面：挂上 `aria-modal` 却说 Tab 能跑到背景去，读屏那边就是骗人。
+        ev.preventDefault();
+        ev.stopPropagation();
+        const live = btns.filter((btn) => btn.isConnected);
+        const at = live.indexOf(document.activeElement as HTMLButtonElement);
+        const next = at < 0 ? -1 : ev.shiftKey ? at - 1 : at + 1;
+        live[(next + live.length) % live.length]?.focus();
         return;
       }
       if (ev.key !== "Enter") return;
       // 焦点在框里的按钮上：交给按钮自己（原生按钮的 Enter 就是点击），别把「取消」按成「确定」。
-      if (ev.target instanceof Element && ev.target.closest(".choose-row")) return;
+      if (ev.target instanceof Node && row.contains(ev.target)) return;
       ev.preventDefault();
       ev.stopPropagation();
       const at = buttons.findIndex((b) => b.primary);
       done(buttons[at >= 0 ? at : 0].id);
     };
+    const untrap = pushEscLayer({ el: back, onEsc: () => done("cancel") });
     window.addEventListener("keydown", onWinKey, true);
 
     box.append(row);

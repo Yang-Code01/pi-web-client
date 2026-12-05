@@ -172,19 +172,21 @@ export function trapEscape(onEscape: () => void): () => void {
  * 子弹层上面。菜单与吐司不算：它们随手一关就没了，为了它们把更新日志压掉整场不划算
  * （`.update-bar` 是长期挂着的一条）。
  */
-/**
- * 最上面那颗 alert 形小框（`.choose-back`）—— 它自己吃 Esc / Enter，下面那些自带捕获监听的
- * 浮层要给它让路（Dxxx：热部署面板按 Esc 会先把自己关掉，原生 `confirm()` 阻塞 JS 时不会）。
- */
-export function alertOnTop(): HTMLElement | null {
-  const list = document.querySelectorAll<HTMLElement>(".choose-back");
-  return list.length ? list[list.length - 1] : null;
-}
-
 export function overlaysOpen(): boolean {
   return Boolean(
     document.querySelector('[data-mac-surface="window"], [data-mac-surface="dock"], [data-mac-surface="paper"]'),
   );
+}
+
+/**
+ * 最上面那颗 alert 形小框（`.choose-back`）—— 它自己吃 Esc / Tab / Enter，下面那些自带捕获监听的
+ * 浮层要给它让路（D532：热部署面板按 Esc 会先把自己关掉，原生 `confirm()` 阻塞 JS 时不会）。
+ *
+ * 判据同 `overlaysOpen()`：认材质标记，不另抄一份类名名单（#644）。
+ */
+export function alertOnTop(): HTMLElement | null {
+  const list = document.querySelectorAll<HTMLElement>('[data-mac-surface="window"][data-mac-enter="alert"]');
+  return list.length ? list[list.length - 1] : null;
 }
 
 /**

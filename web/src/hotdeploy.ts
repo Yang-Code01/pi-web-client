@@ -244,13 +244,17 @@ class HotdeployPanel {
     this.stashBtn = el("button", "btn ghost hot-stash", tr("暂存后热部署")) as HTMLButtonElement;
     this.stashBtn.hidden = true;
     this.stashBtn.onclick = async () => {
+      const files = (this.snap?.dirtyFiles ?? []).slice(0, 3).join(" · ");
       const ok = await askConfirm({
         title: tr("先暂存主检出的改动，再热部署？"),
         body:
           this.snap?.hosted && !this.snap.hostStale
-            ? tr("主检出有未提交的改动。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。")
+            ? tr("主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。", {
+                files,
+              })
             : tr(
-                "主检出有未提交的改动。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。部署会切断正在跑的会话。",
+                "主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。部署会切断正在跑的会话。",
+                { files },
               ),
         ok: tr("暂存后热部署"),
       });
