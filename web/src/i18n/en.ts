@@ -1717,7 +1717,9 @@ export const en: Dict = {
   "（没写路径）": "(no path given)",
   // ---- Learning 追问链（#868）：选中一段接着问、卡片、展开成整页、级联删
   追问: "Follow-up",
-  就这一段问一句: "Ask about this passage",
+  另开一条线: "A separate thread",
+  "在右边另开一条线，就这段问一句": "Start a separate thread on the right about this passage",
+  选中的这一段: "The selected passage",
   "想问这段什么？": "What would you like to ask about this?",
   追问这一段: "Ask about this passage",
   "这一段哪里不明白？": "What is unclear in this passage?",

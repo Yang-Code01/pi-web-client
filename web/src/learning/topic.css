@@ -422,27 +422,39 @@
 }
 
 /*
- * 选中一段之后冒出来的入口（#868）：一张小卡，不是一颗胶囊。
+ * 选中一段之后冒出来的入口（#868）：两颗小按钮，不再是一张卡。
  *
- * 形状按用户给的稿子：上面一行是「选中的那段」（短就原样、长就截断），下面一个输入框
- * 「想问这段什么？」，右下角「取消」。回车就带着这段选文开一张追问卡片并当场发出去。
+ * 问在右栏问（`side.ts`）：这里只负责「追问 / 标黄」两个动作。以前把输入框也摆在这儿，
+ * 它盖在正文上，用户截图里的「在主流程里夹杂」就是那样。
  * fixed 在选区最后一行下方（跟主站那颗「问一下」同一个摆法，D416）。
  */
 .lp-pick {
   position: fixed;
   z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  box-sizing: border-box;
-  width: 300px;
-  padding: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--panel);
   box-shadow: var(--mac-shadow-menu);
   color: var(--text);
   font: inherit;
+  font-size: 12px;
+}
+
+/* 右栏里那一张：同一组类名，但不是浮层 —— 沿栏宽竖着排。 */
+.lp-pick-form {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  box-shadow: none;
   font-size: 13px;
   transition: border-color var(--dur-1) var(--mac-ease);
 }
@@ -640,6 +652,83 @@
   position: relative;
 }
 
+/* 右栏（第三条线）：选文追问、目录里点链，都在这一栏里问与答。
+   它不进正文的滚动区 —— 主流程从头到尾不被插进任何东西。 */
+.tp-side {
+  display: flex;
+  flex: 0 0 320px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.tp-side[hidden] {
+  display: none;
+}
+
+.tp-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tp-side-cap {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-side-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 栏里的卡片不再自带一层框（它已经在栏里了，两层框看起来像套娃）。 */
+.tp-side .lp-card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* 链页也是三栏：左边正文、右边那条线。 */
+.tp-cols {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 14px;
+  min-height: 0;
+}
+
+.tp-cols > .tp-col {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 窄弹窗里右栏是盖在正文上的浮层：三栏在 360px 里挤不下。 */
+@container (max-width: 900px) {
+  .tp-side {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 4;
+    flex: none;
+    width: min(320px, 100%);
+    background: var(--panel);
+    box-shadow: var(--mac-shadow-menu);
+  }
+}
+
 /* 正文列：滚动区 + 底栏。只有这一个孩子吃宽度，底栏因此与问答区严格对齐。 */
 .tp-col {
   display: flex;
@@ -746,7 +835,8 @@
   display: none;
 }
 
-/* 地图：一条线一块，从左往右；整块盖在问答区上。 */
+/* 地图：一条线一块，按树摆、用线连 —— 整块盖在问答区上。
+   位置由 `map.ts` 量完写进行内样式：块是 absolute，横着看就是树的一层，竖着对齐它引用那一行。 */
 .tp-map {
   position: absolute;
   inset: 0;
@@ -764,31 +854,40 @@
 }
 
 .tp-map-board {
-  display: flex;
   flex: 1 1 auto;
-  gap: 10px;
-  align-items: flex-start;
   min-height: 0;
-  overflow-x: auto;
-  overflow-y: auto;
-  padding: 10px;
+  overflow: auto;
+}
+
+.tp-map-canvas {
+  position: relative;
 }
 
 .tp-map-block {
+  position: absolute;
   display: flex;
-  flex: 0 0 178px;
   flex-direction: column;
   gap: 4px;
+  width: 240px;
+  box-sizing: border-box;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel-2);
-  /* 层级用「往下错开」表示：链块比它挂的那一条低一点，像挂在它下面。 */
-  margin-top: calc(min(var(--depth, 0), 4) * 12px);
 }
 
-.tp-map-block[data-depth="0"] {
-  margin-top: 0;
+/* 连线：横的一截从父块右边出来，接不上时拐一截竖的。 */
+.tp-map-link {
+  position: absolute;
+  border-color: var(--line-strong);
+}
+
+.tp-map-link.h {
+  border-top: 1px solid;
+}
+
+.tp-map-link.v {
+  border-left: 1px solid;
 }
 
 .tp-map-head {

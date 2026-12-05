@@ -156,7 +156,7 @@ class TopicPage {
     this.tocBtn.onclick = () => this.toc.toggle();
     this.mapBtn.onclick = () => {
       if (this.map.opened) this.map.close();
-      else if (this.outline) this.map.open(this.outline, this.here());
+      else if (this.outline) this.map.open(this.outline, this.here(), this.title.textContent ?? "");
     };
     this.backChip.hidden = true;
     this.backChip.onclick = () => {
@@ -212,7 +212,8 @@ class TopicPage {
     // 底栏跟问答区放进同一个列里：它以前是 `.learning-root` 的孩子，会横跨整个弹窗（连目录
     // 那一栏也算进去），比正文宽出一整块。现在两者同宽，弹窗怎么拖都对齐。
     this.column.append(this.list, this.foot);
-    this.main.append(this.toc.node, this.map.node, this.column, this.backChip);
+    // 三欄：左目录 / 中主对话 / 右那条线（选文追问、目录里点链都在右欄）。
+    this.main.append(this.toc.node, this.map.node, this.column, this.body.pane.node, this.backChip);
     this.root.replaceChildren(head, this.status, this.main);
     // 滚动到哪一页就把目录上哪一行点亮（目录自己是不知道滚动位置的）。
     this.list.onscroll = () => this.syncCurrent();
@@ -375,11 +376,13 @@ class TopicPage {
     return this.list.querySelector<HTMLElement>(`[data-qa="${key}"]`);
   }
 
-  /** 跳到那一页 / 那条链：页是就地滚过去，链是换路由去它的整页。 */
+  /** 跳到那一页 / 那条链：页是就地滚过去，链是换到右欄（不再换路由；要整页点卡片上的「展开」）。 */
   private jumpTo(key: string, kind: JumpKind): void {
     this.toc.toggle(false);
     if (kind === "chain") {
-      this.host.openChain(key);
+      const chain = (this.detail?.chains ?? []).find((row) => row.id === key);
+      if (chain) this.body.pane.showChain(chain, this.detail?.qa ?? []);
+      else this.host.openChain(key);
       return;
     }
     const at = this.target(key);

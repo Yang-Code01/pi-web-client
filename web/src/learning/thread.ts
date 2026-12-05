@@ -12,15 +12,15 @@ import { fmtRelative, tr } from "../i18n/index.ts";
 import type { ChainRow, QaRow, TopicDetail } from "./api.ts";
 import type { Block } from "./stream.ts";
 import { locateIn, mergeRanges, type Span } from "./anchor.ts";
-import { blockAfter, paintMarks, paintRanges, plainTextOf, rangeOf } from "./anchors-dom.ts";
+import { paintMarks, paintRanges, plainTextOf, rangeOf } from "./anchors-dom.ts";
 import { paintAnswer } from "./answer.ts";
-import { chainCard, newChainId } from "./cards.ts";
 import { button, el } from "./dom.ts";
 import type { LearningModelRef } from "./frame.ts";
 import { markSpans, toneClass } from "./marks.ts";
-import { PickChip, type Pick, type PickWhere } from "./pick.ts";
+import { PickChip, type PickWhere } from "./pick.ts";
 import { openMarkMenu } from "./popover.ts";
 import { openSaved } from "./saved.ts";
+import { SidePane } from "./side.ts";
 
 export interface ThreadHost {
   ws: () => string;
@@ -49,14 +49,28 @@ export interface ThreadHost {
 export class ThreadBody {
   /** 滚动区（页面把它夹在头与底之间）。 */
   readonly node = el("div", "ln-thread");
+  /** 右栏：选文、目录里点一行链，都在这一栏里问与答（`side.ts`）。 */
+  readonly pane: SidePane;
   private readonly host: ThreadHost;
   private readonly chip: PickChip;
+  /** 上一次画进去的全部问答：点划线打开链时要从里头取那几轮。 */
+  private lastQa: QaRow[] = [];
 
   constructor(host: ThreadHost) {
     this.host = host;
+    this.pane = new SidePane({
+      ws: host.ws,
+      slug: host.slug,
+      writable: host.writable,
+      model: host.model,
+      draft: host.draft,
+      files: host.files,
+      onExpand: host.onExpand,
+      onChanged: host.onChanged,
+    });
     this.chip = new PickChip({
       scope: () => this.node,
-      onPick: (pick, question) => this.compose(pick, question),
+      onAsk: (pick) => this.pane.show(pick),
       onMark: (pick) => host.onMark(pick.qa, pick.where, { start: pick.start, end: pick.end, text: pick.text }),
     });
     this.chip.start();
@@ -64,12 +78,14 @@ export class ThreadBody {
 
   /** 画一页。`before` 是页面上文（底稿、开题），`after` 是下文（起步问题）。 */
   paint(detail: TopicDetail, before: HTMLElement[] = [], after: HTMLElement[] = []): void {
+    this.lastQa = detail.qa ?? [];
     const roots = new Map<string, HTMLElement>();
     const turns = threadQa(detail.qa, this.host.thread).map((row) => this.turnOf(row, roots));
-    const lost: HTMLElement[] = [];
-    const grouped = this.groupChains(threadChains(detail.chains, this.host.thread), roots, lost, detail.qa);
-    for (const [qaId, group] of grouped) this.paintAnchors(roots.get(qaId)!, group, detail.qa);
-    this.node.replaceChildren(...before, ...turns, ...lost, ...after);
+    // 右栏里开着的那条线：重取之后把新的轮数换上去（不然它一直停在「0 轮」）。
+    this.pane.refresh(detail.chains ?? [], this.lastQa);
+    const grouped = this.groupChains(threadChains(detail.chains, this.host.thread), roots);
+    for (const [qaId, group] of grouped) this.paintAnchors(roots.get(qaId)!, group);
+    this.node.replaceChildren(...before, ...turns, ...after);
   }
 
   /** 一格问答：问题、回答、标记、复述入口、时间。`roots` 收下它的回答容器（画点划线与卡片要用）。 */
@@ -110,22 +126,14 @@ export class ThreadBody {
   /**
    * 把链按「锚在哪条问答上」分组。
    *
-   * 无处可挂的卡片（锚点在一条已经不在这一页的问答上 / 原文改了找不回来）留到末尾：
-   * 链条目本身不能因为画不出下划线就消失。
+   * 锚点找不回来的那些不进分组：它们的卡片不再长在正文里（链是左边目录里的一行，
+   * 点开在右栏 / 自己那一页看），下划线画不出来就只是少一条虚线的位置依据。
    */
-  private groupChains(
-    chains: ChainRow[],
-    roots: Map<string, HTMLElement>,
-    lost: HTMLElement[],
-    qa: QaRow[],
-  ): Map<string, ChainRow[]> {
+  private groupChains(chains: ChainRow[], roots: Map<string, HTMLElement>): Map<string, ChainRow[]> {
     const grouped = new Map<string, ChainRow[]>();
     for (const chain of chains) {
       const qaId = chain.anchor?.qa;
-      if (!qaId || !roots.has(qaId)) {
-        lost.push(this.card(chain, qa));
-        continue;
-      }
+      if (!qaId || !roots.has(qaId)) continue;
       const group = grouped.get(qaId) ?? [];
       group.push(chain);
       grouped.set(qaId, group);
@@ -133,9 +141,10 @@ export class ThreadBody {
     return grouped;
   }
 
-  /** 收起来：选区胶囊的监听与胶囊本身都拆掉（换页 / 关窗）。 */
+  /** 收起来：选区胶囊的监听与右栏一起拆掉（换页 / 关窗）。 */
   dispose(): void {
     this.chip.stop();
+    this.pane.close();
   }
 
   // ------------------------------------------------------------ 锚点与卡片
@@ -156,14 +165,14 @@ export class ThreadBody {
     if (where === "answer") {
       actions.push({
         label: tr("用它追问"),
-        run: () => this.compose({ qa: qaId, where, root: node, start: span.start, end: span.end, text, rect }),
+        run: () => this.pane.show({ qa: qaId, where, root: node, start: span.start, end: span.end, text, rect }),
       });
     }
     openMarkMenu(rect, actions);
   }
 
-  /** 一条回答上的下划线 + 每张卡片插在它引用那一块的后面。 */
-  private paintAnchors(root: HTMLElement, group: ChainRow[], qa: QaRow[]): void {
+  /** 一条回答上的下划线：点它就在右栏打开那条链（正文里不再插卡片）。 */
+  private paintAnchors(root: HTMLElement, group: ChainRow[]): void {
     const plain = plainTextOf(root);
     const known = group.filter((chain) => chain.anchor);
     const spans = known
@@ -173,81 +182,10 @@ export class ThreadBody {
       })
       .filter((span): span is { id: string; start: number; end: number } => span !== null);
     const merged = mergeRanges(spans, plain.length);
-    paintRanges(root, merged, (id) => this.focusCard(id));
-
-    // 插卡片：同一块上挂多条链时按顺序往下摆，别让后插的那张挤到前面去。
-    let last: ChildNode | null = null;
-    for (const chain of group) {
-      const card = this.card(chain, qa);
-      const span = merged.find((item) => item.ids.includes(chain.id));
-      const block = span ? blockAfter(root, span) : null;
-      const at: ChildNode | null = last ?? block;
-      if (at) at.after(card);
-      else root.append(card);
-      last = card;
-    }
-  }
-
-  /**
-   * 一条链的卡片：先把这条链**已经问过的那几轮**摆进去（新链是空的）。
-   *
-   * `all` 要是**这一份详情里的全部问答**，不是这一页过滤后的那些 —— 链的问答不在这一页的线程里。
-   */
-  private card(chain: ChainRow, all: QaRow[], first = ""): HTMLElement {
-    const host = this.host;
-    return chainCard({
-      ws: host.ws,
-      slug: host.slug,
-      chainId: chain.id,
-      anchor: chain.anchor ?? { qa: "", start: 0, end: 0, text: "" },
-      qa: all.filter((row) => row.thread === chain.id),
-      writable: host.writable,
-      model: host.model,
-      draft: host.draft,
-      files: host.files,
-      onExpand: host.onExpand,
-      onChanged: host.onChanged,
-      onDeleted: () => host.onDeleted(chain.id),
-      first,
+    paintRanges(root, merged, (id) => {
+      const chain = known.find((item) => item.id === id);
+      if (chain) this.pane.showChain(chain, this.lastQa);
     });
-  }
-
-  /**
-   * 点划线的字：打开它那一张卡片并聚焦输入框。
-   *
-   * 「点一段字」与「点展开」是两件事：前者是「我要接着问这一段」，后者是「我要看完整那一页」。
-   */
-  private focusCard(chainId: string): void {
-    const card = this.node.querySelector<HTMLElement>(`[data-chain="${chainId}"]`);
-    if (!card) return;
-    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    card.classList.add("on");
-    window.setTimeout(() => card.classList.remove("on"), 900);
-    card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
-  }
-
-  /**
-   * 选中一段 + 在入口里打的那句 → 当场摆一张卡片，并把问题发出去（还没落盘：第一轮答完才是一条真的链）。
-   *
-   * `question` 为空是「用它追问」那条路：只摆空卡片、把光标放进去，问什么由用户在卡里打。
-   */
-  private compose(pick: Pick, question = ""): void {
-    const id = newChainId();
-    const chain: ChainRow = {
-      id,
-      at: Date.now(),
-      anchor: { qa: pick.qa, start: pick.start, end: pick.end, text: pick.text },
-      parent: null,
-      qaCount: 0,
-      lastQuestion: "",
-    };
-    const card = this.card(chain, [], question);
-    const span = { id: chain.id, start: pick.start, end: pick.end, ids: [chain.id] };
-    const block = blockAfter(pick.root, span);
-    if (block) block.after(card);
-    else pick.root.append(card);
-    card.scrollIntoView({ block: "nearest" });
-    if (!question) card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }
 }
 

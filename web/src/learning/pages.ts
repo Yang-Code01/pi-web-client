@@ -27,6 +27,8 @@ export interface ChainNode {
   depth: number;
   /** 它从哪段话长出来（目录里那行小字，也是「一眼看出出处」的那一句）。 */
   anchor: string;
+  /** 那段话所在的问答（地图连线要接在这一行的中线上）。 */
+  anchorQa: string;
   /** 这条线的每一行，按先后。 */
   rows: LineRow[];
   children: ChainNode[];
@@ -50,6 +52,12 @@ export interface MapBlock {
   title: string;
   /** 在地图上缩进几级（主干 0，第一层链 1，再往下加）。 */
   depth: number;
+  /** 它挂在哪一块下面（地图连线用）：主干的 id，或者父链的 id。没有就是根。 */
+  parent?: string;
+  /** 链从哪段话长出来（块头写它，行才是问题）。 */
+  anchor?: string;
+  /** 那段话所在的问答 id：连线接在父块那一行上。 */
+  anchorQa?: string;
   rows: LineRow[];
 }
 
@@ -105,6 +113,7 @@ function buildNodes(chains: ChainRow[], byThread: Map<string, QaRow[]>): Map<str
       at: chain.at,
       depth: 1,
       anchor: chain.anchor?.text ?? "",
+      anchorQa: chain.anchor?.qa ?? "",
       rows,
       children: [],
     });
@@ -151,17 +160,27 @@ function assignDepth(nodes: Map<string, ChainNode>, toc: TocPage[], orphans: Cha
   for (const node of nodes.values()) if (!placed.has(node.id)) place(node, 1);
 }
 
-/** 地图：主干一块，然后每条链一块（深度优先，父链在前）。 */
+/** 地图：主干一块，然后每条链一块（深度优先，父链在前；`parent` 是连线用的挂点）。 */
 function buildBlocks(mainRows: LineRow[], toc: TocPage[], orphans: ChainNode[]): MapBlock[] {
   const blocks: MapBlock[] = [];
   // 一页都没有就摆一块空板：地图上那一片空白只会让人以为坏了。
   if (mainRows.length) blocks.push({ key: "main", kind: "main", title: "", depth: 0, rows: mainRows });
-  const push = (node: ChainNode): void => {
-    blocks.push({ key: node.id, kind: "chain", title: node.q, depth: node.depth, rows: node.rows });
-    for (const child of node.children) push(child);
+  const push = (node: ChainNode, parent: string): void => {
+    blocks.push({
+      key: node.id,
+      kind: "chain",
+      title: node.q,
+      depth: node.depth,
+      parent,
+      anchor: node.anchor,
+      anchorQa: node.anchorQa,
+      rows: node.rows,
+    });
+    for (const child of node.children) push(child, node.id);
   };
-  for (const page of toc) for (const node of page.chains) push(node);
-  for (const node of orphans) push(node);
+  // 挂在某一页上的链：它的父块是主干那块（开题页没有问答，锚点落不上去）。
+  for (const page of toc) for (const node of page.chains) push(node, "main");
+  for (const node of orphans) push(node, "main");
   return blocks;
 }
 

@@ -111,7 +111,12 @@ class RetellPage {
     this.foot.append(this.input, this.send);
     this.foot.classList.add("rl-foot");
 
-    this.root.replaceChildren(head, this.asked, this.foot, this.note, this.body.node);
+    // 复述页也有那条右栏：选中一段想问，回答进右栏，不打断这段复述。
+    const col = el("div", "tp-col");
+    col.append(this.asked, this.note, this.body.node, this.foot);
+    const row = el("div", "tp-cols");
+    row.append(col, this.body.pane.node);
+    this.root.replaceChildren(head, row);
     void this.load();
     return () => {
       this.closed = true;

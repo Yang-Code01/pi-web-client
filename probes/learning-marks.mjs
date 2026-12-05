@@ -465,7 +465,7 @@ ok(
 const picked = await selectIn('[data-qa="m1"]', "就像查字典", "不用从头翻");
 ok(!!picked, `选中了一段（${picked?.text ?? ""}）`);
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "胶囊");
-ok((await frame.locator(".lp-pick-input").isVisible()) === true, "回答里两个动作都在（标黄 / 就这段问一句）");
+ok((await frame.locator(".lp-pick-btn").count()) === 2, "回答里两个动作都在（标黄 / 追问）");
 await frame.locator('.lp-pick-btn[data-act="mark"]').click();
 ok(
   await until(
@@ -514,9 +514,10 @@ ok(
   `两颗按钮（${actions.join(" / ")}）`,
 );
 await frame.locator(".lp-pop-item", { hasText: "用它追问" }).click();
-ok(await until(async () => (await frame.locator(".lp-card").count()) === 1, 4000, "卡片"), "「用它追问」开出了卡片");
-const quote = await frame.locator(".lp-card-quote").first().innerText();
-ok(quote.includes("跳过了大部分行"), `卡片引的就是标黄的那一段（${quote}）`);
+ok(await until(async () => await frame.locator(".tp-side").isVisible(), 4000, "右栏"), "「用它追问」在右边开了那一栏");
+const quote = await frame.locator(".tp-side .tp-side-cap").innerText();
+ok(quote.includes("跳过了大部分行"), `栏顶引的就是标黄的那一段（${quote}）`);
+await frame.locator(".tp-side .tp-side-close").click();
 
 // 取消那一处
 await frame.locator('[data-qa="m1"] .lp-mark', { hasText: "跳过了大部分行" }).click();

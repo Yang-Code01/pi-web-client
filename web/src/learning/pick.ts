@@ -5,8 +5,9 @@
  *
  * 1. **这里没有 `#app` 的 zoom**：Learning 是独立文档，量到的 `getBoundingClientRect()` 直接就是布局 px。
  * 2. **认范围的方式不同**：回答里看 `[data-qa]`、问题里看 `[data-q]` —— 标记与追问都要挂在**那一条问答**上。
- * 3. **两个动作**：标黄（回答与问题都行）、追问这段（只有回答行 —— 问题本身就是「要问的东西」，
- *    再拿它开一条链没有意义）。
+ * 3. **两个动作**：标黄（回答与问题都行）、追问（只有回答行 —— 问题本身就是「要问的东西」，
+ *    再拿它开一条链没有意义）。追问**不在这儿发生**：点一下就把这段交给右栏（`side.ts`），
+ *    输入框与回答都在那边，正文一个字也不让。
  *
  * 按下那颗胶囊时选区会被浏览器清掉，所以选文与偏移在 `mouseup` 那一刻就记下来。
  */
@@ -33,7 +34,7 @@ export interface PickOpts {
   /** 这一页的问答区；选区落在它外面就不弹。 */
   scope: () => HTMLElement | null;
   /** 回车了：把这段选文和刚打的这句交给页面去开一张卡片（会当场发出去）。 */
-  onPick: (pick: Pick, question: string) => void;
+  onAsk: (pick: Pick) => void;
   /** 点了「标黄」：把这段存成一处标记。 */
   onMark: (pick: Pick) => void;
 }
@@ -44,10 +45,8 @@ const GAP = 6;
 const EDGE = 8;
 
 export class PickChip {
-  private readonly node = document.createElement("div");
-  private readonly tag = el("span", "lp-pick-tag");
-  private readonly input = el("input", "lp-pick-input");
-  private readonly foot = el("div", "lp-pick-foot");
+  private readonly node = el("div", "lp-pick");
+  private readonly askBtn = button(tr("追问"), "lp-pick-btn");
   private readonly markBtn = button(tr("标黄"), "lp-pick-btn");
   private pick: Pick | null = null;
   private timer = 0;
@@ -56,46 +55,17 @@ export class PickChip {
 
   constructor(opts: PickOpts) {
     this.opts = opts;
-    this.node.className = "lp-pick";
     this.node.hidden = true;
-    this.node.setAttribute("role", "dialog");
-    this.node.setAttribute("aria-label", tr("就这一段问一句"));
+    this.node.setAttribute("role", "group");
+    this.node.setAttribute("aria-label", tr("选中的这一段"));
 
-    this.tag.title = "";
+    this.askBtn.dataset.act = "ask";
+    this.askBtn.title = tr("在右边另开一条线，就这段问一句");
+    this.askBtn.onclick = () => this.fire(this.opts.onAsk);
     this.markBtn.title = tr("用荧光笔标这一段（再点一次标记能取消）");
     this.markBtn.dataset.act = "mark";
-
-    this.input.type = "text";
-    this.input.placeholder = tr("想问这段什么？");
-    this.input.setAttribute("aria-label", tr("想问这段什么？"));
-    this.input.dataset.act = "ask-input";
-    this.input.autocomplete = "off";
-    this.input.onkeydown = (ev) => {
-      if (ev.key !== "Enter" || ev.isComposing) return;
-      ev.preventDefault();
-      this.ask();
-    };
-
-    const cancel = button(tr("取消"), "lp-pick-btn");
-    cancel.dataset.act = "cancel";
-    cancel.onclick = () => this.hide();
-    this.foot.append(cancel);
-
-    const head = el("div", "lp-pick-head");
-    head.append(this.tag, this.markBtn);
-    this.node.append(head, this.input, this.foot);
-  }
-
-  /** 回车：带着这段选文与刚打的这句去开卡片；空着回车只是把光标留在输入框里。 */
-  private ask(): void {
-    const pick = this.pick;
-    const question = this.input.value.trim();
-    if (!pick || !question) {
-      this.input.focus();
-      return;
-    }
-    this.hide();
-    this.opts.onPick(pick, question);
+    this.markBtn.onclick = () => this.fire(this.opts.onMark);
+    this.node.append(this.askBtn, this.markBtn);
   }
 
   start(): void {
@@ -117,7 +87,6 @@ export class PickChip {
     this.timer = 0;
     this.pick = null;
     this.node.hidden = true;
-    this.input.value = "";
   };
 
   /** 拆掉（换页 / 关窗）：监听与胶囊一起走，不留定时器。 */
@@ -157,8 +126,6 @@ export class PickChip {
   private readonly onSelectionChange = (): void => {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) return;
-    // 卡片自己拿到焦点（输入框一聚焦，文档里的选区就塌了）：这是我们在用那段文字，不是不要了。
-    if (this.node.contains(document.activeElement)) return;
     this.hide();
   };
 
@@ -200,15 +167,8 @@ export class PickChip {
       text,
       rect: last,
     };
-    // 上面那行是「选中的那段」（短就原样，长就截断；全文在 title 里）。
-    this.tag.textContent = brief(text);
-    this.tag.title = text.trim();
-    // 问题里只能标黄：输入框与底栏一起收起来（问了也只会再开一条问这条问题的链）。
-    const asking = found.where === "answer";
-    this.input.hidden = !asking;
-    this.foot.hidden = !asking;
-    this.input.value = "";
-    this.markBtn.onclick = () => this.fire(this.opts.onMark);
+    // 问题里只能标黄：追问那颗收起来（问了也只会再开一条问这条问题的链）。
+    this.askBtn.hidden = found.where !== "answer";
     this.node.hidden = false;
     const w = this.node.offsetWidth;
     const h = this.node.offsetHeight;
@@ -218,8 +178,6 @@ export class PickChip {
     if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, last.top - h - GAP);
     this.node.style.left = `${left}px`;
     this.node.style.top = `${top}px`;
-    // 摆好再聚焦：先聚焦量出来的卡片高度还是空的。
-    if (asking) this.input.focus({ preventScroll: true });
   }
 
   private fire(run: (pick: Pick) => void): void {
@@ -227,12 +185,6 @@ export class PickChip {
     this.hide();
     if (pick) run(pick);
   }
-}
-
-/** 选中的那段压成一行小标签：空白折起来，超过 14 个字截断。 */
-function brief(text: string): string {
-  const flat = text.replace(/s+/g, " ").trim();
-  return flat.length > 14 ? `${flat.slice(0, 14)}…` : flat;
 }
 
 /** 选区跨着的那条问答（落在回答里看 `[data-qa]`，落在问题里看 `[data-q]`）。 */

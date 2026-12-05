@@ -524,7 +524,8 @@ ok(!!picked, `复述页的正文也能选中（${picked?.text ?? ""}）`);
 if (picked) {
   await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "胶囊");
   ok((await frame.locator('.lp-pick-btn[data-act="mark"]').isVisible()) === true, "复述页里也能标黄");
-  ok((await frame.locator(".lp-pick-input").isVisible()) === true, "复述页里也能追问");
+  // 追问那颗也在（点它会开右栏；这里先点标黄，胶囊点一下就收起）。
+  ok((await frame.locator('.lp-pick-btn[data-act="ask"]').isVisible()) === true, "复述页里也能追问");
   await frame.locator('.lp-pick-btn[data-act="mark"]').click();
   ok(
     await until(async () => state.posts.some((item) => item.body.marks?.length), 5000, "标黄落盘"),

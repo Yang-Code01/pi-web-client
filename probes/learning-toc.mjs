@@ -400,9 +400,15 @@ ok(
   blocks.map((block) => block.kind).join(",") === ["opening", "main", ...Array(12).fill("chain")].join(","),
   "从左往右是：底稿、主干、然后是各条链",
 );
+// 树：同一层在同一列，子块比父块靠右（不再是一长条横排）。
+const columnOf = (block) => Math.round(block.left);
 ok(
-  blocks.every((block, i) => i === 0 || block.left > blocks[i - 1].left),
-  "块的横坐标严格递增（从左往右长）",
+  columnOf(blocks[0]) === columnOf(blocks[1]) && columnOf(blocks[2]) > columnOf(blocks[1]),
+  `块按层级往右长（底稿与主干 ${columnOf(blocks[0])}，第一层链 ${columnOf(blocks[2])}）`,
+);
+ok(
+  blocks.filter((block) => block.depth === 1).every((block) => columnOf(block) === columnOf(blocks[2])),
+  "同一层的块站在同一列（上下排开，不是横着排）",
 );
 ok(blocks[2].rows.length === 2, `链那一块里是它自己的两轮问答（${blocks[2].rows.join(" / ")}）`);
 ok(blocks[1].rows.length === 24, `主干一块里 24 行（${blocks[1].rows.length}）`);
@@ -422,7 +428,8 @@ const scrolls = await inner.evaluate(() => {
   };
 });
 ok(scrolls.tocScroll > 20, `页多了目录自己滚（多出 ${Math.round(scrolls.tocScroll)}px）`);
-ok(scrolls.boardScroll > 20, `链多了地图横着滚（多出 ${Math.round(scrolls.boardScroll)}px）`);
+ok(scrolls.boardScroll <= 0, `链多了地图不用横着滚（多出 ${Math.round(scrolls.boardScroll)}px）`);
+ok(scrolls.tocScroll > 20, "链多了地图往下长，目录自己滚");
 ok(scrolls.docOverflow <= 0, `两边都在自己格里滚，弹窗没有横向溢出（${scrolls.docOverflow}px）`);
 
 // ---------------------------------------------------------------- 点一行跳过去，再回到原处

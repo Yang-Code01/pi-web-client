@@ -76,7 +76,12 @@ class ChainPage {
     head.append(acts);
 
     this.note.hidden = true;
-    this.root.replaceChildren(head, this.quote, this.note, this.body.node);
+    // 三栏：左边这条链的正文、右边新长出来的那条线（与学习页同形，`ThreadBody` 里那份 `SidePane`）。
+    const col = el("div", "tp-col");
+    col.append(this.quote, this.note, this.body.node);
+    const row = el("div", "tp-cols");
+    row.append(col, this.body.pane.node);
+    this.root.replaceChildren(head, row);
     void this.load();
     return () => {
       this.closed = true;

@@ -454,21 +454,24 @@ ok(
 const pickedText = String(picked?.text ?? "");
 ok(pickedText.includes("大部分行") && pickedText.includes("不用从头翻"), `选中的是跨段落那一整段（${pickedText}）`);
 
-// 在入口里打一句回车：先看「点击不丢选区」——mousedown 被拦下，选中的还是那段文字。
-await frame.locator(".lp-pick-input").fill("为什么说「跳过」？");
-await frame.locator(".lp-pick-input").press("Enter");
+// 点「追问」：右栏在右边开出来，输入框在栏里（正文一个字都不插）。
+await frame.locator('.lp-pick [data-act="ask"]').click();
+ok(await until(async () => await frame.locator(".tp-side").isVisible(), 3000, "右栏"), "点追问在右边开了这一栏");
+await frame.locator(".tp-side .lp-pick-input").fill("为什么说「跳过」？");
+await frame.locator(".tp-side .lp-pick-input").press("Enter");
 ok(
-  await until(async () => (await frame.locator(".lp-card").count()) === 1, 3000, "卡片冒出来"),
-  "回车当场在旁边摆出一张卡片",
+  await until(async () => (await frame.locator(".tp-side .lp-card").count()) === 1, 4000, "卡片冒出来"),
+  "回车之后右栏里长出那条线",
 );
-const quote = await frame.locator(".lp-card-quote").first().innerText();
-ok(pickedText.startsWith("大部分行") && quote.length > 4, `卡片顶上引的是选中的那段（${quote}）`);
+ok((await frame.locator(".tp-list .lp-card").count()) === 0, "正文里没有插进任何卡片");
+const quote = await frame.locator(".tp-side .lp-card-quote").first().innerText();
+ok(pickedText.startsWith("大部分行") && quote.length > 4, `栏顶引的是选中的那段（${quote}）`);
 ok((await frame.locator(".lp-pick").isVisible()) === false, "点完之后入口自己收起来");
 
 // ---------------------------------------------------------------- 卡片里问：短回答 + 对齐那段
 
 ok(
-  await until(async () => (await frame.locator(".lp-card .lp-text").count()) >= 1, 5000, "卡片里的回答"),
+  await until(async () => (await frame.locator(".tp-side .lp-card .lp-text").count()) >= 1, 5000, "卡片里的回答"),
   "卡片里长出了回答",
 );
 const chainAsk = state.asks.find((body) => (body.thread ?? "main") !== "main") ?? {};
@@ -480,30 +483,19 @@ ok(
 );
 ok(String(chainAsk.anchor?.text ?? "").includes("大部分行"), "锚点里存了选中的原文");
 ok(/最多两句/.test(String(chainAsk.prompt ?? "")), "卡片里的提示词要求「最多两句」（比整页短是提示词争来的）");
-const cardText = await frame.locator(".lp-card .lp-text").first().innerText();
+const cardText = await frame.locator(".tp-side .lp-card .lp-text").first().innerText();
 ok(cardText.length < 40, `卡片里的回答短（${cardText.length} 字）`);
 
-// 对齐：卡片紧挨着「它引用的那一块」后面。
-const aligned = await inner.evaluate((needle) => {
-  const card = document.querySelector(".lp-card");
-  const root = document.querySelector('[data-qa="qa-1"]');
-  if (!card || !root) return null;
-  const blocks = Array.from(root.children).filter((node) => !node.hasAttribute("data-nosel"));
-  const block = blocks.find((node) => node.textContent.includes(needle));
-  if (!block) return null;
-  const box = block.getBoundingClientRect();
-  const at = card.getBoundingClientRect();
-  return { blockTop: box.top, blockBottom: box.bottom, cardTop: at.top, cardInside: root.contains(card) };
-}, "不用从头翻");
-ok(aligned?.cardInside === true, "卡片长在那条回答里面（跟着那一段走，不是浮层）");
-ok(
-  !!aligned && aligned.cardTop >= aligned.blockTop - 2 && aligned.cardTop <= aligned.blockBottom + 60,
-  `卡片对齐它引用的那一段（块 ${Math.round(aligned?.blockTop ?? 0)}..${Math.round(aligned?.blockBottom ?? 0)}，卡片 ${Math.round(aligned?.cardTop ?? 0)}）`,
-);
+// 另开一条线：卡片只在右栏里，不在正文的那条回答里（用户要的就是这个）。
+const outside = await inner.evaluate(() => ({
+  inPane: Boolean(document.querySelector(".tp-side .lp-card")),
+  inThread: Boolean(document.querySelector(".tp-list .lp-card")),
+}));
+ok(outside.inPane && !outside.inThread, `卡片只在右栏（右栏=${outside.inPane}，正文=${outside.inThread}）`);
 
 // 答完之后页面重取一次：这条链从磁盘那边回来，卡片上多了「问过 1 轮」。
 ok(
-  await until(async () => (await frame.locator(".lp-card-meta").count()) === 1, 5000, "卡片重取之后带上轮数"),
+  await until(async () => (await frame.locator(".tp-side .lp-card-meta").count()) === 1, 5000, "卡片重取之后带上轮数"),
   "答完重取：卡片上写着问过几轮",
 );
 ok(
@@ -523,7 +515,7 @@ ok(focused.includes("lp-card-input"), `点点划线打开卡片并聚焦输入�
 
 // ---------------------------------------------------------------- 展开成一整页
 
-await frame.locator(".lp-card .lp-card-btn", { hasText: "展开" }).first().click();
+await frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "展开" }).first().click();
 const chainId = String(chainAsk.thread ?? "");
 ok(
   await until(async () => (await inner.evaluate(() => location.hash.includes("/c/"))) === true, 4000, "去整页"),
@@ -544,8 +536,9 @@ ok(/只扫那一小段/.test(fullText), `整页里的回答是完整那条（${f
 const nested = await selectText(chainQaId, "只扫那一小段", "只扫那一小段");
 ok(!!nested, "整页里也能选中一段");
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "整页里的追问入口");
-await frame.locator(".lp-pick-input").fill("那一段有多大？");
-await frame.locator(".lp-pick-input").press("Enter");
+await frame.locator('.lp-pick [data-act="ask"]').click();
+await frame.locator(".tp-side .lp-pick-input").fill("那一段有多大？");
+await frame.locator(".tp-side .lp-pick-input").press("Enter");
 ok(
   await until(
     async () => state.asks.filter((body) => (body.thread ?? "main") !== "main").length >= 2,
@@ -566,12 +559,12 @@ await inner.evaluate(() => {
   location.hash = "#/t/db-index";
 });
 await until(async () => (await frame.locator(".lp-anchor").count()) >= 1, 5000, "回学习页");
-ok((await frame.locator(".lp-card").count()) === 1, "主干页上只挂一张卡片（第二层属于链页）");
-await inner.evaluate((id) => {
-  location.hash = `#/t/db-index/c/${id}`;
-}, chainId);
-await until(async () => (await frame.locator(".lp-card-meta").count()) >= 1, 5000, "链页上的第二层卡片");
-ok((await frame.locator(".lp-card").count()) === 1, "链页上挂着第二层那条链的卡片（一层层挂下去）");
+ok((await frame.locator(".tp-side .lp-card").count()) === 0, "回主干页时右栏是收着的（卡片不内嵌在正文里）");
+await frame.locator(`.toc-chain[data-key="${chainId}"]`).click();
+ok(
+  await until(async () => (await frame.locator(".tp-side .lp-card-meta").count()) >= 1, 5000, "右栏里的那条线"),
+  "从目录点一条链，右栏里打开它",
+);
 
 // ---------------------------------------------------------------- 两下删除 + 级联 + 恢复
 
@@ -579,29 +572,35 @@ ok((await frame.locator(".lp-card").count()) === 1, "链页上挂着第二层那
 await inner.evaluate(() => {
   location.hash = "#/t/db-index";
 });
-await until(async () => (await frame.locator(".lp-card").count()) === 1, 5000, "回主干页");
-const delBtn = frame.locator(".lp-card .lp-card-btn", { hasText: "删除" }).first();
+await until(async () => (await frame.locator(".lp-anchor").count()) >= 1, 5000, "回主干页");
+await frame.locator(`.toc-chain[data-key="${chainId}"]`).click();
+await until(async () => (await frame.locator(".tp-side .lp-card").count()) === 1, 5000, "右栏里的卡片");
+const delBtn = frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "删除" }).first();
 await delBtn.click();
 ok(state.deletes.length === 0, "第一下不发请求（删不掉才点得回来）");
 ok(
-  (await frame.locator(".lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 1,
+  (await frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 1,
   "第一下之后按钮问「真的删掉」",
 );
-await frame.locator(".lp-card .lp-card-btn", { hasText: "取消" }).click();
+await frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "取消" }).click();
 ok(
-  (await frame.locator(".lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 0 && state.deletes.length === 0,
+  (await frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 0 &&
+    state.deletes.length === 0,
   "点取消就回到原样（第二下之前什么都没发生）",
 );
 
-await frame.locator(".lp-card .lp-card-btn", { hasText: "删除" }).first().click();
-await frame.locator(".lp-card .lp-card-btn", { hasText: "真的删掉" }).click();
+await frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "删除" }).first().click();
+await frame.locator(".tp-side .lp-card .lp-card-btn", { hasText: "真的删掉" }).click();
 ok(await until(async () => state.deletes.length === 1, 4000, "DELETE 发出去"), "第二下才真删");
 ok(state.deletes[0] === chainId, "删的是那条链");
 ok(
   state.deleted[0]?.chains.length === 2,
   `挂在它下面的链一起进回收处（${String(state.deleted[0]?.chains.join(" + "))}）`,
 );
-ok(await until(async () => (await frame.locator(".lp-card").count()) === 0, 4000, "卡片消失"), "两条链都不在页面上");
+ok(
+  await until(async () => (await frame.locator(".tp-side .lp-card").count()) === 0, 4000, "右栏收起来"),
+  "两条链都不在页面上（删完右栏自己收起）",
+);
 ok((await frame.locator(".lp-anchor").count()) === 0, "点划线也一起没了");
 
 // 回收处：这一页的抽屉，能看到刚删的那条（两条合成一条），点恢复就一起回来。
@@ -616,9 +615,10 @@ await frame.locator(".ln-restore").first().click();
 ok(await until(async () => state.restores.length === 1, 4000, "恢复"), "点恢复真的发了请求");
 ok(await until(async () => (await frame.locator(".ln-row").count()) === 0, 4000, "回收处空了"), "恢复之后回收处空了");
 await frame.locator(".ln-head .ln-btn", { hasText: "回到这一页" }).click();
+await frame.locator(`.toc-chain[data-key="${chainId}"]`).click();
 ok(
-  await until(async () => (await frame.locator(".lp-card").count()) === 1, 5000, "恢复回来的卡片"),
-  "恢复之后卡片回到那一页（两条一起回来）",
+  await until(async () => (await frame.locator(".tp-side .lp-card").count()) === 1, 5000, "恢复回来的卡片"),
+  "恢复之后从目录还能把这条线打开（两条一起回来）",
 );
 ok((await frame.locator(".lp-anchor").count()) >= 1, "点划线也跟着回来了");
 
@@ -641,8 +641,8 @@ ok(
   "删完回到上一层那一页（不是停在「不在了」）",
 );
 ok(
-  await until(async () => (await frame.locator(".lp-card").count()) === 0, 4000, "上一层没有卡片了"),
-  "第二层删掉之后，上一层那页上不再挂它",
+  await until(async () => (await frame.locator(".tp-side .lp-card").count()) === 0, 4000, "右栏是收着的"),
+  "第二层删掉之后，上一层那页上没有它的卡片了",
 );
 
 // ---------------------------------------------------------------- 收尾
