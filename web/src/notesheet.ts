@@ -1793,15 +1793,13 @@ export class NotesSheet {
     this.paintEditor();
   }
 
-  /**
-   * 面板开着、焦点却不在正文里时粘 / 拖进来的文件（点过工具栏、列表或面板空白处之后最常见）。
-   * 编辑器与「＋图」自己收得到的那条路已经 preventDefault，不会走到这里。
-   */
+  /** 面板开着、焦点不在正文里时粘 / 拖进来的文件（看工具栏、列表、空白处之后最常见）；「＋图」自己收过的不重收。 */
   attachFiles(files: File[]): void {
+    if (this.view === "failures") return this.failPanel.note(tr("AI 出错记录只是看：图片不往这里收"));
     const note = this.editing?.note;
-    if (this.view === "failures") return this.say(tr("AI 出错记录只是看：图片不往这里收"), true);
-    if (note?.deletedAt || note?.archivedAt) return this.say(tr("归档 / 垃圾箱里的记录只读，先复原再贴图"), true);
-    if (note) void this.addFiles(files);
+    if (!note) return this.say(tr("先选一条记录再贴图"), true);
+    if (note.deletedAt || note.archivedAt) return this.say(tr("归档 / 垃圾箱里的记录只读，先复原再贴图"), true);
+    void this.addFiles(files);
   }
 
   private async addFiles(files: File[]): Promise<void> {

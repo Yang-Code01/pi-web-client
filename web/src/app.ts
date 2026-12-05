@@ -2461,9 +2461,10 @@ export class App {
     this.shortcuts.installShortcuts();
     // 粘贴截图：桌面端 Ctrl+V / ⌘V 无论焦点在输入框还是页面上都落到待发图片里。
     window.addEventListener("paste", (ev) => this.onPaste(ev));
-    // Drop files anywhere on the chat while a session is open.
+    // 拖文件放行：会话、随手问、记录面板任一开着（记录面板不要求有会话）。
     window.addEventListener("dragover", (ev) => {
-      if ((this.currentId || this.scratch.isOpen) && ev.dataTransfer?.types.includes("Files")) ev.preventDefault();
+      const take = this.currentId || this.scratch.isOpen || this.notesSheet;
+      if (take && ev.dataTransfer?.types.includes("Files")) ev.preventDefault();
     });
     window.addEventListener("drop", (ev) => {
       if (!ev.dataTransfer?.files.length || document.querySelector(".modal")) return;
@@ -11870,8 +11871,7 @@ export class App {
     // 弹层（随手问 / 记录面板）开着：粘进来的文件归它，不落进背后主会话的待发图片。
     if (overlayTakesFiles(ev, target, this.scratch, this.notesSheet)) return;
     if (!this.currentId) return;
-    const targetTag = target?.tagName ?? "";
-    const editable = targetTag === "INPUT" || targetTag === "TEXTAREA" || Boolean(target?.isContentEditable);
+    const editable = ["INPUT", "TEXTAREA"].includes(target?.tagName ?? "") || Boolean(target?.isContentEditable);
     if (editable && target !== this.textarea) return;
     const files = pastedFilesFrom(ev.clipboardData);
     if (!files.length) return;

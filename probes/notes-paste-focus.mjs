@@ -149,21 +149,32 @@ try {
     }, selector);
     await sleep(500);
   };
-  const dropImage = async (selector) => {
-    await page.evaluate(async (sel) => {
-      const dt = new DataTransfer();
-      const canvas = document.createElement("canvas");
-      canvas.width = 160;
-      canvas.height = 160;
-      const g = canvas.getContext("2d");
-      g.fillStyle = "#2c3e50";
-      g.fillRect(0, 0, 160, 160);
-      const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
-      dt.items.add(new File([blob], "drop.png", { type: "image/png" }));
-      const target = document.querySelector(sel);
-      target.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
-    }, selector);
-    await sleep(500);
+  const dropDir = path.join(ROOT, "drops");
+  fs.mkdirSync(dropDir, { recursive: true });
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const dropA = path.join(dropDir, "drop-a.png");
+  const dropB = path.join(dropDir, "drop-b.png");
+  fs.writeFileSync(dropA, png);
+  fs.writeFileSync(dropB, png);
+
+  /**
+   * 真拖拽：走 CDP 的 Input.dispatchDragEvent，浏览器会自己走 dragenter → dragover → drop。
+   * 页面没在 dragover 上 preventDefault 时 drop 根本不会派发 —— 这才是用户拖动文件走的那条路，
+   * 合成 DragEvent("drop") 绕过了这条规则，验不出 dragover 的门槛。
+   */
+  const dropFile = async (cdpSession, targetPage, selector, filePath) => {
+    const box = await targetPage.locator(selector).boundingBox();
+    if (!box) throw new Error(`drop 目标不在页面上：${selector}`);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const data = { items: [], files: [filePath], dragOperationsMask: 1 };
+    await cdpSession.send("Input.dispatchDragEvent", { type: "dragEnter", x, y, data });
+    await cdpSession.send("Input.dispatchDragEvent", { type: "dragOver", x, y, data });
+    await cdpSession.send("Input.dispatchDragEvent", { type: "drop", x, y, data });
+    await sleep(600);
   };
   const readState = () =>
     page.evaluate(() => ({
@@ -194,14 +205,15 @@ try {
   );
 
   // ---- 4. 把文件拖到面板空白处 / 「＋图」tile：都归记录，且不重收
-  await dropImage(".nc-doc-head");
+  const cdp = await context.newCDPSession(page);
+  await dropFile(cdp, page, ".nc-doc-head", dropA);
   const dropped = await readState();
   check(
     "拖到面板空白处：图归记录、不进主会话",
     dropped.noteShots === 3 && dropped.chatBadge === null,
     `nc-shots=${dropped.noteShots} badge=${dropped.chatBadge ?? "(无)"}`,
   );
-  await dropImage(".nc-add-shot");
+  await dropFile(cdp, page, ".nc-add-shot", dropB);
   const droppedTile = await readState();
   check(
     "拖到「＋图」tile：只收一张（tile 与全局 handler 不重复收）",
@@ -209,7 +221,35 @@ try {
     `nc-shots=${droppedTile.noteShots} badge=${droppedTile.chatBadge ?? "(无)"}`,
   );
 
-  check("页面没有 JS 异常", pageErrors.length === 0, pageErrors.join(" | "));
+  // ---- 5. 没有当前会话也要能拖进面板（openNotes 不要求 currentId，dragover 不能被会话门槛挡住）
+  const page2 = await context.newPage();
+  const page2Errors = [];
+  page2.on("pageerror", (error) => page2Errors.push(error.message));
+  await page2.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+  await page2.waitForSelector('[data-act="notes"]', { timeout: 20000 });
+  await page2.click('[data-act="notes"]');
+  await page2.waitForSelector(".notes-sheet .nc-items .nc-row", { timeout: 8000 });
+  // 没有会话时面板读的是全局那份（上一个页签存下的同一条记录）：先选中它。不选中时
+  // attachFiles 按「先选一条记录再贴图」拒收，验不到 dragover 门槛；另外要等列表与正文
+  // 都画完再数，否则数到的是加载中的 0，判定会假绿假红都随机。
+  await page2.locator(".nc-items .nc-row", { hasText: "失焦后粘贴截图的归属" }).first().click();
+  await page2.waitForSelector(".nc-shots .nc-shot img", { timeout: 5000 });
+  const cdp2 = await context.newCDPSession(page2);
+  const readShots2 = () => page2.evaluate(() => document.querySelectorAll(".nc-shots .nc-shot img").length);
+  const beforeDrop = await readShots2();
+  await dropFile(cdp2, page2, ".nc-doc-head", dropA);
+  const afterDrop = await readShots2();
+  check(
+    "没有会话时拖进面板也收得下（dragover 放行）",
+    afterDrop === beforeDrop + 1,
+    `nc-shots=${beforeDrop} → ${afterDrop}`,
+  );
+
+  check(
+    "页面没有 JS 异常",
+    pageErrors.length === 0 && page2Errors.length === 0,
+    [...pageErrors, ...page2Errors].join(" | "),
+  );
 } finally {
   try {
     socket?.close();

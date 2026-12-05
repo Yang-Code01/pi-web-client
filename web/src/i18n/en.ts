@@ -1663,6 +1663,7 @@ export const en: Dict = {
   变更: "Change",
   "只收图片（截图 / png / jpg / webp / gif）": "Images only (screenshot / png / jpg / webp / gif)",
   "AI 出错记录只是看：图片不往这里收": "AI error records are read-only: images are not collected here",
+  先选一条记录再贴图: "Select a note first, then paste images",
   "归档 / 垃圾箱里的记录只读，先复原再贴图":
     "Records in Archive / Trash are read-only; restore it before pasting images",
   "在垃圾箱里 · 不能编辑，复原后才会回到列表": "In trash · read-only; restore it to get it back in the list",
