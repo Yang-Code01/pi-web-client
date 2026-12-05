@@ -508,3 +508,24 @@ bridge/src/learning/http.ts       /api/learning/* 路由
 5. **按比例就是线性的**（`value / max`），条宽不做对数、不做最小宽度兜底：改了刻度就是骗人。
    数值读不出来 / 负数 / 全是 0 → 降级并点名是哪一项（一排空条等于什么都没说）。
    数值照原样写在右边，单位由模型写进 `name`，页面不替它换算。
+
+## 23. #876 落地时定的（2026-12-05，因果 / 比喻 / 公式）
+
+1. **`katex` 是这一支唯一的真依赖**（`web/package.json`），版本取 **`^0.16.47`** —— 不是最新的
+   0.19：`mermaid` 已经带进来一份 0.16.47（`web/package-lock.json` 里本来就有 `node_modules/katex`），
+   复用同一份安装，依赖树不多长一棵、升级也只需跟着 mermaid 走。
+2. **公式的排版只有公式用**：`formula.ts` 里 `import("katex")` + `import("katex/dist/katex.min.css")`，
+   Vite 拆成 `katex-*.js` / `katex-*.css` 两个独立 chunk（字体也一起）。探针量过：**没有公式的学习台
+   一个 katex 请求都不发**；有公式的那一页才去要它。
+3. **加载失败 / 排不出来都退回纯文本**：`<pre>` 原样给 TeX 原文 + 一行「排版没加载出来，先按原文给你看」；
+   `throwOnError: true` + `trust: false`（关掉 `\href` 这类外链命令），出错走同一条兜底。
+4. **比喻缺「哪里不像」= 拒绝渲染**（不是只警告）：`no-breaks` 是降级原因，页面写清缺了哪一半。
+   「像的地方」接受 `{left,right}` / `{a,b}` / `["左","右"]` 三种写法；对与对之间画箭头，不写 `～`。
+5. **因果链只画「因此」**：环与环之间是向下的箭头（最后一环后面没有），讲先后请用 `timeline` / `steps`。
+   `chain` 里一环可以只写字符串（只有名字、没有大白话），这时只记一条 `no-note` 警告。
+6. **`*.css` 的类型声明补在 `web/src/raw.d.ts`**：katex 的样式是动态 import 的，TS 需要一条
+   `declare module "*.css"` 才认得（入口里那些静态样式本来就该有，只是一直没写）。
+7. **本机的安装坑（下次照做）**：worktree 的 `web/node_modules` 是指回主检出的 junction，
+   `npm install --prefix web` 会**把 junction 拆掉、在 worktree 里重装一份**。这次的做法是：把
+   `katex@0.16.47`（连同它内部的 `commander@8.3.0`）放进主检出的 `web/node_modules`，再把 junction 建回去
+   —— 主检出的 `package.json` / lock 一个字节都没动。
