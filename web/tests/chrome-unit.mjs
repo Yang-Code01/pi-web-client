@@ -21,18 +21,20 @@ import {
   uiPrefsFrom,
 } from "../src/chrome.ts";
 
-const TOP = ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira", "mail", "filesearch"];
+const TOP = ["artifacts", "terminal", "files", "notes", "peer", "learning", "scratch", "jira", "mail", "filesearch"];
 const BOTTOM = ["skills", "context", "ext", "attach", "model"];
 // D332 之后宽度不再参与可见性：场景只剩「有会话 / 没会话」一个维度（原先按桌面 / 390 分四组）。
 const SESSION = { hasSession: true };
 const NO_SESSION = { hasSession: false };
 
-test("14 个稳定 id，顶栏 9 颗、下沿 5 颗", () => {
+test("15 个稳定 id，顶栏 10 颗、下沿 5 颗", () => {
   assert.deepEqual([...CHROME_IDS], [...TOP, ...BOTTOM]);
 });
 
-test("键缺失 = 默认：开了会话，除文件管理器外全画", () => {
-  for (const id of CHROME_IDS.filter((x) => x !== "files")) assert.equal(isChromeVisible(id, {}, SESSION), true, id);
+test("键缺失 = 默认：开了会话，除默认隐藏的两颗外全画", () => {
+  for (const id of CHROME_IDS.filter((x) => x !== "files" && x !== "learning")) {
+    assert.equal(isChromeVisible(id, {}, SESSION), true, id);
+  }
   // D332：用户 2026-11-19 把两颗的默认对调 —— 文件管理器默认不占顶栏，Everything 默认画。
   assert.equal(isChromeVisible("files", {}, SESSION), false, "文件管理器默认不占顶栏");
   assert.equal(isChromeVisible("filesearch", {}, SESSION), true, "Everything 默认画");
@@ -82,11 +84,20 @@ test("非布尔值当作没写：退回默认，不被 truthy 骗成 true", () =
 test("默认不占顶栏的那张表：页面开关墙照它说「默认不显示」", () => {
   assert.deepEqual(
     CHROME_IDS.filter((id) => isDefaultHidden(id)),
-    ["files"],
-    "默认隐藏的只有文件管理器",
+    ["files", "learning"],
+    "默认隐藏的是文件管理器与 Learning",
   );
   assert.equal(isDefaultHidden("filesearch"), false, "Everything 是默认画的那一颗");
   assert.equal(isDefaultHidden("look"), false, "不认识的 id 不算默认隐藏");
+});
+
+test("Learning 默认不占顶栏，设置里点亮才画", () => {
+  assert.equal(isChromeVisible("learning", {}, SESSION), false, "键缺失时 Learning 不画");
+  assert.equal(isChromeVisible("learning", {}, NO_SESSION), false, "没开会话也一样不画");
+  assert.equal(isChromeVisible("learning", { learning: true }, SESSION), true, "设置里点亮就出来");
+  assert.equal(isChromeVisible("learning", { learning: true }, NO_SESSION), true, "它不依赖会话");
+  assert.equal(isChromeVisible("learning", { learning: false }, SESSION), false, "也能显式关");
+  assert.equal(isDefaultHidden("learning"), true, "开关墙上要标「默认不显示」");
 });
 
 test("窄屏强制显示：只有显式 true 的文件管理器要顶开 D138", () => {

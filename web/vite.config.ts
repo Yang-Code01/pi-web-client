@@ -25,12 +25,14 @@ export default defineConfig({
     },
   },
   build: {
-    // 两张页面：#45 的局域网界面是独立的 peer.html，不进 SPA 的路由。
+    // 三张页面：#45 的局域网界面是独立的 peer.html，#864 的 Learning 是独立的 learning.html，
+    // 都不进 SPA 的路由（桥的 serveStatic 把 /peer、/learning 分别改写到这两张）。
     rollupOptions: {
       output: { banner: `/*!\n${bundleNotices}\n*/` },
       input: {
         main: resolve(import.meta.dirname, "index.html"),
         peer: resolve(import.meta.dirname, "peer.html"),
+        learning: resolve(import.meta.dirname, "learning.html"),
       },
     },
     outDir: "dist",
