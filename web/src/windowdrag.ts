@@ -68,8 +68,7 @@ const HEAD_SEL = [
  * 顶栏里「按下去算它自己」的东西：按钮、链接、输入框、页签。双击、Enter、拖动都要让开。
  * 顶栏本身不是控件，所以它自己要接事件 —— 不能用 `<button>` 那种「整个顶栏就是一个按钮」的写法。
  */
-const HEAD_IGNORE =
-  "button, a, input, textarea, select, [contenteditable='true'], [role='tab']";
+const HEAD_IGNORE = "button, a, input, textarea, select, [contenteditable='true'], [role='tab']";
 
 /** 按在顶栏的控件上这一下就归它。 */
 function onControl(target: EventTarget | null): boolean {

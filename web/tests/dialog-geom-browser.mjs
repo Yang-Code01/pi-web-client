@@ -108,7 +108,16 @@ try {
   const mount = async (id, opts = {}) => {
     const out = await page.evaluate(
       ({ id, opts }) => {
-        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false, edge, head = false } = opts;
+        const {
+          width = 420,
+          height = 320,
+          min,
+          panelZoom = 1,
+          onBody = false,
+          footer = false,
+          edge,
+          head = false,
+        } = opts;
         const app = document.getElementById("app");
         app.replaceChildren();
         // 上一扇挂在 body 上的窗不会跟着 `replaceChildren` 走，手动清掉。
