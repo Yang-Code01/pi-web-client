@@ -432,3 +432,37 @@ test("思维模型：GET /thoughts 跨学习台给收藏的图；复述稿不计
     server.close();
   }
 });
+
+// ---------------------------------------------------------------- 保存资料（#873）
+
+test("读资料：GET /files 给回正文；带上级目录的 400、不存在 404、别的目录读不到", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const made = store.createTopic({ wsKey: WS, title: "索引为什么快" });
+    const slug = made.slug;
+    // 模型写下的那份资料：直接按目录结构落到 files/ 里（写那一侧归 #893，这里不模拟模型）。
+    const files = path.join(store.root(), "ws");
+    let base = "";
+    for (const entry of fs.readdirSync(files, { recursive: true, withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name === "files") base = path.join(entry.parentPath ?? entry.path, entry.name);
+    }
+    fs.mkdirSync(path.dirname(path.join(base, "速查.md")), { recursive: true });
+    fs.writeFileSync(path.join(base, "速查.md"), "# 速查\n跳过大半行\n");
+
+    const got = await call("GET", `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/${encodeURIComponent("速查.md")}`);
+    assert.equal(got.status, 200);
+    assert.equal(got.body.text, "# 速查\n跳过大半行\n");
+
+    const up = await call(
+      "GET",
+      `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/${encodeURIComponent("../topic.json")}`,
+    );
+    assert.equal(up.status, 400, "带上级目录的读不到");
+    const inner = await call("GET", `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=topic.json`);
+    assert.equal(inner.status, 400, "不在 files/ 下的读不到");
+    const missing = await call("GET", `/api/learning/files?ws=${encodeURIComponent(WS)}&slug=${slug}&path=files/nope.md`);
+    assert.equal(missing.status, 404);
+  } finally {
+    server.close();
+  }
+});

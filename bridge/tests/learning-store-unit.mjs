@@ -542,3 +542,54 @@ test("kept 只收非负整数：空数组是「全取消」，坏值丢掉", () 
   const cleared = store.updateQa({ wsKey: WS_A, slug: made.slug, id: "m1", kept: [] });
   assert.deepEqual(cleared.kept, [], "空数组就是全取消（不是「什么都不动」）");
 });
+
+// ---------------------------------------------------------------- 保存资料（#873）
+
+/** 往学习台的 files/ 里放一份资料（模拟模型写下的那份）。 */
+function seedFile(store, rel, text) {
+  const dir = path.join(store.root());
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name === "files") {
+      const base = path.join(entry.parentPath ?? entry.path, entry.name);
+      const target = path.join(base, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, text);
+      return target;
+    }
+  }
+  throw new Error("没有 files/ 目录");
+}
+
+test("读 AI 存下的资料：只认学习台自己的 files/，正文原样给回来", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  seedFile(store, "速查表.md", "# 速查表\n\n- 跳过大半行\n");
+  const got = store.readFile({ wsKey: WS_A, slug: made.slug, path: "files/速查表.md" });
+  assert.equal(got.text, "# 速查表\n\n- 跳过大半行\n");
+  assert.equal(got.path, "files/速查表.md");
+});
+
+test("资料路径：带上级目录 / 绝对路径 / 不在 files/ 下的，一律拒绝", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  for (const bad of [
+    "files/../topic.json",
+    "../topic.json",
+    "/etc/passwd",
+    "C:/Windows/win.ini",
+    "qa/x.json",
+    "files\\..\\topic.json",
+    "files/",
+    "",
+  ]) {
+    assert.throws(() => store.readFile({ wsKey: WS_A, slug: made.slug, path: bad }), /路径|path|非法|资料/i, bad);
+  }
+});
+
+test("资料不存在：not-found；太大：说清楚上限", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  assert.throws(() => store.readFile({ wsKey: WS_A, slug: made.slug, path: "files/没有这个.md" }), /没有这份资料/);
+  seedFile(store, "大文件.md", "x".repeat(600 * 1024));
+  assert.throws(() => store.readFile({ wsKey: WS_A, slug: made.slug, path: "files/大文件.md" }), /太大|512/);
+});

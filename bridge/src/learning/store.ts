@@ -105,6 +105,9 @@ export interface QaMark {
 /** 一条问答上最多留几处标记（一页全是黄条谁也读不了；也是坏数据的上限）。 */
 const MARK_COUNT_MAX = 200;
 const MARK_TEXT_MAX = 1000;
+/** 读资料的上限：再大的东西不该塞进一个浮动面板（也让一次 GET 有个天花板）。 */
+const FILE_MAX = 512 * 1024;
+
 /** 页颜色的档数（18 档淡色，见 `web/src/learning/tokens.css`）。 */
 export const TONE_COUNT = 18;
 
@@ -546,6 +549,42 @@ export class LearningStore {
       }
     }
     return out.sort((a, b) => b.at - a.at);
+  }
+
+  // ------------------------------------------------------------ 资料（#873）
+
+  /**
+   * 读 AI 存下的资料（`files/` 下，只读）。
+   *
+   * 这里是「它写的任何东西都只落在 Learning 自己的目录里」那条规矩在**读**这一侧的落点：
+   * 路径只能是 `files/<名字>`，带上级目录、绝对路径、或者指向 `qa/` / `topic.json` 的一律拒绝。
+   * 写那一侧（工具白名单）归 #893 —— 那是 pi 子进程能碰哪儿的问题，不是这个端点能替的。
+   */
+  readFile(input: { wsKey: string; slug: string; path: string; location?: LearningLocation }): {
+    path: string;
+    text: string;
+  } {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const slug = slugOf(input.slug);
+    const rel = String(input.path ?? "")
+      .replace(/\\\\/g, "/")
+      .trim();
+    const segments = rel.split("/");
+    const bad =
+      !rel.startsWith("files/") || segments.some((seg) => seg === ".." || seg === ".") || rel.includes("\\0");
+    if (bad) throw new LearningError("bad-path", "资料只能读学习台自己的 files/ 目录");
+    if (!this.readMeta(location, wsKey, slug)) throw new LearningError("not-found", "没有这个学习台");
+    const base = path.resolve(this.topicDir(location, wsKey, slug), "files");
+    const file = path.resolve(base, ...segments.slice(1));
+    if (!file.startsWith(base + path.sep)) {
+      throw new LearningError("bad-path", "资料只能读学习台自己的 files/ 目录");
+    }
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new LearningError("not-found", "没有这份资料");
+    if (fs.statSync(file).size > FILE_MAX) {
+      throw new LearningError("bad-input", "这份资料太大了（超过 512KB），先在页面上看摘要");
+    }
+    return { path: `files/${segments.slice(1).join("/")}`, text: fs.readFileSync(file, "utf8") };
   }
 
   // ------------------------------------------------------------ 追问链（#868）
