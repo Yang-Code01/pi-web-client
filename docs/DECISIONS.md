@@ -9634,12 +9634,12 @@ if (stop >= 0) {
 
 **问题。** #778 的 27 轮里，相邻两轮意见（A 提、修、B 提）的 `findingKey` 交集是 **0/22 对**：`findingKey` = `path + category + 命中原文片段的 sha1`，修复轮改几个字，键就变了。后果有两个：
 
-1. 「同一批意见连续两轮还在」的熔断（`repeatedKeys` / `fuseReason`）从来没触发过 —— 它按字面比，而字面每轮都在变。
+1. 「同一批意见连续两轮还在」的熔断（按字面 `findingKey` 比）从来没触发过 —— 它按字面比，而字面每轮都在变。
 2. 评审进程是 `--no-session --no-context-files -ne --thinking low`（`reviewArgs()`）：换到另一家时，它**不知道**上一家判过什么、为什么判成误报。于是同一件事被重新提一遍，换个说法再提一遍。66 条意见里 27 条在讲围栏，`normVerdict` 两份实现被提 7 次（第 1、7、11、17、21、23 轮）。
 
 **决定。**
 
-- **主题键**（`themeOf`，`bridge/src/reviewauto.ts`）：`文件 + 类别 + 行号桶（10 行一档）`，不含命中原文；`AutoRound.themes` 逐轮落盘。`repeatedThemes()` 比较最后两个意见轮，同一文件、同一类别、桶相差 ≤ 1 算「同一处」，并入 `fuseReason` 的 `repeat`。`findingKey` 不动 —— 标记、`mergeFindings`、「修掉了没」仍按它认，换键会让已有标记全部失效。
+- **主题键**（`themeOf`，`bridge/src/reviewauto.ts`）：`文件 + 类别 + 行号桶（10 行一档）`，不含命中原文；`AutoRound.themes` 逐轮落盘。~~同一文件、同一类别、桶相差 ≤ 1 算「同一处」，并入 `fuseReason` 的 `repeat`。~~（**D530 已改**：不再熔断，也不再落盘，只用于提示。）`findingKey` 不动 —— 标记、`mergeFindings`、「修掉了没」仍按它认，换键会让已有标记全部失效。
 - **历史交接**（`ReviewHistoryItem`，`bridge/src/review.ts`）：`AutoRunner.historyFor()` 从最近三轮**有回执**的轮次里，把「判定 + 理由」按 path+行号配回该轮的意见原文，`sanitizeHistory()` 逐条剪短（意见 140 字、理由 200 字、最多 24 条），经 `AutoHost.start` → `StartOptions.history` → `ReviewJobOpts.history` 落进 job 文件，worker 里 `buildPrompt(..., history)` 拼成一段「前几轮已经判定过的（不要重开）」，明确写「只有①这次改动引入新问题，或②那条判定事实上错了，才再提；原样重提、换个说法再提都算噪声」。
 - 手评不带历史：`history` 为空时提示词里一个字都不多。
 
@@ -9647,7 +9647,7 @@ if (stop >= 0) {
 
 **代价。** ①历史里只有**判过**的（有回执的）那些；没人判过的意见不会出现，下一家仍可能重提 —— 这是有意的，只拦「已经决定过的」。②主题键把同一函数里相距 10 行内的两个不同问题算成一件事 ~~，熔断会更早触发（暂停而不是硬跑），面板上按「继续」仍能接着跑~~（**D530 已改**：不再因此熔断，只作为一段事实写进修复提示词）。③历史会占提示词的一小截（最多 24 条），比白跑一轮便宜。
 
-**守卫。** `bridge/tests/review-unit.mjs`：`buildPrompt` 带历史时写出路径:行号、轮次、判定理由、意见原文，且没有历史时不多出空标题；`sanitizeHistory` 丢没有路径的条目、负行号归零、超长剪短、总量封顶。`bridge/tests/reviewauto-unit.mjs`：`themeOf` 的分桶与类别区分、`repeatedThemes`（相邻行号档命中、隔得远 / 别的文件不命中）、~~`fuseReason` 在字面键对不上时仍按主题熔断~~（**D530 已改**：`fuseReason` 只剩轮数上限）、状态机「第一轮不带历史，修完的下一轮把 `wontfix + why + 原意见` 交给另一家」。
+**守卫。** `bridge/tests/review-unit.mjs`：`buildPrompt` 带历史时写出路径:行号、轮次、判定理由、意见原文，且没有历史时不多出空标题；`sanitizeHistory` 丢没有路径的条目、负行号归零、超长剪短、总量封顶。`bridge/tests/reviewauto-unit.mjs`：`themeOf` 的分桶与类别区分、`repeatPairs`（相邻行号档配上、隔得远 / 别的文件 / 定位不到行配不上）、~~`fuseReason` 在字面键对不上时仍按主题熔断~~（**D530 已改**：`fuseReason` 只剩轮数上限）、状态机「第一轮不带历史，修完的下一轮把 `wontfix + why + 原意见` 交给另一家」。
 
 ## D477 同一轮两家一起评：一轮里起两条 run，意见合并、只修一次（用户 2026-11-29 → 选「L2」）
 
@@ -10576,12 +10576,13 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 - `repeat` 从 `fuseReason()` 里拿掉，**只剩轮数上限一条熔断**（`maxRounds`，默认 10，这条没动 —— 它是防真死循环的兜底）。
 - 重复的意见**照常交给会话修**；`injectFix()` 经 `priorOf()` 找出「上一轮在同一处已经提过」的那些，`fixPrompt()` 多带一段只陈述事实的「上一轮」：上一轮的位置 + 原文、这轮的位置 + 原文、上一轮的处理记录（`round.note` / `round.fix.note`），并明确写「先判断是上一轮没修好、还是上一轮修的时候带出来的新问题；两种都照常处理，不要因为『上一轮提过』就跳过」。上一轮的意见从**上一轮自己的 run** 里重读（`findingsFor(state, prev)`），不拿当前轮的意见去比。
-- 口径与提示搬进 `bridge/src/reviewauto-repeat.ts`（`themeOf` / `themeNear` / `repeatedKeys` / `repeatedThemes` / `repeatPairs` / `priorLines`），`reviewauto.ts` 只留转出去的一行 —— 它在体积棘轮上，只能变小。容差只定义一次（`nearThemes`），判重与提示都走它。
-- 每轮不再把 `keys` / `themes` 算好落盘：熔断只看轮数上限、提示走 `priorOf()` 重读上一轮 run，这两项在生产路径上已无读者（只有 `repeatedKeys` / `repeatedThemes` 读老状态文件）。`normalizeAuto` 仍容忍老记录里的这两个字段。
+- 口径与提示搬进 `bridge/src/reviewauto-repeat.ts`（`themeOf` / `repeatPairs` / `priorLines`），`reviewauto.ts` 只留转出去的一行 —— 它在体积棘轮上，只能变小。容差只定义一次（`nearThemes`），`repeatPairs` 走它。
+- 每轮不再把 `keys` / `themes` 算好落盘：熔断只看轮数上限、提示走 `priorOf()` 重读上一轮 run，这两项在生产路径上已无读者。`normalizeAuto` 仍容忍老记录里的这两个字段。
+- 评审意见追干净：`repeatedKeys` / `repeatedThemes` / `themeNear` / `ThemeRound` / `THEME_BUCKET` 的导出全删（熔断去掉后它们没有生产调用者，`themes` 不再落盘后 `repeatedThemes` 恒返回 `[]`）—— 只剩测试引用的死代码会让后来人以为熔断还在。「上一轮」取**轮次号紧挨着的那一轮**（`n - 1`），不看状态：中间隔一轮 clean / skipped 时不能往回捞更早的 findings 轮，那会把它的意见和 `fix.note` 当成本轮的前情，agent 会把「新问题」误判成「没修好」。
 - 面板那句「同一批意见连续两轮还在就停」改成「到了轮数上限才停」，预演说明里「撞线或同一件事反复被提就停下来等你」也改成只剩轮数上限（en / ja 同步）。
 
 **为什么不干脆把主题键容差去掉。** 容差本身没错（D476 的问题是字面键跨轮必然对不上）；错的是把「认得出重复」直接当成「该停」。把判定降级成提示，两边的收益都在：agent 拿到上一轮的上下文能分清没修好还是新问题，流程不再断。
 
 **代价 / 可改**：①真死循环（同一处反复修不好）现在会一路跑到轮数上限才停，比以前晚 —— 想更早收口可以加一条「同一处连续 N 轮仍在（默认 N=3）才停」；②修复提示词多一小段（每条上一轮意见剪到 400 字），token 略涨；③历史日志里的 4 条 `repeat` 暂停不再会出现，但老状态文件里 `reasonCode: "repeat"` 的暂停仍可按「继续」接回。
 
-**验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 全绿，含「同一个 key 连续两轮还在 → 不再熔断」「同一处重复 → 提示词带上一轮原文 + 不让 agent 跳过」「首轮没有上一轮 → 不带那一段」「状态机：#898 形状（相距 10 行的新问题）不停住」；`npm run typecheck`（含 i18n 两条新文案与体积棘轮）。
+**验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 全绿，含「重复的意见不再停（只剩轮数上限）」「同一处重复 → 提示词带上一轮原文 + 不让 agent 跳过」「首轮没有上一轮 → 不带那一段」「上一轮干净时不往回捞更早那轮」「状态机：#898 形状（相距 10 行的新问题）不停住」；`npm run typecheck`（含 i18n 两条新文案与体积棘轮）。

@@ -26,7 +26,7 @@ import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 import { clampRounds, clampRoundsForEdit, slotOf } from "./reviewauto-rounds.ts";
 // 「同一处连续两轮还在」的口径与提示（D530）：只提示、不熔断。主文件在体积棘轮上，只能变小。
 import { priorLines, repeatPairs } from "./reviewauto-repeat.ts";
-export { repeatedKeys, repeatedThemes, themeNear, themeOf, THEME_BUCKET } from "./reviewauto-repeat.ts";
+export { themeOf } from "./reviewauto-repeat.ts";
 export {
   DEFAULT_MAX_ROUNDS,
   MAX_ROUNDS_CAP,
@@ -1957,17 +1957,17 @@ export class AutoRunner {
 
   /**
    * 上一轮里「这一轮又提在同一处」的意见 + 上一轮的处理记录（D530）：只用于提示，不拦流程。
-   * 上一轮没有阻塞意见、或找不到上一轮的 run 时返回 `null`（提示词里就不带那一段）。
+   *
+   * 「上一轮」= 轮次号紧挨着的那一轮（`n - 1`），**不看它的状态**：中间隔一轮 clean / skipped
+   * 时不能再往回捞一个 findings 轮当「上一轮」—— 那会把更早那轮的意见和 `fix.note` 当成本轮的
+   * 前情，agent 会把「新问题」误判成「没修好」。那一轮没有阻塞意见就返回 `null`。
    */
   private priorOf(
     state: AutoState,
     round: AutoRound,
     findings: readonly ReviewFinding[],
   ): { prevRound: number; repeats: { cur: ReviewFinding; prev: ReviewFinding }[]; prevNote: string } | null {
-    const prev = state.rounds
-      .filter((r) => r.n < round.n && r.status === "findings")
-      .sort((a, b) => a.n - b.n)
-      .pop();
+    const prev = state.rounds.find((r) => r.n === round.n - 1);
     if (!prev) return null;
     // 上一轮的意见要从**上一轮的 run** 里重读：`findingsFor()` 把两家的同一处并成一条，
     // 拿当前轮的意见去比就是拿自己比自己，提示里会列成本轮的原文。

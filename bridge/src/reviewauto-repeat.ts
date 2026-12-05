@@ -16,14 +16,7 @@
 import type { ReviewFinding } from "./frames.ts";
 
 /** 主题键里的行号分桶：同一件事挪了几行仍算同一件。 */
-export const THEME_BUCKET = 10;
-
-/** 只需要「轮次状态 + 字面键 + 主题键」的那部分轮次。 */
-export interface ThemeRound {
-  status: string;
-  keys: readonly string[];
-  themes?: readonly string[];
-}
+const THEME_BUCKET = 10;
 
 /** 只需要「能算出主题 / 字面键」的那部分意见。 */
 export type ThemeFinding = Pick<ReviewFinding, "key" | "path" | "category" | "startLine" | "content">;
@@ -50,35 +43,14 @@ function themeHead(t: string): { head: string; n: number } {
 
 /**
  * 「同一处」的容差，**只在这里定义**：同一个文件 + 同一个类别，行号桶取本档与上下各一档
- * （两处最多相距 19 行 —— 第 10 行与第 29 行分在相邻两档）。判重（`themeNear`）与提示
- * （`repeatPairs`）都走这一个函数，改桶宽或容差只改这里，不会出现「判重说不是同一处、提示说同一处」。
+ * （两处最多相距 19 行 —— 第 10 行与第 29 行分在相邻两档）。`repeatPairs` 走这一个函数，
+ * 改桶宽或容差只改这里 —— 提示里说的「同一处」和实际配对用的判据不会分家。
  */
 function nearThemes(t: string): string[] {
   const { head, n } = themeHead(t);
   // 定位不到行的（n < 0）只跟同样定位不到的认「同一处」，不参与 ±1 桶的容差。
   const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
   return buckets.map((i) => `${head}\0${i}`);
-}
-
-/** 同一个文件、同一个类别、行号桶相邻（含本档）就算「同一处」—— 见 `nearThemes`。 */
-export function themeNear(set: ReadonlySet<string>, t: string): boolean {
-  return nearThemes(t).some((k) => set.has(k));
-}
-
-/** 最近两轮「有阻塞意见」的轮次里，字面键重复的那些。 */
-export function repeatedKeys(rounds: readonly ThemeRound[]): string[] {
-  const done = rounds.filter((r) => r.status === "findings");
-  if (done.length < 2) return [];
-  const prev = new Set(done[done.length - 2].keys);
-  return done[done.length - 1].keys.filter((k) => prev.has(k));
-}
-
-/** 同一处（见 `themeOf`）连续两轮还在 —— 换了说法、挪了几行也算。 */
-export function repeatedThemes(rounds: readonly ThemeRound[]): string[] {
-  const done = rounds.filter((r) => r.status === "findings");
-  if (done.length < 2) return [];
-  const prev = new Set(done[done.length - 2].themes ?? []);
-  return (done[done.length - 1].themes ?? []).filter((t) => themeNear(prev, t));
 }
 
 /**
