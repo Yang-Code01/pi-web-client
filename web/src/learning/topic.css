@@ -106,6 +106,14 @@
   white-space: pre-wrap;
 }
 
+/* 宽栏（`learning.css` 的 `.ln-wide`）里正文按可读行宽排：CJK 一行四十几字，14px 下约 616px。
+   弹窗拖宽时变宽的是图与卡片，不是把一句句话拉成一条长线。 */
+.learning-root.ln-wide .lp-text,
+.learning-root.ln-wide .lp-q,
+.learning-root.ln-wide .lp-ask {
+  max-width: 44em;
+}
+
 /* 还没切出 JSON 块时的前言：淡一档，让人看出这不是答案本体。 */
 .lp-raw {
   color: var(--dim);

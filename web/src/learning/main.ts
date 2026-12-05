@@ -43,8 +43,11 @@ function route(): void {
     return;
   }
   const hash = location.hash || "#/";
-  if (mountReadOnly(hash) || mountRetell(hash) || mountChain(hash) || mountTopic(hash)) return;
-  mountList(hash);
+  const wide = mountReadOnly(hash) || mountRetell(hash) || mountChain(hash) || mountTopic(hash);
+  // 学习页 / 链页 / 复述页里有图有表，弹窗拖多大就用多大；列表页是一列表单，仍旧窄栏。
+  // 这是同一份 `#learning-root`，所以每次换页都得把它重新定下来（上一页的类不能留）。
+  root.classList.toggle("ln-wide", wide);
+  if (!wide) mountList(hash);
 }
 
 /** 只读看另一套根里的某一份（`#/ro/<root>/<slug>`）：能看完整篇，但不长新链、没有复述入口。 */
