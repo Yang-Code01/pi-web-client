@@ -244,6 +244,14 @@ try {
     "再点一下取消、也落盘",
     !(await skillBox.isChecked()) && (await page.evaluate(() => localStorage.getItem("pi.notes.handoffSkill"))) === "0",
   );
+  // P1 回归（评审抓到的）：勾选那一行是「点了不关菜单」的控件，旧实现在 document 上挂
+  // `{ once: true }` —— 那一下就被消耗掉了，之后点菜单外面再也关不掉（只剩 Esc 或菜单项）。
+  const listBox = await page.locator(".nc-list").boundingBox();
+  await page.mouse.click(listBox.x + 24, listBox.y + 12);
+  await until(async () => (await page.locator(".note-handoff").count()) === 0, 2000, "点菜单外面关菜单");
+  check("勾过技能后，点菜单外面照样关得掉", (await page.locator(".notes-sheet").count()) === 1);
+  await page.locator('.nc-actions button:has-text("交给 agent")').click();
+  await page.waitForSelector(".note-handoff", { timeout: 4000 });
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".note-handoff").count()) === 0, 3000, "Esc 关菜单");
   check("Esc 先关菜单、面板还在", (await page.locator(".notes-sheet").count()) === 1);

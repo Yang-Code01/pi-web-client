@@ -37,24 +37,44 @@ export function placePop(pop: HTMLElement, anchor: HTMLElement, align: "start" |
   stickMenu(pop, anchor.getBoundingClientRect(), { gap: 6, scale: appZoom(), align });
 }
 
-/** 点别处就关：延后一拍注册，免得「打开菜单」的那一次点击立刻把它关掉。 */
-function closeOnOutsideClick(pop: HTMLElement): void {
-  setTimeout(
-    () =>
-      document.addEventListener(
-        "click",
-        (ev) => {
-          if (!pop.contains(ev.target as Node)) pop.remove();
-        },
-        { once: true },
-      ),
-    0,
-  );
+/** 每张菜单挂着的「点别处就关」监听；关菜单时要一起摘掉，不能靠 `{ once: true }`。 */
+const OUTSIDE = new WeakMap<HTMLElement, (ev: MouseEvent) => void>();
+
+/** 关掉这张菜单，连同它那条「点别处就关」的监听。 */
+export function shutPop(pop: HTMLElement): void {
+  const off = OUTSIDE.get(pop);
+  if (off) {
+    document.removeEventListener("click", off);
+    OUTSIDE.delete(pop);
+  }
+  pop.remove();
+}
+
+/** 关掉所有在开着的记录菜单，返回关没关（Esc 那一层靠它判断这一下该不该吃掉）。 */
+export function closeNoteMenus(): boolean {
+  const pops = Array.from(document.querySelectorAll<HTMLElement>(".note-handoff"));
+  for (const pop of pops) shutPop(pop);
+  return pops.length > 0;
+}
+
+/**
+ * 点别处就关：延后一拍注册，免得「打开菜单」的那一次点击立刻把它关掉。
+ *
+ * **不能用 `{ once: true }`**：`once` 是被那一次点击消耗的，不论点到哪儿 —— 而菜单里现在有
+ * 「点它不关菜单」的控件（交给 agent 那行技能勾选），勾完之后菜单就再也关不掉了（只剩 Esc 或
+ * 菜单项）。所以监听一直挂着，`shutPop` 关菜单时负责摘。
+ */
+export function closeOnOutsideClick(pop: HTMLElement): void {
+  const off = (ev: MouseEvent): void => {
+    if (!pop.contains(ev.target as Node)) shutPop(pop);
+  };
+  OUTSIDE.set(pop, off);
+  setTimeout(() => document.addEventListener("click", off), 0);
 }
 
 /** 状态按钮 → 三个状态 + 归档 / 删除（跟列表行上那两个图标同一个落点）。 */
 export function statusMenu(anchor: HTMLElement, host: MenuHost): void {
-  document.querySelector(".note-handoff")?.remove();
+  closeNoteMenus();
   const pop = markSurface(el("div", "note-handoff"), "menu");
   const id = host.editingId();
   const add = (label: string, hint: string, run: () => void, text?: string): void => {
@@ -64,7 +84,7 @@ export function statusMenu(anchor: HTMLElement, host: MenuHost): void {
     if (text) labelBox.append(document.createTextNode(` ${text}`));
     b.append(labelBox, el("span", "handoff-hint", hint));
     b.onclick = () => {
-      pop.remove();
+      shutPop(pop);
       run();
     };
     pop.append(b);
@@ -94,7 +114,7 @@ export function handoffMenu(
   host: MenuHost,
   name: (title: string | undefined, text: string) => string,
 ): void {
-  document.querySelector(".note-handoff")?.remove();
+  closeNoteMenus();
   const pop = markSurface(el("div", "note-handoff"), "menu");
   const skill = el("label", "handoff-skill");
   const box = el("input");
@@ -112,7 +132,7 @@ export function handoffMenu(
     b.append(el("span", "handoff-label", label), el("span", "handoff-hint", hint));
     b.onclick = () => {
       const body = handoffWithSkill(text, box.checked);
-      pop.remove();
+      shutPop(pop);
       run(body);
     };
     pop.append(b);

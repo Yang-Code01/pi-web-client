@@ -18,8 +18,11 @@ import { ripeEntries, type FailLedger } from "./failures.ts";
 import { RichEditor } from "./notes/editor.ts";
 import { handoffSessionName } from "./notes/handoff.ts";
 import {
+  closeNoteMenus,
+  closeOnOutsideClick,
   handoffMenu as openHandoffMenu,
   placePop,
+  shutPop,
   statusMenu as openStatusMenu,
   STATUS_GLYPH,
   STATUS_KEY,
@@ -726,11 +729,7 @@ export class NotesSheet {
 
   /** Esc 到了笔记面板这一层：交给 agent 的菜单先关；全局检索有字先清空；否则关面板。一次 Esc 只关一样东西。 */
   private onEscape(): void {
-    const menu = this.root.querySelector(".note-handoff") ?? document.querySelector(".note-handoff");
-    if (menu) {
-      menu.remove();
-      return;
-    }
+    if (closeNoteMenus()) return;
     if (this.searching()) {
       this.clearSearch(true);
       return;
@@ -791,7 +790,7 @@ export class NotesSheet {
     this.escPop?.();
     this.escPop = null;
     if (this.shortcut) document.removeEventListener("keydown", this.shortcut, true);
-    document.querySelector(".note-handoff")?.remove();
+    closeNoteMenus();
     this.editor?.destroy();
     retireOverlay(this.root);
     this.onClose?.();
@@ -1376,7 +1375,7 @@ export class NotesSheet {
     if (!full) return;
     const blank = !String(note.title ?? "").trim() && !plainText(note.body ?? "").trim();
     const tooBig = notePeerGuard(full.title, full.body, full.shots.length);
-    document.querySelector(".note-handoff")?.remove();
+    closeNoteMenus();
     const pop = markSurface(el("div", "note-handoff note-peer-menu"), "menu");
     const add = (label: string, hint: string, disabled: boolean, run: () => void): void => {
       const b = el("button") as HTMLButtonElement;
@@ -1384,7 +1383,7 @@ export class NotesSheet {
       b.disabled = disabled;
       b.onclick = () => {
         if (b.disabled) return;
-        pop.remove();
+        shutPop(pop);
         run();
       };
       pop.append(b);
@@ -1397,17 +1396,7 @@ export class NotesSheet {
     );
     pop.append(waiting);
     placePop(pop, anchor);
-    setTimeout(
-      () =>
-        document.addEventListener(
-          "click",
-          (ev) => {
-            if (!pop.contains(ev.target as Node)) pop.remove();
-          },
-          { once: true },
-        ),
-      0,
-    );
+    closeOnOutsideClick(pop);
     void peerJson<PeerView>("/api/peer")
       .then((view) => {
         if (!pop.isConnected) return;
