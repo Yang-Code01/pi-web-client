@@ -7,13 +7,15 @@ pi 的网页客户端：`bridge/`（Node，WS 桥 + RPC 子进程 + 隧道）与
 **AI 不在 main 上改代码，也不在已检出的主工作区里编辑文件。每次变更都先开一个 worktree，在它自己的分支上改、提交，再合回来。**
 
 - **开：** 从主检出 `git worktree add ../pi-web-client-wt/<branch> -b <branch>`（本仓库 worktree 统一放 `F:/pi-web-client-wt/`），之后所有读写都在那个目录里做。`<branch>` 用 `feat/…`、`fix/…` 这类主题名。
-- **收：** 提交、推送分支、开好 PR（`gh pr create`）之后**停下**，等用户明确说合并才合并（`gh pr merge` 或本地 `git merge --no-ff <branch>`）。**「改完了」不等于「可以合 main」。** 合并之后才 `node tools/worktree-remove.mjs <目录>` + `git branch -d <branch>`，别留僵尸 worktree，手工删过目录就跑 `git worktree prune`。
+- **钩子在 worktree 里默认不跑：** `core.hooksPath` 是相对路径 `.husky/_`，而 worktree 里没有这个目录，git 会静默跳过 pre-commit（2026-12-05 main CI 连红就是从这来的）。**在主检出跑一次 `node tools/hooks-path.mjs`**（改共享的绝对路径配置，之后所有检出自带；新克隆 `npm install` 的 prepare 会自动跑）。
+- **收：** 提交、推送分支、开好 PR（`gh pr create`）之后**停下**，等用户明确说合并才合并（`node tools/merge-pr.mjs <PR>` —— 它会先核对 check-runs 全绿再合，替代会被 ruleset 误判的 `gh pr merge`）。**「改完了」不等于「可以合 main」。** 合并之后才 `node tools/worktree-remove.mjs <目录>` + `git branch -d <branch>`，别留僵尸 worktree，手工删过目录就跑 `git worktree prune`。
 - **删 worktree 一律走 `tools/worktree-remove.mjs`，不直接 `git worktree remove`（更不加 `--force`）。** 条件：worktree 里只要有指向外面的链接（典型是 Windows 上用 junction 把 `node_modules` 连回主检出），git 删目录会顺着链接进去，把主检出的依赖一起删掉。脚本先只拆链接、再交给 git、最后核对链接目标还在；没有链接时它等同 `git worktree remove`，所以任何平台都照用，不用先判断。有未提交改动被 git 拒绝时，先确认改动可以丢，再加 `--force` 重跑脚本。
 - **只读不受限：** `git log` / `git diff` / 读 main 上的代码随便跑。禁止的是**写**：在 main 上 `git add` / `git commit`，或者 `git checkout main` 之后改文件。
 - **主检出里有未提交的改动时先问用户**（stash / 带走到新分支），不要为了腾地方就 `git checkout .` 或 `git stash` 掉别人的活。
 - **并行任务一个任务一个 worktree**，两个 agent 不要共用同一工作目录（会踩 build 产物和 `index.lock`）。
 - **sub-agent 改代码用隔离 worktree**（`subagent` 的 `worktree: true`），不要让它直接写主检出。
 - **这条规则也管 `AGENTS.md` 自己**：改规则文本一样开 worktree、提 PR、合回来，不在 main 上直接提交。
+- **CI 门禁三层与排查见 `docs/CI.md`（D539）**：服务端 ruleset 必过 `checks`、worktree 钩子、合并前自检。
 - **唯一例外：用户当场明确要求在 main / 主检出上改**——照做，但在回复里点明绕过了这条规则。
 - **已登记的例外（D154）：** `.pi/skills/bridge-update/bin/restart.mjs` 可以在主检出上 `git fetch` + `git merge --ff-only origin/main`，只此一步，不 stash / 不 rebase / 不 reset；主检出 dirty 就停在 `merge-failed`。
 
