@@ -773,6 +773,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     const win = live.get(panel);
     if (win) win.drop();
     live.delete(panel);
+    drag?.dispose();
     panel.removeEventListener("animationend", onPanelAnimEnd);
     panel.removeEventListener("transitionend", onPanelAnimEnd);
     grip.remove();
