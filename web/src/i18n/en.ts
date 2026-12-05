@@ -844,7 +844,8 @@ export const en: Dict = {
   "拖动调整右栏宽度 · 双击复位": "Drag to resize the right column · double-click to reset",
   拖动调整宽度: "Drag to resize",
   "拖动调整终端大小（双击复原）": "Drag to resize the terminal (double-click to restore)",
-  "窗口顶栏：按住拖动窗口，方向键移动，回车复原位置": "Window title bar: drag to move the window, arrow keys to nudge, Enter to restore the position",
+  "窗口顶栏：按住拖动窗口，方向键移动，回车复原位置":
+    "Window title bar: drag to move the window, arrow keys to nudge, Enter to restore the position",
   "拖动调整窗口大小（双击复原）": "Drag to resize the window (double-click to restore)",
   "拖动左缘调整宽度（双击复原）": "Drag the left edge to resize the width (double-click to restore)",
   窗口尺寸与位置: "Window sizes and positions",
