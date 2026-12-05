@@ -1516,6 +1516,12 @@ body.embedded .brand .nm {
 .picker[hidden] {
   display: none;
 }
+/* 从选择器里点「预览」：预览弹窗 / 看图器都挂在 `#layer`（z-index 40，自成层叠上下文）里，
+   而选择器是 60 —— 不抬这一层，预览就画在选择器底下（用户 2026-12-05 反馈）。
+   `main.ts` 只在「选择器开着时开预览」那一刻给 `#layer` 加 `.over-picker`，`closeLayer()` 摘掉。 */
+.layer.over-picker {
+  z-index: 65;
+}
 .pbox {
   display: flex;
   flex-direction: column;

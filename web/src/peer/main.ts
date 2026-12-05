@@ -6,13 +6,11 @@ import { markSurface, openLocal } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
 import { hasRichMarkup, isRichEmpty, plainText } from "../notes/rich.ts";
-import { CSV_MAX_BYTES, readCsv } from "../sheet/csv.ts";
 import { SheetDialog } from "../sheet/dialog.ts";
 import "../sheet/sheet.css";
 import { bootTheme } from "../theme.ts";
 import { AVATAR_IDS, avatarUrl, customAvatarHash, randomAvatarId } from "./avatars.ts";
 import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
-import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
 import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
@@ -28,6 +26,8 @@ import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHos
 import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
+import { LayerBand } from "./layer-band.ts";
+import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -359,6 +359,22 @@ const pickerClose = document.querySelector("#picker-close") as HTMLButtonElement
 let pickerDir = "";
 let pickerParent: string | null = null;
 let picked: BrowseEntry[] = [];
+/**
+ * 浮层先抬后落的那一套（层带见 `layer-band.ts`）：`#layer`（40）在文件选择器（60）之下，
+ * 从选择器里点「预览」要先抬上去、关掉时落回来。
+ */
+const band = new LayerBand({
+  layer: layerEl,
+  picker,
+  onClearLayer: () => {
+    viewerDestroy?.();
+    viewerDestroy = null;
+  },
+  onPickerClosed: () => {
+    picked = [];
+  },
+  sheet: () => sheetWin,
+});
 let composeEl: HTMLElement | null = null;
 let composeFor = "";
 /** 消息列重画前的滚动位置：贴着底就继续贴底，翻历史就停在原处。 */
@@ -3633,31 +3649,8 @@ async function revealFile(e: Entry): Promise<void> {
   }
 }
 
-/** 文本类后缀：这些即使 mime 是 application/octet-stream 也当文本预览。 */
-const TEXT_EXT =
-  /\.(md|markdown|txt|log|json|ya?ml|toml|ini|csv|ts|tsx|js|jsx|mjs|css|html?|xml|py|go|rs|java|c|h|cpp|sh|bash|zsh|bat|ps1|diff|patch|sql|conf|env)$/i;
-
-/**
- * 预览弹窗（D302）。**不再借主界面的预览面板**：那个要一个打开的会话、还会把内网通弹层关掉，
- * 看一张截图不值当。这里按类型自己画：图片 `<img>`、PDF `<iframe>`、文本 `<pre>`，
- * 其余说清楚「点下载」。
- */
 /** 当前开着的那扇表格浮窗（同一时间只留一扇，和主界面 `sheetDock` 一个规矩）。 */
 let sheetWin: SheetDialog | null = null;
-
-/**
- * 一份「可以看的东西」：同一套渲染要伺候两种来源 ——
- * 内网通里的一条文件消息（`entryId`），和选择器里眼前这份**还没发出去**的本机文件（`path`）。
- */
-interface PreviewSrc {
-  name: string;
-  mime: string;
-  size: number;
-  /** 取字节的地址（`/api/peer/file?id=` 或 `/api/peer/fs/raw?path=`）。 */
-  url: string;
-  entryId?: string;
-  path?: string;
-}
 
 function previewEntry(e: Entry): void {
   const f = e.file;
@@ -3694,6 +3687,7 @@ function previewLocal(file: BrowseEntry): void {
  */
 async function openSheetWindow(src: PreviewSrc): Promise<void> {
   closeLayer();
+  liftLayerOverPicker();
   let grant: { token: string; path?: string };
   try {
     grant = await postJson<{ token: string; path?: string }>(
@@ -3729,7 +3723,12 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
     },
     onReopen: () => void openSheetWindow(src),
     onClose: () => {
-      if (sheetWin === dlg) sheetWin = null;
+      if (sheetWin === dlg) {
+        sheetWin = null;
+        // 表格浮窗挂在 body 上，关它走的是它自己的 `close()`，不会经过 `closeLayer()`：
+        // 层带得在这里落回来，否则选择器还开着时 `#layer` 会一直停在 65。
+        band.drop();
+      }
     },
     onRaise: () => {
       sheetWin?.root.classList.remove("front");
@@ -3739,64 +3738,8 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
   sheetWin = dlg;
   document.body.append(dlg.root);
   dlg.root.classList.add("front");
+  liftLayerOverPicker();
   dlg.open();
-}
-
-/**
- * 预览按「哪一类」画。类型既看 mime，也看后缀：历史里的 mime 可能是旧版本写的
- * `application/octet-stream`（那时候 MIME 表里还没有 `.html`），只看 mime 会把网页当二进制。
- */
-type PreviewKind = "html" | "image" | "pdf" | "video" | "audio" | "markdown" | "csv" | "office" | "text" | "other";
-
-/** Office 家族：浏览器里一律不给内容，交回本机程序（Excel 例外，走上面那扇表格浮窗）。 */
-const OFFICE_EXT = /\.(docx?|pptx?|pptm|ppsx|potx|xlsx|xlsm|xls|odt|ods|odp|rtf|pages|numbers|key)$/i;
-
-/** 预览里最多喂多少文本给 `<pre>` / Markdown / 表格（再大就点「下载」）。 */
-const MAX_PREVIEW_TEXT = 2 * 1024 * 1024;
-
-function kindOf(src: PreviewSrc): PreviewKind {
-  const n = src.name.toLowerCase();
-  const m = (src.mime || "").toLowerCase();
-  if (
-    n.endsWith(".html") ||
-    n.endsWith(".htm") ||
-    n.endsWith(".xhtml") ||
-    m.startsWith("text/html") ||
-    m === "application/xhtml+xml"
-  ) {
-    return "html";
-  }
-  if (m.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(n)) return "image";
-  if (m === "application/pdf" || n.endsWith(".pdf")) return "pdf";
-  if (m.startsWith("video/") || /\.(mp4|m4v|webm|mov|mkv|avi|wmv|flv)$/i.test(n)) return "video";
-  if (m.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i.test(n)) return "audio";
-  if (/\.(md|markdown|mdown)$/i.test(n) || m.startsWith("text/markdown")) return "markdown";
-  if (/\.(csv|tsv)$/i.test(n) || /^text\/(csv|tab-separated-values)/.test(m)) return "csv";
-  if (OFFICE_EXT.test(n)) return "office";
-  if (m.startsWith("text/") || TEXT_EXT.test(n)) return "text";
-  return "other";
-}
-
-/** meta 行那一截类型名：认得出来的就别写 `application/octet-stream`。 */
-function typeLabel(src: PreviewSrc, kind: PreviewKind): string {
-  const m = (src.mime || "").trim();
-  if (m && !/^application\/(octet-stream|x-zip-compressed)$/i.test(m)) return m;
-  switch (kind) {
-    case "html":
-      return tr("网页");
-    case "markdown":
-      return tr("Markdown 文档");
-    case "csv":
-      return tr("表格");
-    case "video":
-      return tr("视频");
-    case "audio":
-      return tr("音频");
-    case "office":
-      return tr("Office 文档");
-    default:
-      return m || tr("未知类型");
-  }
 }
 
 /**
@@ -3811,6 +3754,7 @@ function showPreview(src: PreviewSrc): void {
     return;
   }
   closeLayer();
+  liftLayerOverPicker();
   const scrim = h("div", "scrim");
   scrim.addEventListener("click", closeLayer);
   const modal = h("div", "modal preview");
@@ -3830,7 +3774,7 @@ function showPreview(src: PreviewSrc): void {
     closeLayer();
   };
   document.addEventListener("keydown", onKey, true);
-  void fillPreview(body, src);
+  void fillPreview(body, src, { sizeOf, copyPath: (path) => void copyPath(path), fallbackCard });
 }
 
 /** 「这里看不了」的那张卡：说清楚原因，给出口（本机程序 / 下载）。 */
@@ -3861,126 +3805,6 @@ function fallbackCard(src: PreviewSrc, msg: string): HTMLElement {
   }
   box.append(acts);
   return box;
-}
-
-/** 取文本，超过上限就只给一句话（不把几十 MB 塞进 DOM）。 */
-async function previewText(body: HTMLElement, src: PreviewSrc): Promise<string | null> {
-  if (src.size > MAX_PREVIEW_TEXT) {
-    body.append(h("div", "none", tr("太大了（{p1}），点「下载」再看", { p1: sizeOf(src.size) })));
-    return null;
-  }
-  try {
-    const res = await fetch(src.url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.text();
-  } catch (err) {
-    body.append(h("div", "none", tr("读不出来：{p1}", { p1: (err as Error).message })));
-    return null;
-  }
-}
-
-async function fillPreview(body: HTMLElement, src: PreviewSrc): Promise<void> {
-  const kind = kindOf(src);
-  if (kind === "html") {
-    // 只渲染，不给源码（用户的决定）。沙箱里没有同源身份：脚本跑得了，
-    // 但读不到本站的 cookie / localStorage / 同源接口。和主界面预览面板同一套口径。
-    const frame = h("iframe", "frame-html");
-    frame.setAttribute("sandbox", SANDBOX_TOKENS);
-    frame.referrerPolicy = "no-referrer";
-    frame.title = src.name;
-    frame.src = src.url;
-    body.append(frame);
-    return;
-  }
-  if (kind === "image") {
-    const img = h("img");
-    img.src = src.url;
-    img.alt = src.name;
-    body.append(img);
-    return;
-  }
-  if (kind === "pdf") {
-    const frame = h("iframe");
-    frame.src = src.url;
-    frame.title = src.name;
-    body.append(frame);
-    return;
-  }
-  if (kind === "video" || kind === "audio") {
-    // 浏览器自带的播放器：不自动播、只拉元数据。解不了码（avi / 冷门编码）就换成出口卡。
-    const media = h(kind, `media ${kind}`);
-    media.controls = true;
-    media.preload = "metadata";
-    media.src = src.url;
-    media.addEventListener("error", () => {
-      const msg =
-        kind === "audio"
-          ? tr("这个音频浏览器放不了（格式或编码不支持），用本机程序打开")
-          : tr("这个视频浏览器放不了（格式或编码不支持），用本机程序打开");
-      body.replaceChildren(fallbackCard(src, msg));
-    });
-    body.append(media);
-    return;
-  }
-  if (kind === "markdown") {
-    const text = await previewText(body, src);
-    if (text === null) return;
-    const doc = h("div", "md-doc");
-    // 相对路径的图和链接指向发送方机器，这里一概不取；点路径仍旧复制走。
-    doc.append(
-      renderMarkdown(text, { doc: true, tables: true, imageSrc: () => null, openPath: (path) => void copyPath(path) }),
-    );
-    body.append(doc);
-    return;
-  }
-  if (kind === "csv") {
-    // 整个文件得先进内存才解析得动（readCsv 吃的是完整字节），几十上百 MB 的表格会把标签页拖死。
-    // 上限用解析器自己的那个（CSV_MAX_BYTES），不是另外拍一个数。
-    if (src.size > CSV_MAX_BYTES) {
-      body.append(fallbackCard(src, tr("太大了（{p1}），用本机程序打开", { p1: sizeOf(src.size) })));
-      return;
-    }
-    try {
-      const res = await fetch(src.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      const data = readCsv(bytes, 2000);
-      const table = h("table", "csv-grid");
-      const head = data.rows[0] ?? [];
-      if (head.length) {
-        const thead = h("thead");
-        const headRow = h("tr");
-        for (const c of head) headRow.append(h("th", "", c));
-        thead.append(headRow);
-        table.append(thead);
-        const tbody = h("tbody");
-        for (const row of data.rows.slice(1)) {
-          const trEl = h("tr");
-          for (let i = 0; i < head.length; i++) trEl.append(h("td", "", row[i] ?? ""));
-          tbody.append(trEl);
-        }
-        table.append(tbody);
-      }
-      const wrap = h("div", "csvwrap");
-      wrap.append(table);
-      body.append(wrap);
-      if (data.truncated) body.append(h("div", "none", tr("只显示前 {p1} 行", { p1: fmtNum(data.rows.length) })));
-    } catch (err) {
-      body.append(h("div", "none", tr("读不出来：{p1}", { p1: (err as Error).message })));
-    }
-    return;
-  }
-  if (kind === "office") {
-    body.append(fallbackCard(src, tr("这个格式这里不支持，用本机程序打开")));
-    return;
-  }
-  if (kind === "text") {
-    const text = await previewText(body, src);
-    if (text === null) return;
-    body.append(h("pre", "", text));
-    return;
-  }
-  body.append(fallbackCard(src, tr("这个类型在这儿看不了，点「下载」用别的程序打开")));
 }
 
 /** 引用条（P3）：换会话会重建，引用 / 取消引用只重画这一条。 */
@@ -5431,9 +5255,12 @@ async function refreshAll(): Promise<void> {
 // ---------------------------------------------------------------- 菜单 / 弹窗
 
 function closeLayer(): void {
-  viewerDestroy?.();
-  viewerDestroy = null;
-  layerEl.replaceChildren();
+  band.closeLayer();
+}
+
+/** 预览要压在选择器之上：选择器（z-index 60）开着时，把 `#layer`（40）与表格浮窗抬到它上面去。 */
+function liftLayerOverPicker(): void {
+  band.lift();
 }
 
 /**
@@ -5679,8 +5506,7 @@ async function openPicker(peer: string, direct = false): Promise<void> {
 }
 
 function closePicker(): void {
-  picker.hidden = true;
-  picked = [];
+  band.closePicker();
 }
 
 async function browse(dir: string): Promise<void> {
@@ -5836,6 +5662,8 @@ document.addEventListener("keydown", (ev) => {
   // 先关最上面那层：预览弹窗 / 菜单（`#layer`）优先于选择器 —— 否则在预览里按 Esc
   // 会把下面整个选择器关掉，用户还得重新找一遍文件。
   if (layerEl.childElementCount) return closeLayer();
+  // 表格浮窗挂在 body 上、不在 `#layer` 里：它压在选择器上面时，Esc 先关它（否则关掉的是下面的选择器）。
+  if (sheetWin && !picker.hidden) return sheetWin.close();
   if (!picker.hidden) return closePicker();
   // 页内已经没有可关的东西：在外面弹层的 iframe 里时，把 Esc 交给父页去关那一层（app.ts openPeerSheet）。
   if (window.parent !== window) window.parent.postMessage({ type: "peer-esc" }, window.location.origin);
