@@ -38,6 +38,7 @@ import {
 import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
 import { failureLines, readSince } from "../../scripts/hotdeploy-log.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
+import { packageFor, shouldAdvanceBridgeId } from "../../scripts/build-record.mjs";
 
 const TAB = String.fromCharCode(9);
 
@@ -410,7 +411,13 @@ for (const name of ["hotdeploy.ts", "host/deploy-run.ts"]) {
 }
 // 按包编译后页面拿自己 bundle 的 id 比：只编 bridge 时 id 已经换了，web 的没换。
 const buildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "build.mjs"), "utf8");
-assert.ok(/targets\.includes\("web"\) \? id : previousWebId\(\)/.test(buildSrc), "没编 web 时 webId 沿用上一份");
+assert.ok(
+  /targets\.includes\("web"\) \? id : previous\.webId \|\| previous\.id/.test(buildSrc),
+  "没编 web 时 webId 沿用上一份",
+);
+// #917：id / sha 只描述 bridge 的产物 —— 判据在 build-record.mjs，build.mjs 必须真的用它。
+assert.ok(/shouldAdvanceBridgeId\(/.test(buildSrc), "build.mjs 要用 build-record 的判据决定 id / sha");
+assert.ok(/changedSince\(previous\.sha\)/.test(buildSrc), "要把「上一份产物之后改了什么」交给判据");
 const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
 assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
 // 并行编译不能让没过门禁的页面先上线：桥直接从磁盘的 web/dist 给页面。
@@ -577,5 +584,73 @@ assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSr
   assert.equal(readSince(path.join(dir, "nope.log"), 0), "");
   fs.rmSync(dir, { recursive: true, force: true });
 }
+
+// ------------------------------------------------- ⑯ build-id 的 id / sha 只描述 bridge 的产物（#917）
+
+// 事故现场：只编了 web，而 c39c6215..HEAD 里有 bridge/ 的改动（#864）。
+// 那一版 build-id 把 sha 抄成了 HEAD，脑拿旧 JS 报新 id，热部署从此再也不重编 bridge。
+const incident = { built: ["web"], previousSha: "c39c6215" };
+assert.equal(
+  shouldAdvanceBridgeId({ ...incident, changed: ["web/src/app.ts", "bridge/src/subpages.ts"] }).advance,
+  false,
+  "改动里有 bridge/ 却没编 bridge：id 不许前进",
+);
+assert.match(
+  shouldAdvanceBridgeId({ ...incident, changed: ["web/src/app.ts", "bridge/src/subpages.ts"] }).why,
+  /bridge\/src\/subpages\.ts/,
+  "要说清楚是被哪个文件拦下的",
+);
+
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge", "web"], previousSha: "c39c6215", changed: ["bridge/src/subpages.ts"] })
+    .advance,
+  true,
+  "真的编了 bridge：可以前进",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ ...incident, changed: ["web/src/app.ts"] }).advance,
+  true,
+  "改动只在 web：产物仍然等价，前进（热部署「已经在跑」的快路径靠它）",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["peer"], previousSha: "c39c6215", changed: ["peer/src/http.ts"] }).advance,
+  true,
+  "只编 peer 且改动就是 peer：前进",
+);
+assert.equal(
+  shouldAdvanceBridgeId({
+    built: ["peer"],
+    previousSha: "c39c6215",
+    changed: ["peer/src/http.ts", "bridge/src/index.ts"],
+  }).advance,
+  false,
+  "编了 peer 但 bridge/ 也改过：还不能前进",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ ...incident, changed: ["package-lock.json"] }).advance,
+  false,
+  "根依赖变过：没编 bridge 就不敢说产物等价",
+);
+assert.equal(shouldAdvanceBridgeId({ ...incident, changed: null }).advance, false, "查不到改动清单：不许前进");
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge", "peer", "web"], previousSha: "c39c6215", changed: null }).advance,
+  true,
+  "全量重编过：查不到也不要紧",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["web"], previousSha: "", changed: ["web/src/app.ts"] }).advance,
+  false,
+  "没有基线、也没编产物：别写一个说不清的 id",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge"], previousSha: "", changed: null }).advance,
+  true,
+  "第一次编 bridge：可以记",
+);
+assert.equal(packageFor(".\\bridge\\src\\index.ts"), "bridge", "Windows 分隔符与 ./ 前缀都要认");
+assert.equal(packageFor("./peer/src/x.ts"), "peer");
+assert.equal(packageFor("web/src/app.ts"), "", "web 变了不需要重编 bridge");
+assert.equal(packageFor("docs/DECISIONS.md"), "");
+assert.equal(packageFor(""), "");
 
 console.log("hotdeploy-unit: ok");
