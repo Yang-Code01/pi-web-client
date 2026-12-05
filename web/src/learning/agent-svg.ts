@@ -21,6 +21,8 @@ export type SvgResult =
       markup: string;
       /** `viewBox` 的宽，调用方用它夹显示宽度。 */
       width: number;
+      /** `<style>` 里读出来的规则（原文已丢；不写进 markup，见 `mountSvg`）。 */
+      css: string;
     }
   | { ok: false; reason: string };
 
@@ -115,6 +117,8 @@ const ATTRS = new Set([
   "mask",
   "shape-rendering",
   "vector-effect",
+  // 样式表里的规则靠它认元素（见下面 `readCss`）。类名本身没有画图含义，留着也不会执行什么。
+  "class",
 ]);
 
 /** 属性名的规范写法：XML 是大小写敏感的，一律小写输出会把 `viewBox` 变成不认识的 `viewbox`。 */
@@ -144,6 +148,41 @@ const ELEM_CANON: Record<string, string> = {
 
 /** 行内 `style` 只许这四个：别的（position / z-index / background…）在 SVG 里没有画的含义。 */
 const STYLE_OK = new Set(["fill", "stroke", "stroke-width", "opacity"]);
+
+/**
+ * `<style>` 里认的声明：只认画图的属性。位置、动画、滤镜一律不进 DOM —— 那些要么没有画的含义，
+ * 要么就是能拿去做事的东西（`position:fixed` 能把一张「图」铺到整个页面上）。
+ */
+const CSS_PROPS = new Set([
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-opacity",
+  "opacity",
+  "color",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "letter-spacing",
+  "text-anchor",
+  "dominant-baseline",
+  "stop-color",
+  "stop-opacity",
+  "clip-path",
+  "shape-rendering",
+  "vector-effect",
+  "paint-order",
+  "visibility",
+]);
+
+/** 样式表里绝不能出现的值：外链、脚本、表达式。 */
+const CSS_BAD_VALUE = /url\(|expression|javascript:|@import|[<>]/i;
 
 const escapeAttr = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
@@ -291,24 +330,42 @@ interface Scan {
   dropping: string | null;
   dropDepth: number;
   prefix: string;
+  /** `<style>` 里抄出来的原文（最后只在 `mountSvg` 里按规则逐条搬成行内样式）。 */
+  css: string;
+  /** 正在 `<style>` 里面：这期间的内容不当作标签解析。 */
+  inStyle: boolean;
 }
 
-/** 开标签；返回错误文案或 `null`（成功）。 */
-function emitOpen(scan: Scan, tok: { name: string; rest: string; selfClosing: boolean }): string | null {
+/**
+ * 整段不要的标签：脚本 / 样式表 / 外链图 / 内嵌 HTML 及其内部内容，还有拆掉只留字的 `<a>`。
+ * 返回 `true` 表示这条标签已经处理掉了（`emitOpen` 什么都不用再写）。
+ */
+function skipTag(scan: Scan, tok: { name: string; selfClosing: boolean }): boolean {
   if (scan.dropping) {
     if (!tok.selfClosing && tok.name === scan.dropping) scan.dropDepth += 1;
-    return null;
+    return true;
+  }
+  // `<style>`：内容抄进 `scan.css`（不写进 markup）。模型很爱用「类 + 样式表」画填充色，
+  // 整段当成没说就等于把它们的盒子画成黑块（用户报过：整张图一团黑）。
+  if (tok.name === "style") {
+    if (!tok.selfClosing) scan.inStyle = true;
+    return true;
   }
   if (DROP.has(tok.name)) {
     if (!tok.selfClosing) {
       scan.dropping = tok.name;
       scan.dropDepth = 1;
     }
-    return null;
+    return true;
   }
   // 拆掉的标签（`<a>`）开的一半也不写、也不进栈：关标签那边同样跳过，否则产出的是
   // `<a …>` 配一个不存在的 `</a>` —— 不平衡的 markup 过不了 `mountSvg` 的 XML 解析。
-  if (UNWRAP.has(tok.name)) return null;
+  return UNWRAP.has(tok.name);
+}
+
+/** 开标签；返回错误文案或 `null`（成功）。 */
+function emitOpen(scan: Scan, tok: { name: string; rest: string; selfClosing: boolean }): string | null {
+  if (skipTag(scan, tok)) return null;
   if (!scan.seenRoot && tok.name !== "svg") return tr("这个块不是一张 SVG");
   const isRoot = !scan.seenRoot;
   const attrs = sanitizeAttrs(tok.rest, scan.prefix, isRoot);
@@ -328,6 +385,10 @@ function emitClose(scan: Scan, name: string): string | null {
       scan.dropDepth -= 1;
       if (scan.dropDepth === 0) scan.dropping = null;
     }
+    return null;
+  }
+  if (name === "style") {
+    scan.inStyle = false;
     return null;
   }
   // 拆掉的标签没进栈（见 emitOpen），它的关标签也不该去弹别人的栈。
@@ -353,6 +414,14 @@ const isUsableWidth = (width: number | null): width is number => width !== null 
 function scanInto(scan: Scan, text: string): string | null {
   let i = 0;
   while (i < text.length) {
+    if (scan.inStyle) {
+      const end = text.toLowerCase().indexOf("</style", i);
+      if (end < 0) return tr("这张图不完整（标签没闭合）");
+      scan.css += text.slice(i, end);
+      scan.inStyle = false;
+      i = end;
+      continue;
+    }
     const lt = text.indexOf("<", i);
     if (lt < 0) {
       if (!scan.dropping) scan.out += text.slice(i);
@@ -383,6 +452,8 @@ export function prepareSvg(source: string, ns: string): SvgResult {
     dropping: null,
     dropDepth: 0,
     prefix: `${ns.replace(/[^a-zA-Z0-9-]/g, "")}-`,
+    css: "",
+    inStyle: false,
   };
   const err = scanInto(scan, text);
   if (err) return { ok: false, reason: err };
@@ -390,7 +461,104 @@ export function prepareSvg(source: string, ns: string): SvgResult {
   if (!scan.seenRoot) return { ok: false, reason: tr("这个块不是一张 SVG") };
   const width = scan.width;
   if (!isUsableWidth(width)) return { ok: false, reason: tr("这张图没有可用的 viewBox，不知道有多大") };
-  return { ok: true, markup: scan.out, width };
+  return { ok: true, markup: scan.out, width, css: scan.css.trim() };
+}
+
+interface CssRule {
+  selectors: string[];
+  decls: [string, string][];
+}
+
+/**
+ * 把模型写在 `<style>` 里的规则读出来（纯字符串层，可在 node 里单测）。
+ *
+ * 认不出的整条丢掉：这里既不是「把 CSS 原样交给浏览器」，也不是「猜它想干什么」——
+ * 只把白名单里的属性搬成行内样式，选择器认不出来最多是那一块没上色。
+ */
+export function readCss(css: string): CssRule[] {
+  const rules: CssRule[] = [];
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf("{", i);
+    if (open < 0) break;
+    // 前面的 `@import url(...);` 之类没有花括号、以分号结尾：一并当成这条规则的「头」的话，
+    // 这条本来该留的规则会被认成 at-rule 整条丢掉。
+    const head = text.slice(i, open).split(";").pop()?.trim() ?? "";
+    let depth = 1;
+    let j = open + 1;
+    for (; j < text.length && depth > 0; j += 1) {
+      if (text[j] === "{") depth += 1;
+      else if (text[j] === "}") depth -= 1;
+    }
+    const body = text.slice(open + 1, Math.max(open + 1, j - 1));
+    i = j;
+    if (head.startsWith("@")) continue;
+    const selectors = head
+      .split(",")
+      .map((sel) => sel.trim())
+      .filter(usableSelector);
+    const decls = readDecls(body);
+    if (selectors.length && decls.length) rules.push({ selectors, decls });
+  }
+  return rules;
+}
+
+/** 只在自家子树里 select 的选择器才收：带 url(、@ 或反斜杠转义的整条不要。 */
+function usableSelector(selector: string): boolean {
+  return (
+    Boolean(selector) &&
+    selector.length <= 120 &&
+    !/url\(|@|\\/.test(selector) &&
+    /^[a-zA-Z0-9\s.#>+~:*=()[\]"'-]+$/.test(selector)
+  );
+}
+
+function readDecls(body: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const part of body.split(";")) {
+    const at = part.indexOf(":");
+    if (at < 0) continue;
+    const name = part.slice(0, at).trim().toLowerCase();
+    const value = part
+      .slice(at + 1)
+      .replace(/!important/i, "")
+      .trim();
+    if (!CSS_PROPS.has(name) || !value || value.length > 160 || CSS_BAD_VALUE.test(value)) continue;
+    out.push([name, value]);
+  }
+  return out;
+}
+
+/**
+ * 把样式表搬成行内样式：浏览器看到的只有我们逐条 `setProperty` 的声明，CSS 原文一个字节都不进 DOM。
+ *
+ * 顺序近似层叠（后写的赢），行内已有同一条时不动（行内样式本来就比样式表硬）。
+ * `var(--ink)` 这类值留在这里才解释得开 —— 塞进 presentation attribute 是不认变量的。
+ */
+function applyCss(svg: SVGSVGElement, css: string): void {
+  for (const rule of readCss(css)) {
+    for (const selector of rule.selectors) {
+      for (const node of nodesFor(svg, selector)) {
+        for (const [prop, value] of rule.decls) {
+          if (!node.style.getPropertyValue(prop)) node.style.setProperty(prop, value);
+        }
+      }
+    }
+  }
+}
+
+/** 选择器命中的节点；`svg` / `:root` 要额外把根自己算进去（它不在 `querySelectorAll` 的结果里）。 */
+function nodesFor(svg: SVGSVGElement, selector: string): SVGElement[] {
+  const rootHit = /^(svg|:root)\s*$/.test(selector) ? [svg] : [];
+  try {
+    const found = Array.from(svg.querySelectorAll(selector)).filter(
+      (node): node is SVGElement => node instanceof SVGElement,
+    );
+    return [...rootHit, ...found];
+  } catch {
+    return rootHit;
+  }
 }
 
 /**
@@ -400,12 +568,14 @@ export function prepareSvg(source: string, ns: string): SvgResult {
  * DOM）。只有这一路：`prepareSvg` 保证根上写了 xmlns，XML 解析成功就一定拿到 SVG 命名空间的节点；
  * 解析失败（浏览器给出的根是 `<parsererror>`）就当没有 —— 页面降级成「这张图没画出来」，不要抛给调用方。
  */
-export function mountSvg(markup: string, width = 0): SVGSVGElement | null {
+export function mountSvg(markup: string, width = 0, css = ""): SVGSVGElement | null {
   const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
   if (doc.documentElement?.nodeName.toLowerCase() !== "svg") return null;
   if (doc.querySelector("parsererror")) return null;
   const svg = adoptSvg(document.importNode(doc.documentElement, true));
   if (!svg) return null;
+  // `<style>` 里的规则在这里落地（逐条搬成行内样式，CSS 原文不注入）。
+  if (css) applyCss(svg, css);
   // 宽度夹到 `viewBox` 那一档（计划 §8.3 第 4 步）：比它窄的栏里铺满，比它宽的栏里不许继续放大 ——
   // 「正文 viewBox 宽 720」是排版约定，撑成整屏就不是那张图了。`width` 为 0（老调用方）时才退回 100%。
   svg.style.maxWidth = width > 0 ? `min(100%, ${width}px)` : "100%";

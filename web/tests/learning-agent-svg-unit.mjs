@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { prepareSvg } = await import("../src/learning/agent-svg.ts");
+const { prepareSvg, readCss } = await import("../src/learning/agent-svg.ts");
 
 const svg = (inner, attrs = 'viewBox="0 0 720 300"') => `<svg ${attrs}>${inner}</svg>`;
 
@@ -28,11 +28,44 @@ test("干净的一张图：原样留下，能量出 viewBox 的宽", () => {
   assert.match(out.markup, /fill="var\(--ink\)"/);
 });
 
-test("脚本与样式表整段删掉（连里面的字一起）", () => {
+test("脚本整段删掉；样式表只抄规则、markup 里没有 <style>", () => {
   const out = prepareSvg(svg("<script>alert(1)</script><style>rect{fill:red}</style><g/>"), "d1");
   assert.equal(out.ok, true);
-  assert.doesNotMatch(out.markup, /script|alert|style>|fill:red/i);
+  assert.doesNotMatch(out.markup, /script|alert|style|<g[^>]*fill/i);
   assert.match(out.markup, /<g\/?>/);
+  // 规则本身留着（挂节点时逐条搬成行内样式），但原文不进 DOM。
+  assert.match(out.css, /rect\s*\{\s*fill:\s*red/);
+});
+
+test("类名留着、样式表里的类选择器能对上（模型爱用「类 + style」画填充色）", () => {
+  const out = prepareSvg(
+    svg('<style>.card{fill:#eef;stroke:#8aa4e8}</style><rect class="card" width="10" height="10"/>'),
+    "d2",
+  );
+  assert.equal(out.ok, true);
+  assert.match(out.markup, /class="card"/);
+  assert.match(out.css, /\.card/);
+  // 样式表里的值不许带外链。
+  const urly = prepareSvg(svg("<style>rect{fill:url(https://evil/x.svg#a)}</style><rect/>"), "d2");
+  assert.equal(readCss(urly.css).length, 0);
+});
+
+test("样式表：只认画图属性，位置 / 动画 / 外链整条丢", () => {
+  const rules = readCss(
+    "@import url(https://evil/x.css);" +
+      ".a,.b{fill:var(--ink);position:fixed;animation:x 1s}" +
+      "@media print{.c{fill:red}}" +
+      ".d{stroke:url(https://evil/x.svg#p);opacity:.5}",
+  );
+  const decls = rules.flatMap((rule) => rule.decls);
+  assert.deepEqual(
+    decls.map(([name]) => name),
+    ["fill", "opacity"],
+  );
+  assert.deepEqual(
+    rules.map((rule) => rule.selectors),
+    [[".a", ".b"], [".d"]],
+  );
 });
 
 test("外链图、内嵌 HTML 删掉；链接元素拆掉但里面的字留着", () => {

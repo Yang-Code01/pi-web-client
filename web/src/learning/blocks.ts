@@ -127,7 +127,7 @@ export interface RenderOpts {
 /** 一张图：净化 + 挂载。画不出来时给一句人话（`live` 时返回 null，让调用方静默）。 */
 function figure(source: string, ns: string, alt: string, live: boolean): Element | null {
   const made = prepareSvg(source, ns);
-  const svg = made.ok ? mountSvg(made.markup, made.width) : null;
+  const svg = made.ok ? mountSvg(made.markup, made.width, made.css) : null;
   if (made.ok && svg) {
     if (alt) {
       svg.setAttribute("role", "img");
