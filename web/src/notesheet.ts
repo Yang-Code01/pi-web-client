@@ -16,13 +16,23 @@ import { icon, face, type IconName } from "./icons.ts";
 import { FailPanel } from "./failpanel.ts";
 import { ripeEntries, type FailLedger } from "./failures.ts";
 import { RichEditor } from "./notes/editor.ts";
+import { handoffSessionName } from "./notes/handoff.ts";
+import {
+  handoffMenu as openHandoffMenu,
+  placePop,
+  statusMenu as openStatusMenu,
+  STATUS_GLYPH,
+  STATUS_KEY,
+  type MenuHost,
+} from "./notes/menus.ts";
+import { openImageLightbox } from "./lightbox.ts";
 import { notePeerGuard, type PeerNoteBlock } from "./notes/peer-guard.ts";
 import { isRichEmpty, plainText, richToMarkdown, textToRich } from "./notes/rich.ts";
 import type { RuleBook } from "./rules.ts";
 import type { Note, NoteKind, NoteStatus, NotesLayout } from "./types.ts";
 import "./notes.css";
 import { tr } from "./i18n/index.ts";
-import { appZoom, markSurface, mountOverlay, openBlobImage, pushEscLayer, retireOverlay } from "./modal.ts";
+import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
 
 export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string }[] = [
   { id: "bug", label: "bug", glyph: "bug" },
@@ -30,9 +40,6 @@ export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string
   { id: "idea", label: tr("想法"), glyph: "◇" },
   { id: "chore", label: tr("杂事"), glyph: "○" },
 ];
-
-const STATUS_KEY: Record<NoteStatus, string> = { pending: "待处理", done: "已处理", dropped: "已忽略" };
-const STATUS_GLYPH: Record<NoteStatus, string> = { pending: "○", done: "✓", dropped: "−" };
 
 /** 左栏在看哪一堆：在列表里 / 归档 / 垃圾箱 / AI 出错记录（只读，不算笔记）。 */
 type View = "active" | "archived" | "trash" | "failures";
@@ -209,28 +216,6 @@ export function noteMarkdown(note: Note): string {
   const lines = [`## ${note.title}`, head, "", body];
   if (note.shots.length) lines.push("", ...note.shots.map((s) => `![](${s})`));
   return lines.join("\n");
-}
-
-/**
- * 「交给 agent → 新开一个会话」时预填进名字框的那个名字。
- *
- * 笔记直接用标题（用户报的就是这条：交出去时名字框该是标题，不该是空的）；「AI 出错记录」那份正文
- * 没有单独的标题，取第一行有内容的（去掉 `##` 记号，剩下「某工具失败 · 3 次」这种）。
- *
- * 不在这里截长度：笔记标题上限 200（`bridge/src/notes.ts:54`），新会话名字框按 120 个 UTF-16 码元
- * 截（`app.ts` 的 `nameField.maxLength`，桥 `sessions.ts:1409` 也是 `name.length > 120` 就拒）；
- * 切点正好落在代理对中间时那边少收一个，不会留半个 emoji。桥只在「没给名字、自己从首条消息
- * 取」时才 `slice(0, 40)`（`bridge/src/sessions.ts:1183`），显式传进来的 name 不截。
- */
-export function handoffSessionName(title: string | null | undefined, text: string): string {
-  return (
-    (title ?? "").trim() ||
-    text
-      .split("\n")
-      .map((line) => line.replace(/^#+\s*/, "").trim())
-      .find(Boolean) ||
-    ""
-  );
 }
 
 export class NotesSheet {
@@ -462,7 +447,7 @@ export class NotesSheet {
     const head = el("div", "nc-doc-head");
     this.statusBtn = el("button", "nc-status", STATUS_GLYPH.pending) as HTMLButtonElement;
     this.statusBtn.hidden = true;
-    this.statusBtn.onclick = () => this.statusMenu(this.statusBtn);
+    this.statusBtn.onclick = () => openStatusMenu(this.statusBtn, this.menuHost());
     this.docTimeEl = el("span", "nc-doc-time", "");
     head.append(this.statusBtn, this.docTimeEl);
     return head;
@@ -1241,7 +1226,7 @@ export class NotesSheet {
       const img = el("img") as HTMLImageElement;
       img.src = src;
       img.alt = alt;
-      img.onclick = () => openBlobImage(src);
+      img.onclick = () => openImageLightbox(src, alt);
       tile.append(img);
       if (remove) {
         const x = el("button", "nc-shot-x", "×");
@@ -1366,94 +1351,21 @@ export class NotesSheet {
     return row;
   }
 
-  /** 状态按钮 → 三个状态 + 归档 / 删除（跟列表行上那两个图标同一个落点）。 */
-  private statusMenu(anchor: HTMLElement): void {
-    document.querySelector(".note-handoff")?.remove();
-    const r = anchor.getBoundingClientRect();
-    const pop = markSurface(el("div", "note-handoff"), "menu");
-    // 挂进 #app 才跟「外观 → 字号」的 zoom 一起缩；量到的是视觉 px，写进 style 前先除一次缩放。
-    pop.style.left = `${Math.max(12, Math.min(r.left, window.innerWidth - 274)) / appZoom()}px`;
-    pop.style.top = `${(r.bottom + 6) / appZoom()}px`;
-    const add = (label: IconName | string, hint: string, run: () => void, text?: string): void => {
-      const b = el("button");
-      const labelBox = el("span", "handoff-label");
-      labelBox.append(face(label, 13));
-      if (text) labelBox.append(document.createTextNode(` ${text}`));
-      b.append(labelBox, el("span", "handoff-hint", hint));
-      b.onclick = () => {
-        pop.remove();
-        run();
-      };
-      pop.append(b);
+  /** 菜单要的那点能力：图标菜单在 `notes/menus.ts`，这里只把点击转回自己。 */
+  private menuHost(): MenuHost {
+    return {
+      editingId: () => this.editing?.id ?? undefined,
+      setStatus: (status) => this.setStatus(status),
+      setLife: (id, life) => this.setLife(id, life),
+      prefill: (text, name) => this.host.prefill(text, name),
+      newSessionWith: (text, name) => this.host.newSessionWith(text, name),
+      close: () => this.close(),
     };
-    for (const status of ["pending", "done", "dropped"] as NoteStatus[]) {
-      add(`${STATUS_GLYPH[status]} ${tr(STATUS_KEY[status])}`, tr("点一下就落盘"), () => this.setStatus(status));
-    }
-    if (this.editing?.id) {
-      add(
-        "archive",
-        tr("不在列表里，复原才回来"),
-        () => this.editing?.id && this.setLife(this.editing.id, "archived"),
-        tr("归档"),
-      );
-      add(
-        "trash",
-        tr("放进垃圾箱，可复原"),
-        () => this.editing?.id && this.setLife(this.editing.id, "trashed"),
-        tr("删除"),
-      );
-    }
-    mountOverlay(pop);
-    setTimeout(
-      () =>
-        document.addEventListener(
-          "click",
-          (ev) => {
-            if (!pop.contains(ev.target as Node)) pop.remove();
-          },
-          { once: true },
-        ),
-      0,
-    );
   }
 
   /** `title` 只用来预填「新开一个会话」的名字框；不给就从正文首行取（AI 出错记录那条出口）。 */
   handoffMenu(anchor: HTMLElement, text: string, title?: string): void {
-    document.querySelector(".note-handoff")?.remove();
-    const r = anchor.getBoundingClientRect();
-    const pop = markSurface(el("div", "note-handoff"), "menu");
-    pop.style.position = "fixed";
-    pop.style.left = `${Math.max(12, Math.min(r.right - 260, innerWidth - 274)) / appZoom()}px`;
-    pop.style.top = `${(r.bottom + 6) / appZoom()}px`;
-    const add = (label: string, hint: string, run: () => void) => {
-      const b = el("button");
-      b.append(el("span", "handoff-label", label), el("span", "handoff-hint", hint));
-      b.onclick = () => {
-        pop.remove();
-        run();
-      };
-      pop.append(b);
-    };
-    add(tr("预填到当前会话"), tr("写进输入框，Enter 才发"), () => {
-      this.host.prefill(text, handoffSessionName(title, text));
-      this.close();
-    });
-    add(tr("新开一个会话"), tr("建好后填进那个会话的输入框，不自动发送"), () => {
-      this.host.newSessionWith(text, handoffSessionName(title, text));
-      this.close();
-    });
-    mountOverlay(pop);
-    setTimeout(
-      () =>
-        document.addEventListener(
-          "click",
-          (ev) => {
-            if (!pop.contains(ev.target as Node)) pop.remove();
-          },
-          { once: true },
-        ),
-      0,
-    );
+    openHandoffMenu(anchor, text, title, this.menuHost(), handoffSessionName);
   }
 
   // ---------------------------------------------------------------- 内网通连动（#509）
@@ -1465,10 +1377,7 @@ export class NotesSheet {
     const blank = !String(note.title ?? "").trim() && !plainText(note.body ?? "").trim();
     const tooBig = notePeerGuard(full.title, full.body, full.shots.length);
     document.querySelector(".note-handoff")?.remove();
-    const r = anchor.getBoundingClientRect();
     const pop = markSurface(el("div", "note-handoff note-peer-menu"), "menu");
-    pop.style.left = `${Math.max(12, Math.min(r.right - 300, innerWidth - 314)) / appZoom()}px`;
-    pop.style.top = `${(r.bottom + 6) / appZoom()}px`;
     const add = (label: string, hint: string, disabled: boolean, run: () => void): void => {
       const b = el("button") as HTMLButtonElement;
       b.append(el("span", "handoff-label", label), el("span", "handoff-hint", hint));
@@ -1487,7 +1396,7 @@ export class NotesSheet {
       el("span", "handoff-hint", tr("只看一眼它开没开")),
     );
     pop.append(waiting);
-    mountOverlay(pop);
+    placePop(pop, anchor);
     setTimeout(
       () =>
         document.addEventListener(
@@ -1515,6 +1424,8 @@ export class NotesSheet {
           Boolean(why) || blank || Boolean(tooBig),
           () => void this.submitToPeer(),
         );
+        // 换过内容高度会变（“正在问…”那行 vs 一行结果），还按同一颗按钮重新摆一次。
+        placePop(pop, anchor);
       })
       .catch((err: Error) => {
         if (!pop.isConnected) return;

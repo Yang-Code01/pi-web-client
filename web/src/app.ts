@@ -28,6 +28,7 @@ import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
 import { highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
+import { openImageLightbox } from "./lightbox.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
@@ -6794,26 +6795,7 @@ export class App {
    * 的槽位，所以从待发图片弹层里点开时，下面那层还在，关掉大图接着删图。
    */
   private openImage(src: string, alt = ""): void {
-    if (!src) return;
-    const back = el("div", "image-view");
-    const img = el("img", "image-view-img") as HTMLImageElement;
-    img.src = src;
-    img.alt = alt || tr("图片");
-    const close = el("button", "image-view-x", "×") as HTMLButtonElement;
-    close.type = "button";
-    close.title = tr("关闭");
-    close.setAttribute("aria-label", tr("关闭"));
-    const popEsc = pushEscLayer({ onEsc: () => shut() });
-    const shut = (): void => {
-      popEsc();
-      retireOverlay(back);
-    };
-    close.onclick = shut;
-    back.append(img, close);
-    // 灯箱是「点遮罩不关」的唯一例外（D437）：看图点黑底退出最自然，误触也不丢东西。
-    // dialog-geom: 不装抓手 —— 图片灯箱：图是等比缩放（`max-height: 86vh`），拉窗只是多黑边
-    this.overlay(back, "window", { dim: "dark", dismiss: shut });
-    close.focus();
+    openImageLightbox(src, alt);
   }
 
   private async openPreview(
