@@ -106,13 +106,8 @@
   white-space: pre-wrap;
 }
 
-/* 宽栏（`learning.css` 的 `.ln-wide`）里正文按可读行宽排：CJK 一行四十几字，14px 下约 616px。
-   弹窗拖宽时变宽的是图与卡片，不是把一句句话拉成一条长线。 */
-.learning-root.ln-wide .lp-text,
-.learning-root.ln-wide .lp-q,
-.learning-root.ln-wide .lp-ask {
-  max-width: 44em;
-}
+/* 正文跟着这一栏走，不另设行宽上限：屏幕宽度尽量用上，窄了就自然变窄（主站那边同一个口径，
+   见 `styles.css` 那段 Q-025 的注释）。真要缩，就把弹窗拖窄 —— 不必让句子和输入框各算一套宽度。 */
 
 /* 还没切出 JSON 块时的前言：淡一档，让人看出这不是答案本体。 */
 .lp-raw {
@@ -544,7 +539,8 @@
 
 /* ---------------------------------------------------------------- 左目录与地图（#869） */
 
-/* 两栏：目录 | 问答。底栏与顶栏在 `.learning-root` 那一条列里（这里是中间的 `.tp-main`）。 */
+/* 两栏：目录 | 正文列。底栏（输入框）跟正文列**放在同一个盒子里**，两者才总是同宽 ——
+   它以前挂在 `.learning-root` 上，会从最左边（目录下面）一路铺到右边，比正文宽出一整栏。 */
 .tp-main {
   display: flex;
   flex: 1 1 auto;
@@ -552,6 +548,16 @@
   min-height: 0;
   /* 地图盖在问答区上面（窄版目录也是），所以这里是定位祖宗。 */
   position: relative;
+}
+
+/* 正文列：滚动区 + 底栏。只有这一个孩子吃宽度，底栏因此与问答区严格对齐。 */
+.tp-col {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* 左栏：自己滚，不跟着问答一起滚。 */

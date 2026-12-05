@@ -84,6 +84,8 @@ class TopicPage {
   private readonly map: LearningMap;
   /** 左目录 + 问答区的容器（窄版里目录是它上面的浮层）。 */
   private readonly main = el("div", "tp-main");
+  /** 正文列：问答区 + 底栏（输入框），同一列才能同宽。 */
+  private readonly column = el("div", "tp-col");
   /** 「回到刚才那一页」：只有从地图跳过来之后才出现（跳完记住来处，见 `mapJump`）。 */
   private readonly backChip = button(tr("回到刚才那一页"), "ln-btn tp-back");
   private readonly status = el("p", "tp-status");
@@ -205,8 +207,11 @@ class TopicPage {
 
     this.status.hidden = true;
     this.list.append(el("p", "ln-muted", tr("正在读取…")));
-    this.main.append(this.toc.node, this.map.node, this.list, this.backChip);
-    this.root.replaceChildren(head, this.status, this.main, this.foot);
+    // 底栏跟问答区放进同一个列里：它以前是 `.learning-root` 的孩子，会横跨整个弹窗（连目录
+    // 那一栏也算进去），比正文宽出一整块。现在两者同宽，弹窗怎么拖都对齐。
+    this.column.append(this.list, this.foot);
+    this.main.append(this.toc.node, this.map.node, this.column, this.backChip);
+    this.root.replaceChildren(head, this.status, this.main);
     // 滚动到哪一页就把目录上哪一行点亮（目录自己是不知道滚动位置的）。
     this.list.onscroll = () => this.syncCurrent();
     // 地图开着时 Esc 先收地图，而不是把整扇 Learning 关掉（主站那条 Esc 在 `main.ts` 里往下传）。
