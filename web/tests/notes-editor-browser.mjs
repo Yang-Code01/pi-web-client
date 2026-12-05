@@ -54,6 +54,14 @@ assert.equal(await count("pre code"), 1);
 await page.evaluate(() => window.ed.setHtml("<p>a</p><script>alert(1)</script>"));
 assert.equal(await count("script"), 0, "setHtml 也要挡掉脚本");
 
+// 纯文本（没有块级标签）也不能被 ensureBlock 当成空内容覆盖掉：
+// 内网通编辑纯文本消息时走的正是这条路，预填曾经整段消失（D499 之后修的）。
+await page.evaluate(() => window.ed.setHtml("纯文本预填"));
+assert.equal(await count("p"), 1, "纯文本要包进段落");
+assert.match(await docHtml(), /纯文本预填/, "纯文本不该被清空");
+await page.evaluate(() => window.ed.setHtml("第一行\n第二行"));
+assert.match(await docHtml(), /第一行[\s\S]*第二行/, "纯文本要保住文字");
+
 // ---------------------------------------------------------------- 选区 + 粗体
 
 await page.evaluate(() => {

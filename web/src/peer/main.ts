@@ -27,6 +27,7 @@ import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { LayerBand } from "./layer-band.ts";
+import { composeHint } from "./compose-hint.ts";
 import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
@@ -3856,7 +3857,7 @@ function prioButton(id: string): HTMLElement {
 
 function composeBox(t: Thread): HTMLElement {
   if (composeEl && composeFor === t.nodeId) {
-    (composeEl.querySelector(".hintline") as HTMLElement | null)?.replaceChildren();
+    composeHint.paint(editUi.active);
     paintReplyBar();
     composeEl.querySelector(".prio-pick")?.replaceWith(prioButton(t.nodeId));
     return composeEl;
@@ -3881,8 +3882,6 @@ function composeBox(t: Thread): HTMLElement {
   // 精简工具栏（#515）：粗 / 斜 / 下划线 / 删除线 / 列表 / 引用 / 代码块。行内代码与链接靠 Markdown 输入规则。
   const toolbar = h("div", "peer-tools");
   const body = h("div", "peer-rich");
-  body.dataset.placeholder = tr("发给 {p1}", { p1: t.nickname });
-  body.dataset.empty = "1";
   body.dataset.keep = "compose";
   const ed = new RichEditor({
     body,
@@ -3909,6 +3908,7 @@ function composeBox(t: Thread): HTMLElement {
   smile.addEventListener("mousedown", (ev) => ev.preventDefault());
   const hint = h("span", "hintline", tr("Enter 发送，Shift+Enter 换行；拖文件或粘贴截图会先放进输入框"));
   const btn = h("button", "send", tr("发送"));
+  composeHint.bind(body, btn, hint, t.nickname);
   btn.type = "button";
   btn.addEventListener("click", () => void send());
   const at = t.group

@@ -4192,6 +4192,8 @@ export const en: Dict = {
   标题不能是空的: "The title can't be empty",
   消息操作: "Message actions",
   编辑消息: "Editing message",
+  编辑这条消息: "Edit this message",
+  "Enter 保存，Shift+Enter 换行": "Enter to save · Shift+Enter for a new line",
   编辑记录: "Edit note",
   "附件对不上，先取消再重来": "Attachment mismatch — cancel and start over",
 
