@@ -15,11 +15,13 @@
  * 三个包互不依赖（bridge 只被 node 跑、peer 自己一个 tsc、web 只读自己的 src），
  * 串行纯粹是历史写法：实测全量 49s 里有 20s 是排队。现在并行 spawn，等最慢的那个。
  *
- * build-id 在**全部成功后**才写：只编 web 时也写，否则热部署拿不到新 sha，
- * 「目标提交已经在跑」这个快路径永远走不上。
+ * build-id 在**全部成功后**才写。`id` / `sha` 只描述 **bridge 的产物**（见 build-record.mjs 抬头）：
+ * 只编 web / peer 时也可能前进（那一轮的改动没碰 bridge），但改动里带了 `bridge/` 就原地不动 ——
+ * 否则脑会拿着几周前的 JS 报一个最新提交的 id，热部署从此再也不重编 bridge（#917）。
  */
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
+import { shouldAdvanceBridgeId } from "./build-record.mjs";
 import { discardStage, promoteDist } from "../web/scripts/promote-dist.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -78,6 +80,31 @@ function shortSha() {
   }
 }
 
+/** git 的输出；失败返回 null（跟「成功但没输出」的 "" 分开）。 */
+function gitOut(args) {
+  try {
+    return execFileSync("git", ["-C", root, ...args], {
+      encoding: "utf8",
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** `<sha>..HEAD` 的改动清单；查不到（没有基线 / 不是祖先 / git 出错）返回 null。 */
+function changedSince(sha) {
+  if (!sha) return null;
+  if (gitOut(["merge-base", "--is-ancestor", sha, "HEAD"]) === null) return null;
+  const out = gitOut(["diff", "--name-only", `${sha}..HEAD`]);
+  if (out === null) return null;
+  return out
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 const sha = shortSha();
 const id = `${sha}-${Date.now().toString(36)}`;
 // web 只编到 dist.next，等所有包都过了才在下面换上（见 web/scripts/promote-dist.mjs）。
@@ -131,30 +158,52 @@ if (failed.length) {
 if (targets.includes("web")) promoteDist();
 
 // 写在 tsc 之后：tsc 不清理 dist，但 build-id 必须描述这次产物。
-// 只编 web/peer 时也要写：热部署靠它知道「正在跑的是哪个提交」。
+// 只编 web/peer 时也要写（热部署靠它知道「正在跑的是哪个提交」），但 id/sha 只在
+// bridge / peer 的源码自上次编译以来没动过时才前进 —— 判据与代价见 build-record.mjs。
 // `webId` 单独记：web 的 id 是 vite 编译时嵌进 bundle 的，这次没编 web 就还是上一份的。
 // 桥把它当 `webBuildId` 发给页面，页面拿它和自己的 `__BUILD_ID__` 比——拿 `id` 比的话，
 // 只编 bridge 之后两边永远对不上，「服务已更新，刷新后生效」刷新也消不掉。
 const idFile = path.join(root, "bridge", "dist", "build-id.json");
-function previousWebId() {
+
+/** 上一份记录；没有就全空。旧格式没有 webId，用 id 当猜测（那时三包总是一起编）。 */
+function previousRecord() {
   try {
-    const prev = JSON.parse(fs.readFileSync(idFile, "utf8"));
-    // 旧格式没有 webId：那时候每次都是三包一起编（或只编 bridge 做测试），`id` 是最接近的猜测。
-    const v = typeof prev.webId === "string" && prev.webId ? prev.webId : prev.id;
-    return typeof v === "string" && v ? v : undefined;
+    const prev = JSON.parse(fs.readFileSync(idFile, "utf8")) ?? {};
+    const str = (v) => (typeof v === "string" ? v : "");
+    return { id: str(prev.id), sha: str(prev.sha), webId: str(prev.webId) };
   } catch {
-    return undefined;
+    return { id: "", sha: "", webId: "" };
   }
 }
-const webId = targets.includes("web") ? id : previousWebId();
+
+const previous = previousRecord();
+const verdict = shouldAdvanceBridgeId({
+  built: targets,
+  previousSha: previous.sha,
+  // 自己编了 bridge 并不代表 peer 也是新的：这一行要的是「上一份产物之后改过什么」，两包分开放。
+  changed: changedSince(previous.sha),
+});
+const recordId = verdict.advance ? id : previous.id;
+const recordSha = verdict.advance ? sha : previous.sha;
+const webId = targets.includes("web") ? id : previous.webId || previous.id;
 if (fs.existsSync(path.join(root, "bridge", "dist"))) {
-  try {
-    fs.writeFileSync(
-      idFile,
-      JSON.stringify({ id, sha, ...(webId ? { webId } : {}), at: new Date().toISOString() }, null, 2) + "\n",
-    );
-  } catch (e) {
-    console.error(`写 bridge/dist/build-id.json 失败：${e.message}`);
-    process.exit(1);
+  if (!recordId) {
+    // 没有可参照的基线、这次也没编 bridge：宁可让它读到版号，也别写个空 id 搅乱热部署。
+    console.log(`不写 bridge/dist/build-id.json：${verdict.why}`);
+  } else {
+    if (!verdict.advance) console.log(`build-id 不前进（仍是 ${recordId}）：${verdict.why}`);
+    try {
+      fs.writeFileSync(
+        idFile,
+        JSON.stringify(
+          { id: recordId, sha: recordSha, ...(webId ? { webId } : {}), at: new Date().toISOString() },
+          null,
+          2,
+        ) + "\n",
+      );
+    } catch (e) {
+      console.error(`写 bridge/dist/build-id.json 失败：${e.message}`);
+      process.exit(1);
+    }
   }
 }
