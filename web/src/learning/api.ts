@@ -45,6 +45,17 @@ export interface LearningSettings {
 }
 
 /**
+ * `/settings` 的一页：设置本身 + **没挑过模型时真正在用的那一个**（`provider/id`）。
+ *
+ * 后者不落盘（它是 pi 全局设置里的 `defaultProvider` + `defaultModel`），只为了「默认模型」
+ * 四个字能变成具体名字 —— 不然用户点了模型窗才知道自己在用哪个。
+ */
+export interface LearningSettingsView {
+  settings: LearningSettings;
+  defaultModel?: string;
+}
+
+/**
  * 一条追问链从哪儿长出来（#868）：哪条问答的第几个字到第几个字。
  *
  * 锚的是**字符区间**（同 `PLAN-learning.md` §8.5 的标记）：字号、主题、区域倍率都会让几何变，
@@ -267,7 +278,7 @@ export function restoreTopic(input: { ws: string; name: string }): Promise<{ slu
   return call(`/deleted/restore`, { method: "POST", body: JSON.stringify(input) });
 }
 
-export function getSettings(): Promise<{ settings: LearningSettings }> {
+export function getSettings(): Promise<LearningSettingsView> {
   return call(`/settings`);
 }
 
@@ -278,7 +289,7 @@ export function saveSettings(input: {
   location?: LearningLocation;
   model?: string;
   thinking?: string;
-}): Promise<{ settings: LearningSettings }> {
+}): Promise<LearningSettingsView> {
   return call(`/settings`, { method: "POST", body: JSON.stringify(input) });
 }
 

@@ -103,6 +103,8 @@ class TopicPage {
   private openNote = "";
   /** 模型按钮当下的选择；`null`＝还没挑过，跟着主站默认。 */
   private pick: LearningModelRef | null = null;
+  /** 没挑过模型时真正在用的那个（pi 全局的 `defaultProvider` + `defaultModel`，桥回的）。 */
+  private fallback: LearningModelRef | null = null;
   /** 还欠着答复的那一单（模型窗的一次性凭据）。 */
   private reqId = "";
   private reqSeq = 0;
@@ -230,6 +232,7 @@ class TopicPage {
       ]);
       if (this.closed) return;
       this.pick = modelRefOfKey(settings.settings.model ?? "", settings.settings.thinking ?? "");
+      this.fallback = modelRefOfKey(settings.defaultModel ?? "");
       this.paintChip();
       if (this.trashOpen) {
         await this.loadTrash();
@@ -666,10 +669,15 @@ class TopicPage {
   }
 
   private paintChip(): void {
-    this.chip.textContent = shortModel(this.pick);
+    // 没挑过模型时把「默认」写具体：chip 上只放 id，全串（含来源）进 title ——
+    // 用户以前只知道「默认模型」四个字，根本不知道是谁在讲。
+    const shown = this.pick ?? this.fallback;
+    this.chip.textContent = shortModel(shown);
     this.chip.title = this.pick
       ? tr("现在用 {p1} 讲；点开是主站那扇模型窗", { p1: modelKeyOf(this.pick) })
-      : tr("用哪个模型讲：点开是主站那扇模型窗");
+      : this.fallback
+        ? tr("跟随 pi 默认（{p1}）；点开是主站那扇模型窗", { p1: modelKeyOf(this.fallback) })
+        : tr("用哪个模型讲：点开是主站那扇模型窗");
   }
 
   /** 点模型按钮：叫主站那扇真窗（这一页不画下拉，两份 UI 一定会漂）。 */

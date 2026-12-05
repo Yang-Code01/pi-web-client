@@ -10,6 +10,7 @@
 import type http from "node:http";
 import { resolvePi } from "../pi.ts";
 import { statePath } from "../paths.ts";
+import { defaultModelRef } from "../pisettings.ts";
 import {
   LearningAgent,
   type AgentAsk as AskInput,
@@ -144,7 +145,11 @@ async function route(ctx: LearningHttpCtx, path: string): Promise<boolean> {
 }
 
 async function settingsRoute(ctx: LearningHttpCtx, method: string): Promise<boolean> {
-  if (method === "GET") return reply(ctx, { settings: ctx.store.settings() });
+  // 「默认模型」不是学习台自己存的东西（不落盘）：它是 pi 全局设置里那对 `defaultProvider` +
+  // `defaultModel`，也就是这台学习台**没挑过模型时真正在用的那一个**。页面光写「默认模型」
+  // 四个字，用户不知道是谁在讲 —— 一起回过去，让 chip 直接写出模型名。
+  const view = () => ({ settings: ctx.store.settings(), defaultModel: defaultModelRef() });
+  if (method === "GET") return reply(ctx, view());
   if (method !== "POST") return false;
   const body = await bodyOf(ctx);
   // 三项各记各的：没给的那项原地不动（`locationOf` 对空 / 没给都返回 `undefined`）。
@@ -153,7 +158,7 @@ async function settingsRoute(ctx: LearningHttpCtx, method: string): Promise<bool
   if (body.model !== undefined || body.thinking !== undefined) {
     ctx.store.setModel({ model: text(body.model), thinking: text(body.thinking) });
   }
-  return reply(ctx, { settings: ctx.store.settings() });
+  return reply(ctx, view());
 }
 
 async function topicsRoute(ctx: LearningHttpCtx, method: string): Promise<boolean> {

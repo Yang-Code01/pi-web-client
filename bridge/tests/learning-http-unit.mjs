@@ -173,6 +173,9 @@ test("选完模型存得住：POST settings 带 model/thinking，GET 回得来�
       model: "wb2api/cn:glm-5.4",
       thinking: "high",
     });
+    // 没挑过模型时真正在用的那一个（pi 全局的 defaultProvider + defaultModel）：页面拿它把
+    // 「默认模型」四个字写成具体模型名。读的是这台机器的 pi 设置，所以只断言类型与形状。
+    assert.equal(typeof reread.body.defaultModel, "string", "settings 要带上默认模型（可以是空串）");
 
     // 老请求（只有 location）照旧能用，模型不被清掉。
     const moved = await call("POST", "/api/learning/settings", { location: "global" });

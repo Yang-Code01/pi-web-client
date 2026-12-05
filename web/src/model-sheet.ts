@@ -135,13 +135,14 @@ export class ModelSheet {
    * 仍然是草稿 + 确认 —— 点一行只是把 draft 挪过去，chip 与真实会话都不动，直到点「确认」。
    */
   open(expandSession = false, pickOpt?: ModelPick): void {
-    if (!this.host.currentId) {
-      // 没有会话（学习台的顶栏按钮在没会话的页面上也在）：这一扇开不了，得当场把话回过去。
-      pickOpt?.onCancel?.();
-      return;
-    }
     // Re-renders (catalog arrived, takeover finished) keep what the user unfolded; a fresh open folds.
     const reopening = this.host.sheet.kind() === "model";
+    // 没有会话时只有**「挑模型」**这一扇开得起来：它压根不碰会话（起点由调用方给、确认时也不发
+    // `setModel`），学习台这种没开会话也在用的页面全靠这条路。普通模式切的是「当前会话的模型」，
+    // 没会话就没得切 —— 得当场把话回过去，不能让顶栏那颗按钮点了没反应。
+    // 重开（目录到货 / 接管完成）带的是上一单的 `modelPick`，那条路不算「这一次要挑」。
+    const reopeningPick = reopening && !!this.modelPick;
+    if (!this.host.currentId && !pickOpt && !reopeningPick) return;
     // 目录晚到 / 接管完成都会**不带参数重开**这一屏（2083 / 2298 / 5870 那几处）。重开时没有新的
     // 「挑模型」回调，原来那份得接着用 —— 丢了它，面板那颗 chip 打开的会变成「当前使用」那栏的空态。
     if (pickOpt) {
@@ -697,8 +698,12 @@ export class ModelSheet {
       navGroup(tr("切换"));
       navItem("now", tr("当前使用"), "1");
       navItem("all", tr("全部模型"), String(this.host.models.length));
-      navGroup(tr("信息"));
-      navItem("session", tr("本会话"), tr("只读"));
+      // 「本会话」说的是当前那个会话（模型 / 来源 / 上下文用量）。挑模型这一扇可以在没有会话的页面上
+      // 打开（学习台的顶栏那颗 chip），那时这一页全是「–」与一排按不动的按钮 —— 干脆不给。
+      if (!pick || this.host.currentId) {
+        navGroup(tr("信息"));
+        navItem("session", tr("本会话"), tr("只读"));
+      }
 
       const ch = changes();
       // 没接管就没有写入权：草稿可以随便看，但别把「确认」摆在那儿让人白点（桥会直接丢掉）。
@@ -708,7 +713,7 @@ export class ModelSheet {
       footHint.textContent = pick
         ? ch.length
           ? tr("未保存：{p1}", { p1: ch.join(tr("，")) })
-          : tr("点一行挑一个评审用的模型")
+          : tr("点一行挑一个模型")
         : !owned
           ? tr("这个会话没有写入权，先接管会话再切模型")
           : ch.length
