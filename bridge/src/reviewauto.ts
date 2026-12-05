@@ -20,6 +20,7 @@ import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
 import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictList } from "./review-verdicts.ts";
 import type { VerdictKind } from "./review-verdicts.ts";
+import { redactGitError } from "./gitremote.ts";
 import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 // 轮数与槽位是纯函数，住在 `reviewauto-rounds.ts`（D519 拆出）；这里转出去，老调用点不用改。
@@ -68,29 +69,6 @@ export type { AutoConventions, ConvProblems, MergeMethod } from "./review-conv.t
 
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
 // 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
-
-/**
- * 把 git 的错误输出变成能给用户看的一句话。
- *
- * ①只取第一行：`fatal:` 那一句就够定位，堆一整个堆栈进面板没人看。
- * ②**必须把 URL 里的凭据抹掉**：git 报连接失败时会把 origin 的 URL 原样打印
- *  （`fatal: unable to access 'https://<user>:<token>@host/repo/'`），而这句话会落进自动评审的
- *  状态文件、桥日志与面板提示 —— HTTPS 令牌挂在 origin 里是常见做法，漏出去就是凭据外泄。
- */
-export function redactGitError(raw: string): string {
-  const first = String(raw ?? "")
-    .trim()
-    .split("\n")[0]
-    .trim();
-  if (!first) return "";
-  return (
-    first
-      // scheme://userinfo@host → scheme://<REDACTED>@host
-      .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, "$1<REDACTED>@")
-      // ?access_token=… / &token=… 这类查询参数
-      .replace(/([?&](?:access_token|private_token|token|auth|key)=)[^\s&'"]+/gi, "$1<REDACTED>")
-  );
-}
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -340,9 +318,11 @@ export interface AutoHost {
    * 分支；`error` 有值 = **没读到**（网络 / 代理 / 权限），这句话要原样显示给用户看，不能拿来断言
    * 「没推上去」。
    *
-   * `remote` 是仓库约定里的远端（`conv.remote`），空 = `origin`。
+   * `remote` 是仓库约定里的远端（`conv.remote`），空 = `origin`；`timeoutMs` 是这一次调用的
+   * 上限，由 `AutoRunner.pushAttemptTimeoutMs` 给 —— 它与重试是一对，写死在调用方会让
+   * 「重试三次」在超时那一路悄悄变成「只试一次」（D533）。
    */
-  remoteHead(cwd: string, branch: string, remote?: string): Promise<{ sha: string; error: string }>;
+  remoteHead(cwd: string, branch: string, remote?: string, timeoutMs?: number): Promise<{ sha: string; error: string }>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
   prChecks(config: AutoConfig, session: string): Promise<{ ok: boolean; note: string }>;
   prState(config: AutoConfig, session: string): Promise<{ merged: boolean; note: string }>;
@@ -1114,11 +1094,24 @@ export class AutoRunner {
    */
   pushRetryMs: number[] = [1_200, 2_800];
   /**
-   * 整个重试窗口的上限（从第一次 ls-remote 开始数）：过了这个时长就拿着最后一次的结果收口。
-   * 没有它的话，单次 `remoteHead` 自己带 20s 超时，三次就是半分钟到一分钟 —— 面板会卡在「核对中」，
-   * 而这段时间的结论一般人根本不会去看。
+   * 单次 `git ls-remote` 的超时（ms）。
+   *
+   * 它和重试是一对：太短，慢网（本机直连 GitHub 实测 1~3s，抖动时更久）会被误判成读不到；
+   * 太长，一次「静默吊住」就把整个重试窗口吃完 —— 旧值 20s 配上 15s 预算正好是这种局面：
+   * 第一次尝试超时后预算已经不够，第 2、3 次根本不会发（#901 的「读不到远端」就是这么来的）。
    */
-  pushRetryBudgetMs = 15_000;
+  pushAttemptTimeoutMs = 8_000;
+  /**
+   * 整个重试窗口的上限（从第一次 ls-remote 开始数）：过了这个时长就拿着最后一次的结果收口。
+   *
+   * **必须容得下每一次尝试**（超时 × 次数 + 全部间隔 + 一点余量），所以这里跟着上面两格算，
+   * 不写死一个数：`pushAttemptTimeoutMs` 调大而预算没跟着动的组合，就是「超时 = 只试一次」。
+   * 单次超时 + 重试合计仍封顶在 ~30s，面板不会为了等网络挂上一分钟。
+   */
+  pushRetryBudgetMs =
+    this.pushAttemptTimeoutMs * (this.pushRetryMs.length + 1) +
+    this.pushRetryMs.reduce((sum, ms) => sum + ms, 0) +
+    2_000;
   private host: AutoHost;
 
   constructor(host: AutoHost) {
@@ -1933,11 +1926,18 @@ export class AutoRunner {
         if (state.stopping || state.status !== "running") break;
         // 总时长的预算：单次 ls-remote 自己也会耗时间（见 `pushRetryBudgetMs`），不能只看间隔。
         const wait = this.pushRetryMs[attempt - 1];
-        if (Date.now() - started + wait >= this.pushRetryBudgetMs) break;
+        // 按「再给一次**完整**尝试」算预算，不能只算等待：上一次若是超时收场，它已经吃掉了
+        // `pushAttemptTimeoutMs`，只看等待的话这里会立刻 break，重试等于没配（D533）。
+        if (Date.now() - started + wait + this.pushAttemptTimeoutMs > this.pushRetryBudgetMs) break;
         await new Promise((r) => setTimeout(r, wait));
       }
       try {
-        const read = await this.host.remoteHead(state.config.cwd, state.config.branch, convRemote(state.config.conv));
+        const read = await this.host.remoteHead(
+          state.config.cwd,
+          state.config.branch,
+          convRemote(state.config.conv),
+          this.pushAttemptTimeoutMs,
+        );
         // 不信任调用方已脱敏：这句话会落盘、进日志、上屏幕，统一在这里过一道。
         last = { sha: String(read?.sha ?? ""), error: redactGitError(String(read?.error ?? "")) };
       } catch (err: any) {

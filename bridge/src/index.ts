@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { Readable } from "node:stream";
 import { WebSocketServer, WebSocket } from "ws";
 import {
@@ -129,10 +129,10 @@ import {
   checksGate,
   mergeResult,
   normalizeConventions,
-  redactGitError,
   type AutoHost,
   type AutoModel,
 } from "./reviewauto.ts";
+import { lsRemoteHead } from "./gitremote.ts";
 import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
@@ -3372,37 +3372,9 @@ async function main(): Promise<void> {
       const removed = Number(/(\d+)\s+deletions?\(-\)/.exec(text)?.[1] ?? 0);
       return { files, added, removed };
     },
-    async remoteHead(cwd, branch, remote) {
-      // `ls-remote --heads <remote> <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
-      // `remote` 是仓库约定里的推送远端（`conv.remote`）：跟提示词里那句 `git push` 用同一个，
-      // 否则「推到 upstream、桥去问 origin」会永远判成没推上去。
-      //
-      // 输出形如 `<sha>\trefs/heads/<branch>`。三种结果必须分得开（#783 那次误报的根源）：
-      //   sha 有值      → 读到了
-      //   sha 空 + 无错 → 远端确实没有这条分支
-      //   error 有值    → **没读到**（DNS / 代理 / 鉴权 / 超时），不能当成「没推上去」
-      // 以前第二、三种都收成空串，`completeFix` 于是拿一次网络抖动去断言「提交没推上去」。
-      const res = await new Promise<{ out: string; err: string }>((resolve) => {
-        execFile(
-          "git",
-          ["ls-remote", "--heads", remote || DEFAULT_REMOTE, branch],
-          // 20s 就够：这一步只是读一行 sha；给 60s 会让上面那三次重试变成三分钟的挂起。
-          { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20 },
-          (err, stdout, stderr) =>
-            resolve({
-              out: err ? "" : String(stdout ?? ""),
-              // 只留一句，并抹掉 URL 里的凭据 —— 这段字会进面板、状态文件与桥日志。
-              err: err ? redactGitError(String(stderr ?? "")) || redactGitError(String(err.message ?? "")) : "",
-            }),
-        );
-      });
-      if (res.err) return { sha: "", error: res.err };
-      const want = `refs/heads/${branch}`;
-      for (const line of res.out.split("\n")) {
-        const [sha, ref] = line.trim().split(/\s+/);
-        if (ref === want) return { sha: sha ?? "", error: "" };
-      }
-      return { sha: "", error: "" };
+    // 读远端只读那一行 sha，实现与话术在 `gitremote.ts`（超时由 runner 给，见 D533）。
+    async remoteHead(cwd, branch, remote, timeoutMs = 20_000) {
+      return lsRemoteHead(cwd, branch, remote || DEFAULT_REMOTE, timeoutMs);
     },
     async prChecks(config, session) {
       const { view, reason } = await autoPrView(config.repo, config.pr, session);
