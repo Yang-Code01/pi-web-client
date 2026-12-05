@@ -236,6 +236,35 @@ export function readState(): RunState | null {
   return value && typeof value === "object" ? value : null;
 }
 
+/**
+ * 壳看到 worker 非零退出时给用户看的那句话。
+ *
+ * 退出码只说「失败」，原因（tsc / vite 的报错）在 worker 写的 state.json 里。但 state.json 是
+ * 「最后一轮」的：worker 起不来、半路崩掉时它还是上一轮的记录，直接读会把旧报错当成这一轮的
+ * —— 所以只在 finishedAt 晚于本轮开跑的毫秒数时才信它，否则退回退出码。
+ */
+export function failureReasonFromRun(run: RunState | null, code: number, since: number): string {
+  const at = Date.parse(String(run?.finishedAt ?? ""));
+  const error = typeof run?.error === "string" ? run.error : "";
+  if (!Number.isFinite(at) || at < since || !error.trim()) return `构建失败（退出码 ${code}）`;
+  // worker 写进 state.json 的 error 已经被 failureLines 剥过 ANSI，这里只按行拆开。
+  const lines = error
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  // 前 4 行给报错；「本地改动恢复失败（stash: …）」是 failAfterStash 接在最后的，不能被截掉。
+  const kept = [...lines.slice(0, 4), ...lines.slice(4).filter((line) => line.includes("本地改动"))];
+  const head = kept.join(" / ").slice(0, 600);
+  const what = run?.result === "build-failed" ? "构建失败" : `部署失败（${run?.result ?? "unknown"}）`;
+  return `${what}：${head}`;
+}
+
+/** 壳侧入口：子进程都没起来时说子进程，否则读「本轮」的 state.json。 */
+export function deployFailReason(spawnError: Error | null, code: number, since: number): string {
+  if (spawnError) return `部署子进程起不来：${spawnError.message}`;
+  return failureReasonFromRun(readState(), code, since);
+}
+
 export function pidAlive(pid: number | undefined): boolean {
   if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
   try {

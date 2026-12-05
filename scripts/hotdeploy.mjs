@@ -34,6 +34,7 @@ import {
   writeRoute,
 } from "./hotdeploy-git.mjs";
 import { PACKAGES, buildSha, changedPackages, noChangeHit } from "./hotdeploy-plan.mjs";
+import { failureLines, readSince } from "./hotdeploy-log.mjs";
 import { bridgeEntry, isShellEntry } from "./bridge-entry.mjs";
 import { psQuote, windowHostOf, windowScript } from "./hotdeploy-window.mjs";
 
@@ -623,6 +624,13 @@ function build(plan) {
   // Node 在 Windows 上不能直接 spawn .cmd（EINVAL），整条命令过 shell；输出走日志文件，不占终端。
   const args = plan.full ? ["run", "build"] : ["run", "build", "--", "--only", plan.packages.join(",")];
   log(`编译 ${plan.full ? "三个包（全量）" : plan.packages.join(" + ")}：${plan.why}`);
+  // 日志是整轮共用的追加文件：先记下当前位置，失败时只从这里面挑报错（原因见 hotdeploy-log.mjs 抬头）。
+  let from = 0;
+  try {
+    from = fs.statSync(LOG).size;
+  } catch {
+    /* 还没有日志文件：从头算，反正只会在本轮写入后读它 */
+  }
   const out = fs.openSync(LOG, "a");
   const opts = { stdio: ["ignore", out, out], env: process.env };
   if (WIN) opts.shell = true;
@@ -630,10 +638,7 @@ function build(plan) {
   fs.closeSync(out);
   if (r.error) return { code: 1, why: r.error.message };
   const code = r.status ?? 1;
-  if (code !== 0) {
-    const tail = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split(/\r?\n/).slice(-12).join("\n") : "";
-    return { code, why: tail.slice(-1200) };
-  }
+  if (code !== 0) return { code, why: failureLines(readSince(LOG, from)) };
   return { code: 0, why: "" };
 }
 

@@ -15,6 +15,7 @@ import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { statePath } from "./paths.ts";
+import { runDeployWorker } from "./host/deploy-run.ts";
 import { readPidFile, removePidFile, writePidFile } from "./pidfile.ts";
 import { Broker } from "./host/broker.ts";
 import { Children, type SpawnSpec } from "./host/children.ts";
@@ -881,46 +882,9 @@ async function main(): Promise<void> {
     }
     publishDeploy({ phase: "running", at: Date.now() });
     const before = hostBuildId;
-    // 壳自己的参数一律用「开关 + 值」的写法：worker 是 indexOf 找开关、取下一个参数。
-    const args = [path.join(root, "scripts", "hotdeploy.mjs"), "--mode", "brain", "--port", String(port)];
-    if (branch) args.push("--branch", branch);
-    if (stash) args.push("--stash");
-    // 「已是最新」要比的是正在跑的脑，不是磁盘上的产物：上一轮编好了、换脑失败时两者不一样。
-    // 没有脑（传空串）就不短路。
-    args.push("--running", brain?.buildId ?? "");
-    log(`部署开始：node ${args.join(" ")}`);
-    const child = spawn(process.execPath, args, {
-      cwd: root,
-      env: { ...process.env, PI_WEB_PORT: String(port), PI_HOST_LINK: sock },
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    const relay = (chunk: Buffer): void => {
-      const text = chunk.toString("utf8");
-      for (const line of text.split("\n")) if (line.trim()) log(`deploy| ${line}`);
-    };
-    child.stdout.on("data", relay);
-    child.stderr.on("data", relay);
-    // spawn 失败（EAGAIN、入口被删）只发 'error'、不发 'exit'：不接住就是未捕获异常崩壳，
-    // await 也永远不结算，deploy 卡在 running，之后每一轮都被「已有一轮在跑」吞掉。
-    const spawnState = { error: null as Error | null };
-    const code: number = await new Promise<number>((resolve) => {
-      let settled = false;
-      const done = (n: number): void => {
-        if (settled) return;
-        settled = true;
-        resolve(n);
-      };
-      child.on("error", (err) => {
-        spawnState.error = err;
-        log(`部署子进程起不来：${err.message}`);
-        done(-1);
-      });
-      child.on("exit", (c, s) => done(c ?? (s ? 1 : 0)));
-    });
-    if (spawnState.error || code !== 0) {
-      const reason = spawnState.error ? `部署子进程起不来：${spawnState.error.message}` : `构建失败（退出码 ${code}）`;
-      publishDeploy({ phase: "failed", at: Date.now(), ok: false, reason });
+    const run = await runDeployWorker({ root, port, sock, brainBuildId: brain?.buildId ?? "", branch, stash, log });
+    if (run.spawnError || run.code !== 0) {
+      publishDeploy({ phase: "failed", at: Date.now(), ok: false, reason: run.reason });
       return;
     }
     const after = selfFingerprint();
