@@ -440,7 +440,7 @@ function failAfterStash(step, result, code, message) {
  * 本机 GitHub 直连常不通：按 AGENTS.md，失败才按需带代理，不写进全局 config。
  *
  * 候选不能只看 env：worker 的 env 通常是空的（bridge 是手起的）。所以先读 pi 设置里的 `httpProxy`，
- * 再读系统代理（D376）。一个都读不到就是没有候选 —— 不放写死的端口兜底（D534）。
+ * 再读系统代理（D376）。一个都读不到就是没有候选 —— 不放写死的端口兜底（D535）。
  */
 /** 直连：清掉代理变量，上限见 FETCH_DIRECT_TIMEOUT_MS（D375）。首轮短、重试轮才放宽。 */
 function fetchDirectOnce(nth, budget, limit = FETCH_DIRECT_TIMEOUT_MS) {
@@ -546,7 +546,7 @@ function fetchOrigin() {
       return { ok: true };
     }
   }
-  // 没有任何候选时说「重启 bridge 再试」只会把人送进死循环：这台机器压根没配过代理（D534）。
+  // 没有任何候选时说「重启 bridge 再试」只会把人送进死循环：这台机器压根没配过代理（D535）。
   const hint =
     proxies.length === 0
       ? "；这台机器没读到任何代理（pi 设置的 httpProxy、系统代理、环境变量都是空的）—— 先开代理，或在设置里填上 HTTP 代理"

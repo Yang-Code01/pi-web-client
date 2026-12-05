@@ -135,7 +135,7 @@ assert.deepEqual(
   ["http://127.0.0.1:7899"],
   "代理 URL 正规化后去重",
 );
-assert.deepEqual(proxyCandidates({}), [], "没有环境代理、也没配系统代理时就是没有候选（D534）");
+assert.deepEqual(proxyCandidates({}), [], "没有环境代理、也没配系统代理时就是没有候选（D535）");
 assert.deepEqual(
   proxyCandidates({ BILLION_CONTEXT_PROXY: "http://127.0.0.1:7899", ALL_PROXY: "socks5://127.0.0.1:1080" }),
   ["http://127.0.0.1:7899", "socks5://127.0.0.1:1080"],
@@ -165,7 +165,7 @@ const gitCode = gitSrc
   .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
   .join("\n");
 const hardcoded = /\b\d{1,3}(?:\.\d{1,3}){3}:\d+/.exec(gitCode);
-assert.equal(hardcoded, null, `scripts/hotdeploy-git.mjs 里不许写死代理地址或端口（D534）：${hardcoded?.[0]}`);
+assert.equal(hardcoded, null, `scripts/hotdeploy-git.mjs 里不许写死代理地址或端口（D535）：${hardcoded?.[0]}`);
 
 // 系统代理的两种写法（只解文本，不去碰真注册表）
 assert.deepEqual(parseWindowsProxyServer("127.0.0.1:7899"), ["http://127.0.0.1:7899"], "一个地址时所有协议共用");

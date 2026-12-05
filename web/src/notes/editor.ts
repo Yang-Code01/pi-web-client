@@ -243,7 +243,7 @@ export class RichEditor {
   private ensureBlock(): void {
     if (this.body.children.length) return;
     const p = document.createElement("p");
-    p.append(document.createElement("br"));
+    p.append(...(this.body.childNodes.length ? this.body.childNodes : [document.createElement("br")]));
     this.body.replaceChildren(p);
     if (this.body === document.activeElement) this.caretToEnd(p);
   }

@@ -3,6 +3,7 @@ import type { RichEditor } from "../notes/editor.ts";
 import { tr } from "../i18n/index.ts";
 import { h, iconBtn } from "./dom.ts";
 import { partsToComposeHtml, splitMixedComposeHtml } from "./mixed-compose.ts";
+import { composeHint } from "./compose-hint.ts";
 
 /**
  * 「编辑一条已发消息」的输入态（D499）。
@@ -96,12 +97,14 @@ export class EditUi {
         (key) => attachments.find((item) => item.key === key)?.name ?? tr("附件"),
       );
     } else {
-      // 老消息是纯文本：直接塞进 contenteditable 会把 `<` 当标签解析，先转义。
-      ed.setHtml(hasRichMarkup(target.text ?? "") ? (target.text ?? "") : escapeHtml(target.text ?? ""));
+      // 老消息是纯文本：先按行转义再包成段落——裸文本进 contenteditable 既会被当 HTML 解析，
+      // 也会被编辑器的块级规则当成空内容收编（换行随之丢掉）。
+      ed.setHtml(hasRichMarkup(target.text ?? "") ? (target.text ?? "") : plainLinesHtml(target.text ?? ""));
     }
     this.host.clearReply();
     this.host.paintEmpty();
     this.paint();
+    composeHint.paint(true);
   }
 
   /** 画（或收起）输入框上方那条：标题 + 不可编辑的附件名 + 取消。 */
@@ -125,12 +128,15 @@ export class EditUi {
     this.current = null;
     this.restore(stash);
     this.paint();
+    composeHint.paint(false);
   }
 
   /** 换会话 / 重开输入框时只丢编辑态：编辑器马上就是别人的了，不该往新会话里恢复草稿。 */
   reset(): void {
+    const wasActive = this.current !== null;
     this.current = null;
     this.paint();
+    if (wasActive) composeHint.paint(false);
   }
 
   /** 把进编辑态之前那份内容还回输入框（`setHtml` 不会触发 onChange，草稿仍是原来那份）。 */
@@ -158,6 +164,7 @@ export class EditUi {
       this.current = null;
       this.restore(stash);
       this.paint();
+      composeHint.paint(false);
       await this.host.refresh(threadId);
       if (res?.local) this.host.toast(tr("对方不在线或版本旧：这次只在你这边生效"));
     } catch (err) {
@@ -181,4 +188,13 @@ export class EditUi {
       return { kind: "file", fileId: item.fileId, file: { name: file.name, size: file.size, mime: file.mime } };
     });
   }
+}
+
+/** 纯文本做成段落：按行转义后 `<br>` 分隔（保留换行；不 trim，别吃掉缩进）。 */
+function plainLinesHtml(text: string): string {
+  if (!text) return "<p><br></p>";
+  return `<p>${text
+    .split(/\r\n|\r|\n/)
+    .map(escapeHtml)
+    .join("<br>")}</p>`;
 }
