@@ -61,7 +61,12 @@ export function kindOf(src: PreviewSrc): PreviewKind {
   return "other";
 }
 
-/** meta 行那一截类型名：认得出来的就别写 `application/octet-stream`。 */
+/**
+ * meta 行那一截类型名：认得出来的就别写 `application/octet-stream`。
+ *
+ * 末尾是 `m || …` 而不是 `m ?? …`：`m` 是 `src.mime || ""` 得到的**字符串**，没有 mime 时是空串
+ * （`previewLocal` 就是 `mime: file.mime ?? ""`），`??` 跳不过空串，meta 行会空白（PR #898 评审）。
+ */
 export function typeLabel(src: PreviewSrc, kind: PreviewKind): string {
   const m = (src.mime || "").trim();
   if (m && !/^application\/(octet-stream|x-zip-compressed)$/i.test(m)) return m;
@@ -73,7 +78,7 @@ export function typeLabel(src: PreviewSrc, kind: PreviewKind): string {
     audio: tr("音频"),
     office: tr("Office 文档"),
   };
-  return known[kind] ?? m ?? tr("未知类型");
+  return known[kind] ?? (m || tr("未知类型"));
 }
 
 /** 预览外壳要用的三样：怎么量大小、点路径怎么复制、「这里看不了」那张卡怎么画。 */

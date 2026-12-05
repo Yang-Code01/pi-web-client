@@ -3687,7 +3687,6 @@ function previewLocal(file: BrowseEntry): void {
  */
 async function openSheetWindow(src: PreviewSrc): Promise<void> {
   closeLayer();
-  liftLayerOverPicker();
   let grant: { token: string; path?: string };
   try {
     grant = await postJson<{ token: string; path?: string }>(
@@ -3726,8 +3725,9 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
       if (sheetWin === dlg) {
         sheetWin = null;
         // 表格浮窗挂在 body 上，关它走的是它自己的 `close()`，不会经过 `closeLayer()`：
-        // 层带得在这里落回来，否则选择器还开着时 `#layer` 会一直停在 65。
-        band.drop();
+        // 层带得在这里重算一次。但另一层预览可能还开着（选择器里先点 xlsx、再点别的文件），
+        // 所以是 `sync()`（按真实状态）而不是无条件落回（PR #898 评审）。
+        band.sync();
       }
     },
     onRaise: () => {

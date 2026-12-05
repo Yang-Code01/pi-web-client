@@ -202,6 +202,17 @@ try {
     await page.locator("#files li", { hasText: name }).first().locator("button", { hasText: "预览" }).click();
   };
   /**
+   * 同上，但直接派发 DOM click：表格浮窗（1180×772）盖住选择器时，真鼠标点不到选择器里那一行。
+   * ⑥/⑦ 就是要「两层同时开着」这个状态，浮窗挪开与否与层带逻辑无关。
+   */
+  const dispatchPreview = async (name) => {
+    await page.evaluate((n) => {
+      const li = [...document.querySelectorAll("#files li")].find((el) => el.textContent.includes(n));
+      const btn = [...li.querySelectorAll("button")].find((b) => b.textContent.includes("预览"));
+      btn.click();
+    }, name);
+  };
+  /**
    * 量一下「窗口中心那一点归谁」：返回最顶上那个元素离 `sel` 最近的是不是它自己，
    * 以及选择器还在不在。
    */
@@ -264,6 +275,45 @@ try {
   check("⑤ `#layer` 回到选择器之下", Number(band.layer) < Number(band.picker), JSON.stringify(band));
   await page.locator("#files li", { hasText: "说明.txt" }).first().locator("button", { hasText: "选择" }).click();
   check("⑤ 选完之后「放进输入框」可点", await page.evaluate(() => !document.querySelector("#picker-send").disabled));
+
+  // ---- ⑥ 两个预览同时开着：关掉浮窗，剩下的弹窗得还在选择器之上 ----
+  // （PR #898 评审：浮窗的 `onClose` 里无条件 `drop()`，会把还开着的 `#layer` 一起落回 40。）
+  await dispatchPreview("台账.xlsx");
+  await page.waitForSelector(".sd", { timeout: 10000 });
+  await sleep(300);
+  await dispatchPreview("说明.txt");
+  await page.waitForSelector(".modal.preview", { timeout: 5000 });
+  await sleep(250);
+  // 点浮窗自己的关闭按钮（不是 Esc：Esc 归 `#layer` 那层管）
+  await page.locator(".sd .sd-close").first().click();
+  await sleep(300);
+  const afterSheet = await stack(".modal.preview");
+  check("⑥ 浮窗关掉后，弹窗仍在选择器之上", afterSheet.exists && afterSheet.onTop === true, JSON.stringify(afterSheet));
+
+  // ---- ⑦ 反方向：关掉 `#layer` 那层，剩下的浮窗得还在选择器之上 ----
+  await dispatchPreview("台账.xlsx");
+  await page.waitForSelector(".sd", { timeout: 10000 });
+  await sleep(300);
+  await dispatchPreview("说明.txt");
+  await page.waitForSelector(".modal.preview", { timeout: 5000 });
+  await sleep(250);
+  await page.keyboard.press("Escape"); // 关的是弹窗（它在 `#layer` 里）
+  await sleep(300);
+  const afterLayer = await stack(".sd");
+  check("⑦ 弹窗关掉后，浮窗仍在选择器之上", afterLayer.exists && afterLayer.onTop === true, JSON.stringify(afterLayer));
+  await page.keyboard.press("Escape");
+  await sleep(200);
+  // 收尾：两个都关了，`#layer` 该落回 40
+  const band2 = await page.evaluate(() => ({
+    layer: getComputedStyle(document.querySelector("#layer")).zIndex,
+    picker: getComputedStyle(document.querySelector("#picker")).zIndex,
+    hi: Boolean(document.querySelector(".sd.hi")),
+  }));
+  check(
+    "⑦ 两个都关掉后层带复原",
+    Number(band2.layer) < Number(band2.picker) && band2.hi === false,
+    JSON.stringify(band2),
+  );
 } finally {
   await browser.close();
   server.close();
