@@ -73,7 +73,7 @@ function git(args) {
 /**
  * 本机 GitHub 直连常不通；AGENTS.md 规定按需带代理，不写进全局 config。
  * 候选链跟热部署 worker 是同一份（`scripts/hotdeploy-git.mjs` 的 `resolveProxyCandidates()`：
- * pi 设置 → 系统代理 → env），不再写死某个端口（D536）。老检出里没有这份脚本时只试直连。
+ * pi 设置 → 系统代理 → env），不再写死某个端口（D537）。老检出里没有这份脚本时只试直连。
  */
 async function fetchMain() {
   const direct = git(["fetch", "--quiet", "origin", "main"]);

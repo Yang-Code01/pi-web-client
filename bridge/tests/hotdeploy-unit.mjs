@@ -166,7 +166,7 @@ assert.deepEqual(
   "顺序：pi 设置 → 系统代理 → env",
 );
 assert.deepEqual(proxyCandidates({}, { httpProxy: "  ", system: [] }), [], "设置里是空的就当没填");
-// 守卫：候选链里不许再长出写死的兜底端口或网关占位（D536）。
+// 守卫：候选链里不许再长出写死的兜底端口或网关占位（D537）。
 const gitSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "hotdeploy-git.mjs"), "utf8");
 assert.ok(!/DEFAULT_HOTDEPLOY_PROXY/.test(gitSrc), "不许再导出写死的默认代理");
 assert.ok(!/"BILLION_CONTEXT_PROXY"/.test(gitSrc), "网关占位主机名不进候选链");
