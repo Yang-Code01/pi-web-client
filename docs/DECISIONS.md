@@ -10701,6 +10701,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`bridge/tests/hotdeploy-stash-unit.mjs` ③ 把假构建改成「先打 `error TS9999`、再刷 20 行 asset、exit 1」，改动前实测 `state.error` 只剩 chunk 行（复现用户截图）、加断言后红；改完绿。`hotdeploy-unit.mjs` 新增 `failureLines` / `readSince` / `failureReasonFromRun`（含陈旧记录退回退出码、**`本地改动恢复失败` 那行不被前 4 行截掉**）三组断言，并在 ⑬ 补一条「壳报失败时 run.error 原话透到面板」。`npm run typecheck`（含 size-budget）、`npm run lint`、`prettier --check .` 全绿。
 
+
 ## D536 窗口能拖了：顶栏当拖动条，`l` / `t` 写进同一个 `pi.dialogGeom`（翻掉 D463 的「不做移动」）
 
 **问题**：D463 给 49 扇 `window`（`WINDOW_IDS`）加了右下角抓手，能改大小，但位置全归样式表：`.sheet-back` 默认 `align-items:end` 贴底、`.sheet` 满宽（`styles.css`），`.sheet-back.center` 居中。用户的原话是「给本项目的每个 dialog 添加可拖动位置的功能」——窗口压在正在看的内容上时，唯一能挪它的办法是先关掉。
@@ -10722,6 +10723,8 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`web/tests/dialog-geom-browser.mjs` 新加位置段落（假窗带 `.sheet-head`）：拖顶栏的位移=鼠标位移、落盘 `l`/`t`、重开还原、拉大小不清 `l`/`t`、双击顶栏清干净、Alt+→ 挪 16 再回车复原、`edge:"left"` 抽屉顶栏拖不动、窄屏不装、视口变小只夹显示而存储值不变、`width:auto` 的窗拖完不窄、顶栏按钮上的 Enter 照旧点击且不清位置、拖动中面板有阴影、淡入只在打开铺位置那一下（第一下拖动不重播）；原有 63 条断言（尺寸 / 抓手 / 键盘 / 收纳 / 让位）一条不动。
 
+**追补（2026-12-06，用户报「内网通选文件浮层点 × 关不掉」）**：`pressIsControl` / `onControl` 原来只认 `target instanceof HTMLElement`，而按钮里那颗手绘图标是 SVG —— 按在笔画上 `ev.target` 是 `<path>`（`SVGElement`），于是被当成「不是控件」，这一下走拖动分支：`preventDefault()` 把随后的 click 一起吃掉（连 `setPointerCapture` 都不必），双击还会顺手把窗的位置复原。同一根因也压在表格浮窗 / 幻灯片的 `.sd-close` 上。修法：两处判据换成 `Element`（`closest` 本来就只在 Element 上）。`dialog-geom-browser.mjs` 补 18l / 18m：往顶栏里塞一颗带 SVG 的按钮，真鼠标点图标要触发按钮自己的 click、`pointerdown.defaultPrevented` 必须为 false，双击图标不重置位置（改前实测 3 条红，改后全绿）；`probes/peer-picker-preview.mjs` 与内网通选文件浮层的真鼠标点 × 复现（改前 `clicks:[]` / `prevented:true`，改后 `clicks:['btn']`）一起验。
+
 ## D537 热部署不再写死任何代理端口：候选只剩「用户真的配过的东西」（用户 2026-12-05「写死的代理不具备所有用户都能用的情况，删除」）
 
 **问题。** 热部署的代理候选链尾部一直挂着一个写死的端口（`http://127.0.0.1:18791`，D272 留下的「历史默认端口」），`.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 也把 `BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791"` 当回退。这两处只对写代码那台机器成立：别的用户机器上 18791 多半没在听，而 `BILLION_CONTEXT_PROXY` 是模型网关的占位主机名（`http://billion-context.inline`），根本不是 HTTP 出口代理 —— 拿去连只是白等满 90s（`bridge/src/netroute.ts` 早已因此把它排除在候选外）。D376 已经加了 pi 设置与系统代理两段，写死的兜底就只是在「谁都没配」时多拖两段超时，换不来任何成功。
@@ -10737,8 +10740,49 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①完全没配代理且 GitHub 直连被墙、SSH 443 也不通的机器，热部署的 fetch 会更快地报失败（以前是「等 90s 后照样失败」）；修法是让用户配 pi 的 `httpProxy` 或系统代理。②`bridge/src/netroute.ts` 的 `discoverLocalProxies()`（现探本机监听端口）没有搬进 `scripts/hotdeploy-git.mjs`（scripts 不在 bridge 的 TS rootDir 里），所以热部署不会自动猜「本机哪个端口像代理」；要让热部署也用现探，得把那段逻辑做成两份共用的 .mjs。
 
 **验证。** `bridge/tests/hotdeploy-unit.mjs` ⑥ 改成断言「没配就是空数组」、`BILLION_CONTEXT_PROXY` 不进候选、顺序仍是 设置 → 系统 → env，并加源码守卫（`hotdeploy-git.mjs` 里不许再出现 `DEFAULT_HOTDEPLOY_PROXY` / `BILLION_CONTEXT_PROXY`）；⑩ 的路线记忆夹具换掉 18791。`node bridge/tests/hotdeploy-unit.mjs`、`node bridge/tests/netroute-unit.mjs` 全绿；`npm run lint` / `prettier --check` 干净。
+## D538 内网通 @ 人：打 `@` 弹候选层，插的是自报昵称（用户 2026-12-05「内网通现在@ 用户 手动输入@无法使用，一定使用下面的按钮……输入@后，弹出小dialog」）
 
-## D538 内网通多一个「自己」：会话 id 就是本机 nodeId，消息不过网、文件复制一份进 `out/`（用户 2026-12-05「内网通追加一个自己用户，能给自己发信息」）
+**问题**：@ 人只有一条入口 —— 输入框下方那颗 @ 按钮（`web/src/peer/main.ts` 的 `mentionMenu()`），手打 `@` 一个字都不会发生。更糟的是那条路径本身是坏的：菜单标签用 `nameOf()`（本机的备注名），插进正文的却是 `m.nickname || nameOf(...)`（自报昵称），接收端 `mentioned()`（`peer/src/thread-tail.ts`）只按自报昵称匹配。于是「列表上写着老王、敲出来是老王、对方收不到提醒」—— 用户照着界面上看到的字打，一个都到不了。备注名只存在本机，接收端永远不可能认它。
+
+**决定**：
+
+- **候选层不是 modal**：光标旁一块 264px 的浮层（`web/src/peer/mention-picker.ts`），顶部固定一行 `@所有人`，其余是群成员（28px 头像、备注名、自报昵称当副标题、在线点）。边打边筛，`↑↓` 选、`Enter` / `Tab` 确认、`Esc` 关；`isComposing` / `keyCode 229` 期间一个键都不抢（拼音候选框里的空格、回车属于输入法）；`Esc` 之后同一个 `@` 不再弹，删掉重打才弹；点外面、光标移出、删掉 `@` 都自动关。工具栏那颗 @ 按钮改成开同一层（锚点是按钮），`mentionMenu()` 与 `openMenu` 的那份菜单数据一起下线。
+- **插纯文本 `@自报昵称 `**：一次 `document.execCommand("insertText")` 把 `[token.start, token.end]` 整体替换掉筛选词。选它是因为它是唯一既进撤销栈、又触发 `input`（编辑器靠这个存草稿）的插法；富文本 span 会让 `mixed` 分支与 `mentioned()` 都变复杂，收益不值。后面已经有一个空格就不重复补。
+- **名字两个都记着**：`MentionUser { name, nick }` —— `name` 是这台机器上的叫法（`nameOf()`，备注名优先）只用于显示，`nick` 是自报昵称，插入与匹配只用它；两者不同时把昵称当副标题显示（「老王 / 王小明」），相同就不显示副标题。
+- **筛选走拼音**：`web/src/peer/pinyin.ts` + 生成的 `web/src/peer/pinyin-table.ts`（GB2312 一级字库 3740 字 / 403 个多音字，`tools/gen-pinyin-table.mjs` 从 `pinyin-pro` 生成，`pinyin-pro` 只是生成期依赖）。首字母、全拼、多音字的其它读音（一次换一个字，上限 24 个变体）都参与；`@所有人` 另有 `所有 / 全员 / all / everyone / suoyou / quanyuan` 几个别名。排序：前缀命中 → 在线 → 群成员原顺序。
+- **触发判据**：只看光标所在的那个文本节点、往前扫到空白/`@` 为止；`@` 前面若是 `[A-Za-z0-9_.-]` 不弹（`a@b.com`、`@decorator`）；1:1 会话不弹。光标锚在元素上（空框点一下、`execCommand` 插完）时先按「正文里的字符下标」换算回文本节点 —— 不这么做会静默不弹，正是用户报的那个形状。
+- **气泡上色只染两种**：`@所有人` 与 `@到我`，在渲染层（`web/src/peer/bubble-text.ts` 的 `paintMentions`）把命中的文本包成 `.at-hit`，边界按「`@名字` 后面不能再接汉字/字母/数字」判（`@张三丰` 不会把 `@张三` 染了）。不动消息内容、不动 `mentioned()`。
+- **手敲兜底**：`send()` 发之前扫 `@[\u4e00-\u9fa5]{2,20}`，对不上任何自报昵称就弹一句（不拦发送）；对上了某个**备注名**时直说「「老王」是备注名，对方自报昵称是「王小明」，这条不会提醒到」。
+- **键盘挂 document 捕获阶段**：候选层也可能由 @ 按钮打开，那时焦点在按钮上，键盘事件根本到不了输入框。
+
+**为什么**：用户要的是「打 @ 就能选人」，而 modal 会打断输入节奏 —— 光标旁的小列表跟输入框同一视线，打完筛选词回车即可。插自报昵称是唯一能让提醒真的到达对方的选择；显示备注名是因为那才是这个人在这台机器上的叫法。拼音是群里改名频率高时的必需项（「张伟」在列表里叫「小张」，用户先想到的是读音）。
+
+**代价 / 可改**：①**同名两人会一起被 @ 到** —— 纯文本匹配的固有代价，要精确得到人得在协议里加带 nodeId 的 mention 段（`mentioned()`、`thread-tail.ts`、历史回放都要动），本次明确不做。②拼音表是生成的，多音字顺序取 `pinyin-pro` 的，个别名字（「乐正」）两种读音都进变体，代价是极端情况下排序不完全符合直觉。③`@所有人` 的别名表写死在 `ALL_ALIASES`（`i18n-ignore` 包住，不是界面文案）。④候选层用 `--mac-glass-solid`（92% 不透明）而不是 `--mac-glass` + `backdrop-filter`：320px 高滚动层 + 圆角 + 模糊在 Chromium 会把面板右侧画成透底的虚影，`ui-style-unit` 的守卫本来就把 `-solid` 排除在「必须配模糊」之外。⑤面板坐标直接用视觉 px：内网通页面没有 `zoom`（与主界面 `#app` 的规矩不同），`range.getBoundingClientRect()` 可以直接用。
+
+**验证**：`web/tests/pinyin-unit.mjs`（6 组：首字母/全拼前缀、中间命中、大小写与汉字返回 0、多音字两种读音、表外字符不炸）。浏览器手测（隔离测试环境 `pi-web-client-test-dev`，两个 peer 建群）：22 项断言全过 —— 打 `@` 弹 9 行、第一行 `@所有人`、`zw` 筛到「小张」、`Enter` 插 `@张伟 `（自报昵称，不是备注名）、`xz` 命中 `xiaozhang`、`Esc` 后不重弹、`a@` 不弹、按钮开同一层并插到光标处、全拼 `chenqiang`、`suoyou` 只留 `@所有人`、气泡只染 `@所有人` / `@Cindy`；真实页面里建群 → 选人 → 发送 → 对方 history 收到 `请@同事2 atpk`、手敲 `@张三` 弹「这条「@张三」不会提醒到任何人」。`npm run typecheck` / `lint` / `prettier --check` / `size-budget` 全绿（`main.ts` 只留 `peopleOf` 与接线，5789 行没超）。
+
+## D539 CI 门禁补上服务端那一层：ruleset 必过 `checks` + worktree 钩子 + 合并前自检
+
+**问题**：2026-12-05 15:59–16:07（UTC）`main` 的 `ci` 连红 4 次，根因是 `.pi/skills/bridge-update/bin/restart.mjs:83` 的 `no-useless-assignment`（`let` 先赋空数组又立刻覆盖）。这一行是 PR `fix/hotdeploy-no-hardcoded-proxy` 带进来的，而那个 PR 自己的 CI 当时就是红的 —— 红着照合（#910 / #912），main 才红。17:39 又发生了一次：PR #918 的检查还在 `in_progress` 就被合并。
+
+**两条根因，缺一条都不会出事**：
+
+- **worktree 里钩子根本没跑**：`core.hooksPath` 写的是相对路径 `.husky/_`，git 在哪个检出里执行钩子就按那个检出的根解析它。主检出 `npm install` 过（prepare → husky）才有 `.husky/_`；`git worktree add` 出来的新检出只有版本库里跟过去的 `.husky/pre-commit`，没有 `.husky/_`，git 静默认为「没有钩子」——agent 的提交全在 worktree 里，pre-commit 的 lint-staged 一次都没执行过。已在 `F:/pi-web-client-wt/feat/model-chip-fold` 实测：`core.hooksPath = .husky/_` 而 `.husky/_` 不存在。
+- **main 的 ruleset 没有必过检查**：`main-protection`（id 26613808）只有 deletion / `non_fast_forward` / `pull_request`（required_approving_review_count 0、无 required_status_checks），所以任何 PR 都是 MERGEABLE，`gh api -X PUT …/merge` 直接合得上。`.github/workflows/ci.yml` 开头那句「合入后要由仓库主人在 main 的 ruleset 里把 `checks` 设为必过项（D498）」一直没落地。
+
+**决定（三层，按「硬 → 软」排）**：
+
+1. **服务端（硬门）**：`main-protection` 加 `required_status_checks`，上下文 `checks`（`ci.yml` 的 job 名），`strict_required_status_checks_policy: false`（不强求 PR 先 rebase 到最新 main，否则每个 PR 都要为别人的合并重跑）。红着 / 没跑 / 还在跑 —— 合不上，任何账号都一样（`bypass_actors` 为空）。改法与回读见 `docs/CI.md`。
+2. **检出侧**：`tools/hooks-path.mjs` 把 `core.hooksPath` 固定成**主检出** `.husky/_` 的绝对路径。它是共享配置，改一次所有 worktree（含以后新开的）都生效；husky 的 `h` 用 `$0` 反推 `.husky/pre-commit`（内容固定是 `npx lint-staged`），而钩子执行时 cwd 仍是当前检出，所以 lint-staged 盘的是这个检出自己的暂存文件。根 `prepare` 变成 `husky && node tools/hooks-path.mjs`，新克隆 `npm install` 一步到位。
+3. **合并侧**：`tools/merge-pr.mjs <PR>` 先读 HEAD 的 check-runs（全部 completed 且 success / neutral / skipped；老式 commit status 有就必须 success），一个 check-run 都没有也算红，全绿才 `PUT /pulls/<n>/merge`。它同时替代 `gh pr merge`（会被 ruleset 误判 `mergeStateStatus: BLOCKED`）和裸的 `gh api -X PUT …/merge`（那条路不核对检查，正是这次事故的入口）。走 PATH 上的 `gh` / `gh.exe`，不经过 pi-web-client 的 gh 壳（壳要求「桥认识的会话」，桥重启过的会话里会直接报错）。
+
+**为什么**：三层不是冗余 —— ① 只有服务端那一层谁也绕不过（`--no-verify`、`GH_TOKEN` 手工合都不行），必须是它兜底；② 钩子是最便宜的一层（本地几秒，不是等 CI 两分钟），但它在 worktree 里静默失效了，等于没有；③ 合并工具是给「ruleset 被人临时关掉 / 你就是要绕过」的场景留一句人话，顺带给出失败的那几项，比 `BLOCKED` 之类结论有用。只补第 1 层也能挡住这次事故，但下次有人 `--no-verify` 推上去还是要等两分钟才知道红，不划算。
+
+**代价 / 可改**：① `core.hooksPath` 变成绝对路径，主检出被删/改名后失效 —— 重新 `npm install` 或再跑一次脚本即可（脚本对「已指向别处的绝对路径」不覆盖，会报错让人确认）。② ruleset 必过检查会让**所有** PR 等 CI 绿，包括文档 PR；真急可以临时在 ruleset 里关掉（关之前先想清楚为什么要关）。③ `tools/merge-pr.mjs` 只核对检查、不核对冲突与 review（冲突时 API 自己会拒；review 由 ruleset 管）。④ 顺带把 `docs/DECISIONS.md` 末尾一行残留的 `>>>>>> origin/main`（`6ec1ca1e` 带进 main 的冲突标记）删掉。
+
+**验证**：`node tools/hooks-path.mjs --check` 在主检出与任一 worktree 都退出 0；在临时 worktree 里造一行 `no-useless-assignment` 提交，被 pre-commit 的 eslint 拦下（钩子真跑起来了）；`node tools/merge-pr.mjs --dry-run <红 PR>` 退出 1 并列出红项、`--dry-run <绿 PR>` 退出 0；ruleset 回读 `.rules[].type` 里有 `required_status_checks` 且上下文是 `checks`；`npm run lint` / `format:check` / `size-budget` / `typecheck` 全绿。
+
+## D540 内网通多一个「自己」：会话 id 就是本机 nodeId，消息不过网、文件复制一份进 `out/`（用户 2026-12-05「内网通追加一个自己用户，能给自己发信息」）
 
 **问题。** 想要一个「文件传输助手」式的自留地：随手存一段文字、丢一个文件、攒一个记录包，回头在同一个列表里翻。过去只能发给同事再让人家删掉，或者自己建个群拉一个假人。直接把 `to` 写成自己的 `nodeId` 是**走不通**的：`peer/src/discovery.ts` 的包处理明确丢掉本机自己的包（自己不在在线表里），所以 `Messages.targets()` 拿不到目标 → 抛「这个人已经不在线了」；就算硬发到自己的 UDP 端口，收件侧 `verifySource` 也会回 409「还没学到你」，`outbox` 只好一直重投。
 

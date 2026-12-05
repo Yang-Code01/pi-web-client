@@ -29,13 +29,15 @@ import {
   type ContactMenuHost,
   type ThreadMenuHost,
 } from "./peer-menus.ts";
-import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
+import { mixedTextNode, paintMentions, richBubble, richContent } from "./bubble-text.ts";
 import { renderContactDetail as contactDetailView, type ContactDetailHost } from "./contact-detail.ts";
+import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mention-picker.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { LayerBand } from "./layer-band.ts";
+import { PreviewLayer } from "./preview-layer.ts";
 import { composeHint } from "./compose-hint.ts";
-import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.ts";
+import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -383,6 +385,17 @@ const band = new LayerBand({
   },
   sheet: () => sheetWin,
 });
+/** 预览层（`#layer` 里那扇弹窗）：外壳在 `preview-layer.ts`，这里只给它要用的那几样。 */
+const previewLayer = new PreviewLayer({
+  layer: layerEl,
+  closeLayer,
+  band,
+  openSheet: (src) => void openSheetWindow(src),
+  sizeOf,
+  copyPath: (path) => void copyPath(path),
+  toast,
+  postOpen: (body) => postJson("/api/peer/open", body),
+});
 let composeEl: HTMLElement | null = null;
 let composeFor = "";
 /** 消息列重画前的滚动位置：贴着底就继续贴底，翻历史就停在原处。 */
@@ -393,6 +406,8 @@ let prevScroll = 0;
 let textInput: HTMLElement | null = null;
 /** 输入区的富文本实例：换会话要 destroy（它在 document 上挂了监听）。 */
 let composer: RichEditor | null = null;
+/** 输入框旁的 @ 候选层：跟 composer 同生命周期（换会话一起 destroy）。 */
+let atPicker: ReturnType<typeof mountPicker> | null = null;
 let sendBtn: HTMLButtonElement | null = null;
 
 /** 编辑一条已发消息的输入态（D499）：写的是底部这个输入框，不是气泡里就地改。 */
@@ -2267,7 +2282,7 @@ interface ForwardPerson {
 }
 
 /**
- * 能转发给谁：有会话的人 + 好友 / 快捷联系人，**不含自己**（D538：自聊是自留地，不是「转发给谁」）。
+ * 能转发给谁：有会话的人 + 好友 / 快捷联系人，**不含自己**（D540：自聊是自留地，不是「转发给谁」）。
  * 单独成函数是因为 `forwardModal` 在行数预算上贴着 80 行。
  */
 function forwardTargets(): Map<string, ForwardPerson> {
@@ -2521,7 +2536,7 @@ function shotThumb(shot: NoteShotInfo): HTMLElement {
   img.loading = "lazy";
   img.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    showPreview({ name: shot.name, mime: "image/*", size: shot.size, url });
+    previewLayer.show({ name: shot.name, mime: "image/*", size: shot.size, url });
   });
   return img;
 }
@@ -2733,6 +2748,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
       body.append(renderMarkdown(text, MD_OPTS));
     }
     bub.append(body);
+    if (t.group) paintMentions(body, [MENTION_ALL, tr(MENTION_ALL), S.view?.status?.nickname ?? ""]);
     bub.addEventListener("click", (ev) => {
       const el = ev.target instanceof Element ? ev.target : null;
       // 链接 / 代码块 / 表格要能自己选中或跳转，不抢成「复制全文」；卡片得自己去开详情（#808）。
@@ -3166,23 +3182,13 @@ function mentionsMe(e: Entry | null | undefined): boolean {
   return text.includes(MENTION_ALL) || text.includes(tr(MENTION_ALL)) || (Boolean(nick) && text.includes(`@${nick}`));
 }
 
-/** 「@」按钮：成员菜单，选一个把「@名字 」插进光标处。 */
-function mentionMenu(anchor: HTMLElement, t: Thread): void {
-  const r = anchor.getBoundingClientRect();
-  const others = (t.group?.members ?? []).filter((m) => m.nodeId !== myId());
-  const insert = (name: string): void => {
-    closeLayer();
-    insertEmoji(`${name} `);
-  };
-  openMenu(r.left, r.top - 8, [
-    { label: tr(MENTION_ALL), icon: "group", run: () => insert(tr(MENTION_ALL)) },
-    ...others.map((m) => ({
-      label: nameOf(m.nodeId, m.nickname),
-      icon: "at",
-      run: () => insert(`@${m.nickname || nameOf(m.nodeId)}`),
-    })),
-  ]);
-}
+const peopleOf = (t: Thread): MentionUser[] =>
+  mentionPeopleOf(
+    t.group?.members ?? [],
+    (S.view?.status?.online ?? []).map((p) => p.nodeId),
+    myId(),
+    nameOf,
+  );
 
 /** 标为未读：已读水位退到对方最后一条之前；正开着这个会话就先离开它，不然马上又被标成已读。 */
 async function markUnread(t: Thread): Promise<void> {
@@ -3728,7 +3734,7 @@ let sheetWin: SheetDialog | null = null;
 function previewEntry(e: Entry): void {
   const f = e.file;
   if (!f) return;
-  showPreview({
+  previewLayer.show({
     name: f.name,
     mime: f.mime,
     size: f.size,
@@ -3739,7 +3745,7 @@ function previewEntry(e: Entry): void {
 
 /** 选择器里「预览」：文件还在本机，没进历史，所以按路径取字节。 */
 function previewLocal(file: BrowseEntry): void {
-  showPreview({
+  previewLayer.show({
     name: file.name,
     mime: file.mime ?? "",
     size: file.size,
@@ -3823,58 +3829,6 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
  * 图片 `<img>`、PDF `<iframe>`、影音用浏览器自带播放器、Markdown 排成文档、CSV 画成表格，
  * Excel 交给上面那扇表格浮窗，其余（Office 之类）一键「用本机程序打开」。
  */
-function showPreview(src: PreviewSrc): void {
-  if (/\.(xlsx|xlsm)$/i.test(src.name)) {
-    void openSheetWindow(src);
-    return;
-  }
-  closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal preview");
-  const head = h("header");
-  head.append(h("strong", "nm", src.name), iconBtn("close", tr("关掉预览"), closeLayer));
-  const meta = h("div", "meta");
-  meta.append(h("span", "", `${sizeOf(src.size)} · `), h("span", "", typeLabel(src, kindOf(src))));
-  const body = h("div", "body");
-  modal.append(head, meta, body);
-  layerEl.append(scrim, modal);
-  // 挂上去之后再算层带：`sync()` 看的是 `#layer` 里有没有东西，早于 append 抬不起来。
-  band.sync();
-  band.bindLayerEsc(closeLayer);
-  void fillPreview(body, src, { sizeOf, copyPath: (path) => void copyPath(path), fallbackCard });
-}
-
-/** 「这里看不了」的那张卡：说清楚原因，给出口（本机程序 / 下载）。 */
-function fallbackCard(src: PreviewSrc, msg: string): HTMLElement {
-  const box = h("div", "none");
-  box.append(h("div", "", msg));
-  const acts = h("div", "acts");
-  const open = h("button", "btn", tr("用本机程序打开"));
-  open.type = "button";
-  open.addEventListener("click", async () => {
-    open.disabled = true;
-    try {
-      await postJson("/api/peer/open", src.entryId ? { id: src.entryId } : { path: src.path });
-    } catch (err) {
-      toast((err as Error).message);
-    } finally {
-      open.disabled = false;
-    }
-  });
-  acts.append(open);
-  // 选择器里的那份本来就在本机，不需要下载；历史里的那条才给。
-  if (src.entryId) {
-    const dl = h("a", "btn", tr("下载"));
-    dl.href = src.url;
-    dl.download = src.name;
-    dl.rel = "noopener";
-    acts.append(dl);
-  }
-  box.append(acts);
-  return box;
-}
-
 /** 引用条（P3）：换会话会重建，引用 / 取消引用只重画这一条。 */
 function paintReplyBar(): void {
   if (!replyHost) return;
@@ -3939,6 +3893,8 @@ function composeBox(t: Thread): HTMLElement {
   editUi.reset();
   composer?.destroy();
   composer = null;
+  atPicker?.destroy();
+  atPicker = null;
   // 换会话本身已经结束了组字：别让旧编辑器留下的「组字中」把主区永久卡住。
   clearImeState();
   repaintAfterIme = false;
@@ -3968,6 +3924,8 @@ function composeBox(t: Thread): HTMLElement {
   body.dataset.empty = isRichEmpty(ed.html()) ? "1" : "0";
   composer = ed;
   textInput = body;
+  const atOpts = { people: () => peopleOf(t), label: () => tr(MENTION_ALL), insert: insertEmoji, close: closeEmoji };
+  atPicker = mountPicker(body, wrap, atOpts, () => Boolean(t.group));
   // 组字开始 / 结束：把「组字中攒下的重画」推迟到结束之后（D335 的过滤框、搜索列表是同一套做法）。
   guardIme(body);
 
@@ -3984,7 +3942,7 @@ function composeBox(t: Thread): HTMLElement {
   btn.type = "button";
   btn.addEventListener("click", () => void send());
   const at = t.group
-    ? iconBtn("at", tr("提到某人（@）"), (ev) => mentionMenu(ev.currentTarget as HTMLElement, t))
+    ? iconBtn("at", tr("提到某人（@）"), (ev) => atPicker?.openAtButton(ev.currentTarget as HTMLElement))
     : null;
   at?.addEventListener("mousedown", (ev) => ev.preventDefault());
   bar2.append(smile, ...(at ? [at] : []), attach, prioButton(t.nodeId), hint, btn);
@@ -4123,6 +4081,8 @@ async function send(): Promise<void> {
   // 有格式就发 HTML（接收端按 hasRichMarkup 判定为富文本）；纯文字仍发纯文本，老气泡不变。
   const text = hasText ? (hasFormat(html) ? html : plainText(html)) : "";
   if (byteLen(text) > MAX_TEXT_BYTES) return toast(tr("太长（上限 32 KB），改用文件发"));
+  const room = threadOf(id);
+  if (room?.group && text && !hasRichMarkup(text)) warnAt(text, peopleOf(room), toast);
   const mixed = isMixedSend(files.length, hasText);
   const attachmentBytes = files.reduce((total, item) => total + item.size, 0);
   if (mixed && attachmentBytes > 10 * 1024 ** 3) return toast(tr("附件总量不能超过 10 GB"));
@@ -5232,6 +5192,7 @@ async function refreshAll(): Promise<void> {
 // ---------------------------------------------------------------- 菜单 / 弹窗
 
 function closeLayer(): void {
+  previewLayer.dispose();
   band.closeLayer();
 }
 

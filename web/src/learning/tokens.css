@@ -1,0 +1,77 @@
+/**
+ * Learning 自己的颜色刻度（#870）：荧光笔的黄，与页颜色的 18 档淡色。
+ *
+ * 全部写成**自定义属性定义**（`docs/UI-STYLE.md` 允许：裸色值只许出现在定义里，规则体里只写 `var()`）。
+ * 18 档用 `color-mix(… var(--panel))` 混进当前主题的底色 —— 于是三套主题下都是「同一支笔在那种纸上的颜色」，
+ * 而不是把浅色的淡色硬铺到深色主题上（那样会发灰、还压不住后面的字）。
+ *
+ * 黄色只留给荧光笔：18 档刻意从 8° 起、跳过 40~60° 那一带（见下），页颜色里没有「跟荧光笔一样黄」的档。
+ */
+:root {
+  --marker: color-mix(in srgb, hsl(48 100% 52%) 46%, transparent);
+
+  /* 18 档页颜色：色相均匀铺开，明度压淡，再混进主题底色。 */
+  --tone-0: color-mix(in srgb, hsl(8 62% 55%) 16%, var(--panel));
+  --tone-1: color-mix(in srgb, hsl(20 62% 55%) 16%, var(--panel));
+  --tone-2: color-mix(in srgb, hsl(32 62% 55%) 16%, var(--panel));
+  --tone-3: color-mix(in srgb, hsl(72 52% 48%) 16%, var(--panel));
+  --tone-4: color-mix(in srgb, hsl(96 48% 45%) 16%, var(--panel));
+  --tone-5: color-mix(in srgb, hsl(120 45% 45%) 16%, var(--panel));
+  --tone-6: color-mix(in srgb, hsl(144 42% 45%) 16%, var(--panel));
+  --tone-7: color-mix(in srgb, hsl(168 42% 45%) 16%, var(--panel));
+  --tone-8: color-mix(in srgb, hsl(186 45% 48%) 16%, var(--panel));
+  --tone-9: color-mix(in srgb, hsl(200 50% 52%) 16%, var(--panel));
+  --tone-10: color-mix(in srgb, hsl(214 52% 55%) 16%, var(--panel));
+  --tone-11: color-mix(in srgb, hsl(228 52% 58%) 16%, var(--panel));
+  --tone-12: color-mix(in srgb, hsl(244 50% 60%) 16%, var(--panel));
+  --tone-13: color-mix(in srgb, hsl(262 48% 60%) 16%, var(--panel));
+  --tone-14: color-mix(in srgb, hsl(282 46% 58%) 16%, var(--panel));
+  --tone-15: color-mix(in srgb, hsl(302 46% 58%) 16%, var(--panel));
+  --tone-16: color-mix(in srgb, hsl(322 50% 58%) 16%, var(--panel));
+  --tone-17: color-mix(in srgb, hsl(342 55% 58%) 16%, var(--panel));
+}
+
+/*
+ * 图里用得上的另外几支笔（#871 才发现 `spec.md` 早就让模型用 `--accent-soft` / `--r-causes` /
+ * `--r-contrast`，而它们一直没定义 —— 模型写 `var(--…)` 找不到变量就是黑色，等于白说）。
+ * `--bad` 给复述那张「你讲的模型」标错（黄只留给荧光笔与「改过的地方」）。
+ *
+ * 下面四条 `color-mix` 的端点里有 `--ink`：它也必须在同一份表里定义（上一段），否则整条声明
+ * 在 computed-value 阶段失效，不只是变个颜色。
+ */
+:root {
+  /* `spec.md` 第 31 行让模型只写 `var(--ink)` / `var(--ink-2)` / `var(--rule)` / `var(--sheet)` ——
+     那四个名字主站里没有（主站叫 `--text` / `--dim` / `--line` / `--panel`），于是模型画的图
+     全落到 initial（黑），深色主题下根本看不见。这里给它们四个别名，语意跟主站 token 一一对应。 */
+  --ink: var(--text);
+  --ink-2: var(--dim);
+  --rule: var(--line);
+  --sheet: var(--panel);
+
+  /* 模型手边还有一套人人都熟的通用名字（surface / border / muted…）。它们同样不在主站 token 表里，
+     图里写 `fill="var(--surface)"` 就又是一块黑（用户报过的「显示异常」正是这种）。既然名字的语意
+     一一对得上，就给它们别名，别让模型猜。 */
+  --surface: var(--panel);
+  --bg: var(--panel);
+  --card: var(--panel);
+  --background: var(--panel);
+  --border: var(--line);
+  --divider: var(--line);
+  --muted: var(--dim);
+  --subtle: var(--dim);
+  --faint: var(--dim);
+  /* 模型还常写 `--fg`（一些设计系统里正文就是这么叫的）与几个同义词。照旧给别名，别让它变成黑块。 */
+  --fg: var(--text);
+  --text-2: var(--dim);
+  --text-muted: var(--dim);
+  --stroke: var(--line);
+  --outline: var(--line);
+  --paper: var(--panel);
+  --primary: var(--accent);
+  --secondary: var(--dim);
+
+  --bad: var(--danger);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --r-causes: color-mix(in srgb, var(--warn) 55%, var(--ink));
+  --r-contrast: color-mix(in srgb, var(--accent) 60%, var(--ink));
+}

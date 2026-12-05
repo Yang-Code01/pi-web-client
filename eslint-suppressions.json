@@ -933,13 +933,13 @@
       "count": 83
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 190
+      "count": 188
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 37
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 940
+      "count": 937
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -948,7 +948,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 19
+      "count": 18
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3
@@ -3150,7 +3150,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 24
+      "count": 23
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 22
@@ -3162,7 +3162,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 40
+      "count": 39
     },
     "max-lines": {
       "count": 1
@@ -4194,7 +4194,7 @@
       "count": 6
     },
     "@typescript-eslint/no-misused-promises": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 27
@@ -4203,7 +4203,7 @@
       "count": 22
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 16
+      "count": 15
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3

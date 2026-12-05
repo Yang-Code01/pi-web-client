@@ -48,6 +48,8 @@ export interface WindowDragHandle {
   savePos: () => void;
   /** 只忘位置（双击顶栏 / 顶栏上按 Enter）。 */
   resetPos: () => void;
+  /** 关窗时摘掉顶栏观察器（不调也不会拖坏，只是白留一个 MutationObserver）。 */
+  dispose: () => void;
 }
 
 /**
@@ -70,9 +72,12 @@ const HEAD_SEL = [
  */
 const HEAD_IGNORE = "button, a, input, textarea, select, [contenteditable='true'], [role='tab']";
 
-/** 按在顶栏的控件上这一下就归它。 */
+/**
+ * 按在顶栏的控件上这一下就归它。`Element` 而不是 `HTMLElement`：按钮里的 SVG 图标是
+ * `SVGElement`，按在笔画上也是「这个按钮的」，双击不该顺手把整扇窗的位置复原（D530 回归）。
+ */
 function onControl(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.closest(HEAD_IGNORE) !== null;
+  return target instanceof Element && target.closest(HEAD_IGNORE) !== null;
 }
 
 /** 方向键各挪一步（Shift 把步子放大 4 倍；抓手与顶栏共用这一份）。 */
@@ -110,7 +115,7 @@ export function findHead(panel: HTMLElement): HTMLElement | null {
  * `left` 的量法是 `(面板 rect - 遮罩 rect) ÷ 面板缩放`：遮罩与面板的缩放不一定相等（控制台式宿主，
  * 遮罩吃 `--ui-scale`、面板自己吃 `--st-zoom`），而 `left` 是按**面板自己的**缩放渲染的。
  */
-function positionTools(opts: WindowDragOpts): WindowDragHandle {
+function positionTools(opts: WindowDragOpts): Omit<WindowDragHandle, "dispose"> {
   const { panel, back } = opts;
   /** 钉宽时写进去的 inline 值（`null` = 没钉过）；只有它还等于我们写的那个才摘掉。 */
   let pinnedWidth: string | null = null;
@@ -194,7 +199,7 @@ function positionTools(opts: WindowDragOpts): WindowDragHandle {
 }
 
 /** 按下顶栏 -> 挪窗；双击 / Enter 忘位置；Alt+方向键细调。 */
-function wireHead(head: HTMLElement, pos: WindowDragHandle, opts: WindowDragOpts): void {
+function wireHead(head: HTMLElement, pos: Omit<WindowDragHandle, "dispose">, opts: WindowDragOpts): void {
   const { panel, back } = opts;
   head.classList.add("win-head-drag");
   head.tabIndex = 0;
@@ -251,11 +256,27 @@ function wireHead(head: HTMLElement, pos: WindowDragHandle, opts: WindowDragOpts
   );
 }
 
-/** 装好这扇窗的拖动；找不到顶栏返回 `null`（调用方据此知道这扇窗不拖）。 */
-export function attachWindowDrag(opts: WindowDragOpts): WindowDragHandle | null {
-  const head = findHead(opts.panel);
-  if (!head) return null;
+/**
+ * 装好这扇窗的拖动。
+ *
+ * 顶栏**不是接线那一刻就必须在**：邮箱与 Jira 的外壳先建、顶栏由之后的 `render()` 才画出来，
+ * 而且每次重画整个换掉（旧顶栏连同监听一起没了）。所以这里挂一个观察器，顶栏一出现 / 一换新
+ * 就重新接一遍 —— 否则那两扇窗永远拖不动（用户 2026-12-06 报的「邮箱、Jira 拖不动」）。
+ *
+ * 没有顶栏的窗只是白挂一个观察器：不写盘、不动位置；关窗时由 `dispose()` 摘掉。
+ */
+export function attachWindowDrag(opts: WindowDragOpts): WindowDragHandle {
   const pos = positionTools(opts);
-  wireHead(head, pos, opts);
-  return pos;
+  /** 接过的那一个：同一元素不重复接（重复接 = 一次拖动跑两遍）。 */
+  const wired = new WeakSet<HTMLElement>();
+  const sync = (): void => {
+    const head = findHead(opts.panel);
+    if (!head || wired.has(head)) return;
+    wired.add(head);
+    wireHead(head, pos, opts);
+  };
+  sync();
+  const mo = new MutationObserver(sync);
+  mo.observe(opts.panel, { childList: true });
+  return { ...pos, dispose: () => mo.disconnect() };
 }

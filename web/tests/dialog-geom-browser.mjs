@@ -117,6 +117,7 @@ try {
           footer = false,
           edge,
           head = false,
+          lateHead = false,
         } = opts;
         const app = document.getElementById("app");
         app.replaceChildren();
@@ -130,12 +131,13 @@ try {
         panel.style.setProperty("--test-h", `${height}px`);
         // 「控制台式宿主」（D463）：遮罩挂 body、面板自己带 zoom —— 两套缩放不相等。
         if (panelZoom !== 1) panel.style.zoom = String(panelZoom);
-        if (head) {
+        const makeHead = () => {
           const bar = document.createElement("div");
           bar.className = "sheet-head";
           bar.textContent = "window title";
-          panel.append(bar);
-        }
+          return bar;
+        };
+        if (head) panel.append(makeHead());
         if (footer) {
           const foot = document.createElement("div");
           foot.className = "sheet-foot";
@@ -146,6 +148,9 @@ try {
         (onBody ? document.body : app).append(back);
         const grip = window.DialogGeom.attachWindowGeom(id, { back, panel, min, ...(edge ? { edge } : {}) });
         window.__grip = grip;
+        window.__makeHead = makeHead;
+        // mail / jira：外壳先接几何、顶栏由 `render()` 之后才建出来。
+        if (lateHead) setTimeout(() => panel.append(makeHead()), 0);
         return grip ? "grip" : "none";
       },
       { id, opts },
@@ -1126,6 +1131,55 @@ try {
   ok(await page.evaluate(() => !!window.__headClicked), "顶栏按钮上的 Enter 照旧触发点击");
   ok((await stored("settings"))?.l === lBefore, "顶栏按钮上的 Enter 不清位置");
 
+  // 18l. 顶栏按钮里的 SVG 图标：按在笔画上也是「这个按钮的」
+  // 用户 2026-12-06：内网通选文件浮层的 × 点下去关不掉。按钮里那颗图标是手绘 SVG，按在笔画上
+  // `ev.target` 是 `<path>`（SVGElement）—— 早先 `pressIsControl` / `onControl` 只认 HTMLElement，
+  // 这一下于是走了拖动分支：`preventDefault()` 把随后的 click 一起吃掉，双击还会顺手复原位置。
+  const addIconButton = () =>
+    page.evaluate(() => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>';
+      window.__iconClicks = 0;
+      btn.addEventListener("click", () => {
+        window.__iconClicks = (window.__iconClicks ?? 0) + 1;
+      });
+      btn.addEventListener("pointerdown", (ev) => {
+        // 整轮冒泡跑完（顶栏那一手也跑过）之后再看这一下被怎么处理了。`queueMicrotask` 不行：
+        // 微任务在每个监听回调之间就排空了，那时顶栏的监听还没跑。
+        setTimeout(() => {
+          window.__iconDown = { prevented: ev.defaultPrevented };
+        }, 0);
+      });
+      document.querySelector(".win-head-drag").append(btn);
+    });
+  const iconCenter = async () => {
+    const box = await page.locator(".win-head-drag button svg").boundingBox();
+    assert.ok(box, "顶栏里没挂上带 SVG 图标的按钮");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  await addIconButton();
+  let iconPt = await iconCenter();
+  await page.mouse.click(iconPt.x, iconPt.y);
+  ok(await page.evaluate(() => window.__iconClicks === 1), "顶栏按钮里的 SVG 图标：点一下触发按钮自己的 click");
+  await page.waitForTimeout(50);
+  const iconDown = await page.evaluate(() => window.__iconDown);
+  ok(iconDown?.prevented === false, `按在 SVG 图标上不吞掉这一下（${JSON.stringify(iconDown)}）`);
+
+  // 18m. 图标上双击：复原位置是顶栏空白处的事，按钮里的图标不该触发
+  await clear();
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { l: 120, t: 90 } })));
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  await addIconButton();
+  iconPt = await iconCenter();
+  await page.mouse.dblclick(iconPt.x, iconPt.y);
+  const keptPos = await stored("settings");
+  ok(keptPos?.l === 120 && keptPos?.t === 90, `图标上双击不重置窗口位置（${JSON.stringify(keptPos)}）`);
+
   // 18k. 拖动中阴影抬到 --mac-shadow-window（不然贴边的窗抓起来连影子都没有）
   // 真身里的 token 在 mac-base.css，这段测只验「拖动中有没有那条规则」，所以自己先给个可见的值。
   await page.addStyleTag({ content: ":root { --mac-shadow-window: 0 0 12px rgb(0 0 0 / 0.35); }" });
@@ -1177,6 +1231,43 @@ try {
   await page.waitForTimeout(120);
   const p5 = await pos();
   ok(p5.x === 700 && p5.y === 400, `换回大屏还在原处（${p5.x},${p5.y}）`);
+
+  // ---------------------------------------------------------------- 18n. 顶栏比几何晚到 / 每次重画换新顶栏
+  // 邮箱与 Jira 的外壳先建、顶栏由之后的 `render()` 才画出来（而且每次重画整个换掉）。
+  // 几何挂接那一刻找不到顶栏，拖动就再也没装上 —— 用户看到的是「这扇窗拖不动」。
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], lateHead: true });
+  const lateWired = await page.evaluate(() => !!document.querySelector(".win-head-drag"));
+  ok(lateWired, "顶栏晚到时也接上了拖动条");
+  if (lateWired) {
+    p0 = await pos();
+    await dragHead(90, 50);
+    p1 = await pos();
+    ok(
+      Math.abs(p1.x - p0.x - 90) <= 1 && Math.abs(p1.y - p0.y - 50) <= 1,
+      `晚到的顶栏能拖 (+90,+50)：${p0.x},${p0.y} → ${p1.x},${p1.y}`,
+    );
+    ok((await stored("settings"))?.l === p1.x, `晚到的顶栏拖动也落盘（${JSON.stringify(await stored("settings"))}）`);
+  }
+
+  // 重画换掉顶栏：新顶栏是另一个元素，旧监听器跟着旧节点一起没了。
+  await page.evaluate(() => {
+    const panel = document.querySelector(".sheet");
+    panel.querySelector(".sheet-head")?.remove();
+    panel.prepend(window.__makeHead());
+  });
+  await page.waitForTimeout(50);
+  const swappedWired = await page.evaluate(() => !!document.querySelector(".win-head-drag"));
+  ok(swappedWired, "重画换掉顶栏之后新顶栏也接上拖动条");
+  if (swappedWired) {
+    p0 = await pos();
+    await dragHead(-60, 20);
+    p1 = await pos();
+    ok(
+      Math.abs(p1.x - p0.x + 60) <= 1 && Math.abs(p1.y - p0.y - 20) <= 1,
+      `换过的顶栏还能拖 (-60,+20)：${p0.x},${p0.y} → ${p1.x},${p1.y}`,
+    );
+  }
 
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {

@@ -31,7 +31,7 @@ export interface ContactDetailHost {
   /** 空态与卡片都挂在这上面。 */
   container: HTMLElement;
   contactOf(id: string | null): DetailContact | null;
-  /** 这个联系人是不是「自己」：是的话不给改备注 / 收藏 / 删除好友（D538 自聊）。 */
+  /** 这个联系人是不是「自己」：是的话不给改备注 / 收藏 / 删除好友（D540 自聊）。 */
   isSelf(id: string): boolean;
   back(): HTMLElement;
   /** 头像节点跟着页面一起走（它认页面自己那套「点击放大」）。 */
@@ -127,7 +127,7 @@ function cardBlock(c: DetailContact, self: boolean): HTMLElement {
   return card;
 }
 
-/** 资料卡下面那句话：自己那行的「文件会复制一份」是这一版的行为（D538 自聊）。 */
+/** 资料卡下面那句话：自己那行的「文件会复制一份」是这一版的行为（D540 自聊）。 */
 function noteOf(self: boolean): string {
   if (self) return tr("发在这里的文字和文件只留在本机；文件会复制一份到收件目录。");
   return tr("在线的人会自动出现在「附近的人」里；快捷添加只放行文字，文件只能发给好友。");
