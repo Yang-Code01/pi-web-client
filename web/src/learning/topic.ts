@@ -50,6 +50,10 @@ export interface TopicHost {
   back(): void;
   /** 展开某条追问链的整页（`#/t/<slug>/c/<id>`）。 */
   openChain(chainId: string): void;
+  /** 去某条问答的复述页（`#/t/<slug>/r/<qaId>`，#871）。 */
+  onRetell: (qaId: string) => void;
+  /** 「看原回答」要闪的那一条（一次性：这一页画出来之后闪完就没了）。 */
+  flash?: string;
   /** 只读看另一套根时给那个根的名字；看现在用的这份时是 `null`。 */
   readonly: LearningLocation | null;
 }
@@ -108,6 +112,8 @@ class TopicPage {
   private outline: Outline | null = null;
   /** 从地图跳过来之前的落脚点（`null` 表示现在没有「回去」这件事）。 */
   private mapFrom: MapFrom | null = null;
+  /** 「看原回答」要闪的那一条（`paint` 消费一次）。 */
+  private pendingFlash: string | null;
   /** 正在回答那条的滚动监听要不要继续跟着换当前页（回答时列表在长，别抢）。 */
   private closed = false;
 
@@ -124,12 +130,14 @@ class TopicPage {
       draft: () => this.draft,
       files: () => this.files,
       onExpand: (chainId) => host.openChain(chainId),
+      onRetell: (qaId) => host.onRetell(qaId),
       onMark: (qaId, where, mark) => void this.changeMarks(qaId, where, { add: mark }),
       onUnmark: (qaId, where, span) => void this.changeMarks(qaId, where, { remove: span }),
       // 问完 / 删完之后重取一份：锚点下划线、卡片位置、这一页的问答都要跟着变。
       onChanged: () => void this.load(),
       onDeleted: () => void this.load(),
     });
+    this.pendingFlash = root.dataset.flash ?? host.flash ?? null;
     this.body.node.classList.add("tp-list");
     this.list = this.body.node;
     this.toc = new Toc({
@@ -266,6 +274,12 @@ class TopicPage {
     this.tocBtn.hidden = this.outline.toc.length === 0;
     this.toc.setCurrent(this.currentKey());
     this.backChip.hidden = this.mapFrom === null;
+    // 「看原回答」刚从复述页跳回来：滚到那一条并闪一下（只做一次）。
+    if (this.pendingFlash) {
+      const at = this.pendingFlash;
+      this.pendingFlash = null;
+      this.jumpTo(at, "main");
+    }
     if (!this.host.readonly) this.input.focus();
     this.scrollToEnd();
   }
@@ -360,7 +374,8 @@ class TopicPage {
     if (!at) return;
     const delta = at.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 8;
     this.list.scrollTop += delta;
-    flash(at);
+    // 闪的是整格（`[data-qa]` 是回答本体，整格的底才是能看见的那一层）。
+    flash(at.closest<HTMLElement>(".lp-turn") ?? at);
     this.toc.setCurrent(key);
   }
 
@@ -376,7 +391,7 @@ class TopicPage {
     this.toc.setCurrent(from.key);
     this.list.scrollTop = from.scrollTop;
     const at = this.target(from.key);
-    if (at) flash(at);
+    if (at) flash(at.closest<HTMLElement>(".lp-turn") ?? at);
   }
 
   /** 底稿那一格：照回答的画法画（同一套块），标题写「底稿」。 */

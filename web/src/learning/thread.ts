@@ -10,11 +10,12 @@
  */
 import { fmtRelative, tr } from "../i18n/index.ts";
 import type { ChainRow, QaRow, TopicDetail } from "./api.ts";
+import type { Block } from "./stream.ts";
 import { locateIn, mergeRanges, type Span } from "./anchor.ts";
 import { blockAfter, paintMarks, paintRanges, plainTextOf, rangeOf } from "./anchors-dom.ts";
 import { paintAnswer } from "./answer.ts";
 import { chainCard, newChainId } from "./cards.ts";
-import { el } from "./dom.ts";
+import { button, el } from "./dom.ts";
 import type { LearningModelRef } from "./frame.ts";
 import { markSpans, toneClass } from "./marks.ts";
 import { PickChip, type Pick, type PickWhere } from "./pick.ts";
@@ -34,6 +35,10 @@ export interface ThreadHost {
   onUnmark: (qaId: string, where: PickWhere, span: Span) => void;
   /** 点「展开」：去那条链的整页。 */
   onExpand: (chainId: string) => void;
+  /** 点「复述」（#871）：去那条问答的复述页。不给就没有这颗按钮（列表页 / 链页暂时都不给）。 */
+  onRetell?: (qaId: string) => void;
+  /** 每画完一块再补点什么（复述页给图挂书签）。 */
+  decorate?: (qaId: string, index: number, block: Block, node: HTMLElement) => void;
   /** 问完 / 删完之后重取一份再画。 */
   onChanged: () => void;
   /** 被删掉的正是当前这一页的那条链（链页要往上一层走）。 */
@@ -58,48 +63,72 @@ export class ThreadBody {
 
   /** 画一页。`before` 是页面上文（底稿、开题），`after` 是下文（起步问题）。 */
   paint(detail: TopicDetail, before: HTMLElement[] = [], after: HTMLElement[] = []): void {
-    const qa = threadQa(detail.qa, this.host.thread);
-    const chains = threadChains(detail.chains, this.host.thread);
     const roots = new Map<string, HTMLElement>();
-    const turns: HTMLElement[] = [];
-    for (const row of qa) {
-      const turn = el("section", "lp-turn");
-      // 页颜色（#870）：整格铺一层那支笔的淡色，目录那一行的小色点用的是同一档。
-      const tone = toneClass(row.color);
-      if (tone) turn.classList.add("has-tone", tone);
-      const asked = el("p", "lp-q", row.q);
-      // 问题也能标黄：`data-q` 与回答的 `data-qa` 是同一套口径（选区落在谁上面就标谁）。
-      asked.dataset.q = row.id;
-      turn.append(asked);
-      const root = paintAnswer(String(row.text ?? ""));
-      root.dataset.qa = row.id;
-      turn.append(root);
-      turn.append(el("p", "lp-when", fmtRelative(row.at)));
-      if (row.interrupted) turn.append(el("p", "lp-flag", tr("中断了")));
-      // 标记先画、点划线后画（后者要能包在黄底里面，见 `anchors-dom.ts`）。
-      this.paintMarksAt(asked, row.id, "question", row.qmarks);
-      this.paintMarksAt(root, row.id, "answer", row.marks);
-      roots.set(row.id, root);
-      turns.push(turn);
-    }
-
-    // 无处可挂的卡片（锚点在一条已经不在这一页的问答上 / 原文改了找不回来）留到末尾：
-    // 链条目本身不能因为画不出下划线就消失。
+    const turns = threadQa(detail.qa, this.host.thread).map((row) => this.turnOf(row, roots));
     const lost: HTMLElement[] = [];
+    const grouped = this.groupChains(threadChains(detail.chains, this.host.thread), roots, lost, detail.qa);
+    for (const [qaId, group] of grouped) this.paintAnchors(roots.get(qaId)!, group, detail.qa);
+    this.node.replaceChildren(...before, ...turns, ...lost, ...after);
+  }
+
+  /** 一格问答：问题、回答、标记、复述入口、时间。`roots` 收下它的回答容器（画点划线与卡片要用）。 */
+  private turnOf(row: QaRow, roots: Map<string, HTMLElement>): HTMLElement {
+    const turn = el("section", "lp-turn");
+    // 页颜色（#870）：整格铺一层那支笔的淡色，目录那一行的小色点用的是同一档。
+    const tone = toneClass(row.color);
+    if (tone) turn.classList.add("has-tone", tone);
+    const asked = el("p", "lp-q", row.q);
+    // 问题也能标黄：`data-q` 与回答的 `data-qa` 是同一套口径（选区落在谁上面就标谁）。
+    asked.dataset.q = row.id;
+    turn.append(asked);
+    const root = paintAnswer(
+      String(row.text ?? ""),
+      this.host.decorate
+        ? { decorate: (index, block, node) => this.host.decorate?.(row.id, index, block, node) }
+        : {},
+    );
+    root.dataset.qa = row.id;
+    turn.append(root);
+    // 「复述」挂在回答右上角（悬停才现）：觉得自己懂了的时候才需要它。
+    if (this.host.onRetell && this.host.writable) {
+      const retell = button(tr("复述"), "lp-retell");
+      retell.title = tr("用自己的话讲一遍，看看有没有讲错");
+      retell.onclick = () => this.host.onRetell?.(row.id);
+      turn.append(retell);
+    }
+    turn.append(el("p", "lp-when", fmtRelative(row.at)));
+    if (row.interrupted) turn.append(el("p", "lp-flag", tr("中断了")));
+    // 标记先画、点划线后画（后者要能包在黄底里面，见 `anchors-dom.ts`）。
+    this.paintMarksAt(asked, row.id, "question", row.qmarks);
+    this.paintMarksAt(root, row.id, "answer", row.marks);
+    roots.set(row.id, root);
+    return turn;
+  }
+
+  /**
+   * 把链按「锚在哪条问答上」分组。
+   *
+   * 无处可挂的卡片（锚点在一条已经不在这一页的问答上 / 原文改了找不回来）留到末尾：
+   * 链条目本身不能因为画不出下划线就消失。
+   */
+  private groupChains(
+    chains: ChainRow[],
+    roots: Map<string, HTMLElement>,
+    lost: HTMLElement[],
+    qa: QaRow[],
+  ): Map<string, ChainRow[]> {
     const grouped = new Map<string, ChainRow[]>();
     for (const chain of chains) {
       const qaId = chain.anchor?.qa;
       if (!qaId || !roots.has(qaId)) {
-        lost.push(this.card(chain, detail.qa));
+        lost.push(this.card(chain, qa));
         continue;
       }
       const group = grouped.get(qaId) ?? [];
       group.push(chain);
       grouped.set(qaId, group);
     }
-    for (const [qaId, group] of grouped) this.paintAnchors(roots.get(qaId)!, group, detail.qa);
-
-    this.node.replaceChildren(...before, ...turns, ...lost, ...after);
+    return grouped;
   }
 
   /** 收起来：选区胶囊的监听与胶囊本身都拆掉（换页 / 关窗）。 */

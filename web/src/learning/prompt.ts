@@ -70,4 +70,35 @@ export function chainPrompt(draft: string, files: string[], quoted: string, ques
   ].join("\n");
 }
 
+/**
+ * 复述（#871）：用户凭记忆讲一遍，模型拿原文对照着画两张图。
+ *
+ * 原文**必须带上**（模型要拿它对比），但页面上不显示 —— 那条「看不到原回答」是页面的事，
+ * 不是提示词的事。提示词的硬约定（标红 / 虚线空框 / 黄圈 / 全对时不硬找错）写在 `spec.md` 第六节。
+ */
+export function retellPrompt(input: {
+  draft: string;
+  files: string[];
+  question: string;
+  answer: string;
+  recap: string;
+}): string {
+  const body = input.draft.trim();
+  const links = input.files.filter((f) => f.trim());
+  return [
+    ...(body ? ["【这个学习台的底稿】", body, ""] : []),
+    ...(links.length ? ["【资料路径】", ...links, ""] : []),
+    "【用户刚才问的】",
+    input.question.trim(),
+    "",
+    "【原本的回答（用户看不到，只有你看得到）】",
+    input.answer.trim(),
+    "",
+    "【用户凭记忆的复述】",
+    input.recap.trim(),
+    "",
+    "【这一轮：复述】按 spec 第六节来：先画「你讲的模型」（照他的说法画，讲错的标红并写一句对的，漏掉的画虚线空框），" +
+      "再画「改过来的模型」（在他那张上改，改动处用黄圈描出来）。他要是全讲对了，只画一张，说清讲到了哪几点，别硬找错。",
+  ].join(String.fromCharCode(10));
+}
 // i18n-ignore-end

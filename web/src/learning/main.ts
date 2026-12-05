@@ -14,8 +14,9 @@ import type { LearningLocation } from "./api.ts";
 import { el } from "./dom.ts";
 import { NO_WORKSPACE, parseFrame } from "./frame.ts";
 import { TopicList } from "./list.ts";
-import { mountChain } from "./chain.ts";
-import { mountTopic } from "./topic.ts";
+import { mountChain as mountChainPage } from "./chain.ts";
+import { mountRetell as mountRetellPage, RETELL_PREFIX } from "./retell.ts";
+import { mountTopic as mountTopicPage } from "./topic.ts";
 import "./learning.css";
 
 applyLang(bootLang());
@@ -24,6 +25,8 @@ bootTheme();
 const root = document.getElementById("learning-root");
 let ws = NO_WORKSPACE;
 let ready = false;
+/** 「看原回答」要闪的那一条：设好之后跳回学习页，由那边消费一次就清掉。 */
+let flashQa = "";
 /** 上一页留下的监听与在途请求（学习页要摘掉 `message` 监听与正在跑的那一句）。 */
 let dispose: (() => void) | null = null;
 
@@ -40,57 +43,101 @@ function route(): void {
     return;
   }
   const hash = location.hash || "#/";
-  const readOnlyTopic = /^#\/ro\/([^/]+)\/(.+)$/.exec(hash);
-  if (readOnlyTopic && isLocation(readOnlyTopic[1])) {
-    const from = readOnlyTopic[1];
-    dispose = mountTopic(root, decodeURIComponent(readOnlyTopic[2]), {
-      ws: () => ws,
-      back: () => {
-        location.hash = `#/o/${from}`;
-      },
-      // 只读看别人的那份：能看完整篇，但不长新的链（选了也问不了）。
-      openChain: () => undefined,
-      readonly: from,
-    });
-    return;
-  }
-  // 一条追问链的整页：`#/t/<slug>/c/<chainId>`（卡片上点「展开」来这儿）。
-  const chain = /^#\/t\/([^/]+)\/c\/([^/]+)$/.exec(hash);
-  if (chain) {
-    const slug = decodeURIComponent(chain[1]);
-    const chainId = decodeURIComponent(chain[2]);
-    dispose = mountChain(root, {
-      ws: () => ws,
-      slug,
-      chainId,
-      // 回上一层：主干上的链回学习页，嵌在链里的回它父链那一页。
-      back: (parent) => {
-        location.hash = parent ? `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(parent)}` : `#/t/${encodeURIComponent(slug)}`;
-      },
-      openChain: (child) => {
-        location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(child)}`;
-      },
-    });
-    return;
-  }
-  const topic = /^#\/t\/(.+)$/.exec(hash);
-  if (topic) {
-    const slug = decodeURIComponent(topic[1]);
-    dispose = mountTopic(root, slug, {
-      ws: () => ws,
-      back: () => {
-        location.hash = "#/";
-      },
-      openChain: (chainId) => {
-        location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(chainId)}`;
-      },
-      readonly: null,
-    });
-    return;
-  }
+  if (mountReadOnly(hash) || mountRetell(hash) || mountChain(hash) || mountTopic(hash)) return;
+  mountList(hash);
+}
+
+/** 只读看另一套根里的某一份（`#/ro/<root>/<slug>`）：能看完整篇，但不长新链、没有复述入口。 */
+function mountReadOnly(hash: string): boolean {
+  const matched = /^#\/ro\/([^/]+)\/(.+)$/.exec(hash);
+  if (!matched || !isLocation(matched[1]) || !root) return false;
+  const from = matched[1];
+  dispose = mountTopicPage(root, decodeURIComponent(matched[2]), {
+    ws: () => ws,
+    back: () => {
+      location.hash = `#/o/${from}`;
+    },
+    openChain: () => undefined,
+    onRetell: () => undefined,
+    readonly: from,
+  });
+  return true;
+}
+
+/** 复述页：`#/t/<slug>/r/<qaId>`（回答右上角那颗「复述」来这儿，#871）。 */
+function mountRetell(hash: string): boolean {
+  const matched = /^#\/t\/([^/]+)\/r\/([^/]+)$/.exec(hash);
+  if (!matched || !root) return false;
+  const slug = decodeURIComponent(matched[1]);
+  dispose = mountRetellPage(root, {
+    ws: () => ws,
+    slug,
+    qaId: decodeURIComponent(matched[2]),
+    back: () => {
+      location.hash = `#/t/${encodeURIComponent(slug)}`;
+    },
+    // 「看原回答」：回学习页，闪一下那一条（`flashQa` 由那边的 `paint` 消费一次）。
+    openTopic: (at) => {
+      flashQa = at;
+      location.hash = `#/t/${encodeURIComponent(slug)}`;
+    },
+    openChain: (chainId) => {
+      location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(chainId)}`;
+    },
+  });
+  return true;
+}
+
+/** 一条追问链的整页：`#/t/<slug>/c/<chainId>`（卡片上点「展开」来这儿）。 */
+function mountChain(hash: string): boolean {
+  const matched = /^#\/t\/([^/]+)\/c\/([^/]+)$/.exec(hash);
+  if (!matched || !root) return false;
+  const slug = decodeURIComponent(matched[1]);
+  dispose = mountChainPage(root, {
+    ws: () => ws,
+    slug,
+    chainId: decodeURIComponent(matched[2]),
+    // 回上一层：主干上的链回学习页，嵌在链里的回它父链那一页，锚在复述稿上的回复述页。
+    back: (parent) => {
+      location.hash = parentRoute(slug, parent);
+    },
+    openChain: (child) => {
+      location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(child)}`;
+    },
+  });
+  return true;
+}
+
+/** 学习页：`#/t/<slug>`。 */
+function mountTopic(hash: string): boolean {
+  const matched = /^#\/t\/(.+)$/.exec(hash);
+  if (!matched || !root) return false;
+  const slug = decodeURIComponent(matched[1]);
+  // 「看原回答」那一闪是一次性的：取走就清掉，重画时不会再闪。
+  const flash = flashQa;
+  flashQa = "";
+  dispose = mountTopicPage(root, slug, {
+    ws: () => ws,
+    back: () => {
+      location.hash = "#/";
+    },
+    openChain: (chainId) => {
+      location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(chainId)}`;
+    },
+    onRetell: (qaId) => {
+      location.hash = `#/t/${encodeURIComponent(slug)}/r/${encodeURIComponent(qaId)}`;
+    },
+    ...(flash ? { flash } : {}),
+    readonly: null,
+  });
+  return true;
+}
+
+/** 列表页（`#/` 或 `#/o/<root>`）。 */
+function mountList(hash: string): void {
   const other = /^#\/o\/([^/]+)$/.exec(hash);
   const page = new TopicList(
-    root,
+    root!,
     {
       ws: () => ws,
       open: (slug, readOnly) => {
@@ -137,3 +184,11 @@ window.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape" || ev.isComposing) return;
   window.parent.postMessage({ type: "learning:esc" }, location.origin);
 });
+
+/** 一条链的上一层落在哪个地址：主干 → 学习页，链 → 父链整页，复述稿 → 复述页（#871）。 */
+function parentRoute(slug: string, parent: string | null): string {
+  const at = encodeURIComponent(slug);
+  if (!parent) return `#/t/${at}`;
+  if (parent.startsWith(RETELL_PREFIX)) return `#/t/${at}/r/${encodeURIComponent(parent.slice(RETELL_PREFIX.length))}`;
+  return `#/t/${at}/c/${encodeURIComponent(parent)}`;
+}

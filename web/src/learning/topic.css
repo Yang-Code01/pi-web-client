@@ -942,3 +942,161 @@
 .lp-pick-btn[hidden] {
   display: none;
 }
+
+/* ---------------------------------------------------------------- 复述与思维模型（#871） */
+
+/* 「复述」挂在回答右上角，悬停才现（一直摆着会挡住读）。 */
+.lp-turn {
+  position: relative;
+}
+
+.lp-retell {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease);
+}
+
+.lp-turn:hover .lp-retell,
+.lp-retell:focus-visible {
+  opacity: 1;
+}
+
+.lp-retell:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 图右上角那颗书签：收进思维模型 / 已收进去。 */
+.lp-fig {
+  position: relative;
+}
+
+.lp-keep {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease);
+}
+
+.lp-keep:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lp-keep.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+}
+
+/* 复述页：一句「你刚才问的」 + 输入框 + 结果。 */
+.rl-question {
+  color: var(--dim);
+}
+
+.rl-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---------------------------------------------------------------- 列表页的「思维模型」 */
+
+.ln-section-cap {
+  margin: 14px 0 0;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.ln-thoughts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ln-thought-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.ln-thought-fig {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease);
+}
+
+.ln-thought-fig:hover {
+  border-color: var(--accent);
+  box-shadow: var(--mac-shadow-control);
+}
+
+.ln-thought-fig svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ln-thought-cap {
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ln-thought-off {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease);
+}
+
+.ln-thought-off:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}

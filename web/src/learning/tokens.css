@@ -30,3 +30,15 @@
   --tone-16: color-mix(in srgb, hsl(322 50% 58%) 16%, var(--panel));
   --tone-17: color-mix(in srgb, hsl(342 55% 58%) 16%, var(--panel));
 }
+
+/*
+ * 图里用得上的另外几支笔（#871 才发现 `spec.md` 早就让模型用 `--accent-soft` / `--r-causes` /
+ * `--r-contrast`，而它们一直没定义 —— 模型写 `var(--…)` 找不到变量就是黑色，等于白说）。
+ * `--bad` 给复述那张「你讲的模型」标错（黄只留给荧光笔与「改过的地方」）。
+ */
+:root {
+  --bad: var(--danger);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --r-causes: color-mix(in srgb, var(--warn) 55%, var(--ink));
+  --r-contrast: color-mix(in srgb, var(--accent) 60%, var(--ink));
+}

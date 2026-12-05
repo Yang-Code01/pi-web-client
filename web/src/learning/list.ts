@@ -13,15 +13,20 @@ import {
   createTopic,
   deleteTopic,
   listDeleted,
+  listThoughts,
   listTopics,
   restoreTopic,
+  saveQa,
   setLocation,
   type DeletedRow,
   type LearningLocation,
+  type ThoughtRow,
   type TopicList as TopicListData,
   type TopicRow,
 } from "./api.ts";
+import { renderBlock } from "./blocks.ts";
 import { button, el } from "./dom.ts";
+import { keptViews } from "./thoughts.ts";
 
 export interface ListHost {
   /** 当前工作区 key（归一化 cwd，主站经 `learning:init` 送进来）。 */
@@ -50,6 +55,8 @@ export class TopicList {
   private readonly viewing: LearningLocation | null;
   private trashOpen = false;
   private trash: DeletedRow[] = [];
+  /** 思维模型（#871）：当前这一级里被收进收藏的那几张图，跨学习台。 */
+  private thoughts: ThoughtRow[] = [];
   /** 两下删除的第一下之后：记住是哪一行在等确认。 */
   private confirming: string | null = null;
   private settingsOpen = false;
@@ -143,8 +150,13 @@ export class TopicList {
     if (this.busy) return;
     this.busy = true;
     try {
-      const list = await listTopics({ ws: this.host.ws(), location: this.viewing ?? undefined });
+      const [list, thoughts] = await Promise.all([
+        listTopics({ ws: this.host.ws(), location: this.viewing ?? undefined }),
+        // 收藏是「跨学习台」的：列表页最下面那一格不该只看当前这一份。
+        listThoughts({ ws: this.host.ws() }).catch(() => ({ items: [] })),
+      ]);
       this.data = list;
+      this.thoughts = thoughts.items;
       this.error = "";
     } catch (err) {
       this.error = (err as Error).message;
@@ -226,7 +238,56 @@ export class TopicList {
     this.paintHead();
     this.paintBanner();
     this.paintNotes();
-    this.rows.replaceChildren(...(this.trashOpen ? this.trashNodes() : this.rowNodes()));
+    const nodes = this.trashOpen ? this.trashNodes() : this.rowNodes();
+    // 回收处开着时不摆收藏：那是一个抽屉，抽屉里不该混进别的内容。
+    if (!this.trashOpen && !this.viewing && this.thoughts.length) nodes.push(this.thoughtNodes());
+    this.rows.replaceChildren(...nodes);
+  }
+
+  /** 思维模型那一格：每张被收的图一块，点一下回它所在的学习台，旁边一颗「取消收藏」。 */
+  private thoughtNodes(): HTMLElement {
+    const box = el("section", "ln-thoughts");
+    box.append(el("p", "ln-section-cap", tr("思维模型")));
+    const grid = el("div", "ln-thought-grid");
+    let seq = 0;
+    for (const item of this.thoughts) {
+      for (const kept of keptViews(item.text, item.kept)) {
+        seq += 1;
+        const fig = el("figure", "ln-thought-fig");
+        const body = renderBlock(kept.block, `th${seq}`);
+        if (body) fig.append(body);
+        const caption = el("figcaption", "ln-thought-cap", item.title);
+        caption.title = tr("{title} · {p1}", { title: item.title, p1: fmtRelative(item.at) });
+        fig.append(caption);
+        const off = button(tr("取消收藏"), "ln-thought-off");
+        off.title = tr("从思维模型里取消这一张");
+        off.onclick = (ev) => {
+          ev.stopPropagation();
+          void this.unkeep(item, kept.index);
+        };
+        fig.append(off);
+        fig.onclick = () => this.host.open(item.slug);
+        grid.append(fig);
+      }
+    }
+    box.append(grid);
+    return box;
+  }
+
+  private async unkeep(item: ThoughtRow, index: number): Promise<void> {
+    try {
+      await saveQa({
+        ws: this.host.ws(),
+        slug: item.slug,
+        id: item.qaId,
+        kept: item.kept.filter((at) => at !== index),
+      });
+    } catch (err) {
+      this.note = (err as Error).message;
+      this.paint();
+      return;
+    }
+    await this.refresh();
   }
 
   private paintHead(): void {

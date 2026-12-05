@@ -101,6 +101,18 @@ export interface QaRow {
   qmarks?: QaMarkRow[];
   /** 页颜色：0~17 档淡色（没有这个字段就是没标）。 */
   color?: number;
+  /** 收进「思维模型」的那几张图：块序号（#871）。 */
+  kept?: number[];
+}
+
+/** 思维模型里的一条：哪份学习台的哪条问答收了哪几张图（`text` 是原文，页面靠它重画）。 */
+export interface ThoughtRow {
+  slug: string;
+  title: string;
+  qaId: string;
+  at: number;
+  kept: number[];
+  text: string;
 }
 
 export interface TopicDetail {
@@ -195,11 +207,17 @@ export function saveQa(input: {
   color?: number | null;
   marks?: QaMarkRow[];
   qmarks?: QaMarkRow[];
+  kept?: number[];
 }): Promise<{ qa: QaRow }> {
   return call(`/topics/${encodeURIComponent(input.slug)}/qa/${encodeURIComponent(input.id)}`, {
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/** 思维模型（#871）：当前这一级里所有学习台收藏的那几张图，跨学习台一起给。 */
+export function listThoughts(input: { ws: string }): Promise<{ items: ThoughtRow[] }> {
+  return call(`/thoughts${q({ ws: input.ws })}`);
 }
 
 export function deleteTopic(input: { ws: string; slug: string }): Promise<{ name: string }> {

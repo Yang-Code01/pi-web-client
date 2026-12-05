@@ -13,9 +13,15 @@ import { renderBlock } from "./blocks.ts";
 import { el } from "./dom.ts";
 import { scanStream, type Block } from "./stream.ts";
 
+/** 画完一块之后再给它补点什么（复述页给每张图挂一颗书签，见 #871）。 */
+export interface AnswerOpts {
+  decorate?: (index: number, block: Block, node: HTMLElement) => void;
+}
+
 export class AnswerView {
   /** 这一条回答的容器（调用方插到问答那一格里）。 */
   readonly root: HTMLElement;
+  private readonly opts: AnswerOpts;
   /** 已画好的块（`null` 表示这一块这一版不画，占个位免得编号错开）。 */
   private readonly blocks: (HTMLElement | null)[] = [];
   /** 末尾那半截。 */
@@ -25,7 +31,8 @@ export class AnswerView {
   /** 图 id 的命名空间序号：**只增不减**，`reset` 也不回头（同一条回答里两张图才不会撞）。 */
   private seq = 0;
 
-  constructor() {
+  constructor(opts: AnswerOpts = {}) {
+    this.opts = opts;
     this.root = el("div", "lp-answer");
   }
 
@@ -37,7 +44,10 @@ export class AnswerView {
     for (let i = this.blocks.length; i < done.length; i += 1) {
       const node = this.paintBlock(done[i]);
       this.blocks.push(node);
-      if (node) this.root.append(node);
+      if (node) {
+        this.root.append(node);
+        if (this.opts.decorate) this.opts.decorate(i, done[i], node);
+      }
     }
     this.paintLive(live);
     this.paintRaw(text, done.length === 0 && !live);
@@ -113,8 +123,8 @@ export class AnswerView {
 }
 
 /** 历史问答（磁盘上那份 `text`）：一次性切块画出来，没有流。 */
-export function paintAnswer(text: string): HTMLElement {
-  const view = new AnswerView();
+export function paintAnswer(text: string, opts: AnswerOpts = {}): HTMLElement {
+  const view = new AnswerView(opts);
   view.update(text);
   view.settle();
   return view.root;
