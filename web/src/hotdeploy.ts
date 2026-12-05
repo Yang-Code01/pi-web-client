@@ -11,6 +11,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { api } from "./api.ts";
 import { createEl as el } from "./chat.ts";
 import type { HotdeployBranch, HotdeployPhase, HotdeployRun, HotdeploySnapshot } from "./hotdeploy-types.ts";
+import { askConfirm } from "./confirm.ts";
 import { errText, tr } from "./i18n/index.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
 import "./hotdeploy.css";
@@ -242,17 +243,22 @@ class HotdeployPanel {
     this.runBtn.onclick = () => void this.run();
     this.stashBtn = el("button", "btn ghost hot-stash", tr("暂存后热部署")) as HTMLButtonElement;
     this.stashBtn.hidden = true;
-    this.stashBtn.onclick = () => {
-      if (
-        !confirm(
+    this.stashBtn.onclick = async () => {
+      const files = (this.snap?.dirtyFiles ?? []).slice(0, 3).join(" · ");
+      const ok = await askConfirm({
+        title: tr("先暂存主检出的改动，再热部署？"),
+        body:
           this.snap?.hosted && !this.snap.hostStale
-            ? tr("将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。继续？")
+            ? tr("主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。", {
+                files,
+              })
             : tr(
-                "将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。部署会切断正在跑的会话，继续？",
+                "主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。部署会切断正在跑的会话。",
+                { files },
               ),
-        )
-      )
-        return;
+        ok: tr("暂存后热部署"),
+      });
+      if (!ok) return;
       void this.run(this.selected, true);
     };
     foot.append(this.hint, grow, this.stashBtn, this.runBtn);

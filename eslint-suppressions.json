@@ -3132,7 +3132,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 132
+      "count": 130
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3150,7 +3150,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 24
+      "count": 23
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 22
@@ -4124,7 +4124,7 @@
       "count": 2
     },
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 25
@@ -4136,7 +4136,7 @@
       "count": 7
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 2

@@ -11828,6 +11828,11 @@ video.md-media {
   font-size: 14px;
   font-weight: 500;
 }
+.choose-note {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dim);
+}
 .choose-row {
   display: flex;
   gap: 8px;

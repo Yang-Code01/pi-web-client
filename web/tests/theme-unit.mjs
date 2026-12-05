@@ -373,7 +373,8 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
   const MARKED = [
     ["web/src/reminders.ts", "remind-pop", "menu"],
     ["web/src/reminders.ts", "remind-toast", "toast"],
-    ["web/src/notesheet.ts", "note-handoff", "menu"],
+    ["web/src/notes/menus.ts", "note-handoff", "menu"],
+    ["web/src/notesheet.ts", "note-handoff note-peer-menu", "menu"],
     ["web/src/notesheet.ts", "peer-pick", "window"],
     ["web/src/pinmenu.ts", "pin-menu", "menu"],
     ["web/src/pluginmarket.ts", "mk-menu", "menu"],
@@ -397,12 +398,17 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
   for (const kind of ["dock", "paper"]) {
     assert.match(app, new RegExp(`overlay\\([^;]{0,80}?"${kind}"`), `app.ts 里没有 overlay(…, "${kind}")`);
   }
-  assert.match(app, /overlay\([^;]{0,80}"window", \{ dim: "dark"[^}]*\}/, "灯箱没有走 window + dim=dark");
+  // 灯箱搬到了 `lightbox.ts`（记录面板的截图也走它，不再新开标签页）：同样是 window 材质 + 黑底。
+  const lightbox = fs.readFileSync(path.join(REPO, "web/src/lightbox.ts"), "utf8");
+  assert.match(lightbox, /markSurface\([^;]{0,80}"window", \{ dim: "dark"[^}]*\}/, "灯箱没有走 window + dim=dark");
 });
 
-test("浮层一律挂进 #app：笔记的两个浮层不再往 body 上塞", () => {
-  const src = fs.readFileSync(path.join(REPO, "web/src/notesheet.ts"), "utf8");
-  assert.ok(!/document\.body\.append/.test(src), "notesheet.ts 还在往 body 上挂浮层 —— 它们不会跟着字号缩放");
+test("浮层一律挂进 #app：笔记的浮层不再往 body 上塞", () => {
+  // 两张菜单搬去了 `notes/menus.ts`，内网通那张还留在 notesheet.ts —— 两边都要扫。
+  for (const rel of ["web/src/notesheet.ts", "web/src/notes/menus.ts"]) {
+    const src = fs.readFileSync(path.join(REPO, rel), "utf8");
+    assert.ok(!/document\.body\.append/.test(src), `${rel} 还在往 body 上挂浮层 —— 它们不会跟着字号缩放`);
+  }
 });
 
 /**
