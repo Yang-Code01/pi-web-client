@@ -462,6 +462,11 @@ export class RichEditor {
       return;
     }
     this.restore(range);
+    if (prop === "font-size") {
+      const factor = Number.parseFloat(value);
+      if (Number.isFinite(factor) && factor > 0) this.applyFontSize(range, factor);
+      return;
+    }
     const wrap = document.createElement("span");
     wrap.style.setProperty(prop, value);
     wrap.appendChild(range.extractContents());
@@ -470,6 +475,83 @@ export class RichEditor {
     after.selectNodeContents(wrap);
     this.restore(after);
     this.onChange();
+  }
+
+  /**
+   * 字号是绝对档位（正常 / 稍大 / … / 最大），不是「再放大一档」。
+   * em 跟着父级字号走：选区外面还套着旧字号 span 时，新的一层会跟它相乘 —— 连点两次「最大」
+   * 就是 2em × 2em，选「正常」也只是在 4em 里面再套一层 1em，字回不去（用户报的 bug）。
+   * 所以先把选中的旧字号拆掉，再把插入点抬到最外层旧字号 span 之外，最后只包一层目标 em：
+   * 无论点几次、正文里原本套了几层，结果都是「正文字号 × 档位」。
+   */
+  private applyFontSize(range: Range, factor: number): void {
+    const frag = range.extractContents();
+    for (const span of [...frag.querySelectorAll<HTMLElement>("span[style]")]) {
+      span.style.removeProperty("font-size");
+      if (!span.getAttribute("style")) span.replaceWith(...span.childNodes);
+    }
+    const at = this.liftOutOfSize(range);
+    if (Math.abs(factor - 1) < 0.001) {
+      // 「正常」就是正文原样：拆掉字号标记，不再留一层 1em。
+      const first = frag.firstChild;
+      const last = frag.lastChild;
+      at.insertNode(frag);
+      const after = document.createRange();
+      if (first && last) {
+        after.setStartBefore(first);
+        after.setEndAfter(last);
+      } else {
+        after.setStart(at.startContainer, at.startOffset);
+        after.collapse(true);
+      }
+      this.dropEmptySpans();
+      this.restore(after);
+      this.onChange();
+      return;
+    }
+    const wrap = document.createElement("span");
+    wrap.style.setProperty("font-size", `${factor}em`);
+    wrap.append(frag);
+    at.insertNode(wrap);
+    const after = document.createRange();
+    after.selectNodeContents(wrap);
+    this.dropEmptySpans(wrap);
+    this.restore(after);
+    this.onChange();
+  }
+
+  /**
+   * 把收拢的插入点抬到最外层「带字号」的 span 外面：在插入点把它切成前后两半（后半段克隆同样的
+   * 字号），新字号就不会被旧的 em 再乘一次。没有这种祖先时原样返回。
+   */
+  private liftOutOfSize(range: Range): Range {
+    let outer: HTMLElement | null = null;
+    let el = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
+    for (; el && el !== this.body; el = el.parentElement) {
+      if (el.style?.fontSize) outer = el;
+    }
+    if (!outer) return range;
+    const tail = document.createRange();
+    tail.setStart(range.startContainer, range.startOffset);
+    tail.setEnd(outer, outer.childNodes.length);
+    const rest = tail.extractContents();
+    const next = outer.cloneNode(false) as HTMLElement;
+    next.append(rest);
+    outer.after(next);
+    const at = document.createRange();
+    at.setStartAfter(outer);
+    at.collapse(true);
+    return at;
+  }
+
+  /** 拆字号的副作用：留一堆空 span。连内容都没有的直接清掉（别碰新插入的那层）。 */
+  private dropEmptySpans(keep?: Node): void {
+    for (const span of [...this.body.querySelectorAll<HTMLElement>("span")]) {
+      if (keep && span.contains(keep)) continue;
+      if (span.textContent) continue;
+      if (span.querySelector("br,[data-rich-token]")) continue;
+      span.remove();
+    }
   }
 
   /**

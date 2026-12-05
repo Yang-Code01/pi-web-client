@@ -354,6 +354,75 @@ await page.click(".tb-pop .tb-swatch");
 out = await html();
 assert.equal(out, "<p>没选</p>", "没选区时不该改到正文");
 
+// 字号是绝对档位（用户报的 bug）：连点两次「最大」直接套 em 会 2em × 2em 越点越大，
+// 选「正常」也只是在 4em 里面再套一层 1em，字回不去。
+const fontPx = () =>
+  page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector("#doc p"), NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.data.trim()) return parseFloat(getComputedStyle(node.parentElement).fontSize);
+    }
+    return 0;
+  });
+const selectP = () =>
+  page.evaluate(() => {
+    window.ed.focus();
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("#doc p"));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+const pickSize = async (label) => {
+  await page.click("#tb .tb-btn[title='字号']");
+  await page.click(`.tb-pop .tb-size:text-is("${label}")`);
+};
+
+await page.evaluate(() => window.ed.setHtml("<p>字号</p>"));
+const basePx = await fontPx();
+await selectP();
+await pickSize("最大");
+assert.equal(await fontPx(), basePx * 2, "「最大」应把字放大到正文字号的 2 倍");
+await selectP();
+await pickSize("最大");
+assert.equal(await fontPx(), basePx * 2, "再点一次同一档不该继续放大");
+assert.equal((await html()).match(/font-size/g)?.length, 1, "重复点不该一层层套 span");
+await selectP();
+await pickSize("正常");
+assert.equal(await fontPx(), basePx, "「正常」要回到正文字号");
+assert.ok(!(await html()).includes("font-size"), "正常档不该再留字号标记");
+
+// 老正文里已经被这个 bug 套了几层 em：选里面一段点「正常」也要回到正文字号。
+await page.evaluate(() =>
+  window.ed.setHtml('<p><span style="font-size: 2em"><span style="font-size: 2em">老字</span></span></p>'),
+);
+assert.ok((await fontPx()) > basePx * 2, "夹具本身应该是放大的");
+await page.evaluate(() => {
+  window.ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("#doc p span span").firstChild);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("正常");
+assert.equal(await fontPx(), basePx, "老字号套娃也要能回到正文字号");
+
+// 选区在旧字号 span 里面点「最大」：目标是正文字号 × 2，不该再乘上外面那层 1.5em。
+await page.evaluate(() => window.ed.setHtml('<p><span style="font-size: 1.5em">外面大字</span></p>'));
+assert.ok((await fontPx()) > basePx, "夹具本身应该是放大的");
+await page.evaluate(() => {
+  window.ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("#doc p span"));
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+await pickSize("最大");
+assert.equal(await fontPx(), basePx * 2, "新档位要绝对，不能跟旧 em 相乘");
+
 // ---------------------------------------------------------------- 保存读回
 
 await page.evaluate(() => window.ed.setHtml('<p style="position:fixed">坏样式</p><p onclick="x()">好</p>'));
