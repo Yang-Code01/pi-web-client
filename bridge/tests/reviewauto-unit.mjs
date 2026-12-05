@@ -168,13 +168,13 @@ check("熔断 · 轮数上限", () => {
   assert.equal(fuseReason(state)?.code, "max-rounds");
 });
 
-check("熔断 · 同一个 key 连续两轮还在", () => {
+check("熔断 · 同一个 key 连续两轮还在（不再熔断）", () => {
   const state = {
     config: { maxRounds: 10 },
     rounds: [round(1, "findings", "s0", ["a", "b"]), round(2, "findings", "s1", ["b", "c"])],
   };
-  assert.deepEqual(repeatedKeys(state.rounds), ["b"]);
-  assert.equal(fuseReason(state)?.code, "repeat");
+  assert.deepEqual(repeatedKeys(state.rounds), ["b"], "重复还能认出来（给提示用）");
+  assert.equal(fuseReason(state), null, "D530：重复不再停给人看，只剩轮数上限这一条");
 });
 
 check("熔断 · 跳过的那一轮不进计数", () => {
@@ -209,7 +209,7 @@ check("主题键：同一处换了说法、挪了几行，仍算同一件事", (
   };
   assert.deepEqual(repeatedKeys(state.rounds), [], "字面键确实对不上");
   assert.equal(repeatedThemes(state.rounds).length, 1, "主题键要对上（±10 行）");
-  assert.equal(fuseReason(state)?.code, "repeat");
+  assert.equal(fuseReason(state), null, "D530：认得出重复，但不停 —— 改由修复提示词带一句「上一轮提过」");
   // 隔得太远、或在别的文件里，不能误判成原地打转。
   const far = {
     config: { maxRounds: 10 },
@@ -1180,7 +1180,7 @@ await checkAsync("状态机：轮数上限熔断", async () => {
   assert.equal(st.reasonCode, "max-rounds");
 });
 
-await checkAsync("状态机：同一个 key 连续两轮还在 → 原地打转", async () => {
+await checkAsync("状态机：同一个 key 连续两轮还在 → 照常修，只是提示词多一段（D530）", async () => {
   const host = makeHost();
   const runner = mkRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
@@ -1190,8 +1190,40 @@ await checkAsync("状态机：同一个 key 连续两轮还在 → 原地打转"
   runner.tick();
   await flush();
   await reviewRound(runner, host, ["k1"]);
-  assert.equal(runner.get(S).status, "paused");
-  assert.equal(runner.get(S).reasonCode, "repeat");
+  const st = runner.get(S);
+  assert.equal(st.status, "running", "重复意见不停给人看");
+  assert.equal(st.wait, "fix", "照常把这一轮交给会话修");
+  const text = host.prompts[host.prompts.length - 1];
+  assert.match(text, /上一轮（第 1 轮）在同一处已经提过意见/, "提示词里带上一轮的事实");
+  assert.match(text, /f0\.ts:1 · bug — 问题/, "带上上一轮那条意见的位置与内容");
+  assert.match(text, /上一轮的处理：/, "带上上一轮怎么处理的");
+});
+
+await checkAsync("状态机：同一处重复 → 提示词里只陈述事实，不让 agent 跳过", async () => {
+  const host = makeHost();
+  const runner = mkRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRoundWith(runner, host, [{ key: "k1", path: "a.ts", startLine: 5664, content: "Esc 先关浮窗" }]);
+  host.state.head = "s1";
+  host.state.running = false;
+  runner.tick();
+  await flush();
+  // #898 的形状：上一轮修 A 带出紧挨着的新问题（相距 10 行），以前当场熔断。
+  await reviewRoundWith(runner, host, [{ key: "k2", path: "a.ts", startLine: 5654, content: "openPicker 没调 sync" }]);
+  const st = runner.get(S);
+  assert.equal(st.status, "running", "相距 10 行的新问题不该把评审停住");
+  const text = host.prompts[host.prompts.length - 1];
+  assert.match(text, /上一轮（第 1 轮）在同一处已经提过意见/);
+  assert.match(text, /Esc 先关浮窗/);
+  assert.match(text, /不要因为「上一轮提过」就跳过/);
+});
+
+await checkAsync("状态机：首轮没有上一轮 → 提示词不带「上一轮」段", async () => {
+  const host = makeHost();
+  const runner = mkRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  assert.doesNotMatch(host.prompts[host.prompts.length - 1], /上一轮（第/);
 });
 
 await checkAsync("状态机：非阻塞意见连着两轮还在，不算原地打转", async () => {

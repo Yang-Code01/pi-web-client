@@ -5290,7 +5290,7 @@ export const en: Dict = {
   跳过: "Skipped",
   跳过这一轮: "Skip this round",
   "停下来了，需要你看一眼": "Stopped — needs your attention",
-  同一批意见连续两轮还在就停: "Stop when the same findings survive two rounds",
+  到了轮数上限才停: "Only stops at the round limit",
   完成后: "When done",
   下一轮: "Next round",
   选一个模型: "Pick a model",
