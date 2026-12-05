@@ -2237,22 +2237,20 @@
 }
 /* 每一瓣都平涂（不各带一个球面渐变）：一瓣一个高光就变成一把红珠子，不是一摊果肉。
    亮面与暗边放在整块上（.ddz-fx-splat::after），所以五瓣拼起来仍是一块有体积的汁 */
-.ddz-fx-lobe {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: #cf2a1b;
-  box-shadow: inset 0 0 0 1px rgba(122, 12, 7, 0.45);
+/* 汁花是一整块 path（轮廓照真机那一帧描下来的），高光/暗边都在 path 自己的渐变里 */
+.ddz-fx-splat svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-.ddz-fx-splat::after {
-  content: "";
-  position: absolute;
-  inset: -4%;
-  border-radius: 50%;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 34% 26%, rgba(255, 156, 128, 0.45) 0 16%, rgba(255, 110, 80, 0.12) 34%, transparent 52%),
-    radial-gradient(circle at 62% 78%, rgba(96, 8, 4, 0.28) 0 30%, transparent 62%);
+.ddz-fx-tomato {
+  width: 30px;
+  height: 29px;
+}
+.ddz-fx-tomato svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 /* 打撒之后还留在中间的那一撮绿蒂 */
 .ddz-fx-calyx {

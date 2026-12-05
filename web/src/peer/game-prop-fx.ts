@@ -55,6 +55,12 @@ const AV = 48;
 const CUP = { w: 56, h: 50 };
 /** 杯口比杯心高多少（56×50 的杯子里杯口在 y=18，比杯心高 7px）。 */
 const CUP_MOUTH = 8;
+/**
+ * 番茄与汁花的尺寸：按真机录到的帧量出来的比例 —— 番茄直径 ≈ 0.6×头像宽、
+ * 汁花摊开 ≈ 0.8×，甩出去的汁丝再往外 0.6×。设计值再乘 `scene.s`。
+ */
+const TOMATO_W = 30;
+const SPLAT_W = 40;
 /** 壶的尺寸（viewBox 0 0 72 54）：算包围盒与壶嘴位置都要它。 */
 const POT = { w: 72, h: 54 };
 /** 壶嘴尖相对壶心的位置（72×54 的 viewBox 里嘴尖在 68,15）。 */
@@ -224,6 +230,9 @@ function eggEl(): HTMLElement {
  */
 function tomatoEl(): HTMLElement {
   const tom = h("div", "ddz-fx-tomato");
+  // 尺寸照真机比例（番茄 ≈ 0.6×头像宽），`scene.s` 再按头像实际大小缩放
+  tom.style.width = `${TOMATO_W}px`;
+  tom.style.height = `${Math.round(TOMATO_W * 0.95)}px`;
   tom.innerHTML =
     '<svg width="48" height="46" viewBox="0 0 48 46" aria-hidden="true">' +
     "<defs>" +
@@ -296,7 +305,7 @@ function squash(node: HTMLElement): Promise<void> {
         { transform: "translate(-50%, -50%) scale(1.2, .82)" },
         { transform: "translate(-50%, -50%) scale(.96, .98)" },
       ],
-      { duration: 170, easing: "cubic-bezier(.3,.8,.4,1)" },
+      { duration: 90, easing: "cubic-bezier(.3,.8,.4,1)" },
     ).onfinish = () => done();
   });
 }
@@ -688,92 +697,105 @@ async function eggFx(scene: Scene): Promise<void> {
 /* ---------------------------------------------------------------- 番茄 */
 
 /**
- * 番茄打撒（照真机 f70→f90 那 0.4 秒）：
- * 落点先摊出一朵「五瓣汁花」（每瓣一块糊开的果肉，蒂还在中间），
- * 然后一圈汁丝甩出去、带籽的汁水点子散开。汁花不是圆的 —— 圆的像红球，花的才像「拍在脸上」。
+ * 真机打撒那一帧的轮廓（f74，58fps 那段屏幕录像里描下来的）：近似圆、带五处浅瓣。
+ * 直接把它当 path —— 用五个圆去拼的话，每瓣都自带一个高光，看起来是一把红珠子。
  */
+const SPLAT_PATH =
+  "M97.3 50.0 C97.2 52.7 96.7 55.6 95.8 58.1 C94.9 60.6 93.5 63.2 91.7 65.2 " +
+  "C90.0 67.2 87.5 69.0 85.3 70.4 C83.1 71.8 80.2 72.3 78.4 73.8 C76.7 75.3 76.4 78.0 74.8 79.5 " +
+  "C73.2 81.0 71.0 82.0 68.9 82.8 C66.8 83.6 64.6 84.0 62.4 84.2 C60.2 84.4 58.0 83.6 55.9 83.7 " +
+  "C53.8 83.8 52.0 84.4 50.0 84.9 C48.0 85.4 45.8 86.3 43.6 86.5 C41.4 86.7 39.0 86.6 36.8 86.2 " +
+  "C34.6 85.8 32.4 85.0 30.4 84.0 C28.4 83.0 26.4 81.6 24.8 80.1 C23.2 78.6 21.6 76.8 20.5 74.8 " +
+  "C19.4 72.8 19.5 70.2 18.5 68.2 C17.5 66.2 15.8 64.8 14.5 62.9 C13.2 61.0 11.0 59.0 10.6 56.9 " +
+  "C10.2 54.8 11.6 52.2 12.2 50.0 C12.8 47.8 13.2 45.7 14.2 43.7 C15.1 41.8 16.9 40.1 17.9 38.3 " +
+  "C18.9 36.5 19.7 34.8 20.4 32.9 C21.1 30.9 21.3 28.7 22.1 26.6 C22.9 24.5 23.9 22.5 25.2 20.5 " +
+  "C26.4 18.5 27.8 16.2 29.6 14.7 C31.4 13.2 33.9 12.4 36.1 11.7 C38.4 11.0 40.8 10.5 43.1 10.6 " +
+  "C45.4 10.7 47.8 11.8 50.0 12.2 C52.2 12.6 54.4 12.7 56.6 12.8 C58.8 13.0 61.0 13.0 63.4 13.1 " +
+  "C65.8 13.2 68.7 12.9 71.1 13.5 C73.5 14.1 75.7 15.4 78.0 16.6 C80.3 17.8 82.9 18.9 85.1 20.5 " +
+  "C87.2 22.1 89.2 24.2 90.9 26.4 C92.6 28.6 94.1 31.0 95.1 33.6 C96.0 36.2 96.2 39.1 96.6 41.8 " +
+  "C97.0 44.5 97.4 47.3 97.3 50.0 Z";
+
+/** 番茄打撒：汁花先摊开（70ms 内），汁丝跟着甩出来（170~250ms），整段 0.7 秒内收干净。 */
 function pulp(scene: Scene, spot: Spot): void {
   const s = scene.s;
   const splat = h("div", "ddz-fx-juice ddz-fx-splat");
-  splat.style.width = `${54 * s}px`;
-  splat.style.height = `${48 * s}px`;
+  splat.style.width = `${SPLAT_W * s}px`;
+  splat.style.height = `${SPLAT_W * s}px`;
+  splat.innerHTML =
+    '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+    '<defs><radialGradient id="ddzSplatShade" cx="38%" cy="30%" r="74%">' +
+    '<stop offset="0" stop-color="#f0553a"></stop>' +
+    '<stop offset="52%" stop-color="#cf2a1b"></stop>' +
+    '<stop offset="88%" stop-color="#a8170f"></stop>' +
+    '<stop offset="100%" stop-color="#7d0d08"></stop>' +
+    "</radialGradient></defs>" +
+    `<path d="${SPLAT_PATH}" fill="url(#ddzSplatShade)"></path>` +
+    "</svg>";
   scene.felt.append(at(splat, { x: spot.x, y: spot.y + 6 * s }));
-  const lobes = 5;
-  for (let i = 0; i < lobes; i += 1) {
-    const lobe = h("i", "ddz-fx-lobe");
-    const angle = (i / lobes) * Math.PI * 2 - Math.PI / 2;
-    // 瓣心互相压住一半以上才连得成一整块（分得太开就变成一把红球，不像「拍在脸上」）
-    const dist = 13;
-    lobe.style.left = `${50 + Math.cos(angle) * dist}%`;
-    lobe.style.top = `${50 + Math.sin(angle) * dist * 0.8}%`;
-    lobe.style.width = `${rnd(84, 98)}%`;
-    lobe.style.height = `${rnd(76, 90)}%`;
-    lobe.style.rotate = `${(angle * 180) / Math.PI + 90}deg`;
-    splat.append(lobe);
-  }
   anim(
     splat,
     [
-      { transform: "translate(-50%, -50%) scale(.18, .1)", opacity: 0 },
-      { transform: "translate(-50%, -50%) scale(.72, .5)", opacity: 1, offset: 0.28 },
-      { transform: "translate(-50%, -50%) scale(1.08, .92)", opacity: 1, offset: 0.62 },
-      { transform: "translate(-50%, -50%) scale(1.16, 1.02)", opacity: 0.95 },
+      { transform: "translate(-50%, -50%) scale(.42, .3)", opacity: 0 },
+      { transform: "translate(-50%, -50%) scale(.92, .84)", opacity: 1, offset: 0.55 },
+      { transform: "translate(-50%, -50%) scale(1.04, .96)", opacity: 1, offset: 0.8 },
+      { transform: "translate(-50%, -50%) scale(1.08, 1)", opacity: 0.96 },
     ],
-    { duration: 420, easing: "cubic-bezier(.2,.9,.3,1)" },
+    { duration: 460, easing: "cubic-bezier(.2,.85,.35,1)" },
   );
-  fadeLater(splat, 1800, 520);
+  fadeLater(splat, 900, 300);
 
-  // 蒂：打撒之后它还在中间（真机 f84 里那一小撮绿）
+  // 蒂：打撒之后它还在中间偏上（真机 f84 里那一小撮绿）
   const calyx = h("div", "ddz-fx-calyx");
-  calyx.style.width = `${16 * s}px`;
-  calyx.style.height = `${16 * s}px`;
-  scene.felt.append(at(calyx, { x: spot.x, y: spot.y + 6 * s }));
+  calyx.style.width = `${13 * s}px`;
+  calyx.style.height = `${13 * s}px`;
+  scene.felt.append(at(calyx, { x: spot.x, y: spot.y + 2 * s }));
   anim(
     calyx,
     [
-      { transform: "translate(-50%, -50%) scale(1.6)", opacity: 0 },
-      { transform: "translate(-50%, -50%) rotate(-14deg) scale(1)", opacity: 1, offset: 0.35 },
-      { transform: "translate(-50%, -50%) rotate(6deg) scale(.94)", opacity: 1 },
+      { transform: "translate(-50%, -50%) scale(1.5)", opacity: 0 },
+      { transform: "translate(-50%, -50%) rotate(-16deg) scale(1)", opacity: 1, offset: 0.4 },
+      { transform: "translate(-50%, -50%) rotate(8deg) scale(.9)", opacity: 1 },
     ],
-    { duration: 460, easing: "cubic-bezier(.3,.7,.4,1)" },
+    { duration: 480, easing: "cubic-bezier(.3,.7,.4,1)" },
   );
-  fadeLater(calyx, 1800, 520);
+  fadeLater(calyx, 900, 300);
 }
 
-/** 汁丝：甩出去的一道细长「泪滴」，外侧有鼓包、内侧收成尖（真机那几根最显眼）。 */
+/** 汁丝：甩出去的一道细长「泪滴」，偏上（真机那段十几根几乎全朝左上/上/右）。 */
 function juiceArcs(scene: Scene, spot: Spot): void {
   const s = scene.s;
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     const arc = h("div", "ddz-fx-arc");
-    const len = rnd(28, 54) * s;
+    const len = rnd(17, 30) * s;
     arc.style.width = `${len}px`;
-    arc.style.height = `${rnd(3, 5) * s}px`;
-    scene.felt.append(at(arc, { x: spot.x, y: spot.y + 4 * s }));
-    const deg = -170 + (i / 8) * 170 + rnd(-8, 8);
-    const far = rnd(34 * s, Math.min(86 * s, reach(scene, spot, 86 * s) / 1.25));
+    arc.style.height = `${rnd(2.4, 4.2) * s}px`;
+    scene.felt.append(at(arc, { x: spot.x, y: spot.y + 3 * s }));
+    // -168°..-12° 之间平铺（屏幕坐标里 -90° 是正上方）
+    const deg = -168 + (i / 9) * 156 + rnd(-6, 6);
+    const far = rnd(16 * s, Math.min(34 * s, reach(scene, spot, 34 * s) / 1.2));
     const rad = (deg * Math.PI) / 180;
     const dx = Math.cos(rad) * far;
     const dy = Math.sin(rad) * far;
     anim(
       arc,
       [
-        { transform: `translate(-50%, -50%) rotate(${deg}deg) scaleX(.15)`, opacity: 0 },
+        { transform: `translate(-50%, -50%) rotate(${deg}deg) scaleX(.12)`, opacity: 0 },
         {
-          transform: `translate(calc(-50% + ${dx * 0.62}px), calc(-50% + ${dy * 0.62}px)) rotate(${deg}deg) scaleX(.72)`,
+          transform: `translate(calc(-50% + ${dx * 0.55}px), calc(-50% + ${dy * 0.55}px)) rotate(${deg}deg) scaleX(.7)`,
           opacity: 1,
-          offset: 0.3,
+          offset: 0.24,
         },
         {
           transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${deg}deg) scaleX(1)`,
           opacity: 1,
-          offset: 0.62,
+          offset: 0.52,
         },
         {
-          transform: `translate(calc(-50% + ${dx * 1.22}px), calc(-50% + ${dy * 1.22 + rnd(8, 20) * s}px)) rotate(${deg + rnd(-10, 10)}deg) scaleX(.92)`,
+          transform: `translate(calc(-50% + ${dx * 1.16}px), calc(-50% + ${(dy * 1.16 + rnd(4, 12)) * s}px)) rotate(${deg + rnd(-8, 8)}deg) scaleX(.86)`,
           opacity: 0,
         },
       ],
-      { duration: rnd(560, 760), delay: i * 26, easing: "cubic-bezier(.2,.7,.4,1)" },
+      { duration: rnd(380, 520), delay: i * 14, easing: "cubic-bezier(.2,.75,.4,1)" },
     ).onfinish = () => arc.remove();
   }
 }
@@ -783,12 +805,12 @@ function drops(scene: Scene, spot: Spot): void {
   const s = scene.s;
   for (let i = 0; i < 7; i += 1) {
     const drop = h("div", "ddz-fx-drop");
-    const r = rnd(2.2, 4.2);
+    const r = rnd(1.6, 3.2);
     drop.style.width = `${r * 2 * s}px`;
     drop.style.height = `${r * 1.8 * s}px`;
     scene.felt.append(at(drop, spot));
     const angle = rnd(-Math.PI * 0.94, -Math.PI * 0.06);
-    const far = rnd(42 * s, Math.min(104 * s, reach(scene, spot, 104 * s) / 1.2));
+    const far = rnd(26 * s, Math.min(56 * s, reach(scene, spot, 56 * s) / 1.15));
     anim(
       drop,
       [
@@ -860,7 +882,7 @@ async function tomatoFx(scene: Scene): Promise<void> {
   const s = scene.s;
   const tom = tomatoEl();
   tom.style.scale = String(s);
-  await flyTo(scene, tom, scene.spot, -230, 520);
+  await flyTo(scene, tom, scene.spot, -180, 300);
   await squash(tom);
   tom.remove();
   scene.land();
