@@ -18,9 +18,6 @@ function gitIn(repo, args) {
   };
 }
 
-const DEFAULT_HOTDEPLOY_PROXY = "http://127.0.0.1:18791";
-export { DEFAULT_HOTDEPLOY_PROXY };
-
 /**
  * `git fetch` 每次尝试的等待上限（D375）。libcurl 的连接超时是 300s，直连被墙时
  * 「检查更新」会静默坐满五分钟、界面看起来就是卡死；部署用的 fetch 宁可早点判不通。
@@ -211,8 +208,13 @@ export function readPiHttpProxy(env = process.env) {
 }
 
 /**
- * 热部署 fetch 的代理候选，按可信度排：pi 设置里显式填的 → 系统代理 → 当前进程 env → 历史默认端口。
+ * 热部署 fetch 的代理候选，按可信度排：pi 设置里显式填的 → 系统代理 → 当前进程 env。
  * 同一代理只留一次。**纯函数**：系统代理由调用方探好后从 `extra.system` 传进来，好测。
+ *
+ * 尾部**没有**「历史默认端口」那种兜底（D534）：写死的端口等于把「哪台机器上能用」编进代码，
+ * 端口轮换几次之后候选里就只剩一个没人听的死地址 —— 表现成「代理那条路也失败了」，
+ * 而真正的原因（这台机器没配代理 / 系统代理没开）被这句失败信息盖住。没有候选就是没有候选，
+ * 让 `orderCandidates()` 如实只走直连与 ssh443，失败信息里不出现不存在的代理。
  */
 export function proxyCandidates(env = process.env, extra = {}) {
   const out = [];
@@ -232,7 +234,6 @@ export function proxyCandidates(env = process.env, extra = {}) {
     "all_proxy",
   ])
     push(env[key]);
-  push(DEFAULT_HOTDEPLOY_PROXY);
   return out;
 }
 

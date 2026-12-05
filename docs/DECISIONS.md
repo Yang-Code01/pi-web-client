@@ -10652,3 +10652,29 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 新增三条 —— 「预算容得下每一次尝试」（把 `pushAttemptTimeoutMs` 改回 20s、预算改回 15s 时该条会红，实测 `预算 15000ms 容不下 3 次「刚好超时」的尝试（需 ≥ 64000ms）`）、「单次超时由 runner 给 host，不在调用方写死」、「超时杀掉的 ls-remote 说成人话（有 stderr 时仍以 git 原话为准、maxBuffer 溢出不算超时）」；`npm run typecheck`（含体积棘轮）与 `npx eslint` 全绿。
 
+
+## D534 热部署不再兜底写死的代理端口：没读到代理就是没有候选（D376 的尾巴，2026-12-05）
+
+**问题。** 用户点热部署，两轮跑完都是失败，面板把三条路各念了一遍：
+
+> 直连，第 1/2 轮：超过 4s 没连上；代理 http://127.0.0.1:18791，第 1/2 轮：…Failed to connect to 127.0.0.1 port 18791 after 0 ms: Couldn't connect to server；ssh.github.com:443，第 1/2 轮：git@ssh.github.com: Permission denied (publickey)
+
+现场盘下来是三条独立事实，但中间那条是代码自己编的：
+
+- 直连 `github.com:443`：ICMP 通（97ms），**TCP 443 8s 超时** —— 这一段被上游掐了，不是 DNS、不是 TLS。
+- `127.0.0.1:18791`：**没有任何进程在听**。这台机器的 pi 设置没有 `httpProxy`、`scutil --proxy` 全是 `Enable: 0`、bridge 进程 env 只有 `NO_PROXY`、监听列表里也没有代理 —— 18791 只是 `proxyCandidates()` 链尾那个写死的「历史默认端口」（D272 留下的）。
+- `ssh.github.com:443`：TCP 通，但 `~/.ssh/id_ed25519` 没登记到账号，所以这条兜底也过不去。
+
+代价不只是多试一次：失败信息里多出一条「代理 18791 连不上」，把真原因（这台机器没配代理）盖在后面，人看到的是「代理也失败了」而不是「你得先开代理」。收尾那句「如果 bridge 启动时继承了旧代理，重启 bridge 后再试」在这种机器上是空话 —— 重启一百次也不会有代理，它压根没配过。
+
+**决定。**
+
+- `scripts/hotdeploy-git.mjs` 删掉 `DEFAULT_HOTDEPLOY_PROXY` 与链尾的 `push()`。候选只剩「有人明确说过要用的」三处：pi 设置 `httpProxy` → 系统代理 → 进程 env（D376 的前三段不动）。一个都没有就是空列表，`orderCandidates()` 如实只排直连与 ssh443。
+- 候选为空时收尾话术换成能落地的那句：`这台机器没读到任何代理（pi 设置的 httpProxy、系统代理、环境变量都是空的）—— 先开代理，或在设置里填上 HTTP 代理`。有候选时才说「继承了旧代理就重启 bridge」。
+- `bridge/tests/hotdeploy-unit.mjs`：`proxyCandidates({})` 的期望从「兜底端口」改成 `[]`；新增源码守卫 —— `scripts/hotdeploy-git.mjs` 去掉注释后不许出现 `IPv4:port` 字面量。路线记忆那几条用例里的示例地址从 18791 换成 7898，让这个数字在代码里彻底消失（grep 得到 0 处）。
+
+**不改什么。** 直连 → 代理 → ssh443 的顺序与各自的超时（D375 / D377 / D497）、路线记忆（`route.json`）、整轮重试（D376）都不动；`bridge/src/netroute.ts` 那份实现本来就没有写死端口（D402），不动。`AGENTS.md` / `docs/agents/issue-tracker.md` 里的 `HTTPS_PROXY=…:18791` 是**手工命令**的约定（`gh` 没有配置文件可读），不是热部署的候选，也不动。
+
+**代价。** 某台机器如果历史上确实靠 18791 拉取、又既没在 pi 设置里填、也没开系统代理，现在会少一次尝试。但它本来也要那个代理在跑才连得上；正路是在设置里填一次（扩展市场读的也是同一份）。
+
+**验证。** `node bridge/tests/hotdeploy-unit.mjs` 全绿（含新守卫）；`npm run lint` / `npm run typecheck` 见 PR。真机复核：本机 `resolveProxyCandidates()` 现在返回 `[]`（设置没填、系统代理关着、env 空），热部署的失败信息因此只剩直连与 ssh443 两条，收尾话术是「先在设置里填 HTTP 代理」。
