@@ -10684,7 +10684,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`node bridge/tests/gate-window.mjs` 新增 13 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、**.cmd 里缩进的 `start`**、嵌套一层、**子目录脚本里的 `.\inner.ps1` 按同目录解析**、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、**`git diff -- ./wrap.ps1` 放行**、readonly 模式同样挡、**`term_run` 的 reason 不自指**），35/35 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；`gate-window.mjs` 也接进了 `npm run test:permission`（此前只跑 `default-permission` + `gate-modes`，这份测试只能手动跑）。eslint / prettier 干净。
 
-## D535 热部署不再兜底写死的代理端口：没读到代理就是没有候选（D376 的尾巴，2026-12-05）
+## D535 热部署不再兜底写死的代理端口：没读到代理就是没有候选（#909 · D376 的尾巴，2026-12-05）
 
 **问题。** 用户点热部署，两轮跑完都是失败，面板把三条路各念了一遍：
 
