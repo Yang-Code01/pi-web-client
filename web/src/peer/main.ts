@@ -3893,7 +3893,7 @@ function composeBox(t: Thread): HTMLElement {
   composer = ed;
   textInput = body;
   const atOpts = { people: () => peopleOf(t), label: () => tr(MENTION_ALL), insert: insertEmoji, close: closeEmoji };
-  atPicker = mountPicker(body, wrap, atOpts);
+  atPicker = mountPicker(body, wrap, atOpts, () => Boolean(t.group));
   // 组字开始 / 结束：把「组字中攒下的重画」推迟到结束之后（D335 的过滤框、搜索列表是同一套做法）。
   guardIme(body);
 

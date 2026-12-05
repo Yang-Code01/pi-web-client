@@ -2,7 +2,7 @@
  * 内网通群的 @ 候选层：在输入框里打 `@` 就贴着光标弹一列成员，边打边筛，↑↓ 选、Enter/Tab 确认、Esc 关。
  *
  * 只负责「面板 + 键位 + 插什么名字」，不碰消息协议：插入的仍是一段纯文本 `@自报昵称 `，
- * 接收端 `peer/src/thread-tail.ts` 的纯文本匹配照旧认得（见 D5xx）。
+ * 接收端 `peer/src/thread-tail.ts` 的纯文本匹配照旧认得（见 D538）。
  *
  * 几个看着多余、其实都是踩过的：
  * - 入口判据是「@ 前一个字符不是字母数字」：`a@b.com`、`@decorator` 不该弹，`请@张` 该弹。
@@ -38,6 +38,8 @@ export interface MentionHost {
   insertAtCaret: (text: string) => void;
   /** 打开前收掉别的浮层（表情面板）。 */
   beforeOpen?: () => void;
+  /** 这个会话能不能 @ 人：1:1 没有可选的成员，打 `@` 不该弹层。 */
+  canOpen?: () => boolean;
 }
 
 interface Token {
@@ -70,6 +72,8 @@ const GAP = 6;
 
 export class MentionPicker {
   private readonly host: MentionHost;
+  /** 按钮模式的原点（工具栏那颗 @）；光标模式下为 null。 */
+  private anchor: HTMLElement | null = null;
   private panel: HTMLElement | null = null;
   private list: HTMLElement | null = null;
   private rows: Row[] = [];
@@ -115,7 +119,9 @@ export class MentionPicker {
   /** 工具栏那颗 @：开同一个面板，贴在按钮上方；确认后插到光标处。 */
   openAtButton(anchor: HTMLElement): void {
     if (this.isOpen) return this.close();
+    if (!this.allowed()) return;
     this.host.beforeOpen?.();
+    this.anchor = anchor;
     this.token = null;
     this.muted = null;
     this.rows = this.collect("");
@@ -127,7 +133,15 @@ export class MentionPicker {
   // ------------------------------------------------------------ 触发与筛选
 
   /** 光标是不是还落在同一个 `@...` 里；是就刷新，不是就关。 */
+  /** 这个会话能不能弹：1:1 不弹（开着就顺手关掉）。 */
+  private allowed(): boolean {
+    if (this.host.canOpen?.() !== false) return true;
+    this.close();
+    return false;
+  }
+
   private sync(): void {
+    if (!this.allowed()) return;
     const token = this.tokenAtCaret();
     if (!token) {
       this.muted = null;
@@ -158,10 +172,14 @@ export class MentionPicker {
   }
 
   private onSelectionChange(): void {
-    if (!this.isOpen) return;
-    // 选区移到别处（点了别的地方）就关；还在同一个 @ 里就跟着光标走。
-    if (!this.host.editor.contains(document.getSelection()?.anchorNode ?? null)) return this.close();
-    this.sync();
+    const sel = document.getSelection();
+    // 选区跑到输入框外面（点了别的地方）就关。
+    if (!this.host.editor.contains(sel?.anchorNode ?? null)) {
+      if (this.isOpen) this.close();
+      return;
+    }
+    // 面板开着就跟光标走；光标自己退回到一个 @ 词里（方向键回来改名字）时也重新弹。
+    if (this.isOpen || sel?.isCollapsed) this.sync();
   }
 
   /** 光标前面那一段 `@...`；`@` 前面是字母数字、或者中间有空格换行，都不算。 */
@@ -232,12 +250,13 @@ export class MentionPicker {
   /** 候选 + 排序：前缀命中 → 在线 → 群成员原顺序；`@所有人` 只在筛「所有 / all」类词时留下。 */
   private collect(query: string): Row[] {
     const q = query.trim().toLowerCase();
-    const label = this.host.allLabel();
+    // i18n 的 `@所有人` 自带一个 `@`（英/日也是），剥掉再拼：否则变成 `@@所有人`。
+    const label = this.host.allLabel().replace(/^@/, "");
     const all: Row = { key: "__all__", name: label, nick: label, online: true, all: true };
     const allHit =
       !q ||
       label.toLowerCase().includes(q) ||
-      ALL_ALIASES.some((alias) => alias.startsWith(q) || alias.includes(q) || q.startsWith(alias));
+      ALL_ALIASES.some((alias) => (q.length > 1 && alias.startsWith(q)) || q.startsWith(alias));
     const scored: { row: Row; score: number; order: number }[] = [];
     this.host.people().forEach((p, order) => {
       const score = q ? this.score(p, q) : 1;
@@ -331,11 +350,12 @@ export class MentionPicker {
     const after = token.node.data.slice(token.end, token.end + 1);
     const range = document.createRange();
     range.setStart(token.node, token.start);
-    range.setEnd(token.node, token.end);
+    // 后面已经是空格时把它一起换成「名字 + 空格」：否则光标停在名字后面，`input` 又把面板弹回来。
+    range.setEnd(token.node, after === " " ? token.end + 1 : token.end);
     const sel = document.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-    document.execCommand("insertText", false, after === " " ? text : `${text} `);
+    document.execCommand("insertText", false, `${text} `);
   }
 
   // ------------------------------------------------------------ 面板
@@ -448,8 +468,10 @@ export class MentionPicker {
   }
 
   private reposition(): void {
-    if (!this.isOpen || !this.token?.node.isConnected) return;
-    this.place(this.anchorRect(this.token));
+    if (!this.isOpen) return;
+    if (this.token?.node.isConnected) return this.place(this.anchorRect(this.token));
+    // 按钮打开的层没有光标锚：视口变了（手机键盘弹起）跟着按钮重排，上翻判据与打开时同一套。
+    if (this.anchor?.isConnected) this.place(this.anchor.getBoundingClientRect());
   }
 
   private onOutside(ev: PointerEvent): void {
@@ -468,7 +490,7 @@ export class MentionPicker {
 }
 
 /**
- * 群成员 → 候选层要的形态（D5xx）。
+ * 群成员 → 候选层要的形态（D538）。
  *
  * 显示名用「这台机器上的叫法」（备注名优先，见 `nameOf`），插入用的自报昵称单独带一份 ——
  * 备注名只在本机有效，接收端 `mentioned()` 只按自报昵称匹配。两者不一样时把昵称当副标题显示。
@@ -491,14 +513,31 @@ export function mentionPeopleOf(
 
 /** 手敲的 `@名字` 提醒不到人时该说的那句（都提醒得到就是 null）。 */
 export function unreachableAt(text: string, people: MentionUser[], all: string[]): string | null {
-  for (const hit of text.matchAll(/@([一-龥]{2,20})/g)) {
-    const who = hit[1];
-    if (all.includes(`@${who}`)) continue;
-    if (people.some((p) => p.nick === who)) continue;
+  const allNames = all.map((a) => a.replace(/^@/, ""));
+  const known = [...allNames, ...people.map((p) => p.nick), ...people.map((p) => p.name)]
+    .filter((n) => n !== "")
+    .sort((a, b) => b.length - a.length);
+  for (const hit of text.matchAll(/@([^\s@]{1,20})/g)) {
+    const run = hit[1];
+    const low = run.toLowerCase();
+    // 「名字是这段字的前缀」（`@老王看下` 里认出「老王」）或「这段字还是名字的前缀」（刚打到一半）都算认出来了。
+    const who = known.find((n) => {
+      const k = n.toLowerCase();
+      return low.startsWith(k) || k.startsWith(low);
+    });
+    if (who === undefined) {
+      // 邮箱 / 域名 / `@decorator` 那类拉丁串不当名字提醒（昵称对得上时上面已经命中）。
+      if (/^[A-Za-z0-9_.@-]+$/.test(run)) continue;
+      const shown = run.length > 12 ? run.slice(0, 12) : run;
+      return tr("这条「{p1}」不会提醒到任何人", { p1: `@${shown}` });
+    }
+    if (allNames.includes(who)) continue;
+    if (people.some((p) => p.nick.toLowerCase() === who.toLowerCase())) continue;
     const byRemark = people.find((p) => p.name === who);
-    return byRemark
-      ? tr("「{p1}」是备注名，对方自报昵称是「{p2}」，这条不会提醒到", { p1: `@${who}`, p2: `@${byRemark.nick}` })
-      : tr("这条「{p1}」不会提醒到任何人", { p1: `@${who}` });
+    return tr("「{p1}」是备注名，对方自报昵称是「{p2}」，这条不会提醒到", {
+      p1: `@${who}`,
+      p2: `@${byRemark?.nick ?? who}`,
+    });
   }
   return null;
 }
@@ -513,6 +552,8 @@ export function mountPicker(
     insert: (text: string) => void;
     close?: () => void;
   },
+  /** 这个会话能不能 @ 人（1:1 不弹）；不传就是能。 */
+  canOpen?: () => boolean,
 ): MentionPicker {
   const picker = new MentionPicker({
     editor,
@@ -521,6 +562,7 @@ export function mountPicker(
     allLabel: opts.label,
     insertAtCaret: opts.insert,
     beforeOpen: opts.close,
+    canOpen,
   });
   picker.bind();
   return picker;

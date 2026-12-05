@@ -52,7 +52,7 @@ export function mixedTextNode(text: string, opts: MdOptions): HTMLElement {
 const NAME_CONTINUES = /[\u3400-\u9fffA-Za-z0-9_]/;
 
 /**
- * 气泡正文里给 `@所有人` 与「@到我」上色（D5xx）。
+ * 气泡正文里给 `@所有人` 与「@到我」上色（D538）。
  *
  * 只改渲染，不改消息内容、也不碰 `peer/src/thread-tail.ts` 的 `mentioned()`：提醒语义仍由协议按
  * 纯文本判定，这里多染一点少染一点都不该影响「会不会提醒」。名字按长度倒序试，`@所有人` 先于
