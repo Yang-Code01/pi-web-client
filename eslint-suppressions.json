@@ -4199,9 +4199,6 @@
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 27
     },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 22
     },

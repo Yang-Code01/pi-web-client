@@ -559,7 +559,7 @@ export class Files {
     return this.stored[id] ?? null;
   }
 
-  /** 给 `self-files.ts` 的记账口：自己那份文件不过网，但索引与传输表照样要登记（D-H 自聊）。 */
+  /** 给 `self-files.ts` 的记账口：自己那份文件不过网，但索引与传输表照样要登记（D538 自聊）。 */
   private selfHost(): SelfFileHost {
     return {
       nodeId: this.ctx.nodeId,

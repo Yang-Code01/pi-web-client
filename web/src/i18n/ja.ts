@@ -5751,7 +5751,7 @@ export const ja: Dict = {
   "这台机器上找不到这个程序：{p1}": "このマシンにこのプログラムが見つかりません：{p1}",
   "「启动 RMS」= 用这里的账号登录 PMS 拿 token，再把 RMS://Bearer <token>/ 交给 ResourceManagerSystem.exe；它已经在跑的时候只会把窗口切到前台，不会重开。":
     "「RMS を起動」= ここのアカウントで PMS にログインして token を取り、RMS://Bearer <token>/ を ResourceManagerSystem.exe に渡します。すでに起動している場合はウィンドウを前面に出すだけです。",
-  // 内网通「自己」那个会话（D-new）。
+  // 内网通「自己」那个会话（D538）。
   自己: "自分",
   "写点什么，存给自己": "自分宛てに何か書いておく",
   写给自己: "自分宛て",

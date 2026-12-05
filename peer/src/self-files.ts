@@ -1,5 +1,5 @@
 /**
- * 内网通「自己」（D-H 自聊）：会话 id 就是本机 nodeId。
+ * 内网通「自己」（D538）：会话 id 就是本机 nodeId。
  *
  * 为什么这一路的文件**一条也不出网**：discovery 会丢掉自己的包，我方不在任何人的在线表里；
  * 真发出去会被收件方的 `verifySource` 当陌生来源拒掉（409「还没学到你」），然后在 outbox 里无限重投。
@@ -65,6 +65,16 @@ function keepCopy(host: SelfFileHost, args: SelfFileArgs): StoredFile {
   return stored;
 }
 
+/** 卡片 / 附件片段里那段 `file`：图片补宽高（与 `files.ts` 同一个口径：mime 以 image/ 开头才量）。 */
+function fileMeta(
+  name: string,
+  size: number,
+  stored: StoredFile,
+): { name: string; size: number; mime: string; w?: number; h?: number } {
+  const dims = stored.mime.startsWith("image/") ? imageSize(stored.path) : null;
+  return { name, size, mime: stored.mime, ...(dims ? { w: dims.w, h: dims.h } : {}) };
+}
+
 /**
  * 给自己发一个文件。`card` 为真时顺带记一张文件卡片（混合消息的附件不记：
  * 卡片由那条消息本体带着）。
@@ -72,24 +82,18 @@ function keepCopy(host: SelfFileHost, args: SelfFileArgs): StoredFile {
 export function sendSelfFile(host: SelfFileHost, args: SelfFileArgs & { card: boolean }): void {
   const stored = keepCopy(host, args);
   if (!args.card) return;
-  const dims = stored.mime.startsWith("image/") ? imageSize(stored.path) : null;
   host.card(host.nodeId, {
     id: args.id,
     at: Date.now(),
     from: { nodeId: host.nodeId, nickname: host.nickname, port: host.port },
     to: { kind: "node", id: host.nodeId },
     kind: "file",
-    file: { name: args.name, size: args.size, mime: stored.mime, ...(dims ? { w: dims.w, h: dims.h } : {}) },
+    file: fileMeta(args.name, args.size, stored),
   });
 }
 
 /** 混合消息里的附件片段（同一个传动类型：`kind:"file"` 那一支）。 */
 export function sendSelfMixed(host: SelfFileHost, args: SelfFileArgs): Extract<MixedPart, { kind: "file" }> {
   const stored = keepCopy(host, args);
-  const dims = stored.mime.startsWith("image/") ? imageSize(stored.path) : null;
-  return {
-    kind: "file",
-    fileId: args.id,
-    file: { name: args.name, size: args.size, mime: stored.mime, ...(dims ? { w: dims.w, h: dims.h } : {}) },
-  };
+  return { kind: "file", fileId: args.id, file: fileMeta(args.name, args.size, stored) };
 }

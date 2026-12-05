@@ -181,8 +181,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
   };
   const assertMixedPeerSupport = (peerId: string): void =>
     assertMixedGate(peerId, { nodeId, online: (id) => discovery.byId(id) });
-  // 「自己」那一行：通讯录与会话列表都要用，这里是进程现状的单一来源（见 self-endpoints.ts）。
-  const self = selfRow({ nodeId, nickname: cfg.nickname, port: cfg.port, avatar: cfg.avatar });
+  // 「自己」那一行（见 self-endpoints.ts）：每次请求现算 —— 昵称/头像能在 POST /config 里改。
+  const selfNow = () => selfRow({ nodeId, nickname: cfg.nickname, port: cfg.port, avatar: cfg.avatar });
   const configView = () => ({
     hidden: cfg.hidden,
     pauseFiles: cfg.pauseFiles,
@@ -511,7 +511,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           },
         });
         // 还没给自己发过东西时 `history.threads()` 不会给这一行（没有 last、也不是群），这里补上。
-        if (!rows.some((row) => row.nodeId === nodeId)) rows.unshift(selfThreadRow(self, threads.get(nodeId)));
+        if (!rows.some((row) => row.nodeId === nodeId)) rows.unshift(selfThreadRow(selfNow(), threads.get(nodeId)));
         return json(res, 200, { ok: true, threads: rows });
       }
 
@@ -838,7 +838,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const online = new Map(onlinePeers.map((peer) => [peer.nodeId, peer]));
         const known = new Set<string>();
         const contacts = [
-          self,
+          selfNow(),
           ...relations.list().map((contact) => {
             known.add(contact.nodeId);
             const peer = online.get(contact.nodeId);

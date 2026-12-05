@@ -149,8 +149,7 @@ export class Messages {
     at: number,
     targets: { peerId: string; addr: string; port: number }[],
   ): void {
-    // 自己那个会话谁都不投（`targets()` 返回空）：别在 outbox 还没接上时白抛一次。
-    if (!targets.length) return;
+    if (!targets.length) return; // 自己那个会话谁都不投：别在 outbox 没接上时白抛一次
     const outbox = this.ctx.outbox;
     if (!outbox) throw new Error("outbox 还没准备好");
     const group = isGroupId(threadId);
@@ -368,8 +367,7 @@ export class Messages {
 
   /**
    * 编辑一条自己发过的消息（D499）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
-   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效** —— 与撤回同口径，`local:true`
-   * 让界面说清「这次只在你这边」。
+   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效**（`local:true` 让界面说清「这次只在你这边」）。
    */
   edit(threadId: string, id: string, patch: unknown): { ok: true; at: number; local: boolean } {
     this.assertWritable(threadId);
@@ -385,8 +383,9 @@ export class Messages {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
       this.enqueue(threadId, control.id, "edit", control, at, targets);
     }
-    this.ctx.log(`编辑 ${id.slice(0, 8)}${targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
-    return { ok: true, at, local: targets.length === 0 };
+    const self = isSelfThread(this.ctx.nodeId, threadId); // 自聊：本机就是全部，没有「未同步」这回事
+    this.ctx.log(`编辑 ${id.slice(0, 8)}${self || targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
+    return { ok: true, at, local: !self && !targets.length };
   }
 
   /** 编辑同步得出去吗：1:1 看对方；群只看**在线的**成员（离线的上线后由 outbox 补投）。 */

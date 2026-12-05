@@ -16,7 +16,7 @@ import { imageViewer, type ViewerItem } from "./viewer.ts";
 import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import { picKind, picRefs } from "./pics.ts";
-import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
+import { splitMixedComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, reportPeerRead, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
@@ -1185,7 +1185,12 @@ let gamePageInstance: GamePage | null = null;
 function gamePage(): GamePage {
   return (gamePageInstance ??= new GamePage({
     ui: { shell: modalShell, input: inputEl, btn: btnEl, close: closeLayer },
-    contacts: () => gameContacts(S.contacts, S.view?.status?.online),
+    // 邀请名单里没有自己：自聊不是一个可以「发游戏邀请」的对象。
+    contacts: () =>
+      gameContacts(
+        S.contacts.filter((c) => c.nodeId !== myId()),
+        S.view?.status?.online,
+      ),
     groups: () => gameGroups(S.threads),
     nameOf: (id) => nameOf(id),
     toast: (msg) => toast(msg),
@@ -1389,11 +1394,8 @@ function renderThreadList(): void {
   );
   listEl.append(head);
   const box = h("div", "listbox");
-  // 「自己」常驻最上面、单独一段；peer 那边的 /threads 不含它（空会话不建行），这里补上。
-  const self = selfThread();
-  const rows = [...(self ? [self] : []), ...S.threads.filter((t) => t.nodeId !== myId())].filter((t) =>
-    matches(t.nickname, t.hostname),
-  );
+  // 「自己」常驻最上面、单独一段（peer 的 /threads 里就有它这一行，读来即可）。
+  const rows = S.threads.filter((t) => matches(t.nickname, t.hostname));
   // 它不参与「已固定 / 最近」的分段：永远在列表最上面一个独立分组里（常驻入口）。
   const selfRows = rows.filter((t) => t.nodeId === myId());
   const others = rows.filter((t) => t.nodeId !== myId());
@@ -1540,7 +1542,7 @@ function renderContactList(): void {
   }));
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   // 「自己」常驻最上面一段：它不是关系记录（不进 peers.json、不进 agent 找人、不进群成员候选），
-  // 所以 /contacts 里没有它，本机页面自己合成一行。
+  // 那一行由 peer 的 /contacts（self-endpoints.ts）现拼，页面读来即可。
   const self = selfContact();
   const selfShown = Boolean(self && matches(self.nickname, self.hostname, self.addr));
   if (!total && !selfShown) {
@@ -1717,45 +1719,6 @@ function backBtn(): HTMLButtonElement {
   return b;
 }
 
-/**
- * 「自己」那个入口：会话 id 就是本机 nodeId。它不是关系记录（不进 peers.json、不进 pi 的找人、
- * 不进群成员候选），`/contacts` 与 `/threads` 里都没有它 —— 一条消息都没发过时 history 连行都不建，
- * 所以两个列表里的那一行都在本机页面合成。名字跟昵称走：第一条消息里自报的昵称会过期。
- */
-function selfThread(): Thread | null {
-  const me = myId();
-  if (!me) return null;
-  const known = S.threads.find((t) => t.nodeId === me);
-  return {
-    ...(known ?? {
-      last: null,
-      count: 0,
-      lastSeen: 0,
-      unread: 0,
-      pinned: false,
-      muted: false,
-      draft: "",
-      lastMine: false,
-      sending: false,
-      typing: false,
-      hostname: "",
-      port: 0,
-      status: "online",
-    }),
-    nodeId: me,
-    nickname: myNickname(),
-    online: true,
-    urgent: false,
-    mention: false,
-  };
-}
-
-/** 本机的显示名：昵称可以是空的（配置里没填），那就叫「我」。 */
-function myNickname(): string {
-  const nick = S.view?.status?.nickname;
-  return nick?.trim() ? nick : tr("我");
-}
-
 /** 聊天区标题下面那行：群里是人数，自己那行是本机，别人在线/离线（输入中优先）。 */
 function threadSubText(t: Thread): string {
   if (t.group) {
@@ -1768,24 +1731,10 @@ function threadSubText(t: Thread): string {
   return (t.status === "away" ? tr("离开") : tr("在线")) + " · " + (t.hostname || "");
 }
 
-/** 通讯录里的「自己」那一行（同上：接口不给，本机合成；永远在线、永远是好友）。 */
+/** 通讯录里的「自己」那一行：同样读 `/contacts` 里服务端给的那条（永远在线、永远是好友）。 */
 function selfContact(): Contact | null {
   const me = myId();
-  if (!me) return null;
-  return {
-    nodeId: me,
-    nickname: myNickname(),
-    hostname: tr("本机"),
-    port: 0,
-    friend: true,
-    favorite: false,
-    incoming: false,
-    outgoing: false,
-    at: 0,
-    online: true,
-    addr: "127.0.0.1",
-    livePort: 0,
-  };
+  return me ? (S.contacts.find((c) => c.nodeId === me) ?? null) : null;
 }
 
 /**
@@ -1794,7 +1743,6 @@ function selfContact(): Contact | null {
  */
 function threadOf(id: string | null): Thread | null {
   if (!id) return null;
-  if (id === myId()) return selfThread();
   const found = S.threads.find((x) => x.nodeId === id);
   if (found) return found;
   const contact = contactOf(id);
@@ -2312,6 +2260,29 @@ function pickBar(): HTMLElement {
   return bar;
 }
 
+interface ForwardPerson {
+  nodeId: string;
+  nickname: string;
+  online: boolean;
+}
+
+/**
+ * 能转发给谁：有会话的人 + 好友 / 快捷联系人，**不含自己**（D538：自聊是自留地，不是「转发给谁」）。
+ * 单独成函数是因为 `forwardModal` 在行数预算上贴着 80 行。
+ */
+function forwardTargets(): Map<string, ForwardPerson> {
+  const people = new Map<string, ForwardPerson>();
+  for (const th of S.threads) {
+    if (th.nodeId === myId()) continue;
+    people.set(th.nodeId, { nodeId: th.nodeId, nickname: th.nickname, online: th.online });
+  }
+  for (const c of S.contacts) {
+    if (c.nodeId === myId() || people.has(c.nodeId) || (!c.friend && !c.quick)) continue;
+    people.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
+  }
+  return people;
+}
+
 /** 转发：挑一个或几个人，按原来的先后顺序一条条发过去（文件走本机缓存，不再从磁盘选）。 */
 function forwardModal(entries: Entry[]): void {
   const list = entries.filter(canForward).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
@@ -2329,12 +2300,7 @@ function forwardModal(entries: Entry[]): void {
   const filter = inputEl(tr("搜联系人"));
   const ul = h("div", "fwd-list");
   const chosen = new Set<string>();
-  const people = new Map<string, { nodeId: string; nickname: string; online: boolean }>();
-  for (const th of S.threads) people.set(th.nodeId, { nodeId: th.nodeId, nickname: th.nickname, online: th.online });
-  for (const c of S.contacts) {
-    if (!people.has(c.nodeId) && (c.friend || c.quick))
-      people.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
-  }
+  const people = forwardTargets();
   const goBtn = h("button", "btn pri", tr("发送")) as HTMLButtonElement;
   const paint = (): void => {
     const q = filter.value.trim().toLowerCase();
