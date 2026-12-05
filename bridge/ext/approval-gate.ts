@@ -26,12 +26,40 @@ const COMPOUND = /[;&|`<>\r\n]|\$\(/;
 // `npm start`、`systemctl start nginx`、`docker start web` 里它是别人的参数，不碰。
 const WINDOW_PATTERNS: RegExp[] = [
   /\bStart-Process\b/i,
-  /(^|[;&|(]\s*)saps\s/im,
-  /(^|[;&|(]\s*|\/c\s+"?\s*)start(\s|")/im,
+  /(^[ \t]*|[;&|(]\s*)saps\s/im,
+  // 行首允许缩进：`.cmd` 里 `if … (` 换行后的 `  start notepad`、`.ps1` 里缩进写的 `start` 都是常见写法。
+  // 只放 `[ \t]` 不放 `\s`：`npm start` 那种行首是别的词，本来就不会命中。
+  /(^[ \t]*|[;&|(]\s*|\/c\s+"?\s*)start(\s|")/im,
   /-Verb\s+RunAs\b/i,
 ];
-const WINDOW_BLOCK_REASON =
-  "这条命令会在桌面上弹出命令行窗口（抢焦点、打断输入）。改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true。";
+// 这两句注定一起变，只写一份：拦下命令与拦下脚本的 reason 都要把人引到 term_run。
+const TERM_RUN_ADVICE = "改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true。";
+const WINDOW_BLOCK_REASON = `这条命令会在桌面上弹出命令行窗口（抢焦点、打断输入）。${TERM_RUN_ADVICE}`;
+// term_run 自己就是网页终端：再劝一次「改用 term_run」是自指，话说成「别在这儿再开一个」。
+const WINDOW_BLOCK_REASON_IN_TERM_RUN = "term_run 里也别再开桌面窗口（抢焦点、打断输入）。要在桌面开窗口，让人自己点。";
+// 闸门原来只看命令文本，`Start-Process` 写进脚本再 `powershell -File x.ps1` 就绕过去了 ——
+// 2026-12-05 实测：agent 为自测控制台记录器就这么干了三次，每次都弹出真的窗口。
+// 所以命令里引用了脚本文件时，把文件内容按同一组模式再扫一遍；脚本里再引用的脚本也跟着扫
+// （深度 / 文件数有上限，避免一条命令读掉整个仓库）。读不到的文件跳过：它本来也跑不起来，
+// 拿 IO 错误当「危险」只会误伤。
+const SCRIPT_REF =
+  /"([^"]+\.(?:ps1|psm1|cmd|bat|sh))"|'([^']+\.(?:ps1|psm1|cmd|bat|sh))'|([^\s'"`;|&<>()]+\.(?:ps1|psm1|cmd|bat|sh))(?![-\w])/gi;
+const SCRIPT_SCAN = { files: 8, bytes: 256 * 1024, depth: 3 };
+
+interface ScriptRef {
+  ref: string;
+  index: number;
+}
+/** 脚本里的一处命中：命令里的原写法、行号、那一行原文。 */
+interface ScriptHit {
+  file: string;
+  line: number;
+  text: string;
+}
+interface ScriptLine {
+  line: number;
+  text: string;
+}
 
 const SHELL_PATTERNS: { re: RegExp; why: string }[] = [
   { re: /(^|[\s;&|(])(rm|rmdir|del|erase|unlink)\s+/i, why: "删除文件" },
@@ -166,6 +194,126 @@ function shellCommand(input: Record<string, unknown>): string {
   return "";
 }
 
+/** 文本里出现的脚本路径（带引号 / 裸写法都认，Windows 反斜杠与 POSIX 斜杠一视同仁）。 */
+function scriptRefsIn(text: string): ScriptRef[] {
+  const out: ScriptRef[] = [];
+  SCRIPT_REF.lastIndex = 0;
+  for (let m = SCRIPT_REF.exec(text); m; m = SCRIPT_REF.exec(text)) {
+    out.push({ ref: String(m[1] ?? m[2] ?? m[3] ?? ""), index: m.index });
+  }
+  SCRIPT_REF.lastIndex = 0;
+  return out.filter((hit) => hit.ref);
+}
+
+// 只扫「被执行」的脚本：`git log --grep wrap.ps1`、`ls *.ps1` 这种只是提到名字，
+// 扫它等于把旁边随便一个带开窗写法的脚本当成命令内容。能执行的位置就下面几种。
+// 不按「以 ./ 开头」泛判：`git diff -- ./tools/x.ps1` 也是 ./ 开头，那只是把文件交给 git 比。
+const EXEC_PREFIX = /(?:^|[\s;&|(])(?:-File|-f|\/c|-c|call|source|powershell|pwsh|cmd|bash|sh)(?:\s+"?)?$/i;
+function looksExecuted(command: string, hit: ScriptRef): boolean {
+  const before = command.slice(0, hit.index);
+  const prefix = before.replace(/[\s"']+$/, "");
+  // 命令 / 行首，或 `&`/`;`/`|`/`(` 之后：`& "./wrap.ps1"`、行首的 `.\inner.ps1` 都落在这两条里。
+  if (!prefix || /[;&|(\r\n]$/.test(prefix)) return true;
+  return EXEC_PREFIX.test(before);
+}
+
+/** 读脚本前 256 KB；Windows PowerShell 默认把 .ps1 存成带 BOM 的 UTF-16LE，得分开解。 */
+function scriptText(abs: string): string | null {
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isFile() || st.size > SCRIPT_SCAN.bytes) return null;
+    const buf = fs.readFileSync(abs);
+    const text = buf[0] === 0xff && buf[1] === 0xfe ? buf.subarray(2).toString("utf16le") : buf.toString("utf8");
+    return text.replace(/^\uFEFF/, "");
+  } catch {
+    return null;
+  }
+}
+
+/** 逐行找开窗写法（行级匹配：`start` 那条规则本来就按行锚定）。 */
+function windowLineIn(text: string): ScriptLine | null {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    if (WINDOW_PATTERNS.some((re) => re.test(lines[i]))) return { line: i + 1, text: lines[i].trim().slice(0, 120) };
+  }
+  return null;
+}
+
+/** 命令引用的脚本（含它们再引用的脚本）里第一处开窗写法。 */
+function scriptWindowHit(command: string, cwd: string): ScriptHit | null {
+  interface Job {
+    ref: string;
+    depth: number;
+    from: string;
+  }
+  const queue: Job[] = scriptRefsIn(command)
+    .filter((hit) => looksExecuted(command, hit))
+    .map((hit) => ({ ref: hit.ref, depth: 1, from: cwd }));
+  const texts = new Map<string, string | null>();
+  const textOf = (abs: string): string | null => {
+    if (!texts.has(abs)) texts.set(abs, scriptText(abs));
+    return texts.get(abs) ?? null;
+  };
+  // 脚本里的相对引用先按它自己所在目录找（`.\inner.ps1` 说的是「同一个目录下的」），找不到再退回 cwd：
+  // 只按 cwd 解析的话，`scripts/outer.ps1` 里写的 `.\inner.ps1` 会指向仓库根的 inner.ps1 —— 读不到，静默漏掉。
+  const absOf = (job: Job): string | null => {
+    for (const base of job.depth === 1 ? [job.from] : [path.dirname(job.from), cwd]) {
+      const abs = path.resolve(base, job.ref);
+      if (textOf(abs) !== null) return abs;
+    }
+    return null;
+  };
+  const seen = new Set<string>();
+  while (queue.length && seen.size < SCRIPT_SCAN.files) {
+    const job = queue.shift()!;
+    const abs = absOf(job);
+    if (!abs || seen.has(abs)) continue;
+    seen.add(abs);
+    const text = textOf(abs)!;
+    const hit = windowLineIn(text);
+    if (hit) return { file: job.ref, ...hit };
+    if (job.depth < SCRIPT_SCAN.depth) {
+      for (const nested of scriptRefsIn(text).filter((one) => looksExecuted(text, one))) {
+        queue.push({ ref: nested.ref, depth: job.depth + 1, from: abs });
+      }
+    }
+  }
+  return null;
+}
+
+function scriptBlockReason(hit: ScriptHit, advice: string): string {
+  return `这条命令引用的脚本 ${hit.file}:${hit.line} 里有开桌面窗口的写法（${hit.text}）—— 窗口会照样弹出来。${advice}`;
+}
+
+/**
+ * #814：开桌面窗口的统一入口 —— 命令里直接写、以及命令引用的脚本里写，都算。
+ * 返回的是直接挡下（不走审批卡）：人点了「允许」窗口照样弹出来。
+ */
+function windowOpenerBlock(
+  toolName: string,
+  input: Record<string, unknown>,
+  cwd: string,
+): { block: true; reason: string } | null {
+  if (!SHELL_TOOLS.has(toolName.toLowerCase())) return null;
+  // term_run 自己就是网页终端，reason 不能再劝「改用 term_run」。
+  const inTermRun = toolName.toLowerCase() === "term_run";
+  const advice = inTermRun ? WINDOW_BLOCK_REASON_IN_TERM_RUN : TERM_RUN_ADVICE;
+  const command = shellCommand(input).trim();
+  if (!command) return null;
+  // 反斜杠续行在 shell 里是同一条命令，先接回去再匹配，否则 `Start-Process \` + 换行 + `x` 从换行处漏过去。
+  const flat = command.replace(/\\\r?\n/g, " ");
+  if (WINDOW_PATTERNS.some((re) => re.test(flat))) {
+    console.error(`[approval-gate] window-opener blocked: ${redactForLog(command)}`);
+    return { block: true, reason: inTermRun ? WINDOW_BLOCK_REASON_IN_TERM_RUN : WINDOW_BLOCK_REASON };
+  }
+  const hit = scriptWindowHit(flat, cwd);
+  if (hit) {
+    console.error(`[approval-gate] window-opener in script blocked: ${hit.file}:${hit.line}`);
+    return { block: true, reason: scriptBlockReason(hit, advice) };
+  }
+  return null;
+}
+
 function targetPath(input: Record<string, unknown>): string {
   for (const key of ["file_path", "path", "filePath", "filename", "target"]) {
     const v = input[key];
@@ -188,8 +336,7 @@ function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): 
     // 反斜杠续行在 shell 里是同一条命令，先接回去再匹配，否则 `gh -R a/b \` + 换行 +
     // `pr merge 12` 从换行处漏过去（规则里的 `[^\n]*` 就断在这儿）。报给用户的仍是原串。
     const flat = command.replace(/\\\r?\n/g, " ");
-    // #814：开桌面窗口的写法优先于其它危险规则，交给调用方的统一 reason（提 term_run）。
-    if (WINDOW_PATTERNS.some((re) => re.test(flat))) return { why: "开桌面窗口", detail: command };
+    // 开桌面窗口已由钩子里的 windowOpenerBlock 先挡（任何模式都不走审批卡），这里只剩别的危险规则。
     for (const rule of SHELL_PATTERNS) if (rule.re.test(flat)) return { why: rule.why, detail: command };
     return null;
   }
@@ -358,14 +505,8 @@ export default function approvalGate(pi: any): void {
 
     // #814：开桌面窗口在**任何**模式下都挡（含 auto / readonly），不走审批卡 ——
     // 人点了「允许」窗口照样弹出来，所以这一检查要放在 auto 短路和 readonly 拦截之前。
-    if (SHELL_TOOLS.has(lower)) {
-      const command = shellCommand(input).trim();
-      const flat = command.replace(/\\\r?\n/g, " ");
-      if (command && WINDOW_PATTERNS.some((re) => re.test(flat))) {
-        console.error(`[approval-gate] window-opener blocked: ${redactForLog(command)}`);
-        return { block: true, reason: WINDOW_BLOCK_REASON };
-      }
-    }
+    const opener = windowOpenerBlock(toolName, input, cwd);
+    if (opener) return opener;
 
     if (mode === "auto") return undefined;
     if (mode === "readonly" && !looksOnly) {
