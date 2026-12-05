@@ -26,13 +26,15 @@ Issues and specs for this repo live as GitHub issues in `Yang-Code01/pi-web-clie
 
    想长期正式切过去再 `gh auth switch --user Yang-Code01`（这会改全局 active 账号）。
 
-3. **合并 PR 别信 `gh pr merge` 的结论**：`main` 的 ruleset 会让它判成 `mergeStateStatus: BLOCKED` 并拒绝（「the base branch policy prohibits the merge」），而**同一份 token 走 API 合得上**：
+3. **合并 PR 走 `tools/merge-pr.mjs`：先核对 check-runs 全绿再合**：`main` 的 ruleset 会让 `gh pr merge` 误判成 `mergeStateStatus: BLOCKED` 而拒绝（「the base branch policy prohibits the merge」），而裸的 `gh api -X PUT .../merge` 虽然合得上，却**不核对检查** —— 红色 PR 也照样能合（2026-12-05 就是这样让 main 连红 4 次，D539）。现在 ruleset 已挂必过 `checks`，并且一律走：
 
    ```bash
-   gh api -X PUT repos/Yang-Code01/pi-web-client/pulls/<n>/merge -f merge_method=merge
+   node tools/merge-pr.mjs <n>              # 检查全绿才合（merge 方式）
+   node tools/merge-pr.mjs --dry-run <n>    # 只看检查
    ```
 
-   本机已把它做成全局别名 **`gh merge-pr`**（合当前分支的 PR）。同理，直接 `git push origin main` 会被 repository rule 拒 —— 改动一律走分支 + PR，合完 `git fetch` + `git merge --ff-only origin/main`。
+   它在 checks 不绿 / 没跑时以 1 退出并列出红项；全绿才打 `PUT repos/…/pulls/<n>/merge -f merge_method=merge`。
+   同理，直接 `git push origin main` 会被 repository rule 拒 —— 改动一律走分支 + PR，合完 `git fetch` + `git merge --ff-only origin/main`。
 
 已验证：`gh` 2.100.0，token scopes `gist` / `read:org` / `repo` / `workflow` —— sub-issue 与原生 issue 依赖都可用，下面的回退方案用不上。
 

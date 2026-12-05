@@ -28,9 +28,9 @@ import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mentio
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { LayerBand } from "./layer-band.ts";
-import { makeModalMovable, type ModalMove } from "./modal-move.ts";
+import { PreviewLayer } from "./preview-layer.ts";
 import { composeHint } from "./compose-hint.ts";
-import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.ts";
+import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -340,8 +340,6 @@ const mainEl = document.querySelector("#main") as HTMLElement;
 const mobEl = document.querySelector("#mobnav") as HTMLElement;
 const layerEl = document.querySelector("#layer") as HTMLElement;
 const toastEl = document.querySelector("#toast") as HTMLElement;
-/** 停在 `#layer` 里的预览弹窗：关层时要摘掉它的 pointer / resize 监听。 */
-let layerMove: ModalMove | null = null;
 // 点遮罩不关、只轻弹（D437）：遮罩上的点击由 modal.ts 统一处理，关闭只走 ✕ / Esc。
 const picker = markSurface(document.querySelector("#picker") as HTMLElement, "window");
 // 内网通页面的选文件浮层：外壳是 `#picker`，真正的面板是里面那块 `.pbox`。
@@ -379,6 +377,17 @@ const band = new LayerBand({
     picked = [];
   },
   sheet: () => sheetWin,
+});
+/** 预览层（`#layer` 里那扇弹窗）：外壳在 `preview-layer.ts`，这里只给它要用的那几样。 */
+const previewLayer = new PreviewLayer({
+  layer: layerEl,
+  closeLayer,
+  band,
+  openSheet: (src) => void openSheetWindow(src),
+  sizeOf,
+  copyPath: (path) => void copyPath(path),
+  toast,
+  postOpen: (body) => postJson("/api/peer/open", body),
 });
 let composeEl: HTMLElement | null = null;
 let composeFor = "";
@@ -2455,7 +2464,7 @@ function shotThumb(shot: NoteShotInfo): HTMLElement {
   img.loading = "lazy";
   img.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    showPreview({ name: shot.name, mime: "image/*", size: shot.size, url });
+    previewLayer.show({ name: shot.name, mime: "image/*", size: shot.size, url });
   });
   return img;
 }
@@ -3653,7 +3662,7 @@ let sheetWin: SheetDialog | null = null;
 function previewEntry(e: Entry): void {
   const f = e.file;
   if (!f) return;
-  showPreview({
+  previewLayer.show({
     name: f.name,
     mime: f.mime,
     size: f.size,
@@ -3664,7 +3673,7 @@ function previewEntry(e: Entry): void {
 
 /** 选择器里「预览」：文件还在本机，没进历史，所以按路径取字节。 */
 function previewLocal(file: BrowseEntry): void {
-  showPreview({
+  previewLayer.show({
     name: file.name,
     mime: file.mime ?? "",
     size: file.size,
@@ -3748,64 +3757,6 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
  * 图片 `<img>`、PDF `<iframe>`、影音用浏览器自带播放器、Markdown 排成文档、CSV 画成表格，
  * Excel 交给上面那扇表格浮窗，其余（Office 之类）一键「用本机程序打开」。
  */
-function showPreview(src: PreviewSrc): void {
-  if (/\.(xlsx|xlsm)$/i.test(src.name)) {
-    void openSheetWindow(src);
-    return;
-  }
-  closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal preview");
-  const head = h("header");
-  let move: ModalMove | null = null;
-  const maxBtn = iconBtn("maximize", tr("最大化"), () => move?.toggleMax());
-  const acts = h("div", "modal-acts");
-  acts.append(maxBtn, iconBtn("close", tr("关掉预览"), closeLayer));
-  head.append(h("strong", "nm", src.name), acts);
-  const meta = h("div", "meta");
-  meta.append(h("span", "", `${sizeOf(src.size)} · `), h("span", "", typeLabel(src, kindOf(src))));
-  const body = h("div", "body");
-  modal.append(head, meta, body);
-  layerEl.append(scrim, modal);
-  move = makeModalMovable(modal, head, { maxButton: maxBtn });
-  layerMove = move;
-  // 挂上去之后再算层带：`sync()` 看的是 `#layer` 里有没有东西，早于 append 抬不起来。
-  band.sync();
-  band.bindLayerEsc(closeLayer);
-  void fillPreview(body, src, { sizeOf, copyPath: (path) => void copyPath(path), fallbackCard });
-}
-
-/** 「这里看不了」的那张卡：说清楚原因，给出口（本机程序 / 下载）。 */
-function fallbackCard(src: PreviewSrc, msg: string): HTMLElement {
-  const box = h("div", "none");
-  box.append(h("div", "", msg));
-  const acts = h("div", "acts");
-  const open = h("button", "btn", tr("用本机程序打开"));
-  open.type = "button";
-  open.addEventListener("click", async () => {
-    open.disabled = true;
-    try {
-      await postJson("/api/peer/open", src.entryId ? { id: src.entryId } : { path: src.path });
-    } catch (err) {
-      toast((err as Error).message);
-    } finally {
-      open.disabled = false;
-    }
-  });
-  acts.append(open);
-  // 选择器里的那份本来就在本机，不需要下载；历史里的那条才给。
-  if (src.entryId) {
-    const dl = h("a", "btn", tr("下载"));
-    dl.href = src.url;
-    dl.download = src.name;
-    dl.rel = "noopener";
-    acts.append(dl);
-  }
-  box.append(acts);
-  return box;
-}
-
 /** 引用条（P3）：换会话会重建，引用 / 取消引用只重画这一条。 */
 function paintReplyBar(): void {
   if (!replyHost) return;
@@ -5259,8 +5210,7 @@ async function refreshAll(): Promise<void> {
 // ---------------------------------------------------------------- 菜单 / 弹窗
 
 function closeLayer(): void {
-  layerMove?.dispose();
-  layerMove = null;
+  previewLayer.dispose();
   band.closeLayer();
 }
 

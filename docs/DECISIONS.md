@@ -10760,4 +10760,24 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①**同名两人会一起被 @ 到** —— 纯文本匹配的固有代价，要精确得到人得在协议里加带 nodeId 的 mention 段（`mentioned()`、`thread-tail.ts`、历史回放都要动），本次明确不做。②拼音表是生成的，多音字顺序取 `pinyin-pro` 的，个别名字（「乐正」）两种读音都进变体，代价是极端情况下排序不完全符合直觉。③`@所有人` 的别名表写死在 `ALL_ALIASES`（`i18n-ignore` 包住，不是界面文案）。④候选层用 `--mac-glass-solid`（92% 不透明）而不是 `--mac-glass` + `backdrop-filter`：320px 高滚动层 + 圆角 + 模糊在 Chromium 会把面板右侧画成透底的虚影，`ui-style-unit` 的守卫本来就把 `-solid` 排除在「必须配模糊」之外。⑤面板坐标直接用视觉 px：内网通页面没有 `zoom`（与主界面 `#app` 的规矩不同），`range.getBoundingClientRect()` 可以直接用。
 
 **验证**：`web/tests/pinyin-unit.mjs`（6 组：首字母/全拼前缀、中间命中、大小写与汉字返回 0、多音字两种读音、表外字符不炸）。浏览器手测（隔离测试环境 `pi-web-client-test-dev`，两个 peer 建群）：22 项断言全过 —— 打 `@` 弹 9 行、第一行 `@所有人`、`zw` 筛到「小张」、`Enter` 插 `@张伟 `（自报昵称，不是备注名）、`xz` 命中 `xiaozhang`、`Esc` 后不重弹、`a@` 不弹、按钮开同一层并插到光标处、全拼 `chenqiang`、`suoyou` 只留 `@所有人`、气泡只染 `@所有人` / `@Cindy`；真实页面里建群 → 选人 → 发送 → 对方 history 收到 `请@同事2 atpk`、手敲 `@张三` 弹「这条「@张三」不会提醒到任何人」。`npm run typecheck` / `lint` / `prettier --check` / `size-budget` 全绿（`main.ts` 只留 `peopleOf` 与接线，5789 行没超）。
->>>>>> origin/main
+
+## D539 CI 门禁补上服务端那一层：ruleset 必过 `checks` + worktree 钩子 + 合并前自检
+
+**问题**：2026-12-05 15:59–16:07（UTC）`main` 的 `ci` 连红 4 次，根因是 `.pi/skills/bridge-update/bin/restart.mjs:83` 的 `no-useless-assignment`（`let` 先赋空数组又立刻覆盖）。这一行是 PR `fix/hotdeploy-no-hardcoded-proxy` 带进来的，而那个 PR 自己的 CI 当时就是红的 —— 红着照合（#910 / #912），main 才红。17:39 又发生了一次：PR #918 的检查还在 `in_progress` 就被合并。
+
+**两条根因，缺一条都不会出事**：
+
+- **worktree 里钩子根本没跑**：`core.hooksPath` 写的是相对路径 `.husky/_`，git 在哪个检出里执行钩子就按那个检出的根解析它。主检出 `npm install` 过（prepare → husky）才有 `.husky/_`；`git worktree add` 出来的新检出只有版本库里跟过去的 `.husky/pre-commit`，没有 `.husky/_`，git 静默认为「没有钩子」——agent 的提交全在 worktree 里，pre-commit 的 lint-staged 一次都没执行过。已在 `F:/pi-web-client-wt/feat/model-chip-fold` 实测：`core.hooksPath = .husky/_` 而 `.husky/_` 不存在。
+- **main 的 ruleset 没有必过检查**：`main-protection`（id 26613808）只有 deletion / `non_fast_forward` / `pull_request`（required_approving_review_count 0、无 required_status_checks），所以任何 PR 都是 MERGEABLE，`gh api -X PUT …/merge` 直接合得上。`.github/workflows/ci.yml` 开头那句「合入后要由仓库主人在 main 的 ruleset 里把 `checks` 设为必过项（D498）」一直没落地。
+
+**决定（三层，按「硬 → 软」排）**：
+
+1. **服务端（硬门）**：`main-protection` 加 `required_status_checks`，上下文 `checks`（`ci.yml` 的 job 名），`strict_required_status_checks_policy: false`（不强求 PR 先 rebase 到最新 main，否则每个 PR 都要为别人的合并重跑）。红着 / 没跑 / 还在跑 —— 合不上，任何账号都一样（`bypass_actors` 为空）。改法与回读见 `docs/CI.md`。
+2. **检出侧**：`tools/hooks-path.mjs` 把 `core.hooksPath` 固定成**主检出** `.husky/_` 的绝对路径。它是共享配置，改一次所有 worktree（含以后新开的）都生效；husky 的 `h` 用 `$0` 反推 `.husky/pre-commit`（内容固定是 `npx lint-staged`），而钩子执行时 cwd 仍是当前检出，所以 lint-staged 盘的是这个检出自己的暂存文件。根 `prepare` 变成 `husky && node tools/hooks-path.mjs`，新克隆 `npm install` 一步到位。
+3. **合并侧**：`tools/merge-pr.mjs <PR>` 先读 HEAD 的 check-runs（全部 completed 且 success / neutral / skipped；老式 commit status 有就必须 success），一个 check-run 都没有也算红，全绿才 `PUT /pulls/<n>/merge`。它同时替代 `gh pr merge`（会被 ruleset 误判 `mergeStateStatus: BLOCKED`）和裸的 `gh api -X PUT …/merge`（那条路不核对检查，正是这次事故的入口）。走 PATH 上的 `gh` / `gh.exe`，不经过 pi-web-client 的 gh 壳（壳要求「桥认识的会话」，桥重启过的会话里会直接报错）。
+
+**为什么**：三层不是冗余 —— ① 只有服务端那一层谁也绕不过（`--no-verify`、`GH_TOKEN` 手工合都不行），必须是它兜底；② 钩子是最便宜的一层（本地几秒，不是等 CI 两分钟），但它在 worktree 里静默失效了，等于没有；③ 合并工具是给「ruleset 被人临时关掉 / 你就是要绕过」的场景留一句人话，顺带给出失败的那几项，比 `BLOCKED` 之类结论有用。只补第 1 层也能挡住这次事故，但下次有人 `--no-verify` 推上去还是要等两分钟才知道红，不划算。
+
+**代价 / 可改**：① `core.hooksPath` 变成绝对路径，主检出被删/改名后失效 —— 重新 `npm install` 或再跑一次脚本即可（脚本对「已指向别处的绝对路径」不覆盖，会报错让人确认）。② ruleset 必过检查会让**所有** PR 等 CI 绿，包括文档 PR；真急可以临时在 ruleset 里关掉（关之前先想清楚为什么要关）。③ `tools/merge-pr.mjs` 只核对检查、不核对冲突与 review（冲突时 API 自己会拒；review 由 ruleset 管）。④ 顺带把 `docs/DECISIONS.md` 末尾一行残留的 `>>>>>> origin/main`（`6ec1ca1e` 带进 main 的冲突标记）删掉。
+
+**验证**：`node tools/hooks-path.mjs --check` 在主检出与任一 worktree 都退出 0；在临时 worktree 里造一行 `no-useless-assignment` 提交，被 pre-commit 的 eslint 拦下（钩子真跑起来了）；`node tools/merge-pr.mjs --dry-run <红 PR>` 退出 1 并列出红项、`--dry-run <绿 PR>` 退出 0；ruleset 回读 `.rules[].type` 里有 `required_status_checks` 且上下文是 `checks`；`npm run lint` / `format:check` / `size-budget` / `typecheck` 全绿。
