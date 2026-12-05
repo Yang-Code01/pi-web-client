@@ -39,7 +39,15 @@ const until = async (fn, ms, what) => {
 };
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const CWD = "F:/proj-03";
 const GROUP = { id: "f:/proj-03", name: "proj-03", key: CWD, manual: false };
 const SESSION = {
@@ -111,7 +119,7 @@ const chainRows = () =>
 /** 级联要挪走的链 id：它自己 + 一层层锚在它（或它的后代）上的链。 */
 const cascadeOf = (chainId) => {
   const doomed = new Set([chainId]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const chain of state.chains.values()) {
       if (doomed.has(chain.id) || !chain.parent || !doomed.has(chain.parent)) continue;
@@ -166,7 +174,8 @@ async function askRoute(req, res) {
   state.qa.push({ id, at: Date.now(), q: String(body.q ?? ""), thread, text, ...(anchor ? { anchor } : {}) });
   if (isChain) {
     const known = state.chains.get(thread);
-    if (!known) state.chains.set(thread, { id: thread, at: Date.now(), anchor, parent: parentOfAnchor(anchor), qa: [id] });
+    if (!known)
+      state.chains.set(thread, { id: thread, at: Date.now(), anchor, parent: parentOfAnchor(anchor), qa: [id] });
     else known.qa.push(id);
   }
   // 与真桥同一个口径：`done` 帧把落盘的 id 带回来（页面据此让刚答完的那一条当场能被选中）。
@@ -305,7 +314,15 @@ server.on("upgrade", (req, socket, head) => {
       }
       if (msg.type === "subscribe") {
         ws.send(
-          JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }),
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
         );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
@@ -428,7 +445,10 @@ async function selectText(qaId, from, to) {
 }
 
 const picked = await selectText("qa-1", "大部分行", "不用从头翻");
-ok(await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "追问入口"), "选中一段之后冒出了追问入口");
+ok(
+  await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "追问入口"),
+  "选中一段之后冒出了追问入口",
+);
 const pickedText = String(picked?.text ?? "");
 ok(pickedText.includes("大部分行") && pickedText.includes("不用从头翻"), `选中的是跨段落那一整段（${pickedText}）`);
 
@@ -527,7 +547,11 @@ await frame.locator('.lp-pick-btn[data-act="ask"]').click();
 await frame.locator(".lp-card textarea").fill("那一段有多大？");
 await frame.locator(".lp-card textarea").press("Enter");
 ok(
-  await until(async () => state.asks.filter((body) => (body.thread ?? "main") !== "main").length >= 2, 5000, "第二层提问"),
+  await until(
+    async () => state.asks.filter((body) => (body.thread ?? "main") !== "main").length >= 2,
+    5000,
+    "第二层提问",
+  ),
   "整页里又长出一条新链",
 );
 const nestedAsk = state.asks.filter((body) => (body.thread ?? "main") !== "main").at(-1) ?? {};
@@ -547,10 +571,7 @@ await inner.evaluate((id) => {
   location.hash = `#/t/db-index/c/${id}`;
 }, chainId);
 await until(async () => (await frame.locator(".lp-card-meta").count()) >= 1, 5000, "链页上的第二层卡片");
-ok(
-  (await frame.locator(".lp-card").count()) === 1,
-  "链页上挂着第二层那条链的卡片（一层层挂下去）",
-);
+ok((await frame.locator(".lp-card").count()) === 1, "链页上挂着第二层那条链的卡片（一层层挂下去）");
 
 // ---------------------------------------------------------------- 两下删除 + 级联 + 恢复
 
@@ -562,7 +583,10 @@ await until(async () => (await frame.locator(".lp-card").count()) === 1, 5000, "
 const delBtn = frame.locator(".lp-card .lp-card-btn", { hasText: "删除" }).first();
 await delBtn.click();
 ok(state.deletes.length === 0, "第一下不发请求（删不掉才点得回来）");
-ok((await frame.locator(".lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 1, "第一下之后按钮问「真的删掉」");
+ok(
+  (await frame.locator(".lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 1,
+  "第一下之后按钮问「真的删掉」",
+);
 await frame.locator(".lp-card .lp-card-btn", { hasText: "取消" }).click();
 ok(
   (await frame.locator(".lp-card .lp-card-btn", { hasText: "真的删掉" }).count()) === 0 && state.deletes.length === 0,
@@ -577,10 +601,7 @@ ok(
   state.deleted[0]?.chains.length === 2,
   `挂在它下面的链一起进回收处（${String(state.deleted[0]?.chains.join(" + "))}）`,
 );
-ok(
-  await until(async () => (await frame.locator(".lp-card").count()) === 0, 4000, "卡片消失"),
-  "两条链都不在页面上",
-);
+ok(await until(async () => (await frame.locator(".lp-card").count()) === 0, 4000, "卡片消失"), "两条链都不在页面上");
 ok((await frame.locator(".lp-anchor").count()) === 0, "点划线也一起没了");
 
 // 回收处：这一页的抽屉，能看到刚删的那条（两条合成一条），点恢复就一起回来。
@@ -593,10 +614,7 @@ const trashRow = await frame.locator(".ln-row").first().innerText();
 ok(/2 轮/.test(trashRow) && /删于/.test(trashRow), `回收处写着几轮、什么时候删的（${trashRow.split(NL).join(" / ")}）`);
 await frame.locator(".ln-restore").first().click();
 ok(await until(async () => state.restores.length === 1, 4000, "恢复"), "点恢复真的发了请求");
-ok(
-  await until(async () => (await frame.locator(".ln-row").count()) === 0, 4000, "回收处空了"),
-  "恢复之后回收处空了",
-);
+ok(await until(async () => (await frame.locator(".ln-row").count()) === 0, 4000, "回收处空了"), "恢复之后回收处空了");
 await frame.locator(".ln-head .ln-btn", { hasText: "回到这一页" }).click();
 ok(
   await until(async () => (await frame.locator(".lp-card").count()) === 1, 5000, "恢复回来的卡片"),
@@ -615,7 +633,11 @@ await frame.locator(".ln-head .ln-btn", { hasText: "真的删掉" }).click();
 ok(await until(async () => state.deletes.length === 2, 4000, "删第二层"), "链页上删掉了那一层");
 ok(state.deleted[0].chains.length === 1, "只挪走它自己（下面没挂链）");
 ok(
-  await until(async () => (await inner.evaluate(() => location.hash)) === `#/t/db-index/c/${chainId}`, 4000, "回到上一层"),
+  await until(
+    async () => (await inner.evaluate(() => location.hash)) === `#/t/db-index/c/${chainId}`,
+    4000,
+    "回到上一层",
+  ),
   "删完回到上一层那一页（不是停在「不在了」）",
 );
 ok(
