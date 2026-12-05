@@ -52,10 +52,10 @@ export function shouldAdvanceBridgeId({ built, previousSha, changed }) {
   const have = String(previousSha ?? "").trim();
   const builtSet = new Set(Array.isArray(built) ? built : []);
   if (!have) {
-    // 没有基线：只有真的编了 bridge / peer 才敢把新提交记成产物。
-    return builtSet.has("bridge") || builtSet.has("peer")
-      ? { advance: true, why: "第一次记这个产物" }
-      : { advance: false, why: "没有上一份 build-id 可参照" };
+    // 没有基线：产物到底是从哪份源码编出来的没人知道，只有 bridge 与 peer 都重编过才敢记。
+    // 只编了 peer 也记新 sha 的话，bridge/dist 里还是旧 JS，就是 #917 那个谎。
+    const ok = PACKAGE_DIRS.every((pkg) => builtSet.has(pkg));
+    return ok ? { advance: true, why: "第一次记这个产物" } : { advance: false, why: "没有上一份 build-id 可参照" };
   }
   if (!Array.isArray(changed)) {
     const ok = PACKAGE_DIRS.every((pkg) => builtSet.has(pkg));

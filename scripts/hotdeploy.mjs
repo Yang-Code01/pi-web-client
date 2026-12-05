@@ -611,7 +611,8 @@ function planFor(target) {
   if (!base || !target) return full("没有可用的构建基线");
   if (target.startsWith(base)) return full("目标与在跑的相同（本地还留着 stash 要恢复）");
   if (git(["merge-base", "--is-ancestor", base, target]).status !== 0) return full(`在跑的 ${base} 不是目标的祖先`);
-  const r = git(["diff", "--name-only", base, target]);
+  // 与 build.mjs 的改动清单同一口径：重命名要看到两侧路径，从 bridge/ 搬走的文件也算 bridge 改过。
+  const r = git(["diff", "--no-renames", "--name-only", base, target]);
   if (r.status !== 0) return full(`拿不到 ${base}..${target.slice(0, 7)} 的改动清单`);
   const files = String(r.stdout ?? "")
     .split(/\r?\n/)

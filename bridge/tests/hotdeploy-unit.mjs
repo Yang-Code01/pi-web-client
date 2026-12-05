@@ -420,6 +420,12 @@ assert.ok(/shouldAdvanceBridgeId\(/.test(buildSrc), "build.mjs 要用 build-reco
 assert.ok(/changedSince\(previous\.sha\)/.test(buildSrc), "要把「上一份产物之后改了什么」交给判据");
 // 重命名默认只报新路径：bridge/ 里搬出去的文件会被当成 web 改动，只编 web 也会把 id 推到新提交。
 assert.ok(/"--no-renames"/.test(buildSrc), "diff 要关掉重命名检测，两侧路径都要进清单");
+// 选包的那次 diff 也得关：只护住记录、不护住选包的话，会变成「每轮都编 web、id 永远不前进」。
+const hotdeploySrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "hotdeploy.mjs"), "utf8");
+assert.ok(
+  /git\(\["diff", "--no-renames", "--name-only", base, target\]\)/.test(hotdeploySrc),
+  "planFor 的 diff 要和 build.mjs 同一口径",
+);
 // 没有基线（build-id.json 被删 / 写坏）时也要留下 webId，否则页面永远等一个比不上的 id（D497）。
 assert.ok(
   /\.\.\.\(recordId \? \{ id: recordId, sha: recordSha \} : \{\}\)/.test(buildSrc) &&
@@ -651,9 +657,19 @@ assert.equal(
   "没有基线、也没编产物：别写一个说不清的 id",
 );
 assert.equal(
+  shouldAdvanceBridgeId({ built: ["peer"], previousSha: "", changed: ["peer/src/http.ts"] }).advance,
+  false,
+  "没有基线、只编了 peer：bridge/dist 里还是旧 JS，不能把新提交记上去",
+);
+assert.equal(
   shouldAdvanceBridgeId({ built: ["bridge"], previousSha: "", changed: null }).advance,
+  false,
+  "没有基线、只编了 bridge：peer 也是未知，与「查不到改动」同一把尺子",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge", "peer"], previousSha: "", changed: null }).advance,
   true,
-  "第一次编 bridge：可以记",
+  "第一次就把两个包都编了：可以记",
 );
 assert.equal(packageFor(".\\bridge\\src\\index.ts"), "bridge", "Windows 分隔符与 ./ 前缀都要认");
 assert.equal(packageFor("./peer/src/x.ts"), "peer");
