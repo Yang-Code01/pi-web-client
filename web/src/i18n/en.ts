@@ -683,6 +683,7 @@ export const en: Dict = {
   展开: "Expand",
   "展开{p1}": "Expand {p1}",
   展开全文: "Show full text",
+  展开模型信息: "Expand model info",
   展开回答: "Expand answer",
   "展开查看 / 编辑": "Expand to view / edit",
   "展开：用量、费用、会话文件、导出、会话树、立即压缩":
@@ -906,6 +907,7 @@ export const en: Dict = {
   "收起 / 展开左栏": "Collapse / expand left panel",
   "收起{p1}": "Collapse {p1}",
   收起会话信息: "Collapse session info",
+  收起模型信息: "Collapse model info",
   "收进左栏「已归档」，不删任何东西": "Move to Archived in the left panel; nothing is deleted",
   改个名字: "Rename",
   "改了之后，正在运行的会话要「重新加载」（/reload）才会按新的决定加载项目资源。":

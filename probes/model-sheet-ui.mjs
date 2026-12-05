@@ -511,9 +511,12 @@ try {
     const tools = document.querySelector(".hint-tools");
     const ctx = document.querySelector(".model-chip .chip-ctx");
     const chip = document.querySelector(".model-chip");
+    const fold = document.querySelector(".model-fold");
     const rect = chip?.getBoundingClientRect();
     return {
       ctxShown: ctx ? getComputedStyle(ctx).display !== "none" : false,
+      // 这一档 chip 自己只剩「模型 · ▾」，折叠按钮没东西可收；露出来就会占 30px 把「释放会话」顶下去。
+      foldShown: fold ? getComputedStyle(fold).display !== "none" : false,
       toolsH: Math.round(tools.getBoundingClientRect().height),
       chipText: (chip?.innerText ?? "").replace(/\s+/g, " ").trim(),
       chipH: Math.round(rect?.height ?? 0),
@@ -521,6 +524,7 @@ try {
     };
   });
   check("窄容器丢掉上下文数字", narrow.ctxShown === false, JSON.stringify(narrow));
+  check("窄容器收起那颗按钮不占位", narrow.foldShown === false, JSON.stringify(narrow));
   check("窄容器整行仍是一行", narrow.toolsH <= 40, `hint-tools 高 ${narrow.toolsH}px`);
   check(
     "窄容器 chip 仍报模型与档位",
@@ -539,6 +543,60 @@ try {
   }));
   check("宽窗才显示倍率", /x0.97/.test(wide.text), JSON.stringify(wide));
   check("宽窗仍是一行", wide.toolsH <= 40, JSON.stringify(wide));
+
+  // 名字长的模型会把这一行整个顶开：chip 左边那颗按钮收起 / 展开。收起后只剩「简称 · 用量 · ▾」。
+  const chipBox = async () =>
+    page.evaluate(() => {
+      const chip = document.querySelector(".model-chip");
+      const fold = document.querySelector(".model-fold");
+      return {
+        w: Math.round(chip.getBoundingClientRect().width),
+        text: (chip.innerText ?? "").replace(/\s+/g, " ").trim(),
+        folded: chip.classList.contains("folded"),
+        expanded: fold.getAttribute("aria-expanded"),
+        foldShown: getComputedStyle(fold).display !== "none",
+      };
+    });
+  const open = await chipBox();
+  await page.locator(".hint-tools").screenshot({ path: path.join(OUT, "chip-fold-open.png") });
+  check("宽窗有收起按钮、默认展开", open.foldShown === true && open.expanded === "true", JSON.stringify(open));
+  await page.locator(".model-fold").click();
+  await sleep(300);
+  const folded = await chipBox();
+  await page.locator(".hint-tools").screenshot({ path: path.join(OUT, "chip-folded.png") });
+  check(
+    "点一下收起：只留简称 / 用量 / ▾，不占档位与倍率",
+    folded.folded === true &&
+      folded.expanded === "false" &&
+      folded.w < open.w &&
+      /Kimi-K3\b/.test(folded.text) &&
+      /12K\/1M/.test(folded.text) &&
+      !/max/.test(folded.text) &&
+      !/x0\.97/.test(folded.text),
+    `${open.w} → ${folded.w}｜${folded.text}`,
+  );
+  // 收起本身是为了省地方：收着的 chip 在窄窗里要能把按钮要回来，否则就收不回去了。
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await sleep(400);
+  const foldedNarrow = await chipBox();
+  const narrowRow = await page.evaluate(() =>
+    Math.round(document.querySelector(".hint-tools").getBoundingClientRect().height),
+  );
+  check(
+    "收起后窄窗仍能展开（按钮回来，整行还在一行）",
+    foldedNarrow.foldShown === true && narrowRow <= 40,
+    JSON.stringify({ foldedNarrow, narrowRow }),
+  );
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await sleep(400);
+  await page.locator(".model-fold").click();
+  await sleep(300);
+  const reopened = await chipBox();
+  check(
+    "再点一下展开回完整信息",
+    reopened.folded === false && reopened.expanded === "true" && reopened.w === open.w,
+    JSON.stringify({ reopened, openW: open.w }),
+  );
 
   // 没接管（owned:false）：草稿随便点，但底栏不许给「确认」——桥会直接丢掉 setModel。
   await page.request.get(`${BASE}/__owned?v=0`);

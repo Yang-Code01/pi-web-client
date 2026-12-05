@@ -7336,6 +7336,35 @@ button.exec-now-child:hover .exec-now-open {
   color: var(--faint);
   font-size: 10px;
 }
+/* 名字长的模型（`Deepseek-V4.1-Flash`）会把这一行整个顶开：chip 左边那颗按钮管收起 / 展开。
+   收起后只留「简称 · 上下文用量 · 速率」，点 chip 仍然一键开模型面板。 */
+.model-fold {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--faint);
+}
+.model-fold .ico {
+  transition: scale var(--dur-1) var(--mac-ease);
+}
+/* 展开时箭头朝里（收起方向），收起时朝外 —— 同一颗 `chevron` 镜像过来。 */
+.model-fold[aria-expanded="true"] .ico {
+  scale: -1 1;
+}
+.model-chip.folded .chip-model {
+  max-width: 9ch;
+}
+.model-chip.folded .chip-level,
+.model-chip.folded .chip-mult,
+.model-chip.folded .chip-meter {
+  display: none;
+}
+.model-chip.folded .chip-ctx {
+  margin-left: 6px;
+  padding-left: 0;
+  border-left: 0;
+}
 /* 这一行本来就挤（技能 / 上下文 / 插件 / 文件 / 释放会话）：窄了只留「模型 · 档位 · ▾」，
    上下文数字让位给同一行的「上下文」按钮，别把「释放会话」挤到第二行。 */
 .hint {
@@ -7351,6 +7380,15 @@ button.exec-now-child:hover .exec-now-open {
 @container (max-width: 700px) {
   .model-chip .chip-mult {
     display: none;
+  }
+  /* 同一档宽度里 chip 自己只剩「模型 · ▾」，折叠按钮没有档位 / 倍率 / 用量可收，
+     白占 30px（22 + 间隙）把「释放会话」顶到第二行 —— 这一行本来就挤。
+     已经折叠着的 chip 例外：不留按钮就收不回来了。 */
+  .model-fold {
+    display: none;
+  }
+  .hint-tools:has(.model-chip.folded) .model-fold:not([hidden]) {
+    display: grid;
   }
 }
 @media (max-width: 620px) {

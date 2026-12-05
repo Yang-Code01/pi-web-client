@@ -256,6 +256,12 @@ type Tab = "sessions" | "chat" | "queue";
 const CONTINUE_GUARD_MS = 1500;
 
 /**
+ * 模型 chip 收不收起（`"1"` / `"0"`）。这是这一行长什么样的本机口味，跟会话无关，
+ * 所以只记在浏览器的 localStorage 里，不进桥的偏好表。
+ */
+const MODEL_FOLD_KEY = "pi.modelChipFolded";
+
+/**
  * 点「继续」时发给 pi 的**字面**文本（D159）：按钮标签走 `tr("继续")`，但这行字**不翻译** ——
  * 英文界面发 `Continue` 会让模型读到的东西跟着界面语言变，而用户要的就是「继续」这两个字。
  * （写成模块级常量也是告诉 `i18n-check`：这不是漏翻的界面文案。）
@@ -798,6 +804,9 @@ export class App {
   /** D321：文件搜索面板（打开时才有，关掉就置 null；`filesearch.*` 帧路由到它）。 */
   private fileSearch: FileSearchHandle | null = null;
   private modelChip: HTMLButtonElement | null = null;
+  /** 模型 chip 左边那颗折叠按钮；`modelChipFolded` 是它管的那一格收没收起。 */
+  private modelFoldBtn: HTMLButtonElement | null = null;
+  private modelChipFolded = false;
   private textarea: HTMLTextAreaElement | null = null;
   /** 「继续」按钮（D159）：住在权限按钮正上方那 28.5px 里。每次重画 composer 都换一颗新的。 */
   private continueBtn: HTMLButtonElement | null = null;
@@ -4717,6 +4726,8 @@ export class App {
     show(this.extMgr.extButton, "ext");
     show(this.attachButton, "attach");
     show(this.modelChip, "model");
+    // 折叠按钮跟 chip 同命：chip 被设置里关掉时，它左边那颗也不留着。
+    show(this.modelFoldBtn, "model");
     tools.hidden = !Array.from(tools.children).some((child) => !(child as HTMLElement).hidden);
   }
 
@@ -5615,6 +5626,27 @@ export class App {
     ]
       .filter(Boolean)
       .join(" · ");
+  }
+
+  /**
+   * 模型 chip 的收起 / 展开。名字长的模型（`Deepseek-V4.1-Flash` 这类）会把这一行整个顶开，
+   * 所以右边那颗 chip 可以折起来，只留「简称 · 上下文用量 · 速率」—— 点 chip 仍然一键开模型面板。
+   * 状态只记在 localStorage（`MODEL_FOLD_KEY`），重画 composer 之后由 `paintModelFold()` 补上。
+   */
+  private setModelChipFolded(folded: boolean): void {
+    this.modelChipFolded = folded;
+    localStorage.setItem(MODEL_FOLD_KEY, folded ? "1" : "0");
+    this.paintModelFold();
+  }
+
+  private paintModelFold(): void {
+    const chip = this.modelChip;
+    if (chip) chip.classList.toggle("folded", this.modelChipFolded);
+    const fold = this.modelFoldBtn;
+    if (!fold) return;
+    fold.setAttribute("aria-expanded", this.modelChipFolded ? "false" : "true");
+    fold.title = this.modelChipFolded ? tr("展开模型信息") : tr("收起模型信息");
+    fold.setAttribute("aria-label", fold.title);
   }
 
   /**
@@ -9061,6 +9093,12 @@ export class App {
     );
     pathBtn.onclick = () => this.openFilePicker();
     this.attachButton = pathBtn;
+    // 名字长的模型会把这一行顶开：chip 左边给一颗按钮，把整格折成「简称 · 用量 · 速率」。
+    this.modelChipFolded = localStorage.getItem(MODEL_FOLD_KEY) === "1";
+    const fold = el("button", "icon-btn model-fold");
+    fold.append(icon("chevron", { size: 13 }));
+    fold.onclick = () => this.setModelChipFolded(!this.modelChipFolded);
+    this.modelFoldBtn = fold;
     const chip = el("button", "model-chip");
     chip.onclick = () => this.modelSheet.open();
     // 模型 · 档位 · 上下文（条 + 数字）· 倍率 · 速率（只在流式时露）· 展开箭头：见 styles.css 的 .model-chip。
@@ -9083,7 +9121,7 @@ export class App {
     extBtn.onclick = () => this.extMgr.openExtManager();
     this.extMgr.extButton = extBtn;
     this.extMgr.paintExtButton();
-    tools.append(skillBtn, this.ctxSheet.contextButton(), extBtn, pathBtn, chip);
+    tools.append(skillBtn, this.ctxSheet.contextButton(), extBtn, pathBtn, fold, chip);
     if (s?.owned) {
       // The explanation lives in the tooltip so it no longer costs the composer a whole row.
       const fromWeb = s.origin === "web";
@@ -9096,6 +9134,7 @@ export class App {
     }
     hint.append(tools);
     this.fillModelChip();
+    this.paintModelFold();
     this.paintComposerChrome();
 
     const extAbove = el("div", "ext-widgets above");
