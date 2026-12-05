@@ -1,5 +1,5 @@
 /**
- * 顶栏 / 输入框下沿那 14 颗按钮的可见性（#281 / #288）。
+ * 顶栏 / 输入框下沿那 15 颗按钮的可见性（#281 / #288）。
  *
  * **唯一一份定义**：桥存的是偏好（`chrome`），页面只问这里「这一颗该不该画」，不在各个渲染点
  * 各拼一遍条件。三态用「键在不在」表达 —— 键缺失 = 默认行为（`DEFAULT_HIDDEN` 里默认不画，
@@ -8,13 +8,14 @@
  * 纯函数，单测在 `web/tests/chrome-unit.mjs`。桥端的白名单在 `bridge/src/extmgr.ts`。
  */
 
-/** 写进状态 / 协议里的稳定 id（不是文案）。顶栏 9 颗、下沿 5 颗。 */
+/** 写进状态 / 协议里的稳定 id（不是文案）。顶栏 10 颗、下沿 5 颗。 */
 export const CHROME_IDS = [
   "artifacts",
   "terminal",
   "files",
   "notes",
   "peer",
+  "learning",
   "scratch",
   "jira",
   "mail",
@@ -46,7 +47,7 @@ const SESSION_ONLY: readonly string[] = ["artifacts", "files"];
  * 文件管理器的 560px 规则（D138）只在显式 `true` 时还要「顶开样式表」这件事上继续存在，
  * 不再从宽度推默认。
  */
-const DEFAULT_HIDDEN: readonly ChromeId[] = ["files"];
+const DEFAULT_HIDDEN: readonly ChromeId[] = ["files", "learning"];
 
 /** 只在会话里才有内容的 id：没开会话时连显式打开也画不出来。列表只在这里写一次。 */
 export function isSessionOnly(id: ChromeId | string): boolean {

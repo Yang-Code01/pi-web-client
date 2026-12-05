@@ -1529,7 +1529,8 @@ body.col-resizing {
   justify-items: center;
   padding: 16px;
 }
-.sheet.peer-sheet {
+.sheet.peer-sheet,
+.sheet.learning-sheet {
   width: min(1000px, calc(var(--vw1) * 94));
   height: min(calc(var(--vh1) * 82), 780px);
   max-height: calc(var(--vh1) * 82);
@@ -1540,7 +1541,8 @@ body.col-resizing {
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
 }
-.peer-frame {
+.peer-frame,
+.learning-frame {
   width: 100%;
   height: 100%;
   border: 0;
@@ -1548,14 +1550,17 @@ body.col-resizing {
   background: var(--bg);
 }
 /* Mac 风格：内网通页面自己是透明的（peer-mac.css），让外层这块玻璃 sheet 透上来（D350）。 */
-html[data-ui="mac"] .peer-frame {
+html[data-ui="mac"] .peer-frame,
+html[data-ui="mac"] .learning-frame {
   background: transparent;
 }
 /* 最大化：铺满整个窗口（不是浏览器全屏）。 */
-.sheet-back.center.peer-max-on {
+.sheet-back.center.peer-max-on,
+.sheet-back.center.sheet-max-on {
   padding: 0;
 }
-.sheet.peer-sheet.max {
+.sheet.peer-sheet.max,
+.sheet.learning-sheet.max {
   width: 100%;
   height: 100%;
   max-height: 100%;
@@ -1563,7 +1568,8 @@ html[data-ui="mac"] .peer-frame {
   border: 0;
   box-shadow: none;
 }
-.peer-sheet .sheet-head {
+.peer-sheet .sheet-head,
+.learning-sheet .sheet-head {
   user-select: none;
 }
 .peer-head-acts {
@@ -1571,6 +1577,59 @@ html[data-ui="mac"] .peer-frame {
   align-items: center;
   gap: 4px;
   flex: none;
+}
+/* 学习台右上角那两颗：macOS 交通灯的颜色、圆点形状（红的关、绿的铺满）。
+   颜色只在 mac-base 里定义，这里只引用。 */
+.sheet-dots {
+  gap: 8px;
+  padding-inline: 6px;
+}
+.sheet-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  transition:
+    filter var(--dur-1) var(--mac-ease),
+    transform var(--dur-1) var(--mac-ease);
+}
+/* 点上那个小符号跟着底色走：深色字、只透一半 —— 圆的颜色本来就是给「先认形状」的，
+   字只是补一句「这是关 / 这是铺满」。最大化之后绿的变成「还原」，符号跟着换。 */
+.sheet-dot::after {
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+.sheet-dot-close::after {
+  content: "×";
+}
+.sheet-dot-max::after {
+  content: "+";
+}
+.sheet-dot-max[aria-pressed="true"]::after {
+  content: "−";
+}
+.sheet-dot:hover {
+  filter: brightness(0.86);
+}
+.sheet-dot:active {
+  filter: brightness(0.7);
+}
+.sheet-dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sheet-dot-close {
+  background: var(--mac-traffic-close);
+}
+.sheet-dot-max {
+  background: var(--mac-traffic-max);
 }
 .sheet.mgr-sheet {
   width: min(1100px, calc(var(--vw1) * 96));
@@ -1928,7 +1987,8 @@ html[data-ui="mac"] .peer-frame {
     max-height: 100%;
     border-radius: 0;
   }
-  .sheet.peer-sheet {
+  .sheet.peer-sheet,
+  .sheet.learning-sheet {
     width: 100%;
     height: 100%;
     max-height: 100%;
