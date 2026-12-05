@@ -100,10 +100,14 @@ test("地图：一条线一块，底稿在前、主干其次、链按长出顺�
   assert.equal(toc.find((page) => page.key === "m2").chains[0].id, blocks[2].key);
 });
 
-test("没有开题就没有底稿那一块；一页都没有时两处都是空的", () => {
+test("没有开题就没有底稿那一块；一页都没有时目录是空的、地图上留一块空板", () => {
   const empty = outlineOf({ hasOpening: false, qa: [], chains: [] });
   assert.deepEqual(empty.toc, []);
-  assert.deepEqual(empty.blocks, []);
+  // 什么都不显示的话，地图上就是一片空白 —— 用户会以为它坏了。
+  assert.deepEqual(
+    empty.blocks.map((block) => [block.key, block.kind, block.rows.length]),
+    [["main", "main", 0]],
+  );
   const onlyMain = outlineOf({ hasOpening: false, qa: [qa("m1", "main", "问", 1)], chains: [] });
   assert.deepEqual(
     onlyMain.blocks.map((block) => block.kind),

@@ -14,6 +14,7 @@ import type { LearningLocation } from "./api.ts";
 import { el } from "./dom.ts";
 import { NO_WORKSPACE, parseFrame } from "./frame.ts";
 import { TopicList } from "./list.ts";
+import { closeSaved } from "./saved.ts";
 import { mountChain as mountChainPage } from "./chain.ts";
 import { mountRetell as mountRetellPage, RETELL_PREFIX } from "./retell.ts";
 import { mountTopic as mountTopicPage } from "./topic.ts";
@@ -36,6 +37,8 @@ function isLocation(value: string): value is LearningLocation {
 
 function route(): void {
   if (!root) return;
+  // 资料阅读面板挂在 body 上（全屏遮罩），不跟着上一页的 dispose 走 —— 换页时先收掉它。
+  closeSaved();
   dispose?.();
   dispose = null;
   if (!ready) {
@@ -154,6 +157,7 @@ function mountList(hash: string): void {
     other && isLocation(other[1]) ? other[1] : null,
   );
   page.mount();
+  dispose = () => page.dispose();
 }
 
 window.addEventListener("hashchange", route);

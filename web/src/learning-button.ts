@@ -23,6 +23,8 @@ export interface LearningButtonHost {
   cwd(): string;
   /** 开主站那扇真的模型窗（学习页里的模型按钮用）。 */
   pickModel(pick: ModelPick): void;
+  /** 一条过会儿自己消失的提示（分块加载失败时得让用户知道点了没反应不是卡了）。 */
+  toast(text: string, bad?: boolean): void;
 }
 
 /**
@@ -59,9 +61,10 @@ export class LearningButton {
     btn.dataset.act = "learning";
     btn.onclick = () => {
       // 开窗的那一刻才把外壳拉进来；模型窗那一路由主站提供（学习页只是叫它）。
-      void import("./learning-sheet.ts").then((m) =>
-        m.openLearningSheet(this.host.sheetHost(), this.host.cwd(), (pick) => this.host.pickModel(pick)),
-      );
+      // 分块加载失败（发版后旧 chunk 404 / 离线 / 代理拦）以前是未处理的 rejection：按钮点了什么都不发生。
+      void import("./learning-sheet.ts")
+        .then((m) => m.openLearningSheet(this.host.sheetHost(), this.host.cwd(), (pick) => this.host.pickModel(pick)))
+        .catch(() => this.host.toast(tr("Learning 没加载出来（可能刚发新版本）：刷新一下再试"), true));
     };
     this.btn = btn;
     return btn;

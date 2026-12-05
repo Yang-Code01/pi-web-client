@@ -68,7 +68,7 @@ export class LearningMap {
     head.type = "button";
     head.append(el("span", "tp-map-title", titleOf(block)));
     // 头上那颗也点得动：一块的第一行就是它的入口（底稿那一块没有行，只能点它）。
-    head.onclick = () => this.jump(block.rows[0]?.key ?? block.key, block.kind === "opening" ? "opening" : block.kind);
+    head.onclick = () => this.jump(block.rows[0]?.key ?? block.key, block.kind);
     box.append(head);
     if (!block.rows.length) {
       box.append(el("p", "tp-map-empty", block.kind === "opening" ? tr("这一段就是底稿") : tr("这一条还没有问答")));
@@ -80,7 +80,7 @@ export class LearningMap {
       hit.type = "button";
       hit.dataset.key = row.key;
       hit.append(el("span", "tp-map-q", row.q || tr("（没有写问题）")));
-      hit.onclick = () => this.jump(row.key, block.kind === "opening" ? "opening" : block.kind);
+      hit.onclick = () => this.jump(row.key, block.kind);
       rows.append(hit);
     }
     box.append(rows);

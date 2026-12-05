@@ -76,6 +76,8 @@ export function outlineOf(input: { qa: QaRow[]; chains?: ChainRow[]; hasOpening:
   assignDepth(nodes, toc, orphans);
   const blocks = buildBlocks(mainRows, toc, orphans);
   if (input.hasOpening) blocks.unshift({ key: "opening", kind: "opening", title: "", depth: 0, rows: [] });
+  // 一页都没有（没开题、没主干、没链）就摆一块空板：地图上那一片空白只会让人以为坏了。
+  if (!blocks.length) blocks.push({ key: "main", kind: "main", title: "", depth: 0, rows: [] });
   return { toc, blocks, orphans };
 }
 
@@ -144,10 +146,8 @@ function assignDepth(nodes: Map<string, ChainNode>, toc: TocPage[], orphans: Cha
     for (const child of node.children) place(child, depth + 1);
   };
   for (const page of toc) for (const node of page.chains) place(node, 1);
-  for (const node of orphans) {
-    node.children.length = 0; // 找不到出处的链不再往下展开：它的子链可能是环的一部分
-    place(node, 1);
-  }
+  // 孤儿链照常往下展开：place() 的 placed 集合挡得住环；清空 children 反而会把子链从目录和地图上揩掉。
+  for (const node of orphans) place(node, 1);
   for (const node of nodes.values()) if (!placed.has(node.id)) place(node, 1);
 }
 

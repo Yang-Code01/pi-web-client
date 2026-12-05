@@ -72,6 +72,20 @@ export class TopicList {
   private pop!: HTMLElement;
   private trashBtn!: HTMLButtonElement;
 
+  /** 点面板外面收起「存储位置」那一栏（挂/摘都认这一个函数）。 */
+  private readonly onOutside = (ev: PointerEvent): void => {
+    if (!this.settingsOpen) return;
+    const target = ev.target as Node | null;
+    if (target && (this.pop.contains(target) || this.locBtn.contains(target))) return;
+    this.settingsOpen = false;
+    this.paint();
+  };
+
+  /** 换页（hash 变了）时由 main.ts 调：撤掉挂在 document 上的监听。 */
+  dispose(): void {
+    document.removeEventListener("pointerdown", this.onOutside);
+  }
+
   constructor(root: HTMLElement, host: ListHost, viewing: LearningLocation | null = null) {
     this.root = root;
     this.host = host;
@@ -113,13 +127,8 @@ export class TopicList {
     this.pop.append(el("p", "ln-pop-note", tr("切换不搬数据：原来那份还在原地，列表上会告诉你它在哪里。")));
 
     // 点外面收起：与主站的下拉同一个手感（主站那套挂在自己的 document 上，这个页面是另一个文档）。
-    document.addEventListener("pointerdown", (ev) => {
-      if (!this.settingsOpen) return;
-      const target = ev.target as Node | null;
-      if (target && (this.pop.contains(target) || this.locBtn.contains(target))) return;
-      this.settingsOpen = false;
-      this.paint();
-    });
+    // 用字段存住：每次换页都会 new 一个 TopicList，匿名监听摘不掉，旧实例与它的 DOM 就永远活着。
+    document.addEventListener("pointerdown", this.onOutside);
 
     const form = el("form", "ln-ask");
     this.input = el("input", "ln-input");

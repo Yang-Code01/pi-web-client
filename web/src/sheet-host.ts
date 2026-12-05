@@ -27,7 +27,6 @@ export type SheetKind =
   | "ext"
   | "skillstore"
   | "peer"
-  | "learning"
   | "intro"
   | "theme-intro"
   | "bg"

@@ -411,9 +411,10 @@ test("浮层一律挂进 #app：笔记的两个浮层不再往 body 上塞", () 
  * 新的深色主题时漏改不会有任何报错 —— 所以这里拿 theme.ts 的表对着核。浅色 id 不许出现：
  * 浅色就是 CSS 的默认，写了等于把「不设」变成「设成浅色」，将来默认变了会跟着错。
  */
-test("两个页面在 head 里预挂深色主题（D472）：id 表与 theme.ts 同步", () => {
+test("每张入口页都在 head 里预挂深色主题（D472）：id 表与 theme.ts 同步", () => {
   const dark = THEME_IDS.filter((id) => !themeInfo(id).light).sort();
-  for (const rel of ["web/peer.html", "web/index.html"]) {
+  // 加新入口页（web/*.html）就加进这份名单：手抄的预挂脚本漏改时只有这里会红。
+  for (const rel of ["web/peer.html", "web/index.html", "web/learning.html"]) {
     const html = fs.readFileSync(path.join(REPO, rel), "utf8");
     const at = html.search(/<script>[^<]*pi\.prefs/);
     assert.ok(at > 0, `${rel} 里没有读 pi.prefs 的预挂脚本 —— 深色主题打开时又会先闪一帧白`);

@@ -183,6 +183,8 @@ class RetellPage {
             void this.load();
           },
           onFailure: (message) => {
+            // 失败了就把刚打的那段放回去：桥没起来 / 409 这类失败不该让人重讲一遍。
+            if (!this.input.value.trim()) this.input.value = recap;
             this.note.textContent = message;
             this.note.hidden = false;
           },
