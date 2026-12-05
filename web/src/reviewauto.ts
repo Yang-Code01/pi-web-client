@@ -789,7 +789,7 @@ export class AutoSettingsSheet {
     stepper.append(minus, value, plus, el("span", "unit", tr("轮")));
     limits.append(stepper);
     const fuse = el("div", "rv-auto-check");
-    fuse.append(el("span", "bx", "✓"), el("span", "", tr("同一批意见连续两轮还在就停")));
+    fuse.append(el("span", "bx", "✓"), el("span", "", tr("到了轮数上限才停")));
     limits.append(fuse);
 
     const merge = el("div", "rv-auto-fld");
@@ -850,7 +850,7 @@ export class AutoSettingsSheet {
       el(
         "div",
         "rv-auto-tail",
-        tr("一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，撞线或同一件事反复被提就停下来等你。", {
+        tr("一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，到了轮数上限才停下来等你。", {
           p1: String(this.values.maxRounds),
         }),
       ),
