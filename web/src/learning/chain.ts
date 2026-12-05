@@ -28,6 +28,8 @@ export interface ChainPageHost {
   openChain(chainId: string): void;
   /** 去某条问答的复述页（回答右上角那颗「复述」，#871）。 */
   onRetell(qaId: string): void;
+  /** 从复述页「看原回答」跳过来时，要闪一下的那条问答。 */
+  flash?: string;
 }
 
 class ChainPage {
@@ -39,6 +41,8 @@ class ChainPage {
   private readonly body: ThreadBody;
   /** 这一份详情：底稿与资料路径要跟着卡片里的提问一起带上。 */
   private detail: TopicDetail | null = null;
+  /** 那一闪只做一次：重取一页之后不该再闪。 */
+  private flashed = false;
   private chain: ChainRow | null = null;
   /** 卡片里问用什么模型（跟学习页同一个真相：桥上的 `settings.json`）。 */
   private pick: LearningModelRef | null = null;
@@ -222,10 +226,25 @@ class ChainPage {
       this.quote.textContent = this.chain.anchor ? `“${this.chain.anchor.text}”` : "";
       this.quote.hidden = !this.chain.anchor;
       this.body.paint(this.detail);
+      this.flashOnce();
     } catch (err) {
       if (this.closed) return;
       this.missing((err as Error).message);
     }
+  }
+
+  /** 「看原回答」跳过来：把这一条闪一下，人就知道落到了哪儿。 */
+  private flashOnce(): void {
+    const at = this.host.flash;
+    if (!at || this.flashed) return;
+    this.flashed = true;
+    const rows = (this.detail?.qa ?? []).filter((row) => row.thread === this.host.chainId);
+    const index = rows.findIndex((row) => row.id === at);
+    if (index < 0) return;
+    const turn = this.body.node.querySelectorAll<HTMLElement>(".lp-turn")[index];
+    if (!turn) return;
+    turn.classList.add("flash");
+    window.setTimeout(() => turn.classList.remove("flash"), 900);
   }
 
   /** 这条链已经不在了（被删掉、或者链接是手写的）：说清楚，并给一条回去的路。 */

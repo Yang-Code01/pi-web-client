@@ -37,8 +37,8 @@ export interface RetellPageHost {
   qaId: string;
   /** 回学习页（不闪）。 */
   back(): void;
-  /** 「看原回答」：回学习页并闪一下那一条。 */
-  openTopic(qaId: string): void;
+  /** 「看原回答」：回那条回答所在的页并闪一下；在链里的回链页。 */
+  openTopic(qaId: string, thread?: string): void;
   openChain(chainId: string): void;
 }
 
@@ -92,7 +92,7 @@ class RetellPage {
     const acts = el("div", "ln-head-acts");
     const see = button(tr("看原回答"), "ln-btn");
     see.title = tr("回到那条回答（会闪一下）");
-    see.onclick = () => this.host.openTopic(this.host.qaId);
+    see.onclick = () => this.host.openTopic(this.host.qaId, this.source?.thread);
     acts.append(see);
     head.append(acts);
 

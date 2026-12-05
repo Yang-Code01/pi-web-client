@@ -597,6 +597,9 @@ class TopicPage {
     const view = new AnswerView();
     turn.body.append(view.root);
     this.list.append(turn.node);
+    // 刚发出去的这一句必须当场露出来：`scrollToEnd()` 只在本来就贴着底时才滚，
+    // 人还在上面读的时候发一句，答完之前他会以为没发出去。
+    this.list.scrollTop = this.list.scrollHeight;
     // 起步问题只属于「还没有问答」的那一刻：第一句问出去，它们就该收起来了。
     if (this.starters.length) {
       this.starters = [];

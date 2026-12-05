@@ -82,10 +82,13 @@ function mountRetell(hash: string): boolean {
     back: () => {
       location.hash = `#/t/${encodeURIComponent(slug)}`;
     },
-    // 「看原回答」：回学习页，闪一下那一条（`flashQa` 由那边的 `paint` 消费一次）。
-    openTopic: (at) => {
+    // 「看原回答」：回那条回答所在的页，闪一下那一条（`flashQa` 由那边的 `paint` 消费一次）。
+    openTopic: (at, thread) => {
       flashQa = at;
-      location.hash = `#/t/${encodeURIComponent(slug)}`;
+      const inChain = thread && thread !== "main" && thread !== "opening";
+      location.hash = inChain
+        ? `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(thread)}`
+        : `#/t/${encodeURIComponent(slug)}`;
     },
     openChain: (chainId) => {
       location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(chainId)}`;
@@ -99,6 +102,9 @@ function mountChain(hash: string): boolean {
   const matched = /^#\/t\/([^/]+)\/c\/([^/]+)$/.exec(hash);
   if (!matched || !root) return false;
   const slug = decodeURIComponent(matched[1]);
+  // 从复述页「看原回答」跳过来时带的一次性闪烁。
+  const flash = flashQa;
+  flashQa = "";
   dispose = mountChainPage(root, {
     ws: () => ws,
     slug,
@@ -113,6 +119,7 @@ function mountChain(hash: string): boolean {
     onRetell: (qaId) => {
       location.hash = `#/t/${encodeURIComponent(slug)}/r/${encodeURIComponent(qaId)}`;
     },
+    ...(flash ? { flash } : {}),
   });
   return true;
 }
