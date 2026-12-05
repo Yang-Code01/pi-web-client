@@ -1769,6 +1769,11 @@ export const en: Dict = {
   "思维模型": "Mental models",
   "从思维模型里取消这一张": "Remove this figure from the mental models",
   "{title} · {p1}": "{title} · {p1}",
+  // ---- Learning 保存資料（#873）
+  "已存到资料：{path}": "Saved to files: {path}",
+  "点开看看存了什么": "Open it to see what was saved",
+  "读不出来：{why}": "Could not read it: {why}",
+  "（这份资料是空的）": "(This file is empty)",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
   "这个块不是一张 SVG": "That block is not an SVG",
   这张图是空的: "That image is empty",

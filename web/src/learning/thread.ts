@@ -20,6 +20,7 @@ import type { LearningModelRef } from "./frame.ts";
 import { markSpans, toneClass } from "./marks.ts";
 import { PickChip, type Pick, type PickWhere } from "./pick.ts";
 import { openMarkMenu } from "./popover.ts";
+import { openSaved } from "./saved.ts";
 
 export interface ThreadHost {
   ws: () => string;
@@ -81,12 +82,13 @@ export class ThreadBody {
     // 问题也能标黄：`data-q` 与回答的 `data-qa` 是同一套口径（选区落在谁上面就标谁）。
     asked.dataset.q = row.id;
     turn.append(asked);
-    const root = paintAnswer(
-      String(row.text ?? ""),
-      this.host.decorate
+    const root = paintAnswer(String(row.text ?? ""), {
+      ...(this.host.decorate
         ? { decorate: (index, block, node) => this.host.decorate?.(row.id, index, block, node) }
-        : {},
-    );
+        : {}),
+      // 「已存到资料」：点开就地看（#873）。路径校验在桥那边，这里只管把面板叫出来。
+      onSaved: (path) => openSaved({ ws: this.host.ws, slug: this.host.slug }, path),
+    });
     root.dataset.qa = row.id;
     turn.append(root);
     // 「复述」挂在回答右上角（悬停才现）：觉得自己懂了的时候才需要它。

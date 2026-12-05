@@ -227,6 +227,11 @@ export function deleteTopic(input: { ws: string; slug: string }): Promise<{ name
   });
 }
 
+/** 读 AI 存下的资料（#873）：只能是 `files/…` 下的相对路径。 */
+export function readFile(input: { ws: string; slug: string; path: string }): Promise<{ path: string; text: string }> {
+  return call(`/files${q({ ws: input.ws, slug: input.slug, path: input.path })}`);
+}
+
 export function listDeleted(input: { ws: string }): Promise<{ items: DeletedRow[] }> {
   return call(`/deleted${q({ ws: input.ws })}`);
 }

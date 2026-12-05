@@ -16,6 +16,8 @@ import { scanStream, type Block } from "./stream.ts";
 /** 画完一块之后再给它补点什么（复述页给每张图挂一颗书签，见 #871）。 */
 export interface AnswerOpts {
   decorate?: (index: number, block: Block, node: HTMLElement) => void;
+  /** 「已存到资料」被点了（#873）。 */
+  onSaved?: (path: string) => void;
 }
 
 export class AnswerView {
@@ -59,7 +61,7 @@ export class AnswerView {
    */
   private paintBlock(block: Block): HTMLElement | null {
     try {
-      return renderBlock(block, `d${(this.seq += 1)}`);
+      return renderBlock(block, `d${(this.seq += 1)}`, { onSaved: this.opts.onSaved });
     } catch {
       return el("p", "lp-note", tr("这张图没画出来"));
     }

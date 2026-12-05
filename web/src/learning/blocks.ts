@@ -115,6 +115,8 @@ export const MAX_STEPS = 20;
 export interface RenderOpts {
   /** 这一分块还没写完（末尾那半截）：画不出来就静默返回 null。 */
   live?: boolean;
+  /** 「已存到资料」被点了（#873）：路径原样交出去，页面去读它。 */
+  onSaved?: (path: string) => void;
   /** 这一块在整条回答里的序号：每张图的 id 命名空间靠它，两张图同 id 才不会串。 */
   index?: number;
 }
@@ -347,7 +349,17 @@ export function renderBlock(block: Block, ns: string, opts: RenderOpts = {}): HT
     case "saved": {
       const where = str(block.path).trim();
       const note = str(block.note).trim();
-      const line = el("p", "lp-saved", tr("存下了：{path}", { path: where || tr("（没写路径）") }));
+      const line = el("p", "lp-saved");
+      // 点得开才是「已存到资料」：只写一行字的话，用户只能去文件管理器里翻。
+      if (where && opts.onSaved) {
+        const hit = el("button", "lp-saved-hit", tr("已存到资料：{path}", { path: where }));
+        hit.type = "button";
+        hit.title = tr("点开看看存了什么");
+        hit.onclick = () => opts.onSaved?.(where);
+        line.append(hit);
+      } else {
+        line.append(el("span", "lp-saved-text", tr("存下了：{path}", { path: where || tr("（没写路径）") })));
+      }
       if (note) line.append(el("span", "lp-saved-note", ` · ${note}`));
       return line;
     }

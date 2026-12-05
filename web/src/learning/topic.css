@@ -1100,3 +1100,75 @@
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* ---------------------------------------------------------------- 已存到资料（#873） */
+
+.lp-saved-hit {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.lp-saved-text {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+/* 阅读面板：铺满这一页，中间一页纸；只渲染纯文本（资料是模型写的）。 */
+.lp-saved-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+.lp-saved-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(720px, 100%);
+  max-height: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+}
+
+.lp-saved-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.lp-saved-path {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-saved-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
