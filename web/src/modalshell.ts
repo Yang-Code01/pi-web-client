@@ -12,7 +12,7 @@
  * （`markSurface` + `mountOverlay`）。`.st-console` 那种自己管缩放的外壳不会走这扇窗。
  */
 import { attachWindowGeom, type DialogId } from "./dialoggeom.ts";
-import { markSurface, mountOverlay } from "./modal.ts";
+import { markSurface, mountOverlay, alertOnTop } from "./modal.ts";
 
 export interface ModalShellOpts {
   /** 遮罩上的附加类（`.argdialog` / `.thinkdialog`）：探针按它认是哪一扇窗。 */
@@ -83,6 +83,8 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
   };
 
   const onKey = (ev: KeyboardEvent) => {
+    // 上面还压着一颗 alert 小框（`.choose-back`）：Tab / Esc 都归它，别把下面的窗关掉（Dxxx）。
+    if (alertOnTop()) return;
     if (ev.key === "Tab") {
       // 只留**当下真能按**的：摘掉的不算，`hidden` 的也不算 —— 窄屏那只抓手是 hidden 的，
       // 把焦点手动 `.focus()` 到一个看不见的控件上，键盘用户会觉得焦点停住了（复审第 3 条）。

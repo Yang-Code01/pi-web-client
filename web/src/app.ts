@@ -3,6 +3,7 @@ import "./settings-console.css";
 import { api, githubApi } from "./api.ts";
 import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
+import { askChoice } from "./confirm.ts";
 import { BUILD_ID } from "./build.ts";
 import { documentTitle } from "./window-title.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
@@ -8711,26 +8712,7 @@ export class App {
     title: string,
     buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[],
   ): Promise<string> {
-    return new Promise((resolve) => {
-      const back = el("div", "choose-back");
-      const box = el("div", "choose");
-      box.append(el("div", "choose-title", title));
-      const row = el("div", "choose-row");
-      const done = (id: string): void => {
-        retireOverlay(back);
-        resolve(id);
-      };
-      for (const b of buttons) {
-        const btn = el("button", `btn${b.primary ? " primary" : ""}${b.danger ? " danger" : ""}`, b.label);
-        btn.onclick = () => done(b.id);
-        row.append(btn);
-      }
-      pushEscLayer({ el: back, onEsc: () => done("cancel") });
-      box.append(row);
-      back.append(box);
-      // dialog-geom: 不装抓手 —— alert 形的「选一个」小框，几行字
-      this.overlay(back, "window", { enter: "alert" });
-    });
+    return askChoice(title, buttons);
   }
 
   private openFromList(id: string): void {

@@ -36,8 +36,9 @@ export const en: Dict = {
   "没停成：{msg}": "Could not stop: {msg}",
   "{n} 个会话正在跑。换代只换桥本身，它们不会被切断，页面会自己接上。":
     "{n} session(s) running. The deploy swaps the bridge itself; they are not cut off and the page reconnects on its own.",
-  "将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。继续？":
-    "Your uncommitted changes in the main checkout will be stashed and restored after the build, so this build will not include them. Continue?",
+  "先暂存主检出的改动，再热部署？": "Stash the main checkout's changes, then hot-deploy?",
+  "主检出有未提交的改动。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。":
+    "The main checkout has uncommitted changes. The deploy stashes them first and restores them after the build — this build will not include them.",
   "输入口令。第一次启动时，bridge 会在终端里打印一个。":
     "Enter the passphrase. On first start the bridge prints it in its terminal.",
   口令: "Passphrase",
@@ -3521,8 +3522,8 @@ export const en: Dict = {
   "正在部署：桥会被换掉，这页稍后自己刷新。":
     "Deploying: the bridge gets swapped; this page reloads on its own afterwards.",
   热部署: "Hot deploy",
-  "将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。部署会切断正在跑的会话，继续？":
-    "This will stash the main checkout's uncommitted changes and restore them after the build; this build will not include them. Deploying cuts running sessions. Continue?",
+  "主检出有未提交的改动。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。部署会切断正在跑的会话。":
+    "The main checkout has uncommitted changes. The deploy stashes them first and restores them after the build — this build will not include them. Deploying cuts running sessions.",
   "用时 {s}s": "{s}s elapsed",
   "看 git 怎么说": "See what git says",
   看日志: "See the log",
