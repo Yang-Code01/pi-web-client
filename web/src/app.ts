@@ -28,6 +28,7 @@ import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
 import { highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
+import { overlayTakesFiles } from "./overlay-files.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
@@ -2466,12 +2467,7 @@ export class App {
     });
     window.addEventListener("drop", (ev) => {
       if (!ev.dataTransfer?.files.length || document.querySelector(".modal")) return;
-      // 随手问开着：拖进来的图归它（它只收图片，别的会在它那行说明）。
-      if (this.scratch.isOpen) {
-        ev.preventDefault();
-        void this.scratch.attachFiles(Array.from(ev.dataTransfer.files));
-        return;
-      }
+      if (overlayTakesFiles(ev, ev.target as HTMLElement | null, this.scratch, this.notesSheet)) return;
       if (!this.currentId) return;
       ev.preventDefault();
       const { images, others } = splitImages(Array.from(ev.dataTransfer.files));
@@ -11871,11 +11867,8 @@ export class App {
   private onPaste(ev: ClipboardEvent): void {
     if (document.querySelector(".modal")) return;
     const target = ev.target as HTMLElement | null;
-    // 随手问开着：眼前只有它一个输入框，粘贴就该落到它身上（框里的粘贴由它自己的 handler 收，这里不重收）。
-    if (this.scratch.isOpen) {
-      if (!target?.closest(".scratch-sheet")) this.scratch.paste(ev);
-      return;
-    }
+    // 弹层（随手问 / 记录面板）开着：粘进来的文件归它，不落进背后主会话的待发图片。
+    if (overlayTakesFiles(ev, target, this.scratch, this.notesSheet)) return;
     if (!this.currentId) return;
     const targetTag = target?.tagName ?? "";
     const editable = targetTag === "INPUT" || targetTag === "TEXTAREA" || Boolean(target?.isContentEditable);
