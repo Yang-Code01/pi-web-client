@@ -3,6 +3,7 @@ import "./settings-console.css";
 import { api, githubApi } from "./api.ts";
 import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
+import { askChoice } from "./confirm.ts";
 import { BUILD_ID } from "./build.ts";
 import { documentTitle } from "./window-title.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
@@ -28,6 +29,7 @@ import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
 import { highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
+import { openImageLightbox } from "./lightbox.ts";
 import { overlayTakesFiles } from "./overlay-files.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
 import { shouldFoldPaste } from "./paste.ts";
@@ -2461,9 +2463,8 @@ export class App {
     this.shortcuts.installShortcuts();
     // 粘贴截图：桌面端 Ctrl+V / ⌘V 无论焦点在输入框还是页面上都落到待发图片里。
     window.addEventListener("paste", (ev) => this.onPaste(ev));
-    // 拖文件放行：会话、随手问、记录面板任一开着（记录面板不要求有会话）。用 `!== null` 而非 `||`：`??` 遇空串不同。
     window.addEventListener("dragover", (ev) => {
-      const take = this.currentId !== null || this.scratch.isOpen || this.notesSheet !== null;
+      const take = [this.currentId, this.scratch.isOpen, this.notesSheet].some(Boolean); // 等价于 #901 带进来的 `||` 链
       if (take && ev.dataTransfer?.types.includes("Files")) ev.preventDefault();
     });
     window.addEventListener("drop", (ev) => {
@@ -6791,26 +6792,7 @@ export class App {
    * 的槽位，所以从待发图片弹层里点开时，下面那层还在，关掉大图接着删图。
    */
   private openImage(src: string, alt = ""): void {
-    if (!src) return;
-    const back = el("div", "image-view");
-    const img = el("img", "image-view-img") as HTMLImageElement;
-    img.src = src;
-    img.alt = alt || tr("图片");
-    const close = el("button", "image-view-x", "×") as HTMLButtonElement;
-    close.type = "button";
-    close.title = tr("关闭");
-    close.setAttribute("aria-label", tr("关闭"));
-    const popEsc = pushEscLayer({ onEsc: () => shut() });
-    const shut = (): void => {
-      popEsc();
-      retireOverlay(back);
-    };
-    close.onclick = shut;
-    back.append(img, close);
-    // 灯箱是「点遮罩不关」的唯一例外（D437）：看图点黑底退出最自然，误触也不丢东西。
-    // dialog-geom: 不装抓手 —— 图片灯箱：图是等比缩放（`max-height: 86vh`），拉窗只是多黑边
-    this.overlay(back, "window", { dim: "dark", dismiss: shut });
-    close.focus();
+    openImageLightbox(src, alt);
   }
 
   private async openPreview(
@@ -8724,31 +8706,14 @@ export class App {
     };
   }
 
-  /** 两三个选项的小弹窗，返回选中的 id（背景点击 / Esc 算 cancel）。 */
+  /**
+   * 两三个选项的小弹窗，返回选中的 id（Esc 算 cancel；点遮罩只轻弹、不关 —— D437）。
+   */
   private choose(
     title: string,
     buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[],
   ): Promise<string> {
-    return new Promise((resolve) => {
-      const back = el("div", "choose-back");
-      const box = el("div", "choose");
-      box.append(el("div", "choose-title", title));
-      const row = el("div", "choose-row");
-      const done = (id: string): void => {
-        retireOverlay(back);
-        resolve(id);
-      };
-      for (const b of buttons) {
-        const btn = el("button", `btn${b.primary ? " primary" : ""}${b.danger ? " danger" : ""}`, b.label);
-        btn.onclick = () => done(b.id);
-        row.append(btn);
-      }
-      pushEscLayer({ el: back, onEsc: () => done("cancel") });
-      box.append(row);
-      back.append(box);
-      // dialog-geom: 不装抓手 —— alert 形的「选一个」小框，几行字
-      this.overlay(back, "window", { enter: "alert" });
-    });
+    return askChoice(title, buttons);
   }
 
   private openFromList(id: string): void {

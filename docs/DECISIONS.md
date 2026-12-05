@@ -10614,7 +10614,23 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`probes/notes-paste-focus.mjs`（隔离桥 + fake-pi + 真 Chromium）五段：失焦后粘 → 记录 +1 / 主会话徽标不出现；正文有焦点粘 → 只收一张（不重复）；拖到面板空白处 → 归记录；拖到 `＋图` → 只收一张；没有会话时拖进面板 → 照样 +1（dragover 必须放行，否则浏览器不派发 drop）。
 
-## D532 自动评审核对推送的超时必须计入重试预算：8s × 3，预算跟着算，超时说成人话（#901）
+## D532 原生 `confirm()` 换成项目自己的小框：Esc / Tab / Enter 归最上层那颗小框，用 `window` 捕获占住（用户 2026-12-05「热部署暂存提示 dialog 和本项目 dialog 不统一，现在是原生的」）
+
+**问题**：设置 → 工具 → 热部署，主检出有未提交的改动时那颗「暂存后热部署」弹的是浏览器原生 `confirm()` —— 白底、直角、系统字体，和项目里 `.choose` 那套（毛玻璃遮罩 + 实心 `--panel` + 12px + 窗口阴影）两样。项目里小框本来只有 `App.choose()` 一处就地拼 DOM，`file-editor` 还带着一份「保存 / 放弃 / 取消」。
+
+**决定**：
+
+- 抽出 `web/src/confirm.ts`：`askChoice(title, buttons, body?)` 与 `askConfirm({ title, body, ok, cancel, danger })`。`App.choose()` 只转调 `askChoice`（`FileEditorHost` 的注入口保留）；热部署改 `await askConfirm(...)`，取消 `return`。版式沿用 `.choose`，新增 `.choose-note`（说明段，13px / `var(--dim)`）。
+- **键盘归口搬到了 `window` 捕获阶段**：小框开着时 Esc / Tab / Enter 在这里接住并 `stopPropagation()`。Esc 交 `escapeTopLayer()`（保留 `pushEscLayer` 登记，内网通 iframe 转发过来的 Esc 也走同一张栈），Enter = 主按钮（焦点在框内按钮上时让按钮自己响应），Tab 只在框内的按钮之间循环。
+- `modal.ts` 新增 `alertOnTop()`（认 `[data-mac-surface="window"][data-mac-enter="alert"]` 材质标记，同 `overlaysOpen()` 的判据）；`modalshell.ts` 的 Tab / Esc 捕获监听先问一句它。
+
+**为什么**：原生 `confirm()` 阻塞 JS，底下的浮层根本没机会抢 Esc；换成自家小框后，`hotdeploy.ts`（document 捕获）与 `modalshell.ts`（window 捕获）会先吃到 Esc 并 `stopPropagation()` + 关掉自己 —— 实测按一下 Esc 连热部署面板一起消失（`.sys-back` 跟着没了）。`window` 捕获早于 document 捕获，小框只要占住这一档就压得住面板；同样在 window 上的只有模态壳，给它一句 `alertOnTop()` 让路即可，不必给十来处 document 捕获监听着逐个打补丁。Tab 环是 `aria-modal` 的诚实性：不循环就说明背景是可交互的，读屏用户被坑。
+
+**代价 / 可改**：①背景没有 `inert`（D232 那套）：只有一个焦点循环，鼠标仍可点背后；小框只活几秒，没做。②`window` 捕获意味着小框开着时任何额外交互键都不穿透 —— 这是模态的应有语义，但以后若有面板把快捷键挂在 window 捕获上，要记得它在小框下面。③`.choose-note` 只这一档，字号可改。④文字里带上了 `{files}`（前三个脏文件），与原生框的信息量对齐；后两个键是一整句，en / ja 各一条。
+
+**验证**：真 Chromium（Vite dev + `api.hotdeploy` 桩快照，两处 `probes/` 都没覆盖这条路径）：外观量数（12px / 窗口阴影 / 标题 14 / 说明 13 / 默认焦点主按钮）；单框 Esc→false、Enter→true、点取消→false、无主按钮时 Enter 落第一颗；热部署面板上压一颗：Esc 只关小框、面板还在、第二下才关面板（z 86 > 80，`elementFromPoint` 命中框内）；模态壳上压一颗：Tab 停在框内、Esc 只关小框、壳还在。`npm --prefix web run typecheck`（含 i18n 键校验与 ui-style / 图层 / 几何守卫）、eslint、prettier 全绿。
+
+## D533 自动评审核对推送的超时必须计入重试预算：8s × 3，预算跟着算，超时说成人话（#901）
 
 **问题**：PR #901 第 1 轮在 `completeFix` 收口时暂停成 `push-unreadable`：「读不到远端 fix/notes-paste-target（Command failed: git ls-remote --heads origin fix/notes-paste-target）：核对不了这一轮的提交推没推，本地是 4a551de」。可旁边会话的回执写着「提交 4a551de6 并已推送（直连被重置，走本机 7890 代理推成功）」，远端那一刻也确实已经是 `4a551de`。三个事实叠在一起看：
 

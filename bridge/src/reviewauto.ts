@@ -320,7 +320,7 @@ export interface AutoHost {
    *
    * `remote` 是仓库约定里的远端（`conv.remote`），空 = `origin`；`timeoutMs` 是这一次调用的
    * 上限，由 `AutoRunner.pushAttemptTimeoutMs` 给 —— 它与重试是一对，写死在调用方会让
-   * 「重试三次」在超时那一路悄悄变成「只试一次」（D532）。
+   * 「重试三次」在超时那一路悄悄变成「只试一次」（D533）。
    */
   remoteHead(cwd: string, branch: string, remote?: string, timeoutMs?: number): Promise<{ sha: string; error: string }>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
@@ -1927,7 +1927,7 @@ export class AutoRunner {
         // 总时长的预算：单次 ls-remote 自己也会耗时间（见 `pushRetryBudgetMs`），不能只看间隔。
         const wait = this.pushRetryMs[attempt - 1];
         // 按「再给一次**完整**尝试」算预算，不能只算等待：上一次若是超时收场，它已经吃掉了
-        // `pushAttemptTimeoutMs`，只看等待的话这里会立刻 break，重试等于没配（D532）。
+        // `pushAttemptTimeoutMs`，只看等待的话这里会立刻 break，重试等于没配（D533）。
         if (Date.now() - started + wait + this.pushAttemptTimeoutMs > this.pushRetryBudgetMs) break;
         await new Promise((r) => setTimeout(r, wait));
       }

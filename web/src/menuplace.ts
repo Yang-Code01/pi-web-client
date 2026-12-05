@@ -14,6 +14,8 @@ export interface AnchorRect {
   left: number;
   top: number;
   bottom: number;
+  /** `align: "end"` 时用它把菜单右边贴到锚点右边（`getBoundingClientRect()` 的 `right`）。 */
+  right?: number;
 }
 
 export interface BoxSize {
@@ -35,6 +37,17 @@ export interface MenuOpts {
   gap?: number;
   /** `false` = 不封顶、不写 `max-height`：浮层自己有限高和体内滚动（`.ws-pop` 的 70vh）。 */
   cap?: boolean;
+  /**
+   * 菜单贴锚点的哪条边：`start`（默认，左对齐）/ `end`（右对齐，需要 `anchor.right`）。
+   * 记录面板底部那排按钮靠右，「交给 agent」的菜单从它右边往里长才不会盖住左边的「内网通连动」。
+   */
+  align?: "start" | "end";
+  /**
+   * 锚点与窗口的坐标是不是「视觉 px」而菜单挂在带 `zoom` 的 `#app` 里（布局 px）。
+   * 传 `appZoom()`（外观「字号」）就对了：`getBoundingClientRect()` 已经乘过缩放，
+   * 写进 `style.left/top` 之前要除回来，否则 150% 下菜单位置差一半（D123 / D441）。
+   */
+  scale?: number;
 }
 
 /** 菜单与锚点之间留的缝。 */
@@ -58,8 +71,9 @@ export function placeMenu(anchor: AnchorRect, size: BoxSize, viewport: BoxSize, 
   // 自带限高的浮层按真实高度摆；其余按封顶后的高度摆，否则「翻到上方」会与锚点之间空出一段。
   const h = opts.cap === false ? size.h : Math.min(size.h, maxHeight);
   const top = flipped ? anchor.top - gap - h : anchor.bottom + gap;
+  const wantLeft = opts.align === "end" && anchor.right != null ? anchor.right - size.w : anchor.left;
   return {
-    left: Math.round(clamp(anchor.left, MENU_EDGE, viewport.w - size.w - MENU_EDGE)),
+    left: Math.round(clamp(wantLeft, MENU_EDGE, viewport.w - size.w - MENU_EDGE)),
     top: Math.round(clamp(top, MENU_EDGE, viewport.h - h - MENU_EDGE)),
     maxHeight,
     flipped,
@@ -73,15 +87,27 @@ export function placeMenu(anchor: AnchorRect, size: BoxSize, viewport: BoxSize, 
  * `cap: false` 给自带高度上限的浮层（`.ws-pop` 有 70vh + 体内滚动）：只要位置，不要封顶。
  */
 export function stickMenu(node: HTMLElement, anchor: AnchorRect, opts: MenuOpts = {}): MenuPlacement {
-  const viewport = { w: window.innerWidth, h: window.innerHeight };
+  // 菜单挂进 `#app` 时整棵子树吃 `zoom`：锚点 rect 是视觉 px，`style.left/top` 与视口都要换成布局 px 再算。
+  const z = opts.scale && opts.scale > 0 ? opts.scale : 1;
+  const at0 =
+    z === 1
+      ? anchor
+      : {
+          ...anchor,
+          left: anchor.left / z,
+          top: anchor.top / z,
+          bottom: anchor.bottom / z,
+          right: anchor.right != null ? anchor.right / z : undefined,
+        };
+  const viewport = { w: window.innerWidth / z, h: window.innerHeight / z };
   const cap = opts.cap !== false;
   node.style.maxHeight = "";
   const natural = { w: node.offsetWidth, h: node.offsetHeight };
-  let at = placeMenu(anchor, natural, viewport, opts);
+  let at = placeMenu(at0, natural, viewport, opts);
   if (cap) node.style.maxHeight = `${at.maxHeight}px`;
   if (cap && node.offsetWidth !== natural.w) {
     // 滚动条把宽度挤大了：高度还按自然高判翻转，左右按真实宽度重夹。
-    at = placeMenu(anchor, { w: node.offsetWidth, h: natural.h }, viewport, opts);
+    at = placeMenu(at0, { w: node.offsetWidth, h: natural.h }, viewport, opts);
     node.style.maxHeight = `${at.maxHeight}px`;
   }
   node.style.left = `${at.left}px`;

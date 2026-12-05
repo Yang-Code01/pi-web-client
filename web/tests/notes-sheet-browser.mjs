@@ -71,6 +71,7 @@ const out = await page.evaluate(async () => {
     notes: () => notes,
     prefill: () => {},
     newSessionWith: () => {},
+    openImage: () => {},
   };
   const q = (sel) => document.querySelector(sel);
   const qa = (sel) => [...document.querySelectorAll(sel)];
@@ -396,6 +397,63 @@ const out = await page.evaluate(async () => {
     off: qa(".note-peer-menu button").map((b) => b.disabled),
     hint: q(".note-peer-menu .handoff-hint")?.textContent,
   };
+
+  // 16. 「交给 agent」：菜单整个留在窗口里（以前从底栏下面弹出、整块戳出窗口）
+  //     + 技能勾选：勾上就用 `/skill:diagnosing-bugs` 开头（两个出口共用同一个勾）。
+  const handoff = { prefill: [], fresh: [] };
+  host.prefill = (text, name) => handoff.prefill.push({ text, name });
+  host.newSessionWith = (text, name) => handoff.fresh.push({ text, name });
+  const openHandoff = () => {
+    const b = qa(".notes-sheet .nc-actions .btn").find((n) => n.textContent.startsWith("交给 agent"));
+    if (!b)
+      throw new Error(
+        `找不到「交给 agent」：${qa(".nc-actions .btn")
+          .map((n) => n.textContent)
+          .join(
+            " / ",
+          )} | title=${q(".nc-title")?.value} | rows=${qa(".nc-row").length} | sheet=${!!q(".notes-sheet")} | docHidden=${q(".nc-doc")?.hidden}`,
+      );
+    b.click();
+    return q(".note-handoff");
+  };
+  localStorage.removeItem("pi.notes.handoffSkill");
+  // 上一段的内网通菜单还开着（fixed 盖在行上），点行会先把它关掉而不是选中。
+  qa(".note-handoff").forEach((n) => n.remove());
+  q('.nc-row[data-id="n9"]').click();
+  const pop = openHandoff();
+  const pr = pop.getBoundingClientRect();
+  result.handoffMenu = {
+    inViewport: pr.top >= 0 && pr.bottom <= innerHeight,
+    inApp: !!pop.closest("#app"),
+    items: qa(".note-handoff button").map((b) => b.querySelector(".handoff-label").textContent),
+    skillRows: qa(".note-handoff .handoff-skill").length,
+    defaultOff: pop.querySelector(".handoff-skill input")?.checked === false,
+  };
+  pop.querySelector(".handoff-skill").click();
+  result.handoffTick = {
+    checked: pop.querySelector(".handoff-skill input").checked,
+    stored: localStorage.getItem("pi.notes.handoffSkill"),
+    stillOpen: q(".note-handoff") === pop,
+  };
+  qa(".note-handoff button")[0].click();
+  result.handoffPrefill = handoff.prefill.at(-1) ?? null;
+  result.handoffClosed = !q(".notes-sheet");
+
+  // 换一扇面板、不带勾选：正文原样；再勾上走「新开一个会话」，前缀同样在。
+  // 两个出口都会 `close()` 面板，所以每轮重新挂一扇。
+  const freshHandoff = (tick) => {
+    localStorage.removeItem("pi.notes.handoffSkill");
+    const s = new globalThis.Notes.NotesSheet(host);
+    s.mount(document.getElementById("app"));
+    s.setNotes(peerFeed);
+    q('.nc-row[data-id="n9"]').click();
+    openHandoff();
+    if (tick) q(".handoff-skill").click();
+    qa(".note-handoff button")[1].click();
+    return handoff.fresh.at(-1) ?? null;
+  };
+  result.handoffFreshPlain = freshHandoff(false);
+  result.handoffFreshSkill = freshHandoff(true);
   sheet4.close();
   return result;
 });
@@ -544,6 +602,29 @@ assert.deepEqual(
   out.peerBig,
   { off: [true], hint: "正文 211 KB，上限 200 KB" },
   "正文超 200 KB：置灰并写出实际体积（#663）",
+);
+// 落位（翻转 / 封顶 / 夹边）要真样式才量得准：这里不加载 notes.css，
+// 窗口内的几何断言放在 probes/bug-notes-ui.mjs。
+assert.equal(out.handoffMenu?.inApp, true, "菜单挂进 #app（跟着字号缩放）");
+assert.deepEqual(out.handoffMenu?.items, ["预填到当前会话", "新开一个会话"], "菜单两个出口");
+assert.equal(out.handoffMenu?.skillRows, 1, "菜单顶部有一行技能勾选");
+assert.equal(out.handoffMenu?.defaultOff, true, "默认不勾技能");
+assert.deepEqual(
+  out.handoffTick,
+  { checked: true, stored: "1", stillOpen: true },
+  "勾一下：勾上、落 localStorage、菜单不关",
+);
+assert.ok(
+  out.handoffPrefill?.text?.startsWith("/skill:diagnosing-bugs\n\n"),
+  `勾了技能，预填的正文要以 /skill:diagnosing-bugs 开头，实际 ${JSON.stringify(out.handoffPrefill?.text?.slice(0, 60))}`,
+);
+assert.ok(out.handoffPrefill?.text?.includes("连动这条"), "前缀之后还是那条记录的正文");
+assert.equal(out.handoffPrefill?.name, "连动这条", "名字框预填标题");
+assert.equal(out.handoffClosed, true, "选完出口就关面板");
+assert.equal(out.handoffFreshPlain?.text?.startsWith("/skill"), false, "没勾就不加前缀（一个字符不改）");
+assert.ok(
+  out.handoffFreshSkill?.text?.startsWith("/skill:diagnosing-bugs\n\n"),
+  `「新开一个会话」同样带前缀，实际 ${JSON.stringify(out.handoffFreshSkill?.text?.slice(0, 60))}`,
 );
 assert.deepEqual(errors, [], `不该有控制台错误：${errors.join(" | ")}`);
 

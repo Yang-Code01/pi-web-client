@@ -179,6 +179,17 @@ export function overlaysOpen(): boolean {
 }
 
 /**
+ * 最上面那颗 alert 形小框（`.choose-back`）—— 它自己吃 Esc / Tab / Enter，下面那些自带捕获监听的
+ * 浮层要给它让路（D532：热部署面板按 Esc 会先把自己关掉，原生 `confirm()` 阻塞 JS 时不会）。
+ *
+ * 判据同 `overlaysOpen()`：认材质标记，不另抄一份类名名单（#644）。
+ */
+export function alertOnTop(): HTMLElement | null {
+  const list = document.querySelectorAll<HTMLElement>('[data-mac-surface="window"][data-mac-enter="alert"]');
+  return list.length ? list[list.length - 1] : null;
+}
+
+/**
  * 浮层挂哪儿：默认进 `#app`（拿不到才退回 body，比如单元测试里的假 DOM），跟着外观「字号」缩放。
  * 例外只有**控制台宿主**：它自己就是 `.st-console`，或直接装着 `.st-console`（`.st-back` /
  * `.sheet-back` 这类外壳）—— 它自带 `zoom: var(--st-zoom)`（D457），必须挂 body 免得被 `#app` 再乘一遍（D450）。

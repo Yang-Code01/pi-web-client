@@ -38,11 +38,14 @@ const until = async (fn, ms, what) => {
   throw new Error(`超时：${what}`);
 };
 
+// 从 pi 会话里跑探针时环境里带着 `PI_HOST_LINK` 之类：不清掉的话隔离桥会去连壳（并辎在真会话上）。
+const SANITIZED = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PI_")));
+
 const child = spawn(process.execPath, [BRIDGE], {
   cwd: REPO,
   stdio: ["ignore", "pipe", "pipe"],
   env: {
-    ...process.env,
+    ...SANITIZED,
     PI_WEB_PORT: String(PORT),
     PI_WEB_STATE: STATE,
     PI_AGENT_DIR: AGENT,
@@ -171,6 +174,103 @@ try {
   await sleep(300);
   check("重开后也能点回 bug", await page.locator(".nc-list").isVisible());
 
+  // ---- 4. 截图：点缩略图在页面内开灯箱（dialog 方式），不新开标签页
+  await page.locator(`.nc-row[data-id="${firstId}"]`).click();
+  await page.evaluate(async () => {
+    const dt = new DataTransfer();
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 200;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#c0392b";
+    g.fillRect(0, 0, 320, 200);
+    const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+    dt.items.add(new File([blob], "shot.png", { type: "image/png" }));
+    document
+      .querySelector(".nc-body")
+      .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await until(async () => (await page.locator(".nc-shots .nc-shot img").count()) === 1, 8000, "缩略图出现");
+  await until(() => (notesOnDisk().find((n) => n.id === firstId)?.shots?.length ?? 0) === 1, 8000, "截图落盘");
+  check("贴图后缩略图与落盘都在", true);
+  const tabsBefore = ctx.pages().length;
+  await page.locator(".nc-shots .nc-shot img").first().click();
+  await page.waitForSelector(".image-view", { timeout: 4000 }).catch(() => {});
+  check("点截图在页面内开灯箱", (await page.locator(".image-view").count()) === 1);
+  check("不新开标签页", ctx.pages().length === tabsBefore, `${ctx.pages().length - tabsBefore} 个新页`);
+  check(
+    "灯箱盖在记录面板上面（不是被面板遮住）",
+    await page.evaluate(() => {
+      const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      return !!hit?.closest(".image-view");
+    }),
+  );
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".image-view").count()) === 0, 3000, "Esc 关灯箱");
+  check("Esc 先关灯箱、面板还在", (await page.locator(".notes-sheet").count()) === 1);
+
+  // ---- 5. 「交给 agent」菜单：整个留在窗口里 + 技能勾选
+  // 窗口矮到放不下这条菜单（分屏 / 小笔记本 + 大字号就是这种比例）：旧写法
+  // （menu 顶 = 锚点底 +6）会让整块戳出窗口下沿，点不到下面那项。
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await page.waitForTimeout(200);
+  await page.locator('.nc-actions button:has-text("交给 agent")').click();
+  await page.waitForSelector(".note-handoff", { timeout: 4000 });
+  const menuBox = await page.locator(".note-handoff").boundingBox();
+  const btnBox = await page.locator('.nc-actions button:has-text("交给 agent")').boundingBox();
+  const view = page.viewportSize();
+  check(
+    "菜单整个在窗口里（不再从底栏下面戳出去）",
+    !!menuBox && menuBox.y >= 0 && menuBox.y + menuBox.height <= view.height,
+    `${JSON.stringify(menuBox)} / 窗口 ${JSON.stringify(view)}`,
+  );
+  check(
+    "菜单没盖住它自己的锚点（贴上或贴下）",
+    !!menuBox && !!btnBox && (menuBox.y + menuBox.height <= btnBox.y + 1 || menuBox.y >= btnBox.y + btnBox.height - 1),
+    `${JSON.stringify(menuBox)} vs ${JSON.stringify(btnBox)}`,
+  );
+  const skillBox = page.locator(".note-handoff .handoff-skill input");
+  check(
+    "菜单两项 + 一行技能勾选、默认不勾",
+    (await page.locator(".note-handoff button").count()) === 2 &&
+      (await skillBox.count()) === 1 &&
+      !(await skillBox.isChecked()),
+  );
+  await page.locator(".note-handoff .handoff-skill").click();
+  check("点一行就勾上、菜单不关", (await skillBox.isChecked()) && (await page.locator(".note-handoff").count()) === 1);
+  check("勾选落 localStorage", (await page.evaluate(() => localStorage.getItem("pi.notes.handoffSkill"))) === "1");
+  await page.locator(".note-handoff .handoff-skill").click();
+  check(
+    "再点一下取消、也落盘",
+    !(await skillBox.isChecked()) && (await page.evaluate(() => localStorage.getItem("pi.notes.handoffSkill"))) === "0",
+  );
+  // P1 回归（评审抓到的）：勾选那一行是「点了不关菜单」的控件，旧实现在 document 上挂
+  // `{ once: true }` —— 那一下就被消耗掉了，之后点菜单外面再也关不掉（只剩 Esc 或菜单项）。
+  const listBox = await page.locator(".nc-list").boundingBox();
+  await page.mouse.click(listBox.x + 24, listBox.y + 12);
+  await until(async () => (await page.locator(".note-handoff").count()) === 0, 2000, "点菜单外面关菜单");
+  check("勾过技能后，点菜单外面照样关得掉", (await page.locator(".notes-sheet").count()) === 1);
+  await page.locator('.nc-actions button:has-text("交给 agent")').click();
+  await page.waitForSelector(".note-handoff", { timeout: 4000 });
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".note-handoff").count()) === 0, 3000, "Esc 关菜单");
+  check("Esc 先关菜单、面板还在", (await page.locator(".notes-sheet").count()) === 1);
+
+  // 勾上技能再选出口：没开会话时落到新建会话面板，名字框预填标题（正文带着前缀进输入框）。
+  await page.locator('.nc-actions button:has-text("交给 agent")').click();
+  await page.waitForSelector(".note-handoff", { timeout: 4000 });
+  await page.locator(".note-handoff .handoff-skill").click();
+  await page.locator(".note-handoff button").first().click();
+  await page.waitForSelector(".new-sheet", { timeout: 5000 }).catch(() => {});
+  check(
+    "选出口后落到新建会话，名字预填了标题",
+    (await page.locator(".new-sheet").count()) === 1 && (await page.locator("#ns-new-name").inputValue()) === "第一条",
+    await page
+      .locator("#ns-new-name")
+      .inputValue()
+      .catch(() => "没有名字框"),
+  );
+  await page.keyboard.press("Escape");
   check("页面没抛错", errors.length === 0, errors.join(" | "));
 } catch (e) {
   failures++;
