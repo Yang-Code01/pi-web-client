@@ -80,7 +80,7 @@ async function fetchMain() {
   if (direct.status === 0) return direct;
   const script = path.join(REPO, "scripts", "hotdeploy-git.mjs");
   if (!fs.existsSync(script)) return direct;
-  let proxies = [];
+  let proxies;
   try {
     const { resolveProxyCandidates } = await import(pathToFileURL(script).href);
     proxies = resolveProxyCandidates();
