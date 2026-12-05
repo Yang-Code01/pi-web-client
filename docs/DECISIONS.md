@@ -10601,3 +10601,25 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①真死循环（同一处反复修不好）现在会一路跑到轮数上限才停，比以前晚 —— 想更早收口可以加一条「同一处连续 N 轮仍在（默认 N=3）才停」；②修复提示词多一小段（每条上一轮意见剪到 400 字），token 略涨；③历史日志里的 4 条 `repeat` 暂停不再会出现，但老状态文件里 `reasonCode: "repeat"` 的暂停仍可按「继续」接回。
 
 **验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 全绿，含「重复的意见不再停（只剩轮数上限）」「同一处重复 → 提示词带上一轮原文 + 不让 agent 跳过」「首轮没有上一轮 → 不带那一段」「上一轮干净时不往回捞更早那轮」「状态机：#898 形状（相距 10 行的新问题）不停住」；`npm run typecheck`（含 i18n 两条新文案与体积棘轮）。
+
+## D531 自动评审核对推送的超时必须计入重试预算：8s × 3，预算跟着算，超时说成人话（#901）
+
+**问题**：PR #901 第 1 轮在 `completeFix` 收口时暂停成 `push-unreadable`：「读不到远端 fix/notes-paste-target（Command failed: git ls-remote --heads origin fix/notes-paste-target）：核对不了这一轮的提交推没推，本地是 4a551de」。可旁边会话的回执写着「提交 4a551de6 并已推送（直连被重置，走本机 7890 代理推成功）」，远端那一刻也确实已经是 `4a551de`。三个事实叠在一起看：
+
+- ① 那句 `Command failed: …` 是 Node 的 `execFile` 错误，不是 git 的：`stderr` 是空的，说明 `git ls-remote` 在 **20s 单次超时**里一个字节都没输出就被杀了（D474 定的 `timeout: 20_000`）。桥的 git 不带代理，直连 GitHub 在这台机器上本来就慢（复查时 `ls-remote` 2.9s），吊住时 git 不打印任何东西。
+- ② D474 的「重试三次」在超时那一路**一次都没发生**：`pushRetryBudgetMs = 15_000` 比单次超时 `20_000` 还小，第一次尝试超时后 `Date.now() - started + wait >= 15_000` 必然成立，`break` 直接收口。单测里的 `[0, 0]` 间隔 + 瞬时返回的假 host 永远进不了这个分支。
+- ③ 面板只剩 `Command failed: git ls-remote …`，看不出是超时还是没网 —— 人只能对着两句话互掐。
+
+**决定**：
+
+- **单次超时变成 runner 自己的刻度** `pushAttemptTimeoutMs = 8_000`，经 `AutoHost.remoteHead(cwd, branch, remote, timeoutMs)` 传给实现（`bridge/src/index.ts` 不再写死 20s）。8s 的来历：本机直连实测 1~3s，抖动留一倍余量；再长就会把重试窗口撑到分钟级。
+- **预算跟着超时算**：`pushRetryBudgetMs = 超时 × 次数 + 全部间隔 + 2s 余量`（默认 8×3 + 1.2 + 2.8 + 2 = 30s）。它是字段初值里的算式，不是写死的数字 —— 以后调大超时，预算自动跟上；「超时 ≥ 预算」这种组合在默认值里不可能再出现。
+- **跳过重试的判据改成「容得下一次完整尝试」**：`Date.now() - started + wait + pushAttemptTimeoutMs > pushRetryBudgetMs` 才 break。只比等待的话，上一次超时吃掉的 20s 根本不算进去，这就是 ② 的机制。
+- **超时说成人话**：`bridge/src/gitremote.ts` 新增 `remoteFailure(err, stderr, timeoutMs)`，`killed` 且 stderr 为空、又不是 maxBuffer 溢出时给「git ls-remote 8s 内没有输出，已超时终止」；其余仍退回 `redactGitError(stderr)` / Node 的 message。面板那句于是能分清「超时」「连不上」「远端没这条分支」。
+- `ls-remote` 的 spawn、两种话术搬进 `bridge/src/gitremote.ts`；`reviewauto.ts` 与 `index.ts` 都在体积棘轮上，这次只让它们变小（`index.ts` 顺便收紧 28 行）。
+
+**为什么不在桥里给 git 加代理。** 代理端口与「这台机器该不该走代理」是人的环境约定（7890 / 18791 轮换过好几次），写进桥等于把它钉死在一个会过期的数字上；D474 已经把「读不到」与「没推上去」分开，这里把「读不到」的窗口做够、话说清即可。真需要固定走代理，正路是仓库/环境自己的 `http.proxy`，桥照常量走同一套 git 配置。
+
+**代价 / 可改**：①真断网时暂停会比以前晚 ~30s 才出现（三次尝试走完），面板这段时间显示「核对中」；想更早收口就调小 `pushRetryMs` 或 `pushAttemptTimeoutMs`（预算是算出来的，会跟着缩）。②8s 对极慢的链路仍可能不够 —— 那种情况会给「超时终止」而不是「没网」，点「继续」只重核一次，不会重发修复指令（D474 已定）。③`remoteHead` 多了一个可选参数，测试里的假 host 忽略它即可，不传就退回 20s（只在直接调用时才走到）。
+
+**验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 新增三条 —— 「预算容得下每一次尝试」（把 `pushAttemptTimeoutMs` 改回 20s、预算改回 15s 时该条会红，实测 `预算 15000ms 容不下 3 次「刚好超时」的尝试（需 ≥ 64000ms）`）、「单次超时由 runner 给 host，不在调用方写死」、「超时杀掉的 ls-remote 说成人话（有 stderr 时仍以 git 原话为准、maxBuffer 溢出不算超时）」；`npm run typecheck`（含体积棘轮）与 `npx eslint` 全绿。

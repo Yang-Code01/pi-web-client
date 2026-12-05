@@ -42,7 +42,6 @@ const {
   normalizeConventions,
   parseVerdict,
   readAuto,
-  redactGitError,
   themeOf,
   markerLine,
   scopeForRound,
@@ -52,6 +51,7 @@ const {
   whereOf,
   writeAuto,
 } = await import("../src/reviewauto.ts");
+const { redactGitError, remoteFailure } = await import("../src/gitremote.ts");
 const { trimRuns, RUN_KEEP, AUTO_RUN_KEEP } = await import("../src/review.ts");
 const { priorLines, repeatPairs } = await import("../src/reviewauto-repeat.ts");
 
@@ -2422,6 +2422,54 @@ await checkAsync("重试有总时长预算：预算用光就不再试，拿着�
   assert.equal(st.reasonCode, "push-unreadable");
   assert.match(host.logs.join("\n"), /try 1\/3/);
   assert.doesNotMatch(host.logs.join("\n"), /try 2\/3/, "预算用光后不该再试第二次");
+});
+
+check("重试预算容得下每一次尝试：单次超时大于预算时，三次重试装作存在（D531）", () => {
+  const runner = new AutoRunner(makeHost({}));
+  const attempts = runner.pushRetryMs.length + 1;
+  const floor = runner.pushAttemptTimeoutMs * attempts + runner.pushRetryMs.reduce((sum, ms) => sum + ms, 0);
+  assert.ok(
+    runner.pushRetryBudgetMs >= floor,
+    `预算 ${runner.pushRetryBudgetMs}ms 容不下 ${attempts} 次「刚好超时」的尝试（需 ≥ ${floor}ms）；` +
+      "#901 那次就是 20s 超时配上 15s 预算，第一次还没回来窗口就过了",
+  );
+  assert.equal(runner.pushAttemptTimeoutMs, 8_000, "单次超时：本机直连 GitHub 实测 1~3s，留到 8s");
+});
+
+await checkAsync("单次超时由 runner 给 host，不在调用方写死（否则它没法计入预算）", async () => {
+  const seen = [];
+  const host = makeHost({
+    async remoteHead(cwd, branch, remote, timeoutMs) {
+      seen.push(timeoutMs);
+      return { sha: "", error: "fatal: connection timed out" };
+    },
+  });
+  const runner = mkRunner(host);
+  runner.pushAttemptTimeoutMs = 1234;
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  host.state.running = false;
+  host.state.head = "s1";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed"}]}';
+  runner.tick();
+  await flush();
+  assert.deepEqual(seen, [1234], "host 该拿 runner 的超时，不能自己另定一个");
+});
+
+check("超时杀掉的 ls-remote 说成人话：git 没输出时别只报 Node 的 Command failed", () => {
+  const killed = Object.assign(new Error("Command failed: git ls-remote --heads origin feat/x\n"), { killed: true });
+  assert.equal(remoteFailure(killed, "", 8_000), "git ls-remote 8s 内没有输出，已超时终止");
+  // 有 stderr 时仍以 git 的原话为准（哪怕同时被杀了）
+  assert.equal(
+    remoteFailure(killed, "fatal: unable to access 'https://github.com/o/r.git/': Failed to connect", 8_000),
+    "fatal: unable to access 'https://github.com/o/r.git/': Failed to connect",
+  );
+  // maxBuffer 溢出不是超时
+  const overflow = Object.assign(new Error("Command failed: git ls-remote"), {
+    killed: true,
+    code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+  });
+  assert.equal(remoteFailure(overflow, "", 8_000), "Command failed: git ls-remote");
 });
 
 check("git 错误里不带凭据：URL 的 userinfo 与 token 参数都要抹掉", () => {
