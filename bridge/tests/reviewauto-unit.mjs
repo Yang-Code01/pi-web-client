@@ -55,6 +55,7 @@ const {
   writeAuto,
 } = await import("../src/reviewauto.ts");
 const { trimRuns, RUN_KEEP, AUTO_RUN_KEEP } = await import("../src/review.ts");
+const { priorLines, repeatPairs, themeNear } = await import("../src/reviewauto-repeat.ts");
 
 let failures = 0;
 const check = (name, fn) => {
@@ -208,7 +209,7 @@ check("主题键：同一处换了说法、挪了几行，仍算同一件事", (
     rounds: [round(1, "findings", "s0", ["k1"], [t("a.ts", 40)]), round(2, "findings", "s1", ["k2"], [t("a.ts", 44)])],
   };
   assert.deepEqual(repeatedKeys(state.rounds), [], "字面键确实对不上");
-  assert.equal(repeatedThemes(state.rounds).length, 1, "主题键要对上（±10 行）");
+  assert.equal(repeatedThemes(state.rounds).length, 1, "主题键要对上（相邻的行号档）");
   assert.equal(fuseReason(state), null, "D530：认得出重复，但不停 —— 改由修复提示词带一句「上一轮提过」");
   // 隔得太远、或在别的文件里，不能误判成原地打转。
   const far = {
@@ -221,6 +222,29 @@ check("主题键：同一处换了说法、挪了几行，仍算同一件事", (
     rounds: [round(1, "findings", "s0", [], [t("a.ts", 10)]), round(2, "findings", "s1", [], [t("b.ts", 10)])],
   };
   assert.deepEqual(repeatedThemes(other.rounds), []);
+});
+
+// 判重（`themeNear`）与提示（`repeatPairs`）必须同一套容差 —— 两处各写一遍时，改一处漏一处就会出现
+// 「判重说不是同一处、提示说同一处」的自相矛盾。这里把边界钉死：相邻两档最远差 19 行（10 / 29），
+// 再远一档（10 / 30）就不算同一处。
+check("同一处的容差只有一处定义：判重与提示口径一致", () => {
+  const f = (line) => ({ key: `k${line}`, path: "a.ts", category: "bug", startLine: line, content: `c${line}` });
+  for (const [a, b, same] of [
+    [10, 29, true],
+    [10, 30, false],
+    [40, 44, true],
+    [0, 8, false],
+  ]) {
+    assert.equal(themeNear(new Set([themeOf(f(a))]), themeOf(f(b))), same, `themeNear(${a}, ${b})`);
+    assert.equal(repeatPairs([f(b)], [f(a)]).length, same ? 1 : 0, `repeatPairs(${a}, ${b})`);
+  }
+});
+
+check("提示词里「同一处」的口径不能报小", () => {
+  const f = (line) => ({ key: `k${line}`, path: "a.ts", category: "bug", startLine: line, content: `c${line}` });
+  const [first] = priorLines({ prevRound: 1, repeats: repeatPairs([f(29)], [f(10)]), prevNote: "" });
+  assert.ok(first.includes("19 行"), `应说出真实上界（相邻两档最远 19 行）：${first}`);
+  assert.ok(!first.includes("相距十行以内"), `不能报小成「十行以内」：${first}`);
 });
 
 check("下一轮号取最大值 +1（跳过后不倒退）", () => {

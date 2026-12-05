@@ -5277,8 +5277,8 @@ export const en: Dict = {
   "模型 A": "Model A",
   "模型 B": "Model B",
   模型排班: "Model rotation",
-  "一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，撞线或同一件事反复被提就停下来等你。":
-    "Both models review each round together and sign off when neither reports a blocking finding; up to {p1} rounds — hitting the cap or the same issue coming back repeatedly pauses and waits for you.",
+  "一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，到了轮数上限才停下来等你。":
+    "Both models review each round together and sign off when neither reports a blocking finding; up to {p1} rounds — it only pauses and waits for you at the round cap.",
   "你这条消息会接管这个会话：自动评审会停在当前这一轮（进度都在，之后能继续）。":
     "Your message takes over this session: the auto review pauses at the current round (progress is kept, you can continue later).",
   "判为误报 · 签收": "Judged false positive · signed off",

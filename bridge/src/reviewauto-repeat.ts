@@ -48,12 +48,21 @@ function themeHead(t: string): { head: string; n: number } {
   return { head: parts.join("\0"), n };
 }
 
-/** 同一个文件、同一个类别、行号桶相差不超过一档（±10 行）就算「同一处」。 */
-export function themeNear(set: ReadonlySet<string>, t: string): boolean {
+/**
+ * 「同一处」的容差，**只在这里定义**：同一个文件 + 同一个类别，行号桶取本档与上下各一档
+ * （两处最多相距 19 行 —— 第 10 行与第 29 行分在相邻两档）。判重（`themeNear`）与提示
+ * （`repeatPairs`）都走这一个函数，改桶宽或容差只改这里，不会出现「判重说不是同一处、提示说同一处」。
+ */
+function nearThemes(t: string): string[] {
   const { head, n } = themeHead(t);
   // 定位不到行的（n < 0）只跟同样定位不到的认「同一处」，不参与 ±1 桶的容差。
   const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
-  return buckets.some((i) => set.has(`${head}\0${i}`));
+  return buckets.map((i) => `${head}\0${i}`);
+}
+
+/** 同一个文件、同一个类别、行号桶相邻（含本档）就算「同一处」—— 见 `nearThemes`。 */
+export function themeNear(set: ReadonlySet<string>, t: string): boolean {
+  return nearThemes(t).some((k) => set.has(k));
 }
 
 /** 最近两轮「有阻塞意见」的轮次里，字面键重复的那些。 */
@@ -74,7 +83,7 @@ export function repeatedThemes(rounds: readonly ThemeRound[]): string[] {
 
 /**
  * 这一轮里「上一轮在同一处已经提过」的意见，配上上一轮那一条。
- * 字面键相同，或主题键相邻（同一文件 + 同一类别 + 行号桶 ±1）。找不到上一轮时返回空数组。
+ * 字面键相同，或主题键相邻（见 `nearThemes`）。找不到上一轮时返回空数组。
  */
 export function repeatPairs<T extends ThemeFinding>(cur: readonly T[], prev: readonly T[]): { cur: T; prev: T }[] {
   if (!prev.length) return [];
@@ -91,10 +100,8 @@ export function repeatPairs<T extends ThemeFinding>(cur: readonly T[], prev: rea
     const k = String(f.key ?? "");
     let hit = k ? keys.get(k) : undefined;
     if (!hit) {
-      const { head, n } = themeHead(themeOf(f));
-      const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
-      for (const i of buckets) {
-        const at = themes.get(`${head}\0${i}`);
+      for (const near of nearThemes(themeOf(f))) {
+        const at = themes.get(near);
         if (at) {
           hit = at;
           break;
@@ -124,7 +131,7 @@ export function priorLines(o: {
   if (!o.repeats.length) return [];
   const lines: string[] = [];
   lines.push(
-    `上一轮（第 ${o.prevRound} 轮）在同一处已经提过意见，这轮又出现了（同一处 = 同一个文件、同一个类别、相距十行以内）：`,
+    `上一轮（第 ${o.prevRound} 轮）在同一处已经提过意见，这轮又出现了（同一处 = 同一个文件、同一个类别、行号落在相邻的十行档里，最多相距 19 行）：`,
   );
   const seen = new Set<string>();
   for (const { cur, prev } of o.repeats) {

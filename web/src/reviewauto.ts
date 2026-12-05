@@ -850,7 +850,7 @@ export class AutoSettingsSheet {
       el(
         "div",
         "rv-auto-tail",
-        tr("一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，撞线或同一件事反复被提就停下来等你。", {
+        tr("一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，到了轮数上限才停下来等你。", {
           p1: String(this.values.maxRounds),
         }),
       ),

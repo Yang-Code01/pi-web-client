@@ -25,7 +25,7 @@ import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 // 轮数与槽位是纯函数，住在 `reviewauto-rounds.ts`（D519 拆出）；这里转出去，老调用点不用改。
 import { clampRounds, clampRoundsForEdit, slotOf } from "./reviewauto-rounds.ts";
 // 「同一处连续两轮还在」的口径与提示（D530）：只提示、不熔断。主文件在体积棘轮上，只能变小。
-import { priorLines, repeatPairs, themeOf } from "./reviewauto-repeat.ts";
+import { priorLines, repeatPairs } from "./reviewauto-repeat.ts";
 export { repeatedKeys, repeatedThemes, themeNear, themeOf, THEME_BUCKET } from "./reviewauto-repeat.ts";
 export {
   DEFAULT_MAX_ROUNDS,
@@ -224,13 +224,9 @@ export interface AutoRound {
   /** 这一轮里「可评但模型既没给意见也没说 skip」的文件数：评没评全，签收要看它。 */
   notReported?: number;
   severity: Record<string, number>;
-  /** 意见的 `findingKey`：认「还是那一条」（跨轮判「原地打转」）。 */
+  /** 意见的 `findingKey`：新轮不再落盘（无生产读者），只为兼容老状态文件。 */
   keys: string[];
-  /**
-   * 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。
-   * `keys` 里带着命中的原文片段，代码一改就变 —— 27 轮里 22 对相邻意见轮一个相同的 key 都没有，
-   * 所以「原地打转」的熔断从来没触发过（D476）。主题键在改了几个字之后仍能对上。
-   */
+  /** 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。同样新轮不再落盘。 */
   themes?: string[];
   tokens: number;
   ms: number;
@@ -1716,10 +1712,9 @@ export class AutoRunner {
     for (const f of findings) round.severity[f.severity] = (round.severity[f.severity] ?? 0) + 1;
     const blocking = blockingFindings(findings);
     round.blocking = blocking.length;
-    // 熔断只记**阻塞**意见：非阻塞的不拦轮次、修复轮也不要求改（只修阻塞项），把「同一批 low
-    // 连续两轮还在」也算原地打转，就会反复暂停一个本来能签收的评审。
-    round.keys = blocking.map((f) => String(f.key ?? ""));
-    round.themes = blocking.map((f) => themeOf(f));
+    // 熔断只记**阻塞**意见：非阻塞的不拦轮次、修复轮也不要求改（只修阻塞项）。
+    // D530 之后 `keys` / `themes` 不再落盘：熔断只看轮数上限，「上一轮在同一处提过」由 `priorOf()`
+    // 从上一轮自己的 run 里重算。写盘只会让状态文件白涨、注释误导后来的人。
     // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
     // 两家并行时按「两家都没交代」算 —— 只要有一家认真评过那个文件，就不算没人看（D477）。
     round.notReported = this.coverOf(state, round);
