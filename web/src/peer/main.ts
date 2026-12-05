@@ -28,6 +28,7 @@ import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mentio
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { LayerBand } from "./layer-band.ts";
+import { makeModalMovable, type ModalMove } from "./modal-move.ts";
 import { composeHint } from "./compose-hint.ts";
 import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
@@ -339,6 +340,8 @@ const mainEl = document.querySelector("#main") as HTMLElement;
 const mobEl = document.querySelector("#mobnav") as HTMLElement;
 const layerEl = document.querySelector("#layer") as HTMLElement;
 const toastEl = document.querySelector("#toast") as HTMLElement;
+/** 停在 `#layer` 里的预览弹窗：关层时要摘掉它的 pointer / resize 监听。 */
+let layerMove: ModalMove | null = null;
 // 点遮罩不关、只轻弹（D437）：遮罩上的点击由 modal.ts 统一处理，关闭只走 ✕ / Esc。
 const picker = markSurface(document.querySelector("#picker") as HTMLElement, "window");
 // 内网通页面的选文件浮层：外壳是 `#picker`，真正的面板是里面那块 `.pbox`。
@@ -3755,12 +3758,18 @@ function showPreview(src: PreviewSrc): void {
   scrim.addEventListener("click", closeLayer);
   const modal = h("div", "modal preview");
   const head = h("header");
-  head.append(h("strong", "nm", src.name), iconBtn("close", tr("关掉预览"), closeLayer));
+  let move: ModalMove | null = null;
+  const maxBtn = iconBtn("maximize", tr("最大化"), () => move?.toggleMax());
+  const acts = h("div", "modal-acts");
+  acts.append(maxBtn, iconBtn("close", tr("关掉预览"), closeLayer));
+  head.append(h("strong", "nm", src.name), acts);
   const meta = h("div", "meta");
   meta.append(h("span", "", `${sizeOf(src.size)} · `), h("span", "", typeLabel(src, kindOf(src))));
   const body = h("div", "body");
   modal.append(head, meta, body);
   layerEl.append(scrim, modal);
+  move = makeModalMovable(modal, head, { maxButton: maxBtn });
+  layerMove = move;
   // 挂上去之后再算层带：`sync()` 看的是 `#layer` 里有没有东西，早于 append 抬不起来。
   band.sync();
   band.bindLayerEsc(closeLayer);
@@ -5250,6 +5259,8 @@ async function refreshAll(): Promise<void> {
 // ---------------------------------------------------------------- 菜单 / 弹窗
 
 function closeLayer(): void {
+  layerMove?.dispose();
+  layerMove = null;
   band.closeLayer();
 }
 

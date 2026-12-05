@@ -117,6 +117,7 @@ try {
           footer = false,
           edge,
           head = false,
+          lateHead = false,
         } = opts;
         const app = document.getElementById("app");
         app.replaceChildren();
@@ -130,12 +131,13 @@ try {
         panel.style.setProperty("--test-h", `${height}px`);
         // 「控制台式宿主」（D463）：遮罩挂 body、面板自己带 zoom —— 两套缩放不相等。
         if (panelZoom !== 1) panel.style.zoom = String(panelZoom);
-        if (head) {
+        const makeHead = () => {
           const bar = document.createElement("div");
           bar.className = "sheet-head";
           bar.textContent = "window title";
-          panel.append(bar);
-        }
+          return bar;
+        };
+        if (head) panel.append(makeHead());
         if (footer) {
           const foot = document.createElement("div");
           foot.className = "sheet-foot";
@@ -146,6 +148,9 @@ try {
         (onBody ? document.body : app).append(back);
         const grip = window.DialogGeom.attachWindowGeom(id, { back, panel, min, ...(edge ? { edge } : {}) });
         window.__grip = grip;
+        window.__makeHead = makeHead;
+        // mail / jira：外壳先接几何、顶栏由 `render()` 之后才建出来。
+        if (lateHead) setTimeout(() => panel.append(makeHead()), 0);
         return grip ? "grip" : "none";
       },
       { id, opts },
@@ -1226,6 +1231,43 @@ try {
   await page.waitForTimeout(120);
   const p5 = await pos();
   ok(p5.x === 700 && p5.y === 400, `换回大屏还在原处（${p5.x},${p5.y}）`);
+
+  // ---------------------------------------------------------------- 18n. 顶栏比几何晚到 / 每次重画换新顶栏
+  // 邮箱与 Jira 的外壳先建、顶栏由之后的 `render()` 才画出来（而且每次重画整个换掉）。
+  // 几何挂接那一刻找不到顶栏，拖动就再也没装上 —— 用户看到的是「这扇窗拖不动」。
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], lateHead: true });
+  const lateWired = await page.evaluate(() => !!document.querySelector(".win-head-drag"));
+  ok(lateWired, "顶栏晚到时也接上了拖动条");
+  if (lateWired) {
+    p0 = await pos();
+    await dragHead(90, 50);
+    p1 = await pos();
+    ok(
+      Math.abs(p1.x - p0.x - 90) <= 1 && Math.abs(p1.y - p0.y - 50) <= 1,
+      `晚到的顶栏能拖 (+90,+50)：${p0.x},${p0.y} → ${p1.x},${p1.y}`,
+    );
+    ok((await stored("settings"))?.l === p1.x, `晚到的顶栏拖动也落盘（${JSON.stringify(await stored("settings"))}）`);
+  }
+
+  // 重画换掉顶栏：新顶栏是另一个元素，旧监听器跟着旧节点一起没了。
+  await page.evaluate(() => {
+    const panel = document.querySelector(".sheet");
+    panel.querySelector(".sheet-head")?.remove();
+    panel.prepend(window.__makeHead());
+  });
+  await page.waitForTimeout(50);
+  const swappedWired = await page.evaluate(() => !!document.querySelector(".win-head-drag"));
+  ok(swappedWired, "重画换掉顶栏之后新顶栏也接上拖动条");
+  if (swappedWired) {
+    p0 = await pos();
+    await dragHead(-60, 20);
+    p1 = await pos();
+    ok(
+      Math.abs(p1.x - p0.x + 60) <= 1 && Math.abs(p1.y - p0.y - 20) <= 1,
+      `换过的顶栏还能拖 (-60,+20)：${p0.x},${p0.y} → ${p1.x},${p1.y}`,
+    );
+  }
 
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {
