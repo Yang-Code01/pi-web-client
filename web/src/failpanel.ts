@@ -38,6 +38,7 @@ export class FailPanel {
   private detailEl!: HTMLElement;
   private searchEl!: HTMLInputElement;
   private statEl!: HTMLElement;
+  private noteEl!: HTMLElement;
 
   private ledger: FailLedger | null = null;
   /** 账本边上的规矩（D164 延伸）：键与条目同一套，所以能并到同一张列表里看。 */
@@ -75,7 +76,8 @@ export class FailPanel {
     body.append(side, this.detailEl);
 
     const foot = el("div", "fail-foot");
-    foot.append(el("span", "fail-note", tr("只读 · 由「总结本轮错误」写入；规矩由「发到会话复盘」写回")));
+    this.noteEl = el("span", "fail-note", tr("只读 · 由「总结本轮错误」写入；规矩由「发到会话复盘」写回"));
+    foot.append(this.noteEl);
     const exp = el("button", "btn ghost", tr("导出这份账本"));
     exp.onclick = () => this.exportAll();
     foot.append(exp);
@@ -83,6 +85,11 @@ export class FailPanel {
 
     this.root = body;
     this.paintAll();
+  }
+
+  /** 面板底行的提示：出错记录页里 `.notes-foot` 是隐藏的，消息写这里才看得见。 */
+  note(text: string): void {
+    this.noteEl.textContent = text;
   }
 
   mount(parent: HTMLElement): void {

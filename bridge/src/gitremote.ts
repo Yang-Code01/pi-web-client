@@ -35,7 +35,7 @@ export function redactGitError(raw: string): string {
 }
 
 /**
- * 把一次 `git ls-remote` 的失败翻译成能给人看的一句话（D531）。
+ * 把一次 `git ls-remote` 的失败翻译成能给人看的一句话（D532）。
  *
  * 被超时杀掉的那一次 `stderr` 是空的（git 只在失败时吐 `fatal:`，而它还没来得及失败），Node 的
  * `err.message` 也只剩 `Command failed: git ls-remote …` —— 面板上这句既不说超时也不说网络，
@@ -51,7 +51,7 @@ export function remoteFailure(err: unknown, stderr: string, timeoutMs: number): 
 
 /**
  * 读远端那条分支现在指着哪个提交。`timeoutMs` 由调用方给（自动评审拿 `pushAttemptTimeoutMs`）：
- * 超时要能跟重试次数一起算预算，写死在调用方会让「重试三次」在超时那一路变成只试一次（D531）。
+ * 超时要能跟重试次数一起算预算，写死在调用方会让「重试三次」在超时那一路变成只试一次（D532）。
  */
 export function lsRemoteHead(
   cwd: string,

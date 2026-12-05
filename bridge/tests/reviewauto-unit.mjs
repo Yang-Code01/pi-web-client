@@ -2424,7 +2424,7 @@ await checkAsync("重试有总时长预算：预算用光就不再试，拿着�
   assert.doesNotMatch(host.logs.join("\n"), /try 2\/3/, "预算用光后不该再试第二次");
 });
 
-check("重试预算容得下每一次尝试：单次超时大于预算时，三次重试装作存在（D531）", () => {
+check("重试预算容得下每一次尝试：单次超时大于预算时，三次重试装作存在（D532）", () => {
   const runner = new AutoRunner(makeHost({}));
   const attempts = runner.pushRetryMs.length + 1;
   const floor = runner.pushAttemptTimeoutMs * attempts + runner.pushRetryMs.reduce((sum, ms) => sum + ms, 0);

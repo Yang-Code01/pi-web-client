@@ -3372,7 +3372,7 @@ async function main(): Promise<void> {
       const removed = Number(/(\d+)\s+deletions?\(-\)/.exec(text)?.[1] ?? 0);
       return { files, added, removed };
     },
-    // 读远端只读那一行 sha，实现与话术在 `gitremote.ts`（超时由 runner 给，见 D531）。
+    // 读远端只读那一行 sha，实现与话术在 `gitremote.ts`（超时由 runner 给，见 D532）。
     async remoteHead(cwd, branch, remote, timeoutMs = 20_000) {
       return lsRemoteHead(cwd, branch, remote || DEFAULT_REMOTE, timeoutMs);
     },
