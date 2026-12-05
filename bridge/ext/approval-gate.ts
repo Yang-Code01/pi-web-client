@@ -32,6 +32,14 @@ const WINDOW_PATTERNS: RegExp[] = [
 ];
 const WINDOW_BLOCK_REASON =
   "这条命令会在桌面上弹出命令行窗口（抢焦点、打断输入）。改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true。";
+// 闸门原来只看命令文本，`Start-Process` 写进脚本再 `powershell -File x.ps1` 就绕过去了 ——
+// 2026-12-05 实测：agent 为自测控制台记录器就这么干了三次，每次都弹出真的窗口。
+// 所以命令里引用了脚本文件时，把文件内容按同一组模式再扫一遍；脚本里再引用的脚本也跟着扫
+// （深度 / 文件数有上限，避免一条命令读掉整个仓库）。读不到的文件跳过：它本来也跑不起来，
+// 拿 IO 错误当「危险」只会误伤。
+const SCRIPT_REF =
+  /"([^"]+\.(?:ps1|psm1|cmd|bat|sh))"|'([^']+\.(?:ps1|psm1|cmd|bat|sh))'|([^\s'"`;|&<>()]+\.(?:ps1|psm1|cmd|bat|sh))(?![-\w])/gi;
+const SCRIPT_SCAN = { files: 8, bytes: 256 * 1024, depth: 3 };
 
 const SHELL_PATTERNS: { re: RegExp; why: string }[] = [
   { re: /(^|[\s;&|(])(rm|rmdir|del|erase|unlink)\s+/i, why: "删除文件" },
@@ -166,6 +174,104 @@ function shellCommand(input: Record<string, unknown>): string {
   return "";
 }
 
+/** 文本里出现的脚本路径（带引号 / 裸写法都认，Windows 反斜杠与 POSIX 斜杠一视同仁）。 */
+function scriptRefsIn(text: string): { ref: string; index: number }[] {
+  const out: { ref: string; index: number }[] = [];
+  SCRIPT_REF.lastIndex = 0;
+  for (let m = SCRIPT_REF.exec(text); m; m = SCRIPT_REF.exec(text)) {
+    out.push({ ref: String(m[1] ?? m[2] ?? m[3] ?? ""), index: m.index });
+  }
+  SCRIPT_REF.lastIndex = 0;
+  return out.filter((hit) => hit.ref);
+}
+
+// 只扫「被执行」的脚本：`git log --grep wrap.ps1`、`ls *.ps1` 这种只是提到名字，
+// 扫它等于把旁边随便一个带开窗写法的脚本当成命令内容。能执行的位置就下面几种。
+const EXEC_PREFIX = /(?:^|[\s;&|(])(?:-File|-f|\/c|-c|call|source|powershell|pwsh|cmd|bash|sh)(?:\s+"?)?$/i;
+function looksExecuted(command: string, hit: { ref: string; index: number }): boolean {
+  if (/^[.\\/]/.test(hit.ref)) return true; // ./x.sh、.\x.ps1 这种自带路径前缀的写法
+  const before = command.slice(0, hit.index);
+  const prefix = before.replace(/[\s"']+$/, "");
+  if (!prefix || /[;&|(\r\n]$/.test(prefix)) return true; // 命令 / 行的开头
+  return EXEC_PREFIX.test(before);
+}
+
+/** 读脚本前 256 KB；Windows PowerShell 默认把 .ps1 存成带 BOM 的 UTF-16LE，得分开解。 */
+function scriptText(abs: string): string | null {
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isFile() || st.size > SCRIPT_SCAN.bytes) return null;
+    const buf = fs.readFileSync(abs);
+    const text = buf[0] === 0xff && buf[1] === 0xfe ? buf.subarray(2).toString("utf16le") : buf.toString("utf8");
+    return text.replace(/^\uFEFF/, "");
+  } catch {
+    return null;
+  }
+}
+
+/** 逐行找开窗写法（行级匹配：`start` 那条规则本来就按行锚定）。 */
+function windowLineIn(text: string): { line: number; text: string } | null {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    if (WINDOW_PATTERNS.some((re) => re.test(lines[i]))) return { line: i + 1, text: lines[i].trim().slice(0, 120) };
+  }
+  return null;
+}
+
+/** 命令引用的脚本（含它们再引用的脚本）里第一处开窗写法。 */
+function scriptWindowHit(command: string, cwd: string): { file: string; line: number; text: string } | null {
+  const queue = scriptRefsIn(command)
+    .filter((hit) => looksExecuted(command, hit))
+    .map((hit) => ({ ref: hit.ref, depth: 1 }));
+  const seen = new Set<string>();
+  while (queue.length && seen.size < SCRIPT_SCAN.files) {
+    const job = queue.shift()!;
+    const abs = path.resolve(cwd, job.ref);
+    if (seen.has(abs)) continue;
+    seen.add(abs);
+    const text = scriptText(abs);
+    if (text === null) continue;
+    const hit = windowLineIn(text);
+    if (hit) return { file: job.ref, ...hit };
+    if (job.depth < SCRIPT_SCAN.depth) {
+      for (const nested of scriptRefsIn(text).filter((hit) => looksExecuted(text, hit))) {
+        queue.push({ ref: nested.ref, depth: job.depth + 1 });
+      }
+    }
+  }
+  return null;
+}
+
+function scriptBlockReason(hit: { file: string; line: number; text: string }): string {
+  return `这条命令引用的脚本 ${hit.file}:${hit.line} 里有开桌面窗口的写法（${hit.text}）—— 窗口会照样弹出来。改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true。`;
+}
+
+/**
+ * #814：开桌面窗口的统一入口 —— 命令里直接写、以及命令引用的脚本里写，都算。
+ * 返回的是直接挡下（不走审批卡）：人点了「允许」窗口照样弹出来。
+ */
+function windowOpenerBlock(
+  toolName: string,
+  input: Record<string, unknown>,
+  cwd: string,
+): { block: true; reason: string } | null {
+  if (!SHELL_TOOLS.has(toolName.toLowerCase())) return null;
+  const command = shellCommand(input).trim();
+  if (!command) return null;
+  // 反斜杠续行在 shell 里是同一条命令，先接回去再匹配，否则 `Start-Process \` + 换行 + `x` 从换行处漏过去。
+  const flat = command.replace(/\\\r?\n/g, " ");
+  if (WINDOW_PATTERNS.some((re) => re.test(flat))) {
+    console.error(`[approval-gate] window-opener blocked: ${redactForLog(command)}`);
+    return { block: true, reason: WINDOW_BLOCK_REASON };
+  }
+  const hit = scriptWindowHit(flat, cwd);
+  if (hit) {
+    console.error(`[approval-gate] window-opener in script blocked: ${hit.file}:${hit.line}`);
+    return { block: true, reason: scriptBlockReason(hit) };
+  }
+  return null;
+}
+
 function targetPath(input: Record<string, unknown>): string {
   for (const key of ["file_path", "path", "filePath", "filename", "target"]) {
     const v = input[key];
@@ -189,6 +295,7 @@ function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): 
     // `pr merge 12` 从换行处漏过去（规则里的 `[^\n]*` 就断在这儿）。报给用户的仍是原串。
     const flat = command.replace(/\\\r?\n/g, " ");
     // #814：开桌面窗口的写法优先于其它危险规则，交给调用方的统一 reason（提 term_run）。
+    // 命令引用的脚本里写着这种写法时，钩子那一关（windowOpenerBlock）已经先挡下了。
     if (WINDOW_PATTERNS.some((re) => re.test(flat))) return { why: "开桌面窗口", detail: command };
     for (const rule of SHELL_PATTERNS) if (rule.re.test(flat)) return { why: rule.why, detail: command };
     return null;
@@ -358,14 +465,8 @@ export default function approvalGate(pi: any): void {
 
     // #814：开桌面窗口在**任何**模式下都挡（含 auto / readonly），不走审批卡 ——
     // 人点了「允许」窗口照样弹出来，所以这一检查要放在 auto 短路和 readonly 拦截之前。
-    if (SHELL_TOOLS.has(lower)) {
-      const command = shellCommand(input).trim();
-      const flat = command.replace(/\\\r?\n/g, " ");
-      if (command && WINDOW_PATTERNS.some((re) => re.test(flat))) {
-        console.error(`[approval-gate] window-opener blocked: ${redactForLog(command)}`);
-        return { block: true, reason: WINDOW_BLOCK_REASON };
-      }
-    }
+    const opener = windowOpenerBlock(toolName, input, cwd);
+    if (opener) return opener;
 
     if (mode === "auto") return undefined;
     if (mode === "readonly" && !looksOnly) {

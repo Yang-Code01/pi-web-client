@@ -119,6 +119,64 @@ expect(
   "readonly: cmd /c start 挡下",
 );
 
+console.log("脚本内容也扫：`Start-Process` 写进 .ps1 / .cmd 再执行，同样挡下");
+const write = (name, body) => fs.writeFileSync(path.join(dir, name), body);
+setMode("ask");
+write("wrap.ps1", "Write-Host hi\nStart-Process notepad\n");
+const wrapAbs = path.join(dir, "wrap.ps1");
+expect(
+  await call("bash", { command: `powershell -NoProfile -File ${wrapAbs}` }),
+  { blocked: true, asked: false },
+  "ask: -File 引用的 .ps1 里有 Start-Process 挡下（不给审批卡）",
+);
+expect(
+  await call("powershell", { command: '& "./wrap.ps1"' }),
+  { blocked: true, asked: false },
+  "ask: powershell 工具里 & ./wrap.ps1 挡下",
+);
+write("run.cmd", "echo hi\nstart notepad\n");
+expect(await call("bash", { command: "cmd /c run.cmd" }), { blocked: true, asked: false }, "ask: .cmd 里的 start 挡下");
+write("outer.ps1", ".\\inner.ps1\n");
+write("inner.ps1", "Start-Process calc\n");
+expect(
+  await call("bash", { command: "powershell -File outer.ps1" }),
+  { blocked: true, asked: false },
+  "ask: 脚本再引用脚本（嵌套一层）也挡",
+);
+fs.writeFileSync(
+  path.join(dir, "u16.ps1"),
+  Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("Start-Process notepad\r\n", "utf16le")]),
+);
+expect(
+  await call("bash", { command: "powershell -File u16.ps1" }),
+  { blocked: true, asked: false },
+  "ask: UTF-16LE（带 BOM）的 .ps1 也认得",
+);
+
+// 别误伤：干净的脚本、读不到的脚本、以及只是提到名字（不执行）的命令都放行。
+write("clean.ps1", "Get-ChildItem | Sort-Object Name\n");
+expect(
+  await call("bash", { command: "powershell -File clean.ps1" }),
+  { blocked: false, asked: false },
+  "ask: 干净的 .ps1 放行",
+);
+expect(
+  await call("bash", { command: "powershell -File not-there.ps1" }),
+  { blocked: false, asked: false },
+  "ask: 读不到的脚本跳过（不误拦）",
+);
+expect(
+  await call("bash", { command: "git log --grep wrap.ps1" }),
+  { blocked: false, asked: false },
+  "ask: 只在参数里提到 .ps1、并不执行时放行",
+);
+setMode("readonly");
+expect(
+  await call("bash", { command: `powershell -File ${wrapAbs}` }),
+  { blocked: true, asked: false },
+  "readonly: 脚本里的开窗写法同样挡下",
+);
+
 console.log("term_run 按 shell 工具判定（#814）");
 setMode("readonly");
 expect(await call("term_run", { command: "ls" }), { blocked: true, asked: false }, "readonly: term_run 被拒");

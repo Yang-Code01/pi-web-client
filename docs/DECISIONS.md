@@ -10628,4 +10628,26 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改**：①背景没有 `inert`（D232 那套）：只有一个焦点循环，鼠标仍可点背后；小框只活几秒，没做。②`window` 捕获意味着小框开着时任何额外交互键都不穿透 —— 这是模态的应有语义，但以后若有面板把快捷键挂在 window 捕获上，要记得它在小框下面。③`.choose-note` 只这一档，字号可改。④文字里带上了 `{files}`（前三个脏文件），与原生框的信息量对齐；后两个键是一整句，en / ja 各一条。
 
-**验证**：真 Chromium（Vite dev + `api.hotdeploy` 桩快照，两处 `probes/` 都没覆盖这条路径）：外观量数（12px / 窗口阴影 / 标题 14 / 说明 13 / 默认焦点主按钮）；单框 Esc→false、Enter→true、点取消→false、无主按钮时 Enter 落第一颗；热部署面板上压一颗：Esc 只关小框、面板还在、第二下才关面板（z 86 > 80，`elementFromPoint` 命中框内）；模态壳上压一颗：Tab 停在框内、Esc 只关小框、壳还在。`npm --prefix web run typecheck`（含 i18n 键校验与 ui-style / 图层 / 几何守卫）、eslint、prettier 全绿。
+**验证**：真 Chromium（Vite dev + `api.hotdeploy` 桩快照，两处 `probes/` 都没覆盖这条路径）：外观量数（12px / 窗口阴影 / 标题 14 / 说明 13 / 默认焦点主按钮）；单框 Esc→false、Enter→true、点取消→false、无主按钮时 Enter 落第一颗；热部署面板上压一颗：Esc 只关小框、面板还在、第二下才关面板（z 86 > 80，`elementFromPoint` 命中框内）；模态壳上压一颗：Tab 停在框内、Esc 只关小框、壳还在。
+
+## D534 审批闸门也扫命令引用的脚本：`Start-Process` 写进 `.ps1` 再执行同样挡下（#814 补丁）
+
+**问题**：2026-12-05 排查「命令行窗口被呼出」时实测出来的两件事：
+
+- ① 闸门只看 shell 命令**文本**。为了自测控制台记录器，把 `Start-Process powershell -File …` 写进一个 `.ps1`，再 `powershell -File x.ps1` 跑 —— 三道审批全过，窗口真的弹了三次。写进 `.cmd` 的 `start` 同理。
+- ② 真正频繁闪的是另一件事：MCP `browser-use` 起的 python 自己 `AllocConsole`，默认终端是 Windows Terminal，于是跑 bridge 的那个 WT 被拉到前台（`console-watch.jsonl` 里 `PseudoConsoleWindow | python.exe` 与 `fg WindowsTerminal.exe(12088)` 同一毫秒）。这件事不归闸门管，处置是把该 MCP 改成 `enabled: false`（`~/.pi/agent/mcp.json`，要时在会话里 `/mcp` 启用）。但它说明「窗口弹出来」只能靠**提前拦**。
+
+**决定**：
+
+- `bridge/ext/approval-gate.ts` 新增 `windowOpenerBlock()`：命令文本之外，再把命令**引用**的脚本按同一组 `WINDOW_PATTERNS` 扫一遍。认 `.ps1` / `.psm1` / `.cmd` / `.bat` / `.sh`，带引号与裸写法都认，相对路径按 `cwd` 解析；脚本里再引用的脚本跟着扫，深度 3、最多 8 个文件、单文件 256 KB。
+- **只扫「被执行」的引用**（`looksExecuted()`）：`-File` / `-f` / `/c` / `-c` / `call` / `source` / `powershell` / `pwsh` / `cmd` / `bash` / `sh` 之后，或命令 / 行首，或以 `./`、`.\`、`/` 开头的路径。这一条是误伤闸：没有它，`git log --grep wrap.ps1`、`ls *.ps1` 这类只是**提到**名字的命令，会因为旁边某个脚本里有开窗写法而被拦下（第一版实测就是这么红的）。
+- 命中直接 `block`，不给审批卡（与 #814 同口径：人点了「允许」窗口照样弹），reason 带上 `文件:行号` 与那一行原文。
+- **读不到就跳过**（不存在 / 超 256 KB / 无权限）：那本来也执行不了，把 IO 错误当危险只会误伤。
+- 脚本里的**其它**危险规则（`rm -rf`、`npm install` 之类）不跟着扫：合法构建脚本里这些是常态，扫了只会逼大家关闸门。这条边界是故意的。
+
+**为什么不在 `write` / `edit` 时拦**：那等于禁掉一类文件（本仓库自己就有带开窗写法的 `.ps1`）。拦截点放在「真的要执行它」的那一刻，那里才有窗口可弹。
+
+**代价 / 可改**：①深度 3 / 8 个文件的上限意味着极端嵌套（脚本→脚本→脚本→脚本）能绕过去，要紧就把 `SCRIPT_SCAN` 调大，代价是每条 shell 命令多几次 stat。②`.vbs` / `.js` / `.mjs` 不在扫描范围（不靠 `Start-Process` 这种写法，另有判据），需要时加进 `SCRIPT_REF`。③带通配符的引用（`-File *.ps1`）按字面量解析，读不到就连过。
+
+**验证**：`node bridge/tests/gate-window.mjs` 新增 9 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、嵌套一层、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、readonly 模式同样挡），30/30 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；eslint / prettier 干净。
+`npm --prefix web run typecheck`（含 i18n 键校验与 ui-style / 图层 / 几何守卫）、eslint、prettier 全绿。
