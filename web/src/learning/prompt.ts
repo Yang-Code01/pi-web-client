@@ -22,7 +22,7 @@ import spec from "./spec.md?raw";
  */
 export const FORMAT_BRIEF = [
   "【回答格式】只输出 JSON：一行一个对象，不要代码块、不要在 JSON 前后写别的字，不要 markdown 标题与表格。",
-  '{"t":"text","md":"最多四句正文"（纯文本：不写加粗星号、井号标题、列表、表格这类 markdown 记号，页面不解释它们）}',
+  '{"t":"text","md":"最多四句正文"}（纯文本：不写加粗星号、井号标题、列表、表格这类 markdown 记号，页面不解释它们）',
   '{"t":"view","kind":"draw","title":"这张图在看什么","alt":"一句话","svg":"<svg viewBox=\\"0 0 720 300\\">…</svg>"}（颜色只用 var(--…)，不写 width/height，≤12KB）',
   '{"t":"view","kind":"steps","steps":[{"say":"第 1 页多出来的变化"}],"svg":"…"}：讲有先后的事，见 spec 第一节。',
   "结构化图（只给数据，不要写 svg）：",

@@ -84,6 +84,7 @@ export type Problem =
   | { code: "no-center" }
   | { code: "empty" }
   | { code: "too-many"; max: number }
+  | { code: "too-long"; max: number }
   | { code: "no-actors" }
   | { code: "unknown-actor"; id: string }
   | { code: "too-few"; min: number }
@@ -485,7 +486,8 @@ export function readScale(block: Block): Read<Scale> {
   const warns: Problem[] = [];
   for (const item of raw) {
     const name = nameOf(item);
-    const value = Number(obj(item)?.value ?? (typeof item === "number" ? item : Number.NaN));
+    // 数字写法（`items:[3,5]`）读不出名字，下一行本就当 bad-value 降级：不给它「已兼容」的假象。
+    const value = Number(obj(item)?.value ?? Number.NaN);
     // 数值是这张图的全部内容：读不出来、或者写了个负数（长度没有负的），整张不画。
     if (!name || !Number.isFinite(value) || value < 0) {
       return { ok: false, problem: { code: "bad-value", id: name || "?" } };
@@ -602,7 +604,7 @@ export interface Formula {
 export function readFormula(block: Block): Read<Formula> {
   const tex = str(block.tex);
   if (!tex) return { ok: false, problem: { code: "empty" } };
-  if (tex.length > LIMITS.formulaTex) return { ok: false, problem: { code: "too-many", max: LIMITS.formulaTex } };
+  if (tex.length > LIMITS.formulaTex) return { ok: false, problem: { code: "too-long", max: LIMITS.formulaTex } };
   const raw = arr(block.parts);
   if (!raw.length) return { ok: false, problem: { code: "no-parts" } };
   if (raw.length > LIMITS.formulaParts) return { ok: false, problem: { code: "too-many", max: LIMITS.formulaParts } };

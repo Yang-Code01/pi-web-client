@@ -10,7 +10,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { readTree, readWeb, readFlow, LIMITS, RELS } = await import("../src/learning/validate.ts");
+// 这一份导出一处拿全（下面按图种分段写用例，别在段中途再 await import 同一份）。
+const {
+  readTree,
+  readWeb,
+  readFlow,
+  LIMITS,
+  RELS,
+  readCompare,
+  readLayers,
+  readInstance,
+  readTimeline,
+  readScale,
+  readCause,
+  readAnalogy,
+  readFormula,
+} = await import("../src/learning/validate.ts");
 
 const NL_JS = String.fromCharCode(10);
 const node = (name, note = "", children = []) => ({ name, note, children });
@@ -192,8 +207,6 @@ test("一步缺标题只警告：谁交给谁仍然画得出来", () => {
 });
 
 // ---------------------------------------------------------------- 对比（#875）
-
-const { readCompare, readLayers, readInstance, readTimeline, readScale } = await import("../src/learning/validate.ts");
 
 test("一张正常的对比表：几样东西 × 几个方面", () => {
   const got = readCompare(
@@ -407,8 +420,6 @@ test("按比例最多八样；少于两样就不叫比", () => {
 
 // ---------------------------------------------------------------- 因果链（#876）
 
-const { readCause, readAnalogy, readFormula } = await import("../src/learning/validate.ts");
-
 test("因果链：一环接一环，至少两环", () => {
   const got = readCause(
     view("cause", {
@@ -461,7 +472,7 @@ test("比喻没写「哪里不像」：拒绝画（只讲像的比喻会把人�
   assert.equal(got.problem.code, "no-breaks");
 });
 
-test("比喻：像的地方可以成对写，也可以只给一边的名字（另一边照抄）", () => {
+test("比喻：像的地方可以成对写；写成对象只给左边时，右边留空并记一条坏形状警告", () => {
   const got = readAnalogy(view("analogy", { pairs: [["索引", "目录"], { left: "日志" }], breaks: ["不一样的地方"] }));
   assert.equal(got.ok, true);
   assert.deepEqual(got.value.pairs[0], { left: "索引", right: "目录" });

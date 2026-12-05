@@ -43,7 +43,13 @@ function mathEl(value: Formula): HTMLElement {
     .then((katex) => {
       const target = el("span", "lp-formula-rendered");
       // `render` 直接写进节点，不自己拼 HTML；`trust: false` 关掉 `\href` 这类外链命令。
-      katex.render(value.tex, target, { displayMode: true, throwOnError: true, trust: false, strict: "ignore" });
+      // 排版出错（模型写坏了 TeX）与「依赖没加载上」是两回事，各说各的。
+      try {
+        katex.render(value.tex, target, { displayMode: true, throwOnError: true, trust: false, strict: "ignore" });
+      } catch {
+        plain(value, holder, tr("这串 TeX 排不出来，先按原文给你看"));
+        return;
+      }
       holder.replaceChildren(target);
     })
     .catch(() => plain(value, holder, tr("排版没加载出来，先按原文给你看")));

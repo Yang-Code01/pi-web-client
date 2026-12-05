@@ -112,13 +112,15 @@ class TopicPage {
   private reqSeq = 0;
   /** 正在回答时的那一条：`abort()` 就是停止。 */
   private running: AbortController | null = null;
+  /** 开题那一条。跟 `running` 分开：开题在跑时用户依然可以问（不然那一句会被静默吞掉）。 */
+  private opening: AbortController | null = null;
   /** 目录与地图共用的那份模型（每次 `paint` 重算一次）。 */
   private outline: Outline | null = null;
   /** 从地图跳过来之前的落脚点（`null` 表示现在没有「回去」这件事）。 */
   private mapFrom: MapFrom | null = null;
   /** 「看原回答」要闪的那一条（`paint` 消费一次）。 */
   private pendingFlash: string | null;
-  /** 正在回答那条的滚动监听要不要继续跟着换当前页（回答时列表在长，别抢）。 */
+  /** 页面已拆 / 已关窗：异步回调据此提前退出。 */
   private closed = false;
 
   constructor(root: HTMLElement, slug: string, host: TopicHost) {
@@ -222,6 +224,8 @@ class TopicPage {
       this.closed = true;
       this.running?.abort();
       this.running = null;
+      this.opening?.abort();
+      this.opening = null;
       this.body.dispose();
       window.removeEventListener("message", this.onMessage);
       window.removeEventListener("keydown", this.onKey, true);
@@ -450,7 +454,7 @@ class TopicPage {
    */
   private async prepare(ask: string): Promise<void> {
     const controller = new AbortController();
-    this.running = controller;
+    this.opening = controller;
     let text = "";
     const ref = this.pick;
     await askTopic(
@@ -479,7 +483,7 @@ class TopicPage {
         },
       },
     );
-    this.running = null;
+    if (this.opening === controller) this.opening = null;
   }
 
   /** 开题有结论了：存进 meta，再就地重画（标题不用刷新就换了）。 */

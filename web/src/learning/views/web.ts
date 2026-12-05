@@ -8,17 +8,18 @@
 import { tr } from "../../i18n/index.ts";
 import { el } from "../dom.ts";
 import type { Block } from "../stream.ts";
-import type { Web } from "../validate.ts";
+import type { Rel, Web } from "../validate.ts";
 import { readWeb } from "../validate.ts";
 import { drawFigure } from "./shared.ts";
 
 /**
  * 11 个关系词 id → 中文（英文 / 日文在 `i18n/en.ts` / `ja.ts`）。
  *
- * 白名单在 `validate.ts` 的 `RELS`；这里只管怎么念。模型写了个不在表里的词时
- * **原样显示**（它写的字比「未知关系」有用），只是测试与 `warns` 会记一笔。
+ * 白名单在 `validate.ts` 的 `RELS`；这里只管怎么念。类型钉成 `Record<Rel, string>`：`RELS` 里
+ * 加了第 12 个词而这里没跟上，`tsc` 当场报错，不会把裸 id 印给用户。
+ * 模型写了个不在表里的词时 **原样显示**（它写的字比「未知关系」有用），只是测试与 `warns` 会记一笔。
  */
-const REL_LABEL: Record<string, string> = {
+const REL_LABEL: Record<Rel, string> = {
   "part-of": "组成",
   has: "包含",
   uses: "用到",
@@ -34,7 +35,7 @@ const REL_LABEL: Record<string, string> = {
 
 /** 关系词念成一句话：认识的走词典（三语），不认识的照抄模型写的。 */
 function relLabel(rel: string): string {
-  const known = REL_LABEL[rel];
+  const known = Object.hasOwn(REL_LABEL, rel) ? REL_LABEL[rel as Rel] : "";
   return known ? tr(known) : rel;
 }
 
@@ -47,8 +48,10 @@ function paintWeb(web: Web, fig: HTMLElement): void {
   const list = el("ul", "lp-web-links");
   for (const link of web.links) {
     const row = el("li", "lp-web-link");
-    const rel = el("span", "lp-web-rel", relLabel(link.rel));
-    row.append(rel, el("span", "lp-web-name", link.name));
+    // `rel` 缺失时 validate 只记一条警告、链路照样放行：别给一个只有背景色与内边距的空胶囊。
+    const label = relLabel(link.rel);
+    if (label) row.append(el("span", "lp-web-rel", label));
+    row.append(el("span", "lp-web-name", link.name));
     if (link.note) row.append(el("span", "lp-web-note", link.note));
     list.append(row);
   }

@@ -65,6 +65,8 @@ interface Sink {
   frame(raw: string): void;
   finish(reply: AskReply): void;
   fail(message: string, partial: string): void;
+  /** 已经有结论了没有：流干净地结束时，没结论就要补一个。 */
+  settled(): boolean;
 }
 
 function makeSink(handlers: AskHandlers): Sink {
@@ -109,6 +111,7 @@ function makeSink(handlers: AskHandlers): Sink {
   return {
     finish,
     fail,
+    settled: () => settled,
     frame: (raw) => {
       try {
         frame(raw);
@@ -171,6 +174,9 @@ async function pump(body: ReadableStream<Uint8Array>, sink: Sink): Promise<void>
     }
     feed(decoder.decode());
     if (rest.trim()) sink.frame(rest);
+    // 流干净结束、但桥没发结论（桥中途重启 / 代理把响应截在块边界）：不补一个终态，
+    // 卡片会永远停在「停止」、输入框一直禁用，只能关窗重开。
+    if (!sink.settled()) sink.finish({ text: "", interrupted: true });
   } catch (err) {
     if ((err as Error)?.name !== "AbortError") {
       sink.fail(tr("这一句没读完：{why}", { why: (err as Error).message ?? "" }), "");

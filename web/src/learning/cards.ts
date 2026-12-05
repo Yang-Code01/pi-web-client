@@ -11,7 +11,7 @@
  */
 import { fmtRelative, tr } from "../i18n/index.ts";
 import { deleteChain, type QaRow } from "./api.ts";
-import { askTopic } from "./ask.ts";
+import { askTopic, stopTopic } from "./ask.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
 import { button, el } from "./dom.ts";
 import { modelKeyOf, type LearningModelRef } from "./frame.ts";
@@ -42,7 +42,6 @@ interface CardParts {
   opts: ChainCardOpts;
   card: HTMLElement;
   body: HTMLElement;
-  furled: HTMLElement;
   input: HTMLTextAreaElement;
   send: HTMLButtonElement;
 }
@@ -154,11 +153,13 @@ function cardFoot(opts: ChainCardOpts, card: HTMLElement, body: HTMLElement): HT
   const send = button(tr("问"), "ln-go lp-card-go");
   foot.append(input, send);
   foot.hidden = !opts.writable;
-  const parts: CardParts = { opts, card, body, furled: foot, input, send };
+  const parts: CardParts = { opts, card, body, input, send };
   let running: AbortController | null = null;
   const go = (): void => {
     // 正在回答时这颗按钮就是「停止」（跟学习页那颗一个手感）。
+    // 光 abort 不够：桥看不见浏览器掐流，会把这一轮跑完并按「没中断」落盘，紧接着再问就被 409 拒掉。
     if (running) {
+      stopTopic({ ws: opts.ws(), slug: opts.slug, thread: opts.chainId });
       running.abort();
       return;
     }

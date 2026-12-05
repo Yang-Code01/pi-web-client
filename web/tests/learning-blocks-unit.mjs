@@ -28,7 +28,9 @@ test("有三种结构化图归 view：树 / 关联 / 时序（#874），别的�
 });
 
 test("不认识的种类归 other：还没画的图别当 text 硬渲染", () => {
-  for (const block of [{ t: "view", kind: "compare" }, { t: "view" }, { t: "blob" }, {}, { t: "text" }]) {
+  // `compare` 在 #875 已注册（`views/index.ts` 的 DRAWERS），不能拿它当「不认识」的例子：
+  // 用 `compare` 的话这条断言与实现直接矛盾（`blockKind` 回 "view"）—— 以前没接进 CI，一直没暴露。
+  for (const block of [{ t: "view", kind: "hologram" }, { t: "view" }, { t: "blob" }, {}, { t: "text" }]) {
     const kind = blockKind(block);
     assert.ok(["other", "text"].includes(kind), JSON.stringify(block));
     if (block.t === "view" || block.t === undefined || block.t === "blob") assert.equal(kind, "other");

@@ -103,6 +103,10 @@ const ATTRS = new Set([
   "refx",
   "refy",
   "orient",
+  "gradientunits",
+  "patternunits",
+  "spreadmethod",
+  "maskunits",
   "offset",
   "stop-color",
   "stop-opacity",
@@ -125,8 +129,9 @@ const ATTR_CANON: Record<string, string> = {
   gradientunits: "gradientUnits",
   patternunits: "patternUnits",
   spreadmethod: "spreadMethod",
-  clippath: "clipPath",
   maskunits: "maskUnits",
+  // 没有 `clippath`：`<clipPath>` 是元素名（见 ELEM_CANON），属性那边只有 `clip-path`，
+  // 写在这里只会让一个不存在的属性永远匹配不上。
 };
 
 /** 元素名的规范写法（同上）。 */
@@ -301,6 +306,9 @@ function emitOpen(scan: Scan, tok: { name: string; rest: string; selfClosing: bo
     }
     return null;
   }
+  // 拆掉的标签（`<a>`）开的一半也不写、也不进栈：关标签那边同样跳过，否则产出的是
+  // `<a …>` 配一个不存在的 `</a>` —— 不平衡的 markup 过不了 `mountSvg` 的 XML 解析。
+  if (UNWRAP.has(tok.name)) return null;
   if (!scan.seenRoot && tok.name !== "svg") return tr("这个块不是一张 SVG");
   const isRoot = !scan.seenRoot;
   const attrs = sanitizeAttrs(tok.rest, scan.prefix, isRoot);
@@ -322,8 +330,10 @@ function emitClose(scan: Scan, name: string): string | null {
     }
     return null;
   }
+  // 拆掉的标签没进栈（见 emitOpen），它的关标签也不该去弹别人的栈。
+  if (UNWRAP.has(name)) return null;
   if (scan.stack.pop() !== name) return tr("这张图不完整（标签没闭合）");
-  if (!UNWRAP.has(name)) scan.out += `</${ELEM_CANON[name] ?? name}>`;
+  scan.out += `</${ELEM_CANON[name] ?? name}>`;
   return null;
 }
 
@@ -379,7 +389,7 @@ export function prepareSvg(source: string, ns: string): SvgResult {
   if (scan.dropping || scan.stack.length) return { ok: false, reason: tr("这张图不完整（标签没闭合）") };
   if (!scan.seenRoot) return { ok: false, reason: tr("这个块不是一张 SVG") };
   const width = scan.width;
-  if (!isUsableWidth(width)) return { ok: false, reason: tr("这张图没有可用的 viewBox，不知道就多大") };
+  if (!isUsableWidth(width)) return { ok: false, reason: tr("这张图没有可用的 viewBox，不知道有多大") };
   return { ok: true, markup: scan.out, width };
 }
 
@@ -387,13 +397,14 @@ export function prepareSvg(source: string, ns: string): SvgResult {
  * 把清干净的 markup 挂进一个 SVG 节点。浏览器侧的最后一步：走 `DOMParser`，不拼 `innerHTML`。
  *
  * 进来的串已经过 `prepareSvg`（根上有 xmlns）；这里再解析一次是为了拿到真节点（`<text>` 之类也要能进
- * DOM），解析失败就当没有 —— 页面降级成「这张图没画出来」，不要抛给调用方。
+ * DOM）。只有这一路：`prepareSvg` 保证根上写了 xmlns，XML 解析成功就一定拿到 SVG 命名空间的节点；
+ * 解析失败（浏览器给出的根是 `<parsererror>`）就当没有 —— 页面降级成「这张图没画出来」，不要抛给调用方。
  */
 export function mountSvg(markup: string, width = 0): SVGSVGElement | null {
   const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
   if (doc.documentElement?.nodeName.toLowerCase() !== "svg") return null;
   if (doc.querySelector("parsererror")) return null;
-  const svg = adoptSvg(document.importNode(doc.documentElement, true)) ?? fromHtml(markup);
+  const svg = adoptSvg(document.importNode(doc.documentElement, true));
   if (!svg) return null;
   // 宽度夹到 `viewBox` 那一档（计划 §8.3 第 4 步）：比它窄的栏里铺满，比它宽的栏里不许继续放大 ——
   // 「正文 viewBox 宽 720」是排版约定，撑成整屏就不是那张图了。`width` 为 0（老调用方）时才退回 100%。
@@ -408,15 +419,4 @@ function adoptSvg(node: Element): SVGSVGElement | null {
   // SAFETY: 同一个节点名在 HTML / XML 里可以属于任意命名空间（`<foo:svg>`）——只有 namespaceURI
   // 对得上才真的是 SVG 根元素；对得上时运行时的构造器就是 SVGSVGElement，TS 只看到 Element。
   return node.namespaceURI === SVG_NS ? (node as unknown as SVGSVGElement) : null;
-}
-
-/**
- * 兵分两路时的那一路：用 HTML 解析器再走一遍。
- *
- * 没有 `xmlns` 的 `<svg>` 在 XML 文档里只是个普通 `Element`（没有 `.style`、不会被当图画）。
- * HTML 解析器会给它带上 SVG 命名空间。markup 已经过白名单，这一步不是安全边界。
- */
-function fromHtml(markup: string): SVGSVGElement | null {
-  const doc = new DOMParser().parseFromString(markup, "text/html");
-  return adoptSvg(doc.body.firstElementChild ?? doc.body);
 }

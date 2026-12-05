@@ -23,7 +23,7 @@ test("干净的一张图：原样留下，能量出 viewBox 的宽", () => {
   assert.equal(out.ok, true);
   assert.equal(out.width, 720);
   assert.match(out.markup, /<rect /);
-  // XML 大小写敏感： 被写成  的话浏览器就不认这个画布了。
+  // XML 大小写敏感：`viewBox` 被写成 `viewbox` 的话浏览器就不认这个画布了。
   assert.match(out.markup, /viewBox="0 0 720 300"/);
   assert.match(out.markup, /fill="var\(--ink\)"/);
 });
@@ -44,8 +44,23 @@ test("外链图、内嵌 HTML 删掉；链接元素拆掉但里面的字留着",
   );
   assert.equal(out.ok, true);
   assert.doesNotMatch(out.markup, /image|foreignObject|evil/i);
-  assert.doesNotMatch(out.markup, /<a /, "链接元素本身不留下");
-  assert.match(out.markup, /图上那句/, "但它包着的字要留着");
+  // `/<a /` 漏掉无属性的 `<a>`：那样开标签留在串里、关标签被拆掉，markup 不平衡，整张图挂不上。
+  assert.doesNotMatch(out.markup, /<\/?a[\s>/]/, "链接元素本身不留下");
+  assert.match(out.markup, /<text>图上那句<\/text>/, "但它包着的字要留着");
+});
+
+test("渐变 / 图案的坐标系属性留着（丢了就退回 objectBoundingBox，图画错位）", () => {
+  const out = prepareSvg(
+    svg(
+      '<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="10" y2="0" spreadMethod="pad"><stop offset="0" stop-color="var(--ink)"/></linearGradient><pattern id="p" patternUnits="userSpaceOnUse" width="4" height="4"><rect width="1" height="1"/></pattern><mask id="m" maskUnits="userSpaceOnUse"><rect width="9" height="9"/></mask></defs><rect width="10" height="10" fill="url(#g)"/>',
+    ),
+    "d1",
+  );
+  assert.equal(out.ok, true, out.ok ? "" : out.reason);
+  assert.match(out.markup, /gradientUnits="userSpaceOnUse"/);
+  assert.match(out.markup, /spreadMethod="pad"/);
+  assert.match(out.markup, /patternUnits="userSpaceOnUse"/);
+  assert.match(out.markup, /maskUnits="userSpaceOnUse"/);
 });
 
 test("事件属性一个不留", () => {

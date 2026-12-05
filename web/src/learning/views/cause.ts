@@ -20,7 +20,9 @@ function paintCause(value: Cause, fig: HTMLElement): void {
     // 最后一环后面不画箭头：链到头了，箭头指出去会让人以为还有下一环。
     if (i < value.links.length - 1) {
       const between = el("li", "lp-cause-arrow");
+      // `aria-hidden` 挡不住读屏把 `<li>` 算进列表项数：同时换成不是列表项的语义。
       between.setAttribute("aria-hidden", "true");
+      between.setAttribute("role", "presentation");
       between.append(arrowDownSvg());
       list.append(between);
     }

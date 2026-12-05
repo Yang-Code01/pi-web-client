@@ -150,9 +150,13 @@ export function scanStream(text: string): ScanResult {
     if (scanString(s, ch) || scanOpened(s, ch)) continue;
     if (ch === '"') s.inString = true;
     else if (ch === "{") {
-      if (s.depth === 0) s.start = i;
+      if (s.depth === 0) {
+        s.start = i;
+        // 只有最外层候选对象的 `{` 才等「第一个字符是引号」：嵌套的空对象（`"items":[{}]`）
+        // 也置 opened 的话，紧跟着的 `}` 会被当成「这不是 JSON」把外层候选整块作废。
+        s.opened = true;
+      }
       s.depth += 1;
-      s.opened = true;
     } else if (ch === "}" && s.depth > 0) {
       s.depth -= 1;
       if (s.depth === 0) takeCandidate(s, text, i);

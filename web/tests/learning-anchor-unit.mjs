@@ -14,9 +14,20 @@ const { locateIn, mergeRanges, trimRange, anchorOf } = await import("../src/lear
 const TEXT = "索引之所以快，是因为它跳过大部分行。就像查字典不用从头翻。";
 
 test("偏移对得上就用偏移（同一个词出现两次时才分得清是哪一个）", () => {
-  const second = TEXT.lastIndexOf("跳过");
-  const got = locateIn(TEXT, { qa: "qa-1", start: second, end: second + 2, text: "跳过" });
-  assert.deepEqual(got, { start: second, end: second + 2 });
+  const twice = `${TEXT}再跳过一行。`;
+  const first = twice.indexOf("跳过");
+  const second = twice.lastIndexOf("跳过");
+  // 前提：这个词真的出现了两次 —— 只出现一次时 lastIndexOf 与 indexOf 同值，这条用例钉不住任何东西。
+  assert.notEqual(first, second);
+  assert.deepEqual(locateIn(twice, { qa: "qa-1", start: second, end: second + 2, text: "跳过" }), {
+    start: second,
+    end: second + 2,
+  });
+  // 给第一个的偏移就指回第一个：偏移优先，不是「永远挑最后一次出现」。
+  assert.deepEqual(locateIn(twice, { qa: "qa-1", start: first, end: first + 2, text: "跳过" }), {
+    start: first,
+    end: first + 2,
+  });
 });
 
 test("偏移对不上（渲染改过了）：按原文找一次，仍然指回那句话", () => {

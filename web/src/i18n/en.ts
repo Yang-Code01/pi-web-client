@@ -1770,7 +1770,7 @@ export const en: Dict = {
   思维模型: "Mental models",
   从思维模型里取消这一张: "Remove this figure from the mental models",
   "{title} · {p1}": "{title} · {p1}",
-  // ---- Learning 保存資料（#873）
+  // ---- Learning 保存资料（#873）
   "已存到资料：{path}": "Saved to files: {path}",
   点开看看存了什么: "Open it to see what was saved",
   "读不出来：{why}": "Could not read it: {why}",
@@ -1794,6 +1794,10 @@ export const en: Dict = {
   "没有角色，画不出一来一往的顺序": "No actors, so there is no back-and-forth to show",
   "引用了不存在的角色：{id}": "It refers to an actor that is not listed: {id}",
   "东西太多了（最多 {max} 项）": "Too many items (at most {max})",
+  "太长了（最多 {max} 个字符）": "Too long (at most {max} characters)",
+  "这串 TeX 排不出来，先按原文给你看": "This TeX cannot be typeset; here it is as plain text",
+  "Learning 没加载出来（可能刚发新版本）：刷新一下再试":
+    "Learning did not load (a new version may have just shipped): refresh and try again",
   这一块里什么也没写: "This block is empty",
   "这一块的数据形状不对，读不出来": "This block's data is malformed and could not be read",
   按先后排的几步: "Steps in order",
@@ -1817,7 +1821,7 @@ export const en: Dict = {
   这张图是空的: "That image is empty",
   "这张图不完整（标签没闭合）": "That image is incomplete (a tag is not closed)",
   "这张图太大了（超过 {n}KB），先不画": "That image is too big (over {n}KB), so it is not drawn",
-  "这张图没有可用的 viewBox，不知道就多大": "That image has no usable viewBox, so there is no size to draw at",
+  "这张图没有可用的 viewBox，不知道有多大": "That image has no usable viewBox, so there is no size to draw at",
   "桥没有回话（可能没在运行）": "The bridge did not answer (it may not be running)",
   "桥没有回话：{why}": "The bridge did not answer: {why}",
   "桥回了 {status}，不是预期的答复": "The bridge answered {status}, which is not what was expected",

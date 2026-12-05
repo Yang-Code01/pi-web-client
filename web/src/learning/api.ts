@@ -169,6 +169,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const said = typeof body?.error === "string" ? body.error : "";
     throw new Error(said || tr("桥回了 {status}，不是预期的答复", { status: res.status }));
   }
+  // 200 但体不是 JSON（登录页 / SPA 兜底页 / 代理插的页）：以前把 `null` 当 T 交出去，
+  // 调用方读 `listTopics(...).topics` 直接白屏。宁可在这里给一句人话。
+  if (!body) throw new Error(tr("桥回了 {status}，不是预期的答复", { status: res.status }));
   return body as T;
 }
 

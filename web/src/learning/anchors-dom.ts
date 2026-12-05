@@ -87,6 +87,12 @@ function pointOf(root: HTMLElement, container: Node, offset: number): number | n
       hit = total;
       return;
     }
+    // 文本节点要先计数：以前只递归、不累加，走到容器之前的那几段（以及前面的元素里的字）全没算进去，
+    // 端点落在元素上时偏移就偏小，锚点存错、下划线画到别处。
+    if (node.nodeType === Node.TEXT_NODE) {
+      total += (node as Text).data.length;
+      return;
+    }
     if (node.nodeType === Node.ELEMENT_NODE && (node as Element).hasAttribute(NO_SELECT)) return;
     for (const kid of Array.from(node.childNodes)) {
       visit(kid);

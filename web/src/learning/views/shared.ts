@@ -36,24 +36,10 @@ export function reasonOf(problem: Problem): string {
   switch (problem.code) {
     case "no-root":
       return tr("没有根节点，画不出一棵树");
-    case "too-deep":
-      return tr("层级太深了（最多 {max} 层）", { max: problem.max });
-    case "too-wide":
-      return tr("一层里东西太多（最多 {max} 项）", { max: problem.max });
     case "no-center":
       return tr("没有中心那样东西，画不出它和谁有关");
     case "no-actors":
       return tr("没有角色，画不出一来一往的顺序");
-    case "unknown-actor":
-      return tr("引用了不存在的角色：{id}", { id: problem.id });
-    case "too-many":
-      return tr("东西太多了（最多 {max} 项）", { max: problem.max });
-    case "too-few":
-      return tr("太少了（至少要 {min} 项）", { min: problem.min });
-    case "misaligned":
-      return tr("对比表的行与列对不齐（「{id}」这一行）", { id: problem.id });
-    case "bad-value":
-      return tr("数值读不出来（「{id}」这一项）", { id: problem.id });
     case "no-breaks":
       return tr("比喻没写「哪里不像」——只讲像的比喻会把人带偏");
     case "no-parts":
@@ -62,6 +48,32 @@ export function reasonOf(problem: Problem): string {
       return tr("没写这句公式用大白话怎么读");
     case "empty":
       return tr("这一块里什么也没写");
+    default:
+      // 带数字的都在这里：拆成两个 switch，是因为一条函数里塞 15 个分支就到复杂度上限了。
+      return numbered(problem);
+  }
+}
+
+/** 原因里要填一个数（上限 / 下限 / 哪一行）的那些码。 */
+function numbered(problem: Problem): string {
+  switch (problem.code) {
+    case "too-deep":
+      return tr("层级太深了（最多 {max} 层）", { max: problem.max });
+    case "too-wide":
+      return tr("一层里东西太多（最多 {max} 项）", { max: problem.max });
+    case "unknown-actor":
+      return tr("引用了不存在的角色：{id}", { id: problem.id });
+    case "too-many":
+      return tr("东西太多了（最多 {max} 项）", { max: problem.max });
+    case "too-long":
+      // 同一个「超了」，但这里是 TeX 源码的字符数，不是条数：说成「项」会把人带偏。
+      return tr("太长了（最多 {max} 个字符）", { max: problem.max });
+    case "too-few":
+      return tr("太少了（至少要 {min} 项）", { min: problem.min });
+    case "misaligned":
+      return tr("对比表的行与列对不齐（「{id}」这一行）", { id: problem.id });
+    case "bad-value":
+      return tr("数值读不出来（「{id}」这一项）", { id: problem.id });
     default:
       return tr("这一块的数据形状不对，读不出来");
   }

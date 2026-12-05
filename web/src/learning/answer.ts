@@ -100,6 +100,8 @@ export class AnswerView {
     const node = renderBlock(block, `l${(this.seq += 1)}`, { live: true });
     if (this.live?.className === node?.className && this.live?.tagName === "P" && node) {
       this.live.textContent = node.textContent;
+      // 刚补上的已完成块会被 `update()` 追加到末尾，这一格就落到中间了：改完字再挪回末尾。
+      if (this.root.lastElementChild !== this.live) this.root.append(this.live);
       return;
     }
     this.live?.replaceWith(node ?? el("span"));

@@ -94,3 +94,13 @@ test("漂亮的缩进（`{` 之后先换行）照样是一个块", () => {
   assert.equal(done.length, 1);
   assert.equal(done[0].md, "缩进写也对");
 });
+
+test("块里带空对象 / 嵌套对象：外层照样是一个完整的块", () => {
+  // `[{}]` 里的 `{` 曾经也置 opened，紧跟着的 `}` 被当成「这不是 JSON」，把外层候选的 start/depth
+  // 一起清掉 —— 整块静默消失，用户看到的是「模型写的这张图没画出来」。
+  const nested = '{"t":"view","kind":"layers","items":[{}],"title":"a"}';
+  const { done } = scanStream(`${nested}\n`);
+  assert.equal(done.length, 1);
+  assert.equal(done[0].kind, "layers");
+  assert.equal(done[0].title, "a");
+});

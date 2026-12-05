@@ -36,9 +36,6 @@ const DRAWERS: Record<string, Drawer> = {
   formula: drawFormula,
 };
 
-/** 认得的 `kind`（`spec.md` 里写的名字，别处不要再自造同义词）。 */
-export const VIEW_KINDS = Object.keys(DRAWERS);
-
 /** 这个 `kind` 有没有人画（没有的话 `blocks.ts` 给一行占位，别留个窟窿）。 */
 export function isViewKind(kind: string): boolean {
   return Object.hasOwn(DRAWERS, kind);
@@ -46,6 +43,7 @@ export function isViewKind(kind: string): boolean {
 
 /** 一个 `view` 块 → 一个节点；不认识的 `kind` 返回 `null`。 */
 export function renderView(block: Block, live = false): HTMLElement | null {
-  const drawer = DRAWERS[str(block.kind)];
+  // 原型链上的键（`constructor` / `toString` / `__proto__`）也是真值：先问「自己有没有」。
+  const drawer = Object.hasOwn(DRAWERS, str(block.kind)) ? DRAWERS[str(block.kind)] : null;
   return drawer ? drawer(block, live) : null;
 }

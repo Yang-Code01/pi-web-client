@@ -49,7 +49,7 @@ export function blockTitle(block: Block): string {
   return str(block.title).trim();
 }
 
-/** 图的 `viewBox` 宽（`prepareSvg` 已经保证有）；没有就是 0，调用方据此夹宽度。 */
+/** `steps` 的一页：那一句要说的话 + 这一页的图。 */
 export interface StepPage {
   say: string;
   svg: string;
@@ -162,7 +162,11 @@ export type StepsMode = "pages" | "progressive" | "flat";
  * - `flat`：共用一张图但一处标注都没有（或者标错到没有一处在 1..N 之间）→ 降级成整张 + 一行原因。
  */
 export function stepsMode(block: Block): StepsMode {
-  const pages = stepPages(block);
+  return modeOfPages(stepPages(block));
+}
+
+/** 已经截到上限的那几页才算数：`hasStepMark` 的合法范围与截断后的页数一致，不然后几页会静默消失。 */
+function modeOfPages(pages: StepPage[]): StepsMode {
   const shared = pages[0]?.svg ?? "";
   if (pages.some((page) => page.svg && page.svg !== shared)) return "pages";
   return hasStepMark(shared, pages.length) ? "progressive" : "flat";
@@ -188,7 +192,7 @@ function hasStepMark(svg: string, pageCount: number): boolean {
  */
 function stepsBlock(block: Block, ns: string, opts: RenderOpts): HTMLElement | null {
   const pages = stepPages(block).slice(0, MAX_STEPS);
-  const mode = stepsMode(block);
+  const mode = modeOfPages(pages);
   const fig = el("figure", "lp-fig");
   const title = blockTitle(block);
   if (title) fig.append(el("figcaption", "lp-fig-cap", title));
