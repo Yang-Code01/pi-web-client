@@ -25,7 +25,21 @@ test("干净的一张图：原样留下，能量出 viewBox 的宽", () => {
   assert.match(out.markup, /<rect /);
   // XML 大小写敏感：`viewBox` 被写成 `viewbox` 的话浏览器就不认这个画布了。
   assert.match(out.markup, /viewBox="0 0 720 300"/);
-  assert.match(out.markup, /fill="var\(--ink\)"/);
+  // `var()` 只在 CSS 语境里解释得开：presentation attribute 里写它就是 black（用户报过整张图发黑）。
+  assert.match(out.markup, /style="fill:var\(--ink\)"/);
+  assert.doesNotMatch(out.markup, /fill="var\(--ink\)"/);
+});
+
+test("带 var() 的几个属性并成一条 style；外链 url() 仍不留", () => {
+  const out = prepareSvg(
+    svg('<rect fill="var(--surface)" stroke="var(--border)" stroke-width="1.5" style="opacity:.9"/>'),
+    "d3",
+  );
+  assert.equal(out.ok, true);
+  assert.match(out.markup, /stroke-width="1\.5"/);
+  assert.match(out.markup, /style="fill:var\(--surface\);stroke:var\(--border\);opacity:\.9"/);
+  const evil = prepareSvg(svg('<rect fill="url(https://evil/x.svg#a)"/>'), "d3");
+  assert.doesNotMatch(evil.markup, /evil/);
 });
 
 test("脚本整段删掉；样式表只抄规则、markup 里没有 <style>", () => {

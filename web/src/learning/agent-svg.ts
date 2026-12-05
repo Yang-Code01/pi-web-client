@@ -215,14 +215,35 @@ const REF_ATTRS = new Set(["href", "xlink:href"]);
 /** 事件属性与取外部资源的那两个：一个不留。 */
 const isDroppedAttr = (name: string): boolean => name.startsWith("on") || name === "src" || name === "srcset";
 
+/**
+ * 这个属性要不要改写成行内样式；`null` = 照常当属性处理。
+ *
+ * 两种情况：① 本来就是 `style`（只留四个画图属性）；② 值里有 `var()` —— 变量只在 CSS 语境里解释得开。
+ * 白名单外的属性不留，也就没有「搬进样式」这一说；带外链 `url()` 的整条不要（行内样式同样会去取）。
+ */
+function asDecl(name: string, value: string, prefix: string): string[] | null {
+  if (name === "style") {
+    const style = filterStyle(value, prefix);
+    return style ? style.split(";") : [];
+  }
+  if (!value.includes("var(") || isDroppedAttr(name) || name === "id") return null;
+  if (!ATTRS.has(name) || !safeDecl(value)) return null;
+  return [`${name}:${rewriteUrls(value, prefix)}`];
+}
+
+/** `url(…)` 只许指本文档里的 id（`url(#a)`）；其它 url( 一律算外链。 */
+function localUrlsOnly(value: string): boolean {
+  return !value.replace(/url\(\s*#[^)]*\)/g, "").includes("url(");
+}
+
+/** 行内样式的值：不许外链、不许脚本、不许把属性和别的声明隔断的字符。 */
+function safeDecl(value: string): boolean {
+  return localUrlsOnly(value) && !/javascript:|expression/i.test(value) && !/["';]/.test(value);
+}
+
 /** 白名单 + 根节点上的尺寸不要（尺寸由 viewBox 决定）。 */
 const isKeptAttr = (name: string, isRoot: boolean): boolean =>
   ATTRS.has(name) && !(isRoot && (name === "width" || name === "height"));
-
-function styleAttr(value: string, prefix: string): string | null {
-  const style = filterStyle(value, prefix);
-  return style ? `style="${escapeAttr(style)}"` : null;
-}
 
 /**
  * 一个属性该不该留、留成什么样。返回 `null` = 丢掉。
@@ -238,8 +259,9 @@ function pickAttr(name: string, value: string, ctx: AttrCtx): string | null {
     return value.startsWith("#") ? `${name}="#${ctx.prefix}${value.slice(1)}"` : null;
   }
   if (name === "id") return `id="${escapeAttr(`${ctx.prefix}${value}`)}"`;
-  if (name === "style") return styleAttr(value, ctx.prefix);
   if (!isKeptAttr(name, ctx.isRoot)) return null;
+  // 外链 url() 一个都不留：浏览器真会照着去取（fill="url(https://…)" 也是一次请求）。
+  if (!localUrlsOnly(value)) return null;
   if (name === "viewbox") ctx.onViewBox(value);
   return `${ATTR_CANON[name] ?? name}="${escapeAttr(rewriteUrls(value, ctx.prefix))}"`;
 }
@@ -273,10 +295,21 @@ function sanitizeAttrs(rest: string, prefix: string, isRoot: boolean): AttrResul
     },
   };
   const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)')/g;
+  const decls: string[] = [];
   for (let m = re.exec(rest); m; m = re.exec(rest)) {
-    const kept = pickAttr(m[1].toLowerCase(), m[3] ?? m[4] ?? "", ctx);
+    const name = m[1].toLowerCase();
+    const value = m[3] ?? m[4] ?? "";
+    // `style` 与「带 var() 的属性」都落进同一个 style 属性：presentation attribute 不认 CSS 变量，
+    // `fill="var(--surface)"` 留在属性里就是解析失败 → fill 回到 initial（黑块），模型连想修都没得改。
+    const decl = asDecl(name, value, prefix);
+    if (decl) {
+      decls.push(...decl);
+      continue;
+    }
+    const kept = pickAttr(name, value, ctx);
     if (kept) out.push(kept);
   }
+  if (decls.length) out.push(`style="${escapeAttr(decls.join(";"))}"`);
   return { text: out.length ? ` ${out.join(" ")}` : "", viewBox };
 }
 

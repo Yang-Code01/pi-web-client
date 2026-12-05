@@ -48,6 +48,19 @@
   --rule: var(--line);
   --sheet: var(--panel);
 
+  /* 模型手边还有一套人人都熟的通用名字（surface / border / muted…）。它们同样不在主站 token 表里，
+     图里写 `fill="var(--surface)"` 就又是一块黑（用户报过的「显示异常」正是这种）。既然名字的语意
+     一一对得上，就给它们别名，别让模型猜。 */
+  --surface: var(--panel);
+  --bg: var(--panel);
+  --card: var(--panel);
+  --background: var(--panel);
+  --border: var(--line);
+  --divider: var(--line);
+  --muted: var(--dim);
+  --subtle: var(--dim);
+  --faint: var(--dim);
+
   --bad: var(--danger);
   --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
   --r-causes: color-mix(in srgb, var(--warn) 55%, var(--ink));
