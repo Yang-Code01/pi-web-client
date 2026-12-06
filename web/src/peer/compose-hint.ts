@@ -1,4 +1,8 @@
 import { tr } from "../i18n/index.ts";
+import { isRichEmpty } from "../notes/rich.ts";
+
+/** 已经挂过占位符监听的输入框：换会话会重建节点，同一节点重复 bind 时不要重复挂。 */
+const watched = new WeakSet<HTMLElement>();
 
 /**
  * 底部输入区那套文案：平时「发给 xxx · 发送」，编辑一条已发消息时换成「编辑这条消息 · 保存」。
@@ -21,6 +25,33 @@ class ComposeHint {
     this.hint = hint;
     this.base = self ? tr("写给自己") : tr("发给 {p1}", { p1: nickname });
     this.paint(false);
+    this.watchEmpty(body);
+  }
+
+  /**
+   * 组字期间自己重算 `data-empty`。
+   *
+   * 编辑器的 `onInput` 在组字中直接 return（`web/src/notes/editor.ts`），`data-empty` 要等上屏才更新，
+   * 于是占位符（`.peer-rich[data-empty="1"]::before`）在整个拼音打字的几秒里压在预编辑文字上——
+   * 两层字叠在一起，用户看到的就是灰字盖着拼音。这里只改属性、不碰 DOM：组字中换 DOM 会让浏览器
+   * 静默结束组字（D440）。
+   */
+  private watchEmpty(body: HTMLElement): void {
+    if (watched.has(body)) return;
+    watched.add(body);
+    const sync = (): void => this.syncEmpty();
+    body.addEventListener("compositionstart", sync);
+    body.addEventListener("compositionupdate", sync);
+    body.addEventListener("compositionend", sync);
+    // 组字中有的浏览器只派 input（isComposing=true）不派 compositionupdate；上屏后的 input 不归这里管。
+    body.addEventListener("input", (ev) => {
+      if ((ev as InputEvent).isComposing) sync();
+    });
+  }
+
+  private syncEmpty(): void {
+    if (!this.body) return;
+    this.body.dataset.empty = isRichEmpty(this.body.innerHTML) ? "1" : "0";
   }
 
   /** 两个口径来回切；重画输入框后也要再钉一次，否则会退回创建时那套。 */
