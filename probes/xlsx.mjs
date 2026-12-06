@@ -37,6 +37,9 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const SID = "zz-xlsx-105";
 
 for (const d of [STATE, SESSIONS, WORK, OUT]) fs.mkdirSync(d, { recursive: true });
+// 「文件管理器」自 D332 起默认不占顶栏（`DEFAULT_HIDDEN`），本探针要靠它开文件：启动桥之前先写一份界面
+// 偏好，否则这颗按钮带 `hidden`，`openSession()` 点不到（探针自 #864 起就一直失败在这一步）。
+fs.writeFileSync(path.join(STATE, "ui.json"), JSON.stringify({ chrome: { files: true } }));
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 let failures = 0;
@@ -400,6 +403,17 @@ try {
   check("默认宽度受视口约束", def.w === Math.min(1180, vw - 48), String(def.w));
   check("默认高度受视口约束", def.h === Math.min(780, vh - 48), String(def.h));
   check("默认居中", Math.abs(def.l - (vw - def.w) / 2) <= 2, JSON.stringify(def));
+
+  // D544：挪窗顶栏不出「手」（与终端一致）。`body.win-dragging` 那一半在真拖动上量，
+  // 由 `web/tests/dialog-geom-browser.mjs` 的 18k2 覆盖（那边拖得动）；本探针只量这颗头自己，
+  // 而且**真把鼠标移到头上**再读 —— 静息态的 cursor 证明不了「悬停也不给提示」。
+  const hr = await page.locator(".sd-head").first().boundingBox();
+  await page.mouse.move(hr.x + hr.width / 2, hr.y + hr.height / 2);
+  const headCur = await page
+    .locator(".sd-head")
+    .first()
+    .evaluate((el) => getComputedStyle(el).cursor);
+  check("标题条悬停不是手", headCur === "default", headCur);
 
   const drag = async (sel, dx, dy, yOff = 0) => {
     const r = await page.locator(sel).first().boundingBox();

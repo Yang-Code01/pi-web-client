@@ -1195,6 +1195,23 @@ try {
   await page.mouse.up();
   ok(shadow.box !== "none", `拖动中面板有阴影（${JSON.stringify(shadow)}）`);
 
+  // 18k2. 拖顶栏不出「手」（D544）：悬停与拖动全程都是普通箭头，与终端一致
+  await clear();
+  await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
+  const cbox = await page.locator(".win-head-drag").boundingBox();
+  // 先真的把鼠标移到顶栏上：静息态的 cursor 说明不了「悬停也不给提示」。
+  await page.mouse.move(cbox.x + 8, cbox.y + cbox.height / 2);
+  const hoverCursor = await page.evaluate(() => getComputedStyle(document.querySelector(".win-head-drag")).cursor);
+  ok(hoverCursor === "default", `顶栏悬停不出手（${hoverCursor}）`);
+  await page.mouse.down();
+  await page.mouse.move(cbox.x + 28, cbox.y + cbox.height / 2 + 10);
+  const dragCursor = await page.evaluate(() => ({
+    body: getComputedStyle(document.body).cursor,
+    head: getComputedStyle(document.querySelector(".win-head-drag")).cursor,
+  }));
+  await page.mouse.up();
+  ok(dragCursor.body === "default" && dragCursor.head === "default", `拖动全程不出手（${JSON.stringify(dragCursor)}）`);
+
   // 18f. 贴边满高的抽屉顶栏不拖（`edge: "left"` 就没有位置可言）
   await clear();
   await mount("scratch", { width: 360, height: 600, min: [320, 240], edge: "left", head: true });
