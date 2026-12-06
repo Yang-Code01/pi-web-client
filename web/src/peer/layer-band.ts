@@ -15,6 +15,7 @@
  * 因为选择器开了就把一扇不相干的浮窗突然抬到它上面去（PR #898 第三轮评审）。
  */
 import type { SheetDialog } from "../sheet/dialog.ts";
+import { exitFullscreenQuietly } from "./modal-move.ts";
 
 export interface LayerBandHost {
   /** `#layer`：预览弹窗 / 菜单 / 看图器都挂在这里。 */
@@ -84,6 +85,13 @@ export class LayerBand {
   bindLayerEsc(close: () => void): void {
     const onKey = (ev: KeyboardEvent): void => {
       if (ev.key !== "Escape" || this.sheetOnTop()) return;
+      // 预览开着真·全屏时，这一按 Esc 归浏览器（退出全屏）：先吃掉，别顺手把预览也关了。
+      const doc = this.host.layer.ownerDocument;
+      if (doc.fullscreenElement) {
+        ev.stopPropagation();
+        exitFullscreenQuietly(doc);
+        return;
+      }
       // 捕获阶段就把这一下吃掉：不冒泡到「Esc 关选择器」那条全局监听
       // （否则在预览里按 Esc，预览关了、下面的选择器也一起关了）。
       ev.stopPropagation();

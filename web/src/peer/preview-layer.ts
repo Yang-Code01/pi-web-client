@@ -53,7 +53,8 @@ export class PreviewLayer {
     const body = h("div", "body");
     modal.append(head, meta, body);
     this.host.layer.append(scrim, modal);
-    move = makeModalMovable(modal, head, { maxButton: maxBtn });
+    // 最大化 = 真·全屏（用户 2026-12-07）：内网通常是 iframe 弹框，只铺满 iframe 不够。
+    move = makeModalMovable(modal, head, { maxButton: maxBtn, fullscreen: true });
     this.move = move;
     // 挂上去之后再算层带：`sync()` 看的是 `#layer` 里有没有东西，早于 append 抬不起来。
     this.host.band.sync();

@@ -2564,6 +2564,17 @@ body.embedded .brand .nm {
   height: 100%;
 }
 
+/* 真·全屏（Fullscreen API，用户 2026-12-07）：整块屏幕都是它，不再留 10px 边、
+   圆角与描边。特异性要压过上面的 `.modal.preview.max`，所以带上 :fullscreen。 */
+.modal.preview.max:fullscreen {
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+
 /* 影音：浏览器自带播放器，居中、按宽度收住。 */
 .modal.preview .media {
   display: block;
