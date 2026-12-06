@@ -25,6 +25,7 @@ import { shouldAdvanceBridgeId } from "./build-record.mjs";
 import { discardStage, promoteDist } from "../web/scripts/promote-dist.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = path.resolve(import.meta.dirname, "..");
 const PACKAGES = ["bridge", "peer", "web"];
@@ -172,9 +173,26 @@ function previousRecord() {
   try {
     const prev = JSON.parse(fs.readFileSync(idFile, "utf8")) ?? {};
     const str = (v) => (typeof v === "string" ? v : "");
-    return { id: str(prev.id), sha: str(prev.sha), webId: str(prev.webId) };
+    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return { id: str(prev.id), sha: str(prev.sha), webId: str(prev.webId), shellApi: num(prev.shellApi) };
   } catch {
-    return { id: "", sha: "", webId: "" };
+    return { id: "", sha: "", webId: "", shellApi: null };
+  }
+}
+
+/**
+ * 壳的契约版本（`bridge/src/host/api.ts` 的 `SHELL_API`，D541）。
+ *
+ * 热部署靠它判断「刚编出来这个壳，正在跑的那个还能不能接着用」：只有它变了才要整组重启。
+ * 从**编好的** dist 里读，不解析源码：tsc 刚写过那份，它才是这次真要被 node 加载的东西。
+ */
+async function shellApiOf(built) {
+  if (!built) return null;
+  try {
+    const mod = await import(pathToFileURL(path.join(root, "bridge", "dist", "host", "api.js")).href);
+    return Number.isInteger(mod.SHELL_API) ? mod.SHELL_API : null;
+  } catch {
+    return null;
   }
 }
 
@@ -188,16 +206,21 @@ const verdict = shouldAdvanceBridgeId({
 const recordId = verdict.advance ? id : previous.id;
 const recordSha = verdict.advance ? sha : previous.sha;
 const webId = targets.includes("web") ? id : previous.webId || previous.id;
+// 这次没编 bridge 就沿用上一份：`--only web` 不该把壳的契约版本抹掉。
+const shellApi = (await shellApiOf(targets.includes("bridge"))) ?? previous.shellApi;
 // 没有基线时 `id`/`sha` 留空（脑会读到版本号），但 webId 单独记：
 // web 的 id 是 vite 编译时嵌进 bundle 的，这次就算没编 bridge 也得让它和页面比得上（D497）。
 const record = {
   ...(recordId ? { id: recordId, sha: recordSha } : {}),
   ...(webId ? { webId } : {}),
+  ...(typeof shellApi === "number" ? { shellApi } : {}),
   at: new Date().toISOString(),
 };
 if (fs.existsSync(path.join(root, "bridge", "dist"))) {
-  if (!recordId && !webId) {
+  if (!recordId && !webId && typeof shellApi !== "number") {
     // 什么都没编：写个空对象只会让脑读到 undefined。
+    // （只编了 bridge、又没有基线时，`shellApi` 仍然要落盘：壳靠它判断“这次编出来的壳还能不能
+    // 接着用旧的”，没有这个字段就只能退回代码指纹保守地要求整组重启，D541。）
     console.log(`不写 bridge/dist/build-id.json：${verdict.why}`);
   } else {
     if (!verdict.advance && recordId) console.log(`build-id 不前进（仍是 ${recordId}）：${verdict.why}`);

@@ -98,8 +98,13 @@ export class BrainLink extends EventEmitter {
   private rid = 0;
   /** 壳的构建指纹（面板用来提示「壳也变了」）。 */
   hostBuildId = "";
-  /** 壳自己那份代码已经和磁盘不一样了：面板要在点之前就红字预告「会连会话一起重启」。 */
+  /**
+   * 磁盘上的壳代码和正在跑的不一样：面板说一句「壳有新代码，等下次整组重启」。
+   * 这**不是**「这次会断会话」的意思 —— 那要看 `hostApiStale`（D541）。
+   */
   hostStale = false;
+  /** 壳的**对外契约**版本变了（`SHELL_API`）：热部署一定会停在「需整组重启」。 */
+  hostApiStale = false;
   publicPort = 0;
   /** 换到了新一代（壳通知 activate 时置位）。 */
   activated = false;
@@ -334,6 +339,7 @@ export class BrainLink extends EventEmitter {
       case "snapshot": {
         // 壳发的是 [{id, turnActive}]；旧形态是纯 id 数组，两种都认。
         this.hostStale = Boolean(msg.hostStale);
+        this.hostApiStale = Boolean(msg.hostApiStale);
         const list = (msg.sessions ?? []) as Array<string | { id?: string; turnActive?: boolean }>;
         this.liveIds = list.map((s) => (typeof s === "string" ? s : String(s?.id ?? ""))).filter(Boolean);
         this.turns = new Map(
@@ -365,6 +371,7 @@ export class BrainLink extends EventEmitter {
         return;
       case "host-stale":
         this.hostStale = Boolean(msg.stale);
+        this.hostApiStale = Boolean(msg.apiStale);
         return;
       case "line": {
         const w = this.watchers.get(String(msg.sessionId));

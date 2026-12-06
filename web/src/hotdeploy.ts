@@ -30,7 +30,7 @@ const STAGE_TEXT: Record<string, string> = {
   observing: "新脑就绪，观察 5 秒确认它不会立刻掉线，再切",
   switched: "已切换到新脑：会话没断，pid 不变",
   failed: "换脑失败，老脑继续服务",
-  "needs-group-restart": "壳的代码也变了，这次要整组重启（会话会被切断）",
+  "needs-group-restart": "壳的对外契约变了，这次要整组重启（会话会被切断）",
 };
 /** 步骤表右侧那一格很窄：同一个 stage 给一句短标签，详细说明留给横幅。 */
 const STAGE_SHORT: Record<string, string> = {
@@ -248,7 +248,7 @@ class HotdeployPanel {
       const ok = await askConfirm({
         title: tr("先暂存主检出的改动，再热部署？"),
         body:
-          this.snap?.hosted && !this.snap.hostStale
+          this.snap?.hosted && !this.snap.hostApiStale
             ? tr("主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。", {
                 files,
               })
@@ -353,8 +353,18 @@ class HotdeployPanel {
     this.nowBox.append(el("span", "hot-k", tr("会话")), el("span", "hot-mono", tr("{n} 个在跑", { n: snap.sessions })));
     if (this.down) this.nowBox.append(el("span", "hot-down", tr("（桥已停，等新进程）")));
     if (run?.phase === "running") this.nowBox.append(el("span", "hot-down", tr("（部署中）")));
-    // 壳自己的代码变了：等到构建完才说就晚了 —— 用户点下去之前就得知道这回会连会话一起重启。
-    if (snap.hostStale) this.nowBox.append(el("span", "hot-down", tr("（壳的代码也变了：这次部署会连会话一起重启）")));
+    // 两种「壳变了」要分开说（D541）：契约变了 → 这次一定连会话一起整组重启，点之前就得知道；
+    // 只是代码变了 → 照常换脑，壳的新代码等下次整组重启。
+
+    if (snap.hostApiStale) {
+      // 契约变了：这一次部署一定停在「需整组重启」，点击前就得说。
+      this.nowBox.append(el("span", "hot-down", tr("（壳的对外契约变了：这次部署要连会话一起整组重启）")));
+    } else if (snap.hostStale) {
+      // 只是壳内部改了：照常换脑，壳的新代码等下一次整组重启。
+      this.nowBox.append(
+        el("span", "hot-down", tr("（壳有新代码，对外接口没变：这次照常换脑，壳的新代码等下次整组重启）")),
+      );
+    }
   }
 
   private paintBranches(snap: HotdeploySnapshot | null, phase: Phase): void {
@@ -539,16 +549,20 @@ class HotdeployPanel {
           el("span", "", tr(" —— {branch} 上没有新提交，这次没编译、也没换进程。", { branch: run.branch ?? "" })),
         );
       } else if (run?.stage === "needs-group-restart") {
-        // 构建成功但壳自己也变了：不能说「已切换到新脑」，那是另一条路径的结论。
+        // 构建成功但壳的契约变了：不能说「已切换到新脑」，那是另一条路径的结论。
         line.append(
           el("b", "", tr("构建完成，需要整组重启")),
-          el("span", "", tr(" —— 壳的代码也变了，重启后新代码才会生效，正在跑的会话会被切断。")),
+          el("span", "", tr(" —— 壳的对外契约变了，重启后新代码才会生效，正在跑的会话会被切断。")),
         );
       } else if (run?.stage) {
         line.append(
           el("b", "", tr("已切换到新脑")),
           el("span", "", tr(" —— 正在跑的会话没有断，pid 不变，页面会自己接上。")),
         );
+        if (this.snap?.hostStale) {
+          // 壳的代码也换了，但对外接口没变：这次只换脑，壳的新代码等下一次整组重启。
+          line.append(el("div", "hot-why", tr("壳的新代码没生效：接口没变，不用为它重启，下次整组重启时带上。")));
+        }
       } else {
         line.append(
           el("b", "", tr("已部署 {branch}", { branch: run?.branch ?? "" })),
@@ -632,7 +646,7 @@ class HotdeployPanel {
     const box = this.banner("warn");
     const n = this.snap?.sessions ?? 0;
     box.textContent =
-      this.snap?.hosted && !this.snap.hostStale
+      this.snap?.hosted && !this.snap.hostApiStale
         ? tr("{n} 个会话正在跑。换代只换桥本身，它们不会被切断，页面会自己接上。", { n })
         : tr("会切断 {n} 个正在跑的会话（含你现在这个），部署完这页要刷新一次。", { n });
     return box;

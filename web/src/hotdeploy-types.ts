@@ -56,8 +56,13 @@ export interface HotdeploySnapshot {
   linkedWorktree: boolean;
   /** 壳在前面挡着（#634）：换代只换脑，页面重连后接着看，会话不被切断。旧桥没有这个字段。 */
   hosted?: boolean;
-  /** 磁盘上的壳代码已经变了：这次部署会连会话一起重启（面板在点击前就该红字预告）。 */
+  /** 磁盘上的壳代码比正在跑的新（但对外接口没变）：面板说「壳有新代码，等下次整组重启」。 */
   hostStale?: boolean;
+  /**
+   * 壳的**对外契约**变了（`SHELL_API`，D541）：热部署一定会停在「需整组重启」。
+   * 面板拿它区分「这次只换脑」与「这次要连会话一起重启」—— 以前只有 `hostStale`，把两者混成一件了。
+   */
+  hostApiStale?: boolean;
   log: string;
   branches: HotdeployBranch[];
 }

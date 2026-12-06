@@ -28,3 +28,22 @@ export const BUILD_ID: string = typeof raw.id === "string" && raw.id ? raw.id : 
  * 旧格式没有 `webId` 时退回 `BUILD_ID`（那时三包总是一起编）。
  */
 export const WEB_BUILD_ID: string = typeof raw.webId === "string" && raw.webId ? raw.webId : BUILD_ID;
+
+/**
+ * 磁盘上这份构建声明的壳契约版本（`shellApi`，见 `host/api.ts`）。
+ *
+ * **每次调用都重读**：壳要拿它跟内存里的 `SHELL_API` 比，判断这次编出来的壳还能不能继续用旧的；
+ * 模块加载时读一次的话，热部署编完它永远是启动那一刻的数。
+ * 老构建（这个字段还没有的年代）返回 `null`，调用方必须退回保守判据。
+ */
+export function readShellApiOnDisk(): number | null {
+  try {
+    const file = JSON.parse(
+      fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "build-id.json"), "utf8"),
+    ) as { shellApi?: unknown };
+    const n = file?.shellApi;
+    return typeof n === "number" && Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}

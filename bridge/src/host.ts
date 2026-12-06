@@ -9,7 +9,6 @@
  *
  * 逃生口：`PI_HOST_DISABLE=1` 时 index.js 按老样子自己听公网口（不经过壳、不跨代）。
  */
-import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -23,6 +22,10 @@ import { BrainProxy } from "./host/proxy.ts";
 import { CONTROL_PROTO, ControlConn, controlPath, serveControl, type ControlMessage } from "./host/control.ts";
 import { UsageLedger } from "./host/ledger.ts";
 import { Terminals } from "./terminal.ts";
+import { buildIdOnDisk, shellFingerprint } from "./host/fingerprint.ts";
+import { SHELL_API } from "./host/api.ts";
+import { readShellApiOnDisk } from "./build-id.ts";
+import { deployLanding } from "./hotdeploy.ts";
 
 /** pi 会等回答的扩展 UI 方法（docs/rpc-extension-ui.md 的 dialog methods）。其余都是只播报的。 */
 const AWAITED_UI_METHODS = new Set(["select", "confirm", "input", "editor"]);
@@ -131,42 +134,6 @@ function repoRoot(): string {
   return path.resolve(import.meta.dirname, "..", "..");
 }
 
-/** 壳自己的构建指纹：换脑之后再验一遍，壳变了就只能整组重启（用户选定的边界）。 */
-function selfFingerprint(): string {
-  const dir = path.join(repoRoot(), "bridge", "dist");
-  const hash = crypto.createHash("sha256");
-  const walk = (d: string): void => {
-    let entries: fs.Dirent[] = [];
-    try {
-      entries = fs.readdirSync(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(".js") && (d.endsWith("host") || p === path.join(dir, "host.js"))) {
-        try {
-          hash.update(fs.readFileSync(p));
-        } catch {
-          /* 读不到就不进指纹 */
-        }
-      }
-    }
-  };
-  walk(dir);
-  return hash.digest("hex").slice(0, 12);
-}
-
-function buildIdOnDisk(): string {
-  try {
-    const raw = JSON.parse(fs.readFileSync(path.join(repoRoot(), "bridge", "dist", "build-id.json"), "utf8"));
-    return String(raw.id ?? "");
-  } catch {
-    return "";
-  }
-}
-
 let seqId = 0;
 const brainsByPid = new Map<number, Brain>();
 function newBrainId(): string {
@@ -199,19 +166,23 @@ async function main(): Promise<void> {
   let expectingSwap = false;
   /** 这次交换对应的子进程；握手前就退出时靠它认人，而不是只看 pid。 */
   let swapChild: ReturnType<typeof spawn> | null = null;
-  let hostBuildId = selfFingerprint();
+  const hostBuildId = shellFingerprint(root);
   /**
-   * 磁盘上的壳代码已经和正在跑的这份不一样了？面板要在用户点下去之前就说「这一次会连会话
-   * 一起重启」（D407 story 23）—— 等到构建完才发现就晚了。指纹读文件，5 秒缓存。
+   * 磁盘上的壳代码比在跑的新？（只是面板上那句话）—— 它不再决定要不要重启，那是 `hostApiStale`。
    */
   let staleAt = 0;
   let stale = false;
   const hostStale = (): boolean => {
     if (Date.now() - staleAt > 5000) {
       staleAt = Date.now();
-      stale = selfFingerprint() !== hostBuildId;
+      stale = shellFingerprint(root) !== hostBuildId;
     }
     return stale;
+  };
+  /** 磁盘上编出来的壳，对外契约跟正在跑的这份不一样？—— D541 里「必须整组重启」的唯一判据。 */
+  const hostApiStale = (): boolean => {
+    const disk = readShellApiOnDisk();
+    return disk !== null && disk !== SHELL_API;
   };
   let deploy: DeployState = { phase: "idle", at: 0 };
   /** 所有部署状态变更都从这里走：壳自己记住，同时立刻告诉当前脑。
@@ -322,6 +293,10 @@ async function main(): Promise<void> {
     version: VERSION,
     buildId: hostBuildId,
     hostStale: hostStale(),
+    /** 壳对外的契约版本：正在跑的是哪一个、磁盘上编出来的是哪一个（D541）。 */
+    shellApi: SHELL_API,
+    shellApiOnDisk: readShellApiOnDisk(),
+    hostApiStale: hostApiStale(),
     pid: process.pid,
     uptime: Math.round(process.uptime()),
     brain: brain ? { pid: brain.pid, buildId: brain.buildId, ready: brain.ready } : null,
@@ -479,6 +454,17 @@ async function main(): Promise<void> {
       log(`拒绝握手：proto ${msg.proto} ≠ ${CONTROL_PROTO}`);
       conn.send({ t: "reject", reason: `proto-mismatch:${CONTROL_PROTO}` });
       conn.close();
+      // 控制协议变了只可能是「磁盘上这份壳跟正在跑的不一样」—— 那正是整组重启的活。不在这里
+      // 把它翻译成 needs-group-restart，面板只会说「新脑在切换前退出（0）」，看不出该干什么。
+      if (deploy.phase === "running" || deploy.phase === "observing") {
+        const theirs = Number(msg.proto);
+        publishDeploy({
+          phase: "needs-group-restart",
+          at: Date.now(),
+          ok: false,
+          reason: `控制协议版本变了（在跑 ${CONTROL_PROTO}，新脑 ${Number.isFinite(theirs) ? theirs : "?"}），需要整组重启`,
+        });
+      }
       // 拒绝就是拒绝：不能把 next 交给 onMessage，否则 close 落地前的 ready / spawn /
       // stdin / shutdown 仍会被当成一个合法脑执行。
       return null;
@@ -490,6 +476,7 @@ async function main(): Promise<void> {
         t: "snapshot",
         hostBuildId,
         hostStale: hostStale(),
+        hostApiStale: hostApiStale(),
         publicPort: port,
         buildId: next.buildId,
         sessions: snapshotSessions(),
@@ -524,6 +511,7 @@ async function main(): Promise<void> {
         t: "snapshot",
         hostBuildId,
         hostStale: hostStale(),
+        hostApiStale: hostApiStale(),
         publicPort: port,
         buildId: next.buildId,
         sessions: snapshotSessions(),
@@ -857,7 +845,7 @@ async function main(): Promise<void> {
       }
     }, 5000).unref();
     publishDeploy({ ...deploy, phase: "switched", at: Date.now(), ok: true, brainPid: next.pid });
-    hostBuildId = selfFingerprint();
+    // 别把 hostBuildId 改成磁盘上的指纹：那是「我等于磁盘」的谎，会让「壳有新代码」在每次成功换脑后消失。
   }
 
   function failDeploy(b: Brain, reason: string): void {
@@ -881,20 +869,28 @@ async function main(): Promise<void> {
       return;
     }
     publishDeploy({ phase: "running", at: Date.now() });
-    const before = hostBuildId;
     const run = await runDeployWorker({ root, port, sock, brainBuildId: brain?.buildId ?? "", branch, stash, log });
     if (run.spawnError || run.code !== 0) {
       publishDeploy({ phase: "failed", at: Date.now(), ok: false, reason: run.reason });
       return;
     }
-    const after = selfFingerprint();
-    if (after !== before) {
-      // 壳自己变了：整组重启是唯一安全的出路（用户选定）。此刻不切，让面板红字预告。
+    // 要不要跟着换壳，只看契约版本（D541）：壳的代码变了、契约没变时照常换脑，面板另说一句
+    // 「壳有新代码，等下次整组重启」。
+    const apiOnDisk = readShellApiOnDisk();
+    const landing = deployLanding({
+      apiOnDisk,
+      runningApi: SHELL_API,
+      fingerprintOnDisk: shellFingerprint(root),
+      fingerprintRunning: hostBuildId,
+    });
+    if (landing === "restart") {
+      // 契约变了：新旧壳不能互相替，整组重启是唯一安全的出路。此刻不切，让面板红字预告。
+      log(`壳的契约版本变了（在跑 ${SHELL_API}，磁盘 ${apiOnDisk ?? "未声明"}）：需要整组重启`);
       publishDeploy({
         phase: "needs-group-restart",
         at: Date.now(),
         ok: false,
-        reason: "壳的代码也变了，需要整组重启",
+        reason: "壳的对外契约变了，需要整组重启",
       });
       return;
     }
@@ -930,7 +926,7 @@ async function main(): Promise<void> {
     env.PI_HOST_LINK = sock;
     env.PI_WEB_PORT = String(port);
     env.PI_HOST_PID = String(process.pid);
-    env.PI_BUILD_ID = buildIdOnDisk() || env.PI_BUILD_ID || "";
+    env.PI_BUILD_ID = buildIdOnDisk(root) || env.PI_BUILD_ID || "";
     const child = spawn(process.execPath, [brainEntry], {
       cwd: process.cwd(),
       env,
@@ -1152,14 +1148,17 @@ async function main(): Promise<void> {
   // 无人接的壳：90 秒没有脑连上就带着孩子一起走（不留幽灵）。
   let lastBrainSeen = Date.now();
   let lastStale = hostStale();
+  let lastApiStale = hostApiStale();
   setInterval(() => {
     if (brain?.ready) lastBrainSeen = Date.now();
     if (shuttingDown) return;
-    // 壳自己的代码变了要尽快让面板知道（点击前红字预告，D407 story 23）。
+    // 壳自己的代码/契约变了要尽快让面板知道（点击前红字预告，D407 story 23 / D541）。
     const stale = hostStale();
-    if (stale !== lastStale) {
+    const apiStale = hostApiStale();
+    if (stale !== lastStale || apiStale !== lastApiStale) {
       lastStale = stale;
-      brain?.conn.send({ t: "host-stale", stale });
+      lastApiStale = apiStale;
+      brain?.conn.send({ t: "host-stale", stale, apiStale });
     }
     if (Date.now() - lastBrainSeen > 90_000) {
       log("90 秒没有可用的脑，收掉这一组");
