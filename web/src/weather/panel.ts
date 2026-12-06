@@ -50,7 +50,6 @@ export function openWeather(host: SheetHost): void {
   win.setAttribute("aria-label", tr("天气"));
   win.innerHTML = `${sprite()}
     <header class="wx-titlebar">
-      <span class="wx-lights"><button class="close" data-close aria-label="${tr("关闭")}"></button><i class="min"></i><button class="max" data-max aria-label="${tr("最大化")}"></button></span>
       <span class="wx-title">${tr("天气")}</span>
       <button class="wx-x" data-close aria-label="${tr("关闭")}">✕</button>
     </header>
@@ -85,7 +84,6 @@ class Panel {
   private seg: Record<string, string> = {};
   private timer = 0;
   private raf = 0;
-  private maxed = false;
   /** 连续失败几次：页脚在「数据更新于」后面追加「（暂时取不到）」，成功一次就归零。 */
   private fails = 0;
   /** 浮层 / 大地图开着时，Esc 归面板：挂 window 捕获，压住面板自己那层（D532 同一手法）。 */
@@ -549,7 +547,7 @@ class Panel {
     const target = ev.target;
     if (!(target instanceof Element)) return;
     const hit = target.closest<HTMLElement>(
-      "[data-city],[data-del],[data-geo],[data-detail],[data-day],[data-nav],[data-strip],[data-seg],[data-close],[data-max],[data-zoom],[data-layer],[data-map-close],[data-wd]",
+      "[data-city],[data-del],[data-geo],[data-detail],[data-day],[data-nav],[data-strip],[data-seg],[data-close],[data-zoom],[data-layer],[data-map-close],[data-wd]",
     );
     if (!hit) {
       if (!target.closest(".wx-pop")) this.closeDetail();
@@ -562,7 +560,6 @@ class Panel {
   /** 外壳上的按钮（关窗 / 最大化 / 地图的缩放与图层）：认领了返回 true。 */
   private chrome(d: DOMStringMap): boolean {
     if (d.close != null) void this.host.close();
-    else if (d.max != null) this.toggleMax();
     else if (d.zoom != null) this.zoomBy(Number(d.zoom));
     else if (d.layer != null) this.setLayer(d.layer === "pm25" ? "pm25" : "aqi");
     else if (d.mapClose != null) this.closeMap();
@@ -587,11 +584,6 @@ class Panel {
       const F = this.forecast;
       return this.showDetail(d.detail as DetailKind, F ? this.todayIdx(F) : 0, hit);
     }
-  }
-
-  private toggleMax(): void {
-    this.maxed = !this.maxed;
-    this.win.classList.toggle("wx-maxed", this.maxed);
   }
 
   /** 浮层里的分段切换：记下这一档，然后原地重画同一份浮层。 */

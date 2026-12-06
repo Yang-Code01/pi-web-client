@@ -429,18 +429,8 @@ try {
   const surface = await page.locator(".wx-back").first().getAttribute("data-mac-surface");
   check("是 data-mac-surface=window 的遮罩", surface === "window", String(surface));
   // 左上三颗灯：红/绿是 <button>（只给 i 写尺寸时它们会是方块），三颗必须一样大、都是圆的。
-  const lights = await page.locator(".wx-lights > *").evaluateAll((nodes) =>
-    nodes.map((n) => {
-      const cs = getComputedStyle(n);
-      const r = n.getBoundingClientRect();
-      return { tag: n.tagName.toLowerCase(), w: r.width, h: r.height, radius: cs.borderRadius };
-    }),
-  );
-  check(
-    "左上三颗灯一样大、都是圆的",
-    lights.length === 3 && lights.every((l) => Math.abs(l.w - l.h) < 1.5 && l.radius === "50%" && l.w > 8),
-    JSON.stringify(lights),
-  );
+  check("标题栏不再有左上那三颗灯", (await page.locator(".wx-lights").count()) === 0);
+  check("右上还有一颗 ✕ 关窗", (await page.locator(".wx-x").count()) === 1);
   const loaded = await until(async () => ((await heroTemp.textContent()) ?? "").includes("°"), 10000, "hero 温度");
   check("hero 显示当前温度", loaded, await heroTemp.textContent());
   const winBox = await settled();
@@ -470,17 +460,6 @@ try {
     await page.evaluate(() => document.activeElement?.classList.contains("wx-q") === true),
   );
   check("hero 用家里那枚图标", (await page.locator(".wx-hero-loc .wx-mini").count()) === 1);
-  await page.locator(".wx-lights .max").click();
-  check(
-    "绿点：最大化",
-    await until(async () => (await page.locator(".wx-window.wx-maxed").count()) === 1, 4000, "最大化"),
-  );
-  await page.locator(".wx-lights .max").click();
-  check(
-    "绿点再点一次还原",
-    await until(async () => (await page.locator(".wx-window.wx-maxed").count()) === 0, 4000, "还原"),
-  );
-
   check(
     "按钮温度与面板 hero 一致",
     (await dock.first().locator(".wx-temp").textContent()) === `${HERO_TEMP}°`,
@@ -912,6 +891,8 @@ try {
     .evaluate((node) => node.scrollHeight > node.clientHeight + 1);
   check("窄窗 900：内容区可滚", canScroll);
   await shot("6-narrow900.png");
+  await page.locator(".wx-x").click();
+  check("点 ✕ 关窗", await until(async () => !(await isOpen()), 5000, "✕ 关窗"));
   await setZoom(baseZoom);
 
   ws.close();

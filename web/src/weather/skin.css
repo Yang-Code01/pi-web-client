@@ -119,49 +119,15 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
   backdrop-filter: blur(30px) saturate(140%);
 }
 
-/* 绿点 = 最大化 / 还原：铺满可用区域（`#app` 有 zoom，尺寸走 --vw1/--vh1，不写裸 vw/vh） */
-.wx-window.wx-maxed {
-  width: calc(var(--vw1) * 94);
-  height: calc(var(--vh1) * 92);
-  max-width: none;
-  max-height: none;
-}
-
 .wx-titlebar {
   height: 38px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  justify-content: center;
   padding: 0 12px;
+  position: relative;
   background: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0));
-}
-.wx-lights {
-  display: flex;
-  gap: 8px;
-}
-/* 三颗灯里只有中间那颗是 <i>，红/绿是真正的 <button>（关窗、最大化）：尺寸与圆角必须
-   写成「所有子元素」，只写 `i` 时按钮会保持默认的方块尺寸（就是截图里那两颗方块）。 */
-.wx-lights > :is(i, button) {
-  width: 12px;
-  height: 12px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  display: block;
-  appearance: none;
-  font-size: 0;
-}
-.wx-lights .close {
-  background: #ff5f57;
-  cursor: pointer;
-}
-.wx-lights .min {
-  background: #febc2e;
-  opacity: 0.45;
-}
-.wx-lights .max {
-  background: #28c840;
-  cursor: pointer;
 }
 .wx-title {
   flex: 1;
@@ -171,6 +137,10 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
   letter-spacing: 0.3px;
 }
 .wx-x {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  translate: 0 -50%;
   width: 24px;
   height: 24px;
   border: 0;
