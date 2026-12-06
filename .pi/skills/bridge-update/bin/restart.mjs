@@ -489,11 +489,12 @@ async function main() {
   // `selfFingerprint`），跟 `build-id.json` 的 `id`（`<sha>-<base36 时间>`）不是一回事 —— 拿它比
   // 永远不相等，每次整组重启都会误报 start-failed（D541）。要比的是壳里那颗脑的 buildId
   // （= PI_BUILD_ID = build-id.json 的 id）；没有壳的旧检出（没有 `brain` 字段）才看顶层。
-  const runningId = h.brain === null ? "" : h.brain ? h.brain.buildId : h.buildId;
-  if (!runningId) {
+  if (h.brain === null) {
     finish("start-failed", { error: `${PORT} 上壳起来了，但脑 45 秒内没握手（/healthz 的 brain 一直是 null）` });
   }
-  if (expectedId && runningId !== expectedId) {
+  const runningId = h.brain ? h.brain.buildId : h.buildId;
+  // 没写 build-id.json 的检出（手跑 dev）两边都是空，没什么可比，跳过。
+  if (runningId && expectedId && runningId !== expectedId) {
     finish("start-failed", { error: `${PORT} 上跑的还是旧 build（健康检查 ${runningId} ≠ 期望 ${expectedId}）` });
   }
   newPid = Number.isInteger(h.pid) ? h.pid : await portPid(PORT);
