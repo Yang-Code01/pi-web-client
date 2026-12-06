@@ -239,6 +239,24 @@ async function waitHealthy(ms) {
   return null;
 }
 
+/**
+ * 等到壳把脑拉起来再返回（`/healthz` 的 `brain` 非空）。
+ *
+ * 壳是先 `listen` 再 `spawnBrain`（`bridge/src/host.ts` 起飞段），刚 listen 完那一瞬间
+ * `/healthz` 里的 `brain` 恒为 `null`、顶层 `buildId` 是壳自己的 12 位指纹 —— 拿它比
+ * `build-id.json` 的 id 永远不等，整组重启照样误报 start-failed（D541）。
+ * 返回 `null` 表示脑在窗口内一直没握手；没有 `brain` 字段的老桥（脑就在顶层）直接返回。
+ */
+async function waitBrain(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const h = await health();
+    if (h && h.brain !== null) return h;
+    await sleep(300);
+  }
+  return null;
+}
+
 function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
@@ -462,14 +480,20 @@ async function main() {
 
   startBridge();
   log("新进程已启动，等 /healthz …");
-  const h = await waitHealthy(45_000);
+  const t0 = Date.now();
+  let h = await waitHealthy(45_000);
   if (!h) finish("start-failed", { error: "45 秒内 /healthz 没有起来；看 bridge-live.log。" });
+  // 壳先 listen 再 spawnBrain：第一个 200 往往还没有脑，继续等它握手，别拿壳指纹当脑的 buildId。
+  if (h.brain === null) h = (await waitBrain(45_000 - (Date.now() - t0))) ?? h;
   // 有壳时 /healthz 顶层的 `buildId` 是**壳自己的指纹**（12 位十六进制，见 `host.ts` 的
   // `selfFingerprint`），跟 `build-id.json` 的 `id`（`<sha>-<base36 时间>`）不是一回事 —— 拿它比
   // 永远不相等，每次整组重启都会误报 start-failed（D541）。要比的是壳里那颗脑的 buildId
-  // （= PI_BUILD_ID = build-id.json 的 id）；没有壳的旧检出直接看顶层。
-  const runningId = h.brain?.buildId || h.buildId;
-  if (runningId && expectedId && runningId !== expectedId) {
+  // （= PI_BUILD_ID = build-id.json 的 id）；没有壳的旧检出（没有 `brain` 字段）才看顶层。
+  const runningId = h.brain === null ? "" : h.brain ? h.brain.buildId : h.buildId;
+  if (!runningId) {
+    finish("start-failed", { error: `${PORT} 上壳起来了，但脑 45 秒内没握手（/healthz 的 brain 一直是 null）` });
+  }
+  if (expectedId && runningId !== expectedId) {
     finish("start-failed", { error: `${PORT} 上跑的还是旧 build（健康检查 ${runningId} ≠ 期望 ${expectedId}）` });
   }
   newPid = Number.isInteger(h.pid) ? h.pid : await portPid(PORT);

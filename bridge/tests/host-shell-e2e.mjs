@@ -28,6 +28,32 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pi-host-e2e-"));
 const BRAINS = path.join(TMP, "brains");
 fs.mkdirSync(BRAINS, { recursive: true });
 
+// 壳自己的指纹算的是 `bridge/dist/host.js`（+ `host/*.js`）在盘上的内容：想造「壳落后」只能改它。
+// 备份放**盘上**而不是只存内存：进程被 SIGKILL / CI 超时杀掉时 `process.on("exit")` 根本不会跑，
+// 只靠内存副本就会让 dist/host.js 永久带着那行注释 —— 之后本机每个壳都一直 hostStale（面板反复喊
+// 整组重启），而且与源码构建产物对不上，排查时反而像真的壳落后了（D541 评审）。
+const hostJs = path.join(ROOT, "bridge", "dist", "host.js");
+const hostJsBak = `${hostJs}.e2e-bak`;
+function restoreHostJs() {
+  try {
+    if (!fs.existsSync(hostJsBak)) return;
+    fs.copyFileSync(hostJsBak, hostJs);
+    fs.rmSync(hostJsBak, { force: true });
+  } catch {
+    /* 构建产物没了就算了 */
+  }
+}
+function markHostJsStale() {
+  fs.copyFileSync(hostJs, hostJsBak);
+  fs.appendFileSync(hostJs, "\n// e2e: 模拟壳的代码在盘上变了一次\n");
+}
+// 上一轮被强杀时留下的备份先回写：壳启动时取的指纹得对着干净的构建产物。
+if (fs.existsSync(hostJsBak)) {
+  restoreHostJs();
+  console.error("注意：上次运行没来得及还原 bridge/dist/host.js，已按备份回写");
+}
+process.on("exit", restoreHostJs);
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 失败时壳来不及收子进程，按进程树一起收，别让假脑/假 pi 留在下一轮里。 */
@@ -243,17 +269,7 @@ try {
   // 8b. 壳自己的代码在盘上变了（往 dist/host.js 追加一行注释 = 一次新构建）：换脑没法换壳，
   // 所以「壳落后」这件事换完之后必须还在。旧实现会在切换时把指纹重记成磁盘那份，从此谎报
   // 已同步（D541）；这条断言就是为了钉住它。
-  const hostJs = path.join(ROOT, "bridge", "dist", "host.js");
-  const hostJsBefore = fs.readFileSync(hostJs);
-  const restoreHostJs = () => {
-    try {
-      if (!fs.readFileSync(hostJs).equals(hostJsBefore)) fs.writeFileSync(hostJs, hostJsBefore);
-    } catch {
-      /* 构建产物没了就算了 */
-    }
-  };
-  process.on("exit", restoreHostJs);
-  fs.appendFileSync(hostJs, "\n// e2e: 模拟壳的代码在盘上变了一次\n");
+  markHostJsStale();
   // hostStale 有 5 秒缓存：先等到壳自己发现（这一步同时也把缓存刷成 true），换脑完之后
   // 要再等过 5 秒，读到的才是现算的值——否则读到的只是刚才那份缓存，断言形同虚设。
   await until(async () => (await get("/api/host/status")).body?.hostStale === true, "壳发现盘上的壳代码变了", 15000);
