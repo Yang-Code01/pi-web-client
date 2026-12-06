@@ -53,6 +53,9 @@ export class CityBar {
   /** 定位失败：搜索框下面补一行「无法定位，请选一座城市」。 */
   geoNote = false;
   private hits: GeoHit[] = [];
+  /** 搜索这条路的状态：空着 / 正在问 / 有结果 / 没结果 / 出错 —— 不再「什么都没发生」。 */
+  private state: "idle" | "loading" | "done" | "empty" | "error" = "idle";
+  private query = "";
   private seq = 0;
   private timer = 0;
   private dragFrom: number | null = null;
@@ -128,8 +131,16 @@ export class CityBar {
     const box = this.win.querySelector(".wx-hits");
     if (!(box instanceof HTMLElement)) return;
     if (!this.hits.length) {
-      box.hidden = true;
-      box.innerHTML = "";
+      const note =
+        this.state === "loading"
+          ? tr("正在搜索…")
+          : this.state === "empty"
+            ? tr("没搜到「{q}」，换个说法试试", { q: this.query })
+            : this.state === "error"
+              ? tr("搜索失败，稍后再试")
+              : "";
+      box.innerHTML = note ? `<p class="wx-hit-note">${esc(note)}</p>` : "";
+      box.hidden = !note;
       return;
     }
     box.innerHTML = this.hits
@@ -195,6 +206,8 @@ export class CityBar {
       node.hidden = query ? !(city && (city.name.includes(query) || city.sub.includes(query))) : false;
     });
     this.hits = [];
+    this.query = query;
+    this.state = query ? "loading" : "idle";
     this.paintHits();
     window.clearTimeout(this.timer);
     const seq = ++this.seq;
@@ -205,11 +218,13 @@ export class CityBar {
         .then((list) => {
           if (seq !== this.seq) return;
           this.hits = list.slice(0, MAX_HITS);
+          this.state = this.hits.length ? "done" : "empty";
           this.paintHits();
         })
         .catch(() => {
           if (seq !== this.seq) return;
           this.hits = [];
+          this.state = "error";
           this.paintHits();
         });
     }, DEBOUNCE_MS);
@@ -223,6 +238,7 @@ export class CityBar {
   /** 点别处（或关掉搜索）：把命中列表收起来。 */
   dismissHits(): void {
     this.hits = [];
+    this.state = "idle";
     this.seq += 1;
     window.clearTimeout(this.timer);
     this.paintHits();
@@ -255,6 +271,7 @@ export class CityBar {
       this.active = this.cities.length - 1;
     }
     this.hits = [];
+    this.state = "idle";
     this.seq += 1;
     this.paintHits();
     const box = this.win.querySelector<HTMLInputElement>(".wx-q");

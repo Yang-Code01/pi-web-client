@@ -6031,6 +6031,8 @@ export const en: Dict = {
   世界卫生组织UVI: "WHO UV index",
   "数据更新于 {t}": "Updated {t}",
   删除城市: "Delete city",
+  "没搜到「{q}」，换个说法试试": "Nothing for “{q}” — try another spelling",
+  "搜索失败，稍后再试": "Search failed — try again in a moment",
   搜索城市: "Search cities",
   体感温度: "Feels like",
   "体感温度更低。": "Feels colder than it is.",

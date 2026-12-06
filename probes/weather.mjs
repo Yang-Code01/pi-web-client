@@ -276,7 +276,12 @@ try {
       const blank = Math.abs(lon - 118.17) < 0.4;
       return route.fulfill({ json: blank ? { type: "FeatureCollection", features: [] } : districtsBody });
     }
-    if (kind === "geocode") return route.fulfill({ json: geocodeBody });
+    if (kind === "geocode") {
+      const q = url.searchParams.get("q") ?? "";
+      if (q === "没有这个地方") return route.fulfill({ json: { results: [] } });
+      if (q === "搜不到") return route.fulfill({ status: 502, json: { error: "probe" } });
+      return route.fulfill({ json: geocodeBody });
+    }
     if (kind === "reverse") return route.fulfill({ json: { city: "南京", region: "江苏省", locality: "" } });
     if (kind === "air") {
       const points = (url.searchParams.get("points") ?? "").split(";").filter(Boolean);
@@ -654,6 +659,28 @@ try {
     await page.locator(".wx-hero-loc").textContent(),
   );
   check("搜索框清空、命中收起", (await query.inputValue()) === "" && (await page.locator(".wx-hit").count()) === 0);
+
+  // 搜索的三种「没有结果」以前都是一片空白：现在每种都说一句。
+  await query.fill("没有这个地方");
+  check(
+    "零结果会说「没搜到」",
+    await until(
+      async () => ((await page.locator(".wx-hit-note").first().textContent()) ?? "").includes("没搜到"),
+      6000,
+      "零结果提示",
+    ),
+  );
+  await query.fill("搜不到");
+  check(
+    "请求失败会说「搜索失败」",
+    await until(
+      async () => ((await page.locator(".wx-hit-note").first().textContent()) ?? "").includes("搜索失败"),
+      6000,
+      "失败提示",
+    ),
+  );
+  await query.fill("");
+  await until(async () => (await page.locator(".wx-hit-note").count()) === 0, 4000, "状态行收起");
 
   // 再加一座，留着测拖排序。
   await query.fill("南平");

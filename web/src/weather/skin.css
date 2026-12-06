@@ -377,6 +377,8 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
 /* 搜索命中（Open-Meteo geocoding）：点一条就加一张城市卡。 */
 .wx-hits {
   display: flex;
+  /* 侧栏矮的时候也别被挤出 0 高度（搜索命中比城市卡重要） */
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 2px;
   max-height: 210px;
@@ -405,6 +407,14 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
 }
 .wx-hit small {
   font-size: 10px;
+  color: var(--wx-faint);
+}
+/* 搜索这条路的状态行（正在搜 / 没搜到 / 失败）：以前失败与零结果都是「一片空白」 */
+.wx-hit-note {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--wx-faint);
 }
 
