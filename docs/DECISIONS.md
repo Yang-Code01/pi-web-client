@@ -10896,3 +10896,21 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - `.modal-drag`（内网通预览弹窗）**没有运行时探针**，只有样式守卫与这条决策；要补就照 18k2 在 peer 页面里加一段。
 - `web/tests/ui-style-unit.mjs` 的 `drag-hand`：块级声明级判定（不是手写正则扫整块），`cursor` 三种值 + 头部自己 `:hover` 变色；`:is()` / `:where()` 包顶栏也认（已用临时注入的 `.win-head-drag:is()` / `.sd-head:hover` 反证过能红）。`npm --prefix web run typecheck` 会跑。
 - 顺带：`probes/xlsx.mjs` 与 `web/tests/ui-style-unit.mjs` 的偏离是为了让探针在 #864（`DEFAULT_HIDDEN` 隐藏文件管理器）之后还能跑 —— 种一个 `ui.json` 打开它，不属于本决策的语义。
+
+## D545 内网通预览的「最大化」是真·全屏：走 Fullscreen API，拿不到权限才退回铺满 iframe（用户 2026-12-07）
+
+**问题**：用户在内网通里预览一份 html，点预览顶栏那颗「最大化」，弹窗只铺满了内网通那扇 iframe 弹框（截图里弹框外面还是别的窗口）。内网通是主界面的一扇 iframe（`app.ts` 的 `openPeerSheet`），预览弹窗的 `.max` 是 CSS 的 `inset: 10px` —— 它只能铺满**这份文档的视口**，而这份视口就是 iframe 的大小。
+
+**决定**：
+
+- `makeModalMovable` 增加 `fullscreen?: boolean`；预览层（`preview-layer.ts`）传 `true`。最大化 = `modal.requestFullscreen()`，还原 / 关闭 = `document.exitFullscreen()`。
+- 视觉状态仍由 `.max` 类表达（`applyMax`），但**以 `fullscreenchange` 为准**：按 Esc 退出全屏由浏览器发起，不经过按钮，那条路径也得把类、图标、还原位置一起收回来（`applyMax` 幂等）。
+- 拿不到全屏权限（`document.fullscreenEnabled === false` 或请求被拒）时，`enter()` 照样 `applyMax(true)` —— 退回原来的「铺满 iframe」，不是什么都不发生。
+- `layer-band.ts` 的 Esc：全屏里那一按先 `exitFullscreen()` 并吃掉，不关预览。
+- `app.ts` 给 `iframe.peer-frame` 补 `allow="fullscreen"`（`iframe` 的 `element.allow` 就是权限策略，等价于旧属性 `allowfullscreen`）：同源的 Chrome 目前不给也能进全屏（实测 `fullscreenEnabled === true`），但别的浏览器 / 以后收紧时靠它，显式声明更稳。
+
+**为什么**：只有 Fullscreen API 能跨 iframe 边界铺到整块屏幕；让父页配合「把内网通弹框也最大化」只能铺满浏览器窗口（标题栏还在），而且要把两层状态互相通知。`.max` 保留为退路，是因为 iframe 可能没被授权、或者浏览器拒绝请求（比如没有用户手势）—— 那种情况下用户仍该看见「它变大了」。
+
+**代价 / 可改**：①全屏是操作系统级的：盖住任务栏与其它窗口，Esc 或「还原」退出；②iframe 里进全屏依赖父页给权限，`app.ts` 已加 `allow`，其它嵌入方要自己加 `allowfullscreen`；③`modal-move.ts` 是通用件，目前只有预览开 `fullscreen`，别的弹窗仍是一次性 `.max`；④`.max` 的视觉状态只在「自己就是 `fullscreenElement`」时为真 —— 预览里再点视频控件进全屏时，预览会退回原位、视频独占全屏（浏览器不会替我们把弹窗恢复成全屏）。
+
+**验证**：`probes/peer-preview-fullscreen.mjs`（假 API + 真构建产物，不用起 bridge）14 条：iframe 里 `fullscreenElement` 是弹窗、几何 = 外层视口 1240×820（不是 iframe 的 900×600）、还原 / Esc 退回、`document.exitFullscreen()`（浏览器发起、不走按钮）也能把 `.max` 与按钮一起收回、全屏里点 ✕ 先退全屏、`fullscreenEnabled=false` 与 `requestFullscreen()` 被拒两条都退回 `.max`（880×580）、独立 `/peer` 页同样全屏。把 `web/src/peer/{modal-move,preview-layer,layer-band}.ts` 与 `peer.css`、`app.ts` 的改动 stash 掉重编再跑，红 5 条（最大化后 `fullscreenElement` 为 null、几何停在 880×580），恢复后全过。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget` 通过。**没验的**：外层包在 `zoom:1.5` 里的那种主界面（真机是 `#app { zoom }`）—— Playwright 在祖先 `zoom` 下算的点击坐标会偏、落不到卡片上；全屏几何与 `zoom` 无关（CSS 只有 `inset: 0`，一个 `vw`/`vh` 都没用），所以那一条留在人工验收。

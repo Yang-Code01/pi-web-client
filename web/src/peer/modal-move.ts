@@ -11,6 +11,12 @@
  * - 位置按视口夹住，窗口缩小后重新夹一遍，别把标题栏拖到屏幕外就再也抓不回来。
  *
  * 最大化交给样式表的 `.max`（铺满视口、去掉 max-height）；还原回到最大化前的位置。
+ *
+ * 2026-12-07 用户：内网通是主界面里的一扇 iframe 弹框，`.max` 只能铺满**这扇 iframe**，
+ * 他要的是真全屏。所以带 `fullscreen: true` 的弹窗走 Fullscreen API（铺满整块屏幕，
+ * 不受外层 iframe / 弹框限制），拿不到全屏权限（iframe 没 `allowfullscreen`、浏览器拒绝）
+ * 时退回原来的 `.max`。全屏的进出以 `fullscreenchange` 为准 —— 按 Esc 由浏览器退出全屏，
+ * 那条路径不经过按钮，状态也要跟着回来。
  */
 import { tr } from "../i18n/index.ts";
 import { ic } from "./icons.ts";
@@ -26,6 +32,8 @@ export interface ModalMoveOpts {
   maxClass?: string;
   /** 最大化按钮：状态变了要换图标与 title / aria-label。 */
   maxButton?: HTMLButtonElement;
+  /** 最大化 = 真·全屏（Fullscreen API），而不是只铺满本视口；不可用时自动退回 `.max`。 */
+  fullscreen?: boolean;
 }
 
 /** 顶栏里按在这类东西上时是它们在响应，不是拖窗。 */
@@ -70,6 +78,50 @@ function swapInlinePos(modal: HTMLElement, pos: { left: string; top: string } | 
   modal.classList.toggle("moved", Boolean(pos?.left && pos?.top));
 }
 
+interface FullscreenCtl {
+  enter: () => void;
+  exit: () => void;
+  dispose: () => void;
+}
+
+/** 退出全屏，且「已经不在全屏 / 浏览器拒绝」都当成功（Esc 与按钮两条路都走它）。 */
+export function exitFullscreenQuietly(doc: Document): void {
+  if (!doc.fullscreenElement) return;
+  void doc.exitFullscreen().catch(() => undefined);
+}
+
+/**
+ * 真·全屏那一套（Fullscreen API）：进出都收敛到 `applyMax`，所以点「还原」与按 Esc
+ * 退出全屏（走 `fullscreenchange`）最后落到同一个状态。拿不到权限时原地退回铺满视口。
+ */
+function makeFullscreen(modal: HTMLElement, applyMax: (on: boolean) => void): FullscreenCtl {
+  const doc = modal.ownerDocument;
+  // 全屏是能力不是意愿：iframe 没被授予 allowfullscreen 时 `fullscreenEnabled` 就是 false。
+  const enabled = doc.fullscreenEnabled;
+  const onChange = (): void => {
+    if (enabled) applyMax(doc.fullscreenElement === modal);
+  };
+  if (enabled) doc.addEventListener("fullscreenchange", onChange);
+
+  return {
+    enter: (): void => {
+      // 被浏览器拒绝（权限策略 / 没有用户手势）就退回铺满视口，不要什么都不发生。
+      if (enabled) void modal.requestFullscreen().catch(() => undefined);
+      applyMax(true);
+    },
+    exit: (): void => {
+      if (enabled && doc.fullscreenElement === modal) exitFullscreenQuietly(doc);
+      applyMax(false);
+    },
+    dispose: (): void => {
+      if (!enabled) return;
+      doc.removeEventListener("fullscreenchange", onChange);
+      // 关预览时人还在全屏里的话先退出来，不然整块屏幕还停在黑了的那一页。
+      if (doc.fullscreenElement === modal) exitFullscreenQuietly(doc);
+    },
+  };
+}
+
 export function makeModalMovable(modal: HTMLElement, head: HTMLElement, opts: ModalMoveOpts = {}): ModalMove {
   const maxClass = opts.maxClass ?? "max";
   const maxButton = opts.maxButton;
@@ -77,16 +129,27 @@ export function makeModalMovable(modal: HTMLElement, head: HTMLElement, opts: Mo
   /** 最大化前的位置：还原时放回去（没拖过就是空，交回样式表的居中）。 */
   let saved: { left: string; top: string } | null = null;
 
-  const toggleMax = (): void => {
-    const on = modal.classList.toggle(maxClass);
+  /** 只改视觉状态（类 + 位置 + 按钮）；全屏的进出在外面，这里两边都调它，所以必须幂等。 */
+  const applyMax = (on: boolean): void => {
+    if (modal.classList.contains(maxClass) === on) return;
     if (on) {
       saved = { left: modal.style.left, top: modal.style.top };
+      modal.classList.add(maxClass);
       swapInlinePos(modal, null);
     } else {
+      modal.classList.remove(maxClass);
       swapInlinePos(modal, saved?.left && saved?.top ? saved : null);
       saved = null;
     }
     paintMaxButton(maxButton, on);
+  };
+
+  const fs = opts.fullscreen === true ? makeFullscreen(modal, applyMax) : null;
+
+  const toggleMax = (): void => {
+    if (!fs) applyMax(!modal.classList.contains(maxClass));
+    else if (modal.classList.contains(maxClass)) fs.exit();
+    else fs.enter();
   };
 
   const onDown = (ev: PointerEvent): void => {
@@ -140,6 +203,7 @@ export function makeModalMovable(modal: HTMLElement, head: HTMLElement, opts: Mo
     isMax: () => modal.classList.contains(maxClass),
     toggleMax,
     dispose: () => {
+      fs?.dispose();
       head.removeEventListener("pointerdown", onDown);
       head.removeEventListener("pointermove", onMove);
       head.removeEventListener("pointerup", endDrag);
