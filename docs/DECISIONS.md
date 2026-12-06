@@ -10872,7 +10872,32 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`probes/weather.mjs` 69 条（真 Chromium + 丢弃式桥 + 假上游）：入口 / Esc 逐层 / 11 个模块 + 周条换天 + 10 天列表 / 大地图缩放与图层 / 字号 150% / 窄窗 900 / 城市栏（加、删、拖、`mine` 钉第一条、localStorage）。隔离实例真机冒烟（真上游）：定位失败落选地点、真 geocoding 搜「南京」加卡、按钮温度与面板一致、真区县边界 11 片。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget`、`node web/tests/probes-unit.mjs` 全绿。
 
-## D544 内网通预览的「最大化」是真·全屏：走 Fullscreen API，拿不到权限才退回铺满 iframe（用户 2026-12-07）
+## D544 所有挪窗的顶栏都不出「手」，与终端一致（用户 2026-12-06「现在很多dialog的拖动是一个手的标志，全部改成和终端拖动一致的效果」）
+
+**问题。** D506 只在终端 dock 上把「抓标题条就冒出一只 ✋」按掉了（`.term-head { cursor: default }` + `body.win-dragging` 下再按回 `.term-*`），因为那条全局规则是 `grabbing`。D536 让所有窗口都能拖之后，`windowdrag.ts` 给每扇窗的顶栏加了 `.win-head-drag`，样式表写的是 `cursor: grab`，于是对话框、文件预览、表格浮窗按下顶栏都变手；内网通预览弹窗的 `.modal-drag` 也是同一套。用户要求「全部改成和终端拖动一致」。
+
+**决定。**
+
+- **静息不出手**：`.win-head-drag`（主界面全部 `dialoggeom` 窗）、`.sd-head`（表格 / 幻灯片浮窗）、`.modal-drag`（内网通预览弹窗）一律 `cursor: default`；终端 `.term-head` 原来那条按用户要求写的 `default` 并进同一组规则，不再当特例讲。
+- **拖动全程也不出手**：`body.win-dragging` 从 `grabbing` 改成 `default`，并删掉 `.term-*` 那段专门按回来的规则 —— 它现在与全局同值，留着只会让下一个人以为终端是例外。
+- **清单只有一份**：可拖顶栏全登记在 `web/tests/ui-style-unit.mjs` 的顶层常量 `DRAG_HEAD_SELECTORS`（`.win-head-drag` / `.sd-head` / `.modal-drag` / `.term-head`）+ `DRAG_STATE_SELECTOR`（`body.win-dragging`）。那里出 `grab` / `grabbing` / `move` 即失败；顶栏**自己**的 `:hover` 块里改底色 / 字色 / 阴影也失败（`:is()` / `:where()` 包住的写法同样被认）。加新可拖窗时先加进这个常量，再写样式。
+- **不加替代提示**（用户选「和终端一样：无提示」）：顶栏悬停不变色、不描边，也不换 `move`，能拖这件事靠手势本身发现；键盘（Tab 到顶栏、方向键挪、回车复原）与焦点环不变。
+- **拖动中抬升阴影保留**（用户选「保留抬升」）：`body.win-dragging` 下 `.sheet` 抬到 `--mac-shadow-window`（D536）不动 —— 终端静止就自带窗影，观感仍一致；非 mac 主题的窗去掉它之后拖起来只有位移、零反馈。
+- **不动的「手」**：图片查看器 `.iv-stage` 的 `grab/grabbing`（按住拖图是平移，不是挪窗）、会话卡片 grip / 页签 / 胶囊排序（拖内容改顺序）。它们不是窗的拖动条，也不在 `DRAG_HEAD_SELECTORS` 里。
+
+**为什么。** 窗口拖动是「按住就动」的直接手势，手形光标在这里只是噪声；D506 已经在终端上按用户要求定过调子，其余窗口只是漏改。把全局规则改掉而不是继续逐个窗打补丁，也顺手去掉了 D506 那段靠特定性对抗的例外。
+
+**代价 / 可改。** 顶栏失去「可以拖」的光标提示，新用户可能不知道窗能挪；如果以后要补提示，得先改决策 2（现在守卫连 hover 变色都拦，不是拦手）。
+
+**验证（各覆盖什么，说清楚）。**
+
+- `web/tests/dialog-geom-browser.mjs` 18k2：真 Chromium 里**先把鼠标真移到** `.win-head-drag` 上再读 cursor（静息态证明不了「悬停也不给提示」），然后按下并拖动，读 `body` 与头自己的 computed cursor —— 两处都必须是 `default`。这盖住了「主界面窗 + 拖动中的整页」两半。
+- `probes/xlsx.mjs`：只量表格浮窗 `.sd-head` 悬停时的 cursor（同样先移鼠标）。该探针里浮窗本来就拖不动（与本改动无关的本机缩放问题，`uiScale()`=1.25 让视口约束量错，9 项失败在改动前一致复现），所以拖动中那一半不在它这儿验。
+- `.modal-drag`（内网通预览弹窗）**没有运行时探针**，只有样式守卫与这条决策；要补就照 18k2 在 peer 页面里加一段。
+- `web/tests/ui-style-unit.mjs` 的 `drag-hand`：块级声明级判定（不是手写正则扫整块），`cursor` 三种值 + 头部自己 `:hover` 变色；`:is()` / `:where()` 包顶栏也认（已用临时注入的 `.win-head-drag:is()` / `.sd-head:hover` 反证过能红）。`npm --prefix web run typecheck` 会跑。
+- 顺带：`probes/xlsx.mjs` 与 `web/tests/ui-style-unit.mjs` 的偏离是为了让探针在 #864（`DEFAULT_HIDDEN` 隐藏文件管理器）之后还能跑 —— 种一个 `ui.json` 打开它，不属于本决策的语义。
+
+## D545 内网通预览的「最大化」是真·全屏：走 Fullscreen API，拿不到权限才退回铺满 iframe（用户 2026-12-07）
 
 **问题**：用户在内网通里预览一份 html，点预览顶栏那颗「最大化」，弹窗只铺满了内网通那扇 iframe 弹框（截图里弹框外面还是别的窗口）。内网通是主界面的一扇 iframe（`app.ts` 的 `openPeerSheet`），预览弹窗的 `.max` 是 CSS 的 `inset: 10px` —— 它只能铺满**这份文档的视口**，而这份视口就是 iframe 的大小。
 

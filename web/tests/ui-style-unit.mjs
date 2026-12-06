@@ -7,7 +7,8 @@
  *
  * 两类规则：
  *  - **结构规则**（零容忍）：色值只能写在两个 token 文件；玻璃必须配 backdrop-filter；
- *    不许自写缓动曲线；`content:` 里不许 emoji。这些没有基线，违规即失败。
+ *    不许自写缓动曲线；`content:` 里不许 emoji；挪窗的顶栏不许出手形 / `move` 光标，
+ *    也不许加 hover 提示（D544，清单在 `DRAG_HEAD_SELECTORS`）。这些没有基线，违规即失败。
  *  - **刻度规则**（棘轮）：圆角 / 字号 / 阴影 / 时长必须是刻度上的值。存量登记在
  *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
  *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
@@ -111,13 +112,45 @@ function declarations(text) {
   return out;
 }
 
-/** 规则块（最内层）：`selector { decls }`，用来判「玻璃有没有配 blur」这类同块规则。 */
+/** 规则块（最内层）：`selector { decls }`，用来判「玻璃有没有配 blur」这类同块规则。
+ * `bodyAt` 是声明块的起点，块内再用 `declarations()` 时拿它加偏移量就能报对行号。 */
 function blocks(text) {
   const out = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
   let m;
-  while ((m = re.exec(text))) out.push({ selector: m[1].trim(), body: m[2], at: m.index });
+  while ((m = re.exec(text))) {
+    out.push({ selector: m[1].trim(), body: m[2], at: m.index, bodyAt: m.index + m[0].indexOf("{") + 1 });
+  }
   return out;
+}
+
+/**
+ * 可拖窗口的顶栏（D506 终端 → D544 全窗）：这些选择器里出现手形 / 移动光标即违规。
+ * 写成顶层常量而不是埋在规则里 —— `docs/UI-STYLE.md` §3.8 直接引用这个名字，
+ * 下一个人加一扇可拖窗时至少要在两处对齐（这里 + 那条样式）。
+ */
+const DRAG_HEAD_SELECTORS = [".win-head-drag", ".sd-head", ".modal-drag", ".term-head"];
+/** 拖动中的整页：`body.win-dragging` 也是这条规则的一部分（以前是 `grabbing`）。 */
+const DRAG_STATE_SELECTOR = "body.win-dragging";
+// 选择器里的 `.` 要转义（`body\.win-dragging` 这类），其余字符都安全。
+const DRAG_HEAD_RE = new RegExp(
+  [...DRAG_HEAD_SELECTORS, DRAG_STATE_SELECTOR].map((s) => s.replace(/\./g, "\\.")).join("|"),
+);
+/** 选择器最右边那一段（吃在谁身上）：尾巴上的伪类 / 伪元素不算主体。 */
+const subjectOf = (part) => part.replace(/(::?[\w-]+(\([^)]*\))?)+\s*$/g, "");
+/** 这一段选择器最右边的复合选择器（`.a > .b` 里的 `.b`）。 */
+const lastCompound = (part) =>
+  subjectOf(part)
+    .split(/[\s>+~]+/)
+    .pop() ?? "";
+const HEAD_HOVER = DRAG_HEAD_SELECTORS.map((s) => `${s}:hover`);
+/**
+ * 这一段是不是给「可拖顶栏自己」设光标 —— 或把顶栏包进 `:is()` / `:where()` 来设。
+ * `:not(...)` 不算：它是「除了这些」，命中它反而是反例。
+ */
+function dragHeadSubject(part) {
+  if (DRAG_HEAD_RE.test(lastCompound(part))) return true;
+  return /:is\(|:where\(/.test(part) && DRAG_HEAD_RE.test(part);
 }
 
 // ---------------------------------------------------------------- 违规收集
@@ -259,6 +292,28 @@ for (const abs of FILES) {
       const kw = d.value.match(/(?<![\w-])(ease-in-out|ease-in|ease-out|ease|linear|step-start|step-end)(?![\w-])/g);
       if (kw && !/var\(--(?:mac-)?ease/.test(d.value)) {
         add("raw-ease", rel, lineOf(d.at), `裸缓动关键字 ${kw.join(" / ")}（用 var(--mac-ease)）`);
+      }
+    }
+  }
+
+  // ---- 结构规则 7：挪窗的顶栏不许出现「手」（D506 终端 → D544 所有窗）
+  // 拖动靠手势，不靠光标暗示：悬停与拖动全程普通箭头，**也不许换成 `move` 或加 hover 变色**
+  // （D544 决策 2：和终端一样不给替代提示）。`grab` / `grabbing` 只留给「拖内容」的手势
+  // （排序 grip / 页签 / 胶囊、看图平移），它们不在 `DRAG_HEAD_SELECTORS` 里。
+  // 清单只在顶层写一遍（`DRAG_HEAD_SELECTORS`），`docs/UI-STYLE.md` §3.8 引用同一个名字。
+  for (const b of blocks(text)) {
+    for (const part of b.selector.split(",").map((s) => s.trim())) {
+      if (!dragHeadSubject(part)) continue;
+      const hoverSelf = HEAD_HOVER.includes(part.replace(/\s+/g, ""));
+      // 块体前面补一个 `{`：`declarations()` 只认 `;` / `{` 后面的声明，否则块里第一条漏查。
+      for (const d of declarations(`{${b.body}`)) {
+        const line = lineOf(b.bodyAt + d.at - 1);
+        if (d.prop === "cursor" && /^(grab|grabbing|move)\b/i.test(d.value)) {
+          add("drag-hand", rel, line, `${part} 的 cursor: ${d.value}（D544：全程普通箭头，悬停也不换提示）`);
+        }
+        if (hoverSelf && /^(background|background-color|color|box-shadow|border-color)$/.test(d.prop)) {
+          add("drag-hand", rel, line, `${part} 在 hover 里换 ${d.prop}（D544：与终端一样不加提示）`);
+        }
       }
     }
   }
@@ -412,6 +467,7 @@ export const RULES = {
   "font-weight": { label: "字重过重", ratchet: true },
   "hover-motion": { label: "hover 改形体", ratchet: true },
   "self-ref": { label: "自引用兜底", ratchet: false },
+  "drag-hand": { label: "拖顶栏出手", ratchet: false },
 };
 
 /**
