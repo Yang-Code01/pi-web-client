@@ -1198,10 +1198,11 @@ try {
   // 18k2. 拖顶栏不出「手」（D542）：悬停与拖动全程都是普通箭头，与终端一致
   await clear();
   await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
-  const restCursor = await page.evaluate(() => getComputedStyle(document.querySelector(".win-head-drag")).cursor);
-  ok(restCursor === "default", `顶栏悬停不是手（${restCursor}）`);
   const cbox = await page.locator(".win-head-drag").boundingBox();
+  // 先真的把鼠标移到顶栏上：静息态的 cursor 说明不了「悬停也不给提示」。
   await page.mouse.move(cbox.x + 8, cbox.y + cbox.height / 2);
+  const hoverCursor = await page.evaluate(() => getComputedStyle(document.querySelector(".win-head-drag")).cursor);
+  ok(hoverCursor === "default", `顶栏悬停不出手（${hoverCursor}）`);
   await page.mouse.down();
   await page.mouse.move(cbox.x + 28, cbox.y + cbox.height / 2 + 10);
   const dragCursor = await page.evaluate(() => ({

@@ -7528,11 +7528,16 @@ button.exec-now-child:hover .exec-now-open {
     opacity: 0;
   }
 }
-/* 顶栏当拖动条：**不出「手」**（D542，用户 2026-12-06「全部改成和终端拖动一致」）—— 与终端
-   `.term-head` 同一套：悬停与拖动全程都是普通箭头，拖动靠手势本身。`touch-action` 让触屏上竖向
-   手势不被当成滚动接管掉。顶栏本身可以按 Tab 到（方向键挪位置、回车复原），所以它也得有焦点环。 */
-.win-head-drag {
+/* 可拖窗口的顶栏（主界面全部 `dialoggeom` 窗 + 终端 dock）**都不出「手」**（D542，用户 2026-12-06
+   「全部改成和终端拖动一致」）：悬停与拖动全程都是普通箭头，拖动靠手势本身。清单只在
+   `web/tests/ui-style-unit.mjs` 的 `DRAG_HEAD_SELECTORS` 里写一遍，以后加可拖窗要么对齐它、要么被守卫拦。
+   顶栏可以按 Tab 到（方向键挪位置、回车复原），所以它也得有焦点环。 */
+.win-head-drag,
+.term-head {
   cursor: default;
+}
+/* 触屏上竖向拖顶栏算手势，不算滚动。 */
+.win-head-drag {
   touch-action: none;
 }
 .win-head-drag:focus-visible {
@@ -12167,8 +12172,6 @@ body.row-resizing {
   border-bottom: 1px solid var(--line-soft);
   font-size: 12px;
   color: var(--dim);
-  /* 拖动靠手势，不靠光标暗示：标题条上不再出现那只「✋ 抓手」（用户要求）。 */
-  cursor: default;
 }
 .term-head .spacer {
   flex: 1 1 auto;

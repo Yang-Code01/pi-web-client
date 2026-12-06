@@ -405,7 +405,10 @@ try {
   check("默认居中", Math.abs(def.l - (vw - def.w) / 2) <= 2, JSON.stringify(def));
 
   // D542：挪窗顶栏不出「手」（与终端一致）。`body.win-dragging` 那一半在真拖动上量，
-  // 由 `web/tests/dialog-geom-browser.mjs` 的 18k2 覆盖；本探针只量这颗头自己。
+  // 由 `web/tests/dialog-geom-browser.mjs` 的 18k2 覆盖（那边拖得动）；本探针只量这颗头自己，
+  // 而且**真把鼠标移到头上**再读 —— 静息态的 cursor 证明不了「悬停也不给提示」。
+  const hr = await page.locator(".sd-head").first().boundingBox();
+  await page.mouse.move(hr.x + hr.width / 2, hr.y + hr.height / 2);
   const headCur = await page
     .locator(".sd-head")
     .first()

@@ -216,9 +216,11 @@
   例外是**色块与箭头指示器**（`swatch` / `chip` / `chev` / `dot`）：它们靠放大或滑动告诉人「这里能点」，
   跟「按钮浮起来」不是一回事。守卫按选择器放行这几类。
 - **`:active` 用 `scale: 0.96`**（icon-btn 用 `0.92`），配 `var(--mac-spring)`。这是整套界面唯一的「形体变化」。
-- **拖窗口的顶栏不出「手」**（D506 / D542）：悬停与拖动全程都是普通箭头，`grab` / `grabbing` 只留给
-  「拖内容」的手势（会话 / 页签 / 胶囊排序、看图平移）。守卫按 `.win-head-drag` / `.sd-head` /
-  `.modal-drag` / `body.win-dragging` 这几个选择器查 `ui-style-unit.mjs` 的 `drag-hand` 规则。
+- **拖窗口的顶栏不出「手」**（D506 / D542）：悬停与拖动全程都是普通箭头，也不换 `move`、不加
+  hover 变色来暗示能拖（和终端一样，靠手势本身发现）。`grab` / `grabbing` 只留给「拖内容」的手势
+  （会话 / 页签 / 胶囊排序、看图平移）。清单只写一遍：`web/tests/ui-style-unit.mjs` 的顶层常量
+  `DRAG_HEAD_SELECTORS`（`.win-head-drag` / `.sd-head` / `.modal-drag` / `.term-head`）+ `body.win-dragging`，
+  对应的守卫规则叫 `drag-hand`。加一扇新的可拖窗时，把这个类名也加进那个常量。
 - **`prefers-reduced-motion` 下把所有 `scale` 与位移归零**，只留颜色。
 - 焦点环已由 `mac-base.css` 统一给（3px 强调色光晕），**不要给元素单独写 `outline`**。
 
@@ -282,7 +284,7 @@
 
 | 类型 | 行为 |
 | --- | --- |
-| **结构规则**（色值只能在两个 token 文件、玻璃必须配 blur、不许自写 cubic-bezier） | **零容忍**，没有基线 |
+| **结构规则**（色值只能在两个 token 文件、玻璃必须配 blur、不许自写 cubic-bezier、挪窗顶栏不许有手形 / `move` 光标或 hover 提示） | **零容忍**，没有基线 |
 | **刻度规则**（圆角 / 字号 / 阴影 / 时长必须在档上） | 登记在 `web/ui-style-budget.json`，**只许变少** |
 
 2026-11 这一轮把**两类都清到了 0**（260 处圆角、84 处阴影、271 处裸色、495 处字号、71 处裸时长、
