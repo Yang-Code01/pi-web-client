@@ -80,6 +80,7 @@ let unclosed = [];
  */
 function skipToken(src, i, where) {
   const c = src[i];
+  if (c === "`") return skipTemplate(src, i, where);
   if (c === "/") {
     let j = i + 1;
     let inClass = false;
@@ -104,6 +105,65 @@ function skipToken(src, i, where) {
   const end = skipQuoted(src, i, c);
   if (end < 0) unclosed.push(`${where}: 第 ${src.slice(0, i).split("\n").length} 行的字符串没闭合`);
   return end;
+}
+
+/**
+ * 模板串：`${…}` 里是**代码**（可以有引号、嵌套模板、正则）。
+ *
+ * 早先按「扫到下一个反引号」处理，于是 `${cond ? \`a\` : ""}` 这种嵌套模板会让外层提前结束、
+ * 后面的 `</div>` 被当成正则开头 —— 整个文件读不完。这里把 `${` 当真正的表达式递归跳过。
+ */
+function skipTemplate(src, i, where) {
+  let j = i + 1;
+  while (j < src.length) {
+    const d = src[j];
+    if (d === "\\") {
+      j += 2;
+      continue;
+    }
+    if (d === "`") return j + 1;
+    if (d === "$" && src[j + 1] === "{") {
+      const end = skipExpression(src, j + 2, where);
+      if (end < 0) return -1;
+      j = end;
+      continue;
+    }
+    j += 1;
+  }
+  unclosed.push(`${where}: 第 ${src.slice(0, i).split("\n").length} 行的模板串没闭合`);
+  return -1;
+}
+
+/** 跳过 `${ … }` 里的表达式（不消费收尾的 `}`），返回 `}` 之后的位置。 */
+function skipExpression(src, i, where) {
+  let depth = 0;
+  for (let j = i; j < src.length; j += 1) {
+    const c = src[j];
+    if (c === '"' || c === "'") {
+      const end = skipQuoted(src, j, c);
+      if (end < 0) return -1;
+      j = end - 1;
+      continue;
+    }
+    if (c === "`") {
+      const end = skipTemplate(src, j, where);
+      if (end < 0) return -1;
+      j = end - 1;
+      continue;
+    }
+    if (c === "/" && regexCanStart(src, j)) {
+      const end = skipToken(src, j, where);
+      if (end < 0) return -1;
+      j = end - 1;
+      continue;
+    }
+    if (c === "{" || c === "(" || c === "[") depth += 1;
+    else if (c === "}" || c === ")" || c === "]") {
+      if (depth === 0 && c === "}") return j + 1;
+      depth -= 1;
+    }
+  }
+  return -1;
 }
 
 /**
