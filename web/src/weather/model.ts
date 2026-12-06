@@ -181,6 +181,8 @@ export function clockText(iso: string | undefined, withMinutes = false): string 
 }
 
 export const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+/** 长写法（日期行用）：macOS 那行是「2026年12月5日 星期六」，周条里仍是「周六」。 */
+export const WEEK_LONG = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
 export function dayName(iso: string, todayIso: string): string {
   if (iso === todayIso) return tr("今天");
@@ -198,7 +200,7 @@ export function dateLine(iso: string): string {
     y: t.getFullYear(),
     m: t.getMonth() + 1,
     d: t.getDate(),
-    week: tr(WEEK[t.getDay()]),
+    week: tr(WEEK_LONG[t.getDay()]),
   });
 }
 

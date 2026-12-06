@@ -7,7 +7,7 @@
  */
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
-import { glyph } from "./icons.ts";
+import { dockGlyph } from "./icons.ts";
 
 interface DockSample {
   name: string;
@@ -27,13 +27,13 @@ export function setWeatherDock(next: DockSample): void {
 
 /** 那颗按钮。点了开面板；没有数据时只写「天气」。 */
 export function weatherDockButton(open: () => void): HTMLButtonElement {
-  const btn = el("button", "wx-dock-btn");
+  const btn = el("button", "wx-dock-btn wx");
   btn.type = "button";
   const paint = (): void => {
     btn.innerHTML = "";
     btn.append(el("span", "wx-dock-ico"));
     const ico = btn.firstElementChild;
-    if (ico instanceof HTMLElement) ico.innerHTML = glyph(sample?.code ?? 3, sample?.isDay ?? 1);
+    if (ico instanceof HTMLElement) ico.innerHTML = dockGlyph(sample?.code ?? 3, sample?.isDay ?? 1);
     if (sample) {
       btn.append(el("span", "wx-temp", `${Math.round(sample.temp)}°`));
       btn.title = tr("{city} · {v}°", { city: sample.name, v: Math.round(sample.temp) });

@@ -69,7 +69,7 @@ function weekStrip(s: DetailState, dayIdx: number): string {
   const cells = days.slice(from, from + 7).map((iso, i) => {
     const idx = from + i;
     const d = new Date(`${iso}T00:00:00`);
-    return `<button class="wx-wd${idx === dayIdx ? " on" : ""}" data-day="${idx}"><span>${tr(WEEK[d.getDay()])}</span><b>${d.getDate()}</b></button>`;
+    return `<button class="wx-wd${idx === dayIdx ? " on" : ""}" data-wd="${idx}"><span>${tr(WEEK[d.getDay()])}</span><b>${d.getDate()}</b></button>`;
   });
   return `<div class="wx-week">${cells.join("")}</div>
     <div class="wx-datenav">

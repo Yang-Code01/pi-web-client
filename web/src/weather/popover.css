@@ -8,6 +8,9 @@
   position: absolute;
   z-index: 20;
   max-height: calc(100% - 20px);
+  /* 换天 / 换卡片时它要一步跳到新位置：`top`/`left` 走任何过渡都会先滑一下，
+     跟「锚在卡片旁边」这件事对不上（也躲开全局 reduced-motion 那条 `transition-duration`）。 */
+  transition: none;
 }
 .wx-pop[hidden] {
   display: none;
@@ -436,134 +439,9 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
-/* ---------------------------------------------------------------- 大地图 */
-.wx-mapview {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  background: rgba(8, 14, 22, 0.9);
-  overflow: hidden;
-}
-.wx-mapview[hidden] {
-  display: none;
-}
-.wx-mapcanvas {
-  position: absolute;
-  inset: 0;
-}
-.wx-mapcanvas .wx-map {
-  width: 100%;
-  height: 100%;
-}
-.wx-map-close {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
-}
-.wx-map-zoom {
-  position: absolute;
-  top: 12px;
-  right: 92px;
-  display: flex;
-  border-radius: 10px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(10px);
-}
-.wx-map-zoom button {
-  width: 34px;
-  height: 30px;
-  border: 0;
-  background: transparent;
-  color: #fff;
-  font-size: 15px;
-  cursor: pointer;
-}
-.wx-map-zoom button + button {
-  border-left: 0.5px solid rgba(255, 255, 255, 0.2);
-}
-.wx-map-tools {
-  position: absolute;
-  bottom: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(10px);
-}
-.wx-map-tools button {
-  height: 24px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 11px;
-  cursor: pointer;
-}
-.wx-map-tools button.on {
-  background: rgba(255, 255, 255, 0.92);
-  color: #101a26;
-  font-weight: 600;
-}
-.wx-map-legend {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border-radius: 10px;
-  background: rgba(14, 22, 32, 0.55);
-  backdrop-filter: blur(10px);
-  font-size: 9px;
-  color: rgba(255, 255, 255, 0.75);
-}
-.wx-legend-svg {
-  width: 66px;
-  height: 196px;
-}
-.wx-map-readout {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(14, 22, 32, 0.6);
-  backdrop-filter: blur(12px);
-}
-.wx-map-readout > span {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  color: #0c1622;
-}
-.wx-map-readout b {
-  display: block;
-  font-size: 12px;
-}
-.wx-map-readout small {
-  display: block;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.6);
+/* 窄窗：浮层不许顶到内容区边上（放文件末尾，压过上面的基础宽度）。 */
+@container (max-width: 620px) {
+  .wx-pop-inner {
+    width: min(392px, calc(100% - 24px));
+  }
 }

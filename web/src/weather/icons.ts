@@ -150,6 +150,32 @@ export function glyph(code: number, isDay = 1): string {
   return (GLYPHS[glyphName(code, isDay)] ?? GLYPHS.cloudy)();
 }
 
+/**
+ * 「需要你」栏那颗按钮里的小符号。**不用渐变**：sprite 在面板窗口里，面板没开时
+ * `url(#wxGradCloud)` 谁都解析不到 —— 图标会整个隐身（只剩那枚蓝底）。所以这里用实色，
+ * 贴在那枚深蓝小底上，两套主题都看得清。
+ */
+export function dockGlyph(code: number, isDay = 1): string {
+  const name = glyphName(code, isDay);
+  const cloud = `<g fill="var(--wx-cloud-a)"><circle cx="26" cy="37" r="8.4"/><circle cx="37" cy="32" r="10.4"/><circle cx="47" cy="38" r="8"/><rect x="23" y="36" width="28" height="9.4" rx="4.7"/></g>`;
+  const drops = `<g stroke="var(--wx-rain-a)" stroke-width="3.2" stroke-linecap="round"><path d="M30 49l-1.4 6"/><path d="M38 49l-1.4 6"/><path d="M46 49l-1.4 6"/></g>`;
+  const flakes = `<g fill="var(--wx-flake)"><circle cx="30" cy="52" r="2.4"/><circle cx="38" cy="55" r="2.4"/><circle cx="46" cy="52" r="2.4"/></g>`;
+  if (name === "clear" || name === "clearNight") {
+    const day = name === "clear";
+    const body = day
+      ? `<circle cx="32" cy="32" r="12" fill="var(--wx-sun-a)"/><g stroke="var(--wx-sun-b)" stroke-width="3.4" stroke-linecap="round"><path d="M32 10v6"/><path d="M32 48v6"/><path d="M10 32h6"/><path d="M48 32h6"/><path d="M17 17l4.2 4.2"/><path d="M42.8 42.8L47 47"/><path d="M17 47l4.2-4.2"/><path d="M42.8 21.2L47 17"/></g>`
+      : `<path d="M38 14a13 13 0 1 0 9.4 22.4A15 15 0 0 1 38 14z" fill="var(--wx-moon-a)"/>`;
+    return `<svg class="wx-glyph" viewBox="0 0 64 64" aria-hidden="true">${body}</svg>`;
+  }
+  const extra =
+    name === "rain" || name === "heavyRain" || name === "drizzle" || name === "thunder"
+      ? drops
+      : name === "snow" || name === "sleet"
+        ? flakes
+        : "";
+  return `<svg class="wx-glyph" viewBox="0 0 64 64" aria-hidden="true">${cloud}${extra}</svg>`;
+}
+
 const CONDITION_TEXT: Readonly<Record<string, string>> = {
   clear: "晴",
   clearNight: "晴",

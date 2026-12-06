@@ -17,14 +17,13 @@ import { gauge } from "./charts.ts";
 import { detailOf, type DetailKind } from "./popovers.ts";
 import { legendSvg, mapSvg, nearestReadout } from "./map.ts";
 import { locate, weatherApi } from "./api.ts";
+import { CityBar } from "./cities.ts";
 import { setWeatherDock } from "./dock.ts";
 import type { AirPoint } from "./model.ts";
 import type { City, DistrictFeature, Districts, Forecast } from "./types.ts";
 import type { SheetHost } from "../sheet-host.ts";
 
-const CITY_KEY = "pi.weather.cities";
 const TTL = 60 * 60 * 1000;
-const FALLBACK: City = { id: "nanjing", name: "雨花台区", sub: "江苏省", lat: 31.9955, lon: 118.7446 };
 
 interface Loaded {
   F: Forecast;
@@ -37,27 +36,6 @@ interface AirBox {
   air: Map<string, AirPoint>;
 }
 
-function loadCities(): City[] {
-  try {
-    const raw = localStorage.getItem(CITY_KEY);
-    if (raw) {
-      const list = JSON.parse(raw) as City[];
-      if (Array.isArray(list) && list.length) return list;
-    }
-  } catch {
-    /* 隐私模式：只活在这次会话里 */
-  }
-  return [{ ...FALLBACK, mine: true }];
-}
-
-function saveCities(list: City[]): void {
-  try {
-    localStorage.setItem(CITY_KEY, JSON.stringify(list));
-  } catch {
-    /* 同上 */
-  }
-}
-
 const esc = (s: string): string =>
   String(s).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c] ?? c);
 
@@ -66,7 +44,7 @@ export function openWeather(host: SheetHost): void {
   host.begin("weather");
 
   const back = markSurface(el("div", "sheet-back wx-back"), "window");
-  const win = el("section", "sheet wx-window");
+  const win = el("section", "sheet wx-window wx");
   win.setAttribute("role", "dialog");
   win.setAttribute("aria-modal", "true");
   win.setAttribute("aria-label", tr("天气"));
@@ -77,7 +55,7 @@ export function openWeather(host: SheetHost): void {
       <button class="wx-x" data-close aria-label="${tr("关闭")}">✕</button>
     </header>
     <div class="wx-body">
-      <aside class="wx-side"><div class="wx-search"><span>⌕</span><input class="wx-q" placeholder="${tr("搜索城市")}" aria-label="${tr("搜索城市")}" /></div><div class="wx-cities"></div></aside>
+      <aside class="wx-side"><div class="wx-search"><span>⌕</span><input class="wx-q" placeholder="${tr("搜索城市")}" aria-label="${tr("搜索城市")}" /></div><div class="wx-hits" hidden></div><div class="wx-cities"></div></aside>
       <main class="wx-content">
         <div class="wx-sky"><canvas class="wx-rain"></canvas></div>
         <div class="wx-scroll"><div class="wx-stage"></div><div class="wx-footer"></div></div>
@@ -95,8 +73,7 @@ export function openWeather(host: SheetHost): void {
 }
 
 class Panel {
-  private cities: City[] = loadCities();
-  private active = 0;
+  private readonly bar: CityBar;
   private loaded = new Map<string, Loaded>();
   private boxes = new Map<string, AirBox>();
   private detail: { kind: DetailKind; day: number } | null = null;
@@ -106,7 +83,6 @@ class Panel {
   private strip: "cloud" | "precip" | "wind" = "precip";
   private timer = 0;
   private raf = 0;
-  private geoNote = false;
   private maxed = false;
   /** 浮层 / 大地图开着时，Esc 归面板：挂 window 捕获，压住面板自己那层（D532 同一手法）。 */
   private escGuard: ((ev: KeyboardEvent) => void) | null = null;
@@ -118,6 +94,16 @@ class Panel {
     this.host = host;
     this.back = back;
     this.win = win;
+    this.bar = new CityBar({
+      win,
+      forecastOf: (id) => this.loaded.get(id)?.F ?? null,
+      picked: () => {
+        this.closeDetail();
+        this.closeMap();
+        this.renderStage(!this.loaded.has(this.bar.current.id));
+        void this.refresh(false);
+      },
+    });
   }
 
   // ---------------------------------------------------------------- 生命周期
@@ -139,32 +125,30 @@ class Panel {
   }
 
   private async boot(): Promise<void> {
-    this.renderSidebar();
+    this.bar.render();
     this.renderStage(true);
-    const mine = this.cities.find((c) => c.mine);
+    const mine = this.bar.mine;
     const pos = await locate();
     if (pos && mine) {
       mine.lat = pos.lat;
       mine.lon = pos.lon;
       try {
         const name = await weatherApi.reverse(pos.lat, pos.lon);
-        if (name.city) mine.name = name.city;
-        if (name.region) mine.sub = name.region;
-        saveCities(this.cities);
+        this.bar.renameMine(name.city, name.region);
       } catch {
         /* 反查失败就留着坐标与默认名 */
       }
     } else if (!pos) {
-      this.geoNote = true;
+      this.bar.geoNote = true;
     }
-    this.renderSidebar();
+    this.bar.render();
     await this.refresh(true);
     this.timer = window.setInterval(() => void this.refresh(true), TTL);
   }
 
   /** 拉当前城市的预报（+ 空气质量与区县边界），失败保留旧数据。 */
   private async refresh(force: boolean): Promise<void> {
-    const city = this.cities[this.active];
+    const city = this.bar.current;
     const hit = this.loaded.get(city.id);
     if (!force && hit && Date.now() - hit.at < TTL) return;
     try {
@@ -176,6 +160,7 @@ class Panel {
         code: F.current.weather_code,
         isDay: F.current.is_day,
       });
+      this.bar.render();
       this.renderStage(false);
       void this.loadAir(city);
     } catch {
@@ -208,7 +193,7 @@ class Panel {
   // ---------------------------------------------------------------- 渲染
 
   private get city(): City {
-    return this.cities[this.active] ?? this.cities[0];
+    return this.bar.current;
   }
 
   private get forecast(): Forecast | null {
@@ -222,36 +207,6 @@ class Panel {
 
   private nowHour(F: Forecast): number {
     return Math.max(0, F.hourly.time.indexOf(`${F.current.time.slice(0, 13)}:00`));
-  }
-
-  private renderSidebar(): void {
-    const list = this.win.querySelector(".wx-cities");
-    if (!list) return;
-    list.innerHTML = this.cities
-      .map((c, i) => {
-        const F = this.loaded.get(c.id)?.F;
-        const temp = F ? `${Math.round(F.current.temperature_2m)}°` : "—";
-        const t = F ? Math.max(0, F.daily.time.indexOf(F.current.time.slice(0, 10))) : 0;
-        const tomorrow = F ? Math.min(F.daily.time.length - 1, t + 1) : 0;
-        const rain = F ? F.daily.precipitation_probability_max[tomorrow] : 0;
-        const kind = F ? this.wxKind(F.current.weather_code) : "";
-        return `<button class="wx-city${i === this.active ? " on" : ""}" data-city="${i}" data-wx="${kind}">
-          <span class="wx-city-top"><b>${esc(c.name)}</b><i>${temp}</i></span>
-          <span class="wx-city-sub">${esc(c.sub)}${F ? ` · ${clockText(F.current.time, true)}` : ""}</span>
-          <span class="wx-city-foot"><span>${F && rain >= 30 ? tr("降雨 {v}%", { v: rain }) : ""}</span>
-            <span>${F ? tr("最高 {hi}° 最低 {lo}°", { hi: Math.round(F.daily.temperature_2m_max[t]), lo: Math.round(F.daily.temperature_2m_min[t]) }) : ""}</span></span>
-        </button>`;
-      })
-      .join("");
-    if (this.geoNote) {
-      list.insertAdjacentHTML("beforeend", `<div class="wx-geo-note">${tr("无法定位，请选一座城市")}</div>`);
-    }
-  }
-
-  private wxKind(code: number): string {
-    if (code >= 95 || (code >= 51 && code < 71)) return "rain";
-    if (code >= 71 && code <= 77) return "snow";
-    return code <= 1 ? "clear" : "";
   }
 
   private renderStage(skeleton: boolean): void {
@@ -611,45 +566,48 @@ class Panel {
     const target = ev.target;
     if (!(target instanceof Element)) return;
     const hit = target.closest<HTMLElement>(
-      "[data-city],[data-detail],[data-day],[data-nav],[data-strip],[data-close],[data-max],[data-zoom],[data-layer],[data-map-close],[data-wd]",
+      "[data-city],[data-del],[data-geo],[data-detail],[data-day],[data-nav],[data-strip],[data-close],[data-max],[data-zoom],[data-layer],[data-map-close],[data-wd]",
     );
     if (!hit) {
       if (!target.closest(".wx-pop")) this.closeDetail();
+      if (!target.closest(".wx-search") && !target.closest(".wx-hits")) this.bar.dismissHits();
       return;
     }
     this.dispatch(hit);
   }
 
+  /** 外壳上的按钮（关窗 / 最大化 / 地图的缩放与图层）：认领了返回 true。 */
+  private chrome(d: DOMStringMap): boolean {
+    if (d.close != null) void this.host.close();
+    else if (d.max != null) this.toggleMax();
+    else if (d.zoom != null) this.zoomBy(Number(d.zoom));
+    else if (d.layer != null) this.setLayer(d.layer === "pm25" ? "pm25" : "aqi");
+    else if (d.mapClose != null) this.closeMap();
+    else return false;
+    return true;
+  }
+
   /** 按 data-* 分派；每个分支的活都已拆到下面的小方法里。 */
   private dispatch(hit: HTMLElement): void {
     const d = hit.dataset;
-    if (d.close != null) return void this.host.close();
-    if (d.max != null) return this.toggleMax();
-    if (d.city != null) return this.pickCity(Number(d.city));
+    if (this.chrome(d)) return;
+    if (d.city != null) return this.bar.pickCity(Number(d.city));
+    if (d.del != null) return this.bar.remove(Number(d.del));
+    if (d.geo != null) return this.bar.add(Number(d.geo));
     if (d.strip) return this.setStrip(d.strip as "cloud" | "precip" | "wind");
     if (d.day != null) return this.showDetail("conditions", Number(d.day), hit);
+    if (d.wd != null) return this.showDay(Number(d.wd));
     if (d.nav) return this.stepDay(Number(d.nav));
+    if (d.detail === "map") return this.openMap();
     if (d.detail) {
       const F = this.forecast;
       return this.showDetail(d.detail as DetailKind, F ? this.todayIdx(F) : 0, hit);
     }
-    if (d.zoom) return this.zoomBy(Number(d.zoom));
-    if (d.layer) return this.setLayer(d.layer === "pm25" ? "pm25" : "aqi");
-    if (d.mapClose != null) this.closeMap();
   }
 
   private toggleMax(): void {
     this.maxed = !this.maxed;
     this.win.classList.toggle("wx-maxed", this.maxed);
-  }
-
-  private pickCity(index: number): void {
-    this.active = index;
-    this.closeDetail();
-    this.closeMap();
-    this.renderSidebar();
-    this.renderStage(true);
-    void this.refresh(false);
   }
 
   private setStrip(strip: "cloud" | "precip" | "wind"): void {
@@ -671,19 +629,23 @@ class Panel {
   private stepDay(delta: number): void {
     const F = this.forecast;
     if (!F || !this.detail) return;
-    const next = Math.max(0, Math.min(F.daily.time.length - 1, this.detail.day + delta));
+    this.showDay(Math.max(0, Math.min(F.daily.time.length - 1, this.detail.day + delta)));
+  }
+
+  /**
+   * 浮层里的周条 / ‹ › 换天：**留在同一个模块**。
+   * 浮层里那颗按钮不能带 `data-day` —— 那是 10 天列表的行用的（点哪儿都是「天气状况」）。
+   */
+  private showDay(day: number): void {
+    if (!this.detail) return;
     const anchor = this.win.querySelector(`[data-detail="${this.detail.kind}"]`);
-    if (anchor instanceof HTMLElement) this.showDetail(this.detail.kind, next, anchor);
+    if (anchor instanceof HTMLElement) this.showDetail(this.detail.kind, day, anchor);
   }
 
   private onInput(ev: Event): void {
     const target = ev.target;
     if (!(target instanceof HTMLInputElement) || !target.classList.contains("wx-q")) return;
-    const q = target.value.trim();
-    this.win.querySelectorAll<HTMLElement>(".wx-city").forEach((node, i) => {
-      const city = this.cities[i];
-      node.hidden = q ? !(city && (city.name.includes(q) || city.sub.includes(q))) : false;
-    });
+    this.bar.input(target.value);
   }
 
   private onKey(ev: KeyboardEvent): void {

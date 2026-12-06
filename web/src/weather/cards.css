@@ -491,3 +491,62 @@
 .wx .wx-ramp {
   background: linear-gradient(90deg, #3ddc63 0%, #9ede3f 25%, #ffd036 50%, #ff8a3d 70%, #ff3b30 88%, #c42bd1 100%);
 }
+
+/* ---------------------------------------------------------------- 窄窗
+   放在文件末尾：同一文件里后写的才赢得过上面的基础规则（写在 skin.css 里会被这里的
+   `.wx-board` 反压回去 —— 这就是「窄窗永远是五列」那个 bug）。 */
+@container (max-width: 900px) {
+  /* 窄 / 字号放大时不再硬挤：卡片有下限高度，装不下就整块滚 */
+  .wx-board {
+    flex: 0 0 auto;
+    grid-auto-rows: minmax(132px, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "wind   moon"
+      "cond   cond"
+      "sun    uv"
+      "feels  avg"
+      "precip vis"
+      "days   days"
+      "map    map"
+      "hum    press";
+  }
+  .wx-days {
+    min-height: 336px;
+  }
+  .wx-mapcard {
+    min-height: 268px;
+  }
+  .wx-hours {
+    overflow-x: auto;
+  }
+  .wx-hr {
+    flex: 0 0 52px;
+  }
+}
+
+@container (max-width: 620px) {
+  .wx-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "cond"
+      "wind"
+      "moon"
+      "sun"
+      "uv"
+      "feels"
+      "avg"
+      "precip"
+      "vis"
+      "days"
+      "map"
+      "hum"
+      "press";
+  }
+  .wx-hours {
+    overflow-x: auto;
+  }
+  .wx-hr {
+    flex: 0 0 46px;
+  }
+}
