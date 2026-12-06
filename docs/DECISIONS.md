@@ -10652,3 +10652,20 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 新增三条 —— 「预算容得下每一次尝试」（把 `pushAttemptTimeoutMs` 改回 20s、预算改回 15s 时该条会红，实测 `预算 15000ms 容不下 3 次「刚好超时」的尝试（需 ≥ 64000ms）`）、「单次超时由 runner 给 host，不在调用方写死」、「超时杀掉的 ls-remote 说成人话（有 stderr 时仍以 git 原话为准、maxBuffer 溢出不算超时）」；`npm run typecheck`（含体积棘轮）与 `npx eslint` 全绿。
 
+
+## D541 天气面板整份豁免「界面配色只许写在两个 token 文件」：它是照 macOS 天气复刻的一张画，不是界面材质（#925）
+
+**问题**：用户要「给需要你面板最下面加一个天气按钮，点开照 macOS 天气复刻，每个模块能点，UI 要和截图一致」。截图里是深色天空 + 彩色天气符号（白雲、蓝雨、黄闪电）+ 玻璃卡片上那层自拼投影 + 天空按天气与昼夜变化。这几样正好都撞在 `web/tests/ui-style-unit.mjs` 的红线上：色值只能写在 `theme-tokens.css` / `mac-base.css`，图标只许 24 网格线性单色、`currentColor`，投影只许五档 token。
+
+**决定**：
+
+- 新增 `web/src/weather/{skin,cards,popover}.css` **三份整份豁免**（`docs/UI-STYLE.md` §11 已登记，守卫的 `FULL_EXEMPT` 同步）。豁免范围与 D517 的牌桌皮肤一致：色值 / 阴影 / 字号 / 圆角 / 字重 / 边框宽度 / 缓动与时长 / hover 形体。
+- **豁免不等于随便写**：色值全部收进 `skin.css` 的 `--wx-*` 调色板（天空、玻璃、天气符号、图表系列、AQI 分级色），`icons.ts` / `charts.ts` 里**一个色值都没有**，只写 `var(--wx-*)`（SVG 的 `fill` / `stroke` / `stop-color` 都吃 `var()`，实测 Chrome / Safari 一致）。面板自己的刻度照 macOS 走：圆角 18、字号 9–26、卡片投影 `0 26px 60px rgba(0,0,0,.5)`。
+- **只作用于 `.wx` 根内部**：三份表里没有一条全局选择器，其它界面不受影响。
+- AQI 分级色（HJ 633-2012 的既成色标）与按浓度插值出的颜色属于**数据色**，跟图表系列色同一个口径。
+
+**为什么**：这类皮肤跟 D517 是同一类东西 —— 它要回答「长得多像 macOS 天气」，而不是「跟这个界面别的面板合不合」。用线性单色图标 + 主题色，做出来的东西既不像 macOS 天气，也不像本项目（本项目没有大面积深色天空的先例）；而把 `--wx-*` 塞进 `theme-tokens.css` 只会让全局 token 文件背上一套只服务一扇面板的调色板，下次谁想跟主题走又得去动它。
+
+**代价 / 可改**：①天气面板**不跟主题走**（浅色主题下它仍是深色天空）——想跟，改成读 `--panel` / `--ink` 那套并在 `skin.css` 里加一层 `html[data-theme="light"]` 覆盖即可；②三份豁免文件里的色值不再受守卫约束，靠 review 与这份记录；③天气符号是手绘 SVG（64 网格，为了实体彩色），不是 SF Symbols 原图，月相是程序化画的不是那张照片。
+
+**验证**：`node web/tests/ui-style-unit.mjs` 通过（三份文件在 `FULL_EXEMPT` 里，其它文件照旧）；`node --experimental-strip-types web/tests/weather-model-unit.mjs` 与 `node --experimental-strip-types bridge/tests/weather-unit.mjs` 全绿；原型 `web/prototype/weather/weather.html` 与 macOS 截图并排比对过仪表盘 / 风浮层 / 天气状况浮层 / 大地图四张。

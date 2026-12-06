@@ -43,7 +43,14 @@ const SHEET_FILE = "sheet/sheet.css";
  * 色值 / 阴影 / 字号 / 圆角 / 字重 / 缓动都来自那套皮肤本身，不是界面材质；
  * 想让牌桌跟主题走，等于让蓝灰绒布桌跟着 mac 主题变绿 —— D513 明确说它不跟主题。
  */
-const FULL_EXEMPT = new Set(["peer/game.css"]);
+const FULL_EXEMPT = new Set([
+  "peer/game.css",
+  /* 天气面板（D541）：照 macOS 天气复刻的整份皮肤 —— 彩色天气符号、按天气变的天空、
+     玻璃卡片上的自拼投影。三份文件是一套的：外壳 / 卡片 / 浮层与大地图。 */
+  "weather/skin.css",
+  "weather/cards.css",
+  "weather/popover.css",
+]);
 
 const RADIUS_STEPS = [0, 4, 6, 8, 10, 12, 18];
 const FONT_STEPS = [10, 11, 12, 13, 14, 15, 17];

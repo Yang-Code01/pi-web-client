@@ -1,0 +1,544 @@
+/**
+ * 天气面板的皮肤（#927 / D541）：整份豁免。
+ *
+ * 为什么整份破例：这扇面板要复刻 macOS 天气 —— 彩色天气符号、按天气与昼夜变化的天空、
+ * 玻璃卡片上那层自拼的投影，全部是「这张画长什么样」，不是界面材质。想让它跟主题换成
+ * 浅色线性图标，等于把 macOS 天气换成别的 app（先例：D517 的牌桌皮肤）。
+ *
+ * 边界：`docs/UI-STYLE.md` §11 登记了这条豁免；本文件只作用于 `.wx` 根内部，
+ * 其它界面一条规则都不沾。色值 / 圆角 / 字号 / 阴影照 macOS 的刻度写，不跟全局 token 走。
+ *
+ * 道具说明：
+ * - `--wx-*` 是面板自己的调色板，图标与图表只认它们（`icons.ts` / `charts.ts` 里没有色值）；
+ * - `--wx-aqi-*` 是空气质量分级色（HJ 633-2012 的既成色标，属于数据不是材质）；
+ * - AQI 的插值色在 `weather/model.ts` 里按 `AQI_STOPS` 算，同样算数据色。
+ */
+
+.wx {
+  /* 天空与玻璃 */
+  --wx-ink: #ffffff;
+  --wx-dim: rgba(255, 255, 255, 0.62);
+  --wx-faint: rgba(255, 255, 255, 0.42);
+  --wx-card: rgba(26, 40, 58, 0.52);
+  --wx-card-line: rgba(255, 255, 255, 0.1);
+  --wx-accent: #3b93f7;
+  --wx-glass: rgba(28, 41, 58, 0.96);
+
+  /* 天气符号 */
+  --wx-sun-a: #ffe14d;
+  --wx-sun-b: #ffb21f;
+  --wx-cloud-a: #ffffff;
+  --wx-cloud-b: #c9dcee;
+  --wx-cloud-dim-a: #dbe7f2;
+  --wx-cloud-dim-b: #9fb3c8;
+  --wx-rain-a: #8fd0ff;
+  --wx-rain-b: #2f92ff;
+  --wx-moon-a: #f4f7fa;
+  --wx-moon-b: #96a4b1;
+  --wx-moon-c: #cfd9e3;
+  --wx-moon-rim: #ffffff;
+  --wx-moon-dark: #1a2430;
+  --wx-crater: #7e8c99;
+  --wx-bolt: #ffd60a;
+  --wx-fog: #dfe9f4;
+  --wx-flake: #eef7ff;
+  --wx-star: #ffffff;
+
+  /* 图表 */
+  --wx-temp: #ffb340;
+  --wx-temp-fill: rgba(255, 179, 64, 0.14);
+  --wx-gust: #c5f36b;
+  --wx-wind: #4ade80;
+  --wx-wind-fill: rgba(74, 222, 128, 0.24);
+  --wx-prob: rgba(120, 190, 255, 0.75);
+  --wx-prob-fill: rgba(96, 170, 255, 0.28);
+  --wx-humidity: #7fc9ff;
+  --wx-dew: rgba(120, 220, 150, 0.75);
+  --wx-visibility: #9fd0ff;
+  --wx-visibility-fill: rgba(159, 208, 255, 0.2);
+  --wx-pressure: #dfe8f5;
+  --wx-uv: #ffd60a;
+  --wx-uv-fill: rgba(255, 214, 10, 0.18);
+  --wx-feels: #ff7a7a;
+  --wx-average: #ffa726;
+  --wx-normal-band: rgba(80, 150, 240, 0.35);
+  --wx-precip-bar: #3fa9ff;
+  --wx-precip-bar-future: #6fb8ff;
+  --wx-hatch: rgba(255, 255, 255, 0.16);
+  --wx-sun-fill: rgba(255, 214, 10, 0.34);
+  --wx-moontrack: rgba(255, 255, 255, 0.8);
+
+  /* 空气质量分级色（数据色标） */
+  --wx-aqi-1: #3ddc63;
+  --wx-aqi-2: #9ede3f;
+  --wx-aqi-3: #ffd036;
+  --wx-aqi-4: #ff8a3d;
+  --wx-aqi-5: #ff5a4d;
+  --wx-aqi-6: #c6407a;
+  --wx-aqi-7: #8b2a53;
+}
+
+/* ---------------------------------------------------------------- 窗 */
+
+.wx-window {
+  position: relative;
+  z-index: 1;
+  width: min(1240px, 100%);
+  height: min(840px, 100%);
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(14, 22, 33, 0.72);
+  box-shadow:
+    var(--wx-window-shadow, 0 40px 90px rgba(0, 0, 0, 0.55)),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(30px) saturate(140%);
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+.wx-titlebar {
+  height: 38px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0));
+}
+.wx-lights {
+  display: flex;
+  gap: 8px;
+}
+.wx-lights i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: block;
+}
+.wx-lights .close {
+  background: #ff5f57;
+  cursor: pointer;
+}
+.wx-lights .min {
+  background: #febc2e;
+  opacity: 0.45;
+}
+.wx-lights .max {
+  background: #28c840;
+  cursor: pointer;
+}
+.wx-title {
+  flex: 1;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 0.3px;
+}
+.wx-x {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  cursor: pointer;
+}
+.wx-x:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.wx-grip {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px 4px);
+  border-bottom-right-radius: 12px;
+  opacity: 0.6;
+}
+
+.wx-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+
+/* ---------------------------------------------------------------- 侧栏 */
+
+.wx-side {
+  min-height: 0;
+  padding: 6px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(12, 20, 30, 0.42);
+  border-right: 0.5px solid rgba(255, 255, 255, 0.07);
+}
+
+.wx-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+}
+.wx-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-family: inherit;
+}
+.wx-search input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.wx-cities {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+  padding-right: 2px;
+}
+
+.wx-city {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 11px 8px;
+  border-radius: 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(160deg, rgba(70, 96, 128, 0.5), rgba(28, 44, 64, 0.6));
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+.wx-city:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.wx-city.on {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: linear-gradient(160deg, rgba(92, 120, 154, 0.62), rgba(34, 52, 74, 0.7));
+}
+/* 天气底：靠 data-wx 挑一层很淡的色，模拟 macOS 侧栏那点「照片感」 */
+.wx-city[data-wx="rain"] {
+  background-image:
+    radial-gradient(90% 70% at 20% 0%, rgba(96, 132, 170, 0.55), transparent 70%),
+    linear-gradient(160deg, rgba(56, 82, 112, 0.75), rgba(24, 38, 56, 0.8));
+}
+.wx-city[data-wx="clear"] {
+  background-image:
+    radial-gradient(90% 70% at 20% 0%, rgba(108, 148, 196, 0.5), transparent 70%),
+    linear-gradient(160deg, rgba(52, 96, 148, 0.7), rgba(28, 52, 82, 0.8));
+}
+.wx-city[data-wx="snow"] {
+  background-image:
+    radial-gradient(90% 70% at 20% 0%, rgba(150, 172, 196, 0.5), transparent 70%),
+    linear-gradient(160deg, rgba(64, 84, 108, 0.7), rgba(30, 44, 62, 0.8));
+}
+.wx-city.on[data-wx] {
+  border-color: rgba(255, 255, 255, 0.46);
+}
+.wx-city[hidden] {
+  display: none;
+}
+.wx-city-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.wx-city-top b {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.wx-city-top i {
+  font-size: 22px;
+  font-style: normal;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+}
+.wx-city-sub {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.wx-city-foot > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wx-city-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- 内容区 */
+
+.wx-content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.wx-sky {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 70% at 50% -10%, #2b3d54 0%, #1b2a3d 40%, #121e2d 72%, #0b1320 100%);
+}
+.wx-sky::before {
+  content: "";
+  position: absolute;
+  inset: -18% -14% 26% -14%;
+  background:
+    radial-gradient(45% 35% at 22% 28%, rgba(120, 146, 174, 0.4), transparent 70%),
+    radial-gradient(50% 40% at 68% 18%, rgba(108, 132, 160, 0.34), transparent 72%),
+    radial-gradient(40% 30% at 45% 40%, rgba(90, 112, 140, 0.28), transparent 70%);
+  filter: blur(26px);
+  opacity: 0.9;
+}
+.wx-sky::after {
+  content: "";
+  position: absolute;
+  inset: -10% -20% 45% -20%;
+  background:
+    radial-gradient(38% 26% at 30% 52%, rgba(126, 150, 176, 0.32), transparent 72%),
+    radial-gradient(44% 30% at 72% 44%, rgba(112, 136, 162, 0.28), transparent 74%);
+  filter: blur(30px);
+  animation: wx-drift 46s ease-in-out infinite alternate;
+}
+@keyframes wx-drift {
+  from {
+    transform: translate3d(-2%, 0, 0);
+  }
+  to {
+    transform: translate3d(3%, 1%, 0);
+  }
+}
+.wx-sky canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.75;
+}
+
+.wx-scroll {
+  position: relative;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 18px 6px;
+  display: flex;
+  flex-direction: column;
+  scrollbar-width: none;
+}
+.wx-scroll::-webkit-scrollbar {
+  width: 0;
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.wx-hero {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 2px 0 10px;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+}
+.wx-hero-loc {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+.wx-home {
+  width: 13px;
+  height: 13px;
+  opacity: 0.85;
+}
+.wx-hero-temp {
+  font-size: 60px;
+  font-weight: 200;
+  line-height: 1.02;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -2px;
+}
+.wx-hero-range {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.9);
+  display: flex;
+  gap: 8px;
+}
+.wx-hero-range b {
+  font-weight: 600;
+}
+.wx-hero-cond {
+  margin-top: 4px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* ---------------------------------------------------------------- 页脚 */
+.wx-footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 4px 6px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* ---------------------------------------------------------------- 窄窗 */
+
+@container (max-width: 900px) {
+  /* 窄 / 字号放大时不再硬挤：卡片有下限高度，装不下就整块滚 */
+  .wx-scroll {
+    overflow-y: auto;
+  }
+  .wx-board {
+    flex: 0 0 auto;
+    grid-auto-rows: minmax(132px, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "wind   moon"
+      "cond   cond"
+      "sun    uv"
+      "feels  avg"
+      "precip vis"
+      "days   days"
+      "map    map"
+      "hum    press";
+  }
+  .wx-hero-temp {
+    font-size: 58px;
+  }
+  .wx-days {
+    min-height: 336px;
+  }
+  .wx-mapcard {
+    min-height: 268px;
+  }
+  .wx-hours {
+    overflow-x: auto;
+  }
+  .wx-hr {
+    flex: 0 0 52px;
+  }
+}
+
+@container (max-width: 620px) {
+  .wx-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "cond"
+      "wind"
+      "moon"
+      "sun"
+      "uv"
+      "feels"
+      "avg"
+      "precip"
+      "vis"
+      "days"
+      "map"
+      "hum"
+      "press";
+  }
+  .wx-hours {
+    overflow-x: auto;
+  }
+  .wx-hr {
+    flex: 0 0 46px;
+  }
+  .wx-pop-inner {
+    width: min(392px, calc(100% - 24px));
+  }
+}
+
+@media (max-width: 1080px) {
+  .wx-demopanel {
+    display: none;
+  }
+}
+
+/* #wx-app 只是壳：让它不挡尺寸（否则 .wx-window 的 height:100% 落在 auto 上 → 0） */
+
+/* 图标墙（#glyphs=1 时才出现） */
+
+/* 截图 / 探针用的静止档：无限动画会让 headless 的 virtual-time 永远走不完 */
+.wx-still .wx-sky::after {
+  animation: none;
+}
+
+/* ---------------------------------------------------------------- 「需要你」栏里的那颗按钮 */
+
+.wx-dock-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 0.5px solid var(--wx-card-line);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--wx-ink);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 160ms var(--mac-ease);
+}
+.wx-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+.wx-dock-btn .wx-glyph {
+  width: 22px;
+  height: 22px;
+}
+.wx-dock-btn .wx-temp {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.wx-dock-btn .wx-label {
+  margin-left: auto;
+  color: var(--wx-faint);
+}
+
+/* =============================================================================
+ * 面板外壳 / 侧栏 / hero / 窄窗
+ * 色值 / 圆角 / 阴影 / 缓动都属于天气面板的整份豁免（D541，docs/UI-STYLE.md §11）：
+ * 这份皮肤照 macOS 天气的刻度写，故意不跟全局 token 走。
+ * ============================================================================= */
