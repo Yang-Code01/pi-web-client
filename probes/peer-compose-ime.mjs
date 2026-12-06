@@ -135,6 +135,8 @@ try {
     else if (p === "/api/peer/read") body = { ok: true };
     else if (p === "/api/peer/typing") body = { ok: true };
     else if (p === "/api/peer/presence") body = { ok: true };
+    // 更新组设置页的那份快照：页面一打开就读，没盖住会让「假 API 盖住了所有接口」红。
+    else if (p === "/api/updates") body = { ok: true };
     else if (p === "/api/peer/send") body = { ok: true, id: "sent-by-probe" };
     else unknown.add(p);
     // 页面已经关掉时 fulfill 会抛「Target page, context or browser has been closed」，那是收尾不是失败；
@@ -192,6 +194,36 @@ try {
   await page.keyboard.press("Control+A");
   await page.keyboard.press("Delete");
   await sleep(100);
+  await watchIme();
+
+  // ---- 0b. 组字中占位符要让位：预编辑拼音也占着第一行，占位符压上去就是两层字叠在一起 ----
+  // 空输入框显示占位符；一开组字（拼音进了框里）就得让开；上屏有内容、清空之后各自回到该有的样子。
+  // 用户看到的是「写给自己」里压着 fanzheng —— 灰字盖在拼音上，正打的字看不清。
+  const placeholder = () =>
+    body.evaluate((el) => ({
+      empty: el.dataset.empty ?? "",
+      content: getComputedStyle(el, "::before").content,
+    }));
+  const clearBody = async () => {
+    await body.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+    await sleep(150);
+  };
+  await clearBody();
+  const blank = await placeholder();
+  check("空输入框显示占位符", blank.empty === "1" && blank.content !== "none", JSON.stringify(blank));
+  await cdp.send("Input.imeSetComposition", { text: "nihao", selectionStart: 5, selectionEnd: 5 });
+  await sleep(150);
+  const typed = await placeholder();
+  check("组字中占位符让位（不和拼音叠在一起）", typed.content === "none", JSON.stringify(typed));
+  await cdp.send("Input.insertText", { text: "你好" });
+  await sleep(150);
+  const landed = await placeholder();
+  check("上屏后仍不显示占位符", landed.content === "none", JSON.stringify(landed));
+  await clearBody();
+  const cleared = await placeholder();
+  check("清空后占位符回来", cleared.empty === "1" && cleared.content !== "none", JSON.stringify(cleared));
   await watchIme();
 
   // ---- 1. 组字中对方来消息：轮询发现新消息 → 整块重画聊天区 ----
