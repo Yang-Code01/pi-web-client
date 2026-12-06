@@ -10801,3 +10801,26 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①文件占两份空间，附件大的话不划算 —— 要省可以加一个「引用原路径」开关（改成 `stored[id].path = localPath`），但那样原文件一动历史就断；②`/threads` 的合成行只在没有历史时插入，历史文件被手工删掉之后这一行又会重新出现（这是想要的）；③`peer_history` 读不到自聊（桥的 `/tools/*` 只认别人的 id），要 agent 能读得另外开一条本机专用的工具；④自己那行没有未读与桌面通知（`thread-tail.ts` 与 `bridge/src/peer.ts` 本来就跳过自己发的），意味着「给自己发一条当提醒」不会弹任何东西。
 
 **验证。** `node probes/self-chat.mjs`（起一个真 peer，隔离 `PI_PEER_STATE`）8 条断言：`/contacts` 第一条是自己且只出现一次、`/threads` 空历史时合成一行、`POST /send` 自聊后历史与会话行都对且未读 0、`/files/send` 自聊文件进了 `out/` 且删掉原文件后 `/files?id=` 仍可下载、`/send/mixed` 附件同样复制、`/note` 落在历史里、`/tools/find` 不含自己、重启同一份 state 后条数不变；`web` 的 UI 用隔离环境实点（会话列表 / 联系人 / 详情 / 两个右键菜单 / 发一条文字）。
+
+## D541 「壳变了就只能整组重启」改成看**对外契约版本** `SHELL_API`，不再看代码指纹
+
+**问题。** 2026-12-06 现场：7864 上的壳（pid 4842）是 12 月 5 日 22:52 起的，`4587d0f8`（当天 23:30）改了 `bridge/src/host.ts` 并新增 `bridge/src/host/deploy-run.ts` —— 两者都在 `selfFingerprint()` 的范围内（`dist/host.js` + `dist/host/*.js`）。于是从那以后**每一次**热部署都走同一条死路：编译成功 → `runDeploy` 发现指纹变了 → `publishDeploy({phase:"needs-group-restart"})` → 什么都不换。`/healthz` 现场回读：`hostStale: true`、`deploy.phase: "needs-group-restart"`。界面上「换进程」那一格标着「需整组重启」，只剩一颗「刷新页面」——没有替你重启的那一步，用户只能自己去 `npm start`。
+
+根子在判断依据，不在流程：D407 用「壳的**代码指纹**」当判据，任何一次壳改动都等于「必须整组重启」，而整组重启必然切断正在跑的会话（`pi` 的三根管道握在壳手里，见 `bridge/src/host/children.ts`）。它的发生频率不低：近 90 天有 **39 次**提交动到 `bridge/src/host*.ts`，平均两天一次 —— 也就是说热部署每隔两天就会失效一次，直到用户手动重启。而这 39 次里绝大多数是内部细节（日志、终端行为、部署子进程拆分），跟「别人怎么跟壳说话」毫无关系。
+
+**决定。**
+
+- **判据换成对外契约版本** `SHELL_API`（新文件 `bridge/src/host/api.ts`）。它覆盖的只有四样：`/healthz` 的字段、`/api/host/*` 的路由、`CONTROL_PROTO` 与控制帧的字段/语义、`children` 起会话进程的参数语义。改了这些才 `+1`；纯内部改动不动它。
+- **版本跟着构建走**：`scripts/build.mjs` 编完 bridge 后从 `dist/host/api.js` 读出 `SHELL_API`，写进 `bridge/dist/build-id.json` 的 `shellApi`（只编 web / peer 时沿用上一份；只编 bridge、又没有 `build-id.json` 基线时也要落盘 —— 否则壳只能退回指纹保守判断）。
+- **判据是纯函数**：`deployLanding({ apiOnDisk, runningApi, fingerprintOnDisk, fingerprintRunning })`（`bridge/src/hotdeploy.ts`）。磁盘上没声明版本（老构建、`build-id.json` 被删/写坏）就退回 D407 的代码指纹：宁可要一次多余的重启，也不要把一个可能不兼容的壳留在地上。
+- **壳代码变了、契约没变 → 照常换脑**，面板另说一句「壳有新代码，对外接口没变：这次照常换脑，壳的新代码等下次整组重启」。所以 `hostStale`（指纹）保留下来只当这句话的信号，拦人的是新增的 `hostApiStale`（`readShellApiOnDisk()` vs `SHELL_API`）。
+- **删掉 `switchTo()` 里的 `hostBuildId = selfFingerprint()`**：那是「我等于磁盘」的谎 —— 每次成功换脑后它都会把「壳有新代码」抹掉，而壳的代码其实一直没生效。
+- **有人改了 `CONTROL_PROTO` 却忘了 bump `SHELL_API`** 时，壳在新脑握手被拒（`proto-mismatch`）那一刻直接把部署落成 `needs-group-restart` 并说明原因，不再显示成「新脑在切换前退出（0）」。
+- `selfFingerprint` / `buildIdOnDisk` 搬进 `bridge/src/host/fingerprint.ts`（`host.ts` 只许变小，见 D498 的体积棘轮）。
+- 前端 `web/src/hotdeploy.ts` 分两种提示：`hostApiStale` 才是「这次会连会话一起整组重启」，只有 `hostStale` 是「照常换脑，壳的新代码等下次」。
+
+**为什么。** ①**壳的对外面几乎是冻结的**：页面只用 `/api/host/stop` 一条（`web/src/api.ts:776`），其余全走脑；`/healthz` 与 `/api/host/deploy` 只有更新器和测试在读。也就是说「壳改了但不用重启」在现实里几乎总能成立。②把「必须重启」压到真正不兼容的那种改动上，热部署才配叫热部署：90 天 39 次里，真正需要换壳的应当是少数。③**不选**「把壳也热替换」是刻意的：那要把 children / 终端挪进一个更稳定的进程（或做同进程内核 + 版本化行为模块），是数天级且动的是「会话活着」所依赖的那一层，先把频率降下来再评估（roadmap 记在 #923）。
+
+**代价 / 可改。** ①**忘了 bump 就会 404**：新页面（跟着热部署换的）可能调一条旧壳没有的路由。`bridge/tests/hotdeploy-unit.mjs` 把壳的路由表与 `SHELL_API` 的字面量都冻住了，加/删路由或改版本会红，逼人在 review 里做决定；但「响应字段改名」这类改动机器判不了，只能靠这条纪律。②壳的**内部**修复不再即时生效：要等下一次整组重启（这正是这一条买的东西，别反过来当成 bug）。③老构建没有 `shellApi` 字段，仍按指纹保守判断 —— 这次改动落地后要先整组重启一次才进新世界。④`build-id.json` 多了一个字段，`readShellApiOnDisk()` 每次调用都重读文件（一百来字节，不加缓存）。
+
+**验证。** ①`node bridge/tests/hotdeploy-unit.mjs`：`deployLanding` 五条分支（同契约 + 指纹不同 → `swap`、契约不同 → `restart`、磁盘无声明 + 指纹同/不同 → `swap`/`restart`），其中第一条在旧判据下会红（已实测：把函数换回指纹判据即失败，报「壳的代码变了、契约没变：照常换脑」）；壳路由表 + 版本号冻结断言同样实测会红（临时加一条 `url.pathname === "/api/host/temp-probe"` 即失败）。②起一个真壳验收（`PI_WEB_PORT=7911 PI_WEB_STATE=/tmp/pi-smoke node bridge/dist/host.js`）：`/healthz` 回 `shellApi: 1, shellApiOnDisk: 1, hostApiStale: false`；把磁盘 `shellApi` 改成 2 → `hostApiStale: true`；改回 1 并 touch `dist/host/proxy.js` → `hostStale: true` 而 `hostApiStale: false`（正是「照常换脑」那一种）。③`npm run lint` / `npm run size-budget` / `npm --prefix bridge run typecheck` / `npm --prefix web run typecheck` 全绿。

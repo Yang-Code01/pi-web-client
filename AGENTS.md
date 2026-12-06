@@ -149,7 +149,7 @@ The bridge (`http://127.0.0.1:7864`) is normally started by hand in a terminal; 
 
 - **桥已经死了 / 端口没回应**：热部署是桥上的端点，桥没起来没人给点；`restart.mjs` 从外面找 pid、拉壳起来。
 - **只想知道落后没有**：`node .pi/skills/bridge-update/bin/restart.mjs --check --dir <仓库根>`，前台、安全：只 fetch，不 build、不杀进程，也不写 `last-run.json`。
-- **壳自己的代码变了**（面板说「需整组重启」）：热部署只报不做，真整组重启走 `restart.mjs`——它杀的是壳，会话会断。
+- **壳的对外契约变了**（面板说「需整组重启」，D541）：热部署只报不做（改 `SHELL_API` 才走到这一步，壳内部的代码改动不拦热部署），真整组重启走 `restart.mjs`——它杀的是壳，会话会断。
 - **看门狗**：壳崩之后唯一会把它拉回来的一层（安装脚本目前只有 Windows 计划任务）。
 
 走 `restart.mjs` 完整流程时：先把没做完的事写进 `.scratch/bridge-update/pending.md`，detached 起，然后**立刻结束回复**。不要在前台跑完整流程——杀 bridge 会切断自己的 turn。

@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   buildBranchRows,
+  deployLanding,
   failureReasonFromRun,
   parseRefLines,
   parseTrack,
@@ -38,6 +39,8 @@ import {
 import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
 import { failureLines, readSince } from "../../scripts/hotdeploy-log.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
+import { SHELL_API } from "../src/host/api.ts";
+import { readShellApiOnDisk } from "../src/build-id.ts";
 import { packageFor, shouldAdvanceBridgeId } from "../../scripts/build-record.mjs";
 
 const TAB = String.fromCharCode(9);
@@ -429,8 +432,8 @@ assert.ok(
 // 没有基线（build-id.json 被删 / 写坏）时也要留下 webId，否则页面永远等一个比不上的 id（D497）。
 assert.ok(
   /\.\.\.\(recordId \? \{ id: recordId, sha: recordSha \} : \{\}\)/.test(buildSrc) &&
-    /if \(!recordId && !webId\)/.test(buildSrc),
-  "没有基线时只留 webId，不要整份不写",
+    /if \(!recordId && !webId && typeof shellApi !== "number"\)/.test(buildSrc),
+  "没有基线时只留 webId / shellApi，不要整份不写",
 );
 const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
 assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
@@ -676,5 +679,42 @@ assert.equal(packageFor("./peer/src/x.ts"), "peer");
 assert.equal(packageFor("web/src/app.ts"), "", "web 变了不需要重编 bridge");
 assert.equal(packageFor("docs/DECISIONS.md"), "");
 assert.equal(packageFor(""), "");
+
+// ------------------------------------------------- ⑩ 壳要不要跟着换，只看对外契约版本（D541）
+
+{
+  const same = { runningApi: 1, fingerprintOnDisk: "aaaa", fingerprintRunning: "aaaa" };
+  assert.equal(
+    deployLanding({ ...same, apiOnDisk: 1, fingerprintOnDisk: "bbbb" }),
+    "swap",
+    "壳的代码变了、契约没变：照常换脑 —— 以前这一种会逼人整组重启，90 天里 39 次",
+  );
+  assert.equal(deployLanding({ ...same, apiOnDisk: 1 }), "swap", "契约没变、代码也没变：照常换脑");
+  assert.equal(deployLanding({ ...same, apiOnDisk: 2 }), "restart", "契约版本变了就必须整组重启");
+  assert.equal(
+    deployLanding({ ...same, apiOnDisk: null, fingerprintOnDisk: "bbbb" }),
+    "restart",
+    "磁盘上没声明版本（老构建 / build-id.json 读不出来）：退回代码指纹，变了就保守地要求重启",
+  );
+  assert.equal(deployLanding({ ...same, apiOnDisk: null }), "swap", "没声明版本但指纹一样：还是可以换脑");
+}
+
+// ------------------------------------------------- ⑪ 壳的对外契约：路由表与版本号都冻住（D541）
+
+{
+  // 壳自己直接应答的路由（其余都转给脑）。加了/删了一条就要把 SHELL_API +1：页面是跟着热部署
+  // 一起换的，新页面可能调一条旧壳没有的路由，而旧壳这次不会重启 —— 只会在页面上 404。
+  const hostSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "host.ts"), "utf8");
+  const routes = [...hostSrc.matchAll(/url\.pathname === "([^"]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(routes, ["/api/host/deploy", "/api/host/status", "/api/host/stop", "/healthz"], "壳的路由表变了");
+  assert.equal(
+    SHELL_API,
+    1,
+    "改了壳的对外契约（/healthz 字段、/api/host 路由、控制帧字段、spawn 语义）就要把 SHELL_API +1，并同步改这条断言",
+  );
+  // 壳读磁盘上那份声明来判断「新编出来的壳还能不能接着用旧的」，读不到必须给 null 而不是 0。
+  const disk = readShellApiOnDisk();
+  assert.ok(disk === null || Number.isInteger(disk), `readShellApiOnDisk 只能是整数或 null，现在是 ${disk}`);
+}
 
 console.log("hotdeploy-unit: ok");

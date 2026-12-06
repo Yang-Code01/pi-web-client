@@ -10,18 +10,22 @@ export const en: Dict = {
     "New brain is ready; watching it for 5 s to make sure it stays up before switching",
   "已切换到新脑：会话没断，pid 不变": "Switched to the new brain: sessions uninterrupted, pids unchanged",
   "换脑失败，老脑继续服务": "Brain swap failed; the old brain keeps serving",
-  "壳的代码也变了，这次要整组重启（会话会被切断）":
-    "The shell's own code changed, so this run restarts the whole group (sessions will be cut)",
+  "壳的对外契约变了，这次要整组重启（会话会被切断）":
+    "The shell's public contract changed, so this run restarts the whole group (sessions will be cut)",
   "编译 / 拉起新脑": "Build / launch new brain",
   观察新脑: "Watching new brain",
   已切换: "Switched",
   "失败，老脑继续": "Failed; old brain continues",
   需整组重启: "Group restart needed",
   "构建完成，需要整组重启": "Build finished; a group restart is required",
-  " —— 壳的代码也变了，重启后新代码才会生效，正在跑的会话会被切断。":
-    " — the shell's code changed too; the new code only takes effect after a restart, and running sessions will be cut.",
-  "（壳的代码也变了：这次部署会连会话一起重启）":
-    "(the shell's code changed too: this deploy restarts sessions as well)",
+  " —— 壳的对外契约变了，重启后新代码才会生效，正在跑的会话会被切断。":
+    " — the shell's public contract changed; the new code only takes effect after a restart, and running sessions will be cut.",
+  "（壳的对外契约变了：这次部署要连会话一起整组重启）":
+    "(the shell's public contract changed: this deploy restarts the whole group, sessions included)",
+  "（壳有新代码，对外接口没变：这次照常换脑，壳的新代码等下次整组重启）":
+    "(the shell has newer code but the same public interface: this run swaps the brain as usual, and the new shell code waits for the next group restart)",
+  "壳的新代码没生效：接口没变，不用为它重启，下次整组重启时带上。":
+    "The shell's new code is not live: its interface did not change, so nothing had to restart for it; it comes along with the next group restart.",
   已切换到新脑: "Switched to the new brain",
   " —— 正在跑的会话没有断，pid 不变，页面会自己接上。":
     " — running sessions were not cut, pids unchanged, the page reconnects on its own.",

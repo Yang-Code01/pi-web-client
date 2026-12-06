@@ -502,6 +502,27 @@ async function removeWorktree(req: http.IncomingMessage, res: http.ServerRespons
 }
 
 /**
+ * 构建完这一步该「换脑」还是「整组重启」（D541）。
+ *
+ * 判据从「壳的代码指纹变没变」换成「壳的对外契约版本变没变」：壳内部改个日志、改个终端细节
+ * 不该拦住换脑，90 天里 39 次壳提交大多数是这种。真需要换壳（改了 `/healthz` 字段、`/api/host` 路由、
+ * 控制帧、会话 spawn 语义）时把 `SHELL_API` +1，这里就会要求整组重启。
+ *
+ * 磁盘上没声明版本（老构建、`build-id.json` 读不出来）：退回 D407 的代码指纹 —— 宁可要一次
+ * 多余的重启，也不要把一个可能不兼容的壳留在地上。
+ */
+export function deployLanding(input: {
+  apiOnDisk: number | null;
+  runningApi: number;
+  fingerprintOnDisk: string;
+  fingerprintRunning: string;
+}): "swap" | "restart" {
+  const { apiOnDisk, runningApi, fingerprintOnDisk, fingerprintRunning } = input;
+  if (apiOnDisk === null) return fingerprintOnDisk === fingerprintRunning ? "swap" : "restart";
+  return apiOnDisk === runningApi ? "swap" : "restart";
+}
+
+/**
  * 壳那边的部署阶段 → 页面认的 run 形状。页面的步骤表只认 `running|ok|fail`，而壳还会停在
  * `observing`（观察期、还没切）与 `needs-group-restart`（壳自己也变了）。不给映射的话，
  * 切成功与构建失败都会从面板上掉下去（D407 的 story 6 / 7）。
@@ -571,6 +592,8 @@ export async function handleHotdeploy(
           port: host.publicPort || ctx.port,
           hostBuildId: host.hostBuildId,
           hostStale: host.hostStale,
+          // 壳的对外契约变了（SHELL_API）：这次部署一定会停在「需整组重启」，页面得提前说。
+          hostApiStale: host.hostApiStale,
           busy: host.deployState.phase === "running" || host.deployState.phase === "observing",
           run: pickRun(snap.run as RunState | null, host.deployState, host.hostBuildId, host.publicPort || ctx.port),
         });

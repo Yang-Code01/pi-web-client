@@ -817,10 +817,10 @@
       "count": 14
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 7
+      "count": 6
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -842,9 +842,6 @@
     },
     "max-lines-per-function": {
       "count": 3
-    },
-    "no-useless-assignment": {
-      "count": 1
     }
   },
   "bridge/src/host/broker.ts": {
