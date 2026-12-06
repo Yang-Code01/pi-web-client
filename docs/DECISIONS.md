@@ -10668,4 +10668,32 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改**：①天气面板**不跟主题走**（浅色主题下它仍是深色天空）——想跟，改成读 `--panel` / `--ink` 那套并在 `skin.css` 里加一层 `html[data-theme="light"]` 覆盖即可；②三份豁免文件里的色值不再受守卫约束，靠 review 与这份记录；③天气符号是手绘 SVG（64 网格，为了实体彩色），不是 SF Symbols 原图，月相是程序化画的不是那张照片。
 
-**验证**：`node web/tests/ui-style-unit.mjs` 通过（三份文件在 `FULL_EXEMPT` 里，其它文件照旧）；`node --experimental-strip-types web/tests/weather-model-unit.mjs` 与 `node --experimental-strip-types bridge/tests/weather-unit.mjs` 全绿；原型 `web/prototype/weather/weather.html` 与 macOS 截图并排比对过仪表盘 / 风浮层 / 天气状况浮层 / 大地图四张。
+**验证**：`node web/tests/ui-style-unit.mjs` 通过（三份文件在 `FULL_EXEMPT` 里，其它文件照旧）；`node --experimental-strip-types web/tests/weather-model-unit.mjs` 与 `node --experimental-strip-types bridge/tests/weather-unit.mjs` 全绿；原型 `web/prototype/weather/weather.html` 与 macOS 截图并排比对过仪表盘 / 风浮层 / 天气状况浮层 / 大地图四张（原型随 #929 落地整份删除，`probes/weather.mjs` 接的就是它那套构图断言，见 D542）。
+
+## D542 天气面板验收（#929）收的六处：尺寸走 `--vh1`、浮层两套 `data-*`、容器查询的顺序、城市栏、按钮材质
+
+**问题**：验收探针（`probes/weather.mjs`）一跑就红了一片，逐个查下来都是「规格写了、实现没走到」：
+
+- **窗口比屏幕还宽**：`width: min(1240px, 96vw)` 是在 `#app` 里写的，裸 `vw` 不认 zoom（D123 / D263 的老坑），默认 125% 字号下 1240px 被乘成 1550px，右边探出屏幕 110px；`.sheet` 那条 `max-height: 78vh` 又把窗口压到 738px（规格要 92vh）。深色底与浅色 `.sheet` 底还在同一份级上打架，标题栏与搜索框整块透成浅色。
+- **大地图点不开**：`dispatch` 把 `data-detail="map"` 当普通模块丢给 `detailOf()`，`BUILDERS` 里没有 `map` → `builder is not a function`（压缩后是 `s is not a function`），地图视图没 `removeAttribute("hidden")` 就断了。
+- **周条换天会换模块**：浮层周条上的按钮复用了 10 天列表的 `data-day`，点一下就从「风」跳到「天气状况」，还拿浮层里那颗按钮当锚点重新摆位。分派表里其实早就留了 `[data-wd]` 这个口子，只是没人用。
+- **窄版从来没生效**：`@container` 那两档写在 `skin.css`，网格模板在 `cards.css`、且 CSS 按 import 顺序拼接 —— 同优先级后写的赢，于是永远五轨（1440 屏、900 窄窗、字号 150% 全是宽版，卡片被挤扁）。
+- **`.wx` 根根本不在 DOM 上**：调色板 `--wx-*` 定在 `.wx` 上，窗口只有 `.sheet.wx-window` —— 所有 `var(--wx-*)` 都是空的（图标该黑的黑、搜索框被 mac 主题那条 `:is(.st-console,.sheet,.modal) input` 涂成白玻璃）。
+- **城市栏只有筛选**：规格里的 geocoding 搜索加城市、删除、拖排序一条都没有（`weatherApi.geocode` 写了没人调）；`pickCity` 还会先画骨架再 `refresh(false)`，回切到已取过的城市时 `refresh` 直接 early-return，骨架就永远停在那儿。
+- **「需要你」栏那颗按钮**：样式整段丢了（一句 `@media` 没闭合前就被一次编辑吃掉），图标 310px、按钮被右栏的 grid 行拉成 281px 高。
+
+**决定**：
+
+- 窗口尺寸改 `min(1240px, calc(var(--vw1) * 96))` / `min(840px, calc(var(--vh1) * 92))` 并显式 `max-height`；选择器升到 `.sheet.wx-window`（同 `.sheet.peer-sheet` 的先例），把 `.sheet` 的浅底与 78vh 上限压回去。
+- 调色板挂到真正的根上：窗口与按钮都带 `wx` 类（`.sheet.wx-window.wx` / `.wx-dock-btn.wx`）。
+- 浮层周条改用 `data-wd`，`Panel.showDay()` 负责「换天不换模块」；10 天列表仍是 `data-day`（点哪行都是天气状况）。
+- 窄版 `@container` 规则搬回各自的文件末尾（网格 / 小时条 / 天数卡 → `cards.css`，浮层宽度 → `popover.css`，hero 字号 → `skin.css`）—— 不靠 import 顺序碰运气。
+- 城市栏抽成 `web/src/weather/cities.ts`（`CityBar`：localStorage、geocode 搜索 + 命中列表、加 / 删 / 拖排序，`mine` 固定第一条）。`panel.ts` 只留三行转调，文件仍在 800 行以内（验收前 774，现在 726）。
+- 回切城市先 `renderStage(!loaded.has(id))` 再 `refresh(false)`：有缓存就当场画，没缓存才骨架。
+- **「需要你」栏那颗按钮按应用材质走**（`--mac-glass` / `--mac-glass-line` / `--mac-shadow-control` / `--ink` / `--faint`），不走 `--wx-*`：它在右栏里，是界面的一部分，不是天气那张画。天气符号另做一份 `dockGlyph()`（实色、无渐变）—— sprite 在面板窗口里，面板没开时 `url(#wxGradCloud)` 解析不到，图标会整个隐身。空栏时 `.queue:has(> .wx-dock-btn)` 铺满整栏并留一行 `1fr`，按钮贴到栏底。
+
+**为什么**：这六处没有一条是「口味」，全是规格里写着、验收一量就露的行为落差；`--vh1/--vw1` 与 `.sheet` 优先级是 AGENTS.md 已经写死的规则，这次只是照做。城市栏单开一份模块是为了守住 `panel.ts` 的 800 行棘轮（本来 774 行，加进去必超）。
+
+**代价 / 可改**：①窄版阈值仍是「内容区 900 / 620 布局 px」，默认 125% 字号下 1440 屏的内容区只有 874px，落在两列 —— 要四列得更大的屏或更小的字号（探针在宽档显式把字号归 1 才够 900）。②拖排序用原生 HTML5 drag（按钮上 `draggable`），触屏上没有替代手势。③`.wx .wx-search .wx-q` 那条是为了压过 mac 主题 (0,2,1) 的输入框底色，以后 mac.css 改选择器要一起看。
+
+**验证**：`probes/weather.mjs` 59 条（真 Chromium + 丢弃式桥 + 假上游）：入口 / Esc 逐层 / 11 个模块 + 周条换天 + 10 天列表 / 大地图缩放与图层 / 字号 150% / 窄窗 900 / 城市栏（加、删、拖、`mine` 钉第一条、localStorage）。隔离实例真机冒烟（真上游）：定位失败落选地点、真 geocoding 搜「南京」加卡、按钮温度与面板一致、真区县边界 11 片。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget`、`node web/tests/probes-unit.mjs` 全绿。
