@@ -227,6 +227,7 @@ import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
 import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
 import { cancelGhSetup, ghSetupCached, ghSetupStatus, installGh, loginGh } from "./gh-setup.ts";
 import { handleJira, readAttachmentRoot } from "./jira.ts";
+import { handleWeather } from "./weather.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
 import { handleMail, handleMailTool, type MailConfirmRequest } from "./mail.ts";
 import { handleAttendance } from "./attendance.ts";
@@ -1987,6 +1988,8 @@ async function main(): Promise<void> {
     // #248 Jira 面板：单站点、只读、凭据不出桥。路由都在 jira.ts 里，这里只接线。
     if (await handleMail(req, res, url, { publicReq, confirm: (sid, mail) => askMailConfirm(sid, mail, wss) })) return;
     if (await handleJira(req, res, url, { publicReq })) return;
+    // #925 天气面板：五个只读上游 + 1 小时缓存，浏览器不直连外部域名。
+    if (await handleWeather(req, res, url)) return;
     // GitHub 通道：账号与凭据在桥里，壳（pi 子进程的 `gh`）与页面都只跟这组路由说话。
     // 「这台机器装没装 gh / 登录了谁 / 该跑哪条安装命令」是只读探测，面板打开时就要用（D428）。
     // 隧道访客只给已有缓存：`gh --version` / `gh auth status` 是子进程，别让匿名请求反复打。
