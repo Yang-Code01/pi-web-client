@@ -10,6 +10,7 @@
 import { tr } from "../i18n/index.ts";
 import { clockText } from "./model.ts";
 import { weatherApi } from "./api.ts";
+import { backdropOf } from "./icons.ts";
 import type { City, Forecast, GeoHit } from "./types.ts";
 
 const CITY_KEY = "pi.weather.cities";
@@ -96,9 +97,8 @@ export class CityBar {
   render(): void {
     const list = this.win.querySelector(".wx-cities");
     if (!list) return;
-    list.innerHTML = this.cities.map((c, i) => this.card(c, i)).join("");
-    if (this.geoNote)
-      list.insertAdjacentHTML("beforeend", `<div class="wx-geo-note">${tr("无法定位，请选一座城市")}</div>`);
+    const note = this.geoNote ? `<div class="wx-geo-note">${tr("无法定位，请选一座城市")}</div>` : "";
+    list.innerHTML = note + this.cities.map((c, i) => this.card(c, i)).join("");
   }
 
   private card(c: City, index: number): string {
@@ -107,25 +107,21 @@ export class CityBar {
     const t = F ? Math.max(0, F.daily.time.indexOf(F.current.time.slice(0, 10))) : 0;
     const tomorrow = F ? Math.min(F.daily.time.length - 1, t + 1) : 0;
     const rain = F ? F.daily.precipitation_probability_max[tomorrow] : 0;
-    const kind = F ? this.kind(F.current.weather_code) : "";
+    const kind = F ? backdropOf(F.current.weather_code) : "";
     const foot = F
       ? `${rain >= 30 ? tr("降雨 {v}%", { v: rain }) : ""}<span>${tr("最高 {hi}° 最低 {lo}°", { hi: Math.round(F.daily.temperature_2m_max[t]), lo: Math.round(F.daily.temperature_2m_min[t]) })}</span>`
       : "";
-    return `<button class="wx-city${index === this.active ? " on" : ""}" data-city="${index}" data-wx="${kind}"${c.mine ? "" : ' draggable="true"'}>
+    return `<div class="wx-city${index === this.active ? " on" : ""}" data-city="${index}" data-wx="${kind}" role="button" tabindex="0"${
+      c.mine ? "" : ' draggable="true"'
+    }>
       <span class="wx-city-top"><b>${esc(c.name)}</b><i>${temp}</i></span>
       <span class="wx-city-sub">${esc(c.sub)}${F ? ` · ${clockText(F.current.time, true)}` : ""}</span>
       <span class="wx-city-foot">${foot}</span>${
         c.mine
           ? ""
-          : `<span class="wx-city-del" data-del="${index}" role="button" aria-label="${tr("删除城市")}">✕</span>`
+          : `<button type="button" class="wx-city-del" data-del="${index}" aria-label="${tr("删除城市")}">✕</button>`
       }
-    </button>`;
-  }
-
-  private kind(code: number): string {
-    if (code >= 95 || (code >= 51 && code < 71)) return "rain";
-    if (code >= 71 && code <= 77) return "snow";
-    return code <= 1 ? "clear" : "";
+    </div>`;
   }
 
   private paintHits(): void {
@@ -217,6 +213,11 @@ export class CityBar {
           this.paintHits();
         });
     }, DEBOUNCE_MS);
+  }
+
+  /** 定位失败时直接把光标放进搜索框（规格：提示 + 聚焦搜索）。 */
+  focusSearch(): void {
+    this.win.querySelector<HTMLInputElement>(".wx-q")?.focus();
   }
 
   /** 点别处（或关掉搜索）：把命中列表收起来。 */

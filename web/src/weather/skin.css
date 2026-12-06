@@ -43,6 +43,9 @@
   --wx-fog: #dfe9f4;
   --wx-flake: #eef7ff;
   --wx-star: #ffffff;
+  /* 「需要你」栏那颗按钮里的 app 徽章底（两档） */
+  --wx-badge-a: #5b9bd5;
+  --wx-badge-b: #2f6ba8;
 
   /* 图表 */
   --wx-temp: #ffb340;
@@ -330,6 +333,11 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
 /* 城市卡右上角那颗删除键：悬停 / 聚焦才亮（macOS 的侧栏也是这么藏的）。 */
 .wx-city {
   position: relative;
+  font: inherit;
+}
+.wx-city:focus-visible {
+  outline: 2px solid rgba(120, 190, 255, 0.7);
+  outline-offset: 2px;
 }
 .wx-city-del {
   position: absolute;
@@ -343,6 +351,8 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.16);
   color: rgba(255, 255, 255, 0.85);
+  padding: 0;
+  font: inherit;
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
@@ -405,6 +415,20 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+
+/* 窄屏（布局宽 < 900）：铺满可用区域，不再留那圈边距（规格「窄屏铺满」）。
+   绝对定位贴在遮罩的 padding box 上，省得再从 100vw 里减内边距。 */
+@media (max-width: 900px) {
+  .sheet.wx-window {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+  }
 }
 
 /* ---------------------------------------------------------------- 内容区 */
@@ -492,9 +516,9 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
   font-weight: 500;
   letter-spacing: 0.5px;
 }
-.wx-home {
-  width: 13px;
-  height: 13px;
+.wx-hero-loc .wx-mini {
+  width: 14px;
+  height: 14px;
   opacity: 0.85;
 }
 .wx-hero-temp {
@@ -588,7 +612,7 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
   place-items: center;
   flex: 0 0 auto;
   border-radius: 6px;
-  background: linear-gradient(160deg, #5b9bd5, #2f6ba8);
+  background: linear-gradient(160deg, var(--wx-badge-a), var(--wx-badge-b));
 }
 .wx-dock-btn .wx-glyph {
   width: 17px;

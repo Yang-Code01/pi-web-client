@@ -192,6 +192,15 @@ const CONDITION_TEXT: Readonly<Record<string, string>> = {
   sleet: "雨夹雪",
 };
 
+/** 侧栏城市卡那层「照片感」底色只要三档：雨 / 雪 / 晴（其余维持玻璃底）。 */
+export function backdropOf(code: number): string {
+  const name = glyphName(code);
+  if (name === "snow") return "snow";
+  if (name === "rain" || name === "heavyRain" || name === "drizzle" || name === "thunder" || name === "sleet")
+    return "rain";
+  return name === "clear" || name === "partly" ? "clear" : "";
+}
+
 /** 天气文字（要过 `tr()`，调用方自己包）。 */
 export function conditionKey(code: number, isDay = 1): string {
   return CONDITION_TEXT[glyphName(code, isDay)] ?? conditionKey(3, isDay);
@@ -225,6 +234,7 @@ export const MINI: Readonly<Record<string, string>> = {
   ),
   pressure: line('<circle cx="8" cy="8" r="5.6"/><path d="M8 8l2.4-2"/><path d="M2.4 8h1"/><path d="M12.6 8h1"/>'),
   map: line('<path d="M2.4 4.4 6 2.9l4 1.6 3.6-1.5v9.2l-3.6 1.5-4-1.6-3.6 1.5z"/><path d="M6 2.9v9.2M10 4.5v9.1"/>'),
+  home: line('<path d="M2.6 7.4 8 2.8l5.4 4.6"/><path d="M4.2 6.6v6.6h7.6V6.6"/><path d="M6.8 13.2V9.8h2.4v3.4"/>'),
 };
 
 export function mini(name: string): string {

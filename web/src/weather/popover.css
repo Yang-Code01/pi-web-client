@@ -322,6 +322,31 @@
   position: absolute;
   inset: 0;
 }
+/* 境外 / 没有区县边界：只画一个城市点 + 一句话 */
+.wx-map-blank {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+}
+.wx-map-pin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #fff;
+}
+.wx-map-pin i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.2);
+}
 .wx-mapcanvas .wx-map {
   width: 100%;
   height: 100%;

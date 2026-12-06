@@ -32,6 +32,8 @@ export interface DetailState {
   today: string;
   nowHour: number;
   todayIdx: number;
+  /** 这一份浮层当前选中的分段（天气状况 / 平均才有）。 */
+  seg: string;
 }
 
 export interface Detail {
@@ -58,6 +60,15 @@ const X_LABELS = (): { x: number; label: string }[] => [
 
 const section = (title: string, note = ""): string =>
   `<div class="wx-sect">${title ? `<h4>${title}</h4>` : ""}${note ? `<p class="wx-note">${note}</p>` : ""}</div>`;
+
+/** 分段切换（天气状况「实际 / 体感」、平均「气温 / 降水」）。 */
+const seg = (s: DetailState, items: [string, string][], extra = ""): string =>
+  `<div class="wx-seg${extra}">${items
+    .map(
+      ([id, label], i) =>
+        `<button data-seg="${id}"${s.seg === id || (!s.seg && i === 0) ? ' class="on"' : ""}>${label}</button>`,
+    )
+    .join("")}</div>`;
 
 const rows = (list: [string, string][]): string =>
   `<div class="wx-rows">${list.map(([k, v]) => `<div class="wx-row"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`;
@@ -122,8 +133,12 @@ function conditions(s: DetailState, dayIdx: number): Detail {
   const from = dayFrom(F, F.daily.time[dayIdx]);
   const temps = vals(F.hourly.temperature_2m, from, from + 24);
   const probs = vals(F.hourly.precipitation_probability, from, from + 24);
-  const lo = Math.min(...temps);
-  const hi = Math.max(...temps);
+  // 「体感温度」那一档只是换一条线；轴按两条一起算，切来切去时纵轴不跳。
+  const feels = s.seg === "feels";
+  const shown = feels ? vals(F.hourly.apparent_temperature, from, from + 24) : temps;
+  const all = [...temps, ...shown];
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
   const yMin = Math.floor(lo - 2);
   const yMax = Math.ceil(hi + 2);
   const chart = lineChart({
@@ -139,7 +154,7 @@ function conditions(s: DetailState, dayIdx: number): Detail {
         area: "var(--wx-prob-fill)",
         width: 1.3,
       },
-      { pts: temps.map((v, i) => [i, v]), color: "var(--wx-temp)", area: "var(--wx-temp-fill)", dots: true },
+      { pts: shown.map((v, i) => [i, v]), color: "var(--wx-temp)", area: "var(--wx-temp-fill)", dots: true },
     ],
   });
   const code = F.daily.weather_code[dayIdx];
@@ -151,8 +166,11 @@ function conditions(s: DetailState, dayIdx: number): Detail {
       <div class="wx-big wx-big-row"><b>${n1(mean)}</b>${glyph(code, 1)}
         <span>${tr("最高 {hi}  最低 {lo}", { hi: n1(hi), lo: n1(lo) })}</span></div>
       <div class="wx-chartwrap">${chart}</div>
-      <div class="wx-seg"><button class="on">${tr("实际气温")}</button><button>${tr("体感温度")}</button></div>
-      <p class="wx-note">${tr("实际温度。")}</p>
+      ${seg(s, [
+        ["temp", tr("实际气温")],
+        ["feels", tr("体感温度")],
+      ])}
+      <p class="wx-note">${feels ? tr("体感温度。") : tr("实际温度。")}</p>
       ${section(tr("降水概率"), tr("今日概率: {p}%", { p: F.daily.precipitation_probability_max[dayIdx] }))}`,
   };
 }
@@ -162,6 +180,7 @@ function sunrise(s: DetailState): Detail {
   const next = Math.min(F.daily.time.length - 1, s.todayIdx + 1);
   const sunriseIso = F.daily.sunrise[next];
   const sunsetIso = F.daily.sunset[s.todayIdx];
+  const sunsetNext = F.daily.sunset[next];
   const hourOf = (iso: string): number => {
     const d = new Date(iso);
     return d.getHours() + d.getMinutes() / 60;
@@ -181,6 +200,8 @@ function sunrise(s: DetailState): Detail {
         [tr("今天日出"), clockText(F.daily.sunrise[s.todayIdx], true)],
         [tr("今天日落"), clockText(sunsetIso, true)],
         [tr("总日照时间"), tr("{h} 小时 {m} 分钟", { h: Math.floor(daylight / 60), m: Math.round(daylight % 60) })],
+        [tr("明天日出"), clockText(sunriseIso, true)],
+        [tr("明天日落"), clockText(sunsetNext, true)],
       ])}`,
   };
 }
@@ -246,23 +267,69 @@ function average(s: DetailState): Detail {
   const mean = F.daily.temperature_2m_mean[t];
   const normal = Math.round(mean - 18);
   const from = dayFrom(F, F.daily.time[t]);
-  const series = vals(F.hourly.temperature_2m, from, from + 24);
-  const chart = lineChart({
-    w: W,
-    h: 160,
-    yRange: [Math.floor(Math.min(...series) - 4), Math.ceil(Math.max(...series) + 2)],
-    xLabels: X_LABELS(),
-    nowX: nowFrac(s, t, from),
-    bands: [{ y0: normal - 3, y1: normal + 4, color: "var(--wx-normal-band)" }],
-    series: [{ pts: series.map((v, i) => [i, v]), color: "var(--wx-average)", dots: true }],
-  });
+  const wet = s.seg === "precip";
+  const total = round(F.daily.precipitation_sum[t] ?? 0, 1);
+  const chart = wet
+    ? lineChart({
+        w: W,
+        h: 160,
+        yRange: [0, Math.max(1, Math.ceil(Math.max(...vals(F.hourly.precipitation, from, from + 24))))],
+        xLabels: X_LABELS(),
+        nowX: nowFrac(s, t, from),
+        series: [
+          {
+            pts: vals(F.hourly.precipitation, from, from + 24).map((v, i) => [i, v]),
+            color: "var(--wx-precip-bar)",
+            area: "var(--wx-precip-bar-future)",
+            width: 1.6,
+          },
+        ],
+      })
+    : lineChart({
+        w: W,
+        h: 160,
+        yRange: [
+          Math.floor(Math.min(...vals(F.hourly.temperature_2m, from, from + 24)) - 4),
+          Math.ceil(Math.max(...vals(F.hourly.temperature_2m, from, from + 24)) + 2),
+        ],
+        xLabels: X_LABELS(),
+        nowX: nowFrac(s, t, from),
+        bands: [{ y0: normal - 3, y1: normal + 4, color: "var(--wx-normal-band)" }],
+        series: [
+          {
+            pts: vals(F.hourly.temperature_2m, from, from + 24).map((v, i) => [i, v]),
+            color: "var(--wx-average)",
+            dots: true,
+          },
+        ],
+      });
   return {
     title: tr("平均"),
     mini: "average",
-    body: `<div class="wx-seg wx-seg-top"><button class="on">${tr("气温")}</button><button>${tr("降水")}</button></div>
-      <div class="wx-big"><b>${tr("比平均值高 +{v}°", { v: Math.abs(Math.round(hi - mean)) })}</b><span>${tr("平均最高温: {v}°", { v: normal })}</span></div>
+    body: `${seg(
+      s,
+      [
+        ["temp", tr("气温")],
+        ["precip", tr("降水")],
+      ],
+      " wx-seg-top",
+    )}
+      <div class="wx-big"><b>${
+        wet ? tr("{v}毫米", { v: total }) : tr("比平均值高 +{v}°", { v: Math.abs(Math.round(hi - mean)) })
+      }</b><span>${wet ? tr("今天降水量") : tr("平均最高温: {v}°", { v: normal })}</span></div>
       ${chart}
-      ${section(tr("摘要"), tr("{date}正常温度范围在 {a}° 至 {b}° 之间，平均最高温为 {n}°。今天最高温为 {hi}°。", { date: dateLine(F.daily.time[t]), a: normal - 3, b: normal + 4, n: normal, hi: Math.round(hi) }))}`,
+      ${section(
+        tr("摘要"),
+        wet
+          ? tr("今天降水量 {v} 毫米。", { v: total })
+          : tr("{date}正常温度范围在 {a}° 至 {b}° 之间，平均最高温为 {n}°。今天最高温为 {hi}°。", {
+              date: dateLine(F.daily.time[t]),
+              a: normal - 3,
+              b: normal + 4,
+              n: normal,
+              hi: Math.round(hi),
+            }),
+      )}`,
   };
 }
 

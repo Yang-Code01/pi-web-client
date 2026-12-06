@@ -90,6 +90,11 @@ const CURRENT = [
 
 const AIR_CURRENT = "us_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ozone";
 
+/** 上游 JSON 里的字段可能是任意东西：只要字符串，别的都当空（`reverse` 生产路径在用）。 */
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 // ---------------------------------------------------------------- 入口
 
 /** `/api/weather/*` 的接线口：返回 true 表示这个请求归它管。 */
@@ -391,11 +396,6 @@ async function fetchText(href: string): Promise<string> {
 }
 
 // ---------------------------------------------------------------- 测试用
-
-/** 上游 JSON 里的字段可能是任意东西：只要字符串，别的都当空。 */
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
 
 /** 单测用：换掉取上游的函数（传 null 复原）。 */
 export function __setWeatherFetcher(fn: typeof fetch | null): void {

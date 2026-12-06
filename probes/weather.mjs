@@ -198,7 +198,7 @@ const env = {
   PI_WEB_STATE: STATE,
   PI_WEB_TUNNEL: "0",
   PI_WEB_HOST: "127.0.0.1",
-  PI_WEB_ROOT: process.env.WEATHER_DIST ?? path.join(REPO, "web", "dist"),
+  PI_WEB_ROOT: path.join(REPO, "web", "dist"),
   PI_AGENT_DIR: AGENT,
   PI_BIN: path.join(REPO, "bridge", "tests", "fixtures", "fake-pi.mjs"),
   FAKE_PI_LOG: PI_LOG,
@@ -270,7 +270,12 @@ try {
     const url = new URL(route.request().url());
     const kind = url.pathname.split("/").pop();
     if (kind === "forecast") return route.fulfill({ json: forecastBody });
-    if (kind === "districts") return route.fulfill({ json: districtsBody });
+    if (kind === "districts") {
+      // 夹具的区县是南京的；福建（南平 118.17°E）故意返回空，用来验「没有边界」那条降级。
+      const lon = Number(url.searchParams.get("lon"));
+      const blank = Math.abs(lon - 118.17) < 0.4;
+      return route.fulfill({ json: blank ? { type: "FeatureCollection", features: [] } : districtsBody });
+    }
     if (kind === "geocode") return route.fulfill({ json: geocodeBody });
     if (kind === "reverse") return route.fulfill({ json: { city: "南京", region: "江苏省", locality: "" } });
     if (kind === "air") {
@@ -369,29 +374,6 @@ try {
     Boolean(dockBox && Math.abs(dockBox.height - 40 * uiScale) <= 2 && dockBox.width > 200),
     JSON.stringify(dockBox),
   );
-  if (process.env.WEATHER_DEBUG) {
-    console.log(
-      "DBG-DOCK2",
-      JSON.stringify(
-        await page.evaluate(() => {
-          const b = document.querySelector(".wx-dock-btn");
-          const P = b?.parentElement;
-          const cs = getComputedStyle(b);
-          const ps = getComputedStyle(P);
-          return {
-            btn: b.getBoundingClientRect().toJSON(),
-            alignSelf: cs.alignSelf,
-            parent: P.getBoundingClientRect().toJSON(),
-            rows: ps.gridTemplateRows,
-            alignContent: ps.alignContent,
-            display: ps.display,
-            height: ps.height,
-            overflow: ps.overflowY,
-          };
-        }),
-      ),
-    );
-  }
   await shot("1-dock.png");
 
   // 起一份问卷：按钮该消失。
@@ -463,6 +445,13 @@ try {
     "侧栏先给「无法定位，请选一座城市」",
     ((await page.locator(".wx-side").textContent()) ?? "").includes("无法定位"),
   );
+  const noteTop = await page.locator(".wx-cities > :first-child").evaluate((node) => node.className);
+  check("定位提示在城市卡上面（侧栏顶部）", noteTop.includes("wx-geo-note"), noteTop);
+  check(
+    "定位失败后光标就在搜索框里",
+    await page.evaluate(() => document.activeElement?.classList.contains("wx-q") === true),
+  );
+  check("hero 用家里那枚图标", (await page.locator(".wx-hero-loc .wx-mini").count()) === 1);
   check(
     "按钮温度与面板 hero 一致",
     (await dock.first().locator(".wx-temp").textContent()) === `${HERO_TEMP}°`,
@@ -477,9 +466,10 @@ try {
   await shot("2-window.png");
 
   // Esc 第一层：浮层。
-  await page.locator('.wx-card[data-detail="wind"]').click();
+  await page.locator('.wx-card[data-detail="wind"]').focus();
+  await page.keyboard.press("Enter");
   const popShown = await until(async () => (await pop.count()) > 0, 5000, "浮层");
-  check("点风卡片开出浮层", popShown);
+  check("卡片聚焦后按 Enter 也能开出浮层", popShown);
   await page.keyboard.press("Escape");
   check("Esc 关浮层、窗口还在", await until(async () => (await pop.count()) === 0, 5000, "浮层关掉"));
   check("关浮层后窗口没跟着关", await isOpen());
@@ -560,6 +550,35 @@ try {
   await page.locator('.wx-card[data-detail="conditions"]').click();
   await until(async () => (await pop.count()) > 0, 5000, "天气状况浮层");
   await shot("3-popover.png");
+
+  // 分段切换：天气状况的「实际 / 体感」是真的能切（以前是两颗死按钮）。
+  await page.locator(".wx-pop .wx-seg button", { hasText: "体感温度" }).click();
+  await sleep(250);
+  const segNote = ((await page.locator(".wx-pop .wx-note").first().textContent()) ?? "").trim();
+  check("天气状况能切到「体感温度」", segNote === "体感温度。", segNote);
+  await page.locator(".wx-pop .wx-seg button", { hasText: "实际气温" }).click();
+  await sleep(250);
+
+  // 日出浮层：五条时间行（规格「太阳弧 + 五条时间行」）。
+  await page.keyboard.press("Escape");
+  await page.locator('.wx-card[data-detail="sunrise"]').click();
+  await until(async () => (await pop.count()) > 0, 5000, "日出浮层");
+  const sunRows = await page.locator(".wx-pop .wx-row").count();
+  check("日出浮层有五行数据", sunRows === 5, String(sunRows));
+  await page.keyboard.press("Escape");
+
+  // 平均浮层：「气温 / 降水」也是真的能切。
+  await page.locator('.wx-card[data-detail="average"]').click();
+  await until(async () => (await pop.count()) > 0, 5000, "平均浮层");
+  const avgTemp = (await page.locator(".wx-pop .wx-big b").first().textContent()) ?? "";
+  await page.locator('.wx-pop [data-seg="precip"]').click();
+  await sleep(250);
+  const avgWet = (await page.locator(".wx-pop .wx-big b").first().textContent()) ?? "";
+  check("平均能切到「降水」", avgWet.includes("毫米") && avgWet !== avgTemp, `${avgTemp} → ${avgWet}`);
+  await page.keyboard.press("Escape");
+
+  await page.locator('.wx-card[data-detail="conditions"]').click();
+  await until(async () => (await pop.count()) > 0, 5000, "天气状况浮层");
 
   // 周条换天：留在「天气状况」，大数值与日期都要换。
   const bigOf = async () => ((await page.locator(".wx-pop .wx-big b").first().textContent()) ?? "").trim();
@@ -671,6 +690,33 @@ try {
   check("删掉一张城市卡", removed && !(await cardsText()).includes(lastName), (await cardsText()).join(" / "));
 
   // 列表进了 localStorage（下次打开还在）。
+  // 没有区县边界的城市（夹具里福建返回空 features）：大地图仍要能开，给城市点 + 一句话。
+  await page.locator('.wx-city[data-city="1"]').click();
+  await until(
+    async () => ((await page.locator(".wx-hero-loc").textContent()) ?? "").includes("南平"),
+    6000,
+    "切到南平",
+  );
+  const noBoundary = await until(
+    async () => (await page.locator('.wx-card[data-detail="map"] .wx-map-empty').count()) > 0,
+    8000,
+    "空地图卡片",
+  );
+  check("没有边界的城市，卡上写「这里还没有区县边界」", noBoundary);
+  if (noBoundary) {
+    await page.locator('.wx-card[data-detail="map"]').click();
+    check(
+      "这种城市大地图也能开（不是点不动）",
+      await until(async () => (await map.locator(".wx-map-blank").count()) > 0, 5000, "空大地图"),
+    );
+    check(
+      "空大地图给城市点 + 提示",
+      (await page.locator(".wx-map-blank .wx-map-pin b").textContent()) === "南平" &&
+        ((await page.locator(".wx-map-blank p").textContent()) ?? "").includes("还没有区县边界"),
+    );
+    await page.keyboard.press("Escape");
+  }
+
   // 切回「我的位置」：顺手验「回切已取过的城市」当场就有数据（以前会卡在「正在取天气…」）。
   await page.locator('.wx-city[data-city="0"]').click();
   check(
@@ -783,6 +829,12 @@ try {
     .first()
     .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").filter(Boolean).length);
   check("窄窗 900：两列", cols === 2, `${cols} 列`);
+  const narrowBox = await settled();
+  check(
+    "窄窗 900：窗口铺满（规格「窄屏铺满」）",
+    Boolean(narrowBox && narrowBox.x <= 0.5 && narrowBox.y <= 0.5 && narrowBox.width >= NARROW.width - 1),
+    JSON.stringify(narrowBox),
+  );
   const squashed = await page
     .locator(".wx-card")
     .evaluateAll((nodes) =>

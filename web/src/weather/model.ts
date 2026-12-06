@@ -234,13 +234,6 @@ export function uvLevel(v: number | undefined | null): string {
   return tr("极高");
 }
 
-/** 从某一格起取 N 个索引（小时条 / 图表都用它）。 */
-export function sliceHours(length: number, from: number, count: number): number[] {
-  const out: number[] = [];
-  for (let i = from; i < from + count && i < length; i += 1) out.push(i);
-  return out;
-}
-
 export function round(n: number | undefined, digits = 0): number {
   if (n == null || !Number.isFinite(n)) return 0;
   const p = 10 ** digits;
