@@ -232,6 +232,54 @@ try {
     if (blocker) await release(blocker).catch(() => {});
     await b.stop();
   }
+  // ---------------------------------------------------------------- C. 手里留着旧 status
+  log("C 段：占位的是另一份真 peer → 它走了之后桥上要自己接上（不能因为手里还留着它的 status 就不 fork）");
+  const cPort = await freePort();
+  const cState = path.join(ROOT, "other-peer");
+  fs.rmSync(cState, { recursive: true, force: true });
+  const cAnnounce = await freePort();
+  const other = spawn(process.execPath, [PEER], {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      PI_PEER_PORT: String(cPort),
+      PI_PEER_STATE: cState,
+      PI_PEER_ANNOUNCE_PORT: String(cAnnounce),
+      PI_PEER_NICKNAME: "占位 peer",
+    },
+    stdio: "ignore",
+    detached: process.platform !== "win32",
+  });
+  let otherNodeId = "";
+  let c = null;
+  try {
+    await until(
+      async () => {
+        const r = await fetch(`http://127.0.0.1:${cPort}/status`, { signal: AbortSignal.timeout(800) });
+        const s = await r.json();
+        otherNodeId = s?.nodeId ?? "";
+        return Boolean(otherNodeId);
+      },
+      20000,
+      "C 另一份 peer 起来",
+    );
+    c = await startBridge({ name: "stale-status", probeMs: 300, peerPort: cPort });
+    // 桥上自己那份 peer 撞 EADDRINUSE 之后，poll 会把「另一份」当成自己在跑，status 从此非空。
+    await until(async () => (await c.view())?.status?.nodeId === otherNodeId, 20000, "C 桥上读到另一份 peer 的 status");
+    killTree(other.pid);
+    await until(
+      async () => {
+        const id = (await c.view())?.status?.nodeId;
+        return Boolean(id) && id !== otherNodeId;
+      },
+      20000,
+      "C 另一份走了之后桥上自己的 peer 起来",
+    );
+    check(true, "旧 status 还在时也能重新 fork：换脑时内网通不能就此消失");
+  } finally {
+    killTree(other.pid);
+    await c?.stop();
+  }
 } catch (err) {
   failed = true;
   console.error("FAIL", err.message);

@@ -61,6 +61,9 @@ interface DeployState {
   buildId?: string;
   /** worker 报「已是最新」：本轮没编译也没换脑，面板据此说人话（D497）。 */
   nochange?: boolean;
+  /** 磁盘上的壳代码和正在跑的这份不一样：这次换的只是脑与内网通，壳侧改动要整组重启才生效（D541）。
+   * `needs-group-restart` 现在没人发了，但旧壳还会发它，页面也仍要认。 */
+  shellStale?: boolean;
   /** 新脑 pid，面板爱显示就显示 */
   brainPid?: number;
 }
@@ -131,7 +134,10 @@ function repoRoot(): string {
   return path.resolve(import.meta.dirname, "..", "..");
 }
 
-/** 壳自己的构建指纹：换脑之后再验一遍，壳变了就只能整组重启（用户选定的边界）。 */
+/**
+ * 壳自己的构建指纹。**只在壳启动时取一次**：换脑不换壳，换脑时再取一遍就等于把「正在跑的壳」重新定义成磁盘上那份，
+ * `hostStale()` 从此永远说 false（D541）。
+ */
 function selfFingerprint(): string {
   const dir = path.join(repoRoot(), "bridge", "dist");
   const hash = crypto.createHash("sha256");
@@ -199,10 +205,11 @@ async function main(): Promise<void> {
   let expectingSwap = false;
   /** 这次交换对应的子进程；握手前就退出时靠它认人，而不是只看 pid。 */
   let swapChild: ReturnType<typeof spawn> | null = null;
-  let hostBuildId = selfFingerprint();
+  /** 壳启动时定下、之后不再改（D541：换脑不换壳，见 `selfFingerprint` 的注释）。 */
+  const hostBuildId = selfFingerprint();
   /**
-   * 磁盘上的壳代码已经和正在跑的这份不一样了？面板要在用户点下去之前就说「这一次会连会话
-   * 一起重启」（D407 story 23）—— 等到构建完才发现就晚了。指纹读文件，5 秒缓存。
+   * 磁盘上的壳代码已经和正在跑的这份不一样了？面板要在用户点下去之前就说「壳侧改动这次换不掉」
+   * （D407 story 23 / D541）—— 等到构建完才发现就晚了。指纹读文件，5 秒缓存。
    */
   let staleAt = 0;
   let stale = false;
@@ -856,8 +863,9 @@ async function main(): Promise<void> {
         /* 已经没了 */
       }
     }, 5000).unref();
+    // 壳的代码也变了也照样切（D541）：面板要靠这个字段说清「壳侧改动还要整组重启」。
+    deploy.shellStale = hostStale();
     publishDeploy({ ...deploy, phase: "switched", at: Date.now(), ok: true, brainPid: next.pid });
-    hostBuildId = selfFingerprint();
   }
 
   function failDeploy(b: Brain, reason: string): void {
@@ -881,23 +889,13 @@ async function main(): Promise<void> {
       return;
     }
     publishDeploy({ phase: "running", at: Date.now() });
-    const before = hostBuildId;
     const run = await runDeployWorker({ root, port, sock, brainBuildId: brain?.buildId ?? "", branch, stash, log });
     if (run.spawnError || run.code !== 0) {
       publishDeploy({ phase: "failed", at: Date.now(), ok: false, reason: run.reason });
       return;
     }
-    const after = selfFingerprint();
-    if (after !== before) {
-      // 壳自己变了：整组重启是唯一安全的出路（用户选定）。此刻不切，让面板红字预告。
-      publishDeploy({
-        phase: "needs-group-restart",
-        at: Date.now(),
-        ok: false,
-        reason: "壳的代码也变了，需要整组重启",
-      });
-      return;
-    }
+    // 壳的代码也变了（`web` 静态资源本来就是磁盘新版、peer 由新脑自己 fork）：照样换脑，壳侧改动等整组重启，
+    // 面板由 `shellStale` 说清（D541）。不该切的情况握手会挡：CONTROL_PROTO 对不上直接 reject，老脑继续跑。
     // worker 报「已是最新」（目标提交就是正在跑的那份）：什么都没变，别再白换一代脑 ——
     // 换脑本身只要 1 秒，但会断掉面板上正在观察的这一轮，还会把 deploy 记成 switched。
     if (workerResult() === "nochange") {

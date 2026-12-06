@@ -23,6 +23,8 @@ export interface HotdeployRun {
   result?: string;
   /** 有壳时壳走到哪一步：`running|observing|switched|failed|needs-group-restart`（面板据此说人话）。 */
   stage?: string;
+  /** 壳的代码也变了：这次换的只是脑与内网通，壳侧改动要整组重启才生效（D541）。 */
+  shellStale?: boolean;
   startedAt?: string;
   finishedAt?: string | null;
   updatedAt?: string;
@@ -56,7 +58,7 @@ export interface HotdeploySnapshot {
   linkedWorktree: boolean;
   /** 壳在前面挡着（#634）：换代只换脑，页面重连后接着看，会话不被切断。旧桥没有这个字段。 */
   hosted?: boolean;
-  /** 磁盘上的壳代码已经变了：这次部署会连会话一起重启（面板在点击前就该红字预告）。 */
+  /** 磁盘上的壳代码已经变了：这次部署只换脑与内网通、会话不断，壳侧改动要整组重启才生效（D541）。 */
   hostStale?: boolean;
   log: string;
   branches: HotdeployBranch[];

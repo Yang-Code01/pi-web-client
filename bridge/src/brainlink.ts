@@ -34,6 +34,8 @@ export interface DeployState {
   reason?: string;
   buildId?: string;
   brainPid?: number;
+  /** 壳的代码和磁盘上的不一样：这次只换了脑与内网通，壳侧改动要整组重启（D541）。 */
+  shellStale?: boolean;
 }
 
 interface AskEntry {
