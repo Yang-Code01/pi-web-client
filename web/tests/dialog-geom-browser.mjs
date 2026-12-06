@@ -1195,7 +1195,7 @@ try {
   await page.mouse.up();
   ok(shadow.box !== "none", `拖动中面板有阴影（${JSON.stringify(shadow)}）`);
 
-  // 18k2. 拖顶栏不出「手」（D542）：悬停与拖动全程都是普通箭头，与终端一致
+  // 18k2. 拖顶栏不出「手」（D544）：悬停与拖动全程都是普通箭头，与终端一致
   await clear();
   await mount("settings", { width: 420, height: 320, min: [320, 240], head: true });
   const cbox = await page.locator(".win-head-drag").boundingBox();

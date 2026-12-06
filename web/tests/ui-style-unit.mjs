@@ -8,7 +8,7 @@
  * 两类规则：
  *  - **结构规则**（零容忍）：色值只能写在两个 token 文件；玻璃必须配 backdrop-filter；
  *    不许自写缓动曲线；`content:` 里不许 emoji；挪窗的顶栏不许出手形 / `move` 光标，
- *    也不许加 hover 提示（D542，清单在 `DRAG_HEAD_SELECTORS`）。这些没有基线，违规即失败。
+ *    也不许加 hover 提示（D544，清单在 `DRAG_HEAD_SELECTORS`）。这些没有基线，违规即失败。
  *  - **刻度规则**（棘轮）：圆角 / 字号 / 阴影 / 时长必须是刻度上的值。存量登记在
  *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
  *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
@@ -44,7 +44,14 @@ const SHEET_FILE = "sheet/sheet.css";
  * 色值 / 阴影 / 字号 / 圆角 / 字重 / 缓动都来自那套皮肤本身，不是界面材质；
  * 想让牌桌跟主题走，等于让蓝灰绒布桌跟着 mac 主题变绿 —— D513 明确说它不跟主题。
  */
-const FULL_EXEMPT = new Set(["peer/game.css"]);
+const FULL_EXEMPT = new Set([
+  "peer/game.css",
+  /* 天气面板（D542）：照 macOS 天气复刻的整份皮肤 —— 彩色天气符号、按天气变的天空、
+     玻璃卡片上的自拼投影。三份文件是一套的：外壳 / 卡片 / 浮层与大地图。 */
+  "weather/skin.css",
+  "weather/cards.css",
+  "weather/popover.css",
+]);
 
 const RADIUS_STEPS = [0, 4, 6, 8, 10, 12, 18];
 const FONT_STEPS = [10, 11, 12, 13, 14, 15, 17];
@@ -118,7 +125,7 @@ function blocks(text) {
 }
 
 /**
- * 可拖窗口的顶栏（D506 终端 → D542 全窗）：这些选择器里出现手形 / 移动光标即违规。
+ * 可拖窗口的顶栏（D506 终端 → D544 全窗）：这些选择器里出现手形 / 移动光标即违规。
  * 写成顶层常量而不是埋在规则里 —— `docs/UI-STYLE.md` §3.8 直接引用这个名字，
  * 下一个人加一扇可拖窗时至少要在两处对齐（这里 + 那条样式）。
  */
@@ -289,9 +296,9 @@ for (const abs of FILES) {
     }
   }
 
-  // ---- 结构规则 7：挪窗的顶栏不许出现「手」（D506 终端 → D542 所有窗）
+  // ---- 结构规则 7：挪窗的顶栏不许出现「手」（D506 终端 → D544 所有窗）
   // 拖动靠手势，不靠光标暗示：悬停与拖动全程普通箭头，**也不许换成 `move` 或加 hover 变色**
-  // （D542 决策 2：和终端一样不给替代提示）。`grab` / `grabbing` 只留给「拖内容」的手势
+  // （D544 决策 2：和终端一样不给替代提示）。`grab` / `grabbing` 只留给「拖内容」的手势
   // （排序 grip / 页签 / 胶囊、看图平移），它们不在 `DRAG_HEAD_SELECTORS` 里。
   // 清单只在顶层写一遍（`DRAG_HEAD_SELECTORS`），`docs/UI-STYLE.md` §3.8 引用同一个名字。
   for (const b of blocks(text)) {
@@ -302,10 +309,10 @@ for (const abs of FILES) {
       for (const d of declarations(`{${b.body}`)) {
         const line = lineOf(b.bodyAt + d.at - 1);
         if (d.prop === "cursor" && /^(grab|grabbing|move)\b/i.test(d.value)) {
-          add("drag-hand", rel, line, `${part} 的 cursor: ${d.value}（D542：全程普通箭头，悬停也不换提示）`);
+          add("drag-hand", rel, line, `${part} 的 cursor: ${d.value}（D544：全程普通箭头，悬停也不换提示）`);
         }
         if (hoverSelf && /^(background|background-color|color|box-shadow|border-color)$/.test(d.prop)) {
-          add("drag-hand", rel, line, `${part} 在 hover 里换 ${d.prop}（D542：与终端一样不加提示）`);
+          add("drag-hand", rel, line, `${part} 在 hover 里换 ${d.prop}（D544：与终端一样不加提示）`);
         }
       }
     }

@@ -10823,7 +10823,56 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证。** `node bridge/tests/host-shell-e2e.mjs`（真壳 + 假脑）：8c 段往共享的 `bridge/dist/host.js` 追加一行注释造假「壳落后」，swap 后断言 `hostStale === true` 且 `deploy.shellStale === true`；把这版改回 `hostBuildId = selfFingerprint()` 会红「换脑之后壳落后的事实不能消失」。因为改的是共享构建产物，备份落在盘上 `bridge/dist/host.js.e2e-bak`：被 SIGKILL / CI 超时杀掉时下一次运行开头先回写，不靠内存副本（评审的顾虑）。`node bridge/tests/peer-port-recovery.mjs` 新增 C 段：另一份**真 peer** 占着端口、桥上读到它的 status，它退出后桥必须自己接上（旧代码红「C 另一份走了之后桥上自己的 peer 起来」超时）。隔离实例实测（`env.mjs start --hotdeploy --peers 1` → `POST /api/host/deploy?action=swap`）：切换耗时 1.4 秒、内网通 3.6 秒回到 `LISTENING`、旧 peer 进程随旧脑消失、`/healthz` 的 `brain.buildId` 与 `build-id.json` 的 `id` 一致（旧代码拿顶层 `buildId` 比会误报）。`hotdeploy-unit` / `hotdeploy-stash-unit` / `hotdeploy-window-e2e` / `brainlink-unit` 全绿，`npm run typecheck`、`npm run lint` 通过。
 
-## D542 所有挪窗的顶栏都不出「手」，与终端一致（用户 2026-12-06「现在很多dialog的拖动是一个手的标志，全部改成和终端拖动一致的效果」）
+## D542 天气面板整份豁免「界面配色只许写在两个 token 文件」：它是照 macOS 天气复刻的一张画，不是界面材质（#925）
+
+**问题**：用户要「给需要你面板最下面加一个天气按钮，点开照 macOS 天气复刻，每个模块能点，UI 要和截图一致」。截图里是深色天空 + 彩色天气符号（白雲、蓝雨、黄闪电）+ 玻璃卡片上那层自拼投影 + 天空按天气与昼夜变化。这几样正好都撞在 `web/tests/ui-style-unit.mjs` 的红线上：色值只能写在 `theme-tokens.css` / `mac-base.css`，图标只许 24 网格线性单色、`currentColor`，投影只许五档 token。
+
+**决定**：
+
+- 新增 `web/src/weather/{skin,cards,popover}.css` **三份整份豁免**（`docs/UI-STYLE.md` §11 已登记，守卫的 `FULL_EXEMPT` 同步）。豁免范围与 D517 的牌桌皮肤一致：色值 / 阴影 / 字号 / 圆角 / 字重 / 边框宽度 / 缓动与时长 / hover 形体。
+- **豁免不等于随便写**：色值全部收进 `skin.css` 的 `--wx-*` 调色板（天空、玻璃、天气符号、图表系列、AQI 分级色），`icons.ts` / `charts.ts` 里**一个色值都没有**，只写 `var(--wx-*)`（SVG 的 `fill` / `stroke` / `stop-color` 都吃 `var()`，实测 Chrome / Safari 一致）。面板自己的刻度照 macOS 走：圆角 18、字号 9–26、卡片投影 `0 26px 60px rgba(0,0,0,.5)`。
+- **只作用于 `.wx` 根内部**：三份表里没有一条全局选择器，其它界面不受影响。
+- AQI 分级色（HJ 633-2012 的既成色标）与按浓度插值出的颜色属于**数据色**，跟图表系列色同一个口径。
+
+**为什么**：这类皮肤跟 D517 是同一类东西 —— 它要回答「长得多像 macOS 天气」，而不是「跟这个界面别的面板合不合」。用线性单色图标 + 主题色，做出来的东西既不像 macOS 天气，也不像本项目（本项目没有大面积深色天空的先例）；而把 `--wx-*` 塞进 `theme-tokens.css` 只会让全局 token 文件背上一套只服务一扇面板的调色板，下次谁想跟主题走又得去动它。
+
+**代价 / 可改**：①天气面板**不跟主题走**（浅色主题下它仍是深色天空）——想跟，改成读 `--panel` / `--ink` 那套并在 `skin.css` 里加一层 `html[data-theme="light"]` 覆盖即可；②三份豁免文件里的色值不再受守卫约束，靠 review 与这份记录；③天气符号是手绘 SVG（64 网格，为了实体彩色），不是 SF Symbols 原图，月相是程序化画的不是那张照片。
+
+**验证**：`node web/tests/ui-style-unit.mjs` 通过（三份文件在 `FULL_EXEMPT` 里，其它文件照旧）；`node --experimental-strip-types web/tests/weather-model-unit.mjs` 与 `node --experimental-strip-types bridge/tests/weather-unit.mjs` 全绿；原型 `web/prototype/weather/weather.html` 与 macOS 截图并排比对过仪表盘 / 风浮层 / 天气状况浮层 / 大地图四张（原型随 #929 落地整份删除，`probes/weather.mjs` 接的就是它那套构图断言，见 D543）。
+
+## D543 天气面板验收（#929）收的六处：尺寸走 `--vh1`、浮层两套 `data-*`、容器查询的顺序、城市栏、按钮材质
+
+**问题**：验收探针（`probes/weather.mjs`）一跑就红了一片，逐个查下来都是「规格写了、实现没走到」：
+
+- **窗口比屏幕还宽**：`width: min(1240px, 96vw)` 是在 `#app` 里写的，裸 `vw` 不认 zoom（D123 / D263 的老坑），默认 125% 字号下 1240px 被乘成 1550px，右边探出屏幕 110px；`.sheet` 那条 `max-height: 78vh` 又把窗口压到 738px（规格要 92vh）。深色底与浅色 `.sheet` 底还在同一份级上打架，标题栏与搜索框整块透成浅色。
+- **大地图点不开**：`dispatch` 把 `data-detail="map"` 当普通模块丢给 `detailOf()`，`BUILDERS` 里没有 `map` → `builder is not a function`（压缩后是 `s is not a function`），地图视图没 `removeAttribute("hidden")` 就断了。
+- **周条换天会换模块**：浮层周条上的按钮复用了 10 天列表的 `data-day`，点一下就从「风」跳到「天气状况」，还拿浮层里那颗按钮当锚点重新摆位。分派表里其实早就留了 `[data-wd]` 这个口子，只是没人用。
+- **窄版从来没生效**：`@container` 那两档写在 `skin.css`，网格模板在 `cards.css`、且 CSS 按 import 顺序拼接 —— 同优先级后写的赢，于是永远五轨（1440 屏、900 窄窗、字号 150% 全是宽版，卡片被挤扁）。
+- **`.wx` 根根本不在 DOM 上**：调色板 `--wx-*` 定在 `.wx` 上，窗口只有 `.sheet.wx-window` —— 所有 `var(--wx-*)` 都是空的（图标该黑的黑、搜索框被 mac 主题那条 `:is(.st-console,.sheet,.modal) input` 涂成白玻璃）。
+- **城市栏只有筛选**：规格里的 geocoding 搜索加城市、删除、拖排序一条都没有（`weatherApi.geocode` 写了没人调）；`pickCity` 还会先画骨架再 `refresh(false)`，回切到已取过的城市时 `refresh` 直接 early-return，骨架就永远停在那儿。
+- **「需要你」栏那颗按钮**：样式整段丢了（一句 `@media` 没闭合前就被一次编辑吃掉），图标 310px、按钮被右栏的 grid 行拉成 281px 高。
+
+**决定**：
+
+- 窗口尺寸改 `min(1240px, calc(var(--vw1) * 96))` / `min(840px, calc(var(--vh1) * 92))` 并显式 `max-height`；选择器升到 `.sheet.wx-window`（同 `.sheet.peer-sheet` 的先例），把 `.sheet` 的浅底与 78vh 上限压回去。
+- 调色板挂到真正的根上：窗口与按钮都带 `wx` 类（`.sheet.wx-window.wx` / `.wx-dock-btn.wx`）。
+- 浮层周条改用 `data-wd`，`Panel.showDay()` 负责「换天不换模块」；10 天列表仍是 `data-day`（点哪行都是天气状况）。
+- 窄版 `@container` 规则搬回各自的文件末尾（网格 / 小时条 / 天数卡 → `cards.css`，浮层宽度 → `popover.css`，hero 字号 → `skin.css`）—— 不靠 import 顺序碰运气。
+- 城市栏抽成 `web/src/weather/cities.ts`（`CityBar`：localStorage、geocode 搜索 + 命中列表、加 / 删 / 拖排序，`mine` 固定第一条）。`panel.ts` 只留三行转调，文件仍在 800 行以内（验收前 774，现在 726）。
+- 回切城市先 `renderStage(!loaded.has(id))` 再 `refresh(false)`：有缓存就当场画，没缓存才骨架。
+- **「需要你」栏那颗按钮按应用材质走**（`--mac-glass` / `--mac-glass-line` / `--mac-shadow-control` / `--ink` / `--faint`），不走 `--wx-*`：它在右栏里，是界面的一部分，不是天气那张画。天气符号另做一份 `dockGlyph()`（实色、无渐变）—— sprite 在面板窗口里，面板没开时 `url(#wxGradCloud)` 解析不到，图标会整个隐身。空栏时 `.queue:has(> .wx-dock-btn)` 铺满整栏并留一行 `1fr`，按钮贴到栏底。
+
+**为什么**：这六处没有一条是「口味」，全是规格里写着、验收一量就露的行为落差；`--vh1/--vw1` 与 `.sheet` 优先级是 AGENTS.md 已经写死的规则，这次只是照做。城市栏单开一份模块是为了守住 `panel.ts` 的 800 行棘轮（本来 774 行，加进去必超）。
+
+**代价 / 可改**：①窄版阈值仍是「内容区 900 / 620 布局 px」，默认 125% 字号下 1440 屏的内容区只有 874px，落在两列 —— 要四列得更大的屏或更小的字号（探针在宽档显式把字号归 1 才够 900）。②拖排序用原生 HTML5 drag（按钮上 `draggable`），触屏上没有替代手势。③`.wx .wx-search .wx-q` 那条是为了压过 mac 主题 (0,2,1) 的输入框底色，以后 mac.css 改选择器要一起看。
+
+**用户看过之后又改的**：标题栏左上那三颗窗钮（红 / 黄 / 绿）整组删掉 —— 用户 2026-12-06「这三个按钮没啥用，删除」。关窗走右上那颗 `✕` 与 Esc，拉大小走右下抓手（`attachWindowGeom`）；规格里「绿点 = 最大化 / 还原、黄点 = disabled」那条随之作废。顺带修过一次它们的外观：三颗里只有黄点是 `<i>`、红绿是 `<button>`，尺寸只写在 `i` 上时按钮就是方块。
+
+**评审后又补的一轮**（两轴评审打出来的）：卡片与 10 天列表是 `div[role=button]`，补了 Enter / Space 激活；城市卡从 `<button>` 改成 `div[role=button]`，删除键才是真 `<button>`（HTML 不允许 button 里套交互元素），并补了焦点环；定位提示挪到城市卡**上面**、失败后把光标放进搜索框；页脚连续失败追加「（暂时取不到）」；布局宽 < 900 时窗口铺满；没有区县边界的城市大地图也打得开（城市点 + 一句话）；hero 换回家图标；天气状况「实际 / 体感」与平均「气温 / 降水」两处切换真的能切（`data-seg` + 面板按模块记一档）；日出浮层补到五行；`conditionKey` / `backdropOf` 收掉三份重复的 WMO 分档；删掉没人用的 `sliceHours` 与探针里的调试开关。
+
+**验证**：`probes/weather.mjs` 69 条（真 Chromium + 丢弃式桥 + 假上游）：入口 / Esc 逐层 / 11 个模块 + 周条换天 + 10 天列表 / 大地图缩放与图层 / 字号 150% / 窄窗 900 / 城市栏（加、删、拖、`mine` 钉第一条、localStorage）。隔离实例真机冒烟（真上游）：定位失败落选地点、真 geocoding 搜「南京」加卡、按钮温度与面板一致、真区县边界 11 片。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget`、`node web/tests/probes-unit.mjs` 全绿。
+
+## D544 所有挪窗的顶栏都不出「手」，与终端一致（用户 2026-12-06「现在很多dialog的拖动是一个手的标志，全部改成和终端拖动一致的效果」）
 
 **问题。** D506 只在终端 dock 上把「抓标题条就冒出一只 ✋」按掉了（`.term-head { cursor: default }` + `body.win-dragging` 下再按回 `.term-*`），因为那条全局规则是 `grabbing`。D536 让所有窗口都能拖之后，`windowdrag.ts` 给每扇窗的顶栏加了 `.win-head-drag`，样式表写的是 `cursor: grab`，于是对话框、文件预览、表格浮窗按下顶栏都变手；内网通预览弹窗的 `.modal-drag` 也是同一套。用户要求「全部改成和终端拖动一致」。
 

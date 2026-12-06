@@ -62,6 +62,7 @@ export const WINDOW_IDS = [
   "auto-round",
   "scratch",
   "sysmanage",
+  "weather",
   "whatsnew",
 ] as const;
 

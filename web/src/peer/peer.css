@@ -1487,7 +1487,7 @@ body.embedded .brand .nm {
   gap: 2px;
   margin-left: auto;
 }
-/* 顶栏可以拖着挪窗（用户 2026-12-06）；按在按钮上时不算。拖动全程不出「手」：与终端一致（D542）。 */
+/* 顶栏可以拖着挪窗（用户 2026-12-06）；按在按钮上时不算。拖动全程不出「手」：与终端一致（D544）。 */
 .modal-drag {
   cursor: default;
   touch-action: none;
