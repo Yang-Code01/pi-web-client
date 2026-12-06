@@ -9,6 +9,13 @@
  */
 
 /* ---------------------------------------------------------------- 1. 材质：每套主题的玻璃与壁纸 */
+/* 交通灯那三颗原色与 mac 开关无关：别的界面模式（classic）里也有圆点要上色，
+   放在这里当全局兜底，下面 mac 那一段再复述一次给读代码的人。 */
+:root {
+  --mac-traffic-close: #ff5f57;
+  --mac-traffic-min: #febc2e;
+  --mac-traffic-max: #28c840;
+}
 :root[data-theme="mac-light"] {
   --mac-wall:
     radial-gradient(1100px 760px at 8% -6%, rgba(110, 168, 255, 0.5), transparent 62%),

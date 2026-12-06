@@ -5,12 +5,9 @@ import { EDIT_CAPABILITY, editEnvelope, normalizeEdit, type EditPatch } from "./
 import { uuidv7 } from "./ids.ts";
 import { MAX_TEXT_BYTES } from "./limits.ts";
 import { normEmoji, normPriority, normTopic } from "./norms.ts";
-import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION } from "./config.ts";
-import type { Discovery } from "./discovery.ts";
 import {
   type Entry,
-  type History,
   type MixedPart,
   type NotePayload,
   type PeerIdentity,
@@ -27,15 +24,15 @@ import {
   setOptOut,
   snapshot,
   type Group,
-  type Groups,
 } from "./groups.ts";
 import { incomingExtras, outgoingExtras, type MessageExtras } from "./message-extras.ts";
 import { normalizeNote } from "./note.ts";
+import type { MessagesCtx } from "./messages-ctx.ts";
+import { isSelfThread } from "./self-files.ts";
 import type { Outbox, Queued, Verdict } from "./outbox.ts";
-import type { Relations } from "./peers.ts";
 import { viewMessages } from "./view.ts";
 import { afterWatermark } from "./history.ts";
-import { covered, type Reads } from "./reads.ts";
+import { covered } from "./reads.ts";
 import {
   MIXED_CAPABILITY,
   normalizeMixedParts,
@@ -83,19 +80,7 @@ export class Messages {
   gameResultHook: ((payload: unknown, from: string) => void) | null = null;
   private mixedFilePending: (peerId: string, fileIds: string[]) => boolean = () => false;
 
-  constructor(
-    private readonly ctx: {
-      cfg: PeerConfig;
-      nodeId: string;
-      discovery: Discovery;
-      history: History;
-      outbox: Outbox | null;
-      relations: Relations;
-      groups: Groups;
-      reads: Reads;
-      log: (msg: string) => void;
-    },
-  ) {}
+  constructor(private readonly ctx: MessagesCtx) {}
 
   /** outbox 的 `deliver` 反过来要调本类，所以两边只能先建后接。 */
   attachOutbox(outbox: Outbox): void {
@@ -128,7 +113,7 @@ export class Messages {
 
   /**
    * 这个会话要投给谁：1:1 = 对方（`needOnline` 时必须在线）；群 = 除我以外的成员，
-   * 离线的也排队（地址留空，上线后 outbox 的 `locate` 会把地址补上）。
+   * 离线的也排队（地址留空，上线后 outbox 的 `locate` 会把地址补上）；自己 = 谁都不投。
    */
   private targets(threadId: string, needOnline = true): { peerId: string; addr: string; port: number }[] {
     if (isGroupId(threadId)) {
@@ -137,6 +122,7 @@ export class Messages {
       if (group.left) throw new Error("你已经不在这个群里了");
       return this.memberTargets(group.members);
     }
+    if (isSelfThread(this.ctx.nodeId, threadId)) return [];
     const peer = this.ctx.discovery.byId(threadId);
     if (!peer) {
       if (needOnline) throw new Error("这个人已经不在线了：刷新在线列表再试");
@@ -163,6 +149,7 @@ export class Messages {
     at: number,
     targets: { peerId: string; addr: string; port: number }[],
   ): void {
+    if (!targets.length) return; // 自己那个会话谁都不投：别在 outbox 没接上时白抛一次
     const outbox = this.ctx.outbox;
     if (!outbox) throw new Error("outbox 还没准备好");
     const group = isGroupId(threadId);
@@ -182,21 +169,33 @@ export class Messages {
     }
   }
 
-  /** 本机发出：先落历史（bubble 立刻出现），再进 outbox 补投。`retryable` 的失败不在这里发生。 */
   /** 发一条记录包：正文 + 截图清单走 inbox，截图本体随后逐张走文件通道（#507）。 */
   sendNote(peerId: string, raw: unknown): { ok: true; id: string; at: number; seq: number } {
     const note = normalizeNote(raw);
     if (isGroupId(peerId)) throw new Error("群里暂不支持发记录");
-    const peer = this.ctx.discovery.byId(peerId);
-    if (!peer) throw new Error("这个人已经不在线了：刷新在线列表再试");
+    // 自己那个会话：`targets()` 返回空，记录只落本机（截图随后由 files 的自分支复制进 out/）。
+    const targets = this.targets(peerId);
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
     const entry = this.entry(id, at, this.me(), peerId, "note", { note, seq });
     this.ctx.history.append(peerId, entry);
-    const outbox = this.ctx.outbox;
-    if (!outbox) throw new Error("outbox 还没准备好");
-    outbox.add({ id, peerId, addr: peer.addr, port: peer.port, kind: "note", payload: entry, at, tries: 0, nextAt: 0 });
+    if (targets.length) {
+      const outbox = this.ctx.outbox;
+      if (!outbox) throw new Error("outbox 还没准备好");
+      const [target] = targets;
+      outbox.add({
+        id,
+        peerId,
+        addr: target.addr,
+        port: target.port,
+        kind: "note",
+        payload: entry,
+        at,
+        tries: 0,
+        nextAt: 0,
+      });
+    }
     return { ok: true, id, at, seq };
   }
 
@@ -368,8 +367,7 @@ export class Messages {
 
   /**
    * 编辑一条自己发过的消息（D499）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
-   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效** —— 与撤回同口径，`local:true`
-   * 让界面说清「这次只在你这边」。
+   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效**（`local:true` 让界面说清「这次只在你这边」）。
    */
   edit(threadId: string, id: string, patch: unknown): { ok: true; at: number; local: boolean } {
     this.assertWritable(threadId);
@@ -385,8 +383,9 @@ export class Messages {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
       this.enqueue(threadId, control.id, "edit", control, at, targets);
     }
-    this.ctx.log(`编辑 ${id.slice(0, 8)}${targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
-    return { ok: true, at, local: targets.length === 0 };
+    const self = isSelfThread(this.ctx.nodeId, threadId); // 自聊：本机就是全部，没有「未同步」这回事
+    this.ctx.log(`编辑 ${id.slice(0, 8)}${self || targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
+    return { ok: true, at, local: !self && !targets.length };
   }
 
   /** 编辑同步得出去吗：1:1 看对方；群只看**在线的**成员（离线的上线后由 outbox 补投）。 */

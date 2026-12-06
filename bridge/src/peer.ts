@@ -153,6 +153,8 @@ export class PeerHost {
   private restartTimer: NodeJS.Timeout | null = null;
   /** 端口被占之后的下一次探测。有它就不重复排。 */
   private probeTimer: NodeJS.Timeout | null = null;
+  /** 端口被占之后已经探过几轮：前几轮探得密（换脑时端口几秒就空出来），之后退到 PORT_PROBE_MS（D541）。 */
+  private probeTries = 0;
   /** 已经通知过（或看过）的消息 id，只留最近 500 条：重启后从「当前这一批」重新记账。 */
   private seen = new Set<string>();
   /** 首次轮询只记账不推送：否则装上 D299 之后第一次打开会把全部历史推一遍。 */
@@ -170,6 +172,17 @@ export class PeerHost {
     if (!this.opts.entry) return;
     this.spawn();
     this.timer = setInterval(() => void this.poll(), 5000);
+    // 脑退场时把自己的 peer 一起带走（D541）：内网通是脑 fork 的子进程，脑走了它还占着 peer
+    // 端口，新脑的 peer 先撞 EADDRINUSE 再退，要等 30-60 秒才接上。换脑的 retire 走的就是
+    // `process.exit(0)`，这个钩子对正常退出（含退出码非 0）有效；SIGKILL 兜不住，但那时
+    // 新脑本来也要先经过端口探测。
+    process.on("exit", () => {
+      try {
+        this.child?.kill();
+      } catch {
+        /* 已经没了 */
+      }
+    });
   }
 
   /** 新消息回调（D299 / P4）：`bridge/src/index.ts` 接上 Notifier 就能推 Web Push。 */
@@ -218,6 +231,7 @@ export class PeerHost {
     }
     // 进了这个函数就是「没有可用的子进程」：旧的失败原因（退出 / 端口被占）不该继续挂在页面上。
     this.reason = "";
+    this.probeTries = 0;
     const child = fork(entry, [], {
       env: { ...process.env, PI_PEER_PORT: String(this.opts.port) },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -267,7 +281,12 @@ export class PeerHost {
   /** 退出码 2 之后排一次端口探测；已经在排就不重复排。 */
   private schedulePortProbe(): void {
     if (this.probeTimer || this.stopped) return;
-    this.probeTimer = setTimeout(() => this.probePort(), PORT_PROBE_MS);
+    // 换脑时旧 peer 是跟着旧脑一起走的：端口通常几秒内就空出来，不该让内网通按默认的三十秒
+    // 一轮慢慢等（D541）。前五轮 1/2/4/8/16 秒地探，还没空出来就退回 PORT_PROBE_MS——
+    // 持久占用（另一份 bridge 在跑）反正只能等。探测间隔永远不超过 PORT_PROBE_MS。
+    const delay = this.probeTries < 5 ? Math.min(PORT_PROBE_MS, 1000 * 2 ** this.probeTries) : PORT_PROBE_MS;
+    this.probeTries += 1;
+    this.probeTimer = setTimeout(() => this.probePort(), delay);
     this.probeTimer.unref?.();
   }
 
@@ -277,15 +296,23 @@ export class PeerHost {
    */
   private probePort(): void {
     this.probeTimer = null;
-    if (this.stopped || this.child || this.status) return;
+    // 不看 `this.status`：它可能是上一份 peer 的残影（旧脑的 peer 还在答 /status 时探过一轮），
+    // 拿它当「还有一份在服务」会让探测就此停住、再也不 fork（D541 实测：换脑后内网通一直不回来）。
+    if (this.stopped || this.child) return;
     const sock = net.connect({ host: "127.0.0.1", port: this.opts.port });
     let settled = false;
     const settle = (busy: boolean) => {
       if (settled) return;
       settled = true;
       sock.destroy();
-      if (busy) this.schedulePortProbe();
-      else this.restart();
+      if (busy) {
+        this.schedulePortProbe();
+        return;
+      }
+      // 端口上没人答了：`restart()` 见到非空 status 会以为「还有一份在服务」而拒绝 fork，
+      // 顺手把它当成空（下一轮 poll 5 秒内会重新填上）。
+      this.status = null;
+      this.restart();
     };
     sock.setTimeout(1000, () => settle(true));
     sock.once("connect", () => settle(true));

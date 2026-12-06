@@ -1,5 +1,5 @@
 /**
- * 天气面板的纯数据换算（#929 / D541）：AQI、风级、风向、时间话术、月相、符号映射。
+ * 天气面板的纯数据换算（#929 / D542）：AQI、风级、风向、时间话术、月相、符号映射。
  *
  *   node --experimental-strip-types web/tests/weather-model-unit.mjs
  *

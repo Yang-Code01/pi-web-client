@@ -10067,6 +10067,13 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **已知缺口。** 群编辑只扇出到在线成员（与撤回同口径，离线成员一直看到旧文本）；文件卡改名只改显示字段（对端已落盘的文件名不动）；混合消息编辑不能增删附件、不能调顺序；旧版本在 JSONL 里但没有「修改记录」界面；记录包正文按纯文本编辑（没动正文时原样发回，改了就把富文本压成纯文本）。
 
+**补丁（2026-12-05，用户截图：编辑纯文本消息时输入框是空的、占位符还写着「发给 xxx」）。** 两个问题叠在一起：
+
+- **预填整段消失。** 纯文本消息走 `escapeHtml` 后是一颗文本节点，`RichEditor.setHtml()` 末尾的 `ensureBlock()` 只数 `body.children`（元素），把「只有文本节点」当成空内容、用 `<p><br></p>` 覆盖掉了 —— 富文本消息（`<p>…</p>`）反而正常。修法：`ensureBlock()` 里把已有子节点包进段落（`p.append(...childNodes)`），仍然只在真的什么都没有时补 `<br>`；`edit-ui.ts` 的纯文本目标改成按行转义后拼 `<p>…<br>…</p>`（顺手保住换行，`textToRich` 会 trim 掉缩进，不用）。回归：`web/tests/notes-editor-browser.mjs` 加了 `setHtml("纯文本")` 两条（先红后绿）。
+- **编辑提示仍是发送口径。** 占位符 / 按钮 / Enter 提示现在跟着编辑态换：`编辑这条消息` · `保存` · `Enter 保存，Shift+Enter 换行`，退出（取消 / 保存 / 换会话）恢复 `发给 {p1}` · `发送` · 原文提示。逻辑在独立模块 `web/src/peer/compose-hint.ts`（`main.ts` 在预算上只许变小），`edit-ui.ts` 在 start/cancel/save/reset 各钉一次；重画 `composeBox` 时也重新钉 —— 以前那里直接 `replaceChildren()` 清空 hintline，重画一次提示就永久消失。
+- **空输入框 82px、占位符自己占一行。** `.peer-rich` 里的 `<p>` 带着浏览器默认 13px 上下外边距，`::before` 占位符又是行内内容：一行字 + 一颗带边距的空段落 = 82px。现在 `.peer-rich p { margin: 0 0 4px }`（与气泡里同口径，末段清零）、占位符 `position: absolute` 压在光标那一行上（空态 44px）。
+- **探针自身两处假红**（这台机器装了 Playwright 后才第一次真跑）：①「菜单里有编辑」点的是对方那条消息，改成翻自己那条；④ 用 `keyboard.type` 敲 20 行「第 N 行」+ Enter，Enter 是发送，输入框当然不长高 —— 改用 Shift+Enter。现在 `probes/peer-message-edit.mjs` 全绿，并补了编辑提示切换 / 保存后恢复 / 取消还原草稿三组断言。
+
 ## D500 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）
 
 **决定**：复制行为从「只有消息头一颗 ⧉ 拷 markdown 原文」扩成三层，都在同一个 PR 里。
@@ -10630,6 +10637,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：真 Chromium（Vite dev + `api.hotdeploy` 桩快照，两处 `probes/` 都没覆盖这条路径）：外观量数（12px / 窗口阴影 / 标题 14 / 说明 13 / 默认焦点主按钮）；单框 Esc→false、Enter→true、点取消→false、无主按钮时 Enter 落第一颗；热部署面板上压一颗：Esc 只关小框、面板还在、第二下才关面板（z 86 > 80，`elementFromPoint` 命中框内）；模态壳上压一颗：Tab 停在框内、Esc 只关小框、壳还在。`npm --prefix web run typecheck`（含 i18n 键校验与 ui-style / 图层 / 几何守卫）、eslint、prettier 全绿。
 
+
 ## D533 自动评审核对推送的超时必须计入重试预算：8s × 3，预算跟着算，超时说成人话（#901）
 
 **问题**：PR #901 第 1 轮在 `completeFix` 收口时暂停成 `push-unreadable`：「读不到远端 fix/notes-paste-target（Command failed: git ls-remote --heads origin fix/notes-paste-target）：核对不了这一轮的提交推没推，本地是 4a551de」。可旁边会话的回执写着「提交 4a551de6 并已推送（直连被重置，走本机 7890 代理推成功）」，远端那一刻也确实已经是 `4a551de`。三个事实叠在一起看：
@@ -10652,8 +10660,170 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`node --experimental-strip-types bridge/tests/reviewauto-unit.mjs` 新增三条 —— 「预算容得下每一次尝试」（把 `pushAttemptTimeoutMs` 改回 20s、预算改回 15s 时该条会红，实测 `预算 15000ms 容不下 3 次「刚好超时」的尝试（需 ≥ 64000ms）`）、「单次超时由 runner 给 host，不在调用方写死」、「超时杀掉的 ls-remote 说成人话（有 stderr 时仍以 git 原话为准、maxBuffer 溢出不算超时）」；`npm run typecheck`（含体积棘轮）与 `npx eslint` 全绿。
 
+## D534 审批闸门也扫命令引用的脚本：`Start-Process` 写进 `.ps1` 再执行同样挡下（#814 补丁）
 
-## D541 天气面板整份豁免「界面配色只许写在两个 token 文件」：它是照 macOS 天气复刻的一张画，不是界面材质（#925）
+**问题**：2026-12-05 排查「命令行窗口被呼出」时实测出来的两件事：
+
+- ① 闸门只看 shell 命令**文本**。为了自测控制台记录器，把 `Start-Process powershell -File …` 写进一个 `.ps1`，再 `powershell -File x.ps1` 跑 —— 三道审批全过，窗口真的弹了三次。写进 `.cmd` 的 `start` 同理。
+- ② 真正频繁闪的是另一件事：MCP `browser-use` 起的 python 自己 `AllocConsole`，默认终端是 Windows Terminal，于是跑 bridge 的那个 WT 被拉到前台（`console-watch.jsonl` 里 `PseudoConsoleWindow | python.exe` 与 `fg WindowsTerminal.exe(12088)` 同一毫秒）。这件事不归闸门管，处置是把该 MCP 改成 `enabled: false`（`~/.pi/agent/mcp.json`，要时在会话里 `/mcp` 启用）。但它说明「窗口弹出来」只能靠**提前拦**。
+
+**决定**：
+
+- `bridge/ext/approval-gate.ts` 新增 `windowOpenerBlock()`：命令文本之外，再把命令**引用**的脚本按同一组 `WINDOW_PATTERNS` 扫一遍。认 `.ps1` / `.psm1` / `.cmd` / `.bat` / `.sh`，带引号与裸写法都认，相对路径按 `cwd` 解析；脚本里再引用的脚本跟着扫，深度 3、最多 8 个文件、单文件 256 KB。
+- **只扫「被执行」的引用**（`looksExecuted()`）：`-File` / `-f` / `/c` / `-c` / `call` / `source` / `powershell` / `pwsh` / `cmd` / `bash` / `sh` 之后，命令 / 行首，或 `&` / `;` / `|` / `(` 之后。这一条是误伤闸：没有它，`git log --grep wrap.ps1`、`ls *.ps1` 这类只是**提到**名字的命令，会因为旁边某个脚本里有开窗写法而被拦下（第一版实测就是这么红的）。**不按「以 `./` 开头」泛判**：`git diff -- ./tools/x.ps1` 也是 `./` 开头，那只是把文件交给 git 比；`& "./wrap.ps1"` 靠 `&` 那条判据照样算执行。
+- 脚本里的相对引用先按**引用者所在目录**找（`.\inner.ps1` 说的是「同一个目录下的」），找不到再退回 `cwd`：`scripts/outer.ps1` 里写 `.\inner.ps1` 不可能指仓库根那份。
+- `start` 那两条规则的行首允许缩进（`^[ \t]*`）：`.cmd` 里 `if … (` 换行后的 `  start notepad`、`.ps1` 里缩进写的 `start` 都是常见写法，按列 0 锰定会漏（复审时实测漏掉）。只放 `[ \t]` 不放 `\s`，`npm start` 那种行首是别的词的本来就不会命中。
+- `term_run` 自己也在 `SHELL_TOOLS` 里，它被挡时 reason 换成「term_run 里也别再开桌面窗口」—— 让它「改用 term_run」是自指。
+- 命中直接 `block`，不给审批卡（与 #814 同口径：人点了「允许」窗口照样弹），reason 带上 `文件:行号` 与那一行原文。
+- **读不到就跳过**（不存在 / 超 256 KB / 无权限）：那本来也执行不了，把 IO 错误当危险只会误伤。
+- 脚本里的**其它**危险规则（`rm -rf`、`npm install` 之类）不跟着扫：合法构建脚本里这些是常态，扫了只会逼大家关闸门。这条边界是故意的。
+
+**为什么不在 `write` / `edit` 时拦**：那等于禁掉一类文件（本仓库自己就有带开窗写法的 `.ps1`）。拦截点放在「真的要执行它」的那一刻，那里才有窗口可弹。
+
+**代价 / 可改**：①深度 3 / 8 个文件的上限意味着极端嵌套（脚本→脚本→脚本→脚本）能绕过去，要紧就把 `SCRIPT_SCAN` 调大，代价是每条 shell 命令多几次 stat。②`.vbs` / `.js` / `.mjs` 不在扫描范围（不靠 `Start-Process` 这种写法，另有判据），需要时加进 `SCRIPT_REF`。③带通配符的引用（`-File *.ps1`）按字面量解析，读不到就连过。④已知还能绕的三条（都不只属于脚本扫描，先记下）：`-EncodedCommand`（base64 包一层，命令文本里看不到任何写法）、`Copy-Item wrap.ps1 wrap.txt` 后 `-File wrap.txt`（扩展名白名单外）、POSIX 的 `. ./x.sh`（dot-source，`EXEC_PREFIX` 里没有它）。
+
+**验证**：`node bridge/tests/gate-window.mjs` 新增 13 条（`-File` 绝对路径、`& "./wrap.ps1"`、`.cmd` 里的 `start`、**.cmd 里缩进的 `start`**、嵌套一层、**子目录脚本里的 `.\inner.ps1` 按同目录解析**、UTF-16LE 带 BOM、干净的 `.ps1` 放行、读不到的跳过、`git log --grep wrap.ps1` 放行、**`git diff -- ./wrap.ps1` 放行**、readonly 模式同样挡、**`term_run` 的 reason 不自指**），35/35 通过；`node bridge/tests/gate-modes.mjs` 37/37 通过；`gate-window.mjs` 也接进了 `npm run test:permission`（此前只跑 `default-permission` + `gate-modes`，这份测试只能手动跑）。eslint / prettier 干净。
+
+## D535 热部署失败要说清「为什么」：取本轮构建输出里的报错行，不拿整份日志的尾巴凑数（用户 2026-12-05「出现了构建失败的现象，但是没有提示构建失败的原因」）
+
+**问题**：用户截图里热部署横幅只有「构建失败（退出码 1）」，日志尾全是 `dist.next/assets/*.js  688.54 kB │ gzip: 152.37 kB` 与大 chunk 警告，tsc 的 `error TS2353` 一个字都没露。worker 实际把 `npm run build` 的 stdout/stderr 追加进共享的 `.scratch/hot-deploy/worker.log`，失败时取**整份日志最后 12 行**当原因；根 `scripts/build.mjs` 让三个包并行编译、web 内部 tsc 与 vite 也并行 —— tsc 先红（~8s），vite 继续刷几百行产物体积（~19s），构建退出时末尾 12 行早被 asset 清单占满。壳这一侧更直接：只报 `构建失败（退出码 ${code}）`，根本没读 worker 写进 `state.json` 的 `error`。
+
+**决定**：
+
+- 新增 `scripts/hotdeploy-log.mjs`：`readSince(file, offset)` 只读本轮构建新写进日志的那一段（offset 缺省或 ≤0 时从头读，offset 超过文件长度——文件被截短——返回空串），`failureLines(text)` 剥 ANSI 后按 `error TS\d+`、行首 `✗` / `error` / `Error:`、`Could not resolve`、`Transform failed`、`Build failed`、`[vite:…]…error` 挑行，一行都挑不到才退回最后 ≤12 行；结果截 1600 字。
+- `scripts/hotdeploy.mjs` 的 `build()` spawn 前记日志长度，失败时 `why = failureLines(readSince(LOG, from))`；`failAfterStash` 照旧把它写进 `state.json` 的 `error`（截 1200）。
+- 壳侧 `bridge/src/hotdeploy.ts` 新增 `failureReasonFromRun(run, code, since)` 与 `deployFailReason(spawnError, code, since)`：只在 `state.json` 的 `finishedAt` 不早于本轮开跑时刻时才信它（避免把上一轮的报错当成这一轮），取前 4 行（外加 `本地改动…` 那类尾巴行）join `" / "` 截 600 字，前缀 `构建失败：` 或 `部署失败（${result}）：`，否则退回退出码。
+- `runDeploy` 的 spawn / relay / 等退出 / 失败原因整段抽到 `bridge/src/host/deploy-run.ts`（`runDeployWorker`），`host.ts` 只留一行转调。`host.ts` 从 1210 行降到 1174（仍高于 800 行的通则，靠 `size-budget.json` 里它自己的额度），额度随之收紧到 1174。
+
+**为什么**：日志是「整轮共用」的追加文件，构建失败时「最后几行」与「本轮输出」是两件事；不记 offset 就只能靠猜。原因由 worker 自己挑（它知道这次跑了哪些包、是 tsc 还是 vite 挂的），壳只负责把 `state.json` 里的那句话翻给面板，不必重复解析日志。新鲜度用 `finishedAt` 比较而不是 `pid`，是因为 `spawn` 失败时根本没有 pid 文件可读，而时间戳在 `finish()` 里落盘、早于进程退出。
+
+**代价 / 可改**：①`failureLines` 是关键词白名单，新工具（biome / esbuild 原样输出）可能漏，兜底是「最后 ≤12 行」；②`state.json` 仍是「最后一轮」的记录，壳起 worker 前若被外部同时改 `state.json` 会读到别人的（概率极低，未加锁）；③面板红框里 600 字上限，长 TS 报错会被 ` / ` 拼后截断（完整内容在日志尾与 `.scratch/hot-deploy/state.json`）；④`FAIL_WHY["build-failed"]`（「编译没过，日志尾部有 tsc / vite 的报错」）保留给老状态，新记录不再命中它；⑤「展开日志」那块仍是整份日志的最后 160 行，线上原因已经进红框，但日志区里 tsc 报错照样可能被 asset 清单挤走 —— 本次没动它。
+
+**验证**：`bridge/tests/hotdeploy-stash-unit.mjs` ③ 把假构建改成「先打 `error TS9999`、再刷 20 行 asset、exit 1」，改动前实测 `state.error` 只剩 chunk 行（复现用户截图）、加断言后红；改完绿。`hotdeploy-unit.mjs` 新增 `failureLines` / `readSince` / `failureReasonFromRun`（含陈旧记录退回退出码、**`本地改动恢复失败` 那行不被前 4 行截掉**）三组断言，并在 ⑬ 补一条「壳报失败时 run.error 原话透到面板」。`npm run typecheck`（含 size-budget）、`npm run lint`、`prettier --check .` 全绿。
+
+
+## D536 窗口能拖了：顶栏当拖动条，`l` / `t` 写进同一个 `pi.dialogGeom`（翻掉 D463 的「不做移动」）
+
+**问题**：D463 给 49 扇 `window`（`WINDOW_IDS`）加了右下角抓手，能改大小，但位置全归样式表：`.sheet-back` 默认 `align-items:end` 贴底、`.sheet` 满宽（`styles.css`），`.sheet-back.center` 居中。用户的原话是「给本项目的每个 dialog 添加可拖动位置的功能」——窗口压在正在看的内容上时，唯一能挪它的办法是先关掉。
+
+**决定**：
+- **顶栏当拖动条**（面板的第一条横条：`.sheet-head` / `.rv-sheet-head` / `.st-head` / `.mc-head` / `.jc-head` / `header`，认不出来退到第一个子元素但要排除交互控件与自滚容器，见 `dialoggeom.ts` 的 `findHead`）。面板空白处**不接**：对话正文里拖选文字不该把整扇窗挪走。
+- 位置写进**现成的** `pi.dialogGeom`：`{ w, h, l, t }`，`l` / `t` 是相对遮罩的布局 px（`(panel rect - back rect) ÷ panel 缩放`）。D463 早就在 schema 里留了这两格，只是窗口从没写过。**拖过才写**，没拖过的窗一个字节都不碰，位置仍归样式表 —— 所以没拖过的窗还是居中 / 贴底，行为与今天完全一样。
+- 拖过的窗改成遮罩里的**绝对定位**（`.win-moved`）；绝对定位会把「遮罩网格 stretch 出来的宽」变成「贴着内容的宽」，所以挪之前先把当时的宽钉成 inline px（不改宽，只钉住原值；用户拉过抓手的已经有 inline 宽，不去覆盖）。入场动画换成「就地淡入」（`.win-moved.win-enter`，下次打开就在记住的位置上出现，这时再从底往上滑进来自相矛盾，拖第一下也不重播）；`[data-mac-enter="none"]` 的 `!important` 仍然赢——那本来就是「不要动画」。拖动全程阴影抬到 `--mac-shadow-window`（`body.win-dragging`），不然贴边的窗抓起来连影子都没有。
+- **顶栏可以 Tab 到**（`tabIndex = 0` + `aria-label`，方向键 / 回车在那里才用得上）；顶栏里的控件（按钮 / 链接 / 输入框 / 页签，`HEAD_IGNORE`）自己接事件——按在它们上面、焦点在它们上面时，Enter、双击、拖动都不是窗的。
+- **只改位置、不改宽度**：满宽的贴底条拖到中间还是满宽，想窄去拉抓手。双击顶栏 / 回车复原位置，Alt+方向键 ±16（Shift ±64）挪；双击抓手仍只复原大小（两支互不覆盖，`save()` 合并写而不是整条覆盖）。
+- **视口变小只夹显示、不覆写存储**（D465 的同一条道理）：换回大屏时窗还在原来的位置。
+- **不拖的三种**：`edge:"left"` 的贴边满高抽屉（随手问 `.scratch-sheet` 那类，钉在边上就没有「位置」可言，`head = null`）；`EXEMPT_IDS` 那 8 扇（灯箱 / 选人 / 翻译选词 / 邮件确认 / Jira 追问 / step-up / 局域网安装 / pi 更新——都是一次性决策窗，跟着遮罩走更好）；窄屏（布局宽 < 900，同 D463 的 `COMPACT`，窗本来就接近满屏，拖动只会把自己卡住）。`embedded` 子面板跟父窗走、dock（终端 / 表格 / 幻灯片 / 预览，`dragFloat`）一个字不改。
+- 设置 → 语言与字号 底下那颗「还原所有窗口尺寸」改名为**「还原所有窗口尺寸与位置」**，一次清干净（尺寸 + 位置 + 旧键）。
+- **第二批单独 PR，这里不承诺**：共享遮罩（全页一张、下层窗可见可点）+ 点一下抬到最前 + Esc 栈与 `LayerBand` 跟着同一份顺序。现在两扇 window 同开时上面那扇的整块遮罩仍压住下面那扇——拖动只在最上面那扇上有意义。
+
+**为什么**：①不新开存储键、不新造手势——`l` / `t` 与 `dragFloat` 都是现成的，接上就行，记忆与「还原」也就自动跟尺寸共用一套；②顶栏拖动条是这类窗的通用语（macOS / Windows / 网页里的 modal 都这么干），而面板空白处拖选是阅读正文的刚需，两者不能共用左键；③拖过才绝对定位，等于把「新行为」圈在一小撮已经表示过「我要挪它」的窗上，形态变化（居中→任意位置）不会波及没碰过的窗；④第二批（共享遮罩）要动 49 扇窗的遮罩结构与 Esc 栈，风险与第一批不是一个量级，混在一个 PR 里评审看不出来。
+
+**代价 / 可改**：拖过的窗失去「居中」这个响应式属性——视口变了它不会跟着重新居中，只会被夹回可视区；这是「记住位置」的必然代价，用户双击顶栏即可回到居中。顶栏里带搜索框 / 页签的窗（设置控制台、任务卡）在顶栏空白处才能拖，让开的名单是 `windowdrag.ts` 的 `HEAD_IGNORE`（`button, a, input, textarea, select, [contenteditable='true'], [role='tab']`），以后顶栏里加了新的交互控件要记得补进来。
+
+**验证**：`web/tests/dialog-geom-browser.mjs` 新加位置段落（假窗带 `.sheet-head`）：拖顶栏的位移=鼠标位移、落盘 `l`/`t`、重开还原、拉大小不清 `l`/`t`、双击顶栏清干净、Alt+→ 挪 16 再回车复原、`edge:"left"` 抽屉顶栏拖不动、窄屏不装、视口变小只夹显示而存储值不变、`width:auto` 的窗拖完不窄、顶栏按钮上的 Enter 照旧点击且不清位置、拖动中面板有阴影、淡入只在打开铺位置那一下（第一下拖动不重播）；原有 63 条断言（尺寸 / 抓手 / 键盘 / 收纳 / 让位）一条不动。
+
+**追补（2026-12-06，用户报「内网通选文件浮层点 × 关不掉」）**：`pressIsControl` / `onControl` 原来只认 `target instanceof HTMLElement`，而按钮里那颗手绘图标是 SVG —— 按在笔画上 `ev.target` 是 `<path>`（`SVGElement`），于是被当成「不是控件」，这一下走拖动分支：`preventDefault()` 把随后的 click 一起吃掉（连 `setPointerCapture` 都不必），双击还会顺手把窗的位置复原。同一根因也压在表格浮窗 / 幻灯片的 `.sd-close` 上。修法：两处判据换成 `Element`（`closest` 本来就只在 Element 上）。`dialog-geom-browser.mjs` 补 18l / 18m：往顶栏里塞一颗带 SVG 的按钮，真鼠标点图标要触发按钮自己的 click、`pointerdown.defaultPrevented` 必须为 false，双击图标不重置位置（改前实测 3 条红，改后全绿）；`probes/peer-picker-preview.mjs` 与内网通选文件浮层的真鼠标点 × 复现（改前 `clicks:[]` / `prevented:true`，改后 `clicks:['btn']`）一起验。
+
+## D537 热部署不再写死任何代理端口：候选只剩「用户真的配过的东西」（用户 2026-12-05「写死的代理不具备所有用户都能用的情况，删除」）
+
+**问题。** 热部署的代理候选链尾部一直挂着一个写死的端口（`http://127.0.0.1:18791`，D272 留下的「历史默认端口」），`.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 也把 `BILLION_CONTEXT_PROXY || "http://127.0.0.1:18791"` 当回退。这两处只对写代码那台机器成立：别的用户机器上 18791 多半没在听，而 `BILLION_CONTEXT_PROXY` 是模型网关的占位主机名（`http://billion-context.inline`），根本不是 HTTP 出口代理 —— 拿去连只是白等满 90s（`bridge/src/netroute.ts` 早已因此把它排除在候选外）。D376 已经加了 pi 设置与系统代理两段，写死的兜底就只是在「谁都没配」时多拖两段超时，换不来任何成功。
+
+**决定。**
+
+- `scripts/hotdeploy-git.mjs` 删掉 `DEFAULT_HOTDEPLOY_PROXY` 与 `proxyCandidates()` 尾部的 `push(...)`，同时不再读 `BILLION_CONTEXT_PROXY`。候选顺序保持**pi 设置 `httpProxy` → 系统代理 → 进程 env**，同一代理只留一次；谁都没配时返回空数组，worker 只走「直连 → SSH over 443」两条不依赖代理的路。
+- `.pi/skills/bridge-update/bin/restart.mjs` 的 `fetchMain()` 改成直连失败后动态 import 被更新检出的 `scripts/hotdeploy-git.mjs`、复用 `resolveProxyCandidates()` 逐个试；检出里没有这份脚本（很老的仓库）时按直连结果收尾。`mergeRepo()` 随之变 `async`，`main()` 里 `await`。
+- `bridge/src/netroute.ts` 的注释同步：两份候选链现在同构，不再记「hotdeploy 那边还留着」的差异。
+
+**为什么。** 代理端口是机器的事实，不是产品的事实；用户配过的地方只有三个（pi 设置、系统代理、env），其余都该由这台机器自己回答。留一个写死的兜底等于把「哪台机器上能用」编进代码，换台机器就是赌运气，还让「检查更新」在没配代理时多等一轮。
+
+**代价 / 可改。** ①完全没配代理且 GitHub 直连被墙、SSH 443 也不通的机器，热部署的 fetch 会更快地报失败（以前是「等 90s 后照样失败」）；修法是让用户配 pi 的 `httpProxy` 或系统代理。②`bridge/src/netroute.ts` 的 `discoverLocalProxies()`（现探本机监听端口）没有搬进 `scripts/hotdeploy-git.mjs`（scripts 不在 bridge 的 TS rootDir 里），所以热部署不会自动猜「本机哪个端口像代理」；要让热部署也用现探，得把那段逻辑做成两份共用的 .mjs。
+
+**验证。** `bridge/tests/hotdeploy-unit.mjs` ⑥ 改成断言「没配就是空数组」、`BILLION_CONTEXT_PROXY` 不进候选、顺序仍是 设置 → 系统 → env，并加源码守卫（`hotdeploy-git.mjs` 里不许再出现 `DEFAULT_HOTDEPLOY_PROXY` / `BILLION_CONTEXT_PROXY`）；⑩ 的路线记忆夹具换掉 18791。`node bridge/tests/hotdeploy-unit.mjs`、`node bridge/tests/netroute-unit.mjs` 全绿；`npm run lint` / `prettier --check` 干净。
+## D538 内网通 @ 人：打 `@` 弹候选层，插的是自报昵称（用户 2026-12-05「内网通现在@ 用户 手动输入@无法使用，一定使用下面的按钮……输入@后，弹出小dialog」）
+
+**问题**：@ 人只有一条入口 —— 输入框下方那颗 @ 按钮（`web/src/peer/main.ts` 的 `mentionMenu()`），手打 `@` 一个字都不会发生。更糟的是那条路径本身是坏的：菜单标签用 `nameOf()`（本机的备注名），插进正文的却是 `m.nickname || nameOf(...)`（自报昵称），接收端 `mentioned()`（`peer/src/thread-tail.ts`）只按自报昵称匹配。于是「列表上写着老王、敲出来是老王、对方收不到提醒」—— 用户照着界面上看到的字打，一个都到不了。备注名只存在本机，接收端永远不可能认它。
+
+**决定**：
+
+- **候选层不是 modal**：光标旁一块 264px 的浮层（`web/src/peer/mention-picker.ts`），顶部固定一行 `@所有人`，其余是群成员（28px 头像、备注名、自报昵称当副标题、在线点）。边打边筛，`↑↓` 选、`Enter` / `Tab` 确认、`Esc` 关；`isComposing` / `keyCode 229` 期间一个键都不抢（拼音候选框里的空格、回车属于输入法）；`Esc` 之后同一个 `@` 不再弹，删掉重打才弹；点外面、光标移出、删掉 `@` 都自动关。工具栏那颗 @ 按钮改成开同一层（锚点是按钮），`mentionMenu()` 与 `openMenu` 的那份菜单数据一起下线。
+- **插纯文本 `@自报昵称 `**：一次 `document.execCommand("insertText")` 把 `[token.start, token.end]` 整体替换掉筛选词。选它是因为它是唯一既进撤销栈、又触发 `input`（编辑器靠这个存草稿）的插法；富文本 span 会让 `mixed` 分支与 `mentioned()` 都变复杂，收益不值。后面已经有一个空格就不重复补。
+- **名字两个都记着**：`MentionUser { name, nick }` —— `name` 是这台机器上的叫法（`nameOf()`，备注名优先）只用于显示，`nick` 是自报昵称，插入与匹配只用它；两者不同时把昵称当副标题显示（「老王 / 王小明」），相同就不显示副标题。
+- **筛选走拼音**：`web/src/peer/pinyin.ts` + 生成的 `web/src/peer/pinyin-table.ts`（GB2312 一级字库 3740 字 / 403 个多音字，`tools/gen-pinyin-table.mjs` 从 `pinyin-pro` 生成，`pinyin-pro` 只是生成期依赖）。首字母、全拼、多音字的其它读音（一次换一个字，上限 24 个变体）都参与；`@所有人` 另有 `所有 / 全员 / all / everyone / suoyou / quanyuan` 几个别名。排序：前缀命中 → 在线 → 群成员原顺序。
+- **触发判据**：只看光标所在的那个文本节点、往前扫到空白/`@` 为止；`@` 前面若是 `[A-Za-z0-9_.-]` 不弹（`a@b.com`、`@decorator`）；1:1 会话不弹。光标锚在元素上（空框点一下、`execCommand` 插完）时先按「正文里的字符下标」换算回文本节点 —— 不这么做会静默不弹，正是用户报的那个形状。
+- **气泡上色只染两种**：`@所有人` 与 `@到我`，在渲染层（`web/src/peer/bubble-text.ts` 的 `paintMentions`）把命中的文本包成 `.at-hit`，边界按「`@名字` 后面不能再接汉字/字母/数字」判（`@张三丰` 不会把 `@张三` 染了）。不动消息内容、不动 `mentioned()`。
+- **手敲兜底**：`send()` 发之前扫 `@[\u4e00-\u9fa5]{2,20}`，对不上任何自报昵称就弹一句（不拦发送）；对上了某个**备注名**时直说「「老王」是备注名，对方自报昵称是「王小明」，这条不会提醒到」。
+- **键盘挂 document 捕获阶段**：候选层也可能由 @ 按钮打开，那时焦点在按钮上，键盘事件根本到不了输入框。
+
+**为什么**：用户要的是「打 @ 就能选人」，而 modal 会打断输入节奏 —— 光标旁的小列表跟输入框同一视线，打完筛选词回车即可。插自报昵称是唯一能让提醒真的到达对方的选择；显示备注名是因为那才是这个人在这台机器上的叫法。拼音是群里改名频率高时的必需项（「张伟」在列表里叫「小张」，用户先想到的是读音）。
+
+**代价 / 可改**：①**同名两人会一起被 @ 到** —— 纯文本匹配的固有代价，要精确得到人得在协议里加带 nodeId 的 mention 段（`mentioned()`、`thread-tail.ts`、历史回放都要动），本次明确不做。②拼音表是生成的，多音字顺序取 `pinyin-pro` 的，个别名字（「乐正」）两种读音都进变体，代价是极端情况下排序不完全符合直觉。③`@所有人` 的别名表写死在 `ALL_ALIASES`（`i18n-ignore` 包住，不是界面文案）。④候选层用 `--mac-glass-solid`（92% 不透明）而不是 `--mac-glass` + `backdrop-filter`：320px 高滚动层 + 圆角 + 模糊在 Chromium 会把面板右侧画成透底的虚影，`ui-style-unit` 的守卫本来就把 `-solid` 排除在「必须配模糊」之外。⑤面板坐标直接用视觉 px：内网通页面没有 `zoom`（与主界面 `#app` 的规矩不同），`range.getBoundingClientRect()` 可以直接用。
+
+**验证**：`web/tests/pinyin-unit.mjs`（6 组：首字母/全拼前缀、中间命中、大小写与汉字返回 0、多音字两种读音、表外字符不炸）。浏览器手测（隔离测试环境 `pi-web-client-test-dev`，两个 peer 建群）：22 项断言全过 —— 打 `@` 弹 9 行、第一行 `@所有人`、`zw` 筛到「小张」、`Enter` 插 `@张伟 `（自报昵称，不是备注名）、`xz` 命中 `xiaozhang`、`Esc` 后不重弹、`a@` 不弹、按钮开同一层并插到光标处、全拼 `chenqiang`、`suoyou` 只留 `@所有人`、气泡只染 `@所有人` / `@Cindy`；真实页面里建群 → 选人 → 发送 → 对方 history 收到 `请@同事2 atpk`、手敲 `@张三` 弹「这条「@张三」不会提醒到任何人」。`npm run typecheck` / `lint` / `prettier --check` / `size-budget` 全绿（`main.ts` 只留 `peopleOf` 与接线，5789 行没超）。
+
+## D539 CI 门禁补上服务端那一层：ruleset 必过 `checks` + worktree 钩子 + 合并前自检
+
+**问题**：2026-12-05 15:59–16:07（UTC）`main` 的 `ci` 连红 4 次，根因是 `.pi/skills/bridge-update/bin/restart.mjs:83` 的 `no-useless-assignment`（`let` 先赋空数组又立刻覆盖）。这一行是 PR `fix/hotdeploy-no-hardcoded-proxy` 带进来的，而那个 PR 自己的 CI 当时就是红的 —— 红着照合（#910 / #912），main 才红。17:39 又发生了一次：PR #918 的检查还在 `in_progress` 就被合并。
+
+**两条根因，缺一条都不会出事**：
+
+- **worktree 里钩子根本没跑**：`core.hooksPath` 写的是相对路径 `.husky/_`，git 在哪个检出里执行钩子就按那个检出的根解析它。主检出 `npm install` 过（prepare → husky）才有 `.husky/_`；`git worktree add` 出来的新检出只有版本库里跟过去的 `.husky/pre-commit`，没有 `.husky/_`，git 静默认为「没有钩子」——agent 的提交全在 worktree 里，pre-commit 的 lint-staged 一次都没执行过。已在 `F:/pi-web-client-wt/feat/model-chip-fold` 实测：`core.hooksPath = .husky/_` 而 `.husky/_` 不存在。
+- **main 的 ruleset 没有必过检查**：`main-protection`（id 26613808）只有 deletion / `non_fast_forward` / `pull_request`（required_approving_review_count 0、无 required_status_checks），所以任何 PR 都是 MERGEABLE，`gh api -X PUT …/merge` 直接合得上。`.github/workflows/ci.yml` 开头那句「合入后要由仓库主人在 main 的 ruleset 里把 `checks` 设为必过项（D498）」一直没落地。
+
+**决定（三层，按「硬 → 软」排）**：
+
+1. **服务端（硬门）**：`main-protection` 加 `required_status_checks`，上下文 `checks`（`ci.yml` 的 job 名），`strict_required_status_checks_policy: false`（不强求 PR 先 rebase 到最新 main，否则每个 PR 都要为别人的合并重跑）。红着 / 没跑 / 还在跑 —— 合不上，任何账号都一样（`bypass_actors` 为空）。改法与回读见 `docs/CI.md`。
+2. **检出侧**：`tools/hooks-path.mjs` 把 `core.hooksPath` 固定成**主检出** `.husky/_` 的绝对路径。它是共享配置，改一次所有 worktree（含以后新开的）都生效；husky 的 `h` 用 `$0` 反推 `.husky/pre-commit`（内容固定是 `npx lint-staged`），而钩子执行时 cwd 仍是当前检出，所以 lint-staged 盘的是这个检出自己的暂存文件。根 `prepare` 变成 `husky && node tools/hooks-path.mjs`，新克隆 `npm install` 一步到位。
+3. **合并侧**：`tools/merge-pr.mjs <PR>` 先读 HEAD 的 check-runs（全部 completed 且 success / neutral / skipped；老式 commit status 有就必须 success），一个 check-run 都没有也算红，全绿才 `PUT /pulls/<n>/merge`。它同时替代 `gh pr merge`（会被 ruleset 误判 `mergeStateStatus: BLOCKED`）和裸的 `gh api -X PUT …/merge`（那条路不核对检查，正是这次事故的入口）。走 PATH 上的 `gh` / `gh.exe`，不经过 pi-web-client 的 gh 壳（壳要求「桥认识的会话」，桥重启过的会话里会直接报错）。
+
+**为什么**：三层不是冗余 —— ① 只有服务端那一层谁也绕不过（`--no-verify`、`GH_TOKEN` 手工合都不行），必须是它兜底；② 钩子是最便宜的一层（本地几秒，不是等 CI 两分钟），但它在 worktree 里静默失效了，等于没有；③ 合并工具是给「ruleset 被人临时关掉 / 你就是要绕过」的场景留一句人话，顺带给出失败的那几项，比 `BLOCKED` 之类结论有用。只补第 1 层也能挡住这次事故，但下次有人 `--no-verify` 推上去还是要等两分钟才知道红，不划算。
+
+**代价 / 可改**：① `core.hooksPath` 变成绝对路径，主检出被删/改名后失效 —— 重新 `npm install` 或再跑一次脚本即可（脚本对「已指向别处的绝对路径」不覆盖，会报错让人确认）。② ruleset 必过检查会让**所有** PR 等 CI 绿，包括文档 PR；真急可以临时在 ruleset 里关掉（关之前先想清楚为什么要关）。③ `tools/merge-pr.mjs` 只核对检查、不核对冲突与 review（冲突时 API 自己会拒；review 由 ruleset 管）。④ 顺带把 `docs/DECISIONS.md` 末尾一行残留的 `>>>>>> origin/main`（`6ec1ca1e` 带进 main 的冲突标记）删掉。
+
+**验证**：`node tools/hooks-path.mjs --check` 在主检出与任一 worktree 都退出 0；在临时 worktree 里造一行 `no-useless-assignment` 提交，被 pre-commit 的 eslint 拦下（钩子真跑起来了）；`node tools/merge-pr.mjs --dry-run <红 PR>` 退出 1 并列出红项、`--dry-run <绿 PR>` 退出 0；ruleset 回读 `.rules[].type` 里有 `required_status_checks` 且上下文是 `checks`；`npm run lint` / `format:check` / `size-budget` / `typecheck` 全绿。
+
+## D540 内网通多一个「自己」：会话 id 就是本机 nodeId，消息不过网、文件复制一份进 `out/`（用户 2026-12-05「内网通追加一个自己用户，能给自己发信息」）
+
+**问题。** 想要一个「文件传输助手」式的自留地：随手存一段文字、丢一个文件、攒一个记录包，回头在同一个列表里翻。过去只能发给同事再让人家删掉，或者自己建个群拉一个假人。直接把 `to` 写成自己的 `nodeId` 是**走不通**的：`peer/src/discovery.ts` 的包处理明确丢掉本机自己的包（自己不在在线表里），所以 `Messages.targets()` 拿不到目标 → 抛「这个人已经不在线了」；就算硬发到自己的 UDP 端口，收件侧 `verifySource` 也会回 409「还没学到你」，`outbox` 只好一直重投。
+
+**决定。**
+
+- **会话 id = 本机 `nodeId`**，历史写 `history/<我的 nodeId>.jsonl`。判据只有一个：`isSelfThread(nodeId, threadId)`（`peer/src/self-files.ts`，非群且 id 相等）。它**必须只在本机成立**，因为这条会话不许有第二条网络路径。
+- **发给自己不过网**：`Messages.targets()` 对自聊直接返回空数组（在 `discovery.byId` 之前判），`enqueue()` 见目标为空就**不写 outbox**（所以没接上 outbox 也不抛）。文字 / 引用 / 撤回 / 编辑 / 回应 / 置顶本来就是 `targets(id, false)`，目标为空即「本机落库、没有网络副本」；`sendNote()` 改成只有 `targets.length` 时才要求 outbox。
+- **`sendRead` / `sendTyping` 不改**：前者只对别人的消息回执（自聊的 authors 为空，返回 0），后者对方不在线表里就直接 return。没有回执、没有「对方正在输入」，也就没有状态要画（`sendStateMeta` 对 `undefined` 返回空）。
+- **文件复制一份进 `statePath("out")`**：附件本来就存在 `out/<id><ext>`，自聊不发网络，所以 `sendSelfFile()` / `sendSelfMixed()` 直接复制进去再记一条 `kind:"file"`（或 mixed 的一条附件）卡片。**原文件删掉之后历史里那张卡还能点开** —— 这正是它区别于「引用原路径」的地方（用户选的就是这个）。
+- **服务端现拼两行**：`/contacts` 把 `selfRow()` 放第一位（friend / online 恒为 true，`addr` 写 `127.0.0.1`，昵称空就退回主机名）；`/threads` 在 `history.threads()` 之后，若没有自己这一行就 `unshift(selfThreadRow())`（`last: null, count: 0, unread: 0`，`pinned/muted/draft` 照读会话元数据）。**不落进 `peers.json`**：它不是一个关系，不该出现在「加过的人」里。
+- **界面**：会话列表与通讯录都把「自己」放**最上面一段**（固定组，不参与「已固定」折叠、不进搜索分段），名字后一颗 `.pill.self` 胶囊写「自己」；空会话副标题与空态都用「写点什么，存给自己」，聊天区标题下写「本机 · 在线」，输入框占位「写给自己」。右键菜单只留三项（打开对话 / 传文件 / 复制 nodeId；通讯录那边是发消息 / 传文件 / 复制 nodeId），**不给**「删除好友 / 忽略 / 收藏 / 改备注」—— 那些对着自己没意义。
+- **不暴露给 agent**：`/tools/find` 仍跳过自己，`peer_find` / `peer_send` / `peer_history` 看不到也不需要这条会话。群成员候选、转发目标里也不出现自己（`renderContactList` 的 `used` 集合先塞进 `myId()`）。
+
+**为什么。** ①**不过网**是修掉「离线提示 + 无限重投」的唯一正解：自己永远不在在线表里，这条会话也永远不需要可达性；②**会话 id 用 nodeId** 让「发给别人」与「发给自己」共享同一套历史、撤回、草稿、置顶、文件下载与前端渲染，不用新造一种对象；③**复制文件**是因为自留地的语义是「我随手丢在这儿」，原文件被移动或清掉还打不开就失去意义；④**菜单裁剪**和**不给 agent** 是为了不制造假的社交关系：对着自己「忽略一个好友」只会让人怀疑是不是点错了。
+
+**代价 / 可改。** ①文件占两份空间，附件大的话不划算 —— 要省可以加一个「引用原路径」开关（改成 `stored[id].path = localPath`），但那样原文件一动历史就断；②`/threads` 的合成行只在没有历史时插入，历史文件被手工删掉之后这一行又会重新出现（这是想要的）；③`peer_history` 读不到自聊（桥的 `/tools/*` 只认别人的 id），要 agent 能读得另外开一条本机专用的工具；④自己那行没有未读与桌面通知（`thread-tail.ts` 与 `bridge/src/peer.ts` 本来就跳过自己发的），意味着「给自己发一条当提醒」不会弹任何东西。
+
+**验证。** `node probes/self-chat.mjs`（起一个真 peer，隔离 `PI_PEER_STATE`）8 条断言：`/contacts` 第一条是自己且只出现一次、`/threads` 空历史时合成一行、`POST /send` 自聊后历史与会话行都对且未读 0、`/files/send` 自聊文件进了 `out/` 且删掉原文件后 `/files?id=` 仍可下载、`/send/mixed` 附件同样复制、`/note` 落在历史里、`/tools/find` 不含自己、重启同一份 state 后条数不变；`web` 的 UI 用隔离环境实点（会话列表 / 联系人 / 详情 / 两个右键菜单 / 发一条文字）。
+
+## D541 壳自己的代码变了也照样换脑与内网通；「壳落后」只说、不再挡住切换（用户 2026-12-06「我想要热部署解决这个问题，热部署应该所有的功能都是完好的」）
+
+**问题。** 内网通多出「自己」那条会话（D540）之后，用户界面上看不到它。查下去不是那个功能坏了，是**跑着的那一代进程压根还是旧构建**：20:10 那次热部署构建成功，壳一比对指纹发现「壳自己的代码也变了」，就按 D407 的边界整条停摆（连脑和内网通都不换），面板红字说「需要整组重启」。同一轮里还查出两个让情况更糟的毛病：
+
+1. `bridge/src/host.ts` 的 `switchTo()` 末尾写着 `hostBuildId = selfFingerprint()`：换脑时壳根本没被替换，却把「正在跑的壳」重新定义成磁盘上那份，于是 `hostStale()` 从此永远说 false。面板再也不会提「壳落后」——比停摆更坏，它是**谎报已经同步**。
+2. 换脑时旧脑 `process.exit(0)`，但内网通的 peer 是它 fork 的子进程（`bridge/src/peer.ts`），没人收它：新脑的 peer 先撞 `EADDRINUSE` 退出码 2，再等端口探测，内网通要 30-60 秒才回来；实测还发现探测逻辑本身有个死路 —— `probePort()` 见到 `this.status` 非空就直接 return，而那份 status 往往是**上一份 peer 的残影**，于是永远不再 fork，内网通就此消失到下次重启。
+
+**决定。**
+
+- **壳变了不再挡住切换**：`runDeploy()` 删掉「构建后重比指纹 → `needs-group-restart` 就 return」那一段，照常 `spawnBrain({swap:true})`。web 静态资源本来就是磁盘新版，peer 由新脑 fork，所以换完脑这两部分就是新的；只有**壳进程里的代码**（`bridge/dist/host.js` 与 `host/*.js`）还跑着旧的。
+- **把这件事说清，而不是藏起来**：`DeployState` 加 `shellStale?: boolean`（brainlink → host → `/api/hotdeploy` 的 `run.shellStale`）。`switchTo()` 在 `publishDeploy` 时带上 `shellStale: hostStale()`；面板在三个地方说同一句话——点之前的告警条与「暂存后热部署」确认框、切完之后的结果行——「壳的代码也变了：这次只换脑与内网通，壳侧改动要整组重启才生效」。`hostBuildId` 改成 `const`，只在壳启动时取一次。
+- **内网通跟着脑一起走**：`PeerHost.start()` 注册一个 `process.on("exit")` 钩子杀掉自己 fork 的 peer（脑的 retire 路径就是 `process.exit(0)`）；`probePort()` 不再拿 `this.status` 当挡箭牌（ECONNREFUSED 就是「没人答了」，顺手清空 status 再 `restart()`）；端口探测前五轮按 1/2/4/8/16 秒探（`Math.min(PORT_PROBE_MS, …)`，默认间隔仍是 30 秒），换脑时端口几秒就空出来，不该让内网通陪着等三十秒。
+- **`needs-group-restart` 保留但没人发了**：升级前起的旧壳还会发它，页面照旧渲染（红字、不自动刷新），所以文案与 `STAGE_TEXT` 一个都没删。
+- **顺带修 `bridge-update` 的判定**：`restart.mjs` 拿 `/healthz` **顶层** `buildId`（壳的 12 位十六进制指纹）去比 `bridge/dist/build-id.json` 的 `id`（`<sha>-<base36>`），两边永远不等 —— 每次整组重启都会误报 `start-failed`。改成比壳里那颗脑的 `h.brain.buildId`（= `PI_BUILD_ID` = build-id.json 的 id），没有壳的旧检出仍看顶层；而且**必须等脑握手再比** —— 壳是先 `listen` 再 `spawnBrain`，第一个 200 里 `brain` 恒为 null，不等的话这条修复在最常见的时间线上根本不生效（评审抓到的）。
+
+**为什么。** ①热部署的语义是「换掉正在跑的这份构建」，壳自己变了只是「换不全」，不是「不能换」：把它整条停掉等于用一个边缘情况否掉了 90% 的收益，而且挡住的是**用户此刻最需要的那一半**（内网通、页面、扩展都在脑和 dist 里）；②真正危险的场景早有安全网：`CONTROL_PROTO` 握手不匹配时新脑直接被 reject、老脑继续干活并报失败，D407 担心的「协议错位」不会因为这条决定变成静默错误；③代价必须可见 —— 用户要能一眼看出「这一半到位了、那一半还得整组重启」，所以宁可多一个字段、多三句话，也不能回到「面板说已切换、实际只换了一半」；④`hostBuildId` 说谎与 status 残影这两个 bug 都不是这次引入的，但都会把上面两条决定变成空话，所以一起修。
+
+**代价 / 可改。** ①壳侧改动的验证要人记住「整组重启」这一步 —— 面板已经说，但不会被强制执行；若哪天需要「壳侧不安全改动就别换」，可以给它加一个白名单（`host/*.js` 里只有特定模块算安全），而不是恢复全停；②`process.on("exit")` 兜不住 `SIGKILL`：壳强杀脑时 peer 仍是孤儿，那种情况下靠端口探测接上（这次修好之后 ≤ 30 秒）；③快速探测让「另一份 bridge 长期占着端口」的场景多了几次 fork 尝试（前五轮），代价是几条日志；④`restart.mjs` 的健康检查现在依赖 `/healthz` 的 `brain` 字段（壳才给），非壳检出退化到顶层 buildId —— 两条路径都已在 `--check` 之外由整组重启实测覆盖。
+
+**验证。** `node bridge/tests/host-shell-e2e.mjs`（真壳 + 假脑）：8c 段往共享的 `bridge/dist/host.js` 追加一行注释造假「壳落后」，swap 后断言 `hostStale === true` 且 `deploy.shellStale === true`；把这版改回 `hostBuildId = selfFingerprint()` 会红「换脑之后壳落后的事实不能消失」。因为改的是共享构建产物，备份落在盘上 `bridge/dist/host.js.e2e-bak`：被 SIGKILL / CI 超时杀掉时下一次运行开头先回写，不靠内存副本（评审的顾虑）。`node bridge/tests/peer-port-recovery.mjs` 新增 C 段：另一份**真 peer** 占着端口、桥上读到它的 status，它退出后桥必须自己接上（旧代码红「C 另一份走了之后桥上自己的 peer 起来」超时）。隔离实例实测（`env.mjs start --hotdeploy --peers 1` → `POST /api/host/deploy?action=swap`）：切换耗时 1.4 秒、内网通 3.6 秒回到 `LISTENING`、旧 peer 进程随旧脑消失、`/healthz` 的 `brain.buildId` 与 `build-id.json` 的 `id` 一致（旧代码拿顶层 `buildId` 比会误报）。`hotdeploy-unit` / `hotdeploy-stash-unit` / `hotdeploy-window-e2e` / `brainlink-unit` 全绿，`npm run typecheck`、`npm run lint` 通过。
+
+## D542 天气面板整份豁免「界面配色只许写在两个 token 文件」：它是照 macOS 天气复刻的一张画，不是界面材质（#925）
 
 **问题**：用户要「给需要你面板最下面加一个天气按钮，点开照 macOS 天气复刻，每个模块能点，UI 要和截图一致」。截图里是深色天空 + 彩色天气符号（白雲、蓝雨、黄闪电）+ 玻璃卡片上那层自拼投影 + 天空按天气与昼夜变化。这几样正好都撞在 `web/tests/ui-style-unit.mjs` 的红线上：色值只能写在 `theme-tokens.css` / `mac-base.css`，图标只许 24 网格线性单色、`currentColor`，投影只许五档 token。
 
@@ -10668,9 +10838,9 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改**：①天气面板**不跟主题走**（浅色主题下它仍是深色天空）——想跟，改成读 `--panel` / `--ink` 那套并在 `skin.css` 里加一层 `html[data-theme="light"]` 覆盖即可；②三份豁免文件里的色值不再受守卫约束，靠 review 与这份记录；③天气符号是手绘 SVG（64 网格，为了实体彩色），不是 SF Symbols 原图，月相是程序化画的不是那张照片。
 
-**验证**：`node web/tests/ui-style-unit.mjs` 通过（三份文件在 `FULL_EXEMPT` 里，其它文件照旧）；`node --experimental-strip-types web/tests/weather-model-unit.mjs` 与 `node --experimental-strip-types bridge/tests/weather-unit.mjs` 全绿；原型 `web/prototype/weather/weather.html` 与 macOS 截图并排比对过仪表盘 / 风浮层 / 天气状况浮层 / 大地图四张（原型随 #929 落地整份删除，`probes/weather.mjs` 接的就是它那套构图断言，见 D542）。
+**验证**：`node web/tests/ui-style-unit.mjs` 通过（三份文件在 `FULL_EXEMPT` 里，其它文件照旧）；`node --experimental-strip-types web/tests/weather-model-unit.mjs` 与 `node --experimental-strip-types bridge/tests/weather-unit.mjs` 全绿；原型 `web/prototype/weather/weather.html` 与 macOS 截图并排比对过仪表盘 / 风浮层 / 天气状况浮层 / 大地图四张（原型随 #929 落地整份删除，`probes/weather.mjs` 接的就是它那套构图断言，见 D543）。
 
-## D542 天气面板验收（#929）收的六处：尺寸走 `--vh1`、浮层两套 `data-*`、容器查询的顺序、城市栏、按钮材质
+## D543 天气面板验收（#929）收的六处：尺寸走 `--vh1`、浮层两套 `data-*`、容器查询的顺序、城市栏、按钮材质
 
 **问题**：验收探针（`probes/weather.mjs`）一跑就红了一片，逐个查下来都是「规格写了、实现没走到」：
 

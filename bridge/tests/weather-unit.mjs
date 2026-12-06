@@ -1,5 +1,5 @@
 /**
- * 天气接口的单元测试（#926 / D541）：不打外网、不起桥，直接调 `handleWeather`。
+ * 天气接口的单元测试（#926 / D542）：不打外网、不起桥，直接调 `handleWeather`。
  *
  *   node --experimental-transform-types bridge/tests/weather-unit.mjs
  *

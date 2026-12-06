@@ -26,7 +26,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "size-budget": "node tools/size-budget.mjs",
-    "prepare": "husky",
+    "prepare": "husky && node tools/hooks-path.mjs",
     "notices": "node tools/notices.mjs",
     "test:spawn-hidden": "node tools/check-spawn-hidden.mjs --self-test && node tools/check-spawn-hidden.mjs",
     "test:term-elevated": "node --experimental-strip-types --test bridge/tests/term-elevated-unit.mjs",
@@ -108,7 +108,7 @@
     "test:theme": "node --experimental-strip-types --test web/tests/theme-unit.mjs",
     "test:ports": "node tools/port-guard.mjs",
     "test:defaults": "node --experimental-strip-types bridge/tests/settings-defaults.mjs",
-    "test:permission": "node bridge/tests/default-permission.mjs && node bridge/tests/gate-modes.mjs",
+    "test:permission": "node bridge/tests/default-permission.mjs && node bridge/tests/gate-modes.mjs && node bridge/tests/gate-window.mjs",
     "test:github": "node --experimental-strip-types bridge/tests/github-e2e.mjs && node --experimental-strip-types web/tests/github-unit.mjs && node --experimental-strip-types bridge/tests/github-issue.mjs && node --experimental-strip-types web/tests/github-issue-unit.mjs && npm run build:bridge && node bridge/tests/github-shim.mjs",
     "test:pending": "node --experimental-strip-types web/tests/pending-unit.mjs",
     "test:frames": "node --experimental-strip-types web/tests/frames-unit.mjs",
@@ -199,7 +199,10 @@
     "test:gh-setup": "node --experimental-strip-types bridge/tests/gh-setup-unit.mjs && node --experimental-strip-types bridge/tests/gitpr-rest-e2e.mjs",
     "test:workflow": "node --experimental-strip-types web/tests/panel-tabs-unit.mjs && node --experimental-strip-types web/tests/workflow-unit.mjs && node --experimental-strip-types web/tests/workflow-artifacts-unit.mjs && node --experimental-strip-types web/tests/workflow-graph-unit.mjs && node --experimental-strip-types web/tests/workflow-edit-unit.mjs && node --experimental-strip-types bridge/tests/workflow-guard-unit.mjs && node --experimental-strip-types bridge/tests/workflows-unit.mjs",
     "probe:peer-viewer": "node probes/peer-viewer-mixed.mjs",
-    "probe:peer-compose": "node probes/peer-compose-files.mjs"
+    "probe:learning": "node probes/learning-zero-trace.mjs && node probes/learning-list.mjs && node probes/learning-ask.mjs && node probes/learning-chain.mjs && node probes/learning-toc.mjs && node probes/learning-marks.mjs && node probes/learning-retell.mjs && node probes/learning-saved.mjs && node probes/learning-views.mjs",
+    "probe:peer-compose": "node probes/peer-compose-files.mjs",
+    "hooks:path": "node tools/hooks-path.mjs",
+    "merge-pr": "node tools/merge-pr.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -23,10 +23,15 @@ export interface FloatDragOpts {
   save: (dock: HTMLElement) => void;
   /**
    * 拖动开始时要不要把「CSS 居中」改成 left/top 钉住。浮窗（终端 / 表格 / 幻灯片）要：它们能拖走，
-   * `measureFloat` 量到的值就是之后要写回去的值。窗口不要（`false`）：窗口不记位置，位置继续交给
-   * 样式表（居中窗居中、抽屉贴底）—— 钉住会把它们冻在第一次拖动时的位置上。
+   * `measureFloat` 量到的值就是之后要写回去的值。窗口不要（`false`）：位置由 `dialoggeom.ts` 自己
+   * 按遮罩换算后写（D536）。
    */
   pin?: boolean;
+  /**
+   * `kind: "move"` 时，按在这些东西上**不算拖走**（按钮永远算）。窗口的顶栏要传：
+   * 搜索框 / 页签 / 链接按下去是它们自己的事。
+   */
+  ignore?: string;
 }
 
 export function clampNum(n: number, min: number, max: number): number {
@@ -53,6 +58,18 @@ export function pinFloat(dock: HTMLElement, box: FloatBox, scale: number, inset:
   return { l, t, w: box.w, h: box.h };
 }
 
+/**
+ * 按在按钮 / 顶栏里那些「自己的控件」上时，这一下是它们的，不是拖走。
+ *
+ * 判据用 `Element` 而不是 `HTMLElement`：按钮里那颗图标是手绘 SVG，按在笔画上 `ev.target`
+ * 是 `<path>`（SVGElement）—— 判成「不是控件」就会走拖动分支，`preventDefault()` 把随后的
+ * click 一起吃掉（内网通选文件浮层的 × 因此关不掉，D530 回归）。
+ */
+function pressIsControl(target: EventTarget | null, ignore?: string): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest(ignore === undefined ? "button" : `button, ${ignore}`) !== null;
+}
+
 export function dragFloat(
   handle: HTMLElement,
   dock: HTMLElement,
@@ -63,7 +80,7 @@ export function dragFloat(
   handle.onpointerdown = (ev) => {
     if (ev.button !== 0) return;
     // 标题栏里的按钮要能点，只有空白处才是「拖走」。
-    if (kind === "move" && (ev.target as HTMLElement).closest("button")) return;
+    if (kind === "move" && pressIsControl(ev.target, opts.ignore)) return;
     ev.preventDefault();
     // 入场动画（mac-window-in：`translate 0 -26px` + `scale .94`、`.sheet` 的 sheet-up）没演完时，rect 的
     // 宽高和位置都被 transform 改过；拿它当起点，松手后动画一结束窗口就会跳一下。按在抓手上的第一件事

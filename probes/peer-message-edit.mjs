@@ -206,7 +206,12 @@ try {
   await page.waitForSelector("#layer .menu", { timeout: 3000 });
   const menuText = await page.evaluate(() => document.querySelector("#layer .menu")?.textContent ?? "");
   check("① 点「⋯」弹出整张菜单", menuText.includes("复制文字") && menuText.includes("引用"), menuText.slice(0, 60));
-  check("① 菜单里有「编辑」", menuText.includes("编辑"));
+  await page.keyboard.press("Escape");
+  // 「编辑」只在自己发的消息上：第一条是对方发的，翻自己的那条看。
+  await page.click(".stream .msg .msg-more >> nth=1");
+  await page.waitForSelector("#layer .menu", { timeout: 3000 });
+  const ownMenuText = await page.evaluate(() => document.querySelector("#layer .menu")?.textContent ?? "");
+  check("① 自己发的消息菜单里有「编辑」", ownMenuText.includes("编辑"), ownMenuText.slice(0, 60));
   await page.keyboard.press("Escape");
 
   // ---- ② 混合消息竖排 ----
@@ -233,9 +238,16 @@ try {
   const editing = await page.evaluate(() => ({
     bar: document.querySelector(".editbar")?.textContent ?? "",
     text: document.querySelector(".peer-rich")?.textContent ?? "",
+    placeholder: document.querySelector(".peer-rich")?.getAttribute("data-placeholder") ?? "",
+    send: document.querySelector(".compose .send")?.textContent ?? "",
+    hint: document.querySelector(".hintline")?.textContent ?? "",
   }));
   check("③ 输入框上方出现「编辑消息」条", editing.bar.includes("编辑消息"), editing.bar);
   check("③ 正文预填进输入框", editing.text.includes("改我试试"), editing.text);
+  // 编辑提示不能还是「发给 xxx」「发送」：用户得知道自己在改一条已经发出去的消息。
+  check("③ 占位符改成编辑口径", editing.placeholder.includes("编辑"), editing.placeholder);
+  check("③ 按钮改成「保存」", editing.send === "保存", editing.send);
+  check("③ Enter 提示改成保存", editing.hint.includes("保存"), editing.hint);
 
   const input = page.locator(".peer-rich");
   await input.click();
@@ -248,6 +260,40 @@ try {
   check("③ patch 里是新正文", String(edits[0]?.edit?.text ?? "").includes("改好了"), JSON.stringify(edits[0]?.edit));
   const barGone = await page.evaluate(() => document.querySelector(".editbar") === null);
   check("③ 保存后编辑条收起", barGone);
+  const afterSave = await page.evaluate(() => ({
+    placeholder: document.querySelector(".peer-rich")?.getAttribute("data-placeholder") ?? "",
+    send: document.querySelector(".compose .send")?.textContent ?? "",
+    hint: document.querySelector(".hintline")?.textContent ?? "",
+  }));
+  check(
+    "③ 保存后提示恢复成发送口径",
+    afterSave.placeholder.startsWith("发给") && afterSave.send === "发送",
+    JSON.stringify(afterSave),
+  );
+  check("③ 保存后 Enter 提示恢复", afterSave.hint.includes("发送"), afterSave.hint);
+
+  // 取消：把「进编辑之前」的草稿还回去（不是清空输入框），提示也退回发送口径。
+  await input.click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("没发出去的草稿");
+  await page.click(".stream .msg .msg-more >> nth=1");
+  await page.waitForSelector("#layer .menu", { timeout: 3000 });
+  await page.locator("#layer .menu > button", { hasText: "编辑" }).first().click();
+  await sleep(200);
+  await page.click(".editbar .icon-btn");
+  await sleep(150);
+  const cancelled = await page.evaluate(() => ({
+    text: document.querySelector(".peer-rich")?.textContent ?? "",
+    bar: document.querySelector(".editbar") !== null,
+    send: document.querySelector(".compose .send")?.textContent ?? "",
+  }));
+  check("③ 取消后草稿回来了", cancelled.text.includes("没发出去的草稿"), cancelled.text);
+  check("③ 取消后编辑条收起", cancelled.bar === false);
+  check("③ 取消后按钮退回「发送」", cancelled.send === "发送", cancelled.send);
+  // 清空输入框，给 ④ 一个空态。
+  await input.click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.press("Backspace");
 
   // ---- ④ 输入框长高 ----
   const empty = await page.evaluate(() => {
@@ -255,7 +301,11 @@ try {
     return { h: Math.round(el.getBoundingClientRect().height) };
   });
   await input.click();
-  for (let i = 0; i < 20; i++) await page.keyboard.type(`第 ${i + 1} 行`);
+  // Enter 是发送，要长高得用 Shift+Enter 换行。
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.type(`第 ${i + 1} 行`);
+    if (i < 19) await page.keyboard.press("Shift+Enter");
+  }
   const grown = await page.evaluate(() => {
     const el = document.querySelector(".peer-rich");
     const pane = document.getElementById("main").clientHeight;

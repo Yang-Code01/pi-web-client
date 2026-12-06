@@ -1,16 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID, type Hash } from "node:crypto";
-import { pipeline } from "node:stream/promises";
+import { sha256File, uniqueInboxPath } from "./files-io.ts";
+
 import { statePath, writeJson } from "./config.ts";
 import type { PeerConfig } from "./config.ts";
-import { PROTO, VERSION } from "./config.ts";
+import { PROTO } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Entry, History, PeerIdentity } from "./history.ts";
 import { canWriteGroup, isGroupId, type GroupGate } from "./groups.ts";
 import { uuidv7 } from "./ids.ts";
 import { imageSize, type ImageSize } from "./image.ts";
 import { validateMixedAttachmentSizes } from "./mixed-message.ts";
+import { loadFileIndex, saveFileIndex, type Stored } from "./file-index.ts";
+import { isSelfThread, sendSelfFile, sendSelfMixed, type SelfFileHost } from "./self-files.ts";
 
 /** 分块大小：1 MB。局域网里 TCP 已经帮我们做了分片，再切细只多几个 RTT。 */
 export const CHUNK = 1024 * 1024;
@@ -178,7 +181,6 @@ export interface FileResult {
  * - 自己发出去的文件指向它的原路径（`send()` 时登记）—— 卡片上的「预览」要用它。
  * 历史里只有一张卡片，文件本体不动。
  */
-type Stored = Record<string, { path: string; name: string; size: number; mime: string }>;
 type PendingMixedFile = {
   id: string;
   thread: string;
@@ -201,7 +203,7 @@ const MIXED_RETRY_MAX_MS = 10 * 60_000;
 export class Files {
   private tokens = new Map<string, Waiting>();
   private transfers = new Map<string, Transfer>();
-  private stored: Stored = {};
+  private stored: Stored = loadFileIndex();
   private mixedPending = new Map<string, PendingMixedFile>();
   private flushingMixed = false;
 
@@ -219,7 +221,6 @@ export class Files {
     },
   ) {
     for (const dir of [this.inbox(), statePath("out")]) fs.mkdirSync(dir, { recursive: true });
-    this.loadStored();
     this.loadMixedPending();
     this.ctx.discovery.on("change", () => void this.flushMixedPending());
     setInterval(() => {
@@ -230,18 +231,6 @@ export class Files {
 
   inbox(): string {
     return this.ctx.cfg.inbox;
-  }
-
-  private filesFile(): string {
-    return statePath("files.json");
-  }
-
-  private loadStored(): void {
-    try {
-      this.stored = JSON.parse(fs.readFileSync(this.filesFile(), "utf8")) as Stored;
-    } catch {
-      this.stored = {};
-    }
   }
 
   private mixedPendingFile(): string {
@@ -351,14 +340,6 @@ export class Files {
       nextAt[peerId] = Date.now() + Math.min(MIXED_RETRY_MAX_MS, 5_000 * 2 ** Math.min(n - 1, 7));
       this.ctx.log(`混合附件 ${pending.name} → ${peer.nickname} 补投失败（第 ${n} 次）：${(err as Error).message}`);
       return "failed";
-    }
-  }
-
-  private saveStored(): void {
-    try {
-      fs.writeFileSync(this.filesFile(), JSON.stringify(this.stored));
-    } catch (err) {
-      this.ctx.log(`文件索引写不进去：${(err as Error).message}`);
     }
   }
 
@@ -528,7 +509,7 @@ export class Files {
         return { status: 400, body: { error: "哈希不一致，已丢弃", retryable: false } };
       }
     }
-    const final = this.uniquePath(waiting.name);
+    const final = uniqueInboxPath(this.inbox(), waiting.name);
     fs.renameSync(waiting.part, final);
     this.tokens.delete(token);
     this.stored[waiting.messageId] = {
@@ -537,7 +518,7 @@ export class Files {
       size: waiting.size,
       mime: waiting.mime,
     };
-    this.saveStored();
+    saveFileIndex(this.stored, (message) => this.ctx.log(message));
     const dims: ImageSize | null = /^image\//.test(waiting.mime) ? imageSize(final) : null;
     if (!waiting.mixed)
       this.ctx.history.append(waiting.thread ?? waiting.peerId, {
@@ -565,15 +546,6 @@ export class Files {
   }
 
   /** 同名文件不覆盖：`报告.pdf` → `报告 (2).pdf`。 */
-  private uniquePath(name: string): string {
-    const dir = this.inbox();
-    const ext = path.extname(name);
-    const base = path.basename(name, ext);
-    let candidate = path.join(dir, name);
-    for (let n = 2; fs.existsSync(candidate); n++) candidate = path.join(dir, `${base} (${n})${ext}`);
-    return candidate;
-  }
-
   private fail(id: string, error: string): void {
     const transfer = this.transfers.get(id);
     if (transfer) {
@@ -585,6 +557,30 @@ export class Files {
   /** 收件目录里的文件给页面看（图片气泡、下载都用它）。只认索引里的 id，不接受任意路径。 */
   storedPath(id: string): Stored[string] | null {
     return this.stored[id] ?? null;
+  }
+
+  /** 给 `self-files.ts` 的记账口：自己那份文件不过网，但索引与传输表照样要登记（D540 自聊）。 */
+  private selfHost(): SelfFileHost {
+    return {
+      nodeId: this.ctx.nodeId,
+      nickname: this.ctx.cfg.nickname,
+      port: this.ctx.cfg.port,
+      register: (id, stored, size) => {
+        this.stored[id] = stored;
+        saveFileIndex(this.stored, (message) => this.ctx.log(message));
+        this.transfers.set(id, {
+          id,
+          peerId: this.ctx.nodeId,
+          direction: "out",
+          name: stored.name,
+          size,
+          bytes: size,
+          status: "done",
+          at: Date.now(),
+        });
+      },
+      card: (threadId, entry) => this.ctx.history.append(threadId, entry),
+    };
   }
 
   // ------------------------------------------------------------------ 发
@@ -601,9 +597,15 @@ export class Files {
   ): Promise<{ ok: true; id: string }> {
     const stat = fs.statSync(localPath);
     const id = uuidv7();
+    if (isSelfThread(this.ctx.nodeId, peerId)) {
+      // 自己那份不过网：复制进 out/ 并登记成已完成（见 self-files.ts）。
+      const args = { localPath, name, id, size: stat.size, mime: mimeOf(name) };
+      sendSelfFile(this.selfHost(), { ...args, card: !options.mixed });
+      return { ok: true, id };
+    }
     // 自己发的也要能被「预览 / 打开」找到：索引里指向原路径（不是副本，用户挪了就是挪了）。
     this.stored[id] = { path: localPath, name, size: stat.size, mime: mimeOf(name) };
-    this.saveStored();
+    saveFileIndex(this.stored, (message) => this.ctx.log(message));
     this.transfers.set(id, {
       id,
       peerId,
@@ -636,10 +638,14 @@ export class Files {
     validateMixedAttachmentSizes([stat.size]);
     const id = uuidv7();
     const mime = mimeOf(name);
+    // 自己那个会话：副本与片段都交给 self-files.ts（原文件删了也要能再点开）。
+    if (isSelfThread(this.ctx.nodeId, peerId)) {
+      return sendSelfMixed(this.selfHost(), { localPath, name, id, size: stat.size, mime });
+    }
     const transferPath = options.keepLocalCopy ? path.join(statePath("out"), `${id}${path.extname(name)}`) : localPath;
-    if (options.keepLocalCopy) fs.copyFileSync(localPath, transferPath);
+    if (transferPath !== localPath) fs.copyFileSync(localPath, transferPath);
     this.stored[id] = { path: transferPath, name, size: stat.size, mime };
-    this.saveStored();
+    saveFileIndex(this.stored, (message) => this.ctx.log(message));
     this.transfers.set(id, {
       id,
       peerId,
@@ -720,7 +726,7 @@ export class Files {
     const targets = group ? (this.ctx.groupMembers?.(threadId) ?? null) : [threadId];
     if (!targets) throw new Error("不在这个群里了");
     if (!group && !this.ctx.discovery.byId(threadId)) throw new Error("这个人已经不在线了");
-    const sha256 = await this.sha256(localPath);
+    const sha256 = await sha256File(localPath);
     // 群文件：挑在线的成员逐个传（文件不走 outbox，离线的人这次收不到）；只要有一个人收到就算发出去了。
     let endName = name;
     let sent = 0;
@@ -844,17 +850,6 @@ export class Files {
     const end = (await endRes.json().catch(() => ({}))) as { name?: string; error?: string };
     if (!endRes.ok) throw new Error(end.error ?? `收尾失败（HTTP ${endRes.status}）`);
     return end.name ?? name;
-  }
-
-  private sha256(file: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const hash = createHash("sha256");
-      pipeline(fs.createReadStream(file), hash).then(() => resolve(hash.digest("hex")), reject);
-    });
-  }
-
-  version(): string {
-    return VERSION;
   }
 }
 

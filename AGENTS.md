@@ -7,13 +7,15 @@ pi 的网页客户端：`bridge/`（Node，WS 桥 + RPC 子进程 + 隧道）与
 **AI 不在 main 上改代码，也不在已检出的主工作区里编辑文件。每次变更都先开一个 worktree，在它自己的分支上改、提交，再合回来。**
 
 - **开：** 从主检出 `git worktree add ../pi-web-client-wt/<branch> -b <branch>`（本仓库 worktree 统一放 `F:/pi-web-client-wt/`），之后所有读写都在那个目录里做。`<branch>` 用 `feat/…`、`fix/…` 这类主题名。
-- **收：** 提交、推送分支、开好 PR（`gh pr create`）之后**停下**，等用户明确说合并才合并（`gh pr merge` 或本地 `git merge --no-ff <branch>`）。**「改完了」不等于「可以合 main」。** 合并之后才 `node tools/worktree-remove.mjs <目录>` + `git branch -d <branch>`，别留僵尸 worktree，手工删过目录就跑 `git worktree prune`。
+- **钩子在 worktree 里默认不跑：** `core.hooksPath` 是相对路径 `.husky/_`，而 worktree 里没有这个目录，git 会静默跳过 pre-commit（2026-12-05 main CI 连红就是从这来的）。**在主检出跑一次 `node tools/hooks-path.mjs`**（改共享的绝对路径配置，之后所有检出自带；新克隆 `npm install` 的 prepare 会自动跑）。
+- **收：** 提交、推送分支、开好 PR（`gh pr create`）之后**停下**，等用户明确说合并才合并（`node tools/merge-pr.mjs <PR>` —— 它会先核对 check-runs 全绿再合，替代会被 ruleset 误判的 `gh pr merge`）。**「改完了」不等于「可以合 main」。** 合并之后才 `node tools/worktree-remove.mjs <目录>` + `git branch -d <branch>`，别留僵尸 worktree，手工删过目录就跑 `git worktree prune`。
 - **删 worktree 一律走 `tools/worktree-remove.mjs`，不直接 `git worktree remove`（更不加 `--force`）。** 条件：worktree 里只要有指向外面的链接（典型是 Windows 上用 junction 把 `node_modules` 连回主检出），git 删目录会顺着链接进去，把主检出的依赖一起删掉。脚本先只拆链接、再交给 git、最后核对链接目标还在；没有链接时它等同 `git worktree remove`，所以任何平台都照用，不用先判断。有未提交改动被 git 拒绝时，先确认改动可以丢，再加 `--force` 重跑脚本。
 - **只读不受限：** `git log` / `git diff` / 读 main 上的代码随便跑。禁止的是**写**：在 main 上 `git add` / `git commit`，或者 `git checkout main` 之后改文件。
 - **主检出里有未提交的改动时先问用户**（stash / 带走到新分支），不要为了腾地方就 `git checkout .` 或 `git stash` 掉别人的活。
 - **并行任务一个任务一个 worktree**，两个 agent 不要共用同一工作目录（会踩 build 产物和 `index.lock`）。
 - **sub-agent 改代码用隔离 worktree**（`subagent` 的 `worktree: true`），不要让它直接写主检出。
 - **这条规则也管 `AGENTS.md` 自己**：改规则文本一样开 worktree、提 PR、合回来，不在 main 上直接提交。
+- **CI 门禁三层与排查见 `docs/CI.md`（D539）**：服务端 ruleset 必过 `checks`、worktree 钩子、合并前自检。
 - **唯一例外：用户当场明确要求在 main / 主检出上改**——照做，但在回复里点明绕过了这条规则。
 - **已登记的例外（D154）：** `.pi/skills/bridge-update/bin/restart.mjs` 可以在主检出上 `git fetch` + `git merge --ff-only origin/main`，只此一步，不 stash / 不 rebase / 不 reset；主检出 dirty 就停在 `merge-failed`。
 
@@ -21,7 +23,7 @@ pi 的网页客户端：`bridge/`（Node，WS 桥 + RPC 子进程 + 隧道）与
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues in `Yang-Code01/pi-web-client`, driven with the `gh` CLI. 先直连（多数机器直连可用）；只有直连失败才加 `HTTPS_PROXY=http://127.0.0.1:18791`（这是 `gh` / 手工 git 命令的代理约定；热部署 worker 自动按 D272 选择代理，不走这条）。push / `gh pr create` 报 403 时**先查账号**：`gh auth status` 里的 active 账号可能不是仓库主人（git 用 active 那个），不是网络问题。See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in `Yang-Code01/pi-web-client`, driven with the `gh` CLI. 先直连（多数机器直连可用）；只有直连失败才加 `HTTPS_PROXY=http://127.0.0.1:18791`（这是 `gh` / 手工 git 命令的代理约定；热部署 worker 自己按 D537 的候选链选代理 —— pi 设置 → 系统代理 → env，一个写死的端口都不留，不走这条）。push / `gh pr create` 报 403 时**先查账号**：`gh auth status` 里的 active 账号可能不是仓库主人（git 用 active 那个），不是网络问题。See `docs/agents/issue-tracker.md`.
 
 #### 账号：动本仓库的 `gh` / `git`，用「有写权限的那个」
 
@@ -141,13 +143,13 @@ The bridge (`http://127.0.0.1:7864`) is normally started by hand in a terminal; 
 
 ### 更新 / 重启 bridge
 
-**日常换构建让用户点热部署**（设置 → 工具 →「热部署」）：它只换脑，正在跑的会话不断（D407），进度与失败原因都在面板上；主检出有 `package-lock.json` 这类未提交改动时用同一面板的「暂存后热部署」（D268）。agent 点不了那颗按钮——需要更新时先 `--check` 判断，把「落后了，点一下热部署」告诉用户。
+**日常换构建让用户点热部署**（设置 → 工具 →「热部署」）：它只换脑与内网通，正在跑的会话不断（D407），进度与失败原因都在面板上；主检出有 `package-lock.json` 这类未提交改动时用同一面板的「暂存后热部署」（D268）。**壳自己的代码也变了照样换**（D541）：面板会说「壳侧改动要整组重启才生效」，那一半是真的整组重启才有。agent 点不了那颗按钮——需要更新时先 `--check` 判断，把「落后了，点一下热部署」告诉用户。
 
 `.pi/skills/bridge-update/` 现在只负责它独占的四件事（流程见 `SKILL.md`）：
 
 - **桥已经死了 / 端口没回应**：热部署是桥上的端点，桥没起来没人给点；`restart.mjs` 从外面找 pid、拉壳起来。
 - **只想知道落后没有**：`node .pi/skills/bridge-update/bin/restart.mjs --check --dir <仓库根>`，前台、安全：只 fetch，不 build、不杀进程，也不写 `last-run.json`。
-- **壳自己的代码变了**（面板说「需整组重启」）：热部署只报不做，真整组重启走 `restart.mjs`——它杀的是壳，会话会断。
+- **壳自己的代码变了**（面板说「壳侧改动要整组重启才生效」）：脑与内网通已经换了（D541），要让壳里的代码也生效才走 `restart.mjs`——它杀的是壳，会话会断。
 - **看门狗**：壳崩之后唯一会把它拉回来的一层（安装脚本目前只有 Windows 计划任务）。
 
 走 `restart.mjs` 完整流程时：先把没做完的事写进 `.scratch/bridge-update/pending.md`，detached 起，然后**立刻结束回复**。不要在前台跑完整流程——杀 bridge 会切断自己的 turn。

@@ -2,7 +2,7 @@
  * 天气面板本体（#928）：遮罩居中窗 + 侧栏城市 + hero + 13 张卡 + 详情浮层 + 空气质量大地图。
  *
  * 数据全部经 `bridge/src/weather.ts`（1 小时缓存、出站白名单）；定位失败就退到「选地点」。
- * 样式在 `skin.css` / `cards.css` / `popover.css`（整份豁免，D541）。
+ * 样式在 `skin.css` / `cards.css` / `popover.css`（整份豁免，D542）。
  */
 import { createEl as el } from "../chat.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";

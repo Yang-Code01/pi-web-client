@@ -31,10 +31,12 @@ import { MAX_MARKET_FRAME, ingest, manifestResponse, parseFrame, touchBlob } fro
 import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
-import { isGroupId, optOutIds } from "./groups.ts";
+import { optOutIds } from "./groups.ts";
 import { editArgs } from "./edits.ts";
 import { BodyTooLargeError, MAX_BODY, isLoopback, json, readRaw } from "./httpkit.ts";
-import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import { normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import { assertMixedGate } from "./mixed-gate.ts";
+import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
 
@@ -177,15 +179,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       ...(updates ? { updates } : {}),
     };
   };
-  const assertMixedPeerSupport = (peerId: string): void => {
-    if (isGroupId(peerId)) return;
-    const peer = discovery.byId(peerId);
-    // 离线时根本拿不到对方的能力声明：别说成「对方不支持」，那会让人去催对方升级。
-    if (!peer) throw new Error("对方不在线；带附件的混合消息要对方在线时发送（消息和附件已保留）");
-    if (!peer.capabilities.includes(MIXED_CAPABILITY)) {
-      throw new Error("对方尚不支持混合消息；升级后可发送（消息和附件已保留）");
-    }
-  };
+  const assertMixedPeerSupport = (peerId: string): void =>
+    assertMixedGate(peerId, { nodeId, online: (id) => discovery.byId(id) });
+  // 「自己」那一行（见 self-endpoints.ts）：每次请求现算 —— 昵称/头像能在 POST /config 里改。
+  const selfNow = () => selfRow({ nodeId, nickname: cfg.nickname, port: cfg.port, avatar: cfg.avatar });
   const configView = () => ({
     hidden: cfg.hidden,
     pauseFiles: cfg.pauseFiles,
@@ -500,22 +497,22 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       // 以下三条只给本机页面 / pi 工具用。历史只在回环上可读（决定 4；隧道里那条 403 是设计好的）。
       if (url.pathname === "/threads" && req.method === "GET") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        return json(res, 200, {
-          ok: true,
-          threads: history.threads({
-            online: discovery.online(),
-            contacts: relations.list(),
-            me: nodeId,
-            meName: cfg.nickname,
-            meta: (id) => threads.get(id),
-            typing: (id) => messages.typing(id),
-            pending: (id) => messages.pending(id),
-            group: (id) => {
-              const g = groups.get(id);
-              return g ? { ...g, left: g.left === true } : null;
-            },
-          }),
+        const rows = history.threads({
+          online: discovery.online(),
+          contacts: relations.list(),
+          me: nodeId,
+          meName: cfg.nickname,
+          meta: (id) => threads.get(id),
+          typing: (id) => messages.typing(id),
+          pending: (id) => messages.pending(id),
+          group: (id) => {
+            const g = groups.get(id);
+            return g ? { ...g, left: g.left === true } : null;
+          },
         });
+        // 还没给自己发过东西时 `history.threads()` 不会给这一行（没有 last、也不是群），这里补上。
+        if (!rows.some((row) => row.nodeId === nodeId)) rows.unshift(selfThreadRow(selfNow(), threads.get(nodeId)));
+        return json(res, 200, { ok: true, threads: rows });
       }
 
       // 群聊：列表 + create / rename / invite / leave（都只在回环上）。
@@ -840,19 +837,22 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const onlinePeers = discovery.online();
         const online = new Map(onlinePeers.map((peer) => [peer.nodeId, peer]));
         const known = new Set<string>();
-        const contacts = relations.list().map((contact) => {
-          known.add(contact.nodeId);
-          const peer = online.get(contact.nodeId);
-          return {
-            ...contact,
-            quick: contact.quick ?? false,
-            ignored: ignored.has(contact.nodeId),
-            online: Boolean(peer),
-            addr: peer?.addr ?? "",
-            livePort: peer?.port ?? 0,
-            avatar: peer?.avatar || contact.avatar || "",
-          };
-        });
+        const contacts = [
+          selfNow(),
+          ...relations.list().map((contact) => {
+            known.add(contact.nodeId);
+            const peer = online.get(contact.nodeId);
+            return {
+              ...contact,
+              quick: contact.quick ?? false,
+              ignored: ignored.has(contact.nodeId),
+              online: Boolean(peer),
+              addr: peer?.addr ?? "",
+              livePort: peer?.port ?? 0,
+              avatar: peer?.avatar || contact.avatar || "",
+            };
+          }),
+        ];
         for (const peer of onlinePeers) {
           // 忽略名单只过滤由在线表合并出来的无关系行：已有关系的人照样列出来。
           if (peer.nodeId === nodeId || known.has(peer.nodeId) || ignored.has(peer.nodeId)) continue;

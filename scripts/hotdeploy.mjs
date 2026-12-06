@@ -34,6 +34,7 @@ import {
   writeRoute,
 } from "./hotdeploy-git.mjs";
 import { PACKAGES, buildSha, changedPackages, noChangeHit } from "./hotdeploy-plan.mjs";
+import { failureLines, readSince } from "./hotdeploy-log.mjs";
 import { bridgeEntry, isShellEntry } from "./bridge-entry.mjs";
 import { psQuote, windowHostOf, windowScript } from "./hotdeploy-window.mjs";
 
@@ -439,8 +440,8 @@ function failAfterStash(step, result, code, message) {
 /**
  * 本机 GitHub 直连常不通：按 AGENTS.md，失败才按需带代理，不写进全局 config。
  *
- * 候选不能只看 env：worker 的 env 通常是空的（bridge 是手起的），只看 env 等于只试那个写死的
- * 18791 —— 它现在多数机器上都不在监听。所以先读 pi 设置里的 httpProxy，再读系统代理（D376）。
+ * 候选只看「用户真的配过的东西」：pi 设置里的 httpProxy、系统代理、进程 env，一个写死的端口都不留（D537）。
+ * worker 的 env 通常是空的（bridge 是手起的），那就只剩前两样；全都没有时只走直连与换传输。
  */
 /** 直连：清掉代理变量，上限见 FETCH_DIRECT_TIMEOUT_MS（D375）。首轮短、重试轮才放宽。 */
 function fetchDirectOnce(nth, budget, limit = FETCH_DIRECT_TIMEOUT_MS) {
@@ -610,7 +611,8 @@ function planFor(target) {
   if (!base || !target) return full("没有可用的构建基线");
   if (target.startsWith(base)) return full("目标与在跑的相同（本地还留着 stash 要恢复）");
   if (git(["merge-base", "--is-ancestor", base, target]).status !== 0) return full(`在跑的 ${base} 不是目标的祖先`);
-  const r = git(["diff", "--name-only", base, target]);
+  // 与 build.mjs 的改动清单同一口径：重命名要看到两侧路径，从 bridge/ 搬走的文件也算 bridge 改过。
+  const r = git(["diff", "--no-renames", "--name-only", base, target]);
   if (r.status !== 0) return full(`拿不到 ${base}..${target.slice(0, 7)} 的改动清单`);
   const files = String(r.stdout ?? "")
     .split(/\r?\n/)
@@ -623,6 +625,13 @@ function build(plan) {
   // Node 在 Windows 上不能直接 spawn .cmd（EINVAL），整条命令过 shell；输出走日志文件，不占终端。
   const args = plan.full ? ["run", "build"] : ["run", "build", "--", "--only", plan.packages.join(",")];
   log(`编译 ${plan.full ? "三个包（全量）" : plan.packages.join(" + ")}：${plan.why}`);
+  // 日志是整轮共用的追加文件：先记下当前位置，失败时只从这里面挑报错（原因见 hotdeploy-log.mjs 抬头）。
+  let from = 0;
+  try {
+    from = fs.statSync(LOG).size;
+  } catch {
+    /* 还没有日志文件：从头算，反正只会在本轮写入后读它 */
+  }
   const out = fs.openSync(LOG, "a");
   const opts = { stdio: ["ignore", out, out], env: process.env };
   if (WIN) opts.shell = true;
@@ -630,10 +639,7 @@ function build(plan) {
   fs.closeSync(out);
   if (r.error) return { code: 1, why: r.error.message };
   const code = r.status ?? 1;
-  if (code !== 0) {
-    const tail = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split(/\r?\n/).slice(-12).join("\n") : "";
-    return { code, why: tail.slice(-1200) };
-  }
+  if (code !== 0) return { code, why: failureLines(readSince(LOG, from)) };
   return { code: 0, why: "" };
 }
 

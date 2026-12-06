@@ -1,9 +1,14 @@
 /**
  * 窗口几何（#755）：每扇 `window` 浮层右下角一只抓手，拖完记住、双击复原。
  *
- * 和「终端几何」（D93）的分工：窗口**只记宽高**，位置仍由样式决定（居中窗居中、抽屉贴底）；
- * dock（终端 / 表格 / 幻灯片 / 预览）本来就能被拖走，几何里多两个 `l` / `t`。两者存在同一个键
- * `pi.dialogGeom` 里，`{ [id]: { w, h, l?, t? } }`，单位一律是**布局 px**（`#app` 的 zoom 之前的值）。
+ * 和「终端几何」（D93）的分工：窗口记宽高，**拖过顶栏之后也记位置**（D536），没拖过的窗位置仍由
+ * 样式决定（居中窗居中、抽屉贴底）；dock（终端 / 表格 / 幻灯片 / 预览）本来就能被拖走，几何里的
+ * `l` / `t` 从一开始就有。两者存在同一个键 `pi.dialogGeom` 里，`{ [id]: { w, h, l?, t? } }`，
+ * 单位一律是**布局 px**（`#app` 的 zoom 之前的值）。
+ *
+ * 编辑器窗口开着的时候按住**顶栏**（面板的第一条横条）就能拖走：双击顶栏 / 回车复原，
+ * Alt+方向键 ±16（Shift ±64）挪位置。**贴边满高的抽屉（`edge: "left"`）不拖** —— 它钉在边上，
+ * 拖走就没有「贴边」这件事了。
  *
  * 几条刻意的选择：
  * - **抓手指向遮罩（`back`）而不是面板**：面板自己可能是滚动容器（新建会话就是 `overflow-y: auto`），
@@ -11,12 +16,15 @@
  *   窗口开场的位移动画期间也得跟着（所以开场那十几帧用一个短 rAF 循环对齐）。
  * - **没拖过不写 inline 尺寸**：第一次打开时宽高还是样式表那套（抽屉满宽、居中窗 `min(720px, 96vw)`、
  *   高度贴内容），拖过一次才写死 —— 内容少的窗不会莫名多出一块空白。
- * - **窄屏不装**：布局宽 < 900 时窗口本就接近满屏，拉着只会把自己卡住。
+ * - **窄屏不装**：布局宽 < 900 时窗口本就接近满屏，拉着只会把自己卡住（拖动也一样不装）。
  * - 双击 / Enter 复原、方向键 ±16（Shift ±64）调大小；Esc 不碰，留给窗口自己的 Esc 栈（D437 / 「逐层关闭」）。
+ * - **拖动只改位置、不改宽度**：满宽的窗拖到中间还是满宽，想窄自己去拉右下角那只抓手（D536）。
+ *   视口变小把窗夹回可视区时**只夹显示、不覆写存储**（D536 / D465），换回大屏位置还在原处。
  */
 
 import { appZoom } from "./modal.ts";
 import { clampNum, dragFloat, type FloatBox } from "./floatwin.ts";
+import { attachWindowDrag, KEY_STEP } from "./windowdrag.ts";
 import { tr } from "./i18n/index.ts";
 import { isExempt, type DialogId } from "./dialoggeom-ids.ts";
 
@@ -54,13 +62,6 @@ export function wireGripKeys(
   });
 }
 
-/** 方向键各挪一步（Shift 把步子放大 4 倍，见 `wireGripKeys`）。 */
-const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
-  ArrowRight: [1, 0],
-  ArrowLeft: [-1, 0],
-  ArrowDown: [0, 1],
-  ArrowUp: [0, -1],
-};
 /** 布局宽小于它就当作窄屏（与 `App.compact()` 同一个阈值）。 */
 const COMPACT = 900;
 /**
@@ -544,40 +545,28 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   const apply = (): void => {
     if (!shown()) return;
     newTick();
-    if (narrow()) {
-      grip.hidden = true;
-      grip.tabIndex = -1;
+    // 窄屏不装、最大化期间不装：抓手收起，inline 尺寸与位置一并交回样式表（记忆留着）。
+    const off = narrow() || suspended;
+    grip.hidden = off;
+    grip.tabIndex = off ? -1 : 0;
+    if (off) {
       clearBox(panel);
+      drag?.clearPos();
       place();
       return;
     }
-    if (suspended) {
-      // 最大化期间：inline 尺寸会盖住 `.sheet.peer-sheet.max { width/height: 100% }`，
-      // 而抓手上一次改动留下的 inline 值还在 —— 一律摘掉，等退出最大化再铺回来。
-      clearBox(panel);
-      place();
-      return;
-    }
-    grip.hidden = false;
-    grip.tabIndex = 0;
     const geom = loadGeom(id);
+    // 尺寸先铺、位置后铺：夹回视口要量最终宽高。
     if (edgeX) {
-      if (geom?.w === undefined) {
-        clearBox(panel);
-        place();
-        return;
-      }
-      fitWidth(geom.w);
-      place();
-      return;
-    }
-    if (!geom || geom.w === undefined || geom.h === undefined) {
-      // 没拖过：一次 inline 都不写，完全交给样式表（高度贴内容、抽屉满宽）。
+      if (geom?.w === undefined) clearBox(panel);
+      else fitWidth(geom.w);
+    } else if (geom?.w === undefined || geom.h === undefined) {
+      // 没拖过尺寸：一次 inline 都不写，完全交给样式表（高度贴内容、抽屉满宽）。
       clearBox(panel);
-      place();
-      return;
+    } else {
+      fitBox(geom.w, geom.h);
     }
-    fitBox(geom.w, geom.h);
+    drag?.applyPos();
     place();
   };
 
@@ -614,7 +603,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
       return;
     }
     const { w, h } = measureBox(panel);
-    saveGeom(id, { w: Math.round(w), h: Math.round(h) });
+    // 与位置合并：拖过顶栏的窗，这扇窗的 `l` / `t` 不能被一次拉大小抹掉。
+    saveGeom(id, { ...(loadGeom(id) ?? {}), w: Math.round(w), h: Math.round(h) });
   };
 
   const reset = (): void => {
@@ -625,13 +615,43 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     apply();
   };
 
+  /** 只把**大小**忘掉（双击抓手 / 抓手上按 Enter），拖过的位置留着（D536）。 */
+  const resetSize = (): void => {
+    if (suspended) return;
+    const geom = loadGeom(id);
+    if (!geom || (geom.w === undefined && geom.h === undefined)) return;
+    const { l, t } = geom;
+    if (l === undefined && t === undefined) clearGeom(id);
+    else saveGeom(id, { l, t });
+    apply();
+  };
+
+  // 拖动位置（D536）：**顶栏当拖动条**，面板空白处不接 —— 对话正文里拖选文字不该把整扇窗挪走。
+  // 贴边满高的抽屉（`edge: "left"`）没有顶栏拖动条：钉在边上就没有「位置」可言。
+  const drag = edgeX
+    ? null
+    : attachWindowDrag({
+        panel,
+        back,
+        scale: () => spaces().panel,
+        blocked: () => narrow() || suspended,
+        frozen: () => suspended,
+        tick: () => newTick(),
+        load: () => loadGeom(id),
+        save: (geom) => saveGeom(id, geom),
+        clear: () => clearGeom(id),
+        reapply: () => apply(),
+        onMove: place,
+      });
+
   const suspend = (on: boolean): void => {
     suspended = on;
     grip.hidden = on || narrow();
     grip.tabIndex = on || narrow() ? -1 : 0;
-    // 最大化靠 CSS 的 `width/height: 100%`，inline 尺寸会盖住它 —— 先摘掉，退出最大化时再铺回来。
+    // 最大化靠 CSS 的 `width/height: 100%`，inline 尺寸与位置都会盖住它 —— 先摘掉，退出最大化时再铺回来。
     if (on) {
       clearBox(panel);
+      drag?.clearPos();
     } else {
       apply();
     }
@@ -709,7 +729,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     { scale: () => spaces().panel, inset: () => 0, pin: false, save },
   );
 
-  grip.addEventListener("dblclick", reset);
+  grip.addEventListener("dblclick", resetSize);
   wireGripKeys(grip, {
     step: (dx, dy) => {
       // 抽屉的抓手只认左右：↑/↓、Shift+↑/↓ 的 `dx` 都是 0，直接当没按过 —— 不然下面那句
@@ -722,7 +742,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
       save();
       place();
     },
-    reset,
+    reset: resetSize,
   });
 
   // 面板自己变尺寸（内容变多、字号变了）时爪子跟着走。面板从文档里被摘掉（关窗）之后这一步
@@ -753,6 +773,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     const win = live.get(panel);
     if (win) win.drop();
     live.delete(panel);
+    drag?.dispose();
     panel.removeEventListener("animationend", onPanelAnimEnd);
     panel.removeEventListener("transitionend", onPanelAnimEnd);
     grip.remove();

@@ -326,7 +326,8 @@ try {
   await page.waitForSelector(".modal.preview", { timeout: 5000 });
   await sleep(250);
   // 浮窗（83）盖住弹窗（65）时真鼠标点不到弹窗的关闭按钮，直接派发 DOM click。
-  await page.evaluate(() => document.querySelector(".modal.preview header button")?.click());
+  // 顶栏里现在还有一颗「最大化」（用户 2026-12-06），关掉的是那一组里的最后一颗。
+  await page.evaluate(() => document.querySelector(".modal.preview .modal-acts button:last-child")?.click());
   await sleep(300);
   const afterLayer = await stack(".sd");
   check("⑦ 弹窗关掉后，浮窗仍在选择器之上", afterLayer.exists && afterLayer.onTop === true, JSON.stringify(afterLayer));
@@ -444,13 +445,73 @@ try {
   const overStray = await stack(".modal.preview");
   check("⑨ 新开的预览压在选择器之上", overStray.exists && overStray.onTop === true, JSON.stringify(overStray));
   // 收尾
-  await page.locator(".modal.preview header button").first().click();
+  await page.locator(".modal.preview .modal-acts button:last-child").first().click();
   await sleep(200);
   await page.keyboard.press("Escape");
   await sleep(200);
   await page.locator(".sd .sd-close").first().click();
   await sleep(250);
   check("⑨ 收尾：浮窗关掉、选择器关掉", await page.evaluate(() => document.querySelector("#picker").hidden));
+
+  // ---- ⑩ 预览弹窗能拖、能最大化（用户 2026-12-06：「无法最大化，也无法拖动」）----
+  await openPickerViaDom();
+  await dispatchPreview("说明.txt");
+  await page.waitForSelector(".modal.preview", { timeout: 5000 });
+  // mac 主题的 `mac-window-in` 是 460ms 的 spring（translate + scale）：入场没完就量/拖，
+  // 量到的是动画中间态，鼠标与窗口的位移对不上。等它跑完再动。
+  await sleep(650);
+  const maxBtn = page.locator(".modal.preview .modal-acts button").first();
+  check("⑩ 顶栏有「最大化」按钮", (await maxBtn.getAttribute("aria-label")) === "最大化");
+
+  const before = await page.evaluate(() => {
+    const m = document.querySelector(".modal.preview");
+    const r = m.getBoundingClientRect();
+    const hr = m.querySelector("header").getBoundingClientRect();
+    // 靠左那段拖，避开右上两颗按钮。
+    return { x: r.x, y: r.y, w: r.width, h: r.height, hx: hr.x + 40, hy: hr.y + hr.height / 2 };
+  });
+  await page.mouse.move(before.hx, before.hy);
+  await page.mouse.down();
+  await page.mouse.move(before.hx + 80, before.hy + 60, { steps: 6 });
+  await page.mouse.up();
+  await sleep(200);
+  const moved = await page.evaluate(() => {
+    const r = document.querySelector(".modal.preview").getBoundingClientRect();
+    return { x: r.x, y: r.y };
+  });
+  check(
+    "⑩ 拖顶栏能挪窗",
+    Math.abs(moved.x - before.x - 80) <= 2 && Math.abs(moved.y - before.y - 60) <= 2,
+    `${before.x},${before.y} → ${moved.x},${moved.y}`,
+  );
+
+  await page.locator(".modal.preview .modal-acts button").first().click();
+  await sleep(250);
+  const maxed = await page.evaluate(() => {
+    const m = document.querySelector(".modal.preview");
+    const r = m.getBoundingClientRect();
+    return { max: m.classList.contains("max"), x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  check("⑩ 点最大化后铺满视口", maxed.max && maxed.w > 1200 && maxed.h > 780, JSON.stringify(maxed));
+  check("⑩ 最大化后按钮叫「还原」", (await maxBtn.getAttribute("aria-label")) === "还原");
+  await page.locator(".modal.preview .modal-acts button").first().click();
+  await sleep(250);
+  const back = await page.evaluate(() => {
+    const m = document.querySelector(".modal.preview");
+    const r = m.getBoundingClientRect();
+    return { max: m.classList.contains("max"), w: r.width, h: r.height };
+  });
+  check(
+    "⑩ 还原回原来的大小",
+    !back.max && Math.abs(back.w - before.w) <= 1 && Math.abs(back.h - before.h) <= 1,
+    JSON.stringify(back),
+  );
+
+  // 收尾：弹窗、选择器都关掉。
+  await page.locator(".modal.preview .modal-acts button:last-child").click();
+  await sleep(200);
+  await page.keyboard.press("Escape");
+  await sleep(200);
 } finally {
   await browser.close();
   server.close();

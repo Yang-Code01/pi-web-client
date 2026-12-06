@@ -382,6 +382,11 @@ body.embedded .brand .nm {
   color: var(--accent);
   background: var(--accent-bg);
 }
+/* 「自己」（D540）：通讯录与会话列表里那一行的小胶囊，形状跟 `pi` 同一个，只是换成强调色。 */
+.pill.self {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
 .pill.failed {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
@@ -959,6 +964,7 @@ body.embedded .brand .nm {
  * 上限按「面板可用高 × 50%（窄版 40%，再封顶 520px）」算，由 `fitPeerComposer()` 写 inline
  * height（D499，与大界面会话框同一套口径）。这里不要写 max-height：会把 inline 那一路顶掉。 */
 .peer-rich {
+  position: relative;
   min-height: 44px;
   overflow-y: auto;
   padding: 9px 11px 4px;
@@ -967,7 +973,17 @@ body.embedded .brand .nm {
   line-height: 1.65;
   word-break: break-word;
 }
+/* 段落间距与气泡里一致（`0 0 4px`，末段不留）：多段预填 / 粘贴进来的内容不能比发送后更稀。 */
+.peer-rich p {
+  margin: 0 0 4px;
+}
+.peer-rich p:last-child {
+  margin-bottom: 0;
+}
 .peer-rich[data-empty="1"]::before {
+  /* 占位符不占行：压到光标那一行上，否则空输入框会多出一条空行（44 → 82px）。 */
+  position: absolute;
+  inset: 9px 11px auto;
   content: attr(data-placeholder);
   color: var(--faint);
   pointer-events: none;
@@ -1463,6 +1479,29 @@ body.embedded .brand .nm {
 }
 .modal .x {
   margin-left: auto;
+}
+/* 预览窗顶栏右侧那组按钮（最大化 + 关掉）。 */
+.modal-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+/* 顶栏可以拖着挪窗（用户 2026-12-06）；按在按钮上时不算。 */
+.modal-drag {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.modal.dragging {
+  user-select: none;
+}
+.modal.dragging .modal-drag {
+  cursor: grabbing;
+}
+/* 拖过之后位置改由 left/top 决定：居中靠的是 transform，两者叠加窗会跳。 */
+.modal.moved {
+  transform: none;
 }
 .modal .body {
   padding: 14px 15px 4px;
@@ -2504,6 +2543,25 @@ body.embedded .brand .nm {
   justify-content: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+/* 最大化：铺满视口，撤掉「居中 + 82vh 上限」那套。选择器带上 .preview，
+   否则会被下面同特异性的 `.modal.preview` 宽度盖回去。 */
+.modal.preview.max {
+  left: 10px;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: auto;
+  max-height: none;
+  transform: none;
+}
+.modal.preview.max .body {
+  min-height: 0;
+}
+/* 铺满时 iframe 跟着长（原来固定 min(70vh,700px)，最大化只多一圈空白）。 */
+.modal.preview.max iframe {
+  height: 100%;
 }
 
 /* 影音：浏览器自带播放器，居中、按宽度收住。 */
@@ -4187,4 +4245,149 @@ label.group-row {
   background: var(--panel);
   color: inherit;
   font: inherit;
+}
+
+/* ---------------------------------------------------------------- @ 候选层（D538） */
+
+/*
+ * 贴着输入框里的 `@` 冒出来的成员列表（样张 B：联系人风）。
+ *
+ * 底色用 `--mac-glass-solid`（92% 不透明）而**不加** backdrop-filter：320px 高的滚动层 + 圆角 +
+ * 模糊，在 Chromium 的窄屏上会把面板右侧画成透出聊天背景的虚影（样张里复现过）。`ui-style-unit`
+ * 也写着「solid 本来就不需要模糊」。
+ *
+ * 行高 52px 是「备注名 + 自报昵称」两行要的：名字不一样时，副标题才是真正会被 @ 到的那一个，
+ * 两行并排比挤一行更不费神。选中用强调色实底 + `--accent-ink` 反相（D453）。
+ */
+.atpk {
+  position: fixed;
+  z-index: 60;
+  width: 264px;
+  max-height: 320px;
+  padding: 5px;
+  border: 0.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--mac-glass-solid);
+  box-shadow: var(--mac-shadow-menu);
+  animation: atpk-in var(--dur-1) var(--mac-ease);
+}
+@keyframes atpk-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.atpk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 310px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.atpk-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 52px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.atpk-row[data-on="1"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.atpk-av {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+.atpk-row[data-on="1"] .atpk-av {
+  background: color-mix(in srgb, var(--accent-ink) 20%, transparent);
+  color: var(--accent-ink);
+}
+.atpk-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.atpk-dot[data-off="1"] {
+  background: var(--faint);
+}
+.atpk-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.atpk-row[data-on="1"] .atpk-glyph {
+  background: color-mix(in srgb, var(--accent-ink) 20%, transparent);
+  color: var(--accent-ink);
+}
+.atpk-nm {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.atpk-nm b {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.atpk-sub {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.atpk-row[data-on="1"] .atpk-sub {
+  color: color-mix(in srgb, var(--accent-ink) 78%, transparent);
+}
+.atpk-empty {
+  padding: 10px 8px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+/* 气泡里真正 @ 到人的那一段：只改颜色，不改字重（正文里突然变粗会跳行）。 */
+.at-hit {
+  color: var(--accent);
+  font-weight: 500;
+}
+.msg.announce .at-hit {
+  color: inherit;
 }

@@ -9,9 +9,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, pickRun, tailLines } from "../src/hotdeploy.ts";
 import {
-  DEFAULT_HOTDEPLOY_PROXY,
+  buildBranchRows,
+  failureReasonFromRun,
+  parseRefLines,
+  parseTrack,
+  parseWorktrees,
+  pickRun,
+  tailLines,
+} from "../src/hotdeploy.ts";
+import {
   FETCH_ATTEMPTS,
   FETCH_DIRECT_TIMEOUT_MS,
   FETCH_DIRECT_TIMEOUT_SLOW_MS,
@@ -29,7 +36,9 @@ import {
   writeRoute,
 } from "../../scripts/hotdeploy-git.mjs";
 import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
+import { failureLines, readSince } from "../../scripts/hotdeploy-log.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
+import { packageFor, shouldAdvanceBridgeId } from "../../scripts/build-record.mjs";
 
 const TAB = String.fromCharCode(9);
 
@@ -121,33 +130,32 @@ assert.deepEqual(tailLines(path.join(path.dirname(log), "nope.log"), 5), [], "�
 
 // ------------------------------------------------- ⑥ 热部署 fetch 的代理候选
 
-const DEFAULT_PROXY = DEFAULT_HOTDEPLOY_PROXY;
 assert.deepEqual(
   proxyCandidates({ BILLION_CONTEXT_PROXY: "http://127.0.0.1:7899", HTTPS_PROXY: "http://127.0.0.1:7899" }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
-  "显式代理优先，重复值只留一次，默认代理兜底",
+  ["http://127.0.0.1:7899"],
+  "显式代理去重；BILLION_CONTEXT_PROXY 是网关占位主机名，不当出口代理",
 );
 assert.deepEqual(
   proxyCandidates({ HTTPS_PROXY: " http://127.0.0.1:7899 ", HTTP_PROXY: "http://127.0.0.1:7899" }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
+  ["http://127.0.0.1:7899"],
   "环境代理去空白后去重",
 );
 assert.deepEqual(
   proxyCandidates({ HTTPS_PROXY: "HTTP://127.0.0.1:7899/", HTTP_PROXY: "http://127.0.0.1:7899" }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
+  ["http://127.0.0.1:7899"],
   "代理 URL 正规化后去重",
 );
-assert.deepEqual(proxyCandidates({}), [DEFAULT_PROXY], "没有环境代理时仍尝试历史默认端口");
+assert.deepEqual(proxyCandidates({}), [], "没有环境代理、也没选设置/系统代理时就是空：不留写死的端口兜底");
 assert.deepEqual(
   proxyCandidates({ BILLION_CONTEXT_PROXY: "http://127.0.0.1:7899", ALL_PROXY: "socks5://127.0.0.1:1080" }),
-  ["http://127.0.0.1:7899", "socks5://127.0.0.1:1080", DEFAULT_PROXY],
-  "ALL_PROXY 排在 HTTP(S)_PROXY 之后",
+  ["socks5://127.0.0.1:1080"],
+  "ALL_PROXY 排在 HTTP(S)_PROXY 之后，网关占位不算候选",
 );
 
-// D376：只看 env 等于只试写死的那个端口 —— bridge 是手起的，env 里常常什么都没有。
+// D376：只看 env 常常等于没有候选 —— bridge 是手起的，env 里常常什么都没有。
 assert.deepEqual(
   proxyCandidates({}, { httpProxy: "127.0.0.1:7899", system: ["http://127.0.0.1:7899"] }),
-  ["http://127.0.0.1:7899", DEFAULT_PROXY],
+  ["http://127.0.0.1:7899"],
   "pi 设置排在最前，同一代理只留一次",
 );
 assert.deepEqual(
@@ -155,10 +163,15 @@ assert.deepEqual(
     { HTTPS_PROXY: "http://127.0.0.1:1087" },
     { httpProxy: "http://127.0.0.1:7899", system: ["http://127.0.0.1:7890"] },
   ),
-  ["http://127.0.0.1:7899", "http://127.0.0.1:7890", "http://127.0.0.1:1087", DEFAULT_PROXY],
-  "顺序：pi 设置 → 系统代理 → env → 默认",
+  ["http://127.0.0.1:7899", "http://127.0.0.1:7890", "http://127.0.0.1:1087"],
+  "顺序：pi 设置 → 系统代理 → env",
 );
-assert.deepEqual(proxyCandidates({}, { httpProxy: "  ", system: [] }), [DEFAULT_PROXY], "设置里是空的就当没填");
+assert.deepEqual(proxyCandidates({}, { httpProxy: "  ", system: [] }), [], "设置里是空的就当没填");
+// 守卫：候选链里不许再长出写死的兜底端口或网关占位（D537）。
+const gitSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "hotdeploy-git.mjs"), "utf8");
+assert.ok(!/DEFAULT_HOTDEPLOY_PROXY/.test(gitSrc), "不许再导出写死的默认代理");
+assert.ok(!/"BILLION_CONTEXT_PROXY"/.test(gitSrc), "网关占位主机名不进候选链");
+assert.ok(!/18791/.test(gitSrc), "候选链里不许再出现历史默认端口");
 
 // 系统代理的两种写法（只解文本，不去碰真注册表）
 assert.deepEqual(parseWindowsProxyServer("127.0.0.1:7899"), ["http://127.0.0.1:7899"], "一个地址时所有协议共用");
@@ -291,18 +304,18 @@ assert.ok(
 const steps = (list) => list.map((s) => (s.kind === "proxy" ? `proxy:${s.proxy}` : s.kind));
 
 assert.deepEqual(
-  steps(orderCandidates(null, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"], ssh: true })),
-  ["direct", "proxy:http://127.0.0.1:7899", "proxy:http://127.0.0.1:18791", "ssh"],
+  steps(orderCandidates(null, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:1086"], ssh: true })),
+  ["direct", "proxy:http://127.0.0.1:7899", "proxy:http://127.0.0.1:1086", "ssh"],
   "没有记忆时顺序照旧：直连 → 代理 → 换传输",
 );
 assert.deepEqual(
   steps(
     orderCandidates(
-      { kind: "proxy", proxy: "http://127.0.0.1:18791/" },
-      { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"] },
+      { kind: "proxy", proxy: "http://127.0.0.1:1086/" },
+      { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:1086"] },
     ),
   ),
-  ["proxy:http://127.0.0.1:18791", "direct", "proxy:http://127.0.0.1:7899"],
+  ["proxy:http://127.0.0.1:1086", "direct", "proxy:http://127.0.0.1:7899"],
   "上次走通的代理提到最前（URL 写法不同也算同一个），其余保持原序",
 );
 assert.deepEqual(
@@ -392,13 +405,33 @@ assert.ok(
 assert.ok(/\.\.\.changedPackages\(|changedPackages\(/.test(workerSrc), "worker 要按改动文件选包");
 // 「已是最新」比的是正在跑的脑：两个起 worker 的地方都要传 --running，worker 要交给 noChangeHit。
 assert.ok(/runningId:\s*RUNNING/.test(workerSrc), "worker 要把 --running 交给 noChangeHit");
-for (const name of ["hotdeploy.ts", "host.ts"]) {
+for (const name of ["hotdeploy.ts", "host/deploy-run.ts"]) {
   const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", name), "utf8");
   assert.ok(/args\.push\("--running"/.test(src), `${name} 起 worker 时要传 --running`);
 }
 // 按包编译后页面拿自己 bundle 的 id 比：只编 bridge 时 id 已经换了，web 的没换。
 const buildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "build.mjs"), "utf8");
-assert.ok(/targets\.includes\("web"\) \? id : previousWebId\(\)/.test(buildSrc), "没编 web 时 webId 沿用上一份");
+assert.ok(
+  /targets\.includes\("web"\) \? id : previous\.webId \|\| previous\.id/.test(buildSrc),
+  "没编 web 时 webId 沿用上一份",
+);
+// #917：id / sha 只描述 bridge 的产物 —— 判据在 build-record.mjs，build.mjs 必须真的用它。
+assert.ok(/shouldAdvanceBridgeId\(/.test(buildSrc), "build.mjs 要用 build-record 的判据决定 id / sha");
+assert.ok(/changedSince\(previous\.sha\)/.test(buildSrc), "要把「上一份产物之后改了什么」交给判据");
+// 重命名默认只报新路径：bridge/ 里搬出去的文件会被当成 web 改动，只编 web 也会把 id 推到新提交。
+assert.ok(/"--no-renames"/.test(buildSrc), "diff 要关掉重命名检测，两侧路径都要进清单");
+// 选包的那次 diff 也得关：只护住记录、不护住选包的话，会变成「每轮都编 web、id 永远不前进」。
+const hotdeploySrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "hotdeploy.mjs"), "utf8");
+assert.ok(
+  /git\(\["diff", "--no-renames", "--name-only", base, target\]\)/.test(hotdeploySrc),
+  "planFor 的 diff 要和 build.mjs 同一口径",
+);
+// 没有基线（build-id.json 被删 / 写坏）时也要留下 webId，否则页面永远等一个比不上的 id（D497）。
+assert.ok(
+  /\.\.\.\(recordId \? \{ id: recordId, sha: recordSha \} : \{\}\)/.test(buildSrc) &&
+    /if \(!recordId && !webId\)/.test(buildSrc),
+  "没有基线时只留 webId，不要整份不写",
+);
 const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
 assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
 // 并行编译不能让没过门禁的页面先上线：桥直接从磁盘的 web/dist 给页面。
@@ -467,6 +500,181 @@ assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSr
   );
   assert.equal(live?.phase, "running");
   assert.equal(live?.stage, "running");
+
+  // 壳报失败：面板拿到的 run.error 就是壳的那句话（不能又被换回退出码）。
+  const failed = pickRun(
+    worker("build-failed", "2026-12-01T10:05:00Z"),
+    {
+      phase: "failed",
+      at: Date.parse("2026-12-01T10:06:00Z"),
+      ok: false,
+      reason: "构建失败：src/a.ts(1,2): error TS1: x",
+    },
+    "host",
+    7864,
+  );
+  assert.match(String(failed?.error), /error TS1/, "失败原因要原样送到面板");
+  assert.equal(failed?.phase, "fail");
 }
+
+// ------------------------------------------------- ⑭ 失败原因：从本轮 state 里读，别只剩退出码
+
+{
+  const since = Date.parse("2026-12-05T14:29:00Z");
+  assert.equal(
+    failureReasonFromRun(
+      {
+        result: "build-failed",
+        error: "src/windowdrag.ts(221,7): error TS2353: 假的报错\n✗ 类型检查没过：web/dist 保持原样\n\n✗ 构建失败：web",
+        finishedAt: "2026-12-05T14:29:16Z",
+      },
+      1,
+      since,
+    ),
+    "构建失败：src/windowdrag.ts(221,7): error TS2353: 假的报错 / ✗ 类型检查没过：web/dist 保持原样 / ✗ 构建失败：web",
+  );
+  assert.equal(failureReasonFromRun(null, 1, since), "构建失败（退出码 1）");
+  // 陈旧记录（finishedAt 早于本轮开跑）不能当这一轮的原因。
+  assert.equal(
+    failureReasonFromRun(
+      { result: "build-failed", error: "上一轮的报错", finishedAt: "2026-12-05T14:28:00Z" },
+      1,
+      since,
+    ),
+    "构建失败（退出码 1）",
+  );
+  assert.equal(
+    failureReasonFromRun(
+      { result: "stash-failed", error: "git stash 冲突", finishedAt: "2026-12-05T14:29:16Z" },
+      2,
+      since,
+    ),
+    "部署失败（stash-failed）：git stash 冲突",
+  );
+  // failAfterStash 把「本地改动恢复失败」接在 message 最后，前 4 行截不到它，但它最要紧。
+  const why = [
+    "error TS1: 第一行",
+    "noise 2",
+    "noise 3",
+    "noise 4",
+    "noise 5",
+    "本地改动恢复失败（stash: abc123）：boom",
+  ];
+  const reason = failureReasonFromRun(
+    { result: "build-failed", error: why.join("\n"), finishedAt: "2026-12-05T14:29:16Z" },
+    1,
+    since,
+  );
+  assert.match(reason, /error TS1/);
+  assert.match(reason, /本地改动恢复失败（stash: abc123）/, "恢复失败的那行不能被前 4 行截掉");
+}
+
+// ------------------------------------------------- ⑮ 构建失败原因：只取本轮输出里的报错行，不拿日志尾凑数
+
+{
+  const noisy = [
+    "> fake@1.0.0 build",
+    "src/windowdrag.ts(221,7): error TS2353: Object literal may only specify known properties",
+    ...Array.from({ length: 20 }, (_, i) => `dist.next/assets/chunk-${i}.js   10.00 kB │ gzip: 1.00 kB`),
+    "(!) Some chunks are larger than 500 kB after minification.",
+    "✗ 类型检查没过：web/dist 保持原样",
+    "✗ 构建失败：web",
+  ].join("\n");
+  const why = failureLines(noisy);
+  assert.match(why, /error TS2353/, "tsc 报错要留下");
+  assert.match(why, /✗ 构建失败：web/);
+  assert.doesNotMatch(why, /chunk-\d+\.js/, "产物体积表不是原因，不能占位置");
+  assert.equal(failureLines(""), "", "一行都挑不到也不编");
+
+  // readSince：只读 offset 之后新增的那一段；文件变短读不到、文件不存在=空串。
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-log-"));
+  const file = path.join(dir, "worker.log");
+  fs.writeFileSync(file, "old-1\nold-2\n");
+  const from = fs.statSync(file).size;
+  fs.appendFileSync(file, "error TS1: 新的报错\nasset 1\n");
+  assert.equal(readSince(file, from).trim(), "error TS1: 新的报错\nasset 1");
+  assert.match(failureLines(readSince(file, from)), /error TS1/);
+  assert.equal(readSince(file, 999999), "", "offset 超过文件长度就当没读到");
+  assert.equal(readSince(path.join(dir, "nope.log"), 0), "");
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ⑯ build-id 的 id / sha 只描述 bridge 的产物（#917）
+
+// 事故现场：只编了 web，而 c39c6215..HEAD 里有 bridge/ 的改动（#864）。
+// 那一版 build-id 把 sha 抄成了 HEAD，脑拿旧 JS 报新 id，热部署从此再也不重编 bridge。
+const incident = { built: ["web"], previousSha: "c39c6215" };
+assert.equal(
+  shouldAdvanceBridgeId({ ...incident, changed: ["web/src/app.ts", "bridge/src/subpages.ts"] }).advance,
+  false,
+  "改动里有 bridge/ 却没编 bridge：id 不许前进",
+);
+assert.match(
+  shouldAdvanceBridgeId({ ...incident, changed: ["web/src/app.ts", "bridge/src/subpages.ts"] }).why,
+  /bridge\/src\/subpages\.ts/,
+  "要说清楚是被哪个文件拦下的",
+);
+
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge", "web"], previousSha: "c39c6215", changed: ["bridge/src/subpages.ts"] })
+    .advance,
+  true,
+  "真的编了 bridge：可以前进",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ ...incident, changed: ["web/src/app.ts"] }).advance,
+  true,
+  "改动只在 web：产物仍然等价，前进（热部署「已经在跑」的快路径靠它）",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["peer"], previousSha: "c39c6215", changed: ["peer/src/http.ts"] }).advance,
+  true,
+  "只编 peer 且改动就是 peer：前进",
+);
+assert.equal(
+  shouldAdvanceBridgeId({
+    built: ["peer"],
+    previousSha: "c39c6215",
+    changed: ["peer/src/http.ts", "bridge/src/index.ts"],
+  }).advance,
+  false,
+  "编了 peer 但 bridge/ 也改过：还不能前进",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ ...incident, changed: ["package-lock.json"] }).advance,
+  false,
+  "根依赖变过：没编 bridge 就不敢说产物等价",
+);
+assert.equal(shouldAdvanceBridgeId({ ...incident, changed: null }).advance, false, "查不到改动清单：不许前进");
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge", "peer", "web"], previousSha: "c39c6215", changed: null }).advance,
+  true,
+  "全量重编过：查不到也不要紧",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["web"], previousSha: "", changed: ["web/src/app.ts"] }).advance,
+  false,
+  "没有基线、也没编产物：别写一个说不清的 id",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["peer"], previousSha: "", changed: ["peer/src/http.ts"] }).advance,
+  false,
+  "没有基线、只编了 peer：bridge/dist 里还是旧 JS，不能把新提交记上去",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge"], previousSha: "", changed: null }).advance,
+  false,
+  "没有基线、只编了 bridge：peer 也是未知，与「查不到改动」同一把尺子",
+);
+assert.equal(
+  shouldAdvanceBridgeId({ built: ["bridge", "peer"], previousSha: "", changed: null }).advance,
+  true,
+  "第一次就把两个包都编了：可以记",
+);
+assert.equal(packageFor(".\\bridge\\src\\index.ts"), "bridge", "Windows 分隔符与 ./ 前缀都要认");
+assert.equal(packageFor("./peer/src/x.ts"), "peer");
+assert.equal(packageFor("web/src/app.ts"), "", "web 变了不需要重编 bridge");
+assert.equal(packageFor("docs/DECISIONS.md"), "");
+assert.equal(packageFor(""), "");
 
 console.log("hotdeploy-unit: ok");

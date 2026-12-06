@@ -15,6 +15,7 @@
 export const WINDOW_IDS = [
   "display",
   "peer",
+  "learning",
   "model",
   "skillstore",
   "insight",

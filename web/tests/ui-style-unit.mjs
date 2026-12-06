@@ -45,7 +45,7 @@ const SHEET_FILE = "sheet/sheet.css";
  */
 const FULL_EXEMPT = new Set([
   "peer/game.css",
-  /* 天气面板（D541）：照 macOS 天气复刻的整份皮肤 —— 彩色天气符号、按天气变的天空、
+  /* 天气面板（D542）：照 macOS 天气复刻的整份皮肤 —— 彩色天气符号、按天气变的天空、
      玻璃卡片上的自拼投影。三份文件是一套的：外壳 / 卡片 / 浮层与大地图。 */
   "weather/skin.css",
   "weather/cards.css",
