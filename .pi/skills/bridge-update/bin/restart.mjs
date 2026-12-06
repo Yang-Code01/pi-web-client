@@ -464,8 +464,13 @@ async function main() {
   log("新进程已启动，等 /healthz …");
   const h = await waitHealthy(45_000);
   if (!h) finish("start-failed", { error: "45 秒内 /healthz 没有起来；看 bridge-live.log。" });
-  if (h.buildId && expectedId && h.buildId !== expectedId) {
-    finish("start-failed", { error: `${PORT} 上跑的还是旧 build（健康检查 ${h.buildId} ≠ 期望 ${expectedId}）` });
+  // 有壳时 /healthz 顶层的 `buildId` 是**壳自己的指纹**（12 位十六进制，见 `host.ts` 的
+  // `selfFingerprint`），跟 `build-id.json` 的 `id`（`<sha>-<base36 时间>`）不是一回事 —— 拿它比
+  // 永远不相等，每次整组重启都会误报 start-failed（D541）。要比的是壳里那颗脑的 buildId
+  // （= PI_BUILD_ID = build-id.json 的 id）；没有壳的旧检出直接看顶层。
+  const runningId = h.brain?.buildId || h.buildId;
+  if (runningId && expectedId && runningId !== expectedId) {
+    finish("start-failed", { error: `${PORT} 上跑的还是旧 build（健康检查 ${runningId} ≠ 期望 ${expectedId}）` });
   }
   newPid = Number.isInteger(h.pid) ? h.pid : await portPid(PORT);
   finish("ok", { healthz: { version: h.version, buildId: h.buildId, pi: h.pi } });

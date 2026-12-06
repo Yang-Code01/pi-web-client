@@ -508,7 +508,15 @@ async function removeWorktree(req: http.IncomingMessage, res: http.ServerRespons
  * `stage` 原样带上：面板用它说明「正在观察」「已切换」。
  */
 function shellRun(
-  st: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string; nochange?: boolean },
+  st: {
+    phase: string;
+    at?: number;
+    ok?: boolean;
+    reason?: string;
+    buildId?: string;
+    nochange?: boolean;
+    shellStale?: boolean;
+  },
   hostBuildId: string,
   port: number,
 ): Record<string, unknown> {
@@ -530,12 +538,22 @@ function shellRun(
     error: live || st.phase === "needs-group-restart" ? null : (st.reason ?? null),
     port,
     stage: st.phase,
+    // 壳的代码也变了：这次换的只是脑与内网通，壳侧改动要整组重启才生效（D541）。
+    shellStale: Boolean(st.shellStale),
   };
 }
 
 export function pickRun(
   workerRun: RunState | null,
-  deploy: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string; nochange?: boolean },
+  deploy: {
+    phase: string;
+    at?: number;
+    ok?: boolean;
+    reason?: string;
+    buildId?: string;
+    nochange?: boolean;
+    shellStale?: boolean;
+  },
   hostBuildId: string,
   port: number,
 ): Record<string, unknown> | null {

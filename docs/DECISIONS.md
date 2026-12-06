@@ -10801,3 +10801,24 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①文件占两份空间，附件大的话不划算 —— 要省可以加一个「引用原路径」开关（改成 `stored[id].path = localPath`），但那样原文件一动历史就断；②`/threads` 的合成行只在没有历史时插入，历史文件被手工删掉之后这一行又会重新出现（这是想要的）；③`peer_history` 读不到自聊（桥的 `/tools/*` 只认别人的 id），要 agent 能读得另外开一条本机专用的工具；④自己那行没有未读与桌面通知（`thread-tail.ts` 与 `bridge/src/peer.ts` 本来就跳过自己发的），意味着「给自己发一条当提醒」不会弹任何东西。
 
 **验证。** `node probes/self-chat.mjs`（起一个真 peer，隔离 `PI_PEER_STATE`）8 条断言：`/contacts` 第一条是自己且只出现一次、`/threads` 空历史时合成一行、`POST /send` 自聊后历史与会话行都对且未读 0、`/files/send` 自聊文件进了 `out/` 且删掉原文件后 `/files?id=` 仍可下载、`/send/mixed` 附件同样复制、`/note` 落在历史里、`/tools/find` 不含自己、重启同一份 state 后条数不变；`web` 的 UI 用隔离环境实点（会话列表 / 联系人 / 详情 / 两个右键菜单 / 发一条文字）。
+
+## D541 壳自己的代码变了也照样换脑与内网通；「壳落后」只说、不再挡住切换（用户 2026-12-06「我想要热部署解决这个问题，热部署应该所有的功能都是完好的」）
+
+**问题。** 内网通多出「自己」那条会话（D540）之后，用户界面上看不到它。查下去不是那个功能坏了，是**跑着的那一代进程压根还是旧构建**：20:10 那次热部署构建成功，壳一比对指纹发现「壳自己的代码也变了」，就按 D407 的边界整条停摆（连脑和内网通都不换），面板红字说「需要整组重启」。同一轮里还查出两个让情况更糟的毛病：
+
+1. `bridge/src/host.ts` 的 `switchTo()` 末尾写着 `hostBuildId = selfFingerprint()`：换脑时壳根本没被替换，却把「正在跑的壳」重新定义成磁盘上那份，于是 `hostStale()` 从此永远说 false。面板再也不会提「壳落后」——比停摆更坏，它是**谎报已经同步**。
+2. 换脑时旧脑 `process.exit(0)`，但内网通的 peer 是它 fork 的子进程（`bridge/src/peer.ts`），没人收它：新脑的 peer 先撞 `EADDRINUSE` 退出码 2，再等端口探测，内网通要 30-60 秒才回来；实测还发现探测逻辑本身有个死路 —— `probePort()` 见到 `this.status` 非空就直接 return，而那份 status 往往是**上一份 peer 的残影**，于是永远不再 fork，内网通就此消失到下次重启。
+
+**决定。**
+
+- **壳变了不再挡住切换**：`runDeploy()` 删掉「构建后重比指纹 → `needs-group-restart` 就 return」那一段，照常 `spawnBrain({swap:true})`。web 静态资源本来就是磁盘新版，peer 由新脑 fork，所以换完脑这两部分就是新的；只有**壳进程里的代码**（`bridge/dist/host.js` 与 `host/*.js`）还跑着旧的。
+- **把这件事说清，而不是藏起来**：`DeployState` 加 `shellStale?: boolean`（brainlink → host → `/api/hotdeploy` 的 `run.shellStale`）。`switchTo()` 在 `publishDeploy` 时带上 `shellStale: hostStale()`；面板在三个地方说同一句话——点之前的告警条与「暂存后热部署」确认框、切完之后的结果行——「壳的代码也变了：这次只换脑与内网通，壳侧改动要整组重启才生效」。`hostBuildId` 改成 `const`，只在壳启动时取一次。
+- **内网通跟着脑一起走**：`PeerHost.start()` 注册一个 `process.on("exit")` 钩子杀掉自己 fork 的 peer（脑的 retire 路径就是 `process.exit(0)`）；`probePort()` 不再拿 `this.status` 当挡箭牌（ECONNREFUSED 就是「没人答了」，顺手清空 status 再 `restart()`）；端口探测前五轮按 1/2/4/8/16 秒探（`Math.min(PORT_PROBE_MS, …)`，默认间隔仍是 30 秒），换脑时端口几秒就空出来，不该让内网通陪着等三十秒。
+- **`needs-group-restart` 保留但没人发了**：升级前起的旧壳还会发它，页面照旧渲染（红字、不自动刷新），所以文案与 `STAGE_TEXT` 一个都没删。
+- **顺带修 `bridge-update` 的判定**：`restart.mjs` 拿 `/healthz` **顶层** `buildId`（壳的 12 位十六进制指纹）去比 `bridge/dist/build-id.json` 的 `id`（`<sha>-<base36>`），两边永远不等 —— 每次整组重启都会误报 `start-failed`。改成比壳里那颗脑的 `h.brain.buildId`（= `PI_BUILD_ID` = build-id.json 的 id），没有壳的旧检出仍看顶层。
+
+**为什么。** ①热部署的语义是「换掉正在跑的这份构建」，壳自己变了只是「换不全」，不是「不能换」：把它整条停掉等于用一个边缘情况否掉了 90% 的收益，而且挡住的是**用户此刻最需要的那一半**（内网通、页面、扩展都在脑和 dist 里）；②真正危险的场景早有安全网：`CONTROL_PROTO` 握手不匹配时新脑直接被 reject、老脑继续干活并报失败，D407 担心的「协议错位」不会因为这条决定变成静默错误；③代价必须可见 —— 用户要能一眼看出「这一半到位了、那一半还得整组重启」，所以宁可多一个字段、多三句话，也不能回到「面板说已切换、实际只换了一半」；④`hostBuildId` 说谎与 status 残影这两个 bug 都不是这次引入的，但都会把上面两条决定变成空话，所以一起修。
+
+**代价 / 可改。** ①壳侧改动的验证要人记住「整组重启」这一步 —— 面板已经说，但不会被强制执行；若哪天需要「壳侧不安全改动就别换」，可以给它加一个白名单（`host/*.js` 里只有特定模块算安全），而不是恢复全停；②`process.on("exit")` 兜不住 `SIGKILL`：壳强杀脑时 peer 仍是孤儿，那种情况下靠端口探测接上（这次修好之后 ≤ 30 秒）；③快速探测让「另一份 bridge 长期占着端口」的场景多了几次 fork 尝试（前五轮），代价是几条日志；④`restart.mjs` 的健康检查现在依赖 `/healthz` 的 `brain` 字段（壳才给），非壳检出退化到顶层 buildId —— 两条路径都已在 `--check` 之外由整组重启实测覆盖。
+
+**验证。** `node bridge/tests/host-shell-e2e.mjs`（真壳 + 假脑，8c 段：盘上追加一行注释模拟新构建 → swap 后断言 `hostStale === true` 且 `deploy.shellStale === true`；把这版改回 `hostBuildId = selfFingerprint()` 会红「换脑之后壳落后的事实不能消失」）；`node bridge/tests/peer-port-recovery.mjs` 新增 C 段（另一份**真 peer** 占着端口时桥上读到它的 status，它退出后桥必须自己接上；旧代码红「C 另一份走了之后桥上自己的 peer 起来」超时）；隔离实例实测（`env.mjs start --hotdeploy --peers 1` → `POST /api/host/deploy?action=swap`）：切换耗时 1.4 秒、内网通 3.6 秒回到 `LISTENING`、旧 peer 进程随旧脑消失、`/healthz` 的 `brain.buildId` 与 `build-id.json` 的 `id` 一致（旧代码拿顶层 `buildId` 比会误报）；`hotdeploy-unit` / `hotdeploy-stash-unit` / `hotdeploy-window-e2e` / `brainlink-unit` 全绿，`npm run typecheck`、`npm run lint` 通过。

@@ -23,6 +23,8 @@ export interface HotdeployRun {
   result?: string;
   /** 有壳时壳走到哪一步：`running|observing|switched|failed|needs-group-restart`（面板据此说人话）。 */
   stage?: string;
+  /** 壳的代码也变了：这次换的只是脑与内网通，壳侧改动要整组重启才生效（D541）。 */
+  shellStale?: boolean;
   startedAt?: string;
   finishedAt?: string | null;
   updatedAt?: string;

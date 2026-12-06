@@ -240,6 +240,23 @@ try {
   await until(async () => (readBrain(oldPid)?.lines ?? 0) >= 4, "s4 的问卷行进了壳");
   await until(async () => readBrain(oldPid)?.lines >= 3, "s3 的 tick 攒起来");
   await sleep(400); // 让几行排进未确认窗口
+  // 8b. 壳自己的代码在盘上变了（往 dist/host.js 追加一行注释 = 一次新构建）：换脑没法换壳，
+  // 所以「壳落后」这件事换完之后必须还在。旧实现会在切换时把指纹重记成磁盘那份，从此谎报
+  // 已同步（D541）；这条断言就是为了钉住它。
+  const hostJs = path.join(ROOT, "bridge", "dist", "host.js");
+  const hostJsBefore = fs.readFileSync(hostJs);
+  const restoreHostJs = () => {
+    try {
+      if (!fs.readFileSync(hostJs).equals(hostJsBefore)) fs.writeFileSync(hostJs, hostJsBefore);
+    } catch {
+      /* 构建产物没了就算了 */
+    }
+  };
+  process.on("exit", restoreHostJs);
+  fs.appendFileSync(hostJs, "\n// e2e: 模拟壳的代码在盘上变了一次\n");
+  // hostStale 有 5 秒缓存：先等到壳自己发现（这一步同时也把缓存刷成 true），换脑完之后
+  // 要再等过 5 秒，读到的才是现算的值——否则读到的只是刚才那份缓存，断言形同虚设。
+  await until(async () => (await get("/api/host/status")).body?.hostStale === true, "壳发现盘上的壳代码变了", 15000);
   await brainGet("/deploy?action=swap", oldPid);
   // 壳把 deploy 置成 running/observing 时必须同步告诉脑：否则脑的 deployState 停在 idle，
   // 有壳模式下面板的 busy 检查和 running 映射整段失效。
@@ -291,6 +308,17 @@ try {
     const s = readBrain(nextBrain.pid);
     return s?.echos?.some((line) => line.includes("after-swap")) ? s : null;
   }, "换脑后的写入往返");
+
+  // 8c. 壳落后这件事换完之后必须还在（D541）。放在这一段最后：等过 hostStale 的 5 秒缓存
+  // 才读得到换脑之后现算的值，而上面那几步还得赶在老脑被强杀（切换后 5 秒）前做完。
+  await sleep(5200);
+  assert.equal((await get("/api/host/status")).body?.hostStale, true, "换脑之后壳落后的事实不能消失（切换不是换壳）");
+  assert.equal(
+    (await get("/api/host/status")).body?.deploy?.shellStale,
+    true,
+    "switched 要带上 shellStale，面板才说得清哪一半这次到位",
+  );
+  restoreHostJs();
 
   // 9. 账本：用量落到 state 目录，换代之后还在（D407）。
   await brainGet("/usage?sessionId=s1&total=321", nextBrain.pid);

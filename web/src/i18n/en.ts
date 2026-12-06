@@ -20,8 +20,14 @@ export const en: Dict = {
   "构建完成，需要整组重启": "Build finished; a group restart is required",
   " —— 壳的代码也变了，重启后新代码才会生效，正在跑的会话会被切断。":
     " — the shell's code changed too; the new code only takes effect after a restart, and running sessions will be cut.",
-  "（壳的代码也变了：这次部署会连会话一起重启）":
-    "(the shell's code changed too: this deploy restarts sessions as well)",
+  "（壳的代码也变了：这次只换脑与内网通，壳侧改动要整组重启才生效）":
+    "(the shell's code changed too: this run only swaps the brain and the LAN peer; shell-side changes need a group restart)",
+  "壳的代码也变了：这次只换脑与内网通，壳侧改动要整组重启才生效。":
+    "The shell's code changed too: this run only swaps the brain and the LAN peer; shell-side changes need a group restart.",
+  "壳的代码也变了：这次只换脑与内网通，不会切断会话；壳侧改动要整组重启才生效。":
+    "The shell's code changed too: this run only swaps the brain and the LAN peer and won't cut sessions; shell-side changes need a group restart.",
+  "壳的代码也变了：这次只换了脑与内网通，壳侧改动要整组重启才生效。":
+    "The shell's code changed too: only the brain and the LAN peer were swapped; shell-side changes need a group restart.",
   已切换到新脑: "Switched to the new brain",
   " —— 正在跑的会话没有断，pid 不变，页面会自己接上。":
     " — running sessions were not cut, pids unchanged, the page reconnects on its own.",

@@ -245,17 +245,19 @@ class HotdeployPanel {
     this.stashBtn.hidden = true;
     this.stashBtn.onclick = async () => {
       const files = (this.snap?.dirtyFiles ?? []).slice(0, 3).join(" · ");
+      // 壳落后不再等于「这次会切断会话」：壳的代码变了也照样换脑，壳侧改动留给整组重启（D541）。
+      const hosted = this.snap?.hosted === true;
+      const stale = hosted && this.snap?.hostStale === true;
       const ok = await askConfirm({
         title: tr("先暂存主检出的改动，再热部署？"),
-        body:
-          this.snap?.hosted && !this.snap.hostStale
-            ? tr("主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。", {
-                files,
-              })
-            : tr(
-                "主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。部署会切断正在跑的会话。",
-                { files },
-              ),
+        body: hosted
+          ? tr("主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。", {
+              files,
+            }) + (stale ? tr("壳的代码也变了：这次只换脑与内网通，不会切断会话；壳侧改动要整组重启才生效。") : "")
+          : tr(
+              "主检出有未提交的改动：{files}。部署会先把它们暂存，编译完成后自动恢复 —— 这次构建不包含这些改动。部署会切断正在跑的会话。",
+              { files },
+            ),
         ok: tr("暂存后热部署"),
       });
       if (!ok) return;
@@ -353,8 +355,11 @@ class HotdeployPanel {
     this.nowBox.append(el("span", "hot-k", tr("会话")), el("span", "hot-mono", tr("{n} 个在跑", { n: snap.sessions })));
     if (this.down) this.nowBox.append(el("span", "hot-down", tr("（桥已停，等新进程）")));
     if (run?.phase === "running") this.nowBox.append(el("span", "hot-down", tr("（部署中）")));
-    // 壳自己的代码变了：等到构建完才说就晚了 —— 用户点下去之前就得知道这回会连会话一起重启。
-    if (snap.hostStale) this.nowBox.append(el("span", "hot-down", tr("（壳的代码也变了：这次部署会连会话一起重启）")));
+    // 壳自己的代码变了：点击前就得知道这回只换脑与内网通，壳侧改动还要整组重启（D541）。
+    if (snap.hostStale)
+      this.nowBox.append(
+        el("span", "hot-down", tr("（壳的代码也变了：这次只换脑与内网通，壳侧改动要整组重启才生效）")),
+      );
   }
 
   private paintBranches(snap: HotdeploySnapshot | null, phase: Phase): void {
@@ -562,7 +567,11 @@ class HotdeployPanel {
       acts.append(refresh);
       if (this.countdown !== null)
         acts.append(el("span", "hot-count", tr("页面将在 {n} 秒后自动刷新", { n: this.countdown })));
-      body.append(line, acts);
+      body.append(line);
+      // 壳的代码也变了：这一半（`bridge/dist/host*.js`）这次换不掉，得说清（D541）。
+      if (run?.shellStale && run.stage !== "needs-group-restart" && run.result !== "nochange")
+        body.append(el("div", "hot-why", tr("壳的代码也变了：这次只换了脑与内网通，壳侧改动要整组重启才生效。")));
+      body.append(acts);
       box.append(body);
       banners.push(box);
       // 没编译也没换进程（nochange）时不需要刷新这把页面。
@@ -631,10 +640,13 @@ class HotdeployPanel {
   private warnBanner(): HTMLElement {
     const box = this.banner("warn");
     const n = this.snap?.sessions ?? 0;
-    box.textContent =
-      this.snap?.hosted && !this.snap.hostStale
-        ? tr("{n} 个会话正在跑。换代只换桥本身，它们不会被切断，页面会自己接上。", { n })
-        : tr("会切断 {n} 个正在跑的会话（含你现在这个），部署完这页要刷新一次。", { n });
+    const hosted = this.snap?.hosted === true;
+    box.textContent = hosted
+      ? tr("{n} 个会话正在跑。换代只换桥本身，它们不会被切断，页面会自己接上。", { n })
+      : tr("会切断 {n} 个正在跑的会话（含你现在这个），部署完这页要刷新一次。", { n });
+    // 壳的代码也变了时要点明哪一半这次到位、哪一半要等整组重启（D541）。
+    if (hosted && this.snap?.hostStale)
+      box.append(el("div", "hot-why", tr("壳的代码也变了：这次只换脑与内网通，壳侧改动要整组重启才生效。")));
     return box;
   }
 
