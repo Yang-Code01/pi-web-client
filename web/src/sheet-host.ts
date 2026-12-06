@@ -34,7 +34,8 @@ export type SheetKind =
   | "wsdelete"
   | "context"
   | "context-insights"
-  | "filesearch";
+  | "filesearch"
+  | "weather";
 
 export interface SheetHost {
   /** 关掉当前面板（连同子层与各面板的句柄），再把种类登记为 `kind`。开新面板前先调它。 */

@@ -1,0 +1,552 @@
+/* =============================================================================
+ * 仪表盘的 13 张卡片
+ * 色值 / 圆角 / 阴影 / 缓动都属于天气面板的整份豁免（D542，docs/UI-STYLE.md §11）：
+ * 这份皮肤照 macOS 天气的刻度写，故意不跟全局 token 走。
+ * ============================================================================= */
+/* ---------------------------------------------------------------- 网格 */
+
+.wx-board {
+  display: grid;
+  gap: 11px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.05fr) minmax(0, 1.05fr);
+  grid-template-areas:
+    "wind   moon  cond  cond  cond"
+    "sun    uv    days  map   map"
+    "feels  avg   days  map   map"
+    "precip vis   days  hum   press";
+  grid-auto-rows: minmax(0, 1fr);
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.wx-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px 10px;
+  border-radius: 18px;
+  background: linear-gradient(158deg, rgba(62, 88, 118, 0.46), rgba(26, 40, 58, 0.56));
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(18px) saturate(130%);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+.wx-card:hover {
+  background: rgba(54, 78, 106, 0.5);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.wx-card:focus-visible {
+  outline: 2px solid rgba(120, 190, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.wx-card-h {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.62);
+  letter-spacing: 0.2px;
+}
+.wx-mini {
+  width: 12px;
+  height: 12px;
+  opacity: 0.8;
+}
+.wx-card-sub {
+  margin-left: 6px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.4);
+  font-weight: 400;
+}
+.wx-card-foot {
+  margin-top: auto;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.62);
+  line-height: 1.35;
+}
+.wx-big-val {
+  font-size: 24px;
+  font-weight: 300;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.wx-big-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* 风 */
+.wx-compass {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 76px;
+  height: 76px;
+  margin: 2px auto 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.wx-compass::before {
+  content: "";
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+}
+.wx-compass span {
+  position: absolute;
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.wx-compass .c-n {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.wx-compass .c-s {
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.wx-compass .c-e {
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.wx-compass .c-w {
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.wx-compass b {
+  font-size: 17px;
+  font-weight: 400;
+}
+.wx-compass small {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.6);
+  margin-left: 1px;
+}
+.wx-needle {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+}
+.wx-needle i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34%;
+  height: 1.5px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.1), #fff);
+  transform-origin: 0 50%;
+}
+.wx-needle:after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* 月相卡 */
+.wx-moondot {
+  flex: 1;
+  min-height: 56px;
+  display: grid;
+  place-items: center;
+}
+.wx-moondot .wx-moon {
+  width: 56px;
+  height: 56px;
+}
+.wx-moondot i {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle at 34% 30%,
+      rgba(255, 255, 255, 0.95),
+      rgba(206, 218, 230, 0.9) 60%,
+      rgba(150, 165, 180, 0.85)
+    ),
+    #cfd8e2;
+  box-shadow: inset -14px 0 16px -6px rgba(10, 18, 28, calc(0.36 + var(--lit, 0.8) * 0.5));
+  filter: drop-shadow(0 0 18px rgba(220, 235, 255, 0.16));
+}
+
+/* 天气状况卡 */
+.wx-card-wide {
+  padding-bottom: 8px;
+}
+.wx-strip-head {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  display: flex;
+  gap: 4px;
+}
+.wx-segbtn {
+  width: 26px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.42);
+  cursor: pointer;
+}
+.wx-segbtn.on {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.wx-segbtn .wx-mini {
+  width: 13px;
+  height: 13px;
+}
+.wx-hours {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+.wx-hr {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.wx-hr .t {
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+.wx-hr .wx-glyph {
+  width: 28px;
+  height: 28px;
+}
+.wx-hr .p {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.86);
+  font-variant-numeric: tabular-nums;
+}
+.wx-hr .v {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wx-hr-sun .p {
+  color: rgba(255, 214, 10, 0.95);
+}
+
+/* 日出卡 */
+.wx-miniarc {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+}
+.wx-miniarc svg {
+  width: 100%;
+  height: 46px;
+}
+
+/* 紫外线卡 */
+.wx-uvlevel {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+  margin-top: -2px;
+}
+.wx-ramp {
+  height: 3px;
+  border-radius: 2px;
+  margin: 8px 0 auto;
+}
+
+/* 平均卡 */
+.wx-plus {
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: -0.2px;
+}
+.wx-plus-sub {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.6);
+}
+.wx-two {
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+.wx-two span,
+.wx-two b {
+  display: block;
+}
+.wx-two b {
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* 气压卡 */
+.wx-press {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 58px;
+}
+.wx-gauge {
+  position: absolute;
+  inset: auto 0 0 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.9;
+}
+.wx-gauge-tick {
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 1.2;
+}
+.wx-gauge-needle {
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.wx-gauge-hub {
+  fill: #fff;
+}
+.wx-press-val {
+  position: relative;
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.wx-press-val b {
+  font-size: 17px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.wx-press-val span {
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.wx-press-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* 10 天列表 */
+.wx-days {
+  padding: 4px 10px;
+  cursor: default;
+}
+.wx-days-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.wx-day {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 44px 26px 34px minmax(0, 1fr) 26px 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  border-radius: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.wx-day:first-child {
+  border-top: 0;
+}
+.wx-day:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.wx-day .d {
+  font-size: 12px;
+  color: #fff;
+}
+.wx-day .wx-glyph {
+  width: 22px;
+  height: 22px;
+}
+.wx-day .p {
+  font-size: 10px;
+  color: rgba(138, 205, 255, 0.95);
+}
+.wx-day .mn {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+  text-align: right;
+}
+.wx-day .mx {
+  font-size: 12px;
+  text-align: right;
+}
+.wx-day .bar {
+  position: relative;
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.wx-day .bar i {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #7fd0ff, #ffd76b);
+  box-shadow: 0 0 6px rgba(255, 210, 100, 0.25);
+}
+
+/* 空气质量卡 */
+.wx-mapcard {
+  padding: 0;
+  overflow: hidden;
+}
+.wx-mapcard .wx-card-h {
+  position: absolute;
+  z-index: 2;
+  top: 9px;
+  left: 11px;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.wx-mapthumb {
+  position: absolute;
+  inset: 0;
+}
+.wx-map {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wx-dist-label {
+  font-size: 9px;
+  fill: rgba(18, 26, 34, 0.78);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.75);
+  stroke-width: 2.4px;
+}
+.wx-map-city {
+  position: absolute;
+  top: 26px;
+  right: 12px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+.wx-aqi-bubble {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0c1622;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.wx-map-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  line-height: 1.6;
+}
+
+/* 紫外线那条色阶（原来是内联渐变，挪进皮肤表才守得住「色值只在豁免表里」） */
+.wx .wx-ramp {
+  background: linear-gradient(90deg, #3ddc63 0%, #9ede3f 25%, #ffd036 50%, #ff8a3d 70%, #ff3b30 88%, #c42bd1 100%);
+}
+
+/* ---------------------------------------------------------------- 窄窗
+   放在文件末尾：同一文件里后写的才赢得过上面的基础规则（写在 skin.css 里会被这里的
+   `.wx-board` 反压回去 —— 这就是「窄窗永远是五列」那个 bug）。 */
+@container (max-width: 900px) {
+  /* 窄 / 字号放大时不再硬挤：卡片有下限高度，装不下就整块滚 */
+  .wx-board {
+    flex: 0 0 auto;
+    grid-auto-rows: minmax(132px, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "wind   moon"
+      "cond   cond"
+      "sun    uv"
+      "feels  avg"
+      "precip vis"
+      "days   days"
+      "map    map"
+      "hum    press";
+  }
+  .wx-days {
+    min-height: 336px;
+  }
+  .wx-mapcard {
+    min-height: 268px;
+  }
+  .wx-hours {
+    overflow-x: auto;
+  }
+  .wx-hr {
+    flex: 0 0 52px;
+  }
+}
+
+@container (max-width: 620px) {
+  .wx-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "cond"
+      "wind"
+      "moon"
+      "sun"
+      "uv"
+      "feels"
+      "avg"
+      "precip"
+      "vis"
+      "days"
+      "map"
+      "hum"
+      "press";
+  }
+  .wx-hours {
+    overflow-x: auto;
+  }
+  .wx-hr {
+    flex: 0 0 46px;
+  }
+}
