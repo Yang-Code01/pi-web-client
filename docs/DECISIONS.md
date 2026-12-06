@@ -10822,3 +10822,21 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①壳侧改动的验证要人记住「整组重启」这一步 —— 面板已经说，但不会被强制执行；若哪天需要「壳侧不安全改动就别换」，可以给它加一个白名单（`host/*.js` 里只有特定模块算安全），而不是恢复全停；②`process.on("exit")` 兜不住 `SIGKILL`：壳强杀脑时 peer 仍是孤儿，那种情况下靠端口探测接上（这次修好之后 ≤ 30 秒）；③快速探测让「另一份 bridge 长期占着端口」的场景多了几次 fork 尝试（前五轮），代价是几条日志；④`restart.mjs` 的健康检查现在依赖 `/healthz` 的 `brain` 字段（壳才给），非壳检出退化到顶层 buildId —— 两条路径都已在 `--check` 之外由整组重启实测覆盖。
 
 **验证。** `node bridge/tests/host-shell-e2e.mjs`（真壳 + 假脑）：8c 段往共享的 `bridge/dist/host.js` 追加一行注释造假「壳落后」，swap 后断言 `hostStale === true` 且 `deploy.shellStale === true`；把这版改回 `hostBuildId = selfFingerprint()` 会红「换脑之后壳落后的事实不能消失」。因为改的是共享构建产物，备份落在盘上 `bridge/dist/host.js.e2e-bak`：被 SIGKILL / CI 超时杀掉时下一次运行开头先回写，不靠内存副本（评审的顾虑）。`node bridge/tests/peer-port-recovery.mjs` 新增 C 段：另一份**真 peer** 占着端口、桥上读到它的 status，它退出后桥必须自己接上（旧代码红「C 另一份走了之后桥上自己的 peer 起来」超时）。隔离实例实测（`env.mjs start --hotdeploy --peers 1` → `POST /api/host/deploy?action=swap`）：切换耗时 1.4 秒、内网通 3.6 秒回到 `LISTENING`、旧 peer 进程随旧脑消失、`/healthz` 的 `brain.buildId` 与 `build-id.json` 的 `id` 一致（旧代码拿顶层 `buildId` 比会误报）。`hotdeploy-unit` / `hotdeploy-stash-unit` / `hotdeploy-window-e2e` / `brainlink-unit` 全绿，`npm run typecheck`、`npm run lint` 通过。
+
+## D542 所有挪窗的顶栏都不出「手」，与终端一致（用户 2026-12-06「现在很多dialog的拖动是一个手的标志，全部改成和终端拖动一致的效果」）
+
+**问题。** D506 只在终端 dock 上把「抓标题条就冒出一只 ✋」按掉了（`.term-head { cursor: default }` + `body.win-dragging` 下再按回 `.term-*`），因为那条全局规则是 `grabbing`。D536 让所有窗口都能拖之后，`windowdrag.ts` 给每扇窗的顶栏加了 `.win-head-drag`，样式表写的是 `cursor: grab`，于是对话框、文件预览、表格浮窗按下顶栏都变手；内网通预览弹窗的 `.modal-drag` 也是同一套。用户要求「全部改成和终端拖动一致」。
+
+**决定。**
+
+- **静息不出手**：`.win-head-drag`（主界面全部 `dialoggeom` 窗）、`.sd-head`（表格 / 幻灯片浮窗）、`.modal-drag`（内网通预览弹窗）一律 `cursor: default`。
+- **拖动全程也不出手**：`body.win-dragging` 从 `grabbing` 改成 `default`，并删掉 `.term-*` 那段专门按回来的规则（现在与全局同值，留着只会让下一个人以为终端是特例）。
+- **不加替代提示**（用户选「和终端一样：无提示」）：顶栏悬停不变色、不描边，能拖这件事靠手势本身发现；键盘（Tab 到顶栏、方向键挪、回车复原）与焦点环不变。
+- **拖动中抬升阴影保留**（用户选「保留抬升」）：`body.win-dragging` 下 `.sheet` 抬到 `--mac-shadow-window`（D536）不动 —— 终端静止就自带窗影，观感仍一致；非 mac 主题的窗去掉它之后拖起来只有位移、零反馈。
+- **不动的「手」**：图片查看器 `.iv-stage` 的 `grab/grabbing`（按住拖图是平移，不是挪窗）、会话卡片 grip / 页签 / 胶囊排序（拖内容改顺序）。它们不是窗的拖动条。
+
+**为什么。** 窗口拖动是「按住就动」的直接手势，手形光标在这里只是噪声；D506 已经在终端上按用户要求定过调子，其余窗口只是漏改。把全局规则改掉而不是继续逐个窗打补丁，也顺手去掉了 D506 那段靠特定性对抗的例外。
+
+**代价 / 可改。** 顶栏失去「可以拖」的光标提示，新用户可能不知道窗能挪；如果以后要补提示，优先做「悬停时顶栏轻微变色」而不是把手加回来（机器守卫会拦）。
+
+**验证。** `web/tests/dialog-geom-browser.mjs` 18k2：真 Chromium 里量 `.win-head-drag` 悬停时与 `win-dragging` 期间的 computed cursor 都是 `default`；`probes/xlsx.mjs` 量表浮窗 `.sd-head` 的同一对值；`web/tests/ui-style-unit.mjs` 新增 `drag-hand` 结构规则 —— `.win-head-drag` / `.sd-head` / `.modal-drag` / `body.win-dragging` 里再出现 `grab` / `grabbing` 即失败（`npm --prefix web run typecheck` 会跑）。

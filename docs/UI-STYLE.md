@@ -216,6 +216,9 @@
   例外是**色块与箭头指示器**（`swatch` / `chip` / `chev` / `dot`）：它们靠放大或滑动告诉人「这里能点」，
   跟「按钮浮起来」不是一回事。守卫按选择器放行这几类。
 - **`:active` 用 `scale: 0.96`**（icon-btn 用 `0.92`），配 `var(--mac-spring)`。这是整套界面唯一的「形体变化」。
+- **拖窗口的顶栏不出「手」**（D506 / D542）：悬停与拖动全程都是普通箭头，`grab` / `grabbing` 只留给
+  「拖内容」的手势（会话 / 页签 / 胶囊排序、看图平移）。守卫按 `.win-head-drag` / `.sd-head` /
+  `.modal-drag` / `body.win-dragging` 这几个选择器查 `ui-style-unit.mjs` 的 `drag-hand` 规则。
 - **`prefers-reduced-motion` 下把所有 `scale` 与位移归零**，只留颜色。
 - 焦点环已由 `mac-base.css` 统一给（3px 强调色光晕），**不要给元素单独写 `outline`**。
 

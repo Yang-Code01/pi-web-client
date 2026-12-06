@@ -1487,17 +1487,14 @@ body.embedded .brand .nm {
   gap: 2px;
   margin-left: auto;
 }
-/* 顶栏可以拖着挪窗（用户 2026-12-06）；按在按钮上时不算。 */
+/* 顶栏可以拖着挪窗（用户 2026-12-06）；按在按钮上时不算。拖动全程不出「手」：与终端一致（D542）。 */
 .modal-drag {
-  cursor: grab;
+  cursor: default;
   touch-action: none;
   user-select: none;
 }
 .modal.dragging {
   user-select: none;
-}
-.modal.dragging .modal-drag {
-  cursor: grabbing;
 }
 /* 拖过之后位置改由 left/top 决定：居中靠的是 transform，两者叠加窗会跳。 */
 .modal.moved {

@@ -68,7 +68,8 @@
   flex: none;
   padding: 8px 10px;
   border-bottom: 1px solid #e8ebef;
-  cursor: grab;
+  /* 拖动靠手势，不出「手」：与终端 / 主界面顶栏一致（D506 / D542）。 */
+  cursor: default;
 }
 .sd-ico {
   flex: none;

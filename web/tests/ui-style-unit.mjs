@@ -238,6 +238,15 @@ for (const abs of FILES) {
     if (motion) add("hover-motion", rel, lineOf(b.at), `${b.selector} 在 hover 里改形体`);
   }
 
+  // ---- 结构规则 4：挪窗的顶栏不许出现「手」（D506 终端 → D542 所有窗）
+  // 拖动靠手势，不靠光标暗示；`grab` / `grabbing` 只留给「拖内容」的手势（排序、看图平移）。
+  const DRAG_HEAD = /(?:^|[\s,>])(?:\.win-head-drag|\.sd-head|\.modal-drag)\b|body\.win-dragging\b/;
+  for (const b of blocks(text)) {
+    if (!DRAG_HEAD.test(b.selector)) continue;
+    const m = /(?:^|;)\s*cursor\s*:\s*(grab|grabbing)\b/.exec(b.body);
+    if (m) add("drag-hand", rel, lineOf(b.at), `${b.selector} 的拖动光标是「手」（D542：全程普通箭头）`);
+  }
+
   // ---- 结构规则 3：自写缓动（只有 mac-base.css / theme-tokens.css 能定义曲线）
   // 不只是 cubic-bezier：`ease` / `linear` / `ease-in-out` 这些关键字同样是「自己挑了一条曲线」，
   // 而且比 cubic-bezier 更容易混进来（`transition: opacity var(--dur-1) ease` 就这么漏了很久）。
