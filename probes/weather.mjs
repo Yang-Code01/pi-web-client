@@ -428,6 +428,19 @@ try {
   check("点按钮开出面板", opened);
   const surface = await page.locator(".wx-back").first().getAttribute("data-mac-surface");
   check("是 data-mac-surface=window 的遮罩", surface === "window", String(surface));
+  // 左上三颗灯：红/绿是 <button>（只给 i 写尺寸时它们会是方块），三颗必须一样大、都是圆的。
+  const lights = await page.locator(".wx-lights > *").evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const cs = getComputedStyle(n);
+      const r = n.getBoundingClientRect();
+      return { tag: n.tagName.toLowerCase(), w: r.width, h: r.height, radius: cs.borderRadius };
+    }),
+  );
+  check(
+    "左上三颗灯一样大、都是圆的",
+    lights.length === 3 && lights.every((l) => Math.abs(l.w - l.h) < 1.5 && l.radius === "50%" && l.w > 8),
+    JSON.stringify(lights),
+  );
   const loaded = await until(async () => ((await heroTemp.textContent()) ?? "").includes("°"), 10000, "hero 温度");
   check("hero 显示当前温度", loaded, await heroTemp.textContent());
   const winBox = await settled();
@@ -457,6 +470,17 @@ try {
     await page.evaluate(() => document.activeElement?.classList.contains("wx-q") === true),
   );
   check("hero 用家里那枚图标", (await page.locator(".wx-hero-loc .wx-mini").count()) === 1);
+  await page.locator(".wx-lights .max").click();
+  check(
+    "绿点：最大化",
+    await until(async () => (await page.locator(".wx-window.wx-maxed").count()) === 1, 4000, "最大化"),
+  );
+  await page.locator(".wx-lights .max").click();
+  check(
+    "绿点再点一次还原",
+    await until(async () => (await page.locator(".wx-window.wx-maxed").count()) === 0, 4000, "还原"),
+  );
+
   check(
     "按钮温度与面板 hero 一致",
     (await dock.first().locator(".wx-temp").textContent()) === `${HERO_TEMP}°`,
@@ -503,7 +527,7 @@ try {
   const setZoom = (value) =>
     page.evaluate((scale) => document.documentElement.style.setProperty("--ui-scale", String(scale)), value);
   await setZoom("1");
-  await sleep(500);
+  await settled();
   const wide = await page.locator(".wx-board").evaluate((node) => {
     const zoom = Number(getComputedStyle(document.getElementById("app")).zoom) || 1;
     const box = document.querySelector(".wx-content").getBoundingClientRect();
@@ -518,7 +542,7 @@ try {
   check(
     "内容区 ≥ 900 时是宽版五轨网格",
     wide.cols === 5 && wide.areas === 20 && wide.content >= 900,
-    `${wide.cols} 轨 · ${wide.areas} 个区域 · ${Math.round(wide.content)}px`,
+    `${wide.cols} 轨 · ${wide.areas} 个区域 · ${Math.round(wide.content)}px · --ui-scale ${wide.uiScale}`,
   );
   await setZoom(baseZoom);
   await sleep(400);
@@ -849,13 +873,25 @@ try {
   // 只剩 459px 内容区，本来就该是单列。这一段的「900 两列」说的是布局宽，所以先把字号归一。
   await setZoom("1");
   await page.setViewportSize(NARROW);
-  await sleep(500);
+  await sleep(300);
   await openPanel();
-  const cols = await page
+  await settled();
+  const narrowInfo = await page
     .locator(".wx-board")
     .first()
-    .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").filter(Boolean).length);
-  check("窄窗 900：两列", cols === 2, `${cols} 列`);
+    .evaluate((node) => {
+      const zoom = Number(getComputedStyle(document.getElementById("app")).zoom) || 1;
+      const box = document.querySelector(".wx-content").getBoundingClientRect();
+      return {
+        cols: getComputedStyle(node).gridTemplateColumns.split(" ").filter(Boolean).length,
+        content: Math.round(box.width / zoom),
+        side: Math.round((document.querySelector(".wx-side")?.getBoundingClientRect().width ?? 0) / zoom),
+        body: getComputedStyle(document.querySelector(".wx-body")).gridTemplateColumns,
+        winW: Math.round((document.querySelector(".wx-window")?.getBoundingClientRect().width ?? 0) / zoom),
+        uiScale: getComputedStyle(document.documentElement).getPropertyValue("--ui-scale").trim(),
+      };
+    });
+  check("窄窗 900：两列", narrowInfo.cols === 2, JSON.stringify(narrowInfo));
   const narrowBox = await settled();
   check(
     "窄窗 900：窗口铺满（规格「窄屏铺满」）",
