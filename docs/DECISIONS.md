@@ -10866,4 +10866,6 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改**：①窄版阈值仍是「内容区 900 / 620 布局 px」，默认 125% 字号下 1440 屏的内容区只有 874px，落在两列 —— 要四列得更大的屏或更小的字号（探针在宽档显式把字号归 1 才够 900）。②拖排序用原生 HTML5 drag（按钮上 `draggable`），触屏上没有替代手势。③`.wx .wx-search .wx-q` 那条是为了压过 mac 主题 (0,2,1) 的输入框底色，以后 mac.css 改选择器要一起看。
 
-**验证**：`probes/weather.mjs` 59 条（真 Chromium + 丢弃式桥 + 假上游）：入口 / Esc 逐层 / 11 个模块 + 周条换天 + 10 天列表 / 大地图缩放与图层 / 字号 150% / 窄窗 900 / 城市栏（加、删、拖、`mine` 钉第一条、localStorage）。隔离实例真机冒烟（真上游）：定位失败落选地点、真 geocoding 搜「南京」加卡、按钮温度与面板一致、真区县边界 11 片。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget`、`node web/tests/probes-unit.mjs` 全绿。
+**评审后又补的一轮**（两轴评审打出来的）：卡片与 10 天列表是 `div[role=button]`，补了 Enter / Space 激活；城市卡从 `<button>` 改成 `div[role=button]`，删除键才是真 `<button>`（HTML 不允许 button 里套交互元素），并补了焦点环；定位提示挪到城市卡**上面**、失败后把光标放进搜索框；页脚连续失败追加「（暂时取不到）」；布局宽 < 900 时窗口铺满；没有区县边界的城市大地图也打得开（城市点 + 一句话）；hero 换回家图标；天气状况「实际 / 体感」与平均「气温 / 降水」两处切换真的能切（`data-seg` + 面板按模块记一档）；日出浮层补到五行；`conditionKey` / `backdropOf` 收掉三份重复的 WMO 分档；删掉没人用的 `sliceHours` 与探针里的调试开关。
+
+**验证**：`probes/weather.mjs` 69 条（真 Chromium + 丢弃式桥 + 假上游）：入口 / Esc 逐层 / 11 个模块 + 周条换天 + 10 天列表 / 大地图缩放与图层 / 字号 150% / 窄窗 900 / 城市栏（加、删、拖、`mine` 钉第一条、localStorage）。隔离实例真机冒烟（真上游）：定位失败落选地点、真 geocoding 搜「南京」加卡、按钮温度与面板一致、真区县边界 11 片。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget`、`node web/tests/probes-unit.mjs` 全绿。
