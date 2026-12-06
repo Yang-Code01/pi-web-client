@@ -41,7 +41,7 @@ const js = execFileSync(
   },
 );
 const css = read("styles.css");
-const data = read("data.json");
+const data = JSON.stringify(JSON.parse(read("data.json"))); // 快照压成一行，别让格式化把它撑大
 
 const html = `<!doctype html>
 <html lang="zh-CN">

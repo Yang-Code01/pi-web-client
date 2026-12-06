@@ -286,6 +286,25 @@
         border-color: rgba(255, 255, 255, 0.42);
         background: linear-gradient(160deg, rgba(92, 120, 154, 0.62), rgba(34, 52, 74, 0.7));
       }
+      /* 天气底：靠 data-wx 挑一层很淡的色，模拟 macOS 侧栏那点「照片感」 */
+      .wx-city[data-wx="rain"] {
+        background-image:
+          radial-gradient(90% 70% at 20% 0%, rgba(96, 132, 170, 0.55), transparent 70%),
+          linear-gradient(160deg, rgba(56, 82, 112, 0.75), rgba(24, 38, 56, 0.8));
+      }
+      .wx-city[data-wx="clear"] {
+        background-image:
+          radial-gradient(90% 70% at 20% 0%, rgba(108, 148, 196, 0.5), transparent 70%),
+          linear-gradient(160deg, rgba(52, 96, 148, 0.7), rgba(28, 52, 82, 0.8));
+      }
+      .wx-city[data-wx="snow"] {
+        background-image:
+          radial-gradient(90% 70% at 20% 0%, rgba(150, 172, 196, 0.5), transparent 70%),
+          linear-gradient(160deg, rgba(64, 84, 108, 0.7), rgba(30, 44, 62, 0.8));
+      }
+      .wx-city.on[data-wx] {
+        border-color: rgba(255, 255, 255, 0.46);
+      }
       .wx-city[hidden] {
         display: none;
       }
@@ -419,7 +438,7 @@
         opacity: 0.85;
       }
       .wx-hero-temp {
-        font-size: 64px;
+        font-size: 60px;
         font-weight: 200;
         line-height: 1.02;
         font-variant-numeric: tabular-nums;
@@ -461,7 +480,7 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
-        padding: 8px 10px 9px;
+        padding: 9px 11px 10px;
         border-radius: 18px;
         background: linear-gradient(158deg, rgba(62, 88, 118, 0.46), rgba(26, 40, 58, 0.56));
         border: 0.5px solid rgba(255, 255, 255, 0.1);
@@ -510,7 +529,7 @@
         line-height: 1.35;
       }
       .wx-big-val {
-        font-size: 23px;
+        font-size: 24px;
         font-weight: 300;
         letter-spacing: -0.3px;
         font-variant-numeric: tabular-nums;
@@ -676,8 +695,8 @@
         white-space: nowrap;
       }
       .wx-hr .wx-glyph {
-        width: 26px;
-        height: 26px;
+        width: 28px;
+        height: 28px;
       }
       .wx-hr .p {
         font-size: 10px;
@@ -847,7 +866,7 @@
       }
       .wx-day .bar {
         position: relative;
-        height: 5px;
+        height: 6px;
         border-radius: 2px;
         background: rgba(255, 255, 255, 0.12);
       }
@@ -14891,7 +14910,20 @@
           const t = Math.max(0, f.daily.time.indexOf(c.current.time.slice(0, 10)));
           const tomorrow = Math.min(f.daily.time.length - 1, t + 1);
           const rain2 = f.daily.precipitation_probability_max[tomorrow];
-          return `<button class="wx-city${i === S.cityIdx ? " on" : ""}" data-city="${i}">
+          const code = c.current.weather_code;
+          const wxKind =
+            code >= 95
+              ? "rain"
+              : code >= 51
+                ? "rain"
+                : code >= 71 && code <= 77
+                  ? "snow"
+                  : code <= 1
+                    ? "clear"
+                    : code <= 3
+                      ? "rain"
+                      : "";
+          return `<button class="wx-city${i === S.cityIdx ? " on" : ""}" data-city="${i}" data-wx="${wxKind}">
     <span class="wx-city-top"><b>${esc4(c.name)}</b><i>${Math.round(c.current.temperature_2m)}\xB0</i></span>
     <span class="wx-city-sub">${esc4(c.sub)} \xB7 ${clockText(c.current.time, true)}</span>
     <span class="wx-city-foot">
@@ -15251,7 +15283,7 @@
       zoom: S.zoom,
       layer: S.layer,
       focus: [c.lat, c.lon],
-      span: 1.15 / S.zoom,
+      span: 0.95 / S.zoom,
       labelMin: 58,
     })}<b class="wx-map-city">${esc4(c.name.replace(/区$/, ""))}</b></div>
     <button class="wx-map-close" data-map-close aria-label="\u5173\u95ED\u5730\u56FE">\u2715</button>

@@ -46,7 +46,20 @@ function sidebarCity(c, i) {
   const t = Math.max(0, f.daily.time.indexOf(c.current.time.slice(0, 10)));
   const tomorrow = Math.min(f.daily.time.length - 1, t + 1);
   const rain = f.daily.precipitation_probability_max[tomorrow];
-  return `<button class="wx-city${i === S.cityIdx ? " on" : ""}" data-city="${i}">
+  const code = c.current.weather_code;
+  const wxKind =
+    code >= 95
+      ? "rain"
+      : code >= 51
+        ? "rain"
+        : code >= 71 && code <= 77
+          ? "snow"
+          : code <= 1
+            ? "clear"
+            : code <= 3
+              ? "rain"
+              : "";
+  return `<button class="wx-city${i === S.cityIdx ? " on" : ""}" data-city="${i}" data-wx="${wxKind}">
     <span class="wx-city-top"><b>${esc(c.name)}</b><i>${Math.round(c.current.temperature_2m)}°</i></span>
     <span class="wx-city-sub">${esc(c.sub)} · ${clockText(c.current.time, true)}</span>
     <span class="wx-city-foot">
@@ -435,7 +448,7 @@ function renderMapView() {
       zoom: S.zoom,
       layer: S.layer,
       focus: [c.lat, c.lon],
-      span: 1.15 / S.zoom,
+      span: 0.95 / S.zoom,
       labelMin: 58,
     })}<b class="wx-map-city">${esc(c.name.replace(/区$/, ""))}</b></div>
     <button class="wx-map-close" data-map-close aria-label="关闭地图">✕</button>

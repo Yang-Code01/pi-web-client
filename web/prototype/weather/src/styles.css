@@ -279,6 +279,25 @@ body {
   border-color: rgba(255, 255, 255, 0.42);
   background: linear-gradient(160deg, rgba(92, 120, 154, 0.62), rgba(34, 52, 74, 0.7));
 }
+/* 天气底：靠 data-wx 挑一层很淡的色，模拟 macOS 侧栏那点「照片感」 */
+.wx-city[data-wx="rain"] {
+  background-image:
+    radial-gradient(90% 70% at 20% 0%, rgba(96, 132, 170, 0.55), transparent 70%),
+    linear-gradient(160deg, rgba(56, 82, 112, 0.75), rgba(24, 38, 56, 0.8));
+}
+.wx-city[data-wx="clear"] {
+  background-image:
+    radial-gradient(90% 70% at 20% 0%, rgba(108, 148, 196, 0.5), transparent 70%),
+    linear-gradient(160deg, rgba(52, 96, 148, 0.7), rgba(28, 52, 82, 0.8));
+}
+.wx-city[data-wx="snow"] {
+  background-image:
+    radial-gradient(90% 70% at 20% 0%, rgba(150, 172, 196, 0.5), transparent 70%),
+    linear-gradient(160deg, rgba(64, 84, 108, 0.7), rgba(30, 44, 62, 0.8));
+}
+.wx-city.on[data-wx] {
+  border-color: rgba(255, 255, 255, 0.46);
+}
 .wx-city[hidden] {
   display: none;
 }
@@ -412,7 +431,7 @@ body {
   opacity: 0.85;
 }
 .wx-hero-temp {
-  font-size: 64px;
+  font-size: 60px;
   font-weight: 200;
   line-height: 1.02;
   font-variant-numeric: tabular-nums;
@@ -454,7 +473,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px 9px;
+  padding: 9px 11px 10px;
   border-radius: 18px;
   background: linear-gradient(158deg, rgba(62, 88, 118, 0.46), rgba(26, 40, 58, 0.56));
   border: 0.5px solid rgba(255, 255, 255, 0.1);
@@ -503,7 +522,7 @@ body {
   line-height: 1.35;
 }
 .wx-big-val {
-  font-size: 23px;
+  font-size: 24px;
   font-weight: 300;
   letter-spacing: -0.3px;
   font-variant-numeric: tabular-nums;
@@ -669,8 +688,8 @@ body {
   white-space: nowrap;
 }
 .wx-hr .wx-glyph {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 .wx-hr .p {
   font-size: 10px;
@@ -840,7 +859,7 @@ body {
 }
 .wx-day .bar {
   position: relative;
-  height: 5px;
+  height: 6px;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.12);
 }
