@@ -14,12 +14,12 @@ class ComposeHint {
   /** 平时的占位符（「发给 xxx」）：退出编辑态时按它还原。 */
   private base = "";
 
-  /** 换会话会重建输入框：把新的一套节点交给这里管，占位符按对方昵称重算。 */
-  bind(body: HTMLElement, send: HTMLButtonElement, hint: HTMLElement, nickname: string): void {
+  /** 换会话会重建输入框：把新的一套节点交给这里管，占位符按对方昵称重算（自己是「写给自己」）。 */
+  bind(body: HTMLElement, send: HTMLButtonElement, hint: HTMLElement, nickname: string, self = false): void {
     this.body = body;
     this.send = send;
     this.hint = hint;
-    this.base = tr("发给 {p1}", { p1: nickname });
+    this.base = self ? tr("写给自己") : tr("发给 {p1}", { p1: nickname });
     this.paint(false);
   }
 

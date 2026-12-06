@@ -4199,9 +4199,6 @@
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 27
     },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 22
     },
@@ -4215,13 +4212,13 @@
       "count": 5
     },
     "complexity": {
-      "count": 18
+      "count": 17
     },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 8
+      "count": 7
     },
     "prefer-const": {
       "count": 1

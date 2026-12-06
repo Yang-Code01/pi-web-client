@@ -16,14 +16,21 @@ import { imageViewer, type ViewerItem } from "./viewer.ts";
 import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import { picKind, picRefs } from "./pics.ts";
-import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
+import { splitMixedComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, reportPeerRead, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
 import { paintNav } from "./nav-rail.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
+import {
+  contactMenu as contactMenuAt,
+  threadMenu as threadMenuAt,
+  type ContactMenuHost,
+  type ThreadMenuHost,
+} from "./peer-menus.ts";
 import { mixedTextNode, paintMentions, richBubble, richContent } from "./bubble-text.ts";
+import { renderContactDetail as contactDetailView, type ContactDetailHost } from "./contact-detail.ts";
 import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mention-picker.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
@@ -1193,7 +1200,12 @@ let gamePageInstance: GamePage | null = null;
 function gamePage(): GamePage {
   return (gamePageInstance ??= new GamePage({
     ui: { shell: modalShell, input: inputEl, btn: btnEl, close: closeLayer },
-    contacts: () => gameContacts(S.contacts, S.view?.status?.online),
+    // 邀请名单里没有自己：自聊不是一个可以「发游戏邀请」的对象。
+    contacts: () =>
+      gameContacts(
+        S.contacts.filter((c) => c.nodeId !== myId()),
+        S.view?.status?.online,
+      ),
     groups: () => gameGroups(S.threads),
     nameOf: (id) => nameOf(id),
     toast: (msg) => toast(msg),
@@ -1366,7 +1378,8 @@ function preview(t: Thread): string {
           ? plainText(e.text ?? "")
           : (e.text ?? "");
   // 最后一条是我发的就加「你:」前缀（QQ 的会话行也这样，不然自己的话看着像对方说的）。
-  if (t.lastMine) return tr("你: {p1}", { p1: body });
+  // 「自己」那个会话里每条都是我发的，前缀会变成噪音。
+  if (t.lastMine && t.nodeId !== myId()) return tr("你: {p1}", { p1: body });
   // 群里别人说的：带上是谁（Teams / 微信的群会话行都这样）。
   return t.group ? `${nameOf(e.from.nodeId, e.from.nickname)}: ${body}` : body;
 }
@@ -1378,6 +1391,8 @@ function badgeText(n: number): string {
 /** 把未读打到已读：拿最后一条消息的 `{at, id}` 当水位，同毫秒也不会漏（D299）。 */
 async function markRead(t: Thread): Promise<void> {
   if (!t.last || t.unread === 0) return;
+  // 自己那个会话没有别人的消息：不回已读、不推水位（peer 侧本来也算出 0 个人可回）。
+  if (t.nodeId === myId()) return;
   try {
     await postJson("/api/peer/read", { peer: t.nodeId, at: t.last.at, id: t.last.id }).then(reportPeerRead);
   } catch {
@@ -1394,7 +1409,11 @@ function renderThreadList(): void {
   );
   listEl.append(head);
   const box = h("div", "listbox");
+  // 「自己」常驻最上面、单独一段（peer 的 /threads 里就有它这一行，读来即可）。
   const rows = S.threads.filter((t) => matches(t.nickname, t.hostname));
+  // 它不参与「已固定 / 最近」的分段：永远在列表最上面一个独立分组里（常驻入口）。
+  const selfRows = rows.filter((t) => t.nodeId === myId());
+  const others = rows.filter((t) => t.nodeId !== myId());
   if (!rows.length) {
     box.append(
       emptyState(
@@ -1404,8 +1423,14 @@ function renderThreadList(): void {
       ),
     );
   }
+  if (selfRows.length) {
+    const title = h("div", "group-title", tr("自己"));
+    title.append(h("span", "n", String(selfRows.length)));
+    box.append(title);
+    for (const t of selfRows) box.append(threadRow(t));
+  }
   // 像 Teams：固定的会话单独一段「已固定」（可折叠），其余在「最近」。搜索时不分段。
-  const pinnedRows = S.query ? [] : rows.filter((t) => t.pinned);
+  const pinnedRows = S.query ? [] : others.filter((t) => t.pinned);
   if (pinnedRows.length) {
     const fold = pinFolded();
     const title = h("div", "group-title fold", tr("已固定"));
@@ -1420,7 +1445,7 @@ function renderThreadList(): void {
     if (!fold) for (const t of pinnedRows) box.append(threadRow(t));
     box.append(h("div", "group-title", tr("最近")));
   }
-  for (const t of rows) if (!pinnedRows.includes(t)) box.append(threadRow(t));
+  for (const t of others) if (!pinnedRows.includes(t)) box.append(threadRow(t));
   listEl.append(box);
 }
 
@@ -1435,6 +1460,8 @@ function threadRow(t: Thread): HTMLElement {
   const tbox = h("div", "t");
   const name = h("div", "n");
   name.append(h("span", "nm", t.nickname));
+  // 变体 A：名字后面一个小胶囊，跟「pi」那个 pill 同一套，只是换成强调色。
+  if (t.nodeId === myId()) name.append(h("span", "pill self", tr("自己")));
   if (t.pinned) name.append(ic("pin", "pin"));
   if (t.last?.via === "pi") name.append(h("span", "pill pi", "pi"));
   const sub = h("div", "s");
@@ -1447,7 +1474,8 @@ function threadRow(t: Thread): HTMLElement {
   else {
     if (t.unread > 0 && t.urgent) sub.append(h("span", "at-me", tr("[紧急]")));
     if (t.unread > 0 && (t.mention || mentionsMe(t.last))) sub.append(h("span", "at-me", tr("[有人@我]")));
-    sub.append(h("span", "", preview(t)));
+    // 一条都还没发过的「自己」：预览说清楚这个会话是干什么的。
+    sub.append(h("span", "", t.nodeId === myId() && !t.last ? tr("写点什么，存给自己") : preview(t)));
   }
   if (t.muted) sub.append(ic("bellOff", "mute"));
   tbox.append(name, sub);
@@ -1485,7 +1513,8 @@ interface Group {
 
 function contactGroups(): Group[] {
   // 一个人只出现在一组里：收藏优先，跟“好友·在线”重复会把同一行画两遍。
-  const used = new Set<string>();
+  // 「自己」不进任何一组：它在通讯录最上面单独一段，见 renderContactList()。
+  const used = new Set<string>([myId()]);
   const take = (list: Contact[]): Contact[] => {
     const out: Contact[] = [];
     for (const c of list) {
@@ -1527,7 +1556,11 @@ function renderContactList(): void {
     items: g.items.filter((c) => matches(c.nickname, c.hostname, c.addr)),
   }));
   const total = groups.reduce((n, g) => n + g.items.length, 0);
-  if (!total) {
+  // 「自己」常驻最上面一段：它不是关系记录（不进 peers.json、不进 agent 找人、不进群成员候选），
+  // 那一行由 peer 的 /contacts（self-endpoints.ts）现拼，页面读来即可。
+  const self = selfContact();
+  const selfShown = Boolean(self && matches(self.nickname, self.hostname, self.addr));
+  if (!total && !selfShown) {
     box.append(
       emptyState(
         "contacts",
@@ -1536,44 +1569,56 @@ function renderContactList(): void {
       ),
     );
   }
+  if (selfShown && self) {
+    const title = h("div", "group-title", tr("自己"));
+    title.append(h("span", "n", "1"));
+    box.append(title, contactRow(self));
+  }
   for (const g of groups) {
     if (!g.items.length) continue;
     const title = h("div", "group-title", g.title);
     title.append(h("span", "n", String(g.items.length)));
     box.append(title);
-    for (const c of g.items) {
-      const row = h("div", `row${S.contact === c.nodeId ? " on" : ""}`);
-      row.append(avatar(c.nickname, c.nodeId, c.online, undefined, false));
-      const t = h("div", "t");
-      const name = h("div", "n");
-      name.append(h("span", "nm", c.nickname));
-      if (c.favorite) {
-        const star = ic("star", "ic");
-        star.style.color = "var(--warn)";
-        star.style.width = "11px";
-        star.style.height = "11px";
-        name.append(star);
-      }
-      const sub = h("div", "s");
-      sub.append(h("span", "", c.online ? (c.hostname || c.addr) + " · " + tr("在线") : tr("离线")));
-      t.append(name, sub);
-      const right = h("div", "r");
-      if (c.incoming && !c.friend) right.append(h("span", "pill", tr("待处理")));
-      row.append(t, right);
-      row.addEventListener("click", () => {
-        S.contact = c.nodeId;
-        S.mview = "chat";
-        app.dataset.mview = "chat";
-        renderAll();
-      });
-      row.addEventListener("contextmenu", (ev) => {
-        ev.preventDefault();
-        contactMenu(ev.clientX, ev.clientY, c);
-      });
-      box.append(row);
-    }
+    for (const c of g.items) box.append(contactRow(c));
   }
   listEl.append(box);
+}
+
+/** 通讯录里的一行（自己那行也走它，只是名字后面多一个小胶囊、副标题写「本机」）。 */
+function contactRow(c: Contact): HTMLElement {
+  const self = c.nodeId === myId();
+  const row = h("div", `row${S.contact === c.nodeId ? " on" : ""}`);
+  row.append(avatar(c.nickname, c.nodeId, c.online, undefined, false));
+  const t = h("div", "t");
+  const name = h("div", "n");
+  name.append(h("span", "nm", c.nickname));
+  if (self) name.append(h("span", "pill self", tr("自己")));
+  if (c.favorite) {
+    const star = ic("star", "ic");
+    star.style.color = "var(--warn)";
+    star.style.width = "11px";
+    star.style.height = "11px";
+    name.append(star);
+  }
+  const sub = h("div", "s");
+  sub.append(
+    h("span", "", self ? tr("本机 · 在线") : c.online ? (c.hostname || c.addr) + " · " + tr("在线") : tr("离线")),
+  );
+  t.append(name, sub);
+  const right = h("div", "r");
+  if (c.incoming && !c.friend) right.append(h("span", "pill", tr("待处理")));
+  row.append(t, right);
+  row.addEventListener("click", () => {
+    S.contact = c.nodeId;
+    S.mview = "chat";
+    app.dataset.mview = "chat";
+    renderAll();
+  });
+  row.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    contactMenu(ev.clientX, ev.clientY, c);
+  });
+  return row;
 }
 
 function renderTransferList(): void {
@@ -1689,6 +1734,24 @@ function backBtn(): HTMLButtonElement {
   return b;
 }
 
+/** 聊天区标题下面那行：群里是人数，自己那行是本机，别人在线/离线（输入中优先）。 */
+function threadSubText(t: Thread): string {
+  if (t.group) {
+    if (t.group.left) return tr("你已退出这个群");
+    return tr("{p1} 位成员 · {p2} 人在线", { p1: String(t.group.members.length), p2: String(groupOnline(t)) });
+  }
+  if (t.nodeId === myId()) return tr("本机 · 在线");
+  if (t.typing) return tr("对方正在输入…");
+  if (!t.online) return tr("离线");
+  return (t.status === "away" ? tr("离开") : tr("在线")) + " · " + (t.hostname || "");
+}
+
+/** 通讯录里的「自己」那一行：同样读 `/contacts` 里服务端给的那条（永远在线、永远是好友）。 */
+function selfContact(): Contact | null {
+  const me = myId();
+  return me ? (S.contacts.find((c) => c.nodeId === me) ?? null) : null;
+}
+
 /**
  * 当前的会话对象。有历史就从 /threads 里取；刚加的好友还没历史（peer 的 /threads 只遍历
  * history 目录），就用通讯录 / 在线表拼一个，不然聊天区只剩「选一个会话」，第一条消息没法发。
@@ -1737,16 +1800,7 @@ function renderChat(): void {
   const title = h("div", "t");
   const name = h("div", "n");
   name.append(h("span", "nm", t.nickname));
-  const subText = t.group
-    ? t.group.left
-      ? tr("你已退出这个群")
-      : tr("{p1} 位成员 · {p2} 人在线", { p1: String(t.group.members.length), p2: String(groupOnline(t)) })
-    : t.typing
-      ? tr("对方正在输入…")
-      : t.online
-        ? (t.status === "away" ? tr("离开") : tr("在线")) + " · " + (t.hostname || "")
-        : tr("离线");
-  const sub = h("div", `s${t.typing ? " typing" : ""}`, subText);
+  const sub = h("div", `s${t.typing ? " typing" : ""}`, threadSubText(t));
   title.append(name, sub);
   head.append(title, h("div", "grow"));
   const tools = h("div", "tools");
@@ -1805,7 +1859,7 @@ function renderChat(): void {
   const sending = S.picked ? [] : liveTransfers(t.nodeId);
   for (const live of sending) stream.append(sendingNode(live));
   if (!S.msgs.length && !sending.length) {
-    stream.append(h("div", "empty", tr("还没有消息，说点什么吧")));
+    stream.append(h("div", "empty", t.nodeId === myId() ? tr("写点什么，存给自己") : tr("还没有消息，说点什么吧")));
   }
   if (S.picked) stream.classList.add("picking");
   mainEl.append(stream);
@@ -2221,6 +2275,29 @@ function pickBar(): HTMLElement {
   return bar;
 }
 
+interface ForwardPerson {
+  nodeId: string;
+  nickname: string;
+  online: boolean;
+}
+
+/**
+ * 能转发给谁：有会话的人 + 好友 / 快捷联系人，**不含自己**（D540：自聊是自留地，不是「转发给谁」）。
+ * 单独成函数是因为 `forwardModal` 在行数预算上贴着 80 行。
+ */
+function forwardTargets(): Map<string, ForwardPerson> {
+  const people = new Map<string, ForwardPerson>();
+  for (const th of S.threads) {
+    if (th.nodeId === myId()) continue;
+    people.set(th.nodeId, { nodeId: th.nodeId, nickname: th.nickname, online: th.online });
+  }
+  for (const c of S.contacts) {
+    if (c.nodeId === myId() || people.has(c.nodeId) || (!c.friend && !c.quick)) continue;
+    people.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
+  }
+  return people;
+}
+
 /** 转发：挑一个或几个人，按原来的先后顺序一条条发过去（文件走本机缓存，不再从磁盘选）。 */
 function forwardModal(entries: Entry[]): void {
   const list = entries.filter(canForward).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
@@ -2238,12 +2315,7 @@ function forwardModal(entries: Entry[]): void {
   const filter = inputEl(tr("搜联系人"));
   const ul = h("div", "fwd-list");
   const chosen = new Set<string>();
-  const people = new Map<string, { nodeId: string; nickname: string; online: boolean }>();
-  for (const th of S.threads) people.set(th.nodeId, { nodeId: th.nodeId, nickname: th.nickname, online: th.online });
-  for (const c of S.contacts) {
-    if (!people.has(c.nodeId) && (c.friend || c.quick))
-      people.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
-  }
+  const people = forwardTargets();
   const goBtn = h("button", "btn pri", tr("发送")) as HTMLButtonElement;
   const paint = (): void => {
     const q = filter.value.trim().toLowerCase();
@@ -3866,7 +3938,7 @@ function composeBox(t: Thread): HTMLElement {
   smile.addEventListener("mousedown", (ev) => ev.preventDefault());
   const hint = h("span", "hintline", tr("Enter 发送，Shift+Enter 换行；拖文件或粘贴截图会先放进输入框"));
   const btn = h("button", "send", tr("发送"));
-  composeHint.bind(body, btn, hint, t.nickname);
+  composeHint.bind(body, btn, hint, t.nickname, t.nodeId === myId());
   btn.type = "button";
   btn.addEventListener("click", () => void send());
   const at = t.group
@@ -3926,7 +3998,8 @@ function onComposeChange(peerId: string): void {
   if (textInput) textInput.dataset.empty = empty ? "1" : "0";
   fitPeerComposer();
   // P3：输入中。只在本会话面板里发，不发就不发，对端 3 秒后自然过期。
-  if (Date.now() - typingSentAt > 1500) {
+  // 「自己」那个会话没人收：发出去也只会被 peer 丢掉，干脆不发。
+  if (peerId !== myId() && Date.now() - typingSentAt > 1500) {
     typingSentAt = Date.now();
     void postJson("/api/peer/typing", { peer: peerId }).catch(() => {});
   }
@@ -4262,113 +4335,22 @@ function contactOf(id: string | null): Contact | undefined {
 }
 
 function renderContactDetail(): void {
-  const c = contactOf(S.contact);
-  if (!c) {
-    mainEl.append(emptyState("contacts", tr("选一个联系人"), tr("左边挑一个人，资料和操作都在这儿")));
-    return;
-  }
-  const head = h("div", "head");
-  head.append(backBtn(), h("div", "t", tr("联系人")));
-  mainEl.append(head);
-
-  const detail = h("div", "detail");
-  const hero = h("div", "hero");
-  hero.append(avatar(c.nickname, c.nodeId, c.online));
-  const t = h("div", "t");
-  const name = h("div", "n", c.nickname);
-  if (c.favorite) {
-    const star = ic("star", "ic");
-    star.style.color = "var(--warn)";
-    star.style.width = "13px";
-    star.style.height = "13px";
-    name.append(star);
-  }
-  const sub = h("div", "sub", c.online ? tr("在线") + " · " + (c.hostname || c.addr) : tr("离线"));
-  t.append(name, sub);
-  hero.append(t);
-  detail.append(hero);
-
-  const acts = h("div", "acts");
-  const talk = h("button", "btn pri", tr("发消息"));
-  talk.type = "button";
-  talk.addEventListener("click", () => openThread(c.nodeId));
-  acts.append(talk);
-
-  // D300：传文件不再要好友，只要对方在线（文件走的是对方在线时的 HTTP 直连）。
-  const file = h("button", "btn", tr("传文件"));
-  file.type = "button";
-  file.disabled = !c.online;
-  if (!c.online) file.title = tr("对方已离线，等他上线再试");
-  file.addEventListener("click", () => void openPicker(c.nodeId, true));
-  acts.append(file);
-  if (c.incoming && !c.friend) {
-    const ok = h("button", "btn pri", tr("接受"));
-    ok.type = "button";
-    ok.addEventListener("click", () => void friendAction(c.nodeId, "accept", true));
-    const no = h("button", "btn", tr("忽略"));
-    no.type = "button";
-    no.addEventListener("click", () => void friendAction(c.nodeId, "remove"));
-    acts.append(ok, no);
-  } else if (!c.friend) {
-    // 两颗按钮并存：快捷添加（文字即时）、两步加好友（可传文件）。已 quick 时快捷按钮变成不可点的状态标签，
-    // 但「加为好友」要留着，让用户还能升级成真正的好友。
-    const qadd = h("button", "btn pri", c.quick ? tr("已是快捷联系人") : tr("快捷添加（可聊天）"));
-    qadd.type = "button";
-    qadd.disabled = Boolean(c.quick) || !c.online;
-    if (!c.online) qadd.title = tr("对方已离线，等他上线再试");
-    if (!c.quick) qadd.addEventListener("click", () => void friendAction(c.nodeId, "quick", true));
-    acts.append(qadd);
-    const add = h("button", "btn", c.outgoing ? tr("再发一次申请") : tr("加为好友"));
-    add.type = "button";
-    add.disabled = !c.online;
-    if (!c.online) add.title = tr("对方离线，等上线再申请");
-    add.addEventListener("click", () => void friendAction(c.nodeId, "request", true));
-    acts.append(add);
-    // 只给「附近的人」里由在线表合并出来的无关系行：移除后写忽略名单，下一轮轮询不再补回来。
-    if (!c.quick && !c.outgoing && c.online) {
-      const hide = h("button", "btn", tr("从附近移除"));
-      hide.type = "button";
-      hide.addEventListener("click", () => void friendAction(c.nodeId, "remove"));
-      acts.append(hide);
-    }
-  }
-  const rename = h("button", "btn", tr("改备注名"));
-  rename.type = "button";
-  rename.addEventListener("click", () => renameModal(c.nodeId, c.nickname));
-  acts.append(rename);
-  const fav = h("button", "btn", c.favorite ? tr("取消收藏") : tr("收藏"));
-  fav.type = "button";
-  fav.addEventListener("click", () => void friendAction(c.nodeId, "favorite", !c.favorite));
-  acts.append(fav);
-  if (c.friend) {
-    const kick = h("button", "btn dng", tr("删除好友"));
-    kick.type = "button";
-    kick.addEventListener("click", () => void friendAction(c.nodeId, "remove"));
-    acts.append(kick);
-  }
-  detail.append(acts);
-
-  const card = h("div", "card");
-  card.append(h("h3", "", tr("资料")));
-  const kv = h("div", "kv");
-  let relation = tr("还没加好友");
-  if (c.friend) relation = tr("好友");
-  else if (c.outgoing) relation = tr("已发申请");
-  else if (c.incoming) relation = tr("对方申请中");
-  else if (c.quick) relation = tr("快捷联系人");
-  const rows: [string, string][] = [
-    [tr("nodeId"), c.nodeId],
-    [tr("地址"), `${c.addr || "?"}:${c.livePort || c.port}`],
-    [tr("主机名"), c.hostname || "?"],
-    [tr("状态"), c.online ? tr("在线") : tr("离线")],
-    [tr("关系"), relation],
-  ];
-  for (const [k, v] of rows) kv.append(h("span", "k", k), h("span", "v", v));
-  card.append(kv, h("div", "note", tr("在线的人会自动出现在「附近的人」里；快捷添加只放行文字，文件只能发给好友。")));
-  if (!c.online && !c.friend) card.append(h("div", "note", tr("对方已离线，等他上线再试")));
-  detail.append(card);
-  mainEl.append(detail);
+  contactDetailView(contactDetailHost, S.contact);
 }
+
+/** 详情页要用的页面能力（D498：整页搬进 contact-detail.ts，这里只留转调）。 */
+const contactDetailHost: ContactDetailHost = {
+  container: mainEl,
+  contactOf: (id) => contactOf(id) ?? null,
+  isSelf: (id) => id === myId(),
+  back: () => backBtn(),
+  emptyState,
+  avatar: (name, key, online) => avatar(name, key, online),
+  openThread: (id) => void openThread(id),
+  openPicker: (id, file) => void openPicker(id, file),
+  friendAction: (id, action, on) => void friendAction(id, action as "request", on),
+  renameModal,
+};
 
 async function friendAction(
   peer: string,
@@ -5272,78 +5254,45 @@ async function patchThread(peer: string, patch: { pinned?: boolean; muted?: bool
   }
 }
 
+/** 菜单内容在 `peer-menus.ts`（D498：这块跟消息收发无关，搬出去给巨石让位）。 */
+const menuHost: ThreadMenuHost = {
+  isSelf: (nodeId) => nodeId === myId(),
+  openMenu: (x, y, items) => openMenu(x, y, items),
+  openThread: (nodeId) => openThread(nodeId),
+  pickFile: (nodeId) => void openPicker(nodeId, true),
+  copyNodeId: (nodeId) => void copyText(nodeId, toast),
+  readonlyGroup: (t) => readonlyGroup(t as Thread),
+  patch: (peer, patch) => void patchThread(peer, patch),
+  markUnread: (t) => void markUnread(t as Thread),
+  markRead: (t) =>
+    void markRead(t as Thread)
+      .then(() => loadThreads())
+      .then(() => {
+        if (S.page === "msg") renderList();
+      }),
+  members: (t) => membersModal(t as Thread),
+  renameGroup: (t) => groupNameModal(t as Thread),
+  leaveGroup: (t) => void leaveGroup(t as Thread),
+  rename: (t) => renameModal(t.nodeId, t.nickname),
+  newGroup: (preset) => groupModal({ preset }),
+};
+
+const contactMenuHost: ContactMenuHost = {
+  isSelf: (nodeId) => nodeId === myId(),
+  openMenu: (x, y, items) => openMenu(x, y, items),
+  openThread: (nodeId) => openThread(nodeId),
+  pickFile: (nodeId) => void openPicker(nodeId, true),
+  copyNodeId: (nodeId) => void copyText(nodeId, toast),
+  friendAction: (nodeId, action, on) => void friendAction(nodeId, action, on),
+  rename: (nodeId, nickname) => renameModal(nodeId, nickname),
+};
+
 function threadMenu(x: number, y: number, t: Thread): void {
-  // 只读更新组：成员不能发文件，菜单也别给「传文件」——否则挑完文件才被协议侧拒（评审 #8）。
-  const readonly = readonlyGroup(t);
-  openMenu(x, y, [
-    { label: tr("打开对话"), icon: "msg", run: () => openThread(t.nodeId) },
-    // D300：传文件只要求对方在线，不再要求是好友。
-    ...(t.online && !readonly
-      ? [{ label: tr("传文件"), icon: "attach", run: () => void openPicker(t.nodeId, true) }]
-      : []),
-    {
-      label: t.pinned ? tr("取消固定") : tr("固定"),
-      icon: "pin",
-      run: () => void patchThread(t.nodeId, { pinned: !t.pinned }),
-    },
-    {
-      label: t.muted ? tr("取消免打扰") : tr("消息免打扰"),
-      icon: "bellOff",
-      run: () => void patchThread(t.nodeId, { muted: !t.muted }),
-    },
-    ...(t.unread ? [] : [{ label: tr("标为未读"), icon: "msg", run: () => void markUnread(t) }]),
-    {
-      label: tr("标记为已读"),
-      icon: "check",
-      run: () =>
-        void markRead(t)
-          .then(() => loadThreads())
-          .then(() => {
-            if (S.page === "msg") renderList();
-          }),
-    },
-    ...(t.group
-      ? [
-          { label: tr("群成员"), icon: "group", run: () => membersModal(t) },
-          ...(t.group.left ? [] : [{ label: tr("改群名"), icon: "me", run: () => groupNameModal(t) }]),
-          ...(t.group.left
-            ? []
-            : [{ label: tr("退出群聊"), icon: "trash", danger: true, run: () => void leaveGroup(t) }]),
-        ]
-      : [
-          { label: tr("改备注名"), icon: "me", run: () => renameModal(t.nodeId, t.nickname) },
-          { label: tr("拉人建群"), icon: "group", run: () => groupModal({ preset: [t.nodeId] }) },
-        ]),
-    {
-      label: tr("复制 nodeId"),
-      icon: "copy",
-      run: () => void copyText(t.nodeId, toast),
-    },
-  ]);
+  threadMenuAt(x, y, t, menuHost);
 }
 
 function contactMenu(x: number, y: number, c: Contact): void {
-  openMenu(x, y, [
-    { label: tr("发消息"), icon: "msg", run: () => openThread(c.nodeId) },
-    ...(!c.friend && !c.incoming && !c.quick && c.online
-      ? [{ label: tr("快捷添加（可聊天）"), icon: "userPlus", run: () => void friendAction(c.nodeId, "quick", true) }]
-      : []),
-    // D300：传文件只要求在线。
-    ...(c.online ? [{ label: tr("传文件"), icon: "attach", run: () => void openPicker(c.nodeId, true) }] : []),
-    { label: tr("改备注名"), icon: "me", run: () => renameModal(c.nodeId, c.nickname) },
-    {
-      label: c.favorite ? tr("取消收藏") : tr("收藏"),
-      icon: "star",
-      run: () => void friendAction(c.nodeId, "favorite", !c.favorite),
-    },
-    ...(!c.friend && !c.quick && !c.incoming && !c.outgoing && c.online
-      ? [{ label: tr("从附近移除"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
-      : []),
-    { label: tr("复制 nodeId"), icon: "copy", run: () => void copyText(c.nodeId, toast) },
-    ...(c.friend
-      ? [{ label: tr("删除好友"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
-      : []),
-  ]);
+  contactMenuAt(x, y, c, contactMenuHost);
 }
 
 function addModal(): void {

@@ -10781,3 +10781,23 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：① `core.hooksPath` 变成绝对路径，主检出被删/改名后失效 —— 重新 `npm install` 或再跑一次脚本即可（脚本对「已指向别处的绝对路径」不覆盖，会报错让人确认）。② ruleset 必过检查会让**所有** PR 等 CI 绿，包括文档 PR；真急可以临时在 ruleset 里关掉（关之前先想清楚为什么要关）。③ `tools/merge-pr.mjs` 只核对检查、不核对冲突与 review（冲突时 API 自己会拒；review 由 ruleset 管）。④ 顺带把 `docs/DECISIONS.md` 末尾一行残留的 `>>>>>> origin/main`（`6ec1ca1e` 带进 main 的冲突标记）删掉。
 
 **验证**：`node tools/hooks-path.mjs --check` 在主检出与任一 worktree 都退出 0；在临时 worktree 里造一行 `no-useless-assignment` 提交，被 pre-commit 的 eslint 拦下（钩子真跑起来了）；`node tools/merge-pr.mjs --dry-run <红 PR>` 退出 1 并列出红项、`--dry-run <绿 PR>` 退出 0；ruleset 回读 `.rules[].type` 里有 `required_status_checks` 且上下文是 `checks`；`npm run lint` / `format:check` / `size-budget` / `typecheck` 全绿。
+
+## D540 内网通多一个「自己」：会话 id 就是本机 nodeId，消息不过网、文件复制一份进 `out/`（用户 2026-12-05「内网通追加一个自己用户，能给自己发信息」）
+
+**问题。** 想要一个「文件传输助手」式的自留地：随手存一段文字、丢一个文件、攒一个记录包，回头在同一个列表里翻。过去只能发给同事再让人家删掉，或者自己建个群拉一个假人。直接把 `to` 写成自己的 `nodeId` 是**走不通**的：`peer/src/discovery.ts` 的包处理明确丢掉本机自己的包（自己不在在线表里），所以 `Messages.targets()` 拿不到目标 → 抛「这个人已经不在线了」；就算硬发到自己的 UDP 端口，收件侧 `verifySource` 也会回 409「还没学到你」，`outbox` 只好一直重投。
+
+**决定。**
+
+- **会话 id = 本机 `nodeId`**，历史写 `history/<我的 nodeId>.jsonl`。判据只有一个：`isSelfThread(nodeId, threadId)`（`peer/src/self-files.ts`，非群且 id 相等）。它**必须只在本机成立**，因为这条会话不许有第二条网络路径。
+- **发给自己不过网**：`Messages.targets()` 对自聊直接返回空数组（在 `discovery.byId` 之前判），`enqueue()` 见目标为空就**不写 outbox**（所以没接上 outbox 也不抛）。文字 / 引用 / 撤回 / 编辑 / 回应 / 置顶本来就是 `targets(id, false)`，目标为空即「本机落库、没有网络副本」；`sendNote()` 改成只有 `targets.length` 时才要求 outbox。
+- **`sendRead` / `sendTyping` 不改**：前者只对别人的消息回执（自聊的 authors 为空，返回 0），后者对方不在线表里就直接 return。没有回执、没有「对方正在输入」，也就没有状态要画（`sendStateMeta` 对 `undefined` 返回空）。
+- **文件复制一份进 `statePath("out")`**：附件本来就存在 `out/<id><ext>`，自聊不发网络，所以 `sendSelfFile()` / `sendSelfMixed()` 直接复制进去再记一条 `kind:"file"`（或 mixed 的一条附件）卡片。**原文件删掉之后历史里那张卡还能点开** —— 这正是它区别于「引用原路径」的地方（用户选的就是这个）。
+- **服务端现拼两行**：`/contacts` 把 `selfRow()` 放第一位（friend / online 恒为 true，`addr` 写 `127.0.0.1`，昵称空就退回主机名）；`/threads` 在 `history.threads()` 之后，若没有自己这一行就 `unshift(selfThreadRow())`（`last: null, count: 0, unread: 0`，`pinned/muted/draft` 照读会话元数据）。**不落进 `peers.json`**：它不是一个关系，不该出现在「加过的人」里。
+- **界面**：会话列表与通讯录都把「自己」放**最上面一段**（固定组，不参与「已固定」折叠、不进搜索分段），名字后一颗 `.pill.self` 胶囊写「自己」；空会话副标题与空态都用「写点什么，存给自己」，聊天区标题下写「本机 · 在线」，输入框占位「写给自己」。右键菜单只留三项（打开对话 / 传文件 / 复制 nodeId；通讯录那边是发消息 / 传文件 / 复制 nodeId），**不给**「删除好友 / 忽略 / 收藏 / 改备注」—— 那些对着自己没意义。
+- **不暴露给 agent**：`/tools/find` 仍跳过自己，`peer_find` / `peer_send` / `peer_history` 看不到也不需要这条会话。群成员候选、转发目标里也不出现自己（`renderContactList` 的 `used` 集合先塞进 `myId()`）。
+
+**为什么。** ①**不过网**是修掉「离线提示 + 无限重投」的唯一正解：自己永远不在在线表里，这条会话也永远不需要可达性；②**会话 id 用 nodeId** 让「发给别人」与「发给自己」共享同一套历史、撤回、草稿、置顶、文件下载与前端渲染，不用新造一种对象；③**复制文件**是因为自留地的语义是「我随手丢在这儿」，原文件被移动或清掉还打不开就失去意义；④**菜单裁剪**和**不给 agent** 是为了不制造假的社交关系：对着自己「忽略一个好友」只会让人怀疑是不是点错了。
+
+**代价 / 可改。** ①文件占两份空间，附件大的话不划算 —— 要省可以加一个「引用原路径」开关（改成 `stored[id].path = localPath`），但那样原文件一动历史就断；②`/threads` 的合成行只在没有历史时插入，历史文件被手工删掉之后这一行又会重新出现（这是想要的）；③`peer_history` 读不到自聊（桥的 `/tools/*` 只认别人的 id），要 agent 能读得另外开一条本机专用的工具；④自己那行没有未读与桌面通知（`thread-tail.ts` 与 `bridge/src/peer.ts` 本来就跳过自己发的），意味着「给自己发一条当提醒」不会弹任何东西。
+
+**验证。** `node probes/self-chat.mjs`（起一个真 peer，隔离 `PI_PEER_STATE`）8 条断言：`/contacts` 第一条是自己且只出现一次、`/threads` 空历史时合成一行、`POST /send` 自聊后历史与会话行都对且未读 0、`/files/send` 自聊文件进了 `out/` 且删掉原文件后 `/files?id=` 仍可下载、`/send/mixed` 附件同样复制、`/note` 落在历史里、`/tools/find` 不含自己、重启同一份 state 后条数不变；`web` 的 UI 用隔离环境实点（会话列表 / 联系人 / 详情 / 两个右键菜单 / 发一条文字）。

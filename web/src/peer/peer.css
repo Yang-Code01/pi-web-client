@@ -382,6 +382,11 @@ body.embedded .brand .nm {
   color: var(--accent);
   background: var(--accent-bg);
 }
+/* 「自己」（D540）：通讯录与会话列表里那一行的小胶囊，形状跟 `pi` 同一个，只是换成强调色。 */
+.pill.self {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
 .pill.failed {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
