@@ -77,7 +77,7 @@ export function iaqi(key: Exclude<keyof Band, "i">, conc: number | undefined): n
 
 /**
  * 中国 AQI：六项里最大的 IAQI（截图图例就是 `AQI (CN)`）。
- * 单位：pm2_5 / pm10 / so2 / no2 / o3 是 µg/m³；co 也是 µg/m³，表里用 mg/m³，进来先除 1000。
+ * 单位：pm2_5 / pm10 / so2 / no2 / o3 是 微克每立方米；co 也是 微克每立方米，表里用 mg/m³，进来先除 1000。
  */
 export function cnAqi(air: AirPoint | null | undefined): number | null {
   if (!air) return null;
@@ -198,7 +198,7 @@ export function dateLine(iso: string): string {
     y: t.getFullYear(),
     m: t.getMonth() + 1,
     d: t.getDate(),
-    week: tr(`星期${"日一二三四五六"[t.getDay()]}`),
+    week: tr(WEEK[t.getDay()]),
   });
 }
 

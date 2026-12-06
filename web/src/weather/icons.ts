@@ -168,7 +168,7 @@ const CONDITION_TEXT: Readonly<Record<string, string>> = {
 
 /** 天气文字（要过 `tr()`，调用方自己包）。 */
 export function conditionKey(code: number, isDay = 1): string {
-  return CONDITION_TEXT[glyphName(code, isDay)] ?? "多云";
+  return CONDITION_TEXT[glyphName(code, isDay)] ?? conditionKey(3, isDay);
 }
 
 /* ---------------------------------------------------------------- 卡片头小图标 */

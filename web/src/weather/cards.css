@@ -486,3 +486,8 @@
   color: rgba(255, 255, 255, 0.45);
   line-height: 1.6;
 }
+
+/* 紫外线那条色阶（原来是内联渐变，挪进皮肤表才守得住「色值只在豁免表里」） */
+.wx .wx-ramp {
+  background: linear-gradient(90deg, #3ddc63 0%, #9ede3f 25%, #ffd036 50%, #ff8a3d 70%, #ff3b30 88%, #c42bd1 100%);
+}

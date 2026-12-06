@@ -83,18 +83,38 @@
 .wx-window {
   position: relative;
   z-index: 1;
-  width: min(1240px, 100%);
-  height: min(840px, 100%);
+  width: min(1240px, 96vw);
+  height: min(840px, 92vh);
   border-radius: 14px;
   overflow: hidden;
   background: rgba(14, 22, 33, 0.72);
   box-shadow:
-    var(--wx-window-shadow, 0 40px 90px rgba(0, 0, 0, 0.55)),
+    0 40px 90px rgba(0, 0, 0, 0.55),
     0 0 0 0.5px rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(30px) saturate(140%);
   display: flex;
   flex-direction: column;
   container-type: inline-size;
+}
+
+/* mac.css 会给 `[data-mac-surface="window"] > :first-child` 上主题玻璃：天气面板要自己的深色天空，
+   在同一条选择器上覆盖（同优先级、后到者赢），不去改全局那套。 */
+html[data-ui="mac"] [data-mac-surface="window"] > .wx-window {
+  background: rgba(14, 22, 33, 0.72);
+  border: 0;
+  border-radius: 14px;
+  box-shadow:
+    0 40px 90px rgba(0, 0, 0, 0.55),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(30px) saturate(140%);
+}
+
+/* 绿点 = 最大化 / 还原：铺满可用区域（`#app` 有 zoom，尺寸走 --vw1/--vh1，不写裸 vw/vh） */
+.wx-window.wx-maxed {
+  width: calc(var(--vw1) * 94);
+  height: calc(var(--vh1) * 92);
+  max-width: none;
+  max-height: none;
 }
 
 .wx-titlebar {

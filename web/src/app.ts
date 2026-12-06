@@ -225,6 +225,8 @@ import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
 import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from "./ext-manager.ts";
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
 import { AskDock, type AskDockHost } from "./ask-dock.ts";
+import { weatherDockButton } from "./weather/dock.ts";
+import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
 import { type Viewer, type ViewerPane } from "./viewer-state.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
@@ -13306,12 +13308,8 @@ export class App {
     return this.queueTab === "exec" || this.queueTab === "browser" || this.queueTab === "workflow";
   }
 
-  /**
-   * 重入闸：`drawQueue()` 会在渲染途中同步回调（`ghSetup.ensure()` → `onChange` →
-   * `onGhSetupChanged()` → 再进这里，D428 那套「状态一问就重画」），那时 `host.replaceChildren()`
-   * 已经清空、内层那次已经把面板画好，外层回来再 append 一次就会画出两份面板。
-   * 所以画的过程中只记「还要再画一次」，画完补跑一轮。
-   */
+  /** 重入闸：`drawQueue()` 会在渲染途中同步回调（D428 那套「状态一问就重画」）；
+   *  已经画过就只记「还要再画一次」，画完补跑一轮，免得画出两份面板。 */
   private renderQueue(): void {
     if (this.queueDrawing) {
       this.queueDirty = true;
@@ -13424,6 +13422,7 @@ export class App {
     const pending = this.approvals;
     if (!pending.length && !this.asks.length) {
       host.append(el("div", "empty", tr("没有等你的事。")));
+      host.append(weatherDockButton(() => openWeather(this.sheetHost())));
     } else {
       if (this.asks.length) {
         host.append(el("h2", "", tr("等你回答")));
