@@ -26,12 +26,15 @@ const SHARED_BRIDGE = ["./src/frames.ts", "./src/review-verdicts.ts", "./src/rev
 // - timing.ts：十五秒的思考时间，页面画倒计时环，抄一个数字会静默错开；
 // - cards.ts：牌的 id ↔ 点数编码（`rankOf`）。页面排手牌、画记牌器都要它，
 //   抄一份 `3 + Math.floor(card / 4)` 在这里是「同一个编码两份」（2026-12-03 排序改动时合并掉的）。
+// 中八球桌的几何与物理（#940）：页面画球、判「点没点到台面」要的位置单位，
+// 和 peer 跑出来的球位必须是同一套，抄一份 `2540/1270` 就会两边错开。
 const SHARED_PEER = [
   "./src/sandbox.ts",
   "./src/game/rules.ts",
   "./src/game/ai.ts",
   "./src/game/timing.ts",
   "./src/game/cards.ts",
+  "./src/game/billiards/table.ts",
 ];
 
 export default tseslint.config(

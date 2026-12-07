@@ -1338,9 +1338,9 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    // 斗地主（D488）：转发细节在 peer-game.ts（错误状态原样带回去，邀请卡靠它判满座 / 已散）。
+    // 斗地主（D488）与中八（#940）：转发细节在 peer-game.ts / peer-billiards.ts，错误状态原样带回去。
     if (
-      url.pathname.startsWith("/api/peer/game/") &&
+      (url.pathname.startsWith("/api/peer/game/") || url.pathname.startsWith("/api/peer/billiards/")) &&
       (await handlePeerGameRoute({ url, req, res, peer, readBody, json }))
     )
       return;

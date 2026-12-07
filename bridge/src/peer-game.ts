@@ -1,9 +1,10 @@
 import type http from "node:http";
 import { BodyTooLargeError } from "./http-io.ts";
+import { handlePeerBilliardsRoute } from "./peer-billiards.ts";
 import type { PeerHost } from "./peer.ts";
 
 /**
- * `/api/peer/game/*` 的转发（D488）：页面只跟本机桥说话，桥再转给本机 peer 进程，
+ * `/api/peer/game/*` 与 `/api/peer/billiards/*` 的转发（D488 / #940）：页面只跟本机桥说话，桥再转给本机 peer 进程，
  * 请求本身一次都不离开这台机器。从 `bridge/src/index.ts` 搬出来的 —— 那是
  * `size-budget.json` 里只许变小的巨石文件（D498），游戏这一坨直接写进去就超预算。
  *
@@ -86,6 +87,7 @@ function respondError(ctx: PeerGameCtx, err: unknown): void {
 
 /** 认领了就返回 true（响应已经写过），不认识的路径返回 false 交回 index.ts。 */
 export async function handlePeerGameRoute(ctx: PeerGameCtx): Promise<boolean> {
+  if (ctx.url.pathname.startsWith("/api/peer/billiards/")) return handlePeerBilliardsRoute(ctx);
   // `Object.hasOwn`：`ROUTES[path]` 会沿原型链认出 /toString、/constructor 这类路径。
   const path = ctx.url.pathname;
   if (!Object.hasOwn(ROUTES, path)) return false;

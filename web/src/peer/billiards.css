@@ -1,0 +1,196 @@
+/* 中八练习台（#940）：第 5 页里的「中八」标签与练习桌。
+   台面本身在 canvas 里画（`billiards-canvas.ts`），这里只管外壳、标签与控件条；
+   尺寸用 flex / %，`#app` 上有 zoom，裸 vh/vw 会被缩放两次。 */
+
+.gp-shell {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.gp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 14px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.gp-tab {
+  appearance: none;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--mac-ease);
+}
+.gp-tab:hover {
+  color: var(--text);
+}
+.gp-tab.on {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+}
+.gp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.bl-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+
+/* ---------------------------------------------------------------- 大厅 */
+
+.bl-hall {
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 28px 24px;
+}
+.bl-hall-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.bl-hall-text {
+  margin: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- 练习桌 */
+
+.bl-board {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  box-sizing: border-box;
+}
+.bl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bl-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.bl-meta,
+.bl-seats,
+.bl-clock {
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 400;
+}
+.bl-clock {
+  font-variant-numeric: tabular-nums;
+}
+.bl-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bl-tools .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.bl-stage {
+  flex: 1;
+  min-height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sunken);
+}
+.bl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.bl-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.bl-spin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bl-spin-canvas {
+  display: block;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: none;
+}
+.bl-label {
+  color: var(--dim);
+  font-size: 12px;
+}
+.bl-elev {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bl-range {
+  width: 110px;
+  accent-color: var(--accent);
+}
+.bl-power {
+  flex: 1;
+  min-width: 120px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.bl-result {
+  min-height: 0;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+@container (max-width: 420px) {
+  .bl-board {
+    padding: 8px;
+  }
+  .bl-controls {
+    gap: 8px;
+  }
+  .bl-power {
+    min-width: 100%;
+  }
+}
