@@ -23,7 +23,11 @@ export interface MapFrom {
 }
 
 export interface MapOpts {
-  onJump: (key: string, kind: JumpKind, from: MapFrom) => void;
+  /**
+   * 一块 / 一行被点了：`key` 是页的问答 id，链则是链自己的 id（`kind === "chain"`）；
+   * `at` 是链里要落到的那条问答（块头、页都没有）。
+   */
+  onJump: (key: string, kind: JumpKind, from: MapFrom, at?: string) => void;
 }
 
 /** 一块的宽与两列之间的空（线就画在这段空里）。 */
@@ -157,8 +161,10 @@ export class LearningMap {
     const head = el("button", "tp-map-head");
     head.type = "button";
     head.append(el("span", "tp-map-title", headOf(block, title)));
-    // 头上那颗也点得动：一块的第一行就是它的入口（底稿那一块没有行，只能点它）。
-    head.onclick = () => this.jump(block.rows[0]?.key ?? block.key, block.kind);
+    // 头上那颗也点得动：主干那块的入口是它的第一行，链那块的入口是这条链自己 —— 链里的问答 id
+    // 不是链 id，以前把它当链 id 跳，落到一整页「这条追问链不在了」（块内那几行也一样）。
+    head.onclick = () =>
+      block.kind === "chain" ? this.jump(block.key, "chain") : this.jump(block.rows[0]?.key ?? block.key, block.kind);
     box.append(head);
     if (!block.rows.length) {
       box.append(el("p", "tp-map-empty", block.kind === "opening" ? tr("这一段就是底稿") : tr("这一条还没有问答")));
@@ -170,16 +176,18 @@ export class LearningMap {
       hit.type = "button";
       hit.dataset.key = row.key;
       hit.append(el("span", "tp-map-q", row.q || tr("（没有写问题）")));
-      hit.onclick = () => this.jump(row.key, block.kind);
+      // 链里的行：打开那条链，并落在这条问答上（链里的问答不在正文里，只有右栏 / 链页看得见）。
+      hit.onclick = () =>
+        block.kind === "chain" ? this.jump(block.key, "chain", row.key) : this.jump(row.key, block.kind);
       rows.append(hit);
     }
     box.append(rows);
     return box;
   }
 
-  private jump(key: string, kind: JumpKind): void {
+  private jump(key: string, kind: JumpKind, at?: string): void {
     this.close();
-    this.opts.onJump(key, kind, this.from);
+    this.opts.onJump(key, kind, this.from, at);
   }
 }
 
