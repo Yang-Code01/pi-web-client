@@ -60,7 +60,11 @@ test("加入：房主坐 0 号位、客人坐 1 号位，每座拿到自己的 k
     ],
   );
   assert.equal(snap.rev, 3, "两座各让 rev 加一");
-  assert.equal(snap.phase, "aiming", "坐满两座就能开打");
+  assert.equal(snap.phase, "ready", "坐满两座之后要双方各点一次准备才开打（#951）");
+  assert.deepEqual(
+    snap.seats.map((s) => s.ready),
+    [false, false],
+  );
   // 每座一个口令：不是桌令牌、也不互相通用。
   assert.match(hostKey, /^[0-9a-f]{16}$/);
   assert.match(guestKey, /^[0-9a-f]{16}$/);
@@ -94,10 +98,12 @@ test("加入：第三个人坐不上来", () => {
   );
 });
 
-/** 坐满两座：返回牌桌与两座各自的 key。 */
+/** 坐满两座并双方都点了准备（#951）：返回牌桌与两座各自的 key。 */
 function seated(rackSeed = 7) {
   const table = openTable(rackSeed);
   const keys = [table.join(ME.node, ME.name, 1_000), table.join(B.node, B.name, 1_000)] as const;
+  table.act(ME.node, { kind: "ready" }, { key: keys[0] }, 1_000);
+  table.act(B.node, { kind: "ready" }, { key: keys[1] }, 1_000);
   return { table, keys };
 }
 
@@ -424,8 +430,10 @@ test("单人桌（本机练习）：只坐了房主也能出杆，回合不换�
   assert.equal(after.turn, 0, "只有一座时不换手：换到空座上就谁也打不了了");
 
   // 第二座坐上来之后才按两人规则换手；先手仍是房主（开球）。
-  table.join(B.node, B.name, 2_000);
-  const snap = table.snapshot(2_000);
+  const guestKey = table.join(B.node, B.name, 2_000);
+  assert.equal(table.snapshot(2_000).phase, "ready", "客人后到：双方都要重新点一次准备（#951）");
+  table.act(ME.node, { kind: "ready" }, { key }, 2_000);
+  const snap = table.act(B.node, { kind: "ready" }, { key: guestKey }, 2_000);
   assert.equal(snap.phase, "aiming");
   assert.equal(snap.turn, 0, "两人到齐后先手不变：房主开球");
   const next = table.act(ME.node, shoot, { rev: snap.rev, key }, 2_000);

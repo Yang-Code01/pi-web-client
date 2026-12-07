@@ -25,7 +25,7 @@ import {
   snapshot,
   type Group,
 } from "./groups.ts";
-import { incomingExtras, outgoingExtras, type MessageExtras } from "./message-extras.ts";
+import { incomingExtras, outgoingExtras, type MessageExtras, type MessageExtraInput } from "./message-extras.ts";
 import { normalizeNote } from "./note.ts";
 import type { MessagesCtx } from "./messages-ctx.ts";
 import { isSelfThread } from "./self-files.ts";
@@ -233,7 +233,7 @@ export class Messages {
     text: string,
     via?: "pi",
     replyTo?: Entry["replyTo"],
-    opts: { priority?: unknown; topic?: unknown; announce?: unknown; game?: unknown; gameResult?: unknown } = {},
+    opts: MessageExtraInput & { priority?: unknown; topic?: unknown } = {},
   ): { ok: true; id: string; at: number; seq: number } {
     const trimmed = text.replace(/\s+$/, "");
     if (!trimmed.trim()) throw new Error("空消息");

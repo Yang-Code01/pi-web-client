@@ -58,6 +58,9 @@ function setup(sc: Scenario, aim: { dirX: number; dirY: number; power?: number; 
     turn: sc.turn,
   });
   const keys = [table.join(ME.node, ME.name, T0), table.join(B.node, B.name, T0)] as const;
+  // #951：联机要双方各点一次「准备」才开打；这些场景只看规则判定，直接把准备点满。
+  table.act(ME.node, { kind: "ready" }, { key: keys[0] }, T0);
+  table.act(B.node, { kind: "ready" }, { key: keys[1] }, T0);
   const shoot = {
     kind: "shoot" as const,
     dirX: aim.dirX,

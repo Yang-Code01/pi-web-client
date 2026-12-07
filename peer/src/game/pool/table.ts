@@ -164,7 +164,12 @@ export class PoolTable {
     this.turn = opts.turn ?? 0;
   }
 
-  snapshot(now = 0): PoolSnapshot {
+  /**
+   * 快照。`since` = 这个人已经看过第几杆：不低于最近一杆的序号就不带 `shot`，
+   * 免得同一次滚动被反复播放（#951「同一杆的记录只下发一次」）。不传等于什么都没看过。
+   */
+  snapshot(now = 0, since?: number): PoolSnapshot {
+    const shot = this.shot && (since === undefined || since < this.shot.seq) ? this.shot : null;
     return {
       tableId: this.tableId,
       host: this.host,
@@ -174,7 +179,7 @@ export class PoolTable {
       turn: this.turn,
       balls: this.balls.map((b) => ({ ...b })),
       rackSeed: this.rackSeed,
-      shot: this.shot ? { ...this.shot, balls0: this.shot.balls0.map((b) => ({ ...b })) } : null,
+      shot: shot ? { ...shot, balls0: shot.balls0.map((b) => ({ ...b })) } : null,
       deadline: this.deadline,
       pausedFor: this.pausedFor,
       groupsOpen: this.groups[0] === null && this.groups[1] === null,
@@ -200,6 +205,7 @@ export class PoolTable {
       isHost: info?.nodeId === this.host,
       group,
       remaining: group === null ? 7 : remainingOf(this.balls, group),
+      ready: info?.ready ?? false,
     };
   }
 
@@ -212,6 +218,7 @@ export class PoolTable {
 
   /** 坐上这一桌：返回这一座自己的口令（之后每个动作都要带上）。 */
   join(nodeId: string, nickname: string, now = 0): string {
+    if (this.phase === "closed") throw new PoolTableError("这张桌已经散了", 410, this.snapshot(now));
     const existing = this.seatOf(nodeId);
     if (existing !== null) {
       const s = this.seats[existing]!;
@@ -227,11 +234,15 @@ export class PoolTable {
       key: randomBytes(8).toString("hex"),
       lastSeen: now,
       joinedAt: now,
+      ready: false,
     };
     this.rev++;
+    // 坐满两座 → 双方都要重新点一次「准备」才开打；不管之前打到哪一步（客人后到也要重来）。
     if (this.seats.every((s) => s !== null)) {
-      this.phase = "aiming";
-      this.deadline = now + SHOT_MS;
+      this.phase = "ready";
+      this.deadline = null;
+      this.pausedFor = null;
+      for (const s of this.seats) if (s) s.ready = false;
     }
     return this.seats[free].key;
   }
@@ -266,29 +277,44 @@ export class PoolTable {
    * 再按动作分派；同一个 rev 重复提交同一个动作幂等（不重复算物理）。
    */
   act(nodeId: string, action: PoolAction, opts: { rev?: number; key?: string } = {}, now = 0): PoolSnapshot {
-    const { seat, info } = this.authenticate(nodeId, opts.key, now);
+    const { seat, info } = this.identify(nodeId, opts.key);
+    info.lastSeen = now;
     const rev = Number(opts.rev);
     const finite = Number.isFinite(rev);
-    const key = `${finite ? rev : "-"}:${seat}`;
-    if (finite && this.applied.has(key)) return this.snapshot(now);
+    const appliedKey = `${finite ? rev : "-"}:${seat}`;
+    if (finite && this.applied.has(appliedKey)) return this.snapshot(now);
     if (finite && rev !== this.rev) throw new PoolTableError("状态落后了，已经刷新", 409, this.snapshot(now));
 
-    this.apply(seat, action, now);
-    info.lastSeen = now;
+    if (action.kind === "leave") {
+      this.leave(seat);
+    } else if (action.kind === "ready") {
+      // 准备本身就是「还没开打」时的动作，不走「必须已开打」那道门。
+      this.ready(seat, now);
+    } else {
+      // 离开与准备都不受暂停 / 打完限制（否则掉线的人一走，桌就永远卡在 paused），出杆与摆位要过这几道门。
+      this.guardPhase(now);
+      this.apply(seat, action, now);
+    }
     this.rev++;
-    if (finite) this.applied.add(key);
+    if (finite) this.applied.add(appliedKey);
     return this.snapshot(now);
   }
 
-  /** 动作生效前的四道门：坐没坐上（403）、口令对不对（403）、牌局是否暂停 / 打完（409）。 */
-  private authenticate(nodeId: string, key: string | undefined, now: number): { seat: PoolSeat; info: SeatState } {
+  /** 只校「坐没坐上」与「口令对不对」（都是 403）；牌局状态的门在 `guardPhase`。 */
+  private identify(nodeId: string, key: string | undefined): { seat: PoolSeat; info: SeatState } {
     const seat = this.seatOf(nodeId);
     const info = seat === null ? null : this.seats[seat];
     if (seat === null || !info) throw new PoolTableError("你还没有坐上这一桌", 403);
     if (!key || key !== info.key) throw new PoolTableError("口令不对", 403);
+    return { seat, info };
+  }
+
+  /** 牌局状态的门：桌散了 / 暂停中 / 打完了 / 还没都点准备（都是 409，带最新快照）。 */
+  private guardPhase(now: number): void {
+    if (this.phase === "closed") throw new PoolTableError("这张桌已经散了", 409, this.snapshot(now));
     if (this.phase === "paused") throw new PoolTableError("牌局暂停中，等人回来", 409, this.snapshot(now));
     if (this.phase === "over") throw new PoolTableError("这一局已经打完了", 409, this.snapshot(now));
-    return { seat, info };
+    if (this.phase === "ready") throw new PoolTableError("双方都点了准备才能开打", 409, this.snapshot(now));
   }
 
   private apply(seat: PoolSeat, action: PoolAction, now: number): void {
@@ -302,6 +328,29 @@ export class PoolTable {
       default:
         throw new PoolTableError("不认识的动作");
     }
+  }
+
+  /** 点「准备」：两座都点了才开打。重复点不改状态。 */
+  private ready(seat: PoolSeat, now: number): void {
+    if (this.phase !== "ready") throw new PoolTableError("现在不用准备", 409, this.snapshot(now));
+    this.seats[seat]!.ready = true;
+    if (SEATS.every((s) => this.seats[s]?.ready === true)) {
+      this.phase = "aiming";
+      this.deadline = now + SHOT_MS;
+    }
+  }
+
+  /** 离开：房主走 = 桌散（不结算、不记分）；客人走 = 那一座空出来，牌桌回到 waiting。 */
+  private leave(seat: PoolSeat): void {
+    const info = this.seats[seat]!;
+    if (info.nodeId === this.host) {
+      this.phase = "closed";
+    } else {
+      this.seats[seat] = null;
+      this.phase = "waiting";
+    }
+    this.deadline = null;
+    this.pausedFor = null;
   }
 
   /** 摆白球：只有轮到自己、且在开球或自由球时才行；位置合不合法交给物理引擎判。 */

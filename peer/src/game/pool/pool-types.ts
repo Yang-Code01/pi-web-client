@@ -17,10 +17,11 @@ export type PoolSeat = 0 | 1;
 export const SEATS: readonly PoolSeat[] = [0, 1];
 
 /**
- * waiting = 还没坐满两座；aiming = 可以摆白球 / 出杆；paused = 有人掉线超过 `OFFLINE_MS`；
- * over = 这一局打完了（等「再来一局」，那是 #952）。
+ * waiting = 还没坐满两座；ready = 坐满了两座但还没都点「准备」（#951）；
+ * aiming = 可以摆白球 / 出杆；paused = 有人掉线超过 `OFFLINE_MS`；
+ * over = 这一局打完了（等「再来一局」，那是 #952）；closed = 房主走了，桌散了（不结算）。
  */
-export type PoolPhase = "waiting" | "aiming" | "paused" | "over";
+export type PoolPhase = "waiting" | "ready" | "aiming" | "paused" | "over" | "closed";
 
 /** 1–7 全色、9–15 花色。 */
 export type PoolGroup = "solid" | "stripe";
@@ -60,6 +61,8 @@ export interface SeatState {
   key: string;
   lastSeen: number;
   joinedAt: number;
+  /** 联机时双方各点一次「准备」才开打（#951）；本机练习只有一座，不走这一步。 */
+  ready: boolean;
 }
 
 export interface SeatView {
@@ -72,6 +75,8 @@ export interface SeatView {
   group: PoolGroup | null;
   /** 自己花色还剩几颗在台上；花色没定时按上限 7 报。 */
   remaining: number;
+  /** 这一座点了「准备」没有（#951）。 */
+  ready: boolean;
 }
 
 /** 一杆的参数 + 这一杆开始时的球位：对方拿它用同一份物理代码重算动画。 */
@@ -122,8 +127,11 @@ export interface PoolSnapshot {
 }
 
 export type PoolAction =
+  | { kind: "ready" }
   | { kind: "place"; x: number; y: number }
-  | { kind: "shoot"; dirX: number; dirY: number; power: number; tipX: number; tipY: number };
+  | { kind: "shoot"; dirX: number; dirY: number; power: number; tipX: number; tipY: number }
+  /** 离开这一桌；房主离开 = 桌散（closed），客人离开 = 那一座空出来。 */
+  | { kind: "leave" };
 
 /** 每个动作都带版本号与本座口令；`rev` 缺省只给不需要版本的动作用（本票还没有这种动作）。 */
 export interface PoolActionEnvelope {

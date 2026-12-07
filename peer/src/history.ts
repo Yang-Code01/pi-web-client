@@ -9,6 +9,7 @@ export { afterWatermark } from "./thread-tail.ts";
 import type { AnnouncePayload } from "./announce.ts";
 import type { ThreadMeta } from "./threads.ts";
 import type { GameInvite, GameResultPayload } from "./game/card.ts";
+import type { PoolInvite, PoolResultPayload } from "./game/pool/card.ts";
 
 /**
  * 一条消息 / 一条回执 / 一条撤回，就是 JSONL 里的一行（D97）。
@@ -120,6 +121,10 @@ export interface Entry {
   game?: GameInvite;
   /** 一局的成绩（房主按人投递，D510）：本机收到后记进 `game/scores.json`。 */
   gameResult?: GameResultPayload;
+  /** 中八邀请卡（#951）：与 `game` 并列的独立字段，旧版本同样只看得到 `text`。 */
+  pool?: PoolInvite;
+  /** 中八一局的成绩（#951）：房主按人投递，本机收到后记进中八自己的成绩本。 */
+  poolResult?: PoolResultPayload;
 }
 
 /** 折叠后挂在消息上的表情回应：每个表情一组，`who` 是点了它的 nodeId（按先后）。 */
