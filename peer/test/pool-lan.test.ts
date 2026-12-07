@@ -478,9 +478,10 @@ test("局域网入口：出杆必须带整数 rev；准备 / 离开这类房间�
     );
     const shot = host.service.lanAct({ tableId, token, nodeId: "n-host", key: hostKey, act: SHOT, rev: ready.rev });
     assert.equal(shot.shot?.seq, 1);
-    // 离开不带 rev。
+    // 打到一半离开不带 rev 也行：判本局负（#952）。
     const left = host.service.lanAct({ tableId, token, nodeId: "n-guest", key: guest.key, act: { kind: "leave" } });
-    assert.equal(left.phase, "waiting");
+    assert.equal(left.phase, "over");
+    assert.deepEqual(left.result, { winner: 0, reason: "forfeit" });
   } finally {
     server.close();
   }

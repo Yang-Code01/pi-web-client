@@ -16,10 +16,14 @@ export const TOKEN_RE = /^[0-9a-f]{16}$/;
 export type PoolSeat = 0 | 1;
 export const SEATS: readonly PoolSeat[] = [0, 1];
 
+/** 局内快捷短语的白名单（#952）：只这四句，不提供输入框。 */
+export const PHRASES = ["好球", "侥幸", "手下留情", "快点呀"] as const;
+export type PoolPhrase = (typeof PHRASES)[number];
+
 /**
  * waiting = 还没坐满两座；ready = 坐满了两座但还没都点「准备」（#951）；
  * aiming = 可以摆白球 / 出杆；paused = 有人掉线超过 `OFFLINE_MS`；
- * over = 这一局打完了（等「再来一局」，那是 #952）；closed = 房主走了，桌散了（不结算）。
+ * over = 这一局打完了（等「再来一局」，#952）；closed = 房主走了，桌散了（不结算）。
  */
 export type PoolPhase = "waiting" | "ready" | "aiming" | "paused" | "over" | "closed";
 
@@ -123,15 +127,37 @@ export interface PoolSnapshot {
   potted: number[];
   /** 最近一杆的判定；还没人出杆为 null。 */
   last: ShotVerdict | null;
+  /** 第几局（从 0 起）：先手逐局轮换，比分跨局累计（#952）。 */
+  round: number;
+  /** 「再来一局」是谁发起的（需要对方也点一次才开）；没人发起为 null。 */
+  rematch: PoolSeat | null;
+  /** 最近一句局内短语；没人说过为 null。 */
+  said: SaidPhrase | null;
   now: number;
+}
+
+/** 局内短语（#952）：谁说的、哪一句、什么时候。 */
+export interface SaidPhrase {
+  seat: PoolSeat;
+  text: PoolPhrase;
+  at: number;
 }
 
 export type PoolAction =
   | { kind: "ready" }
   | { kind: "place"; x: number; y: number }
   | { kind: "shoot"; dirX: number; dirY: number; power: number; tipX: number; tipY: number }
-  /** 离开这一桌；房主离开 = 桌散（closed），客人离开 = 那一座空出来。 */
+  /** 认输（#952）：判本局负。 */
+  | { kind: "forfeit" }
+  /** 「再来一局」（#952）：需对方也点一次才开。 */
+  | { kind: "rematch" }
+  /** 局内短语（#952）：只能发白名单里的。 */
+  | { kind: "say"; text: string }
+  /** 离开这一桌；房主离开 = 桌散（closed），客人离开 = 打到一半判负 / 没开打则空出座位。 */
   | { kind: "leave" };
+
+/** 不比版本号就能做的房间态动作（#952）。 */
+export const ROOM_FREE_KINDS: readonly PoolAction["kind"][] = ["ready", "leave", "forfeit", "rematch", "say"];
 
 /** 每个动作都带版本号与本座口令；`rev` 缺省只给不需要版本的动作用（本票还没有这种动作）。 */
 export interface PoolActionEnvelope {

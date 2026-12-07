@@ -174,22 +174,25 @@ test("本杆记录只下发一次：第二杆出来时，since=1 的人拿得到
 
 // ---------------------------------------------------------------- 离开
 
-test("客人离开：那一座空出来，牌桌回到 waiting，不判胜负、不记分", () => {
+test("客人离开：打到一半走人 = 判负（#952）；没开打就走才是只空出座位", () => {
+  // 还没开打（两座坐满但还没都点准备）：只是空出座位，不判负、不记分。
   const { table, keys } = seated();
-  act(table, ME.node, keys[0], { kind: "ready" });
-  act(table, B.node, keys[1], { kind: "ready" });
-  act(table, ME.node, keys[0], SHOOT);
-
-  const snap = act(table, B.node, keys[1], { kind: "leave" }, T0 + 10);
-
-  assert.equal(snap.phase, "waiting");
-  assert.equal(snap.seats[1]!.nodeId, "");
-  assert.equal(snap.seats[0]!.nodeId, ME.node);
-  assert.equal(snap.result, null);
-  assert.deepEqual(snap.score, [0, 0]);
-  assert.equal(snap.deadline, null);
+  const before = act(table, B.node, keys[1], { kind: "leave" }, T0 + 5);
+  assert.equal(before.phase, "waiting");
+  assert.equal(before.seats[1]!.nodeId, "");
+  assert.equal(before.result, null);
+  assert.deepEqual(before.score, [0, 0]);
   // 空出来的座位别人可以坐。
   assert.doesNotThrow(() => table.join("node-c", "丙", T0 + 20));
+
+  // 两座都点了准备（牌局已经在打）：客人走人 = 判负，比分记给对手。
+  const again = seated();
+  act(again.table, ME.node, again.keys[0], { kind: "ready" });
+  act(again.table, B.node, again.keys[1], { kind: "ready" });
+  const snap = act(again.table, B.node, again.keys[1], { kind: "leave" }, T0 + 10);
+  assert.equal(snap.phase, "over");
+  assert.deepEqual(snap.result, { winner: 0, reason: "forfeit" });
+  assert.deepEqual(snap.score, [1, 0]);
 });
 
 test("房主离开：桌散（closed），不结算、不记分；之后谁也不能再动作", () => {

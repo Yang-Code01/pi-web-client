@@ -22,6 +22,7 @@ import {
 import { EIGHT_ID, judgeShot, remainingOf, type JudgeResult } from "./rules.ts";
 import {
   OFFLINE_MS,
+  PHRASES,
   SEATS,
   SHOT_MS,
   TABLE_ID_RE,
@@ -29,11 +30,13 @@ import {
   type PoolAction,
   type PoolGroup,
   type PoolPhase,
+  type PoolPhrase,
   type PoolSeat,
   type PoolSnapshot,
   type RoundResult,
   type SeatState,
   type SeatView,
+  type SaidPhrase,
   type ShotRecord,
   type ShotVerdict,
 } from "./pool-types.ts";
@@ -53,7 +56,7 @@ export type {
   ShotRecord,
   ShotVerdict,
 } from "./pool-types.ts";
-export { OFFLINE_MS, SEATS, SHOT_MS, TABLE_ID_RE, TOKEN_RE } from "./pool-types.ts";
+export { OFFLINE_MS, PHRASES, SEATS, SHOT_MS, TABLE_ID_RE, TOKEN_RE } from "./pool-types.ts";
 
 /** 自由球超时时母球落在哪：开球线中点。 */
 const HEAD_SPOT = { x: PHYS.HEAD_X / 2, y: PHYS.TABLE_H / 2 };
@@ -140,7 +143,13 @@ export class PoolTable {
   private shotSeq = 0;
   private deadline: number | null = null;
   private pausedFor: string | null = null;
-  private readonly breaker: PoolSeat = 0;
+  /** 这一局谁开球（第一局房主；之后逐局轮换，#952）。 */
+  private breaker: PoolSeat = 0;
+  private round = 0;
+  private rematch: PoolSeat | null = null;
+  private said: SaidPhrase | null = null;
+  /** 暂停是从什么时候开始的（#952：暂停满 `OFFLINE_MS` 判掉线那方负）；不在暂停时为 null。 */
+  private pausedAt: number | null = null;
   private breakPending: boolean;
   private groups: [PoolGroup | null, PoolGroup | null];
   private freeBall = false;
@@ -162,6 +171,7 @@ export class PoolTable {
     this.breakPending = opts.breakPending ?? true;
     this.groups = opts.groups ? [opts.groups[0], opts.groups[1]] : [null, null];
     this.turn = opts.turn ?? 0;
+    this.breaker = this.turn;
   }
 
   /**
@@ -190,6 +200,9 @@ export class PoolTable {
       breaker: this.breaker,
       potted: [...this.potted],
       last: this.last ? { ...this.last, potted: [...this.last.potted], off: [...this.last.off] } : null,
+      round: this.round,
+      rematch: this.rematch,
+      said: this.said ? { ...this.said } : null,
       now,
     };
   }
@@ -262,6 +275,8 @@ export class PoolTable {
     if (!SEATS.every((s) => this.isOnline(s, now))) return;
     this.phase = "aiming";
     this.pausedFor = null;
+    this.pausedAt = null;
+    this.deadline = now + SHOT_MS;
     this.rev++;
   }
 
@@ -290,8 +305,15 @@ export class PoolTable {
     } else if (action.kind === "ready") {
       // 准备本身就是「还没开打」时的动作，不走「必须已开打」那道门。
       this.ready(seat, now);
+    } else if (action.kind === "forfeit") {
+      this.forfeit(seat);
+    } else if (action.kind === "rematch") {
+      this.askRematch(seat, now);
+    } else if (action.kind === "say") {
+      this.say(seat, action.text, now);
     } else {
-      // 离开与准备都不受暂停 / 打完限制（否则掉线的人一走，桌就永远卡在 paused），出杆与摆位要过这几道门。
+      // 离开 / 准备 / 认输 / 再战 / 短语都不受暂停与打完限制（否则掉线的人一走，桌就永远卡在 paused），
+      // 出杆与摆位要过这几道门。
       this.guardPhase(now);
       this.apply(seat, action, now);
     }
@@ -340,17 +362,75 @@ export class PoolTable {
     }
   }
 
-  /** 离开：房主走 = 桌散（不结算、不记分）；客人走 = 那一座空出来，牌桌回到 waiting。 */
+  /** 认输（#952）：判本局负。只有打起来之后才有「这一局」可输。 */
+  private forfeit(seat: PoolSeat): void {
+    if (this.phase !== "aiming" && this.phase !== "paused") {
+      throw new PoolTableError("现在没有进行中的一局", 409, this.snapshot());
+    }
+    this.finish(this.other(seat), "forfeit");
+  }
+
+  /** 「再来一局」（#952）：一方发起要等对方也点一次才开；同一方重复点不会自己开。 */
+  private askRematch(seat: PoolSeat, now: number): void {
+    if (this.phase !== "over") throw new PoolTableError("这一局还没打完", 409, this.snapshot(now));
+    if (this.rematch === seat) return;
+    if (this.rematch === null) {
+      this.rematch = seat;
+      return;
+    }
+    // 对方已经发起过：两座都点过 → 开新一局，先手逐局轮换。
+    this.round += 1;
+    this.breaker = this.other(this.breaker);
+    this.balls = rackBalls(this.rackSeed + this.round);
+    this.breakPending = true;
+    this.groups = [null, null];
+    this.potted = [];
+    this.shot = null;
+    this.last = null;
+    this.result = null;
+    this.rematch = null;
+    this.freeBall = false;
+    this.turn = this.breaker;
+    this.phase = "aiming";
+    this.deadline = now + SHOT_MS;
+  }
+
+  /** 局内短语（#952）：只认白名单里的那几句。 */
+  private say(seat: PoolSeat, text: string, now: number): void {
+    const phrase = (PHRASES as readonly string[]).find((p) => p === text);
+    if (phrase === undefined) throw new PoolTableError("只能发快捷短语");
+    this.said = { seat, text: phrase as PoolPhrase, at: now };
+  }
+
+  /** 这一局结束：记分、记结果，之后只剩「再来一局」可做。 */
+  private finish(winner: PoolSeat, reason: RoundResult["reason"]): void {
+    this.score[winner] += 1;
+    this.result = { winner, reason };
+    this.phase = "over";
+    this.deadline = null;
+    this.pausedFor = null;
+    this.pausedAt = null;
+    this.freeBall = false;
+  }
+
+  /**
+   * 离开：房主走 = 桌散（不结算、不记分）；
+   * 客人打到一半走 = 判负（#952）；还没开打就走 = 只是空出座位。
+   */
   private leave(seat: PoolSeat): void {
     const info = this.seats[seat]!;
     if (info.nodeId === this.host) {
       this.phase = "closed";
+    } else if (this.phase === "aiming" || this.phase === "paused") {
+      this.finish(this.other(seat), "forfeit");
+      return;
     } else {
       this.seats[seat] = null;
       this.phase = "waiting";
     }
     this.deadline = null;
     this.pausedFor = null;
+    this.pausedAt = null;
   }
 
   /** 摆白球：只有轮到自己、且在开球或自由球时才行；位置合不合法交给物理引擎判。 */
@@ -439,11 +519,7 @@ export class PoolTable {
     }
 
     if (verdict.next === "over") {
-      const winner = verdict.winner!;
-      this.score[winner] += 1;
-      this.result = { winner, reason: verdict.reason! };
-      this.phase = "over";
-      this.deadline = null;
+      this.finish(verdict.winner!, verdict.reason!);
       return;
     }
 
@@ -462,14 +538,22 @@ export class PoolTable {
   /**
    * 推进时间（唯一的时间来源）：先看座位离线，再看出杆窗口。
    * 出杆窗口到点：有自由球就把母球自动摆到开球线中点，否则换手（等同「一颗没进」）。
-   * 任一座离线 → 暂停并清空截止时刻。怎么判负、暂停多久是 #952。
+   * 任一座离线 → 暂停并清空截止时刻；暂停满 `OFFLINE_MS` 还没回来 → 掉线那方判负（#952）。
    */
   tick(now: number): void {
     const offline = this.offlineSeat(now);
     if (offline) {
-      if (this.phase === "paused") return;
+      if (this.phase === "paused") {
+        // 暂停已经满 OFFLINE_MS：掉线那方判负（#952）。
+        if (this.pausedAt !== null && now - this.pausedAt > OFFLINE_MS) {
+          this.finish(this.other(this.seatOf(offline.nodeId) ?? 0), "offline");
+          this.rev++;
+        }
+        return;
+      }
       this.phase = "paused";
       this.pausedFor = offline.nodeId;
+      this.pausedAt = now;
       this.deadline = null;
       this.rev++;
       return;
@@ -500,9 +584,9 @@ export class PoolTable {
     return this.other(from);
   }
 
-  /** 当前离线的那一座；优先报轮到出杆的那座（它不回来就谁也打不了）。 */
+  /** 当前离线的那一座；优先报轮到出杆的那座（它不回来就谁也打不了）。暂停期间也要报 —— 判负要看它。 */
   private offlineSeat(now: number): SeatState | null {
-    if (this.phase !== "aiming") return null;
+    if (this.phase !== "aiming" && this.phase !== "paused") return null;
     const order: PoolSeat[] = [this.turn, this.other(this.turn)];
     for (const seat of order) {
       const info = this.seats[seat];
