@@ -595,6 +595,27 @@ export class PeerHost {
     return this.call("/game/close");
   }
 
+  /** 中八（#949）：桌在 peer 里，桥只替页面转一手；座位口令 `key` 跟着每个动作一起传。 */
+  poolOpen(): Promise<unknown> {
+    return this.call("/pool/open");
+  }
+
+  poolState(): Promise<unknown> {
+    return this.request("GET", "/pool/state");
+  }
+
+  poolAct(act: unknown, rev: number, key: string | undefined): Promise<unknown> {
+    return this.call("/pool/act", { act, rev, key });
+  }
+
+  poolLeave(): Promise<unknown> {
+    return this.call("/pool/leave");
+  }
+
+  poolClose(): Promise<unknown> {
+    return this.call("/pool/close");
+  }
+
   /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
   edit(peer: string, id: string, edit: unknown): Promise<{ ok: boolean; at: number; local: boolean }> {
     return this.request("POST", "/edit", { peer, id, edit });

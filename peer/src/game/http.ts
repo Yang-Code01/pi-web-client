@@ -1,4 +1,6 @@
 import type http from "node:http";
+import { handlePoolHttp } from "./pool/http.ts";
+import type { PoolService } from "./pool/service.ts";
 import { asText } from "./card.ts";
 import type { GameService } from "./service.ts";
 import type { TableAction } from "./table.ts";
@@ -14,6 +16,8 @@ import type { TableAction } from "./table.ts";
  */
 export interface GameHttpCtx {
   game: GameService;
+  /** #949 的中八对战桌（`/pool/*`，只对回环）。 */
+  pool: PoolService;
   url: URL;
   req: http.IncomingMessage;
   res: http.ServerResponse;
@@ -21,6 +25,8 @@ export interface GameHttpCtx {
   readBody: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   json: (res: http.ServerResponse, status: number, body: unknown) => void;
 }
+
+export type { PoolService } from "./pool/service.ts";
 
 interface Route {
   method: string;
@@ -110,6 +116,7 @@ function fail(ctx: GameHttpCtx, err: unknown): void {
 
 /** 认领了这条请求就返回 true（已经写过响应），否则 false 交回 http.ts 的分派。 */
 export async function handleGameHttp(ctx: GameHttpCtx): Promise<boolean> {
+  if (await handlePoolHttp(ctx)) return true;
   const local = ctx.url.pathname.startsWith("/game/");
   if (local && !ctx.loopback) {
     ctx.json(ctx.res, 403, { error: "只对回环开放" });

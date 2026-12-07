@@ -15,6 +15,7 @@ import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
 import { GameService } from "./game/service.ts";
+import { PoolService } from "./game/pool/service.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -154,6 +155,9 @@ const game = new GameService({
 // 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
 messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
+// 中八（#949）：一台机器一张桌，权威在房主进程内存里；同样没有定时器，按查询时间懒推进。
+const pool = new PoolService({ nodeId, nickname: () => cfg.nickname, log });
+
 const server = createPeerServer({
   cfg,
   nodeId,
@@ -167,6 +171,7 @@ const server = createPeerServer({
   activity,
   groups,
   game,
+  pool,
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
@@ -182,6 +187,7 @@ server.listen(cfg.port, cfg.bind, () => {
   discovery.start();
   outbox.start();
   game.start();
+  pool.start();
 });
 
 const shutdown = (sig: string): void => {
