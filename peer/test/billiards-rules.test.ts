@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const { BilliardsTable, BILLIARDS_POCKETS } = await import("../src/game/billiards/table.ts");
+const { judgeShot } = await import("../src/game/billiards/rules.ts");
 type Table = InstanceType<typeof BilliardsTable>;
 type Snapshot = ReturnType<Table["snapshot"]>;
 
@@ -30,6 +31,22 @@ test("开球：没碰到 1 号球是犯规，对手拿自由球", () => {
   const table = new BilliardsTable();
   const snap = play(table, { angle: Math.PI / 2, power: 0.3 });
   assert.equal(snap.result?.foul, "no-contact");
+  assert.equal(snap.turn, 1);
+  assert.equal(snap.phase, "placing");
+});
+
+test("开球：先碰到的不是 1 号球是 break-first 犯规", () => {
+  const table = new BilliardsTable({
+    breakShot: true,
+    balls: [
+      { number: 0, x: 0, y: 0 },
+      { number: 1, x: -800, y: 0 },
+      { number: 9, x: 300, y: 0 },
+      { number: 8, x: 600, y: 400 },
+    ],
+  });
+  const snap = play(table, { angle: 0, power: 0.5 });
+  assert.equal(snap.result?.foul, "break-first");
   assert.equal(snap.turn, 1);
   assert.equal(snap.phase, "placing");
 });
@@ -168,6 +185,30 @@ test("碰球后没有球碰库：力道太小、只是撞了一下，判犯规",
   assert.equal(snap.result?.foul, "no-cushion");
   assert.equal(snap.turn, 1);
   assert.equal(snap.phase, "placing");
+});
+
+test("白球跳出台面：判 cue-off-table 犯规，对手自由球", () => {
+  const verdict = judgeShot({
+    shooter: 0,
+    breakShot: false,
+    openTable: false,
+    group: "solid",
+    onEight: false,
+    calledPocket: null,
+    potted: [],
+    cuePotted: false,
+    cueOffTable: true,
+    offTable: [],
+    firstHit: 1,
+    cushionAfterContact: true,
+    cushionBalls: [1],
+  });
+  assert.equal(verdict.kind, "shot");
+  if (verdict.kind !== "shot") return;
+  assert.equal(verdict.foul, "cue-off-table");
+  assert.equal(verdict.next, 1);
+  assert.equal(verdict.ballInHand, true);
+  assert.equal(verdict.continue, false);
 });
 
 test("目标球出台：判犯规，出台的球重摆回脚点，不算进袋", () => {
