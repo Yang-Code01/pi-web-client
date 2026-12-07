@@ -100,13 +100,13 @@ const server = http.createServer(async (req, res) => {
     const op = url.pathname.slice("/api/peer/billiards/".length);
     try {
       if (op === "open" && req.method === "POST") return json(res, 200, service.open());
-      if (op === "state" && req.method === "GET") return json(res, 200, service.state());
-      if (op === "leave" && req.method === "POST") return json(res, 200, service.leave());
+      if (op === "state" && req.method === "GET") return json(res, 200, await service.state());
+      if (op === "leave" && req.method === "POST") return json(res, 200, await service.leave());
       if (op === "close" && req.method === "POST") return json(res, 200, service.close());
       if (op === "act" && req.method === "POST") {
         const body = await readBody(req);
         lastAct = body;
-        return json(res, 200, service.act(body.act, body.rev));
+        return json(res, 200, await service.act(body.act, body.rev));
       }
       return json(res, 404, { error: "没有这个端点" });
     } catch (err) {
@@ -207,10 +207,10 @@ try {
   // 2. 切到中八，480×300 里开练习台。
   await page.getByRole("tab", { name: "中八" }).click();
   await page.waitForSelector(".bl-panel .bl-hall");
-  check("切到中八后是练习台大厅", (await page.locator(".bl-hall-title").textContent()) === "中八练习台");
+  check("切到中八后是大厅", (await page.locator(".bl-hall-title").textContent()) === "中八");
   check("斗地主面板已让位", (await page.locator(".ddz-root").count()) === 0);
 
-  await page.getByRole("button", { name: "开始练习" }).click();
+  await page.getByRole("button", { name: "开一张桌" }).click();
   await page.waitForSelector(".bl-board:not([hidden])");
   await page.waitForTimeout(250);
   const meta = await page.locator(".bl-meta").textContent();
@@ -247,13 +247,13 @@ try {
   check("画布真的画出台面与球", painted.nonEmpty > 10000, JSON.stringify(painted));
 
   // 3. 双视角：默认斜视，点一下变俯视（像素确实换了）。
-  check("默认视角按钮写「俯视」", (await page.locator(".bl-tools .btn").first().textContent()) === "俯视");
+  check("默认视角按钮写「俯视」", (await page.locator(".bl-view").textContent()) === "俯视");
   const side = await page.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
   await page.getByRole("button", { name: "俯视" }).click();
   await page.waitForTimeout(120);
   const top = await page.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
   check("切到俯视后画面变了", side !== top && side.length > 1000 && top.length > 1000);
-  check("按钮回到「侧视」", (await page.locator(".bl-tools .btn").first().textContent()) === "侧视");
+  check("按钮回到「侧视」", (await page.locator(".bl-view").textContent()) === "侧视");
   await page.screenshot({ path: path.join(OUT, "02-top-view.png") });
   await page.getByRole("button", { name: "侧视" }).click();
 

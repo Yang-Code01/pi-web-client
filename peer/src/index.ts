@@ -155,8 +155,8 @@ const game = new GameService({
 // 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
 messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
-// 中八练习台（#940）：只有本机这一张桌，没有定时器；状态按查询时间懒推进。
-const billiards = new BilliardsService({ nodeId, nickname: () => cfg.nickname, log });
+// 中八（#940 练习台 / #942 好友对局）：权威桌只在房主进程里，没有定时器；状态按查询时间懒推进。
+const billiards = new BilliardsService({ nodeId, nickname: () => cfg.nickname, discovery, messages, log });
 
 const server = createPeerServer({
   cfg,

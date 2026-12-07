@@ -25,6 +25,10 @@ interface Route {
 const ROUTES: Record<string, Route> = {
   "/api/peer/billiards/open": { method: "POST", run: (c) => c.peer.billiardsOpen() },
   "/api/peer/billiards/state": { method: "GET", run: (c) => c.peer.billiardsState() },
+  "/api/peer/billiards/invite": {
+    method: "POST",
+    run: (c) => c.peer.billiardsInvite(Array.isArray(c.body.to) ? (c.body.to as string[]) : []),
+  },
   "/api/peer/billiards/act": {
     method: "POST",
     run: (c) => c.peer.billiardsAct(c.body.act, Number(c.body.rev)),

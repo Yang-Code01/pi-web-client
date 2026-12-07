@@ -18,6 +18,8 @@ export interface GameInvite {
   token: string;
   host: string;
   hostName?: string;
+  /** 缺省按斗地主（旧卡片没有这个字段）；中八卡带 `kind:"billiards"`。 */
+  kind?: "doudizhu" | "billiards";
 }
 
 export interface GamePanelHost {

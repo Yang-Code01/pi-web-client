@@ -1,64 +1,50 @@
 import { randomBytes, randomInt } from "node:crypto";
-import type { BilliardsAim, BilliardsSnapshot } from "./table.ts";
-import { BilliardsTable } from "./table.ts";
+import type { Messages } from "../../messages.ts";
+import { asRecord, asText, inviteText, normalizeInvite, type GameInvite } from "../card.ts";
+import { BilliardsMatch } from "./match.ts";
+import { BilliardsError, type BilliardsAction, type BilliardsState } from "./types.ts";
 
 /**
- * 本机练习台的会话壳（#940）：桌号 / 令牌 / 座位 / rev 这些「房间」性质的东西在这里，
- * 物理与杆数在 `BilliardsTable`。开、查、打、走、关都走本地回环 HTTP，
- * 页面不直接碰这个类；#942 再把联机邀请接进来。
+ * 中八的服务层（#940 练习台 + #942 好友对局）：开桌、邀请、三跳通路、座位口令都在这里，
+ * 物理与先后手在 `BilliardsMatch`。
+ *
+ * 页面只认本机 peer 的回环口；本机 peer 再出站去房主那台（与斗地主 D510 同一套通路）。
+ * 权威状态只在房主进程里：客人的 state / act 都是转发，替别人打不了杆（要座位口令）。
  */
 
-export type BilliardsAction =
-  { kind: "aim"; aim: Partial<BilliardsAim> } | { kind: "shoot"; aim?: Partial<BilliardsAim> } | { kind: "reset" };
-
-export interface BilliardsState {
-  tableId: string;
-  token: string;
-  seat: number;
-  role: "host" | "guest";
-  rev: number;
-  snapshot: BilliardsSnapshot;
-}
+export type { BilliardsAction, BilliardsMatchResult, BilliardsSeatView, BilliardsState } from "./types.ts";
+export { BilliardsError } from "./types.ts";
 
 export interface BilliardsDeps {
   nodeId: string;
   nickname: () => string;
+  /** 出站找房主用；单人练习不接网络时可以不传。 */
+  discovery?: { byId(id: string): { addr: string; port: number } | null };
+  /** 发邀请卡用；不传就发不出邀请。 */
+  messages?: Messages;
   log?: (msg: string) => void;
   /** 测试注入时钟；不传就用 `Date.now`。 */
   now?: () => number;
 }
 
-export class BilliardsError extends Error {
-  readonly status: number;
-  readonly state?: BilliardsState;
-
-  constructor(message: string, status = 400, state?: BilliardsState) {
-    super(message);
-    this.name = "BilliardsError";
-    this.status = status;
-    this.state = state;
-  }
-}
-
-interface Session {
+/** 本机坐在别人的桌上时记住的东西；key 是那一座的口令。 */
+interface GuestSeat {
   tableId: string;
   token: string;
-  table: BilliardsTable;
-  seat: number;
-  lastAt: number;
+  host: string;
+  key: string;
 }
 
-/** 邀请卡 / LAN join 的形状：与斗地主同名字段，将来的联机口令直接复用。 */
-export interface BilliardsInvite {
-  tableId?: unknown;
-  token?: unknown;
-  host?: unknown;
-}
-
-const asText = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const LAN = "/peer/game/billiards";
+/** 关掉的桌留这么久：客人再来拉状态能拿到 410「桌主已离开」，而不是 404「没这桌」。 */
+const CLOSED_TTL_MS = 30_000;
 
 export class BilliardsService {
-  private session: Session | null = null;
+  /** 本机开的那张桌（房主视角）。 */
+  private match: BilliardsMatch | null = null;
+  /** 本机坐在别人桌上的那一座。 */
+  private guest: GuestSeat | null = null;
+  private closed: { tableId: string; at: number } | null = null;
   private readonly deps: BilliardsDeps;
 
   constructor(deps: BilliardsDeps) {
@@ -66,87 +52,248 @@ export class BilliardsService {
   }
 
   open(): BilliardsState {
-    if (this.session) return this.view();
+    if (this.match) return this.match.viewFor(this.deps.nodeId);
+    if (this.guest) throw new BilliardsError("你正坐在别人的桌上，先离开那张", 409);
     const tableId = String(randomInt(1000, 10000));
     const token = randomBytes(8).toString("hex");
-    this.session = { tableId, token, table: new BilliardsTable(), seat: 0, lastAt: this.now() };
+    this.match = new BilliardsMatch({
+      tableId,
+      token,
+      host: this.deps.nodeId,
+      hostName: this.deps.nickname(),
+      now: this.now(),
+    });
+    this.closed = null;
     this.deps.log?.(`中八开台 ${tableId}`);
-    return this.view();
+    return this.match.viewFor(this.deps.nodeId);
   }
 
-  state(): BilliardsState {
-    const session = this.require();
-    this.tick(session);
-    return this.view();
-  }
-
-  act(action: BilliardsAction, rev: number): BilliardsState {
-    const session = this.require();
-    this.tick(session);
-    const current = session.table.snapshot();
-    if (rev !== current.rev) throw new BilliardsError("状态落后了，先刷新一下", 409, this.view());
-
-    if (action.kind === "aim") {
-      session.table.aim(action.aim ?? {});
-    } else if (action.kind === "shoot") {
-      if (action.aim) session.table.aim(action.aim);
-      if (!session.table.shoot()) throw new BilliardsError("现在不能出杆", 400, this.view());
-    } else if (action.kind === "reset") {
-      session.table.reset();
-    } else {
-      throw new BilliardsError("不认识的动作", 400, this.view());
+  /** 把邀请卡发给一个人或一个群：卡片挂在普通文字消息上，旧客户端只看到那句正文。 */
+  invite(targets: string[]): { ok: true; sent: number; failed: string[] } {
+    const match = this.match;
+    if (!match) throw new BilliardsError("先开一张桌再邀请", 409);
+    const messages = this.deps.messages;
+    if (!messages) throw new BilliardsError("这台机器还没有消息通道", 503);
+    const nickname = this.deps.nickname();
+    const invite: GameInvite = {
+      tableId: match.tableId,
+      token: match.token,
+      host: this.deps.nodeId,
+      hostName: nickname,
+      kind: "billiards",
+    };
+    const text = inviteText(nickname, "billiards");
+    let sent = 0;
+    const failed: string[] = [];
+    for (const to of targets) {
+      try {
+        messages.send(to, text, undefined, undefined, { game: invite });
+        sent++;
+      } catch (err) {
+        failed.push(`${to.slice(0, 8)}：${(err as Error).message}`);
+      }
     }
-    session.lastAt = this.now();
-    return this.view();
+    if (!sent && failed.length) throw new BilliardsError(`一张都没发出去（${failed.join("；")}）`, 400);
+    if (failed.length) this.deps.log?.(`中八邀请没送到：${failed.join("；")}`);
+    return { ok: true, sent, failed };
   }
 
-  join(invite: BilliardsInvite): BilliardsState {
-    const session = this.require();
-    const tableId = asText(invite.tableId);
-    const token = asText(invite.token);
-    const host = asText(invite.host);
-    if (tableId !== session.tableId || token !== session.token) throw new BilliardsError("这张桌不在了", 404);
-    if (host && host !== this.deps.nodeId) throw new BilliardsError("这张桌不是本机的", 403);
-    return this.view();
+  async state(): Promise<BilliardsState> {
+    if (this.match) {
+      this.match.tick(this.now());
+      return this.match.viewFor(this.deps.nodeId);
+    }
+    if (!this.guest) throw new BilliardsError("还没开台", 404);
+    const guest = this.guest;
+    try {
+      const { state } = await this.remote<BilliardsState>(guest, "state", {
+        nodeId: this.deps.nodeId,
+        key: guest.key,
+      });
+      return state;
+    } catch (err) {
+      // 房主关桌 / 进程没了：把本机的「我还坐着」清掉，页面回大厅。
+      if (err instanceof BilliardsError && (err.status === 404 || err.status === 410)) this.guest = null;
+      throw err;
+    }
   }
 
-  leave(): { ok: true } {
-    this.session = null;
+  async act(action: BilliardsAction, rev: number): Promise<BilliardsState> {
+    if (this.match) {
+      this.match.tick(this.now());
+      return this.match.act(this.deps.nodeId, action, rev);
+    }
+    if (!this.guest) throw new BilliardsError("还没开台", 404);
+    const { state } = await this.remote<BilliardsState>(this.guest, "act", {
+      nodeId: this.deps.nodeId,
+      key: this.guest.key,
+      act: action,
+      rev,
+    });
+    return state;
+  }
+
+  /** 加入邀请卡上的那张桌：自己的桌就坐回原座，别人的桌出站去要一个客人座位。 */
+  async join(input: unknown): Promise<BilliardsState> {
+    const invite = normalizeInvite(input);
+    if (!invite) throw new BilliardsError("邀请卡格式不对", 400);
+    if (invite.kind !== "billiards") throw new BilliardsError("这张邀请不是中八", 400);
+    if (this.match) {
+      if (invite.tableId !== this.match.tableId) throw new BilliardsError("你已经开了一张桌，先关掉它", 409);
+      if (invite.token !== this.match.token) throw new BilliardsError("桌令牌不对", 403);
+      this.match.join(this.deps.nodeId, this.deps.nickname());
+      return this.match.viewFor(this.deps.nodeId);
+    }
+    if (invite.host === this.deps.nodeId) throw new BilliardsError("桌主已离开", 410);
+    // 已经坐在别的桌上：先退掉旧座，别留一张幽灵座位。
+    if (this.guest && this.guest.tableId !== invite.tableId) await this.leave();
+    const seat: GuestSeat = {
+      tableId: invite.tableId,
+      token: invite.token,
+      host: invite.host,
+      key: this.guest?.tableId === invite.tableId ? this.guest.key : "",
+    };
+    const joined = await this.remote<BilliardsState>(seat, "join", {
+      ...invite,
+      nodeId: this.deps.nodeId,
+      nickname: this.deps.nickname(),
+      key: seat.key || undefined,
+    });
+    if (!joined.key) throw new BilliardsError("房主没回座位口令", 502);
+    this.guest = { ...seat, key: joined.key };
+    return joined.state;
+  }
+
+  /** 离开：房主离开就是关桌（客人收到 410），客人离开由房主判负。 */
+  async leave(): Promise<{ ok: true }> {
+    if (this.match) {
+      this.closeTable();
+      return { ok: true };
+    }
+    const guest = this.guest;
+    if (!guest) return { ok: true };
+    this.guest = null;
+    // 离开不带 rev：带 0 会被房主当成「状态落后」回 409，座位一直挂到掉线扫描。
+    await this.remote<BilliardsState>(guest, "act", {
+      nodeId: this.deps.nodeId,
+      key: guest.key,
+      act: { kind: "leave" },
+    }).catch(() => null);
     return { ok: true };
   }
 
   close(): { ok: true } {
-    return this.leave();
+    if (!this.match) throw new BilliardsError("你没有开桌", 409);
+    this.closeTable();
+    return { ok: true };
   }
 
-  private require(): Session {
-    if (!this.session) throw new BilliardsError("还没开台", 404);
-    return this.session;
+  // ---------------------------------------------------------------- 局域网面（客人 → 房主）
+
+  lanJoin(raw: unknown): { state: BilliardsState; key: string } {
+    const body = asRecord(raw);
+    const match = this.requireTable(body.tableId, body.token);
+    const nodeId = asText(body.nodeId);
+    if (!nodeId) throw new BilliardsError("缺少 nodeId", 400);
+    if (nodeId === this.deps.nodeId) throw new BilliardsError("这是房主自己的座位", 403);
+    match.tick(this.now());
+    const seat = match.join(nodeId, asText(body.nickname), body.key === undefined ? undefined : asText(body.key));
+    return { state: match.viewFor(nodeId), key: seat.key };
+  }
+
+  lanState(query: {
+    tableId?: string | null;
+    token?: string | null;
+    nodeId?: string | null;
+    key?: string | null;
+  }): BilliardsState {
+    const match = this.requireTable(query.tableId, query.token);
+    const nodeId = asText(query.nodeId);
+    if (!nodeId) throw new BilliardsError("缺少 nodeId", 400);
+    this.requireSeatKey(match, nodeId, query.key);
+    match.tick(this.now());
+    return match.viewFor(nodeId);
+  }
+
+  lanAct(raw: unknown): BilliardsState {
+    const body = asRecord(raw);
+    const match = this.requireTable(body.tableId, body.token);
+    const nodeId = asText(body.nodeId);
+    if (!nodeId) throw new BilliardsError("缺少 nodeId", 400);
+    this.requireSeatKey(match, nodeId, body.key);
+    const act = body.act;
+    if (!act || typeof act !== "object" || typeof (act as BilliardsAction).kind !== "string") {
+      throw new BilliardsError("act 格式不对", 400);
+    }
+    match.tick(this.now());
+    // 离开不带 rev（离开的这一下不该因为「状态落后」被拒），和斗地主的 round-free 动作同一个道理。
+    if ((act as { kind: string }).kind === "leave") return match.leave(nodeId);
+    const rev = Number(body.rev);
+    // 漏带 rev 的击球会被当成「不比版本」：409 与重复提交去重一起失效，入口直接 400。
+    if (!Number.isInteger(rev)) throw new BilliardsError("缺少 rev", 400);
+    return match.act(nodeId, act as BilliardsAction, rev);
+  }
+
+  // ---------------------------------------------------------------- 内部
+
+  private closeTable(): void {
+    const match = this.match;
+    this.match = null;
+    if (match) this.closed = { tableId: match.tableId, at: this.now() };
+  }
+
+  private requireSeatKey(match: BilliardsMatch, nodeId: string, key: unknown): void {
+    // nodeId 在快照里是公开的：只凭它等于能替别人看球、出杆。
+    if (!key || asText(key) !== match.seatKey(nodeId)) throw new BilliardsError("这张桌不认这个座位", 403);
+  }
+
+  private requireTable(tableId: unknown, token: unknown): BilliardsMatch {
+    if (this.match) {
+      if (asText(tableId) !== this.match.tableId) throw new BilliardsError("没有这张桌", 404);
+      if (asText(token) !== this.match.token) throw new BilliardsError("桌令牌不对", 403);
+      return this.match;
+    }
+    if (this.closed) {
+      if (this.now() - this.closed.at >= CLOSED_TTL_MS) this.closed = null;
+      else if (asText(tableId) === this.closed.tableId) throw new BilliardsError("桌主已离开", 410);
+    }
+    throw new BilliardsError("没有这张桌", 404);
   }
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Date.now();
   }
 
-  private tick(session: Session): void {
-    const now = this.now();
-    const seconds = (now - session.lastAt) / 1000;
-    if (seconds > 0) {
-      session.table.advance(seconds);
-      session.lastAt = now;
+  /** 出站到房主那台 peer。`seat` 由调用方给：join 那一刻 `this.guest` 还没写进去。 */
+  private async remote<T>(
+    seat: GuestSeat,
+    path: "join" | "state" | "act",
+    body: Record<string, unknown>,
+  ): Promise<{ state: T; key?: string }> {
+    const peer = this.deps.discovery?.byId(seat.host);
+    if (!peer) throw new BilliardsError("房主不在网上（可能刚重启），稍后再试", 503);
+    const base = `http://${peer.addr}:${peer.port}${LAN}`;
+    const url =
+      path === "state"
+        ? `${base}/state?tableId=${encodeURIComponent(seat.tableId)}&token=${encodeURIComponent(seat.token)}&nodeId=${encodeURIComponent(asText(body.nodeId))}&key=${encodeURIComponent(asText(body.key))}`
+        : `${base}/${path}`;
+    const res = await fetch(url, {
+      method: path === "state" ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      body: path === "state" ? undefined : JSON.stringify({ tableId: seat.tableId, token: seat.token, ...body }),
+      signal: AbortSignal.timeout(4000),
+    }).catch((err: Error) => {
+      throw new BilliardsError(`连不上房主：${err.message}`, 502);
+    });
+    const data = (await res.json().catch(() => ({}))) as { state?: T; key?: string; error?: string };
+    if (!res.ok) {
+      throw new BilliardsError(
+        data?.error ?? `房主回 ${res.status}`,
+        res.status,
+        data?.state as BilliardsState | undefined,
+      );
     }
-  }
-
-  private view(): BilliardsState {
-    const session = this.require();
-    const snapshot = session.table.snapshot();
-    return {
-      tableId: session.tableId,
-      token: session.token,
-      seat: session.seat,
-      role: "host",
-      rev: snapshot.rev,
-      snapshot,
-    };
+    if (!data?.state) throw new BilliardsError("房主没回状态", 502);
+    return { state: data.state, ...(typeof data.key === "string" ? { key: data.key } : {}) };
   }
 }

@@ -604,6 +604,10 @@ export class PeerHost {
     return this.request("GET", "/game/billiards/state");
   }
 
+  billiardsInvite(to: string[]): Promise<unknown> {
+    return this.call("/game/billiards/invite", { to });
+  }
+
   billiardsAct(act: unknown, rev: number): Promise<unknown> {
     return this.call("/game/billiards/act", { act, rev });
   }
