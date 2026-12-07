@@ -595,6 +595,27 @@ export class PeerHost {
     return this.call("/game/close");
   }
 
+  /** 中八练习台（#940）：桌在 peer 里，桥只替页面转一手。 */
+  billiardsOpen(): Promise<unknown> {
+    return this.call("/game/billiards/open");
+  }
+
+  billiardsState(): Promise<unknown> {
+    return this.request("GET", "/game/billiards/state");
+  }
+
+  billiardsAct(act: unknown, rev: number): Promise<unknown> {
+    return this.call("/game/billiards/act", { act, rev });
+  }
+
+  billiardsLeave(): Promise<unknown> {
+    return this.call("/game/billiards/leave");
+  }
+
+  billiardsClose(): Promise<unknown> {
+    return this.call("/game/billiards/close");
+  }
+
   /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
   edit(peer: string, id: string, edit: unknown): Promise<{ ok: boolean; at: number; local: boolean }> {
     return this.request("POST", "/edit", { peer, id, edit });

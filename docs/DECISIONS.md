@@ -10914,3 +10914,13 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①全屏是操作系统级的：盖住任务栏与其它窗口，Esc 或「还原」退出；②iframe 里进全屏依赖父页给权限，`app.ts` 已加 `allow`，其它嵌入方要自己加 `allowfullscreen`；③`modal-move.ts` 是通用件，目前只有预览开 `fullscreen`，别的弹窗仍是一次性 `.max`；④`.max` 的视觉状态只在「自己就是 `fullscreenElement`」时为真 —— 预览里再点视频控件进全屏时，预览会退回原位、视频独占全屏（浏览器不会替我们把弹窗恢复成全屏）。
 
 **验证**：`probes/peer-preview-fullscreen.mjs`（假 API + 真构建产物，不用起 bridge）14 条：iframe 里 `fullscreenElement` 是弹窗、几何 = 外层视口 1240×820（不是 iframe 的 900×600）、还原 / Esc 退回、`document.exitFullscreen()`（浏览器发起、不走按钮）也能把 `.max` 与按钮一起收回、全屏里点 ✕ 先退全屏、`fullscreenEnabled=false` 与 `requestFullscreen()` 被拒两条都退回 `.max`（880×580）、独立 `/peer` 页同样全屏。把 `web/src/peer/{modal-move,preview-layer,layer-band}.ts` 与 `peer.css`、`app.ts` 的改动 stash 掉重编再跑，红 5 条（最大化后 `fullscreenElement` 为 null、几何停在 880×580），恢复后全过。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget` 通过。**没验的**：外层包在 `zoom:1.5` 里的那种主界面（真机是 `#app { zoom }`）—— Playwright 在祖先 `zoom` 下算的点击坐标会偏、落不到卡片上；全屏几何与 `zoom` 无关（CSS 只有 `inset: 0`，一个 `vw`/`vh` 都没用），所以那一条留在人工验收。
+
+## D546 中八球桌与斗地主牌桌特效画在 canvas 里，颜色按「游戏画面」登记豁免（#940）
+
+**问题**：`web/src/peer/billiards-canvas.ts` 与 `web/src/peer/game-prop-fx.ts` 直接用 `#hex` / `rgba()` 画球色、台呢、木框、袋口、牌面光影；`web/tests/ui-style-unit.mjs` 只扫 `*.css`，所以它们现在能过守卫，但 UI-STYLE §11 没有登记，下一次颜色收口就会把它们当违规改掉。
+
+**决定**：把这两个文件登记为「canvas 游戏画面」的**内容尺度**豁免（只色值 / 阴影，不涉及界面材质、排版、动画）。外壳、标签、按钮、面板仍走 `--mac-*` / `--panel` / `--line` 等 token；D517 的 `.game.css` 整份豁免不变。
+
+**为什么**：球色（1–15 号）和台呢 / 木框是真实台球桌的一部分，不能按主题变；canvas 的 `fillStyle` 也不经过 CSS 变量。和 D517 的牌桌皮肤同一类，只是从 CSS 挪到了 canvas。**代价 / 可改**：新增 canvas 皮肤时沿用这条；若以后有 canvas 能读 `getComputedStyle` 的 token，优先用 token。
+
+**验证**：`npm run lint` / `npm --prefix web run typecheck` / `node probes/billiards-practice.mjs` 通过；颜色值只出现在这两个文件与 `game.css` 里。

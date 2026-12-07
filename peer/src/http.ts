@@ -39,6 +39,7 @@ import { assertMixedGate } from "./mixed-gate.ts";
 import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
+import type { BilliardsService } from "./game/billiards/http.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -53,6 +54,7 @@ export interface PeerContext {
   activity: LocalActivity;
   groups: Groups;
   game: GameService;
+  billiards: BilliardsService;
 }
 
 /**
@@ -467,12 +469,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, result.status, result.body);
       }
 
-      // 斗地主（D510）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
-      // 四个巨石文件的 max-lines 棘轮（D498）只许变小，游戏代码不许堆进来。
-      if (await handleGameHttp({ game, url, req, res, loopback, readBody, json })) return;
-
-      // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin（决定 13/24）：
-      // token 只在收方 begin 成功后才存在，伪造 from 的人拿不到 token，写不进盘。
+      // 游戏（斗地主 D510 / 中八 #940）：端点各自一块，这里只做一次转调（D498 巨石只许变小）。
+      if (await handleGameHttp({ game, billiards: ctx.billiards, url, req, res, loopback, readBody, json })) return;
+      // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin：token 只在收方 begin 成功后才有。
+      // 伪造 from 的人拿不到 token，写不进盘。
       if (url.pathname === "/peer/file/begin" && req.method === "POST") {
         const body = await readBody(req).catch(() => null);
         if (!body) return json(res, 400, { error: "bad begin", retryable: false });

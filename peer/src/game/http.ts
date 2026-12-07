@@ -1,4 +1,6 @@
 import type http from "node:http";
+import { handleBilliardsHttp } from "./billiards/http.ts";
+import type { BilliardsService } from "./billiards/http.ts";
 import { asText } from "./card.ts";
 import type { GameService } from "./service.ts";
 import type { TableAction } from "./table.ts";
@@ -14,6 +16,8 @@ import type { TableAction } from "./table.ts";
  */
 export interface GameHttpCtx {
   game: GameService;
+  /** #940 的中八练习桌。 */
+  billiards: BilliardsService;
   url: URL;
   req: http.IncomingMessage;
   res: http.ServerResponse;
@@ -110,6 +114,7 @@ function fail(ctx: GameHttpCtx, err: unknown): void {
 
 /** 认领了这条请求就返回 true（已经写过响应），否则 false 交回 http.ts 的分派。 */
 export async function handleGameHttp(ctx: GameHttpCtx): Promise<boolean> {
+  if (await handleBilliardsHttp(ctx)) return true;
   const local = ctx.url.pathname.startsWith("/game/");
   if (local && !ctx.loopback) {
     ctx.json(ctx.res, 403, { error: "只对回环开放" });

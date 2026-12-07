@@ -15,6 +15,7 @@ import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
 import { GameService } from "./game/service.ts";
+import { BilliardsService } from "./game/billiards/service.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -154,6 +155,9 @@ const game = new GameService({
 // 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
 messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
+// 中八练习台（#940）：只有本机这一张桌，没有定时器；状态按查询时间懒推进。
+const billiards = new BilliardsService({ nodeId, nickname: () => cfg.nickname, log });
+
 const server = createPeerServer({
   cfg,
   nodeId,
@@ -167,6 +171,7 @@ const server = createPeerServer({
   activity,
   groups,
   game,
+  billiards,
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
