@@ -36,8 +36,9 @@ const check = (name, ok, extra = "") => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mod = (p) => import(pathToFileURL(path.join(REPO, p)).href);
-const { BilliardsService, BilliardsError } = await mod("peer/src/game/billiards/service.ts");
+const { BilliardsService } = await mod("peer/src/game/billiards/service.ts");
 const { handleBilliardsHttp } = await mod("peer/src/game/billiards/http.ts");
+const { handlePeerBilliardsRoute } = await mod("bridge/src/peer-billiards.ts");
 
 // ---------------------------------------------------------------- 页面 bundle
 
@@ -121,25 +122,31 @@ function startBridge(service, log) {
       return;
     }
     if (url.pathname.startsWith("/api/peer/billiards/")) {
-      const op = url.pathname.slice("/api/peer/billiards/".length);
-      try {
-        if (op === "open" && req.method === "POST") return json(res, 200, service.open());
-        if (op === "state" && req.method === "GET") return json(res, 200, await service.state());
-        if (op === "leave" && req.method === "POST") return json(res, 200, await service.leave());
-        if (op === "close" && req.method === "POST") return json(res, 200, service.close());
-        if (op === "invite" && req.method === "POST") return json(res, 200, service.invite((await readBody(req)).to));
-        if (op === "join" && req.method === "POST") return json(res, 200, await service.join(await readBody(req)));
-        if (op === "act" && req.method === "POST") {
-          const body = await readBody(req);
-          log.lastAct = body;
-          return json(res, 200, await service.act(body.act, body.rev));
-        }
-        return json(res, 404, { error: "没有这个端点" });
-      } catch (err) {
-        const status = err instanceof BilliardsError ? err.status : 400;
-        log.errors.push({ op, status, message: String(err?.message ?? err) });
-        return json(res, status, { error: String(err?.message ?? err), ...(err?.state ? { state: err.state } : {}) });
-      }
+      const wrap =
+        (op, fn) =>
+        async (...args) => {
+          try {
+            return await fn(...args);
+          } catch (err) {
+            log.errors.push({ op, status: err?.status, message: String(err?.message ?? err) });
+            throw err;
+          }
+        };
+      const peer = {
+        billiardsOpen: wrap("open", () => service.open()),
+        billiardsJoin: wrap("join", (invite) => service.join(invite)),
+        billiardsState: wrap("state", () => service.state()),
+        billiardsInvite: wrap("invite", (to) => service.invite(to)),
+        billiardsAct: wrap("act", (act, rev) => {
+          log.lastAct = { act, rev };
+          return service.act(act, rev);
+        }),
+        billiardsLeave: wrap("leave", () => service.leave()),
+        billiardsClose: wrap("close", () => service.close()),
+      };
+      const claimed = await handlePeerBilliardsRoute({ url, req, res, peer, readBody, json });
+      if (!claimed) json(res, 404, { error: "没有这个端点" });
+      return;
     }
     if (url.pathname === "/api/peer/game/state") return json(res, 404, { error: "还没坐桌" });
     if (url.pathname === "/api/peer/game/scores") return json(res, 200, { total: 0, recent: [] });
@@ -296,6 +303,25 @@ try {
     guestSeats.includes("座位 2/2") && guestSeats.includes("甲") && guestSeats.includes("乙"),
     guestSeats,
   );
+  let noKey = 0;
+  try {
+    hostService.lanJoin({ tableId: invite.game.tableId, token: invite.game.token, nodeId: "node-guest" });
+  } catch (err) {
+    noKey = err?.status ?? 0;
+  }
+  check("知道 nodeId 也不能无口令抢座", noKey === 403, String(noKey));
+  let wrongKey = 0;
+  try {
+    hostService.lanJoin({
+      tableId: invite.game.tableId,
+      token: invite.game.token,
+      nodeId: "node-guest",
+      key: "0000000000000000",
+    });
+  } catch (err) {
+    wrongKey = err?.status ?? 0;
+  }
+  check("旧口令不能顶掉座位", wrongKey === 403, String(wrongKey));
   const hostSeats = await waitText(host, ".bl-seats", "座位 2/2", 5_000);
   check("房主这边也看到乙坐下", hostSeats.includes("乙"), hostSeats);
   const guestWait = (await guest.locator(".bl-result").textContent()) ?? "";

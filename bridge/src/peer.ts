@@ -600,6 +600,10 @@ export class PeerHost {
     return this.call("/game/billiards/open");
   }
 
+  billiardsJoin(invite: unknown): Promise<unknown> {
+    return this.call("/game/billiards/join", invite);
+  }
+
   billiardsState(): Promise<unknown> {
     return this.request("GET", "/game/billiards/state");
   }

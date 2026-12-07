@@ -1,4 +1,6 @@
 import { randomBytes, randomInt } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Messages } from "../../messages.ts";
 import { asRecord, asText, inviteText, normalizeInvite, type GameInvite } from "../card.ts";
 import { BilliardsMatch } from "./match.ts";
@@ -25,6 +27,8 @@ export interface BilliardsDeps {
   log?: (msg: string) => void;
   /** 测试注入时钟；不传就用 `Date.now`。 */
   now?: () => number;
+  /** 客人座位口令的落盘位置；不传就只在内存（测试）。 */
+  storePath?: string;
 }
 
 /** 本机坐在别人的桌上时记住的东西；key 是那一座的口令。 */
@@ -46,9 +50,12 @@ export class BilliardsService {
   private guest: GuestSeat | null = null;
   private closed: { tableId: string; at: number } | null = null;
   private readonly deps: BilliardsDeps;
+  private readonly guestPath?: string;
 
   constructor(deps: BilliardsDeps) {
     this.deps = deps;
+    this.guestPath = deps.storePath;
+    this.guest = this.loadGuest();
   }
 
   open(): BilliardsState {
@@ -113,7 +120,7 @@ export class BilliardsService {
       return state;
     } catch (err) {
       // 房主关桌 / 进程没了：把本机的「我还坐着」清掉，页面回大厅。
-      if (err instanceof BilliardsError && (err.status === 404 || err.status === 410)) this.guest = null;
+      if (err instanceof BilliardsError && (err.status === 404 || err.status === 410)) this.setGuest(null);
       throw err;
     }
   }
@@ -141,7 +148,7 @@ export class BilliardsService {
     if (this.match) {
       if (invite.tableId !== this.match.tableId) throw new BilliardsError("你已经开了一张桌，先关掉它", 409);
       if (invite.token !== this.match.token) throw new BilliardsError("桌令牌不对", 403);
-      this.match.join(this.deps.nodeId, this.deps.nickname());
+      // 房主自己的桌：座位在开台时就建好了，不能再拿一张没有口令的 join 去碰它。
       return this.match.viewFor(this.deps.nodeId);
     }
     if (invite.host === this.deps.nodeId) throw new BilliardsError("桌主已离开", 410);
@@ -160,7 +167,7 @@ export class BilliardsService {
       key: seat.key || undefined,
     });
     if (!joined.key) throw new BilliardsError("房主没回座位口令", 502);
-    this.guest = { ...seat, key: joined.key };
+    this.setGuest({ ...seat, key: joined.key });
     return joined.state;
   }
 
@@ -172,7 +179,7 @@ export class BilliardsService {
     }
     const guest = this.guest;
     if (!guest) return { ok: true };
-    this.guest = null;
+    this.setGuest(null);
     // 离开不带 rev：带 0 会被房主当成「状态落后」回 409，座位一直挂到掉线扫描。
     await this.remote<BilliardsState>(guest, "act", {
       nodeId: this.deps.nodeId,
@@ -235,6 +242,45 @@ export class BilliardsService {
   }
 
   // ---------------------------------------------------------------- 内部
+
+  private setGuest(guest: GuestSeat | null): void {
+    this.guest = guest;
+    if (!this.guestPath) return;
+    try {
+      if (!guest) {
+        rmSync(this.guestPath, { force: true });
+        return;
+      }
+      mkdirSync(dirname(this.guestPath), { recursive: true });
+      const tmp = `${this.guestPath}.tmp`;
+      writeFileSync(tmp, JSON.stringify(guest), "utf8");
+      renameSync(tmp, this.guestPath);
+    } catch (err) {
+      this.deps.log?.(`中八座位口令落盘失败：${(err as Error).message}`);
+    }
+  }
+
+  private loadGuest(): GuestSeat | null {
+    if (!this.guestPath) return null;
+    try {
+      const raw = JSON.parse(readFileSync(this.guestPath, "utf8")) as Partial<GuestSeat>;
+      if (
+        typeof raw.tableId !== "string" ||
+        typeof raw.token !== "string" ||
+        typeof raw.host !== "string" ||
+        typeof raw.key !== "string" ||
+        !raw.tableId ||
+        !raw.token ||
+        !raw.host ||
+        !raw.key
+      ) {
+        return null;
+      }
+      return { tableId: raw.tableId, token: raw.token, host: raw.host, key: raw.key };
+    } catch {
+      return null;
+    }
+  }
 
   private closeTable(): void {
     const match = this.match;

@@ -61,7 +61,7 @@ export class BilliardsMatch {
   join(nodeId: string, nickname: string, key?: string): { seat: number; key: string } {
     const existing = this.seatOf(nodeId);
     if (existing) {
-      if (key !== undefined && key !== existing.key) throw new BilliardsError("这张桌不认这个座位", 403);
+      if (key !== existing.key) throw new BilliardsError("这张桌不认这个座位", 403);
       if (existing.left) throw new BilliardsError("这一局已经结束了", 409);
       return { seat: existing.seat, key: existing.key };
     }

@@ -156,7 +156,14 @@ const game = new GameService({
 messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
 // 中八（#940 练习台 / #942 好友对局）：权威桌只在房主进程里，没有定时器；状态按查询时间懒推进。
-const billiards = new BilliardsService({ nodeId, nickname: () => cfg.nickname, discovery, messages, log });
+const billiards = new BilliardsService({
+  nodeId,
+  nickname: () => cfg.nickname,
+  discovery,
+  messages,
+  log,
+  storePath: statePath("billiards.json"),
+});
 
 const server = createPeerServer({
   cfg,

@@ -31,6 +31,7 @@ interface Route {
 
 const LOCAL_ROUTES: Record<string, Route> = {
   "/game/billiards/open": { method: "POST", body: "optional", run: (c) => c.billiards.open() },
+  "/game/billiards/join": { method: "POST", body: "required", run: (c, body) => c.billiards.join(body) },
   "/game/billiards/state": { method: "GET", run: (c) => c.billiards.state() },
   "/game/billiards/act": { method: "POST", body: "required", run: actRoute },
   "/game/billiards/leave": { method: "POST", body: "optional", run: (c) => c.billiards.leave() },

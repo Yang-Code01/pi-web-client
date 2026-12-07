@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const { BilliardsService } = await import("../src/game/billiards/service.ts");
 const { handleBilliardsHttp } = await import("../src/game/billiards/http.ts");
@@ -216,8 +219,56 @@ test("两台 peer：客人重连回原座（同一把口令），第三个人坐
     const reconnected = await guest.join(invite);
     assert.equal(reconnected.seat, 1);
     assert.equal(reconnected.seats.length, 2);
+    // 知道 nodeId 但没有座位口令：不能把别人的座位拿走（D516）。
+    assert.throws(
+      () => host.lanJoin({ tableId: opened.tableId, token: opened.token, nodeId: "node-b" }),
+      (err) => statusOf(err) === 403,
+    );
+    assert.throws(
+      () =>
+        host.lanJoin({
+          tableId: opened.tableId,
+          token: opened.token,
+          nodeId: "node-b",
+          key: "0000000000000000",
+        }),
+      (err) => statusOf(err) === 403,
+    );
     await assert.rejects(third.join(invite), (err) => statusOf(err) === 409);
   } finally {
     await new Promise<void>((resolve) => hostServer.server.close(() => resolve()));
+  }
+});
+
+test("客人座位口令落盘：peer 重启后还能拿原口令回原座", async () => {
+  const clock = { now: 1_000_000 };
+  const dir = mkdtempSync(join(tmpdir(), "pi-billiards-"));
+  const storePath = join(dir, "guest.json");
+  const host = new BilliardsService({ nodeId: "node-host", nickname: () => "甲", now: () => clock.now });
+  const hostServer = await serve(host);
+  const deps = {
+    nodeId: "node-b",
+    nickname: () => "乙",
+    now: () => clock.now,
+    storePath,
+    discovery: {
+      byId: (id: string) => (id === "node-host" ? { addr: "127.0.0.1", port: hostServer.port } : null),
+    } as never,
+  };
+  try {
+    const opened = host.open();
+    const invite = { kind: "billiards", tableId: opened.tableId, token: opened.token, host: "node-host" };
+    const guest = new BilliardsService(deps);
+    await guest.join(invite);
+
+    // 模拟客人这台 peer 重启：新的 service 只从落盘口令恢复。
+    const restarted = new BilliardsService(deps);
+    const state = await restarted.state();
+    assert.equal(state.seat, 1);
+    assert.equal(state.seats.length, 2);
+    assert.equal(state.role, "guest");
+  } finally {
+    await new Promise<void>((resolve) => hostServer.server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
   }
 });

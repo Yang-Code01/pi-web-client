@@ -123,7 +123,7 @@ test("加入自己的桌：斗地主邀请卡 400、令牌不对 403，号与令
   assert.equal(joined.role, "host");
 });
 
-test("客房：第二个座位发一把 16 位口令，重连不带口令回原座、带错口令 403，第三个人坐满 409", () => {
+test("客房：第二个座位发一把 16 位口令，重连必须带原口令（不带/带错都 403），第三个人坐满 409", () => {
   const { service } = makeHost();
   const opened = service.open();
   const seat = service.lanJoin({ tableId: opened.tableId, token: opened.token, nodeId: "node-b", nickname: "乙" });
@@ -132,7 +132,19 @@ test("客房：第二个座位发一把 16 位口令，重连不带口令回原�
   assert.equal(seat.state.role, "guest");
   assert.equal(seat.state.seats.length, 2);
 
-  const again = service.lanJoin({ tableId: opened.tableId, token: opened.token, nodeId: "node-b" });
+  assert.throws(
+    () => service.lanJoin({ tableId: opened.tableId, token: opened.token, nodeId: "node-b" }),
+    (err) => {
+      assert.equal(statusOf(err).status, 403);
+      return true;
+    },
+  );
+  const again = service.lanJoin({
+    tableId: opened.tableId,
+    token: opened.token,
+    nodeId: "node-b",
+    key: seat.key,
+  });
   assert.equal(again.key, seat.key);
   assert.equal(again.state.seat, 1);
 
