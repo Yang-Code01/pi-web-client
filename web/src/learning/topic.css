@@ -820,6 +820,12 @@
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
+/* 从地图落到右栏里的那一条：卡片里每一格没有内边距，补出来的边只画底色、不改版面。 */
+.lp-card-turn.flash {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
 /* 顶上那颗「回到刚才那一页」：只有从地图跳过来之后才出现。 */
 .tp-back {
   position: absolute;

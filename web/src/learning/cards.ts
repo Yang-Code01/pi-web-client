@@ -62,6 +62,8 @@ function shortQuote(text: string): string {
 /** 一格问答（紧凑版：卡片里没地方摆整页那一套间距）。 */
 function cardTurn(row: QaRow): HTMLElement {
   const turn = el("section", "lp-card-turn");
+  // 从地图点了一行落到这儿：右栏要能按问答 id 找到它（滚过去 + 闪一下）。
+  turn.dataset.qa = row.id;
   turn.append(el("p", "lp-card-q", row.q));
   const body = paintAnswer(String(row.text ?? ""));
   body.classList.add("lp-card-answer");

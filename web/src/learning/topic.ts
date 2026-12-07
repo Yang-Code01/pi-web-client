@@ -26,7 +26,7 @@ import { askPrompt, openingPrompt } from "./prompt.ts";
 import { scanStream } from "./stream.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
 import { filesOf, startersOf, titleOf } from "./blocks.ts";
-import { button, el } from "./dom.ts";
+import { button, el, flash } from "./dom.ts";
 import { ThreadBody, threadQa } from "./thread.ts";
 import { TONE_COUNT } from "./marks.ts";
 import { outlineOf, type Outline } from "./pages.ts";
@@ -376,29 +376,36 @@ class TopicPage {
     return this.list.querySelector<HTMLElement>(`[data-qa="${key}"]`);
   }
 
-  /** 跳到那一页 / 那条链：页是就地滚过去，链是换到右欄（不再换路由；要整页点卡片上的「展开」）。 */
-  private jumpTo(key: string, kind: JumpKind): void {
+  /**
+   * 跳到那一页 / 那条链：页是就地滚过去，链是换到右欄（不再换路由；要整页点卡片上的「展开」）。
+   * `at` 是链里要落到的那条问答（地图上点的就是那一行）。
+   */
+  private jumpTo(key: string, kind: JumpKind, at?: string): void {
     this.toc.toggle(false);
     if (kind === "chain") {
       const chain = (this.detail?.chains ?? []).find((row) => row.id === key);
-      if (chain) this.body.pane.showChain(chain, this.detail?.qa ?? []);
+      if (chain) this.body.pane.showChain(chain, this.detail?.qa ?? [], at);
       else this.host.openChain(key);
       return;
     }
-    const at = this.target(key);
-    if (!at) return;
-    const delta = at.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 8;
+    const node = this.target(key);
+    if (!node) return;
+    const delta = node.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 8;
     this.list.scrollTop += delta;
     // 闪的是整格（`[data-qa]` 是回答本体，整格的底才是能看见的那一层）。
-    flash(at.closest<HTMLElement>(".lp-turn") ?? at);
+    flash(node.closest<HTMLElement>(".lp-turn") ?? node);
     this.toc.setCurrent(key);
   }
 
-  /** 从地图跳过来：记下来处，跳完给一颗「回到刚才那一页」。 */
-  private mapJump(key: string, kind: JumpKind, from: MapFrom): void {
+  /** 从地图跳过来：页跳记下来处（给「回到刚才那一页」）；链是在右欄打开、页面没动，不记。 */
+  private mapJump(key: string, kind: JumpKind, from: MapFrom, at?: string): void {
+    if (kind === "chain") {
+      this.jumpTo(key, kind, at);
+      return;
+    }
     this.mapFrom = from;
     this.jumpTo(key, kind);
-    if (kind !== "chain") this.backChip.hidden = false;
+    this.backChip.hidden = false;
   }
 
   /** 回到跳之前那一页与滚动位置（「回到刚才那一页」那颗按钮）。 */
@@ -749,10 +756,4 @@ class TopicPage {
  */
 export function mountTopic(root: HTMLElement, slug: string, host: TopicHost): () => void {
   return new TopicPage(root, slug, host).mount();
-}
-
-/** 跳过去的那一块闪一下，让人知道「到的是这儿」（只改背景，不位移）。 */
-function flash(node: HTMLElement): void {
-  node.classList.add("flash");
-  window.setTimeout(() => node.classList.remove("flash"), 900);
 }

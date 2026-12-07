@@ -11,7 +11,7 @@
 import { tr } from "../i18n/index.ts";
 import type { ChainRow, QaRow } from "./api.ts";
 import { chainCard, newChainId } from "./cards.ts";
-import { button, el } from "./dom.ts";
+import { button, el, flash } from "./dom.ts";
 import type { LearningModelRef } from "./frame.ts";
 import type { Pick } from "./pick.ts";
 
@@ -67,8 +67,11 @@ export class SidePane {
     else this.form(pick);
   }
 
-  /** 目录里点一行链、或者点正文里那条划线：把那条线换到栏里（已问过的轮次一起）。 */
-  showChain(chain: ChainRow, qa: QaRow[]): void {
+  /**
+   * 目录里点一行链、或者点正文里那条划线、或者从地图点进来：把那条线换到栏里（已问过的轮次一起）。
+   * `at` 是地图上点的那条问答：滚到它、闪一下 —— 链里的问答不在正文里，只有这一栏看得见。
+   */
+  showChain(chain: ChainRow, qa: QaRow[], at?: string): void {
     this.showing = chain.id;
     this.cap.textContent = brief(chain.anchor?.text ?? chain.lastQuestion ?? "");
     this.cap.title = chain.anchor?.text ?? chain.lastQuestion ?? "";
@@ -90,7 +93,17 @@ export class SidePane {
       }),
     );
     // 点划线进来时手已经在「问这一条」上了：输入框直接拿焦点（跟以前卡片那条路一样）。
-    this.body.querySelector<HTMLElement>(".lp-card-input")?.focus({ preventScroll: true });
+    // 从地图点一行进来是「看这一条」，焦点留在原地，别把人从落点上带走。
+    if (at) this.land(at);
+    else this.body.querySelector<HTMLElement>(".lp-card-input")?.focus({ preventScroll: true });
+  }
+
+  /** 落到链里的某一条问答：滚进视野并闪一下（跟正文里跳页同一个手感）。 */
+  private land(qaId: string): void {
+    const turn = this.body.querySelector<HTMLElement>(`.lp-card-turn[data-qa="${qaId}"]`);
+    if (!turn) return;
+    turn.scrollIntoView({ block: "nearest" });
+    flash(turn);
   }
 
   /** 页面重取之后叫一声：栏里那条线换上新的轮数，用户打了一半的字别丢。 */

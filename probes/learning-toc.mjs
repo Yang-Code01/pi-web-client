@@ -460,6 +460,57 @@ ok(
 );
 ok((await frame.locator(".tp-back").isVisible()) === false, "回来之后那颗按钮自己收起来");
 
+// ---------------------------------------------------------------- 地图上点链那一块：右栏里打开它，不许落到「链不在了」
+
+// 链那一块的块头与行给的是**链 id**（行再多带一个「落到哪条问答」）。以前拿问答 id 当链 id 往整页跳，
+// 结果是 `#/t/<slug>/c/<qa-id>` —— 那条链不存在，用户看到一整页「这条追问链不在了」。
+const here = await inner.evaluate(() => location.hash);
+await frame.locator(".ln-head .ln-btn", { hasText: "地图" }).click();
+ok(await until(async () => await frame.locator(".tp-map").isVisible(), 3000, "地图打开"), "再打开地图");
+await frame.locator('.tp-map-block[data-block="c-1"] .tp-map-head').click();
+ok(
+  await until(
+    async () => (await frame.locator('.tp-side .lp-card[data-chain="c-1"]').count()) === 1,
+    4000,
+    "右栏里的链",
+  ),
+  "地图上点链那一块的块头：右栏打开这条链",
+);
+ok((await inner.evaluate(() => location.hash)) === here, "没换整页（右栏就长在这一页里）");
+ok((await frame.locator(".tp-missing").count()) === 0, "没落到「这条追问链不在了」那一页");
+await frame.locator(".tp-side-close").click();
+
+await frame.locator(".ln-head .ln-btn", { hasText: "地图" }).click();
+await until(async () => await frame.locator(".tp-map").isVisible(), 3000, "地图又打开");
+await frame.locator('.tp-map-block[data-block="c-1"] .tp-map-row[data-key="c1b"]').click();
+ok(
+  await until(
+    async () => (await frame.locator('.tp-side .lp-card[data-chain="c-1"]').count()) === 1,
+    4000,
+    "右栏里的链",
+  ),
+  "地图上点链里的一行：右栏打开这条链",
+);
+const landedRow = await inner.evaluate(() => {
+  const box = document.querySelector(".tp-side-body").getBoundingClientRect();
+  const at = document.querySelector('.tp-side [data-qa="c1b"]')?.getBoundingClientRect();
+  return at ? { delta: at.top - box.top, height: box.height } : null;
+});
+ok(
+  !!landedRow && landedRow.delta >= 0 && landedRow.delta < landedRow.height,
+  `点的那一行真的进了视野（${landedRow ? Math.round(landedRow.delta) : "没找到"}px）`,
+);
+ok((await inner.evaluate(() => location.hash)) === here, "点一行也不换整页");
+
+// 链是在右栏打开的，页面根本没滚过：之后一次重取（右栏里接着问 → `onChanged` → `paint`）
+// 不该把「回到刚才那一页」凭空搬出来（它的来处是上一次页跳）。
+await frame.locator(".tp-side .lp-card-input").fill("这一条再问一句");
+await frame.locator(".tp-side .lp-card-input").press("Enter");
+ok(await until(async () => state.asks.length >= 1, 5000, "右栏里的提问发出去"), "在右栏里问一句，触发一次重取");
+await sleep(300);
+ok((await frame.locator(".tp-back").isVisible()) === false, "重取之后也没冒出「回到刚才那一页」（页面没滚过）");
+await frame.locator(".tp-side-close").click();
+
 // ---------------------------------------------------------------- 窄版：目录收成按钮 + 浮层
 
 await inner.evaluate(() => {
