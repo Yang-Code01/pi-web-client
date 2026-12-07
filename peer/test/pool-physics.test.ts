@@ -1,7 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PHYS, aimGuide, isLegalCueSpot, rackBalls, simulateShot } from "../src/game/pool/physics.ts";
+import {
+  PHYS,
+  aimGuide,
+  footSpot,
+  isLegalCueSpot,
+  isLegalFreeSpot,
+  pockets,
+  rackBalls,
+  simulateShot,
+  spotNear,
+} from "../src/game/pool/physics.ts";
 import type { PoolBall } from "../src/game/pool/physics.ts";
 
 /** 只留母球与一颗目标球：其余的摆位 / 出界都由这两颗的位置决定。 */
@@ -416,4 +426,105 @@ test("轨迹帧：同一份输入跑两次，帧序列逐位相同", () => {
   const b = simulateShot(rackBalls(1234), shot, { frameStride: 10 });
 
   assert.deepEqual(a.frames, b.frames);
+});
+
+// ------------------------------------------------------------ 自由球与置球点（#950）
+
+test("自由球：台面内任意合法位置都行，范围比开球线宽", () => {
+  // 开球线后：本来就是合法位置。
+  assert.equal(isLegalCueSpot(rackBalls(7), 300, 635), true);
+  // 开球线后之外的合法位置（开球时不行，自由球时行）。
+  assert.equal(isLegalFreeSpot(rackBalls(7), 2400, 635), true);
+  assert.equal(isLegalCueSpot(rackBalls(7), 2400, 635), false);
+});
+
+test("自由球：母球必须完全在台面内，贴库 / 出界不行", () => {
+  const balls = oneBall(300, 300);
+  assert.equal(isLegalFreeSpot(balls, PHYS.BALL_R, 300), true, "刚好贴库算合法");
+  assert.equal(isLegalFreeSpot(balls, PHYS.BALL_R - 0.5, 300), false, "半个球出界不行");
+  assert.equal(isLegalFreeSpot(balls, 300, PHYS.TABLE_H - PHYS.BALL_R + 0.5), false);
+  assert.equal(isLegalFreeSpot(balls, -1, 300), false);
+  assert.equal(isLegalFreeSpot(balls, 300, PHYS.TABLE_H + 1), false);
+});
+
+test("自由球：不能压到别的球（两球心距小于直径不行），落袋的球不算", () => {
+  const balls = twoBalls([300, 300], [900, 300]);
+  const touching = 900 + 2 * PHYS.BALL_R + 0.01;
+  assert.equal(isLegalFreeSpot(balls, touching, 300), true, "刚好贴住不算重叠");
+  assert.equal(isLegalFreeSpot(balls, 900 + 2 * PHYS.BALL_R - 0.5, 300), false, "压进去一点就不行");
+  assert.equal(isLegalFreeSpot(balls, 900, 300), false);
+  const withPocketed = [balls[0]!, { ...balls[1]!, id: 2, pocketed: true }];
+  assert.equal(isLegalFreeSpot(withPocketed, 900, 300), true, "落袋的球不占位置");
+});
+
+test("自由球：不能放在袋口上", () => {
+  const balls = oneBall(300, 300);
+  const cx = PHYS.TABLE_W / 2;
+  const cy = PHYS.TABLE_H / 2;
+  for (const p of pockets()) {
+    // 从袋口圆心朝台面中心走 d：袋口半径 + 球半径以内算压袋。
+    const len = Math.sqrt((cx - p.x) * (cx - p.x) + (cy - p.y) * (cy - p.y));
+    const at = (d: number) => [p.x + ((cx - p.x) / len) * d, p.y + ((cy - p.y) / len) * d] as const;
+    const inside = at(p.r + PHYS.BALL_R - 0.5);
+    const outside = at(p.r + PHYS.BALL_R + 0.5);
+    assert.equal(isLegalFreeSpot(balls, inside[0], inside[1]), false, `离袋口 (${p.x},${p.y}) 太近不该合法`);
+    assert.equal(isLegalFreeSpot(balls, outside[0], outside[1]), true, `离袋口 (${p.x},${p.y}) 够远应该合法`);
+  }
+});
+
+test("自由球：落在袋口上但其实离袋口很远 → 合法（判据是离袋口圆心的距离）", () => {
+  const balls = oneBall(300, 300);
+  // 台面正中离哪个袋口都远。
+  assert.equal(isLegalFreeSpot(balls, PHYS.TABLE_W / 2, PHYS.TABLE_H / 2), true);
+});
+
+test("置球点：脚点（台面右侧四分之一处、中线上）", () => {
+  assert.deepEqual(footSpot(), { x: PHYS.FOOT_X, y: PHYS.TABLE_H / 2 });
+});
+
+test("置球点放回：置球点空着就直接放回去", () => {
+  const balls = twoBalls([300, 300], [900, 300]);
+  assert.deepEqual(spotNear(balls, footSpot()), footSpot());
+});
+
+test("置球点放回：置球点被占 → 沿中线朝母球一侧找最近的空位", () => {
+  const balls = [
+    { id: 0, x: 300, y: 300, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, spin: 0, pocketed: false },
+    { id: 1, x: PHYS.FOOT_X, y: PHYS.TABLE_H / 2, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, spin: 0, pocketed: false },
+  ];
+  const at = spotNear(balls, footSpot());
+  assert.equal(at.y, PHYS.TABLE_H / 2, "还在中线上");
+  assert.ok(at.x < PHYS.FOOT_X, "朝台面左侧（空的一侧）挪");
+  assert.ok(Math.abs(at.x - PHYS.FOOT_X) >= 2 * PHYS.BALL_R, "不压占位的那颗球");
+  assert.equal(isLegalFreeSpot(balls, at.x, at.y), true);
+});
+
+test("置球点放回：返回的位置一定是合法位置", () => {
+  // 塞满整条中线的一排球，置球点肯定被占。
+  const balls = [oneBall(300, 300)[0]!];
+  for (let i = 0; i < 40; i++) {
+    balls.push({
+      id: 1 + i,
+      x: PHYS.FOOT_X + i * 2 * PHYS.BALL_R,
+      y: PHYS.TABLE_H / 2,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      wx: 0,
+      wy: 0,
+      spin: 0,
+      pocketed: false,
+    });
+  }
+  const at = spotNear(balls, footSpot());
+  assert.equal(isLegalFreeSpot(balls, at.x, at.y), true);
+});
+
+test("置球点放回：同样的球位算出同样的位置（确定性）", () => {
+  const balls = [
+    { id: 0, x: 300, y: 300, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, spin: 0, pocketed: false },
+    { id: 1, x: PHYS.FOOT_X, y: PHYS.TABLE_H / 2, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, spin: 0, pocketed: false },
+  ];
+  assert.deepEqual(spotNear(balls, footSpot()), spotNear(balls, footSpot()));
 });

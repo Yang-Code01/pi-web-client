@@ -249,6 +249,56 @@ export function isLegalCueSpot(balls: readonly PoolBall[], x: number, y: number)
   return true;
 }
 
+/** 球心 (x, y) 离任何一个袋口都够远吗（放上去就等于白送一颗）。 */
+function clearOfPockets(x: number, y: number): boolean {
+  for (const p of POCKETS) {
+    const dx = p.x - x;
+    const dy = p.y - y;
+    const min = p.r + PHYS.BALL_R;
+    if (dx * dx + dy * dy < min * min) return false;
+  }
+  return true;
+}
+
+/**
+ * 自由球摆位是否合法：母球必须完全在台面内、不与任何在台面上的球重叠、不在袋口上。
+ * 比 {@link isLegalCueSpot} 宽 —— 不受开球线限制。
+ */
+export function isLegalFreeSpot(balls: readonly PoolBall[], x: number, y: number): boolean {
+  const r = PHYS.BALL_R;
+  if (x < r || x > PHYS.TABLE_W - r) return false;
+  if (y < r || y > PHYS.TABLE_H - r) return false;
+  if (!clearOfPockets(x, y)) return false;
+  const min = 2 * r;
+  for (const b of balls) {
+    if (b.id === CUE_ID || b.pocketed) continue;
+    const dx = b.x - x;
+    const dy = b.y - y;
+    if (dx * dx + dy * dy < min * min) return false;
+  }
+  return true;
+}
+
+/** 置球点（脚点）：台面右侧四分之一处、中线上。目标球出台后放回这里。 */
+export function footSpot(): { x: number; y: number } {
+  return { x: PHYS.FOOT_X, y: PHYS.TABLE_H / 2 };
+}
+
+/**
+ * 找一个离 `want` 最近的合法位置：先试 `want` 本身，被占就沿中线朝台面左侧
+ * （开球区一侧）一格一格挪，挪到合法为止。用纯加法，不用三角函数。
+ */
+export function spotNear(balls: readonly PoolBall[], want: { x: number; y: number }): { x: number; y: number } {
+  const step = PHYS.BALL_R / 2;
+  const y = want.y;
+  let x = want.x;
+  while (x > PHYS.BALL_R) {
+    if (isLegalFreeSpot(balls, x, y)) return { x, y };
+    x -= step;
+  }
+  return { x: PHYS.BALL_R, y };
+}
+
 /** 接触点速度：线速度 + 角速度 × r（r 从球心指向台面）。为零就是纯滚动。 */
 function contactSpeed(b: PoolBall): number {
   const ux = b.vx - b.wy * PHYS.BALL_R;

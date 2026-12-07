@@ -242,7 +242,7 @@ test("回合推进：球全停后轮到下一座，谁出杆都继续打", () =>
   assert.equal(snap.shot!.by, 1);
 });
 
-test("tick：本杆到了 SHOT_MS 还没出杆 → 截止时刻清空、换手、rev 递增", () => {
+test("tick：本杆到了 SHOT_MS 还没出杆 → 换手、重新计时、rev 递增", () => {
   const { table, keys } = seated();
   const startedAt = 1_000;
   const shoot = { kind: "shoot", dirX: 1, dirY: 0, power: 40, tipX: 0, tipY: 0 } as const;
@@ -264,27 +264,28 @@ test("tick：本杆到了 SHOT_MS 还没出杆 → 截止时刻清空、换手�
   assert.equal(snap.turn, 1);
   assert.equal(snap.rev, revBefore);
 
-  // 到点：出杆窗口超时 → 清空截止时刻、换手（怎么判负是 #952）。
+  // 到点：出杆窗口超时 → 换手（等同「一颗没进」），下一杆重新计时。
   keepAlive(startedAt + SHOT_MS);
   table.tick(startedAt + SHOT_MS);
   snap = table.snapshot(startedAt + SHOT_MS);
-  assert.equal(snap.deadline, null, "超时后不再计时");
+  assert.equal(snap.deadline, startedAt + 2 * SHOT_MS, "下一杆重新计时");
   assert.equal(snap.turn, 0);
   assert.equal(snap.rev, revBefore + 1);
   assert.equal(snap.phase, "aiming");
 });
 
-test("tick：没人出杆时 deadline 为空，tick 不动状态", () => {
+test("tick：还没到截止时刻时 tick 不动状态", () => {
   const { table } = seated();
   const now = 1_000 + OFFLINE_MS;
   table.heartbeat(ME.node, now);
   table.heartbeat(B.node, now);
   const before = table.snapshot(now);
+  assert.equal(before.deadline, 1_000 + SHOT_MS, "两座坐齐就开始计时");
 
   table.tick(now);
 
   const after = table.snapshot(now);
-  assert.equal(after.deadline, null);
+  assert.equal(after.deadline, before.deadline);
   assert.equal(after.rev, before.rev);
   assert.equal(after.turn, before.turn);
   assert.equal(after.phase, "aiming");
@@ -365,9 +366,9 @@ test("tick：暂停后离线那座心跳回来 → 恢复 aiming、pausedFor 清
   );
   assert.doesNotThrow(() =>
     table.act(
-      B.node,
+      ME.node,
       { kind: "shoot", dirX: 1, dirY: 0, power: 40, tipX: 0, tipY: 0 },
-      { rev: snap.rev, key: keys[1] },
+      { rev: snap.rev, key: keys[0] },
       gone,
     ),
   );
