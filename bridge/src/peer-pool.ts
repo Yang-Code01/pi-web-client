@@ -27,6 +27,7 @@ const ROUTES: Record<string, Route> = {
   "/api/peer/pool/invite": { method: "POST", run: (c) => c.peer.poolInvite(toList(c.body.to)) },
   "/api/peer/pool/join": { method: "POST", run: (c) => c.peer.poolJoin(c.body.invite) },
   "/api/peer/pool/state": { method: "GET", run: (c) => c.peer.poolState(sinceOf(c.url)) },
+  "/api/peer/pool/scores": { method: "GET", run: (c) => c.peer.poolScores() },
   "/api/peer/pool/act": {
     method: "POST",
     run: (c) => c.peer.poolAct(c.body.act, Number(c.body.rev), keyOf(c.body.key)),

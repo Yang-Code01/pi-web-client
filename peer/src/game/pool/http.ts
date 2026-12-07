@@ -39,6 +39,7 @@ const LOCAL_ROUTES: Record<string, Route> = {
   "/pool/invite": { method: "POST", body: "required", run: (c, b) => c.pool.invite(toList(b.to)) },
   "/pool/join": { method: "POST", body: "required", run: (c, b) => c.pool.join(b.invite) },
   "/pool/state": { method: "GET", run: (c) => c.pool.state(sinceOf(c)) },
+  "/pool/scores": { method: "GET", run: (c) => c.pool.scoresView() },
   "/pool/act": { method: "POST", body: "required", run: actRoute },
   "/pool/leave": { method: "POST", run: (c) => c.pool.leave() },
   "/pool/close": { method: "POST", run: (c) => c.pool.close() },

@@ -618,6 +618,11 @@ export class PeerHost {
     return this.call("/pool/join", { invite });
   }
 
+  /** 中八（#952）：本机自己的战绩（总胜 / 总负 / 最近几局）。 */
+  poolScores(): Promise<unknown> {
+    return this.request("GET", "/pool/scores");
+  }
+
   poolLeave(): Promise<unknown> {
     return this.call("/pool/leave");
   }

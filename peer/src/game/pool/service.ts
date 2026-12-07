@@ -1,7 +1,8 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readJson, statePath, writeJson } from "../../config.ts";
 import { PoolTable, PoolTableError, TABLE_ID_RE, TOKEN_RE } from "./table.ts";
-import { normalizePoolInvite, poolInviteText, type PoolInvite } from "./card.ts";
+import { normalizePoolInvite, normalizePoolResult, poolInviteText, poolResultText, type PoolInvite } from "./card.ts";
+import { PoolScores, type PoolScoreBook } from "./scores.ts";
 import type { PoolAction, PoolSnapshot } from "./pool-types.ts";
 
 /**
@@ -44,6 +45,8 @@ export interface PoolServiceDeps {
   now?: () => number;
   /** 「我现在坐在哪张桌」落盘的位置：缺省 `statePath("pool", "current.json")`。 */
   file?: string;
+  /** 战绩本落盘的位置：缺省 `statePath("pool", "pool-scores.json")`（与斗地主的 `scores.json` 分开）。 */
+  scoresFile?: string;
 }
 
 export interface PoolCurrent {
@@ -71,11 +74,17 @@ export class PoolService {
   private readonly file: string;
   private readonly deps: PoolServiceDeps;
   private readonly now: () => number;
+  private readonly scores: PoolScores;
+  /** 已经结算过的那一局（`桌号:局号`）：同一局只记一次、只投一次。 */
+  private settled: string | null = null;
+  /** 桌上见过的人叫什么：客人那台自己不开桌，得靠快照里的昵称记住对手（#952）。 */
+  private readonly names = new Map<string, string>();
 
   constructor(deps: PoolServiceDeps) {
     this.deps = deps;
     this.now = deps.now ?? (() => Date.now());
     this.file = deps.file ?? statePath("pool", "current.json");
+    this.scores = new PoolScores(deps.nodeId, deps.log, deps.scoresFile ?? statePath("pool", "pool-scores.json"));
   }
 
   /**
@@ -107,6 +116,7 @@ export class PoolService {
     table.join(this.deps.nodeId, this.deps.nickname(), now);
     this.table = table;
     this.closed = null;
+    this.settled = null;
     this.current = {
       tableId,
       token,
@@ -195,12 +205,14 @@ export class PoolService {
         key: current.key,
         since,
       });
+      this.noteNames(state);
       return { current: { ...current }, state };
     }
     const table = this.requireTable();
     const now = this.now();
     table.heartbeat(this.deps.nodeId, now);
     table.tick(now);
+    this.settleIfOver(table, now);
     return { current: { ...current }, state: table.snapshot(now, since) };
   }
 
@@ -215,6 +227,7 @@ export class PoolService {
         act: parsed.action,
         rev: parsed.rev,
       });
+      this.noteNames(state);
       return { current: { ...current }, state };
     }
     const table = this.requireTable();
@@ -226,6 +239,7 @@ export class PoolService {
     } catch (err) {
       throw toPoolError(err);
     }
+    this.settleIfOver(table, now);
     return { current: { ...current }, state: table.snapshot(now) };
   }
 
@@ -264,6 +278,7 @@ export class PoolService {
     const now = this.now();
     table.heartbeat(nodeId, now);
     table.tick(now);
+    this.settleIfOver(table, now);
     const raw =
       query.since === undefined || query.since === null || query.since === "" ? undefined : Number(query.since);
     return table.snapshot(now, Number.isFinite(raw) ? raw : undefined);
@@ -287,9 +302,102 @@ export class PoolService {
     const rev = body.rev === undefined ? undefined : Number(body.rev);
     const now = this.now();
     try {
-      return table.act(nodeId, act as PoolAction, { rev, key: asText(body.key) }, now);
+      const state = table.act(nodeId, act as PoolAction, { rev, key: asText(body.key) }, now);
+      this.settleIfOver(table, now);
+      return state;
     } catch (err) {
       throw toPoolError(err);
+    }
+  }
+
+  // ---------------------------------------------------------------- 战绩（#952）
+
+  /** 本机自己的战绩：总胜 / 总负 / 最近几局。游戏页那张卡片读的就是它。 */
+  scoresView(): PoolScoreBook {
+    return this.scores.read();
+  }
+
+  /**
+   * 收到房主投过来的成绩条（`messages.gameResultHook` 按形状分流到这儿）。
+   * 双重校验：发件人必须是房主本人，且本机确实坐在那张桌上 —— 否则谁都能给自己发一条「赢了」。
+   * 同一局（`房主:桌号:局号`）只记一次，重投 / 重放不会重复记。
+   */
+  recordPoolResult(raw: unknown, from: string): boolean {
+    const rec = normalizePoolResult(raw);
+    if (!rec) {
+      this.deps.log("忽略一条格式不对的中八成绩");
+      return false;
+    }
+    const mine = this.current;
+    if (rec.host !== from || mine?.tableId !== rec.tableId || mine.host !== rec.host) {
+      this.deps.log(`忽略一条来路不明的中八成绩（${from.slice(0, 8)} / 桌 ${rec.tableId}）`);
+      return false;
+    }
+    return this.scores.record({
+      host: rec.host,
+      tableId: rec.tableId,
+      roundId: rec.roundId,
+      opponent: rec.host,
+      opponentName: this.seatName(rec.host),
+      won: rec.won,
+      reason: rec.reason,
+      at: rec.at ?? Date.now(),
+    });
+  }
+
+  /**
+   * 对手当时的昵称：从看过的快照里认（客人那台自己不开桌，没有牌桌可查），认不出就退回 nodeId 前 8 位。
+   * 昵称只用于战绩页显示，校验身份靠的是 host / tableId。
+   */
+  private seatName(nodeId: string): string {
+    return this.names.get(nodeId) ?? nodeId.slice(0, 8);
+  }
+
+  /** 每看过一份快照就把座上的人名记下来 —— 客人那台只有这条路能认出对手。 */
+  private noteNames(state: PoolSnapshot): void {
+    for (const seat of state.seats) if (seat.nodeId && seat.nickname) this.names.set(seat.nodeId, seat.nickname);
+  }
+
+  /**
+   * 房主侧的结算钩子：牌桌一局打完（`result` 有了），就把这一局记下、给客人投一次成绩条。
+   * 判定靠 `tableId:round` 幂等 —— 客人认输那一刻房主可能不在，之后轮询到就补记，不会漏也不会重。
+   */
+  private settleIfOver(table: PoolTable, now: number): void {
+    const state = table.snapshot(now);
+    this.noteNames(state);
+    const result = state.result;
+    if (!result) return;
+    const key = `${state.tableId}:${state.round}`;
+    if (this.settled === key) return;
+    this.settled = key;
+    const me = this.deps.nodeId;
+    const opponent = state.seats.find((s) => s.nodeId && s.nodeId !== me);
+    if (!opponent) return;
+    const won = result.winner === state.seats.find((s) => s.nodeId === me)?.seat;
+    this.scores.record({
+      host: me,
+      tableId: state.tableId,
+      roundId: String(state.round),
+      opponent: opponent.nodeId,
+      opponentName: opponent.nickname,
+      won,
+      reason: result.reason,
+      at: now,
+    });
+    const payload = {
+      host: me,
+      tableId: state.tableId,
+      roundId: String(state.round),
+      won: !won,
+      reason: result.reason,
+      at: now,
+    };
+    try {
+      this.deps.messages.send(opponent.nodeId, poolResultText(!won, result.reason), undefined, undefined, {
+        poolResult: payload,
+      });
+    } catch (err) {
+      this.deps.log(`中八成绩没送到 ${opponent.nodeId.slice(0, 8)}：${(err as Error).message}`);
     }
   }
 
@@ -352,6 +460,7 @@ export class PoolService {
       },
     );
     if (!joined.key) throw new PoolError("房主没回座位口令", 502);
+    this.noteNames(joined.state);
     this.current = { tableId: invite.tableId, token: invite.token, host: invite.host, role: "guest", key: joined.key };
     this.save();
     return { current: { ...this.current }, state: joined.state };
@@ -441,7 +550,7 @@ export class PoolService {
 }
 
 /** 不比版本号就能做的房间态动作：漏带 rev 也认。 */
-const ROOM_FREE = new Set<string>(["ready", "leave"]);
+const ROOM_FREE = new Set<string>(["ready", "leave", "forfeit", "rematch", "say"]);
 
 function asRecord(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};

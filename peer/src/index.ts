@@ -153,7 +153,12 @@ const game = new GameService({
   log,
 });
 // 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
-messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
+// 同一个钩子按形状分流：带 `won` 的是中八（#952），其余归斗地主。
+messages.gameResultHook = (payload, from) => {
+  const isPool = Boolean(payload && typeof payload === "object" && "won" in payload);
+  if (isPool) pool.recordPoolResult(payload, from);
+  else game.recordResult(payload, from);
+};
 
 // 中八（#949 / #951）：一台机器一张桌，权威在房主进程内存里；同样没有定时器，按查询时间懒推进。
 // 客人那台要靠 discovery 找到房主、要靠 messages 把邀请卡发出去。
