@@ -334,6 +334,40 @@ check(
   agree.data.state.groups.every((g) => g === null) && agree.data.state.potted.length === 0,
 );
 
+// ================================================================ 斗地主回归（#953 验收 ④）
+
+// 中八与斗地主共用同一个桥与同一份消息历史：接进去之后，斗地主的开桌 / 邀请 / 加入不能坏，
+// 斗地主的邀请卡也不能沾上中八的字段。两台都打完一局中八了，这里的断言才有意义。
+{
+  const open = await api(IDS[0], "/api/peer/game/open", {});
+  check("斗地主开桌 200", open.status === 200, JSON.stringify(open.data).slice(0, 100));
+  if (open.status === 200) {
+    const { tableId, token, host } = open.data.current ?? open.data;
+    const inv = await api(IDS[0], "/api/peer/game/invite", { to: [nodes[1]] });
+    check("斗地主邀请 200", inv.status === 200 && inv.data.sent === 1, JSON.stringify(inv.data).slice(0, 100));
+    const ddzHist = await api(IDS[1], `/api/peer/messages?peer=${encodeURIComponent(host)}`);
+    const ddzCard = (ddzHist.data.entries ?? []).filter((e) => e.game).at(-1);
+    check("斗地主邀请卡带的是 game 字段", Boolean(ddzCard), ddzCard ? ddzCard.text : "没有");
+    check("斗地主邀请卡不带中八的 pool 字段", Boolean(ddzCard) && ddzCard.pool === undefined);
+    const joinDdz = await api(IDS[1], "/api/peer/game/join", { tableId, token, host });
+    check("斗地主加入 200", joinDdz.status === 200, joinDdz.data.error ?? "");
+    const ddzState = await api(IDS[1], "/api/peer/game/state");
+    check(
+      "斗地主状态 200 且两座都有人",
+      ddzState.status === 200 && (ddzState.data.state?.seats?.length ?? 0) >= 2,
+      `seats=${ddzState.data.state?.seats?.length}`,
+    );
+    await api(IDS[0], "/api/peer/game/close", {});
+  }
+  // 中八那张桌还在打（第 2 局刚开打）：斗地主开桌再关桌，不能动它。
+  const poolAfter = await poolApi(0, "/state");
+  check(
+    "斗地主开桌 / 关桌不动中八那张桌",
+    poolAfter.status === 200 && poolAfter.data.state?.tableId === tableId && poolAfter.data.state?.phase === "aiming",
+    `${poolAfter.status} ${poolAfter.data.state?.tableId} ${poolAfter.data.state?.phase}`,
+  );
+}
+
 // ================================================================ 页面部分
 
 if (!NO_UI) {
