@@ -1,19 +1,23 @@
 /**
- * 游戏中心里「中八」这一页（#949）：本机一桌。
+ * 游戏中心里「中八」这一页（#949 / #950）：本机一桌。
  *
  * 只跟本机桥的 `/api/peer/pool/*` 说话。物理在 `peer/src/game/pool/physics.ts`：
  * 出杆那一刻权威已经算到底，页面拿 `ShotRecord` 用同一份代码重算并录帧（`pool-playback.ts`），
  * 按真实时间播一遍，播完对齐权威快照。瞄准线只画到第一接触点（`aimGuide`）。
  *
- * 本票不做规则判定（#950）：谁出杆、进了谁家的球都不管，牌桌说轮到谁就轮到谁。
+ * 规则判定全在权威端（`rules.ts` / `table.ts`），页面只读快照：`groupsOpen` / `groups` /
+ * `freeBall` / `score` / `result` / `potted` / `last` 决定顶栏、提示条与结算层画什么。
+ * 页面只判「能不能出杆 / 能不能摆白球」这类纯输入约束（`canAct` / `canPlace`）。
  */
 
-import { CUE_ID, PHYS, aimGuide, isLegalCueSpot } from "../../../../peer/src/game/pool/physics.ts";
+import { CUE_ID, PHYS, aimGuide, isLegalCueSpot, isLegalFreeSpot } from "../../../../peer/src/game/pool/physics.ts";
 import type { AimGuide, PoolBall, ShotFrame } from "../../../../peer/src/game/pool/physics.ts";
 import { tr } from "../../i18n/index.ts";
 import { Sfx } from "../game-sfx.ts";
+import { ic } from "../icons.ts";
 import { chargePower, snapTip } from "./pool-geom.ts";
 import type { Point } from "./pool-geom.ts";
+import { groupText, reasonText, shotNotice } from "./pool-hud.ts";
 import {
   DRIFT_TOLERANCE_MM,
   FRAME_MS,
@@ -25,10 +29,10 @@ import {
   replayShot,
 } from "./pool-playback.ts";
 import type { Playback } from "./pool-playback.ts";
-import { cueSound, hitSound, pocketSound, railSound } from "./pool-sfx.ts";
+import { cueSound, foulSound, hitSound, pocketSound, railSound, roundSound } from "./pool-sfx.ts";
 import { isPoolStateView } from "./pool-types.ts";
-import type { PoolAction, PoolSnapshot, PoolStateView } from "./pool-types.ts";
-import { PoolCanvas } from "./pool-view.ts";
+import type { PoolAction, PoolSeat, PoolSnapshot, PoolStateView } from "./pool-types.ts";
+import { PoolCanvas, ballChip } from "./pool-view.ts";
 
 export interface PoolPanelHost {
   toast(msg: string): void;
@@ -70,14 +74,21 @@ export class PoolPanel {
   private readonly canvas = new PoolCanvas();
   private readonly spin = h("canvas", "pool-spin-canvas");
   private readonly meta = h("div", "pool-meta");
-  private readonly seatsEl = h("span", "pool-seats");
+  private readonly playersEl = h("div", "pool-players");
+  private readonly scoreEl = h("div", "pool-score");
   private readonly clockEl = h("span", "pool-clock", "02:00");
+  private readonly pottedEl = h("div", "pool-potted");
+  private readonly noticeEl = h("div", "pool-notice");
+  private readonly resultEl = h("div", "pool-result");
+  private readonly resultText = h("div", "pool-result-text");
+  private readonly resultScore = h("div", "pool-result-score");
   private readonly hintEl = h("div", "pool-hint");
   private readonly powerBar = h("div", "pool-power-fill");
   private readonly powerText = h("span", "pool-power-text");
   private readonly touchEl = h("div", "pool-touch", tr("请用电脑：这一版只支持鼠标瞄准"));
   private readonly openBtn = h("button", "btn pri", tr("开一桌"));
   private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
+  private readonly sfxBtn = h("button", "btn pool-sfx");
   private readonly sfx = new Sfx();
   private readonly owner: PoolPanelHost;
 
@@ -108,6 +119,7 @@ export class PoolPanel {
     this.buildHall();
     this.buildBoard();
     this.el.append(this.hall, this.board);
+    this.paintSfx();
   }
 
   setActive(on: boolean): void {
@@ -149,15 +161,23 @@ export class PoolPanel {
     const tools = h("div", "pool-tools");
     this.leaveBtn.type = "button";
     this.leaveBtn.addEventListener("click", () => void this.leave());
-    tools.append(this.seatsEl, this.clockEl, this.leaveBtn);
+    this.sfxBtn.type = "button";
+    this.sfxBtn.addEventListener("click", () => this.toggleSfx());
+    tools.append(this.scoreEl, this.clockEl, this.sfxBtn, this.leaveBtn);
     top.append(title, tools);
 
+    const info = h("div", "pool-info");
+    info.append(this.playersEl, this.pottedEl, this.noticeEl);
+
     this.stage = h("div", "pool-stage");
-    this.stage.append(this.canvas.el);
+    this.stage.append(this.canvas.el, this.resultEl);
     this.stage.addEventListener("pointermove", (e) => this.pointerMove(e));
     this.stage.addEventListener("pointerdown", (e) => this.pointerDown(e));
     this.stage.addEventListener("pointerup", (e) => this.pointerUp(e));
     this.stage.addEventListener("pointercancel", () => this.cancelInput());
+
+    this.resultEl.append(this.resultText, this.resultScore);
+    this.resultEl.hidden = true;
 
     const controls = h("div", "pool-controls");
     const spinBox = h("div", "pool-spin");
@@ -169,7 +189,7 @@ export class PoolPanel {
     power.append(h("span", "pool-label", tr("力度")), track, this.powerText);
     controls.append(spinBox, power, this.hintEl);
 
-    this.board.append(top, this.stage, this.touchEl, controls);
+    this.board.append(top, info, this.stage, this.touchEl, controls);
     this.paintSpin();
   }
 
@@ -287,21 +307,31 @@ export class PoolPanel {
     this.render();
   }
 
-  private mySeat(): number {
+  private mySeat(): PoolSeat {
     return this.state?.current.role === "guest" ? 1 : 0;
   }
 
   private canAct(): boolean {
     const snap = this.snap;
     if (!snap || this.busy || this.playback) return false;
-    if (snap.phase === "paused") return false;
+    if (snap.phase !== "aiming") return false;
     if (snap.seats.length < 2) return true; // 本机一桌：只有自己，不用等谁
     return snap.turn === this.mySeat();
   }
 
-  /** 摆白球只在开球前（还没有人出过杆）允许；犯规后的自由球是 #950。 */
+  /**
+   * 摆白球只在两种时候允许：开球前（`shot === null`）与拿到自由球（`freeBall`）。
+   * 自由球可以摆到台面任意合法处，开球只能摆在线后 —— 合法性与 `table.ts` 的 `place` 同一个函数。
+   */
   private canPlace(): boolean {
-    return this.canAct() && this.snap?.shot === null;
+    const snap = this.snap;
+    return this.canAct() && snap !== null && (snap.freeBall || snap.shot === null);
+  }
+
+  private placeLegal(at: Point): boolean {
+    const snap = this.snap;
+    if (!snap) return false;
+    return snap.freeBall ? isLegalFreeSpot(snap.balls, at.x, at.y) : isLegalCueSpot(snap.balls, at.x, at.y);
   }
 
   private cueBall(): PoolBall | null {
@@ -368,7 +398,15 @@ export class PoolPanel {
     this.stopPlayback();
     this.canvas.setBalls(balls);
     this.paintProgress(0);
+    // 动画播完才响这一杆的结局音：滚动期间提示条先不剧透。
+    this.soundVerdict(snap);
     this.render();
+  }
+
+  /** 这一杆的结局音：分出胜负响胜负，犯规响犯规。 */
+  private soundVerdict(snap: PoolSnapshot): void {
+    if (snap.result) roundSound(this.sfx, snap.result.winner === this.mySeat());
+    else if (snap.last?.foul) foulSound(this.sfx);
   }
 
   // ---------------------------------------------------------------- 输入
@@ -419,7 +457,7 @@ export class PoolPanel {
       const at = this.placing;
       this.placing = null;
       this.canvas.el.releasePointerCapture(e.pointerId);
-      if (this.snap && isLegalCueSpot(this.snap.balls, at.x, at.y)) void this.send({ kind: "place", x: at.x, y: at.y });
+      if (this.placeLegal(at)) void this.send({ kind: "place", x: at.x, y: at.y });
       else this.owner.toast(tr("母球不能放在这里"));
       this.paint();
       return;
@@ -468,6 +506,20 @@ export class PoolPanel {
     this.paint();
   }
 
+  private toggleSfx(): void {
+    this.sfx.toggle();
+    this.paintSfx();
+    if (this.sfx.enabled) this.sfx.click();
+  }
+
+  private paintSfx(): void {
+    const on = this.sfx.enabled;
+    this.sfxBtn.replaceChildren(ic(on ? "soundOn" : "soundOff", "pool-sfx-ic"));
+    this.sfxBtn.title = on ? tr("声音：开") : tr("声音：关");
+    this.sfxBtn.setAttribute("aria-pressed", String(on));
+    this.sfxBtn.classList.toggle("off", !on);
+  }
+
   // ---------------------------------------------------------------- 画
 
   private currentAim(): { aim: AimGuide; from: Point } | null {
@@ -491,7 +543,7 @@ export class PoolPanel {
     if (!this.playback) this.canvas.setBalls(snap.balls);
     const guide = this.currentAim();
     this.canvas.setAim(guide?.aim ?? null, this.placing ?? guide?.from ?? null);
-    this.canvas.setPlacing(this.placing !== null);
+    this.canvas.setPlacing(this.placing !== null, this.placing === null || this.placeLegal(this.placing));
     this.canvas.draw();
   }
 
@@ -551,6 +603,69 @@ export class PoolPanel {
     ctx.fill();
   }
 
+  // ---------------------------------------------------------------- 渲染
+
+  /** 顶栏：两位牌手（昵称 / 花色 / 剩余 / 轮到他）+ 比分。只在快照变了才重画。 */
+  private paintPlayers(snap: PoolSnapshot): void {
+    const rows = snap.seats.map((s) => {
+      const row = h("div", "pool-player");
+      if (s.seat === snap.turn && snap.phase === "aiming") row.classList.add("on");
+      if (s.seat === this.mySeat()) row.classList.add("me");
+      if (!s.online) row.classList.add("away");
+      const group = s.group;
+      row.append(
+        h("span", "pool-player-name", s.nickname || tr("座位 {p1}", { p1: s.seat + 1 })),
+        h("span", `pool-player-group ${group ?? "none"}`, groupText(group)),
+        h("span", "pool-player-left", group === null ? "" : tr("剩 {p1}", { p1: s.remaining })),
+      );
+      return row;
+    });
+    this.playersEl.replaceChildren(...rows);
+    this.scoreEl.textContent = tr("比分 {p1} : {p2}", { p1: snap.score[0], p2: snap.score[1] });
+  }
+
+  /** 进袋球列表：按进袋先后排成一行小圆片。 */
+  private paintPotted(snap: PoolSnapshot): void {
+    const chips = snap.potted.map((id) => ballChip(id));
+    this.pottedEl.replaceChildren(h("span", "pool-label", tr("进袋")), ...chips);
+    this.pottedEl.classList.toggle("empty", snap.potted.length === 0);
+  }
+
+  /** 这座牌手的显示名：昵称为空时用「座位 N」顶上。 */
+  private seatName(snap: PoolSnapshot, seat: PoolSeat): string {
+    const name = snap.seats.find((s) => s.seat === seat)?.nickname;
+    return name ?? tr("座位 {p1}", { p1: seat + 1 });
+  }
+
+  /** 结果提示条：解释最近一杆（滚动期间先不剧透，等动画播完再显示）。 */
+  private paintNotice(snap: PoolSnapshot): void {
+    const last = snap.last;
+    const playing = this.playback !== null;
+    if (!last || playing) {
+      this.noticeEl.hidden = true;
+      return;
+    }
+    const who = this.seatName(snap, last.by);
+    const notice = shotNotice(last, who);
+    this.noticeEl.hidden = false;
+    this.noticeEl.className = `pool-notice ${notice.tone}`;
+    this.noticeEl.textContent = notice.text;
+  }
+
+  /** 结算层：这一局谁赢、怎么赢的、比分。 */
+  private paintResult(snap: PoolSnapshot): void {
+    const result = snap.result;
+    // 滚动期间不显示结算：这一杆的动画还没播完。
+    const show = result !== null && this.playback === null;
+    this.resultEl.hidden = !show;
+    if (!result || !show) return;
+    const mine = result.winner === this.mySeat();
+    const who = this.seatName(snap, result.winner);
+    this.resultEl.classList.toggle("won", mine);
+    this.resultText.textContent = tr("{p1} 赢了：{p2}", { p1: who, p2: reasonText(result.reason) });
+    this.resultScore.textContent = tr("比分 {p1} : {p2}", { p1: snap.score[0], p2: snap.score[1] });
+  }
+
   private render(): void {
     const on = Boolean(this.state && this.snap);
     this.hall.hidden = on;
@@ -559,11 +674,15 @@ export class PoolPanel {
     if (!snap) {
       this.canvas.setBalls([]);
       this.canvas.setAim(null, null);
+      this.canvas.setPlacing(false);
       this.canvas.draw();
       return;
     }
     this.meta.textContent = tr("桌号 {p1} · 第 {p2} 杆", { p1: snap.tableId, p2: snap.shot?.seq ?? 0 });
-    this.seatsEl.textContent = tr("座位 {p1}/2", { p1: snap.seats.length });
+    this.paintPlayers(snap);
+    this.paintPotted(snap);
+    this.paintNotice(snap);
+    this.paintResult(snap);
     this.hintEl.textContent = this.hintFor(snap);
     this.paintClock();
     this.paint();
@@ -572,8 +691,10 @@ export class PoolPanel {
 
   private hintFor(snap: PoolSnapshot): string {
     if (this.playback) return tr("球在滚动…");
+    if (snap.phase === "over") return tr("这一局打完了");
     if (snap.phase === "paused") return tr("有人掉线了，牌局暂停中");
     if (snap.seats.length >= 2 && snap.turn !== this.mySeat()) return tr("轮到对手，等他出杆");
+    if (snap.freeBall) return tr("自由球：把白球拖到任意合法位置，再瞄准出杆");
     if (snap.shot === null) return tr("先拖动白球摆位，再瞄准按住蓄力，松手出杆");
     return tr("移动鼠标瞄准，按住蓄力，松手出杆");
   }

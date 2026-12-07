@@ -7,7 +7,35 @@
 import type { PoolBall } from "../../../../peer/src/game/pool/physics.ts";
 
 export type PoolSeat = 0 | 1;
-export type PoolPhase = "waiting" | "aiming" | "paused";
+export type PoolPhase = "waiting" | "aiming" | "paused" | "over";
+
+/** 1–7 全色、9–15 花色。 */
+export type PoolGroup = "solid" | "stripe";
+/** 犯规只有三种（规格 §3.3），代价统一是对手得自由球。 */
+export type PoolFoul = "scratch" | "noHit" | "wrongBall";
+/** 这一杆直接定下的胜负原因。 */
+export type PoolShotReason = "black8" | "foul8" | "early8" | "scratch8";
+/** 一局为什么结束；后两种由牌桌自己给（认输 / 断线），不由某一杆决定。 */
+export type PoolRoundReason = PoolShotReason | "forfeit" | "offline";
+
+export interface RoundResult {
+  winner: PoolSeat;
+  reason: PoolRoundReason;
+}
+
+/** 牌桌把 `judgeShot` 的判定结果连同「这是第几杆、谁打的」一起记下来。 */
+export interface ShotVerdict {
+  seq: number;
+  by: PoolSeat;
+  foul: PoolFoul | null;
+  next: "same" | "other" | "over" | "rerack";
+  winner: PoolSeat | null;
+  reason: PoolShotReason | null;
+  group: PoolGroup | null;
+  potted: number[];
+  off: number[];
+  firstHit: number | null;
+}
 
 export interface SeatView {
   seat: PoolSeat;
@@ -15,6 +43,10 @@ export interface SeatView {
   nickname: string;
   online: boolean;
   isHost: boolean;
+  /** 这一座的花色；还没定下来时为 null。 */
+  group: PoolGroup | null;
+  /** 自己花色还剩几颗在台上；花色没定时按上限 7 报。 */
+  remaining: number;
 }
 
 /** 一杆的参数 + 这一杆开始时的球位；页面拿它在本地重算动画。 */
@@ -41,6 +73,22 @@ export interface PoolSnapshot {
   shot: ShotRecord | null;
   deadline: number | null;
   pausedFor: string | null;
+  /** 两座的花色都还没定。 */
+  groupsOpen: boolean;
+  /** 两座各自的花色。 */
+  groups: [PoolGroup | null, PoolGroup | null];
+  /** 轮到的一方是不是得先摆自由球。 */
+  freeBall: boolean;
+  /** 本场比分 [0 号位, 1 号位]。 */
+  score: [number, number];
+  /** 这一局的结果；没打完为 null。 */
+  result: RoundResult | null;
+  /** 这一局谁开球（第一局房主；之后逐局轮换，#952）。 */
+  breaker: PoolSeat;
+  /** 这一局已经进袋的球，按进袋先后。 */
+  potted: number[];
+  /** 最近一杆的判定；还没人出杆为 null。 */
+  last: ShotVerdict | null;
   now: number;
 }
 

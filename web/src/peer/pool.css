@@ -211,3 +211,183 @@
     flex-wrap: wrap;
   }
 }
+
+/* ---------- 顶栏：两位牌手 / 比分 / 进袋球 / 提示条（#950） ---------- */
+
+.pool-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.pool-players {
+  display: flex;
+  gap: 8px;
+}
+
+.pool-player {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--r-8, 8px);
+  background: color-mix(in srgb, var(--mac-glass) 60%, transparent);
+  border: 1px solid var(--mac-glass-line);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.pool-player.on {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.pool-player.away {
+  opacity: 0.55;
+}
+
+.pool-player-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.pool-player.me .pool-player-name::after {
+  content: "（我）";
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.pool-player-group {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: var(--r-6, 6px);
+  font-size: 11px;
+}
+
+.pool-player-group.solid {
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--ink);
+}
+
+.pool-player-group.stripe {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink-2);
+  border: 1px dashed var(--mac-glass-line);
+}
+
+.pool-player-group.none {
+  color: var(--ink-3);
+}
+
+.pool-player-left {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.pool-score {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.pool-potted {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.pool-potted.empty .pool-label {
+  opacity: 0.6;
+}
+
+.pool-chip {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.pool-notice {
+  padding: 4px 8px;
+  border-radius: var(--r-6, 6px);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--mac-glass) 60%, transparent);
+  color: var(--ink-2);
+  border-left: 2px solid var(--mac-glass-line);
+}
+
+.pool-notice.good {
+  border-left-color: var(--accent);
+  color: var(--ink);
+}
+
+.pool-notice.bad {
+  border-left-color: var(--mac-danger, #d6453d);
+  color: var(--ink);
+}
+
+.pool-result {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: color-mix(in srgb, var(--mac-glass-strong) 78%, transparent);
+  backdrop-filter: var(--mac-blur);
+  -webkit-backdrop-filter: var(--mac-blur);
+  border-radius: var(--r-10, 10px);
+  text-align: center;
+}
+
+.pool-result[hidden] {
+  display: none;
+}
+
+.pool-result-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pool-result.won .pool-result-text {
+  color: var(--accent);
+}
+
+.pool-result-score {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.pool-sfx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+}
+
+.pool-sfx-ic {
+  width: 16px;
+  height: 16px;
+}
+
+.pool-sfx.off {
+  color: var(--ink-3);
+}
+
+@container (max-width: 420px) {
+  .pool-players {
+    flex-direction: column;
+  }
+}

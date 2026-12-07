@@ -38,6 +38,9 @@ const RAIL_LINE = "#3c2516";
 const POCKET_FILL = "#0d0f10";
 const AIM_LINE = "rgba(255, 255, 255, 0.72)";
 const GHOST_LINE = "rgba(255, 255, 255, 0.9)";
+/** 拖自由球时的落点圈：合法绿、非法红（规格 §3.5）。 */
+const PLACE_OK = "#5fe08d";
+const PLACE_BAD = "#ff5a52";
 const SHADOW = "rgba(0, 0, 0, 0.28)";
 const STRIPE = "#f6f3ea";
 const INK = "#16181c";
@@ -55,6 +58,48 @@ function isStripe(id: number): boolean {
 
 function colorOf(id: number): string {
   return id === 0 ? CUE_COLOR : (BALL_COLORS[id] ?? CUE_COLOR);
+}
+
+/** 顶栏 / 进袋球列表用：给一颗球画一个带号的小圆片（不是台面上的球）。 */
+export function ballChip(id: number, size = 18): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.className = "pool-chip";
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  cv.width = Math.round(size * dpr);
+  cv.height = Math.round(size * dpr);
+  cv.style.width = `${size}px`;
+  cv.style.height = `${size}px`;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return cv;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const r = size / 2 - 1;
+  drawBall(ctx, size / 2, size / 2, r, id, 5);
+  return cv;
+}
+
+function drawBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, id: number, labelMin: number): void {
+  ctx.fillStyle = colorOf(id);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (isStripe(id)) {
+    // 花色球：上下两条色带之间露出白底。
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = STRIPE;
+    ctx.fillRect(x - r, y - r * 0.42, r * 2, r * 0.84);
+    ctx.restore();
+  }
+  if (id !== 0 && r >= labelMin) {
+    ctx.fillStyle = isStripe(id) ? INK : STRIPE;
+    ctx.font = `600 ${Math.round(r * 0.9)}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(id), x, y + 0.5);
+  }
 }
 
 /** 投影：球离台面 `z` 毫米时影子落在哪（朝右下方偏）。 */
@@ -80,6 +125,7 @@ export class PoolCanvas {
   private aim: AimGuide | null = null;
   private cueAt: Point | null = null;
   private placing = false;
+  private placingLegal = true;
 
   constructor() {
     this.el = document.createElement("canvas");
@@ -110,9 +156,10 @@ export class PoolCanvas {
     this.cueAt = cueAt;
   }
 
-  /** 是否处于「正在拖白球」的视觉态（画一个落点圈）。 */
-  setPlacing(on: boolean): void {
+  /** 是否处于「正在拖白球」的视觉态（画一个落点圈）；`legal` 决定圈是绿是红。 */
+  setPlacing(on: boolean, legal = true): void {
     this.placing = on;
+    this.placingLegal = legal;
   }
 
   /** 画布像素（相对画布左上角）→ 台面毫米。 */
@@ -190,43 +237,17 @@ export class PoolCanvas {
       if (b.pocketed) continue;
       const c = toScreen(b, fit);
       const r = base * (1 + Math.max(0, b.z) * LIFT_SCALE);
-      this.drawBall(c.x, c.y, r, b.id);
+      drawBall(ctx, c.x, c.y, r, b.id, LABEL_MIN_R);
     }
     if (this.placing && this.cueAt) {
       const c = toScreen(this.cueAt, fit);
-      ctx.strokeStyle = GHOST_LINE;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = this.placingLegal ? PLACE_OK : PLACE_BAD;
+      ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.arc(c.x, c.y, base + 3, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-    }
-  }
-
-  private drawBall(x: number, y: number, r: number, id: number): void {
-    const { ctx } = this;
-    ctx.fillStyle = colorOf(id);
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (isStripe(id)) {
-      // 花色球：上下两条色带之间露出白底。
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = STRIPE;
-      ctx.fillRect(x - r, y - r * 0.42, r * 2, r * 0.84);
-      ctx.restore();
-    }
-    if (id !== 0 && r >= LABEL_MIN_R) {
-      ctx.fillStyle = isStripe(id) ? INK : STRIPE;
-      ctx.font = `600 ${Math.round(r * 0.9)}px system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(id), x, y + 0.5);
     }
   }
 

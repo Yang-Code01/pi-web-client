@@ -1,5 +1,6 @@
 /**
- * 中八的音效（#949）：撞击、碰库、落袋、出杆四声，全部 WebAudio 现场合成，不带音频文件。
+ * 中八的音效（#949 / #950）：击球、碰球、碰库、落袋、犯规、胜负，全部 WebAudio 现场合成，
+ * 不带音频文件。
  *
  * 声音开关沿用斗地主的 `Sfx`（`peer.gameSfx` 落盘、默认静音）—— 同一个人开两个游戏，
  * 不该在两个地方各管一次静音。
@@ -26,4 +27,15 @@ export function pocketSound(sfx: Sfx, pan = 0): void {
 /** 出杆：杆头擦过母球。 */
 export function cueSound(sfx: Sfx, pan = 0): void {
   sfx.whoosh(pan);
+}
+
+/** 犯规：两声下行的提示音（与「进了球」区分开）。 */
+export function foulSound(sfx: Sfx): void {
+  sfx.call(false);
+}
+
+/** 这一局赢了 / 输了。 */
+export function roundSound(sfx: Sfx, won: boolean): void {
+  if (won) sfx.win();
+  else sfx.lose();
 }
