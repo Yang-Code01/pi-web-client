@@ -20,9 +20,9 @@ import type {
   GitExecResult,
   GitHistory,
   GitOpParams,
-  GitRefs,
   GitWorktreeState,
 } from "./types.ts";
+import type { GitRefs } from "./git-refs.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
 import {
   GIT_OPS,

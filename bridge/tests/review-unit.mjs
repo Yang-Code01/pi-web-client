@@ -970,7 +970,7 @@ check("加新记录时的裁剪：留最后 20 次，更早的滚掉", () => {
 
 check("「评什么」存得下也读得回（空串照原样存，别被默认值顶掉）", () => {
   const repo = "/Users/me/pickrepo";
-  const pick = { mode: "range", pr: 0, base: "main", target: "", commit: "" };
+  const pick = { mode: "range", pr: 0, base: "main", target: "", commit: "", worktree: "" };
   assert.deepEqual(setPick(repo, pick, "s1").pick, pick);
   assert.deepEqual(readReviewState(repo, "s1").pick, pick);
 });

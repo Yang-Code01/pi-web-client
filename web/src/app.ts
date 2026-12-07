@@ -7146,7 +7146,7 @@ export class App {
     const on = githubFeature(this.prefs).cards;
     this.chat.onGithubOpen = on ? (repo, number, kind) => this.openGithubPanel(number, repo, kind ?? "pull") : null;
     // #666：卡片右缘那颗「代码评审」。主开关关掉时整张卡都不画，这颗钮自然也不在。
-    this.chat.onGithubReview = on ? (repo, number) => this.review.openReviewForPull(repo, number) : null;
+    this.chat.onGithubReview = on ? (r, n, h) => void this.review.openReviewForPull(r, n, h) : null;
     this.chat.githubSessionRepo = on ? () => this.githubSessionRepo() : null;
   }
 

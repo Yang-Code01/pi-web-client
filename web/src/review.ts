@@ -11,8 +11,9 @@
 import { createEl as el } from "./chat.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
 import { reviewErrorText } from "./review-errors.ts";
-import { icon, type IconName } from "./icons.ts";
+import { icon } from "./icons.ts";
 import { renderGhCard, type GhCardActions, type GhCardData } from "./gh-setup.ts";
+import { modeBoardItems, renderWorktreeTarget, runTarget, tileValue } from "./review-modes.ts";
 import { renderAutoPanel, type AutoActions, type AutoPanelInput } from "./reviewauto.ts";
 
 import { isRunOutdated, tipForRun } from "./frames.ts";
@@ -75,6 +76,10 @@ export interface ReviewInput {
   /** `range` 要评的那条分支（目标）。 */
   target?: string;
   commit?: string;
+  /** `worktree` 模式选中的本地检出（绝对路径）。 */
+  worktree?: string;
+  /** 这个仓库在盘的检出（主检出 + worktree），`gitRefs()` 带回。 */
+  checkouts?: { path: string; branch: string }[];
   /** `pr` 模式要评的 PR 号（字符串，输入框原样）。 */
   pr?: string;
   /** PR 那一格里的文字（可以是号，也可以是检索词）。 */
@@ -197,6 +202,10 @@ export interface ReviewView {
   base: string;
   target: string;
   commit: string;
+  /** `worktree` 模式选中的本地检出（绝对路径，空 = 没选）。 */
+  worktree: string;
+  /** 可选的本机检出名单（主检出在前）。 */
+  checkouts: { path: string; branch: string }[];
   pr: string;
   /** 按 `prQuery` 过滤之后的 PR 列表。 */
   prs: PullRequest[];
@@ -294,48 +303,11 @@ function errorText(run: ReviewRun | null, fallback: string): string {
   return reviewErrorText(run?.errorCode || "", run?.error || "") || (fallback || "").trim();
 }
 
-/** 四块「评什么」的标签与说明：面板磁贴与自动评审卡共用一份（抄两份会漂）。 */
-export function modeBoardItems(): { value: ReviewMode; label: string; hint: string; icon: IconName }[] {
-  return [
-    { value: "workspace", label: tr("工作区改动"), hint: tr("HEAD 之前的改动"), icon: "pencil" },
-    { value: "range", label: tr("分支 vs 主干"), hint: tr("两条分支之间"), icon: "branch" },
-    { value: "commit", label: tr("单个提交"), hint: tr("一个提交"), icon: "commit" },
-    { value: "pr", label: tr("GitHub PR"), hint: tr("GitHub 上 open 的 PR"), icon: "pr" },
-  ];
-}
-
-/**
- * 某种范围的人话名字（自动评审卡抬头用）。
- *
- * 四个键、四个值，写成一张表直接查：以前每次调用都把四格磁贴整张重建（4 次 `tr()`）再 `find`。
- * 值仍然每次走 `tr()`，切语言即时生效。
- */
-const MODE_LABEL: Record<ReviewMode, string> = {
-  workspace: "工作区改动",
-  range: "分支 vs 主干",
-  commit: "单个提交",
-  pr: "GitHub PR",
-};
-
-export function modeLabel(mode: string): string {
-  const key = MODE_LABEL[mode as ReviewMode];
-  return key ? tr(key) : tr("工作区改动");
-}
-
 const durationOf = (run: ReviewRun): number | null => {
   const from = Date.parse(run.startedAt ?? "");
   const to = Date.parse(run.finishedAt ?? "");
   return Number.isFinite(from) && Number.isFinite(to) && to >= from ? to - from : null;
 };
-
-/** 这次评审「评的是什么」——记录卡第一行与详情抬头都用它，而不是面板上现在还选着的目标。 */
-export function runTarget(run: ReviewRun): string {
-  if (run.mode === "pr") return run.pr > 0 ? `PR #${run.pr}` : tr("GitHub PR");
-  if (run.mode === "commit") return tr("提交 {p1}", { p1: (run.to || "?").slice(0, 7) });
-  // 分支名可能是 `origin/main` 这种；卡片上只容纳一句话，去掉远程前缀（不是本机分支就换个地方看）。
-  if (run.mode === "range") return `${shortRef(run.to) || "HEAD"} ← ${shortRef(run.from) || "?"}`;
-  return tr("工作区改动");
-}
 
 /** `origin/main` → `main`（只用于显示）。 */
 const shortRef = (ref: string): string => (ref || "").trim().replace(/^origin\//, "");
@@ -362,6 +334,7 @@ export function repoNameOf(dir: string): string {
 function missingHint(mode: ReviewMode): string {
   if (mode === "pr") return tr("先选一个 PR（或填个号）");
   if (mode === "commit") return tr("先填一个提交号");
+  if (mode === "worktree") return tr("先选一份本地检出");
   if (mode === "range") return tr("两边分支都选一下");
   return "";
 }
@@ -482,6 +455,8 @@ export function reviewView(input: ReviewInput): ReviewView {
   const base = input.base ?? "main";
   const target = input.target ?? "HEAD";
   const commit = input.commit ?? "";
+  const worktree = String(input.worktree ?? "").trim();
+  const checkouts = Array.isArray(input.checkouts) ? input.checkouts : [];
   const pr = String(input.pr ?? "").trim();
   const allPrs = Array.isArray(input.prs) ? input.prs : [];
   const prQuery = String(input.prQuery ?? "").trim();
@@ -499,9 +474,11 @@ export function reviewView(input: ReviewInput): ReviewView {
       ? !target.trim() || !base.trim()
       : mode === "commit"
         ? !commit.trim()
-        : mode === "pr"
-          ? !pr
-          : false;
+        : mode === "worktree"
+          ? !worktree
+          : mode === "pr"
+            ? !pr
+            : false;
   // 按钮灰着的时候得说清为什么：用户就是卡在一颗没解释的灰按钮上（报告的原话「不能评审了」）。
   // 填漏了先说填漏（补上就能开）；填齐了还被挡，才是额度用完了（D420）。
   let missingWhy = "";
@@ -634,6 +611,8 @@ export function reviewView(input: ReviewInput): ReviewView {
     base,
     target,
     commit,
+    worktree,
+    checkouts,
     pr,
     prs,
     prAll: allPrs.length,
@@ -700,6 +679,8 @@ export interface ReviewActions {
   /** 打开「评审详情」dialog：看**这一条**（跑着看时间线，跑完看结果）。 */
   onDetails: (runId: string) => void;
   onCommit: (value: string) => void;
+  /** `worktree` 模式选哪份本地检出（绝对路径）。 */
+  onWorktree: (value: string) => void;
   /** 打开「模型与思考」那个弹层（复用输入框那颗 chip 的同一个），挑评审用的模型。 */
   onPickModel: () => void;
   onRun: () => void;
@@ -849,6 +830,19 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
     sha.placeholder = tr("提交号");
     sha.onchange = () => actions.onCommit(sha.value.trim());
     target.append(sha);
+  } else if (view.mode === "worktree") {
+    target.append(
+      ...renderWorktreeTarget({
+        checkouts: view.checkouts,
+        worktree: view.worktree,
+        base: view.base,
+        target: view.target,
+        refSelect,
+        onWorktree: actions.onWorktree,
+        onBase: actions.onBase,
+        onTarget: actions.onTarget,
+      }),
+    );
   } else if (view.mode === "pr") {
     const gh = view.gh;
     if (gh) target.append(renderGhCard(gh, input.ghActions));
@@ -1127,14 +1121,6 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
   root.append(credit);
 
   return root;
-}
-
-/** 磁贴副标题：选中的那块写「现在评的是什么」，没选中的写这块是干什么的。 */
-function tileValue(view: ReviewView): string {
-  if (view.mode === "range") return `${shortRef(view.target) || "HEAD"} ← ${shortRef(view.base) || "main"}`;
-  if (view.mode === "commit") return (view.commit || "").slice(0, 7);
-  if (view.mode === "pr") return view.pr ? `#${view.pr}` : "";
-  return "";
 }
 
 /** 记录卡上的状态词（讲的是那一次自己的结局，与面板当前 phase 无关）。 */

@@ -346,7 +346,8 @@ export type ClientFrameType =
 // 抄的那份已经在 `OcrStatus.error` 上漂过一次（一边必填、一边可选）。
 // ---------------------------------------------------------------------------
 
-export type ReviewMode = "workspace" | "range" | "commit" | "pr";
+import type { ReviewMode, ReviewPick } from "./review-types.ts";
+export type { ReviewMode, ReviewPick };
 export type ReviewSeverity = "critical" | "high" | "medium" | "low";
 export type ReviewCategory =
   "bug" | "security" | "performance" | "maintainability" | "test" | "style" | "documentation" | "other";
@@ -456,6 +457,8 @@ export interface ReviewRun {
   prTitle: string;
   prHead: string;
   prBase: string;
+  /** `worktree` 模式评的是哪份本地检出（绝对路径）；老记录里没有，按空串处理。 */
+  worktree: string;
   /**
    * 这一条是**自动评审**里的一轮（D462 第 7 条）：面板下面的记录列表不画它，
    * 它只出现在自动评审卡的时间线上；`RUN_KEEP` 也单独算一份预算。
@@ -600,19 +603,6 @@ export interface ReviewState {
    * 「开始评审」按钮跟着变灰，而界面上一个字都不解释（用户就是这么被卡住的）。
    */
   pick?: ReviewPick;
-}
-
-/** `ReviewState.pick`：面板上「评什么」的选择（不是某一次评审的输入，是这一格现在的值）。 */
-export interface ReviewPick {
-  mode: ReviewMode;
-  /** `pr` 模式的 PR 号（0 = 没选）。 */
-  pr: number;
-  /** `range` 的对照分支。 */
-  base: string;
-  /** `range` 的目标分支。 */
-  target: string;
-  /** `commit` 模式的提交号。 */
-  commit: string;
 }
 
 export interface ReviewProgress {

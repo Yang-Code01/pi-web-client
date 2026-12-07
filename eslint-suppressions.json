@@ -939,7 +939,7 @@
       "count": 37
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 937
+      "count": 934
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -1574,7 +1574,7 @@
       "count": 46
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 11
+      "count": 9
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 5
@@ -4376,7 +4376,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 5
+      "count": 4
     },
     "max-lines": {
       "count": 1

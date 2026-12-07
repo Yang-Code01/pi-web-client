@@ -16,6 +16,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { invalidateGitCache } from "./git.ts";
+import { listCheckouts } from "./worktrees.ts";
+import type { GitRefs } from "./git-refs.ts";
 
 const runGitRaw = promisify(execFile);
 
@@ -71,17 +73,6 @@ export interface GitFile {
 }
 
 export type GitPending = "merge" | "rebase" | "cherry-pick" | "revert" | "bisect" | "am";
-
-export interface GitRefs {
-  repo: string;
-  head: string;
-  /** 自动对照：origin/HEAD → origin/main → 第一条远程分支。 */
-  defaultBase: string;
-  groups: {
-    name: string;
-    refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[];
-  }[];
-}
 
 export interface GitDiff {
   repo: string;
@@ -376,7 +367,13 @@ export async function gitRefs(dir: string): Promise<GitRefs> {
     sym.code === 0 && sym.stdout.trim()
       ? sym.stdout.trim()
       : (remote.find((r) => r === "origin/main") ?? remote[0] ?? state.head);
-  return { repo: state.repo, head: state.head, defaultBase, groups };
+  const checkouts: GitRefs["checkouts"] = [];
+  try {
+    for (const c of listCheckouts(dir)) checkouts.push({ path: c.path, branch: c.branch });
+  } catch {
+    /* 不是仓库：名册照给，名单空着 */
+  }
+  return { repo: state.repo, head: state.head, defaultBase, checkouts, groups };
 }
 
 const TEXT_LIMIT = { lines: 200, bytes: 400 * 1024 };

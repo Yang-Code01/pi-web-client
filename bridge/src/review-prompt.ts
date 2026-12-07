@@ -8,10 +8,10 @@ import type { Preview, PreviewTarget, ReviewHistoryItem } from "./review.ts";
 
 export type { PreviewTarget };
 
-/** `ocr delegate preview` 的 argv（不含 ocr 自身）。三种模式一一对应。 */
+/** `ocr delegate preview` 的 argv（不含 ocr 自身）。四种模式一一对应。 */
 export function previewArgs(t: PreviewTarget): string[] {
   const args = ["delegate", "preview"];
-  if (t.mode === "range" || t.mode === "pr") {
+  if (t.mode === "range" || t.mode === "pr" || t.mode === "worktree") {
     args.push("--from", String(t.base ?? "").trim() || "HEAD", "--to", String(t.target ?? "").trim() || "HEAD");
   } else if (t.mode === "commit") {
     args.push("-c", String(t.commit ?? "").trim() || "HEAD");
@@ -24,7 +24,7 @@ export function previewArgs(t: PreviewTarget): string[] {
 export function diffCommandFor(p: Preview, file: string): string {
   const target = p.to || "HEAD";
   if (p.mode === "commit") return `git --no-pager diff ${target === "HEAD" ? "HEAD" : target}~1 ${target} -- ${file}`;
-  if (p.mode === "range" || p.mode === "pr") {
+  if (p.mode === "range" || p.mode === "pr" || p.mode === "worktree") {
     const base = p.mergeBase || p.from || "HEAD";
     return `git --no-pager diff ${base}..${target} -- ${file}`;
   }
@@ -68,6 +68,22 @@ function historyBlockOf(history: readonly ReviewHistoryItem[]): string {
 }
 
 /** 一次评审的提示词。规则来自 `ocr delegate rule`（可能为空），语言跟着界面走。 */
+/** 「本次范围」那句话：按模式说清评的是什么、对照哪一端。 */
+function rangeText(p: Preview): string {
+  switch (p.mode) {
+    case "commit":
+      return `这次评的是单个提交 ${p.to || "HEAD"}。`;
+    case "pr":
+      return `这次评的是一个 GitHub PR：${p.from || "?"} 到 ${p.to || "HEAD"}（合并基准 ${p.mergeBase || "未知"}）。`;
+    case "range":
+      return `这次评的是 ${p.from || "?"} 到 ${p.to || "HEAD"} 的改动（合并基准 ${p.mergeBase || "未知"}）。`;
+    case "worktree":
+      return `这次评的是一份本地检出（git worktree）：${p.from || "?"} 到 ${p.to || "HEAD"}（合并基准 ${p.mergeBase || "未知"}）。`;
+    default:
+      return "这次评的是工作区里未提交的改动。";
+  }
+}
+
 export function buildPrompt(
   p: Preview,
   lang: ReviewLang,
@@ -77,14 +93,7 @@ export function buildPrompt(
 ): string {
   const files = p.files.map((f) => `- ${f.path}${f.status ? `（${f.status}）` : ""}`).join("\n");
   const cmd = diffCommandFor(p, "<文件>");
-  const range =
-    p.mode === "commit"
-      ? `这次评的是单个提交 ${p.to || "HEAD"}。`
-      : p.mode === "pr"
-        ? `这次评的是一个 GitHub PR：${p.from || "?"} 到 ${p.to || "HEAD"}（合并基准 ${p.mergeBase || "未知"}）。`
-        : p.mode === "range"
-          ? `这次评的是 ${p.from || "?"} 到 ${p.to || "HEAD"} 的改动（合并基准 ${p.mergeBase || "未知"}）。`
-          : `这次评的是工作区里未提交的改动。`;
+  const range = rangeText(p);
   const rulesBlock = rules.trim() ? `\n## 这个仓库命中的规则\n\n${rules.trim()}\n` : "";
   const historyBlock = historyBlockOf(history);
   return [

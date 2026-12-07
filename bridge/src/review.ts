@@ -20,6 +20,7 @@ import { ensureDir, piChildEnv, quarantineStateFile, readJsonChecked, stateDir, 
 import { resolvePi } from "./pi.ts";
 import { LANG_NAME, buildPrompt, previewArgs, reviewArgs, type ReviewLang } from "./review-prompt.ts";
 import { localRepoName, resolvePullRequest } from "./gitpr.ts";
+import { ReviewError, checkoutDir, readPick, sameScope, startText } from "./review-scope.ts";
 import { isCommitSha, tipTargetOf } from "./frames.ts";
 import type {
   ReviewCategory,
@@ -73,17 +74,7 @@ const CATEGORIES: Category[] = [
   "other",
 ];
 
-export class ReviewError extends Error {
-  code: string;
-  /** 可选：给界面翻译用的参数（`bridge.err.<code>` 里的 `{p1}` 之类）。 */
-  params?: Record<string, string | number>;
-  constructor(code: string, message: string, params?: Record<string, string | number>) {
-    super(message);
-    this.name = "ReviewError";
-    this.code = code;
-    this.params = params;
-  }
-}
+export { ReviewError, sameScope };
 
 // ---------------------------------------------------------------------------
 // preview：ocr 说的话
@@ -340,22 +331,6 @@ export function mergeFindings(
   return { findings, resolved, resolvedPaths };
 }
 
-/**
- * 两次评审是不是「同一个范围」：工作区 / 分支 vs 主干（同一对照分支）/ 同一个提交。
- *
- * 不判这个的话，拿工作区那次当基线去比一次提交评审，会把整批意见都写成「已解决」。
- */
-export function sameScope(
-  run: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">,
-  next: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">,
-): boolean {
-  if (run.mode !== next.mode) return false;
-  if (run.mode === "pr") return run.pr > 0 && run.pr === next.pr;
-  if (run.mode === "range") return run.from === next.from && run.to === next.to;
-  if (run.mode === "commit") return run.to === next.to;
-  return true;
-}
-
 // ---------------------------------------------------------------------------
 // 落盘
 // ---------------------------------------------------------------------------
@@ -411,21 +386,6 @@ export function readReviewState(repo: string, session = ""): ReviewState {
   const pick = readPick(value?.pick);
   if (pick) state.pick = pick;
   return state;
-}
-
-/** `pick` 是老文件里没有的字段：认不出就当成「没记过」，由页面自己用默认值。 */
-function readPick(raw: unknown): ReviewPick | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const v = raw as Record<string, unknown>;
-  const mode = str(v.mode);
-  if (mode !== "workspace" && mode !== "range" && mode !== "commit" && mode !== "pr") return undefined;
-  return {
-    mode,
-    pr: Number(v.pr) || 0,
-    base: str(v.base),
-    target: str(v.target),
-    commit: str(v.commit),
-  };
 }
 
 /**
@@ -701,6 +661,8 @@ export interface ReviewJobOpts {
   target?: string;
   commit?: string;
   pr?: number;
+  /** `worktree` 模式的检出目录（绝对路径；仅在 `startReview()` 校验过 `git worktree list` 后写入）。 */
+  worktree?: string;
   model?: string;
   provider?: string;
   /** D519：这一组卡住时换的那一家（自动评审的孪生模型）。它只有 provider/model 名字，落盘不涉密钥。 */
@@ -761,7 +723,7 @@ function writeJsonAtomic(file: string, value: unknown): void {
   fs.renameSync(tmp, file);
 }
 
-const MODES = new Set<ReviewMode>(["workspace", "range", "commit", "pr"]);
+const MODES = new Set<ReviewMode>(["workspace", "range", "commit", "pr", "worktree"]);
 const MARKS = new Set<ReviewMark>(["accept", "ignore", "false-positive"]);
 const PLAN_STATES = new Set<ReviewGroupPlan["state"]>(["pending", "running", "done", "failed"]);
 
@@ -781,6 +743,7 @@ function readJobOpts(raw: unknown): ReviewJobOpts | null {
     target: str(raw.target) || undefined,
     commit: str(raw.commit) || undefined,
     pr: Number.isInteger(pr) && pr > 0 ? pr : undefined,
+    worktree: str(raw.worktree) || undefined,
     model: str(raw.model) || undefined,
     provider: str(raw.provider) || undefined,
     ...(fallback ? { fallback } : {}),
@@ -1438,6 +1401,8 @@ export interface StartOptions {
   commit?: string;
   /** `mode: "pr"` 时要评的 PR 号。 */
   pr?: number;
+  /** `mode: "worktree"` 时要评的本地检出（绝对路径；桥会按这个仓库的 worktree 列表校验）。 */
+  worktree?: string;
   /**
    * #666：这个号属于哪个仓库（从链接卡点过来时带上的）。
    * 缺省（手输号、别的入口）不拦 —— 这里只堵「拿别的仓库的卡点了评审」这一条。
@@ -1475,9 +1440,15 @@ export function expectRepoMismatch(localRepo: string, expectRepo: string): boole
   return local !== want;
 }
 
+/**
+ * 「本地检出」模式要评的目录。
+ *
+ * 页面交来的是路径，桥不能直接信：先按 `git worktree list` 认一遍，确认它真是这个仓库的检出，
+ * 否则一个写错的路径会让 ocr 在别的目录里 `git diff` 出空结果，或者更糟 —— 评到别的仓库。
+ * 认不出时抛 `worktree_missing`（面板照 `review-errors` 说人话）。
+ */
 export function startReview(o: StartOptions): { runId: string; repo: string } {
-  const root = gitRoot(o.dir);
-  // #666：评审只在**会话目录**里跑（`gh pr view <号>` 与 `git fetch refs/pull/<号>/head` 都拿 cwd），
+  const root = gitRoot(o.dir); // #666：评审只在**会话目录**里跑（`gh pr view <号>` 与 `git fetch refs/pull/<号>/head` 都拿 cwd），
   // 号是别仓的那只就会把本仓同号的 PR 静默评掉（D399 记过同类错数据）。先拒，比给出错结果便宜。
   if (o.mode === "pr" && o.expectRepo) {
     const local = localRepoName(root);
@@ -1492,6 +1463,8 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
   const session = String(o.session ?? "");
   const running = runningFor(session);
   const prNumber = Number(o.pr) || 0;
+  // 本地检出模式：开工前就把目录认死（这里抛错，页面立刻看到原因，不白起一个 worker）。
+  const worktreeDir = o.mode === "worktree" ? checkoutDir(root, o.worktree ?? "") : "";
 
   // D420：同一个号在本会话里正在评，就别再开一条 —— 同一份 diff 白烧一遍 token。
   // 判在 fetch 之前，跟上面那道闸同一个理由。（D477 的第二家例外：它就是要在同一份 diff 上并一条。）
@@ -1513,12 +1486,13 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     id: runId,
     mode: o.mode,
     from: o.base ?? "",
-    to: o.mode === "commit" ? (o.commit ?? "HEAD") : "HEAD",
+    to: o.mode === "commit" ? (o.commit ?? "HEAD") : o.mode === "worktree" ? o.target || "HEAD" : "HEAD",
     mergeBase: "",
     pr: o.mode === "pr" ? prNumber : 0,
     prTitle: "",
     prHead: "",
     prBase: "",
+    worktree: worktreeDir,
     status: "running",
     startedAt,
     finishedAt: "",
@@ -1550,6 +1524,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     target: o.target ?? "",
     commit: o.commit ?? "",
     pr: prNumber,
+    worktree: worktreeDir,
     model: o.model ?? "",
     provider: o.provider ?? "",
     lang: o.lang,
@@ -1665,6 +1640,8 @@ interface ExecuteCtx {
 
 async function execute(ctx: ExecuteCtx): Promise<void> {
   const { root, session, run, opts, signal, emit, note } = ctx;
+  /** 真正跑的目录：worktree 模式是那份检出，其余模式就是仓库根。 */
+  let workDir = root;
   const runId = run.id;
   let tokens = 0;
   let currentFile = "";
@@ -1677,7 +1654,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     if (patch.status === "done") {
       Object.assign(
         patch,
-        await safeHeadStamp(run, { shaOf: (ref) => gitShaOf(root, ref), branch: () => gitBranchOf(root) }),
+        await safeHeadStamp(run, { shaOf: (ref) => gitShaOf(workDir, ref), branch: () => gitBranchOf(workDir) }),
       );
     }
     const state = readReviewState(root, session);
@@ -1725,7 +1702,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       const model = override?.model ?? opts.model;
       const provider = override?.provider ?? opts.provider;
       const proc = spawn(process.execPath, [pi.cli, ...reviewArgs({ model, provider })], {
-        cwd: root,
+        cwd: workDir,
         env: piChildEnv(),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
@@ -1832,7 +1809,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           else inFlight.delete(ev.toolCallId);
         }
         if (ev?.type === "tool_execution_start") {
-          const rel = relativeTo(root, ev.args?.path || ev.args?.pattern || ev.args?.command || "");
+          const rel = relativeTo(workDir, ev.args?.path || ev.args?.pattern || ev.args?.command || "");
           if (rel) currentFile = rel.slice(0, 120);
           if (ev.toolName === "read" && rel) touched.add(rel);
           emit({ currentFile });
@@ -1857,6 +1834,13 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     });
 
   try {
+    if (opts.mode === "worktree") {
+      // 离线评审本地检出：不 fetch、不碰 GitHub。目录在 startReview 已经校验过一次，
+      // 这里再认一遍（检出可能在排队期间被删掉）。
+      workDir = checkoutDir(root, opts.worktree ?? "");
+      run.worktree = workDir;
+      note(`本地检出：${workDir}`);
+    }
     let base = opts.base;
     let target = opts.target;
     if (opts.mode === "pr") {
@@ -1881,9 +1865,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       run.to = resolved.to;
       note(`PR #${resolved.pr} 的提交已取到：${resolved.to}（对照 ${resolved.from}）`);
     }
-    const spec: PreviewTarget = { mode: opts.mode, base, target, commit: opts.commit, cwd: root };
-    const { stdout } = await runOcr(previewArgs(spec), root, 120_000, signal);
+    const spec: PreviewTarget = { mode: opts.mode, base, target, commit: opts.commit, cwd: workDir };
+    const { stdout } = await runOcr(previewArgs(spec), workDir, 120_000, signal);
     preview = parsePreview(stdout);
+    if (opts.mode === "worktree") preview.mode = "worktree";
     run.mergeBase = preview.mergeBase;
     run.from = preview.from || run.from;
     run.to = preview.to || run.to;
@@ -1903,7 +1888,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     // 分组跑：每组一个子进程、一份小提示词，各自交 JSON，最后合起来。
     const rules = (
       await rulesFor(
-        root,
+        workDir,
         preview.files.map((f) => f.path),
         signal,
       )
@@ -2237,19 +2222,6 @@ function freshProgress(job: ReviewJob): Progress {
     groups: 0,
     log: [],
   };
-}
-
-function startText(opts: ReviewJobOpts): string {
-  switch (opts.mode) {
-    case "pr":
-      return `开始评审：PR #${Number(opts.pr) || 0}`;
-    case "range":
-      return `开始评审：${opts.target || "HEAD"} vs ${opts.base || "主干"}`;
-    case "commit":
-      return `开始评审：提交 ${opts.commit || "HEAD"}`;
-    default:
-      return "开始评审：工作区改动";
-  }
 }
 
 function reapReviewJob(job: ReviewJob): void {
@@ -2729,6 +2701,7 @@ export async function runReviewJob(jobFile: string): Promise<void> {
         target: job.opts.target,
         commit: job.opts.commit,
         pr: job.opts.pr,
+        worktree: job.opts.worktree,
         session: job.session,
         // 会话选的账号已经在 spawn 时注进环境；这里把它交给 gh/git 子进程。
         ghEnv: ghEnvOnly(process.env),
