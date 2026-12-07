@@ -3132,7 +3132,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 130
+      "count": 128
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3569,9 +3569,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 11
-    },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 2
     },
@@ -3732,7 +3729,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 8
+      "count": 6
     },
     "max-lines-per-function": {
       "count": 1

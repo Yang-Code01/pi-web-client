@@ -54,7 +54,7 @@ mk("docs/设计.md", "# 设计\n");
 mk(`docs/${"很长的文件名".repeat(6)}.md`, "# 长名字\n");
 
 // ---- 会话文件（pi 的默认布局）
-const enc = `--${WORK.replace(/^\/+/, "").replace(/[\\/]/g, "-")}--`;
+const enc = `--${WORK.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 const dir = path.join(AGENT, "sessions", enc);
 fs.mkdirSync(dir, { recursive: true });
 const at = (s) => `2026-11-18T10:00:${String(s).padStart(2, "0")}.000Z`;
@@ -102,6 +102,9 @@ const env = {
   PI_WEB_ROOT: path.join(REPO, "web", "dist"),
   PI_AGENT_DIR: AGENT,
 };
+// 在网页终端里跑时继承的是「脑」的环境：别让测试桥以为自己是连壳的脑。
+delete env.PI_HOST_LINK;
+delete env.PI_WEB_LOOPBACK;
 execFileSync(process.execPath, [path.join(REPO, "bridge", "dist", "index.js"), "--passphrase", PASS], {
   env,
   stdio: "ignore",
@@ -135,7 +138,18 @@ try {
   await context.addCookies([{ name: cookieName, value: cookieValue, url: BASE }]);
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("page error:", e.message));
-  await page.goto(`${BASE}/#/s/${SID}`, { waitUntil: "networkidle" });
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  // 文件管理器默认不占顶栏（D332，chrome.ts 的 DEFAULT_HIDDEN）：先在测试账号里显式打开。
+  await page.evaluate(async () => {
+    const ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
+    await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+    ws.send(JSON.stringify({ type: "ui.set", chrome: { files: true } }));
+    await new Promise((r) => setTimeout(r, 400));
+    ws.close();
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  // 顶栏 📁 只在会话打开后才可见：先点卡片进会话，别指望 hash 直开。
+  await page.locator(".session-card").first().click({ timeout: 15000 });
 
   // ---- 1. 顶栏 📁 → 控制台式浏览页：左栏（或横标签）+ 表格 + 状态栏
   await page.locator('.topbar [data-act="files"]').click();
@@ -156,7 +170,11 @@ try {
     ["工作目录", "此电脑", "最近"].every((t) => shell.railItems.some((x) => x.includes(t))),
     shell.railItems.join("/"),
   );
-  check("表头是四列", shell.cols.join(",") === "名称,大小,修改时间,操作", shell.cols.join(","));
+  check(
+    "表头是五列（勾选 + 四列）",
+    shell.cols.length === 5 && shell.cols.slice(1).join(",") === "名称,大小,修改时间,操作",
+    shell.cols.join(","),
+  );
   check("状态栏写着当前目录", shell.foot.endsWith(fileName(WORK)), shell.foot);
   check("浏览页没有重复的标题栏", shell.head === false);
   await page.screenshot({ path: path.join(OUT, "1-browse.png"), animations: "disabled" });
@@ -176,6 +194,26 @@ try {
     .click();
   const composer = await page.locator(".composer textarea").first().inputValue();
   check("行内「引用」把路径插进输入框", composer.includes("plain.txt"), composer.trim());
+  await page.locator(".composer textarea").first().fill("");
+
+  // ---- 3b. 多选：勾一行再点另一行（切换勾选，不打开预览）→ 确认条一起插
+  await page.locator('.topbar [data-act="files"]').click();
+  await page.locator(".fc-pane .fc-table tbody tr.file-row").first().waitFor({ timeout: 10000 });
+  await page.locator(".fc-pane tbody tr.file-row", { hasText: "plain.txt" }).locator(".fc-cb").check();
+  await page.locator(".fc-pane tbody tr.file-row", { hasText: "笔记.md" }).click();
+  const bar = await page.evaluate(() => ({
+    visible: Boolean(document.querySelector(".fc-pane .sel-bar:not([hidden])")),
+    count: document.querySelector(".fc-pane .sel-bar__count")?.textContent ?? "",
+    preview: Boolean(document.querySelector(".viewer-body .md-doc")),
+  }));
+  check(
+    "勾选后点行 = 切换勾选（不打开预览）",
+    bar.visible && bar.count.includes("2") && !bar.preview,
+    JSON.stringify(bar),
+  );
+  await page.locator(".fc-pane .sel-bar__go").click();
+  const multi = await page.locator(".composer textarea").first().inputValue();
+  check("确认条把两条路径一起插进输入框", multi.includes("plain.txt") && multi.includes("笔记.md"), multi.trim());
   await page.locator(".composer textarea").first().fill("");
 
   // ---- 4. 右键菜单：打开 / 复制路径
@@ -254,7 +292,7 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await sleep(300);
-  await page.locator(".viewer-head .viewer-btn", { hasText: "✕" }).click();
+  await page.locator('.viewer-head .viewer-btn[title*="关闭"]').click();
 
   // ---- 9. 附件弹层：同一份实现的另一种壳（有标题栏与页脚、行 = 引用）
   await page.locator(".hint-tools button", { hasText: "文件" }).click();
@@ -268,12 +306,30 @@ try {
   }));
   check("附件弹层仍是标题栏 + 页脚", dialog.head && dialog.foot);
   check("附件弹层不在状态栏重复写路径", dialog.footPath === "", `"${dialog.footPath}"`);
-  check("附件弹层也是四列表格", dialog.cols === 4);
+  check("附件弹层也是五列表格", dialog.cols === 5);
   await page.screenshot({ path: path.join(OUT, "6-attach.png"), animations: "disabled" });
   await page.locator(".fc-back tbody tr.file-row", { hasText: "plain.txt" }).click();
+  // 弹层退场有动画：等节点真的摘掉再看 closed。
+  await page.waitForSelector(".fc-back", { state: "detached", timeout: 3000 }).catch(() => {});
   const quoted = await page.locator(".composer textarea").first().inputValue();
   const closed = (await page.locator(".fc-back").count()) === 0;
   check("附件弹层点行 = 引用并关闭", closed && quoted.includes("plain.txt"), quoted.trim());
+  await page.locator(".composer textarea").first().fill("");
+
+  // ---- 9b. 附件弹层多选：勾两行 → 页脚确认条 → 一起插、面板关闭
+  await page.locator(".hint-tools button", { hasText: "文件" }).click();
+  await page.locator(".fc-back .fc-table tbody tr.file-row").first().waitFor({ timeout: 10000 });
+  await page.locator(".fc-back tbody tr.file-row", { hasText: "plain.txt" }).locator(".fc-cb").check();
+  await page.locator(".fc-back tbody tr.file-row", { hasText: "笔记.md" }).click();
+  await page.locator(".fc-back .sel-bar__go").click();
+  await page.waitForSelector(".fc-back", { state: "detached", timeout: 3000 }).catch(() => {});
+  const dlgMulti = await page.locator(".composer textarea").first().inputValue();
+  const dlgClosed = (await page.locator(".fc-back").count()) === 0;
+  check(
+    "附件弹层确认条：两条路径、面板关闭",
+    dlgClosed && dlgMulti.includes("plain.txt") && dlgMulti.includes("笔记.md"),
+    `${dlgClosed} · ${dlgMulti.trim()}`,
+  );
 
   await context.close();
 } catch (err) {
