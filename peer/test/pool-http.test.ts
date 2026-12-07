@@ -28,6 +28,8 @@ async function start() {
     nickname: () => "甲",
     log: () => {},
     file: path.join(dir, "c.json"),
+    discovery: { byId: () => null },
+    messages: { send: () => {} },
   });
   let loopback = true;
   const server = http.createServer(async (req, res) => {

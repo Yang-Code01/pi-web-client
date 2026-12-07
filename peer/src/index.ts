@@ -155,8 +155,10 @@ const game = new GameService({
 // 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
 messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
-// 中八（#949）：一台机器一张桌，权威在房主进程内存里；同样没有定时器，按查询时间懒推进。
-const pool = new PoolService({ nodeId, nickname: () => cfg.nickname, log });
+// 中八（#949 / #951）：一台机器一张桌，权威在房主进程内存里；同样没有定时器，按查询时间懒推进。
+// 客人那台要靠 discovery 找到房主、要靠 messages 把邀请卡发出去。
+const pool = new PoolService({ nodeId, nickname: () => cfg.nickname, discovery, messages, log });
+>>>>>>> 3f4c03d1 (feat(pool): 中八联机服务层：邀请卡 / 出站找房主 / 局域网入口 / 房主离开桌散（#951）)
 
 const server = createPeerServer({
   cfg,

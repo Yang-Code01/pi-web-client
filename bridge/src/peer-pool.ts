@@ -24,7 +24,9 @@ interface Route {
 
 const ROUTES: Record<string, Route> = {
   "/api/peer/pool/open": { method: "POST", run: (c) => c.peer.poolOpen() },
-  "/api/peer/pool/state": { method: "GET", run: (c) => c.peer.poolState() },
+  "/api/peer/pool/invite": { method: "POST", run: (c) => c.peer.poolInvite(toList(c.body.to)) },
+  "/api/peer/pool/join": { method: "POST", run: (c) => c.peer.poolJoin(c.body.invite) },
+  "/api/peer/pool/state": { method: "GET", run: (c) => c.peer.poolState(sinceOf(c.url)) },
   "/api/peer/pool/act": {
     method: "POST",
     run: (c) => c.peer.poolAct(c.body.act, Number(c.body.rev), keyOf(c.body.key)),
@@ -36,6 +38,21 @@ const ROUTES: Record<string, Route> = {
 /** 座位口令只认字符串：别的形状当没带，由 peer 那边的 403 说了算。 */
 function keyOf(raw: unknown): string | undefined {
   return typeof raw === "string" ? raw : undefined;
+}
+
+/** 页面已经看过第几杆：没带或不是数字就等于「什么都没看过」，peer 那边照带最近一杆。 */
+function sinceOf(url: URL): number | undefined {
+  const raw = url.searchParams.get("since");
+  if (raw === null || raw === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** 勾的人：单个 nodeId 也当一个列表收下，别的形状交给 peer 那边的 400。 */
+function toList(raw: unknown): string[] {
+  return Array.isArray(raw)
+    ? raw.map((id) => (typeof id === "string" ? id : ""))
+    : [typeof raw === "string" ? raw : ""];
 }
 
 /** 认领了就返回 true（响应已经写过），不认识的路径返回 false 交回 index.ts。 */

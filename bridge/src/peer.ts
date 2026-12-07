@@ -600,12 +600,22 @@ export class PeerHost {
     return this.call("/pool/open");
   }
 
-  poolState(): Promise<unknown> {
-    return this.request("GET", "/pool/state");
+  poolState(since?: number): Promise<unknown> {
+    const query = since === undefined ? "" : `?since=${encodeURIComponent(String(since))}`;
+    return this.request("GET", `/pool/state${query}`);
   }
 
   poolAct(act: unknown, rev: number, key: string | undefined): Promise<unknown> {
     return this.call("/pool/act", { act, rev, key });
+  }
+
+  /** 中八（#951）：邀请卡发给页面上勾的人 / 点邀请卡坐上别人的桌。 */
+  poolInvite(targets: string[]): Promise<unknown> {
+    return this.call("/pool/invite", { to: targets });
+  }
+
+  poolJoin(invite: unknown): Promise<unknown> {
+    return this.call("/pool/join", { invite });
   }
 
   poolLeave(): Promise<unknown> {

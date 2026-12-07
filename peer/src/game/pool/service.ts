@@ -1,13 +1,14 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { readJson, statePath, writeJson } from "../../config.ts";
 import { PoolTable, PoolTableError, TABLE_ID_RE, TOKEN_RE } from "./table.ts";
+import { normalizePoolInvite, poolInviteText, type PoolInvite } from "./card.ts";
 import type { PoolAction, PoolSnapshot } from "./pool-types.ts";
 
 /**
- * 中八的服务层（#949）：一台机器一张桌，权威在房主进程内存里的 `PoolTable`。
+ * 中八的服务层：权威始终在房主进程内存里的 `PoolTable`，客人那台只存「我坐在哪张桌」。
  *
- * 页面只认本机回环接口（`/pool/*`），联机那一段（出站找房主、局域网入口）是 #951 的活。
- * 这里只管：谁开桌、本机「我现在坐在哪张桌」怎么落盘、以及把 `PoolTable` 的错误原样带回页面。
+ * 三跳通路：页面 → 本机 `/pool/*`（回环）→ 房主那台 `/peer/pool/*`（局域网）。
+ * 房主的桌只活在内存里：进程重启 / 房主离开 = 桌散，客人拿到 410「房主已离开」，不结算。
  */
 
 /** 出错带 HTTP 状态码；409 把最新快照一起带回去，页面拿它重放那一下。 */
@@ -27,6 +28,18 @@ export interface PoolServiceDeps {
   nodeId: string;
   nickname: () => string;
   log: (msg: string) => void;
+  /** 内网通里按 nodeId 找人：出站找房主要用。 */
+  discovery: { byId(id: string): { addr: string; port: number } | null };
+  /** 发普通消息；邀请卡挂在独立字段 `pool` 上，旧版本只看得到正文那句话。 */
+  messages: {
+    send(
+      to: string,
+      text: string,
+      via?: unknown,
+      replyTo?: unknown,
+      opts?: { pool?: PoolInvite; poolResult?: unknown },
+    ): void;
+  };
   /** 时钟：测试把时间往后拨；缺省用墙上时间。 */
   now?: () => number;
   /** 「我现在坐在哪张桌」落盘的位置：缺省 `statePath("pool", "current.json")`。 */
@@ -47,9 +60,14 @@ export interface PoolStateView {
   state: PoolSnapshot;
 }
 
+/** 房主走了 / 桌没了：客人的统一说法（房主那台回 404 或 410 都归到这一句）。 */
+const GONE = "房主已离开，这张桌散了";
+
 export class PoolService {
   private table: PoolTable | null = null;
   private current: PoolCurrent | null = null;
+  /** 刚散掉的那张桌：留个墓碑，同桌号的局域网请求回 410 而不是 404（好让客人知道是「散了」）。 */
+  private closed: { tableId: string; token: string } | null = null;
   private readonly file: string;
   private readonly deps: PoolServiceDeps;
   private readonly now: () => number;
@@ -62,7 +80,7 @@ export class PoolService {
 
   /**
    * 开机读一次落盘。房主那桌只活在内存里，进程重启后已经不存在了 —— 别让页面以为还坐着。
-   * 客人座位（#951 接上出站之后才会写）留着，好让页面刷新后还能回到那张桌。
+   * 客人座位留着：页面刷新后还要靠它回到那张桌。
    */
   start(): void {
     const saved = this.restore();
@@ -88,6 +106,7 @@ export class PoolService {
     });
     table.join(this.deps.nodeId, this.deps.nickname(), now);
     this.table = table;
+    this.closed = null;
     this.current = {
       tableId,
       token,
@@ -100,40 +119,106 @@ export class PoolService {
     return this.view(now);
   }
 
-  /** 关掉自己那张桌。本机页面再查状态是 404；别人拿到 410 是 #951 的局域网入口的事。 */
+  /** 把邀请卡发给页面上勾的人。 */
+  invite(targets: string[]): { ok: true; sent: number; failed: string[] } {
+    const current = this.current;
+    if (current?.role !== "host" || !this.table) throw new PoolError("先开一张桌再邀请", 409);
+    const invite: PoolInvite = {
+      tableId: current.tableId,
+      token: current.token,
+      host: this.deps.nodeId,
+      hostName: this.deps.nickname(),
+    };
+    const text = poolInviteText(this.deps.nickname());
+    let sent = 0;
+    const failed: string[] = [];
+    for (const to of targets) {
+      try {
+        this.deps.messages.send(to, text, undefined, undefined, { pool: invite });
+        sent++;
+      } catch (err) {
+        failed.push(`${to.slice(0, 8)}：${(err as Error).message}`);
+      }
+    }
+    if (!sent && failed.length) throw new PoolError(`一张都没发出去（${failed.join("；")}）`, 400);
+    // 部分失败不能吞：房主看到 {ok:true,sent:N} 会以为勾的人都收到了。
+    if (failed.length) this.deps.log(`中八邀请没送到：${failed.join("；")}`);
+    return { ok: true, sent, failed };
+  }
+
+  /** 关掉自己那张桌：留墓碑，别人拿到 410「散了」。 */
   close(): { ok: true } {
     if (!this.table || this.current?.role !== "host") throw new PoolError("你没有开桌", 409);
+    this.tombstone();
     this.table = null;
     this.forget();
     return { ok: true };
   }
 
-  /** 离开现在的桌（房主 = 关桌；客人那一侧是 #951）。没有桌时也算成功：页面可能重复点。 */
-  leave(): { ok: true } {
-    this.table = null;
+  /** 离开现在的桌：房主 = 桌散；客人 = 出站告诉房主一声再清掉本机残留。没有桌时也算成功。 */
+  async leave(): Promise<{ ok: true }> {
+    const current = this.current;
+    if (current?.role === "host") {
+      this.tombstone();
+      this.table = null;
+    } else if (current?.role === "guest") {
+      // 离开不校验版本：带 rev 会被房主当成「状态落后」回 409，然后被这里吞掉，座位一直挂到掉线扫描。
+      await this.remote(current, "act", { nodeId: this.deps.nodeId, key: current.key, act: { kind: "leave" } }).catch(
+        () => null,
+      );
+    }
     this.forget();
     return { ok: true };
   }
 
   // ---------------------------------------------------------------- 页面侧（都经本机回环）
 
-  /** 拉快照 —— 轮询即心跳：每次 `state()` 都刷新本机座位的存在感并推进时间。 */
-  state(): PoolStateView {
-    // 先问「有没有桌」再问「桌还在不在」：没桌时 404，联机座位还没接上时 501。
-    this.requireCurrent();
+  /** 点邀请卡：坐上房主的桌。指向本机自己开的桌就不用出站。 */
+  async join(input: unknown): Promise<PoolStateView> {
+    const invite = normalizePoolInvite(input);
+    if (!invite) throw new PoolError("邀请卡格式不对", 400);
+    this.assertCanJoin(invite);
+    // 已经坐在别人的桌上时点另一张邀请卡：先把旧座位退掉，别在旧桌留一个幽灵座位。
+    if (this.current && this.current.tableId !== invite.tableId) await this.leave();
+    return invite.host === this.deps.nodeId ? this.joinOwn(invite) : this.joinRemote(invite);
+  }
+
+  /**
+   * 拉快照 —— 轮询即心跳：每次 `state()` 都刷新本机座位的存在感并推进时间。
+   * `since` = 页面已经看过第几杆：房主据此决定这一杆的记录还要不要再下发一次。
+   */
+  async state(since?: number): Promise<PoolStateView> {
+    const current = this.requireCurrent();
+    if (current.role === "guest") {
+      const { state } = await this.remote<PoolSnapshot>(current, "state", {
+        nodeId: this.deps.nodeId,
+        key: current.key,
+        since,
+      });
+      return { current: { ...current }, state };
+    }
     const table = this.requireTable();
     const now = this.now();
     table.heartbeat(this.deps.nodeId, now);
     table.tick(now);
-    return this.view(now);
+    return { current: { ...current }, state: table.snapshot(now, since) };
   }
 
   /** 动作进、快照出。`rev` 与座位口令都是必填：前者挡重复提交，后者挡「替别人出杆」。 */
-  act(action: unknown, rev: number, key: string | undefined): PoolStateView {
-    this.requireCurrent();
+  async act(action: unknown, rev: number, key: string | undefined): Promise<PoolStateView> {
+    const current = this.requireCurrent();
+    const parsed = parseAction(action, rev);
+    if (current.role === "guest") {
+      const { state } = await this.remote<PoolSnapshot>(current, "act", {
+        nodeId: this.deps.nodeId,
+        key: key ?? current.key,
+        act: parsed.action,
+        rev: parsed.rev,
+      });
+      return { current: { ...current }, state };
+    }
     const table = this.requireTable();
     const now = this.now();
-    const parsed = parseAction(action, rev);
     table.heartbeat(this.deps.nodeId, now);
     table.tick(now);
     try {
@@ -141,7 +226,71 @@ export class PoolService {
     } catch (err) {
       throw toPoolError(err);
     }
-    return this.view(now);
+    return { current: { ...current }, state: table.snapshot(now) };
+  }
+
+  // ---------------------------------------------------------------- 局域网入口（房主侧）
+
+  /** `POST /peer/pool/join`：只认桌号 + 桌令牌，身份是自报 nodeId + 座位口令。 */
+  lanJoin(raw: unknown): { state: PoolSnapshot; key: string } {
+    const body = asRecord(raw);
+    const table = this.requireLanTable(body.tableId, body.token);
+    const nodeId = asText(body.nodeId);
+    if (!nodeId) throw new PoolError("缺少 nodeId", 400);
+    const nickname = asText(body.nickname).slice(0, 40);
+    // 已经坐着的人再 join（断线重连 / 重复点邀请）：必须带原来的口令，
+    // 否则知道 nodeId 的人就能把别人的座位抢走。
+    const existing = table.seatKey(nodeId);
+    if (existing && asText(body.key) !== existing) throw new PoolError("这个座位已经有人了", 403);
+    const now = this.now();
+    table.join(nodeId, nickname || nodeId.slice(0, 8), now);
+    const key = table.seatKey(nodeId);
+    if (!key) throw new PoolError("没坐上这一桌", 500);
+    return { state: table.snapshot(now), key };
+  }
+
+  /** `GET /peer/pool/state`：座位口令不对就是 403 —— nodeId 在快照里是公开的。 */
+  lanState(query: {
+    tableId?: string | null;
+    token?: string | null;
+    nodeId?: string | null;
+    key?: string | null;
+    since?: string | null;
+  }): PoolSnapshot {
+    const table = this.requireLanTable(query.tableId, query.token);
+    const nodeId = asText(query.nodeId);
+    if (!nodeId) throw new PoolError("缺少 nodeId", 400);
+    this.requireSeatKey(table, nodeId, query.key);
+    const now = this.now();
+    table.heartbeat(nodeId, now);
+    table.tick(now);
+    const raw =
+      query.since === undefined || query.since === null || query.since === "" ? undefined : Number(query.since);
+    return table.snapshot(now, Number.isFinite(raw) ? raw : undefined);
+  }
+
+  /** `POST /peer/pool/act`：出杆 / 摆位要带整数 rev；准备 / 离开这类房间态动作可以不带。 */
+  lanAct(raw: unknown): PoolSnapshot {
+    const body = asRecord(raw);
+    const table = this.requireLanTable(body.tableId, body.token);
+    const nodeId = asText(body.nodeId);
+    if (!nodeId) throw new PoolError("缺少 nodeId", 400);
+    this.requireSeatKey(table, nodeId, body.key);
+    const act = body.act;
+    if (!act || typeof act !== "object" || typeof (act as PoolAction).kind !== "string") {
+      throw new PoolError("act 格式不对", 400);
+    }
+    const kind = (act as PoolAction).kind;
+    // 漏带 rev 会被牌桌当成「不比版本」：409 与重复提交去重一起失效（同一杆可能被执行两次）。
+    if (body.rev !== undefined && !Number.isInteger(Number(body.rev))) throw new PoolError("rev 不是整数", 400);
+    if (body.rev === undefined && !ROOM_FREE.has(kind)) throw new PoolError("缺少 rev", 400);
+    const rev = body.rev === undefined ? undefined : Number(body.rev);
+    const now = this.now();
+    try {
+      return table.act(nodeId, act as PoolAction, { rev, key: asText(body.key) }, now);
+    } catch (err) {
+      throw toPoolError(err);
+    }
   }
 
   // ---------------------------------------------------------------- 内部
@@ -163,8 +312,106 @@ export class PoolService {
   private requireCurrent(): PoolCurrent {
     const current = this.current;
     if (!current) throw new PoolError("现在没有牌局", 404);
-    if (current.role === "guest") throw new PoolError("联机对局还没接上", 501);
     return current;
+  }
+
+  /** 开着自己的桌时不能再进别人的桌：先关掉，别留两张桌。 */
+  private assertCanJoin(invite: PoolInvite): void {
+    const mine = this.current;
+    if (!this.table || mine?.role !== "host") return;
+    if (mine.tableId !== invite.tableId) throw new PoolError("你已经开了一张桌，先关掉它", 409);
+  }
+
+  /** 邀请卡指向本机：不用出站，直接在自己的 `PoolTable` 上坐回去。 */
+  private joinOwn(invite: PoolInvite): PoolStateView {
+    const table = this.table;
+    if (table?.tableId !== invite.tableId || table.token !== invite.token) throw new PoolError(GONE, 410);
+    const now = this.now();
+    table.join(this.deps.nodeId, this.deps.nickname(), now);
+    this.current = {
+      tableId: invite.tableId,
+      token: invite.token,
+      host: invite.host,
+      role: "host",
+      key: table.seatKey(this.deps.nodeId) ?? undefined,
+    };
+    this.save();
+    return { current: { ...this.current }, state: table.snapshot(now) };
+  }
+
+  /** 邀请卡指向别人：出站去房主那台，把座位口令带回来存好。 */
+  private async joinRemote(invite: PoolInvite): Promise<PoolStateView> {
+    const joined = await this.remote<PoolSnapshot>(
+      { tableId: invite.tableId, token: invite.token, host: invite.host, role: "guest" },
+      "join",
+      {
+        nodeId: this.deps.nodeId,
+        nickname: this.deps.nickname(),
+        // 同一张桌重复加入时带上已拿到的口令（新房要的是新座位，没有 key 也无妨）。
+        key: this.current?.tableId === invite.tableId ? this.current.key : undefined,
+      },
+    );
+    if (!joined.key) throw new PoolError("房主没回座位口令", 502);
+    this.current = { tableId: invite.tableId, token: invite.token, host: invite.host, role: "guest", key: joined.key };
+    this.save();
+    return { current: { ...this.current }, state: joined.state };
+  }
+
+  private requireSeatKey(table: PoolTable, nodeId: string, key: unknown): void {
+    if (!key || asText(key) !== table.seatKey(nodeId)) throw new PoolError("这张桌不认这个座位", 403);
+  }
+
+  /** 局域网请求按「桌号 + 桌令牌」找桌；刚散掉的那张回 410，桌号对不上回 404，令牌错回 403。 */
+  private requireLanTable(tableId: unknown, token: unknown): PoolTable {
+    const id = asText(tableId);
+    const tok = asText(token);
+    const table = this.table;
+    if (!table) {
+      const gone = this.closed;
+      if (gone?.tableId === id && gone.token === tok) throw new PoolError(GONE, 410);
+      throw new PoolError("没有这张桌", 404);
+    }
+    if (table.tableId !== id) throw new PoolError("没有这张桌", 404);
+    if (table.token !== tok) throw new PoolError("桌令牌不对", 403);
+    return table;
+  }
+
+  private tombstone(): void {
+    const table = this.table;
+    if (table) this.closed = { tableId: table.tableId, token: table.token };
+  }
+
+  /** 出站到房主那台 peer。`current` 由调用方给：join 那一刻自己的 `this.current` 还没写进去。 */
+  private async remote<T>(
+    current: PoolCurrent,
+    path: "join" | "state" | "act",
+    body: Record<string, unknown>,
+  ): Promise<{ state: T; key?: string }> {
+    const peer = this.deps.discovery.byId(current.host);
+    if (!peer) throw new PoolError("房主不在网上（可能刚重启），稍后再试", 503);
+    const base = `http://${peer.addr}:${peer.port}`;
+    const query = `tableId=${encodeURIComponent(current.tableId)}&token=${encodeURIComponent(current.token)}&nodeId=${encodeURIComponent(asText(body.nodeId))}&key=${encodeURIComponent(asText(body.key))}`;
+    const since = typeof body.since === "number" ? `&since=${encodeURIComponent(String(body.since))}` : "";
+    const url = path === "state" ? `${base}/peer/pool/state?${query}${since}` : `${base}/peer/pool/${path}`;
+    const res = await fetch(url, {
+      method: path === "state" ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      body: path === "state" ? undefined : JSON.stringify({ tableId: current.tableId, token: current.token, ...body }),
+      signal: AbortSignal.timeout(4000),
+    }).catch((err: Error) => {
+      throw new PoolError(`连不上房主：${err.message}`, 502);
+    });
+    const data = (await res.json().catch(() => ({}))) as { state?: T; key?: string; error?: string };
+    if (!res.ok) {
+      // 房主那台没有这张桌（404）或明确说散了（410）：本机残留的座位清掉，统一说「房主已离开」。
+      if (res.status === 404 || res.status === 410) {
+        this.forget();
+        throw new PoolError(GONE, 410);
+      }
+      throw new PoolError(data?.error ?? `房主回 ${res.status}`, res.status, data?.state);
+    }
+    if (!data?.state) throw new PoolError("房主没回状态", 502);
+    return { state: data.state, ...(typeof data.key === "string" ? { key: data.key } : {}) };
   }
 
   private restore(): PoolCurrent | null {
@@ -193,6 +440,17 @@ export class PoolService {
   }
 }
 
+/** 不比版本号就能做的房间态动作：漏带 rev 也认。 */
+const ROOM_FREE = new Set<string>(["ready", "leave"]);
+
+function asRecord(raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+}
+
+function asText(raw: unknown): string {
+  return typeof raw === "string" ? raw : "";
+}
+
 /** `act` 必须是有 `kind` 的对象，且 `rev` 必须是整数：缺一个都挡不住重复提交 / 落后状态。 */
 function parseAction(raw: unknown, rev: unknown): { action: PoolAction; rev: number } {
   if (!raw || typeof raw !== "object" || typeof (raw as { kind?: unknown }).kind !== "string") {
@@ -205,6 +463,7 @@ function parseAction(raw: unknown, rev: unknown): { action: PoolAction; rev: num
 
 /** `PoolTableError` 的状态码与快照原样带走；物理引擎抛出来的普通 Error 算 400。 */
 function toPoolError(err: unknown): PoolError {
+  if (err instanceof PoolError) return err;
   if (err instanceof PoolTableError) {
     return new PoolError(err.message, err.status, err.snapshot ?? undefined);
   }

@@ -26,6 +26,9 @@ function makeService(overrides: { file?: string; now?: () => number } = {}) {
     log: (msg) => logs.push(msg),
     now: overrides.now ?? (() => clock.now),
     file: overrides.file ?? path.join(dir, "pool-current.json"),
+    // 这一份只测本机那一半：联机那一半在 pool-lan.test.ts。
+    discovery: { byId: () => null },
+    messages: { send: () => {} },
   });
   return { service, clock, logs, dir };
 }
@@ -47,7 +50,7 @@ test("开桌：桌号 4 位数字、桌令牌 16 位十六进制，房主自己�
   assert.equal(opened.state.seats[1]?.nodeId, "");
 });
 
-test("已经开着一张桌再开桌：409，不会悄悄换成第二张", () => {
+test("已经开着一张桌再开桌：409，不会悄悄换成第二张", async () => {
   const { service } = makeService();
   const first = service.open();
   assert.throws(
@@ -57,19 +60,19 @@ test("已经开着一张桌再开桌：409，不会悄悄换成第二张", () =>
       return true;
     },
   );
-  assert.equal(service.state().current.tableId, first.current.tableId);
+  assert.equal((await service.state()).current.tableId, first.current.tableId);
 });
 
-test("没开桌就查状态 / 出杆：404，页面据此显示「还没开桌」", () => {
+test("没开桌就查状态 / 出杆：404，页面据此显示「还没开桌」", async () => {
   const { service } = makeService();
-  assert.throws(
+  await assert.rejects(
     () => service.state(),
     (err) => {
       assert.equal(errOf(err).status, 404);
       return true;
     },
   );
-  assert.throws(
+  await assert.rejects(
     () => service.act(SHOT, 1, "0000000000000000"),
     (err) => {
       assert.equal(errOf(err).status, 404);
@@ -78,23 +81,23 @@ test("没开桌就查状态 / 出杆：404，页面据此显示「还没开桌�
   );
 });
 
-test("轮询即心跳：隔了比离线阈值更久再来轮询，座位仍然在线（state 会刷新存在感）", () => {
+test("轮询即心跳：隔了比离线阈值更久再来轮询，座位仍然在线（state 会刷新存在感）", async () => {
   const { service, clock } = makeService();
   service.open();
-  const first = service.state();
+  const first = await service.state();
   assert.equal(first.state.seats[0]?.online, true);
   // 60 秒没人说话才算掉线；这里隔 61 秒再轮询一次。
   clock.now += 61_000;
-  const later = service.state();
+  const later = await service.state();
   assert.equal(later.state.seats[0]?.online, true);
   assert.equal(later.state.phase, "waiting");
   assert.equal(later.state.now, clock.now);
 });
 
-test("同一进程内重新拉状态：还是同一张桌（桌号 / 令牌 / 口令 / 球位 / rev 都没变）", () => {
+test("同一进程内重新拉状态：还是同一张桌（桌号 / 令牌 / 口令 / 球位 / rev 都没变）", async () => {
   const { service } = makeService();
   const opened = service.open();
-  const again = service.state();
+  const again = await service.state();
   assert.equal(again.current.tableId, opened.current.tableId);
   assert.equal(again.current.token, opened.current.token);
   assert.equal(again.current.key, opened.current.key);
@@ -102,11 +105,11 @@ test("同一进程内重新拉状态：还是同一张桌（桌号 / 令牌 / �
   assert.deepEqual(again.state.balls, opened.state.balls);
 });
 
-test("出杆：rev 往前走，一杆被记成 ShotRecord（序号 1、出自 0 号位、带着这一杆开始时的球位）", () => {
+test("出杆：rev 往前走，一杆被记成 ShotRecord（序号 1、出自 0 号位、带着这一杆开始时的球位）", async () => {
   const { service } = makeService();
   const opened = service.open();
   const before = opened.state.balls;
-  const shot = service.act(SHOT, opened.state.rev, opened.current.key);
+  const shot = await service.act(SHOT, opened.state.rev, opened.current.key);
   assert.equal(shot.state.rev, opened.state.rev + 1);
   assert.equal(shot.state.shot?.seq, 1);
   assert.equal(shot.state.shot?.by, 0);
@@ -115,21 +118,21 @@ test("出杆：rev 往前走，一杆被记成 ShotRecord（序号 1、出自 0 
   assert.equal(shot.state.balls.length, 16);
 });
 
-test("同一个 rev 重发同一个动作：幂等，不会再算一遍物理", () => {
+test("同一个 rev 重发同一个动作：幂等，不会再算一遍物理", async () => {
   const { service } = makeService();
   const opened = service.open();
-  const first = service.act(SHOT, opened.state.rev, opened.current.key);
-  const replay = service.act(SHOT, opened.state.rev, opened.current.key);
+  const first = await service.act(SHOT, opened.state.rev, opened.current.key);
+  const replay = await service.act(SHOT, opened.state.rev, opened.current.key);
   assert.equal(replay.state.rev, first.state.rev);
   assert.equal(replay.state.shot?.seq, 1);
   assert.deepEqual(replay.state.balls, first.state.balls);
 });
 
-test("rev 落后：409 并把最新快照一起带回来，页面可以拿它重放", () => {
+test("rev 落后：409 并把最新快照一起带回来，页面可以拿它重放", async () => {
   const { service } = makeService();
   const opened = service.open();
-  service.act(SHOT, opened.state.rev, opened.current.key);
-  assert.throws(
+  await service.act(SHOT, opened.state.rev, opened.current.key);
+  await assert.rejects(
     () => service.act(SHOT, opened.state.rev - 1, opened.current.key),
     (err) => {
       const e = errOf(err);
@@ -141,17 +144,17 @@ test("rev 落后：409 并把最新快照一起带回来，页面可以拿它重
   );
 });
 
-test("座位口令不对 / 缺口令：403（桌令牌与 nodeId 都是公开的，不能靠它们替别人出杆）", () => {
+test("座位口令不对 / 缺口令：403（桌令牌与 nodeId 都是公开的，不能靠它们替别人出杆）", async () => {
   const { service } = makeService();
   const opened = service.open();
-  assert.throws(
+  await assert.rejects(
     () => service.act(SHOT, opened.state.rev, "ffffffffffffffff"),
     (err) => {
       assert.equal(errOf(err).status, 403);
       return true;
     },
   );
-  assert.throws(
+  await assert.rejects(
     () => service.act(SHOT, opened.state.rev, undefined),
     (err) => {
       assert.equal(errOf(err).status, 403);
@@ -160,7 +163,7 @@ test("座位口令不对 / 缺口令：403（桌令牌与 nodeId 都是公开的
   );
 });
 
-test("动作不合法：缺 rev / 不认识的动作 / 参数不是数字都 400，且不动牌桌", () => {
+test("动作不合法：缺 rev / 不认识的动作 / 参数不是数字都 400，且不动牌桌", async () => {
   const { service } = makeService();
   const opened = service.open();
   const rev = opened.state.rev;
@@ -170,7 +173,7 @@ test("动作不合法：缺 rev / 不认识的动作 / 参数不是数字都 400
     [{ kind: "shoot", dirX: "右", dirY: 0, power: 50, tipX: 0, tipY: 0 }, rev],
   ];
   for (const [act, r] of bad) {
-    assert.throws(
+    await assert.rejects(
       () => service.act(act as never, r, opened.current.key),
       (err) => {
         assert.equal(errOf(err).status, 400);
@@ -178,15 +181,15 @@ test("动作不合法：缺 rev / 不认识的动作 / 参数不是数字都 400
       },
     );
   }
-  assert.equal(service.state().state.rev, rev);
+  assert.equal((await service.state()).state.rev, rev);
 });
 
-test("关桌：当前桌立刻清掉落盘，再查状态是 404；之后可以重新开一张新桌", () => {
+test("关桌：当前桌立刻清掉落盘，再查状态是 404；之后可以重新开一张新桌", async () => {
   const { service, dir } = makeService();
   const opened = service.open();
   assert.equal(service.close().ok, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "pool-current.json"), "utf8")), {});
-  assert.throws(
+  await assert.rejects(
     () => service.state(),
     (err) => {
       assert.equal(errOf(err).status, 404);
@@ -210,12 +213,12 @@ test("关桌：当前桌立刻清掉落盘，再查状态是 404；之后可以�
   assert.equal(opened.state.phase, "waiting");
 });
 
-test("离开：当前桌立刻清掉，再查状态是 404", () => {
+test("离开：当前桌立刻清掉，再查状态是 404", async () => {
   const { service, dir } = makeService();
   service.open();
-  assert.equal(service.leave().ok, true);
+  assert.equal((await service.leave()).ok, true);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "pool-current.json"), "utf8")), {});
-  assert.throws(
+  await assert.rejects(
     () => service.state(),
     (err) => {
       assert.equal(errOf(err).status, 404);
@@ -223,10 +226,10 @@ test("离开：当前桌立刻清掉，再查状态是 404", () => {
     },
   );
   // 没有桌时再离开一次不算错（页面刷新时可能重复点）。
-  assert.equal(service.leave().ok, true);
+  assert.equal((await service.leave()).ok, true);
 });
 
-test("落盘：开桌后文件里有桌号 / 令牌 / 口令；房主进程重启后那桌作废（桌子只活在内存里）", () => {
+test("落盘：开桌后文件里有桌号 / 令牌 / 口令；房主进程重启后那桌作废（桌子只活在内存里）", async () => {
   const { service, dir } = makeService();
   const opened = service.open();
   const file = path.join(dir, "pool-current.json");
@@ -241,9 +244,11 @@ test("落盘：开桌后文件里有桌号 / 令牌 / 口令；房主进程重�
     nickname: () => "甲",
     log: () => {},
     file,
+    discovery: { byId: () => null },
+    messages: { send: () => {} },
   });
   revived.start();
-  assert.throws(
+  await assert.rejects(
     () => revived.state(),
     (err) => {
       assert.equal(errOf(err).status, 404);
@@ -253,27 +258,43 @@ test("落盘：开桌后文件里有桌号 / 令牌 / 口令；房主进程重�
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {});
 });
 
-test("落盘里是客人座位：重启后留着（联机通路在 #951 接上），但本机现在还打不了", () => {
+test("落盘里是客人座位：重启后留着，出站去找房主；房主不在网上时 503（不是干等）", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pool-guest-"));
   const file = path.join(dir, "pool-current.json");
   fs.writeFileSync(
     file,
     JSON.stringify({ tableId: "4321", token: "0123456789abcdef", host: "n-other", role: "guest", key: "k-1" }),
   );
-  const service = new PoolService({ nodeId: "n-me", nickname: () => "乙", log: () => {}, file });
+  const service = new PoolService({
+    nodeId: "n-me",
+    nickname: () => "乙",
+    log: () => {},
+    file,
+    discovery: { byId: () => null },
+    messages: { send: () => {} },
+  });
   service.start();
-  assert.throws(
+  await assert.rejects(
     () => service.state(),
     (err) => {
-      assert.equal(errOf(err).status, 501);
+      assert.equal(errOf(err).status, 503);
       return true;
     },
   );
+  // 座位留着：房主回来之后还能接着打。
+  assert.equal((JSON.parse(fs.readFileSync(file, "utf8")) as { role: string }).role, "guest");
   // 坏掉的落盘（桌号不是 4 位数字）直接当没有。
   fs.writeFileSync(file, JSON.stringify({ tableId: "12", token: "0123456789abcdef", host: "n", role: "guest" }));
-  const broken = new PoolService({ nodeId: "n-me", nickname: () => "乙", log: () => {}, file });
+  const broken = new PoolService({
+    nodeId: "n-me",
+    nickname: () => "乙",
+    log: () => {},
+    file,
+    discovery: { byId: () => null },
+    messages: { send: () => {} },
+  });
   broken.start();
-  assert.throws(
+  await assert.rejects(
     () => broken.state(),
     (err) => {
       assert.equal(errOf(err).status, 404);
