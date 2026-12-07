@@ -116,8 +116,7 @@ export class BilliardsService {
   }
 
   close(): { ok: true } {
-    this.session = null;
-    return { ok: true };
+    return this.leave();
   }
 
   private require(): Session {

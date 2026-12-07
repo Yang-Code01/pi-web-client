@@ -2,9 +2,8 @@ import type http from "node:http";
 import type { BilliardsAction, BilliardsService } from "./service.ts";
 
 /**
- * 中八的 HTTP 端点（#940）。和斗地主一样分两类：
- * - `/game/billiards/*`：只给本机页面用，必须来自回环地址；
- * - `/peer/game/billiards/*`：局域网形状先摆好，等 #942 接邀请与远端座位，现在还没挂到 http.ts。
+ * 中八的 HTTP 端点（#940）：现在只有本机的 `/game/billiards/*`，必须来自回环地址。
+ * 局域网 `/peer/game/billiards/*` 与邀请等 #942 再接，这一票不开放任何远端入口。
  *
  * 405 不单独回：方法和端点对不上就返回 false，交给上层的 404 / 下一组路由。
  */
@@ -25,12 +24,6 @@ interface Route {
   body?: "required" | "optional";
   run: (ctx: BilliardsHttpCtx, body: Record<string, unknown>) => unknown;
 }
-
-const LAN_ROUTES: Record<string, Route> = {
-  "/peer/game/billiards/join": { method: "POST", body: "required", run: (c, b) => c.billiards.join(b) },
-  "/peer/game/billiards/state": { method: "GET", run: (c) => c.billiards.state() },
-  "/peer/game/billiards/act": { method: "POST", body: "required", run: actRoute },
-};
 
 const LOCAL_ROUTES: Record<string, Route> = {
   "/game/billiards/open": { method: "POST", body: "optional", run: (c) => c.billiards.open() },
@@ -71,13 +64,13 @@ function fail(ctx: BilliardsHttpCtx, err: unknown): void {
 
 /** 认领了这条请求就返回 true（响应已经写过），否则 false。 */
 export async function handleBilliardsHttp(ctx: BilliardsHttpCtx): Promise<boolean> {
-  const local = ctx.url.pathname.startsWith("/game/");
-  if (local && !ctx.loopback) {
+  if (!ctx.url.pathname.startsWith("/game/")) return false;
+  if (!ctx.loopback) {
     ctx.json(ctx.res, 403, { error: "只对回环开放" });
     return true;
   }
   // `Object.hasOwn`：别让 /constructor、/toString 这类原型链路径混进路由表。
-  const routes = local ? LOCAL_ROUTES : LAN_ROUTES;
+  const routes = LOCAL_ROUTES;
   if (!Object.hasOwn(routes, ctx.url.pathname)) return false;
   const route = routes[ctx.url.pathname];
   if (!route || ctx.req.method !== route.method) return false;

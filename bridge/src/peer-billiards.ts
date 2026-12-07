@@ -1,6 +1,6 @@
 import type http from "node:http";
-import { BodyTooLargeError } from "./http-io.ts";
 import type { PeerHost } from "./peer.ts";
+import { readBodyOrVoid, respondError } from "./peer-route-util.ts";
 
 /**
  * `/api/peer/billiards/*` 的转发（#940）：页面只跟本机桥说话，桥转给本机 peer 的
@@ -32,28 +32,6 @@ const ROUTES: Record<string, Route> = {
   "/api/peer/billiards/leave": { method: "POST", run: (c) => c.peer.billiardsLeave() },
   "/api/peer/billiards/close": { method: "POST", run: (c) => c.peer.billiardsClose() },
 };
-
-async function readBodyOrVoid(ctx: PeerBilliardsCtx): Promise<{ ok: true; body: unknown } | { ok: false }> {
-  try {
-    return { ok: true, body: await ctx.readBody(ctx.req) };
-  } catch (err) {
-    if (ctx.res.destroyed || ctx.res.headersSent) return { ok: false };
-    const tooLarge = err instanceof BodyTooLargeError || /too large/i.test((err as Error)?.message ?? "");
-    ctx.json(ctx.res, tooLarge ? 413 : 400, {
-      error: tooLarge ? "请求体太大了" : `请求体读不出来：${(err as Error)?.message ?? "不是合法的 JSON"}`,
-    });
-    return { ok: false };
-  }
-}
-
-function respondError(ctx: PeerBilliardsCtx, err: unknown): void {
-  const anyErr = err as { status?: unknown; message?: unknown; state?: unknown };
-  const status = typeof anyErr?.status === "number" ? anyErr.status : 400;
-  const body: Record<string, unknown> = { error: String(anyErr?.message ?? err) };
-  // 409 会带最新状态回来，页面拿它续上，别在桥这一层吃掉。
-  if (anyErr?.state) body.state = anyErr.state;
-  ctx.json(ctx.res, status, body);
-}
 
 /** 认领了就返回 true（响应已经写过），不认识的路径返回 false 交回 index.ts。 */
 export async function handlePeerBilliardsRoute(ctx: PeerBilliardsCtx): Promise<boolean> {

@@ -8,7 +8,7 @@ import type { BilliardsAim, BilliardsSnapshot } from "./billiards-types.ts";
 
 /**
  * 中八球桌的画布（#940）：侧视 / 俯视两个视角，只画快照，不推进物理。
- * 投影公式与袋口、球色取自 `.scratch/billiards/prototype`（侧视是带透视的 3/4 机位）。
+ * 投影公式与袋口、球色取自主检出的 `.scratch/billiards/prototype`（侧视是带透视的 3/4 机位）。
  */
 
 export type BilliardsView = "side" | "top";

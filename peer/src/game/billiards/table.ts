@@ -4,7 +4,7 @@
  * 这一段是 web 与 peer 共用的（`eslint.config.mjs` 的 SHARED_PEER 白名单）：
  * 页面画球要坐标，peer 跑物理要同一套坐标；两边的球位不能靠各自算。
  *
- * 物理参数、摆球顺序、袋口大小都取自 `.scratch/billiards/prototype` 的可玩原型，
+ * 物理参数、摆球顺序、袋口大小都取自主检出的 `.scratch/billiards/prototype` 可玩原型，
  * 先按「练习台」收窄：没有分组、自由球、三犯、抢 2、60 秒，只保留进球与白球落袋。
  */
 
@@ -37,9 +37,9 @@ const PHYS = {
   RAIL_E: 0.82,
   BALL_E: 0.95,
   STOP: 12,
-  MAX_V: 6200,
+  MAX_V: 9500,
   GRAVITY: 9800,
-  MAX_SIM: 6,
+  MAX_SIM: 20,
 } as const;
 
 export type BilliardsPhase = "aim" | "rolling";

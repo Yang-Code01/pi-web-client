@@ -48,7 +48,7 @@ export class BilliardsPanel {
   private readonly seatsEl = h("span", "bl-seats");
   private readonly viewBtn = h("button", "btn", tr("俯视"));
   private readonly resetBtn = h("button", "btn", tr("重摆"));
-  private readonly leaveBtn = h("button", "btn", tr("离开"));
+  private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
   private readonly openBtn = h("button", "btn pri", tr("开始练习"));
   private readonly elevation = h("input", "bl-range");
   private owner: BilliardsPanelHost;
@@ -80,7 +80,7 @@ export class BilliardsPanel {
   setActive(on: boolean): void {
     if (this.active === on) return;
     this.active = on;
-    if (!on) this.stopTimers();
+    if (!on) this.stopPolling();
     else if (this.state?.snapshot.phase === "rolling") this.startPolling();
   }
 
@@ -208,10 +208,6 @@ export class BilliardsPanel {
     this.pollTimer = null;
     if (this.clockTimer !== null) window.clearInterval(this.clockTimer);
     this.clockTimer = null;
-  }
-
-  private stopTimers(): void {
-    this.stopPolling();
   }
 
   private pointerMove(event: PointerEvent): void {

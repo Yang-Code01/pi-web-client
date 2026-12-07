@@ -5890,6 +5890,7 @@ export const en: Dict = {
   生气了: "Angry",
   确定: "OK",
   离开失败: "Couldn't leave",
+  离开球桌: "Leave the table",
   空座位: "Empty seat",
   笑一个: "Smile",
   谢啦: "Thanks",
