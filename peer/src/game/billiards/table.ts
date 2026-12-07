@@ -91,7 +91,7 @@ export interface BilliardsBallView {
   potted: boolean;
 }
 
-export interface BilliardsSeatView {
+export interface BilliardsSideView {
   group: BilliardsGroup | null;
   /** 自己组还剩几颗（不含 8 号）。 */
   remaining: number;
@@ -119,7 +119,7 @@ export interface BilliardsSnapshot {
   /** 台面上还剩几颗目标球（不含白球）。 */
   remaining: number;
   turn: BilliardsSeat;
-  seats: [BilliardsSeatView, BilliardsSeatView];
+  seats: [BilliardsSideView, BilliardsSideView];
   /** 第几局，1 起。 */
   rack: number;
   /** 还在开球这一杆（开球规则与定组都看它）。 */
@@ -403,7 +403,7 @@ export class BilliardsTable {
     this.rev++;
   }
 
-  private seatView(seat: BilliardsSeat): BilliardsSeatView {
+  private seatView(seat: BilliardsSeat): BilliardsSideView {
     const group = this.groups[seat];
     const remaining = group ? this.balls.filter((b) => !b.isCue && !b.potted && groupOf(b.number) === group).length : 0;
     return { group, remaining, onEight: group !== null && remaining === 0, score: this.score[seat] };

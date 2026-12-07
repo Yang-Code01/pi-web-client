@@ -10,16 +10,23 @@ import type {
   BilliardsSnapshot,
   BilliardsState,
 } from "./billiards-types.ts";
+import type { GameInvite } from "./game-panel.ts";
 
 /**
- * 游戏中心里「中八」这一页（#940 / #941）：本机练习台，两个座位轮流打。
+ * 游戏中心里「中八」这一页（#940 练习台 + #941 完整规则 + #942 好友对局）。
  *
  * 只跟本机桥的 `/api/peer/billiards/*` 说话；物理与规则在 `peer/src/game/billiards/`，
  * 页面这边只保留瞄准、拖杆力度、自由球摆位、8 号指袋，以及把服务端的判定码翻成中文。
+ * 对局里双方 500ms 拉一次快照（球会跳帧，60Hz 留给 #943）；球钟按快照给的秒数倒数，
+ * 自己和对方的杆都从快照回来。
  */
 
 export interface BilliardsPanelHost {
   toast(msg: string): void;
+  /** 通讯录：邀请弹层列出能邀请的人。 */
+  contacts(): { nodeId: string; nickname: string; online: boolean }[];
+  /** 点了邀请卡「加入球桌」：把页面从中八标签切到游戏页（面板自己不会 go 页面）。 */
+  openGame(): void;
 }
 
 interface ApiReply {
@@ -28,6 +35,8 @@ interface ApiReply {
 }
 
 const SEATS = [0, 1] as const;
+/** 每次拉快照的间隔：两个人各 500ms 轮询，先保证「看到的是同一张桌」再看流畅度（#943）。 */
+const POLL_MS = 300;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -43,7 +52,20 @@ function stateOf(data: unknown): BilliardsState | null {
   const row = data as Record<string, unknown>;
   if (typeof row.tableId !== "string" || typeof row.rev !== "number") return null;
   if (!row.snapshot || typeof row.snapshot !== "object") return null;
-  return row as unknown as BilliardsState;
+  const state = row as unknown as BilliardsState;
+  // 缺座位表时按「只有自己」补一份，页面不至于因为少一个字段就画不出桌。
+  if (!Array.isArray(state.seats)) {
+    state.seats = [{ seat: state.seat, nodeId: "", nickname: "", host: state.role === "host", left: false }];
+  }
+  if (typeof state.turn !== "number") state.turn = state.seat;
+  if (state.result === undefined) state.result = null;
+  return state;
+}
+
+function errorOf(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const error = (data as { error?: unknown }).error;
+  return typeof error === "string" && error ? error : null;
 }
 
 const seatName = (seat: number): string => (seat === 0 ? tr("甲") : tr("乙"));
@@ -94,6 +116,7 @@ export class BilliardsPanel {
   private readonly meta = h("div", "bl-meta");
   private readonly resultEl = h("div", "bl-result");
   private readonly clockEl = h("span", "bl-clock", "01:00");
+  private readonly seatsEl = h("span", "bl-seats");
   private readonly seatsRow = h("div", "bl-seats-row");
   private readonly seatEls: HTMLElement[] = [];
   private readonly overlay = h("div", "bl-over");
@@ -102,10 +125,11 @@ export class BilliardsPanel {
   private readonly overWhy = h("div", "bl-over-why");
   private readonly overScore = h("div", "bl-over-score");
   private readonly nextBtn = h("button", "btn pri", tr("再来一局"));
-  private readonly viewBtn = h("button", "btn", tr("俯视"));
+  private readonly viewBtn = h("button", "btn bl-view", tr("俯视"));
+  private readonly inviteBtn = h("button", "btn", tr("邀请好友"));
   private readonly resetBtn = h("button", "btn", tr("重摆"));
   private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
-  private readonly openBtn = h("button", "btn pri", tr("开始练习"));
+  private readonly openBtn = h("button", "btn pri", tr("开一张桌"));
   private readonly elevation = h("input", "bl-range");
   private owner: BilliardsPanelHost;
   private state: BilliardsState | null = null;
@@ -122,6 +146,8 @@ export class BilliardsPanel {
   private clockBase = 60;
   private clockAt = 0;
   private resizeObserver: ResizeObserver | null = null;
+  private invitePop: HTMLElement | null = null;
+  private readonly picked = new Set<string>();
 
   constructor(host: BilliardsPanelHost) {
     this.owner = host;
@@ -137,8 +163,8 @@ export class BilliardsPanel {
   setActive(on: boolean): void {
     if (this.active === on) return;
     this.active = on;
-    if (!on) this.stopTimers();
-    else if (this.state) this.startTimers();
+    if (!on) this.stopPolling();
+    else if (this.state) this.startPolling();
   }
 
   mount(host: HTMLElement): void {
@@ -149,25 +175,28 @@ export class BilliardsPanel {
   }
 
   private buildHall(): void {
-    const title = h("div", "bl-hall-title", tr("中八练习台"));
-    const text = h("p", "bl-hall-text", tr("开一张本机练习桌，两个座位轮流打，够抢 2 局。"));
+    const title = h("div", "bl-hall-title", tr("中八"));
+    const text = h("p", "bl-hall-text", tr("开一张桌，把邀请发给朋友；两个人各打一杆。"));
+    const practice = h("p", "bl-hall-text", tr("开一张本机练习桌，两个座位轮流打，够抢 2 局。"));
     this.openBtn.type = "button";
     this.openBtn.addEventListener("click", () => void this.open());
-    this.hall.append(title, text, this.openBtn);
+    this.hall.append(title, text, practice, this.openBtn);
   }
 
   private buildBoard(): void {
     const top = h("div", "bl-top");
     const title = h("div", "bl-title");
-    title.append(h("span", "", tr("中八 · 练习台")), this.meta);
+    title.append(h("span", "", tr("中八")), this.meta);
     const tools = h("div", "bl-tools");
     this.viewBtn.type = "button";
     this.viewBtn.addEventListener("click", () => this.toggleView());
+    this.inviteBtn.type = "button";
+    this.inviteBtn.addEventListener("click", () => this.toggleInvite());
     this.resetBtn.type = "button";
     this.resetBtn.addEventListener("click", () => void this.reset());
     this.leaveBtn.type = "button";
     this.leaveBtn.addEventListener("click", () => void this.leave());
-    tools.append(this.clockEl, this.viewBtn, this.resetBtn, this.leaveBtn);
+    tools.append(this.seatsEl, this.clockEl, this.inviteBtn, this.viewBtn, this.resetBtn, this.leaveBtn);
     top.append(title, tools);
 
     for (const seat of SEATS) {
@@ -241,38 +270,41 @@ export class BilliardsPanel {
     const reply = await this.api("POST", "/open");
     this.busy = false;
     this.openBtn.disabled = false;
-    this.openBtn.textContent = tr("开始练习");
+    this.openBtn.textContent = tr("开一张桌");
     const state = stateOf(reply.data);
     if (reply.status === 200 && state) {
       this.applyState(state);
       return;
     }
-    this.owner.toast(tr("开台失败，稍后再试"));
+    this.owner.toast(errorOf(reply.data) ?? tr("开台失败，稍后再试"));
   }
 
   private async refresh(): Promise<void> {
     if (!this.state || this.busy) return;
     const reply = await this.api("GET", "/state");
-    if (reply.status === 404) {
+    // 404 = 本来就没有桌；410 = 房主关桌 / 走人（客人这台的座位已经被清掉）。
+    if (reply.status === 404 || reply.status === 410) {
+      const gone = reply.status === 410 ? (errorOf(reply.data) ?? tr("桌主已离开")) : null;
       this.state = null;
       this.snap = null;
-      this.stopTimers();
+      this.stopPolling();
       this.render();
+      if (gone) this.owner.toast(gone);
       return;
     }
     const state = stateOf(reply.data);
     if (reply.status === 200 && state) this.applyState(state);
   }
 
-  private startTimers(): void {
-    this.pollTimer ??= window.setInterval(() => {
-      if (!this.active) return;
-      void this.refresh();
-    }, 300);
+  /** 轮询与球钟同一个开关：进中八页（且开着桌）才走，离开页面就全停。 */
+  private startPolling(): void {
+    if (!this.active || !this.state) return;
+    // 对局里对手随时可能加进来 / 出杆：不管球在不在滚都要拉快照，不然看不到他那一下。
+    this.pollTimer ??= window.setInterval(() => void this.refresh(), POLL_MS);
     this.clockTimer ??= window.setInterval(() => this.paintClock(), 200);
   }
 
-  private stopTimers(): void {
+  private stopPolling(): void {
     if (this.pollTimer !== null) window.clearInterval(this.pollTimer);
     this.pollTimer = null;
     if (this.clockTimer !== null) window.clearInterval(this.clockTimer);
@@ -281,7 +313,7 @@ export class BilliardsPanel {
 
   private pointerMove(event: PointerEvent): void {
     const snap = this.snap;
-    if (!snap) return;
+    if (!snap || !this.myTurn()) return;
     const rect = this.canvas.canvas.getBoundingClientRect();
     const sx = event.clientX - rect.left;
     const sy = event.clientY - rect.top;
@@ -306,7 +338,7 @@ export class BilliardsPanel {
 
   private pointerDown(event: PointerEvent): void {
     const snap = this.snap;
-    if (!snap) return;
+    if (!snap || !this.myTurn()) return;
     const rect = this.canvas.canvas.getBoundingClientRect();
     const sx = event.clientX - rect.left;
     const sy = event.clientY - rect.top;
@@ -359,7 +391,7 @@ export class BilliardsPanel {
   }
 
   private spinAt(event: PointerEvent): void {
-    if (this.snap?.phase !== "aim") return;
+    if (this.snap?.phase !== "aim" || !this.myTurn()) return;
     event.preventDefault();
     const rect = this.spin.getBoundingClientRect();
     const radius = Math.max(1, rect.width / 2);
@@ -375,6 +407,7 @@ export class BilliardsPanel {
 
   private async shoot(): Promise<void> {
     if (!this.state || this.busy || this.snap?.phase !== "aim") return;
+    if (!this.myTurn()) return;
     if (this.snap.blocked) {
       this.owner.toast(BLOCK_TEXT[this.snap.blocked]());
       return;
@@ -390,6 +423,10 @@ export class BilliardsPanel {
 
   private async nextRack(): Promise<void> {
     if (!this.state || this.busy) return;
+    if (this.state.role !== "host") {
+      this.owner.toast(tr("只有房主能开下一局"));
+      return;
+    }
     this.busy = true;
     const reply = await this.api("POST", "/act", { act: { kind: "next" }, rev: this.state.rev });
     this.busy = false;
@@ -405,7 +442,7 @@ export class BilliardsPanel {
   }
 
   private async reset(): Promise<void> {
-    if (!this.state || this.busy) return;
+    if (!this.state || this.busy || this.state.role !== "host") return;
     this.busy = true;
     const reply = await this.api("POST", "/act", { act: { kind: "reset" }, rev: this.state.rev });
     this.busy = false;
@@ -415,12 +452,118 @@ export class BilliardsPanel {
   private async leave(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
-    await this.api("POST", "/leave");
+    const reply = await this.api("POST", "/leave");
     this.busy = false;
-    this.stopTimers();
+    this.closeInvite();
+    this.picked.clear();
+    this.stopPolling();
     this.state = null;
     this.snap = null;
     this.render();
+    const error = errorOf(reply.data);
+    if (reply.status !== 200 && error) this.owner.toast(error);
+  }
+
+  /** 点了邀请卡「加入球桌」：三跳回房主拿一个客人座位，然后切到游戏页。 */
+  async join(invite: GameInvite): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const reply = await this.api("POST", "/join", invite);
+    this.busy = false;
+    const state = stateOf(reply.data) ?? stateOf((reply.data as { state?: unknown } | null)?.state);
+    if (reply.status === 200 && state) {
+      this.applyState(state);
+      this.owner.openGame();
+      return;
+    }
+    this.owner.toast(errorOf(reply.data) ?? tr("这张桌进不去"));
+  }
+
+  /** 聊天流里的中八邀请卡：旧版客户端看到的仍是同一条 text。 */
+  inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
+    const card = h("div", "ddz-invite");
+    const head = h("div", "ddz-invite-h");
+    head.append(h("span", "ddz-invite-ico", "🎱"), h("strong", "", tr("中八邀请")));
+    card.append(head);
+    card.append(
+      h("div", "ddz-invite-t", mine ? tr("你邀请大家来打中八") : tr("{p1} 邀请你来打中八", { p1: fromName })),
+    );
+    card.append(h("div", "ddz-invite-m", tr("桌号 {p1}", { p1: invite.tableId })));
+    const join = h("button", "btn pri", tr("加入球桌"));
+    join.type = "button";
+    join.addEventListener("click", () => void this.join(invite));
+    card.append(join);
+    return card;
+  }
+
+  /**
+   * 这一杆该不该由这台机器打：练习桌只有自己一个人，两个人格都由这一台的鼠标来打；
+   * 对局里认快照给的座位，对手离开后（result 已有）谁都不许再动。
+   */
+  private myTurn(): boolean {
+    const state = this.state;
+    if (!state || state.result) return false;
+    if (state.seats.length < 2) return state.snapshot.phase !== "over";
+    return state.turn === state.seat;
+  }
+
+  private toggleInvite(): void {
+    if (this.invitePop) {
+      this.closeInvite();
+      return;
+    }
+    const pop = h("div", "bl-invite-pop");
+    const people = this.owner.contacts();
+    if (!people.length) pop.append(h("div", "bl-invite-empty", tr("通讯录里没有能邀请的人")));
+    for (const person of people) {
+      const row = h("label", "bl-invite-row");
+      const box = h("input");
+      box.type = "checkbox";
+      box.checked = this.picked.has(person.nodeId);
+      box.addEventListener("change", () => {
+        if (box.checked) this.picked.add(person.nodeId);
+        else this.picked.delete(person.nodeId);
+      });
+      row.append(
+        box,
+        h("span", "bl-invite-name", person.nickname),
+        h("span", "bl-invite-state", person.online ? tr("在线") : tr("离线")),
+      );
+      pop.append(row);
+    }
+    const foot = h("div", "bl-invite-foot");
+    const cancel = h("button", "btn", tr("取消"));
+    cancel.type = "button";
+    cancel.addEventListener("click", () => this.closeInvite());
+    const send = h("button", "btn pri", tr("发邀请"));
+    send.type = "button";
+    send.addEventListener("click", () => void this.sendInvite());
+    foot.append(cancel, send);
+    pop.append(foot);
+    this.invitePop = pop;
+    this.board.append(pop);
+  }
+
+  private closeInvite(): void {
+    this.invitePop?.remove();
+    this.invitePop = null;
+  }
+
+  private async sendInvite(): Promise<void> {
+    const to = [...this.picked];
+    if (!to.length) {
+      this.owner.toast(tr("先选一个要邀请的人"));
+      return;
+    }
+    this.closeInvite();
+    const reply = await this.api("POST", "/invite", { to });
+    const failed = (reply.data as { failed?: string[] } | null)?.failed?.length ?? 0;
+    if (reply.status !== 200) {
+      this.owner.toast(errorOf(reply.data) ?? tr("邀请没发出去"));
+      return;
+    }
+    this.picked.clear();
+    this.owner.toast(failed ? tr("邀请卡发出去了，有 {p1} 个没送到", { p1: failed }) : tr("邀请卡已经发出去了"));
   }
 
   private acceptAct(reply: ApiReply): void {
@@ -435,8 +578,17 @@ export class BilliardsPanel {
       this.owner.toast(tr("状态落后了，已经跟上最新一杆"));
       return;
     }
-    const error = reply.data && typeof reply.data === "object" ? (reply.data as { error?: unknown }).error : undefined;
-    this.owner.toast(typeof error === "string" ? error : tr("这一杆没打出去"));
+    if (reply.status === 404 || reply.status === 410) {
+      const gone = errorOf(reply.data);
+      this.state = null;
+      this.snap = null;
+      this.stopPolling();
+      this.render();
+      if (gone) this.owner.toast(gone);
+      return;
+    }
+    const error = errorOf(reply.data);
+    this.owner.toast(error ?? tr("这一杆没打出去"));
   }
 
   private applyState(state: BilliardsState): void {
@@ -446,7 +598,7 @@ export class BilliardsPanel {
     if (snap.phase === "aim") this.aim.angle = snap.aim.angle;
     this.clockBase = snap.clock;
     this.clockAt = performance.now();
-    if (this.active) this.startTimers();
+    if (this.active) this.startPolling();
     this.clearGhost();
     this.render();
   }
@@ -456,6 +608,7 @@ export class BilliardsPanel {
     this.hall.hidden = on;
     this.board.hidden = !on;
     if (!on) {
+      this.closeInvite();
       this.canvas.setSnapshot(null, null);
       this.canvas.setCallable(false, null);
       return;
@@ -468,9 +621,13 @@ export class BilliardsPanel {
       p3: snap.shot,
     });
     this.renderSeats(snap);
-    this.resultEl.textContent = this.resultText(snap);
+    this.renderOnline(state);
+    this.resultEl.textContent = this.resultText(state, snap);
+    this.inviteBtn.hidden = state.role !== "host" || Boolean(state.result);
+    this.resetBtn.hidden = state.role !== "host";
+    this.nextBtn.hidden = state.role !== "host";
     this.elevation.value = String(this.aim.elevation);
-    this.canvas.setSnapshot(snap, snap.phase === "aim" ? this.aim : null);
+    this.canvas.setSnapshot(snap, snap.phase === "aim" && this.myTurn() ? this.aim : null);
     this.canvas.setCallable(snap.phase === "aim" && Boolean(snap.seats[snap.turn]?.onEight), snap.calledPocket);
     this.renderOverlay(snap);
     this.paintClock();
@@ -493,12 +650,22 @@ export class BilliardsPanel {
     }
   }
 
-  private resultText(snap: BilliardsSnapshot): string {
-    if (snap.phase === "over") return "";
-    if (snap.blocked === "place-cue") return tr("犯规了：把白球摆到台面上再打");
-    if (snap.blocked === "call-pocket") return tr("8 号要先指袋：点一个袋口再打");
+  /** 联机那行：`座位 1/2 · 甲 · 乙`，走人的标「已离开」。练习桌也照写 1/1，别让这行忽隐忽现。 */
+  private renderOnline(state: BilliardsState): void {
+    const who = state.seats
+      .map((seat) => (seat.left ? tr("{p1}（已离开）", { p1: seat.nickname }) : seat.nickname))
+      .join(" · ");
+    this.seatsEl.textContent = tr("座位 {p1}/{p2} · {p3}", {
+      p1: state.seat + 1,
+      p2: state.seats.length,
+      p3: who,
+    });
+  }
+
+  /** 上一杆打了什么（规则那套文案）；还没有结果时给空串。 */
+  private shotText(snap: BilliardsSnapshot): string {
     const result = snap.result;
-    if (!result) return tr("瞄准后按住台面往后拖，松手出杆");
+    if (!result) return "";
     const parts: string[] = [];
     if (result.potted.length) parts.push(tr("打进 {p1} 号球", { p1: result.potted.join(" / ") }));
     if (result.foul) {
@@ -507,6 +674,30 @@ export class BilliardsPanel {
     }
     if (!parts.length) parts.push(tr("本杆没进球"));
     return parts.join(" · ");
+  }
+
+  /** 台面下面那一行：这一局判了 / 该摆球、该指袋 / 球在滚 / 上一杆的结果 + 轮到谁。 */
+  private resultText(state: BilliardsState, snap: BilliardsSnapshot): string {
+    // 对手走人：端口已经把这一局判给留下的人，但快照 phase 还停在 aim（浮层不弹），只在这一行说。
+    const final = state.result;
+    if (final) {
+      const winner = state.seats.find((seat) => seat.seat === final.winner)?.nickname ?? seatName(final.winner);
+      return tr("{p1} 赢了这一局（对手离开）", { p1: winner });
+    }
+    if (snap.phase === "over") return "";
+    if (snap.blocked === "place-cue") return tr("犯规了：把白球摆到台面上再打");
+    if (snap.blocked === "call-pocket") return tr("8 号要先指袋：点一个袋口再打");
+    if (snap.phase === "rolling") return tr("球还在滚…");
+    const shot = this.shotText(snap);
+    // 练习桌只有自己：只报这一杆打了什么。
+    if (state.seats.length < 2) return shot || tr("瞄准后按住台面往后拖，松手出杆");
+    const turn =
+      state.turn === state.seat
+        ? tr("该你出杆：瞄准后按住台面往后拖，松手出杆")
+        : tr("等 {p1} 出杆", {
+            p1: state.seats.find((seat) => seat.seat === state.turn)?.nickname ?? seatName(state.turn),
+          });
+    return shot ? `${shot} · ${turn}` : turn;
   }
 
   private renderOverlay(snap: BilliardsSnapshot): void {

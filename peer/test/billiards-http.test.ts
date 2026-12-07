@@ -95,7 +95,8 @@ test("本地中八口：open → state → act(shoot) → act(reset) → leave �
 
     assert.equal((await fetch(`${base}/game/billiards/leave`, { method: "POST" })).status, 200);
     assert.equal((await fetch(`${base}/game/billiards/state`)).status, 404);
-    assert.equal((await fetch(`${base}/game/billiards/close`, { method: "POST" })).status, 200);
+    // 已经离开再关桌：和斗地主一样 409「你没有开桌」，不是悄悄成功。
+    assert.equal((await fetch(`${base}/game/billiards/close`, { method: "POST" })).status, 409);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

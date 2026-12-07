@@ -134,7 +134,15 @@ export class GamePage {
   }
 
   private billiards(): BilliardsPanel {
-    this.billiardsPanel ??= new BilliardsPanel({ toast: (msg) => this.host.toast(msg) });
+    this.billiardsPanel ??= new BilliardsPanel({
+      toast: (msg) => this.host.toast(msg),
+      contacts: () => this.host.contacts(),
+      // 从聊天里的邀请卡点进来时页面还在「消息」上：先切到中八标签，再进游戏页。
+      openGame: () => {
+        this.selectGame("billiards");
+        this.host.goGame();
+      },
+    });
     return this.billiardsPanel;
   }
 
@@ -228,8 +236,9 @@ export class GamePage {
     }
   }
 
-  /** 聊天流里那条邀请卡（旧版客户端看到的仍是同一条 text）。 */
+  /** 聊天流里那条邀请卡（旧版客户端看到的仍是同一条 text）：按 `kind` 分给两套面板画。 */
   inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
+    if (invite.kind === "billiards") return this.billiards().inviteCard(invite, fromName, mine);
     return this.ui().inviteCard(invite, fromName, mine);
   }
 }

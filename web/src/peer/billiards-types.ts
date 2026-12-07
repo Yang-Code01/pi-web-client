@@ -1,4 +1,5 @@
-/** 中八页面侧的线协议（#940 / #941）：与 `peer/src/game/billiards/table.ts` 的快照同形。 */
+/** 中八页面侧的线协议（#940 / #941 / #942）：与 `peer/src/game/billiards/{table,types}.ts` 的快照 / state 同形。 */
+
 export interface BilliardsAim {
   angle: number;
   power: number;
@@ -41,7 +42,8 @@ export type BilliardsEndReason =
 
 export type BilliardsBlock = "place-cue" | "rolling" | "over" | "call-pocket";
 
-export interface BilliardsSeatView {
+/** 桌上某一侧的进度（不是坐在那儿的玩家）：组、剩几颗、局分。 */
+export interface BilliardsSideView {
   group: BilliardsGroup | null;
   remaining: number;
   onEight: boolean;
@@ -64,7 +66,7 @@ export interface BilliardsSnapshot {
   result: BilliardsShotResult | null;
   remaining: number;
   turn: BilliardsSeat;
-  seats: [BilliardsSeatView, BilliardsSeatView];
+  seats: [BilliardsSideView, BilliardsSideView];
   rack: number;
   breakShot: boolean;
   open: boolean;
@@ -76,6 +78,30 @@ export interface BilliardsSnapshot {
   blocked: BilliardsBlock | null;
 }
 
+/** 桌上坐着的人；房主是 0 号座。 */
+export interface BilliardsSeatView {
+  seat: number;
+  nodeId: string;
+  nickname: string;
+  host: boolean;
+  /** 客人主动离开：座位还画得出来，但这一局已经判负。 */
+  left: boolean;
+}
+
+export type BilliardsAction =
+  | { kind: "aim"; aim?: Partial<BilliardsAim> }
+  | { kind: "shoot"; aim?: Partial<BilliardsAim> }
+  | { kind: "place"; x: number; y: number }
+  | { kind: "call"; pocket: number | null }
+  | { kind: "next" }
+  | { kind: "reset" };
+
+export interface BilliardsMatchResult {
+  /** 赢家的座位号（0 是房主）。 */
+  winner: number;
+  reason: BilliardsEndReason | "left";
+}
+
 export interface BilliardsState {
   tableId: string;
   token: string;
@@ -83,4 +109,9 @@ export interface BilliardsState {
   role: "host" | "guest";
   rev: number;
   snapshot: BilliardsSnapshot;
+  seats: BilliardsSeatView[];
+  /** 该谁出杆；球还在滚时已经转给下一个人，页面据此画「等对方」/「该你了」。 */
+  turn: number;
+  /** 整场的结局；还没分出来时是 null。 */
+  result: BilliardsMatchResult | null;
 }
