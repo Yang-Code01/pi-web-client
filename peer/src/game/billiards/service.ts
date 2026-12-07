@@ -9,7 +9,20 @@ import { BilliardsTable } from "./table.ts";
  */
 
 export type BilliardsAction =
-  { kind: "aim"; aim: Partial<BilliardsAim> } | { kind: "shoot"; aim?: Partial<BilliardsAim> } | { kind: "reset" };
+  | { kind: "aim"; aim: Partial<BilliardsAim> }
+  | { kind: "shoot"; aim?: Partial<BilliardsAim> }
+  | { kind: "place"; x: number; y: number }
+  | { kind: "call"; pocket: number | null }
+  | { kind: "next" }
+  | { kind: "reset" };
+
+/** 不能出杆时给用户看的那句话（页面按快照的 `blocked` 自己出文案，这里是回退）。 */
+const BLOCK_TEXT: Record<string, string> = {
+  "place-cue": "先把白球摆到台面上",
+  rolling: "球还在滚",
+  over: "本局已经结束",
+  "call-pocket": "先点一个袋口指袋",
+};
 
 export interface BilliardsState {
   tableId: string;
@@ -56,6 +69,7 @@ export interface BilliardsInvite {
 }
 
 const asText = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const asNumber = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number.NaN);
 
 export class BilliardsService {
   private session: Session | null = null;
@@ -85,19 +99,33 @@ export class BilliardsService {
     this.tick(session);
     const current = session.table.snapshot();
     if (rev !== current.rev) throw new BilliardsError("状态落后了，先刷新一下", 409, this.view());
+    this.apply(action);
+    session.lastAt = this.now();
+    return this.view();
+  }
 
+  private apply(action: BilliardsAction): void {
+    const table = this.require().table;
     if (action.kind === "aim") {
-      session.table.aim(action.aim ?? {});
+      table.aim(action.aim ?? {});
     } else if (action.kind === "shoot") {
-      if (action.aim) session.table.aim(action.aim);
-      if (!session.table.shoot()) throw new BilliardsError("现在不能出杆", 400, this.view());
+      if (action.aim) table.aim(action.aim);
+      const block = table.shotBlocker();
+      if (block) throw new BilliardsError(BLOCK_TEXT[block] ?? "现在不能出杆", 400, this.view());
+      if (!table.shoot()) throw new BilliardsError("现在不能出杆", 400, this.view());
+    } else if (action.kind === "place") {
+      if (!table.place(asNumber(action.x), asNumber(action.y))) {
+        throw new BilliardsError("这个位置摆不了白球", 400, this.view());
+      }
+    } else if (action.kind === "call") {
+      if (!table.call(action.pocket)) throw new BilliardsError("指不了这个袋口", 400, this.view());
+    } else if (action.kind === "next") {
+      if (!table.next()) throw new BilliardsError("本局还没结束", 400, this.view());
     } else if (action.kind === "reset") {
-      session.table.reset();
+      table.reset();
     } else {
       throw new BilliardsError("不认识的动作", 400, this.view());
     }
-    session.lastAt = this.now();
-    return this.view();
   }
 
   join(invite: BilliardsInvite): BilliardsState {

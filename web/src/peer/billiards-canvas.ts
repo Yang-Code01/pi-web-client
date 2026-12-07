@@ -95,6 +95,9 @@ export class BilliardsCanvas {
   private view: BilliardsView = "side";
   private snap: BilliardsSnapshot | null = null;
   private aim: BilliardsAim | null = null;
+  private ghost: { x: number; y: number; valid: boolean } | null = null;
+  private called: number | null = null;
+  private callable = false;
   private cam = makeCam("side");
   private fit = { cx: 0, cy: 0, s: 1 };
   private cssW = 0;
@@ -133,6 +136,35 @@ export class BilliardsCanvas {
     this.snap = snap;
     this.aim = aim;
     this.render();
+  }
+
+  /** 自由球时跟着鼠标的幽灵球；`valid` 决定画绿还是红。 */
+  setGhost(ghost: { x: number; y: number; valid: boolean } | null): void {
+    this.ghost = ghost;
+    this.render();
+  }
+
+  /** 该打 8 号时把袋口画成可点的；`called` 是已经指下的那个袋口。 */
+  setCallable(callable: boolean, called: number | null): void {
+    this.callable = callable;
+    this.called = called;
+    this.render();
+  }
+
+  /** 鼠标点落在哪个袋口上（没落在袋口上返回 null）。 */
+  pocketAt(sx: number, sy: number): number | null {
+    let best: number | null = null;
+    let bestD = Number.POSITIVE_INFINITY;
+    BILLIARDS_POCKETS.forEach((p, i) => {
+      const c = this.P(p.x, p.y, BILLIARDS_TABLE.railHeight + 1);
+      const d = Math.hypot(sx - c.x, sy - c.y);
+      const limit = Math.max(18, this.fit.s * p.r * 1.8);
+      if (d < limit && d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    return best;
   }
 
   /** 把一个鼠标点换算成台面坐标（z = 台呢高度），用来算瞄准角。 */
@@ -253,9 +285,47 @@ export class BilliardsCanvas {
 
     this.drawTable();
     if (this.snap) {
+      this.drawPocketMarks();
+      this.drawGhost();
       this.drawAim();
       this.drawBalls();
     }
+  }
+
+  private drawPocketMarks(): void {
+    if (!this.callable) return;
+    const ctx = this.ctx;
+    for (let i = 0; i < BILLIARDS_POCKETS.length; i++) {
+      const p = BILLIARDS_POCKETS[i];
+      if (!p) continue;
+      const ring = this.ring(p.x, p.y, p.r + 6, BILLIARDS_TABLE.railHeight + 2);
+      ctx.save();
+      this.path(ring);
+      const called = this.called === i;
+      ctx.strokeStyle = called ? "rgba(240,199,94,.95)" : "rgba(240,199,94,.45)";
+      ctx.lineWidth = called ? 2.4 : 1.2;
+      ctx.setLineDash(called ? [] : [5, 5]);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawGhost(): void {
+    const ghost = this.ghost;
+    if (!ghost) return;
+    const ctx = this.ctx;
+    const c = this.P(ghost.x, ghost.y, BILLIARDS_TABLE.ballRadius);
+    const r = Math.max(2, this.ballR(BILLIARDS_TABLE.ballRadius, c.z));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, TAU);
+    ctx.fillStyle = ghost.valid ? "rgba(84,206,142,.34)" : "rgba(226,94,88,.34)";
+    ctx.fill();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = ghost.valid ? "rgba(120,232,175,.9)" : "rgba(246,124,118,.9)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawTable(): void {
