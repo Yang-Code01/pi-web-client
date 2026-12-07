@@ -469,16 +469,11 @@ export function reviewView(input: ReviewInput): ReviewView {
           .includes(q),
       )
     : allPrs;
-  const missing =
-    mode === "range"
-      ? !target.trim() || !base.trim()
-      : mode === "commit"
-        ? !commit.trim()
-        : mode === "worktree"
-          ? !worktree
-          : mode === "pr"
-            ? !pr
-            : false;
+  let missing = false;
+  if (mode === "range") missing = !target.trim() || !base.trim();
+  else if (mode === "commit") missing = !commit.trim();
+  else if (mode === "worktree") missing = !worktree;
+  else if (mode === "pr") missing = !pr;
   // 按钮灰着的时候得说清为什么：用户就是卡在一颗没解释的灰按钮上（报告的原话「不能评审了」）。
   // 填漏了先说填漏（补上就能开）；填齐了还被挡，才是额度用完了（D420）。
   let missingWhy = "";

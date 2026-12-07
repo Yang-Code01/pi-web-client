@@ -1,12 +1,7 @@
-/** `GET /api/git/refs` 的回包：分支名册 + 本机检出。 */
-export interface GitRefs {
-  repo: string;
-  head: string;
-  defaultBase: string;
-  /** 本仓库在盘的检出（主检出在前，其余是 worktree）：评审的「本地检出」模式从这里选。 */
-  checkouts: { path: string; branch: string }[];
-  groups: {
-    name: string;
-    refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[];
-  }[];
-}
+/**
+ * `/api/git/refs` 的回包：直接用桥那份形状（同 `web/src/frames.ts` 的做法）。
+ *
+ * 前端手抄一份的话，桥端加字段（比如 `checkouts`）不会有任何编译期提示，
+ * `api.gitRefs()` 的返回类型就会和真实回包对不上。
+ */
+export type { GitRefs } from "../../bridge/src/git-refs.ts";

@@ -67,7 +67,6 @@ function historyBlockOf(history: readonly ReviewHistoryItem[]): string {
   ].join("\n");
 }
 
-/** 一次评审的提示词。规则来自 `ocr delegate rule`（可能为空），语言跟着界面走。 */
 /** 「本次范围」那句话：按模式说清评的是什么、对照哪一端。 */
 function rangeText(p: Preview): string {
   switch (p.mode) {
@@ -84,6 +83,7 @@ function rangeText(p: Preview): string {
   }
 }
 
+/** 一次评审的提示词。规则来自 `ocr delegate rule`（可能为空），语言跟着界面走。 */
 export function buildPrompt(
   p: Preview,
   lang: ReviewLang,

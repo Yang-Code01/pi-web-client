@@ -315,16 +315,22 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   paintTitle();
   // 取过标题的卡手里就有 PR 分支：点评审时带给右栏，用来判断本机有没有它的 worktree。
   const cachedRow = rowCache.get(cacheKey());
-  let headBranch = cachedRow?.kind === "pull" ? cachedRow.pull.head : "";
+  let headBranch = cachedRow?.kind === "pull" ? (cachedRow.pull.head ?? "") : "";
+  let headRepo = cachedRow?.kind === "pull" ? (cachedRow.pull.headRepo ?? "") : "";
   // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
   const affordance = reviewAffordance({
     kind: link.kind,
     cardRepo: link.repo,
     sessionRepo: hosts.sessionRepo?.() ?? "",
   });
-  const node = withReview(card, link, number, hosts, affordance, () => headBranch);
+  const node = withReview(card, link, number, hosts, affordance, () => {
+    // fork 的 PR：同名分支在本仓里内容可能完全不同，别拿它当「本机有对应检出」。
+    const repoName = link.repo.trim().toLowerCase();
+    return repoName && headRepo.trim().toLowerCase() === repoName ? headBranch : "";
+  });
   const fillIt = (row: PullRow) => {
     headBranch = row.head;
+    headRepo = row.headRepo ?? "";
     if (row.title) title.textContent = row.title;
     const age = ghAge(row.updatedAt);
     meta.textContent = [row.author, ghChurn(row.additions, row.deletions), age ? ghAgeText(age) : ""]

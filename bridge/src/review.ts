@@ -21,6 +21,7 @@ import { resolvePi } from "./pi.ts";
 import { LANG_NAME, buildPrompt, previewArgs, reviewArgs, type ReviewLang } from "./review-prompt.ts";
 import { localRepoName, resolvePullRequest } from "./gitpr.ts";
 import { ReviewError, checkoutDir, readPick, sameScope, startText } from "./review-scope.ts";
+import { prevDoneRun, targetRef, withWorktree } from "./review-runs.ts";
 import { isCommitSha, tipTargetOf } from "./frames.ts";
 import type {
   ReviewCategory,
@@ -379,7 +380,7 @@ export function readReviewState(repo: string, session = ""): ReviewState {
   const value = read.value;
   const state: ReviewState = {
     repo: str(value?.repo) || repo,
-    runs: Array.isArray(value?.runs) ? value.runs : [],
+    runs: Array.isArray(value?.runs) ? value.runs.map(withWorktree) : [],
     marks: value?.marks && typeof value.marks === "object" ? value.marks : {},
   };
   // 没记过就**不挂这个键**（挂个 `undefined` 会让 `deepEqual({repo, runs, marks})` 的调用方多出一个字段）。
@@ -1486,7 +1487,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     id: runId,
     mode: o.mode,
     from: o.base ?? "",
-    to: o.mode === "commit" ? (o.commit ?? "HEAD") : o.mode === "worktree" ? o.target || "HEAD" : "HEAD",
+    to: targetRef(o),
     mergeBase: "",
     pr: o.mode === "pr" ? prNumber : 0,
     prTitle: "",
@@ -1589,19 +1590,6 @@ export function cancelReview(dir: string, session = "", runId = ""): boolean {
     stopped = true;
   }
   return stopped;
-}
-
-/** 上一次**同一个范围**里完成的评审：三态只跟它比。 */
-function prevDoneRun(
-  state: ReviewState,
-  scope: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">,
-): ReviewRun | null {
-  for (let i = state.runs.length - 1; i >= 0; i -= 1) {
-    const run = state.runs[i];
-    if (run.status !== "done") continue;
-    if (sameScope(run, scope)) return run;
-  }
-  return null;
 }
 
 /**
@@ -2008,12 +1996,13 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       emitPlan();
     }
     const state = readReviewState(root, session);
-    const prevRun = prevDoneRun(state, {
+    const prevRun = prevDoneRun(state.runs, {
       mode: opts.mode,
       from: run.from,
       to: run.to,
       mergeBase: preview.mergeBase,
       pr: run.pr,
+      worktree: run.worktree,
     });
     const merged = mergeFindings(prevRun?.findings ?? [], collected, state.marks);
     const skipped = unaccounted(preview, lastSkipped, collected);

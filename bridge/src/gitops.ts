@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { invalidateGitCache } from "./git.ts";
-import { listCheckouts } from "./worktrees.ts";
+import { checkoutRows } from "./worktrees.ts";
 import type { GitRefs } from "./git-refs.ts";
 
 const runGitRaw = promisify(execFile);
@@ -367,12 +367,7 @@ export async function gitRefs(dir: string): Promise<GitRefs> {
     sym.code === 0 && sym.stdout.trim()
       ? sym.stdout.trim()
       : (remote.find((r) => r === "origin/main") ?? remote[0] ?? state.head);
-  const checkouts: GitRefs["checkouts"] = [];
-  try {
-    for (const c of listCheckouts(dir)) checkouts.push({ path: c.path, branch: c.branch });
-  } catch {
-    /* 不是仓库：名册照给，名单空着 */
-  }
+  const checkouts = checkoutRows(dir);
   return { repo: state.repo, head: state.head, defaultBase, checkouts, groups };
 }
 

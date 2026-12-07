@@ -62,7 +62,7 @@ import {
 } from "./review-pick.ts";
 import { reviewDefaultModel, reviewModelInfo, reviewModelLabels } from "./review-models.ts";
 import { startFrame, startProblem } from "./review-start.ts";
-import { autoPanelInput } from "./review-auto-input.ts";
+import { autoPanelInput, autoStartFrame } from "./review-auto-input.ts";
 import { autoSheetValues, openAutoSheet } from "./review-auto-sheet.ts";
 
 /**
@@ -369,7 +369,8 @@ export class ReviewPanel {
     this.reviewExpectRepo = repo.trim();
 
     const branch = head.trim();
-    const dir = repo.trim();
+    // 链接卡的 `repo` 是 `owner/name`，不是本机目录：必须换成会话/钉子对应的真实检出。
+    const dir = this.reviewRepoDir();
     if (!branch || !dir) return;
     const found = await localCheckout(dir, branch);
     if (!found) return;
@@ -1306,21 +1307,16 @@ export class ReviewPanel {
     // 会话目录与评审仓库不是同一个，按会话目录存会把 A 仓库的约定套到 B 仓库上。
     this.saveReviewConv(this.reviewRepoDir(), values.conv);
     this.autoTakeover = false;
-    this.host.send({
-      type: "review.auto.start",
+    const d = {
       sessionId,
       dir,
-      mode: this.reviewMode,
       base: this.reviewBase,
       target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
+      commit: this.reviewCommit,
       pr: Number(this.reviewPr) || 0,
-      models: values.models,
-      maxRounds: values.maxRounds,
-      autoMerge: values.autoMerge,
-      conv: convClean(values.conv),
-      lang: getLang(),
-    });
+    };
+    const worktree = this.reviewMode === "worktree" ? this.reviewWorktree : "";
+    this.host.send(autoStartFrame(d, this.reviewMode, worktree, values, getLang()));
     this.host.renderQueue();
   }
 

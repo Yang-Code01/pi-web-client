@@ -102,8 +102,10 @@ export async function localCheckout(
  * 结果还会安静地写进列表里 —— 直接返回 null，让调用方什么都不做。
  */
 export function rerunPick(run: ReviewRun): PickDraft | null {
+  // 老的「单个提交」磁贴已经被本地检出取代：重评时同样走 worktree（target 就是那个 sha）。
+  const mode = run.mode === "commit" ? "worktree" : run.mode;
   const draft: PickDraft = {
-    mode: run.mode,
+    mode,
     pr: "",
     base: run.from,
     target: run.to || "HEAD",
@@ -125,9 +127,8 @@ export function scopeHint(mode: string, target: string, base: string, commit: st
   if (mode === "range") return `${target || "HEAD"} ← ${base || "main"}`;
   if (mode === "commit") return commit || tr("一个提交");
   if (mode === "worktree") {
-    const base = worktree.split(/[\\/]/).pop()?.trim() ?? "";
-    const name = base ? base : tr("本地检出");
-    return `${name} · ${target || "HEAD"} ← ${base || "main"}`;
+    const last = worktree.split(/[\\/]/).pop()?.trim() ?? "";
+    return `${last || tr("本地检出")} · ${target || "HEAD"} ← ${base || "main"}`;
   }
   return tr("HEAD 之前未提交的改动");
 }

@@ -3,11 +3,8 @@
  *
  * 拆出来只为体积（`review-panel.ts` 压着预算）：这里不碰 DOM，拼出来的东西就是两个普通对象。
  */
-import type { AutoActions, AutoPanelInput, AutoStateView } from "./reviewauto.ts";
-
-export interface AutoPanelHost {
-  send(msg: unknown): void;
-}
+import { convClean } from "./reviewauto.ts";
+import type { AutoActions, AutoPanelInput, AutoSettingsValues, AutoStateView } from "./reviewauto.ts";
 
 export function autoPanelInput(
   state: AutoStateView | null,
@@ -28,5 +25,31 @@ export function autoPanelInput(
       onSkip: () => send({ type: "review.auto.skip", sessionId }),
       onOpenRound: onRound,
     },
+  };
+}
+
+/** 「自动评审…」保存后发给桥的起步帧：把面板状态一次性摊平成线上要的形状。 */
+export function autoStartFrame(
+  d: { sessionId: string; dir: string; base: string; target: string; commit: string; pr: number },
+  mode: string,
+  worktree: string,
+  values: AutoSettingsValues,
+  lang: string,
+): Record<string, unknown> {
+  return {
+    type: "review.auto.start",
+    sessionId: d.sessionId,
+    dir: d.dir,
+    mode,
+    base: d.base,
+    target: d.target,
+    commit: d.commit.trim(),
+    pr: d.pr,
+    worktree,
+    models: values.models,
+    maxRounds: values.maxRounds,
+    autoMerge: values.autoMerge,
+    conv: convClean(values.conv),
+    lang,
   };
 }

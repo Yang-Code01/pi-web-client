@@ -23,17 +23,20 @@ export class ReviewError extends Error {
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /**
- * 两次评审是不是「同一个范围」：工作区 / 分支 vs 主干（同一对照分支）/ 同一个提交。
+ * 两次评审是不是「同一个范围」：工作区 / 分支 vs 主干（同一对照分支）/ 同一个提交 / 同一份本地检出。
  *
  * 不判这个的话，拿工作区那次当基线去比一次提交评审，会把整批意见都写成「已解决」。
  */
 export function sameScope(
-  run: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">,
-  next: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">,
+  run: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr" | "worktree">,
+  next: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr" | "worktree">,
 ): boolean {
   if (run.mode !== next.mode) return false;
   if (run.mode === "pr") return run.pr > 0 && run.pr === next.pr;
-  if (run.mode === "range" || run.mode === "worktree") return run.from === next.from && run.to === next.to;
+  if (run.mode === "worktree") {
+    return run.worktree === next.worktree && run.from === next.from && run.to === next.to;
+  }
+  if (run.mode === "range") return run.from === next.from && run.to === next.to;
   if (run.mode === "commit") return run.to === next.to;
   return true;
 }
@@ -53,6 +56,12 @@ export function readPick(raw: unknown): ReviewPick | undefined {
     commit: str(v.commit),
     worktree: str(v.worktree),
   };
+}
+
+/** 从 `any` 消息里取一个字符串字段：非字符串一律空串（不把对象 `String()` 成 `[object Object]`）。 */
+export function textField(msg: unknown, key: string): string {
+  const v = msg && typeof msg === "object" ? (msg as Record<string, unknown>)[key] : undefined;
+  return typeof v === "string" ? v : "";
 }
 
 /** 页面发来的 `review.pick`：桥已经校验过 mode，这里只做字段归一。 */
@@ -95,17 +104,24 @@ export function startText(opts: {
   }
 }
 
+/**
+ * 绝对路径归一：统一分隔符；Windows 上按不区分大小写比较。
+ *
+ * 单独提出来是因为「同一个检出」的判定只能靠它 —— 盘上的路径可能来自手输、
+ * 桥的回包或 `git worktree list`，分隔符与大小写不一定写成一样。
+ */
+export function foldPath(p: string): string {
+  const abs = path.resolve(p).replace(/\\/g, "/");
+  return process.platform === "win32" ? abs.toLowerCase() : abs;
+}
+
 /** 把「本地检出」模式选的路径折成本仓真实的那一份；不在这份仓库里就拒掉。 */
 export function checkoutDir(root: string, wanted: string): string {
   const want = String(wanted ?? "").trim();
   if (!want) throw new ReviewError("worktree_missing", "先选一份本地检出再开始");
-  const fold = (p: string) => {
-    const abs = path.resolve(p).replace(/\\/g, "/");
-    return process.platform === "win32" ? abs.toLowerCase() : abs;
-  };
   const hit = ((): string => {
     try {
-      return listCheckouts(root).find((c) => fold(c.path) === fold(want))?.path ?? "";
+      return listCheckouts(root).find((c) => foldPath(c.path) === foldPath(want))?.path ?? "";
     } catch {
       return "";
     }
