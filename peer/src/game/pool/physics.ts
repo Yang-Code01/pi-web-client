@@ -48,6 +48,21 @@ export type PoolEvent =
   /** 跳出台面（高于库边越过）：规则层按白球落袋处理。 */
   | { type: "off"; ball: number; step: number };
 
+/** 一帧里的一颗球：只留画图要用的东西（位置、离台高度、是否已落袋）。 */
+export interface PoolFrameBall {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  pocketed: boolean;
+}
+
+/** 轨迹上的一帧：第 `step` 步时台面上所有球的位置。 */
+export interface ShotFrame {
+  step: number;
+  balls: PoolFrameBall[];
+}
+
 export interface ShotResult {
   balls: PoolBall[];
   events: PoolEvent[];
@@ -55,12 +70,22 @@ export interface ShotResult {
   steps: number;
   /** 落袋顺序（球号，跳出台面的也算，按发生先后）。 */
   pocketOrder: number[];
+  /**
+   * 轨迹帧：只有传了 `frameStride` 才录，否则是空数组。
+   * 浏览器端按真实时间播放滚动 / 跳球动画就播它 —— 和权威算的是同一份轨迹。
+   */
+  frames: ShotFrame[];
 }
 
 export interface ShotOptions {
   cueId?: number;
   /** 最多跑多少步；默认 `PHYS.MAX_STEPS`（20 秒）。 */
   maxSteps?: number;
+  /**
+   * 每隔多少步录一帧轨迹（`DT = 1/600`，所以 10 = 60fps、6 = 100fps）。
+   * 不传就不录：权威端结算只需要终态与事件。
+   */
+  frameStride?: number;
 }
 
 /** 参数表：两端共用，改这里等于改两端。 */
@@ -514,6 +539,26 @@ export function aimGuide(balls: readonly PoolBall[], dir: { dirX: number; dirY: 
  * 把一杆算到底：返回停稳后的球位、事件序列（首次碰到的球、落袋顺序、碰库、出台）与步数。
  * 不改传入的球位 —— 同一份输入跑两次结果逐位相同。
  */
+/** 录一帧：只留画图要用的东西（球号、位置、离台高度、是否已落袋）。 */
+function recordFrame(frames: ShotFrame[], state: readonly PoolBall[], step: number): void {
+  frames.push({
+    step,
+    balls: state.map((b) => ({ id: b.id, x: b.x, y: b.y, z: b.z, pocketed: b.pocketed })),
+  });
+}
+
+/** 推进一步：积分 + 落袋 / 碰库 + 球与球的碰撞。 */
+function advance(state: PoolBall[], step: number, events: PoolEvent[], order: number[]): void {
+  for (const b of state) {
+    if (b.pocketed) continue;
+    integrate(b);
+    const pocket = pocketAt(b);
+    if (pocket >= 0) drop(b, pocket, step, events, order);
+    else walls(b, step, events, order);
+  }
+  collide(state, step, events);
+}
+
 export function simulateShot(balls: readonly PoolBall[], shot: ShotInput, opts: ShotOptions = {}): ShotResult {
   const state = balls.map((b) => ({ ...b }));
   const cueId = opts.cueId ?? CUE_ID;
@@ -523,19 +568,17 @@ export function simulateShot(balls: readonly PoolBall[], shot: ShotInput, opts: 
 
   const events: PoolEvent[] = [];
   const pocketOrder: number[] = [];
+  const frames: ShotFrame[] = [];
+  const stride = opts.frameStride ?? 0;
   const maxSteps = opts.maxSteps ?? PHYS.MAX_STEPS;
   let steps = 0;
   while (steps < maxSteps) {
     steps++;
-    for (const b of state) {
-      if (b.pocketed) continue;
-      integrate(b);
-      const pocket = pocketAt(b);
-      if (pocket >= 0) drop(b, pocket, steps, events, pocketOrder);
-      else walls(b, steps, events, pocketOrder);
-    }
-    collide(state, steps, events);
+    advance(state, steps, events, pocketOrder);
+    if (stride > 0 && steps % stride === 0) recordFrame(frames, state, steps);
     if (!moving(state)) break;
   }
-  return { balls: state, events, steps, pocketOrder };
+  // 最后不足一个步长的那一段补一帧停稳状态，保证「最后一帧 = 终态」。
+  if (stride > 0 && frames[frames.length - 1]?.step !== steps) recordFrame(frames, state, steps);
+  return { balls: state, events, steps, pocketOrder, frames };
 }

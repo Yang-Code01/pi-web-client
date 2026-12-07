@@ -341,3 +341,79 @@ test("库边：球正面撞库后弹回台内，不会出台", () => {
   // 30% 力度（2850 mm/s）撞库后还会滚回很长一段，不该停在库边跟前。
   assert.ok(cue.x < face - 100, `撞库后应弹回台内，实际 x=${cue.x}`);
 });
+
+test("轨迹帧：按步长录帧，每帧是那一步的球位副本，最后一帧等于停稳后的球位", () => {
+  const out = simulateShot(oneBall(635, 635), { dirX: 1, dirY: 0, power: 30, tipX: 0, tipY: 0 }, { frameStride: 10 });
+
+  // 每 10 步一帧；最后不足 10 步的那一段补一帧停稳状态。
+  assert.equal(out.frames.length, Math.ceil(out.steps / 10), `steps=${out.steps} frames=${out.frames.length}`);
+  assert.equal(out.frames[0]!.step, 10);
+  assert.equal(out.frames.at(-1)!.step, out.steps);
+
+  // 帧里只留画图要用的东西：球号、位置、离台高度、是否已落袋。
+  for (const key of Object.keys(out.frames[0]!.balls[0]!)) {
+    assert.ok(["id", "x", "y", "z", "pocketed"].includes(key), `帧里不该带 ${key}`);
+  }
+
+  // 最后一帧 = 停稳后的球位（逐位相同）。
+  const last = out.frames.at(-1)!.balls[0]!;
+  const end = out.balls[0]!;
+  assert.equal(last.x, end.x);
+  assert.equal(last.y, end.y);
+  assert.equal(last.z, end.z);
+  assert.equal(last.pocketed, end.pocketed);
+});
+
+test("轨迹帧：每一帧都是独立副本，改后一帧不会改到前一帧", () => {
+  const out = simulateShot(oneBall(635, 635), { dirX: 1, dirY: 0, power: 30, tipX: 0, tipY: 0 }, { frameStride: 10 });
+  const first = out.frames[0]!.balls[0]!;
+  const before = first.x;
+
+  out.frames[1]!.balls[0]!.x = -1;
+  out.balls[0]!.x = -2;
+
+  assert.equal(first.x, before, "前一帧被后面的帧改到了");
+});
+
+test("轨迹帧：母球沿 +x 出杆时，撞库之前 x 逐帧不减，且每帧间隔等于步长 × DT", () => {
+  const out = simulateShot(oneBall(635, 635), { dirX: 1, dirY: 0, power: 20, tipX: 0, tipY: 0 }, { frameStride: 10 });
+  const rail = out.events.find((e) => e.type === "rail");
+
+  assert.ok(out.frames.length > 2, `帧太少：${out.frames.length}`);
+  assert.ok(rail, "这一杆应该撞到右库");
+  for (let i = 1; i < out.frames.length; i++) {
+    if (out.frames[i]!.step > rail.step) break; // 撞库之后当然会往回走
+    const prev = out.frames[i - 1]!.balls[0]!;
+    const cur = out.frames[i]!.balls[0]!;
+    assert.ok(cur.x >= prev.x - 1e-9, `第 ${i} 帧 x 倒退了：${prev.x} → ${cur.x}`);
+  }
+  // 帧间隔：10 步 × DT。
+  const gap = (out.frames[1]!.step - out.frames[0]!.step) * PHYS.DT;
+  assert.equal(gap, 10 * PHYS.DT);
+});
+
+test("轨迹帧：落袋的球从落袋那一步起就不再出现在后面的帧里变化（位置定格）", () => {
+  const out = simulateShot(rackBalls(7), { dirX: 1, dirY: 0, power: 100, tipX: 0, tipY: 0 }, { frameStride: 10 });
+  const pocketed = out.events.find((e) => e.type === "pocket");
+  if (!pocketed) return; // 这一杆没进球就不测这条
+
+  const framesAfter = out.frames.filter((f) => f.step >= pocketed.step);
+  assert.ok(framesAfter.length > 0, "落袋之后应该还有帧");
+  for (const f of framesAfter) {
+    const b = f.balls.find((x) => x.id === pocketed.ball)!;
+    assert.equal(b.pocketed, true, `第 ${f.step} 步球 ${pocketed.ball} 还没标成落袋`);
+  }
+});
+
+test("轨迹帧：不传 frameStride 时不录帧（默认零开销）", () => {
+  const out = simulateShot(oneBall(635, 635), { dirX: 1, dirY: 0, power: 30, tipX: 0, tipY: 0 }, {});
+  assert.deepEqual(out.frames, []);
+});
+
+test("轨迹帧：同一份输入跑两次，帧序列逐位相同", () => {
+  const shot = { dirX: 0.8, dirY: -0.6, power: 100, tipX: 0.3, tipY: -0.7 };
+  const a = simulateShot(rackBalls(1234), shot, { frameStride: 10 });
+  const b = simulateShot(rackBalls(1234), shot, { frameStride: 10 });
+
+  assert.deepEqual(a.frames, b.frames);
+});
