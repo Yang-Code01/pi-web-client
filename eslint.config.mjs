@@ -32,6 +32,9 @@ const SHARED_PEER = [
   "./src/game/ai.ts",
   "./src/game/timing.ts",
   "./src/game/cards.ts",
+  "./src/game/billiards/table.ts",
+  // 中八的物理引擎（#949）：纯函数、确定性，浏览器端拿同一份播动画，两端球位必须逐位一致。
+  "./src/game/pool/physics.ts",
 ];
 
 export default tseslint.config(
