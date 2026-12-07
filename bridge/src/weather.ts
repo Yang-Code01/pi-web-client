@@ -247,8 +247,10 @@ async function ipLocate(res: http.ServerResponse): Promise<boolean> {
       fetchText(upstream("https://api.bigdatacloud.net/data/reverse-geocode-client", { localityLanguage: "zh" })),
     );
     const data = JSON.parse(body) as Record<string, unknown>;
-    const lat = Number(data.latitude);
-    const lon = Number(data.longitude);
+    // 缺失 / null 的字段不能让 Number() 静默变 0：`Number(null)` 是 0，而 0,0 是合法坐标
+    // （几内亚湾），那就成了「假定位」—— 前端会拿一片海上的天气冒充你的位置。只认数字字段。
+    const lat = typeof data.latitude === "number" ? data.latitude : Number.NaN;
+    const lon = typeof data.longitude === "number" ? data.longitude : Number.NaN;
     if (!validCoord(lat, lon)) return ok(res, "null");
     return ok(
       res,

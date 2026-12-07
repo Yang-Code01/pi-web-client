@@ -147,7 +147,9 @@ class Panel {
       // Chromium 的定位走 Google 的网络定位服务，有些网络里根本连不上（用户允许了权限也只会
       // 一直等到 timeout）。这时按出口 IP 粗定到城市，总比一道「无法定位」的提示有用。
       const fix = await Promise.race([ip, new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
-      if (fix) {
+      // 没有城市名就不能用：renameMine 对空名是空操作，坐标一换就成了「名字是旧城市、
+      // 天气是 IP 城市」的错配。名字与坐标必须一起能换上，否则当成没拿到。
+      if (fix?.city) {
         located = true;
         if (mine) {
           mine.lat = fix.lat;

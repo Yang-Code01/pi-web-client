@@ -269,6 +269,8 @@ try {
   page.on("pageerror", (e) => console.log("page error:", e.message, "\n", e.stack));
   // IP 兜底定位：默认关着（第 2 段要验「定位失败」），最后一段再打开。
   let ipFixOn = false;
+  // 有坐标没城市名：坐标能用，但名字换不上，不能把旧名字配新坐标。
+  let ipFixNameless = false;
   await page.route("**/api/weather/**", (route) => {
     const url = new URL(route.request().url());
     const kind = url.pathname.split("/").pop();
@@ -289,7 +291,11 @@ try {
     if (kind === "locate") {
       return route.fulfill(
         ipFixOn
-          ? { json: { lat: 32.043, lon: 118.784, city: "南京市", region: "江苏省" } }
+          ? {
+              json: ipFixNameless
+                ? { lat: 32.043, lon: 118.784, city: "", region: "" }
+                : { lat: 32.043, lon: 118.784, city: "南京市", region: "江苏省" },
+            }
           : { status: 502, json: { error: "probe" } },
       );
     }
@@ -910,8 +916,22 @@ try {
   // 浏览器定位在这台网络里可能永远回不来（Chromium 走 Google 的网络定位，连不上就只会
   // timeout）。这时桥按出口 IP 粗定到城市，面板不该再挂一道「无法定位」。
   ipFixOn = true;
+  ipFixNameless = true;
   await setZoom("1");
   await page.setViewportSize(VIEW);
+  // 有坐标但没城市名：宁可退成「选一座城市」，也不能把旧名字配上新坐标。
+  await openPanel();
+  const noteBack = await until(async () => (await page.locator(".wx-geo-note").count()) >= 1, 5000, "定位提示");
+  check("没城市名的 IP 结果仍给「无法定位」提示", noteBack);
+  const keptText = (await page.locator('.wx-city[data-city="0"]').textContent()) ?? "";
+  check(
+    "没城市名就不改我的位置（名字与数据不错配）",
+    keptText.includes("雨花台区"),
+    keptText.replace(/\s+/g, " ").trim(),
+  );
+  await page.locator(".wx-x").click();
+  await until(async () => !(await isOpen()), 5000, "关窗");
+  ipFixNameless = false;
   await openPanel();
   check("IP 兜底后不再显示「无法定位」", (await page.locator(".wx-geo-note").count()) === 0);
   const mineText = (await page.locator('.wx-city[data-city="0"]').textContent()) ?? "";

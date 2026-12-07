@@ -215,5 +215,16 @@ const ipBad = async () => new Response(JSON.stringify({ latitude: 999, longitude
 r = await call("/api/weather/locate", ipBad);
 assert.equal(r.body, "null");
 
+// 字段是 null / 空串：`Number(null)` 是 0，而 0,0 又是合法坐标 —— 不能变成「几内亚湾定位」。
+for (const bad of [
+  { latitude: null, longitude: null, city: "x", principalSubdivision: "y" },
+  { latitude: "", longitude: "", city: "x", principalSubdivision: "y" },
+]) {
+  __resetWeatherCache();
+  const f = async () => new Response(JSON.stringify(bad), { status: 200 });
+  r = await call("/api/weather/locate", f);
+  assert.equal(r.body, "null", `${JSON.stringify(bad)} 不能静默变 0,0`);
+}
+
 __setWeatherFetcher(null);
 console.log("weather-unit: 全部通过");
