@@ -46,6 +46,9 @@ const SHEET_FILE = "sheet/sheet.css";
  */
 const FULL_EXEMPT = new Set([
   "peer/game.css",
+  /* 中八球台（#949）：球桌本身是一张实物 —— 呢绒绿、库边木色、球号配色都不跟 mac 主题走；
+     外壳（顶栏 / 按钮 / 提示）仍用界面 token。 */
+  "peer/pool.css",
   /* 天气面板（D542）：照 macOS 天气复刻的整份皮肤 —— 彩色天气符号、按天气变的天空、
      玻璃卡片上的自拼投影。三份文件是一套的：外壳 / 卡片 / 浮层与大地图。 */
   "weather/skin.css",

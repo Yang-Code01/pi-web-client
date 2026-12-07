@@ -410,3 +410,33 @@ test("摆白球：压球 / 出界 / 越过开球线被拒（400），状态不�
 
   assert.deepEqual(table.snapshot(1_000), before);
 });
+
+test("单人桌（本机练习）：只坐了房主也能出杆，回合不换到空座上", () => {
+  const table = openTable();
+  const key = table.join(ME.node, ME.name, 1_000);
+  const before = table.snapshot(1_000);
+  assert.equal(before.phase, "waiting", "只坐一座还没开打");
+  assert.equal(before.turn, 0);
+
+  const shoot = { kind: "shoot", dirX: 1, dirY: 0, power: 40, tipX: 0, tipY: 0 } as const;
+  const after = table.act(ME.node, shoot, { rev: before.rev, key }, 1_000);
+  assert.equal(after.turn, 0, "只有一座时不换手：换到空座上就谁也打不了了");
+
+  // 第二座坐上来之后才按两人规则换手；先手仍是房主（开球）。
+  table.join(B.node, B.name, 2_000);
+  const snap = table.snapshot(2_000);
+  assert.equal(snap.phase, "aiming");
+  assert.equal(snap.turn, 0, "两人到齐后先手不变：房主开球");
+  const next = table.act(ME.node, shoot, { rev: snap.rev, key }, 2_000);
+  assert.equal(next.turn, 1, "两座都有人时出杆才换手");
+});
+
+test("单人桌：超时也不换到空座上（#949 不判胜负，只是不把回合交给没人坐的座位）", () => {
+  const table = openTable();
+  const key = table.join(ME.node, ME.name, 1_000);
+  const shoot = { kind: "shoot", dirX: 1, dirY: 0, power: 40, tipX: 0, tipY: 0 } as const;
+  table.act(ME.node, shoot, { rev: table.snapshot(1_000).rev, key }, 1_000);
+
+  table.tick(1_000 + SHOT_MS + 1);
+  assert.equal(table.snapshot(1_000 + SHOT_MS + 1).turn, 0);
+});

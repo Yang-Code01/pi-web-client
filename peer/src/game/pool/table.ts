@@ -241,8 +241,17 @@ export class PoolTable {
     this.shotSeq++;
     this.shot = { seq: this.shotSeq, by: seat, balls0, dirX, dirY, power, tipX, tipY };
     // 球全停后回合推进。本票不判规则：不管进没进球都换手。
-    this.turn = seat === 0 ? 1 : 0;
+    this.turn = this.nextTurn(seat);
     this.deadline = now + SHOT_MS;
+  }
+
+  /**
+   * 出杆后轮到谁：两座都有人才换手。
+   * 只坐了一座的桌（本机练习，#949）换到空座上就谁也打不了了 —— 那座没有人，口令也没人知道。
+   */
+  private nextTurn(from: PoolSeat): PoolSeat {
+    if (!this.seats.every((s) => s !== null)) return from;
+    return from === 0 ? 1 : 0;
   }
 
   // ---------------------------------------------------------------- 时间推进
@@ -264,7 +273,7 @@ export class PoolTable {
     }
     if (this.deadline !== null && now >= this.deadline) {
       this.deadline = null;
-      this.turn = this.turn === 0 ? 1 : 0;
+      this.turn = this.nextTurn(this.turn);
       this.rev++;
     }
   }

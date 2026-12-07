@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { PoolPanel } from "./pool/pool-panel.ts";
 import { GamePanel } from "./game-panel.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
@@ -93,9 +94,25 @@ const BASE_PAGES: { id: Page; icon: string; label: string; color: string }[] = [
 
 const GAME_PAGE = { id: "game" as Page, icon: "game", label: "游戏", color: "var(--c-game)" };
 
+type GameKind = "doudizhu" | "pool";
+
+const GAME_KINDS: readonly GameKind[] = ["doudizhu", "pool"];
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
 export class GamePage {
   private readonly host: GamePageHost;
   private panel: GamePanel | null = null;
+  private poolPanel: PoolPanel | null = null;
+  private shell: HTMLElement | null = null;
+  private body: HTMLElement | null = null;
+  private tabs: Record<GameKind, HTMLButtonElement> | null = null;
+  private activeGame: GameKind = "doudizhu";
   private taps: number[] = [];
 
   constructor(host: GamePageHost) {
@@ -116,6 +133,11 @@ export class GamePage {
       openGame: () => this.host.goGame(),
     });
     return this.panel;
+  }
+
+  private pool(): PoolPanel {
+    this.poolPanel ??= new PoolPanel({ toast: (msg) => this.host.toast(msg) });
+    return this.poolPanel;
   }
 
   /** 「我 → 更新公告」2 秒内连点 5 次：解锁游戏页，已经解锁就直接进。 */
@@ -155,9 +177,60 @@ export class GamePage {
   /** 主区交给它画。返回 true 表示这一页归游戏（主页面别再画别的）。 */
   paint(page: Page, mainEl: HTMLElement): boolean {
     const on = page === "game";
-    this.ui().setActive(on);
-    if (on) this.ui().mount(mainEl);
+    if (on) this.ensureShell(mainEl);
+    this.ui().setActive(on && this.activeGame === "doudizhu");
+    this.pool().setActive(on && this.activeGame === "pool");
+    if (on) this.mountActive();
     return on;
+  }
+
+  /** 第 5 页里分「斗地主 / 中八」两块；两个面板各自保留 DOM 与状态，切回来不重开桌。 */
+  private ensureShell(mainEl: HTMLElement): void {
+    if (!this.shell) {
+      this.shell = h("div", "gp-shell");
+      const tabs = h("div", "gp-tabs");
+      tabs.setAttribute("role", "tablist");
+      const make = (kind: GameKind, label: string): HTMLButtonElement => {
+        const tab = h("button", "gp-tab", label);
+        tab.type = "button";
+        tab.setAttribute("role", "tab");
+        tab.addEventListener("click", () => this.selectGame(kind));
+        tabs.append(tab);
+        return tab;
+      };
+      this.tabs = {
+        doudizhu: make("doudizhu", tr("斗地主")),
+        pool: make("pool", tr("中八")),
+      };
+      this.body = h("div", "gp-body");
+      this.shell.append(tabs, this.body);
+    }
+    if (this.shell.parentElement !== mainEl) mainEl.replaceChildren(this.shell);
+    this.paintTabs();
+  }
+
+  private selectGame(kind: GameKind): void {
+    if (this.activeGame === kind) return;
+    this.activeGame = kind;
+    this.paintTabs();
+    this.ui().setActive(kind === "doudizhu");
+    this.pool().setActive(kind === "pool");
+    this.mountActive();
+  }
+
+  private mountActive(): void {
+    if (!this.body) return;
+    if (this.activeGame === "doudizhu") this.ui().mount(this.body);
+    else this.pool().mount(this.body);
+  }
+
+  private paintTabs(): void {
+    if (!this.tabs) return;
+    for (const kind of GAME_KINDS) {
+      const on = kind === this.activeGame;
+      this.tabs[kind].classList.toggle("on", on);
+      this.tabs[kind].setAttribute("aria-selected", on ? "true" : "false");
+    }
   }
 
   /** 聊天流里那条邀请卡（旧版客户端看到的仍是同一条 text）。 */

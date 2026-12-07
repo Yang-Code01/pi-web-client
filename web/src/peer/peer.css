@@ -18,6 +18,7 @@
 @import "../md-copy.css";
 @import "./peer-mac.css";
 @import "./game.css";
+@import "./pool.css";
 
 /* 浮窗那一套的降级值（#857 评审）：`--mac-shadow-window` / `--mac-scrim-strong` 只在 mac-base 的
    `[data-theme="…"]` 块里定义，首帧（bootTheme 挂 data-theme 之前）还没有。本文件有 7 处要用，
