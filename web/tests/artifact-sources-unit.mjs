@@ -110,3 +110,24 @@ test("extractMentionedPaths：支持反引号内带括号文件名、纯文本�
     "C:\\api\\.jira\\impact-20261104.html",
   ]);
 });
+
+test("反引号里整段是一个路径时，空格与全角括号都算文件名的一部分（#936）", () => {
+  // 现场那份：目录带空格与括号。
+  const deck = "D:\\月报\\202410 (2)\\202410\\CASPh3月報_202611_更新_20261207.pptx";
+  assert.equal(looksLikePath(deck), true);
+  assert.equal(looksLikePath("D:\\月报【终版】\\简报.pptx"), true);
+  assert.equal(looksLikePath("/mnt/my dir/a.md"), true);
+  assert.equal(looksLikePath("./my dir/a.md"), true);
+  // 不带空格的照旧，一个字都没放松
+  assert.equal(looksLikePath("src/app.ts"), true);
+  assert.equal(looksLikePath("问题记录.md"), false);
+  // 带空格但「整段不是一个路径」的一律不算：命令片段、相对路径、路径后面还跟着说明文字
+  assert.equal(looksLikePath("cat D:\\a\\b.md"), false);
+  assert.equal(looksLikePath("npm --prefix web run build"), false);
+  assert.equal(looksLikePath("my report/x.md"), false);
+  assert.equal(looksLikePath("D:\\a\\b.md 是原件，没动过"), false);
+  assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
+  // 抽取（聊天「本轮产物」用的就是它）：反引号里那条要抽出来，裸名字不要
+  const reply = [`\`${deck}\``, "", "（同目录里 `CASPh3月報_202611.pptx` 是原件。）"].join("\n");
+  assert.deepEqual(extractMentionedPaths(reply), [deck]);
+});

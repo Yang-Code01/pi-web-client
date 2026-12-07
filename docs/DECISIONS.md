@@ -10914,3 +10914,25 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①全屏是操作系统级的：盖住任务栏与其它窗口，Esc 或「还原」退出；②iframe 里进全屏依赖父页给权限，`app.ts` 已加 `allow`，其它嵌入方要自己加 `allowfullscreen`；③`modal-move.ts` 是通用件，目前只有预览开 `fullscreen`，别的弹窗仍是一次性 `.max`；④`.max` 的视觉状态只在「自己就是 `fullscreenElement`」时为真 —— 预览里再点视频控件进全屏时，预览会退回原位、视频独占全屏（浏览器不会替我们把弹窗恢复成全屏）。
 
 **验证**：`probes/peer-preview-fullscreen.mjs`（假 API + 真构建产物，不用起 bridge）14 条：iframe 里 `fullscreenElement` 是弹窗、几何 = 外层视口 1240×820（不是 iframe 的 900×600）、还原 / Esc 退回、`document.exitFullscreen()`（浏览器发起、不走按钮）也能把 `.max` 与按钮一起收回、全屏里点 ✕ 先退全屏、`fullscreenEnabled=false` 与 `requestFullscreen()` 被拒两条都退回 `.max`（880×580）、独立 `/peer` 页同样全屏。把 `web/src/peer/{modal-move,preview-layer,layer-band}.ts` 与 `peer.css`、`app.ts` 的改动 stash 掉重编再跑，红 5 条（最大化后 `fullscreenElement` 为 null、几何停在 880×580），恢复后全过。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget` 通过。**没验的**：外层包在 `zoom:1.5` 里的那种主界面（真机是 `#app { zoom }`）—— Playwright 在祖先 `zoom` 下算的点击坐标会偏、落不到卡片上；全屏几何与 `zoom` 无关（CSS 只有 `inset: 0`，一个 `vw`/`vh` 都没用），所以那一条留在人工验收。
+
+
+## D546 反引号里「整段就是一个路径」可以有空格与全角括号；裸写在句子里的仍然不许（#936）
+
+**问题**：`D:\月报\202410 (2)\202410\CASPh3月報_202611_更新_20261207.pptx` 在气泡里是一块灰 chip、点不动，而同一条消息里 `D:\月报\202611更新_变更一览.md` 是绿色链接 —— 差别只有目录名里那个空格。`web/src/md.ts` 的 `looksLikePath()` 用一条 `/\s/` 把带空格的整段路径一票否决。后果不止是点不动：`extractMentionedPaths()` 走同一套 grammar，所以那份 pptx 连「本轮产物」都进不去。站内翻页本身是好的（实测同一份 55 页 pptx：首次 17.7s 出 PDF、缓存命中 1ms、`%PDF-`、54 页），只是没人能点到它。
+
+**决定**
+
+1. **两套 grammar 分口径，不合并。** `NAME`（句子里的裸路径，`PATH_RE` 用）保持「不许空格、不许全角括号」—— 那里的空格分不清「名字里的」还是「路径后面的正文」，放宽会把说明文字一起吞进链接。
+2. **反引号里另开一套 `WIDE_NAME`**：允许内部空格与 `（）【】「」`。整段已经被反引号框住，边界是明确的。`，。；：！？、『』《》` 仍然排除：它们是句子标点，不是名字的一部分。
+3. **带空格的必须有前缀**：以 `D:\`、`/`、`./`、`../` 开头才算。否则 `cat D:\a\b.md`、`npm --prefix web run build`、`my report/x.md` 都会变成可点链接，点了报错。
+4. **整段锚定、只认一份路径**：regex 必须从开头一直匹配到 `.扩展名` 结束（所以 `D:\a\b.md 是原件` 不算）；`:` 不会出现在名字里，所以出现第二个盘符前缀（`D:\a b\c.md 以及 D:\d\e.md`）直接拒，不猜。
+5. **交付提示词补一句**：`bridge/src/delivery.ts` 要求模型「正文里写路径一律用反引号包起来」。排版是模型的决定，工具只能把约定说清楚。
+6. **不做文件名模糊匹配**（现场那条消息里「月报 / 月報」简繁之差）：打不开就照实说「文件不存在」；相近名提示会把人带到相似但不同的文件上。
+
+**代价 / 可改**
+
+- `（）【】「」` 进了名字字符集，`【】` 包裹的术语也可能成为路径的一部分 —— 但整段必须以扩展名结尾才成链接，`见【附录】/a.md` 这种存活不下来。
+- 前缀规则让「相对路径 + 空格」（`my report/x.md`）仍然点不动，这是有意的取舍：分不清就不猜，改用反引号（有了第 5 条，模型会这么写）。
+- `WIDE_NAME` 用 `i18n-ignore` 标成「不是界面文案」，而不是像 `NAME` 那样往 `en.ts` / `ja.ts` 里塞一对同文同字的假译文。
+
+**验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径，12 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。

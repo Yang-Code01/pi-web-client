@@ -30,28 +30,44 @@ const CODE_EXT =
   "md|markdown|html?|png|jpe?g|gif|svg|webp|bmp|ico|txt|csv|tsv|log|json|jsonl|ya?ml|toml|ini|xml|pdf|tsx?|jsx?|mjs|cjs|vue|svelte|css|scss|less|py|rb|go|rs|java|kt|cs|cpp|cc|c|h|hpp|sh|ps1|bat|cmd|sql|lua|php|swift|dart|r|gradle|properties|env|lock|conf|cfg|mp4|m4v|webm|ogv|mov|mkv|avi|wmv|flv|mp3|wav|m4a|aac|ogg|oga|flac|opus";
 // Name characters: no whitespace, quotes, brackets or CJK punctuation.
 const NAME = "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]";
-// Inside an explicit code span (`C:\a\report(プラン).html`), balanced parentheses are part of the
-// file name — not surrounding prose punctuation.
-const SPAN_NAME = NAME.replace("()", "");
+// A name inside an explicit code span may also carry spaces and CJK brackets: directories and
+// files really do (`D:\月报\202410 (2)\CASPh3月報【终版】.pptx`), and the backticks already delimit
+// the token, so the boundary is not ambiguous the way it is in prose. `，。；：！？、` stay out —
+// those are sentence punctuation, and letting them in would swallow the words after a path.
+// i18n-ignore-start 正则字符类是逻辑，不是界面文案（也不是给人看的字）
+const WIDE_NAME = "[^`'\"<>|*?:\\[\\]{}，。；：！？、『』《》\\\\/]";
+// i18n-ignore-end
 const WIN_ABS = `[A-Za-z]:[\\\\/](?:${NAME}+[\\\\/])*${NAME}+\\.[A-Za-z0-9]{1,10}`;
 const POSIX_ABS = `(?<![\\w.])/(?:${NAME}+/)+${NAME}+\\.(?:${CODE_EXT})`;
 const REL_DIR = `(?<![\\w./\\\\])(?:\\.{1,2}[\\\\/])?(?:${NAME}+[\\\\/])+${NAME}+\\.(?:${CODE_EXT})`;
-const SPAN_WIN_ABS = `[A-Za-z]:[\\\\/](?:${SPAN_NAME}+[\\\\/])*${SPAN_NAME}+\\.[A-Za-z0-9]{1,10}`;
-const SPAN_POSIX_ABS = `/(?:${SPAN_NAME}+/)+${SPAN_NAME}+\\.(?:${CODE_EXT})`;
-const SPAN_REL_DIR = `(?:\\.{1,2}[\\\\/])?(?:${SPAN_NAME}+[\\\\/])+${SPAN_NAME}+\\.(?:${CODE_EXT})`;
+const WIDE_WIN_ABS = `[A-Za-z]:[\\\\/](?:${WIDE_NAME}+[\\\\/])*${WIDE_NAME}+\\.[A-Za-z0-9]{1,10}`;
+const WIDE_POSIX_ABS = `/(?:${WIDE_NAME}+/)+${WIDE_NAME}+\\.(?:${CODE_EXT})`;
+const WIDE_REL_DIR = `(?:\\.{1,2}[\\\\/])?(?:${WIDE_NAME}+[\\\\/])+${WIDE_NAME}+\\.(?:${CODE_EXT})`;
 // A bare name (`问题记录.md`) is deliberately NOT a path: it does not say where the file is, and
 // guessing a directory for it opens the wrong file sooner or later. Use a path, or the file manager.
 const PATH_RE = new RegExp(`(${WIN_ABS})|(${POSIX_ABS})|(${REL_DIR})`, "g");
-const PATH_WHOLE = new RegExp(`^(?:${SPAN_WIN_ABS}|${SPAN_POSIX_ABS}|${SPAN_REL_DIR})$`);
+// The code-span grammar, anchored to the whole span. Only this one gets the wide name class.
+const PATH_WHOLE = new RegExp(`^(?:${WIDE_WIN_ABS}|${WIDE_POSIX_ABS}|${WIDE_REL_DIR})$`);
+// A *spaced* name is only unambiguous behind one of these prefixes: `cat D:\a\b.md` and
+// `my report/x.md` must stay plain code, not become links that 404 when clicked.
+const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
+// `:` never appears in a name, so a second drive prefix means the span holds *two* paths
+// (`D:\a b\c.md 以及 D:\d\e.md`) — refuse instead of linking the whole run.
+const DRIVE_PREFIX = /[A-Za-z]:[\\/]/g;
 
 function stripTrail(p: string): string {
   return p.replace(/[.,;:!?)\]}'"]+$/, "");
 }
 
-/** Does a code span (`src/app.ts`) name a file? A bare name (`README.md`) does not count. */
+/** Does a code span (`src/app.ts`, `D:\a b\c.pptx`) name a file? A bare name (`README.md`) does not
+ * count, and neither does a command line (`cat D:\a\b.md`, `my report/x.md`) — see SPACED_PREFIX. */
 export function looksLikePath(text: string): boolean {
   const t = text.trim();
-  if (!t || t.length > 400 || /\s/.test(t) || /^[a-z]+:\/\//i.test(t)) return false;
+  if (!t || t.length > 400 || /^[a-z]+:\/\//i.test(t)) return false;
+  if (/\s/.test(t)) {
+    if (!SPACED_PREFIX.test(t)) return false;
+    if ((t.match(DRIVE_PREFIX) ?? []).length > 1) return false;
+  }
   return PATH_WHOLE.test(t);
 }
 
