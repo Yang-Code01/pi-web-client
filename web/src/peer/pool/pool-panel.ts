@@ -36,6 +36,10 @@ import { PoolCanvas, ballChip } from "./pool-view.ts";
 
 export interface PoolPanelHost {
   toast(msg: string): void;
+  /** 邀请卡能发给谁：通讯录里的在线人（#951）。 */
+  contacts(): { nodeId: string; nickname: string; online: boolean }[];
+  /** 邀请卡也能发到群里。 */
+  groups(): { id: string; name: string }[];
 }
 
 /** 轮询间隔：既是心跳（`OFFLINE_MS` 靠它续），也是拿别人动作的通道。 */
@@ -48,6 +52,8 @@ const TAP_SLOP = 6;
 const GRAB_RADIUS = PHYS.BALL_R * 1.8;
 /** 击球点圆盘的边长（px）。 */
 const SPIN_SIZE = 72;
+/** 勾选邀请对象的弹层里，最多列出多少行（再多就不是「选个人」了）。 */
+const INVITE_MAX = 40;
 
 interface ApiReply {
   status: number;
@@ -87,7 +93,12 @@ export class PoolPanel {
   private readonly powerText = h("span", "pool-power-text");
   private readonly touchEl = h("div", "pool-touch", tr("请用电脑：这一版只支持鼠标瞄准"));
   private readonly openBtn = h("button", "btn pri", tr("开一桌"));
+  private readonly readyBtn = h("button", "btn pri", tr("准备"));
+  private readonly inviteBtn = h("button", "btn", tr("邀请好友"));
   private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
+  private readonly inviteBox = h("div", "pool-invite-box");
+  private readonly inviteList = h("div", "pool-invite-list");
+  private readonly inviteSend = h("button", "btn pri", tr("发送邀请"));
   private readonly sfxBtn = h("button", "btn pool-sfx");
   private readonly sfx = new Sfx();
   private readonly owner: PoolPanelHost;
@@ -102,6 +113,8 @@ export class PoolPanel {
   private placing: Point | null = null;
   private playback: Playback | null = null;
   private played: string | null = null;
+  /** 已经看过第几杆（#951）：轮询时带上，房主就不再重复下发同一杆。 */
+  private seenShot = 0;
   private raf: number | null = null;
   private playStart = 0;
   private firedUpTo = 0;
@@ -159,15 +172,20 @@ export class PoolPanel {
     const title = h("div", "pool-title");
     title.append(h("span", "", tr("中八")), this.meta);
     const tools = h("div", "pool-tools");
+    this.readyBtn.type = "button";
+    this.readyBtn.addEventListener("click", () => void this.send({ kind: "ready" }));
+    this.inviteBtn.type = "button";
+    this.inviteBtn.addEventListener("click", () => this.toggleInvite());
     this.leaveBtn.type = "button";
     this.leaveBtn.addEventListener("click", () => void this.leave());
     this.sfxBtn.type = "button";
     this.sfxBtn.addEventListener("click", () => this.toggleSfx());
-    tools.append(this.scoreEl, this.clockEl, this.sfxBtn, this.leaveBtn);
+    tools.append(this.scoreEl, this.clockEl, this.sfxBtn, this.inviteBtn, this.readyBtn, this.leaveBtn);
     top.append(title, tools);
 
     const info = h("div", "pool-info");
     info.append(this.playersEl, this.pottedEl, this.noticeEl);
+    this.buildInviteBox();
 
     this.stage = h("div", "pool-stage");
     this.stage.append(this.canvas.el, this.resultEl);
@@ -189,8 +207,72 @@ export class PoolPanel {
     power.append(h("span", "pool-label", tr("力度")), track, this.powerText);
     controls.append(spinBox, power, this.hintEl);
 
-    this.board.append(top, info, this.stage, this.touchEl, controls);
+    this.board.append(top, info, this.inviteBox, this.stage, this.touchEl, controls);
     this.paintSpin();
+  }
+
+  /** 邀请面板：勾人 → 发出去。默认收着，点了「邀请好友」才展开。 */
+  private buildInviteBox(): void {
+    this.inviteBox.hidden = true;
+    this.inviteSend.type = "button";
+    this.inviteSend.addEventListener("click", () => void this.invite());
+    this.inviteBox.append(h("div", "pool-label", tr("邀请谁来打这一局")), this.inviteList, this.inviteSend);
+  }
+
+  private toggleInvite(): void {
+    this.inviteBox.hidden = !this.inviteBox.hidden;
+    if (!this.inviteBox.hidden) this.paintInviteList();
+  }
+
+  private paintInviteList(): void {
+    const rows = [
+      ...this.owner.contacts(),
+      ...this.owner.groups().map((g) => ({ nodeId: g.id, nickname: g.name, online: true })),
+    ];
+    const box = h("div", "pool-invite-rows");
+    for (const row of rows.slice(0, INVITE_MAX)) {
+      const label = h("label", "pool-invite-row");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.value = row.nodeId;
+      label.append(check, h("span", "", row.nickname || row.nodeId));
+      box.append(label);
+    }
+    if (rows.length === 0) box.append(h("div", "pool-invite-empty", tr("通讯录里还没有人")));
+    this.inviteList.replaceChildren(box);
+  }
+
+  private async invite(): Promise<void> {
+    const targets = [...this.inviteList.querySelectorAll<HTMLInputElement>("input[type=checkbox]:checked")].map(
+      (c) => c.value,
+    );
+    if (targets.length === 0) {
+      this.owner.toast(tr("先勾上要邀请的人"));
+      return;
+    }
+    if (this.busy) return;
+    this.busy = true;
+    const reply = await this.api("POST", "/invite", { to: targets });
+    this.busy = false;
+    if (reply.status === 200) {
+      this.inviteBox.hidden = true;
+      this.owner.toast(tr("邀请已发出"));
+      return;
+    }
+    this.owner.toast(this.errorText(reply, tr("邀请没发出去")));
+  }
+
+  /** 聊天流里点邀请卡：出站去找房主要座位口令（#951）。 */
+  async join(invite: unknown): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const reply = await this.api("POST", "/join", { invite });
+    this.busy = false;
+    if (reply.status === 200 && isPoolStateView(reply.data)) {
+      this.applyState(reply.data);
+      return;
+    }
+    this.owner.toast(this.errorText(reply, tr("没能坐上这桌")));
   }
 
   private observeStage(): void {
@@ -247,8 +329,11 @@ export class PoolPanel {
 
   private async refresh(): Promise<void> {
     if (this.busy) return;
-    const reply = await this.api("GET", "/state");
-    if (reply.status === 404) {
+    // `since` = 已经看过第几杆：房主那边就不会把同一杆再发一遍（#951）。
+    const reply = await this.api("GET", `/state?since=${this.seenShot}`);
+    if (reply.status === 404 || reply.status === 410) {
+      // 410 = 房主走了 / 重启了：桌散，不结算（#951）。
+      if (reply.status === 410) this.owner.toast(tr("房主已离开，这张桌散了"));
       this.dropTable();
       return;
     }
@@ -294,6 +379,9 @@ export class PoolPanel {
     this.state = state;
     this.snap = state.state;
     this.deadlineBase = state.state.deadline === null ? 0 : Date.now() + (state.state.deadline - state.state.now);
+    // 快照里没带这一杆 = 本机已经看过（房主按 `since` 省掉了）；看过就别再放一遍。
+    const shot = state.state.shot;
+    if (shot) this.seenShot = Math.max(this.seenShot, shot.seq);
     const key = playbackKey(state.state);
     if (key && key !== this.played) this.startPlayback(state.state);
     this.render();
@@ -303,6 +391,8 @@ export class PoolPanel {
     this.state = null;
     this.snap = null;
     this.played = null;
+    this.seenShot = 0;
+    this.inviteBox.hidden = true;
     this.stopPlayback();
     this.render();
   }
@@ -683,16 +773,30 @@ export class PoolPanel {
     this.paintPotted(snap);
     this.paintNotice(snap);
     this.paintResult(snap);
+    this.paintTools(snap);
     this.hintEl.textContent = this.hintFor(snap);
     this.paintClock();
     this.paint();
     this.scheduleResize();
   }
 
+  /** 工具行里那两个按钮只在需要时才出现：邀请只有房主能发，准备只在开打前出现。 */
+  private paintTools(snap: PoolSnapshot): void {
+    const host = this.state?.current.role === "host";
+    this.inviteBtn.hidden = !host || snap.phase === "closed";
+    const me = snap.seats.find((s) => s.seat === this.mySeat());
+    this.readyBtn.hidden = snap.phase !== "ready" || me?.ready === true;
+    if (snap.phase !== "ready" || me?.ready) this.inviteBox.hidden = true;
+  }
+
   private hintFor(snap: PoolSnapshot): string {
     if (this.playback) return tr("球在滚动…");
     if (snap.phase === "over") return tr("这一局打完了");
     if (snap.phase === "paused") return tr("有人掉线了，牌局暂停中");
+    if (snap.phase === "ready") {
+      const me = snap.seats.find((s) => s.seat === this.mySeat());
+      return me?.ready ? tr("你已经准备了，等对方也点准备") : tr("双方都点了准备才开打");
+    }
     if (snap.seats.length >= 2 && snap.turn !== this.mySeat()) return tr("轮到对手，等他出杆");
     if (snap.freeBall) return tr("自由球：把白球拖到任意合法位置，再瞄准出杆");
     if (snap.shot === null) return tr("先拖动白球摆位，再瞄准按住蓄力，松手出杆");

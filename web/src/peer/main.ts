@@ -712,8 +712,7 @@ function rememberAvatars(): void {
 
 function avatar(name: string, key: string, online?: boolean, pic?: string, zoom = true): HTMLElement {
   const box = h("span", "av");
-  // 第四参是「这一处确切知道他是哪张」的地方（「我」页 / 别人的头像就是他自己报的）；
-  // 其余位置只用 nodeId 查表。
+  // 第四参是「这一处确切知道他是哪张」的地方（「我」页 / 别人的头像就是他自己报的）；其余位置只用 nodeId 查表。
   const url = avatarUrl(pic ?? AVS.get(key), key);
   let img: HTMLImageElement | null = null;
   /** 没图 / 图裂都长这样：色相 + 首字母。两处共用，免得以后只改一处（评审 4-7）。 */
@@ -2717,9 +2716,10 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (e.replyTo) box.append(quoteBlock(e.replyTo));
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
   const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
-  if (e.game) {
-    // D515：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
-    box.append(gamePage().inviteCard(e.game, who, mine));
+  // D515 / #951：邀请卡（斗地主走 `game`、中八走 `pool`；旧版看到的仍是同一条 text）。
+  if (e.game ?? e.pool) {
+    const card = e.pool ? gamePage().poolInviteCard(e.pool, who, mine) : gamePage().inviteCard(e.game!, who, mine);
+    box.append(card);
   } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));

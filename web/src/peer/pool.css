@@ -391,3 +391,77 @@
     flex-direction: column;
   }
 }
+
+/* ---- 邀请卡（聊天流里，#951）与面板里的邀请面板 ---- */
+
+.pool-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--mac-glass-strong);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-control);
+}
+
+.pool-invite-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.pool-invite-ic {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.pool-invite-t {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.pool-invite-m {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.pool-invite-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mac-glass);
+  backdrop-filter: var(--mac-blur);
+}
+
+.pool-invite-box[hidden],
+.pool-invite-row[hidden] {
+  display: none;
+}
+
+.pool-invite-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.pool-invite-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.pool-invite-empty {
+  font-size: 12px;
+  color: var(--ink-3);
+}

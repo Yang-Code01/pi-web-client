@@ -7,7 +7,8 @@
 import type { PoolBall } from "../../../../peer/src/game/pool/physics.ts";
 
 export type PoolSeat = 0 | 1;
-export type PoolPhase = "waiting" | "aiming" | "paused" | "over";
+/** `ready` = 两座坐满、还没都点准备（#951）；`closed` = 房主走了，桌散了。 */
+export type PoolPhase = "waiting" | "ready" | "aiming" | "paused" | "over" | "closed";
 
 /** 1–7 全色、9–15 花色。 */
 export type PoolGroup = "solid" | "stripe";
@@ -47,6 +48,8 @@ export interface SeatView {
   group: PoolGroup | null;
   /** 自己花色还剩几颗在台上；花色没定时按上限 7 报。 */
   remaining: number;
+  /** 这一座点了「准备」没有（#951；开打后不再有意义）。 */
+  ready: boolean;
 }
 
 /** 一杆的参数 + 这一杆开始时的球位；页面拿它在本地重算动画。 */
@@ -101,7 +104,9 @@ export interface PoolStateView {
 /** 页面发出去的动作（键名与 `PoolAction` 一致）。 */
 export type PoolAction =
   | { kind: "place"; x: number; y: number }
-  | { kind: "shoot"; dirX: number; dirY: number; power: number; tipX: number; tipY: number };
+  | { kind: "shoot"; dirX: number; dirY: number; power: number; tipX: number; tipY: number }
+  | { kind: "ready" }
+  | { kind: "leave" };
 
 /** 快照是否长得像中八的快照（HTTP 层拿到的东西不可信，先验形状再画）。 */
 export function isPoolSnapshot(v: unknown): v is PoolSnapshot {

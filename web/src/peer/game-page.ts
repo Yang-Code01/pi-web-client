@@ -1,5 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { PoolPanel } from "./pool/pool-panel.ts";
+import { poolInviteCard } from "./pool/pool-invite-card.ts";
+import type { PoolInviteCard } from "./pool/pool-invite-card.ts";
 import { GamePanel } from "./game-panel.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
@@ -18,6 +20,8 @@ type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 export interface GameEntryFields {
   /** 邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）。 */
   game?: GameInvite;
+  /** 中八的邀请卡（#951）：与 `game` 并列的独立字段，旧版同样只看得到 text。 */
+  pool?: PoolInviteCard;
   /** 房主投过来的成绩（本机拿它在自己这台落盘）。 */
   gameResult?: {
     tableId: string;
@@ -136,8 +140,19 @@ export class GamePage {
   }
 
   private pool(): PoolPanel {
-    this.poolPanel ??= new PoolPanel({ toast: (msg) => this.host.toast(msg) });
+    this.poolPanel ??= new PoolPanel({
+      toast: (msg) => this.host.toast(msg),
+      contacts: () => this.host.contacts(),
+      groups: () => this.host.groups(),
+    });
     return this.poolPanel;
+  }
+
+  /** 聊天流里点中八邀请卡：切到「中八」那一页并让面板去坐上那桌。 */
+  joinPool(invite: PoolInviteCard): void {
+    if (this.activeGame !== "pool") this.selectGame("pool");
+    this.host.goGame();
+    void this.pool().join(invite);
   }
 
   /** 「我 → 更新公告」2 秒内连点 5 次：解锁游戏页，已经解锁就直接进。 */
@@ -236,5 +251,10 @@ export class GamePage {
   /** 聊天流里那条邀请卡（旧版客户端看到的仍是同一条 text）。 */
   inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
     return this.ui().inviteCard(invite, fromName, mine);
+  }
+
+  /** 中八的邀请卡（#951）：自己发出去的那张没有「加入」按钮。 */
+  poolInviteCard(invite: PoolInviteCard, fromName: string, mine: boolean): HTMLElement {
+    return poolInviteCard(invite, fromName, mine, () => this.joinPool(invite));
   }
 }
