@@ -1341,7 +1341,7 @@ async function main(): Promise<void> {
     }
     // 斗地主（D488）与中八（#949）：转发细节在 peer-game.ts / peer-pool.ts，错误状态原样带回去。
     if (
-      url.pathname.startsWith("/api/peer/game/") &&
+      /^\/api\/peer\/(game|billiards|pool)\//.test(url.pathname) &&
       (await handlePeerGameRoute({ url, req, res, peer, readBody, json }))
     )
       return;
