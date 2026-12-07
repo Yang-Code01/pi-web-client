@@ -30,8 +30,8 @@ import {
 } from "./pool-playback.ts";
 import type { Playback } from "./pool-playback.ts";
 import { cueSound, foulSound, hitSound, pocketSound, railSound, roundSound } from "./pool-sfx.ts";
-import { isPoolStateView } from "./pool-types.ts";
-import type { PoolAction, PoolSeat, PoolSnapshot, PoolStateView } from "./pool-types.ts";
+import { PHRASES, isPoolScoreBook, isPoolStateView } from "./pool-types.ts";
+import type { PoolAction, PoolScoreBook, PoolSeat, PoolSnapshot, PoolStateView } from "./pool-types.ts";
 import { PoolCanvas, ballChip } from "./pool-view.ts";
 
 export interface PoolPanelHost {
@@ -54,6 +54,8 @@ const GRAB_RADIUS = PHYS.BALL_R * 1.8;
 const SPIN_SIZE = 72;
 /** 勾选邀请对象的弹层里，最多列出多少行（再多就不是「选个人」了）。 */
 const INVITE_MAX = 40;
+/** 对方发来的快捷短语在提示条里停多久（#952）。 */
+const SAID_MS = 3000;
 
 interface ApiReply {
   status: number;
@@ -88,6 +90,12 @@ export class PoolPanel {
   private readonly resultEl = h("div", "pool-result");
   private readonly resultText = h("div", "pool-result-text");
   private readonly resultScore = h("div", "pool-result-score");
+  private readonly resultHint = h("div", "pool-result-hint");
+  private readonly rematchBtn = h("button", "btn pri", tr("再来一局"));
+  private readonly forfeitBtn = h("button", "btn", tr("认输"));
+  private readonly saidEl = h("div", "pool-said");
+  private readonly phraseBar = h("div", "pool-phrases");
+  private readonly bookLine = h("div", "pool-hall-book");
   private readonly hintEl = h("div", "pool-hint");
   private readonly powerBar = h("div", "pool-power-fill");
   private readonly powerText = h("span", "pool-power-text");
@@ -122,6 +130,10 @@ export class PoolPanel {
   private clockTimer: number | null = null;
   private deadlineBase = 0;
   private resizeObserver: ResizeObserver | null = null;
+  /** 本机自己的战绩（#952）：进大厅时取一次，结算后重取。 */
+  private book: PoolScoreBook | null = null;
+  /** 已经显示过的那句快捷短语（键含时刻），不重复闪。 */
+  private saidShown: string | null = null;
 
   constructor(host: PoolPanelHost) {
     this.owner = host;
@@ -133,6 +145,7 @@ export class PoolPanel {
     this.buildBoard();
     this.el.append(this.hall, this.board);
     this.paintSfx();
+    this.paintBook();
   }
 
   setActive(on: boolean): void {
@@ -141,6 +154,7 @@ export class PoolPanel {
     if (on) {
       this.startPolling();
       void this.refresh();
+      void this.loadBook();
     } else {
       this.stopPolling();
       this.stopPlayback();
@@ -163,8 +177,29 @@ export class PoolPanel {
     this.hall.append(
       h("div", "pool-hall-title", tr("中八")),
       h("p", "pool-hall-text", tr("开一桌本机中八：三角摆球、瞄准蓄力、九档杆法。")),
+      this.bookLine,
       this.openBtn,
     );
+  }
+
+  /** 战绩一行：总胜 / 总负 / 胜率（#952）。 */
+  private paintBook(): void {
+    const book = this.book;
+    const total = book ? book.wins + book.losses : 0;
+    this.bookLine.textContent =
+      total === 0
+        ? tr("战绩：还没打过")
+        : tr("战绩：胜 {p1} · 负 {p2} · 胜率 {p3}", {
+            p1: book?.wins ?? 0,
+            p2: book?.losses ?? 0,
+            p3: `${Math.round(((book?.wins ?? 0) / total) * 100)}%`,
+          });
+  }
+
+  private async loadBook(): Promise<void> {
+    const reply = await this.api("GET", "/scores");
+    if (reply.status === 200 && isPoolScoreBook(reply.data)) this.book = reply.data;
+    this.paintBook();
   }
 
   private buildBoard(): void {
@@ -178,14 +213,25 @@ export class PoolPanel {
     this.inviteBtn.addEventListener("click", () => this.toggleInvite());
     this.leaveBtn.type = "button";
     this.leaveBtn.addEventListener("click", () => void this.leave());
+    this.forfeitBtn.type = "button";
+    this.forfeitBtn.addEventListener("click", () => this.confirmForfeit());
     this.sfxBtn.type = "button";
     this.sfxBtn.addEventListener("click", () => this.toggleSfx());
-    tools.append(this.scoreEl, this.clockEl, this.sfxBtn, this.inviteBtn, this.readyBtn, this.leaveBtn);
+    tools.append(
+      this.scoreEl,
+      this.clockEl,
+      this.sfxBtn,
+      this.inviteBtn,
+      this.readyBtn,
+      this.forfeitBtn,
+      this.leaveBtn,
+    );
     top.append(title, tools);
 
     const info = h("div", "pool-info");
-    info.append(this.playersEl, this.pottedEl, this.noticeEl);
+    info.append(this.playersEl, this.pottedEl, this.noticeEl, this.saidEl);
     this.buildInviteBox();
+    this.buildPhrases();
 
     this.stage = h("div", "pool-stage");
     this.stage.append(this.canvas.el, this.resultEl);
@@ -194,7 +240,9 @@ export class PoolPanel {
     this.stage.addEventListener("pointerup", (e) => this.pointerUp(e));
     this.stage.addEventListener("pointercancel", () => this.cancelInput());
 
-    this.resultEl.append(this.resultText, this.resultScore);
+    this.resultEl.append(this.resultText, this.resultScore, this.resultHint, this.rematchBtn);
+    this.rematchBtn.type = "button";
+    this.rematchBtn.addEventListener("click", () => void this.send({ kind: "rematch" }));
     this.resultEl.hidden = true;
 
     const controls = h("div", "pool-controls");
@@ -207,8 +255,35 @@ export class PoolPanel {
     power.append(h("span", "pool-label", tr("力度")), track, this.powerText);
     controls.append(spinBox, power, this.hintEl);
 
-    this.board.append(top, info, this.inviteBox, this.stage, this.touchEl, controls);
+    this.board.append(top, info, this.inviteBox, this.stage, this.touchEl, this.phraseBar, controls);
     this.paintSpin();
+  }
+
+  /** 快捷短语一排（#952）：点一下就发，不做输入框。 */
+  private buildPhrases(): void {
+    for (const text of PHRASES) {
+      const btn = h("button", "btn pool-phrase", tr(text));
+      btn.type = "button";
+      btn.addEventListener("click", () => void this.send({ kind: "say", text }));
+      this.phraseBar.append(btn);
+    }
+  }
+
+  /** 认输是不可逆的：先问一句再发（#952）。 */
+  private confirmForfeit(): void {
+    if (this.forfeitBtn.dataset.armed === "1") {
+      this.forfeitBtn.dataset.armed = "";
+      void this.send({ kind: "forfeit" });
+      return;
+    }
+    this.forfeitBtn.dataset.armed = "1";
+    this.forfeitBtn.textContent = tr("再点一次确认认输");
+    window.setTimeout(() => this.disarmForfeit(), 3000);
+  }
+
+  private disarmForfeit(): void {
+    this.forfeitBtn.dataset.armed = "";
+    this.forfeitBtn.textContent = tr("认输");
   }
 
   /** 邀请面板：勾人 → 发出去。默认收着，点了「邀请好友」才展开。 */
@@ -376,6 +451,7 @@ export class PoolPanel {
   // ---------------------------------------------------------------- 状态
 
   private applyState(state: PoolStateView): void {
+    const wasOver = this.snap?.result !== null && this.snap !== null;
     this.state = state;
     this.snap = state.state;
     this.deadlineBase = state.state.deadline === null ? 0 : Date.now() + (state.state.deadline - state.state.now);
@@ -384,6 +460,7 @@ export class PoolPanel {
     if (shot) this.seenShot = Math.max(this.seenShot, shot.seq);
     const key = playbackKey(state.state);
     if (key && key !== this.played) this.startPlayback(state.state);
+    if (state.state.result && !wasOver) void this.loadBook();
     this.render();
   }
 
@@ -392,9 +469,12 @@ export class PoolPanel {
     this.snap = null;
     this.played = null;
     this.seenShot = 0;
+    this.saidShown = null;
     this.inviteBox.hidden = true;
+    this.disarmForfeit();
     this.stopPlayback();
     this.render();
+    void this.loadBook();
   }
 
   private mySeat(): PoolSeat {
@@ -742,7 +822,7 @@ export class PoolPanel {
     this.noticeEl.textContent = notice.text;
   }
 
-  /** 结算层：这一局谁赢、怎么赢的、比分。 */
+  /** 结算层：这一局谁赢、怎么赢的、比分，以及「再来一局」要不要对方确认（#952）。 */
   private paintResult(snap: PoolSnapshot): void {
     const result = snap.result;
     // 滚动期间不显示结算：这一杆的动画还没播完。
@@ -754,6 +834,34 @@ export class PoolPanel {
     this.resultEl.classList.toggle("won", mine);
     this.resultText.textContent = tr("{p1} 赢了：{p2}", { p1: who, p2: reasonText(result.reason) });
     this.resultScore.textContent = tr("比分 {p1} : {p2}", { p1: snap.score[0], p2: snap.score[1] });
+    const asked = snap.rematch;
+    const askedMe = asked === this.mySeat();
+    this.resultHint.textContent =
+      asked === null
+        ? tr("想再打一局就点「再来一局」，对方确认后重摆开打")
+        : askedMe
+          ? tr("已经等对方确认再来一局")
+          : tr("对方想再来一局，点「再来一局」确认后开打");
+    this.rematchBtn.disabled = askedMe;
+    this.rematchBtn.textContent = askedMe ? tr("等对方确认") : asked === null ? tr("再来一局") : tr("同意再来一局");
+  }
+
+  /** 对方发来的快捷短语：显示 3 秒就收（#952）。 */
+  private paintSaid(snap: PoolSnapshot): void {
+    const said = snap.said;
+    if (!said || said.seat === this.mySeat()) {
+      this.saidEl.hidden = true;
+      return;
+    }
+    const key = `${snap.tableId}:${snap.round}:${said.seat}:${said.at}`;
+    if (key === this.saidShown) return;
+    this.saidShown = key;
+    this.saidEl.hidden = false;
+    this.saidEl.textContent = tr("{p1}：{p2}", { p1: this.seatName(snap, said.seat), p2: tr(said.text) });
+    this.sfx.chat();
+    window.setTimeout(() => {
+      if (this.saidShown === key) this.saidEl.hidden = true;
+    }, SAID_MS);
   }
 
   private render(): void {
@@ -772,6 +880,7 @@ export class PoolPanel {
     this.paintPlayers(snap);
     this.paintPotted(snap);
     this.paintNotice(snap);
+    this.paintSaid(snap);
     this.paintResult(snap);
     this.paintTools(snap);
     this.hintEl.textContent = this.hintFor(snap);
@@ -780,13 +889,17 @@ export class PoolPanel {
     this.scheduleResize();
   }
 
-  /** 工具行里那两个按钮只在需要时才出现：邀请只有房主能发，准备只在开打前出现。 */
+  /** 工具行里那几个按钮只在需要时才出现：邀请只有房主能发，准备只在开打前，认输只在打的时候。 */
   private paintTools(snap: PoolSnapshot): void {
     const host = this.state?.current.role === "host";
     this.inviteBtn.hidden = !host || snap.phase === "closed";
     const me = snap.seats.find((s) => s.seat === this.mySeat());
     this.readyBtn.hidden = snap.phase !== "ready" || me?.ready === true;
     if (snap.phase !== "ready" || me?.ready) this.inviteBox.hidden = true;
+    const playing = snap.phase === "aiming" || snap.phase === "paused";
+    this.forfeitBtn.hidden = !playing;
+    this.phraseBar.hidden = snap.phase === "closed";
+    if (!playing) this.disarmForfeit();
   }
 
   private hintFor(snap: PoolSnapshot): string {

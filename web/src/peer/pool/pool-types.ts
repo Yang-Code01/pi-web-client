@@ -64,6 +64,20 @@ export interface ShotRecord {
   tipY: number;
 }
 
+/**
+ * 局内快捷短语（#952）：只有这四个，不做输入框。
+ * 写成 `readonly string[]` 而不是 `as const`：`i18n-check.mjs` 靠「模块级 const 数组」认出标签表，
+ * `as const` 会让它认不出来、把这四句当成漏翻的中文。
+ */
+export const PHRASES: readonly string[] = ["好球", "侥幸", "手下留情", "快点呀"];
+
+/** 有人发了一句快捷短语。 */
+export interface SaidPhrase {
+  seat: PoolSeat;
+  text: string;
+  at: number;
+}
+
 export interface PoolSnapshot {
   tableId: string;
   host: string;
@@ -92,7 +106,31 @@ export interface PoolSnapshot {
   potted: number[];
   /** 最近一杆的判定；还没人出杆为 null。 */
   last: ShotVerdict | null;
+  /** 第几局（从 0 起；每再来一局加 1）。 */
+  round: number;
+  /** 已经发起「再来一局」的那一座；还没人发起为 null。 */
+  rematch: PoolSeat | null;
+  /** 最近一句快捷短语；没人发过为 null。 */
+  said: SaidPhrase | null;
   now: number;
+}
+
+/** 本机自己的中八战绩（#952）：只记自己这一份。 */
+export interface PoolScoreBook {
+  nodeId: string;
+  wins: number;
+  losses: number;
+  recent: {
+    host: string;
+    tableId: string;
+    roundId: string;
+    opponent: string;
+    opponentName: string;
+    won: boolean;
+    reason: PoolRoundReason;
+    at: number;
+  }[];
+  updatedAt: number;
 }
 
 /** 本机页面当前这一桌：`current` 是落盘的入座信息，`state` 是权威快照。 */
@@ -106,7 +144,10 @@ export type PoolAction =
   | { kind: "place"; x: number; y: number }
   | { kind: "shoot"; dirX: number; dirY: number; power: number; tipX: number; tipY: number }
   | { kind: "ready" }
-  | { kind: "leave" };
+  | { kind: "leave" }
+  | { kind: "forfeit" }
+  | { kind: "rematch" }
+  | { kind: "say"; text: string };
 
 /** 快照是否长得像中八的快照（HTTP 层拿到的东西不可信，先验形状再画）。 */
 export function isPoolSnapshot(v: unknown): v is PoolSnapshot {
@@ -128,4 +169,11 @@ export function isPoolStateView(v: unknown): v is PoolStateView {
   if (typeof o.current !== "object" || o.current === null) return false;
   const c = o.current as Record<string, unknown>;
   return typeof c.tableId === "string" && typeof c.token === "string" && isPoolSnapshot(o.state);
+}
+
+/** 战绩本形状对不对（`/scores` 回的东西同样不可信）。 */
+export function isPoolScoreBook(v: unknown): v is PoolScoreBook {
+  if (typeof v !== "object" || v === null) return false;
+  const b = v as Record<string, unknown>;
+  return typeof b.nodeId === "string" && typeof b.wins === "number" && typeof b.losses === "number";
 }
