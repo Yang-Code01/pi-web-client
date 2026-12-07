@@ -90,6 +90,24 @@ test("重摆与离开：reset 清杆数，leave 之后桌上没人、再查 404"
   assert.equal(service.close().ok, true);
 });
 
+test("非法 place / call / next：400 并把最新状态带回来", () => {
+  const { service } = makeService();
+  const opened = service.open();
+  const bad = (action: Parameters<typeof service.act>[0]) =>
+    assert.throws(
+      () => service.act(action, opened.rev),
+      (err) => {
+        const e = stateOf(err);
+        assert.equal(e.status, 400);
+        assert.equal(e.state?.rev, opened.rev);
+        return true;
+      },
+    );
+  bad({ kind: "place", x: 99_999, y: 0 });
+  bad({ kind: "call", pocket: 99 });
+  bad({ kind: "next" });
+});
+
 test("加入：拿着本桌桌号 / 令牌 / 房主 nodeId 能坐回自己的练习桌，别桌 404", () => {
   const { service } = makeService();
   const table = service.open();

@@ -55,17 +55,23 @@ test("开球：球都动起来，最多滚 6 秒后全部停下、回到瞄准�
   assert.equal(done.remaining, 15 - done.result.potted.length);
 });
 
-test("白球落袋：这一杆记下来，球摆回开球点，下一杆还能打", () => {
+test("白球落袋：判犯规，对手拿自由球，摆好白球能接着打", () => {
   const table = new BilliardsTable();
   table.aim({ angle: (-3 * Math.PI) / 4, power: 1 });
   table.shoot();
   for (let i = 0; i < 8; i++) table.advance(1);
   const snap = table.snapshot();
-  assert.equal(snap.phase, "aim");
+  assert.equal(snap.phase, "placing");
   assert.equal(snap.result?.cuePotted, true);
+  assert.equal(snap.result?.foul, "cue-potted");
   const cue = snap.balls.find((b) => b.number === 0);
-  assert.equal(cue?.potted, false);
-  assert.equal(cue?.x, -635);
+  assert.equal(cue?.potted, true, "等对手摆球，白球先离台");
+  assert.equal(table.place(-635, 0), true);
+  const placed = table.snapshot();
+  assert.equal(placed.phase, "aim");
+  assert.equal(placed.turn, 1);
+  const again = placed.balls.find((b) => b.number === 0);
+  assert.deepEqual({ x: again?.x, y: again?.y, potted: again?.potted }, { x: -635, y: 0, potted: false });
   table.shoot();
   assert.equal(table.snapshot().phase, "rolling");
 });
