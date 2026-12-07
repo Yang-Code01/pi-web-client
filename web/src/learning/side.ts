@@ -11,7 +11,7 @@
 import { tr } from "../i18n/index.ts";
 import type { ChainRow, QaRow } from "./api.ts";
 import { chainCard, newChainId } from "./cards.ts";
-import { button, el } from "./dom.ts";
+import { button, el, flash } from "./dom.ts";
 import type { LearningModelRef } from "./frame.ts";
 import type { Pick } from "./pick.ts";
 
@@ -103,8 +103,7 @@ export class SidePane {
     const turn = this.body.querySelector<HTMLElement>(`.lp-card-turn[data-qa="${qaId}"]`);
     if (!turn) return;
     turn.scrollIntoView({ block: "nearest" });
-    turn.classList.add("flash");
-    window.setTimeout(() => turn.classList.remove("flash"), 900);
+    flash(turn);
   }
 
   /** 页面重取之后叫一声：栏里那条线换上新的轮数，用户打了一半的字别丢。 */

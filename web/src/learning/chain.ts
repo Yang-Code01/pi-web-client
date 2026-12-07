@@ -11,7 +11,7 @@ import { tr } from "../i18n/index.ts";
 import { askTopic, stopTopic } from "./ask.ts";
 import { AnswerView } from "./answer.ts";
 import { deleteChain, getSettings, readTopic, type ChainRow, type TopicDetail } from "./api.ts";
-import { button, el } from "./dom.ts";
+import { button, el, flash } from "./dom.ts";
 import { filesOf } from "./blocks.ts";
 import { askPrompt } from "./prompt.ts";
 import { modelKeyOf, modelRefOfKey, type LearningModelRef } from "./frame.ts";
@@ -243,8 +243,7 @@ class ChainPage {
     if (index < 0) return;
     const turn = this.body.node.querySelectorAll<HTMLElement>(".lp-turn")[index];
     if (!turn) return;
-    turn.classList.add("flash");
-    window.setTimeout(() => turn.classList.remove("flash"), 900);
+    flash(turn);
   }
 
   /** 这条链已经不在了（被删掉、或者链接是手写的）：说清楚，并给一条回去的路。 */

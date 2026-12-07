@@ -26,7 +26,7 @@ import { askPrompt, openingPrompt } from "./prompt.ts";
 import { scanStream } from "./stream.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
 import { filesOf, startersOf, titleOf } from "./blocks.ts";
-import { button, el } from "./dom.ts";
+import { button, el, flash } from "./dom.ts";
 import { ThreadBody, threadQa } from "./thread.ts";
 import { TONE_COUNT } from "./marks.ts";
 import { outlineOf, type Outline } from "./pages.ts";
@@ -397,11 +397,15 @@ class TopicPage {
     this.toc.setCurrent(key);
   }
 
-  /** 从地图跳过来：记下来处，跳完给一颗「回到刚才那一页」（链是在右欄打开，不用这颗）。 */
+  /** 从地图跳过来：页跳记下来处（给「回到刚才那一页」）；链是在右欄打开、页面没动，不记。 */
   private mapJump(key: string, kind: JumpKind, from: MapFrom, at?: string): void {
+    if (kind === "chain") {
+      this.jumpTo(key, kind, at);
+      return;
+    }
     this.mapFrom = from;
-    this.jumpTo(key, kind, at);
-    if (kind !== "chain") this.backChip.hidden = false;
+    this.jumpTo(key, kind);
+    this.backChip.hidden = false;
   }
 
   /** 回到跳之前那一页与滚动位置（「回到刚才那一页」那颗按钮）。 */
@@ -752,10 +756,4 @@ class TopicPage {
  */
 export function mountTopic(root: HTMLElement, slug: string, host: TopicHost): () => void {
   return new TopicPage(root, slug, host).mount();
-}
-
-/** 跳过去的那一块闪一下，让人知道「到的是这儿」（只改背景，不位移）。 */
-function flash(node: HTMLElement): void {
-  node.classList.add("flash");
-  window.setTimeout(() => node.classList.remove("flash"), 900);
 }

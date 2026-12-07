@@ -18,3 +18,9 @@ export function button(text: string, cls = "ln-btn"): HTMLButtonElement {
   node.type = "button";
   return node;
 }
+
+/** 跳过去的那一块闪一下，让人知道「到的是这儿」（只改背景，不位移；样式是 `topic.css` 的 `.flash`）。 */
+export function flash(node: HTMLElement): void {
+  node.classList.add("flash");
+  window.setTimeout(() => node.classList.remove("flash"), 900);
+}

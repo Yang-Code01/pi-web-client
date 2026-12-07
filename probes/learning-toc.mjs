@@ -501,6 +501,14 @@ ok(
   `点的那一行真的进了视野（${landedRow ? Math.round(landedRow.delta) : "没找到"}px）`,
 );
 ok((await inner.evaluate(() => location.hash)) === here, "点一行也不换整页");
+
+// 链是在右栏打开的，页面根本没滚过：之后一次重取（右栏里接着问 → `onChanged` → `paint`）
+// 不该把「回到刚才那一页」凭空搬出来（它的来处是上一次页跳）。
+await frame.locator(".tp-side .lp-card-input").fill("这一条再问一句");
+await frame.locator(".tp-side .lp-card-input").press("Enter");
+ok(await until(async () => state.asks.length >= 1, 5000, "右栏里的提问发出去"), "在右栏里问一句，触发一次重取");
+await sleep(300);
+ok((await frame.locator(".tp-back").isVisible()) === false, "重取之后也没冒出「回到刚才那一页」（页面没滚过）");
 await frame.locator(".tp-side-close").click();
 
 // ---------------------------------------------------------------- 窄版：目录收成按钮 + 浮层
