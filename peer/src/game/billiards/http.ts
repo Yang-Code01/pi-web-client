@@ -1,5 +1,6 @@
 import type http from "node:http";
 import { asText } from "../card.ts";
+import { encodeFrame, type BilliardsFrameFeed } from "./frames.ts";
 import type { BilliardsAction, BilliardsService } from "./service.ts";
 
 /**
@@ -10,6 +11,9 @@ import type { BilliardsAction, BilliardsService } from "./service.ts";
  *
  * 错误状态（403/404/409/410）原样带回去：页面靠 409 带的最新状态跟上，靠 410 判断桌散了。
  * 405 不单独回：方法和端点对不上就返回 false，交给上层的 404 / 下一组路由。
+ *
+ * `/frames`（#943）是例外：它回一条 NDJSON 帧流而不是一个 JSON —— 滚球时房主按帧率往这条流里写
+ * 球位，断流就是退订。帧可丢、不落盘、重放不被信任，判决永远看 `state`。
  */
 export type { BilliardsService } from "./service.ts";
 
@@ -69,6 +73,11 @@ const LAN_ROUTES: Record<string, Route> = {
   },
 };
 
+const LAN_FRAMES = "/peer/game/billiards/frames";
+const LOCAL_FRAMES = "/game/billiards/frames";
+/** 帧流上空着的时候这么写一行换行保活（空行不算帧）。 */
+const FRAME_KEEPALIVE_MS = 5_000;
+
 function actRoute(ctx: BilliardsHttpCtx, body: Record<string, unknown>): unknown {
   const act = body.act;
   if (!act || typeof act !== "object" || typeof (act as { kind?: unknown }).kind !== "string") {
@@ -87,6 +96,66 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** 把这条请求认成帧流并挂上订阅；认不下就返回 false（方法不对 / 路径不是帧流）。 */
+function serveFrames(ctx: BilliardsHttpCtx): boolean {
+  const path = ctx.url.pathname;
+  if (path !== LOCAL_FRAMES && path !== LAN_FRAMES) return false;
+  if (ctx.req.method !== "GET") return false;
+  let feed: BilliardsFrameFeed;
+  try {
+    feed =
+      path === LOCAL_FRAMES
+        ? ctx.billiards.framesFeed()
+        : ctx.billiards.lanFrames({
+            tableId: ctx.url.searchParams.get("tableId"),
+            token: ctx.url.searchParams.get("token"),
+            nodeId: ctx.url.searchParams.get("nodeId"),
+            key: ctx.url.searchParams.get("key"),
+          });
+  } catch (err) {
+    fail(ctx, err);
+    return true;
+  }
+  streamFrames(ctx, feed);
+  return true;
+}
+
+/** 一条长连接：订阅帧泵，写 NDJSON；对端断开就退订，最后一个订阅者走掉帧泵自己就停了。 */
+function streamFrames(ctx: BilliardsHttpCtx, feed: BilliardsFrameFeed): void {
+  const { req, res } = ctx;
+  res.writeHead(200, {
+    "content-type": "application/x-ndjson; charset=utf-8",
+    "cache-control": "no-store",
+    "x-accel-buffering": "no",
+  });
+  res.flushHeaders();
+  let closed = false;
+  let unsubscribe = (): void => undefined;
+  const keep = setInterval(() => {
+    if (!closed) res.write("\n");
+  }, FRAME_KEEPALIVE_MS);
+  keep.unref?.();
+  const done = (): void => {
+    if (closed) return;
+    closed = true;
+    clearInterval(keep);
+    unsubscribe();
+    res.end();
+  };
+  unsubscribe = feed.subscribe((frame) => {
+    const line = encodeFrame(frame);
+    if (!line || closed) return;
+    try {
+      res.write(line);
+    } catch {
+      done();
+    }
+  });
+  req.on("close", done);
+  res.on("error", done);
+  res.on("close", done);
 }
 
 function fail(ctx: BilliardsHttpCtx, err: unknown): void {
@@ -109,6 +178,7 @@ export async function handleBilliardsHttp(ctx: BilliardsHttpCtx): Promise<boolea
   }
   // `Object.hasOwn`：别让 /constructor、/toString 这类原型链路径混进路由表。
   const routes = local ? LOCAL_ROUTES : LAN_ROUTES;
+  if (serveFrames(ctx)) return true;
   if (!Object.hasOwn(routes, path)) return false;
   const route = routes[path];
   if (!route || ctx.req.method !== route.method) return false;

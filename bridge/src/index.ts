@@ -33,6 +33,7 @@ import { Terminals, openConsole, openWithApp, revealInFileManager } from "./term
 import { RemoteTerminals, type TerminalsLike } from "./term-remote.ts";
 import { handleTermApi, type TermAction } from "./term-api.ts";
 import { BrainLink, setBrainLink } from "./brainlink.ts";
+import { PeerFramesHub } from "./peer-frames-ws.ts";
 import {
   SessionManager,
   contextLogDir,
@@ -3065,8 +3066,11 @@ async function main(): Promise<void> {
 
   // ---------------------------------------------------------------- websocket
   const wss = new WebSocketServer({ noServer: true });
+  // #943：中八滚球的帧走另一条只送帧的 `/peer-ws`（内网通页没有会话总线可蹭）。
+  const peerFrames = new PeerFramesHub({ open: (signal) => peer.billiardsFrames(signal), authorized, log });
 
   server.on("upgrade", (req, socket, head) => {
+    if (peerFrames.claim(req, socket, head)) return;
     if (!req.url?.startsWith("/ws")) {
       socket.destroy();
       return;
@@ -3095,10 +3099,7 @@ async function main(): Promise<void> {
   const pageAll = process.env.PI_WEB_PAGE_ALL === "1";
   const pagedFor = (client: WebSocket): boolean => pageAll || Boolean((client as ClientSocket).publicReq);
 
-  /**
-   * 一帧整页历史按**连接**成形：分页连接是末尾一页，其余整段。`session`（单播）与 `items`（广播）
-   * 共用这一处 —— 形状跟着连接走，不跟着会话走，否则同一条会话在两个标签页里只能二选一。
-   */
+  /** 一帧整页历史按**连接**成形：分页连接是末尾一页，其余整段；形状跟着连接走，不跟着会话走。 */
   const frameFor = (client: WebSocket, payload: any): any => {
     if (pagedFor(client) || !payload?.history) return payload;
     if (payload.type !== "session" && payload.type !== "items") return payload;
@@ -3107,10 +3108,7 @@ async function main(): Promise<void> {
     return { ...payload, ...session.frame({ full: true }) };
   };
 
-  /**
-   * 一条会话的 `session` 帧：subscribe / claim / create / reload 四条路径共用这一处，
-   * `trust` 由调用方补 —— 形状（隧道一页 / 本机整段）交给 `frameFor`（D215）。
-   */
+  /** 一条会话的 `session` 帧：subscribe / claim / create / reload 共用；`trust` 由调用方补（D215）。 */
   // `ws` 也一样：页面当场建出会话靠的就是这份快照（`this.session`），反查工作区要用它。
   const sessionFrameOf = (snap: { state: { id: string; cwd?: string; ws?: string } }) => ({
     type: "session",
