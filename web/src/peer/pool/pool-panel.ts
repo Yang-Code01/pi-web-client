@@ -17,7 +17,7 @@ import { Sfx } from "../game-sfx.ts";
 import { ic } from "../icons.ts";
 import { chargePower, snapTip } from "./pool-geom.ts";
 import type { Point } from "./pool-geom.ts";
-import { groupText, reasonText, shotNotice } from "./pool-hud.ts";
+import { reasonText } from "./pool-hud.ts";
 import {
   DRIFT_TOLERANCE_MM,
   FRAME_MS,
@@ -32,7 +32,9 @@ import type { Playback } from "./pool-playback.ts";
 import { cueSound, foulSound, hitSound, pocketSound, railSound, roundSound } from "./pool-sfx.ts";
 import { PHRASES, isPoolScoreBook, isPoolStateView } from "./pool-types.ts";
 import type { PoolAction, PoolScoreBook, PoolSeat, PoolSnapshot, PoolStateView } from "./pool-types.ts";
-import { PoolCanvas, ballChip } from "./pool-view.ts";
+import { PoolCanvas } from "./pool-view.ts";
+import { paintNotice, paintPlayers, paintPotted, seatName } from "./pool-hud-dom.ts";
+import type { HudNodes } from "./pool-hud-dom.ts";
 
 export interface PoolPanelHost {
   toast(msg: string): void;
@@ -427,9 +429,30 @@ export class PoolPanel {
     const state = this.state;
     if (!state || this.busy) return;
     this.busy = true;
-    const reply = await this.api("POST", "/act", { act: action, rev: state.state.rev, key: state.current.key });
-    this.busy = false;
-    this.acceptAct(reply);
+    try {
+      // 409 = 手上的 rev 过期了（对方刚动过，而 500ms 轮询还没到）：重拉一份最新状态再发。
+      // 最多 4 次。不用 409 里带回的那份 —— 它是裸快照（只有 `state`），而 `applyState` 要的是
+      // 带 `current`（座位口令）的完整视图，自己拼容易漏字段。
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const now = this.state;
+        if (!now) return;
+        const reply = await this.api("POST", "/act", { act: action, rev: now.state.rev, key: now.current.key });
+        if (reply.status !== 409) {
+          this.acceptAct(reply);
+          return;
+        }
+        const fresh = await this.api("GET", "/state");
+        if (fresh.status !== 200 || !isPoolStateView(fresh.data)) {
+          this.acceptAct(reply);
+          return;
+        }
+        this.applyState(fresh.data);
+        if (attempt > 0) this.owner.toast(tr("状态落后了，已经跟上最新一杆"));
+      }
+      this.owner.toast(tr("状态落后了，已经跟上最新一杆"));
+    } finally {
+      this.busy = false;
+    }
   }
 
   private acceptAct(reply: ApiReply): void {
@@ -773,54 +796,12 @@ export class PoolPanel {
     ctx.fill();
   }
 
+  private hudNodes(): HudNodes {
+    return { players: this.playersEl, score: this.scoreEl, potted: this.pottedEl, notice: this.noticeEl };
+  }
+
   // ---------------------------------------------------------------- 渲染
-
-  /** 顶栏：两位牌手（昵称 / 花色 / 剩余 / 轮到他）+ 比分。只在快照变了才重画。 */
-  private paintPlayers(snap: PoolSnapshot): void {
-    const rows = snap.seats.map((s) => {
-      const row = h("div", "pool-player");
-      if (s.seat === snap.turn && snap.phase === "aiming") row.classList.add("on");
-      if (s.seat === this.mySeat()) row.classList.add("me");
-      if (!s.online) row.classList.add("away");
-      const group = s.group;
-      row.append(
-        h("span", "pool-player-name", s.nickname || tr("座位 {p1}", { p1: s.seat + 1 })),
-        h("span", `pool-player-group ${group ?? "none"}`, groupText(group)),
-        h("span", "pool-player-left", group === null ? "" : tr("剩 {p1}", { p1: s.remaining })),
-      );
-      return row;
-    });
-    this.playersEl.replaceChildren(...rows);
-    this.scoreEl.textContent = tr("比分 {p1} : {p2}", { p1: snap.score[0], p2: snap.score[1] });
-  }
-
-  /** 进袋球列表：按进袋先后排成一行小圆片。 */
-  private paintPotted(snap: PoolSnapshot): void {
-    const chips = snap.potted.map((id) => ballChip(id));
-    this.pottedEl.replaceChildren(h("span", "pool-label", tr("进袋")), ...chips);
-    this.pottedEl.classList.toggle("empty", snap.potted.length === 0);
-  }
-
-  /** 这座牌手的显示名：昵称为空时用「座位 N」顶上。 */
-  private seatName(snap: PoolSnapshot, seat: PoolSeat): string {
-    const name = snap.seats.find((s) => s.seat === seat)?.nickname;
-    return name ?? tr("座位 {p1}", { p1: seat + 1 });
-  }
-
-  /** 结果提示条：解释最近一杆（滚动期间先不剧透，等动画播完再显示）。 */
-  private paintNotice(snap: PoolSnapshot): void {
-    const last = snap.last;
-    const playing = this.playback !== null;
-    if (!last || playing) {
-      this.noticeEl.hidden = true;
-      return;
-    }
-    const who = this.seatName(snap, last.by);
-    const notice = shotNotice(last, who);
-    this.noticeEl.hidden = false;
-    this.noticeEl.className = `pool-notice ${notice.tone}`;
-    this.noticeEl.textContent = notice.text;
-  }
+  // 顶栏两行、进袋球列表与提示条在 `pool-hud-dom.ts`（面板已是 800 行上限）。
 
   /** 结算层：这一局谁赢、怎么赢的、比分，以及「再来一局」要不要对方确认（#952）。 */
   private paintResult(snap: PoolSnapshot): void {
@@ -830,7 +811,7 @@ export class PoolPanel {
     this.resultEl.hidden = !show;
     if (!result || !show) return;
     const mine = result.winner === this.mySeat();
-    const who = this.seatName(snap, result.winner);
+    const who = seatName(snap, result.winner);
     this.resultEl.classList.toggle("won", mine);
     this.resultText.textContent = tr("{p1} 赢了：{p2}", { p1: who, p2: reasonText(result.reason) });
     this.resultScore.textContent = tr("比分 {p1} : {p2}", { p1: snap.score[0], p2: snap.score[1] });
@@ -857,7 +838,7 @@ export class PoolPanel {
     if (key === this.saidShown) return;
     this.saidShown = key;
     this.saidEl.hidden = false;
-    this.saidEl.textContent = tr("{p1}：{p2}", { p1: this.seatName(snap, said.seat), p2: tr(said.text) });
+    this.saidEl.textContent = tr("{p1}：{p2}", { p1: seatName(snap, said.seat), p2: tr(said.text) });
     this.sfx.chat();
     window.setTimeout(() => {
       if (this.saidShown === key) this.saidEl.hidden = true;
@@ -877,9 +858,10 @@ export class PoolPanel {
       return;
     }
     this.meta.textContent = tr("桌号 {p1} · 第 {p2} 杆", { p1: snap.tableId, p2: snap.shot?.seq ?? 0 });
-    this.paintPlayers(snap);
-    this.paintPotted(snap);
-    this.paintNotice(snap);
+    const hud = this.hudNodes();
+    paintPlayers(hud, snap, this.mySeat());
+    paintPotted(hud, snap);
+    paintNotice(hud, snap, this.playback !== null);
     this.paintSaid(snap);
     this.paintResult(snap);
     this.paintTools(snap);
@@ -895,7 +877,17 @@ export class PoolPanel {
     this.inviteBtn.hidden = !host || snap.phase === "closed";
     const me = snap.seats.find((s) => s.seat === this.mySeat());
     this.readyBtn.hidden = snap.phase !== "ready" || me?.ready === true;
-    if (snap.phase !== "ready" || me?.ready) this.inviteBox.hidden = true;
+    // 邀请浮层只在「还能叫人来」时留着：坐满或桌散了就没意义了。
+    // 早先绑在「ready 且自己已准备」上，结果房主刚开桌（waiting）点开浮层，
+    // 下一轮 500ms 轮询就把它关掉 —— 而开桌后、坐满前正是要邀请的时候。
+    // `seats` 数组长度恒为 2（空位是 `nodeId: ""`），所以要数有人坐的。
+    if (
+      !host ||
+      snap.phase === "closed" ||
+      snap.seats.some((s) => s.nodeId !== "" && s.nodeId !== this.state?.current.host)
+    ) {
+      this.inviteBox.hidden = true;
+    }
     const playing = snap.phase === "aiming" || snap.phase === "paused";
     this.forfeitBtn.hidden = !playing;
     this.phraseBar.hidden = snap.phase === "closed";
