@@ -2,7 +2,7 @@
  * Probe: 天气面板（#925 规格 / #929 验收）——「需要你」栏底部按钮 → macOS 天气样式的居中窗。
  *
  * 真 Chromium + 丢弃式 bridge（不碰 7864、不花模型 turn）+ 脚本化 pi；天气数据在页面层拦成
- * 固定夹具，所以五个上游一个都不打。六段：
+ * 固定夹具，所以五个上游一个都不打。七段：
  *   1. 入口：栏里空着才有按钮；起一份问卷消失、答完回来；有审批卡也不出现；按钮温度与面板一致。
  *   2. 开窗：`data-mac-surface="window"` 的居中窗、页脚「数据更新于」、Esc 逐层（浮层 → 大地图 → 窗口）。
  *   3. 模块：12 张带 `data-detail` 的卡逐个点开浮层（标题对得上）；周条换天留在同一个模块；
@@ -10,6 +10,7 @@
  *   4. 大地图：缩放后多边形个数不变；AQI / PM2.5 切换会改填充色。
  *   5. 字号 150%：窗口与底栏不跑出屏幕、浮层不越出内容区（量的是视觉 px，不是布局 px）。
  *   6. 窄窗 900：两列、卡片不塌陷、内容区可滚。
+ *   7. IP 兜底定位：浏览器定位失败时按出口 IP 粗定，不显示「无法定位」、我的位置换城市。
  *
  * Run: npm --prefix web run build && npm --prefix bridge run build && node probes/weather.mjs
  * （没装 playwright 时按 tools/playwright.mjs 的说明装一份，或 `PW_PATH=` 指过去。）
@@ -266,6 +267,10 @@ try {
   });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("page error:", e.message, "\n", e.stack));
+  // IP 兜底定位：默认关着（第 2 段要验「定位失败」），最后一段再打开。
+  let ipFixOn = false;
+  // 有坐标没城市名：坐标能用，但名字换不上，不能把旧名字配新坐标。
+  let ipFixNameless = false;
   await page.route("**/api/weather/**", (route) => {
     const url = new URL(route.request().url());
     const kind = url.pathname.split("/").pop();
@@ -283,6 +288,17 @@ try {
       return route.fulfill({ json: geocodeBody });
     }
     if (kind === "reverse") return route.fulfill({ json: { city: "南京", region: "江苏省", locality: "" } });
+    if (kind === "locate") {
+      return route.fulfill(
+        ipFixOn
+          ? {
+              json: ipFixNameless
+                ? { lat: 32.043, lon: 118.784, city: "", region: "" }
+                : { lat: 32.043, lon: 118.784, city: "南京市", region: "江苏省" },
+            }
+          : { status: 502, json: { error: "probe" } },
+      );
+    }
     if (kind === "air") {
       const points = (url.searchParams.get("points") ?? "").split(";").filter(Boolean);
       return route.fulfill({
@@ -893,6 +909,44 @@ try {
   await shot("6-narrow900.png");
   await page.locator(".wx-x").click();
   check("点 ✕ 关窗", await until(async () => !(await isOpen()), 5000, "✕ 关窗"));
+  await setZoom(baseZoom);
+
+  // ---------------------------------------------------------------- 7. IP 兜底定位
+
+  // 浏览器定位在这台网络里可能永远回不来（Chromium 走 Google 的网络定位，连不上就只会
+  // timeout）。这时桥按出口 IP 粗定到城市，面板不该再挂一道「无法定位」。
+  ipFixOn = true;
+  ipFixNameless = true;
+  await setZoom("1");
+  await page.setViewportSize(VIEW);
+  // 有坐标但没城市名：宁可退成「选一座城市」，也不能把旧名字配上新坐标。
+  await openPanel();
+  const noteBack = await until(async () => (await page.locator(".wx-geo-note").count()) >= 1, 5000, "定位提示");
+  check("没城市名的 IP 结果仍给「无法定位」提示", noteBack);
+  const keptText = (await page.locator('.wx-city[data-city="0"]').textContent()) ?? "";
+  check(
+    "没城市名就不改我的位置（名字与数据不错配）",
+    keptText.includes("雨花台区"),
+    keptText.replace(/\s+/g, " ").trim(),
+  );
+  await page.locator(".wx-x").click();
+  await until(async () => !(await isOpen()), 5000, "关窗");
+  ipFixNameless = false;
+  await openPanel();
+  check("IP 兜底后不再显示「无法定位」", (await page.locator(".wx-geo-note").count()) === 0);
+  const mineText = (await page.locator('.wx-city[data-city="0"]').textContent()) ?? "";
+  check(
+    "我的位置换成 IP 定的城市",
+    mineText.includes("南京市") && mineText.includes("江苏省"),
+    mineText.replace(/\s+/g, " ").trim(),
+  );
+  check(
+    "有兜底定位就不抢搜索框焦点",
+    await page.evaluate(() => document.activeElement?.classList.contains("wx-q") !== true),
+  );
+  await shot("7-ip-locate.png");
+  await page.locator(".wx-x").click();
+  await until(async () => !(await isOpen()), 5000, "关窗");
   await setZoom(baseZoom);
 
   ws.close();

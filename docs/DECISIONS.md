@@ -10914,3 +10914,20 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①全屏是操作系统级的：盖住任务栏与其它窗口，Esc 或「还原」退出；②iframe 里进全屏依赖父页给权限，`app.ts` 已加 `allow`，其它嵌入方要自己加 `allowfullscreen`；③`modal-move.ts` 是通用件，目前只有预览开 `fullscreen`，别的弹窗仍是一次性 `.max`；④`.max` 的视觉状态只在「自己就是 `fullscreenElement`」时为真 —— 预览里再点视频控件进全屏时，预览会退回原位、视频独占全屏（浏览器不会替我们把弹窗恢复成全屏）。
 
 **验证**：`probes/peer-preview-fullscreen.mjs`（假 API + 真构建产物，不用起 bridge）14 条：iframe 里 `fullscreenElement` 是弹窗、几何 = 外层视口 1240×820（不是 iframe 的 900×600）、还原 / Esc 退回、`document.exitFullscreen()`（浏览器发起、不走按钮）也能把 `.max` 与按钮一起收回、全屏里点 ✕ 先退全屏、`fullscreenEnabled=false` 与 `requestFullscreen()` 被拒两条都退回 `.max`（880×580）、独立 `/peer` 页同样全屏。把 `web/src/peer/{modal-move,preview-layer,layer-band}.ts` 与 `peer.css`、`app.ts` 的改动 stash 掉重编再跑，红 5 条（最大化后 `fullscreenElement` 为 null、几何停在 880×580），恢复后全过。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget` 通过。**没验的**：外层包在 `zoom:1.5` 里的那种主界面（真机是 `#app { zoom }`）—— Playwright 在祖先 `zoom` 下算的点击坐标会偏、落不到卡片上；全屏几何与 `zoom` 无关（CSS 只有 `inset: 0`，一个 `vw`/`vh` 都没用），所以那一条留在人工验收。
+
+## D546 浏览器定位拿不到时按出口 IP 粗定到城市：桥多一条 `/api/weather/locate`（用户 2026-12-07「浏览器已经允许了获取位置，但是还是显示无法定位」）
+
+**问题。** 用户明明在浏览器里允许了定位，天气面板仍显示「无法定位，请选一座城市」。查下来不是权限问题：Edge 的 `profile.content_settings.exceptions.geolocation` 里 `http://127.0.0.1:7864` 是 `setting: 1`（允许），Windows 自己的定位也正常（`lfsvc` 在跑、ConsentStore 是 Allow、WinRT `Geolocator` 1.8 秒就拿到坐标）。坏在 Chromium 的定位实现：它把 Wi-Fi / 基站信息发给 **Google 的网络定位服务**（`https://www.googleapis.com/geolocation/v1/geolocate`），这台网络里那个域名直连返回 `000`，于是 `getCurrentPosition` 无论等 3 秒还是 20 秒都只回 `code: 3 Timeout expired`。面板自带的 3 秒上限只是让这个失败更快显形，不是根因。
+
+**决定。**
+
+- 桥新增 `GET /api/weather/locate`：调 BigDataCloud 的 `reverse-geocode-client` **不带坐标**（这个端点不带坐标就是按请求方出口 IP 反查），回 `{ lat, lon, city, region }`；走已有白名单 host（`api.bigdatacloud.net`，307 到 `api-bdc.io` 也认），1 小时缓存，上游失败 / 坐标非法都回 `200 null` —— 前端据此退回原来的「选一座城市」。
+- 前端 `boot()` 里**两条定位并行**：`weatherApi.ipLocate()` 先发出去，`locate()`（浏览器定位，3 秒上限）照旧等；浏览器成功就照旧用它的坐标 + `reverse` 反查名字，失败才用 IP 结果改「我的位置」那一格的坐标与城市名。两边都拿不到才 `geoNote = true`、把焦点放进搜索框。
+- IP 兜底结果最多等 4 秒（`Promise.race`）：桥自己的上游超时是 12 秒，面板不该为一次兜底挂那么久。
+- 不引入第二个定位服务 / 密钥 / 新域名；不把 `navigator.geolocation` 的超时调长（20 秒一样回不来，只会更慢）。
+
+**为什么。** 天气要的是城市级位置，IP 反查的精度（实测南京：31.94, 118.68）完全够；而浏览器定位这条路在这台网络里根本没有可用通道，权限、系统设置全都对也救不回来。放在桥里做而不是前端直连，是为了守住「浏览器一个外部域名都不连」这条（远程 / 隧道客户端也照常工作），也顺手复用已有的缓存与白名单。隐私上不多暴露什么：任何 HTTPS 请求本来就带出口 IP，桥也是本机进程。
+
+**代价 / 可改。** ①IP 定到的是运营商出口，开了 VPN / 代理时可能偏到别的城市，且精度只有城市级；面板目前不标注「这是按 IP 猜的」，用户可能以为它是精确定位。②每开一次面板会多打一次桥（1 小时缓存，命中时不打上游）。③只对「我的位置」第一格生效；用户手动加的城市不受影响。④这台机器上 Chromium 定位仍然不可用，换网络后浏览器定位成功时会自动优先用它（IP 请求白打一次，可忽略）。
+
+**验证。** `bridge/tests/weather-unit.mjs` 第 9 段：不带 `latitude/longitude` 才是 IP 查询、1 小时缓存内只打一次上游、上游抛错 / 非法坐标 / `null` 或空串字段都回 `null`（`Number(null)` 是 0，不能变成「几内亚湾定位」）。`probes/weather.mjs` 第 7 段（真 Chromium + 丢弃式 bridge，定位脚本钉死为失败）：先给一个「有坐标没城市名」的兜底 —— 仍显示「无法定位」且不改我的位置（名字与数据不错配）；再给南京市 —— 不再出现提示、我的位置换成南京市 / 江苏省、不抢搜索框焦点。79/79 通过。真网再调一次 `handleWeather`（默认 fetch）：`200 {"lat":31.94,"lon":118.68,"city":"南京市","region":"江苏省"}`，1.8 秒（含一次 307 到 `api-bdc.io`）。
