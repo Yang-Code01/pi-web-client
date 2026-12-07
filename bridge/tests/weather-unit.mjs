@@ -176,5 +176,44 @@ assert.equal(nearestCity([], 31.99, 118.72), null);
 assert.equal(inChina(31.99, 118.72), true);
 assert.equal(inChina(48.85, 2.35), false, "巴黎不在 DataV 的覆盖范围");
 
+// 9. IP 兜底定位：不带坐标查，拿不到回 null --------------------------------
+__resetWeatherCache();
+const IPFIX = JSON.stringify({ latitude: 31.94, longitude: 118.68, city: "南京市", principalSubdivision: "江苏省" });
+let locateCalls = 0;
+let locateUrl = "";
+const ipFetch = async (href) => {
+  locateCalls += 1;
+  locateUrl = String(href);
+  return new Response(IPFIX, { status: 200 });
+};
+r = await call("/api/weather/locate", ipFetch);
+assert.equal(r.status, 200);
+const fix = JSON.parse(r.body);
+assert.equal(fix.city, "南京市");
+assert.equal(fix.region, "江苏省");
+assert.deepEqual([fix.lat, fix.lon], [31.94, 118.68], "坐标原样回给前端");
+assert.ok(locateUrl.startsWith("https://api.bigdatacloud.net/"), "走白名单里的 IP 反查");
+assert.ok(!/[?&](latitude|longitude)=/.test(locateUrl), "不带坐标才是 IP 定位");
+
+// 同一份结果走缓存：再打一次不再问上游。
+r = await call("/api/weather/locate", ipFetch);
+assert.equal(JSON.parse(r.body).city, "南京市");
+assert.equal(locateCalls, 1, "1 小时缓存内只打一次上游");
+
+// 上游挂了也是 200 + null：前端据此退到「选一座城市」，不该报错。
+__resetWeatherCache();
+const ipBroken = async () => {
+  throw new Error("boom");
+};
+r = await call("/api/weather/locate", ipBroken);
+assert.equal(r.status, 200);
+assert.equal(r.body, "null");
+
+// 上游给回来的坐标不合法：同样回 null。
+__resetWeatherCache();
+const ipBad = async () => new Response(JSON.stringify({ latitude: 999, longitude: 1 }), { status: 200 });
+r = await call("/api/weather/locate", ipBad);
+assert.equal(r.body, "null");
+
 __setWeatherFetcher(null);
 console.log("weather-unit: 全部通过");

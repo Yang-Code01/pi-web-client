@@ -130,7 +130,10 @@ class Panel {
     this.bar.render();
     this.renderStage(true);
     const mine = this.bar.mine;
+    // 两条定位并行：浏览器定位最多等 3 秒，IP 反查通常比它先回来。
+    const ip = weatherApi.ipLocate();
     const pos = await locate();
+    let located = Boolean(pos);
     if (pos && mine) {
       mine.lat = pos.lat;
       mine.lon = pos.lon;
@@ -141,10 +144,22 @@ class Panel {
         /* 反查失败就留着坐标与默认名 */
       }
     } else if (!pos) {
-      this.bar.geoNote = true;
+      // Chromium 的定位走 Google 的网络定位服务，有些网络里根本连不上（用户允许了权限也只会
+      // 一直等到 timeout）。这时按出口 IP 粗定到城市，总比一道「无法定位」的提示有用。
+      const fix = await Promise.race([ip, new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+      if (fix) {
+        located = true;
+        if (mine) {
+          mine.lat = fix.lat;
+          mine.lon = fix.lon;
+          this.bar.renameMine(fix.city, fix.region);
+        }
+      } else {
+        this.bar.geoNote = true;
+      }
     }
     this.bar.render();
-    if (!pos) this.bar.focusSearch();
+    if (!located) this.bar.focusSearch();
     await this.refresh(true);
     this.timer = window.setInterval(() => void this.refresh(true), TTL);
   }

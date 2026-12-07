@@ -117,6 +117,8 @@ export async function handleWeather(req: http.IncomingMessage, res: http.ServerR
         return await geocode(res, url);
       case "reverse":
         return await reverse(res, url);
+      case "locate":
+        return await ipLocate(res);
       default:
         return fail(res, 404, "not_found", "没有这个天气接口");
     }
@@ -228,6 +230,38 @@ async function reverse(res: http.ServerResponse, url: URL): Promise<boolean> {
   } catch {
     // 反查失败不是错误：前端会退回「我的位置 + 坐标」。
     return ok(res, JSON.stringify({ city: "", region: "", locality: "" }));
+  }
+}
+
+/**
+ * 按出口 IP 粗定位（城市级），浏览器拿不到定位时的兜底。
+ *
+ * 为什么不换别的定位通道：Chromium 的定位走 Google 的网络定位服务，这台网络里连不上
+ * （`https://www.googleapis.com/geolocation/v1/geolocate` 返回 000），用户允许了权限也只会
+ * 等到 timeout。BigDataCloud 这个端点不带坐标就是 IP 反查，跟反查同一个白名单域名，
+ * 精度到城市，对天气够用。拿不到就回 `null`，前端退回「选一座城市」。
+ */
+async function ipLocate(res: http.ServerResponse): Promise<boolean> {
+  try {
+    const body = await cachedJson("locate:ip", TTL_HOUR, () =>
+      fetchText(upstream("https://api.bigdatacloud.net/data/reverse-geocode-client", { localityLanguage: "zh" })),
+    );
+    const data = JSON.parse(body) as Record<string, unknown>;
+    const lat = Number(data.latitude);
+    const lon = Number(data.longitude);
+    if (!validCoord(lat, lon)) return ok(res, "null");
+    return ok(
+      res,
+      JSON.stringify({
+        lat,
+        lon,
+        city: text(data.city) || text(data.principalSubdivision),
+        region: text(data.principalSubdivision),
+      }),
+    );
+  } catch {
+    // 兜底也不是错误：前端照常退到「选一座城市」。
+    return ok(res, "null");
   }
 }
 

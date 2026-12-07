@@ -119,6 +119,14 @@ export interface ReverseName {
   locality: string;
 }
 
+/** `/api/weather/locate` 的回报：桥按出口 IP 粗定的位置（城市级）。 */
+export interface IpFix {
+  lat: number;
+  lon: number;
+  city: string;
+  region: string;
+}
+
 /** 侧栏里的一格：面板自己的模型，不是接口形状。 */
 export interface City {
   id: string;
