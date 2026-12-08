@@ -2,7 +2,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { fileNameOf, joinPath } from "./paths.ts";
-import { FileSelection, actionLabels, mountSelBar, selItem } from "./filesel.ts";
+import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
 import "./fileconsole.css";
@@ -311,36 +311,28 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
   renderNav();
 
   // 每行右侧两颗：有勾选时第一颗改成「勾选」，否则图片 = 附加、其他 = 引用；第二颗永远是「打开」。
-  // 说法由 `actionLabels` 登记，勾选变化时由 dirpicker 的 syncSelRows 换字（不重画行）。
+  // 骨架与文案登记都在 filesel（`quoteButton` / `openButton`）—— 浏览页那颗同源，改文案不会漏一边。
   const sheetActions = (abs: string, name: string, chosen?: FileSelection): HTMLElement[] => {
     const attach = ATTACHABLE_IMAGE.test(name);
-    const quote = el("button", "fc-act quote", attach ? tr("附加") : tr("引用"));
-    quote.type = "button";
-    actionLabels(quote, {
+    const item = selItem(abs, name);
+    const quote = quoteButton({
       plain: attach ? tr("附加") : tr("引用"),
       plainTitle: attach ? tr("把这张图片附加到待发消息") : tr("把 {p1} 的路径引用到输入框", { p1: name }),
-      pick: tr("勾选"),
-      pickTitle: tr("勾选这一行"),
-      unpick: tr("取消勾选"),
-      unpickTitle: tr("取消勾选这一行"),
+      picking: () => (chosen?.size ?? 0) > 0,
+      onPick: () => chosen?.toggle(item),
+      onPlain: () => {
+        opts.onClose?.();
+        if (attach) opts.onAttach?.(abs, name);
+        else opts.onQuote?.(abs, name);
+      },
     });
-    quote.onclick = () => {
-      if (chosen && chosen.size > 0) {
-        chosen.toggle(selItem(abs, name));
-        return;
-      }
-      opts.onClose?.();
-      if (attach) opts.onAttach?.(abs, name);
-      else opts.onQuote?.(abs, name);
-    };
-    const open = el("button", "fc-act", tr("打开"));
-    open.type = "button";
-    open.title = tr("在预览里打开 {p1}", { p1: name });
-    open.onclick = () => {
-      // 不关附件列表：预览压在列表之上，点「←」或 Esc 回到原目录（「从哪来，回哪去」）。
-      opts.onOpen?.(abs, name);
-    };
-    return [quote, open];
+    return [
+      quote,
+      openButton(name, () => {
+        // 不关附件列表：预览压在列表之上，点「←」或 Esc 回到原目录（「从哪来，回哪去」）。
+        opts.onOpen?.(abs, name);
+      }),
+    ];
   };
 
   const sheetPick = (abs: string, name: string): void => {

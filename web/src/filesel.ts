@@ -1,5 +1,5 @@
 /**
- * 附件弹层 / 文件管理器浏览页的「多选引用」（D 待编号）。
+ * 附件弹层 / 文件管理器浏览页的「多选引用」（D552）。
  *
  * 勾选状态按**绝对路径**记：跨目录、跨筛选、跨分页都保留，确认或关掉面板才清空。
  * 目录行不能勾；表头全选只作用于当前这一页（分页之后也只到已加载那几屏）。
@@ -42,6 +42,18 @@ export class FileSelection {
 
   delete(abs: string): void {
     if (this.items.delete(abs)) this.emit();
+  }
+
+  /** 一次勾 / 取消一批：只 emit 一次 —— 订阅方是整表同步，逐条 add 会把全选变成 N 次全量刷。 */
+  setMany(items: SelItem[], on: boolean): void {
+    let changed = false;
+    for (const item of items) {
+      if (on && !this.items.has(item.abs)) {
+        this.items.set(item.abs, item);
+        changed = true;
+      } else if (!on && this.items.delete(item.abs)) changed = true;
+    }
+    if (changed) this.emit();
   }
 
   toggle(item: SelItem): void {
@@ -114,10 +126,7 @@ export function mountSelHead(
   cb.onchange = () => {
     const items = page();
     const all = items.length > 0 && items.every((i) => sel.has(i.abs));
-    for (const item of items) {
-      if (all) sel.delete(item.abs);
-      else sel.add(item);
-    }
+    sel.setMany(items, !all);
   };
   sel.onChange(sync);
   th.append(cb);
@@ -165,19 +174,21 @@ export function mountSelBar(o: SelBarOpts): HTMLElement {
   go.type = "button";
   bar.append(count, clear, go);
 
+  /** 确认按钮上的说法：弹层里图片走「附加」，两类都有时分开写（浏览页全走引用）。 */
+  const goLabel = (): string => {
+    const n = sel.size;
+    const imgs = sel.images().length;
+    const files = n - imgs;
+    if (!o.mixImages || imgs === 0) return tr("引用 {p1} 项", { p1: String(n) });
+    if (files === 0) return tr("附加 {p1} 项", { p1: String(imgs) });
+    return tr("引用 {p1} + 附加 {p2}", { p1: String(files), p2: String(imgs) });
+  };
   const update = (): void => {
     const n = sel.size;
     bar.hidden = n === 0;
     if (n === 0) return;
     count.textContent = tr("已选 {p1} 项", { p1: String(n) });
-    const imgs = sel.images().length;
-    const files = n - imgs;
-    go.textContent =
-      o.mixImages && imgs > 0 && files > 0
-        ? tr("引用 {p1} + 附加 {p2}", { p1: String(files), p2: String(imgs) })
-        : o.mixImages && imgs > 0
-          ? tr("附加 {p1} 项", { p1: String(imgs) })
-          : tr("引用 {p1} 项", { p1: String(n) });
+    go.textContent = goLabel();
   };
   clear.onclick = () => {
     o.onClear?.();
@@ -233,11 +244,58 @@ export function actionLabels(btn: HTMLElement, labels: ActionLabels): void {
   paintActionMode(btn, "plain");
 }
 
-export function paintActionMode(btn: HTMLElement, mode: "plain" | "pick" | "unpick"): void {
+export type ActionMode = "plain" | "pick" | "unpick";
+
+/** 模式 → 文案键：查表比三层三元少一次配错的机会。 */
+const MODE_KEYS: Record<
+  ActionMode,
+  { text: "plain" | "pick" | "unpick"; title: "plainTitle" | "pickTitle" | "unpickTitle" }
+> = {
+  plain: { text: "plain", title: "plainTitle" },
+  pick: { text: "pick", title: "pickTitle" },
+  unpick: { text: "unpick", title: "unpickTitle" },
+};
+
+export function paintActionMode(btn: HTMLElement, mode: ActionMode): void {
   const l = ACTION_LABELS.get(btn);
   if (!l) return;
-  btn.textContent = mode === "plain" ? l.plain : mode === "pick" ? l.pick : l.unpick;
-  btn.title = mode === "plain" ? l.plainTitle : mode === "pick" ? l.pickTitle : l.unpickTitle;
+  const keys = MODE_KEYS[mode];
+  btn.textContent = l[keys.text];
+  btn.title = l[keys.title];
+}
+
+/** 行内第一颗按钮（引用 / 附加）：两种壳只在「平常做什么」与文案上不同，骨架与多选换字共用这一份。 */
+export function quoteButton(o: {
+  plain: string;
+  plainTitle: string;
+  /** 当前是否处在多选模式（有勾选）。 */
+  picking: () => boolean;
+  /** 多选模式下的点击：勾 / 取消这一行。 */
+  onPick: () => void;
+  /** 没有勾选时的原语义（引用路径 / 附加图片）。 */
+  onPlain: () => void;
+}): HTMLButtonElement {
+  const btn = el("button", "fc-act quote", o.plain);
+  btn.type = "button";
+  actionLabels(btn, {
+    plain: o.plain,
+    plainTitle: o.plainTitle,
+    pick: tr("勾选"),
+    pickTitle: tr("勾选这一行"),
+    unpick: tr("取消勾选"),
+    unpickTitle: tr("取消勾选这一行"),
+  });
+  btn.onclick = () => (o.picking() ? o.onPick() : o.onPlain());
+  return btn;
+}
+
+/** 行内第二颗按钮「打开」：两种壳的文案与回调完全一样。 */
+export function openButton(name: string, onClick: () => void): HTMLButtonElement {
+  const open = el("button", "fc-act", tr("打开"));
+  open.type = "button";
+  open.title = tr("在预览里打开 {p1}", { p1: name });
+  open.onclick = () => onClick();
+  return open;
 }
 
 /** 浏览页行内两颗按钮：有勾选时第一颗是「勾选」，否则图片/文件沿用「引用」。 */
@@ -248,28 +306,15 @@ export function browserFileActions(o: {
   quote: (abs: string) => void;
   open: (abs: string) => void;
 }): HTMLElement[] {
-  const quote = el("button", "fc-act quote", tr("引用"));
-  quote.type = "button";
-  actionLabels(quote, {
+  const item = selItem(o.abs, o.name);
+  const quote = quoteButton({
     plain: tr("引用"),
     plainTitle: tr("把 {p1} 的路径引用到输入框", { p1: o.name }),
-    pick: tr("勾选"),
-    pickTitle: tr("勾选这一行"),
-    unpick: tr("取消勾选"),
-    unpickTitle: tr("取消勾选这一行"),
+    picking: () => (o.sel?.size ?? 0) > 0,
+    onPick: () => o.sel?.toggle(item),
+    onPlain: () => o.quote(o.abs),
   });
-  quote.onclick = () => {
-    if (o.sel && o.sel.size > 0) {
-      o.sel.toggle(selItem(o.abs, o.name));
-      return;
-    }
-    o.quote(o.abs);
-  };
-  const open = el("button", "fc-act", tr("打开"));
-  open.type = "button";
-  open.title = tr("在预览里打开 {p1}", { p1: o.name });
-  open.onclick = () => o.open(o.abs);
-  return [quote, open];
+  return [quote, openButton(o.name, () => o.open(o.abs))];
 }
 
 export interface MenuItem {
@@ -310,7 +355,11 @@ export function syncSelRows(
     r.cb.checked = on;
     r.row.classList.toggle("on", on);
     const first = r.actions?.[0];
-    if (first) paintActionMode(first, !picking ? "plain" : on ? "unpick" : "pick");
+    if (first) {
+      let mode: ActionMode = "plain";
+      if (picking) mode = on ? "unpick" : "pick";
+      paintActionMode(first, mode);
+    }
   }
   after?.();
 }

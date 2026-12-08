@@ -349,11 +349,6 @@
   display: none;
 }
 
-.sel-bar__count b {
-  color: var(--fg);
-  font-weight: 600;
-}
-
 .sel-bar__clear {
   height: 22px;
   padding: 0 6px;

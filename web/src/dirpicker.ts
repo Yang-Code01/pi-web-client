@@ -348,7 +348,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   let statToken = 0;
   const fileRows = new Map<string, { size: HTMLElement; time: HTMLElement }>();
   const selRows = new Map<string, { row: HTMLElement; cb: HTMLInputElement; actions: HTMLElement[] }>();
-  /** Shift+点从哪一个勾选行开始算（-1 = 还没点过）；换目录就断掉这段锚。 */
+  /** Shift+点从哪一个勾选行开始算（-1 = 还没点过）；列表重画（换目录 / 改筛选词 / 重排）就断掉这段锚。 */
   const selAnchor = { i: -1 };
   /** Drive letters have no drive to letter, so join with the separator the path already uses. */
   const join = (name: string): string => joinPath(current, name);
@@ -658,6 +658,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   };
 
   const paint = (): void => {
+    selAnchor.i = -1; // 重画后顺序 / 长度都可能变，旧下标会连到错位区间
     clearRows();
     if (parent !== null) upRow();
     if (errorText) {
@@ -815,7 +816,6 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     // 换目录 = 换一个筛选上下文：上一个目录的筛选词留着会让新目录看着空空的。
     if (target !== current) {
       query = "";
-      selAnchor.i = -1;
       if (showFilter) filter.value = "";
     }
     await fetchInto(target);

@@ -140,11 +140,45 @@ try {
   page.on("pageerror", (e) => console.log("page error:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
   // 文件管理器默认不占顶栏（D332，chrome.ts 的 DEFAULT_HIDDEN）：先在测试账号里显式打开。
+  // 握手失败（cookie 失效 / /ws 改名）与「桥没回广播」都要当场报错：两者都只挂 open 时
+  // page.evaluate 会永不返回，整个探针静默挂住；等广播也比固定睡一会儿稳。
   await page.evaluate(async () => {
     const ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws`);
-    await new Promise((r) => ws.addEventListener("open", r, { once: true }));
-    ws.send(JSON.stringify({ type: "ui.set", chrome: { files: true } }));
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("ui.set: WebSocket 3s 内没连上")), 3000);
+      ws.addEventListener(
+        "open",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+      ws.addEventListener(
+        "error",
+        () => {
+          clearTimeout(timer);
+          reject(new Error("ui.set: WebSocket 握手失败"));
+        },
+        { once: true },
+      );
+    });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("ui.set: 3s 内没等到桥的 ui 广播")), 3000);
+      ws.addEventListener("message", (ev) => {
+        let msg;
+        try {
+          msg = JSON.parse(String(ev.data));
+        } catch {
+          return;
+        }
+        if (msg.type !== "ui") return;
+        clearTimeout(timer);
+        if (msg.ui?.chrome?.files === true) resolve();
+        else reject(new Error(`ui.set: 桥回广播里 chrome.files=${String(msg.ui?.chrome?.files)}`));
+      });
+      ws.send(JSON.stringify({ type: "ui.set", chrome: { files: true } }));
+    });
     ws.close();
   });
   await page.reload({ waitUntil: "networkidle" });
