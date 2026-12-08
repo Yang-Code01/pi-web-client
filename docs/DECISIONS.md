@@ -10981,7 +10981,19 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **决定**：
 
 - 音效不逐帧、也不猜碰撞：`BilliardsSound` 订阅 `state`，新 `shot` 且 `phase === "rolling"` 响出杆；首次看到 `snapshot.result` 按 `potted.length` 响落袋（最多 4 声）或犯规；`state.result` 首次出现响胜/负。全部走 `game-sfx` 的 `peer.gameSfx` 开关（默认关，D514），面板顶栏按钮只切这个开关，不另存一份。不做碰球/碰库的逐次声——`gameFrame` 只带位置、没有碰撞事件，靠位移猜出来的声音是假细节。
-- 矮面板：`.bl-panel` 里的 `hidden` 必须压过作者写的 `display:flex`（`.bl-panel > [hidden] { display:none }`），否则大厅与球桌同时显示、球桌被挤出窗口。高度 ≤320px 进紧凑档（收 padding/gap、工具栏与控件单行、隐藏座位行与力度提示、旋转盘 72→40px），≤170px 再收掉标题；旋转盘按 `clientWidth` 重画，不拉伸 72px 像素图。
+- 矮面板：`.bl-panel` 里的 `hidden` 必须压过作者写的 `display:flex`（`.bl-panel > [hidden] { display:none }`），否则大厅与球桌同时显示、球桌被挤出窗口。高度 ≤320px 进紧凑档（收 padding/gap、工具栏与控件单行、隐藏座位行与力度提示、旋转盘 60→40px），≤170px 再收掉标题；旋转盘按 `clientWidth` 重画，不拉伸 60px 像素图。
 - 验收：`probes/billiards.mjs` 是唯一入口——先跑 practice / match / ai（任一非零退出即失败），再跑三主题 × 100% / 150% × 480×300 与 mac-midnight × 150% × 320×240；截图落 `.scratch/billiards/acceptance/<engine>/`（已忽略）；`PI_BILLIARDS_ENGINE=firefox` 跑第二引擎，`PI_BILLIARDS_SKIP_CHILDREN=1` 只跑精简场景。
 
 **为什么**：音效只能认快照事件，才能和规则/状态同一口径；逐次碰撞声在现有帧里无法真实还原。窄版问题的根因是隐藏元素/`display:flex` 压过 `hidden`，不是尺寸不够；按面板内容宽高收档比另做一套移动端布局稳。验收要一条命令能复现，否则「全绿」只能靠人记。
+
+## D551 中八的辅助/力度/键盘：本地视角，瞄准角回写服务端（#947 review）
+
+**决定**：
+
+- 「辅助」只开关瞄准虚线与幽灵球，球杆和瞄准角仍在；默认开，状态只在本面板内存里，不写 localStorage、不广播给对手。
+- 力度条只读本机 `aim.power` 的拖拽值，纯视觉，不发额外请求；松手时仍按这个力度发 `shoot`。
+- 键盘 ←→ 每次微调 0.5°、空格出杆；球桌 `div` 加 `tabIndex=0`，鼠标点台面时聚焦，`:focus-visible` 用强调色描边。
+- 瞄准角每 120ms 节流回写 `{kind:"aim"}`；服务端 60 秒轻推按这个角。不回写的话，超时杆会沿开球角打，和玩家看到的方向不一致。
+
+**为什么**：辅助与力度是「看的人」的偏好，不是桌子的规则；把它写进对局状态会让两端的观感互相打架。瞄准角相反——它是规则输入（超时杆必须沿玩家当前瞄准），所以只回写角度，不回写力度/杆法。
+

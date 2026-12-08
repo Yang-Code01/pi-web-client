@@ -5872,7 +5872,10 @@ export const en: Dict = {
   重摆: "Re-rack",
   旋转: "Spin",
   抬杆: "Cue angle",
-  按住球桌往后拖再松手出杆: "Press the table, drag back, then release to shoot",
+  辅助: "Assist",
+  "按住球桌往后拖再松手出杆 · ←→ 微调 · 空格出杆":
+    "Hold the table, drag back, release to shoot · ←→ fine-tune · Space to shoot",
+  辅助瞄准线与幽灵球: "Aim line and ghost ball",
   "瞄准后按住台面往后拖，松手出杆": "Aim, press the table and drag back, then release to shoot",
   "状态落后了，已经跟上最新一杆": "Your view was behind; caught up to the latest shot",
   这一杆没打出去: "That shot didn't go through",

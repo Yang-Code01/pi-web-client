@@ -392,6 +392,15 @@ test("60 秒球钟：在线但一直不出杆，table 自己 12% 轻推", async 
   assert.equal(snap.snapshot.phase, "rolling");
 });
 
+test("客户端的 aim 会写进服务端快照（60 秒轻推按这个角度走）", async () => {
+  const { service } = makeHost();
+  const opened = service.open();
+  service.lanJoin({ tableId: opened.tableId, token: opened.token, nodeId: "node-b", nickname: "乙" });
+  const state = await service.state();
+  const next = await service.act({ kind: "aim", aim: { angle: 1.1 } }, state.rev);
+  assert.equal(next.snapshot.aim.angle, 1.1);
+});
+
 test("练习桌不托管；离线的那一座离开照样判房主胜，托管跟着清掉", async () => {
   const { service, clock } = makeHost();
   const solo = new BilliardsService({ nodeId: "node-solo", nickname: () => "甲", now: () => clock.now });

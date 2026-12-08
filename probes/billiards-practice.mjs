@@ -487,12 +487,19 @@ try {
   const stage = await page.locator(".bl-stage").boundingBox();
   const cx = stage.x + stage.width / 2;
   const cy = stage.y + stage.height / 2;
+  await page.mouse.click(cx, cy);
+  lastAct = null;
+  await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 50 && lastAct?.act?.kind !== "aim"; i += 1) await sleep(20);
+  check("键盘 ←→ 发出 aim", lastAct?.act?.kind === "aim", JSON.stringify(lastAct));
   await page.mouse.move(cx, cy);
   await page.mouse.down();
   await page.mouse.move(cx + 14, cy, { steps: 3 });
+  const fill = await page.locator(".bl-power-fill").evaluate((el) => el.style.width);
+  check("拖杆时力度条跟着变", fill !== "" && fill !== "0%", fill);
   await page.mouse.up();
 
-  for (let i = 0; i < 100 && !lastAct; i += 1) await sleep(20);
+  for (let i = 0; i < 100 && lastAct?.act?.kind !== "shoot"; i += 1) await sleep(20);
   check("拖杆松手后发出 shoot", lastAct?.act?.kind === "shoot", JSON.stringify(lastAct));
   const aim = lastAct?.act?.aim;
   check(

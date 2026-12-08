@@ -22,7 +22,7 @@ export function buildBilliardsResultCard(result: BilliardsResultPayload): HTMLEl
   if (result.reason !== "left" && result.reason !== "abandon") {
     meta.append(h("span", "bl-rcard-score", tr("比分 {p1} : {p2}", { p1: String(my), p2: String(their) })));
   }
-  meta.append(h("span", "bl-rcard-why", billiardsResultReason(result.reason, result.seat)));
+  meta.append(h("span", "", billiardsResultReason(result.reason, result.seat)));
   card.append(head, meta);
   return card;
 }

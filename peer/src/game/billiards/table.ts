@@ -296,7 +296,7 @@ export class BilliardsTable {
       spinY: clamp(Number.isFinite(next.spinY) ? next.spinY : this.aimState.spinY, -1, 1),
       elevation: clamp(Number.isFinite(next.elevation) ? next.elevation : this.aimState.elevation, 0, 60),
     };
-    this.rev++;
+    // 瞄准是「下一杆的参数」，不是球桌状态：不推进 rev，否则玩家拖杆时的 aim 会把紧接着的 shoot 顶成 409。
   }
 
   /** 按当前瞄准参数出杆；返回是否真的出杆了（滚球中 / 该指袋 / 该摆球 / 本局结束都 false）。 */

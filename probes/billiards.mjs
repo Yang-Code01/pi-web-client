@@ -389,6 +389,8 @@ try {
   await page.evaluate(() => (window.__tones = 0));
   const shot = await dragShoot();
   check("鼠标拖杆松手发出 shoot", shot?.act?.kind === "shoot", JSON.stringify(shot?.act?.kind));
+  const powerFill = await page.locator(".bl-power-fill").evaluate((el) => el.style.width);
+  check("力度条跟着拖杆填充", powerFill !== "" && powerFill !== "0%", powerFill);
   await sleep(250);
   const cueTones = await page.evaluate(() => window.__tones);
   check("出杆时声音响（声音开着）", cueTones > 0, `${cueTones} 个振荡器`);
@@ -414,6 +416,23 @@ try {
   await page.locator(".bl-sound").click();
   check("再点一下恢复声音", (await page.locator(".bl-sound").textContent()) === "🔊");
 
+  // ------------------------------------------------------------ 4b. 辅助开关
+
+  const assist = page.locator(".bl-assist");
+  check("工具栏有辅助开关", (await assist.count()) === 1);
+  check("辅助默认开着", (await assist.getAttribute("aria-pressed")) === "true");
+  // 先把鼠标移到台面上，确保瞄准线真的画出来了，否则两边都是「没有线」的空白画布。
+  const canvasBox = await page.locator(".bl-canvas").boundingBox();
+  if (canvasBox) await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + canvasBox.height * 0.5);
+  await page.waitForTimeout(80);
+  const canvasOn = await page.locator(".bl-stage").screenshot();
+  await assist.click();
+  check("点一下关辅助", (await assist.getAttribute("aria-pressed")) === "false");
+  await page.waitForTimeout(60);
+  const canvasOff = await page.locator(".bl-stage").screenshot();
+  check("关辅助后瞄准线消失（画布变了）", !canvasOn.equals(canvasOff));
+  await assist.click();
+
   // ------------------------------------------------------------ 5. 三主题 × 字号 150% × 窄面板
 
   await page.getByRole("button", { name: "重摆" }).click();
@@ -425,7 +444,7 @@ try {
   }
   samples.push(await layoutSample(page, "mac-midnight", 1.5, NARROW, "03-narrow-150"));
   for (const s of samples) {
-    check(`工具行 5 个按钮都在（${s.vw}px）`, s.toolButtons.length === 5, s.toolButtons.join("/"));
+    check(`工具行 6 个按钮都在（${s.vw}px）`, s.toolButtons.length === 6, s.toolButtons.join("/"));
   }
   const themedBackgrounds = [...new Set(samples.filter((s) => s.vw === VIEWPORT.width).map((s) => s.bg))];
   check("三套主题的背景 token 各不相同", themedBackgrounds.length === 3, themedBackgrounds.join(" | "));

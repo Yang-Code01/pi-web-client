@@ -369,6 +369,30 @@ export function planBilliardsPlacement(snap: BilliardsSnapshot, seat: BilliardsS
 }
 
 /**
+ * 连一条进球线都找不到时的兜底：朝最近的合法目标轻推一杆，别让 AI/托管空转到 60 秒球钟。
+ */
+function fallbackShot(table: BilliardsTable, snap: BilliardsSnapshot, seat: BilliardsSeat): boolean {
+  const cue = snap.balls.find((b) => b.number === 0);
+  const legal = targetsFor(snap, seat);
+  if (!cue || cue.potted || legal.length === 0) return false;
+  const nearest = legal.reduce((a, b) =>
+    Math.hypot(b.x - cue.x, b.y - cue.y) < Math.hypot(a.x - cue.x, a.y - cue.y) ? b : a,
+  );
+  if (snap.seats[seat].onEight) {
+    const pocket = nearestPocketTo(snap);
+    if (snap.calledPocket !== pocket) table.call(pocket);
+  }
+  table.aim({
+    angle: Math.atan2(nearest.y - cue.y, nearest.x - cue.x),
+    power: 0.3,
+    spinX: 0,
+    spinY: 0,
+    elevation: 0,
+  });
+  return table.shoot();
+}
+
+/**
  * 让这一座把当前这一杆打完：该摆球先摆球，该指袋先指袋，然后按计划出杆。
  * 返回是否真的动了桌子（false 时调用方只管下一拍再来，不会把桌子留在非法状态）。
  */
@@ -382,8 +406,7 @@ export function playBilliardsAiTurn(table: BilliardsTable, seat: BilliardsSeat):
   }
   if (snap.phase !== "aim" || snap.turn !== seat) return false;
   const plan = planBilliardsShot(snap, seat);
-  // 连一杆合法的球都找不到（直线和一库都被挡死）：这拍不动桌子，别送一个注定犯规的杆。
-  if (plan.target === null) return false;
+  if (plan.target === null) return fallbackShot(table, snap, seat);
   if (snap.seats[seat].onEight) {
     const pocket = plan.pocket ?? nearestPocketTo(snap);
     if (snap.calledPocket !== pocket) table.call(pocket);

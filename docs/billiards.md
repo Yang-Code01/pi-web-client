@@ -12,7 +12,7 @@
 
 `peer/src/game/billiards/ai.ts` 只做几何规划，确定性、单档：找合法目标 → 找袋口 → 幽灵球 → 白球→幽灵点 / 目标球→袋口两条路径 → 按距离与切角估力度。零塞、零杆角。
 
-看不到进球线就安全球：先找直线没被挡的最近合法目标；全被挡就打一库（镜像按**球心**碰库的位置算，薄切 1.7R 避免白球跟球进袋）；连一库都没有就 `target: null`，`playBilliardsAiTurn` 不出发。电脑和人类走同一套 `aim / call / shoot` 门；人机桌固定 1 号座「电脑」，不接邀请。
+看不到进球线就安全球：先找直线没被挡的最近合法目标；全被挡就打一库（镜像按**球心**碰库的位置算，薄切 1.7R 避免白球跟球进袋）；连一库都没有就 `target: null`，`playBilliardsAiTurn` 会朝最近合法目标轻推 0.3 力度，不空转到 60 秒球钟。电脑和人类走同一套 `aim / call / shoot` 门；人机桌固定 1 号座「电脑」，不接邀请。
 
 细节与代价见 `D547`。
 
@@ -43,7 +43,9 @@
 T8 收的是「能验收」：i18n 无缺键、三套主题与 150% 字号在 480×300 / 320×240 下不溢出、音效跟声音开关走、一个总探针把双视角 / 拖拽出杆 / 自由球 / 指袋 / 结算 / 断线托管串起来。取舍见 `D550`。
 
 - **音效**（`web/src/peer/billiards-sound.ts`）：订阅快照事件，不逐帧、也不逐次碰撞 —— 新 `rack:shot` 且 `phase === "rolling"` 响出杆；首次看到 `snapshot.result` 按 `potted.length` 响落袋（最多 4 声）或犯规；`state.result` 首次出现响胜 / 负。合成在 `web/src/peer/game-sfx.ts`（WebAudio、无音频资源）：`billiardsCue(power)` / `billiardsPocket(count)` / `billiardsFoul()`，沿用 `Sfx` 的 `peer.gameSfx` 开关（默认关，D514），面板顶栏 🔊 / 🔇 即时切换并记住。**不做碰球 / 碰库逐次声**：`gameFrame` 只带位置、没有碰撞事件，靠位移猜出来的声音是假细节。
-- **布局**：`.bl-panel` 里 `hidden` 必须压过作者的 `display:flex`（`.bl-panel > [hidden] { display: none }`），否则大厅与球桌同时显示、球桌被挤到窗口外。面板高度 ≤320px 进紧凑档（收 padding / gap、工具栏与控件单行、隐藏座位行与力度提示、旋转盘 72→40px）；≤170px 再收掉标题。**480×300 下台面仍有 ≥120px 高**（`probes/billiards-practice.mjs` 第 2 段守着）。旋转盘尺寸由 CSS 定、`paintSpin()` 按 `clientWidth` 重画，避免 72px 像素图被拉伸。
+- **布局**：`.bl-panel` 里 `hidden` 必须压过作者的 `display:flex`（`.bl-panel > [hidden] { display: none }`），否则大厅与球桌同时显示、球桌被挤到窗口外。面板高度 ≤320px 进紧凑档（收 padding / gap、工具栏与控件单行、隐藏座位行与力度提示、旋转盘 60→40px）；≤170px 再收掉标题。**480×300 下台面仍有 ≥120px 高**（`probes/billiards-practice.mjs` 第 2 段守着）。旋转盘尺寸由 CSS 定、`paintSpin()` 按 `clientWidth` 重画，避免 60px 像素图被拉伸。
 - **总探针** `node probes/billiards.mjs`：先跑三个既有探针（practice / match / ai，任一非零退出即失败），再用精简场景验开桌 → 拖拽出杆（`shoot` + 出杆声）→ 静音后仍能出杆且不响 → 三主题 × 100% / 150% × 480×300、mac-midnight × 150% × 320×240 的溢出与截图。`PI_BILLIARDS_ENGINE=firefox` 换引擎（子探针仍用默认 chromium；配 `PI_BILLIARDS_SKIP_CHILDREN=1` 只跑精简场景）。
 - **截图**（`.scratch/` 已忽略）：`.scratch/billiards/acceptance/<engine>/01-<theme>-100-480.png`、`02-150-<theme>-150-480.png`、`03-narrow-150-mac-midnight-150-320.png`；子探针自己的图在 `.scratch/billiards-{practice,match,ai}/`。
+- **辅助与输入**：顶栏「辅助」开关瞄准虚线与幽灵球（默认开，只影响本机视角）；拖杆时力度条按 `aim.power` 填充；球桌聚焦后 ←→ 微调 0.5°、空格出杆，瞄准角每 120ms 回写服务端，60 秒球钟按它轻推。细节见 `D551`。
+
 - **两浏览器**：chromium 跑完四个探针全绿；firefox 跑精简场景（`PI_BILLIARDS_SKIP_CHILDREN=1 PI_BILLIARDS_ENGINE=firefox`）全绿，三主题 / 150% / 窄版底栏都在窗口内，没有引擎专属 CSS 问题。

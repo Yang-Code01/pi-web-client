@@ -1,6 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { billiardsCueSpotAllowed } from "../../../peer/src/game/billiards/table.ts";
 import { BilliardsCanvas, type BilliardsView } from "./billiards-canvas.ts";
+import { paintBilliardsSpin } from "./billiards-spin.ts";
 import { buildBilliardsInviteCard } from "./billiards-invite-card.ts";
 import { BilliardsLive } from "./billiards-live.ts";
 import { BilliardsSound } from "./billiards-sound.ts";
@@ -22,7 +23,7 @@ import type { GameInvite } from "./game-panel.ts";
  *
  * 只跟本机桥的 `/api/peer/billiards/*` 说话；物理与规则在 `peer/src/game/billiards/`，
  * 页面这边只保留瞄准、拖杆力度、自由球摆位、8 号指袋，以及把服务端的判定码翻成中文。
- * 对局里双方 500ms 拉一次快照（球会跳帧，60Hz 留给 #943）；球钟按快照给的秒数倒数，
+ * 对局里双方 300ms 拉一次快照（球会跳帧，60Hz 留给 #943）；球钟按快照给的秒数倒数，
  * 自己和对方的杆都从快照回来。
  */
 
@@ -40,7 +41,7 @@ interface ApiReply {
 }
 
 const SEATS = [0, 1] as const;
-/** 每次拉快照的间隔：两个人各 500ms 轮询，先保证「看到的是同一张桌」再看流畅度（#943）。 */
+/** 每次拉快照的间隔：两个人各 300ms 轮询，先保证「看到的是同一张桌」再看流畅度（#943）。 */
 const POLL_MS = 300;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -125,6 +126,7 @@ export class BilliardsPanel {
   private readonly overScore = h("div", "bl-over-score");
   private readonly nextBtn = h("button", "btn pri", tr("再来一局"));
   private readonly viewBtn = h("button", "btn bl-view", tr("俯视"));
+  private readonly assistBtn = h("button", "btn bl-assist", tr("辅助"));
   private readonly inviteBtn = h("button", "btn", tr("邀请好友"));
   private readonly soundBtn = h("button", "btn bl-sound");
   private readonly resetBtn = h("button", "btn", tr("重摆"));
@@ -135,6 +137,9 @@ export class BilliardsPanel {
   private readonly scores = new BilliardsScores();
   private readonly sound = new BilliardsSound();
   private readonly elevation = h("input", "bl-range");
+  private powerFill: HTMLElement | null = null;
+  private assistOn = true;
+  private aimTimer: number | null = null;
   private owner: BilliardsPanelHost;
   private state: BilliardsState | null = null;
   private snap: BilliardsSnapshot | null = null;
@@ -212,11 +217,23 @@ export class BilliardsPanel {
     this.soundBtn.type = "button";
     this.soundBtn.addEventListener("click", () => this.toggleSound());
     this.paintSound();
+    this.assistBtn.type = "button";
+    this.assistBtn.addEventListener("click", () => this.toggleAssist());
+    this.paintAssist();
     this.resetBtn.type = "button";
     this.resetBtn.addEventListener("click", () => void this.reset());
     this.leaveBtn.type = "button";
     this.leaveBtn.addEventListener("click", () => void this.leave());
-    tools.append(this.seatsEl, this.clockEl, this.soundBtn, this.inviteBtn, this.viewBtn, this.resetBtn, this.leaveBtn);
+    tools.append(
+      this.seatsEl,
+      this.clockEl,
+      this.soundBtn,
+      this.assistBtn,
+      this.inviteBtn,
+      this.viewBtn,
+      this.resetBtn,
+      this.leaveBtn,
+    );
     top.append(title, tools);
 
     for (const seat of SEATS) {
@@ -227,7 +244,9 @@ export class BilliardsPanel {
     this.seatsRow.append(...this.seatEls);
 
     this.stage = h("div", "bl-stage");
+    this.stage.tabIndex = 0;
     this.stage.append(this.canvas.canvas);
+    this.stage.addEventListener("keydown", (e) => this.keyDown(e));
     this.stage.addEventListener("pointermove", (e) => this.pointerMove(e));
     this.stage.addEventListener("pointerdown", (e) => this.pointerDown(e));
     this.stage.addEventListener("pointerup", (e) => this.pointerUp(e));
@@ -257,10 +276,13 @@ export class BilliardsPanel {
       this.paintAim();
     });
     elevBox.append(h("span", "bl-label", tr("抬杆")), this.elevation);
-    const power = h("div", "bl-power", tr("按住球桌往后拖再松手出杆"));
+    this.powerFill = h("span", "bl-power-fill");
+    const power = h("div", "bl-power");
+    power.append(this.powerFill, h("span", "bl-power-label", tr("按住球桌往后拖再松手出杆 · ←→ 微调 · 空格出杆")));
     controls.append(spinBox, elevBox, power);
 
     this.board.append(top, this.seatsRow, this.stage, controls, this.resultEl);
+    this.paintPower();
   }
 
   private observeStage(): void {
@@ -287,6 +309,48 @@ export class BilliardsPanel {
     this.soundBtn.textContent = this.sound.enabled ? "🔊" : "🔇";
     this.soundBtn.classList.toggle("off", !this.sound.enabled);
     this.soundBtn.title = tr("音效");
+  }
+
+  private toggleAssist(): void {
+    this.assistOn = !this.assistOn;
+    this.paintAssist();
+  }
+
+  private paintAssist(): void {
+    this.assistBtn.classList.toggle("off", !this.assistOn);
+    this.assistBtn.setAttribute("aria-pressed", String(this.assistOn));
+    this.assistBtn.title = tr("辅助瞄准线与幽灵球");
+    this.canvas.setAssist(this.assistOn);
+  }
+
+  private keyDown(event: KeyboardEvent): void {
+    const snap = this.snap;
+    if (snap?.phase !== "aim" || !this.myTurn()) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      this.aim.angle += event.key === "ArrowLeft" ? -Math.PI / 360 : Math.PI / 360;
+      this.paintAim();
+      this.queueAim();
+      return;
+    }
+    if (event.key === " " || event.code === "Space") {
+      event.preventDefault();
+      void this.shoot();
+    }
+  }
+
+  private queueAim(): void {
+    if (this.aimTimer !== null) return;
+    this.aimTimer = window.setTimeout(() => {
+      this.aimTimer = null;
+      const state = this.state;
+      if (!state || !this.myTurn() || this.snap?.phase !== "aim") return;
+      void this.sendAim(state.rev);
+    }, 120);
+  }
+
+  private async sendAim(rev: number): Promise<void> {
+    await this.api("POST", "/act", { act: { kind: "aim", aim: { angle: this.aim.angle } }, rev });
   }
 
   private toggleView(): void {
@@ -372,11 +436,13 @@ export class BilliardsPanel {
     const world = this.canvas.screenToTable(sx, sy);
     this.aim.angle = Math.atan2(world.y - cue.y, world.x - cue.x);
     this.paintAim();
+    this.queueAim();
   }
 
   private pointerDown(event: PointerEvent): void {
     const snap = this.snap;
     if (!snap || !this.myTurn()) return;
+    this.stage.focus({ preventScroll: true });
     const rect = this.canvas.canvas.getBoundingClientRect();
     const sx = event.clientX - rect.left;
     const sy = event.clientY - rect.top;
@@ -449,6 +515,11 @@ export class BilliardsPanel {
     if (this.snap.blocked) {
       this.owner.toast(BLOCK_TEXT[this.snap.blocked]());
       return;
+    }
+    // 拖杆过程中排队的 aim 会被这一杆顶掉：shoot 自己带 aim，别再发一条旧 rev 的 aim 吃 409。
+    if (this.aimTimer !== null) {
+      window.clearTimeout(this.aimTimer);
+      this.aimTimer = null;
     }
     this.busy = true;
     const reply = await this.api("POST", "/act", {
@@ -781,6 +852,11 @@ export class BilliardsPanel {
 
   private paintAim(): void {
     this.canvas.setSnapshot(this.snap, this.snap?.phase === "aim" ? this.aim : null);
+    this.paintPower();
+  }
+
+  private paintPower(): void {
+    if (this.powerFill) this.powerFill.style.width = `${Math.round(this.aim.power * 100)}%`;
   }
 
   private paintClock(): void {
@@ -796,35 +872,7 @@ export class BilliardsPanel {
   }
 
   private paintSpin(): void {
-    const ctx = this.spin.getContext("2d");
-    if (!ctx) return;
-    // 矮面板里圆盘由 CSS 缩小（40px），这里按实际盒子重画，别让 72px 的像素图被浏览器拉伸。
-    const size = Math.max(32, Math.round(this.spin.clientWidth) || 72);
-    const dpr = window.devicePixelRatio || 1;
-    this.spin.width = Math.round(size * dpr);
-    this.spin.height = Math.round(size * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, size, size);
-    ctx.beginPath();
-    ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(246,243,234,.92)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(20,24,28,.35)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(size / 2, 7);
-    ctx.lineTo(size / 2, size - 7);
-    ctx.moveTo(7, size / 2);
-    ctx.lineTo(size - 7, size / 2);
-    ctx.strokeStyle = "rgba(20,24,28,.15)";
-    ctx.stroke();
-    const x = size / 2 + this.aim.spinX * (size / 2 - 10);
-    const y = size / 2 - this.aim.spinY * (size / 2 - 10);
-    ctx.beginPath();
-    ctx.arc(x, y, 5, 0, Math.PI * 2);
-    ctx.fillStyle = "#c8453c";
-    ctx.fill();
+    paintBilliardsSpin(this.spin, this.aim);
   }
 
   private async api(method: "GET" | "POST", path: string, body?: unknown): Promise<ApiReply> {

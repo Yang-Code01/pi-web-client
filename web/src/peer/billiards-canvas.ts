@@ -35,6 +35,14 @@ const BALL_COLORS: Record<number, string> = {
   15: "#7c2530",
 };
 
+/** 旋转盘配色跟球台同一套：色值只住在 canvas（D546），面板只拿变量。 */
+export const SPIN_DIAL = {
+  face: "rgba(246,243,234,.92)",
+  ring: "rgba(20,24,28,.35)",
+  cross: "rgba(20,24,28,.15)",
+  dot: BALL_COLORS[3],
+} as const;
+
 interface Cam {
   px: number;
   py: number;
@@ -97,6 +105,8 @@ export class BilliardsCanvas {
   /** 滚球时那块实时覆盖：非 null 就画它（帧插值），否则画快照里的球位。 */
   private live: BilliardsBallView[] | null = null;
   private aim: BilliardsAim | null = null;
+  /** 辅助瞄准线/幽灵球；关掉只留球杆，便于练手感。 */
+  private assist = true;
   private ghost: { x: number; y: number; valid: boolean } | null = null;
   private called: number | null = null;
   private callable = false;
@@ -131,6 +141,11 @@ export class BilliardsCanvas {
     this.view = view;
     this.cam = makeCam(view);
     this.buildFit(this.cssW, this.cssH);
+    this.render();
+  }
+
+  setAssist(on: boolean): void {
+    this.assist = on;
     this.render();
   }
 
@@ -413,6 +428,7 @@ export class BilliardsCanvas {
     if (!snap || !aim || snap.phase !== "aim") return;
     const cue = snap.balls.find((b) => b.number === 0);
     if (!cue || cue.potted) return;
+    if (!this.assist) return;
     const dir = { x: Math.cos(aim.angle), y: Math.sin(aim.angle) };
     const hit = this.firstHit(snap, cue.x, cue.y, dir);
     const start = this.P(

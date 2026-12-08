@@ -221,6 +221,14 @@ export class BilliardsMatch {
     const seat = this.seatOf(nodeId);
     if (!seat) throw new BilliardsError("这张桌不认这个座位", 403);
     const view = this.viewFor(nodeId);
+    // 瞄准只是「下一杆的参数」，不是球桌状态：旧 rev / 滚球中的 aim 直接忽略，别让拖杆/键盘的排队
+    // 请求把紧接着的 shoot 顶成 409。
+    if (action.kind === "aim") {
+      if (!this.result && view.snapshot.phase === "aim" && seat.seat === view.snapshot.turn) {
+        this.table.aim(action.aim ?? {});
+      }
+      return this.viewFor(nodeId);
+    }
     if (this.result) throw new BilliardsError("这一局已经结束了", 409, view);
     if (view.snapshot.phase === "rolling") throw new BilliardsError("球还在滚，等停稳", 409, view);
     // 旧截图上点的按钮：409 带上最新一杆，页面直接跟上，不按旧状态再打一杆。
