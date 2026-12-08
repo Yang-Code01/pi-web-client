@@ -4465,6 +4465,11 @@ body.pin-dragging {
 }
 
 /* 缺技能（#964）：一条横幅 + 可展开三组清单。暖色是「要你动一下」，绿条是「装好了、差重载」。 */
+/* 两类同时存在时上下叠放（绿色那条不能展开，不能把「还没装」那条替掉）。 */
+.wf-miss-stack {
+  display: grid;
+  gap: 8px;
+}
 .wf-missing {
   overflow: hidden;
   border: 0.5px solid color-mix(in srgb, var(--warn) 26%, var(--line));

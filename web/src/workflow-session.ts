@@ -35,8 +35,6 @@ export interface WorkflowSessionHost {
   items(): readonly WorkflowItemLike[];
   hasOlderHistory(): boolean;
   panelTabs(): PanelTabState;
-  /** pi 现在认的技能名。 */
-  skills(): readonly { name: string }[];
   workflowFor(id: string): SourcedWorkflow;
   send(msg: unknown): void;
   /** 状态存过盘之后通知桥（App 负责 diff 与发送）。 */
@@ -49,6 +47,9 @@ export interface WorkflowSessionHost {
 
 export class WorkflowSession {
   private readonly host: WorkflowSessionHost;
+  /** pi 报的技能清单（`skills` 帧）：按会话记，换会话就作废。 */
+  private live: { sessionId: string; names: Set<string> } | null = null;
+  private liveAsked = "";
   /** 盘上装了哪些技能；null = 这个会话还没要回来。 */
   private disk: { key: string; names: Set<string> } | null = null;
   private diskAsked = "";
@@ -133,16 +134,21 @@ export class WorkflowSession {
     };
   }
 
-  // ---------------------------------------------------------------- 盘上装了哪些技能（#964）
+  // ---------------------------------------------------------------- pi 现在认哪些技能（#964）
 
-  /** pi 现在认的技能名（`/skill:` 能用的）。 */
+  /**
+   * pi 现在认的技能名（`/skill:` 能用的）。只认**这个会话**的 `skills` 帧：App 里那份 `this.skills`
+   * 换会话不清空，拿来当「当前会话认得的」会把别的会话的清单当成权威。还没收到就发一帧去要。
+   */
   liveSkills(): ReadonlySet<string> {
-    return new Set(
-      this.host
-        .skills()
-        .map((s) => normalizeSkill(s.name))
-        .filter(Boolean),
-    );
+    const id = this.host.sessionId();
+    if (!id) return new Set();
+    if (this.live?.sessionId === id) return this.live.names;
+    if (this.liveAsked !== id) {
+      this.liveAsked = id;
+      this.host.send({ type: "skills", sessionId: id });
+    }
+    return new Set();
   }
 
   /** 盘上装着的技能名；还没要回来时 null（页面只按 pi 的清单判，不把「没读到」误报成「没装」）。 */
@@ -180,9 +186,19 @@ export class WorkflowSession {
     if (used && this.host.visible()) this.ask();
   }
 
-  /** `skill.installed` 帧：记下盘上清单。返回 false —— 技能商店还要用这一帧，别认领。 */
+  /** `skills` / `skill.installed` 帧：两份技能清单。返回 false —— 技能商店那边还要用，别认领。 */
   note(msg: unknown): boolean {
-    const frame = msg as { type?: unknown; cwd?: unknown; items?: unknown; error?: unknown } | null;
+    const frame = msg as {
+      type?: unknown;
+      sessionId?: unknown;
+      cwd?: unknown;
+      items?: unknown;
+      commands?: unknown;
+      error?: unknown;
+    } | null;
+    // pi 的技能清单（`skills` 帧，桥在重启 / reload 之后会补推）：按会话记下来 ——
+    // 换会话后 App 里那份 `this.skills` 还是旧的，不能拿来判三态。
+    if (frame?.type === "skills") return this.noteCommands(frame);
     const id = this.host.sessionId();
     if (frame?.type !== "skill.installed" || !id) return false;
     // 别的会话（cwd 不同）的扫描结果不算：技能根目录按 cwd 算，不共享。
@@ -196,6 +212,15 @@ export class WorkflowSession {
     const key = this.diskKey();
     if (!key) return false;
     this.disk = { key, names: skillNamesFrom(frame.items) };
+    if (this.host.visible()) this.host.repaint();
+    return false;
+  }
+
+  /** `skills` 帧：记下这个会话 pi 认的技能；别的会话的帧不盖自己的。 */
+  private noteCommands(frame: { sessionId?: unknown; commands?: unknown }): boolean {
+    const sessionId = typeof frame.sessionId === "string" ? frame.sessionId : "";
+    if (!sessionId || sessionId !== this.host.sessionId()) return false;
+    this.live = { sessionId, names: skillNamesFromCommands(frame.commands) };
     if (this.host.visible()) this.host.repaint();
     return false;
   }
@@ -228,6 +253,17 @@ function skillNamesFrom(items: unknown): Set<string> {
   for (const item of Array.isArray(items) ? (items as unknown[]) : []) {
     const name = (item as { name?: unknown } | null)?.name;
     if (typeof name === "string" && name) out.add(name);
+  }
+  return out;
+}
+
+/** `skills` 帧里的 `commands`（`SkillInfo`，名字可能是 `skill:foo`）→ 技能名集合。 */
+function skillNamesFromCommands(commands: unknown): Set<string> {
+  const out = new Set<string>();
+  for (const item of Array.isArray(commands) ? (commands as unknown[]) : []) {
+    const raw = (item as { name?: unknown } | null)?.name;
+    const name = normalizeSkill(typeof raw === "string" ? raw : "");
+    if (name) out.add(name);
   }
   return out;
 }

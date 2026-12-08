@@ -12793,7 +12793,6 @@ export class App {
     items: () => this.chat.loadedItems() as WorkflowItemLike[],
     hasOlderHistory: () => this.chat.hasOlderHistory(),
     panelTabs: () => this.uiPrefs.panelTabs,
-    skills: () => this.skills,
     workflowFor: (id) => this.workflowFor(id),
     send: (msg) => this.socket.send(msg),
     syncHint: () => this.syncWorkflowHint(),

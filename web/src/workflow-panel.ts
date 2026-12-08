@@ -99,7 +99,7 @@ export function renderWorkflowPanel(host: WorkflowPanelHost): HTMLElement {
     },
   };
   panel.append(headCard(ctx), contractRow(ctx));
-  const skills = skillsBanner(ctx);
+  const skills = skillsBanners(ctx);
   if (skills) panel.append(skills);
   if (host.hasOlderHistory()) {
     panel.append(el("div", "wf-partial", tr("更早的记录还没加载，自动判定可能偏低；不对就手动点步骤。")));
@@ -191,13 +191,18 @@ function contractRow(ctx: Ctx): HTMLElement {
 
 // ---- 缺技能（#964）：一条横幅 + 可展开三组清单；「装」= 往输入框插一句话，不自动发。
 // 三个状态：pi 现在认 / 盘上有但要重新加载 / 都没。缺技能不改变进度语义。
-// 必做缺 → 暖色横幅；只差重载 → 绿色那一条；只有可选步缺 → 也用暖色横幅（标题不同），
-// 否则「可选 · 没装」那组清单永远打不开。
-function skillsBanner(ctx: Ctx): HTMLElement | null {
-  if (ctx.check.required.length) return missingBanner(ctx, "required");
-  if (ctx.check.pendingReload.length) return reloadBanner(ctx);
-  if (ctx.check.optional.length) return missingBanner(ctx, "optional");
-  return null;
+// 「还没装」那条与「只差重载」那条**各管各的**：两类同时存在时要两个入口都看得见（绿色那条不能展开）；
+// 没装时必做优先当标题，没有必做缺就用可选那一句，否则「可选 · 没装」组永远打不开。
+function skillsBanners(ctx: Ctx): HTMLElement | null {
+  const parts: HTMLElement[] = [];
+  if (ctx.check.required.length) parts.push(missingBanner(ctx, "required"));
+  else if (ctx.check.optional.length) parts.push(missingBanner(ctx, "optional"));
+  if (ctx.check.pendingReload.length) parts.push(reloadBanner(ctx));
+  if (!parts.length) return null;
+  if (parts.length === 1) return parts[0];
+  const stack = el("div", "wf-miss-stack");
+  for (const part of parts) stack.append(part);
+  return stack;
 }
 
 /** 内置流程整仓装（一句话）；自定义流程只列名字，不猜来源。 */
