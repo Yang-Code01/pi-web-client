@@ -6127,7 +6127,6 @@ export const en: Dict = {
   这个技能还没装: "This skill isn't installed yet",
   "这个技能还没装，盘上没有它的 SKILL.md": "Not installed yet — there's no SKILL.md on disk",
   "装好了，重新加载会话后可用": "Installed — reload the session to use it",
-  重新加载会话后才能打开: "Reload the session to open it",
   "帮我安装 {p1}": "Install {p1} for me",
   "帮我安装这些技能：{p1}": "Install these skills for me: {p1}",
 };

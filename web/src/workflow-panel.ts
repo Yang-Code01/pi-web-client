@@ -424,15 +424,15 @@ function rowActions(ctx: Ctx, row: StepProgress, index: number, ready: boolean):
       acts.append(install, source);
     }
   } else if (presence === "disk") {
-    // 盘上有、pi 还没认：插命令发出去也是未知命令，两个按钮都按住，指到上面那条「重新加载」。
+    // 盘上有、pi 还没认：`/skill:` 发出去是未知命令，所以插命令按住；但 SKILL.md 就在盘上，
+    // 「查看原文」走的是桥的盘上扫描（skillRoots），跟 pi 的命令清单无关，不用等 reload。
     const insert = el("button", "wf-btn primary", tr("插入命令"));
     insert.type = "button";
     insert.disabled = true;
     insert.title = tr("装好了，重新加载会话后可用");
     const source = el("button", "wf-btn", tr("查看 skill 原文"));
     source.type = "button";
-    source.disabled = true;
-    source.title = tr("重新加载会话后才能打开");
+    source.onclick = () => ctx.host.openSkill(primary);
     acts.append(insert, source);
   } else if (primary) {
     const insert = el("button", "wf-btn primary", tr("插入命令"));

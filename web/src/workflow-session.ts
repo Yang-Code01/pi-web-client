@@ -26,8 +26,8 @@ import {
   type WorkflowState,
 } from "./workflow.ts";
 
-/** `skills` 帧多久没来就再要一次（与技能面板同一口径）。 */
-const LIVE_TTL_MS = 60_000;
+/** 技能清单帧（`skills` / `skill.installed`）多久没回就再要一次（与技能面板同一口径）。 */
+const SKILL_FRAME_TTL_MS = 60_000;
 
 /** App 那边要提供的那几样；全是 getter / 动作，这里不存 App 的引用。 */
 export interface WorkflowSessionHost {
@@ -58,6 +58,8 @@ export class WorkflowSession {
   /** 盘上装了哪些技能；null = 这个会话还没要回来。 */
   private disk: { key: string; names: Set<string> } | null = null;
   private diskAsked = "";
+  /** 上次要盘上清单的时间：发出去那条帧丢掉时过 60 秒自己重试，别让三态功能静默失效。 */
+  private diskAskedAt = 0;
 
   constructor(host: WorkflowSessionHost) {
     this.host = host;
@@ -153,7 +155,7 @@ export class WorkflowSession {
     if (this.live?.sessionId === id) return this.live.names;
     const now = Date.now();
     // 只发一次不够：那一帧若落在断线 / 重连的空档里就再也收不到，技能全会被当成「待重载」。
-    if (this.liveAskedFor !== id || now - this.liveAskedAt > LIVE_TTL_MS) {
+    if (this.liveAskedFor !== id || now - this.liveAskedAt > SKILL_FRAME_TTL_MS) {
       this.liveAskedFor = id;
       this.liveAskedAt = now;
       this.host.send({ type: "skills", sessionId: id });
@@ -181,8 +183,12 @@ export class WorkflowSession {
     // 回帧会被当成这个会话的权威结果，项目 `.pi/skills` 里的技能全被判成没装。等它到了再问。
     if (!this.host.session()) return;
     const key = this.diskKey();
-    if (!key || this.diskAsked === key) return;
+    if (!key) return;
+    // 和 liveSkills 同口径：那条帧若在发送瞬间丢了，不能就此永远当作「还不知道」。
+    const now = Date.now();
+    if (this.diskAsked === key && now - this.diskAskedAt <= SKILL_FRAME_TTL_MS) return;
     this.diskAsked = key;
+    this.diskAskedAt = now;
     const cwd = this.host.session()?.cwd;
     this.host.send({ type: "skill.installed", ...(cwd ? { cwd } : {}) });
   }

@@ -379,6 +379,9 @@ export function skillCheck(
       if (state === "disk") add(check.pendingReload, name);
     }
   }
+  // 必做步提过的技能不再算可选：同一个技能可能同时被必做步与可选步引用，
+  // 两边都收会让横幅的 N 重复计数、展开清单里同一行出现两次。
+  check.optional = check.optional.filter((name) => !check.required.includes(name));
   return check;
 }
 

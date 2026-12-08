@@ -395,3 +395,19 @@ test("缺技能检测：盘上清单还没回来时什么都不报，不把「�
   assert.ok(empty.required.includes("to-spec"), "清单回来了且是空的，才是真的没装");
   assert.deepEqual(empty.pendingReload, []);
 });
+
+test("缺技能检测：同一个技能被必做步与可选步同时引用时只算必做（不重复计数）", () => {
+  const dup = {
+    id: "dup",
+    name: "重复引用",
+    summary: "",
+    steps: [
+      { id: "a", label: "必做", desc: "", skill: "shared" },
+      { id: "b", label: "可选", desc: "", skill: "shared", optional: true },
+    ],
+  };
+  const progress = workflowProgress(dup, new Map(), undefined);
+  const check = skillCheck(progress, new Set(), new Set());
+  assert.deepEqual(check.required, ["shared"], "必做步先占位");
+  assert.deepEqual(check.optional, [], "同一技能不再进可选组");
+});

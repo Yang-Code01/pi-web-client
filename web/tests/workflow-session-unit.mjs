@@ -136,3 +136,21 @@ test("installedOnDisk：扫描失败不缓存空清单；rescan 只在用过且�
   assert.equal(wf.installedOnDisk(), null);
   assert.equal(count("skill.installed"), 3, "切回工作流页时自己补问一帧");
 });
+
+test("installedOnDisk：请求丢了会重试（60 秒），不会让三态静默失效", () => {
+  const { wf, count } = makeHost();
+  const realNow = Date.now;
+  try {
+    Date.now = () => 1_000;
+    assert.equal(wf.installedOnDisk(), null);
+    assert.equal(count("skill.installed"), 1);
+    Date.now = () => 30_000;
+    assert.equal(wf.installedOnDisk(), null);
+    assert.equal(count("skill.installed"), 1, "窗口内不重发");
+    Date.now = () => 62_000;
+    assert.equal(wf.installedOnDisk(), null);
+    assert.equal(count("skill.installed"), 2, "过了 60 秒还没回帧，再要一次");
+  } finally {
+    Date.now = realNow;
+  }
+});
