@@ -15,9 +15,13 @@ import {
   rowShowsFork,
   setChoice,
   setOverride,
+  skillCheck,
+  BUILTIN_SKILL_SOURCE,
   stepNextIds,
   stepSkills,
   workflowProgress,
+  type SkillCheck,
+  type SkillPresence,
   type StepProgress,
   type WorkflowProgress,
   type WorkflowState,
@@ -44,6 +48,14 @@ export interface WorkflowPanelHost {
   openGraph(id: string, mode?: "view" | "edit"): void;
   openStepSheet(progress: WorkflowProgress, index: number, t: (text: string) => string): void;
   hasOlderHistory(): boolean;
+  /** pi 现在认的技能名（`/skill:` 能用的）。 */
+  liveSkills(): ReadonlySet<string>;
+  /** 盘上装着的技能名（#964）；null = 还没向桥要回来，此时只按 pi 的清单判。 */
+  installedOnDisk(): ReadonlySet<string> | null;
+  /** 重新加载当前会话：新装的技能文件夹要它才进 pi。不可用时按钮自己禁用。 */
+  reloadSession(): void;
+  sessionOwned(): boolean;
+  sessionRunning(): boolean;
 }
 
 /** 一次渲染里到处要用的那几样，省得每个小函数都收五个参数。 */
@@ -52,10 +64,15 @@ interface Ctx {
   state: WorkflowState;
   workflow: SourcedWorkflow;
   progress: WorkflowProgress;
+  /** 缺技能三态（#964）：只看路线未完成的步。 */
+  check: SkillCheck;
   all: SourcedWorkflow[];
   t: (text: string) => string;
   rerender: (next: WorkflowState) => void;
 }
+
+/** 缺技能提示条展开没展开：按流程记，重画不丢（不存 localStorage，刷新页面回到收起）。 */
+const missOpen = new Set<string>();
 
 export function renderWorkflowPanel(host: WorkflowPanelHost): HTMLElement {
   host.sync();
@@ -67,11 +84,13 @@ export function renderWorkflowPanel(host: WorkflowPanelHost): HTMLElement {
   }
   const state = host.state();
   const workflow = host.workflow(state.selected);
+  const progress = workflowProgress(workflow, host.evidence(state), state.overrides[workflow.id], state.choices);
   const ctx: Ctx = {
     host,
     state,
     workflow,
-    progress: workflowProgress(workflow, host.evidence(state), state.overrides[workflow.id], state.choices),
+    progress,
+    check: skillCheck(progress, host.liveSkills(), host.installedOnDisk()),
     all: host.workflows(),
     t: (text: string): string => wfT(workflow, text),
     rerender: (next: WorkflowState) => {
@@ -80,6 +99,8 @@ export function renderWorkflowPanel(host: WorkflowPanelHost): HTMLElement {
     },
   };
   panel.append(headCard(ctx), contractRow(ctx));
+  const skills = skillsBanner(ctx);
+  if (skills) panel.append(skills);
   if (host.hasOlderHistory()) {
     panel.append(el("div", "wf-partial", tr("更早的记录还没加载，自动判定可能偏低；不对就手动点步骤。")));
   }
@@ -168,6 +189,100 @@ function contractRow(ctx: Ctx): HTMLElement {
   return contract;
 }
 
+// ---- 缺技能（#964）：一条横幅 + 可展开三组清单；「装」= 往输入框插一句话，不自动发。
+// 三个状态：pi 现在认 / 盘上有但要重新加载 / 都没。只有必做步真缺才报横幅；
+// 只差重载时换成绿色那一条。缺技能不改变进度语义。
+function skillsBanner(ctx: Ctx): HTMLElement | null {
+  if (ctx.check.required.length) return missingBanner(ctx);
+  if (ctx.check.pendingReload.length) return reloadBanner(ctx);
+  return null;
+}
+
+/** 内置流程整仓装（一句话）；自定义流程只列名字，不猜来源。 */
+function installText(ctx: Ctx, names: readonly string[]): string {
+  return ctx.workflow.origin === "builtin"
+    ? tr("帮我安装 {p1}", { p1: BUILTIN_SKILL_SOURCE })
+    : tr("帮我安装这些技能：{p1}", { p1: names.join(tr("、")) });
+}
+
+function missingBanner(ctx: Ctx): HTMLElement {
+  const names = ctx.check.required;
+  const box = el("div", "wf-missing");
+  const row = el("div", "wf-missing-row");
+  const text = el("div", "wf-missing-text");
+  text.append(
+    el("div", "wf-missing-title", tr("这条路线还要 {p1} 个技能没装", { p1: names.length })),
+    el("div", "wf-missing-names", names.join(" · ")),
+  );
+  const acts = el("div", "wf-missing-acts");
+  const install = el("button", "wf-btn primary", tr("全部安装"));
+  install.type = "button";
+  install.dataset.act = "wf-install";
+  install.title = tr("会插到输入框，自己按回车");
+  install.onclick = () => ctx.host.insertCommand(installText(ctx, names));
+  const open = missOpen.has(ctx.workflow.id);
+  const fold = el("button", "wf-btn ghost", open ? tr("收起") : tr("展开"));
+  fold.type = "button";
+  fold.dataset.act = "wf-miss-fold";
+  fold.onclick = () => {
+    if (open) missOpen.delete(ctx.workflow.id);
+    else missOpen.add(ctx.workflow.id);
+    ctx.host.rerender();
+  };
+  acts.append(install, fold);
+  row.append(el("span", "wf-missing-ic", "!"), text, acts);
+  box.append(row);
+  if (open) box.append(missingList(ctx));
+  return box;
+}
+
+function missingList(ctx: Ctx): HTMLElement {
+  const where = new Map<string, string>();
+  for (const row of ctx.progress.steps) {
+    if (row.done) continue;
+    for (const name of stepSkills(row.step)) if (!where.has(name)) where.set(name, ctx.t(row.step.label));
+  }
+  const list = el("div", "wf-missing-list");
+  const group = (title: string, names: readonly string[], state: SkillPresence): void => {
+    if (!names.length) return;
+    const box = el("div", "wf-miss-group");
+    box.append(el("div", "wf-miss-title", title));
+    for (const name of names) {
+      const line = el("div", "wf-miss-row");
+      line.append(el("code", `wf-miss-name${state === "none" ? " miss" : ""}`, name));
+      const label = where.get(name);
+      if (label) line.append(el("span", "wf-miss-where", label));
+      // 组名已经说了「没装」，行尾就不再重复；只有待重载 / 已装值得单独标一下。
+      if (state === "disk") line.append(el("span", "wf-miss-state", tr("待重载")));
+      if (state === "live") line.append(el("span", "wf-miss-state on", tr("已装")));
+      box.append(line);
+    }
+    list.append(box);
+  };
+  group(tr("必做 · 没装"), ctx.check.required, "none");
+  group(tr("可选 · 没装"), ctx.check.optional, "none");
+  group(tr("装好待重载"), ctx.check.pendingReload, "disk");
+  group(tr("已装"), ctx.check.installed, "live");
+  return list;
+}
+
+function reloadBanner(ctx: Ctx): HTMLElement {
+  const box = el("div", "wf-reload");
+  box.append(
+    el("span", "wf-reload-ic", "✓"),
+    el("span", "wf-reload-text", tr("{p1} 个技能已装好，重新加载会话后可用", { p1: ctx.check.pendingReload.length })),
+  );
+  const running = ctx.host.sessionRunning();
+  const btn = el("button", "wf-btn", tr("重新加载"));
+  btn.type = "button";
+  btn.dataset.act = "wf-reload-session";
+  btn.disabled = running || !ctx.host.sessionOwned();
+  btn.title = running ? tr("这一轮结束后再重新加载") : tr("重新加载当前会话");
+  btn.onclick = () => ctx.host.reloadSession();
+  box.append(btn);
+  return box;
+}
+
 function stepsHeader(ctx: Ctx): HTMLElement {
   const stepsHead = el("div", "wf-sec-row");
   const explain = el("button", "wf-explain-btn", tr("说明 · 流程图"));
@@ -233,7 +348,15 @@ function rowLine(ctx: Ctx, row: StepProgress, current: boolean): HTMLElement {
   const title = el("span", "wf-title", ctx.t(row.step.label));
   if (!current) title.title = ctx.t(row.step.desc);
   line.append(title);
-  for (const skill of stepSkills(row.step)) line.append(el("code", "wf-skill", skill));
+  for (const skill of stepSkills(row.step)) {
+    const presence = row.done ? undefined : ctx.check.presence[skill];
+    const chip = el("code", `wf-skill${presence === "none" ? " miss" : presence === "disk" ? " disk" : ""}`, skill);
+    if (presence === "none") chip.title = tr("这个技能还没装");
+    else if (presence === "disk") chip.title = tr("装好了，重新加载会话后可用");
+    line.append(chip);
+    if (presence === "none") line.append(el("span", "wf-skill-tag", tr("未装")));
+    else if (presence === "disk") line.append(el("span", "wf-skill-tag ok", tr("待重载")));
+  }
   if (row.optional) line.append(el("span", "wf-opt", tr("可跳过")));
   return line;
 }
@@ -264,12 +387,37 @@ function rowMeta(ctx: Ctx, row: StepProgress): HTMLElement | null {
   return meta.childElementCount ? meta : null;
 }
 
-/** 轮到的那一行才给动作：插入命令 / 看 skill 原文；可选步再给一个明说的「跳过这步」。 */
+/** 轮到的那一行才给动作：插入命令 / 看 skill 原文；缺技能时换成「安装技能」，没有文件可看就禁用。 */
 function rowActions(ctx: Ctx, row: StepProgress, index: number, ready: boolean): HTMLElement | null {
   if (index !== ctx.progress.current && !ready) return null;
   const acts = el("div", "wf-acts");
   const primary = stepSkills(row.step)[0];
-  if (primary) {
+  const presence = ctx.check.steps[row.step.id] ?? "live";
+  if (presence === "none") {
+    if (primary) {
+      const install = el("button", "wf-btn primary", tr("安装技能"));
+      install.type = "button";
+      install.dataset.act = "wf-install-step";
+      install.title = tr("会插到输入框，自己按回车");
+      install.onclick = () => ctx.host.insertCommand(installText(ctx, stepSkills(row.step)));
+      const source = el("button", "wf-btn", tr("查看 skill 原文"));
+      source.type = "button";
+      source.disabled = true;
+      source.title = tr("这个技能还没装，盘上没有它的 SKILL.md");
+      acts.append(install, source);
+    }
+  } else if (presence === "disk") {
+    // 盘上有、pi 还没认：插命令发出去也是未知命令，两个按钮都按住，指到上面那条「重新加载」。
+    const insert = el("button", "wf-btn primary", tr("插入命令"));
+    insert.type = "button";
+    insert.disabled = true;
+    insert.title = tr("装好了，重新加载会话后可用");
+    const source = el("button", "wf-btn", tr("查看 skill 原文"));
+    source.type = "button";
+    source.disabled = true;
+    source.title = tr("重新加载会话后才能打开");
+    acts.append(insert, source);
+  } else if (primary) {
     const insert = el("button", "wf-btn primary", tr("插入命令"));
     insert.type = "button";
     insert.title = tr("把 /skill:{p1} 插到输入框", { p1: primary });

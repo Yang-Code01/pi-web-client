@@ -6100,4 +6100,23 @@ export const en: Dict = {
   "发在这里的文字和文件只留在本机；文件会复制一份到收件目录。":
     "Text and files you send here stay on this machine; files get copied into the inbox folder.",
   "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
+  // 工作流页：缺技能检测与安装提示（#964）。
+  "这条路线还要 {p1} 个技能没装": "This route still needs {p1} skills installed",
+  全部安装: "Install all",
+  "必做 · 没装": "Required · not installed",
+  "可选 · 没装": "Optional · not installed",
+  已装: "Installed",
+  未装: "Not installed",
+  待重载: "Reload needed",
+  装好待重载: "Installed · reload needed",
+  "{p1} 个技能已装好，重新加载会话后可用": "{p1} skills are installed — reload the session to use them",
+  重新加载: "Reload",
+  安装技能: "Install skill",
+  "会插到输入框，自己按回车": "Puts it in the composer — press Enter yourself",
+  这个技能还没装: "This skill isn't installed yet",
+  "这个技能还没装，盘上没有它的 SKILL.md": "Not installed yet — there's no SKILL.md on disk",
+  "装好了，重新加载会话后可用": "Installed — reload the session to use it",
+  重新加载会话后才能打开: "Reload the session to open it",
+  "帮我安装 {p1}": "Install {p1} for me",
+  "帮我安装这些技能：{p1}": "Install these skills for me: {p1}",
 };

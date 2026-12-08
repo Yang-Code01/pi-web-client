@@ -333,6 +333,68 @@ export function nextUpIndex(progress: WorkflowProgress): number {
 }
 
 /**
+ * 技能在这台机器上的三种状态（#964）：pi 现在认（live）/ 盘上有但要重新加载（disk）/ 没有（none）。
+ * 新装进盘上的技能文件夹不会自己出现在正在跑的 pi 里，「装了」和「能用」是两回事。
+ */
+export type SkillPresence = "live" | "disk" | "none";
+
+export interface SkillCheck {
+  /** 路线上没完成步要用的技能 → 三态（按路线顺序）。 */
+  presence: Record<string, SkillPresence>;
+  /** 步 id → 这一步最差的三态（只算没完成的步；没绑技能的步是 live）。 */
+  steps: Record<string, SkillPresence>;
+  /** 必做步里没装的技能（去重、按路线顺序）。 */
+  required: string[];
+  /** 可选步里没装的技能。 */
+  optional: string[];
+  /** 必做步里「盘上有、等重新加载」的技能。 */
+  pendingReload: string[];
+  /** 路线上已经装好的技能（含已完成步用到的，给展开清单的「已装」组）。 */
+  installed: string[];
+}
+
+function worse(a: SkillPresence, b: SkillPresence): SkillPresence {
+  const rank: Record<SkillPresence, number> = { live: 0, disk: 1, none: 2 };
+  return rank[a] >= rank[b] ? a : b;
+}
+
+/**
+ * 缺技能检测：只看**沿路未完成的步**（分叉按已选的那条），已完成的不再要求。
+ * 名字精确匹配，不猜别名；`onDisk` 还没回来（null）时只认 pi 的清单。
+ */
+export function skillCheck(
+  progress: WorkflowProgress,
+  live: ReadonlySet<string>,
+  onDisk: ReadonlySet<string> | null,
+): SkillCheck {
+  const check: SkillCheck = { presence: {}, steps: {}, required: [], optional: [], pendingReload: [], installed: [] };
+  const add = (list: string[], name: string): void => {
+    if (!list.includes(name)) list.push(name);
+  };
+  for (const row of progress.steps) {
+    let stepState: SkillPresence = "live";
+    for (const name of stepSkills(row.step)) {
+      const state: SkillPresence = live.has(name) ? "live" : onDisk?.has(name) ? "disk" : "none";
+      if (state === "live") add(check.installed, name);
+      // 已完成的步不再要求：它的技能缺不缺都不进清单，行内也不标记。
+      if (row.done) continue;
+      stepState = worse(stepState, state);
+      check.presence[name] = state;
+      if (state === "none") add(row.optional ? check.optional : check.required, name);
+      if (state === "disk" && !row.optional) add(check.pendingReload, name);
+    }
+    check.steps[row.step.id] = stepState;
+  }
+  return check;
+}
+
+/**
+ * 内置流程整仓装（用户定的：一句话，不逐个技能报目录）。内置流程的技能都在这个仓库里；
+ * 自定义流程没来源可写，只列名字。文案在页面上拼（要过 `tr()`）。
+ */
+export const BUILTIN_SKILL_SOURCE = "github.com/mattpocock/skills";
+
+/**
  * 这一行现在能不能动手（展开说明、插命令、选路线）。当前步当然能；
  * 可选步不占「当前」，但轮到它时（它前面都做完了）也得能动手，否则「可跳过」就变成了「点不了」。
  */

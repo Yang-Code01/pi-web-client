@@ -87,23 +87,11 @@ import {
 } from "./chrome.ts";
 import { isPanelTabVisible } from "./panel-tabs.ts";
 import { browserQueueTabStorage, persistQueueTab, readGlobalQueueTab, resolveQueueTab } from "./queue-tab-store.ts";
-import {
-  defaultWorkflowState,
-  evidenceChanged,
-  mergeEvidence,
-  parseWorkflowState,
-  shouldSendWorkflowHint,
-  skillEvidence,
-  stepNextIds,
-  workflowProgress,
-  type Workflow,
-  type WorkflowItemLike,
-  type WorkflowProgress,
-  type WorkflowState,
-} from "./workflow.ts";
+import { type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
-import { mergeWorkflows, wfT, type SourcedWorkflow } from "./workflow-edit.ts";
+import { mergeWorkflows, type SourcedWorkflow } from "./workflow-edit.ts";
 import { renderWorkflowPanel, type WorkflowPanelHost } from "./workflow-panel.ts";
+import { WorkflowSession } from "./workflow-session.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
 import {
@@ -1581,6 +1569,8 @@ export class App {
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
+    // #964：盘上技能清单记一份给工作流页用；技能商店还要用它，所以在这里只读、不认领。
+    this.msgRouter.add((msg) => this.wfSession.note(msg));
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
@@ -3741,6 +3731,9 @@ export class App {
         // （否则光标一直闪、秒数一直涨），下一次 delta 也才会走「切进流式」那条重置。
         this.setExecPhase("idle");
         void this.refreshGit(true);
+        // #964：这一轮可能刚装完技能（用户点「全部安装」后让 agent 去装）——重扫一次盘，
+        // 面板上的「没装」才会变成「装好，重新加载后可用」。
+        if (this.queueTab === "workflow") this.wfSession.rescan();
       }
       // The writer bar (接管 / 停止运行) and the status line both hang off these two flags.
       // `starting` 不在其中：它只喂状态行（「pi 正在启动…」/ 撤回），`fillHintStatus()` 就够了。
@@ -12775,83 +12768,41 @@ export class App {
     return wrap;
   }
 
-  /** 工作流进度只跟当前会话走：localStorage 里存选择 + 手动覆盖，自动部分每次从聊天条目重算。 */
-  private workflowStorageKey(): string | null {
-    return this.currentId ? `pi.workflow.${this.currentId}` : null;
-  }
-
+  /** 工作流进度只跟当前会话走；状态 / 证据 / 给桥的当前步 / 盘上技能清单都在 `workflow-session.ts`。 */
   private readWorkflowState(): WorkflowState {
-    const key = this.workflowStorageKey();
-    if (!key) return defaultWorkflowState();
-    try {
-      return parseWorkflowState(JSON.parse(localStorage.getItem(key) ?? "null"));
-    } catch {
-      return defaultWorkflowState();
-    }
+    return this.wfSession.read();
   }
 
   private writeWorkflowState(state: WorkflowState): void {
-    const key = this.workflowStorageKey();
-    if (!key) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(state));
-    } catch {
-      // 隐私模式存不了：这次页面里仍然能点，只是刷新后回到自动判定。
-    }
-    this.syncWorkflowHint();
+    this.wfSession.write(state);
   }
 
-  /**
-   * 自动证据 = 已加载条目 + 之前见过的（`state.seen`）。聊天分页加载，只看已加载的会在长会话里把进度算低；
-   * 合并出新东西就顺手记回 localStorage（只写盘，不触发同步，避免与 syncWorkflowHint 互相调用）。
-   */
   private workflowEvidence(state: WorkflowState): Map<string, number> {
-    const merged = mergeEvidence(state.seen, skillEvidence(this.chat.loadedItems() as WorkflowItemLike[]));
-    if (evidenceChanged(state.seen, merged)) {
-      state.seen = Object.fromEntries(merged);
-      const key = this.workflowStorageKey();
-      if (key) {
-        try {
-          localStorage.setItem(key, JSON.stringify(state));
-        } catch {
-          // 存不了就只信已加载的条目。
-        }
-      }
-    }
-    return merged;
+    return this.wfSession.evidence(state);
   }
 
-  /**
-   * 右栏的进度同步给桥：扩展在下一轮 `before_agent_start` 读它。
-   * 只有用户在工作流页签里打开了「告诉模型」、且页签没在设置里关掉时才发；否则发 null，
-   * 桥会删掉 hint 文件——没碰过工作流的会话不能被注入「当前步没完成前不要写代码」。
-   */
   private buildWorkflowHint(): Record<string, unknown> | null {
-    if (!this.currentId) return null;
-    const state = this.readWorkflowState();
-    if (!shouldSendWorkflowHint(state, isPanelTabVisible("workflow", this.uiPrefs.panelTabs))) return null;
-    const workflow = this.workflowFor(state.selected);
-    const evidence = this.workflowEvidence(state);
-    const progress = workflowProgress(workflow, evidence, state.overrides[workflow.id], state.choices);
-    const row = progress.current >= 0 ? progress.steps[progress.current] : null;
-    if (!row) return null;
-    return {
-      workflow: workflow.id,
-      workflowName: wfT(workflow, workflow.name),
-      stepId: row.step.id,
-      stepLabel: wfT(workflow, row.step.label),
-      done: progress.done,
-      total: progress.total,
-      // 更早的记录还没加载：自动判定可能偏低，让模型以用户说的为准。
-      partial: this.chat.hasOlderHistory(),
-      next: stepNextIds(workflow, row.step)
-        .map((id) => workflow.steps.find((step) => step.id === id))
-        .filter((step): step is NonNullable<typeof step> => Boolean(step))
-        .map((step) => ({ id: step.id, label: wfT(workflow, step.label) })),
-    };
+    return this.wfSession.hint();
   }
 
   private lastWorkflowHint = "";
+
+  /** 工作流页的会话侧状态（#964 拆出）：存盘、自动证据、给桥的当前步、盘上技能清单。 */
+  private readonly wfSession = new WorkflowSession({
+    sessionId: () => this.currentId,
+    session: () =>
+      this.session ? { cwd: this.session.cwd, owned: this.session.owned, running: this.session.running } : null,
+    items: () => this.chat.loadedItems() as WorkflowItemLike[],
+    hasOlderHistory: () => this.chat.hasOlderHistory(),
+    panelTabs: () => this.uiPrefs.panelTabs,
+    skills: () => this.skills,
+    workflowFor: (id) => this.workflowFor(id),
+    send: (msg) => this.socket.send(msg),
+    syncHint: () => this.syncWorkflowHint(),
+    repaint: () => {
+      if (this.queueTab === "workflow") this.renderQueue();
+    },
+  });
 
   /** 自定义工作流（D492）：桥按会话目录读回的两处文件；换会话重新要。 */
   private workflowStore: { sessionId: string; global: Workflow[]; project: Workflow[]; hasProject: boolean } | null =
@@ -12928,6 +12879,11 @@ export class App {
       openGraph: (id, mode) => this.wfGraph.open(id, mode),
       openStepSheet: (progress, index, t) => void this.openWorkflowStepSheet(progress, index, t),
       hasOlderHistory: () => this.chat.hasOlderHistory(),
+      liveSkills: () => this.wfSession.liveSkills(),
+      installedOnDisk: () => this.wfSession.installedOnDisk(),
+      reloadSession: () => this.act(() => this.wfSession.reload()),
+      sessionOwned: () => this.wfSession.owned(),
+      sessionRunning: () => this.wfSession.running(),
     };
   }
 
