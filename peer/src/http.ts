@@ -39,7 +39,6 @@ import { assertMixedGate } from "./mixed-gate.ts";
 import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
-import type { PoolService } from "./game/pool/service.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -54,8 +53,7 @@ export interface PeerContext {
   activity: LocalActivity;
   groups: Groups;
   game: GameService;
-  /** 中八对战桌（#949）：端点在 `game/pool/http.ts`，与斗地主共用这里的分派。 */
-  pool: PoolService;
+  pool: import("./game/pool/service.ts").PoolService;
 }
 
 /**
@@ -125,7 +123,7 @@ export class Ignored {
  * - 对端是谁不看它自报的字段，看 `req.socket.remoteAddress`（决定 7/10）。
  */
 export function createPeerServer(ctx: PeerContext): http.Server {
-  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, game, pool } = ctx;
+  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups } = ctx;
 
   /**
    * 按 nodeId 取头像字节：「我」直接读自己 `cfg.avatar` 对应的文件；对端先看本地缓存，
@@ -166,8 +164,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
   };
 
   const identity = () => {
-    // 与 announce 包用同一个拼装函数（评审 #6）：publisher=false 不能显式发出，opt-out 名单按 20 条截断，
-    // 否则同一条机器在两条路上会带着不一样形状的 updates。
+    // 与 announce 包用同一个拼装函数（评审 #6）：publisher=false 不能以显式字段发出，
+    // opt-out 名单也要按 20 条截断——否则同一条机器在两条路上会带着不一样形状的 updates。
     const updates = buildUpdates(cfg.updates.repo, cfg.updates.publisher, cfg.updates.repo ? [...optOutIds()] : []);
     return {
       nodeId,
@@ -244,8 +242,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           const custom = customAvatarHash(nextAvatar);
           if (custom && !hasAvatarFile(custom)) return json(res, 400, { error: "这张头像不存在" });
         }
-        // 更新组（D451）：`repo` = 这台机器认的仓库（announce 带出去，发布者据此邀请）；`publisher` = 这台
-        // 机器负责查 origin/main。两者都改了要重播，别等下一轮 10 秒。
+        // 更新组（D451）：`repo` = 这台机器认的仓库（announce 带出去，发布者据此邀请）；
+        // `publisher` = 这台机器负责查 origin/main。两者都改了要重播，别等下一轮 10 秒。
         let nextUpdates: { repo: string; publisher: boolean } | null = null;
         if (body.updates !== undefined) {
           // 形状不对就别装作改成功了（评审 #2）。
@@ -310,8 +308,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, 200, { ok: true, cleared });
       }
 
-      // 自定义头像：POST 只回环（页面 → 桥 → 这里），GET `/avatar?h=` 对局域网开放，对端按 hash 来取图。
-      // 图是内容寻址的：同一个 hash 的字节永远一样，可以放心长缓存。
+      // 自定义头像：POST 只回环（页面 → 桥 → 这里），GET `/avatar?h=` 对局域网开放，
+      // 对端按 hash 来取图。图是内容寻址的：同一个 hash 的字节永远一样，可以放心长缓存。
       if (url.pathname === "/avatar" && req.method === "POST") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         const raw = await readRaw(req, MAX_AVATAR_BYTES).catch((err: unknown) => err);
@@ -423,13 +421,15 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         if (!body || body.proto !== PROTO || typeof body.nodeId !== "string")
           return json(res, 400, { error: "bad hello" });
         if (body.nodeId !== nodeId) {
-          // 这个地址之前就收到过他的包吗？**必须在 recordHello 之前问**：它会把 `from` 也记进 ips，之后再问就永远为真。
+          // 这个地址之前就收到过他的包吗？**必须在 recordHello 之前问**：它会把 `from` 也
+          // 记进 ips，之后再问就永远为真。
           const knownFrom = discovery.hasAddr(body.nodeId, from);
           discovery.recordHello(body, from);
           // 通讯录里已经有的人：顺手把他的头像对齐（announce 每 10 秒来一次，这里几乎不落盘）。
-          // 只对「来源地址对得上」的做：在线表是内存里的、30 秒就自愈，而 `peers.json` 落盘后对方离线
-          // 也还留着 —— 不核对来源，局域网里谁都能拿别人的 nodeId 把头像永久改掉。（消息 / 文件都不
-          // 核对来源，这里只保证「落盘的那份」不比 announce 更轻信。）
+          // 只对「来源地址对得上」的做：在线表是内存里的、30 秒就自愈，而这里写的是
+          // `peers.json`，落盘之后对方离线也还留着 —— 不核对来源的话，局域网里谁都能
+          // 拿别人的 nodeId 把头像永久改掉。（局域网本身是信任模型，消息 / 文件都不核对
+          // 来源，这里只保证「落盘的那份」不比 announce 更轻信。）
           if (knownFrom) {
             relations.noteSeen({
               nodeId: body.nodeId,
@@ -468,9 +468,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, result.status, result.body);
       }
 
-      // 斗地主（D510）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
-      // 四个巨石文件的 max-lines 棘轮（D498）只许变小，游戏代码不许堆进来。
-      if (await handleGameHttp({ game, pool, url, req, res, loopback, readBody, json })) return;
+      // 斗地主（D510）与中八（#949）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 —— 四个巨石文件的 max-lines 棘轮（D498）只许变小。
+      if (await handleGameHttp({ game: ctx.game, pool: ctx.pool, url, req, res, loopback, readBody, json })) return;
 
       // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin（决定 13/24）：
       // token 只在收方 begin 成功后才存在，伪造 from 的人拿不到 token，写不进盘。

@@ -1,5 +1,4 @@
 import type http from "node:http";
-import { BodyTooLargeError } from "./http-io.ts";
 import { handlePeerPoolRoute } from "./peer-pool.ts";
 import { readBodyOrVoid, respondError } from "./peer-route-util.ts";
 import type { PeerHost } from "./peer.ts";
