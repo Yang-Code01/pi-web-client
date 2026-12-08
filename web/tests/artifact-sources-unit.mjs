@@ -163,7 +163,7 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   assert.equal(looksLikePath("/mnt/a b.md 和 /opt/c d.md"), false);
   assert.equal(looksLikePath("./a b/c.md ../d e/f.md"), false);
   assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
-  // 已知盲区（D547 的「代价」）：裸命令名后面跟的东西，与「名字里带空格的真文件」完全同形 ——
+  // 已知盲区（D548 的「代价」）：裸命令名后面跟的东西，与「名字里带空格的真文件」完全同形 ——
   // `/usr/local/bin/node app.js` 与 `D:\\月报【终版】\\简报 二版.pptx` 都是 `A B.ext`，`python3 tools/gen.py`
   // 与 `D:\\Program Files\\x\\a.exe` 都是 `A B/C`。要挡住前者就会误杀后者，所以认输并在这里把现状钉住。
   assert.equal(looksLikePath("/usr/local/bin/node app.js"), true);

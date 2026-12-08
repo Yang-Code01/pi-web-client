@@ -67,7 +67,7 @@ const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
 //   ① 空格后面不再出现 `\` 或 `/` —— 有就说明空格还在目录名里（`D:\月报\2026.Q4 汇报\月报终版.pptx`）；
 //   ② 扩展名里带字母 —— 版本号尾巴是纯数字（`D:\月报\2026.12 月报终版.pptx` 这种文件名），不该当扩展名。
 // 剩下的盲区是裸命令名（`/usr/local/bin/node app.js`、`python3 tools/gen.py`）：与「名字里带空格的真文件」
-// 完全同形，分辨它就要误杀真文件，D547 的「代价」记着这条没解。
+// 完全同形，分辨它就要误杀真文件，D548 的「代价」记着这条没解。
 const CLI_FLAG = /(?:^|[\s（【「、，：；])-{1,3}[A-Za-z]/;
 const EXT_BEFORE_SPACE = /\.[0-9]*[A-Za-z][A-Za-z0-9]*\s(?![\s\S]*[\\/])/;
 // A second *path head* — a drive, `/`, `./`, `../` starting right after whitespace or CJK
