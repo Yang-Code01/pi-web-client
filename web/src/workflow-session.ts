@@ -26,6 +26,9 @@ import {
   type WorkflowState,
 } from "./workflow.ts";
 
+/** `skills` 帧多久没来就再要一次（与技能面板同一口径）。 */
+const LIVE_TTL_MS = 60_000;
+
 /** App 那边要提供的那几样；全是 getter / 动作，这里不存 App 的引用。 */
 export interface WorkflowSessionHost {
   sessionId(): string | null;
@@ -49,7 +52,9 @@ export class WorkflowSession {
   private readonly host: WorkflowSessionHost;
   /** pi 报的技能清单（`skills` 帧）：按会话记，换会话就作废。 */
   private live: { sessionId: string; names: Set<string> } | null = null;
-  private liveAsked = "";
+  /** 上次要 `skills` 帧的会话与时间：丢包时过 60 秒自己重试，别永久空着。 */
+  private liveAskedFor = "";
+  private liveAskedAt = 0;
   /** 盘上装了哪些技能；null = 这个会话还没要回来。 */
   private disk: { key: string; names: Set<string> } | null = null;
   private diskAsked = "";
@@ -144,8 +149,11 @@ export class WorkflowSession {
     const id = this.host.sessionId();
     if (!id) return new Set();
     if (this.live?.sessionId === id) return this.live.names;
-    if (this.liveAsked !== id) {
-      this.liveAsked = id;
+    const now = Date.now();
+    // 只发一次不够：那一帧若落在断线 / 重连的空档里就再也收不到，技能全会被当成「待重载」。
+    if (this.liveAskedFor !== id || now - this.liveAskedAt > LIVE_TTL_MS) {
+      this.liveAskedFor = id;
+      this.liveAskedAt = now;
       this.host.send({ type: "skills", sessionId: id });
     }
     return new Set();
@@ -167,6 +175,9 @@ export class WorkflowSession {
   }
 
   private ask(): void {
+    // 会话数据还没到（`this.session` 为空）：此时发出去的扫描只含全局技能根，
+    // 回帧会被当成这个会话的权威结果，项目 `.pi/skills` 里的技能全被判成没装。等它到了再问。
+    if (!this.host.session()) return;
     const key = this.diskKey();
     if (!key || this.diskAsked === key) return;
     this.diskAsked = key;
@@ -241,11 +252,13 @@ export class WorkflowSession {
   }
 }
 
-/** 帧里带的 cwd 得和当前会话一致：技能根目录跟着 cwd 走，别的会话（或只有全局根的）扫描结果不能拿来做权威。 */
+/** 帧里带的 cwd 得和当前会话一致：技能根目录跟着 cwd 走，别的会话（或只有全局根的）扫描结果不能做权威。 */
 function sameSessionCwd(from: unknown, mine: string | undefined): boolean {
+  // 我们这边还没有会话数据：分不清是哪个 cwd 的根，不认。
+  if (mine === undefined) return false;
   const frame = typeof from === "string" ? from : "";
-  if (!frame) return !mine; // 帧里没写 cwd：只有我们也不知道 cwd 时才认
-  return Boolean(mine) && frame === mine;
+  // 两边都是空串（rootless）算一致；帧里没写 cwd 而我们已有 cwd 时拒收。
+  return frame === mine;
 }
 
 function skillNamesFrom(items: unknown): Set<string> {

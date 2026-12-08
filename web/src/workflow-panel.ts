@@ -351,6 +351,13 @@ function rowDot(ctx: Ctx, row: StepProgress): HTMLElement {
   return dot;
 }
 
+/** 技能 chip 的三态样式（仓库禁嵌套三元）。 */
+function skillChipClass(presence: SkillPresence | undefined): string {
+  if (presence === "none") return "wf-skill miss";
+  if (presence === "disk") return "wf-skill disk";
+  return "wf-skill";
+}
+
 function rowLine(ctx: Ctx, row: StepProgress, current: boolean): HTMLElement {
   const line = el("div", "wf-line");
   const title = el("span", "wf-title", ctx.t(row.step.label));
@@ -358,7 +365,7 @@ function rowLine(ctx: Ctx, row: StepProgress, current: boolean): HTMLElement {
   line.append(title);
   for (const skill of stepSkills(row.step)) {
     const presence = row.done ? undefined : ctx.check.presence[skill];
-    const chip = el("code", `wf-skill${presence === "none" ? " miss" : presence === "disk" ? " disk" : ""}`, skill);
+    const chip = el("code", skillChipClass(presence), skill);
     if (presence === "none") chip.title = tr("这个技能还没装");
     else if (presence === "disk") chip.title = tr("装好了，重新加载会话后可用");
     line.append(chip);
