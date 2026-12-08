@@ -146,6 +146,9 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   assert.equal(looksLikePath("D:\\项目\\1.0 版\\a.pptx"), true);
   assert.equal(looksLikePath("D:\\报告\\v3.1 final\\a.pptx"), true);
   assert.equal(looksLikePath("D:\\月报\\2026.12 版\\a.pptx"), true);
+  // 空格后面还有分隔符 = 空格在目录名里，整段只可能是一条路径（`.Q4` / `.V2` 这种季度、版本目录）
+  assert.equal(looksLikePath("D:\\月报\\2026.Q4 汇报\\月报终版.pptx"), true);
+  assert.equal(looksLikePath("D:\\项目\\PPT.V2 终版\\a.pptx"), true);
   // 反过来：名字里带空格、扩展名在句尾的真文件必须继续算路径
   assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
   assert.equal(looksLikePath("D:\\Program Files\\My App.exe"), true);

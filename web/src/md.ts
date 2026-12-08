@@ -61,16 +61,15 @@ const PATH_WHOLE = new RegExp(`^(?:${WIDE.win}|${WIDE.posix}|${WIDE.rel})$`);
 // `my report/x.md` must stay plain code, not become links that 404 when clicked.
 const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
 // 空格还有第二关：一条绝对路径 + 参数与「名字里带空格的路径」是同一个形状。两条否掉两类**完整路径后面又
-// 跟了一个词**的：以 `-` 开头的开关（`/bin/rm -rf build.log`），以及「**认识的**扩展名 + 空格」——
-// `D:\a\b.md README.md`、`D:\报告\a.pptx v2.0`、`C:\Program Files\node.exe app.js` 都是「第一份路径
-// 已经写完了，后面跟的是另一个词」。扩展名的判据是「含至少一个字母」：版本号目录的尾巴是纯数字
-// （`D:\项目\1.0 版\a.pptx`、`D:\报告\v3.1 final\a.pptx`、`D:\月报\2026.12 版\a.pptx`），所以它们不会
-// 被误杀 —— 而那正是本 PR 要救的那一类；真正的扩展名（`.md` `.pptx` `.exe`）都不会漏。
-// 名字里带空格、扩展名在句尾的真文件从不命中这条（`…\简报 二版.pptx` 的 `.pptx` 后面没有空格）。
-// 剩下的盲区只有裸命令名（`/usr/local/bin/node app.js`、`python3 tools/gen.py`）：它与 `…\简报 二版.pptx`
+// 跟了一个词**的：以 `-` 开头的开关（`/bin/rm -rf build.log`），以及「扩展名 + 空格、而空格后面不再有分隔符」——
+// `D:\a\b.md README.md`、`D:\报告\a.pptx v2.0`、`C:\Program Files\node.exe app.js` 都是「第一份路径写完了，
+// 后面跟的是同一层的另一个词」。判据两条缺一不可：
+//   ① 空格后面不再出现 `\` 或 `/` —— 有就说明空格还在目录名里（`D:\月报\2026.Q4 汇报\月报终版.pptx`）；
+//   ② 扩展名里带字母 —— 版本号尾巴是纯数字（`D:\月报\2026.12 月报终版.pptx` 这种文件名），不该当扩展名。
+// 剩下的盲区是裸命令名（`/usr/local/bin/node app.js`、`python3 tools/gen.py`）：与「名字里带空格的真文件」
 // 完全同形，分辨它就要误杀真文件，D547 的「代价」记着这条没解。
 const CLI_FLAG = /(?:^|[\s（【「、，：；])-{1,3}[A-Za-z]/;
-const EXT_BEFORE_SPACE = /\.[0-9]*[A-Za-z][A-Za-z0-9]*\s/;
+const EXT_BEFORE_SPACE = /\.[0-9]*[A-Za-z][A-Za-z0-9]*\s(?![\s\S]*[\\/])/;
 // A second *path head* — a drive, `/`, `./`, `../` starting right after whitespace or CJK
 // punctuation — means the span holds **two** paths (`D:\a b\c.md 以及 D:\d\e.md`,
 // `/mnt/a b.md 和 /opt/c d.md`): refuse rather than link the whole run. A `/` that follows a name
