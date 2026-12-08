@@ -933,13 +933,13 @@
       "count": 83
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 188
+      "count": 187
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 37
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 933
+      "count": 931
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -1369,7 +1369,7 @@
   },
   "bridge/src/peer.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 2

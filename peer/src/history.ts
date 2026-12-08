@@ -19,7 +19,8 @@ import type { GameInvite, GameResultPayload } from "./game/card.ts";
  *
  * D299 之后这是**加性**扩展：新字段全部可选，旧版本读新文件只是看不见它们。
  */
-export type EntryKind = "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys" | "edit";
+export type EntryKind =
+  "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys" | "edit" | "call";
 
 /** 群里的系统灰条：谁建了群 / 改了名 / 拉了谁 / 退了群 / 换了发布者。页面按 `op` 翻译，不落中文原句。 */
 export interface SysInfo {
@@ -54,6 +55,20 @@ export interface NotePayload {
   shots: NoteShot[];
   noteCreatedAt?: number;
   noteUpdatedAt?: number;
+}
+
+/** 1:1 / 群通话卡片（#972）：状态变化追加同 callId 的新条目，读取时按 callId 折叠。 */
+export interface CallPayload {
+  callId: string;
+  mode: "direct" | "group";
+  state: "ringing" | "active" | "ended" | "missed" | "declined" | "busy" | "dnd" | "failed";
+  host: string;
+  title?: string;
+  startedAt: number;
+  endedAt?: number;
+  participants?: { nodeId: string; nickname?: string; joinedAt?: number; leftAt?: number }[];
+  sharer?: string;
+  reason?: "hangup" | "timeout" | "declined" | "busy" | "dnd" | "error" | "interrupted";
 }
 
 /** 引用：`excerpt` 截过，不把整段原文塞进信封（D299）。 */
@@ -108,6 +123,8 @@ export interface Entry {
   on?: boolean;
   /** `kind:"sys"`：群的系统灰条。 */
   sys?: SysInfo;
+  /** `kind:"call"`：通话卡片。 */
+  call?: CallPayload;
   /**
    * 更新组里的公告（D451）：仍然是 `kind:"text"`，`text` 是给旧版本看的退化正文，
    * 这里只让认识它的页面把气泡画成卡片。
@@ -232,6 +249,7 @@ export function foldEntries(
       entry.kind === "file" ||
       entry.kind === "mixed" ||
       entry.kind === "note" ||
+      entry.kind === "call" ||
       entry.kind === "sys"
     ) {
       const view: ViewEntry = { ...entry };

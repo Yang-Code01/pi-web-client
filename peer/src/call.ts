@@ -1,0 +1,604 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import http from "node:http";
+import os from "node:os";
+import { MAX_BODY, readRaw } from "./httpkit.ts";
+import type { Discovery } from "./discovery.ts";
+import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
+
+/** 1:1 通话里的一条信令。长轮询按 `seq` 取，页面刷新后从 0 重来也不会漏。 */
+interface CallEvent {
+  seq: number;
+  type: string;
+  from: string;
+  data?: unknown;
+  at: number;
+}
+
+interface CallSession {
+  callId: string;
+  mode: "direct";
+  role: "host" | "guest";
+  title: string;
+  peerNodeId: string;
+  peerAddr?: string;
+  peerPort?: number;
+  hostNodeId: string;
+  hostAddr: string;
+  hostPort: number;
+  /** nodeId → token；一个成员一张，换 nodeId 直接 403。 */
+  tokens: Map<string, string>;
+  events: CallEvent[];
+  seq: number;
+  waiters: Set<() => void>;
+  state: CallPayload["state"];
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  reason?: CallPayload["reason"];
+  timer?: NodeJS.Timeout;
+}
+
+const RING_MS = 30_000;
+
+type Send = (status: number, body: unknown) => void;
+type Route = (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  send: Send,
+  loopback: boolean,
+) => Promise<boolean> | boolean;
+
+async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = (await readRaw(req, MAX_BODY)).toString("utf8") || "{}";
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function signalData(body: Record<string, unknown>): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  if (typeof body.sdp === "string") data.sdp = body.sdp;
+  if (body.candidate) data.candidate = body.candidate;
+  if (typeof body.muted === "boolean") data.muted = body.muted;
+  return data;
+}
+
+function lanAddress(): string {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list ?? []) {
+      if (item.family === "IPv4" && !item.internal) return item.address;
+    }
+  }
+  return "127.0.0.1";
+}
+
+/**
+ * 1:1 通话的最小信令面（#972）。
+ *
+ * 媒体完全不经过这里：页面之间用 WebRTC 直连，这个服务只保存 token、事件和两边的历史。
+ * 长轮询最多挂 25 秒，所以页面直连 peer，不走桥（桥的请求 4 秒就掐断）。
+ */
+export class CallService {
+  private sessions = new Map<string, CallSession>();
+
+  constructor(
+    private readonly opts: {
+      nodeId: string;
+      nickname: string;
+      port: number;
+      dnd: () => boolean;
+      discovery: Discovery;
+      history: History;
+      bridgePort: number;
+      log: (msg: string) => void;
+    },
+  ) {}
+
+  private identity(): PeerIdentity {
+    return { nodeId: this.opts.nodeId, nickname: this.opts.nickname, hostname: os.hostname(), port: this.opts.port };
+  }
+
+  private emit(session: CallSession, type: string, from: string, data?: unknown): void {
+    session.events.push({ seq: ++session.seq, type, from, at: Date.now(), ...(data === undefined ? {} : { data }) });
+    for (const wake of session.waiters) wake();
+    session.waiters.clear();
+  }
+
+  private relay(session: CallSession, kind: string, data: Record<string, unknown>): void {
+    if (session.role === "host") {
+      if (!session.peerAddr || !session.peerPort) return;
+    }
+    const addr = session.role === "host" ? session.peerAddr : session.hostAddr;
+    const port = session.role === "host" ? session.peerPort : session.hostPort;
+    if (!addr || !port) return;
+    const token = session.tokens.get(this.opts.nodeId) ?? "";
+    void this.send(String(addr), Number(port), "/call/signal", {
+      callId: session.callId,
+      token,
+      nodeId: this.opts.nodeId,
+      kind,
+      ...data,
+    }).catch(() => undefined);
+  }
+
+  private auth(session: CallSession | undefined, token: string, nodeId: string): CallSession | null {
+    if (!session || !token || !nodeId) return null;
+    return session.tokens.get(nodeId) === token ? session : null;
+  }
+
+  private append(thread: string, state: CallPayload["state"], session: CallSession, reason?: CallPayload["reason"]) {
+    const guest = session.role === "guest";
+    const from = guest
+      ? ({ nodeId: session.hostNodeId, nickname: session.title, port: session.hostPort } as PeerIdentity)
+      : this.identity();
+    const at = session.endedAt ?? Date.now();
+    const duration = Math.max(0, Math.floor((at - (session.startedAt ?? session.createdAt)) / 1000));
+    const text =
+      state === "missed"
+        ? "未接来电"
+        : state === "declined"
+          ? "已拒绝"
+          : state === "active" || state === "ended"
+            ? `语音通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`
+            : "语音通话";
+    const call: CallPayload = {
+      callId: session.callId,
+      mode: "direct",
+      state,
+      host: session.hostNodeId,
+      title: session.title,
+      startedAt: session.startedAt ?? session.createdAt,
+      ...(session.endedAt ? { endedAt: session.endedAt } : {}),
+      ...(reason ? { reason } : {}),
+    };
+    const entry: Entry = {
+      id: randomUUID(),
+      at,
+      from,
+      to: { kind: "node", id: this.opts.nodeId },
+      kind: "call",
+      text,
+      call,
+    };
+    try {
+      this.opts.history.append(thread, entry);
+    } catch (err) {
+      this.opts.log(`通话记录落盘失败：${(err as Error).message}`);
+    }
+  }
+
+  private async send(addr: string, port: number, path: string, body: unknown): Promise<void> {
+    const res = await fetch(`http://${addr}:${port}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(text.slice(0, 160) || `HTTP ${res.status}`);
+    }
+  }
+
+  private async pushRing(session: CallSession, fromAddr: string): Promise<void> {
+    try {
+      await this.send("127.0.0.1", this.opts.bridgePort, "/api/peer/call/push", {
+        event: "ring",
+        callId: session.callId,
+        from: { nodeId: session.hostNodeId, nickname: session.title, addr: fromAddr },
+        title: session.title,
+        dnd: this.opts.dnd(),
+      });
+    } catch (err) {
+      // 桥没起来不影响通话本身：页面开着时还能从本地状态拿到来电。
+      this.opts.log(`来电推送失败：${(err as Error).message}`);
+    }
+  }
+
+  async start(peerNodeId: string, title: string): Promise<Record<string, unknown>> {
+    if (!peerNodeId || peerNodeId === this.opts.nodeId) throw new Error("不能呼叫自己");
+    const peer = this.opts.discovery.byId(peerNodeId);
+    if (!peer) throw new Error("对方不在线");
+    if (peer.capabilities && !peer.capabilities.includes("call-v1")) throw new Error("对方版本不支持通话");
+    const callId = randomUUID();
+    const hostToken = randomBytes(32).toString("base64url");
+    const guestToken = randomBytes(32).toString("base64url");
+    const hostAddr = lanAddress();
+    const session: CallSession = {
+      callId,
+      mode: "direct",
+      role: "host",
+      title: title || peer.nickname || "语音通话",
+      peerNodeId,
+      peerAddr: peer.addr,
+      peerPort: peer.port,
+      hostNodeId: this.opts.nodeId,
+      hostAddr,
+      hostPort: this.opts.port,
+      tokens: new Map([
+        [this.opts.nodeId, hostToken],
+        [peerNodeId, guestToken],
+      ]),
+      events: [],
+      seq: 0,
+      waiters: new Set(),
+      state: "ringing",
+      createdAt: Date.now(),
+    };
+    this.sessions.set(callId, session);
+    session.timer = setTimeout(() => {
+      if (session.state !== "ringing") return;
+      this.finish(session, "missed", "timeout");
+      void this.send(peer.addr, peer.port, "/call/end", {
+        callId,
+        token: guestToken,
+        from: this.opts.nodeId,
+        state: "missed",
+        reason: "timeout",
+      }).catch(() => undefined);
+    }, RING_MS);
+    session.timer.unref?.();
+    try {
+      await this.send(peer.addr, peer.port, "/call/invite", {
+        callId,
+        token: guestToken,
+        hostAddr,
+        hostPort: this.opts.port,
+        hostToken,
+        from: this.identity(),
+      });
+    } catch (err) {
+      this.sessions.delete(callId);
+      if (session.timer) clearTimeout(session.timer);
+      throw new Error(`邀请失败：${(err as Error).message}`, { cause: err });
+    }
+    return {
+      callId,
+      token: hostToken,
+      nodeId: this.opts.nodeId,
+      signalUrl: `http://${hostAddr}:${this.opts.port}`,
+      peer: { nodeId: peer.nodeId, nickname: peer.nickname },
+    };
+  }
+
+  acceptLocal(callId: string): Record<string, unknown> {
+    const session = this.sessions.get(callId);
+    if (!session) throw new Error("没有这个来电");
+    if (session.role !== "guest" || session.state !== "ringing") throw new Error("没有这个来电");
+    if (this.opts.dnd()) throw new Error("勿扰模式");
+    session.state = "active";
+    session.startedAt = Date.now();
+    this.emit(session, "accepted", this.opts.nodeId);
+    void this.send(session.hostAddr, session.hostPort, "/call/accept", {
+      callId,
+      token: session.tokens.get(this.opts.nodeId),
+      from: this.identity(),
+    }).catch((err) => this.opts.log(`接听回执失败：${(err as Error).message}`));
+    return {
+      callId,
+      token: session.tokens.get(this.opts.nodeId),
+      nodeId: this.opts.nodeId,
+      signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
+      peer: { nodeId: session.hostNodeId, nickname: session.title },
+    };
+  }
+
+  declineLocal(callId: string, reason: CallPayload["reason"]): void {
+    const session = this.sessions.get(callId);
+    if (!session) return;
+    if (session.role !== "guest" || session.state !== "ringing") return;
+    this.finish(session, reason === "dnd" ? "dnd" : reason === "busy" ? "busy" : "declined", reason);
+    void this.send(session.hostAddr, session.hostPort, "/call/accept", {
+      callId,
+      token: session.tokens.get(this.opts.nodeId),
+      from: this.identity(),
+      decline: reason ?? "declined",
+    }).catch(() => undefined);
+  }
+
+  private finish(session: CallSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
+    if (session.state === "ended" || session.state === "missed" || session.state === "declined") return;
+    if (session.timer) clearTimeout(session.timer);
+    session.state = state;
+    session.endedAt = Date.now();
+    session.reason = reason;
+    this.emit(session, "ended", this.opts.nodeId, { state, reason });
+    this.append(session.role === "guest" ? session.hostNodeId : session.peerNodeId, state, session, reason);
+  }
+
+  /** 由 http.ts 在 `/call/*` 上调用；返回 false 表示不是通话路由。 */
+  async handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL, loopback: boolean): Promise<boolean> {
+    if (!url.pathname.startsWith("/call/")) return false;
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-headers", "content-type");
+    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204).end();
+      return true;
+    }
+    const send: Send = (status, payload) => {
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(payload));
+    };
+    const route = this.routes()[url.pathname];
+    if (!route) return (send(404, { error: "not found" }), true);
+    try {
+      return await route.call(this, req, res, url, send, loopback);
+    } catch (err) {
+      send(400, { error: (err as Error).message });
+      return true;
+    }
+  }
+
+  private routes(): Record<string, Route> {
+    return {
+      "/call/start": (a, b, c, d, e) => this.onStart(a, b, c, d, e),
+      "/call/accept-local": (a, b, c, d, e) => this.onAcceptLocal(a, b, c, d, e),
+      "/call/decline-local": (a, b, c, d, e) => this.onDeclineLocal(a, b, c, d, e),
+      "/call/invite": (a, b, c, d) => this.onInvite(a, b, c, d),
+      "/call/accept": (a, b, c, d) => this.onAccept(a, b, c, d),
+      "/call/end": (a, b, c, d) => this.onEnd(a, b, c, d),
+      "/call/rtc": (a, b, c, d) => this.onRtc(a, b, c, d),
+      "/call/signal": (a, b, c, d) => this.onSignal(a, b, c, d),
+      "/call/events": (a, b, c, d) => this.onEvents(a, b, c, d),
+      "/call/state": (a, b, c, d, e) => this.onState(a, b, c, d, e),
+      "/call/ringing": (a, b, c, d, e) => this.onRinging(a, b, c, d, e),
+      "/call/info": (a, b, c, d) => this.onInfo(a, b, c, d),
+    };
+  }
+
+  private async onStart(
+    req: http.IncomingMessage,
+    _res: http.ServerResponse,
+    _url: URL,
+    send: Send,
+    loopback: boolean,
+  ) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    const body = await readJson(req);
+    send(200, await this.start(text(body.peer), text(body.title)));
+    return true;
+  }
+
+  private async onAcceptLocal(
+    req: http.IncomingMessage,
+    _res: http.ServerResponse,
+    _url: URL,
+    send: Send,
+    loopback: boolean,
+  ) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    const body = await readJson(req);
+    send(200, this.acceptLocal(text(body.callId)));
+    return true;
+  }
+
+  private async onDeclineLocal(
+    req: http.IncomingMessage,
+    _res: http.ServerResponse,
+    _url: URL,
+    send: Send,
+    loopback: boolean,
+  ) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    const body = await readJson(req);
+    this.declineLocal(text(body.callId), (text(body.reason) || "declined") as CallPayload["reason"]);
+    send(200, { ok: true });
+    return true;
+  }
+
+  private async onInvite(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
+    const body = await readJson(req);
+    const fromAddr = String(req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+    const callId = text(body.callId);
+    const token = text(body.token);
+    const hostAddr = fromAddr || text(body.hostAddr);
+    if (!callId || !token || !hostAddr) return (send(400, { error: "bad invite" }), true);
+    if (this.sessions.has(callId)) return (send(200, { ok: true }), true);
+    const session = this.guestSession(body, { callId, token, hostAddr });
+    this.sessions.set(callId, session);
+    void this.pushRing(session, hostAddr);
+    send(200, { ok: true });
+    return true;
+  }
+
+  private guestSession(
+    body: Record<string, unknown>,
+    ids: { callId: string; token: string; hostAddr: string },
+  ): CallSession {
+    const from = body.from as PeerIdentity | undefined;
+    return {
+      callId: ids.callId,
+      mode: "direct",
+      role: "guest",
+      title: String(from?.nickname ?? "语音通话"),
+      peerNodeId: String(from?.nodeId ?? ""),
+      hostNodeId: String(from?.nodeId ?? ""),
+      hostAddr: ids.hostAddr,
+      hostPort: typeof body.hostPort === "number" ? body.hostPort : 0,
+      tokens: new Map([
+        [this.opts.nodeId, ids.token],
+        [String(from?.nodeId ?? ""), text(body.hostToken)],
+      ]),
+      events: [],
+      seq: 0,
+      waiters: new Set(),
+      state: "ringing",
+      createdAt: Date.now(),
+    };
+  }
+
+  private async onAccept(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
+    const body = await readJson(req);
+    const session = this.sessions.get(text(body.callId));
+    const nodeId = String((body.from as PeerIdentity | undefined)?.nodeId ?? "");
+    if (!this.auth(session, text(body.token), nodeId)) return (send(403, { error: "bad token" }), true);
+    const decline = typeof body.decline === "string" ? body.decline : "";
+    const live = session!;
+    if (decline) {
+      this.finish(live, decline === "busy" ? "busy" : "declined", decline as CallPayload["reason"]);
+    } else {
+      live.state = "active";
+      live.startedAt = Date.now();
+      this.emit(live, "accepted", nodeId);
+    }
+    send(200, { ok: true });
+    return true;
+  }
+
+  private async onEnd(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
+    const body = await readJson(req);
+    const session = this.sessions.get(text(body.callId));
+    if (session?.role === "guest") {
+      this.finish(session, (text(body.state) || "ended") as CallPayload["state"], body.reason as CallPayload["reason"]);
+    }
+    send(200, { ok: true });
+    return true;
+  }
+
+  private async onRtc(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
+    const body = await readJson(req);
+    const nodeId = text(body.nodeId);
+    const session = this.auth(this.sessions.get(text(body.callId)), text(body.token), nodeId);
+    if (!session) return (send(403, { error: "bad token" }), true);
+    if (session.state === "ended" || session.state === "missed" || session.state === "declined")
+      return (send(409, { error: "call ended" }), true);
+    this.applyRtc(session, body, nodeId);
+    send(200, { ok: true });
+    return true;
+  }
+
+  private applyRtc(session: CallSession, body: Record<string, unknown>, nodeId: string): void {
+    const kind = text(body.kind);
+    if (kind === "bye") {
+      this.hangup(session);
+      return;
+    }
+    if (kind === "accept") {
+      session.state = "active";
+      session.startedAt ??= Date.now();
+      return;
+    }
+    if (!kind) return;
+    const data = signalData(body);
+    this.emit(session, kind, nodeId, data);
+    if (kind === "offer" || kind === "answer" || kind === "ice" || kind === "mute") {
+      this.relay(session, kind, data);
+    }
+  }
+
+  private hangup(session: CallSession): void {
+    this.finish(session, "ended", "hangup");
+    if (session.role !== "host") return;
+    const other = session.tokens.get(session.peerNodeId) ?? "";
+    void this.send(session.peerAddr ?? session.hostAddr, session.peerPort ?? session.hostPort, "/call/end", {
+      callId: session.callId,
+      token: other,
+      from: this.opts.nodeId,
+      state: "ended",
+      reason: "hangup",
+    }).catch(() => undefined);
+  }
+
+  private async onSignal(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
+    const body = await readJson(req);
+    const nodeId = text(body.nodeId);
+    const session = this.auth(this.sessions.get(text(body.callId)), text(body.token), nodeId);
+    if (!session) return (send(403, { error: "bad token" }), true);
+    const kind = text(body.kind);
+    if (kind) this.emit(session, kind, nodeId, signalData(body));
+    send(200, { ok: true });
+    return true;
+  }
+
+  private async onEvents(req: http.IncomingMessage, res: http.ServerResponse, url: URL, send: Send) {
+    const nodeId = url.searchParams.get("nodeId") ?? "";
+    const session = this.auth(
+      this.sessions.get(url.searchParams.get("callId") ?? ""),
+      url.searchParams.get("token") ?? "",
+      nodeId,
+    );
+    if (!session) return (send(403, { error: "bad token" }), true);
+    const since = Number(url.searchParams.get("since")) || 0;
+    const reply = (): void => {
+      const events = session.events.filter((e) => e.seq > since);
+      send(200, { events, next: events.length ? events[events.length - 1].seq : since });
+    };
+    if (session.events.some((e) => e.seq > since)) {
+      reply();
+      return true;
+    }
+    await new Promise<void>((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer);
+        session.waiters.delete(wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, 25_000);
+      session.waiters.add(wake);
+      timer.unref?.();
+      res.on("close", wake);
+    });
+    if (!res.writableEnded) reply();
+    return true;
+  }
+
+  private onState(_req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send, loopback: boolean) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    send(200, { call: this.state() });
+    return true;
+  }
+
+  private onRinging(_req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send, loopback: boolean) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    send(200, { calls: this.ringing() });
+    return true;
+  }
+
+  private onInfo(_req: http.IncomingMessage, _res: http.ServerResponse, url: URL, send: Send) {
+    const session = this.auth(
+      this.sessions.get(url.searchParams.get("callId") ?? ""),
+      url.searchParams.get("token") ?? "",
+      url.searchParams.get("nodeId") ?? "",
+    );
+    if (!session) return (send(403, { error: "bad token" }), true);
+    send(200, {
+      callId: session.callId,
+      mode: session.mode,
+      state: session.state,
+      host: session.hostNodeId,
+      title: session.title,
+      startedAt: session.startedAt,
+    });
+    return true;
+  }
+
+  /** 本机当前的通话（内网通页面刷新 / 接听后拉状态用）。 */
+  state(): Record<string, unknown> | null {
+    const session = [...this.sessions.values()].find((s) => s.role === "guest" && s.state === "active");
+    if (!session) return null;
+    return {
+      callId: session.callId,
+      state: session.state,
+      token: session.tokens.get(this.opts.nodeId),
+      nodeId: this.opts.nodeId,
+      signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
+      peer: { nodeId: session.hostNodeId, nickname: session.title },
+      title: session.title,
+    };
+  }
+
+  /** 来电列表（内网通页面轮询本地 peer 用）。 */
+  ringing(): Record<string, unknown>[] {
+    return [...this.sessions.values()]
+      .filter((s) => s.role === "guest" && s.state === "ringing")
+      .map((s) => ({
+        callId: s.callId,
+        title: s.title,
+        from: { nodeId: s.hostNodeId, nickname: s.title },
+        at: s.createdAt,
+      }));
+  }
+}

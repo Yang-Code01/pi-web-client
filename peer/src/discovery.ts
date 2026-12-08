@@ -42,7 +42,8 @@ function normUpdates(raw: unknown): AnnounceUpdates | null {
  * 这台机器声明 / 认识的全部能力。**只在这里写一份**：announce 包、hello 应答、入站白名单
  * 三处都读它，否则加一个能力漏改一处，同一台机器从两条路报出去的能力集就不一样了（评审 #847）。
  */
-export const PEER_CAPABILITIES = [MIXED_CAPABILITY, EDIT_CAPABILITY];
+export const CALL_CAPABILITY = "call-v1";
+export const PEER_CAPABILITIES = [MIXED_CAPABILITY, EDIT_CAPABILITY, CALL_CAPABILITY];
 
 const SUPPORTED_CAPABILITIES = new Set(PEER_CAPABILITIES);
 

@@ -40,6 +40,7 @@ import { assertMixedGate } from "./mixed-gate.ts";
 import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
+import { createCalls } from "./call-setup.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -55,7 +56,6 @@ export interface PeerContext {
   groups: Groups;
   game: GameService;
 }
-
 /**
  * 读 JSON 请求体。**留在 http.ts**：返回 `any`（二十多个调用点直接取字段），而
  * `no-explicit-any` 的存量基线登记在本文件里，搬到 httpkit.ts 就算新增违规（D498）。
@@ -184,6 +184,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     assertMixedGate(peerId, { nodeId, online: (id) => discovery.byId(id) });
   // 「自己」那一行（见 self-endpoints.ts）：每次请求现算 —— 昵称/头像能在 POST /config 里改。
   const selfNow = () => selfRow({ nodeId, nickname: cfg.nickname, port: cfg.port, avatar: cfg.avatar });
+  const calls = createCalls({ nodeId, cfg, discovery, history });
   const configView = () => ({
     hidden: cfg.hidden,
     pauseFiles: cfg.pauseFiles,
@@ -198,6 +199,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     const loopback = isLoopback(req);
     const from = req.socket.remoteAddress ?? "";
     try {
+      if (url.pathname.startsWith("/call/") && (await calls.handle(req, res, url, loopback))) return;
       if (url.pathname === "/status" && req.method === "GET") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         return json(res, 200, {

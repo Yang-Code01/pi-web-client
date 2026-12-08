@@ -1,0 +1,120 @@
+import type http from "node:http";
+
+/** `/api/peer/call/*` 的转调：桥只管鉴权与广播，通话状态在 peer 里。 */
+export interface PeerCallRouteCtx {
+  url: URL;
+  req: http.IncomingMessage;
+  publicReq: boolean;
+  loopbackPeer: boolean;
+  send: (status: number, body: unknown) => unknown;
+  broadcast: (msg: Record<string, unknown>) => void;
+  peer: {
+    startCall(peer: string, title: string): Promise<unknown>;
+    acceptCall(callId: string): Promise<unknown>;
+    declineCall(callId: string, reason: string): Promise<unknown>;
+    callRtc(body: unknown): Promise<unknown>;
+    callEvents(query: string): Promise<unknown>;
+    callState(): Promise<unknown>;
+    ringingCalls(): Promise<unknown>;
+  };
+}
+
+type Route = (ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>) => Promise<void>;
+
+const routes: Record<string, { method: string; run: Route }> = {
+  "/api/peer/call/push": { method: "POST", run: push },
+  "/api/peer/call/start": { method: "POST", run: start },
+  "/api/peer/call/accept": { method: "POST", run: accept },
+  "/api/peer/call/decline": { method: "POST", run: decline },
+  "/api/peer/call/rtc": { method: "POST", run: rtc },
+  "/api/peer/call/events": { method: "GET", run: events },
+  "/api/peer/call/state": { method: "GET", run: state },
+  "/api/peer/call/ringing": { method: "GET", run: ringing },
+};
+
+export async function handlePeerCallRoute(ctx: PeerCallRouteCtx): Promise<boolean> {
+  const route = routes[ctx.url.pathname];
+  if (!route || route.method !== ctx.req.method) return false;
+  await route.run(ctx, () => readBody(ctx.req));
+  return true;
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+async function push(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  if (ctx.publicReq || !ctx.loopbackPeer) {
+    ctx.send(403, { error: "loopback only" });
+    return;
+  }
+  ctx.broadcast({ type: "peer.call", ...(await body()) });
+  ctx.send(200, { ok: true });
+}
+
+async function start(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    const data = await body();
+    ctx.send(200, await ctx.peer.startCall(text(data.peer), text(data.title)));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function accept(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.acceptCall(text((await body()).callId)));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function decline(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    const data = await body();
+    ctx.send(200, await ctx.peer.declineCall(text(data.callId), text(data.reason) || "declined"));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function rtc(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.callRtc(await body()));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function events(ctx: PeerCallRouteCtx): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.callEvents(ctx.url.searchParams.toString()));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function state(ctx: PeerCallRouteCtx): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.callState());
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function ringing(ctx: PeerCallRouteCtx): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.ringingCalls());
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  if (!chunks.length) return {};
+  try {
+    return (JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>) ?? {};
+  } catch {
+    return {};
+  }
+}

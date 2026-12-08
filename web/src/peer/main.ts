@@ -42,6 +42,7 @@ import { PreviewLayer } from "./preview-layer.ts";
 import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
+import { callButton, callCard, initCallHost } from "./call-host.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { polls } from "./peer-polls.ts";
 
@@ -140,7 +141,7 @@ interface Entry extends GameEntryFields {
   at: number;
   from: { nodeId: string; nickname?: string; hostname?: string; port?: number; avatar?: string };
   to: { kind: "node" | "group"; id: string };
-  kind: "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys";
+  kind: "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "call" | "react" | "pin" | "sys";
   /** 群灰条（建群 / 改名 / 拉人 / 退群 / 换发布者）。 */
   sys?: {
     op: "create" | "rename" | "invite" | "leave" | "publisher";
@@ -171,6 +172,8 @@ interface Entry extends GameEntryFields {
   replyTo?: { id: string; from: string; excerpt: string };
   /** `kind:"recall"` 指向被撤回的那条（页面不单独画它，只把原气泡换成灰条）。 */
   ref?: string;
+  /** `kind:"call"` 的通话摘要（时长/状态）。 */
+  call?: { callId: string; state: string; durationSec?: number; reason?: string };
   /** `kind:"note"` 的记录包（#507）。 */
   note?: NoteInfo;
   /** 视图字段（peer 折叠出来，不落盘）：这条已经被撤回。 */
@@ -608,30 +611,10 @@ function inFlight(t: Transfer): boolean {
   return t.status === "sending" || t.status === "receiving";
 }
 
-/**
- * 这一次开页面期间「我发出去过 / 亲眼看着它开始传」的那些传输 id。
- *
- * 为什么要有它：传完了历史里会有真卡片顶掉占位；**传失败的永远不会**，直接撤掉只会让人觉得
- * 「刚才那个文件呢」。所以失败的留一张红卡在最后，但只留这一批 id —— `/transfers` 会把失败
- * 记录留到 peer 重启（最多 20 条），不设这个闸，隔天打开会话尾巴上就是一串昨天半夜的红卡。
- *
- * 记账有两个入口：轮询里看到还在传（收别人的那次），以及**自己刚按了「发送」并拿到 id**
- * （`sendStaged()`）—— 后者不能省：像「发给已离线的 1:1 联系人」「只读更新组」「不在名册」
- * 这类失败在 `Files.run()` 开头就抛，状态从 sending 直接跳到 failed，1.2 秒一轮的轮询一次都
- * 看不到它 sending，只靠轮询记账的话对话里既没有占位也没有红卡，人就彻底不知道没发出去。
- */
+/** 本次开页面期间「我发出去过 / 亲眼看到开始传」的传输 id；失败卡只留这一批，自己刚发送拿到 id 时也要记账。 */
 const seenInFlight = new Set<string>();
 
-/**
- * 这个会话里正在传（或传失败了）的东西，按开始时间排。
- *
- * 为什么要它：peer 只在整份文件传完、核完哈希之后才往历史里写卡片（`Files.run()` 的最后一件事），
- * 所以传输期间对话流里一条都没有 —— 用户 2026-11-30 报「发送大文件没有进度提示，发图片、视频时
- * 不知道当前进度」。`/transfers` 本来每 1.2 秒就在手上，补进消息流就够，不用动协议。
- *
- * 认会话靠 `thread ?? peerId`：1:1 两个方向都是对方的 nodeId，群文件发出去时 peerId 就是群 id，
- * 收进来时 peerId 是发件人、另有 `thread` 指回群（见 peer/src/files.ts 的 `Transfer.thread`）。
- */
+/** 正在传 / 传失败的传输，按开始时间排，补进消息流；认会话用 `thread ?? peerId`。 */
 function liveTransfers(threadId: string): Transfer[] {
   if (!threadId) return [];
   return S.transfers
@@ -1808,6 +1791,7 @@ function renderChat(): void {
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
   const view = cardViewToggle();
+  const callBtn = callButton(t, () => void calls.start({ nodeId: t.nodeId, nickname: t.nickname }));
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
     // 混合消息两种外观（用户 2026-12-02 ④）：一体卡看内容、摘要看脉络，点一下换。
@@ -1816,6 +1800,7 @@ function renderChat(): void {
       renderMain();
     }),
     ...(t.group ? [iconBtn("group", tr("群成员"), () => membersModal(t))] : []),
+    ...(!t.group && t.nodeId !== myId() && !readonly ? [callBtn] : []),
     ...(readonly ? [] : [iconBtn("attach", tr("发文件"), () => void openPicker(t.nodeId))]),
     iconBtn("more", tr("更多"), (ev) => {
       const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
@@ -2727,6 +2712,8 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
+  } else if (e.kind === "call") {
+    box.append(callCard(e.text));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
@@ -5593,8 +5580,19 @@ async function boot(): Promise<void> {
   void postJson("/api/peer/presence").catch(() => {});
 }
 
-void boot();
+const calls = initCallHost({
+  myId,
+  toast,
+  refresh: () => {
+    void loadThreads();
+    if (S.thread) void loadMessages().then(() => renderMain());
+  },
+  canCall: () => window.isSecureContext && Boolean(navigator.mediaDevices),
+  openThread: (peer) => openThread(peer.nodeId),
+});
 window.addEventListener("resize", fitPeerComposer);
+
+void boot();
 
 polls.add(5000, () => {
   void loadStatus().then(() => {
@@ -5636,6 +5634,7 @@ const heartbeat = (): void => {
   if (document.hidden) return;
   void postJson("/api/peer/presence").catch(() => {});
 };
+polls.add(2000, () => void calls.tick());
 polls.add(60_000, heartbeat);
 // 更新组的播报进度在 bridge 上，别等用户手动刷新才看到（评审 #13）。
 polls.add(60_000, () => {

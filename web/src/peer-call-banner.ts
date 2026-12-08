@@ -1,0 +1,88 @@
+import { h } from "./peer/dom.ts";
+import { ringStart, ringStop } from "./peer/ringtone.ts";
+import { tr } from "./i18n/index.ts";
+
+interface RingMsg {
+  event?: string;
+  callId: string;
+  title?: string;
+  from: { nodeId: string; nickname: string };
+}
+
+export interface CallBannerHost {
+  toast(text: string): void;
+  peerSheetOpen(): boolean;
+  openPeer(): void;
+}
+
+/** 主页面上的来电横幅（#972）：面板没开时响铃，接听后把内网通面板打开。 */
+export class PeerCallBanner {
+  private node: HTMLElement | null = null;
+  private readonly host: CallBannerHost;
+
+  constructor(host: CallBannerHost) {
+    this.host = host;
+  }
+
+  handle(msg: unknown): void {
+    const m = msg as { type?: string } & RingMsg;
+    if (m?.type !== "peer.call" || m.event !== "ring" || !m.callId) return;
+    if (this.host.peerSheetOpen()) return;
+    this.ring(m);
+  }
+
+  private ring(m: RingMsg): void {
+    this.hide();
+    ringStart();
+    const card = h("div", "peer-call-ring");
+    const av = h("div", "pcr-av", m.from.nickname.slice(0, 1));
+    const text = h("div", "pcr-text");
+    text.append(h("div", "pcr-name", m.from.nickname), h("div", "pcr-sub", tr("语音通话")));
+    const acts = h("div", "pcr-acts");
+    const no = h("button", "pcr-btn no", tr("拒绝"));
+    no.type = "button";
+    no.addEventListener("click", () => void this.decline(m.callId));
+    const yes = h("button", "pcr-btn yes", tr("接听"));
+    yes.type = "button";
+    yes.addEventListener("click", () => void this.accept(m.callId));
+    acts.append(no, yes);
+    card.append(av, text, acts);
+    document.body.append(card);
+    this.node = card;
+  }
+
+  private async accept(callId: string): Promise<void> {
+    try {
+      await this.post("/api/peer/call/accept", { callId });
+      this.hide();
+      this.host.openPeer();
+    } catch (err) {
+      this.host.toast((err as Error).message);
+    }
+  }
+
+  private async decline(callId: string): Promise<void> {
+    try {
+      await this.post("/api/peer/call/decline", { callId, reason: "declined" });
+    } catch (err) {
+      this.host.toast((err as Error).message);
+    }
+    this.hide();
+  }
+
+  private hide(): void {
+    ringStop();
+    this.node?.remove();
+    this.node = null;
+  }
+
+  private async post(url: string, body: unknown): Promise<void> {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  }
+}

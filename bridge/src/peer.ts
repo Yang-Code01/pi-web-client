@@ -161,9 +161,9 @@ export class PeerHost {
   private threadPollPrimed = false;
   private onNewMessage: ((thread: PeerThread) => void) | null = null;
 
-  private readonly opts: { port: number; entry: string | null; log: (msg: string) => void };
+  private readonly opts: { port: number; bridgePort: number; entry: string | null; log: (msg: string) => void };
 
-  constructor(opts: { port: number; entry: string | null; log: (msg: string) => void }) {
+  constructor(opts: { port: number; bridgePort: number; entry: string | null; log: (msg: string) => void }) {
     this.opts = opts;
     if (!opts.entry) this.reason = "peer 还没构建：在仓库根目录跑 npm run build:peer";
   }
@@ -233,7 +233,11 @@ export class PeerHost {
     this.reason = "";
     this.probeTries = 0;
     const child = fork(entry, [], {
-      env: { ...process.env, PI_PEER_PORT: String(this.opts.port) },
+      env: {
+        ...process.env,
+        PI_PEER_PORT: String(this.opts.port),
+        PI_BRIDGE_PORT: String(this.opts.bridgePort),
+      },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       // fork 的 windowsHide 默认 false：bridge 自己没有控制台时（服务 / 计划任务 / detached 启动器），
       // Windows 会给 peer 新分配一个全黑的空控制台窗口。peer 的输出走 pipe，不需要那个窗口。
@@ -412,8 +416,39 @@ export class PeerHost {
     return parsed;
   }
 
-  private call(pathname: string, body?: unknown): Promise<any> {
+  private call(pathname: string, body?: unknown): Promise<unknown> {
     return this.request("POST", pathname, body);
+  }
+
+  startCall(peer: string, title: string): Promise<unknown> {
+    return this.request("POST", "/call/start", { peer, title });
+  }
+
+  acceptCall(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/accept-local", { callId });
+  }
+
+  declineCall(callId: string, reason: string): Promise<unknown> {
+    return this.request("POST", "/call/decline-local", { callId, reason });
+  }
+
+  callState(): Promise<unknown> {
+    return this.request("GET", "/call/state");
+  }
+
+  callRtc(body: unknown): Promise<unknown> {
+    return this.request("POST", "/call/rtc", body);
+  }
+
+  async callEvents(query: string): Promise<unknown> {
+    const res = await fetch(`http://127.0.0.1:${this.opts.port}/call/events?${query}`, {
+      signal: AbortSignal.timeout(30_000),
+    });
+    return res.json();
+  }
+
+  ringingCalls(): Promise<unknown> {
+    return this.request("GET", "/call/ringing");
   }
 
   threads(): Promise<{ threads: PeerThread[] }> {

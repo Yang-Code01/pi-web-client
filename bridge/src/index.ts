@@ -308,6 +308,7 @@ import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
 import { LearningStore } from "./learning/store.ts";
 import { handleLearningRoute } from "./learning/http.ts";
+import { handlePeerCallRoute } from "./peer-call-routes.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { isLoopbackPeer, peerOf } from "./loopback.ts";
 import { claimRoute, watchPeerNotify } from "./peernotify.ts";
@@ -750,6 +751,14 @@ function autoModelSlots(raw: unknown): { a: AutoModel; b: AutoModel } {
   return { a: pick("a"), b: pick("b") };
 }
 
+function bodyText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+async function readCallBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return (await readBody(req).catch(() => ({}))) as Record<string, unknown>;
+}
+
 async function main(): Promise<void> {
   if (handlePassphraseFlag(process.argv.slice(2))) return;
   // #588：只有「这台机器以前跑过这个服务」才值得告知更新。全新的一份状态目录属于第一次装 ——
@@ -859,7 +868,7 @@ async function main(): Promise<void> {
 
   // #45：peer 是独立子进程（自己绑 7865、要被局域网访问），bridge 只托管它并把状态转给页面。
   const peerOn = process.env.PI_PEER !== "0";
-  const peer = new PeerHost({ port: cfg.peerPort, entry: peerOn ? peerEntry() : null, log });
+  const peer = new PeerHost({ port: cfg.peerPort, bridgePort: cfg.port, entry: peerOn ? peerEntry() : null, log });
   if (peerOn) peer.start();
   else log("peer 已禁用（PI_PEER=0）");
 
@@ -951,7 +960,7 @@ async function main(): Promise<void> {
       }
       // The token is the identity: it resolves to exactly one session, so nothing in the body can
       // claim to be another one.
-      const session = sessions.byLoopbackToken(String(body.token ?? ""));
+      const session = sessions.byLoopbackToken(bodyText(body.token));
       if (!session) {
         log(`ask rejected: bad token from ${peer}`);
         return json(res, 403, { error: "bad token" });
@@ -1015,14 +1024,14 @@ async function main(): Promise<void> {
       const peer = peerOf(req);
       if (!isLoopbackPeer(peer))
         return json(res, 403, { ok: false, reason: "non-loopback", text: "预览只接受本机回环的请求。" });
-      const body = await readBody(req).catch(() => ({}));
-      const session = sessions.byLoopbackToken(String(body.token ?? ""));
+      const body = await readCallBody(req);
+      const session = sessions.byLoopbackToken(bodyText(body.token));
       if (!session) {
         log(`preview.open rejected: bad token from ${peer}`);
         return json(res, 403, { ok: false, reason: "bad-token", text: "回环凭据不对。" });
       }
       const sess = { cwd: session.state.cwd, file: session.state.file };
-      const rawPath = String(body.path ?? "");
+      const rawPath = bodyText(body.path);
       let abs: string;
       try {
         abs = resolvePreviewPath(sess, rawPath);
@@ -1206,6 +1215,18 @@ async function main(): Promise<void> {
       return json(res, 401, { error: "unauthorized" });
     }
     if (await handleLearningRoute({ url, req, res, store: learningStore, readBody, json })) return;
+    if (
+      await handlePeerCallRoute({
+        url,
+        req,
+        publicReq,
+        loopbackPeer,
+        send: (status, body) => json(res, status, body),
+        broadcast,
+        peer,
+      })
+    )
+      return;
     if (url.pathname === "/api/peer") {
       const view = peer.view();
       return json(res, 200, { ...view, enabled: peerOn && view.enabled });

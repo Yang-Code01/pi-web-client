@@ -6107,4 +6107,16 @@ export const en: Dict = {
   "发在这里的文字和文件只留在本机；文件会复制一份到收件目录。":
     "Text and files you send here stay on this machine; files get copied into the inbox folder.",
   "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
+  通话需要在本机页面上打开: "Calls need this page opened on this device",
+  已经在通话中: "Already in a call",
+  语音通话: "Voice call",
+  对方不在线: "This person is offline",
+  接听: "Answer",
+  "接听中…": "Answering…",
+  "正在接通…": "Connecting…",
+  通话中: "In call",
+  连接中断: "Connection lost",
+  通话已结束: "Call ended",
+  对方未接听: "No answer",
+  挂断: "Hang up",
 };

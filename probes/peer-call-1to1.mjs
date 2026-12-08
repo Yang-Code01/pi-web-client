@@ -1,0 +1,231 @@
+/**
+ * #972：1:1 语音通话闭环（从 A 的标题栏电话按钮到双方音频、历史卡片）。
+ *
+ * 跑法（两份隔离实例共用组播，口令 test）：
+ *   node probes/peer-call-1to1.mjs 17931 17934
+ * A 主页面 /peer，B 主页面（面板关着，验主页面响铃）。没有麦克风时用 Chromium 的假设备。
+ */
+import { loadPlaywright } from "../tools/playwright.mjs";
+
+const A = Number(process.argv[2] ?? 0);
+const B = Number(process.argv[3] ?? 0);
+if (!A || !B) {
+  console.log("用法：node probes/peer-call-1to1.mjs <A bridge> <B bridge>");
+  process.exit(2);
+}
+const base = (p) => `http://127.0.0.1:${p}`;
+let bad = 0;
+const check = (name, ok, extra = "") => {
+  if (!ok) bad++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? `  — ${extra}` : ""}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function login(port) {
+  const res = await fetch(`${base(port)}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: "test" }),
+  });
+  const raw = res.headers.get("set-cookie") ?? "";
+  const [pair] = raw.split(";");
+  const [name, ...rest] = pair.split("=");
+  return { name, value: rest.join("="), header: pair };
+}
+async function idOf(port) {
+  const res = await fetch(`${base(port)}/api/peer`);
+  const data = await res.json();
+  return data.status?.nodeId ?? "";
+}
+async function send(port, cookie, peer, text) {
+  await fetch(`${base(port)}/api/peer/send`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ peer, text }),
+  });
+}
+
+const ca = await login(A);
+const cb = await login(B);
+const aid = await idOf(A);
+const bid = await idOf(B);
+check("两边 peer 都起来了", Boolean(aid && bid), `${aid.slice(0, 8)} / ${bid.slice(0, 8)}`);
+await send(A, ca.header, bid, "通话探针 A→B");
+await send(B, cb.header, aid, "通话探针 B→A");
+
+const { chromium } = await loadPlaywright();
+const browser = await chromium.launch({
+  channel: "msedge",
+  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+});
+const errors = [];
+const mk = async (port, cookie) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 820 } });
+  await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: base(port) }]);
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
+  page.on("console", (m) => {
+    if (m.text().startsWith("[call]")) console.log(port, m.text());
+    if (m.type() === "error" && !m.text().includes("404")) errors.push(`${port} console: ${m.text()}`);
+  });
+  return page;
+};
+
+const pa = await mk(A, ca);
+const pb = await mk(B, cb);
+await pa.goto(`${base(A)}/peer`, { waitUntil: "networkidle" });
+await pb.goto(`${base(B)}/`, { waitUntil: "networkidle" });
+
+// A 打开与 B 的会话，点电话。
+await pa
+  .getByText("Bob", { exact: false })
+  .first()
+  .click()
+  .catch(() => {});
+await pa.waitForTimeout(400);
+const callBtn = pa.locator('.head .icon-btn[title="语音通话"]');
+check("A 标题栏有电话按钮", (await callBtn.count()) === 1);
+await callBtn.click();
+
+// B 主页面响铃；接听后自动打开面板。
+const ring = pb.locator(".peer-call-ring");
+await ring.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
+check(
+  "B 主页面出现来电横幅",
+  await ring.isVisible(),
+  await pb
+    .locator("body")
+    .innerText()
+    .catch(() => ""),
+);
+await pb.locator(".pcr-btn.yes").click();
+const frame = pb.frameLocator(".peer-frame");
+const layerB = frame.locator(".call-layer");
+await layerB.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+check("B 接听后面板打开并进入通话层", await layerB.isVisible());
+
+const layerA = pa.locator(".call-layer");
+await layerA.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+check("A 进入通话层", await layerA.isVisible());
+
+// 音频连接上之后计时开始走。
+await pa.waitForTimeout(3500);
+console.log(
+  "A layer:",
+  await pa.locator(".call-layer").count(),
+  (
+    await pa
+      .locator(".call-layer")
+      .innerText()
+      .catch(() => "")
+  )
+    .split("\n")
+    .join(" | "),
+);
+console.log(
+  "A toasts:",
+  (
+    await pa
+      .locator(".toast")
+      .allInnerTexts()
+      .catch(() => [])
+  ).join(" / "),
+);
+const clockA = await pa
+  .locator(".call-clock")
+  .innerText()
+  .catch(() => "00:00");
+const clockB = await frame
+  .locator(".call-clock")
+  .innerText()
+  .catch(() => "00:00");
+console.log(
+  "B layer:",
+  await frame.locator(".call-layer").count(),
+  (
+    await frame
+      .locator(".call-layer")
+      .innerText()
+      .catch(() => "")
+  )
+    .split("\n")
+    .join(" | "),
+);
+check("A 计时在走", clockA !== "00:00", clockA);
+check("B 计时在走", clockB !== "00:00", clockB);
+check("A 有远端音轨", (await pa.locator("audio.call-audio").count()) > 0);
+console.log(
+  "A audios:",
+  await pa.evaluate(() =>
+    [...document.querySelectorAll("audio")].map((a) => ({
+      cls: a.className,
+      src: Boolean(a.srcObject),
+      n: a.srcObject?.getAudioTracks().length ?? 0,
+    })),
+  ),
+);
+check("B 有远端音轨", (await frame.locator("audio.call-audio").count()) > 0);
+
+// 静音只改本地音轨，按钮进 off 态。
+if (await pa.locator(".call-mic").count()) await pa.locator(".call-mic").click();
+check("A 有静音按钮", (await pa.locator(".call-mic").count()) > 0);
+if (await pa.locator(".call-mic").count())
+  check("A 静音按钮进入 off", await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off")));
+if (await pa.locator(".call-mic").count()) await pa.locator(".call-mic").click();
+check("A 再点静音回到 on", !(await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off"))));
+
+// A 挂断，两边结束并落历史卡片。
+if (await pa.locator(".call-hang").count()) await pa.locator(".call-hang").click();
+else console.log("no hang button");
+await sleep(800);
+check("A 通话层消失", (await pa.locator(".call-layer").count()) === 0);
+check("B 通话层消失", (await frame.locator(".call-layer").count()) === 0);
+await pa.waitForTimeout(1200);
+const cardA = await pa
+  .locator(".call-card")
+  .last()
+  .innerText()
+  .catch(() => "");
+const cardB = await frame
+  .locator(".call-card")
+  .last()
+  .innerText()
+  .catch(() => "");
+console.log(
+  "B cards:",
+  await frame.locator(".call-card").count(),
+  "entries:",
+  (await frame.locator(".msg").count()).toString(),
+);
+check("A 历史出现通话卡", cardA.includes("语音通话"), cardA);
+check("B 历史出现通话卡", cardB.includes("语音通话"), cardB);
+// 拒接：A 再打一次，B 点拒绝；A 看到未接听，B 不新增通话卡。
+await pa
+  .locator(".peer-frame")
+  .count()
+  .catch(() => 0);
+// 先把 B 的面板关掉，来电才会回到主页面横幅；A 保持已打开的话题。
+const closeB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
+if (await closeB.count()) await closeB.first().click();
+await pa.waitForTimeout(300);
+check("A 挂断后电话按钮还在", (await callBtn.count()) === 1);
+await callBtn.click();
+await ring.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
+check("B 第二次来电横幅", await ring.isVisible());
+const cardsBefore = await frame.locator(".call-card").count();
+await pb.locator(".pcr-btn.no").click();
+await pa.waitForTimeout(900);
+const toastText = (
+  await pa
+    .locator(".toast")
+    .allInnerTexts()
+    .catch(() => [])
+).join(" / ");
+check("A 看到对方未接听", /未接听|已拒绝/.test(toastText), toastText);
+check("B 拒接后不新增通话卡", (await frame.locator(".call-card").count()) === cardsBefore);
+await pa.waitForTimeout(800);
+check("页面没有未捕获异常", errors.length === 0, errors.join(" | "));
+
+await browser.close();
+console.log(bad ? `\n${bad} 项不合格` : "\n全过");
+process.exit(bad ? 1 : 0);

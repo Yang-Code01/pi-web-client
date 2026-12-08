@@ -41,6 +41,7 @@ import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { PeerFrameHost } from "./peer/peer-frame-host.ts";
+import { PeerCallBanner } from "./peer-call-banner.ts";
 import { buildPeerHead } from "./peer/peer-head.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { markKeyword } from "./browser-ops.ts";
@@ -1572,7 +1573,6 @@ export class App {
    *  pending 带消费预算（见 `focusfollow.ts`）：一次键盘动作连来的几条重画各还一次，预算见底即清，
    *  之后的普通重画（改名、收推送…）不再抢焦点。 */
   private pendingFocus: PendingFocusState = { card: null, ws: null };
-
   constructor(me: Me) {
     this.me = me;
     this.tunnel = me.tunnel;
@@ -1586,6 +1586,15 @@ export class App {
     this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
+    const peerCall = new PeerCallBanner({
+      toast: (text) => this.flashToast(text, false, 3000),
+      peerSheetOpen: () => this.sheetKind === "peer",
+      openPeer: () => this.openPeerSheet(),
+    });
+    this.msgRouter.add((msg) => {
+      peerCall.handle(msg);
+      return false;
+    });
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
@@ -2219,18 +2228,7 @@ export class App {
     root.dataset.stTight = String(wasTight ? w <= 640 + band : w <= 640);
   }
 
-  /**
-   * 控制台能长到多宽（视觉 px）= 宿主 content box 的宽。**只在没面板可量时用**
-   * （有面板时 `paintConsoleFolds()` 直接量它自己的 `clientWidth`，那是真实内容宽）。
-   * 宿主优先从**调用方给的那扇面板**往上认（`con.parentElement`）：一个页面上可能同时挂着几扇控制台
-   * （设置、模型、交接），全局 `querySelector` 会拿别人的宿主算自己的档位。
-   *
-   * `.st-back` 的 padding **跟着档位变**（基准 20px，窄版 10px、紧版 0），所以这里固定用基准 20×2 估：
-   * 估出来会与窄版的真实宽度差 20px，但「不会抖」那件事已经交给 `paintConsoleFolds()` 的滞回了。
-   * `.sheet-back`（0 / 16 / 24px，看断点与 `.center`）的留白不由 `data-st-*` 控制，读 computed 才对 ——
-   * 读一次缓存一次（`sheetHostPad()`）：这条路径在拖滑杆时每帧都过，`getComputedStyle()` 会强制同步排版。
-   * 面板还没挂上去（首帧、构造期）才退回视口估 —— 那时没有任何东西可量。
-   */
+  /** 控制台视觉宽 = 宿主 content box；有面板时量它自己的 clientWidth，没面板才用这里的估算。 */
   private consoleAvail(con?: HTMLElement | null): number {
     const parent = con?.parentElement ?? null;
     const host =
