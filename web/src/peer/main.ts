@@ -11,6 +11,8 @@ import "../sheet/sheet.css";
 import { bootTheme } from "../theme.ts";
 import { AVATAR_IDS, avatarUrl, customAvatarHash, randomAvatarId } from "./avatars.ts";
 import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
+import { pushReactRecent } from "./react-recent.ts";
+import { reactStrip, type ReactMenuHost } from "./react-menu.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
 import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
@@ -2177,6 +2179,8 @@ async function react(e: Entry, t: Thread, emoji: string): Promise<void> {
   const on = !(e.reactions ?? []).some((r) => r.emoji === emoji && r.who.includes(myId()));
   try {
     await postJson("/api/peer/react", { peer: t.nodeId, id: e.id, emoji, on });
+    // 只记「真的加上了」的那一下：取消回应不该把那个表情当成最近用过的（D549）。
+    if (on) pushReactRecent(emoji);
     await loadMessages(t.nodeId);
     renderMain();
   } catch (err) {
@@ -2204,22 +2208,14 @@ function reactionRow(e: Entry, t: Thread): HTMLElement | null {
   return row;
 }
 
-/** 一排快捷回应，塞进右键菜单的最上面。 */
-function reactStrip(e: Entry, t: Thread): HTMLElement {
-  const strip = h("div", "rstrip");
-  for (const emoji of QUICK_REACTIONS) {
-    const b = h("button", "", emoji) as HTMLButtonElement;
-    b.type = "button";
-    b.title = tr("回应 {p1}", { p1: emoji });
-    if ((e.reactions ?? []).some((r) => r.emoji === emoji && r.who.includes(myId()))) b.classList.add("on");
-    b.addEventListener("click", () => {
-      closeLayer();
-      void react(e, t, emoji);
-    });
-    strip.append(b);
-  }
-  return strip;
-}
+/** 快捷回应条 + 「更多」面板：类型跟着这里的 `Entry` / `Thread` 走，画与落位在 `react-menu.ts`（D549）。 */
+const reactMenuHost: ReactMenuHost<Entry, Thread> = {
+  layer: layerEl,
+  defaults: QUICK_REACTIONS,
+  mine: (e) => (e.reactions ?? []).filter((r) => r.who.includes(myId())).map((r) => r.emoji),
+  closeLayer: () => closeLayer(),
+  react: (e, t, emoji) => void react(e, t, emoji),
+};
 
 // ---------------------------------------------------------------- 多选 / 转发
 
@@ -2935,7 +2931,7 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
     items.push({ label: tr("撤回"), icon: "trash", danger: true, run: () => void recall(e, t) });
   }
   // 快捷回应放在菜单最上面（和微信 / Slack 一样），一起交给 openMenu 量尺寸。
-  openMenu(x, y, items, reactStrip(e, t));
+  openMenu(x, y, items, reactStrip(e, t, reactMenuHost));
 }
 
 // ---------------------------------------------------------------- 已读
