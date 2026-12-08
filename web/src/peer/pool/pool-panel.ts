@@ -48,8 +48,8 @@ export interface PoolPanelHost {
 const POLL_MS = 500;
 /** 倒计时每秒刷一次就够。 */
 const CLOCK_MS = 1000;
-/** 按下后移动不超过这么多像素算「点了一下」，不出杆（避免误触）。 */
-const TAP_SLOP = 6;
+/** 蓄力低于这个百分比当「没蓄」，不出杆（规格：按住蓄力、松手出杆；轻点一下不该打出一杆）。 */
+const MIN_POWER = 8;
 /** 拖白球时，鼠标离母球多近算「抓着母球」（台面毫米）。 */
 const GRAB_RADIUS = PHYS.BALL_R * 1.8;
 /** 击球点圆盘的边长（px）。 */
@@ -119,7 +119,7 @@ export class PoolPanel {
   private busy = false;
   private tip = { tipX: 0, tipY: 0 };
   private aimAt: Point | null = null;
-  private charging: { at: number; x: number; y: number } | null = null;
+  private charging: { at: number } | null = null;
   private placing: Point | null = null;
   private playback: Playback | null = null;
   private played: string | null = null;
@@ -624,7 +624,7 @@ export class PoolPanel {
     e.preventDefault();
     this.canvas.el.setPointerCapture(e.pointerId);
     this.aimAt = at;
-    this.charging = { at: performance.now(), x: e.clientX, y: e.clientY };
+    this.charging = { at: performance.now() };
     this.paint();
   }
 
@@ -659,10 +659,10 @@ export class PoolPanel {
     if (!charging) return;
     this.charging = null;
     this.canvas.el.releasePointerCapture(e.pointerId);
-    const moved = Math.hypot(e.clientX - charging.x, e.clientY - charging.y);
     const power = chargePower(performance.now() - charging.at);
     this.paintPower(0);
-    if (moved > TAP_SLOP && this.aimAt) void this.shoot(power);
+    // 轻点一下（没拖动）不该打出一杆；但拖一下蓄够力是正常出杆 —— 按住不动再松手也算蓄了力。
+    if (power >= MIN_POWER && this.aimAt) void this.shoot(power);
   }
 
   private cancelInput(): void {
