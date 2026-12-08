@@ -62,8 +62,11 @@ function wholeLinkSegment(segment: HTMLElement): boolean {
   if (anchors.length !== 1) return false;
   const href = anchors[0].getAttribute("href") ?? "";
   if (ghLinksIn(href).length === 0) return false;
+  // 图片 / 代码块先看**原文**：`<a><img></a>`（Markdown 的 `[![badge](src)](url)`）这种形状，
+  // 去掉 `a` 会连图一起删掉，克隆里就什么都不剩了 —— 那会把用户那张图换成一张卡。
+  if (segment.querySelector("img, pre")) return false;
   const clone = segment.cloneNode(true) as HTMLElement;
   for (const a of [...clone.querySelectorAll("a")]) a.remove();
-  // `textContent` 里 `<br>` / 空白都不算内容；图片、代码块这类别的节点会留下一截文字或整块结构。
-  return clone.textContent?.replace(/[\s\u00a0\u200b]+/g, "") === "" && !clone.querySelector("img, pre");
+  // `textContent` 里 `<br>` / 空白都不算内容；别的元素要是还留着文字，这一整段就不是「只有一个链接」。
+  return clone.textContent?.replace(/[\s\u00a0\u200b]+/g, "") === "";
 }

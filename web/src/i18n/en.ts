@@ -5211,6 +5211,8 @@ export const en: Dict = {
   "只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}":
     "Only PRs of this session's repository can be reviewed: this card is {p1}, the session is {p2}",
   "交给主界面的「代码评审」评这个 PR": "Hand this PR to the main window's Code review",
+  "没等到会话列表：连上桥、在 {p1} 的检出里开一条会话，再回内网通点一次":
+    "Timed out waiting for the session list: connect to the bridge, open a session in the {p1} checkout, then click the card again",
   "没有 {p1} 的会话：在它的检出里开一个会话，才能把这张卡交给评审":
     "No session for {p1}: open one in its checkout to hand this card to code review",
   "已切到「{p1}」，在右栏「代码评审」里评 {p2}#{p3}":

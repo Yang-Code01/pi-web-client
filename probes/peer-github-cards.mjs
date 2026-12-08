@@ -398,13 +398,13 @@ try {
     return { deco: cs.textDecorationLine, color: cs.color };
   });
   check("混合消息里的链接带下划线", linkStyle.deco.includes("underline"), linkStyle.deco);
-  const accent = await page.evaluate(() =>
-    getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
-  );
+  // 对着**这一段自己的正文色**比：以前拿 `color !== ""` 当判据，任何元素都不会是空串，
+  // 链接还是正文色也照样绿 —— 那等于没守住「看不出能点」这条 bug。
+  const bodyColor = await inline.evaluate((el) => getComputedStyle(el).color);
   check(
     "混合消息里的链接用强调色（不是正文色）",
-    Boolean(accent) && linkStyle.color !== "",
-    `${linkStyle.color} / --accent=${accent}`,
+    linkStyle.color !== bodyColor,
+    `${linkStyle.color} vs 正文 ${bodyColor}`,
   );
 
   // ------------------------------------------------ 8) 右缘那颗「代码评审」（#966）

@@ -1,5 +1,5 @@
 import { tr } from "./i18n/index.ts";
-import { cleanReviewRequest, REVIEW_FRAME, REVIEW_QUERY, type ReviewRequest } from "./peer/review-handoff.ts";
+import { cleanReviewRequest, REVIEW_FRAME, takeReviewDeepLink, type ReviewRequest } from "./peer/review-handoff.ts";
 
 /**
  * 主界面这一侧的跨页动作：内网通（`/peer` 那份文档）喊话，主界面接住。
@@ -125,29 +125,10 @@ const DEEP_LINK_TRIES = 75; // ≈30 秒：连上桥要几秒，会话列表回�
 
 /** 独立标签页那条路：从 URL 里取出这次要商量的 PR，取完就抹掉（刷新不该再切一次会话）。 */
 export function consumeReviewDeepLink(): Partial<ReviewRequest> | null {
-  const url = safeUrl(window.location.href);
-  if (!url) return null;
-  const repo = url.searchParams.get(REVIEW_QUERY);
-  if (!repo) return null;
-  const req: Partial<ReviewRequest> = {
-    repo,
-    number: Number(url.searchParams.get("number") ?? 0),
-    head: url.searchParams.get("head") ?? "",
-  };
-  url.searchParams.delete(REVIEW_QUERY);
-  url.searchParams.delete("number");
-  url.searchParams.delete("head");
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  return req;
-}
-
-/** `new URL` 对一条坏地址会抛；这里只用来读/改自己的 query，读不出来就当没带深链。 */
-function safeUrl(href: string): URL | null {
-  try {
-    return new URL(href);
-  } catch {
-    return null;
-  }
+  const got = takeReviewDeepLink(window.location.href);
+  if (!got) return null;
+  window.history.replaceState(null, "", got.rest);
+  return got.req;
 }
 
 /**
@@ -176,7 +157,17 @@ export function installPeerHandoff(host: PeerHandoffHost): void {
       takeReviewRequest(host, pending);
       return;
     }
-    if (tries++ < DEEP_LINK_TRIES) window.setTimeout(tick, DEEP_LINK_POLL_MS);
+    if (tries++ < DEEP_LINK_TRIES) {
+      window.setTimeout(tick, DEEP_LINK_POLL_MS);
+      return;
+    }
+    // 这 30 秒没等到会话列表（桥没连上、或者一条会话都没有）：这条请求已经从地址栏抹掉了，
+    // 再静默放弃就等于「点了没反应」，而且刷新也找不回来 —— 说清下一步。
+    host.toast(
+      tr("没等到会话列表：连上桥、在 {p1} 的检出里开一条会话，再回内网通点一次", { p1: String(pending.repo ?? "") }),
+      true,
+      TOAST_BAD_MS,
+    );
   };
   tick();
 }
