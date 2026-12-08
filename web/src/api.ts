@@ -8,7 +8,6 @@ import type {
   GitHistory,
   GitInfo,
   GitOpParams,
-  GitRefs,
   GitWorktreeState,
   Me,
   PreviewInfo,
@@ -25,6 +24,7 @@ import type {
   TrSyncResp,
   TunnelState,
 } from "./types.ts";
+import type { GitRefs } from "./git-refs.ts";
 import type {
   JiraDownloadPlan,
   JiraDownloadResult,

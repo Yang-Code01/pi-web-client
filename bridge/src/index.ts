@@ -123,6 +123,7 @@ import {
   type ReviewLang,
   type ReviewMode,
 } from "./review.ts";
+import { checkoutDir, pickFromMessage, textField } from "./review-scope.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
 import {
   AUTO_MARK,
@@ -3254,11 +3255,7 @@ async function main(): Promise<void> {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || dir, session);
       const started = startReview({
         dir,
-        mode: scope.mode,
-        base: scope.base,
-        target: scope.target,
-        commit: scope.commit,
-        pr: scope.pr,
+        ...scope,
         session,
         ghEnv: gh.env,
         model: model.model,
@@ -5440,7 +5437,7 @@ async function main(): Promise<void> {
           case "review.run": {
             const dir = String(msg.dir ?? "");
             const session = String(msg.sessionId ?? "");
-            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode))
+            const mode = ["workspace", "range", "commit", "pr", "worktree"].includes(String(msg.mode))
               ? (String(msg.mode) as ReviewMode)
               : "workspace";
             const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang))
@@ -5467,6 +5464,7 @@ async function main(): Promise<void> {
                   target: String(msg.target ?? ""),
                   commit: String(msg.commit ?? ""),
                   pr: Number(msg.pr) || 0,
+                  worktree: textField(msg, "worktree"),
                   // #666：从链接卡点过来时带的「这张卡属于哪个仓库」，桥上拿它拒掉别仓的号。
                   expectRepo: String(msg.expectRepo ?? ""),
                   session,
@@ -5500,7 +5498,7 @@ async function main(): Promise<void> {
           case "review.auto.start": {
             const session = String(msg.sessionId ?? "");
             const dir = String(msg.dir ?? "");
-            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode))
+            const mode = ["workspace", "range", "commit", "pr", "worktree"].includes(String(msg.mode))
               ? (String(msg.mode) as ReviewMode)
               : "pr";
             const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang))
@@ -5523,6 +5521,10 @@ async function main(): Promise<void> {
                 let branch = gitOut(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
                 // 这份检出是不是本次新建的：只有它会交给合并那一步删（D470）。
                 let created = false;
+                if (mode === "worktree") {
+                  work = checkoutDir(repo, textField(msg, "worktree"));
+                  branch = gitOut(work, ["rev-parse", "--abbrev-ref", "HEAD"]);
+                }
                 if (mode === "pr") {
                   if (!pr) throw new Error("先选一个 PR：自动评审要知道合哪一个");
                   const { view, reason } = await autoPrView(repo, pr, session);
@@ -5685,22 +5687,12 @@ async function main(): Promise<void> {
             // 不触发评审、也不改历史。
             const dir = String(msg.dir ?? "");
             const session = String(msg.sessionId ?? "");
-            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode))
+            const mode = ["workspace", "range", "commit", "pr", "worktree"].includes(String(msg.mode))
               ? (String(msg.mode) as ReviewMode)
               : "pr";
             try {
               const { repo, pinned } = effectiveReviewDir(dir, session);
-              const state = setPick(
-                repo,
-                {
-                  mode,
-                  pr: Number(msg.pr) || 0,
-                  base: String(msg.base ?? ""),
-                  target: String(msg.target ?? ""),
-                  commit: String(msg.commit ?? ""),
-                },
-                session,
-              );
+              const state = setPick(repo, pickFromMessage(mode, msg as Record<string, unknown>), session);
               // 发给所有页签，由页面自己按 sessionId 筛：这里刻意不用 send()——
               // 同一个仓库的其它页签也要知道「盘上现在是什么」，只是不该拿它去重画别人的面板。
               broadcast({ type: "review.state", dir: repo, pinned, sessionId: session, state });

@@ -66,6 +66,7 @@ import {
   localTips,
   remoteTips,
 } from "../src/review.ts";
+import { foldPath } from "../src/review-scope.ts";
 import { Session } from "../src/sessions.ts";
 // 判据住在 frames.ts（两侧共用，叶子模块、不 import 任何东西）。
 import { isRunOutdated, tipForRun } from "../src/frames.ts";
@@ -442,6 +443,18 @@ check("sameScope：工作区 / 同一对照分支 / 同一提交才算同一个�
   assert.equal(sameScope(commit1, { ...commit1, to: "sha2" }), false);
   assert.equal(sameScope(ws, rangeMain), false, "工作区那次不能当分支评审的基线");
   assert.equal(sameScope(ws, commit1), false);
+});
+
+check("sameScope：同一仓库的两份检出即使范围相同也不是同一件事", () => {
+  const wtA = { mode: "worktree", from: "main", to: "HEAD", mergeBase: "a", worktree: "F:/wt/a", pr: 0 };
+  assert.equal(sameScope(wtA, { ...wtA }), true);
+  assert.equal(sameScope(wtA, { ...wtA, worktree: "F:/wt/b" }), false, "换了检出就不是同一个范围");
+  assert.equal(sameScope(wtA, { ...wtA, to: "dev" }), false);
+});
+
+check("foldPath：分隔符归一，Windows 上大小写也归一", () => {
+  assert.equal(foldPath("C:\\repo\\wt/"), foldPath("C:/repo/wt"));
+  if (process.platform === "win32") assert.equal(foldPath("C:/Repo/WT"), foldPath("c:/repo/wt"));
 });
 
 check("unaccounted：preview 说可评、模型既没报也没 skip 的文件要显式列出来", () => {
@@ -970,7 +983,7 @@ check("加新记录时的裁剪：留最后 20 次，更早的滚掉", () => {
 
 check("「评什么」存得下也读得回（空串照原样存，别被默认值顶掉）", () => {
   const repo = "/Users/me/pickrepo";
-  const pick = { mode: "range", pr: 0, base: "main", target: "", commit: "" };
+  const pick = { mode: "range", pr: 0, base: "main", target: "", commit: "", worktree: "" };
   assert.deepEqual(setPick(repo, pick, "s1").pick, pick);
   assert.deepEqual(readReviewState(repo, "s1").pick, pick);
 });

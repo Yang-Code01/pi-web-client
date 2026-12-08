@@ -3,7 +3,6 @@ import {
   fixPrompt as reviewFixPrompt,
   fixPromptMany as reviewFixManyPrompt,
   type Mark as ReviewMark,
-  modeLabel,
   type OcrStatus as ReviewOcr,
   type PullRequest as ReviewPr,
   renderReview,
@@ -16,14 +15,13 @@ import {
   type ReviewRun,
   type ReviewState,
   reviewView,
-  runTarget,
 } from "./review.ts";
+import { modeLabel, runTarget } from "./review-modes.ts";
 import { ReviewSheet } from "./review-sheet.ts";
 import { type PrInfo, PrSheet } from "./pr-sheet.ts";
 import { api, githubApi } from "./api.ts";
 import {
   type AutoConventionsView,
-  type AutoModelRef,
   AutoRoundSheet,
   type AutoRoundView,
   AutoSettingsSheet,
@@ -39,7 +37,7 @@ import { RepoPicker } from "./repopicker.ts";
 import { refreshGithubCards } from "./github-cards.ts";
 import { errText, getLang, tr } from "./i18n/index.ts";
 import { type GitInfo, type ModelInfo, type SessionState } from "./types.ts";
-import { ModelSheet, sameModel } from "./model-sheet.ts";
+import { ModelSheet } from "./model-sheet.ts";
 import { ghAccountPair } from "./github-shared.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
@@ -51,6 +49,21 @@ import { type GhCardActions, GhSetupStore } from "./gh-setup.ts";
 import { GithubPanel } from "./github-panel.ts";
 import { type QueueTab } from "./ask-tab.ts";
 import { type ServerFrameType } from "./frames.ts";
+import {
+  autoPick,
+  askLocalWorktree,
+  branchHint,
+  localCheckout,
+  pickAfterRestore,
+  pickOf,
+  rerunPick,
+  scopeHint,
+  type PickDraft,
+} from "./review-pick.ts";
+import { reviewDefaultModel, reviewModelInfo, reviewModelLabels } from "./review-models.ts";
+import { startFrame, startProblem } from "./review-start.ts";
+import { autoPanelInput, autoStartFrame } from "./review-auto-input.ts";
+import { autoSheetValues, openAutoSheet } from "./review-auto-sheet.ts";
 
 /**
  * 代码评审（#651）：评审面板（模式 / 对照分支 / 提交 / PR / 模型 / 账号）、自动评审（轮次、设置、接管）、
@@ -125,7 +138,8 @@ export class ReviewPanel {
    * 断线）时，要把它恢复回来 —— 不然面板上那一格被一条旧记录静默改掉并落了盘。
    * 开跑被接受（`review.started`）或已经恢复过就清掉。
    */
-  private reviewRerunRestore: { mode: ReviewMode; pr: string; base: string; target: string } | null = null;
+  private reviewRerunRestore: { mode: ReviewMode; pr: string; base: string; target: string; worktree: string } | null =
+    null;
 
   /** 那张快照拍摄时 HEAD 在哪条分支（桥的 `tipsBranch`）：`HEAD` 记录只跟同一条分支的 tip 比。 */
   private reviewTipsBranch = "";
@@ -156,6 +170,15 @@ export class ReviewPanel {
 
   /** 默认「GitHub PR」：从 PR 里挑一个来评是主要用法。 */
   private reviewMode: ReviewMode = "pr";
+
+  /** `worktree` 模式选中的本地检出（绝对路径，空 = 还没选）。 */
+  private reviewWorktree = "";
+
+  /** 本仓库在盘的检出（`gitRefs()` 带回的主检出 + worktree）。 */
+  private reviewCheckouts: { path: string; branch: string }[] = [];
+
+  /** 分支名册给的主干（`origin/HEAD` / `origin/main`）：worktree 模式默认拿它当对照分支。 */
+  private reviewDefaultBase = "main";
 
   private reviewBase = "main";
 
@@ -327,26 +350,43 @@ export class ReviewPanel {
   }
 
   /**
-   * 链接卡右缘那颗「代码评审」（#666）。只做「把号交过去」：关掉挡着的 GitHub 面板、右栏收着就
-   * 展开、范围选 GitHub PR、号填好，然后切到评审页签 —— **不**自动开跑（一次几分钟、烧额度，
-   * 误点的代价是钱和时间；而且同一仓库同时只允许一次评审）。
+   * 链接卡右缘那颗「代码评审」（#666）：只把号交过去并切到评审页签，**不**自动开跑
+   * （一次几分钟、烧额度；同一仓库同时只允许一次评审）。`head` 是本卡带的 PR 分支，
+   * 本机正好有它的 worktree 时先问一句「要离线评本地吗」，点头才换 worktree 模式。
    */
-  openReviewForPull(repo: string, number: number): void {
+  async openReviewForPull(repo: string, number: number, head = ""): Promise<void> {
     const n = Number(number) || 0;
     if (n <= 0) return;
     this.host.githubPanel?.close();
     if (this.host.collapsed.queue) this.host.togglePane("queue");
-    // 先把「当前会话」结算掉：首次画评审面板时 `reviewSessionKey` 还是空的，`syncReviewSession()`
-    // 会把这一组状态当成上一个会话的残留清掉 —— 包括下面刚设的号（#674）。
     this.syncReviewSession();
     this.reviewMode = "pr";
     this.reviewPr = String(n);
     this.reviewPrQuery = "";
     this.reviewPrMenu = false;
     this.host.selectQueueTab("review");
-    // 一定要在切页签**之后**：首次画评审面板会走 `syncReviewSession()`，那里会把「期望仓库」清掉
-    // （它属于上一个会话）。先设再切 = 刚设完就被清，桥上就再也拒不了别仓的号。
+    // 切页签之后再设：首次画面板会走 `syncReviewSession()`，那里会把「期望仓库」清掉。
     this.reviewExpectRepo = repo.trim();
+
+    const branch = head.trim();
+    // 链接卡的 `repo` 是 `owner/name`，不是本机目录：必须换成会话/钉子对应的真实检出。
+    const dir = this.reviewRepoDir();
+    if (!branch || !dir) return;
+    const found = await localCheckout(dir, branch);
+    if (!found) return;
+    // 等人看回答的这段时间里人可能已经切走、或改填了别的号：那份答复不再适用。
+    if (this.reviewPr !== String(n) || this.host.queueTab !== "review") return;
+    const yes = await askLocalWorktree(branch, found.path);
+    if (!yes) return;
+    if (this.reviewPr !== String(n)) return;
+    this.reviewCheckouts = found.checkouts;
+    this.reviewDefaultBase = found.defaultBase;
+    this.reviewMode = "worktree";
+    this.reviewWorktree = found.path;
+    this.reviewTarget = found.branch;
+    this.reviewBase = this.reviewDefaultBase;
+    this.saveReviewPick();
+    this.host.renderQueue();
   }
 
   /** 人自己换了号 / 换了范围：那张卡的「期望仓库」不再适用。 */
@@ -374,6 +414,8 @@ export class ReviewPanel {
     const next = pin.trim();
     if (next === this.reviewPin) return;
     this.reviewPin = next;
+    this.reviewWorktree = "";
+    this.reviewCheckouts = [];
     this.reviewState = null;
     this.reviewProgresses = [];
     this.reviewTips = {};
@@ -448,6 +490,9 @@ export class ReviewPanel {
     this.reviewBase = "main";
     this.reviewTarget = "HEAD";
     this.reviewCommit = "";
+    this.reviewWorktree = "";
+    this.reviewCheckouts = [];
+    this.reviewDefaultBase = "main";
     this.reviewPr = "";
     this.reviewPrQuery = "";
     this.reviewPrInfo = { number: 0, info: null, error: "" };
@@ -480,6 +525,7 @@ export class ReviewPanel {
     this.reviewPr = before.pr;
     this.reviewBase = before.base;
     this.reviewTarget = before.target;
+    this.reviewWorktree = before.worktree;
     this.saveReviewPick();
     if (this.host.queueTab === "review") this.host.renderQueue();
   }
@@ -551,10 +597,14 @@ export class ReviewPanel {
         if (this.reviewRefsFor !== repo) return;
         const all = refs.groups.flatMap((g) => g.refs.map((r) => r.name)).filter(Boolean);
         this.reviewRefs = all.slice(0, 60);
-        if (!this.reviewBase || this.reviewBase === "main") {
-          const base = (refs.defaultBase || "").trim();
-          if (base) this.reviewBase = base;
+        // 本机检出（主检出 + worktree）：worktree 模式的候选，也是「本机有没有这条分支的检出」的判据。
+        this.reviewCheckouts = Array.isArray(refs.checkouts) ? refs.checkouts : [];
+        this.reviewDefaultBase = (refs.defaultBase || "main").trim() || "main";
+        if (this.reviewMode === "worktree" && !this.reviewCheckouts.some((c) => c.path === this.reviewWorktree)) {
+          this.autoPickWorktree(this.reviewTarget === "HEAD" ? "" : this.reviewTarget);
+          this.saveReviewPick();
         }
+        if (!this.reviewBase || this.reviewBase === "main") this.reviewBase = this.reviewDefaultBase;
         if (this.host.queueTab === "review") this.host.renderQueue();
       })
       .catch(() => {
@@ -600,52 +650,20 @@ export class ReviewPanel {
    * 先按会话自己的 provider 认，再退回目录第一个。
    */
   private reviewModelInfo(): ModelInfo | null {
-    const want = this.reviewModel.trim();
-    if (!want) return null;
-    const byKey = this.host.models.find((m) => `${m.provider}/${m.id}` === want);
-    if (byKey) return byKey;
-    return this.host.models.find((m) => sameModel(m, { provider: this.host.session?.provider, id: want })) ?? null;
+    return reviewModelInfo(this.host.models, this.reviewModel, this.host.session);
   }
 
-  /** 这一轮真正会用的模型：面板上挑过的优先，没挑就用会话当前那个（两处都读它，别各拼一份）。 */
+  /** 这一轮真正会用的模型：面板上挑过的优先，没挑就用会话当前那个。 */
   private reviewEffectiveModel(): ModelInfo | null {
     return this.reviewModelInfo() ?? this.reviewDefaultModel();
   }
 
-  /**
-   * 面板没单独挑模型时，评审真正会用的那个：跟着会话当前的模型走。
-   *
-   * 不显示 / 不记录它的话，记录卡上只能写「没记模型」—— 用户点开详情问的第一件事就是「用的什么模型」。
-   * **按 provider/id 认，不只按 id**：两个 provider 可以卖同一个 id（本机 wb2api 与 wb2_mac 都卖
-   * `cn:glm-5.4`），只按 id `find()` 会把评审派到另一个来源上——那次就是掉线的远端网关（D454）。
-   */
   private reviewDefaultModel(): ModelInfo | null {
-    const id = (this.host.session?.model ?? "").trim();
-    if (!id) return null;
-    const provider = (this.host.session?.provider ?? "").trim();
-    return this.host.models.find((m) => sameModel(m, { provider, id })) ?? null;
+    return reviewDefaultModel(this.host.models, this.host.session);
   }
 
-  /**
-   * 记录卡上的模型名字（按 `run.id` 索引）。
-   *
-   * 视图不做目录查询（不然它的单测就得养一份假目录），所以在这里把 `provider/id` 换成目录里的
-   * 模型名；查不到（模型下架了、老记录没记 provider）就不给，界面回退显示 id 本身。
-   */
   private reviewModelLabels(): Record<string, string> {
-    // 先把目录建成两张表：`reviewPanelInput()` 是高频调用（`renderQueue()` / 重画浮层都走它），
-    // 每条记录再双遍 `find()` 太浪费了。
-    const byFull = new Map(this.host.models.map((m) => [`${m.provider}/${m.id}`, m.name]));
-    const byId = new Map(this.host.models.map((m) => [m.id, m.name]));
-    const out: Record<string, string> = {};
-    for (const run of this.reviewState?.runs ?? []) {
-      const id = (run.model ?? "").trim();
-      if (!id) continue;
-      const full = (run.provider ?? "").trim() ? `${run.provider}/${id}` : id;
-      const hit = byFull.get(full) ?? byId.get(id);
-      if (hit) out[run.id] = hit;
-    }
-    return out;
+    return reviewModelLabels(this.host.models, this.reviewState?.runs ?? []);
   }
 
   /** 面板现在该看哪一次（空 = 没开浮层，就取最新那一次；两者都没就 null）。 */
@@ -656,29 +674,27 @@ export class ReviewPanel {
     return runs[runs.length - 1];
   }
 
+  /** 面板字段 → 「评什么」草稿（落盘 / 重评前备份共用）。 */
+  private pickDraft(): PickDraft {
+    return {
+      mode: this.reviewMode,
+      pr: this.reviewPr,
+      base: this.reviewBase,
+      target: this.reviewTarget,
+      commit: this.reviewCommit,
+      worktree: this.reviewWorktree,
+    };
+  }
+
   /** 「评什么」（mode / PR 号 / 分支 / 提交）落盘：切会话再回来、刷新页面都不该丢。 */
   private saveReviewPick(): void {
     const dir = this.reviewDir();
     if (!dir || !this.host.currentId) return;
-    const pick = {
-      mode: this.reviewMode,
-      pr: Number(this.reviewPr) || 0,
-      base: this.reviewBase,
-      target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
-    };
-    // 去重比防抖重要：`input` 事件里每敲一个字符都发一帧，桥那边要把整份状态文件读一遍写一遍（同步 IO）。
-    // 只发「真的变了」的那几次 —— 粘一条 PR 链接本来就是一个事件，手敲号也就几次小写。
-    // （用过防抖：停手 400ms 才发，结果「填完号立刻刷新」就丢了那一格，正是不该丢的那种。）
+    const pick = pickOf(this.pickDraft()); // 去重比防抖重要：`input` 每敲一个字符都发一帧，桥那边要把整份状态文件同步读写一遍。
     const payload = JSON.stringify(pick);
     if (payload === this.reviewPickSent) return;
     this.reviewPickSent = payload;
-    this.host.send({
-      type: "review.pick",
-      dir,
-      sessionId: this.host.currentId,
-      ...pick,
-    });
+    this.host.send({ type: "review.pick", dir, sessionId: this.host.currentId, ...pick });
   }
 
   /** 从盘上恢复本会话的「评什么」——每个会话只恢复一次，之后以界面为准。 */
@@ -689,18 +705,34 @@ export class ReviewPanel {
     this.reviewPickRestored = key;
     const pick = this.reviewState?.pick;
     if (!pick) return;
-    // 一律照盘上那份填，不判空：用户把 target / commit 清空过，盘上就是空串，
-    // 恢复时再「空则跳过」就等于拿同步默认值偷偷改掉他离开时的界面。
-    this.reviewMode = pick.mode;
-    this.reviewPr = pick.pr ? String(pick.pr) : "";
-    this.reviewBase = pick.base;
-    this.reviewTarget = pick.target;
-    this.reviewCommit = pick.commit;
-    // 恢复出来的 PR 号要能看到标题、也要能带出「评什么」，所以顺手把列表拉一次。
+    // 一律照盘上那份填，不判空：用户把 target / commit 清空过，盘上就是空串。
+    const v = pickAfterRestore(pick);
+    this.reviewMode = v.mode;
+    this.reviewPr = v.pr;
+    this.reviewBase = v.base;
+    this.reviewTarget = v.target;
+    this.reviewCommit = v.commit;
+    this.reviewWorktree = v.worktree; // 名册可能还没到（它比状态帧晚）：到了 `loadReview` 会按这份名单补选，这里先不报错。
+    if (this.reviewMode === "worktree" && !this.reviewWorktree) this.autoPickWorktree(this.reviewTarget);
     const repo = this.reviewRepoDir();
     if (this.reviewMode === "pr" && !this.reviewPrs.length && this.reviewPrsAsked !== repo) this.loadPullRequests(repo);
   }
 
+  /** 从本机检出里挑一份（点名 branch 优先），字段由 `review-pick.ts` 换算。 */
+  private autoPickWorktree(prefer = ""): void {
+    const ctx = {
+      repo: this.reviewRepo,
+      pin: this.reviewPin,
+      dir: this.reviewDir(),
+      target: this.reviewTarget,
+      base: this.reviewBase,
+      defaultBase: this.reviewDefaultBase,
+    };
+    const next = autoPick(this.reviewCheckouts, ctx, prefer);
+    this.reviewWorktree = next.worktree;
+    this.reviewTarget = next.target;
+    this.reviewBase = next.base;
+  }
   /**
    * 跑完了说一句。以前评审结束只换一下面板内容：跑失败的、一条意见都没有的，看上去都像「没反应」。
    * 只announce自己点的那一次，别人的页签发起的不要抢话。
@@ -872,6 +904,8 @@ export class ReviewPanel {
       base: this.reviewBase,
       target: this.reviewTarget,
       commit: this.reviewCommit,
+      worktree: this.reviewWorktree,
+      checkouts: this.reviewCheckouts,
       pr: this.reviewPr,
       prQuery: this.reviewPrQuery,
       prMenuOpen: this.reviewPrMenu,
@@ -908,21 +942,16 @@ export class ReviewPanel {
       severityLabels: { critical: tr("严重"), high: tr("高"), medium: tr("中"), low: tr("低") },
       // 同一组动作直接给面板：不再在 ReviewActions 里再抄一份（评审 #33）。
       ghActions: this.host.ghCardActions(),
-      auto: {
-        panel: {
-          state: this.reviewAuto,
-          ...this.autoGate(),
-          canEdit: this.autoCanEdit(),
-          modeName: modeLabel(this.reviewAuto?.config.mode || this.reviewMode),
-        },
-        actions: {
-          onSettings: () => this.openAutoSettings(),
-          onStop: () => this.host.send({ type: "review.auto.stop", sessionId: this.host.currentId }),
-          onContinue: () => this.host.send({ type: "review.auto.continue", sessionId: this.host.currentId }),
-          onSkip: () => this.host.send({ type: "review.auto.skip", sessionId: this.host.currentId }),
-          onOpenRound: (n: number) => this.openAutoRound(n),
-        },
-      },
+      auto: autoPanelInput(
+        this.reviewAuto,
+        this.autoGate(),
+        this.autoCanEdit(),
+        modeLabel(this.reviewAuto?.config.mode || this.reviewMode),
+        this.host.currentId,
+        (msg) => this.host.send(msg),
+        () => this.openAutoSettings(),
+        (n) => this.openAutoRound(n),
+      ),
       actions: this.reviewActions(),
     };
   }
@@ -931,6 +960,8 @@ export class ReviewPanel {
     return {
       onMode: (mode) => {
         this.reviewMode = mode;
+        // 磁贴上刚切到「本地检出」：不自动选一份，人还得再点一次下拉；有检出时先推一份（分支对得上优先）。
+        if (mode === "worktree") this.autoPickWorktree(this.reviewTarget === "HEAD" ? "" : this.reviewTarget);
         this.saveReviewPick();
         // #666：范围是人自己换的，那张链接卡带来的「期望仓库」不再适用。
         this.clearReviewExpectRepo();
@@ -1020,6 +1051,16 @@ export class ReviewPanel {
       onCommit: (value) => {
         this.reviewCommit = value;
         this.saveReviewPick();
+      },
+      onWorktree: (value) => {
+        this.reviewWorktree = value;
+        // 切检出时把目标分支也带过去：那份检出里 checkout 的就是它，少了这一步会拿主检出的分支名去 diff。
+        const hit = this.reviewCheckouts.find((c) => c.path === value);
+        if (hit?.branch) this.reviewTarget = hit.branch;
+        if (!this.reviewBase || this.reviewBase === "main") this.reviewBase = this.reviewDefaultBase || "main";
+        this.saveReviewPick();
+        this.clearReviewExpectRepo();
+        this.host.renderQueue();
       },
       onPickModel: () => {
         // 复用输入框那颗 chip 背后的同一个弹层（模型与思考），只是「确认」把模型交回面板。
@@ -1191,108 +1232,70 @@ export class ReviewPanel {
   private openAutoSettings(): void {
     if (!this.host.currentId) return;
     const effective = this.reviewEffectiveModel();
-    const canMerge = this.reviewMode === "pr" && Number(this.reviewPr) > 0;
     const live = this.reviewAuto;
     const editing = live !== null && this.autoCanEdit();
-    // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
-    // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
-    const prev = this.autoSettingsLast;
-    const blank: AutoModelRef = { provider: "", model: "", label: "" };
-    const last: AutoSettingsValues | null =
-      editing && live
-        ? {
-            models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
-            maxRounds: live.config.maxRounds,
-            autoMerge: live.config.autoMerge,
-            // 编辑模式跟的是这条自己的约定（跑起来之后不能再改，这里只是把它显示成灰的）。
-            conv: convClean(live.config.conv),
-          }
-        : {
-            // 模型与轮数接着上一次用过的（同一个会话里再打开就填好），
-            // 但约定只按**这个仓库**取：换一个目录开，就不该带上一套项目的检查命令与布局。
-            models: prev?.models ?? { a: blank, b: blank },
-            maxRounds: prev?.maxRounds ?? 0,
-            autoMerge: Boolean(prev?.autoMerge),
-            conv: this.reviewConvSaved(this.reviewRepoDir()),
-          };
+    const canMerge = this.reviewMode === "pr" && Number(this.reviewPr) > 0;
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
-    const sheet = new AutoSettingsSheet({
-      defaultModel: effective ? { provider: effective.provider, model: effective.id, label: effective.name } : null,
-      last,
+    const sheet = openAutoSheet({
+      editing,
+      last: autoSheetValues(live, editing, this.autoSettingsLast, this.reviewConvSaved(this.reviewRepoDir())),
       where,
       canMerge,
-      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」：基准与桥端 `checkoutPathFor()` 同一个
-      // （桥给的主检出；老桥没有这一格才退回评审目录）。
+      defaultModel: effective ? { provider: effective.provider, model: effective.id, label: effective.name } : null,
       repoRoot: this.reviewConvRoot(),
-      mode: editing ? "edit" : "start",
-      // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
-      // 而新的一条是从第 1 轮开始的。
       cur: editing && live ? live.cur : 0,
-      onPick: (slot) => {
-        // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
-        this.host.modelSheet.open(false, {
-          start: this.autoSlotStart(slot),
-          onPick: (m) => sheet.setModel(slot, { provider: m.provider, model: m.id, label: m.name }),
-        });
-      },
-      onStart: (values) => {
-        if (editing) {
-          // 只发桥端接受的字段：模式 / 范围 / 自动合并都不在这张窗里改。
-          sheet.close();
-          const pending = this.host.currentId
-            ? { sessionId: this.host.currentId, id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
-            : null;
-          this.autoUpdatePending = pending;
-          this.host.send({
-            type: "review.auto.update",
-            sessionId: this.host.currentId,
-            updateId: pending?.id ?? "",
-            models: values.models,
-            maxRounds: values.maxRounds,
-          });
-          // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
-          if (pending) {
-            if (this.autoUpdateTimer !== null) window.clearTimeout(this.autoUpdateTimer);
-            this.autoUpdateTimer = window.setTimeout(() => {
-              if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
-              this.autoUpdateTimer = null;
-            }, 10_000);
-          }
-          return;
-        }
-        // 与面板那颗按钮同一份判定（dialog 开着的时候状态帧还会回来）
-        const gate = this.autoGate();
-        if (!gate.canStart) {
-          this.host.flashToast(gate.why || tr("现在不能开自动评审"), true, 6000);
-          return;
-        }
-        sheet.close();
-        this.startAutoReview(values);
+      onPick: (slot, pick) => this.host.modelSheet.open(false, { start: this.autoSlotStart(slot), onPick: pick }),
+      onSave: (values, target) => this.saveAutoSettings(values, target, editing),
+      onClose: () => {
+        if (this.autoSettings === sheet) this.autoSettings = null;
       },
     });
-    sheet.onClose = () => {
-      if (this.autoSettings === sheet) this.autoSettings = null;
-    };
-    // #755：窗口几何在这里接（`reviewauto.ts` 要能在 node 下加载，顶层不 import DOM 模块）。
-    sheet.mount(document.getElementById("app") ?? document.body, (back, panel) =>
-      attachWindowGeom("auto-review", { back, panel, min: [560, 420] }),
-    );
     this.autoSettings = sheet;
+  }
+
+  /** 设置浮层点「保存 / 开始」：编辑模式只发桥端接受的字段，新建则先过同一道闸。 */
+  private saveAutoSettings(values: AutoSettingsValues, sheet: AutoSettingsSheet, editing: boolean): void {
+    if (editing) {
+      sheet.close();
+      const pending = this.host.currentId
+        ? { sessionId: this.host.currentId, id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
+        : null;
+      this.autoUpdatePending = pending;
+      this.host.send({
+        type: "review.auto.update",
+        sessionId: this.host.currentId,
+        updateId: pending?.id ?? "",
+        models: values.models,
+        maxRounds: values.maxRounds,
+      });
+      // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
+      if (pending) {
+        if (this.autoUpdateTimer !== null) window.clearTimeout(this.autoUpdateTimer);
+        this.autoUpdateTimer = window.setTimeout(() => {
+          if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
+          this.autoUpdateTimer = null;
+        }, 10_000);
+      }
+      return;
+    }
+    const gate = this.autoGate();
+    if (!gate.canStart) {
+      this.host.flashToast(gate.why || tr("现在不能开自动评审"), true, 6000);
+      return;
+    }
+    sheet.close();
+    this.startAutoReview(values);
   }
 
   /** 「PR #747 · feat/x → main」那一行（只有 PR 模式才有两条分支）。 */
   private reviewBranchHint(): string {
-    const info = this.reviewPrInfo.number === Number(this.reviewPr) ? this.reviewPrInfo.info : null;
-    if (!info) return tr("按当前分支");
-    return `${info.headRefName || "?"} → ${info.baseRefName || "?"}`;
+    return branchHint(this.reviewPrInfo.number === Number(this.reviewPr) ? this.reviewPrInfo.info : null);
   }
 
   private reviewScopeHint(): string {
-    if (this.reviewMode === "range") return `${this.reviewTarget || "HEAD"} ← ${this.reviewBase || "main"}`;
-    if (this.reviewMode === "commit") return this.reviewCommit || tr("一个提交");
-    return tr("HEAD 之前未提交的改动");
+    return scopeHint(this.reviewMode, this.reviewTarget, this.reviewBase, this.reviewCommit, this.reviewWorktree);
   }
 
   private startAutoReview(values: AutoSettingsValues): void {
@@ -1304,21 +1307,16 @@ export class ReviewPanel {
     // 会话目录与评审仓库不是同一个，按会话目录存会把 A 仓库的约定套到 B 仓库上。
     this.saveReviewConv(this.reviewRepoDir(), values.conv);
     this.autoTakeover = false;
-    this.host.send({
-      type: "review.auto.start",
+    const d = {
       sessionId,
       dir,
-      mode: this.reviewMode,
       base: this.reviewBase,
       target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
+      commit: this.reviewCommit,
       pr: Number(this.reviewPr) || 0,
-      models: values.models,
-      maxRounds: values.maxRounds,
-      autoMerge: values.autoMerge,
-      conv: convClean(values.conv),
-      lang: getLang(),
-    });
+    };
+    const worktree = this.reviewMode === "worktree" ? this.reviewWorktree : "";
+    this.host.send(autoStartFrame(d, this.reviewMode, worktree, values, getLang()));
     this.host.renderQueue();
   }
 
@@ -1469,19 +1467,15 @@ export class ReviewPanel {
   private rerunReview(runId: string): void {
     const run = (this.reviewState?.runs ?? []).find((item) => item.id === runId);
     if (!run) return;
-    const before = { mode: this.reviewMode, pr: this.reviewPr, base: this.reviewBase, target: this.reviewTarget };
+    const next = rerunPick(run);
+    if (!next) return;
     // 桥那边是异步裁决的（`dup_pr` / `busy` 都可能在这里才拒），所以那份要恢复的选择得先记住。
-    this.reviewRerunRestore = { ...before };
-    this.reviewMode = run.mode;
-    if (run.mode === "pr") {
-      // 记录里没有 PR 号（老记录 / 坏数据）就别猜：沿用手上这个号等于拿**另一条** PR 去评，
-      // 而且结果会安静地写进列表里 —— 正是 #666 那道闸要防的那类错。
-      if (run.pr <= 0) return;
-      this.reviewPr = String(run.pr);
-    } else if (run.mode === "range") {
-      this.reviewBase = run.from;
-      this.reviewTarget = run.to || "HEAD";
-    }
+    this.reviewRerunRestore = this.pickDraft();
+    this.reviewMode = next.mode;
+    this.reviewPr = next.pr;
+    this.reviewBase = next.base;
+    this.reviewTarget = next.target;
+    this.reviewWorktree = next.worktree;
     // 这一下是「人自己决定的范围」：链接卡带来的「期望仓库」不再适用（与换范围同一个口径）。
     this.clearReviewExpectRepo();
     this.saveReviewPick();
@@ -1496,18 +1490,9 @@ export class ReviewPanel {
     const dir = this.reviewDir();
     if (!dir) return false;
     const mode = this.reviewMode;
-    if (mode === "commit" && !this.reviewCommit.trim()) {
-      this.host.flashToast(tr("先填一个提交号"), true, 4000);
-      return false;
-    }
-    // `#636` 是 PR 号的手感：commitish() 会拒掉它（`--commit "#636" is not a valid commit ref`），
-    // 与其让 ocr 报一句看不懂的，不如当场说清该切哪个模式。
-    if (mode === "commit" && /^#\s*\d+$/.test(this.reviewCommit.trim())) {
-      this.host.flashToast(tr("提交号别带 #：要评 PR 请切到「GitHub PR」"), true, 5000);
-      return false;
-    }
-    if (mode === "pr" && !this.reviewPr.trim()) {
-      this.host.flashToast(tr("先选一个 PR（或填个号）"), true, 4000);
+    const bad = startProblem(mode, this.reviewCommit, this.reviewPr, this.reviewWorktree);
+    if (bad) {
+      this.host.flashToast(bad.text, true, bad.dwell);
       return false;
     }
     this.reviewError = "";
@@ -1517,27 +1502,24 @@ export class ReviewPanel {
     // 记下来的作用是把「确认过但还没跑」和「刚跑过」的次序理顺，下次打开就在最近里。
     if (modelInfo) rememberReviewModel(modelInfo.provider, modelInfo.id);
     // 新开一条：不再自动把人拽到某一次上（D429）—— 停在记录列表，在跑那张卡自己显示进度。
-    // 浮层开着时**不清** reviewFocus：那一位是「正在看的那一次」，与新开这条无关；
-    // 没开浮层时它本来就是空串，清了也没有意义。
-    // （以前这里会乐观塞一份 runId 空串的进度；并发以后那样会跟另一条的进度混在一起。）
+    // 浮层开着时**不清** reviewFocus：那一位是「正在看的那一次」，与新开这条无关。
     this.saveReviewPick();
-    this.host.send({
-      type: "review.run",
-      dir,
-      sessionId: this.host.currentId,
-      mode,
-      base: this.reviewBase,
-      target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
-      // #666：从链接卡点过来的那一次，带上「这张卡属于哪个仓库」；桥上拿它拒掉别仓的号。
-      expectRepo: mode === "pr" ? this.reviewExpectRepo : "",
-      pr: Number(this.reviewPr) || 0,
-      // 没单独挑模型就把会话当前那个说明白：评审子进程用它跑，记录卡上也记的是它。
-      // provider 单独发（不再拼 ``provider/id`` 让桥去切：目录里的 id 本身可能带 `/`）。
-      model: modelInfo ? modelInfo.id : this.reviewModel,
-      provider: modelInfo?.provider ?? "",
-      lang: getLang(),
-    });
+    this.host.send(
+      startFrame({
+        dir,
+        sessionId: this.host.currentId,
+        mode,
+        base: this.reviewBase,
+        target: this.reviewTarget,
+        commit: this.reviewCommit,
+        worktree: this.reviewWorktree,
+        expectRepo: this.reviewExpectRepo,
+        pr: this.reviewPr,
+        model: this.reviewModel,
+        modelInfo,
+        lang: getLang(),
+      }),
+    );
     this.host.renderQueue();
     return true;
   }

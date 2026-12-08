@@ -440,8 +440,8 @@ export class ChatView {
   onBashStop: ((id: string) => void) | null = null;
   /** GitHub 链接卡 → 右栏面板。应用没接上就只画链接（卡片自己不做事）。 */
   onGithubOpen: ((repo: string, number: number, kind?: "pull" | "issue") => void) | null = null;
-  /** #666：链接卡右缘那颗「代码评审」→ 右栏评审页签（不自动开跑）。没接上就只画普通卡片。 */
-  onGithubReview: ((repo: string, number: number) => void) | null = null;
+  /** #666：链接卡右缘那颗「代码评审」→ 右栏评审页签（不自动开跑）。`head` 是卡片上的 PR 分支，可能为空。 */
+  onGithubReview: ((repo: string, number: number, head?: string) => void) | null = null;
   /** #666：本会话所在仓库（`owner/repo`）；判据还没问回来时给空串，卡片据此决定评审钮灰不灰。 */
   githubSessionRepo: (() => string) | null = null;
   /** Set by the app: ⑂ on a user message (#17). `index` = its position among user messages. */

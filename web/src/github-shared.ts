@@ -42,6 +42,8 @@ export interface PullRow {
   draft: boolean;
   author: string;
   head: string;
+  /** head 所在仓库的 `owner/name`（fork 的 PR 靠它区分同名本地分支）。 */
+  headRepo: string;
   base: string;
   updatedAt: string;
   url: string;
