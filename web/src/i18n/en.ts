@@ -6140,4 +6140,5 @@ export const en: Dict = {
   "Windows 首次使用若听不到声音，请在防火墙里允许 node.exe 的「专用网络」。":
     "On Windows, if you cannot hear anyone the first time, allow node.exe on private networks in Windows Firewall.",
   进入会议: "Join meeting",
+  主持人已离开: "Host left",
 };

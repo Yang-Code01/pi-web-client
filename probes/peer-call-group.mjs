@@ -179,9 +179,22 @@ if (await pa2.locator(".call-muteall").count()) {
   check("A 有全员静音按钮", false);
 }
 
+const aState = await json(A, ca, "/api/peer/call/state");
 await pa2.locator(".call-hang").click();
 await pb.waitForTimeout(1200);
-check("挂断后 B 群通话面板关闭", (await pb.locator(".group-call").count()) === 0);
+check("主持人挂断后会议继续", await pb.locator(".group-call").isVisible());
+check("B 看到主持人已离开", (await pb.locator(".call-status").innerText()).includes("主持人已离开"));
+const back = pa2.getByText("进入会议", { exact: true }).first();
+if (await back.count()) await back.click();
+await pa2.waitForTimeout(1500);
+check("主持人从卡片重进恢复操作", await pa2.locator(".call-muteall").isVisible());
+await fetch(`${base(A)}/api/peer/call/group-end`, {
+  method: "POST",
+  headers: { "content-type": "application/json", cookie: ca.header },
+  body: JSON.stringify({ callId: aState.call.callId }),
+});
+await pb.waitForTimeout(1200);
+check("主持人结束会议后 B 面板关闭", (await pb.locator(".group-call").count()) === 0);
 check("没有页面错误", errors.length === 0, errors.join(" | "));
 await browser.close();
 console.log(bad ? `\n${bad} 项失败` : "\n全部通过");

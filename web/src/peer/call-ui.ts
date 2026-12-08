@@ -103,6 +103,8 @@ export class CallUi {
   private group: { id: string; title: string } | null = null;
   private people = new Map<string, { nickname: string; state: string }>();
   private speaking = new Set<string>();
+  /** 主持人临时离开：成员继续通话，但全员静音等主持人操作不可用。 */
+  private hostAway = false;
   private audioCtx: AudioContext | null = null;
   private sources = new Map<string, MediaStreamAudioSourceNode>();
   private readonly tabId: string;
@@ -282,6 +284,7 @@ export class CallUi {
     this.active = creds;
     this.role = role;
     this.ended = false;
+    this.hostAway = false;
     this.muted = creds.muted === true;
     this.mode = creds.mode === "group" ? "group" : "direct";
     this.group = creds.group ?? null;
@@ -405,6 +408,16 @@ export class CallUi {
     if (ev.type === "active-speakers") {
       this.speaking = new Set(data?.speakers ?? []);
       this.paintSpeaking();
+      return;
+    }
+    if (ev.type === "host-left") {
+      this.hostAway = true;
+      this.paintGroup(tr("主持人已离开"));
+      return;
+    }
+    if (ev.type === "host-back") {
+      this.hostAway = false;
+      this.paintGroup(tr("通话中"));
       return;
     }
     if (ev.type === "mute-all") this.groupMuteAll();
@@ -586,7 +599,7 @@ export class CallUi {
     mute.classList.add("call-mic");
     mute.classList.toggle("off", this.muted);
     acts.append(mute);
-    if (this.role === "caller") {
+    if (this.role === "caller" && !this.hostAway) {
       const all = iconBtn("mic", tr("全员静音"), () => void this.muteAll());
       all.classList.add("call-muteall");
       acts.append(all);

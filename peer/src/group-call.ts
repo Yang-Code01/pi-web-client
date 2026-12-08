@@ -1,7 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import { MAX_BODY, readRaw } from "./httpkit.ts";
+import { statePath } from "./config.ts";
+import { reconcileGroupCalls, type PersistedGroupCall } from "./group-reconcile.ts";
 import type { Discovery } from "./discovery.ts";
 import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
 import { MediaStreamTrack, RTCPeerConnection } from "werift";
@@ -23,6 +26,8 @@ interface GroupMember {
   seq: number;
   waiters: Set<() => void>;
   slots: string[];
+  /** 主持人临时离开（关标签 / 挂断但没结束会议）：保留 token 与身份，重进时恢复。 */
+  away: boolean;
 }
 
 interface GroupSession {
@@ -43,6 +48,23 @@ interface GroupSession {
 
 const MAX_PARTICIPANTS = 50;
 const SLOTS = 6;
+const CALLS_FILE = "group-calls.json";
+
+interface GroupSession {
+  callId: string;
+  groupId: string;
+  title: string;
+  hostNodeId: string;
+  hostAddr: string;
+  hostPort: number;
+  members: Map<string, GroupMember>;
+  state: CallPayload["state"];
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  timer?: NodeJS.Timeout;
+  tick?: NodeJS.Timeout;
+}
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -81,7 +103,9 @@ export class GroupCallService {
       media?: { portMin: number; portMax: number; explicit?: boolean };
       log: (msg: string) => void;
     },
-  ) {}
+  ) {
+    this.reconcileOnBoot();
+  }
 
   private routes: Record<
     string,
@@ -191,6 +215,7 @@ export class GroupCallService {
     if (session.members.size > MAX_PARTICIPANTS) throw new Error("群人数超过上限");
     this.sessions.set(session.callId, session);
     this.append(session, "active");
+    this.persist();
     this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
     await Promise.all(invited.map((nodeId) => this.invite(session, nodeId, groupId, title, hostToken)));
     this.startTick(session);
@@ -218,6 +243,7 @@ export class GroupCallService {
       seq: 0,
       waiters: new Set(),
       slots: [],
+      away: false,
     };
   }
 
@@ -257,13 +283,15 @@ export class GroupCallService {
       signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
       group: { id: session.groupId, title: session.title },
       title: session.title,
+      role: nodeId === session.hostNodeId ? "host" : "guest",
+      hostPresent: session.members.get(session.hostNodeId)?.away !== true,
       participants: this.roster(session),
     };
   }
 
   private roster(session: GroupSession): { nodeId: string; nickname: string; state: string }[] {
     return [...session.members.values()]
-      .filter((m) => m.state !== "left")
+      .filter((m) => m.state !== "left" && !m.away)
       .map((m) => ({ nodeId: m.nodeId, nickname: m.nickname, state: m.state }));
   }
 
@@ -312,7 +340,9 @@ export class GroupCallService {
       session.startedAt ??= Date.now();
       this.emitAll(session, "joined", this.roster(session), member.nodeId);
     }
+    this.restoreHost(session, member);
     this.assign(session);
+    this.persist();
     return { sdp: member.pc.localDescription?.sdp ?? "", participants: this.roster(session) };
   }
 
@@ -331,17 +361,27 @@ export class GroupCallService {
     const session = this.sessions.get(text(body.callId));
     const member = this.member(session, text(body.token), text(body.nodeId));
     if (!session || !member) return { ok: true };
+    if (member.nodeId === session.hostNodeId) {
+      // 主持人关页 / 挂断不等于结束会议：保留成员与 token，其他成员继续。
+      member.away = true;
+      void member.pc?.close();
+      member.pc = undefined;
+      member.track = undefined;
+      member.slots = [];
+      this.emitAll(session, "host-left", {}, member.nodeId);
+      this.persist();
+      if (!this.hasAudience(session)) this.end(session, "hangup");
+      return { ok: true };
+    }
     member.state = "left";
     void member.pc?.close();
     member.pc = undefined;
     member.track = undefined;
-    if (member.nodeId === session.hostNodeId) {
-      this.end(session, "hangup");
-    } else {
-      this.emitAll(session, "left", this.roster(session), member.nodeId);
-      this.assign(session);
-      this.append(session, "active");
-    }
+    this.emitAll(session, "left", this.roster(session), member.nodeId);
+    this.assign(session);
+    this.append(session, "active");
+    this.persist();
+    if (!this.hasAudience(session)) this.end(session, "hangup");
     return { ok: true };
   }
 
@@ -367,6 +407,7 @@ export class GroupCallService {
     if (session.timer) clearTimeout(session.timer);
     if (session.tick) clearInterval(session.tick);
     this.append(session, "ended", reason);
+    this.persist();
     this.emitAll(session, "ended", { reason }, this.opts.nodeId);
     for (const member of session.members.values()) {
       if (member.state === "left" || member.nodeId === this.opts.nodeId) continue;
@@ -465,6 +506,85 @@ export class GroupCallService {
     }
   }
 
+  private snapshot(session: GroupSession): PersistedGroupCall {
+    return {
+      callId: session.callId,
+      groupId: session.groupId,
+      title: session.title,
+      hostNodeId: session.hostNodeId,
+      hostAddr: session.hostAddr,
+      hostPort: session.hostPort,
+      createdAt: session.createdAt,
+      ...(session.startedAt ? { startedAt: session.startedAt } : {}),
+      members: [...session.members.values()].map((m) => ({
+        nodeId: m.nodeId,
+        nickname: m.nickname,
+        addr: m.addr,
+        port: m.port,
+        token: m.token,
+        state: m.state,
+        away: m.away,
+      })),
+    };
+  }
+
+  /** 进行中的会议快照：崩溃 / 重启后靠它把幽灵会议对账掉。 */
+  private persist(): void {
+    const calls = [...this.sessions.values()].filter((s) => s.state === "active").map((s) => this.snapshot(s));
+    const file = statePath(CALLS_FILE);
+    const tmp = `${file}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, calls }), "utf8");
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      this.opts.log(`群通话状态落盘失败：${(err as Error).message}`);
+    }
+  }
+
+  private reconcileOnBoot(): void {
+    let file: PersistedGroupCall[] = [];
+    try {
+      const raw = JSON.parse(fs.readFileSync(statePath(CALLS_FILE), "utf8")) as { calls?: PersistedGroupCall[] };
+      if (Array.isArray(raw.calls)) file = raw.calls;
+    } catch {
+      /* 没有文件 = 没有未完成的会议 */
+    }
+    const { interrupted } = reconcileGroupCalls(file, []);
+    for (const call of interrupted) this.appendInterrupted(call);
+    if (interrupted.length) this.opts.log(`对账：${interrupted.length} 个群通话标记为已中断`);
+    this.persist();
+  }
+
+  private appendInterrupted(call: PersistedGroupCall): void {
+    const endedAt = Date.now();
+    const duration = Math.max(0, Math.floor((endedAt - (call.startedAt ?? call.createdAt)) / 1000));
+    const payload: CallPayload = {
+      callId: call.callId,
+      mode: "group",
+      state: "ended",
+      host: call.hostNodeId,
+      title: call.title,
+      startedAt: call.startedAt ?? call.createdAt,
+      endedAt,
+      reason: "interrupted",
+      participants: call.members.map((m) => ({ nodeId: m.nodeId, nickname: m.nickname })),
+    };
+    const entry: Entry = {
+      id: randomUUID(),
+      at: endedAt,
+      from: this.identity(),
+      to: { kind: "group", id: call.groupId },
+      kind: "call",
+      text: `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`,
+      call: payload,
+    };
+    try {
+      this.opts.history.append(call.groupId, entry);
+    } catch (err) {
+      this.opts.log(`对账记录落盘失败：${(err as Error).message}`);
+    }
+  }
+
   private append(session: GroupSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
     const at = session.endedAt ?? Date.now();
     const duration = Math.max(0, Math.floor((at - (session.startedAt ?? session.createdAt)) / 1000));
@@ -520,9 +640,19 @@ export class GroupCallService {
     this.endLocal({ callId, nodeId });
   }
 
+  private restoreHost(session: GroupSession, member: GroupMember): void {
+    if (member.nodeId !== session.hostNodeId || !member.away) return;
+    member.away = false;
+    this.emitAll(session, "host-back", {}, member.nodeId);
+  }
+
+  private hasAudience(session: GroupSession): boolean {
+    return [...session.members.values()].some((m) => m.state === "joined" && !m.away);
+  }
+
   state(): Record<string, unknown> | null {
     const session = [...this.sessions.values()].find(
-      (s) => s.state === "active" && s.members.get(this.opts.nodeId)?.state === "joined",
+      (s) => s.state === "active" && s.members.get(this.opts.nodeId)?.state !== "left",
     );
     if (!session) return null;
     return this.creds(session, this.opts.nodeId);

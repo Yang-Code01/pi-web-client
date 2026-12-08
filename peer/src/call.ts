@@ -314,6 +314,8 @@ export class CallService {
       group: session.group,
       participants: session.group?.participants,
       title: session.title,
+      role: session.role,
+      hostPresent: true,
       startedAt: session.startedAt ?? session.createdAt,
       muted: true,
       peer: { nodeId: session.hostNodeId, nickname: session.title },
@@ -600,8 +602,8 @@ export class CallService {
     const kind = text(body.kind);
     if (session.role === "guest") return this.onRtcGroupGuest(session, body, nodeId, send);
     if (kind === "bye") {
-      this.group.endBy(session.callId, this.opts.nodeId);
-      this.finish(session, "ended", "hangup");
+      // 主持人离开（关页 / 挂断）不结束会议；显式结束走 /call/group/end。
+      void this.group.leaveBy(session.callId, text(body.token), this.opts.nodeId);
       send(200, { ok: true });
       return true;
     }

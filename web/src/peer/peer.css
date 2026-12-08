@@ -4599,6 +4599,11 @@ label.group-row {
   color: var(--accent);
   font-size: 11px;
 }
+.call-card-ended {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 11px;
+}
 .call-card-enter {
   margin-left: auto;
   padding: 3px 8px;
