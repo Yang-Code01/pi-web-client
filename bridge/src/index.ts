@@ -311,6 +311,7 @@ import { handleLearningRoute } from "./learning/http.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { isLoopbackPeer, peerOf } from "./loopback.ts";
 import { claimRoute, watchPeerNotify } from "./peernotify.ts";
+import { rangeHeaders, streamPeerFile } from "./peer-file-proxy.ts";
 import { openPage, shouldOpenPage } from "./openbrowser.ts";
 import { injectWindowTitle, windowTitleFromEnv } from "./window-title.ts";
 
@@ -1680,29 +1681,14 @@ async function main(): Promise<void> {
       try {
         const upstream = await fetch(
           `http://127.0.0.1:${cfg.peerPort}/fs/raw?path=${encodeURIComponent(url.searchParams.get("path") ?? "")}`,
-          { signal: ctrl.signal },
+          { signal: ctrl.signal, headers: rangeHeaders(req) },
         );
-        if (!upstream.ok || !upstream.body) {
+        if ((!upstream.ok && upstream.status !== 416) || !upstream.body) {
           const text = await upstream.text().catch(() => "");
           return json(res, upstream.status, { error: text || "取不到这个文件" });
         }
-        const headers: Record<string, string> = { "cache-control": "no-store" };
-        // CSP / nosniff 也要带过来：内网通的文件里网页要在沙箱里渲染（D302），
-        // 少了这些头上游给了也白给。
-        for (const key of [
-          "content-type",
-          "content-length",
-          "content-disposition",
-          "content-security-policy",
-          "x-content-type-options",
-        ]) {
-          const value = upstream.headers.get(key);
-          if (value) headers[key] = value;
-        }
-        res.writeHead(200, headers);
-        const body = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
-        body.on("error", () => res.destroy());
-        body.pipe(res);
+        // Range / 206 / accept-ranges 都要跟着回：视频在预览里也要能快进（同 /api/peer/file）。
+        return streamPeerFile(res, upstream, { "cache-control": "no-store" });
       } catch (err) {
         if (!res.headersSent) return json(res, 502, { error: (err as Error).message });
         res.destroy();
@@ -1732,30 +1718,16 @@ async function main(): Promise<void> {
         if (!res.writableEnded) ctrl.abort();
       });
       try {
-        const upstream = await peer.fileStream(url.searchParams.get("id") ?? "", ctrl.signal);
-        if (!upstream.ok || !upstream.body) return json(res, upstream.status, { error: "取不到这个文件" });
-        const headers: Record<string, string> = { "cache-control": "private, max-age=60" };
-        // CSP / nosniff 也要带过来：内网通的文件里网页要在沙箱里渲染（D302），
-        // 少了这些头上游给了也白给。
-        for (const key of [
-          "content-type",
-          "content-length",
-          "content-disposition",
-          "content-security-policy",
-          "x-content-type-options",
-        ]) {
-          const value = upstream.headers.get(key);
-          if (value) headers[key] = value;
+        // `Range` 递给上游、`206` / `content-range` 原样回去：视频拖进度条靠它跳。
+        const upstream = await peer.fileStream(url.searchParams.get("id") ?? "", ctrl.signal, rangeHeaders(req));
+        // `416` 是正经的区间回答（要的那段在文件末尾之后），不是「取不到」：照样透传。
+        if ((!upstream.ok && upstream.status !== 416) || !upstream.body) {
+          return json(res, upstream.status, { error: "取不到这个文件" });
         }
-        res.writeHead(200, headers);
-        const body = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
-        // 流断了（客户端断开 / peer 出错）要自己收尾：pipe 不转发 error，冒出去就是 uncaughtException。
-        body.on("error", (err) => {
-          log(`peer 文件流中断：${(err as Error).message}`);
-          if (!res.writableEnded) res.destroy();
-        });
-        body.pipe(res);
-        return;
+        // CSP / nosniff 由 streamPeerFile 跟着透传：内网通的文件里网页要在沙箱里渲染（D302）。
+        return streamPeerFile(res, upstream, { "cache-control": "private, max-age=60" }, (err) =>
+          log(`peer 文件流中断：${err.message}`),
+        );
       } catch (err) {
         // 客户端先断了（ctrl 已 abort），这条错误没人收；再写就是往 destroyed socket 上写。
         if (res.destroyed || res.writableEnded) return;

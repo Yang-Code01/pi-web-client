@@ -149,9 +149,10 @@ const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 await page.goto(`${A}/peer`);
-// 会话行没有 data-id；两实例之间只有这一个会话，点第一行。
+// 列表第一行永远是「自己」（D540 的常驻入口），要点的那个会话按 nodeId 找（行上有 data-id）。
 await page.waitForSelector("#list .row", { timeout: 20000 });
-await page.click("#list .row");
+await page.waitForSelector(`#list .row[data-id="${bId}"]`, { timeout: 10000 });
+await page.click(`#list .row[data-id="${bId}"]`);
 await page.waitForSelector(".stream .msg", { timeout: 10000 });
 
 const openFile = async (name) => {
@@ -161,7 +162,8 @@ const openFile = async (name) => {
   await page.waitForSelector(".modal.preview", { timeout: 8000 });
 };
 const closePreview = async () => {
-  await page.click(".modal.preview header .icon-btn");
+  // 标题栏有两颗（最大化 / 关掉），最后那颗才是关。
+  await page.locator(".modal.preview header .icon-btn").last().click();
   await page.waitForSelector(".modal.preview", { state: "detached", timeout: 5000 }).catch(() => {});
 };
 
@@ -254,15 +256,17 @@ const pageB = await ctxB.newPage();
 const errorsB = [];
 pageB.on("pageerror", (e) => errorsB.push(String(e)));
 await pageB.goto(`${B}/peer`);
+// 同上：第一行是 B 自己的会话，要点的是 A 那一行。
 await pageB.waitForSelector("#list .row", { timeout: 20000 });
-await pageB.click("#list .row");
+await pageB.waitForSelector(`#list .row[data-id="${aId}"]`, { timeout: 10000 });
+await pageB.click(`#list .row[data-id="${aId}"]`);
 await pageB.waitForSelector(".stream .msg", { timeout: 10000 });
 const cardB = pageB.locator(".stream .fcard", { hasText: F.html }).first();
 await cardB.waitFor({ timeout: 10000 });
 await cardB.click();
 await pageB.waitForSelector(".modal.preview iframe", { timeout: 8000 }).catch(() => {});
 check("收件方也能把 html 渲染成网页", Boolean(await pageB.$(".modal.preview iframe")));
-await pageB.click(".modal.preview header .icon-btn");
+await pageB.locator(".modal.preview header .icon-btn").last().click();
 await pageB.waitForTimeout(300);
 const cardDocx = pageB.locator(".stream .fcard", { hasText: F.docx }).first();
 await cardDocx.click();
