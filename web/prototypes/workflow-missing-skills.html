@@ -868,9 +868,10 @@
         问题：新用户一粒 Matt Pocock 技能都没装，右栏要怎样告诉他「缺什么、缺在哪一步、怎么装」，同时不把「现在走到哪一步」这件事盖过去。三个变体在<strong>同一个工作流面板</strong>上，结构各不相同。
       </p>
       <p class="how">
-        切变体：底部那颗条，点 A/B/C，或按 <code>←</code> <code>→</code>；地址栏 <code>?variant=A|B|C</code> 可分享。
+        <strong>已选定 A（汇总条）</strong>，并按反馈改成安装只有一颗「全部安装」：插给 agent 的就一句「帮我安装 github.com/mattpocock/skills」，不再逐个技能报目录。B / C 留作对照（右上标签写「未选」）。
+        切变体：底部那颗条，或按 <code>←</code> <code>→</code>；地址栏 <code>?variant=A|B|C</code> 可分享。
         切状态：条上的「缺 3 / 一个没装 / 只差 reload / 全装好」，地址栏 <code>&amp;state=missing|all|reload|ok</code>。
-        点任何「装」按钮，右下角会出现<strong>会插进输入框的那段话</strong>（原型不真装、不发送）。
+        点「全部安装」（或步骤行里的「安装技能」），右下角会出现<strong>会插进输入框的那句话</strong>（原型不真装、不发送）。
       </p>
     </header>
 
@@ -883,7 +884,7 @@
     </div>
 
     <div class="toast" id="toast" hidden>
-      <p class="t">会插进输入框的这段话（不自动发送，光标停在末尾）</p>
+      <p class="t">会插进输入框的这句话（不自动发送，光标停在末尾）</p>
       <pre id="toast-text"></pre>
       <p class="hint">原型只是把这句摆出来给你读措辞；真实实现里点完就回到输入框。</p>
     </div>
@@ -952,17 +953,17 @@
       const NAMES = { A: "汇总条", B: "开始前清单", C: "行内块 + 进度 chip" };
       const NOTES = {
         A: {
-          tag: "已谈定的那版",
+          tag: "选定",
           plus: "+ 一句总数 + 一句位置，扫一眼就知道「还差多少、差在哪」。折叠后只占一行，不抢步骤列表。",
-          minus: "− 面板顶部多一块卡片；缺的技能多时名单会折成两行。",
+          minus: "− 顶部多一块卡片。安装只有一颗「全部安装」：插入给 agent 的就一句「帮我安装 github.com/mattpocock/skills」，不逐个报目录。",
         },
         B: {
-          tag: "把装技能当成一件事",
+          tag: "未选 · 留作对照",
           plus: "+ 缺技能被组织成一个「开始前」的任务节：一行一个技能、右端一颗「装」，装完这一节自己消失。",
           minus: "− 多一个整块卡片，顶到头卡下面；步骤行里只剩一个小点，位置感没那么强。",
         },
         C: {
-          tag: "不新增卡片",
+          tag: "未选 · 留作对照",
           plus: "+ 面板结构完全不动：缺口收进进度行那颗 chip，展开是当前步前面的一个窄块，缺哪个点哪个。",
           minus: "− 默认看不见「缺几个」的文字（只有 chip 上的数字）；不点开就不知道缺的是什么。",
         },
@@ -990,21 +991,12 @@
         return { rows, live, missing, disk, missingRequired, missingOptional, requiredMissingNames, requiredDiskNames, current, firstUndone };
       }
 
-      // 「装」按钮要插入的句子（内置流程带仓库与目录；查不到目录就只列名字）
+      // 「安装」按钮要插入的那句话：内置流程（名字全在 mattpocock 仓库里）就一句话装整仓；
+      // 自定义流程查不到目录，只列名字（源不确定就不猜）。
+      const REPO = "github.com/mattpocock/skills";
       function sentence(names) {
-        const dirs = names.map((n) => REPO_DIR[n]);
-        const known = dirs.every(Boolean);
-        if (known) {
-          return (
-            `这条工作流还缺 ${names.length} 个技能：${names.join("、")}。\n` +
-            `请从 github.com/mattpocock/skills 把它们装到本机技能目录 ~/.agents/skills` +
-            `（仓库里对应 ${dirs.join("、")}），装完用 ls 确认，然后告诉我装好了。`
-          );
-        }
-        return (
-          `这条工作流还缺 ${names.length} 个技能：${names.join("、")}。\n` +
-          `请把它们装到本机技能目录 ~/.agents/skills，装好告诉我。`
-        );
+        if (names.every((n) => REPO_DIR[n])) return `帮我安装 ${REPO}`;
+        return `帮我安装这些技能：${names.join("、")}`;
       }
 
       const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -1156,7 +1148,7 @@
                 <div class="missbar-names">${esc(namesText(names))}</div>
               </div>
               <div class="missbar-acts">
-                <button class="wf-btn primary" data-install="${esc(names.join(","))}">安装这 ${names.length} 个</button>
+                <button class="wf-btn primary" data-install="${esc(names.join(","))}">全部安装</button>
                 <button class="wf-btn ghost" data-fold="miss">展开 ⌄</button>
               </div>
             </div>
@@ -1172,7 +1164,7 @@
                     <div class="miss-item">
                       <span class="n">${esc(s.n)}</span>
                       <span class="w">${esc(r.label)}</span>
-                      ${s.st === "none" ? `<button class="wf-btn" data-install="${esc(s.n)}">装</button>` : `<span class="need">${s.st === "disk" ? "待重载" : "已装"}</span>`}
+                      ${s.st === "disk" ? `<span class="ok">待重载</span>` : s.st === "live" ? `<span class="ok">已装</span>` : ""}
                     </div>`,
                       )
                       .join(""),
@@ -1186,7 +1178,7 @@
                       ${a.missingOptional
                         .flatMap((r) => r.skills)
                         .map(
-                          (s) => `<div class="miss-item"><span class="n">${esc(s.n)}</span><span class="w">${esc(a.missingOptional[0].label)}</span><button class="wf-btn" data-install="${esc(s.n)}">装</button></div>`,
+                          (s) => `<div class="miss-item"><span class="n">${esc(s.n)}</span><span class="w">${esc(a.missingOptional[0].label)}</span></div>`,
                         )
                         .join("")}
                     </div>`
