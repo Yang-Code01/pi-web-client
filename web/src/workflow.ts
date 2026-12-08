@@ -360,7 +360,7 @@ function worse(a: SkillPresence, b: SkillPresence): SkillPresence {
 
 /**
  * 缺技能检测：只看**沿路未完成的步**（分叉按已选的那条），已完成的不再要求。
- * 名字精确匹配，不猜别名；`onDisk` 还没回来（null）时只认 pi 的清单。
+ * 名字精确匹配，不猜别名；`onDisk` 还没回来（null）时什么都不报（见上面）。
  */
 export function skillCheck(
   progress: WorkflowProgress,
@@ -368,13 +368,16 @@ export function skillCheck(
   onDisk: ReadonlySet<string> | null,
 ): SkillCheck {
   const check: SkillCheck = { presence: {}, steps: {}, required: [], optional: [], pendingReload: [], installed: [] };
+  // 盘上清单还没要回来：既不能说「没装」，也不能说「装了」——先什么都不报（本地目录扫描一帧就回）。
+  // 报「没装」会把已经装好、只差重载的技能算成缺，横幅上的「全部安装」就成了叫人重装一次的按钮。
+  if (!onDisk) return check;
   const add = (list: string[], name: string): void => {
     if (!list.includes(name)) list.push(name);
   };
   for (const row of progress.steps) {
     let stepState: SkillPresence = "live";
     for (const name of stepSkills(row.step)) {
-      const state: SkillPresence = live.has(name) ? "live" : onDisk?.has(name) ? "disk" : "none";
+      const state: SkillPresence = live.has(name) ? "live" : onDisk.has(name) ? "disk" : "none";
       if (state === "live") add(check.installed, name);
       // 已完成的步不再要求：它的技能缺不缺都不进清单，行内也不标记。
       if (row.done) continue;

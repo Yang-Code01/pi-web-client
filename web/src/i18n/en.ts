@@ -6108,7 +6108,8 @@ export const en: Dict = {
     "Text and files you send here stay on this machine; files get copied into the inbox folder.",
   "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
   // 工作流页：缺技能检测与安装提示（#964）。
-  "这条路线还要 {p1} 个技能没装": "This route still needs {p1} skills installed",
+  "这条路线还要 {p1} 个技能没装": (p) =>
+    `This route still needs ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"} installed`,
   全部安装: "Install all",
   "必做 · 没装": "Required · not installed",
   "可选 · 没装": "Optional · not installed",
@@ -6116,7 +6117,8 @@ export const en: Dict = {
   未装: "Not installed",
   待重载: "Reload needed",
   装好待重载: "Installed · reload needed",
-  "{p1} 个技能已装好，重新加载会话后可用": "{p1} skills are installed — reload the session to use them",
+  "{p1} 个技能已装好，重新加载会话后可用": (p) =>
+    `${p.p1} ${Number(p.p1) === 1 ? "skill is" : "skills are"} installed — reload the session to use ${Number(p.p1) === 1 ? "it" : "them"}`,
   重新加载: "Reload",
   安装技能: "Install skill",
   "会插到输入框，自己按回车": "Puts it in the composer — press Enter yourself",

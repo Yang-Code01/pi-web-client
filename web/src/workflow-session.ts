@@ -170,11 +170,17 @@ export class WorkflowSession {
 
   /** `skill.installed` 帧：记下盘上清单。返回 false —— 技能商店还要用这一帧，别认领。 */
   note(msg: unknown): boolean {
-    const frame = msg as { type?: unknown; cwd?: unknown; items?: unknown } | null;
+    const frame = msg as { type?: unknown; cwd?: unknown; items?: unknown; error?: unknown } | null;
     const id = this.host.sessionId();
     if (frame?.type !== "skill.installed" || !id) return false;
     // 别的会话（cwd 不同）的扫描结果不算：技能根目录按 cwd 算，不共享。
     if (!sameSessionCwd(frame.cwd, this.host.session()?.cwd)) return false;
+    // 桥扫不动（带 error / items 缺失）不能当成「盘上一个技能都没装」：留着 null（面板此时什么都不报），
+    // 下一次 rescan 再要。`diskAsked` 不清，避免每次重画都重发一条注定失败的请求。
+    if (frame.error || !Array.isArray(frame.items)) {
+      this.disk = null;
+      return false;
+    }
     this.disk = { sessionId: id, names: skillNamesFrom(frame.items) };
     this.host.repaint();
     return false;

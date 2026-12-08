@@ -323,13 +323,19 @@ test("证据合并：记下的与已加载的各取最后一次；分页没加�
   assert.deepEqual(parseWorkflowState({ seen: { "to-spec": 5, bad: "x", neg: -1 } }).seen, { "to-spec": 5 });
 });
 
+// #964：这几条共用一份夹具（已装名单 + 已经跑过的步），改一处就够。
+const LIVE_SKILLS = ["grill-with-docs", "implement", "code-review", "retro"];
+const DONE_GRILL = [["grill-with-docs", 10]];
+function checkWith({ live = LIVE_SKILLS, onDisk = [], evidence = DONE_GRILL, choices } = {}) {
+  const progress = workflowProgress(main, new Map(evidence), undefined, choices);
+  return skillCheck(progress, new Set(live), new Set(onDisk));
+}
+
 test("缺技能检测：只看沿路未完成的步，三态分得开（#964）", () => {
-  const live = new Set(["grill-with-docs", "implement", "code-review", "retro"]);
-  const p = workflowProgress(main, new Map([["grill-with-docs", 10]]), undefined);
-  const check = skillCheck(p, live, null);
+  const check = checkWith();
   assert.deepEqual(check.required, ["to-spec", "to-tickets", "pr"], "必做未装按路线顺序");
   assert.deepEqual(check.optional, ["prototype"], "可选步单独一组");
-  assert.deepEqual(check.installed, ["grill-with-docs", "implement", "code-review", "retro"]);
+  assert.deepEqual(check.installed, LIVE_SKILLS);
   assert.deepEqual(check.pendingReload, []);
   assert.equal(check.presence["to-spec"], "none");
   assert.equal(check.steps.spec, "none");
@@ -337,10 +343,7 @@ test("缺技能检测：只看沿路未完成的步，三态分得开（#964）"
 });
 
 test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", () => {
-  const live = new Set(["grill-with-docs", "implement", "code-review", "retro"]);
-  const onDisk = new Set([...live, "to-spec"]);
-  const p = workflowProgress(main, new Map([["grill-with-docs", 10]]), undefined);
-  const check = skillCheck(p, live, onDisk);
+  const check = checkWith({ onDisk: [...LIVE_SKILLS, "to-spec"] });
   assert.deepEqual(check.required, ["to-tickets", "pr"], "待重载的不算没装");
   assert.deepEqual(check.pendingReload, ["to-spec"]);
   assert.equal(check.presence["to-spec"], "disk");
@@ -348,28 +351,24 @@ test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", ()
 });
 
 test("缺技能检测：走完的步不再要技能；换分叉就换要求", () => {
-  const done = new Map([
-    ["grill-with-docs", 10],
-    ["prototype", 20],
-    ["to-spec", 30],
-    ["to-tickets", 40],
-  ]);
-  const p = workflowProgress(main, done, undefined);
-  const check = skillCheck(p, new Set(), null);
+  const done = [...DONE_GRILL, ["prototype", 20], ["to-spec", 30], ["to-tickets", 40]];
+  const check = checkWith({ live: [], evidence: done });
   assert.ok(!check.required.includes("to-spec"), "写规格已完成，不再要求");
   assert.ok(!check.required.includes("prototype"), "可选步完成也不再列");
   assert.deepEqual(check.required, ["implement", "code-review", "pr", "retro"]);
 
-  const parallel = workflowProgress(main, done, undefined, { "matt-main": { tickets: "implement-spec" } });
-  const alt = skillCheck(parallel, new Set(), null);
+  const alt = checkWith({ live: [], evidence: done, choices: { "matt-main": { tickets: "implement-spec" } } });
   assert.ok(alt.required.includes("implement-spec"), "并行实现那条路要的是 implement-spec");
   assert.ok(!alt.required.includes("implement"), "另一条岔路（逐票实现）不再算进来");
 });
 
-test("缺技能检测：盘上清单还没回来时只认 pi 的清单", () => {
-  const p = workflowProgress(main, new Map(), undefined);
-  const a = skillCheck(p, new Set(), null);
-  const b = skillCheck(p, new Set(), new Set());
-  assert.deepEqual(a.required, b.required);
-  assert.deepEqual(a.pendingReload, []);
+test("缺技能检测：盘上清单还没回来时什么都不报，不把「还没读到」当成「盘上是空的」", () => {
+  const progress = workflowProgress(main, new Map(DONE_GRILL), undefined);
+  const unknown = skillCheck(progress, new Set(LIVE_SKILLS), null);
+  const empty = skillCheck(progress, new Set(LIVE_SKILLS), new Set());
+  assert.deepEqual(unknown.required, [], "报成没装的话，横幅上的「全部安装」会叫人把已装的再装一遍");
+  assert.deepEqual(unknown.pendingReload, []);
+  assert.deepEqual(unknown.presence, {}, "还没读到就不猜三态");
+  assert.ok(empty.required.includes("to-spec"), "清单回来了且是空的，才是真的没装");
+  assert.deepEqual(empty.pendingReload, []);
 });

@@ -3737,9 +3737,9 @@ export class App {
         // （否则光标一直闪、秒数一直涨），下一次 delta 也才会走「切进流式」那条重置。
         this.setExecPhase("idle");
         void this.refreshGit(true);
-        // #964：这一轮可能刚装完技能（用户点「全部安装」后让 agent 去装）——重扫一次盘，
-        // 面板上的「没装」才会变成「装好，重新加载后可用」。
-        if (this.queueTab === "workflow") this.wfSession.rescan();
+        // #964：这一轮可能刚装完技能 —— 不管用户此刻在哪个页签都重扫一次盘（面板没开时只是把缓存
+        // 换新，`note()` 只在工作流页开着时重画）；否则装完再切回工作流页会读到安装前的旧清单。
+        this.wfSession.rescan();
       }
       // The writer bar (接管 / 停止运行) and the status line both hang off these two flags.
       // `starting` 不在其中：它只喂状态行（「pi 正在启动…」/ 撤回），`fillHintStatus()` 就够了。
