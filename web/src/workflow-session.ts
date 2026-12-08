@@ -143,11 +143,13 @@ export class WorkflowSession {
 
   /**
    * pi 现在认的技能名（`/skill:` 能用的）。只认**这个会话**的 `skills` 帧：App 里那份 `this.skills`
-   * 换会话不清空，拿来当「当前会话认得的」会把别的会话的清单当成权威。还没收到就发一帧去要。
+   * 换会话不清空，拿来当「当前会话认得的」会把别的会话的清单当成权威。
+   * 还没收到就发一帧去要，并返回 null —— 空集是「pi 一个都不认」，跟「还没读到」是两回事，
+   * 混在一起会把盘上已有、pi 也认得的技能全报成「待重载」。
    */
-  liveSkills(): ReadonlySet<string> {
+  liveSkills(): ReadonlySet<string> | null {
     const id = this.host.sessionId();
-    if (!id) return new Set();
+    if (!id) return null;
     if (this.live?.sessionId === id) return this.live.names;
     const now = Date.now();
     // 只发一次不够：那一帧若落在断线 / 重连的空档里就再也收不到，技能全会被当成「待重载」。
@@ -156,7 +158,7 @@ export class WorkflowSession {
       this.liveAskedAt = now;
       this.host.send({ type: "skills", sessionId: id });
     }
-    return new Set();
+    return null;
   }
 
   /** 盘上装着的技能名；还没要回来时 null（页面只按 pi 的清单判，不把「没读到」误报成「没装」）。 */

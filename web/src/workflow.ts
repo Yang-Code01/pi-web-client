@@ -341,8 +341,6 @@ export type SkillPresence = "live" | "disk" | "none";
 export interface SkillCheck {
   /** 路线上没完成步要用的技能 → 三态（按路线顺序）。 */
   presence: Record<string, SkillPresence>;
-  /** 步 id → 这一步最差的三态（只算没完成的步；没绑技能的步是 live）。 */
-  steps: Record<string, SkillPresence>;
   /** 必做步里没装的技能（去重、按路线顺序）。 */
   required: string[];
   /** 可选步里没装的技能。 */
@@ -353,42 +351,33 @@ export interface SkillCheck {
   installed: string[];
 }
 
-function worse(a: SkillPresence, b: SkillPresence): SkillPresence {
-  const rank: Record<SkillPresence, number> = { live: 0, disk: 1, none: 2 };
-  return rank[a] >= rank[b] ? a : b;
-}
-
 /**
  * 缺技能检测：只看**沿路未完成的步**（分叉按已选的那条），已完成的不再要求。
- * 名字精确匹配，不猜别名；`onDisk` 还没回来（null）时什么都不报（见上面）。
+ * 名字精确匹配，不猜别名。两份清单只要有一份还没回来（null），就什么都不报：
+ * 报「没装 / 待重载」会把人推去重装或重载一遍，而本地扫盘与 `skills` 帧都只是一帧的时间。
  */
 export function skillCheck(
   progress: WorkflowProgress,
-  live: ReadonlySet<string>,
+  live: ReadonlySet<string> | null,
   onDisk: ReadonlySet<string> | null,
 ): SkillCheck {
-  const check: SkillCheck = { presence: {}, steps: {}, required: [], optional: [], pendingReload: [], installed: [] };
-  // 盘上清单还没要回来：既不能说「没装」，也不能说「装了」——先什么都不报（本地目录扫描一帧就回）。
-  // 报「没装」会把已经装好、只差重载的技能算成缺，横幅上的「全部安装」就成了叫人重装一次的按钮。
-  if (!onDisk) return check;
+  const check: SkillCheck = { presence: {}, required: [], optional: [], pendingReload: [], installed: [] };
+  if (!onDisk || !live) return check;
   const add = (list: string[], name: string): void => {
     if (!list.includes(name)) list.push(name);
   };
   for (const row of progress.steps) {
-    let stepState: SkillPresence = "live";
     for (const name of stepSkills(row.step)) {
       const state: SkillPresence = live.has(name) ? "live" : onDisk.has(name) ? "disk" : "none";
       if (state === "live") add(check.installed, name);
       // 已完成的步不再要求：它的技能缺不缺都不进清单，行内也不标记。
       if (row.done) continue;
-      stepState = worse(stepState, state);
       check.presence[name] = state;
       if (state === "none") add(row.optional ? check.optional : check.required, name);
       // 可选步的「待重载」也归到这里：只差 reload 的技能不进 optional（那不是没装），
       // 不收的话可选步的 chip 标着「待重载」、横幅却什么都不出。
       if (state === "disk") add(check.pendingReload, name);
     }
-    check.steps[row.step.id] = stepState;
   }
   return check;
 }

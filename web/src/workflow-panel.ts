@@ -49,7 +49,7 @@ export interface WorkflowPanelHost {
   openStepSheet(progress: WorkflowProgress, index: number, t: (text: string) => string): void;
   hasOlderHistory(): boolean;
   /** pi 现在认的技能名（`/skill:` 能用的）。 */
-  liveSkills(): ReadonlySet<string>;
+  liveSkills(): ReadonlySet<string> | null;
   /** 盘上装着的技能名（#964）；null = 还没向桥要回来，此时只按 pi 的清单判。 */
   installedOnDisk(): ReadonlySet<string> | null;
   /** 重新加载当前会话：新装的技能文件夹要它才进 pi。不可用时按钮自己禁用。 */

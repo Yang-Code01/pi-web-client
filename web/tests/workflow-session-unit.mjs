@@ -44,8 +44,8 @@ function makeHost() {
 
 test("liveSkills：还没收到 skills 帧时为空，并按会话只要一次", () => {
   const { wf, count, host } = makeHost();
-  assert.deepEqual([...wf.liveSkills()], []);
-  assert.deepEqual([...wf.liveSkills()], [], "同一会话里重画不该反复发");
+  assert.equal(wf.liveSkills(), null, "还没读到 ≠ pi 一个都不认");
+  assert.equal(wf.liveSkills(), null, "同一会话里重画不该反复发");
   assert.equal(count("skills"), 1);
   assert.equal(host.sent[0].sessionId, "s1");
 });
@@ -70,7 +70,7 @@ test("liveSkills：丢了就重试（60 秒后），不会永久空着", () => {
 
 test("skills 帧：只认本会话，名字归一；可见时重画一次", () => {
   const { wf, host, count } = makeHost();
-  assert.deepEqual([...wf.liveSkills()], [], "先发一帧去要");
+  assert.equal(wf.liveSkills(), null, "先发一帧去要");
   const before = host.repaints;
   assert.equal(
     wf.note({ type: "skills", sessionId: "s1", commands: [{ name: "skill:to-spec" }, { name: "implement" }] }),
@@ -87,7 +87,7 @@ test("换会话：旧清单作废，重新要一帧", () => {
   const { wf, host, count } = makeHost();
   wf.note({ type: "skills", sessionId: "s1", commands: [{ name: "to-spec" }] });
   host.sessionId = "s2";
-  assert.deepEqual([...wf.liveSkills()], [], "别的会话的技能不算数");
+  assert.equal(wf.liveSkills(), null, "别的会话的技能不算数");
   assert.equal(host.sent.at(-1).sessionId, "s2");
   assert.equal(count("skills"), 1);
 });

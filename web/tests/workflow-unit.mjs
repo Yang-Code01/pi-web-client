@@ -342,8 +342,6 @@ test("缺技能检测：只看沿路未完成的步，三态分得开（#964）"
   // 一步绑两个技能时（ship = pr + retro）要能分开看：按钮按主技能自己的三态判，不按整步最差的。
   assert.equal(check.presence["pr"], "none");
   assert.equal(check.presence["retro"], "live");
-  assert.equal(check.steps.ship, "none");
-  assert.equal(check.steps.spec, "none");
 });
 
 test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", () => {
@@ -351,7 +349,6 @@ test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", ()
   assert.deepEqual(check.required, ["to-tickets", "pr"], "待重载的不算没装");
   assert.deepEqual(check.pendingReload, ["to-spec"]);
   assert.equal(check.presence["to-spec"], "disk");
-  assert.equal(check.steps.spec, "disk", "这一步只需要那一个技能，整步就是待重载");
 });
 
 test("缺技能检测：可选步的「待重载」也算待重载，不能两头漏", () => {
@@ -383,16 +380,18 @@ test("缺技能检测：走完的步不再要技能；换分叉就换要求", ()
 
   // 完成步不参与三态：一个都没装时也不该把它算成「缺」（上面 live 是空的，才测得到）。
   assert.ok(!("grill-with-docs" in check.presence), "已完成的步不进 presence");
-  assert.equal(check.steps.grill, "live", "已完成的步整步按 live 算");
 });
 
 test("缺技能检测：盘上清单还没回来时什么都不报，不把「还没读到」当成「盘上是空的」", () => {
   const progress = workflowProgress(main, new Map(DONE_GRILL), undefined);
   const unknown = skillCheck(progress, new Set(LIVE_SKILLS), null);
+  const noLive = skillCheck(progress, null, new Set());
   const empty = skillCheck(progress, new Set(LIVE_SKILLS), new Set());
   assert.deepEqual(unknown.required, [], "报成没装的话，横幅上的「全部安装」会叫人把已装的再装一遍");
   assert.deepEqual(unknown.pendingReload, []);
   assert.deepEqual(unknown.presence, {}, "还没读到就不猜三态");
+  assert.deepEqual(noLive.required, [], "pi 的清单还没到时也不报（否则盘上已有的会被判成待重载）");
+  assert.deepEqual(noLive.presence, {});
   assert.ok(empty.required.includes("to-spec"), "清单回来了且是空的，才是真的没装");
   assert.deepEqual(empty.pendingReload, []);
 });
