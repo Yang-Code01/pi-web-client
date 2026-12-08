@@ -12797,9 +12797,8 @@ export class App {
     workflowFor: (id) => this.workflowFor(id),
     send: (msg) => this.socket.send(msg),
     syncHint: () => this.syncWorkflowHint(),
-    repaint: () => {
-      if (this.queueTab === "workflow") this.renderQueue();
-    },
+    visible: () => this.queueTab === "workflow",
+    repaint: () => this.renderQueue(),
   });
 
   /** 自定义工作流（D492）：桥按会话目录读回的两处文件；换会话重新要。 */

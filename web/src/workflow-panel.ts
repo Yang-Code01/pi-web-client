@@ -190,11 +190,13 @@ function contractRow(ctx: Ctx): HTMLElement {
 }
 
 // ---- 缺技能（#964）：一条横幅 + 可展开三组清单；「装」= 往输入框插一句话，不自动发。
-// 三个状态：pi 现在认 / 盘上有但要重新加载 / 都没。只有必做步真缺才报横幅；
-// 只差重载时换成绿色那一条。缺技能不改变进度语义。
+// 三个状态：pi 现在认 / 盘上有但要重新加载 / 都没。缺技能不改变进度语义。
+// 必做缺 → 暖色横幅；只差重载 → 绿色那一条；只有可选步缺 → 也用暖色横幅（标题不同），
+// 否则「可选 · 没装」那组清单永远打不开。
 function skillsBanner(ctx: Ctx): HTMLElement | null {
-  if (ctx.check.required.length) return missingBanner(ctx);
+  if (ctx.check.required.length) return missingBanner(ctx, "required");
   if (ctx.check.pendingReload.length) return reloadBanner(ctx);
+  if (ctx.check.optional.length) return missingBanner(ctx, "optional");
   return null;
 }
 
@@ -205,15 +207,16 @@ function installText(ctx: Ctx, names: readonly string[]): string {
     : tr("帮我安装这些技能：{p1}", { p1: names.join(tr("、")) });
 }
 
-function missingBanner(ctx: Ctx): HTMLElement {
-  const names = ctx.check.required;
+function missingBanner(ctx: Ctx, mode: "required" | "optional"): HTMLElement {
+  const names = mode === "required" ? ctx.check.required : ctx.check.optional;
   const box = el("div", "wf-missing");
   const row = el("div", "wf-missing-row");
   const text = el("div", "wf-missing-text");
-  text.append(
-    el("div", "wf-missing-title", tr("这条路线还要 {p1} 个技能没装", { p1: names.length })),
-    el("div", "wf-missing-names", names.join(" · ")),
-  );
+  const title =
+    mode === "required"
+      ? tr("这条路线还要 {p1} 个技能没装", { p1: names.length })
+      : tr("可选步还有 {p1} 个技能没装", { p1: names.length });
+  text.append(el("div", "wf-missing-title", title), el("div", "wf-missing-names", names.join(" · ")));
   const acts = el("div", "wf-missing-acts");
   const install = el("button", "wf-btn primary", tr("全部安装"));
   install.type = "button";
@@ -392,7 +395,9 @@ function rowActions(ctx: Ctx, row: StepProgress, index: number, ready: boolean):
   if (index !== ctx.progress.current && !ready) return null;
   const acts = el("div", "wf-acts");
   const primary = stepSkills(row.step)[0];
-  const presence = ctx.check.steps[row.step.id] ?? "live";
+  // 按**主技能**自己的三态判（一步可能绑两个技能，比如 pr + retro）：别的技能缺不影响
+  // `/skill:pr` 现在能不能用。
+  const presence = primary ? (ctx.check.presence[primary] ?? "live") : "live";
   if (presence === "none") {
     if (primary) {
       const install = el("button", "wf-btn primary", tr("安装技能"));

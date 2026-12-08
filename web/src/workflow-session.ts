@@ -41,6 +41,8 @@ export interface WorkflowSessionHost {
   send(msg: unknown): void;
   /** 状态存过盘之后通知桥（App 负责 diff 与发送）。 */
   syncHint(): void;
+  /** 右栏现在画的是工作流页吗（决定轮末重扫要不要立刻发一帧）。 */
+  visible(): boolean;
   /** 右栏要重画（换了会话不重画，盘上清单刚回来要重画）。 */
   repaint(): void;
 }
@@ -154,18 +156,23 @@ export class WorkflowSession {
 
   private ask(): void {
     const id = this.host.sessionId();
-    if (!id || this.diskAsked === id) return;
-    this.diskAsked = id;
     const cwd = this.host.session()?.cwd;
-    this.host.send({ type: "skill.installed", ...(cwd ? { cwd } : {}) });
+    // 拿不到 cwd 就别问：这样的扫描只含全局技能根，项目 `.pi/skills` 会全被当成没装。
+    if (!id || !cwd || this.diskAsked === id) return;
+    this.diskAsked = id;
+    this.host.send({ type: "skill.installed", cwd });
   }
 
-  /** 这一轮可能刚装完技能：丢掉缓存重新要（面板上「没装」才能变成「重新加载后可用」）。 */
+  /**
+   * 这一轮可能刚装完技能：先把缓存作废。只有真在用工作流页（问过盘上清单）且此刻开着，才立刻重要一帧
+   * —— 没用过这个页签的会话不该每轮替它扫一次盘；切回来时 `installedOnDisk()` 自己会补。
+   */
   rescan(): void {
     if (!this.host.sessionId()) return;
+    const used = this.disk !== null || this.diskAsked !== "";
     this.disk = null;
     this.diskAsked = "";
-    this.ask();
+    if (used && this.host.visible()) this.ask();
   }
 
   /** `skill.installed` 帧：记下盘上清单。返回 false —— 技能商店还要用这一帧，别认领。 */
@@ -182,7 +189,7 @@ export class WorkflowSession {
       return false;
     }
     this.disk = { sessionId: id, names: skillNamesFrom(frame.items) };
-    this.host.repaint();
+    if (this.host.visible()) this.host.repaint();
     return false;
   }
 
@@ -202,10 +209,11 @@ export class WorkflowSession {
   }
 }
 
-/** 帧里没写 cwd（老桥）或两边都空：认。 */
+/** 帧里带的 cwd 得和当前会话一致：技能根目录跟着 cwd 走，别的会话（或只有全局根的）扫描结果不能拿来做权威。 */
 function sameSessionCwd(from: unknown, mine: string | undefined): boolean {
-  if (typeof from !== "string" || !from || !mine) return true;
-  return from === mine;
+  const frame = typeof from === "string" ? from : "";
+  if (!frame) return !mine; // 帧里没写 cwd：只有我们也不知道 cwd 时才认
+  return Boolean(mine) && frame === mine;
 }
 
 function skillNamesFrom(items: unknown): Set<string> {

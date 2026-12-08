@@ -6110,6 +6110,8 @@ export const en: Dict = {
   // 工作流页：缺技能检测与安装提示（#964）。
   "这条路线还要 {p1} 个技能没装": (p) =>
     `This route still needs ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"} installed`,
+  "可选步还有 {p1} 个技能没装": (p) =>
+    `Optional steps are still missing ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"}`,
   全部安装: "Install all",
   "必做 · 没装": "Required · not installed",
   "可选 · 没装": "Optional · not installed",

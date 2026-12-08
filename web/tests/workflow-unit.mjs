@@ -335,9 +335,14 @@ test("缺技能检测：只看沿路未完成的步，三态分得开（#964）"
   const check = checkWith();
   assert.deepEqual(check.required, ["to-spec", "to-tickets", "pr"], "必做未装按路线顺序");
   assert.deepEqual(check.optional, ["prototype"], "可选步单独一组");
-  assert.deepEqual(check.installed, LIVE_SKILLS);
+  // 按集合比：「已装」是按路线顺序累加的，夹具换个顺序不该红。
+  assert.deepEqual(new Set(check.installed), new Set(LIVE_SKILLS), "已装集合（不卡顺序）");
   assert.deepEqual(check.pendingReload, []);
   assert.equal(check.presence["to-spec"], "none");
+  // 一步绑两个技能时（ship = pr + retro）要能分开看：按钮按主技能自己的三态判，不按整步最差的。
+  assert.equal(check.presence["pr"], "none");
+  assert.equal(check.presence["retro"], "live");
+  assert.equal(check.steps.ship, "none");
   assert.equal(check.steps.spec, "none");
   assert.equal(check.steps.grill, "live", "已完成的步不再标记");
 });
@@ -354,7 +359,8 @@ test("缺技能检测：走完的步不再要技能；换分叉就换要求", ()
   const done = [...DONE_GRILL, ["prototype", 20], ["to-spec", 30], ["to-tickets", 40]];
   const check = checkWith({ live: [], evidence: done });
   assert.ok(!check.required.includes("to-spec"), "写规格已完成，不再要求");
-  assert.ok(!check.required.includes("prototype"), "可选步完成也不再列");
+  // prototype 本来只会进 optional，所以要断言 optional 里没有它才算测到「可选步完成就不再列」。
+  assert.ok(!check.optional.includes("prototype"), "可选步完成就不再列");
   assert.deepEqual(check.required, ["implement", "code-review", "pr", "retro"]);
 
   const alt = checkWith({ live: [], evidence: done, choices: { "matt-main": { tickets: "implement-spec" } } });
