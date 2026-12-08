@@ -422,6 +422,13 @@ if (!NO_UI) {
   for (const { page } of pages) await openGame(page);
   await pages[0].page.screenshot({ path: path.join(SHOTS, "hall.png") });
   check("大厅画出了斗地主卡片", (await pages[0].page.locator(".ddz-game").count()) >= 1);
+  const hallWidth = await pages[0].page.evaluate(
+    () => document.querySelector(".ddz-root")?.getBoundingClientRect().width ?? 0,
+  );
+  const gpWidth = await pages[0].page.evaluate(
+    () => document.querySelector(".gp-body")?.getBoundingClientRect().width ?? 0,
+  );
+  check("大厅面板吃满游戏页宽度", hallWidth > gpWidth * 0.9, `${hallWidth}/${gpWidth}`);
 
   await pages[0].page.locator(".ddz-game button", { hasText: "开一张桌" }).click();
   await pages[0].page.waitForSelector(".ddz-table", { timeout: 8000 });

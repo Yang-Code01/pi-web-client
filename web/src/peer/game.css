@@ -2469,3 +2469,9 @@
   min-height: 0;
   display: flex;
 }
+/* 面板根各自带容器查询（container-type: inline-size），在 row flex 里 width:auto 会算成 0，
+   必须显式吃掉整行；否则斗地主大厅会被挤成一列竖排文字（#940 引入外壳时的回归）。 */
+.gp-body > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}
