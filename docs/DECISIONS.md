@@ -11018,7 +11018,36 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证。** `probes/auto-takeover-scope.mjs`（`npm run probe:auto-takeover`，假 WS 开两枚会话 + 播「乙在跑」那一帧）：乙打开评审页签拿到 running → 右栏切到「需要你」→ 切到甲 → 在甲里发送 → 不弹框、`prompt` 落在甲的号上、没有 `review.auto.handover`；对照组切回乙再发送照样拦一次。**修前红 2 条**（弹了框 / 消息没发出去），修后 7 条全过；另两次对照（右栏停在评审页签、从没打开过评审页签）修前就是绿的 —— 说明这条路的两个前提都是必要的，不是探针自己凑出来的。`npm run typecheck`（含 i18n-check）/ `lint` / `format:check` / `size-budget` 通过：`app.ts` 与 `review-panel.ts` 都贴着预算线，这次净增 0 行；`eslint-suppressions.json` 里 `prefer-optional-chain` 顺 `lint:prune` 从 22 收到 21。
 
-## D551 工作流页：缺技能时给三态检测与一句「全部安装」（#964，用户 2026-12-08「新用户可能没装 Matt Pocock 的 skill」）
+## D551 内网通里「一条消息既有字又有附件」的 PR 链接也折成卡；卡右缘那颗「代码评审」跨页交给主界面（#961）
+
+**问题**：同事在内网通里发来一条**混合消息**（截图那种：一段文字 + 一个附件），文字是一个 PR 链接，链接文字是 GitHub 的页标题（从浏览器拖 / 复制标题过来就是 `… by xchen · Pull Request #18168 · 仓库` 那一长串）。页面上它是一段普通正文：既没有卡，也没有下划线 / 强调色，完全看不出能点。用户原话「内网通消息里面的 PR，没有标识，不知道能点，还需要联动代码评审」。
+
+**根因**（两处，各自独立）：
+
+1. **#808 只覆盖了纯文本气泡**。`entryNode()` 的 else 分支才调 `githubCards()`，混合消息走 `mixedCardNode()` → `mixedHost.text()` → `mixedTextNode()`，那条路上没有任何卡。所以同一段链接，单独发是卡、混在附件里就不是。
+2. **混合消息的文字段没有链接样式**。`peer.css` 里链接是 `.bub-body.md a` / `.bub-body.rich a`（强调色 + 下划线），而混合消息的段落在 `.mixed-text` 里，不吃这条规则；全局 `a { color: inherit; text-decoration: none }` 把它画成正文。于是「看不出能点」跟「没有卡」是两件事。
+
+**决定**
+
+1. **宿主参数只写一份**（`web/src/peer/gh-cards.ts`）：`peerCardHosts(sheet)` 出 `{ open, review, where: "dialog", bareRefs: false, max: 2 }`，两个调用点（气泡、混合消息的文字段）都用它。以前那段字面量写在 `peer/main.ts` 里，加一个宿主就得改两处、`peer/main.ts` 也顶着行数预算。
+2. **混合消息里整段就是一个 GitHub 链接时，用卡替掉文字**（用户 2026-12-09 选的「最干净」那档）。判据看的是**画好的 DOM**（`segment.querySelectorAll("a")` 恰好一个、href 是 github.com 的 PR/issue/commit、去掉它之后 `textContent` 空、没有 `img/pre`），不是再解析一遍原文 —— 富文本与 Markdown 两条渲染路径都已经把 `<a>` 建好了。夹在正文里的链接照旧「文字留着 + 卡追加」。
+3. **混合消息的链接补上跟气泡同一套样式**：`.mixed-parts .mixed-text.md a, .mixed-text.rich a` → 强调色 + 下划线。两处不同步就会重演这次的 bug。
+4. **「代码评审」跨页**：#808 当时明确「内网通不画这颗钮」（评审只在会话目录里跑）。现在加上，两条路：
+   - **嵌在主界面弹框里**（最常见）：`postMessage({ t: "pi-review-open", repo, number, head })`，主界面接住（`web/src/peer-handoff.ts`）。
+   - **独立标签页**：那边没有任何会话可交，开一个新标签回主界面 `/?review=owner%2Fname&number=N&head=…`，主界面 boot 时接手并**立刻把参数从地址栏抹掉**（刷新不该再切一次会话）。
+5. **挑会话按目录名，不按远端**：`pickReviewSession()` 拿 `cwd` 最后一节跟仓库名比（`acme/widgets` → `…/widgets`），当前会话优先、其次最近动过的；随手问不参与。挑不到就只弹一句「没有 {repo} 的会话：在它的检出里开一个会话，才能把这张卡交给评审」，**不硬塞给当前会话** —— 桥的 `pr_foreign_repo` 会拒掉别仓的号（D399 记过同类错数据），但那是在点了「开始评审」之后才说话，比当场说清晚一步。
+6. **跟着缩窄的两处文案**：内网通那张卡的评审钮 title 改成「交给主界面的「代码评审」评这个 PR」（`where: "dialog"` 时），不再说那边没有的「右栏」。
+
+**代价 / 可改**
+
+- 目录名是启发式：仓库检出目录跟仓库名不一致时（`/d/cas3` 里装着 `cas3-onecas-api`）挑不到会话，只会提示去开一条。要更准就得按会话去问桥 `/api/github/state`（N 条会话 = N 次往返），点一下卡片不值当。
+- 独立标签页那条路多一次导航（新标签 + boot 轮询，最多等 30 秒会话列表）。嵌入那条路没有这个代价。
+- `?review=` 与已有的 `?settings=` 深链同住 query，各自只吃自己那个键。
+- 交给评审不等于一定评得成：分支没有本地检出、仓库没这个 PR，都由右栏 / 桥照常报错。
+
+**验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。评审又补了两处：整段替换前先判链接文字（地址本身 / GitHub 页标题才换，`[fix the crash](url)` 这种自己的话留着），以及深链读写 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 的单测（键只写一处，漂了会红）—— 探针 40 条、单测 11 条。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。
+
+## D552 工作流页：缺技能时给三态检测与一句「全部安装」（#964，用户 2026-12-08「新用户可能没装 Matt Pocock 的 skill」）
 
 **问题。** 右栏「工作流」页只按技能跑没跑过来算进度，完全不看那个技能装没装。新用户第一次点开看到的是一串 `/skill:` 名字，他一粒 Matt Pocock 的技能都没装：「插入命令」照旧插，发出去 pi 回一句未知命令；「查看 skill 原文」点开是空的；进度永远 0/N，看着像这套东西坏了。
 
@@ -11039,6 +11068,6 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - 扫描要一次往返，答回来之前 `installedOnDisk()` 是 `null`，页面只按 pi 的清单判 —— 首帧可能把「装了待重载」显示成「没装」，下一帧就纠正。本地目录扫描通常在毫秒级。
 - 只认名字：Matt 的技能改名 / 用户装了 fork 的同名技能，都会按名字对。
 - 「全部安装」假定内置流程的技能全在那个仓库里；换仓库要改 `BUILTIN_SKILL_SOURCE`（`web/src/workflow.ts`）。
-- **顺手拆出 `web/src/workflow-session.ts`**（存盘 / 自动证据 / 给桥的当前步 / 盘上技能清单）：`app.ts` 只留转调。`app.ts` 是只许变小的巨石文件，加了 5 个 host 方法就得付出等价的行数，`size-budget.json` 顺 `--tighten` 从 15642 收到 15598（同一次 --tighten 把别人留下的几处余量也一并收了，只降不升）。
+- **顺手拆出 `web/src/workflow-session.ts`**（存盘 / 自动证据 / 给桥的当前步 / 盘上技能清单）：`app.ts` 只留转调。`app.ts` 是只许变小的巨石文件，加了 5 个 host 方法就得付出等价的行数，`size-budget.json` 顺 `--tighten` 收到当前行数（合并 main 之后重跑一次；只降不升）。
 
 **验证。** `web/tests/workflow-unit.mjs` 新增 4 组 `skillCheck` 断言（三态、已完成步不再要求、分叉换路换要求、盘上清单没回来时只认 pi 的清单），全套 20 条绿；`npm --prefix web run typecheck`（tsc + i18n-check + ui-style + viewport + size-budget）、`npm run lint`、`format:check` 全过。面板本身在假 DOM 里渲染了 5 种情形（都没装 / 只差重载 / 全装好 / 当前步缺技能 / 自定义流程）：横幅与绿色条该出就出、全装好时**什么都不出**、「全部安装」插出的正是那一句、自定义流程只列名字、缺技能时「查看原文」禁用 —— 这条是本地冒烟脚本（`.scratch/`，未提交），因为本机没有可用的 playwright。真浏览器里的观感待热部署后人工看一眼。
