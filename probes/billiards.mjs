@@ -369,7 +369,10 @@ try {
 
   // ------------------------------------------------------------ 4. 声音
 
-  check("声音按钮在顶栏，默认按 localStorage 开着", (await page.locator(".bl-sound").textContent()) === "🔊");
+  check(
+    "声音按钮在顶栏，默认按 localStorage 开着",
+    (await page.locator(".bl-sound").getAttribute("aria-pressed")) === "true",
+  );
   check("声音按钮有可读的 title", (await page.locator(".bl-sound").getAttribute("title")) === "音效");
 
   const dragShoot = async () => {
@@ -381,7 +384,8 @@ try {
     await page.mouse.down();
     await page.mouse.move(cx + 40, cy, { steps: 4 });
     await page.mouse.up();
-    for (let i = 0; i < 100 && !lastAct; i += 1) await sleep(20);
+    // Firefox 会先把拖杆过程中的 aim 送到（lastAct 立刻非空），shoot 是紧接着那一条。
+    for (let i = 0; i < 120 && lastAct?.act?.kind !== "shoot"; i += 1) await sleep(20);
     return lastAct;
   };
 
@@ -402,7 +406,7 @@ try {
 
   // 关掉声音：按钮变 🔇，localStorage 记 0，再打一杆不响。
   await page.locator(".bl-sound").click();
-  check("点一下按钮变静音", (await page.locator(".bl-sound").textContent()) === "🔇");
+  check("点一下按钮变静音", (await page.locator(".bl-sound").getAttribute("aria-pressed")) === "false");
   check("静音写进 localStorage", (await page.evaluate(() => localStorage.getItem("peer.gameSfx"))) === "0");
   lastAct = null;
   await page.evaluate(() => (window.__tones = 0));
@@ -414,21 +418,23 @@ try {
   await settle();
   await page.waitForTimeout(900);
   await page.locator(".bl-sound").click();
-  check("再点一下恢复声音", (await page.locator(".bl-sound").textContent()) === "🔊");
+  check("再点一下恢复声音", (await page.locator(".bl-sound").getAttribute("aria-pressed")) === "true");
 
   // ------------------------------------------------------------ 4b. 辅助开关
 
   const assist = page.locator(".bl-assist");
   check("工具栏有辅助开关", (await assist.count()) === 1);
   check("辅助默认开着", (await assist.getAttribute("aria-pressed")) === "true");
-  // 先把鼠标移到台面上，确保瞄准线真的画出来了，否则两边都是「没有线」的空白画布。
+  // 重摆到干净的一组球，确保轮到人、台面有白球，瞄准线真的画得出来。
+  await page.getByRole("button", { name: "重摆" }).click();
+  await page.waitForTimeout(500);
   const canvasBox = await page.locator(".bl-canvas").boundingBox();
   if (canvasBox) await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + canvasBox.height * 0.5);
-  await page.waitForTimeout(80);
+  await page.waitForTimeout(200);
   const canvasOn = await page.locator(".bl-stage").screenshot();
   await assist.click();
   check("点一下关辅助", (await assist.getAttribute("aria-pressed")) === "false");
-  await page.waitForTimeout(60);
+  await page.waitForTimeout(200);
   const canvasOff = await page.locator(".bl-stage").screenshot();
   check("关辅助后瞄准线消失（画布变了）", !canvasOn.equals(canvasOff));
   await assist.click();

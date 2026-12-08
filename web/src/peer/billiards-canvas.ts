@@ -5,6 +5,8 @@ import {
   BILLIARDS_TABLE,
 } from "../../../peer/src/game/billiards/table.ts";
 import type { BilliardsAim, BilliardsBallView, BilliardsSnapshot } from "./billiards-types.ts";
+import { BALL_COLORS, billiardsBallGloss, billiardsBallSprite } from "./billiards-ball-art.ts";
+import { drawBilliardsRoom, drawBilliardsTable } from "./billiards-table-art.ts";
 
 /**
  * 中八球桌的画布（#940）：侧视 / 俯视两个视角，只画快照，不推进物理。
@@ -16,24 +18,6 @@ export type BilliardsView = "side" | "top";
 const OUT_X = BILLIARDS_HALF_LENGTH + BILLIARDS_TABLE.rail;
 const OUT_Y = BILLIARDS_HALF_WIDTH + BILLIARDS_TABLE.rail;
 const TAU = Math.PI * 2;
-
-const BALL_COLORS: Record<number, string> = {
-  1: "#e3b33a",
-  2: "#2a63b0",
-  3: "#c8453c",
-  4: "#5b3b86",
-  5: "#cf6a24",
-  6: "#27795a",
-  7: "#7c2530",
-  8: "#15171c",
-  9: "#e3b33a",
-  10: "#2a63b0",
-  11: "#c8453c",
-  12: "#5b3b86",
-  13: "#cf6a24",
-  14: "#27795a",
-  15: "#7c2530",
-};
 
 /** 旋转盘配色跟球台同一套：色值只住在 canvas（D546），面板只拿变量。 */
 export const SPIN_DIAL = {
@@ -60,16 +44,19 @@ interface Cam {
   ortho: boolean;
 }
 
-interface Point {
+interface ScreenPoint {
   x: number;
   y: number;
+}
+
+interface Point extends ScreenPoint {
   z: number;
 }
 
 function makeCam(view: BilliardsView): Cam {
   const side = view === "side";
-  const [px, py, pz] = side ? [0, -2600, 3000] : [0, 0, 4800];
-  const [lx, ly, lz] = side ? [0, -80, 0] : [0, 0, 0];
+  const [px, py, pz] = side ? [0, -4300, 3700] : [0, 0, 4800];
+  const [lx, ly, lz] = side ? [0, -60, 0] : [0, 0, 0];
   let fx = lx - px;
   let fy = ly - py;
   let fz = lz - pz;
@@ -111,9 +98,16 @@ export class BilliardsCanvas {
   private called: number | null = null;
   private callable = false;
   private cam = makeCam("side");
-  private fit = { cx: 0, cy: 0, s: 1 };
-  private cssW = 0;
-  private cssH = 0;
+  fit = { cx: 0, cy: 0, s: 1 };
+  cssW = 0;
+  cssH = 0;
+  /** 拖杆时往后拉的距离（0–1），由面板在 pointermove 里写。 */
+  private pull = 0;
+  /** 每颗球滚过的角度：号码/条纹跟着转，光影不转。 */
+  private roll = new Map<number, { x: number; y: number; angle: number }>();
+  private rollKey = "";
+  /** 出杆后的 140ms：球杆继续画在球上，杆头从拉满的位置抽回去。 */
+  private strike: { x: number; y: number; angle: number; elevation: number; at: number; power: number } | null = null;
 
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -149,6 +143,29 @@ export class BilliardsCanvas {
     this.render();
   }
 
+  /** 拖杆的力度；画布只负责把球杆往后带，不改击球参数。 */
+  setPull(power: number): void {
+    this.pull = Math.max(0, Math.min(1, power));
+    this.render();
+  }
+
+  /** 松手出杆：从当前白球位置抽杆、跟进、淡出。 */
+  strikeCue(): void {
+    const cue = this.snap?.balls.find((b) => b.number === 0 && !b.potted);
+    const aim = this.aim;
+    if (!cue || !aim) return;
+    this.strike = {
+      x: cue.x,
+      y: cue.y,
+      angle: aim.angle,
+      elevation: aim.elevation,
+      at: performance.now(),
+      power: Math.max(this.pull, aim.power),
+    };
+    this.pull = 0;
+    this.render();
+  }
+
   /**
    * 滚球帧的球位（#943）：只换得掉画上的球，`snap` 里的其余状态（轮到谁、钟、结果）不受影响。
    * 传 `null` 退回快照。
@@ -159,6 +176,11 @@ export class BilliardsCanvas {
   }
 
   setSnapshot(snap: BilliardsSnapshot | null, aim: BilliardsAim | null): void {
+    const key = snap ? String(snap.rack) : "";
+    if (key !== this.rollKey) {
+      this.roll.clear();
+      this.rollKey = key;
+    }
     this.snap = snap;
     this.aim = aim;
     this.render();
@@ -220,13 +242,13 @@ export class BilliardsCanvas {
     return { x: (rx / d) * this.cam.fov, y: -(uy / d) * this.cam.fov, z: d };
   }
 
-  private P(x: number, y: number, z: number): Point {
+  P(x: number, y: number, z: number): Point {
     if (this.cam.ortho) return { x: this.fit.cx + x * this.fit.s, y: this.fit.cy - y * this.fit.s, z: 4800 - z };
     const r = this.projRaw(x, y, z);
     return { x: this.fit.cx + r.x * this.fit.s, y: this.fit.cy + r.y * this.fit.s, z: r.z };
   }
 
-  private ballR(worldR: number, rawZ: number): number {
+  ballR(worldR: number, rawZ: number): number {
     return this.cam.ortho ? worldR * this.fit.s : worldR * (this.cam.fov / rawZ) * this.fit.s;
   }
 
@@ -252,21 +274,21 @@ export class BilliardsCanvas {
     const maxX = Math.max(...xs);
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys);
-    const s = Math.min((w - 44) / Math.max(1, maxX - minX), (h - 34) / Math.max(1, maxY - minY));
+    const s = Math.min((w - 64) / Math.max(1, maxX - minX), (h - 52) / Math.max(1, maxY - minY)) * 0.985;
     this.fit = {
       s,
       cx: w / 2 - ((minX + maxX) / 2) * s,
-      cy: h / 2 - ((minY + maxY) / 2) * s,
+      cy: h / 2 - ((minY + maxY) / 2) * s - 4,
     };
   }
 
-  private path(pts: Point[]): void {
+  private path(pts: ScreenPoint[]): void {
     this.ctx.beginPath();
     pts.forEach((p, i) => (i ? this.ctx.lineTo(p.x, p.y) : this.ctx.moveTo(p.x, p.y)));
     this.ctx.closePath();
   }
 
-  private fill(pts: Point[], fill: string | CanvasGradient): void {
+  private fill(pts: ScreenPoint[], fill: string | CanvasGradient): void {
     this.path(pts);
     this.ctx.fillStyle = fill;
     this.ctx.fill();
@@ -303,17 +325,13 @@ export class BilliardsCanvas {
     const h = this.cssH;
     if (!w || !h) return;
     ctx.clearRect(0, 0, w, h);
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#20262c");
-    bg.addColorStop(1, "#0d1013");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-
-    this.drawTable();
+    drawBilliardsRoom(ctx, this);
+    drawBilliardsTable(ctx, this);
     if (this.snap) {
       this.drawPocketMarks();
       this.drawGhost();
       this.drawAim();
+      this.drawCue();
       this.drawBalls();
     }
   }
@@ -354,74 +372,6 @@ export class BilliardsCanvas {
     ctx.restore();
   }
 
-  private drawTable(): void {
-    const ctx = this.ctx;
-    const outer = this.rect(-OUT_X, -OUT_Y, OUT_X, OUT_Y, BILLIARDS_TABLE.railHeight);
-    ctx.save();
-    ctx.filter = "blur(10px)";
-    ctx.translate(0, 8);
-    this.fill(outer, "rgba(0,0,0,.5)");
-    ctx.restore();
-
-    const inner = this.rect(
-      -BILLIARDS_HALF_LENGTH,
-      -BILLIARDS_HALF_WIDTH,
-      BILLIARDS_HALF_LENGTH,
-      BILLIARDS_HALF_WIDTH,
-      2,
-    );
-    const ib = this.bounds(inner);
-    const cloth = ctx.createRadialGradient(
-      ib.cx,
-      ib.y + ib.h * 0.32,
-      0,
-      ib.cx,
-      ib.y + ib.h * 0.32,
-      Math.max(ib.w, ib.h) * 0.7,
-    );
-    cloth.addColorStop(0, "#2c8d6d");
-    cloth.addColorStop(0.55, "#1d6550");
-    cloth.addColorStop(1, "#103c31");
-    this.fill(inner, cloth);
-
-    const frame = ctx.createLinearGradient(0, ib.y - 30, 0, ib.y + ib.h + 30);
-    frame.addColorStop(0, "#8a5c35");
-    frame.addColorStop(0.5, "#5d3b23");
-    frame.addColorStop(1, "#34200f");
-    ctx.beginPath();
-    outer.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-    ctx.closePath();
-    inner.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-    ctx.closePath();
-    ctx.fillStyle = frame;
-    ctx.fill("evenodd");
-
-    for (const p of BILLIARDS_POCKETS) {
-      const mouth = this.ring(p.x, p.y, p.r, BILLIARDS_TABLE.railHeight + 1);
-      const mb = this.bounds(mouth);
-      const g = this.ctx.createRadialGradient(mb.cx, mb.cy, 1, mb.cx, mb.cy, Math.max(mb.w, mb.h) * 0.55);
-      g.addColorStop(0, "#050709");
-      g.addColorStop(1, "#171b20");
-      this.fill(mouth, g);
-      this.ctx.save();
-      this.ctx.strokeStyle = "rgba(201,162,90,.55)";
-      this.ctx.lineWidth = 1.5;
-      this.path(this.ring(p.x, p.y, p.r + 2, BILLIARDS_TABLE.railHeight + 1.5));
-      this.ctx.stroke();
-      this.ctx.restore();
-    }
-  }
-
-  private bounds(pts: Point[]): { x: number; y: number; w: number; h: number; cx: number; cy: number } {
-    const xs = pts.map((p) => p.x);
-    const ys = pts.map((p) => p.y);
-    const x = Math.min(...xs);
-    const y = Math.min(...ys);
-    const w = Math.max(...xs) - x;
-    const h = Math.max(...ys) - y;
-    return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
-  }
-
   private drawAim(): void {
     const snap = this.snap;
     const aim = this.aim;
@@ -442,7 +392,9 @@ export class BilliardsCanvas {
       : this.P(rail.x, rail.y, BILLIARDS_TABLE.ballRadius);
     this.line(start, end, "rgba(238,246,252,.42)", 1.2, [5, 6]);
     if (hit) {
-      const ghost = this.P(cue.x + dir.x * hit.t, cue.y + dir.y * hit.t, BILLIARDS_TABLE.ballRadius);
+      const gx = cue.x + dir.x * hit.t;
+      const gy = cue.y + dir.y * hit.t;
+      const ghost = this.P(gx, gy, BILLIARDS_TABLE.ballRadius);
       const r = this.ballR(BILLIARDS_TABLE.ballRadius, ghost.z);
       this.ctx.save();
       this.ctx.beginPath();
@@ -452,11 +404,22 @@ export class BilliardsCanvas {
       this.ctx.lineWidth = 1;
       this.ctx.stroke();
       this.ctx.restore();
+
+      // 全辅助再多给一条目标球会往哪走的短线：接触点法线方向，240mm。
+      const nx = (hit.ball.x - gx) / (BILLIARDS_TABLE.ballRadius * 2);
+      const ny = (hit.ball.y - gy) / (BILLIARDS_TABLE.ballRadius * 2);
+      const target = this.P(hit.ball.x + nx * 240, hit.ball.y + ny * 240, BILLIARDS_TABLE.ballRadius);
+      this.line(ghost, target, "rgba(242,205,124,.5)", 1.1, [2, 4]);
     }
   }
 
-  private firstHit(snap: BilliardsSnapshot, x: number, y: number, dir: { x: number; y: number }): { t: number } | null {
-    let best: { t: number } | null = null;
+  private firstHit(
+    snap: BilliardsSnapshot,
+    x: number,
+    y: number,
+    dir: { x: number; y: number },
+  ): { t: number; ball: BilliardsBallView } | null {
+    let best: { t: number; ball: BilliardsBallView } | null = null;
     for (const b of snap.balls) {
       if (b.number === 0 || b.potted) continue;
       const ox = b.x - x;
@@ -467,7 +430,7 @@ export class BilliardsCanvas {
       const rr = BILLIARDS_TABLE.ballRadius * 2;
       if (perp2 > rr * rr) continue;
       const t = proj - Math.sqrt(rr * rr - perp2);
-      if (t > 0 && (!best || t < best.t)) best = { t };
+      if (t > 0 && (!best || t < best.t)) best = { t, ball: b };
     }
     return best;
   }
@@ -486,51 +449,164 @@ export class BilliardsCanvas {
 
   private drawBalls(): void {
     const ctx = this.ctx;
-    for (const b of this.live ?? this.snap?.balls ?? []) {
-      if (b.potted) continue;
-      const c = this.P(b.x, b.y, b.z + BILLIARDS_TABLE.ballRadius);
-      const r = Math.max(1.5, this.ballR(BILLIARDS_TABLE.ballRadius * 1.02, c.z));
-      const color = b.number === 0 ? "#f6f3ea" : (BALL_COLORS[b.number] ?? "#888");
-      const stripe = b.number > 8;
-      const g = ctx.createRadialGradient(c.x - r * 0.6, c.y - r * 0.7, 0, c.x, c.y, r * 1.12);
-      g.addColorStop(0, "rgba(255,255,255,.55)");
-      g.addColorStop(0.3, color);
-      g.addColorStop(1, this.darken(color, 0.45));
+    const R = BILLIARDS_TABLE.ballRadius;
+    const balls = (this.live ?? this.snap?.balls ?? []).filter((b) => !b.potted).sort((a, b) => a.y - b.y);
+
+    // 先落一层影子：近处的球不能把远处球的影子盖掉。
+    for (const b of balls) {
+      const s = this.P(b.x + 13, b.y + 16, 0);
+      const sr = Math.max(1.4, this.ballR(R, s.z));
+      const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, sr * 1.16);
+      g.addColorStop(0, "rgba(0,0,0,.5)");
+      g.addColorStop(0.58, "rgba(0,0,0,.26)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
       ctx.beginPath();
-      ctx.arc(c.x, c.y, r, 0, TAU);
-      ctx.fillStyle = stripe ? "#f2eee3" : g;
+      ctx.ellipse(s.x, s.y, sr * 1.12, sr * 0.48, 0, 0, TAU);
+      ctx.fillStyle = g;
       ctx.fill();
-      if (stripe) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(c.x, c.y, r, 0, TAU);
-        ctx.clip();
-        ctx.fillStyle = g;
-        ctx.fillRect(c.x - r, c.y - r * 0.52, r * 2, r * 1.04);
-        ctx.restore();
-      }
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r - 0.4, 0, TAU);
-      ctx.strokeStyle = "rgba(0,0,0,.28)";
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-      ctx.restore();
-      if (b.number !== 0 && r > 6) {
-        ctx.fillStyle = "rgba(25,28,32,.9)";
-        ctx.font = `600 ${Math.min(r * 0.8, 11)}px "Segoe UI", "PingFang SC", sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(b.number), c.x, c.y + 0.5);
-      }
     }
+
+    const gloss = billiardsBallGloss();
+    const alive = new Set<number>();
+    for (const b of balls) {
+      alive.add(b.number);
+      const prev = this.roll.get(b.number);
+      const dx = prev ? b.x - prev.x : 0;
+      const dy = prev ? b.y - prev.y : 0;
+      const dist = Math.hypot(dx, dy);
+      const angle = prev ? prev.angle + (dist > 0.4 ? (dx - dy) / R : 0) : 0;
+      this.roll.set(b.number, { x: b.x, y: b.y, angle });
+
+      const c = this.P(b.x, b.y, b.z + R);
+      const r = Math.max(2.2, this.ballR(R, c.z));
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(angle);
+      ctx.drawImage(billiardsBallSprite(b.number), -r, -r, r * 2, r * 2);
+      ctx.restore();
+      ctx.drawImage(gloss, c.x - r, c.y - r, r * 2, r * 2);
+    }
+    for (const key of [...this.roll.keys()]) if (!alive.has(key)) this.roll.delete(key);
   }
 
-  private darken(hex: string, amount: number): string {
-    const n = Number.parseInt(hex.slice(1), 16);
-    const r = Math.round(((n >> 16) & 255) * (1 - amount));
-    const g = Math.round(((n >> 8) & 255) * (1 - amount));
-    const b = Math.round((n & 255) * (1 - amount));
-    return `rgb(${r},${g},${b})`;
+  /** 球杆：跟着瞄准角转；拖杆时往后带，出杆后 160ms 内抽回、跟进、淡出。 */
+  private drawCue(): void {
+    const snap = this.snap;
+    if (!snap) return;
+    const R = BILLIARDS_TABLE.ballRadius;
+    const strike = this.strike;
+    let x: number;
+    let y: number;
+    let angle: number;
+    let elevation: number;
+    let gap: number;
+    let alpha = 1;
+    if (strike) {
+      const t = (performance.now() - strike.at) / 160;
+      if (t >= 1) {
+        this.strike = null;
+        return;
+      }
+      const pulled = R + 14 + 360 * strike.power;
+      x = strike.x;
+      y = strike.y;
+      angle = strike.angle;
+      elevation = strike.elevation;
+      gap = t < 0.38 ? pulled + (R + 1 - pulled) * (t / 0.38) : R + 1 - 38 * ((t - 0.38) / 0.62);
+      alpha = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
+    } else {
+      if (snap.phase !== "aim" || !this.aim) return;
+      const cue = snap.balls.find((b) => b.number === 0 && !b.potted);
+      if (!cue) return;
+      x = cue.x;
+      y = cue.y;
+      angle = this.aim.angle;
+      elevation = this.aim.elevation;
+      gap = R + 14 + 360 * this.pull;
+    }
+
+    const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+    const elev = (elevation * Math.PI) / 180;
+    const length = 1400;
+    const tip = { x: x - dir.x * (R + gap), y: y - dir.y * (R + gap), z: R * 0.96 };
+    const butt = {
+      x: tip.x - dir.x * Math.cos(elev) * length,
+      y: tip.y - dir.y * Math.cos(elev) * length,
+      z: tip.z + Math.sin(elev) * length * 0.92,
+    };
+    this.paintCue(tip, butt, alpha);
+  }
+
+  /** 一根有锥度、接头、皮头和皮革握把的球杆；投影后按屏幕长度分配各段宽度。 */
+  private paintCue(tip: Point, butt: Point, alpha: number): void {
+    const a = this.P(tip.x, tip.y, tip.z);
+    const b = this.P(butt.x, butt.y, butt.z);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l = Math.hypot(dx, dy);
+    if (l < 8) return;
+    const nx = -dy / l;
+    const ny = dx / l;
+    const r = Math.max(2.2, this.ballR(BILLIARDS_TABLE.ballRadius, a.z));
+    const w0 = Math.max(2.2, r * 0.16);
+    const w1 = Math.max(5.5, r * 0.44);
+    const w = (t: number) => w0 + (w1 - w0) * t;
+    const at = (t: number) => ({ x: a.x + dx * t, y: a.y + dy * t });
+    const quad = (t0: number, t1: number, color: string | CanvasGradient) => {
+      const p0 = at(t0);
+      const p1 = at(t1);
+      this.fill(
+        [
+          { x: p0.x + nx * w(t0), y: p0.y + ny * w(t0) },
+          { x: p1.x + nx * w(t1), y: p1.y + ny * w(t1) },
+          { x: p1.x - nx * w(t1), y: p1.y - ny * w(t1) },
+          { x: p0.x - nx * w(t0), y: p0.y - ny * w(t0) },
+        ],
+        color,
+      );
+    };
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // 整根的影子先落一层，别让每一段各投一次影。
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.42)";
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetX = 4;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = "rgba(20,12,6,.9)";
+    ctx.beginPath();
+    ctx.moveTo(a.x + nx * w0, a.y + ny * w0);
+    ctx.lineTo(b.x + nx * w1, b.y + ny * w1);
+    ctx.lineTo(b.x - nx * w1, b.y - ny * w1);
+    ctx.lineTo(a.x - nx * w0, a.y - ny * w0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    const shaft = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+    shaft.addColorStop(0, "#e9d2a6");
+    shaft.addColorStop(0.22, "#c9a678");
+    shaft.addColorStop(0.42, "#a77c4f");
+    quad(0.045, 0.42, shaft);
+    quad(0.42, 0.7, "#3c2314");
+    quad(0.7, 0.925, "#211710");
+    quad(0.925, 1, "#4a2d17");
+    quad(0.012, 0.045, "#efe9da");
+    quad(0.004, 0.012, "#c9a15e");
+    quad(0, 0.004, "#5e83a0");
+    quad(0.42, 0.432, "#c9a15e");
+    quad(0.688, 0.7, "rgba(214,176,96,.85)");
+
+    // 杆身一条高光，跟球杆方向平行。
+    ctx.beginPath();
+    const h0 = at(0.06);
+    const h1 = at(0.42);
+    ctx.moveTo(h0.x + nx * w0 * 0.42, h0.y + ny * w0 * 0.42);
+    ctx.lineTo(h1.x + nx * w1 * 0.4, h1.y + ny * w1 * 0.4);
+    ctx.strokeStyle = "rgba(255,244,214,.26)";
+    ctx.lineWidth = Math.max(0.5, w0 * 0.32);
+    ctx.stroke();
+    ctx.restore();
   }
 }

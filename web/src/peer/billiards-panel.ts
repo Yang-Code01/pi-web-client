@@ -5,6 +5,7 @@ import { paintBilliardsSpin } from "./billiards-spin.ts";
 import { buildBilliardsInviteCard } from "./billiards-invite-card.ts";
 import { BilliardsLive } from "./billiards-live.ts";
 import { BilliardsSound } from "./billiards-sound.ts";
+import { ic } from "./icons.ts";
 import { BILLIARDS_REASON_TEXT } from "./billiards-reasons.ts";
 import { BilliardsScores } from "./billiards-scores.ts";
 import {
@@ -278,7 +279,9 @@ export class BilliardsPanel {
     elevBox.append(h("span", "bl-label", tr("抬杆")), this.elevation);
     this.powerFill = h("span", "bl-power-fill");
     const power = h("div", "bl-power");
-    power.append(this.powerFill, h("span", "bl-power-label", tr("按住球桌往后拖再松手出杆 · ←→ 微调 · 空格出杆")));
+    const track = h("div", "bl-power-track");
+    track.append(this.powerFill);
+    power.append(h("span", "bl-power-label", tr("按住球桌往后拖再松手出杆 · ←→ 微调 · 空格出杆")), track);
     controls.append(spinBox, elevBox, power);
 
     this.board.append(top, this.seatsRow, this.stage, controls, this.resultEl);
@@ -306,7 +309,9 @@ export class BilliardsPanel {
   }
 
   private paintSound(): void {
-    this.soundBtn.textContent = this.sound.enabled ? "🔊" : "🔇";
+    this.soundBtn.replaceChildren(ic(this.sound.enabled ? "volume" : "volumeOff"));
+    this.soundBtn.setAttribute("aria-label", tr("音效"));
+    this.soundBtn.setAttribute("aria-pressed", String(this.sound.enabled));
     this.soundBtn.classList.toggle("off", !this.sound.enabled);
     this.soundBtn.title = tr("音效");
   }
@@ -475,12 +480,16 @@ export class BilliardsPanel {
     const moved = Math.hypot(sx - this.dragAt.x, sy - this.dragAt.y);
     this.dragging = false;
     this.canvas.canvas.releasePointerCapture(event.pointerId);
-    if (moved < 6) return;
+    if (moved < 6) {
+      this.canvas.setPull(0);
+      return;
+    }
     void this.shoot();
   }
 
   private cancelDrag(): void {
     this.dragging = false;
+    this.canvas.setPull(0);
   }
 
   private clearGhost(): void {
@@ -528,6 +537,7 @@ export class BilliardsPanel {
     });
     this.busy = false;
     this.acceptAct(reply);
+    if (reply.status === 200 && String(this.snap?.phase) === "rolling") this.canvas.strikeCue();
   }
 
   private async nextRack(): Promise<void> {
@@ -695,10 +705,13 @@ export class BilliardsPanel {
     // 否则下一杆带着旧 rev 出去，被服务端 409 拒掉。
     const current = this.state;
     if (current?.tableId === state.tableId && state.rev < current.rev) return;
+    const first = current === null;
     this.state = state;
     this.snap = state.snapshot;
     const snap = state.snapshot;
-    if (snap.phase === "aim") this.aim.angle = snap.aim.angle;
+    // 瞄准角是本地输入：300ms 轮询里的旧 aim 不能把鼠标刚指好的角度顶回去，
+    // 否则松手那一杆会按服务端的默认角（π）打出去。只在第一次拿快照时接一下。
+    if (first && snap.phase === "aim") this.aim.angle = snap.aim.angle;
     this.clockBase = snap.clock;
     this.clockAt = performance.now();
     // 轮询依旧是权威；帧流只在「这一桌正在滚」时接上。
@@ -852,6 +865,7 @@ export class BilliardsPanel {
 
   private paintAim(): void {
     this.canvas.setSnapshot(this.snap, this.snap?.phase === "aim" ? this.aim : null);
+    this.canvas.setPull(this.dragging ? this.aim.power : 0);
     this.paintPower();
   }
 

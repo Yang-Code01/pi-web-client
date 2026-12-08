@@ -86,6 +86,12 @@
      会把本文件里任何裸 vh / vw 当成失败。确实不在 #app 里（document.body.append 上去、没有 zoom 的
      浮层）的那几条，行尾有一条「不在 #app」注释豁免 —— 别的新东西不要抄这个豁口，把浮层挂进 #app。 */
   --vh1: calc(1vh / var(--ui-scale, 1));
+
+  /* 游戏房间（桌球台外壳）：三套主题都用深色，浅色主题里它是一块立在纸面上的暗房。 */
+  --game-room: #141b17;
+  --game-room-2: #0a0f0c;
+  --game-ink: #edf4ee;
+  --game-dim: #9fb1a5;
   --vw1: calc(1vw / var(--ui-scale, 1));
   color-scheme: light;
 }
@@ -108,6 +114,10 @@
   --dot-idle: var(--line-strong);
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
+  --game-room: #101613;
+  --game-room-2: #080c0a;
+  --game-ink: #edf4ee;
+  --game-dim: #9fb1a5;
   --accent-ink: #04202b;
   --ok: #30d158;
   --ok-bg: #102a18;
@@ -145,6 +155,10 @@
   --dot-idle: var(--line-strong);
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, #171c26);
+  --game-room: #0d1418;
+  --game-room-2: #070b0e;
+  --game-ink: #e9f3f5;
+  --game-dim: #96a9b0;
   --accent-ink: #04202b;
   --ok: #30d158;
   --ok-bg: #11291f;

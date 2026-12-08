@@ -448,6 +448,12 @@ try {
       tabsW: Math.round(tabsEl.width),
       stageW: Math.round(stageEl.width),
       stageH: Math.round(stageEl.height),
+      rects: [".bl-top", ".bl-tools", ".bl-seats-row", ".bl-stage", ".bl-controls", ".bl-power", ".bl-power-label"].map(
+        (sel) => {
+          const b = document.querySelector(sel)?.getBoundingClientRect();
+          return [sel, b ? Math.round(b.height) : null];
+        },
+      ),
     };
   });
   check(
@@ -455,7 +461,11 @@ try {
     layout.scrollW <= VIEWPORT.width && layout.panelScrollW <= layout.panelW,
     JSON.stringify(layout),
   );
-  check("台面画布有实际尺寸", layout.stageW >= 400 && layout.stageH >= 120, `${layout.stageW}×${layout.stageH}`);
+  check(
+    "台面画布有实际尺寸",
+    layout.stageW >= 400 && layout.stageH >= 120,
+    `${layout.stageW}×${layout.stageH} ${JSON.stringify(layout.rects)}`,
+  );
 
   const painted = await page.evaluate(() => {
     const c = document.querySelector(".bl-canvas");
