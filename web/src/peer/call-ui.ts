@@ -34,6 +34,7 @@ interface CallCreds {
   role?: "host" | "guest";
   startedAt?: number;
   muted?: boolean;
+  relay?: boolean;
 }
 
 interface GroupPerson {
@@ -105,6 +106,11 @@ export class CallUi {
   private speaking = new Set<string>();
   /** 主持人临时离开：成员继续通话，但全员静音等主持人操作不可用。 */
   private hostAway = false;
+  /** 1:1 直连失败切到发起者 SFU 中转。 */
+  private relay = false;
+  private relayTimer = 0;
+  private directTimer = 0;
+  private relayStarting = false;
   private audioCtx: AudioContext | null = null;
   private sources = new Map<string, MediaStreamAudioSourceNode>();
   private readonly tabId: string;
@@ -270,6 +276,9 @@ export class CallUi {
       // `call ended`；先把事件循环跑起来，终态事件才不会因为异常路径被漏掉。
       void this.pollEvents();
       if (this.mode === "group" || role === "caller") await this.sendOffer();
+      if (role === "caller" && this.mode === "direct") {
+        this.relayTimer = window.setTimeout(() => void this.tryRelay(), 8000);
+      }
       if (rejoin && role === "callee") await this.postRejoin(creds.callId);
     } catch (err) {
       // 拒接/挂断与 offer 存在竞态：对方先结束时 offer 会 400 `call ended`，这不是本机故障，
@@ -287,15 +296,26 @@ export class CallUi {
     this.hostAway = false;
     this.muted = creds.muted === true;
     this.mode = creds.mode === "group" ? "group" : "direct";
+    this.relay = creds.relay === true;
     this.group = creds.group ?? null;
     this.people.clear();
     for (const p of creds.participants ?? [])
       this.people.set(p.nodeId, { nickname: p.nickname, state: p.state ?? "joined" });
     this.speaking.clear();
-    this.connectedAt = creds.startedAt ?? 0;
+    // 群通话从进会开始计时；1:1 必须等真正连通，否则会误判「已连接」而跳过中转。
+    this.connectedAt = this.mode === "group" ? (creds.startedAt ?? Date.now()) : 0;
     this.since = 0;
-    if (this.mode === "group") this.paintGroup(tr("正在接通…"));
-    else this.paint(creds.peer, role === "callee" ? tr("接听中…") : tr("正在接通…"));
+    if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("正在接通…"));
+    else {
+      this.paint(creds.peer, role === "callee" ? tr("接听中…") : tr("正在接通…"));
+      if (role === "caller") {
+        if (this.directTimer) window.clearTimeout(this.directTimer);
+        this.directTimer = window.setTimeout(() => {
+          this.directTimer = 0;
+          if (!this.connectedAt && this.mode === "direct" && !this.relay) void this.tryRelay();
+        }, 8000);
+      }
+    }
   }
 
   private async ensureMic(): Promise<void> {
@@ -319,7 +339,14 @@ export class CallUi {
     pc.onconnectionstatechange = () => {
       if (this.pc !== pc) return;
       if (pc.connectionState === "connected") this.connected();
-      if (pc.connectionState === "failed" || pc.connectionState === "closed") this.finish(tr("连接中断"));
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        // 直连没成：发起者立即切中转；接听者等对方的 relay 信令，不要先把通话结束掉。
+        if (this.mode === "direct" && !this.relay) {
+          if (this.role === "caller") void this.tryRelay();
+          return;
+        }
+        this.finish(tr("连接中断"));
+      }
     };
     const audio = pc.addTransceiver("audio", { direction: "sendrecv" });
     if (this.mode === "group") {
@@ -330,6 +357,34 @@ export class CallUi {
     }
     if (this.micTrack) void audio.sender.replaceTrack(this.micTrack);
     this.paintMedia();
+  }
+
+  /** 直连 8 秒没连上：让本机 peer 起两方 SFU，然后双方都改连中转。 */
+  private async tryRelay(): Promise<void> {
+    this.relayTimer = 0;
+    if (this.relayStarting) return;
+    if (!this.active || this.connectedAt || this.relay || this.mode !== "direct") return;
+    this.relayStarting = true;
+    try {
+      const creds = await POST<CallCreds>("/api/peer/call/relay", { callId: this.active.callId });
+      await this.beginRelay(creds, "caller");
+    } catch (err) {
+      this.finish((err as Error).message || tr("切换中转失败"));
+    }
+  }
+
+  private async beginRelay(creds: CallCreds, role: "caller" | "callee"): Promise<void> {
+    this.pc?.close();
+    this.pc = null;
+    this.remoteAudio?.pause();
+    this.since = 0;
+    this.adopt(creds, role);
+    this.relay = true;
+    this.paintGroup(tr("已切换到中转"));
+    this.buildPc();
+    await this.sendOffer().catch((err) => {
+      this.finish((err as Error).message);
+    });
   }
 
   private async sendOffer(): Promise<void> {
@@ -446,6 +501,7 @@ export class CallUi {
     // `ended` 必须在 `!pc` 之前处理：对方拒接/挂断时本机 PC 往往已经因连接失败被关掉，
     // 早退会把终态事件吞掉，前端会一直轮询并继续发 ICE（表现为反复 400）。
     if (ev.type === "ended") return this.remoteEnded(ev);
+    if (ev.type === "relay") return this.handleRelayEvent(ev);
     if (!this.pc) return;
     if (ev.type === "rejoin") {
       this.buildPc();
@@ -455,10 +511,7 @@ export class CallUi {
     if (ev.type === "offer") return this.takeOffer(ev);
     if (ev.type === "answer" && this.role === "caller") return this.takeAnswer(ev);
     if (ev.type === "ice" && ev.data?.candidate) return this.takeIce(ev.data.candidate);
-    if (ev.type === "accepted") {
-      this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("正在接通…"));
-      return;
-    }
+    if (ev.type === "accepted") return this.handleAccepted();
   }
 
   private remoteEnded(ev: CallEvent): void {
@@ -472,6 +525,15 @@ export class CallUi {
             ? tr("对方未接听")
             : tr("通话已结束");
     this.finish(text);
+  }
+
+  private handleAccepted(): void {
+    this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("正在接通…"));
+  }
+
+  private async handleRelayEvent(ev: CallEvent): Promise<void> {
+    const data = (ev.data as unknown as { relay?: CallCreds })?.relay;
+    if (data) await this.beginRelay(data, "callee");
   }
 
   private async takeOffer(ev: CallEvent): Promise<void> {
@@ -529,9 +591,17 @@ export class CallUi {
   }
 
   private connected(): void {
+    if (this.directTimer) {
+      window.clearTimeout(this.directTimer);
+      this.directTimer = 0;
+    }
     if (!this.connectedAt) this.connectedAt = Date.now();
-    if (this.mode === "group") this.paintGroup(tr("通话中"));
+    if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
     else this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("通话中"));
+    if (this.relayTimer) {
+      window.clearTimeout(this.relayTimer);
+      this.relayTimer = 0;
+    }
     if (!this.timer) this.timer = window.setInterval(() => this.paintClock(), 1000);
     this.paintClock();
     this.notify();
@@ -556,7 +626,7 @@ export class CallUi {
     const box = h("div", "call-surface");
     const av = h("div", "call-av", peer.nickname.slice(0, 1));
     const nm = h("div", "call-name", peer.nickname);
-    const st = h("div", "call-status", status);
+    const st = h("div", "call-status", this.relay ? tr("已切换到中转") : status);
     const clock = h("div", "call-clock", "00:00");
     const acts = h("div", "call-acts");
     const mute = iconBtn("mic", this.muted ? tr("取消静音") : tr("静音"), () => this.toggleMute());
@@ -593,7 +663,7 @@ export class CallUi {
       grid.append(tile);
     }
     const clock = h("div", "call-clock", "00:00");
-    const st = h("div", "call-status", status);
+    const st = h("div", "call-status", this.relay ? tr("已切换到中转") : status);
     const acts = h("div", "call-acts");
     const mute = iconBtn("mic", this.muted ? tr("取消静音") : tr("静音"), () => this.toggleMute());
     mute.classList.add("call-mic");
@@ -674,6 +744,12 @@ export class CallUi {
     this.speaking.clear();
     this.mode = "direct";
     this.group = null;
+    this.relay = false;
+    this.relayStarting = false;
+    if (this.relayTimer) window.clearTimeout(this.relayTimer);
+    this.relayTimer = 0;
+    if (this.directTimer) window.clearTimeout(this.directTimer);
+    this.directTimer = 0;
     this.incoming?.remove();
     this.incoming = null;
     this.ring = null;

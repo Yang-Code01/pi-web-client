@@ -432,6 +432,10 @@ export class PeerHost {
     return this.request("POST", "/call/start-group", { group, title, members });
   }
 
+  startRelay(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/relay", { callId });
+  }
+
   groupMuteAll(callId: string): Promise<unknown> {
     return this.request("POST", "/call/group/mute-all", { callId });
   }

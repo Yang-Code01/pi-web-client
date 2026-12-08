@@ -16,6 +16,7 @@ export function signalData(body: Record<string, unknown>): Record<string, unknow
   if (typeof body.sdp === "string") data.sdp = body.sdp;
   if (body.candidate) data.candidate = body.candidate;
   if (typeof body.muted === "boolean") data.muted = body.muted;
+  if (body.relay && typeof body.relay === "object") data.relay = body.relay;
   return data;
 }
 

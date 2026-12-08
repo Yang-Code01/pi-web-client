@@ -39,6 +39,8 @@ interface GroupSession {
   hostPort: number;
   members: Map<string, GroupMember>;
   state: CallPayload["state"];
+  /** 1:1 直连失败切过来的中转会议：不落历史、不持久化。 */
+  relay?: boolean;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -175,6 +177,47 @@ export class GroupCallService {
     return { nodeId: this.opts.nodeId, nickname: this.opts.nickname, hostname: os.hostname(), port: this.opts.port };
   }
 
+  startRelay(
+    callId: string,
+    title: string,
+    guest: { nodeId: string; nickname: string; addr: string; port: number },
+  ): { host: Record<string, unknown>; guest: Record<string, unknown> } {
+    const existing = this.sessions.get(callId);
+    if (existing) return { host: this.creds(existing, this.opts.nodeId), guest: this.creds(existing, guest.nodeId) };
+    const session: GroupSession = {
+      callId,
+      groupId: `relay:${callId}`,
+      title: title || "语音通话",
+      hostNodeId: this.opts.nodeId,
+      hostAddr: lanAddress(),
+      hostPort: this.opts.port,
+      members: new Map(),
+      state: "active",
+      relay: true,
+      createdAt: Date.now(),
+      startedAt: Date.now(),
+    };
+    const hostToken = randomBytes(32).toString("base64url");
+    const guestToken = randomBytes(32).toString("base64url");
+    session.members.set(
+      this.opts.nodeId,
+      this.newMember(this.opts.nodeId, this.opts.nickname, "127.0.0.1", this.opts.port, hostToken, "joined"),
+    );
+    session.members.set(
+      guest.nodeId,
+      this.newMember(guest.nodeId, guest.nickname, guest.addr, guest.port, guestToken, "ringing"),
+    );
+    this.sessions.set(callId, session);
+    this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
+    this.startTick(session);
+    return { host: this.creds(session, this.opts.nodeId), guest: this.creds(session, guest.nodeId) };
+  }
+
+  endRelay(callId: string): void {
+    const session = this.sessions.get(callId);
+    if (session) this.end(session, "hangup");
+  }
+
   private async start(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const groupId = text(body.group);
     const title = text(body.title) || "群通话";
@@ -214,7 +257,7 @@ export class GroupCallService {
     }
     if (session.members.size > MAX_PARTICIPANTS) throw new Error("群人数超过上限");
     this.sessions.set(session.callId, session);
-    this.append(session, "active");
+    if (!session.relay) this.append(session, "active");
     this.persist();
     this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
     await Promise.all(invited.map((nodeId) => this.invite(session, nodeId, groupId, title, hostToken)));
@@ -286,6 +329,8 @@ export class GroupCallService {
       role: nodeId === session.hostNodeId ? "host" : "guest",
       hostPresent: session.members.get(session.hostNodeId)?.away !== true,
       participants: this.roster(session),
+      startedAt: session.startedAt ?? session.createdAt,
+      muted: true,
     };
   }
 
@@ -379,7 +424,7 @@ export class GroupCallService {
     member.track = undefined;
     this.emitAll(session, "left", this.roster(session), member.nodeId);
     this.assign(session);
-    this.append(session, "active");
+    if (!session.relay) this.append(session, "active");
     this.persist();
     if (!this.hasAudience(session)) this.end(session, "hangup");
     return { ok: true };
@@ -406,9 +451,24 @@ export class GroupCallService {
     session.endedAt = Date.now();
     if (session.timer) clearTimeout(session.timer);
     if (session.tick) clearInterval(session.tick);
-    this.append(session, "ended", reason);
+    if (!session.relay) this.append(session, "ended", reason);
     this.persist();
     this.emitAll(session, "ended", { reason }, this.opts.nodeId);
+    if (session.relay) {
+      for (const member of session.members.values()) {
+        if (member.nodeId === this.opts.nodeId) continue;
+        void this.send(member.addr, member.port, "/call/end", {
+          callId: session.callId,
+          token: member.token,
+          from: this.opts.nodeId,
+          state: "ended",
+          reason,
+        }).catch(() => undefined);
+        void member.pc?.close();
+      }
+      this.sessions.delete(session.callId);
+      return;
+    }
     for (const member of session.members.values()) {
       if (member.state === "left" || member.nodeId === this.opts.nodeId) continue;
       void this.send(member.addr, member.port, "/call/end", {
@@ -530,7 +590,9 @@ export class GroupCallService {
 
   /** 进行中的会议快照：崩溃 / 重启后靠它把幽灵会议对账掉。 */
   private persist(): void {
-    const calls = [...this.sessions.values()].filter((s) => s.state === "active").map((s) => this.snapshot(s));
+    const calls = [...this.sessions.values()]
+      .filter((s) => s.state === "active" && !s.relay)
+      .map((s) => this.snapshot(s));
     const file = statePath(CALLS_FILE);
     const tmp = `${file}.tmp`;
     try {

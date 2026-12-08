@@ -29,6 +29,9 @@ export interface CallSession {
   seq: number;
   waiters: Set<() => void>;
   state: CallPayload["state"];
+  /** 1:1 直连失败后切到本机 SFU 中转。 */
+  relay?: boolean;
+  relayCreds?: Record<string, unknown>;
   muted?: boolean;
   createdAt: number;
   startedAt?: number;

@@ -2,8 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
 import os from "node:os";
 import { lanAddress, readJson, signalData, text } from "./call-util.ts";
+import { appendDirect, appendGroup } from "./call-history.ts";
+import { startRelay as startRelaySession } from "./call-relay.ts";
 import type { Discovery } from "./discovery.ts";
-import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
+import type { CallPayload, History, PeerIdentity } from "./history.ts";
 import { GroupCallService } from "./group-call.ts";
 import { proxyGroupEvents } from "./group-events-proxy.ts";
 import type { CallSession } from "./call-types.ts";
@@ -87,45 +89,8 @@ export class CallService {
     return session.tokens.get(nodeId) === token ? session : null;
   }
 
-  private append(thread: string, state: CallPayload["state"], session: CallSession, reason?: CallPayload["reason"]) {
-    const guest = session.role === "guest";
-    const from = guest
-      ? ({ nodeId: session.hostNodeId, nickname: session.title, port: session.hostPort } as PeerIdentity)
-      : this.identity();
-    const at = session.endedAt ?? Date.now();
-    const duration = Math.max(0, Math.floor((at - (session.startedAt ?? session.createdAt)) / 1000));
-    const text =
-      state === "missed"
-        ? "未接来电"
-        : state === "declined"
-          ? "已拒绝"
-          : state === "active" || state === "ended"
-            ? `语音通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`
-            : "语音通话";
-    const call: CallPayload = {
-      callId: session.callId,
-      mode: "direct",
-      state,
-      host: session.hostNodeId,
-      title: session.title,
-      startedAt: session.startedAt ?? session.createdAt,
-      ...(session.endedAt ? { endedAt: session.endedAt } : {}),
-      ...(reason ? { reason } : {}),
-    };
-    const entry: Entry = {
-      id: randomUUID(),
-      at,
-      from,
-      to: { kind: "node", id: this.opts.nodeId },
-      kind: "call",
-      text,
-      call,
-    };
-    try {
-      this.opts.history.append(thread, entry);
-    } catch (err) {
-      this.opts.log(`通话记录落盘失败：${(err as Error).message}`);
-    }
+  private historyDeps() {
+    return { nodeId: this.opts.nodeId, history: this.opts.history, log: this.opts.log, identity: this.identity() };
   }
 
   private async send<T = unknown>(addr: string, port: number, path: string, body: unknown): Promise<T> {
@@ -253,6 +218,16 @@ export class CallService {
     return this.groupCreds(session);
   }
 
+  /** 1:1 直连 8 秒没建立：切到本机 SFU 中转。 */
+  async startRelay(callId: string): Promise<Record<string, unknown>> {
+    const session = this.sessions.get(callId);
+    if (!session) throw new Error("没有这个通话");
+    return startRelaySession(
+      { session, group: this.group, discovery: this.opts.discovery, send: this.send.bind(this) },
+      callId,
+    );
+  }
+
   acceptLocal(callId: string): Record<string, unknown> {
     const session = this.sessions.get(callId);
     if (!session) throw new Error("没有这个来电");
@@ -305,6 +280,7 @@ export class CallService {
   }
 
   private groupCreds(session: CallSession): Record<string, unknown> {
+    if (session.relayCreds) return { ...session.relayCreds, relay: true };
     return {
       callId: session.callId,
       token: session.tokens.get(this.opts.nodeId),
@@ -329,43 +305,29 @@ export class CallService {
     session.endedAt = Date.now();
     session.reason = reason;
     this.emit(session, "ended", this.opts.nodeId, { state, reason });
-    if (session.mode === "group") {
-      // 群通话历史由发起者的 SFU 统一落盘（成员离开时它写 active/ended）；本机只给客人留一份。
-      if (session.role === "guest") this.appendGroup(session, state, reason);
+    if (session.relay) {
+      if (session.role === "host") this.group.endRelay(session.callId);
+      appendDirect(
+        this.historyDeps(),
+        session.role === "guest" ? session.hostNodeId : session.peerNodeId,
+        state,
+        session,
+        reason,
+      );
       return;
     }
-    this.append(session.role === "guest" ? session.hostNodeId : session.peerNodeId, state, session, reason);
-  }
-
-  private appendGroup(session: CallSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
-    const call: CallPayload = {
-      callId: session.callId,
-      mode: "group",
-      state,
-      host: session.hostNodeId,
-      title: session.title,
-      startedAt: session.startedAt ?? session.createdAt,
-      ...(session.endedAt ? { endedAt: session.endedAt } : {}),
-      ...(reason ? { reason } : {}),
-    };
-    const duration = Math.max(
-      0,
-      Math.floor(((session.endedAt ?? Date.now()) - (session.startedAt ?? session.createdAt)) / 1000),
-    );
-    const entry: Entry = {
-      id: randomUUID(),
-      at: session.endedAt ?? Date.now(),
-      from: this.identity(),
-      to: { kind: "group", id: session.group?.id ?? "" },
-      kind: "call",
-      text: `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`,
-      call,
-    };
-    try {
-      this.opts.history.append(session.group?.id ?? "", entry);
-    } catch (err) {
-      this.opts.log(`群通话记录落盘失败：${(err as Error).message}`);
+    if (session.mode === "group") {
+      // 群通话历史由发起者的 SFU 统一落盘（成员离开时它写 active/ended）；本机只给客人留一份。
+      if (session.role === "guest") appendGroup(this.historyDeps(), session, state, reason);
+      return;
     }
+    appendDirect(
+      this.historyDeps(),
+      session.role === "guest" ? session.hostNodeId : session.peerNodeId,
+      state,
+      session,
+      reason,
+    );
   }
 
   /** 由 http.ts 在 `/call/*` 上调用；返回 false 表示不是通话路由。 */
@@ -406,6 +368,7 @@ export class CallService {
       "/call/accept-local": (a, b, c, d, e) => this.onAcceptLocal(a, b, c, d, e),
       "/call/decline-local": (a, b, c, d, e) => this.onDeclineLocal(a, b, c, d, e),
       "/call/invite": (a, b, c, d) => this.onInvite(a, b, c, d),
+      "/call/relay": (a, b, c, d, e) => this.onRelay(a, b, c, d, e),
       "/call/accept": (a, b, c, d) => this.onAccept(a, b, c, d),
       "/call/end": (a, b, c, d) => this.onEnd(a, b, c, d),
       "/call/rtc": (a, b, c, d) => this.onRtc(a, b, c, d),
@@ -442,6 +405,19 @@ export class CallService {
     const body = await readJson(req);
     const members = Array.isArray(body.members) ? body.members.map(String) : [];
     send(200, await this.startGroup(text(body.group), text(body.title), members));
+    return true;
+  }
+
+  private async onRelay(
+    req: http.IncomingMessage,
+    _res: http.ServerResponse,
+    _url: URL,
+    send: Send,
+    loopback: boolean,
+  ) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    const body = await readJson(req);
+    send(200, await this.startRelay(text(body.callId)));
     return true;
   }
 
@@ -602,6 +578,12 @@ export class CallService {
     const kind = text(body.kind);
     if (session.role === "guest") return this.onRtcGroupGuest(session, body, nodeId, send);
     if (kind === "bye") {
+      if (session.relay) {
+        this.group.endRelay(session.callId);
+        this.hangup(session);
+        send(200, { ok: true });
+        return true;
+      }
       // 主持人离开（关页 / 挂断）不结束会议；显式结束走 /call/group/end。
       void this.group.leaveBy(session.callId, text(body.token), this.opts.nodeId);
       send(200, { ok: true });
@@ -623,6 +605,18 @@ export class CallService {
     const kind = text(body.kind);
     const base = { callId: session.callId, token: text(body.token), nodeId };
     if (kind === "bye") {
+      if (session.relay) {
+        await this.send(session.hostAddr, session.hostPort, "/call/end", {
+          callId: session.callId,
+          token: session.tokens.get(session.hostNodeId) ?? "",
+          from: this.opts.nodeId,
+          state: "ended",
+          reason: "hangup",
+        }).catch(() => undefined);
+        this.finish(session, "ended", "hangup");
+        send(200, { ok: true });
+        return true;
+      }
       await this.send(session.hostAddr, session.hostPort, "/call/group/leave", base);
       this.finish(session, "ended", "hangup");
       send(200, { ok: true });
@@ -685,7 +679,15 @@ export class CallService {
     const session = this.auth(this.sessions.get(text(body.callId)), text(body.token), nodeId);
     if (!session) return (send(403, { error: "bad token" }), true);
     const kind = text(body.kind);
-    if (kind) this.emit(session, kind, nodeId, signalData(body));
+    const data = signalData(body);
+    if (kind === "relay" && data.relay) {
+      session.relay = true;
+      session.mode = "group";
+      session.relayCreds = data.relay as Record<string, unknown>;
+      session.tokens.set(this.opts.nodeId, text((data.relay as Record<string, unknown>).token));
+      session.group = { id: `relay:${session.callId}`, title: session.title };
+    }
+    if (kind) this.emit(session, kind, nodeId, data);
     send(200, { ok: true });
     return true;
   }
@@ -756,6 +758,7 @@ export class CallService {
   state(): Record<string, unknown> | null {
     const session = [...this.sessions.values()].find((s) => s.state === "active" && s.tokens.has(this.opts.nodeId));
     if (!session) return null;
+    if (session.relayCreds) return { ...session.relayCreds, relay: true };
     const host = session.role === "host";
     return {
       callId: session.callId,

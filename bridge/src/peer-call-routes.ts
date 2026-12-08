@@ -11,6 +11,7 @@ export interface PeerCallRouteCtx {
   peer: {
     startCall(peer: string, title: string): Promise<unknown>;
     startGroupCall(group: string, title: string, members: string[]): Promise<unknown>;
+    startRelay(callId: string): Promise<unknown>;
     groupMuteAll(callId: string): Promise<unknown>;
     groupEnd(callId: string): Promise<unknown>;
     groupEvents(query: string): Promise<unknown>;
@@ -30,6 +31,7 @@ const routes: Record<string, { method: string; run: Route }> = {
   "/api/peer/call/push": { method: "POST", run: push },
   "/api/peer/call/start": { method: "POST", run: start },
   "/api/peer/call/group-start": { method: "POST", run: groupStart },
+  "/api/peer/call/relay": { method: "POST", run: relay },
   "/api/peer/call/group-events": { method: "GET", run: groupEvents },
   "/api/peer/call/group-mute-all": { method: "POST", run: groupMuteAll },
   "/api/peer/call/group-end": { method: "POST", run: groupEnd },
@@ -64,6 +66,19 @@ async function start(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, u
   try {
     const data = await body();
     ctx.send(200, await ctx.peer.startCall(text(data.peer), text(data.title)));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function relay(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  if (ctx.publicReq || !ctx.loopbackPeer) {
+    ctx.send(403, { error: "loopback only" });
+    return;
+  }
+  try {
+    const data = await body();
+    ctx.send(200, await ctx.peer.startRelay(text(data.callId)));
   } catch (err) {
     ctx.send(400, { error: (err as Error).message });
   }
