@@ -155,7 +155,19 @@ await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
-await context.addInitScript(() => {
+// SWITCH_IDLE_ZERO=1：把每个 requestIdleCallback 都按「超时那条路」发（didTimeout + 剩余时间 0）。
+// 真机上流式输出时就是这条路 —— 只看预算的实现会在这里永远补不动。
+const idleZero = process.env.SWITCH_IDLE_ZERO === "1";
+await context.addInitScript((forceZero) => {
+  window.__idleZeroHits = 0;
+  if (forceZero && window.requestIdleCallback) {
+    const real = window.requestIdleCallback.bind(window);
+    window.requestIdleCallback = (cb, opts) =>
+      real(() => {
+        window.__idleZeroHits += 1;
+        cb({ timeRemaining: () => 0, didTimeout: true });
+      }, opts);
+  }
   window.__drift = [];
   window.__frameAt = 0;
   let last = 0;
@@ -181,7 +193,7 @@ await context.addInitScript(() => {
       });
     },
   });
-});
+}, idleZero);
 const page = await context.newPage();
 await page.goto(`${BASE}/#/`, { waitUntil: "networkidle" });
 await page.locator(".session-card").first().waitFor({ timeout: 20000 });
@@ -221,6 +233,8 @@ for (let i = 0; i < 60; i++) {
 
 const maxGap = Math.max(0, ...done.drift.map((d) => d.gap));
 const hits = (needle) => done.text.split(needle).length - 1;
+const zeroHits = await page.evaluate(() => window.__idleZeroHits ?? 0);
+console.log(`idle 模式 ${idleZero ? "超时(剩余0)" : "正常"}，强制回调命中 ${zeroHits} 次`);
 console.log(`整份 ${ITEMS.length} 条；首帧 ${early.count} 个 .msg；补完 ${done.count} 个`);
 console.log(`补页期间主线程最大阻塞 ${maxGap}ms，history.before 发了 ${beforeFrames} 次`);
 console.log("条数序列", series.join(" "));

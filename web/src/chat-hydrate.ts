@@ -51,8 +51,10 @@ let hasMoreAtEnd = false;
 /** 每次 reset 自增：晚到的空闲回调发现代数变了就不再动 DOM。 */
 let generation = 0;
 let scheduled = 0;
-/** `onLoadOlder` 只包一次。 */
-let wrapped = false;
+/** `onLoadOlder` 每个视图只包一次（页面里只有一个 ChatView，但别让换实例时静默不包）。 */
+let wrappedView: ChatView | null = null;
+/** 交给 `chat.reset` 的那份历史（ChatView 存的是这个引用）；补完要把 `hasMore` 改回真值。 */
+let liveHistory: SessionHistory | null = null;
 
 /**
  * 从后往前取 `n` 条当尾部，并尽量退到一条用户消息上 —— 不把一轮切成两半，
@@ -81,12 +83,17 @@ export function hydratedReset(chat: ChatView, items: Item[], history?: SessionHi
   const { tail, head } = splitTail(items);
   pending = head;
   hasMoreAtEnd = history?.hasMore === true;
+  liveHistory = null;
   if (!head.length) {
     chat.reset(items, history);
     return;
   }
   // 尾部之外还有内容：顶上那一行先按「还有更早的」亮着，补完再交回桥说的值。
-  chat.reset(tail, { ...(history ?? { total: items.length }), hasMore: true });
+  // 这份对象会被 ChatView 存进 `this.history`（`redraw()` 会拿它再 reset 一次），所以补完必须把它改回真值，
+  // 否则改个渲染设置或一轮收尾就会把「载入更早」复活，`hasOlderHistory()` 也一直说还有。
+  const live: SessionHistory = { ...(history ?? { total: items.length }), hasMore: true };
+  liveHistory = live;
+  chat.reset(tail, live);
   scheduled = idle(pump);
 }
 
@@ -106,11 +113,18 @@ function pump(deadline: Deadline): void {
   if (!chat) return;
   const gen = generation;
   const until = performance.now() + Math.min(SLICE_MS, deadline.timeRemaining());
-  while (pending.length && performance.now() < until) {
+  // 至少补一块：`requestIdleCallback` 走 timeout 那条路时 `timeRemaining()` 是 0（规范如此），
+  // 光看预算的话这里一次都进不去，于是每 300ms 排一个空回调、更早的内容永远补不上。
+  do {
     if (gen !== generation) return;
-    chat.prepend("", takeChunk(), pending.length > 0 || hasMoreAtEnd, true);
+    if (pending.length) chat.prepend("", takeChunk(), pending.length > 0 || hasMoreAtEnd, true);
+  } while (pending.length && performance.now() < until);
+  if (pending.length) {
+    scheduled = idle(pump);
+    return;
   }
-  if (pending.length) scheduled = idle(pump);
+  // 补完了：把那份历史改回桥说的真值（见 `hydratedReset` 里的注释）。
+  if (liveHistory) liveHistory.hasMore = hasMoreAtEnd;
 }
 
 /**
@@ -118,8 +132,8 @@ function pump(deadline: Deadline): void {
  * 那一段再取一遍（插两遍）。补完了再把请求交回桥。
  */
 function wrapLoadOlder(chat: ChatView): void {
-  if (wrapped) return;
-  wrapped = true;
+  if (wrappedView === chat) return;
+  wrappedView = chat;
   const net = chat.onLoadOlder;
   chat.onLoadOlder = (before: string) => {
     if (!pending.length) {
