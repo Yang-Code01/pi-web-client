@@ -284,7 +284,7 @@ export interface CallPayload {
 - **50 人**：成员名单滚动；头像墙按可用高度滚动；说话高亮来自 SFU `active-speakers`，不同时渲染 50 路视频。
 - **文体**：只用 `docs/UI-STYLE.md` 的材质、圆角、字号、阴影、动效 token；图标是手绘线性 SVG，不加 emoji。
 
-> 选型记录：A 剧场（全屏舞台 + 底部成员条）和 C 极简（聊天气泡 + 底部胶囊）保留在 `.scratch/peer-call/prototype/` 里作对照，不进入产品。
+> 选型记录：A 剧场（全屏舞台 + 底部成员条）和 C 极简（聊天气泡 + 底部胶囊）保留作对照，不进入产品。
 
 ### 7.4 主页面通话浮条
 
