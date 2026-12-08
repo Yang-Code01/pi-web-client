@@ -463,6 +463,7 @@ if (!NO_UI) {
   check("双方准备后提示不再是「准备」", !(await pages[0].page.locator(".pool-hint").innerText()).includes("准备"));
 
   // 房主在画布上按住蓄力、松手出杆（真实鼠标事件）。
+  // 按住得够久：不到 MIN_POWER（8，约 120ms）的轻点不出杆（评审收口加的闸），所以这里按住 300ms。
   const box = await pages[0].page.locator(".pool-canvas").boundingBox();
   if (!box) fatal("球台画布没有尺寸");
   const cx = box.x + box.width * 0.35;
@@ -470,6 +471,7 @@ if (!NO_UI) {
   await pages[0].page.mouse.move(cx, cy);
   await pages[0].page.mouse.down();
   await pages[0].page.mouse.move(cx + 30, cy + 6, { steps: 4 });
+  await sleep(300);
   await pages[0].page.mouse.up();
   await pages[0].page
     .waitForFunction(() => document.querySelector(".pool-hint")?.textContent?.includes("滚动"), null, {

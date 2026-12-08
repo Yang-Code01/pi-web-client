@@ -49,6 +49,7 @@
   padding: 10px 12px 12px;
 }
 
+.pool-hall[hidden],
 .pool-board[hidden] {
   display: none;
 }
