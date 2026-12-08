@@ -10979,7 +10979,46 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
 
 
-## D549 内网通里「一条消息既有字又有附件」的 PR 链接也折成卡；卡右缘那颗「代码评审」跨页交给主界面（#959）
+## D549 内网通：表情回应能选到全部表情，快捷条末尾加「更多」（用户要求 2026-12-08）
+
+**问题。** 回应只有 `QUICK_REACTIONS` 那 8 个（`web/src/peer/emoji.ts`），从消息那颗「⋯」弹出的菜单里点死也就这 8 个；而输入区左侧 😊 打开的表情面板里有一千上下的 Unicode 表情（`emoji-data.ts`，再按 `drawable()` 滤掉本机字体画不出来的），同一个页面里两套表情、能用的那套反而更小。服务端 `normEmoji()` 早就只要求「≤16 字符、不含空白 / `<>`」，整块面板里的表情本来就收得下 —— 卡住的是前端只摆这 8 个。
+
+**决定**
+
+1. **快捷条保持固定 8 个，顺序永远不变**，只在末尾加一颗「更多」（线条笑脸，前面一道细竖线）。不做「已回应的排最前 / 最近用过的顶上来」那套重排 —— 展开的面板里本来就有「常用」组，快捷条再跟使用习惯走，顺序就一天一个样，闭着眼点不了第三颗（用户 2026-12-08 明确要固定；先前那版按「最近用过」排的已拆掉）。8 格之内我已回应的那颗仍带底色，再点就是取消。
+2. **点「更多」收起菜单、贴着这颗按钮弹出整块表情面板**（`emojiPanel()` 的回应模式），能选到面板里所有表情。落位复用 `menuplace.ts` 的 `placeMenu()`（下方放不下翻上去、左右夹进窗口）；矮窗口 / 字号拉大时面板高度封顶到那一侧并体内滚动，底栏不许被挤掉。
+3. **同一块面板，两种模式**（`EmojiPanelOpts.react`）：回应模式不画「我的表情」页签与底栏那颗 sticker 图标（图片表情不是可回的文本 —— 让它能当回应就得改 react 协议、回应 chip 画缩略图、还要兜老版本渲染，收益不成比例）；「常用」组改读回应那份记录；这条消息我已经回应的格子带 `.on` 底色，再点就是取消。选完即关面板并切换回应，与快捷条一致。
+4. **回应单独一份「最近用过的」**（`web/src/peer/react-recent.ts`，键 `peer.react.recent`，上限 24），与插入进输入框的 `peer.emoji.recent` 互不相干：那是写作习惯，这是表态习惯。只有展开面板里「常用」那一组读它，快捷条不读。只有真的加上回应才记，取消不记（不然取消会把冷门表情顶到最前）。
+5. **不加回应数量上限**：服务端本来就不限制每人每条消息挂几种回应，可选表情变多只是把这个入口放宽，回应条本来就 `flex-wrap`。真被刷屏再收敛，本轮不做协议校验。
+
+**代价 / 可改**
+
+- 用 🦄 这类冷门表情回应之后，**取消得回面板里点**（快捷条上没有它）—— 面板里那一格带着「已回应」底色，能看见、点一下就删。这是「顺序固定」换来的代价。
+- 回应模式与插入模式共用一个组件，差异全靠 `opts.react` 分支；哪天真要给图片表情做回应，得回来改第 3 条（协议加一种 sticker 回应 + chip 画缩略图）。
+- `peer.react.recent` 换了键名等于把所有人的「常用」清空。它不再驱动快捷条，只影响面板里那一组。
+- 面板在 `#layer` 里按 inline `left/top/height` 定位（`#layer` 在 `#app` 之外，没有 zoom，所以直接用视觉 px，与 `.menu` 同一套口径）。
+
+**验证**：`web/tests/react-recent-unit.mjs`（6 条：坏数据退化成空、去重限长、新用的排最前、隐私模式写不进去也不抛、连续加不超上限）；`probes/peer-chat-extras.mjs` 新增 4b 段（两份测试实例）：快捷条末尾有「更多」→ 点开是整块面板（分组 ≥6、菜单同时收起、无「我的表情」页签、整块在窗口内）→ 搜「unicorn」选 🦄 → 面板收起、气泡出现该 chip、对方也收到 → 重开菜单快捷条仍是固定那 8 个 → 再点「更多」，面板「常用」里有 🦄 且带底色，点它就是取消。
+
+**这条探针另有存量问题（与 D549 无关，未在本条修）**：`peer-chat-extras.mjs` 的看图器段（`.iv-count` 为空）和「添加到表情」段在 `origin/main` 的构建上同样红 —— 用同一份探针 + 基线 worktree 复现过（`MENU` 里没有「添加到表情」、`IV-COUNT` 是空串），另外「我的表情发出去画成 `.pic.sticker`」那一步在两份构建上都会偶发失败，属计时问题。4b 段单独抽出来连跑三次，全绿。
+
+## D550 自动评审的接管拦截按「会话自己那一格」判，不按面板现在看着哪一份（用户 2026-12-09「我在一个会话发送信息，但是弹出了另外一个会话的自动评审的提示」）
+
+**问题。** 在会话甲里发消息，弹出来的是会话乙的「自动评审正在跑 / 接管并发送」，而甲根本没有自动评审。
+
+**查到的机制。** `App.sendPrompt()` 那道闸（D462 第 14 条）读的是 `ReviewPanel.reviewAuto`——「评审面板现在看着哪一份」。这一份只在 `renderReviewPanel()`（右栏画到代码评审页签）里由 `syncReviewSession()` 跟着 `currentId` 换。于是「在乙里开着自动评审 → 右栏切到别的页签 → 切到甲 → 在甲里发消息」这一路上，甲手里仍然是乙的 `running`（`review.auto` 帧本身按 sessionId 过滤，没有串；串的是面板这份缓存）。点「接管并发送」还会给甲补发一条 `review.auto.handover`，桥回「这个会话没有自动评审」——乙那条没受影响，人却以为接管过了。
+
+**决定。** 闸的判据改成按会话 id 查 `reviewAutoStates`（桥发过来的、按会话分开的那一格），不再读面板那份。`reviewAuto` 继续留给面板画卡片，它该由 `syncReviewSession()` 负责，但闸不再依赖它。
+
+**代价 / 可改。**
+
+- **已知盲区（改之前就有，这次没有扩大）**：这张页面从没听说过某个会话的自动评审时（切过去没打开过评审页签，或者页面刚刷新），它不知道那条在跑，就不拦 —— 消息会插进正在跑的一轮里。要补上得让桥在订阅会话时顺手推一份状态（`case "subscribe"` 里已经在推 session / stats / copilot），或者页面换会话时问一次 `review.auto.get`；这次没做，只收「错拦」这一件事。
+- 桥端 `review.auto` 帧的语义不变（整份广播、按会话各一格），改的只是页面读哪一格。
+- 面板那份缓存仍然可能比 `currentId` 晚一拍（右栏没画评审时它不换）——它只影响卡片与「能不能编辑后续轮次」，不会再把别人的状态拿来拦发送。
+
+**验证。** `probes/auto-takeover-scope.mjs`（`npm run probe:auto-takeover`，假 WS 开两枚会话 + 播「乙在跑」那一帧）：乙打开评审页签拿到 running → 右栏切到「需要你」→ 切到甲 → 在甲里发送 → 不弹框、`prompt` 落在甲的号上、没有 `review.auto.handover`；对照组切回乙再发送照样拦一次。**修前红 2 条**（弹了框 / 消息没发出去），修后 7 条全过；另两次对照（右栏停在评审页签、从没打开过评审页签）修前就是绿的 —— 说明这条路的两个前提都是必要的，不是探针自己凑出来的。`npm run typecheck`（含 i18n-check）/ `lint` / `format:check` / `size-budget` 通过：`app.ts` 与 `review-panel.ts` 都贴着预算线，这次净增 0 行；`eslint-suppressions.json` 里 `prefer-optional-chain` 顺 `lint:prune` 从 22 收到 21。
+
+## D551 内网通里「一条消息既有字又有附件」的 PR 链接也折成卡；卡右缘那颗「代码评审」跨页交给主界面（#961）
 
 **问题**：同事在内网通里发来一条**混合消息**（截图那种：一段文字 + 一个附件），文字是一个 PR 链接，链接文字是 GitHub 的页标题（从浏览器拖 / 复制标题过来就是 `… by xchen · Pull Request #18168 · 仓库` 那一长串）。页面上它是一段普通正文：既没有卡，也没有下划线 / 强调色，完全看不出能点。用户原话「内网通消息里面的 PR，没有标识，不知道能点，还需要联动代码评审」。
 
@@ -11006,4 +11045,4 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - `?review=` 与已有的 `?settings=` 深链同住 query，各自只吃自己那个键。
 - 交给评审不等于一定评得成：分支没有本地检出、仓库没这个 PR，都由右栏 / 桥照常报错。
 
-**验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。
+**验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。评审又补了两处：整段替换前先判链接文字（地址本身 / GitHub 页标题才换，`[fix the crash](url)` 这种自己的话留着），以及深链读写 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 的单测（键只写一处，漂了会红）—— 探针 40 条、单测 11 条。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。

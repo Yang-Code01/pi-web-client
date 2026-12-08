@@ -2380,7 +2380,7 @@ export class App {
       },
       true,
     );
-    // 内网通（`/peer` 那份文档）喊话：#508 打开记录、#966 把 PR 交给评审（见 `peer-handoff.ts`）。
+    // 内网通（`/peer` 那份文档）喊话：#508 打开记录、#961 把 PR 交给评审（见 `peer-handoff.ts`）。
     installPeerHandoff({
       hasNote: (id) => this.notes.some((n) => n.id === id),
       openNote: (id) => {
@@ -3899,8 +3899,8 @@ export class App {
   private sendPrompt(behavior: "steer" | "followUp" = "steer"): void {
     if (!this.currentId) return;
     // 自动评审跑着时你自己发言 = 接管（D462 第 14 条）：先问一次，再决定停不停它。
-    // `reviewAuto` 只装当前会话那一份（帧按 sessionId 过滤、切会话时按 id 重取），不用再比一次 session。
-    if (!this.review.autoTakeover && this.review.reviewAuto && this.review.reviewAuto.status === "running") {
+    // 判据按**当前会话自己那一格**：面板那份 `reviewAuto` 只在右栏画过评审页签时才跟得上会话切换，拿它会在甲里弹出乙的接管框（不知道在跑就不拦）。
+    if (!this.review.autoTakeover && this.review.reviewAutoStates.get(this.currentId)?.status === "running") {
       this.review.confirmAutoTakeover(() => this.sendPrompt(behavior));
       return;
     }

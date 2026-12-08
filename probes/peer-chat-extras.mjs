@@ -231,6 +231,58 @@ await target.locator(".reacts .react.on").click();
 await target.locator(".reacts .react").waitFor({ state: "detached", timeout: 8000 });
 check("再点 chip = 取消回应", true);
 
+// ---- 4b. 「更多」：快捷条末尾那颗笑脸，点开是整块表情面板（D549）
+await target.click({ button: "right" });
+await page.waitForSelector(".menu .rstrip .rstrip-more");
+check("快捷条末尾有「更多」按钮", true);
+await page.click(".menu .rstrip .rstrip-more");
+await page.waitForSelector(".emoji-panel.ep-layer", { timeout: 5000 });
+check("点「更多」弹出的是整块表情面板（分组都在）", (await page.$$(".emoji-panel.ep-layer .ep-group")).length >= 6);
+check("菜单同时收起，只留一层浮层", !(await page.$(".menu")));
+check("回应模式里没有「我的表情」页签", !(await page.$(".emoji-panel .ep-jump[data-key=sticker]")));
+check(
+  "面板整块在窗口里",
+  await page.$eval(".emoji-panel.ep-layer", (el) => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
+  }),
+);
+// 挑一个不在默认 8 个里的表情：搜「unicorn」→ 🦄
+await page.fill(".emoji-panel.ep-layer .ep-search input", "unicorn");
+await page.waitForSelector(".emoji-panel.ep-layer .ep-e");
+await page.click(".emoji-panel.ep-layer .ep-e");
+check("选完面板收起", !(await page.$(".emoji-panel")));
+await target.locator(".reacts .react.on", { hasText: "🦄" }).waitFor({ timeout: 8000 });
+check("冷门表情也能当回应", true);
+let seenRare = false;
+for (let i = 0; i < 20 && !seenRare; i++) {
+  const msgs = (await b.get(`/api/peer/messages?peer=${aId}&limit=50`)).entries ?? [];
+  seenRare = msgs.some(
+    (m) => (m.text ?? "").includes(TOKEN) && (m.reactions ?? []).some((r) => r.emoji === "🦄" && r.who.includes(aId)),
+  );
+  if (!seenRare) await sleep(400);
+}
+check("冷门表情的回应对方也收到", seenRare);
+
+// 重开菜单：快捷条还是固定那 8 个 —— 不因为「最近用过」或「已回应」改顺序。
+await target.click({ button: "right" });
+await page.waitForSelector(".menu .rstrip .rstrip-more");
+const fixedBar = await page.$$eval(".menu .rstrip button:not(.rstrip-more)", (n) => n.map((b) => b.textContent));
+check("重开菜单：快捷条仍是固定的 8 个", fixedBar.join("") === "👍❤️😂😮😢🎉🙏👀", fixedBar.join(""));
+
+// 取消得回面板里点：面板「常用」记下了 🦄，那一格带已回应底色，点它就是取消。
+await page.click(".menu .rstrip .rstrip-more");
+await page.waitForSelector(".emoji-panel.ep-layer", { timeout: 8000 });
+const recentCells = await page.$$eval('.emoji-panel.ep-layer .ep-group[data-key="recent"] .ep-e', (n) =>
+  n.map((c) => c.textContent),
+);
+check("面板「常用」里已经记下 🦄", recentCells.includes("🦄"), recentCells.join(""));
+const unicorn = page.locator(".emoji-panel.ep-layer .ep-e", { hasText: "🦄" }).first();
+check("已回应的 🦄 在面板里带底色", ((await unicorn.getAttribute("class")) ?? "").includes("on"));
+await unicorn.click();
+await target.locator(".reacts .react").waitFor({ state: "detached", timeout: 8000 });
+check("在面板里点同一个 = 取消回应", true);
+
 // ---- 5. 聊天记录内搜索
 await page.keyboard.press("Control+f");
 await page.waitForSelector(".searchbar input");

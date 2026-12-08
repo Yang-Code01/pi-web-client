@@ -1,5 +1,5 @@
 /**
- * 内网通 → 主界面的跨页动作（#966）：挑会话、接手一次「把这个 PR 交给评审」、URL 深链的形状校验。
+ * 内网通 → 主界面的跨页动作（#961）：挑会话、接手一次「把这个 PR 交给评审」、URL 深链的形状校验。
  *
  * 这一层不碰 DOM 也不算 HTTP：`pickReviewSession()` 是纯函数，`takeReviewRequest()` 只调宿主给的
  * 那几个回调，深链那对 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 只吃一个字符串 ——

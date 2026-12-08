@@ -132,7 +132,7 @@ export function consumeReviewDeepLink(): Partial<ReviewRequest> | null {
 }
 
 /**
- * 装上监听：记录包（#508）、交给评审（#966），以及独立标签页带来的深链。
+ * 装上监听：记录包（#508）、交给评审（#961），以及独立标签页带来的深链。
  * 深链要等会话列表回来才能挑会话，所以是轮询，不是当场就做。
  */
 export function installPeerHandoff(host: PeerHandoffHost): void {

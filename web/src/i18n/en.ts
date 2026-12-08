@@ -4864,6 +4864,7 @@ export const en: Dict = {
   原始大小: "Actual size",
   "发送给 {p1} 人": "Send to {p1}",
   "回应 {p1}": "React {p1}",
+  更多表情: "More reactions",
   在新标签页里单独打开内网通: "Open LAN chat in a new tab",
   在聊天里定位: "Show in chat",
   多选: "Select",

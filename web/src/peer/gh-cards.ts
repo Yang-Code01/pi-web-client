@@ -4,7 +4,7 @@ import { openGhDetail, type GhSheetHost } from "./gh-sheet.ts";
 import { handoffReview } from "./review-handoff.ts";
 
 /**
- * 内网通里的 PR / issue 链接卡（#808、#966）：宿主参数与挂卡这一步只写这一份。
+ * 内网通里的 PR / issue 链接卡（#808、#961）：宿主参数与挂卡这一步只写这一份。
  *
  * 两份页面（气泡、混合消息里的文字段）走的是同一个 `githubCards()`，差别只在**挂在哪儿、要不要替换正文**：
  *
