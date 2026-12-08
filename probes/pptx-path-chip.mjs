@@ -23,12 +23,15 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { REPO, DIST, wsWrapper } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { freePort } from "./port.mjs";
 
 const { chromium } = await loadPlaywright();
 const wsMod = await import(pathToFileURL(wsWrapper()).href);
 const { WebSocketServer } = wsMod;
 
-const PORT = Number(process.env.PPTX_CHIP_PORT ?? 7941);
+// 端口先探空再 listen（probes/port.mjs）：Windows 上刚关掉的监听端口留在 TIME_WAIT 里，写死端口连跑两次
+// 会先在 listen 处 EADDRINUSE、一条 check 都跑不到；起始号也避开别的探针常用的 7941。
+const PORT = Number(process.env.PPTX_CHIP_PORT ?? (await freePort(7951)));
 const ROOT = path.join(REPO, ".scratch", "pptx-path-chip");
 const OUT = path.join(ROOT, "shots");
 const STATE = path.join(ROOT, "state");

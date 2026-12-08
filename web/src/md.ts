@@ -40,15 +40,18 @@ const WIDE_NAME = "[^`'\"<>|*?:\\[\\]{}，。；：！？、『』《》\\\\/]";
 /** 三对结构完全相同的 grammar，只差名字字符集：句子里的裸路径用 `NAME`（要 lookbehind 才不咬住前
  * 一个词），反引号里的整段用 `WIDE_NAME`（整段锚定，不需要 lookbehind）。从这里生成，别手抄第二遍 ——
  * 两套靠肉眼保持同步，迟早出现「正文能点、反引号里点不动」那种分叉。 */
-function grammar(name: string, lookbehind: boolean) {
+function grammar(name: string, lookbehind: boolean, ext: string) {
   return {
     win: `[A-Za-z]:[\\\\/](?:${name}+[\\\\/])*${name}+\\.[A-Za-z0-9]{1,10}`,
-    posix: `${lookbehind ? "(?<![\\w.])" : ""}/(?:${name}+/)+${name}+\\.(?:${CODE_EXT})`,
-    rel: `${lookbehind ? "(?<![\\w./\\\\])" : ""}(?:\\.{1,2}[\\\\/])?(?:${name}+[\\\\/])+${name}+\\.(?:${CODE_EXT})`,
+    posix: `${lookbehind ? "(?<![\\w.])" : ""}/(?:${name}+/)+${name}+\\.(?:${ext})`,
+    rel: `${lookbehind ? "(?<![\\w./\\\\])" : ""}(?:\\.{1,2}[\\\\/])?(?:${name}+[\\\\/])+${name}+\\.(?:${ext})`,
   };
 }
-const PLAIN = grammar(NAME, true);
-const WIDE = grammar(WIDE_NAME, false);
+// 句子里裸写的那一套仍守 CODE_EXT 白名单（老口径，一个字不动）；反引号里整段是显式括起来的，扩展名和
+// 盘符分支一样放宽 —— 否则 `./月报 终版/a.pptx`、`/Users/x/My Decks/a.pptx` 在 macOS / Linux 上永远点不动
+// （CODE_EXT 里根本没有 pptx / docx），跟盘符分支（不限扩展名）也自相矛盾。
+const PLAIN = grammar(NAME, true, CODE_EXT);
+const WIDE = grammar(WIDE_NAME, false, "[A-Za-z0-9]{1,10}");
 // A bare name (`问题记录.md`) is deliberately NOT a path: it does not say where the file is, and
 // guessing a directory for it opens the wrong file sooner or later. Use a path, or the file manager.
 const PATH_RE = new RegExp(`(${PLAIN.win})|(${PLAIN.posix})|(${PLAIN.rel})`, "g");

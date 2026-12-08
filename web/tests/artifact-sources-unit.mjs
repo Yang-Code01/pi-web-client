@@ -149,6 +149,13 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   // 反过来：名字里带空格、扩展名在句尾的真文件必须继续算路径
   assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
   assert.equal(looksLikePath("D:\\Program Files\\My App.exe"), true);
+  // POSIX / 相对那两侧跟盘符分支一致：扩展名不限（CODE_EXT 里没有 pptx / docx），
+  // 否则 macOS / Linux 上带空格的演示文稿照样点不动
+  assert.equal(looksLikePath("/Users/x/My Decks/a.pptx"), true);
+  assert.equal(looksLikePath("./月报 终版/a.pptx"), true);
+  assert.equal(looksLikePath("./a b/c.docx"), true);
+  // 句子里裸写的那套仍走 CODE_EXT 白名单（老口径没动）：pptx 这类扩展名不会被抽进「本轮产物」
+  assert.deepEqual(extractMentionedPaths("另见 docs/a.pptx 与 docs/a.md"), ["docs/a.md"]);
   // 两份路径：数「路径头」，不分盘符还是 POSIX（POSIX 那侧没有盘符可数，得数「空白/标点后的 /」）
   assert.equal(looksLikePath("/mnt/a b.md 和 /opt/c d.md"), false);
   assert.equal(looksLikePath("./a b/c.md ../d e/f.md"), false);
