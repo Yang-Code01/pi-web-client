@@ -41,9 +41,16 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(path.dirname(DECK), { recursive: true });
+/** 第 1 段真转出来的 PDF 有多大（0 = 没转）。第 2 段拿它分辨假桥端的是真产物还是 MINI_PDF 占位。 */
+let convertedSize = 0;
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const results = [];
+const skipped = [];
+const skip = (name, why) => {
+  skipped.push(name);
+  console.log(` SKIP  ${name} — ${why}`);
+};
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "  ok  " : " FAIL "} ${name}${detail ? ` — ${detail}` : ""}`);
@@ -104,7 +111,9 @@ try {
     const first = await slidesPdfStatus(DECK, st.mtimeMs);
     check("第一次问状态 → pending（转换在后台跑）", first.status === "pending", JSON.stringify(first));
     let out = null;
-    for (let i = 0; i < 120 && !out; i++) {
+    // 桥自己的转换超时是 180s（slides/index.ts 的 timeoutMs），这里的轮询必须比它长：否则冷启动慢的机器会
+    // 先判「转换没跑完」，而下一段又拿占位 PDF 蒙过去，一次成功但慢的转换会被记成回归。
+    for (let i = 0; i < 200 && !out; i++) {
       await sleep(1000);
       out = await slidesPdfFile(first.id);
       if (!out) {
@@ -118,6 +127,7 @@ try {
     check("真转换跑完（PowerPoint COM → PDF）", Boolean(out), `${Date.now() - t0}ms`);
     if (out) {
       const bytes = fs.readFileSync(out.file);
+      convertedSize = bytes.length;
       check(
         "产物首字节是 %PDF-",
         bytes.subarray(0, 5).toString("latin1") === "%PDF-",
@@ -194,6 +204,8 @@ const ITEMS = [
 const asked = [];
 const pdfAsked = [];
 let sawPdfBytes = null;
+let servedFromCache = false;
+let servedSize = 0;
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
@@ -251,6 +263,8 @@ const server = http.createServer((req, res) => {
     })();
     const bytes = pdf ?? Buffer.from(MINI_PDF, "latin1");
     sawPdfBytes = bytes.subarray(0, 5).toString("latin1");
+    servedFromCache = Boolean(pdf);
+    servedSize = bytes.length;
     res.writeHead(200, {
       "content-type": "application/pdf",
       "content-disposition": "inline",
@@ -356,12 +370,23 @@ try {
   check("iframe 指向 /api/slides/pdf", Boolean(src && src.includes("/api/slides/pdf")), JSON.stringify(src));
   await until(async () => sawPdfBytes !== null, 10_000, "GET /api/slides/pdf");
   check("桥真被要了那份 PDF 字节", sawPdfBytes === "%PDF-", JSON.stringify(sawPdfBytes));
+  // 没 PowerPoint（或真转换失败）时假桥回落到 12 字节的 MINI_PDF 占位 —— 那种情况下这一段不算验过，
+  // 报 SKIP 而不是 ok（失败已经在第 1 段记过了），否则「端出真字节」这句头注就是空话。
+  if (convertedSize) {
+    check(
+      "端出的是真转换出来的那份 PDF，不是占位",
+      servedFromCache && servedSize === convertedSize,
+      `fromCache=${servedFromCache} size=${servedSize} 真产物=${convertedSize}`,
+    );
+  } else skip("端出的是真转换出来的那份 PDF，不是占位", "没有 PowerPoint（或转换失败），假桥回落到 MINI_PDF");
   check("先 POST 状态再 GET 字节（两阶段）", pdfAsked[0] === "post", JSON.stringify(pdfAsked));
   await page.screenshot({ path: path.join(OUT, "2-dialog.png") });
 
   fs.writeFileSync(path.join(OUT, "report.json"), JSON.stringify(results, null, 2), "utf8");
   const bad = results.filter((r) => !r.ok).length;
-  log(bad ? `${bad} FAILED` : `ALL OK (${results.length} 项)`);
+  log(
+    bad ? `${bad} FAILED` : `ALL OK (${results.length} 项 pass${skipped.length ? `, ${skipped.length} 项 skip` : ""})`,
+  );
   process.exitCode = bad ? 1 : 0;
 } finally {
   await browser?.close();

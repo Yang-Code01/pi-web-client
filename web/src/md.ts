@@ -57,12 +57,14 @@ const PATH_WHOLE = new RegExp(`^(?:${WIDE.win}|${WIDE.posix}|${WIDE.rel})$`);
 // A *spaced* name is only unambiguous behind one of these prefixes: `cat D:\a\b.md` and
 // `my report/x.md` must stay plain code, not become links that 404 when clicked.
 const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
-// 空格还有第二关：一条绝对路径 + 参数与「名字里带空格的路径」是同一个形状（`/mnt/my dir/a.md` 与
-// `/usr/bin/python3 tools/gen.py` 都是 `A B/C`）。这两条只否掉两种**明确**的命令形状 —— 以 `-` 开头的
-// 开关，以及可执行/脚本名后面还跟着参数；裸命令名（`python3 tools/gen.py`）与 `Program Files\…` 在语法上
-// 分不出来，D547 的「代价」记着这条没解。
+// 空格还有第二关：一条绝对路径 + 参数与「名字里带空格的路径」是同一个形状。两条否掉两类**完整路径后面又
+// 跟了一个词**的：以 `-` 开头的开关（`/bin/rm -rf build.log`），以及「带扩展名的词 + 空格」——
+// `D:\a\b.md README.md`、`D:\报告\a.pptx v2.0`、`C:\Program Files\node.exe app.js` 都是「第一份路径
+// 已经写完了，后面跟的是另一个词」，而真路径里的空格两侧不会有这回事（`…\简报 二版.pptx` 的 `.pptx` 在句尾，
+// 后面没有空格）。剩下的盲区只有裸命令名（`/usr/local/bin/node app.js`、`python3 tools/gen.py`）：它与
+// `…\简报 二版.pptx` 完全同形，分辨它就要误杀真文件，D547 的「代价」记着这条没解。
 const CLI_FLAG = /(?:^|[\s（【「、，：；])-{1,3}[A-Za-z]/;
-const CLI_EXE_BEFORE_ARG = /\.(?:exe|com|bat|cmd|ps1|sh|bash|py|js|mjs|cjs|jar|pl|rb|vbs|scr)\s/i;
+const EXT_BEFORE_SPACE = /\.[A-Za-z0-9]{1,10}\s/;
 // A second *path head* — a drive, `/`, `./`, `../` starting right after whitespace or CJK
 // punctuation — means the span holds **two** paths (`D:\a b\c.md 以及 D:\d\e.md`,
 // `/mnt/a b.md 和 /opt/c d.md`): refuse rather than link the whole run. A `/` that follows a name
@@ -81,7 +83,7 @@ export function looksLikePath(text: string): boolean {
   if ((t.match(PATH_HEADS) ?? []).length > 1) return false;
   if (/\s/.test(t)) {
     if (!SPACED_PREFIX.test(t)) return false;
-    if (CLI_FLAG.test(t) || CLI_EXE_BEFORE_ARG.test(t)) return false;
+    if (CLI_FLAG.test(t) || EXT_BEFORE_SPACE.test(t)) return false;
   }
   return PATH_WHOLE.test(t);
 }

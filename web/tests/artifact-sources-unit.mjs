@@ -138,12 +138,21 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   assert.equal(looksLikePath("/bin/rm -rf build.log"), false);
   assert.equal(looksLikePath("C:\\Program Files\\node.exe app.js"), false);
   assert.equal(looksLikePath("C:\\Windows\\System32\\cmd.exe /c dir"), false);
+  // 第一份路径已经写完了、后面又跟了另一个「带扩展名的词」（EXT_BEFORE_SPACE）
+  assert.equal(looksLikePath("D:\\a\\b.md README.md"), false);
+  assert.equal(looksLikePath("D:\\a\\b.md and a.txt"), false);
+  assert.equal(looksLikePath("D:\\报告\\a.pptx v2.0"), false);
+  // 反过来：名字里带空格、扩展名在句尾的真文件必须继续算路径
+  assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
+  assert.equal(looksLikePath("D:\\Program Files\\My App.exe"), true);
   // 两份路径：数「路径头」，不分盘符还是 POSIX（POSIX 那侧没有盘符可数，得数「空白/标点后的 /」）
   assert.equal(looksLikePath("/mnt/a b.md 和 /opt/c d.md"), false);
   assert.equal(looksLikePath("./a b/c.md ../d e/f.md"), false);
   assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
-  // 已知边界（D547 的「代价」）：裸命令名 + 相对路径与「名字里带空格的目录」同形（`Program Files\\…` 就是反例），
-  // grammar 分不出来，这条仍会被当成路径。断言把现状钉住，以后要动会立刻看到。
+  // 已知盲区（D547 的「代价」）：裸命令名后面跟的东西，与「名字里带空格的真文件」完全同形 ——
+  // `/usr/local/bin/node app.js` 与 `D:\\月报【终版】\\简报 二版.pptx` 都是 `A B.ext`，`python3 tools/gen.py`
+  // 与 `D:\\Program Files\\x\\a.exe` 都是 `A B/C`。要挡住前者就会误杀后者，所以认输并在这里把现状钉住。
+  assert.equal(looksLikePath("/usr/local/bin/node app.js"), true);
   assert.equal(looksLikePath("/usr/bin/python3 tools/gen.py"), true);
   // 抽取（聊天「本轮产物」用的就是它）：反引号里那条要抽出来，裸名字与命令行都不要
   const reply = [
