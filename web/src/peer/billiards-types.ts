@@ -123,3 +123,47 @@ export interface BilliardsState {
   /** 人机练习桌：1 号座是电脑，不邀请、也拉不进人。 */
   ai: boolean;
 }
+
+/** 聊天里的中八成绩（#946）：与 peer 侧 `BilliardsResultPayload` 同形，故意不带 delta。 */
+export interface BilliardsResultPayload {
+  kind: "billiards";
+  host: string;
+  tableId: string;
+  roundId: string;
+  /** 赢家的座位号（0 是房主）。 */
+  winner: number;
+  /** 收件人自己的座位。 */
+  seat: number;
+  /** 两个座位的名字，下标就是座位号。 */
+  seatNames: [string, string];
+  /** 整场比分，下标就是座位号。 */
+  score: [number, number];
+  reason: BilliardsEndReason | "left" | "abandon";
+  at?: number;
+  ai?: boolean;
+}
+
+/** 本机战绩里的一场（#946，D548）。 */
+export interface BilliardsScoreRecord {
+  host: string;
+  tableId: string;
+  roundId: string;
+  at: number;
+  seat: number;
+  winner: number;
+  seatNames: [string, string];
+  score: [number, number];
+  reason: BilliardsEndReason | "left" | "abandon";
+  ai?: boolean;
+}
+
+export interface BilliardsScoreBook {
+  nodeId: string;
+  wins: number;
+  losses: number;
+  /** 最近 20 场，新的在前；页面只画最近 10 场。 */
+  recent: BilliardsScoreRecord[];
+  updatedAt: number;
+  /** 这一台机器的 nodeId（`BilliardsScoreBook.nodeId` 是成绩册的主人）。 */
+  me?: string;
+}

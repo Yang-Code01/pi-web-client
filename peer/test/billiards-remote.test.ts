@@ -63,20 +63,23 @@ function statusOf(err: unknown): number | undefined {
 
 test("两台 peer：邀请卡加入 → 双方看到同一张桌 → 各出一杆 → 离开判负、关桌 410", async () => {
   const clock = { now: 1_000_000 };
+  const scoreDir = mkdtempSync(join(tmpdir(), "pi-billiards-remote-scores-"));
   const sent: { to: string; text: string; game: Record<string, unknown> }[] = [];
   const host = new BilliardsService({
     nodeId: "node-host",
     nickname: () => "甲",
     now: () => clock.now,
+    scorePath: join(scoreDir, "host.json"),
     messages: {
       send: (
         to: string,
         text: string,
         _via?: unknown,
         _replyTo?: unknown,
-        opts?: { game?: Record<string, unknown> },
+        opts?: { game?: Record<string, unknown>; gameResult?: Record<string, unknown> },
       ) => {
-        sent.push({ to, text, game: (opts?.game ?? {}) as Record<string, unknown> });
+        // 邀请卡挂在 game 上、中八成绩条挂在 gameResult 上，这里两份都收。
+        sent.push({ to, text, game: (opts?.game ?? opts?.gameResult ?? {}) as Record<string, unknown> });
       },
     } as never,
   });
@@ -84,6 +87,7 @@ test("两台 peer：邀请卡加入 → 双方看到同一张桌 → 各出一�
     nodeId: "node-b",
     nickname: () => "乙",
     now: () => clock.now,
+    scorePath: join(scoreDir, "guest.json"),
     discovery: {
       byId: (id: string) => (id === "node-host" ? { addr: "127.0.0.1", port: hostPort } : null),
     } as never,
@@ -163,6 +167,25 @@ test("两台 peer：邀请卡加入 → 双方看到同一张桌 → 各出一�
       return true;
     });
 
+    // 战绩（#946）：房主这一场记一胜，成绩条投给客人；客人只认「坐过这张桌 + 发件人是房主」的成绩。
+    assert.equal(host.scoresView().wins, 1);
+    assert.equal(host.scoresView().losses, 0);
+    const card = sent.at(-1);
+    assert.ok(card);
+    assert.equal(card.to, "node-b");
+    assert.equal(card.game.kind, "billiards");
+    assert.equal(card.game.seat, 1);
+    assert.equal(card.game.reason, "left");
+    assert.match(card.text, /^中八成绩：你输给 甲（对手离开）$/);
+    assert.equal(guest.recordResult(card.game, "node-host"), true);
+    assert.equal(guest.scoresView().losses, 1);
+    // 同一条成绩重投一次不再加一场（host:tableId:roundId 去重）。
+    assert.equal(guest.recordResult(card.game, "node-host"), true);
+    assert.equal(guest.scoresView().losses, 1);
+    // 冒充房主发来的成绩不写。
+    assert.equal(guest.recordResult({ ...card.game, roundId: "ffffffffffff" }, "node-evil"), false);
+    assert.equal(guest.scoresView().losses, 1);
+
     // 房主关桌：客人拿着旧邀请卡再进就是 410「桌主已离开」，不是悄悄重开。
     host.close();
     await assert.rejects(guest.join(sent[0].game), (err) => {
@@ -176,6 +199,7 @@ test("两台 peer：邀请卡加入 → 双方看到同一张桌 → 各出一�
     await assert.rejects(guest.join({ ...sent[0].game, kind: "doudizhu" }), (err) => statusOf(err) === 400);
   } finally {
     await new Promise<void>((resolve) => hostServer.server.close(() => resolve()));
+    rmSync(scoreDir, { recursive: true, force: true });
   }
 });
 

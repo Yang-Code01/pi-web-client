@@ -596,8 +596,8 @@ export class PeerHost {
   }
 
   /** 中八练习台（#940）：桌在 peer 里，桥只替页面转一手。 */
-  billiardsOpen(): Promise<unknown> {
-    return this.call("/game/billiards/open");
+  billiardsOpen(ai = false): Promise<unknown> {
+    return this.call("/game/billiards/open", { ai });
   }
 
   billiardsJoin(invite: unknown): Promise<unknown> {
@@ -606,6 +606,11 @@ export class PeerHost {
 
   billiardsState(): Promise<unknown> {
     return this.request("GET", "/game/billiards/state");
+  }
+
+  /** 本机中八战绩（#946）：胜负与最近的对局。 */
+  billiardsScores(): Promise<unknown> {
+    return this.request("GET", "/game/billiards/scores");
   }
 
   billiardsInvite(to: string[]): Promise<unknown> {

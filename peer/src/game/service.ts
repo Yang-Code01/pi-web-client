@@ -350,7 +350,7 @@ export class GameService {
   /** 别人投过来的成绩（本机是参战者那一侧）。 */
   recordResult(raw: unknown, from = ""): boolean {
     const rec = normalizeResult(raw);
-    if (!rec) {
+    if (!rec || rec.kind === "billiards") {
       this.deps.log("收到的斗地主成绩格式不对，已忽略");
       return false;
     }

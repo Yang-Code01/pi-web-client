@@ -15,6 +15,7 @@ import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
 import { GameService } from "./game/service.ts";
+import { normalizeResult } from "./game/card.ts";
 import { BilliardsService } from "./game/billiards/service.ts";
 
 const cfg = loadConfig();
@@ -152,8 +153,6 @@ const game = new GameService({
   messages,
   log,
 });
-// 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
-messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
 // 中八（#940 练习台 / #942 好友对局）：权威桌只在房主进程里，没有定时器；状态按查询时间懒推进。
 const billiards = new BilliardsService({
@@ -166,6 +165,13 @@ const billiards = new BilliardsService({
   // 滚球帧默认 60Hz；低配机器设 PI_BILLIARDS_FRAME_HZ=30 回退（#943，开台时生效）。
   frameHz: Number(process.env.PI_BILLIARDS_FRAME_HZ) || undefined,
 });
+
+// 别人投过来的成绩（D510 / D548）：本机自己不参战也是记在这一台机器上。
+// 中八与斗地主各记各的；旧客户端的斗地主成绩没有 kind，按斗地主走。
+messages.gameResultHook = (payload, from) => {
+  if (normalizeResult(payload)?.kind === "billiards") billiards.recordResult(payload, from);
+  else game.recordResult(payload, from);
+};
 
 const server = createPeerServer({
   cfg,

@@ -10940,3 +10940,22 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：只做一库，不做多库、跳球、扎杆、走位；极端贴库/被围死时仍可能找不到合法线路（这时它不出杆，靠 45 秒托管/下一拍重试，托管在 #945）；AI 的单档难度和 1 秒思考是观感默认值。
 
 **验证**：`peer/test/billiards-ai.test.ts` 11 项（直线进攻、8 号指袋、直线挡死改一库、安全球不犯规、自由球摆位、整杆走 shoot 门、8 号无线路先指袋、不该它时不动桌、人机桌座位、整局打完）；`probes/billiards-ai.mjs` 从页面开人机桌、看到「电脑在想这一杆」、AI 真出杆并打完一局。
+
+## D548 中八战绩落本机、聊天只投「一句话 + 一份结构化成绩」（#946）
+
+**问题**：中八要出「胜 / 负 / 局数 / 胜率 + 最近对局」（SPEC §2.6），结算又要像斗地主一样发进聊天。三个坑：①聊天帧必须能被不认中八的旧客户端安全吃掉，而斗地主的 `GameResultPayload` 以 `delta`（这一轮输赢几分）为核心，中八根本没有「分数」；②结算写盘只能写一次 —— 页面每 300ms 拉一次 `state()`，每次都走同一段结算逻辑，重复写会让战绩一路涨；③客人那一台只从聊天收到成绩，没有权威状态可核对，谁都能自投一条。
+
+**决定**：
+
+- `GameResultPayload` 改成按 `kind` 分支的联合类型（`peer/src/game/card.ts`）。斗地主那条一个字段不动（`kind` 缺省即 `doudizhu`，`delta` 仍必需）；中八那条 `kind:"billiards"` + `host / tableId / roundId / winner / seat / seatNames / score / reason`，**故意不带 `delta`**。`normalizeResult` 见到不认识的 `kind` 返回 `null`，旧客户端于是把它当成「只有 text 的普通消息」。
+- 页面按同一个 `kind` 分派：`GamePage.chatCard()` 只给中八画结果卡，斗地主成绩**仍旧只有文字**（不动 DDZ 的语义，也没给它补卡）。
+- 一次性闸门收在 `BilliardsMatch`：`takeResult()`（胜负已定）/ `takeAbandon()`（房主关桌、判负）都过 `settled` 标志，`next / reset` 开新一场时复位；`seats.length < 2`（练习台）返回 null。与 D510 的 `ScoreStore` 去重同一思路，只是这一层闸门在内存里 —— 一张桌只活在一个进程里。
+- `BilliardsService.settle()` 在 `state / act / lanJoin / lanState / lanAct`、房主帧泵、`closeTable()` 之后调用：自己的座位写 `BilliardsScoreStore`，对手那座投 `billiardsResultText()` + `{ gameResult }`；人机桌 `nodeId === "ai"` 那座不写也不投。
+- 客人收到成绩先过 `recordResult()` 的反伪造闸：`rec.host === from`，且本机「坐过的桌」里能找到 `{tableId, host}`（`setGuest` 时记、离开时留着，所以**离开之后**才收到的那条照样能落）。
+- 地址：`scorePath` 默认 `statePath("game","billiards-scores.json")`，和斗地主的 `game/scores.json` **分开两个文件**；HTTP 是本机 `/game/billiards/scores` → 桥 `/api/peer/billiards/scores`，不进局域网口（客人读自己的账本，不需要别人的）。
+
+**为什么**：不带 `delta` 比「带一个 0」干净 —— 旧版 `normalizeResult` 只认整数 `delta`，给 0 会让它把中八当成「一局 0 分斗地主」写进斗地主成绩（还会按 `tableId:roundId` 占一个去重键），缺字段则直接 null、聊天只渲染 text，这也正是 #946 验收里「旧客户端显示文字」。三个结算路径都要落（整场打完、一方离开按 SPEC §3.5 判整场负、房主关桌判自己负），否则「赢了一整场」的人关掉桌就白打了。两个账本分文件是因为字段不同（`total/delta` vs `wins/losses`），塞进一行会互相把对方的 `recent` 冲掉。
+
+**代价 / 可改**：①离开 / 关桌那一场比分停在离开时的局数（可能 0:0），页面与成绩条对 `left / abandon` 不报比分、只写原因 —— 不编一个 2:0；②「坐过的桌」是内存里最多 4 条的小列表，peer 重启后收到旧桌的成绩会拒收（正常路径「刚离开就收到」不受影响）；③人机桌只记人类那一侧，电脑没有账本；练习台完全不记（SPEC §3.1）；④战绩块两秒节流、失败保留旧内容（D316）：客人离开那一台在离开那一刻刷到的还是旧账，靠下次进大厅 / 切标签再拉一次。
+
+**验证**：`peer/test/billiards-scores.test.ts` 10 项（记账与去重、落盘后重读、20 条上限、写盘失败内存回滚、离开判胜并投卡、只写一次、关桌判负、练习台不计、人机桌计入、来路不明拒收、桌级幂等）；`peer/test/billiards-card.test.ts` 6 项（斗地主形状与文案不变、未知 kind 整帧丢掉、中八解析与脏字段、成绩条正文按座位换主客、邀请卡）；`peer/test/billiards-remote.test.ts` 两台 peer 那条加了「房主记 1 胜 → 成绩条投给客人 → 客人落 1 负 → 重投不再加 → 冒名拒收」；`probes/billiards-match.mjs` 加了成绩条正文 / 聊天结果卡 / 两边大厅的胜率块；`probes/billiards-practice.mjs` 加了「练习台打完一局不记战绩」与换一本假成绩册后的大厅战绩块（胜率、「最近 10 场」、离开的场不报比分）。`npm --prefix peer test`（196 项）、`npm --prefix web run typecheck`、`npm run lint`、`npm run size-budget` 通过，两个探针全绿。

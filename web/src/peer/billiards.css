@@ -304,3 +304,129 @@
     padding: 2px 8px;
   }
 }
+
+/* ------------------------------------------------------- 战绩 / 聊天成绩卡（#946） */
+
+/* 大厅里的战绩块：跟着大厅的左对齐排，别撑满整个面板。 */
+.bl-scores {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 520px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--mac-glass);
+  backdrop-filter: var(--mac-blur);
+  border: 0.5px solid var(--mac-glass-line);
+  box-shadow: var(--mac-shadow-control);
+}
+.bl-scores-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bl-scores-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.bl-scores-rate {
+  color: var(--dim);
+  font-size: 11px;
+}
+.bl-scores-total {
+  color: var(--dim);
+  font-size: 12px;
+}
+.bl-scores-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bl-scores-sub {
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.bl-scores-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+.bl-scores-chip {
+  font-weight: 600;
+}
+.bl-scores-row.win .bl-scores-chip {
+  color: var(--ok, var(--accent));
+}
+.bl-scores-row.lose .bl-scores-chip {
+  color: var(--danger, var(--dim));
+}
+.bl-scores-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bl-scores-score {
+  font-variant-numeric: tabular-nums;
+}
+.bl-scores-why,
+.bl-scores-at {
+  color: var(--dim);
+  font-size: 11px;
+}
+/* 时间在窄栏里先让位，别把结果和比分挤掉。 */
+.bl-scores-at {
+  display: none;
+}
+@container (min-width: 480px) {
+  .bl-scores-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto auto auto;
+  }
+  .bl-scores-at {
+    display: inline;
+  }
+}
+
+/* 聊天流里的中八成绩卡：与邀请卡同一档材质。 */
+.bl-rcard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--mac-glass);
+  backdrop-filter: var(--mac-blur);
+  border: 0.5px solid var(--mac-glass-line);
+  box-shadow: var(--mac-shadow-control);
+}
+.bl-rcard-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.bl-rcard-kind {
+  color: var(--dim);
+  font-size: 11px;
+}
+.bl-rcard-who {
+  font-size: 13px;
+  font-weight: 600;
+}
+.bl-rcard.win .bl-rcard-who {
+  color: var(--ok, var(--accent));
+}
+.bl-rcard-m {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.bl-rcard-score {
+  font-variant-numeric: tabular-nums;
+}

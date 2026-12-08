@@ -37,6 +37,16 @@ export function outgoingExtras(opts: { announce?: unknown; game?: unknown; gameR
   return compact({ announce, game, gameResult });
 }
 
+/** 一条成绩帧：认不出就降级成普通文本，但要说清是哪种成绩（中八 / 斗地主）。 */
+function incomingResult(raw: unknown, log: (message: string) => void): GameResultPayload | null {
+  if (!raw) return null;
+  const rec = normalizeResult(raw);
+  if (rec) return rec;
+  const kind = (raw as { kind?: unknown }).kind;
+  log(kind === "billiards" ? "收到的中八成绩格式不对，已忽略" : "收到的斗地主成绩格式不对，已忽略");
+  return null;
+}
+
 /**
  * 收进来时：对端说这是公告 / 邀请，形状却不对 —— 降级成普通文本是兼容老 / 坏客户端，
  * 但别一声不吭（评审 #12）。
@@ -57,8 +67,7 @@ export function incomingExtras(
   if (it.announce && !announce) log("收到的公告格式不对，已按普通文本落库");
   const game = it.game ? normalizeInvite(it.game) : null;
   if (it.game && !game) log("收到的斗地主邀请格式不对，已按普通文本落库");
-  const gameResult = it.gameResult ? normalizeResult(it.gameResult) : null;
-  if (it.gameResult && !gameResult) log("收到的斗地主成绩格式不对，已忽略");
+  const gameResult = incomingResult(it.gameResult, log);
   if (gameResult) onResult?.(gameResult, from);
   return compact({ announce, game, gameResult });
 }

@@ -23,16 +23,19 @@ export type BilliardsFoul =
   | "break-cushion";
 
 /** 一局结束的原因（§3.2 / §3.4）。 */
-export type BilliardsEndReason =
-  | "eight-break"
-  | "eight-break-cue"
-  | "eight-called"
-  | "eight-early"
-  | "eight-no-call"
-  | "eight-wrong-pocket"
-  | "eight-cue-same"
-  | "eight-with-foul"
-  | "eight-off-table";
+export const BILLIARDS_END_REASONS = [
+  "eight-break",
+  "eight-break-cue",
+  "eight-called",
+  "eight-early",
+  "eight-no-call",
+  "eight-wrong-pocket",
+  "eight-cue-same",
+  "eight-with-foul",
+  "eight-off-table",
+] as const;
+
+export type BilliardsEndReason = (typeof BILLIARDS_END_REASONS)[number];
 
 export interface BilliardsPot {
   number: number;

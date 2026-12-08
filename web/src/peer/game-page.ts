@@ -1,8 +1,10 @@
 import { tr } from "../i18n/index.ts";
+import { buildBilliardsResultCard } from "./billiards-result-card.ts";
 import { BilliardsPanel } from "./billiards-panel.ts";
 import { GamePanel } from "./game-panel.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
+import type { BilliardsResultPayload } from "./billiards-types.ts";
 
 /**
  * 内网通「游戏」这一页的接线（D510）：导航里那一项、解锁口令、牌桌 / 邀请卡的挂点。
@@ -18,16 +20,19 @@ type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 export interface GameEntryFields {
   /** 邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）。 */
   game?: GameInvite;
-  /** 房主投过来的成绩（本机拿它在自己这台落盘）。 */
-  gameResult?: {
-    tableId: string;
-    roundId: string;
-    delta: number;
-    at?: number;
-    multiplier?: number;
-    landlordWin?: boolean;
-    seat?: number;
-  };
+  /** 房主投过来的成绩（本机拿它在自己这台落盘）；中八的成绩带 `kind:"billiards"`（#946）。 */
+  gameResult?:
+    | {
+        kind?: "doudizhu";
+        tableId: string;
+        roundId: string;
+        delta: number;
+        at?: number;
+        multiplier?: number;
+        landlordWin?: boolean;
+        seat?: number;
+      }
+    | BilliardsResultPayload;
 }
 
 /** 主页面那套弹层工具：口令框就地复用，别另造一套样式。 */
@@ -240,5 +245,12 @@ export class GamePage {
   inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
     if (invite.kind === "billiards") return this.billiards().inviteCard(invite, fromName, mine);
     return this.ui().inviteCard(invite, fromName, mine);
+  }
+
+  /** 聊天流里的游戏卡：邀请卡 + 中八成绩卡；斗地主成绩仍然只是文字（#946）。 */
+  chatCard(fields: GameEntryFields, fromName: string, mine: boolean): HTMLElement | null {
+    if (fields.game) return this.inviteCard(fields.game, fromName, mine);
+    if (fields.gameResult?.kind === "billiards") return buildBilliardsResultCard(fields.gameResult);
+    return null;
   }
 }

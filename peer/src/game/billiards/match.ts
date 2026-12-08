@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { AI_THINK_MS, playBilliardsAiTurn } from "./ai.ts";
+import type { BilliardsEndReason } from "./rules.ts";
 import { BilliardsTable, type BilliardsSnapshot } from "./table.ts";
 import {
   BilliardsError,
@@ -24,9 +25,27 @@ interface Seat extends BilliardsSeatView {
 }
 
 const newKey = (): string => randomBytes(8).toString("hex");
+const newRoundId = (): string => randomBytes(6).toString("hex");
 /** 人机桌上电脑那一座的 nodeId：不是真的客户端，任何入口都不认它。 */
 export const BILLIARDS_AI_NODE = "ai";
 export const BILLIARDS_AI_SEAT = 1;
+
+/** 一整场（抢 2）的结算：房主拿它落本机成绩、给客人投递成绩条（D510）。 */
+export interface BilliardsSettlement {
+  /** 成绩去重键的一段：同一场只发一次，重投 / 重放不再记第二次。 */
+  readonly roundId: string;
+  readonly winner: number;
+  readonly reason: BilliardsEndReason | "left" | "abandon";
+  /** 抢 2 的局分，下标就是座位号。 */
+  readonly score: [number, number];
+  readonly seats: { seat: number; nodeId: string; nickname: string }[];
+  readonly ai: boolean;
+}
+
+interface Outcome {
+  winner: number;
+  reason: BilliardsEndReason | "left" | "abandon";
+}
 
 export class BilliardsMatch {
   readonly tableId: string;
@@ -40,6 +59,8 @@ export class BilliardsMatch {
   private lastAt: number;
   /** 电脑「想」完的时刻；null = 还没轮到它或者刚停稳。 */
   private aiAt: number | null = null;
+  /** 这一场是否已经交出去结算过；开下一场 / 重摆时重置（D510 幂等）。 */
+  private settled = false;
 
   constructor(opts: { tableId: string; token: string; host: string; hostName: string; now: number; ai?: boolean }) {
     this.tableId = opts.tableId;
@@ -186,11 +207,13 @@ export class BilliardsMatch {
         if (!seat.host) throw new BilliardsError("只有房主能开下一局", 403, view);
         if (!this.table.next()) throw new BilliardsError("本局还没结束", 400, view);
         this.result = null;
+        this.settled = false;
         return;
       case "reset":
         if (!seat.host) throw new BilliardsError("只有房主能重摆", 403, view);
         this.table.reset();
         this.result = null;
+        this.settled = false;
         return;
       default:
         throw new BilliardsError("不认识的动作", 400, view);
@@ -207,15 +230,50 @@ export class BilliardsMatch {
     return this.viewFor(nodeId);
   }
 
+  /**
+   * 这一场打完了（抢 2 分出胜负或对手离开）：把结算交出去，**一场只交一次**。
+   * 单人练习桌（只有 0 号座）永远不交 —— 练习不计战绩（SPEC §3.1）。
+   */
+  takeResult(): BilliardsSettlement | null {
+    const result = this.currentResult();
+    return result ? this.handOut(result) : null;
+  }
+
+  /** 房主动手关桌 / 离开：这一场判 1 号座（对手）胜，原因记 `abandon`（SPEC §3.5）。 */
+  takeAbandon(): BilliardsSettlement | null {
+    const result: Outcome = this.currentResult() ?? { winner: 1, reason: "abandon" };
+    return this.handOut(result);
+  }
+
+  private currentResult(): BilliardsMatchResult | null {
+    const snapshot = this.table.snapshot();
+    return (
+      this.result ??
+      (snapshot.matchOver && snapshot.winner !== null && snapshot.reason
+        ? { winner: snapshot.winner, reason: snapshot.reason }
+        : null)
+    );
+  }
+
+  private handOut(result: Outcome): BilliardsSettlement | null {
+    if (this.settled || this.seats.length < 2) return null;
+    this.settled = true;
+    const snapshot = this.table.snapshot();
+    return {
+      roundId: newRoundId(),
+      winner: result.winner,
+      reason: result.reason,
+      score: [snapshot.seats[0].score, snapshot.seats[1].score],
+      seats: this.seats.map((s) => ({ seat: s.seat, nodeId: s.nodeId, nickname: s.nickname })),
+      ai: this.ai,
+    };
+  }
+
   viewFor(nodeId: string): BilliardsState {
     const seat = this.seatOf(nodeId);
     if (!seat) throw new BilliardsError("这张桌不认这个座位", 403);
     const snapshot = this.table.snapshot();
-    const result =
-      this.result ??
-      (snapshot.matchOver && snapshot.winner !== null && snapshot.reason
-        ? { winner: snapshot.winner, reason: snapshot.reason }
-        : null);
+    const result = this.currentResult();
     return {
       tableId: this.tableId,
       token: this.token,
