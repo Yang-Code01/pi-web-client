@@ -4826,7 +4826,7 @@ export class App {
       onClose: () => this.closeSheet(),
     });
     const frame = this.peerFrame?.alive ? this.peerFrame : null;
-    const frameHost = frame ?? new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"));
+    const frameHost = frame ?? new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"), () => this.openPeerSheet());
     this.peerFrame = frameHost;
     this.peerSheet = { back, panel: sheet, frame: frameHost };
     frameHost.onIdle(() => this.disposePeerSheet());

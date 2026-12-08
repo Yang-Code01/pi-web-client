@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { PeerCallBar } from "./peer-call-bar.ts";
 
 /**
  * 内网通那扇 iframe 的「保活」宿主（#971）。
@@ -67,6 +68,8 @@ export class PeerFrameHost {
   private started = false;
   private onStateCb: ((state: PeerCallState) => void) | null = null;
   private onIdleCb: (() => void) | null = null;
+  private bar: PeerCallBar | null = null;
+  private readonly openPanel: (() => void) | null;
   private readonly onMessage = (ev: MessageEvent): void => {
     if (this.dead) return;
     if (ev.origin !== window.location.origin) return;
@@ -75,6 +78,7 @@ export class PeerFrameHost {
     if (data?.type !== "peer-call-state") return;
     this.state = safeState(data);
     this.onStateCb?.(this.state);
+    if (this.parked) this.bar?.sync(this, this.state, true);
     if (!this.active && !this.mounted) this.onIdleCb?.();
   };
   private readonly onLoad = (): void => {
@@ -84,8 +88,9 @@ export class PeerFrameHost {
     this.post({ type: "peer-call-cmd", cmd: "show" });
   };
 
-  constructor(src: string, title = tr("内网通")) {
+  constructor(src: string, title = tr("内网通"), openPanel?: () => void) {
     this.el = document.createElement("iframe");
+    this.openPanel = openPanel ?? null;
     this.el.className = "peer-frame";
     this.el.title = title;
     // 通话要用的权限在第一次导航前就写进 allowlist；之后再改会重建文档。
@@ -121,6 +126,10 @@ export class PeerFrameHost {
     this.mounted = false;
     this.post({ type: "peer-call-cmd", cmd: "visible", visible: false });
     this.el.setAttribute("inert", "");
+    if (this.openPanel) {
+      this.bar ??= new PeerCallBar(this.openPanel);
+      this.bar.sync(this, this.state, true);
+    }
     return true;
   }
 
@@ -132,6 +141,7 @@ export class PeerFrameHost {
     this.el.removeAttribute("inert");
     this.post({ type: "peer-call-cmd", cmd: "visible", visible: true });
     this.post({ type: "peer-call-cmd", cmd: "show" });
+    this.bar?.hide();
   }
 
   /** 通话还没上报 `active` 就已知要保活时用（例如点击「接听」的瞬间）。 */
@@ -183,6 +193,7 @@ export class PeerFrameHost {
     window.removeEventListener("message", this.onMessage);
     this.el.removeEventListener("load", this.onLoad);
     this.el.remove();
+    this.bar?.hide();
     this.onStateCb = null;
     this.onIdleCb = null;
   }

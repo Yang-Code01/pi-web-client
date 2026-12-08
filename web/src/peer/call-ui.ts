@@ -19,6 +19,9 @@ interface CallCreds {
   signalUrl: string;
   peer: CallPeer;
   title?: string;
+  role?: "host" | "guest";
+  startedAt?: number;
+  muted?: boolean;
 }
 
 interface RingingCall {
@@ -74,23 +77,54 @@ export class CallUi {
   private connectedAt = 0;
   private timer = 0;
   private ended = false;
+  private visible = true;
+  private ownerWarned = false;
+  private readonly tabId: string;
+  private readonly channel: BroadcastChannel | null = null;
 
   private readonly host: CallUiHost;
 
   constructor(host: CallUiHost) {
     this.host = host;
+    this.tabId = tabId();
+    try {
+      this.channel = new BroadcastChannel("pi-peer-call");
+      this.channel.onmessage = (ev: MessageEvent) => {
+        const data = ev.data as { type?: string; callId?: string; tab?: string } | null;
+        if (data?.type !== "claimed" || data.tab === this.tabId || this.ring?.callId !== data.callId) return;
+        this.dropRing();
+        this.host.toast(tr("通话已在另一标签接听"));
+      };
+    } catch {
+      /* 老浏览器没有 BroadcastChannel：只靠服务端先到先得 */
+    }
   }
 
   /** 每 2 秒由页面轮询调用：没在通话时看来电与已接听状态。 */
   async tick(): Promise<void> {
-    if (this.active || this.ring) return;
+    if (!this.visible || this.active || this.ring) return;
     try {
       const [ringing, state] = await Promise.all([
         GET<{ calls: RingingCall[] }>("/api/peer/call/ringing"),
         GET<{ call: CallCreds | null }>("/api/peer/call/state"),
       ]);
       if (state.call) {
-        await this.join(state.call, "callee");
+        const call = state.call;
+        if (this.ownedByOther(call.callId)) {
+          if (!this.ownerWarned) {
+            this.ownerWarned = true;
+            this.host.toast(tr("通话已在另一标签接听"));
+          }
+          return;
+        }
+        if (!this.claim(call.callId)) {
+          if (!this.ownerWarned) {
+            this.ownerWarned = true;
+            this.host.toast(tr("通话已在另一标签接听"));
+          }
+          return;
+        }
+        await this.join(call, call.role === "host" ? "caller" : "callee", true);
         return;
       }
       if (ringing.calls[0]) this.showIncoming(ringing.calls[0]);
@@ -105,6 +139,7 @@ export class CallUi {
     if (this.active) return this.host.toast(tr("已经在通话中"));
     try {
       const creds = await POST<CallCreds>("/api/peer/call/start", { peer: peer.nodeId, title: peer.nickname });
+      if (!this.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
       await this.join(creds, "caller");
     } catch (err) {
       this.host.toast((err as Error).message);
@@ -112,9 +147,14 @@ export class CallUi {
   }
 
   /** 父窗口菜单 / 浮条发来的命令（#974 会用到）。 */
-  command(cmd: { action?: string }): void {
-    if (cmd.action === "hangup") void this.hangup();
-    if (cmd.action === "mute") this.toggleMute();
+  command(cmd: { cmd?: string; action?: string; visible?: boolean }): void {
+    if (cmd.cmd === "visible") {
+      this.visible = cmd.visible !== false;
+      if (this.visible) void this.tick();
+      return;
+    }
+    if (cmd.cmd === "toggle-mute" || cmd.action === "mute") this.toggleMute();
+    if (cmd.cmd === "hangup" || cmd.action === "hangup") void this.hangup();
   }
 
   private showIncoming(call: RingingCall): void {
@@ -138,23 +178,20 @@ export class CallUi {
   }
 
   private async accept(callId: string): Promise<void> {
-    ringStop();
-    this.incoming?.remove();
-    this.incoming = null;
-    this.ring = null;
+    this.dropRing();
     try {
       const creds = await POST<CallCreds>("/api/peer/call/accept", { callId });
+      if (!this.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
+      this.channel?.postMessage({ type: "claimed", callId, tab: this.tabId });
       await this.join(creds, "callee");
     } catch (err) {
-      this.host.toast((err as Error).message);
+      const msg = (err as Error).message;
+      this.host.toast(msg === "没有这个来电" ? tr("通话已在另一标签接听") : msg);
     }
   }
 
   private async decline(callId: string): Promise<void> {
-    ringStop();
-    this.incoming?.remove();
-    this.incoming = null;
-    this.ring = null;
+    this.dropRing();
     try {
       await POST("/api/peer/call/decline", { callId, reason: "declined" });
     } catch (err) {
@@ -162,46 +199,64 @@ export class CallUi {
     }
   }
 
-  private async join(creds: CallCreds, role: "caller" | "callee"): Promise<void> {
+  private async join(creds: CallCreds, role: "caller" | "callee", rejoin = false): Promise<void> {
     if (this.active) return;
     this.active = creds;
     this.role = role;
     this.ended = false;
-    this.muted = false;
-    this.connectedAt = 0;
+    this.muted = creds.muted === true;
+    this.connectedAt = creds.startedAt ?? 0;
     this.since = 0;
     this.paint(creds.peer, role === "callee" ? tr("接听中…") : tr("正在接通…"));
     if (role === "callee") this.host.openThread?.(creds.peer);
     try {
-      this.pc = new RTCPeerConnection({ iceServers: [] });
-      this.pc.onicecandidate = (ev) => {
-        if (ev.candidate) void this.post("ice", { candidate: ev.candidate.toJSON?.() ?? ev.candidate });
-      };
-      this.pc.ontrack = (ev) => {
-        this.attachAudio(ev.track);
-      };
-      this.pc.onconnectionstatechange = () => {
-        if (!this.pc) return;
-        if (this.pc.connectionState === "connected") this.connected();
-        if (this.pc.connectionState === "failed" || this.pc.connectionState === "closed") this.finish(tr("连接中断"));
-      };
-      const audio = this.pc.addTransceiver("audio", { direction: "sendrecv" });
-      this.pc.addTransceiver("video", { direction: "sendrecv" });
-      this.pc.addTransceiver("audio", { direction: "sendrecv" });
-      this.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-      this.micTrack = this.mic.getAudioTracks()[0] ?? null;
-      void audio.sender.replaceTrack(this.micTrack);
-      this.paintMedia();
-      if (role === "caller") {
-        const offer = await this.pc.createOffer();
-        await this.pc.setLocalDescription(offer);
-        await this.post("offer", { sdp: offer.sdp });
+      if (!this.mic) {
+        this.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+        this.micTrack = this.mic.getAudioTracks()[0] ?? null;
       }
+      this.buildPc();
+      if (role === "caller") await this.sendOffer();
+      if (rejoin && role === "callee") await this.postRejoin(creds.callId);
       void this.pollEvents();
     } catch (err) {
       this.host.toast((err as Error).message);
       await this.hangup();
     }
+  }
+
+  /** 重新建一条 PeerConnection（刷新重连用）；麦克风轨道留着不打断。 */
+  private buildPc(): void {
+    const old = this.pc;
+    this.pc = null;
+    old?.close();
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    this.pc = pc;
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) void this.post("ice", { candidate: ev.candidate.toJSON?.() ?? ev.candidate });
+    };
+    pc.ontrack = (ev) => this.attachAudio(ev.track);
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      if (pc.connectionState === "connected") this.connected();
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") this.finish(tr("连接中断"));
+    };
+    const audio = pc.addTransceiver("audio", { direction: "sendrecv" });
+    pc.addTransceiver("video", { direction: "sendrecv" });
+    pc.addTransceiver("audio", { direction: "sendrecv" });
+    if (this.micTrack) void audio.sender.replaceTrack(this.micTrack);
+    this.paintMedia();
+  }
+
+  private async sendOffer(): Promise<void> {
+    const pc = this.pc;
+    if (!pc) return;
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await this.post("offer", { sdp: offer.sdp });
+  }
+
+  private async postRejoin(callId: string): Promise<void> {
+    await POST("/api/peer/call/rejoin", { callId }).catch(() => undefined);
   }
 
   private post(kind: string, data: Record<string, unknown>): Promise<unknown> {
@@ -230,7 +285,12 @@ export class CallUi {
 
   private async handle(ev: CallEvent): Promise<void> {
     if (!this.pc) return;
-    if (ev.type === "offer" && this.role === "callee") return this.takeOffer(ev);
+    if (ev.type === "rejoin") {
+      this.buildPc();
+      if (this.role === "caller") await this.sendOffer();
+      return;
+    }
+    if (ev.type === "offer") return this.takeOffer(ev);
     if (ev.type === "answer" && this.role === "caller") return this.takeAnswer(ev);
     if (ev.type === "ice" && ev.data?.candidate) return this.takeIce(ev.data.candidate);
     if (ev.type === "accepted") {
@@ -254,6 +314,7 @@ export class CallUi {
   }
 
   private async takeOffer(ev: CallEvent): Promise<void> {
+    if (this.pc?.currentRemoteDescription) this.buildPc();
     const pc = this.pc;
     const sdp = ev.data?.sdp;
     if (!pc || !sdp) return;
@@ -285,6 +346,7 @@ export class CallUi {
       this.remoteAudio = audio;
     }
     this.remoteAudio.srcObject = new MediaStream([track]);
+    this.connected();
   }
 
   private attachReceiverAudio(): void {
@@ -294,14 +356,15 @@ export class CallUi {
   }
 
   private connected(): void {
-    if (this.connectedAt) return;
-    this.connectedAt = Date.now();
+    if (!this.connectedAt) this.connectedAt = Date.now();
     this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("通话中"));
-    this.timer = window.setInterval(() => this.paintClock(), 1000);
+    if (!this.timer) this.timer = window.setInterval(() => this.paintClock(), 1000);
     this.paintClock();
+    this.notify();
   }
 
   private paintClock(): void {
+    this.notify();
     const node = this.layer?.querySelector<HTMLElement>(".call-clock");
     if (!node) return;
     const sec = this.connectedAt ? Math.floor((Date.now() - this.connectedAt) / 1000) : 0;
@@ -311,6 +374,7 @@ export class CallUi {
   private paint(peer: CallPeer, status: string): void {
     this.incoming?.remove();
     this.incoming = null;
+    this.notify();
     if (!this.layer) {
       this.layer = h("div", "call-layer");
       document.body.append(this.layer);
@@ -344,6 +408,7 @@ export class CallUi {
     this.muted = !this.muted;
     this.micTrack.enabled = !this.muted;
     this.paintMedia();
+    this.notify();
     void this.post("mute", { muted: this.muted });
   }
 
@@ -355,7 +420,10 @@ export class CallUi {
   private finish(message: string): void {
     if (this.ended) return;
     this.ended = true;
+    const callId = this.active?.callId;
     this.active = null;
+    if (callId) this.release(callId);
+    this.notify();
     window.clearInterval(this.timer);
     this.timer = 0;
     this.pc?.close();
@@ -373,5 +441,76 @@ export class CallUi {
     ringStop();
     if (message) this.host.toast(message);
     this.host.refresh();
+  }
+
+  private dropRing(): void {
+    ringStop();
+    this.incoming?.remove();
+    this.incoming = null;
+    this.ring = null;
+  }
+
+  private notify(): void {
+    if (window.parent === window) return;
+    const sec = this.connectedAt ? Math.floor((Date.now() - this.connectedAt) / 1000) : 0;
+    window.parent.postMessage(
+      {
+        type: "peer-call-state",
+        active: Boolean(this.active),
+        muted: this.muted,
+        sharing: false,
+        participants: 2,
+        durationSec: sec,
+        title: this.active?.peer.nickname ?? "",
+      },
+      window.location.origin,
+    );
+  }
+
+  private ownerKey(callId: string): string {
+    return `pi-web.peer.call.owner.${callId}`;
+  }
+
+  private ownedByOther(callId: string): boolean {
+    try {
+      const owner = localStorage.getItem(this.ownerKey(callId));
+      return Boolean(owner && owner !== this.tabId);
+    } catch {
+      return false;
+    }
+  }
+
+  private claim(callId: string): boolean {
+    try {
+      const key = this.ownerKey(callId);
+      const owner = localStorage.getItem(key);
+      if (owner && owner !== this.tabId) return false;
+      localStorage.setItem(key, this.tabId);
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  private release(callId: string): void {
+    try {
+      const key = this.ownerKey(callId);
+      if (localStorage.getItem(key) === this.tabId) localStorage.removeItem(key);
+    } catch {
+      /* 隐私模式：删不掉只是留个旧键，下一次 claim 会覆盖 */
+    }
+  }
+}
+
+function tabId(): string {
+  try {
+    const key = "pi-web.peer.call.tab";
+    const old = sessionStorage.getItem(key);
+    if (old) return old;
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(key, id);
+    return id;
+  } catch {
+    return Math.random().toString(36).slice(2);
   }
 }

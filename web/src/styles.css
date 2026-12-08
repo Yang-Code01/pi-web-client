@@ -1554,6 +1554,73 @@ body.col-resizing {
   visibility: hidden;
   pointer-events: none;
 }
+/* #974：面板收起、通话继续时挂在主页面底部的浮条。 */
+.peer-call-bar[hidden] {
+  display: none;
+}
+.peer-call-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 0.5px solid var(--line);
+  box-shadow: var(--mac-shadow-menu);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+html[data-ui="mac"] .peer-call-bar {
+  background: var(--mac-glass-strong);
+  backdrop-filter: var(--mac-blur);
+  border-color: var(--mac-glass-line);
+}
+.peer-call-bar-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+}
+.peer-call-bar-title {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.peer-call-bar-clock {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.peer-call-bar button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.peer-call-bar button:hover {
+  background: var(--panel-2);
+}
+.peer-call-bar-mute[aria-pressed="true"] {
+  color: var(--accent);
+}
+.peer-call-bar-hang {
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+.peer-call-bar-hang:hover {
+  filter: brightness(1.06);
+}
 /* Mac 风格：内网通页面自己是透明的（peer-mac.css），让外层这块玻璃 sheet 透上来（D350）。 */
 html[data-ui="mac"] .peer-frame,
 html[data-ui="mac"] .learning-frame {

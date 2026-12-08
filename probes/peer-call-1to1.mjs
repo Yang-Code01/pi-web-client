@@ -174,6 +174,32 @@ if (await pa.locator(".call-mic").count())
 if (await pa.locator(".call-mic").count()) await pa.locator(".call-mic").click();
 check("A 再点静音回到 on", !(await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off"))));
 
+// #974：关掉面板，通话继续，主页面出现浮条；浮条可静音、展开。
+const closePanelB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
+if (await closePanelB.count()) await closePanelB.first().click();
+const barB = pb.locator(".peer-call-bar");
+await barB.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+check("关面板后主页面出现通话浮条", await barB.isVisible());
+check("浮条里有对方名字", (await barB.innerText().catch(() => "")).includes("Alice"));
+check("浮条出现后子页音轨还在", (await frame.locator("audio.call-audio").count()) > 0);
+const barClock1 = await pb
+  .locator(".peer-call-bar-clock")
+  .innerText()
+  .catch(() => "00:00");
+await pb.waitForTimeout(2200);
+const barClock2 = await pb
+  .locator(".peer-call-bar-clock")
+  .innerText()
+  .catch(() => "00:00");
+check("浮条计时在走", barClock2 !== barClock1, barClock1 + " → " + barClock2);
+await pb.locator(".peer-call-bar-mute").click();
+check("浮条静音变成开麦", (await pb.locator(".peer-call-bar-mute").innerText()).includes("开麦"));
+await pb.locator(".peer-call-bar-mute").click();
+await pb.locator(".peer-call-bar-open").click();
+await pb.waitForTimeout(400);
+check("点展开回到通话层", await frame.locator(".call-layer").isVisible());
+check("展开后浮条隐藏", !(await barB.isVisible()));
+
 // A 挂断，两边结束并落历史卡片。
 if (await pa.locator(".call-hang").count()) await pa.locator(".call-hang").click();
 else console.log("no hang button");

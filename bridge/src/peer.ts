@@ -436,6 +436,10 @@ export class PeerHost {
     return this.request("GET", "/call/state");
   }
 
+  rejoinCall(): Promise<unknown> {
+    return this.request("POST", "/call/rejoin");
+  }
+
   callRtc(body: unknown): Promise<unknown> {
     return this.request("POST", "/call/rtc", body);
   }

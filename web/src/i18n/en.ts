@@ -6122,4 +6122,8 @@ export const en: Dict = {
   对方正在通话中: "They are on another call",
   对方版本不支持通话: "Their version does not support calls",
   挂断: "Hang up",
+  开麦: "Unmute",
+  回到内网通面板: "Back to LAN panel",
+  通话已在另一标签接听: "Call answered in another tab",
+  "静音 / 开麦": "Mute / unmute",
 };

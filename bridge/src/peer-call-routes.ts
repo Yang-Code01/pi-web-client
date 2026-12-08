@@ -15,6 +15,7 @@ export interface PeerCallRouteCtx {
     callRtc(body: unknown): Promise<unknown>;
     callEvents(query: string): Promise<unknown>;
     callState(): Promise<unknown>;
+    rejoinCall(): Promise<unknown>;
     ringingCalls(): Promise<unknown>;
   };
 }
@@ -29,6 +30,7 @@ const routes: Record<string, { method: string; run: Route }> = {
   "/api/peer/call/rtc": { method: "POST", run: rtc },
   "/api/peer/call/events": { method: "GET", run: events },
   "/api/peer/call/state": { method: "GET", run: state },
+  "/api/peer/call/rejoin": { method: "POST", run: rejoin },
   "/api/peer/call/ringing": { method: "GET", run: ringing },
 };
 
@@ -95,6 +97,14 @@ async function events(ctx: PeerCallRouteCtx): Promise<void> {
 async function state(ctx: PeerCallRouteCtx): Promise<void> {
   try {
     ctx.send(200, await ctx.peer.callState());
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function rejoin(ctx: PeerCallRouteCtx): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.rejoinCall());
   } catch (err) {
     ctx.send(400, { error: (err as Error).message });
   }

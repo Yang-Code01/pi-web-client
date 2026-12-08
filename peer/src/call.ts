@@ -19,6 +19,8 @@ interface CallSession {
   mode: "direct";
   role: "host" | "guest";
   title: string;
+  /** 对端昵称（刷新后重建页面要用）。 */
+  peerName: string;
   peerNodeId: string;
   peerAddr?: string;
   peerPort?: number;
@@ -31,6 +33,7 @@ interface CallSession {
   seq: number;
   waiters: Set<() => void>;
   state: CallPayload["state"];
+  muted?: boolean;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -215,6 +218,7 @@ export class CallService {
       mode: "direct",
       role: "host",
       title: title || peer.nickname || "语音通话",
+      peerName: peer.nickname || "语音通话",
       peerNodeId,
       peerAddr: peer.addr,
       peerPort: peer.port,
@@ -348,6 +352,7 @@ export class CallService {
       "/call/signal": (a, b, c, d) => this.onSignal(a, b, c, d),
       "/call/events": (a, b, c, d) => this.onEvents(a, b, c, d),
       "/call/state": (a, b, c, d, e) => this.onState(a, b, c, d, e),
+      "/call/rejoin": (a, b, c, d, e) => this.onRejoin(a, b, c, d, e),
       "/call/ringing": (a, b, c, d, e) => this.onRinging(a, b, c, d, e),
       "/call/info": (a, b, c, d) => this.onInfo(a, b, c, d),
     };
@@ -428,6 +433,7 @@ export class CallService {
       mode: "direct",
       role: "guest",
       title: String(from?.nickname ?? "语音通话"),
+      peerName: String(from?.nickname ?? "语音通话"),
       peerNodeId: String(from?.nodeId ?? ""),
       hostNodeId: String(from?.nodeId ?? ""),
       hostAddr: ids.hostAddr,
@@ -502,6 +508,7 @@ export class CallService {
     if (!kind) return;
     const data = signalData(body);
     this.emit(session, kind, nodeId, data);
+    if (kind === "mute") session.muted = data.muted === true;
     if (kind === "offer" || kind === "answer" || kind === "ice" || kind === "mute") {
       this.relay(session, kind, data);
     }
@@ -518,6 +525,12 @@ export class CallService {
       state: "ended",
       reason: "hangup",
     }).catch(() => undefined);
+  }
+
+  private onRejoin(_req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send, loopback: boolean) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    send(200, { call: this.rejoin() });
+    return true;
   }
 
   private async onSignal(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
@@ -593,19 +606,36 @@ export class CallService {
     return true;
   }
 
-  /** 本机当前的通话（内网通页面刷新 / 接听后拉状态用）。 */
+  /** 本机当前的通话（内网通页面刷新 / 接听后拉状态用）。主叫、被叫都算。 */
   state(): Record<string, unknown> | null {
-    const session = [...this.sessions.values()].find((s) => s.role === "guest" && s.state === "active");
+    const session = [...this.sessions.values()].find((s) => s.state === "active" && s.tokens.has(this.opts.nodeId));
     if (!session) return null;
+    const host = session.role === "host";
     return {
       callId: session.callId,
       state: session.state,
+      role: session.role,
       token: session.tokens.get(this.opts.nodeId),
       nodeId: this.opts.nodeId,
       signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
-      peer: { nodeId: session.hostNodeId, nickname: session.title },
-      title: session.title,
+      peer: host
+        ? { nodeId: session.peerNodeId, nickname: session.peerName }
+        : { nodeId: session.hostNodeId, nickname: session.title },
+      title: host ? session.peerName : session.title,
+      startedAt: session.startedAt,
+      muted: session.muted === true,
     };
+  }
+
+  /** 刷新后重连：把对端叫起来重新协商，返回本机这一侧的连接参数。 */
+  rejoin(): Record<string, unknown> | null {
+    const call = this.state();
+    if (!call) return null;
+    const session = this.sessions.get(String(call.callId));
+    if (!session) return null;
+    const other = session.role === "host" ? session.peerNodeId : session.hostNodeId;
+    this.emit(session, "rejoin", other);
+    return call;
   }
 
   /** 来电列表（内网通页面轮询本地 peer 用）。 */
