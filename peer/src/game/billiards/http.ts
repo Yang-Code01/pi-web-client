@@ -144,7 +144,7 @@ function streamFrames(ctx: BilliardsHttpCtx, feed: BilliardsFrameFeed): void {
     unsubscribe();
     res.end();
   };
-  unsubscribe = feed.subscribe((frame) => {
+  const off = feed.subscribe((frame) => {
     const line = encodeFrame(frame);
     if (!line || closed) return;
     try {
@@ -153,6 +153,8 @@ function streamFrames(ctx: BilliardsHttpCtx, feed: BilliardsFrameFeed): void {
       done();
     }
   });
+  unsubscribe = off;
+  if (closed) off();
   req.on("close", done);
   res.on("error", done);
   res.on("close", done);

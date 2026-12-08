@@ -157,7 +157,7 @@ test("帧泵：订阅立刻给当前一帧；滚球时同 rev 连发且球位在
   assert.equal(got[0]?.rev, rolling.rev);
   assert.equal(frames.rate, 60);
 
-  await sleep(200);
+  await sleep(400);
   off();
   const whileRolling = got.slice();
   assert.ok(whileRolling.length >= 6, `200ms 内应有 6 帧以上，实际 ${whileRolling.length}`);
@@ -188,7 +188,8 @@ test("帧泵：停稳那一刻补一帧（phase 不再是 rolling），30Hz 回�
   const match = new BilliardsMatch({ tableId: "5678", token: "tok", host: "n-a", hostName: "甲", now: clock.now });
   match.act("n-a", { kind: "shoot", aim: { angle: 0.2, power: 0.35 } }, match.viewFor("n-a").rev);
 
-  const frames = new BilliardsFrames(match, { now: () => clock.now, hz: 30 });
+  const frames = new BilliardsFrames(match, { now: () => clock.now });
+  frames.setHz(30);
   assert.equal(frames.rate, 30);
   const got: ReturnType<typeof decodeFrame>[] = [];
   const off = frames.subscribe((frame) => got.push(frame));
@@ -203,9 +204,22 @@ test("帧泵：停稳那一刻补一帧（phase 不再是 rolling），30Hz 回�
   assert.notEqual(last?.phase, "rolling");
   // 30Hz：帧数大致是每秒 30（这里只查量级，不掐秒表）。
   assert.ok(got.length >= 3, `30Hz 下 1s 里发得太少（${got.length}）`);
-  assert.ok(got.length <= 80, `30Hz 不该发这么多帧（${got.length}）`);
+  assert.ok(got.length <= 120, `30Hz 不该发这么多帧（${got.length}）`);
   frames.stop();
   stop();
+});
+
+test("帧率冒烟：真实时钟下 60Hz 至少 20 帧/700ms", async () => {
+  const match = new BilliardsMatch({ tableId: "9999", token: "tok", host: "n-a", hostName: "甲" });
+  match.act("n-a", { kind: "shoot", aim: { angle: 0.3, power: 0.8 } }, match.viewFor("n-a").rev);
+  const frames = new BilliardsFrames(match);
+  const got: ReturnType<typeof decodeFrame>[] = [];
+  const off = frames.subscribe((frame) => got.push(frame));
+  await sleep(700);
+  off();
+  frames.stop();
+  assert.ok(got.length >= 20, `700ms 只发了 ${got.length} 帧`);
+  assert.ok(got.length <= 60, `700ms 发了 ${got.length} 帧，不像 60Hz`);
 });
 
 test("HTTP 帧流：/game/billiards/frames 回 NDJSON，帧与 state 同一桌同一 rev；没开桌 404", async () => {

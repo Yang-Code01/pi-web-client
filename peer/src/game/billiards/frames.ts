@@ -49,7 +49,7 @@ export function billiardsFrame(tableId: string, snap: BilliardsSnapshot, t: numb
 /** 一帧一行 NDJSON；超过 `MAX_FRAME_BYTES` 返回空串（这一帧不发，别把上限当建议）。 */
 export function encodeFrame(frame: BilliardsFrame): string {
   const line = `${JSON.stringify(frame)}\n`;
-  return line.length > MAX_FRAME_BYTES ? "" : line;
+  return Buffer.byteLength(line) > MAX_FRAME_BYTES ? "" : line;
 }
 
 /** 读一行回来；空行与坏行都返回 `null`（保活空行、被截断的尾行都不算错）。 */

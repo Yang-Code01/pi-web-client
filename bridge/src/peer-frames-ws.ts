@@ -40,7 +40,8 @@ export class PeerFramesHub {
    * 别的路径原样交还给会话总线。401 就地回，与 `/ws` 同一张 cookie。
    */
   claim(req: http.IncomingMessage, socket: Duplex, head: Buffer): boolean {
-    if (!req.url?.startsWith(PEER_WS_PATH)) return false;
+    const url = req.url ?? "";
+    if (url !== PEER_WS_PATH && !url.startsWith(`${PEER_WS_PATH}?`)) return false;
     if (!this.opts.authorized(req.headers.cookie)) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       socket.destroy();

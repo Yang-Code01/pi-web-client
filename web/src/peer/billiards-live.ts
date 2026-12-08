@@ -37,9 +37,6 @@ export class BilliardsLive {
   private retry: number | null = null;
   /** 当前「应该连着吗」：滚球且页面可见。 */
   private want = false;
-  /** 收到过的帧数（探针用它确认流在动）。 */
-  frames = 0;
-
   constructor(host: BilliardsLiveHost) {
     this.host = host;
     document.addEventListener("visibilitychange", () => {
@@ -99,6 +96,10 @@ export class BilliardsLive {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
+      // 断流时把插值样本清掉并退回快照，别让旧球位冻在画上等下一次轮询。
+      this.samples = [];
+      this.cancelRaf();
+      this.host.setBalls(null);
       if (this.want) this.scheduleRetry();
     };
   }
@@ -130,7 +131,6 @@ export class BilliardsLive {
       this.rev = frame.rev;
       this.samples = [];
     }
-    this.frames += 1;
     if (frame.phase !== "rolling") {
       // 停稳了：把最后一帧的球位留在画上，停止插值；桌面快照随后接手。
       this.want = false;
@@ -151,7 +151,8 @@ export class BilliardsLive {
     const a = this.samples[0];
     if (!a) return;
     const b = this.samples[1] ?? a;
-    const span = Math.min(MAX_SPAN_MS, Math.max(1, b.at - a.at));
+    // 用房主帧时间算跨度，用本地到达时间算播放进度：两者各管一半，别把帧上的 t 变成死字段。
+    const span = Math.min(MAX_SPAN_MS, Math.max(1, b.frame.t - a.frame.t));
     const playAt = performance.now() - PLAY_DELAY_MS;
     const k = Math.max(0, Math.min(1, (playAt - a.at) / span));
     this.host.setBalls(blendBalls(a.frame.balls, b.frame.balls, k));

@@ -434,10 +434,12 @@ try {
   // 4b. 实时帧：房主滚球时 `/peer-ws` 推帧，客人的那台再经 LAN 把同一桌的帧拉回来。
   const hostFramesBefore = hostLog.frames;
   const hostCanvasBefore = await host.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
-  await sleep(250);
+  // 面板要等 300ms 轮询看到 rolling 才连 /peer-ws；固定 sleep 会跟这个窗口赛跑。
+  for (let i = 0; i < 100 && hostLog.frames === hostFramesBefore; i += 1) await sleep(20);
+  await sleep(100);
   const hostCanvasAfter = await host.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
   const hostFramesDuring = hostLog.frames - hostFramesBefore;
-  check("房主滚球时 /peer-ws 在推帧", hostFramesDuring >= 4, `250ms 收到 ${hostFramesDuring} 帧`);
+  check("房主滚球时 /peer-ws 在推帧", hostFramesDuring >= 4, `100ms 收到 ${hostFramesDuring} 帧`);
   check(
     "房主的台面在两次轮询之间动了",
     hostCanvasBefore !== hostCanvasAfter && hostCanvasAfter.length > 1000,
