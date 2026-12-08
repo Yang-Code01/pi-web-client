@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { AI_THINK_MS, playBilliardsAiTurn } from "./ai.ts";
-import { BilliardsTable, type BilliardsSnapshot } from "./table.ts";
+import { BilliardsTable, type BilliardsSeat, type BilliardsSnapshot } from "./table.ts";
 import {
   BilliardsError,
   type BilliardsAction,
@@ -21,12 +21,16 @@ import {
 
 interface Seat extends BilliardsSeatView {
   key: string;
+  /** 最后一次收到这一座的请求（state 轮询也算，与斗地主 D510 同一条约定）。 */
+  lastSeen: number;
 }
 
 const newKey = (): string => randomBytes(8).toString("hex");
 /** 人机桌上电脑那一座的 nodeId：不是真的客户端，任何入口都不认它。 */
 export const BILLIARDS_AI_NODE = "ai";
 export const BILLIARDS_AI_SEAT = 1;
+/** 这一座多久没有任何请求就算「人不动」：房主替它打（SPEC §3.5）。 */
+export const OFFLINE_MS = 45_000;
 
 export class BilliardsMatch {
   readonly tableId: string;
@@ -40,6 +44,10 @@ export class BilliardsMatch {
   private lastAt: number;
   /** 电脑「想」完的时刻；null = 还没轮到它或者刚停稳。 */
   private aiAt: number | null = null;
+  /** 房主正在替哪一座打（人不动）；null = 没有托管。 */
+  private takeover: BilliardsSeat | null = null;
+  /** 托管这一杆「想」完的时刻，与 `aiAt` 同一套节奏。 */
+  private takeoverAt: number | null = null;
 
   constructor(opts: { tableId: string; token: string; host: string; hostName: string; now: number; ai?: boolean }) {
     this.tableId = opts.tableId;
@@ -53,6 +61,7 @@ export class BilliardsMatch {
       host: true,
       left: false,
       key: newKey(),
+      lastSeen: opts.now,
     });
     if (this.ai) {
       this.seats.push({
@@ -62,6 +71,7 @@ export class BilliardsMatch {
         host: false,
         left: false,
         key: newKey(),
+        lastSeen: opts.now,
       });
     }
   }
@@ -78,12 +88,24 @@ export class BilliardsMatch {
     return this.seatOf(nodeId)?.key;
   }
 
+  /**
+   * 这一座还在（有人在用）：`state` 轮询、出杆、重连都算心跳。
+   * 人一回来就当场取消托管 —— 托管只在「没人动」时替它打，不等下一次 tick。
+   */
+  heartbeat(nodeId: string, now: number): void {
+    const seat = this.seatOf(nodeId);
+    if (!seat) return;
+    seat.lastSeen = now;
+    if (this.takeover === seat.seat) this.clearTakeover();
+  }
+
   /** 坐上去（或拿原口令坐回原座）；座位满了 409，重连口令不对 403。 */
-  join(nodeId: string, nickname: string, key?: string): { seat: number; key: string } {
+  join(nodeId: string, nickname: string, key?: string, now = this.lastAt): { seat: number; key: string } {
     const existing = this.seatOf(nodeId);
     if (existing) {
       if (key !== existing.key) throw new BilliardsError("这张桌不认这个座位", 403);
       if (existing.left) throw new BilliardsError("这一局已经结束了", 409);
+      this.heartbeat(nodeId, now);
       return { seat: existing.seat, key: existing.key };
     }
     if (this.result) throw new BilliardsError("这一局已经结束了", 409);
@@ -96,6 +118,7 @@ export class BilliardsMatch {
       host: false,
       left: false,
       key: newKey(),
+      lastSeen: now,
     };
     this.seats.push(seat);
     return { seat: seat.seat, key: seat.key };
@@ -111,6 +134,38 @@ export class BilliardsMatch {
       return;
     }
     this.runAi(now);
+    this.runTakeover(now);
+  }
+
+  /**
+   * 人不动的那一座由房主代打（SPEC §3.5）：`OFFLINE_MS` 内一次请求都没有，就按电脑那一套
+   * aim / call / shoot 替它出杆；它下一次请求（`heartbeat`）当场把杆交还。
+   *
+   * 与 60 秒球钟的先后：谁先到按谁。球钟从上一杆停稳开始烧、到 0 由 `BilliardsTable`
+   * 自己 12% 轻推；托管只看「这一座多久没请求」，45 秒到了才替它打。球钟先到的那一杆
+   * 已经把这个座换下来（进 rolling / 换 turn），这一拍就不再托管 —— 一杆只打一次。
+   */
+  private runTakeover(now: number): void {
+    // 练习桌的 1 号座本来就是电脑，房主一个人打也没有「别人不动」这回事。
+    if (this.ai || this.seats.length < 2) return this.clearTakeover();
+    const snap = this.table.snapshot();
+    const seat = this.seats.find((s) => s.seat === snap.turn);
+    if (!seat || seat.left || snap.phase === "over") return this.clearTakeover();
+    if (now - seat.lastSeen <= OFFLINE_MS) return this.clearTakeover();
+    this.takeover = snap.turn;
+    if (this.takeoverAt === null) {
+      this.takeoverAt = now + AI_THINK_MS;
+      return;
+    }
+    if (now < this.takeoverAt) return;
+    this.takeoverAt = null;
+    // 和电脑那一座同一个门：先摆自由球、八号指袋，再 aim + shoot。
+    playBilliardsAiTurn(this.table, snap.turn);
+  }
+
+  private clearTakeover(): void {
+    this.takeover = null;
+    this.takeoverAt = null;
   }
 
   /**
@@ -186,11 +241,13 @@ export class BilliardsMatch {
         if (!seat.host) throw new BilliardsError("只有房主能开下一局", 403, view);
         if (!this.table.next()) throw new BilliardsError("本局还没结束", 400, view);
         this.result = null;
+        this.clearTakeover();
         return;
       case "reset":
         if (!seat.host) throw new BilliardsError("只有房主能重摆", 403, view);
         this.table.reset();
         this.result = null;
+        this.clearTakeover();
         return;
       default:
         throw new BilliardsError("不认识的动作", 400, view);
@@ -204,6 +261,7 @@ export class BilliardsMatch {
     if (seat.host) throw new BilliardsError("房主离开就是关桌", 400);
     seat.left = true;
     this.result ??= { winner: 0, reason: "left" };
+    if (this.takeover === seat.seat) this.clearTakeover();
     return this.viewFor(nodeId);
   }
 
@@ -229,10 +287,18 @@ export class BilliardsMatch {
         nickname: s.nickname,
         host: s.host,
         left: s.left,
+        online: this.isOnline(s),
       })),
       turn: snapshot.turn,
       result,
       ai: this.ai,
+      hostTakeover: this.result ? null : this.takeover,
     };
+  }
+
+  /** 电脑那一座没有「人不在」这回事；托管与「离线」只针对人。 */
+  private isOnline(seat: Seat): boolean {
+    if (this.ai && seat.seat === BILLIARDS_AI_SEAT) return true;
+    return this.lastAt - seat.lastSeen <= OFFLINE_MS;
   }
 }

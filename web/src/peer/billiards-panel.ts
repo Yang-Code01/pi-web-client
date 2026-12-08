@@ -58,11 +58,14 @@ function stateOf(data: unknown): BilliardsState | null {
   const state = row as unknown as BilliardsState;
   // 缺座位表时按「只有自己」补一份，页面不至于因为少一个字段就画不出桌。
   if (!Array.isArray(state.seats)) {
-    state.seats = [{ seat: state.seat, nodeId: "", nickname: "", host: state.role === "host", left: false }];
+    state.seats = [
+      { seat: state.seat, nodeId: "", nickname: "", host: state.role === "host", left: false, online: true },
+    ];
   }
   if (typeof state.turn !== "number") state.turn = state.seat;
   if (state.result === undefined) state.result = null;
   if (typeof state.ai !== "boolean") state.ai = false;
+  if (state.hostTakeover === undefined) state.hostTakeover = null;
   return state;
 }
 
@@ -654,10 +657,14 @@ export class BilliardsPanel {
     }
   }
 
-  /** 联机那行：`座位 1/2 · 甲 · 乙`，走人的标「已离开」。练习桌也照写 1/1，别让这行忽隐忽现。 */
+  /** 联机那行：`座位 1/2 · 甲 · 乙`，走人的标「已离开」、45 秒没动静的标「离线」。练习桌也照写 1/1，别让这行忽隐忽现。 */
   private renderOnline(state: BilliardsState): void {
     const who = state.seats
-      .map((seat) => (seat.left ? tr("{p1}（已离开）", { p1: seat.nickname }) : seat.nickname))
+      .map((seat) => {
+        if (seat.left) return tr("{p1}（已离开）", { p1: seat.nickname });
+        if (seat.online === false) return tr("{p1}（离线）", { p1: seat.nickname });
+        return seat.nickname;
+      })
       .join(" · ");
     this.seatsEl.textContent = tr("座位 {p1}/{p2} · {p3}", {
       p1: state.seat + 1,
@@ -690,6 +697,9 @@ export class BilliardsPanel {
     }
     if (snap.phase === "over") return "";
     if (snap.phase === "rolling") return tr("球还在滚…");
+    // 45 秒没人动、又轮到这一座：房主替它打（球钟先到时按球钟，不进这条）。
+    const take = this.takeoverText(state);
+    if (take) return take;
     // 人机桌上轮到电脑：摆球 / 指袋都由它自己做，别叫人去点（页面在它出手前只报这一句）。
     const aiTurn = state.ai && state.seats.length > 1 && state.turn !== state.seat;
     const hint = aiTurn ? null : this.hintText(snap);
@@ -699,6 +709,14 @@ export class BilliardsPanel {
     if (state.seats.length < 2) return shot || tr("瞄准后按住台面往后拖，松手出杆");
     const turn = this.turnText(state, aiTurn);
     return shot ? `${shot} · ${turn}` : turn;
+  }
+
+  /** 托管那一行：45 秒没人动的座位由房主替它打；没托管返回 null。 */
+  private takeoverText(state: BilliardsState): string | null {
+    const take = state.hostTakeover;
+    if (take === null || take === undefined) return null;
+    const who = state.seats.find((seat) => seat.seat === take)?.nickname ?? seatName(take);
+    return tr("{p1} 离线，房主托管这一杆", { p1: who });
   }
 
   private hintText(snap: BilliardsSnapshot): string | null {

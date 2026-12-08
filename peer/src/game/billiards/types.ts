@@ -21,6 +21,11 @@ export interface BilliardsSeatView {
   host: boolean;
   /** 客人主动离开：座位留着给页面画「已离开」，但这一局已经判负。 */
   left: boolean;
+  /**
+   * 这一座最近 `OFFLINE_MS` 内有没有请求（`state` 轮询也算，D510）。
+   * 人机桌上的电脑永远是 true：托管与「离线」只针对人。
+   */
+  online: boolean;
 }
 
 export interface BilliardsMatchResult {
@@ -43,6 +48,11 @@ export interface BilliardsState {
   result: BilliardsMatchResult | null;
   /** 人机练习桌：1 号座是电脑，不认邀请、也不能被客人坐下。 */
   ai: boolean;
+  /**
+   * 房主正在替哪一座打：那一座 `OFFLINE_MS` 没有请求、又轮到它出杆。
+   * 人一回来（下一次请求）就变回 null；球钟（60 秒）先到时按球钟那一杆，不叠加托管。
+   */
+  hostTakeover: BilliardsSeat | null;
 }
 
 export class BilliardsError extends Error {

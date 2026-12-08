@@ -118,7 +118,10 @@ export class BilliardsService {
 
   async state(): Promise<BilliardsState> {
     if (this.match) {
-      this.match.tick(this.now());
+      // 轮询也算「人还在」（D510）：先心跳再 tick，回来的这一下就不会被托管抢杆。
+      const now = this.now();
+      this.match.heartbeat(this.deps.nodeId, now);
+      this.match.tick(now);
       return this.match.viewFor(this.deps.nodeId);
     }
     if (!this.guest) throw new BilliardsError("还没开台", 404);
@@ -138,7 +141,9 @@ export class BilliardsService {
 
   async act(action: BilliardsAction, rev: number): Promise<BilliardsState> {
     if (this.match) {
-      this.match.tick(this.now());
+      const now = this.now();
+      this.match.heartbeat(this.deps.nodeId, now);
+      this.match.tick(now);
       return this.match.act(this.deps.nodeId, action, rev);
     }
     if (!this.guest) throw new BilliardsError("还没开台", 404);
@@ -229,8 +234,10 @@ export class BilliardsService {
     const nodeId = asText(body.nodeId);
     if (!nodeId) throw new BilliardsError("缺少 nodeId", 400);
     if (nodeId === this.deps.nodeId) throw new BilliardsError("这是房主自己的座位", 403);
-    match.tick(this.now());
-    const seat = match.join(nodeId, asText(body.nickname), body.key === undefined ? undefined : asText(body.key));
+    const now = this.now();
+    match.heartbeat(nodeId, now);
+    match.tick(now);
+    const seat = match.join(nodeId, asText(body.nickname), body.key === undefined ? undefined : asText(body.key), now);
     return { state: match.viewFor(nodeId), key: seat.key };
   }
 
@@ -244,7 +251,9 @@ export class BilliardsService {
     const nodeId = asText(query.nodeId);
     if (!nodeId) throw new BilliardsError("缺少 nodeId", 400);
     this.requireSeatKey(match, nodeId, query.key);
-    match.tick(this.now());
+    const now = this.now();
+    match.heartbeat(nodeId, now);
+    match.tick(now);
     return match.viewFor(nodeId);
   }
 
@@ -270,7 +279,9 @@ export class BilliardsService {
     if (!act || typeof act !== "object" || typeof (act as BilliardsAction).kind !== "string") {
       throw new BilliardsError("act 格式不对", 400);
     }
-    match.tick(this.now());
+    const now = this.now();
+    match.heartbeat(nodeId, now);
+    match.tick(now);
     // 离开不带 rev（离开的这一下不该因为「状态落后」被拒），和斗地主的 round-free 动作同一个道理。
     if ((act as { kind: string }).kind === "leave") return match.leave(nodeId);
     const rev = Number(body.rev);

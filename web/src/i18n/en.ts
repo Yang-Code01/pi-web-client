@@ -5886,6 +5886,8 @@ export const en: Dict = {
   加入球桌: "Join the table",
   "座位 {p1}/{p2} · {p3}": "Seat {p1}/{p2} · {p3}",
   "{p1}（已离开）": "{p1} (left)",
+  "{p1}（离线）": "{p1} (offline)",
+  "{p1} 离线，房主托管这一杆": "{p1} is offline — the host is taking this shot",
   "{p1} 赢了这一局（对手离开）": "{p1} won this frame (opponent left)",
   "该你出杆：瞄准后按住台面往后拖，松手出杆": "Your shot: aim, press the table and drag back, then release",
   "等 {p1} 出杆": "Waiting for {p1}",

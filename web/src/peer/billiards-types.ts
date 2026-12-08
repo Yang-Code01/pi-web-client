@@ -92,6 +92,8 @@ export interface BilliardsSeatView {
   host: boolean;
   /** 客人主动离开：座位还画得出来，但这一局已经判负。 */
   left: boolean;
+  /** 这一座最近 45 秒内有没有请求（轮询也算）；人机桌上的电脑永远是 true。 */
+  online: boolean;
 }
 
 export type BilliardsAction =
@@ -122,4 +124,6 @@ export interface BilliardsState {
   result: BilliardsMatchResult | null;
   /** 人机练习桌：1 号座是电脑，不邀请、也拉不进人。 */
   ai: boolean;
+  /** 房主正在替哪一座打（那一座 45 秒没动静又轮到它）；没人被托管时是 null。 */
+  hostTakeover: BilliardsSeat | null;
 }
