@@ -127,6 +127,11 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   assert.equal(looksLikePath("my report/x.md"), false);
   assert.equal(looksLikePath("D:\\a\\b.md 是原件，没动过"), false);
   assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
+  // 两处路径头就算两份路径，不分盘符还是 POSIX（POSIX 那侧没有盘符可数，得数「空白/标点后的 /」）
+  assert.equal(looksLikePath("/mnt/a b.md 和 /opt/c d.md"), false);
+  assert.equal(looksLikePath("./a b/c.md ../d e/f.md"), false);
+  // 而名字里面的 `/` 只是分隔符，不算第二个头
+  assert.equal(looksLikePath("/mnt/a b/c.md"), true);
   // 抽取（聊天「本轮产物」用的就是它）：反引号里那条要抽出来，裸名字不要
   const reply = [`\`${deck}\``, "", "（同目录里 `CASPh3月報_202611.pptx` 是原件。）"].join("\n");
   assert.deepEqual(extractMentionedPaths(reply), [deck]);

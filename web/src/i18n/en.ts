@@ -216,8 +216,6 @@ export const en: Dict = {
     "Web Push is subscribed on {p1} devices. Test notifications ignore the toggle and also fire while the page is in front.",
   "Web Push 订阅 {p1} 台设备": "Web Push subscribed on {p1} devices",
   "Web Push 送达 {p1} 台；微信：{p2}": "Web Push delivered to {p1} devices; WeChat: {p2}",
-  "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]":
-    "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]",
   "[图片]": "[image]",
   "[图片：{p1}]": "[image: {p1}]",
   "agent 正在推进": "Agent is working",

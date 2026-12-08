@@ -28,13 +28,13 @@ export interface MdOptions {
 /** Extensions worth linking when the text names a file that has a directory part. */
 const CODE_EXT =
   "md|markdown|html?|png|jpe?g|gif|svg|webp|bmp|ico|txt|csv|tsv|log|json|jsonl|ya?ml|toml|ini|xml|pdf|tsx?|jsx?|mjs|cjs|vue|svelte|css|scss|less|py|rb|go|rs|java|kt|cs|cpp|cc|c|h|hpp|sh|ps1|bat|cmd|sql|lua|php|swift|dart|r|gradle|properties|env|lock|conf|cfg|mp4|m4v|webm|ogv|mov|mkv|avi|wmv|flv|mp3|wav|m4a|aac|ogg|oga|flac|opus";
+// i18n-ignore-start 正则字符类是逻辑，不是界面文案（也不是给人看的字）
 // Name characters: no whitespace, quotes, brackets or CJK punctuation.
 const NAME = "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]";
 // A name inside an explicit code span may also carry spaces and CJK brackets: directories and
 // files really do (`D:\月报\202410 (2)\CASPh3月報【终版】.pptx`), and the backticks already delimit
 // the token, so the boundary is not ambiguous the way it is in prose. `，。；：！？、` stay out —
 // those are sentence punctuation, and letting them in would swallow the words after a path.
-// i18n-ignore-start 正则字符类是逻辑，不是界面文案（也不是给人看的字）
 const WIDE_NAME = "[^`'\"<>|*?:\\[\\]{}，。；：！？、『』《》\\\\/]";
 // i18n-ignore-end
 const WIN_ABS = `[A-Za-z]:[\\\\/](?:${NAME}+[\\\\/])*${NAME}+\\.[A-Za-z0-9]{1,10}`;
@@ -51,9 +51,11 @@ const PATH_WHOLE = new RegExp(`^(?:${WIDE_WIN_ABS}|${WIDE_POSIX_ABS}|${WIDE_REL_
 // A *spaced* name is only unambiguous behind one of these prefixes: `cat D:\a\b.md` and
 // `my report/x.md` must stay plain code, not become links that 404 when clicked.
 const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
-// `:` never appears in a name, so a second drive prefix means the span holds *two* paths
-// (`D:\a b\c.md 以及 D:\d\e.md`) — refuse instead of linking the whole run.
-const DRIVE_PREFIX = /[A-Za-z]:[\\/]/g;
+// A second *path head* — a drive, `/`, `./`, `../` starting right after whitespace or CJK
+// punctuation — means the span holds **two** paths (`D:\a b\c.md 以及 D:\d\e.md`,
+// `/mnt/a b.md 和 /opt/c d.md`): refuse rather than link the whole run. A `/` that follows a name
+// character is just a separator, so `/mnt/a b/c.md` still counts as one head.
+const PATH_HEADS = /(?:^|[\s（【「、，：；])(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/g;
 
 function stripTrail(p: string): string {
   return p.replace(/[.,;:!?)\]}'"]+$/, "");
@@ -64,10 +66,8 @@ function stripTrail(p: string): string {
 export function looksLikePath(text: string): boolean {
   const t = text.trim();
   if (!t || t.length > 400 || /^[a-z]+:\/\//i.test(t)) return false;
-  if (/\s/.test(t)) {
-    if (!SPACED_PREFIX.test(t)) return false;
-    if ((t.match(DRIVE_PREFIX) ?? []).length > 1) return false;
-  }
+  if ((t.match(PATH_HEADS) ?? []).length > 1) return false;
+  if (/\s/.test(t) && !SPACED_PREFIX.test(t)) return false;
   return PATH_WHOLE.test(t);
 }
 

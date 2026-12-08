@@ -4,12 +4,12 @@
  * 2026-12-07 的现场：`D:\月报\202410 (2)\202410\CASPh3月報….pptx` 在气泡里是一块灰 chip，点不动 ——
  * `md.ts` 的 `looksLikePath()` 用 `/\s/` 一票否决了带空格的整段路径。这条 probe 守两段：
  *
- *   1. **渲染 + 点击**（假桥，只读 web/dist）：那块 chip 是 `a.file-link.code`，点下去
+ *   1. **真转换**（先跑，要 Windows + PowerPoint，D209）：自己造一份 3 页 pptx 放在「目录带空格 + 文件名带
+ *      全角括号」的位置，`slidesPdfStatus()` 走到 ready，首字节 `%PDF-`、页数 3。没有 PowerPoint
+ *      就打印 SKIP（退出码仍 0）。这一步先跑，是因为它决定了第 2 段的假桥能不能端出真字节。
+ *   2. **渲染 + 点击**（假桥，只读 web/dist）：那块 chip 是 `a.file-link.code`，点下去
  *      `POST /api/preview` 带的就是这条带空格的路径，浮窗 `.sld` 弹出、`.sd-name` 是文件名、
  *      `iframe.sld-frame` 指向 `/api/slides/pdf`，桥真的被要了那一份 PDF 字节。
- *   2. **真转换**（要 Windows + PowerPoint，D209）：自己造一份 3 页 pptx 放在「目录带空格 + 文件名带
- *      全角括号」的位置，`slidesPdfStatus()` 走到 ready，首字节 `%PDF-`、页数 3。没有 PowerPoint
- *      就打印 SKIP（退出码仍 0）。
  *
  * 为什么不断言像素：Playwright 自带的 Chromium 没有 PDF 插件，headless 里那个 iframe 永远是灰框
  * （D50 的 PDF 修订、D209 的验证记录）。所以断言停在「浮窗要了那份 PDF」这一层。
@@ -59,7 +59,7 @@ const until = async (fn, ms, what) => {
   return false;
 };
 
-// ---------------------------------------------------------------- 第 2 段：真转换
+// ---------------------------------------------------------------- 第 1 段：真转换
 
 /** 造一份 3 页 pptx。PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8，脚本里一个非 ASCII 都不能有。 */
 function makeDeck() {
@@ -133,7 +133,7 @@ try {
   check("真转换没有炸", false, String(err?.message ?? err));
 }
 
-// ---------------------------------------------------------------- 第 1 段：渲染 + 点击
+// ---------------------------------------------------------------- 第 2 段：渲染 + 点击
 
 /** 一份能过 PDF 查看器的极简 PDF（第 2 段跳过时也用得上）。 */
 const MINI_PDF = `%PDF-1.4
