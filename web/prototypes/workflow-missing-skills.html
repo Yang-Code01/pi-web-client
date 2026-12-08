@@ -1,0 +1,1395 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>工作流 · 缺技能提示 — 三个原型</title>
+    <!--
+      原型（#964）：右栏「工作流」页在缺技能时怎么提示。
+      三个变体挂在同一个「工作流面板」上，用 ?variant=A|B|C 切；再用 ?state=missing|all|reload|ok 看四种状态。
+      纯静态、不加载任何外部资源、不碰产品代码。挑完就丢。
+    -->
+    <style>
+      /* ---- 抄自 web/src/theme-tokens.css 的 Mac 浅色一套（原型自带，不引用产品样式表） ---- */
+      :root {
+        --bg: #f5f5f7;
+        --sunken: #ececef;
+        --panel: #ffffff;
+        --panel-2: #f2f2f4;
+        --line: #dedee3;
+        --line-soft: #ebebef;
+        --line-strong: #c7c7cc;
+        --text: #1d1d1f;
+        --dim: #515154;
+        --faint: #636366;
+        --accent: #007aff;
+        --accent-ink: #ffffff;
+        --accent-bg: #f2f8ff;
+        --ok: #248a3d;
+        --ok-bg: #eaf7ee;
+        --warn: #b25000;
+        --warn-bg: #fff6e5;
+        --warn-dim: #f5d9a6;
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --r: 10px;
+        --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+        --dur-1: 140ms;
+        --dur-2: 180ms;
+        --shadow-control: 0 0.5px 1px rgba(0, 0, 0, 0.06);
+        --shadow-menu: 0 10px 30px rgba(20, 30, 60, 0.16);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 24px 90px;
+        font: 13px/1.5 var(--sans);
+        color: var(--text);
+        background:
+          radial-gradient(900px 380px at 8% -10%, rgba(120, 160, 255, 0.16), transparent 70%),
+          radial-gradient(700px 380px at 98% 4%, rgba(180, 160, 255, 0.14), transparent 70%),
+          var(--bg);
+        min-height: 100vh;
+      }
+
+      /* ---- 页头：原型说明 ---- */
+      header.top {
+        max-width: 1180px;
+        margin: 0 auto 18px;
+      }
+      header.top h1 {
+        margin: 0 0 4px;
+        font-size: 17px;
+        font-weight: 600;
+      }
+      header.top .q {
+        margin: 0 0 4px;
+        max-width: 78ch;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      header.top .how {
+        margin: 0;
+        max-width: 78ch;
+        color: var(--faint);
+        font-size: 12px;
+      }
+      header.top code {
+        font-family: var(--mono);
+        font-size: 11px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--panel-2);
+      }
+
+      /* ---- 舞台：左 360px 右栏，右边是变体笔记 ---- */
+      .stage {
+        display: flex;
+        align-items: flex-start;
+        gap: 22px;
+        max-width: 1180px;
+        margin: 0 auto;
+      }
+      .rail {
+        flex: none;
+        width: 360px;
+        padding: 10px 10px 14px;
+        border: 0.5px solid var(--line);
+        border-radius: 14px;
+        background: var(--bg);
+        box-shadow: var(--shadow-menu);
+      }
+      .rail-head {
+        padding: 2px 4px 8px;
+        color: var(--faint);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .notes {
+        flex: 1;
+        min-width: 0;
+        display: grid;
+        gap: 10px;
+      }
+      .note {
+        padding: 10px 12px;
+        border: 0.5px solid var(--line);
+        border-radius: var(--r);
+        background: var(--panel);
+      }
+      .note.off {
+        opacity: 0.45;
+      }
+      .note h2 {
+        margin: 0 0 3px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .note p {
+        margin: 0;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .note .tag {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 10px;
+        font-weight: 600;
+      }
+      .note .plus,
+      .note .minus {
+        display: block;
+        margin-top: 5px;
+        font-size: 11px;
+        line-height: 1.6;
+      }
+      .note .plus {
+        color: var(--ok);
+      }
+      .note .minus {
+        color: var(--warn);
+      }
+
+      /* ---- 工作流面板：照 web/src/styles.css 的 .wf-* 抄 ---- */
+      .wf-panel {
+        display: grid;
+        gap: 12px;
+        min-width: 0;
+      }
+      .wf-head,
+      .wf-contract,
+      .wf-steps,
+      .wf-all-done {
+        border: 0.5px solid var(--line);
+        border-radius: var(--r);
+        background: var(--panel);
+      }
+      .wf-head {
+        display: grid;
+        gap: 7px;
+        padding: 10px 12px 11px;
+      }
+      .wf-picker {
+        position: relative;
+        justify-self: start;
+        display: flex;
+        max-width: 100%;
+      }
+      .wf-select {
+        appearance: none;
+        padding: 3px 28px 3px 9px;
+        border: 0.5px solid var(--line-strong);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: var(--shadow-control);
+        font: 600 13px/1.45 var(--sans);
+        cursor: pointer;
+      }
+      .wf-caret {
+        position: absolute;
+        right: 3px;
+        top: 50%;
+        width: 16px;
+        height: 16px;
+        transform: translateY(-50%);
+        border-radius: 4px;
+        background: var(--accent);
+        pointer-events: none;
+      }
+      .wf-caret::before,
+      .wf-caret::after {
+        content: "";
+        position: absolute;
+        left: 5.5px;
+        width: 4px;
+        height: 4px;
+        border: solid var(--accent-ink);
+        border-width: 1.4px 0 0 1.4px;
+      }
+      .wf-caret::before {
+        top: 3.6px;
+        transform: rotate(45deg);
+      }
+      .wf-caret::after {
+        bottom: 3.6px;
+        transform: rotate(-135deg);
+      }
+      .wf-summary {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .wf-progress {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 2px;
+      }
+      .wf-bar {
+        flex: 1;
+        overflow: hidden;
+        height: 4px;
+        border-radius: 4px;
+        background: var(--sunken);
+      }
+      .wf-bar-fill {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent);
+        transition: width var(--dur-2) var(--ease);
+      }
+      .wf-count {
+        display: flex;
+        gap: 6px;
+        flex: none;
+        color: var(--faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .wf-contract {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 12px;
+      }
+      .wf-contract-text {
+        display: grid;
+        gap: 2px;
+        flex: 1;
+      }
+      .wf-contract-title {
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.35;
+      }
+      .wf-contract-hint {
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .wf-switch {
+        flex: none;
+        width: 34px;
+        height: 20px;
+        border-radius: 999px;
+        background: var(--line-strong);
+        position: relative;
+      }
+      .wf-switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+      }
+      .wf-switch.on {
+        background: var(--accent);
+      }
+      .wf-switch.on::after {
+        left: 16px;
+      }
+      .wf-sec-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 2px 0 -6px;
+      }
+      .wf-sec-label {
+        padding: 0 12px;
+        color: var(--faint);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .wf-sec-row > .wf-sec-label {
+        margin: 0;
+        padding: 0;
+      }
+      .wf-explain-btn {
+        padding: 2px 9px;
+        border: 0.5px solid var(--line-strong);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        box-shadow: var(--shadow-control);
+      }
+      .wf-explain-btn:hover {
+        color: var(--accent);
+      }
+      .wf-steps {
+        display: grid;
+        overflow: hidden;
+      }
+      .wf-step {
+        position: relative;
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 10px;
+        padding: 9px 8px 9px 12px;
+      }
+      .wf-step + .wf-step::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 40px;
+        right: 0;
+        height: 0.5px;
+        background: var(--line-soft);
+      }
+      .wf-step.cur {
+        background: color-mix(in srgb, var(--accent) 8%, transparent);
+      }
+      .wf-dot {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid var(--line-strong);
+        border-radius: 50%;
+        background: transparent;
+        color: transparent;
+        font: 600 10px/1 var(--sans);
+      }
+      .wf-step.cur .wf-dot {
+        border-color: var(--accent);
+        background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px);
+      }
+      .wf-step.done .wf-dot {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .wf-step.opt:not(.done):not(.cur) .wf-dot {
+        border-style: dashed;
+      }
+      .wf-step.ready .wf-dot {
+        border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+      }
+      .wf-body {
+        display: grid;
+        gap: 3px;
+        min-width: 0;
+      }
+      .wf-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        min-height: 18px;
+      }
+      .wf-title {
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+      .wf-step.cur .wf-title {
+        font-weight: 600;
+      }
+      .wf-step.done:not(.cur) .wf-title {
+        color: var(--dim);
+      }
+      .wf-skill,
+      .wf-opt {
+        padding: 0 5px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 10px;
+        line-height: 1.6;
+      }
+      .wf-skill {
+        font-family: var(--mono);
+      }
+      .wf-desc {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .wf-acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .wf-btn {
+        padding: 2px 11px;
+        border: 0.5px solid var(--line-strong);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: var(--shadow-control);
+        font: 500 12px/1.6 var(--sans);
+        cursor: pointer;
+      }
+      .wf-btn.primary {
+        border-color: color-mix(in srgb, var(--accent) 70%, #000);
+        background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+        color: var(--accent-ink);
+      }
+      .wf-btn[disabled] {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .wf-btn:active:not([disabled]) {
+        filter: brightness(0.94);
+      }
+      .wf-btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        box-shadow: none;
+        color: var(--accent);
+      }
+      .wf-art {
+        display: grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--faint);
+        cursor: pointer;
+      }
+      .wf-art:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+      .wf-branches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 0 2px;
+      }
+      .wf-branch {
+        padding: 2px 10px;
+        border: 0.5px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--dim);
+        font: 500 11px/1.7 var(--sans);
+        cursor: pointer;
+      }
+
+      /* ---- 缺技能状态：三个变体共用的小件 ---- */
+      .skill-miss {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .skill-miss::after {
+        content: "未装";
+        margin-left: 4px;
+        font-family: var(--sans);
+        font-size: 9px;
+        letter-spacing: 0.02em;
+      }
+      .skill-disk::after {
+        content: "装好待重载";
+        margin-left: 4px;
+        font-family: var(--sans);
+        font-size: 9px;
+        color: var(--ok);
+      }
+      .miss-note {
+        color: var(--warn);
+        font-size: 11px;
+      }
+
+      /* A · 汇总条 + 展开清单 */
+      .missbar {
+        border: 0.5px solid color-mix(in srgb, var(--warn) 26%, var(--line));
+        border-radius: var(--r);
+        background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+        overflow: hidden;
+      }
+      .missbar-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 9px 10px 9px 12px;
+      }
+      .missbar-ic {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 16px;
+        height: 16px;
+        margin-top: 1px;
+        border-radius: 50%;
+        background: var(--warn);
+        color: #fff;
+        font: 600 11px/1 var(--sans);
+      }
+      .missbar-txt {
+        flex: 1;
+        min-width: 0;
+      }
+      .missbar-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--warn);
+      }
+      .missbar-names {
+        margin-top: 2px;
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 11px;
+        word-break: break-word;
+      }
+      .missbar-acts {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex: none;
+      }
+      .miss-list {
+        padding: 2px 12px 10px 37px;
+        display: grid;
+        gap: 7px;
+        border-top: 0.5px solid color-mix(in srgb, var(--warn) 18%, transparent);
+        margin-top: -1px;
+        padding-top: 9px;
+      }
+      .miss-grp {
+        display: grid;
+        gap: 3px;
+      }
+      .miss-grp-title {
+        color: var(--faint);
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .miss-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .miss-item .n {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+      }
+      .miss-item .w {
+        flex: 1;
+        min-width: 0;
+        color: var(--faint);
+        font-size: 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .miss-item.installed .n {
+        color: var(--faint);
+      }
+      .miss-item.installed .w {
+        color: var(--line-strong);
+      }
+      .miss-item .ok {
+        color: var(--ok);
+        font-size: 10px;
+      }
+      .miss-item .need {
+        color: var(--warn);
+        font-size: 10px;
+      }
+
+      /* A · 已装好只差 reload */
+      .reloadbar {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 9px 10px 9px 12px;
+        border: 0.5px solid color-mix(in srgb, var(--ok) 30%, var(--line));
+        border-radius: var(--r);
+        background: color-mix(in srgb, var(--ok) 8%, var(--panel));
+      }
+      .reloadbar .ic {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--ok);
+        color: #fff;
+        font: 600 10px/1 var(--sans);
+      }
+      .reloadbar .t {
+        flex: 1;
+        min-width: 0;
+        color: var(--ok);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      /* B · 开始前清单节 */
+      .prep {
+        border: 0.5px solid var(--line);
+        border-radius: var(--r);
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .prep-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 9px 12px 7px;
+      }
+      .prep-title {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .prep-sub {
+        flex: 1;
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .prep-rows {
+        display: grid;
+      }
+      .prep-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-top: 0.5px solid var(--line-soft);
+      }
+      .prep-name {
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+      .prep-where {
+        color: var(--faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      .prep-opt {
+        padding: 0 5px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--faint);
+        font-size: 9px;
+      }
+      .prep-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px 10px;
+        border-top: 0.5px solid var(--line-soft);
+      }
+      .prep-hint {
+        flex: 1;
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      /* C · 进度行里的缺口 chip + 行内块 */
+      .gap-chip {
+        flex: none;
+        padding: 0 7px;
+        border: 0.5px solid color-mix(in srgb, var(--warn) 30%, transparent);
+        border-radius: 999px;
+        background: var(--warn-bg);
+        color: var(--warn);
+        font: 600 10px/1.7 var(--sans);
+        cursor: pointer;
+      }
+      .gap-chip.ok {
+        border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .inline-miss {
+        padding: 8px 12px 10px 40px;
+        background: color-mix(in srgb, var(--warn) 5%, transparent);
+        border-top: 0.5px solid var(--line-soft);
+        display: grid;
+        gap: 6px;
+      }
+      .inline-miss .cap {
+        color: var(--warn);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .inline-miss .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .inline-miss .row .n {
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+      .inline-miss .row .w {
+        flex: 1;
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .skill-link {
+        border: 0;
+        border-bottom: 1px dashed currentColor;
+        background: none;
+        padding: 0;
+        font: inherit;
+        font-family: var(--mono);
+        font-size: 10px;
+        cursor: pointer;
+      }
+
+      /* ---- 右下：会被插进输入框的那段话 ---- */
+      .toast {
+        position: fixed;
+        right: 20px;
+        bottom: 84px;
+        width: 380px;
+        padding: 10px 12px;
+        border: 0.5px solid var(--line-strong);
+        border-radius: var(--r);
+        background: var(--panel);
+        box-shadow: var(--shadow-menu);
+        z-index: 20;
+      }
+      .toast[hidden] {
+        display: none;
+      }
+      .toast .t {
+        margin: 0 0 6px;
+        color: var(--dim);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .toast pre {
+        margin: 0;
+        max-height: 190px;
+        overflow: auto;
+        padding: 8px 9px;
+        border-radius: 6px;
+        background: var(--panel-2);
+        color: var(--text);
+        font: 11px/1.6 var(--mono);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .toast .hint {
+        margin: 6px 0 0;
+        color: var(--faint);
+        font-size: 10px;
+      }
+
+      /* ---- 底部变体条 ---- */
+      .pk-bar {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 12px;
+        border-radius: 999px;
+        background: #1b1d22;
+        color: #f2f3f6;
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
+        font: 12px/1.4 var(--sans);
+        z-index: 30;
+        max-width: calc(100vw - 32px);
+      }
+      .pk-bar .arrow {
+        width: 26px;
+        height: 26px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.12);
+        color: #f2f3f6;
+        font: 600 13px/1 var(--sans);
+        cursor: pointer;
+      }
+      .pk-bar .arrow:hover {
+        background: rgba(255, 255, 255, 0.22);
+      }
+      .pk-bar .who {
+        white-space: nowrap;
+      }
+      .pk-bar b {
+        color: #fff;
+      }
+      .pk-bar .sep {
+        width: 1px;
+        height: 18px;
+        background: rgba(255, 255, 255, 0.18);
+      }
+      .pk-bar .states {
+        display: flex;
+        gap: 4px;
+      }
+      .pk-bar .states button {
+        padding: 3px 9px;
+        border: 0.5px solid rgba(255, 255, 255, 0.2);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #d7dae2;
+        font: 11px/1.5 var(--sans);
+        cursor: pointer;
+      }
+      .pk-bar .states button.on {
+        background: #f2f3f6;
+        color: #1b1d22;
+        border-color: transparent;
+        font-weight: 600;
+      }
+      .pk-bar .readout {
+        color: #9aa0ad;
+        font-family: var(--mono);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>工作流右栏 · 缺技能时怎么提示（#964）</h1>
+      <p class="q">
+        问题：新用户一粒 Matt Pocock 技能都没装，右栏要怎样告诉他「缺什么、缺在哪一步、怎么装」，同时不把「现在走到哪一步」这件事盖过去。三个变体在<strong>同一个工作流面板</strong>上，结构各不相同。
+      </p>
+      <p class="how">
+        切变体：底部那颗条，点 A/B/C，或按 <code>←</code> <code>→</code>；地址栏 <code>?variant=A|B|C</code> 可分享。
+        切状态：条上的「缺 3 / 一个没装 / 只差 reload / 全装好」，地址栏 <code>&amp;state=missing|all|reload|ok</code>。
+        点任何「装」按钮，右下角会出现<strong>会插进输入框的那段话</strong>（原型不真装、不发送）。
+      </p>
+    </header>
+
+    <div class="stage">
+      <div class="rail">
+        <div class="rail-head">右栏 · 工作流页签</div>
+        <div class="wf-panel" id="panel"></div>
+      </div>
+      <aside class="notes" id="notes"></aside>
+    </div>
+
+    <div class="toast" id="toast" hidden>
+      <p class="t">会插进输入框的这段话（不自动发送，光标停在末尾）</p>
+      <pre id="toast-text"></pre>
+      <p class="hint">原型只是把这句摆出来给你读措辞；真实实现里点完就回到输入框。</p>
+    </div>
+
+    <div class="pk-bar">
+      <button class="arrow" id="prev" title="上一个变体（←）">‹</button>
+      <span class="who">变体 <b id="pk-variant">A</b> · <span id="pk-name">汇总条</span></span>
+      <button class="arrow" id="next" title="下一个变体（→）">›</button>
+      <span class="sep"></span>
+      <div class="states" id="states">
+        <button data-state="missing" class="on">缺 3</button>
+        <button data-state="all">一个没装</button>
+        <button data-state="reload">只差 reload</button>
+        <button data-state="ok">全装好</button>
+      </div>
+      <span class="readout" id="readout"></span>
+    </div>
+
+    <script>
+      // ---------------------------------------------------------------- 数据（照内置「Matt Pocock · 主流程」的当前路线）
+      const STEPS = [
+        { id: "grill", label: "拷问需求", desc: "把想法和边界问清，决定当场写进文档", skills: ["grill-with-docs"], done: true },
+        { id: "prototype", label: "可运行原型", desc: "需要看到或摸到答案时先做一版；可跳过", skills: ["prototype"], optional: true },
+        { id: "spec", label: "写规格", desc: "PRD：目标、非目标、验收标准", skills: ["to-spec"] },
+        { id: "tickets", label: "拆成票", desc: "每张票可独立交付、可独立验证", skills: ["to-tickets"] },
+        { id: "implement", label: "实现", desc: "一轮一票：TDD → 自检 → 提交", skills: ["implement"] },
+        { id: "review", label: "评审与修复", desc: "实现会自动调 code-review；看结论并修掉问题", skills: ["code-review"] },
+        { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
+      ];
+
+      // 技能名 → mattpocock/skills 里的目录（内置流程写死来源用；自定义流程查不到就只列名字）
+      const REPO_DIR = {
+        "grill-with-docs": "skills/engineering/grill-with-docs",
+        "grill-me": "skills/productivity/grill-me",
+        "to-spec": "skills/engineering/to-spec",
+        "to-tickets": "skills/engineering/to-tickets",
+        implement: "skills/engineering/implement",
+        "implement-spec": "skills/engineering/implement-spec",
+        "code-review": "skills/engineering/code-review",
+        pr: "skills/engineering/pr",
+        retro: "skills/engineering/retro",
+        prototype: "skills/engineering/prototype",
+        "diagnosing-bugs": "skills/engineering/diagnosing-bugs",
+        tdd: "skills/engineering/tdd",
+        "codebase-design": "skills/engineering/codebase-design",
+        "improve-codebase-architecture": "skills/engineering/improve-codebase-architecture",
+      };
+
+      // 技能 → 三种状态：live（pi 认得，马上能用）/ disk（盘上有，要 reload）/ none（没装）
+      const ALL = [...new Set(STEPS.flatMap((s) => s.skills))];
+      const LIVE0 = { "grill-with-docs": "live", implement: "live", "code-review": "live", retro: "live" };
+      const STATES = {
+        missing: { ...LIVE0, "to-spec": "none", "to-tickets": "none", pr: "none", prototype: "none" },
+        all: { "grill-with-docs": "live" },
+        reload: {
+          ...LIVE0,
+          "to-spec": "disk",
+          "to-tickets": "disk",
+          pr: "disk",
+          prototype: "disk",
+        },
+        ok: Object.fromEntries(ALL.map((n) => [n, "live"])),
+      };
+
+      const VARIANTS = ["A", "B", "C"];
+      const NAMES = { A: "汇总条", B: "开始前清单", C: "行内块 + 进度 chip" };
+      const NOTES = {
+        A: {
+          tag: "已谈定的那版",
+          plus: "+ 一句总数 + 一句位置，扫一眼就知道「还差多少、差在哪」。折叠后只占一行，不抢步骤列表。",
+          minus: "− 面板顶部多一块卡片；缺的技能多时名单会折成两行。",
+        },
+        B: {
+          tag: "把装技能当成一件事",
+          plus: "+ 缺技能被组织成一个「开始前」的任务节：一行一个技能、右端一颗「装」，装完这一节自己消失。",
+          minus: "− 多一个整块卡片，顶到头卡下面；步骤行里只剩一个小点，位置感没那么强。",
+        },
+        C: {
+          tag: "不新增卡片",
+          plus: "+ 面板结构完全不动：缺口收进进度行那颗 chip，展开是当前步前面的一个窄块，缺哪个点哪个。",
+          minus: "− 默认看不见「缺几个」的文字（只有 chip 上的数字）；不点开就不知道缺的是什么。",
+        },
+      };
+
+      // ---------------------------------------------------------------- 算缺口
+      function analyze(stateKey) {
+        const map = STATES[stateKey] ?? {};
+        const st = (n) => map[n] ?? "none";
+        const rows = STEPS.map((s) => {
+          const skills = s.skills.map((n) => ({ n, st: st(n) }));
+          const worst = skills.some((x) => x.st === "none") ? "none" : skills.some((x) => x.st === "disk") ? "disk" : "live";
+          return { ...s, skills, worst };
+        });
+        const live = new Set(rows.flatMap((r) => r.skills.filter((x) => x.st === "live").map((x) => x.n)));
+        const missing = [...new Set(rows.filter((r) => !r.done).flatMap((r) => r.skills.filter((x) => x.st === "none").map((x) => x.n)))];
+        const disk = [...new Set(rows.filter((r) => !r.done).flatMap((r) => r.skills.filter((x) => x.st === "disk").map((x) => x.n)))];
+        const missingRequired = rows.filter((r) => !r.done && !r.optional && r.worst === "none");
+        const missingOptional = rows.filter((r) => !r.done && r.optional && r.worst === "none");
+        const requiredMissingNames = [...new Set(missingRequired.flatMap((r) => r.skills.filter((x) => x.st === "none").map((x) => x.n)))];
+        const requiredDiskNames = [...new Set(rows.filter((r) => !r.done && !r.optional && r.worst === "disk").flatMap((r) => r.skills.filter((x) => x.st === "disk").map((x) => x.n)))];
+        // 当前步：第一个没做完的必做步；可选步「轮到了」也是一行 ready。
+        const current = rows.findIndex((r) => !r.done && !r.optional);
+        const firstUndone = rows.findIndex((r) => !r.done);
+        return { rows, live, missing, disk, missingRequired, missingOptional, requiredMissingNames, requiredDiskNames, current, firstUndone };
+      }
+
+      // 「装」按钮要插入的句子（内置流程带仓库与目录；查不到目录就只列名字）
+      function sentence(names) {
+        const dirs = names.map((n) => REPO_DIR[n]);
+        const known = dirs.every(Boolean);
+        if (known) {
+          return (
+            `这条工作流还缺 ${names.length} 个技能：${names.join("、")}。\n` +
+            `请从 github.com/mattpocock/skills 把它们装到本机技能目录 ~/.agents/skills` +
+            `（仓库里对应 ${dirs.join("、")}），装完用 ls 确认，然后告诉我装好了。`
+          );
+        }
+        return (
+          `这条工作流还缺 ${names.length} 个技能：${names.join("、")}。\n` +
+          `请把它们装到本机技能目录 ~/.agents/skills，装好告诉我。`
+        );
+      }
+
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const namesText = (list) => list.join(" · ");
+
+      /** 用 DOMParser 把字符串变成节点（原型里不写 innerHTML，免得被当成 XSS 样板）。 */
+      function setHtml(node, html) {
+        const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+        node.replaceChildren(...[...doc.body.childNodes].map((n) => document.importNode(n, true)));
+      }
+
+      // ---------------------------------------------------------------- 面板骨架
+      function headCard(a) {
+        const done = a.rows.filter((r) => r.done).length;
+        const total = a.rows.filter((r) => !r.optional).length;
+        return `
+          <div class="wf-head">
+            <div class="wf-picker"><select class="wf-select"><option>Matt Pocock · 主流程</option></select><span class="wf-caret"></span></div>
+            <div class="wf-summary">从想法到 PR 的一条主路；原型只在需要摸到答案时插进来。</div>
+            <div class="wf-progress">
+              <div class="wf-bar"><span class="wf-bar-fill" style="width:${Math.round((done / total) * 100)}%"></span></div>
+              <div class="wf-count"><span>${done} / ${total} 步</span></div>
+              ${variant === "C" ? gapChip(a) : ""}
+            </div>
+          </div>`;
+      }
+
+      function contractRow() {
+        return `
+          <label class="wf-contract">
+            <span class="wf-contract-text">
+              <span class="wf-contract-title">让模型按这条流程走</span>
+              <span class="wf-contract-hint">打开后每轮把当前步告诉模型；关着时只在右栏记进度。</span>
+            </span>
+            <span class="wf-switch on"></span>
+          </label>`;
+      }
+
+      function stepsHeader() {
+        return `
+          <div class="wf-sec-row">
+            <div class="wf-sec-label">步骤</div>
+            <div style="display:flex;gap:6px"><button class="wf-explain-btn">说明 · 流程图</button><button class="wf-explain-btn">编辑</button></div>
+          </div>`;
+      }
+
+      function actionsFor(a, row, idx) {
+        const current = idx === a.current;
+        const ready = !current && row.optional && idx === a.firstUndone;
+        if (!current && !ready) return "";
+        const primary = row.skills[0];
+        if (row.worst === "none") {
+          return `
+            <div class="wf-acts">
+              <button class="wf-btn primary" data-install="${esc(primary.n)}">安装技能</button>
+              <button class="wf-btn" disabled title="盘上没有这份 SKILL.md">查看 skill 原文</button>
+              ${ready ? `<button class="wf-btn">跳过这步</button>` : ""}
+            </div>
+            <div class="miss-note">会插到输入框，自己按回车</div>`;
+        }
+        if (row.worst === "disk") {
+          return `
+            <div class="wf-acts">
+              <button class="wf-btn primary" disabled title="重新加载会话后可用">插入命令</button>
+              <button class="wf-btn" disabled title="重新加载会话后可用">查看 skill 原文</button>
+              ${ready ? `<button class="wf-btn">跳过这步</button>` : ""}
+            </div>
+            <div class="miss-note" style="color:var(--ok)">这个技能已装好，重新加载会话后可用</div>`;
+        }
+        return `
+          <div class="wf-acts">
+            <button class="wf-btn primary">插入命令</button>
+            <button class="wf-btn">查看 skill 原文</button>
+            ${ready ? `<button class="wf-btn">跳过这步</button>` : ""}
+          </div>`;
+      }
+
+      function chip(skill) {
+        const cls = skill.st === "none" ? " skill-miss" : skill.st === "disk" ? " skill-disk" : "";
+        // C：没装的 chip 自己也是入口；已装 / 待重载不可点（点它没什么可做）
+        if (variant === "C" && skill.st === "none") {
+          return `<button class="wf-skill${cls} skill-link" data-install="${esc(skill.n)}" title="点一下，装这个技能">${esc(skill.n)}</button>`;
+        }
+        return `<span class="wf-skill${cls}">${esc(skill.n)}</span>`;
+      }
+
+      function stepRow(a, row, idx) {
+        const current = idx === a.current;
+        const ready = !current && row.optional && idx === a.firstUndone;
+        const cls = `wf-step${row.done ? " done" : ""}${current ? " cur" : ""}${row.optional ? " opt" : ""}${ready ? " ready" : ""}`;
+        const showDesc = current || ready;
+        // B：缺的技能不在行里写小字，行尾只留一个点（清单节负责说清楚）
+        const dotMark = variant === "B" && row.worst !== "live" && !row.done ? `<span class="miss-note" title="技能没装">●</span>` : "";
+        return `
+          <div class="${cls}">
+            <button class="wf-dot" title="${row.done ? "点一下改回未完成" : "点一下标记完成"}">${row.done ? "✓" : ""}</button>
+            <div class="wf-body">
+              <div class="wf-line">
+                <span class="wf-title">${esc(row.label)}</span>
+                ${row.skills.map(chip).join("")}
+                ${row.optional ? `<span class="wf-opt">可跳过</span>` : ""}
+                ${dotMark}
+              </div>
+              ${showDesc ? `<div class="wf-desc">${esc(row.desc)}</div>` : ""}
+              ${actionsFor(a, row, idx)}
+            </div>
+            <button class="wf-art" title="看这一步的产物与对话">▤</button>
+          </div>`;
+      }
+
+      function stepsList(a) {
+        let html = "";
+        a.rows.forEach((row, idx) => {
+          // C：当前步前面塞一个窄块，列出还缺的技能
+          if (variant === "C" && idx === a.current && a.requiredMissingNames.length) html += inlineMiss(a.requiredMissingNames);
+          html += stepRow(a, row, idx);
+        });
+        return `<div class="wf-steps">${html}</div>`;
+      }
+
+      function branches() {
+        return `
+          <div class="wf-sec-label" style="margin-top:2px">另一条路</div>
+          <div class="wf-branches">
+            <button class="wf-branch">Matt Pocock · 快速通道</button>
+            <button class="wf-branch">Matt Pocock · 修 bug</button>
+            <button class="wf-branch">Matt Pocock · 架构</button>
+          </div>`;
+      }
+
+      // ---------------------------------------------------------------- A
+      function missBarA(a) {
+        if (!a.requiredMissingNames.length && !a.requiredDiskNames.length) return "";
+        if (!a.requiredMissingNames.length) {
+          return `
+            <div class="reloadbar">
+              <span class="ic">✓</span>
+              <span class="t">${a.requiredDiskNames.length} 个技能已装好，重新加载会话后可用</span>
+              <button class="wf-btn">重新加载</button>
+            </div>`;
+        }
+        const names = a.requiredMissingNames;
+        return `
+          <div class="missbar">
+            <div class="missbar-row">
+              <span class="missbar-ic">!</span>
+              <div class="missbar-txt">
+                <div class="missbar-title">这条路线还要 ${names.length} 个技能没装</div>
+                <div class="missbar-names">${esc(namesText(names))}</div>
+              </div>
+              <div class="missbar-acts">
+                <button class="wf-btn primary" data-install="${esc(names.join(","))}">安装这 ${names.length} 个</button>
+                <button class="wf-btn ghost" data-fold="miss">展开 ⌄</button>
+              </div>
+            </div>
+            <div class="miss-list" data-list="miss" hidden>
+              <div class="miss-grp">
+                <div class="miss-grp-title">必做 · 没装</div>
+                ${a.rows
+                  .filter((r) => !r.done && !r.optional)
+                  .map((r) =>
+                    r.skills
+                      .map(
+                        (s) => `
+                    <div class="miss-item">
+                      <span class="n">${esc(s.n)}</span>
+                      <span class="w">${esc(r.label)}</span>
+                      ${s.st === "none" ? `<button class="wf-btn" data-install="${esc(s.n)}">装</button>` : `<span class="need">${s.st === "disk" ? "待重载" : "已装"}</span>`}
+                    </div>`,
+                      )
+                      .join(""),
+                  )
+                  .join("")}
+              </div>
+              ${
+                a.missingOptional.length
+                  ? `<div class="miss-grp">
+                      <div class="miss-grp-title">可选 · 没装</div>
+                      ${a.missingOptional
+                        .flatMap((r) => r.skills)
+                        .map(
+                          (s) => `<div class="miss-item"><span class="n">${esc(s.n)}</span><span class="w">${esc(a.missingOptional[0].label)}</span><button class="wf-btn" data-install="${esc(s.n)}">装</button></div>`,
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+              <div class="miss-grp">
+                <div class="miss-grp-title">已装</div>
+                ${[...a.live]
+                  .map((n) => `<div class="miss-item installed"><span class="n">${esc(n)}</span><span class="w"></span><span class="ok">已装</span></div>`)
+                  .join("")}
+              </div>
+            </div>
+          </div>`;
+      }
+
+      // ---------------------------------------------------------------- B
+      function prepB(a) {
+        if (!a.requiredMissingNames.length && !a.requiredDiskNames.length) return "";
+        if (!a.requiredMissingNames.length) {
+          return `
+            <div class="reloadbar">
+              <span class="ic">✓</span>
+              <span class="t">${a.requiredDiskNames.length} 个技能已装好，重新加载会话后可用</span>
+              <button class="wf-btn">重新加载</button>
+            </div>`;
+        }
+        const rows = a.rows.filter((r) => !r.done && r.worst !== "live");
+        const names = a.requiredMissingNames;
+        return `
+          <section class="prep">
+            <div class="prep-head">
+              <span class="prep-title">开始前 · 装 ${names.length} 个技能</span>
+              <span class="prep-sub">${a.live.size} / ${ALL.length} 已装</span>
+            </div>
+            <div class="prep-rows">
+              ${rows
+                .map((r) =>
+                  r.skills
+                    .map(
+                      (s) => `
+                <div class="prep-row">
+                  <span class="prep-name">${esc(s.n)}</span>
+                  <span class="prep-where">${esc(r.label)}${r.optional ? ` <span class="prep-opt">可选</span>` : ""}</span>
+                  ${s.st === "none" ? `<button class="wf-btn" data-install="${esc(s.n)}">装</button>` : `<span class="ok" style="font-size:10px;color:var(--ok)">待重载</span>`}
+                </div>`,
+                    )
+                    .join(""),
+                )
+                .join("")}
+            </div>
+            <div class="prep-foot">
+              <button class="wf-btn primary" data-install="${esc(names.join(","))}">装这 ${names.length} 个</button>
+              <span class="prep-hint">会插到输入框，自己按回车</span>
+            </div>
+          </section>`;
+      }
+
+      // ---------------------------------------------------------------- C
+      function gapChip(a) {
+        if (a.requiredMissingNames.length) {
+          return `<button class="gap-chip" data-fold="inline" title="展开看看缺什么">缺 ${a.requiredMissingNames.length}</button>`;
+        }
+        if (a.requiredDiskNames.length) {
+          return `<button class="gap-chip ok" data-reload="1" title="重新加载会话后可用">重载 ${a.requiredDiskNames.length}</button>`;
+        }
+        return "";
+      }
+
+      function inlineMiss(names) {
+        return `
+          <div class="inline-miss">
+            <div class="cap">这条路线还缺 ${names.length} 个技能</div>
+            ${names
+              .map(
+                (n) => `
+              <div class="row">
+                <span class="n">${esc(n)}</span>
+                <span class="w">${esc((STEPS.find((s) => s.skills.includes(n)) ?? {}).label ?? "")}</span>
+                <button class="wf-btn primary" data-install="${esc(n)}">装</button>
+              </div>`,
+              )
+              .join("")}
+            <button class="wf-btn" data-install="${esc(names.join(","))}">装这 ${names.length} 个</button>
+          </div>`;
+      }
+
+      // ---------------------------------------------------------------- 组装
+      let variant = "A";
+      let stateKey = "missing";
+
+      function renderPanel() {
+        const a = analyze(stateKey);
+        const parts = [headCard(a), contractRow()];
+        if (variant === "A") parts.push(missBarA(a));
+        if (variant === "B") parts.push(prepB(a));
+        parts.push(stepsHeader(), stepsList(a), branches());
+        setHtml(document.getElementById("panel"), parts.filter(Boolean).join(""));
+        bindPanel();
+        renderNotes(a);
+        renderReadout(a);
+      }
+
+      function renderNotes(a) {
+        const n = NOTES[variant];
+        setHtml(
+          document.getElementById("notes"),
+          `
+          <div class="note">
+            <h2>变体 ${variant} · ${NAMES[variant]}<span class="tag">${n.tag}</span></h2>
+            <p>结构：${
+              variant === "A"
+                ? "头卡与「让模型按这条流程走」下面一条横幅；步骤行里缺的技能 chip 降成暖色 + 「未装」；轮到的那一步主按钮变「安装技能」。"
+                : variant === "B"
+                  ? "顶部多一个「开始前」清单卡（一行一个技能 + 装）；步骤行不再重复写「未装」，只在行尾留一个小点；动作区照旧换成「安装技能」。"
+                  : "面板结构不动：进度行多一颗「缺 N」chip，点开是当前步前面的一块窄列表；每行的技能 chip 自己也是按钮。"
+            }</p>
+            <span class="plus">${n.plus}</span>
+            <span class="minus">${n.minus}</span>
+          </div>
+          <div class="note">
+            <h2>这个状态下发生了什么</h2>
+            <p>${
+              stateKey === "ok"
+                ? "全部技能都已在 pi 里：<b>面板上什么都不出现</b>，和今天一模一样 —— 这是「不打扰已装好的人」的那条线。"
+                : stateKey === "reload"
+                  ? "盘上全有、pi 还没重新加载：横幅换成绿色的「N 个技能已装好，重新加载会话后可用」+ 一颗「重新加载」；步骤行 chip 写「装好待重载」。"
+                  : stateKey === "all"
+                    ? `一个都没装：必做步里缺 ${a.requiredMissingNames.length} 个技能、可选步缺 ${a.missingOptional.flatMap((r) => r.skills).length} 个。汇总数字跟着变，布局不能因此乱。`
+                    : `典型新用户：必做缺 ${a.requiredMissingNames.length} 个（${esc(namesText(a.requiredMissingNames))}），可选缺 ${a.missingOptional.flatMap((r) => r.skills).length} 个；已装 ${a.live.size} 个。`
+            }</p>
+          </div>`,
+        );
+      }
+
+      function renderReadout(a) {
+        const bits = [`缺 ${a.requiredMissingNames.length}`, `待重载 ${a.requiredDiskNames.length}`, `已装 ${a.live.size}/${ALL.length}`];
+        document.getElementById("readout").textContent = bits.join(" · ");
+        document.getElementById("pk-variant").textContent = variant;
+        document.getElementById("pk-name").textContent = NAMES[variant];
+        document.querySelectorAll("#states button").forEach((b) => b.classList.toggle("on", b.dataset.state === stateKey));
+      }
+
+      function bindPanel() {
+        document.querySelectorAll("[data-install]").forEach((b) => {
+          b.onclick = () => showToast(sentence(String(b.dataset.install).split(",")));
+        });
+        document.querySelectorAll("[data-fold]").forEach((b) => {
+          b.onclick = () => {
+            const list = document.querySelector('[data-list="miss"]');
+            if (!list) return;
+            list.hidden = !list.hidden;
+            b.textContent = list.hidden ? "展开 ⌄" : "收起 ⌃";
+          };
+        });
+        document.querySelectorAll("[data-reload]").forEach((b) => {
+          b.onclick = () => alert("原型：这里会发 {type:'reload'}，然后这个条消失。");
+        });
+      }
+
+      function showToast(lines) {
+        document.getElementById("toast-text").textContent = Array.isArray(lines) ? lines.join("\n") : String(lines);
+        document.getElementById("toast").hidden = false;
+      }
+
+      // ---------------------------------------------------------------- URL / 键位
+      function syncUrl() {
+        const q = new URLSearchParams(location.search);
+        q.set("variant", variant);
+        q.set("state", stateKey);
+        history.replaceState(null, "", `${location.pathname}?${q}`);
+      }
+      function cycle(step) {
+        const at = VARIANTS.indexOf(variant);
+        variant = VARIANTS[(at + step + VARIANTS.length) % VARIANTS.length];
+        renderPanel();
+        syncUrl();
+      }
+      document.getElementById("prev").onclick = () => cycle(-1);
+      document.getElementById("next").onclick = () => cycle(1);
+      document.querySelectorAll("#states button").forEach((b) => {
+        b.onclick = () => {
+          stateKey = b.dataset.state;
+          document.getElementById("toast").hidden = true;
+          renderPanel();
+          syncUrl();
+        };
+      });
+      document.addEventListener("keydown", (e) => {
+        const tag = (document.activeElement?.tagName ?? "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || document.activeElement?.isContentEditable) return;
+        if (e.key === "ArrowLeft") cycle(-1);
+        if (e.key === "ArrowRight") cycle(1);
+      });
+
+      // 首次加载读 ?variant= 与 ?state=
+      (() => {
+        const q = new URLSearchParams(location.search);
+        const v = (q.get("variant") ?? "").toUpperCase();
+        if (VARIANTS.includes(v)) variant = v;
+        const s = q.get("state") ?? "";
+        if (STATES[s]) stateKey = s;
+        renderPanel();
+      })();
+    </script>
+  </body>
+</html>
