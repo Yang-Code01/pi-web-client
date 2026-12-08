@@ -2,14 +2,15 @@
  * 内网通 → 主界面的跨页动作（#966）：挑会话、接手一次「把这个 PR 交给评审」、URL 深链的形状校验。
  *
  * 这一层不碰 DOM 也不算 HTTP：`pickReviewSession()` 是纯函数，`takeReviewRequest()` 只调宿主给的
- * 那几个回调 —— 放这里测比靠探针便宜得多（真要在探针里验「切会话 + 开评审页签」，得先起一条会话）。
+ * 那几个回调，深链那对 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 只吃一个字符串 ——
+ * 放这里测比靠探针便宜得多（真要在探针里验「切会话 + 开评审页签」，得先起一条会话）。
  *
  * Run: node --experimental-strip-types web/tests/peer-handoff-unit.mjs
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pickReviewSession, takeReviewRequest } from "../src/peer-handoff.ts";
-import { cleanReviewRequest } from "../src/peer/review-handoff.ts";
+import { cleanReviewRequest, reviewDeepLinkHref, takeReviewDeepLink } from "../src/peer/review-handoff.ts";
 
 const session = (id, cwd, extra = {}) => ({
   id,
@@ -99,4 +100,38 @@ test("takeReviewRequest：形状不对的请求整条丢掉（连提示都不弹
   takeReviewRequest(host, { repo: "acme/widgets", number: 0 });
   takeReviewRequest(host, { repo: "", number: 661 });
   assert.deepEqual(host.calls, []);
+});
+
+test("reviewDeepLinkHref：形状是 `?review=…&number=…[&head=…]`", () => {
+  const url = new URL(
+    reviewDeepLinkHref("http://127.0.0.1:7864", { repo: "acme/widgets", number: 661, head: "feat/x" }),
+  );
+  assert.equal(url.origin, "http://127.0.0.1:7864");
+  assert.equal(url.pathname, "/");
+  assert.equal(url.searchParams.get("review"), "acme/widgets");
+  assert.equal(url.searchParams.get("number"), "661");
+  assert.equal(url.searchParams.get("head"), "feat/x");
+  // 没有分支时不带这个键：空值的 head 看着像「有分支，只是叫空字符串」。
+  assert.equal(
+    new URL(
+      reviewDeepLinkHref("http://127.0.0.1:7864", { repo: "acme/widgets", number: 7, head: "" }),
+    ).searchParams.has("head"),
+    false,
+  );
+});
+
+test("takeReviewDeepLink：读得到、抹得干净，别的 query 与 hash 不动", () => {
+  const got = takeReviewDeepLink("http://h/?settings=tools&review=acme%2Fwidgets&number=661&head=feat%2Fx#/s/abc");
+  assert.deepEqual(got?.req, { repo: "acme/widgets", number: 661, head: "feat/x" });
+  assert.equal(got?.rest, "/?settings=tools#/s/abc");
+  // 没带深链 / 地址本身就是坏的：当没有，不抛。
+  assert.equal(takeReviewDeepLink("http://h/?settings=tools"), null);
+  assert.equal(takeReviewDeepLink("not a url"), null);
+});
+
+test("深链往返：键名或形状漂了两边不再对得上，这条就会红", () => {
+  const req = { repo: "acme/widgets", number: 661, head: "feat/x" };
+  const back = takeReviewDeepLink(reviewDeepLinkHref("http://h", req));
+  assert.deepEqual(back?.req, req);
+  assert.equal(back?.rest, "/");
 });

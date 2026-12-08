@@ -136,6 +136,9 @@ const entries = [
   ),
   // 同一个链接夹在正文里：文字留着，卡追加在后面。
   mixed("e7", from, `<p>看下这个 <a href="${PR}">#661</a> 的两条改动</p>`, 6_000),
+  // 链接文字是**自己写的话**（`[fix the crash](url)` 那种）：整段只有一个 GitHub 链接，但绝不能
+  // 把这句话换成卡 —— 那是作者的解释，删掉就等于改了他的消息。
+  mixed("e8", from, `<p><a href="${PR}">fix the crash</a></p>`, 7_000),
 ];
 fs.writeFileSync(
   path.join(PEER_STATE, "history", `${FRIEND}.jsonl`),
@@ -406,6 +409,16 @@ try {
     linkStyle.color !== bodyColor,
     `${linkStyle.color} vs 正文 ${bodyColor}`,
   );
+
+  // 自己写的链接文字要留着：换成卡等于把作者的话删掉。
+  const own = page.locator('.msg[data-id="e8"]').locator(".mixed-text").first();
+  check("链接文字是自己写的话：文字原样留着", (await own.locator("a").textContent()) === "fix the crash", "");
+  check(
+    "链接文字是自己写的话：不套 card-only（没把整段换掉）",
+    (await page.locator('.msg[data-id="e8"] .card-only').count()) === 0,
+    "",
+  );
+  check("链接文字是自己写的话：卡照旧追加在后面", (await own.locator(".ghlink").count()) === 1, "");
 
   // ------------------------------------------------ 8) 右缘那颗「代码评审」（#966）
   // 评审钮是卡片主区的**兄弟**（`button` 不能套 `button`），所以从 `.ghcard` 那一层找。

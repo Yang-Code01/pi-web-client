@@ -53,15 +53,18 @@ export function attachPeerTextCards(segment: HTMLElement, text: string, hosts: G
 }
 
 /**
- * 这一段除了那一个 GitHub 链接之外什么都没有？（空格、换行、`<br>` 不算东西）
+ * 这一段除了那一个 GitHub 链接之外什么都没有，**而且**链接文字不是人写的话（空格、换行、`<br>` 不算东西）？
  *
  * 只认 github.com 的链接：一段只有一个外链（比如别人的博客）时不该把它整段换成 GitHub 卡。
+ * 还得看链接文字：`[fix the crash](https://github.com/o/r/pull/1)` 也是「一段只有一个 GitHub 链接」，
+ * 但那是**作者自己写的说明**，换成卡就等于把他的话删了（见 `linkTextIsMetadata()`）。
  */
 function wholeLinkSegment(segment: HTMLElement): boolean {
   const anchors = [...segment.querySelectorAll("a")];
   if (anchors.length !== 1) return false;
   const href = anchors[0].getAttribute("href") ?? "";
   if (ghLinksIn(href).length === 0) return false;
+  if (!linkTextIsMetadata(anchors[0].textContent ?? "", href)) return false;
   // 图片 / 代码块先看**原文**：`<a><img></a>`（Markdown 的 `[![badge](src)](url)`）这种形状，
   // 去掉 `a` 会连图一起删掉，克隆里就什么都不剩了 —— 那会把用户那张图换成一张卡。
   if (segment.querySelector("img, pre")) return false;
@@ -69,4 +72,28 @@ function wholeLinkSegment(segment: HTMLElement): boolean {
   for (const a of [...clone.querySelectorAll("a")]) a.remove();
   // `textContent` 里 `<br>` / 空白都不算内容；别的元素要是还留着文字，这一整段就不是「只有一个链接」。
   return clone.textContent?.replace(/[\s\u00a0\u200b]+/g, "") === "";
+}
+
+/**
+ * 链接文字是「网页标题 / 地址」而不是人写的一句话？
+ *
+ * 只有这两种形状可以把整段换成卡：
+ *
+ * - **地址**：复制链接地址过来的（文字就是那个 URL，允许省协议、带 `/changes` 尾巴、末尾斜杠）；
+ * - **页标题**：从浏览器拖 / 复制标题过来的，GitHub 的页标题形如
+ *   `… by 某某 · Pull Request #18168 · owner/repo`（issue / commit 页同理），带 `· Pull Request #` 这个记号。
+ *
+ * 别的文字一律当作者的话留着（`[fix the crash](url)`、`看下这个 [PR](url)`）—— 换成卡会把那句话删掉。
+ */
+function linkTextIsMetadata(raw: string, href: string): boolean {
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (/^https?:\/\//i.test(text)) return true;
+  const bare = (u: string): string =>
+    u
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/+$/, "")
+      .toLowerCase();
+  if (bare(text) === bare(href)) return true;
+  return /·\s*(Pull Request|Issue|Commit)\b/i.test(text);
 }
