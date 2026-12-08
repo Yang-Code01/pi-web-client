@@ -3,6 +3,7 @@ import { billiardsCueSpotAllowed } from "../../../peer/src/game/billiards/table.
 import { BilliardsCanvas, type BilliardsView } from "./billiards-canvas.ts";
 import { buildBilliardsInviteCard } from "./billiards-invite-card.ts";
 import { BilliardsLive } from "./billiards-live.ts";
+import { BilliardsSound } from "./billiards-sound.ts";
 import { BILLIARDS_REASON_TEXT } from "./billiards-reasons.ts";
 import { BilliardsScores } from "./billiards-scores.ts";
 import {
@@ -125,12 +126,14 @@ export class BilliardsPanel {
   private readonly nextBtn = h("button", "btn pri", tr("再来一局"));
   private readonly viewBtn = h("button", "btn bl-view", tr("俯视"));
   private readonly inviteBtn = h("button", "btn", tr("邀请好友"));
+  private readonly soundBtn = h("button", "btn bl-sound");
   private readonly resetBtn = h("button", "btn", tr("重摆"));
   private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
   private readonly openBtn = h("button", "btn pri", tr("开一张桌"));
   private readonly aiBtn = h("button", "btn", tr("和电脑打一局"));
   /** 大厅里的本机战绩（#946）：单独一个模块画，面板停在 800 行棘轮线以内（D498）。 */
   private readonly scores = new BilliardsScores();
+  private readonly sound = new BilliardsSound();
   private readonly elevation = h("input", "bl-range");
   private owner: BilliardsPanelHost;
   private state: BilliardsState | null = null;
@@ -162,6 +165,10 @@ export class BilliardsPanel {
   }
 
   setActive(on: boolean): void {
+    if (on) {
+      this.sound.reload();
+      this.paintSound();
+    }
     if (this.active === on) {
       // 页面重画也会再调一次；人在大厅时就顺手问一次战绩（客人那一场是别人投过来的，
       // 离开那一刻刷到的还是旧账）。两秒内不重复拉，交给 BilliardsScores 自己节流。
@@ -202,11 +209,14 @@ export class BilliardsPanel {
     this.viewBtn.addEventListener("click", () => this.toggleView());
     this.inviteBtn.type = "button";
     this.inviteBtn.addEventListener("click", () => this.toggleInvite());
+    this.soundBtn.type = "button";
+    this.soundBtn.addEventListener("click", () => this.toggleSound());
+    this.paintSound();
     this.resetBtn.type = "button";
     this.resetBtn.addEventListener("click", () => void this.reset());
     this.leaveBtn.type = "button";
     this.leaveBtn.addEventListener("click", () => void this.leave());
-    tools.append(this.seatsEl, this.clockEl, this.inviteBtn, this.viewBtn, this.resetBtn, this.leaveBtn);
+    tools.append(this.seatsEl, this.clockEl, this.soundBtn, this.inviteBtn, this.viewBtn, this.resetBtn, this.leaveBtn);
     top.append(title, tools);
 
     for (const seat of SEATS) {
@@ -261,9 +271,22 @@ export class BilliardsPanel {
 
   private scheduleResize(): void {
     requestAnimationFrame(() => {
+      this.paintSpin();
       if (this.stage.clientWidth < 8 || this.stage.clientHeight < 8) return;
       this.canvas.resize(this.stage.clientWidth, this.stage.clientHeight, window.devicePixelRatio || 1);
     });
+  }
+
+  private toggleSound(): void {
+    this.sound.reload();
+    this.sound.toggle();
+    this.paintSound();
+  }
+
+  private paintSound(): void {
+    this.soundBtn.textContent = this.sound.enabled ? "🔊" : "🔇";
+    this.soundBtn.classList.toggle("off", !this.sound.enabled);
+    this.soundBtn.title = tr("音效");
   }
 
   private toggleView(): void {
@@ -299,6 +322,7 @@ export class BilliardsPanel {
       const gone = reply.status === 410 ? (errorOf(reply.data) ?? tr("桌主已离开")) : null;
       this.state = null;
       this.snap = null;
+      this.sound.forget();
       this.stopPolling();
       this.render();
       if (gone) this.owner.toast(gone);
@@ -473,6 +497,7 @@ export class BilliardsPanel {
     this.stopPolling();
     this.state = null;
     this.snap = null;
+    this.sound.forget();
     this.render();
     const error = errorOf(reply.data);
     if (reply.status !== 200 && error) this.owner.toast(error);
@@ -584,6 +609,7 @@ export class BilliardsPanel {
       const gone = errorOf(reply.data);
       this.state = null;
       this.snap = null;
+      this.sound.forget();
       this.stopPolling();
       this.render();
       if (gone) this.owner.toast(gone);
@@ -594,6 +620,10 @@ export class BilliardsPanel {
   }
 
   private applyState(state: BilliardsState): void {
+    // 动作的 200 回包与在路上的轮询会一前一后到：迟到的旧快照不能覆盖新快照，
+    // 否则下一杆带着旧 rev 出去，被服务端 409 拒掉。
+    const current = this.state;
+    if (current?.tableId === state.tableId && state.rev < current.rev) return;
     this.state = state;
     this.snap = state.snapshot;
     const snap = state.snapshot;
@@ -604,6 +634,7 @@ export class BilliardsPanel {
     this.live.watch(state.tableId, this.active && snap.phase === "rolling");
     if (this.active) this.startPolling();
     this.clearGhost();
+    this.sound.observe(state);
     this.render();
   }
 
@@ -767,12 +798,11 @@ export class BilliardsPanel {
   private paintSpin(): void {
     const ctx = this.spin.getContext("2d");
     if (!ctx) return;
-    const size = 72;
+    // 矮面板里圆盘由 CSS 缩小（40px），这里按实际盒子重画，别让 72px 的像素图被浏览器拉伸。
+    const size = Math.max(32, Math.round(this.spin.clientWidth) || 72);
     const dpr = window.devicePixelRatio || 1;
-    this.spin.width = size * dpr;
-    this.spin.height = size * dpr;
-    this.spin.style.width = `${size}px`;
-    this.spin.style.height = `${size}px`;
+    this.spin.width = Math.round(size * dpr);
+    this.spin.height = Math.round(size * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
     ctx.beginPath();

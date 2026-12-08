@@ -2,11 +2,18 @@
    台面本身在 canvas 里画（`billiards-canvas.ts`），这里只管外壳、标签与控件条；
    尺寸用 flex / %，`#app` 上有 zoom，裸 vh/vw 会被缩放两次。 */
 
+/* `hidden` 属性在 UA 样式表里只是 `display:none`，被下面两条作者样式的 `display:flex` 盖掉；
+   不补这两条，大厅和球桌会同时占位，球桌被顶到大厅下面（480×300 里底栏直接出屏）。 */
+.bl-panel > [hidden] {
+  display: none;
+}
+
 .bl-panel {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
-  container-type: inline-size;
+  container-type: size;
 }
 
 /* ---------------------------------------------------------------- 大厅 */
@@ -77,6 +84,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 .bl-tools .btn {
   padding: 4px 10px;
@@ -178,7 +186,7 @@
 .bl-stage {
   position: relative;
   flex: 1;
-  min-height: 140px;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -249,6 +257,7 @@
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 10px;
@@ -261,6 +270,8 @@
 }
 .bl-spin-canvas {
   display: block;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   cursor: pointer;
   touch-action: none;
@@ -382,6 +393,71 @@
 .bl-scores-at {
   display: none;
 }
+/* 矮面板（480×300 且字号 150% 时内容区只剩 ~170px）：收掉重复的座位行与拖杆提示，
+   保住球桌与底栏；座位仍在顶栏的 `.bl-seats` 里，信息不缺。 */
+@container (max-height: 320px) {
+  .bl-board {
+    gap: 4px;
+    padding: 6px;
+  }
+  .bl-seats-row,
+  .bl-power {
+    display: none;
+  }
+  /* 标题与工具栏挤在同一行：竖排会让 480×300 的台面只剩几像素高。 */
+  .bl-top {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .bl-title {
+    flex: 0 1 auto;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .bl-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bl-tools {
+    /* 列向 flex 里 overflow 不是 visible 的项不会 stretch：这里靠 flex-basis 0 挤进剩余宽度。 */
+    flex: 1 1 0;
+    width: auto;
+    box-sizing: border-box;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    /* 矮面板里滚动条自己就占 17px，宁可让按钮小一号。 */
+    scrollbar-width: none;
+  }
+  .bl-tools::-webkit-scrollbar,
+  .bl-controls::-webkit-scrollbar {
+    display: none;
+  }
+  .bl-tools .btn {
+    padding: 3px 8px;
+  }
+  .bl-spin-canvas {
+    width: 40px;
+    height: 40px;
+  }
+  .bl-controls {
+    width: 100%;
+    box-sizing: border-box;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding: 2px 6px;
+    scrollbar-width: none;
+  }
+}
+
+/* 字号 150% 压在 240–300px 高的面板上时，标题与结果行也得让位给台面。 */
+@container (max-height: 170px) {
+  .bl-title {
+    display: none;
+  }
+}
+
 @container (min-width: 480px) {
   .bl-scores-row {
     grid-template-columns: 20px minmax(0, 1fr) auto auto auto;

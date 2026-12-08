@@ -107,6 +107,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, service.open({ ai: body.ai === true }));
       }
       if (op === "state" && req.method === "GET") return json(res, 200, await service.state());
+      if (op === "scores" && req.method === "GET") return json(res, 200, service.scoresView());
       if (op === "invite" && req.method === "POST") return json(res, 200, { ok: true, sent: 0, failed: [] });
       if (op === "leave" && req.method === "POST") return json(res, 200, await service.leave());
       if (op === "close" && req.method === "POST") return json(res, 200, service.close());

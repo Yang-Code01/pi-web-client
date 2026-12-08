@@ -10976,3 +10976,12 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改**：①离开 / 关桌那一场比分停在离开时的局数（可能 0:0），页面与成绩条对 `left / abandon` 不报比分、只写原因 —— 不编一个 2:0；②「坐过的桌」是内存里最多 4 条的小列表，peer 重启后收到旧桌的成绩会拒收（正常路径「刚离开就收到」不受影响）；③人机桌只记人类那一侧，电脑没有账本；练习台完全不记（SPEC §3.1）；④战绩块两秒节流、失败保留旧内容（D316）：客人离开那一台在离开那一刻刷到的还是旧账，靠下次进大厅 / 切标签再拉一次。
 
 **验证**：`peer/test/billiards-scores.test.ts` 10 项（记账与去重、落盘后重读、20 条上限、写盘失败内存回滚、离开判胜并投卡、只写一次、关桌判负、练习台不计、人机桌计入、来路不明拒收、桌级幂等）；`peer/test/billiards-card.test.ts` 6 项（斗地主形状与文案不变、未知 kind 整帧丢掉、中八解析与脏字段、成绩条正文按座位换主客、邀请卡）；`peer/test/billiards-remote.test.ts` 两台 peer 那条加了「房主记 1 胜 → 成绩条投给客人 → 客人落 1 负 → 重投不再加 → 冒名拒收」；`probes/billiards-match.mjs` 加了成绩条正文 / 聊天结果卡 / 两边大厅的胜率块；`probes/billiards-practice.mjs` 加了「练习台打完一局不记战绩」与换一本假成绩册后的大厅战绩块（胜率、「最近 10 场」、离开的场不报比分）。`npm --prefix peer test`（196 项）、`npm --prefix web run typecheck`、`npm run lint`、`npm run size-budget` 通过，两个探针全绿。
+## D550 中八收尾：音效只跟快照事件、矮面板按容器收档、验收探针一条入口（#947）
+
+**决定**：
+
+- 音效不逐帧、也不猜碰撞：`BilliardsSound` 订阅 `state`，新 `shot` 且 `phase === "rolling"` 响出杆；首次看到 `snapshot.result` 按 `potted.length` 响落袋（最多 4 声）或犯规；`state.result` 首次出现响胜/负。全部走 `game-sfx` 的 `peer.gameSfx` 开关（默认关，D514），面板顶栏按钮只切这个开关，不另存一份。不做碰球/碰库的逐次声——`gameFrame` 只带位置、没有碰撞事件，靠位移猜出来的声音是假细节。
+- 矮面板：`.bl-panel` 里的 `hidden` 必须压过作者写的 `display:flex`（`.bl-panel > [hidden] { display:none }`），否则大厅与球桌同时显示、球桌被挤出窗口。高度 ≤320px 进紧凑档（收 padding/gap、工具栏与控件单行、隐藏座位行与力度提示、旋转盘 72→40px），≤170px 再收掉标题；旋转盘按 `clientWidth` 重画，不拉伸 72px 像素图。
+- 验收：`probes/billiards.mjs` 是唯一入口——先跑 practice / match / ai（任一非零退出即失败），再跑三主题 × 100% / 150% × 480×300 与 mac-midnight × 150% × 320×240；截图落 `.scratch/billiards/acceptance/<engine>/`（已忽略）；`PI_BILLIARDS_ENGINE=firefox` 跑第二引擎，`PI_BILLIARDS_SKIP_CHILDREN=1` 只跑精简场景。
+
+**为什么**：音效只能认快照事件，才能和规则/状态同一口径；逐次碰撞声在现有帧里无法真实还原。窄版问题的根因是隐藏元素/`display:flex` 压过 `hidden`，不是尺寸不够；按面板内容宽高收档比另做一套移动端布局稳。验收要一条命令能复现，否则「全绿」只能靠人记。
