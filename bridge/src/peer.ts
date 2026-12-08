@@ -428,6 +428,25 @@ export class PeerHost {
     return this.request("POST", "/call/accept-local", { callId });
   }
 
+  startGroupCall(group: string, title: string, members: string[]): Promise<unknown> {
+    return this.request("POST", "/call/start-group", { group, title, members });
+  }
+
+  groupMuteAll(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/group/mute-all", { callId });
+  }
+
+  groupEnd(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/group/end", { callId });
+  }
+
+  async groupEvents(query: string): Promise<unknown> {
+    const res = await fetch(`http://127.0.0.1:${this.opts.port}/call/group/events?${query}`, {
+      signal: AbortSignal.timeout(30_000),
+    });
+    return res.json();
+  }
+
   declineCall(callId: string, reason: string): Promise<unknown> {
     return this.request("POST", "/call/decline-local", { callId, reason });
   }

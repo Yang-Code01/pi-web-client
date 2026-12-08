@@ -4591,3 +4591,95 @@ label.group-row {
 .call-card-text {
   color: var(--text);
 }
+.call-card.live {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+}
+.call-card-live {
+  color: var(--accent);
+  font-size: 11px;
+}
+.call-card-enter {
+  margin-left: auto;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.group-call {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 48px);
+  overflow: auto;
+}
+.gc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.gc-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gc-count {
+  flex: 0 0 auto;
+  color: var(--dim);
+  font-size: 11px;
+}
+.gc-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.gc-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 0.5px solid transparent;
+  border-radius: 10px;
+}
+.gc-person.speaking {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.gc-av {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel-2));
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+.gc-person.speaking .gc-av {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.gc-name {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gc-person.me .gc-name {
+  color: var(--text);
+}
+.gc-self {
+  color: var(--accent);
+  font-size: 10px;
+}
+.group-call .call-clock {
+  margin-top: 4px;
+}
+.group-call .call-acts .call-muteall {
+  background: color-mix(in srgb, var(--panel-2) 80%, transparent);
+}

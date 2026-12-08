@@ -1,45 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
 import os from "node:os";
-import { MAX_BODY, readRaw } from "./httpkit.ts";
+import { lanAddress, readJson, signalData, text } from "./call-util.ts";
 import type { Discovery } from "./discovery.ts";
 import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
-
-/** 1:1 通话里的一条信令。长轮询按 `seq` 取，页面刷新后从 0 重来也不会漏。 */
-interface CallEvent {
-  seq: number;
-  type: string;
-  from: string;
-  data?: unknown;
-  at: number;
-}
-
-interface CallSession {
-  callId: string;
-  mode: "direct";
-  role: "host" | "guest";
-  title: string;
-  /** 对端昵称（刷新后重建页面要用）。 */
-  peerName: string;
-  peerNodeId: string;
-  peerAddr?: string;
-  peerPort?: number;
-  hostNodeId: string;
-  hostAddr: string;
-  hostPort: number;
-  /** nodeId → token；一个成员一张，换 nodeId 直接 403。 */
-  tokens: Map<string, string>;
-  events: CallEvent[];
-  seq: number;
-  waiters: Set<() => void>;
-  state: CallPayload["state"];
-  muted?: boolean;
-  createdAt: number;
-  startedAt?: number;
-  endedAt?: number;
-  reason?: CallPayload["reason"];
-  timer?: NodeJS.Timeout;
-}
+import { GroupCallService } from "./group-call.ts";
+import { proxyGroupEvents } from "./group-events-proxy.ts";
+import type { CallSession } from "./call-types.ts";
 
 const RING_MS = 30_000;
 
@@ -52,32 +19,6 @@ type Route = (
   loopback: boolean,
 ) => Promise<boolean> | boolean;
 
-async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  const raw = (await readRaw(req, MAX_BODY)).toString("utf8") || "{}";
-  return JSON.parse(raw) as Record<string, unknown>;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function signalData(body: Record<string, unknown>): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  if (typeof body.sdp === "string") data.sdp = body.sdp;
-  if (body.candidate) data.candidate = body.candidate;
-  if (typeof body.muted === "boolean") data.muted = body.muted;
-  return data;
-}
-
-function lanAddress(): string {
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const item of list ?? []) {
-      if (item.family === "IPv4" && !item.internal) return item.address;
-    }
-  }
-  return "127.0.0.1";
-}
-
 /**
  * 1:1 通话的最小信令面（#972）。
  *
@@ -86,6 +27,7 @@ function lanAddress(): string {
  */
 export class CallService {
   private sessions = new Map<string, CallSession>();
+  private readonly group: GroupCallService;
   /** 同一对节点短时间重复呼叫的限流（#973）：只记发起时刻。 */
   private lastStart = new Map<string, number>();
 
@@ -100,7 +42,16 @@ export class CallService {
       bridgePort: number;
       log: (msg: string) => void;
     },
-  ) {}
+  ) {
+    this.group = new GroupCallService({
+      nodeId: opts.nodeId,
+      nickname: opts.nickname,
+      port: opts.port,
+      discovery: opts.discovery,
+      history: opts.history,
+      log: opts.log,
+    });
+  }
 
   private identity(): PeerIdentity {
     return { nodeId: this.opts.nodeId, nickname: this.opts.nickname, hostname: os.hostname(), port: this.opts.port };
@@ -175,7 +126,7 @@ export class CallService {
     }
   }
 
-  private async send(addr: string, port: number, path: string, body: unknown): Promise<void> {
+  private async send<T = unknown>(addr: string, port: number, path: string, body: unknown): Promise<T> {
     const res = await fetch(`http://${addr}:${port}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -186,6 +137,7 @@ export class CallService {
       const text = await res.text().catch(() => "");
       throw new Error(text.slice(0, 160) || `HTTP ${res.status}`);
     }
+    return (await res.json().catch(() => ({}))) as T;
   }
 
   private async pushRing(session: CallSession, fromAddr: string): Promise<void> {
@@ -272,6 +224,33 @@ export class CallService {
     };
   }
 
+  async startGroup(group: string, title: string, members: string[]): Promise<Record<string, unknown>> {
+    const data = await this.group.startGroup(group, title, members);
+    const callId = text(data.callId);
+    const token = text(data.token);
+    const session: CallSession = {
+      callId,
+      mode: "group",
+      group: { id: group, title: title || "群通话" },
+      role: "host",
+      title: title || "群通话",
+      peerName: title || "群通话",
+      peerNodeId: this.opts.nodeId,
+      hostNodeId: this.opts.nodeId,
+      hostAddr: lanAddress(),
+      hostPort: this.opts.port,
+      tokens: new Map([[this.opts.nodeId, token]]),
+      events: [],
+      seq: 0,
+      waiters: new Set(),
+      state: "active",
+      createdAt: Date.now(),
+      startedAt: Date.now(),
+    };
+    this.sessions.set(callId, session);
+    return { ...data, peer: { nodeId: this.opts.nodeId, nickname: title || "群通话" } };
+  }
+
   acceptLocal(callId: string): Record<string, unknown> {
     const session = this.sessions.get(callId);
     if (!session) throw new Error("没有这个来电");
@@ -280,6 +259,14 @@ export class CallService {
     session.state = "active";
     session.startedAt = Date.now();
     this.emit(session, "accepted", this.opts.nodeId);
+    if (session.mode === "group") {
+      void this.send(session.hostAddr, session.hostPort, "/call/group/joined", {
+        callId,
+        token: session.tokens.get(this.opts.nodeId),
+        nodeId: this.opts.nodeId,
+      }).catch((err) => this.opts.log(`进会回执失败：${(err as Error).message}`));
+      return this.groupCreds(session);
+    }
     void this.send(session.hostAddr, session.hostPort, "/call/accept", {
       callId,
       token: session.tokens.get(this.opts.nodeId),
@@ -299,12 +286,34 @@ export class CallService {
     if (!session) return;
     if (session.role !== "guest" || session.state !== "ringing") return;
     this.finish(session, reason === "dnd" ? "dnd" : reason === "busy" ? "busy" : "declined", reason);
+    if (session.mode === "group") {
+      void this.send(session.hostAddr, session.hostPort, "/call/group/leave", {
+        callId,
+        token: session.tokens.get(this.opts.nodeId),
+        nodeId: this.opts.nodeId,
+      }).catch(() => undefined);
+      return;
+    }
     void this.send(session.hostAddr, session.hostPort, "/call/accept", {
       callId,
       token: session.tokens.get(this.opts.nodeId),
       from: this.identity(),
       decline: reason ?? "declined",
     }).catch(() => undefined);
+  }
+
+  private groupCreds(session: CallSession): Record<string, unknown> {
+    return {
+      callId: session.callId,
+      token: session.tokens.get(this.opts.nodeId),
+      nodeId: this.opts.nodeId,
+      mode: "group",
+      signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
+      group: session.group,
+      participants: session.group?.participants,
+      title: session.title,
+      peer: { nodeId: session.hostNodeId, nickname: session.title },
+    };
   }
 
   private finish(session: CallSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
@@ -314,12 +323,56 @@ export class CallService {
     session.endedAt = Date.now();
     session.reason = reason;
     this.emit(session, "ended", this.opts.nodeId, { state, reason });
+    if (session.mode === "group") {
+      // 群通话历史由发起者的 SFU 统一落盘（成员离开时它写 active/ended）；本机只给客人留一份。
+      if (session.role === "guest") this.appendGroup(session, state, reason);
+      return;
+    }
     this.append(session.role === "guest" ? session.hostNodeId : session.peerNodeId, state, session, reason);
+  }
+
+  private appendGroup(session: CallSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
+    const call: CallPayload = {
+      callId: session.callId,
+      mode: "group",
+      state,
+      host: session.hostNodeId,
+      title: session.title,
+      startedAt: session.startedAt ?? session.createdAt,
+      ...(session.endedAt ? { endedAt: session.endedAt } : {}),
+      ...(reason ? { reason } : {}),
+    };
+    const duration = Math.max(
+      0,
+      Math.floor(((session.endedAt ?? Date.now()) - (session.startedAt ?? session.createdAt)) / 1000),
+    );
+    const entry: Entry = {
+      id: randomUUID(),
+      at: session.endedAt ?? Date.now(),
+      from: this.identity(),
+      to: { kind: "group", id: session.group?.id ?? "" },
+      kind: "call",
+      text: `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`,
+      call,
+    };
+    try {
+      this.opts.history.append(session.group?.id ?? "", entry);
+    } catch (err) {
+      this.opts.log(`群通话记录落盘失败：${(err as Error).message}`);
+    }
   }
 
   /** 由 http.ts 在 `/call/*` 上调用；返回 false 表示不是通话路由。 */
   async handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL, loopback: boolean): Promise<boolean> {
     if (!url.pathname.startsWith("/call/")) return false;
+    if (url.pathname === "/call/group/events") {
+      const session = this.sessions.get(url.searchParams.get("callId") ?? "");
+      if (session?.mode === "group" && session.role === "guest") {
+        await proxyGroupEvents(session.hostAddr, session.hostPort, res, url.searchParams.toString());
+        return true;
+      }
+    }
+    if (url.pathname.startsWith("/call/group/")) return this.group.handle(req, res, url, loopback);
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-headers", "content-type");
     res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
@@ -343,6 +396,7 @@ export class CallService {
   private routes(): Record<string, Route> {
     return {
       "/call/start": (a, b, c, d, e) => this.onStart(a, b, c, d, e),
+      "/call/start-group": (a, b, c, d, e) => this.onStartGroup(a, b, c, d, e),
       "/call/accept-local": (a, b, c, d, e) => this.onAcceptLocal(a, b, c, d, e),
       "/call/decline-local": (a, b, c, d, e) => this.onDeclineLocal(a, b, c, d, e),
       "/call/invite": (a, b, c, d) => this.onInvite(a, b, c, d),
@@ -368,6 +422,20 @@ export class CallService {
     if (!loopback) return (send(403, { error: "loopback only" }), true);
     const body = await readJson(req);
     send(200, await this.start(text(body.peer), text(body.title)));
+    return true;
+  }
+
+  private async onStartGroup(
+    req: http.IncomingMessage,
+    _res: http.ServerResponse,
+    _url: URL,
+    send: Send,
+    loopback: boolean,
+  ) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    const body = await readJson(req);
+    const members = Array.isArray(body.members) ? body.members.map(String) : [];
+    send(200, await this.startGroup(text(body.group), text(body.title), members));
     return true;
   }
 
@@ -428,12 +496,16 @@ export class CallService {
     ids: { callId: string; token: string; hostAddr: string },
   ): CallSession {
     const from = body.from as PeerIdentity | undefined;
+    const mode = body.mode === "group" ? "group" : "direct";
+    const group = this.guestGroup(body.group, mode);
+    const title = group.group?.title ?? String(from?.nickname ?? "语音通话");
     return {
       callId: ids.callId,
-      mode: "direct",
+      mode,
+      ...group,
       role: "guest",
-      title: String(from?.nickname ?? "语音通话"),
-      peerName: String(from?.nickname ?? "语音通话"),
+      title,
+      peerName: title,
       peerNodeId: String(from?.nodeId ?? ""),
       hostNodeId: String(from?.nodeId ?? ""),
       hostAddr: ids.hostAddr,
@@ -448,6 +520,26 @@ export class CallService {
       state: "ringing",
       createdAt: Date.now(),
     };
+  }
+
+  private guestGroup(raw: unknown, mode: CallSession["mode"]): Pick<CallSession, "group"> {
+    if (mode !== "group") return {};
+    const group = raw as { id?: unknown; title?: unknown; participants?: unknown } | undefined;
+    const id = text(group?.id);
+    if (!id) return {};
+    const list = Array.isArray(group?.participants)
+      ? group.participants
+      : Array.isArray((group as { members?: unknown })?.members)
+        ? (group as { members: unknown[] }).members
+        : [];
+    const participants = list.flatMap((item) => {
+      const p = (item ?? {}) as Record<string, unknown>;
+      const nodeId = text(p.nodeId);
+      return nodeId
+        ? [{ nodeId, nickname: text(p.nickname) || "成员", ...(text(p.state) ? { state: text(p.state) } : {}) }]
+        : [];
+    });
+    return { group: { id, title: text(group?.title) || "群通话", participants } };
   }
 
   private async onAccept(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
@@ -489,8 +581,56 @@ export class CallService {
     if (!session) return (send(403, { error: "bad token" }), true);
     if (session.state === "ended" || session.state === "missed" || session.state === "declined")
       return (send(409, { error: "call ended" }), true);
+    if (session.mode === "group") return this.onRtcGroup(session, body, nodeId, send);
     this.applyRtc(session, body, nodeId);
     send(200, { ok: true });
+    return true;
+  }
+
+  private async onRtcGroup(
+    session: CallSession,
+    body: Record<string, unknown>,
+    nodeId: string,
+    send: Send,
+  ): Promise<boolean> {
+    const kind = text(body.kind);
+    if (session.role === "guest") return this.onRtcGroupGuest(session, body, nodeId, send);
+    if (kind === "bye") {
+      this.group.endBy(session.callId, this.opts.nodeId);
+      this.finish(session, "ended", "hangup");
+      send(200, { ok: true });
+      return true;
+    }
+    if (kind !== "offer") return (send(400, { error: "群通话只接受 offer" }), true);
+    const answer = await this.group.offerFrom(session.callId, text(body.token), nodeId, text(body.sdp));
+    this.emit(session, "answer", nodeId, { sdp: answer.sdp, participants: answer.participants });
+    send(200, { ok: true, answer });
+    return true;
+  }
+
+  private async onRtcGroupGuest(
+    session: CallSession,
+    body: Record<string, unknown>,
+    nodeId: string,
+    send: Send,
+  ): Promise<boolean> {
+    const kind = text(body.kind);
+    const base = { callId: session.callId, token: text(body.token), nodeId };
+    if (kind === "bye") {
+      await this.send(session.hostAddr, session.hostPort, "/call/group/leave", base);
+      this.finish(session, "ended", "hangup");
+      send(200, { ok: true });
+      return true;
+    }
+    if (kind !== "offer") return (send(400, { error: "群通话只接受 offer" }), true);
+    const answer = await this.send<{ sdp: string; participants: unknown }>(
+      session.hostAddr,
+      session.hostPort,
+      "/call/group/offer",
+      { ...base, sdp: text(body.sdp) },
+    );
+    this.emit(session, "answer", nodeId, { sdp: answer.sdp, participants: answer.participants });
+    send(200, { ok: true, answer });
     return true;
   }
 
@@ -615,6 +755,8 @@ export class CallService {
       callId: session.callId,
       state: session.state,
       role: session.role,
+      mode: session.mode,
+      ...(session.group ? { group: session.group } : {}),
       token: session.tokens.get(this.opts.nodeId),
       nodeId: this.opts.nodeId,
       signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
@@ -645,6 +787,8 @@ export class CallService {
       .map((s) => ({
         callId: s.callId,
         title: s.title,
+        mode: s.mode,
+        ...(s.group ? { group: s.group.id } : {}),
         from: { nodeId: s.hostNodeId, nickname: s.title },
         at: s.createdAt,
       }));

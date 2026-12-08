@@ -10,6 +10,10 @@ export interface PeerCallRouteCtx {
   broadcast: (msg: Record<string, unknown>) => void;
   peer: {
     startCall(peer: string, title: string): Promise<unknown>;
+    startGroupCall(group: string, title: string, members: string[]): Promise<unknown>;
+    groupMuteAll(callId: string): Promise<unknown>;
+    groupEnd(callId: string): Promise<unknown>;
+    groupEvents(query: string): Promise<unknown>;
     acceptCall(callId: string): Promise<unknown>;
     declineCall(callId: string, reason: string): Promise<unknown>;
     callRtc(body: unknown): Promise<unknown>;
@@ -25,6 +29,10 @@ type Route = (ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>
 const routes: Record<string, { method: string; run: Route }> = {
   "/api/peer/call/push": { method: "POST", run: push },
   "/api/peer/call/start": { method: "POST", run: start },
+  "/api/peer/call/group-start": { method: "POST", run: groupStart },
+  "/api/peer/call/group-events": { method: "GET", run: groupEvents },
+  "/api/peer/call/group-mute-all": { method: "POST", run: groupMuteAll },
+  "/api/peer/call/group-end": { method: "POST", run: groupEnd },
   "/api/peer/call/accept": { method: "POST", run: accept },
   "/api/peer/call/decline": { method: "POST", run: decline },
   "/api/peer/call/rtc": { method: "POST", run: rtc },
@@ -56,6 +64,40 @@ async function start(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, u
   try {
     const data = await body();
     ctx.send(200, await ctx.peer.startCall(text(data.peer), text(data.title)));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function groupStart(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    const data = await body();
+    const members = Array.isArray(data.members) ? data.members.map(String) : [];
+    ctx.send(200, await ctx.peer.startGroupCall(text(data.group), text(data.title), members));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function groupEvents(ctx: PeerCallRouteCtx): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.groupEvents(ctx.url.searchParams.toString()));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function groupMuteAll(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.groupMuteAll(text((await body()).callId)));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function groupEnd(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    ctx.send(200, await ctx.peer.groupEnd(text((await body()).callId)));
   } catch (err) {
     ctx.send(400, { error: (err as Error).message });
   }

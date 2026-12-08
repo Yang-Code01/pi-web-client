@@ -1,0 +1,524 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import http from "node:http";
+import os from "node:os";
+import { MAX_BODY, readRaw } from "./httpkit.ts";
+import type { Discovery } from "./discovery.ts";
+import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
+import { MediaStreamTrack, RTCPeerConnection } from "werift";
+
+type Send = (status: number, body: unknown) => void;
+
+interface GroupMember {
+  nodeId: string;
+  nickname: string;
+  addr: string;
+  port: number;
+  token: string;
+  state: "ringing" | "joined" | "left";
+  pc?: RTCPeerConnection;
+  track?: MediaStreamTrack;
+  level: number;
+  spokeAt: number;
+  events: { seq: number; type: string; from: string; at: number; data?: unknown }[];
+  seq: number;
+  waiters: Set<() => void>;
+  slots: string[];
+}
+
+interface GroupSession {
+  callId: string;
+  groupId: string;
+  title: string;
+  hostNodeId: string;
+  hostAddr: string;
+  hostPort: number;
+  members: Map<string, GroupMember>;
+  state: CallPayload["state"];
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  timer?: NodeJS.Timeout;
+  tick?: NodeJS.Timeout;
+}
+
+const MAX_PARTICIPANTS = 50;
+const SLOTS = 6;
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function lanAddress(): string {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list ?? []) {
+      if (item.family === "IPv4" && !item.internal) return item.address;
+    }
+  }
+  return "127.0.0.1";
+}
+
+async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = (await readRaw(req, MAX_BODY)).toString("utf8") || "{}";
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
+/**
+ * 群通话的 SFU（#975）。
+ *
+ * 发起者的 peer 进程承担转发：每个参与者一条 PC（1 路收 + 6 路发），收进来的音频
+ * 按 `ssrc-audio-level` 排序，只把最响的 6 路挂到其他人的 sender 上。不进出编码。
+ */
+export class GroupCallService {
+  private sessions = new Map<string, GroupSession>();
+
+  constructor(
+    private readonly opts: {
+      nodeId: string;
+      nickname: string;
+      port: number;
+      discovery: Discovery;
+      history: History;
+      log: (msg: string) => void;
+    },
+  ) {}
+
+  private routes: Record<
+    string,
+    {
+      loopback?: boolean;
+      run: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, send: Send) => Promise<void> | void;
+    }
+  > = {
+    "/call/group/start": {
+      loopback: true,
+      run: async (req, _res, _url, send) => send(200, await this.start(await readJson(req))),
+    },
+    "/call/group/offer": {
+      run: async (req, _res, _url, send) => send(200, await this.offer(await readJson(req))),
+    },
+    "/call/group/joined": {
+      run: async (req, _res, _url, send) => send(200, this.joined(await readJson(req))),
+    },
+    "/call/group/leave": {
+      run: async (req, _res, _url, send) => send(200, this.leave(await readJson(req))),
+    },
+    "/call/group/events": { run: (_req, res, url, send) => this.events(res, url, send) },
+    "/call/group/mute-all": {
+      loopback: true,
+      run: async (req, _res, _url, send) => send(200, this.muteAll(await readJson(req))),
+    },
+    "/call/group/end": {
+      loopback: true,
+      run: async (req, _res, _url, send) => send(200, this.endLocal(await readJson(req))),
+    },
+    "/call/group/state": {
+      loopback: true,
+      run: (_req, _res, _url, send) => send(200, { call: this.state() }),
+    },
+  };
+
+  async handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL, loopback: boolean): Promise<boolean> {
+    const route = this.routes[url.pathname];
+    if (!url.pathname.startsWith("/call/group/")) return false;
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-headers", "content-type");
+    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204).end();
+      return true;
+    }
+    const send: Send = (status, payload) => {
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(payload));
+    };
+    if (!route) {
+      send(404, { error: "not found" });
+      return true;
+    }
+    if (route.loopback && !loopback) {
+      send(403, { error: "loopback only" });
+      return true;
+    }
+    try {
+      await route.run(req, res, url, send);
+    } catch (err) {
+      send(400, { error: (err as Error).message });
+    }
+    return true;
+  }
+
+  private identity(): PeerIdentity {
+    return { nodeId: this.opts.nodeId, nickname: this.opts.nickname, hostname: os.hostname(), port: this.opts.port };
+  }
+
+  private async start(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const groupId = text(body.group);
+    const title = text(body.title) || "群通话";
+    const ids = Array.isArray(body.members) ? body.members.map(String) : [];
+    if (!groupId) throw new Error("缺少群");
+    const session: GroupSession = {
+      callId: randomUUID(),
+      groupId,
+      title,
+      hostNodeId: this.opts.nodeId,
+      hostAddr: lanAddress(),
+      hostPort: this.opts.port,
+      members: new Map(),
+      state: "active",
+      createdAt: Date.now(),
+      startedAt: Date.now(),
+    };
+    const hostToken = randomBytes(32).toString("base64url");
+    session.members.set(
+      this.opts.nodeId,
+      this.newMember(this.opts.nodeId, this.opts.nickname, "127.0.0.1", this.opts.port, hostToken, "joined"),
+    );
+    const invited: string[] = [];
+    for (const nodeId of ids.slice(0, MAX_PARTICIPANTS - 1)) {
+      if (nodeId === this.opts.nodeId) continue;
+      const peer = this.opts.discovery.byId(nodeId);
+      if (!peer || (peer.capabilities && !peer.capabilities.includes("call-v1"))) continue;
+      const token = randomBytes(32).toString("base64url");
+      session.members.set(
+        nodeId,
+        this.newMember(nodeId, peer.nickname || nodeId, peer.addr, peer.port, token, "ringing"),
+      );
+      invited.push(nodeId);
+    }
+    if (session.members.size > MAX_PARTICIPANTS) throw new Error("群人数超过上限");
+    this.sessions.set(session.callId, session);
+    this.append(session, "active");
+    this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
+    await Promise.all(invited.map((nodeId) => this.invite(session, nodeId, groupId, title, hostToken)));
+    this.startTick(session);
+    return this.creds(session, this.opts.nodeId);
+  }
+
+  private newMember(
+    nodeId: string,
+    nickname: string,
+    addr: string,
+    port: number,
+    token: string,
+    state: GroupMember["state"],
+  ): GroupMember {
+    return {
+      nodeId,
+      nickname,
+      addr,
+      port,
+      token,
+      state,
+      level: 0,
+      spokeAt: 0,
+      events: [],
+      seq: 0,
+      waiters: new Set(),
+      slots: [],
+    };
+  }
+
+  private async invite(
+    session: GroupSession,
+    nodeId: string,
+    groupId: string,
+    title: string,
+    hostToken: string,
+  ): Promise<void> {
+    const member = session.members.get(nodeId);
+    if (!member) return;
+    try {
+      await this.send(member.addr, member.port, "/call/invite", {
+        callId: session.callId,
+        token: member.token,
+        hostAddr: session.hostAddr,
+        hostPort: session.hostPort,
+        hostToken,
+        mode: "group",
+        group: { id: groupId, title, members: this.roster(session) },
+        from: this.identity(),
+      });
+    } catch (err) {
+      member.state = "left";
+      this.opts.log(`群通话邀请 ${nodeId} 失败：${(err as Error).message}`);
+    }
+  }
+
+  private creds(session: GroupSession, nodeId: string): Record<string, unknown> {
+    const member = session.members.get(nodeId)!;
+    return {
+      callId: session.callId,
+      token: member.token,
+      nodeId,
+      mode: "group",
+      signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
+      group: { id: session.groupId, title: session.title },
+      title: session.title,
+      participants: this.roster(session),
+    };
+  }
+
+  private roster(session: GroupSession): { nodeId: string; nickname: string; state: string }[] {
+    return [...session.members.values()]
+      .filter((m) => m.state !== "left")
+      .map((m) => ({ nodeId: m.nodeId, nickname: m.nickname, state: m.state }));
+  }
+
+  private member(session: GroupSession | undefined, token: string, nodeId: string): GroupMember | null {
+    if (!session?.members) return null;
+    const member = session.members.get(nodeId);
+    return member?.token === token ? member : null;
+  }
+
+  private async offer(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const session = this.sessions.get(text(body.callId));
+    const member = this.member(session, text(body.token), text(body.nodeId));
+    if (!session || !member) throw new Error("bad token");
+    if (session.state === "ended") throw new Error("call ended");
+    if (member.pc) {
+      void member.pc.close();
+      member.pc = undefined;
+    }
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    member.pc = pc;
+    pc.onTrack.subscribe((track) => {
+      member.track = track;
+      track.onReceiveRtp.subscribe((_rtp, extensions) => {
+        member.spokeAt = Date.now();
+        const list = extensions as unknown as { uri?: string; value?: { level?: number } }[] | undefined;
+        const ext = list?.find((e) => e.uri === "urn:ietf:params:rtp-hdrext:ssrc-audio-level");
+        if (typeof ext?.value?.level === "number") member.level = Math.max(0, 127 - ext.value.level);
+      });
+    });
+    await pc.setRemoteDescription({ type: "offer", sdp: text(body.sdp) });
+    const transceivers = member.pc.getTransceivers();
+    for (const tx of transceivers.slice(1, SLOTS + 1)) tx.direction = "sendonly";
+    const answer = await member.pc.createAnswer();
+    await member.pc.setLocalDescription(answer);
+    if (member.state === "ringing") {
+      member.state = "joined";
+      session.startedAt ??= Date.now();
+      this.emitAll(session, "joined", this.roster(session), member.nodeId);
+    }
+    this.assign(session);
+    return { sdp: member.pc.localDescription?.sdp ?? "", participants: this.roster(session) };
+  }
+
+  private joined(body: Record<string, unknown>): Record<string, unknown> {
+    const session = this.sessions.get(text(body.callId));
+    const member = this.member(session, text(body.token), text(body.nodeId));
+    if (session && member?.state === "ringing") {
+      member.state = "joined";
+      session.startedAt ??= Date.now();
+      this.emitAll(session, "joined", this.roster(session), member.nodeId);
+    }
+    return { ok: true };
+  }
+
+  private leave(body: Record<string, unknown>): Record<string, unknown> {
+    const session = this.sessions.get(text(body.callId));
+    const member = this.member(session, text(body.token), text(body.nodeId));
+    if (!session || !member) return { ok: true };
+    member.state = "left";
+    void member.pc?.close();
+    member.pc = undefined;
+    member.track = undefined;
+    if (member.nodeId === session.hostNodeId) {
+      this.end(session, "hangup");
+    } else {
+      this.emitAll(session, "left", this.roster(session), member.nodeId);
+      this.assign(session);
+      this.append(session, "active");
+    }
+    return { ok: true };
+  }
+
+  private muteAll(body: Record<string, unknown>): Record<string, unknown> {
+    const session = this.sessions.get(text(body.callId));
+    if (!session) throw new Error("没有这个会议");
+    this.emitAll(session, "mute-all", { mute: true }, this.opts.nodeId);
+    return { ok: true };
+  }
+
+  private endLocal(body: Record<string, unknown>): Record<string, unknown> {
+    const session = this.sessions.get(text(body.callId));
+    if (!session) return { ok: true };
+    if (text(body.nodeId) && text(body.nodeId) !== session.hostNodeId) throw new Error("只有主持人能结束");
+    this.end(session, "hangup");
+    return { ok: true };
+  }
+
+  private end(session: GroupSession, reason: CallPayload["reason"]): void {
+    if (session.state === "ended") return;
+    session.state = "ended";
+    session.endedAt = Date.now();
+    if (session.timer) clearTimeout(session.timer);
+    if (session.tick) clearInterval(session.tick);
+    this.append(session, "ended", reason);
+    this.emitAll(session, "ended", { reason }, this.opts.nodeId);
+    for (const member of session.members.values()) {
+      if (member.state === "left" || member.nodeId === this.opts.nodeId) continue;
+      void this.send(member.addr, member.port, "/call/end", {
+        callId: session.callId,
+        token: member.token,
+        from: this.opts.nodeId,
+        state: "ended",
+        reason,
+      }).catch(() => undefined);
+      void member.pc?.close();
+      member.pc = undefined;
+    }
+  }
+
+  private async events(res: http.ServerResponse, url: URL, send: Send): Promise<void> {
+    const session = this.sessions.get(url.searchParams.get("callId") ?? "");
+    const member = this.member(session, url.searchParams.get("token") ?? "", url.searchParams.get("nodeId") ?? "");
+    if (!session || !member) return send(403, { error: "bad token" });
+    const since = Number(url.searchParams.get("since")) || 0;
+    const reply = (): void => {
+      const events = member.events.filter((e) => e.seq > since);
+      send(200, { events, next: events.length ? events[events.length - 1].seq : since });
+    };
+    if (member.events.some((e) => e.seq > since)) return reply();
+    await new Promise<void>((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer);
+        member.waiters.delete(wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, 25_000);
+      member.waiters.add(wake);
+      timer.unref?.();
+      res.on("close", wake);
+    });
+    if (!res.writableEnded) reply();
+  }
+
+  private emitAll(session: GroupSession, type: string, data: unknown, from: string): void {
+    for (const member of session.members.values()) {
+      if (member.state === "left") continue;
+      member.events.push({ seq: ++member.seq, type, from, at: Date.now(), data });
+      for (const wake of member.waiters) wake();
+      member.waiters.clear();
+    }
+  }
+
+  private startTick(session: GroupSession): void {
+    session.tick = setInterval(() => {
+      if (session.state === "ended") return;
+      for (const member of session.members.values()) member.level *= 0.75;
+      this.assign(session);
+    }, 250);
+    session.tick.unref?.();
+    session.timer = setTimeout(() => this.end(session, "timeout"), 24 * 60 * 60 * 1000);
+    session.timer.unref?.();
+  }
+
+  /** 给每个参与者重新分配 6 个转发槽：最响的 6 个人（排除自己）。 */
+  private assign(session: GroupSession): void {
+    const now = Date.now();
+    const audible = [...session.members.values()]
+      .filter((m) => m.state === "joined" && m.track && (m.level > 3 || now - m.spokeAt < 2000))
+      .sort((a, b) => b.level - a.level || b.spokeAt - a.spokeAt);
+    for (const sub of session.members.values()) {
+      const pc = sub.pc;
+      if (!pc) continue;
+      const top = audible.filter((m) => m.nodeId !== sub.nodeId).slice(0, SLOTS);
+      const senders = pc
+        .getTransceivers()
+        .slice(1, SLOTS + 1)
+        .map((tx) => tx.sender);
+      const wanted = Array.from({ length: SLOTS }, (_, i) => top[i]?.nodeId ?? "");
+      if (wanted.join(",") !== sub.slots.join(",")) {
+        sub.slots = wanted;
+        void Promise.all(
+          senders.map(async (sender, i) => {
+            const member = top[i];
+            try {
+              await sender.replaceTrack(member?.track ?? null);
+            } catch (err) {
+              this.opts.log(`转发槽 ${i + 1} 切换失败：${(err as Error).message}`);
+            }
+          }),
+        );
+      }
+    }
+    const speakers = audible.slice(0, SLOTS).map((m) => m.nodeId);
+    const last = session.members.get(this.opts.nodeId)?.slots ?? [];
+    if (speakers.join(",") !== last.join(",")) {
+      this.emitAll(session, "active-speakers", { speakers }, this.opts.nodeId);
+    }
+  }
+
+  private append(session: GroupSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
+    const at = session.endedAt ?? Date.now();
+    const duration = Math.max(0, Math.floor((at - (session.startedAt ?? session.createdAt)) / 1000));
+    const call: CallPayload = {
+      callId: session.callId,
+      mode: "group",
+      state,
+      host: session.hostNodeId,
+      title: session.title,
+      startedAt: session.startedAt ?? session.createdAt,
+      ...(session.endedAt ? { endedAt: session.endedAt } : {}),
+      ...(reason ? { reason } : {}),
+      participants: this.roster(session).map((m) => ({ nodeId: m.nodeId, nickname: m.nickname })),
+    };
+    const entry: Entry = {
+      id: randomUUID(),
+      at,
+      from: this.identity(),
+      to: { kind: "group", id: session.groupId },
+      kind: "call",
+      text:
+        state === "ended"
+          ? `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`
+          : "群通话",
+      call,
+    };
+    try {
+      this.opts.history.append(session.groupId, entry);
+    } catch (err) {
+      this.opts.log(`群通话记录落盘失败：${(err as Error).message}`);
+    }
+  }
+
+  async startGroup(group: string, title: string, members: string[]): Promise<Record<string, unknown>> {
+    return this.start({ group, title, members });
+  }
+
+  async offerFrom(
+    callId: string,
+    token: string,
+    nodeId: string,
+    sdp: string,
+  ): Promise<{ sdp: string; participants: unknown }> {
+    return (await this.offer({ callId, token, nodeId, sdp })) as { sdp: string; participants: unknown };
+  }
+
+  leaveBy(callId: string, token: string, nodeId: string): Promise<void> {
+    this.leave({ callId, token, nodeId });
+    return Promise.resolve();
+  }
+
+  endBy(callId: string, nodeId: string): void {
+    this.endLocal({ callId, nodeId });
+  }
+
+  state(): Record<string, unknown> | null {
+    const session = [...this.sessions.values()].find(
+      (s) => s.state === "active" && s.members.get(this.opts.nodeId)?.state === "joined",
+    );
+    if (!session) return null;
+    return this.creds(session, this.opts.nodeId);
+  }
+
+  private async send(addr: string, port: number, path: string, body: unknown): Promise<void> {
+    const res = await fetch(`http://${addr}:${port}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) throw new Error((await res.text().catch(() => "")) || `HTTP ${res.status}`);
+  }
+}

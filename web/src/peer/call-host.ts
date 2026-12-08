@@ -14,9 +14,30 @@ export function initCallHost(host: CallUiHost): CallUi {
   return ui;
 }
 
-export function callCard(text: string | undefined): HTMLElement {
+export interface CallSummary {
+  callId: string;
+  mode?: "direct" | "group";
+  state: string;
+  title?: string;
+  participants?: { nodeId: string; nickname?: string }[];
+  durationSec?: number;
+  reason?: string;
+}
+
+export function callCard(text: string | undefined, call?: CallSummary, groupId?: string, ui?: CallUi): HTMLElement {
   const card = h("div", "call-card");
   card.append(ic("phone"), h("span", "call-card-text", text ?? tr("语音通话")));
+  if (call?.mode === "group" && call.state === "active") {
+    card.classList.add("live");
+    card.append(h("span", "call-card-live", tr("进行中")));
+    const enter = h("button", "btn call-card-enter", tr("进入会议"));
+    enter.type = "button";
+    enter.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (groupId) void ui?.openGroup(groupId);
+    });
+    card.append(enter);
+  }
   return card;
 }
 

@@ -42,7 +42,8 @@ import { PreviewLayer } from "./preview-layer.ts";
 import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
-import { callButton, callCard, initCallHost } from "./call-host.ts";
+import { callButton, callCard, initCallHost, type CallSummary } from "./call-host.ts";
+import { groupCallButton } from "./group-call-modal.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { polls } from "./peer-polls.ts";
 
@@ -173,7 +174,7 @@ interface Entry extends GameEntryFields {
   /** `kind:"recall"` 指向被撤回的那条（页面不单独画它，只把原气泡换成灰条）。 */
   ref?: string;
   /** `kind:"call"` 的通话摘要（时长/状态）。 */
-  call?: { callId: string; state: string; durationSec?: number; reason?: string };
+  call?: CallSummary;
   /** `kind:"note"` 的记录包（#507）。 */
   note?: NoteInfo;
   /** 视图字段（peer 折叠出来，不落盘）：这条已经被撤回。 */
@@ -542,14 +543,12 @@ function guardIme(el: HTMLElement, onCommit?: () => void): void {
   // 拼到一半点别处：有的输入法不发 compositionend（失焦就把候选收回去了），别让主区从此不再重画。
   el.addEventListener("blur", imeEnd);
 }
-
 function clearImeState(): void {
   imeComposing = false;
   imeCommit = null;
   imeEl = null;
   window.clearTimeout(imeStallTimer);
 }
-
 function imeEnd(): void {
   if (!imeComposing) return;
   const commit = imeCommit;
@@ -574,7 +573,6 @@ const hasFormat = (html: string): boolean =>
 function ago(ts: number): string {
   return fmtRelative(ts);
 }
-
 function clock(ts: number): string {
   return fmtTime(ts);
 }
@@ -1792,8 +1790,10 @@ function renderChat(): void {
   const readonly = readonlyGroup(t);
   const view = cardViewToggle();
   const callBtn = callButton(t, () => void calls.start(t), S.view?.status?.online);
+  const groupBtn = groupCallButton(t, myId(), S.view?.status?.online ?? [], calls, layerEl);
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
+    ...(groupBtn ? [groupBtn] : []),
     // 混合消息两种外观（用户 2026-12-02 ④）：一体卡看内容、摘要看脉络，点一下换。
     iconBtn(view.icon, view.label, () => {
       setCardView(cardView() === "compact" ? "one" : "compact");
@@ -2713,7 +2713,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
   } else if (e.kind === "call") {
-    box.append(callCard(e.text));
+    box.append(callCard(e.text, e.call, t.nodeId, calls));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {

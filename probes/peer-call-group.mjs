@@ -1,0 +1,143 @@
+/**
+ * #975：群语音通话最小闭环（A 发起 → B 响铃 → B 进会头像墙 → 挂断）。
+ *
+ * 跑法（两份隔离实例共用组播，口令 test）：
+ *   node probes/peer-call-group.mjs 17920 17932
+ */
+import { loadPlaywright } from "../tools/playwright.mjs";
+
+const A = Number(process.argv[2] ?? 0);
+const B = Number(process.argv[3] ?? 0);
+if (!A || !B) {
+  console.log("用法：node probes/peer-call-group.mjs <A bridge> <B bridge>");
+  process.exit(2);
+}
+const base = (p) => `http://127.0.0.1:${p}`;
+let bad = 0;
+const check = (name, ok, extra = "") => {
+  if (!ok) bad++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? `  — ${extra}` : ""}`);
+};
+
+async function login(port) {
+  const res = await fetch(`${base(port)}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: "test" }),
+  });
+  const [pair] = (res.headers.get("set-cookie") ?? "").split(";");
+  const [name, ...rest] = pair.split("=");
+  return { name, value: rest.join("="), header: pair };
+}
+async function json(port, cookie, path) {
+  const res = await fetch(`${base(port)}${path}`, { headers: { cookie: cookie.header } });
+  return res.json();
+}
+
+const ca = await login(A);
+const cb = await login(B);
+let sa = await json(A, ca, "/api/peer");
+let bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1"));
+for (let i = 0; i < 20 && !bob; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  sa = await json(A, ca, "/api/peer");
+  bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1"));
+}
+check("A 能看到 B 在线且支持通话", Boolean(bob?.capabilities?.includes("call-v1")), bob?.nickname);
+const groupName = `群通话探针 ${String(Date.now()).slice(-5)}`;
+const made = await (
+  await fetch(`${base(A)}/api/peer/groups`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ca.header },
+    body: JSON.stringify({
+      action: "create",
+      name: groupName,
+      members: [bob.nodeId],
+    }),
+  })
+).json();
+check("建群成功", Boolean(made.group?.id), made.error);
+
+const { chromium } = await loadPlaywright();
+const browser = await chromium.launch({
+  channel: "msedge",
+  args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+});
+const errors = [];
+const mk = async (port, cookie) => {
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 820 } });
+  await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: base(port) }]);
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !m.text().includes("404")) errors.push(`${port} console: ${m.text()}`);
+  });
+  return page;
+};
+const pa = await mk(A, ca);
+const pb = await mk(B, cb);
+await pa.goto(`${base(A)}/peer`, { waitUntil: "networkidle" });
+await pb.goto(`${base(B)}/peer`, { waitUntil: "networkidle" });
+
+await pa.getByText(groupName, { exact: false }).first().click();
+await pa.waitForTimeout(400);
+const groupBtn = pa.locator('.head .icon-btn[title="群语音通话"]');
+check("A 群标题栏有群通话按钮", (await groupBtn.count()) === 1);
+await groupBtn.click();
+await pa.getByText("开始通话", { exact: true }).click();
+
+const ring = pb.locator(".call-ring");
+await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+check("B 收到群来电", await ring.isVisible());
+check("B 来电标题是群名", (await ring.innerText().catch(() => "")).includes(groupName));
+await pb.locator(".call-ring .yes").click();
+await pb
+  .locator(".group-call")
+  .waitFor({ state: "visible", timeout: 6000 })
+  .catch(() => {});
+check("B 进入群通话面板", await pb.locator(".group-call").isVisible());
+check(
+  "B 头像墙有 2 人",
+  (await pb.locator(".gc-person").count()) === 2,
+  String(await pb.locator(".gc-person").count()),
+);
+
+await pa
+  .locator(".group-call")
+  .waitFor({ state: "visible", timeout: 4000 })
+  .catch(() => {});
+check("A 进入群通话面板", await pa.locator(".group-call").isVisible());
+check(
+  "A 头像墙有 2 人",
+  (await pa.locator(".gc-person").count()) === 2,
+  String(await pa.locator(".gc-person").count()),
+);
+await pa.waitForTimeout(2500);
+const clockA = await pa
+  .locator(".call-clock")
+  .innerText()
+  .catch(() => "00:00");
+check("A 群通话计时在走", clockA !== "00:00", clockA);
+
+// 主持人全员静音。
+if (await pa.locator(".call-muteall").count()) {
+  await pa.locator(".call-muteall").click();
+  await pb.waitForTimeout(800);
+  check(
+    "B 收到全员静音并进入静音态",
+    await pb
+      .locator(".call-mic")
+      .evaluate((el) => el.classList.contains("off"))
+      .catch(() => false),
+  );
+} else {
+  check("A 有全员静音按钮", false);
+}
+
+await pa.locator(".call-hang").click();
+await pb.waitForTimeout(1200);
+check("挂断后 B 群通话面板关闭", (await pb.locator(".group-call").count()) === 0);
+check("没有页面错误", errors.length === 0, errors.join(" | "));
+await browser.close();
+console.log(bad ? `\n${bad} 项失败` : "\n全部通过");
+process.exit(bad ? 1 : 0);
