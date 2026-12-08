@@ -4863,6 +4863,7 @@ export const en: Dict = {
   原始大小: "Actual size",
   "发送给 {p1} 人": "Send to {p1}",
   "回应 {p1}": "React {p1}",
+  更多表情: "More reactions",
   在新标签页里单独打开内网通: "Open LAN chat in a new tab",
   在聊天里定位: "Show in chat",
   多选: "Select",
@@ -5209,6 +5210,13 @@ export const en: Dict = {
   "代码评审 {p1}#{p2}": "Code review of {p1}#{p2}",
   "只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}":
     "Only PRs of this session's repository can be reviewed: this card is {p1}, the session is {p2}",
+  "交给主界面的「代码评审」评这个 PR": "Hand this PR to the main window's Code review",
+  "没等到会话列表：连上桥、在 {p1} 的检出里开一条会话，再回内网通点一次":
+    "Timed out waiting for the session list: connect to the bridge, open a session in the {p1} checkout, then click the card again",
+  "没有 {p1} 的会话：在它的检出里开一个会话，才能把这张卡交给评审":
+    "No session for {p1}: open one in its checkout to hand this card to code review",
+  "已切到「{p1}」，在右栏「代码评审」里评 {p2}#{p3}":
+    "Switched to “{p1}”; review {p2}#{p3} in the right pane's Code review tab",
   "在右栏的「代码评审」里评这个 PR（不自动开跑）":
     "Review this PR in the right pane's Code review tab (it will not start on its own)",
   "这个仓库没有开着的 PR。": "No open pull requests in this repository.",

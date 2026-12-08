@@ -1,14 +1,14 @@
 /**
- * e2e 用例库的存储层（D550 / D551 / D554）。
+ * e2e 用例库的存储层（D553 / D554 / D557）。
  *
  * 落盘：
  *   `<state>/e2e/<组>/<用例>/CASE.md`     正文（前置 / 步骤 / 期望），人可以读、可以进 git
  *   `<state>/e2e/<组>/<用例>/case.json`   元数据（命令 / cwd / 期望摘要 / 票号 / 时间）
  *   `<state>/e2e-runs/<组>/<用例>.json`   本机回归账本（最近 5 次），**故意放在用例目录之外**：
  *                                         用例目录将来要能整包发布或进 git，跑的结果是「这台机器 +
- *                                         这个人当时的环境」，跨机会互相污染（D554）。
+ *                                         这个人当时的环境」，跨机会互相污染（D557）。
  *
- * 目录名就是身份（D551）：组名 / 用例名都不做 slug 化，校验不过就直接拒绝（见 `checkName`）——
+ * 目录名就是身份（D554）：组名 / 用例名都不做 slug 化，校验不过就直接拒绝（见 `checkName`）——
  * 一旦 slug 化，页面上的名字与盘上的目录就对不上，别人装下来更对不上。
  */
 import fs from "node:fs";
@@ -194,7 +194,7 @@ export function removeCase(group: string, name: string): boolean {
     const abs = inside(e2eRoot(), group, name);
     fs.rmSync(abs, { recursive: true, force: true });
     dropRuns(group, name);
-    // 组空了就不存在了（D551：没有空组）。
+    // 组空了就不存在了（D554：没有空组）。
     const groupDir = path.join(e2eRoot(), group);
     if (!dirs(groupDir).length) fs.rmSync(groupDir, { recursive: true, force: true });
     return true;
@@ -203,7 +203,7 @@ export function removeCase(group: string, name: string): boolean {
   }
 }
 
-/** 组改名 = 批量改这一组里每条用例的 `case.json`（D551 的代价段）。返回搬动的条数。 */
+/** 组改名 = 批量改这一组里每条用例的 `case.json`（D554 的代价段）。返回搬动的条数。 */
 export function renameGroup(from: string, to: string): number {
   if (checkName("组", from)) throw new Error(`组名不合法：${from}`);
   const err = checkName("组", to);
@@ -253,7 +253,7 @@ function dropRuns(group: string, name: string): void {
   }
 }
 
-/** 记一笔结果：追加到最前，只留最近 `RUN_KEEP` 次（D554）。返回记完的账本。 */
+/** 记一笔结果：追加到最前，只留最近 `RUN_KEEP` 次（D557）。返回记完的账本。 */
 export function recordRun(group: string, name: string, run: Partial<E2eRun>): E2eRun[] {
   if (checkName("组", group) || checkName("用例", name)) throw new Error("用例位置不合法");
   const result = run.result === "pass" || run.result === "fail" ? run.result : "blocked";
@@ -271,7 +271,7 @@ export function recordRun(group: string, name: string, run: Partial<E2eRun>): E2
   return runs;
 }
 
-/** 给面板用的组摘要：组名 / 条数 / 最近活动（D551：左栏按「组的最近活动」排）。 */
+/** 给面板用的组摘要：组名 / 条数 / 最近活动（D554：左栏按「组的最近活动」排）。 */
 export function groupSummary(cases: E2eCaseMeta[]): { name: string; n: number; lastAt: number }[] {
   const map = new Map<string, { name: string; n: number; lastAt: number }>();
   for (const c of cases) {

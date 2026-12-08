@@ -68,6 +68,7 @@
     "probe:review-model": "node probes/review-model-provider.mjs",
     "probe:github-card": "node probes/github-card-review.mjs",
     "probe:review-session": "node probes/review-session-leak.mjs",
+    "probe:auto-takeover": "node probes/auto-takeover-scope.mjs",
     "probe:auto-receipt": "node probes/auto-receipt-chat.mjs",
     "probe:scratch-input": "node probes/scratch-input.mjs",
     "probe:scratch-wrap": "node probes/scratch-wrap.mjs",

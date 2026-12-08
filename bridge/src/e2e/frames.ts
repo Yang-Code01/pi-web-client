@@ -1,11 +1,11 @@
 /**
- * 用例库的 WS 帧（D550 / D554）。
+ * 用例库的 WS 帧（D553 / D557）。
  *
  * 桥这一侧不往 `index.ts` 那条 6 千行的大 switch 里加 case：`handleE2eFrame()` 一条判据认领
  * 整族帧，实现全在这个模块里（`index.ts` 只涨一处调用）。
  *
  * 帧面故意窄：列表 / 读一条 / 存 / 删 / 改组名 / 跑 / 记结果。**没有「写 CASE.md 之外的副作用」**：
- * 跑只是建会话 + 替用户发第一句，剩下的交给 pi（D554）。
+ * 跑只是建会话 + 替用户发第一句，剩下的交给 pi（D557）。
  */
 import path from "node:path";
 import { caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
@@ -150,7 +150,7 @@ export async function handleE2eFrame(raw: unknown, ctx: E2eFrameCtx): Promise<bo
   return true;
 }
 
-/** 自动执行（D554）：建会话 → 自动发第一句 → 页面跳过去。 */
+/** 自动执行（D557）：建会话 → 自动发第一句 → 页面跳过去。 */
 async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   const group = str(msg.group);
   const name = str(msg.name);
@@ -160,11 +160,11 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     return;
   }
   if (!one.command.trim()) {
-    // 手工用例（D550）：不替用户按发送键，页面改走「交给 agent 做」。
+    // 手工用例（D553）：不替用户按发送键，页面改走「交给 agent 做」。
     ctx.send({ type: "e2e.error", op: "run", message: "这是手工用例，只能交给 agent 做" });
     return;
   }
-  // D554 的拦重复：同名且还在跑（含正在启动）就先问，不默默开第二份。
+  // D557 的拦重复：同名且还在跑（含正在启动）就先问，不默默开第二份。
   const busy = ctx.sessions.list().find((s) => s.name === name && (s.running || s.starting));
   if (busy && msg.force !== true) {
     ctx.send({ type: "e2e.run.blocked", group, name, sessionId: busy.id });
@@ -178,7 +178,7 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   const abs = caseDir(e2eRoot(), group, name);
   let session: { state: { id: string }; prompt(text: string): Promise<void> };
   try {
-    // 「再开一个」时加后缀，免得两个同名会话在列表里分不清（D554 的第二个按钮）。
+    // 「再开一个」时加后缀，免得两个同名会话在列表里分不清（D557 的第二个按钮）。
     session = await ctx.sessions.create(cwd, busy ? `${name} · 2` : name);
   } catch (err) {
     ctx.send({ type: "e2e.error", op: "run", message: `开会话失败：${(err as Error)?.message ?? String(err)}` });
@@ -192,7 +192,7 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   });
 }
 
-/** D554 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。 */
+/** D557 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。 */
 export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string): string {
   const ticket = one.jira || (looksLikeTicket(one.group) ? one.group : "");
   const lines: (string | undefined)[] = [

@@ -1,19 +1,19 @@
 /**
- * e2e 用例的模型（D550 / D551）：一条用例 = 状态目录 `e2e/<组>/<用例>/` 下的 `CASE.md` + `case.json`。
+ * e2e 用例的模型（D553 / D554）：一条用例 = 状态目录 `e2e/<组>/<用例>/` 下的 `CASE.md` + `case.json`。
  *
- * 为什么不寄生在技能里（D550）：pi 每个会话都把技能清单（name + description + 路径）写进系统
+ * 为什么不寄生在技能里（D553）：pi 每个会话都把技能清单（name + description + 路径）写进系统
  * 提示词，几十上百条回归用例就是每次会话几千 token，还会诱导模型自作主张挑一条跑。这里是一份
  * 独立存储，agent 只能靠 MCP 工具或显式 `read` 绝对路径碰到它。
  *
- * 组就是那一行组名字符串（D551）：没有组表、没有颜色与顺序，同名即同组，Jira 票号只是一种写法。
+ * 组就是那一行组名字符串（D554）：没有组表、没有颜色与顺序，同名即同组，Jira 票号只是一种写法。
  */
 import path from "node:path";
 
 /** `case.json` 的落盘形状（`body` 在 `CASE.md` 里，不进这个文件）。 */
 export interface E2eCaseMeta {
-  /** 组名 = 身份（D551）。`ABC-123` 这种写法就是 Jira 票。 */
+  /** 组名 = 身份（D554）。`ABC-123` 这种写法就是 Jira 票。 */
   group: string;
-  /** 用例名（= 目录名）。也是会话名（D554）。 */
+  /** 用例名（= 目录名）。也是会话名（D557）。 */
   name: string;
   /** 一条命令；空串 = 手工用例（只能「交给 agent 做」）。 */
   command: string;
@@ -21,14 +21,14 @@ export interface E2eCaseMeta {
   cwd: string;
   /** 期望摘要：跑完「对不对」的一句话判据。 */
   expect: string;
-  /** 可选票号：组名不像票号时也能关联（D551 只把票号当写法，不设实体）。 */
+  /** 可选票号：组名不像票号时也能关联（D554 只把票号当写法，不设实体）。 */
   jira: string;
   tags: string[];
   createdAt: number;
   updatedAt: number;
 }
 
-/** 一次回归的结果（本机账本，D554：每用例只留最近 5 次）。 */
+/** 一次回归的结果（本机账本，D557：每用例只留最近 5 次）。 */
 export interface E2eRun {
   at: number;
   result: "pass" | "fail" | "blocked";
@@ -42,7 +42,7 @@ export interface E2eCase extends E2eCaseMeta {
   runs: E2eRun[];
 }
 
-/** 账本上限（D554）。多出来的从最旧的一端丢。 */
+/** 账本上限（D557）。多出来的从最旧的一端丢。 */
 export const RUN_KEEP = 5;
 
 /** 名字里不能有的字符：它们是路径分隔符或 Windows 的保留字符，落成目录名会直接炸。 */
@@ -50,7 +50,7 @@ const BAD_NAME = /[\\/:*?"<>|]/;
 
 /**
  * 组名 / 用例名的合法性。返回错误文案（中文，直接给页面看），合法时返回 null。
- * 用例名还会当会话名用（D554），所以长度一起管住。
+ * 用例名还会当会话名用（D557），所以长度一起管住。
  */
 export function checkName(kind: "组" | "用例", value: string): string | null {
   const s = String(value ?? "").trim();
@@ -64,7 +64,7 @@ export function checkName(kind: "组" | "用例", value: string): string | null 
   return null;
 }
 
-/** 组名像不像 Jira 票号（`ABC-123`）：面板据此多给一个跳 Jira 的入口（D551）。 */
+/** 组名像不像 Jira 票号（`ABC-123`）：面板据此多给一个跳 Jira 的入口（D554）。 */
 export function looksLikeTicket(group: string): boolean {
   return /^[A-Z][A-Z0-9_]{1,19}-\d+$/.test(String(group ?? "").trim());
 }

@@ -1,5 +1,5 @@
 /**
- * 局域网市场的筛选栏与行（D549）：界面这一半 —— 左侧竖排筛选栏 + 右侧「搜索 / 排序 / 行列表」。
+ * 局域网市场的筛选栏与行（D552）：界面这一半 —— 左侧竖排筛选栏 + 右侧「搜索 / 排序 / 行列表」。
  *
  * 筛选与排序的判据在 `lan-market-query.ts`（那边不碰 DOM，能在 node 里单测）；这里只管画。
  * 原始取舍见那份文件头。
@@ -32,7 +32,7 @@ export interface LanMarketBodyOpts {
  */
 export function lanMarketBody(o: LanMarketBodyOpts): HTMLElement {
   // 容器查询要一个能做容器的祖先：`.lan-market-box` 自己 `container-type: inline-size`，
-  // 窄到放不下两列时由 `.lan-market` 的 `@container` 规则折成顶部一行（D549 的代价段）。
+  // 窄到放不下两列时由 `.lan-market` 的 `@container` 规则折成顶部一行（D552 的代价段）。
   const box = el("div", "lan-market-box");
   const root = el("div", "lan-market");
   root.append(lanRail(o), lanList(o));

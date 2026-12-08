@@ -39,6 +39,7 @@ import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
+import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { markKeyword } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -623,7 +624,7 @@ export class App {
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
   private readonly review = new ReviewPanel(this.hostReviewPanel());
-  /** D550：回归用例库。独立模块、独立按钮；帧由 `msgRouter` 认领。 */
+  /** D553：回归用例库。独立模块、独立按钮；帧由 `msgRouter` 认领。 */
   private readonly e2e = new E2eLibrary(this.hostE2e());
 
   private hostE2e(): E2eHost {
@@ -1774,7 +1775,7 @@ export class App {
       look,
       collapseRight,
     );
-    // D550：用例库自己建那颗按钮（图标 + 文案 + 重画都在模块里）。
+    // D553：用例库自己建那颗按钮（图标 + 文案 + 重画都在模块里）。
     this.e2e.mount(topbar);
     const main = el("div", "main");
 
@@ -2399,14 +2400,19 @@ export class App {
       },
       true,
     );
-    // 内网通记录卡片「打开记录」(#508)：同源 + 确实有这条，才开面板并选中。
-    window.addEventListener("message", (ev) => {
-      if (ev.origin !== window.location.origin) return;
-      const d = ev.data as { t?: string; id?: string } | null;
-      if (d?.t !== "pi-note-open" || typeof d.id !== "string") return;
-      if (!this.notes.some((n) => n.id === d.id)) return;
-      this.openNotes();
-      this.notesSheet?.openNote(d.id);
+    // 内网通（`/peer` 那份文档）喊话：#508 打开记录、#961 把 PR 交给评审（见 `peer-handoff.ts`）。
+    installPeerHandoff({
+      hasNote: (id) => this.notes.some((n) => n.id === id),
+      openNote: (id) => {
+        this.openNotes();
+        this.notesSheet?.openNote(id);
+      },
+      sessions: () => this.sessions,
+      currentId: () => this.currentId ?? "",
+      openSession: (id) => this.openSession(id),
+      openReview: (repo, n, head) => void this.review.openReviewForPull(repo, n, head),
+      closeSheet: () => this.closeSheet(),
+      toast: (text, bad, ms) => this.flashToast(text, bad ?? false, ms ?? 3000),
     });
     // 预览页里的链接点击（D63）：用 token 认人，不靠 ev.source（跨文档导航后指针不相等）。
     window.addEventListener("message", (ev) => {
@@ -3901,8 +3907,8 @@ export class App {
   private sendPrompt(behavior: "steer" | "followUp" = "steer"): void {
     if (!this.currentId) return;
     // 自动评审跑着时你自己发言 = 接管（D462 第 14 条）：先问一次，再决定停不停它。
-    // `reviewAuto` 只装当前会话那一份（帧按 sessionId 过滤、切会话时按 id 重取），不用再比一次 session。
-    if (!this.review.autoTakeover && this.review.reviewAuto && this.review.reviewAuto.status === "running") {
+    // 判据按**当前会话自己那一格**：面板那份 `reviewAuto` 只在右栏画过评审页签时才跟得上会话切换，拿它会在甲里弹出乙的接管框（不知道在跑就不拦）。
+    if (!this.review.autoTakeover && this.review.reviewAutoStates.get(this.currentId)?.status === "running") {
       this.review.confirmAutoTakeover(() => this.sendPrompt(behavior));
       return;
     }
@@ -4862,15 +4868,7 @@ export class App {
 
     sheet.append(head, frame);
     // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
-    const onPeerEsc = (ev: MessageEvent): void => {
-      if (!frame.isConnected) {
-        window.removeEventListener("message", onPeerEsc);
-        return;
-      }
-      if (ev.source !== frame.contentWindow || ev.data?.type !== "peer-esc") return;
-      escapeTopLayer();
-    };
-    window.addEventListener("message", onPeerEsc);
+    installPeerEsc(frame, escapeTopLayer);
     back.append(sheet);
     this.peerGeom = attachWindowGeom("peer", { back, panel: sheet, min: [560, 420] });
     // `paintMax(saved)` 在上面、比接线早：这里补一次，让「上次是最大化」的那一开就退场。
