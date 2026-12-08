@@ -427,9 +427,17 @@ function applyReview(slot: ReviewSlot, affordance: ReviewAffordance): void {
   const session = (slot.hosts.sessionRepo?.() ?? "").trim();
   slot.button.disabled = affordance.disabled;
   slot.button.setAttribute("aria-label", tr("代码评审 {p1}#{p2}", { p1: slot.link.repo, p2: String(slot.number) }));
+  if (affordance.reason === "foreign") {
+    slot.button.title = tr("只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}", {
+      p1: slot.link.repo,
+      p2: session,
+    });
+    return;
+  }
+  // 内网通（弹层版）没有右栏，那颗钮是把号**交给主界面**：说「右栏」等于指一条那边不存在的路。
   slot.button.title =
-    affordance.reason === "foreign"
-      ? tr("只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}", { p1: slot.link.repo, p2: session })
+    slot.hosts.where === "dialog"
+      ? tr("交给主界面的「代码评审」评这个 PR")
       : tr("在右栏的「代码评审」里评这个 PR（不自动开跑）");
 }
 

@@ -39,6 +39,7 @@ import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
+import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { markKeyword } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -2379,14 +2380,19 @@ export class App {
       },
       true,
     );
-    // 内网通记录卡片「打开记录」(#508)：同源 + 确实有这条，才开面板并选中。
-    window.addEventListener("message", (ev) => {
-      if (ev.origin !== window.location.origin) return;
-      const d = ev.data as { t?: string; id?: string } | null;
-      if (d?.t !== "pi-note-open" || typeof d.id !== "string") return;
-      if (!this.notes.some((n) => n.id === d.id)) return;
-      this.openNotes();
-      this.notesSheet?.openNote(d.id);
+    // 内网通（`/peer` 那份文档）喊话：#508 打开记录、#961 把 PR 交给评审（见 `peer-handoff.ts`）。
+    installPeerHandoff({
+      hasNote: (id) => this.notes.some((n) => n.id === id),
+      openNote: (id) => {
+        this.openNotes();
+        this.notesSheet?.openNote(id);
+      },
+      sessions: () => this.sessions,
+      currentId: () => this.currentId ?? "",
+      openSession: (id) => this.openSession(id),
+      openReview: (repo, n, head) => void this.review.openReviewForPull(repo, n, head),
+      closeSheet: () => this.closeSheet(),
+      toast: (text, bad, ms) => this.flashToast(text, bad ?? false, ms ?? 3000),
     });
     // 预览页里的链接点击（D63）：用 token 认人，不靠 ev.source（跨文档导航后指针不相等）。
     window.addEventListener("message", (ev) => {
@@ -4854,15 +4860,7 @@ export class App {
 
     sheet.append(head, frame);
     // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
-    const onPeerEsc = (ev: MessageEvent): void => {
-      if (!frame.isConnected) {
-        window.removeEventListener("message", onPeerEsc);
-        return;
-      }
-      if (ev.source !== frame.contentWindow || ev.data?.type !== "peer-esc") return;
-      escapeTopLayer();
-    };
-    window.addEventListener("message", onPeerEsc);
+    installPeerEsc(frame, escapeTopLayer);
     back.append(sheet);
     this.peerGeom = attachWindowGeom("peer", { back, panel: sheet, min: [560, 420] });
     // `paintMax(saved)` 在上面、比接线早：这里补一次，让「上次是最大化」的那一开就退场。

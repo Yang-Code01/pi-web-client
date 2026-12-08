@@ -1,5 +1,6 @@
 /**
- * Probe：#808 —— 内网通聊天气泡里的 PR / issue 链接折成卡，点开是本页的详情弹层。
+ * Probe：#808 / #961 —— 内网通里的 PR / issue 链接折成卡：气泡里有，混合消息里也有；
+ * 点开是本页的详情弹层，右缘那颗「代码评审」把号交给主界面。
  *
  * 真桥 + 真 Chromium + 一份**播种好的** peer state（`PI_PEER_STATE` 指到临时目录：
  * `nodeId` / `config.json` / `history/<对方>.jsonl` 都是探针自己写的），不需要第二份实例。
@@ -15,7 +16,12 @@
  *   6. 点卡不会被气泡的「点击复制全文」吃掉；
  *   7. 折叠的长消息里卡一直露着（折的只是正文）；
  *   8. Esc 关掉弹层，`#layer` 清空；
- *   9. issue 卡点开画 issue 详情，且没有「交给当前会话 / 新会话」（内网通没有会话可交接）。
+ *   9. issue 卡点开画 issue 详情，且没有「交给当前会话 / 新会话」（内网通没有会话可交接）；
+ *  10. **混合消息**（一条里既有字又有附件）里的链接：整段就是一个 GitHub 链接时文字被卡替掉，
+ *      夹在正文里时文字留着、卡追加；两种情况下链接都得看得见（下划线 + 强调色）；
+ *  11. 卡右缘有「代码评审」钮，说明指向主界面；嵌在父页里时点它 → 父页收到 `pi-review-open`
+ *      （不发新标签、也不顺带开详情弹层）；
+ *  12. 独立标签页那条路的深链 `?review=…` 会被主界面取走（不在地址栏留着、不报错）。
  *
  * Run: npm run build && PW_PATH=<playwright> node probes/peer-github-cards.mjs
  */
@@ -91,6 +97,26 @@ const text = (id, who, body, offset) => ({
   text: body,
 });
 const long = `这条先说点别的：${`正文很长，所以会折叠起来。`.repeat(120)}\n\n然后才是链接 ${PR}`;
+/** 混合消息：一段文字 + 一个附件（截图里那种）。 */
+const mixed = (id, who, html, offset) => ({
+  id,
+  at: at + offset,
+  from: who,
+  to: { kind: "node", id: who.nodeId === ME ? FRIEND : ME },
+  kind: "mixed",
+  parts: [
+    { kind: "text", text: html },
+    {
+      kind: "file",
+      fileId: `${id}-file`,
+      file: {
+        name: "CASPH30INC-18725_ケース書_海隆エビデンス.xlsx",
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        size: 6917823,
+      },
+    },
+  ],
+});
 const entries = [
   text("e1", from, `看看这个 ${PR} 要不要一起做`, 0),
   // 裸号：内网通里没有「本会话仓库」，不该猜出一张卡来。
@@ -100,6 +126,19 @@ const entries = [
   text("e4", mine, `我刚提的：${PR}`, 3_000),
   // 长消息（会折叠）+ 自己发的链接：折的只是正文，卡一直露着。
   text("e5", mine, long, 4_000),
+  // #961：混合消息（截图那种「一条里既有字又有附件」）里的 PR 链接。链接文字是 GitHub 的**页标题**
+  // （从浏览器拖 / 复制标题过来就是这个形状）：整段就是一个链接，画成卡、不再重复那串标题。
+  mixed(
+    "e6",
+    from,
+    `<p><a href="${PR}/changes">CASPH30INC-18725 発注先担当者チェック by xchen · Pull Request #661 · acme/widgets</a><br></p>`,
+    5_000,
+  ),
+  // 同一个链接夹在正文里：文字留着，卡追加在后面。
+  mixed("e7", from, `<p>看下这个 <a href="${PR}">#661</a> 的两条改动</p>`, 6_000),
+  // 链接文字是**自己写的话**（`[fix the crash](url)` 那种）：整段只有一个 GitHub 链接，但绝不能
+  // 把这句话换成卡 —— 那是作者的解释，删掉就等于改了他的消息。
+  mixed("e8", from, `<p><a href="${PR}">fix the crash</a></p>`, 7_000),
 ];
 fs.writeFileSync(
   path.join(PEER_STATE, "history", `${FRIEND}.jsonl`),
@@ -200,6 +239,16 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
   await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
+  // 内网通嵌在主界面弹框里是常见用法（「新标签页」才是另一条路）。这一扇只当父页：
+  // 记录 iframe 喊上来的每一句，用来验「交给主界面评审」那一帧。
+  await context.route("**/probe-peer-host", (route) =>
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><meta charset="utf-8"><title>host</title>
+<iframe id="f" src="/peer" style="width:1200px;height:900px"></iframe>
+<script>window.__msgs = []; addEventListener("message", (e) => window.__msgs.push(e.data));</script>`,
+    }),
+  );
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror", e.message));
 
@@ -245,6 +294,9 @@ try {
 
   // ------------------------------------------------ 1) 卡片：谁发的都出，裸号不出
   await page.locator(".bub .ghlink").first().waitFor({ timeout: 20000 });
+  // 卡是懒加载的（进视口才去问标题）。这一屏现在有混合消息，最早那条已经滚到视口上面 ——
+  // 先把它滚进来，否则等的是一场永远不会来的回调（不是卡坏了）。
+  await page.locator('.msg[data-id="e1"]').scrollIntoViewIfNeeded();
   const prCards = page.locator(".bub .ghlink", { hasText: "#661" });
   await until(
     async () => ((await prCards.first().locator(".ghlink-title").textContent()) ?? "").includes("代码评审"),
@@ -326,7 +378,103 @@ try {
   check("长消息折起来了（正文里有「显示全文」）", (await folded.locator(".bub-more").count()) === 1, "");
   check("折起来之后卡还露着", await folded.locator(".ghlink").first().isVisible(), "");
 
-  // ------------------------------------------------ 7) 主题：弹层跟着主题走（不写死颜色）
+  // ------------------------------------------------ 7) 混合消息（#961）：一条里既有字又有附件
+  // 截图里那条就是这种：富文本一段（链接文字是 GitHub 页标题）+ 一个附件。
+  const mixedWhole = page.locator('.msg[data-id="e6"]');
+  await until(async () => (await mixedWhole.locator(".ghlink").count()) >= 1, 15000, "混合消息里的卡");
+  const wholeSeg = mixedWhole.locator(".mixed-text.card-only");
+  check("混合消息里整段就是一个链接：文字被卡替掉", (await wholeSeg.locator("a").count()) === 0, "");
+  check("替掉的那一段里是一张真卡（不是空段）", (await wholeSeg.locator(".ghlink").count()) === 1, "");
+  check("附件照旧在卡里（一条消息一件事）", (await mixedWhole.locator(".fcard").count()) === 1, "");
+  check(
+    "文字被替掉的那段不再显示那串 GitHub 页标题",
+    !((await mixedWhole.locator(".mixed-text").first().textContent()) ?? "").includes("by xchen"),
+    "",
+  );
+
+  // 链接夹在正文里：文字留着，卡追加在下面；链接得看得见（带下划线 + 强调色，不是普通正文）。
+  const inline = page.locator('.msg[data-id="e7"]').locator(".mixed-text").first();
+  check("夹在正文里的链接：文字留着", (await inline.locator("a").count()) === 1, "");
+  check("夹在正文里的链接：卡追加在后面", (await inline.locator(".ghlink").count()) === 1, "");
+  const linkStyle = await inline.locator("a").evaluate((a) => {
+    const cs = getComputedStyle(a);
+    return { deco: cs.textDecorationLine, color: cs.color };
+  });
+  check("混合消息里的链接带下划线", linkStyle.deco.includes("underline"), linkStyle.deco);
+  // 对着**这一段自己的正文色**比：以前拿 `color !== ""` 当判据，任何元素都不会是空串，
+  // 链接还是正文色也照样绿 —— 那等于没守住「看不出能点」这条 bug。
+  const bodyColor = await inline.evaluate((el) => getComputedStyle(el).color);
+  check(
+    "混合消息里的链接用强调色（不是正文色）",
+    linkStyle.color !== bodyColor,
+    `${linkStyle.color} vs 正文 ${bodyColor}`,
+  );
+
+  // 自己写的链接文字要留着：换成卡等于把作者的话删掉。
+  const own = page.locator('.msg[data-id="e8"]').locator(".mixed-text").first();
+  check("链接文字是自己写的话：文字原样留着", (await own.locator("a").textContent()) === "fix the crash", "");
+  check(
+    "链接文字是自己写的话：不套 card-only（没把整段换掉）",
+    (await page.locator('.msg[data-id="e8"] .card-only').count()) === 0,
+    "",
+  );
+  check("链接文字是自己写的话：卡照旧追加在后面", (await own.locator(".ghlink").count()) === 1, "");
+
+  // ------------------------------------------------ 8) 右缘那颗「代码评审」（#961）
+  // 评审钮是卡片主区的**兄弟**（`button` 不能套 `button`），所以从 `.ghcard` 那一层找。
+  const reviewBtn = page.locator(".ghcard .ghlink-review").first();
+  check("PR 卡上有「代码评审」钮", (await page.locator(".ghlink-review").count()) >= 1, "");
+  const reviewTitle = (await reviewBtn.getAttribute("title")) ?? "";
+  check(
+    "钮的说明指向主界面，不谈内网通没有的右栏",
+    reviewTitle.includes("主界面") && !reviewTitle.includes("右栏"),
+    reviewTitle,
+  );
+
+  // 嵌在父页里：点钮 → 父页收到一帧，不发新标签、也不开详情弹层。
+  const hostPage = await context.newPage();
+  await hostPage.goto(`${BASE}/probe-peer-host`, { waitUntil: "domcontentloaded" });
+  const frame = hostPage.frameLocator("#f");
+  await frame.locator(`div.row[data-id="${FRIEND}"]`).click();
+  const mixReview = frame.locator('.msg[data-id="e7"]').locator(".ghlink-review").first();
+  await mixReview.waitFor({ timeout: 30000 });
+  const pagesBefore = context.pages().length;
+  await mixReview.click();
+  const msgs = await until(
+    async () => {
+      const got = await hostPage.evaluate(() => window.__msgs ?? []);
+      return got.find((m) => m?.t === "pi-review-open") ?? null;
+    },
+    8000,
+    "父页收到评审帧",
+  );
+  check("父页收到的帧带着仓库与号", msgs.repo === "acme/widgets" && msgs.number === 661, JSON.stringify(msgs));
+  check(
+    "没开新标签（嵌在弹框里就不该另开一页）",
+    context.pages().length === pagesBefore,
+    `${pagesBefore} → ${context.pages().length}`,
+  );
+  check("点评审钮不该顺带开详情弹层", (await frame.locator(".modal.ghdetail").count()) === 0, "");
+  await hostPage.close();
+
+  // ------------------------------------------------ 8b) 独立标签页那条路：深链交给主界面
+  // 本探针的状态里没有任何会话，所以只会走到「没有这个仓库的会话」那一句；这里验的是
+  // 「主界面认这条深链、取走了就不再留在地址栏、页面不报错」。真挑到会话那一段在
+  // `web/tests/peer-handoff-unit.mjs` 里测（`pickReviewSession` / `takeReviewRequest`）。
+  const appPage = await context.newPage();
+  const appErrors = [];
+  appPage.on("pageerror", (e) => appErrors.push(e.message));
+  await appPage.goto(`${BASE}/?review=acme%2Fwidgets&number=661&head=feat%2Fx`, { waitUntil: "domcontentloaded" });
+  await until(async () => !new URL(appPage.url()).searchParams.has("review"), 15000, "深链被取走");
+  check(
+    "主界面把深链取走，不在地址栏里留着（刷新不该再切一次会话）",
+    !new URL(appPage.url()).searchParams.has("review"),
+    appPage.url(),
+  );
+  check("带深链打开主界面不报错", appErrors.length === 0, appErrors.join(" / "));
+  await appPage.close();
+
+  // ------------------------------------------------ 9) 主题：弹层跟着主题走（不写死颜色）
   // peer 页主题是 `mac-dark` / `mac-midnight`（不是 `dark`）：随便写个 data-theme 值等于把变量全拿掉，
   // 那时 `var(--panel-2)` 解析不出来，底色会变成透明 —— 这条也会跟着红，别误以为是弹层没上色。
   const dyes = [];
