@@ -5210,6 +5210,11 @@ export const en: Dict = {
   "代码评审 {p1}#{p2}": "Code review of {p1}#{p2}",
   "只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}":
     "Only PRs of this session's repository can be reviewed: this card is {p1}, the session is {p2}",
+  "交给主界面的「代码评审」评这个 PR": "Hand this PR to the main window's Code review",
+  "没有 {p1} 的会话：在它的检出里开一个会话，才能把这张卡交给评审":
+    "No session for {p1}: open one in its checkout to hand this card to code review",
+  "已切到「{p1}」，在右栏「代码评审」里评 {p2}#{p3}":
+    "Switched to “{p1}”; review {p2}#{p3} in the right pane's Code review tab",
   "在右栏的「代码评审」里评这个 PR（不自动开跑）":
     "Review this PR in the right pane's Code review tab (it will not start on its own)",
   "这个仓库没有开着的 PR。": "No open pull requests in this repository.",

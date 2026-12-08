@@ -2800,6 +2800,23 @@ body.embedded .brand .nm {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* 文字段里的链接跟气泡同一套：全局 `a` 是 `color: inherit` + 无下划线，而这一段不在
+ * `.bub-body` 里 —— 不写这条，GitHub 页标题那种链接看着就是普通正文（用户报的「不知道能点」）。 */
+.mixed-parts .mixed-text.md a,
+.mixed-parts .mixed-text.rich a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* #966：这一段整段就是一个 GitHub 链接，卡替掉了文字 —— 卡自己带边框与外边距，
+ * 别再套一层文字段的内边距，否则一圈卡里还能看出一个空段。 */
+.mixed-parts.one .mixed-text.card-only {
+  padding: 8px 8px 2px;
+}
+.mixed-parts .mixed-text.card-only > .ghlink,
+.mixed-parts .mixed-text.card-only > .ghcard {
+  margin: 0;
+}
 .mixed-parts .mixed-attachment {
   display: flex;
   flex-direction: column;

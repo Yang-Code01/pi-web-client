@@ -1,5 +1,5 @@
 import { applyLang, bootLang, fmtDate, fmtNum, fmtRelative, fmtTime, tr } from "../i18n/index.ts";
-import { githubCards } from "../github-cards.ts";
+import { appendPeerCards, attachPeerTextCards, peerCardHosts } from "./gh-cards.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
 import { markSurface, openLocal } from "../modal.ts";
@@ -41,7 +41,6 @@ import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
-import { openGhDetail } from "./gh-sheet.ts";
 
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
@@ -2646,6 +2645,9 @@ const ghSheetHost = {
   errorText: (raw: string) => errorText(raw),
 };
 
+/** 内网通里的 PR / issue 卡（#808 / #966）：主区和右缘那颗「代码评审」都在这份参数里。 */
+const PEER_CARDS = peerCardHosts(ghSheetHost);
+
 /**
  * 自己发的这条现在什么态：返回要挂进 `.tm` 的节点（调用方已经画了时间）。
  *
@@ -2679,7 +2681,12 @@ const shownIds = new Set<string>();
  * 这边只提供「文字怎么画、一张附件怎么画、失败了怎么重试」这三件事。
  */
 const mixedHost: MixedCardHost<Entry> = {
-  text: (text) => mixedTextNode(text, MD_OPTS),
+  text: (text) => {
+    // #966：混合消息里的 PR 链接也折成卡；这一段整段就是那个链接时只留卡。
+    const node = mixedTextNode(text, MD_OPTS);
+    attachPeerTextCards(node, text, PEER_CARDS);
+    return node;
+  },
   media: (e, fileId, file, mine) => {
     const part: Entry = { ...e, id: fileId, kind: "file", file };
     return picKind(part) ? picBubble(part, mine) : fileCard(part, mine);
@@ -2757,15 +2764,8 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     });
     addFold(bub, body, text);
     // #808：PR / issue 链接折成卡。只认完整 URL（内网通没有会话仓库可补裸号），
-    // 点开是本页的详情弹层。挂在 body 外面：折叠只折正文，卡一直露着。
-    bub.append(
-      ...githubCards(text, {
-        open: (repo, number, kind) => openGhDetail(ghSheetHost, kind ?? "pull", repo, number),
-        where: "dialog",
-        bareRefs: false,
-        max: 2,
-      }),
-    );
+    // 点开是本页的详情弹层、右缘那颗交给主界面评审。挂在 body 外面：折叠只折正文，卡一直露着。
+    appendPeerCards(bub, text, PEER_CARDS);
     box.append(bub);
   }
   const meta = h("div", "tm");

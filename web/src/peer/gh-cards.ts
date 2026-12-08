@@ -1,0 +1,69 @@
+import { githubCards, type GithubCardHosts } from "../github-cards.ts";
+import { ghLinksIn } from "../github-shared.ts";
+import { openGhDetail, type GhSheetHost } from "./gh-sheet.ts";
+import { handoffReview } from "./review-handoff.ts";
+
+/**
+ * 内网通里的 PR / issue 链接卡（#808、#966）：宿主参数与挂卡这一步只写这一份。
+ *
+ * 两份页面（气泡、混合消息里的文字段）走的是同一个 `githubCards()`，差别只在**挂在哪儿、要不要替换正文**：
+ *
+ * - 气泡：卡挂 `.bub` **外面**（折叠只折正文，卡一直露着），正文原样留着；
+ * - 混合消息的一段文字：卡挂在那一段里；这一段**整段就是一个 GitHub 链接**时只留卡 ——
+ *   从浏览器拖 / 复制标题过来的链接文字是整条 GitHub 页标题（「… by 某某 · Pull Request #1 · 仓库」），
+ *   留着它等于把同一件事说两遍。
+ *
+ * 为什么单独成模块：`peer/main.ts` 顶着 D498 的行数预算，宿主参数那五样东西原本在那儿写成
+ * 一整块字面量，两个调用点各写一份就只能一直长下去。
+ */
+
+/** 内网通里的卡片宿主：点开是本页的详情弹层，右缘那颗「代码评审」交给主界面。 */
+export function peerCardHosts(sheet: GhSheetHost): GithubCardHosts {
+  return {
+    open: (repo, number, kind) => openGhDetail(sheet, kind ?? "pull", repo, number),
+    review: (repo, number, head) => handoffReview({ repo, number, head: head ?? "" }),
+    where: "dialog",
+    // 内网通没有「本会话仓库」可补裸号：猜出来的卡不知道是哪仓，只能靠完整 URL。
+    bareRefs: false,
+    max: 2,
+  };
+}
+
+/** 气泡里的卡：追加在气泡外面，正文不动。 */
+export function appendPeerCards(node: HTMLElement, text: string, hosts: GithubCardHosts): void {
+  const cards = githubCards(text, hosts);
+  if (cards.length) node.append(...cards);
+}
+
+/**
+ * 混合消息里的一段文字：链接折成卡挂在段内；整段就是一个 GitHub 链接时用卡替掉文字。
+ *
+ * `segment` 是**已经画好**的那一段（`mixedTextNode` 的产物），判定看它的 DOM 而不是再去解析一遍
+ * 原文 —— 富文本与 Markdown 两条渲染路径都已经把 `<a>` 建好了，从这里看只有一种形状。
+ */
+export function attachPeerTextCards(segment: HTMLElement, text: string, hosts: GithubCardHosts): void {
+  const cards = githubCards(text, hosts);
+  if (!cards.length) return;
+  if (wholeLinkSegment(segment)) {
+    segment.replaceChildren(...cards);
+    segment.classList.add("card-only");
+    return;
+  }
+  segment.append(...cards);
+}
+
+/**
+ * 这一段除了那一个 GitHub 链接之外什么都没有？（空格、换行、`<br>` 不算东西）
+ *
+ * 只认 github.com 的链接：一段只有一个外链（比如别人的博客）时不该把它整段换成 GitHub 卡。
+ */
+function wholeLinkSegment(segment: HTMLElement): boolean {
+  const anchors = [...segment.querySelectorAll("a")];
+  if (anchors.length !== 1) return false;
+  const href = anchors[0].getAttribute("href") ?? "";
+  if (ghLinksIn(href).length === 0) return false;
+  const clone = segment.cloneNode(true) as HTMLElement;
+  for (const a of [...clone.querySelectorAll("a")]) a.remove();
+  // `textContent` 里 `<br>` / 空白都不算内容；图片、代码块这类别的节点会留下一截文字或整块结构。
+  return clone.textContent?.replace(/[\s\u00a0\u200b]+/g, "") === "" && !clone.querySelector("img, pre");
+}
