@@ -1,0 +1,260 @@
+/**
+ * 局域网市场的筛选栏与行（D549）：界面这一半 —— 左侧竖排筛选栏 + 右侧「搜索 / 排序 / 行列表」。
+ *
+ * 筛选与排序的判据在 `lan-market-query.ts`（那边不碰 DOM，能在 node 里单测）；这里只管画。
+ * 原始取舍见那份文件头。
+ */
+import { createEl as el } from "./chat.ts";
+import { tr } from "./i18n/index.ts";
+import { lanCategories, LAN_PAGE, LAN_TYPES, SORTS, type LanFilter, type LanSort } from "./lan-market-query.ts";
+import type { LanMarketItem } from "./ext-manager.ts";
+
+export * from "./lan-market-query.ts";
+export interface LanMarketBodyOpts {
+  /** 全部条目（算分类条数用）。 */
+  items: LanMarketItem[];
+  /** `applyLanFilter` 的结果（已排序）。 */
+  filtered: LanMarketItem[];
+  filter: LanFilter;
+  /** 已经画出来的条数（`LAN_PAGE` 的整数倍）。 */
+  visible: number;
+  /** 控件改动了筛选：模块已经把 `filter` 改好，调用方负责存盘、重置批次并重画。 */
+  onChange: () => void;
+  /** 只改批次（「再显示 30 条」）。 */
+  onVisible: (n: number) => void;
+  /** 一条条目怎么画（行本体还在 ext-manager：安装 / 卸载 / 删除都在那边）。 */
+  rowOf: (it: LanMarketItem) => HTMLElement;
+}
+
+/**
+ * 搭出这一栏：左侧竖排筛选栏（分类 / 类型 / 只看已安装）+ 右侧搜索、排序、计数、行列表。
+ * 返回的容器由调用方 `append` 进面板；行列表与分页按钮都已经画好。
+ */
+export function lanMarketBody(o: LanMarketBodyOpts): HTMLElement {
+  // 容器查询要一个能做容器的祖先：`.lan-market-box` 自己 `container-type: inline-size`，
+  // 窄到放不下两列时由 `.lan-market` 的 `@container` 规则折成顶部一行（D549 的代价段）。
+  const box = el("div", "lan-market-box");
+  const root = el("div", "lan-market");
+  root.append(lanRail(o), lanList(o));
+  box.append(root);
+  return box;
+}
+
+function lanRail(o: LanMarketBodyOpts): HTMLElement {
+  const { filter: f } = o;
+  const rail = el("aside", "lan-rail");
+  const cats = lanCategories(o.items);
+  const all = el("button", `lan-pill${f.cats.length ? "" : " on"}`, tr("全部 ({p1})", { p1: o.items.length }));
+  all.type = "button";
+  all.onclick = () => {
+    f.cats = [];
+    o.onChange();
+  };
+  const catWrap = el("div", "lan-pills");
+  catWrap.append(all);
+  for (const c of cats) {
+    const name = c.name || tr("未分类");
+    const on = c.name !== "" && f.cats.includes(c.name);
+    const pill = el("button", `lan-pill${on ? " on" : ""}`, `${name} (${c.n})`);
+    pill.type = "button";
+    pill.title = c.name ? tr("按一级分类筛选：{p1}", { p1: c.name }) : tr("没有填分类的条目");
+    pill.onclick = () => {
+      f.cats = on ? f.cats.filter((x) => x !== c.name) : [...f.cats, c.name];
+      o.onChange();
+    };
+    catWrap.append(pill);
+  }
+  rail.append(el("div", "lan-rail-h", tr("分类")), catWrap);
+
+  const typeWrap = el("div", "lan-pills");
+  for (const t of LAN_TYPES) {
+    const pill = el("button", `lan-pill${f.type === t.id ? " on" : ""}`, t.label);
+    pill.type = "button";
+    pill.onclick = () => {
+      f.type = t.id;
+      o.onChange();
+    };
+    typeWrap.append(pill);
+  }
+  rail.append(el("div", "lan-rail-h", tr("类型")), typeWrap);
+
+  const only = el("label", "lan-only");
+  const cb = el("input");
+  cb.type = "checkbox";
+  cb.checked = f.installed;
+  cb.onchange = () => {
+    f.installed = cb.checked;
+    o.onChange();
+  };
+  only.append(cb, el("span", "", tr("只看已安装")));
+  rail.append(only);
+  return rail;
+}
+
+function lanList(o: LanMarketBodyOpts): HTMLElement {
+  const { filter: f } = o;
+  const body = el("div", "lan-body");
+  const tools = el("div", "lan-tools");
+  const search = el("label", "lan-search");
+  const input = el("input");
+  input.type = "search";
+  input.placeholder = tr("搜索名称、描述、发布者、分类…");
+  input.value = f.q;
+  input.spellcheck = false;
+  input.oninput = () => {
+    f.q = input.value;
+    o.onChange();
+  };
+  search.append(input);
+  if (f.q) {
+    const clear = el("button", "lan-clear", "×");
+    clear.type = "button";
+    clear.title = tr("清除搜索");
+    clear.onclick = () => {
+      f.q = "";
+      input.value = "";
+      o.onChange();
+    };
+    search.append(clear);
+  }
+  const sort = el("select", "lan-sort");
+  sort.title = tr("排序");
+  for (const s of SORTS) {
+    const opt = el("option", "", s.label);
+    opt.value = s.id;
+    sort.append(opt);
+  }
+  sort.value = f.sort;
+  sort.onchange = () => {
+    f.sort = sort.value as LanSort;
+    o.onChange();
+  };
+  tools.append(search, sort);
+
+  const total = o.filtered.length;
+  const shown = Math.min(o.visible, total);
+  const count = el(
+    "div",
+    "lan-count",
+    total > shown
+      ? tr("已加载 {p1} / 共 {p2}（再显示 30 条）", { p1: shown, p2: total })
+      : tr("共 {p1} 条", { p1: total }),
+  );
+  tools.append(count);
+  body.append(tools);
+
+  if (!total) {
+    body.append(el("div", "settings-hint", tr("没有符合筛选的条目")));
+    return body;
+  }
+  const list = el("div", "login-list");
+  for (const it of o.filtered.slice(0, shown)) list.append(o.rowOf(it));
+  body.append(list);
+  if (shown < total) {
+    const more = el("button", "btn", tr("再显示 {p1} 条", { p1: Math.min(LAN_PAGE, total - shown) }));
+    more.type = "button";
+    more.onclick = () => o.onVisible(shown + LAN_PAGE);
+    body.append(more);
+  }
+  return body;
+}
+
+/** 字节数（安装前确认页与行里的「大小」共用一套说法）。 */
+export function lanBytes(n: number): string {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${(v / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 一行上的动作全由 `ExtManager` 提供：这一栏只管画，不碰桥、不碰装 / 卸的逻辑。 */
+export interface LanRowActions {
+  /** 只读（公网 / 非本机）：所有写动作禁掉。 */
+  ro: boolean;
+  /** 有写操作在飞：按钮一律禁用。 */
+  busy: boolean;
+  /** 自己的节点 id（等于发布者的条目多一颗「删除」）。 */
+  selfNodeId: string | null;
+  armed: (key: string) => boolean;
+  repaint: () => void;
+  install: (it: LanMarketItem) => void;
+  uninstall: (it: LanMarketItem) => void;
+  remove: (it: LanMarketItem) => void;
+}
+
+/** 市场里的一行：左边是说明（名字 / 标签 / 描述 / 原发布者 / 依赖与备注），右边三个动作。 */
+export function lanMarketRow(it: LanMarketItem, a: LanRowActions): HTMLElement {
+  const row = el("div", "login-row");
+  row.append(rowName(it), rowActs(it, a));
+  return row;
+}
+
+function rowName(it: LanMarketItem): HTMLElement {
+  const name = el("div", "login-name");
+  const tags: string[] = [
+    it.type === "skill" ? tr("技能") : it.type === "extension" ? tr("扩展") : tr("MCP 服务"),
+    `v${it.version}`,
+  ];
+  if (it.needsNetwork) tags.push(tr("需联网"));
+  if (it.needsVars) tags.push(tr("需填变量"));
+  if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
+  name.append(el("strong", "", it.name || it.id), el("span", "ext-kind", ` · ${tags.join(" · ")}`));
+  name.append(
+    el(
+      "div",
+      "ext-desc",
+      [
+        it.description,
+        it.category ? tr("分类：{p1}", { p1: it.category }) : "",
+        it.delivery === "archive" ? lanBytes(it.size) : tr("无实体包"),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+  );
+  name.append(
+    el(
+      "div",
+      "ext-desc",
+      tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
+        p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`,
+        p2: it.providerLabel || tr("本机"),
+        p3: it.sha256.slice(0, 12),
+      }),
+    ),
+  );
+  if (it.dependencies) name.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
+  if (it.notes) name.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));
+  return name;
+}
+
+function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
+  const acts = el("div", "login-acts");
+  const install = el(
+    "button",
+    it.installed && !it.hasUpdate ? "btn" : "btn primary",
+    it.installed && it.hasUpdate ? tr("更新") : tr("安装"),
+  );
+  install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
+  install.onclick = () => a.install(it);
+  acts.append(install);
+  if (it.installed) acts.append(actButton(tr("卸载"), a, () => a.uninstall(it), `market-uninstall:${it.key}`));
+  // 自己发布的条目才能删（别人发布的删不掉，桥那边也会拒）。
+  if (a.selfNodeId === it.publisher)
+    acts.append(actButton(tr("删除"), a, () => a.remove(it), `market-delete:${it.key}`));
+  return acts;
+}
+
+/** 需要两步确认的动作：第一次点只是把按钮变成「再点一次」的告警态（`armed` 由面板记时）。 */
+function actButton(label: string, a: LanRowActions, run: () => void, key: string): HTMLButtonElement {
+  const b = el("button", "btn ghost", label);
+  b.disabled = a.ro || a.busy;
+  b.onclick = () => {
+    if (!a.armed(key)) {
+      a.repaint();
+      return;
+    }
+    run();
+  };
+  return b;
+}

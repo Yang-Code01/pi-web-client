@@ -44,6 +44,7 @@ export const WINDOW_IDS = [
   "thinking",
   "branch",
   "fileconsole",
+  "e2e",
   "filesearch",
   "handoff",
   "hotdeploy",

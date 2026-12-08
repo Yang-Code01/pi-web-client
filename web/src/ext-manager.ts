@@ -25,6 +25,16 @@ import { errText, fmtNum, fmtTime, tr } from "./i18n/index.ts";
 import { pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { checkName, freeName, secretVarName, serverNameFor } from "./mcpstore.ts";
+import {
+  applyLanFilter,
+  LAN_PAGE,
+  lanMarketBody,
+  lanMarketRow,
+  readLanFilter,
+  saveLanFilter,
+  type LanFilter,
+} from "./lan-market-filter.ts";
+import "./lan-market.css";
 import { type Me, type SessionState } from "./types.ts";
 import { type SheetKind } from "./sheet-host.ts";
 import { type ServerFrameType } from "./frames.ts";
@@ -387,6 +397,11 @@ export class ExtManager {
     file: File | null;
   } | null = null;
 
+  /** D549：局域网市场的筛选与批次。筛选只存本机（`localStorage`），不进协议。 */
+  private lanFilter: LanFilter = readLanFilter();
+
+  private lanVisible = LAN_PAGE;
+
   private lanBusy: string | null = null;
 
   private lanProgress: string | null = null;
@@ -472,13 +487,6 @@ export class ExtManager {
     });
   }
 
-  private lanBytes(n: number): string {
-    const v = Number(n) || 0;
-    if (v < 1024) return `${v} B`;
-    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
-    return `${(v / 1024 / 1024).toFixed(1)} MB`;
-  }
-
   /** D248 第四 tab：公告与 blobs 解耦，确认页分列原发布者与提供字节的镜像。 */
   private paintLanMarket(host: HTMLElement): void {
     const ro = Boolean(this.host.me.public);
@@ -519,85 +527,38 @@ export class ExtManager {
     if (!state.items.length) {
       host.append(el("div", "settings-hint", state.loading ? tr("查询中…") : tr("没有找到")));
     } else {
-      const list = el("div", "login-list");
-      for (const it of state.items) list.append(this.lanMarketRow(it, ro));
-      host.append(list);
+      // D549：左侧竖排筛选栏（分类 / 类型 / 只看已安装）+ 右侧搜索、排序、30 条一批。
+      // 控件改筛选 → 存盘、批次归零、整栏重画；「再显示 30 条」只改批次。
+      host.append(
+        lanMarketBody({
+          items: state.items,
+          filtered: applyLanFilter(state.items, this.lanFilter),
+          filter: this.lanFilter,
+          visible: this.lanVisible,
+          onChange: () => {
+            saveLanFilter(this.lanFilter);
+            this.lanVisible = LAN_PAGE;
+            this.paintExtIfOpen();
+          },
+          onVisible: (n) => {
+            this.lanVisible = n;
+            this.paintExtIfOpen();
+          },
+          rowOf: (it) =>
+            lanMarketRow(it, {
+              ro,
+              busy: Boolean(this.lanBusy),
+              selfNodeId: state.self?.nodeId ?? null,
+              armed: (key) => this.extArmed(key),
+              repaint: () => this.paintExtIfOpen(),
+              install: (x) => this.openLanInstall(x),
+              uninstall: (x) => this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }),
+              remove: (x) => this.lanOp({ type: "market.delete", publisher: x.publisher, id: x.id }),
+            }),
+        }),
+      );
     }
     this.lanPublishForm(host, ro);
-  }
-
-  private lanMarketRow(it: LanMarketItem, ro: boolean): HTMLElement {
-    const row = el("div", "login-row");
-    const name = el("div", "login-name");
-    const tags: string[] = [
-      it.type === "skill" ? tr("技能") : it.type === "extension" ? tr("扩展") : tr("MCP 服务"),
-      `v${it.version}`,
-    ];
-    if (it.needsNetwork) tags.push(tr("需联网"));
-    if (it.needsVars) tags.push(tr("需填变量"));
-    if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
-    name.append(el("strong", "", it.name || it.id), el("span", "ext-kind", ` · ${tags.join(" · ")}`));
-    name.append(
-      el(
-        "div",
-        "ext-desc",
-        [
-          it.description,
-          it.category ? tr("分类：{p1}", { p1: it.category }) : "",
-          it.delivery === "archive" ? this.lanBytes(it.size) : tr("无实体包"),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      ),
-    );
-    name.append(
-      el(
-        "div",
-        "ext-desc",
-        tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
-          p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`,
-          p2: it.providerLabel || tr("本机"),
-          p3: it.sha256.slice(0, 12),
-        }),
-      ),
-    );
-    if (it.dependencies) name.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
-    if (it.notes) name.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));
-    const acts = el("div", "login-acts");
-    const install = el(
-      "button",
-      it.installed && !it.hasUpdate ? "btn" : "btn primary",
-      it.installed && it.hasUpdate ? tr("更新") : tr("安装"),
-    ) as HTMLButtonElement;
-    install.disabled = ro || Boolean(this.lanBusy) || (it.delivery === "archive" && !it.providers.length);
-    install.onclick = () => this.openLanInstall(it);
-    acts.append(install);
-    if (it.installed) {
-      const rm = el("button", "btn ghost", tr("卸载")) as HTMLButtonElement;
-      rm.disabled = ro || Boolean(this.lanBusy);
-      rm.onclick = () => {
-        if (!this.extArmed(`market-uninstall:${it.key}`)) {
-          this.paintExtIfOpen();
-          return;
-        }
-        this.lanOp({ type: "market.uninstall", publisher: it.publisher, id: it.id });
-      };
-      acts.append(rm);
-    }
-    if (this.lanMarket.self?.nodeId === it.publisher) {
-      const del = el("button", "btn ghost", tr("删除")) as HTMLButtonElement;
-      del.disabled = ro || Boolean(this.lanBusy);
-      del.onclick = () => {
-        if (!this.extArmed(`market-delete:${it.key}`)) {
-          this.paintExtIfOpen();
-          return;
-        }
-        this.lanOp({ type: "market.delete", publisher: it.publisher, id: it.id });
-      };
-      acts.append(del);
-    }
-    row.append(name, acts);
-    return row;
   }
 
   /** D248 安装前明示：原发布者 / 镜像主机 / 风险 / MCP 要自己填的变量。 */

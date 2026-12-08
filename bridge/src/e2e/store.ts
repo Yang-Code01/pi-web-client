@@ -1,0 +1,284 @@
+/**
+ * e2e 用例库的存储层（D550 / D551 / D554）。
+ *
+ * 落盘：
+ *   `<state>/e2e/<组>/<用例>/CASE.md`     正文（前置 / 步骤 / 期望），人可以读、可以进 git
+ *   `<state>/e2e/<组>/<用例>/case.json`   元数据（命令 / cwd / 期望摘要 / 票号 / 时间）
+ *   `<state>/e2e-runs/<组>/<用例>.json`   本机回归账本（最近 5 次），**故意放在用例目录之外**：
+ *                                         用例目录将来要能整包发布或进 git，跑的结果是「这台机器 +
+ *                                         这个人当时的环境」，跨机会互相污染（D554）。
+ *
+ * 目录名就是身份（D551）：组名 / 用例名都不做 slug 化，校验不过就直接拒绝（见 `checkName`）——
+ * 一旦 slug 化，页面上的名字与盘上的目录就对不上，别人装下来更对不上。
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { ensureDir, quarantineStateFile, readJson, statePath, writeJson } from "../paths.ts";
+import {
+  caseTemplate,
+  checkName,
+  normalizeMeta,
+  RUN_KEEP,
+  type E2eCase,
+  type E2eCaseMeta,
+  type E2eRun,
+} from "./model.ts";
+
+export function e2eRoot(): string {
+  return statePath("e2e");
+}
+
+export function runsRoot(): string {
+  return statePath("e2e-runs");
+}
+
+function dirs(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+      .map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+/** 目录名 → 绝对路径，顺手确认它真的落在根下面（防 `..` 之类的拼接）。 */
+function inside(root: string, ...parts: string[]): string {
+  const abs = path.resolve(root, ...parts);
+  const rel = path.relative(root, abs);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("路径越界");
+  return abs;
+}
+
+function readMeta(abs: string, group: string, name: string): E2eCaseMeta {
+  const raw = readJson<unknown>(path.join(abs, "case.json"), null);
+  return normalizeMeta(raw, group, name);
+}
+
+function writeMeta(abs: string, meta: E2eCaseMeta): void {
+  writeJson(path.join(abs, "case.json"), meta);
+}
+
+/** 全部用例的元数据（不含正文与账本）。读不动的那一条跳过，不让一颗坏文件拖垮整栏。 */
+export function listCases(): E2eCaseMeta[] {
+  const root = e2eRoot();
+  const out: E2eCaseMeta[] = [];
+  for (const group of dirs(root)) {
+    for (const name of dirs(path.join(root, group))) {
+      try {
+        const abs = inside(root, group, name);
+        if (!fs.existsSync(path.join(abs, "case.json")) && !fs.existsSync(path.join(abs, "CASE.md"))) continue;
+        out.push(readMeta(abs, group, name));
+      } catch {
+        /* 读不了的一条：跳过 */
+      }
+    }
+  }
+  out.sort((a, b) => b.updatedAt - a.updatedAt || a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+  return out;
+}
+
+export function readRuns(group: string, name: string): E2eRun[] {
+  const file = path.join(runsRoot(), group, `${name}.json`);
+  const raw = readJson<{ runs?: unknown }>(file, {});
+  const list = Array.isArray(raw?.runs) ? raw.runs : [];
+  return list
+    .map((r) => {
+      const o = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+      const result: E2eRun["result"] =
+        o.result === "pass" || o.result === "fail" || o.result === "blocked" ? o.result : "blocked";
+      return {
+        at: Number(o.at) || 0,
+        result,
+        sessionId: typeof o.sessionId === "string" ? o.sessionId : "",
+        note: typeof o.note === "string" ? o.note : "",
+      };
+    })
+    .filter((r) => r.at > 0)
+    .slice(0, RUN_KEEP);
+}
+
+/** 读一条用例：正文 + 元数据 + 最近几次结果。目录不在时返回 null（页面显示「还没装」）。 */
+export function readCase(group: string, name: string): E2eCase | null {
+  const root = e2eRoot();
+  try {
+    if (checkName("组", group) || checkName("用例", name)) return null;
+    const abs = inside(root, group, name);
+    if (!fs.existsSync(abs)) return null;
+    const meta = readMeta(abs, group, name);
+    let body = "";
+    try {
+      body = fs.readFileSync(path.join(abs, "CASE.md"), "utf8");
+    } catch {
+      body = caseTemplate(meta);
+    }
+    return { ...meta, body, runs: readRuns(group, name) };
+  } catch {
+    return null;
+  }
+}
+
+export interface SaveCaseInput {
+  group: string;
+  name: string;
+  /** 不给就保留盘上的原正文；新建时给模板。 */
+  body?: string;
+  meta?: Partial<Pick<E2eCaseMeta, "command" | "cwd" | "expect" | "jira" | "tags">>;
+  /** 改名前的位置（重命名用例；留空 = 新建或原地保存）。 */
+  from?: { group: string; name: string };
+}
+
+/**
+ * 新建 / 覆盖保存一条用例，返回落盘后的完整用例。
+ * 校验不过抛错（文案直接给页面），不做静默纠正 —— 名字就是身份，纠正了就对不上。
+ */
+/** 新旧字段合并成一份完整元数据（`input.meta` 优先，其次盘上那份，都没有就给空）。 */
+function mergeMeta(input: SaveCaseInput, base: E2eCase | null, group: string, name: string, now: number): E2eCaseMeta {
+  // 缺的字段交给 `normalizeMeta` 收口（空串 / 空数组），这里只负责「新值优先，其次盘上那份」。
+  const next: Partial<E2eCaseMeta> = input.meta ?? {};
+  const prev: Partial<E2eCaseMeta> = base ?? {};
+  return normalizeMeta(
+    {
+      command: next.command ?? prev.command,
+      cwd: next.cwd ?? prev.cwd,
+      expect: next.expect ?? prev.expect,
+      jira: next.jira ?? prev.jira,
+      tags: next.tags ?? prev.tags,
+      createdAt: prev.createdAt ?? now,
+      updatedAt: now,
+    },
+    group,
+    name,
+  );
+}
+
+/** 改名之后把旧位置整块搬走（连同账本），别留一份幽灵条目。 */
+function dropOld(root: string, from: { group: string; name: string }, group: string, name: string): void {
+  try {
+    fs.rmSync(inside(root, from.group, from.name), { recursive: true, force: true });
+  } catch {
+    /* 删不掉旧目录只影响观感 */
+  }
+  moveRuns(from.group, from.name, group, name);
+}
+
+export function saveCase(input: SaveCaseInput): E2eCase {
+  const group = String(input.group ?? "").trim();
+  const name = String(input.name ?? "").trim();
+  const err = checkName("组", group) ?? checkName("用例", name);
+  if (err) throw new Error(err);
+  const root = ensureDir(e2eRoot());
+  const abs = inside(root, group, name);
+  const prev = input.from?.group ? readCase(input.from.group, str(input.from.name)) : null;
+  const now = Date.now();
+  const base = prev ?? readCase(group, name);
+  const meta = mergeMeta(input, base, group, name, now);
+  ensureDir(abs);
+  writeMeta(abs, meta);
+  const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
+  fs.writeFileSync(path.join(abs, "CASE.md"), body, "utf8");
+  const from = input.from;
+  if (from && (from.group !== group || from.name !== name)) dropOld(root, from, group, name);
+  return { ...meta, body, runs: readRuns(group, name) };
+}
+
+/** 帧里的名字都是 `unknown`，这里只认字符串。 */
+function str(v: unknown): string {
+  return typeof v === "string" ? v : "";
+}
+
+export function removeCase(group: string, name: string): boolean {
+  try {
+    if (checkName("组", group) || checkName("用例", name)) return false;
+    const abs = inside(e2eRoot(), group, name);
+    fs.rmSync(abs, { recursive: true, force: true });
+    dropRuns(group, name);
+    // 组空了就不存在了（D551：没有空组）。
+    const groupDir = path.join(e2eRoot(), group);
+    if (!dirs(groupDir).length) fs.rmSync(groupDir, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 组改名 = 批量改这一组里每条用例的 `case.json`（D551 的代价段）。返回搬动的条数。 */
+export function renameGroup(from: string, to: string): number {
+  if (checkName("组", from)) throw new Error(`组名不合法：${from}`);
+  const err = checkName("组", to);
+  if (err) throw new Error(err);
+  const src = path.join(e2eRoot(), from);
+  const dst = inside(e2eRoot(), to);
+  if (!fs.existsSync(src)) throw new Error(`没有这个组：${from}`);
+  if (fs.existsSync(dst)) throw new Error(`组「${to}」已经存在`);
+  ensureDir(path.dirname(dst));
+  fs.renameSync(src, dst);
+  let n = 0;
+  for (const name of dirs(dst)) {
+    try {
+      const abs = path.join(dst, name);
+      const meta = readMeta(abs, to, name);
+      writeMeta(abs, { ...meta, group: to, updatedAt: Date.now() });
+      moveRuns(from, name, to, name);
+      n++;
+    } catch {
+      /* 单条搬不动不影响其它 */
+    }
+  }
+  return n;
+}
+
+// ------------------------------------------------------------------ 账本（本机最近 5 次）
+
+function moveRuns(fromGroup: string, fromName: string, group: string, name: string): void {
+  const runs = readRuns(fromGroup, fromName);
+  if (!runs.length) return;
+  dropRuns(fromGroup, fromName);
+  writeRuns(group, name, runs);
+}
+
+function writeRuns(group: string, name: string, runs: E2eRun[]): void {
+  const file = path.join(ensureDir(path.join(runsRoot(), group)), `${name}.json`);
+  writeJson(file, { runs: runs.slice(0, RUN_KEEP) });
+}
+
+function dropRuns(group: string, name: string): void {
+  try {
+    fs.rmSync(path.join(runsRoot(), group, `${name}.json`), { force: true });
+    const dir = path.join(runsRoot(), group);
+    if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
+  } catch {
+    /* 没有就没有 */
+  }
+}
+
+/** 记一笔结果：追加到最前，只留最近 `RUN_KEEP` 次（D554）。返回记完的账本。 */
+export function recordRun(group: string, name: string, run: Partial<E2eRun>): E2eRun[] {
+  if (checkName("组", group) || checkName("用例", name)) throw new Error("用例位置不合法");
+  const result = run.result === "pass" || run.result === "fail" ? run.result : "blocked";
+  const entry: E2eRun = {
+    at: Number(run.at) || Date.now(),
+    result,
+    sessionId: typeof run.sessionId === "string" ? run.sessionId : "",
+    note: typeof run.note === "string" ? run.note.slice(0, 2000) : "",
+  };
+  // 读坏了就先留档再从空账本起：丢一次结果比拿空账本覆盖掉以往 5 次强（paths.ts 的规矩）。
+  const file = path.join(runsRoot(), group, `${name}.json`);
+  if (fs.existsSync(file) && !readJson<unknown>(file, null)) quarantineStateFile(file);
+  const runs = [entry, ...readRuns(group, name)].slice(0, RUN_KEEP);
+  writeRuns(group, name, runs);
+  return runs;
+}
+
+/** 给面板用的组摘要：组名 / 条数 / 最近活动（D551：左栏按「组的最近活动」排）。 */
+export function groupSummary(cases: E2eCaseMeta[]): { name: string; n: number; lastAt: number }[] {
+  const map = new Map<string, { name: string; n: number; lastAt: number }>();
+  for (const c of cases) {
+    const g = map.get(c.group) ?? { name: c.group, n: 0, lastAt: 0 };
+    g.n++;
+    g.lastAt = Math.max(g.lastAt, c.updatedAt || c.createdAt);
+    map.set(c.group, g);
+  }
+  return [...map.values()].sort((a, b) => b.lastAt - a.lastAt || a.name.localeCompare(b.name));
+}

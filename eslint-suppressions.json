@@ -3638,7 +3638,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 36
+      "count": 33
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 8
@@ -3656,7 +3656,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 10
+      "count": 9
     },
     "max-lines": {
       "count": 1

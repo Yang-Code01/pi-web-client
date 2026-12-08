@@ -304,6 +304,8 @@ import {
   slidesProbe,
 } from "./slides/index.ts";
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
+import { handleE2eFrame } from "./e2e/frames.ts";
+import { registerE2eMcp, serveE2eMcp } from "./e2e/mcp.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
 import { LearningStore } from "./learning/store.ts";
@@ -1195,6 +1197,8 @@ async function main(): Promise<void> {
     // 这里必须同时看 publicReq：cloudflared 由本进程本地起（tunnel.ts 的 --url 127.0.0.1），
     // 隧道请求的 remoteAddress 也是回环，只判 loopbackPeer 等于给公网开了后门。
     const loopbackPeer = isLoopbackPeer(peerOf(req));
+    // 回归用例库的 MCP 端点（D553）：自带 token，所以坐在 cookie 闸门前面；只认本机回环。
+    if (await serveE2eMcp(req, res, url, loopbackPeer && !publicReq)) return;
     if (url.pathname.startsWith("/api/peer") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
     }
@@ -3768,6 +3772,15 @@ async function main(): Promise<void> {
         return;
       }
       try {
+        if (
+          await handleE2eFrame(msg, {
+            send,
+            sessions,
+            log,
+            currentSessionId: (ws as unknown as { watching?: string }).watching ?? null,
+          })
+        )
+          return;
         // `as ClientFrameType`：case 标签不在帧词表里（拼错、已删的帧）当场 TS2678，不用等收到那一帧
         // 才发现。臂里的 `msg.foo` 仍是 any —— 见 frames.ts 文件头「怎么用它」。
         switch (msg.type as ClientFrameType) {
@@ -6268,6 +6281,8 @@ async function main(): Promise<void> {
 
   // 有壳时（壳把 `PI_HOST_LINK` 塞进环境）：监听零号口，流量全由壳转进来；pid 文件、公网口、隧道都归壳。
   const linkedPath = process.env.PI_HOST_LINK ?? "";
+  // D553：启动时把用例库的 MCP 端点登记进 pi 的全局 mcp.json（撞名先判后写）。
+  if (!registerE2eMcp(cfg.port)) log("e2e: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
 
   process.on("exit", () => {
     peer.stop();

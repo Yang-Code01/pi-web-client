@@ -10994,7 +10994,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改。** 右侧列表宽度少 236px；窄版要按 `@container` 判（**不要** `@media`，见 D263）把筛选栏折成顶部一行，否则列表只剩半屏。分类只取第一段意味着 `公司/售后/Jira` 与 `公司/内网通` 会合并成同一颗「公司」—— 想分细就用搜索框。
 
-**未实现。** 本轮只落决定。实现还有：`paintLanMarket()` 重画、筛选状态进 `lanMarket` 状态机、滚到底分批的钩子。
+**已实现（2026-12-08，`feat/e2e-case-library`）。** 判据（分类第一段 / 类型 / 已安装 / 关键字 / 四种排序 / `localStorage` 回默认）在 `web/src/lan-market-query.ts`，界面在 `web/src/lan-market-filter.ts`（`paintLanMarket()` 只转调），单测 `web/tests/lan-market-query-unit.mjs`。分批做成「再显示 30 条」按钮而不是滚到底的钩子：这一栏的滚动容器在设置控制台里是 `.st-pane`、在弹窗里是 `.settings-body`，挂滚动监听得同时认两个宿主，按钮更直白。
 
 ## D550 回归用例库是独立模块：代码 / 存储 / 界面三层都不寄生在技能里（用户 2026-12-08「回归的 e2e 应该作为一个独立的模块」「不要做成 skill」）
 
@@ -11013,6 +11013,8 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **原型。** 六个变体（用例库 A/B/C × 市场筛选行 A/B/C）在 throwaway 分支 `proto/e2e-case-library-ui`（`web/prototypes/e2e-case-library-proto.html`，自包含 HTML，`?screen=&variant=` 切换）。选型结论就是本条与 D549。
 
+**已实现（2026-12-08）。** 桥：`bridge/src/e2e/model.ts`（名字校验 / 模板）、`store.ts`（`<state>/e2e/<组>/<用例>/`）、`frames.ts`（`e2e.*` 一族，`index.ts` 只加一处 `handleE2eFrame()` 判据）。页面：`web/src/e2e/panel.ts`（三栏、`App.msgRouter` 认领），顶栏按钮自己建自己重画（`App` 只调 `mount()` / `paintButton()`，`app.ts` 行数反而少 6 行）。
+
 ## D551 用例组就是组名字符串：没有组表，一条用例只属一个组，Jira 票号只是一种写法
 
 **决定。** 组的身份 = `case.json` 里那行组名；**同名即同组**（两个人各写「登录回归」就是同一个组）。不建 `groups.json`、不存颜色 / 顺序 / 描述；一条用例只属一个组；Jira 票只是组名的一种写法（`ABC-123`），不单设实体，面板上认得出「像票号」就多给一个跳 Jira 的入口。
@@ -11029,7 +11031,9 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **为什么。** 复用零中心广播与那份 `(publisher, id)` + `(version, at)` 裁决，不新开 peer 端点、不多一套缓存各自老化。
 
-**代价 / 可改。** ①`docs/lan-market-protocol.md` §6 那张表与两处 `normalizeRecord` 都要改（本轮不动）。②**旧节点的行为要真机验**：`normalizeRecord` 对不认识的 `type` 落回 `skill`，所以旧桥会把 `e2e` 条目显示成技能 —— 它没有这个 type 的安装分派，不该装错位置，但这条得实测确认，别只靠读代码。
+**代价 / 可改。** ①`docs/lan-market-protocol.md` §6 那张表与两处 `normalizeRecord` 都要改（**这次仍未动**，见下面「现状」）。②**旧节点的行为要真机验**：`normalizeRecord` 对不认识的 `type` 落回 `skill`，所以旧桥会把 `e2e` 条目显示成技能 —— 它没有这个 type 的安装分派，不该装错位置，但这条得实测确认，别只靠读代码。
+
+**现状（2026-12-08）。** 用例库的本地存储 / 面板 / MCP / 自动执行先落地了，**市场共享这一段没做**：`type: "e2e"` 还没加进两处白名单，公告里的 `e2e` 子对象、安装分派与协议文档都没改。没做的原因不是遗漏 —— 发布 / 安装要跟 D552 的协议改动 + 旧节点实测一起做，单独半截会让人装到错位置。下一步要把这一段补上时，先改协议文档再改代码。
 
 ## D553 MCP 服务：桥回环的 streamable-HTTP + 全局 mcp.json 自动注册 + `deferred` 曝光；只读与记账，不提供 run
 
@@ -11057,4 +11061,17 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改。** ①多一条「建会话后自动发第一句」的链路，要防重复触发（请求 id + 同名会话检查）。②第一句一发出 pi 就开跑，想反悔只能中断那一轮 —— 所以拦重复那一层必须真的挡住。③5 次是「够看趋势」的经验值，可改。
 
-**未实现。** 本轮只落决定。
+**已实现（2026-12-08）。** `bridge/src/e2e/frames.ts` 的 `runCase()`：同名且 `running || starting` 先回 `e2e.run.blocked`（面板画「切过去 / 再开一个」，后者带 `force: true` 且新会话名加「· 2」）；`sessions.create()` → 立刻 `prompt()`（桥自己的 boot 队列会等 pi 装完扩展）。第一句带 `CASE.md` 与 `case.json` 的**绝对路径**、命令、cwd，并要求跑完调 `mcp__e2e__record_run`。真机自检（隔离桥 + 真 WS）验过：`e2e.run` 建出会话并回 `e2e.ran`；cwd 不存在时回「开会话失败」，不是静默。
+
+## D555 用例库实现里决定本身没写的三件小事：MCP 的 token 放 URL、账本放在用例目录外、分批用按钮
+
+D549–D554 定了「做什么」，实现时有三处必须自己选，记在这里免得下一个人重推一遍。
+
+**决定。**
+
+- **MCP 端点鉴权 = 回环 + 本机 token（放 URL 的 `?t=`）**。pi 的 `StreamableHttpTransport` 不带我们的 cookie，只用回环判据在隧道 / 端口转发下不够（cloudflared 由本进程起，隧道请求的 remoteAddress 也是回环）。token 落在 `<state>/e2e-mcp-token`（`0600`），每次启动按实际端口重写到 `mcp.json` 的 `url` 里；错 token 一律 403。
+- **账本放 `<state>/e2e-runs/<组>/<用例>.json`，不在用例目录里**。D550 的用例目录将来要能整包发布 / 进 git，跑的结果是「这台机器 + 这个人」，放进去会让每次回归都污染一份共享内容（D554 的理由在存储层也要成立）。
+- **分批用「再显示 30 条」按钮，不挂滚动监听**。D549 说 30 条一批；滚动容器在弹窗里是 `.settings-body`、在设置控制台里是 `.st-pane`，挂监听要同时认两个宿主且回包时容易抖。按钮还能被键盘与读屏器用。
+- **MCP 端点只做 JSON 回包，GET 回 405**：pi 的 `StreamableHttpTransport` 在收到 405 时就不开服务端流，我们也不需要推送；`DELETE`（客户端关闭时发）回 204。
+
+**代价 / 可改。** ①token 在 URL 里会出现在 pi 的日志与进程参数里（`mcp.json` 本来就是敏感文件，且只在本机回环上）；想更严可以改成 header，代价是要在 `mcp.json` 里写死一个 `Authorization`（用户改端口时要手动同步）。②重启桥会换 session id 与端口，`mcp.json` 每次启动重写一遍；换端口后旧进程里的 pi 若还在跑，会拿到 404（客户端会重连）。
