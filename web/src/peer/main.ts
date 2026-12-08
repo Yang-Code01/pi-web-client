@@ -34,7 +34,7 @@ import { renderContactDetail as contactDetailView, type ContactDetailHost } from
 import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mention-picker.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
-import { bootThread, keepListScroll, useThread } from "./ui-memory.ts";
+import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";
 import { composeHint } from "./compose-hint.ts";
@@ -3194,7 +3194,7 @@ const peopleOf = (t: Thread): MentionUser[] =>
 async function markUnread(t: Thread): Promise<void> {
   try {
     if (S.thread === t.nodeId) {
-      S.thread = null;
+      S.thread = forgetThread();
       S.mview = "list";
       app.dataset.mview = "list";
     }

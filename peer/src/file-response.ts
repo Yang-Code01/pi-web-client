@@ -46,23 +46,26 @@ export function sendFile(
   headers: Record<string, string | number>,
   rangeHeader?: string,
 ): void {
+  // 空文件先挡：`size - 1` 是负数，按区间算会把 content-length 算成 1，身子却是空的
+  // （客户端报 ERR_CONTENT_LENGTH_MISMATCH）。空文件的 content-length 只能是 0。
+  if (size === 0) {
+    res.writeHead(200, { ...headers, "accept-ranges": "bytes", "content-length": 0 });
+    res.end();
+    return;
+  }
   const range = parseRange(rangeHeader, size);
   if (range === "unsatisfiable") {
     res.writeHead(416, { ...headers, "accept-ranges": "bytes", "content-range": `bytes */${size}` });
     res.end();
     return;
   }
-  const [start, end] = range ?? [0, Math.max(0, size - 1)];
+  const [start, end] = range ?? [0, size - 1];
   res.writeHead(range ? 206 : 200, {
     ...headers,
     "accept-ranges": "bytes",
-    "content-length": Math.max(0, end - start + 1),
+    "content-length": end - start + 1,
     ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
   });
-  if (size === 0) {
-    res.end();
-    return;
-  }
   const stream = fs.createReadStream(file, { start, end });
   // 拖进度条会一口气取消好几个区间请求：客户端走了就把读流也关掉，别让它在后台读完整份。
   res.on("close", () => stream.destroy());

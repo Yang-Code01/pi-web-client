@@ -131,6 +131,9 @@ page.on("response", (res) => {
       status: res.status(),
       acceptRanges: res.headers()["accept-ranges"] ?? "",
       len: res.headers()["content-length"] ?? "",
+      // 带上它自己那条请求的 Range：Chrome 可能先发一条整份的 200 再发分段的 206，
+      // 拿 `mediaRes[0]` 去判「认不认区间」会把「没走分段」误判成「服务端不支持」。
+      range: res.request().headers()["range"] ?? "",
     });
 });
 
@@ -161,14 +164,10 @@ check(
 );
 
 const mediaRange = mediaReqs.find((r) => r.range)?.range ?? "";
-const mediaStatus = mediaRes[0]?.status ?? 0;
+const ranged = mediaRes.find((r) => r.range);
 check("浏览器取媒体时带了 Range", Boolean(mediaRange), mediaRange || "（没带，Chrome 这次没走分段）");
-check("这条媒体请求回的是 206", mediaStatus === 206, String(mediaStatus));
-check(
-  "这条媒体请求声明了 Accept-Ranges",
-  (mediaRes[0]?.acceptRanges ?? "") === "bytes",
-  mediaRes[0]?.acceptRanges || "(无)",
-);
+check("这条媒体请求回的是 206", ranged?.status === 206, String(ranged?.status ?? "没有带 Range 的响应"));
+check("这条媒体请求声明了 Accept-Ranges", (ranged?.acceptRanges ?? "") === "bytes", ranged?.acceptRanges || "(无)");
 
 // 真拖一次：设 currentTime，等到 seeked，位置要落在新地方而不是弹回 0。
 const seek = await page.evaluate(async () => {

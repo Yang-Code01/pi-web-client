@@ -107,6 +107,16 @@ await sleep(300);
 list = await rows();
 check("点了第十条，它变成当前会话", list[9]?.on === true, JSON.stringify(list[9] ?? null));
 
+// 从页面自己写进去的那条拿 key（不硬抄 `peer.lastThread`）：改个 key 名本项就不该继续假绿。
+const threadKey = await page.evaluate((id) => {
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && localStorage.getItem(k) === id) return k;
+  }
+  return "";
+}, target.id);
+check("页面把「正在跟谁聊」记进了本地存储", Boolean(threadKey), threadKey || "(没找到)");
+
 // 关掉再打开 = iframe 重新加载这个页面。localStorage 跟着 origin 走，所以这里 reload 等价。
 await page.reload();
 await page.waitForSelector("#list .row", { timeout: 20000 });
@@ -117,7 +127,7 @@ const headName = (await page.$eval(".main .head .nm", (el) => el.textContent ?? 
 check("主区标题就是那个会话", headName.includes("测试用户10号"), headName || "(读不到)");
 
 // ---------------------------------------------------------------- 2. 记住的会话没了 → 退回第一条
-await page.evaluate(() => localStorage.setItem("peer.lastThread", "00000000-0000-4000-8000-ffffffffffff"));
+await page.evaluate((k) => localStorage.setItem(k, "00000000-0000-4000-8000-ffffffffffff"), threadKey);
 await page.reload();
 await page.waitForSelector("#list .row", { timeout: 20000 });
 await sleep(600);
@@ -128,7 +138,31 @@ check(
   `选中的是第 ${list.findIndex((r) => r.on) + 1} 条`,
 );
 
-// ---------------------------------------------------------------- 3. 拉到底之后不许弹回顶部
+// ---------------------------------------------------------------- 3. 「标为未读」之后重开，别把人又拽回去
+// 修前：标未读只是把 S.thread 置空、本地存储里的 id 还在，重开还原到那条会话，
+// 2.5 秒的轮询又把它标成已读，刚标的未读等于白标。
+await page.locator(`#list .row[data-id="${target.id}"]`).click();
+await sleep(200);
+await page.locator(`#list .row[data-id="${target.id}"]`).click({ button: "right" });
+await page.locator(".menu button", { hasText: "标为未读" }).first().click();
+await sleep(300);
+list = await rows();
+check(
+  "标为未读之后页面上一个会话都不选中",
+  list.every((r) => !r.on),
+  `选中的是第 ${list.findIndex((r) => r.on) + 1} 条`,
+);
+await page.reload();
+await page.waitForSelector("#list .row", { timeout: 20000 });
+await sleep(600);
+list = await rows();
+check(
+  "重开后仍然是「没在聊」的状态（未读不会被悄悄清掉）",
+  list.every((r) => !r.on),
+  `选中的是第 ${list.findIndex((r) => r.on) + 1} 条`,
+);
+
+// ---------------------------------------------------------------- 4. 拉到底之后不许弹回顶部
 await page.locator(`#list .row[data-id="${target.id}"]`).click();
 await sleep(200);
 const geom = await page.evaluate(() => {
@@ -163,6 +197,39 @@ const visible = await page.evaluate(() => {
   return r.top >= b.top - 2 && r.bottom <= b.bottom + 2;
 });
 check("最后一行还在视口里", visible);
+
+// ---------------------------------------------------------------- 5. 窄版钻取（列表被 display:none）也要记住位置
+// 窄容器里进聊天后 `.list` 整个隐藏，隐藏节点没有布局盒、scrollTop 恒为 0：
+// 只看 DOM 的话，聊完退回列表就又到顶了。
+await page.setViewportSize({ width: 640, height: 760 });
+await sleep(300);
+// 上一段点过会话，窄版这时在聊天页（列表 display:none）：先退回列表再看它能不能滚。
+if (
+  await page
+    .locator(".main .back-btn")
+    .first()
+    .isVisible()
+    .catch(() => false)
+)
+  await page.locator(".main .back-btn").first().click();
+await sleep(300);
+const narrow = await page.evaluate(() => {
+  const box = document.querySelector("#list .listbox");
+  if (!box) return null;
+  box.scrollTop = box.scrollHeight;
+  return { top: box.scrollTop, visible: box.clientHeight };
+});
+check("窄版列表也能滚", Boolean(narrow && narrow.visible > 0 && narrow.top > 100), JSON.stringify(narrow));
+await page.locator(`#list .row[data-id="${target.id}"]`).click();
+await sleep(5200);
+// 回来：窄版的返回按钮在聊天标题栏里（`.back-btn`）。
+await page.locator(".main .back-btn").first().click();
+await sleep(400);
+const narrowBack = await page.evaluate(() => {
+  const box = document.querySelector("#list .listbox");
+  return box ? { top: box.scrollTop, h: box.scrollHeight } : null;
+});
+check("窄版聊完退回列表，滚动条还在刚才那儿", Boolean(narrowBack && narrowBack.top > 100), JSON.stringify(narrowBack));
 
 check("页面没有抛错", errors.length === 0, errors.slice(0, 2).join(" | "));
 
