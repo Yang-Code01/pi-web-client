@@ -34,6 +34,7 @@ import type { Groups } from "./groups.ts";
 import { optOutIds } from "./groups.ts";
 import { editArgs } from "./edits.ts";
 import { BodyTooLargeError, MAX_BODY, isLoopback, json, readRaw } from "./httpkit.ts";
+import { sendFile } from "./file-response.ts";
 import { normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 import { assertMixedGate } from "./mixed-gate.ts";
 import { selfRow, selfThreadRow } from "./self-endpoints.ts";
@@ -1067,15 +1068,14 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const type = typeOf(stored.name, stored.mime);
         const head: Record<string, string | number> = {
           "content-type": type,
-          "content-length": stat.size,
           "content-disposition": `${inlineType(type) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(stored.name)}`,
           "cache-control": "private, max-age=60",
           "x-content-type-options": "nosniff",
         };
         // 别人发来的网页：沙箱里渲染（D302）。没有这一条，页面里点开就是下载或源码。
         if (isHtmlType(type)) head["content-security-policy"] = SANDBOX_CSP;
-        res.writeHead(200, head);
-        return void fs.createReadStream(stored.path).pipe(res);
+        // 带 Range 就切字节（206）：视频进度条要靠它跳。
+        return sendFile(res, stored.path, stat.size, head, req.headers.range);
       }
 
       if (url.pathname === "/fs" && req.method === "GET") {
@@ -1104,14 +1104,12 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const raw = mimeOf(file);
         const rawHead: Record<string, string | number> = {
           "content-type": raw,
-          "content-length": stat.size,
           "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
         };
         if (isHtmlType(raw)) rawHead["content-security-policy"] = SANDBOX_CSP;
-        res.writeHead(200, rawHead);
-        return void fs.createReadStream(file).pipe(res);
+        return sendFile(res, file, stat.size, rawHead, req.headers.range);
       }
 
       if (url.pathname === "/transfers" && req.method === "GET") {
