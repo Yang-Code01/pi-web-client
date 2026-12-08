@@ -78,6 +78,7 @@ export class GroupCallService {
       port: number;
       discovery: Discovery;
       history: History;
+      media?: { portMin: number; portMax: number; explicit?: boolean };
       log: (msg: string) => void;
     },
   ) {}
@@ -155,6 +156,9 @@ export class GroupCallService {
     const title = text(body.title) || "群通话";
     const ids = Array.isArray(body.members) ? body.members.map(String) : [];
     if (!groupId) throw new Error("缺少群");
+    if (ids.filter((id) => id !== this.opts.nodeId).length + 1 > MAX_PARTICIPANTS) {
+      throw new Error(`群人数超过上限（最多 ${MAX_PARTICIPANTS} 人）`);
+    }
     const session: GroupSession = {
       callId: randomUUID(),
       groupId,
@@ -173,7 +177,7 @@ export class GroupCallService {
       this.newMember(this.opts.nodeId, this.opts.nickname, "127.0.0.1", this.opts.port, hostToken, "joined"),
     );
     const invited: string[] = [];
-    for (const nodeId of ids.slice(0, MAX_PARTICIPANTS - 1)) {
+    for (const nodeId of ids) {
       if (nodeId === this.opts.nodeId) continue;
       const peer = this.opts.discovery.byId(nodeId);
       if (!peer || (peer.capabilities && !peer.capabilities.includes("call-v1"))) continue;
@@ -274,11 +278,20 @@ export class GroupCallService {
     const member = this.member(session, text(body.token), text(body.nodeId));
     if (!session || !member) throw new Error("bad token");
     if (session.state === "ended") throw new Error("call ended");
+    const joined = [...session.members.values()].filter((item) => item.state === "joined").length;
+    if (member.state === "ringing" && joined >= MAX_PARTICIPANTS) {
+      member.state = "left";
+      throw new Error(`会议人数已满（最多 ${MAX_PARTICIPANTS} 人）`);
+    }
     if (member.pc) {
       void member.pc.close();
       member.pc = undefined;
     }
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const media = this.opts.media;
+    const pc = new RTCPeerConnection({
+      iceServers: [],
+      ...(media?.explicit ? { icePortRange: [media.portMin, media.portMax] } : {}),
+    });
     member.pc = pc;
     pc.onTrack.subscribe((track) => {
       member.track = track;
@@ -428,7 +441,10 @@ export class GroupCallService {
         .slice(1, SLOTS + 1)
         .map((tx) => tx.sender);
       const wanted = Array.from({ length: SLOTS }, (_, i) => top[i]?.nodeId ?? "");
-      if (wanted.join(",") !== sub.slots.join(",")) {
+      const changed =
+        wanted.join(",") !== sub.slots.join(",") ||
+        senders.some((sender, i) => (top[i]?.track ?? null) !== sender.track);
+      if (changed) {
         sub.slots = wanted;
         void Promise.all(
           senders.map(async (sender, i) => {

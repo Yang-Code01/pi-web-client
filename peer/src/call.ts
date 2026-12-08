@@ -40,6 +40,7 @@ export class CallService {
       discovery: Discovery;
       history: History;
       bridgePort: number;
+      media: { portMin: number; portMax: number };
       log: (msg: string) => void;
     },
   ) {
@@ -49,6 +50,7 @@ export class CallService {
       port: opts.port,
       discovery: opts.discovery,
       history: opts.history,
+      media: opts.media,
       log: opts.log,
     });
   }
@@ -248,7 +250,7 @@ export class CallService {
       startedAt: Date.now(),
     };
     this.sessions.set(callId, session);
-    return { ...data, peer: { nodeId: this.opts.nodeId, nickname: title || "群通话" } };
+    return this.groupCreds(session);
   }
 
   acceptLocal(callId: string): Record<string, unknown> {
@@ -312,6 +314,8 @@ export class CallService {
       group: session.group,
       participants: session.group?.participants,
       title: session.title,
+      startedAt: session.startedAt ?? session.createdAt,
+      muted: true,
       peer: { nodeId: session.hostNodeId, nickname: session.title },
     };
   }

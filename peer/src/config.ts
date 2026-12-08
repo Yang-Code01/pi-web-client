@@ -32,7 +32,10 @@ export interface PeerConfig {
   avatar: string;
   /** 自己上传过的头像 hash（最近在前）。靠它把「我传的」和 avatars/ 里别人的缓存区分开。 */
   avatarHistory: string[];
+  /** 组播发现（地址 + 端口）。 */
   group: { address: string; port: number };
+  /** 群通话 SFU 的 UDP 媒体端口范围（werift）。固定范围便于防火墙放行。 */
+  media: { portMin: number; portMax: number; explicit: boolean };
   /** 手动地址兜底：`["192.168.1.5:7865"]`。组播不通时唯一的出路。 */
   manual: string[];
   /**
@@ -117,6 +120,11 @@ export function loadConfig(): PeerConfig {
   const group = saved.group ?? { address: DEFAULT_GROUP, port: DEFAULT_ANNOUNCE_PORT };
   // 手改 config.json 写进带空格 / 冒号的 repo，会 announce 出去一个谁也匹配不上的标识（评审 #17）。
   const savedRepo = typeof saved.updates?.repo === "string" ? saved.updates.repo.trim() : "";
+  const explicitMedia = Boolean(process.env.PI_PEER_MEDIA_PORT_MIN ?? process.env.PI_PEER_MEDIA_PORT_MAX);
+  const envMin = Number(process.env.PI_PEER_MEDIA_PORT_MIN ?? saved.media?.portMin ?? 40000);
+  const envMax = Number(process.env.PI_PEER_MEDIA_PORT_MAX ?? saved.media?.portMax ?? 40100);
+  const portMin = Number.isInteger(envMin) && envMin > 0 && envMin < 65535 ? envMin : 40000;
+  const portMax = Number.isInteger(envMax) && envMax > portMin && envMax <= 65535 ? envMax : portMin + 100;
   return {
     port: Number(process.env.PI_PEER_PORT || saved.port || DEFAULT_PORT),
     bind: process.env.PI_PEER_BIND || saved.bind || "0.0.0.0",
@@ -135,6 +143,7 @@ export function loadConfig(): PeerConfig {
       address: process.env.PI_PEER_GROUP || group.address,
       port: Number(process.env.PI_PEER_ANNOUNCE_PORT || group.port),
     },
+    media: { portMin, portMax, explicit: explicitMedia },
     manual: Array.isArray(saved.manual) ? saved.manual.filter((s) => typeof s === "string") : [],
     updates: {
       repo: isRepo(savedRepo) ? savedRepo : "",

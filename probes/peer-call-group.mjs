@@ -58,6 +58,23 @@ const made = await (
 ).json();
 check("建群成功", Boolean(made.group?.id), made.error);
 
+// 50 人上限：49 个被邀 + 自己 = 50 可以；50 个被邀 = 51 应被拒。
+const over = await fetch(`${base(A)}/api/peer/call/group-start`, {
+  method: "POST",
+  headers: { "content-type": "application/json", cookie: ca.header },
+  body: JSON.stringify({
+    group: "probe-overflow",
+    title: "overflow",
+    members: Array.from({ length: 50 }, (_, i) => `fake-${i}`),
+  }),
+});
+const overText = await over.text();
+check(
+  "51 人被明确拒绝",
+  over.status === 400 && overText.includes("最多 50 人"),
+  `${over.status} ${overText.slice(0, 120)}`,
+);
+
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch({
   channel: "msedge",
@@ -119,9 +136,37 @@ const clockA = await pa
   .catch(() => "00:00");
 check("A 群通话计时在走", clockA !== "00:00", clockA);
 
+// 主持人关标签页：SFU 在 peer 进程里，B 不该断；新页面能从会议卡片回到会议。
+await pa.close();
+await pb.waitForTimeout(3000);
+check("A 关标签页后 B 仍在会议", await pb.locator(".group-call").isVisible());
+check(
+  "A 关标签页后 B 仍看到 2 人",
+  (await pb.locator(".gc-person").count()) === 2,
+  String(await pb.locator(".gc-person").count()),
+);
+const pa2 = await mk(A, ca);
+await pa2.goto(`${base(A)}/peer`, { waitUntil: "networkidle" });
+await pa2.waitForTimeout(3200);
+if (!(await pa2.locator(".group-call").count())) {
+  const enter = pa2.getByText("进入会议", { exact: true }).first();
+  if (await enter.count()) await enter.click();
+  await pa2
+    .locator(".group-call")
+    .waitFor({ state: "visible", timeout: 5000 })
+    .catch(() => {});
+}
+check("A 新页面自动回到会议", await pa2.locator(".group-call").isVisible());
+check(
+  "A 新页面头像墙 2 人",
+  (await pa2.locator(".gc-person").count()) === 2,
+  String(await pa2.locator(".gc-person").count()),
+);
+check("B 没有因为 A 换页被踢出", await pb.locator(".group-call").isVisible());
+
 // 主持人全员静音。
-if (await pa.locator(".call-muteall").count()) {
-  await pa.locator(".call-muteall").click();
+if (await pa2.locator(".call-muteall").count()) {
+  await pa2.locator(".call-muteall").click();
   await pb.waitForTimeout(800);
   check(
     "B 收到全员静音并进入静音态",
@@ -134,7 +179,7 @@ if (await pa.locator(".call-muteall").count()) {
   check("A 有全员静音按钮", false);
 }
 
-await pa.locator(".call-hang").click();
+await pa2.locator(".call-hang").click();
 await pb.waitForTimeout(1200);
 check("挂断后 B 群通话面板关闭", (await pb.locator(".group-call").count()) === 0);
 check("没有页面错误", errors.length === 0, errors.join(" | "));

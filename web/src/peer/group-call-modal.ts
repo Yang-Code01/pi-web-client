@@ -43,6 +43,10 @@ export function buildGroupCallModal(
       ? [h("div", "empty", tr("{p1} 人版本不支持通话，未邀请", { p1: String(unsupported.length) }))]
       : []),
     h("div", "empty", tr("进会后默认静音；主持人可以一键全员静音。")),
+    h("div", "empty", tr("最多 50 人。")),
+    ...(navigator.userAgent.includes("Windows")
+      ? [h("div", "empty", tr("Windows 首次使用若听不到声音，请在防火墙里允许 node.exe 的「专用网络」。"))]
+      : []),
   );
   const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));

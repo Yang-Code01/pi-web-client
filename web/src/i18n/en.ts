@@ -6136,5 +6136,8 @@ export const en: Dict = {
   群语音通话: "Group voice call",
   群通话: "Group call",
   "进会后默认静音；主持人可以一键全员静音。": "You join muted; the host can mute everyone.",
+  "最多 50 人。": "Up to 50 people.",
+  "Windows 首次使用若听不到声音，请在防火墙里允许 node.exe 的「专用网络」。":
+    "On Windows, if you cannot hear anyone the first time, allow node.exe on private networks in Windows Firewall.",
   进入会议: "Join meeting",
 };

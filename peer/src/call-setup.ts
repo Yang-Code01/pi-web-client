@@ -18,6 +18,7 @@ export function createCalls(input: {
     discovery: input.discovery,
     history: input.history,
     bridgePort: Number(process.env.PI_BRIDGE_PORT) || 7864,
+    media: input.cfg.media,
     log: () => undefined,
   });
 }

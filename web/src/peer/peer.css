@@ -4605,9 +4605,11 @@ label.group-row {
   font-size: 11px;
 }
 .group-call {
+  display: flex;
+  flex-direction: column;
   width: min(480px, calc(100% - 32px));
   max-height: calc(100% - 48px);
-  overflow: auto;
+  overflow: hidden;
 }
 .gc-head {
   display: flex;
@@ -4630,9 +4632,13 @@ label.group-row {
 }
 .gc-grid {
   display: grid;
+  flex: 1;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+  min-height: 0;
   margin-bottom: 14px;
+  overflow-y: auto;
+  align-content: start;
 }
 .gc-person {
   display: flex;
