@@ -10978,3 +10978,83 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
 
+
+## D549 局域网市场加筛选：左侧竖排筛选栏 + 右侧行列表（用户 2026-12-08「局域网市场里面的列表中，当共享的内容过多后，不好查看，要支持分类筛选」）
+
+**问题。** `web/src/ext-manager.ts` 的 `paintLanMarket()` 只有一个「刷新」按钮、一句在线节点统计，然后就是平铺的 `.login-list`；分类只以一行文本出现（`lanMarketRow()`，「分类：X」）。条目一多只能靠肉眼滚。同一扇 dialog 里的插件市场与 MCP 市场**都**已经有分类胶囊 + 搜索 + 排序（`marketCategory` / `mcpCategory`），局域网这一栏是唯一没有的。
+
+**决定。** 三个原型变体（A 单行紧凑工具条 / B 两行 + 卡片网格 / C 左侧竖排筛选栏）里选 **C**：
+
+- 左栏三段：**分类**（按 `category` 的**第一段**取一级值，多选，每颗带条数）、**类型**（全部 / 技能 / 扩展 / MCP 服务）、**只看已安装**。
+- 右侧：搜索框（名称 + 描述 + 发布者 + 分类）、排序（发布时间 / 名称 / 大小 / 发布者）、行列表，右上角「已加载 N / 共 M（滚到底再取下一批）」。
+- 分批渲染 30 条一批（复用插件市场 `marketVisible = 30` 的老路），**不做虚拟滚动**：`web/src` 里没有任何列表虚拟化实现，为这一个 tab 新造一个组件 + 测试不划算。
+- 筛选状态只存本机 `localStorage`；不动 `market.list` 回包、不动协议。
+
+**为什么。** ①分类是发布者自由填的字符串（`bridge/src/market-lan.ts` 的 `category: str(raw, 500)`，发布表单默认「其他」），实际数据多数只有一段，所以「第一段做一级」既不丢信息又不会撑出一排几十颗胶囊；真写得细的（`公司/售后/Jira`）继续交给搜索框。②横排胶囊在分类多时会挤成两行，反而更难扫；竖排筛选栏把「有哪些分类、各多少条」摊开给人看。③不做虚拟滚动是因为没有先例、行高还会随描述换行变化。
+
+**代价 / 可改。** 右侧列表宽度少 236px；窄版要按 `@container` 判（**不要** `@media`，见 D263）把筛选栏折成顶部一行，否则列表只剩半屏。分类只取第一段意味着 `公司/售后/Jira` 与 `公司/内网通` 会合并成同一颗「公司」—— 想分细就用搜索框。
+
+**未实现。** 本轮只落决定。实现还有：`paintLanMarket()` 重画、筛选状态进 `lanMarket` 状态机、滚到底分批的钩子。
+
+## D550 回归用例库是独立模块：代码 / 存储 / 界面三层都不寄生在技能里（用户 2026-12-08「回归的 e2e 应该作为一个独立的模块」「不要做成 skill」）
+
+**背景。** 中途曾定「一条用例 = 一个 pi 技能（`SKILL.md` + `e2e.json`）」，理由是数据能随市场包走、agent 天然能发现。用户否决，而否决的理由可以量化：pi 在**每个会话**启动时把每个技能的 name + description + 路径写进系统提示词（`dist/core/skills.d.ts` 的 `formatSkillsForPrompt`），几十上百条回归用例就是每次会话几千 token，还会诱导模型自作主张挑一条跑。
+
+**决定。**
+
+- **存储独立**：桥的状态目录下 `e2e/`，一条用例一个目录（`CASE.md` 正文 + `case.json` 元数据）。不进 `<skills>` 根、不被 pi 扫、不进任何会话的提示词。
+- **代码独立**：`bridge/src/e2e/`（模型 / 存储 / MCP 端点）与 `web/src/e2e/`（面板），不往 `app.ts` 的 `onMessage` switch 里加 `case`（`msgRouter.add()` 认领）。
+- **界面独立**：顶栏自己的按钮 + 三栏控制台（原型 A 变体：组 | 用例 | 正文），不寄生在「插件与 MCP」里。
+- 命令为空的那条是**手工用例**，也是库里的正牌条目（按钮换成「交给 agent 做」）。
+
+**为什么。** ①`disable-model-invocation: true` 确实能让技能不进提示词（同上文件，`Skills with disableModelInvocation=true are excluded from the prompt`），但那样 agent 就看不见它们了 —— 与「做一个库让 AI 自己来查」正好相反。独立存储 + MCP 工具能同时拿到「不污染上下文」与「AI 找得到」。②不塞技能根也就不会在技能面板与「已安装」里冒出几十条，省掉一整套 UI 层排除规则。
+
+**代价 / 可改。** ①市场那套「装到 skills 根」的安装分派不能复用，得加 `type: "e2e"`（D552）。②不再享受 pi 的自动发现：agent 只能靠 MCP 工具或显式 `read` 绝对路径，所以自动执行的第一句必须带路径（D554）。③库的备份/迁移得自己管（不像技能目录那样换个机器就跟着走）。
+
+**原型。** 六个变体（用例库 A/B/C × 市场筛选行 A/B/C）在 throwaway 分支 `proto/e2e-case-library-ui`（`web/prototypes/e2e-case-library-proto.html`，自包含 HTML，`?screen=&variant=` 切换）。选型结论就是本条与 D549。
+
+## D551 用例组就是组名字符串：没有组表，一条用例只属一个组，Jira 票号只是一种写法
+
+**决定。** 组的身份 = `case.json` 里那行组名；**同名即同组**（两个人各写「登录回归」就是同一个组）。不建 `groups.json`、不存颜色 / 顺序 / 描述；一条用例只属一个组；Jira 票只是组名的一种写法（`ABC-123`），不单设实体，面板上认得出「像票号」就多给一个跳 Jira 的入口。
+
+**为什么。** ①组名跟着用例走，才是一件东西在局域网里传；独立组表不跟着走 —— 别人装下来会看到一堆对不上的空组，还得靠名字硬兑。②一条只属一个组，回归清单就能按组直接跑；多归属会让「这组跑完了吗」变成一道集合题。
+
+**代价 / 可改。** ①组改名 = 批量改写用例（面板的「重命名组」就是干这个）。②没有空组：一组没了用例就不存在，不能先建组后放用例。③组不能上色 / 排序，左栏顺序按「组的最近活动」排。
+
+## D552 局域网共享沿用市场协议，新增 `type: "e2e"`
+
+**事实。** `type` 是**两处白名单**：`bridge/src/market-lan.ts` 的 `MarketType` 与 `peer/src/market.ts` 的 `normalizeRecord`；安装分派按 `type × delivery` 查表（`docs/lan-market-protocol.md` §6）。
+
+**决定。** `type` 加 `"e2e"`，`delivery: "archive"`（zip 里 `payload/<用例名>/CASE.md` + `case.json` + 脚本），装到**库自己的目录**而不是 `<skills>`；公告里多一个**可选** `e2e` 子对象（组名 / 票号 / 命令 / 期望 / `cwd`），让「没安装也能浏览」。用例库列表多选后可批量发布（复用技能那条一键发布路径）。
+
+**为什么。** 复用零中心广播与那份 `(publisher, id)` + `(version, at)` 裁决，不新开 peer 端点、不多一套缓存各自老化。
+
+**代价 / 可改。** ①`docs/lan-market-protocol.md` §6 那张表与两处 `normalizeRecord` 都要改（本轮不动）。②**旧节点的行为要真机验**：`normalizeRecord` 对不认识的 `type` 落回 `skill`，所以旧桥会把 `e2e` 条目显示成技能 —— 它没有这个 type 的安装分派，不该装错位置，但这条得实测确认，别只靠读代码。
+
+## D553 MCP 服务：桥回环的 streamable-HTTP + 全局 mcp.json 自动注册 + `deferred` 曝光；只读与记账，不提供 run
+
+**决定。**
+
+- 端点挂在桥自己的 HTTP 回环上，pi 侧用 `url` 传输（pi 的 `createDefaultTransport` 对 `url` 走 `StreamableHttpTransport`）。
+- 桥启动时检查 `<agentDir>/mcp.json` 有没有 `e2e`，没有就写：**不写 `enabled`**（默认连），写 `exposure: "deferred"`（工具 schema 不进每轮 prompt，靠 `tool_search` 按需调）。撞名先判后写（`pi mcp add` 撞名只打一行 `Replaced`，见 D379）。
+- 工具面：`list_groups` / `list_cases`（带筛选）/ `read_case`（`组名 + 用例名` 定位）/ `save_case` / `record_run`。**不提供 `run`**。
+
+**为什么。** ①常驻连接几乎零成本：桥活着才有会话，一次本地 HTTP 握手，不 spawn 子进程、不 `npx` 下载；`deferred` 让它不占上下文，跟「每次会话都塞技能清单」是两回事。②端口与鉴权天然跟桥一致，不用另开服务。③不给 `run`：回归要的是**失败时能看见错误原文与截图**，MCP 代跑会把它藏进一条看不见的进程链里；而 agent 自己拼命令能改参数、能局部重试、能顺手用别的工具取证。
+
+**代价 / 可改。** ①桥换端口要重写 url（启动时按实际端口校验一遍）。②`deferred` 下 agent 得先 `tool_search` 才看得见工具；若实测发现模型想不到，可改 `exposure: "direct"`（代价是 5 个工具的 schema 每轮进上下文）。③自动注册会静默改用户的一份全局配置 —— 面板上要有一行「MCP：已接入 / 未接入」把它说出来。
+
+## D554 自动执行 = `e2e.run` → 建会话 → 自动发第一句；拦重复；结果本机留 5 次
+
+**决定。**
+
+- 右栏「自动执行」→ 桥的 `e2e.run` → `sessions.create(cwd = case.json 的 cwd，缺省用当前会话 cwd；name = 用例名)` → 会话 live 后 `sess.prompt(第一句)`（`bridge/src/sessions.ts` 的 `prompt()` 已有此口，`index.ts` 里「规矩提醒」就是走它）→ 把页面 `watching` 指过去，前端关掉用例库。
+- 第一句：`读 <绝对路径>/CASE.md 与 case.json，按里面的命令跑一遍（cwd …），失败就把错误原文与截图路径贴回来，最后调 e2e_record_run 记一笔`。
+- 重复：同一条用例已有会话在跑（名字 = 用例名且 running）→ 先拦，给「切过去 / 再开一个」，不默默开第二份。
+- 手工用例：按钮换成「交给 agent 做」，只预填不发送（跟「记录」「Jira」两个面板同一个出口）。
+- 结果：本机账本每用例留最近 5 次（时间 / pass·fail·blocked / 会话 id / 备注），列表只显最近一次。
+
+**为什么。** ①用户要的是「点了就跑」；现有的 `newSessionWith()` 只把文字放进输入框，一个键都不按，名不副实。②结果**本机**留 5 次而不是随包共享：跑的结果是「这台机器的环境 + 这个人当时的判断」，跨机会互相污染；而且每跑一次都改共享目录会引入写冲突，而技能目录那条路刚被 D550 否掉。
+
+**代价 / 可改。** ①多一条「建会话后自动发第一句」的链路，要防重复触发（请求 id + 同名会话检查）。②第一句一发出 pi 就开跑，想反悔只能中断那一轮 —— 所以拦重复那一层必须真的挡住。③5 次是「够看趋势」的经验值，可改。
+
+**未实现。** 本轮只落决定。
