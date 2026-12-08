@@ -687,7 +687,7 @@ export class CallService {
     const data = signalData(body);
     this.emit(session, kind, nodeId, data);
     if (kind === "mute") session.muted = data.muted === true;
-    if (kind === "offer" || kind === "answer" || kind === "ice" || kind === "mute") {
+    if (["offer", "answer", "ice", "mute", "share"].includes(kind)) {
       this.relay(session, kind, data);
     }
   }

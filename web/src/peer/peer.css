@@ -4460,6 +4460,25 @@ label.group-row {
   background: color-mix(in srgb, var(--bg) 68%, transparent);
   backdrop-filter: blur(18px);
 }
+/* 1:1 共享时舞台占主体，头像缩成一行。 */
+.call-surface.screen {
+  width: min(560px, calc(100% - 32px));
+  padding: 14px 14px 18px;
+}
+.call-screen {
+  position: relative;
+  height: min(300px, calc(var(--vh1) * 48));
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 88%, var(--panel));
+}
+.call-screen video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .call-surface {
   width: min(320px, calc(100% - 32px));
   padding: 28px 22px 22px;

@@ -1,6 +1,7 @@
 import { h } from "./dom.ts";
 import { renderGroup } from "./call-group-view.ts";
 import { renderDirect } from "./call-direct-view.ts";
+import { forceStopShare, handleDirectShare, startShare, stopLocalScreen, stopShare } from "./call-share.ts";
 import { paintMic, paintSpeaking } from "./call-media-view.ts";
 import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
@@ -11,6 +12,7 @@ interface CallEvent {
     sdp?: string;
     candidate?: RTCIceCandidateInit;
     muted?: boolean;
+    on?: boolean;
     state?: string;
     mute?: boolean;
     reason?: string;
@@ -91,9 +93,9 @@ export class CallUi {
   private layer: HTMLElement | null = null;
   private incoming: HTMLElement | null = null;
   private ring: RingingCall | null = null;
-  private active: CallCreds | null = null;
+  active: CallCreds | null = null;
   private role: "caller" | "callee" | null = null;
-  private pc: RTCPeerConnection | null = null;
+  pc: RTCPeerConnection | null = null;
   private mic: MediaStream | null = null;
   private micTrack: MediaStreamTrack | null = null;
   private remoteAudio: HTMLAudioElement | null = null;
@@ -105,20 +107,20 @@ export class CallUi {
   private ended = false;
   private visible = true;
   private ownerWarned = false;
-  private mode: "direct" | "group" = "direct";
+  mode: "direct" | "group" = "direct";
   private group: { id: string; title: string } | null = null;
   private people = new Map<string, { nickname: string; state: string }>();
   private speaking = new Set<string>();
   /** 主持人临时离开：成员继续通话，但全员静音等主持人操作不可用。 */
   private hostAway = false;
   /** 1:1 直连失败切到发起者 SFU 中转。 */
-  private relay = false;
+  relay = false;
   private relayTimer = 0;
   private directTimer = 0;
-  private screen: { nodeId: string; nickname: string } | null = null;
-  private screenStream: MediaStream | null = null;
-  private sharingScreen = false;
-  private videoSender: RTCRtpSender | null = null;
+  screen: { nodeId: string; nickname: string } | null = null;
+  screenStream: MediaStream | null = null;
+  sharingScreen = false;
+  videoSender: RTCRtpSender | null = null;
   private relayStarting = false;
   /** 主持人刚点了挂断的会议：本页不要因为 tick 看到 active state 又自动回去。 */
   private skipCallId = "";
@@ -365,8 +367,8 @@ export class CallUi {
       // 屏幕共享槽位：预协商，之后只 replaceTrack，不重新协商。
       this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     } else {
-      pc.addTransceiver("video", { direction: "sendrecv" });
-      pc.addTransceiver("audio", { direction: "sendrecv" });
+      // 1:1 也预协商一路视频；共享只 replaceTrack，不重新协商。
+      this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     }
     if (this.micTrack) void audio.sender.replaceTrack(this.micTrack);
     paintMic(this.layer, this.muted);
@@ -431,7 +433,7 @@ export class CallUi {
     });
   }
 
-  private post(kind: string, data: Record<string, unknown>): Promise<unknown> {
+  post(kind: string, data: Record<string, unknown>): Promise<unknown> {
     const c = this.active;
     if (!c) return Promise.resolve();
     return POST("/api/peer/call/rtc", { callId: c.callId, token: c.token, nodeId: c.nodeId, kind, ...data });
@@ -492,7 +494,7 @@ export class CallUi {
   private onShareEvent(type: string, data: CallEvent["data"]): void {
     if (type === "share-ended") {
       const mine = this.screen?.nodeId === this.host.myId();
-      this.stopLocalScreen();
+      stopLocalScreen(this);
       this.screen = null;
       this.paintGroup(tr("通话中"));
       if (data?.reason === "host" && mine) this.host.toast(tr("主持人停止了共享"));
@@ -525,6 +527,7 @@ export class CallUi {
     // `ended` 要在 `!pc` 之前处理，否则终态事件会被吞掉。
     if (ev.type === "ended") return this.remoteEnded(ev);
     if (ev.type === "relay") return this.handleRelayEvent(ev);
+    if (ev.type === "share" && this.mode === "direct") return this.handleDirectShare(ev);
     if (!this.pc) return;
     if (ev.type === "rejoin") {
       this.buildPc();
@@ -585,8 +588,10 @@ export class CallUi {
 
   private attachTrack(track: MediaStreamTrack): void {
     if (track.kind === "video") {
+      // 预协商的接收轨在通话建立时就存在（只是没有帧）；不能据此判断「对方在共享」，
+      // 舞台只在收到 share 信令后出现。
       this.screenStream = new MediaStream([track]);
-      this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
+      if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
       return;
     }
     this.attachAudio(track);
@@ -656,8 +661,23 @@ export class CallUi {
       document.body.append(this.layer);
     }
     const box = renderDirect(
-      { nickname: peer.nickname, relay: this.relay, status, muted: this.muted },
-      { onMute: () => this.toggleMute(), onHangup: () => void this.hangup() },
+      {
+        nickname: peer.nickname,
+        relay: this.relay,
+        status,
+        muted: this.muted,
+        screen: this.screen,
+        screenStream: this.screenStream,
+        sharing: this.sharingScreen,
+      },
+      {
+        onMute: () => this.toggleMute(),
+        onShare: () => {
+          if (this.sharingScreen) void stopShare(this);
+          else if (!this.screen) void startShare(this);
+        },
+        onHangup: () => void this.hangup(),
+      },
     );
     this.layer.replaceChildren(box);
     this.layer.classList.add("on");
@@ -690,10 +710,10 @@ export class CallUi {
         onMute: () => this.toggleMute(),
         onShare: () => {
           if (this.screen && !this.sharingScreen) this.host.toast(tr("有人正在共享"));
-          else if (this.sharingScreen) void this.stopShare();
-          else void this.startShare();
+          else if (this.sharingScreen) void stopShare(this);
+          else void startShare(this);
         },
-        onForceStop: () => void this.forceStopShare(),
+        onForceStop: () => void forceStopShare(this),
         onMuteAll: () => void this.muteAll(),
         onHangup: () => void this.hangup(),
       },
@@ -702,50 +722,17 @@ export class CallUi {
     this.layer.classList.add("on");
   }
 
-  private async startShare(): Promise<void> {
-    if (!this.active || this.mode !== "group") return;
-    if (this.screen || this.sharingScreen) return;
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-    } catch {
-      return;
-    }
-    const track = stream.getVideoTracks()[0];
-    if (!track) return stream.getTracks().forEach((t) => t.stop());
-    try {
-      await POST("/api/peer/call/group-share", { callId: this.active.callId, on: true });
-    } catch (err) {
-      stream.getTracks().forEach((t) => t.stop());
-      this.host.toast((err as Error).message);
-      return;
-    }
-    this.screenStream = stream;
-    this.sharingScreen = true;
-    await this.videoSender?.replaceTrack(track).catch(() => undefined);
-    track.onended = () => void this.stopShare();
-    this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
+  private handleDirectShare(ev: CallEvent): void {
+    handleDirectShare(ev.data?.on === true, this);
   }
 
-  private async stopShare(): Promise<void> {
-    if (!this.active) return;
-    this.stopLocalScreen();
-    await POST("/api/peer/call/group-share", { callId: this.active.callId, on: false }).catch(() => undefined);
-    this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
+  toast(message: string): void {
+    this.host.toast(message);
   }
 
-  private stopLocalScreen(): void {
-    this.screenStream?.getTracks().forEach((t) => t.stop());
-    this.screenStream = null;
-    this.sharingScreen = false;
-    void this.videoSender?.replaceTrack(null).catch(() => undefined);
-  }
-
-  private async forceStopShare(): Promise<void> {
-    if (!this.active) return;
-    await POST("/api/peer/call/group-share", { callId: this.active.callId, on: false, force: true }).catch((err) =>
-      this.host.toast((err as Error).message),
-    );
+  paintCurrent(status: string): void {
+    if (this.mode === "group") this.paintGroup(status);
+    else if (this.active) this.paint(this.active.peer, status);
   }
 
   private async muteAll(): Promise<void> {
@@ -796,7 +783,7 @@ export class CallUi {
     this.audioCtx = null;
     this.people.clear();
     this.speaking.clear();
-    this.stopLocalScreen();
+    stopLocalScreen(this);
     this.screen = null;
     this.mode = "direct";
     this.group = null;
