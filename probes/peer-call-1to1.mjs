@@ -209,6 +209,8 @@ const closeB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" }
 if (await closeB.count()) await closeB.first().click();
 await pa.waitForTimeout(300);
 check("A 挂断后电话按钮还在", (await callBtn.count()) === 1);
+// #973：同一对节点 10 秒内不能重拨，探针等过限流窗口。
+await sleep(11_000);
 await callBtn.click();
 await ring.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
 check("B 第二次来电横幅", await ring.isVisible());

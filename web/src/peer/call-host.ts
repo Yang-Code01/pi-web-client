@@ -20,12 +20,19 @@ export function callCard(text: string | undefined): HTMLElement {
   return card;
 }
 
-export function callButton(target: { nickname: string; online: boolean }, start: () => void): HTMLButtonElement {
-  const btn = iconBtn("phone", target.online ? tr("语音通话") : tr("对方不在线"), () => {
-    if (!target.online) return;
+export function callButton(
+  target: { nodeId?: string; nickname: string; online: boolean; capabilities?: string[] },
+  start: () => void,
+  online?: readonly { nodeId: string; capabilities?: string[] }[],
+): HTMLButtonElement {
+  const caps = target.capabilities ?? online?.find((p) => p.nodeId === target.nodeId)?.capabilities;
+  const supported = caps?.includes("call-v1") === true;
+  const label = !target.online ? tr("对方不在线") : !supported ? tr("对方版本不支持通话") : tr("语音通话");
+  const btn = iconBtn("phone", label, () => {
+    if (!target.online || !supported) return;
     start();
   });
-  if (!target.online) {
+  if (!target.online || !supported) {
     btn.disabled = true;
     btn.classList.add("off");
   }

@@ -1791,7 +1791,7 @@ function renderChat(): void {
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
   const view = cardViewToggle();
-  const callBtn = callButton(t, () => void calls.start({ nodeId: t.nodeId, nickname: t.nickname }));
+  const callBtn = callButton(t, () => void calls.start(t), S.view?.status?.online);
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
     // 混合消息两种外观（用户 2026-12-02 ④）：一体卡看内容、摘要看脉络，点一下换。

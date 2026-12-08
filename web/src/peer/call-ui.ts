@@ -242,7 +242,15 @@ export class CallUi {
 
   private remoteEnded(ev: CallEvent): void {
     const state = ev.data?.state;
-    this.finish(state === "declined" || state === "missed" ? tr("对方未接听") : tr("通话已结束"));
+    const text =
+      state === "dnd"
+        ? tr("对方勿扰")
+        : state === "busy"
+          ? tr("对方正在通话中")
+          : state === "declined" || state === "missed"
+            ? tr("对方未接听")
+            : tr("通话已结束");
+    this.finish(text);
   }
 
   private async takeOffer(ev: CallEvent): Promise<void> {

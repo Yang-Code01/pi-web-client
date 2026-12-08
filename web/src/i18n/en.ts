@@ -6118,5 +6118,8 @@ export const en: Dict = {
   连接中断: "Connection lost",
   通话已结束: "Call ended",
   对方未接听: "No answer",
+  对方勿扰: "They are in Do Not Disturb",
+  对方正在通话中: "They are on another call",
+  对方版本不支持通话: "Their version does not support calls",
   挂断: "Hang up",
 };

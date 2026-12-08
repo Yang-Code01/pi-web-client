@@ -243,7 +243,20 @@ export function foldEntries(
 ): ViewEntry[] {
   const byId = new Map<string, ViewEntry>();
   const out: ViewEntry[] = [];
+  /** 同一通电话的状态更新只留最后一条（#973）：callId 是身份，不按 entry id 重复出卡。 */
+  const callAt = new Map<string, number>();
   for (const entry of entries) {
+    if (entry.kind === "call" && entry.call?.callId) {
+      const view: ViewEntry = { ...entry };
+      const prev = callAt.get(entry.call.callId);
+      if (prev === undefined) {
+        callAt.set(entry.call.callId, out.length);
+        out.push(view);
+      } else {
+        out[prev] = view;
+      }
+      continue;
+    }
     if (
       entry.kind === "text" ||
       entry.kind === "file" ||
@@ -321,7 +334,10 @@ function applyReaction(target: ViewEntry, who: string, emoji: string, on: boolea
 }
 
 export class History {
-  constructor(private readonly log: (msg: string) => void) {
+  private readonly log: (msg: string) => void;
+
+  constructor(log: (msg: string) => void) {
+    this.log = log;
     try {
       fs.mkdirSync(statePath("history"), { recursive: true });
     } catch (err) {

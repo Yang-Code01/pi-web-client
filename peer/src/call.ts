@@ -83,6 +83,8 @@ function lanAddress(): string {
  */
 export class CallService {
   private sessions = new Map<string, CallSession>();
+  /** 同一对节点短时间重复呼叫的限流（#973）：只记发起时刻。 */
+  private lastStart = new Map<string, number>();
 
   constructor(
     private readonly opts: {
@@ -203,6 +205,7 @@ export class CallService {
     const peer = this.opts.discovery.byId(peerNodeId);
     if (!peer) throw new Error("对方不在线");
     if (peer.capabilities && !peer.capabilities.includes("call-v1")) throw new Error("对方版本不支持通话");
+    if (Date.now() - (this.lastStart.get(peerNodeId) ?? 0) < 10_000) throw new Error("呼叫太频繁，请稍后再试");
     const callId = randomUUID();
     const hostToken = randomBytes(32).toString("base64url");
     const guestToken = randomBytes(32).toString("base64url");
@@ -255,6 +258,7 @@ export class CallService {
       if (session.timer) clearTimeout(session.timer);
       throw new Error(`邀请失败：${(err as Error).message}`, { cause: err });
     }
+    this.lastStart.set(peerNodeId, Date.now());
     return {
       callId,
       token: hostToken,
@@ -397,11 +401,21 @@ export class CallService {
     const hostAddr = fromAddr || text(body.hostAddr);
     if (!callId || !token || !hostAddr) return (send(400, { error: "bad invite" }), true);
     if (this.sessions.has(callId)) return (send(200, { ok: true }), true);
+    const busy = this.busy();
     const session = this.guestSession(body, { callId, token, hostAddr });
     this.sessions.set(callId, session);
-    void this.pushRing(session, hostAddr);
-    send(200, { ok: true });
+    // 忙线 / 勿扰自动回绝：不响铃、不打扰当前通话，呼叫方收到明确的 ended 状态。
+    if (busy || this.opts.dnd()) {
+      this.declineLocal(callId, busy ? "busy" : "dnd");
+    } else {
+      void this.pushRing(session, hostAddr);
+    }
+    send(200, { ok: true, ...(busy ? { busy: true } : this.opts.dnd() ? { dnd: true } : {}) });
     return true;
+  }
+
+  private busy(): boolean {
+    return [...this.sessions.values()].some((s) => s.state === "ringing" || s.state === "active");
   }
 
   private guestSession(
@@ -438,7 +452,11 @@ export class CallService {
     const decline = typeof body.decline === "string" ? body.decline : "";
     const live = session!;
     if (decline) {
-      this.finish(live, decline === "busy" ? "busy" : "declined", decline as CallPayload["reason"]);
+      this.finish(
+        live,
+        decline === "busy" ? "busy" : decline === "dnd" ? "dnd" : "declined",
+        decline as CallPayload["reason"],
+      );
     } else {
       live.state = "active";
       live.startedAt = Date.now();
