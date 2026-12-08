@@ -215,10 +215,8 @@ export function toggleSelIn(
     const want = !sel.has(item.abs);
     const a = Math.min(anchor.i, idx);
     const b = Math.max(anchor.i, idx);
-    for (let k = a; k <= b; k++) {
-      if (want) sel.add(order[k]);
-      else sel.delete(order[k].abs);
-    }
+    // 一次一批：逐条 add / delete 会让整表同步跑 M 遍（M × N 次 DOM 写入）。
+    sel.setMany(order.slice(a, b + 1), want);
     return;
   }
   sel.toggle(item);
@@ -303,6 +301,8 @@ export function browserFileActions(o: {
   abs: string;
   name: string;
   sel?: FileSelection;
+  /** 多选模式下「勾 / 取消这一行」交给调用方：锚点只活在 dirpicker 里（`toggleSelIn`）。 */
+  pick?: () => void;
   quote: (abs: string) => void;
   open: (abs: string) => void;
 }): HTMLElement[] {
@@ -311,7 +311,7 @@ export function browserFileActions(o: {
     plain: tr("引用"),
     plainTitle: tr("把 {p1} 的路径引用到输入框", { p1: o.name }),
     picking: () => (o.sel?.size ?? 0) > 0,
-    onPick: () => o.sel?.toggle(item),
+    onPick: () => (o.pick ? o.pick() : o.sel?.toggle(item)),
     onPlain: () => o.quote(o.abs),
   });
   return [quote, openButton(o.name, () => o.open(o.abs))];

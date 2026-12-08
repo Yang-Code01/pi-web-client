@@ -30,10 +30,11 @@ export function isAbsolutePath(p: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}[^\\/]/.test(p) || p.startsWith("/");
 }
 
-export function joinPath(base: string, name: string): string {
-  if (!base) return name;
+export function joinPath(base: string, name: string, rel?: string): string {
+  if (!base) return rel ?? name;
   const sep = base.includes("/") && !base.includes("\\") ? "/" : "\\";
-  return `${base.replace(/[\\/]+$/, "")}${sep}${name}`;
+  // `rel` 是子目录检索条目的真路径（桥端 `path.join(abs, rel)`，用 `/` 分），分隔符跟 base 统一。
+  return `${base.replace(/[\\/]+$/, "")}${sep}${(rel ?? name).replace(/[\\/]+/g, sep)}`;
 }
 
 export function fileNameOf(p: string): string {
@@ -49,13 +50,18 @@ export function fileNameOf(p: string): string {
  * D163: `text` 是否已经作为**一整个 token** 出现在 `hay` 里（左右只认空白、引号或字符串边缘）。
  * 边界别放宽到 `.` `,` `;` —— 输入框里写着 `F:\a.txt` 时，引用目录 `F:\a` 会被误判成「已在输入框」而
  * 插不进去，而插进去的那份带空格，本来就是空白隔开的。
+ * Windows 路径不区分大小写：两边都像 Windows 路径时按小写比，否则保持原样（POSIX 上 `A` 与 `a` 是两份文件）。
  */
 export function hasPathToken(hay: string, text: string): boolean {
   if (!hay || !text) return false;
+  const winPath = (s: string): boolean => /^[A-Za-z]:[\\/]/.test(s) || s.includes("\\");
+  const ci = winPath(hay) || winPath(text);
+  const h = ci ? hay.toLowerCase() : hay;
+  const t = ci ? text.toLowerCase() : text;
   const edge = (c: string): boolean => c === "" || /[\s"'`]/.test(c);
-  for (let at = hay.indexOf(text); at !== -1; at = hay.indexOf(text, at + 1)) {
-    const before = at > 0 ? hay[at - 1] : "";
-    const after = at + text.length < hay.length ? hay[at + text.length] : "";
+  for (let at = h.indexOf(t); at !== -1; at = h.indexOf(t, at + 1)) {
+    const before = at > 0 ? h[at - 1] : "";
+    const after = at + t.length < h.length ? h[at + t.length] : "";
     if (edge(before) && edge(after)) return true;
   }
   return false;

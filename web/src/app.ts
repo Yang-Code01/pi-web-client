@@ -8544,12 +8544,13 @@ export class App {
         v.lastDir = s.path;
         localStorage.setItem("pi.fsDir", s.path);
       },
-      // #421：浏览页的行仍然「点 = 预览」，右侧两颗按钮补上另一种动作（引用 / 打开）。
-      actions: (abs, name, sel) =>
+      // #421：浏览页的行仍然「点 = 预览」，右侧两颗按钮补上另一种动作（引用 / 打开）；第 4 参 pick 让行内按钮也走锚点。
+      actions: (abs, name, sel, pick) =>
         buildFileActions({
           abs,
           name,
           sel,
+          pick,
           quote: (p) => {
             this.insertPaths([p]);
             if (this.viewer) this.closeViewer();
@@ -8581,7 +8582,6 @@ export class App {
       show: (items) => this.showMenu(ev.clientX, ev.clientY, items),
     });
   }
-
   private showMenu(x: number, y: number, items: { label: string; run: () => void }[]): void {
     document.querySelector(".ctx-menu")?.remove();
     const menu = markSurface(el("div", "ctx-menu"), "menu");

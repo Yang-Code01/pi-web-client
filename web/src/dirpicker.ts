@@ -92,10 +92,10 @@ export interface DirPickerOpts {
    */
   statusPath?: boolean;
   /**
-   * 每行右侧的动作按钮（引用 / 打开）。给了它，文件行就从 `<button>` 换成 `div` ——
-   * 按钮里不能再嵌按钮。第三参是勾选集：有勾选时行内「引用」要改成「勾选」。
+   * 每行右侧的动作按钮（引用 / 打开）。给了它，文件行就从 `<button>` 换成 `div`（按钮里不能再嵌按钮）。
+   * 第三参是勾选集：有勾选时行内「引用」改成「勾选」；第四参是那一行自己勾选的入口（锚点只活在 dirpicker 里）。
    */
-  actions?: (abs: string, name: string, sel?: FileSelection) => HTMLElement[];
+  actions?: (abs: string, name: string, sel?: FileSelection, pick?: () => void) => HTMLElement[];
   /** 勾选集（附件弹层 / 文件管理器浏览页）：表格最前面多一列勾选框，点击语义随之变多选。 */
   selection?: FileSelection;
   /** 追加到状态栏末尾的节点（多选确认条）；弹层不用，它把确认条放进自己的 `.sys-foot`。 */
@@ -351,7 +351,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   /** Shift+点从哪一个勾选行开始算（-1 = 还没点过）；列表重画（换目录 / 改筛选词 / 重排）就断掉这段锚。 */
   const selAnchor = { i: -1 };
   /** Drive letters have no drive to letter, so join with the separator the path already uses. */
-  const join = (name: string): string => joinPath(current, name);
+  const join = (name: string, rel?: string): string => joinPath(current, name, rel);
 
   const clearRows = (): void => {
     rowsHost.replaceChildren();
@@ -414,15 +414,15 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   const pageItems = (): SelItem[] =>
     shown()
       .filter((e) => e.kind === "file")
-      .map((e) => selItem(join(e.name), e.name));
+      .map((e) => selItem(join(e.name, e.rel), e.name));
   const headSel = selectable && selection ? mountSelHead(selection, pageItems) : null;
   if (headSel && headRow) headRow.prepend(headSel.th);
 
   const syncSelRows = (): void => syncRows(selection, selRows, () => headSel?.sync());
 
   /** 勾 / 取消一行；Shift 从上一个锚点连到这一行（按当前这一页的顺序）。 */
-  const toggleSel = (name: string, shift: boolean): void => {
-    if (selection) toggleSelIn(selection, pageItems(), selItem(join(name), name), shift, selAnchor);
+  const toggleSel = (abs: string, name: string, shift: boolean): void => {
+    if (selection) toggleSelIn(selection, pageItems(), selItem(abs, name), shift, selAnchor);
   };
 
   /** D62: a drive row carries its own fill bar, since a bare `C:\` says nothing about "够不够用". */
@@ -537,14 +537,14 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     rowsHost.append(row);
   };
 
-  const pickFile = (name: string, row: HTMLElement): void => {
-    opts.onPick?.(join(name), name, row);
+  const pickFile = (abs: string, name: string, row: HTMLElement): void => {
+    opts.onPick?.(abs, name, row);
   };
 
   /** 有勾选时点行 = 切换这一行；没勾选时保持老语义（弹层引用 / 浏览页预览）。 */
-  const rowAction = (ev: { shiftKey: boolean }, name: string, row: HTMLElement): void => {
-    if (selection && selection.size > 0) toggleSel(name, ev.shiftKey);
-    else pickFile(name, row);
+  const rowAction = (ev: { shiftKey: boolean }, abs: string, name: string, row: HTMLElement): void => {
+    if (selection && selection.size > 0) toggleSel(abs, name, ev.shiftKey);
+    else pickFile(abs, name, row);
   };
 
   /** 行右两颗动作按钮：包一层，点它们不算点行。 */
@@ -560,9 +560,9 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
 
   const addFile = (entry: DirEntry): void => {
     const { name } = entry;
-    const abs = join(name);
+    const abs = join(name, entry.rel);
     const item = selItem(abs, name);
-    const actions = opts.actions?.(abs, name, selection) ?? [];
+    const actions = opts.actions?.(abs, name, selection, () => toggleSel(abs, name, false)) ?? [];
     const size = table ? el("td", "num fc-col-size") : el("span", "size");
     const time = table ? el("td", "num fc-col-time") : el("span", "mtime");
     // 新桥这一条已经带着大小/时间；老桥先空着，等 fileStats 回来补。
@@ -583,17 +583,17 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       const wrap = el("div", "fc-name");
       const pick = el("button", "fc-pick nm", name);
       pick.type = "button";
-      pick.title = join(name);
+      pick.title = abs;
       pick.onclick = (ev) => {
         ev.stopPropagation();
-        rowAction(ev, name, row);
+        rowAction(ev, abs, name, row);
       };
       const fileIc = el("span", "ico");
       fileIc.append(icon(fileIcon(name), { size: 14 }));
       wrap.append(fileIc, pick);
       if (entry.rel) wrap.append(el("span", "rel", entry.rel));
       nameCell.append(wrap);
-      const cb = selectable && selection ? selCell(selection, item, () => toggleSel(name, false)) : null;
+      const cb = selectable && selection ? selCell(selection, item, () => toggleSel(abs, name, false)) : null;
       row.append(...(cb ? [cb.td] : []), nameCell, size, time, el("td", "fc-ops"));
       if (cb && selection) {
         selRows.set(abs, { row, cb: cb.cb, actions });
@@ -609,20 +609,20 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       if (entry.rel) row.append(el("span", "rel", entry.rel));
     }
     if (actions.length) appendActions(row, actions, table);
-    row.title = join(name);
-    row.onclick = (ev) => rowAction(ev, name, row);
+    row.title = abs;
+    row.onclick = (ev) => rowAction(ev, abs, name, row);
     if (!table && actions.length) {
       row.onkeydown = (ev) => {
         if (ev.key !== "Enter" && ev.key !== " ") return;
         if ((ev.target as HTMLElement | null)?.closest(".fc-act")) return;
         ev.preventDefault();
-        pickFile(name, row);
+        pickFile(abs, name, row);
       };
     }
     if (opts.onContext) {
       row.oncontextmenu = (ev) => {
         ev.preventDefault();
-        opts.onContext?.(join(name), name, ev);
+        opts.onContext?.(abs, name, ev);
       };
     }
     rowsHost.append(row);

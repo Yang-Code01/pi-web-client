@@ -38,7 +38,7 @@ export interface FileConsoleOpts {
   /** 新建行：放在跳转 / 筛选下面、列表上面。 */
   beforeList?: HTMLElement[];
   /** 每行右侧的按钮。不给时（只有 dialog 会这样）按「引用 / 附加 + 打开」自己造。 */
-  actions?: (abs: string, name: string, sel?: FileSelection) => HTMLElement[];
+  actions?: (abs: string, name: string, sel?: FileSelection, pick?: () => void) => HTMLElement[];
   /** 点一整个文件行。不给时按 dialog 的语义：收起弹层 + 引用 / 附加。 */
   onPick?: (abs: string, name: string) => void;
   onContext?: (abs: string, name: string, ev: MouseEvent) => void;
@@ -312,14 +312,14 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
 
   // 每行右侧两颗：有勾选时第一颗改成「勾选」，否则图片 = 附加、其他 = 引用；第二颗永远是「打开」。
   // 骨架与文案登记都在 filesel（`quoteButton` / `openButton`）—— 浏览页那颗同源，改文案不会漏一边。
-  const sheetActions = (abs: string, name: string, chosen?: FileSelection): HTMLElement[] => {
+  const sheetActions = (abs: string, name: string, chosen?: FileSelection, pick?: () => void): HTMLElement[] => {
     const attach = ATTACHABLE_IMAGE.test(name);
     const item = selItem(abs, name);
     const quote = quoteButton({
       plain: attach ? tr("附加") : tr("引用"),
       plainTitle: attach ? tr("把这张图片附加到待发消息") : tr("把 {p1} 的路径引用到输入框", { p1: name }),
       picking: () => (chosen?.size ?? 0) > 0,
-      onPick: () => chosen?.toggle(item),
+      onPick: () => (pick ? pick() : chosen?.toggle(item)),
       onPlain: () => {
         opts.onClose?.();
         if (attach) opts.onAttach?.(abs, name);
