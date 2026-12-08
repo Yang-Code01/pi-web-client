@@ -2717,10 +2717,10 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (e.replyTo) box.append(quoteBlock(e.replyTo));
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
   const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
-  if (e.game) {
-    // D515：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
-    box.append(gamePage().inviteCard(e.game, who, mine));
-  } else if (e.announce && fromPublisher) {
+  // D515 / #946：邀请卡与中八成绩卡；旧版客户端看到的仍是同一条 text。
+  const gcard = gamePage().chatCard(e, who, mine);
+  if (gcard) box.append(gcard);
+  else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
   } else if (e.kind === "note" && e.note) {

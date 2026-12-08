@@ -25,4 +25,13 @@
 - **和 60 秒球钟的先后**：`tick()` 在瞄准/摆球阶段也烧球钟，单次最多补 5 秒；在线但一直不出杆的人 60 秒时由 table 的 0.12 力度轻推，离线 45 秒由房主托管，谁先到按谁。
 - 托管只在联机桌（两座、非人机桌）跑；练习桌与人机桌的电脑座永远 `online`。
 
-细节与代价见 `D548`；测试 `peer/test/billiards-match.test.ts`、`billiards-remote.test.ts`，探针 `probes/billiards-match.mjs` 第 5b/5c 段。
+细节与代价见 `D548`；测试 `peer/test/billiards-match.test.ts`、`billiards-remote.test.ts`，探针 `probes/billiards-match.mjs` 第 5b/5c 段。## 战绩与聊天成绩（#946）
+
+- **落盘**：`statePath("game","billiards-scores.json")`（`BilliardsService({ scorePath })` 可换），与斗地主的 `game/scores.json` 分开两个文件。册子结构 `{ nodeId, wins, losses, recent(20), updatedAt, seen(100) }`，按 `host:tableId:roundId` 去重，和 D510 的 `ScoreStore` 同一套幂等做法。
+- **什么时候记**：整场打完（一方先到 2 局）、一方离开、房主关桌。练习台（单人）**不计**；人机桌算（电脑那一座不记）。房主主动关桌 / 离开 = 这一场判负（`reason: "abandon"`）。
+- **接口**：`GET /api/peer/billiards/scores`（页面 → 桥 → 本机 peer `/game/billiards/scores`），返回 `{ nodeId, wins, losses, recent, updatedAt, me }`。胜率与「最近 10 场」由页面算（SPEC §2.6）。不进局域网口：客人读的是自己这一台的账本。
+- **聊天帧**：结算时同时给对手投一条 `gameResult`，`kind:"billiards"`，带 `winner / seat / seatNames / score / reason`，**故意不带 `delta`**。旧客户端的 `normalizeResult` 见到非 `doudizhu` 的 kind 直接返回 null，于是只显示这帧的 `text`（`中八成绩：你输给 甲（对手离开）`）。同一场发给两个座位的正文不同（主客按 `seat` 换）。
+- **来路**：客人这台只认「自己坐过那张桌（内存里最近 4 张）+ 发件人就是那桌房主」的成绩，重投按 `roundId` 去重（评审 #10）。
+- **页面**：中八大厅的「战绩」块（胜 / 负 / 局数 / 胜率 + 最近 10 场；两秒内不重复拉、失败保留旧内容）；聊天里的结果卡在 `web/src/peer/billiards-result-card.ts`；离开 / 关桌的场不报比分，只写原因。
+
+细节与取舍见 `D549`。

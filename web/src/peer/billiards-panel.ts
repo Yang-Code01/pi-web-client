@@ -3,11 +3,12 @@ import { billiardsCueSpotAllowed } from "../../../peer/src/game/billiards/table.
 import { BilliardsCanvas, type BilliardsView } from "./billiards-canvas.ts";
 import { buildBilliardsInviteCard } from "./billiards-invite-card.ts";
 import { BilliardsLive } from "./billiards-live.ts";
+import { BILLIARDS_REASON_TEXT } from "./billiards-reasons.ts";
+import { BilliardsScores } from "./billiards-scores.ts";
 import {
   BILLIARDS_AI_SEAT,
   type BilliardsAim,
   type BilliardsBlock,
-  type BilliardsEndReason,
   type BilliardsFoul,
   type BilliardsGroup,
   type BilliardsSnapshot,
@@ -94,18 +95,6 @@ const FOUL_TEXT: Record<BilliardsFoul, () => string> = {
   "break-cushion": () => tr("开球碰库不足四颗"),
 };
 
-const REASON_TEXT: Record<BilliardsEndReason, () => string> = {
-  "eight-break": () => tr("开球就打进 8 号"),
-  "eight-break-cue": () => tr("开球打进 8 号，白球也落袋"),
-  "eight-called": () => tr("8 号进了指下的袋口"),
-  "eight-early": () => tr("8 号提前落袋"),
-  "eight-no-call": () => tr("8 号没有指袋"),
-  "eight-wrong-pocket": () => tr("8 号进了非指袋"),
-  "eight-cue-same": () => tr("8 号与白球同落"),
-  "eight-with-foul": () => tr("犯规同时打进 8 号"),
-  "eight-off-table": () => tr("8 号出台"),
-};
-
 const BLOCK_TEXT: Record<BilliardsBlock, () => string> = {
   "place-cue": () => tr("把白球摆到台面上再打"),
   rolling: () => tr("球还在滚"),
@@ -140,6 +129,8 @@ export class BilliardsPanel {
   private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
   private readonly openBtn = h("button", "btn pri", tr("开一张桌"));
   private readonly aiBtn = h("button", "btn", tr("和电脑打一局"));
+  /** 大厅里的本机战绩（#946）：单独一个模块画，面板停在 800 行棘轮线以内（D498）。 */
+  private readonly scores = new BilliardsScores();
   private readonly elevation = h("input", "bl-range");
   private owner: BilliardsPanelHost;
   private state: BilliardsState | null = null;
@@ -171,10 +162,16 @@ export class BilliardsPanel {
   }
 
   setActive(on: boolean): void {
-    if (this.active === on) return;
+    if (this.active === on) {
+      // 页面重画也会再调一次；人在大厅时就顺手问一次战绩（客人那一场是别人投过来的，
+      // 离开那一刻刷到的还是旧账）。两秒内不重复拉，交给 BilliardsScores 自己节流。
+      if (on && !this.state) this.scores.refresh();
+      return;
+    }
     this.active = on;
     if (!on) this.stopPolling();
     else if (this.state) this.startPolling();
+    else this.scores.refresh();
   }
 
   mount(host: HTMLElement): void {
@@ -193,7 +190,7 @@ export class BilliardsPanel {
     this.openBtn.addEventListener("click", () => void this.open());
     this.aiBtn.type = "button";
     this.aiBtn.addEventListener("click", () => void this.open(true));
-    this.hall.append(title, text, practice, ai, this.openBtn, this.aiBtn);
+    this.hall.append(title, text, practice, ai, this.scores.el, this.openBtn, this.aiBtn);
   }
 
   private buildBoard(): void {
@@ -616,6 +613,7 @@ export class BilliardsPanel {
     this.board.hidden = !on;
     if (!on) {
       this.closeInvite();
+      this.scores.refresh();
       this.canvas.setSnapshot(null, null);
       this.canvas.setCallable(false, null);
       return;
@@ -741,7 +739,7 @@ export class BilliardsPanel {
     this.overWinner.textContent = tr("{p1} 胜", {
       p1: state.ai && winner === BILLIARDS_AI_SEAT ? tr("电脑") : seatName(winner),
     });
-    this.overWhy.textContent = snap.reason ? REASON_TEXT[snap.reason]() : "";
+    this.overWhy.textContent = snap.reason ? BILLIARDS_REASON_TEXT[snap.reason]() : "";
     this.overScore.textContent = tr("比分 {p1} : {p2} · 第 {p3} 局", {
       p1: snap.seats[0].score,
       p2: snap.seats[1].score,

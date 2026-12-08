@@ -2,9 +2,19 @@ import { randomBytes, randomInt } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Messages } from "../../messages.ts";
-import { asRecord, asText, inviteText, normalizeInvite, type GameInvite } from "../card.ts";
+import {
+  asRecord,
+  asText,
+  billiardsResultText,
+  inviteText,
+  normalizeInvite,
+  normalizeResult,
+  type BilliardsResultPayload,
+  type GameInvite,
+} from "../card.ts";
 import { BilliardsFrames, BilliardsRemoteFrames, type BilliardsFrameFeed } from "./frames.ts";
-import { BilliardsMatch } from "./match.ts";
+import { BILLIARDS_AI_NODE, BilliardsMatch, type BilliardsSettlement } from "./match.ts";
+import { BilliardsScoreStore, type BilliardsScoreBook } from "./scores.ts";
 import { BilliardsError, type BilliardsAction, type BilliardsState } from "./types.ts";
 
 /**
@@ -30,6 +40,8 @@ export interface BilliardsDeps {
   now?: () => number;
   /** 客人座位口令的落盘位置；不传就只在内存（测试）。 */
   storePath?: string;
+  /** 中八战绩的落盘位置；不传就用 `statePath("game", "billiards-scores.json")`。 */
+  scorePath?: string;
   /** 滚球时广播帧的帧率（60 / 30）；不传就用 60Hz，低配机器传 30。 */
   frameHz?: number;
 }
@@ -58,11 +70,17 @@ export class BilliardsService {
   private guestFrames: BilliardsRemoteFrames | null = null;
   private readonly deps: BilliardsDeps;
   private readonly guestPath?: string;
+  /** 本机的中八战绩（#946，D549）：一局只记一次，练习台不计。 */
+  private readonly scores: BilliardsScoreStore;
+  /** 最近坐过的桌：成绩条常在本机离开 / 被关桌之后才到，不能因此丢掉这一场。 */
+  private readonly recentTables: GuestSeat[] = [];
 
   constructor(deps: BilliardsDeps) {
     this.deps = deps;
     this.guestPath = deps.storePath;
+    this.scores = new BilliardsScoreStore(deps.nodeId, deps.log, deps.scorePath);
     this.guest = this.loadGuest();
+    if (this.guest) this.rememberTable(this.guest);
   }
 
   /** 开一张桌：`ai: true` 开人机练习桌（1 号座是电脑，不邀请、不联网）。 */
@@ -80,7 +98,19 @@ export class BilliardsService {
       ai: opts.ai === true,
     });
     this.closed = null;
-    this.hostFrames = new BilliardsFrames(this.match, { now: () => this.now(), hz: this.deps.frameHz });
+    // 帧泵自己推进物理：一杆停稳时可能正好打完这一场，结算要跟着帧走，不能等下一次 state 轮询。
+    const match = this.match;
+    this.hostFrames = new BilliardsFrames(
+      {
+        tableId: match.tableId,
+        tick: (now) => {
+          match.tick(now);
+          this.settle(match);
+        },
+        snapshot: () => match.snapshot(),
+      },
+      { now: () => this.now(), hz: this.deps.frameHz },
+    );
     this.deps.log?.(`中八开台 ${tableId}`);
     return this.match.viewFor(this.deps.nodeId);
   }
@@ -122,6 +152,7 @@ export class BilliardsService {
       const now = this.now();
       this.match.heartbeat(this.deps.nodeId, now);
       this.match.tick(now);
+      this.settle(this.match);
       return this.match.viewFor(this.deps.nodeId);
     }
     if (!this.guest) throw new BilliardsError("还没开台", 404);
@@ -144,6 +175,8 @@ export class BilliardsService {
       const now = this.now();
       this.match.heartbeat(this.deps.nodeId, now);
       this.match.tick(now);
+      // 先结算再动手：`next` / `reset` 会开新的一场，上一场的成绩不能跟着丢掉。
+      this.settle(this.match);
       return this.match.act(this.deps.nodeId, action, rev);
     }
     if (!this.guest) throw new BilliardsError("还没开台", 404);
@@ -237,6 +270,7 @@ export class BilliardsService {
     const now = this.now();
     match.heartbeat(nodeId, now);
     match.tick(now);
+    this.settle(match);
     const seat = match.join(nodeId, asText(body.nickname), body.key === undefined ? undefined : asText(body.key), now);
     return { state: match.viewFor(nodeId), key: seat.key };
   }
@@ -254,6 +288,7 @@ export class BilliardsService {
     const now = this.now();
     match.heartbeat(nodeId, now);
     match.tick(now);
+    this.settle(match);
     return match.viewFor(nodeId);
   }
 
@@ -282,8 +317,14 @@ export class BilliardsService {
     const now = this.now();
     match.heartbeat(nodeId, now);
     match.tick(now);
+    this.settle(match);
     // 离开不带 rev（离开的这一下不该因为「状态落后」被拒），和斗地主的 round-free 动作同一个道理。
-    if ((act as { kind: string }).kind === "leave") return match.leave(nodeId);
+    if ((act as { kind: string }).kind === "leave") {
+      const left = match.leave(nodeId);
+      // 判负的那一场立刻结算：成绩落本机、成绩条投给客人（SPEC §3.5）。
+      this.settle(match);
+      return left;
+    }
     const rev = Number(body.rev);
     // 漏带 rev 的击球会被当成「不比版本」：409 与重复提交去重一起失效，入口直接 400。
     if (!Number.isInteger(rev)) throw new BilliardsError("缺少 rev", 400);
@@ -292,7 +333,105 @@ export class BilliardsService {
 
   // ---------------------------------------------------------------- 内部
 
+  /** 本机战绩：胜 / 负 / 最近 20 场（页面只画最近 10 场，胜率也由页面算）。 */
+  scoresView(): BilliardsScoreBook & { me: string } {
+    return { ...this.scores.read(), me: this.deps.nodeId };
+  }
+
+  /** 别人投过来的中八成绩（本机是参战者那一侧，D510 / D549）。 */
+  recordResult(raw: unknown, from = ""): boolean {
+    const rec = normalizeResult(raw);
+    if (rec?.kind !== "billiards") {
+      this.deps.log?.("收到的中八成绩格式不对，已忽略");
+      return false;
+    }
+    // 只认「发件人就是房主、而且这张桌我确实坐过」的成绩：否则任何联系人发一条带
+    // gameResult 的消息就能往战绩里写胜负（与斗地主同一条防线，评审 #10）。
+    // 坐过的那张桌可能已经离开 / 被关掉，所以还看最近坐过的几张。
+    const sat = this.recentTables.some((t) => t.tableId === rec.tableId && t.host === rec.host);
+    if (rec.host !== from || !sat) {
+      this.deps.log?.(`忽略一张来路不明的中八成绩（${from || "未知"} ← 桌 ${rec.tableId}）`);
+      return false;
+    }
+    this.scores.record({
+      host: rec.host,
+      tableId: rec.tableId,
+      roundId: rec.roundId,
+      at: rec.at ?? this.now(),
+      seat: rec.seat,
+      winner: rec.winner,
+      seatNames: rec.seatNames,
+      score: rec.score,
+      reason: rec.reason,
+      ...(rec.ai ? { ai: true } : {}),
+    });
+    return true;
+  }
+
+  /**
+   * 一整场的结算：自己那一份落本机，别人那一份按座位投递成绩条。
+   * `abandon` 是房主主动关桌 / 离开（判客人胜），普通调用只认桌上已经有的结果。
+   */
+  private settle(match: BilliardsMatch, opts: { abandon?: boolean } = {}): void {
+    const done = opts.abandon ? match.takeAbandon() : match.takeResult();
+    if (!done) return;
+    // 名字按座位排：缺名字时留空，成绩条自己会退成「对方」。
+    const seatNames: [string, string] = [done.seats[0]?.nickname ?? "", done.seats[1]?.nickname ?? ""];
+    const at = this.now();
+    for (const seat of done.seats) {
+      if (seat.nodeId === BILLIARDS_AI_NODE) continue;
+      const payload = this.resultCard(match, done, seat.seat, seatNames, at);
+      if (seat.nodeId === this.deps.nodeId) this.scores.record(payload);
+      else this.sendCard(seat.nodeId, seat.nickname, payload);
+    }
+  }
+
+  /** 某个座位视角上的成绩帧：`host` 是本机（房主），`seat` 是收件人自己。 */
+  private resultCard(
+    match: BilliardsMatch,
+    done: BilliardsSettlement,
+    seat: number,
+    seatNames: [string, string],
+    at: number,
+  ): BilliardsResultPayload {
+    return {
+      kind: "billiards",
+      host: this.deps.nodeId,
+      tableId: match.tableId,
+      roundId: done.roundId,
+      winner: done.winner,
+      seat,
+      seatNames,
+      score: done.score,
+      at,
+      reason: done.reason,
+      ...(done.ai ? { ai: true } : {}),
+    };
+  }
+
+  /** 对手那一座：投一条「一句话正文 + 结构化成绩」的聊天消息。 */
+  private sendCard(nodeId: string, nickname: string, payload: BilliardsResultPayload): void {
+    if (!this.deps.messages) {
+      this.deps.log?.("这台机器没有消息通道，中八成绩条没发出去");
+      return;
+    }
+    try {
+      this.deps.messages.send(nodeId, billiardsResultText(payload), undefined, undefined, { gameResult: payload });
+    } catch (err) {
+      this.deps.log?.(`中八成绩条没送达 ${nickname}：${(err as Error).message}`);
+    }
+  }
+
+  /** 记住坐过的桌（最多 4 张）：成绩条晚到时不至于被当成来路不明。 */
+  private rememberTable(seat: GuestSeat): void {
+    if (this.recentTables.some((t) => t.tableId === seat.tableId && t.host === seat.host)) return;
+    this.recentTables.unshift({ tableId: seat.tableId, token: seat.token, host: seat.host, key: seat.key });
+    this.recentTables.length = Math.min(this.recentTables.length, 4);
+  }
+
   private setGuest(guest: GuestSeat | null): void {
+    if (this.guest) this.rememberTable(this.guest);
+    if (guest) this.rememberTable(guest);
     this.guest = guest;
     this.guestFrames?.stop();
     this.guestFrames = null;
@@ -338,7 +477,11 @@ export class BilliardsService {
     this.match = null;
     this.hostFrames?.stop();
     this.hostFrames = null;
-    if (match) this.closed = { tableId: match.tableId, at: this.now() };
+    if (match) {
+      // 房主主动离开 = 这一场判负（SPEC §3.5）；已经结算过的（打完 / 对手走人）不会再记一次。
+      this.settle(match, { abandon: true });
+      this.closed = { tableId: match.tableId, at: this.now() };
+    }
   }
 
   private requireSeatKey(match: BilliardsMatch, nodeId: string, key: unknown): void {

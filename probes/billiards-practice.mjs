@@ -64,8 +64,16 @@ check("esbuild 打出了 GamePage bundle", code.includes("var GamePageModule") |
 // ---------------------------------------------------------------- 假桥 + 真服务
 
 let fakeNow = Date.now();
-const service = new BilliardsService({ nodeId: "node-self", nickname: () => "我", log: () => {}, now: () => fakeNow });
+const service = new BilliardsService({
+  nodeId: "node-self",
+  nickname: () => "我",
+  log: () => {},
+  now: () => fakeNow,
+  scorePath: path.join(OUT, "scores.json"),
+});
 let lastAct = null;
+// 战绩块要有记录的那一份才能验：这一台只打练习台，永远记不到战绩，所以由探针换一本假的。
+let scoreFixture = null;
 const billiardsErrors = [];
 
 const json = (res, status, body) => {
@@ -108,8 +116,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith("/api/peer/billiards/")) {
     const op = url.pathname.slice("/api/peer/billiards/".length);
     try {
-      if (op === "open" && req.method === "POST") return json(res, 200, service.open());
+      if (op === "open" && req.method === "POST") {
+        const body = await readBody(req);
+        return json(res, 200, service.open({ ai: body.ai === true }));
+      }
       if (op === "state" && req.method === "GET") return json(res, 200, await service.state());
+      if (op === "scores" && req.method === "GET") return json(res, 200, scoreFixture ?? service.scoresView());
       if (op === "leave" && req.method === "POST") return json(res, 200, await service.leave());
       if (op === "close" && req.method === "POST") return json(res, 200, service.close());
       if (op === "act" && req.method === "POST") {
@@ -406,6 +418,9 @@ try {
   await page.waitForSelector(".bl-panel .bl-hall");
   check("切到中八后是大厅", (await page.locator(".bl-hall-title").textContent()) === "中八");
   check("斗地主面板已让位", (await page.locator(".ddz-root").count()) === 0);
+  const emptyScores = (await page.locator(".bl-scores").textContent()) ?? "";
+  check("大厅有「战绩」块", emptyScores.includes("战绩"), emptyScores);
+  check("还没打完一场时说明练习不计战绩", emptyScores.includes("还没有战绩，打完一整场就记在这里"), emptyScores);
 
   await page.getByRole("button", { name: "开一张桌" }).click();
   await page.waitForSelector(".bl-board:not([hidden])");
@@ -731,6 +746,66 @@ try {
       st.snapshot.seats.map((s) => s.score).join(":"),
   );
   await page.screenshot({ path: path.join(OUT, "07-next-rack.png") });
+
+  // 8. 战绩（#946）：练习台不计战绩；大厅的块按成绩册画（换一本有记录的假成绩册）。
+  const book = service.scoresView();
+  check(
+    "练习台打完一局也不记战绩",
+    book.wins === 0 && book.losses === 0 && book.recent.length === 0,
+    JSON.stringify(book),
+  );
+  scoreFixture = {
+    nodeId: "node-self",
+    wins: 3,
+    losses: 1,
+    updatedAt: Date.now(),
+    recent: [
+      {
+        host: "node-host",
+        tableId: "1234",
+        roundId: "r2",
+        at: Date.now() - 60_000,
+        seat: 0,
+        winner: 0,
+        seatNames: ["我", "他"],
+        score: [2, 1],
+        reason: "eight-called",
+      },
+      {
+        host: "node-host",
+        tableId: "1234",
+        roundId: "r1",
+        at: Date.now() - 3_600_000,
+        seat: 0,
+        winner: 1,
+        seatNames: ["我", "他"],
+        score: [1, 2],
+        reason: "left",
+      },
+    ],
+  };
+  // 战绩块两秒内不重复拉：等过这一档再回大厅，才能看到新换的那本。
+  await page.waitForTimeout(2_100);
+  await page.getByRole("button", { name: "离开球桌" }).click();
+  await page.waitForSelector(".bl-hall:not([hidden])");
+  let scoresText = "";
+  for (let i = 0; i < 50; i += 1) {
+    scoresText = (await page.locator(".bl-scores").textContent()) ?? "";
+    if (scoresText.includes("胜率")) break;
+    await sleep(100);
+  }
+  check("战绩块写明胜 / 负 / 局数", scoresText.includes("胜 3 · 负 1 · 局数 4"), scoresText);
+  check("胜率由页面算", scoresText.includes("胜率 75%"), scoresText);
+  check("最近对局有标题", scoresText.includes("最近 10 场"), scoresText);
+  check("最近两场都画出来", (await page.locator(".bl-scores-row").count()) === 2, scoresText);
+  const rows = await page.locator(".bl-scores-row").allTextContents();
+  check(
+    "赢的一场：对手 + 比分 + 原因",
+    rows[0]?.includes("胜") && rows[0].includes("他") && rows[0].includes("2 : 1"),
+    rows[0],
+  );
+  check("离开的一场：没有比分，只说对手离开", rows[1]?.includes("—") && rows[1].includes("对手离开"), rows[1]);
+  await page.screenshot({ path: path.join(OUT, "08-scores.png") });
 
   check("没有走错状态的中八请求", billiardsErrors.length === 0, JSON.stringify(billiardsErrors));
   check("没有预期之外的 4xx / 5xx", badResponses.length === 0, badResponses.join(" | "));

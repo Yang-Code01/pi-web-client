@@ -41,6 +41,8 @@ const LOCAL_ROUTES: Record<string, Route> = {
   },
   "/game/billiards/join": { method: "POST", body: "required", run: (c, body) => c.billiards.join(body) },
   "/game/billiards/state": { method: "GET", run: (c) => c.billiards.state() },
+  // 本机战绩（#946）：只给本机页面看，别人的胜负不在这里。
+  "/game/billiards/scores": { method: "GET", run: (c) => c.billiards.scoresView() },
   "/game/billiards/act": { method: "POST", body: "required", run: actRoute },
   "/game/billiards/leave": { method: "POST", body: "optional", run: (c) => c.billiards.leave() },
   "/game/billiards/close": { method: "POST", body: "optional", run: (c) => c.billiards.close() },

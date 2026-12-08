@@ -141,6 +141,7 @@ function startBridge(service, log) {
         billiardsOpen: wrap("open", () => service.open()),
         billiardsJoin: wrap("join", (invite) => service.join(invite)),
         billiardsState: wrap("state", () => service.state()),
+        billiardsScores: wrap("scores", () => service.scoresView()),
         billiardsInvite: wrap("invite", (to) => service.invite(to)),
         billiardsAct: wrap("act", (act, rev) => {
           log.lastAct = { act, rev };
@@ -194,8 +195,11 @@ const hostService = new BilliardsService({
   nickname: () => "甲",
   log: () => {},
   now,
+  scorePath: path.join(OUT, "host-scores.json"),
   messages: {
-    send: (to, text, _via, _replyTo, opts) => invites.push({ to, text, game: opts?.game }),
+    // 邀请卡挂在 game 上、中八成绩条挂在 gameResult 上，两个都收。
+    send: (to, text, _via, _replyTo, opts) =>
+      invites.push({ to, text, game: opts?.game, gameResult: opts?.gameResult }),
   },
 });
 const hostServer = await startBridge(hostService, hostLog);
@@ -205,6 +209,7 @@ const guestService = new BilliardsService({
   nodeId: "node-guest",
   nickname: () => "乙",
   now,
+  scorePath: path.join(OUT, "guest-scores.json"),
   discovery: { byId: (id) => (id === "node-host" ? { addr: "127.0.0.1", port: hostPort } : null) },
 });
 const guestServer = await startBridge(guestService, guestLog);
@@ -560,6 +565,42 @@ try {
   check("房主看到这一局判给他", hostResult.includes("甲 赢了这一局"), hostResult);
   check("房主桌上标出客人已离开", ((await host.locator(".bl-seats").textContent()) ?? "").includes("已离开"));
 
+  // 6b. 战绩 / 聊天成绩（#946）：房主记一胜，成绩条投给客人；客人拿它落一负。
+  const hostBook = hostService.scoresView();
+  check("房主这一场记进战绩（1 胜 0 负）", hostBook.wins === 1 && hostBook.losses === 0, JSON.stringify(hostBook));
+  const resultCard = [...invites].reverse().find((it) => it.gameResult);
+  check(
+    "离开后发出中八成绩条（gameResult.kind=billiards）",
+    resultCard?.gameResult?.kind === "billiards" && resultCard.to === "node-guest",
+    JSON.stringify(resultCard?.gameResult),
+  );
+  check(
+    "成绩条正文是旧客户端也能读的一句话",
+    /^中八成绩：你输给 甲（对手离开）$/.test(resultCard?.text ?? ""),
+    resultCard?.text,
+  );
+  check(
+    "成绩条不伪装成斗地主成绩（没有 delta）",
+    Boolean(resultCard?.gameResult) && !("delta" in resultCard.gameResult),
+    JSON.stringify(resultCard?.gameResult),
+  );
+  const delivered = guestService.recordResult(resultCard.gameResult, "node-host");
+  const guestBook = guestService.scoresView();
+  check("客人收下这条成绩后记一负", delivered === true && guestBook.losses === 1, JSON.stringify(guestBook));
+
+  // 聊天里的结果卡：点开一条消息就是这张卡，不认识中八的旧客户端仍旧只看 text。
+  await guest.evaluate((game) => {
+    document.getElementById("main").replaceChildren(window.__game.chatCard({ gameResult: game }, "甲", false));
+  }, resultCard.gameResult);
+  const chatCardText = await waitText(guest, ".bl-rcard", "中八成绩", 5_000);
+  check(
+    "聊天里能画出中八结果卡",
+    chatCardText.includes("你输给 甲") && chatCardText.includes("对手离开"),
+    chatCardText,
+  );
+  check("离开的场不报比分", !chatCardText.includes("比分"), chatCardText);
+  await guest.screenshot({ path: path.join(OUT, "03-chat-result.png") });
+
   // 7. 房主关桌：客人再点那张邀请卡就是「桌主已离开」，不会悄悄重开。
   await host.getByRole("button", { name: "离开球桌" }).click();
   await host.waitForSelector(".bl-hall:not([hidden])");
@@ -572,7 +613,28 @@ try {
     timeout: 5_000,
   });
   check("房主关桌后客人再进：提示「桌主已离开」", true);
-  await guest.screenshot({ path: path.join(OUT, "03-host-left.png") });
+  await guest.screenshot({ path: path.join(OUT, "04-host-left.png") });
+
+  // 7b. 两边大厅的「战绩」块按各自那本成绩册画（胜率由页面算）。
+  // 客人离开那一刻已经刷过一次（那时还没有这条成绩），战绩块两秒内不重复拉，等过这一档再回大厅。
+  await guest.waitForTimeout(2_100);
+  await guest.evaluate(() => window.__game.paint("game", document.getElementById("main")));
+  await guest.getByRole("tab", { name: "中八" }).click();
+  const guestScores = await waitText(guest, ".bl-scores", "胜率", 5_000);
+  check(
+    "客人大厅画出战绩（0 胜 1 负，胜率 0%）",
+    guestScores.includes("胜 0 · 负 1 · 局数 1") && guestScores.includes("胜率 0%"),
+    guestScores,
+  );
+  await host.evaluate(() => window.__game.paint("game", document.getElementById("main")));
+  await host.getByRole("tab", { name: "中八" }).click();
+  const hostScores = await waitText(host, ".bl-scores", "胜率", 5_000);
+  check(
+    "房主大厅画出战绩（1 胜 0 负，胜率 100%）",
+    hostScores.includes("胜 1 · 负 0 · 局数 1") && hostScores.includes("胜率 100%"),
+    hostScores,
+  );
+  await host.screenshot({ path: path.join(OUT, "05-scores.png") });
 
   check("房主那一页没有走错状态的中八请求", hostLog.errors.length === 0, JSON.stringify(hostLog.errors));
   check(
