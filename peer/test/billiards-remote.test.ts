@@ -274,3 +274,48 @@ test("客人座位口令落盘：peer 重启后还能拿原口令回原座", asy
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("两台 peer：客人这台不轮询 45 秒，房主托管替它出杆；带原口令回来就交还", async () => {
+  const clock = { now: 1_000_000 };
+  const host = new BilliardsService({ nodeId: "node-host", nickname: () => "甲", now: () => clock.now });
+  const hostServer = await serve(host);
+  const guest = new BilliardsService({
+    nodeId: "node-b",
+    nickname: () => "乙",
+    now: () => clock.now,
+    discovery: {
+      byId: (id: string) => (id === "node-host" ? { addr: "127.0.0.1", port: hostServer.port } : null),
+    } as never,
+  });
+  try {
+    const opened = host.open();
+    const invite = { kind: "billiards", tableId: opened.tableId, token: opened.token, host: "node-host" };
+    await guest.join(invite);
+
+    // 房主开球，停稳后轮到客人（自由球）。
+    const hostView = await host.state();
+    const afterBreak = await host.act({ kind: "shoot", aim: { angle: Math.PI / 2, power: 0.2 } }, hostView.rev);
+    const settled = await settle(host, clock, afterBreak);
+    assert.equal(settled.turn, 1);
+    assert.equal(settled.hostTakeover, null);
+
+    // 客人这台不再轮询（页面关了 / peer 没了）：45 秒后房主替它摆球出杆。
+    clock.now += 46_000;
+    const taken = await host.state();
+    assert.equal(taken.hostTakeover, 1);
+    assert.equal(taken.seats[1].online, false);
+    assert.equal(taken.result, null);
+    clock.now += 1_000;
+    const shot = await host.state();
+    assert.equal(shot.snapshot.shot, 2);
+    assert.equal(shot.snapshot.phase, "rolling");
+
+    // 客人带原口令回原座：托管交还，页面又能自己出杆。
+    const back = await guest.join(invite);
+    assert.equal(back.seat, 1);
+    assert.equal(back.hostTakeover, null);
+    assert.equal(back.seats[1].online, true);
+  } finally {
+    await new Promise<void>((resolve) => hostServer.server.close(() => resolve()));
+  }
+});

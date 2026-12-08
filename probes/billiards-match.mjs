@@ -1,5 +1,5 @@
 /**
- * 冒烟：中八好友对局（#942）—— 开桌 → 邀请 → 加入 → 各出一杆 → 离开。
+ * 冒烟：中八好友对局（#942）—— 开桌 → 邀请 → 加入 → 各出一杆 → 托管 → 离开。
  *
  * 两台 peer 都是真的：两个 `BilliardsService`、两个假桥（各只接自己那一页的
  * `/api/peer/billiards/*`），客人的那台通过本机桥出站打房主的局域网口
@@ -7,6 +7,9 @@
  *
  * 邀请卡走「普通文字消息 + game 字段」：房主的 `messages.send` 把卡片记下来，
  * 探针把它交给客人页面的 `GamePage.inviteCard`（聊天页做的就是这件事），再点「加入球桌」。
+ *
+ * 45 秒托管（#945）不真等 45 秒：两台 peer 的 `now` 都读 `clock.skew`，把客人的最后
+ * 一次请求往前推 46 秒，房主那一拍就接管；客人回来带原口令回原座，托管取消。
  *
  * Run: node probes/billiards-match.mjs
  *      截图写到 .scratch/billiards-match/。
@@ -183,10 +186,14 @@ function startBridge(service, log) {
 const hostLog = { lastAct: null, errors: [], frames: 0 };
 const guestLog = { lastAct: null, errors: [], frames: 0 };
 const invites = [];
+// 45 秒托管不能真等 45 秒：两台 peer 的时钟都读这个偏移（默认 0，等于真时钟）。
+const clock = { skew: 0 };
+const now = () => Date.now() + clock.skew;
 const hostService = new BilliardsService({
   nodeId: "node-host",
   nickname: () => "甲",
   log: () => {},
+  now,
   messages: {
     send: (to, text, _via, _replyTo, opts) => invites.push({ to, text, game: opts?.game }),
   },
@@ -197,6 +204,7 @@ const hostPort = hostServer.address().port;
 const guestService = new BilliardsService({
   nodeId: "node-guest",
   nickname: () => "乙",
+  now,
   discovery: { byId: (id) => (id === "node-host" ? { addr: "127.0.0.1", port: hostPort } : null) },
 });
 const guestServer = await startBridge(guestService, guestLog);
@@ -220,6 +228,12 @@ async function openPage(base, contacts, toasts) {
     const expectedJoin = p === "/api/peer/billiards/join" && res.status() === 410;
     if (res.status() >= 400 && !expectedMissing(p) && !expectedJoin) badResponses.push(`${res.status()} ${p}`);
   });
+  await bootPage(page, base, contacts, toasts);
+  return { page, errors, badResponses };
+}
+
+/** 把一个页面拉起来（断线重连要重来一遍）：同一个 page，重新注入 GamePage。 */
+async function bootPage(page, base, contacts, toasts) {
   await page.goto(base);
   await page.addScriptTag({ content: code });
   await page.evaluate(
@@ -249,7 +263,6 @@ async function openPage(base, contacts, toasts) {
     },
     { contacts, toasts },
   );
-  return { page, errors, badResponses };
 }
 
 const hostSide = await openPage(
@@ -257,7 +270,8 @@ const hostSide = await openPage(
   [{ nodeId: "node-guest", nickname: "乙", online: true }],
   "__hostToasts",
 );
-const guestSide = await openPage(`http://127.0.0.1:${guestServer.address().port}`, [], "__guestToasts");
+const guestBase = `http://127.0.0.1:${guestServer.address().port}`;
+const guestSide = await openPage(guestBase, [], "__guestToasts");
 const host = hostSide.page;
 const guest = guestSide.page;
 
@@ -353,6 +367,17 @@ async function dragShoot(page, service) {
   await page.mouse.down();
   await page.mouse.move(p.x + dx * step, p.y + dy * step, { steps: 3 });
   await page.mouse.up();
+}
+
+/** 等这一桌的球停稳，拿一份座位视图（直接从 peer 拉，不靠页面轮询）。 */
+async function settledState(service, ms = 10_000) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const state = await service.state();
+    if (state.snapshot.phase !== "rolling") return state;
+    if (Date.now() > until) throw new Error("球一直没停稳");
+    await sleep(50);
+  }
 }
 
 try {
@@ -470,6 +495,62 @@ try {
   const hostMeta2 = await waitText(host, ".bl-meta", "第 2 杆", 5_000);
   check("双方杆数一致：第 2 杆", hostMeta2.includes("第 2 杆"), hostMeta2);
   await guest.screenshot({ path: path.join(OUT, "02-guest-table.png") });
+
+  // 5b. 托管：客人这一页不轮询了（等于关掉），45 秒后房主按电脑那一套替它出杆；
+  //     它带着原口令回原座，托管立刻交还。球钟（60 秒）在联机路径上只在滚球时间里烧，
+  //     瞄准/摆球阶段不动，所以“人不动”总是先落到 45 秒这一档。
+  await dragShoot(host, hostService);
+  let afterHost = await settledState(hostService);
+  for (let i = 0; i < 3 && afterHost.turn !== 1; i += 1) {
+    await dragShoot(host, hostService); // 房主打进就接着打，直到换手
+    afterHost = await settledState(hostService);
+  }
+  check("房主这一杆打完轮到客人", afterHost.turn === 1, `turn=${afterHost.turn} phase=${afterHost.snapshot.phase}`);
+  check("客人还在轮询时没有托管", afterHost.hostTakeover === null && afterHost.seats[1].online === true);
+  const shotBefore = afterHost.snapshot.shot;
+  await guest.goto("about:blank"); // 客人这台断线：不再轮询
+  await sleep(400);
+  clock.skew += 46_000;
+  const takeoverText = await waitText(host, ".bl-result", "房主托管", 8_000);
+  check("45 秒没动静：房主页说「乙 离线，房主托管这一杆」", takeoverText.includes("房主托管"), takeoverText);
+  const offlineSeats = (await host.locator(".bl-seats").textContent()) ?? "";
+  check("座位行把客人标成离线", offlineSeats.includes("乙（离线）"), offlineSeats);
+  const takeoverState = await hostService.state();
+  check(
+    "快照里带 hostTakeover=1、客人 online=false、这一局还没结算",
+    takeoverState.hostTakeover === 1 &&
+      takeoverState.seats[1].online === false &&
+      takeoverState.seats[0].online === true &&
+      takeoverState.result === null,
+    JSON.stringify({ take: takeoverState.hostTakeover, seats: takeoverState.seats, result: takeoverState.result }),
+  );
+  clock.skew += 1_500; // 托管也按电脑那一套先想 1 秒
+  let shotAfter = shotBefore;
+  for (let i = 0; i < 100 && shotAfter === shotBefore; i += 1) {
+    await sleep(100);
+    shotAfter = (await hostService.state()).snapshot.shot;
+  }
+  check("托管这一杆真打出去了", shotAfter === shotBefore + 1, `${shotBefore} → ${shotAfter}`);
+  await host.screenshot({ path: path.join(OUT, "02b-host-takeover.png") });
+
+  // 5c. 对方回来：重新拉起页面，点同一张邀请卡，带原口令回原座，托管立刻取消。
+  await bootPage(guest, guestBase, [], "__guestToasts");
+  const cardBack = await guest.evaluate((game) => {
+    const card = window.__game.inviteCard(game, "甲", false);
+    document.getElementById("main").replaceChildren(card);
+    return card.textContent ?? "";
+  }, invite.game);
+  check("断线回来还能看到同一张邀请卡", cardBack.includes("中八邀请"), cardBack);
+  await guest.getByRole("button", { name: "加入球桌" }).click();
+  await guest.waitForSelector(".bl-board:not([hidden])", { timeout: 10_000 });
+  const backState = await guestService.state();
+  check("带原口令回到原座", backState.seat === 1 && backState.seats[1].online === true, String(backState.seat));
+  check("一回来托管就交还", backState.hostTakeover === null, String(backState.hostTakeover));
+  await sleep(800);
+  const hostAfterBack = (await host.locator(".bl-result").textContent()) ?? "";
+  const seatsAfterBack = (await host.locator(".bl-seats").textContent()) ?? "";
+  check("房主页不再显示托管", !hostAfterBack.includes("托管"), hostAfterBack);
+  check("房主页座位行不再有离线", !seatsAfterBack.includes("离线"), seatsAfterBack);
 
   // 6. 客人离开：这一局判房主胜，客人回大厅；房主看到「对手离开」。
   await guest.getByRole("button", { name: "离开球桌" }).click();
