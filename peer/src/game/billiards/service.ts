@@ -381,7 +381,7 @@ export class BilliardsService {
     for (const seat of done.seats) {
       if (seat.nodeId === BILLIARDS_AI_NODE) continue;
       const payload = this.resultCard(match, done, seat.seat, seatNames, at);
-      if (seat.nodeId === this.deps.nodeId) this.scores.record(payload);
+      if (seat.nodeId === this.deps.nodeId) this.scores.record({ ...payload, at: payload.at ?? at });
       else this.sendCard(seat.nodeId, seat.nickname, payload);
     }
   }

@@ -81,6 +81,7 @@ export class BilliardsMatch {
       nickname: opts.hostName || opts.host.slice(0, 8),
       host: true,
       left: false,
+      online: true,
       key: newKey(),
       lastSeen: opts.now,
     });
@@ -91,6 +92,7 @@ export class BilliardsMatch {
         nickname: "电脑",
         host: false,
         left: false,
+        online: true,
         key: newKey(),
         lastSeen: opts.now,
       });
@@ -138,6 +140,7 @@ export class BilliardsMatch {
       nickname: nickname || nodeId.slice(0, 8),
       host: false,
       left: false,
+      online: true,
       key: newKey(),
       lastSeen: now,
     };
