@@ -8,6 +8,9 @@ import { EMOJI_GROUPS, type EmojiItem, groupItems } from "./emoji-data.ts";
  * - 选 Unicode emoji 插进输入框，面板不关，可以连点。
  *
  * 面板只管画与回调，网络和发送都交给调用方（`main.ts`），这里不碰 peer 的状态。
+ *
+ * 同一块面板也用来挑「表情回应」（D549）：那时 `react` 有值 —— 不画「我的表情」页签、
+ * 「常用」组读回应那份记录、已回应的格子带底色。
  */
 
 /** 回应条上默认的几个（和 QQ / 飞书差不多那一组）。 */
@@ -42,15 +45,25 @@ export interface Sticker {
   h?: number;
 }
 
+/** 回应模式要的那几样。有它就说明这块面板是来挑回应的，不是来插表情的。 */
+export interface EmojiReactMode {
+  /** 这条消息我已经回应过的表情：格子画 `.on` 底色，再点同一个就是取消。 */
+  mine: string[];
+  /** 「常用」组读这份（回应用过的那几个），不是插进输入框那份。 */
+  recent: string[];
+}
+
 export interface EmojiPanelOpts {
-  /** 选了一个 Unicode emoji：插进输入框。 */
+  /** 选了一个 Unicode emoji：插进输入框（回应模式下是「拿它回应这条消息」）。 */
   onEmoji: (emoji: string) => void;
-  /** 选了一个收藏的图片表情：直接发出去。 */
-  onSticker: (id: string) => void;
-  loadStickers: () => Promise<Sticker[]>;
-  addSticker: (file: File) => Promise<void>;
-  removeSticker: (id: string) => Promise<void>;
+  /** 选了一个收藏的图片表情：直接发出去。回应模式下没有这个页签，可以不传。 */
+  onSticker?: (id: string) => void;
+  loadStickers?: () => Promise<Sticker[]>;
+  addSticker?: (file: File) => Promise<void>;
+  removeSticker?: (id: string) => Promise<void>;
   close: () => void;
+  /** 有值 = 回应模式：不画「我的表情」页签，格子标出已回应，选完由调用方关面板。 */
+  react?: EmojiReactMode;
 }
 
 /** 上一次停在哪一页：下次打开还是那一页。 */
@@ -157,9 +170,9 @@ interface Section {
   items: EmojiItem[];
 }
 
-function sections(): Section[] {
+function sections(react?: EmojiReactMode): Section[] {
   const out: Section[] = [];
-  const recent = readRecent().filter(drawable);
+  const recent = (react ? react.recent : readRecent()).filter(drawable);
   if (recent.length)
     out.push({ key: "recent", name: tr("常用"), icon: "clock", items: recent.map((e) => ({ e, k: "" })) });
   for (const g of EMOJI_GROUPS) {
@@ -192,7 +205,8 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
   bar.setAttribute("role", "tablist");
   panel.append(top, body, bar);
 
-  const secs = sections();
+  const react = opts.react;
+  const secs = sections(react);
   const jumps = new Map<string, HTMLButtonElement>();
   const anchors = new Map<string, HTMLElement>();
   let scroll: HTMLElement | null = null;
@@ -208,16 +222,19 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
 
   const pick = (emoji: string): void => {
     const searching = document.activeElement === search;
-    pushRecent(emoji);
+    // 回应那份「最近用过的」由调用方记（`react-recent.ts`）：两条记录不能互相污染（D549）。
+    if (!react) pushRecent(emoji);
     opts.onEmoji(emoji);
     // 插表情要把焦点交回输入框（execCommand 只认焦点所在处）；人还在搜索框里连着挑时，再把焦点还给搜索框。
-    if (searching) search.focus({ preventScroll: true });
+    if (searching && !react) search.focus({ preventScroll: true });
   };
 
   const cell = (it: EmojiItem): HTMLButtonElement => {
-    const b = el("button", "ep-e", it.e);
+    const mine = react?.mine.includes(it.e) === true;
+    const b = el("button", mine ? "ep-e on" : "ep-e", it.e);
     b.type = "button";
     b.title = it.k ? `${it.e} ${it.k.split(" ")[0]}` : it.e;
+    if (mine) b.setAttribute("aria-pressed", "true");
     keepFocus(b);
     b.addEventListener("click", () => pick(it.e));
     return b;
@@ -315,7 +332,7 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
     const slow = fresh ? window.setTimeout(() => body.replaceChildren(el("div", "ep-empty", tr("读取中…"))), 220) : 0;
     let list: Sticker[] = [];
     try {
-      list = await opts.loadStickers();
+      list = (await opts.loadStickers?.()) ?? [];
     } catch (err) {
       window.clearTimeout(slow);
       body.replaceChildren(el("div", "ep-empty", (err as Error).message));
@@ -337,7 +354,7 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
     input.addEventListener("change", async () => {
       for (const f of [...(input.files ?? [])]) {
         try {
-          await opts.addSticker(f);
+          await opts.addSticker?.(f);
         } catch {
           /* 调用方已经 toast 过了 */
         }
@@ -356,12 +373,12 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
       img.alt = "";
       img.loading = "lazy";
       b.append(img);
-      b.addEventListener("click", () => opts.onSticker(s.id));
+      b.addEventListener("click", () => opts.onSticker?.(s.id));
       b.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
         if (!window.confirm(tr("从「我的表情」里删掉这个？"))) return;
-        void opts.removeSticker(s.id).then(() => paintSticker());
+        void opts.removeSticker?.(s.id).then(() => paintSticker());
       });
       grid.append(b);
     }
@@ -373,6 +390,7 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
   };
 
   const showSticker = (): void => {
+    if (react) return; // 回应模式下没有「我的表情」页签，这条路不该有人走
     lastTab = "sticker";
     panel.classList.add("stickers-on");
     mark("sticker");
@@ -394,7 +412,8 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
     return b;
   };
   for (const sec of secs) bar.append(jumpBtn(sec.key, sec.icon, sec.name, () => jumpTo(sec.key)));
-  bar.append(el("span", "ep-bar-sep"), jumpBtn("sticker", "sticker", tr("我的表情"), showSticker));
+  // 回应只有 Unicode emoji（图片表情不是可回的文本），所以回应模式下这一颗不画。
+  if (!react) bar.append(el("span", "ep-bar-sep"), jumpBtn("sticker", "sticker", tr("我的表情"), showSticker));
 
   search.addEventListener("input", () => showEmoji());
   search.addEventListener("keydown", (ev) => {
@@ -414,7 +433,7 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
     }
   });
 
-  if (lastTab === "sticker") showSticker();
+  if (lastTab === "sticker" && !react) showSticker();
   else showEmoji();
   return panel;
 }
