@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+
+// PollGate 只用 `window.setInterval/clearInterval`；在 Node 里把 window 指向全局即可。
+globalThis.window = globalThis;
+const { PollGate } = await import("../src/peer/poll-gate.ts");
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const gate = new PollGate();
+let n = 0;
+gate.add(10, () => n++);
+await sleep(35);
+assert.ok(n >= 2, `定时器应当跑过至少两拍，实际 ${n}`);
+
+gate.pause();
+const frozen = n;
+await sleep(45);
+assert.equal(n, frozen, `暂停后不应再跑，实际多了 ${n - frozen}`);
+assert.equal(gate.isPaused, true);
+
+gate.resume();
+assert.ok(n > frozen, "恢复时应当立刻跑一轮，而不是等下一个周期");
+assert.equal(gate.isPaused, false);
+
+gate.pause();
+gate.pause();
+assert.equal(gate.isPaused, true);
+gate.resume();
+gate.resume();
+assert.equal(gate.isPaused, false);
+gate.pause();
+console.log("peer-poll-gate-unit ok");

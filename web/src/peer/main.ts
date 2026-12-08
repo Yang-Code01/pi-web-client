@@ -43,6 +43,7 @@ import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
+import { polls } from "./peer-polls.ts";
 
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
@@ -5593,31 +5594,30 @@ async function boot(): Promise<void> {
 }
 
 void boot();
-
 window.addEventListener("resize", fitPeerComposer);
-window.setInterval(() => {
+
+polls.add(5000, () => {
   void loadStatus().then(() => {
     renderBar();
     renderHint();
   });
-}, 5000);
-
-window.setInterval(() => {
+});
+polls.add(4000, () => {
   void loadThreads().then(() => {
     if (S.page === "msg") renderList();
   });
-}, 4000);
+});
 
-window.setInterval(() => {
+polls.add(6000, () => {
   void loadContacts().then(() => {
     if (S.page === "contacts") {
       renderList();
       renderMain();
     }
   });
-}, 6000);
+});
 
-window.setInterval(() => {
+polls.add(2500, () => {
   if (S.page !== "msg" || !S.thread || document.hidden) return;
   // 没有新消息就不重画：整块换 DOM 会把输入框、选区、滚动都拽一遍，2.5 秒一次太贵了。
   const before = msgSig();
@@ -5629,16 +5629,16 @@ window.setInterval(() => {
       if (t) await markRead(t);
     }
   });
-}, 2500);
+});
 
 // P4：页面开着就每分钟报一次「人在」—— away 只在没人动 10 分钟后才成立。
 const heartbeat = (): void => {
   if (document.hidden) return;
   void postJson("/api/peer/presence").catch(() => {});
 };
-window.setInterval(heartbeat, 60_000);
+polls.add(60_000, heartbeat);
 // 更新组的播报进度在 bridge 上，别等用户手动刷新才看到（评审 #13）。
-window.setInterval(() => {
+polls.add(60_000, () => {
   // 页面在后台就别拉也别画：这个定时器每分钟一次，整块换 DOM 会拽掉焦点，
   // 而且后台失败一次会把卡片换成错误提示、等用户切回来才看见（评审 #14）。
   if (document.hidden) return;
@@ -5651,7 +5651,7 @@ window.setInterval(() => {
     if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
     renderAll();
   });
-}, 60_000);
+});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) heartbeat();
 });
@@ -5663,7 +5663,7 @@ document.addEventListener("visibilitychange", () => {
 let sendingInChat = "";
 let sendingInRows = "";
 
-window.setInterval(() => {
+polls.add(1200, () => {
   void loadTransfers().then(() => {
     if (S.page === "transfers") {
       renderList();
@@ -5692,4 +5692,4 @@ window.setInterval(() => {
       patchSending();
     }
   });
-}, 1200);
+});

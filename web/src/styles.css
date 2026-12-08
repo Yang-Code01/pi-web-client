@@ -1549,6 +1549,11 @@ body.col-resizing {
   display: block;
   background: var(--bg);
 }
+/* #971：通话中关面板时整张弹层藏起来；iframe 不换父节点，document 与媒体连接都还在。 */
+.sheet-back.peer-parked {
+  visibility: hidden;
+  pointer-events: none;
+}
 /* Mac 风格：内网通页面自己是透明的（peer-mac.css），让外层这块玻璃 sheet 透上来（D350）。 */
 html[data-ui="mac"] .peer-frame,
 html[data-ui="mac"] .learning-frame {
