@@ -3503,9 +3503,17 @@ export const en: Dict = {
   "原发布者：{p1} · 提供字节：{p2} · sha256 {p3}": "Publisher: {p1} · Bytes from: {p2} · sha256 {p3}",
   发布: "Publish",
   发布到局域网市场: "Publish to LAN market",
+  "发布整组（{p1} 条）": (p) => `Publish group (${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"})`,
   "在线节点 {p1} 个，其中 {p2} 个支持市场、{p3} 个是旧节点。":
     "{p1} online nodes: {p2} support the market, {p3} are older nodes.",
   "备注：{p1}": "Notes: {p1}",
+  回归用例: "Regression case",
+  "已把 {p1} 条用例交给市场发布：进度与结果见「插件与 MCP → 局域网市场」":
+    "Handed {p1} case(s) to the LAN market; progress and results show under Plugins & MCP → LAN market",
+  "把这一组的每一条都发到局域网市场；已发布过的会加一个版本号":
+    "Publish every case in this group to the LAN market; ones already published just bump their version",
+  "把这条用例发到局域网市场（别人装了会进他们自己的用例库）":
+    "Publish this case to the LAN market (installing it lands in their own case library)",
   局域网市场: "LAN Market",
   "手工 zip 的发布者、昵称、主机名、时间以本机为准。":
     "For manual zips the publisher, nickname, hostname and time come from this machine.",

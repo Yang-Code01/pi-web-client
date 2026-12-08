@@ -16,6 +16,7 @@ import { markSurface, pushEscLayer } from "../modal.ts";
 import { renderMarkdown } from "../md.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
+import { publishGroupButton, publishOneButton } from "./publish.ts";
 import "./e2e.css";
 
 export interface E2eMeta {
@@ -102,11 +103,9 @@ interface E2eFrame {
   message?: string;
 }
 
-const RESULT_LABEL: Record<E2eRun["result"], string> = {
-  pass: tr("通过"),
-  fail: tr("失败"),
-  blocked: tr("受阻"),
-};
+/** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
+const RESULT_KEY: Record<E2eRun["result"], string> = { pass: "通过", fail: "失败", blocked: "受阻" };
+const resultLabel = (r: E2eRun["result"]): string => tr(RESULT_KEY[r]);
 
 export class E2eLibrary {
   private readonly host: E2eHost;
@@ -492,7 +491,14 @@ export class E2eLibrary {
       };
       list.append(row);
     }
-    host.append(list);
+    host.append(
+      list,
+      publishGroupButton(
+        this.host,
+        this.group,
+        rows.map((c) => c.name),
+      ),
+    );
   }
 
   private paintPane(): void {
@@ -534,7 +540,7 @@ export class E2eLibrary {
     const acts = el("div", "e2e-acts");
     const last = one.runs[0];
     if (last) {
-      const badge = el("span", `e2e-badge ${last.result}`, RESULT_LABEL[last.result]);
+      const badge = el("span", `e2e-badge ${last.result}`, resultLabel(last.result));
       badge.title = tr("最近一次：{p1}", { p1: timeText(last.at) });
       acts.append(badge);
     }
@@ -554,7 +560,7 @@ export class E2eLibrary {
     const edit = el("button", "btn", tr("编辑"));
     edit.type = "button";
     edit.onclick = () => this.startEdit(one);
-    acts.append(edit, this.deleteButton(one));
+    acts.append(edit, publishOneButton(this.host, one), this.deleteButton(one));
     head.append(title, el("span", "spacer"), acts);
     return head;
   }
@@ -597,9 +603,9 @@ export class E2eLibrary {
     const head = el("div", "e2e-col-h");
     head.append(el("span", "", tr("最近结果")), el("span", "spacer"));
     for (const r of ["pass", "fail", "blocked"] as const) {
-      const b = el("button", `btn ghost e2e-rec ${r}`, RESULT_LABEL[r]);
+      const b = el("button", `btn ghost e2e-rec ${r}`, resultLabel(r));
       b.type = "button";
-      b.title = tr("把最近一次结果记成「{p1}」", { p1: RESULT_LABEL[r] });
+      b.title = tr("把最近一次结果记成「{p1}」", { p1: resultLabel(r) });
       b.onclick = () => this.host.send({ type: "e2e.record", group: one.group, name: one.name, result: r });
       head.append(b);
     }
@@ -608,7 +614,7 @@ export class E2eLibrary {
     for (const r of one.runs) {
       const row = el("div", `e2e-run ${r.result}`);
       row.append(
-        el("span", `e2e-badge ${r.result}`, RESULT_LABEL[r.result]),
+        el("span", `e2e-badge ${r.result}`, resultLabel(r.result)),
         el("span", "e2e-run-at", timeText(r.at)),
         el("span", "e2e-run-note", r.note || ""),
       );

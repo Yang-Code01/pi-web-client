@@ -136,7 +136,7 @@ export interface LanMarketItem {
   action: "publish";
   publisher: string;
   id: string;
-  type: "skill" | "extension" | "mcp";
+  type: "skill" | "extension" | "mcp" | "e2e";
   name: string;
   description: string;
   version: number;

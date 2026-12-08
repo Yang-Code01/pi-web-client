@@ -19,7 +19,17 @@ export const MARKET_CACHE_SOFT_LIMIT = 2 * 1024 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
-export type MarketType = "skill" | "extension" | "mcp";
+export type MarketType = "skill" | "extension" | "mcp" | "e2e";
+
+/** `type: "e2e"` 公告里那个可选的索引对象（D555 / 协议 §6）：只为了让「没装也能浏览」。 */
+export interface MarketE2e {
+  group: string;
+  name: string;
+  command: string;
+  expect: string;
+  cwd: string;
+  jira: string;
+}
 
 export interface MarketRecord {
   schema: string;
@@ -44,6 +54,7 @@ export interface MarketRecord {
   requiresNetwork?: boolean;
   config?: Record<string, unknown>;
   requiredVars?: string[];
+  e2e?: MarketE2e;
 }
 
 export interface MarketTombstone {
@@ -130,13 +141,31 @@ const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** 把任意 manifest 规整成一条 publish 公告（补齐默认字段，防止镜像转发时缺列）。 */
+/**
+ * `type: "e2e"` 的索引对象（D555 / 协议 §6）。`raw` 是任意 JSON，所以先收窄成 `unknown`：
+ * 这个文件的 `no-unsafe-member-access` 抑制额度是满的，在 `raw`（any）上多数几次就全报出来了。
+ */
+function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e | undefined {
+  const o = raw?.e2e;
+  if (!o || typeof o !== "object" || Array.isArray(o)) return undefined;
+  const one = o as Record<string, unknown>;
+  return {
+    group: str(one.group, 120),
+    name: str(one.name, 120),
+    command: str(one.command, 4000),
+    expect: str(one.expect, 4000),
+    cwd: str(one.cwd, 1000),
+    jira: str(one.jira, 40),
+  };
+}
+
 export function normalizeRecord(raw: any): MarketRecord {
   return {
     schema: MARKET_SCHEMA,
     action: "publish",
     publisher: str(raw.publisher, 200),
     id: str(raw.id, 200),
-    type: (["skill", "extension", "mcp"].includes(raw.type) ? raw.type : "skill") as MarketType,
+    type: (["skill", "extension", "mcp", "e2e"].includes(raw.type) ? raw.type : "skill") as MarketType,
     name: str(raw.name, 300),
     description: str(raw.description, 4000),
     version: num(raw.version) || 1,
@@ -158,6 +187,7 @@ export function normalizeRecord(raw: any): MarketRecord {
     requiredVars: Array.isArray(raw.requiredVars)
       ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
       : undefined,
+    e2e: normalizeE2eIndex(raw as { e2e?: unknown } | null | undefined),
   };
 }
 

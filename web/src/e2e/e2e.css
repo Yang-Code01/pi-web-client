@@ -105,6 +105,15 @@
   min-height: 0;
 }
 
+/* 中栏底部的「发布整组」（D555）：贴在列表下面，不挤进滚动区。 */
+.e2e-publish-foot {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
 .e2e-row {
   display: flex;
   align-items: center;

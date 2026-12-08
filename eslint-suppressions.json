@@ -1212,7 +1212,7 @@
       "count": 9
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2
@@ -1238,17 +1238,8 @@
     "complexity": {
       "count": 4
     },
-    "max-lines": {
-      "count": 1
-    },
     "max-lines-per-function": {
       "count": 2
-    },
-    "no-useless-assignment": {
-      "count": 1
-    },
-    "no-useless-escape": {
-      "count": 1
     }
   },
   "bridge/src/market.ts": {

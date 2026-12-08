@@ -14,16 +14,17 @@
  *
  * 状态只存本机 `localStorage`，不动 `market.list` 回包、不动协议（D552）。
  */
-import { tr } from "./i18n/index.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
 export type LanSort = "at" | "name" | "size" | "publisher";
+
+export type LanMarketType = "skill" | "extension" | "mcp" | "e2e";
 
 export interface LanFilter {
   /** 选中的一级分类；空数组 = 全部。 */
   cats: string[];
   /** 类型单选；空串 = 全部。 */
-  type: "" | "skill" | "extension" | "mcp";
+  type: "" | LanMarketType;
   installed: boolean;
   q: string;
   sort: LanSort;
@@ -35,18 +36,28 @@ export const LAN_PAGE = 30;
 /** 筛选栏的持久化键。前缀跟插件市场那几颗（`pi.pluginMarket.*`）一致。 */
 const KEY = "pi.lanMarket.filter";
 
-export const LAN_TYPES: { id: "" | "skill" | "extension" | "mcp"; label: string }[] = [
-  { id: "", label: tr("全部") },
-  { id: "skill", label: tr("技能") },
-  { id: "extension", label: tr("扩展") },
-  { id: "mcp", label: tr("MCP 服务") },
+/**
+ * 筛选栏的类型与排序。`label` 存的是**中文原文**，用的时候再过 `tr()`：模块加载时 `bootLang()`
+ * 还没跑，直接把 `tr()` 写在这里会永远停在中文（D110；`web/src/e2e/panel.ts` 的 `RESULT_KEY` 同理）。
+ */
+export const LAN_TYPES: { id: "" | LanMarketType; label: string }[] = [
+  { id: "", label: "全部" },
+  { id: "skill", label: "技能" },
+  { id: "extension", label: "扩展" },
+  { id: "mcp", label: "MCP 服务" },
+  { id: "e2e", label: "回归用例" },
 ];
 
+/** 一个类型的显示名（中文原文，展示前过 `tr()`）。行上的标签与筛选栏同源，不两处各写一遍。 */
+export function lanTypeLabel(t: LanMarketType): string {
+  return LAN_TYPES.find((x) => x.id === t)?.label ?? t;
+}
+
 export const SORTS: { id: LanSort; label: string }[] = [
-  { id: "at", label: tr("发布时间") },
-  { id: "name", label: tr("名称") },
-  { id: "size", label: tr("大小") },
-  { id: "publisher", label: tr("发布者") },
+  { id: "at", label: "发布时间" },
+  { id: "name", label: "名称" },
+  { id: "size", label: "大小" },
+  { id: "publisher", label: "发布者" },
 ];
 
 export function emptyLanFilter(): LanFilter {

@@ -6,7 +6,15 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { lanCategories, LAN_PAGE, LAN_TYPES, SORTS, type LanFilter, type LanSort } from "./lan-market-query.ts";
+import {
+  lanCategories,
+  LAN_PAGE,
+  LAN_TYPES,
+  lanTypeLabel,
+  SORTS,
+  type LanFilter,
+  type LanSort,
+} from "./lan-market-query.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
 export * from "./lan-market-query.ts";
@@ -68,7 +76,7 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
 
   const typeWrap = el("div", "lan-pills");
   for (const t of LAN_TYPES) {
-    const pill = el("button", `lan-pill${f.type === t.id ? " on" : ""}`, t.label);
+    const pill = el("button", `lan-pill${f.type === t.id ? " on" : ""}`, tr(t.label));
     pill.type = "button";
     pill.onclick = () => {
       f.type = t.id;
@@ -120,7 +128,7 @@ function lanList(o: LanMarketBodyOpts): HTMLElement {
   const sort = el("select", "lan-sort");
   sort.title = tr("排序");
   for (const s of SORTS) {
-    const opt = el("option", "", s.label);
+    const opt = el("option", "", tr(s.label));
     opt.value = s.id;
     sort.append(opt);
   }
@@ -191,10 +199,7 @@ export function lanMarketRow(it: LanMarketItem, a: LanRowActions): HTMLElement {
 
 function rowName(it: LanMarketItem): HTMLElement {
   const name = el("div", "login-name");
-  const tags: string[] = [
-    it.type === "skill" ? tr("技能") : it.type === "extension" ? tr("扩展") : tr("MCP 服务"),
-    `v${it.version}`,
-  ];
+  const tags: string[] = [tr(lanTypeLabel(it.type)), `v${it.version}`];
   if (it.needsNetwork) tags.push(tr("需联网"));
   if (it.needsVars) tags.push(tr("需填变量"));
   if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));

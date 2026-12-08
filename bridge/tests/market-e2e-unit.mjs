@@ -1,0 +1,156 @@
+/**
+ * `type: "e2e"` 的那一段市场逻辑（D555）的单元测试。
+ *
+ * 跑法：`node --experimental-strip-types --test bridge/tests/market-e2e-unit.mjs`
+ * `PI_WEB_STATE` 指到临时目录：装进的是临时用例库，不碰任何人的真用例。
+ *
+ * 钉住的四件事：
+ * - 两处白名单都认 `e2e`，而**不认识的 type 仍旧落回 skill**（旧节点的行为，D555 的代价段）；
+ * - 装的时候剥掉 payload 里那层用例名目录，落进 `<state>/e2e/<组>/<用例>/`；
+ * - 组名 / 用例名的合法性沿用 `checkName`：非法就直接拒，不做 slug 化（D554）；
+ * - 卸载只删库根下面那一条，组空了顺手收掉；库外路径一律不动。
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { zipSync } from "fflate";
+
+const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-e2e-"));
+process.env.PI_WEB_STATE = stateRoot;
+
+const { normalizeRecord } = await import("../../peer/src/market.ts");
+const { installE2eCase, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
+const { e2eRoot } = await import("../src/e2e/store.ts");
+
+let failed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`FAIL ${name}\n     ${err.message}`);
+  }
+}
+
+/** 打一个 `payload/<用例名>/…` 的 zip，形状与桥 publish 时打的一样。 */
+function zipOf(caseName, files) {
+  const entries = {};
+  for (const [rel, text] of Object.entries(files))
+    entries[`payload/${caseName}/${rel}`] = new Uint8Array(Buffer.from(text));
+  return Buffer.from(zipSync(entries));
+}
+
+test("peer：不认识的 type 落回 skill，e2e 保持原样", () => {
+  assert.equal(normalizeRecord({ type: "e2e" }).type, "e2e");
+  assert.equal(normalizeRecord({ type: "skill" }).type, "skill");
+  assert.equal(normalizeRecord({ type: "乱七八糟" }).type, "skill");
+  assert.equal(normalizeRecord({}).type, "skill");
+});
+
+test("peer：e2e 子对象收口成固定字段，坏值不进来", () => {
+  const one = normalizeRecord({
+    type: "e2e",
+    e2e: { group: "ABC-123", name: "登录", command: "npm test", expect: "能进首页", cwd: "/x", jira: "ABC-123" },
+  });
+  assert.deepEqual(one.e2e, {
+    group: "ABC-123",
+    name: "登录",
+    command: "npm test",
+    expect: "能进首页",
+    cwd: "/x",
+    jira: "ABC-123",
+  });
+  assert.equal(normalizeRecord({ type: "e2e", e2e: "不是对象" }).e2e, undefined);
+  assert.equal(normalizeRecord({ type: "e2e" }).e2e, undefined);
+});
+
+test("normalizeE2e：非对象一律 undefined，字段是字符串才要", () => {
+  assert.equal(normalizeE2e(null), undefined);
+  assert.equal(normalizeE2e([1, 2]), undefined);
+  assert.deepEqual(normalizeE2e({ group: 7, name: "x" }), {
+    group: "",
+    name: "x",
+    command: "",
+    expect: "",
+    cwd: "",
+    jira: "",
+  });
+});
+
+test("装一条：剥掉 payload 里那层目录，落进 <组>/<用例>，case.json 的组名被改齐", () => {
+  const zip = zipOf("登录后能进首页", {
+    "CASE.md": "# 登录后能进首页\n",
+    "case.json": JSON.stringify({ command: "echo hi", expect: "进入首页", group: "错的组", name: "错的名字" }),
+    "shots/a.txt": "截图占位",
+  });
+  const abs = installE2eCase(
+    { id: "x", name: "公告名", category: "兜底组", e2e: { group: "ABC-123", name: "登录后能进首页" } },
+    zip,
+  );
+  assert.equal(abs, path.join(e2eRoot(), "ABC-123", "登录后能进首页"));
+  assert.ok(fs.existsSync(path.join(abs, "CASE.md")));
+  assert.ok(fs.existsSync(path.join(abs, "shots", "a.txt")), "脚本 / 截图跟着走");
+  const meta = JSON.parse(fs.readFileSync(path.join(abs, "case.json"), "utf8"));
+  assert.equal(meta.group, "ABC-123");
+  assert.equal(meta.name, "登录后能进首页");
+  assert.equal(meta.command, "echo hi");
+});
+
+test("公告缺 e2e：组退到 category 的第一段（`公司/售后` → `公司`，D552）", () => {
+  const zip = zipOf("冒烟", { "CASE.md": "# 冒烟\n" });
+  const abs = installE2eCase({ id: "x", name: "公告名", category: "公司/售后" }, zip);
+  assert.equal(abs, path.join(e2eRoot(), "公司", "冒烟"));
+  assert.ok(fs.existsSync(path.join(abs, "CASE.md")));
+});
+
+test("payload 平铺 + 公告什么都没有：组给「未分组」，名字退到条目名", () => {
+  const zip = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from("# 平铺\n")) }));
+  const abs = installE2eCase({ id: "x", name: "平铺用例", category: "" }, zip);
+  assert.equal(abs, path.join(e2eRoot(), "未分组", "平铺用例"));
+  assert.ok(fs.existsSync(path.join(abs, "case.json")), "缺 case.json 时 store 补一份");
+});
+
+test("非法名字直接拒，盘上不留东西", () => {
+  const zip = zipOf("越界", { "CASE.md": "# x\n" });
+  const flat = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from("# 平铺\n")) }));
+  assert.throws(() => installE2eCase({ id: "x", name: "n", category: "../etc" }, zip), /不能包含|点开头/);
+  // 平铺时名字退到公告的 e2e.name，非法一样拒。
+  assert.throws(
+    () => installE2eCase({ id: "x", name: "n", category: "ok", e2e: { group: "g", name: "a b/c" } }, flat),
+    /不能包含/,
+  );
+  assert.ok(!fs.existsSync(path.join(e2eRoot(), "etc")));
+});
+
+test("空包拒装", () => {
+  assert.throws(() => installE2eCase({ id: "x", name: "n", category: "g" }, Buffer.alloc(0)), /./);
+});
+
+test("读回来：命令 / 期望 / 票号来自 case.json；没有 CASE.md 就发不了", () => {
+  const got = readE2eCase("ABC-123", "登录后能进首页");
+  assert.equal(got.e2e.command, "echo hi");
+  assert.equal(got.e2e.expect, "进入首页");
+  assert.ok(got.abs.endsWith(path.join("ABC-123", "登录后能进首页")));
+  assert.throws(() => readE2eCase("ABC-123", "不存在"), /CASE\.md/);
+  assert.throws(() => readE2eCase("a/b", "x"), /不能包含/);
+});
+
+test("卸载：删掉那一条，组空了跟着消失，库外路径一律不动", () => {
+  const abs = path.join(e2eRoot(), "ABC-123", "登录后能进首页");
+  removeE2eCase(abs);
+  assert.ok(!fs.existsSync(abs));
+  assert.ok(!fs.existsSync(path.join(e2eRoot(), "ABC-123")), "组空了就没有空组（D554）");
+
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-not-a-library-"));
+  fs.writeFileSync(path.join(outside, "keep.txt"), "别删我");
+  removeE2eCase(outside);
+  assert.ok(fs.existsSync(path.join(outside, "keep.txt")), "库外的目录不归市场管");
+});
+
+if (failed) {
+  console.error(`\n${failed} 个用例失败`);
+  process.exit(1);
+}
+console.log("\nmarket-e2e-unit: ok");
