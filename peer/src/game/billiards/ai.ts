@@ -29,7 +29,6 @@ export const AI_THINK_MS = 1000;
 const MIN_CUT = 0.18;
 /** 白球到幽灵点之间留多少余量：球心离线不到一个球径就是挡住。 */
 const PATH_PAD = R * 2 * 0.985;
-const SAFETY_POWER = 0.34;
 
 export interface BilliardsAiPoint {
   x: number;
@@ -92,6 +91,114 @@ function ghostOnTable(ghost: BilliardsAiPoint): boolean {
   return Math.abs(ghost.x) <= HALF_LENGTH - R && Math.abs(ghost.y) <= HALF_WIDTH - R;
 }
 
+/** 安全球力度：按白球到碰点的距离给，太轻会在碰库前停住。 */
+function safetyPower(dist: number): number {
+  return clamp(0.38 + dist / 9000, 0.38, 0.6);
+}
+
+/** 一库安全球：把目标球沿一条库边镜像，白球先碰库再碰到它。 */
+interface BilliardsBank {
+  aim: BilliardsAim;
+  ball: BilliardsBallView;
+  dist: number;
+}
+
+interface BankMirror {
+  mirror: BilliardsAiPoint;
+  axis: "x" | "y";
+  rail: number;
+  hitInside: (v: number) => boolean;
+}
+
+function bankMirrors(aimPoint: BilliardsAiPoint, cushionX: number, cushionY: number): BankMirror[] {
+  return [
+    {
+      mirror: { x: -2 * cushionX - aimPoint.x, y: aimPoint.y },
+      axis: "x",
+      rail: -cushionX,
+      hitInside: (v) => Math.abs(v) <= cushionY,
+    },
+    {
+      mirror: { x: 2 * cushionX - aimPoint.x, y: aimPoint.y },
+      axis: "x",
+      rail: cushionX,
+      hitInside: (v) => Math.abs(v) <= cushionY,
+    },
+    {
+      mirror: { x: aimPoint.x, y: -2 * cushionY - aimPoint.y },
+      axis: "y",
+      rail: -cushionY,
+      hitInside: (v) => Math.abs(v) <= cushionX,
+    },
+    {
+      mirror: { x: aimPoint.x, y: 2 * cushionY - aimPoint.y },
+      axis: "y",
+      rail: cushionY,
+      hitInside: (v) => Math.abs(v) <= cushionX,
+    },
+  ];
+}
+
+function bankCandidate(
+  balls: readonly BilliardsBallView[],
+  cue: BilliardsAiPoint,
+  { mirror, axis, rail, hitInside }: BankMirror,
+  aimPoint: BilliardsAiPoint,
+  target: BilliardsBallView,
+): BilliardsBank | null {
+  const travel = axis === "x" ? mirror.x - cue.x : mirror.y - cue.y;
+  if (Math.abs(travel) < 1e-6) return null;
+  const t = (rail - (axis === "x" ? cue.x : cue.y)) / travel;
+  if (t <= 0 || t >= 1) return null;
+  const hit = {
+    x: axis === "x" ? rail : cue.x + t * (mirror.x - cue.x),
+    y: axis === "y" ? rail : cue.y + t * (mirror.y - cue.y),
+  };
+  if (!hitInside(axis === "x" ? hit.y : hit.x)) return null;
+  if (BILLIARDS_POCKETS.some((hole) => hypot(hit.x - hole.x, hit.y - hole.y) < hole.r + R)) return null;
+  if (!clearPath(balls, cue, mirror, [target.number])) return null;
+  if (!clearPath(balls, mirror, aimPoint, [target.number])) return null;
+  const dist = hypot(mirror.x - cue.x, mirror.y - cue.y) + hypot(aimPoint.x - mirror.x, aimPoint.y - mirror.y);
+  return {
+    aim: {
+      angle: Math.atan2(mirror.y - cue.y, mirror.x - cue.x),
+      power: safetyPower(dist),
+      spinX: 0,
+      spinY: 0,
+      elevation: 0,
+    },
+    ball: target,
+    dist,
+  };
+}
+
+function bankShot(
+  balls: readonly BilliardsBallView[],
+  cue: BilliardsAiPoint,
+  target: BilliardsBallView,
+): BilliardsBank | null {
+  const cushionX = HALF_LENGTH - R;
+  const cushionY = HALF_WIDTH - R;
+  const tdx = target.x - cue.x;
+  const tdy = target.y - cue.y;
+  const tlen = hypot(tdx, tdy);
+  if (tlen < 1e-6) return null;
+  const nx = -tdy / tlen;
+  const ny = tdx / tlen;
+  let best: BilliardsBank | null = null;
+  // ±1.7R 薄切：白球先碰库，再从侧面碰到目标球，不会跟着目标球进袋。
+  for (const offset of [-1.7, 1.7]) {
+    const aimPoint = { x: target.x + nx * R * offset, y: target.y + ny * R * offset };
+    for (const m of bankMirrors(aimPoint, cushionX, cushionY)) {
+      const cand = bankCandidate(balls, cue, m, aimPoint, target);
+      if (!cand) continue;
+      if (best && cand.dist >= best.dist) continue;
+      best = cand;
+    }
+  }
+  return best;
+}
+
 /** 力度只按距离和切角估：够把目标球推到袋口，别把白球送进袋。 */
 function powerFor(cueDist: number, objectDist: number, cut: number): number {
   return clamp(0.3 + cueDist / 11000 + objectDist / 12000 + (1 - cut) * 0.18, 0.3, 0.92);
@@ -140,26 +247,56 @@ function bestPot(snap: BilliardsSnapshot, seat: BilliardsSeat, cue: BilliardsAiP
   return best;
 }
 
-/** 安全球：直接瞄最近的合法目标球，力度只求「碰到球、碰完还有球碰库」。 */
+/**
+ * 安全球：先找一条直线没被挡的合法目标球；全被挡住就改打一库（白球先碰库再碰球），
+ * 都不行就返回 `target: null` —— 调用方别开这一杆，别把白球直接送进别人球的怀里。
+ */
 function safetyShot(snap: BilliardsSnapshot, seat: BilliardsSeat, cue: BilliardsAiPoint): BilliardsAiPlan {
-  const targets = targetsFor(snap, seat);
-  let target: BilliardsBallView | null = null;
-  let bestDist = Infinity;
-  for (const ball of targets) {
+  const balls = snap.balls;
+  let direct: { ball: BilliardsBallView; dist: number } | null = null;
+  for (const ball of targetsFor(snap, seat)) {
+    if (!clearPath(balls, cue, ball, [ball.number])) continue;
     const dist = hypot(ball.x - cue.x, ball.y - cue.y);
-    if (dist < bestDist) {
-      bestDist = dist;
-      target = ball;
-    }
+    if (direct && dist >= direct.dist) continue;
+    direct = { ball, dist };
   }
-  const aim: BilliardsAim = {
-    angle: target ? Math.atan2(target.y - cue.y, target.x - cue.x) : 0,
-    power: SAFETY_POWER,
-    spinX: 0,
-    spinY: 0,
-    elevation: 0,
+  if (direct) {
+    return {
+      aim: {
+        angle: Math.atan2(direct.ball.y - cue.y, direct.ball.x - cue.x),
+        power: safetyPower(direct.dist),
+        spinX: 0,
+        spinY: 0,
+        elevation: 0,
+      },
+      pocket: null,
+      target: direct.ball.number,
+      score: -1,
+    };
+  }
+  let bank: BilliardsBank | null = null;
+  for (const ball of targetsFor(snap, seat)) {
+    const candidate = bankShot(balls, cue, ball);
+    if (candidate && (!bank || candidate.dist < bank.dist)) bank = candidate;
+  }
+  if (bank) return { aim: bank.aim, pocket: null, target: bank.ball.number, score: -1 };
+  return {
+    aim: { angle: 0, power: 0, spinX: 0, spinY: 0, elevation: 0 },
+    pocket: null,
+    target: null,
+    score: -1,
   };
-  return { aim, pocket: null, target: target?.number ?? null, score: -1 };
+}
+
+/** 只规划安全球（测试用）：不走进球线，只验证「先碰合法球/不穿过挡球」这条路径。 */
+export function planBilliardsSafety(
+  snap: BilliardsSnapshot,
+  seat: BilliardsSeat,
+  cueAt?: BilliardsAiPoint,
+): BilliardsAiPlan {
+  const ball = snap.balls.find((b) => b.number === 0);
+  const cue = cueAt ?? (ball ? { x: ball.x, y: ball.y } : { x: 0, y: 0 });
+  return safetyShot(snap, seat, cue);
 }
 
 /**
@@ -227,7 +364,7 @@ export function planBilliardsPlacement(snap: BilliardsSnapshot, seat: BilliardsS
   }
   if (best) return best;
   // 一个候选点都站不下（极端的贴库局面）：退回最靠左的开球点。
-  const fallback = { x: -635, y: 0 };
+  const fallback = { x: -HALF_LENGTH / 2, y: 0 };
   return billiardsCueSpotAllowed(balls, fallback.x, fallback.y) ? fallback : null;
 }
 
@@ -245,6 +382,8 @@ export function playBilliardsAiTurn(table: BilliardsTable, seat: BilliardsSeat):
   }
   if (snap.phase !== "aim" || snap.turn !== seat) return false;
   const plan = planBilliardsShot(snap, seat);
+  // 连一杆合法的球都找不到（直线和一库都被挡死）：这拍不动桌子，别送一个注定犯规的杆。
+  if (plan.target === null) return false;
   if (snap.seats[seat].onEight) {
     const pocket = plan.pocket ?? nearestPocketTo(snap);
     if (snap.calledPocket !== pocket) table.call(pocket);

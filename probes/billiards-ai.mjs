@@ -269,6 +269,7 @@ try {
   let thinkingSeen = false;
   let turns = 0;
   let aiFouls = 0;
+  let aiPending = false;
   let lastAiShot = 0;
   for (let i = 0; i < 400 && st.snapshot.phase !== "over"; i += 1) {
     const snap = st.snapshot;
@@ -276,6 +277,10 @@ try {
       fakeNow += 1500;
       await sleep(10);
       st = await fetchState();
+      if (aiPending && st.snapshot.phase !== "rolling") {
+        if (st.snapshot.result?.foul) aiFouls += 1;
+        aiPending = false;
+      }
       continue;
     }
     if (snap.turn === 1) {
@@ -294,8 +299,7 @@ try {
       st = await fetchState();
       if (st.snapshot.shot > before) {
         aiShots += 1;
-        const after = st.snapshot.result;
-        if (after?.foul) aiFouls += 1;
+        aiPending = true;
         lastAiShot = st.rev;
       }
       turns += 1;

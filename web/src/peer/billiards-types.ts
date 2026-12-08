@@ -19,6 +19,9 @@ export interface BilliardsBallView {
 export type BilliardsGroup = "solid" | "stripe";
 export type BilliardsSeat = 0 | 1;
 
+/** 人机桌的电脑固定坐 1 号座（与 peer 侧 `BILLIARDS_AI_SEAT` 一致）。 */
+export const BILLIARDS_AI_SEAT = 1;
+
 export type BilliardsFoul =
   | "cue-potted"
   | "cue-off-table"

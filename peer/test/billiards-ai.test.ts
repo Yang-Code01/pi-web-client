@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const { BILLIARDS_POCKETS, BilliardsTable, billiardsCueSpotAllowed } = await import("../src/game/billiards/table.ts");
-const { AI_THINK_MS, planBilliardsPlacement, planBilliardsShot, playBilliardsAiTurn } =
+const { AI_THINK_MS, planBilliardsPlacement, planBilliardsSafety, planBilliardsShot, playBilliardsAiTurn } =
   await import("../src/game/billiards/ai.ts");
 const { BilliardsMatch } = await import("../src/game/billiards/match.ts");
 
@@ -51,7 +51,7 @@ test("ai: 8 号阶段瞄 8 号并指袋", () => {
   assert.equal(BILLIARDS_POCKETS[plan.pocket!]?.y, 635);
 });
 
-test("ai: 目标球被挡死时打安全球（近球、低力度、不指袋）", () => {
+test("ai: 目标球直线被挡死时改打一库，不再直接穿过 9 号", () => {
   const table = tableWith([
     { number: 0, x: 0, y: 200 },
     { number: 3, x: 0, y: 400 },
@@ -59,9 +59,27 @@ test("ai: 目标球被挡死时打安全球（近球、低力度、不指袋）"
   ]);
   const plan = planBilliardsShot(table.snapshot(), 1);
   assert.equal(plan.pocket, null);
-  assert.equal(plan.target, 3, "安全球也先碰合法的球，别再送犯规");
-  assert.equal(plan.aim.power, 0.34);
+  assert.equal(plan.target, 3, "一库也先碰合法的 3 号");
+  assert.notEqual(plan.aim.angle, Math.PI / 2, "直线被 9 号挡着，不能还瞄直线");
+  assert.ok(plan.aim.power >= 0.4, `一库力度 ${plan.aim.power}`);
   assert.ok(plan.score < 0, "没有进球线");
+});
+
+test("ai: 安全球先走清空路径，不穿过挡球送犯规", () => {
+  const table = tableWith([
+    { number: 0, x: 0, y: 200 },
+    { number: 3, x: 400, y: 400 },
+    { number: 9, x: 0, y: 300 },
+  ]);
+  const plan = planBilliardsSafety(table.snapshot(), 1);
+  assert.equal(plan.target, 3);
+  assert.ok(plan.score < 0, "安全球不走进球线");
+  table.aim(plan.aim);
+  assert.equal(table.shoot(), true);
+  for (let i = 0; i < 40 && table.snapshot().phase === "rolling"; i++) table.advance(2);
+  const snap = table.snapshot();
+  assert.notEqual(snap.phase, "rolling");
+  assert.equal(snap.result?.foul ?? null, null, `安全球不该犯规（${snap.result?.foul}）`);
 });
 
 test("ai: 开球先撞 1 号、满力", () => {
@@ -142,7 +160,7 @@ test("ai 人机桌：电脑想一杆再出杆，人机轮流把一局打完", ()
   let humanShots = 0;
   let lastShot = 0;
   let thinkSeen = false;
-  for (let i = 0; i < 4000; i++) {
+  for (let i = 0; i < 20000; i++) {
     const view = match.viewFor(host);
     const snap = view.snapshot;
     if (snap.phase === "over") break;

@@ -3,14 +3,15 @@ import { billiardsCueSpotAllowed } from "../../../peer/src/game/billiards/table.
 import { BilliardsCanvas, type BilliardsView } from "./billiards-canvas.ts";
 import { buildBilliardsInviteCard } from "./billiards-invite-card.ts";
 import { BilliardsLive } from "./billiards-live.ts";
-import type {
-  BilliardsAim,
-  BilliardsBlock,
-  BilliardsEndReason,
-  BilliardsFoul,
-  BilliardsGroup,
-  BilliardsSnapshot,
-  BilliardsState,
+import {
+  BILLIARDS_AI_SEAT,
+  type BilliardsAim,
+  type BilliardsBlock,
+  type BilliardsEndReason,
+  type BilliardsFoul,
+  type BilliardsGroup,
+  type BilliardsSnapshot,
+  type BilliardsState,
 } from "./billiards-types.ts";
 import type { GameInvite } from "./game-panel.ts";
 
@@ -643,7 +644,7 @@ export class BilliardsPanel {
       if (!chip) continue;
       const view = snap.seats[seat];
       chip.replaceChildren(
-        h("span", "bl-seat-name", state.ai && seat === 1 ? tr("电脑") : seatName(seat)),
+        h("span", "bl-seat-name", state.ai && seat === BILLIARDS_AI_SEAT ? tr("电脑") : seatName(seat)),
         h("span", "bl-seat-group", view.onEight ? tr("8 号") : groupName(view.group)),
         h("span", "bl-seat-left", view.group ? tr("剩 {p1}", { p1: view.remaining }) : tr("未定组")),
         h("span", "bl-seat-score", String(view.score)),
@@ -720,7 +721,7 @@ export class BilliardsPanel {
     if (winner === null) return;
     this.overTitle.textContent = snap.matchOver ? tr("整场结束") : tr("本局结束");
     this.overWinner.textContent = tr("{p1} 胜", {
-      p1: state.ai && winner === 1 ? tr("电脑") : seatName(winner),
+      p1: state.ai && winner === BILLIARDS_AI_SEAT ? tr("电脑") : seatName(winner),
     });
     this.overWhy.textContent = snap.reason ? REASON_TEXT[snap.reason]() : "";
     this.overScore.textContent = tr("比分 {p1} : {p2} · 第 {p3} 局", {
