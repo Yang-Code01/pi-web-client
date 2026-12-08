@@ -9,11 +9,14 @@ export interface DirectViewState {
   screen: { nickname: string } | null;
   screenStream: MediaStream | null;
   sharing: boolean;
+  screenAudio: boolean;
+  screenAudioMuted: boolean;
 }
 
 export interface DirectViewActions {
   onMute: () => void;
   onShare: () => void;
+  onScreenAudio: () => void;
   onHangup: () => void;
 }
 
@@ -35,6 +38,16 @@ export function renderDirect(state: DirectViewState, actions: DirectViewActions)
   const hang = iconBtn("phone", tr("挂断"), actions.onHangup);
   hang.classList.add("call-hang");
   acts.append(mute, share, hang);
+  if (state.sharing && state.screenAudio) {
+    const sound = iconBtn(
+      "speaker",
+      state.screenAudioMuted ? tr("共享声已静音") : tr("静音共享声"),
+      actions.onScreenAudio,
+    );
+    sound.classList.add("call-share-audio");
+    sound.classList.toggle("off", state.screenAudioMuted);
+    acts.insertBefore(sound, hang);
+  }
   if (screen) box.classList.add("screen");
   box.append(...(screen ? [screen, av, nm] : [av, nm]), clock, st, acts);
   return box;

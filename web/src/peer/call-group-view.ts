@@ -24,11 +24,14 @@ export interface GroupViewState {
   screen: GroupScreenView | null;
   screenStream: MediaStream | null;
   sharing: boolean;
+  screenAudio: boolean;
+  screenAudioMuted: boolean;
 }
 
 export interface GroupViewActions {
   onMute: () => void;
   onShare: () => void;
+  onScreenAudio: () => void;
   onForceStop: () => void;
   onMuteAll: () => void;
   onHangup: () => void;
@@ -56,16 +59,9 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   share.classList.add("call-share");
   share.classList.toggle("on", state.sharing);
   acts.append(share);
-  if (state.role === "caller" && s && s.nodeId !== state.myId) {
-    const stop = iconBtn("monitor", tr("停止共享"), actions.onForceStop);
-    stop.classList.add("call-share", "force");
-    acts.append(stop);
-  }
-  if (state.role === "caller" && !state.hostAway) {
-    const all = iconBtn("mic", tr("全员静音"), actions.onMuteAll);
-    all.classList.add("call-muteall");
-    acts.append(all);
-  }
+  const sound = screenAudioBtn(state, actions);
+  if (sound) acts.append(sound);
+  appendHostActions(acts, state, actions);
   const hang = iconBtn("phone", tr("挂断"), actions.onHangup);
   hang.classList.add("call-hang");
   acts.append(hang);
@@ -73,6 +69,28 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   if (stage) box.append(stage);
   box.append(grid, clock, st, acts);
   return box;
+}
+
+function appendHostActions(acts: HTMLElement, state: GroupViewState, actions: GroupViewActions): void {
+  if (state.role !== "caller") return;
+  if (state.screen && state.screen.nodeId !== state.myId) {
+    const stop = iconBtn("monitor", tr("停止共享"), actions.onForceStop);
+    stop.classList.add("call-share", "force");
+    acts.append(stop);
+  }
+  if (!state.hostAway) {
+    const all = iconBtn("mic", tr("全员静音"), actions.onMuteAll);
+    all.classList.add("call-muteall");
+    acts.append(all);
+  }
+}
+
+function screenAudioBtn(state: GroupViewState, actions: GroupViewActions): HTMLButtonElement | null {
+  if (!state.sharing || !state.screenAudio) return null;
+  const b = iconBtn("speaker", state.screenAudioMuted ? tr("共享声已静音") : tr("静音共享声"), actions.onScreenAudio);
+  b.classList.add("call-share-audio");
+  b.classList.toggle("off", state.screenAudioMuted);
+  return b;
 }
 
 function renderStage(screen: GroupScreenView, stream: MediaStream | null): HTMLElement {

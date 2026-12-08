@@ -97,7 +97,16 @@ const mk = async (port, cookie) => {
     }, 120);
     Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
       configurable: true,
-      value: async () => canvas.captureStream(10),
+      value: async () => {
+        const ac = new AudioContext();
+        const dest = ac.createMediaStreamDestination();
+        const osc = ac.createOscillator();
+        osc.connect(dest);
+        osc.start();
+        const stream = canvas.captureStream(10);
+        stream.addTrack(dest.stream.getAudioTracks()[0]);
+        return stream;
+      },
     });
   });
   page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
@@ -197,6 +206,13 @@ const frames = await pb
   .evaluate((v) => v.videoWidth)
   .catch(() => 0);
 check("B 收到共享视频帧", frames > 0, String(frames));
+check("B 收到共享声轨", (await pb.locator("audio.call-screen-audio").count()) > 0);
+const sound = pa2.locator(".call-share-audio");
+check("共享者能单独静音共享声", (await sound.count()) === 1);
+await sound.click();
+check("共享声已静音", (await sound.getAttribute("class")).includes("off"));
+await sound.click();
+check("共享声可恢复", !(await sound.getAttribute("class")).includes("off"));
 await pb.locator(".call-share:not(.force)").click();
 await pb.waitForTimeout(350);
 check(
@@ -214,6 +230,7 @@ await pb
   .waitFor({ state: "detached", timeout: 4000 })
   .catch(() => {});
 check("A 停止后 B 回墙", (await pb.locator(".gc-screen").count()) === 0);
+check("停止后共享声轨消失", (await pb.locator("audio.call-screen-audio").count()) === 0);
 await pb.locator(".call-share:not(.force)").click();
 await pa2
   .locator(".gc-screen")

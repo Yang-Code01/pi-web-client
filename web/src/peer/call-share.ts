@@ -13,6 +13,9 @@ export interface ShareUi {
   screenStream: MediaStream | null;
   sharingScreen: boolean;
   videoSender: RTCRtpSender | null;
+  screenAudioTrack: MediaStreamTrack | null;
+  screenAudioSender: RTCRtpSender | null;
+  screenAudioMuted: boolean;
   pc: RTCPeerConnection | null;
   post(kind: string, data: Record<string, unknown>): Promise<unknown>;
   toast(message: string): void;
@@ -44,20 +47,22 @@ export async function startShare(ui: ShareUi): Promise<void> {
   if (!ui.active || ui.screen || ui.sharingScreen) return;
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    // 浏览器不支持/来源没声音时只会回视频轨，下面按实际轨道降级。
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   } catch {
     return;
   }
   const track = stream.getVideoTracks()[0];
+  const audio = stream.getAudioTracks()[0] ?? null;
   if (!track) {
     stream.getTracks().forEach((t) => t.stop());
     return;
   }
   try {
     if (ui.mode === "group") {
-      await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: true });
+      await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: true, audio: Boolean(audio) });
     } else {
-      await ui.post("share", { on: true });
+      await ui.post("share", { on: true, audio: Boolean(audio) });
       ui.screen = { nodeId: "", nickname: tr("我") };
     }
   } catch (err) {
@@ -67,9 +72,14 @@ export async function startShare(ui: ShareUi): Promise<void> {
   }
   ui.screenStream = stream;
   ui.sharingScreen = true;
+  ui.screenAudioTrack = audio;
+  ui.screenAudioMuted = false;
   const sender = ui.videoSender ?? ui.pc?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender;
   await sender?.replaceTrack(track).catch(() => undefined);
+  await ui.screenAudioSender?.replaceTrack(audio).catch(() => undefined);
   track.onended = () => void stopShare(ui);
+  if (audio) ui.toast(tr("建议戴耳机，避免回声"));
+  else ui.toast(tr("该来源不支持声音"));
   ui.paintCurrent(tr("通话中"));
 }
 
@@ -89,7 +99,19 @@ export function stopLocalScreen(ui: ShareUi): void {
   ui.screenStream?.getTracks().forEach((t) => t.stop());
   ui.screenStream = null;
   ui.sharingScreen = false;
+  ui.screenAudioTrack = null;
+  ui.screenAudioMuted = false;
   void ui.videoSender?.replaceTrack(null).catch(() => undefined);
+  void ui.screenAudioSender?.replaceTrack(null).catch(() => undefined);
+}
+
+/** 共享者单独开关共享声：只切音轨，不动麦克风。 */
+export function toggleScreenAudio(ui: ShareUi): void {
+  const track = ui.screenAudioTrack;
+  if (!track) return;
+  ui.screenAudioMuted = !ui.screenAudioMuted;
+  track.enabled = !ui.screenAudioMuted;
+  ui.paintCurrent(tr("通话中"));
 }
 
 export async function forceStopShare(ui: ShareUi): Promise<void> {

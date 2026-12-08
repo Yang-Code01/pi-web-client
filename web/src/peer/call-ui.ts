@@ -1,7 +1,15 @@
 import { h } from "./dom.ts";
+import { attachMicAudio, attachReceiverAudio, attachScreenAudio, clearScreenAudio } from "./call-audio.ts";
 import { renderGroup } from "./call-group-view.ts";
 import { renderDirect } from "./call-direct-view.ts";
-import { forceStopShare, handleDirectShare, startShare, stopLocalScreen, stopShare } from "./call-share.ts";
+import {
+  forceStopShare,
+  handleDirectShare,
+  startShare,
+  stopLocalScreen,
+  stopShare,
+  toggleScreenAudio,
+} from "./call-share.ts";
 import { paintMic, paintSpeaking } from "./call-media-view.ts";
 import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
@@ -98,7 +106,7 @@ export class CallUi {
   pc: RTCPeerConnection | null = null;
   private mic: MediaStream | null = null;
   private micTrack: MediaStreamTrack | null = null;
-  private remoteAudio: HTMLAudioElement | null = null;
+  remoteAudio: HTMLAudioElement | null = null;
   private since = 0;
   private polling = false;
   private muted = false;
@@ -121,11 +129,15 @@ export class CallUi {
   screenStream: MediaStream | null = null;
   sharingScreen = false;
   videoSender: RTCRtpSender | null = null;
+  screenAudioTrack: MediaStreamTrack | null = null;
+  screenAudioSender: RTCRtpSender | null = null;
+  screenAudioMuted = false;
+  screenAudioEl: HTMLAudioElement | null = null;
   private relayStarting = false;
   /** 主持人刚点了挂断的会议：本页不要因为 tick 看到 active state 又自动回去。 */
   private skipCallId = "";
-  private audioCtx: AudioContext | null = null;
-  private sources = new Map<string, MediaStreamAudioSourceNode>();
+  audioCtx: AudioContext | null = null;
+  sources = new Map<string, MediaStreamAudioSourceNode>();
   private readonly tabId: string;
   private readonly channel: BroadcastChannel | null = null;
   private readonly host: CallUiHost;
@@ -348,7 +360,7 @@ export class CallUi {
       if (this.mode === "group") return;
       if (ev.candidate) void this.post("ice", { candidate: ev.candidate.toJSON?.() ?? ev.candidate });
     };
-    pc.ontrack = (ev) => this.attachTrack(ev.track);
+    pc.ontrack = (ev) => this.attachTrack(ev.track, ev.transceiver);
     pc.onconnectionstatechange = () => {
       if (this.pc !== pc) return;
       if (pc.connectionState === "connected") this.connected();
@@ -366,9 +378,11 @@ export class CallUi {
       for (let i = 1; i < 7; i++) pc.addTransceiver("audio", { direction: "recvonly" });
       // 屏幕共享槽位：预协商，之后只 replaceTrack，不重新协商。
       this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+      this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
     } else {
-      // 1:1 也预协商一路视频；共享只 replaceTrack，不重新协商。
+      // 1:1 也预协商一路视频与一路共享声；共享只 replaceTrack，不重新协商。
       this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+      this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
     }
     if (this.micTrack) void audio.sender.replaceTrack(this.micTrack);
     paintMic(this.layer, this.muted);
@@ -495,6 +509,7 @@ export class CallUi {
     if (type === "share-ended") {
       const mine = this.screen?.nodeId === this.host.myId();
       stopLocalScreen(this);
+      clearScreenAudio(this);
       this.screen = null;
       this.paintGroup(tr("通话中"));
       if (data?.reason === "host" && mine) this.host.toast(tr("主持人停止了共享"));
@@ -570,7 +585,7 @@ export class CallUi {
     await pc.setRemoteDescription({ type: "offer", sdp });
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    this.attachReceiverAudio();
+    attachReceiverAudio(this, this.pc);
     await this.post("answer", { sdp: answer.sdp });
   }
 
@@ -579,14 +594,26 @@ export class CallUi {
     const sdp = ev.data?.sdp;
     if (!pc || !sdp) return;
     await pc.setRemoteDescription({ type: "answer", sdp });
-    this.attachReceiverAudio();
+    attachReceiverAudio(this, this.pc);
   }
 
   private async takeIce(candidate: RTCIceCandidateInit): Promise<void> {
     await this.pc?.addIceCandidate(candidate).catch(() => undefined);
   }
 
-  private attachTrack(track: MediaStreamTrack): void {
+  private isScreenAudio(track: MediaStreamTrack, index: number): boolean {
+    if (track.kind !== "audio") return false;
+    if ((this.mode === "group" && index === 8) || (this.mode === "direct" && index === 2)) return true;
+    return this.mode === "direct" ? Boolean(this.remoteAudio) : this.sources.size > 0;
+  }
+
+  private attachTrack(track: MediaStreamTrack, transceiver?: RTCRtpTransceiver): void {
+    const at = transceiver ? (this.pc?.getTransceivers().indexOf(transceiver) ?? -1) : -1;
+    const index = at >= 0 ? at : Number(transceiver?.mid);
+    if (this.isScreenAudio(track, index)) {
+      attachScreenAudio(this, track);
+      return;
+    }
     if (track.kind === "video") {
       // 预协商的接收轨在通话建立时就存在（只是没有帧）；不能据此判断「对方在共享」，
       // 舞台只在收到 share 信令后出现。
@@ -594,40 +621,10 @@ export class CallUi {
       if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
       return;
     }
-    this.attachAudio(track);
+    attachMicAudio(this, track);
   }
 
-  private attachAudio(track: MediaStreamTrack): void {
-    if (track.kind !== "audio") return;
-    if (this.mode === "group") {
-      if (!this.audioCtx) {
-        this.audioCtx = new AudioContext();
-        void this.audioCtx.resume();
-      }
-      if (this.sources.has(track.id)) return;
-      const source = this.audioCtx.createMediaStreamSource(new MediaStream([track]));
-      source.connect(this.audioCtx.destination);
-      this.sources.set(track.id, source);
-      this.connected();
-      return;
-    }
-    if (!this.remoteAudio) {
-      const audio = h("audio", "call-audio");
-      audio.autoplay = true;
-      document.body.append(audio);
-      this.remoteAudio = audio;
-    }
-    this.remoteAudio.srcObject = new MediaStream([track]);
-    this.connected();
-  }
-
-  private attachReceiverAudio(): void {
-    for (const receiver of this.pc?.getReceivers() ?? []) {
-      if (receiver.track?.kind === "audio") this.attachAudio(receiver.track);
-    }
-  }
-
-  private connected(): void {
+  connected(): void {
     if (this.directTimer) {
       window.clearTimeout(this.directTimer);
       this.directTimer = 0;
@@ -669,6 +666,8 @@ export class CallUi {
         screen: this.screen,
         screenStream: this.screenStream,
         sharing: this.sharingScreen,
+        screenAudio: Boolean(this.screenAudioTrack),
+        screenAudioMuted: this.screenAudioMuted,
       },
       {
         onMute: () => this.toggleMute(),
@@ -676,6 +675,7 @@ export class CallUi {
           if (this.sharingScreen) void stopShare(this);
           else if (!this.screen) void startShare(this);
         },
+        onScreenAudio: () => toggleScreenAudio(this),
         onHangup: () => void this.hangup(),
       },
     );
@@ -705,6 +705,8 @@ export class CallUi {
         screen: this.screen,
         screenStream: this.screenStream,
         sharing: this.sharingScreen,
+        screenAudio: Boolean(this.screenAudioTrack),
+        screenAudioMuted: this.screenAudioMuted,
       },
       {
         onMute: () => this.toggleMute(),
@@ -713,6 +715,7 @@ export class CallUi {
           else if (this.sharingScreen) void stopShare(this);
           else void startShare(this);
         },
+        onScreenAudio: () => toggleScreenAudio(this),
         onForceStop: () => void forceStopShare(this),
         onMuteAll: () => void this.muteAll(),
         onHangup: () => void this.hangup(),
@@ -723,7 +726,9 @@ export class CallUi {
   }
 
   private handleDirectShare(ev: CallEvent): void {
-    handleDirectShare(ev.data?.on === true, this);
+    const on = ev.data?.on === true;
+    if (!on) clearScreenAudio(this);
+    handleDirectShare(on, this);
   }
 
   toast(message: string): void {
@@ -777,6 +782,7 @@ export class CallUi {
     this.layer = null;
     this.remoteAudio?.remove();
     this.remoteAudio = null;
+    clearScreenAudio(this);
     for (const source of this.sources.values()) source.disconnect();
     this.sources.clear();
     void this.audioCtx?.close();

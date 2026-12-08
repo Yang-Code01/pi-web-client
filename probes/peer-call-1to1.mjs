@@ -75,7 +75,16 @@ const mk = async (port, cookie) => {
     }, 120);
     Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
       configurable: true,
-      value: async () => canvas.captureStream(10),
+      value: async () => {
+        const ac = new AudioContext();
+        const dest = ac.createMediaStreamDestination();
+        const osc = ac.createOscillator();
+        osc.connect(dest);
+        osc.start();
+        const stream = canvas.captureStream(10);
+        stream.addTrack(dest.stream.getAudioTracks()[0]);
+        return stream;
+      },
     });
   });
   page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
@@ -202,6 +211,13 @@ const vB = await frame
   .catch(() => ({ w: 0, h: 0 }));
 check("B 收到共享视频帧", vB.w > 1 && vB.h > 1, JSON.stringify(vB));
 check("共享期间 B 仍有远端音轨", (await frame.locator("audio.call-audio").count()) > 0);
+check("B 收到共享声轨", (await frame.locator("audio.call-screen-audio").count()) > 0);
+const soundBtn = pa.locator(".call-layer .call-share-audio");
+check("共享者能单独静音共享声", (await soundBtn.count()) === 1);
+await soundBtn.click();
+check("共享声已静音", (await soundBtn.getAttribute("class")).includes("off"));
+await soundBtn.click();
+check("共享声可恢复", !(await soundBtn.getAttribute("class")).includes("off"));
 // 字号 150% 与三套主题下舞台仍在视口内、按钮可见。
 for (const theme of ["light", "dark", "midnight"]) {
   await frame.locator("html").evaluate((el, t) => (el.dataset.theme = t), theme);
@@ -226,6 +242,7 @@ await pa.locator(".call-layer .call-share").click();
 await stageB.waitFor({ state: "hidden", timeout: 2200 }).catch(() => {});
 check("停止共享后 B 2 秒内回头像界面", !(await stageB.isVisible()));
 check("停止共享后 B 仍在通话", await frame.locator(".call-layer").isVisible());
+check("停止共享后共享声轨消失", (await frame.locator("audio.call-screen-audio").count()) === 0);
 
 // #974：关掉面板，通话继续，主页面出现浮条；浮条可静音、展开。
 const closePanelB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
