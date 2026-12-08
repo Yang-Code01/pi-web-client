@@ -41,6 +41,8 @@ export interface BilliardsState {
   /** 该谁出杆。球还在滚时先转给下一个人，页面据此画「等对方」/「该你了」。 */
   turn: BilliardsSeat;
   result: BilliardsMatchResult | null;
+  /** 人机练习桌：1 号座是电脑，不认邀请、也不能被客人坐下。 */
+  ai: boolean;
 }
 
 export class BilliardsError extends Error {

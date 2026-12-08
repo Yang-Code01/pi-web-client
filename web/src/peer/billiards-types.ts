@@ -117,4 +117,6 @@ export interface BilliardsState {
   turn: number;
   /** 整场的结局；还没分出来时是 null。 */
   result: BilliardsMatchResult | null;
+  /** 人机练习桌：1 号座是电脑，不邀请、也拉不进人。 */
+  ai: boolean;
 }

@@ -6160,4 +6160,9 @@ export const en: Dict = {
   "{p1} 胜": "{p1} wins",
   "比分 {p1} : {p2} · 第 {p3} 局": "Score {p1} : {p2} · rack {p3}",
   再来一场: "New match",
+  "人机练习桌：你打甲座，电脑打乙座，不联网。":
+    "Practice vs the computer: you take seat A, the computer takes seat B, offline.",
+  和电脑打一局: "Play the computer",
+  电脑: "Computer",
+  "电脑在想这一杆…": "The computer is thinking…",
 };
