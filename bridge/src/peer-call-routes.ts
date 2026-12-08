@@ -12,6 +12,7 @@ export interface PeerCallRouteCtx {
     startCall(peer: string, title: string): Promise<unknown>;
     startGroupCall(group: string, title: string, members: string[]): Promise<unknown>;
     startRelay(callId: string): Promise<unknown>;
+    groupShare(callId: string, on: boolean, force?: boolean): Promise<unknown>;
     groupMuteAll(callId: string): Promise<unknown>;
     groupEnd(callId: string): Promise<unknown>;
     groupEvents(query: string): Promise<unknown>;
@@ -33,6 +34,7 @@ const routes: Record<string, { method: string; run: Route }> = {
   "/api/peer/call/group-start": { method: "POST", run: groupStart },
   "/api/peer/call/relay": { method: "POST", run: relay },
   "/api/peer/call/group-events": { method: "GET", run: groupEvents },
+  "/api/peer/call/group-share": { method: "POST", run: groupShare },
   "/api/peer/call/group-mute-all": { method: "POST", run: groupMuteAll },
   "/api/peer/call/group-end": { method: "POST", run: groupEnd },
   "/api/peer/call/accept": { method: "POST", run: accept },
@@ -97,6 +99,15 @@ async function groupStart(ctx: PeerCallRouteCtx, body: () => Promise<Record<stri
 async function groupEvents(ctx: PeerCallRouteCtx): Promise<void> {
   try {
     ctx.send(200, await ctx.peer.groupEvents(ctx.url.searchParams.toString()));
+  } catch (err) {
+    ctx.send(400, { error: (err as Error).message });
+  }
+}
+
+async function groupShare(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
+  try {
+    const data = await body();
+    ctx.send(200, await ctx.peer.groupShare(text(data.callId), data.on !== false, data.force === true));
   } catch (err) {
     ctx.send(400, { error: (err as Error).message });
   }

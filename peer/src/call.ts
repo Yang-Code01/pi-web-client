@@ -368,6 +368,7 @@ export class CallService {
       "/call/accept-local": (a, b, c, d, e) => this.onAcceptLocal(a, b, c, d, e),
       "/call/decline-local": (a, b, c, d, e) => this.onDeclineLocal(a, b, c, d, e),
       "/call/invite": (a, b, c, d) => this.onInvite(a, b, c, d),
+      "/call/group-share": (a, b, c, d, e) => this.onGroupShare(a, b, c, d, e),
       "/call/relay": (a, b, c, d, e) => this.onRelay(a, b, c, d, e),
       "/call/accept": (a, b, c, d) => this.onAccept(a, b, c, d),
       "/call/end": (a, b, c, d) => this.onEnd(a, b, c, d),
@@ -405,6 +406,43 @@ export class CallService {
     const body = await readJson(req);
     const members = Array.isArray(body.members) ? body.members.map(String) : [];
     send(200, await this.startGroup(text(body.group), text(body.title), members));
+    return true;
+  }
+
+  private async onGroupShare(
+    req: http.IncomingMessage,
+    _res: http.ServerResponse,
+    _url: URL,
+    send: Send,
+    loopback: boolean,
+  ) {
+    if (!loopback) return (send(403, { error: "loopback only" }), true);
+    const body = await readJson(req);
+    const session = this.sessions.get(text(body.callId));
+    if (session?.mode !== "group") return (send(400, { error: "没有这个群通话" }), true);
+    if (session.role === "host") {
+      send(
+        200,
+        this.group.shareRequest({
+          ...body,
+          token: session.tokens.get(this.opts.nodeId) ?? "",
+          nodeId: this.opts.nodeId,
+        }),
+      );
+      return true;
+    }
+    try {
+      send(
+        200,
+        await this.send(session.hostAddr, session.hostPort, "/call/group/share", {
+          ...body,
+          token: session.tokens.get(this.opts.nodeId) ?? "",
+          nodeId: this.opts.nodeId,
+        }),
+      );
+    } catch (err) {
+      send(400, { error: (err as Error).message });
+    }
     return true;
   }
 

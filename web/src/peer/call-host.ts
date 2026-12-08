@@ -24,25 +24,13 @@ export interface CallSummary {
   reason?: string;
 }
 
-export function callCard(
-  text: string | undefined,
-  call?: CallSummary,
-  groupId?: string,
-  ui?: CallUi,
-  entries?: readonly { at: number; call?: CallSummary }[],
-  self?: { at: number },
-): HTMLElement {
-  const ended = Boolean(
-    call &&
-    entries?.some((item) => {
-      const other = item.call;
-      return other?.callId === call.callId && item.at > (self?.at ?? 0) && other.state !== "active";
-    }),
-  );
+export function callCard(text: string | undefined, call?: CallSummary, groupId?: string, ui?: CallUi): HTMLElement {
   const card = h("div", "call-card");
   card.append(ic("phone"), h("span", "call-card-text", text ?? tr("语音通话")));
   if (call?.reason === "interrupted") card.append(h("span", "call-card-ended", tr("已中断")));
-  if (call?.mode === "group" && call.state === "active" && !ended) {
+  // 群通话的「进行中」以服务端 state 为准：主持人挂断后历史里可能已有 ended 记录，
+  // 但会议还在，卡片仍要能点回去。
+  if (call?.mode === "group" && call.state === "active") {
     card.classList.add("live");
     card.append(h("span", "call-card-live", tr("进行中")));
     const enter = h("button", "btn call-card-enter", tr("进入会议"));

@@ -85,6 +85,21 @@ const mk = async (port, cookie) => {
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 820 } });
   await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: base(port) }]);
   const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx2d = canvas.getContext("2d");
+    let tick = 0;
+    setInterval(() => {
+      ctx2d.fillStyle = tick++ % 2 ? "#25465f" : "#41708f";
+      ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+    }, 120);
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      configurable: true,
+      value: async () => canvas.captureStream(10),
+    });
+  });
   page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
   page.on("console", (m) => {
     if (m.type() === "error" && !m.text().includes("404")) errors.push(`${port} console: ${m.text()}`);
@@ -164,6 +179,67 @@ check(
 );
 check("B 没有因为 A 换页被踢出", await pb.locator(".group-call").isVisible());
 
+// #979 屏幕共享：A 共享 → B 收到视频帧；第二人被拒；A 停止；B 共享 → 主持人强制停止。
+await pa2.locator(".call-share:not(.force)").click();
+await pa2
+  .locator(".gc-screen")
+  .waitFor({ state: "visible", timeout: 4000 })
+  .catch(() => {});
+await pb
+  .locator(".gc-screen")
+  .waitFor({ state: "visible", timeout: 4000 })
+  .catch(() => {});
+check("A 共享后出现舞台", await pa2.locator(".gc-screen").isVisible());
+check("B 看到共享舞台", await pb.locator(".gc-screen").isVisible());
+await pb.waitForTimeout(1800);
+const frames = await pb
+  .locator(".gc-screen video")
+  .evaluate((v) => v.videoWidth)
+  .catch(() => 0);
+check("B 收到共享视频帧", frames > 0, String(frames));
+await pb.locator(".call-share:not(.force)").click();
+await pb.waitForTimeout(350);
+check(
+  "第二人共享被拒并提示",
+  (
+    await pb
+      .locator("#toast")
+      .innerText()
+      .catch(() => "")
+  ).includes("有人正在共享"),
+);
+await pa2.locator(".call-share:not(.force)").click();
+await pb
+  .locator(".gc-screen")
+  .waitFor({ state: "detached", timeout: 4000 })
+  .catch(() => {});
+check("A 停止后 B 回墙", (await pb.locator(".gc-screen").count()) === 0);
+await pb.locator(".call-share:not(.force)").click();
+await pa2
+  .locator(".gc-screen")
+  .waitFor({ state: "visible", timeout: 4000 })
+  .catch(() => {});
+check("B 也能共享给 A", await pa2.locator(".gc-screen").isVisible());
+await pa2.locator(".call-share.force").click();
+await pb
+  .locator(".gc-screen")
+  .waitFor({ state: "detached", timeout: 4000 })
+  .catch(() => {});
+check("主持人强制停止后 B 回墙", (await pb.locator(".gc-screen").count()) === 0);
+check(
+  "共享者看到主持人停止提示",
+  (
+    await pb
+      .locator("#toast")
+      .innerText()
+      .catch(() => "")
+  ).includes("主持人停止了共享"),
+  await pb
+    .locator("#toast")
+    .innerText()
+    .catch(() => ""),
+);
+
 // 主持人全员静音。
 if (await pa2.locator(".call-muteall").count()) {
   await pa2.locator(".call-muteall").click();
@@ -184,6 +260,9 @@ await pa2.locator(".call-hang").click();
 await pb.waitForTimeout(1200);
 check("主持人挂断后会议继续", await pb.locator(".group-call").isVisible());
 check("B 看到主持人已离开", (await pb.locator(".call-status").innerText()).includes("主持人已离开"));
+// 新页面打开时停在「我」页，先回到群聊，卡片才会出现在消息流里。
+await pa2.getByText(groupName, { exact: true }).first().click();
+await pa2.waitForTimeout(400);
 const back = pa2.getByText("进入会议", { exact: true }).first();
 if (await back.count()) await back.click();
 await pa2.waitForTimeout(1500);

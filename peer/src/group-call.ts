@@ -20,6 +20,7 @@ interface GroupMember {
   state: "ringing" | "joined" | "left";
   pc?: RTCPeerConnection;
   track?: MediaStreamTrack;
+  videoTrack?: MediaStreamTrack;
   level: number;
   spokeAt: number;
   events: { seq: number; type: string; from: string; at: number; data?: unknown }[];
@@ -41,6 +42,9 @@ interface GroupSession {
   state: CallPayload["state"];
   /** 1:1 直连失败切过来的中转会议：不落历史、不持久化。 */
   relay?: boolean;
+  /** 当前共享屏幕的成员；同一时间只有一个。 */
+  screenNode?: string;
+  screenTrack?: MediaStreamTrack;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -130,6 +134,9 @@ export class GroupCallService {
       run: async (req, _res, _url, send) => send(200, this.leave(await readJson(req))),
     },
     "/call/group/events": { run: (_req, res, url, send) => this.events(res, url, send) },
+    "/call/group/share": {
+      run: async (req, _res, _url, send) => send(200, this.share(await readJson(req))),
+    },
     "/call/group/mute-all": {
       loopback: true,
       run: async (req, _res, _url, send) => send(200, this.muteAll(await readJson(req))),
@@ -367,6 +374,14 @@ export class GroupCallService {
     });
     member.pc = pc;
     pc.onTrack.subscribe((track) => {
+      if (track.kind === "video") {
+        member.videoTrack = track;
+        if (session.screenNode === member.nodeId) {
+          session.screenTrack = track;
+          this.forwardScreen(session);
+        }
+        return;
+      }
       member.track = track;
       track.onReceiveRtp.subscribe((_rtp, extensions) => {
         member.spokeAt = Date.now();
@@ -378,6 +393,8 @@ export class GroupCallService {
     await pc.setRemoteDescription({ type: "offer", sdp: text(body.sdp) });
     const transceivers = member.pc.getTransceivers();
     for (const tx of transceivers.slice(1, SLOTS + 1)) tx.direction = "sendonly";
+    const video = transceivers[SLOTS + 1];
+    if (video) video.direction = "sendrecv";
     const answer = await member.pc.createAnswer();
     await member.pc.setLocalDescription(answer);
     if (member.state === "ringing") {
@@ -387,6 +404,7 @@ export class GroupCallService {
     }
     this.restoreHost(session, member);
     this.assign(session);
+    this.forwardScreen(session);
     this.persist();
     return { sdp: member.pc.localDescription?.sdp ?? "", participants: this.roster(session) };
   }
@@ -422,6 +440,7 @@ export class GroupCallService {
     void member.pc?.close();
     member.pc = undefined;
     member.track = undefined;
+    if (session.screenNode === member.nodeId) this.stopScreen(session, member.nodeId, "left");
     this.emitAll(session, "left", this.roster(session), member.nodeId);
     this.assign(session);
     if (!session.relay) this.append(session, "active");
@@ -559,11 +578,65 @@ export class GroupCallService {
         );
       }
     }
+    this.forwardScreen(session);
     const speakers = audible.slice(0, SLOTS).map((m) => m.nodeId);
     const last = session.members.get(this.opts.nodeId)?.slots ?? [];
     if (speakers.join(",") !== last.join(",")) {
       this.emitAll(session, "active-speakers", { speakers }, this.opts.nodeId);
     }
+  }
+
+  /** 共享槽位：把同一路屏幕视频塞进每个人已预协商的 video sender，不重新协商、不重编码。 */
+  private forwardScreen(session: GroupSession): void {
+    const track = session.screenTrack ?? null;
+    for (const member of session.members.values()) {
+      const pc = member.pc;
+      if (!pc) continue;
+      const sender = pc.getTransceivers()[SLOTS + 1]?.sender;
+      if (!sender) continue;
+      void sender.replaceTrack(session.screenNode === member.nodeId ? null : track).catch(() => undefined);
+    }
+  }
+
+  shareRequest(body: Record<string, unknown>): Record<string, unknown> {
+    return this.share(body);
+  }
+
+  private share(body: Record<string, unknown>): Record<string, unknown> {
+    const session = this.sessions.get(text(body.callId));
+    const member = this.member(session, text(body.token), text(body.nodeId));
+    if (!session || !member) throw new Error("bad token");
+    if (session.state !== "active") throw new Error("会议已结束");
+    if (body.on === false) {
+      const force = body.force === true;
+      if (session.screenNode !== member.nodeId && !(force && member.nodeId === session.hostNodeId)) {
+        throw new Error("只有共享者或主持人能停止共享");
+      }
+      if (session.screenNode) this.stopScreen(session, session.screenNode, force ? "host" : "stop");
+      return { ok: true };
+    }
+    if (session.screenNode && session.screenNode !== member.nodeId) throw new Error("有人正在共享");
+    if (!session.screenNode) {
+      session.screenNode = member.nodeId;
+      session.screenTrack = member.videoTrack;
+      this.emitAll(session, "share-started", this.screenState(session), member.nodeId);
+      this.forwardScreen(session);
+    }
+    return { ok: true };
+  }
+
+  private screenState(session: GroupSession): { nodeId: string; nickname: string } {
+    const member = session.members.get(session.screenNode ?? "");
+    return { nodeId: member?.nodeId ?? "", nickname: member?.nickname ?? "" };
+  }
+
+  private stopScreen(session: GroupSession, nodeId: string, reason: string): void {
+    if (session.screenNode !== nodeId) return;
+    const who = session.screenNode;
+    session.screenNode = undefined;
+    session.screenTrack = undefined;
+    this.forwardScreen(session);
+    this.emitAll(session, "share-ended", { by: who, reason }, who);
   }
 
   private snapshot(session: GroupSession): PersistedGroupCall {

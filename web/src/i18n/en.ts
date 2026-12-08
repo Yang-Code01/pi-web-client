@@ -6141,6 +6141,12 @@ export const en: Dict = {
     "On Windows, if you cannot hear anyone the first time, allow node.exe on private networks in Windows Firewall.",
   进入会议: "Join meeting",
   主持人已离开: "Host left",
+  共享屏幕: "Share screen",
+  停止共享: "Stop sharing",
+  有人正在共享: "Someone is already sharing",
+  主持人停止了共享: "The host stopped sharing",
+  共享已结束: "Screen sharing ended",
+  "正在共享：{p1}": "Sharing: {p1}",
   已切换到中转: "Switched to relay",
   切换中转失败: "Failed to switch to relay",
 };

@@ -4694,3 +4694,54 @@ label.group-row {
 .group-call .call-acts .call-muteall {
   background: color-mix(in srgb, var(--panel-2) 80%, transparent);
 }
+
+/* 群通话共享屏幕：舞台给画面，头像墙缩到底部一条。 */
+.gc-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 88%, var(--panel));
+}
+.gc-screen video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.gc-screen-name {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--mac-glass-strong, var(--panel));
+  color: var(--ink);
+  font-size: 11px;
+}
+.gc-grid.compact {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+  overflow-x: auto;
+}
+.gc-grid.compact .gc-person {
+  flex: 0 0 64px;
+  padding: 4px 2px;
+}
+.gc-grid.compact .gc-av {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+.gc-grid.compact .gc-name {
+  max-width: 60px;
+  font-size: 10px;
+}
+.call-share.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}

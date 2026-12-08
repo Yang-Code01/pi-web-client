@@ -2713,7 +2713,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
   } else if (e.kind === "call") {
-    box.append(callCard(e.text, e.call, t.nodeId, calls, S.msgs, e));
+    box.append(callCard(e.text, e.call, t.nodeId, calls));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
