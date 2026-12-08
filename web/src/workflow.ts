@@ -347,7 +347,7 @@ export interface SkillCheck {
   required: string[];
   /** 可选步里没装的技能。 */
   optional: string[];
-  /** 必做步里「盘上有、等重新加载」的技能。 */
+  /** 盘上有、等重新加载的技能（必做与可选都算）：reload 一下就都能用，不分开报。 */
   pendingReload: string[];
   /** 路线上已经装好的技能（含已完成步用到的，给展开清单的「已装」组）。 */
   installed: string[];
@@ -384,7 +384,9 @@ export function skillCheck(
       stepState = worse(stepState, state);
       check.presence[name] = state;
       if (state === "none") add(row.optional ? check.optional : check.required, name);
-      if (state === "disk" && !row.optional) add(check.pendingReload, name);
+      // 可选步的「待重载」也归到这里：只差 reload 的技能不进 optional（那不是没装），
+      // 不收的话可选步的 chip 标着「待重载」、横幅却什么都不出。
+      if (state === "disk") add(check.pendingReload, name);
     }
     check.steps[row.step.id] = stepState;
   }

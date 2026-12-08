@@ -50,7 +50,7 @@ export interface WorkflowSessionHost {
 export class WorkflowSession {
   private readonly host: WorkflowSessionHost;
   /** 盘上装了哪些技能；null = 这个会话还没要回来。 */
-  private disk: { sessionId: string; names: Set<string> } | null = null;
+  private disk: { key: string; names: Set<string> } | null = null;
   private diskAsked = "";
 
   constructor(host: WorkflowSessionHost) {
@@ -147,20 +147,25 @@ export class WorkflowSession {
 
   /** 盘上装着的技能名；还没要回来时 null（页面只按 pi 的清单判，不把「没读到」误报成「没装」）。 */
   installedOnDisk(): ReadonlySet<string> | null {
-    const id = this.host.sessionId();
-    if (!id) return null;
-    if (this.disk?.sessionId === id) return this.disk.names;
+    const key = this.diskKey();
+    if (!key) return null;
+    if (this.disk?.key === key) return this.disk.names;
     this.ask();
     return null;
   }
 
-  private ask(): void {
+  /** 缓存键＝会话 + cwd：技能根目录跟着 cwd 走，cwd 一变（会话数据刚到 / 换了目录）就得重问。 */
+  private diskKey(): string | null {
     const id = this.host.sessionId();
+    return id ? `${id}|${this.host.session()?.cwd ?? ""}` : null;
+  }
+
+  private ask(): void {
+    const key = this.diskKey();
+    if (!key || this.diskAsked === key) return;
+    this.diskAsked = key;
     const cwd = this.host.session()?.cwd;
-    // 拿不到 cwd 就别问：这样的扫描只含全局技能根，项目 `.pi/skills` 会全被当成没装。
-    if (!id || !cwd || this.diskAsked === id) return;
-    this.diskAsked = id;
-    this.host.send({ type: "skill.installed", cwd });
+    this.host.send({ type: "skill.installed", ...(cwd ? { cwd } : {}) });
   }
 
   /**
@@ -188,7 +193,9 @@ export class WorkflowSession {
       this.disk = null;
       return false;
     }
-    this.disk = { sessionId: id, names: skillNamesFrom(frame.items) };
+    const key = this.diskKey();
+    if (!key) return false;
+    this.disk = { key, names: skillNamesFrom(frame.items) };
     if (this.host.visible()) this.host.repaint();
     return false;
   }

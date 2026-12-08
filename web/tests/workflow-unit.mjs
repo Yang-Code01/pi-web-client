@@ -344,7 +344,6 @@ test("缺技能检测：只看沿路未完成的步，三态分得开（#964）"
   assert.equal(check.presence["retro"], "live");
   assert.equal(check.steps.ship, "none");
   assert.equal(check.steps.spec, "none");
-  assert.equal(check.steps.grill, "live", "已完成的步不再标记");
 });
 
 test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", () => {
@@ -353,6 +352,21 @@ test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", ()
   assert.deepEqual(check.pendingReload, ["to-spec"]);
   assert.equal(check.presence["to-spec"], "disk");
   assert.equal(check.steps.spec, "disk", "这一步只需要那一个技能，整步就是待重载");
+});
+
+test("缺技能检测：可选步的「待重载」也算待重载，不能两头漏", () => {
+  const check = checkWith({ onDisk: [...LIVE_SKILLS, "prototype"] });
+  assert.deepEqual(check.pendingReload, ["prototype"], "可选步只差 reload 也要有个入口（横幅）");
+  assert.ok(!check.optional.includes("prototype"), "待重载不是没装");
+
+  // 其余全装好、只剩那个可选技能在盘上：横幅会是绿色的「重新加载」那一条。
+  const only = checkWith({
+    live: [...LIVE_SKILLS, "to-spec", "to-tickets", "pr"],
+    onDisk: [...LIVE_SKILLS, "prototype"],
+  });
+  assert.deepEqual(only.required, []);
+  assert.deepEqual(only.optional, []);
+  assert.deepEqual(only.pendingReload, ["prototype"]);
 });
 
 test("缺技能检测：走完的步不再要技能；换分叉就换要求", () => {
@@ -366,6 +380,10 @@ test("缺技能检测：走完的步不再要技能；换分叉就换要求", ()
   const alt = checkWith({ live: [], evidence: done, choices: { "matt-main": { tickets: "implement-spec" } } });
   assert.ok(alt.required.includes("implement-spec"), "并行实现那条路要的是 implement-spec");
   assert.ok(!alt.required.includes("implement"), "另一条岔路（逐票实现）不再算进来");
+
+  // 完成步不参与三态：一个都没装时也不该把它算成「缺」（上面 live 是空的，才测得到）。
+  assert.ok(!("grill-with-docs" in check.presence), "已完成的步不进 presence");
+  assert.equal(check.steps.grill, "live", "已完成的步整步按 live 算");
 });
 
 test("缺技能检测：盘上清单还没回来时什么都不报，不把「还没读到」当成「盘上是空的」", () => {
