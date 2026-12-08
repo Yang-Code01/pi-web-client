@@ -22,6 +22,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
+import { WebSocketServer } from "ws";
 
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
@@ -137,6 +138,30 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, { "content-type": type });
   res.end(fs.readFileSync(file));
 });
+
+// 帧通道（#943）：桥的 `/peer-ws` 把这一桌的滚球帧转成 `gameFrame` 推给页面，轮询照旧。
+const frames = new WebSocketServer({ noServer: true });
+let frameSends = 0;
+server.on("upgrade", (req, socket, head) => {
+  if (!req.url?.startsWith("/peer-ws")) {
+    socket.destroy();
+    return;
+  }
+  frames.handleUpgrade(req, socket, head, (ws) => {
+    let off = () => {};
+    try {
+      off = service.framesFeed().subscribe((frame) => {
+        frameSends += 1;
+        ws.send(JSON.stringify({ type: "gameFrame", frame }));
+      });
+    } catch {
+      ws.close(); // 还没开台：页面等滚球时再连
+      return;
+    }
+    ws.on("close", () => off());
+  });
+});
+server.on("close", () => frames.close());
 
 await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -461,6 +486,24 @@ try {
     JSON.stringify(aim),
   );
   check("出杆带 rev", Number.isInteger(lastAct?.rev), JSON.stringify(lastAct?.rev));
+
+  // 4b. 实时帧：滚球阶段桥经 `/peer-ws` 推 gameFrame，页面在两次轮询之间也在动（#943）。
+  // 假时钟只在这里按真实时间走（约 2 倍速），球才在几帧之间连续往前挪。
+  const rollTicker = setInterval(() => {
+    fakeNow += 16;
+  }, 8);
+  await sleep(120);
+  const framesBefore = frameSends;
+  const canvasBefore = await page.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
+  await sleep(200);
+  const framesDuring = frameSends - framesBefore;
+  const canvasAfter = await page.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
+  clearInterval(rollTicker);
+  check("滚球时 /peer-ws 在推帧", framesDuring >= 6, `200ms 收到 ${framesDuring} 帧`);
+  check(
+    "两次轮询之间画布自己变了（球在连续移动）",
+    canvasBefore !== canvasAfter && canvasBefore.length > 1000 && canvasAfter.length > 1000,
+  );
 
   const settled = await settle();
   const firstShot = settled.snapshot;

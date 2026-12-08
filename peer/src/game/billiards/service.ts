@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import type { Messages } from "../../messages.ts";
 import { asRecord, asText, inviteText, normalizeInvite, type GameInvite } from "../card.ts";
+import { BilliardsFrames, BilliardsRemoteFrames, type BilliardsFrameFeed } from "./frames.ts";
 import { BilliardsMatch } from "./match.ts";
 import { BilliardsError, type BilliardsAction, type BilliardsState } from "./types.ts";
 
@@ -29,6 +30,8 @@ export interface BilliardsDeps {
   now?: () => number;
   /** 客人座位口令的落盘位置；不传就只在内存（测试）。 */
   storePath?: string;
+  /** 滚球时广播帧的帧率（60 / 30）；不传就用 60Hz，低配机器传 30。 */
+  frameHz?: number;
 }
 
 /** 本机坐在别人的桌上时记住的东西；key 是那一座的口令。 */
@@ -49,6 +52,10 @@ export class BilliardsService {
   /** 本机坐在别人桌上的那一座。 */
   private guest: GuestSeat | null = null;
   private closed: { tableId: string; at: number } | null = null;
+  /** 房主这台的帧泵；开台时建，关桌时停（帧绝不落盘，SPEC §6.3）。 */
+  private hostFrames: BilliardsFrames | null = null;
+  /** 客人这台的帧转播；有人订阅才连房主。 */
+  private guestFrames: BilliardsRemoteFrames | null = null;
   private readonly deps: BilliardsDeps;
   private readonly guestPath?: string;
 
@@ -71,6 +78,7 @@ export class BilliardsService {
       now: this.now(),
     });
     this.closed = null;
+    this.hostFrames = new BilliardsFrames(this.match, { now: () => this.now(), hz: this.deps.frameHz });
     this.deps.log?.(`中八开台 ${tableId}`);
     return this.match.viewFor(this.deps.nodeId);
   }
@@ -195,6 +203,21 @@ export class BilliardsService {
     return { ok: true };
   }
 
+  /**
+   * 滚球阶段给这台机器开的帧流：房主读自己的桌，客人转播房主的桌。
+   * 没开桌 / 没坐下就 404 —— 没人可播时不该挂一条空流。
+   */
+  framesFeed(): BilliardsFrameFeed {
+    if (this.hostFrames) return this.hostFrames;
+    if (!this.guest) throw new BilliardsError("还没开台", 404);
+    const guest = this.guest;
+    this.guestFrames ??= new BilliardsRemoteFrames({
+      open: (signal) => this.openRemoteFrames(guest, signal),
+      log: this.deps.log,
+    });
+    return this.guestFrames;
+  }
+
   // ---------------------------------------------------------------- 局域网面（客人 → 房主）
 
   lanJoin(raw: unknown): { state: BilliardsState; key: string } {
@@ -222,6 +245,18 @@ export class BilliardsService {
     return match.viewFor(nodeId);
   }
 
+  /** 客人要房主那台的帧流：座位口令校验与 state 完全一样，拿不到口令就看不到球。 */
+  lanFrames(query: {
+    tableId?: string | null;
+    token?: string | null;
+    nodeId?: string | null;
+    key?: string | null;
+  }): BilliardsFrameFeed {
+    const match = this.requireTable(query.tableId, query.token);
+    this.requireSeatKey(match, asText(query.nodeId), query.key);
+    return this.framesFeed();
+  }
+
   lanAct(raw: unknown): BilliardsState {
     const body = asRecord(raw);
     const match = this.requireTable(body.tableId, body.token);
@@ -245,6 +280,8 @@ export class BilliardsService {
 
   private setGuest(guest: GuestSeat | null): void {
     this.guest = guest;
+    this.guestFrames?.stop();
+    this.guestFrames = null;
     if (!this.guestPath) return;
     try {
       if (!guest) {
@@ -285,6 +322,8 @@ export class BilliardsService {
   private closeTable(): void {
     const match = this.match;
     this.match = null;
+    this.hostFrames?.stop();
+    this.hostFrames = null;
     if (match) this.closed = { tableId: match.tableId, at: this.now() };
   }
 
@@ -308,6 +347,17 @@ export class BilliardsService {
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Date.now();
+  }
+
+  /** 客人的帧流：出站到房主的局域网接口，同一条口令、同一条发现通路。 */
+  private openRemoteFrames(guest: GuestSeat, signal: AbortSignal): Promise<Response> {
+    const peer = this.deps.discovery?.byId(guest.host);
+    if (!peer) throw new BilliardsError("房主不在网上（可能刚重启），稍后再试", 503);
+    const url =
+      `http://${peer.addr}:${peer.port}${LAN}/frames` +
+      `?tableId=${encodeURIComponent(guest.tableId)}&token=${encodeURIComponent(guest.token)}` +
+      `&nodeId=${encodeURIComponent(this.deps.nodeId)}&key=${encodeURIComponent(guest.key)}`;
+    return fetch(url, { headers: { accept: "application/x-ndjson" }, signal });
   }
 
   /** 出站到房主那台 peer。`seat` 由调用方给：join 那一刻 `this.guest` 还没写进去。 */

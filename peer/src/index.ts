@@ -163,6 +163,8 @@ const billiards = new BilliardsService({
   messages,
   log,
   storePath: statePath("billiards.json"),
+  // 滚球帧默认 60Hz；低配机器设 PI_BILLIARDS_FRAME_HZ=30 回退（#943，开台时生效）。
+  frameHz: Number(process.env.PI_BILLIARDS_FRAME_HZ) || undefined,
 });
 
 const server = createPeerServer({

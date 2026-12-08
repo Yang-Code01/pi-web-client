@@ -4,7 +4,7 @@ import {
   BILLIARDS_POCKETS,
   BILLIARDS_TABLE,
 } from "../../../peer/src/game/billiards/table.ts";
-import type { BilliardsAim, BilliardsSnapshot } from "./billiards-types.ts";
+import type { BilliardsAim, BilliardsBallView, BilliardsSnapshot } from "./billiards-types.ts";
 
 /**
  * 中八球桌的画布（#940）：侧视 / 俯视两个视角，只画快照，不推进物理。
@@ -94,6 +94,8 @@ export class BilliardsCanvas {
   private readonly ctx: CanvasRenderingContext2D;
   private view: BilliardsView = "side";
   private snap: BilliardsSnapshot | null = null;
+  /** 滚球时那块实时覆盖：非 null 就画它（帧插值），否则画快照里的球位。 */
+  private live: BilliardsBallView[] | null = null;
   private aim: BilliardsAim | null = null;
   private ghost: { x: number; y: number; valid: boolean } | null = null;
   private called: number | null = null;
@@ -129,6 +131,15 @@ export class BilliardsCanvas {
     this.view = view;
     this.cam = makeCam(view);
     this.buildFit(this.cssW, this.cssH);
+    this.render();
+  }
+
+  /**
+   * 滚球帧的球位（#943）：只换得掉画上的球，`snap` 里的其余状态（轮到谁、钟、结果）不受影响。
+   * 传 `null` 退回快照。
+   */
+  setBalls(balls: BilliardsBallView[] | null): void {
+    this.live = balls;
     this.render();
   }
 
@@ -459,7 +470,7 @@ export class BilliardsCanvas {
 
   private drawBalls(): void {
     const ctx = this.ctx;
-    for (const b of this.snap?.balls ?? []) {
+    for (const b of this.live ?? this.snap?.balls ?? []) {
       if (b.potted) continue;
       const c = this.P(b.x, b.y, b.z + BILLIARDS_TABLE.ballRadius);
       const r = Math.max(1.5, this.ballR(BILLIARDS_TABLE.ballRadius * 1.02, c.z));

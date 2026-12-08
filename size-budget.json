@@ -10,7 +10,7 @@
     "bridge/src/github.ts": 1426,
     "bridge/src/gitops.ts": 1135,
     "bridge/src/host.ts": 1172,
-    "bridge/src/index.ts": 6454,
+    "bridge/src/index.ts": 6452,
     "bridge/src/jira.ts": 1606,
     "bridge/src/mail.ts": 953,
     "bridge/src/market-lan.ts": 885,

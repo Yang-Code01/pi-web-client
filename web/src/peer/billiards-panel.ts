@@ -1,6 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { billiardsCueSpotAllowed } from "../../../peer/src/game/billiards/table.ts";
 import { BilliardsCanvas, type BilliardsView } from "./billiards-canvas.ts";
+import { BilliardsLive } from "./billiards-live.ts";
 import type {
   BilliardsAim,
   BilliardsBlock,
@@ -112,6 +113,8 @@ export class BilliardsPanel {
   private readonly board: HTMLElement;
   private stage!: HTMLElement;
   private readonly canvas = new BilliardsCanvas();
+  /** 滚球帧（#943）：轮询照旧跑，它只把两帧之间的球位插值到画上。 */
+  private readonly live = new BilliardsLive({ setBalls: (balls) => this.canvas.setBalls(balls) });
   private readonly spin = h("canvas", "bl-spin-canvas");
   private readonly meta = h("div", "bl-meta");
   private readonly resultEl = h("div", "bl-result");
@@ -305,6 +308,8 @@ export class BilliardsPanel {
   }
 
   private stopPolling(): void {
+    // 帧流跟着轮询走：不看了就没有理由继续占着房主的帧泵。
+    this.live.stop();
     if (this.pollTimer !== null) window.clearInterval(this.pollTimer);
     this.pollTimer = null;
     if (this.clockTimer !== null) window.clearInterval(this.clockTimer);
@@ -598,6 +603,8 @@ export class BilliardsPanel {
     if (snap.phase === "aim") this.aim.angle = snap.aim.angle;
     this.clockBase = snap.clock;
     this.clockAt = performance.now();
+    // 轮询依旧是权威；帧流只在「这一桌正在滚」时接上。
+    this.live.watch(state.tableId, this.active && snap.phase === "rolling");
     if (this.active) this.startPolling();
     this.clearGhost();
     this.render();

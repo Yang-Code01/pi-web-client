@@ -52,6 +52,7 @@
     "test:browser-ops:ui": "node bridge/tests/browser-ops-ui.mjs",
     "test:exec-plan": "node --experimental-strip-types web/tests/exec-view-unit.mjs && node bridge/tests/plan-nudge-unit.mjs && npm run build:bridge && node bridge/tests/exec-plan-e2e.mjs",
     "test:ask-nudge": "node bridge/tests/ask-nudge-unit.mjs",
+    "test:billiards-frames": "node --experimental-strip-types --test bridge/tests/peer-frames-ws-unit.mjs",
     "test:skill-compat": "node bridge/tests/skill-compat-unit.mjs",
     "test:changelog": "node --experimental-strip-types --test bridge/tests/changelog-unit.mjs",
     "test:whatsnew-popup": "node --experimental-strip-types --test bridge/tests/whatsnew-popup-unit.mjs",

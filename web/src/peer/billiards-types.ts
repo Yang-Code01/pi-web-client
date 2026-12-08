@@ -78,6 +78,9 @@ export interface BilliardsSnapshot {
   blocked: BilliardsBlock | null;
 }
 
+/** 滚球帧（#943）：桥从房主 peer 转播来的瞬态投影，只用来把球画顺，不是权威状态。 */
+export type { BilliardsFrame } from "../../../peer/src/game/billiards/frames.ts";
+
 /** 桌上坐着的人；房主是 0 号座。 */
 export interface BilliardsSeatView {
   seat: number;

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { BilliardsTable } from "./table.ts";
+import { BilliardsTable, type BilliardsSnapshot } from "./table.ts";
 import {
   BilliardsError,
   type BilliardsAction,
@@ -88,6 +88,11 @@ export class BilliardsMatch {
     if (this.result || elapsed <= 0) return;
     if (this.table.snapshot().phase !== "rolling") return;
     this.table.advance(elapsed);
+  }
+
+  /** 这台桌当前的权威快照：帧泵（`frames.ts`）从这里取球位，只读。 */
+  snapshot(): BilliardsSnapshot {
+    return this.table.snapshot();
   }
 
   act(nodeId: string, action: BilliardsAction, rev: number): BilliardsState {

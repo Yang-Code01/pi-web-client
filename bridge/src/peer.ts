@@ -624,6 +624,17 @@ export class PeerHost {
     return this.call("/game/billiards/close");
   }
 
+  /**
+   * 滚球帧流（#943）：本机 peer 的 `/game/billiards/frames` 是一条 NDJSON 长连接。
+   * 不走 `request()`：那边 4s 超时且要读完整体，帧流却要一直挂着，断开由 `signal` 说了算。
+   */
+  billiardsFrames(signal: AbortSignal): Promise<Response> {
+    return fetch(`http://127.0.0.1:${this.opts.port}/game/billiards/frames`, {
+      headers: { accept: "application/x-ndjson" },
+      signal,
+    });
+  }
+
   /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
   edit(peer: string, id: string, edit: unknown): Promise<{ ok: boolean; at: number; local: boolean }> {
     return this.request("POST", "/edit", { peer, id, edit });

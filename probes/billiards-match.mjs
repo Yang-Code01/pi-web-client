@@ -17,6 +17,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
+import { WebSocketServer } from "ws";
 
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
@@ -154,11 +155,33 @@ function startBridge(service, log) {
     if (url.pathname.startsWith("/api/")) return json(res, 404, { error: "not found" });
     serveStatic(req, res, url);
   });
+  // 帧通道（#943）：`/peer-ws` 把这一桌的滚球帧推给页面；客人那台的 feed 自己会去房主的 LAN 口拉。
+  const frames = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) => {
+    if (!req.url?.startsWith("/peer-ws")) {
+      socket.destroy();
+      return;
+    }
+    frames.handleUpgrade(req, socket, head, (ws) => {
+      let off = () => {};
+      try {
+        off = service.framesFeed().subscribe((frame) => {
+          log.frames += 1;
+          ws.send(JSON.stringify({ type: "gameFrame", frame }));
+        });
+      } catch {
+        ws.close(); // 还没开台 / 还没坐下
+        return;
+      }
+      ws.on("close", () => off());
+    });
+  });
+  server.on("close", () => frames.close());
   return new Promise((resolve) => server.listen(PORT, "127.0.0.1", () => resolve(server)));
 }
 
-const hostLog = { lastAct: null, errors: [] };
-const guestLog = { lastAct: null, errors: [] };
+const hostLog = { lastAct: null, errors: [], frames: 0 };
+const guestLog = { lastAct: null, errors: [], frames: 0 };
 const invites = [];
 const hostService = new BilliardsService({
   nodeId: "node-host",
@@ -408,8 +431,32 @@ try {
   await dragShoot(host, hostService);
   for (let i = 0; i < 150 && hostLog.lastAct?.act?.kind !== "shoot"; i += 1) await sleep(20);
   check("房主的 shoot 发到本机 peer", hostLog.lastAct?.act?.kind === "shoot", JSON.stringify(hostLog.lastAct));
+  // 4b. 实时帧：房主滚球时 `/peer-ws` 推帧，客人的那台再经 LAN 把同一桌的帧拉回来。
+  const hostFramesBefore = hostLog.frames;
+  const hostCanvasBefore = await host.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
+  // 面板要等 300ms 轮询看到 rolling 才连 /peer-ws；固定 sleep 会跟这个窗口赛跑。
+  for (let i = 0; i < 100 && hostLog.frames === hostFramesBefore; i += 1) await sleep(20);
+  await sleep(100);
+  const hostCanvasAfter = await host.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
+  const hostFramesDuring = hostLog.frames - hostFramesBefore;
+  check("房主滚球时 /peer-ws 在推帧", hostFramesDuring >= 4, `100ms 收到 ${hostFramesDuring} 帧`);
+  check(
+    "房主的台面在两次轮询之间动了",
+    hostCanvasBefore !== hostCanvasAfter && hostCanvasAfter.length > 1000,
+    `${hostCanvasBefore.length}/${hostCanvasAfter.length}`,
+  );
   const guestSaw = await waitText(guest, ".bl-meta", "第 1 杆", 5_000);
   check("客人看到房主那一杆（第 1 杆）", guestSaw.includes("第 1 杆"), guestSaw);
+  for (let i = 0; i < 100 && guestLog.frames === 0; i += 1) await sleep(20);
+  const guestCanvasBefore = await guest.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
+  await sleep(200);
+  const guestCanvasAfter = await guest.evaluate(() => document.querySelector(".bl-canvas").toDataURL());
+  check("客人的帧经局域网拉了回来", guestLog.frames > 0, `${guestLog.frames} 帧`);
+  check(
+    "客人这边的球也在连续移动",
+    guestCanvasBefore !== guestCanvasAfter && guestCanvasAfter.length > 1000,
+    `${guestCanvasBefore.length}/${guestCanvasAfter.length}`,
+  );
   // 这一杆空杆就是犯规：客人先领自由球（点台面摆白球），摆好了才轮到出杆。
   const guestTurn = await takeTurn(guest, guestService);
   check("球停稳后轮到客人出杆", guestTurn.includes("该你出杆"), guestTurn);
