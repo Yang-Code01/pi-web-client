@@ -56,6 +56,11 @@ export class Sfx {
     return this.on;
   }
 
+  /** 同页另一块面板（斗地主 / 中八）可能刚改过开关：切回去之前先重读 localStorage。 */
+  reload(): void {
+    this.on = readFlag(STORE);
+  }
+
   private audio(): AudioContext | null {
     if (!this.on) return null;
     if (!this.ctx) {
@@ -297,5 +302,27 @@ export class Sfx {
 
   lose(): void {
     [392, 349, 294].forEach((f, i) => this.tone({ freq: f, dur: 0.26, type: "sine", gain: 0.08, at: i * 0.12 }));
+  }
+
+  /** 中八出杆（#947）：皮头擦一下 + 一声闷响，力度越大越沉。 */
+  billiardsCue(power = 0.5): void {
+    const p = Math.max(0.05, Math.min(1, power));
+    this.noise({ dur: 0.06, gain: 0.05 + p * 0.05, from: 1400 + p * 600, to: 500, q: 1.2 });
+    this.tone({ freq: 190 - p * 70, dur: 0.1, type: "triangle", gain: 0.05 + p * 0.06, at: 0.005 });
+  }
+
+  /** 中八落袋：每颗球一下「咚」，多颗错开，最多叠四声。 */
+  billiardsPocket(count = 1): void {
+    const n = Math.max(1, Math.min(4, count));
+    for (let i = 0; i < n; i += 1) {
+      this.noise({ dur: 0.05, gain: 0.05, at: i * 0.1, from: 900, to: 300, q: 1.1 });
+      this.tone({ freq: 240, dur: 0.12, type: "sine", gain: 0.06, slide: 120, at: i * 0.1 + 0.01 });
+    }
+  }
+
+  /** 中八犯规：两下调门，跟进球分开。 */
+  billiardsFoul(): void {
+    this.tone({ freq: 330, dur: 0.12, type: "sine", gain: 0.06, slide: 250 });
+    this.tone({ freq: 220, dur: 0.16, type: "sine", gain: 0.05, slide: 170, at: 0.12 });
   }
 }
