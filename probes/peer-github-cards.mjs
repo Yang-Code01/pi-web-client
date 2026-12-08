@@ -351,6 +351,51 @@ try {
 
   await page.screenshot({ path: path.join(SHOTS, "peer-gh-detail.png") });
 
+  // ------------------------------------------------ 3b) 外壳：拖得动 / 能最大化 / 右下角能拉大小
+  // 2026-12-08 用户报的正是这三样（`feat/peer-pr-card` 自己拼的 `.modal`，没接上 dialog-shell）。
+  const r0 = await modal.boundingBox();
+  const hb = await modal.locator("header").boundingBox();
+  await page.mouse.move(hb.x + 30, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 150, hb.y + hb.height / 2 + 40, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const r1 = await modal.boundingBox();
+  check(
+    "顶栏拖动整扇窗",
+    Math.abs(r1.x - r0.x - 120) <= 3 && Math.abs(r1.y - r0.y - 40) <= 3,
+    `Δ ${Math.round(r1.x - r0.x)},${Math.round(r1.y - r0.y)}`,
+  );
+  const maxBtn = modal.locator(".modal-acts button").first();
+  check("标题栏有最大化按钮", (await maxBtn.count()) === 1, "");
+  await maxBtn.click();
+  await page.waitForTimeout(200);
+  const vp = page.viewportSize();
+  const rMax = await modal.boundingBox();
+  check(
+    "最大化铺满视口",
+    rMax.width >= vp.width - 24 && rMax.height >= vp.height - 24,
+    `${Math.round(rMax.width)}×${Math.round(rMax.height)} / 视口 ${vp.width}×${vp.height}`,
+  );
+  await maxBtn.click();
+  await page.waitForTimeout(200);
+  const rBack = await modal.boundingBox();
+  check("还原回最大化前的位置", Math.abs(rBack.x - r1.x) <= 3 && Math.abs(rBack.y - r1.y) <= 3, "");
+  const grip = modal.locator(".win-grip");
+  check("右下角有抓手", (await grip.count()) === 1, "");
+  const gb = await grip.boundingBox();
+  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + gb.width / 2 + 80, gb.y + gb.height / 2 + 60, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const rResized = await modal.boundingBox();
+  check(
+    "抓手拉大改宽高",
+    rResized.width >= rBack.width + 70 && rResized.height >= rBack.height + 50,
+    `${Math.round(rBack.width)}×${Math.round(rBack.height)} → ${Math.round(rResized.width)}×${Math.round(rResized.height)}`,
+  );
+
   // ------------------------------------------------ 4) Esc 关掉
   await page.keyboard.press("Escape");
   await modal.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});

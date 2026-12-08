@@ -1500,6 +1500,15 @@ body.embedded .brand .nm {
 .modal.moved {
   transform: none;
 }
+/* 右下角抓手（`wingrip.css` 那只，与主界面窗口同一份）：压在弹窗的角上。 */
+.modal > .win-grip {
+  right: 0;
+  bottom: 0;
+}
+/* 底栏给抓手让位（两边同一份口径：`--win-grip-foot-pad` = 边长 + 8px）。 */
+.modal.win-grip-panel > footer {
+  padding-right: var(--win-grip-foot-pad);
+}
 .modal .body {
   padding: 14px 15px 4px;
 }
@@ -3101,6 +3110,23 @@ body.embedded .brand .nm {
 /* 记录包预览（只读） */
 .modal.notepeek {
   width: min(720px, calc(var(--vw1) * 92));
+}
+
+/* 最大化（`modal-move.ts` 的 `.max`）：铺满视口、撤掉居中与 max-height。每一扇弹窗都走这条
+   （`dialog-shell.ts` 统一接的），所以选择器不挂 `.preview`。**必须排在各个 `.modal.xxx` 自己的
+   宽度 / max-height 规则之后**：特异性一样（都是两个类），靠顺序压过去。预览那条 `.modal.preview.max`
+   多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。 */
+.modal.max {
+  left: 8px;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: auto;
+  max-height: none;
+  transform: none;
+}
+.modal.max .body {
+  min-height: 0;
 }
 .notepeek .meta {
   padding: 8px 15px 0;

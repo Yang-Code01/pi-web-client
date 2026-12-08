@@ -71,8 +71,8 @@ try {
   await page.addScriptTag({ content: code });
 
   /** 挂一扇预览弹窗：结构照 `showPreview()`（标题 + 右上两个按钮 + meta + body）。 */
-  const mount = async () => {
-    await page.evaluate(() => {
+  const mount = async (opts = {}) => {
+    await page.evaluate((o) => {
       document.getElementById("host").replaceChildren();
       const modal = document.createElement("div");
       modal.className = "modal preview";
@@ -100,14 +100,17 @@ try {
       body.append(document.createElement("pre"));
       modal.append(head, meta, body);
       document.getElementById("host").append(modal);
-      window.__move = window.ModalMove.makeModalMovable(modal, head, { maxButton: maxBtn });
+      window.__move = window.ModalMove.makeModalMovable(modal, head, {
+        maxButton: maxBtn,
+        resizable: o.resizable === true,
+      });
       // 真页面里是 `iconBtn("maximize", …, () => move.toggleMax())` 接上的；假窗照抄。
       maxBtn.addEventListener("click", () => window.__move?.toggleMax());
       window.__modal = modal;
       window.__head = head;
       window.__maxBtn = maxBtn;
       return true;
-    });
+    }, opts);
     await page.waitForTimeout(30);
   };
 
@@ -238,6 +241,54 @@ try {
     afterDispose.x === beforeDispose.x && afterDispose.y === beforeDispose.y,
     `dispose 之后拖顶栏不动（${afterDispose.x},${afterDispose.y}）`,
   );
+
+  // ---------------------------------------------------------------- ⑩ 抓手改宽高（resizable）
+  await mount({ resizable: true });
+  const gripSel = ".modal.preview > .win-grip";
+  ok((await page.locator(gripSel).count()) === 1, "开了 resizable 就挂出一只右下角抓手");
+  const gripPoint = () =>
+    page.evaluate((sel) => {
+      const g = document.querySelector(sel).getBoundingClientRect();
+      return { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+    }, gripSel);
+  const before = await rect();
+  let gp = await gripPoint();
+  await page.mouse.move(gp.x, gp.y);
+  await page.mouse.down();
+  await page.mouse.move(gp.x + 100, gp.y + 80, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const grown = await rect();
+  ok(
+    Math.abs(grown.w - (before.w + 100)) <= 2 && Math.abs(grown.h - Math.max(before.h + 80, 240)) <= 2,
+    `抓手 +100/+80 改宽高（${before.w}×${before.h} → ${grown.w}×${grown.h}，高度撞 240 地板就停）`,
+  );
+  // 没拖过顶栏的窗仍然居中：宽了之后左边自己往左让出一半。
+  ok(
+    Math.abs(grown.x + grown.w / 2 - (before.x + before.w / 2)) <= 1,
+    `拉大小保持居中（中心 ${grown.x + grown.w / 2}，原 ${before.x + before.w / 2}）`,
+  );
+  gp = await gripPoint();
+  await page.mouse.move(gp.x, gp.y);
+  await page.mouse.down();
+  await page.mouse.move(gp.x + 4000, gp.y + 4000, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const capped = await rect();
+  ok(capped.w <= 1280 && capped.h <= 800, `抓手拉不出视口（${capped.w}×${capped.h}）`);
+  // 双击抓手 = 忘掉尺寸，回到样式表那套。
+  gp = await gripPoint();
+  await page.mouse.dblclick(gp.x, gp.y);
+  await page.waitForTimeout(40);
+  const reset = await rect();
+  ok(Math.abs(reset.w - before.w) <= 2, `双击抓手复原宽度（${reset.w}，原 ${before.w}）`);
+  // 最大化期间抓手收起（铺满的窗没有角可拉）。
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(60);
+  ok(await page.locator(gripSel).isHidden(), "最大化期间抓手收起来");
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(60);
+  ok(await page.locator(gripSel).isVisible(), "还原后抓手露回来");
 
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {

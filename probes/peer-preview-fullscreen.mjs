@@ -242,7 +242,7 @@ try {
   // ---- ②c 全屏里点 ✕ 关预览：退出全屏，不留一块黑屏
   await frame.locator('.modal.preview button[aria-label="最大化"]').click();
   await sleep(300);
-  await frame.locator('.modal.preview button[aria-label="关掉预览"]').click();
+  await frame.locator('.modal.preview button[aria-label="关掉"]').click();
   await sleep(500);
   const closed = await frame.locator("body").evaluate(() => ({
     fs: document.fullscreenElement,

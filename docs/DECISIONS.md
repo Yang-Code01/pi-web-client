@@ -11046,3 +11046,36 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - 交给评审不等于一定评得成：分支没有本地检出、仓库没这个 PR，都由右栏 / 桥照常报错。
 
 **验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。评审又补了两处：整段替换前先判链接文字（地址本身 / GitHub 页标题才换，`[fix the crash](url)` 这种自己的话留着），以及深链读写 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 的单测（键只写一处，漂了会红）—— 探针 40 条、单测 11 条。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。
+
+## D552 内网通所有弹层收进一个入口：拖动 / 最大化 / 右下角抓手都在 `peer/dialog-shell.ts`，谁也别再手拼 `.modal`（用户 2026-12-08）
+
+**问题**：用户原话「内网通里面发送的 pr 卡片的 dialog，不支持大小拖动，和整个 dialog 拖动。我之前展开改过这个问题。但是现在新开发的内容，又出现了这个问题」。照着验：`.modal.ghdetail`（#962 新加的 PR / issue 详情弹层）顶栏按下去不动、标题栏里没有最大化、右下角也没有抓手。
+
+**根因**：2026-12-06 给预览弹窗补「拖顶栏 + 最大化」时（D545 之前那次），那套接线是**写在 `preview-layer.ts` 里的壳**（`makeModalMovable`），没有成为「所有弹层都得走」的入口。之后谁新开一扇弹窗，谁就得自己再抄一遍；抄漏了不会有任何提示 —— `feat/peer-pr-card` 抄了遮罩 + 标题栏 + 正文，漏了接线。同类漏抄此前也发生过（`modalShell` 那一批从来没接过拖动）。**这不是又一次手误，是结构上没有收口。** 顺带发现：内网通这一页从来**没有**「拉大小」这件事（主界面每扇 `window` 有 `.win-grip`，peer 只有选文件浮层借了 `attachWindowGeom`）。
+
+**决定**
+
+1. **唯一入口 `web/src/peer/dialog-shell.ts`**：`openPeerDialog({ layer, close, title, cls, meta?, fullscreen?, resizable?, maximizable?, min?, onDispose? })` 一次建好遮罩 + 标题栏（最大化 / 关闭）+ 正文 + 底栏，`mount()` 挂上去时把拖动 / 最大化 / 抓手全接好。老调用点的 `modalShell()` 保留为**三行转调**（一堆宿主接口传的就是这个函数）。
+2. **开着的弹层登记在模块里的 `live`**，页面关层（换菜单、开看图器、开表格浮窗、点遮罩、Esc）都走 `closeLayer()` → `disposePeerDialogs()`，一次把 pointer 监听 / 全屏 / 抓手摘干净。以前只有预览那一扇有 `previewLayer.dispose()`，别的弹层关掉后监听还留在 `window` 上。
+3. **抓手复用主界面那只 `.win-grip`**（`wingrip.css`：18px 角、`nwse-resize`、聚焦描边、`body.win-resizing` 都是现成的），拖它改宽高、双击 / Enter 复原、方向键 ±16（Shift ±64）。地板 320×240（与 `dialoggeom.ts` 的 `FLOOR_*` 同义），天花板是视口两边各留 8px。最大化的铺满边距也从 10px 改成与拖动夹取同一个 `MARGIN`（8px）。
+4. **最大化 / 还原连宽高一起存还**：最大化前把 `left/top/width/height` 四个 inline 值都记下来、全摘掉交给 `.max`（铺满的 `width:auto` 得先没人 inline 盖着）；还原时铺回去。最大化期间抓手收起（铺满的窗没有角可拉）。
+5. **`.modal.max` 这条通用规则排在各个 `.modal.xxx` 自己的宽度 / `max-height` 之后**：特异性一样（都是两个类），靠顺序压过去；`.modal.preview.max` 多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。这条要写在样式表里，不能靠 JS 写 inline —— 全屏时 `.modal.preview.max:fullscreen { inset: 0 }` 才能盖住铺满。
+6. **几何不落盘**：主界面那套记忆在 `pi.dialogGeom`，而内网通这一页与主界面不同源（`peer` 走 7865 / 独立 iframe），存了读不回来。要记就另开一个键，别偷偷借主界面那条（记在代码注释里）。
+7. **守卫**：`web/tests/peer-dialog-unit.mjs`（挂在 `web` 的 typecheck 链上）扫 `web/src/peer/*.ts`，除 `dialog-shell.ts` 外不准再出现 `h("div", "modal…")`（字符串 / 模板串都抓）、除它与 `modal-move.ts` 外不准直接调 `makeModalMovable`；另外核对 `modalShell` 只是转调。判据自带正反自检。**判不了的**：有人用完全另一个类名（`peer-sheet`）拼外壳 —— 静态扫不出来。
+
+**代价 / 可改**
+
+- 弹层不再是「每扇自己挑样式」：外壳结构（`header > strong.nm + .modal-acts(最大化, ✕)`、`body`、`footer`）统一了，关闭按钮的 aria-label 从预览专用的「关掉预览」变成通用的「关掉」（`en.ts` / `ja.ts` 里那条键随之删掉）。
+- 小表单（改备注、添加联系人、群名）现在也有最大化和抓手：与主界面「每扇窗都能拉」一致，但拉大一个两行的表单确实没什么用。要收窄就给那几处传 `maximizable: false` / `resizable: false`，一处开关。
+- 抓手与顶栏拖动都**不记忆**：关掉再开会回到样式表的默认尺寸与居中。要记忆得先决定存哪儿（见决定 6）。
+- 拖动仍然只动位置、不跨屏幕夹取；拉大小把窗拉出右下时不会自动挪回来（与 `dialoggeom.ts` 一致：这是用户自己拉的）。
+
+**验证**
+
+- `web/tests/peer-gh-sheet-browser.mjs`（新增，13 条）：esbuild 打**真** `gh-sheet.ts`（GitHub 两个接口换成立死不回的桩）+ **真** `peer.css`，真鼠标拖顶栏 / 点最大化 / 拖抓手 / 点遮罩关。**先确认它是红的**：改动前跑同一份，4 条红（顶栏 Δ 0,0、没有 `.modal-acts`、没有 `.win-grip`、重开后仍拖不动）；改动后 13 条全绿。
+- `web/tests/modal-move-browser.mjs` 22 → 29 条（新增抓手 7 条：`resizable` 才挂抓手、+100/+80 改宽高且撞 240 地板就停、没拖过顶栏时保持居中、拉不出视口、双击复原、最大化期间收起 / 还原后露回）。
+- `probes/peer-github-cards.mjs` 41 → 48 条（新增 7 条，真构建 + 真桥）：顶栏拖动整扇窗、标题栏有最大化、最大化铺满视口、还原回原位、右下角有抓手、抓手拉大改宽高。
+- `probes/peer-preview-fullscreen.mjs` 14 条全过（预览改走统一入口之后，Fullscreen API 那条路没坏；探针里关闭按钮的选择器跟着改成 `aria-label="关掉"`）；`probes/peer-picker-preview.mjs` 43 条全绿。
+- `web/tests/peer-dialog-unit.mjs`：拿 `origin/main` 的 `gh-sheet.ts` 喂同一条正则，命中 `h("div", "modal ghdetail"` —— 守卫对这次的 bug 是红的。
+- `npm --prefix web run typecheck`、`npm run lint`、`format:check`、`size-budget` 通过（跑 `size-budget -- --tighten`，`web/src/peer/main.ts` 5695 → 5680）。
+- **没验的**：真机 `zoom` 大于 100% 时抓手把窗拖到右下的边缘手感（内网通这一页没有 `#app` 的 zoom，量到的就是写进去的，所以按 1 处理；主界面那套 `attachWindowGeom` 才需要除以倍率）。
