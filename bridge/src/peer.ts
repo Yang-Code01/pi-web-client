@@ -749,7 +749,7 @@ export class PeerHost {
    * 响应计时：几百 MB 的文件下到一半就被掐断，用户拿到截断的文件。头到了之后由调用方
    * 在浏览器断开时 abort。
    */
-  async fileStream(id: string, signal?: AbortSignal): Promise<Response> {
+  async fileStream(id: string, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<Response> {
     const ctrl = new AbortController();
     const abort = () => ctrl.abort();
     const timer = setTimeout(abort, 30_000);
@@ -758,6 +758,7 @@ export class PeerHost {
     try {
       return await fetch(`http://127.0.0.1:${this.opts.port}/files?id=${encodeURIComponent(id)}`, {
         signal: ctrl.signal,
+        headers,
       });
     } finally {
       clearTimeout(timer);

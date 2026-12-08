@@ -10931,3 +10931,27 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①IP 定到的是运营商出口，开了 VPN / 代理时可能偏到别的城市，且精度只有城市级；面板目前不标注「这是按 IP 猜的」，用户可能以为它是精确定位。②每开一次面板会多打一次桥（1 小时缓存，命中时不打上游）。③只对「我的位置」第一格生效；用户手动加的城市不受影响。④这台机器上 Chromium 定位仍然不可用，换网络后浏览器定位成功时会自动优先用它（IP 请求白打一次，可忽略）。
 
 **验证。** `bridge/tests/weather-unit.mjs` 第 9 段：不带 `latitude/longitude` 才是 IP 查询、1 小时缓存内只打一次上游、上游抛错 / 非法坐标 / `null` 或空串字段都回 `null`（`Number(null)` 是 0，不能变成「几内亚湾定位」）。`probes/weather.mjs` 第 7 段（真 Chromium + 丢弃式 bridge，定位脚本钉死为失败）：先给一个「有坐标没城市名」的兜底 —— 仍显示「无法定位」且不改我的位置（名字与数据不错配）；再给南京市 —— 不再出现提示、我的位置换成南京市 / 江苏省、不抢搜索框焦点。79/79 通过。真网再调一次 `handleWeather`（默认 fetch）：`200 {"lat":31.94,"lon":118.68,"city":"南京市","region":"江苏省"}`，1.8 秒（含一次 307 到 `api-bdc.io`）。
+
+## D547 内网通三处「用过就硌人」的毛病：视频不能快进 / 重开丢会话 / 列表弹回顶部（用户 2026-12-09）
+
+**问题。** 用户一口气报了三件：①内网通里播放视频无法快进；②刚和 A 聊完关掉弹层，再打开没有回到和 A 的对话；③会话列表拉到最下面，过一会滚动条自己跳回顶部。
+
+**查到的机制**（三件都先在探针里复现成红的，再改）：
+
+1. **视频**：`<video>` 拖进度条要跳到还没缓冲的地方时，浏览器会带 `Range: bytes=…` 重新取那一段。内网通这条路有两跳，两跳都不会分段：`peer/src/http.ts` 的 `/files` 一律 `writeHead(200)` + 整份 `createReadStream`，连 `accept-ranges` 都不声明；`bridge/src/index.ts` 的 `/api/peer/file` 代理把上游头白名单抄了一遍、判定也是 `upstream.ok`，回的永远是 200。实测（`probes/peer-video-seek.mjs` 修前）：Chrome 确实带了 `Range: bytes=0-`，拿回 200、`video.seekable.length === 0`、`currentTime = 0.6` 之后停在 0 —— 这就是「进度条一松手弹回原处」。
+2. **会话记忆**：弹层里的内网通是一扇 iframe（`app.ts` 的 `openPeerSheet`），关掉时 `frame` 整个被摘掉，下次打开是全新的一份页面；而「正在跟谁聊」只活在 `S.thread` 里，`boot()` 又固定挑 `S.threads[0]`。于是永远回到列表第一条，跟刚才聊的是谁无关。
+3. **列表弹回顶部**：`paintList()` 每次都 `listEl.replaceChildren()`；`renderList()` 被 4 秒一轮的 `/threads` 轮询调用。`.listbox` 这个滚动容器每次都是**新节点**，新节点的 `scrollTop` 是 0 —— 拉到底之后最多 4 秒就跳回顶部。
+
+**决定。**
+
+- **字节出口统一走 `peer/src/file-response.ts`**：`parseRange()` 认单段 `bytes=a-b` / `bytes=a-` / `bytes=-n`，越界回 416 + `content-range: bytes */size`，认不出来（多段、别的单位、倒着写）就当没这回事回整份（RFC 9110 允许）；`sendFile()` 负责 `206/200` + `accept-ranges` + `content-range` + `content-length`，客户端断了就把读流 `destroy()`（拖进度条会一口气取消好几个区间请求）。`/files`（聊天附件）与 `/fs/raw`（发送前预览）都用它。
+- **代理原样透传区间**：新增 `bridge/src/peer-file-proxy.ts`，`rangeHeaders()` 把 `Range` 递上去，`streamPeerFile()` 照上游状态码回（`206` / `416` 都**不**改写成 200 或 JSON），白名单里补上 `accept-ranges` / `content-range`。`/api/peer/file` 与 `/api/peer/fs/raw` 共用这一套 —— 原来那两段几乎一样的抄头循环也就合并掉了（`bridge/src/index.ts` 反而小了 31 行）。
+- **两处「小家子状态」落 localStorage**（`web/src/peer/ui-memory.ts`）：`peer.lastThread` 在 `openThread()` / `openPicker()` 里顺手写（`S.thread = useThread(id)`，一行既开又记），`boot()` 用 `bootThread(ids)` 决定回到谁 —— 记住的那个**还在列表里**才用，不在（被删好友、退群、换机器）就退回第一条，不搞空白页。
+- **列表重画保住滚动位置**：`renderList()` 外面套一层 `keepListScroll(listEl, key, paint)`，`key = 页 + 搜索词`；换页 / 改搜索词算另一个列表、从顶部开始，其余情况重画前后把 `.listbox.scrollTop` 放回去。
+- **顺带修了 `probes/peer-file-preview.mjs` 的两处陈旧假设**（它不是这次改坏的，但已经红着）：点会话行改成按 `data-id` 找（D540 之后列表第一行永远是「自己」），关预览改成点标题栏最后一颗按钮（第一颗现在是「最大化」）。它是这次代理改动的回归网，得让它真的跑得绿。
+
+**为什么。** ①区间请求必须端到端通，任何一跳丢掉 `Range` 或把 206 写成 200，浏览器都会把整条流判成「不能定位」；只修一半等于没修，所以探针同时断言 HTTP 层与 `<video>` 行为。②会话记忆放在页面自己身上（localStorage）而不是桥的 state：它是**这个浏览器上次看到哪儿**，换台机器不该带过去，也不该占 peer 的历史文件。③滚动位置按像素记、按「哪个列表」分开记，是这三处里改动面最小的做法：不动 `paintList` 的结构，也不去给每一行做 anchor。
+
+**代价 / 可改。** ①`parseRange` 在 `peer` 与 `bridge/src/preview.ts` 各一份（`bridge` 与 `peer` 互不 import），改一处要记得两处；②像素级恢复在「恰好有新消息把别的会话顶上来」时会看到列表内容整体挪一点（位置是保住的，不再是跳回顶部）；③`peer.lastThread` 只记 nodeId，群解散 / 好友删除后靠 `bootThread` 的「还在不在列表里」兜底；④弹层重开永远落在「消息」页 + 那个会话，不恢复你当时停在「联系人」页的分区。
+
+**验证。** `node probes/peer-video-seek.mjs <bridge 端口>` 18 条：整份 200 + `accept-ranges`、`Range: bytes=0-99` → 206 + 100 字节 + `content-range` + 字节与整份前缀一致、`bytes=<尾>-` → 206 剩余段、越界 → 416 + `bytes */size`、浏览器媒体请求确实是 206、`video.seekable` 为 1、`currentTime = 0.6` 后停在 0.6。`node probes/peer-restore-state.mjs <bridge 端口>` 12 条（`page.route` 注入 40 条假会话）：点第 10 条 → reload 后选中的仍是第 10 条、主区标题对得上、记住的 id 不在列表里时退回第一条、列表拉到底后等过一轮 4 秒轮询 `scrollTop` 不动且最后一行仍在视口。修前这两份分别红 10 / 4 条。`probes/peer-file-preview.mjs` 全过；`bridge/tests/peer-ui.mjs` 全过；`npm --prefix peer test` 81 条（新增 `peer/test/file-range.test.ts` 5 条钉住区间语义）；`npm run typecheck` / `lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 里 `no-unnecessary-type-assertion` 顺 `lint:prune` 从 17 收到 14）。**没验的**：真机上的大视频（几百 MB、真拖动）—— 探针用的是 2 KB 的 1 秒 mp4，`seekable` 与 `seeked` 的判定已经能区分「认不认区间」，但吞吐与取消时机没压过。

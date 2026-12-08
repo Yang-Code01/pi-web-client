@@ -34,6 +34,7 @@ import { renderContactDetail as contactDetailView, type ContactDetailHost } from
 import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mention-picker.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
+import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";
 import { composeHint } from "./compose-hint.ts";
@@ -1092,7 +1093,7 @@ function go(page: Page): void {
 
 function openThread(id: string): void {
   if (S.thread !== id) S.topic = null;
-  S.thread = id;
+  S.thread = useThread(id);
   S.page = "msg";
   S.mview = "chat";
   S.msgs = [];
@@ -1338,8 +1339,7 @@ function rerender(rebuild: () => void): void {
 }
 
 function renderList(): void {
-  if (searchComposing) return;
-  rerender(paintList);
+  if (!searchComposing) keepListScroll(listEl, `${S.page}|${S.query}`, () => rerender(paintList));
 }
 
 function paintList(): void {
@@ -3194,7 +3194,7 @@ const peopleOf = (t: Thread): MentionUser[] =>
 async function markUnread(t: Thread): Promise<void> {
   try {
     if (S.thread === t.nodeId) {
-      S.thread = null;
+      S.thread = forgetThread();
       S.mview = "list";
       app.dataset.mview = "list";
     }
@@ -5392,7 +5392,7 @@ function inputEl(placeholder: string): HTMLInputElement {
 async function openPicker(peer: string, direct = false): Promise<void> {
   // 「传文件」从联系人页直接进来时，先把会话切过去：发完就在聊天里能看到。
   if (!S.thread || S.thread !== peer) {
-    S.thread = peer;
+    S.thread = useThread(peer);
     await loadMessages();
   }
   if (direct) {
@@ -5587,7 +5587,7 @@ async function boot(): Promise<void> {
   await loadStatus();
   await loadUpdates();
   await Promise.all([loadThreads(), loadContacts(), loadTransfers()]);
-  if (S.threads.length && !S.thread) S.thread = S.threads[0].nodeId;
+  S.thread ??= bootThread(S.threads.map((t) => t.nodeId));
   app.dataset.page = S.page;
   app.dataset.mview = S.mview;
   renderAll();
