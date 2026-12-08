@@ -211,6 +211,31 @@ try {
     bar.visible && bar.count.includes("2") && !bar.preview,
     JSON.stringify(bar),
   );
+  // 行内第一颗按钮的文案跟着勾选集走（不能建行时定死：勾选不重画行）。
+  const quoteLabels = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".fc-pane tbody tr.file-row")]
+        .map((tr) => ({
+          name: tr.querySelector(".fc-name .nm")?.textContent?.trim() ?? "",
+          label: tr.querySelector(".fc-act.quote")?.textContent?.trim() ?? "",
+        }))
+        .filter((x) => x.label),
+    );
+  const pickedLabels = await quoteLabels();
+  check(
+    "勾选中的行按钮变「取消勾选」",
+    pickedLabels.length === 2 && pickedLabels.every((x) => x.label === "取消勾选"),
+    JSON.stringify(pickedLabels),
+  );
+  await page.locator(".fc-pane tbody tr.file-row", { hasText: "plain.txt" }).locator(".fc-cb").uncheck();
+  const mixedLabels = await quoteLabels();
+  check(
+    "取消一行后它自己变回「勾选」、另一行仍「取消勾选」",
+    mixedLabels.filter((x) => x.label === "勾选").length === 1 &&
+      mixedLabels.filter((x) => x.label === "取消勾选").length === 1,
+    JSON.stringify(mixedLabels),
+  );
+  await page.locator(".fc-pane tbody tr.file-row", { hasText: "plain.txt" }).locator(".fc-cb").check();
   await page.locator(".fc-pane .sel-bar__go").click();
   const multi = await page.locator(".composer textarea").first().inputValue();
   check("确认条把两条路径一起插进输入框", multi.includes("plain.txt") && multi.includes("笔记.md"), multi.trim());

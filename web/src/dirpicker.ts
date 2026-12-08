@@ -26,7 +26,6 @@ import {
   selCell,
   selItem,
   syncSelRows as syncRows,
-  wireSelectRow,
   toggleSelIn,
   type FileSelection,
   type SelItem,
@@ -348,7 +347,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   let stats = new Map<string, FileStat>();
   let statToken = 0;
   const fileRows = new Map<string, { size: HTMLElement; time: HTMLElement }>();
-  const selRows = new Map<string, { row: HTMLElement; cb: HTMLInputElement }>();
+  const selRows = new Map<string, { row: HTMLElement; cb: HTMLInputElement; actions: HTMLElement[] }>();
   /** Shift+点从哪一个勾选行开始算（-1 = 还没点过）；换目录就断掉这段锚。 */
   const selAnchor = { i: -1 };
   /** Drive letters have no drive to letter, so join with the separator the path already uses. */
@@ -594,19 +593,14 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       wrap.append(fileIc, pick);
       if (entry.rel) wrap.append(el("span", "rel", entry.rel));
       nameCell.append(wrap);
-      const cb = selectable && selection ? selCell(selection, item) : null;
+      const cb = selectable && selection ? selCell(selection, item, () => toggleSel(name, false)) : null;
       row.append(...(cb ? [cb.td] : []), nameCell, size, time, el("td", "fc-ops"));
       if (cb && selection) {
-        selRows.set(abs, { row, cb: cb.cb });
+        selRows.set(abs, { row, cb: cb.cb, actions });
         if (selection.has(abs)) {
           cb.cb.checked = true;
           row.classList.add("on");
         }
-        wireSelectRow(
-          row,
-          (ev) => toggleSel(name, ev.shiftKey),
-          (ev) => rowAction(ev, name, row),
-        );
       }
     } else {
       const fileIc = el("span", "ico");
@@ -687,6 +681,8 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   /** 追加下一页：只画新增的那几条（整块重画会把滚动位置弹回顶部）。 */
   const appendRange = (from: number): void => {
     for (let i = from; i < entries.length; i++) renderEntry(entries[i]);
+    // 表头三态跟着新加载的行走：全选算的是「已加载」，不是第一屏。
+    syncSelRows();
   };
 
   const showJump = (text: string): void => {

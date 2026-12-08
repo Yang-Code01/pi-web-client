@@ -3729,7 +3729,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 4
     },
     "max-lines-per-function": {
       "count": 1
