@@ -10978,3 +10978,18 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
 
+## D549 自动评审的接管拦截按「会话自己那一格」判，不按面板现在看着哪一份（用户 2026-12-09「我在一个会话发送信息，但是弹出了另外一个会话的自动评审的提示」）
+
+**问题。** 在会话甲里发消息，弹出来的是会话乙的「自动评审正在跑 / 接管并发送」，而甲根本没有自动评审。
+
+**查到的机制。** `App.sendPrompt()` 那道闸（D462 第 14 条）读的是 `ReviewPanel.reviewAuto`——「评审面板现在看着哪一份」。这一份只在 `renderReviewPanel()`（右栏画到代码评审页签）里由 `syncReviewSession()` 跟着 `currentId` 换。于是「在乙里开着自动评审 → 右栏切到别的页签 → 切到甲 → 在甲里发消息」这一路上，甲手里仍然是乙的 `running`（`review.auto` 帧本身按 sessionId 过滤，没有串；串的是面板这份缓存）。点「接管并发送」还会给甲补发一条 `review.auto.handover`，桥回「这个会话没有自动评审」——乙那条没受影响，人却以为接管过了。
+
+**决定。** 闸的判据改成按会话 id 查 `reviewAutoStates`（桥发过来的、按会话分开的那一格），不再读面板那份。`reviewAuto` 继续留给面板画卡片，它该由 `syncReviewSession()` 负责，但闸不再依赖它。
+
+**代价 / 可改。**
+
+- **已知盲区（改之前就有，这次没有扩大）**：这张页面从没听说过某个会话的自动评审时（切过去没打开过评审页签，或者页面刚刷新），它不知道那条在跑，就不拦 —— 消息会插进正在跑的一轮里。要补上得让桥在订阅会话时顺手推一份状态（`case "subscribe"` 里已经在推 session / stats / copilot），或者页面换会话时问一次 `review.auto.get`；这次没做，只收「错拦」这一件事。
+- 桥端 `review.auto` 帧的语义不变（整份广播、按会话各一格），改的只是页面读哪一格。
+- 面板那份缓存仍然可能比 `currentId` 晚一拍（右栏没画评审时它不换）——它只影响卡片与「能不能编辑后续轮次」，不会再把别人的状态拿来拦发送。
+
+**验证。** `probes/auto-takeover-scope.mjs`（`npm run probe:auto-takeover`，假 WS 开两枚会话 + 播「乙在跑」那一帧）：乙打开评审页签拿到 running → 右栏切到「需要你」→ 切到甲 → 在甲里发送 → 不弹框、`prompt` 落在甲的号上、没有 `review.auto.handover`；对照组切回乙再发送照样拦一次。**修前红 2 条**（弹了框 / 消息没发出去），修后 7 条全过；另两次对照（右栏停在评审页签、从没打开过评审页签）修前就是绿的 —— 说明这条路的两个前提都是必要的，不是探针自己凑出来的。`npm run typecheck`（含 i18n-check）/ `lint` / `format:check` / `size-budget` 通过：`app.ts` 与 `review-panel.ts` 都贴着预算线，这次净增 0 行；`eslint-suppressions.json` 里 `prefer-optional-chain` 顺 `lint:prune` 从 22 收到 21。

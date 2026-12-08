@@ -3153,7 +3153,7 @@
       "count": 23
     },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 22
+      "count": 21
     },
     "@typescript-eslint/require-await": {
       "count": 2
