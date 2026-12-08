@@ -233,16 +233,18 @@
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: var(--r-8, 8px);
+  border-radius: 8px;
   background: color-mix(in srgb, var(--mac-glass) 60%, transparent);
+  backdrop-filter: var(--mac-blur);
+  -webkit-backdrop-filter: var(--mac-blur);
   border: 1px solid var(--mac-glass-line);
   font-size: 12px;
-  color: var(--ink-2);
+  color: var(--dim);
 }
 
 .pool-player.on {
   border-color: var(--accent);
-  color: var(--ink);
+  color: var(--text);
 }
 
 .pool-player.away {
@@ -259,43 +261,43 @@
 }
 
 .pool-player.me .pool-player-name::after {
-  content: "（我）";
+  content: attr(data-me);
   font-weight: 400;
-  color: var(--ink-3);
+  color: var(--faint);
 }
 
 .pool-player-group {
   flex: 0 0 auto;
   padding: 1px 6px;
-  border-radius: var(--r-6, 6px);
+  border-radius: 6px;
   font-size: 11px;
 }
 
 .pool-player-group.solid {
-  background: color-mix(in srgb, var(--ink) 14%, transparent);
-  color: var(--ink);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text);
 }
 
 .pool-player-group.stripe {
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-  color: var(--ink-2);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--dim);
   border: 1px dashed var(--mac-glass-line);
 }
 
 .pool-player-group.none {
-  color: var(--ink-3);
+  color: var(--faint);
 }
 
 .pool-player-left {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
+  color: var(--faint);
 }
 
 .pool-score {
   font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: var(--ink-2);
+  color: var(--dim);
 }
 
 .pool-potted {
@@ -318,21 +320,23 @@
 
 .pool-notice {
   padding: 4px 8px;
-  border-radius: var(--r-6, 6px);
+  border-radius: 6px;
   font-size: 12px;
   background: color-mix(in srgb, var(--mac-glass) 60%, transparent);
-  color: var(--ink-2);
+  backdrop-filter: var(--mac-blur);
+  -webkit-backdrop-filter: var(--mac-blur);
+  color: var(--dim);
   border-left: 2px solid var(--mac-glass-line);
 }
 
 .pool-notice.good {
   border-left-color: var(--accent);
-  color: var(--ink);
+  color: var(--text);
 }
 
 .pool-notice.bad {
-  border-left-color: var(--mac-danger, #d6453d);
-  color: var(--ink);
+  border-left-color: var(--danger);
+  color: var(--text);
 }
 
 .pool-result {
@@ -346,7 +350,7 @@
   background: color-mix(in srgb, var(--mac-glass-strong) 78%, transparent);
   backdrop-filter: var(--mac-blur);
   -webkit-backdrop-filter: var(--mac-blur);
-  border-radius: var(--r-10, 10px);
+  border-radius: 10px;
   text-align: center;
 }
 
@@ -357,7 +361,7 @@
 .pool-result-text {
   font-size: 15px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--text);
 }
 
 .pool-result.won .pool-result-text {
@@ -367,7 +371,7 @@
 .pool-result-score {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-2);
+  color: var(--dim);
 }
 
 .pool-sfx {
@@ -383,7 +387,7 @@
 }
 
 .pool-sfx.off {
-  color: var(--ink-3);
+  color: var(--faint);
 }
 
 @container (max-width: 420px) {
@@ -421,13 +425,13 @@
 
 .pool-invite-t {
   font-size: 13px;
-  color: var(--ink-2);
+  color: var(--dim);
 }
 
 .pool-invite-m {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
+  color: var(--faint);
 }
 
 .pool-invite-box {
@@ -458,12 +462,12 @@
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: var(--ink-2);
+  color: var(--dim);
 }
 
 .pool-invite-empty {
   font-size: 12px;
-  color: var(--ink-3);
+  color: var(--faint);
 }
 
 /* ---- #952：快捷短语、认输、再战、战绩一行 ---- */

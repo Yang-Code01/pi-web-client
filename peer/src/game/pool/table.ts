@@ -510,8 +510,12 @@ export class PoolTable {
 
     // 跳出台面的目标球放回置球点；母球落袋 / 出台则摆回台面等对手摆自由球。
     this.balls = respotBalls(after, verdict.off);
+    // 母球落袋 / 出台：摆回开球点附近。那里若被球占着要挪开，否则两颗球重叠，下一杆物理会炸。
     const cue = this.balls.find((b) => b.id === CUE_ID);
-    if (cue?.pocketed) this.setCue(cue, HEAD_SPOT.x, HEAD_SPOT.y);
+    if (cue?.pocketed) {
+      const spot = spotNear(this.balls, HEAD_SPOT);
+      this.setCue(cue, spot.x, spot.y);
+    }
 
     if (verdict.group !== null && this.groups[seat] === null) {
       this.groups[seat] = verdict.group;

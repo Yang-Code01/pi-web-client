@@ -35,7 +35,11 @@ export function paintPlayers(nodes: HudNodes, snap: PoolSnapshot, mySeat: PoolSe
   const rows = snap.seats.map((s) => {
     const row = h("div", "pool-player");
     if (s.seat === snap.turn && snap.phase === "aiming") row.classList.add("on");
-    if (s.seat === mySeat) row.classList.add("me");
+    if (s.seat === mySeat) {
+      row.classList.add("me");
+      // 「（我）」这个后缀不能写在 CSS 的 content 里（那是永不变英文的中文，docs/I18N.md）。
+      row.dataset.me = tr("（我）");
+    }
     if (!s.online) row.classList.add("away");
     const group: PoolGroup | null = s.group;
     row.append(

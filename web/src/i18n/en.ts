@@ -6134,6 +6134,7 @@ export const en: Dict = {
   对手掉线超时: "opponent timed out",
   对手认输: "opponent forfeited",
   "座位 {p1}": "Seat {p1}",
+  "（我）": "(me)",
   未定: "undecided",
   "比分 {p1} : {p2}": "Score {p1} : {p2}",
   清完自己的球后打进黑八: "potted the 8 after clearing the group",

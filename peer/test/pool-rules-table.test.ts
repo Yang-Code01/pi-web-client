@@ -238,6 +238,26 @@ test("白球落袋 → 犯规，对手得自由球；母球回到台面", () => 
   assert.equal(cue.pocketed, false, "母球要摆回台面才能让对手摆");
 });
 
+test("白球落袋 + 开球点被占 → 母球挪到最近的合法点，不与别的球重叠", () => {
+  // 开球点正上方站一颗球（1 号）。母球落袋后按规则回到开球点，那儿被占着。
+  const { table, keys, shoot } = setup(
+    {
+      balls: [at(CUE_ID, 160, 160), at(1, PHYS.HEAD_X / 2, PHYS.TABLE_H / 2), at(2, 2000, 635)],
+      groups: ["solid", "stripe"],
+    },
+    { dirX: -1, dirY: -1, power: 40 },
+  );
+
+  const snap = shootAs0(table, keys[0], shoot);
+
+  const cue = snap.balls.find((b) => b.id === CUE_ID)!;
+  const one = snap.balls.find((b) => b.id === 1)!;
+  assert.equal(cue.pocketed, false);
+  assert.equal(one.pocketed, false, "1 号球不该被母球撞走 —— 母球压根没碰到它");
+  const gap = Math.sqrt((cue.x - one.x) ** 2 + (cue.y - one.y) ** 2);
+  assert.ok(gap >= 2 * R, `两颗球不能重叠（实测球心距 ${gap}，直径 ${2 * R}）`);
+});
+
 test("空杆 → 犯规，对手得自由球", () => {
   const { table, keys, shoot } = setup(
     { balls: [at(CUE_ID, 600, 635), at(1, 2000, 635)], groups: ["solid", "stripe"] },
