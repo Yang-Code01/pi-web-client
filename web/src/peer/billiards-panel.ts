@@ -1,15 +1,17 @@
 import { tr } from "../i18n/index.ts";
 import { billiardsCueSpotAllowed } from "../../../peer/src/game/billiards/table.ts";
 import { BilliardsCanvas, type BilliardsView } from "./billiards-canvas.ts";
+import { buildBilliardsInviteCard } from "./billiards-invite-card.ts";
 import { BilliardsLive } from "./billiards-live.ts";
-import type {
-  BilliardsAim,
-  BilliardsBlock,
-  BilliardsEndReason,
-  BilliardsFoul,
-  BilliardsGroup,
-  BilliardsSnapshot,
-  BilliardsState,
+import {
+  BILLIARDS_AI_SEAT,
+  type BilliardsAim,
+  type BilliardsBlock,
+  type BilliardsEndReason,
+  type BilliardsFoul,
+  type BilliardsGroup,
+  type BilliardsSnapshot,
+  type BilliardsState,
 } from "./billiards-types.ts";
 import type { GameInvite } from "./game-panel.ts";
 
@@ -60,6 +62,7 @@ function stateOf(data: unknown): BilliardsState | null {
   }
   if (typeof state.turn !== "number") state.turn = state.seat;
   if (state.result === undefined) state.result = null;
+  if (typeof state.ai !== "boolean") state.ai = false;
   return state;
 }
 
@@ -133,6 +136,7 @@ export class BilliardsPanel {
   private readonly resetBtn = h("button", "btn", tr("重摆"));
   private readonly leaveBtn = h("button", "btn", tr("离开球桌"));
   private readonly openBtn = h("button", "btn pri", tr("开一张桌"));
+  private readonly aiBtn = h("button", "btn", tr("和电脑打一局"));
   private readonly elevation = h("input", "bl-range");
   private owner: BilliardsPanelHost;
   private state: BilliardsState | null = null;
@@ -181,9 +185,12 @@ export class BilliardsPanel {
     const title = h("div", "bl-hall-title", tr("中八"));
     const text = h("p", "bl-hall-text", tr("开一张桌，把邀请发给朋友；两个人各打一杆。"));
     const practice = h("p", "bl-hall-text", tr("开一张本机练习桌，两个座位轮流打，够抢 2 局。"));
+    const ai = h("p", "bl-hall-text", tr("人机练习桌：你打甲座，电脑打乙座，不联网。"));
     this.openBtn.type = "button";
     this.openBtn.addEventListener("click", () => void this.open());
-    this.hall.append(title, text, practice, this.openBtn);
+    this.aiBtn.type = "button";
+    this.aiBtn.addEventListener("click", () => void this.open(true));
+    this.hall.append(title, text, practice, ai, this.openBtn, this.aiBtn);
   }
 
   private buildBoard(): void {
@@ -265,14 +272,16 @@ export class BilliardsPanel {
     this.canvas.setView(this.view);
   }
 
-  private async open(): Promise<void> {
+  private async open(ai = false): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     this.openBtn.disabled = true;
+    this.aiBtn.disabled = true;
     this.openBtn.textContent = tr("开台中…");
-    const reply = await this.api("POST", "/open");
+    const reply = await this.api("POST", "/open", ai ? { ai: true } : undefined);
     this.busy = false;
     this.openBtn.disabled = false;
+    this.aiBtn.disabled = false;
     this.openBtn.textContent = tr("开一张桌");
     const state = stateOf(reply.data);
     if (reply.status === 200 && state) {
@@ -484,21 +493,9 @@ export class BilliardsPanel {
     this.owner.toast(errorOf(reply.data) ?? tr("这张桌进不去"));
   }
 
-  /** 聊天流里的中八邀请卡：旧版客户端看到的仍是同一条 text。 */
+  /** 聊天流里的中八邀请卡：卡片本身在 `billiards-invite-card.ts`，这里只接上「加入球桌」。 */
   inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
-    const card = h("div", "ddz-invite");
-    const head = h("div", "ddz-invite-h");
-    head.append(h("span", "ddz-invite-ico", "🎱"), h("strong", "", tr("中八邀请")));
-    card.append(head);
-    card.append(
-      h("div", "ddz-invite-t", mine ? tr("你邀请大家来打中八") : tr("{p1} 邀请你来打中八", { p1: fromName })),
-    );
-    card.append(h("div", "ddz-invite-m", tr("桌号 {p1}", { p1: invite.tableId })));
-    const join = h("button", "btn pri", tr("加入球桌"));
-    join.type = "button";
-    join.addEventListener("click", () => void this.join(invite));
-    card.append(join);
-    return card;
+    return buildBilliardsInviteCard(invite, fromName, mine, () => void this.join(invite));
   }
 
   /**
@@ -627,27 +624,27 @@ export class BilliardsPanel {
       p2: snap.rack,
       p3: snap.shot,
     });
-    this.renderSeats(snap);
+    this.renderSeats(state, snap);
     this.renderOnline(state);
     this.resultEl.textContent = this.resultText(state, snap);
-    this.inviteBtn.hidden = state.role !== "host" || Boolean(state.result);
+    this.inviteBtn.hidden = state.ai || state.role !== "host" || Boolean(state.result);
     this.resetBtn.hidden = state.role !== "host";
     this.nextBtn.hidden = state.role !== "host";
     this.elevation.value = String(this.aim.elevation);
     this.canvas.setSnapshot(snap, snap.phase === "aim" && this.myTurn() ? this.aim : null);
     this.canvas.setCallable(snap.phase === "aim" && Boolean(snap.seats[snap.turn]?.onEight), snap.calledPocket);
-    this.renderOverlay(snap);
+    this.renderOverlay(state, snap);
     this.paintClock();
     this.scheduleResize();
   }
 
-  private renderSeats(snap: BilliardsSnapshot): void {
+  private renderSeats(state: BilliardsState, snap: BilliardsSnapshot): void {
     for (const seat of SEATS) {
       const chip = this.seatEls[seat];
       if (!chip) continue;
       const view = snap.seats[seat];
       chip.replaceChildren(
-        h("span", "bl-seat-name", seatName(seat)),
+        h("span", "bl-seat-name", state.ai && seat === BILLIARDS_AI_SEAT ? tr("电脑") : seatName(seat)),
         h("span", "bl-seat-group", view.onEight ? tr("8 号") : groupName(view.group)),
         h("span", "bl-seat-left", view.group ? tr("剩 {p1}", { p1: view.remaining }) : tr("未定组")),
         h("span", "bl-seat-score", String(view.score)),
@@ -692,27 +689,40 @@ export class BilliardsPanel {
       return tr("{p1} 赢了这一局（对手离开）", { p1: winner });
     }
     if (snap.phase === "over") return "";
-    if (snap.blocked === "place-cue") return tr("犯规了：把白球摆到台面上再打");
-    if (snap.blocked === "call-pocket") return tr("8 号要先指袋：点一个袋口再打");
     if (snap.phase === "rolling") return tr("球还在滚…");
+    // 人机桌上轮到电脑：摆球 / 指袋都由它自己做，别叫人去点（页面在它出手前只报这一句）。
+    const aiTurn = state.ai && state.seats.length > 1 && state.turn !== state.seat;
+    const hint = aiTurn ? null : this.hintText(snap);
+    if (hint) return hint;
     const shot = this.shotText(snap);
     // 练习桌只有自己：只报这一杆打了什么。
     if (state.seats.length < 2) return shot || tr("瞄准后按住台面往后拖，松手出杆");
-    const turn =
-      state.turn === state.seat
-        ? tr("该你出杆：瞄准后按住台面往后拖，松手出杆")
-        : tr("等 {p1} 出杆", {
-            p1: state.seats.find((seat) => seat.seat === state.turn)?.nickname ?? seatName(state.turn),
-          });
+    const turn = this.turnText(state, aiTurn);
     return shot ? `${shot} · ${turn}` : turn;
   }
 
-  private renderOverlay(snap: BilliardsSnapshot): void {
+  private hintText(snap: BilliardsSnapshot): string | null {
+    if (snap.blocked === "place-cue") return tr("犯规了：把白球摆到台面上再打");
+    if (snap.blocked === "call-pocket") return tr("8 号要先指袋：点一个袋口再打");
+    return null;
+  }
+
+  private turnText(state: BilliardsState, aiTurn: boolean): string {
+    if (aiTurn) return tr("电脑在想这一杆…");
+    if (state.turn === state.seat) return tr("该你出杆：瞄准后按住台面往后拖，松手出杆");
+    return tr("等 {p1} 出杆", {
+      p1: state.seats.find((seat) => seat.seat === state.turn)?.nickname ?? seatName(state.turn),
+    });
+  }
+
+  private renderOverlay(state: BilliardsState, snap: BilliardsSnapshot): void {
     const winner = snap.phase === "over" ? snap.winner : null;
     this.overlay.hidden = winner === null;
     if (winner === null) return;
     this.overTitle.textContent = snap.matchOver ? tr("整场结束") : tr("本局结束");
-    this.overWinner.textContent = tr("{p1} 胜", { p1: seatName(winner) });
+    this.overWinner.textContent = tr("{p1} 胜", {
+      p1: state.ai && winner === BILLIARDS_AI_SEAT ? tr("电脑") : seatName(winner),
+    });
     this.overWhy.textContent = snap.reason ? REASON_TEXT[snap.reason]() : "";
     this.overScore.textContent = tr("比分 {p1} : {p2} · 第 {p3} 局", {
       p1: snap.seats[0].score,

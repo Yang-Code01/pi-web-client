@@ -65,7 +65,8 @@ export class BilliardsService {
     this.guest = this.loadGuest();
   }
 
-  open(): BilliardsState {
+  /** 开一张桌：`ai: true` 开人机练习桌（1 号座是电脑，不邀请、不联网）。 */
+  open(opts: { ai?: boolean } = {}): BilliardsState {
     if (this.match) return this.match.viewFor(this.deps.nodeId);
     if (this.guest) throw new BilliardsError("你正坐在别人的桌上，先离开那张", 409);
     const tableId = String(randomInt(1000, 10000));
@@ -76,6 +77,7 @@ export class BilliardsService {
       host: this.deps.nodeId,
       hostName: this.deps.nickname(),
       now: this.now(),
+      ai: opts.ai === true,
     });
     this.closed = null;
     this.hostFrames = new BilliardsFrames(this.match, { now: () => this.now(), hz: this.deps.frameHz });
@@ -87,6 +89,7 @@ export class BilliardsService {
   invite(targets: string[]): { ok: true; sent: number; failed: string[] } {
     const match = this.match;
     if (!match) throw new BilliardsError("先开一张桌再邀请", 409);
+    if (match.ai) throw new BilliardsError("人机练习桌不用邀请", 409);
     const messages = this.deps.messages;
     if (!messages) throw new BilliardsError("这台机器还没有消息通道", 503);
     const nickname = this.deps.nickname();

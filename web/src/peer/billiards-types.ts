@@ -19,6 +19,9 @@ export interface BilliardsBallView {
 export type BilliardsGroup = "solid" | "stripe";
 export type BilliardsSeat = 0 | 1;
 
+/** 人机桌的电脑固定坐 1 号座（与 peer 侧 `BILLIARDS_AI_SEAT` 一致）。 */
+export const BILLIARDS_AI_SEAT = 1;
+
 export type BilliardsFoul =
   | "cue-potted"
   | "cue-off-table"
@@ -117,4 +120,6 @@ export interface BilliardsState {
   turn: number;
   /** 整场的结局；还没分出来时是 null。 */
   result: BilliardsMatchResult | null;
+  /** 人机练习桌：1 号座是电脑，不邀请、也拉不进人。 */
+  ai: boolean;
 }

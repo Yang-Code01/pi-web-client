@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { AI_THINK_MS, playBilliardsAiTurn } from "./ai.ts";
 import { BilliardsTable, type BilliardsSnapshot } from "./table.ts";
 import {
   BilliardsError,
@@ -23,19 +24,27 @@ interface Seat extends BilliardsSeatView {
 }
 
 const newKey = (): string => randomBytes(8).toString("hex");
+/** 人机桌上电脑那一座的 nodeId：不是真的客户端，任何入口都不认它。 */
+export const BILLIARDS_AI_NODE = "ai";
+export const BILLIARDS_AI_SEAT = 1;
 
 export class BilliardsMatch {
   readonly tableId: string;
   readonly token: string;
+  /** 人机练习桌：1 号座由 `ai.ts` 接管，人类只坐 0 号。 */
+  readonly ai: boolean;
   private readonly table = new BilliardsTable();
   private readonly seats: Seat[] = [];
   private result: BilliardsMatchResult | null = null;
   /** 上一帧物理时间：`tick` 按两次查询之间的差推进（球的状态不落盘、也不靠定时器）。 */
   private lastAt: number;
+  /** 电脑「想」完的时刻；null = 还没轮到它或者刚停稳。 */
+  private aiAt: number | null = null;
 
-  constructor(opts: { tableId: string; token: string; host: string; hostName: string; now: number }) {
+  constructor(opts: { tableId: string; token: string; host: string; hostName: string; now: number; ai?: boolean }) {
     this.tableId = opts.tableId;
     this.token = opts.token;
+    this.ai = opts.ai === true;
     this.lastAt = opts.now;
     this.seats.push({
       seat: 0,
@@ -45,6 +54,16 @@ export class BilliardsMatch {
       left: false,
       key: newKey(),
     });
+    if (this.ai) {
+      this.seats.push({
+        seat: BILLIARDS_AI_SEAT,
+        nodeId: BILLIARDS_AI_NODE,
+        nickname: "电脑",
+        host: false,
+        left: false,
+        key: newKey(),
+      });
+    }
   }
 
   get ended(): boolean {
@@ -68,6 +87,7 @@ export class BilliardsMatch {
       return { seat: existing.seat, key: existing.key };
     }
     if (this.result) throw new BilliardsError("这一局已经结束了", 409);
+    if (this.ai) throw new BilliardsError("这是人机练习桌，不能加入", 409);
     if (this.seats.length >= 2) throw new BilliardsError("这张桌坐满了", 409);
     const seat: Seat = {
       seat: 1,
@@ -86,8 +106,32 @@ export class BilliardsMatch {
     const elapsed = (now - this.lastAt) / 1000;
     this.lastAt = now;
     if (this.result || elapsed <= 0) return;
-    if (this.table.snapshot().phase !== "rolling") return;
-    this.table.advance(elapsed);
+    if (this.table.snapshot().phase === "rolling") {
+      this.table.advance(elapsed);
+      return;
+    }
+    this.runAi(now);
+  }
+
+  /**
+   * 电脑那一座：停稳后先「想」`AI_THINK_MS`，再走和人类一样的 aim/call/shoot 门。
+   * 先摆自由球再指袋都在 `playBilliardsAiTurn` 里；它不动桌子就下一拍重来，
+   * 桌子本身留在一个合法的等待状态。
+   */
+  private runAi(now: number): void {
+    if (!this.ai) return;
+    const snap = this.table.snapshot();
+    if (snap.turn !== BILLIARDS_AI_SEAT || snap.phase === "over") {
+      this.aiAt = null;
+      return;
+    }
+    if (this.aiAt === null) {
+      this.aiAt = now + AI_THINK_MS;
+      return;
+    }
+    if (now < this.aiAt) return;
+    this.aiAt = null;
+    playBilliardsAiTurn(this.table, BILLIARDS_AI_SEAT);
   }
 
   /** 这台桌当前的权威快照：帧泵（`frames.ts`）从这里取球位，只读。 */
@@ -188,6 +232,7 @@ export class BilliardsMatch {
       })),
       turn: snapshot.turn,
       result,
+      ai: this.ai,
     };
   }
 }
