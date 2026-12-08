@@ -1,0 +1,1740 @@
+<!doctype html>
+<!--
+  原型（一次性代码，别往 main 里留）：回答「用例库长什么样」与「局域网市场的筛选行怎么排」。
+
+  跑法：直接双击这个文件（或网页客户端的预览面板打开它）—— 不起 dev server、不连桥。
+  切换：右上角浮底栏 ◀ ▶ 翻变体，或改 URL：
+      ?screen=library&variant=A|B|C      ← 用例库三栏控制台 / 两栏工作台 / 单栏卡片流（信息密度三个梯度）
+      ?screen=market&variant=A|B|C       ← 局域网市场筛选行的三种排法
+  键盘 ← → 也能翻（焦点在输入框里时不拦）。
+
+  视觉全部吃真 token：直接 link 了 web/src 里的主题表与 mac 材质表，所以圆角 / 字重 / 玻璃 / 强调色
+  与真界面一致；这里没有任何手抠的色值，也没有持久化 —— 状态只活在内存里。
+-->
+<html lang="zh-CN" data-theme="mac-midnight" data-ui="mac" data-accent-tone="bright">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>原型 · 用例库 / 局域网市场筛选</title>
+<!-- INLINED: theme-tokens.css + mac-base.css，由 .scratch/inline-css.mjs 生成，别手改 -->
+<style id="pi-base-tokens">
+/* ---- web/src/theme-tokens.css（原样内联，预览里加载不到相对路径） ---- */
+/*
+ * 主题 token（底 / 线 / 字 / 信号色）的唯一真源：主界面（styles.css）与内网通页面（peer/peer.css）都 @import 这一份。
+ * 内网通是独立文档（peer.html，主界面里以 iframe 打开），以前自带一份写死的「午夜」配色，换主题它不跟（D350）。
+ * 这里只放 `:root` 上的变量，不写任何元素规则 —— 两份文档的 class 名会撞（.btn / .modal / .main），规则不能共用。
+ *
+ * 外观只有 Mac 风格三套（D353）：下面这个 `:root` 就是 **Mac 浅色** —— 脚本还没跑起来时页面已经是白底，
+ * 浅色用户不会先闪一下黑；深色与午夜蓝各一块覆盖。七套「配色主题」与文字亮度三档（data-text）已删。
+ */
+:root {
+  /* 表面：底 / 内嵌 / 面板 / 抬起 / 浮层。四档够用，别再为某一处调一个明度。 */
+  --bg: #f5f5f7;
+  --sunken: #ececef;
+  --panel: #ffffff;
+  --panel-2: #f2f2f4;
+  --panel-3: #e8e8ed;
+  /* 线：卡片 / 内部分隔 / 悬停与输入框 / 边缘高光 */
+  --line: #dedee3;
+  --line-soft: #ebebef;
+  --line-strong: #c7c7cc;
+  --line-lit: #aeaeb2;
+  /* 字：只是兜底值 —— --accent / --accent-dim / --accent-ink 由 theme.ts 按强调色写成行内样式。 */
+  --text: #1d1d1f;
+  --dim: #515154;
+  --faint: #636366;
+  /* 「空闲 / 未启用」的状态点：要比文字退后一层。浅色里 --faint 本身就够暗；
+     深色里 --faint 亮到接近正文，所以落到描边那一档（#857 评审，原值 #4b5563）。 */
+  --dot-idle: var(--faint);
+  /* 信号色四档：本色 / 淡底 / 淡边 / 亮底上的深字 */
+  --accent: #007aff;
+  --accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
+  --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff);
+  --accent-dim: #dbeaff;
+  --accent-ink: #ffffff;
+  --ok: #248a3d;
+  --ok-bg: #eaf7ee;
+  --ok-dim: #bfe6c9;
+  --ok-ink: #ffffff;
+  /* D453：「评审中」徽标自己一档色（青），与「运行中」的强调蓝 / 「完成」的绿都不混。 */
+  --review: #00707f;
+  --review-bg: #e6f4f6;
+  --review-dim: #b9dde2;
+  --warn: #b25000;
+  --warn-bg: #fff6e5;
+  --warn-dim: #f5d9a6;
+  --warn-ink: #ffffff;
+  --danger: #d70015;
+  --danger-bg: #fff0f1;
+  --danger-dim: #f7c6cb;
+  --danger-ink: #ffffff;
+  /* mask-image 的遮罩墨色：只认 alpha，三套主题都是纯黑。**只给 mask 用**——
+     可见的阴影 / 描边要墨色请用 --mix-black（把 --mask-ink 用在那里，以后给它加主题覆盖时
+     遮罩没变、那批阴影会跟着变色）。 */
+  --mask-ink: #000;
+  /* 混色端点：`color-mix(in srgb, var(--accent) 88%, var(--mix-white))` 里的「往白 / 往黑」。
+     它们不是颜色，是调 lighten/darken 的两个端点，所以不跟主题走。 */
+  --mix-white: #ffffff;
+  --mix-black: #000000;
+  /* 任意彩色实底上的白字：产物类型徽标的 kind 色、按类上色的标签（`--c`）之类。
+     不能用 --accent-ink —— 那个跟着用户选的强调色在 #fff / #1d1d1f 之间跳，
+     浅强调色配白字、深强调色配彩底都会掉对比度（PR #857 评审第 2、4 条）。 */
+  --ink-on-color: #ffffff;
+  /* 媒体查看器（图片 / 视频）的衬底：媒体自己要的纯黑，不是界面底色。 */
+  --media-back: #000;
+  /* 媒体 / 预览的纸面与深底：iframe 里的文档、幻灯片、图片查看器。**不跟主题走** ——
+     白纸在深色主题下也得是白的，否则预览看起来像坏了。 */
+  --media-paper: #ffffff;
+  --media-ink: #ffffff;
+  --media-surface: #14181e;
+  /* 深色提示气泡（悬停在图上那种）。三套主题都是同一个深色。 */
+  --tooltip-back: #171b21;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --r: 12px;
+  /* 一条缓动、两档时长：整套界面只有这两种动，别处不再写各自的时间曲线。 */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur-1: 140ms;
+  --dur-2: 180ms;
+  /* 弹簧类过渡（按下回弹、展开、宽度推进）的时长：比 dur-2 略长，留出回弹的余量。
+     mac 面在 mac-base.css 覆盖成 250ms（那边 dur-1 160 / dur-2 300）；两处都是「这一套主题里
+     比常规过渡慢一点的那一档」，值不相等是因为两套主题的基准不同。 */
+  --dur-spring: 200ms;
+  /* 视口单位的「缩放修正」：`#app` 上挂着 zoom，CSS 里的 `78vh` 会被再乘一次缩放（D123 的同一个坑）。
+     要写几成视口，就写 `calc(var(--vh1) * 78)` —— 这已经是 1% 视口高、除过缩放的长度，
+     乘上 zoom 之后刚好就是 78% 视口。宽度的 `--vw1` 同理。
+     这条不是约定而是硬规则：`node web/tests/viewport-units-unit.mjs`（跑在 web 的 typecheck 里）
+     会把本文件里任何裸 vh / vw 当成失败。确实不在 #app 里（document.body.append 上去、没有 zoom 的
+     浮层）的那几条，行尾有一条「不在 #app」注释豁免 —— 别的新东西不要抄这个豁口，把浮层挂进 #app。 */
+  --vh1: calc(1vh / var(--ui-scale, 1));
+  --vw1: calc(1vw / var(--ui-scale, 1));
+  color-scheme: light;
+}
+
+/* Mac 深色（设置 → 外观 → 主题与强调色，theme.ts）：石墨中性灰，不带蓝。灰阶一律中性（R=G≈B）；
+   信号色用 Apple 的 systemGreen / Orange / Red。强调色变量同样由 theme.ts 写成行内样式，这里不写。 */
+:root[data-theme="mac-dark"] {
+  --bg: #1c1c1e;
+  --sunken: #161618;
+  --panel: #232325;
+  --panel-2: #2c2c2e;
+  --panel-3: #343436;
+  --line: #38383a;
+  --line-soft: #2e2e30;
+  --line-strong: #48484a;
+  --line-lit: #5a5a5e;
+  --text: #f5f5f7;
+  --dim: #b8b8bd;
+  --faint: #a1a1a6;
+  --dot-idle: var(--line-strong);
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+  --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
+  --accent-ink: #04202b;
+  --ok: #30d158;
+  --ok-bg: #102a18;
+  --ok-dim: #1f4a2c;
+  --ok-ink: #04140a;
+  /* D453：「评审中」徽标自己一档色（青），与「运行中」的强调蓝 / 「完成」的绿都不混。 */
+  --review: #4fd0e0;
+  --review-bg: #0d2b31;
+  --review-dim: #1b4a54;
+  --warn: #ffd60a;
+  --warn-bg: #2b2508;
+  --warn-dim: #4a400f;
+  --danger: #ff453a;
+  /* 深色主题的 danger 是亮红，反相字要用深墨（白字只有 3.7:1）。 */
+  --danger-ink: #10141a;
+  --danger-bg: #331311;
+  --danger-dim: #55221e;
+  color-scheme: dark;
+}
+
+/* Mac 午夜蓝：MacBook「午夜色」的蓝黑，比石墨深色更冷；信号色与 Mac 深色同一套。 */
+:root[data-theme="mac-midnight"] {
+  --bg: #171c26;
+  --sunken: #131720;
+  --panel: #1d2330;
+  --panel-2: #242b3a;
+  --panel-3: #2b3343;
+  --line: #333c4e;
+  --line-soft: #283041;
+  --line-strong: #434d63;
+  --line-lit: #56617a;
+  --text: #eef1f7;
+  --dim: #b3bccc;
+  --faint: #a3adbf;
+  --dot-idle: var(--line-strong);
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+  --accent-bg: color-mix(in srgb, var(--accent) 14%, #171c26);
+  --accent-ink: #04202b;
+  --ok: #30d158;
+  --ok-bg: #11291f;
+  --ok-dim: #1f4733;
+  --ok-ink: #04140a;
+  /* D453：「评审中」徽标自己一档色（青），与「运行中」的强调蓝 / 「完成」的绿都不混。 */
+  --review: #4fd0e0;
+  --review-bg: #102b34;
+  --review-dim: #1e4a57;
+  --warn: #ffd60a;
+  --warn-bg: #2a2614;
+  --warn-dim: #48401b;
+  --danger-ink: #10141a;
+  --danger: #ff453a;
+  --danger-bg: #33171d;
+  --danger-dim: #55252b;
+  color-scheme: dark;
+}
+
+
+/* ---- web/src/mac-base.css（原样内联，预览里加载不到相对路径） ---- */
+/*
+ * Mac 风格的共用底子：主界面（mac.css）与内网通页面（peer/peer-mac.css）都 @import 这一份（D350）。
+ * 只放两份文档都成立的东西：材质变量、字体与缓动、body 壁纸、滚动条、焦点环、动效关键帧。
+ * 针对某个 class 的规则不放这里 —— 两份文档的 class 名会撞（.btn / .modal / .main），含义不同。
+ * 开关同 mac.css：`html[data-ui="mac"]`，由 theme.ts 的 paintTheme 挂上。
+ *
+ * 这里没有一个外面来的素材：壁纸是 CSS 渐变，圆角 / 阴影 / 缓动都是自己写的数值，没有 Apple 的
+ * 图片、图标或字体文件；名字里出现 macOS / iMessage 只是描述观感（D364）。
+ */
+
+/* ---------------------------------------------------------------- 1. 材质：每套主题的玻璃与壁纸 */
+/* 交通灯那三颗原色与 mac 开关无关：别的界面模式（classic）里也有圆点要上色，
+   放在这里当全局兜底，下面 mac 那一段再复述一次给读代码的人。 */
+:root {
+  --mac-traffic-close: #ff5f57;
+  --mac-traffic-min: #febc2e;
+  --mac-traffic-max: #28c840;
+}
+:root[data-theme="mac-light"] {
+  --mac-wall:
+    radial-gradient(1100px 760px at 8% -6%, rgba(110, 168, 255, 0.5), transparent 62%),
+    radial-gradient(980px 720px at 104% 12%, rgba(255, 150, 196, 0.42), transparent 62%),
+    radial-gradient(1000px 760px at 52% 112%, rgba(140, 226, 204, 0.5), transparent 62%),
+    linear-gradient(180deg, #eef1f7, #f3eff5);
+  --mac-glass: rgba(255, 255, 255, 0.58);
+  --mac-glass-strong: rgba(252, 252, 254, 0.8);
+  --mac-glass-solid: rgba(255, 255, 255, 0.92);
+  --mac-glass-line: rgba(0, 0, 0, 0.09);
+  --mac-glass-hi: rgba(255, 255, 255, 0.85);
+  --mac-fill: rgba(0, 0, 0, 0.045);
+  --mac-fill-2: rgba(0, 0, 0, 0.085);
+  --mac-control: linear-gradient(180deg, #ffffff, #f6f6f8);
+  --mac-control-line: rgba(0, 0, 0, 0.12);
+  /* `--mac-knob` 是**开关里那颗圆点**（`.sw::after` / checkbox 的滑块），三套主题下都接近白色 ——
+     深色主题里也一样，因为轨道是灰的、圆点就该是白的。**别拿它当选中态底色**（那是 D455 的坑：
+     深色下白底配浅色字，整颗页签看不见）。分段控件 / 页签的选中态用强调色实底（D456）。 */
+  --mac-knob: #ffffff;
+  --mac-track: rgba(120, 120, 128, 0.24);
+  --mac-shadow-window:
+    0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22), 0 4px 14px rgba(0, 0, 0, 0.08);
+  /* 控件微阴影：按钮 / chip / 小件贴在内容上时那一点点抬起。别拿它当浮层阴影。 */
+  --mac-shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.12), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  /* 强调色光晕：主按钮 / 选中 chip 抬起时带的那一点彩色光。它不是灰阴影，单独一档；
+     深色底上要更亮才看得见，所以透明度跟主题走。 */
+  --mac-shadow-glow: 0 1px 4px color-mix(in srgb, var(--accent) 40%, transparent);
+  --mac-shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(40, 50, 90, 0.1);
+  --mac-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 12px 36px rgba(0, 0, 0, 0.18);
+  /* 重遮罩：全屏浮层（图片查看器、大面板）压住整页时用，比 --mac-scrim 重得多。 */
+  --mac-scrim-strong: rgba(4, 6, 9, 0.62);
+  --mac-scrim: rgba(40, 44, 60, 0.18);
+  --mac-scroll: rgba(0, 0, 0, 0.28);
+}
+:root[data-theme="mac-dark"] {
+  --mac-wall:
+    radial-gradient(1100px 760px at 6% -8%, rgba(94, 92, 230, 0.4), transparent 62%),
+    radial-gradient(980px 720px at 106% 8%, rgba(191, 90, 242, 0.26), transparent 62%),
+    radial-gradient(1000px 760px at 56% 118%, rgba(10, 132, 255, 0.26), transparent 62%),
+    linear-gradient(180deg, #131316, #18171c);
+  --mac-glass: rgba(38, 38, 42, 0.56);
+  --mac-glass-strong: rgba(36, 36, 40, 0.8);
+  --mac-glass-solid: rgba(40, 40, 44, 0.94);
+  --mac-glass-line: rgba(255, 255, 255, 0.1);
+  --mac-glass-hi: rgba(255, 255, 255, 0.09);
+  --mac-fill: rgba(255, 255, 255, 0.06);
+  --mac-fill-2: rgba(255, 255, 255, 0.11);
+  --mac-control: linear-gradient(180deg, #5b5b60, #4a4a4f);
+  --mac-control-line: rgba(0, 0, 0, 0.5);
+  --mac-knob: #f2f2f4;
+  --mac-track: rgba(120, 120, 128, 0.36);
+  --mac-shadow-window:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 26px 80px rgba(0, 0, 0, 0.55);
+  --mac-shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
+  --mac-shadow-glow: 0 1px 4px color-mix(in srgb, var(--accent) 50%, transparent);
+  --mac-shadow-panel:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6), inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 10px 34px rgba(0, 0, 0, 0.35);
+  --mac-shadow-menu:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 14px 40px rgba(0, 0, 0, 0.5);
+  --mac-scrim-strong: rgba(3, 5, 8, 0.78);
+  --mac-scrim: rgba(0, 0, 0, 0.32);
+  --mac-scroll: rgba(255, 255, 255, 0.3);
+}
+:root[data-theme="mac-midnight"] {
+  --mac-wall:
+    radial-gradient(1100px 760px at 4% -10%, rgba(40, 110, 230, 0.48), transparent 62%),
+    radial-gradient(980px 720px at 106% 10%, rgba(110, 80, 230, 0.32), transparent 62%),
+    radial-gradient(1000px 760px at 52% 120%, rgba(0, 170, 210, 0.24), transparent 62%),
+    linear-gradient(180deg, #0e1422, #121a2b);
+  --mac-glass: rgba(30, 38, 58, 0.55);
+  --mac-glass-strong: rgba(28, 35, 54, 0.8);
+  --mac-glass-solid: rgba(32, 40, 60, 0.94);
+  --mac-glass-line: rgba(170, 195, 255, 0.13);
+  --mac-glass-hi: rgba(200, 220, 255, 0.1);
+  --mac-fill: rgba(170, 195, 255, 0.07);
+  --mac-fill-2: rgba(170, 195, 255, 0.13);
+  --mac-control: linear-gradient(180deg, #46506a, #394259);
+  --mac-control-line: rgba(0, 0, 0, 0.45);
+  --mac-knob: #f1f4fb;
+  --mac-track: rgba(130, 145, 180, 0.34);
+  --mac-shadow-window:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 26px 80px rgba(0, 6, 20, 0.6);
+  --mac-shadow-control: 0 0.5px 1.5px rgba(0, 6, 20, 0.5), inset 0 0.5px 0 rgba(200, 220, 255, 0.1);
+  --mac-shadow-glow: 0 1px 4px color-mix(in srgb, var(--accent) 50%, transparent);
+  --mac-shadow-panel:
+    0 0 0 0.5px rgba(0, 0, 0, 0.55), inset 0 0.5px 0 rgba(200, 220, 255, 0.1), 0 10px 34px rgba(0, 6, 20, 0.4);
+  --mac-shadow-menu:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 14px 40px rgba(0, 6, 20, 0.55);
+  --mac-scrim-strong: rgba(2, 6, 16, 0.8);
+  --mac-scrim: rgba(2, 6, 16, 0.34);
+  --mac-scroll: rgba(200, 215, 255, 0.3);
+}
+
+html[data-ui="mac"] {
+  /* Apple 的系统字体与等宽字体排在最前；Windows 上自然退回 Segoe UI / 雅黑。 */
+  --sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", "PingFang SC", "Hiragino Sans",
+    "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
+  --r: 10px;
+  /* 全局缓动换成 Apple 的：iOS 弹层那条「快出慢收」，以及带一点回弹的弹簧。 */
+  --mac-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --mac-spring: cubic-bezier(0.34, 1.42, 0.64, 1);
+  --ease: var(--mac-ease);
+  --dur-1: 160ms;
+  --dur-2: 300ms;
+  --dur-spring: 250ms;
+  /* 窗口左上角那三颗：macOS 交通灯的原色，三套主题都不变（深色下也一样）。 */
+  --mac-traffic-close: #ff5f57;
+  --mac-traffic-min: #febc2e;
+  --mac-traffic-max: #28c840;
+  --mac-blur: saturate(180%) blur(28px);
+  --mac-blur-strong: saturate(190%) blur(44px);
+  color-scheme: light;
+}
+html[data-ui="mac"][data-theme="mac-dark"],
+html[data-ui="mac"][data-theme="mac-midnight"] {
+  color-scheme: dark;
+}
+
+html[data-ui="mac"] body {
+  background: var(--mac-wall);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: 14px;
+  letter-spacing: -0.003em;
+}
+/* 选区（D417）：半透明强调色铺在强调色实底的气泡上会完全消失（底对比 1:1），
+   在深色主题的玻璃面板上也只有 1.6:1 —— 长段落里看不出边界。改成实心强调色 + 反白字。 */
+html[data-ui="mac"] ::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+/* 强调色实底的气泡（对话里的用户消息）里反过来用：底色块 + 强调色字，
+   否则选中区与气泡底色是同一个颜色。内网通「我发的」气泡在它自己的 peer.css 里
+   有同一条规则（那份文档不加载本文件）。 */
+html[data-ui="mac"] :is(.msg.user .body)::selection,
+html[data-ui="mac"] :is(.msg.user .body) ::selection {
+  background: var(--accent-ink);
+  color: var(--accent);
+}
+
+/* 叠加式滚动条：细、圆、只在 hover 时变深。 */
+html[data-ui="mac"] ::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+  background: transparent;
+}
+html[data-ui="mac"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+html[data-ui="mac"] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--mac-scroll) 70%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+html[data-ui="mac"] ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--mac-scroll);
+}
+html[data-ui="mac"] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* macOS 的焦点环：一圈半透明强调色光晕，不是 2px 实线。 */
+html[data-ui="mac"]
+  :is(button, a, [role="button"], [role="tab"], [role="menuitem"], summary, .session-card):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent) !important;
+  outline-offset: 1px !important;
+}
+
+/* ---------------------------------------------------------------- 3. 动效 */
+@keyframes mac-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes mac-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* 窗口 / 设置台：从上方落下来，带一点回弹（macOS 的 sheet 从标题栏滑出）。 */
+@keyframes mac-window-in {
+  from {
+    opacity: 0;
+    translate: 0 -26px;
+    scale: 0.94;
+  }
+}
+@keyframes mac-window-out {
+  to {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+}
+@keyframes mac-drawer-in {
+  from {
+    opacity: 0.4;
+    translate: 0 48px;
+  }
+}
+/* 右侧抽屉（随手问）：从右边推进来，幅度比窗口小——它贴着屏幕边。 */
+@keyframes mac-side-in {
+  from {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+@keyframes mac-menu-in {
+  from {
+    opacity: 0;
+    scale: 0.92;
+    translate: 0 -4px;
+  }
+}
+@keyframes mac-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.96;
+  }
+}
+@keyframes mac-bubble-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+    translate: 0 8px;
+  }
+}
+
+</style>
+<!-- /INLINED -->
+    <style>
+      /* ------------------------------ 原型自己的形状（只用 token，不写裸色值） */
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--mac-wall);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 13px;
+      }
+      /* 页面里放一个「假的 app 底」：让弹层有压住东西的感觉，而不是飘在纯色上 */
+      .fake-app {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        grid-template-columns: 232px 1fr;
+        opacity: 0.55;
+        pointer-events: none;
+      }
+      .fake-tree {
+        border-right: 0.5px solid var(--line);
+        padding: 10px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .fake-tree i {
+        display: block;
+        height: 10px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        opacity: 0.5;
+      }
+      .fake-chat {
+        padding: 22px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .fake-chat i {
+        display: block;
+        height: 44px;
+        border-radius: 8px;
+        background: var(--panel);
+        opacity: 0.4;
+        max-width: 620px;
+      }
+      .fake-top {
+        position: fixed;
+        inset: 0 0 auto 0;
+        height: 38px;
+        border-bottom: 0.5px solid var(--line);
+        background: var(--mac-glass);
+        backdrop-filter: var(--mac-blur);
+      }
+
+      /* 弹层外壳直接复用 styles.css 的 .sheet-back/.sheet，这里只补本原型的尺寸 */
+      .proto-back {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+        background: color-mix(in srgb, var(--bg) 55%, transparent);
+        backdrop-filter: blur(2px);
+      }
+      .proto-sheet {
+        width: min(1180px, 100%);
+        height: min(760px, 100%);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border-radius: 18px;
+        border: 0.5px solid var(--mac-glass-line);
+        background: var(--mac-glass-strong);
+        backdrop-filter: var(--mac-blur);
+        box-shadow: var(--mac-shadow-window);
+      }
+      .proto-sheet > header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        border-bottom: 0.5px solid var(--line-soft);
+      }
+      .proto-sheet > header h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .proto-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+      }
+      .proto-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 10px 16px;
+        border-bottom: 0.5px solid var(--line-soft);
+      }
+      .proto-sep {
+        width: 1px;
+        height: 18px;
+        background: var(--line);
+        margin: 0 2px;
+      }
+      .proto-input {
+        height: 26px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 0.5px solid var(--line);
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+        font-family: var(--sans);
+      }
+      .proto-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        background: var(--panel-3);
+        color: var(--dim);
+      }
+      .proto-pill.ok {
+        background: color-mix(in srgb, var(--ok) 22%, transparent);
+        color: var(--text);
+      }
+      .proto-pill.bad {
+        background: color-mix(in srgb, var(--danger) 24%, transparent);
+        color: var(--text);
+      }
+      .proto-pill.warn {
+        background: color-mix(in srgb, var(--warn) 22%, transparent);
+        color: var(--text);
+      }
+      .proto-count {
+        margin-left: auto;
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .proto-scroll {
+        overflow: auto;
+        min-height: 0;
+      }
+      .proto-dim {
+        color: var(--dim);
+      }
+      .proto-mono {
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+      .proto-code {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--sunken);
+        border: 0.5px solid var(--line-soft);
+        font-family: var(--mono);
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .proto-h {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: var(--dim);
+        text-transform: none;
+        margin: 0 0 6px;
+      }
+      .proto-card {
+        border-radius: 10px;
+        border: 0.5px solid var(--line);
+        background: var(--panel);
+        padding: 10px 12px;
+      }
+      .proto-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .proto-grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .proto-ellipsis {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ---- A：三栏控制台 ---- */
+      .lib-a {
+        display: grid;
+        grid-template-columns: 214px 322px 1fr;
+        flex: 1;
+        min-height: 0;
+      }
+      .lib-a > * {
+        min-height: 0;
+        overflow: auto;
+      }
+      .lib-a .col {
+        border-right: 0.5px solid var(--line-soft);
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .lib-a .col:last-child {
+        border-right: none;
+      }
+      .lib-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .lib-item:hover {
+        background: var(--panel-2);
+      }
+      .lib-item.on {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .lib-item.on .proto-dim {
+        color: inherit;
+        opacity: 0.8;
+      }
+
+      /* ---- B：两栏工作台 ---- */
+      .lib-b {
+        display: grid;
+        grid-template-columns: 236px 1fr;
+        flex: 1;
+        min-height: 0;
+      }
+      .lib-b .rail {
+        border-right: 0.5px solid var(--line-soft);
+        padding: 10px;
+      }
+      .lib-b .work {
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        min-height: 0;
+      }
+      .lib-b .rail-cases {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 10px 16px;
+        border-bottom: 0.5px solid var(--line-soft);
+      }
+      .lib-b .rail-case {
+        min-width: 168px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        border: 0.5px solid var(--line);
+        background: var(--panel);
+        cursor: pointer;
+      }
+      .lib-b .rail-case.on {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 1px var(--accent);
+      }
+      .lib-b .runbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px;
+        border-top: 0.5px solid var(--line-soft);
+        background: var(--mac-glass);
+        backdrop-filter: var(--mac-blur);
+      }
+
+      /* ---- C：单栏卡片流 ---- */
+      .lib-c {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+      }
+      .lib-c .flow {
+        padding: 12px 16px 60px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .lib-c .grp-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        padding: 4px 0;
+      }
+      .lib-c .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 10px;
+      }
+      .lib-c .strip {
+        display: flex;
+        gap: 3px;
+        align-items: center;
+      }
+      .lib-c .strip i {
+        width: 16px;
+        height: 6px;
+        border-radius: 2px;
+        background: var(--panel-3);
+        display: block;
+      }
+      .lib-c .strip i.ok {
+        background: var(--ok);
+      }
+      .lib-c .strip i.bad {
+        background: var(--danger);
+      }
+
+      /* ---- 市场的三种筛选行 ---- */
+      .mkt {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .mkt-c .split {
+        display: grid;
+        grid-template-columns: 236px 1fr;
+        flex: 1;
+        min-height: 0;
+      }
+      .mkt-c .rail {
+        border-right: 0.5px solid var(--line-soft);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .lib-c .strip i.warn {
+        background: var(--warn);
+      }
+
+      .mkt-c .rail label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 12px;
+        padding: 3px 0;
+        cursor: pointer;
+      }
+      .mkt-grid {
+        padding: 12px 16px 60px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+        gap: 10px;
+      }
+      .mkt-row-wrap {
+        padding: 10px 16px 60px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      /* ---- 浮底栏（原型自己的，不是设计的一部分） ---- */
+      .proto-switch {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        translate: -50% 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        border: 0.5px solid var(--mac-glass-line);
+        background: var(--mac-glass-strong);
+        backdrop-filter: var(--mac-blur);
+        box-shadow: var(--mac-shadow-menu);
+        font-size: 12px;
+        z-index: 99;
+      }
+      .proto-switch button {
+        all: unset;
+        cursor: pointer;
+        width: 22px;
+        height: 22px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--panel-2);
+      }
+      .proto-switch button:hover {
+        background: var(--panel-3);
+      }
+      .proto-switch .label {
+        min-width: 210px;
+        text-align: center;
+      }
+      .proto-switch .screens {
+        display: flex;
+        gap: 4px;
+        padding-left: 6px;
+        border-left: 0.5px solid var(--line);
+      }
+      .proto-switch .chip {
+        white-space: nowrap;
+      }
+      .proto-state {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        max-width: 420px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        border: 0.5px solid var(--mac-glass-line);
+        background: var(--mac-glass-strong);
+        backdrop-filter: var(--mac-blur);
+        font-size: 11px;
+        line-height: 1.6;
+        color: var(--dim);
+        z-index: 99;
+        font-family: var(--mono);
+      }
+
+      /* 两颗最常用的形状（真界面里它们来自 styles.css / mac.css）。原型不引那 2.5 万行，
+         只按 token 抄最小一份，免得变体的评判被「没样式」干扰。 */
+      .chip {
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 0.5px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        font-family: var(--sans);
+        cursor: pointer;
+      }
+      .chip:hover {
+        background: var(--panel-3);
+      }
+      .chip.on {
+        background: var(--accent);
+        border-color: transparent;
+        color: var(--accent-ink);
+      }
+      .chip.on:hover {
+        background: var(--accent);
+      }
+      .btn {
+        height: 26px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 0.5px solid var(--line);
+        background: var(--panel);
+        color: var(--text);
+        font-size: 12px;
+        font-family: var(--sans);
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: var(--panel-2);
+      }
+      .btn.ghost {
+        background: transparent;
+      }
+      .settings-tabs {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="fake-top"></div>
+    <div class="fake-app">
+      <div class="fake-tree">
+        <i style="width: 70%"></i><i></i><i style="width: 88%"></i><i style="width: 60%"></i><i></i>
+      </div>
+      <div class="fake-chat">
+        <i></i><i style="max-width: 460px"></i><i style="max-width: 540px"></i><i style="max-width: 380px"></i>
+      </div>
+    </div>
+    <main id="stage"></main>
+    <div class="proto-state" id="state"></div>
+    <div class="proto-switch" id="switcher"></div>
+    <script>
+      /* 普通脚本（不是 module）：这样 `file://` 直接双击也能跑 —— 无头截图自检与预览面板两条路都通。 */
+      /* ------------------------------ 假数据 ------------------------------ */
+      const CASE_GROUPS = [
+        { id: "g1", name: "ABC-123 · 登录改造", ticket: "ABC-123", jira: true, mine: true },
+        { id: "g2", name: "DEV-88 · 支付回调", ticket: "DEV-88", jira: true, mine: true },
+        { id: "g3", name: "登录回归", ticket: "", jira: false, mine: true },
+        { id: "g4", name: "徐腾恩的回归集", ticket: "", jira: false, mine: false },
+      ];
+
+      /** runs：由旧到新，pass / fail / blocked；空数组 = 没跑过这份账本。 */
+      const CASES = [
+        {
+          id: "login-expired",
+          name: "login-expired",
+          title: "登录过期后跳回登录页",
+          group: "g1",
+          kind: "cmd",
+          installed: true,
+          owner: "本机",
+          command: "npx playwright test tests/login/expired.spec.ts --project=chromium",
+          cwd: "E:\\yqm\\pi-web-client",
+          expect: "会话被清、地址带 ?next=，3 秒内回到登录页",
+          steps: "1. 用测试号登录\n2. 手动把 cookie 里的 ttl 改成过期\n3. 刷新任一页面\n4. 断言跳转与提示文案",
+          runs: ["pass", "pass", "fail", "pass", "pass"],
+        },
+        {
+          id: "login-lockout",
+          name: "login-lockout",
+          title: "连续 5 次密码错误后锁定 15 分钟",
+          group: "g1",
+          kind: "cmd",
+          installed: true,
+          owner: "本机",
+          command: "node probes/login-lockout.mjs",
+          cwd: "E:\\yqm\\pi-web-client",
+          expect: "第 5 次后按钮置灰、文案「稍后再试」，第 6 次直接被拦",
+          steps: "1. 输错 5 次\n2. 看按钮与文案\n3. 等 15 分钟再看是否恢复",
+          runs: ["fail", "blocked"],
+        },
+        {
+          id: "login-copy",
+          name: "login-copy",
+          title: "登录页文案与日语字形",
+          group: "g1",
+          kind: "manual",
+          installed: true,
+          owner: "本机",
+          command: "",
+          cwd: "",
+          expect: "日文环境下「骨」「直」按日字形渲染，没有机翻句式",
+          steps: "1. 界面语言切到日本語\n2. 看登录页标题、按钮、错误提示\n3. 对照 en / ja 两份表",
+          runs: ["pass"],
+        },
+        {
+          id: "login-sso",
+          name: "login-sso",
+          title: "SSO 单点登录回跳",
+          group: "g1",
+          kind: "cmd",
+          installed: false,
+          owner: "徐腾恩 · 953af078",
+          publisher: "徐腾恩",
+          command: "npx playwright test tests/sso/redeem.spec.ts",
+          cwd: "E:\\yqm\\pi-web-client",
+          expect: "回跳后带到原 page，会话与本地登录一致",
+          steps: "1. 从 PMS 起 SSO\n2. 回跳\n3. 断言 page 与 cookie",
+          runs: [],
+        },
+        {
+          id: "pay-callback",
+          name: "pay-callback",
+          title: "支付回调重复投递不重复入账",
+          group: "g2",
+          kind: "cmd",
+          installed: true,
+          owner: "本机",
+          command: "node probes/pay-callback-idempotent.mjs",
+          cwd: "E:\\yqm\\pms-web",
+          expect: "同一 tradeNo 投三次，只入账一次，第二三次回 200",
+          steps: "1. 起本地 mock 回调\n2. 同一 payload 连投三次\n3. 查账目与日志",
+          runs: ["pass", "pass", "pass", "pass", "pass"],
+        },
+        {
+          id: "pay-timeout",
+          name: "pay-timeout",
+          title: "回调超时后的补偿任务",
+          group: "g2",
+          kind: "manual",
+          installed: true,
+          owner: "本机",
+          command: "",
+          cwd: "",
+          expect: "补偿任务 5 分钟内把单子收口，用户侧显示「处理中」→「已完成」",
+          steps: "1. 断掉回调\n2. 等补偿\n3. 看订单状态",
+          runs: ["blocked"],
+        },
+        {
+          id: "pay-refund",
+          name: "pay-refund",
+          title: "部分退款金额校验",
+          group: "g2",
+          kind: "cmd",
+          installed: false,
+          owner: "徐腾恩 · 953af078",
+          publisher: "徐腾恩",
+          command: "npx playwright test tests/pay/refund.spec.ts",
+          cwd: "E:\\yqm\\pms-web",
+          expect: "两次部分退款总额不超过原额，超出回 400",
+          steps: "1. 退 30%\n2. 再退 80%\n3. 断言第二次被拒",
+          runs: [],
+        },
+        {
+          id: "reg-avatar",
+          name: "reg-avatar",
+          title: "内网通头像换一张即时生效",
+          group: "g3",
+          kind: "cmd",
+          installed: true,
+          owner: "本机",
+          command: "node probes/peer-avatar.mjs",
+          cwd: "E:\\yqm\\pi-web-client",
+          expect: "自己那边立刻换、对方 2 秒内跟上，历史消息里的头像跟着变",
+          steps: "1. 换头像\n2. 看自己\n3. 让对面看",
+          runs: ["fail", "pass"],
+        },
+        {
+          id: "reg-tab-row",
+          name: "reg-tab-row",
+          title: "标签行 ＋N 收放与拖动重排",
+          group: "g3",
+          kind: "cmd",
+          installed: true,
+          owner: "本机",
+          command: "node probes/tab-row.mjs",
+          cwd: "E:\\yqm\\pi-web-client",
+          expect: "超过 max 颗收进 ＋N，拖动后顺序持久到 order",
+          steps: "1. 建 9 个组\n2. 拖第 3 颗到第 1\n3. 刷新看顺序",
+          runs: ["pass", "pass", "pass"],
+        },
+        {
+          id: "other-sheet-loading",
+          name: "other-sheet-loading",
+          title: "新会话弹层排序时不闪",
+          group: "g4",
+          kind: "cmd",
+          installed: false,
+          owner: "徐腾恩 · 953af078",
+          publisher: "徐腾恩",
+          command: "node probes/new-session-sheet.mjs",
+          cwd: "E:\\yqm\\pi-web-client",
+          expect: "排序 / 筛选 / 建目录期间列表不压暗、不清空",
+          steps: "1. 开新会话弹层\n2. 连点排序\n3. 逐帧采样 opacity",
+          runs: [],
+        },
+      ];
+
+      const MARKET = [
+        {
+          id: "postman-request-test",
+          type: "skill",
+          name: "postman-request-test",
+          desc: "plan postman api 测试 skill，配合 e2e skill 使用",
+          category: "其他",
+          publisher: "杨庆敏",
+          node: "c5b8a3af",
+          ver: "1",
+          size: "8.9 KB",
+          installed: true,
+        },
+        {
+          id: "plan-ai-test",
+          type: "skill",
+          name: "Plan AI 测试",
+          desc: "cas3 plan 侧的 AI 自动化测试",
+          category: "test",
+          publisher: "杨庆敏",
+          node: "c5b8a3af",
+          ver: "1",
+          size: "1.1 MB",
+          installed: true,
+        },
+        {
+          id: "cas-screen-navigation",
+          type: "skill",
+          name: "cas-screen-navigation",
+          desc: "cas menu 迁移图",
+          category: "其他",
+          publisher: "徐腾恩",
+          node: "953af078",
+          ver: "1",
+          size: "7.4 KB",
+          installed: false,
+        },
+        {
+          id: "cas-operations",
+          type: "skill",
+          name: "cas-operations",
+          desc: "cas 画面学习",
+          category: "其他",
+          publisher: "徐腾恩",
+          node: "953af078",
+          ver: "1",
+          size: "86.2 KB",
+          installed: false,
+        },
+        {
+          id: "rea",
+          type: "mcp",
+          name: "rea",
+          desc: "逆向 / 反编译工具箱的 MCP 服务",
+          category: "工具",
+          publisher: "杨庆敏",
+          node: "c5b8a3af",
+          ver: "1",
+          size: "无实体包",
+          installed: false,
+          needsNet: true,
+        },
+        {
+          id: "jira-helper",
+          type: "skill",
+          name: "Jira 助手",
+          desc: "从工单号生成测试用例草稿",
+          category: "公司/售后/Jira",
+          publisher: "梁子航",
+          node: "1f22c0d4",
+          ver: "3",
+          size: "184 KB",
+          installed: false,
+        },
+        {
+          id: "relnote",
+          type: "extension",
+          name: "Release Note 生成",
+          desc: "按 JIRA 连携拉本轮变更，生成 Release Note",
+          category: "公司/售后/Jira",
+          publisher: "梁子航",
+          node: "1f22c0d4",
+          ver: "2",
+          size: "42 KB",
+          installed: true,
+        },
+        {
+          id: "internal-network",
+          type: "skill",
+          name: "内网通排查",
+          desc: "组播 / 端口 / 好友链路一盏灯一盏灯点亮",
+          category: "公司/内网通",
+          publisher: "杨庆敏",
+          node: "c5b8a3af",
+          ver: "4",
+          size: "33 KB",
+          installed: false,
+        },
+        {
+          id: "screen-cast",
+          type: "extension",
+          name: "屏幕录制",
+          desc: "e2e 失败时自动留一段前 10 秒视频",
+          category: "test",
+          publisher: "徐腾恩",
+          node: "953af078",
+          ver: "1",
+          size: "1.4 MB",
+          installed: false,
+        },
+        {
+          id: "attendance",
+          type: "skill",
+          name: "考勤月报",
+          desc: "从 PMS 拉打卡记录生成月报草稿",
+          category: "其他",
+          publisher: "梁子航",
+          node: "1f22c0d4",
+          ver: "2",
+          size: "58 KB",
+          installed: false,
+        },
+      ];
+
+      /* ------------------------------ 状态（只在内存里） ------------------------------ */
+      const params = new URLSearchParams(location.search);
+      const state = {
+        screen: params.get("screen") === "market" ? "market" : "library",
+        variant: (params.get("variant") ?? "A").toUpperCase(),
+        groupId: "g1",
+        caseId: "login-expired",
+        collapsed: new Set(["g4"]),
+        market: {
+          cats: new Set(),
+          type: "all",
+          q: "",
+          sort: "time",
+          installedOnly: false,
+        },
+      };
+      const VARIANTS = { library: ["A", "B", "C"], market: ["A", "B", "C"] };
+      const NAMES = {
+        library: {
+          A: "三栏控制台（组 | 列表 | 正文）",
+          B: "两栏工作台（左组树 + 右侧工作区 / 顶部用例轨）",
+          C: "单栏卡片流（按组折叠，卡片自带执行）",
+        },
+        market: {
+          A: "单行紧凑工具条",
+          B: "两行（胶囊行 + 工具行）+ 卡片网格",
+          C: "左侧竖排筛选栏 + 右侧行列表",
+        },
+      };
+
+      const $ = (s, r = document) => r.querySelector(s);
+      const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      // 原型里唯一的注入入口：过 DOMParser 解析后再 import 节点，而不是直接写 innerHTML。
+      // 插进去的都是下面这份写死的假数据，而且每一处都过了 esc()；没有网络、没有用户输入、没有持久化。
+      // 真实现走 createEl() 逐个挂节点，不用这条。
+      const setHtml = (node, html) => {
+        const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+        node.replaceChildren(...[...doc.body.firstChild.childNodes].map((n) => document.importNode(n, true)));
+      };
+      const casesOf = (gid) => CASES.filter((c) => c.group === gid);
+      const caseOf = (id) => CASES.find((c) => c.id === id) ?? CASES[0];
+      const lastRun = (c) => c.runs[c.runs.length - 1];
+      const runPill = (r) =>
+        !r
+          ? `<span class="proto-pill">没跑过</span>`
+          : r === "pass"
+            ? `<span class="proto-pill ok">最近 pass</span>`
+            : r === "fail"
+              ? `<span class="proto-pill bad">最近 fail</span>`
+              : `<span class="proto-pill warn">被阻塞</span>`;
+      const kindPill = (c) => (c.kind === "manual" ? `<span class="proto-pill">手工</span>` : "");
+      const instPill = (c) => (!c.installed ? `<span class="proto-pill">未安装 · ${esc(c.publisher)}</span>` : "");
+      const verPill = (m) => (m.installed ? `<span class="proto-pill ok">已安装</span>` : "");
+      const CATS = [...new Set(MARKET.map((m) => m.category))].map((c) => c.split("/")[0]);
+      const firstCats = [...new Set(CATS)];
+      const catOn = (c) => state.market.cats.has(c);
+
+      /* ------------------------------ 市场筛选 ------------------------------ */
+      function marketItems() {
+        const m = state.market;
+        let list = MARKET.slice();
+        if (m.cats.size) list = list.filter((x) => m.cats.has(x.category.split("/")[0]));
+        if (m.type !== "all") list = list.filter((x) => x.type === m.type);
+        if (m.installedOnly) list = list.filter((x) => x.installed);
+        if (m.q.trim()) {
+          const q = m.q.trim().toLowerCase();
+          list = list.filter((x) =>
+            (x.name + x.desc + x.publisher + x.category).toLowerCase().includes(q),
+          );
+        }
+        const by = {
+          time: (a, b) => Number(b.ver) - Number(a.ver),
+          name: (a, b) => a.name.localeCompare(b.name),
+          size: (a, b) => a.size.localeCompare(b.size),
+          publisher: (a, b) => a.publisher.localeCompare(b.publisher),
+        }[m.sort];
+        return list.sort(by);
+      }
+      const catChips = () =>
+        firstCats
+          .map(
+            (c) =>
+              `<button class="chip${catOn(c) ? " on" : ""}" data-act="cat" data-v="${esc(c)}">${esc(c)}</button>`,
+          )
+          .join("");
+      const typeChips = () =>
+        ["all", "skill", "extension", "mcp"]
+          .map(
+            (t) =>
+              `<button class="chip${state.market.type === t ? " on" : ""}" data-act="type" data-v="${t}">${
+                { all: "全部", skill: "技能", extension: "扩展", mcp: "MCP 服务" }[t]
+              }</button>`,
+          )
+          .join("");
+      const sortSelect = () => `
+        <select class="proto-input" data-act="sort">
+          <option value="time"${state.market.sort === "time" ? " selected" : ""}>按发布时间</option>
+          <option value="name"${state.market.sort === "name" ? " selected" : ""}>按名称</option>
+          <option value="size"${state.market.sort === "size" ? " selected" : ""}>按大小</option>
+          <option value="publisher"${state.market.sort === "publisher" ? " selected" : ""}>按发布者</option>
+        </select>`;
+      const searchBox = () =>
+        `<input class="proto-input" data-act="q" placeholder="搜名称 / 描述 / 发布者" value="${esc(
+          state.market.q,
+        )}" style="width: 200px" />`;
+      const instToggle = () =>
+        `<label class="proto-row" style="gap:6px"><input type="checkbox" data-act="inst"${
+          state.market.installedOnly ? " checked" : ""
+        } /> 只看已安装</label>`;
+      const countText = () => {
+        const n = marketItems().length;
+        return `<span class="proto-count">已加载 ${Math.min(n, 30)} / 共 ${n} 条（滚到底再取下一批 30）</span>`;
+      };
+
+      function marketRow(m) {
+        const typeLabel = { skill: "技能", extension: "扩展", mcp: "MCP 服务" }[m.type];
+        return `
+        <div class="proto-card">
+          <div class="proto-row">
+            <strong class="proto-grow proto-ellipsis">${esc(m.name)}</strong>
+            <span class="proto-dim">· ${typeLabel} · v${esc(m.ver)}</span>
+            ${verPill(m)}
+          </div>
+          <div class="proto-dim" style="margin:4px 0">${esc(m.desc)} · 分类：${esc(m.category)} · ${esc(m.size)}</div>
+          <div class="proto-dim" style="font-size:11px">发布者：${esc(m.publisher)} · ${esc(m.node)}</div>
+          <div class="proto-row" style="margin-top:8px">
+            ${m.installed ? `<button class="btn ghost" data-act="noop">删除</button>` : `<button class="btn" data-act="noop">安装</button>`}
+            <button class="btn ghost" data-act="noop">详情</button>
+          </div>
+        </div>`;
+      }
+
+      function marketBody() {
+        const list = marketItems().slice(0, 30);
+        const v = state.variant;
+        if (v === "A") {
+          return `
+          <div class="mkt">
+            <div class="proto-bar">
+              ${catChips()}<span class="proto-sep"></span>${typeChips()}<span class="proto-sep"></span>
+              ${searchBox()}<span class="proto-sep"></span>${sortSelect()}${instToggle()}${countText()}
+            </div>
+            <div class="proto-scroll mkt-row-wrap">${list.map(marketRow).join("")}</div>
+          </div>`;
+        }
+        if (v === "B") {
+          return `
+          <div class="mkt">
+            <div class="proto-bar">${catChips()}<span class="proto-grow"></span>${searchBox()}</div>
+            <div class="proto-bar" style="border-top:none">
+              ${typeChips()}<span class="proto-sep"></span>${sortSelect()}${instToggle()}${countText()}
+            </div>
+            <div class="proto-scroll mkt-grid">${list.map(marketRow).join("")}</div>
+          </div>`;
+        }
+        return `
+          <div class="mkt mkt-c">
+            <div class="split">
+              <div class="rail proto-scroll">
+                <div>
+                  <p class="proto-h">分类</p>
+                  ${firstCats
+                    .map(
+                      (c) => `<label><input type="checkbox" data-act="cat" data-v="${esc(c)}"${
+                        catOn(c) ? " checked" : ""
+                      } /> ${esc(c)} <span class="proto-dim">(${MARKET.filter((m) => m.category.split("/")[0] === c).length})</span></label>`,
+                    )
+                    .join("")}
+                </div>
+                <div>
+                  <p class="proto-h">类型</p>
+                  ${["all", "skill", "extension", "mcp"]
+                    .map(
+                      (t) =>
+                        `<label><input type="radio" name="mtype" data-act="type" data-v="${t}"${
+                          state.market.type === t ? " checked" : ""
+                        } /> ${{ all: "全部", skill: "技能", extension: "扩展", mcp: "MCP 服务" }[t]}</label>`,
+                    )
+                    .join("")}
+                </div>
+                <div>
+                  <p class="proto-h">其它</p>
+                  <label><input type="checkbox" data-act="inst"${state.market.installedOnly ? " checked" : ""} /> 只看已安装</label>
+                </div>
+              </div>
+              <div class="proto-scroll">
+                <div class="proto-bar">${searchBox()}${sortSelect()}${countText()}</div>
+                <div class="mkt-row-wrap">${list.map(marketRow).join("")}</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      /* ------------------------------ 用例库 ------------------------------ */
+      function caseDetail(c) {
+        const runs = c.runs.map((r, i) => `<span class="proto-pill ${r === "pass" ? "ok" : r === "fail" ? "bad" : "warn"}">第 ${i + 1} 次 ${r}</span>`).join(" ");
+        return `
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+          <div>
+            <div class="proto-row">
+              <strong style="font-size:15px">${esc(c.title)}</strong>
+              ${kindPill(c)}${instPill(c)}${runPill(lastRun(c))}
+            </div>
+            <div class="proto-dim" style="margin-top:4px">
+              技能名 <span class="proto-mono">${esc(c.name)}</span> · 组 ${esc(
+                CASE_GROUPS.find((g) => g.id === c.group).name,
+              )} · 来自 ${esc(c.owner)}
+            </div>
+          </div>
+          <div>
+            <p class="proto-h">执行命令</p>
+            <div class="proto-code">${c.command ? esc(c.command) : "（手工用例，没有可执行命令）"}</div>
+            <div class="proto-dim" style="margin-top:4px">cwd <span class="proto-mono">${esc(c.cwd || "—")}</span></div>
+          </div>
+          <div>
+            <p class="proto-h">期望结果</p>
+            <div>${esc(c.expect)}</div>
+          </div>
+          <div>
+            <p class="proto-h">步骤</p>
+            <div style="white-space:pre-wrap;line-height:1.7">${esc(c.steps)}</div>
+          </div>
+          <div>
+            <p class="proto-h">最近 5 次（本机账本）</p>
+            <div class="proto-row" style="flex-wrap:wrap;gap:6px">${runs || '<span class="proto-dim">还没有跑过</span>'}</div>
+          </div>
+          <div class="proto-row" style="gap:8px;flex-wrap:wrap">
+            ${c.installed ? "" : `<button class="btn" data-act="noop">安装</button>`}
+            ${
+              c.kind === "manual"
+                ? `<button class="btn" data-act="noop">交给 agent 做</button>`
+                : c.installed
+                  ? `<button class="btn" data-act="noop">自动执行</button>`
+                  : `<button class="btn" data-act="noop">安装并执行</button>`
+            }
+            <button class="btn ghost" data-act="noop">编辑</button>
+            <button class="btn ghost" data-act="noop">发布到局域网</button>
+            <span class="proto-grow"></span>
+            <button class="btn ghost" data-act="noop">关掉面板</button>
+          </div>
+        </div>`;
+      }
+
+      function libBody() {
+        const v = state.variant;
+        const cur = caseOf(state.caseId);
+        if (v === "A") {
+          return `
+          <div class="lib-a">
+            <div class="col proto-scroll">
+              <p class="proto-h">组（同名即同组）</p>
+              ${CASE_GROUPS.map(
+                (g) => `
+                <div class="lib-item${state.groupId === g.id ? " on" : ""}" data-act="group" data-v="${g.id}">
+                  <span class="proto-grow proto-ellipsis">${esc(g.name)}</span>
+                  <span class="proto-dim">${casesOf(g.id).length}</span>
+                </div>`,
+              ).join("")}
+              <div class="proto-dim" style="margin-top:8px;font-size:11px">
+                组本身不存颜色 / 顺序；名字改了，用例跟着组名走。
+              </div>
+            </div>
+            <div class="col proto-scroll">
+              <input class="proto-input" placeholder="搜用例" data-act="noop" style="margin-bottom:6px" />
+              ${casesOf(state.groupId)
+                .map(
+                  (c) => `
+                  <div class="lib-item${state.caseId === c.id ? " on" : ""}" data-act="case" data-v="${c.id}" style="align-items:flex-start">
+                    <span class="proto-grow">
+                      <span class="proto-ellipsis" style="display:block">${esc(c.title)}</span>
+                      <span class="proto-dim" style="font-size:11px">${esc(c.name)}</span>
+                    </span>
+                    <span class="proto-row" style="gap:4px">${kindPill(c)}${!c.installed ? '<span class="proto-pill">未装</span>' : ""}${runPill(lastRun(c))}</span>
+                  </div>`,
+                )
+                .join("")}
+            </div>
+            <div class="proto-scroll">${caseDetail(cur)}</div>
+          </div>`;
+        }
+        if (v === "B") {
+          return `
+          <div class="lib-b">
+            <div class="rail proto-scroll">
+              <p class="proto-h">组</p>
+              ${CASE_GROUPS.map(
+                (g) => `
+                <div class="lib-item${state.groupId === g.id ? " on" : ""}" data-act="group" data-v="${g.id}">
+                  <span class="proto-grow proto-ellipsis">${esc(g.name)}</span>
+                  <span class="proto-dim">${casesOf(g.id).length}</span>
+                </div>`,
+              ).join("")}
+            </div>
+            <div class="work">
+              <div class="rail-cases">
+                ${casesOf(state.groupId)
+                  .map(
+                    (c) => `
+                    <div class="rail-case${state.caseId === c.id ? " on" : ""}" data-act="case" data-v="${c.id}">
+                      <div class="proto-ellipsis">${esc(c.title)}</div>
+                      <div class="proto-row" style="gap:4px;margin-top:6px">${kindPill(c)}${runPill(lastRun(c))}</div>
+                    </div>`,
+                  )
+                  .join("")}
+              </div>
+              <div class="proto-scroll">${caseDetail(cur)}</div>
+              <div class="runbar">
+                <span class="proto-dim">选中：${esc(cur.name)}</span>
+                <span class="proto-grow"></span>
+                ${cur.kind === "manual" ? `<button class="btn" data-act="noop">交给 agent 做</button>` : `<button class="btn" data-act="noop">自动执行</button>`}
+                <button class="btn ghost" data-act="noop">批量发布整组</button>
+              </div>
+            </div>
+          </div>`;
+        }
+        return `
+          <div class="lib-c">
+            <div class="proto-bar">${searchBox()}<span class="proto-sep"></span><span class="proto-dim">按组折叠 · 共 ${CASES.length} 条</span><span class="proto-grow"></span><button class="btn ghost" data-act="noop">批量发布…</button></div>
+            <div class="proto-scroll">
+              <div class="flow">
+                ${CASE_GROUPS.map((g) => {
+                  const folded = state.collapsed.has(g.id);
+                  return `
+                  <section>
+                    <div class="grp-head" data-act="fold" data-v="${g.id}">
+                      <span>${folded ? "▸" : "▾"}</span>
+                      <strong>${esc(g.name)}</strong>
+                      <span class="proto-dim">${casesOf(g.id).length} 条</span>
+                    </div>
+                    ${folded ? "" : `<div class="cards">${casesOf(g.id)
+                      .map(
+                        (c) => `
+                      <div class="proto-card" data-act="case" data-v="${c.id}">
+                        <div class="proto-row"><strong class="proto-grow proto-ellipsis">${esc(c.title)}</strong>${runPill(lastRun(c))}</div>
+                        <div class="proto-dim proto-ellipsis" style="margin:4px 0">${c.command ? esc(c.command) : "手工用例"}</div>
+                        <div class="proto-row">
+                          <span class="strip">${c.runs
+                            .map((r) => `<i class="${r === "pass" ? "ok" : r === "fail" ? "bad" : "warn"}"></i>`)
+                            .join("")}</span>
+                          <span class="proto-row" style="gap:4px">${kindPill(c)}${instPill(c)}</span>
+                          <span class="proto-grow"></span>
+                          ${c.installed ? "" : `<button class="btn ghost" data-act="noop">安装</button>`}
+                          <button class="btn" data-act="noop">${c.kind === "manual" ? "交给 agent" : "执行"}</button>
+                        </div>
+                      </div>`,
+                      )
+                      .join("")}</div>`}
+                  </section>`;
+                }).join("")}
+                <div class="proto-dim">滚到底自动再挂下一段（分批，不虚拟滚动）。</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      /* ------------------------------ 渲染 ------------------------------ */
+      function render() {
+        const stage = $("#stage");
+        const v = state.variant;
+        const title = state.screen === "market" ? "插件与 MCP" : "回归用例库";
+        const body = state.screen === "market" ? marketBody() : libBody();
+        const tabs =
+          state.screen === "market"
+            ? `<div class="settings-tabs ext-tabs" style="padding:8px 16px 0">
+                 ${["插件市场", "MCP 市场", "局域网市场"]
+                   .map((t, i) => `<button class="chip${i === 2 ? " on" : ""}" data-act="noop">${t}</button>`)
+                   .join("")}
+               </div>`
+            : "";
+        setHtml(
+          stage,
+          `
+          <div class="proto-back">
+            <div class="proto-sheet">
+              <header>
+                <h1>${title}</h1>
+                <span class="proto-dim">原型 · ${v} · ${NAMES[state.screen][v]}</span>
+                <span class="proto-grow"></span>
+                <button class="btn ghost" data-act="noop">关闭</button>
+              </header>
+              ${tabs}
+              <div class="proto-body">${body}</div>
+            </div>
+          </div>`,
+        );
+        paintSwitcher();
+        paintState();
+      }
+
+      function paintSwitcher() {
+        const el = $("#switcher");
+        setHtml(
+          el,
+          `
+          <button data-act="prev" title="上一个变体（←）">◀</button>
+          <span class="label">${state.variant} · ${NAMES[state.screen][state.variant]}</span>
+          <button data-act="next" title="下一个变体（→）">▶</button>
+          <span class="screens">
+            <button class="chip${state.screen === "library" ? " on" : ""}" data-act="screen" data-v="library">用例库</button>
+            <button class="chip${state.screen === "market" ? " on" : ""}" data-act="screen" data-v="market">市场筛选行</button>
+          </span>`,
+        );
+      }
+
+      function paintState() {
+        const m = state.market;
+        const parts =
+          state.screen === "market"
+            ? [
+                `screen=market variant=${state.variant}`,
+                `分类=${m.cats.size ? [...m.cats].join("+") : "全部"}`,
+                `类型=${m.type}`,
+                `搜索=${m.q ? `"${m.q}"` : "空"}`,
+                `排序=${m.sort}`,
+                `只看已安装=${m.installedOnly ? "是" : "否"}`,
+                `命中=${marketItems().length}/${MARKET.length}`,
+              ]
+            : [
+                `screen=library variant=${state.variant}`,
+                `组=${CASE_GROUPS.find((g) => g.id === state.groupId).name}`,
+                `选中=${caseOf(state.caseId).name}`,
+                `折叠=${[...state.collapsed].join(",") || "无"}`,
+              ];
+        $("#state").textContent = parts.join("\n");
+      }
+
+      function setUrl() {
+        const u = new URL(location.href);
+        u.searchParams.set("screen", state.screen);
+        u.searchParams.set("variant", state.variant);
+        history.replaceState(null, "", u);
+      }
+
+      function cycle(step) {
+        const list = VARIANTS[state.screen];
+        const i = list.indexOf(state.variant);
+        state.variant = list[(i + step + list.length) % list.length];
+        setUrl();
+        render();
+      }
+
+      document.addEventListener("click", (ev) => {
+        const hit = ev.target.closest("[data-act]");
+        if (!hit) return;
+        const act = hit.dataset.act;
+        const val = hit.dataset.v;
+        if (act === "next") return cycle(1);
+        if (act === "prev") return cycle(-1);
+        if (act === "screen") {
+          state.screen = val;
+          state.variant = "A";
+          setUrl();
+          return render();
+        }
+        if (act === "group") {
+          state.groupId = val;
+          state.caseId = casesOf(val)[0]?.id ?? state.caseId;
+          return render();
+        }
+        if (act === "case") {
+          state.caseId = val;
+          return render();
+        }
+        if (act === "fold") {
+          state.collapsed.has(val) ? state.collapsed.delete(val) : state.collapsed.add(val);
+          return render();
+        }
+        if (act === "cat") {
+          const c = val;
+          const on = hit.type === "checkbox" ? hit.checked : !catOn(c);
+          on ? state.market.cats.add(c) : state.market.cats.delete(c);
+          return render();
+        }
+        if (act === "type") {
+          state.market.type = val;
+          return render();
+        }
+        if (act === "inst") {
+          state.market.installedOnly = hit.checked;
+          return render();
+        }
+        if (act === "noop") return;
+      });
+
+      document.addEventListener("change", (ev) => {
+        const hit = ev.target.closest("[data-act]");
+        if (!hit) return;
+        if (hit.dataset.act === "sort") {
+          state.market.sort = hit.value;
+          return render();
+        }
+      });
+
+      document.addEventListener("input", (ev) => {
+        const hit = ev.target.closest("[data-act]");
+        if (!hit) return;
+        if (hit.dataset.act === "q") {
+          const pos = hit.selectionStart;
+          state.market.q = hit.value;
+          render();
+          const again = document.querySelector('[data-act="q"]');
+          again?.focus();
+          try {
+            again?.setSelectionRange(pos, pos);
+          } catch {
+            /* 原型里丢了光标不算事 */
+          }
+        }
+      });
+
+      document.addEventListener("keydown", (ev) => {
+        const t = ev.target;
+        if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        if (ev.key === "ArrowRight") cycle(1);
+        if (ev.key === "ArrowLeft") cycle(-1);
+      });
+
+      render();
+    </script>
+  </body>
+</html>
