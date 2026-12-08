@@ -37,20 +37,32 @@ const NAME = "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」�
 // those are sentence punctuation, and letting them in would swallow the words after a path.
 const WIDE_NAME = "[^`'\"<>|*?:\\[\\]{}，。；：！？、『』《》\\\\/]";
 // i18n-ignore-end
-const WIN_ABS = `[A-Za-z]:[\\\\/](?:${NAME}+[\\\\/])*${NAME}+\\.[A-Za-z0-9]{1,10}`;
-const POSIX_ABS = `(?<![\\w.])/(?:${NAME}+/)+${NAME}+\\.(?:${CODE_EXT})`;
-const REL_DIR = `(?<![\\w./\\\\])(?:\\.{1,2}[\\\\/])?(?:${NAME}+[\\\\/])+${NAME}+\\.(?:${CODE_EXT})`;
-const WIDE_WIN_ABS = `[A-Za-z]:[\\\\/](?:${WIDE_NAME}+[\\\\/])*${WIDE_NAME}+\\.[A-Za-z0-9]{1,10}`;
-const WIDE_POSIX_ABS = `/(?:${WIDE_NAME}+/)+${WIDE_NAME}+\\.(?:${CODE_EXT})`;
-const WIDE_REL_DIR = `(?:\\.{1,2}[\\\\/])?(?:${WIDE_NAME}+[\\\\/])+${WIDE_NAME}+\\.(?:${CODE_EXT})`;
+/** 三对结构完全相同的 grammar，只差名字字符集：句子里的裸路径用 `NAME`（要 lookbehind 才不咬住前
+ * 一个词），反引号里的整段用 `WIDE_NAME`（整段锚定，不需要 lookbehind）。从这里生成，别手抄第二遍 ——
+ * 两套靠肉眼保持同步，迟早出现「正文能点、反引号里点不动」那种分叉。 */
+function grammar(name: string, lookbehind: boolean) {
+  return {
+    win: `[A-Za-z]:[\\\\/](?:${name}+[\\\\/])*${name}+\\.[A-Za-z0-9]{1,10}`,
+    posix: `${lookbehind ? "(?<![\\w.])" : ""}/(?:${name}+/)+${name}+\\.(?:${CODE_EXT})`,
+    rel: `${lookbehind ? "(?<![\\w./\\\\])" : ""}(?:\\.{1,2}[\\\\/])?(?:${name}+[\\\\/])+${name}+\\.(?:${CODE_EXT})`,
+  };
+}
+const PLAIN = grammar(NAME, true);
+const WIDE = grammar(WIDE_NAME, false);
 // A bare name (`问题记录.md`) is deliberately NOT a path: it does not say where the file is, and
 // guessing a directory for it opens the wrong file sooner or later. Use a path, or the file manager.
-const PATH_RE = new RegExp(`(${WIN_ABS})|(${POSIX_ABS})|(${REL_DIR})`, "g");
+const PATH_RE = new RegExp(`(${PLAIN.win})|(${PLAIN.posix})|(${PLAIN.rel})`, "g");
 // The code-span grammar, anchored to the whole span. Only this one gets the wide name class.
-const PATH_WHOLE = new RegExp(`^(?:${WIDE_WIN_ABS}|${WIDE_POSIX_ABS}|${WIDE_REL_DIR})$`);
+const PATH_WHOLE = new RegExp(`^(?:${WIDE.win}|${WIDE.posix}|${WIDE.rel})$`);
 // A *spaced* name is only unambiguous behind one of these prefixes: `cat D:\a\b.md` and
 // `my report/x.md` must stay plain code, not become links that 404 when clicked.
 const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
+// 空格还有第二关：一条绝对路径 + 参数与「名字里带空格的路径」是同一个形状（`/mnt/my dir/a.md` 与
+// `/usr/bin/python3 tools/gen.py` 都是 `A B/C`）。这两条只否掉两种**明确**的命令形状 —— 以 `-` 开头的
+// 开关，以及可执行/脚本名后面还跟着参数；裸命令名（`python3 tools/gen.py`）与 `Program Files\…` 在语法上
+// 分不出来，D547 的「代价」记着这条没解。
+const CLI_FLAG = /(?:^|[\s（【「、，：；])-{1,3}[A-Za-z]/;
+const CLI_EXE_BEFORE_ARG = /\.(?:exe|com|bat|cmd|ps1|sh|bash|py|js|mjs|cjs|jar|pl|rb|vbs|scr)\s/i;
 // A second *path head* — a drive, `/`, `./`, `../` starting right after whitespace or CJK
 // punctuation — means the span holds **two** paths (`D:\a b\c.md 以及 D:\d\e.md`,
 // `/mnt/a b.md 和 /opt/c d.md`): refuse rather than link the whole run. A `/` that follows a name
@@ -67,7 +79,10 @@ export function looksLikePath(text: string): boolean {
   const t = text.trim();
   if (!t || t.length > 400 || /^[a-z]+:\/\//i.test(t)) return false;
   if ((t.match(PATH_HEADS) ?? []).length > 1) return false;
-  if (/\s/.test(t) && !SPACED_PREFIX.test(t)) return false;
+  if (/\s/.test(t)) {
+    if (!SPACED_PREFIX.test(t)) return false;
+    if (CLI_FLAG.test(t) || CLI_EXE_BEFORE_ARG.test(t)) return false;
+  }
   return PATH_WHOLE.test(t);
 }
 

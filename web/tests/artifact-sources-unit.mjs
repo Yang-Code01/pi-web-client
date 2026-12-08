@@ -115,24 +115,43 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   // 现场那份：目录带空格与括号。
   const deck = "D:\\月报\\202410 (2)\\202410\\CASPh3月報_202611_更新_20261207.pptx";
   assert.equal(looksLikePath(deck), true);
+  // 全角括号是这次一起放宽的口径 —— 下面这两条**没有空格**，改之前同样点不动（旧 SPAN_NAME 也排除 【】「」）。
   assert.equal(looksLikePath("D:\\月报【终版】\\简报.pptx"), true);
+  assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
   assert.equal(looksLikePath("/mnt/my dir/a.md"), true);
   assert.equal(looksLikePath("./my dir/a.md"), true);
-  // 不带空格的照旧，一个字都没放松
+  // 名字里面的 `/` 只是分隔符，不算「第二份路径」
+  assert.equal(looksLikePath("/mnt/a b/c.md"), true);
+  assert.equal(looksLikePath("D:\\Program Files\\node\\工具目录\\a.exe"), true);
+  // 不带空格的老口径照旧（grammar 现在由同一个工厂生成，没有第二套手抄）
   assert.equal(looksLikePath("src/app.ts"), true);
   assert.equal(looksLikePath("问题记录.md"), false);
-  // 带空格但「整段不是一个路径」的一律不算：命令片段、相对路径、路径后面还跟着说明文字
+  // 「整段不是一个路径」的不算，三种形状分开列：
+  // (a) 首词是裸命令名 / 相对路径
   assert.equal(looksLikePath("cat D:\\a\\b.md"), false);
   assert.equal(looksLikePath("npm --prefix web run build"), false);
   assert.equal(looksLikePath("my report/x.md"), false);
+  // (b) 路径后面还跟着说明文字
   assert.equal(looksLikePath("D:\\a\\b.md 是原件，没动过"), false);
-  assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
-  // 两处路径头就算两份路径，不分盘符还是 POSIX（POSIX 那侧没有盘符可数，得数「空白/标点后的 /」）
+  assert.equal(looksLikePath("D:\\a\\b.md，还有别的"), false);
+  // (c) 绝对路径 + 参数：以 `-` 开头的开关，或可执行/脚本名后面还有参数（CLI_FLAG / CLI_EXE_BEFORE_ARG）
+  assert.equal(looksLikePath("/bin/rm -rf build.log"), false);
+  assert.equal(looksLikePath("C:\\Program Files\\node.exe app.js"), false);
+  assert.equal(looksLikePath("C:\\Windows\\System32\\cmd.exe /c dir"), false);
+  // 两份路径：数「路径头」，不分盘符还是 POSIX（POSIX 那侧没有盘符可数，得数「空白/标点后的 /」）
   assert.equal(looksLikePath("/mnt/a b.md 和 /opt/c d.md"), false);
   assert.equal(looksLikePath("./a b/c.md ../d e/f.md"), false);
-  // 而名字里面的 `/` 只是分隔符，不算第二个头
-  assert.equal(looksLikePath("/mnt/a b/c.md"), true);
-  // 抽取（聊天「本轮产物」用的就是它）：反引号里那条要抽出来，裸名字不要
-  const reply = [`\`${deck}\``, "", "（同目录里 `CASPh3月報_202611.pptx` 是原件。）"].join("\n");
+  assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
+  // 已知边界（D547 的「代价」）：裸命令名 + 相对路径与「名字里带空格的目录」同形（`Program Files\\…` 就是反例），
+  // grammar 分不出来，这条仍会被当成路径。断言把现状钉住，以后要动会立刻看到。
+  assert.equal(looksLikePath("/usr/bin/python3 tools/gen.py"), true);
+  // 抽取（聊天「本轮产物」用的就是它）：反引号里那条要抽出来，裸名字与命令行都不要
+  const reply = [
+    `\`${deck}\``,
+    "",
+    "（同目录里 `CASPh3月報_202611.pptx` 是原件。）",
+    "",
+    "命令：`C:\\Program Files\\node.exe app.js`",
+  ].join("\n");
   assert.deepEqual(extractMentionedPaths(reply), [deck]);
 });

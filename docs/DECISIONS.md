@@ -10941,7 +10941,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 1. **两套 grammar 分口径，不合并。** `NAME`（句子里的裸路径，`PATH_RE` 用）保持「不许空格、不许全角括号」—— 那里的空格分不清「名字里的」还是「路径后面的正文」，放宽会把说明文字一起吞进链接。
 2. **反引号里另开一套 `WIDE_NAME`**：允许内部空格与 `（）【】「」`。整段已经被反引号框住，边界是明确的。`，。；：！？、『』《》` 仍然排除：它们是句子标点，不是名字的一部分。
-3. **带空格的必须有前缀**：以 `D:\`、`/`、`./`、`../` 开头才算。否则 `cat D:\a\b.md`、`npm --prefix web run build`、`my report/x.md` 都会变成可点链接，点了报错。
+3. **带空格的必须有前缀、且不像命令行**：以 `D:\`、`/`、`./`、`../` 开头才算。否则 `cat D:\a\b.md`、`npm --prefix web run build`、`my report/x.md` 都会变成可点链接，点了报错。前缀之外还要否掉两种**明确的**命令形状：以 `-` 开头的开关（`/bin/rm -rf build.log`）、可执行/脚本名后面还跟着参数（`C:\Program Files\node.exe app.js`）—— 否则它们会整段匹配成一条链接，并被 `extractMentionedPaths` 收进「本轮产物」。
 4. **整段锚定、只认一份路径**：regex 必须从开头一直匹配到 `.扩展名` 结束（所以 `D:\a\b.md 是原件` 不算）；出现第二个「路径头」（盘符、`/`、`./`、`../` 且紧跟在空白或全角标点之后）直接拒，不猜 —— `D:\a b\c.md 以及 D:\d\e.md` 与 `/mnt/a b.md 和 /opt/c d.md` 都是两份路径。名字**内部**的 `/` 是分隔符，不算第二个头（`/mnt/a b/c.md` 仍是一份）。
 5. **交付提示词补一句**：`bridge/src/delivery.ts` 要求模型「正文里写路径一律用反引号包起来」。排版是模型的决定，工具只能把约定说清楚。
 6. **不做文件名模糊匹配**（现场那条消息里「月报 / 月報」简繁之差）：打不开就照实说「文件不存在」；相近名提示会把人带到相似但不同的文件上。
@@ -10950,6 +10950,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 - `（）【】「」` 进了名字字符集，`【】` 包裹的术语也可能成为路径的一部分 —— 但整段必须以扩展名结尾才成链接，`见【附录】/a.md` 这种存活不下来。
 - 前缀规则让「相对路径 + 空格」（`my report/x.md`）仍然点不动，这是有意的取舍：分不清就不猜，改用反引号（有了第 5 条，模型会这么写）。
+- **已知边界**：裸命令名 + 相对路径（`/usr/bin/python3 tools/gen.py`）仍会被当成路径。它与「名字里带空格的目录」（`C:\Program Files\x\a.exe`）在语法上完全同形（都是 `A B/C`），任何判据都会连带误杀后者，所以认输并在单测里把现状钉住。
 - 两个名字字符类（`NAME` / `WIDE_NAME`）整段标 `i18n-ignore`，不再往 `en.ts` / `ja.ts` 里塞同文同字的假译文 —— 旧的那对 `NAME` 假译文已删（i18n 键数因此少一个）。
 
 **验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
