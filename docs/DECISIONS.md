@@ -10915,8 +10915,25 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`probes/peer-preview-fullscreen.mjs`（假 API + 真构建产物，不用起 bridge）14 条：iframe 里 `fullscreenElement` 是弹窗、几何 = 外层视口 1240×820（不是 iframe 的 900×600）、还原 / Esc 退回、`document.exitFullscreen()`（浏览器发起、不走按钮）也能把 `.max` 与按钮一起收回、全屏里点 ✕ 先退全屏、`fullscreenEnabled=false` 与 `requestFullscreen()` 被拒两条都退回 `.max`（880×580）、独立 `/peer` 页同样全屏。把 `web/src/peer/{modal-move,preview-layer,layer-band}.ts` 与 `peer.css`、`app.ts` 的改动 stash 掉重编再跑，红 5 条（最大化后 `fullscreenElement` 为 null、几何停在 880×580），恢复后全过。`npm --prefix web run typecheck`、`npm run lint`、`prettier --check`、`npm run size-budget` 通过。**没验的**：外层包在 `zoom:1.5` 里的那种主界面（真机是 `#app { zoom }`）—— Playwright 在祖先 `zoom` 下算的点击坐标会偏、落不到卡片上；全屏几何与 `zoom` 无关（CSS 只有 `inset: 0`，一个 `vw`/`vh` 都没用），所以那一条留在人工验收。
 
+## D546 浏览器定位拿不到时按出口 IP 粗定到城市：桥多一条 `/api/weather/locate`（用户 2026-12-07「浏览器已经允许了获取位置，但是还是显示无法定位」）
 
-## D546 反引号里「整段就是一个路径」可以有空格与全角括号；裸写在句子里的仍然不许（#936）
+**问题。** 用户明明在浏览器里允许了定位，天气面板仍显示「无法定位，请选一座城市」。查下来不是权限问题：Edge 的 `profile.content_settings.exceptions.geolocation` 里 `http://127.0.0.1:7864` 是 `setting: 1`（允许），Windows 自己的定位也正常（`lfsvc` 在跑、ConsentStore 是 Allow、WinRT `Geolocator` 1.8 秒就拿到坐标）。坏在 Chromium 的定位实现：它把 Wi-Fi / 基站信息发给 **Google 的网络定位服务**（`https://www.googleapis.com/geolocation/v1/geolocate`），这台网络里那个域名直连返回 `000`，于是 `getCurrentPosition` 无论等 3 秒还是 20 秒都只回 `code: 3 Timeout expired`。面板自带的 3 秒上限只是让这个失败更快显形，不是根因。
+
+**决定。**
+
+- 桥新增 `GET /api/weather/locate`：调 BigDataCloud 的 `reverse-geocode-client` **不带坐标**（这个端点不带坐标就是按请求方出口 IP 反查），回 `{ lat, lon, city, region }`；走已有白名单 host（`api.bigdatacloud.net`，307 到 `api-bdc.io` 也认），1 小时缓存，上游失败 / 坐标非法都回 `200 null` —— 前端据此退回原来的「选一座城市」。
+- 前端 `boot()` 里**两条定位并行**：`weatherApi.ipLocate()` 先发出去，`locate()`（浏览器定位，3 秒上限）照旧等；浏览器成功就照旧用它的坐标 + `reverse` 反查名字，失败才用 IP 结果改「我的位置」那一格的坐标与城市名。两边都拿不到才 `geoNote = true`、把焦点放进搜索框。
+- IP 兜底结果最多等 4 秒（`Promise.race`）：桥自己的上游超时是 12 秒，面板不该为一次兜底挂那么久。
+- 不引入第二个定位服务 / 密钥 / 新域名；不把 `navigator.geolocation` 的超时调长（20 秒一样回不来，只会更慢）。
+
+**为什么。** 天气要的是城市级位置，IP 反查的精度（实测南京：31.94, 118.68）完全够；而浏览器定位这条路在这台网络里根本没有可用通道，权限、系统设置全都对也救不回来。放在桥里做而不是前端直连，是为了守住「浏览器一个外部域名都不连」这条（远程 / 隧道客户端也照常工作），也顺手复用已有的缓存与白名单。隐私上不多暴露什么：任何 HTTPS 请求本来就带出口 IP，桥也是本机进程。
+
+**代价 / 可改。** ①IP 定到的是运营商出口，开了 VPN / 代理时可能偏到别的城市，且精度只有城市级；面板目前不标注「这是按 IP 猜的」，用户可能以为它是精确定位。②每开一次面板会多打一次桥（1 小时缓存，命中时不打上游）。③只对「我的位置」第一格生效；用户手动加的城市不受影响。④这台机器上 Chromium 定位仍然不可用，换网络后浏览器定位成功时会自动优先用它（IP 请求白打一次，可忽略）。
+
+**验证。** `bridge/tests/weather-unit.mjs` 第 9 段：不带 `latitude/longitude` 才是 IP 查询、1 小时缓存内只打一次上游、上游抛错 / 非法坐标 / `null` 或空串字段都回 `null`（`Number(null)` 是 0，不能变成「几内亚湾定位」）。`probes/weather.mjs` 第 7 段（真 Chromium + 丢弃式 bridge，定位脚本钉死为失败）：先给一个「有坐标没城市名」的兜底 —— 仍显示「无法定位」且不改我的位置（名字与数据不错配）；再给南京市 —— 不再出现提示、我的位置换成南京市 / 江苏省、不抢搜索框焦点。79/79 通过。真网再调一次 `handleWeather`（默认 fetch）：`200 {"lat":31.94,"lon":118.68,"city":"南京市","region":"江苏省"}`，1.8 秒（含一次 307 到 `api-bdc.io`）。
+
+
+## D547 反引号里「整段就是一个路径」可以有空格与全角括号；裸写在句子里的仍然不许（#936）
 
 **问题**：`D:\月报\202410 (2)\202410\CASPh3月報_202611_更新_20261207.pptx` 在气泡里是一块灰 chip、点不动，而同一条消息里 `D:\月报\202611更新_变更一览.md` 是绿色链接 —— 差别只有目录名里那个空格。`web/src/md.ts` 的 `looksLikePath()` 用一条 `/\s/` 把带空格的整段路径一票否决。后果不止是点不动：`extractMentionedPaths()` 走同一套 grammar，所以那份 pptx 连「本轮产物」都进不去。站内翻页本身是好的（实测同一份 55 页 pptx：首次 17.7s 出 PDF、缓存命中 1ms、`%PDF-`、54 页），只是没人能点到它。
 
@@ -10936,3 +10953,4 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - 两个名字字符类（`NAME` / `WIDE_NAME`）整段标 `i18n-ignore`，不再往 `en.ts` / `ja.ts` 里塞同文同字的假译文 —— 旧的那对 `NAME` 假译文已删（i18n 键数因此少一个）。
 
 **验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
+

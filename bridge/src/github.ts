@@ -17,6 +17,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
+import { pullRowOf } from "./github-pull.ts";
+import type { PullRow } from "./github-pull.ts";
 import { readSecret, writeSecret } from "./dpapi.ts";
 import { agentDir, readJson, statePath, writeJson } from "./paths.ts";
 
@@ -596,37 +598,6 @@ async function fetchAll(
   }
   // 走到这儿只有一种可能：翻满了 `MAX_PAGES` 页。上游若真有这么多，就当异常上游停下，并说没读全。
   return { rows: out, complete: false };
-}
-
-/** 面板要用的一行 PR。字段直接落成页面认识的名字，别让前端再猜一次 GitHub 的形状。 */
-export interface PullRow {
-  number: number;
-  title: string;
-  draft: boolean;
-  author: string;
-  head: string;
-  base: string;
-  updatedAt: string;
-  url: string;
-  additions: number;
-  deletions: number;
-  changedFiles: number;
-}
-
-export function pullRowOf(raw: any): PullRow {
-  return {
-    number: Number(raw?.number ?? 0),
-    title: String(raw?.title ?? ""),
-    draft: Boolean(raw?.draft),
-    author: String(raw?.user?.login ?? ""),
-    head: String(raw?.head?.ref ?? ""),
-    base: String(raw?.base?.ref ?? ""),
-    updatedAt: String(raw?.updated_at ?? ""),
-    url: String(raw?.html_url ?? ""),
-    additions: Number(raw?.additions ?? 0),
-    deletions: Number(raw?.deletions ?? 0),
-    changedFiles: Number(raw?.changed_files ?? 0),
-  };
 }
 
 /** 面板要用的一行 issue。与 `web/src/github-shared.ts` 的 `IssueRow` 逐字对应。 */

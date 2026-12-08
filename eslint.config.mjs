@@ -19,7 +19,7 @@ const SRC = ["web/src/**/*.ts", "bridge/src/**/*.ts", "bridge/ext/**/*.ts", "pee
 
 // web 可以拿来用的 bridge / peer 文件：只放「协议 / 纯函数」，前后端必须共用同一份定义。
 // 新增一项要在 PR 里说明为什么不能各写一份。
-const SHARED_BRIDGE = ["./src/frames.ts", "./src/review-verdicts.ts", "./src/review-conv.ts"];
+const SHARED_BRIDGE = ["./src/frames.ts", "./src/review-verdicts.ts", "./src/review-conv.ts", "./src/git-refs.ts"];
 // 斗地主那几份都是纯函数 / 纯常量，两边必须是同一个定义：
 // - rules.ts：牌型与比大小，页面出牌前要预判（与服务端判罚一致）；
 // - ai.ts：findMoves 生成「能压住的候选」，页面「提示」与托管共用（策略一处，不两份）；

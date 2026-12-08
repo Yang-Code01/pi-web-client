@@ -37,7 +37,7 @@ export {
   slotOf,
 } from "./reviewauto-rounds.ts";
 import { mergeTwinFindings } from "./frames.ts";
-import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+import type { ReviewFinding, ReviewMark, ReviewPick, ReviewRunStatus } from "./frames.ts";
 import {
   DEFAULT_CHECK,
   asMergeMethod,
@@ -81,16 +81,10 @@ export interface AutoModel {
   label: string;
 }
 
-/** 这一条自动评审评的是什么（与手动「开始评审」的四块一对一）。 */
-export interface AutoScope {
-  mode: ReviewMode;
-  base: string;
-  target: string;
-  commit: string;
-  pr: number;
-}
+/** 这一条自动评审评的是什么：与面板「评什么」同一组字段（含本地检出），别再抄一份。 */
+export type AutoScope = Pick<ReviewPick, "mode" | "base" | "target" | "commit" | "pr" | "worktree">;
 
-export interface AutoConfig extends AutoScope {
+export interface AutoConfig extends Omit<AutoScope, "worktree"> {
   /** 仓库约定（面板可改；老状态没有这一格，读的时候补默认）。 */
   conv: AutoConventions;
   models: { a: AutoModel; b: AutoModel };
@@ -492,6 +486,7 @@ export function scopeForRound(config: AutoConfig, n: number): AutoScope {
     target: config.target,
     commit: config.commit,
     pr: config.pr,
+    worktree: config.mode === "worktree" ? config.cwd : "",
   };
   if (config.mode !== "workspace" || !config.baseSha) return base;
   if (n <= 1) return base;
@@ -904,7 +899,9 @@ function normalizeFix(raw: any): AutoFix {
  */
 export function normalizeAuto(raw: any): AutoState {
   const config: AutoConfig = {
-    mode: ["workspace", "range", "commit", "pr"].includes(raw?.config?.mode) ? raw.config.mode : "workspace",
+    mode: ["workspace", "range", "commit", "pr", "worktree"].includes(raw?.config?.mode)
+      ? raw.config.mode
+      : "workspace",
     base: String(raw?.config?.base ?? ""),
     target: String(raw?.config?.target ?? ""),
     commit: String(raw?.config?.commit ?? ""),

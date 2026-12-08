@@ -21464,6 +21464,16 @@ body.row-resizing {
   font-size: 11px;
   color: var(--faint);
 }
+/* 检出路径可能很长：一行省略，不把窄面板撑破。 */
+.rv-scope .rv-wtpath {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .rv-scope .rv-ref {
   flex: 1 1 auto;
   min-width: 0;

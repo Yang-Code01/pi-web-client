@@ -14,6 +14,7 @@ const KNOWN: Record<string, string> = {
   worker_spawn: "评审进程没起来",
   busy: "这个会话的评审额度满了，先停一个再开",
   dup_pr: "这个会话已经在评这个 PR 了",
+  worktree_missing: "本地检出找不到了，重选一份再评。",
   not_git: "这个目录不是 git 仓库，没有东西可评。",
   ocr_missing: "没装 ocr（代码评审要用）",
   ocr_too_old: "ocr 版本太老，需要 1.9.0 以上",
