@@ -134,7 +134,7 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   // (b) 路径后面还跟着说明文字
   assert.equal(looksLikePath("D:\\a\\b.md 是原件，没动过"), false);
   assert.equal(looksLikePath("D:\\a\\b.md，还有别的"), false);
-  // (c) 绝对路径 + 参数：以 `-` 开头的开关，或可执行/脚本名后面还有参数（CLI_FLAG / CLI_EXE_BEFORE_ARG）
+  // (c) 绝对路径 + 参数：以 `-` 开头的开关（CLI_FLAG），或可执行/脚本名后面还有参数（EXT_BEFORE_SPACE）
   assert.equal(looksLikePath("/bin/rm -rf build.log"), false);
   assert.equal(looksLikePath("C:\\Program Files\\node.exe app.js"), false);
   assert.equal(looksLikePath("C:\\Windows\\System32\\cmd.exe /c dir"), false);
@@ -142,6 +142,10 @@ test("反引号里整段是一个路径时，空格与全角括号都算文件�
   assert.equal(looksLikePath("D:\\a\\b.md README.md"), false);
   assert.equal(looksLikePath("D:\\a\\b.md and a.txt"), false);
   assert.equal(looksLikePath("D:\\报告\\a.pptx v2.0"), false);
+  // 而版本号目录的尾巴是纯数字，不算「扩展名 + 空格」，必须继续成链接（EXT_BEFORE_SPACE 只认带字母的）
+  assert.equal(looksLikePath("D:\\项目\\1.0 版\\a.pptx"), true);
+  assert.equal(looksLikePath("D:\\报告\\v3.1 final\\a.pptx"), true);
+  assert.equal(looksLikePath("D:\\月报\\2026.12 版\\a.pptx"), true);
   // 反过来：名字里带空格、扩展名在句尾的真文件必须继续算路径
   assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
   assert.equal(looksLikePath("D:\\Program Files\\My App.exe"), true);
