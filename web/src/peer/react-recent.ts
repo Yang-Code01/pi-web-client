@@ -35,8 +35,21 @@ export function normalizeReactRecent(raw: unknown): string[] {
   return out;
 }
 
+/**
+ * 真实浏览器那份存储。**读这个属性本身就会抛**（禁站点数据、沙箱 iframe 里的 `SecurityError`），
+ * 所以取存储也得包在 try 里 —— 不然「隐私模式下退化成空数组」这句话只在读到之后才成立。
+ */
+function browserStore(): KeyValueStore | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** 读最近用过的回应（降序，最新在最前）。坏数据、隐私模式下都退化成空数组，不抛。 */
-export function readReactRecent(store: KeyValueStore): string[] {
+export function readReactRecent(store: KeyValueStore | null = browserStore()): string[] {
+  if (!store) return [];
   try {
     return normalizeReactRecent(JSON.parse(store.getItem(REACT_RECENT_KEY) ?? "[]"));
   } catch {
@@ -45,10 +58,10 @@ export function readReactRecent(store: KeyValueStore): string[] {
 }
 
 /** 记一条「用这个表情回应了」。只有真的加上了才调；取消回应不进来（不然取消会把冷门表情顶到最前）。 */
-export function pushReactRecent(store: KeyValueStore, emoji: string): string[] {
+export function pushReactRecent(emoji: string, store: KeyValueStore | null = browserStore()): string[] {
   const next = [emoji, ...readReactRecent(store).filter((x) => x !== emoji)].slice(0, REACT_RECENT_MAX);
   try {
-    store.setItem(REACT_RECENT_KEY, JSON.stringify(next));
+    store?.setItem(REACT_RECENT_KEY, JSON.stringify(next));
   } catch {
     /* 隐私模式：记不住最近用过的，不该因此发不出回应 */
   }

@@ -8,7 +8,7 @@
  * 只认「能从一条消息里读出我已回应的表情」与「切换回应」两件事。
  */
 import { tr } from "../i18n/index.ts";
-import { placeMenu } from "../menuplace.ts";
+import { stickMenu } from "../menuplace.ts";
 import { h } from "./dom.ts";
 import { emojiPanel } from "./emoji.ts";
 import { ic } from "./icons.ts";
@@ -64,8 +64,8 @@ export function reactStrip<E, T>(e: E, t: T, host: ReactMenuHost<E, T>): HTMLEle
 }
 
 /**
- * 整块表情面板：复用输入区那块（`emojiPanel` 的回应模式），挂在 `#layer` 上按 `placeMenu`
- * 贴着「更多」那颗按钮落位。回应模式没有「我的表情」页签、已回应的格子带底色；
+ * 整块表情面板：复用输入区那块（`emojiPanel` 的回应模式），挂在 `#layer` 上按 `stickMenu`
+ * 贴着「更多」那颗按钮落位（落位规矩只有那一份，别在这儿另写一遍）。回应模式没有「我的表情」页签、已回应的格子带底色；
  * 选完就关面板并立刻切换回应。
  */
 export function openReactPanel<E, T>(anchor: DOMRect, e: E, t: T, host: ReactMenuHost<E, T>): void {
@@ -77,14 +77,11 @@ export function openReactPanel<E, T>(anchor: DOMRect, e: E, t: T, host: ReactMen
       host.react(e, t, emoji);
     },
     close: host.closeLayer,
-    react: { mine: host.mine(e), recent: readReactRecent(window.localStorage) },
+    react: { mine: host.mine(e), recent: readReactRecent() },
   });
   panel.classList.add("ep-layer");
   host.layer.append(scrim, panel);
-  const size = { w: panel.offsetWidth, h: panel.offsetHeight };
-  const at = placeMenu(anchor, size, { w: window.innerWidth, h: window.innerHeight }, { gap: 8 });
-  panel.style.left = `${at.left}px`;
-  panel.style.top = `${at.top}px`;
-  // 矮窗口 / 字号拉大时面板会比一侧空间高：封顶到那一侧，体内自己滚，底栏不许被挤掉。
-  if (at.maxHeight < size.h) panel.style.height = `${at.maxHeight}px`;
+  // 矮窗口 / 字号拉大时 `stickMenu` 会封 `max-height`：面板是 flex 列，`.ep-scroll` 自己缩、自己滚，
+  // 底栏（`flex: none`）跟着留在面板里，不会被挤掉。
+  stickMenu(panel, anchor, { gap: 8 });
 }

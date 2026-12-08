@@ -297,7 +297,8 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
   };
 
   const showEmoji = (): void => {
-    lastTab = "emoji";
+    // 回应面板不写这个「上次停在哪一页」：它跟输入区那块共用，写进去等于把「我的表情」页签悄悄忘掉。
+    if (!react) lastTab = "emoji";
     panel.classList.remove("stickers-on");
     jumps.get("sticker")?.classList.remove("on");
     const q = search.value.trim();

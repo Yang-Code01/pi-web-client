@@ -2180,7 +2180,7 @@ async function react(e: Entry, t: Thread, emoji: string): Promise<void> {
   try {
     await postJson("/api/peer/react", { peer: t.nodeId, id: e.id, emoji, on });
     // 只记「真的加上了」的那一下：取消回应不该把那个表情当成最近用过的（D549）。
-    if (on) pushReactRecent(window.localStorage, emoji);
+    if (on) pushReactRecent(emoji);
     await loadMessages(t.nodeId);
     renderMain();
   } catch (err) {

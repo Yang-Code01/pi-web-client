@@ -54,18 +54,23 @@ test("存的条数超过上限只留前 24 条", () => {
 
 test("新用的排到最前，重复用的顶上来而不是出现两次", () => {
   const store = fakeStore(["🍕", "🦄"]);
-  assert.deepEqual(pushReactRecent(store, "🦄"), ["🦄", "🍕"]);
+  assert.deepEqual(pushReactRecent("🦄", store), ["🦄", "🍕"]);
   assert.deepEqual(readReactRecent(store), ["🦄", "🍕"]);
 });
 
 test("写不进去（隐私模式）不抛，回应照样发得出去", () => {
   const store = fakeStore(undefined, { readonly: true });
-  assert.deepEqual(pushReactRecent(store, "🦄"), ["🦄"]);
+  assert.deepEqual(pushReactRecent("🦄", store), ["🦄"]);
+});
+
+test("连 localStorage 都拿不到（沙箱 / 禁站点数据）也不抛，读到空、写不进去", () => {
+  assert.deepEqual(readReactRecent(null), []);
+  assert.deepEqual(pushReactRecent("🦄", null), ["🦄"]);
 });
 
 test("一直加也不会超过上限，最老的被挤掉", () => {
   const store = fakeStore();
-  for (let i = 0; i < REACT_RECENT_MAX + 5; i++) pushReactRecent(store, `e${i}`);
+  for (let i = 0; i < REACT_RECENT_MAX + 5; i++) pushReactRecent(`e${i}`, store);
   const list = readReactRecent(store);
   assert.equal(list.length, REACT_RECENT_MAX);
   assert.equal(list[0], `e${REACT_RECENT_MAX + 4}`);
