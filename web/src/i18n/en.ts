@@ -216,8 +216,6 @@ export const en: Dict = {
     "Web Push is subscribed on {p1} devices. Test notifications ignore the toggle and also fire while the page is in front.",
   "Web Push 订阅 {p1} 台设备": "Web Push subscribed on {p1} devices",
   "Web Push 送达 {p1} 台；微信：{p2}": "Web Push delivered to {p1} devices; WeChat: {p2}",
-  "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]":
-    "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]",
   "[图片]": "[image]",
   "[图片：{p1}]": "[image: {p1}]",
   "agent 正在推进": "Agent is working",
@@ -4866,6 +4864,7 @@ export const en: Dict = {
   原始大小: "Actual size",
   "发送给 {p1} 人": "Send to {p1}",
   "回应 {p1}": "React {p1}",
+  更多表情: "More reactions",
   在新标签页里单独打开内网通: "Open LAN chat in a new tab",
   在聊天里定位: "Show in chat",
   多选: "Select",
@@ -5212,6 +5211,13 @@ export const en: Dict = {
   "代码评审 {p1}#{p2}": "Code review of {p1}#{p2}",
   "只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}":
     "Only PRs of this session's repository can be reviewed: this card is {p1}, the session is {p2}",
+  "交给主界面的「代码评审」评这个 PR": "Hand this PR to the main window's Code review",
+  "没等到会话列表：连上桥、在 {p1} 的检出里开一条会话，再回内网通点一次":
+    "Timed out waiting for the session list: connect to the bridge, open a session in the {p1} checkout, then click the card again",
+  "没有 {p1} 的会话：在它的检出里开一个会话，才能把这张卡交给评审":
+    "No session for {p1}: open one in its checkout to hand this card to code review",
+  "已切到「{p1}」，在右栏「代码评审」里评 {p2}#{p3}":
+    "Switched to “{p1}”; review {p2}#{p3} in the right pane's Code review tab",
   "在右栏的「代码评审」里评这个 PR（不自动开跑）":
     "Review this PR in the right pane's Code review tab (it will not start on its own)",
   "这个仓库没有开着的 PR。": "No open pull requests in this repository.",
@@ -5240,6 +5246,17 @@ export const en: Dict = {
   重新评审: "Review again",
   "正在装 ocr，装好再重评": "Installing ocr — review again once it's ready",
   "分支 vs 主干": "Branch vs main",
+  本地检出: "Local checkout",
+  "本机 worktree 的提交": "Commits in a local worktree",
+  "本地检出 {p1}": "Local checkout {p1}",
+  先选一份本地检出: "Pick a local checkout first",
+  "这个仓库没有 worktree": "No worktrees in this repository",
+  "本地有 {p1} 的 worktree": "There is a local worktree for {p1}",
+  "要在这份检出上离线评审吗？不访问 GitHub，网络断了也能评。":
+    "Review it offline in this checkout? No GitHub access needed — it works even when the network is down.",
+  用本地检出评: "Review the local checkout",
+  "本地检出找不到了，重选一份再评。": "The local checkout is gone; pick another one and try again.",
+  "照旧评 PR": "Review the PR as usual",
   单个提交: "Single commit",
   提交号: "Commit",
   开始评审: "Start review",

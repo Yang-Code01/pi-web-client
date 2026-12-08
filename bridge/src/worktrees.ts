@@ -206,3 +206,12 @@ export function ensureCheckout(dir: string, branch: string, opts: CheckoutOpts =
   }
   return { path: realOr(target), created: true };
 }
+
+/** 名册用的一份检出（页面只要路径与分支）：不是仓库就当没有，抛错交给调用方太吵。 */
+export function checkoutRows(dir: string): { path: string; branch: string }[] {
+  try {
+    return listCheckouts(dir).map((c) => ({ path: c.path, branch: c.branch }));
+  } catch {
+    return [];
+  }
+}

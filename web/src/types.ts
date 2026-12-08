@@ -973,15 +973,6 @@ export interface GitWorktreeState {
   conflicts: string[];
   pending: GitPending | null;
 }
-export interface GitRefs {
-  repo: string;
-  head: string;
-  defaultBase: string;
-  groups: {
-    name: string;
-    refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[];
-  }[];
-}
 export interface GitDiffFile {
   path: string;
   old?: string;

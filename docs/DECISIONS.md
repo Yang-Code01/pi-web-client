@@ -10931,3 +10931,118 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①IP 定到的是运营商出口，开了 VPN / 代理时可能偏到别的城市，且精度只有城市级；面板目前不标注「这是按 IP 猜的」，用户可能以为它是精确定位。②每开一次面板会多打一次桥（1 小时缓存，命中时不打上游）。③只对「我的位置」第一格生效；用户手动加的城市不受影响。④这台机器上 Chromium 定位仍然不可用，换网络后浏览器定位成功时会自动优先用它（IP 请求白打一次，可忽略）。
 
 **验证。** `bridge/tests/weather-unit.mjs` 第 9 段：不带 `latitude/longitude` 才是 IP 查询、1 小时缓存内只打一次上游、上游抛错 / 非法坐标 / `null` 或空串字段都回 `null`（`Number(null)` 是 0，不能变成「几内亚湾定位」）。`probes/weather.mjs` 第 7 段（真 Chromium + 丢弃式 bridge，定位脚本钉死为失败）：先给一个「有坐标没城市名」的兜底 —— 仍显示「无法定位」且不改我的位置（名字与数据不错配）；再给南京市 —— 不再出现提示、我的位置换成南京市 / 江苏省、不抢搜索框焦点。79/79 通过。真网再调一次 `handleWeather`（默认 fetch）：`200 {"lat":31.94,"lon":118.68,"city":"南京市","region":"江苏省"}`，1.8 秒（含一次 307 到 `api-bdc.io`）。
+
+## D547 内网通三处「用过就硌人」的毛病：视频不能快进 / 重开丢会话 / 列表弹回顶部（用户 2026-12-09）
+
+**问题。** 用户一口气报了三件：①内网通里播放视频无法快进；②刚和 A 聊完关掉弹层，再打开没有回到和 A 的对话；③会话列表拉到最下面，过一会滚动条自己跳回顶部。
+
+**查到的机制**（三件都先在探针里复现成红的，再改）：
+
+1. **视频**：`<video>` 拖进度条要跳到还没缓冲的地方时，浏览器会带 `Range: bytes=…` 重新取那一段。内网通这条路有两跳，两跳都不会分段：`peer/src/http.ts` 的 `/files` 一律 `writeHead(200)` + 整份 `createReadStream`，连 `accept-ranges` 都不声明；`bridge/src/index.ts` 的 `/api/peer/file` 代理把上游头白名单抄了一遍、判定也是 `upstream.ok`，回的永远是 200。实测（`probes/peer-video-seek.mjs` 修前）：Chrome 确实带了 `Range: bytes=0-`，拿回 200、`video.seekable.length === 0`、`currentTime = 0.6` 之后停在 0 —— 这就是「进度条一松手弹回原处」。
+2. **会话记忆**：弹层里的内网通是一扇 iframe（`app.ts` 的 `openPeerSheet`），关掉时 `frame` 整个被摘掉，下次打开是全新的一份页面；而「正在跟谁聊」只活在 `S.thread` 里，`boot()` 又固定挑 `S.threads[0]`。于是永远回到列表第一条，跟刚才聊的是谁无关。
+3. **列表弹回顶部**：`paintList()` 每次都 `listEl.replaceChildren()`；`renderList()` 被 4 秒一轮的 `/threads` 轮询调用。`.listbox` 这个滚动容器每次都是**新节点**，新节点的 `scrollTop` 是 0 —— 拉到底之后最多 4 秒就跳回顶部。
+
+**决定。**
+
+- **字节出口统一走 `peer/src/file-response.ts`**：`parseRange()` 认单段 `bytes=a-b` / `bytes=a-` / `bytes=-n`，越界回 416 + `content-range: bytes */size`，认不出来（多段、别的单位、倒着写）就当没这回事回整份（RFC 9110 允许）；`sendFile()` 负责 `206/200` + `accept-ranges` + `content-range` + `content-length`，客户端断了就把读流 `destroy()`（拖进度条会一口气取消好几个区间请求）。`/files`（聊天附件）与 `/fs/raw`（发送前预览）都用它。
+- **代理原样透传区间**：新增 `bridge/src/peer-file-proxy.ts`，`rangeHeaders()` 把 `Range` 递上去，`streamPeerFile()` 照上游状态码回（`206` / `416` 都**不**改写成 200 或 JSON），白名单里补上 `accept-ranges` / `content-range`。`/api/peer/file` 与 `/api/peer/fs/raw` 共用这一套 —— 原来那两段几乎一样的抄头循环也就合并掉了（`bridge/src/index.ts` 反而小了 31 行）。
+- **两处「小家子状态」落 localStorage**（`web/src/peer/ui-memory.ts`）：`peer.lastThread` 在 `openThread()` / `openPicker()` 里顺手写（`S.thread = useThread(id)`，一行既开又记），`boot()` 用 `bootThread(ids)` 决定回到谁 —— 记住的那个**还在列表里**才用，不在（被删好友、退群、换机器）就退回第一条，不搞空白页。
+- **列表重画保住滚动位置**：`renderList()` 外面套一层 `keepListScroll(listEl, key, paint)`，`key = 页 + 搜索词`；换页 / 改搜索词算另一个列表、从顶部开始，其余情况重画前后把 `.listbox.scrollTop` 放回去。
+- **顺带修了 `probes/peer-file-preview.mjs` 的两处陈旧假设**（它不是这次改坏的，但已经红着）：点会话行改成按 `data-id` 找（D540 之后列表第一行永远是「自己」），关预览改成点标题栏最后一颗按钮（第一颗现在是「最大化」）。它是这次代理改动的回归网，得让它真的跑得绿。
+
+**为什么。** ①区间请求必须端到端通，任何一跳丢掉 `Range` 或把 206 写成 200，浏览器都会把整条流判成「不能定位」；只修一半等于没修，所以探针同时断言 HTTP 层与 `<video>` 行为。②会话记忆放在页面自己身上（localStorage）而不是桥的 state：它是**这个浏览器上次看到哪儿**，换台机器不该带过去，也不该占 peer 的历史文件。③滚动位置按像素记、按「哪个列表」分开记，是这三处里改动面最小的做法：不动 `paintList` 的结构，也不去给每一行做 anchor。
+
+**代价 / 可改。** ①`parseRange` 在 `peer` 与 `bridge/src/preview.ts` 各一份（`bridge` 与 `peer` 互不 import），改一处要记得两处；②像素级恢复在「恰好有新消息把别的会话顶上来」时会看到列表内容整体挪一点（位置是保住的，不再是跳回顶部）；③`peer.lastThread` 只记 nodeId，群解散 / 好友删除后靠 `bootThread` 的「还在不在列表里」兜底；④弹层重开永远落在「消息」页 + 那个会话，不恢复你当时停在「联系人」页的分区。
+
+**验证。** `node probes/peer-video-seek.mjs <bridge 端口>` 18 条：整份 200 + `accept-ranges`、`Range: bytes=0-99` → 206 + 100 字节 + `content-range` + 字节与整份前缀一致、`bytes=<尾>-` → 206 剩余段、越界 → 416 + `bytes */size`、浏览器媒体请求确实是 206、`video.seekable` 为 1、`currentTime = 0.6` 后停在 0.6。`node probes/peer-restore-state.mjs <bridge 端口>` 12 条（`page.route` 注入 40 条假会话）：点第 10 条 → reload 后选中的仍是第 10 条、主区标题对得上、记住的 id 不在列表里时退回第一条、列表拉到底后等过一轮 4 秒轮询 `scrollTop` 不动且最后一行仍在视口。修前这两份分别红 10 / 4 条。`probes/peer-file-preview.mjs` 全过；`bridge/tests/peer-ui.mjs` 全过；`npm --prefix peer test` 81 条（新增 `peer/test/file-range.test.ts` 5 条钉住区间语义）；`npm run typecheck` / `lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 里 `no-unnecessary-type-assertion` 顺 `lint:prune` 从 17 收到 14）。**没验的**：真机上的大视频（几百 MB、真拖动）—— 探针用的是 2 KB 的 1 秒 mp4，`seekable` 与 `seeked` 的判定已经能区分「认不认区间」，但吞吐与取消时机没压过。
+
+## D548 反引号里「整段就是一个路径」可以有空格与全角括号；裸写在句子里的仍然不许（#936）
+
+**问题**：`D:\月报\202410 (2)\202410\CASPh3月報_202611_更新_20261207.pptx` 在气泡里是一块灰 chip、点不动，而同一条消息里 `D:\月报\202611更新_变更一览.md` 是绿色链接 —— 差别只有目录名里那个空格。`web/src/md.ts` 的 `looksLikePath()` 用一条 `/\s/` 把带空格的整段路径一票否决。后果不止是点不动：`extractMentionedPaths()` 走同一套 grammar，所以那份 pptx 连「本轮产物」都进不去。站内翻页本身是好的（实测同一份 55 页 pptx：首次 17.7s 出 PDF、缓存命中 1ms、`%PDF-`、54 页），只是没人能点到它。
+
+**决定**
+
+1. **两套 grammar 分口径，不合并。** `NAME`（句子里的裸路径，`PATH_RE` 用）保持「不许空格、不许全角括号」—— 那里的空格分不清「名字里的」还是「路径后面的正文」，放宽会把说明文字一起吞进链接。
+2. **反引号里另开一套 `WIDE_NAME`**：允许内部空格与 `（）【】「」`。整段已经被反引号框住，边界是明确的。`，。；：！？、『』《》` 仍然排除：它们是句子标点，不是名字的一部分。扩展名也不限（与盘符分支一致）—— POSIX / 相对那两侧原来卡着 `CODE_EXT` 白名单（里面没有 pptx / docx），macOS / Linux 上带空格的演示文稿因此照样点不动；句子里裸写的那一套仍是 `CODE_EXT`，没动。
+3. **带空格的必须有前缀、且不像命令行**：以 `D:\`、`/`、`./`、`../` 开头才算。否则 `cat D:\a\b.md`、`npm --prefix web run build`、`my report/x.md` 都会变成可点链接，点了报错。前缀之外还要否掉两种「第一份路径已经写完、后面还跟了别的词」的形状：以 `-` 开头的开关（`/bin/rm -rf build.log`），以及**扩展名 + 空格、而空格后面不再有分隔符**（`D:\a\b.md README.md`、`D:\报告\a.pptx v2.0`、`C:\Program Files\node.exe app.js`）。这条判据有两个条件：空格后不再出现 `\` 或 `/`（有就说明空格还在目录名里，`D:\月报\2026.Q4 汇报\月报终版.pptx` 属于这种），且扩展名里带字母（版本号尾巴是纯数字，`D:\月报\2026.12 月报终版.pptx` 这种文件名不该被当扩展名）—— 否则它们会整段匹配成一条链接，并被 `extractMentionedPaths` 收进「本轮产物」。这条判据只否「扩展名 + 空格」，所以名字里带空格、扩展名在句尾的真文件（`…\简报 二版.pptx`、`…\My App.exe`）照旧成链接。
+4. **整段锚定、只认一份路径**：regex 必须从开头一直匹配到 `.扩展名` 结束（所以 `D:\a\b.md 是原件` 不算）；出现第二个「路径头」（盘符、`/`、`./`、`../` 且紧跟在空白或全角标点之后）直接拒，不猜 —— `D:\a b\c.md 以及 D:\d\e.md` 与 `/mnt/a b.md 和 /opt/c d.md` 都是两份路径。名字**内部**的 `/` 是分隔符，不算第二个头（`/mnt/a b/c.md` 仍是一份）。
+5. **交付提示词补一句**：`bridge/src/delivery.ts` 要求模型「正文里写路径一律用反引号包起来」。排版是模型的决定，工具只能把约定说清楚。
+6. **不做文件名模糊匹配**（现场那条消息里「月报 / 月報」简繁之差）：打不开就照实说「文件不存在」；相近名提示会把人带到相似但不同的文件上。
+
+**代价 / 可改**
+
+- `（）【】「」` 进了名字字符集，`【】` 包裹的术语也可能成为路径的一部分 —— 但整段必须以扩展名结尾才成链接，`见【附录】/a.md` 这种存活不下来。
+- 前缀规则让「相对路径 + 空格」（`my report/x.md`）仍然点不动，这是有意的取舍：分不清就不猜，改用反引号（有了第 5 条，模型会这么写）。
+- **已知盲区**：裸命令名后面跟的东西仍会被当成路径，两种形状 —— `A B/C`（`/usr/bin/python3 tools/gen.py` 与 `C:\Program Files\x\a.exe` 同形）和 `A B.ext`（`/usr/local/bin/node app.js` 与 `…\简报 二版.pptx` 同形）。要挡住前者就会误杀后者这一类真文件，所以认输，并在单测里把现状钉住。
+- 两个名字字符类（`NAME` / `WIDE_NAME`）整段标 `i18n-ignore`，不再往 `en.ts` / `ja.ts` 里塞同文同字的假译文 —— 旧的那对 `NAME` 假译文已删（i18n 键数因此少一个）。
+
+**验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
+
+
+## D549 内网通：表情回应能选到全部表情，快捷条末尾加「更多」（用户要求 2026-12-08）
+
+**问题。** 回应只有 `QUICK_REACTIONS` 那 8 个（`web/src/peer/emoji.ts`），从消息那颗「⋯」弹出的菜单里点死也就这 8 个；而输入区左侧 😊 打开的表情面板里有一千上下的 Unicode 表情（`emoji-data.ts`，再按 `drawable()` 滤掉本机字体画不出来的），同一个页面里两套表情、能用的那套反而更小。服务端 `normEmoji()` 早就只要求「≤16 字符、不含空白 / `<>`」，整块面板里的表情本来就收得下 —— 卡住的是前端只摆这 8 个。
+
+**决定**
+
+1. **快捷条保持固定 8 个，顺序永远不变**，只在末尾加一颗「更多」（线条笑脸，前面一道细竖线）。不做「已回应的排最前 / 最近用过的顶上来」那套重排 —— 展开的面板里本来就有「常用」组，快捷条再跟使用习惯走，顺序就一天一个样，闭着眼点不了第三颗（用户 2026-12-08 明确要固定；先前那版按「最近用过」排的已拆掉）。8 格之内我已回应的那颗仍带底色，再点就是取消。
+2. **点「更多」收起菜单、贴着这颗按钮弹出整块表情面板**（`emojiPanel()` 的回应模式），能选到面板里所有表情。落位复用 `menuplace.ts` 的 `placeMenu()`（下方放不下翻上去、左右夹进窗口）；矮窗口 / 字号拉大时面板高度封顶到那一侧并体内滚动，底栏不许被挤掉。
+3. **同一块面板，两种模式**（`EmojiPanelOpts.react`）：回应模式不画「我的表情」页签与底栏那颗 sticker 图标（图片表情不是可回的文本 —— 让它能当回应就得改 react 协议、回应 chip 画缩略图、还要兜老版本渲染，收益不成比例）；「常用」组改读回应那份记录；这条消息我已经回应的格子带 `.on` 底色，再点就是取消。选完即关面板并切换回应，与快捷条一致。
+4. **回应单独一份「最近用过的」**（`web/src/peer/react-recent.ts`，键 `peer.react.recent`，上限 24），与插入进输入框的 `peer.emoji.recent` 互不相干：那是写作习惯，这是表态习惯。只有展开面板里「常用」那一组读它，快捷条不读。只有真的加上回应才记，取消不记（不然取消会把冷门表情顶到最前）。
+5. **不加回应数量上限**：服务端本来就不限制每人每条消息挂几种回应，可选表情变多只是把这个入口放宽，回应条本来就 `flex-wrap`。真被刷屏再收敛，本轮不做协议校验。
+
+**代价 / 可改**
+
+- 用 🦄 这类冷门表情回应之后，**取消得回面板里点**（快捷条上没有它）—— 面板里那一格带着「已回应」底色，能看见、点一下就删。这是「顺序固定」换来的代价。
+- 回应模式与插入模式共用一个组件，差异全靠 `opts.react` 分支；哪天真要给图片表情做回应，得回来改第 3 条（协议加一种 sticker 回应 + chip 画缩略图）。
+- `peer.react.recent` 换了键名等于把所有人的「常用」清空。它不再驱动快捷条，只影响面板里那一组。
+- 面板在 `#layer` 里按 inline `left/top/height` 定位（`#layer` 在 `#app` 之外，没有 zoom，所以直接用视觉 px，与 `.menu` 同一套口径）。
+
+**验证**：`web/tests/react-recent-unit.mjs`（6 条：坏数据退化成空、去重限长、新用的排最前、隐私模式写不进去也不抛、连续加不超上限）；`probes/peer-chat-extras.mjs` 新增 4b 段（两份测试实例）：快捷条末尾有「更多」→ 点开是整块面板（分组 ≥6、菜单同时收起、无「我的表情」页签、整块在窗口内）→ 搜「unicorn」选 🦄 → 面板收起、气泡出现该 chip、对方也收到 → 重开菜单快捷条仍是固定那 8 个 → 再点「更多」，面板「常用」里有 🦄 且带底色，点它就是取消。
+
+**这条探针另有存量问题（与 D549 无关，未在本条修）**：`peer-chat-extras.mjs` 的看图器段（`.iv-count` 为空）和「添加到表情」段在 `origin/main` 的构建上同样红 —— 用同一份探针 + 基线 worktree 复现过（`MENU` 里没有「添加到表情」、`IV-COUNT` 是空串），另外「我的表情发出去画成 `.pic.sticker`」那一步在两份构建上都会偶发失败，属计时问题。4b 段单独抽出来连跑三次，全绿。
+
+## D550 自动评审的接管拦截按「会话自己那一格」判，不按面板现在看着哪一份（用户 2026-12-09「我在一个会话发送信息，但是弹出了另外一个会话的自动评审的提示」）
+
+**问题。** 在会话甲里发消息，弹出来的是会话乙的「自动评审正在跑 / 接管并发送」，而甲根本没有自动评审。
+
+**查到的机制。** `App.sendPrompt()` 那道闸（D462 第 14 条）读的是 `ReviewPanel.reviewAuto`——「评审面板现在看着哪一份」。这一份只在 `renderReviewPanel()`（右栏画到代码评审页签）里由 `syncReviewSession()` 跟着 `currentId` 换。于是「在乙里开着自动评审 → 右栏切到别的页签 → 切到甲 → 在甲里发消息」这一路上，甲手里仍然是乙的 `running`（`review.auto` 帧本身按 sessionId 过滤，没有串；串的是面板这份缓存）。点「接管并发送」还会给甲补发一条 `review.auto.handover`，桥回「这个会话没有自动评审」——乙那条没受影响，人却以为接管过了。
+
+**决定。** 闸的判据改成按会话 id 查 `reviewAutoStates`（桥发过来的、按会话分开的那一格），不再读面板那份。`reviewAuto` 继续留给面板画卡片，它该由 `syncReviewSession()` 负责，但闸不再依赖它。
+
+**代价 / 可改。**
+
+- **已知盲区（改之前就有，这次没有扩大）**：这张页面从没听说过某个会话的自动评审时（切过去没打开过评审页签，或者页面刚刷新），它不知道那条在跑，就不拦 —— 消息会插进正在跑的一轮里。要补上得让桥在订阅会话时顺手推一份状态（`case "subscribe"` 里已经在推 session / stats / copilot），或者页面换会话时问一次 `review.auto.get`；这次没做，只收「错拦」这一件事。
+- 桥端 `review.auto` 帧的语义不变（整份广播、按会话各一格），改的只是页面读哪一格。
+- 面板那份缓存仍然可能比 `currentId` 晚一拍（右栏没画评审时它不换）——它只影响卡片与「能不能编辑后续轮次」，不会再把别人的状态拿来拦发送。
+
+**验证。** `probes/auto-takeover-scope.mjs`（`npm run probe:auto-takeover`，假 WS 开两枚会话 + 播「乙在跑」那一帧）：乙打开评审页签拿到 running → 右栏切到「需要你」→ 切到甲 → 在甲里发送 → 不弹框、`prompt` 落在甲的号上、没有 `review.auto.handover`；对照组切回乙再发送照样拦一次。**修前红 2 条**（弹了框 / 消息没发出去），修后 7 条全过；另两次对照（右栏停在评审页签、从没打开过评审页签）修前就是绿的 —— 说明这条路的两个前提都是必要的，不是探针自己凑出来的。`npm run typecheck`（含 i18n-check）/ `lint` / `format:check` / `size-budget` 通过：`app.ts` 与 `review-panel.ts` 都贴着预算线，这次净增 0 行；`eslint-suppressions.json` 里 `prefer-optional-chain` 顺 `lint:prune` 从 22 收到 21。
+
+## D551 内网通里「一条消息既有字又有附件」的 PR 链接也折成卡；卡右缘那颗「代码评审」跨页交给主界面（#961）
+
+**问题**：同事在内网通里发来一条**混合消息**（截图那种：一段文字 + 一个附件），文字是一个 PR 链接，链接文字是 GitHub 的页标题（从浏览器拖 / 复制标题过来就是 `… by xchen · Pull Request #18168 · 仓库` 那一长串）。页面上它是一段普通正文：既没有卡，也没有下划线 / 强调色，完全看不出能点。用户原话「内网通消息里面的 PR，没有标识，不知道能点，还需要联动代码评审」。
+
+**根因**（两处，各自独立）：
+
+1. **#808 只覆盖了纯文本气泡**。`entryNode()` 的 else 分支才调 `githubCards()`，混合消息走 `mixedCardNode()` → `mixedHost.text()` → `mixedTextNode()`，那条路上没有任何卡。所以同一段链接，单独发是卡、混在附件里就不是。
+2. **混合消息的文字段没有链接样式**。`peer.css` 里链接是 `.bub-body.md a` / `.bub-body.rich a`（强调色 + 下划线），而混合消息的段落在 `.mixed-text` 里，不吃这条规则；全局 `a { color: inherit; text-decoration: none }` 把它画成正文。于是「看不出能点」跟「没有卡」是两件事。
+
+**决定**
+
+1. **宿主参数只写一份**（`web/src/peer/gh-cards.ts`）：`peerCardHosts(sheet)` 出 `{ open, review, where: "dialog", bareRefs: false, max: 2 }`，两个调用点（气泡、混合消息的文字段）都用它。以前那段字面量写在 `peer/main.ts` 里，加一个宿主就得改两处、`peer/main.ts` 也顶着行数预算。
+2. **混合消息里整段就是一个 GitHub 链接时，用卡替掉文字**（用户 2026-12-09 选的「最干净」那档）。判据看的是**画好的 DOM**（`segment.querySelectorAll("a")` 恰好一个、href 是 github.com 的 PR/issue/commit、去掉它之后 `textContent` 空、没有 `img/pre`），不是再解析一遍原文 —— 富文本与 Markdown 两条渲染路径都已经把 `<a>` 建好了。夹在正文里的链接照旧「文字留着 + 卡追加」。
+3. **混合消息的链接补上跟气泡同一套样式**：`.mixed-parts .mixed-text.md a, .mixed-text.rich a` → 强调色 + 下划线。两处不同步就会重演这次的 bug。
+4. **「代码评审」跨页**：#808 当时明确「内网通不画这颗钮」（评审只在会话目录里跑）。现在加上，两条路：
+   - **嵌在主界面弹框里**（最常见）：`postMessage({ t: "pi-review-open", repo, number, head })`，主界面接住（`web/src/peer-handoff.ts`）。
+   - **独立标签页**：那边没有任何会话可交，开一个新标签回主界面 `/?review=owner%2Fname&number=N&head=…`，主界面 boot 时接手并**立刻把参数从地址栏抹掉**（刷新不该再切一次会话）。
+5. **挑会话按目录名，不按远端**：`pickReviewSession()` 拿 `cwd` 最后一节跟仓库名比（`acme/widgets` → `…/widgets`），当前会话优先、其次最近动过的；随手问不参与。挑不到就只弹一句「没有 {repo} 的会话：在它的检出里开一个会话，才能把这张卡交给评审」，**不硬塞给当前会话** —— 桥的 `pr_foreign_repo` 会拒掉别仓的号（D399 记过同类错数据），但那是在点了「开始评审」之后才说话，比当场说清晚一步。
+6. **跟着缩窄的两处文案**：内网通那张卡的评审钮 title 改成「交给主界面的「代码评审」评这个 PR」（`where: "dialog"` 时），不再说那边没有的「右栏」。
+
+**代价 / 可改**
+
+- 目录名是启发式：仓库检出目录跟仓库名不一致时（`/d/cas3` 里装着 `cas3-onecas-api`）挑不到会话，只会提示去开一条。要更准就得按会话去问桥 `/api/github/state`（N 条会话 = N 次往返），点一下卡片不值当。
+- 独立标签页那条路多一次导航（新标签 + boot 轮询，最多等 30 秒会话列表）。嵌入那条路没有这个代价。
+- `?review=` 与已有的 `?settings=` 深链同住 query，各自只吃自己那个键。
+- 交给评审不等于一定评得成：分支没有本地检出、仓库没这个 PR，都由右栏 / 桥照常报错。
+
+**验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。评审又补了两处：整段替换前先判链接文字（地址本身 / GitHub 页标题才换，`[fix the crash](url)` 这种自己的话留着），以及深链读写 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 的单测（键只写一处，漂了会红）—— 探针 40 条、单测 11 条。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。

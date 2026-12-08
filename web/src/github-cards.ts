@@ -84,8 +84,8 @@ const inFlight = new Map<string, Promise<CardRow | null>>();
 export interface GithubCardHosts {
   /** 主区：打开这个 PR / issue 的详情（聊天里是右栏面板，内网通是弹层；`kind` 缺省当 PR）。 */
   open: (repo: string, number: number, kind?: "pull" | "issue") => void;
-  /** 右缘那颗「代码评审」：把号交给右栏的评审页签（**不**自动开跑）。 */
-  review?: (repo: string, number: number) => void;
+  /** 右缘那颗「代码评审」：把号交给右栏的评审页签（**不**自动开跑）。`head` 是这张卡的 PR 分支。 */
+  review?: (repo: string, number: number, head?: string) => void;
   /**
    * 本会话所在仓库（`owner/repo`）；还没问回来时返回空串。
    * 卡片每次重刷都问一遍，所以判据晚到也不用重画聊天。
@@ -313,14 +313,24 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     card.title = hint.open(link.repo, number);
   };
   paintTitle();
+  // 取过标题的卡手里就有 PR 分支：点评审时带给右栏，用来判断本机有没有它的 worktree。
+  const cachedRow = rowCache.get(cacheKey());
+  let headBranch = cachedRow?.kind === "pull" ? (cachedRow.pull.head ?? "") : "";
+  let headRepo = cachedRow?.kind === "pull" ? (cachedRow.pull.headRepo ?? "") : "";
   // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
   const affordance = reviewAffordance({
     kind: link.kind,
     cardRepo: link.repo,
     sessionRepo: hosts.sessionRepo?.() ?? "",
   });
-  const node = withReview(card, link, number, hosts, affordance);
+  const node = withReview(card, link, number, hosts, affordance, () => {
+    // fork 的 PR：同名分支在本仓里内容可能完全不同，别拿它当「本机有对应检出」。
+    const repoName = link.repo.trim().toLowerCase();
+    return repoName && headRepo.trim().toLowerCase() === repoName ? headBranch : "";
+  });
   const fillIt = (row: PullRow) => {
+    headBranch = row.head;
+    headRepo = row.headRepo ?? "";
     if (row.title) title.textContent = row.title;
     const age = ghAge(row.updatedAt);
     meta.textContent = [row.author, ghChurn(row.additions, row.deletions), age ? ghAgeText(age) : ""]
@@ -417,9 +427,17 @@ function applyReview(slot: ReviewSlot, affordance: ReviewAffordance): void {
   const session = (slot.hosts.sessionRepo?.() ?? "").trim();
   slot.button.disabled = affordance.disabled;
   slot.button.setAttribute("aria-label", tr("代码评审 {p1}#{p2}", { p1: slot.link.repo, p2: String(slot.number) }));
+  if (affordance.reason === "foreign") {
+    slot.button.title = tr("只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}", {
+      p1: slot.link.repo,
+      p2: session,
+    });
+    return;
+  }
+  // 内网通（弹层版）没有右栏，那颗钮是把号**交给主界面**：说「右栏」等于指一条那边不存在的路。
   slot.button.title =
-    affordance.reason === "foreign"
-      ? tr("只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}", { p1: slot.link.repo, p2: session })
+    slot.hosts.where === "dialog"
+      ? tr("交给主界面的「代码评审」评这个 PR")
       : tr("在右栏的「代码评审」里评这个 PR（不自动开跑）");
 }
 
@@ -438,6 +456,7 @@ function withReview(
   number: number,
   hosts: GithubCardHosts,
   affordance: ReviewAffordance,
+  head: () => string,
 ): HTMLElement {
   if (!affordance.show || !hosts.review) return card;
   // 顺手清掉已经从页面上拿掉的卡：`refreshGithubCards()` 只在判据**第一次**到达时跑一次，
@@ -449,7 +468,7 @@ function withReview(
   // 点开读 `link.repo` 的当时值：猜测卡的仓库要等会话判据到了才补上。
   review.onclick = () => {
     if (review.disabled) return;
-    hosts.review?.(link.repo, number);
+    hosts.review?.(link.repo, number, head());
   };
 
   const box = el("div", "ghcard");
