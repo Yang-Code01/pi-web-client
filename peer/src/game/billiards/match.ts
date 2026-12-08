@@ -126,13 +126,15 @@ export class BilliardsMatch {
 
   /** 按查询时间推进物理；先后手由 `BilliardsTable` 在停稳时按规则换。 */
   tick(now: number): void {
-    const elapsed = (now - this.lastAt) / 1000;
+    // 单次补算最多 5 秒：页面关 5 分钟后一次请求，不能把 60 秒球钟连打 8 杆。
+    const elapsed = Math.min(Math.max((now - this.lastAt) / 1000, 0), 5);
     this.lastAt = now;
     if (this.result || elapsed <= 0) return;
     if (this.table.snapshot().phase === "rolling") {
       this.table.advance(elapsed);
       return;
     }
+    this.table.advance(elapsed);
     this.runAi(now);
     this.runTakeover(now);
   }

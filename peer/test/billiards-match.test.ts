@@ -358,14 +358,14 @@ test("托管只管轮到谁：不在轮的那一座只标离线；房主自己�
   const lan = { tableId: opened.tableId, token: opened.token, nodeId: "node-b", key: seat.key };
 
   // 轮到房主开球、房主在轮询、客人不吭声：只标离线，不替它出杆。
-  clock.now += 60_000;
+  clock.now += 46_000;
   const waiting = await service.state();
   assert.equal(waiting.turn, 0);
   assert.equal(waiting.seats[1].online, false);
   assert.equal(waiting.hostTakeover, null);
 
   // 房主这边不拉状态（页面关了）：客人拉状态的那一台替 0 号座开球。
-  clock.now += 60_000;
+  clock.now += 46_000;
   const taken = service.lanState(lan);
   assert.equal(taken.hostTakeover, 0);
   assert.equal(taken.seats[0].online, false);
@@ -374,6 +374,22 @@ test("托管只管轮到谁：不在轮的那一座只标离线；房主自己�
   const shot = service.lanState(lan);
   assert.equal(shot.snapshot.shot, 1);
   assert.equal(shot.snapshot.phase, "rolling");
+});
+
+test("60 秒球钟：在线但一直不出杆，table 自己 12% 轻推", async () => {
+  const { service, clock } = makeHost();
+  const opened = service.open();
+  service.lanJoin({ tableId: opened.tableId, token: opened.token, nodeId: "node-b", nickname: "乙" });
+  // 两个人都开着页面轮询，但谁都不出杆。
+  for (let i = 0; i < 12; i++) {
+    clock.now += 5_000;
+    await service.state();
+  }
+  clock.now += 1_000;
+  const snap = await service.state();
+  assert.equal(snap.hostTakeover, null, "在线不出杆不该被 45 秒托管");
+  assert.ok(snap.snapshot.shot >= 1, "60 秒球钟到 0 应该轻推");
+  assert.equal(snap.snapshot.phase, "rolling");
 });
 
 test("练习桌不托管；离线的那一座离开照样判房主胜，托管跟着清掉", async () => {
