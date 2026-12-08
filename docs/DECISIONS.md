@@ -10955,3 +10955,26 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **代价 / 可改。** ①`parseRange` 在 `peer` 与 `bridge/src/preview.ts` 各一份（`bridge` 与 `peer` 互不 import），改一处要记得两处；②像素级恢复在「恰好有新消息把别的会话顶上来」时会看到列表内容整体挪一点（位置是保住的，不再是跳回顶部）；③`peer.lastThread` 只记 nodeId，群解散 / 好友删除后靠 `bootThread` 的「还在不在列表里」兜底；④弹层重开永远落在「消息」页 + 那个会话，不恢复你当时停在「联系人」页的分区。
 
 **验证。** `node probes/peer-video-seek.mjs <bridge 端口>` 18 条：整份 200 + `accept-ranges`、`Range: bytes=0-99` → 206 + 100 字节 + `content-range` + 字节与整份前缀一致、`bytes=<尾>-` → 206 剩余段、越界 → 416 + `bytes */size`、浏览器媒体请求确实是 206、`video.seekable` 为 1、`currentTime = 0.6` 后停在 0.6。`node probes/peer-restore-state.mjs <bridge 端口>` 12 条（`page.route` 注入 40 条假会话）：点第 10 条 → reload 后选中的仍是第 10 条、主区标题对得上、记住的 id 不在列表里时退回第一条、列表拉到底后等过一轮 4 秒轮询 `scrollTop` 不动且最后一行仍在视口。修前这两份分别红 10 / 4 条。`probes/peer-file-preview.mjs` 全过；`bridge/tests/peer-ui.mjs` 全过；`npm --prefix peer test` 81 条（新增 `peer/test/file-range.test.ts` 5 条钉住区间语义）；`npm run typecheck` / `lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 里 `no-unnecessary-type-assertion` 顺 `lint:prune` 从 17 收到 14）。**没验的**：真机上的大视频（几百 MB、真拖动）—— 探针用的是 2 KB 的 1 秒 mp4，`seekable` 与 `seeked` 的判定已经能区分「认不认区间」，但吞吐与取消时机没压过。
+
+## D548 反引号里「整段就是一个路径」可以有空格与全角括号；裸写在句子里的仍然不许（#936）
+
+**问题**：`D:\月报\202410 (2)\202410\CASPh3月報_202611_更新_20261207.pptx` 在气泡里是一块灰 chip、点不动，而同一条消息里 `D:\月报\202611更新_变更一览.md` 是绿色链接 —— 差别只有目录名里那个空格。`web/src/md.ts` 的 `looksLikePath()` 用一条 `/\s/` 把带空格的整段路径一票否决。后果不止是点不动：`extractMentionedPaths()` 走同一套 grammar，所以那份 pptx 连「本轮产物」都进不去。站内翻页本身是好的（实测同一份 55 页 pptx：首次 17.7s 出 PDF、缓存命中 1ms、`%PDF-`、54 页），只是没人能点到它。
+
+**决定**
+
+1. **两套 grammar 分口径，不合并。** `NAME`（句子里的裸路径，`PATH_RE` 用）保持「不许空格、不许全角括号」—— 那里的空格分不清「名字里的」还是「路径后面的正文」，放宽会把说明文字一起吞进链接。
+2. **反引号里另开一套 `WIDE_NAME`**：允许内部空格与 `（）【】「」`。整段已经被反引号框住，边界是明确的。`，。；：！？、『』《》` 仍然排除：它们是句子标点，不是名字的一部分。扩展名也不限（与盘符分支一致）—— POSIX / 相对那两侧原来卡着 `CODE_EXT` 白名单（里面没有 pptx / docx），macOS / Linux 上带空格的演示文稿因此照样点不动；句子里裸写的那一套仍是 `CODE_EXT`，没动。
+3. **带空格的必须有前缀、且不像命令行**：以 `D:\`、`/`、`./`、`../` 开头才算。否则 `cat D:\a\b.md`、`npm --prefix web run build`、`my report/x.md` 都会变成可点链接，点了报错。前缀之外还要否掉两种「第一份路径已经写完、后面还跟了别的词」的形状：以 `-` 开头的开关（`/bin/rm -rf build.log`），以及**扩展名 + 空格、而空格后面不再有分隔符**（`D:\a\b.md README.md`、`D:\报告\a.pptx v2.0`、`C:\Program Files\node.exe app.js`）。这条判据有两个条件：空格后不再出现 `\` 或 `/`（有就说明空格还在目录名里，`D:\月报\2026.Q4 汇报\月报终版.pptx` 属于这种），且扩展名里带字母（版本号尾巴是纯数字，`D:\月报\2026.12 月报终版.pptx` 这种文件名不该被当扩展名）—— 否则它们会整段匹配成一条链接，并被 `extractMentionedPaths` 收进「本轮产物」。这条判据只否「扩展名 + 空格」，所以名字里带空格、扩展名在句尾的真文件（`…\简报 二版.pptx`、`…\My App.exe`）照旧成链接。
+4. **整段锚定、只认一份路径**：regex 必须从开头一直匹配到 `.扩展名` 结束（所以 `D:\a\b.md 是原件` 不算）；出现第二个「路径头」（盘符、`/`、`./`、`../` 且紧跟在空白或全角标点之后）直接拒，不猜 —— `D:\a b\c.md 以及 D:\d\e.md` 与 `/mnt/a b.md 和 /opt/c d.md` 都是两份路径。名字**内部**的 `/` 是分隔符，不算第二个头（`/mnt/a b/c.md` 仍是一份）。
+5. **交付提示词补一句**：`bridge/src/delivery.ts` 要求模型「正文里写路径一律用反引号包起来」。排版是模型的决定，工具只能把约定说清楚。
+6. **不做文件名模糊匹配**（现场那条消息里「月报 / 月報」简繁之差）：打不开就照实说「文件不存在」；相近名提示会把人带到相似但不同的文件上。
+
+**代价 / 可改**
+
+- `（）【】「」` 进了名字字符集，`【】` 包裹的术语也可能成为路径的一部分 —— 但整段必须以扩展名结尾才成链接，`见【附录】/a.md` 这种存活不下来。
+- 前缀规则让「相对路径 + 空格」（`my report/x.md`）仍然点不动，这是有意的取舍：分不清就不猜，改用反引号（有了第 5 条，模型会这么写）。
+- **已知盲区**：裸命令名后面跟的东西仍会被当成路径，两种形状 —— `A B/C`（`/usr/bin/python3 tools/gen.py` 与 `C:\Program Files\x\a.exe` 同形）和 `A B.ext`（`/usr/local/bin/node app.js` 与 `…\简报 二版.pptx` 同形）。要挡住前者就会误杀后者这一类真文件，所以认输，并在单测里把现状钉住。
+- 两个名字字符类（`NAME` / `WIDE_NAME`）整段标 `i18n-ignore`，不再往 `en.ts` / `ja.ts` 里塞同文同字的假译文 —— 旧的那对 `NAME` 假译文已删（i18n 键数因此少一个）。
+
+**验证**：`web/tests/artifact-sources-unit.mjs` 新增一组（带空格 / 全角括号 / 命令片段 / 路径+说明 / 双路径 / 名字里的分隔符，15 条断言 + 反引号抽取）；`probes/pptx-path-chip.mjs`（`npm run probe:pptx-chip`，17 条）：用 PowerPoint COM 自造一份 3 页 pptx 放在「目录带空格与括号、文件名带【】」的位置 → `slidesPdfStatus` 走到 ready、首字节 `%PDF-`、页数 3；再以假桥渲染那条消息，断言 chip 是 `a.file-link.code`、点下去 `POST /api/preview` 带的就是这条路径、`.sld` 浮窗弹出、`iframe.sld-frame` 指向 `/api/slides/pdf` 且桥真被要了字节。`npm run typecheck`（含 i18n-check）、`npm run lint`、`prettier --check`、`npm run test:slides` / `test:preview` / `test:artifacts` 通过。**没验的**：headless Chromium 没有 PDF 插件，浮窗里那页纸是灰框（D50 的 PDF 修订），真机上有内容；以及在本机会话里跑 bridge 的 e2e 测试要先去掉继承的 `PI_HOST_LINK` / `PI_WEB_LOOPBACK*`（否则撞上 7864 那份壳），那是环境问题，不是这次改动。
+

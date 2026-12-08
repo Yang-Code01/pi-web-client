@@ -28,30 +28,68 @@ export interface MdOptions {
 /** Extensions worth linking when the text names a file that has a directory part. */
 const CODE_EXT =
   "md|markdown|html?|png|jpe?g|gif|svg|webp|bmp|ico|txt|csv|tsv|log|json|jsonl|ya?ml|toml|ini|xml|pdf|tsx?|jsx?|mjs|cjs|vue|svelte|css|scss|less|py|rb|go|rs|java|kt|cs|cpp|cc|c|h|hpp|sh|ps1|bat|cmd|sql|lua|php|swift|dart|r|gradle|properties|env|lock|conf|cfg|mp4|m4v|webm|ogv|mov|mkv|avi|wmv|flv|mp3|wav|m4a|aac|ogg|oga|flac|opus";
+// i18n-ignore-start 正则字符类是逻辑，不是界面文案（也不是给人看的字）
 // Name characters: no whitespace, quotes, brackets or CJK punctuation.
 const NAME = "[^\\s`'\"<>|*?:()\\[\\]{}，。；：！？、（）【】「」『』《》\\\\/]";
-// Inside an explicit code span (`C:\a\report(プラン).html`), balanced parentheses are part of the
-// file name — not surrounding prose punctuation.
-const SPAN_NAME = NAME.replace("()", "");
-const WIN_ABS = `[A-Za-z]:[\\\\/](?:${NAME}+[\\\\/])*${NAME}+\\.[A-Za-z0-9]{1,10}`;
-const POSIX_ABS = `(?<![\\w.])/(?:${NAME}+/)+${NAME}+\\.(?:${CODE_EXT})`;
-const REL_DIR = `(?<![\\w./\\\\])(?:\\.{1,2}[\\\\/])?(?:${NAME}+[\\\\/])+${NAME}+\\.(?:${CODE_EXT})`;
-const SPAN_WIN_ABS = `[A-Za-z]:[\\\\/](?:${SPAN_NAME}+[\\\\/])*${SPAN_NAME}+\\.[A-Za-z0-9]{1,10}`;
-const SPAN_POSIX_ABS = `/(?:${SPAN_NAME}+/)+${SPAN_NAME}+\\.(?:${CODE_EXT})`;
-const SPAN_REL_DIR = `(?:\\.{1,2}[\\\\/])?(?:${SPAN_NAME}+[\\\\/])+${SPAN_NAME}+\\.(?:${CODE_EXT})`;
+// A name inside an explicit code span may also carry spaces and CJK brackets: directories and
+// files really do (`D:\月报\202410 (2)\CASPh3月報【终版】.pptx`), and the backticks already delimit
+// the token, so the boundary is not ambiguous the way it is in prose. `，。；：！？、` stay out —
+// those are sentence punctuation, and letting them in would swallow the words after a path.
+const WIDE_NAME = "[^`'\"<>|*?:\\[\\]{}，。；：！？、『』《》\\\\/]";
+// i18n-ignore-end
+/** 三对结构完全相同的 grammar，只差名字字符集：句子里的裸路径用 `NAME`（要 lookbehind 才不咬住前
+ * 一个词），反引号里的整段用 `WIDE_NAME`（整段锚定，不需要 lookbehind）。从这里生成，别手抄第二遍 ——
+ * 两套靠肉眼保持同步，迟早出现「正文能点、反引号里点不动」那种分叉。 */
+function grammar(name: string, lookbehind: boolean, ext: string) {
+  return {
+    win: `[A-Za-z]:[\\\\/](?:${name}+[\\\\/])*${name}+\\.[A-Za-z0-9]{1,10}`,
+    posix: `${lookbehind ? "(?<![\\w.])" : ""}/(?:${name}+/)+${name}+\\.(?:${ext})`,
+    rel: `${lookbehind ? "(?<![\\w./\\\\])" : ""}(?:\\.{1,2}[\\\\/])?(?:${name}+[\\\\/])+${name}+\\.(?:${ext})`,
+  };
+}
+// 句子里裸写的那一套仍守 CODE_EXT 白名单（老口径，一个字不动）；反引号里整段是显式括起来的，扩展名和
+// 盘符分支一样放宽 —— 否则 `./月报 终版/a.pptx`、`/Users/x/My Decks/a.pptx` 在 macOS / Linux 上永远点不动
+// （CODE_EXT 里根本没有 pptx / docx），跟盘符分支（不限扩展名）也自相矛盾。
+const PLAIN = grammar(NAME, true, CODE_EXT);
+const WIDE = grammar(WIDE_NAME, false, "[A-Za-z0-9]{1,10}");
 // A bare name (`问题记录.md`) is deliberately NOT a path: it does not say where the file is, and
 // guessing a directory for it opens the wrong file sooner or later. Use a path, or the file manager.
-const PATH_RE = new RegExp(`(${WIN_ABS})|(${POSIX_ABS})|(${REL_DIR})`, "g");
-const PATH_WHOLE = new RegExp(`^(?:${SPAN_WIN_ABS}|${SPAN_POSIX_ABS}|${SPAN_REL_DIR})$`);
+const PATH_RE = new RegExp(`(${PLAIN.win})|(${PLAIN.posix})|(${PLAIN.rel})`, "g");
+// The code-span grammar, anchored to the whole span. Only this one gets the wide name class.
+const PATH_WHOLE = new RegExp(`^(?:${WIDE.win}|${WIDE.posix}|${WIDE.rel})$`);
+// A *spaced* name is only unambiguous behind one of these prefixes: `cat D:\a\b.md` and
+// `my report/x.md` must stay plain code, not become links that 404 when clicked.
+const SPACED_PREFIX = /^(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/;
+// 空格还有第二关：一条绝对路径 + 参数与「名字里带空格的路径」是同一个形状。两条否掉两类**完整路径后面又
+// 跟了一个词**的：以 `-` 开头的开关（`/bin/rm -rf build.log`），以及「扩展名 + 空格、而空格后面不再有分隔符」——
+// `D:\a\b.md README.md`、`D:\报告\a.pptx v2.0`、`C:\Program Files\node.exe app.js` 都是「第一份路径写完了，
+// 后面跟的是同一层的另一个词」。判据两条缺一不可：
+//   ① 空格后面不再出现 `\` 或 `/` —— 有就说明空格还在目录名里（`D:\月报\2026.Q4 汇报\月报终版.pptx`）；
+//   ② 扩展名里带字母 —— 版本号尾巴是纯数字（`D:\月报\2026.12 月报终版.pptx` 这种文件名），不该当扩展名。
+// 剩下的盲区是裸命令名（`/usr/local/bin/node app.js`、`python3 tools/gen.py`）：与「名字里带空格的真文件」
+// 完全同形，分辨它就要误杀真文件，D547 的「代价」记着这条没解。
+const CLI_FLAG = /(?:^|[\s（【「、，：；])-{1,3}[A-Za-z]/;
+const EXT_BEFORE_SPACE = /\.[0-9]*[A-Za-z][A-Za-z0-9]*\s(?![\s\S]*[\\/])/;
+// A second *path head* — a drive, `/`, `./`, `../` starting right after whitespace or CJK
+// punctuation — means the span holds **two** paths (`D:\a b\c.md 以及 D:\d\e.md`,
+// `/mnt/a b.md 和 /opt/c d.md`): refuse rather than link the whole run. A `/` that follows a name
+// character is just a separator, so `/mnt/a b/c.md` still counts as one head.
+const PATH_HEADS = /(?:^|[\s（【「、，：；])(?:[A-Za-z]:[\\/]|\/|\.{1,2}[\\/])/g;
 
 function stripTrail(p: string): string {
   return p.replace(/[.,;:!?)\]}'"]+$/, "");
 }
 
-/** Does a code span (`src/app.ts`) name a file? A bare name (`README.md`) does not count. */
+/** Does a code span (`src/app.ts`, `D:\a b\c.pptx`) name a file? A bare name (`README.md`) does not
+ * count, and neither does a command line (`cat D:\a\b.md`, `my report/x.md`) — see SPACED_PREFIX. */
 export function looksLikePath(text: string): boolean {
   const t = text.trim();
-  if (!t || t.length > 400 || /\s/.test(t) || /^[a-z]+:\/\//i.test(t)) return false;
+  if (!t || t.length > 400 || /^[a-z]+:\/\//i.test(t)) return false;
+  if ((t.match(PATH_HEADS) ?? []).length > 1) return false;
+  if (/\s/.test(t)) {
+    if (!SPACED_PREFIX.test(t)) return false;
+    if (CLI_FLAG.test(t) || EXT_BEFORE_SPACE.test(t)) return false;
+  }
   return PATH_WHOLE.test(t);
 }
 

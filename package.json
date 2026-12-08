@@ -156,6 +156,7 @@
     "probe:first-paint": "node probes/first-paint.mjs",
     "probe:preview-reopen": "node probes/preview-reopen.mjs",
     "probe:media": "node probes/media-preview.mjs",
+    "probe:pptx-chip": "node --experimental-strip-types probes/pptx-path-chip.mjs",
     "probe:filesearch": "node probes/filesearch.mjs",
     "probe:translate": "node probes/translate-ui.mjs",
     "probe:translate-speed": "node probes/translate-speed.mjs",

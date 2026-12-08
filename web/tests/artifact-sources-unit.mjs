@@ -110,3 +110,71 @@ test("extractMentionedPaths：支持反引号内带括号文件名、纯文本�
     "C:\\api\\.jira\\impact-20261104.html",
   ]);
 });
+
+test("反引号里整段是一个路径时，空格与全角括号都算文件名的一部分（#936）", () => {
+  // 现场那份：目录带空格与括号。
+  const deck = "D:\\月报\\202410 (2)\\202410\\CASPh3月報_202611_更新_20261207.pptx";
+  assert.equal(looksLikePath(deck), true);
+  // 全角括号是这次一起放宽的口径 —— 下面这两条**没有空格**，改之前同样点不动（旧 SPAN_NAME 也排除 【】「」）。
+  assert.equal(looksLikePath("D:\\月报【终版】\\简报.pptx"), true);
+  assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
+  assert.equal(looksLikePath("/mnt/my dir/a.md"), true);
+  assert.equal(looksLikePath("./my dir/a.md"), true);
+  // 名字里面的 `/` 只是分隔符，不算「第二份路径」
+  assert.equal(looksLikePath("/mnt/a b/c.md"), true);
+  assert.equal(looksLikePath("D:\\Program Files\\node\\工具目录\\a.exe"), true);
+  // 不带空格的老口径照旧（grammar 现在由同一个工厂生成，没有第二套手抄）
+  assert.equal(looksLikePath("src/app.ts"), true);
+  assert.equal(looksLikePath("问题记录.md"), false);
+  // 「整段不是一个路径」的不算，三种形状分开列：
+  // (a) 首词是裸命令名 / 相对路径
+  assert.equal(looksLikePath("cat D:\\a\\b.md"), false);
+  assert.equal(looksLikePath("npm --prefix web run build"), false);
+  assert.equal(looksLikePath("my report/x.md"), false);
+  // (b) 路径后面还跟着说明文字
+  assert.equal(looksLikePath("D:\\a\\b.md 是原件，没动过"), false);
+  assert.equal(looksLikePath("D:\\a\\b.md，还有别的"), false);
+  // (c) 绝对路径 + 参数：以 `-` 开头的开关（CLI_FLAG），或可执行/脚本名后面还有参数（EXT_BEFORE_SPACE）
+  assert.equal(looksLikePath("/bin/rm -rf build.log"), false);
+  assert.equal(looksLikePath("C:\\Program Files\\node.exe app.js"), false);
+  assert.equal(looksLikePath("C:\\Windows\\System32\\cmd.exe /c dir"), false);
+  // 第一份路径已经写完了、后面又跟了另一个「带扩展名的词」（EXT_BEFORE_SPACE）
+  assert.equal(looksLikePath("D:\\a\\b.md README.md"), false);
+  assert.equal(looksLikePath("D:\\a\\b.md and a.txt"), false);
+  assert.equal(looksLikePath("D:\\报告\\a.pptx v2.0"), false);
+  // 而版本号目录的尾巴是纯数字，不算「扩展名 + 空格」，必须继续成链接（EXT_BEFORE_SPACE 只认带字母的）
+  assert.equal(looksLikePath("D:\\项目\\1.0 版\\a.pptx"), true);
+  assert.equal(looksLikePath("D:\\报告\\v3.1 final\\a.pptx"), true);
+  assert.equal(looksLikePath("D:\\月报\\2026.12 版\\a.pptx"), true);
+  // 空格后面还有分隔符 = 空格在目录名里，整段只可能是一条路径（`.Q4` / `.V2` 这种季度、版本目录）
+  assert.equal(looksLikePath("D:\\月报\\2026.Q4 汇报\\月报终版.pptx"), true);
+  assert.equal(looksLikePath("D:\\项目\\PPT.V2 终版\\a.pptx"), true);
+  // 反过来：名字里带空格、扩展名在句尾的真文件必须继续算路径
+  assert.equal(looksLikePath("D:\\月报【终版】\\简报 二版.pptx"), true);
+  assert.equal(looksLikePath("D:\\Program Files\\My App.exe"), true);
+  // POSIX / 相对那两侧跟盘符分支一致：扩展名不限（CODE_EXT 里没有 pptx / docx），
+  // 否则 macOS / Linux 上带空格的演示文稿照样点不动
+  assert.equal(looksLikePath("/Users/x/My Decks/a.pptx"), true);
+  assert.equal(looksLikePath("./月报 终版/a.pptx"), true);
+  assert.equal(looksLikePath("./a b/c.docx"), true);
+  // 句子里裸写的那套仍走 CODE_EXT 白名单（老口径没动）：pptx 这类扩展名不会被抽进「本轮产物」
+  assert.deepEqual(extractMentionedPaths("另见 docs/a.pptx 与 docs/a.md"), ["docs/a.md"]);
+  // 两份路径：数「路径头」，不分盘符还是 POSIX（POSIX 那侧没有盘符可数，得数「空白/标点后的 /」）
+  assert.equal(looksLikePath("/mnt/a b.md 和 /opt/c d.md"), false);
+  assert.equal(looksLikePath("./a b/c.md ../d e/f.md"), false);
+  assert.equal(looksLikePath("D:\\a b\\c.md 以及 D:\\d\\e.md"), false);
+  // 已知盲区（D547 的「代价」）：裸命令名后面跟的东西，与「名字里带空格的真文件」完全同形 ——
+  // `/usr/local/bin/node app.js` 与 `D:\\月报【终版】\\简报 二版.pptx` 都是 `A B.ext`，`python3 tools/gen.py`
+  // 与 `D:\\Program Files\\x\\a.exe` 都是 `A B/C`。要挡住前者就会误杀后者，所以认输并在这里把现状钉住。
+  assert.equal(looksLikePath("/usr/local/bin/node app.js"), true);
+  assert.equal(looksLikePath("/usr/bin/python3 tools/gen.py"), true);
+  // 抽取（聊天「本轮产物」用的就是它）：反引号里那条要抽出来，裸名字与命令行都不要
+  const reply = [
+    `\`${deck}\``,
+    "",
+    "（同目录里 `CASPh3月報_202611.pptx` 是原件。）",
+    "",
+    "命令：`C:\\Program Files\\node.exe app.js`",
+  ].join("\n");
+  assert.deepEqual(extractMentionedPaths(reply), [deck]);
+});
