@@ -9,7 +9,7 @@ export async function proxyGroupEvents(
 ): Promise<void> {
   try {
     const upstream = await fetch(`http://${hostAddr}:${hostPort}/call/group/events?${query}`, {
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(60_000),
     });
     const body = await upstream.text();
     res.writeHead(upstream.status, { "content-type": "application/json; charset=utf-8" }).end(body);

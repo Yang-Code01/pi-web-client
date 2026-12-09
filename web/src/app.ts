@@ -4802,7 +4802,6 @@ export class App {
       back.removeAttribute("inert");
       back.removeAttribute("aria-hidden");
       frame.show();
-      this.peerGeom = attachWindowGeom("peer", { back, panel, min: [560, 420] });
       this.peerGeom?.suspend(panel.classList.contains("max"));
       // 不重复 overlay(back)：把已经挂好的节点再 append 一次会让 Chrome 重载 iframe。
       this.setSheet(back);
@@ -4882,7 +4881,6 @@ export class App {
       overlay: (node, kind, opts) => this.overlay(node, kind, opts),
     };
   }
-
   /** 关掉内网通那扇时决定：留着通话（藏起来）/ 该销毁 / 不是它。 */
   private closePeerSheet(): "none" | "kept" | "discard" {
     const peer = this.peerSheet;
@@ -4893,15 +4891,15 @@ export class App {
     peer.back.setAttribute("aria-hidden", "true");
     return "kept";
   }
-
   private disposePeerSheet(): void {
     const peer = this.peerSheet;
     if (!peer) return;
     this.peerSheet = null;
+    this.peerGeom?.dispose();
+    this.peerGeom = null;
     peer.frame.destroy();
     if (!peer.back.classList.contains("mac-leaving")) peer.back.remove(); // retireSheet 的退场动画还没跑完
   }
-
   private closeSheet(): void {
     const cleanup = this.sheetCleanup;
     this.sheetCleanup = null;
@@ -4926,9 +4924,11 @@ export class App {
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
     // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
-    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
-    this.peerGeom?.dispose();
-    this.peerGeom = null;
+    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。通话保活时留着，重开接着用。
+    if (peerAction !== "kept") {
+      this.peerGeom?.dispose();
+      this.peerGeom = null;
+    }
     // #971：通话中弹层已藏起来，iframe 原样留着；通话结束由 onIdle 收掉。
     if (peerAction === "discard") this.disposePeerSheet();
     this.display.wsPane = null;
@@ -4956,7 +4956,6 @@ export class App {
       });
     }
   }
-
   /** 模型与思考弹层（model-sheet.ts）。 */
   private readonly modelSheet = new ModelSheet(this.modelSheetHost());
 

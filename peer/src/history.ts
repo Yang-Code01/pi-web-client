@@ -252,7 +252,13 @@ function carryCallView(entry: ViewEntry, old: ViewEntry, byId: Map<string, ViewE
 
 /** 通话卡折叠：同一 callId 只留最后一张卡，并把用户挂上的回应 / 固定带过去。 */
 function foldCall(entry: Entry, out: ViewEntry[], callAt: Map<string, number>, byId: Map<string, ViewEntry>): boolean {
-  if (!(entry.kind === "call" && entry.call?.callId)) return false;
+  if (entry.kind !== "call") return false;
+  if (!entry.call?.callId) {
+    const view: ViewEntry = { ...entry };
+    byId.set(entry.id, view);
+    out.push(view);
+    return true;
+  }
   const prev = callAt.get(entry.call.callId);
   if (prev === undefined) {
     const view: ViewEntry = { ...entry };
@@ -285,7 +291,6 @@ export function foldEntries(
       entry.kind === "file" ||
       entry.kind === "mixed" ||
       entry.kind === "note" ||
-      entry.kind === "call" ||
       entry.kind === "sys"
     ) {
       const view: ViewEntry = { ...entry };

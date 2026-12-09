@@ -15,8 +15,8 @@ export class PeerCallBar {
     this.openPanel = openPanel;
   }
 
-  sync(frame: PeerFrameHost, state: PeerCallState, parked: boolean): void {
-    if (!parked || !state.active) {
+  sync(frame: PeerFrameHost, state: PeerCallState): void {
+    if (!state.active) {
       this.hide();
       return;
     }

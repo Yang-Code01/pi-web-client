@@ -3,7 +3,6 @@ import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
 import type { CallSession } from "./call-types.ts";
 
 interface HistoryDeps {
-  nodeId: string;
   history: History;
   identity: PeerIdentity;
 }
@@ -44,14 +43,14 @@ export function appendDirect(
   deps.history.append(thread, entry);
 }
 
-function historyText(state: CallPayload["state"], duration: number): string {
+function historyText(state: CallPayload["state"], duration: number, noun = "语音通话"): string {
   if (state === "missed") return "未接来电";
   if (state === "declined") return "已拒绝";
   if (state === "busy") return "对方正在通话中";
   if (state === "dnd") return "对方勿扰";
   if (state === "failed") return "通话失败";
-  if (state === "active" || state === "ended") return `语音通话 ${durationText(duration)}`;
-  return "语音通话";
+  if (state === "active" || state === "ended") return `${noun} ${durationText(duration)}`;
+  return noun;
 }
 
 function durationText(seconds: number): string {
@@ -91,7 +90,7 @@ export function appendGroup(
     from: deps.identity,
     to: { kind: "group", id: groupId },
     kind: "call",
-    text: `群通话 ${durationText(duration)}`,
+    text: historyText(state, duration, "群通话"),
     call,
   };
   deps.history.append(groupId, entry);

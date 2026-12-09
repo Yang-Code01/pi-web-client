@@ -44,6 +44,11 @@ for (let i = 0; i < 20 && !bob; i++) {
   bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1") && p.nickname === "Bob");
 }
 check("A 能看到 B 在线且支持通话", Boolean(bob), bob?.nickname);
+if (!bob) {
+  console.log("B 不在线，后续群通话步骤无法进行");
+  await browser.close();
+  process.exit(1);
+}
 const groupName = `群通话探针 ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const made = await (
   await fetch(`${base(A)}/api/peer/groups`, {
@@ -172,7 +177,9 @@ check(
 const pa2 = await mk(A, ca);
 await pa2.goto(`${base(A)}/peer`, { waitUntil: "networkidle" });
 await pa2.waitForTimeout(3200);
-if (!(await pa2.locator(".group-call").count())) {
+const autoBack = await pa2.locator(".group-call").isVisible();
+check("A 新页面自动回到会议", autoBack);
+if (!autoBack) {
   const enter = pa2.getByText("进入会议", { exact: true }).first();
   if (await enter.count()) await enter.click();
   await pa2
@@ -180,7 +187,6 @@ if (!(await pa2.locator(".group-call").count())) {
     .waitFor({ state: "visible", timeout: 5000 })
     .catch(() => {});
 }
-check("A 新页面自动回到会议", await pa2.locator(".group-call").isVisible());
 check(
   "A 新页面头像墙 2 人",
   (await pa2.locator(".gc-person").count()) === 2,

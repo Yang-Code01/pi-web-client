@@ -33,6 +33,10 @@ export function attachMicAudio(ui: AudioUi, track: MediaStreamTrack): void {
     const source = ui.audioCtx.createMediaStreamSource(new MediaStream([track]));
     source.connect(ui.audioCtx.destination);
     ui.sources.set(track.id, source);
+    track.addEventListener("ended", () => {
+      source.disconnect();
+      if (ui.sources.get(track.id) === source) ui.sources.delete(track.id);
+    });
     return;
   }
   if (!ui.remoteAudio) {

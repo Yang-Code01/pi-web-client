@@ -12,6 +12,7 @@ export interface ShareUi {
   mode: "direct" | "group";
   screen: ScreenInfo | null;
   screenStream: MediaStream | null;
+  localScreenStream: MediaStream | null;
   sharingScreen: boolean;
   videoSender: RTCRtpSender | null;
   screenAudioTrack: MediaStreamTrack | null;
@@ -72,7 +73,7 @@ export async function startShare(ui: ShareUi): Promise<void> {
     stream.getTracks().forEach((t) => t.stop());
     return;
   }
-  ui.screenStream = stream;
+  ui.localScreenStream = stream;
   ui.sharingScreen = true;
   ui.screenAudioTrack = audio;
   ui.screenAudioMuted = false;
@@ -111,8 +112,8 @@ export async function stopShare(ui: ShareUi): Promise<void> {
 }
 
 export function stopLocalScreen(ui: ShareUi): void {
-  ui.screenStream?.getTracks().forEach((t) => t.stop());
-  ui.screenStream = null;
+  ui.localScreenStream?.getTracks().forEach((t) => t.stop());
+  ui.localScreenStream = null;
   ui.sharingScreen = false;
   ui.screenAudioTrack = null;
   ui.screenAudioMuted = false;

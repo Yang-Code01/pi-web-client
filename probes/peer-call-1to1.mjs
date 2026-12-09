@@ -200,51 +200,55 @@ if (await pa.locator(".call-mic").count())
   check("A 再点静音回到 on", !(await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off"))));
 
 // #980：1:1 共享屏幕；共享与停止都不重新协商，语音不断。
-check("A 有共享按钮", (await pa.locator(".call-layer .call-share").count()) === 1);
-await pa.locator(".call-layer .call-share").click();
-const stageB = frame.locator(".call-screen");
-await stageB.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
-check("B 看到 1:1 共享舞台", await stageB.isVisible());
-await pa.waitForTimeout(800);
-const vB = await frame
-  .locator(".call-screen video")
-  .evaluate((v) => ({ w: v.videoWidth, h: v.videoHeight }))
-  .catch(() => ({ w: 0, h: 0 }));
-check("B 收到共享视频帧", vB.w > 1 && vB.h > 1, JSON.stringify(vB));
-check("共享期间 B 仍有远端音轨", (await frame.locator("audio.call-audio").count()) > 0);
-check("B 收到共享声轨", (await frame.locator("audio.call-screen-audio").count()) > 0);
-const soundBtn = pa.locator(".call-layer .call-share-audio");
-check("共享者能单独静音共享声", (await soundBtn.count()) === 1);
-await soundBtn.click();
-check("共享声已静音", (await soundBtn.getAttribute("class")).includes("off"));
-await soundBtn.click();
-check("共享声可恢复", !(await soundBtn.getAttribute("class")).includes("off"));
-// 字号 150% 与三套主题下舞台仍在视口内、按钮可见。
-for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
-  await frame.locator("html").evaluate((el, t) => (el.dataset.theme = t), theme);
-  await pa.waitForTimeout(120);
-  const box = await frame.locator(".call-surface").boundingBox();
+const shareBtnA = pa.locator(".call-layer .call-share");
+const canShare = (await shareBtnA.count()) === 1;
+check("A 有共享按钮", canShare);
+if (canShare) {
+  await shareBtnA.click();
+  const stageB = frame.locator(".call-screen");
+  await stageB.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+  check("B 看到 1:1 共享舞台", await stageB.isVisible());
+  await pa.waitForTimeout(800);
+  const vB = await frame
+    .locator(".call-screen video")
+    .evaluate((v) => ({ w: v.videoWidth, h: v.videoHeight }))
+    .catch(() => ({ w: 0, h: 0 }));
+  check("B 收到共享视频帧", vB.w > 1 && vB.h > 1, JSON.stringify(vB));
+  check("共享期间 B 仍有远端音轨", (await frame.locator("audio.call-audio").count()) > 0);
+  check("B 收到共享声轨", (await frame.locator("audio.call-screen-audio").count()) > 0);
+  const soundBtn = pa.locator(".call-layer .call-share-audio");
+  check("共享者能单独静音共享声", (await soundBtn.count()) === 1);
+  await soundBtn.click();
+  check("共享声已静音", (await soundBtn.getAttribute("class")).includes("off"));
+  await soundBtn.click();
+  check("共享声可恢复", !(await soundBtn.getAttribute("class")).includes("off"));
+  // 字号 150% 与三套主题下舞台仍在视口内、按钮可见。
+  for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
+    await frame.locator("html").evaluate((el, t) => (el.dataset.theme = t), theme);
+    await pa.waitForTimeout(120);
+    const box = await frame.locator(".call-surface").boundingBox();
+    check(
+      `主题 ${theme} 下舞台不越界`,
+      Boolean(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280),
+      JSON.stringify(box),
+    );
+  }
+  const uiScale = await frame.locator("html").evaluate((el) => el.style.getPropertyValue("--ui-scale") || "1.25");
+  await frame.locator("html").evaluate((el) => el.style.setProperty("--ui-scale", "1.5"));
+  await pa.waitForTimeout(150);
+  const zoomBox = await frame.locator(".call-surface").boundingBox();
   check(
-    `主题 ${theme} 下舞台不越界`,
-    Boolean(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280),
-    JSON.stringify(box),
+    "150% 字号下舞台不越界",
+    Boolean(zoomBox && zoomBox.x >= 0 && zoomBox.x + zoomBox.width <= 1280),
+    JSON.stringify(zoomBox),
   );
+  await frame.locator("html").evaluate((el, v) => el.style.setProperty("--ui-scale", v), uiScale);
+  await pa.locator(".call-layer .call-share").click();
+  await stageB.waitFor({ state: "hidden", timeout: 2200 }).catch(() => {});
+  check("停止共享后 B 2 秒内回头像界面", !(await stageB.isVisible()));
+  check("停止共享后 B 仍在通话", await frame.locator(".call-layer").isVisible());
+  check("停止共享后共享声轨消失", (await frame.locator("audio.call-screen-audio").count()) === 0);
 }
-const uiScale = await frame.locator("html").evaluate((el) => el.style.getPropertyValue("--ui-scale") || "1.25");
-await frame.locator("html").evaluate((el) => el.style.setProperty("--ui-scale", "1.5"));
-await pa.waitForTimeout(150);
-const zoomBox = await frame.locator(".call-surface").boundingBox();
-check(
-  "150% 字号下舞台不越界",
-  Boolean(zoomBox && zoomBox.x >= 0 && zoomBox.x + zoomBox.width <= 1280),
-  JSON.stringify(zoomBox),
-);
-await frame.locator("html").evaluate((el, v) => el.style.setProperty("--ui-scale", v), uiScale);
-await pa.locator(".call-layer .call-share").click();
-await stageB.waitFor({ state: "hidden", timeout: 2200 }).catch(() => {});
-check("停止共享后 B 2 秒内回头像界面", !(await stageB.isVisible()));
-check("停止共享后 B 仍在通话", await frame.locator(".call-layer").isVisible());
-check("停止共享后共享声轨消失", (await frame.locator("audio.call-screen-audio").count()) === 0);
 
 // #974：关掉面板，通话继续，主页面出现浮条；浮条可静音、展开。
 const closePanelB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
@@ -319,8 +323,12 @@ const toastText = (
 ).join(" / ");
 check("A 看到对方未接听", /未接听|已拒绝/.test(toastText), toastText);
 await pa.waitForTimeout(600);
-const cardsAfter = await frame.locator(".call-card").count();
+const bPage = await mk(B, cb);
+await bPage.goto(`${base(B)}/peer`, { waitUntil: "networkidle" });
+await bPage.waitForTimeout(700);
+const cardsAfter = await bPage.locator(".call-card").count();
 check("B 拒接后新增一张通话卡", cardsAfter === cardsBefore + 1, `${cardsBefore} → ${cardsAfter}`);
+await bPage.close();
 await pa.waitForTimeout(800);
 check("页面没有未捕获异常", errors.length === 0, errors.join(" | "));
 

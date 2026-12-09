@@ -1,5 +1,6 @@
 import type http from "node:http";
 import { json, readRawOr } from "./http-io.ts";
+import type { PeerHost } from "./peer.ts";
 
 /** `/api/peer/call/*` 的转调：桥只管鉴权与广播，通话状态在 peer 里。 */
 export interface PeerCallRouteCtx {
@@ -9,22 +10,7 @@ export interface PeerCallRouteCtx {
   loopbackPeer: boolean;
   send: (status: number, body: unknown) => unknown;
   broadcast: (msg: Record<string, unknown>) => void;
-  peer: {
-    startCall(peer: string, title: string): Promise<unknown>;
-    startGroupCall(group: string, title: string, members: string[]): Promise<unknown>;
-    startRelay(callId: string): Promise<unknown>;
-    groupShare(callId: string, on: boolean, force?: boolean, audio?: boolean): Promise<unknown>;
-    groupMuteAll(callId: string): Promise<unknown>;
-    groupEnd(callId: string): Promise<unknown>;
-    groupEvents(query: string): Promise<unknown>;
-    acceptCall(callId: string): Promise<unknown>;
-    declineCall(callId: string, reason: string): Promise<unknown>;
-    callRtc(body: unknown): Promise<unknown>;
-    callEvents(query: string): Promise<unknown>;
-    callState(): Promise<unknown>;
-    rejoinCall(): Promise<unknown>;
-    ringingCalls(): Promise<unknown>;
-  };
+  peer: PeerHost;
 }
 
 type Route = (ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>) => Promise<void>;

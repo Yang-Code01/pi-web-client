@@ -1,7 +1,8 @@
 import type http from "node:http";
 import os from "node:os";
 import { MAX_BODY, readRaw } from "./httpkit.ts";
-import type { CallPayload } from "./history.ts";
+import type { CallPayload, PeerIdentity } from "./history.ts";
+import type { PeerConfig } from "./config.ts";
 
 const END_STATES = new Set<CallPayload["state"]>(["ended", "missed", "declined", "busy", "dnd", "failed"]);
 const END_REASONS = new Set<NonNullable<CallPayload["reason"]>>([
@@ -54,4 +55,9 @@ export function lanAddress(): string {
     }
   }
   return "127.0.0.1";
+}
+
+/** 本机在通话信令/履历里的身份（nickname、hostname、peer 端口）。 */
+export function identityOf(nodeId: string, cfg: Pick<PeerConfig, "nickname" | "port">): PeerIdentity {
+  return { nodeId, nickname: cfg.nickname, hostname: os.hostname(), port: cfg.port };
 }

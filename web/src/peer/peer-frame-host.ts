@@ -75,7 +75,7 @@ export class PeerFrameHost {
     const data = ev.data as Record<string, unknown> | null;
     if (data?.type !== "peer-call-state") return;
     this.state = safeState(data);
-    if (this.parked) this.bar?.sync(this, this.state, true);
+    if (this.parked) this.bar?.sync(this, this.state);
     if (!this.active && !this.mounted) this.onIdleCb?.();
   };
   private readonly onLoad = (): void => {
@@ -123,7 +123,7 @@ export class PeerFrameHost {
     this.el.setAttribute("inert", "");
     if (this.openPanel) {
       this.bar ??= new PeerCallBar(this.openPanel);
-      this.bar.sync(this, this.state, true);
+      this.bar.sync(this, this.state);
     }
     return true;
   }
@@ -148,8 +148,8 @@ export class PeerFrameHost {
   }
 
   /** 父页 → 子页。子页没加载完时 postMessage 会静默丢失，调用方不必当失败。 */
-  send(cmd: PeerCallCommand | "visible", visible?: boolean): void {
-    this.post({ type: "peer-call-cmd", cmd, visible });
+  send(cmd: PeerCallCommand): void {
+    this.post({ type: "peer-call-cmd", cmd });
   }
 
   private post(msg: Record<string, unknown>): void {

@@ -132,8 +132,9 @@ export function loadConfig(): PeerConfig {
   const envMin = Number(rawMin ?? 40000);
   const envMax = Number(rawMax ?? 40100);
   const validMin = minSet && Number.isInteger(envMin) && envMin > 0 && envMin < 65535;
-  const validMax = maxSet && Number.isInteger(envMax) && envMax > (validMin ? envMin : 40000) && envMax <= 65535;
-  const portMin = validMin ? envMin : 40000;
+  const validMax =
+    maxSet && Number.isInteger(envMax) && envMax > 1 && envMax <= 65535 && (!validMin || envMax > envMin);
+  const portMin = validMin ? envMin : validMax ? Math.max(1, envMax - 100) : 40000;
   const portMax = validMax ? envMax : Math.min(65535, portMin + 100);
   const explicitMedia = validMin || validMax;
   return {

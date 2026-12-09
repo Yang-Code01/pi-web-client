@@ -1791,7 +1791,7 @@ function renderChat(): void {
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
   const view = cardViewToggle();
-  const callBtn = callButton(t, () => void calls.start(t), S.view?.status?.online);
+  const callBtn = t.group ? null : callButton(t, () => void calls.start(t), S.view?.status?.online);
   const groupBtn = groupCallButton(t, myId(), S.view?.status?.online ?? [], calls, layerEl, closeLayer);
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
@@ -1802,7 +1802,7 @@ function renderChat(): void {
       renderMain();
     }),
     ...(t.group ? [iconBtn("group", tr("群成员"), () => membersModal(t))] : []),
-    ...(!t.group && t.nodeId !== myId() ? [callBtn] : []),
+    ...(callBtn ? [callBtn] : []),
     ...(readonly ? [] : [iconBtn("attach", tr("发文件"), () => void openPicker(t.nodeId))]),
     iconBtn("more", tr("更多"), (ev) => {
       const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();

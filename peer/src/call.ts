@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
-import os from "node:os";
-import { endReason, endState, lanAddress, readJson, signalData, text } from "./call-util.ts";
+import { endReason, endState, identityOf, lanAddress, readJson, signalData, text } from "./call-util.ts";
 import { appendDirect, appendGroup } from "./call-history.ts";
 import { startRelay as startRelaySession } from "./call-relay.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
@@ -34,7 +33,6 @@ export class CallService {
   private lastStart = new Map<string, number>();
   /** 来电限流：同一个局域网地址 10 秒内最多发起 6 次。 */
   private inviteLog = new Map<string, number[]>();
-
   constructor(
     private readonly opts: {
       nodeId: string;
@@ -58,23 +56,12 @@ export class CallService {
       },
     });
   }
-
-  private identity(): PeerIdentity {
-    return {
-      nodeId: this.opts.nodeId,
-      nickname: this.opts.cfg.nickname,
-      hostname: os.hostname(),
-      port: this.opts.cfg.port,
-    };
-  }
-
   private emit(session: CallSession, type: string, from: string, data?: unknown): void {
     session.events.push({ seq: ++session.seq, type, from, at: Date.now(), ...(data === undefined ? {} : { data }) });
     if (session.events.length > EVENT_KEEP) session.events.splice(0, session.events.length - EVENT_KEEP);
     for (const wake of session.waiters) wake();
     session.waiters.clear();
   }
-
   private relay(session: CallSession, kind: string, data: Record<string, unknown>): void {
     if (session.role === "host") {
       if (!session.peerAddr || !session.peerPort) return;
@@ -91,14 +78,12 @@ export class CallService {
       ...data,
     }).catch(() => undefined);
   }
-
   private auth(session: CallSession | undefined, token: string, nodeId: string): CallSession | null {
     if (!session || !token || !nodeId) return null;
     return session.tokens.get(nodeId) === token ? session : null;
   }
-
   private historyDeps() {
-    return { nodeId: this.opts.nodeId, history: this.opts.history, identity: this.identity() };
+    return { history: this.opts.history, identity: identityOf(this.opts.nodeId, this.opts.cfg) };
   }
 
   private async send<T = unknown>(addr: string, port: number, path: string, body: unknown): Promise<T> {
@@ -122,6 +107,7 @@ export class CallService {
         callId: session.callId,
         from: { nodeId: session.hostNodeId, nickname: session.title, addr: fromAddr },
         title: session.title,
+        mode: session.mode,
         dnd: this.opts.dnd(),
       });
     } catch (err) {
@@ -179,7 +165,7 @@ export class CallService {
         hostAddr,
         hostPort: this.opts.cfg.port,
         hostToken,
-        from: this.identity(),
+        from: identityOf(this.opts.nodeId, this.opts.cfg),
       });
     } catch (err) {
       this.sessions.delete(callId);
@@ -252,7 +238,7 @@ export class CallService {
     void this.send(session.hostAddr, session.hostPort, "/call/accept", {
       callId,
       token: session.tokens.get(this.opts.nodeId),
-      from: this.identity(),
+      from: identityOf(this.opts.nodeId, this.opts.cfg),
     }).catch((err) => this.opts.log(`接听回执失败：${(err as Error).message}`));
     return {
       callId,
@@ -279,13 +265,14 @@ export class CallService {
     void this.send(session.hostAddr, session.hostPort, "/call/accept", {
       callId,
       token: session.tokens.get(this.opts.nodeId),
-      from: this.identity(),
+      from: identityOf(this.opts.nodeId, this.opts.cfg),
       decline: reason ?? "declined",
     }).catch(() => undefined);
   }
 
   private groupCreds(session: CallSession): Record<string, unknown> {
     if (session.relayCreds) return { ...session.relayCreds, relay: true };
+    const participants = this.group.rosterOf(session.callId) ?? session.group?.participants;
     return {
       callId: session.callId,
       token: session.tokens.get(this.opts.nodeId),
@@ -293,13 +280,13 @@ export class CallService {
       mode: "group",
       signalUrl: `http://${session.hostAddr}:${session.hostPort}`,
       group: session.group,
-      participants: session.group?.participants,
+      participants,
       title: session.title,
       role: session.role,
       hostPresent: true,
       startedAt: session.startedAt ?? session.createdAt,
       muted: true,
-      shareTier: shareTier((session.group?.participants ?? []).filter((p) => p.state !== "left").length),
+      shareTier: shareTier((participants ?? []).filter((p) => p.state !== "left").length),
       peer: { nodeId: session.hostNodeId, nickname: session.title },
     };
   }
@@ -498,7 +485,12 @@ export class CallService {
     if (this.sessions.has(callId)) return (send(200, { ok: true }), true);
     if (this.sessions.size >= MAX_SESSIONS) return (send(429, { error: "会话太多" }), true);
     const now = Date.now();
-    const recent = (this.inviteLog.get(fromAddr) ?? []).filter((t) => now - t < INVITE_WINDOW_MS);
+    for (const [addr, times] of this.inviteLog) {
+      const kept = times.filter((t) => now - t < INVITE_WINDOW_MS);
+      if (kept.length) this.inviteLog.set(addr, kept);
+      else this.inviteLog.delete(addr);
+    }
+    const recent = this.inviteLog.get(fromAddr) ?? [];
     if (recent.length >= INVITE_MAX) return (send(429, { error: "呼叫太频繁" }), true);
     recent.push(now);
     this.inviteLog.set(fromAddr, recent);
@@ -589,11 +581,11 @@ export class CallService {
     const decline = typeof body.decline === "string" ? body.decline : "";
     const live = session!;
     if (decline) {
-      this.finish(live, declineCallState(decline), decline as CallPayload["reason"]);
+      this.finish(live, declineCallState(decline), endReason(decline));
     } else {
       // 主叫可能已经把会话置 missed；迟到的接听不能再把一条排了清理的会话捞回 active，
       // 否则 busy() 永久为真，后续来电全被回绝。
-      if (settledCallState(live.state) || live.state !== "ringing") {
+      if (live.state !== "ringing") {
         send(409, { error: "call ended" });
         return true;
       }
@@ -818,6 +810,7 @@ export class CallService {
     const session = [...this.sessions.values()].find((s) => s.state === "active" && s.tokens.has(this.opts.nodeId));
     if (!session) return null;
     if (session.relayCreds) return { ...session.relayCreds, relay: true };
+    if (session.mode === "group") return this.groupCreds(session);
     const host = session.role === "host";
     return {
       callId: session.callId,

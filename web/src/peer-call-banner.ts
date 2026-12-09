@@ -7,6 +7,7 @@ interface RingMsg {
   event?: string;
   callId: string;
   title?: string;
+  mode?: "direct" | "group";
   from: { nodeId: string; nickname: string };
 }
 
@@ -53,7 +54,11 @@ export class PeerCallBanner {
     const card = h("div", "peer-call-ring");
     const av = h("div", "pcr-av", m.from.nickname.slice(0, 1) || "?");
     const text = h("div", "pcr-text");
-    text.append(h("div", "pcr-name", m.from.nickname), h("div", "pcr-sub", tr("语音通话")));
+    const name = m.title ?? m.from.nickname;
+    text.append(
+      h("div", "pcr-name", name),
+      h("div", "pcr-sub", m.mode === "group" ? tr("群语音通话") : tr("语音通话")),
+    );
     const acts = h("div", "pcr-acts");
     const no = h("button", "pcr-btn no", tr("拒绝"));
     no.type = "button";

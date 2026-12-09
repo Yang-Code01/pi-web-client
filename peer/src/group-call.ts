@@ -291,6 +291,8 @@ export class GroupCallService {
     } catch (err) {
       member.state = "left";
       this.opts.log(`群通话邀请 ${nodeId} 失败：${(err as Error).message}`);
+      this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
+      this.persist();
     }
   }
 
@@ -818,6 +820,11 @@ export class GroupCallService {
 
   private hasAudience(session: GroupSession): boolean {
     return [...session.members.values()].some((m) => m.state === "joined" && !m.away);
+  }
+
+  rosterOf(callId: string): { nodeId: string; nickname: string; state: string }[] | null {
+    const session = this.sessions.get(callId);
+    return session ? this.roster(session) : null;
   }
 
   state(): Record<string, unknown> | null {

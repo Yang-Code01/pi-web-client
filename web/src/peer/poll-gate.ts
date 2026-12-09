@@ -2,7 +2,7 @@
  * 可暂停的轮询组（#971）。
  *
  * 内网通页面藏在父页的隐藏容器里时，父页会发 `visible: false`；这里把消息 / 线程 / 联系人 /
- * 传输 / 心跳的定时器一起停掉。恢复时先立刻各跑一轮，再把定时器接回去 —— 用户重开面板看到的
+ * 传输的定时器一起停掉（心跳不在这个组里）。恢复时先立刻各跑一轮，再把定时器接回去 —— 用户重开面板看到的
  * 是刚拉过的数据，而不是最多 6 秒前的旧列表。
  */
 interface Poll {
@@ -34,8 +34,12 @@ export class PollGate {
     if (!this.paused) return;
     this.paused = false;
     for (const poll of this.polls) {
-      poll.timer ??= this.start(poll);
-      poll.run();
+      try {
+        poll.timer ??= this.start(poll);
+        poll.run();
+      } catch {
+        // 一个 poll 同步抛错不能让后面的定时器永远不重建。
+      }
     }
   }
 

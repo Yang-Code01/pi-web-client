@@ -25,6 +25,9 @@ import type { CallCreds, CallEvent, CallPeer, CallUiHost, GroupPerson, RingingCa
 import { callStatusText, GET, POST } from "./call-http.ts";
 import { waitIce } from "./call-ice.ts";
 
+/** 标签页崩溃时留下的 owner 键，最多认 6 小时；正常关闭由 pagehide 清掉。 */
+const OWNER_TTL_MS = 6 * 60 * 60_000;
+
 /** 1:1 语音通话的最小页面：来电卡、工作台、麦克风与 WebRTC 收发。 */
 export class CallUi {
   private layer: HTMLElement | null = null;
@@ -54,10 +57,10 @@ export class CallUi {
   private hostAway = false;
   /** 1:1 直连失败切到发起者 SFU 中转。 */
   relay = false;
-  private relayTimer = 0;
   private directTimer = 0;
   screen: { nodeId: string; nickname: string } | null = null;
   screenStream: MediaStream | null = null;
+  localScreenStream: MediaStream | null = null;
   sharingScreen = false;
   videoSender: RTCRtpSender | null = null;
   screenAudioTrack: MediaStreamTrack | null = null;
@@ -95,9 +98,11 @@ export class CallUi {
     } catch {
       /* 老浏览器没有 BroadcastChannel：只靠服务端先到先得 */
     }
+    window.addEventListener("pagehide", () => {
+      if (this.active) this.release(this.active.callId);
+    });
   }
 
-  /** 每 2 秒由页面轮询调用：没在通话时看来电与已接听状态。 */
   /** 本地 32 秒兜底之外，每轮再向 peer 确认主叫是否已经取消。 */
   private async refreshRing(): Promise<void> {
     if (Date.now() - this.ringAt > 32_000) {
@@ -125,23 +130,24 @@ export class CallUi {
       ]);
       if (state.call) {
         const call = state.call;
-        if (call.callId === this.skipCallId) return;
-        if (this.ownedByOther(call.callId)) {
-          if (!this.ownerWarned) {
-            this.ownerWarned = true;
-            this.host.toast(tr("通话已在另一标签接听"));
+        if (call.callId !== this.skipCallId) {
+          if (this.ownedByOther(call.callId)) {
+            if (!this.ownerWarned) {
+              this.ownerWarned = true;
+              this.host.toast(tr("通话已在另一标签接听"));
+            }
+            return;
           }
+          if (!this.claim(call.callId)) {
+            if (!this.ownerWarned) {
+              this.ownerWarned = true;
+              this.host.toast(tr("通话已在另一标签接听"));
+            }
+            return;
+          }
+          await this.join(call, call.role === "host" ? "caller" : "callee", true);
           return;
         }
-        if (!this.claim(call.callId)) {
-          if (!this.ownerWarned) {
-            this.ownerWarned = true;
-            this.host.toast(tr("通话已在另一标签接听"));
-          }
-          return;
-        }
-        await this.join(call, call.role === "host" ? "caller" : "callee", true);
-        return;
       }
       if (ringing.calls[0]) this.showIncoming(ringing.calls[0]);
     } catch {
@@ -260,9 +266,6 @@ export class CallUi {
       // `call ended`；先把事件循环跑起来，终态事件才不会因为异常路径被漏掉。
       void this.pollEvents();
       if (this.mode === "group" || role === "caller") await this.sendOffer();
-      if (role === "caller" && this.mode === "direct") {
-        this.relayTimer = window.setTimeout(() => void this.tryRelay(), 8000);
-      }
       if (rejoin && role === "callee")
         await POST("/api/peer/call/rejoin", { callId: creds.callId }).catch(() => undefined);
     } catch (err) {
@@ -354,7 +357,6 @@ export class CallUi {
 
   /** 直连 8 秒没连上：让本机 peer 起两方 SFU，然后双方都改连中转。 */
   private async tryRelay(): Promise<void> {
-    this.relayTimer = 0;
     if (this.relayStarting) return;
     if (!this.active || this.connectedAt || this.relay || this.mode !== "direct") return;
     this.relayStarting = true;
@@ -416,10 +418,14 @@ export class CallUi {
           `${base}?callId=${encodeURIComponent(c.callId)}&token=${encodeURIComponent(c.token)}&nodeId=${encodeURIComponent(c.nodeId)}&since=${this.since}`,
         );
         for (const ev of res.events) {
-          if (this.mode === "group") this.handleGroup(ev);
-          else await this.handle(ev);
-          // 处理成功一条才推进水位；某条抛错时下一轮会从它重新取，不会整批丢掉。
-          this.since = Math.max(this.since, ev.seq);
+          try {
+            if (this.mode === "group") this.handleGroup(ev);
+            else await this.handle(ev);
+          } catch {
+            // 坏掉的一条不能把整条事件流卡在同一 seq 上；跳过它，后面还有 ended。
+          } finally {
+            this.since = Math.max(this.since, ev.seq);
+          }
         }
       } catch {
         await new Promise((r) => setTimeout(r, 900));
@@ -458,11 +464,24 @@ export class CallUi {
     return true;
   }
 
+  private ownSignal(ev: CallEvent): boolean {
+    if (ev.type !== "offer" && ev.type !== "answer" && ev.type !== "ice") return false;
+    return ev.from === this.active?.nodeId;
+  }
+
+  private applyScreenQuality(tier: string): void {
+    this.shareTier = typeof tier === "string" ? (tier as ShareTier) : "high";
+    void applyShareQuality(
+      this.sharingScreen ? this.localScreenStream : this.screenStream,
+      this.videoSender,
+      this.shareTier,
+    );
+    if (this.sharingScreen) this.paintLive(tr("通话中"));
+  }
+
   private onShareEvent(type: string, data: CallEvent["data"]): void {
     if (type === "share-quality") {
-      this.shareTier = typeof data?.tier === "string" ? (data.tier as ShareTier) : "high";
-      void applyShareQuality(this.screenStream, this.videoSender, this.shareTier);
-      if (this.sharingScreen) this.paintLive(tr("通话中"));
+      this.applyScreenQuality(typeof data?.tier === "string" ? data.tier : "high");
       return;
     }
     if (type === "share-ended") {
@@ -505,16 +524,19 @@ export class CallUi {
     if (ev.type === "ended") return this.remoteEnded(ev);
     if (ev.type === "relay") return this.handleRelayEvent(ev);
     if (ev.type === "share" && this.mode === "direct") return this.handleDirectShare(ev);
+    // 1:1 的 offer/answer/ice 会同时投给自己一份；自己的 SDP 再 setRemoteDescription 会炸。
+    if (this.ownSignal(ev)) return;
     if (!this.pc) return;
-    if (ev.type === "rejoin") {
-      this.buildPc();
-      if (this.role === "caller") await this.sendOffer();
-      return;
-    }
+    if (ev.type === "rejoin") return this.handleRejoin();
     if (ev.type === "offer") return this.takeOffer(ev);
     if (ev.type === "answer" && this.role === "caller") return this.takeAnswer(ev);
     if (ev.type === "ice" && ev.data?.candidate) return this.takeIce(ev.data.candidate);
     if (ev.type === "accepted") return this.handleAccepted();
+  }
+
+  private async handleRejoin(): Promise<void> {
+    this.buildPc();
+    if (this.role === "caller") await this.sendOffer();
   }
 
   private remoteEnded(ev: CallEvent): void {
@@ -602,10 +624,6 @@ export class CallUi {
     if (!this.connectedAt) this.connectedAt = Date.now();
     if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("通话中"));
     else this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("通话中"));
-    if (this.relayTimer) {
-      window.clearTimeout(this.relayTimer);
-      this.relayTimer = 0;
-    }
     if (!this.timer) this.timer = window.setInterval(() => this.paintClock(), 1000);
     this.paintClock();
     this.notify();
@@ -634,7 +652,7 @@ export class CallUi {
         status,
         muted: this.muted,
         screen: this.screen,
-        screenStream: this.screenStream,
+        screenStream: this.sharingScreen ? this.localScreenStream : this.screenStream,
         sharing: this.sharingScreen,
         screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
         screenAudioMuted: this.screenAudioMuted,
@@ -681,7 +699,7 @@ export class CallUi {
         relay: this.relay,
         status: this.hostAway ? tr("主持人已离开") : status,
         screen: this.screen,
-        screenStream: this.screenStream,
+        screenStream: this.sharingScreen ? this.localScreenStream : this.screenStream,
         sharing: this.sharingScreen,
         screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
         screenAudioMuted: this.screenAudioMuted,
@@ -775,6 +793,7 @@ export class CallUi {
     this.speaking.clear();
     stopLocalScreen(this);
     this.screen = null;
+    this.screenStream = null;
     this.remoteScreenAudio = false;
     this.screenAudioMuted = false;
     this.pendingIce = [];
@@ -783,7 +802,6 @@ export class CallUi {
     this.relay = false;
     this.relayDirect = false;
     this.relayStarting = false;
-    if (this.relayTimer) window.clearTimeout(this.relayTimer);
     if (this.directTimer) window.clearTimeout(this.directTimer);
     this.incoming?.remove();
     this.incoming = null;
@@ -823,8 +841,10 @@ export class CallUi {
 
   private ownedByOther(callId: string): boolean {
     try {
-      const owner = localStorage.getItem(this.ownerKey(callId));
-      return Boolean(owner && owner !== this.tabId);
+      const raw = localStorage.getItem(this.ownerKey(callId));
+      if (!raw) return false;
+      const [tab, at] = raw.split("|");
+      return tab !== this.tabId && Date.now() - Number(at || 0) < OWNER_TTL_MS;
     } catch {
       return false;
     }
@@ -833,9 +853,12 @@ export class CallUi {
   private claim(callId: string): boolean {
     try {
       const key = this.ownerKey(callId);
-      const owner = localStorage.getItem(key);
-      if (owner && owner !== this.tabId) return false;
-      localStorage.setItem(key, this.tabId);
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const [tab, at] = raw.split("|");
+        if (tab !== this.tabId && Date.now() - Number(at || 0) < OWNER_TTL_MS) return false;
+      }
+      localStorage.setItem(key, `${this.tabId}|${Date.now()}`);
       return true;
     } catch {
       return true;
@@ -845,7 +868,8 @@ export class CallUi {
   private release(callId: string): void {
     try {
       const key = this.ownerKey(callId);
-      if (localStorage.getItem(key) === this.tabId) localStorage.removeItem(key);
+      const raw = localStorage.getItem(key);
+      if (raw?.split("|")[0] === this.tabId) localStorage.removeItem(key);
     } catch {
       /* 隐私模式：删不掉只是留个旧键，下一次 claim 会覆盖 */
     }
