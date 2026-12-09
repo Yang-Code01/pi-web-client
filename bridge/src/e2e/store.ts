@@ -177,30 +177,6 @@ function cleanFrom(from: SaveCaseInput["from"]): { group: string; name: string }
   return one;
 }
 
-/** 改名时整块搬目录，保留 `shots/` 这类附带文件；目标已存在或旧位置不在时返回 false。 */
-function moveDir(root: string, from: { group: string; name: string }, abs: string): boolean {
-  try {
-    const old = inside(root, from.group, from.name);
-    if (!fs.existsSync(old) || fs.existsSync(abs)) return false;
-    ensureDir(path.dirname(abs));
-    fs.renameSync(old, abs);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** 删掉改名后留在旧位置的那份，不要把空组留下（D554：没有空组）。 */
-function dropOld(root: string, from: { group: string; name: string }): void {
-  try {
-    fs.rmSync(inside(root, from.group, from.name), { recursive: true, force: true });
-    const oldGroup = path.join(root, from.group);
-    if (isEmptyDir(oldGroup)) fs.rmSync(oldGroup, { recursive: true, force: true });
-  } catch {
-    /* 删不掉旧目录只影响观感 */
-  }
-}
-
 /** 落盘：元数据 + 正文（目录先建好）。 */
 function writeCase(abs: string, meta: E2eCaseMeta, body: string): void {
   ensureDir(abs);
@@ -219,20 +195,23 @@ function baseOf(from: { group: string; name: string } | null, group: string, nam
 }
 
 /**
- * 改名前的旧目录：整块搬（搬不动就等写完再删）并把账本带过去。
- * 搬成功也要看一眼旧组还剩下什么：把某组最后一条改名到别的组，旧组就空了（D554：没有空组）。
+ * 改名：旧目录整块搬过去（`shots/` 这类附带文件跟着走）+ 账本跟过去 + 旧组空了收掉。
+ * **搬不动就抛**：以前这里返回 false、由调用方 `rm -rf` 旧目录，Windows 上文件被占用时
+ * 用户看到「改名成功」，截图却全没了。旧位置本来就不存在时只搬账本。
  */
 function moveOld(
   root: string,
   from: { group: string; name: string },
   to: { group: string; name: string; abs: string },
-): boolean {
-  const moved = moveDir(root, from, to.abs);
-  if (!moved) return false;
+): void {
+  const old = inside(root, from.group, from.name);
+  if (fs.existsSync(old)) {
+    ensureDir(path.dirname(to.abs));
+    fs.renameSync(old, to.abs);
+  }
   moveRuns(from.group, from.name, to.group, to.name);
   const oldGroup = path.join(root, from.group);
   if (oldGroup !== path.dirname(to.abs) && isEmptyDir(oldGroup)) fs.rmSync(oldGroup, { recursive: true, force: true });
-  return true;
 }
 
 /**
@@ -255,13 +234,9 @@ export function saveCase(input: SaveCaseInput): E2eCase {
   const base = baseOf(from, group, name);
   const meta = mergeMeta(input, base, group, name, Date.now());
   const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
-  // 改名先试整块搬（附带文件跟着走）；搬不动（目标已存在）才等写完再删旧位置。
-  const moved = from && renaming ? moveOld(root, from, { group, name, abs }) : true;
+  // 改名：整块搬过去（搬不动会抛，旧目录原样留着）。
+  if (from && renaming) moveOld(root, from, { group, name, abs });
   writeCase(abs, meta, body);
-  if (from && renaming && !moved) {
-    dropOld(root, from);
-    moveRuns(from.group, from.name, group, name);
-  }
   return { ...meta, body, runs: readRuns(group, name) };
 }
 

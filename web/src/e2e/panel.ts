@@ -12,7 +12,7 @@
 import { createEl as el } from "../chat.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { icon } from "../icons.ts";
-import { markSurface, pushEscLayer } from "../modal.ts";
+import { markSurface } from "../modal.ts";
 import { renderMarkdown } from "../md.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
@@ -351,7 +351,6 @@ export class E2eLibrary {
       this.draft = null;
       this.current = null;
     });
-    pushEscLayer({ el: back, onEsc: () => this.host.sheet.close() });
     this.paint();
   }
 
@@ -376,6 +375,9 @@ export class E2eLibrary {
   private paintGroups(): void {
     const host = this.els.groups;
     if (!host) return;
+    // 改名框里的 input 会被这次重画摘下来：记下焦点与光标，重挂之后接回去。
+    const editing = this.groupRename?.input ?? null;
+    const caret = editing && document.activeElement === editing ? (editing.selectionStart ?? 0) : null;
     host.replaceChildren();
     const head = el("div", "e2e-col-h");
     head.append(el("span", "", tr("组")), el("span", "spacer"));
@@ -408,6 +410,10 @@ export class E2eLibrary {
     }
     host.append(list);
     host.append(this.groupRenameBox());
+    if (editing && caret !== null) {
+      editing.focus();
+      editing.setSelectionRange(caret, caret);
+    }
   }
 
   /** 「改组名」：没有组表，改名就是批量改这一组里每条用例的组名（D554 的代价段）。 */
@@ -491,11 +497,11 @@ export class E2eLibrary {
   private paintPane(): void {
     const host = this.els.pane;
     if (!host) return;
+    // 同一份草稿且它就在这一栏里：整块跳过重建。判据必须在 `replaceChildren()` **之前** ——
+    // 清空之后 `isConnected` 永远是 false，守卫从不生效（第 4 轮修过一次，就是踩在这里）。
+    if (this.draft && this.draftEl && this.draftRef === this.draft && host.contains(this.draftEl)) return;
     host.replaceChildren();
     if (this.draft) {
-      // 同一份草稿不重建编辑器：`paint()` 会被 3 秒删除确认定时器、迟到的 `e2e.recorded` 之类
-      // 触发，重建会把正在输入的 input / textarea 换成新元素 —— 焦点、光标、输入法合成全丢。
-      if (this.draftEl && this.draftRef === this.draft && this.draftEl.isConnected) return;
       this.draftRef = this.draft;
       this.draftEl = paintEditor(this.draft, {
         error: this.error,

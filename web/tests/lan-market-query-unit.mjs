@@ -65,6 +65,29 @@ test("分类计数按条数从多到少", () => {
   );
 });
 
+test("分类胶囊的条数只按「分类以外」的维度算（切了类型后要跟着变）", () => {
+  const items = [
+    item({ key: "a", type: "skill", category: "公司/A" }),
+    item({ key: "b", type: "e2e", category: "公司/A" }),
+    item({ key: "c", type: "e2e", category: "工具" }),
+  ];
+  const base = q.emptyLanFilter();
+  // filterExceptCats 不看 cats：否则胶囊会把自己的筛选条件也算进去，点一颗就自相矛盾。
+  assert.equal(q.filterExceptCats(items, { ...base, cats: ["公司"] }).length, 3);
+  assert.equal(q.filterExceptCats(items, { ...base, type: "e2e" }).length, 2);
+  // 界面上的胶囊口径：类型 = e2e 时，「公司」只剩 1 条。
+  const scope = q.filterExceptCats(items, { ...base, type: "e2e" });
+  assert.deepEqual(
+    q.lanCategories(scope).map((c) => [c.name, c.n]),
+    [
+      ["公司", 1],
+      ["工具", 1],
+    ],
+  );
+  // applyLanFilter 仍把分类叠上去。
+  assert.equal(q.applyLanFilter(items, { ...base, type: "e2e", cats: ["工具"] }).length, 1);
+});
+
 test("类型 / 只看已安装 / 一级分类 / 关键字（名称+描述+发布者+分类）", () => {
   const items = [
     item({ key: "a", type: "skill", name: "登录回归", category: "公司/登录", installed: true }),

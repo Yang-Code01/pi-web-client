@@ -4,6 +4,7 @@
  * 筛选与排序的判据在 `lan-market-query.ts`（那边不碰 DOM，能在 node 里单测）；这里只管画。
  * 原始取舍见那份文件头。
  */
+import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import {
@@ -111,7 +112,11 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
  * - 输入法合成中（中文 / 日文选词）不触发 onChange —— 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢；
  * - 重建后把焦点与光标接回去，否则每敲一个字符焦点就丢一次。
  */
+/** 搜索防抖计时器：整栏重画会换掉输入框，计时器不能跟着那个元素一起漂流（会拿旧值覆盖 f.q）。 */
+let searchTimer = 0;
+
 function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
+  window.clearTimeout(searchTimer);
   const { filter: f } = o;
   const search = el("label", "lan-search");
   const input = el("input");
@@ -122,16 +127,16 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   // 输入法合成中（中文 / 日文选词）不重画：元素被摘掉=选词面板一起消失；
   // 普通打字防抖 250ms：onChange 会把整栏重画（设置控制台里是整块 paintSettings）并同步写一次
   // localStorage，逐字触发太费。焦点接回由调用方 `paintExtIfOpen()` 按 placeholder 做。
-  let timer = 0;
   const apply = (): void => {
-    window.clearTimeout(timer);
+    window.clearTimeout(searchTimer);
+    searchTimer = 0;
     f.q = input.value;
     o.onChange();
   };
   input.oninput = (ev: Event) => {
     if ((ev as InputEvent).isComposing) return;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(apply, 250);
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(apply, 250);
   };
   input.addEventListener("compositionend", apply);
   search.append(input);
@@ -200,14 +205,6 @@ function lanList(o: LanMarketBodyOpts): HTMLElement {
   return body;
 }
 
-/** 字节数（只有市场行里显示包体积用它；确认页列的是提供字节的节点，不显示大小）。 */
-function lanBytes(n: number): string {
-  const v = Number(n) || 0;
-  if (v < 1024) return `${v} B`;
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
-  return `${(v / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** 一行上的动作全由 `ExtManager` 提供：这一栏只管画，不碰桥、不碰装 / 卸的逻辑。 */
 export interface LanRowActions {
   /** 只读（公网 / 非本机）：所有写动作禁掉。 */
@@ -242,7 +239,7 @@ function rowName(it: LanMarketItem): HTMLElement {
       [
         it.description,
         it.category ? tr("分类：{p1}", { p1: it.category }) : "",
-        it.delivery === "archive" ? lanBytes(it.size) : tr("无实体包"),
+        it.delivery === "archive" ? formatBytes(it.size) : tr("无实体包"),
       ]
         .filter(Boolean)
         .join(" · "),

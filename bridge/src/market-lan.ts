@@ -805,23 +805,27 @@ function itemToRecord(item: MarketItem): MarketRecord {
   return rec as MarketRecord;
 }
 
-/** 撤掉账本里的一条：MCP 只删自己写过的那一个服务，用例走用例库，其余按安装根校验后删目录。 */
-function uninstallOne(r: InstalledRecord, cwd: string | null): void {
-  if (r.type === "mcp") {
-    const file = r.path;
-    if (!file) return;
-    // 账本记的是服务名，删的时候只撤自己写过的那一个，别碰别人的 MCP。
-    const targetName = String(file).endsWith("mcp.json") ? r.name || r.id : "";
-    if (targetName) removeMcpEntry(file, targetName);
-    return;
+/** 撤掉账本里的一条；返回失败原因（空串 = 成功）。MCP 只撤自己写过的那一个服务。 */
+function uninstallOne(r: InstalledRecord, cwd: string | null): string {
+  try {
+    if (r.type === "mcp") {
+      const file = r.path;
+      // 账本记的是服务名，删的时候只撤自己写过的那一个，别碰别人的 MCP。
+      const targetName = file && String(file).endsWith("mcp.json") ? r.name || r.id : "";
+      if (file && targetName) removeMcpEntry(file, targetName);
+      return "";
+    }
+    if (r.type === "e2e") {
+      removeE2eCase(r.path, r.name);
+      return "";
+    }
+    if (!r.path || !fs.existsSync(r.path)) return "";
+    const root = path.resolve(marketRoot(r.scope, cwd), r.type === "skill" ? "skills" : "extensions");
+    if (path.resolve(r.path).startsWith(root + path.sep)) fs.rmSync(r.path, { recursive: true, force: true });
+    return "";
+  } catch (err) {
+    return (err as Error)?.message ?? String(err);
   }
-  if (r.type === "e2e") {
-    removeE2eCase(r.path);
-    return;
-  }
-  if (!r.path || !fs.existsSync(r.path)) return;
-  const root = path.resolve(marketRoot(r.scope, cwd), r.type === "skill" ? "skills" : "extensions");
-  if (path.resolve(r.path).startsWith(root + path.sep)) fs.rmSync(r.path, { recursive: true, force: true });
 }
 
 export async function marketUninstall(
@@ -831,12 +835,7 @@ export async function marketUninstall(
 ): Promise<{ ok: boolean; error?: string }> {
   const rows = dropLedger(cwd, publisher, id);
   if (!rows.length) return { ok: false, error: "本机没有装过这个市场的条目" };
-  for (const r of rows) {
-    try {
-      uninstallOne(r, cwd);
-    } catch {
-      /* 账本先撤，文件删不掉只提示 */
-    }
-  }
-  return { ok: true };
+  let failed = "";
+  for (const r of rows) failed ||= uninstallOne(r, cwd);
+  return failed ? { ok: false, error: failed } : { ok: true };
 }

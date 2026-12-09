@@ -262,7 +262,15 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
 function resolveCwd(one: E2eCaseMeta, msg: E2eFrame, ctx: E2eFrameCtx): string {
   const watching = ctx.conn?.watching ?? null;
   const here = watching ? ctx.sessions.list().find((s) => s.id === watching) : undefined;
-  return one.cwd || str(msg.cwd).trim() || (here?.cwd ?? "");
+  const pageCwd = str(msg.cwd).trim();
+  const base = pageCwd === "" ? (here?.cwd ?? "") : pageCwd;
+  const raw = one.cwd.trim();
+  if (!raw) return base;
+  // 用例里手填的相对路径（`.`、`web`）按「当前会话目录」解析：`sessions.create` 会拿桥进程的
+  // cwd 去 stat —— 那就把会话开在 pi-web 仓库里了，后续命令也在那儿跑。
+  if (path.isAbsolute(raw)) return raw;
+  if (!base) throw new Error(`这条用例的 cwd 是相对路径「${raw}」，但当前会话没有工作目录可参照`);
+  return path.resolve(base, raw);
 }
 
 /** 「再开一个」的名字：按已有会话往上找第一个没占的 `名字 · N`，不固定用 2。 */

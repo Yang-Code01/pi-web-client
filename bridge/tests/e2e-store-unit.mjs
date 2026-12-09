@@ -10,6 +10,7 @@
  * - 组没有组表：改组名 = 批量改这一组里每条用例的 `case.json`。
  */
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -31,17 +32,6 @@ process.on("exit", () => {
     }
   }
 });
-
-let failed = 0;
-function test(name, fn) {
-  try {
-    fn();
-    console.log(`ok   ${name}`);
-  } catch (err) {
-    failed++;
-    console.log(`FAIL ${name}\n     ${err.message}`);
-  }
-}
 
 test("名字校验：拒绝路径分隔符、点开头与系统保留名", () => {
   assert.equal(checkName("组", "ABC-123"), null);
@@ -191,9 +181,3 @@ test("改组名跳过读不动的元数据，不把它擦成空字段", () => {
 test("非法名字不进盘", () => {
   assert.throws(() => saveCase({ group: "a/b", name: "x" }), /不能包含/);
 });
-
-if (failed) {
-  console.error(`\n${failed} 个用例失败`);
-  process.exit(1);
-}
-console.log("\ne2e-store-unit: ok");

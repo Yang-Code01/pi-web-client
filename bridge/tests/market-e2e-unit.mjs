@@ -11,6 +11,7 @@
  * - 卸载只删库根下面那一条，组空了顺手收掉；库外路径一律不动。
  */
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,7 +23,8 @@ process.env.PI_WEB_STATE = stateRoot;
 const { normalizeRecord } = await import("../../peer/src/market.ts");
 const { installE2eCase, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
 const { extractPayload, MAX_FILE } = await import("../src/market-zip.ts");
-const { e2eRoot } = await import("../src/e2e/store.ts");
+const store = await import("../src/e2e/store.ts");
+const { e2eRoot } = store;
 
 // 收尾删掉临时目录（失败分支的 process.exit(1) 也要走到这里）；用到的目录在测试里 push 进来。
 const tmpDirs = [stateRoot];
@@ -36,15 +38,13 @@ process.on("exit", () => {
   }
 });
 
-let failed = 0;
-function test(name, fn) {
-  try {
-    fn();
-    console.log(`ok   ${name}`);
-  } catch (err) {
-    failed++;
-    console.log(`FAIL ${name}\n     ${err.message}`);
+/** 打一个 `payload/<用例名>/…` 的 zip，形状与桥 publish 时打的一样。 */
+function zipOf(caseName, files) {
+  const entries = {};
+  for (const [rel, text] of Object.entries(files)) {
+    entries[`payload/${caseName}/${rel}`] = new Uint8Array(Buffer.from(text));
   }
+  return Buffer.from(zipSync(entries));
 }
 
 /** 用流式 ZipDeflate 打一个带 data descriptor 的包（头里没有大小）。 */
@@ -60,14 +60,6 @@ function streamZip(name, bytes) {
   one.push(bytes, true);
   zip.end();
   return Buffer.concat(chunks);
-}
-
-/** 打一个 `payload/<用例名>/…` 的 zip，形状与桥 publish 时打的一样。 */
-function zipOf(caseName, files) {
-  const entries = {};
-  for (const [rel, text] of Object.entries(files))
-    entries[`payload/${caseName}/${rel}`] = new Uint8Array(Buffer.from(text));
-  return Buffer.from(zipSync(entries));
 }
 
 test("peer：不认识的 type 落回 skill，e2e 保持原样", () => {
@@ -199,22 +191,30 @@ test("卸载：删掉那一条，组空了跟着消失，库外路径一律不�
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-not-a-library-"));
   tmpDirs.push(outside);
   fs.writeFileSync(path.join(outside, "keep.txt"), "别删我");
-  removeE2eCase(outside);
+  assert.throws(() => removeE2eCase(outside), /找不到/, "库外目录既不动也不当成功");
   assert.ok(fs.existsSync(path.join(outside, "keep.txt")), "库外的目录不归市场管");
 
   const sibling = `${e2eRoot()}-evil`;
   fs.mkdirSync(sibling, { recursive: true });
   fs.writeFileSync(path.join(sibling, "keep.txt"), "别删我");
-  removeE2eCase(sibling);
+  assert.throws(() => removeE2eCase(sibling), /找不到/);
   assert.ok(fs.existsSync(path.join(sibling, "keep.txt")), "前缀相同的兄弟目录不算库里");
   fs.rmSync(sibling, { recursive: true, force: true });
 
-  removeE2eCase(e2eRoot());
+  assert.throws(() => removeE2eCase(e2eRoot()), /找不到/);
   assert.ok(fs.existsSync(e2eRoot()), "库根本身不给删");
 });
 
-if (failed) {
-  console.error(`\n${failed} 个用例失败`);
-  process.exit(1);
-}
-console.log("\nmarket-e2e-unit: ok");
+test("账本里的路径过期（用例被改名）时，按用例名找回来卸载", () => {
+  const zip = zipOf("老名字", { "CASE.md": "# 老的", "case.json": JSON.stringify({ command: "echo hi" }) });
+  const abs = installE2eCase({ id: "x", name: "n", e2e: { group: "MOVE-1", name: "老名字" } }, zip);
+  assert.ok(fs.existsSync(abs));
+
+  // 在库里改名（D554 允许随时改）：账本里那条绝对路径就失效了。
+  const { saveCase } = store;
+  saveCase({ group: "MOVE-1", name: "新名字", from: { group: "MOVE-1", name: "老名字" } });
+  assert.ok(!fs.existsSync(abs), "旧目录已经在改名时搬走");
+
+  removeE2eCase(abs, "新名字"); // 账本路径 + 当前名字：靠名字找回
+  assert.ok(!fs.existsSync(path.join(e2eRoot(), "MOVE-1", "新名字")), "按名字删掉了");
+});
