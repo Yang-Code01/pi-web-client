@@ -36,10 +36,16 @@ const ok = (cond, what, extra = "") => {
 
 /** 一整份会话：600 条，用户 / 助手交替，第一条带一个只在这里出现的记号。 */
 const FIRST_MARK = "AAA0"; // 用户气泡超长会被折成预览卡（只留前几个字），记号要短
+// 真会话的形状：一次用户输入后面跟着几十条 assistant（工具调用之间），其中不少只有思考、没有正文 ——
+// 界面上这种气泡是 `display: none`（`.msg.assistant.no-text`），rect 全是 0。
+// 每 60 条一个用户输入，补页每块 24 条：块首因此常常落在这类气泡上（不会退回用户消息）。
 const ITEMS = Array.from({ length: 600 }, (_, i) => {
   const id = `it-${i}`;
-  if (i % 2 === 0) return { id, kind: "user", text: i === 0 ? FIRST_MARK : `第 ${i} 条`, images: [] };
-  return { id, kind: "assistant", text: i === 599 ? "ZZZ599" : `回答 ${i}`, thinking: "" };
+  if (i === 0) return { id, kind: "user", text: FIRST_MARK, images: [] };
+  if (i === 599) return { id, kind: "assistant", text: "ZZZ599", thinking: "" };
+  if (i % 60 === 0) return { id, kind: "user", text: `第 ${i} 条`, images: [] };
+  const empty = i % 3 === 0;
+  return { id, kind: "assistant", text: empty ? "" : `回答 ${i}`, thinking: empty ? "想了一下。" : "" };
 });
 const HISTORY = { hasMore: false, total: ITEMS.length };
 
@@ -204,10 +210,14 @@ await sleep(1200);
 const snap = () =>
   page.evaluate(() => {
     const msgs = [...document.querySelectorAll(".pane.chat-scroll .msg")];
+    const root = document.querySelector(".pane.chat-scroll");
+    const max = root ? Math.round(root.scrollHeight - root.clientHeight) : 0;
     return {
       count: msgs.length,
       text: msgs.map((m) => m.textContent ?? "").join("\n"),
       drift: window.__drift.slice(),
+      gap: root ? Math.round(max - root.scrollTop) : null,
+      max,
     };
   });
 
@@ -246,6 +256,37 @@ ok(hits(FIRST_MARK) === 1, "补完之后最上面那条也在（一条不少、�
 ok(hits("ZZZ599") === 2, "最后一条只在尾部那一份里（没有重复插入）", `命中 ${hits("ZZZ599")} 次`);
 ok(beforeFrames === 0, "补页走本地数据，没去桥再取一遍");
 ok(maxGap < 1200, "补页不再一次性占住主线程", `${maxGap}ms < 1200ms`);
+ok(done.gap !== null && done.gap <= 2, "补完仍停在底部", `离底 ${done.gap}px`);
+
+// 用户报的第二个症状：拖到底 → 切走 → 切回，视口又跑到半截。
+// 补页是往顶部插的，`contentTop()` 若把一块 `display: none` 的气泡当锚点，
+// 插入前后的 rect 差值恒为 0，补进来的高度全丢 —— 于是停在离底部一整块的地方。
+const settled = async () => {
+  let prev = -1;
+  let last = await snap();
+  for (let i = 0; i < 60; i++) {
+    await sleep(500);
+    const next = await snap();
+    last = next;
+    if (next.count === prev) return next;
+    prev = next.count;
+  }
+  return last;
+};
+await page.evaluate(() => {
+  const root = document.querySelector(".pane.chat-scroll");
+  root.scrollTop = root.scrollHeight;
+});
+await sleep(200);
+await page.locator('.session-card[data-id="small"]').click();
+await sleep(900);
+await page.locator('.session-card[data-id="big"]').click();
+const backAgain = await settled();
+ok(
+  backAgain.gap !== null && backAgain.gap <= 2,
+  "切走再切回，仍停在底部",
+  `离底 ${backAgain.gap}px（max ${backAgain.max}）`,
+);
 
 await browser.close();
 server.close();
