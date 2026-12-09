@@ -39,6 +39,7 @@ import { peerFileUrl } from "./file-url.ts";
 import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";
+import { disposePeerDialogs, openPeerDialog } from "./dialog-shell.ts";
 import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
@@ -2298,15 +2299,14 @@ function forwardModal(entries: Entry[]): void {
   const list = entries.filter(canForward).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
   if (!list.length) return toast(tr("这些消息不能转发"));
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal fwd");
-  const head = h("header");
-  head.append(
-    h("strong", "", tr("转发 {p1} 条", { p1: String(list.length) })),
-    iconBtn("close", tr("关掉"), closeLayer),
-  );
-  const body = h("div", "body");
+  // 外壳（遮罩 / 标题栏 / 拖动 / 最大化 / 右下角抓手）一律走 `dialog-shell.ts`（D555）。
+  const dialog = openPeerDialog({
+    layer: layerEl,
+    close: closeLayer,
+    title: tr("转发 {p1} 条", { p1: String(list.length) }),
+    cls: "fwd",
+  });
+  const { body, foot } = dialog;
   const filter = inputEl(tr("搜联系人"));
   const ul = h("div", "fwd-list");
   const chosen = new Set<string>();
@@ -2337,7 +2337,6 @@ function forwardModal(entries: Entry[]): void {
   };
   filter.addEventListener("input", paint);
   body.append(filter, ul);
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", closeLayer);
@@ -2364,8 +2363,7 @@ function forwardModal(entries: Entry[]): void {
     renderAll();
   });
   foot.append(cancel, goBtn);
-  modal.append(head, body, foot);
-  layerEl.append(scrim, modal);
+  dialog.mount();
   paint();
   filter.focus();
 }
@@ -2569,27 +2567,33 @@ function showNotePeek(e: Entry, t: Thread): void {
   const note = e.note;
   if (!note) return;
   closeLayer();
-  const scrim = h("div", "scrim");
-  const modal = h("div", "modal notepeek");
-  const head = h("header");
-  const close = (): void => {
+  /** 自己那层 Esc 要先于页面的层栈摘掉，再交回 `closeLayer()`。 */
+  function close(): void {
     document.removeEventListener("keydown", onKey, true);
     closeLayer();
-  };
-  const onKey = (ev: KeyboardEvent): void => {
+  }
+  function onKey(ev: KeyboardEvent): void {
     if (ev.key !== "Escape") return;
     ev.stopPropagation();
     close();
-  };
-  head.append(h("strong", "nm", note.title || tr("未命名")), iconBtn("close", tr("关闭"), close));
+  }
   const meta = h("div", "meta");
   meta.append(
     h("span", "nchip", NOTE_KIND_TEXT[note.kind] ?? note.kind),
     h("span", "nchip st", tr("发送时") + " · " + (NOTE_STATUS_TEXT[note.status] ?? note.status)),
   );
-  const body = h("div", "body note-body");
+  const dialog = openPeerDialog({
+    layer: layerEl,
+    close,
+    title: note.title || tr("未命名"),
+    cls: "notepeek",
+    meta,
+    onDispose: () => document.removeEventListener("keydown", onKey, true),
+  });
+  const { modal, body } = dialog;
+  body.classList.add("note-body");
   body.append(noteBody(note.body));
-  modal.append(head, meta, body);
+  dialog.mount();
   const shots = (note.shots ?? []).filter((shot) => shot.entryId);
   if (shots.length) {
     const gallery = h("div", "note-gallery");
@@ -2606,8 +2610,6 @@ function showNotePeek(e: Entry, t: Thread): void {
     }),
   );
   modal.append(from);
-  layerEl.append(scrim, modal);
-  scrim.addEventListener("click", close);
   document.addEventListener("keydown", onKey, true);
 }
 
@@ -3316,20 +3318,14 @@ async function postGroup(body: Record<string, unknown>): Promise<{ group?: { id:
   return data;
 }
 
+/** 旧的「统一外壳」：外壳本体已经搬进 `dialog-shell.ts`（D555），这里只留转调与老参数形状。 */
 function modalShell(
   title: string,
   cls = "modal",
 ): { modal: HTMLElement; body: HTMLElement; foot: HTMLElement; mount: () => void } {
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", cls);
-  const head = h("header");
-  head.append(h("strong", "", title), iconBtn("close", tr("关掉"), closeLayer));
-  const body = h("div", "body");
-  const foot = h("footer");
-  modal.append(head, body, foot);
-  return { modal, body, foot, mount: () => layerEl.append(scrim, modal) };
+  const dialog = openPeerDialog({ layer: layerEl, close: closeLayer, title, cls });
+  return { modal: dialog.modal, body: dialog.body, foot: dialog.foot, mount: dialog.mount };
 }
 
 function btnEl(text: string, cls: string, run: () => void): HTMLButtonElement {
@@ -5188,7 +5184,8 @@ async function refreshAll(): Promise<void> {
 // ---------------------------------------------------------------- 菜单 / 弹窗
 
 function closeLayer(): void {
-  previewLayer.dispose();
+  // 所有弹层的外壳监听（拖动 / 全屏 / 抓手）一次摘干净：菜单、看图器、表格浮窗换层都走这里。
+  disposePeerDialogs();
   band.closeLayer();
 }
 
@@ -5293,16 +5290,11 @@ function contactMenu(x: number, y: number, c: Contact): void {
 
 function addModal(): void {
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal");
-  const head = h("header");
-  head.append(h("strong", "", tr("添加联系人")), iconBtn("close", tr("关掉"), closeLayer));
-  const body = h("div", "body");
+  const dialog = openPeerDialog({ layer: layerEl, close: closeLayer, title: tr("添加联系人") });
+  const { modal, body, foot } = dialog;
   const field = h("label", "field");
   field.append(h("span", "", tr("手动地址")), inputEl("192.168.1.7:7865"));
   body.append(field, h("p", "note", tr("组播被交换机挡住时，填对方的 IP 和端口就能互相出现。")));
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", closeLayer);
@@ -5322,8 +5314,7 @@ function addModal(): void {
     }
   });
   foot.append(cancel, goBtn);
-  modal.append(head, body, foot);
-  layerEl.append(scrim, modal);
+  dialog.mount();
 }
 
 /**
@@ -5332,19 +5323,14 @@ function addModal(): void {
  */
 function renameModal(peerId: string, current: string): void {
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal");
-  const head = h("header");
-  head.append(h("strong", "", tr("改备注名")), iconBtn("close", tr("关掉"), closeLayer));
-  const body = h("div", "body");
+  const dialog = openPeerDialog({ layer: layerEl, close: closeLayer, title: tr("改备注名") });
+  const { modal, body, foot } = dialog;
   const field = h("label", "field");
   const input = inputEl(tr("给他起个名字"));
   input.value = current;
   input.maxLength = 40;
   field.append(h("span", "", tr("备注名")), input);
   body.append(field, h("p", "note", tr("只改你这边的显示名，对方看不到，也不会被对方的改名冲掉。")));
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", closeLayer);
@@ -5370,8 +5356,7 @@ function renameModal(peerId: string, current: string): void {
     if (ev.key === "Enter") void run();
   });
   foot.append(cancel, save);
-  modal.append(head, body, foot);
-  layerEl.append(scrim, modal);
+  dialog.mount();
   window.setTimeout(() => input.focus({ preventScroll: true }), 0);
 }
 
