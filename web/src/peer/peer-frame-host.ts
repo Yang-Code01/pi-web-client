@@ -13,7 +13,7 @@ import { PeerCallBar } from "./peer-call-bar.ts";
  *
  * 父页与子页只走受限的 postMessage：
  *   子页 → 父页：`{ type: "peer-call-state", active, muted, sharing, participants, durationSec, title }`
- *   父页 → 子页：`{ type: "peer-call-cmd", cmd: "toggle-mute" | "hangup" | "show" | "visible", visible? }`
+ *   父页 → 子页：`{ type: "peer-call-cmd", cmd: "toggle-mute" | "hangup" | "visible", visible? }`
  * 来源（`ev.source`）或 origin 不匹配的消息一律忽略。
  */
 
@@ -26,7 +26,7 @@ export interface PeerCallState {
   title: string;
 }
 
-export type PeerCallCommand = "toggle-mute" | "hangup" | "show";
+export type PeerCallCommand = "toggle-mute" | "hangup";
 
 const EMPTY_STATE: PeerCallState = {
   active: false,
@@ -60,13 +60,11 @@ function safeState(data: Record<string, unknown>): PeerCallState {
 export class PeerFrameHost {
   readonly el: HTMLIFrameElement;
   private state: PeerCallState = { ...EMPTY_STATE };
-  private keepAlive = false;
   private dead = false;
   private parked = false;
   private mounted = false;
   private readonly src: string;
   private started = false;
-  private onStateCb: ((state: PeerCallState) => void) | null = null;
   private onIdleCb: (() => void) | null = null;
   private bar: PeerCallBar | null = null;
   private readonly openPanel: (() => void) | null;
@@ -77,7 +75,6 @@ export class PeerFrameHost {
     const data = ev.data as Record<string, unknown> | null;
     if (data?.type !== "peer-call-state") return;
     this.state = safeState(data);
-    this.onStateCb?.(this.state);
     if (this.parked) this.bar?.sync(this, this.state, true);
     if (!this.active && !this.mounted) this.onIdleCb?.();
   };
@@ -85,7 +82,6 @@ export class PeerFrameHost {
     if (this.dead) return;
     // 初次加载、或从隐藏状态挂回来时，把「可见」告诉子页；子页据此恢复轮询。
     this.post({ type: "peer-call-cmd", cmd: "visible", visible: !this.parked });
-    this.post({ type: "peer-call-cmd", cmd: "show" });
   };
 
   constructor(src: string, title = tr("内网通"), openPanel?: () => void) {
@@ -113,7 +109,6 @@ export class PeerFrameHost {
       this.el.src = this.src;
     }
     this.post({ type: "peer-call-cmd", cmd: "visible", visible: true });
-    this.post({ type: "peer-call-cmd", cmd: "show" });
   }
 
   /**
@@ -140,33 +135,15 @@ export class PeerFrameHost {
     this.mounted = true;
     this.el.removeAttribute("inert");
     this.post({ type: "peer-call-cmd", cmd: "visible", visible: true });
-    this.post({ type: "peer-call-cmd", cmd: "show" });
     this.bar?.hide();
   }
 
-  /** 通话还没上报 `active` 就已知要保活时用（例如点击「接听」的瞬间）。 */
-  setKeepAlive(on: boolean): void {
-    this.keepAlive = on;
-  }
-
   get active(): boolean {
-    return this.state.active || this.keepAlive;
-  }
-
-  get callState(): PeerCallState {
-    return this.state;
+    return this.state.active;
   }
 
   get alive(): boolean {
     return !this.dead;
-  }
-
-  get isMounted(): boolean {
-    return this.mounted && !this.dead;
-  }
-
-  onState(cb: ((state: PeerCallState) => void) | null): void {
-    this.onStateCb = cb;
   }
 
   /** 保活期间通话自己结束：App 用它把已经藏起来的弹层真正销毁。 */
@@ -193,8 +170,7 @@ export class PeerFrameHost {
     window.removeEventListener("message", this.onMessage);
     this.el.removeEventListener("load", this.onLoad);
     this.el.remove();
-    this.bar?.hide();
-    this.onStateCb = null;
+    this.bar?.destroy();
     this.onIdleCb = null;
   }
 }

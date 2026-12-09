@@ -4820,14 +4820,13 @@ export class App {
       },
       onClose: () => this.closeSheet(),
     });
-    const frame = this.peerFrame?.alive ? this.peerFrame : null;
-    const frameHost = frame ?? new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"), () => this.openPeerSheet());
+    const frameHost = new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"), () => this.openPeerSheet());
     this.peerFrame = frameHost;
     this.peerSheet = { back, panel: sheet, frame: frameHost };
     frameHost.onIdle(() => this.disposePeerSheet());
     const frameEl = frameHost.el;
 
-    sheet.append(head, frameEl);
+    sheet.append(head);
     frameHost.mount(sheet);
     // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
     installPeerEsc(frameEl, escapeTopLayer);

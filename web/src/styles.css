@@ -1614,11 +1614,11 @@ html[data-ui="mac"] .peer-call-bar {
 .peer-call-bar-mute[aria-pressed="true"] {
   color: var(--accent);
 }
-.peer-call-bar-hang {
+.peer-call-bar .peer-call-bar-hang {
   background: var(--danger);
   color: var(--danger-ink);
 }
-.peer-call-bar-hang:hover {
+.peer-call-bar .peer-call-bar-hang:hover {
   filter: brightness(1.06);
 }
 /* Mac 风格：内网通页面自己是透明的（peer-mac.css），让外层这块玻璃 sheet 透上来（D350）。 */
@@ -24866,7 +24866,8 @@ body.row-resizing {
   border: 0.5px solid var(--mac-glass-line);
   border-radius: 18px;
   background: var(--mac-glass-strong);
-  backdrop-filter: blur(var(--mac-blur));
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
   box-shadow: var(--mac-shadow-menu);
   animation: peer-call-in var(--dur-spring) var(--mac-spring);
 }

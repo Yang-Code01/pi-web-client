@@ -120,11 +120,15 @@ export function loadConfig(): PeerConfig {
   const group = saved.group ?? { address: DEFAULT_GROUP, port: DEFAULT_ANNOUNCE_PORT };
   // 手改 config.json 写进带空格 / 冒号的 repo，会 announce 出去一个谁也匹配不上的标识（评审 #17）。
   const savedRepo = typeof saved.updates?.repo === "string" ? saved.updates.repo.trim() : "";
-  const explicitMedia = Boolean(process.env.PI_PEER_MEDIA_PORT_MIN ?? process.env.PI_PEER_MEDIA_PORT_MAX);
   const envMin = Number(process.env.PI_PEER_MEDIA_PORT_MIN ?? saved.media?.portMin ?? 40000);
   const envMax = Number(process.env.PI_PEER_MEDIA_PORT_MAX ?? saved.media?.portMax ?? 40100);
-  const portMin = Number.isInteger(envMin) && envMin > 0 && envMin < 65535 ? envMin : 40000;
-  const portMax = Number.isInteger(envMax) && envMax > portMin && envMax <= 65535 ? envMax : portMin + 100;
+  const minSet = process.env.PI_PEER_MEDIA_PORT_MIN !== undefined;
+  const maxSet = process.env.PI_PEER_MEDIA_PORT_MAX !== undefined;
+  const validMin = minSet && Number.isInteger(envMin) && envMin > 0 && envMin < 65535;
+  const validMax = maxSet && Number.isInteger(envMax) && envMax > (validMin ? envMin : 40000) && envMax <= 65535;
+  const portMin = validMin ? envMin : 40000;
+  const portMax = validMax ? envMax : Math.min(65535, portMin + 100);
+  const explicitMedia = validMin || validMax;
   return {
     port: Number(process.env.PI_PEER_PORT || saved.port || DEFAULT_PORT),
     bind: process.env.PI_PEER_BIND || saved.bind || "0.0.0.0",

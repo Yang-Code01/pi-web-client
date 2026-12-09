@@ -60,7 +60,7 @@ await pa.locator('.head .icon-btn[title="语音通话"]').click();
 const ring = pb.locator(".peer-call-ring");
 await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
 check("B 主页面响铃", await ring.isVisible());
-await pb.locator(".pcr-btn.yes").click();
+if (await ring.isVisible()) await pb.locator(".pcr-btn.yes").click();
 const frame = pb.frameLocator(".peer-frame");
 await frame
   .locator(".call-layer")

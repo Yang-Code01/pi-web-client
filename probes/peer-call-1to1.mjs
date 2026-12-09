@@ -196,7 +196,8 @@ check("A 有静音按钮", (await pa.locator(".call-mic").count()) > 0);
 if (await pa.locator(".call-mic").count())
   check("A 静音按钮进入 off", await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off")));
 if (await pa.locator(".call-mic").count()) await pa.locator(".call-mic").click();
-check("A 再点静音回到 on", !(await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off"))));
+if (await pa.locator(".call-mic").count())
+  check("A 再点静音回到 on", !(await pa.locator(".call-mic").evaluate((el) => el.classList.contains("off"))));
 
 // #980：1:1 共享屏幕；共享与停止都不重新协商，语音不断。
 check("A 有共享按钮", (await pa.locator(".call-layer .call-share").count()) === 1);
@@ -296,10 +297,6 @@ console.log(
 check("A 历史出现通话卡", cardA.includes("语音通话"), cardA);
 check("B 历史出现通话卡", cardB.includes("语音通话"), cardB);
 // 拒接：A 再打一次，B 点拒绝；A 看到未接听，B 不新增通话卡。
-await pa
-  .locator(".peer-frame")
-  .count()
-  .catch(() => 0);
 // 先把 B 的面板关掉，来电才会回到主页面横幅；A 保持已打开的话题。
 const closeB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
 if (await closeB.count()) await closeB.first().click();

@@ -16,6 +16,8 @@ export async function startRelay(deps: RelayDeps, callId: string): Promise<Recor
   if (session.relayCreds) return session.relayCreds;
   const peer = deps.discovery.byId(session.peerNodeId);
   if (!peer) throw new Error("对方不在线");
+  const oldTokens = new Map(session.tokens);
+  const oldGroup = session.group;
   const data = deps.group.startRelay(callId, session.peerName, {
     nodeId: session.peerNodeId,
     nickname: session.peerName,
@@ -24,7 +26,11 @@ export async function startRelay(deps: RelayDeps, callId: string): Promise<Recor
   });
   session.relay = true;
   session.mode = "group";
-  session.group = { id: `relay:${callId}`, title: session.peerName, participants: data.host.participants as [] };
+  session.group = {
+    id: `relay:${callId}`,
+    title: session.peerName,
+    participants: data.host.participants as NonNullable<CallSession["group"]>["participants"],
+  };
   session.relayCreds = data.host;
   const oldGuestToken = session.tokens.get(session.peerNodeId) ?? "";
   session.tokens.set(session.hostNodeId, String(data.host.token));
@@ -42,6 +48,8 @@ export async function startRelay(deps: RelayDeps, callId: string): Promise<Recor
     session.relay = false;
     session.mode = "direct";
     session.relayCreds = undefined;
+    session.group = oldGroup;
+    session.tokens = oldTokens;
     throw new Error(`切换中转失败：${(err as Error).message}`, { cause: err });
   }
   return data.host;

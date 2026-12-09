@@ -28,7 +28,7 @@ export function appendDirect(
       : state === "declined"
         ? "已拒绝"
         : state === "active" || state === "ended"
-          ? `语音通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`
+          ? `语音通话 ${durationText(duration)}`
           : "语音通话";
   const call: CallPayload = {
     callId: session.callId,
@@ -49,11 +49,16 @@ export function appendDirect(
     text,
     call,
   };
-  try {
-    deps.history.append(thread, entry);
-  } catch (err) {
-    deps.log(`通话记录落盘失败：${(err as Error).message}`);
-  }
+  deps.history.append(thread, entry);
+}
+
+function durationText(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 export function appendGroup(
@@ -76,18 +81,16 @@ export function appendGroup(
     0,
     Math.floor(((session.endedAt ?? Date.now()) - (session.startedAt ?? session.createdAt)) / 1000),
   );
+  const groupId = session.group?.id ?? "";
+  if (!groupId) return;
   const entry: Entry = {
     id: randomUUID(),
     at: session.endedAt ?? Date.now(),
     from: deps.identity,
-    to: { kind: "group", id: session.group?.id ?? "" },
+    to: { kind: "group", id: groupId },
     kind: "call",
-    text: `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`,
+    text: `群通话 ${durationText(duration)}`,
     call,
   };
-  try {
-    deps.history.append(session.group?.id ?? "", entry);
-  } catch (err) {
-    deps.log(`群通话记录落盘失败：${(err as Error).message}`);
-  }
+  deps.history.append(groupId, entry);
 }

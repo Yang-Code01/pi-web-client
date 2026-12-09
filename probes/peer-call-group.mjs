@@ -37,14 +37,14 @@ async function json(port, cookie, path) {
 const ca = await login(A);
 const cb = await login(B);
 let sa = await json(A, ca, "/api/peer");
-let bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1"));
+let bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1") && p.nickname === "Bob");
 for (let i = 0; i < 20 && !bob; i++) {
   await new Promise((r) => setTimeout(r, 500));
   sa = await json(A, ca, "/api/peer");
-  bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1"));
+  bob = sa.status?.online?.find((p) => p.capabilities?.includes("call-v1") && p.nickname === "Bob");
 }
-check("A 能看到 B 在线且支持通话", Boolean(bob?.capabilities?.includes("call-v1")), bob?.nickname);
-const groupName = `群通话探针 ${String(Date.now()).slice(-5)}`;
+check("A 能看到 B 在线且支持通话", Boolean(bob), bob?.nickname);
+const groupName = `群通话探针 ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const made = await (
   await fetch(`${base(A)}/api/peer/groups`, {
     method: "POST",
@@ -287,6 +287,7 @@ if (await pa2.locator(".call-muteall").count()) {
 }
 
 const aState = await json(A, ca, "/api/peer/call/state");
+check("主持人会议进行中", Boolean(aState.call?.callId));
 await pa2.locator(".call-hang").click();
 await pb.waitForTimeout(1200);
 check("主持人挂断后会议继续", await pb.locator(".group-call").isVisible());
@@ -298,11 +299,12 @@ const back = pa2.getByText("进入会议", { exact: true }).first();
 if (await back.count()) await back.click();
 await pa2.waitForTimeout(1500);
 check("主持人从卡片重进恢复操作", await pa2.locator(".call-muteall").isVisible());
-await fetch(`${base(A)}/api/peer/call/group-end`, {
-  method: "POST",
-  headers: { "content-type": "application/json", cookie: ca.header },
-  body: JSON.stringify({ callId: aState.call.callId }),
-});
+if (aState.call?.callId)
+  await fetch(`${base(A)}/api/peer/call/group-end`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ca.header },
+    body: JSON.stringify({ callId: aState.call.callId }),
+  });
 await pb.waitForTimeout(1200);
 check("主持人结束会议后 B 面板关闭", (await pb.locator(".group-call").count()) === 0);
 check("没有页面错误", errors.length === 0, errors.join(" | "));

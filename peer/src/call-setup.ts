@@ -9,6 +9,7 @@ export function createCalls(input: {
   cfg: PeerConfig;
   discovery: Discovery;
   history: History;
+  log: (msg: string) => void;
 }): CallService {
   return new CallService({
     nodeId: input.nodeId,
@@ -19,6 +20,6 @@ export function createCalls(input: {
     history: input.history,
     bridgePort: Number(process.env.PI_BRIDGE_PORT) || 7864,
     media: input.cfg.media,
-    log: () => undefined,
+    log: input.log,
   });
 }

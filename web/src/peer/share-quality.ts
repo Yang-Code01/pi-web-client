@@ -22,7 +22,7 @@ export function qualityFor(people: number): ShareQuality {
 }
 
 export function qualityOf(tier: string): ShareQuality {
-  return TABLE[tier as ShareTier] ?? TABLE.high;
+  return Object.hasOwn(TABLE, tier) ? TABLE[tier as ShareTier] : TABLE.high;
 }
 
 export function qualityLabel(tier: string): string {

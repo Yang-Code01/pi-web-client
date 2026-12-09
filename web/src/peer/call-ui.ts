@@ -1,5 +1,11 @@
 import { h } from "./dom.ts";
-import { attachMicAudio, attachReceiverAudio, attachScreenAudio, clearScreenAudio } from "./call-audio.ts";
+import {
+  attachMicAudio,
+  attachReceiverAudio,
+  attachScreenAudio,
+  clearScreenAudio,
+  SCREEN_AUDIO_SLOT,
+} from "./call-audio.ts";
 import { renderGroup } from "./call-group-view.ts";
 import { renderDirect } from "./call-direct-view.ts";
 import {
@@ -13,6 +19,7 @@ import {
 import { paintMic, paintSpeaking } from "./call-media-view.ts";
 import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
+import { tabId } from "./call-tab.ts";
 import { applyShareQuality, qualityLabel, type ShareTier } from "./share-quality.ts";
 
 interface CallEvent {
@@ -36,6 +43,13 @@ interface CallEvent {
 interface CallPeer {
   nodeId: string;
   nickname: string;
+}
+
+function statusText(state?: string): string {
+  if (state === "dnd") return tr("对方勿扰");
+  if (state === "busy") return tr("对方正在通话中");
+  if (state === "declined" || state === "missed") return tr("对方未接听");
+  return tr("通话已结束");
 }
 
 interface CallCreds {
@@ -137,6 +151,8 @@ export class CallUi {
   screenAudioMuted = false;
   screenAudioEl: HTMLAudioElement | null = null;
   private relayStarting = false;
+  /** 1:1 切到发起者中转后，信令走群通道，界面仍是一对一。 */
+  private relayDirect = false;
   /** 主持人刚点了挂断的会议：本页不要因为 tick 看到 active state 又自动回去。 */
   private skipCallId = "";
   audioCtx: AudioContext | null = null;
@@ -330,7 +346,7 @@ export class CallUi {
     // 群通话从进会开始计时；1:1 必须等真正连通，否则会误判「已连接」而跳过中转。
     this.connectedAt = this.mode === "group" ? (creds.startedAt ?? Date.now()) : 0;
     this.since = 0;
-    if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("正在接通…"));
+    if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("正在接通…"));
     else {
       this.paint(creds.peer, role === "callee" ? tr("接听中…") : tr("正在接通…"));
       if (role === "caller") {
@@ -347,6 +363,7 @@ export class CallUi {
     if (this.mic) return;
     this.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
     this.micTrack = this.mic.getAudioTracks()[0] ?? null;
+    if (this.micTrack) this.micTrack.enabled = !this.muted;
   }
 
   /** 重新建一条 PeerConnection（刷新重连用）；麦克风轨道留着不打断。 */
@@ -376,14 +393,10 @@ export class CallUi {
     const audio = pc.addTransceiver("audio", { direction: "sendrecv" });
     if (this.mode === "group") {
       for (let i = 1; i < 7; i++) pc.addTransceiver("audio", { direction: "recvonly" });
-      // 屏幕共享槽位：预协商，之后只 replaceTrack，不重新协商。
-      this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
-      this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
-    } else {
-      // 1:1 也预协商一路视频与一路共享声；共享只 replaceTrack，不重新协商。
-      this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
-      this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
     }
+    // 屏幕共享槽位：预协商，之后只 replaceTrack，不重新协商。
+    this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+    this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
     if (this.micTrack) void audio.sender.replaceTrack(this.micTrack);
     paintMic(this.layer, this.muted);
   }
@@ -403,13 +416,15 @@ export class CallUi {
   }
 
   private async beginRelay(creds: CallCreds, role: "caller" | "callee"): Promise<void> {
+    const wasDirect = this.mode === "direct";
     this.pc?.close();
     this.pc = null;
     this.remoteAudio?.pause();
     this.since = 0;
     this.adopt(creds, role);
     this.relay = true;
-    this.paintGroup(tr("已切换到中转"));
+    this.relayDirect = wasDirect;
+    this.paintLive(tr("已切换到中转"));
     this.buildPc();
     await this.sendOffer().catch((err) => {
       this.finish((err as Error).message);
@@ -485,14 +500,14 @@ export class CallUi {
     }
     if (ev.type === "host-left" || ev.type === "host-back") {
       this.hostAway = ev.type === "host-left";
-      this.paintGroup(this.hostAway ? tr("主持人已离开") : tr("通话中"));
+      this.paintLive(this.hostAway ? tr("主持人已离开") : tr("通话中"));
       return;
     }
     if (["share-started", "share-ended", "share-quality"].includes(ev.type)) {
       this.onShareEvent(ev.type, ev.data);
       return;
     }
-    if (ev.type === "mute-all") this.groupMuteAll();
+    if (ev.type === "mute-all") return void this.groupMuteAll();
     if (ev.type === "ended") this.finish(tr("通话已结束"));
   }
 
@@ -508,21 +523,22 @@ export class CallUi {
     if (type === "share-quality") {
       this.shareTier = typeof data?.tier === "string" ? (data.tier as ShareTier) : "high";
       void applyShareQuality(this.screenStream, this.videoSender, this.shareTier);
-      if (this.sharingScreen) this.paintGroup(tr("通话中"));
+      if (this.sharingScreen) this.paintLive(tr("通话中"));
       return;
     }
     if (type === "share-ended") {
       const mine = this.screen?.nodeId === this.host.myId();
-      stopLocalScreen(this);
+      // 本地采集流才需要 stop；观看端那路是预协商的接收轨，stop 掉下一轮就会黑屏。
+      if (mine) stopLocalScreen(this);
       clearScreenAudio(this);
       this.screen = null;
-      this.paintGroup(tr("通话中"));
+      this.paintLive(tr("通话中"));
       if (data?.reason === "host" && mine) this.host.toast(tr("主持人停止了共享"));
       else this.host.toast(tr("共享已结束"));
       return;
     }
     this.screen = { nodeId: data?.nodeId ?? "", nickname: data?.nickname ?? "" };
-    this.paintGroup(tr("通话中"));
+    this.paintLive(tr("通话中"));
   }
 
   private applyRoster(list: GroupPerson[] | undefined): void {
@@ -532,14 +548,14 @@ export class CallUi {
         if (p.state !== "left") this.people.set(p.nodeId, { nickname: p.nickname, state: p.state ?? "joined" });
       }
     }
-    this.paintGroup(tr("通话中"));
+    this.paintLive(tr("通话中"));
   }
 
   private groupMuteAll(): void {
     this.muted = true;
     if (this.micTrack) this.micTrack.enabled = false;
     paintMic(this.layer, this.muted);
-    this.paintGroup(tr("通话中"));
+    this.paintLive(tr("通话中"));
     this.host.toast(tr("主持人已将所有人静音"));
   }
 
@@ -561,16 +577,7 @@ export class CallUi {
   }
 
   private remoteEnded(ev: CallEvent): void {
-    const state = ev.data?.state;
-    const text =
-      state === "dnd"
-        ? tr("对方勿扰")
-        : state === "busy"
-          ? tr("对方正在通话中")
-          : state === "declined" || state === "missed"
-            ? tr("对方未接听")
-            : tr("通话已结束");
-    this.finish(text);
+    this.finish(statusText(ev.data?.state));
   }
 
   private handleAccepted(): void {
@@ -608,7 +615,7 @@ export class CallUi {
 
   private isScreenAudio(track: MediaStreamTrack, index: number): boolean {
     if (track.kind !== "audio") return false;
-    if ((this.mode === "group" && index === 8) || (this.mode === "direct" && index === 2)) return true;
+    if (index === SCREEN_AUDIO_SLOT[this.mode]) return true;
     return this.mode === "direct" ? Boolean(this.remoteAudio) : this.sources.size > 0;
   }
 
@@ -623,7 +630,7 @@ export class CallUi {
       // 预协商的接收轨在通话建立时就存在（只是没有帧）；不能据此判断「对方在共享」，
       // 舞台只在收到 share 信令后出现。
       this.screenStream = new MediaStream([track]);
-      if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
+      if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("通话中"));
       return;
     }
     attachMicAudio(this, track);
@@ -635,7 +642,7 @@ export class CallUi {
       this.directTimer = 0;
     }
     if (!this.connectedAt) this.connectedAt = Date.now();
-    if (this.mode === "group") this.paintGroup(this.relay ? tr("已切换到中转") : tr("通话中"));
+    if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("通话中"));
     else this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("通话中"));
     if (this.relayTimer) {
       window.clearTimeout(this.relayTimer);
@@ -686,6 +693,11 @@ export class CallUi {
     );
     this.layer.replaceChildren(box);
     this.layer.classList.add("on");
+  }
+
+  private paintLive(status: string): void {
+    if (this.relayDirect && this.active) this.paint(this.active.peer, status);
+    else this.paintGroup(status);
   }
 
   private paintGroup(status: string): void {
@@ -742,7 +754,7 @@ export class CallUi {
   }
 
   paintCurrent(status: string): void {
-    if (this.mode === "group") this.paintGroup(status);
+    if (this.mode === "group") this.paintLive(status);
     else if (this.active) this.paint(this.active.peer, status);
   }
 
@@ -800,6 +812,7 @@ export class CallUi {
     this.mode = "direct";
     this.group = null;
     this.relay = false;
+    this.relayDirect = false;
     this.relayStarting = false;
     if (this.relayTimer) window.clearTimeout(this.relayTimer);
     if (this.directTimer) window.clearTimeout(this.directTimer);
@@ -826,7 +839,7 @@ export class CallUi {
         type: "peer-call-state",
         active: Boolean(this.active),
         muted: this.muted,
-        sharing: false,
+        sharing: Boolean(this.sharingScreen || this.screen),
         participants: this.mode === "group" ? this.people.size : 2,
         durationSec: sec,
         title: this.mode === "group" ? (this.group?.title ?? "") : (this.active?.peer.nickname ?? ""),
@@ -867,18 +880,5 @@ export class CallUi {
     } catch {
       /* 隐私模式：删不掉只是留个旧键，下一次 claim 会覆盖 */
     }
-  }
-}
-
-function tabId(): string {
-  try {
-    const key = "pi-web.peer.call.tab";
-    const old = sessionStorage.getItem(key);
-    if (old) return old;
-    const id = crypto.randomUUID();
-    sessionStorage.setItem(key, id);
-    return id;
-  } catch {
-    return Math.random().toString(36).slice(2);
   }
 }

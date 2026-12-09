@@ -110,7 +110,7 @@ const setActive = async (frame, active) => {
 
 await page.goto(`${BASE}/`);
 await page.waitForSelector('[data-act="peer"]', { timeout: 20000 });
-check("主页面起来了", true);
+check("主页面有 peer 根节点", (await page.locator("#app").count()) === 1);
 
 // ---------------------------------------------------------------- 1. 默认关闭：销毁
 let frame = await openPanel();

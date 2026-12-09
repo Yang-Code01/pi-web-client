@@ -27,7 +27,7 @@ export interface ShareUi {
 
 async function announceShare(ui: ShareUi, audio: boolean): Promise<void> {
   if (ui.active && ui.mode === "group") {
-    await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: true, audio });
+    await ui.post("group-share", { callId: ui.active.callId, on: true, audio });
     return;
   }
   await ui.post("share", { on: true, audio });
@@ -38,23 +38,13 @@ function videoSender(ui: ShareUi): RTCRtpSender | null {
   return ui.videoSender ?? ui.pc?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender ?? null;
 }
 
-async function postJson(url: string, body: unknown): Promise<void> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-}
-
 export function handleDirectShare(on: boolean, ui: ShareUi): void {
   if (!ui.active) return;
   if (on) {
     ui.screen = ui.active.peer;
   } else {
+    // 观看端保留预协商的接收轨：stop 掉它，下一轮共享就没有画面了。
     ui.screen = null;
-    ui.screenStream = null;
   }
   ui.paintCurrent(tr("通话中"));
 }
@@ -67,7 +57,9 @@ export async function startShare(ui: ShareUi): Promise<void> {
     const q = qualityFor(ui.people.size || 1);
     ui.shareTier = q.tier;
     stream = await navigator.mediaDevices.getDisplayMedia({ video: constraintsFor(q), audio: true });
-  } catch {
+  } catch (err) {
+    const name = (err as DOMException)?.name;
+    if (name !== "NotAllowedError") ui.toast((err as Error).message || tr("无法共享屏幕"));
     return;
   }
   const track = stream.getVideoTracks()[0];
@@ -101,7 +93,7 @@ export async function stopShare(ui: ShareUi): Promise<void> {
   if (!ui.active) return;
   stopLocalScreen(ui);
   if (ui.mode === "group") {
-    await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: false }).catch(() => undefined);
+    await ui.post("group-share", { callId: ui.active.callId, on: false }).catch(() => undefined);
   } else {
     ui.screen = null;
     await ui.post("share", { on: false }).catch(() => undefined);
@@ -130,7 +122,7 @@ export function toggleScreenAudio(ui: ShareUi): void {
 
 export async function forceStopShare(ui: ShareUi): Promise<void> {
   if (!ui.active) return;
-  await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: false, force: true }).catch((err) =>
-    ui.toast((err as Error).message),
-  );
+  await ui
+    .post("group-share", { callId: ui.active.callId, on: false, force: true })
+    .catch((err) => ui.toast((err as Error).message));
 }

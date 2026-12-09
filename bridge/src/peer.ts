@@ -388,13 +388,13 @@ export class PeerHost {
     method: "GET" | "POST",
     pathname: string,
     body?: unknown,
-    opts: { repoll?: boolean } = {},
+    opts: { repoll?: boolean; timeoutMs?: number } = {},
   ): Promise<any> {
     const res = await fetch(`http://127.0.0.1:${this.opts.port}${pathname}`, {
       method,
       headers: { "content-type": "application/json" },
       body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 4000),
     });
     const text = await res.text();
     let parsed: unknown = null;
@@ -436,8 +436,8 @@ export class PeerHost {
     return this.request("POST", "/call/relay", { callId });
   }
 
-  groupShare(callId: string, on: boolean, force = false): Promise<unknown> {
-    return this.request("POST", "/call/group-share", { callId, on, force });
+  groupShare(callId: string, on: boolean, force = false, audio = false): Promise<unknown> {
+    return this.request("POST", "/call/group-share", { callId, on, force, audio });
   }
 
   groupMuteAll(callId: string): Promise<unknown> {
@@ -448,11 +448,8 @@ export class PeerHost {
     return this.request("POST", "/call/group/end", { callId });
   }
 
-  async groupEvents(query: string): Promise<unknown> {
-    const res = await fetch(`http://127.0.0.1:${this.opts.port}/call/group/events?${query}`, {
-      signal: AbortSignal.timeout(30_000),
-    });
-    return res.json();
+  groupEvents(query: string): Promise<unknown> {
+    return this.request("GET", `/call/group/events?${query}`, undefined, { timeoutMs: 30_000, repoll: false });
   }
 
   declineCall(callId: string, reason: string): Promise<unknown> {
@@ -471,11 +468,8 @@ export class PeerHost {
     return this.request("POST", "/call/rtc", body);
   }
 
-  async callEvents(query: string): Promise<unknown> {
-    const res = await fetch(`http://127.0.0.1:${this.opts.port}/call/events?${query}`, {
-      signal: AbortSignal.timeout(30_000),
-    });
-    return res.json();
+  callEvents(query: string): Promise<unknown> {
+    return this.request("GET", `/call/events?${query}`, undefined, { timeoutMs: 30_000, repoll: false });
   }
 
   ringingCalls(): Promise<unknown> {

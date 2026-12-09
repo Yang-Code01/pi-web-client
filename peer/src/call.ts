@@ -4,13 +4,15 @@ import os from "node:os";
 import { lanAddress, readJson, signalData, text } from "./call-util.ts";
 import { appendDirect, appendGroup } from "./call-history.ts";
 import { startRelay as startRelaySession } from "./call-relay.ts";
-import type { Discovery } from "./discovery.ts";
+import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
 import type { CallPayload, History, PeerIdentity } from "./history.ts";
 import { GroupCallService } from "./group-call.ts";
 import { proxyGroupEvents } from "./group-events-proxy.ts";
 import type { CallSession } from "./call-types.ts";
 
 const RING_MS = 30_000;
+const EVENT_KEEP = 500;
+const SESSION_KEEP_MS = 60_000;
 
 type Send = (status: number, body: unknown) => void;
 type Route = (
@@ -20,6 +22,12 @@ type Route = (
   send: Send,
   loopback: boolean,
 ) => Promise<boolean> | boolean;
+
+function declineState(reason: string): CallPayload["state"] {
+  if (reason === "busy") return "busy";
+  if (reason === "dnd") return "dnd";
+  return "declined";
+}
 
 /**
  * 1:1 通话的最小信令面（#972）。
@@ -63,6 +71,7 @@ export class CallService {
 
   private emit(session: CallSession, type: string, from: string, data?: unknown): void {
     session.events.push({ seq: ++session.seq, type, from, at: Date.now(), ...(data === undefined ? {} : { data }) });
+    if (session.events.length > EVENT_KEEP) session.events.splice(0, session.events.length - EVENT_KEEP);
     for (const wake of session.waiters) wake();
     session.waiters.clear();
   }
@@ -126,7 +135,7 @@ export class CallService {
     if (!peerNodeId || peerNodeId === this.opts.nodeId) throw new Error("不能呼叫自己");
     const peer = this.opts.discovery.byId(peerNodeId);
     if (!peer) throw new Error("对方不在线");
-    if (peer.capabilities && !peer.capabilities.includes("call-v1")) throw new Error("对方版本不支持通话");
+    if (peer.capabilities && !peer.capabilities.includes(CALL_CAPABILITY)) throw new Error("对方版本不支持通话");
     if (Date.now() - (this.lastStart.get(peerNodeId) ?? 0) < 10_000) throw new Error("呼叫太频繁，请稍后再试");
     const callId = randomUUID();
     const hostToken = randomBytes(32).toString("base64url");
@@ -262,7 +271,7 @@ export class CallService {
     const session = this.sessions.get(callId);
     if (!session) return;
     if (session.role !== "guest" || session.state !== "ringing") return;
-    this.finish(session, reason === "dnd" ? "dnd" : reason === "busy" ? "busy" : "declined", reason);
+    this.finish(session, declineState(reason ?? ""), reason);
     if (session.mode === "group") {
       void this.send(session.hostAddr, session.hostPort, "/call/group/leave", {
         callId,
@@ -305,6 +314,11 @@ export class CallService {
     session.endedAt = Date.now();
     session.reason = reason;
     this.emit(session, "ended", this.opts.nodeId, { state, reason });
+    setTimeout(() => {
+      if (session.state === "ended" || session.state === "missed" || session.state === "declined") {
+        this.sessions.delete(session.callId);
+      }
+    }, SESSION_KEEP_MS).unref?.();
     if (session.relay) {
       if (session.role === "host") this.group.endRelay(session.callId);
       appendDirect(
@@ -341,13 +355,6 @@ export class CallService {
       }
     }
     if (url.pathname.startsWith("/call/group/")) return this.group.handle(req, res, url, loopback);
-    res.setHeader("access-control-allow-origin", "*");
-    res.setHeader("access-control-allow-headers", "content-type");
-    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
-    if (req.method === "OPTIONS") {
-      res.writeHead(204).end();
-      return true;
-    }
     const send: Send = (status, payload) => {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(payload));
     };
@@ -570,11 +577,7 @@ export class CallService {
     const decline = typeof body.decline === "string" ? body.decline : "";
     const live = session!;
     if (decline) {
-      this.finish(
-        live,
-        decline === "busy" ? "busy" : decline === "dnd" ? "dnd" : "declined",
-        decline as CallPayload["reason"],
-      );
+      this.finish(live, declineState(decline), decline as CallPayload["reason"]);
     } else {
       live.state = "active";
       live.startedAt = Date.now();
@@ -587,7 +590,10 @@ export class CallService {
   private async onEnd(req: http.IncomingMessage, _res: http.ServerResponse, _url: URL, send: Send) {
     const body = await readJson(req);
     const session = this.sessions.get(text(body.callId));
-    if (session?.role === "guest") {
+    const token = text(body.token);
+    if (!session || ![...session.tokens.values()].includes(token)) return (send(403, { error: "bad token" }), true);
+    // 群通话的结束由 SFU 的 ended 事件统一收口；这个路由结束 1:1（含中转）。
+    if (session.mode === "direct" || session.relay) {
       this.finish(session, (text(body.state) || "ended") as CallPayload["state"], body.reason as CallPayload["reason"]);
     }
     send(200, { ok: true });
@@ -694,11 +700,16 @@ export class CallService {
 
   private hangup(session: CallSession): void {
     this.finish(session, "ended", "hangup");
-    if (session.role !== "host") return;
-    const other = session.tokens.get(session.peerNodeId) ?? "";
-    void this.send(session.peerAddr ?? session.hostAddr, session.peerPort ?? session.hostPort, "/call/end", {
+    // 1:1（含中转）两边都要收到结束；群通话的成员离开由 /call/group/leave 处理。
+    if (session.mode !== "direct" && !session.relay) return;
+    const host = session.role === "host";
+    const nodeId = host ? session.peerNodeId : session.hostNodeId;
+    const token = session.tokens.get(nodeId) ?? "";
+    const addr = host ? (session.peerAddr ?? session.hostAddr) : session.hostAddr;
+    const port = host ? (session.peerPort ?? session.hostPort) : session.hostPort;
+    void this.send(addr, port, "/call/end", {
       callId: session.callId,
-      token: other,
+      token,
       from: this.opts.nodeId,
       state: "ended",
       reason: "hangup",

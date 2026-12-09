@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
-import { MAX_BODY, readRaw } from "./httpkit.ts";
+import http from "node:http";
+import { lanAddress, readJson, text } from "./call-util.ts";
 import { statePath } from "./config.ts";
 import { reconcileGroupCalls, type PersistedGroupCall } from "./group-reconcile.ts";
-import type { Discovery } from "./discovery.ts";
+import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
 import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
 import { MediaStreamTrack, RTCPeerConnection } from "werift";
 
@@ -58,40 +58,7 @@ interface GroupSession {
 const MAX_PARTICIPANTS = 50;
 const SLOTS = 6;
 const CALLS_FILE = "group-calls.json";
-
-interface GroupSession {
-  callId: string;
-  groupId: string;
-  title: string;
-  hostNodeId: string;
-  hostAddr: string;
-  hostPort: number;
-  members: Map<string, GroupMember>;
-  state: CallPayload["state"];
-  createdAt: number;
-  startedAt?: number;
-  endedAt?: number;
-  timer?: NodeJS.Timeout;
-  tick?: NodeJS.Timeout;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function lanAddress(): string {
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const item of list ?? []) {
-      if (item.family === "IPv4" && !item.internal) return item.address;
-    }
-  }
-  return "127.0.0.1";
-}
-
-async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  const raw = (await readRaw(req, MAX_BODY)).toString("utf8") || "{}";
-  return JSON.parse(raw) as Record<string, unknown>;
-}
+const EVENT_KEEP = 500;
 
 /**
  * 群通话的 SFU（#975）。
@@ -157,13 +124,6 @@ export class GroupCallService {
   async handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL, loopback: boolean): Promise<boolean> {
     const route = this.routes[url.pathname];
     if (!url.pathname.startsWith("/call/group/")) return false;
-    res.setHeader("access-control-allow-origin", "*");
-    res.setHeader("access-control-allow-headers", "content-type");
-    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
-    if (req.method === "OPTIONS") {
-      res.writeHead(204).end();
-      return true;
-    }
     const send: Send = (status, payload) => {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(payload));
     };
@@ -257,7 +217,7 @@ export class GroupCallService {
     for (const nodeId of ids) {
       if (nodeId === this.opts.nodeId) continue;
       const peer = this.opts.discovery.byId(nodeId);
-      if (!peer || (peer.capabilities && !peer.capabilities.includes("call-v1"))) continue;
+      if (!peer || (peer.capabilities && !peer.capabilities.includes(CALL_CAPABILITY))) continue;
       const token = randomBytes(32).toString("base64url");
       session.members.set(
         nodeId,
@@ -265,9 +225,8 @@ export class GroupCallService {
       );
       invited.push(nodeId);
     }
-    if (session.members.size > MAX_PARTICIPANTS) throw new Error("群人数超过上限");
     this.sessions.set(session.callId, session);
-    if (!session.relay) this.append(session, "active");
+    this.append(session, "active");
     this.persist();
     this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
     await Promise.all(invited.map((nodeId) => this.invite(session, nodeId, groupId, title, hostToken)));
@@ -548,6 +507,7 @@ export class GroupCallService {
     for (const member of session.members.values()) {
       if (member.state === "left") continue;
       member.events.push({ seq: ++member.seq, type, from, at: Date.now(), data });
+      if (member.events.length > EVENT_KEEP) member.events.splice(0, member.events.length - EVENT_KEEP);
       for (const wake of member.waiters) wake();
       member.waiters.clear();
     }
@@ -816,10 +776,6 @@ export class GroupCallService {
   leaveBy(callId: string, token: string, nodeId: string): Promise<void> {
     this.leave({ callId, token, nodeId });
     return Promise.resolve();
-  }
-
-  endBy(callId: string, nodeId: string): void {
-    this.endLocal({ callId, nodeId });
   }
 
   private restoreHost(session: GroupSession, member: GroupMember): void {

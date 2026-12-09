@@ -308,7 +308,7 @@ import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
 import { LearningStore } from "./learning/store.ts";
 import { handleLearningRoute } from "./learning/http.ts";
-import { handlePeerCallRoute } from "./peer-call-routes.ts";
+import { handlePeerCallRequest } from "./peer-call-routes.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { isLoopbackPeer, peerOf } from "./loopback.ts";
 import { claimRoute, watchPeerNotify } from "./peernotify.ts";
@@ -751,14 +751,6 @@ function autoModelSlots(raw: unknown): { a: AutoModel; b: AutoModel } {
   return { a: pick("a"), b: pick("b") };
 }
 
-function bodyText(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-async function readCallBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  return (await readBody(req).catch(() => ({}))) as Record<string, unknown>;
-}
-
 async function main(): Promise<void> {
   if (handlePassphraseFlag(process.argv.slice(2))) return;
   // #588：只有「这台机器以前跑过这个服务」才值得告知更新。全新的一份状态目录属于第一次装 ——
@@ -960,7 +952,7 @@ async function main(): Promise<void> {
       }
       // The token is the identity: it resolves to exactly one session, so nothing in the body can
       // claim to be another one.
-      const session = sessions.byLoopbackToken(bodyText(body.token));
+      const session = sessions.byLoopbackToken(String(body.token ?? ""));
       if (!session) {
         log(`ask rejected: bad token from ${peer}`);
         return json(res, 403, { error: "bad token" });
@@ -1024,14 +1016,14 @@ async function main(): Promise<void> {
       const peer = peerOf(req);
       if (!isLoopbackPeer(peer))
         return json(res, 403, { ok: false, reason: "non-loopback", text: "预览只接受本机回环的请求。" });
-      const body = await readCallBody(req);
-      const session = sessions.byLoopbackToken(bodyText(body.token));
+      const body = await readBody(req).catch(() => ({}));
+      const session = sessions.byLoopbackToken(String(body.token ?? ""));
       if (!session) {
         log(`preview.open rejected: bad token from ${peer}`);
         return json(res, 403, { ok: false, reason: "bad-token", text: "回环凭据不对。" });
       }
       const sess = { cwd: session.state.cwd, file: session.state.file };
-      const rawPath = bodyText(body.path);
+      const rawPath = String(body.path ?? "");
       let abs: string;
       try {
         abs = resolvePreviewPath(sess, rawPath);
@@ -1115,7 +1107,6 @@ async function main(): Promise<void> {
     }
 
     // RMS 一键启动的工具口（loopback only）：只认回环对端 + 会话级令牌，动作与页面那套一样。
-    if (await handleRmsTool(req, res, url, publicReq, (t) => sessions.byLoopbackToken(t))) return;
 
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
     // `gh` 壳跑在子进程里，比页面更没有 cookie：和 /api/mail/tool、/api/preview/open 一样站在
@@ -1208,25 +1199,13 @@ async function main(): Promise<void> {
       return json(res, 401, { error: "unauthorized" });
     }
 
-    // ---------------------------------------------------------------- Learning (#865)
     // 学习台的数据也在磁盘上，闸门与 peer 同一条：隧道过来又没 cookie 的请求一律 401。
     // 路由细节在 learning/http.ts（列台 / 建台 / 软删 / 恢复 / 存储位置）。
     if (url.pathname.startsWith("/api/learning") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
     }
     if (await handleLearningRoute({ url, req, res, store: learningStore, readBody, json })) return;
-    if (
-      await handlePeerCallRoute({
-        url,
-        req,
-        publicReq,
-        loopbackPeer,
-        send: (status, body) => json(res, status, body),
-        broadcast,
-        peer,
-      })
-    )
-      return;
+    if (await handlePeerCallRequest(url, req, res, { publicReq, loopbackPeer, broadcast, peer })) return;
     if (url.pathname === "/api/peer") {
       const view = peer.view();
       return json(res, 200, { ...view, enabled: peerOn && view.enabled });

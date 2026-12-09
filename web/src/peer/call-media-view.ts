@@ -11,4 +11,5 @@ export function paintMic(layer: HTMLElement | null, muted: boolean): void {
   if (!btn) return;
   btn.classList.toggle("off", muted);
   btn.title = muted ? tr("取消静音") : tr("静音");
+  btn.setAttribute("aria-label", btn.title);
 }

@@ -54,6 +54,7 @@ export interface PeerContext {
   activity: LocalActivity;
   groups: Groups;
   game: GameService;
+  log?: (msg: string) => void;
 }
 /**
  * 读 JSON 请求体。**留在 http.ts**：返回 `any`（二十多个调用点直接取字段），而
@@ -64,7 +65,6 @@ export async function readBody(req: http.IncomingMessage): Promise<any> {
   return JSON.parse((await readRaw(req, MAX_BODY)).toString("utf8") || "{}");
 }
 
-/** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
 const MAX_CHUNK = CHUNK + 64 * 1024;
 
 /**
@@ -182,7 +182,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     assertMixedGate(peerId, { nodeId, online: (id) => discovery.byId(id) });
   // 「自己」那一行（见 self-endpoints.ts）：每次请求现算 —— 昵称/头像能在 POST /config 里改。
   const selfNow = () => selfRow({ nodeId, nickname: cfg.nickname, port: cfg.port, avatar: cfg.avatar });
-  const calls = createCalls({ nodeId, cfg, discovery, history });
+  const calls = createCalls({ nodeId, cfg, discovery, history, log: (msg) => ctx.log?.(msg) });
   const configView = () => ({
     hidden: cfg.hidden,
     pauseFiles: cfg.pauseFiles,

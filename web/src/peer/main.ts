@@ -79,6 +79,7 @@ interface OnlinePeer {
   /** 他自报的头像 id（没报 / 老对端就是没这个字段）。 */
   avatar?: string;
   ips: string[];
+  capabilities?: string[];
   /** D451：他装的这份检出对应哪个仓库（只读更新组靠它认人）。 */
   updates?: { repo?: string; publisher?: boolean; optOut?: string[] };
 }
@@ -5616,11 +5617,10 @@ polls.add(2500, () => {
 
 // P4：页面开着就每分钟报一次「人在」—— away 只在没人动 10 分钟后才成立。
 const heartbeat = (): void => {
-  if (document.hidden) return;
-  void postJson("/api/peer/presence").catch(() => {});
+  if (!document.hidden) void postJson("/api/peer/presence").catch(() => {});
 };
 polls.add(2000, () => void calls.tick());
-polls.add(60_000, heartbeat);
+window.setInterval(heartbeat, 60_000);
 // 更新组的播报进度在 bridge 上，别等用户手动刷新才看到（评审 #13）。
 polls.add(60_000, () => {
   // 页面在后台就别拉也别画：这个定时器每分钟一次，整块换 DOM 会拽掉焦点，

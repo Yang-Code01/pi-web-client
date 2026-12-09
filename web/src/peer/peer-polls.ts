@@ -4,7 +4,7 @@ import { PollGate } from "./poll-gate.ts";
  * 内网通页面自己的轮询闸门（#971）。
  *
  * 父页通过 iframe 的 postMessage 控制这一页：`visible` 暂停 / 恢复轮询；
- * `toggle-mute` / `hangup` / `show` 转发成页面内事件，通话模块接上后直接用。
+ * 其余通话命令由 call-host 直接处理。
  */
 export const polls = new PollGate();
 
@@ -15,7 +15,5 @@ window.addEventListener("message", (ev) => {
   if (data.cmd === "visible") {
     if (data.visible === false) polls.pause();
     else polls.resume();
-    return;
   }
-  window.dispatchEvent(new CustomEvent("peer-call-cmd", { detail: data.cmd }));
 });

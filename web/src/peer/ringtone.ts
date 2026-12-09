@@ -6,6 +6,7 @@ export function ringStart(): void {
   if (ctx) return;
   try {
     ctx = new AudioContext();
+    void ctx.resume().catch(() => undefined);
     const beep = (): void => {
       if (!ctx) return;
       const at = ctx.currentTime;

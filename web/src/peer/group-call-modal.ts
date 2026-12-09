@@ -27,7 +27,7 @@ export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost
   const members = target.members.filter((m) => m.nodeId !== target.selfId);
   const online = new Map(host.online.map((p) => [p.nodeId, p]));
   const supports = (nodeId: string): boolean => online.get(nodeId)?.capabilities?.includes("call-v1") === true;
-  const callable = members.filter((m) => supports(m.nodeId));
+  const callable = members.filter((m) => supports(m.nodeId)).slice(0, 49);
   const unsupported = members.filter((m) => online.has(m.nodeId) && !supports(m.nodeId));
 
   const ui = openPeerDialog({ layer: host.layer, close: host.close, title: tr("群语音通话"), cls: "group-modal" });

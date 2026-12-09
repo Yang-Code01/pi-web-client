@@ -1,5 +1,7 @@
 import { h } from "./dom.ts";
 
+export const SCREEN_AUDIO_SLOT = { direct: 2, group: 8 } as const;
+
 interface AudioUi {
   mode: "direct" | "group";
   screenAudioEl: HTMLAudioElement | null;
@@ -50,7 +52,7 @@ export function attachMicAudio(ui: AudioUi, track: MediaStreamTrack): void {
 export function attachReceiverAudio(ui: AudioUi, pc: RTCPeerConnection | null): void {
   const txs = pc?.getTransceivers() ?? [];
   txs.forEach((tx, i) => {
-    const screen = ui.mode === "group" ? i === 8 : i === 2;
+    const screen = i === SCREEN_AUDIO_SLOT[ui.mode];
     if (!screen && tx.receiver.track?.kind === "audio") attachMicAudio(ui, tx.receiver.track);
   });
 }

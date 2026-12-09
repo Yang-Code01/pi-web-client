@@ -37,6 +37,11 @@ export class PeerCallBar {
     if (this.bar) this.bar.hidden = true;
   }
 
+  destroy(): void {
+    this.bar?.remove();
+    this.bar = null;
+  }
+
   private build(frame: PeerFrameHost): HTMLElement {
     const bar = h("div", "peer-call-bar");
     bar.setAttribute("role", "status");

@@ -7,7 +7,7 @@ import { CallUi, type CallUiHost } from "./call-ui.ts";
 export function initCallHost(host: CallUiHost): CallUi {
   const ui = new CallUi(host);
   window.addEventListener("message", (ev: MessageEvent) => {
-    if (ev.source !== window.parent) return;
+    if (ev.source !== window.parent || ev.origin !== window.location.origin) return;
     const data = ev.data as { type?: string; action?: string } | null;
     if (data?.type === "peer-call-cmd") ui.command(data);
   });

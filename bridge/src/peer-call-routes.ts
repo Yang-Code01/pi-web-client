@@ -1,4 +1,5 @@
 import type http from "node:http";
+import { json, readRaw } from "./http-io.ts";
 
 /** `/api/peer/call/*` 的转调：桥只管鉴权与广播，通话状态在 peer 里。 */
 export interface PeerCallRouteCtx {
@@ -12,7 +13,7 @@ export interface PeerCallRouteCtx {
     startCall(peer: string, title: string): Promise<unknown>;
     startGroupCall(group: string, title: string, members: string[]): Promise<unknown>;
     startRelay(callId: string): Promise<unknown>;
-    groupShare(callId: string, on: boolean, force?: boolean): Promise<unknown>;
+    groupShare(callId: string, on: boolean, force?: boolean, audio?: boolean): Promise<unknown>;
     groupMuteAll(callId: string): Promise<unknown>;
     groupEnd(callId: string): Promise<unknown>;
     groupEvents(query: string): Promise<unknown>;
@@ -46,6 +47,16 @@ const routes: Record<string, { method: string; run: Route }> = {
   "/api/peer/call/ringing": { method: "GET", run: ringing },
 };
 
+/** index.ts 的薄入口：把 res 包成 send，路由细节留在本模块。 */
+export async function handlePeerCallRequest(
+  url: URL,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  opts: Omit<PeerCallRouteCtx, "url" | "req" | "send">,
+): Promise<boolean> {
+  return handlePeerCallRoute({ ...opts, url, req, send: (status, body) => json(res, status, body) });
+}
+
 export async function handlePeerCallRoute(ctx: PeerCallRouteCtx): Promise<boolean> {
   const route = routes[ctx.url.pathname];
   if (!route || route.method !== ctx.req.method) return false;
@@ -60,7 +71,7 @@ async function push(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, un
     ctx.send(403, { error: "loopback only" });
     return;
   }
-  ctx.broadcast({ type: "peer.call", ...(await body()) });
+  ctx.broadcast({ ...(await body()), type: "peer.call" });
   ctx.send(200, { ok: true });
 }
 
@@ -107,7 +118,10 @@ async function groupEvents(ctx: PeerCallRouteCtx): Promise<void> {
 async function groupShare(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
   try {
     const data = await body();
-    ctx.send(200, await ctx.peer.groupShare(text(data.callId), data.on !== false, data.force === true));
+    ctx.send(
+      200,
+      await ctx.peer.groupShare(text(data.callId), data.on !== false, data.force === true, data.audio === true),
+    );
   } catch (err) {
     ctx.send(400, { error: (err as Error).message });
   }
@@ -187,11 +201,9 @@ async function ringing(ctx: PeerCallRouteCtx): Promise<void> {
 }
 
 async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  if (!chunks.length) return {};
   try {
-    return (JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>) ?? {};
+    const raw = (await readRaw(req, 1_000_000)).toString("utf8");
+    return raw ? ((JSON.parse(raw) as Record<string, unknown>) ?? {}) : {};
   } catch {
     return {};
   }

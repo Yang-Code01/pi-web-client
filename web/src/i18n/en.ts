@@ -6148,6 +6148,7 @@ export const en: Dict = {
   静音共享声: "Mute shared audio",
   共享声已静音: "Shared audio muted",
   "建议戴耳机，避免回声": "Headphones recommended to avoid echo",
+  无法共享屏幕: "Screen sharing is unavailable",
   该来源不支持声音: "This source does not support audio",
   "正在共享：{p1}": "Sharing: {p1}",
   已切换到中转: "Switched to relay",

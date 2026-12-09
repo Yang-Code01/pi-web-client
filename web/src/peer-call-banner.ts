@@ -18,6 +18,8 @@ export interface CallBannerHost {
 /** 主页面上的来电横幅（#972）：面板没开时响铃，接听后把内网通面板打开。 */
 export class PeerCallBanner {
   private node: HTMLElement | null = null;
+  private timer = 0;
+  private callId = "";
   private readonly host: CallBannerHost;
 
   constructor(host: CallBannerHost) {
@@ -26,16 +28,23 @@ export class PeerCallBanner {
 
   handle(msg: unknown): void {
     const m = msg as { type?: string } & RingMsg;
-    if (m?.type !== "peer.call" || m.event !== "ring" || !m.callId) return;
+    if (m?.type !== "peer.call" || !m.callId) return;
+    if (m.event !== "ring") {
+      if (m.callId === this.callId) this.hide();
+      return;
+    }
     if (this.host.peerSheetOpen()) return;
     this.ring(m);
   }
 
   private ring(m: RingMsg): void {
+    if (!m.from || typeof m.from.nickname !== "string") return;
     this.hide();
+    this.callId = m.callId;
     ringStart();
+    this.timer = window.setTimeout(() => this.hide(), 30_000);
     const card = h("div", "peer-call-ring");
-    const av = h("div", "pcr-av", m.from.nickname.slice(0, 1));
+    const av = h("div", "pcr-av", m.from.nickname.slice(0, 1) || "?");
     const text = h("div", "pcr-text");
     text.append(h("div", "pcr-name", m.from.nickname), h("div", "pcr-sub", tr("语音通话")));
     const acts = h("div", "pcr-acts");
@@ -71,6 +80,9 @@ export class PeerCallBanner {
   }
 
   private hide(): void {
+    window.clearTimeout(this.timer);
+    this.timer = 0;
+    this.callId = "";
     ringStop();
     this.node?.remove();
     this.node = null;
