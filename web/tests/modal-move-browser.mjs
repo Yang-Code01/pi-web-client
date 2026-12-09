@@ -290,6 +290,29 @@ try {
   await page.waitForTimeout(60);
   ok(await page.locator(gripSel).isVisible(), "还原后抓手露回来");
 
+  // ---------------------------------------------------------------- ⑪ 只拉过大小、没拖过顶栏：视口变小也跟着夹
+  // 拉大小不写 left/top（靠 transform 居中），所以这条单独验：位置仍归样式表，但 inline 宽高
+  // 必须跟着视口重夹，否则右缘连同角上的抓手跑出屏幕就点不回来了。
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mount({ resizable: true });
+  const beforeShrink = await rect();
+  const gp3 = await gripPoint();
+  await page.mouse.move(gp3.x, gp3.y);
+  await page.mouse.down();
+  await page.mouse.move(gp3.x + 200, gp3.y + 200, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const pulled = await rect();
+  ok(pulled.w > beforeShrink.w + 150, `先把窗拉大（${beforeShrink.w}×${beforeShrink.h} → ${pulled.w}×${pulled.h}）`);
+  await page.setViewportSize({ width: 760, height: 620 });
+  await page.waitForTimeout(160);
+  const shrunk = await rect();
+  ok(
+    shrunk.w <= 760 && shrunk.h <= 620 && shrunk.x >= -1 && shrunk.y >= -1,
+    `视口变小后只拉过大小的窗也被夹回（${Math.round(shrunk.w)}×${Math.round(shrunk.h)} @ ${Math.round(shrunk.x)},${Math.round(shrunk.y)}）`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {
   await browser.close();

@@ -102,6 +102,8 @@ export function openPeerDialog(opts: PeerDialogOpts): PeerDialog {
         maxButton: maxBtn ?? undefined,
         fullscreen: opts.fullscreen === true,
         resizable: opts.resizable !== false,
+        // 撤掉最大化按钮的同时也要撤掉「双击顶栏最大化」：否则双击还能铺满，且没有按钮还原。
+        dblclickMax: opts.maximizable !== false,
         min: opts.min,
       });
       live.add(dialog);

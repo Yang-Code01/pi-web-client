@@ -393,7 +393,7 @@ try {
     const rBack = await modal.boundingBox();
     check(
       "还原回最大化前的位置",
-      rBack !== null && Math.abs(rBack.x - dragged.x) <= 3 && Math.abs(rBack.y - dragged.y) <= 3,
+      rBack !== null && dragged !== null && Math.abs(rBack.x - dragged.x) <= 3 && Math.abs(rBack.y - dragged.y) <= 3,
       "",
     );
   } else {
@@ -418,16 +418,17 @@ try {
     check(
       "抓手拉大改宽高且不出视口",
       rResized !== null &&
+        dragged !== null &&
         rResized.width >= dragged.width + 70 &&
         vpNow !== null &&
         rResized.x + rResized.width <= vpNow.width + 1 &&
         rResized.y + rResized.height <= vpNow.height + 1,
-      rResized
+      rResized && dragged
         ? `${Math.round(dragged.width)}×${Math.round(dragged.height)} → ${Math.round(rResized.width)}×${Math.round(rResized.height)}，右下 ${Math.round(rResized.x + rResized.width)},${Math.round(rResized.y + rResized.height)}`
         : "量不到几何",
     );
   } else {
-    check("抓手拉大改宽高", false, "抓手没挂出来或量不到几何");
+    check("抓手拉大改宽高且不出视口", false, "抓手没挂出来或量不到几何");
   }
 
   // ------------------------------------------------ 4) Esc 关掉

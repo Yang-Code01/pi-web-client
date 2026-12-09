@@ -213,8 +213,12 @@ try {
     );
     await dragFrom(await gripPoint(), -90, -110);
     const rSmall = await rect();
-    // 高度撞上 240px 地板就不再缩（这扇弹层默认高度贴内容，比地板矮），宽度照常跟着走。
-    ok(rSmall.w <= rBig.w - 80 && rSmall.h <= rBig.h, `抓手拉小（→ ${Math.round(rSmall.w)}×${Math.round(rSmall.h)}）`);
+    // 两个方向都该**精确**跟着鼠标走：地板取「调用方给的值」与「这扇窗开场尺寸」里小的那个，
+    // 所以矮弹窗往小缩不会被顶高（这里 rBig 是 311 高，缩 110 还剩 201，没撞地板）。
+    ok(
+      Math.abs(rSmall.w - (rBig.w - 90)) <= 2 && Math.abs(rSmall.h - (rBig.h - 110)) <= 2,
+      `抓手拉小跟手（${Math.round(rBig.w)}×${Math.round(rBig.h)} → ${Math.round(rSmall.w)}×${Math.round(rSmall.h)}）`,
+    );
     await dragFrom(await gripPoint(), 900, 900);
     const rCap = await rect();
     ok(
@@ -227,7 +231,7 @@ try {
   // 窗被拖到右下、又拉大之后，✕ 已经在视口外（真人也得先挪回来，或按 Esc）—— 点遮罩左上角关它。
   await page.mouse.click(4, 4);
   await page.waitForTimeout(30);
-  ok((await page.locator(".modal.ghdetail").count()) === 0, "✕ 关掉弹层");
+  ok((await page.locator(".modal.ghdetail").count()) === 0, "点遮罩关掉弹层");
   // 摘没摘听不靠「新的一扇还能拖」（旧那扇脱离文档，拖坏了也看不出来）：直接查旧那扇身上
   // 接线留下的痕迹 —— `modal-drag` 类与那只抓手都该没了。
   const ghost = await page.evaluate(() => ({

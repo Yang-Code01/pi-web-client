@@ -43,8 +43,10 @@ export interface ModalMoveOpts {
   fullscreen?: boolean;
   /** 右下角那只改宽高的抓手（与主界面窗口同一只），默认不装。 */
   resizable?: boolean;
-  /** 抓手的地板：再小就只剩标题栏了；比视口还大的那一半交给视口夹取。 */
+  /** 抓手的地板：再小就只剩标题栏了。比这扇窗自己（开场的样子）还大的那一半不收，见 `limits()`。 */
   min?: readonly [number, number];
+  /** 双击顶栏切换最大化，默认开。`maximizable: false` 的弹层要关掉它 —— 否则双击还能铺满，且没有按钮还原。 */
+  dblclickMax?: boolean;
 }
 
 /** 顶栏里按在这类东西上时是它们在响应，不是拖窗。 */
@@ -53,7 +55,11 @@ const NO_DRAG = "button, a, input, textarea, select, [data-no-drag]";
 /** 拖 / 夹时给视口留的边。 */
 const MARGIN = 8;
 
-/** 抓手的地板，与 `dialoggeom.ts` 的 `FLOOR_W` / `FLOOR_H` 同一套语义。 */
+/**
+ * 抓手的默认地板（与 `dialoggeom.ts` 的 `FLOOR_W` / `FLOOR_H` 同一套语义）。
+ * 它只是**上限意义上的**地板：比这扇窗开场还大的那一半不收（见 `makeResizeGrip` 的 `limits()`），
+ * 否则「改备注」那种只有输入框的矮弹窗第一次往小缩，反而会先被顶高到 240px。
+ */
 const MIN_SIZE: readonly [number, number] = [320, 240];
 
 /** 把窗口左上角夹回视口：拖出去 / 窗口变小之后标题栏还得抓得回来。 */
@@ -130,6 +136,8 @@ const GRIP_STEP: Readonly<Record<string, readonly [number, number]>> = {
 
 interface ResizeCtl {
   grip: HTMLElement;
+  /** 宿主窗口 / iframe 变小之后，把 inline 宽高按当前视口再夹一遍（没拖过顶栏、靠居中吃变换的窗也要）。 */
+  reclamp: () => void;
   dispose: () => void;
 }
 
@@ -149,10 +157,28 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
   modal.classList.add("win-grip-panel");
   modal.append(grip);
 
+  /**
+   * 真正的地板 = 调用方给的值，但**不超过这扇弹窗开场的样子**：改备注 / 添加联系人那种矮窗
+   * 本来就够不着 320×240，硬守地板的话第一次往小缩会先凭空长高（用户要的是更小）。
+   * 第一次动手时量一次（那一刻还没写过 inline，量到的就是样式表给的开场尺寸）。
+   */
+  let floor: readonly [number, number] | null = null;
+  const limits = (): readonly [number, number] => {
+    floor ??= [Math.min(min[0], modal.offsetWidth), Math.min(min[1], modal.offsetHeight)];
+    return floor;
+  };
+
   const apply = (w: number, h: number): void => {
-    const [fw, fh] = fitSize(modal, w, h, min);
+    const [fw, fh] = fitSize(modal, w, h, limits());
     modal.style.width = `${Math.round(fw)}px`;
     modal.style.height = `${Math.round(fh)}px`;
+  };
+
+  /** 视口变小了：只重夹尺寸，位置留给 `wireDrag` 那条（它管 left/top）。 */
+  const reclamp = (): void => {
+    if (modal.classList.contains(maxClass)) return;
+    if (!modal.style.width && !modal.style.height) return;
+    apply(modal.offsetWidth, modal.offsetHeight);
   };
 
   // `scale: () => 1`：内网通这一页没有 `#app` 的 zoom，量到的就是写进去的。
@@ -163,11 +189,12 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
     save: () => undefined,
   });
 
-  /** 复原 = 摘掉 inline 宽高（位置留着，两支「复原」各管一半）。 */
+  /** 复原 = 摘掉 inline 宽高（位置留着，两支「复原」各管一半）。地板跟着重新量。 */
   const reset = (): void => {
     if (modal.classList.contains(maxClass)) return;
     modal.style.width = "";
     modal.style.height = "";
+    floor = null;
   };
   grip.addEventListener("dblclick", reset);
   // 键盘用户：Tab 到角上，方向键 ±16（Shift ±64），Enter 复原 —— 与主界面抓手同一套手法。
@@ -183,7 +210,6 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
     const [ux, uy] = dir;
     const dx = ux * step;
     const dy = uy * step;
-    if (!dx && !dy) return;
     ev.preventDefault();
     ev.stopPropagation();
     if (modal.classList.contains(maxClass)) return;
@@ -192,7 +218,12 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
 
   return {
     grip,
+    reclamp,
     dispose: () => {
+      // 拖到一半被关掉（Esc → closeLayer → disposePeerDialogs）：`dragFloat` 挂在抓手身上的
+      // pointerup 再也不会来，`done()` 里那两个 `body` 类没人摘 —— 整页会一直停在
+      // `nwse-resize` 光标与 `user-select: none` 上。这里替它收尾。
+      grip.ownerDocument.body.classList.remove("win-resizing", "win-resizing-x");
       grip.remove();
       modal.classList.remove("win-grip-panel");
     },
@@ -247,7 +278,13 @@ function makeFullscreen(modal: HTMLElement, applyMax: (on: boolean) => void): Fu
  * 顶栏拖动 + 双击最大化 + 窗口变小夹回可视区；返回摘掉监听的函数。
  * 单独拆出来只为行数（`makeModalMovable` 凑一条 `max-lines-per-function`）。
  */
-function wireDrag(modal: HTMLElement, head: HTMLElement, maxClass: string, toggleMax: () => void): () => void {
+function wireDrag(
+  modal: HTMLElement,
+  head: HTMLElement,
+  maxClass: string,
+  toggleMax: (() => void) | null,
+  reclamp?: () => void,
+): () => void {
   let drag: { id: number; dx: number; dy: number } | null = null;
 
   const onDown = (ev: PointerEvent): void => {
@@ -276,16 +313,25 @@ function wireDrag(modal: HTMLElement, head: HTMLElement, maxClass: string, toggl
   };
 
   const onDouble = (ev: MouseEvent): void => {
+    if (!toggleMax) return; // 没装最大化（`maximizable: false`）：双击不该偷偷铺满
     if ((ev.target as Element | null)?.closest(NO_DRAG)) return;
     toggleMax();
   };
 
-  /** 窗口变小后把窗夹回可视区（拖到右下的窗不该整扇跑到屏幕外）。 */
+  /**
+   * 窗口变小后把窗夹回可视区（拖到右下的窗不该整扇跑到屏幕外）。
+   * 没拖过顶栏的窗位置由样式表的居中说了算，但**拉过大小**的话 inline 宽高还在 ——
+   * 那也得跟着视口重夹，否则右缘（连同角上的抓手）跑出去就再也点不回来。
+   */
   const onResize = (): void => {
-    if (modal.classList.contains(maxClass) || !modal.classList.contains("moved")) return;
-    const [l, t] = clampToViewport(modal, modal.offsetLeft, modal.offsetTop);
-    modal.style.left = `${l}px`;
-    modal.style.top = `${t}px`;
+    if (modal.classList.contains(maxClass)) return;
+    if (modal.classList.contains("moved")) {
+      const [l, t] = clampToViewport(modal, modal.offsetLeft, modal.offsetTop);
+      modal.style.left = `${l}px`;
+      modal.style.top = `${t}px`;
+      return;
+    }
+    reclamp?.();
   };
 
   head.classList.add("modal-drag");
@@ -293,7 +339,7 @@ function wireDrag(modal: HTMLElement, head: HTMLElement, maxClass: string, toggl
   head.addEventListener("pointermove", onMove);
   head.addEventListener("pointerup", endDrag);
   head.addEventListener("pointercancel", endDrag);
-  head.addEventListener("dblclick", onDouble);
+  if (toggleMax) head.addEventListener("dblclick", onDouble);
   window.addEventListener("resize", onResize);
   return () => {
     head.removeEventListener("pointerdown", onDown);
@@ -340,7 +386,7 @@ export function makeModalMovable(modal: HTMLElement, head: HTMLElement, opts: Mo
     else fs.enter();
   };
 
-  const unwireDrag = wireDrag(modal, head, maxClass, toggleMax);
+  const unwireDrag = wireDrag(modal, head, maxClass, opts.dblclickMax === false ? null : toggleMax, resize?.reclamp);
   paintMaxButton(maxButton, modal.classList.contains(maxClass));
 
   return {
