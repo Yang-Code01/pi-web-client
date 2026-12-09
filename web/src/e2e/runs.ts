@@ -20,8 +20,6 @@ export function timeText(at: number): string {
 }
 
 export interface RunsOpts {
-  group: string;
-  name: string;
   runs: E2eRun[];
   /** 记一笔：面板把这一帧发给桥。 */
   record: (result: E2eRun["result"]) => void;

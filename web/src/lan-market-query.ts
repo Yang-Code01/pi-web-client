@@ -115,7 +115,8 @@ export function lanCategories(items: LanMarketItem[]): { name: string; n: number
 /** 命中判据：名称 + 描述 + 发布者 + 分类（D552 右侧搜索框的口径）。 */
 function matches(it: LanMarketItem, q: string): boolean {
   if (!q) return true;
-  const hay = [it.name, it.id, it.description, it.nickname, it.hostname, it.category]
+  // 行上显示的是 `publisher.slice(0, 8)`（节点 id），所以它也得能搜到。
+  const hay = [it.name, it.id, it.description, it.nickname, it.hostname, it.publisher, it.category]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();

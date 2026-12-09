@@ -563,8 +563,6 @@ export class E2eLibrary {
     wrap.append(
       md,
       viewerRuns({
-        group: one.group,
-        name: one.name,
         runs: one.runs,
         record: (result) => this.host.send({ type: "e2e.record", group: one.group, name: one.name, result }),
       }),
@@ -638,8 +636,6 @@ export class E2eLibrary {
     if (one.dir) meta.append(this.metaRow(tr("位置"), one.dir));
     return meta;
   }
-
-  /** 最近 5 次结果 + 三个「记一笔」按钮（D557：列表只显最近一次，右栏才列这 5 次）。 */
 
   /** 同名会话在跑（D557）：给「切过去 / 再开一个」，不默默开第二份。 */
   private blockedBox(one: E2eCaseData): HTMLElement {
@@ -750,6 +746,8 @@ export class E2eLibrary {
       cwd: d.cwd,
       expect: d.expect,
       jira: d.jira,
+      // 新建：让桥区分「新建」与「原地覆盖」，同名时报错而不是把手写那条的字段冲掉。
+      ...(d.isNew ? { create: true } : {}),
       // 已有用例的正文一律交回去（清空是有效操作）；新建时留空才让桥写骨架。
       ...(d.isNew && !d.body.trim() ? {} : { body: d.body }),
       ...(renamed && d.from ? { from: d.from } : {}),

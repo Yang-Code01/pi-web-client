@@ -168,6 +168,8 @@ export function readCase(group: string, name: string): E2eCase | null {
 export interface SaveCaseInput {
   group: string;
   name: string;
+  /** 新建（页面上的「新建用例」）：目标已存在就报错，不许当成原地覆盖。 */
+  create?: boolean;
   /** 不给就保留盘上的原正文；新建时给模板。 */
   body?: string;
   meta?: Partial<Pick<E2eCaseMeta, "command" | "cwd" | "expect" | "jira" | "tags">>;
@@ -189,6 +191,12 @@ function writeCase(abs: string, meta: E2eCaseMeta, body: string): void {
   ensureDir(abs);
   writeMeta(abs, meta);
   fs.writeFileSync(path.join(abs, "CASE.md"), body, "utf8");
+}
+
+/** 新建（页面上的「新建用例」）：目标已存在就报错，不许当成「原地覆盖」把已有那条的字段冲掉。 */
+function assertNew(input: SaveCaseInput, abs: string, group: string, name: string): void {
+  if (!input.create || !fs.existsSync(abs)) return;
+  throw new Error(`「${group}」里已经有叫「${name}」的用例了：换个名字，或打开那条改`);
 }
 
 /** 这次保存是不是改名（旧位置与新位置不同）。 */
@@ -233,11 +241,14 @@ export function saveCase(input: SaveCaseInput): E2eCase {
   const from = cleanFrom(input.from);
   const root = ensureDir(e2eRoot());
   const abs = inside(root, group, name);
+  assertNew(input, abs, group, name);
   // 覆盖写之前挡一道：读不动就别存（否则正文 / 元数据会被空值与模板静默覆盖）。
   assertReadable(fromDir(root, from, abs));
   const renaming = isRename(from, group, name);
+  // 只改大小写时 existsSync 会命中自己（Windows / macOS 不区分大小写），那不是撞名。
+  const samePath = from ? fromDir(root, from, abs).toLowerCase() === abs.toLowerCase() : false;
   // 改名的目标已经有东西就不能静默覆盖（renameGroup 撞名也是报「已经存在」）：面板弹错，盘上不动。
-  if (renaming && fs.existsSync(abs)) throw new Error(`「${group}」里已经有叫「${name}」的用例了`);
+  if (renaming && !samePath && fs.existsSync(abs)) throw new Error(`「${group}」里已经有叫「${name}」的用例了`);
   const base = baseOf(from, group, name);
   const meta = mergeMeta(input, base, group, name, Date.now());
   const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
@@ -292,7 +303,8 @@ export function renameGroup(from: string, to: string): number {
   const src = path.join(e2eRoot(), from);
   const dst = inside(e2eRoot(), to);
   if (!fs.existsSync(src)) throw new Error(`没有这个组：${from}`);
-  if (fs.existsSync(dst)) throw new Error(`组「${to}」已经存在`);
+  // 只改大小写时 dst 就是 src 自己（Windows / macOS 不区分大小写），别报「已经存在」。
+  if (dst.toLowerCase() !== src.toLowerCase() && fs.existsSync(dst)) throw new Error(`组「${to}」已经存在`);
   ensureDir(path.dirname(dst));
   fs.renameSync(src, dst);
   let n = 0;

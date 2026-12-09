@@ -37,6 +37,7 @@ interface E2eFrame {
   name?: unknown;
   /** `e2e.save` 是 `{group,name}`，`e2e.group.rename` 是字符串 —— 别按一种形状声明。 */
   from?: unknown;
+  create?: unknown;
   to?: unknown;
   body?: unknown;
   command?: unknown;
@@ -103,6 +104,7 @@ const HANDLERS: Record<string, Handler> = {
           tags: Array.isArray(msg.tags) ? msg.tags.map((t) => str(t)) : undefined,
         },
         from: fromOf(msg.from),
+        create: msg.create === true,
       });
       ctx.send({
         type: "e2e.saved",

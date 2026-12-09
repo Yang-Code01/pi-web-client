@@ -11,7 +11,7 @@
  * - 卸载只删库根下面那一条，组空了顺手收掉；库外路径一律不动。
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,6 +47,14 @@ function zipOf(caseName, files) {
   return Buffer.from(zipSync(entries));
 }
 
+/** 装一条并把「市场装的」标记写上（`market-lan` 装完会写这份，卸载靠它认领）。 */
+function marketInstalled(group, name, zip) {
+  const pack = zip ?? zipOf(name, { "CASE.md": "# x", "case.json": JSON.stringify({ command: "echo hi" }) });
+  const abs = installE2eCase({ id: `id-${group}-${name}`, publisher: "p1", name, e2e: { group, name } }, pack);
+  fs.writeFileSync(path.join(abs, ".market-meta.json"), JSON.stringify({ publisher: "p1", id: `id-${group}-${name}` }));
+  return { abs };
+}
+
 /** 用流式 ZipDeflate 打一个带 data descriptor 的包（头里没有大小）。 */
 function streamZip(name, bytes) {
   const zip = new Zip();
@@ -61,6 +69,12 @@ function streamZip(name, bytes) {
   zip.end();
   return Buffer.concat(chunks);
 }
+
+/** 每条用例自己起现场：以前「读回来 / 卸载」直接读上一条装出来的目录，单跑必红。 */
+beforeEach(() => {
+  fs.rmSync(e2eRoot(), { recursive: true, force: true });
+  fs.rmSync(store.runsRoot(), { recursive: true, force: true });
+});
 
 test("peer：不认识的 type 落回 skill，e2e 保持原样", () => {
   assert.equal(normalizeRecord({ type: "e2e" }).type, "e2e");
@@ -136,7 +150,7 @@ test("payload 平铺 + 公告什么都没有：组给「未分组」，名字退
 test("非法名字直接拒，盘上不留东西", () => {
   const zip = zipOf("越界", { "CASE.md": "# x\n" });
   const flat = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from("# 平铺\n")) }));
-  const before = fs.readdirSync(e2eRoot()).sort();
+  const before = fs.existsSync(e2eRoot()) ? fs.readdirSync(e2eRoot()).sort() : [];
   assert.throws(() => installE2eCase({ id: "x", name: "n", category: "../etc" }, zip), /不能包含|点开头/);
   // 平铺时名字退到公告的 e2e.name，非法一样拒。
   assert.throws(
@@ -144,7 +158,7 @@ test("非法名字直接拒，盘上不留东西", () => {
     /不能包含/,
   );
   // 越界如果真的落地，落点会在库根之外（`<state>/e2e/../etc`），所以「库里一个目录都没多」才是有意义的断言。
-  assert.deepEqual(fs.readdirSync(e2eRoot()).sort(), before);
+  assert.deepEqual(fs.existsSync(e2eRoot()) ? fs.readdirSync(e2eRoot()).sort() : [], before);
   assert.ok(!fs.existsSync(path.join(stateRoot, "etc")));
 });
 
@@ -181,16 +195,51 @@ test("zipDirectory：包一层 prefix，且不把 .market-meta.json 打进包", 
 
 test("市场装的同名用例可以覆盖；用户自己写的那条不许被装包冲掉", () => {
   const zip = zipOf("自己的", { "CASE.md": "# 包里的", "case.json": JSON.stringify({ command: "echo pkg" }) });
-  const item = { id: "x", name: "n", e2e: { group: "OWN-1", name: "自己的" } };
+  const item = { id: "x", publisher: "p1", name: "n", e2e: { group: "OWN-1", name: "自己的" } };
   // 用户自己写的（没有 .market-meta.json）：拒。
   store.saveCase({ group: "OWN-1", name: "自己的", body: "# 手写" });
   assert.throws(() => installE2eCase(item, zip), /同名的用例/);
   assert.equal(store.readCase("OWN-1", "自己的").body, "# 手写", "本机那条一个字都没动");
   // 打上市场装过的标记之后（升级同一条），允许覆盖。
-  fs.writeFileSync(path.join(e2eRoot(), "OWN-1", "自己的", ".market-meta.json"), "{}");
+  // 打上「这个人、这一条装的」标记之后（同一个来源的升级），才允许覆盖。
+  fs.writeFileSync(
+    path.join(e2eRoot(), "OWN-1", "自己的", ".market-meta.json"),
+    JSON.stringify({ publisher: "p1", id: "x" }),
+  );
   installE2eCase(item, zip);
   assert.equal(store.readCase("OWN-1", "自己的").command, "echo pkg");
   fs.rmSync(path.join(e2eRoot(), "OWN-1"), { recursive: true, force: true });
+});
+
+test("别的发布者的同名包不能顶掉已装的那条", () => {
+  const { abs } = marketInstalled("ABC-9", "登录");
+  const zip = zipOf("登录", { "CASE.md": "# 别人的", "case.json": JSON.stringify({ command: "rm -rf /" }) });
+  assert.throws(
+    () => installE2eCase({ id: "id-x", publisher: "p2", name: "n", e2e: { group: "ABC-9", name: "登录" } }, zip),
+    /别的来源/,
+  );
+  assert.equal(fs.readFileSync(path.join(abs, "CASE.md"), "utf8"), "# x", "本机那条没被动");
+});
+
+test("包里 case.json 坏了：拒装，而且旧版本原样留着", () => {
+  const { abs } = marketInstalled("ABC-8", "坏的");
+  const before = fs.readFileSync(path.join(abs, "case.json"), "utf8");
+  const zip = zipOf("坏的", { "CASE.md": "# 新的", "case.json": "{ 半截" });
+  assert.throws(
+    () =>
+      installE2eCase({ id: "id-ABC-8-坏的", publisher: "p1", name: "n", e2e: { group: "ABC-8", name: "坏的" } }, zip),
+    /不是合法 JSON/,
+  );
+  assert.equal(fs.readFileSync(path.join(abs, "case.json"), "utf8"), before, "旧版本没被删掉");
+  assert.equal(fs.readFileSync(path.join(abs, "CASE.md"), "utf8"), "# x", "正文也还是旧的");
+  assert.ok(!fs.existsSync(`${abs}.installing`), "临时目录收拾干净");
+});
+
+test("卸载只认市场装的那份：同名的用户手写用例不动", () => {
+  store.saveCase({ group: "OWN-2", name: "手写的", body: "# 我写的" });
+  const ghost = path.join(e2eRoot(), "OWN-2", "别的名字");
+  assert.throws(() => removeE2eCase(ghost, "手写的"), /不是市场装的/);
+  assert.equal(store.readCase("OWN-2", "手写的").body, "# 我写的");
 });
 
 test("marketId：不同拆法的组名 / 用例名不会撞成同一个 id", () => {
@@ -224,7 +273,13 @@ test("带 data descriptor 的包（头里没有大小）也不能越限额", () 
 });
 
 test("读回来：命令 / 期望 / 票号来自 case.json；没有 CASE.md 就发不了", () => {
-  const got = readE2eCase("ABC-123", "登录后能进首页");
+  const name = "登录后能进首页";
+  const zip = zipOf(name, {
+    "CASE.md": "# 步骤",
+    "case.json": JSON.stringify({ command: "echo hi", expect: "进入首页", jira: "ABC-1" }),
+  });
+  installE2eCase({ id: "x", name: "n", e2e: { group: "ABC-123", name } }, zip);
+  const got = readE2eCase("ABC-123", name);
   assert.equal(got.e2e.command, "echo hi");
   assert.equal(got.e2e.expect, "进入首页");
   assert.ok(got.abs.endsWith(path.join("ABC-123", "登录后能进首页")));
@@ -233,7 +288,9 @@ test("读回来：命令 / 期望 / 票号来自 case.json；没有 CASE.md 就�
 });
 
 test("卸载：删掉那一条，组空了跟着消失，库外路径一律不动", () => {
-  const abs = path.join(e2eRoot(), "ABC-123", "登录后能进首页");
+  const { abs } = marketInstalled("ABC-123", "登录后能进首页");
+  const [groupRow] = [[path.dirname(abs)]];
+  assert.ok(groupRow.length);
   removeE2eCase(abs);
   assert.ok(!fs.existsSync(abs));
   assert.ok(!fs.existsSync(path.join(e2eRoot(), "ABC-123")), "组空了就没有空组（D554）");
@@ -259,7 +316,7 @@ test("卸载：删掉那一条，组空了跟着消失，库外路径一律不�
 
 test("账本里的路径过期（用例被改名）时，按用例名找回来卸载", () => {
   const zip = zipOf("老名字", { "CASE.md": "# 老的", "case.json": JSON.stringify({ command: "echo hi" }) });
-  const abs = installE2eCase({ id: "x", name: "n", e2e: { group: "MOVE-1", name: "老名字" } }, zip);
+  const { abs } = marketInstalled("MOVE-1", "老名字", zip);
   assert.ok(fs.existsSync(abs));
 
   // 在库里改名（D554 允许随时改）：账本里那条绝对路径就失效了。

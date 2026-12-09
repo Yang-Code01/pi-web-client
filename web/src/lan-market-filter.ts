@@ -144,8 +144,9 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   input.oninput = (ev: Event) => {
     window.clearTimeout(searchTimer);
     searchTimer = 0;
-    if ((ev as InputEvent).isComposing) return; // 合成中不提交、也不排期
+    // 合成中也要记着当前的字：外部重画（market.list / 进度帧）会换掉这个输入框，靠它带过去。
     pendingQuery = input.value;
+    if ((ev as InputEvent).isComposing) return; // 但不提交、也不排期
     searchTimer = window.setTimeout(apply, 250);
   };
   input.addEventListener("compositionend", () => {
@@ -159,6 +160,9 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
     clear.title = tr("清除搜索");
     clear.onclick = () => {
       f.q = "";
+      pendingQuery = null;
+      window.clearTimeout(searchTimer);
+      searchTimer = 0;
       input.value = "";
       o.onChange();
     };
@@ -224,6 +228,8 @@ export interface LanRowActions {
   ro: boolean;
   /** 有写操作在飞：按钮一律禁用。 */
   busy: boolean;
+  /** 两步确认的告警态变了：让面板重画这一栏。 */
+  repaint: () => void;
   /** 自己的节点 id（等于发布者的条目多一颗「删除」）。 */
   selfNodeId: string | null;
   install: (it: LanMarketItem) => void;
@@ -284,34 +290,39 @@ function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
   install.onclick = () => a.install(it);
   acts.append(install);
-  if (it.installed) acts.append(actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it)));
+  if (it.installed)
+    acts.append(actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it), `uninstall:${it.key}`));
   // 自己发布的条目才能删（别人发布的删不掉，桥那边也会拒）。
-  if (a.selfNodeId === it.publisher) acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it)));
+  if (a.selfNodeId === it.publisher)
+    acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it), `remove:${it.key}`));
   return acts;
 }
 
 /**
- * 需要两步确认的动作：第一次点只把**这颗按钮**变成「确认…？」的告警态，3 秒内再点才真跑。
- * 状态放在按钮上：以前只给面板记了个时间，界面看不出变化，用户以为没点上（还以为按钮失灵）。
+ * 两步确认的告警态：记在模块上（`键 → 过期时间`）。不能只放在按钮闭包里 —— 面板整栏重画
+ * （市场回包 / 进度帧）会换掉按钮，闭包里的状态跟着没，用户第二次点只是重新告警、永远点不成。
  */
-function actButton(label: string, confirm: string, a: LanRowActions, run: () => void): HTMLButtonElement {
-  const b = el("button", "btn ghost", label);
-  b.disabled = a.ro || a.busy;
-  let timer = 0;
-  const disarm = (): void => {
-    timer = 0;
-    b.textContent = label;
-    b.classList.remove("danger");
+const armedAt = new Map<string, number>();
+
+/** 第一次点把按钮变成「确认…？」，3 秒内再点才真跑；状态在 `armedAt` 里，重画之后照样在。 */
+function actButton(label: string, confirm: string, a: LanRowActions, run: () => void, key: string): HTMLButtonElement {
+  const armed = (): boolean => {
+    const until = armedAt.get(key) ?? 0;
+    if (Date.now() < until) return true;
+    armedAt.delete(key);
+    return false;
   };
+  const hot = armed();
+  const b = el("button", "btn ghost", hot ? confirm : label);
+  if (hot) b.classList.add("danger");
+  b.disabled = a.ro || a.busy;
   b.onclick = () => {
-    if (!timer) {
-      timer = window.setTimeout(disarm, 3000);
-      b.textContent = confirm;
-      b.classList.add("danger");
+    if (!armed()) {
+      armedAt.set(key, Date.now() + 3000);
+      a.repaint();
       return;
     }
-    window.clearTimeout(timer);
-    disarm();
+    armedAt.delete(key);
     run();
   };
   return b;

@@ -9,7 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { readJsonChecked } from "./paths.ts";
+import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
 import { extractPayload, writePayload, zipDirectory } from "./market-zip.ts";
@@ -45,6 +45,8 @@ export interface E2eAnnouncedItem {
   id: string;
   name: string;
   category: string;
+  /** 发布者节点 id：覆盖同名用例前要核对「这份是不是同一个来源装的」。 */
+  publisher?: string;
   e2e?: MarketE2e;
 }
 
@@ -162,16 +164,61 @@ export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
   const err = checkName("组", group) ?? checkName("用例", name);
   if (err) throw new Error(err);
   const abs = path.join(e2eRoot(), group, name);
-  // 同名目录可能是用户自己写的那条（同组同名，或另一个发布者发的同名包）：不许静默覆盖 ——
-  // 只有「市场自己装过的那份」（带 .market-meta.json）才允许整块换成本次包的版本。
-  if (fs.existsSync(abs) && !fs.existsSync(path.join(abs, ".market-meta.json"))) {
-    throw new Error(`库里已经有一条同名的用例「${name}」（不是市场装的），先改名或删掉再装`);
+  assertCanReplace(abs, item);
+  const plain = stripTop(files, top ? `${top}/` : "");
+  assertPayloadOk(plain);
+  // 先写临时目录再整块换过去：中途失败（磁盘满 / 权限 / 包里 case.json 是坏的）不能把原来那份删掉。
+  const tmp = `${abs}.installing`;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  try {
+    writePayload(plain, tmp);
+    swapInto(tmp, abs);
+  } catch (err2) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    throw err2;
   }
-  fs.rmSync(abs, { recursive: true, force: true });
-  writePayload(stripTop(files, top ? `${top}/` : ""), abs);
   // 目录名就是身份：把 case.json 里的组名 / 用例名改齐（缺正文时 store 会补骨架）。
   saveCase({ group, name });
   return abs;
+}
+
+/** 同名目录的归属：本机手写的（没有 .market-meta.json）不许覆盖，别的来源装的也不许顶掉。 */
+function assertCanReplace(abs: string, item: E2eAnnouncedItem): void {
+  if (!fs.existsSync(abs)) return;
+  const meta = readJson<{ publisher?: string; id?: string }>(path.join(abs, ".market-meta.json"), {});
+  if (!meta.publisher) throw new Error("库里已经有一条同名的用例（不是市场装的），先改名或删掉再装");
+  if (meta.publisher !== item.publisher || meta.id !== item.id) {
+    throw new Error("这条用例是从别的来源装的（或本机自己写的），不能拿这个包覆盖它");
+  }
+}
+
+/** 包里的 case.json 必须先能解析：否则换上去的是一条读不出来的用例，`saveCase` 也会抛。 */
+function assertPayloadOk(files: Map<string, Uint8Array>): void {
+  const meta = files.get("case.json");
+  if (!meta) return;
+  try {
+    JSON.parse(Buffer.from(meta).toString("utf8"));
+  } catch {
+    throw new Error("包里的 case.json 不是合法 JSON，发之前先修好");
+  }
+}
+
+/** 原子换目录：旧的先挪开、新的就位、再删旧的；新的就位失败就把旧的放回去。 */
+function swapInto(tmp: string, abs: string): void {
+  if (!fs.existsSync(abs)) {
+    fs.renameSync(tmp, abs);
+    return;
+  }
+  const bak = `${abs}.old`;
+  fs.rmSync(bak, { recursive: true, force: true });
+  fs.renameSync(abs, bak);
+  try {
+    fs.renameSync(tmp, abs);
+  } catch (err) {
+    fs.renameSync(bak, abs);
+    throw err;
+  }
+  fs.rmSync(bak, { recursive: true, force: true });
 }
 
 /**
@@ -183,17 +230,19 @@ export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
 export function removeE2eCase(dir: string | null | undefined, name?: string): void {
   const root = path.resolve(e2eRoot());
   const abs = path.resolve(String(dir ?? ""));
-  if (abs.startsWith(root + path.sep) && fs.existsSync(abs)) {
-    fs.rmSync(abs, { recursive: true, force: true });
-    const groupDir = path.dirname(abs);
-    if (groupDir !== root && fs.existsSync(groupDir) && !fs.readdirSync(groupDir).length)
-      fs.rmSync(groupDir, { recursive: true, force: true });
-    return;
-  }
+  if (abs.startsWith(root + path.sep) && fs.existsSync(abs)) return dropOne(abs);
+  // 账本记的绝对路径过期了（用例被改名 / 搬组）：按用例名在库里找唯一一条 —— 但同样只认市场装的那份。
   const hit = name ? listCases().filter((c) => c.name === name) : [];
-  if (hit.length === 1) {
-    removeCase(hit[0].group, hit[0].name);
-    return;
-  }
+  if (hit.length === 1) return dropOne(path.join(root, hit[0].group, hit[0].name));
   throw new Error(`库里找不到「${name ?? "这条用例"}」了（可能被改名或搬组）：先在用例库里手动处理`);
+}
+
+/** 只删市场装的那一份；走 store 的 `removeCase`，账本（e2e-runs）与空组才会一起收掉。 */
+function dropOne(abs: string): void {
+  if (!fs.existsSync(path.join(abs, ".market-meta.json"))) {
+    throw new Error("这条用例不是市场装的（可能是你自己写的），卸载不会动它");
+  }
+  const parts = path.relative(path.resolve(e2eRoot()), abs).split(path.sep);
+  if (parts.length !== 2) throw new Error("这条用例的位置不对劲，先在用例库里手动处理");
+  removeCase(parts[0], parts[1]);
 }

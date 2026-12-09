@@ -119,6 +119,16 @@ test("类型 / 只看已安装 / 一级分类 / 关键字（名称+描述+发布
     q.applyLanFilter(items, { ...base, q: "公司/登录" }).map((i) => i.key),
     ["a"],
   );
+  // 大小写不敏感（hay 整体小写、查询也小写）：把 `.toLowerCase()` 摘掉这条就红。
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, q: "JIRA" }).map((i) => i.key),
+    ["c"],
+  );
+  // 行上显示的是节点 id（`publisher.slice(0, 8)`），搜它也得中。
+  assert.deepEqual(
+    q.applyLanFilter([item({ key: "p", publisher: "3f2b9c11" })], { ...base, q: "3f2b" }).map((i) => i.key),
+    ["p"],
+  );
 });
 
 test("排序：时间倒序 / 名称 / 大小 / 发布者", () => {

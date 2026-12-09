@@ -186,6 +186,21 @@ test("改组名跳过读不动的元数据，不把它擦成空字段", () => {
   assert.equal(readCase("BAD-4", "b").command, "echo b", "好的那条字段没被清空");
 });
 
+test("只改大小写不算撞名（Windows / macOS 上 existsSync 不区分大小写）", () => {
+  saveCase({ group: "Case", name: "Login", from: { group: FIX.group, name: FIX.name } });
+  // 组与用例都只改大小写：不该报「已经存在」。
+  saveCase({ group: "Case", name: "login", from: { group: "Case", name: "Login" } });
+  assert.equal(readCase("Case", "login").name, "login");
+  const n = renameGroup("Case", "case");
+  assert.equal(n, 1);
+  assert.equal(readCase("case", "login").group, "case");
+});
+
+test("新建（create）撞上已有用例：报错，不覆盖", () => {
+  assert.throws(() => saveCase({ ...FIX, create: true, body: "# 新的" }), /已经有叫/);
+  assert.equal(readCase(FIX.group, FIX.name).command, "npm run e2e:login", "原来那条的字段没被冲掉");
+});
+
 test("非法名字不进盘", () => {
   assert.throws(() => saveCase({ group: "a/b", name: "x" }), /不能包含/);
 });
