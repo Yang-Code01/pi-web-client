@@ -21,6 +21,17 @@ const { checkName, looksLikeTicket, RUN_KEEP } = await import("../src/e2e/model.
 const { e2eRoot, listCases, readCase, recordRun, removeCase, renameGroup, runsRoot, saveCase } =
   await import("../src/e2e/store.ts");
 
+// 收尾删掉临时状态目录（失败分支的 process.exit(1) 也要走到这里）。
+process.on("exit", () => {
+  for (const dir of [stateRoot]) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* 删不掉就留着，别在退出时抛 */
+    }
+  }
+});
+
 let failed = 0;
 function test(name, fn) {
   try {
@@ -140,6 +151,41 @@ test("删除：组空了就一起消失（没有空组）", () => {
   assert.equal(removeCase("ABC-456", "登录-改名后"), true);
   assert.equal(fs.existsSync(path.join(e2eRoot(), "ABC-456")), false);
   assert.equal(listCases().length, 1);
+});
+
+test("覆盖写前的闸：case.json 读不出来就拒绝保存，命令 / 期望原样留着", () => {
+  saveCase({ group: "BAD-1", name: "坏元数据", meta: { command: "echo hi", expect: "进首页" } });
+  const dir = path.join(e2eRoot(), "BAD-1", "坏元数据");
+  const file = path.join(dir, "case.json");
+  fs.writeFileSync(file, "{ 半截");
+  assert.throws(() => saveCase({ group: "BAD-1", name: "坏元数据", body: "# 新正文" }), /读不出来/);
+  assert.equal(fs.readFileSync(file, "utf8"), "{ 半截", "盘上那份一个字都不该动");
+  fs.rmSync(path.join(e2eRoot(), "BAD-1"), { recursive: true, force: true });
+});
+
+test("正文读不动时 readCase 抛错，而不是回退成骨架", () => {
+  saveCase({ group: "BAD-2", name: "正文读不动", body: "# 原文" });
+  const dir = path.join(e2eRoot(), "BAD-2", "正文读不动");
+  fs.rmSync(path.join(dir, "CASE.md"));
+  fs.mkdirSync(path.join(dir, "CASE.md")); // 目录：readFileSync 会抛 EISDIR，不是「文件不在」
+  assert.throws(() => readCase("BAD-2", "正文读不动"), /EISDIR|EACCES|EPERM|illegal operation/i);
+  fs.rmSync(path.join(e2eRoot(), "BAD-2"), { recursive: true, force: true });
+});
+
+test("改组名跳过读不动的元数据，不把它擦成空字段", () => {
+  saveCase({ group: "BAD-3", name: "a", meta: { command: "echo a", expect: "A" } });
+  saveCase({ group: "BAD-3", name: "b", meta: { command: "echo b" } });
+  const badFile = path.join(e2eRoot(), "BAD-3", "a", "case.json");
+  fs.writeFileSync(badFile, "{ 半截");
+  const n = renameGroup("BAD-3", "BAD-4");
+  assert.equal(n, 1, "读得动的那条才算搬成功");
+  assert.equal(
+    fs.readFileSync(path.join(e2eRoot(), "BAD-4", "a", "case.json"), "utf8"),
+    "{ 半截",
+    "坏的那份原样跟过去",
+  );
+  assert.equal(readCase("BAD-4", "b").command, "echo b", "好的那条字段没被清空");
+  fs.rmSync(path.join(e2eRoot(), "BAD-4"), { recursive: true, force: true });
 });
 
 test("非法名字不进盘", () => {

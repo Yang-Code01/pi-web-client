@@ -230,7 +230,8 @@ function saveCaseTool(args: Record<string, unknown>): ToolResult {
       cwd: typeof args.cwd === "string" ? args.cwd : undefined,
       expect: typeof args.expect === "string" ? args.expect : undefined,
       jira: typeof args.jira === "string" ? args.jira : undefined,
-      tags: Array.isArray(args.tags) ? args.tags.map(str) : undefined,
+      // `map(str)` 会把下标当 `max`：第 1 个标签被截成空串、第 2 个只剩 1 个字符。
+      tags: Array.isArray(args.tags) ? args.tags.map((t) => str(t)) : undefined,
     },
   });
   const { body, ...meta } = one;
@@ -368,6 +369,12 @@ export async function serveE2eMcp(
     msg = JSON.parse(body.toString("utf8")) as Rpc;
   } catch {
     json(res, 400, rpcError(null, -32700, "Parse error"));
+    return true;
+  }
+  // 合法 JSON 但不是对象（`null` / 数组 / 数字）：`msg.method` 会抛 TypeError，而这个异常会从
+  // createServer 的 async 回调里冒出去，请求一个字节都不回。先自己挡一道。
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+    json(res, 400, rpcError(null, -32600, "Invalid Request"));
     return true;
   }
   const { reply, notify } = handleMessage(msg);

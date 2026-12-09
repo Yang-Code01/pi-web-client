@@ -6113,7 +6113,7 @@ export const en: Dict = {
     "Text and files you send here stay on this machine; files get copied into the inbox folder.",
   "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
 
-  // D549 局域网市场的筛选栏。
+  // D552 局域网市场的筛选栏。
   分类: "Category",
   发布时间: "Published",
   未分类: "Uncategorized",
@@ -6125,7 +6125,7 @@ export const en: Dict = {
   "按一级分类筛选：{p1}": "Filter by top-level category: {p1}",
   没有填分类的条目: "Items with no category",
 
-  // D550 回归用例库。
+  // D553 回归用例库。
   "MCP：已接入": "MCP: connected",
   "MCP：未接入": "MCP: not connected",
   "pi 的 mcp.json 里已经有另一个叫 e2e 的服务，桥不改它":
@@ -6185,7 +6185,7 @@ export const en: Dict = {
   "（不填 = 当前会话的 cwd）": "(empty = the current session's cwd)",
   "（无：手工用例）": "(none: manual case)",
 
-  // D550 手动用例的「交给 agent 做」文案。
+  // D553 手动用例的「交给 agent 做」文案。
   "这是一条回归用例「{p1}」（组 {p2}）。": 'This is the regression case "{p1}" (group {p2}).',
   "先读 {p1}，按里面的步骤人工跑一遍。": "Read {p1} first, then work through its steps by hand.",
   "工作目录：{p1}": "Working directory: {p1}",

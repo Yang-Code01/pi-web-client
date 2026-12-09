@@ -120,14 +120,22 @@ function matches(it: LanMarketItem, q: string): boolean {
 }
 
 /** 筛选 + 排序；返回新数组，调用方拿它做分批。 */
-export function applyLanFilter(items: LanMarketItem[], f: LanFilter): LanMarketItem[] {
+/**
+ * 只按「分类以外」的维度过滤（类型 / 只看已安装 / 关键字）。
+ * 分类胶囊的条数要用它：把类型切到「回归用例」后，「公司 (12)」得变成「公司 (0)」，
+ * 否则点下去列表直接空，用户以为数据丢了。
+ */
+export function filterExceptCats(items: LanMarketItem[], f: LanFilter): LanMarketItem[] {
   const q = f.q.trim().toLowerCase();
-  const out = items.filter((it) => {
+  return items.filter((it) => {
     if (f.installed && !it.installed) return false;
     if (f.type && it.type !== f.type) return false;
-    if (f.cats.length && !f.cats.includes(topCat(it.category))) return false;
     return matches(it, q);
   });
+}
+
+export function applyLanFilter(items: LanMarketItem[], f: LanFilter): LanMarketItem[] {
+  const out = filterExceptCats(items, f).filter((it) => !f.cats.length || f.cats.includes(topCat(it.category)));
   const byName = (a: LanMarketItem, b: LanMarketItem) => (a.name || a.id).localeCompare(b.name || b.id, "zh-Hans-CN");
   out.sort((a, b) => {
     if (f.sort === "name") return byName(a, b);

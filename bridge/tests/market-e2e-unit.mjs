@@ -24,6 +24,18 @@ const { installE2eCase, normalizeE2e, readE2eCase, removeE2eCase } = await impor
 const { extractPayload, MAX_FILE } = await import("../src/market-zip.ts");
 const { e2eRoot } = await import("../src/e2e/store.ts");
 
+// 收尾删掉临时目录（失败分支的 process.exit(1) 也要走到这里）；用到的目录在测试里 push 进来。
+const tmpDirs = [stateRoot];
+process.on("exit", () => {
+  for (const dir of tmpDirs) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* 删不掉就留着，别在退出时抛 */
+    }
+  }
+});
+
 let failed = 0;
 function test(name, fn) {
   try {
@@ -182,10 +194,23 @@ test("卸载：删掉那一条，组空了跟着消失，库外路径一律不�
   assert.ok(!fs.existsSync(abs));
   assert.ok(!fs.existsSync(path.join(e2eRoot(), "ABC-123")), "组空了就没有空组（D554）");
 
+  // 三条边界：完全无关的目录、库根的**兄弟**目录（前缀相同）、以及库根本身。
+  // 兄弟目录是这条校验唯一的真考验：`startsWith(root)` 少写一个分隔符它就会被连锅删掉。
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-not-a-library-"));
+  tmpDirs.push(outside);
   fs.writeFileSync(path.join(outside, "keep.txt"), "别删我");
   removeE2eCase(outside);
   assert.ok(fs.existsSync(path.join(outside, "keep.txt")), "库外的目录不归市场管");
+
+  const sibling = `${e2eRoot()}-evil`;
+  fs.mkdirSync(sibling, { recursive: true });
+  fs.writeFileSync(path.join(sibling, "keep.txt"), "别删我");
+  removeE2eCase(sibling);
+  assert.ok(fs.existsSync(path.join(sibling, "keep.txt")), "前缀相同的兄弟目录不算库里");
+  fs.rmSync(sibling, { recursive: true, force: true });
+
+  removeE2eCase(e2eRoot());
+  assert.ok(fs.existsSync(e2eRoot()), "库根本身不给删");
 });
 
 if (failed) {

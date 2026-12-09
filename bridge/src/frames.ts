@@ -17,11 +17,11 @@ type E2eName<S extends string> = `e2e.${S}`;
 
 /** 桥 → 页面：列表 / 一条用例 / 存完 / 删完 / 改名完 / 跑起来了 / 被拦 / 记完 / 出错。 */
 type E2eServerFrame = E2eName<
-  "case" | "deleted" | "error" | "library" | "ran" | "recorded" | "renamed" | "run.blocked" | "saved"
+  "case" | "deleted" | "error" | "library" | "published" | "ran" | "recorded" | "renamed" | "run.blocked" | "saved"
 >;
 
 /** 页面 → 桥：列表 / 读一条 / 存 / 删 / 改组名 / 跑 / 记结果。 */
-type E2eClientFrame = E2eName<"delete" | "group.rename" | "list" | "read" | "record" | "run" | "save">;
+type E2eClientFrame = E2eName<"delete" | "group.rename" | "list" | "publish" | "read" | "record" | "run" | "save">;
 
 // ── 下行：桥 → 页面 ─────────────────────────────────────────────────────────────
 

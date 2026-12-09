@@ -7,6 +7,7 @@
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import {
+  filterExceptCats,
   lanCategories,
   LAN_PAGE,
   LAN_TYPES,
@@ -51,8 +52,10 @@ export function lanMarketBody(o: LanMarketBodyOpts): HTMLElement {
 function lanRail(o: LanMarketBodyOpts): HTMLElement {
   const { filter: f } = o;
   const rail = el("aside", "lan-rail");
-  const cats = lanCategories(o.items);
-  const all = el("button", `lan-pill${f.cats.length ? "" : " on"}`, tr("全部 ({p1})", { p1: o.items.length }));
+  // 分类与「全部」的条数都只数「分类以外」的筛选已经命中的那些，不然切了类型后胶囊条数对不上。
+  const scope = filterExceptCats(o.items, f);
+  const cats = lanCategories(scope);
+  const all = el("button", `lan-pill${f.cats.length ? "" : " on"}`, tr("全部 ({p1})", { p1: scope.length }));
   all.type = "button";
   all.onclick = () => {
     f.cats = [];
@@ -116,17 +119,21 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   input.placeholder = tr("搜索名称、描述、发布者、分类…");
   input.value = f.q;
   input.spellcheck = false;
-  // 只加输入法保护（中文 / 日文选词时不能重画：元素被摘掉=选词面板一起消失，假名 / 拼音直接丢）。
-  // 焦点与光标的接回由调用方 `paintExtIfOpen()` 统一做（它按 placeholder 找回输入框），这里不再重复一套。
-  input.oninput = (ev: Event) => {
-    if ((ev as InputEvent).isComposing) return;
+  // 输入法合成中（中文 / 日文选词）不重画：元素被摘掉=选词面板一起消失；
+  // 普通打字防抖 250ms：onChange 会把整栏重画（设置控制台里是整块 paintSettings）并同步写一次
+  // localStorage，逐字触发太费。焦点接回由调用方 `paintExtIfOpen()` 按 placeholder 做。
+  let timer = 0;
+  const apply = (): void => {
+    window.clearTimeout(timer);
     f.q = input.value;
     o.onChange();
   };
-  input.addEventListener("compositionend", () => {
-    f.q = input.value;
-    o.onChange();
-  });
+  input.oninput = (ev: Event) => {
+    if ((ev as InputEvent).isComposing) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(apply, 250);
+  };
+  input.addEventListener("compositionend", apply);
   search.append(input);
   if (f.q) {
     const clear = el("button", "lan-clear", "×");

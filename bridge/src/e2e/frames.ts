@@ -35,7 +35,8 @@ interface E2eFrame {
   type?: string;
   group?: unknown;
   name?: unknown;
-  from?: { group?: unknown; name?: unknown };
+  /** `e2e.save` 是 `{group,name}`，`e2e.group.rename` 是字符串 —— 别按一种形状声明。 */
+  from?: unknown;
   to?: unknown;
   body?: unknown;
   command?: unknown;
@@ -53,6 +54,13 @@ interface E2eFrame {
 /** 这个帧归不归我们用（`index.ts` 里那一行判据）。 */
 export function isE2eFrame(type: unknown): boolean {
   return typeof type === "string" && type.startsWith("e2e.");
+}
+
+/** `e2e.save` 的 `from`：帧里是 `{group,name}`；别的形状一律当没给（改名就被忽略，不会瞎搬）。 */
+function fromOf(raw: unknown): { group: string; name: string } | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const one = raw as Record<string, unknown>;
+  return { group: str(one.group), name: str(one.name) };
 }
 
 type Handler = (msg: E2eFrame, ctx: E2eFrameCtx) => Promise<void> | void;
@@ -91,9 +99,10 @@ const HANDLERS: Record<string, Handler> = {
           cwd: typeof msg.cwd === "string" ? msg.cwd : undefined,
           expect: typeof msg.expect === "string" ? msg.expect : undefined,
           jira: typeof msg.jira === "string" ? msg.jira : undefined,
-          tags: Array.isArray(msg.tags) ? msg.tags.map(str) : undefined,
+          // `map(str)` 会把下标当 `max` 传进来（第 1 个标签被截成空串），必须显式包一层。
+          tags: Array.isArray(msg.tags) ? msg.tags.map((t) => str(t)) : undefined,
         },
-        from: msg.from ? { group: str(msg.from.group), name: str(msg.from.name) } : undefined,
+        from: fromOf(msg.from),
       });
       ctx.send({
         type: "e2e.saved",

@@ -315,12 +315,14 @@ export function renameGroup(from: string, to: string): number {
   for (const name of dirs(dst)) {
     try {
       const abs = path.join(dst, name);
+      // 与 saveCase 同一道闸：读不动的 case.json 就别回写（否则命令 / 期望被空值覆盖）。
+      assertReadable(abs);
       const meta = readMeta(abs, to, name);
       writeMeta(abs, { ...meta, group: to, updatedAt: Date.now() });
       moveRuns(from, name, to, name);
       n++;
     } catch {
-      /* 单条搬不动不影响其它 */
+      /* 单条读不动就跳过，盘上那份原样留着 */
     }
   }
   return n;

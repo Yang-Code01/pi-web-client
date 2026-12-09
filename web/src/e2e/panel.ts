@@ -17,6 +17,7 @@ import { renderMarkdown } from "../md.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
+import { paintEditor, type Draft } from "./editor.ts";
 import { onPublished, publishGroupButton, publishOneButton } from "./publish.ts";
 import "./e2e.css";
 
@@ -62,19 +63,6 @@ export interface E2eHost {
   /** 「交给 agent 做」：只填输入框，不按发送键（跟记录 / Jira 面板同一个出口）。 */
   prefill: (text: string, name?: string) => void;
   flash: (text: string, bad?: boolean) => void;
-}
-
-interface Draft {
-  isNew: boolean;
-  /** 改名前的位置（重命名 / 改组后保存时告诉桥旧目录在哪）。 */
-  from?: { group: string; name: string };
-  group: string;
-  name: string;
-  command: string;
-  cwd: string;
-  expect: string;
-  jira: string;
-  body: string;
 }
 
 /** 桥发来的 `e2e.*` 帧（字段都是 JSON，缺的按默认处理）。 */
@@ -123,6 +111,9 @@ export class E2eLibrary {
   private filter = "";
   private current: E2eCaseData | null = null;
   private draft: Draft | null = null;
+  /** 编辑态那棵树与它对应的草稿：同一份草稿重复 paint 时不再重建（保住焦点）。 */
+  private draftEl: HTMLElement | null = null;
+  private draftRef: Draft | null = null;
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
@@ -206,7 +197,9 @@ export class E2eLibrary {
   private repick(): void {
     const group = this.group && this.groups.some((g) => g.name === this.group) ? this.group : this.groups[0]?.name;
     this.group = group ?? null;
-    const keep = this.name && this.cases.some((c) => c.group === this.group && c.name === this.name);
+    const keep = Boolean(this.name && this.cases.some((c) => c.group === this.group && c.name === this.name));
+    // 选中那条被删 / 被改名 / 被别的标签页搬走后，右栏不能继续画它：先清空，让下面重新读。
+    if (!keep) this.current = null;
     this.name = keep ? this.name : (this.groupCases()[0]?.name ?? null);
   }
 
@@ -271,7 +264,9 @@ export class E2eLibrary {
   }
 
   private onRecorded(msg: E2eFrame): void {
-    if (this.current && msg.runs) {
+    // 回包带 group / name：点完马上切到另一条时，晚到的账本不能塞给现在这条。
+    const mine = msg.group === this.current?.group && msg.name === this.current?.name;
+    if (mine && this.current && msg.runs) {
       this.current = { ...this.current, runs: msg.runs };
       this.error = null;
       this.paint();
@@ -498,9 +493,23 @@ export class E2eLibrary {
     if (!host) return;
     host.replaceChildren();
     if (this.draft) {
-      host.append(this.paintEditor(this.draft));
+      // 同一份草稿不重建编辑器：`paint()` 会被 3 秒删除确认定时器、迟到的 `e2e.recorded` 之类
+      // 触发，重建会把正在输入的 input / textarea 换成新元素 —— 焦点、光标、输入法合成全丢。
+      if (this.draftEl && this.draftRef === this.draft && this.draftEl.isConnected) return;
+      this.draftRef = this.draft;
+      this.draftEl = paintEditor(this.draft, {
+        error: this.error,
+        onSave: () => this.save(this.draft!),
+        onCancel: () => {
+          this.draft = null;
+          this.paint();
+        },
+      });
+      host.append(this.draftEl);
       return;
     }
+    this.draftEl = null;
+    this.draftRef = null;
     const one = this.current;
     if (!one) {
       const why = this.error ?? (this.name ? tr("读取中…") : tr("选一条用例，或点「新建用例」"));
@@ -654,61 +663,6 @@ export class E2eLibrary {
   private metaRow(label: string, value: string): HTMLElement {
     const row = el("div", "e2e-meta-row");
     row.append(el("span", "e2e-meta-k", label), el("span", "e2e-meta-v", value));
-    return row;
-  }
-
-  private paintEditor(d: Draft): HTMLElement {
-    const wrap = el("div", "e2e-view e2e-editing");
-    const head = el("div", "e2e-pane-h");
-    const title = el("div", "e2e-pane-title");
-    title.append(el("span", "e2e-pane-name", d.isNew ? tr("新建用例") : d.name));
-    const acts = el("div", "e2e-acts");
-    const save = el("button", "btn primary", tr("保存"));
-    save.type = "button";
-    save.onclick = () => this.save(d);
-    const cancel = el("button", "btn ghost", tr("取消"));
-    cancel.type = "button";
-    cancel.onclick = () => {
-      this.draft = null;
-      this.paint();
-    };
-    acts.append(save, cancel);
-    head.append(title, el("span", "spacer"), acts);
-    wrap.append(head);
-    if (this.error) wrap.append(el("div", "e2e-error", this.error));
-
-    const form = el("div", "e2e-form");
-    form.append(
-      this.field(tr("组"), d.group, (v) => (d.group = v), tr("例：ABC-123，或「登录回归」")),
-      this.field(tr("用例名"), d.name, (v) => (d.name = v), tr("例：登录后能进首页")),
-      this.field(tr("命令"), d.command, (v) => (d.command = v), tr("留空 = 手工用例")),
-      this.field(tr("工作目录"), d.cwd, (v) => (d.cwd = v), tr("留空 = 执行时当前会话的 cwd")),
-      this.field(tr("期望"), d.expect, (v) => (d.expect = v), tr("跑完怎么算通过：一句话")),
-      this.field(tr("票号"), d.jira, (v) => (d.jira = v), tr("可选；组名本身就是票号时不用填")),
-    );
-    wrap.append(form);
-
-    const bodyHead = el("div", "e2e-col-h");
-    bodyHead.append(el("span", "", "CASE.md"));
-    if (d.isNew) bodyHead.append(el("span", "e2e-hint", tr("留空则保存时写一份骨架")));
-    wrap.append(bodyHead);
-    const ta = el("textarea", "e2e-body");
-    ta.value = d.body;
-    ta.spellcheck = false;
-    ta.placeholder = tr("前置 / 步骤 / 期望（Markdown）");
-    ta.oninput = () => (d.body = ta.value);
-    wrap.append(ta);
-    return wrap;
-  }
-
-  private field(label: string, value: string, onChange: (v: string) => void, hint: string): HTMLElement {
-    const row = el("label", "e2e-field");
-    const input = el("input", "e2e-input");
-    input.value = value;
-    input.placeholder = hint;
-    input.spellcheck = false;
-    input.oninput = () => onChange(input.value);
-    row.append(el("span", "e2e-field-k", label), input);
     return row;
   }
 

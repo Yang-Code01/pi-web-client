@@ -7,6 +7,7 @@
  * `lan-market-filter.ts`，靠 `probes/` 那种真浏览器探针验。
  */
 import assert from "node:assert/strict";
+import { test } from "node:test";
 
 const q = await import("../src/lan-market-query.ts");
 
@@ -36,17 +37,6 @@ const item = (over) => ({
   needsVars: false,
   ...over,
 });
-
-let failed = 0;
-const test = (name, fn) => {
-  try {
-    fn();
-    console.log(`ok   ${name}`);
-  } catch (err) {
-    failed++;
-    console.log(`FAIL ${name}\n     ${err.message}`);
-  }
-};
 
 test("分类按第一段：全角斜杠也算分隔符，没写的算「未分类」", () => {
   assert.equal(q.topCat("公司/售后/Jira"), "公司");
@@ -150,9 +140,3 @@ test("坏掉的持久化状态回默认，而不是把列表清空", () => {
   assert.equal(f.sort, "at");
   assert.equal(f.q, "");
 });
-
-if (failed) {
-  console.error(`\n${failed} 个用例失败`);
-  process.exit(1);
-}
-console.log("\nlan-market-query-unit: ok");
