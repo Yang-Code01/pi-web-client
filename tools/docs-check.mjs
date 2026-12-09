@@ -104,6 +104,7 @@ function fail(message) {
 // ------------------------------------------------------------------ 1. 双向链接
 if (!exists(README)) fail(`找不到 ${rel(README)}（README 改名了？）`);
 if (!exists(FEATURES)) fail(`找不到 ${rel(FEATURES)}/（分册目录被移走了？）`);
+if (!exists(ENV_DOC)) fail(`找不到 ${rel(ENV_DOC)}（环境变量的全表没了）`);
 const pages = fs
   .readdirSync(FEATURES)
   .filter((n) => n.endsWith(".md"))
@@ -118,15 +119,16 @@ for (const page of pages) {
   const href = `docs/features/${page}`;
   if (!linked.has(href)) problems.push(`README.md 没有链到 ${href}（分册页写了没人看见）`);
 }
-for (const href of linked) {
-  if (!exists(path.join(ROOT, href))) problems.push(`README.md 链到不存在的分册页 ${href}`);
-}
+// 链到不存在的分册页不用在这里再报一次：下面的 checkLinks 会过 README 的所有本地链接。
 
 // ------------------------------------------------------------------ 2. 变量对账
 const inCode = codeVars();
-const docs = [README, ENV_DOC, ...pages.map((n) => path.join(FEATURES, n))].filter(exists);
+// 三份 README 与整个 docs/ 都在范围内：链接改名时它们也得有人管（它们同样是「首页」）。
+const EXTRA_DOCS = ["README.en.md", "README.ja.md", "docs/README.md", "docs/TESTING.md"].map((n) => path.join(ROOT, n));
+const docs = [README, ENV_DOC, ...EXTRA_DOCS, ...pages.map((n) => path.join(FEATURES, n))];
 const mentioned = new Set();
 for (const file of docs) {
+  if (!exists(file)) fail(`找不到 ${rel(file)}（它被改名或搬走了？）`);
   const text = read(file);
   for (const name of mentionedVars(text)) mentioned.add(name);
   checkLinks(file, text);
@@ -134,7 +136,7 @@ for (const file of docs) {
 for (const name of mentioned) {
   if (!inCode.has(name)) problems.push(`文档里写了 ${name}，但代码里没有任何地方读它（改名了？）`);
 }
-const envText = exists(ENV_DOC) ? read(ENV_DOC) : "";
+const envText = read(ENV_DOC);
 const inEnvDoc = mentionedVars(envText);
 for (const name of inCode) {
   if (!inEnvDoc.has(name)) problems.push(`代码里读了 ${name}，但 docs/ENV.md 没有写它`);
@@ -144,6 +146,8 @@ for (const name of inCode) {
 if (process.argv.includes("--list")) {
   console.log(`分册页 ${pages.length} 个，README 链到 ${linked.size} 个`);
   console.log(`代码里的 PI_* 变量 ${inCode.size} 个，ENV.md 写了 ${inEnvDoc.size} 个`);
+  // `--list` 按声明是「只看对应关系」：给了它就不再当门禁用，不要拿 exit 1 打断调用它的脚本。
+  process.exit(0);
 }
 
 if (problems.length) {

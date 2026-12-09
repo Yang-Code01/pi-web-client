@@ -1,15 +1,23 @@
 /**
- * Probe: regenerate the six README screenshots (docs/shots/*.png) from a *fixture*, so the images
- * can be refreshed without touching the real ~/.pi/agent and without spending a model call.
+ * Probe: regenerate the README screenshots this probe owns (docs/shots/*.png) from a *fixture*, so
+ * the images can be refreshed without touching the real ~/.pi/agent, the real ~/.pi-peer and without
+ * spending a model call.
  *
- * Two phases, because the six pictures need two different kinds of truth:
+ * 它管 8 张：desktop / files / terminal / peer / learning / mobile-chat（真桥）+ mobile-approval /
+ * ask-drawer（桩）。另外两张 **不在这里**：
+ *   docs/shots/review.png  ← node probes/review-cards.mjs（写 .scratch/review-cards/cards.png）
+ *   docs/shots/weather.png ← node probes/weather.mjs（写 .scratch/weather/shots/2-window.png）
+ * 那两支各自要真数据 / 真联网，所以不塞进这个探针；重拍后把图 copy 进 docs/shots（README 里写了出处）。
+ *
+ * Two phases, because those eight pictures need two different kinds of truth:
  *
  *   1) Real bridge, temp dirs. A hand-written session jsonl (fake but realistic conversation, 3 turns,
  *      ok/error tool cards, one `write` + two `edit` calls so the 产物 sheet has rows) is served by a
- *      throwaway `bridge/dist/index.js` with PI_STATE / PI_AGENT_DIR / cwd all pointed inside
- *      `.scratch/readme-shots/`. Everything in these three shots is the real thing: real fs browsing,
- *      real preview, real PowerShell through node-pty. → desktop.png, files.png, terminal.png,
- *      mobile-chat.png
+ *      throwaway `bridge/dist/index.js` with PI_STATE / PI_AGENT_DIR / PI_PEER_STATE / cwd all pointed
+ *      inside `.scratch/readme-shots/`. Everything in these six shots is the real thing: real fs
+ *      browsing, real preview, real PowerShell through node-pty; the LAN and Learning panes are fed
+ *      by fake contacts/messages/study desks written into that same isolated state. → desktop.png,
+ *      files.png, terminal.png, peer.png, learning.png, mobile-chat.png
  *
  *   2) Local stub, no bridge. The approval card and the ask panel only exist while a live pi process
  *      is waiting on the user; parking one there would mean a real model call and a real session in
@@ -307,15 +315,24 @@ async function waitHome(page, pass) {
   await page.waitForSelector(".session-list", { timeout: 60000 });
 }
 
-/** 关掉「本服务更新了什么」：它只在首屏之后才挂上去，这里单独再用一次。 */
-async function closeWhatsnew(page) {
-  const fresh = page.locator(".whatsnew-back");
-  if (!(await fresh.count())) return;
-  await fresh
-    .locator('button[aria-label="关闭"]')
+/**
+ * 关掉「本服务更新了什么」。选择器写在一处：`addLocatorHandler` 与拍照前的清理都用它，
+ * 免得弹层改结构时只改了一边（出现「手动关不掉、handler 能关」）。
+ * 用结构选择器而不是 `aria-label="关闭"`：那颗 × 的文案跟着界面语言走。
+ */
+async function dismissWhatsnew(overlay) {
+  await overlay
+    .locator(".whatsnew-head button")
     .first()
     .click()
     .catch(() => {});
+}
+
+/** 拍照前把弹层清掉（handler 只在下一次动作时触发，可能还没轮到）。 */
+async function closeWhatsnew(page) {
+  const fresh = page.locator(".whatsnew-back");
+  if (!(await fresh.count())) return;
+  await dismissWhatsnew(fresh);
 }
 /** 展开「人」那一段再新建一台终端（D506：入口在展开条里，而且先弹选 shell 的菜单）。 */
 async function openSecondTerminal(page) {
@@ -342,13 +359,7 @@ async function shootRealBridge() {
     await login(page, pass);
     // 首次打开会弹「本服务更新了什么」（CHANGELOG 变了就再来一次）。它是**首屏之后**才挂上去的，
     // 所以不能在这里 count 一次就算：交给 addLocatorHandler，它一出现、下一次动作要穿过去时自动关掉。
-    await page.addLocatorHandler(page.locator(".whatsnew-back"), async (overlay) => {
-      await overlay
-        .locator('button[aria-label="关闭"]')
-        .first()
-        .click()
-        .catch(() => {});
-    });
+    await page.addLocatorHandler(page.locator(".whatsnew-back"), dismissWhatsnew);
     await waitHome(page, pass);
     await closeWhatsnew(page); // handler 只在下一次动作时触发，拍之前先把画面清干净
     return { ctx, page };
