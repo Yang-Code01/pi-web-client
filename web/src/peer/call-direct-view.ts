@@ -1,4 +1,5 @@
-import { h, iconBtn } from "./dom.ts";
+import { h } from "./dom.ts";
+import { hangButton, muteButton, shareButton } from "./call-actions.ts";
 import { renderScreenBox, screenAudioButton } from "./call-screen.ts";
 import { tr } from "../i18n/index.ts";
 
@@ -30,14 +31,9 @@ export function renderDirect(state: DirectViewState, actions: DirectViewActions)
   const st = h("div", "call-status", state.relay ? tr("已切换到中转") : state.status);
   const clock = h("div", "call-clock", "00:00");
   const acts = h("div", "call-acts");
-  const mute = iconBtn("mic", state.muted ? tr("取消静音") : tr("静音"), actions.onMute);
-  mute.classList.add("call-mic");
-  mute.classList.toggle("off", state.muted);
-  const share = iconBtn("monitor", state.sharing ? tr("停止共享") : tr("共享屏幕"), actions.onShare);
-  share.classList.add("call-share");
-  share.classList.toggle("on", state.sharing);
-  const hang = iconBtn("phone", tr("挂断"), actions.onHangup);
-  hang.classList.add("call-hang");
+  const mute = muteButton(state.muted, actions.onMute);
+  const share = shareButton(state.sharing, actions.onShare);
+  const hang = hangButton(actions.onHangup);
   acts.append(mute, share, hang);
   if (state.sharing && state.screenAudio) {
     acts.insertBefore(screenAudioButton(state.screenAudioMuted, actions.onScreenAudio), hang);

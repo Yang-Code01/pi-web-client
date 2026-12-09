@@ -1619,6 +1619,8 @@ html[data-ui="mac"] .peer-call-bar {
   color: var(--danger-ink);
 }
 .peer-call-bar .peer-call-bar-hang:hover {
+  background: var(--danger);
+  color: var(--danger-ink);
   filter: brightness(1.06);
 }
 /* Mac 风格：内网通页面自己是透明的（peer-mac.css），让外层这块玻璃 sheet 透上来（D350）。 */

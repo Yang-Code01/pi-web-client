@@ -4,6 +4,7 @@ import os from "node:os";
 import http from "node:http";
 import { lanAddress, readJson, text } from "./call-util.ts";
 import { statePath } from "./config.ts";
+import type { PeerConfig } from "./config.ts";
 import { reconcileGroupCalls, type PersistedGroupCall } from "./group-reconcile.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
 import type { CallPayload, Entry, History, PeerIdentity } from "./history.ts";
@@ -28,6 +29,9 @@ interface GroupMember {
   seq: number;
   waiters: Set<() => void>;
   slots: string[];
+  /** 上一次真正 replaceTrack 到发送槽的轨道，避免 assign 每 250ms 重复设置同一路。 */
+  forwardedVideo?: MediaStreamTrack | null;
+  forwardedAudio?: MediaStreamTrack | null;
   /** 主持人临时离开（关标签 / 挂断但没结束会议）：保留 token 与身份，重进时恢复。 */
   away: boolean;
 }
@@ -80,11 +84,9 @@ export class GroupCallService {
   constructor(
     private readonly opts: {
       nodeId: string;
-      nickname: string;
-      port: number;
+      cfg: PeerConfig;
       discovery: Discovery;
       history: History;
-      media?: { portMin: number; portMax: number; explicit?: boolean };
       log: (msg: string) => void;
       onEnded?: (callId: string) => void;
     },
@@ -153,7 +155,12 @@ export class GroupCallService {
   }
 
   private identity(): PeerIdentity {
-    return { nodeId: this.opts.nodeId, nickname: this.opts.nickname, hostname: os.hostname(), port: this.opts.port };
+    return {
+      nodeId: this.opts.nodeId,
+      nickname: this.opts.cfg.nickname,
+      hostname: os.hostname(),
+      port: this.opts.cfg.port,
+    };
   }
 
   startRelay(
@@ -169,7 +176,7 @@ export class GroupCallService {
       title: title || "语音通话",
       hostNodeId: this.opts.nodeId,
       hostAddr: lanAddress(),
-      hostPort: this.opts.port,
+      hostPort: this.opts.cfg.port,
       members: new Map(),
       state: "active",
       relay: true,
@@ -180,7 +187,7 @@ export class GroupCallService {
     const guestToken = randomBytes(32).toString("base64url");
     session.members.set(
       this.opts.nodeId,
-      this.newMember(this.opts.nodeId, this.opts.nickname, "127.0.0.1", this.opts.port, hostToken, "joined"),
+      this.newMember(this.opts.nodeId, this.opts.cfg.nickname, "127.0.0.1", this.opts.cfg.port, hostToken, "joined"),
     );
     session.members.set(
       guest.nodeId,
@@ -211,7 +218,7 @@ export class GroupCallService {
       title,
       hostNodeId: this.opts.nodeId,
       hostAddr: lanAddress(),
-      hostPort: this.opts.port,
+      hostPort: this.opts.cfg.port,
       members: new Map(),
       state: "active",
       createdAt: Date.now(),
@@ -220,7 +227,7 @@ export class GroupCallService {
     const hostToken = randomBytes(32).toString("base64url");
     session.members.set(
       this.opts.nodeId,
-      this.newMember(this.opts.nodeId, this.opts.nickname, "127.0.0.1", this.opts.port, hostToken, "joined"),
+      this.newMember(this.opts.nodeId, this.opts.cfg.nickname, "127.0.0.1", this.opts.cfg.port, hostToken, "joined"),
     );
     const invited: string[] = [];
     for (const nodeId of ids) {
@@ -333,7 +340,7 @@ export class GroupCallService {
       void member.pc.close();
       member.pc = undefined;
     }
-    const media = this.opts.media;
+    const media = this.opts.cfg.media;
     const pc = new RTCPeerConnection({
       iceServers: [],
       ...(media?.explicit ? { icePortRange: [media.portMin, media.portMax] } : {}),
@@ -411,7 +418,10 @@ export class GroupCallService {
       void member.pc?.close();
       member.pc = undefined;
       member.track = undefined;
+      member.forwardedVideo = undefined;
+      member.forwardedAudio = undefined;
       member.slots = [];
+      if (session.screenNode === member.nodeId) this.stopScreen(session, member.nodeId, "left");
       this.emitAll(session, "host-left", {}, member.nodeId);
       this.persist();
       if (!this.hasAudience(session)) this.end(session, "hangup");
@@ -421,6 +431,8 @@ export class GroupCallService {
     void member.pc?.close();
     member.pc = undefined;
     member.track = undefined;
+    member.forwardedVideo = undefined;
+    member.forwardedAudio = undefined;
     if (session.screenNode === member.nodeId) this.stopScreen(session, member.nodeId, "left");
     this.emitAll(session, "left", this.roster(session), member.nodeId);
     this.assign(session);
@@ -580,10 +592,18 @@ export class GroupCallService {
       const pc = member.pc;
       if (!pc) continue;
       const mine = session.screenNode === member.nodeId;
+      const video = mine ? null : track;
       const sender = pc.getTransceivers()[SLOTS + 1]?.sender;
-      if (sender) void sender.replaceTrack(mine ? null : track).catch(() => undefined);
+      if (sender && member.forwardedVideo !== video) {
+        member.forwardedVideo = video;
+        void sender.replaceTrack(video).catch(() => (member.forwardedVideo = undefined));
+      }
       const audioSender = pc.getTransceivers()[SLOTS + 2]?.sender;
-      if (audioSender) void audioSender.replaceTrack(mine ? null : audio).catch(() => undefined);
+      const sound = mine ? null : audio;
+      if (audioSender && member.forwardedAudio !== sound) {
+        member.forwardedAudio = sound;
+        void audioSender.replaceTrack(sound).catch(() => (member.forwardedAudio = undefined));
+      }
     }
   }
 
@@ -610,7 +630,8 @@ export class GroupCallService {
     if (session.screenNode !== member.nodeId && !(force && member.nodeId === session.hostNodeId)) {
       throw new Error("只有共享者或主持人能停止共享");
     }
-    if (session.screenNode) this.stopScreen(session, session.screenNode, force ? "host" : "stop");
+    const who = session.screenNode;
+    if (who) this.stopScreen(session, who, force ? "host" : "stop");
   }
 
   private syncQuality(session: GroupSession): void {

@@ -13,6 +13,8 @@ export const PROTO = 1;
 export const DEFAULT_GROUP = "239.255.42.99";
 export const DEFAULT_ANNOUNCE_PORT = 7866;
 export const DEFAULT_PORT = 7865;
+/** 桥的默认端口：手动起 peer / 老版本桥没注 PI_BRIDGE_PORT 时的兜底。 */
+export const DEFAULT_BRIDGE_PORT = 7864;
 /** 「我 → 头像」里最多保留多少张自己上传过的图（hash，最近在前）。 */
 export const MAX_AVATAR_HISTORY = 24;
 

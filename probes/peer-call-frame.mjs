@@ -148,9 +148,10 @@ const apiBefore = peerApi;
 await sleep(2200);
 check("隐藏期间不再拉 /api/peer/*", peerApi === apiBefore, `${peerApi - apiBefore} 次`);
 
-// 焦点不在隐藏 iframe 上
+// 焦点不在隐藏 iframe 上：显式尝试聚焦，隐藏 + inert 应该拒绝。
+await page.evaluate(() => document.querySelector(".peer-frame")?.focus());
 const focusInFrame = await page.evaluate(() => document.activeElement?.classList.contains("peer-frame") === true);
-check("隐藏时焦点不在 iframe 上", !focusInFrame);
+check("隐藏时 iframe 拿不到焦点", !focusInFrame);
 
 // ---------------------------------------------------------------- 3. 重开复用 document + 立即刷新
 const apiBeforeOpen = peerApi;

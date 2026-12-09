@@ -38,10 +38,11 @@ function videoSender(ui: ShareUi): RTCRtpSender | null {
   return ui.videoSender ?? ui.pc?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender ?? null;
 }
 
-export function handleDirectShare(on: boolean, ui: ShareUi): void {
+export function handleDirectShare(on: boolean, ui: ShareUi, self = false): void {
   if (!ui.active) return;
   if (on) {
-    ui.screen = ui.active.peer;
+    // 直连共享者自己也会收到 share 事件；标成「我」，别把刚写好的标签覆盖成对方。
+    ui.screen = self ? { nodeId: "", nickname: tr("我") } : ui.active.peer;
   } else {
     // 观看端保留预协商的接收轨：stop 掉它，下一轮共享就没有画面了。
     ui.screen = null;

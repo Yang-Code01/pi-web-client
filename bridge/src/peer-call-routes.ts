@@ -54,6 +54,10 @@ export async function handlePeerCallRequest(
   res: http.ServerResponse,
   opts: Omit<PeerCallRouteCtx, "url" | "req" | "send">,
 ): Promise<boolean> {
+  // 先认路由再碰请求体：这段入口排在 /api/peer/* 的最前面，非通话 POST 的 body
+  // 一旦在这里被读空，后面的 readBody 会永远等不到 end（#round3-1）。
+  const route = routes[url.pathname];
+  if (!route || route.method !== req.method) return false;
   const origin = req.headers.origin;
   if (origin) {
     let same: boolean;
@@ -106,12 +110,17 @@ async function push(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, un
   ctx.send(200, { ok: true });
 }
 
+function fail(ctx: PeerCallRouteCtx, err: unknown): void {
+  const status = (err as { status?: unknown }).status;
+  ctx.send(typeof status === "number" ? status : 400, { error: (err as Error).message });
+}
+
 async function start(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
   try {
     const data = await body();
     ctx.send(200, await ctx.peer.startCall(text(data.peer), text(data.title)));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -124,7 +133,7 @@ async function relay(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, u
     const data = await body();
     ctx.send(200, await ctx.peer.startRelay(text(data.callId)));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -134,7 +143,7 @@ async function groupStart(ctx: PeerCallRouteCtx, body: () => Promise<Record<stri
     const members = Array.isArray(data.members) ? data.members.map(String) : [];
     ctx.send(200, await ctx.peer.startGroupCall(text(data.group), text(data.title), members));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -142,7 +151,7 @@ async function groupEvents(ctx: PeerCallRouteCtx): Promise<void> {
   try {
     ctx.send(200, await ctx.peer.groupEvents(ctx.url.searchParams.toString()));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -154,7 +163,7 @@ async function groupShare(ctx: PeerCallRouteCtx, body: () => Promise<Record<stri
       await ctx.peer.groupShare(text(data.callId), data.on !== false, data.force === true, data.audio === true),
     );
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -162,7 +171,7 @@ async function groupMuteAll(ctx: PeerCallRouteCtx, body: () => Promise<Record<st
   try {
     ctx.send(200, await ctx.peer.groupMuteAll(text((await body()).callId)));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -170,7 +179,7 @@ async function groupEnd(ctx: PeerCallRouteCtx, body: () => Promise<Record<string
   try {
     ctx.send(200, await ctx.peer.groupEnd(text((await body()).callId)));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -178,7 +187,7 @@ async function accept(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, 
   try {
     ctx.send(200, await ctx.peer.acceptCall(text((await body()).callId)));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -187,7 +196,7 @@ async function decline(ctx: PeerCallRouteCtx, body: () => Promise<Record<string,
     const data = await body();
     ctx.send(200, await ctx.peer.declineCall(text(data.callId), text(data.reason) || "declined"));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -195,7 +204,7 @@ async function rtc(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unk
   try {
     ctx.send(200, await ctx.peer.callRtc(await body()));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -203,7 +212,7 @@ async function events(ctx: PeerCallRouteCtx): Promise<void> {
   try {
     ctx.send(200, await ctx.peer.callEvents(ctx.url.searchParams.toString()));
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -211,7 +220,7 @@ async function state(ctx: PeerCallRouteCtx): Promise<void> {
   try {
     ctx.send(200, await ctx.peer.callState());
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 
@@ -219,7 +228,7 @@ async function rejoin(ctx: PeerCallRouteCtx): Promise<void> {
   try {
     ctx.send(200, await ctx.peer.rejoinCall());
   } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
+    fail(ctx, err);
   }
 }
 

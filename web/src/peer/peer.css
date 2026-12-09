@@ -4831,6 +4831,10 @@ label.group-row {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
+.call-share.force {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
 
 /* 共享档位：人数多时自动降档，状态里直接写清楚。 */
 .gc-quality {

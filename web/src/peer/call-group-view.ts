@@ -1,4 +1,5 @@
 import { h, iconBtn } from "./dom.ts";
+import { hangButton, muteButton, shareButton } from "./call-actions.ts";
 import { tr } from "../i18n/index.ts";
 import { renderScreenBox, screenAudioButton } from "./call-screen.ts";
 
@@ -54,19 +55,14 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   const st = h("div", "call-status", state.relay ? tr("已切换到中转") : state.status);
   if (state.quality) st.append(h("span", "gc-quality", " · " + state.quality));
   const acts = h("div", "call-acts");
-  const mute = iconBtn("mic", state.muted ? tr("取消静音") : tr("静音"), actions.onMute);
-  mute.classList.add("call-mic");
-  mute.classList.toggle("off", state.muted);
+  const mute = muteButton(state.muted, actions.onMute);
   acts.append(mute);
-  const share = iconBtn("monitor", state.sharing ? tr("停止共享") : tr("共享屏幕"), actions.onShare);
-  share.classList.add("call-share");
-  share.classList.toggle("on", state.sharing);
+  const share = shareButton(state.sharing, actions.onShare);
   acts.append(share);
   const sound = screenAudioBtn(state, actions);
   if (sound) acts.append(sound);
   appendHostActions(acts, state, actions);
-  const hang = iconBtn("phone", tr("挂断"), actions.onHangup);
-  hang.classList.add("call-hang");
+  const hang = hangButton(actions.onHangup);
   acts.append(hang);
   box.append(head);
   if (stage) box.append(stage);
@@ -77,8 +73,7 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
 function appendHostActions(acts: HTMLElement, state: GroupViewState, actions: GroupViewActions): void {
   if (state.role !== "caller") return;
   if (state.screen && state.screen.nodeId !== state.myId) {
-    const stop = iconBtn("monitor", tr("停止共享"), actions.onForceStop);
-    stop.classList.add("call-share", "force");
+    const stop = shareButton(false, actions.onForceStop, true);
     acts.append(stop);
   }
   if (!state.hostAway) {

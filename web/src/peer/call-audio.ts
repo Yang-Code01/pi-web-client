@@ -8,7 +8,6 @@ interface AudioUi {
   audioCtx: AudioContext | null;
   sources: Map<string, MediaStreamAudioSourceNode>;
   remoteAudio: HTMLAudioElement | null;
-  connected(): void;
 }
 
 /** 共享声与麦克风分开接：屏幕声走独立 audio 元素，不覆盖通话的远端麦克风。 */
@@ -20,7 +19,6 @@ export function attachScreenAudio(ui: AudioUi, track: MediaStreamTrack): void {
     ui.screenAudioEl = audio;
   }
   ui.screenAudioEl.srcObject = new MediaStream([track]);
-  ui.connected();
 }
 
 /** 远端麦克风：群通话走 WebAudio 混音，1:1 用单个 audio 元素。 */
@@ -35,7 +33,6 @@ export function attachMicAudio(ui: AudioUi, track: MediaStreamTrack): void {
     const source = ui.audioCtx.createMediaStreamSource(new MediaStream([track]));
     source.connect(ui.audioCtx.destination);
     ui.sources.set(track.id, source);
-    ui.connected();
     return;
   }
   if (!ui.remoteAudio) {
@@ -45,14 +42,17 @@ export function attachMicAudio(ui: AudioUi, track: MediaStreamTrack): void {
     ui.remoteAudio = audio;
   }
   ui.remoteAudio.srcObject = new MediaStream([track]);
-  ui.connected();
 }
 
 /** 接听方补齐所有已存在的音轨，跳过预协商的共享声槽位。 */
-export function attachReceiverAudio(ui: AudioUi, pc: RTCPeerConnection | null): void {
+export function attachReceiverAudio(
+  ui: AudioUi,
+  pc: RTCPeerConnection | null,
+  screenAudio?: RTCRtpTransceiver | null,
+): void {
   const txs = pc?.getTransceivers() ?? [];
   txs.forEach((tx, i) => {
-    const screen = i === SCREEN_AUDIO_SLOT[ui.mode];
+    const screen = screenAudio ? tx === screenAudio : i === SCREEN_AUDIO_SLOT[ui.mode];
     if (!screen && tx.receiver.track?.kind === "audio") attachMicAudio(ui, tx.receiver.track);
   });
 }

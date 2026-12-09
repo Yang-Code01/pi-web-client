@@ -933,13 +933,13 @@
       "count": 83
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 187
+      "count": 188
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 37
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 931
+      "count": 933
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

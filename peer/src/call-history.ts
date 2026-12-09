@@ -5,7 +5,6 @@ import type { CallSession } from "./call-types.ts";
 interface HistoryDeps {
   nodeId: string;
   history: History;
-  log: (msg: string) => void;
   identity: PeerIdentity;
 }
 

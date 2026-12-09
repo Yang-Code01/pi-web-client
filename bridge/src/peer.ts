@@ -421,7 +421,7 @@ export class PeerHost {
   }
 
   startCall(peer: string, title: string): Promise<unknown> {
-    return this.request("POST", "/call/start", { peer, title });
+    return this.request("POST", "/call/start", { peer, title }, { timeoutMs: 15_000 });
   }
 
   acceptCall(callId: string): Promise<unknown> {
@@ -429,11 +429,12 @@ export class PeerHost {
   }
 
   startGroupCall(group: string, title: string, members: string[]): Promise<unknown> {
-    return this.request("POST", "/call/start-group", { group, title, members });
+    // start-group 要逐人 invite（每人 4 秒超时），默认的 4 秒会先于 peer 收口。
+    return this.request("POST", "/call/start-group", { group, title, members }, { timeoutMs: 15_000 });
   }
 
   startRelay(callId: string): Promise<unknown> {
-    return this.request("POST", "/call/relay", { callId });
+    return this.request("POST", "/call/relay", { callId }, { timeoutMs: 15_000 });
   }
 
   groupShare(callId: string, on: boolean, force = false, audio = false): Promise<unknown> {

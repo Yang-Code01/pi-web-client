@@ -62,6 +62,8 @@ export class CallUi {
   videoSender: RTCRtpSender | null = null;
   screenAudioTrack: MediaStreamTrack | null = null;
   screenAudioSender: RTCRtpSender | null = null;
+  /** 预协商的共享声 transceiver：用它判断哪一路音轨是共享声，不靠 SDP 序号。 */
+  private screenAudioTx: RTCRtpTransceiver | null = null;
   screenAudioMuted = false;
   screenAudioEl: HTMLAudioElement | null = null;
   private relayStarting = false;
@@ -323,6 +325,7 @@ export class CallUi {
     // 屏幕共享槽位：预协商，之后只 replaceTrack，不重新协商。
     this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
+    this.screenAudioTx = pc.getTransceivers().at(-1) ?? null;
     if (pc.getTransceivers().length - 1 !== SCREEN_AUDIO_SLOT[this.mode]) {
       throw new Error("媒体槽位与 SCREEN_AUDIO_SLOT 不一致");
     }
@@ -428,7 +431,9 @@ export class CallUi {
   private handleGroupRoster(ev: CallEvent): boolean {
     if (!["roster", "joined", "left"].includes(ev.type)) return false;
     const d = ev.data;
-    const list = ev.type === "roster" ? d?.participants : Array.isArray(d) ? d : d?.participants;
+    let list: GroupPerson[] | undefined;
+    if (ev.type === "roster") list = d?.participants;
+    else list = Array.isArray(d) ? d : d?.participants;
     this.applyRoster(list);
     return true;
   }
@@ -511,7 +516,7 @@ export class CallUi {
     await pc.setRemoteDescription({ type: "offer", sdp });
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    attachReceiverAudio(this, this.pc);
+    attachReceiverAudio(this, this.pc, this.screenAudioTx);
     await this.post("answer", { sdp: answer.sdp });
   }
 
@@ -520,23 +525,23 @@ export class CallUi {
     const sdp = ev.data?.sdp;
     if (!pc || !sdp) return;
     await pc.setRemoteDescription({ type: "answer", sdp });
-    attachReceiverAudio(this, this.pc);
+    attachReceiverAudio(this, this.pc, this.screenAudioTx);
   }
 
   private async takeIce(candidate: RTCIceCandidateInit): Promise<void> {
     await this.pc?.addIceCandidate(candidate).catch(() => undefined);
   }
 
-  private isScreenAudio(track: MediaStreamTrack, index: number): boolean {
+  private isScreenAudio(track: MediaStreamTrack, index: number, transceiver?: RTCRtpTransceiver): boolean {
     if (track.kind !== "audio") return false;
-    if (index === SCREEN_AUDIO_SLOT[this.mode]) return true;
-    return this.mode === "direct" ? Boolean(this.remoteAudio) : this.sources.size > 0;
+    if (transceiver && this.screenAudioTx) return transceiver === this.screenAudioTx;
+    return index === SCREEN_AUDIO_SLOT[this.mode];
   }
 
   private attachTrack(track: MediaStreamTrack, transceiver?: RTCRtpTransceiver): void {
     const at = transceiver ? (this.pc?.getTransceivers().indexOf(transceiver) ?? -1) : -1;
     const index = at >= 0 ? at : Number(transceiver?.mid);
-    if (this.isScreenAudio(track, index)) {
+    if (this.isScreenAudio(track, index, transceiver)) {
       attachScreenAudio(this, track);
       return;
     }
@@ -607,6 +612,7 @@ export class CallUi {
     );
     this.layer.replaceChildren(box);
     this.layer.classList.add("on");
+    this.paintClock();
   }
 
   private paintLive(status: string): void {
@@ -657,12 +663,13 @@ export class CallUi {
     );
     this.layer.replaceChildren(box);
     this.layer.classList.add("on");
+    this.paintClock();
   }
 
   private handleDirectShare(ev: CallEvent): void {
     const on = ev.data?.on === true;
     if (!on) clearScreenAudio(this);
-    handleDirectShare(on, this);
+    handleDirectShare(on, this, ev.from === this.host.myId());
   }
 
   toast(message: string): void {

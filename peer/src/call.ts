@@ -6,14 +6,12 @@ import { appendDirect, appendGroup } from "./call-history.ts";
 import { startRelay as startRelaySession } from "./call-relay.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
 import type { CallPayload, History, PeerIdentity } from "./history.ts";
+import type { PeerConfig } from "./config.ts";
 import { GroupCallService, shareTier } from "./group-call.ts";
 import { proxyGroupEvents } from "./group-events-proxy.ts";
-import type { CallSession } from "./call-types.ts";
-
-const RING_MS = 30_000;
-const EVENT_KEEP = 500;
-const SESSION_KEEP_MS = 60_000;
-
+import { armCallerRing, armRing } from "./call-ring.ts";
+import { EVENT_KEEP, INVITE_MAX, INVITE_WINDOW_MS, MAX_SESSIONS, SESSION_KEEP_MS } from "./call-constants.ts";
+import { declineCallState, settledCallState, type CallSession } from "./call-types.ts";
 type Send = (status: number, body: unknown) => void;
 type Route = (
   req: http.IncomingMessage,
@@ -22,12 +20,6 @@ type Route = (
   send: Send,
   loopback: boolean,
 ) => Promise<boolean> | boolean;
-
-function declineState(reason: string): CallPayload["state"] {
-  if (reason === "busy") return "busy";
-  if (reason === "dnd") return "dnd";
-  return "declined";
-}
 
 /**
  * 1:1 通话的最小信令面（#972）。
@@ -40,27 +32,25 @@ export class CallService {
   private readonly group: GroupCallService;
   /** 同一对节点短时间重复呼叫的限流（#973）：只记发起时刻。 */
   private lastStart = new Map<string, number>();
+  /** 来电限流：同一个局域网地址 10 秒内最多发起 6 次。 */
+  private inviteLog = new Map<string, number[]>();
 
   constructor(
     private readonly opts: {
       nodeId: string;
-      nickname: string;
-      port: number;
+      cfg: PeerConfig;
       dnd: () => boolean;
       discovery: Discovery;
       history: History;
       bridgePort: number;
-      media: { portMin: number; portMax: number };
       log: (msg: string) => void;
     },
   ) {
     this.group = new GroupCallService({
       nodeId: opts.nodeId,
-      nickname: opts.nickname,
-      port: opts.port,
+      cfg: opts.cfg,
       discovery: opts.discovery,
       history: opts.history,
-      media: opts.media,
       log: opts.log,
       onEnded: (callId) => {
         const session = this.sessions.get(callId);
@@ -70,7 +60,12 @@ export class CallService {
   }
 
   private identity(): PeerIdentity {
-    return { nodeId: this.opts.nodeId, nickname: this.opts.nickname, hostname: os.hostname(), port: this.opts.port };
+    return {
+      nodeId: this.opts.nodeId,
+      nickname: this.opts.cfg.nickname,
+      hostname: os.hostname(),
+      port: this.opts.cfg.port,
+    };
   }
 
   private emit(session: CallSession, type: string, from: string, data?: unknown): void {
@@ -103,7 +98,7 @@ export class CallService {
   }
 
   private historyDeps() {
-    return { nodeId: this.opts.nodeId, history: this.opts.history, log: this.opts.log, identity: this.identity() };
+    return { nodeId: this.opts.nodeId, history: this.opts.history, identity: this.identity() };
   }
 
   private async send<T = unknown>(addr: string, port: number, path: string, body: unknown): Promise<T> {
@@ -156,7 +151,7 @@ export class CallService {
       peerPort: peer.port,
       hostNodeId: this.opts.nodeId,
       hostAddr,
-      hostPort: this.opts.port,
+      hostPort: this.opts.cfg.port,
       tokens: new Map([
         [this.opts.nodeId, hostToken],
         [peerNodeId, guestToken],
@@ -168,24 +163,21 @@ export class CallService {
       createdAt: Date.now(),
     };
     this.sessions.set(callId, session);
-    session.timer = setTimeout(() => {
-      if (session.state !== "ringing") return;
-      this.finish(session, "missed", "timeout");
-      void this.send(peer.addr, peer.port, "/call/end", {
-        callId,
-        token: guestToken,
-        from: this.opts.nodeId,
-        state: "missed",
-        reason: "timeout",
-      }).catch(() => undefined);
-    }, RING_MS);
-    session.timer.unref?.();
+    armCallerRing(
+      session,
+      peer.addr,
+      Number(peer.port),
+      guestToken,
+      this.opts.nodeId,
+      (addr, port, path, data) => this.send(addr, port, path, data),
+      (state, reason) => this.finish(session, state, reason),
+    );
     try {
       await this.send(peer.addr, peer.port, "/call/invite", {
         callId,
         token: guestToken,
         hostAddr,
-        hostPort: this.opts.port,
+        hostPort: this.opts.cfg.port,
         hostToken,
         from: this.identity(),
       });
@@ -199,7 +191,7 @@ export class CallService {
       callId,
       token: hostToken,
       nodeId: this.opts.nodeId,
-      signalUrl: `http://${hostAddr}:${this.opts.port}`,
+      signalUrl: `http://${hostAddr}:${this.opts.cfg.port}`,
       peer: { nodeId: peer.nodeId, nickname: peer.nickname },
     };
   }
@@ -218,7 +210,7 @@ export class CallService {
       peerNodeId: this.opts.nodeId,
       hostNodeId: this.opts.nodeId,
       hostAddr: lanAddress(),
-      hostPort: this.opts.port,
+      hostPort: this.opts.cfg.port,
       tokens: new Map([[this.opts.nodeId, token]]),
       events: [],
       seq: 0,
@@ -275,7 +267,7 @@ export class CallService {
     const session = this.sessions.get(callId);
     if (!session) return;
     if (session.role !== "guest" || session.state !== "ringing") return;
-    this.finish(session, declineState(reason ?? ""), reason);
+    this.finish(session, declineCallState(reason ?? ""), reason);
     if (session.mode === "group") {
       void this.send(session.hostAddr, session.hostPort, "/call/group/leave", {
         callId,
@@ -313,16 +305,14 @@ export class CallService {
   }
 
   private finish(session: CallSession, state: CallPayload["state"], reason?: CallPayload["reason"]): void {
-    if (session.state === "ended" || session.state === "missed" || session.state === "declined") return;
+    if (settledCallState(session.state)) return;
     if (session.timer) clearTimeout(session.timer);
     session.state = state;
     session.endedAt = Date.now();
     session.reason = reason;
     this.emit(session, "ended", this.opts.nodeId, { state, reason });
     setTimeout(() => {
-      if (session.state === "ended" || session.state === "missed" || session.state === "declined") {
-        this.sessions.delete(session.callId);
-      }
+      if (settledCallState(session.state)) this.sessions.delete(session.callId);
     }, SESSION_KEEP_MS).unref?.();
     if (session.relay) {
       if (session.role === "host") this.group.endRelay(session.callId);
@@ -506,6 +496,12 @@ export class CallService {
     const hostAddr = fromAddr || text(body.hostAddr);
     if (!callId || !token || !hostAddr) return (send(400, { error: "bad invite" }), true);
     if (this.sessions.has(callId)) return (send(200, { ok: true }), true);
+    if (this.sessions.size >= MAX_SESSIONS) return (send(429, { error: "会话太多" }), true);
+    const now = Date.now();
+    const recent = (this.inviteLog.get(fromAddr) ?? []).filter((t) => now - t < INVITE_WINDOW_MS);
+    if (recent.length >= INVITE_MAX) return (send(429, { error: "呼叫太频繁" }), true);
+    recent.push(now);
+    this.inviteLog.set(fromAddr, recent);
     const busy = this.busy();
     const session = this.guestSession(body, { callId, token, hostAddr });
     this.sessions.set(callId, session);
@@ -513,6 +509,12 @@ export class CallService {
     if (busy || this.opts.dnd()) {
       this.declineLocal(callId, busy ? "busy" : "dnd");
     } else {
+      armRing(
+        session,
+        this.opts.nodeId,
+        (addr, port, path, data) => this.send(addr, port, path, data),
+        (state, reason) => this.finish(session, state, reason),
+      );
       void this.pushRing(session, hostAddr);
     }
     send(200, { ok: true, ...this.busyFlag(busy) });
@@ -587,7 +589,7 @@ export class CallService {
     const decline = typeof body.decline === "string" ? body.decline : "";
     const live = session!;
     if (decline) {
-      this.finish(live, declineState(decline), decline as CallPayload["reason"]);
+      this.finish(live, declineCallState(decline), decline as CallPayload["reason"]);
     } else {
       live.state = "active";
       live.startedAt = Date.now();
@@ -613,8 +615,7 @@ export class CallService {
     const nodeId = text(body.nodeId);
     const session = this.auth(this.sessions.get(text(body.callId)), text(body.token), nodeId);
     if (!session) return (send(403, { error: "bad token" }), true);
-    if (session.state === "ended" || session.state === "missed" || session.state === "declined")
-      return (send(409, { error: "call ended" }), true);
+    if (settledCallState(session.state)) return (send(409, { error: "call ended" }), true);
     if (session.mode === "group") return this.onRtcGroup(session, body, nodeId, send);
     this.applyRtc(session, body, nodeId);
     send(200, { ok: true });
@@ -660,7 +661,7 @@ export class CallService {
       if (session.relay) {
         await this.send(session.hostAddr, session.hostPort, "/call/end", {
           callId: session.callId,
-          token: session.tokens.get(session.hostNodeId) ?? "",
+          token: session.tokens.get(this.opts.nodeId) ?? "",
           from: this.opts.nodeId,
           state: "ended",
           reason: "hangup",

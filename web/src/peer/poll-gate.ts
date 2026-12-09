@@ -18,7 +18,7 @@ export class PollGate {
   add(period: number, run: () => void): void {
     const poll: Poll = { period, run, timer: null };
     this.polls.push(poll);
-    if (!this.paused) this.start(poll);
+    if (!this.paused) poll.timer = this.start(poll);
   }
 
   pause(): void {

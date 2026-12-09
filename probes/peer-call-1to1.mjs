@@ -220,7 +220,7 @@ check("共享声已静音", (await soundBtn.getAttribute("class")).includes("off
 await soundBtn.click();
 check("共享声可恢复", !(await soundBtn.getAttribute("class")).includes("off"));
 // 字号 150% 与三套主题下舞台仍在视口内、按钮可见。
-for (const theme of ["light", "dark", "midnight"]) {
+for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
   await frame.locator("html").evaluate((el, t) => (el.dataset.theme = t), theme);
   await pa.waitForTimeout(120);
   const box = await frame.locator(".call-surface").boundingBox();

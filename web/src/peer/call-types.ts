@@ -1,5 +1,6 @@
 export interface CallEvent {
   type: string;
+  from?: string;
   data?: {
     sdp?: string;
     candidate?: RTCIceCandidateInit;

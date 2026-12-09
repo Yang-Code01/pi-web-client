@@ -1,4 +1,4 @@
-import type { PeerConfig } from "./config.ts";
+import { DEFAULT_BRIDGE_PORT, type PeerConfig } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
 import type { History } from "./history.ts";
 import { CallService } from "./call.ts";
@@ -13,13 +13,11 @@ export function createCalls(input: {
 }): CallService {
   return new CallService({
     nodeId: input.nodeId,
-    nickname: input.cfg.nickname,
-    port: input.cfg.port,
+    cfg: input.cfg,
     dnd: () => input.cfg.dnd,
     discovery: input.discovery,
     history: input.history,
-    bridgePort: Number(process.env.PI_BRIDGE_PORT) || 7864,
-    media: input.cfg.media,
+    bridgePort: Number(process.env.PI_BRIDGE_PORT) || DEFAULT_BRIDGE_PORT,
     log: input.log,
   });
 }

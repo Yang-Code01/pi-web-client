@@ -39,3 +39,12 @@ export interface CallSession {
   reason?: CallPayload["reason"];
   timer?: NodeJS.Timeout;
 }
+
+export function settledCallState(state: CallPayload["state"]): boolean {
+  return ["ended", "missed", "declined", "busy", "dnd"].includes(state);
+}
+
+export function declineCallState(reason: string): CallPayload["state"] {
+  if (reason === "busy") return "busy";
+  return reason === "dnd" ? "dnd" : "declined";
+}

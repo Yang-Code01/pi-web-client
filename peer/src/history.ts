@@ -255,6 +255,8 @@ export function foldEntries(
       } else {
         out[prev] = view;
       }
+      // 折叠后的卡片也要能被固定 / 回应 / 编辑 / 撤回按 id 回查。
+      byId.set(entry.id, view);
       continue;
     }
     if (

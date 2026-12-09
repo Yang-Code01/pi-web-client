@@ -2220,7 +2220,7 @@ export class App {
     root.dataset.stTight = String(wasTight ? w <= 640 + band : w <= 640);
   }
 
-  /** 控制台视觉宽 = 宿主 content box；有面板时量它自己的 clientWidth，没面板才用这里的估算。 */
+  /** 控制台视觉宽 = 宿主 content box；有面板时量它自己的 clientWidth，没面板才估算。`- 40` 是 `.st-back` 基准左右 padding 20×2；优先用 con.parentElement 认宿主（同页可能挂着几扇控制台），拿不到父级才退回全局 querySelector。 */
   private consoleAvail(con?: HTMLElement | null): number {
     const parent = con?.parentElement ?? null;
     const host =
@@ -4899,7 +4899,7 @@ export class App {
     if (!peer) return;
     this.peerSheet = null;
     peer.frame.destroy();
-    peer.back.remove();
+    if (!peer.back.classList.contains("mac-leaving")) peer.back.remove(); // retireSheet 的退场动画还没跑完
   }
 
   private closeSheet(): void {

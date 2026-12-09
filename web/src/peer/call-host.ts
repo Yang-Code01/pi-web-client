@@ -53,7 +53,9 @@ export function callButton(
 ): HTMLButtonElement {
   const caps = target.capabilities ?? online?.find((p) => p.nodeId === target.nodeId)?.capabilities;
   const supported = caps?.includes(CALL_CAPABILITY) === true;
-  const label = !target.online ? tr("对方不在线") : !supported ? tr("对方版本不支持通话") : tr("语音通话");
+  let label = tr("语音通话");
+  if (!target.online) label = tr("对方不在线");
+  else if (!supported) label = tr("对方版本不支持通话");
   const btn = iconBtn("phone", label, () => {
     if (!target.online || !supported) return;
     start();

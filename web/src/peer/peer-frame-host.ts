@@ -142,10 +142,6 @@ export class PeerFrameHost {
     return this.state.active;
   }
 
-  get alive(): boolean {
-    return !this.dead;
-  }
-
   /** 保活期间通话自己结束：App 用它把已经藏起来的弹层真正销毁。 */
   onIdle(cb: (() => void) | null): void {
     this.onIdleCb = cb;
