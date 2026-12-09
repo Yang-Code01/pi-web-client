@@ -313,6 +313,69 @@ try {
   );
   await page.setViewportSize({ width: 1280, height: 800 });
 
+  // ---------------------------------------------------------------- ⑫ 拖过顶栏又拉过大小：视口变小，宽高与位置都夹
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mount({ resizable: true });
+  await drag(60, 40); // 顶栏拖走 -> `.moved`，位置写死 left/top
+  const movedBox = await rect();
+  const gp4 = await gripPoint();
+  await page.mouse.move(gp4.x, gp4.y);
+  await page.mouse.down();
+  await page.mouse.move(gp4.x + 180, gp4.y + 140, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const bigBox = await rect();
+  // 拖到 x=250 之后右边只剩 1022px（1280-250-8），+180 会被夹到那儿 —— 只要求确实变大。
+  ok(bigBox.w > movedBox.w + 80, `拖过顶栏的窗也能拉大（${movedBox.w}×${movedBox.h} → ${bigBox.w}×${bigBox.h}）`);
+  await page.setViewportSize({ width: 820, height: 620 });
+  await page.waitForTimeout(160);
+  const fitted = await rect();
+  ok(
+    fitted.right <= 820 + 1 && fitted.bottom <= 620 + 1 && fitted.x >= -1 && fitted.y >= -1,
+    `视口变小后连位置一起夹回（${Math.round(fitted.w)}×${Math.round(fitted.h)} @ ${Math.round(fitted.x)},${Math.round(fitted.y)}，右下 ${Math.round(fitted.right)},${Math.round(fitted.bottom)}）`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(80);
+
+  // ---------------------------------------------------------------- ⑬ 最大化：内层名单不限高，滚的是正文、底栏还在
+  // `.fwd` / `.group-modal` 的正文原本不是滚动容器，`.modal` 又是 overflow:hidden —— 内层高度上限
+  // 一撤，长名单会把底栏的「取消 / 确定 / 建群」顶出可视区且无处可滚（第 3 轮评审打出来的）。
+  const maxShell = await page.evaluate(() => {
+    document.getElementById("host").replaceChildren();
+    const modal = document.createElement("div");
+    modal.className = "modal fwd max";
+    const head = document.createElement("header");
+    head.textContent = "转发 3 条";
+    const body = document.createElement("div");
+    body.className = "body";
+    const list = document.createElement("div");
+    list.className = "fwd-list";
+    for (let i = 0; i < 40; i += 1) {
+      const row = document.createElement("button");
+      row.className = "fwd-row";
+      row.textContent = `联系人 ${i}`;
+      list.append(row);
+    }
+    body.append(list);
+    const foot = document.createElement("footer");
+    const send = document.createElement("button");
+    send.className = "btn pri";
+    send.textContent = "发送";
+    foot.append(send);
+    modal.append(head, body, foot);
+    document.getElementById("host").append(modal);
+    const fr = foot.getBoundingClientRect();
+    return {
+      footVisible: fr.height > 0 && fr.bottom <= window.innerHeight + 1,
+      footBottom: fr.bottom,
+      // 名单可能在 .body 里被 flex 压短、自己滚；也可能整段长高、由 .body 滚。两者都算「够得着」。
+      reachable: body.scrollHeight > body.clientHeight + 1 || list.scrollHeight > list.clientHeight + 1,
+    };
+  });
+  ok(maxShell.footVisible, `最大化后底栏仍在视口里（底 ${Math.round(maxShell.footBottom)} / 视口 800）`);
+  ok(maxShell.reachable, "长名单够得着（正文或名单自己滚），没有被 overflow:hidden 裁掉");
+  await page.evaluate(() => document.getElementById("host").replaceChildren());
+
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {
   await browser.close();

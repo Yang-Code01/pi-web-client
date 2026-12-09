@@ -119,10 +119,14 @@ function swapInlinePos(modal: HTMLElement, pos: InlineBox | null): void {
 function fitSize(modal: HTMLElement, w: number, h: number, min: readonly [number, number]): [number, number] {
   const r = modal.getBoundingClientRect();
   const moved = modal.classList.contains("moved");
-  const availW = moved ? window.innerWidth - r.left - MARGIN : window.innerWidth - MARGIN * 2;
-  const availH = moved ? window.innerHeight - r.top - MARGIN : window.innerHeight - MARGIN * 2;
-  const maxW = Math.max(min[0], availW);
-  const maxH = Math.max(min[1], availH);
+  const spanW = window.innerWidth - MARGIN * 2;
+  const spanH = window.innerHeight - MARGIN * 2;
+  const availW = moved ? window.innerWidth - r.left - MARGIN : spanW;
+  const availH = moved ? window.innerHeight - r.top - MARGIN : spanH;
+  // 可用空间比地板还小的极端情况（窗口缩得很小）也不能超过整幅视口，否则夹位置那一步
+  // 只能把 left 顶到 8px，右缘照样在外面。
+  const maxW = Math.min(Math.max(min[0], availW), spanW);
+  const maxH = Math.min(Math.max(min[1], availH), spanH);
   return [Math.min(Math.max(w, min[0]), maxW), Math.min(Math.max(h, min[1]), maxH)];
 }
 
@@ -325,13 +329,12 @@ function wireDrag(
    */
   const onResize = (): void => {
     if (modal.classList.contains(maxClass)) return;
-    if (modal.classList.contains("moved")) {
-      const [l, t] = clampToViewport(modal, modal.offsetLeft, modal.offsetTop);
-      modal.style.left = `${l}px`;
-      modal.style.top = `${t}px`;
-      return;
-    }
+    // 先收尺寸、再夹位置：反过来夹的话，宽高还是旧的，left 只能贴到 8px，右缘仍在视口外。
     reclamp?.();
+    if (!modal.classList.contains("moved")) return;
+    const [l, t] = clampToViewport(modal, modal.offsetLeft, modal.offsetTop);
+    modal.style.left = `${l}px`;
+    modal.style.top = `${t}px`;
   };
 
   head.classList.add("modal-drag");

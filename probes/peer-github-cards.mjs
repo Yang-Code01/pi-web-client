@@ -375,9 +375,12 @@ try {
   } else {
     check("顶栏拖动整扇窗", false, "量不到几何");
   }
+  // `.modal-acts` 里同时装着「关掉」：只数按钮个数的话，最大化漏挂时这条照样绿，
+  // 接着一点就点到关闭、红会落在后面「量不到几何」上，报的位置和原因都对不上。按 aria-label 认人。
   const maxBtn = modal.locator(".modal-acts button").first();
-  const hasMax = (await maxBtn.count()) === 1;
-  check("标题栏有最大化按钮", hasMax, "");
+  const firstBtnLabel = (await maxBtn.count()) === 1 ? ((await maxBtn.getAttribute("aria-label")) ?? "") : "";
+  const hasMax = firstBtnLabel === "最大化";
+  check("标题栏有最大化按钮", hasMax, firstBtnLabel ? `第一颗=${firstBtnLabel}` : "没有按钮");
   if (hasMax) {
     await maxBtn.click();
     await page.waitForTimeout(200);

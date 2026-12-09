@@ -3135,12 +3135,24 @@ body.embedded .brand .nm {
   width: auto;
   max-height: none;
   transform: none;
+  /* 铺满之后外壳是 flex 列、正文自己滚：下面把内层名单 / 图墙的高度上限撤掉，它们会长到
+     内容高，必须有个能滚的地方 —— `.modal` 是 `overflow: hidden`，不这么做的话超出的正文
+     连同底栏的「取消 / 确定 / 建群」会被裁掉且无处可滚。 */
+  display: flex;
+  flex-direction: column;
 }
-.modal.max .body {
+.modal.max > header,
+.modal.max > .meta,
+.modal.max > footer {
+  flex: none;
+}
+.modal.max > .body {
+  flex: 1 1 auto;
   min-height: 0;
+  overflow: auto;
 }
 /* 各扇弹窗自己的内容高度上限也要撤掉：留着的话按一下最大化，正文还在半屏 / 300px 处停住，
-   屏下半截是空白 —— 最大化等于只换了外壳。图墙与群名单同理。 */
+   屏下半截是空白 —— 最大化等于只换了外壳。图墙与群名单同理（滚的是上面那条 `.body`）。 */
 .modal.max .note-body,
 .modal.max .fwd-list,
 .modal.max .note-gallery,
