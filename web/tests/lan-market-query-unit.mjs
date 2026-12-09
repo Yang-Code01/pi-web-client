@@ -155,6 +155,7 @@ test("排序：时间倒序 / 名称 / 大小 / 发布者", () => {
 });
 
 test("坏掉的持久化状态回默认，而不是把列表清空", () => {
+  const real = globalThis.localStorage;
   globalThis.localStorage = {
     getItem: () => "not json",
     setItem: () => {
@@ -175,4 +176,6 @@ test("坏掉的持久化状态回默认，而不是把列表清空", () => {
   assert.equal(f.installed, false);
   assert.equal(f.sort, "at");
   assert.equal(f.q, "");
+  // 替身用完还原：不还原的话，后面新增的用例都会读到上面那个固定回包。
+  globalThis.localStorage = real;
 });

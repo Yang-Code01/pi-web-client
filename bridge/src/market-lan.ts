@@ -815,7 +815,7 @@ function uninstallOne(r: InstalledRecord, cwd: string | null): string {
       return "";
     }
     if (r.type === "e2e") {
-      removeE2eCase(r.path, r.name);
+      removeE2eCase(r.path, r.name, r);
       return "";
     }
     if (!r.path || !fs.existsSync(r.path)) return "";

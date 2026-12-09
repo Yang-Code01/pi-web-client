@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
-import { agentDir, APP_NAME, ensureDir, readJsonChecked, statePath, writeJson } from "../paths.ts";
+import { agentDir, APP_NAME, ensureDir, readJsonChecked, stateDirIsDefault, statePath, writeJson } from "../paths.ts";
 import { readRawOr, json } from "../http-io.ts";
 import { asText as str } from "./model.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, saveCase } from "./store.ts";
@@ -103,6 +103,10 @@ export function e2eMcpInfo(): { name: string; url: string | null; registered: bo
  * 靠 `tool_search` 按需取（D556）。返回是否登记成功。
  */
 export function registerE2eMcp(port: number): boolean {
+  // 别往「开发者真实的」全局 `mcp.json` 里写：测试 / 多开实例都会另给 `PI_WEB_STATE`（状态目录不是
+  // 默认的那份），若又没有显式指定 `PI_AGENT_DIR`，写进去只会在之后每个真会话里留一个死端口。
+  // 两样都自己指定了（隔离环境的常规配置）就照常登记，方便自检。
+  if (!stateDirIsDefault() && !process.env.PI_AGENT_DIR) return false;
   // 整段都兜住：`e2eMcpUrl` 会去状态目录写 token，状态目录只读 / ENOSPC 时那一下会抛，
   // 而这里是 `main()` 里裸调的 —— 一个便利功能不能把桥带走在 listen 之前。
   try {

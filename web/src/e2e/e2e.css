@@ -78,6 +78,7 @@
 }
 
 .e2e-col-h .spacer,
+.e2e-head .spacer,
 .e2e-pane-h .spacer {
   flex: 1;
 }

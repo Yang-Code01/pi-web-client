@@ -24,7 +24,7 @@ const { normalizeRecord } = await import("../../peer/src/market.ts");
 const { installE2eCase, marketId, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
 const { extractPayload, MAX_FILE, writePayload, zipDirectory } = await import("../src/market-zip.ts");
 const store = await import("../src/e2e/store.ts");
-const { e2eRoot } = store;
+const { e2eRoot, runsRoot } = store;
 
 // 收尾删掉临时目录（node:test 下断言失败也是一次正常退出，照样走这里）；用到的目录在测试里 push 进来。
 const tmpDirs = [stateRoot];
@@ -242,6 +242,24 @@ test("卸载只认市场装的那份：同名的用户手写用例不动", () =>
   assert.equal(store.readCase("OWN-2", "手写的").body, "# 我写的");
 });
 
+test("packE2eCase：打出来的包能装回来，公告字段也推得对", async () => {
+  const { saveCase } = store;
+  saveCase({ group: "PACK-1", name: "打包的", meta: { command: "echo hi", expect: "能进首页" } });
+  const { packE2eCase } = await import("../src/market-e2e.ts");
+  const { zip, supplied } = packE2eCase("PACK-1", "打包的");
+  assert.equal(supplied.type, "e2e");
+  assert.equal(supplied.id, marketId("PACK-1", "打包的"));
+  assert.equal(supplied.category, "PACK-1");
+  assert.equal(supplied.description, "能进首页");
+  // payload 里那层目录名必须就是用例名：前缀对不上，装下去会多套一层 `<用例>/`。
+  const files = extractPayload(zip);
+  assert.deepEqual([...files.keys()].sort(), ["打包的/CASE.md", "打包的/case.json"]);
+  // 换个组装回去：正文与命令都跟得上。用例名以 payload 里那层目录为准（不是公告的 e2e.name）。
+  const abs = installE2eCase({ id: "x", publisher: "p1", name: "n", e2e: { group: "PACK-2", name: "公告名" } }, zip);
+  assert.equal(store.readCase("PACK-2", "打包的").command, "echo hi");
+  assert.ok(fs.existsSync(path.join(abs, "CASE.md")));
+});
+
 test("marketId：不同拆法的组名 / 用例名不会撞成同一个 id", () => {
   assert.notEqual(marketId("ABC-1", "2"), marketId("ABC", "1-2"));
   // cleanId 把 `/` 也换成 `-`，靠哈希区分。
@@ -289,11 +307,10 @@ test("读回来：命令 / 期望 / 票号来自 case.json；没有 CASE.md 就�
 
 test("卸载：删掉那一条，组空了跟着消失，库外路径一律不动", () => {
   const { abs } = marketInstalled("ABC-123", "登录后能进首页");
-  const [groupRow] = [[path.dirname(abs)]];
-  assert.ok(groupRow.length);
+  const groupDir = path.dirname(abs);
   removeE2eCase(abs);
   assert.ok(!fs.existsSync(abs));
-  assert.ok(!fs.existsSync(path.join(e2eRoot(), "ABC-123")), "组空了就没有空组（D554）");
+  assert.ok(!fs.existsSync(groupDir), "组空了就没有空组（D554）");
 
   // 三条边界：完全无关的目录、库根的**兄弟**目录（前缀相同）、以及库根本身。
   // 兄弟目录是这条校验唯一的真考验：`startsWith(root)` 少写一个分隔符它就会被连锅删掉。
@@ -314,16 +331,18 @@ test("卸载：删掉那一条，组空了跟着消失，库外路径一律不�
   assert.ok(fs.existsSync(e2eRoot()), "库根本身不给删");
 });
 
-test("账本里的路径过期（用例被改名）时，按用例名找回来卸载", () => {
+test("账本里的路径与名字都过期（用例被改名）时，按 (publisher,id) 找回来卸载", () => {
   const zip = zipOf("老名字", { "CASE.md": "# 老的", "case.json": JSON.stringify({ command: "echo hi" }) });
   const { abs } = marketInstalled("MOVE-1", "老名字", zip);
   assert.ok(fs.existsSync(abs));
 
-  // 在库里改名（D554 允许随时改）：账本里那条绝对路径就失效了。
+  // 在库里改名（D554 允许随时改）：账本记的绝对路径与名字**同时**失效（生产链路只会给旧名字）。
   const { saveCase } = store;
   saveCase({ group: "MOVE-1", name: "新名字", from: { group: "MOVE-1", name: "老名字" } });
   assert.ok(!fs.existsSync(abs), "旧目录已经在改名时搬走");
 
-  removeE2eCase(abs, "新名字"); // 账本路径 + 当前名字：靠名字找回
-  assert.ok(!fs.existsSync(path.join(e2eRoot(), "MOVE-1", "新名字")), "按名字删掉了");
+  const owner = { publisher: "p1", id: "id-MOVE-1-老名字" };
+  removeE2eCase(abs, "老名字", owner);
+  assert.ok(!fs.existsSync(path.join(e2eRoot(), "MOVE-1", "新名字")), "按 (publisher,id) 删掉了");
+  assert.ok(!fs.existsSync(path.join(runsRoot(), "MOVE-1")), "账本（e2e-runs）也收掉了");
 });

@@ -416,6 +416,8 @@ export class E2eLibrary {
         this.draft = null;
         this.blocked = null;
         this.groupRename = null;
+        // 筛选框是上一组留下的词：不清掉会把新组筛成「没有匹配的用例」，看着像这组是空的。
+        this.filter = "";
         this.paint();
         const first = this.groupCases()[0];
         if (first) this.read(g.name, first.name);
@@ -633,6 +635,7 @@ export class E2eLibrary {
     meta.append(this.metaRow(tr("工作目录"), one.cwd || tr("（不填 = 当前会话的 cwd）")));
     if (one.expect) meta.append(this.metaRow(tr("期望"), one.expect));
     if (one.jira) meta.append(this.metaRow(tr("票号"), one.jira));
+    if (one.tags?.length) meta.append(this.metaRow(tr("标签"), one.tags.join(" · ")));
     if (one.dir) meta.append(this.metaRow(tr("位置"), one.dir));
     return meta;
   }

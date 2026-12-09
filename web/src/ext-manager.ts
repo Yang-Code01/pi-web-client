@@ -548,7 +548,6 @@ export class ExtManager {
             lanMarketRow(it, {
               ro,
               busy: Boolean(this.lanBusy),
-              repaint: () => this.paintExtIfOpen(),
               selfNodeId: state.self?.nodeId ?? null,
               install: (x) => this.openLanInstall(x),
               uninstall: (x) => this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }),

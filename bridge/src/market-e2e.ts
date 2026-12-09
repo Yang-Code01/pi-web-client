@@ -167,18 +167,31 @@ export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
   assertCanReplace(abs, item);
   const plain = stripTop(files, top ? `${top}/` : "");
   assertPayloadOk(plain);
-  // 先写临时目录再整块换过去：中途失败（磁盘满 / 权限 / 包里 case.json 是坏的）不能把原来那份删掉。
-  const tmp = `${abs}.installing`;
+  // 临时 / 备份目录用**点开头**的名字：store 的 `dirs()` 只忽略点开头的，留一个 `<用例>.old`
+  // 会被当成一条新用例摆进左栏。
+  const bag = path.dirname(abs);
+  const tmp = path.join(bag, `.installing-${name}`);
+  const bak = path.join(bag, `.old-${name}`);
   fs.rmSync(tmp, { recursive: true, force: true });
+  writePayload(plain, tmp);
+  const had = fs.existsSync(abs);
   try {
-    writePayload(plain, tmp);
-    swapInto(tmp, abs);
-  } catch (err2) {
+    if (had) {
+      fs.rmSync(bak, { recursive: true, force: true });
+      fs.renameSync(abs, bak);
+    }
+    fs.renameSync(tmp, abs);
+    // 目录名就是身份：把 case.json 里的组名 / 用例名改齐（缺正文时 store 会补骨架）。
+    // 这一步也在事务里 —— 它失败时旧版本还在 `bak`，别让用户两头落空。
+    saveCase({ group, name });
+    if (had) fs.rmSync(bak, { recursive: true, force: true });
+  } catch (err) {
+    fs.rmSync(abs, { recursive: true, force: true });
+    if (had) fs.renameSync(bak, abs);
+    throw err;
+  } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
-    throw err2;
   }
-  // 目录名就是身份：把 case.json 里的组名 / 用例名改齐（缺正文时 store 会补骨架）。
-  saveCase({ group, name });
   return abs;
 }
 
@@ -203,38 +216,42 @@ function assertPayloadOk(files: Map<string, Uint8Array>): void {
   }
 }
 
-/** 原子换目录：旧的先挪开、新的就位、再删旧的；新的就位失败就把旧的放回去。 */
-function swapInto(tmp: string, abs: string): void {
-  if (!fs.existsSync(abs)) {
-    fs.renameSync(tmp, abs);
-    return;
-  }
-  const bak = `${abs}.old`;
-  fs.rmSync(bak, { recursive: true, force: true });
-  fs.renameSync(abs, bak);
-  try {
-    fs.renameSync(tmp, abs);
-  } catch (err) {
-    fs.renameSync(bak, abs);
-    throw err;
-  }
-  fs.rmSync(bak, { recursive: true, force: true });
-}
-
 /**
  * 撤掉一条装的用例：只动用例库根下面那一条；组空了顺手收掉（D554：没有空组）。
  *
  * 账本记的是**安装当时**的绝对路径：用例在库里被改名 / 搬组之后那个路径就没了。这时按用例名在库里
  * 找唯一一条删掉；找不到就抛 —— 让「卸载」报错，而不是账本删了、用例还躺在库里（那样再也卸不掉）。
  */
-export function removeE2eCase(dir: string | null | undefined, name?: string): void {
+export function removeE2eCase(
+  dir: string | null | undefined,
+  name?: string,
+  owner?: { publisher: string; id: string },
+): void {
   const root = path.resolve(e2eRoot());
   const abs = path.resolve(String(dir ?? ""));
   if (abs.startsWith(root + path.sep) && fs.existsSync(abs)) return dropOne(abs);
-  // 账本记的绝对路径过期了（用例被改名 / 搬组）：按用例名在库里找唯一一条 —— 但同样只认市场装的那份。
+  // 账本记的路径与名字都可能过期（用例被改名 / 搬组）：先按 `.market-meta.json` 里的
+  // (publisher, id) 找 —— 那是唯一不随名字变的；再退回按当前名字找。
+  const owned = owner ? findByOwner(root, owner) : null;
+  if (owned) return dropOne(owned);
   const hit = name ? listCases().filter((c) => c.name === name) : [];
   if (hit.length === 1) return dropOne(path.join(root, hit[0].group, hit[0].name));
   throw new Error(`库里找不到「${name ?? "这条用例"}」了（可能被改名或搬组）：先在用例库里手动处理`);
+}
+
+/** 按 (publisher, id) 在库里找市场装过的那条。 */
+function findByOwner(root: string, owner: { publisher: string; id: string }): string | null {
+  if (!fs.existsSync(root)) return null;
+  for (const group of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!group.isDirectory() || group.name.startsWith(".")) continue;
+    for (const one of fs.readdirSync(path.join(root, group.name), { withFileTypes: true })) {
+      if (!one.isDirectory() || one.name.startsWith(".")) continue;
+      const abs = path.join(root, group.name, one.name);
+      const meta = readJson<{ publisher?: string; id?: string }>(path.join(abs, ".market-meta.json"), {});
+      if (meta.publisher === owner.publisher && meta.id === owner.id) return abs;
+    }
+  }
+  return null;
 }
 
 /** 只删市场装的那一份；走 store 的 `removeCase`，账本（e2e-runs）与空组才会一起收掉。 */
@@ -244,5 +261,6 @@ function dropOne(abs: string): void {
   }
   const parts = path.relative(path.resolve(e2eRoot()), abs).split(path.sep);
   if (parts.length !== 2) throw new Error("这条用例的位置不对劲，先在用例库里手动处理");
-  removeCase(parts[0], parts[1]);
+  // `removeCase` 把 rmSync 的异常吞成 false：这里必须认这个返回值，否则账本撤了、目录还在。
+  if (!removeCase(parts[0], parts[1])) throw new Error("删不掉这条用例（文件被占用？）：关掉占用的程序再试");
 }

@@ -116,6 +116,13 @@
   background: var(--sunken);
 }
 
+/* 自己画了 .lan-clear 的「×」：原生搜索叉会和它叠在同一块地方（其他搜索框都这么关掉的）。 */
+.lan-search input::-webkit-search-cancel-button,
+.lan-search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .lan-search input {
   flex: 1;
   min-width: 0;

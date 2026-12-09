@@ -228,8 +228,6 @@ export interface LanRowActions {
   ro: boolean;
   /** 有写操作在飞：按钮一律禁用。 */
   busy: boolean;
-  /** 两步确认的告警态变了：让面板重画这一栏。 */
-  repaint: () => void;
   /** 自己的节点 id（等于发布者的条目多一颗「删除」）。 */
   selfNodeId: string | null;
   install: (it: LanMarketItem) => void;
@@ -316,10 +314,19 @@ function actButton(label: string, confirm: string, a: LanRowActions, run: () => 
   const b = el("button", "btn ghost", hot ? confirm : label);
   if (hot) b.classList.add("danger");
   b.disabled = a.ro || a.busy;
+  const show = (hot: boolean): void => {
+    b.textContent = hot ? confirm : label;
+    b.classList.toggle("danger", hot);
+  };
   b.onclick = () => {
     if (!armed()) {
       armedAt.set(key, Date.now() + 3000);
-      a.repaint();
+      show(true);
+      // 3 秒内没再点就把按钮变回原样：不靠「下一次恰好有重画」，否则过期了还写着「确认…？」，
+      // 用户点下去只是重新告警，看着像点了没反应。
+      window.setTimeout(() => {
+        if (!armed()) show(false);
+      }, 3050);
       return;
     }
     armedAt.delete(key);

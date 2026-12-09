@@ -38,7 +38,7 @@ const KEY = "pi.lanMarket.filter";
 
 /**
  * 筛选栏的类型与排序。`label` 存的是**中文原文**，用的时候再过 `tr()`：模块加载时 `bootLang()`
- * 还没跑，直接把 `tr()` 写在这里会永远停在中文（D110；`web/src/e2e/panel.ts` 的 `RESULT_KEY` 同理）。
+ * 还没跑，直接把 `tr()` 写在这里会永远停在中文（D110；`web/src/e2e/runs.ts` 的 `RESULT_KEY` 同理）。
  */
 export const LAN_TYPES: { id: "" | LanMarketType; label: string }[] = [
   { id: "", label: "全部" },
