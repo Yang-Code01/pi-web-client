@@ -19,6 +19,11 @@ const check = (name, ok, extra = "") => {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? `  — ${extra}` : ""}`);
 };
 
+/** 前置检查失败时页面可能没有这个按钮：没渲染就跳过，别让 30 秒默认超时把探针崩掉。 */
+const tap = async (loc) => {
+  if (await loc.count()) await loc.click().catch(() => undefined);
+};
+
 async function login(port) {
   const res = await fetch(`${base(port)}/api/login`, {
     method: "POST",
@@ -124,7 +129,7 @@ const pb = await mk(B, cb);
 await pa.goto(`${base(A)}/peer`, { waitUntil: "networkidle" });
 await pb.goto(`${base(B)}/peer`, { waitUntil: "networkidle" });
 
-await pa.getByText(groupName, { exact: false }).first().click();
+await tap(pa.getByText(groupName, { exact: false }).first());
 await pa.waitForTimeout(400);
 const groupBtn = pa.locator('.head .icon-btn[title="群语音通话"]');
 check("A 群标题栏有群通话按钮", (await groupBtn.count()) === 1);
@@ -195,7 +200,7 @@ check(
 check("B 没有因为 A 换页被踢出", await pb.locator(".group-call").isVisible());
 
 // #979 屏幕共享：A 共享 → B 收到视频帧；第二人被拒；A 停止；B 共享 → 主持人强制停止。
-await pa2.locator(".call-share:not(.force)").click();
+await tap(pa2.locator(".call-share:not(.force)"));
 await pa2
   .locator(".gc-screen")
   .waitFor({ state: "visible", timeout: 4000 })
@@ -229,11 +234,11 @@ check(
 check("B 收到共享声轨", (await pb.locator("audio.call-screen-audio").count()) > 0);
 const sound = pa2.locator(".call-share-audio");
 check("共享者能单独静音共享声", (await sound.count()) === 1);
-await sound.click();
-check("共享声已静音", (await sound.getAttribute("class")).includes("off"));
-await sound.click();
-check("共享声可恢复", !(await sound.getAttribute("class")).includes("off"));
-await pb.locator(".call-share:not(.force)").click();
+await tap(sound);
+check("共享声已静音", (await sound.getAttribute("class"))?.includes("off") === true);
+await tap(sound);
+check("共享声可恢复", !(await sound.getAttribute("class"))?.includes("off"));
+await tap(pb.locator(".call-share:not(.force)"));
 await pb.waitForTimeout(350);
 check(
   "第二人共享被拒并提示",
@@ -244,20 +249,20 @@ check(
       .catch(() => "")
   ).includes("有人正在共享"),
 );
-await pa2.locator(".call-share:not(.force)").click();
+await tap(pa2.locator(".call-share:not(.force)"));
 await pb
   .locator(".gc-screen")
   .waitFor({ state: "detached", timeout: 4000 })
   .catch(() => {});
 check("A 停止后 B 回墙", (await pb.locator(".gc-screen").count()) === 0);
 check("停止后共享声轨消失", (await pb.locator("audio.call-screen-audio").count()) === 0);
-await pb.locator(".call-share:not(.force)").click();
+await tap(pb.locator(".call-share:not(.force)"));
 await pa2
   .locator(".gc-screen")
   .waitFor({ state: "visible", timeout: 4000 })
   .catch(() => {});
 check("B 也能共享给 A", await pa2.locator(".gc-screen").isVisible());
-await pa2.locator(".call-share.force").click();
+await tap(pa2.locator(".call-share.force"));
 await pb
   .locator(".gc-screen")
   .waitFor({ state: "detached", timeout: 4000 })
@@ -294,7 +299,7 @@ if (await pa2.locator(".call-muteall").count()) {
 
 const aState = await json(A, ca, "/api/peer/call/state");
 check("主持人会议进行中", Boolean(aState.call?.callId));
-await pa2.locator(".call-hang").click();
+await tap(pa2.locator(".call-hang"));
 await pb.waitForTimeout(1200);
 check("主持人挂断后会议继续", await pb.locator(".group-call").isVisible());
 check(
@@ -307,7 +312,7 @@ check(
   ).includes("主持人已离开"),
 );
 // 新页面打开时停在「我」页，先回到群聊，卡片才会出现在消息流里。
-await pa2.getByText(groupName, { exact: true }).first().click();
+await tap(pa2.getByText(groupName, { exact: true }).first());
 await pa2.waitForTimeout(400);
 const back = pa2.getByText("进入会议", { exact: true }).first();
 if (await back.count()) await back.click();

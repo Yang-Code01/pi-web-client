@@ -23,7 +23,7 @@ export function endState(value: unknown): CallPayload["state"] {
 }
 
 export function canEndCall(session: CallSession, token: string, from: string): boolean {
-  if (![...session.tokens.values()].includes(token)) return false;
+  if (!token || ![...session.tokens.values()].includes(token)) return false;
   if (session.role === "host") {
     // 群会议不能由客人结束；1:1（含切到本机 SFU 的中转）只认被叫那一份 token。
     if (session.mode === "group" && !session.relay) return false;

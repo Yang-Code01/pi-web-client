@@ -611,7 +611,7 @@ function inFlight(t: Transfer): boolean {
   return t.status === "sending" || t.status === "receiving";
 }
 
-/** 本次开页面期间「我发出去过 / 亲眼看到开始传」的传输 id；失败卡只留这一批，自己刚发送拿到 id 时也要记账。 */
+/** 本次开页面期间「我发出去过 / 亲眼看到开始传」的传输 id：/transfers 的失败记录会留到 peer 重启（最多 20 条），不设闸隔天就会看到一串昨夜红卡；发给离线联系人在 Files.run() 开头就抛、轮询看不到 sending，所以自己发送拿到 id 时也要记账；失败卡只留这一批。 */
 const seenInFlight = new Set<string>();
 
 /** 正在传 / 传失败的传输，按开始时间排，补进消息流；认会话用 `thread ?? peerId`。 */
@@ -1783,7 +1783,8 @@ function renderChat(): void {
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
   const view = cardViewToggle();
-  const callBtn = t.group ? null : callButton(t, () => void calls.start(t), S.view?.status?.online);
+  const callBtn =
+    t.group || t.nodeId === myId() ? null : callButton(t, () => void calls.start(t), S.view?.status?.online);
   const groupBtn = groupCallButton(t, myId(), S.view?.status?.online ?? [], calls, layerEl, closeLayer);
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),

@@ -24,7 +24,9 @@ async function login(port) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ passphrase: "test" }),
   });
-  const [pair] = (res.headers.get("set-cookie") ?? "").split(";");
+  const raw = res.headers.get("set-cookie") ?? "";
+  if (!res.ok || !raw) throw new Error(`登录失败 :${port} HTTP ${res.status}`);
+  const [pair] = raw.split(";");
   const [name, ...rest] = pair.split("=");
   return { name, value: rest.join("=") };
 }
@@ -56,7 +58,8 @@ await pa
   .click()
   .catch(() => {});
 await pa.waitForTimeout(400);
-await pa.locator('.head .icon-btn[title="语音通话"]').click();
+const callBtn = pa.locator('.head .icon-btn[title="语音通话"]');
+if (await callBtn.count()) await callBtn.click();
 const ring = pb.locator(".peer-call-ring");
 await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
 check("B 主页面响铃", await ring.isVisible());
@@ -90,7 +93,7 @@ check("A 没有收到新来电横幅", (await pa.locator(".call-ring").count()) 
 check("B 刷新后收得到远端音轨", (await pb.locator("audio.call-audio").count()) > 0);
 
 // 收尾：A 挂断。
-await pa.locator(".call-hang").click();
+if (await pa.locator(".call-hang").count()) await pa.locator(".call-hang").click();
 await pa.waitForTimeout(800);
 check("A 通话层消失", (await pa.locator(".call-layer").count()) === 0);
 check("B 通话层消失", (await pb.locator(".call-layer").count()) === 0);

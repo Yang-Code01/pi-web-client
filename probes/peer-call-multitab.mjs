@@ -54,7 +54,8 @@ await pa
   .click()
   .catch(() => {});
 await pa.waitForTimeout(400);
-await pa.locator('.head .icon-btn[title="语音通话"]').click();
+const callBtn = pa.locator('.head .icon-btn[title="语音通话"]');
+if (await callBtn.count()) await callBtn.click();
 const ring = pb.locator(".peer-call-ring");
 await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
 if (await ring.isVisible()) await pb.locator(".pcr-btn.yes").click();
@@ -83,7 +84,7 @@ const toast = (
 check("第二个标签提示已在另一标签接听", /另一标签/.test(toast), toast);
 check("第一个标签仍在通话中", await frame.locator(".call-layer").isVisible());
 
-await pa.locator(".call-hang").click();
+if (await pa.locator(".call-hang").count()) await pa.locator(".call-hang").click();
 await pa.waitForTimeout(800);
 check("挂断后第一个标签通话层消失", (await frame.locator(".call-layer").count()) === 0);
 

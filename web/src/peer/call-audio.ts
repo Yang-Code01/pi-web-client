@@ -52,13 +52,11 @@ export function attachMicAudio(ui: AudioUi, track: MediaStreamTrack): void {
 export function attachReceiverAudio(
   ui: AudioUi,
   pc: RTCPeerConnection | null,
-  screenAudio?: RTCRtpTransceiver | null,
+  screenAudio: RTCRtpTransceiver | null,
 ): void {
-  const txs = pc?.getTransceivers() ?? [];
-  txs.forEach((tx, i) => {
-    const screen = screenAudio ? tx === screenAudio : i === SCREEN_AUDIO_SLOT[ui.mode];
-    if (!screen && tx.receiver.track?.kind === "audio") attachMicAudio(ui, tx.receiver.track);
-  });
+  for (const tx of pc?.getTransceivers() ?? []) {
+    if (tx !== screenAudio && tx.receiver.track?.kind === "audio") attachMicAudio(ui, tx.receiver.track);
+  }
 }
 
 export function clearScreenAudio(ui: AudioUi): void {

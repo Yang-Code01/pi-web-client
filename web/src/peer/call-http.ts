@@ -1,5 +1,9 @@
 import { tr } from "../i18n/index.ts";
 
+export interface CallHttpError extends Error {
+  status?: number;
+}
+
 export const POST = async <T>(url: string, body?: unknown): Promise<T> => {
   const res = await fetch(url, {
     method: "POST",
@@ -7,7 +11,11 @@ export const POST = async <T>(url: string, body?: unknown): Promise<T> => {
     body: JSON.stringify(body ?? {}),
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(data.error ?? `HTTP ${res.status}`) as CallHttpError;
+    err.status = res.status;
+    throw err;
+  }
   return data;
 };
 

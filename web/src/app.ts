@@ -4923,11 +4923,7 @@ export class App {
     this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
-    // 内网通那扇的几何句柄：只有真正销毁（park 失败）时才收掉；保活/重开（none）都留着。
-    if (peerAction === "discard") {
-      this.peerGeom?.dispose();
-      this.peerGeom = null;
-    }
+    // 内网通那扇的几何句柄由 disposePeerSheet 一并收掉（discard 时）。
     // #971：通话中弹层已藏起来，iframe 原样留着；通话结束由 onIdle 收掉。
     if (peerAction === "discard") this.disposePeerSheet();
     this.display.wsPane = null;

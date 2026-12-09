@@ -27,6 +27,20 @@ export class PeerCallBanner {
 
   constructor(host: CallBannerHost) {
     this.host = host;
+    // 刷新时 push 可能已经发过：补查一次当前响铃，避免页面永远不知道有来电。
+    void this.sync();
+  }
+
+  private async sync(): Promise<void> {
+    if (this.host.peerSheetOpen() || this.callId) return;
+    try {
+      const data = await GET<{ calls?: RingMsg[] }>("/api/peer/call/ringing");
+      if (this.callId) return;
+      const m = data.calls?.[0];
+      if (m?.callId && m.from) this.ring(m);
+    } catch {
+      /* peer 没起来：等 push */
+    }
   }
 
   handle(msg: unknown): void {
@@ -78,8 +92,8 @@ export class PeerCallBanner {
       this.hide();
       this.host.openPeer();
     } catch (err) {
-      const msg = (err as Error).message;
-      this.host.toast(msg.includes("没有这个来电") ? tr("通话已在另一标签接听") : msg);
+      const e = err as { message: string; status?: number };
+      this.host.toast(e.status === 404 ? tr("通话已在另一标签接听") : e.message);
     }
   }
 

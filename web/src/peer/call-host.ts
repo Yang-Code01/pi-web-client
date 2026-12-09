@@ -12,7 +12,10 @@ export function initCallHost(host: CallUiHost): CallUi {
   window.addEventListener("message", (ev: MessageEvent) => {
     if (ev.source !== window.parent || ev.origin !== window.location.origin) return;
     const data = ev.data as { type?: string; cmd?: string; visible?: boolean; action?: string } | null;
-    if (data?.type === "peer-call-cmd") ui.command(data);
+    if (data?.type !== "peer-call-cmd") return;
+    // visible 只由 peer-polls 管：它要同时暂停消息/线程/联系人轮询。
+    if (data.cmd === "visible") return;
+    ui.command(data);
   });
   return ui;
 }

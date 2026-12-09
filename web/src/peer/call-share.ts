@@ -106,7 +106,7 @@ export async function stopShare(ui: ShareUi): Promise<void> {
       .post("group-share", { callId: ui.active.callId, on: false })
       .catch((err) => ui.toast((err as Error).message || tr("停止共享失败")));
   } else {
-    await ui.post("share", { on: false }).catch(() => undefined);
+    await ui.post("share", { on: false }).catch((err) => ui.toast((err as Error).message || tr("停止共享失败")));
   }
   ui.paintCurrent(tr("通话中"));
 }

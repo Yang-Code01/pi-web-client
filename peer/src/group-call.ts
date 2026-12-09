@@ -1,8 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import http from "node:http";
-import { lanAddress, readJson, text } from "./call-util.ts";
+import { identityOf, lanAddress, readJson, text } from "./call-util.ts";
 import { EVENT_KEEP } from "./call-constants.ts";
 import { statePath } from "./config.ts";
 import { durationText } from "./call-history.ts";
@@ -156,12 +155,7 @@ export class GroupCallService {
   }
 
   private identity(): PeerIdentity {
-    return {
-      nodeId: this.opts.nodeId,
-      nickname: this.opts.cfg.nickname,
-      hostname: os.hostname(),
-      port: this.opts.cfg.port,
-    };
+    return identityOf(this.opts.nodeId, this.opts.cfg);
   }
 
   startRelay(
@@ -333,7 +327,7 @@ export class GroupCallService {
     const session = this.sessions.get(text(body.callId));
     const member = this.member(session, text(body.token), text(body.nodeId));
     if (!session || !member) throw new Error("bad token");
-    if (session.state === "ended") throw new Error("call ended");
+    if (session.state === "ended" || member.state === "left") throw new Error("已不在会议");
     const joined = [...session.members.values()].filter((item) => item.state === "joined").length;
     if (member.state === "ringing" && joined >= MAX_PARTICIPANTS) {
       member.state = "left";

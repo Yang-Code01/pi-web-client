@@ -30,7 +30,13 @@ const MAX_GROUP_CALL = 50;
 export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost): PeerDialog {
   const members = target.members.filter((m) => m.nodeId !== target.selfId);
   const online = new Map(host.online.map((p) => [p.nodeId, p]));
-  const supports = (nodeId: string): boolean => online.get(nodeId)?.capabilities?.includes(CALL_CAPABILITY) === true;
+  const supports = (nodeId: string): boolean => {
+    const peer = online.get(nodeId);
+    if (!peer) return false;
+    // 能力未知（页面刚开、S.view 还没回）或老对端不上报 capabilities：按可用处理，
+    // 与 1:1 callButton 的口径一致；真的不支持时由服务端邀请失败。
+    return !peer.capabilities || peer.capabilities.includes(CALL_CAPABILITY);
+  };
   const candidates = members.filter((m) => supports(m.nodeId));
   const callable = candidates.slice(0, MAX_GROUP_CALL - 1);
   const unsupported = members.filter((m) => online.has(m.nodeId) && !supports(m.nodeId));

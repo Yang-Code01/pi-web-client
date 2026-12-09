@@ -4621,10 +4621,12 @@ label.group-row {
   gap: 12px;
   width: min(330px, calc(100% - 24px));
   padding: 12px;
-  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border: 0.5px solid var(--mac-glass-line);
   border-radius: 18px;
-  background: var(--mac-glass-strong, var(--panel));
-  box-shadow: var(--mac-shadow-menu, var(--pi-window-shadow));
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-menu);
 }
 .call-ring-av {
   width: 42px;

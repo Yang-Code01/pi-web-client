@@ -47,7 +47,6 @@ export class CallUi {
   private connectedAt = 0;
   private timer = 0;
   private ended = false;
-  private visible = true;
   private ownerWarned = false;
   mode: "direct" | "group" = "direct";
   private group: { id: string; title: string } | null = null;
@@ -119,7 +118,7 @@ export class CallUi {
   }
 
   async tick(): Promise<void> {
-    if (!this.visible || this.active) return;
+    if (this.active) return;
     if (this.ring) {
       await this.refreshRing();
       return;
@@ -208,12 +207,7 @@ export class CallUi {
   }
 
   /** 父窗口菜单 / 浮条发来的命令（#974 会用到）。 */
-  command(cmd: { cmd?: string; action?: string; visible?: boolean }): void {
-    if (cmd.cmd === "visible") {
-      this.visible = cmd.visible !== false;
-      if (this.visible) void this.tick();
-      return;
-    }
+  command(cmd: { cmd?: string; action?: string }): void {
     if (cmd.cmd === "toggle-mute" || cmd.action === "mute") this.toggleMute();
     if (cmd.cmd === "hangup" || cmd.action === "hangup") void this.hangup();
   }
@@ -645,7 +639,8 @@ export class CallUi {
     node.textContent = durationText(sec);
   }
 
-  private paint(peer: CallPeer, status: string): void {
+  /** 撤来电卡、通知浮条、拿到通话层；paint 与 paintGroup 共用。 */
+  private shell(): HTMLElement {
     this.incoming?.remove();
     this.incoming = null;
     this.notify();
@@ -653,17 +648,39 @@ export class CallUi {
       this.layer = h("div", "call-layer");
       document.body.append(this.layer);
     }
+    this.layer.classList.add("on");
+    return this.layer;
+  }
+
+  private media(): {
+    screen: { nodeId: string; nickname: string } | null;
+    screenStream: MediaStream | null;
+    sharing: boolean;
+    screenAudio: boolean;
+    screenAudioMuted: boolean;
+  } {
+    return {
+      screen: this.screen,
+      screenStream: this.sharingScreen ? this.localScreenStream : this.screenStream,
+      sharing: this.sharingScreen,
+      screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
+      screenAudioMuted: this.screenAudioMuted,
+    };
+  }
+
+  private mount(box: HTMLElement): void {
+    this.shell().replaceChildren(box);
+    this.paintClock();
+  }
+
+  private paint(peer: CallPeer, status: string): void {
     const box = renderDirect(
       {
         nickname: peer.nickname,
         relay: this.relay,
         status,
         muted: this.muted,
-        screen: this.screen,
-        screenStream: this.sharingScreen ? this.localScreenStream : this.screenStream,
-        sharing: this.sharingScreen,
-        screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
-        screenAudioMuted: this.screenAudioMuted,
+        ...this.media(),
       },
       {
         onMute: () => this.toggleMute(),
@@ -675,9 +692,7 @@ export class CallUi {
         onHangup: () => void this.hangup(),
       },
     );
-    this.layer.replaceChildren(box);
-    this.layer.classList.add("on");
-    this.paintClock();
+    this.mount(box);
   }
 
   private paintLive(status: string): void {
@@ -688,13 +703,6 @@ export class CallUi {
   }
 
   private paintGroup(status: string): void {
-    this.incoming?.remove();
-    this.incoming = null;
-    this.notify();
-    if (!this.layer) {
-      this.layer = h("div", "call-layer");
-      document.body.append(this.layer);
-    }
     const box = renderGroup(
       {
         title: this.group?.title ?? tr("群通话"),
@@ -706,11 +714,7 @@ export class CallUi {
         hostAway: this.hostAway,
         relay: this.relay,
         status: this.hostAway ? tr("主持人已离开") : status,
-        screen: this.screen,
-        screenStream: this.sharingScreen ? this.localScreenStream : this.screenStream,
-        sharing: this.sharingScreen,
-        screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
-        screenAudioMuted: this.screenAudioMuted,
+        ...this.media(),
         quality: this.sharingScreen || this.screen ? qualityLabel(this.shareTier) : "",
       },
       {
@@ -726,9 +730,7 @@ export class CallUi {
         onHangup: () => void this.hangup(),
       },
     );
-    this.layer.replaceChildren(box);
-    this.layer.classList.add("on");
-    this.paintClock();
+    this.mount(box);
   }
 
   private handleDirectShare(ev: CallEvent): void {
@@ -811,7 +813,10 @@ export class CallUi {
     this.relay = false;
     this.relayDirect = false;
     this.relayStarting = false;
-    if (this.directTimer) window.clearTimeout(this.directTimer);
+    if (this.directTimer) {
+      window.clearTimeout(this.directTimer);
+      this.directTimer = 0;
+    }
     this.incoming?.remove();
     this.incoming = null;
     this.ring = null;

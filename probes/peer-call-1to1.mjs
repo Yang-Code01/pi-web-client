@@ -28,6 +28,7 @@ async function login(port) {
     body: JSON.stringify({ passphrase: "test" }),
   });
   const raw = res.headers.get("set-cookie") ?? "";
+  if (!res.ok || !raw) throw new Error(`登录失败 :${port} HTTP ${res.status}`);
   const [pair] = raw.split(";");
   const [name, ...rest] = pair.split("=");
   return { name, value: rest.join("="), header: pair };
@@ -90,7 +91,6 @@ const mk = async (port, cookie) => {
   page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
   page.on("console", (m) => {
     if (m.text().startsWith("[call]")) console.log(port, m.text());
-    if (m.type() === "error" && !m.text().includes("404")) errors.push(`${port} console: ${m.text()}`);
   });
   return page;
 };

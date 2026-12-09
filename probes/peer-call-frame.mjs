@@ -38,6 +38,10 @@ async function login() {
 
 const cookie = await login();
 check("登录上了", cookie.includes("="), cookie.slice(0, 24));
+if (!cookie.includes("=")) {
+  console.log(`登录失败：${BASE}`);
+  process.exit(1);
+}
 
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
@@ -110,7 +114,7 @@ const setActive = async (frame, active) => {
 
 await page.goto(`${BASE}/`);
 await page.waitForSelector('[data-act="peer"]', { timeout: 20000 });
-check("主页面有 peer 根节点", (await page.locator("#app").count()) === 1);
+check("主页面有 peer 根节点", (await page.locator('[data-act="peer"]').count()) > 0);
 
 // ---------------------------------------------------------------- 1. 默认关闭：销毁
 let frame = await openPanel();

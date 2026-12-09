@@ -164,7 +164,7 @@ const clockB = await frame
 check("中转后计时在走", clockA !== "00:00" && clockB !== "00:00", `${clockA} / ${clockB}`);
 
 // 挂断后两边结束，历史仍是一条 call 卡片。
-await pa.locator(".call-hang").click();
+if (await pa.locator(".call-hang").count()) await pa.locator(".call-hang").click();
 await sleep(900);
 check("A 通话层消失", (await pa.locator(".call-layer").count()) === 0);
 check("B 通话层消失", (await frame.locator(".call-layer").count()) === 0);

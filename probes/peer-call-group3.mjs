@@ -74,10 +74,15 @@ const ok = (name, pass, extra = "") => {
   if (!pass) failed++;
 };
 
-await pa.getByText(groupName, { exact: false }).first().click();
+/** 前置步骤失败时按钮可能没渲染：没渲染就跳过，别让默认 30 秒超时把探针崩掉。 */
+const tap = async (loc) => {
+  if (await loc.count()) await loc.click().catch(() => undefined);
+};
+
+await tap(pa.getByText(groupName, { exact: false }).first());
 await pa.waitForTimeout(300);
-await pa.locator('.head .icon-btn[title="群语音通话"]').click();
-await pa.getByText("开始通话", { exact: true }).click();
+await tap(pa.locator('.head .icon-btn[title="群语音通话"]'));
+await tap(pa.getByText("开始通话", { exact: true }));
 for (const p of [pb, pc]) {
   const yes = p.locator(".call-ring .yes");
   const seen = await yes
@@ -91,17 +96,31 @@ await pa.waitForTimeout(4000);
 ok("A 头像墙 3 人", (await pa.locator(".gc-person").count()) === 3);
 ok("B 头像墙 3 人", (await pb.locator(".gc-person").count()) === 3);
 ok("C 头像墙 3 人", (await pc.locator(".gc-person").count()) === 3);
-ok("A 群计时在走", (await pa.locator(".call-clock").innerText()) !== "00:00");
+ok(
+  "A 群计时在走",
+  (await pa
+    .locator(".call-clock")
+    .innerText()
+    .catch(() => "00:00")) !== "00:00",
+);
 
-await pa.locator(".call-muteall").click();
+await tap(pa.locator(".call-muteall"));
 await pa.waitForTimeout(1200);
 ok("B 被全员静音", (await pb.locator(".call-mic").getAttribute("class"))?.includes("off") === true);
 ok("C 被全员静音", (await pc.locator(".call-mic").getAttribute("class"))?.includes("off") === true);
 
-await pa.locator(".call-hang").click();
+await tap(pa.locator(".call-hang"));
 await pa.waitForTimeout(2000);
 const layers = await Promise.all([pa, pb, pc].map((p) => p.locator(".call-layer.on").count()));
 ok("主持人离开后会议继续", layers[0] === 0 && layers[1] === 1 && layers[2] === 1, layers.join("/"));
+
+// 收尾：会议在主持人离开后还在跑；用 group-end 清掉 SFU 与 group-calls.json 里的活会话。
+const st = await api(A, ca, "/api/peer/call/state").catch(() => null);
+if (st?.call?.callId)
+  await api(A, ca, "/api/peer/call/group-end", {
+    method: "POST",
+    body: JSON.stringify({ callId: st.call.callId }),
+  }).catch(() => undefined);
 
 await browser.close();
 console.log(failed ? `\n${failed} 项失败` : "\n全过");

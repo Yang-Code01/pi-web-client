@@ -218,7 +218,7 @@ export class CallService {
     );
   }
 
-  acceptLocal(callId: string): Record<string, unknown> {
+  async acceptLocal(callId: string): Promise<Record<string, unknown>> {
     const session = this.sessions.get(callId);
     if (!session) throw new Error("没有这个来电");
     if (session.role !== "guest" || session.state !== "ringing") throw new Error("没有这个来电");
@@ -226,19 +226,25 @@ export class CallService {
     session.state = "active";
     session.startedAt = Date.now();
     this.emit(session, "accepted", this.opts.nodeId);
-    if (session.mode === "group") {
-      void this.send(session.hostAddr, session.hostPort, "/call/group/joined", {
+    try {
+      if (session.mode === "group") {
+        await this.send(session.hostAddr, session.hostPort, "/call/group/joined", {
+          callId,
+          token: session.tokens.get(this.opts.nodeId),
+          nodeId: this.opts.nodeId,
+        });
+        return this.groupCreds(session);
+      }
+      await this.send(session.hostAddr, session.hostPort, "/call/accept", {
         callId,
         token: session.tokens.get(this.opts.nodeId),
-        nodeId: this.opts.nodeId,
-      }).catch((err) => this.opts.log(`进会回执失败：${(err as Error).message}`));
-      return this.groupCreds(session);
+        from: identityOf(this.opts.nodeId, this.opts.cfg),
+      });
+    } catch (err) {
+      // 主叫已超时或回执丢失：本地不能停在 active，否则 busy 会一直挡后续来电。
+      this.finish(session, "failed", "error");
+      throw err;
     }
-    void this.send(session.hostAddr, session.hostPort, "/call/accept", {
-      callId,
-      token: session.tokens.get(this.opts.nodeId),
-      from: identityOf(this.opts.nodeId, this.opts.cfg),
-    }).catch((err) => this.opts.log(`接听回执失败：${(err as Error).message}`));
     return {
       callId,
       token: session.tokens.get(this.opts.nodeId),
@@ -302,16 +308,7 @@ export class CallService {
     }, SESSION_KEEP_MS).unref?.();
     if (session.relay) {
       if (session.role === "host") this.group.endRelay(session.callId);
-      appendDirect(
-        this.historyDeps(),
-        session.role === "guest" ? session.hostNodeId : session.peerNodeId,
-        state,
-        session,
-        reason,
-      );
-      return;
-    }
-    if (session.mode === "group") {
+    } else if (session.mode === "group") {
       // 群通话历史由发起者的 SFU 统一落盘（成员离开时它写 active/ended）；本机只给客人留一份。
       if (session.role === "guest") appendGroup(this.historyDeps(), session, state, reason);
       return;
@@ -456,7 +453,7 @@ export class CallService {
   ) {
     if (!loopback) return (send(403, { error: "loopback only" }), true);
     const body = await readJson(req);
-    send(200, this.acceptLocal(text(body.callId)));
+    send(200, await this.acceptLocal(text(body.callId)));
     return true;
   }
 

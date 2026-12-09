@@ -72,7 +72,11 @@ export async function handlePeerCallRequest(
       }
     }
   }
-  await route.run({ ...opts, url, req, send }, () => Promise.resolve(body));
+  try {
+    await route.run({ ...opts, url, req, send }, () => Promise.resolve(body));
+  } catch (err) {
+    fail({ ...opts, url, req, send }, err);
+  }
   return true;
 }
 
@@ -93,12 +97,8 @@ function fail(ctx: PeerCallRouteCtx, err: unknown): void {
 }
 
 async function start(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    const data = await body();
-    ctx.send(200, await ctx.peer.startCall(text(data.peer), text(data.title)));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  const data = await body();
+  ctx.send(200, await ctx.peer.startCall(text(data.peer), text(data.title)));
 }
 
 async function relay(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
@@ -106,70 +106,42 @@ async function relay(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, u
     ctx.send(403, { error: "loopback only" });
     return;
   }
-  try {
-    const data = await body();
-    ctx.send(200, await ctx.peer.startRelay(text(data.callId)));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  const data = await body();
+  ctx.send(200, await ctx.peer.startRelay(text(data.callId)));
 }
 
 async function groupStart(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    const data = await body();
-    if (!Array.isArray(data.members) || data.members.length === 0) throw new Error("members 必须是非空数组");
-    const members = data.members.map((item) => {
-      if (typeof item !== "string" || !item.trim()) throw new Error("members 里只能是 nodeId");
-      return item.trim();
-    });
-    ctx.send(200, await ctx.peer.startGroupCall(text(data.group), text(data.title), members));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  const data = await body();
+  if (!Array.isArray(data.members) || data.members.length === 0) throw new Error("members 必须是非空数组");
+  const members = data.members.map((item) => {
+    if (typeof item !== "string" || !item.trim()) throw new Error("members 里只能是 nodeId");
+    return item.trim();
+  });
+  ctx.send(200, await ctx.peer.startGroupCall(text(data.group), text(data.title), members));
 }
 
 async function groupEvents(ctx: PeerCallRouteCtx): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.groupEvents(ctx.url.searchParams.toString()));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.groupEvents(ctx.url.searchParams.toString()));
 }
 
 async function groupShare(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    const data = await body();
-    ctx.send(
-      200,
-      await ctx.peer.groupShare(text(data.callId), data.on !== false, data.force === true, data.audio === true),
-    );
-  } catch (err) {
-    fail(ctx, err);
-  }
+  const data = await body();
+  ctx.send(
+    200,
+    await ctx.peer.groupShare(text(data.callId), data.on !== false, data.force === true, data.audio === true),
+  );
 }
 
 async function groupMuteAll(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.groupMuteAll(text((await body()).callId)));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.groupMuteAll(text((await body()).callId)));
 }
 
 async function groupEnd(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.groupEnd(text((await body()).callId)));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.groupEnd(text((await body()).callId)));
 }
 
 async function accept(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.acceptCall(text((await body()).callId)));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.acceptCall(text((await body()).callId)));
 }
 
 const DECLINE_REASONS = new Set(["declined", "busy", "dnd", "timeout", "hangup", "error", "interrupted"]);
@@ -180,50 +152,26 @@ function declineReason(value: unknown): string {
 }
 
 async function decline(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    const data = await body();
-    ctx.send(200, await ctx.peer.declineCall(text(data.callId), declineReason(data.reason)));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  const data = await body();
+  ctx.send(200, await ctx.peer.declineCall(text(data.callId), declineReason(data.reason)));
 }
 
 async function rtc(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.callRtc(await body()));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.callRtc(await body()));
 }
 
 async function events(ctx: PeerCallRouteCtx): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.callEvents(ctx.url.searchParams.toString()));
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.callEvents(ctx.url.searchParams.toString()));
 }
 
 async function state(ctx: PeerCallRouteCtx): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.callState());
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.callState());
 }
 
 async function rejoin(ctx: PeerCallRouteCtx): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.rejoinCall());
-  } catch (err) {
-    fail(ctx, err);
-  }
+  ctx.send(200, await ctx.peer.rejoinCall());
 }
 
 async function ringing(ctx: PeerCallRouteCtx): Promise<void> {
-  try {
-    ctx.send(200, await ctx.peer.ringingCalls());
-  } catch (err) {
-    ctx.send(400, { error: (err as Error).message });
-  }
+  ctx.send(200, await ctx.peer.ringingCalls());
 }
