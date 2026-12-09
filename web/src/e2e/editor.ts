@@ -41,7 +41,10 @@ export function paintEditor(d: Draft, o: EditorOpts): HTMLElement {
   acts.append(save, cancel);
   head.append(title, el("span", "spacer"), acts);
   wrap.append(head);
-  if (o.error) wrap.append(el("div", "e2e-error", o.error));
+  // 错误行一直挂着（空的时候 hidden）：编辑态不会因为报错整块重建，见 panel.paintPane 的守卫。
+  const err = el("div", "e2e-error", o.error ?? "");
+  err.hidden = !o.error;
+  wrap.append(err);
 
   const form = el("div", "e2e-form");
   form.append(

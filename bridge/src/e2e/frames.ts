@@ -210,6 +210,13 @@ async function publishCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   ctx.log(`e2e.publish ${group} ×${names.length}（失败 ${failed.length}）`);
 }
 
+/** `e2e.run` 开出去的会话 → 它跑的是哪一条（`组\u0000用例`）：会话名只有用例名，拦重复得靠它。 */
+const runningCases = new Map<string, string>();
+
+function caseKey(group: string, name: string): string {
+  return `${group}\u0000${name}`;
+}
+
 /** 自动执行（D557）：建会话 → 自动发第一句 → 页面跳过去。 */
 async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   const group = str(msg.group);
@@ -224,8 +231,14 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     ctx.send({ type: "e2e.error", op: "run", message: "这是手工用例，只能交给 agent 做" });
     return;
   }
-  // D557 的拦重复：同名且还在跑（含正在启动）就先问，不默默开第二份。
-  const busy = ctx.sessions.list().find((s) => s.name === name && (s.running || s.starting));
+  // D557 的拦重复：同一条用例且还在跑（含正在启动）就先问，不默默开第二份。
+  // 会话名只有用例名，两个组有同名用例时得靠 running 表分：表里没有的（桥重启前开的）退回按名字判。
+  const key = caseKey(group, name);
+  const busy = ctx.sessions.list().find((s) => {
+    if (!s.running && !s.starting) return false;
+    const known = runningCases.get(s.id);
+    return known ? known === key : s.name === name;
+  });
   if (busy && msg.force !== true) {
     ctx.send({ type: "e2e.run.blocked", group, name, sessionId: busy.id });
     return;
@@ -243,6 +256,7 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     ctx.send({ type: "e2e.error", op: "run", message: `开会话失败：${(err as Error)?.message ?? String(err)}` });
     return;
   }
+  runningCases.set(session.state.id, key);
   ctx.send({ type: "e2e.ran", group, name, sessionId: session.state.id });
   ctx.log(`e2e.run ${group}/${name} → ${session.state.id}`);
   // 会话刚 live 时 pi 还在装扩展；`prompt()` 自己会进 boot 队列（D178），所以这里直接发。

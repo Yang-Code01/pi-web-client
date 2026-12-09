@@ -22,14 +22,12 @@ const { checkName, looksLikeTicket, RUN_KEEP } = await import("../src/e2e/model.
 const { e2eRoot, listCases, readCase, recordRun, removeCase, renameGroup, runsRoot, saveCase } =
   await import("../src/e2e/store.ts");
 
-// 收尾删掉临时状态目录（失败分支的 process.exit(1) 也要走到这里）。
+// 收尾删掉临时状态目录（node:test 下断言失败也是一次正常退出，照样走这里）。
 process.on("exit", () => {
-  for (const dir of [stateRoot]) {
-    try {
-      fs.rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* 删不掉就留着，别在退出时抛 */
-    }
+  try {
+    fs.rmSync(stateRoot, { recursive: true, force: true });
+  } catch {
+    /* 删不掉就留着，别在退出时抛 */
   }
 });
 

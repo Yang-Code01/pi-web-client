@@ -14,8 +14,11 @@ export const MAX_FILES = 400;
 
 export function safeName(raw: string): string {
   const s = String(raw ?? "").trim();
-  if (!s || s === "." || s === ".." || s.length > 64 || /[/\\\0]/.test(s))
-    throw new Error("名字不合法（不能有路径分隔符）");
+  // 按原因分条报（与 e2e 侧的 `checkName` 同一口径）：只说「不能有路径分隔符」会让粘了 70 字名字的人靠猜。
+  if (!s) throw new Error("名字不能为空");
+  if (s === "." || s === "..") throw new Error("名字不能是「.」或「..」");
+  if (s.length > 64) throw new Error("名字最多 64 个字符");
+  if (/[/\\\0]/.test(s)) throw new Error("名字不能包含路径分隔符");
   return s;
 }
 

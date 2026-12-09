@@ -21,12 +21,12 @@ const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-e2e-"));
 process.env.PI_WEB_STATE = stateRoot;
 
 const { normalizeRecord } = await import("../../peer/src/market.ts");
-const { installE2eCase, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
+const { installE2eCase, marketId, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
 const { extractPayload, MAX_FILE } = await import("../src/market-zip.ts");
 const store = await import("../src/e2e/store.ts");
 const { e2eRoot } = store;
 
-// 收尾删掉临时目录（失败分支的 process.exit(1) 也要走到这里）；用到的目录在测试里 push 进来。
+// 收尾删掉临时目录（node:test 下断言失败也是一次正常退出，照样走这里）；用到的目录在测试里 push 进来。
 const tmpDirs = [stateRoot];
 process.on("exit", () => {
   for (const dir of tmpDirs) {
@@ -146,6 +146,23 @@ test("非法名字直接拒，盘上不留东西", () => {
   // 越界如果真的落地，落点会在库根之外（`<state>/e2e/../etc`），所以「库里一个目录都没多」才是有意义的断言。
   assert.deepEqual(fs.readdirSync(e2eRoot()).sort(), before);
   assert.ok(!fs.existsSync(path.join(stateRoot, "etc")));
+});
+
+test("payload 里有多个顶层目录：拒绝，而不是让骨架把正文盖掉", () => {
+  const zip = Buffer.from(
+    zipSync({
+      "payload/A/CASE.md": new Uint8Array(Buffer.from("# A")),
+      "payload/B/CASE.md": new Uint8Array(Buffer.from("# B")),
+    }),
+  );
+  assert.throws(() => installE2eCase({ id: "x", name: "n", category: "g" }, zip), /多个顶层目录/);
+});
+
+test("marketId：不同拆法的组名 / 用例名不会撞成同一个 id", () => {
+  assert.notEqual(marketId("ABC-1", "2"), marketId("ABC", "1-2"));
+  // cleanId 把 `/` 也换成 `-`，靠哈希区分。
+  assert.notEqual(marketId("a/b", "c"), marketId("a-b", "c"));
+  assert.ok(marketId("x".repeat(80), "y".repeat(80)).length <= 64, "不超过 safeName 的 64 字");
 });
 
 test("空包拒装：报的是「payload/ 里没有文件」，不是随便一个崩溃", () => {

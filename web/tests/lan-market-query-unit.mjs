@@ -77,11 +77,12 @@ test("分类胶囊的条数只按「分类以外」的维度算（切了类型�
   assert.equal(q.filterExceptCats(items, { ...base, type: "e2e" }).length, 2);
   // 界面上的胶囊口径：类型 = e2e 时，「公司」只剩 1 条。
   const scope = q.filterExceptCats(items, { ...base, type: "e2e" });
+  // 条数相同按名字升序（`localeCompare(…, "zh-Hans-CN")`：工具 < 公司）。
   assert.deepEqual(
     q.lanCategories(scope).map((c) => [c.name, c.n]),
     [
-      ["公司", 1],
       ["工具", 1],
+      ["公司", 1],
     ],
   );
   // applyLanFilter 仍把分类叠上去。
@@ -120,19 +121,20 @@ test("类型 / 只看已安装 / 一级分类 / 关键字（名称+描述+发布
 });
 
 test("排序：时间倒序 / 名称 / 大小 / 发布者", () => {
-  // 四种排序各准备一条「只在它自己这个键上才翻转」的数据：原来四条断言全是 ["b","a"]，
-  // 把 size 写成按 at 排也照样绿，等于只证明了「排了一下」。
+  // 三个条目、四个键给出四个**互不相同**的顺序：任何一个分支写错 / 被删掉都会红。
+  // （以前两个条目时 name 和 at 恰好同序，把 name 分支删掉照样绿。）
   const items = [
-    item({ key: "old", name: "乙", at: 1, size: 30, nickname: "A" }),
-    item({ key: "new", name: "甲", at: 9, size: 10, nickname: "B" }),
+    item({ key: "a", name: "甲", at: 3, size: 10, nickname: "A" }),
+    item({ key: "b", name: "乙", at: 2, size: 30, nickname: "C" }),
+    item({ key: "c", name: "丙", at: 1, size: 20, nickname: "B" }),
   ];
   const base = q.emptyLanFilter();
   const ids = (f) => q.applyLanFilter(items, { ...base, ...f }).map((i) => i.key);
-  assert.deepEqual(ids({ sort: "at" }), ["new", "old"], "时间倒序");
-  assert.deepEqual(ids({ sort: "size" }), ["old", "new"], "大小倒序");
-  assert.deepEqual(ids({ sort: "publisher" }), ["old", "new"], "发布者按昵称升序");
-  // 名称按拼音（`localeCompare(…, "zh-Hans-CN")`）：甲 jiǎ < 乙 yǐ。
-  assert.deepEqual(ids({ sort: "name" }), ["new", "old"], "名称按拼音");
+  assert.deepEqual(ids({ sort: "at" }), ["a", "b", "c"], "时间倒序");
+  assert.deepEqual(ids({ sort: "size" }), ["b", "c", "a"], "大小倒序");
+  assert.deepEqual(ids({ sort: "publisher" }), ["a", "c", "b"], "发布者按昵称升序");
+  // 名称按拼音（zh-Hans-CN）：丙 bǐng < 甲 jiǎ < 乙 yǐ。
+  assert.deepEqual(ids({ sort: "name" }), ["c", "a", "b"], "名称按拼音");
   // 名称空时退回 id（否则一堆空名字的条目顺序靠运气）；id 要不同，否则只剩稳定排序。
   const blank = [item({ key: "z", id: "b", name: "" }), item({ key: "y", id: "a", name: "" })];
   assert.deepEqual(

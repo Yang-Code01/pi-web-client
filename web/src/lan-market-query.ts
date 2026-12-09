@@ -106,7 +106,10 @@ export function lanCategories(items: LanMarketItem[]): { name: string; n: number
     const name = topCat(it.category);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return [...counts].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  // 次级排序显式给 zh-Hans-CN：不写的话跟随系统区域设置，同一份数据在不同机器上顺序会不一样。
+  return [...counts]
+    .map(([name, n]) => ({ name, n }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "zh-Hans-CN"));
 }
 
 /** 命中判据：名称 + 描述 + 发布者 + 分类（D552 右侧搜索框的口径）。 */

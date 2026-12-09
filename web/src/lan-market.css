@@ -25,6 +25,13 @@
   background: var(--panel-2);
 }
 
+/* 标题与它管的胶囊是一组：窄版折成网格时按组排，title 不会跟别人的胶囊并排。 */
+.lan-rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .lan-rail-h {
   color: var(--faint);
   font: 500 11px/14px var(--sans);

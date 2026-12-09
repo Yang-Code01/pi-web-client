@@ -23,7 +23,7 @@ export interface CaseColumnOpts {
   /** 整组的名字：发布整组用的是它，不是筛选后的那几条。 */
   whole: string[];
   onFilter: (value: string) => void;
-  onPick: (group: string, name: string) => void;
+  onPick: (group: string, name: string) => void | Promise<void>;
   publishFoot: (names: string[]) => HTMLElement;
 }
 
@@ -43,6 +43,8 @@ export function caseColumn(o: CaseColumnOpts): HTMLElement {
 }
 
 export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
+  // 每次重画都是新建一个滚动容器（scrollTop 归零）：点一条靠下的用例会整列弹回顶部。
+  const top = slot.querySelector<HTMLElement>(".e2e-list")?.scrollTop ?? 0;
   slot.replaceChildren();
   if (!o.group) {
     slot.append(el("div", "e2e-empty", tr("先在左边选一个组")));
@@ -69,4 +71,5 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     list.append(row);
   }
   slot.append(list, o.publishFoot(o.whole));
+  list.scrollTop = top;
 }

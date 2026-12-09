@@ -80,7 +80,9 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
     };
     catWrap.append(pill);
   }
-  rail.append(el("div", "lan-rail-h", tr("分类")), catWrap);
+  const catGroup = el("div", "lan-rail-group");
+  catGroup.append(el("div", "lan-rail-h", tr("分类")), catWrap);
+  rail.append(catGroup);
 
   const typeWrap = el("div", "lan-pills");
   for (const t of LAN_TYPES) {
@@ -92,7 +94,9 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
     };
     typeWrap.append(pill);
   }
-  rail.append(el("div", "lan-rail-h", tr("类型")), typeWrap);
+  const typeGroup = el("div", "lan-rail-group");
+  typeGroup.append(el("div", "lan-rail-h", tr("类型")), typeWrap);
+  rail.append(typeGroup);
 
   const only = el("label", "lan-only");
   const cb = el("input");
@@ -107,14 +111,15 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   return rail;
 }
 
-/**
- * 搜索框。面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
- * - 输入法合成中（中文 / 日文选词）不触发 onChange —— 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢；
- * - 重建后把焦点与光标接回去，否则每敲一个字符焦点就丢一次。
- */
 /** 搜索防抖计时器：整栏重画会换掉输入框，计时器不能跟着那个元素一起漂流（会拿旧值覆盖 f.q）。 */
 let searchTimer = 0;
 
+/**
+ * 搜索框。面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
+ * - 输入法合成中（中文 / 日文选词）不触发 onChange —— 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢；
+ * - 输入防抖 250ms：逐字重画整栏 + 逐字同步写一次 localStorage 太费。
+ * 焦点与光标的接回由调用方 `paintExtIfOpen()` 统一做，这里不重复一套。
+ */
 function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   window.clearTimeout(searchTimer);
   const { filter: f } = o;

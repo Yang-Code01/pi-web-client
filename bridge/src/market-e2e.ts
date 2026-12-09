@@ -9,7 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { readJson } from "./paths.ts";
+import { readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
 import { extractPayload, writePayload, zipDirectory } from "./market-zip.ts";
@@ -57,7 +57,11 @@ export function readE2eCase(group: string, name: string): { abs: string; e2e: Ma
   if (err) throw new Error(err);
   const abs = caseDir(e2eRoot(), group, name);
   if (!fs.existsSync(path.join(abs, "CASE.md"))) throw new Error("这条用例没有 CASE.md，发不了");
-  const raw = readJson<Record<string, unknown>>(path.join(abs, "case.json"), {});
+  // 用 readJsonChecked：`readJson` 把「读坏了 / 被占用」也当默认值，发出去的公告会是一条没有
+  // 命令也没有期望的用例，而发布者这边看不出任何异常。
+  const meta = readJsonChecked<Record<string, unknown>>(path.join(abs, "case.json"), {});
+  if (!meta.ok) throw new Error(`这条用例的 case.json 读不出来（被占用或坏了），先别发：${meta.error ?? ""}`.trim());
+  const raw = meta.value;
   return {
     abs,
     e2e: {
@@ -71,10 +75,9 @@ export function readE2eCase(group: string, name: string): { abs: string; e2e: Ma
   };
 }
 
-/** payload 里唯一的那层「用例名」目录；平铺或混着多层时返回空串。 */
-function payloadTop(files: Map<string, Uint8Array>): string {
-  const tops = new Set([...files.keys()].map((k) => (k.includes("/") ? k.split("/")[0] : "")));
-  return tops.size === 1 ? [...tops][0] : "";
+/** payload 里的顶层目录（平铺时是 {""}）：调用方据此判断「唯一一层」还是「混着多层」。 */
+function payloadTops(files: Map<string, Uint8Array>): Set<string> {
+  return new Set([...files.keys()].map((k) => (k.includes("/") ? k.split("/")[0] : "")));
 }
 
 /** 非空白的第一个；全空时给空串。名字候选链用它，少几层 `||`。 */
@@ -116,9 +119,10 @@ function shortHash(text: string): string {
  * 由桥算而不是页面传：桥侧 `safeName` 会拒掉带 `/` 的 id，报错却是「manifest.json 缺 id / name」。
  */
 export function marketId(group: string, name: string): string {
-  const raw = cleanId(`e2e-${group}-${name}`);
-  if (raw.length <= 64) return raw;
-  return cleanId(`e2e-${group.slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`);
+  // 组名 + 用例名直接拼会撞（`ABC-1` + `2` 与 `ABC` + `1-2` 都是 `e2e-ABC-1-2`，`cleanId` 把禁用
+  // 字符统一换成 `-` 还会再造一批）。所以可读部分只取用例名，唯一性交给「组名\0用例名」的短哈希：
+  // 4 + 40 + 1 + 8 = 53 字，在 `safeName` 的 64 字上限内。
+  return `e2e-${cleanId(name).slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`;
 }
 
 /** 把一条用例打成市场包（`payload/<用例名>/**`）并推导公告字段（D555）。 */
@@ -148,7 +152,11 @@ export function packE2eCase(
 export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
   const files = extractPayload(zip);
   if (!files.size) throw new Error("payload/ 里没有文件");
-  const top = payloadTop(files);
+  const tops = payloadTops(files);
+  // 多个顶层目录认不出哪一层是用例名：写下去文件会散在子目录里，`saveCase` 又在根上找不到
+  // CASE.md、拿骨骶把正文盖掉 —— 装成功但内容是空的。这种包直接拒。
+  if (tops.size > 1) throw new Error("包里有多个顶层目录，认不出哪一层是用例名");
+  const top = tops.has("") ? "" : [...tops][0];
   const group = firstFilled(item.e2e?.group, firstSegment(item.category)) || "未分组";
   const name = firstFilled(top, item.e2e?.name, item.name, item.id);
   const err = checkName("组", group) ?? checkName("用例", name);

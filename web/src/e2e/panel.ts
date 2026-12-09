@@ -10,6 +10,7 @@
  * - 手工用例（命令为空）没有「自动执行」，只有「交给 agent 做」：只预填、不发送（D553）。
  */
 import { createEl as el } from "../chat.ts";
+import { askConfirm } from "../confirm.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { icon } from "../icons.ts";
 import { markSurface } from "../modal.ts";
@@ -114,6 +115,8 @@ export class E2eLibrary {
   /** 编辑态那棵树与它对应的草稿：同一份草稿重复 paint 时不再重建（保住焦点）。 */
   private draftEl: HTMLElement | null = null;
   private draftRef: Draft | null = null;
+  /** 打开草稿那一刻的快照，用来判「改过没有」。 */
+  private draftBase = "";
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
@@ -347,9 +350,10 @@ export class E2eLibrary {
     this.root = back;
     this.host.sheet.begin("e2e");
     this.host.sheet.mount(back, () => {
+      // 只清「看着谁」：草稿留着 —— 关掉面板 / 按 Esc 不该把正在写的 CASE.md 丢掉。
       this.root = null;
-      this.draft = null;
       this.current = null;
+      this.draftEl = null;
     });
     this.paint();
   }
@@ -375,6 +379,7 @@ export class E2eLibrary {
   private paintGroups(): void {
     const host = this.els.groups;
     if (!host) return;
+    const top = host.querySelector<HTMLElement>(".e2e-list")?.scrollTop ?? 0; // 重画别把滚动位置归零
     // 改名框里的 input 会被这次重画摘下来：记下焦点与光标，重挂之后接回去。
     const editing = this.groupRename?.input ?? null;
     const caret = editing && document.activeElement === editing ? (editing.selectionStart ?? 0) : null;
@@ -383,7 +388,7 @@ export class E2eLibrary {
     head.append(el("span", "", tr("组")), el("span", "spacer"));
     const add = el("button", "btn ghost e2e-add", tr("新建用例"));
     add.type = "button";
-    add.onclick = () => this.startNew();
+    add.onclick = () => void this.canLeaveDraft().then((ok) => ok && this.startNew());
     head.append(add);
     host.append(head);
     if (!this.groups.length) {
@@ -396,7 +401,8 @@ export class E2eLibrary {
       row.type = "button";
       row.append(el("span", "e2e-row-name", g.name), el("span", "e2e-count", String(g.n)));
       row.title = tr("{p1} 条用例", { p1: g.n });
-      row.onclick = () => {
+      row.onclick = async () => {
+        if (!(await this.canLeaveDraft())) return;
         this.group = g.name;
         this.name = null;
         this.current = null;
@@ -409,6 +415,7 @@ export class E2eLibrary {
       list.append(row);
     }
     host.append(list);
+    list.scrollTop = top;
     host.append(this.groupRenameBox());
     if (editing && caret !== null) {
       editing.focus();
@@ -482,7 +489,8 @@ export class E2eLibrary {
         this.filter = value;
         paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
       },
-      onPick: (g, name) => {
+      onPick: async (g, name) => {
+        if (!(await this.canLeaveDraft())) return;
         this.name = name;
         this.draft = null;
         this.blocked = null;
@@ -499,7 +507,15 @@ export class E2eLibrary {
     if (!host) return;
     // 同一份草稿且它就在这一栏里：整块跳过重建。判据必须在 `replaceChildren()` **之前** ——
     // 清空之后 `isConnected` 永远是 false，守卫从不生效（第 4 轮修过一次，就是踩在这里）。
-    if (this.draft && this.draftEl && this.draftRef === this.draft && host.contains(this.draftEl)) return;
+    if (this.draft && this.draftEl && this.draftRef === this.draft && host.contains(this.draftEl)) {
+      // 只更新错误那一行：重建整块编辑器会把正在输入的元素换掉，而报错必须看得见。
+      const box = this.draftEl.querySelector<HTMLElement>(".e2e-error");
+      if (box) {
+        box.textContent = this.error ?? "";
+        box.hidden = !this.error;
+      }
+      return;
+    }
     host.replaceChildren();
     if (this.draft) {
       this.draftRef = this.draft;
@@ -508,6 +524,7 @@ export class E2eLibrary {
         onSave: () => this.save(this.draft!),
         onCancel: () => {
           this.draft = null;
+          this.error = null;
           this.paint();
         },
       });
@@ -566,7 +583,7 @@ export class E2eLibrary {
     }
     const edit = el("button", "btn", tr("编辑"));
     edit.type = "button";
-    edit.onclick = () => this.startEdit(one);
+    edit.onclick = () => void this.canLeaveDraft().then((ok) => ok && this.startEdit(one));
     acts.append(edit, publishOneButton(this.host, one), this.deleteButton(one));
     head.append(title, el("span", "spacer"), acts);
     return head;
@@ -687,6 +704,7 @@ export class E2eLibrary {
       jira: "",
       body: "",
     };
+    this.draftBase = draftKey(this.draft);
     this.paint();
   }
 
@@ -703,7 +721,24 @@ export class E2eLibrary {
       jira: one.jira,
       body: one.body,
     };
+    this.draftBase = draftKey(this.draft);
     this.paint();
+  }
+
+  /** 草稿改过没有：拿打开时的快照比（正文常常是最长的一段，离开前得问一句）。 */
+  private draftDirty(): boolean {
+    return Boolean(this.draft) && draftKey(this.draft!) !== this.draftBase;
+  }
+
+  /** 离开编辑态前问一句；返回 true = 可以走（本来没改，或用户确认放弃）。 */
+  private async canLeaveDraft(): Promise<boolean> {
+    if (!this.draftDirty()) return true;
+    return askConfirm({
+      title: tr("放弃这条用例没保存的修改？"),
+      body: tr("表单和正文里改过的内容都会丢掉。"),
+      ok: tr("放弃"),
+      danger: true,
+    });
   }
 
   private save(d: Draft): void {
@@ -749,6 +784,11 @@ export class E2eLibrary {
     this.host.sheet.close();
     this.host.prefill(lines.join("\n"), one.name);
   }
+}
+
+/** 草稿的「内容指纹」：判脏、判是不是同一份都靠它。 */
+function draftKey(d: Draft): string {
+  return JSON.stringify([d.group, d.name, d.command, d.cwd, d.expect, d.jira, d.body]);
 }
 
 /** 时间戳 → 「12-08 14:03」（本机时区，够看清先后；列表里不占地方）。 */

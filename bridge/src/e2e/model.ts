@@ -57,8 +57,9 @@ export function checkName(kind: "组" | "用例", value: string): string | null 
   if (!s) return `请填写${kind}名`;
   if (s.length > 80) return `${kind}名最多 80 个字`;
   if (BAD_NAME.test(s)) return `${kind}名不能包含 \\ / : * ? " < > |`;
-  if (s === "." || s === ".." || s.startsWith(".")) return `${kind}名不能以点开头`;
-  // 首尾空白在上面已经 trim 掉了，这里只剩「以点结尾」要挡（`.` / `..` 上面单独判）。
+  // `.` / `..` 都以下点开头，这一条就够（别再单列，那是永远不成立的死条件）。
+  if (s.startsWith(".")) return `${kind}名不能以点开头`;
+  // 首尾空白在上面已经 trim 掉了，这里只剩「以点结尾」要挡。
   if (s.endsWith(".")) return `${kind}名不能以点结尾`;
   // Windows 的保留设备名（大小写不敏感，带扩展名也算）。
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(s)) return `${kind}名不能用系统保留名`;

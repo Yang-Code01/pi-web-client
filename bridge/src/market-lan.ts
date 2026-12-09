@@ -5,8 +5,7 @@
  * GET /market/manifest 汇总成一张清单，按 (publisher, id) + (version, at) 裁决，
  * 安装时按 sha256 从任一镜像拉字节并强校验，成功后本机转为镜像（D248）。
  *
- * 与既有三套安装器刻意隔离：市场自己写 market-installed.json 账本和
- * .market-meta.json，不写 .pi-store.json / marker.local / pkg.list 的 local 来源。
+ * 与三套安装器隔离：自己写 market-installed.json 与 .market-meta.json，不碰 .pi-store.json / marker.local。
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -833,9 +832,11 @@ export async function marketUninstall(
   publisher: string,
   id: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const rows = dropLedger(cwd, publisher, id);
+  const rows = installedAll(cwd).filter((r) => keyOf(r.publisher, r.id) === keyOf(publisher, id));
   if (!rows.length) return { ok: false, error: "本机没有装过这个市场的条目" };
-  let failed = "";
-  for (const r of rows) failed ||= uninstallOne(r, cwd);
-  return failed ? { ok: false, error: failed } : { ok: true };
+  // 先删文件再撤账本（不短路：两个 scope 各一份时都要删）；删不动就留着账本，别让它卸不掉。
+  const failed = rows.map((r) => uninstallOne(r, cwd)).find(Boolean) ?? "";
+  if (failed) return { ok: false, error: failed };
+  dropLedger(cwd, publisher, id);
+  return { ok: true };
 }
