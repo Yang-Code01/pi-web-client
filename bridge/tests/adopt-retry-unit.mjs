@@ -23,6 +23,8 @@ import os from "node:os";
 import path from "node:path";
 // 重试之间的真实间隔（2s / 5s）在测试里没意义：收成 0，别让这条测试跑成十秒。
 process.env.PI_WEB_ADOPT_RETRY_MS = "0";
+// 认领前的实时行上限也收紧：第 11 段要能在两行里就撞到「攒不下」，不必真攒 8 MB。
+process.env.PI_WEB_LINK_LIVE_MAX_BYTES = "200";
 import { RpcChild } from "../dist/rpc.js";
 import { takeLockOrWait } from "../dist/adopt-retry.js";
 import { shellTimeout } from "../dist/brainlink.js";
@@ -384,6 +386,52 @@ function makeRpc(link, opts = {}) {
   assert.equal("pid" in claim && claim.pid, 7, "no-child 时照旧新开一个进程");
   assert.equal(events.length, 1, "spawn 等待期间推来的行要在认领后喂掉（新会话的开头不能丢）");
   assert.deepEqual(acks, [1], "喂完要 ack，壳才敢把它从窗口里裁掉");
+}
+
+// 11) 认领前的实时行攒到上限：丢掉就行（不 ack），绝不能 finish() —— 那会把壳里好好跑着的 pi 杀掉。
+{
+  const big = (n) => JSON.stringify({ type: "event", event: { type: "message_update", pad: `${n}`.repeat(200) } });
+  let first = true;
+  let watcher = null;
+  const acks = [];
+  const link = {
+    watch: (_id, w) => {
+      watcher = w;
+      return () => {};
+    },
+    attachSession: async () => {
+      if (first) {
+        first = false;
+        // 两次尝试之间攒下的行超过了上限（测试把上限压到 200 字节）。
+        watcher.line(big("a"), 1);
+        watcher.line(big("b"), 2);
+        throw shellTimeout("attached");
+      }
+      return {
+        pid: 4242,
+        pending: { fromSeq: 3, toSeq: 2, lines: [], overflowed: false },
+        lastWritten: 2,
+        lastExit: null,
+        lastStderr: null,
+        pendingUi: [],
+      };
+    },
+    spawnSession: () => {
+      throw new Error("接管这条路不许新开进程");
+    },
+    stdin: () => true,
+    ack: (_id, seq) => acks.push(seq),
+    kill: () => {},
+  };
+  const rpc = makeRpc(link);
+  const events = [];
+  rpc.on("event", (ev) => events.push(ev));
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 4242, "攒不下只是少几行，接管照样要落地");
+  assert.equal(rpc.alive, true, "不许因为攒不下就结算链路（壳里的 pi 还好好的）");
+  assert.deepEqual(events, [], "丢掉的行不处理");
+  assert.deepEqual(acks, [], "丢掉的行不许 ack：壳的窗口里还有它，下一次 attach 会补回来");
 }
 
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）

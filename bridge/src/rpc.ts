@@ -9,6 +9,12 @@ import { ensureDir, piChildEnv } from "./paths.ts";
 /** 认领落地前最多攒这么多帧；超过就结算整条链路，别让一个挂着的 attach 把内存拖爆。 */
 const LINK_PENDING_MAX_FRAMES = 4096;
 const LINK_PENDING_MAX_BYTES = 8 * 1024 * 1024;
+/** 认领前攒实时行的上限：与壳那边的未确认窗口同一档字节数（测试用 `PI_WEB_LINK_LIVE_MAX_BYTES` 收紧）。 */
+function linkLiveMaxBytes(): number {
+  const value = Number(process.env.PI_WEB_LINK_LIVE_MAX_BYTES);
+  return Number.isFinite(value) && value > 0 ? value : LINK_PENDING_MAX_BYTES;
+}
+
 /** 这一行如果是等回答的 extension_ui_request，返回它的 id（重放去重用的；空串 = 不是）。 */
 function uiRequestId(line: string): string {
   if (!line.includes('"extension_ui_request"')) return "";
@@ -82,12 +88,14 @@ export class RpcChild extends EventEmitter {
    */
   private readonly uiSeen = new Set<string>();
   /**
-   * 已经实时处理过的最大行号。壳在回 attach 之前就把这个脑记成 owner 了（host.ts 的 attach 分支），
-   * 所以回帧超时、重试的那段窗口里行照样会推过来、被处理并 ack；而壳的未确认窗口要到 ack 到账才裁。
-   * 重试的快照可能还带着这一行 —— 按行号跳过，只补 ack，别再 handleLine 一遍
-   * （重放的 extension_ui_request 会多出一张表单，event 会把卡片再画一次）。
+   * 已经交给上层的最大行号。认领落地前的实时行只攒在 `linkLive` 里、既不处理也不 ack；认领扫尾时
+   * 先重放快照（那一圈的 ack 由快照给），再按 seq 喂 `linkLive` —— 快照已经涵盖的那些（seq <= lastSeq）
+   * 直接跳过：同一行不能 handleLine 第二遍（重放的 extension_ui_request 会多出一张表单、event 会把卡片
+   * 再画一次），也不能再 ack 一遍（壳的 ack 单调，会把更早那批没确认的行一起裁走）。
    */
   private lastSeq = 0;
+  /** 认领前的实时行攒到上限了：之后的行不再攒（不 ack、丢掉），由壳的未确认窗口兜着。 */
+  private linkLiveFull = false;
   /** 认领的最终结果：adopt() 要等它落地才敢说「接管了」。成功/失败都 resolve，避免没人接的 rejection。 */
   private linkResult: Promise<{ pid: number } | { error: Error }> | null = null;
   private settleLink: ((v: { pid: number } | { error: Error }) => void) | null = null;
@@ -184,12 +192,17 @@ export class RpcChild extends EventEmitter {
       line: (line, seq) => {
         // 认领落地之前只攒着，不处理也不 ack（理由见 `linkLive` 的注释）。认领一扫尾就按序喂进去。
         if (!this.linkClaimed) {
-          this.linkLiveBytes += Buffer.byteLength(line);
-          if (this.linkLive.length >= LINK_PENDING_MAX_FRAMES || this.linkLiveBytes > LINK_PENDING_MAX_BYTES) {
-            this.finish("link: 认领前积压的行太多");
+          const bytes = Buffer.byteLength(line);
+          if (this.linkLiveFull || this.linkLiveBytes + bytes > linkLiveMaxBytes()) {
+            // 攒不下了：丢掉这一行（**不 ack**）—— 壳的未确认窗口里还有它，下一次 attach 的快照会带回来。
+            // 绝不能因为「攒不下」就 finish()：那会杀掉壳里好好跑着的 pi、放掉锁，比少几帧严重得多，
+            // 也和壳那边同一处溢出时的处置（`overflowed` → 交给会话文件补齐）对不上。
+            if (!this.linkLiveFull) this.emit("log", "认领前的实时行攒到上限，这一段交给壳的窗口重放");
+            this.linkLiveFull = true;
             return;
           }
           this.linkLive.push({ line, seq });
+          this.linkLiveBytes += bytes;
           return;
         }
         this.handleLine(line);
@@ -299,6 +312,7 @@ export class RpcChild extends EventEmitter {
   private drainLive(link: BrainLink, sessionId: string): void {
     const queued = this.linkLive.splice(0);
     this.linkLiveBytes = 0;
+    this.linkLiveFull = false;
     for (const { line, seq } of queued) {
       if (!this._alive) return;
       if (seq > 0 && seq <= this.lastSeq) continue;
