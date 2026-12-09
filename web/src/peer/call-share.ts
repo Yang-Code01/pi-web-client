@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { applyShareQuality, constraintsFor, qualityFor } from "./share-quality.ts";
 
 interface ScreenInfo {
   nodeId: string;
@@ -16,10 +17,25 @@ export interface ShareUi {
   screenAudioTrack: MediaStreamTrack | null;
   screenAudioSender: RTCRtpSender | null;
   screenAudioMuted: boolean;
+  shareTier: string;
+  people: ReadonlyMap<string, unknown>;
   pc: RTCPeerConnection | null;
   post(kind: string, data: Record<string, unknown>): Promise<unknown>;
   toast(message: string): void;
   paintCurrent(status: string): void;
+}
+
+async function announceShare(ui: ShareUi, audio: boolean): Promise<void> {
+  if (ui.active && ui.mode === "group") {
+    await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: true, audio });
+    return;
+  }
+  await ui.post("share", { on: true, audio });
+  ui.screen = { nodeId: "", nickname: tr("我") };
+}
+
+function videoSender(ui: ShareUi): RTCRtpSender | null {
+  return ui.videoSender ?? ui.pc?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender ?? null;
 }
 
 async function postJson(url: string, body: unknown): Promise<void> {
@@ -48,7 +64,9 @@ export async function startShare(ui: ShareUi): Promise<void> {
   let stream: MediaStream;
   try {
     // 浏览器不支持/来源没声音时只会回视频轨，下面按实际轨道降级。
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const q = qualityFor(ui.people.size || 1);
+    ui.shareTier = q.tier;
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: constraintsFor(q), audio: true });
   } catch {
     return;
   }
@@ -59,12 +77,7 @@ export async function startShare(ui: ShareUi): Promise<void> {
     return;
   }
   try {
-    if (ui.mode === "group") {
-      await postJson("/api/peer/call/group-share", { callId: ui.active.callId, on: true, audio: Boolean(audio) });
-    } else {
-      await ui.post("share", { on: true, audio: Boolean(audio) });
-      ui.screen = { nodeId: "", nickname: tr("我") };
-    }
+    await announceShare(ui, Boolean(audio));
   } catch (err) {
     stream.getTracks().forEach((t) => t.stop());
     ui.toast((err as Error).message);
@@ -74,8 +87,9 @@ export async function startShare(ui: ShareUi): Promise<void> {
   ui.sharingScreen = true;
   ui.screenAudioTrack = audio;
   ui.screenAudioMuted = false;
-  const sender = ui.videoSender ?? ui.pc?.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender;
+  const sender = videoSender(ui);
   await sender?.replaceTrack(track).catch(() => undefined);
+  await applyShareQuality(stream, sender, ui.shareTier);
   await ui.screenAudioSender?.replaceTrack(audio).catch(() => undefined);
   track.onended = () => void stopShare(ui);
   if (audio) ui.toast(tr("建议戴耳机，避免回声"));

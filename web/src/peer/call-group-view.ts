@@ -26,6 +26,7 @@ export interface GroupViewState {
   sharing: boolean;
   screenAudio: boolean;
   screenAudioMuted: boolean;
+  quality: string;
 }
 
 export interface GroupViewActions {
@@ -50,6 +51,7 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   for (const [nodeId, person] of state.people) grid.append(renderPerson(nodeId, person, state));
   const clock = h("div", "call-clock", "00:00");
   const st = h("div", "call-status", state.relay ? tr("已切换到中转") : state.status);
+  if (state.quality) st.append(h("span", "gc-quality", " · " + state.quality));
   const acts = h("div", "call-acts");
   const mute = iconBtn("mic", state.muted ? tr("取消静音") : tr("静音"), actions.onMute);
   mute.classList.add("call-mic");

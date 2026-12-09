@@ -206,6 +206,20 @@ const frames = await pb
   .evaluate((v) => v.videoWidth)
   .catch(() => 0);
 check("B 收到共享视频帧", frames > 0, String(frames));
+const q = await pa2
+  .locator(".gc-quality")
+  .innerText()
+  .catch(() => "");
+check("共享档位可见", q.includes("1080p30"), q);
+check(
+  "观看者看到同一档位",
+  (
+    await pb
+      .locator(".gc-quality")
+      .innerText()
+      .catch(() => "")
+  ).includes("1080p30"),
+);
 check("B 收到共享声轨", (await pb.locator("audio.call-screen-audio").count()) > 0);
 const sound = pa2.locator(".call-share-audio");
 check("共享者能单独静音共享声", (await sound.count()) === 1);

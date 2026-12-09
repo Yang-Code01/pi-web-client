@@ -4764,3 +4764,10 @@ label.group-row {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
+
+/* 共享档位：人数多时自动降档，状态里直接写清楚。 */
+.gc-quality {
+  color: var(--fg-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

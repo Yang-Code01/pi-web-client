@@ -47,6 +47,7 @@ interface GroupSession {
   screenNode?: string;
   screenTrack?: MediaStreamTrack;
   screenAudioTrack?: MediaStreamTrack;
+  screenTier?: string;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -596,6 +597,7 @@ export class GroupCallService {
       }
     }
     this.forwardScreen(session);
+    this.syncQuality(session);
     const speakers = audible.slice(0, SLOTS).map((m) => m.nodeId);
     const last = session.members.get(this.opts.nodeId)?.slots ?? [];
     if (speakers.join(",") !== last.join(",")) {
@@ -644,12 +646,22 @@ export class GroupCallService {
     if (session.screenNode) this.stopScreen(session, session.screenNode, force ? "host" : "stop");
   }
 
+  private syncQuality(session: GroupSession): void {
+    if (!session.screenNode) return;
+    const joined = [...session.members.values()].filter((m) => m.state === "joined").length;
+    const tier = joined <= 8 ? "high" : joined <= 20 ? "mid" : "low";
+    if (session.screenTier === tier) return;
+    session.screenTier = tier;
+    this.emitAll(session, "share-quality", { tier }, this.opts.nodeId);
+  }
+
   private beginShare(session: GroupSession, member: GroupMember, audio: boolean): void {
     session.screenNode = member.nodeId;
     session.screenTrack = member.videoTrack;
     session.screenAudioTrack = audio ? member.screenAudioTrack : undefined;
     this.emitAll(session, "share-started", this.screenState(session), member.nodeId);
     this.forwardScreen(session);
+    this.syncQuality(session);
   }
 
   /** 共享中切换「共享声音」：只换声槽，不动视频。 */
@@ -669,6 +681,7 @@ export class GroupCallService {
     session.screenNode = undefined;
     session.screenTrack = undefined;
     session.screenAudioTrack = undefined;
+    session.screenTier = undefined;
     this.forwardScreen(session);
     this.emitAll(session, "share-ended", { by: who, reason }, who);
   }

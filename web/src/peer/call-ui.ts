@@ -13,6 +13,7 @@ import {
 import { paintMic, paintSpeaking } from "./call-media-view.ts";
 import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
+import { applyShareQuality, qualityLabel, type ShareTier } from "./share-quality.ts";
 
 interface CallEvent {
   type: string;
@@ -27,6 +28,7 @@ interface CallEvent {
     speakers?: string[];
     nodeId?: string;
     nickname?: string;
+    tier?: string;
     participants?: { nodeId: string; nickname: string; state?: string }[];
   };
 }
@@ -117,7 +119,8 @@ export class CallUi {
   private ownerWarned = false;
   mode: "direct" | "group" = "direct";
   private group: { id: string; title: string } | null = null;
-  private people = new Map<string, { nickname: string; state: string }>();
+  shareTier: ShareTier = "high";
+  readonly people = new Map<string, { nickname: string; state: string }>();
   private speaking = new Set<string>();
   /** 主持人临时离开：成员继续通话，但全员静音等主持人操作不可用。 */
   private hostAway = false;
@@ -279,7 +282,6 @@ export class CallUi {
       this.host.toast(msg === "没有这个来电" ? tr("通话已在另一标签接听") : msg);
     }
   }
-
   private async decline(callId: string): Promise<void> {
     this.dropRing();
     try {
@@ -288,7 +290,6 @@ export class CallUi {
       this.host.toast((err as Error).message);
     }
   }
-
   private async join(creds: CallCreds, role: "caller" | "callee", rejoin = false): Promise<void> {
     if (this.active) return;
     this.adopt(creds, role);
@@ -313,7 +314,6 @@ export class CallUi {
       await this.hangup();
     }
   }
-
   private adopt(creds: CallCreds, role: "caller" | "callee"): void {
     this.active = creds;
     this.role = role;
@@ -449,8 +449,9 @@ export class CallUi {
 
   post(kind: string, data: Record<string, unknown>): Promise<unknown> {
     const c = this.active;
-    if (!c) return Promise.resolve();
-    return POST("/api/peer/call/rtc", { callId: c.callId, token: c.token, nodeId: c.nodeId, kind, ...data });
+    return c
+      ? POST("/api/peer/call/rtc", { callId: c.callId, token: c.token, nodeId: c.nodeId, kind, ...data })
+      : Promise.resolve();
   }
 
   private async pollEvents(): Promise<void> {
@@ -476,36 +477,40 @@ export class CallUi {
   }
 
   private handleGroup(ev: CallEvent): void {
-    const data = ev.data;
-    if (["roster", "joined", "left"].includes(ev.type)) {
-      const list = ev.type === "roster" ? data?.participants : Array.isArray(data) ? data : data?.participants;
-      this.applyRoster(list);
-      return;
-    }
+    if (this.handleGroupRoster(ev)) return;
     if (ev.type === "active-speakers") {
-      this.speaking = new Set(data?.speakers ?? []);
+      this.speaking = new Set(ev.data?.speakers ?? []);
       paintSpeaking(this.layer, this.speaking);
       return;
     }
-    if (ev.type === "host-left") {
-      this.hostAway = true;
-      this.paintGroup(tr("主持人已离开"));
+    if (ev.type === "host-left" || ev.type === "host-back") {
+      this.hostAway = ev.type === "host-left";
+      this.paintGroup(this.hostAway ? tr("主持人已离开") : tr("通话中"));
       return;
     }
-    if (ev.type === "host-back") {
-      this.hostAway = false;
-      this.paintGroup(tr("通话中"));
-      return;
-    }
-    if (["share-started", "share-ended"].includes(ev.type)) {
-      this.onShareEvent(ev.type, data);
+    if (["share-started", "share-ended", "share-quality"].includes(ev.type)) {
+      this.onShareEvent(ev.type, ev.data);
       return;
     }
     if (ev.type === "mute-all") this.groupMuteAll();
     if (ev.type === "ended") this.finish(tr("通话已结束"));
   }
 
+  private handleGroupRoster(ev: CallEvent): boolean {
+    if (!["roster", "joined", "left"].includes(ev.type)) return false;
+    const d = ev.data;
+    const list = ev.type === "roster" ? d?.participants : Array.isArray(d) ? d : d?.participants;
+    this.applyRoster(list);
+    return true;
+  }
+
   private onShareEvent(type: string, data: CallEvent["data"]): void {
+    if (type === "share-quality") {
+      this.shareTier = typeof data?.tier === "string" ? (data.tier as ShareTier) : "high";
+      void applyShareQuality(this.screenStream, this.videoSender, this.shareTier);
+      if (this.sharingScreen) this.paintGroup(tr("通话中"));
+      return;
+    }
     if (type === "share-ended") {
       const mine = this.screen?.nodeId === this.host.myId();
       stopLocalScreen(this);
@@ -707,6 +712,7 @@ export class CallUi {
         sharing: this.sharingScreen,
         screenAudio: Boolean(this.screenAudioTrack),
         screenAudioMuted: this.screenAudioMuted,
+        quality: this.sharingScreen || this.screen ? qualityLabel(this.shareTier) : "",
       },
       {
         onMute: () => this.toggleMute(),
