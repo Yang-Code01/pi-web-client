@@ -1509,14 +1509,21 @@ body.embedded .brand .nm {
 .modal.win-grip-panel > footer {
   padding-right: var(--win-grip-foot-pad);
 }
-/* 没有底栏的弹窗（`.ghdetail` / `.notepeek` 这种正文自己滚的）：结尾那段文字会被压在角上的
-   抓手盖住，底部让出一只抓手的高度。原生滚动条最下面那一角仍归抓手（与 #755 给
-   `.peer-pick-list` 让位同一类取舍：让的是内容，不是把抓手挪走）。 */
-.modal.win-grip-panel:not(:has(> footer:not(:empty))) > .body {
-  padding-bottom: calc(var(--win-grip-size) + 10px);
-}
 .modal .body {
   padding: 14px 15px 4px;
+}
+
+/* 没有底栏、正文自己滚的 `.ghdetail`：结尾那段文字会被压在角上的抓手盖住，底部让出一只抓手
+   的高度。**不按「footer 空不空」一刀切** —— 预览的 `.body` 是满幅 iframe / 图片（padding 本来是 0，
+   垫一条就是屏底凭空多一道空白带），记录包的最后一段是挂在 `modal` 上的 `.note-from` 而不是 body。
+   原生滚动条最下面那一角仍归抓手（与 #755 给 `.peer-pick-list` 让位同一类取舍：让的是内容，
+   不是把抓手挪走）。最大化 / 全屏时抓手自己 hidden，这条也跟着撤。 */
+.modal.ghdetail:not(.max) > .body {
+  padding-bottom: calc(var(--win-grip-size) + 10px);
+}
+/* 记录包那行「来自 …」贴着角：给抓手让出右边一条，最后几个字不被压住。 */
+.modal.notepeek .note-from {
+  padding-right: var(--win-grip-foot-pad);
 }
 .field {
   display: block;

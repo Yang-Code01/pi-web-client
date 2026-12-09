@@ -172,10 +172,21 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
     return floor;
   };
 
+  /**
+   * 样式表给这扇窗的上限（`max-height: 84vh` 这种）。inline 高度必须跟它一起收：
+   * 只按鼠标位移写 inline 的话，渲染高度被 `max-height` 钉住，往下拖到上限之后继续拖是
+   * 一段「抓手从指针底下溜走」的死区，回拉还得先走完这段才重新变小。
+   */
+  const styleCap = (prop: "max-width" | "max-height"): number => {
+    const raw = getComputedStyle(modal).getPropertyValue(prop);
+    const px = Number.parseFloat(raw);
+    return raw === "none" || !Number.isFinite(px) ? Number.POSITIVE_INFINITY : px;
+  };
+
   const apply = (w: number, h: number): void => {
     const [fw, fh] = fitSize(modal, w, h, limits());
-    modal.style.width = `${Math.round(fw)}px`;
-    modal.style.height = `${Math.round(fh)}px`;
+    modal.style.width = `${Math.round(Math.min(fw, styleCap("max-width")))}px`;
+    modal.style.height = `${Math.round(Math.min(fh, styleCap("max-height")))}px`;
   };
 
   /** 视口变小了：只重夹尺寸，位置留给 `wireDrag` 那条（它管 left/top）。 */
@@ -316,10 +327,11 @@ function wireDrag(
     if (head.hasPointerCapture(ev.pointerId)) head.releasePointerCapture(ev.pointerId);
   };
 
+  // 监听只在 `toggleMax` 非空时才挂（见下面的 `if (toggleMax)`），这里用可选调用而不是
+  // 再写一句 `if (!toggleMax) return` —— 那句永远走不到，会让读者以为「不装最大化」靠它拦。
   const onDouble = (ev: MouseEvent): void => {
-    if (!toggleMax) return; // 没装最大化（`maximizable: false`）：双击不该偷偷铺满
     if ((ev.target as Element | null)?.closest(NO_DRAG)) return;
-    toggleMax();
+    toggleMax?.();
   };
 
   /**

@@ -75,7 +75,7 @@ try {
     await page.evaluate((o) => {
       document.getElementById("host").replaceChildren();
       const modal = document.createElement("div");
-      modal.className = "modal preview";
+      modal.className = `modal ${o.cls ?? "preview"}`;
       const head = document.createElement("header");
       const name = document.createElement("strong");
       name.className = "nm";
@@ -244,7 +244,8 @@ try {
 
   // ---------------------------------------------------------------- ⑩ 抓手改宽高（resizable）
   await mount({ resizable: true });
-  const gripSel = ".modal.preview > .win-grip";
+  // 不绑 `.preview`：下面还会用 `.fwd` 再挂一扇。
+  const gripSel = "#host > .modal > .win-grip";
   ok((await page.locator(gripSel).count()) === 1, "开了 resizable 就挂出一只右下角抓手");
   const gripPoint = () =>
     page.evaluate((sel) => {
@@ -275,7 +276,20 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(40);
   const capped = await rect();
-  ok(capped.w <= 1280 && capped.h <= 800, `抓手拉不出视口（${capped.w}×${capped.h}）`);
+  // `.modal.preview` 自带 `max-height: min(82vh, 820px)`：高度那半按「视口」断言是恒真的。
+  // 这里改成量的**样式表上限**，顺带守住第 4 轮修的那条（inline 高度也要按上限收，
+  // 不然往下拖到上限之后有一段抓手从指针底下溜走的死区）。
+  const capInfo = await page.evaluate(() => {
+    const m = window.__modal;
+    const raw = getComputedStyle(m).maxHeight;
+    const max = Number.parseFloat(raw);
+    return { inline: Number.parseFloat(m.style.height || "NaN"), max: Number.isFinite(max) ? max : null };
+  });
+  ok(capped.w <= 1280, `抓手拉不出视口宽（${capped.w}）`);
+  ok(
+    capInfo.max !== null && capInfo.inline <= capInfo.max + 2,
+    `抓手拉高按样式表上限收（inline=${capInfo.inline} / max=${capInfo.max}）`,
+  );
   // 双击抓手 = 忘掉尺寸，回到样式表那套。
   gp = await gripPoint();
   await page.mouse.dblclick(gp.x, gp.y);
@@ -289,6 +303,21 @@ try {
   await page.evaluate(() => window.__maxBtn.click());
   await page.waitForTimeout(60);
   ok(await page.locator(gripSel).isVisible(), "还原后抓手露回来");
+
+  // 换一扇**没有** max-height 的弹窗再拉一次：这才是「高度不被拉出视口」的真判据
+  // （预览那扇被自己的 82vh 挡着，按视口断言永远成立）。
+  await mount({ resizable: true, cls: "fwd" });
+  const gg = await gripPoint();
+  await page.mouse.move(gg.x, gg.y);
+  await page.mouse.down();
+  await page.mouse.move(gg.x + 4000, gg.y + 4000, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const cappedFwd = await rect();
+  ok(
+    cappedFwd.w <= 1280 && cappedFwd.h <= 800,
+    `没有 max-height 的弹窗也拉不出视口（${Math.round(cappedFwd.w)}×${Math.round(cappedFwd.h)}）`,
+  );
 
   // ---------------------------------------------------------------- ⑪ 只拉过大小、没拖过顶栏：视口变小也跟着夹
   // 拉大小不写 left/top（靠 transform 居中），所以这条单独验：位置仍归样式表，但 inline 宽高

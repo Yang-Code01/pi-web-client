@@ -43,44 +43,105 @@ function stripComments(text) {
     .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, (_m, pre) => pre);
 }
 
-/** `h("div", "…")` 的第二个参数（字符串 / 模板串的字面量）。类名到底算不算 `modal` 由下面判。 */
-const MODAL_H = /\bh\(\s*["']div["']\s*,\s*(`[^`]*`|"[^"]*"|'[^']*')/g;
 /** 自己接外壳。 */
-const WIRES_MOVE = /\bmakeModalMovable\s*\(/g;
+/** 自己接外壳（用字面量搜索：这条正则的转义在前几轮编辑里被写坏成控制字符过）。 */
+const WIRES_CALL = "makeModalMovable(";
+
+/** 这一串类名里有没有**单独一项**就叫 `modal`。 */
+function makesModalNode(literals) {
+  return literals.some((body) => body.split(/[\s`$]+/).includes("modal"));
+}
 
 /**
- * 这串类名里有没有**单独一项**就叫 `modal`。
- * 不能用 `\bmodal\b`：`-` 两侧都是词边界，那样 `h("div", "modal-acts")` 会被当成"自己造弹层"误报
- * （弹层内部的按钮容器正是这个类名）。所以按空白拆成 token 比对，`modalities` / `modal-drag` 都不算。
+ * 把每一条 `h(...)` 调用整段抠出来（括号配平，跨行也算）。
+ *
+ * 按行匹配从前漏过两种写法：`h("div", ["modal", extraClasses(cls)].filter(Boolean).join(" "))`
+ * 这种数组拼类名，以及 `h(` 与类名分成两行——`dialog-shell.ts` 自己用的正是第一种。有人把入口
+ * 那行抄到别的文件，按行的正则照样绿（第 4 轮评审打出来的）。所以这里先括号配平切调用，再看里面。
  */
-function makesModalNode(literal) {
-  return literal
-    .slice(1, -1)
-    .split(/[\s`$]+/)
-    .includes("modal");
+function hCalls(code) {
+  const out = [];
+  const open = /\bh\s*\(/g;
+  let m;
+  while ((m = open.exec(code)) !== null) {
+    const from = m.index + m[0].length - 1;
+    let depth = 0;
+    let quote = null;
+    let i = from;
+    for (; i < code.length; i += 1) {
+      const ch = code[i];
+      if (quote) {
+        if (ch === "\\") i += 1;
+        else if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "(") depth += 1;
+      else if (ch === ")") {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    out.push({ start: m.index, text: code.slice(m.index, i + 1) });
+    open.lastIndex = i + 1;
+  }
+  return out;
+}
+
+/** 抠一段源码里的字符串 / 模板串字面量内容（手写扫描：正则里的转义在几轮编辑里已经被写坏过两次）。 */
+function literals(text) {
+  const out = [];
+  let quote = null;
+  let cur = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\") {
+        cur += text[i + 1] ?? "";
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        out.push(cur);
+        quote = null;
+        cur = "";
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      cur = "";
+    }
+  }
+  return out;
 }
 
 /** 返回违规行：`[{ line, text }]`。 */
 export function findHandRolled(source, file = "") {
   const code = stripComments(source);
-  const lines = code.split("\n");
-  const raw = source.split("\n");
+  const rawLines = source.split("\n");
   const hits = [];
   const exempt = file === SHELL || file === ENGINE;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    if (!line.trim()) continue;
-    if (!exempt) {
-      for (const m of line.matchAll(MODAL_H)) {
-        if (!makesModalNode(m[1])) continue;
-        hits.push({ line: i + 1, text: raw[i].trim(), what: "自己造 div.modal" });
-        break;
-      }
+  const lineOf = (offset) => code.slice(0, offset).split("\n").length;
+  if (!exempt) {
+    for (const call of hCalls(code)) {
+      // 第一个实参必须是 `"div"`：`h("span", …)` 这种不算。
+      if (!/^\s*h\s*\(\s*["']div["']/.test(call.text)) continue;
+      if (!makesModalNode(literals(call.text))) continue;
+      const line = lineOf(call.start);
+      hits.push({ line, text: (rawLines[line - 1] ?? "").trim(), what: "自己造 div.modal" });
     }
-    WIRES_MOVE.lastIndex = 0;
-    if (file !== ENGINE && file !== SHELL && WIRES_MOVE.test(line))
-      hits.push({ line: i + 1, text: raw[i].trim(), what: "绕过入口自己接 makeModalMovable" });
-    WIRES_MOVE.lastIndex = 0;
+  }
+  if (file !== ENGINE && file !== SHELL) {
+    for (let at = code.indexOf(WIRES_CALL); at >= 0; at = code.indexOf(WIRES_CALL, at + 1)) {
+      const line = lineOf(at);
+      hits.push({ line, text: (rawLines[line - 1] ?? "").trim(), what: "绕过入口自己接 makeModalMovable" });
+    }
   }
   return hits;
 }
@@ -103,6 +164,14 @@ export function modalShellIsWrapper(source) {
 const POSITIVE = [
   [`const modal = h("div", "modal ghdetail");`, ""],
   ["const m = h('div', `modal ${cls}`);", ""],
+  [`const m = h("div", ["modal", cls].filter(Boolean).join(" "));`, "main.ts"],
+  [
+    `const m = h(
+  "div",
+  "modal ghdetail",
+);`,
+    "main.ts",
+  ],
   ["makeModalMovable(modal, head, {});", "gh-sheet.ts"],
 ];
 const NEGATIVE = [
@@ -112,6 +181,8 @@ const NEGATIVE = [
   [`const modal = h("div", "modalities");`, "main.ts"],
   [`const acts = h("div", "modal-acts");`, "gh-sheet.ts"],
   [`const head = h("div", "modal-drag");`, "gh-sheet.ts"],
+  [`const row = h("span", "modal ghdetail");`, "main.ts"],
+  [`const m = h("div", cls);`, "main.ts"],
   [`makeModalMovable(modal, head, {});`, SHELL],
 ];
 POSITIVE.forEach(([src, file], i) => {

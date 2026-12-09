@@ -119,6 +119,9 @@ try {
         errorText: (raw) => raw,
       };
       window.PeerDialogTest.GhSheet.openGhDetail(host, "pull", "acme/widgets", 661);
+      // `openGhDetail` 自己先 close() 一次（换层前清干净）：计数从这里重新起，才数得清
+      // 「点遮罩是不是走了宿主那条 close」。
+      window.__closed = 0;
       window.__modal = layer.querySelector(".modal.ghdetail");
       window.__oldHead = window.__modal.querySelector("header");
       window.__oldModal = window.__modal;
@@ -166,11 +169,13 @@ try {
   );
 
   // ---------------------------------------------------------------- ② 最大化 / 还原
-  const maxBtnCount = await page.locator(".modal-acts button").count();
-  ok(maxBtnCount >= 1, `标题栏有最大化按钮（title=${await label(".modal-acts button")}）`);
-  if (maxBtnCount >= 1) {
-    ok((await label(".modal-acts button")) === "最大化", "最大化按钮的 title 是「最大化」");
-    await page.locator(".modal-acts button").first().click();
+  // `.modal-acts` 里同时装着「关掉」：按 aria-label 认最大化那颗，别只数个数 ——
+  // 数个数的话最大化漏挂时这条照样绿，接着一点就点到关闭，整组静默变绿。
+  const firstBtn = page.locator(".modal-acts button").first();
+  const firstLabel = (await firstBtn.count()) === 1 ? ((await firstBtn.getAttribute("aria-label")) ?? "") : "";
+  ok(firstLabel === "最大化", `标题栏有最大化按钮（第一颗=${firstLabel || "没有按钮"}）`);
+  if (firstLabel === "最大化") {
+    await firstBtn.click();
     await page.waitForTimeout(80);
     const rMax = await rect();
     ok(
@@ -178,7 +183,7 @@ try {
       `最大化铺满视口（${Math.round(rMax.w)}×${Math.round(rMax.h)}）`,
     );
     ok((await label(".modal-acts button")) === "还原", "最大化后按钮换成「还原」");
-    await page.locator(".modal-acts button").first().click();
+    await firstBtn.click();
     await page.waitForTimeout(120);
     const rBack = await rect();
     ok(
@@ -186,8 +191,9 @@ try {
       `还原回到最大化前的位置（${Math.round(rBack.x)},${Math.round(rBack.y)} ${Math.round(rBack.w)}×${Math.round(rBack.h)}）`,
     );
   } else {
-    const rBack = await rect();
-    ok(Math.abs(rBack.x - r1.x) <= 3, "最大化那一组跳过（没有按钮）");
+    // 没有最大化按钮就是这次要守的回归：后两条无从谈起，明确记红（不是「跳过 + 恒真断言」）。
+    ok(false, "最大化铺满视口（没有最大化按钮）");
+    ok(false, "还原回最大化前的位置（没有最大化按钮）");
   }
 
   // ---------------------------------------------------------------- ③ 右下角抓手改大小
@@ -232,6 +238,7 @@ try {
   await page.mouse.click(4, 4);
   await page.waitForTimeout(30);
   ok((await page.locator(".modal.ghdetail").count()) === 0, "点遮罩关掉弹层");
+  ok((await page.evaluate(() => window.__closed)) === 1, "点遮罩走的是宿主那套 close（计数 = 1）");
   // 摘没摘听不靠「新的一扇还能拖」（旧那扇脱离文档，拖坏了也看不出来）：直接查旧那扇身上
   // 接线留下的痕迹 —— `modal-drag` 类与那只抓手都该没了。
   const ghost = await page.evaluate(() => ({
