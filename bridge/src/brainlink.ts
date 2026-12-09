@@ -207,8 +207,12 @@ export class BrainLink extends EventEmitter {
     );
   }
 
-  attachSession(sessionId: string): Promise<AttachResult> {
-    return this.ask<AttachResult>({ t: "attach", sessionId }, "attached", "attach-failed");
+  /**
+   * 认领壳里现成的子进程。`timeoutMs` 只在换脑接管那条路上放宽：那一刻脑可能正忙着全盘扫会话
+   * （一次冷扫描十几秒），默认的 15 秒会把整批 attach 一起判死（见 `adopt-retry.ts`）。
+   */
+  attachSession(sessionId: string, timeoutMs?: number): Promise<AttachResult> {
+    return this.ask<AttachResult>({ t: "attach", sessionId }, "attached", "attach-failed", timeoutMs);
   }
 
   /** 开一个终端（#813 A）：真正起 shell 的是壳。管理员版要等用户答 UAC，给足超时。 */

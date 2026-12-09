@@ -4,6 +4,7 @@ import { countRunning } from "./runningcount.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
+import { takeLockOrWait } from "./adopt-retry.ts";
 import { brainLink } from "./brainlink.ts";
 import {
   displayUserText,
@@ -1608,15 +1609,14 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * 换脑后接管一个壳里还在跑的进程（D407）。不发消息、不开新进程：壳里没有这个会话的子进程就
-   * 什么都不做 —— 页面上宁可显示「只读预览」，也不能凭空多出第二个写者。
+   * 换脑后接管壳里还在跑的进程（D407）：只认领现成那个，宁可「只读预览」也不多出写者；窗口与重试见 `adopt-retry.ts`。
    */
   async adopt(): Promise<boolean> {
     if (this.live) return true;
     const link = brainLink();
     const id = this.state.id;
     if (!link || !id) return false;
-    if (!takeLock(id)) return false;
+    if (!(await takeLockOrWait(() => takeLock(id)))) return false;
     this.stopTail();
     this.state.owned = true;
     const rpc = new RpcChild({

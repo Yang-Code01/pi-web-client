@@ -2,7 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import type { BrainLink } from "./brainlink.ts";
+import type { AttachResult, BrainLink } from "./brainlink.ts";
+import { ADOPT_LINK_TIMEOUT_MS, ADOPT_RETRIES, adoptRetryGapMs } from "./adopt-retry.ts";
 import { ensureDir, piChildEnv } from "./paths.ts";
 
 /** 认领落地前最多攒这么多帧；超过就结算整条链路，别让一个挂着的 attach 把内存拖爆。 */
@@ -24,6 +25,12 @@ export interface RpcSpawnOptions {
    * 不能像发消息那样顺手拉起一个新的 pi —— 那会让同一条会话多出两个写者。
    */
   adoptOnly?: boolean;
+  /**
+   * attach 的节奏（覆盖 `adoptOnly` 那条路的默认值）：默认（不填）就是 15 秒、不重试；`adoptOnly` 那条路自己会换成
+   * `adopt-retry.ts` 里的宽窗口 + 重试（换脑接管是唯一同时认领一整批的时刻，一次超时就全灭）。
+   */
+  linkTimeoutMs?: number;
+  linkRetries?: number;
 }
 
 export interface RpcResponse {
@@ -170,7 +177,7 @@ export class RpcChild extends EventEmitter {
     try {
       let pid: number;
       try {
-        const got = await link.attachSession(sessionId);
+        const got = await this.attachWithRetry(link, sessionId);
         pid = got.pid;
         // 先喂旧行再算命：新脑看到的是「上一个人没承认过的那一段」，不多不少。
         // 其中某一行可能同步把链路结算掉（比如重放的最后一行是退出事件）；
@@ -234,6 +241,27 @@ export class RpcChild extends EventEmitter {
       this.settleLink = null;
     } catch (err) {
       this.finish(`link: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * 认领壳里现成的子进程，超时可重试。超时几乎总是「脑这一秒正忙」，不是「壳里没有这个进程」——
+   * 真是后者的话，重试拿到的是 no-child，结局与不重试一样；而 attach 幂等（壳回的是未 ack 的窗口），
+   * 重试既不多出写者，也不会把行重放两遍。中间不结算链路，页面也就看不到「pi 进程意外退出」。
+   */
+  private async attachWithRetry(link: BrainLink, sessionId: string): Promise<AttachResult> {
+    const adopt = Boolean(this.opts.adoptOnly);
+    const retries = Math.max(0, this.opts.linkRetries ?? (adopt ? ADOPT_RETRIES : 0));
+    const timeoutMs = this.opts.linkTimeoutMs ?? (adopt ? ADOPT_LINK_TIMEOUT_MS : undefined);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await link.attachSession(sessionId, timeoutMs);
+      } catch (err) {
+        const why = String((err as Error).message ?? err);
+        if (attempt >= retries || why !== "壳 attached 超时") throw err;
+        this.emit("log", `attach 超时，再试一次（${attempt + 1}/${retries}）：${sessionId}`);
+        await new Promise((resolve) => setTimeout(resolve, adoptRetryGapMs(attempt)));
+      }
     }
   }
 
@@ -314,7 +342,7 @@ export class RpcChild extends EventEmitter {
           this.linkPending.length >= LINK_PENDING_MAX_FRAMES ||
           this.linkPendingBytes + bytes > LINK_PENDING_MAX_BYTES
         ) {
-          // attach 有 15s 超时，本来不会永久挂；但积压本身没有上限。超限时立刻结算，
+          // attach 有超时（默认 15s，换脑接管那条给得更宽），本来不会永久挂；但积压本身没有上限。超限时立刻结算，
           // 让 abort / 表单响应这类帧的等待者拿到明确错误，而不是在队列里无限排队。
           this.finish("link: 认领前积压的帧太多");
           return false;

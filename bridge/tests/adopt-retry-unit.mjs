@@ -1,0 +1,172 @@
+/**
+ * 换脑接管（D407）那条路上的 attach 重试。
+ *
+ * 现场：2026-12-09 11:36 那次热部署，新脑对 7 条活会话的 attach 全部报「壳 attached 超时」
+ * （会话日志里 `===== ended: link: 壳 attached 超时 =====`），页面齐刷刷退回「只读预览」，而壳里的
+ * pi 还在跑。壳里明明有那些子进程 —— 是脑那一刻正被 `sessions.list()` 的全盘扫描占着（985 份会话
+ * 文件冷读实测 12 s），15 秒的窗口被吃干净；Node 醒来先跑已到期的定时器、再 poll，已经到齐的
+ * `attached` 回帧就这样被丢掉。一次慢 = 整批接管一起失败。
+ *
+ * 这条测改后的语义：
+ *   1. `adoptOnly`（换脑接管）用更宽的窗口（30s）并重试 —— 一次慢不再一枪定生死；
+ *   2. 重试期间不结算链路（页面看不到「pi 进程意外退出」，也不用重新认得这条会话）；
+ *   3. 别的路径（发消息时新开进程那条）保持原样：超时就是超时，不替它重试；
+ *   4. 老脑被卡住、5 秒强杀之后锁才消失：那一下拿不到锁也要再试，而不是当场判失败。
+ *
+ * Run: node bridge/tests/adopt-retry-unit.mjs   (needs `npm --prefix bridge run build`)
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+// 重试之间的真实间隔（2s / 5s）在测试里没意义：收成 0，别让这条测试跑成十秒。
+process.env.PI_WEB_ADOPT_RETRY_MS = "0";
+import { RpcChild } from "../dist/rpc.js";
+import { takeLockOrWait } from "../dist/adopt-retry.js";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-attach-retry-"));
+const logPath = path.join(tmp, "rpc.log");
+
+/** 假壳：按 `timeouts` 次「超时」之后认领成功，记下每次用的窗口。 */
+function fakeLink(opts) {
+  const calls = [];
+  let left = opts.timeouts;
+  return {
+    calls,
+    watch: () => () => {},
+    attachSession: async (id, timeoutMs) => {
+      calls.push({ id, timeoutMs });
+      if (left > 0) {
+        left -= 1;
+        throw new Error("壳 attached 超时");
+      }
+      return {
+        pid: 4242,
+        pending: { fromSeq: 0, toSeq: 0, lines: [], overflowed: false },
+        lastWritten: 0,
+        lastExit: null,
+        lastStderr: null,
+        pendingUi: [],
+      };
+    },
+    spawnSession: () => {
+      throw new Error("接管这条路不许新开进程");
+    },
+    stdin: () => true,
+    ack: () => {},
+    kill: () => {},
+  };
+}
+
+function makeRpc(link, opts = {}) {
+  return new RpcChild({
+    cli: "fake-pi",
+    args: [],
+    cwd: tmp,
+    logPath,
+    sessionId: "s1",
+    link,
+    adoptOnly: true,
+    ...opts,
+  });
+}
+
+// 1) 超时两次、第三次落地：认领成功，窗口用的是放宽后的那档，全程不结算链路。
+{
+  const link = fakeLink({ timeouts: 2 });
+  const rpc = makeRpc(link);
+  const exits = [];
+  rpc.on("exit", (reason) => exits.push(reason));
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 4242, "第三轮认领成功后要拿到壳里的 pid");
+  assert.equal(link.calls.length, 3, "超时两次就要再试两次，第三次才落地");
+  assert.deepEqual(
+    link.calls.map((c) => c.timeoutMs),
+    [30000, 30000, 30000],
+    "接管这条路的 attach 窗口要放宽（默认 15s 会被一次全盘扫描吃干净）",
+  );
+  assert.deepEqual(exits, [], "重试期间链路不该结算（结算了页面就会看到「pi 进程意外退出」）");
+  assert.equal(rpc.alive, true, "认领成功之后链路是活的");
+  rpc.destroy?.();
+}
+
+// 2) 一直超时：重试次数用尽才结算，并把原因原样交出来。
+{
+  const link = fakeLink({ timeouts: 99 });
+  const rpc = makeRpc(link);
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.ok("error" in claim, "全都试完还是不行要如实告诉 adopt()");
+  assert.match(String(claim.error.message), /壳 attached 超时/, "原因不能被重试吃掉");
+  assert.equal(link.calls.length, 3, "总共 3 次（首发 + 2 次重试），不是无限重试");
+  assert.equal(rpc.alive, false, "放弃之后链路结算掉，交给 exit 清理收尾");
+}
+
+// 3) 别的路径（没有 adoptOnly）：超时不重试，也不改用宽窗口 —— 它就是发消息时那条。
+{
+  const link = fakeLink({ timeouts: 99 });
+  const rpc = makeRpc(link, { adoptOnly: false, args: ["--mode", "rpc"] });
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.ok("error" in claim);
+  assert.equal(link.calls.length, 1, "非接管路径不许偷偷重试");
+  assert.deepEqual(
+    link.calls.map((c) => c.timeoutMs),
+    [undefined],
+    "非接管路径继续用默认窗口",
+  );
+}
+
+// 4) 壳明确说「没有这个子进程」：不重试，直接交给 spawn（接管路径则是失败）。
+{
+  const spawns = [];
+  const link = {
+    watch: () => () => {},
+    attachSession: async () => {
+      throw new Error("no-child");
+    },
+    spawnSession: async (req) => {
+      spawns.push(req.sessionId);
+      return { pid: 7 };
+    },
+    stdin: () => true,
+    ack: () => {},
+    kill: () => {},
+  };
+  const rpc = makeRpc(link, { adoptOnly: false, args: ["--mode", "rpc"] });
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 7, "no-child 时照旧新开一个进程");
+  assert.deepEqual(spawns, ["s1"]);
+}
+
+// 5) 老脑还没交锁：等一下再拿，而不是一次撞死（它被卡住时锁要到 5s 强杀之后才消失）。
+{
+  let left = 2;
+  let calls = 0;
+  const ok = await takeLockOrWait(() => {
+    calls += 1;
+    if (left > 0) {
+      left -= 1;
+      return false;
+    }
+    return true;
+  });
+  assert.equal(ok, true, "前两次拿不到不等于没戏：老脑退出之后锁就能拿到");
+  assert.equal(calls, 3, "拿到就停，别多试");
+
+  calls = 0;
+  const never = await takeLockOrWait(() => {
+    calls += 1;
+    return false;
+  });
+  assert.equal(never, false, "锁一直被别的进程拿着就要如实返回 false");
+  assert.equal(calls, 3, "总共试 3 次就放弃，别把接管无限拖下去");
+}
+
+await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）
+
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log("adopt-retry-unit: ok");
+process.exit(0);
