@@ -34,13 +34,14 @@ export function adoptRetryGapMs(attempt: number): number {
  * 拿会话的写锁；拿不到就等一等再拿（换脑窗口里那一下通常几秒）。
  * 真被别的进程写着时也就是多花这几秒，页面本来就在「只读预览」上，晚一点判失败不耽误谁。
  *
- * 等的这几秒里会话可能被 close()/sleep() 关掉、也可能被别的路径接活 —— 这些由调用方在 `take` 里判掉：
- * 关掉之后绝不能拿锁。拿了又必须还回去（那时 `state.owned` 还没置 true，close() 那条路不会替我们放），
- * 漏一次就会让终端里的 pi 永远进不来。
+ * 等的这几秒里会话可能被 close()/sleep() 关掉、也可能被别的路径接活：`wanted` 在每次真去拿之前问一遍 ——
+ * 不想要了就别拿（也不白等一下轮），想要才拿。关掉之后绝不能拿锁：拿了又必须还回去（那时 `state.owned`
+ * 还没置 true，close() 那条路不会替我们放），漏一次就会让终端里的 pi 永远进不来。
  */
-export async function takeLockOrWait(take: () => boolean): Promise<boolean> {
+export async function takeLockOrWait(take: () => boolean, wanted: () => boolean = () => true): Promise<boolean> {
   for (let attempt = 0; attempt < ADOPT_LOCK_ATTEMPTS; attempt++) {
     if (attempt) await new Promise((resolve) => setTimeout(resolve, adoptRetryGapMs(attempt - 1)));
+    if (!wanted()) return false;
     if (take()) return true;
   }
   return false;

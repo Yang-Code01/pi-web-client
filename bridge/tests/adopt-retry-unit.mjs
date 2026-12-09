@@ -30,6 +30,8 @@ import { takeLockOrWait } from "../dist/adopt-retry.js";
 import { shellTimeout } from "../dist/brainlink.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-attach-retry-"));
+// 第 12 段会真的建 Session / 拿锁：状态目录指到临时目录，别写到用户真在用的那份。
+process.env.PI_WEB_STATE = path.join(tmp, "state");
 const logPath = path.join(tmp, "rpc.log");
 
 /** 假壳：按 `timeouts` 次「超时」之后认领成功，记下每次用的窗口。 */
@@ -463,6 +465,74 @@ function makeRpc(link, opts = {}) {
     assert.deepEqual(events, [], "丢掉的行不处理");
     assert.deepEqual(acks, [], "也绝不 ack —— ack 会把壳窗口里更早的行一起裁掉");
   }
+}
+
+// 12) `Session.adopt` 这边新加的两条判定：被关掉（tail 已停）就一步都不走；已经有人接上了就别挂第二个 rpc。
+{
+  const { Session } = await import("../dist/sessions.js");
+  const { setBrainLink } = await import("../dist/brainlink.js");
+  const lockOf = (id) => path.join(process.env.PI_WEB_STATE, "locks", `${id}.lock`);
+
+  /** 假壳：记下 attach 了几次，回一个能立刻落地的认领包。 */
+  const mount = () => {
+    const calls = [];
+    setBrainLink({
+      calls,
+      turnActive: () => false,
+      watch: () => () => {},
+      attachSession: async (id, timeoutMs) => {
+        calls.push({ id, timeoutMs });
+        return {
+          pid: 4242,
+          pending: { fromSeq: 0, toSeq: 0, lines: [], overflowed: false },
+          lastWritten: 0,
+          lastExit: null,
+          lastStderr: null,
+          pendingUi: [],
+        };
+      },
+      spawnSession: () => {
+        throw new Error("接管这条路不许新开进程");
+      },
+      stdin: () => true,
+      ack: () => {},
+      kill: () => {},
+    });
+    return calls;
+  };
+
+  // (a) 会话在这期间被 close()/sleep() 关掉了（tail 已停）：不拿锁、也不 attach。
+  {
+    const id = "s4444444-4444-4444-8444-444444444444";
+    const calls = mount();
+    const s = new Session("fake-pi", null, { id });
+    assert.equal(await s.adopt(), false, "会话已经关掉，接管应当直接放弃");
+    assert.equal(calls.length, 0, "不该为此去 attach");
+    assert.equal(fs.existsSync(lockOf(id)), false, "更不该拿锁 —— 拿了没人放，终端里的 pi 就永远进不来");
+  }
+
+  // (b) 等锁那几秒里已被别的路径接活：算接管成功，但不要再挂第二个 rpc。
+  {
+    const id = "s5555555-5555-4555-8555-555555555555";
+    const calls = mount();
+    const s = new Session("fake-pi", null, { id });
+    s.rpc = { alive: true };
+    assert.equal(await s.adopt(), true, "别人接上了就等于接管成功");
+    assert.equal(calls.length, 0, "不要再挂第二个 rpc（两个都 alive 会让帧与 stdin 走两条路）");
+  }
+
+  // (c) 还该接（tail 在跑）：拿锁 + attach 一次，接管落地。
+  {
+    const id = "s6666666-6666-4666-8666-666666666666";
+    const calls = mount();
+    const s = new Session("fake-pi", null, { id });
+    s.startTail();
+    assert.equal(await s.adopt(), true, "tail 还在跑说明会话该接");
+    assert.equal(calls.length, 1, "该接就 attach 一次");
+    assert.equal(fs.existsSync(lockOf(id)), true, "接管成功要拿着这把锁");
+    s.stopTail();
+  }
+  setBrainLink(null);
 }
 
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）

@@ -94,7 +94,10 @@ export class RpcChild extends EventEmitter {
    * 再画一次），也不能再 ack 一遍（壳的 ack 单调，会把更早那批没确认的行一起裁走）。
    */
   private lastSeq = 0;
-  /** 认领前的实时行攒到上限了：之后的行不再攒（不 ack、丢掉），由壳的未确认窗口兜着。 */
+  /**
+   * 认领前的实时行攒到上限了：之后的行不再攒 —— 不 ack、丢掉，**也补不回来**（这次认领一旦落地，
+   * 更大的 seq 会被确认，壳随即把更早的行一起从窗口里裁掉）。上限只是内存兜底。
+   */
   private linkLiveFull = false;
   /** 认领的最终结果：adopt() 要等它落地才敢说「接管了」。成功/失败都 resolve，避免没人接的 rejection。 */
   private linkResult: Promise<{ pid: number } | { error: Error }> | null = null;
@@ -265,8 +268,6 @@ export class RpcChild extends EventEmitter {
           if (this.uiSeen.has(uiRequestId(line))) continue;
           this.handleLine(line);
         }
-        // 认领已经结束（pendingUi 只在认领这一刻重放）：这张表只为这一次去重而活。
-        this.uiSeen.clear();
       } catch (err) {
         // 只有「壳那边没有这个会话的子进程」才该新开；其余（超时、壳拒绝）保持原样失败。
         if ((err as Error).message !== "no-child") throw err;
@@ -287,6 +288,8 @@ export class RpcChild extends EventEmitter {
       this.viaPid = pid;
       // 认领完成前写的是「attach 变 no-child、spawn 还没发出」这段窗口：直接发会被壳回
       // stale-owner，BrainLink 没人为它重试，get_state / prompt 就这样静默丢了。现在按序补发。
+      // 认领到此为止（pendingUi 只在认领那一刻重放）：这张表只为这一次去重而活，attach / spawn 都清。
+      this.uiSeen.clear();
       this.linkClaimed = true;
       // 不要 splice 了再发：stdin 半路失败时，剩下的帧会被移出队列却没送出去，而 _alive 还是
       // true，上层的请求只能干等超时。逐帧出队，发不出去就让 finish() 结算所有等待者。

@@ -1613,8 +1613,8 @@ export class Session extends EventEmitter {
     const link = brainLink();
     const id = this.state.id;
     if (!link || !id) return false;
-    const takeForAdopt = () => (this.live || this.tailTimer !== null) && takeLock(id); // 被关掉（tail 停）就别拿锁：拿了还得还
-    if (!(await takeLockOrWait(takeForAdopt))) return false;
+    const wantsAdopt = () => this.live || this.tailTimer !== null; // 被关掉（tail 停）就别拿锁：拿了还得还
+    if (!(await takeLockOrWait(() => takeLock(id), wantsAdopt))) return false;
     if (this.live) return true; // 等锁那几秒里 reclaim 已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别再挂 rpc
     this.stopTail();
     this.state.owned = true;
@@ -1728,7 +1728,7 @@ export class Session extends EventEmitter {
     // listing scans — that is what makes "no record" a fact rather than a filtered display.
     if (this.state.scratch) args.push("--session-dir", scratchSessionsDir());
     if (opts.name && !opts.resume) args.push("--name", opts.name);
-    if (this.live) return; // 中途挂过 await（trustInfo）：接管那边可能已经挂了 rpc，让先来的负责（单值字段，盖掉的那条收不到 exit）
+    if (this.live) return this.flushBootQueue(); // 接管那边已挂 rpc（单值字段，盖掉的那条收不到 exit）：让位给它，启动期收下的消息交给它泵
     this.rpc = new RpcChild({
       cli: this.cli,
       args,
