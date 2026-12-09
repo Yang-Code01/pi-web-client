@@ -16,7 +16,7 @@ import { errText, tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { BranchSheet } from "./branchsheet.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
-import { cleanPath, isAbsolutePath, resolveTyped } from "./dirpicker.ts";
+import { cleanPath, isAbsolutePath, resolveTyped } from "./paths.ts";
 import type { GitInfo } from "./types.ts";
 
 /** 每扇窗按 cwd 记一份位置；展开节点太多时只留最近这些，免得 localStorage 长草。 */

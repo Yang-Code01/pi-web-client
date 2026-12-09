@@ -17,8 +17,10 @@ import {
   usedPercent,
   type CopilotView,
 } from "./copilot.ts";
-import { fileNameOf, hasPathToken, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
+import { fileNameOf, hasPathToken } from "./paths.ts";
+import { mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
+import { browserFileActions as buildFileActions, browserFileMenu, deliverSelection } from "./filesel.ts";
 import { GithubPanel } from "./github-panel.ts";
 import { GhSetupStore, type GhCardActions } from "./gh-setup.ts";
 import { refreshGithubCards } from "./github-cards.ts";
@@ -8542,10 +8544,28 @@ export class App {
         v.lastDir = s.path;
         localStorage.setItem("pi.fsDir", s.path);
       },
-      // #421：浏览页的行仍然「点 = 预览」，右侧两颗按钮补上另一种动作（引用 / 打开）。
-      actions: (abs, name) => this.browserFileActions(v, abs, name),
+      // #421：浏览页的行仍然「点 = 预览」，右侧两颗按钮补上另一种动作（引用 / 打开）；第 4 参 pick 让行内按钮也走锚点。
+      actions: (abs, name, sel, pick) =>
+        buildFileActions({
+          abs,
+          name,
+          sel,
+          pick,
+          quote: (p) => {
+            this.insertPaths([p]);
+            if (this.viewer) this.closeViewer();
+          },
+          open: (p) => void this.openPreview(p, v.sessionId),
+        }),
       onPick: (abs) => void this.pickFromBrowser(v, abs),
       onContext: (abs, name, ev) => this.fileMenu(v, abs, name, ev),
+      multiSelect: true,
+      onConfirmSelection: (sel) => {
+        const picked = deliverSelection(sel, this.textarea?.value ?? this.composerText, false);
+        this.insertPaths(picked.paths);
+        this.closeViewer();
+        if (picked.skipped) this.warn(tr("已跳过 {p1} 条已在输入框里的路径", { p1: String(picked.skipped) }));
+      },
     });
     host.append(handle.root);
     home.bind(handle.picker);
@@ -8554,24 +8574,14 @@ export class App {
 
   /** Q-008: right-click a file — run a script with PowerShell, or elevated on the desktop. */
   private fileMenu(v: Viewer, abs: string, name: string, ev: MouseEvent): void {
-    const script = /\.(ps1|psm1|cmd|bat)$/i.test(name);
     const cwd = v.lastDir || this.session?.cwd || "";
-    const items: { label: string; run: () => void }[] = [];
-    if (script) {
-      items.push({
-        label: tr("用 PowerShell 运行"),
-        run: () => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin: false })),
-      });
-      items.push({
-        label: tr("以管理员身份运行"),
-        run: () => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin: true })),
-      });
-    }
-    items.push({ label: tr("打开"), run: () => void this.pickFromBrowser(v, abs) });
-    items.push({ label: tr("复制路径"), run: () => void navigator.clipboard?.writeText(abs) });
-    this.showMenu(ev.clientX, ev.clientY, items);
+    browserFileMenu(name, {
+      runScript: (admin) => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin })),
+      open: () => void this.pickFromBrowser(v, abs),
+      copy: () => void navigator.clipboard?.writeText(abs),
+      show: (items) => this.showMenu(ev.clientX, ev.clientY, items),
+    });
   }
-
   private showMenu(x: number, y: number, items: { label: string; run: () => void }[]): void {
     document.querySelector(".ctx-menu")?.remove();
     const menu = markSurface(el("div", "ctx-menu"), "menu");
@@ -11610,6 +11620,14 @@ export class App {
         }
       },
       rememberDir: (path) => this.rememberAttachDir(path),
+      multiSelect: true,
+      onConfirmSelection: (sel) => {
+        const picked = deliverSelection(sel, this.textarea?.value ?? this.composerText, true);
+        this.closeSheet();
+        for (const img of picked.images) this.attachImage(img.abs);
+        this.insertPaths(picked.paths);
+        if (picked.skipped) this.warn(tr("已跳过 {p1} 条已在输入框里的路径", { p1: String(picked.skipped) }));
+      },
     });
     pickerPath = () => handle.picker.path();
     home.bind(handle.picker);
@@ -11666,25 +11684,6 @@ export class App {
       .image(abs)
       .then((file) => this.addImages([file]))
       .catch((ex: any) => this.warn(tr("附加图片失败：{p1}", { p1: ex?.message ?? ex })));
-  }
-
-  /** 文件管理器行内的「引用」：插路径、收起面板，把焦点还给输入框。 */
-  private quoteFromViewer(abs: string): void {
-    this.insertPaths([abs]);
-    if (this.viewer) this.closeViewer();
-  }
-
-  /** #421：浏览页行内的两颗按钮（行本身仍然 = 打开预览）。 */
-  private browserFileActions(v: Viewer, abs: string, name: string): HTMLElement[] {
-    const quote = el("button", "fc-act quote", tr("引用")) as HTMLButtonElement;
-    quote.type = "button";
-    quote.title = tr("把 {p1} 的路径引用到输入框", { p1: name });
-    quote.onclick = () => this.quoteFromViewer(abs);
-    const open = el("button", "fc-act", tr("打开")) as HTMLButtonElement;
-    open.type = "button";
-    open.title = tr("在预览里打开 {p1}", { p1: name });
-    open.onclick = () => void this.openPreview(abs, v.sessionId);
-    return [quote, open];
   }
 
   /** 待发图片的入口：点一下看缩略图、单张删。 */
