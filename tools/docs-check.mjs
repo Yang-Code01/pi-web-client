@@ -35,13 +35,13 @@ const rel = (p) => path.relative(ROOT, p).split(path.sep).join("/");
 const read = (p) => fs.readFileSync(p, "utf8");
 const exists = (p) => fs.existsSync(p);
 
-/** 递归收某个目录下的文件（只收给定后缀）。 */
-function walk(dir, ext, out = []) {
+/** 递归收某个目录下的文件（只收给定后缀；传数组就按多个后缀收）。 */
+function walk(dir, exts, out = []) {
   if (!exists(dir)) return out;
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, item.name);
-    if (item.isDirectory()) walk(full, ext, out);
-    else if (item.name.endsWith(ext)) out.push(full);
+    if (item.isDirectory()) walk(full, exts, out);
+    else if (exts.some((ext) => item.name.endsWith(ext))) out.push(full);
   }
   return out;
 }
@@ -73,34 +73,37 @@ function codeVars() {
   const names = new Set();
   const re = /(?:\bprocess\.env|\benv|\bp\.env)\.(PI_[A-Z0-9_]+)/g;
   for (const dir of CODE_DIRS) {
-    for (const file of walk(path.join(ROOT, dir), "")) {
-      if (!/\.(ts|mjs|js)$/.test(file)) continue;
+    for (const file of walk(path.join(ROOT, dir), [".ts", ".mjs", ".js"])) {
       const text = read(file);
       let m;
-      while ((m = re.exec(text))) names.add(m[1] ?? m[2]);
+      while ((m = re.exec(text))) names.add(m[1]);
     }
   }
   return names;
 }
 
+/** 图片缺了给一句图片的话，其余一律说「文件」——一条目标只报一次（以前两张函数会报两遍）。 */
 function checkLinks(file, text) {
   for (const target of localLinks(text)) {
     const bare = target.split("#")[0];
     if (!bare) continue;
     const abs = path.resolve(path.dirname(file), bare);
-    if (!exists(abs)) problems.push(`${rel(file)}：链接指向不存在的文件 ${target}`);
+    if (exists(abs)) continue;
+    const what = /\.(png|jpe?g|gif|webp|svg)$/i.test(bare) ? "图片" : "文件";
+    problems.push(`${rel(file)}：${what}不存在 ${target}`);
   }
 }
 
-function checkImages(file, text) {
-  for (const target of localLinks(text)) {
-    if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(target.split("#")[0])) continue;
-    const abs = path.resolve(path.dirname(file), target.split("#")[0]);
-    if (!exists(abs)) problems.push(`${rel(file)}：图片不存在 ${target}`);
-  }
+/** 结构本身没了（README / 分册目录被改名或搬走）：一句人话就退，别抛 ENOENT 堆栈。 */
+function fail(message) {
+  console.error("✗", message);
+  console.error(WHY);
+  process.exit(1);
 }
 
 // ------------------------------------------------------------------ 1. 双向链接
+if (!exists(README)) fail(`找不到 ${rel(README)}（README 改名了？）`);
+if (!exists(FEATURES)) fail(`找不到 ${rel(FEATURES)}/（分册目录被移走了？）`);
 const pages = fs
   .readdirSync(FEATURES)
   .filter((n) => n.endsWith(".md"))
@@ -127,7 +130,6 @@ for (const file of docs) {
   const text = read(file);
   for (const name of mentionedVars(text)) mentioned.add(name);
   checkLinks(file, text);
-  checkImages(file, text);
 }
 for (const name of mentioned) {
   if (!inCode.has(name)) problems.push(`文档里写了 ${name}，但代码里没有任何地方读它（改名了？）`);

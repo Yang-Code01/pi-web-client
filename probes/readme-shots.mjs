@@ -287,19 +287,35 @@ function seedSessions() {
 // ---------------------------------------------------------------- real bridge phase
 /** 登录：首次进来要输口令。已经在里面就什么也不做。 */
 async function login(page, pass) {
+  // 冷启动时口令框还没渲染出来：等它出现，或者直接进了首页，别拿一次 count 当结论。
+  await page.waitForSelector('input[type="password"], .session-list', { timeout: 20000 }).catch(() => {});
   if (!(await page.locator('input[type="password"]').count())) return;
   await page.fill('input[type="password"]', pass);
   await page.click('button:has-text("进入")');
 }
 
-/** 等首页真的起来：fixture 桥首启有时要十几秒，一次不成就重载一次再等。 */
-async function waitHome(page) {
+/** 等首页真的起来：fixture 桥首启有时要十几秒，一次不成就重载、**重新登录**、再等。 */
+async function waitHome(page, pass) {
   try {
     await page.waitForSelector(".session-list", { timeout: 45000 });
+    return;
   } catch {
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".session-list", { timeout: 60000 });
+    /* 重载一次再试 */
   }
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await login(page, pass);
+  await page.waitForSelector(".session-list", { timeout: 60000 });
+}
+
+/** 关掉「本服务更新了什么」：它只在首屏之后才挂上去，这里单独再用一次。 */
+async function closeWhatsnew(page) {
+  const fresh = page.locator(".whatsnew-back");
+  if (!(await fresh.count())) return;
+  await fresh
+    .locator('button[aria-label="关闭"]')
+    .first()
+    .click()
+    .catch(() => {});
 }
 /** 展开「人」那一段再新建一台终端（D506：入口在展开条里，而且先弹选 shell 的菜单）。 */
 async function openSecondTerminal(page) {
@@ -324,17 +340,17 @@ async function shootRealBridge() {
     page.on("console", (m) => m.type() === "error" && log("console:", m.text().slice(0, 160)));
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await login(page, pass);
-    // 首次打开会弹「本服务更新了什么」（CHANGELOG 变了就再来一次）。它盖在整页上，后面每
-    // 一次 click 都会变成「被它挡住」；先关掉。
-    const fresh = page.locator(".whatsnew-back");
-    if (await fresh.count()) {
-      await fresh
+    // 首次打开会弹「本服务更新了什么」（CHANGELOG 变了就再来一次）。它是**首屏之后**才挂上去的，
+    // 所以不能在这里 count 一次就算：交给 addLocatorHandler，它一出现、下一次动作要穿过去时自动关掉。
+    await page.addLocatorHandler(page.locator(".whatsnew-back"), async (overlay) => {
+      await overlay
         .locator('button[aria-label="关闭"]')
         .first()
         .click()
         .catch(() => {});
-    }
-    await waitHome(page);
+    });
+    await waitHome(page, pass);
+    await closeWhatsnew(page); // handler 只在下一次动作时触发，拍之前先把画面清干净
     return { ctx, page };
   };
   const openDemo = async (page) => {
@@ -418,9 +434,19 @@ async function shootRealBridge() {
     };
     await typeIn("git log --oneline -3");
     await sleep(1800);
+    const before = await page.locator(".term-blk.on").first().getAttribute("data-id");
     // D506：头部是「人 / AI」两段，叠块只画当前那台；新建在展开条里，而且先弹选 shell 的菜单。
     await openSecondTerminal(page);
     await until(async () => (await page.locator(".term-tray .term-blk").count()) === 2, 20000, "两台终端");
+    // 托盘行不管哪台是当前的都会画：得确认新建的真的成了当前那台，不然 ls 会输进第一台。
+    await until(
+      async () => {
+        const now = await page.locator(".term-blk.on").first().getAttribute("data-id");
+        return Boolean(now) && now !== before;
+      },
+      20000,
+      "新终端成为当前那台",
+    );
     await typeIn("ls bridge/ext");
     await sleep(2500); // let the shell actually print: a shot of an empty pty is a lie
     shots.push(path.join(OUT, "terminal.png"));
@@ -981,27 +1007,28 @@ function seedLearning(state) {
   );
 }
 
-/** 点开内网通的群会话，并确认真的切过去了（「N 位成员」出现才算）。 */
-/** 打开 Learning 的一个学习台，看到「底稿」才算真进去了。行上真正的点击目标是 `.hit`。 */
+/** 打开 Learning 的一个学习台，看到「底稿」才算真进去了。行上真正的点击目标是 `.ln-row-hit`。 */
 async function openLearningTopic(frame, title) {
   for (let i = 0; i < 8; i++) {
+    // 行被删除按钮那一列压着，force 点也可能落到别的元素上；直接派一个 DOM click 给行本身。
     await frame
-      .locator(".hit")
+      .locator(".ln-row-hit")
       .filter({ hasText: title })
       .first()
-      .click({ force: true })
+      .dispatchEvent("click")
       .catch(() => {});
-    await new Promise((r) => setTimeout(r, 600));
+    await sleep(600);
     if ((await frame.getByText("底稿").count()) > 0) return;
   }
   throw new Error(`点不开学习台 ${title}`);
 }
 
+/** 点开内网通的群会话，并确认真的切过去了（「N 位成员」出现才算）。 */
 async function openGroupRow(frame, id, name) {
   const row = frame.locator(`.row[data-id="${id}"]`).first();
   for (let i = 0; i < 8; i++) {
     await row.dispatchEvent("click").catch(() => {});
-    await new Promise((r) => setTimeout(r, 500));
+    await sleep(500);
     // 群聊的抬头写「N 位成员」；1:1 会话没有这句，用它区分打开了哪个会话。
     if ((await frame.getByText("位成员").count()) > 0) return;
   }
