@@ -12,7 +12,7 @@ import {
 } from "./types.ts";
 import { stCards, stSection } from "./st-kit.ts";
 import { api } from "./api.ts";
-import { fileNameOf } from "./dirpicker.ts";
+import { fileNameOf } from "./paths.ts";
 import { fileIcon, icon } from "./icons.ts";
 import { fmtSize } from "./fmtsize.ts";
 import { type SurfaceKind, type SurfaceOpts } from "./modal.ts";

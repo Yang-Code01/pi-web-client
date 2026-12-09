@@ -1090,8 +1090,8 @@ export class ChatView {
    * 记下视口顶部那块内容的 rect.top，插完把差值补回 scrollTop。
    * scrollHeight 差值不能用：实测偏几十像素（代码块/字体度量在下一帧才定型）。
    */
-  prepend(before: string, items: Item[], hasMore: boolean): void {
-    if (!this.loadingOlder || before !== this.topId) return;
+  prepend(before: string, items: Item[], hasMore: boolean, local = false): void {
+    if (!local && (!this.loadingOlder || before !== this.topId)) return;
     this.loadingOlder = false;
     if (!items.length) {
       // 桥说没有了（或者这一页是空的）：行收起来，别再发请求。

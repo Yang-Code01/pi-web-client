@@ -307,6 +307,77 @@
   text-align: right;
 }
 
+/* 多选：最前面一列勾选框 + 选中行两条记号（左侧 2px 条 + 轻底色，视觉样张 A）。 */
+.fc-checkcol {
+  width: 34px;
+  padding: 0 0 0 12px !important;
+  text-align: center;
+}
+
+.fc-cb {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.fc-table tbody tr.on td {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.fc-table tbody tr.on:hover td {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.fc-table tbody tr.on td.fc-namecell {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* 确认条：0 勾时整条收起；弹层里在页脚最左，浏览页里贴状态栏右端。 */
+.sel-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.sel-bar[hidden] {
+  display: none;
+}
+
+.sel-bar__clear {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.sel-bar__go {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.sys-foot .sel-bar {
+  margin-right: auto;
+}
+
+.dir-pagefoot .sel-bar {
+  margin-left: auto;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+/* 窄档（<430px 面板宽）：计数与清空先让位，只留确认按钮。 */
+.fc-tight .sel-bar__count,
+.fc-tight .sel-bar__clear {
+  display: none;
+}
+
 .fc-table tbody tr.file-row {
   /* styles.css 的 `.file-row { display:flex }` 是给行列表的；落到 <tr> 上会把表格拆成 flex，四列不再对齐。 */
   display: table-row;

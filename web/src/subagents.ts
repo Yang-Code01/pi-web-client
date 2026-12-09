@@ -12,7 +12,7 @@
  * 由 #215 在同一文件里加自己的分区，两边互不碰。
  */
 import { createEl as el } from "./chat.ts";
-import { fileNameOf } from "./dirpicker.ts";
+import { fileNameOf } from "./paths.ts";
 import { tr } from "./i18n/index.ts";
 import { paintAcpDelegateSection, type AcpDelegateSection } from "./subagents-acp.ts";
 

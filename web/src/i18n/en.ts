@@ -6107,6 +6107,18 @@ export const en: Dict = {
   "发在这里的文字和文件只留在本机；文件会复制一份到收件目录。":
     "Text and files you send here stay on this machine; files get copied into the inbox folder.",
   "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
+  多选引用: "Select multiple",
+  全选已加载的文件: "Select everything loaded",
+  勾选: "Select",
+  "勾选 {p1}": "Select {p1}",
+  勾选这一行: "Select this row",
+  取消勾选: "Deselect",
+  取消勾选这一行: "Deselect this row",
+  "已选 {p1} 项": "{p1} selected",
+  "引用 {p1} 项": "Quote {p1}",
+  "附加 {p1} 项": "Attach {p1}",
+  "引用 {p1} + 附加 {p2}": "Quote {p1} + attach {p2}",
+  "已跳过 {p1} 条已在输入框里的路径": "Skipped {p1} path(s) already in the box",
   // 工作流页：缺技能检测与安装提示（#964）。
   "这条路线还要 {p1} 个技能没装": (p) =>
     `This route still needs ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"} installed`,

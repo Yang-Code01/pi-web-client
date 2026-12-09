@@ -1,13 +1,8 @@
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
-import {
-  ATTACHABLE_IMAGE,
-  fileNameOf,
-  joinPath,
-  mountDirPicker,
-  type DirPicker,
-  type DirPickerState,
-} from "./dirpicker.ts";
+import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
+import { fileNameOf, joinPath } from "./paths.ts";
+import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
 import "./fileconsole.css";
@@ -43,7 +38,7 @@ export interface FileConsoleOpts {
   /** 新建行：放在跳转 / 筛选下面、列表上面。 */
   beforeList?: HTMLElement[];
   /** 每行右侧的按钮。不给时（只有 dialog 会这样）按「引用 / 附加 + 打开」自己造。 */
-  actions?: (abs: string, name: string) => HTMLElement[];
+  actions?: (abs: string, name: string, sel?: FileSelection, pick?: () => void) => HTMLElement[];
   /** 点一整个文件行。不给时按 dialog 的语义：收起弹层 + 引用 / 附加。 */
   onPick?: (abs: string, name: string) => void;
   onContext?: (abs: string, name: string, ev: MouseEvent) => void;
@@ -56,6 +51,10 @@ export interface FileConsoleOpts {
   onState?: (state: DirPickerState) => void;
   /** 记住浏览到哪儿（dialog 按会话记、pane 写进 viewer 的 lastDir）。 */
   rememberDir?: (path: string) => void;
+  /** 多选引用：选中这一份就开勾选列，确认 / 关闭后随面板一起丢弃。 */
+  multiSelect?: boolean;
+  /** 点确认条上的「引用 N 项」；调用方负责插入 / 附加并收起面板。 */
+  onConfirmSelection?: (sel: FileSelection) => void;
   /** 「从本设备选文件」：只有 dialog 有这个按钮（手机上的文件不在这台机器的盘里）。 */
   onDeviceFiles?: (files: File[], ui: DeviceUploadUi) => void;
 }
@@ -296,38 +295,44 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
   refresh.setAttribute("aria-label", tr("刷新"));
   refresh.onclick = () => picker?.refresh();
 
-  if (dialog) {
-    const refreshHead = el("button", "btn ghost", tr("刷新")) as HTMLButtonElement;
-    refreshHead.type = "button";
-    refreshHead.onclick = () => picker?.refresh();
-    const close = el("button", "btn ghost", tr("关闭")) as HTMLButtonElement;
-    close.type = "button";
-    close.onclick = () => opts.onClose?.();
-    headActions.append(deviceInput, device, refreshHead, close);
-  }
+  mountDialogHeadActions(
+    dialog,
+    headActions,
+    deviceInput,
+    device,
+    () => picker?.refresh(),
+    () => opts.onClose?.(),
+  );
+
+  // 确认条：弹层放页脚左侧（左确认、右路径），浏览页由挂载处塞进状态栏末尾。
+  const sel = mountConsoleSelection(opts, dialog, foot, footHint);
+  const selection = sel?.selection;
 
   renderNav();
 
-  // 每行右侧两颗：图片的第一颗是「附加」，其他文件是「引用」；第二颗永远是「打开」。
-  const sheetActions = (abs: string, name: string): HTMLElement[] => {
+  // 每行右侧两颗：有勾选时第一颗改成「勾选」，否则图片 = 附加、其他 = 引用；第二颗永远是「打开」。
+  // 骨架与文案登记都在 filesel（`quoteButton` / `openButton`）—— 浏览页那颗同源，改文案不会漏一边。
+  const sheetActions = (abs: string, name: string, chosen?: FileSelection, pick?: () => void): HTMLElement[] => {
     const attach = ATTACHABLE_IMAGE.test(name);
-    const label = attach ? tr("附加") : tr("引用");
-    const quote = el("button", "fc-act quote", label) as HTMLButtonElement;
-    quote.type = "button";
-    quote.title = attach ? tr("把这张图片附加到待发消息") : tr("把 {p1} 的路径引用到输入框", { p1: name });
-    quote.onclick = () => {
-      opts.onClose?.();
-      if (attach) opts.onAttach?.(abs, name);
-      else opts.onQuote?.(abs, name);
-    };
-    const open = el("button", "fc-act", tr("打开")) as HTMLButtonElement;
-    open.type = "button";
-    open.title = tr("在预览里打开 {p1}", { p1: name });
-    open.onclick = () => {
-      // 不关附件列表：预览压在列表之上，点「←」或 Esc 回到原目录（「从哪来，回哪去」）。
-      opts.onOpen?.(abs, name);
-    };
-    return [quote, open];
+    const item = selItem(abs, name);
+    const quote = quoteButton({
+      plain: attach ? tr("附加") : tr("引用"),
+      plainTitle: attach ? tr("把这张图片附加到待发消息") : tr("把 {p1} 的路径引用到输入框", { p1: name }),
+      picking: () => (chosen?.size ?? 0) > 0,
+      onPick: () => (pick ? pick() : chosen?.toggle(item)),
+      onPlain: () => {
+        opts.onClose?.();
+        if (attach) opts.onAttach?.(abs, name);
+        else opts.onQuote?.(abs, name);
+      },
+    });
+    return [
+      quote,
+      openButton(name, () => {
+        // 不关附件列表：预览压在列表之上，点「←」或 Esc 回到原目录（「从哪来，回哪去」）。
+        opts.onOpen?.(abs, name);
+      }),
+    ];
   };
 
   const sheetPick = (abs: string, name: string): void => {
@@ -358,6 +363,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     actions: opts.actions ?? sheetActions,
     onPick: opts.onPick ?? sheetPick,
     onContext: opts.onContext,
+    selection,
+    footExtra: sel?.bar && !dialog ? [sel.bar] : [],
     onState: (state) => {
       current = state.path;
       if (state.path) {
@@ -379,6 +386,46 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     picker,
     focus: () => pane.querySelector<HTMLInputElement>(".dir-filter")?.focus(),
   };
+}
+
+/** 弹层标题栏右上角那组：本机选文件 / 刷新 / 关闭；浏览页不放（它有自己的工具行）。 */
+function mountDialogHeadActions(
+  dialog: boolean,
+  headActions: HTMLElement,
+  deviceInput: HTMLElement,
+  device: HTMLElement,
+  refresh: () => void,
+  onClose: () => void,
+): void {
+  if (!dialog) return;
+  const refreshHead = el("button", "btn ghost", tr("刷新"));
+  refreshHead.type = "button";
+  refreshHead.onclick = refresh;
+  const close = el("button", "btn ghost", tr("关闭"));
+  close.type = "button";
+  close.onclick = onClose;
+  headActions.append(deviceInput, device, refreshHead, close);
+}
+
+/** 多选确认条：勾选集 + 页脚那颗按钮；弹层里顺手把「点行 = 引用」的提示让位。 */
+function mountConsoleSelection(
+  opts: FileConsoleOpts,
+  dialog: boolean,
+  foot: HTMLElement,
+  footHint: HTMLElement,
+): { selection: FileSelection; bar: HTMLElement } | null {
+  if (!opts.multiSelect || !opts.onConfirmSelection) return null;
+  const selection = new FileSelection();
+  const bar = mountSelBar({ selection, mixImages: dialog, onConfirm: opts.onConfirmSelection });
+  if (dialog) {
+    const syncHint = (): void => {
+      footHint.hidden = selection.size > 0;
+    };
+    selection.onChange(syncHint);
+    syncHint();
+    foot.prepend(bar);
+  }
+  return { selection, bar };
 }
 
 function readRecent(key: string): string[] {
