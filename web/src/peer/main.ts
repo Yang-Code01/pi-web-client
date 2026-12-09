@@ -2178,7 +2178,7 @@ async function react(e: Entry, t: Thread, emoji: string): Promise<void> {
 /** 气泡下面那一排「👍 2」。 */
 function reactionRow(e: Entry, t: Thread): HTMLElement | null {
   const list = (e.reactions ?? []).filter((r) => r.who.length);
-  if (!list.length) return null;
+  if (e.kind === "call" || !list.length) return null;
   const row = h("div", "reacts");
   for (const r of list) {
     const mineOn = r.who.includes(myId());
@@ -2886,8 +2886,8 @@ const editFormsHost: EditFormsHost = {
 };
 
 function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, readonly = false): void {
-  // D451 只读群：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
-  if (readonly) {
+  // D451 只读群 / 通话卡：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
+  if (readonly || e.kind === "call") {
     if (e.text)
       openMenu(x, y, [{ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "", toast) }]);
     return;

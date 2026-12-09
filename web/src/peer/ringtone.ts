@@ -1,18 +1,19 @@
 let ctx: AudioContext | null = null;
 let timer = 0;
+let generation = 0;
 
 /** 两音铃声：来电横幅与内网通来电卡共用；不依赖音频文件。 */
 export function ringStart(): void {
+  const token = ++generation;
+  let audio: AudioContext;
   try {
     if (!ctx || ctx.state === "closed") ctx = new AudioContext();
+    audio = ctx;
   } catch {
     return;
   }
-  // 来电可能发生在定时器里（没有用户手势），resume 会被 autoplay 策略拒绝；
-  // 下一次来电继续尝试，不能因为 ctx 已存在就永远不再 resume。
-  void ctx.resume().catch(() => undefined);
-  if (timer) return;
-  const audio = ctx;
+  window.clearInterval(timer);
+  timer = 0;
   const beep = (): void => {
     const at = audio.currentTime;
     for (const [offset, freq] of [
@@ -30,13 +31,28 @@ export function ringStart(): void {
       osc.stop(at + offset + 0.26);
     }
   };
-  beep();
-  timer = window.setInterval(beep, 1300);
+  // autoplay 策略下 ctx 可能停在 suspended、currentTime 不前进；此时排振荡器只会全部积压。
+  // 只有真正 running 才起定时器；等页面下一次手势把 ctx 恢复时再开始响。
+  const start = (): void => {
+    if (token !== generation || timer || audio.state !== "running") return;
+    beep();
+    timer = window.setInterval(beep, 1300);
+  };
+  audio.onstatechange = () => {
+    if (token === generation) start();
+  };
+  void audio
+    .resume()
+    .then(start)
+    .catch(() => undefined);
+  start();
 }
 
 export function ringStop(): void {
+  generation += 1;
   window.clearInterval(timer);
   timer = 0;
+  if (ctx) ctx.onstatechange = null;
   void ctx?.close().catch(() => undefined);
   ctx = null;
 }

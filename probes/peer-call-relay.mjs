@@ -113,7 +113,8 @@ await pa
   .catch(() => {});
 await pa.waitForTimeout(400);
 const btn = pa.locator('.head .icon-btn[title="语音通话"]');
-if ((await btn.count()) !== 1)
+const btnCount = await btn.count();
+if (btnCount !== 1)
   console.log(
     "A diag:",
     await pa.evaluate(() => ({
@@ -122,7 +123,11 @@ if ((await btn.count()) !== 1)
       side: document.querySelector(".side, .list, .threads")?.innerText?.slice(0, 300),
     })),
   );
-check("A 有电话按钮", (await btn.count()) === 1);
+check("A 有电话按钮", btnCount === 1);
+if (btnCount !== 1) {
+  await browser.close();
+  process.exit(bad ? 1 : 0);
+}
 await btn.click();
 const ring = pb.locator(".peer-call-ring");
 await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});

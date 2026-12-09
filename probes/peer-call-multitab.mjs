@@ -69,7 +69,7 @@ check("第一个标签在通话中", await frame.locator(".call-layer").isVisibl
 const pb2 = await ctxB.newPage();
 await pb2.goto(`${base(B)}/peer`, { waitUntil: "networkidle" });
 await pb2
-  .waitForFunction(() => document.querySelector(".call-layer") || document.querySelector(".toast"), null, {
+  .waitForFunction(() => document.querySelector(".call-layer") || document.querySelector(".toast.on"), null, {
     timeout: 5000,
   })
   .catch(() => undefined);

@@ -6127,6 +6127,8 @@ export const en: Dict = {
   "静音 / 开麦": "Mute / unmute",
   "{p1} 人": "{p1} people",
   "{p1} 人版本不支持通话，未邀请": "{p1} people on a version without calls were not invited",
+  "{p1} 人不在线，未邀请": "{p1} people offline were not invited",
+  "{p1} 人超出上限，未邀请": "{p1} people over the limit were not invited",
   主持人已将所有人静音: "The host muted everyone",
   会议已结束: "Meeting ended",
   全员静音: "Mute all",
@@ -6135,7 +6137,7 @@ export const en: Dict = {
   群语音通话: "Group voice call",
   群通话: "Group call",
   "进会后默认静音；主持人可以一键全员静音。": "You join muted; the host can mute everyone.",
-  "最多 50 人。": "Up to 50 people.",
+  "最多 {p1} 人。": "Up to {p1} people.",
   "Windows 首次使用若听不到声音，请在防火墙里允许 node.exe 的「专用网络」。":
     "On Windows, if you cannot hear anyone the first time, allow node.exe on private networks in Windows Firewall.",
   进入会议: "Join meeting",

@@ -86,16 +86,7 @@ export async function handlePeerCallRequest(
       }
     }
   }
-  return handlePeerCallRoute({ ...opts, url, req, send }, () => Promise.resolve(body));
-}
-
-export async function handlePeerCallRoute(
-  ctx: PeerCallRouteCtx,
-  read: () => Promise<Record<string, unknown>>,
-): Promise<boolean> {
-  const route = routes[ctx.url.pathname];
-  if (!route || route.method !== ctx.req.method) return false;
-  await route.run(ctx, read);
+  await route.run({ ...opts, url, req, send }, () => Promise.resolve(body));
   return true;
 }
 

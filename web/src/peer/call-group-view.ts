@@ -84,7 +84,7 @@ function appendHostActions(acts: HTMLElement, state: GroupViewState, actions: Gr
 }
 
 function screenAudioBtn(state: GroupViewState, actions: GroupViewActions): HTMLButtonElement | null {
-  if (!state.sharing || !state.screenAudio) return null;
+  if (!state.screenAudio) return null;
   return screenAudioButton(state.screenAudioMuted, actions.onScreenAudio);
 }
 

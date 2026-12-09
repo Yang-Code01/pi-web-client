@@ -4603,6 +4603,10 @@ label.group-row {
   background: color-mix(in srgb, var(--danger) 16%, var(--panel-2));
   color: var(--danger);
 }
+.call-acts .call-share-audio.off {
+  background: color-mix(in srgb, var(--danger) 16%, var(--panel-2));
+  color: var(--danger);
+}
 .call-acts .call-hang {
   background: var(--danger);
   color: var(--danger-ink);
@@ -4803,7 +4807,7 @@ label.group-row {
   bottom: 8px;
   padding: 3px 8px;
   border-radius: 6px;
-  background: var(--mac-glass-strong, var(--panel));
+  background: color-mix(in srgb, var(--media-surface) 82%, transparent);
   color: var(--media-ink);
   font-size: 11px;
 }

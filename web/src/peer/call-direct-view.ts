@@ -35,7 +35,7 @@ export function renderDirect(state: DirectViewState, actions: DirectViewActions)
   const share = shareButton(state.sharing, actions.onShare);
   const hang = hangButton(actions.onHangup);
   acts.append(mute, share, hang);
-  if (state.sharing && state.screenAudio) {
+  if (state.screenAudio) {
     acts.insertBefore(screenAudioButton(state.screenAudioMuted, actions.onScreenAudio), hang);
   }
   if (screen) box.classList.add("screen");

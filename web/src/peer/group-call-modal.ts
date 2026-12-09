@@ -23,13 +23,19 @@ export interface GroupCallHost {
   close: () => void;
 }
 
+/** 与服务端 MAX_PARTICIPANTS 对齐；web 与 peer 不能互相 import，改一处记得改另一处。 */
+const MAX_GROUP_CALL = 50;
+
 /** 群语音通话确认框：默认静音、只邀在线且支持通话的成员，主持人可一键全员静音。 */
 export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost): PeerDialog {
   const members = target.members.filter((m) => m.nodeId !== target.selfId);
   const online = new Map(host.online.map((p) => [p.nodeId, p]));
   const supports = (nodeId: string): boolean => online.get(nodeId)?.capabilities?.includes(CALL_CAPABILITY) === true;
-  const callable = members.filter((m) => supports(m.nodeId)).slice(0, 49);
+  const candidates = members.filter((m) => supports(m.nodeId));
+  const callable = candidates.slice(0, MAX_GROUP_CALL - 1);
   const unsupported = members.filter((m) => online.has(m.nodeId) && !supports(m.nodeId));
+  const offline = members.filter((m) => !online.has(m.nodeId));
+  const dropped = candidates.length - callable.length;
 
   const ui = openPeerDialog({ layer: host.layer, close: host.close, title: tr("群语音通话"), cls: "group-modal" });
   const { body, foot } = ui;
@@ -38,8 +44,10 @@ export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost
     ...(unsupported.length
       ? [h("div", "empty", tr("{p1} 人版本不支持通话，未邀请", { p1: String(unsupported.length) }))]
       : []),
+    ...(offline.length ? [h("div", "empty", tr("{p1} 人不在线，未邀请", { p1: String(offline.length) }))] : []),
+    ...(dropped > 0 ? [h("div", "empty", tr("{p1} 人超出上限，未邀请", { p1: String(dropped) }))] : []),
     h("div", "empty", tr("进会后默认静音；主持人可以一键全员静音。")),
-    h("div", "empty", tr("最多 50 人。")),
+    h("div", "empty", tr("最多 {p1} 人。", { p1: String(MAX_GROUP_CALL) })),
     ...(navigator.userAgent.includes("Windows")
       ? [h("div", "empty", tr("Windows 首次使用若听不到声音，请在防火墙里允许 node.exe 的「专用网络」。"))]
       : []),
@@ -64,14 +72,14 @@ export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost
 }
 
 export function groupCallButton(
-  t: { nodeId: string; nickname?: string; group?: { members: GroupCallMember[] } },
+  t: { nodeId: string; nickname?: string; group?: { members: GroupCallMember[]; left?: boolean } },
   selfId: string,
   online: readonly { nodeId: string; capabilities?: string[] }[],
   calls: CallUi,
   mount: HTMLElement,
   close: () => void,
 ): HTMLElement | null {
-  if (!t.group || t.group.members.length < 2) return null;
+  if (!t.group || t.group.left || t.group.members.length < 2) return null;
   const btn = iconBtn("phone", tr("群语音通话"), () => {
     const ui = buildGroupCallModal(
       {

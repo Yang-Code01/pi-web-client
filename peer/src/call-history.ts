@@ -36,7 +36,7 @@ export function appendDirect(
     id: randomUUID(),
     at,
     from,
-    to: { kind: "node", id: deps.nodeId },
+    to: { kind: "node", id: thread },
     kind: "call",
     text,
     call,
@@ -47,6 +47,9 @@ export function appendDirect(
 function historyText(state: CallPayload["state"], duration: number): string {
   if (state === "missed") return "未接来电";
   if (state === "declined") return "已拒绝";
+  if (state === "busy") return "对方正在通话中";
+  if (state === "dnd") return "对方勿扰";
+  if (state === "failed") return "通话失败";
   if (state === "active" || state === "ended") return `语音通话 ${durationText(duration)}`;
   return "语音通话";
 }

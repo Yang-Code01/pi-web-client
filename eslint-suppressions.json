@@ -2523,9 +2523,6 @@
     "complexity": {
       "count": 2
     },
-    "max-lines-per-function": {
-      "count": 1
-    },
     "no-useless-assignment": {
       "count": 2
     }

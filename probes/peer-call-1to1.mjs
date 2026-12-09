@@ -230,6 +230,7 @@ for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
     JSON.stringify(box),
   );
 }
+const uiScale = await frame.locator("html").evaluate((el) => el.style.getPropertyValue("--ui-scale") || "1.25");
 await frame.locator("html").evaluate((el) => el.style.setProperty("--ui-scale", "1.5"));
 await pa.waitForTimeout(150);
 const zoomBox = await frame.locator(".call-surface").boundingBox();
@@ -238,7 +239,7 @@ check(
   Boolean(zoomBox && zoomBox.x >= 0 && zoomBox.x + zoomBox.width <= 1280),
   JSON.stringify(zoomBox),
 );
-await frame.locator("html").evaluate((el) => el.style.removeProperty("--ui-scale"));
+await frame.locator("html").evaluate((el, v) => el.style.setProperty("--ui-scale", v), uiScale);
 await pa.locator(".call-layer .call-share").click();
 await stageB.waitFor({ state: "hidden", timeout: 2200 }).catch(() => {});
 check("停止共享后 B 2 秒内回头像界面", !(await stageB.isVisible()));
@@ -296,7 +297,7 @@ console.log(
 );
 check("A 历史出现通话卡", cardA.includes("语音通话"), cardA);
 check("B 历史出现通话卡", cardB.includes("语音通话"), cardB);
-// 拒接：A 再打一次，B 点拒绝；A 看到未接听，B 不新增通话卡。
+// 拒接：A 再打一次，B 点拒绝；A 看到未接听，B 落一张「已拒绝」卡。
 const cardsBefore = await frame.locator(".call-card").count();
 // 先把 B 的面板关掉，来电才会回到主页面横幅；A 保持已打开的话题。
 const closeB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
@@ -317,9 +318,9 @@ const toastText = (
     .catch(() => [])
 ).join(" / ");
 check("A 看到对方未接听", /未接听|已拒绝/.test(toastText), toastText);
-await pb.goto(`${base(B)}/peer`);
-await pb.waitForTimeout(600);
-check("B 拒接后不新增通话卡", (await pb.locator(".call-card").count()) === cardsBefore);
+await pa.waitForTimeout(600);
+const cardsAfter = await frame.locator(".call-card").count();
+check("B 拒接后新增一张通话卡", cardsAfter === cardsBefore + 1, `${cardsBefore} → ${cardsAfter}`);
 await pa.waitForTimeout(800);
 check("页面没有未捕获异常", errors.length === 0, errors.join(" | "));
 

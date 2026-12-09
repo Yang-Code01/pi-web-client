@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
 import os from "node:os";
-import { lanAddress, readJson, signalData, text } from "./call-util.ts";
+import { endReason, endState, lanAddress, readJson, signalData, text } from "./call-util.ts";
 import { appendDirect, appendGroup } from "./call-history.ts";
 import { startRelay as startRelaySession } from "./call-relay.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
@@ -591,6 +591,12 @@ export class CallService {
     if (decline) {
       this.finish(live, declineCallState(decline), decline as CallPayload["reason"]);
     } else {
+      // 主叫可能已经把会话置 missed；迟到的接听不能再把一条排了清理的会话捞回 active，
+      // 否则 busy() 永久为真，后续来电全被回绝。
+      if (settledCallState(live.state) || live.state !== "ringing") {
+        send(409, { error: "call ended" });
+        return true;
+      }
       live.state = "active";
       live.startedAt = Date.now();
       this.emit(live, "accepted", nodeId);
@@ -605,7 +611,7 @@ export class CallService {
     const token = text(body.token);
     if (!session || ![...session.tokens.values()].includes(token)) return (send(403, { error: "bad token" }), true);
     // 群通话的结束也走这条：主持人 SFU 结束后，客人必须把本地会话收掉，否则 busy() 永远是 true。
-    this.finish(session, (text(body.state) || "ended") as CallPayload["state"], body.reason as CallPayload["reason"]);
+    this.finish(session, endState(body.state), endReason(body.reason));
     send(200, { ok: true });
     return true;
   }
@@ -691,11 +697,6 @@ export class CallService {
     const kind = text(body.kind);
     if (kind === "bye") {
       this.hangup(session);
-      return;
-    }
-    if (kind === "accept") {
-      session.state = "active";
-      session.startedAt ??= Date.now();
       return;
     }
     if (!kind) return;

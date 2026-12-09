@@ -122,8 +122,11 @@ export function loadConfig(): PeerConfig {
   const group = saved.group ?? { address: DEFAULT_GROUP, port: DEFAULT_ANNOUNCE_PORT };
   // 手改 config.json 写进带空格 / 冒号的 repo，会 announce 出去一个谁也匹配不上的标识（评审 #17）。
   const savedRepo = typeof saved.updates?.repo === "string" ? saved.updates.repo.trim() : "";
-  const rawMin = process.env.PI_PEER_MEDIA_PORT_MIN ?? saved.media?.portMin;
-  const rawMax = process.env.PI_PEER_MEDIA_PORT_MAX ?? saved.media?.portMax;
+  // 只有显式配置过端口范围才认保存值：默认推导出来的 40000-40100 会被 saveConfig
+  // 一并写回，不能再被下一次启动当成「用户指定」，否则随机临时端口会悄悄变成固定段。
+  const savedExplicit = saved.media?.explicit === true;
+  const rawMin = process.env.PI_PEER_MEDIA_PORT_MIN ?? (savedExplicit ? saved.media?.portMin : undefined);
+  const rawMax = process.env.PI_PEER_MEDIA_PORT_MAX ?? (savedExplicit ? saved.media?.portMax : undefined);
   const minSet = rawMin !== undefined;
   const maxSet = rawMax !== undefined;
   const envMin = Number(rawMin ?? 40000);

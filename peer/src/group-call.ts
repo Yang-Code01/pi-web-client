@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
 import { lanAddress, readJson, text } from "./call-util.ts";
+import { EVENT_KEEP } from "./call-constants.ts";
 import { statePath } from "./config.ts";
 import type { PeerConfig } from "./config.ts";
 import { reconcileGroupCalls, type PersistedGroupCall } from "./group-reconcile.ts";
@@ -64,7 +65,6 @@ interface GroupSession {
 const MAX_PARTICIPANTS = 50;
 const SLOTS = 6;
 const CALLS_FILE = "group-calls.json";
-const EVENT_KEEP = 500;
 
 export function shareTier(joined: number): "high" | "mid" | "low" {
   if (joined <= 8) return "high";
@@ -340,6 +340,10 @@ export class GroupCallService {
       void member.pc.close();
       member.pc = undefined;
     }
+    // 重新协商会换一条 PC：旧 PC 上的轨道身份全部作废，转发缓存必须一起清掉，
+    // 否则 forwardScreen 会以为「已经设置过」而跳过新 PC 的 replaceTrack。
+    member.forwardedVideo = undefined;
+    member.forwardedAudio = undefined;
     const media = this.opts.cfg.media;
     const pc = new RTCPeerConnection({
       iceServers: [],

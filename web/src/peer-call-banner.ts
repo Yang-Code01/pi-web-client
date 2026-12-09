@@ -1,6 +1,7 @@
 import { h } from "./peer/dom.ts";
 import { ringStart, ringStop } from "./peer/ringtone.ts";
 import { tr } from "./i18n/index.ts";
+import { GET, POST } from "./peer/call-http.ts";
 
 interface RingMsg {
   event?: string;
@@ -68,7 +69,7 @@ export class PeerCallBanner {
 
   private async accept(callId: string): Promise<void> {
     try {
-      await this.post("/api/peer/call/accept", { callId });
+      await POST("/api/peer/call/accept", { callId });
       this.hide();
       this.host.openPeer();
     } catch (err) {
@@ -78,7 +79,7 @@ export class PeerCallBanner {
 
   private async decline(callId: string): Promise<void> {
     try {
-      await this.post("/api/peer/call/decline", { callId, reason: "declined" });
+      await POST("/api/peer/call/decline", { callId, reason: "declined" });
     } catch (err) {
       this.host.toast((err as Error).message);
     }
@@ -87,9 +88,10 @@ export class PeerCallBanner {
 
   private async stillRinging(callId: string): Promise<void> {
     try {
-      const res = await fetch("/api/peer/call/ringing", { headers: { accept: "application/json" } });
-      const data = (await res.json()) as { calls?: { callId?: string }[] };
-      if (callId === this.callId && !data.calls?.some((c) => c.callId === callId)) this.hide();
+      const data = await GET<{ calls?: { callId?: string }[] }>("/api/peer/call/ringing");
+      // 桥拿不到 peer 时会回 error 对象；没有数组就保留横幅，等 30 秒兜底。
+      if (!Array.isArray(data.calls)) return;
+      if (callId === this.callId && !data.calls.some((c) => c.callId === callId)) this.hide();
     } catch {
       /* 断网时保留横幅，等 30 秒兜底 */
     }
@@ -104,15 +106,5 @@ export class PeerCallBanner {
     ringStop();
     this.node?.remove();
     this.node = null;
-  }
-
-  private async post(url: string, body: unknown): Promise<void> {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
   }
 }

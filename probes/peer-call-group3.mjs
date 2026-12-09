@@ -1,4 +1,4 @@
-// 三人群通话：A 主持，B/C 进会；头像墙 3 人、全员静音、挂断三边都关。
+// 三人群通话：A 主持，B/C 进会；头像墙 3 人、全员静音；主持人挂断后 B/C 留在会议里。
 import { loadPlaywright } from "../tools/playwright.mjs";
 
 const A = Number(process.argv[2] ?? 17920);

@@ -62,11 +62,15 @@ export class CallUi {
   videoSender: RTCRtpSender | null = null;
   screenAudioTrack: MediaStreamTrack | null = null;
   screenAudioSender: RTCRtpSender | null = null;
+  /** 观看端收到的共享声：和本地采集轨分开记，界面据此也显示静音按钮。 */
+  remoteScreenAudio = false;
   /** 预协商的共享声 transceiver：用它判断哪一路音轨是共享声，不靠 SDP 序号。 */
   private screenAudioTx: RTCRtpTransceiver | null = null;
   screenAudioMuted = false;
   screenAudioEl: HTMLAudioElement | null = null;
   private relayStarting = false;
+  /** 远端描述还没到时先攒着，避免 trickle 候选被 addIceCandidate 静默丢掉。 */
+  private pendingIce: RTCIceCandidateInit[] = [];
   /** 1:1 切到发起者中转后，信令走群通道，界面仍是一对一。 */
   private relayDirect = false;
   /** 主持人刚点了挂断的会议：本页不要因为 tick 看到 active state 又自动回去。 */
@@ -94,10 +98,24 @@ export class CallUi {
   }
 
   /** 每 2 秒由页面轮询调用：没在通话时看来电与已接听状态。 */
+  /** 本地 32 秒兜底之外，每轮再向 peer 确认主叫是否已经取消。 */
+  private async refreshRing(): Promise<void> {
+    if (Date.now() - this.ringAt > 32_000) {
+      this.dropRing();
+      return;
+    }
+    try {
+      const current = await GET<{ calls: RingingCall[] }>("/api/peer/call/ringing");
+      if (!current.calls.some((c) => c.callId === this.ring?.callId)) this.dropRing();
+    } catch {
+      /* peer 重启中：下一轮再看 */
+    }
+  }
+
   async tick(): Promise<void> {
     if (!this.visible || this.active) return;
     if (this.ring) {
-      if (Date.now() - this.ringAt > 32_000) this.dropRing();
+      await this.refreshRing();
       return;
     }
     try {
@@ -296,6 +314,7 @@ export class CallUi {
   private buildPc(): void {
     const old = this.pc;
     this.pc = null;
+    this.pendingIce = [];
     old?.close();
     for (const source of this.sources.values()) source.disconnect();
     this.sources.clear();
@@ -396,10 +415,11 @@ export class CallUi {
         const res = await GET<{ events: CallEvent[]; next: number }>(
           `${base}?callId=${encodeURIComponent(c.callId)}&token=${encodeURIComponent(c.token)}&nodeId=${encodeURIComponent(c.nodeId)}&since=${this.since}`,
         );
-        this.since = res.next;
         for (const ev of res.events) {
           if (this.mode === "group") this.handleGroup(ev);
           else await this.handle(ev);
+          // 处理成功一条才推进水位；某条抛错时下一轮会从它重新取，不会整批丢掉。
+          this.since = Math.max(this.since, ev.seq);
         }
       } catch {
         await new Promise((r) => setTimeout(r, 900));
@@ -450,6 +470,8 @@ export class CallUi {
       // 本地采集流才需要 stop；观看端那路是预协商的接收轨，stop 掉下一轮就会黑屏。
       if (mine) stopLocalScreen(this);
       clearScreenAudio(this);
+      this.remoteScreenAudio = false;
+      this.screenAudioMuted = false;
       this.screen = null;
       this.paintLive(tr("通话中"));
       if (data?.reason === "host" && mine) this.host.toast(tr("主持人停止了共享"));
@@ -514,6 +536,7 @@ export class CallUi {
     const sdp = ev.data?.sdp;
     if (!pc || !sdp) return;
     await pc.setRemoteDescription({ type: "offer", sdp });
+    await this.flushIce();
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     attachReceiverAudio(this, this.pc, this.screenAudioTx);
@@ -525,11 +548,26 @@ export class CallUi {
     const sdp = ev.data?.sdp;
     if (!pc || !sdp) return;
     await pc.setRemoteDescription({ type: "answer", sdp });
+    await this.flushIce();
     attachReceiverAudio(this, this.pc, this.screenAudioTx);
   }
 
   private async takeIce(candidate: RTCIceCandidateInit): Promise<void> {
-    await this.pc?.addIceCandidate(candidate).catch(() => undefined);
+    const pc = this.pc;
+    if (!pc) return;
+    if (!pc.remoteDescription) {
+      this.pendingIce.push(candidate);
+      return;
+    }
+    await pc.addIceCandidate(candidate).catch(() => undefined);
+  }
+
+  private async flushIce(): Promise<void> {
+    const pc = this.pc;
+    if (!pc?.remoteDescription) return;
+    const queued = this.pendingIce;
+    this.pendingIce = [];
+    for (const candidate of queued) await pc.addIceCandidate(candidate).catch(() => undefined);
   }
 
   private isScreenAudio(track: MediaStreamTrack, index: number, transceiver?: RTCRtpTransceiver): boolean {
@@ -542,6 +580,7 @@ export class CallUi {
     const at = transceiver ? (this.pc?.getTransceivers().indexOf(transceiver) ?? -1) : -1;
     const index = at >= 0 ? at : Number(transceiver?.mid);
     if (this.isScreenAudio(track, index, transceiver)) {
+      this.remoteScreenAudio = true;
       attachScreenAudio(this, track);
       return;
     }
@@ -597,7 +636,7 @@ export class CallUi {
         screen: this.screen,
         screenStream: this.screenStream,
         sharing: this.sharingScreen,
-        screenAudio: Boolean(this.screenAudioTrack),
+        screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
         screenAudioMuted: this.screenAudioMuted,
       },
       {
@@ -644,7 +683,7 @@ export class CallUi {
         screen: this.screen,
         screenStream: this.screenStream,
         sharing: this.sharingScreen,
-        screenAudio: Boolean(this.screenAudioTrack),
+        screenAudio: Boolean(this.screenAudioTrack) || this.remoteScreenAudio,
         screenAudioMuted: this.screenAudioMuted,
         quality: this.sharingScreen || this.screen ? qualityLabel(this.shareTier) : "",
       },
@@ -668,7 +707,11 @@ export class CallUi {
 
   private handleDirectShare(ev: CallEvent): void {
     const on = ev.data?.on === true;
-    if (!on) clearScreenAudio(this);
+    if (!on) {
+      clearScreenAudio(this);
+      this.remoteScreenAudio = false;
+      this.screenAudioMuted = false;
+    }
     handleDirectShare(on, this, ev.from === this.host.myId());
   }
 
@@ -732,6 +775,9 @@ export class CallUi {
     this.speaking.clear();
     stopLocalScreen(this);
     this.screen = null;
+    this.remoteScreenAudio = false;
+    this.screenAudioMuted = false;
+    this.pendingIce = [];
     this.mode = "direct";
     this.group = null;
     this.relay = false;

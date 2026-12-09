@@ -1,6 +1,31 @@
 import type http from "node:http";
 import os from "node:os";
 import { MAX_BODY, readRaw } from "./httpkit.ts";
+import type { CallPayload } from "./history.ts";
+
+const END_STATES = new Set<CallPayload["state"]>(["ended", "missed", "declined", "busy", "dnd", "failed"]);
+const END_REASONS = new Set<NonNullable<CallPayload["reason"]>>([
+  "hangup",
+  "timeout",
+  "declined",
+  "busy",
+  "dnd",
+  "error",
+  "interrupted",
+]);
+
+/** 只接受协议里的终态；拼错 / 旧客户端传来的 ringing、active 一律落成 ended。 */
+export function endState(value: unknown): CallPayload["state"] {
+  const raw = text(value);
+  return END_STATES.has(raw as CallPayload["state"]) ? (raw as CallPayload["state"]) : "ended";
+}
+
+export function endReason(value: unknown): CallPayload["reason"] | undefined {
+  const raw = text(value);
+  return END_REASONS.has(raw as NonNullable<CallPayload["reason"]>)
+    ? (raw as NonNullable<CallPayload["reason"]>)
+    : undefined;
+}
 
 export async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const raw = (await readRaw(req, MAX_BODY)).toString("utf8") || "{}";

@@ -1,4 +1,5 @@
 export interface CallEvent {
+  seq: number;
   type: string;
   from?: string;
   data?: {

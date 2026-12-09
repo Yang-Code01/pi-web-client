@@ -17,6 +17,7 @@ export interface ShareUi {
   screenAudioTrack: MediaStreamTrack | null;
   screenAudioSender: RTCRtpSender | null;
   screenAudioMuted: boolean;
+  screenAudioEl: HTMLAudioElement | null;
   shareTier: string;
   people: ReadonlyMap<string, unknown>;
   pc: RTCPeerConnection | null;
@@ -119,12 +120,12 @@ export function stopLocalScreen(ui: ShareUi): void {
   void ui.screenAudioSender?.replaceTrack(null).catch(() => undefined);
 }
 
-/** 共享者单独开关共享声：只切音轨，不动麦克风。 */
+/** 共享者单独开关共享声：只切音轨，不动麦克风；观看端切自己那条 audio 的静音。 */
 export function toggleScreenAudio(ui: ShareUi): void {
   const track = ui.screenAudioTrack;
-  if (!track) return;
   ui.screenAudioMuted = !ui.screenAudioMuted;
-  track.enabled = !ui.screenAudioMuted;
+  if (track) track.enabled = !ui.screenAudioMuted;
+  else if (ui.screenAudioEl) ui.screenAudioEl.muted = ui.screenAudioMuted;
   ui.paintCurrent(tr("通话中"));
 }
 

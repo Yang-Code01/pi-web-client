@@ -41,7 +41,7 @@ export interface CallSession {
 }
 
 export function settledCallState(state: CallPayload["state"]): boolean {
-  return ["ended", "missed", "declined", "busy", "dnd"].includes(state);
+  return ["ended", "missed", "declined", "busy", "dnd", "failed"].includes(state);
 }
 
 export function declineCallState(reason: string): CallPayload["state"] {

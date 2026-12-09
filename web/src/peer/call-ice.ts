@@ -2,7 +2,10 @@
 export function waitIce(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve) => {
+    let timer = 0;
     const done = (): void => {
+      if (timer) window.clearTimeout(timer);
+      timer = 0;
       pc.removeEventListener("icegatheringstatechange", check);
       resolve();
     };
@@ -10,6 +13,6 @@ export function waitIce(pc: RTCPeerConnection): Promise<void> {
       if (pc.iceGatheringState === "complete") done();
     };
     pc.addEventListener("icegatheringstatechange", check);
-    setTimeout(done, 2500);
+    timer = window.setTimeout(done, 2500);
   });
 }
