@@ -41,7 +41,6 @@ import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
 import { createCalls } from "./call-setup.ts";
-
 export interface PeerContext {
   cfg: PeerConfig;
   nodeId: string;
@@ -61,8 +60,7 @@ export interface PeerContext {
  * `no-explicit-any` 的存量基线登记在本文件里，搬到 httpkit.ts 就算新增违规（D498）。
  */
 export async function readBody(req: http.IncomingMessage): Promise<any> {
-  // 分块读、超限就停、传一半断开——这套逻辑只在 httpkit.ts 里有一份（评审 #23）：
-  // 两份拷贝各自演进会出现「只在大 body 上表现不同」的差异。
+  // 分块读、超限就停、传一半断开——这套逻辑只在 httpkit.ts 里有一份（评审 #23）；两份拷贝会漂。
   return JSON.parse((await readRaw(req, MAX_BODY)).toString("utf8") || "{}");
 }
 

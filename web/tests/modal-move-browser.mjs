@@ -71,11 +71,11 @@ try {
   await page.addScriptTag({ content: code });
 
   /** 挂一扇预览弹窗：结构照 `showPreview()`（标题 + 右上两个按钮 + meta + body）。 */
-  const mount = async () => {
-    await page.evaluate(() => {
+  const mount = async (opts = {}) => {
+    await page.evaluate((o) => {
       document.getElementById("host").replaceChildren();
       const modal = document.createElement("div");
-      modal.className = "modal preview";
+      modal.className = `modal ${o.cls ?? "preview"}`;
       const head = document.createElement("header");
       const name = document.createElement("strong");
       name.className = "nm";
@@ -100,14 +100,17 @@ try {
       body.append(document.createElement("pre"));
       modal.append(head, meta, body);
       document.getElementById("host").append(modal);
-      window.__move = window.ModalMove.makeModalMovable(modal, head, { maxButton: maxBtn });
+      window.__move = window.ModalMove.makeModalMovable(modal, head, {
+        maxButton: maxBtn,
+        resizable: o.resizable === true,
+      });
       // 真页面里是 `iconBtn("maximize", …, () => move.toggleMax())` 接上的；假窗照抄。
       maxBtn.addEventListener("click", () => window.__move?.toggleMax());
       window.__modal = modal;
       window.__head = head;
       window.__maxBtn = maxBtn;
       return true;
-    });
+    }, opts);
     await page.waitForTimeout(30);
   };
 
@@ -238,6 +241,259 @@ try {
     afterDispose.x === beforeDispose.x && afterDispose.y === beforeDispose.y,
     `dispose 之后拖顶栏不动（${afterDispose.x},${afterDispose.y}）`,
   );
+
+  // ---------------------------------------------------------------- ⑩ 抓手改宽高（resizable）
+  await mount({ resizable: true });
+  // 不绑 `.preview`：下面还会用 `.fwd` 再挂一扇。
+  const gripSel = "#host > .modal > .win-grip";
+  ok((await page.locator(gripSel).count()) === 1, "开了 resizable 就挂出一只右下角抓手");
+  const gripPoint = () =>
+    page.evaluate((sel) => {
+      const g = document.querySelector(sel).getBoundingClientRect();
+      return { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+    }, gripSel);
+  const before = await rect();
+  let gp = await gripPoint();
+  await page.mouse.move(gp.x, gp.y);
+  await page.mouse.down();
+  await page.mouse.move(gp.x + 100, gp.y + 80, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const grown = await rect();
+  ok(
+    Math.abs(grown.w - (before.w + 100)) <= 2 && grown.h >= before.h + 60,
+    `抓手 +100/+80 改宽高（${before.w}×${before.h} → ${grown.w}×${grown.h}）`,
+  );
+  // 没拖过顶栏的窗仍然居中：宽了之后左边自己往左让出一半。
+  ok(
+    Math.abs(grown.x + grown.w / 2 - (before.x + before.w / 2)) <= 1,
+    `拉大小保持居中（中心 ${grown.x + grown.w / 2}，原 ${before.x + before.w / 2}）`,
+  );
+  gp = await gripPoint();
+  await page.mouse.move(gp.x, gp.y);
+  await page.mouse.down();
+  await page.mouse.move(gp.x + 4000, gp.y + 4000, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const capped = await rect();
+  // `.modal.preview` 自带 `max-height: min(82vh, 820px)`：高度那半按「视口」断言是恒真的。
+  // 这里改成量的**样式表上限**，顺带守住第 4 轮修的那条（inline 高度也要按上限收，
+  // 不然往下拖到上限之后有一段抓手从指针底下溜走的死区）。
+  const capInfo = await page.evaluate(() => {
+    const m = window.__modal;
+    const raw = getComputedStyle(m).maxHeight;
+    const max = Number.parseFloat(raw);
+    return { inline: Number.parseFloat(m.style.height || "NaN"), max: Number.isFinite(max) ? max : null };
+  });
+  ok(capped.w <= 1280, `抓手拉不出视口宽（${capped.w}）`);
+  ok(
+    capInfo.max !== null && capInfo.inline <= capInfo.max + 2,
+    `抓手拉高按样式表上限收（inline=${capInfo.inline} / max=${capInfo.max}）`,
+  );
+  // 双击抓手 = 忘掉尺寸，回到样式表那套。
+  gp = await gripPoint();
+  await page.mouse.dblclick(gp.x, gp.y);
+  await page.waitForTimeout(40);
+  const reset = await rect();
+  ok(Math.abs(reset.w - before.w) <= 2, `双击抓手复原宽度（${reset.w}，原 ${before.w}）`);
+  // 最大化期间抓手收起（铺满的窗没有角可拉）。
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(60);
+  ok(await page.locator(gripSel).isHidden(), "最大化期间抓手收起来");
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(60);
+  ok(await page.locator(gripSel).isVisible(), "还原后抓手露回来");
+
+  // 换一扇**没有** max-height 的弹窗再拉一次：这才是「高度不被拉出视口」的真判据
+  // （预览那扇被自己的 82vh 挡着，按视口断言永远成立）。
+  await mount({ resizable: true, cls: "fwd" });
+  const gg = await gripPoint();
+  await page.mouse.move(gg.x, gg.y);
+  await page.mouse.down();
+  await page.mouse.move(gg.x + 4000, gg.y + 4000, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const cappedFwd = await rect();
+  ok(
+    cappedFwd.w <= 1280 && cappedFwd.h <= 800,
+    `没有 max-height 的弹窗也拉不出视口（${Math.round(cappedFwd.w)}×${Math.round(cappedFwd.h)}）`,
+  );
+
+  // ---------------------------------------------------------------- ⑪ 只拉过大小、没拖过顶栏：视口变小也跟着夹
+  // 拉大小不写 left/top（靠 transform 居中），所以这条单独验：位置仍归样式表，但 inline 宽高
+  // 必须跟着视口重夹，否则右缘连同角上的抓手跑出屏幕就点不回来了。
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mount({ resizable: true });
+  const beforeShrink = await rect();
+  const gp3 = await gripPoint();
+  await page.mouse.move(gp3.x, gp3.y);
+  await page.mouse.down();
+  await page.mouse.move(gp3.x + 200, gp3.y + 200, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const pulled = await rect();
+  ok(pulled.w > beforeShrink.w + 150, `先把窗拉大（${beforeShrink.w}×${beforeShrink.h} → ${pulled.w}×${pulled.h}）`);
+  await page.setViewportSize({ width: 760, height: 620 });
+  await page.waitForTimeout(160);
+  const shrunk = await rect();
+  ok(
+    shrunk.w <= 760 && shrunk.h <= 620 && shrunk.x >= -1 && shrunk.y >= -1,
+    `视口变小后只拉过大小的窗也被夹回（${Math.round(shrunk.w)}×${Math.round(shrunk.h)} @ ${Math.round(shrunk.x)},${Math.round(shrunk.y)}）`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // ---------------------------------------------------------------- ⑫ 拖过顶栏又拉过大小：视口变小，宽高与位置都夹
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mount({ resizable: true });
+  await drag(60, 40); // 顶栏拖走 -> `.moved`，位置写死 left/top
+  const movedBox = await rect();
+  const gp4 = await gripPoint();
+  await page.mouse.move(gp4.x, gp4.y);
+  await page.mouse.down();
+  await page.mouse.move(gp4.x + 180, gp4.y + 140, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const bigBox = await rect();
+  // 拖到 x=250 之后右边只剩 1022px（1280-250-8），+180 会被夹到那儿 —— 只要求确实变大。
+  ok(bigBox.w > movedBox.w + 80, `拖过顶栏的窗也能拉大（${movedBox.w}×${movedBox.h} → ${bigBox.w}×${bigBox.h}）`);
+  await page.setViewportSize({ width: 820, height: 620 });
+  await page.waitForTimeout(160);
+  const fitted = await rect();
+  ok(
+    fitted.right <= 820 + 1 && fitted.bottom <= 620 + 1 && fitted.x >= -1 && fitted.y >= -1,
+    `视口变小后连位置一起夹回（${Math.round(fitted.w)}×${Math.round(fitted.h)} @ ${Math.round(fitted.x)},${Math.round(fitted.y)}，右下 ${Math.round(fitted.right)},${Math.round(fitted.bottom)}）`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(80);
+
+  // ---------------------------------------------------------------- ⑬ 最大化：内层名单不限高，滚的是正文、底栏还在
+  // `.fwd` / `.group-modal` 的正文原本不是滚动容器，`.modal` 又是 overflow:hidden —— 内层高度上限
+  // 一撤，长名单会把底栏的「取消 / 确定 / 建群」顶出可视区且无处可滚（第 3 轮评审打出来的）。
+  const maxShell = await page.evaluate(() => {
+    document.getElementById("host").replaceChildren();
+    const modal = document.createElement("div");
+    modal.className = "modal fwd max";
+    const head = document.createElement("header");
+    head.textContent = "转发 3 条";
+    const body = document.createElement("div");
+    body.className = "body";
+    const list = document.createElement("div");
+    list.className = "fwd-list";
+    for (let i = 0; i < 40; i += 1) {
+      const row = document.createElement("button");
+      row.className = "fwd-row";
+      row.textContent = `联系人 ${i}`;
+      list.append(row);
+    }
+    body.append(list);
+    const foot = document.createElement("footer");
+    const send = document.createElement("button");
+    send.className = "btn pri";
+    send.textContent = "发送";
+    foot.append(send);
+    modal.append(head, body, foot);
+    document.getElementById("host").append(modal);
+    const fr = foot.getBoundingClientRect();
+    return {
+      footVisible: fr.height > 0 && fr.bottom <= window.innerHeight + 1,
+      footBottom: fr.bottom,
+      // 名单可能在 .body 里被 flex 压短、自己滚；也可能整段长高、由 .body 滚。两者都算「够得着」。
+      reachable: body.scrollHeight > body.clientHeight + 1 || list.scrollHeight > list.clientHeight + 1,
+    };
+  });
+  ok(maxShell.footVisible, `最大化后底栏仍在视口里（底 ${Math.round(maxShell.footBottom)} / 视口 800）`);
+  ok(maxShell.reachable, "长名单够得着（正文或名单自己滚），没有被 overflow:hidden 裁掉");
+  await page.evaluate(() => document.getElementById("host").replaceChildren());
+
+  // ---------------------------------------------------------------- ⑭ 抓手把「正文不是滚动容器」的窗拉矮：底栏还在、正文能滚
+  // `.fwd` / `.group-modal` 的正文原本不滚，`.modal` 又是 overflow:hidden —— 拉矮之后正文与
+  // 底栏（取消 / 发送 / 建群）会被裁掉；拉高则名单还卡在 300px，多出来的是空白。
+  // `.win-resized` 这套就是给这条路径的（第 5 轮评审打出来的，第 3 轮只修了最大化）。
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const beforeResize = await page.evaluate(() => {
+    document.getElementById("host").replaceChildren();
+    const modal = document.createElement("div");
+    modal.className = "modal fwd";
+    const head = document.createElement("header");
+    head.textContent = "转发 3 条";
+    const body = document.createElement("div");
+    body.className = "body";
+    const list = document.createElement("div");
+    list.className = "fwd-list";
+    for (let i = 0; i < 40; i += 1) {
+      const row = document.createElement("button");
+      row.className = "fwd-row";
+      row.textContent = `联系人 ${i}`;
+      list.append(row);
+    }
+    body.append(list);
+    const foot = document.createElement("footer");
+    const send = document.createElement("button");
+    send.className = "btn pri";
+    send.textContent = "发送";
+    foot.append(send);
+    modal.append(head, body, foot);
+    document.getElementById("host").append(modal);
+    window.__fwdModal = modal;
+    window.__fwdMove = window.ModalMove.makeModalMovable(modal, head, { resizable: true });
+    const g = modal.querySelector(".win-grip").getBoundingClientRect();
+    return { x: g.x + g.width / 2, y: g.y + g.height / 2, h: modal.getBoundingClientRect().height };
+  });
+  await page.mouse.move(beforeResize.x, beforeResize.y);
+  await page.mouse.down();
+  await page.mouse.move(beforeResize.x - 60, beforeResize.y - 120, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(60);
+  const shrunkShell = await page.evaluate(() => {
+    const m = window.__fwdModal;
+    const foot = m.querySelector("footer").getBoundingClientRect();
+    const mr = m.getBoundingClientRect();
+    const body = m.querySelector(".body");
+    return {
+      h: Math.round(mr.height),
+      footBottom: Math.round(foot.bottom),
+      modalBottom: Math.round(mr.bottom),
+      footInside: foot.height > 0 && foot.bottom <= mr.bottom + 1,
+      // 名单可能在 body 里被 flex 压短、自己滚；也可能整段长高、由 body 滚。两者都算够得着。
+      scrolls:
+        body.scrollHeight > body.clientHeight + 1 ||
+        m.querySelector(".fwd-list").scrollHeight > m.querySelector(".fwd-list").clientHeight + 1,
+    };
+  });
+  ok(shrunkShell.h < beforeResize.h - 60, `抓手把窗拉矮（${Math.round(beforeResize.h)} → ${shrunkShell.h}）`);
+  ok(
+    shrunkShell.footInside && shrunkShell.footBottom <= 800,
+    `拉矮后底栏还在窗里（底 ${shrunkShell.footBottom} / 窗底 ${shrunkShell.modalBottom}）`,
+  );
+  ok(shrunkShell.scrolls, "拉矮后正文自己滚（名单够得着）");
+
+  // ---------------------------------------------------------------- ⑮ 最大化期间视口变小：还原要按新视口夹，不带旧宽高回来
+  // 最大化时 `onResize` 是直接 return 的（几何归 `.max`），所以记下来的 inline 宽高会过期；
+  // 还原时若不重夹，右缘 / 下缘连同抓手整块伸出视口，抓手自己点不回来。
+  await page.evaluate(() => document.getElementById("host").replaceChildren());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mount({ resizable: true });
+  const g0 = await gripPoint();
+  await page.mouse.move(g0.x, g0.y);
+  await page.mouse.down();
+  await page.mouse.move(g0.x + 200, g0.y + 120, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const maxPulled = await rect();
+  ok(maxPulled.w > 1050, `先拉大（${Math.round(maxPulled.w)}×${Math.round(maxPulled.h)}）`);
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(80);
+  await page.setViewportSize({ width: 820, height: 620 });
+  await page.waitForTimeout(120);
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(120);
+  const backFromMax = await rect();
+  ok(
+    backFromMax.right <= 820 + 1 && backFromMax.bottom <= 620 + 1,
+    `还原时按新视口夹（${Math.round(backFromMax.w)}×${Math.round(backFromMax.h)}，右下 ${Math.round(backFromMax.right)},${Math.round(backFromMax.bottom)}）`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(80);
 
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {

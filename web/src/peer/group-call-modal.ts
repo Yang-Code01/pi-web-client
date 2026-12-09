@@ -1,6 +1,7 @@
 import { tr } from "../i18n/index.ts";
 import { h, iconBtn } from "./dom.ts";
 import type { CallUi } from "./call-ui.ts";
+import { openPeerDialog, type PeerDialog } from "./dialog-shell.ts";
 
 export interface GroupCallMember {
   nodeId: string;
@@ -16,27 +17,21 @@ export interface GroupCallTarget {
 
 export interface GroupCallHost {
   online: readonly { nodeId: string; capabilities?: string[] }[];
+  layer: HTMLElement;
   start: (groupId: string, title: string, members: string[]) => void;
   close: () => void;
 }
 
 /** 群语音通话确认框：默认静音、只邀在线且支持通话的成员，主持人可一键全员静音。 */
-export function buildGroupCallModal(
-  target: GroupCallTarget,
-  host: GroupCallHost,
-): { scrim: HTMLElement; modal: HTMLElement } {
+export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost): PeerDialog {
   const members = target.members.filter((m) => m.nodeId !== target.selfId);
   const online = new Map(host.online.map((p) => [p.nodeId, p]));
   const supports = (nodeId: string): boolean => online.get(nodeId)?.capabilities?.includes("call-v1") === true;
   const callable = members.filter((m) => supports(m.nodeId));
   const unsupported = members.filter((m) => online.has(m.nodeId) && !supports(m.nodeId));
 
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", host.close);
-  const modal = h("div", "modal group-modal");
-  const head = h("header");
-  head.append(h("strong", "", tr("群语音通话")), iconBtn("close", tr("关掉"), host.close));
-  const body = h("div", "body");
+  const ui = openPeerDialog({ layer: host.layer, close: host.close, title: tr("群语音通话"), cls: "group-modal" });
+  const { body, foot } = ui;
   body.append(
     h("div", "field", tr("将呼叫 {p1} 位在线成员", { p1: String(callable.length) })),
     ...(unsupported.length
@@ -48,7 +43,6 @@ export function buildGroupCallModal(
       ? [h("div", "empty", tr("Windows 首次使用若听不到声音，请在防火墙里允许 node.exe 的「专用网络」。"))]
       : []),
   );
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", host.close);
@@ -65,8 +59,7 @@ export function buildGroupCallModal(
     );
   });
   foot.append(cancel, go);
-  modal.append(head, body, foot);
-  return { scrim, modal };
+  return ui;
 }
 
 export function groupCallButton(
@@ -75,6 +68,7 @@ export function groupCallButton(
   online: readonly { nodeId: string; capabilities?: string[] }[],
   calls: CallUi,
   mount: HTMLElement,
+  close: () => void,
 ): HTMLElement | null {
   if (!t.group || t.group.members.length < 2) return null;
   const btn = iconBtn("phone", tr("群语音通话"), () => {
@@ -87,14 +81,12 @@ export function groupCallButton(
       },
       {
         online,
-        close: () => {
-          ui.scrim.remove();
-          ui.modal.remove();
-        },
+        layer: mount,
+        close,
         start: (groupId, title, members) => void calls.startGroup(groupId, title, members),
       },
     );
-    mount.append(ui.scrim, ui.modal);
+    ui.mount();
   });
   return btn;
 }
