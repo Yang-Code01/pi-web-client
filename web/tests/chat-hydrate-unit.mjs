@@ -1,5 +1,5 @@
 /**
- * 切会话时尾部渲染 + 空闲补页（`web/src/chat-hydrate.ts`，D552）。
+ * 切会话时尾部渲染 + 空闲补页（`web/src/chat-hydrate.ts`，D553）。
  *
  * 钉三件事：
  *   1. `requestIdleCallback` 走「超时那条路」时 `timeRemaining()` 是 0（规范如此，真机上流式输出时
