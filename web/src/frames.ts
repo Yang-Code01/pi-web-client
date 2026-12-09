@@ -136,6 +136,8 @@ export function applyFrame(view: FrameView, frame: TypedServerFrame, now: number
     case "ctxlog": {
       // #384：组成日志增量。非当前会话的也存（切换会话时面板要画全量），只重画打开着的面板。
       if (typeof frame.sessionId !== "string") return [];
+      // D556：切会话时桥只报「有」（载荷带 lazy，不推整份 —— 长会话 150MB，前端 parse 建视图要 ~2 秒）。
+      // 明细由上下文面板打开时自己经 /api/context/log 取，这里只把缓存清成空列表。
       const arr = Array.isArray(frame.lines) ? (frame.lines as CtxLine[]) : [];
       const cur = view.ctxLogs.get(frame.sessionId) ?? [];
       const next = frame.full ? arr : [...cur, ...arr.filter((l) => l && typeof l.seq === "number")];

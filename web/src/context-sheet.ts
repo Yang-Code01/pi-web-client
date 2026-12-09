@@ -1,3 +1,4 @@
+import { req } from "./api.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
 import { ContextInsightsView } from "./context-insights.ts";
@@ -69,6 +70,8 @@ export interface ContextHost {
 
 export class ContextSheet {
   private readonly host: ContextHost;
+  /** D556：正在取 ctxlog 明细的会话（面板反复打开时不重复取）。 */
+  private readonly ctxLogBusy = new Set<string>();
 
   constructor(host: ContextHost) {
     this.host = host;
@@ -175,6 +178,9 @@ export class ContextSheet {
     this.host.setSheet(back);
     this.contextPanel = new ContextPanel(host);
     this.contextPanel.update(this.contextPanelData());
+    // D556：切会话时桥只报「有」，明细在这里取一次（面板是用户主动打开的，等它一下可以接受）。
+    const sid = this.host.currentId;
+    if (sid) void this.loadContextLog(sid);
     // 打开就问一次：stats 只在 pi 跑着时刷新，冷会话也得看得到当前生效的线。
     if (this.host.currentId) this.host.send({ type: "context.policy.get", sessionId: this.host.currentId });
   }
@@ -458,6 +464,24 @@ export class ContextSheet {
       this.host.subSheetPaint = paint;
       paint();
     });
+  }
+
+  /**
+   * D556：面板打开时补 ctxlog 明细。桥端读文件 + 解析（长会话 150MB）要一两秒，面板先画
+   * 「还没有数据」，回来后自己重画 —— 不阻塞开关面板，也不再挂在切会话那一下。
+   */
+  private async loadContextLog(id: string): Promise<void> {
+    if (this.ctxLogBusy.has(id)) return;
+    this.ctxLogBusy.add(id);
+    try {
+      const data = await req<{ lines: CtxLine[] }>(`/api/context/log?id=${encodeURIComponent(id)}`);
+      this.host.ctxLogs.set(id, data.lines);
+      this.paintContextIfOpen();
+    } catch {
+      /* 桥打不开 / 会话没了：面板就是空态，不打断操作 */
+    } finally {
+      this.ctxLogBusy.delete(id);
+    }
   }
 
   /** ctxlog / stats 到了就重画（面板开着才画）。 */

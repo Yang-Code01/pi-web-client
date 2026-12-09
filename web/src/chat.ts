@@ -8,6 +8,8 @@ import { githubCards } from "./github-cards.ts";
 import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
+import { FollowSettler } from "./chat-follow.ts";
+import { durationText, todoMark, todoStatus } from "./chat-marks.ts";
 import { longCardCounts } from "./longcard.ts";
 import { receiptIn, streamingProse, type ReceiptKind, type ReceiptView } from "./receipt.ts";
 import { verdictLabel } from "./reviewauto.ts";
@@ -403,13 +405,11 @@ export class ChatView {
    * 每发起一轮锚点就换一代，跳转把代数往前推 — 还没跑的那几次钉作废，不能把视口拽回底部。
    */
   private anchorPinRun = 0;
-  /**
-   * 补页期间「贴底」的逐帧窗口（D556）：内容插进来之后还会再长高（代码块高亮 / 字体落位），
-   * 一次贴底和「贴三次」都会留下空当。跟流时在窗口内每帧贴一次；每插入一块就把窗口往后推，
-   * 于是它只在补页期间跑，最后一块落下 260ms 后自己停。
-   */
-  private followSettleRaf = 0;
-  private followSettleUntil = 0;
+  /** D556：补页时跟流的人要一直贴底 —— 块的高度会晚到，贴一次不够（见 `chat-follow.ts`）。 */
+  private readonly settler = new FollowSettler({
+    active: () => this.following && !this.touching,
+    jump: () => this.follow(),
+  });
   /** Something arrived while the user was reading up top. */
   private unread = false;
   private jump: HTMLButtonElement;
@@ -677,7 +677,7 @@ export class ChatView {
     this.cancelPendingJump();
     if (!this.following || !this.hasRoomBelow()) return;
     this.following = false;
-    this.followSettleUntil = 0;
+    this.settler.stop();
     this.renderJump();
     this.onScrollUp?.();
   }
@@ -761,15 +761,6 @@ export class ChatView {
       if (Math.abs(delta) > 0.5) this.root.scrollTop += delta / this.layoutScale();
     };
   }
-
-  /** 逐帧贴底（D556）：窗口期内每帧把视口按回底部，补页的晚到排版就盖住了。 */
-  private settleFollow = (): void => {
-    this.followSettleRaf = 0;
-    if (!this.following || this.touching) return;
-    if (performance.now() > this.followSettleUntil) return;
-    this.root.scrollTop = this.root.scrollHeight;
-    this.followSettleRaf = requestAnimationFrame(this.settleFollow);
-  };
 
   /** Jump to the bottom and keep following — used by the button, by reset(), and by "I just sent a message". */
   follow(): void {
@@ -1206,12 +1197,10 @@ export class ChatView {
   private restoreAnchor(anchor: HTMLElement | null, topBefore: number): void {
     if (!anchor) return;
     if (this.following && !this.touching) {
-      // 贴底要「持续」贴：补进来的块常带代码块/字体，高度在插入后几十毫秒才落定（2026-12-09
-      // 实测一块 24 条还会再长 160–200px），而且晚到可能晚于下一次插入。一次贴底会把空当留在
-      // 那儿，下一块再贴时就是一次回弹。这里打开逐帧窗口，每块插入都把窗口往后推。
+      // D556：跟流时钉锚 = 每插一块把视口从底部拽下一整块；贴底要贴到块高落定，交给 settler。
+      this.anchorPinRun++; // 上一轮排着的 rAF / 150ms 补钉作废，别把视口再拽回去
       this.follow();
-      this.followSettleUntil = performance.now() + 260;
-      if (!this.followSettleRaf) this.followSettleRaf = requestAnimationFrame(this.settleFollow);
+      this.settler.kick();
       return;
     }
     const run = ++this.anchorPinRun;
@@ -2739,30 +2728,6 @@ type TodoGroup = {
   list: HTMLElement;
   updates: TodoUpdate[];
 };
-
-/** #341: 折叠卡里一行更新的状态 —— 与执行面板计划区同一套记号。 */
-function todoStatus(item: ToolItem): string {
-  const args = item.args && typeof item.args === "object" ? (item.args as Record<string, unknown>) : {};
-  if (String(args.action ?? "") === "clear") return "cleared";
-  const status = String(args.status ?? "");
-  if (status === "completed" || status === "in_progress") return status;
-  const tasks = item.plan?.tasks.filter((task) => task.status !== "deleted") ?? [];
-  return tasks.length && tasks.every((task) => task.status === "completed") ? "completed" : "pending";
-}
-
-function todoMark(item: ToolItem): string {
-  if (item.isError || item.status === "error") return "!";
-  const status = todoStatus(item);
-  if (status === "completed") return "✓";
-  if (status === "in_progress") return "◌";
-  if (status === "cleared") return "—";
-  return "○";
-}
-
-function durationText(ms?: number): string {
-  if (!ms || !Number.isFinite(ms)) return "";
-  return `${Math.round(ms / 100) / 10}s`;
-}
 
 /**
  * One failure on the module's 「AI 执行失败」page: `EXIT n` + one-sentence title + which command,
