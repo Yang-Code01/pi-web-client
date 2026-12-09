@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
-import { agentDir, APP_NAME, ensureDir, readJson, statePath, writeJson } from "../paths.ts";
+import { agentDir, APP_NAME, ensureDir, readJsonChecked, statePath, writeJson } from "../paths.ts";
 import { readRawOr, json } from "../http-io.ts";
 import { asText as str } from "./model.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, saveCase } from "./store.ts";
@@ -66,17 +66,23 @@ interface McpConfig {
   mcpServers?: Record<string, McpEntry>;
 }
 
-function readConfig(): McpConfig {
-  const raw = readJson<McpConfig>(mcpFile(), {});
-  if (!raw || typeof raw !== "object") return {};
-  if (!raw.mcpServers || typeof raw.mcpServers !== "object") raw.mcpServers = {};
-  return raw;
+/**
+ * 读 pi 的全局 `mcp.json`。**不能用 `readJson`**：那是「读不出来给默认值」，而这里读完还要回写 ——
+ * 文件带 BOM / 写到一半被截断 / 瞬时占用时，拿空对象回写会把用户原有的全部 MCP 服务删掉。
+ * 所以返回 `ok`，调用方在 `ok:false` 时一律不动这个文件。
+ */
+function readConfig(): { ok: boolean; cfg: McpConfig } {
+  const one = readJsonChecked<McpConfig>(mcpFile(), {});
+  if (!one.ok) return { ok: false, cfg: {} };
+  const cfg = one.value && typeof one.value === "object" ? one.value : {};
+  if (!cfg.mcpServers || typeof cfg.mcpServers !== "object") cfg.mcpServers = {};
+  return { ok: true, cfg };
 }
 
 /** 面板上那一行「MCP：已接入 / 未接入」（D556 的代价③：静默改全局配置要说出来）。 */
 export function e2eMcpInfo(): { name: string; url: string | null; registered: boolean; conflict?: boolean } {
-  const cfg = readConfig();
-  const entry = cfg.mcpServers?.[E2E_MCP_NAME];
+  const { ok, cfg } = readConfig();
+  const entry = ok ? cfg.mcpServers?.[E2E_MCP_NAME] : undefined;
   if (!entry) return { name: E2E_MCP_NAME, url: null, registered: false };
   const raw = String(entry.url ?? "");
   const ours = raw.includes(E2E_MCP_PATH);
@@ -101,7 +107,9 @@ export function registerE2eMcp(port: number): boolean {
   // 而这里是 `main()` 里裸调的 —— 一个便利功能不能把桥带走在 listen 之前。
   try {
     const url = e2eMcpUrl(port);
-    const cfg = readConfig();
+    const { ok, cfg } = readConfig();
+    // 读不出来就别写：这行每次启动都跑，拿空配置回写等于把用户别的 MCP 服务全删掉。
+    if (!ok) return false;
     const servers = (cfg.mcpServers ??= {});
     const cur = servers[E2E_MCP_NAME];
     if (cur && !String(cur.url ?? "").includes(E2E_MCP_PATH)) return false;
@@ -325,7 +333,16 @@ export async function serveE2eMcp(
   loopback: boolean,
 ): Promise<boolean> {
   if (url.pathname !== E2E_MCP_PATH) return false;
-  if (!loopback || url.searchParams.get("t") !== token()) {
+  // token 落盘可能失败（只读状态目录 / ENOSPC）：不能让它冒出去 —— 这条是 createServer 的 async
+  // 回调里裸调的，抛了就一个字节都不回，pi 的 MCP 客户端只能干等到超时。
+  let expected: string;
+  try {
+    expected = token();
+  } catch {
+    json(res, 500, { error: "桥的 MCP token 写不进去（状态目录只读？）" });
+    return true;
+  }
+  if (!loopback || url.searchParams.get("t") !== expected) {
     json(res, 403, { error: "这个端点只给本机的 pi 用" });
     return true;
   }

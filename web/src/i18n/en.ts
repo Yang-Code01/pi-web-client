@@ -3508,8 +3508,6 @@ export const en: Dict = {
     "{p1} online nodes: {p2} support the market, {p3} are older nodes.",
   "备注：{p1}": "Notes: {p1}",
   回归用例: "Regression case",
-  "已把 {p1} 条用例交给市场发布：进度与结果见「插件与 MCP → 局域网市场」":
-    "Handed {p1} case(s) to the LAN market; progress and results show under Plugins & MCP → LAN market",
   "把这一组的每一条都发到局域网市场；已发布过的会加一个版本号":
     "Publish every case in this group to the LAN market; ones already published just bump their version",
   "把这条用例发到局域网市场（别人装了会进他们自己的用例库）":
@@ -6139,6 +6137,11 @@ export const en: Dict = {
   "例：ABC-123，或「登录回归」": 'e.g. ABC-123, or "login regression"',
   "例：登录后能进首页": "e.g. sign-in lands on the home page",
   留空则保存时写一份骨架: "Leave it empty and a skeleton is written on save",
+  没有匹配的用例: "No matching cases",
+  "正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」":
+    "Publishing {p1} case(s); results show under Plugins & MCP → LAN market",
+  "已发布 {p1} 条用例": "Published {p1} case(s)",
+  "{p1} 条发布失败：{p2}": "{p1} failed to publish: {p2}",
   先在左边选一个组: "Pick a group on the left first",
   再开一个: "Start another",
   删除失败: "Delete failed",

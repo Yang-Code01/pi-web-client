@@ -10,7 +10,7 @@
 import path from "node:path";
 import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
-import { e2eMcpInfo } from "./mcp.ts";
+import { E2E_MCP_NAME, e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
 export interface E2eSessions {
@@ -26,6 +26,8 @@ export interface E2eFrameCtx {
   conn?: { watching?: string; publicReq?: boolean };
   /** 与 `create` / `mkdir` 那批同一道闸：口令窗口过期就回 `need-stepup`，这一帧不执行。 */
   requireStepUp?: () => Promise<boolean>;
+  /** 市场发布（一条用例一个条目）。批量发布走同一道口令闸，别让页面一条一条被拒。 */
+  marketPublish?: (input: unknown) => Promise<{ ok: boolean; error?: string }>;
 }
 
 /** 页面发来的字段都是 `unknown`：帧是 JSON，字符串化在 `str()` 里统一收口。 */
@@ -45,6 +47,7 @@ interface E2eFrame {
   note?: unknown;
   sessionId?: unknown;
   force?: unknown;
+  names?: unknown;
 }
 
 /** 这个帧归不归我们用（`index.ts` 里那一行判据）。 */
@@ -58,7 +61,7 @@ type Handler = (msg: E2eFrame, ctx: E2eFrameCtx) => Promise<void> | void;
  * 会改盘 / 会替你开跑的帧。它们跟 `create` / `mkdir` 那批一样要口令窗口（`requireStepUp`），
  * 而且隧道来的连接一概拒 —— 用例库经公网只能看。
  */
-const WRITE_FRAMES = new Set(["e2e.save", "e2e.delete", "e2e.group.rename", "e2e.run", "e2e.record"]);
+const WRITE_FRAMES = new Set(["e2e.save", "e2e.delete", "e2e.group.rename", "e2e.run", "e2e.record", "e2e.publish"]);
 
 const HANDLERS: Record<string, Handler> = {
   "e2e.list": (_msg, ctx) => {
@@ -135,6 +138,7 @@ const HANDLERS: Record<string, Handler> = {
   },
 
   "e2e.run": (msg, ctx) => runCase(msg, ctx),
+  "e2e.publish": (msg, ctx) => publishCases(msg, ctx),
 };
 
 /**
@@ -160,6 +164,41 @@ export async function handleE2eFrame(raw: unknown, ctx: E2eFrameCtx): Promise<bo
     ctx.send({ type: "e2e.error", op: type, message: (err as Error)?.message ?? String(err) });
   }
   return true;
+}
+
+/**
+ * 批量发布（D555）：一次口令闸、一次回包。
+ * 以前页面是循环里一条一条发 `market.publish` —— 口令窗口没开时会收到 N 个 `need-stepup` 与 N 条
+ * 通知，而页面先弹了「已发布」的吐司，其实一条都没发出去。
+ */
+async function publishCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
+  const publish = ctx.marketPublish;
+  if (!publish) {
+    ctx.send({ type: "e2e.error", op: "publish", message: "这个版本的桥没有市场发布口" });
+    return;
+  }
+  const group = str(msg.group);
+  const names = (Array.isArray(msg.names) ? msg.names : []).map((n) => str(n)).filter(Boolean);
+  if (!group || !names.length) {
+    ctx.send({ type: "e2e.error", op: "publish", message: "没选中要发布的用例" });
+    return;
+  }
+  const failed: { name: string; error: string }[] = [];
+  for (const name of names) {
+    try {
+      const out = await publish({
+        item: { type: "e2e" },
+        source: { kind: "e2e", group, name },
+        scope: "global",
+        cwd: null,
+      });
+      if (!out.ok) failed.push({ name, error: out.error ?? "发布失败" });
+    } catch (err) {
+      failed.push({ name, error: (err as Error)?.message ?? String(err) });
+    }
+  }
+  ctx.send({ type: "e2e.published", group, total: names.length, failed });
+  ctx.log(`e2e.publish ${group} ×${names.length}（失败 ${failed.length}）`);
 }
 
 /** 自动执行（D557）：建会话 → 自动发第一句 → 页面跳过去。 */
@@ -239,7 +278,7 @@ export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string): string {
     one.expect ? `期望：${one.expect}` : undefined,
     "",
     "失败就把错误原文（不要摘要）与截图路径贴回来，不要自己改写步骤或命令。",
-    `跑完调用 MCP 工具 \`mcp__e2e__record_run\` 记一笔：group=${one.group}、name=${one.name}、result=pass|fail|blocked、note 一句话。`,
+    `跑完调用 MCP 工具 \`mcp__${E2E_MCP_NAME}__record_run\` 记一笔：group=${one.group}、name=${one.name}、result=pass|fail|blocked、note 一句话。`,
   ];
   return lines.filter((l) => l !== undefined).join("\n");
 }

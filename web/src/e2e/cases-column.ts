@@ -49,7 +49,9 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     return;
   }
   if (!o.rows.length) {
-    slot.append(el("div", "e2e-empty", o.loaded ? tr("这个组里还没有用例") : tr("读取中…")));
+    // `rows` 已经过了筛选框：组里明明有、只是没命中时不能说「还没有用例」，否则用户会去重复建。
+    const why = !o.loaded ? tr("读取中…") : o.whole.length ? tr("没有匹配的用例") : tr("这个组里还没有用例");
+    slot.append(el("div", "e2e-empty", why));
     if (o.whole.length) slot.append(o.publishFoot(o.whole));
     return;
   }

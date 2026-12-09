@@ -45,6 +45,9 @@ export function extractPayload(zip: Buffer): Map<string, Uint8Array> {
   const unzipper = new Unzip();
   unzipper.register(UnzipInflate);
   let total = 0;
+  // 真实解出来的总字节：带 data descriptor（bit 3）的包 fflate 不给 originalSize，
+  // 那时上面的声明值全是 -1，只有这条「边解边数」能挡住 deflate 炸弹。
+  let real = 0;
   let count = 0;
   let failure = "";
   unzipper.onfile = (file) => {
@@ -63,8 +66,18 @@ export function extractPayload(zip: Buffer): Map<string, Uint8Array> {
         failure = err instanceof Error ? err.message : String(err);
         return;
       }
-      chunks.push(chunk);
       got += chunk.length;
+      real += chunk.length;
+      // 先量再存：超限的那一份不要往内存里堆，后面也别再处理它。
+      if (got > MAX_FILE) {
+        failure = `单文件太大（上限 ${mb(MAX_FILE)}）：${rel}`;
+        return;
+      }
+      if (real > MAX_TOTAL) {
+        failure = `解压后总量超过 ${mb(MAX_TOTAL)}`;
+        return;
+      }
+      chunks.push(chunk);
       if (!final) return;
       // 声明的 originalSize 与真解出来的字节数对不上 = 头在撒谎，装进去只会是半截文件。
       if (declared >= 0 && got !== declared) failure = `包里的文件大小与声明的对不上：${rel}`;

@@ -17,56 +17,31 @@ export interface E2ePublishTarget {
   name: string;
 }
 
-/** 短哈希：只用在市场 id 超长时，避免两截相同的组名撞到一起。 */
-function shortHash(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-
 /**
- * 市场条目的 id（`(publisher, id)` 是主键，改版靠 version 往上走，所以 id 必须稳定）。
- *
- * 组名 / 用例名里可能有 `/`（比如「登录/注册」），而桥侧 `safeName` 会直接拒掉带路径分隔符的 id，
- * 报的还是一句「manifest.json 缺 id / name」。所以先换成 `-`，超长再折成短哈希。
+ * 发出发布请求：一次批量帧。
+ * 桥那边一条用例一个市场条目，但只走**一次**口令闸、只回一包 —— 以前页面循环里一发一条，
+ * 口令窗口没开时会收到 N 个 need-stepup 与 N 条通知，页面却先弹了「已发布」。
  */
-export function e2eMarketId(group: string, name: string): string {
-  const clean = (s: string): string => s.replace(/[\\/:*?"<>|\0]/g, "-");
-  const raw = clean(`e2e-${group}-${name}`);
-  if (raw.length <= 64) return raw;
-  return clean(`e2e-${group.slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`);
-}
-
-interface MarketPublishFrame {
-  type: "market.publish";
-  cwd: string | null;
-  input: {
-    // 不带 `description`：桥会拿用例的「期望」当描述，这里塞空串会把它盖掉。
-    item: { id: string; type: "e2e"; name: string };
-    source: { kind: "e2e"; group: string; name: string };
-    scope: "global";
-  };
-}
-
-function frameOf(one: E2ePublishTarget, cwd: string | null): MarketPublishFrame {
-  return {
-    type: "market.publish",
-    cwd,
-    input: {
-      item: { id: e2eMarketId(one.group, one.name), type: "e2e", name: one.name },
-      // 组 / 用例名交给桥自己定位：页面不传路径，免得变成一条能读任意目录的通道。
-      source: { kind: "e2e", group: one.group, name: one.name },
-      scope: "global",
-    },
-  };
-}
-
-/** 发出发布请求。结果由桥的 `market.op` / `notice` 说话：这里只报「已经发出去几条」。 */
 export function publishCases(host: E2eHost, cases: E2ePublishTarget[]): void {
   if (!cases.length) return;
-  const cwd = host.sessionCwd();
-  for (const one of cases) host.send(frameOf(one, cwd));
-  host.flash(tr("已把 {p1} 条用例交给市场发布：进度与结果见「插件与 MCP → 局域网市场」", { p1: cases.length }));
+  host.send({ type: "e2e.publish", group: cases[0].group, names: cases.map((c) => c.name) });
+  host.flash(tr("正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」", { p1: cases.length }));
+}
+
+/** 桥的回包：成功不打扰，失败的那几条说清楚为什么。 */
+export function onPublished(host: E2eHost, raw: unknown): void {
+  const msg = (raw ?? {}) as { total?: number; failed?: { name?: string; error?: string }[] };
+  const failed = Array.isArray(msg.failed) ? msg.failed : [];
+  const total = Number(msg.total) || 0;
+  if (!failed.length) {
+    host.flash(tr("已发布 {p1} 条用例", { p1: total }));
+    return;
+  }
+  const head = failed
+    .slice(0, 3)
+    .map((f) => `${f.name ?? ""} - ${f.error ?? ""}`)
+    .join("; ");
+  host.flash(tr("{p1} 条发布失败：{p2}", { p1: failed.length, p2: head }), true);
 }
 
 /** 右栏标题行的「发布」：只发当前这一条。 */

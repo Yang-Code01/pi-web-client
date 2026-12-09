@@ -58,6 +58,10 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
     f.cats = [];
     o.onChange();
   };
+  // 选中但这次没数据的分类也要有胶囊：条目下线后胶囊消失、筛选项还在，列表会是「没有符合的条目」
+  // 却找不到任何被选中的东西。
+  const seen = new Set(cats.map((c) => c.name));
+  for (const name of f.cats) if (!seen.has(name)) cats.push({ name, n: 0 });
   const catWrap = el("div", "lan-pills");
   catWrap.append(all);
   for (const c of cats) {
@@ -112,29 +116,18 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   input.placeholder = tr("搜索名称、描述、发布者、分类…");
   input.value = f.q;
   input.spellcheck = false;
-  // 面板每次 onChange 都整栏重建，这个输入框会跟着换新：把光标位置记下来，重建后接回去，
-  // 否则每敲一个字符焦点就丢一次。输入法合成中（中文 / 日文选词）一律不触发重画 ——
-  // 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢。
+  // 只加输入法保护（中文 / 日文选词时不能重画：元素被摘掉=选词面板一起消失，假名 / 拼音直接丢）。
+  // 焦点与光标的接回由调用方 `paintExtIfOpen()` 统一做（它按 placeholder 找回输入框），这里不再重复一套。
   input.oninput = (ev: Event) => {
     if ((ev as InputEvent).isComposing) return;
-    caret = input.selectionStart ?? input.value.length;
     f.q = input.value;
     o.onChange();
   };
   input.addEventListener("compositionend", () => {
-    caret = input.value.length;
     f.q = input.value;
     o.onChange();
   });
   search.append(input);
-  if (caret !== null) {
-    const at = caret;
-    caret = null;
-    queueMicrotask(() => {
-      input.focus();
-      input.setSelectionRange(at, at);
-    });
-  }
   if (f.q) {
     const clear = el("button", "lan-clear", "×");
     clear.type = "button";
@@ -148,9 +141,6 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   }
   return search;
 }
-
-/** 重建前记下的光标位置：面板整栏重画后靠它把焦点接回去（一次只可能有一个搜索框）。 */
-let caret: number | null = null;
 
 function lanList(o: LanMarketBodyOpts): HTMLElement {
   const { filter: f } = o;
@@ -203,8 +193,8 @@ function lanList(o: LanMarketBodyOpts): HTMLElement {
   return body;
 }
 
-/** 字节数（安装前确认页与行里的「大小」共用一套说法）。 */
-export function lanBytes(n: number): string {
+/** 字节数（只有市场行里显示包体积用它；确认页列的是提供字节的节点，不显示大小）。 */
+function lanBytes(n: number): string {
   const v = Number(n) || 0;
   if (v < 1024) return `${v} B`;
   if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;

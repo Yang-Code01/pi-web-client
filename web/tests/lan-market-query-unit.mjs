@@ -63,13 +63,15 @@ test("分类计数按条数从多到少", () => {
     item({ category: "" }),
   ];
   const cats = q.lanCategories(items);
+  // 期望值写死：拿同一个比较器现场算出来等于把实现抄一遍，把次级排序方向改坏也照样通过。
   assert.deepEqual(
     cats.map((c) => [c.name, c.n]),
     [
       ["公司", 2],
+      // 条数相同时按名字升序：空串（未分类）排在「工具」前面，这是 `localeCompare` 的基线顺序。
       ["", 1],
       ["工具", 1],
-    ].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    ],
   );
 });
 
@@ -105,30 +107,20 @@ test("类型 / 只看已安装 / 一级分类 / 关键字（名称+描述+发布
 });
 
 test("排序：时间倒序 / 名称 / 大小 / 发布者", () => {
+  // 四种排序各准备一条「只在它自己这个键上才翻转」的数据：原来四条断言全是 ["b","a"]，
+  // 把 size 写成按 at 排也照样绿，等于只证明了「排了一下」。
   const items = [
-    item({ key: "a", name: "乙", at: 1, size: 10, nickname: "B" }),
-    item({ key: "b", name: "甲", at: 9, size: 30, nickname: "A" }),
+    item({ key: "old", name: "乙", at: 1, size: 30, nickname: "A" }),
+    item({ key: "new", name: "甲", at: 9, size: 10, nickname: "B" }),
   ];
   const base = q.emptyLanFilter();
-  assert.deepEqual(
-    q.applyLanFilter(items, { ...base, sort: "at" }).map((i) => i.key),
-    ["b", "a"],
-  );
-  assert.deepEqual(
-    q.applyLanFilter(items, { ...base, sort: "size" }).map((i) => i.key),
-    ["b", "a"],
-  );
-  assert.deepEqual(
-    q.applyLanFilter(items, { ...base, sort: "publisher" }).map((i) => i.key),
-    ["b", "a"],
-  );
-  // 名称排序按拼音（`localeCompare(…, "zh-Hans-CN")`）：甲 jiǎ < 乙 yǐ。
-  assert.deepEqual(
-    q.applyLanFilter(items, { ...base, sort: "name" }).map((i) => i.key),
-    ["b", "a"],
-  );
-  // 名称空时退回 id（否则一堆空名字的条目顺序靠运气）。
-  // id 要不同：名称空时退回 id 排序，两条 id 一样就只剩稳定排序、这条断言也就没意义了。
+  const ids = (f) => q.applyLanFilter(items, { ...base, ...f }).map((i) => i.key);
+  assert.deepEqual(ids({ sort: "at" }), ["new", "old"], "时间倒序");
+  assert.deepEqual(ids({ sort: "size" }), ["old", "new"], "大小倒序");
+  assert.deepEqual(ids({ sort: "publisher" }), ["old", "new"], "发布者按昵称升序");
+  // 名称按拼音（`localeCompare(…, "zh-Hans-CN")`）：甲 jiǎ < 乙 yǐ。
+  assert.deepEqual(ids({ sort: "name" }), ["new", "old"], "名称按拼音");
+  // 名称空时退回 id（否则一堆空名字的条目顺序靠运气）；id 要不同，否则只剩稳定排序。
   const blank = [item({ key: "z", id: "b", name: "" }), item({ key: "y", id: "a", name: "" })];
   assert.deepEqual(
     q.applyLanFilter(blank, { ...base, sort: "name" }).map((i) => i.key),

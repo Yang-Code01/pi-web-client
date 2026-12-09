@@ -3772,12 +3772,12 @@ async function main(): Promise<void> {
         return;
       }
       try {
-        // e2e 那一族自己认领（D553）：`conn` 给它 `watching`（记结果）与 `publicReq`（隧道只读）。
         const e2eCtx = {
           send,
           sessions,
           log,
           requireStepUp,
+          marketPublish: (input: unknown) => marketPublish(peer, input as PublishInput),
           conn: ws as unknown as { watching?: string; publicReq?: boolean },
         };
         if (await handleE2eFrame(msg, e2eCtx)) return;

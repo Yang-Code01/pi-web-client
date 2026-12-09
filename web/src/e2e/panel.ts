@@ -17,7 +17,7 @@ import { renderMarkdown } from "../md.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
-import { publishGroupButton, publishOneButton } from "./publish.ts";
+import { onPublished, publishGroupButton, publishOneButton } from "./publish.ts";
 import "./e2e.css";
 
 export interface E2eMeta {
@@ -125,7 +125,6 @@ export class E2eLibrary {
   private draft: Draft | null = null;
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; name: string } | null = null;
-  /** 删除的两步确认记的是哪一条；改组名记的是输入框 + 打开它时那一组（`from` 不能临时读）。 */
   private armDelete: { group: string; name: string } | null = null;
   private groupRename: { input: HTMLInputElement; from: string } | null = null;
   private els: Record<string, HTMLElement> = {};
@@ -190,6 +189,7 @@ export class E2eLibrary {
     "e2e.ran": (msg) => this.onRan(msg),
     "e2e.run.blocked": (msg) => this.onBlocked(msg),
     "e2e.error": (msg) => this.onError(msg),
+    "e2e.published": (msg) => onPublished(this.host, msg),
   };
 
   private onLibrary(msg: E2eFrame): void {
@@ -282,7 +282,8 @@ export class E2eLibrary {
 
   private onRan(msg: E2eFrame): void {
     const sid = msg.sessionId ?? "";
-    this.host.sheet.close();
+    // 建会话要好几秒，这期间用户可能已经关了用例库、开了别的面板：只收自己那一扇。
+    if (this.root && this.host.sheet.isCurrent(this.root)) this.host.sheet.close();
     if (sid) this.host.openSession(sid);
   }
 
@@ -460,9 +461,9 @@ export class E2eLibrary {
   private paintCases(): void {
     const host = this.els.cases;
     if (!host) return;
-    // 输入框只在第一次建（见 cases-column.ts）：每敲一个字重建整列会丢掉焦点。
-    // 面板关掉重开时 `build()` 会换一列新的：旧 slot 已脱离文档，得跟着重建（不然画到没人看的地方）。
-    if (!this.els.caseSlot?.isConnected) this.els.caseSlot = caseColumn(this.caseColumnOpts());
+    // 判据是「slot 还是当前这一列的子节点吗」，不是 `isConnected`：关闭遮罩要等 210ms 才摘掉，
+    // 这期间重开面板会拿到新的一列、旧 slot 却还挂在文档上，中栏就整块空白。
+    if (!this.els.caseSlot || !host.contains(this.els.caseSlot)) this.els.caseSlot = caseColumn(this.caseColumnOpts());
     paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
   }
 

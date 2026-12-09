@@ -14,14 +14,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { zipSync } from "fflate";
+import { Zip, ZipDeflate, zipSync } from "fflate";
 
 const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-e2e-"));
 process.env.PI_WEB_STATE = stateRoot;
 
 const { normalizeRecord } = await import("../../peer/src/market.ts");
 const { installE2eCase, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
-const { extractPayload } = await import("../src/market-zip.ts");
+const { extractPayload, MAX_FILE } = await import("../src/market-zip.ts");
 const { e2eRoot } = await import("../src/e2e/store.ts");
 
 let failed = 0;
@@ -33,6 +33,21 @@ function test(name, fn) {
     failed++;
     console.log(`FAIL ${name}\n     ${err.message}`);
   }
+}
+
+/** 用流式 ZipDeflate 打一个带 data descriptor 的包（头里没有大小）。 */
+function streamZip(name, bytes) {
+  const zip = new Zip();
+  const chunks = [];
+  zip.ondata = (err, data) => {
+    if (err) throw err;
+    chunks.push(Buffer.from(data));
+  };
+  const one = new ZipDeflate(name, { level: 1 });
+  zip.add(one);
+  one.push(bytes, true);
+  zip.end();
+  return Buffer.concat(chunks);
 }
 
 /** 打一个 `payload/<用例名>/…` 的 zip，形状与桥 publish 时打的一样。 */
@@ -67,12 +82,13 @@ test("peer：e2e 子对象收口成固定字段，坏值不进来", () => {
   assert.equal(normalizeRecord({ type: "e2e" }).e2e, undefined);
 });
 
-test("normalizeE2e：非对象一律 undefined，字段是字符串才要", () => {
+test("normalizeE2e：非对象一律 undefined，字段走统一的 unknown 收口", () => {
   assert.equal(normalizeE2e(null), undefined);
   assert.equal(normalizeE2e([1, 2]), undefined);
-  assert.deepEqual(normalizeE2e({ group: 7, name: "x" }), {
-    group: "",
-    name: "x",
+  // 数字按 `asText()` 的规矩转成字符串（帧 / 参数两处共用一份收口），别的类型给空串。
+  assert.deepEqual(normalizeE2e({ group: 7, name: {}, command: null }), {
+    group: "7",
+    name: "",
     command: "",
     expect: "",
     cwd: "",
@@ -133,7 +149,8 @@ test("空包拒装：报的是「payload/ 里没有文件」，不是随便一�
 });
 
 test("包头谎报解压后大小：不静默装成半截，直接报错", () => {
-  // 把本地文件头里「解压后大小」（offset 22，4 字节小端）改小 —— 这是 unzipSync 会静默截断的那种包。
+  // 走的是流式解包，读的是**本地文件头**的「解压后大小」（offset 22，4 字节小端）：改小它，
+  // 真实字节数与声明对不上就该报错（同步的 unzipSync 看中央目录，这条包在那边会照原样解出）。
   const text = "# 内容足够长 ".repeat(20);
   const good = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from(text)) }));
   const lie = Buffer.from(good);
@@ -141,6 +158,13 @@ test("包头谎报解压后大小：不静默装成半截，直接报错", () =>
   assert.throws(() => extractPayload(lie), /与声明的对不上/);
   // 中文是 3 字节：按 UTF-8 字节数比，不是按字符串长度。
   assert.equal(extractPayload(good).get("CASE.md").length, Buffer.byteLength(text));
+});
+
+test("带 data descriptor 的包（头里没有大小）也不能越限额", () => {
+  // fflate 的流式 ZipDeflate 写出来的就是 bit3 包：originalSize 整个不给。
+  // 这条路以前把三道限额全跳过，一个几百 KB 的 deflate 炸弹就能把桥吃光。
+  const zip = streamZip("payload/CASE.md", new Uint8Array(MAX_FILE + 1024 * 1024));
+  assert.throws(() => extractPayload(zip), /单文件太大/);
 });
 
 test("读回来：命令 / 期望 / 票号来自 case.json；没有 CASE.md 就发不了", () => {

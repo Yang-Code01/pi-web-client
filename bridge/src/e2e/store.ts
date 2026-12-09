@@ -68,6 +68,30 @@ function readMeta(abs: string, group: string, name: string): E2eCaseMeta {
   return normalizeMeta(raw, group, name);
 }
 
+/** 回写要检查的那一份：改名看旧位置，否则看目标位置。 */
+function fromDir(root: string, from: { group: string; name: string } | null, abs: string): string {
+  return from ? inside(root, from.group, from.name) : abs;
+}
+
+/**
+ * 回写前先确认旧文件读得出来。
+ * `saveCase` 是覆盖写：`case.json` 读不动时 `normalizeMeta` 会把命令 / cwd / 期望 / 票号收成空值
+ * 再写回去；`CASE.md` 读不动时正文会退化成模板。两种情况都是「用户只想改一处，别的全没了」。
+ */
+function assertReadable(dir: string): void {
+  const metaFile = path.join(dir, "case.json");
+  if (fs.existsSync(metaFile)) {
+    const one = readJsonChecked<unknown>(metaFile, null);
+    if (!one.ok) throw new Error(`case.json 读不出来（被占用或坏了），先别保存：${one.error ?? ""}`.trim());
+  }
+  try {
+    fs.readFileSync(path.join(dir, "CASE.md"), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+      throw new Error(`CASE.md 读不出来，先别保存：${(err as Error).message}`, { cause: err });
+  }
+}
+
 function writeMeta(abs: string, meta: E2eCaseMeta): void {
   writeJson(path.join(abs, "case.json"), meta);
 }
@@ -113,22 +137,25 @@ export function readRuns(group: string, name: string): E2eRun[] {
 
 /** 读一条用例：正文 + 元数据 + 最近几次结果。目录不在时返回 null（页面显示「还没装」）。 */
 export function readCase(group: string, name: string): E2eCase | null {
-  const root = e2eRoot();
+  if (checkName("组", group) || checkName("用例", name)) return null;
+  let abs: string;
   try {
-    if (checkName("组", group) || checkName("用例", name)) return null;
-    const abs = inside(root, group, name);
-    if (!fs.existsSync(abs)) return null;
-    const meta = readMeta(abs, group, name);
-    let body = "";
-    try {
-      body = fs.readFileSync(path.join(abs, "CASE.md"), "utf8");
-    } catch {
-      body = caseTemplate(meta);
-    }
-    return { ...meta, body, runs: readRuns(group, name) };
+    abs = inside(e2eRoot(), group, name);
   } catch {
     return null;
   }
+  if (!fs.existsSync(abs)) return null;
+  const meta = readMeta(abs, group, name);
+  let body: string;
+  try {
+    body = fs.readFileSync(path.join(abs, "CASE.md"), "utf8");
+  } catch (err) {
+    // 只有「文件不在」才是新用例；读不动（句柄占用 / 杀软锁）就抛给调用方 ——
+    // 拿模板顶上去，下一次不带正文的保存会把用户的步骤永久覆盖掉。
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    body = caseTemplate(meta);
+  }
+  return { ...meta, body, runs: readRuns(group, name) };
 }
 
 export interface SaveCaseInput {
@@ -220,6 +247,8 @@ export function saveCase(input: SaveCaseInput): E2eCase {
   const from = cleanFrom(input.from);
   const root = ensureDir(e2eRoot());
   const abs = inside(root, group, name);
+  // 覆盖写之前挡一道：读不动就别存（否则正文 / 元数据会被空值与模板静默覆盖）。
+  assertReadable(fromDir(root, from, abs));
   const renaming = isRename(from, group, name);
   // 改名的目标已经有东西就不能静默覆盖（renameGroup 撞名也是报「已经存在」）：面板弹错，盘上不动。
   if (renaming && fs.existsSync(abs)) throw new Error(`「${group}」里已经有叫「${name}」的用例了`);
