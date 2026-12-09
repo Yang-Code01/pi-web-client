@@ -18,6 +18,7 @@ import {
   type SessionFileMeta,
 } from "./sessionfile.ts";
 import { skillCompatText } from "./skillcompat.ts";
+import { emitCtxLog, emitCtxLogMeta, takeCtxLogSnapshot, type CtxLine } from "./context-log.ts";
 import { CopilotTally, fetchCopilotAccount, type CopilotAccountView, type CopilotView } from "./copilot-credits.ts";
 import {
   approvalAddFrame,
@@ -25,7 +26,6 @@ import {
   askAddFrame,
   askRemoveFrame,
   copilotFrame,
-  ctxlogFrame,
   piStatusFrame,
   statsFrame,
   usageFrame,
@@ -92,7 +92,6 @@ import {
 } from "./context-policy.ts";
 import { readSettings, trustInfo } from "./pisettings.ts";
 import { reviewRunningCount } from "./review.ts";
-import { renumberCtxLog } from "./ctxlog-seq.ts";
 
 /**
  * 启动期 get_state 的等待窗口：过了就把 `starting` 翻下去、交出启动期排队的消息（D178），
@@ -1055,18 +1054,6 @@ export interface SessionSnapshot {
   copilot: CopilotView | null;
 }
 
-/** #384：context-log 扩展落盘的一行（见 bridge/ext/context-log.ts）。六类行共用一个 seq：
- *  request（七类组成估算 + 条目快照）/ body（浏览器展开正文）/ usage（provider 用量）/
- *  event（压缩、换模型、注入）/ activity（工具、文件、命令）。这里只负责搬运，字段按 kind 取用，
- *  向前兼容 PR #386 初版的旧行。 */
-export interface CtxLine {
-  seq: number;
-  ts?: number;
-  v?: number;
-  kind?: string;
-  [key: string]: any;
-}
-
 /**
  * 会话的 pi 进程关了（让回终端、休眠、重载、删除、桥退出都走 `Session.close`）：发 `closed`（会话 id）。
  * 终端靠它作废这个会话的管理员授权（#816 / D496）。
@@ -1103,8 +1090,8 @@ export class Session extends EventEmitter {
   handoffPending = false;
   /** 上一次自动交接失败的时刻：5 分钟内不再重试，不然每条消息都弹一次同样的错。 */
   private handoffFailedAt = 0;
-  /** #384：ctxlog 增量基线（已推给前端的行数；null = 还没推过全量）。 */
-  private ctxBaseline: number | null = null;
+  /** #384：ctxlog 增量基线（已推给前端的行数；null = 面板还没取过明细，见 D556）。 */
+  ctxBaseline: number | null = null;
   /** Copilot 积分：增量扫会话 JSONL 的读书指针 + 它盯的是哪个文件。 */
   private copilotTally: CopilotTally | null = null;
   private copilotFile: string | null = null;
@@ -1367,7 +1354,7 @@ export class Session extends EventEmitter {
     });
   }
 
-  private emitWs(payload: any): void {
+  emitWs(payload: any): void {
     this.emit("ws", payload);
   }
 
@@ -1786,7 +1773,8 @@ export class Session extends EventEmitter {
     this.emitWs({ type: "items", sessionId: id, ...this.frame() });
     void this.refreshStats();
     void this.refreshCopilot();
-    void this.emitContextLog(true);
+    // D556：会话起来时不推整份 ctxlog（同切会话），面板打开再取。
+    this.emitContextLogMeta();
   }
 
   // ---------------------------------------------------------------- #384 Context 面板数据
@@ -1799,50 +1787,19 @@ export class Session extends EventEmitter {
     return path.join(contextLogDir(), id.slice(0, 8), `${id}.ctx.jsonl`);
   }
 
-  /** 读整个组成日志（启动时/面板全量刷新）；坏行跳过，从不抛。 */
-  readContextLog(): CtxLine[] {
-    const file = this.contextLogFile();
-    if (!file) return [];
-    let text: string;
-    try {
-      text = fs.readFileSync(file, "utf8");
-    } catch {
-      return [];
-    }
-    const out: CtxLine[] = [];
-    for (const line of text.split("\n")) {
-      const s = line.trim();
-      if (!s) continue;
-      try {
-        const obj = JSON.parse(s);
-        if (
-          obj &&
-          typeof obj === "object" &&
-          typeof obj.seq === "number" &&
-          (typeof obj.kind === "string" || obj.cats)
-        ) {
-          if (!obj.kind && obj.cats) obj.kind = "request"; // PR #386 初版的日志没有 kind
-          out.push(obj);
-        }
-      } catch {
-        /* 半行（正在写）下次再收 */
-      }
-    }
-    // 旧扩展每次 session_start 都从 seq 1 重数，同一文件里会撞号；见 ctxlog-seq.ts。
-    return renumberCtxLog(out);
+  /** #384：增量推（agent_end 之后）。D556：全量不再由桥推 —— 面板打开时经 /api/context/log 自己取。 */
+  emitContextLog(): void {
+    emitCtxLog(this);
   }
 
-  /**
-   * #384：把组成日志推给前端（增量）。`full` 时先推全部，供面板初始化。
-   * 在 agent_end / agent_settled 后和 stats 一起走，不用 fs.watch —— 写入节奏和请求一致，够了。
-   */
-  async emitContextLog(full = false): Promise<void> {
-    if (!full && this.ctxBaseline === null) return;
-    const lines = this.readContextLog();
-    const base = this.ctxBaseline ?? 0;
-    if (!full && lines.length <= base) return;
-    this.ctxBaseline = lines.length;
-    this.emitWs(ctxlogFrame(this.state.id, { full, total: lines.length, lines: full ? lines : lines.slice(base) }));
+  /** D556：切会话 / 重连只报「有这份日志」，不推行 —— 长会话 151MB，整份塞一帧会卡两秒。 */
+  emitContextLogMeta(): void {
+    emitCtxLogMeta(this);
+  }
+
+  /** D556：面板打开时取明细，并把增量基线对齐到当前行数（之后 emitContextLog 接着推增量）。 */
+  takeContextLogSnapshot(): CtxLine[] {
+    return takeCtxLogSnapshot(this);
   }
 
   /** Token/context numbers for the composer HUD and new subscribers; best effort, never throws. */

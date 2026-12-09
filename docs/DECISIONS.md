@@ -11150,3 +11150,31 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - `web/tests/peer-dialog-unit.mjs`：拿 `origin/main` 的 `gh-sheet.ts` 喂同一条正则，命中 `h("div", "modal ghdetail"` —— 守卫对这次的 bug 是红的。
 - `npm --prefix web run typecheck`、`npm run lint`、`format:check`、`size-budget` 通过（跑 `size-budget -- --tighten`，`web/src/peer/main.ts` 5695 → 5680）。
 - **没验的**：真机 `zoom` 大于 100% 时抓手把窗拖到右下的边缘手感（内网通这一页没有 `#app` 的 zoom，量到的就是写进去的，所以按 1 处理；主界面那套 `attachWindowGeom` 才需要除以倍率）。
+
+## D556 切会话不再抖，也不再被整份 ctxlog 卡住（用户 2026-12-09「切换回话卡顿，并且会话里面的内容会抖动」）
+
+**症状。** 点一颗跑了几百轮的长会话：先是僵住一会儿（切过去之前），切过去之后**十来秒里整屏内容上下甩**，用户的原话是「每个框上下几毫米抖动」；第二段录屏里同一张 bash 输出卡在两帧之间落在完全不同的 y 位置（相差 200–300px）。
+
+**量到的机制（本机真桥 + 真会话，逐帧采样）。** 两个独立的成因叠在一起：
+
+1. **卡顿**：#384 的 ctxlog 是「切会话就把整份推给前端」。长会话的 `.ctx.jsonl` 一份 151MB / 28264 行，其中 916 条 `request` 行均 93KB（`items` 56MB + `perMessage` 17MB + `header` 13MB）—— 一帧 JSON 出去、前端 parse 完再建视图，主线程卡 ~2 秒（mojo 投递还得把它整段搬过去，实测同帧窗口 `t=2016ms monster`）。
+2. **抖动**：D553 的补页（首帧 60 条，其余 24 条一块在 `requestIdleCallback` 里插到顶部）走的是 `ChatView.prepend()` → `restoreAnchor()` —— **钉住锚点**。那套逻辑是给「往上翻的人」用的：人还在底部跟流时，每块插进来都把视口从底部拽下一整块的高度，下一次 `pin` 再贴回，于是整屏上下甩。代理 `scrollTop` setter 实测 9 秒内 120 次写入中 **116 次来自 `ChatView.pin()`**，写进去的值始终是 `max`，可 `pin()` 的 `expected` 对不上就放弃纠正，视口就停在离底部 200–229px 的位置 300ms 以上。
+
+**决定。**
+
+1. **跟流时补页只贴底、不钉锚**（`web/src/chat.ts` 的 `restoreAnchor()`）：`following && !touching` 的分支直接 `follow()`，并打开一个逐帧窗口（`web/src/chat-follow.ts` 的 `FollowSettler`，每插一块把窗口推到 `now + 260ms`）。原因是补进来的块常带代码块 / 字体，高度在插入后几十毫秒才落定（实测一块 24 条还能再长 160–200px），贴一次、贴三次都会留空当。用户上滚（`stopFollowing()`）立刻停。往上翻的那条路一个字没改。
+2. **ctxlog 改成按需取**：切会话 / 会话起来时桥只发 `{full: true, lazy: true, lines: []}`（`Session.emitContextLogMeta()` → `context-log.ts` 的 `emitCtxLogMeta()`），不再读文件；明细由新的 `GET /api/context/log?id=<会话>` 给，**上下文面板打开时才调**（`ContextSheet.loadContextLog()`，直接 `req<{ lines }>`，不经过 `api` 对象），回来之后自己重画。取明细的那一下（`takeCtxLog()`）把 `ctxBaseline` 对齐到当前行数，之后 `agent_end` 的增量接着推。页面侧不再需要「哪些会话待取」的集合：meta 帧带 `full: true, lines: []`，照常把那格的缓存清空；面板打开时总会取一次，重连 / 重同步把开着的面板清空时也会补取一次（取过数据、缓存却变空了），同一会话正在取时不重复取。`/api/context/insights`（设置 → 上下文洞察）本来就是桥端聚合，不受影响。
+
+**代价 / 可改。**
+
+- 面板打开那一两秒是「空白 → 有数据」：长会话要读文件 + 解析 151MB + 传 150MB JSON（桥端 `JSON.stringify` 也会占一下）。它是一次显式操作，已经比「每次切会话都卡」好得多；再往前一步是**分页 + 剥掉面板不用的字段**（`items` / `perMessage` / `header` 只有「上下文浏览器」的展开视图要），那是另一张票。
+- 逐帧窗口是 260ms：一块 24 条的补页只跑 16 帧左右；补页本身就是 10 秒量级（D553），窗口跟着每块往后推，所以不会中途断。
+- 跟流时如果用户正好在选区 / 拖拽（`touching`），窗口不接管 —— 与 `pin()` 的既有守卫一致。
+
+**验证。**
+
+- 新增 `probes/hydrate-scroll.mjs`：esbuild 把**真** `ChatView` + `hydratedReset` 打包进静态页，喂 400 条合成消息，逐帧量「离底部多远」；每条第 24 条里的一条塞一个 60ms 后才长高的 filler（模拟代码块 / 字体的晚到排版）。**改前**：最长连续 357 帧离底部（最大 2724px）、跑完还差 2724px、坏帧占比 99.4%；**改后**：最长连续 2–3 帧、跑完 0px、坏帧占比 1–2%。反向用例（滚轮关跟流后 `prepend`）仍钉住锚点，位移 0.3px。
+- 线上真会话（2430×1400 视口，逐帧）：`restoreAnchor` 加上跟流分支后 `gap` 从 200–229px 变成 0，12 秒里 lastBot 恒为 1174。
+- 新增 `bridge/tests/context-log-lazy-unit.mjs`（7 条：meta 帧只报「有」且清基线、基线为空时不读文件、取明细后基线对齐、增量只推尾巴、空增量不推帧、路由 200 / 404）与 `web/tests/frames-unit.mjs` 的 meta 帧用例（缓存清空 + 面板重画）；`npm run test:context` 全绿。
+- `probes/context-panel.mjs`（面板渲染、轮次、组字）全绿；`npm --prefix web run typecheck`（含 i18n / ui-style / viewport / 单测）、`npx tsc -p bridge --noEmit` 通过。
+- **没验的**：真桥切一个 151MB 的会话在改动后的耗时（要部署后点一次才能量到）；面板打开时读 150MB 的那一段卡顿没有单独量。
