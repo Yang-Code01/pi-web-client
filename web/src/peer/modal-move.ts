@@ -102,12 +102,31 @@ function swapInlinePos(modal: HTMLElement, pos: InlineBox | null): void {
   modal.classList.toggle("moved", Boolean(pos?.left && pos?.top));
 }
 
-/** 抓手拉出来的宽高：地板是调用方给的，天花板是视口扣掉两边留白。 */
-function fitSize(w: number, h: number, min: readonly [number, number]): [number, number] {
-  const maxW = Math.max(MARGIN * 2, window.innerWidth - MARGIN * 2);
-  const maxH = Math.max(MARGIN * 2, window.innerHeight - MARGIN * 2);
-  return [Math.min(Math.max(w, Math.min(min[0], maxW)), maxW), Math.min(Math.max(h, Math.min(min[1], maxH)), maxH)];
+/**
+ * 抓手拉出来的宽高：地板是调用方给的，天花板是**这扇窗从当前位置还能长多少**。
+ *
+ * 天花板不能按整幅视口算：拖过顶栏的窗位置写死在 `left/top` 上（顶栏那条路允许贴到右下角），
+ * 按 `innerWidth - 16` 给宽度，右缘 / 下缘就直接伸出视口 —— 角上的抓手自己也跟着跑出去，
+ * 只能再拖顶栏把它拽回来（评审打出来的）。没拖过的窗仍然居中，长多少两边各让一半，
+ * 所以那种情况的上限才是整幅视口扣两边留白。
+ */
+function fitSize(modal: HTMLElement, w: number, h: number, min: readonly [number, number]): [number, number] {
+  const r = modal.getBoundingClientRect();
+  const moved = modal.classList.contains("moved");
+  const availW = moved ? window.innerWidth - r.left - MARGIN : window.innerWidth - MARGIN * 2;
+  const availH = moved ? window.innerHeight - r.top - MARGIN : window.innerHeight - MARGIN * 2;
+  const maxW = Math.max(min[0], availW);
+  const maxH = Math.max(min[1], availH);
+  return [Math.min(Math.max(w, min[0]), maxW), Math.min(Math.max(h, min[1]), maxH)];
 }
+
+/** 抓手的键盘步：方向键各挪一格（Shift 把步子放大 4 倍），与 `windowdrag.ts` 那个 `KEY_STEP` 同义。 */
+const GRIP_STEP: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowRight: [1, 0],
+  ArrowLeft: [-1, 0],
+  ArrowDown: [0, 1],
+  ArrowUp: [0, -1],
+};
 
 interface ResizeCtl {
   grip: HTMLElement;
@@ -131,7 +150,7 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
   modal.append(grip);
 
   const apply = (w: number, h: number): void => {
-    const [fw, fh] = fitSize(w, h, min);
+    const [fw, fh] = fitSize(modal, w, h, min);
     modal.style.width = `${Math.round(fw)}px`;
     modal.style.height = `${Math.round(fh)}px`;
   };
@@ -158,9 +177,12 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
       reset();
       return;
     }
+    const dir = GRIP_STEP[ev.key];
+    if (!dir) return;
     const step = ev.shiftKey ? 64 : 16;
-    const dx = ev.key === "ArrowRight" ? step : ev.key === "ArrowLeft" ? -step : 0;
-    const dy = ev.key === "ArrowDown" ? step : ev.key === "ArrowUp" ? -step : 0;
+    const [ux, uy] = dir;
+    const dx = ux * step;
+    const dy = uy * step;
     if (!dx && !dy) return;
     ev.preventDefault();
     ev.stopPropagation();

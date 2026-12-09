@@ -37,11 +37,21 @@ const stubApi = {
   },
 };
 
+// 两个模块一起打：`openGhDetail` 是页面真正调的那份，`disposePeerDialogs` 是页面关层时
+// （`main.ts` 的 `closeLayer()`）真正调的那份 —— 假宿主也得照这条路走，否则「关掉之后监听
+// 有没有摘」这条根本验不到。esbuild 的 iife 只认一个入口，所以用一段虚拟模块一起 re-export。
 const bundled = await build({
-  entryPoints: [here("../src/peer/gh-sheet.ts")],
+  stdin: {
+    contents: [
+      'export * as GhSheet from "../src/peer/gh-sheet.ts";',
+      'export * as DialogShell from "../src/peer/dialog-shell.ts";',
+    ].join("\n"),
+    resolveDir: here("."),
+    loader: "js",
+  },
   bundle: true,
   format: "iife",
-  globalName: "GhSheet",
+  globalName: "PeerDialogTest",
   platform: "browser",
   write: false,
   logLevel: "silent",
@@ -49,7 +59,7 @@ const bundled = await build({
   plugins: [stubApi],
 });
 const code = bundled.outputFiles[0]?.text ?? "";
-assert.ok(code.includes("var GhSheet"), "esbuild 没产出 gh-sheet 的 bundle");
+assert.ok(code.includes("var PeerDialogTest"), "esbuild 没产出 gh-sheet + dialog-shell 的 bundle");
 
 const cssOut = await build({
   entryPoints: [here("../src/peer/peer.css")],
@@ -97,17 +107,21 @@ try {
       const layer = document.getElementById("layer");
       layer.replaceChildren();
       window.__closed = 0;
+      // 照真页面那两条走：`closeLayer()` 先 `disposePeerDialogs()` 再清 `#layer`（D552）。
       const host = {
         layer: () => layer,
         close: () => {
           window.__closed += 1;
+          window.PeerDialogTest.DialogShell.disposePeerDialogs();
           layer.replaceChildren();
         },
         toast: () => undefined,
         errorText: (raw) => raw,
       };
-      window.GhSheet.openGhDetail(host, "pull", "acme/widgets", 661);
+      window.PeerDialogTest.GhSheet.openGhDetail(host, "pull", "acme/widgets", 661);
       window.__modal = layer.querySelector(".modal.ghdetail");
+      window.__oldHead = window.__modal.querySelector("header");
+      window.__oldModal = window.__modal;
     });
     await page.waitForTimeout(80);
   };
@@ -214,6 +228,13 @@ try {
   await page.mouse.click(4, 4);
   await page.waitForTimeout(30);
   ok((await page.locator(".modal.ghdetail").count()) === 0, "✕ 关掉弹层");
+  // 摘没摘听不靠「新的一扇还能拖」（旧那扇脱离文档，拖坏了也看不出来）：直接查旧那扇身上
+  // 接线留下的痕迹 —— `modal-drag` 类与那只抓手都该没了。
+  const ghost = await page.evaluate(() => ({
+    dragClass: window.__oldHead.classList.contains("modal-drag"),
+    grip: window.__oldModal.querySelector(".win-grip") !== null,
+  }));
+  ok(!ghost.dragClass && !ghost.grip, `关掉后旧弹层的接线摘干净（modal-drag=${ghost.dragClass} grip=${ghost.grip}）`);
   await mount();
   const r2 = await rect();
   await dragFrom(await headPoint(), 100, 40);

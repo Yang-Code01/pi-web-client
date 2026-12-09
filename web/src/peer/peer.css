@@ -3112,6 +3112,11 @@ body.embedded .brand .nm {
   width: min(720px, calc(var(--vw1) * 92));
 }
 
+/* 空底栏不占位（`dialog-shell.ts` 一律把 footer 挂上，之后往里加按钮才不会静默消失）。 */
+.modal > footer:empty {
+  display: none;
+}
+
 /* 最大化（`modal-move.ts` 的 `.max`）：铺满视口、撤掉居中与 max-height。每一扇弹窗都走这条
    （`dialog-shell.ts` 统一接的），所以选择器不挂 `.preview`。**必须排在各个 `.modal.xxx` 自己的
    宽度 / max-height 规则之后**：特异性一样（都是两个类），靠顺序压过去。预览那条 `.modal.preview.max`
@@ -3127,6 +3132,12 @@ body.embedded .brand .nm {
 }
 .modal.max .body {
   min-height: 0;
+}
+/* 各扇弹窗自己的内容高度上限也要撤掉：留着的话按一下最大化，正文还在半屏 / 300px 处停住，
+   屏下半截是空白 —— 最大化等于只换了外壳。 */
+.modal.max .note-body,
+.modal.max .fwd-list {
+  max-height: none;
 }
 .notepeek .meta {
   padding: 8px 15px 0;

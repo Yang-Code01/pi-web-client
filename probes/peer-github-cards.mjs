@@ -353,48 +353,82 @@ try {
 
   // ------------------------------------------------ 3b) 外壳：拖得动 / 能最大化 / 右下角能拉大小
   // 2026-12-08 用户报的正是这三样（`feat/peer-pr-card` 自己拼的 `.modal`，没接上 dialog-shell）。
+  // 每一步都先判「元素还在、量得到几何」再动鼠标：这个探针要守的回归就是「外壳缺了一块」，
+  // 缺了的时候应当逐条报红，而不是在 `.x` 上抛 TypeError 变成一句「探针中断」。
   const r0 = await modal.boundingBox();
   const hb = await modal.locator("header").boundingBox();
-  await page.mouse.move(hb.x + 30, hb.y + hb.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(hb.x + 150, hb.y + hb.height / 2 + 40, { steps: 8 });
-  await page.mouse.up();
-  await page.waitForTimeout(80);
-  const r1 = await modal.boundingBox();
-  check(
-    "顶栏拖动整扇窗",
-    Math.abs(r1.x - r0.x - 120) <= 3 && Math.abs(r1.y - r0.y - 40) <= 3,
-    `Δ ${Math.round(r1.x - r0.x)},${Math.round(r1.y - r0.y)}`,
-  );
+  check("弹层与标题栏量得到几何", r0 !== null && hb !== null, `modal=${r0 !== null} header=${hb !== null}`);
+  let dragged = r0;
+  if (r0 && hb) {
+    await page.mouse.move(hb.x + 30, hb.y + hb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hb.x + 150, hb.y + hb.height / 2 + 40, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    const r1 = await modal.boundingBox();
+    check(
+      "顶栏拖动整扇窗",
+      r1 !== null && Math.abs(r1.x - r0.x - 120) <= 3 && Math.abs(r1.y - r0.y - 40) <= 3,
+      r1 ? `Δ ${Math.round(r1.x - r0.x)},${Math.round(r1.y - r0.y)}` : "量不到几何",
+    );
+    if (r1) dragged = r1;
+  } else {
+    check("顶栏拖动整扇窗", false, "量不到几何");
+  }
   const maxBtn = modal.locator(".modal-acts button").first();
-  check("标题栏有最大化按钮", (await maxBtn.count()) === 1, "");
-  await maxBtn.click();
-  await page.waitForTimeout(200);
-  const vp = page.viewportSize();
-  const rMax = await modal.boundingBox();
-  check(
-    "最大化铺满视口",
-    rMax.width >= vp.width - 24 && rMax.height >= vp.height - 24,
-    `${Math.round(rMax.width)}×${Math.round(rMax.height)} / 视口 ${vp.width}×${vp.height}`,
-  );
-  await maxBtn.click();
-  await page.waitForTimeout(200);
-  const rBack = await modal.boundingBox();
-  check("还原回最大化前的位置", Math.abs(rBack.x - r1.x) <= 3 && Math.abs(rBack.y - r1.y) <= 3, "");
+  const hasMax = (await maxBtn.count()) === 1;
+  check("标题栏有最大化按钮", hasMax, "");
+  if (hasMax) {
+    await maxBtn.click();
+    await page.waitForTimeout(200);
+    const vp = page.viewportSize();
+    const rMax = await modal.boundingBox();
+    check(
+      "最大化铺满视口",
+      vp !== null && rMax !== null && rMax.width >= vp.width - 24 && rMax.height >= vp.height - 24,
+      rMax && vp ? `${Math.round(rMax.width)}×${Math.round(rMax.height)} / 视口 ${vp.width}×${vp.height}` : "量不到",
+    );
+    await maxBtn.click();
+    await page.waitForTimeout(200);
+    const rBack = await modal.boundingBox();
+    check(
+      "还原回最大化前的位置",
+      rBack !== null && Math.abs(rBack.x - dragged.x) <= 3 && Math.abs(rBack.y - dragged.y) <= 3,
+      "",
+    );
+  } else {
+    // 没有按钮 = 外壳没接上：后两条（铺满 / 还原）无从谈起，明确记红而不是静默跳过。
+    check("最大化铺满视口", false, "没有最大化按钮");
+    check("还原回最大化前的位置", false, "没有最大化按钮");
+  }
   const grip = modal.locator(".win-grip");
-  check("右下角有抓手", (await grip.count()) === 1, "");
-  const gb = await grip.boundingBox();
-  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(gb.x + gb.width / 2 + 80, gb.y + gb.height / 2 + 60, { steps: 8 });
-  await page.mouse.up();
-  await page.waitForTimeout(80);
-  const rResized = await modal.boundingBox();
-  check(
-    "抓手拉大改宽高",
-    rResized.width >= rBack.width + 70 && rResized.height >= rBack.height + 50,
-    `${Math.round(rBack.width)}×${Math.round(rBack.height)} → ${Math.round(rResized.width)}×${Math.round(rResized.height)}`,
-  );
+  const hasGrip = (await grip.count()) === 1;
+  check("右下角有抓手", hasGrip, "");
+  const gb = hasGrip ? await grip.boundingBox() : null;
+  if (gb) {
+    await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(gb.x + gb.width / 2 + 80, gb.y + gb.height / 2 + 60, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    const rResized = await modal.boundingBox();
+    const vpNow = page.viewportSize();
+    // 宽度跟着鼠标走；高度已被拖到靠下，只剩那么多空间（`fitSize` 按「当前位置还能长多少」夹），
+    // 所以这里验的是「不会拉出视口」，而不是死盯高了多少。
+    check(
+      "抓手拉大改宽高且不出视口",
+      rResized !== null &&
+        rResized.width >= dragged.width + 70 &&
+        vpNow !== null &&
+        rResized.x + rResized.width <= vpNow.width + 1 &&
+        rResized.y + rResized.height <= vpNow.height + 1,
+      rResized
+        ? `${Math.round(dragged.width)}×${Math.round(dragged.height)} → ${Math.round(rResized.width)}×${Math.round(rResized.height)}，右下 ${Math.round(rResized.x + rResized.width)},${Math.round(rResized.y + rResized.height)}`
+        : "量不到几何",
+    );
+  } else {
+    check("抓手拉大改宽高", false, "抓手没挂出来或量不到几何");
+  }
 
   // ------------------------------------------------ 4) Esc 关掉
   await page.keyboard.press("Escape");

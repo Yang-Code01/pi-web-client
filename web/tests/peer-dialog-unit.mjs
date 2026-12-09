@@ -43,10 +43,22 @@ function stripComments(text) {
     .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, (_m, pre) => pre);
 }
 
-/** 造一扇 `div.modal`：字符串 / 模板串两种写法都要抓。 */
-const MAKES_MODAL = /\bh\(\s*["']div["']\s*,\s*(?:`[^`]*\bmodal\b[^`]*`|"[^"]*\bmodal\b[^"]*"|'[^']*\bmodal\b[^']*')/g;
+/** `h("div", "…")` 的第二个参数（字符串 / 模板串的字面量）。类名到底算不算 `modal` 由下面判。 */
+const MODAL_H = /\bh\(\s*["']div["']\s*,\s*(`[^`]*`|"[^"]*"|'[^']*')/g;
 /** 自己接外壳。 */
 const WIRES_MOVE = /\bmakeModalMovable\s*\(/g;
+
+/**
+ * 这串类名里有没有**单独一项**就叫 `modal`。
+ * 不能用 `\bmodal\b`：`-` 两侧都是词边界，那样 `h("div", "modal-acts")` 会被当成"自己造弹层"误报
+ * （弹层内部的按钮容器正是这个类名）。所以按空白拆成 token 比对，`modalities` / `modal-drag` 都不算。
+ */
+function makesModalNode(literal) {
+  return literal
+    .slice(1, -1)
+    .split(/[\s`$]+/)
+    .includes("modal");
+}
 
 /** 返回违规行：`[{ line, text }]`。 */
 export function findHandRolled(source, file = "") {
@@ -58,10 +70,16 @@ export function findHandRolled(source, file = "") {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
     if (!line.trim()) continue;
-    if (!exempt && MAKES_MODAL.test(line)) hits.push({ line: i + 1, text: raw[i].trim(), what: "自己造 div.modal" });
+    if (!exempt) {
+      for (const m of line.matchAll(MODAL_H)) {
+        if (!makesModalNode(m[1])) continue;
+        hits.push({ line: i + 1, text: raw[i].trim(), what: "自己造 div.modal" });
+        break;
+      }
+    }
+    WIRES_MOVE.lastIndex = 0;
     if (file !== ENGINE && file !== SHELL && WIRES_MOVE.test(line))
       hits.push({ line: i + 1, text: raw[i].trim(), what: "绕过入口自己接 makeModalMovable" });
-    MAKES_MODAL.lastIndex = 0;
     WIRES_MOVE.lastIndex = 0;
   }
   return hits;
@@ -92,6 +110,8 @@ const NEGATIVE = [
   [`// const modal = h("div", "modal ghdetail");`, "gh-sheet.ts"],
   [`const modal = h("div", "modal ghdetail");`, SHELL],
   [`const modal = h("div", "modalities");`, "main.ts"],
+  [`const acts = h("div", "modal-acts");`, "gh-sheet.ts"],
+  [`const head = h("div", "modal-drag");`, "gh-sheet.ts"],
   [`makeModalMovable(modal, head, {});`, SHELL],
 ];
 POSITIVE.forEach(([src, file], i) => {
@@ -108,6 +128,7 @@ if (
   modalShellIsWrapper(`function x() {}`)
 )
   ok("自检：没有 modalShell 时不报");
+else fail("自检：没有 modalShell 时误报（或 openPeerDialog 被当成手拼弹层）");
 if (modalShellIsWrapper(`function modalShell(t) {\n const s = h("div", "scrim");\n return s;\n}`) === false)
   ok("自检：modalShell 手写回去会被抓到");
 else fail("自检：modalShell 手写回去没被抓到");

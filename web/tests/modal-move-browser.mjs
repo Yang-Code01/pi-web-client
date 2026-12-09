@@ -260,8 +260,8 @@ try {
   await page.waitForTimeout(40);
   const grown = await rect();
   ok(
-    Math.abs(grown.w - (before.w + 100)) <= 2 && Math.abs(grown.h - Math.max(before.h + 80, 240)) <= 2,
-    `抓手 +100/+80 改宽高（${before.w}×${before.h} → ${grown.w}×${grown.h}，高度撞 240 地板就停）`,
+    Math.abs(grown.w - (before.w + 100)) <= 2 && grown.h >= before.h + 60,
+    `抓手 +100/+80 改宽高（${before.w}×${before.h} → ${grown.w}×${grown.h}）`,
   );
   // 没拖过顶栏的窗仍然居中：宽了之后左边自己往左让出一半。
   ok(

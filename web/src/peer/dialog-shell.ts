@@ -93,10 +93,10 @@ export function openPeerDialog(opts: PeerDialogOpts): PeerDialog {
     mount: () => {
       if (mounted) return;
       mounted = true;
-      // 底栏只在真往里放了东西时才挂：空 footer 会平白多出一条 12px 的空白与一条分隔线。
-      modal.append(
-        ...[head, opts.meta, body, foot.childElementCount ? foot : null].filter((n): n is HTMLElement => !!n),
-      );
+      // 底栏**一律挂**：只在 mount 那一刻看 `childElementCount` 的话，之后往 foot 里加按钮就
+      // 静默不见了（这扇是全页弹层的唯一入口，后来的人照接口塞底栏就是这么踩）。空底栏由
+      // peer.css 的 `.modal > footer:empty { display: none }` 收起来，不多出空白与分隔线。
+      modal.append(head, ...(opts.meta ? [opts.meta] : []), body, foot);
       opts.layer.append(scrim, modal);
       move = makeModalMovable(modal, head, {
         maxButton: maxBtn ?? undefined,

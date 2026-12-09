@@ -11057,7 +11057,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 1. **唯一入口 `web/src/peer/dialog-shell.ts`**：`openPeerDialog({ layer, close, title, cls, meta?, fullscreen?, resizable?, maximizable?, min?, onDispose? })` 一次建好遮罩 + 标题栏（最大化 / 关闭）+ 正文 + 底栏，`mount()` 挂上去时把拖动 / 最大化 / 抓手全接好。老调用点的 `modalShell()` 保留为**三行转调**（一堆宿主接口传的就是这个函数）。
 2. **开着的弹层登记在模块里的 `live`**，页面关层（换菜单、开看图器、开表格浮窗、点遮罩、Esc）都走 `closeLayer()` → `disposePeerDialogs()`，一次把 pointer 监听 / 全屏 / 抓手摘干净。以前只有预览那一扇有 `previewLayer.dispose()`，别的弹层关掉后监听还留在 `window` 上。
-3. **抓手复用主界面那只 `.win-grip`**（`wingrip.css`：18px 角、`nwse-resize`、聚焦描边、`body.win-resizing` 都是现成的），拖它改宽高、双击 / Enter 复原、方向键 ±16（Shift ±64）。地板 320×240（与 `dialoggeom.ts` 的 `FLOOR_*` 同义），天花板是视口两边各留 8px。最大化的铺满边距也从 10px 改成与拖动夹取同一个 `MARGIN`（8px）。
+3. **抓手复用主界面那只 `.win-grip`**（`wingrip.css`：18px 角、`nwse-resize`、聚焦描边、`body.win-resizing` 都是现成的），拖它改宽高、双击 / Enter 复原、方向键 ±16（Shift ±64）。地板 320×240（与 `dialoggeom.ts` 的 `FLOOR_*` 同义），天花板是**从这扇窗当前位置还能长多少**（拖过顶栏的窗位置写死在 `left/top` 上，按整幅视口算就会把右缘 / 下缘拉出屏幕，角上的抓手自己也跑出去）；没拖过的窗仍然居中，上限才是视口两边各留 8px。最大化的铺满边距也从 10px 改成与拖动夹取同一个 `MARGIN`（8px）。
 4. **最大化 / 还原连宽高一起存还**：最大化前把 `left/top/width/height` 四个 inline 值都记下来、全摘掉交给 `.max`（铺满的 `width:auto` 得先没人 inline 盖着）；还原时铺回去。最大化期间抓手收起（铺满的窗没有角可拉）。
 5. **`.modal.max` 这条通用规则排在各个 `.modal.xxx` 自己的宽度 / `max-height` 之后**：特异性一样（都是两个类），靠顺序压过去；`.modal.preview.max` 多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。这条要写在样式表里，不能靠 JS 写 inline —— 全屏时 `.modal.preview.max:fullscreen { inset: 0 }` 才能盖住铺满。
 6. **几何不落盘**：主界面那套记忆在 `pi.dialogGeom`，而内网通这一页与主界面不同源（`peer` 走 7865 / 独立 iframe），存了读不回来。要记就另开一个键，别偷偷借主界面那条（记在代码注释里）。
