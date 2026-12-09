@@ -128,14 +128,15 @@ await pa.getByText(groupName, { exact: false }).first().click();
 await pa.waitForTimeout(400);
 const groupBtn = pa.locator('.head .icon-btn[title="群语音通话"]');
 check("A 群标题栏有群通话按钮", (await groupBtn.count()) === 1);
-await groupBtn.click();
-await pa.getByText("开始通话", { exact: true }).click();
+if (await groupBtn.count()) await groupBtn.click();
+const startBtn = pa.getByText("开始通话", { exact: true });
+if (await startBtn.count()) await startBtn.click();
 
 const ring = pb.locator(".call-ring");
 await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
 check("B 收到群来电", await ring.isVisible());
 check("B 来电标题是群名", (await ring.innerText().catch(() => "")).includes(groupName));
-await pb.locator(".call-ring .yes").click();
+if (await pb.locator(".call-ring .yes").count()) await pb.locator(".call-ring .yes").click();
 await pb
   .locator(".group-call")
   .waitFor({ state: "visible", timeout: 6000 })
@@ -296,7 +297,15 @@ check("主持人会议进行中", Boolean(aState.call?.callId));
 await pa2.locator(".call-hang").click();
 await pb.waitForTimeout(1200);
 check("主持人挂断后会议继续", await pb.locator(".group-call").isVisible());
-check("B 看到主持人已离开", (await pb.locator(".call-status").innerText()).includes("主持人已离开"));
+check(
+  "B 看到主持人已离开",
+  (
+    await pb
+      .locator(".call-status")
+      .innerText()
+      .catch(() => "")
+  ).includes("主持人已离开"),
+);
 // 新页面打开时停在「我」页，先回到群聊，卡片才会出现在消息流里。
 await pa2.getByText(groupName, { exact: true }).first().click();
 await pa2.waitForTimeout(400);

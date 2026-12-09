@@ -24,6 +24,7 @@ import { applyShareQuality, qualityLabel, type ShareTier } from "./share-quality
 import type { CallCreds, CallEvent, CallPeer, CallUiHost, GroupPerson, RingingCall } from "./call-types.ts";
 import { callStatusText, GET, POST } from "./call-http.ts";
 import { waitIce } from "./call-ice.ts";
+import { durationText } from "./call-time.ts";
 
 /** 标签页崩溃时留下的 owner 键，最多认 6 小时；正常关闭由 pagehide 清掉。 */
 const OWNER_TTL_MS = 6 * 60 * 60_000;
@@ -286,7 +287,10 @@ export class CallUi {
     this.active = creds;
     this.role = role;
     this.ended = false;
-    this.hostAway = false;
+    // 主持人离开后刷新页面拿不到事件流；优先用服务端下发的 hostPresent，缺省时按成员表推断。
+    const hostPresent =
+      creds.hostPresent ?? (creds.mode !== "group" || creds.participants?.some((p) => p.nodeId === creds.peer.nodeId));
+    this.hostAway = hostPresent === false;
     this.muted = creds.muted === true;
     this.mode = creds.mode === "group" ? "group" : "direct";
     this.shareTier = (creds.shareTier as ShareTier) ?? "high";
@@ -638,7 +642,7 @@ export class CallUi {
     const node = this.layer?.querySelector<HTMLElement>(".call-clock");
     if (!node) return;
     const sec = this.connectedAt ? Math.floor((Date.now() - this.connectedAt) / 1000) : 0;
-    node.textContent = `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    node.textContent = durationText(sec);
   }
 
   private paint(peer: CallPeer, status: string): void {

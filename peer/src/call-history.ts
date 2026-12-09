@@ -53,7 +53,7 @@ function historyText(state: CallPayload["state"], duration: number, noun = "è¯­é
   return noun;
 }
 
-function durationText(seconds: number): string {
+export function durationText(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;

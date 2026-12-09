@@ -1348,22 +1348,14 @@ function preview(t: Thread): string {
   if (!e) return tr("还没有消息");
   if (e.recalled) return tr("撤回了一条消息");
   if (e.kind === "sys") return sysTip(e).textContent ?? "";
-  const body =
-    e.kind === "call"
-      ? e.call
-        ? callLabel(e.call, e.text)
-        : (e.text ?? tr("语音通话"))
-      : e.kind === "note"
-        ? tr("[记录] {p1}", { p1: e.note?.title ?? "" })
-        : e.kind === "file"
-          ? picKind(e) === "gif"
-            ? tr("[动图]")
-            : picKind(e)
-              ? tr("[图片]")
-              : tr("[文件] {p1}", { p1: e.file?.name ?? "" })
-          : hasRichMarkup(e.text ?? "")
-            ? plainText(e.text ?? "")
-            : (e.text ?? "");
+  let body: string;
+  if (e.kind === "call") body = e.call ? callLabel(e.call, e.text) : (e.text ?? tr("语音通话"));
+  else if (e.kind === "note") body = tr("[记录] {p1}", { p1: e.note?.title ?? "" });
+  else if (e.kind === "file") {
+    if (picKind(e) === "gif") body = tr("[动图]");
+    else if (picKind(e)) body = tr("[图片]");
+    else body = tr("[文件] {p1}", { p1: e.file?.name ?? "" });
+  } else body = hasRichMarkup(e.text ?? "") ? plainText(e.text ?? "") : (e.text ?? "");
   // 最后一条是我发的就加「你:」前缀（QQ 的会话行也这样，不然自己的话看着像对方说的）。
   // 「自己」那个会话里每条都是我发的，前缀会变成噪音。
   if (t.lastMine && t.nodeId !== myId()) return tr("你: {p1}", { p1: body });

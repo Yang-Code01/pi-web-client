@@ -68,7 +68,8 @@ export function callButton(
   online?: readonly { nodeId: string; capabilities?: string[] }[],
 ): HTMLButtonElement {
   const caps = target.capabilities ?? online?.find((p) => p.nodeId === target.nodeId)?.capabilities;
-  const supported = caps?.includes(CALL_CAPABILITY) === true;
+  // 能力未知 ≠ 不支持：刚进页面时 view 还没回来，按钮先按可用画，服务端会再拒。
+  const supported = caps ? caps.includes(CALL_CAPABILITY) : true;
   let label = tr("语音通话");
   if (!target.online) label = tr("对方不在线");
   else if (!supported) label = tr("对方版本不支持通话");

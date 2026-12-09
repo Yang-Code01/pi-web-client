@@ -4923,9 +4923,8 @@ export class App {
     this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
-    // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
-    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。通话保活时留着，重开接着用。
-    if (peerAction !== "kept") {
+    // 内网通那扇的几何句柄：只有真正销毁（park 失败）时才收掉；保活/重开（none）都留着。
+    if (peerAction === "discard") {
       this.peerGeom?.dispose();
       this.peerGeom = null;
     }

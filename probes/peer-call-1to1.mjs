@@ -273,7 +273,15 @@ const barClock2 = await pb
 check("浮条计时在走", barClock2 !== barClock1, barClock1 + " → " + barClock2);
 const barMute = pb.locator(".peer-call-bar-mute");
 if (await barMute.count()) await barMute.click();
-check("浮条静音变成开麦", (await pb.locator(".peer-call-bar-mute").innerText()).includes("开麦"));
+check(
+  "浮条静音变成开麦",
+  (
+    await pb
+      .locator(".peer-call-bar-mute")
+      .innerText()
+      .catch(() => "")
+  ).includes("开麦"),
+);
 if (await barMute.count()) await barMute.click();
 const barOpen = pb.locator(".peer-call-bar-open");
 if (await barOpen.count()) await barOpen.click();

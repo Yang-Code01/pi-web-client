@@ -19,10 +19,6 @@ export interface PersistedGroupCall {
 }
 
 /** 启动对账的纯逻辑：文件里有、本次进程没有对应活会话 → 标记中断。 */
-export function reconcileGroupCalls(
-  file: PersistedGroupCall[],
-  live: PersistedGroupCall[],
-): { interrupted: PersistedGroupCall[] } {
-  const liveIds = new Set(live.map((call) => call.callId));
-  return { interrupted: file.filter((call) => !liveIds.has(call.callId)) };
+export function reconcileGroupCalls(file: PersistedGroupCall[]): { interrupted: PersistedGroupCall[] } {
+  return { interrupted: file };
 }

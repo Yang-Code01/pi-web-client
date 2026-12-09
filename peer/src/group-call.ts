@@ -5,6 +5,7 @@ import http from "node:http";
 import { lanAddress, readJson, text } from "./call-util.ts";
 import { EVENT_KEEP } from "./call-constants.ts";
 import { statePath } from "./config.ts";
+import { durationText } from "./call-history.ts";
 import type { PeerConfig } from "./config.ts";
 import { reconcileGroupCalls, type PersistedGroupCall } from "./group-reconcile.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
@@ -336,6 +337,8 @@ export class GroupCallService {
     const joined = [...session.members.values()].filter((item) => item.state === "joined").length;
     if (member.state === "ringing" && joined >= MAX_PARTICIPANTS) {
       member.state = "left";
+      this.persist();
+      this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
       throw new Error(`会议人数已满（最多 ${MAX_PARTICIPANTS} 人）`);
     }
     if (member.pc) {
@@ -474,7 +477,24 @@ export class GroupCallService {
     this.emitAll(session, "ended", { reason }, this.opts.nodeId);
     if (session.relay) {
       for (const member of session.members.values()) {
-        if (member.nodeId === this.opts.nodeId) continue;
+        if (member.nodeId !== this.opts.nodeId) {
+          void this.send(member.addr, member.port, "/call/end", {
+            callId: session.callId,
+            token: member.token,
+            from: this.opts.nodeId,
+            state: "ended",
+            reason,
+          }).catch(() => undefined);
+        }
+        void member.pc?.close();
+        member.pc = undefined;
+      }
+      this.sessions.delete(session.callId);
+      return;
+    }
+    this.opts.onEnded?.(session.callId);
+    for (const member of session.members.values()) {
+      if (member.state !== "left" && member.nodeId !== this.opts.nodeId) {
         void this.send(member.addr, member.port, "/call/end", {
           callId: session.callId,
           token: member.token,
@@ -482,21 +502,7 @@ export class GroupCallService {
           state: "ended",
           reason,
         }).catch(() => undefined);
-        void member.pc?.close();
       }
-      this.sessions.delete(session.callId);
-      return;
-    }
-    this.opts.onEnded?.(session.callId);
-    for (const member of session.members.values()) {
-      if (member.state === "left" || member.nodeId === this.opts.nodeId) continue;
-      void this.send(member.addr, member.port, "/call/end", {
-        callId: session.callId,
-        token: member.token,
-        from: this.opts.nodeId,
-        state: "ended",
-        reason,
-      }).catch(() => undefined);
       void member.pc?.close();
       member.pc = undefined;
     }
@@ -725,7 +731,7 @@ export class GroupCallService {
     } catch {
       /* 没有文件 = 没有未完成的会议 */
     }
-    const { interrupted } = reconcileGroupCalls(file, []);
+    const { interrupted } = reconcileGroupCalls(file);
     for (const call of interrupted) this.appendInterrupted(call);
     if (interrupted.length) this.opts.log(`对账：${interrupted.length} 个群通话标记为已中断`);
     this.persist();
@@ -751,7 +757,7 @@ export class GroupCallService {
       from: this.identity(),
       to: { kind: "group", id: call.groupId },
       kind: "call",
-      text: `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`,
+      text: `群通话 ${durationText(duration)}`,
       call: payload,
     };
     try {
@@ -781,10 +787,7 @@ export class GroupCallService {
       from: this.identity(),
       to: { kind: "group", id: session.groupId },
       kind: "call",
-      text:
-        state === "ended"
-          ? `群通话 ${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`
-          : "群通话",
+      text: state === "ended" ? `群通话 ${durationText(duration)}` : "群通话",
       call,
     };
     try {

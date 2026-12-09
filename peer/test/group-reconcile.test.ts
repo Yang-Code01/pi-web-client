@@ -18,15 +18,7 @@ function call(callId: string): PersistedGroupCall {
 }
 
 test("对账：状态文件里有、SFU 没起来 → 标记中断", () => {
-  const result = reconcileGroupCalls([call("a")], []);
-  assert.deepEqual(
-    result.interrupted.map((item) => item.callId),
-    ["a"],
-  );
-});
-
-test("对账：两边都有的会议保留，只中断文件里多出来的", () => {
-  const result = reconcileGroupCalls([call("a"), call("b")], [call("b"), call("c")]);
+  const result = reconcileGroupCalls([call("a")]);
   assert.deepEqual(
     result.interrupted.map((item) => item.callId),
     ["a"],

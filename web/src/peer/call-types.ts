@@ -38,6 +38,7 @@ export interface CallCreds {
   muted?: boolean;
   shareTier?: string;
   relay?: boolean;
+  hostPresent?: boolean;
 }
 
 export interface GroupPerson {

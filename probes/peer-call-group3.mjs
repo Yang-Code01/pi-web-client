@@ -79,8 +79,12 @@ await pa.waitForTimeout(300);
 await pa.locator('.head .icon-btn[title="群语音通话"]').click();
 await pa.getByText("开始通话", { exact: true }).click();
 for (const p of [pb, pc]) {
-  await p.locator(".call-ring .yes").waitFor({ state: "visible", timeout: 6000 });
-  await p.locator(".call-ring .yes").click();
+  const yes = p.locator(".call-ring .yes");
+  const seen = await yes
+    .waitFor({ state: "visible", timeout: 6000 })
+    .then(() => true)
+    .catch(() => false);
+  if (seen) await yes.click().catch(() => undefined);
 }
 await pa.waitForTimeout(4000);
 

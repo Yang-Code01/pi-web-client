@@ -117,7 +117,11 @@ async function relay(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, u
 async function groupStart(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
   try {
     const data = await body();
-    const members = Array.isArray(data.members) ? data.members.map(String) : [];
+    if (!Array.isArray(data.members) || data.members.length === 0) throw new Error("members 必须是非空数组");
+    const members = data.members.map((item) => {
+      if (typeof item !== "string" || !item.trim()) throw new Error("members 里只能是 nodeId");
+      return item.trim();
+    });
     ctx.send(200, await ctx.peer.startGroupCall(text(data.group), text(data.title), members));
   } catch (err) {
     fail(ctx, err);

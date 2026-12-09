@@ -9,10 +9,10 @@ import { PeerCallBar } from "./peer-call-bar.ts";
  *
  * 为什么不是把 iframe 挪进另一个容器：Chrome 在 iframe 换父节点时会重建文档。#971 实测
  * 关闭瞬间会重新请求 `/peer` 与全部 `/api/peer/*`，等于没保住。所以这里只发「不可见」，
- * 由 App 把弹层 `display:none` 掉。
+ * 由 App 给弹层加 `.peer-parked`（`visibility: hidden`）藏起来。
  *
  * 父页与子页只走受限的 postMessage：
- *   子页 → 父页：`{ type: "peer-call-state", active, muted, sharing, participants, durationSec, title }`
+ *   子页 → 父页：`{ type: "peer-call-state", active, muted, durationSec, title }`
  *   父页 → 子页：`{ type: "peer-call-cmd", cmd: "toggle-mute" | "hangup" | "visible", visible? }`
  * 来源（`ev.source`）或 origin 不匹配的消息一律忽略。
  */

@@ -270,7 +270,11 @@ function foldCall(entry: Entry, out: ViewEntry[], callAt: Map<string, number>, b
   // 状态更新是「后一条盖前一条」，但卡片上已经落过的回应 / 固定不能跟着旧视图一起丢。
   const old = out[prev];
   const view = carryCallView(entry, old, byId);
-  out[prev] = view;
+  // 通话卡要停在后一条状态的时间线上：先摘掉旧卡，再把合并后的卡追到末尾。
+  out.splice(prev, 1);
+  for (const [id, index] of callAt) if (index > prev) callAt.set(id, index - 1);
+  callAt.set(entry.call.callId, out.length);
+  out.push(view);
   byId.set(entry.id, view);
   return true;
 }

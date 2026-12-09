@@ -23,11 +23,14 @@ test("applyShareQuality 写码率上限", async () => {
   };
   await applyShareQuality(null, sender, "low");
   assert.equal(calls[0].encodings[0].maxBitrate, 1_500_000);
+  let attempts = 0;
   const fails = {
-    getParameters: () => ({}),
+    getParameters: () => ({ encodings: [{}] }),
     setParameters: async () => {
+      attempts++;
       throw new Error("no");
     },
   };
   await applyShareQuality(null, fails, "mid");
+  assert.equal(attempts, 1);
 });

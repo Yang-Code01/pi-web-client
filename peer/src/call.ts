@@ -19,7 +19,6 @@ type Route = (
   send: Send,
   loopback: boolean,
 ) => Promise<boolean> | boolean;
-
 /**
  * 1:1 通话的最小信令面（#972）。
  *
@@ -269,7 +268,6 @@ export class CallService {
       decline: reason ?? "declined",
     }).catch(() => undefined);
   }
-
   private groupCreds(session: CallSession): Record<string, unknown> {
     if (session.relayCreds) return { ...session.relayCreds, relay: true };
     const participants = this.group.rosterOf(session.callId) ?? session.group?.participants;
@@ -283,7 +281,8 @@ export class CallService {
       participants,
       title: session.title,
       role: session.role,
-      hostPresent: true,
+      hostPresent:
+        session.role === "host" || !participants || participants.some((p) => p.nodeId === session.hostNodeId),
       startedAt: session.startedAt ?? session.createdAt,
       muted: true,
       shareTier: shareTier((participants ?? []).filter((p) => p.state !== "left").length),
@@ -706,8 +705,8 @@ export class CallService {
     // 1:1（含中转）两边都要收到结束；群通话的成员离开由 /call/group/leave 处理。
     if (session.mode !== "direct" && !session.relay) return;
     const host = session.role === "host";
-    const nodeId = host ? session.peerNodeId : session.hostNodeId;
-    const token = session.tokens.get(nodeId) ?? "";
+    // /call/end 的 token 是「谁在结束」自己那份；对端用它校验（主叫认被叫 token，被叫认主叫来源）。
+    const token = session.tokens.get(this.opts.nodeId) ?? "";
     const addr = host ? (session.peerAddr ?? session.hostAddr) : session.hostAddr;
     const port = host ? (session.peerPort ?? session.hostPort) : session.hostPort;
     void this.send(addr, port, "/call/end", {

@@ -6148,6 +6148,8 @@ export const en: Dict = {
   主持人已离开: "Host left",
   共享屏幕: "Share screen",
   停止共享: "Stop sharing",
+  停止共享失败: "Could not stop sharing",
+  对方正在共享: "The other person is sharing their screen",
   有人正在共享: "Someone is already sharing",
   主持人停止了共享: "The host stopped sharing",
   共享已结束: "Screen sharing ended",

@@ -4599,10 +4599,7 @@ label.group-row {
   background: var(--panel-2);
   color: var(--text);
 }
-.call-acts .call-mic.off {
-  background: color-mix(in srgb, var(--danger) 16%, var(--panel-2));
-  color: var(--danger);
-}
+.call-acts .call-mic.off,
 .call-acts .call-share-audio.off {
   background: color-mix(in srgb, var(--danger) 16%, var(--panel-2));
   color: var(--danger);
@@ -4779,7 +4776,7 @@ label.group-row {
   font-size: 10px;
 }
 .gc-ring {
-  color: var(--muted);
+  color: var(--dim);
   font-size: 10px;
 }
 .gc-person.ringing {

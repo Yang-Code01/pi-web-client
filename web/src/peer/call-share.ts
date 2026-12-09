@@ -11,7 +11,6 @@ export interface ShareUi {
   active: { callId: string; peer: ScreenInfo } | null;
   mode: "direct" | "group";
   screen: ScreenInfo | null;
-  screenStream: MediaStream | null;
   localScreenStream: MediaStream | null;
   sharingScreen: boolean;
   videoSender: RTCRtpSender | null;
@@ -101,10 +100,12 @@ async function pickDisplay(ui: ShareUi): Promise<MediaStream | null> {
 export async function stopShare(ui: ShareUi): Promise<void> {
   if (!ui.active) return;
   stopLocalScreen(ui);
+  ui.screen = null;
   if (ui.mode === "group") {
-    await ui.post("group-share", { callId: ui.active.callId, on: false }).catch(() => undefined);
+    await ui
+      .post("group-share", { callId: ui.active.callId, on: false })
+      .catch((err) => ui.toast((err as Error).message || tr("停止共享失败")));
   } else {
-    ui.screen = null;
     await ui.post("share", { on: false }).catch(() => undefined);
   }
   ui.paintCurrent(tr("通话中"));

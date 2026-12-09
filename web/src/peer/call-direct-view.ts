@@ -33,6 +33,11 @@ export function renderDirect(state: DirectViewState, actions: DirectViewActions)
   const acts = h("div", "call-acts");
   const mute = muteButton(state.muted, actions.onMute);
   const share = shareButton(state.sharing, actions.onShare);
+  // 对方正在共享时本地共享没有空位：禁用而不是让点击静默落空。
+  if (state.screen && !state.sharing) {
+    share.disabled = true;
+    share.title = tr("对方正在共享");
+  }
   const hang = hangButton(actions.onHangup);
   acts.append(mute, share, hang);
   if (state.screenAudio) {
