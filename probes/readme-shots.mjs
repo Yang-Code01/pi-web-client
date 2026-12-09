@@ -285,6 +285,30 @@ function seedSessions() {
 }
 
 // ---------------------------------------------------------------- real bridge phase
+/** 登录：首次进来要输口令。已经在里面就什么也不做。 */
+async function login(page, pass) {
+  if (!(await page.locator('input[type="password"]').count())) return;
+  await page.fill('input[type="password"]', pass);
+  await page.click('button:has-text("进入")');
+}
+
+/** 等首页真的起来：fixture 桥首启有时要十几秒，一次不成就重载一次再等。 */
+async function waitHome(page) {
+  try {
+    await page.waitForSelector(".session-list", { timeout: 45000 });
+  } catch {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".session-list", { timeout: 60000 });
+  }
+}
+/** 展开「人」那一段再新建一台终端（D506：入口在展开条里，而且先弹选 shell 的菜单）。 */
+async function openSecondTerminal(page) {
+  await page.locator('.term-grp[data-group="mine"] .term-gbtn').click();
+  await page.locator(".term-tray .term-tray-new").first().click();
+  const menu = page.locator(".term-menu");
+  if (await menu.count()) await menu.locator("button").first().click();
+}
+
 async function shootRealBridge() {
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
   const browser = await launchBrowser();
@@ -299,15 +323,22 @@ async function shootRealBridge() {
     page.on("pageerror", (e) => log("page error:", e.message));
     page.on("console", (m) => m.type() === "error" && log("console:", m.text().slice(0, 160)));
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
-    if (await page.locator('input[type="password"]').count()) {
-      await page.fill('input[type="password"]', pass);
-      await page.click('button:has-text("进入")');
+    await login(page, pass);
+    // 首次打开会弹「本服务更新了什么」（CHANGELOG 变了就再来一次）。它盖在整页上，后面每
+    // 一次 click 都会变成「被它挡住」；先关掉。
+    const fresh = page.locator(".whatsnew-back");
+    if (await fresh.count()) {
+      await fresh
+        .locator('button[aria-label="关闭"]')
+        .first()
+        .click()
+        .catch(() => {});
     }
-    await page.waitForSelector(".session-list", { timeout: 20000 });
+    await waitHome(page);
     return { ctx, page };
   };
   const openDemo = async (page) => {
-    await until(async () => (await page.locator(".session-card").count()) >= 1, 15000, "session cards");
+    await until(async () => (await page.locator(".session-card").count()) >= 1, 30000, "session cards");
     await page.locator(".session-card").first().click();
     await until(async () => (await page.locator(".chat-scroll .msg.user").count()) >= 1, 15000, "first user message");
     await sleep(900); // git chip + turn rail settle
@@ -337,7 +368,9 @@ async function shootRealBridge() {
     const into = async (name) => {
       await until(async () => (await page.locator(".dir-row").count()) > 0, 10000, `rows in ${name}`);
       await page
-        .locator(".dir-row", { hasText: new RegExp(`\\b${name}$`) })
+        // 目录行的文字是「名字 + 文件夹 + 时间」——认名字那一格（.nm），别按整行结尾匹配。
+        .locator(".dir-row")
+        .filter({ has: page.locator(".nm", { hasText: new RegExp(`^${name}$`) }) })
         .first()
         .click();
       await sleep(700);
@@ -385,17 +418,38 @@ async function shootRealBridge() {
     };
     await typeIn("git log --oneline -3");
     await sleep(1800);
-    await page.locator(".term-new").click();
-    await until(async () => (await page.locator(".term-blk").count()) === 2, 20000, "a second terminal tab");
-    await until(
-      async () => (await page.locator(".term-blk.on .term-blk-name").textContent())?.includes("#2") === true,
-      20000,
-      "the new tab is active",
-    );
+    // D506：头部是「人 / AI」两段，叠块只画当前那台；新建在展开条里，而且先弹选 shell 的菜单。
+    await openSecondTerminal(page);
+    await until(async () => (await page.locator(".term-tray .term-blk").count()) === 2, 20000, "两台终端");
     await typeIn("ls bridge/ext");
     await sleep(2500); // let the shell actually print: a shot of an empty pty is a lie
     shots.push(path.join(OUT, "terminal.png"));
     await page.screenshot({ path: path.join(OUT, "terminal.png") });
+    await ctx.close();
+  }
+
+  // 4) 内网通：会话列表 + 一个群。数据全是 fixture（假昵称 / 假历史），不碰 ~/.pi-peer。
+  {
+    const { page, ctx } = await open(1440, 900);
+    await openDemo(page);
+    const peer = await openFrameSheet(page, "peer");
+    // 会话行被「已固定」那条折叠标题叠着，force 跳过命中测试 —— 这里只是要把它打开来拍。
+    await openGroupRow(peer, "grp-frontdesk", "前端值班群");
+    await sleep(1500);
+    shots.push(path.join(OUT, "peer.png"));
+    await page.screenshot({ path: path.join(OUT, "peer.png") });
+    await ctx.close();
+  }
+
+  // 5) Learning：一个 fixture 学习台（标题 + 底稿），不调模型。
+  {
+    const { page, ctx } = await open(1440, 900);
+    await openDemo(page);
+    const learn = await openFrameSheet(page, "learning");
+    await openLearningTopic(learn, "为什么 TCP 要三次握手");
+    await sleep(1800);
+    shots.push(path.join(OUT, "learning.png"));
+    await page.screenshot({ path: path.join(OUT, "learning.png") });
     await ctx.close();
   }
 
@@ -788,6 +842,184 @@ async function shootStub() {
   return shots;
 }
 
+/**
+ * 内网通的 fixture：一份假的通讯录 / 群 / 历史，写进隔离的 `PI_PEER_STATE`。
+ *
+ * 为什么要写：探针以前只隔离 `PI_WEB_STATE` 与 `PI_AGENT_DIR`，peer 却读的是 `~/.pi-peer` ——
+ * 拍出来的图里是真实同事的名字与聊天记录。现在 peer 也隔到 `.scratch` 下，图里只有假人。
+ */
+function seedPeer(dir) {
+  const me = { nodeId: "11111111-1111-7111-8111-111111111111", nickname: "我", hostname: "workstation" };
+  const lin = { nodeId: "22222222-2222-7222-8222-222222222222", nickname: "小林", hostname: "lin-pc", avatar: "cat" };
+  const zhe = { nodeId: "33333333-3333-7333-8333-333333333333", nickname: "阿哲", hostname: "azhe-pc", avatar: "dino" };
+  const gid = "grp-frontdesk";
+  const now = Date.now();
+  fs.mkdirSync(path.join(dir, "history"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "config.json"),
+    JSON.stringify({ nodeId: me.nodeId, nickname: "我 · 工作站" }, null, 2),
+  );
+  const contact = (p, at) => ({
+    nickname: p.nickname,
+    hostname: p.hostname,
+    port: 7865,
+    avatar: p.avatar,
+    friend: true,
+    favorite: false,
+    incoming: false,
+    outgoing: false,
+    at,
+  });
+  fs.writeFileSync(
+    path.join(dir, "peers.json"),
+    JSON.stringify({ [lin.nodeId]: contact(lin, now - 86400000), [zhe.nodeId]: contact(zhe, now - 7200000) }, null, 2),
+  );
+  fs.writeFileSync(
+    path.join(dir, "groups.json"),
+    JSON.stringify(
+      [
+        {
+          id: gid,
+          name: "前端值班群",
+          members: [me, lin, zhe],
+          owner: me.nodeId,
+          createdAt: now - 172800000,
+          v: 1,
+          at: now - 172800000,
+        },
+      ],
+      null,
+      2,
+    ),
+  );
+  fs.writeFileSync(
+    path.join(dir, "threads.json"),
+    JSON.stringify({ [gid]: { pinned: true }, [lin.nodeId]: {} }, null, 2),
+  );
+  const to = (kind, id) => ({ kind, id });
+  const text = (id, at, from, target, body, seq) => ({
+    id,
+    at,
+    from,
+    ...{ to: target },
+    kind: "text",
+    text: body,
+    seq,
+  });
+  const dump = (rows) => rows.map((r) => JSON.stringify(r) + "\n").join("");
+  fs.writeFileSync(
+    path.join(dir, "history", `${lin.nodeId}.jsonl`),
+    dump([
+      text(
+        "m1",
+        now - 5400000,
+        me,
+        to("node", lin.nodeId),
+        "README 那条探针修好了：文件管理器和 Learning 现在默认不占顶栏，得先把它写进 fixture 的 ui.json。",
+        1,
+      ),
+      text(
+        "m2",
+        now - 5220000,
+        lin,
+        to("node", me.nodeId),
+        "跑通了。但它会把整个页面都截进去，右栏那几个页签也在。",
+        2,
+      ),
+      text(
+        "m3",
+        now - 5100000,
+        me,
+        to("node", lin.nodeId),
+        "正好，README 要的就是整页 —— 单拍一块界面反而看不出这三栏的关系。",
+        3,
+      ),
+      text("m4", now - 4980000, lin, to("node", me.nodeId), "那就这么办。顺手把 @ 也带上，别只拍列表。", 4),
+    ]),
+  );
+  fs.writeFileSync(
+    path.join(dir, "history", `${gid}.jsonl`),
+    dump([
+      text("g1", now - 3600000, zhe, to("group", gid), "明天那轮发版，前端要不要跟着一起上？", 1),
+      text("g2", now - 3480000, lin, to("group", gid), "跟。@我 · 工作站 你那边构建完把 buildId 发一下？", 2),
+      text("g3", now - 3300000, me, to("group", gid), "好，热部署换完就把 buildId 贴出来，顺便把评审记录也导出来。", 3),
+    ]),
+  );
+}
+
+/** Learning 的 fixture：一个学习台（标题 + 底稿），写进隔离的状态目录，不调模型。 */
+function seedLearning(state) {
+  const root = path.join(state, "learning");
+  const slug = "tcp-three-way";
+  fs.mkdirSync(path.join(root, "all", "topics", slug), { recursive: true });
+  fs.writeFileSync(path.join(root, "settings.json"), JSON.stringify({ location: "global" }, null, 2));
+  const draft = [
+    "三次握手不是为了「建立连接」这句话好听，它要同时确认三件事：双方都能发、都能收，而且各自的初始序号对方已经知道。",
+    "",
+    "1. 客户端发 SYN，带上自己的初始序号 x —— 这条能到，说明「客户端的发送」和「服务端的接收」是通的。",
+    "2. 服务端回 SYN+ACK，带上自己的序号 y 和 x+1 —— 说明「服务端的发送」和「客户端的接收」也是通的。",
+    "3. 客户端再回一个 ACK —— 服务端由此确认自己刚才那条没丢在延迟的路上。",
+    "",
+    "两次为什么不够：网络里迟到的旧 SYN 会让服务端以为这是一次新连接，于是单方面建好连接、占着资源等一个不会来的客户端。第三步让「你现在还想连」这件事必须由客户端再说一遍。",
+  ].join("\n");
+  const now = Date.now();
+  fs.writeFileSync(
+    path.join(root, "all", "topics", slug, "topic.json"),
+    JSON.stringify(
+      {
+        schema: 1,
+        slug,
+        title: "为什么 TCP 要三次握手，两次不行吗",
+        ask: "为什么 TCP 要三次握手，两次不行吗",
+        draft,
+        createdAt: now - 3600000,
+        updatedAt: now - 900000,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+/** 点开内网通的群会话，并确认真的切过去了（「N 位成员」出现才算）。 */
+/** 打开 Learning 的一个学习台，看到「底稿」才算真进去了。行上真正的点击目标是 `.hit`。 */
+async function openLearningTopic(frame, title) {
+  for (let i = 0; i < 8; i++) {
+    await frame
+      .locator(".hit")
+      .filter({ hasText: title })
+      .first()
+      .click({ force: true })
+      .catch(() => {});
+    await new Promise((r) => setTimeout(r, 600));
+    if ((await frame.getByText("底稿").count()) > 0) return;
+  }
+  throw new Error(`点不开学习台 ${title}`);
+}
+
+async function openGroupRow(frame, id, name) {
+  const row = frame.locator(`.row[data-id="${id}"]`).first();
+  for (let i = 0; i < 8; i++) {
+    await row.dispatchEvent("click").catch(() => {});
+    await new Promise((r) => setTimeout(r, 500));
+    // 群聊的抬头写「N 位成员」；1:1 会话没有这句，用它区分打开了哪个会话。
+    if ((await frame.getByText("位成员").count()) > 0) return;
+  }
+  const body = await frame
+    .locator("body")
+    .textContent()
+    .catch(() => "");
+  throw new Error(`点不开群会话 ${name}；当前面板：${body.slice(0, 300).replace(/\s+/g, " ")}`);
+}
+
+/** 打开顶栏那扇 iframe 弹层（内网通 / Learning），返回 iframe 的 frameLocator。 */
+async function openFrameSheet(page, act) {
+  await page.click(`[data-act="${act}"]`);
+  const frame = page.frameLocator("iframe");
+  await frame.locator("body").waitFor({ timeout: 20000 });
+  return frame;
+}
+
 // ---------------------------------------------------------------- run
 async function main() {
   for (const need of [path.join(DIST, "index.html"), BRIDGE]) {
@@ -797,6 +1029,17 @@ async function main() {
 
   log("seeding a fixture session tree into", AGENT);
   seedSessions();
+
+  // D332：文件管理器与 Learning 默认不占顶栏。README 要拍它们，先在这份 fixture 的偏好里
+  // 显式打开（写 ui.json，桥按需读 —— 不经过页面开关，省掉一段脆弱的三次点击）。
+  fs.mkdirSync(STATE, { recursive: true });
+  const uiFile = path.join(STATE, "ui.json");
+  const uiPrefs = fs.existsSync(uiFile) ? JSON.parse(fs.readFileSync(uiFile, "utf8")) : {};
+  uiPrefs.chrome = { ...(uiPrefs.chrome ?? {}), files: true, learning: true };
+  fs.writeFileSync(uiFile, JSON.stringify(uiPrefs, null, 2));
+
+  seedPeer(path.join(STATE, "peer"));
+  seedLearning(STATE);
 
   log("starting a throwaway bridge on", BASE);
   const child = spawn(process.execPath, [BRIDGE], {
@@ -809,6 +1052,13 @@ async function main() {
       PI_AGENT_DIR: AGENT,
       PI_WEB_ROOT: DIST,
       PI_WEB_NO_EXT: "1",
+      // peer 也隔到 fixture 里：不然拍出来的内网通是真实同事的通讯录与聊天记录。
+      PI_PEER_STATE: path.join(STATE, "peer"),
+      PI_PEER_PORT: String(PORT + 1),
+      // 组播换一个谁都不用的组 + 端口：同一台机器上跑着的正式 peer 会把它拉进更新组，
+      // 那张图里就会冒出真实同事的名字（实测过一次）。
+      PI_PEER_GROUP: "239.255.99.99",
+      PI_PEER_ANNOUNCE_PORT: String(PORT + 2),
     },
   });
   child.stderr.on("data", (b) => log("bridge:", String(b).trim().slice(0, 200)));
