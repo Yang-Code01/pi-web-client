@@ -10,7 +10,7 @@ import { openPeerDialog } from "./dialog-shell.ts";
  *
  * 只给外链这一颗动作：这里没有会话 cwd，合并不该从这儿发起（见 `gh-detail.ts` 抬头）。
  *
- * 外壳走 `dialog-shell.ts`（D552）：拖不动 / 不能最大化 / 拉不了大小那次（2026-12-08）就是这里
+ * 外壳走 `dialog-shell.ts`（D555）：拖不动 / 不能最大化 / 拉不了大小那次（2026-12-08）就是这里
  * 自己拼的 `.modal`，没接上 2026-12-06 那套。
  */
 export interface GhSheetHost {

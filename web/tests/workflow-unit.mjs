@@ -22,6 +22,7 @@ import {
   parseWorkflowState,
   setChoice,
   setOverride,
+  skillCheck,
   skillEvidence,
   stepNextIds,
   stepSkills,
@@ -320,4 +321,93 @@ test("证据合并：记下的与已加载的各取最后一次；分页没加�
   assert.equal(evidenceChanged(seen, merged), true);
   assert.equal(evidenceChanged(seen, mergeEvidence(seen, new Map([["to-spec", 90]]))), false, "更早的证据不触发回写");
   assert.deepEqual(parseWorkflowState({ seen: { "to-spec": 5, bad: "x", neg: -1 } }).seen, { "to-spec": 5 });
+});
+
+// #964：这几条共用一份夹具（已装名单 + 已经跑过的步），改一处就够。
+const LIVE_SKILLS = ["grill-with-docs", "implement", "code-review", "retro"];
+const DONE_GRILL = [["grill-with-docs", 10]];
+function checkWith({ live = LIVE_SKILLS, onDisk = [], evidence = DONE_GRILL, choices } = {}) {
+  const progress = workflowProgress(main, new Map(evidence), undefined, choices);
+  return skillCheck(progress, new Set(live), new Set(onDisk));
+}
+
+test("缺技能检测：只看沿路未完成的步，三态分得开（#964）", () => {
+  const check = checkWith();
+  assert.deepEqual(check.required, ["to-spec", "to-tickets", "pr"], "必做未装按路线顺序");
+  assert.deepEqual(check.optional, ["prototype"], "可选步单独一组");
+  // 按集合比：「已装」是按路线顺序累加的，夹具换个顺序不该红。
+  assert.deepEqual(new Set(check.installed), new Set(LIVE_SKILLS), "已装集合（不卡顺序）");
+  assert.deepEqual(check.pendingReload, []);
+  assert.equal(check.presence["to-spec"], "none");
+  // 一步绑两个技能时（ship = pr + retro）要能分开看：按钮按主技能自己的三态判，不按整步最差的。
+  assert.equal(check.presence["pr"], "none");
+  assert.equal(check.presence["retro"], "live");
+});
+
+test("缺技能检测：盘上有、pi 还没认 = 待重载，不算没装", () => {
+  const check = checkWith({ onDisk: [...LIVE_SKILLS, "to-spec"] });
+  assert.deepEqual(check.required, ["to-tickets", "pr"], "待重载的不算没装");
+  assert.deepEqual(check.pendingReload, ["to-spec"]);
+  assert.equal(check.presence["to-spec"], "disk");
+});
+
+test("缺技能检测：可选步的「待重载」也算待重载，不能两头漏", () => {
+  const check = checkWith({ onDisk: [...LIVE_SKILLS, "prototype"] });
+  assert.deepEqual(check.pendingReload, ["prototype"], "可选步只差 reload 也要有个入口（横幅）");
+  assert.ok(!check.optional.includes("prototype"), "待重载不是没装");
+
+  // 其余全装好、只剩那个可选技能在盘上：横幅会是绿色的「重新加载」那一条。
+  const only = checkWith({
+    live: [...LIVE_SKILLS, "to-spec", "to-tickets", "pr"],
+    onDisk: [...LIVE_SKILLS, "prototype"],
+  });
+  assert.deepEqual(only.required, []);
+  assert.deepEqual(only.optional, []);
+  assert.deepEqual(only.pendingReload, ["prototype"]);
+});
+
+test("缺技能检测：走完的步不再要技能；换分叉就换要求", () => {
+  const done = [...DONE_GRILL, ["prototype", 20], ["to-spec", 30], ["to-tickets", 40]];
+  const check = checkWith({ live: [], evidence: done });
+  assert.ok(!check.required.includes("to-spec"), "写规格已完成，不再要求");
+  // prototype 本来只会进 optional，所以要断言 optional 里没有它才算测到「可选步完成就不再列」。
+  assert.ok(!check.optional.includes("prototype"), "可选步完成就不再列");
+  assert.deepEqual(check.required, ["implement", "code-review", "pr", "retro"]);
+
+  const alt = checkWith({ live: [], evidence: done, choices: { "matt-main": { tickets: "implement-spec" } } });
+  assert.ok(alt.required.includes("implement-spec"), "并行实现那条路要的是 implement-spec");
+  assert.ok(!alt.required.includes("implement"), "另一条岔路（逐票实现）不再算进来");
+
+  // 完成步不参与三态：一个都没装时也不该把它算成「缺」（上面 live 是空的，才测得到）。
+  assert.ok(!("grill-with-docs" in check.presence), "已完成的步不进 presence");
+});
+
+test("缺技能检测：盘上清单还没回来时什么都不报，不把「还没读到」当成「盘上是空的」", () => {
+  const progress = workflowProgress(main, new Map(DONE_GRILL), undefined);
+  const unknown = skillCheck(progress, new Set(LIVE_SKILLS), null);
+  const noLive = skillCheck(progress, null, new Set());
+  const empty = skillCheck(progress, new Set(LIVE_SKILLS), new Set());
+  assert.deepEqual(unknown.required, [], "报成没装的话，横幅上的「全部安装」会叫人把已装的再装一遍");
+  assert.deepEqual(unknown.pendingReload, []);
+  assert.deepEqual(unknown.presence, {}, "还没读到就不猜三态");
+  assert.deepEqual(noLive.required, [], "pi 的清单还没到时也不报（否则盘上已有的会被判成待重载）");
+  assert.deepEqual(noLive.presence, {});
+  assert.ok(empty.required.includes("to-spec"), "清单回来了且是空的，才是真的没装");
+  assert.deepEqual(empty.pendingReload, []);
+});
+
+test("缺技能检测：同一个技能被必做步与可选步同时引用时只算必做（不重复计数）", () => {
+  const dup = {
+    id: "dup",
+    name: "重复引用",
+    summary: "",
+    steps: [
+      { id: "a", label: "必做", desc: "", skill: "shared" },
+      { id: "b", label: "可选", desc: "", skill: "shared", optional: true },
+    ],
+  };
+  const progress = workflowProgress(dup, new Map(), undefined);
+  const check = skillCheck(progress, new Set(), new Set());
+  assert.deepEqual(check.required, ["shared"], "必做步先占位");
+  assert.deepEqual(check.optional, [], "同一技能不再进可选组");
 });

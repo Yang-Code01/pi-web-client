@@ -11047,7 +11047,78 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。评审又补了两处：整段替换前先判链接文字（地址本身 / GitHub 页标题才换，`[fix the crash](url)` 这种自己的话留着），以及深链读写 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 的单测（键只写一处，漂了会红）—— 探针 40 条、单测 11 条。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。
 
-## D552 内网通所有弹层收进一个入口：拖动 / 最大化 / 右下角抓手都在 `peer/dialog-shell.ts`，谁也别再手拼 `.modal`（用户 2026-12-08）
+## D552 文件弹层与浏览页支持「多选引用」：勾选集按绝对路径记，确认时一次插入（#955）
+
+**问题：** 附件弹层（下沿「文件」）与文件管理器浏览页（顶栏 📁）一次只能引用一个文件：挑三张图、两个脚本要来回开三次面板，路径还得自己拼。两处是同一份 `openFileConsole`（D320），所以要多选就得两边都长。
+
+**决定：**
+
+- **勾选集是独立的 `FileSelection`（`web/src/filesel.ts`）**：key 是绝对路径，跨目录、跨筛选、跨分页都保留；目录行不能勾；确认（或关面板）才清空。确认时按用户勾选的先后插入，`deliverSelection` 用 `hasPathToken`（D163）跳过输入框里已有的路径并报 `skipped`。
+- **点行的语义随「有没有勾选」切**：浏览页有勾选时点行 = 勾 / 取消这一行（Shift 连选按当前页顺序），没勾选时点行 = 打开预览；弹层点行 = 引用（图片 = 附加）并收起，有勾选时同样变成勾选。行内第一颗按钮跟着换说法（平常「引用 / 附加」、多选模式「勾选 / 取消勾选」），文案由 `actionLabels` 登记、`syncSelRows` 在勾选变化时换字 —— 不能建行时定死：勾选变化只刷复选框，不重画行。
+- **勾选集变更一次一批**：表头全选走 `setMany()` 只 emit 一次；逐条 `add` / `delete` 会让订阅方（整表同步）跑 N 遍，大目录全选是 O(N²)。
+- **表头三态算「已加载」不算「第一页」**：分页清单里「加载更多」只追加，全选框的勾选 / 横杠按 `entries` 全量算，文案也写「全选已加载的文件」。
+- **Shift 锚点记的是当前页下标，列表重画就断**：换目录、改筛选词、重排序都会重画、顺序或长度会变，旧下标会连到错位区间；锚点在 `paint()` 里清掉。
+- **两份壳共用按钮骨架**（`quoteButton` / `openButton`）：两边只差「平常做什么」（引用路径 / 附加图片）与文案，以后改一处不会漏另一边。
+
+**取舍：** 勾选集跨目录保留是刻意的（勾完 A 目录再进 B 目录接着勾），但关面板与确认后都清空，避免下次打开时旧勾选偷偷还在；确认时再用 `hasPathToken` 跳过输入框里已有的路径。全选只作用于已加载的那几屏（桥端分页，没加载的条目不知道有没有）。
+
+**验证：** `node probes/fs-console-ui.mjs` 24 项（多选引用两条路径进输入框、勾选中的行按钮是「取消勾选」、取消一行后自己变回「勾选」而另一行仍「取消勾选」、附件弹层确认条、五列表头、900 / 560 不溢出…）；`npm --prefix web run typecheck`（i18n / viewport / ui-style 守卫）、`npm run lint`、`npm run size-budget`。
+## D553 切到长会话时首帧只画尾部，其余在空闲时段补上去（用户 2026-12-08「现在切换会话会卡顿」）
+
+**问题。** 点一颗跑了几十兆的会话，界面要僵 0.5–1.3 秒才动。用户报的是「切换会话会卡顿」，量下来卡的是**帧到达之后同步建 DOM 那一段**，不是网络、也不是点击本身。
+
+**量到的机制（本机 headless，1440×900，真浏览器 + CPU profile）。** 本机 / 内网连接是整段下发历史的（D215），一份 56.5 MB 的会话 `f51c0c92` 帧里 1109 个 items、画成 419 个 `.msg`：`case "session"` → `chat.reset(msg.items)` 在**一个任务里**把 419 个气泡全建出来，消息分发占 1028 ms，主线程最大定时器漂移 1261 ms。profile 里紧跟其后还有两笔：`recordFail()` 每条都同步 `syncFailCta()` → `placeFailCta()` 用 `getComputedStyle` + `getBoundingClientRect` 遍历 composer host 的每个子元素（44 条失败吃掉 340 ms），以及 `fitComposer` 每次 4 次强制布局（切换窗口里只调 4 次，却是 270 ms）。
+
+**决定。**
+
+1. **首帧只画尾部**（`web/src/chat-hydrate.ts` 的 `splitTail`）：从末尾取 60 条，尽量退到 `kind === "user"` 的边界，剩下的进 `pending`。60 条 ≈ 1.6 屏，够用户看到「切过来了」，往上翻还有本地块顶着（第 2 条）。
+2. **补页在空闲时段一块一块插到顶部**（`hydratedReset` / `pump`）：每块 24 条，`requestIdleCallback(cb, { timeout: 300 })`，`until = performance.now() + min(12ms, timeRemaining())`；没有 rIC 的环境退回 `setTimeout(0)` 伪造 `timeRemaining`。块边界也尽量停在一轮开头。
+3. **补页期间「更早」这一行照旧在，但它喂的是本地数据**：`hasMore` 先按 true 画，`wrapLoadOlder()` 把 `chat.onLoadOlder` 换成「`pending` 还有就先从本地取一块，取空了才调原来的 `net`」。用户往上翻时立刻有内容，也**不会**让桥按「已载入段头」再取一遍（那会插两遍）。为此 `chat.prepend(before, items, hasMore, local = false)` 多一个参数：补页插入不受 `loadingOlder` 守卫限制，其它调用点照旧。
+4. **切走就取消**：`generation` 自增 + `cancelIdleCallback`，迟到的补页块不会插进别的会话。
+5. **顺手两笔**：`recordFail()` 的 `syncFailCta()` 收进一个 `queueMicrotask`（同一帧绘制前合并成一次，340 ms → 一次遍历）；`content-visibility` 试过又放弃 —— 实测只把分发从 1030 ms 压到 835 ms，`scrollHeight` 却从 8678 缩到 7286（浏览器把屏外内容折叠了），滚动条与「更早」的位置都会跳。
+
+**代价 / 可改。**
+
+- 补页是背景活：rIC 在持续有帧活动时不主动给空闲，走 `timeout: 300` 那条路，一块 24 条要 ~300 ms，一份 1109 条的会话要 10 秒左右才铺完。这段时间 `.chat-more` 一直显示「载入更早」——它现在点了有用（第 3 条），不是死行。想更快就加大 `CHUNK_ITEMS`，代价是每块的主线程占用跟着涨（实测每块 ~90 ms 布局，与块大小关系不大，所以别指望大块更省）。
+- 首帧那 60 条里如果有跨块边界的分组（工具折叠、`summary`），补页插进来时它们各自独立重算，不会合并成一组 —— 视觉上与「翻页载入」一致，不额外处理。
+- `fitComposer`（270 ms / 4 次调用，`web/src/app.ts` 顶格文件）这次**没动**：要抽成 `composer-fit.ts` 才能再省，属于另一张票。
+
+**验证。**
+
+- `probes/session-switch.mjs`（桩桥 + 600 条合成会话，`npm --prefix web run build` 后 `node probes/session-switch.mjs`）：首帧 60 个 `.msg`（< 1/3）、补页补到 600 条、最上面那条只在 DOM 里出现一次、最后一条不重复、**全程 0 次 `history.before`**、补页期间最大漂移 832 ms。**修前红 3 条**（首帧 600 条、不补页、最大漂移 21882 ms —— 用 `SWITCH_DIST=/f/pi-web-client/web/dist` 指到 main 的构建跑同一份探针）。
+- 真会话 `f51c0c92`（1109 items / 419 `.msg`）：分发 1028 ms → 303 ms，最大漂移 1261 ms → 439 ms，首帧 41 条 / `scrollHeight` 1189（全量 12887）；6 秒后 419 条、`.chat-more` 隐藏、与 main 全量渲染的 419 条一致；补页途中点「更早」发 0 次 `history.before`。另扫 6 份会话（439–1639 ms → 169–270 ms，不再随条数线性涨）。
+- `npm run typecheck`（含 i18n-check / ui-style / viewport 守卫 / 44 个单测）/ `node tools/size-budget.mjs` 通过：`app.ts` 15640、`chat.ts` 2833 正好等于预算上限（新 import 用「合并同一模块两条 import」腾的行，净 0）。
+
+**补记（2026-12-09）：切会话停在半截（用户报「不会到最下面，会跳到某个时间点」）。** 根因在锚点：`ChatView.contentTop()` 取「root 里第一个不是『载入更早』/回底钮的子元素」，没检查画不画得出来。**只有思考、没有正文**的 assistant 在界面上是 `display: none`（`.msg.assistant.no-text`），`getBoundingClientRect()` 全是 0 —— 拿它当锚点，`prepend()` 插前插后的差值恒为 0，`pin()` 一个像素也不补，整块高度就这么丢了。真会话是「一个用户输入 → 几十条 assistant」的形状，补页每块 24 条退不到用户消息边界，块首经常落在这类气泡上；于是切过去停在离底部几块（实测 2060px）、手动拖到底再切走切回又重来一遍。修法：`contentTop()` 连 `getClientRects()` 为空的块一起跳过（净行数不变，`chat.ts` 仍是 2833）。
+
+`probes/session-switch.mjs` 的合成会话改成真会话的形状（每 60 条一个用户输入、块首因此落在空正文 assistant 上），新增两条断言「补完仍停在底部」「切走再切回仍在底部」：**修前红 18321px，修后 0px**；现有 7 条断言仍绿。另用本机两份真会话（553 / 394 条）跑切走切回：修前离底 2060px、修后 0px。
+
+## D554 工作流页：缺技能时给三态检测与一句「全部安装」（#964，用户 2026-12-08「新用户可能没装 Matt Pocock 的 skill」）
+
+**问题。** 右栏「工作流」页只按技能跑没跑过来算进度，完全不看那个技能装没装。新用户第一次点开看到的是一串 `/skill:` 名字，他一粒 Matt Pocock 的技能都没装：「插入命令」照旧插，发出去 pi 回一句未知命令；「查看 skill 原文」点开是空的；进度永远 0/N，看着像这套东西坏了。
+
+**决定。**
+
+1. **只管当前路线未完成的步**（`workflowPath()`，分叉按已选的走）。必做步进横幅的主数字，可选步单列一节、不挡开始、不进分母。技能名精确匹配（`normalizeSkill()`），不猜别名：流程写 `grill-with-docs`、用户装的是 `grilling`，就是没装。
+2. **三态**：**已装**（在 `this.skills` 里，`/skill:` 现在就能用）/ **装好待重载**（盘上有、pi 还没认）/ **没装**（两边都没有）。已装 = pi 的清单 ∪ 盘上扫描。盘上清单用现成的 `skill.installed` 帧（`installedSkills(cwd)` 实时扫 `skillRoots()`，含 `~/.agents/skills`），开面板时要一次、按会话缓存；用户自己 `git clone` 装的也认。
+3. **一条横幅 + 可展开三组清单**（必做没装 / 可选没装 / 装好待重载 / 已装），放在头卡与「让模型按这条流程走」下面。缺技能不改变进度语义，也不改当前步。
+4. **安装只有一颗「全部安装」**，插进输入框的就一句 **`帮我安装 github.com/mattpocock/skills`**（用户定的：整仓装，不逐个技能报目录），**不自动发送**，光标停在末尾。自定义流程没有来源可写，退回 `帮我安装这些技能：a、b`。展开清单里**没有**逐行的「装」按钮。
+5. **缺技能那一步**：「插入命令」→「安装技能」（插同一句），「查看 skill 原文」禁用（盘上没那份 `SKILL.md`）；装好、reload 之后自动变回「插入命令 / 查看原文」。
+6. **只差重载时**，同一条横幅换绿色：「N 个技能已装好，重新加载会话后可用」+ 一颗「重新加载」（走现成的 `{type:"reload"}`）。
+7. **agent 装完能被看见**：一轮结束（`running` 真→假）先作废盘上清单的缓存；用过工作流页且此刻开着的才立刻重问一帧，否则等切回工作流页时补问（没用过这个页签的会话不该每轮替它扫一次盘）—— 这样「点全部安装 → agent 装好 → 切回工作流页」看到的是新清单，横幅不会劝人再装一遍。
+8. **不动桥给模型的当前步提示**、**不给工作流 JSON 加 `source`**、**不在面板里直接调 `skill.install`**（口令与公网只读这些约束都留给 agent）、**不在「说明 · 流程图」弹窗里重复**。
+
+**代价 / 可改。**
+
+- 盘上清单是**扫描结果**，不是 pi 的实际加载集：如果某个技能目录在 `skillRoots()` 之外（自定义 `--skill` 路径），它会显示「没装」。宁可按 pi 的清单说没装，也不假装能用。
+- 两条清单（`skills` 帧与盘上扫描）**只要有一条还没到**（`null`），`skillCheck()` 就什么都不报（不猜三态）—— 本地目录扫描一帧就回；宁可晚一刻，也不能把「盘上有、只差重载」报成没装（「全部安装」就成了叫人重装一次的按钮），也不能把「还没读到 pi 的清单」当成「pi 一个都不认」（那会把盘上已有的技能全报成待重载）。桥扫不动（帧带 `error` / 没 `items`）时同样**不缓存空清单**，等下一次 rescan 再要。
+- 只认名字：Matt 的技能改名 / 用户装了 fork 的同名技能，都会按名字对。
+- 「全部安装」假定内置流程的技能全在那个仓库里；换仓库要改 `BUILTIN_SKILL_SOURCE`（`web/src/workflow.ts`）。
+- **顺手拆出 `web/src/workflow-session.ts`**（存盘 / 自动证据 / 给桥的当前步 / 盘上技能清单）：`app.ts` 只留转调。`app.ts` 是只许变小的巨石文件，加了 5 个 host 方法就得付出等价的行数，`size-budget.json` 顺 `--tighten` 收到当前行数（合并 main 之后重跑一次；只降不升）。
+
+**验证。** `web/tests/workflow-unit.mjs` 新增 4 组 `skillCheck` 断言（三态、已完成步不再要求、分叉换路换要求、盘上清单没回来时只认 pi 的清单），全套 21 条绿；`web/tests/workflow-session-unit.mjs` 7 组钉住两份清单的缓存与请求时机（会话数据没到不问、换会话作废、cwd 变了重问、扫失败不缓存空清单、`skills` 帧丢包 60 秒重试）；`npm --prefix web run typecheck`（tsc + i18n-check + ui-style + viewport + size-budget）、`npm run lint`、`format:check` 全过。面板本身在假 DOM 里渲染了 5 种情形（都没装 / 只差重载 / 全装好 / 当前步缺技能 / 自定义流程）：横幅与绿色条该出就出、全装好时**什么都不出**、「全部安装」插出的正是那一句、自定义流程只列名字、缺技能时「查看原文」禁用 —— 这条是本地冒烟脚本（`.scratch/`，未提交），因为本机没有可用的 playwright。真浏览器里的观感待热部署后人工看一眼。
+
+## D555 内网通所有弹层收进一个入口：拖动 / 最大化 / 右下角抓手都在 `peer/dialog-shell.ts`，谁也别再手拼 `.modal`（用户 2026-12-08）
 
 **问题**：用户原话「内网通里面发送的 pr 卡片的 dialog，不支持大小拖动，和整个 dialog 拖动。我之前展开改过这个问题。但是现在新开发的内容，又出现了这个问题」。照着验：`.modal.ghdetail`（#962 新加的 PR / issue 详情弹层）顶栏按下去不动、标题栏里没有最大化、右下角也没有抓手。
 

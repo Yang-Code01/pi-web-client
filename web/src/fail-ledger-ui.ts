@@ -64,6 +64,9 @@ export class FailLedgerUi {
   /** 右下角那颗「⚡ 总结本轮错误」；每轮结束按 pending 亮灭。 */
   failCta: HTMLButtonElement | null = null;
 
+  /** 已经排了一次「下一拍再算 CTA」：一批失败连着来时只算一次。 */
+  private failCtaQueued = false;
+
   /** 点开 CTA 的那张小卡（两个举动：记进账本 / 发到会话复盘）。 */
   private failMenu: HTMLElement | null = null;
 
@@ -103,7 +106,22 @@ export class FailLedgerUi {
     this.sessionFails.set(f.id, seen);
     // 只有刚跑完的那次才可能「当场叫住」：刷新页面回放历史时别再对着老失败念一遍。
     if (f.live) this.maybeRemind(seen);
-    this.syncFailCta();
+    this.scheduleFailCta();
+  }
+
+  /**
+   * 一批失败会连着来：整页重放（一次 reset 里几十张卡）和补页（`prepend` 一块）都是同步插入的，
+   * 每插一条就 `syncFailCta()` 一次，等于每条都量一遍布局（`placeFailCta` 里 `getComputedStyle` +
+   * `getBoundingClientRect`）—— 实测 44 条失败就吃掉 340ms。摆按钮这件事一帧一次足够，
+   * 所以推到当前任务的微任务里：一批插完才量一次，而且仍在这一帧绘制之前。
+   */
+  private scheduleFailCta(): void {
+    if (this.failCtaQueued) return;
+    this.failCtaQueued = true;
+    queueMicrotask(() => {
+      this.failCtaQueued = false;
+      this.syncFailCta();
+    });
   }
 
   /**

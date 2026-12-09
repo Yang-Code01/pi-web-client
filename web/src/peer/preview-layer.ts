@@ -7,12 +7,12 @@ import { fillPreview, kindOf, typeLabel, type PreviewSrc } from "./preview-fill.
  * 内网通的「预览」层（`#layer` 里那扇弹窗）：D539 从 `main.ts` 拆出来，那里只留转调。
  *
  * 面板本身按 `preview-fill.ts` 的 `PreviewHost` 那套画；这一层只管内容 —— 遮罩、标题栏
- * （最大化 / 关闭）、拖窗、右下角抓手全由 `dialog-shell.ts` 接（D552：所有弹层一个入口），
+ * （最大化 / 关闭）、拖窗、右下角抓手全由 `dialog-shell.ts` 接（D555：所有弹层一个入口），
  * 关层时的监听收尾也在那里（`disposePeerDialogs()`）。
  */
 export interface PreviewLayerHost {
   layer: HTMLElement;
-  /** 关掉整层（`#layer` 清空 + 层带落回去）；弹层外壳的收尾由 `closeLayer()` 里的 `disposePeerDialogs()` 做（D552）。 */
+  /** 关掉整层（`#layer` 清空 + 层带落回去）；弹层外壳的收尾由 `closeLayer()` 里的 `disposePeerDialogs()` 做（D555）。 */
   closeLayer: () => void;
   band: { sync: () => void; bindLayerEsc: (close: () => void) => void };
   /** 表格走本工程那扇浮窗，不开预览层。 */

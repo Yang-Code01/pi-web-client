@@ -2299,7 +2299,7 @@ function forwardModal(entries: Entry[]): void {
   const list = entries.filter(canForward).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
   if (!list.length) return toast(tr("这些消息不能转发"));
   closeLayer();
-  // 外壳（遮罩 / 标题栏 / 拖动 / 最大化 / 右下角抓手）一律走 `dialog-shell.ts`（D552）。
+  // 外壳（遮罩 / 标题栏 / 拖动 / 最大化 / 右下角抓手）一律走 `dialog-shell.ts`（D555）。
   const dialog = openPeerDialog({
     layer: layerEl,
     close: closeLayer,
@@ -3318,7 +3318,7 @@ async function postGroup(body: Record<string, unknown>): Promise<{ group?: { id:
   return data;
 }
 
-/** 旧的「统一外壳」：外壳本体已经搬进 `dialog-shell.ts`（D552），这里只留转调与老参数形状。 */
+/** 旧的「统一外壳」：外壳本体已经搬进 `dialog-shell.ts`（D555），这里只留转调与老参数形状。 */
 function modalShell(
   title: string,
   cls = "modal",

@@ -107,7 +107,7 @@ try {
       const layer = document.getElementById("layer");
       layer.replaceChildren();
       window.__closed = 0;
-      // 照真页面那两条走：`closeLayer()` 先 `disposePeerDialogs()` 再清 `#layer`（D552）。
+      // 照真页面那两条走：`closeLayer()` 先 `disposePeerDialogs()` 再清 `#layer`（D555）。
       const host = {
         layer: () => layer,
         close: () => {
