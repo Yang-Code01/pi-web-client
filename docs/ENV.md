@@ -81,6 +81,9 @@
 | --- | --- | --- |
 | `PI_PEER` | `0` = 不启动 peer 子进程 | 开 |
 | `PI_PEER_PORT` | peer 的 HTTP 端口 | `7865` |
+| `PI_BRIDGE_PORT` | peer 回调 bridge 的端口（通话事件、通话记录写入用） | `7864` |
+| `PI_PEER_MEDIA_PORT_MIN` | WebRTC 媒体 UDP 端口下限；与 `MAX` 任一显式设置时启用固定区间 | `40000` |
+| `PI_PEER_MEDIA_PORT_MAX` | WebRTC 媒体 UDP 端口上限；与 `MIN` 任一显式设置时启用固定区间 | `40100` |
 | `PI_PEER_STATE` | peer 的状态目录（`nodeId`、通讯录、历史、outbox） | `~/.pi-peer` |
 | `PI_PEER_INBOX` | 收件箱目录 | `~/.pi-peer/inbox` |
 | `PI_PEER_NICKNAME` | 覆盖这台机器广播出去的昵称 | 主机名推导 |
