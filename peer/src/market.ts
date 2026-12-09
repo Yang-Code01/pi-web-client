@@ -140,7 +140,6 @@ function writeIndex(index: MarketIndex): void {
 const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-/** 把任意 manifest 规整成一条 publish 公告（补齐默认字段，防止镜像转发时缺列）。 */
 /**
  * `type: "e2e"` 的索引对象（D555 / 协议 §6）。`raw` 是任意 JSON，所以先收窄成 `unknown`：
  * 这个文件的 `no-unsafe-member-access` 抑制额度是满的，在 `raw`（any）上多数几次就全报出来了。
@@ -159,6 +158,7 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
   };
 }
 
+/** 把任意 manifest 规整成一条 publish 公告（补齐默认字段，防止镜像转发时缺列）。 */
 export function normalizeRecord(raw: any): MarketRecord {
   return {
     schema: MARKET_SCHEMA,

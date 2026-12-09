@@ -129,10 +129,93 @@ export interface SaveCaseInput {
   from?: { group: string; name: string };
 }
 
+/** 旧位置（改名前的名字）也来自页面帧：照样过名字校验，别让它拿 `../..` 去拼路径。 */
+function cleanFrom(from: SaveCaseInput["from"]): { group: string; name: string } | null {
+  if (!from?.group) return null;
+  const one = { group: String(from.group).trim(), name: String(from.name ?? "").trim() };
+  const bad = checkName("组", one.group) ?? checkName("用例", one.name);
+  if (bad) throw new Error(bad);
+  return one;
+}
+
+/** 改名时整块搬目录，保留 `shots/` 这类附带文件；目标已存在或旧位置不在时返回 false。 */
+function moveDir(root: string, from: { group: string; name: string }, abs: string): boolean {
+  try {
+    const old = inside(root, from.group, from.name);
+    if (!fs.existsSync(old) || fs.existsSync(abs)) return false;
+    ensureDir(path.dirname(abs));
+    fs.renameSync(old, abs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 删掉改名后留在旧位置的那份，不要把空组留下（D554：没有空组）。 */
+function dropOld(root: string, from: { group: string; name: string }): void {
+  try {
+    fs.rmSync(inside(root, from.group, from.name), { recursive: true, force: true });
+    const oldGroup = path.join(root, from.group);
+    if (dirs(oldGroup).length === 0) fs.rmSync(oldGroup, { recursive: true, force: true });
+  } catch {
+    /* 删不掉旧目录只影响观感 */
+  }
+}
+
+/** 落盘：元数据 + 正文（目录先建好）。 */
+function writeCase(abs: string, meta: E2eCaseMeta, body: string): void {
+  ensureDir(abs);
+  writeMeta(abs, meta);
+  fs.writeFileSync(path.join(abs, "CASE.md"), body, "utf8");
+}
+
+/** 这次保存是不是改名（旧位置与新位置不同）。 */
+function isRename(from: { group: string; name: string } | null, group: string, name: string): boolean {
+  return from !== null && (from.group !== group || from.name !== name);
+}
+
+/** 改名时先看旧位置（那里的正文 / createdAt 才是原件），否则看目标位置。 */
+function baseOf(from: { group: string; name: string } | null, group: string, name: string): E2eCase | null {
+  return (from ? readCase(from.group, from.name) : null) ?? readCase(group, name);
+}
+
+/** 改名前的旧目录：整块搬（搬不动就等写完再删）并把账本带过去。 */
+function moveOld(
+  root: string,
+  from: { group: string; name: string },
+  to: { group: string; name: string; abs: string },
+): boolean {
+  const moved = moveDir(root, from, to.abs);
+  if (moved) moveRuns(from.group, from.name, to.group, to.name);
+  return moved;
+}
+
 /**
  * 新建 / 覆盖保存一条用例，返回落盘后的完整用例。
  * 校验不过抛错（文案直接给页面），不做静默纠正 —— 名字就是身份，纠正了就对不上。
  */
+export function saveCase(input: SaveCaseInput): E2eCase {
+  const group = String(input.group ?? "").trim();
+  const name = String(input.name ?? "").trim();
+  const err = checkName("组", group) ?? checkName("用例", name);
+  if (err) throw new Error(err);
+  const from = cleanFrom(input.from);
+  const root = ensureDir(e2eRoot());
+  const abs = inside(root, group, name);
+  const renaming = isRename(from, group, name);
+  const base = baseOf(from, group, name);
+  const meta = mergeMeta(input, base, group, name, Date.now());
+  const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
+  // 改名先试整块搬（附带文件跟着走）；搬不动（目标已存在）才等写完再删旧位置。
+  const moved = from && renaming ? moveOld(root, from, { group, name, abs }) : true;
+  writeCase(abs, meta, body);
+  if (from && renaming && !moved) {
+    dropOld(root, from);
+    moveRuns(from.group, from.name, group, name);
+  }
+  return { ...meta, body, runs: readRuns(group, name) };
+}
+
 /** 新旧字段合并成一份完整元数据（`input.meta` 优先，其次盘上那份，都没有就给空）。 */
 function mergeMeta(input: SaveCaseInput, base: E2eCase | null, group: string, name: string, now: number): E2eCaseMeta {
   // 缺的字段交给 `normalizeMeta` 收口（空串 / 空数组），这里只负责「新值优先，其次盘上那份」。
@@ -151,41 +234,6 @@ function mergeMeta(input: SaveCaseInput, base: E2eCase | null, group: string, na
     group,
     name,
   );
-}
-
-/** 改名之后把旧位置整块搬走（连同账本），别留一份幽灵条目。 */
-function dropOld(root: string, from: { group: string; name: string }, group: string, name: string): void {
-  try {
-    fs.rmSync(inside(root, from.group, from.name), { recursive: true, force: true });
-  } catch {
-    /* 删不掉旧目录只影响观感 */
-  }
-  moveRuns(from.group, from.name, group, name);
-}
-
-export function saveCase(input: SaveCaseInput): E2eCase {
-  const group = String(input.group ?? "").trim();
-  const name = String(input.name ?? "").trim();
-  const err = checkName("组", group) ?? checkName("用例", name);
-  if (err) throw new Error(err);
-  const root = ensureDir(e2eRoot());
-  const abs = inside(root, group, name);
-  const prev = input.from?.group ? readCase(input.from.group, str(input.from.name)) : null;
-  const now = Date.now();
-  const base = prev ?? readCase(group, name);
-  const meta = mergeMeta(input, base, group, name, now);
-  ensureDir(abs);
-  writeMeta(abs, meta);
-  const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
-  fs.writeFileSync(path.join(abs, "CASE.md"), body, "utf8");
-  const from = input.from;
-  if (from && (from.group !== group || from.name !== name)) dropOld(root, from, group, name);
-  return { ...meta, body, runs: readRuns(group, name) };
-}
-
-/** 帧里的名字都是 `unknown`，这里只认字符串。 */
-function str(v: unknown): string {
-  return typeof v === "string" ? v : "";
 }
 
 export function removeCase(group: string, name: string): boolean {
@@ -239,14 +287,16 @@ function moveRuns(fromGroup: string, fromName: string, group: string, name: stri
 }
 
 function writeRuns(group: string, name: string, runs: E2eRun[]): void {
-  const file = path.join(ensureDir(path.join(runsRoot(), group)), `${name}.json`);
+  // 账本路径同样过 `inside()`：组名 / 用例名来自帧，裸 `path.join` 就是一条越界写的路。
+  const file = inside(ensureDir(runsRoot()), group, `${name}.json`);
+  ensureDir(path.dirname(file));
   writeJson(file, { runs: runs.slice(0, RUN_KEEP) });
 }
 
 function dropRuns(group: string, name: string): void {
   try {
-    fs.rmSync(path.join(runsRoot(), group, `${name}.json`), { force: true });
-    const dir = path.join(runsRoot(), group);
+    fs.rmSync(inside(runsRoot(), group, `${name}.json`), { force: true });
+    const dir = inside(runsRoot(), group);
     if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
   } catch {
     /* 没有就没有 */

@@ -71,7 +71,8 @@ export function readLanFilter(): LanFilter {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<LanFilter> | null;
     if (!raw || typeof raw !== "object") return base;
     return {
-      cats: Array.isArray(raw.cats) ? raw.cats.map(String).filter(Boolean) : [],
+      // 空串是「未分类」那一档：别当假值剔掉，否则刷新页面后筛选会静默变成「全部」。
+      cats: Array.isArray(raw.cats) ? raw.cats.filter((x): x is string => typeof x === "string") : [],
       type: LAN_TYPES.some((t) => t.id === raw.type) ? raw.type! : "",
       installed: raw.installed === true,
       q: typeof raw.q === "string" ? raw.q : "",

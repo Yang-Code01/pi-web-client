@@ -16,6 +16,7 @@ import { markSurface, pushEscLayer } from "../modal.ts";
 import { renderMarkdown } from "../md.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
+import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
 import { publishGroupButton, publishOneButton } from "./publish.ts";
 import "./e2e.css";
 
@@ -125,7 +126,8 @@ export class E2eLibrary {
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; name: string } | null = null;
   /** 删除的两步确认（点一次变红问一次，3 秒内再点才删）。 */
-  private armDelete = 0;
+  /** 删除的两步确认：记的是哪一条 —— 只记时间会让「在 A 上点出的确认」把 B 一次点掉。 */
+  private armDelete: { group: string; name: string; at: number } | null = null;
   private groupRename: { input: HTMLInputElement } | null = null;
   private els: Record<string, HTMLElement> = {};
 
@@ -170,9 +172,11 @@ export class E2eLibrary {
   /** `App.msgRouter` 认领 `e2e.*`（D553：不往 `onMessage` 的 switch 里加 case）。 */
   handleMsg(raw: unknown): boolean {
     const msg = (raw ?? {}) as E2eFrame;
-    const handler = this.frames[msg.type ?? ""];
-    if (!handler) return false;
-    handler.call(this, msg);
+    const type = msg.type ?? "";
+    // 只认自己的属性：直接 `this.frames[type]` 会走原型链，`constructor` / `toString` 这种帧会被当成
+    // 「已处理」而不再往下传。
+    if (!Object.hasOwn(this.frames, type)) return false;
+    this.frames[type].call(this, msg);
     return true;
   }
 
@@ -452,53 +456,36 @@ export class E2eLibrary {
   private paintCases(): void {
     const host = this.els.cases;
     if (!host) return;
-    host.replaceChildren();
-    const head = el("div", "e2e-col-h");
-    head.append(el("span", "", tr("用例")));
-    const input = el("input", "e2e-filter");
-    input.type = "search";
-    input.placeholder = tr("筛选用例");
-    input.value = this.filter;
-    input.oninput = () => {
-      this.filter = input.value;
-      this.paintCases();
-    };
-    host.append(head, input);
-    if (!this.group) {
-      host.append(el("div", "e2e-empty", tr("先在左边选一个组")));
-      return;
-    }
-    const rows = this.groupCases();
-    if (!rows.length) {
-      host.append(el("div", "e2e-empty", this.loaded ? tr("这个组里还没有用例") : tr("读取中…")));
-      return;
-    }
-    const list = el("div", "e2e-list");
-    for (const c of rows) {
-      const row = el("button", `e2e-row${c.name === this.name ? " on" : ""}`);
-      row.type = "button";
-      const tags = el("span", "e2e-tags");
-      if (!c.command) tags.append(el("span", "e2e-tag", tr("手工")));
-      row.append(el("span", "e2e-row-name", c.name), tags);
-      row.title = c.command || tr("手工用例：只能人工跑");
-      row.onclick = () => {
-        this.name = c.name;
+    // 输入框只在第一次建（见 cases-column.ts）：每敲一个字重建整列会丢掉焦点。
+    // 面板关掉重开时 `build()` 会换一列新的：旧 slot 已脱离文档，得跟着重建（不然画到没人看的地方）。
+    if (!this.els.caseSlot?.isConnected) this.els.caseSlot = caseColumn(this.caseColumnOpts());
+    paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
+  }
+
+  private caseColumnOpts(): CaseColumnOpts {
+    const group = this.group;
+    return {
+      host: this.els.cases,
+      filter: this.filter,
+      group,
+      current: this.name,
+      loaded: this.loaded,
+      rows: this.groupCases(),
+      whole: group ? this.cases.filter((c) => c.group === group).map((c) => c.name) : [],
+      onFilter: (value) => {
+        this.filter = value;
+        paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
+      },
+      onPick: (g, name) => {
+        this.name = name;
         this.draft = null;
         this.blocked = null;
         this.error = null;
         this.paint();
-        this.read(c.group, c.name);
-      };
-      list.append(row);
-    }
-    host.append(
-      list,
-      publishGroupButton(
-        this.host,
-        this.group,
-        rows.map((c) => c.name),
-      ),
-    );
+        this.read(g, name);
+      },
+      publishFoot: (names) => publishGroupButton(this.host, group ?? "", names),
+    };
   }
 
   private paintPane(): void {
@@ -565,23 +552,24 @@ export class E2eLibrary {
     return head;
   }
 
-  /** 删除是两步：点一次变红问一次，3 秒内再点才真删。 */
+  /** 删除是两步：点一次变红问一次，3 秒内再点才真删（只对同一条有效）。 */
   private deleteButton(one: E2eCaseData): HTMLButtonElement {
-    const del = el("button", "btn ghost", this.armDelete ? tr("确认删除") : tr("删除"));
+    const armed = this.armDelete?.group === one.group && this.armDelete?.name === one.name;
+    const del = el("button", "btn ghost", armed ? tr("确认删除") : tr("删除"));
     del.type = "button";
     del.onclick = () => {
-      if (!this.armDelete) {
-        this.armDelete = Date.now();
+      if (!armed) {
+        this.armDelete = { group: one.group, name: one.name, at: Date.now() };
         this.paint();
         window.setTimeout(() => {
           if (this.armDelete) {
-            this.armDelete = 0;
+            this.armDelete = null;
             this.paint();
           }
         }, 3000);
         return;
       }
-      this.armDelete = 0;
+      this.armDelete = null;
       this.host.send({ type: "e2e.delete", group: one.group, name: one.name });
     };
     return del;
@@ -695,7 +683,7 @@ export class E2eLibrary {
 
     const bodyHead = el("div", "e2e-col-h");
     bodyHead.append(el("span", "", "CASE.md"));
-    if (d.isNew) bodyHead.append(el("span", "e2e-hint", tr("保存时会写入一份骨架，之后在这里改")));
+    if (d.isNew) bodyHead.append(el("span", "e2e-hint", tr("留空则保存时写一份骨架")));
     wrap.append(bodyHead);
     const ta = el("textarea", "e2e-body");
     ta.value = d.body;
@@ -769,8 +757,8 @@ export class E2eLibrary {
       cwd: d.cwd,
       expect: d.expect,
       jira: d.jira,
-      // 新建时不给正文：桥写一份骨架。改已有用例时才把 textarea 原样交回去。
-      ...(d.isNew ? {} : { body: d.body }),
+      // 正文只要有内容就原样交回去（新建也一样）：以前新建时无条件丢掉，用户写好的步骤被骨架覆盖。
+      ...(d.body.trim() ? { body: d.body } : {}),
       ...(renamed && d.from ? { from: d.from } : {}),
     });
   }

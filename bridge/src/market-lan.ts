@@ -771,7 +771,7 @@ export async function marketInstall(
     version: item.version,
     sha256: item.sha256,
     installedAt: Date.now(),
-    scope,
+    scope: effScope,
     type: item.type,
     name: installedName,
     path: installedPath,

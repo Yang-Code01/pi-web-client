@@ -115,13 +115,16 @@ test("payload 平铺 + 公告什么都没有：组给「未分组」，名字退
 test("非法名字直接拒，盘上不留东西", () => {
   const zip = zipOf("越界", { "CASE.md": "# x\n" });
   const flat = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from("# 平铺\n")) }));
+  const before = fs.readdirSync(e2eRoot()).sort();
   assert.throws(() => installE2eCase({ id: "x", name: "n", category: "../etc" }, zip), /不能包含|点开头/);
   // 平铺时名字退到公告的 e2e.name，非法一样拒。
   assert.throws(
     () => installE2eCase({ id: "x", name: "n", category: "ok", e2e: { group: "g", name: "a b/c" } }, flat),
     /不能包含/,
   );
-  assert.ok(!fs.existsSync(path.join(e2eRoot(), "etc")));
+  // 越界如果真的落地，落点会在库根之外（`<state>/e2e/../etc`），所以「库里一个目录都没多」才是有意义的断言。
+  assert.deepEqual(fs.readdirSync(e2eRoot()).sort(), before);
+  assert.ok(!fs.existsSync(path.join(stateRoot, "etc")));
 });
 
 test("空包拒装", () => {

@@ -77,10 +77,12 @@ export function e2eMcpInfo(): { name: string; url: string | null; registered: bo
   const cfg = readConfig();
   const entry = cfg.mcpServers?.[E2E_MCP_NAME];
   if (!entry) return { name: E2E_MCP_NAME, url: null, registered: false };
-  const ours = String(entry.url ?? "").includes(E2E_MCP_PATH);
+  const raw = String(entry.url ?? "");
+  const ours = raw.includes(E2E_MCP_PATH);
   return {
     name: E2E_MCP_NAME,
-    url: ours ? String(entry.url) : null,
+    // 回给页面时去掉 `?t=`：那是一次性 token，不随 WS 帧发到浏览器（面板只需要知道接没接上）。
+    url: ours ? raw.split("?")[0] : null,
     registered: ours && entry.enabled !== false,
     conflict: !ours,
   };

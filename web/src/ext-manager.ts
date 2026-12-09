@@ -549,8 +549,6 @@ export class ExtManager {
               ro,
               busy: Boolean(this.lanBusy),
               selfNodeId: state.self?.nodeId ?? null,
-              armed: (key) => this.extArmed(key),
-              repaint: () => this.paintExtIfOpen(),
               install: (x) => this.openLanInstall(x),
               uninstall: (x) => this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }),
               remove: (x) => this.lanOp({ type: "market.delete", publisher: x.publisher, id: x.id }),
@@ -867,6 +865,7 @@ export class ExtManager {
     }
   }
 
+  /** 两步确认：第一次点只记时，4 秒内再点才真执行（局域网市场那几行改用按钮上的告警态）。 */
   private extArmed(key: string): boolean {
     if (this.extArm && this.extArm.key === key && Date.now() < this.extArm.until) {
       this.extArm = null;

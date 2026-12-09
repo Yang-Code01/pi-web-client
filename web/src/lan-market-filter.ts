@@ -62,7 +62,7 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   catWrap.append(all);
   for (const c of cats) {
     const name = c.name || tr("未分类");
-    const on = c.name !== "" && f.cats.includes(c.name);
+    const on = f.cats.includes(c.name);
     const pill = el("button", `lan-pill${on ? " on" : ""}`, `${name} (${c.n})`);
     pill.type = "button";
     pill.title = c.name ? tr("按一级分类筛选：{p1}", { p1: c.name }) : tr("没有填分类的条目");
@@ -145,7 +145,11 @@ function lanList(o: LanMarketBodyOpts): HTMLElement {
     "div",
     "lan-count",
     total > shown
-      ? tr("已加载 {p1} / 共 {p2}（再显示 30 条）", { p1: shown, p2: total })
+      ? tr("已加载 {p1} / 共 {p2}（再显示 {p3} 条）", {
+          p1: shown,
+          p2: total,
+          p3: Math.min(LAN_PAGE, total - shown),
+        })
       : tr("共 {p1} 条", { p1: total }),
   );
   tools.append(count);
@@ -183,8 +187,6 @@ export interface LanRowActions {
   busy: boolean;
   /** 自己的节点 id（等于发布者的条目多一颗「删除」）。 */
   selfNodeId: string | null;
-  armed: (key: string) => boolean;
-  repaint: () => void;
   install: (it: LanMarketItem) => void;
   uninstall: (it: LanMarketItem) => void;
   remove: (it: LanMarketItem) => void;
@@ -243,22 +245,34 @@ function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
   install.onclick = () => a.install(it);
   acts.append(install);
-  if (it.installed) acts.append(actButton(tr("卸载"), a, () => a.uninstall(it), `market-uninstall:${it.key}`));
+  if (it.installed) acts.append(actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it)));
   // 自己发布的条目才能删（别人发布的删不掉，桥那边也会拒）。
-  if (a.selfNodeId === it.publisher)
-    acts.append(actButton(tr("删除"), a, () => a.remove(it), `market-delete:${it.key}`));
+  if (a.selfNodeId === it.publisher) acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it)));
   return acts;
 }
 
-/** 需要两步确认的动作：第一次点只是把按钮变成「再点一次」的告警态（`armed` 由面板记时）。 */
-function actButton(label: string, a: LanRowActions, run: () => void, key: string): HTMLButtonElement {
+/**
+ * 需要两步确认的动作：第一次点只把**这颗按钮**变成「确认…？」的告警态，3 秒内再点才真跑。
+ * 状态放在按钮上：以前只给面板记了个时间，界面看不出变化，用户以为没点上（还以为按钮失灵）。
+ */
+function actButton(label: string, confirm: string, a: LanRowActions, run: () => void): HTMLButtonElement {
   const b = el("button", "btn ghost", label);
   b.disabled = a.ro || a.busy;
+  let timer = 0;
+  const disarm = (): void => {
+    timer = 0;
+    b.textContent = label;
+    b.classList.remove("danger");
+  };
   b.onclick = () => {
-    if (!a.armed(key)) {
-      a.repaint();
+    if (!timer) {
+      timer = window.setTimeout(disarm, 3000);
+      b.textContent = confirm;
+      b.classList.add("danger");
       return;
     }
+    window.clearTimeout(timer);
+    disarm();
     run();
   };
   return b;

@@ -3772,15 +3772,15 @@ async function main(): Promise<void> {
         return;
       }
       try {
-        if (
-          await handleE2eFrame(msg, {
-            send,
-            sessions,
-            log,
-            currentSessionId: (ws as unknown as { watching?: string }).watching ?? null,
-          })
-        )
-          return;
+        // e2e 那一族自己认领（D553）：`conn` 给它 `watching`（记结果）与 `publicReq`（隧道只读）。
+        const e2eCtx = {
+          send,
+          sessions,
+          log,
+          requireStepUp,
+          conn: ws as unknown as { watching?: string; publicReq?: boolean },
+        };
+        if (await handleE2eFrame(msg, e2eCtx)) return;
         // `as ClientFrameType`：case 标签不在帧词表里（拼错、已删的帧）当场 TS2678，不用等收到那一帧
         // 才发现。臂里的 `msg.foo` 仍是 any —— 见 frames.ts 文件头「怎么用它」。
         switch (msg.type as ClientFrameType) {

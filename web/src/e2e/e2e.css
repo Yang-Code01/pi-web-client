@@ -58,6 +58,14 @@
   background: var(--panel-2);
 }
 
+/* 中栏「列表 + 发布整组」那一段：自己要能跟着列高伸缩，否则列表不津滚。 */
+.e2e-case-slot {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .e2e-col-h {
   display: flex;
   align-items: center;

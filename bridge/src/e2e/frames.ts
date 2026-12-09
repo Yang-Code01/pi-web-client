@@ -14,7 +14,7 @@ import { e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
 export interface E2eSessions {
-  list(): { id: string; name: string; running: boolean; starting?: boolean }[];
+  list(): { id: string; name: string; running: boolean; starting?: boolean; cwd?: string }[];
   create(cwd: string, name?: string): Promise<{ state: { id: string }; prompt(text: string): Promise<void> }>;
 }
 
@@ -22,8 +22,10 @@ export interface E2eFrameCtx {
   send: (payload: unknown) => void;
   sessions: E2eSessions;
   log: (line: string) => void;
-  /** 发 `e2e.run` 的那条连接当前打开的是哪个会话（用例没写 cwd 时用它兜底）。 */
-  currentSessionId?: string | null;
+  /** 连接那一格：`watching` 用来记结果，`publicReq` = 隧道（公网）来的连接。 */
+  conn?: { watching?: string; publicReq?: boolean };
+  /** 与 `create` / `mkdir` 那批同一道闸：口令窗口过期就回 `need-stepup`，这一帧不执行。 */
+  requireStepUp?: () => Promise<boolean>;
 }
 
 /** 页面发来的字段都是 `unknown`：帧是 JSON，字符串化在 `str()` 里统一收口。 */
@@ -55,6 +57,12 @@ export function isE2eFrame(type: unknown): boolean {
 }
 
 type Handler = (msg: E2eFrame, ctx: E2eFrameCtx) => Promise<void> | void;
+
+/**
+ * 会改盘 / 会替你开跑的帧。它们跟 `create` / `mkdir` 那批一样要口令窗口（`requireStepUp`），
+ * 而且隧道来的连接一槕拒 —— 用例库经公网只能看。
+ */
+const WRITE_FRAMES = new Set(["e2e.save", "e2e.delete", "e2e.group.rename", "e2e.run", "e2e.record"]);
 
 const HANDLERS: Record<string, Handler> = {
   "e2e.list": (_msg, ctx) => {
@@ -122,7 +130,7 @@ const HANDLERS: Record<string, Handler> = {
       const runs = recordRun(str(msg.group), str(msg.name), {
         result: str(msg.result) as "pass" | "fail" | "blocked",
         note: str(msg.note),
-        sessionId: str(msg.sessionId) === "" ? (ctx.currentSessionId ?? "") : str(msg.sessionId),
+        sessionId: str(msg.sessionId) === "" ? (ctx.conn?.watching ?? "") : str(msg.sessionId),
       });
       ctx.send({ type: "e2e.recorded", group: str(msg.group), name: str(msg.name), runs });
     } catch (err) {
@@ -140,12 +148,20 @@ const HANDLERS: Record<string, Handler> = {
 export async function handleE2eFrame(raw: unknown, ctx: E2eFrameCtx): Promise<boolean> {
   const msg = (raw ?? {}) as E2eFrame;
   if (!isE2eFrame(msg.type)) return false;
+  const type = String(msg.type ?? "");
   try {
-    const handler = HANDLERS[msg.type ?? ""];
+    if (WRITE_FRAMES.has(type)) {
+      if (ctx.conn?.publicReq) {
+        ctx.send({ type: "e2e.error", op: type, message: "通过公网访问时用例库只能看" });
+        return true;
+      }
+      if (ctx.requireStepUp && !(await ctx.requireStepUp())) return true;
+    }
+    const handler = HANDLERS[type];
     if (!handler) throw new Error("不认识这一帧");
     await handler(msg, ctx);
   } catch (err) {
-    ctx.send({ type: "e2e.error", op: String(msg.type ?? ""), message: (err as Error)?.message ?? String(err) });
+    ctx.send({ type: "e2e.error", op: type, message: (err as Error)?.message ?? String(err) });
   }
   return true;
 }
@@ -170,16 +186,15 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     ctx.send({ type: "e2e.run.blocked", group, name, sessionId: busy.id });
     return;
   }
-  const cwd = one.cwd || str(msg.cwd).trim();
+  const cwd = resolveCwd(one, msg, ctx);
   if (!cwd) {
-    ctx.send({ type: "e2e.error", op: "run", message: "这条用例没有写 cwd，当前会话也没有工作目录" });
+    ctx.send({ type: "e2e.error", op: "run", message: "这条用例没有写 cwd，页面也没给当前会话的目录" });
     return;
   }
   const abs = caseDir(e2eRoot(), group, name);
   let session: { state: { id: string }; prompt(text: string): Promise<void> };
   try {
-    // 「再开一个」时加后缀，免得两个同名会话在列表里分不清（D557 的第二个按钮）。
-    session = await ctx.sessions.create(cwd, busy ? `${name} · 2` : name);
+    session = await ctx.sessions.create(cwd, busy ? uniqueName(name, ctx) : name);
   } catch (err) {
     ctx.send({ type: "e2e.error", op: "run", message: `开会话失败：${(err as Error)?.message ?? String(err)}` });
     return;
@@ -187,9 +202,33 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   ctx.send({ type: "e2e.ran", group, name, sessionId: session.state.id });
   ctx.log(`e2e.run ${group}/${name} → ${session.state.id}`);
   // 会话刚 live 时 pi 还在装扩展；`prompt()` 自己会进 boot 队列（D178），所以这里直接发。
+  // 发不出去（比如窗口里 rpc 还没 alive）不能只进日志：页面已经跳过来了，得在会话里也有个说法。
   void session.prompt(runPrompt(one, abs, cwd)).catch((err: unknown) => {
-    ctx.log(`e2e.run prompt failed: ${(err as Error)?.message ?? String(err)}`);
+    const message = `自动执行没发出去：${(err as Error)?.message ?? String(err)}`;
+    ctx.log(`e2e.run prompt failed: ${message}`);
+    ctx.send({ type: "e2e.error", op: "run", message });
+    ctx.send({ type: "notice", text: message, level: "error" });
   });
+}
+
+/**
+ * 跑到哪儿：用例自己写的最硬，其次页面给的当前会话目录，最后才是「这条连接正看着的会话」——
+ * 页面拿不到 cwd 时（比如没开会话）桥看着的那个才算兜底（`E2eFrameCtx.conn`）。
+ */
+function resolveCwd(one: E2eCaseMeta, msg: E2eFrame, ctx: E2eFrameCtx): string {
+  const watching = ctx.conn?.watching ?? null;
+  const here = watching ? ctx.sessions.list().find((s) => s.id === watching) : undefined;
+  return one.cwd || str(msg.cwd).trim() || (here?.cwd ?? "");
+}
+
+/** 「再开一个」的名字：按已有会话往上找第一个没占的 `名字 · N`，不固定用 2。 */
+function uniqueName(base: string, ctx: E2eFrameCtx): string {
+  const used = new Set(ctx.sessions.list().map((s) => s.name));
+  for (let i = 2; i <= 99; i++) {
+    const one = `${base} · ${i}`;
+    if (!used.has(one)) return one;
+  }
+  return `${base} · ${Date.now()}`;
 }
 
 /** D557 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。 */

@@ -1676,7 +1676,6 @@ export class App {
     // 图形用齿轮（用户定的）：八颗短齿 + 大轮毂，16px 下不会糊成一朵太阳花。
     const look = el("button", "icon-btn set-btn") as HTMLButtonElement;
     look.append(icon("gear", { size: 16 }));
-    this.e2e.paintButton();
     look.title = tr("设置：外观 / 连接与设置");
     look.setAttribute("aria-label", look.title);
     look.dataset.act = "look";
@@ -4780,6 +4779,7 @@ export class App {
     // #290：下沿四颗是在拼 composer 时一次建好的，重画 composer 时不经过这里 —— 它自己也会调
     // `paintComposerChrome()`，两处共用同一份判断。
     this.paintComposerChrome();
+    this.e2e.paintButton();
     newBtn.textContent = tr("开新会话");
     sessFilter.placeholder = tr("过滤名字 / 目录");
     manageBtn.textContent = tr("管理");

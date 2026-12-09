@@ -122,7 +122,18 @@ test("排序：时间倒序 / 名称 / 大小 / 发布者", () => {
     q.applyLanFilter(items, { ...base, sort: "publisher" }).map((i) => i.key),
     ["b", "a"],
   );
-  assert.equal(q.applyLanFilter(items, { ...base, sort: "name" }).length, 2);
+  // 名称排序按拼音（`localeCompare(…, "zh-Hans-CN")`）：甲 jiǎ < 乙 yǐ。
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, sort: "name" }).map((i) => i.key),
+    ["b", "a"],
+  );
+  // 名称空时退回 id（否则一堆空名字的条目顺序靠运气）。
+  // id 要不同：名称空时退回 id 排序，两条 id 一样就只剩稳定排序、这条断言也就没意义了。
+  const blank = [item({ key: "z", id: "b", name: "" }), item({ key: "y", id: "a", name: "" })];
+  assert.deepEqual(
+    q.applyLanFilter(blank, { ...base, sort: "name" }).map((i) => i.key),
+    ["y", "z"],
+  );
 });
 
 test("坏掉的持久化状态回默认，而不是把列表清空", () => {

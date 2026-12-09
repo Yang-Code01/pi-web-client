@@ -79,9 +79,7 @@ export function readE2eCase(group: string, name: string): { abs: string; e2e: Ma
 /** payload 里唯一的那层「用例名」目录；平铺或混着多层时返回空串。 */
 function payloadTop(files: Map<string, Uint8Array>): string {
   const tops = new Set([...files.keys()].map((k) => (k.includes("/") ? k.split("/")[0] : "")));
-  if (tops.size !== 1) return "";
-  for (const t of tops) return t;
-  return "";
+  return tops.size === 1 ? [...tops][0] : "";
 }
 
 /** 非空白的第一个；全空时给空串。名字候选链用它，少几层 `||`。 */
