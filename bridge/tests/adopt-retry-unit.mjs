@@ -208,7 +208,8 @@ function makeRpc(link, opts = {}) {
   assert.equal(calls, 3, "总共试 3 次就放弃，别把接管无限拖下去");
 }
 
-// 7) 重试的 attach 快照里还带着「已经实时收过」的行（ack 还在路上）：只补 ack，不能处理第二遍。
+// 7) 重试的 attach 快照里还带着「认领窗口里推过来的那行」（它只攒在 linkLive、没处理也没 ack）：
+//    由快照先处理一次，linkLive 里那份按 seq 跳过 —— 同一行只处理一遍，并且照样要 ack。
 {
   const live = JSON.stringify({ type: "event", event: { type: "agent_start" } });
   let first = true;
@@ -222,7 +223,7 @@ function makeRpc(link, opts = {}) {
     attachSession: async () => {
       if (first) {
         first = false;
-        // 壳回 attach 之前就已经把这个脑记成 owner 了：这次超时的窗口里，行照样推过来、被处理并 ack。
+        // 壳回 attach 之前就已经把这个脑记成 owner 了：这次超时的窗口里，行照样推过来（只进 linkLive）。
         watcher.line(live, 7);
         throw shellTimeout("attached");
       }
@@ -249,11 +250,11 @@ function makeRpc(link, opts = {}) {
   rpc.start();
   const claim = await rpc.whenLinked();
   assert.equal("pid" in claim && claim.pid, 4242, "第二轮认领成功");
-  assert.equal(events.length, 1, "同一行只许处理一次：重放的表单会多出一张、卡片会再画一遍");
+  assert.equal(events.length, 1, "快照处理过的那一行，linkLive 里那份要按 seq 跳过（否则卡片会再画一遍）");
   assert.ok(acks.includes(7), "跳过的那一行也要补 ack，壳才敢把它从窗口里裁掉");
 }
 
-// 8) 重试时壳的 pendingUi 还会把「已经实时收过、也答过」的表单再交回来一次：按 id 去重，别多一张。
+// 8) 重试时壳的 pendingUi 还会把认领窗口里推过来的那张表单再交回来一次：按 id 去重，别多一张。
 {
   const ui = JSON.stringify({ type: "extension_ui_request", id: "ui-1", method: "confirm", title: "要跑这条命令吗" });
   let first = true;
@@ -266,7 +267,7 @@ function makeRpc(link, opts = {}) {
     attachSession: async () => {
       if (first) {
         first = false;
-        // 超时窗口里这张表单实时到了，处理并 ack 掉 —— 壳的 ack 会把它从 pending 窗口裁走。
+        // 超时窗口里这张表单推过来了（只进 linkLive）；壳的 pendingUi 要到「回答写回 stdin」才清。
         watcher.line(ui, 5);
         throw shellTimeout("attached");
       }
@@ -350,6 +351,39 @@ function makeRpc(link, opts = {}) {
   assert.equal("pid" in claim && claim.pid, 4242, "重试那轮认领成功");
   assert.deepEqual(seen, ["A", "B"], "老行和新行都不能丢，而且必须按 seq 顺序交给上层");
   assert.ok(acks.includes(4) && acks.includes(5), "认领扫尾时这两行都要 ack 回去");
+}
+
+// 10) no-child 走 spawn 那条路：壳在回 `spawned` 之前就把本脑记成 owner，同一批里推来的行也要喂掉
+//     （否则新会话最早的 session_start / 首段 delta 就这么静默没了，而且一直不 ack）。
+{
+  const first = JSON.stringify({ type: "event", event: { type: "session_start" } });
+  let watcher = null;
+  const acks = [];
+  const link = {
+    watch: (_id, w) => {
+      watcher = w;
+      return () => {};
+    },
+    attachSession: async () => {
+      throw new Error("no-child");
+    },
+    spawnSession: async () => {
+      // 与壳一样：owner 已经记上，`spawned` 还在路上，pi 的头几帧已经到了。
+      watcher.line(first, 1);
+      return { pid: 7 };
+    },
+    stdin: () => true,
+    ack: (_id, seq) => acks.push(seq),
+    kill: () => {},
+  };
+  const rpc = makeRpc(link, { adoptOnly: false, args: ["--mode", "rpc"] });
+  const events = [];
+  rpc.on("event", (ev) => events.push(ev));
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 7, "no-child 时照旧新开一个进程");
+  assert.equal(events.length, 1, "spawn 等待期间推来的行要在认领后喂掉（新会话的开头不能丢）");
+  assert.deepEqual(acks, [1], "喂完要 ack，壳才敢把它从窗口里裁掉");
 }
 
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）

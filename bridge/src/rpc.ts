@@ -220,11 +220,6 @@ export class RpcChild extends EventEmitter {
         // 这时既不能再 ack，也不能继续喂后面的行，否则壳会把下一次接管该重放的数据删掉。
         for (const { line, seq } of got.pending.lines) {
           if (!this._alive) return;
-          // 这一行在等回帧（或重试）的那段窗口里已经实时收过了，只是 ack 还在路上：补个 ack 就够。
-          if (seq > 0 && seq <= this.lastSeq) {
-            link.ack(sessionId, seq);
-            continue;
-          }
           this.handleLine(line);
           if (!this._alive) return;
           if (seq > 0) {
@@ -270,6 +265,9 @@ export class RpcChild extends EventEmitter {
           env: { ...piChildEnv(), ...this.opts.env } as Record<string, string>,
         });
         pid = got.pid;
+        // 壳回 `spawned` 之前就把本脑记成 owner 了：那几个 tick 里推过来的行也攒在 `linkLive` 里，
+        // 一起按序喂掉 —— 否则新会话最早的 session_start / 首段 delta 会静默丢掉。
+        this.drainLive(link, sessionId);
       }
       this.viaPid = pid;
       // 认领完成前写的是「attach 变 no-child、spawn 还没发出」这段窗口：直接发会被壳回
