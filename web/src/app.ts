@@ -239,10 +239,10 @@ import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
 import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
 import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
-import { type SettingsView } from "./settings-view.ts";
+import { type SettingsView, SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
 import { resolveFromRoot } from "./settings-changelog.ts";
 import { ChangelogPage, type ChangelogHost } from "./settings-changelog.ts";
-import { SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
+import { hydratedReset } from "./chat-hydrate.ts";
 import { type BgRunDto, bgElapsedText } from "./bg-runs.ts";
 import { BgRuns, type BgRunsHost } from "./bg-runs.ts";
 import { BrowserPanel, type BrowserPanelHost } from "./browser-panel.ts";
@@ -2821,7 +2821,7 @@ export class App {
         // 订阅（重连 / 切会话 / stepup 重同步）会重发会话帧，清掉就得到下一轮结束才回来。
         this.copilot = msg.copilot && typeof msg.copilot === "object" ? copilotFromFrame(msg.copilot) : null;
         this.fails.resetFailsForSession();
-        this.chat.reset((msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
+        hydratedReset(this.chat, (msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
         this.chat.setRunning(this.session?.running === true);
         this.execSelectedRound = null;
         this.execStreamChars = 0;
@@ -2879,7 +2879,7 @@ export class App {
           this.execPlanRounds = turns
             .filter((turn) => turn.kind !== "ask")
             .map((turn, index) => ({ id: turn.id, ordinal: index + 1 }));
-        this.chat.reset((msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
+        hydratedReset(this.chat, (msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
         if (this.execTabLive()) this.renderQueue();
         // 刷新 / 换设备回来：快照里那些失败的条目也要能被「总结」到，不然按钮永远不亮。
         // 整条记录被换掉：有没有用户消息可能变了（D159 的「灰」就是看这个）。
@@ -14419,7 +14419,7 @@ export class App {
     this.session = null;
     // 与 `openSession()` 换会话时清的是同一批：否则上一颗的待批 / 待答会挂进空态。
     this.resetSessionView();
-    this.chat.reset([]);
+    hydratedReset(this.chat, []);
   }
 
   /** #127：那颗 `NowChip` 什么时候出场 —— 只在「当前会话没出现在 ★ 行里」时。 */

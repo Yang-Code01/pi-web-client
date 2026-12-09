@@ -11063,3 +11063,28 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 **取舍：** 勾选集跨目录保留是刻意的（勾完 A 目录再进 B 目录接着勾），但关面板与确认后都清空，避免下次打开时旧勾选偷偷还在；确认时再用 `hasPathToken` 跳过输入框里已有的路径。全选只作用于已加载的那几屏（桥端分页，没加载的条目不知道有没有）。
 
 **验证：** `node probes/fs-console-ui.mjs` 24 项（多选引用两条路径进输入框、勾选中的行按钮是「取消勾选」、取消一行后自己变回「勾选」而另一行仍「取消勾选」、附件弹层确认条、五列表头、900 / 560 不溢出…）；`npm --prefix web run typecheck`（i18n / viewport / ui-style 守卫）、`npm run lint`、`npm run size-budget`。
+## D553 切到长会话时首帧只画尾部，其余在空闲时段补上去（用户 2026-12-08「现在切换会话会卡顿」）
+
+**问题。** 点一颗跑了几十兆的会话，界面要僵 0.5–1.3 秒才动。用户报的是「切换会话会卡顿」，量下来卡的是**帧到达之后同步建 DOM 那一段**，不是网络、也不是点击本身。
+
+**量到的机制（本机 headless，1440×900，真浏览器 + CPU profile）。** 本机 / 内网连接是整段下发历史的（D215），一份 56.5 MB 的会话 `f51c0c92` 帧里 1109 个 items、画成 419 个 `.msg`：`case "session"` → `chat.reset(msg.items)` 在**一个任务里**把 419 个气泡全建出来，消息分发占 1028 ms，主线程最大定时器漂移 1261 ms。profile 里紧跟其后还有两笔：`recordFail()` 每条都同步 `syncFailCta()` → `placeFailCta()` 用 `getComputedStyle` + `getBoundingClientRect` 遍历 composer host 的每个子元素（44 条失败吃掉 340 ms），以及 `fitComposer` 每次 4 次强制布局（切换窗口里只调 4 次，却是 270 ms）。
+
+**决定。**
+
+1. **首帧只画尾部**（`web/src/chat-hydrate.ts` 的 `splitTail`）：从末尾取 60 条，尽量退到 `kind === "user"` 的边界，剩下的进 `pending`。60 条 ≈ 1.6 屏，够用户看到「切过来了」，往上翻还有本地块顶着（第 2 条）。
+2. **补页在空闲时段一块一块插到顶部**（`hydratedReset` / `pump`）：每块 24 条，`requestIdleCallback(cb, { timeout: 300 })`，`until = performance.now() + min(12ms, timeRemaining())`；没有 rIC 的环境退回 `setTimeout(0)` 伪造 `timeRemaining`。块边界也尽量停在一轮开头。
+3. **补页期间「更早」这一行照旧在，但它喂的是本地数据**：`hasMore` 先按 true 画，`wrapLoadOlder()` 把 `chat.onLoadOlder` 换成「`pending` 还有就先从本地取一块，取空了才调原来的 `net`」。用户往上翻时立刻有内容，也**不会**让桥按「已载入段头」再取一遍（那会插两遍）。为此 `chat.prepend(before, items, hasMore, local = false)` 多一个参数：补页插入不受 `loadingOlder` 守卫限制，其它调用点照旧。
+4. **切走就取消**：`generation` 自增 + `cancelIdleCallback`，迟到的补页块不会插进别的会话。
+5. **顺手两笔**：`recordFail()` 的 `syncFailCta()` 收进一个 `queueMicrotask`（同一帧绘制前合并成一次，340 ms → 一次遍历）；`content-visibility` 试过又放弃 —— 实测只把分发从 1030 ms 压到 835 ms，`scrollHeight` 却从 8678 缩到 7286（浏览器把屏外内容折叠了），滚动条与「更早」的位置都会跳。
+
+**代价 / 可改。**
+
+- 补页是背景活：rIC 在持续有帧活动时不主动给空闲，走 `timeout: 300` 那条路，一块 24 条要 ~300 ms，一份 1109 条的会话要 10 秒左右才铺完。这段时间 `.chat-more` 一直显示「载入更早」——它现在点了有用（第 3 条），不是死行。想更快就加大 `CHUNK_ITEMS`，代价是每块的主线程占用跟着涨（实测每块 ~90 ms 布局，与块大小关系不大，所以别指望大块更省）。
+- 首帧那 60 条里如果有跨块边界的分组（工具折叠、`summary`），补页插进来时它们各自独立重算，不会合并成一组 —— 视觉上与「翻页载入」一致，不额外处理。
+- `fitComposer`（270 ms / 4 次调用，`web/src/app.ts` 顶格文件）这次**没动**：要抽成 `composer-fit.ts` 才能再省，属于另一张票。
+
+**验证。**
+
+- `probes/session-switch.mjs`（桩桥 + 600 条合成会话，`npm --prefix web run build` 后 `node probes/session-switch.mjs`）：首帧 60 个 `.msg`（< 1/3）、补页补到 600 条、最上面那条只在 DOM 里出现一次、最后一条不重复、**全程 0 次 `history.before`**、补页期间最大漂移 832 ms。**修前红 3 条**（首帧 600 条、不补页、最大漂移 21882 ms —— 用 `SWITCH_DIST=/f/pi-web-client/web/dist` 指到 main 的构建跑同一份探针）。
+- 真会话 `f51c0c92`（1109 items / 419 `.msg`）：分发 1028 ms → 303 ms，最大漂移 1261 ms → 439 ms，首帧 41 条 / `scrollHeight` 1189（全量 12887）；6 秒后 419 条、`.chat-more` 隐藏、与 main 全量渲染的 419 条一致；补页途中点「更早」发 0 次 `history.before`。另扫 6 份会话（439–1639 ms → 169–270 ms，不再随条数线性涨）。
+- `npm run typecheck`（含 i18n-check / ui-style / viewport 守卫 / 44 个单测）/ `node tools/size-budget.mjs` 通过：`app.ts` 15640、`chat.ts` 2833 正好等于预算上限（新 import 用「合并同一模块两条 import」腾的行，净 0）。
