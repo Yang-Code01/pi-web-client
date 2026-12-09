@@ -150,7 +150,39 @@ function makeRpc(link, opts = {}) {
   assert.deepEqual(spawns, ["s1"]);
 }
 
-// 5) 老脑还没交锁：等一下再拿，而不是一次撞死（它被卡住时锁要到 5s 强杀之后才消失）。
+// 5) 重试窗口里链路先被结算了（壳报 exit / 用户点了停止）：立刻收手，别再 attach 一次。
+{
+  const watchers = [];
+  const calls = [];
+  const link = {
+    watch: (_id, watcher) => {
+      watchers.push(watcher);
+      return () => {};
+    },
+    attachSession: async (id, timeoutMs) => {
+      calls.push({ id, timeoutMs });
+      // 第一次就在等回帧的这 30 秒里收到「进程退出了」，然后照旧是一次超时。
+      watchers[0].exit("壳说这个进程退出了");
+      throw shellTimeout("attached");
+    },
+    spawnSession: () => {
+      throw new Error("接管这条路不许新开进程");
+    },
+    stdin: () => true,
+    ack: () => {},
+    kill: () => {},
+  };
+  const rpc = makeRpc(link);
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  // whenLinked 一结算就返回，循环还在后面：等它真跑完（间隔是 0），再数到底 attach 了几次。
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok("error" in claim, "链路已经结算，认领要如实失败");
+  assert.equal(calls.length, 1, "已经结算的链路不许再 attach 第二、第三次（每次还要等满 30 秒）");
+  assert.equal(rpc.alive, false);
+}
+
+// 6) 老脑还没交锁：等一下再拿，而不是一次撞死（它被卡住时锁要到 5s 强杀之后才消失）。
 {
   let left = 2;
   let calls = 0;

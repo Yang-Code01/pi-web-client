@@ -1615,8 +1615,7 @@ export class Session extends EventEmitter {
     const id = this.state.id;
     if (!link || !id) return false;
     if (!(await takeLockOrWait(() => takeLock(id)))) return false;
-    // 等锁那几秒里 reclaim（openLiveNow）可能已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别挂第二个 rpc。
-    if (this.live) return true;
+    if (this.live) return true; // 等锁那几秒里 reclaim 可能已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别再挂 rpc
     this.stopTail();
     this.state.owned = true;
     const rpc = new RpcChild({
@@ -1669,9 +1668,7 @@ export class Session extends EventEmitter {
     // protection window (#79) starts here, whether or not pi has said anything yet.
     this.touch();
     this.stopTail();
-    const id = this.state.id || crypto.randomUUID();
-    this.state.id = id;
-
+    const id = (this.state.id ||= crypto.randomUUID());
     if (!takeLock(id)) {
       throw new Error("这个会话正被另一个进程写入（可能是终端里的 pi）。请先退出那边的会话。");
     }
@@ -1731,6 +1728,7 @@ export class Session extends EventEmitter {
     // listing scans — that is what makes "no record" a fact rather than a filtered display.
     if (this.state.scratch) args.push("--session-dir", scratchSessionsDir());
     if (opts.name && !opts.resume) args.push("--name", opts.name);
+    if (this.live) return; // 中途挂过 await（trustInfo）：接管那边可能已经挂了 rpc，让先来的负责（单值字段，盖掉的那条收不到 exit）
     this.rpc = new RpcChild({
       cli: this.cli,
       args,

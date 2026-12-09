@@ -25,12 +25,6 @@ export interface RpcSpawnOptions {
    * 不能像发消息那样顺手拉起一个新的 pi —— 那会让同一条会话多出两个写者。
    */
   adoptOnly?: boolean;
-  /**
-   * attach 的节奏（覆盖 `adoptOnly` 那条路的默认值）：默认（不填）就是 15 秒、不重试；`adoptOnly` 那条路自己会换成
-   * `adopt-retry.ts` 里的宽窗口 + 重试（换脑接管是唯一同时认领一整批的时刻，一次超时就全灭）。
-   */
-  linkTimeoutMs?: number;
-  linkRetries?: number;
 }
 
 export interface RpcResponse {
@@ -250,16 +244,20 @@ export class RpcChild extends EventEmitter {
    * 重试既不多出写者，也不会把行重放两遍。中间不结算链路，页面也就看不到「pi 进程意外退出」。
    */
   private async attachWithRetry(link: BrainLink, sessionId: string): Promise<AttachResult> {
-    const adopt = Boolean(this.opts.adoptOnly);
-    const retries = Math.max(0, this.opts.linkRetries ?? (adopt ? ADOPT_RETRIES : 0));
-    const timeoutMs = this.opts.linkTimeoutMs ?? (adopt ? ADOPT_LINK_TIMEOUT_MS : undefined);
+    // 只有换脑接管（`adoptOnly`）开重试：发消息那条路一次慢就该报出来，别替它等。
+    const retries = this.opts.adoptOnly ? ADOPT_RETRIES : 0;
+    const timeoutMs = this.opts.adoptOnly ? ADOPT_LINK_TIMEOUT_MS : undefined;
     for (let attempt = 0; ; attempt++) {
       try {
         return await link.attachSession(sessionId, timeoutMs);
       } catch (err) {
         if (attempt >= retries || !isShellTimeout(err, "attached")) throw err;
-        this.emit("log", `attach 超时，再试一次（${attempt + 1}/${retries}）：${sessionId}`);
+        // 等到这一步链路可能已经结算了（壳报 exit / 用户点了停止）：别再白等、也别再 attach 一次。
+        if (!this._alive) throw err;
+        // 只进会话日志：走 "log" 事件会被 sessions.ts 转成 warn 弹给页面，重试期间页面不该有动静。
+        this.log?.write(`\nattach 超时，再试一次（${attempt + 1}/${retries}）：${sessionId}\n`);
         await new Promise((resolve) => setTimeout(resolve, adoptRetryGapMs(attempt)));
+        if (!this._alive) throw err;
       }
     }
   }
