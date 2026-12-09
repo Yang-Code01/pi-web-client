@@ -78,19 +78,19 @@ function makeRpc(link, opts = {}) {
   });
 }
 
-// 1) 超时两次、第三次落地：认领成功，窗口用的是放宽后的那档，全程不结算链路。
+// 1) 第一次超时、重试落地：认领成功，窗口用的是放宽后的那档，全程不结算链路。
 {
-  const link = fakeLink({ timeouts: 2 });
+  const link = fakeLink({ timeouts: 1 });
   const rpc = makeRpc(link);
   const exits = [];
   rpc.on("exit", (reason) => exits.push(reason));
   rpc.start();
   const claim = await rpc.whenLinked();
-  assert.equal("pid" in claim && claim.pid, 4242, "第三轮认领成功后要拿到壳里的 pid");
-  assert.equal(link.calls.length, 3, "超时两次就要再试两次，第三次才落地");
+  assert.equal("pid" in claim && claim.pid, 4242, "重试那轮认领成功后要拿到壳里的 pid");
+  assert.equal(link.calls.length, 2, "超时一次就再试一次");
   assert.deepEqual(
     link.calls.map((c) => c.timeoutMs),
-    [30000, 30000, 30000],
+    [25000, 25000],
     "接管这条路的 attach 窗口要放宽（默认 15s 会被一次全盘扫描吃干净）",
   );
   assert.deepEqual(exits, [], "重试期间链路不该结算（结算了页面就会看到「pi 进程意外退出」）");
@@ -108,7 +108,7 @@ function makeRpc(link, opts = {}) {
   const claim = await rpc.whenLinked();
   assert.ok("error" in claim, "全都试完还是不行要如实告诉 adopt()");
   assert.match(String(claim.error.message), /壳 attached 超时/, "原因不能被重试吃掉");
-  assert.equal(link.calls.length, 3, "总共 3 次（首发 + 2 次重试），不是无限重试");
+  assert.equal(link.calls.length, 2, "总共 2 次（首发 + 1 次重试），不是无限重试");
   assert.equal(rpc.alive, false, "放弃之后链路结算掉，交给 exit 清理收尾");
 }
 

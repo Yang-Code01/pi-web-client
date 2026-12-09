@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { isShellTimeout, type AttachResult, type BrainLink } from "./brainlink.ts";
-import { ADOPT_LINK_TIMEOUT_MS, ADOPT_RETRIES, adoptRetryGapMs } from "./adopt-retry.ts";
+import { ADOPT_LINK_ATTEMPTS, ADOPT_LINK_TIMEOUT_MS, adoptRetryGapMs } from "./adopt-retry.ts";
 import { ensureDir, piChildEnv } from "./paths.ts";
 
 /** 认领落地前最多攒这么多帧；超过就结算整条链路，别让一个挂着的 attach 把内存拖爆。 */
@@ -284,7 +284,7 @@ export class RpcChild extends EventEmitter {
    */
   private async attachWithRetry(link: BrainLink, sessionId: string): Promise<AttachResult> {
     // 只有换脑接管（`adoptOnly`）开重试：发消息那条路一次慢就该报出来，别替它等。
-    const retries = this.opts.adoptOnly ? ADOPT_RETRIES : 0;
+    const retries = this.opts.adoptOnly ? ADOPT_LINK_ATTEMPTS - 1 : 0;
     const timeoutMs = this.opts.adoptOnly ? ADOPT_LINK_TIMEOUT_MS : undefined;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -357,7 +357,8 @@ export class RpcChild extends EventEmitter {
       }
     } else if (msg.type === "extension_ui_request") {
       const uiId = uiRequestId(line);
-      if (uiId) this.uiSeen.add(uiId);
+      // 只记「还没认领」的那一小段：认领之后再也不会有 pendingUi 重放；本地子进程（没有 link）压根用不上。
+      if (uiId && this.opts.link && !this.linkClaimed) this.uiSeen.add(uiId);
       this.emit("ui_request", msg);
     } else {
       this.emit("event", msg);
