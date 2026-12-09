@@ -32,3 +32,17 @@ test("PollGate 暂停与恢复", async () => {
   assert.equal(gate.isPaused, false);
   gate.pause();
 });
+
+test("暂停期间新增的轮询在恢复后起表", async () => {
+  const gate = new PollGate();
+  gate.pause();
+  let n = 0;
+  gate.add(10, () => n++);
+  await sleep(35);
+  assert.equal(n, 0, "暂停期间不应起定时器");
+  gate.resume();
+  assert.ok(n >= 1, "恢复时新增的轮询应当立刻跑一轮");
+  await sleep(35);
+  assert.ok(n >= 2, `恢复后定时器应当继续，实际 ${n}`);
+  gate.pause();
+});

@@ -1,6 +1,7 @@
 import type { Discovery } from "./discovery.ts";
 import type { GroupCallService } from "./group-call.ts";
 import type { CallSession } from "./call-types.ts";
+import { settledCallState } from "./call-types.ts";
 
 interface RelayDeps {
   session: CallSession;
@@ -13,7 +14,7 @@ interface RelayDeps {
 export async function startRelay(deps: RelayDeps, callId: string): Promise<Record<string, unknown>> {
   const session = deps.session;
   if (session.role !== "host") throw new Error("只有发起者能中转");
-  if (session.state !== "active") throw new Error("通话已经结束");
+  if (settledCallState(session.state)) throw new Error("通话已经结束");
   if (session.relayCreds) return session.relayCreds;
   const peer = deps.discovery.byId(session.peerNodeId);
   if (!peer) throw new Error("对方不在线");

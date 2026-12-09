@@ -168,10 +168,17 @@ async function accept(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, 
   }
 }
 
+const DECLINE_REASONS = new Set(["declined", "busy", "dnd", "timeout", "hangup", "error", "interrupted"]);
+
+function declineReason(value: unknown): string {
+  const raw = text(value);
+  return DECLINE_REASONS.has(raw) ? raw : "declined";
+}
+
 async function decline(ctx: PeerCallRouteCtx, body: () => Promise<Record<string, unknown>>): Promise<void> {
   try {
     const data = await body();
-    ctx.send(200, await ctx.peer.declineCall(text(data.callId), text(data.reason) || "declined"));
+    ctx.send(200, await ctx.peer.declineCall(text(data.callId), declineReason(data.reason)));
   } catch (err) {
     fail(ctx, err);
   }

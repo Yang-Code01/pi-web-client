@@ -4815,6 +4815,7 @@ export class App {
       panel: sheet,
       suspend: (on) => this.peerGeom?.suspend(on),
       onTab: () => {
+        if (frameHost.active) return this.flashToast(tr("通话中不能搬到新标签页"), false, 3000);
         window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
         this.closeSheet();
       },
@@ -4824,7 +4825,6 @@ export class App {
     this.peerSheet = { back, panel: sheet, frame: frameHost };
     frameHost.onIdle(() => this.disposePeerSheet());
     const frameEl = frameHost.el;
-
     sheet.append(head);
     frameHost.mount(sheet);
     // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。

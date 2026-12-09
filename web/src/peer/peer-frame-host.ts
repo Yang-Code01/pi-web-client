@@ -20,8 +20,6 @@ import { PeerCallBar } from "./peer-call-bar.ts";
 export interface PeerCallState {
   active: boolean;
   muted: boolean;
-  sharing: boolean;
-  participants: number;
   durationSec: number;
   title: string;
 }
@@ -31,8 +29,6 @@ export type PeerCallCommand = "toggle-mute" | "hangup";
 const EMPTY_STATE: PeerCallState = {
   active: false,
   muted: false,
-  sharing: false,
-  participants: 0,
   durationSec: 0,
   title: "",
 };
@@ -41,18 +37,16 @@ function bool(v: unknown): boolean {
   return v === true;
 }
 
-function count(v: unknown, max: number): number {
+function seconds(v: unknown): number {
   const n = Number(v);
-  return Number.isFinite(n) ? Math.min(max, Math.max(0, Math.round(n))) : 0;
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
 }
 
 function safeState(data: Record<string, unknown>): PeerCallState {
   return {
     active: bool(data.active),
     muted: bool(data.muted),
-    sharing: bool(data.sharing),
-    participants: count(data.participants, 50),
-    durationSec: count(data.durationSec, 24 * 60 * 60),
+    durationSec: seconds(data.durationSec),
     title: typeof data.title === "string" ? data.title.slice(0, 120) : "",
   };
 }

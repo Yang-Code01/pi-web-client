@@ -1,5 +1,6 @@
 import { h } from "./dom.ts";
 import { tr } from "../i18n/index.ts";
+import { durationText } from "./call-time.ts";
 import type { PeerCallState, PeerFrameHost } from "./peer-frame-host.ts";
 
 /**
@@ -25,7 +26,7 @@ export class PeerCallBar {
     const title = bar.querySelector<HTMLElement>(".peer-call-bar-title");
     if (title) title.textContent = state.title || tr("语音通话");
     const clock = bar.querySelector<HTMLElement>(".peer-call-bar-clock");
-    if (clock) clock.textContent = callClock(state.durationSec);
+    if (clock) clock.textContent = durationText(state.durationSec);
     const mute = bar.querySelector<HTMLButtonElement>(".peer-call-bar-mute");
     if (mute) {
       mute.textContent = state.muted ? tr("开麦") : tr("静音");
@@ -64,14 +65,4 @@ export class PeerCallBar {
     this.bar = bar;
     return bar;
   }
-}
-
-function callClock(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  const mm = String(m).padStart(2, "0");
-  const ss = String(r).padStart(2, "0");
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }

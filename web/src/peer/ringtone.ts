@@ -39,7 +39,13 @@ export function ringStart(): void {
     timer = window.setInterval(beep, 1300);
   };
   audio.onstatechange = () => {
-    if (token === generation) start();
+    if (token !== generation) return;
+    if (audio.state !== "running") {
+      window.clearInterval(timer);
+      timer = 0;
+      return;
+    }
+    start();
   };
   void audio
     .resume()

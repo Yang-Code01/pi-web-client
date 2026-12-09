@@ -430,6 +430,8 @@ export class History {
     for (let i = tail.length - 1; i >= 0; i -= 1) {
       const seq = tail[i].seq;
       if (typeof seq === "number" && Number.isFinite(seq)) return seq + 1;
+      // 通话卡是服务端折进来的状态行，没有 seq；它不能把会话的编号重置回 1。
+      if (tail[i].kind === "call") continue;
       if (isMessage(tail[i])) return 1;
     }
     return 1;

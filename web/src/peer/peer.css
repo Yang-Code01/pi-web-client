@@ -4778,8 +4778,12 @@ label.group-row {
   color: var(--accent);
   font-size: 10px;
 }
-.group-call .call-clock {
-  margin-top: 4px;
+.gc-ring {
+  color: var(--muted);
+  font-size: 10px;
+}
+.gc-person.ringing {
+  opacity: 0.6;
 }
 .group-call .call-acts .call-muteall {
   background: color-mix(in srgb, var(--panel-2) 80%, transparent);

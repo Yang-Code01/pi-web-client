@@ -2,9 +2,10 @@ import type http from "node:http";
 import os from "node:os";
 import { MAX_BODY, readRaw } from "./httpkit.ts";
 import type { CallPayload, PeerIdentity } from "./history.ts";
+import { settledCallState } from "./call-types.ts";
+import type { CallSession } from "./call-types.ts";
 import type { PeerConfig } from "./config.ts";
 
-const END_STATES = new Set<CallPayload["state"]>(["ended", "missed", "declined", "busy", "dnd", "failed"]);
 const END_REASONS = new Set<NonNullable<CallPayload["reason"]>>([
   "hangup",
   "timeout",
@@ -18,7 +19,16 @@ const END_REASONS = new Set<NonNullable<CallPayload["reason"]>>([
 /** 只接受协议里的终态；拼错 / 旧客户端传来的 ringing、active 一律落成 ended。 */
 export function endState(value: unknown): CallPayload["state"] {
   const raw = text(value);
-  return END_STATES.has(raw as CallPayload["state"]) ? (raw as CallPayload["state"]) : "ended";
+  return settledCallState(raw as CallPayload["state"]) ? (raw as CallPayload["state"]) : "ended";
+}
+
+export function canEndCall(session: CallSession, token: string, from: string): boolean {
+  if (![...session.tokens.values()].includes(token)) return false;
+  if (session.role === "host") {
+    // 群会议不能由客人结束；1:1 只认被叫那一份 token。
+    return session.mode !== "group" && token === text(session.tokens.get(session.peerNodeId));
+  }
+  return from === session.hostNodeId;
 }
 
 export function endReason(value: unknown): CallPayload["reason"] | undefined {

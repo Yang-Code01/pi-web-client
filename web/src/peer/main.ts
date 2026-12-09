@@ -43,7 +43,7 @@ import { disposePeerDialogs, openPeerDialog } from "./dialog-shell.ts";
 import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
-import { callButton, callCard, initCallHost, type CallSummary } from "./call-host.ts";
+import { callButton, callCard, callLabel, initCallHost, type CallSummary } from "./call-host.ts";
 import { groupCallButton } from "./group-call-modal.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { polls } from "./peer-polls.ts";
@@ -1338,41 +1338,41 @@ function paintList(): void {
   if (S.page === "contacts") return renderContactList();
   return renderTransferList();
 }
-
 function matches(...texts: (string | undefined)[]): boolean {
   const q = S.query.trim().toLowerCase();
   if (!q) return true;
   return texts.some((t) => (t ?? "").toLowerCase().includes(q));
 }
-
 function preview(t: Thread): string {
   const e = t.last;
   if (!e) return tr("还没有消息");
   if (e.recalled) return tr("撤回了一条消息");
   if (e.kind === "sys") return sysTip(e).textContent ?? "";
   const body =
-    e.kind === "note"
-      ? tr("[记录] {p1}", { p1: e.note?.title ?? "" })
-      : e.kind === "file"
-        ? picKind(e) === "gif"
-          ? tr("[动图]")
-          : picKind(e)
-            ? tr("[图片]")
-            : tr("[文件] {p1}", { p1: e.file?.name ?? "" })
-        : hasRichMarkup(e.text ?? "")
-          ? plainText(e.text ?? "")
-          : (e.text ?? "");
+    e.kind === "call"
+      ? e.call
+        ? callLabel(e.call, e.text)
+        : (e.text ?? tr("语音通话"))
+      : e.kind === "note"
+        ? tr("[记录] {p1}", { p1: e.note?.title ?? "" })
+        : e.kind === "file"
+          ? picKind(e) === "gif"
+            ? tr("[动图]")
+            : picKind(e)
+              ? tr("[图片]")
+              : tr("[文件] {p1}", { p1: e.file?.name ?? "" })
+          : hasRichMarkup(e.text ?? "")
+            ? plainText(e.text ?? "")
+            : (e.text ?? "");
   // 最后一条是我发的就加「你:」前缀（QQ 的会话行也这样，不然自己的话看着像对方说的）。
   // 「自己」那个会话里每条都是我发的，前缀会变成噪音。
   if (t.lastMine && t.nodeId !== myId()) return tr("你: {p1}", { p1: body });
   // 群里别人说的：带上是谁（Teams / 微信的群会话行都这样）。
   return t.group ? `${nameOf(e.from.nodeId, e.from.nickname)}: ${body}` : body;
 }
-
 function badgeText(n: number): string {
   return n > 99 ? "99+" : String(n);
 }
-
 /** 把未读打到已读：拿最后一条消息的 `{at, id}` 当水位，同毫秒也不会漏（D299）。 */
 async function markRead(t: Thread): Promise<void> {
   if (!t.last || t.unread === 0) return;

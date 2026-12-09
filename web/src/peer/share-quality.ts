@@ -44,8 +44,9 @@ export async function applyShareQuality(
   if (!sender) return;
   try {
     const params = sender.getParameters();
-    if (!params.encodings?.length) params.encodings = [{}];
-    params.encodings[0].maxBitrate = Math.round(q.mbps * 1_000_000);
+    const encoding = params.encodings?.[0];
+    if (!encoding) return;
+    encoding.maxBitrate = Math.round(q.mbps * 1_000_000);
     await sender.setParameters(params);
   } catch {
     /* 浏览器不支持 setParameters 时只保留采集约束 */

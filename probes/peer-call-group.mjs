@@ -46,7 +46,6 @@ for (let i = 0; i < 20 && !bob; i++) {
 check("A 能看到 B 在线且支持通话", Boolean(bob), bob?.nickname);
 if (!bob) {
   console.log("B 不在线，后续群通话步骤无法进行");
-  await browser.close();
   process.exit(1);
 }
 const groupName = `群通话探针 ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

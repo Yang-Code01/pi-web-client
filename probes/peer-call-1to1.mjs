@@ -109,7 +109,7 @@ await pa
 await pa.waitForTimeout(400);
 const callBtn = pa.locator('.head .icon-btn[title="语音通话"]');
 check("A 标题栏有电话按钮", (await callBtn.count()) === 1);
-await callBtn.click();
+if (await callBtn.count()) await callBtn.click({ timeout: 5000 }).catch(() => {});
 
 // B 主页面响铃；接听后自动打开面板。
 const ring = pb.locator(".peer-call-ring");
@@ -122,7 +122,8 @@ check(
     .innerText()
     .catch(() => ""),
 );
-await pb.locator(".pcr-btn.yes").click();
+const yes = pb.locator(".pcr-btn.yes");
+if (await yes.count()) await yes.click({ timeout: 5000 }).catch(() => {});
 const frame = pb.frameLocator(".peer-frame");
 const layerB = frame.locator(".call-layer");
 await layerB.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
@@ -218,10 +219,12 @@ if (canShare) {
   check("B 收到共享声轨", (await frame.locator("audio.call-screen-audio").count()) > 0);
   const soundBtn = pa.locator(".call-layer .call-share-audio");
   check("共享者能单独静音共享声", (await soundBtn.count()) === 1);
-  await soundBtn.click();
-  check("共享声已静音", (await soundBtn.getAttribute("class")).includes("off"));
-  await soundBtn.click();
-  check("共享声可恢复", !(await soundBtn.getAttribute("class")).includes("off"));
+  if (await soundBtn.count()) {
+    await soundBtn.click();
+    check("共享声已静音", (await soundBtn.getAttribute("class")).includes("off"));
+    await soundBtn.click();
+    check("共享声可恢复", !(await soundBtn.getAttribute("class")).includes("off"));
+  }
   // 字号 150% 与三套主题下舞台仍在视口内、按钮可见。
   for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
     await frame.locator("html").evaluate((el, t) => (el.dataset.theme = t), theme);
@@ -268,10 +271,12 @@ const barClock2 = await pb
   .innerText()
   .catch(() => "00:00");
 check("浮条计时在走", barClock2 !== barClock1, barClock1 + " → " + barClock2);
-await pb.locator(".peer-call-bar-mute").click();
+const barMute = pb.locator(".peer-call-bar-mute");
+if (await barMute.count()) await barMute.click();
 check("浮条静音变成开麦", (await pb.locator(".peer-call-bar-mute").innerText()).includes("开麦"));
-await pb.locator(".peer-call-bar-mute").click();
-await pb.locator(".peer-call-bar-open").click();
+if (await barMute.count()) await barMute.click();
+const barOpen = pb.locator(".peer-call-bar-open");
+if (await barOpen.count()) await barOpen.click();
 await pb.waitForTimeout(400);
 check("点展开回到通话层", await frame.locator(".call-layer").isVisible());
 check("展开后浮条隐藏", !(await barB.isVisible()));
@@ -310,10 +315,13 @@ await pa.waitForTimeout(300);
 check("A 挂断后电话按钮还在", (await callBtn.count()) === 1);
 // #973：同一对节点 10 秒内不能重拨，探针等过限流窗口。
 await sleep(11_000);
-await callBtn.click();
+if (await callBtn.count()) await callBtn.click({ timeout: 5000 }).catch(() => {});
 await ring.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
 check("B 第二次来电横幅", await ring.isVisible());
-await pb.locator(".pcr-btn.no").click();
+await pb
+  .locator(".pcr-btn.no")
+  .click({ timeout: 5000 })
+  .catch(() => {});
 await pa.waitForTimeout(900);
 const toastText = (
   await pa

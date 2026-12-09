@@ -148,6 +148,8 @@ export class CallUi {
           await this.join(call, call.role === "host" ? "caller" : "callee", true);
           return;
         }
+      } else {
+        this.ownerWarned = false;
       }
       if (ringing.calls[0]) this.showIncoming(ringing.calls[0]);
     } catch {
@@ -157,6 +159,7 @@ export class CallUi {
 
   /** 标题栏按钮：发起 1:1 通话。 */
   async start(peer: CallPeer): Promise<void> {
+    this.ownerWarned = false;
     if (!this.host.canCall()) return this.host.toast(tr("通话需要在本机页面上打开"));
     if (this.active) return this.host.toast(tr("已经在通话中"));
     try {
@@ -170,6 +173,7 @@ export class CallUi {
 
   /** 标题栏按钮：发起群语音通话（#975）。 */
   async startGroup(group: string, title: string, members: string[]): Promise<void> {
+    this.ownerWarned = false;
     if (!this.host.canCall()) return this.host.toast(tr("通话需要在本机页面上打开"));
     if (this.active) return this.host.toast(tr("已经在通话中"));
     try {
@@ -183,6 +187,7 @@ export class CallUi {
 
   /** 群里「通话中」卡片：有状态就重连，没有就看看还在不在响铃。 */
   async openGroup(groupId: string): Promise<void> {
+    this.ownerWarned = false;
     if (this.active) return this.host.toast(tr("已经在通话中"));
     try {
       const state = await GET<{ call: CallCreds | null }>("/api/peer/call/state");
@@ -232,6 +237,7 @@ export class CallUi {
     document.body.append(card);
   }
   private async accept(callId: string): Promise<void> {
+    this.ownerWarned = false;
     this.dropRing();
     try {
       const creds = await POST<CallCreds>("/api/peer/call/accept", { callId });
@@ -296,13 +302,6 @@ export class CallUi {
     if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("正在接通…"));
     else {
       this.paint(creds.peer, role === "callee" ? tr("接听中…") : tr("正在接通…"));
-      if (role === "caller") {
-        if (this.directTimer) window.clearTimeout(this.directTimer);
-        this.directTimer = window.setTimeout(() => {
-          this.directTimer = 0;
-          if (!this.connectedAt && this.mode === "direct" && !this.relay) void this.tryRelay();
-        }, 8000);
-      }
     }
   }
 
@@ -377,6 +376,8 @@ export class CallUi {
     this.adopt(creds, role);
     this.relay = true;
     this.relayDirect = wasDirect;
+    if (this.micTrack) this.micTrack.enabled = !this.muted;
+    paintMic(this.layer, this.muted);
     this.paintLive(tr("已切换到中转"));
     this.buildPc();
     await this.sendOffer().catch((err) => {
@@ -402,9 +403,8 @@ export class CallUi {
   /** 群通话不走 trickle：等候选收齐（最多 2.5s）再一次性发 offer。 */
   post(kind: string, data: Record<string, unknown>): Promise<unknown> {
     const c = this.active;
-    return c
-      ? POST("/api/peer/call/rtc", { callId: c.callId, token: c.token, nodeId: c.nodeId, kind, ...data })
-      : Promise.resolve();
+    const path = kind === "group-share" ? "/api/peer/call/group-share" : "/api/peer/call/rtc";
+    return c ? POST(path, { callId: c.callId, token: c.token, nodeId: c.nodeId, kind, ...data }) : Promise.resolve();
   }
 
   private async pollEvents(): Promise<void> {
@@ -457,9 +457,7 @@ export class CallUi {
   private handleGroupRoster(ev: CallEvent): boolean {
     if (!["roster", "joined", "left"].includes(ev.type)) return false;
     const d = ev.data;
-    let list: GroupPerson[] | undefined;
-    if (ev.type === "roster") list = d?.participants;
-    else list = Array.isArray(d) ? d : d?.participants;
+    const list: GroupPerson[] | undefined = Array.isArray(d) ? d : d?.participants;
     this.applyRoster(list);
     return true;
   }
@@ -545,6 +543,12 @@ export class CallUi {
 
   private handleAccepted(): void {
     this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("正在接通…"));
+    if (this.role === "caller" && this.mode === "direct" && !this.directTimer) {
+      this.directTimer = window.setTimeout(() => {
+        this.directTimer = 0;
+        if (!this.connectedAt && this.mode === "direct" && !this.relay) void this.tryRelay();
+      }, 8000);
+    }
   }
 
   private async handleRelayEvent(ev: CallEvent): Promise<void> {
@@ -768,6 +772,7 @@ export class CallUi {
 
   private finish(message: string): void {
     if (this.ended) return;
+    this.ownerWarned = false;
     this.ended = true;
     const callId = this.active?.callId;
     this.active = null;

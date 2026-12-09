@@ -45,7 +45,8 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   const box = h("div", "call-surface group-call");
   const head = h("div", "gc-head");
   const title = h("div", "gc-title", state.title || tr("群通话"));
-  const count = h("div", "gc-count", tr("{p1} 人", { p1: String(state.people.size || 1) }));
+  const joined = [...state.people.values()].filter((p) => p.state !== "ringing").length;
+  const count = h("div", "gc-count", tr("{p1} 人", { p1: String(joined || 1) }));
   head.append(title, count);
   const s = state.screen;
   const stage = s ? renderStage(s, state.screenStream) : null;
@@ -93,12 +94,14 @@ function renderStage(screen: GroupScreenView, stream: MediaStream | null): HTMLE
 }
 
 function renderPerson(nodeId: string, person: GroupPersonView, state: GroupViewState): HTMLElement {
+  const ringing = person.state === "ringing";
   const tile = h(
     "div",
-    `gc-person${state.speaking.has(nodeId) ? " speaking" : ""}${nodeId === state.myId ? " me" : ""}`,
+    `gc-person${ringing ? " ringing" : ""}${state.speaking.has(nodeId) ? " speaking" : ""}${nodeId === state.myId ? " me" : ""}`,
   );
   tile.dataset.nodeId = nodeId;
   tile.append(h("div", "gc-av", person.nickname.slice(0, 1)), h("div", "gc-name", person.nickname));
+  if (ringing) tile.append(h("div", "gc-ring", tr("响铃中")));
   if (nodeId === state.myId) tile.append(h("div", "gc-self", tr("我")));
   return tile;
 }

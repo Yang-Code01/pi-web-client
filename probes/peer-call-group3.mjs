@@ -40,12 +40,6 @@ const cc = await login(C);
 let online = await waitOnline(A, ca);
 let bob = online.find((p) => p.nickname === "Bob");
 let carol = online.find((p) => p.nickname === "Carol");
-for (let i = 0; i < 30 && (!bob || !carol); i++) {
-  await new Promise((r) => setTimeout(r, 500));
-  online = await waitOnline(A, ca);
-  bob = online.find((p) => p.nickname === "Bob");
-  carol = online.find((p) => p.nickname === "Carol");
-}
 if (!bob || !carol) throw new Error("A 没看到 Bob/Carol");
 const groupName = `群通话三人 ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const made = await api(A, ca, "/api/peer/groups", {

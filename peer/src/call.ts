@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
-import { endReason, endState, identityOf, lanAddress, readJson, signalData, text } from "./call-util.ts";
+import { canEndCall, endReason, endState, identityOf, lanAddress, readJson, signalData, text } from "./call-util.ts";
 import { appendDirect, appendGroup } from "./call-history.ts";
 import { startRelay as startRelaySession } from "./call-relay.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
@@ -470,7 +470,8 @@ export class CallService {
   ) {
     if (!loopback) return (send(403, { error: "loopback only" }), true);
     const body = await readJson(req);
-    this.declineLocal(text(body.callId), (text(body.reason) || "declined") as CallPayload["reason"]);
+    const reason = endReason(text(body.reason));
+    this.declineLocal(text(body.callId), reason ?? "declined");
     send(200, { ok: true });
     return true;
   }
@@ -601,7 +602,7 @@ export class CallService {
     const body = await readJson(req);
     const session = this.sessions.get(text(body.callId));
     const token = text(body.token);
-    if (!session || ![...session.tokens.values()].includes(token)) return (send(403, { error: "bad token" }), true);
+    if (!session || !canEndCall(session, token, text(body.from))) return (send(403, { error: "bad token" }), true);
     // 群通话的结束也走这条：主持人 SFU 结束后，客人必须把本地会话收掉，否则 busy() 永远是 true。
     this.finish(session, endState(body.state), endReason(body.reason));
     send(200, { ok: true });
@@ -731,11 +732,14 @@ export class CallService {
     if (!session) return (send(403, { error: "bad token" }), true);
     const kind = text(body.kind);
     const data = signalData(body);
-    if (kind === "relay" && data.relay) {
+    if (kind === "relay") {
+      const relay = data.relay as Record<string, unknown> | undefined;
+      const token = text(relay?.token);
+      if (!relay || !token) return (send(200, { ok: true }), true);
       session.relay = true;
       session.mode = "group";
-      session.relayCreds = data.relay as Record<string, unknown>;
-      session.tokens.set(this.opts.nodeId, text((data.relay as Record<string, unknown>).token));
+      session.relayCreds = relay;
+      session.tokens.set(this.opts.nodeId, token);
       session.group = { id: `relay:${session.callId}`, title: session.title };
     }
     if (kind) this.emit(session, kind, nodeId, data);
@@ -836,8 +840,7 @@ export class CallService {
     if (!call) return null;
     const session = this.sessions.get(String(call.callId));
     if (!session) return null;
-    const other = session.role === "host" ? session.peerNodeId : session.hostNodeId;
-    this.emit(session, "rejoin", other);
+    this.relay(session, "rejoin", {});
     return call;
   }
 

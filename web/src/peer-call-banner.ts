@@ -78,7 +78,8 @@ export class PeerCallBanner {
       this.hide();
       this.host.openPeer();
     } catch (err) {
-      this.host.toast((err as Error).message);
+      const msg = (err as Error).message;
+      this.host.toast(msg.includes("没有这个来电") ? tr("通话已在另一标签接听") : msg);
     }
   }
 

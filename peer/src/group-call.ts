@@ -374,9 +374,9 @@ export class GroupCallService {
       member.track = track;
       track.onReceiveRtp.subscribe((_rtp, extensions) => {
         member.spokeAt = Date.now();
-        const list = extensions as unknown as { uri?: string; value?: { level?: number } }[] | undefined;
-        const ext = list?.find((e) => e.uri === "urn:ietf:params:rtp-hdrext:ssrc-audio-level");
-        if (typeof ext?.value?.level === "number") member.level = Math.max(0, 127 - ext.value.level);
+        const ext: unknown = extensions?.["urn:ietf:params:rtp-hdrext:ssrc-audio-level"];
+        const level = typeof ext === "number" ? ext : (ext as { level?: unknown } | undefined)?.level;
+        if (typeof level === "number") member.level = Math.max(0, 127 - level);
       });
     });
     await pc.setRemoteDescription({ type: "offer", sdp: text(body.sdp) });

@@ -20,7 +20,6 @@ export interface ShareUi {
   screenAudioMuted: boolean;
   screenAudioEl: HTMLAudioElement | null;
   shareTier: string;
-  people: ReadonlyMap<string, unknown>;
   pc: RTCPeerConnection | null;
   post(kind: string, data: Record<string, unknown>): Promise<unknown>;
   toast(message: string): void;

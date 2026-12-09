@@ -450,7 +450,7 @@ export class PeerHost {
   }
 
   groupEvents(query: string): Promise<unknown> {
-    return this.request("GET", `/call/group/events?${query}`, undefined, { timeoutMs: 30_000, repoll: false });
+    return this.request("GET", `/call/group/events?${query}`, undefined, { timeoutMs: 70_000 });
   }
 
   declineCall(callId: string, reason: string): Promise<unknown> {
@@ -470,7 +470,7 @@ export class PeerHost {
   }
 
   callEvents(query: string): Promise<unknown> {
-    return this.request("GET", `/call/events?${query}`, undefined, { timeoutMs: 30_000, repoll: false });
+    return this.request("GET", `/call/events?${query}`, undefined, { timeoutMs: 70_000 });
   }
 
   ringingCalls(): Promise<unknown> {
