@@ -11162,8 +11162,8 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **决定。**
 
-1. **跟流时补页只贴底、不钉锚**（`web/src/chat.ts` 的 `restoreAnchor()`）：`following && !touching` 的分支直接 `follow()`，并打开一个逐帧窗口（`followSettleUntil` / `followSettleRaf`，每插一块把窗口推到 `now + 260ms`）。原因是补进来的块常带代码块 / 字体，高度在插入后几十毫秒才落定（实测一块 24 条还能再长 160–200px），贴一次、贴三次都会留空当。用户上滚（`stopFollowing()`）立刻停。往上翻的那条路一个字没改。
-2. **ctxlog 改成按需取**：切会话 / 会话起来时桥只发 `{full: true, lazy: true, lines: []}`（`Session.emitContextLogMeta()` → `context-log.ts` 的 `emitCtxLogMeta()`），不再读文件；明细由新的 `GET /api/context/log?id=<会话>` 给，**上下文面板打开时才调**（`ContextSheet.loadContextLog()`，直接 `req<{ lines }>`，不经过 `api` 对象），回来之后自己重画。取明细的那一下（`takeCtxLog()`）把 `ctxBaseline` 对齐到当前行数，之后 `agent_end` 的增量接着推。页面侧不再需要「哪些会话待取」的集合：meta 帧带 `full: true, lines: []`，照常把那格的缓存清空，面板打开时总会取一次（同一会话正在取时不重复取）。`/api/context/insights`（设置 → 上下文洞察）本来就是桥端聚合，不受影响。
+1. **跟流时补页只贴底、不钉锚**（`web/src/chat.ts` 的 `restoreAnchor()`）：`following && !touching` 的分支直接 `follow()`，并打开一个逐帧窗口（`web/src/chat-follow.ts` 的 `FollowSettler`，每插一块把窗口推到 `now + 260ms`）。原因是补进来的块常带代码块 / 字体，高度在插入后几十毫秒才落定（实测一块 24 条还能再长 160–200px），贴一次、贴三次都会留空当。用户上滚（`stopFollowing()`）立刻停。往上翻的那条路一个字没改。
+2. **ctxlog 改成按需取**：切会话 / 会话起来时桥只发 `{full: true, lazy: true, lines: []}`（`Session.emitContextLogMeta()` → `context-log.ts` 的 `emitCtxLogMeta()`），不再读文件；明细由新的 `GET /api/context/log?id=<会话>` 给，**上下文面板打开时才调**（`ContextSheet.loadContextLog()`，直接 `req<{ lines }>`，不经过 `api` 对象），回来之后自己重画。取明细的那一下（`takeCtxLog()`）把 `ctxBaseline` 对齐到当前行数，之后 `agent_end` 的增量接着推。页面侧不再需要「哪些会话待取」的集合：meta 帧带 `full: true, lines: []`，照常把那格的缓存清空；面板打开时总会取一次，重连 / 重同步把开着的面板清空时也会补取一次（取过数据、缓存却变空了），同一会话正在取时不重复取。`/api/context/insights`（设置 → 上下文洞察）本来就是桥端聚合，不受影响。
 
 **代价 / 可改。**
 

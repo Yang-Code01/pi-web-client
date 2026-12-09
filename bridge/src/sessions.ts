@@ -18,7 +18,7 @@ import {
   type SessionFileMeta,
 } from "./sessionfile.ts";
 import { skillCompatText } from "./skillcompat.ts";
-import { emitCtxLog, emitCtxLogMeta, readCtxLog, takeCtxLog, type CtxLine } from "./context-log.ts";
+import { emitCtxLog, emitCtxLogMeta, takeCtxLogSnapshot, type CtxLine } from "./context-log.ts";
 import { CopilotTally, fetchCopilotAccount, type CopilotAccountView, type CopilotView } from "./copilot-credits.ts";
 import {
   approvalAddFrame,
@@ -1090,7 +1090,7 @@ export class Session extends EventEmitter {
   handoffPending = false;
   /** 上一次自动交接失败的时刻：5 分钟内不再重试，不然每条消息都弹一次同样的错。 */
   private handoffFailedAt = 0;
-  /** #384：ctxlog 增量基线（已推给前端的行数；null = 还没推过全量）。 */
+  /** #384：ctxlog 增量基线（已推给前端的行数；null = 面板还没取过明细，见 D556）。 */
   ctxBaseline: number | null = null;
   /** Copilot 积分：增量扫会话 JSONL 的读书指针 + 它盯的是哪个文件。 */
   private copilotTally: CopilotTally | null = null;
@@ -1787,11 +1787,6 @@ export class Session extends EventEmitter {
     return path.join(contextLogDir(), id.slice(0, 8), `${id}.ctx.jsonl`);
   }
 
-  /** 读整个组成日志（面板打开 / 增量基线）；坏行跳过，从不抛。 */
-  readContextLog(): CtxLine[] {
-    return readCtxLog(this.contextLogFile());
-  }
-
   /** #384：增量推（agent_end 之后）。D556：全量不再由桥推 —— 面板打开时经 /api/context/log 自己取。 */
   emitContextLog(): void {
     emitCtxLog(this);
@@ -1803,8 +1798,8 @@ export class Session extends EventEmitter {
   }
 
   /** D556：面板打开时取明细，并把增量基线对齐到当前行数（之后 emitContextLog 接着推增量）。 */
-  takeContextLog(): CtxLine[] {
-    return takeCtxLog(this);
+  takeContextLogSnapshot(): CtxLine[] {
+    return takeCtxLogSnapshot(this);
   }
 
   /** Token/context numbers for the composer HUD and new subscribers; best effort, never throws. */
