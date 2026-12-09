@@ -1615,7 +1615,7 @@ export class Session extends EventEmitter {
     const id = this.state.id;
     if (!link || !id) return false;
     if (!(await takeLockOrWait(() => takeLock(id)))) return false;
-    if (this.live) return true; // 等锁那几秒里 reclaim 可能已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别再挂 rpc
+    if (this.live || !this.tailTimer) return this.live; // 等锁期间：reclaim 已把它跑起来（同 pid 拿锁不互斥），或它被 close()/sleep() 关掉（tail 已停），都别再挂 rpc
     this.stopTail();
     this.state.owned = true;
     const rpc = new RpcChild({

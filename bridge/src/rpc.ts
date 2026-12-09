@@ -9,6 +9,16 @@ import { ensureDir, piChildEnv } from "./paths.ts";
 /** 认领落地前最多攒这么多帧；超过就结算整条链路，别让一个挂着的 attach 把内存拖爆。 */
 const LINK_PENDING_MAX_FRAMES = 4096;
 const LINK_PENDING_MAX_BYTES = 8 * 1024 * 1024;
+/** 这一行如果是等回答的 extension_ui_request，返回它的 id（重放去重用的；空串 = 不是）。 */
+function uiRequestId(line: string): string {
+  if (!line.includes('"extension_ui_request"')) return "";
+  try {
+    const msg = JSON.parse(line) as { type?: unknown; id?: string | number };
+    return msg.type === "extension_ui_request" && msg.id ? String(msg.id) : "";
+  } catch {
+    return "";
+  }
+}
 
 export interface RpcSpawnOptions {
   cli: string;
@@ -59,6 +69,11 @@ export class RpcChild extends EventEmitter {
   private linkClaimed = false;
   private linkPending: string[] = [];
   private linkPendingBytes = 0;
+  /**
+   * 已经交给上层的 extension_ui_request 的 id：壳的 pendingUi 要到「回答写回 stdin」才清，
+   * 重试 attach 时会把这些表单再交回来一次 —— 按 id 去重，页面才不会多一张同样的表单。
+   */
+  private readonly uiSeen = new Set<string>();
   /**
    * 已经实时处理过的最大行号。壳在回 attach 之前就把这个脑记成 owner 了（host.ts 的 attach 分支），
    * 所以回帧超时、重试的那段窗口里行照样会推过来、被处理并 ack；而壳的未确认窗口要到 ack 到账才裁。
@@ -217,8 +232,13 @@ export class RpcChild extends EventEmitter {
         // 不重放的话，用户眼前是一张永远交不出去的问卷，pi 那边还在等这个 id 的回答。
         for (const line of got.pendingUi ?? []) {
           if (!this._alive) return;
+          // 这张表单在等回帧（或重试）的窗口里已经实时收过了：壳那边要到「回答写回 stdin」才忘掉它，
+          // 所以会再交回来一次。跳过 —— 重放一遍就是页面多一张表单、pi 那边多一个没人答的 id。
+          if (this.uiSeen.has(uiRequestId(line))) continue;
           this.handleLine(line);
         }
+        // 认领已经结束（pendingUi 只在认领这一刻重放）：这张表只为这一次去重而活。
+        this.uiSeen.clear();
       } catch (err) {
         // 只有「壳那边没有这个会话的子进程」才该新开；其余（超时、壳拒绝）保持原样失败。
         if ((err as Error).message !== "no-child") throw err;
@@ -336,6 +356,8 @@ export class RpcChild extends EventEmitter {
         this.emit("response", msg);
       }
     } else if (msg.type === "extension_ui_request") {
+      const uiId = uiRequestId(line);
+      if (uiId) this.uiSeen.add(uiId);
       this.emit("ui_request", msg);
     } else {
       this.emit("event", msg);

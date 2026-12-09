@@ -251,6 +251,49 @@ function makeRpc(link, opts = {}) {
   assert.ok(acks.includes(7), "跳过的那一行也要补 ack，壳才敢把它从窗口里裁掉");
 }
 
+// 8) 重试时壳的 pendingUi 还会把「已经实时收过、也答过」的表单再交回来一次：按 id 去重，别多一张。
+{
+  const ui = JSON.stringify({ type: "extension_ui_request", id: "ui-1", method: "confirm", title: "要跑这条命令吗" });
+  let first = true;
+  let watcher = null;
+  const link = {
+    watch: (_id, w) => {
+      watcher = w;
+      return () => {};
+    },
+    attachSession: async () => {
+      if (first) {
+        first = false;
+        // 超时窗口里这张表单实时到了，处理并 ack 掉 —— 壳的 ack 会把它从 pending 窗口裁走。
+        watcher.line(ui, 5);
+        throw shellTimeout("attached");
+      }
+      // 但壳的 pendingUi 要到「回答写回 stdin」才清，于是它又出现在第二次 attach 的回包里。
+      return {
+        pid: 4242,
+        pending: { fromSeq: 6, toSeq: 5, lines: [], overflowed: false },
+        lastWritten: 5,
+        lastExit: null,
+        lastStderr: null,
+        pendingUi: [ui],
+      };
+    },
+    spawnSession: () => {
+      throw new Error("接管这条路不许新开进程");
+    },
+    stdin: () => true,
+    ack: () => {},
+    kill: () => {},
+  };
+  const rpc = makeRpc(link);
+  const uis = [];
+  rpc.on("ui_request", (req) => uis.push(req));
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 4242, "第二轮认领成功");
+  assert.equal(uis.length, 1, "同一张表单只能出现一次：页面上多一张就没人答、pi 那边也一直等");
+}
+
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）
 
 fs.rmSync(tmp, { recursive: true, force: true });
