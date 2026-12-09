@@ -22,7 +22,7 @@ process.env.PI_WEB_STATE = stateRoot;
 
 const { normalizeRecord } = await import("../../peer/src/market.ts");
 const { installE2eCase, marketId, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
-const { extractPayload, MAX_FILE } = await import("../src/market-zip.ts");
+const { extractPayload, MAX_FILE, writePayload, zipDirectory } = await import("../src/market-zip.ts");
 const store = await import("../src/e2e/store.ts");
 const { e2eRoot } = store;
 
@@ -156,6 +156,41 @@ test("payload 里有多个顶层目录：拒绝，而不是让骨架把正文盖
     }),
   );
   assert.throws(() => installE2eCase({ id: "x", name: "n", category: "g" }, zip), /多个顶层目录/);
+});
+
+test("writePayload：越界条目在落盘前就被挡住，库里不留半装目录", () => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-writepayload-"));
+  tmpDirs.push(dest);
+  const files = new Map([
+    ["CASE.md", new Uint8Array(Buffer.from("# ok"))],
+    // stripTop 之后 `/etc/x` 才是绝对路径 —— 唯一挡住它的就是这里的前缀校验。
+    ["/etc/x", new Uint8Array(Buffer.from("nope"))],
+  ]);
+  assert.throws(() => writePayload(files, dest), /路径越界/);
+  assert.deepEqual(fs.readdirSync(dest), [], "一条都不该先写进去");
+});
+
+test("zipDirectory：包一层 prefix，且不把 .market-meta.json 打进包", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-zipdir-"));
+  tmpDirs.push(dir);
+  fs.writeFileSync(path.join(dir, "CASE.md"), "# x");
+  fs.writeFileSync(path.join(dir, ".market-meta.json"), JSON.stringify({ publisher: "p" }));
+  const files = extractPayload(zipDirectory(dir, "payload/用例/"));
+  assert.deepEqual([...files.keys()], ["用例/CASE.md"]);
+});
+
+test("市场装的同名用例可以覆盖；用户自己写的那条不许被装包冲掉", () => {
+  const zip = zipOf("自己的", { "CASE.md": "# 包里的", "case.json": JSON.stringify({ command: "echo pkg" }) });
+  const item = { id: "x", name: "n", e2e: { group: "OWN-1", name: "自己的" } };
+  // 用户自己写的（没有 .market-meta.json）：拒。
+  store.saveCase({ group: "OWN-1", name: "自己的", body: "# 手写" });
+  assert.throws(() => installE2eCase(item, zip), /同名的用例/);
+  assert.equal(store.readCase("OWN-1", "自己的").body, "# 手写", "本机那条一个字都没动");
+  // 打上市场装过的标记之后（升级同一条），允许覆盖。
+  fs.writeFileSync(path.join(e2eRoot(), "OWN-1", "自己的", ".market-meta.json"), "{}");
+  installE2eCase(item, zip);
+  assert.equal(store.readCase("OWN-1", "自己的").command, "echo pkg");
+  fs.rmSync(path.join(e2eRoot(), "OWN-1"), { recursive: true, force: true });
 });
 
 test("marketId：不同拆法的组名 / 用例名不会撞成同一个 id", () => {

@@ -82,11 +82,6 @@ export function asText(v: unknown, max = 2000): string {
   return out.length > max ? out.slice(0, max) : out;
 }
 
-function str(v: unknown, max = 2000): string {
-  if (typeof v !== "string") return "";
-  return v.length > max ? v.slice(0, max) : v;
-}
-
 function stamp(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -100,17 +95,17 @@ export function normalizeMeta(raw: unknown, group: string, name: string): E2eCas
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const tags = Array.isArray(o.tags)
     ? o.tags
-        .map((t) => str(t, 60))
+        .map((t) => asText(t, 60))
         .filter(Boolean)
         .slice(0, 20)
     : [];
   return {
     group,
     name,
-    command: str(o.command, 4000).trim(),
-    cwd: str(o.cwd, 1000).trim(),
-    expect: str(o.expect, 4000).trim(),
-    jira: str(o.jira, 40).trim(),
+    command: asText(o.command, 4000).trim(),
+    cwd: asText(o.cwd, 1000).trim(),
+    expect: asText(o.expect, 4000).trim(),
+    jira: asText(o.jira, 40).trim(),
     tags,
     createdAt: stamp(o.createdAt),
     updatedAt: stamp(o.updatedAt),

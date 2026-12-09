@@ -6140,8 +6140,8 @@ export const en: Dict = {
   没有匹配的用例: "No matching cases",
   "放弃这条用例没保存的修改？": "Discard the unsaved changes to this case?",
   "表单和正文里改过的内容都会丢掉。": "Edits in the form and body will be lost.",
-  "正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」":
-    "Publishing {p1} case(s); results show under Plugins & MCP → LAN market",
+  "正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」": (p) =>
+    `Publishing ${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"}; results show under Plugins & MCP → LAN market`,
   "已发布 {p1} 条用例": (p) => `Published ${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"}`,
   "{p1} 条发布失败：{p2}": "{p1} failed to publish: {p2}",
   先在左边选一个组: "Pick a group on the left first",
@@ -6159,7 +6159,7 @@ export const en: Dict = {
     "Manual case: puts the steps and path into the composer, but does not press send",
   "把最近一次结果记成「{p1}」": 'Record the latest result as "{p1}"',
   改组名: "Rename group",
-  "改组名：{p1} 条": "Group renamed: {p1} cases",
+  "改组名：{p1} 条": (p) => `Group renamed: ${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"}`,
   新建用例: "New case",
   "新开一个会话（名字 = 用例名），把第一句替你发出去":
     "Opens a session named after the case and sends the first line for you",

@@ -63,9 +63,16 @@ function inside(root: string, ...parts: string[]): string {
   return abs;
 }
 
-function readMeta(abs: string, group: string, name: string): E2eCaseMeta {
-  const raw = readJson<unknown>(path.join(abs, "case.json"), null);
-  return normalizeMeta(raw, group, name);
+/**
+ * 读元数据。`strict` 给列表用：读不动（坏 JSON / 被占用）就抛，好让调用方跳过这一条 ——
+ * 非 strict 的 `readJson` 会把坏文件收成一条命令 / 期望全空的空壳用例摆进左栏。
+ */
+function readMeta(abs: string, group: string, name: string, strict = false): E2eCaseMeta {
+  const file = path.join(abs, "case.json");
+  if (!strict) return normalizeMeta(readJson<unknown>(file, null), group, name);
+  const one = readJsonChecked<unknown>(file, null);
+  if (!one.ok) throw new Error(one.error ?? "case.json 读不出来");
+  return normalizeMeta(one.value, group, name);
 }
 
 /** 回写要检查的那一份：改名看旧位置，否则看目标位置。 */
@@ -105,7 +112,7 @@ export function listCases(): E2eCaseMeta[] {
       try {
         const abs = inside(root, group, name);
         if (!fs.existsSync(path.join(abs, "case.json")) && !fs.existsSync(path.join(abs, "CASE.md"))) continue;
-        out.push(readMeta(abs, group, name));
+        out.push(readMeta(abs, group, name, true));
       } catch {
         /* 读不了的一条：跳过 */
       }
@@ -264,6 +271,8 @@ export function removeCase(group: string, name: string): boolean {
   try {
     if (checkName("组", group) || checkName("用例", name)) return false;
     const abs = inside(e2eRoot(), group, name);
+    // 本来就不在就别报成功：删除回包里的 ok 页面是要看的（另一个标签页可能已经删掉了）。
+    if (!fs.existsSync(abs)) return false;
     fs.rmSync(abs, { recursive: true, force: true });
     dropRuns(group, name);
     // 组空了就不存在了（D554：没有空组）。

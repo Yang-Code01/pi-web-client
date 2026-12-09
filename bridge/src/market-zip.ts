@@ -140,11 +140,16 @@ export function zipDirectory(dir: string, prefix = "payload/"): Buffer<ArrayBuff
 }
 
 export function writePayload(files: Map<string, Uint8Array>, dest: string): void {
-  fs.mkdirSync(dest, { recursive: true });
+  const root = path.resolve(dest);
+  // 先整包校验、再落盘：边写边校验的话，越界那条抛错时前面的文件已经写进去，库里留下半装的空壳。
+  const plan: [string, Uint8Array][] = [];
   for (const [rel, data] of files) {
-    const out = path.resolve(dest, rel);
-    const inside = path.resolve(dest);
-    if (out !== inside && !out.startsWith(inside + path.sep)) throw new Error(`路径越界：${rel}`);
+    const out = path.resolve(root, rel);
+    if (out !== root && !out.startsWith(root + path.sep)) throw new Error(`路径越界：${rel}`);
+    plan.push([out, data]);
+  }
+  fs.mkdirSync(root, { recursive: true });
+  for (const [out, data] of plan) {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, Buffer.from(data));
   }

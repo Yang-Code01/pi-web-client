@@ -19,6 +19,7 @@ import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
 import { paintEditor, type Draft } from "./editor.ts";
+import { lastBadge, viewerRuns } from "./runs.ts";
 import { onPublished, publishGroupButton, publishOneButton } from "./publish.ts";
 import "./e2e.css";
 
@@ -94,9 +95,6 @@ interface E2eFrame {
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
-const RESULT_KEY: Record<E2eRun["result"], string> = { pass: "通过", fail: "失败", blocked: "受阻" };
-const resultLabel = (r: E2eRun["result"]): string => tr(RESULT_KEY[r]);
-
 export class E2eLibrary {
   private readonly host: E2eHost;
   /** 顶栏那颗按钮：模块自己建、自己重画，App 只为它留一行 `mount()`。 */
@@ -118,7 +116,7 @@ export class E2eLibrary {
   /** 打开草稿那一刻的快照，用来判「改过没有」。 */
   private draftBase = "";
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
-  private blocked: { sessionId: string; name: string } | null = null;
+  private blocked: { sessionId: string; group: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
   private groupRename: { input: HTMLInputElement; from: string } | null = null;
   private els: Record<string, HTMLElement> = {};
@@ -235,6 +233,14 @@ export class E2eLibrary {
   }
 
   private onSaved(msg: E2eFrame): void {
+    // 保存后立刻点了「新建 / 编辑另一条」时，这份回包不属于现在开着的草稿：别清它、别切走。
+    const mine =
+      !this.draft || (this.draft.group.trim() === msg.case?.group && this.draft.name.trim() === msg.case?.name);
+    if (!mine) {
+      this.loaded = false;
+      this.refresh();
+      return;
+    }
     this.draft = null;
     this.error = null;
     this.host.flash(tr("已保存"));
@@ -286,7 +292,8 @@ export class E2eLibrary {
   }
 
   private onBlocked(msg: E2eFrame): void {
-    this.blocked = { sessionId: msg.sessionId ?? "", name: msg.name ?? "" };
+    // 带上组：两个组有同名用例时，A 组的拦截不能挂到 B 组那条上。
+    this.blocked = { sessionId: msg.sessionId ?? "", group: msg.group ?? "", name: msg.name ?? "" };
     this.paint();
   }
 
@@ -407,6 +414,7 @@ export class E2eLibrary {
         this.name = null;
         this.current = null;
         this.draft = null;
+        this.blocked = null;
         this.groupRename = null;
         this.paint();
         const first = this.groupCases()[0];
@@ -548,11 +556,19 @@ export class E2eLibrary {
     const wrap = el("div", "e2e-view");
     wrap.append(this.viewerHead(one));
     if (this.error) wrap.append(el("div", "e2e-error", this.error));
-    if (this.blocked?.name === one.name) wrap.append(this.blockedBox(one));
+    if (this.blocked?.group === one.group && this.blocked.name === one.name) wrap.append(this.blockedBox(one));
     wrap.append(this.viewerMeta(one));
     const md = el("div", "e2e-md md");
     md.append(renderMarkdown(one.body || ""));
-    wrap.append(md, this.viewerRuns(one));
+    wrap.append(
+      md,
+      viewerRuns({
+        group: one.group,
+        name: one.name,
+        runs: one.runs,
+        record: (result) => this.host.send({ type: "e2e.record", group: one.group, name: one.name, result }),
+      }),
+    );
     return wrap;
   }
 
@@ -564,9 +580,8 @@ export class E2eLibrary {
     const acts = el("div", "e2e-acts");
     const last = one.runs[0];
     if (last) {
-      const badge = el("span", `e2e-badge ${last.result}`, resultLabel(last.result));
-      badge.title = tr("最近一次：{p1}", { p1: timeText(last.at) });
-      acts.append(badge);
+      const badge = lastBadge(last);
+      if (badge) acts.append(badge);
     }
     if (one.command) {
       const run = el("button", "btn primary", tr("自动执行"));
@@ -599,7 +614,7 @@ export class E2eLibrary {
         const mine = { group: one.group, name: one.name };
         this.armDelete = mine;
         this.paint();
-        // 只清自己这一次：在 A 上点出的确认，不能把 2 秒后 B 的确认窗口一起收掉。
+        // 只清自己这一次：在 A 上点出的确认，不能把 3 秒内 B 的确认窗口一起收掉。
         window.setTimeout(() => {
           if (this.armDelete === mine) {
             this.armDelete = null;
@@ -625,30 +640,6 @@ export class E2eLibrary {
   }
 
   /** 最近 5 次结果 + 三个「记一笔」按钮（D557：列表只显最近一次，右栏才列这 5 次）。 */
-  private viewerRuns(one: E2eCaseData): HTMLElement {
-    const runs = el("div", "e2e-runs");
-    const head = el("div", "e2e-col-h");
-    head.append(el("span", "", tr("最近结果")), el("span", "spacer"));
-    for (const r of ["pass", "fail", "blocked"] as const) {
-      const b = el("button", `btn ghost e2e-rec ${r}`, resultLabel(r));
-      b.type = "button";
-      b.title = tr("把最近一次结果记成「{p1}」", { p1: resultLabel(r) });
-      b.onclick = () => this.host.send({ type: "e2e.record", group: one.group, name: one.name, result: r });
-      head.append(b);
-    }
-    runs.append(head);
-    if (!one.runs.length) runs.append(el("div", "e2e-empty", tr("还没跑过")));
-    for (const r of one.runs) {
-      const row = el("div", `e2e-run ${r.result}`);
-      row.append(
-        el("span", `e2e-badge ${r.result}`, resultLabel(r.result)),
-        el("span", "e2e-run-at", timeText(r.at)),
-        el("span", "e2e-run-note", r.note || ""),
-      );
-      runs.append(row);
-    }
-    return runs;
-  }
 
   /** 同名会话在跑（D557）：给「切过去 / 再开一个」，不默默开第二份。 */
   private blockedBox(one: E2eCaseData): HTMLElement {
@@ -789,12 +780,4 @@ export class E2eLibrary {
 /** 草稿的「内容指纹」：判脏、判是不是同一份都靠它。 */
 function draftKey(d: Draft): string {
   return JSON.stringify([d.group, d.name, d.command, d.cwd, d.expect, d.jira, d.body]);
-}
-
-/** 时间戳 → 「12-08 14:03」（本机时区，够看清先后；列表里不占地方）。 */
-function timeText(at: number): string {
-  if (!at) return "";
-  const d = new Date(at);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }

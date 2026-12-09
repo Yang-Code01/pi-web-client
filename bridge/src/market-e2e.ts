@@ -154,7 +154,7 @@ export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
   if (!files.size) throw new Error("payload/ 里没有文件");
   const tops = payloadTops(files);
   // 多个顶层目录认不出哪一层是用例名：写下去文件会散在子目录里，`saveCase` 又在根上找不到
-  // CASE.md、拿骨骶把正文盖掉 —— 装成功但内容是空的。这种包直接拒。
+  // CASE.md、拿骨架把正文盖掉 —— 装成功但内容是空的。这种包直接拒。
   if (tops.size > 1) throw new Error("包里有多个顶层目录，认不出哪一层是用例名");
   const top = tops.has("") ? "" : [...tops][0];
   const group = firstFilled(item.e2e?.group, firstSegment(item.category)) || "未分组";
@@ -162,6 +162,11 @@ export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
   const err = checkName("组", group) ?? checkName("用例", name);
   if (err) throw new Error(err);
   const abs = path.join(e2eRoot(), group, name);
+  // 同名目录可能是用户自己写的那条（同组同名，或另一个发布者发的同名包）：不许静默覆盖 ——
+  // 只有「市场自己装过的那份」（带 .market-meta.json）才允许整块换成本次包的版本。
+  if (fs.existsSync(abs) && !fs.existsSync(path.join(abs, ".market-meta.json"))) {
+    throw new Error(`库里已经有一条同名的用例「${name}」（不是市场装的），先改名或删掉再装`);
+  }
   fs.rmSync(abs, { recursive: true, force: true });
   writePayload(stripTop(files, top ? `${top}/` : ""), abs);
   // 目录名就是身份：把 case.json 里的组名 / 用例名改齐（缺正文时 store 会补骨架）。

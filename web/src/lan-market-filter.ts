@@ -111,39 +111,47 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   return rail;
 }
 
-/** 搜索防抖计时器：整栏重画会换掉输入框，计时器不能跟着那个元素一起漂流（会拿旧值覆盖 f.q）。 */
+/**
+ * 防抖窗口里已经敲进输入框、还没落进 `f.q` 的字：整栏重画时靠它把内容带过去。
+ * 计时器也不能挂在元素上 —— 重画会换掉输入框，旧计时器醒来读到的是已经脱离文档的旧值。
+ */
+let pendingQuery: string | null = null;
 let searchTimer = 0;
 
 /**
  * 搜索框。面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
- * - 输入法合成中（中文 / 日文选词）不触发 onChange —— 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢；
- * - 输入防抖 250ms：逐字重画整栏 + 逐字同步写一次 localStorage 太费。
+ * - 输入法合成中（中文 / 日文选词）既不提交也不排期 —— 一重画元素就被摘掉，选词面板跟着消失；
+ * - 普通打字防抖 250ms：逐字重画整栏 + 逐字同步写一次 localStorage 太费。
  * 焦点与光标的接回由调用方 `paintExtIfOpen()` 统一做，这里不重复一套。
  */
 function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
-  window.clearTimeout(searchTimer);
   const { filter: f } = o;
   const search = el("label", "lan-search");
   const input = el("input");
   input.type = "search";
   input.placeholder = tr("搜索名称、描述、发布者、分类…");
-  input.value = f.q;
+  // 还没提交的输入优先：重画时把字带过来，别让用户看着搜索词自己清空。
+  input.value = pendingQuery ?? f.q;
   input.spellcheck = false;
-  // 输入法合成中（中文 / 日文选词）不重画：元素被摘掉=选词面板一起消失；
-  // 普通打字防抖 250ms：onChange 会把整栏重画（设置控制台里是整块 paintSettings）并同步写一次
-  // localStorage，逐字触发太费。焦点接回由调用方 `paintExtIfOpen()` 按 placeholder 做。
   const apply = (): void => {
     window.clearTimeout(searchTimer);
     searchTimer = 0;
-    f.q = input.value;
+    if (pendingQuery === null) return;
+    f.q = pendingQuery;
+    pendingQuery = null;
     o.onChange();
   };
   input.oninput = (ev: Event) => {
-    if ((ev as InputEvent).isComposing) return;
     window.clearTimeout(searchTimer);
+    searchTimer = 0;
+    if ((ev as InputEvent).isComposing) return; // 合成中不提交、也不排期
+    pendingQuery = input.value;
     searchTimer = window.setTimeout(apply, 250);
   };
-  input.addEventListener("compositionend", apply);
+  input.addEventListener("compositionend", () => {
+    pendingQuery = input.value;
+    apply();
+  });
   search.append(input);
   if (f.q) {
     const clear = el("button", "lan-clear", "×");
