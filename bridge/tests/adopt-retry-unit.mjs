@@ -8,10 +8,12 @@
  * `attached` 回帧就这样被丢掉。一次慢 = 整批接管一起失败。
  *
  * 这条测改后的语义：
- *   1. `adoptOnly`（换脑接管）用更宽的窗口（30s）并重试 —— 一次慢不再一枪定生死；
+ *   1. `adoptOnly`（换脑接管）用更宽的窗口（25s，两次）并重试 —— 一次慢不再一枪定生死；
  *   2. 重试期间不结算链路（页面看不到「pi 进程意外退出」，也不用重新认得这条会话）；
  *   3. 别的路径（发消息时新开进程那条）保持原样：超时就是超时，不替它重试；
- *   4. 老脑被卡住、5 秒强杀之后锁才消失：那一下拿不到锁也要再试，而不是当场判失败。
+ *   4. 老脑被卡住、5 秒强杀之后锁才消失：那一下拿不到锁也要再试，而不是当场判失败；
+ *   5. 认领落地前收到的行先攒着（不处理也不 ack）—— 壳的 ack 单调，先 ack 新行会把更早那批
+ *      「上一代没确认」的行一起裁走；认领一扫尾再按 seq 顺序喂进去，一条不丢、一条不重。
  *
  * Run: node bridge/tests/adopt-retry-unit.mjs   (needs `npm --prefix bridge run build`)
  */
@@ -161,7 +163,7 @@ function makeRpc(link, opts = {}) {
     },
     attachSession: async (id, timeoutMs) => {
       calls.push({ id, timeoutMs });
-      // 第一次就在等回帧的这 30 秒里收到「进程退出了」，然后照旧是一次超时。
+      // 第一次就在等回帧的这 25 秒里收到「进程退出了」，然后照旧是一次超时。
       watchers[0].exit("壳说这个进程退出了");
       throw shellTimeout("attached");
     },
@@ -178,7 +180,7 @@ function makeRpc(link, opts = {}) {
   // whenLinked 一结算就返回，循环还在后面：等它真跑完（间隔是 0），再数到底 attach 了几次。
   await new Promise((r) => setTimeout(r, 50));
   assert.ok("error" in claim, "链路已经结算，认领要如实失败");
-  assert.equal(calls.length, 1, "已经结算的链路不许再 attach 第二、第三次（每次还要等满 30 秒）");
+  assert.equal(calls.length, 1, "已经结算的链路不许再 attach 第二次（那一次还要等满 25 秒）");
   assert.equal(rpc.alive, false);
 }
 
@@ -292,6 +294,62 @@ function makeRpc(link, opts = {}) {
   const claim = await rpc.whenLinked();
   assert.equal("pid" in claim && claim.pid, 4242, "第二轮认领成功");
   assert.equal(uis.length, 1, "同一张表单只能出现一次：页面上多一张就没人答、pi 那边也一直等");
+}
+
+// 9) 认领落地前收到的行不能当场 ack：壳的 ack 是单调的，先 ack 了新行，更早那批「上一代没确认」
+//    的行会被一起裁走 —— 第二次 attach 的快照就空了，那一段永远丢（顺序也会反）。
+{
+  const evt = (tag) => JSON.stringify({ type: "event", event: { type: "agent_start", tag } });
+  const held = [{ seq: 4, line: evt("A") }]; // 上一代脑没确认的那一行，还躺在壳的窗口里
+  let watcher = null;
+  let calls = 0;
+  const acks = [];
+  const link = {
+    watch: (_id, w) => {
+      watcher = w;
+      return () => {};
+    },
+    attachSession: async () => {
+      calls += 1;
+      if (calls === 1) {
+        // 这一轮超时（回帧没等到）。窗口里又进了一行 B —— 它不能在这儿被 ack 掉。
+        held.push({ seq: 5, line: evt("B") });
+        watcher.line(evt("B"), 5);
+        throw shellTimeout("attached");
+      }
+      return {
+        pid: 4242,
+        pending: {
+          fromSeq: held[0]?.seq ?? 6,
+          toSeq: held[held.length - 1]?.seq ?? 5,
+          lines: [...held],
+          overflowed: false,
+        },
+        lastWritten: 5,
+        lastExit: null,
+        lastStderr: null,
+        pendingUi: [],
+      };
+    },
+    spawnSession: () => {
+      throw new Error("接管这条路不许新开进程");
+    },
+    stdin: () => true,
+    // 与壳一样：ack(N) 会把窗口里所有 seq <= N 的行一起裁掉。
+    ack: (_id, seq) => {
+      acks.push(seq);
+      while (held.length && held[0].seq <= seq) held.shift();
+    },
+    kill: () => {},
+  };
+  const rpc = makeRpc(link);
+  const seen = [];
+  rpc.on("event", (ev) => seen.push(ev.event.tag));
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 4242, "重试那轮认领成功");
+  assert.deepEqual(seen, ["A", "B"], "老行和新行都不能丢，而且必须按 seq 顺序交给上层");
+  assert.ok(acks.includes(4) && acks.includes(5), "认领扫尾时这两行都要 ack 回去");
 }
 
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）

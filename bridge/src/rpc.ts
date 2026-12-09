@@ -70,6 +70,13 @@ export class RpcChild extends EventEmitter {
   private linkPending: string[] = [];
   private linkPendingBytes = 0;
   /**
+   * 认领落地前收到的行先攒在这儿。**不能当场处理**：处理完要 ack，而壳的 `broker.ack` 是单调的
+   * （ack(N) 会把窗口里所有 seq<=N 的行一起裁掉）—— 先 ack 了新行，壳里更早那批「上一代没确认」
+   * 的行就被裁走了，第二次 attach 的快照里再也拿不到，那一段尾巴就永远丢了（事件缺口、顺序也反了）。
+   */
+  private readonly linkLive: { line: string; seq: number }[] = [];
+  private linkLiveBytes = 0;
+  /**
    * 已经交给上层的 extension_ui_request 的 id：壳的 pendingUi 要到「回答写回 stdin」才清，
    * 重试 attach 时会把这些表单再交回来一次 —— 按 id 去重，页面才不会多一张同样的表单。
    */
@@ -175,6 +182,16 @@ export class RpcChild extends EventEmitter {
     });
     this.detachLink = link.watch(sessionId, {
       line: (line, seq) => {
+        // 认领落地之前只攒着，不处理也不 ack（理由见 `linkLive` 的注释）。认领一扫尾就按序喂进去。
+        if (!this.linkClaimed) {
+          this.linkLiveBytes += Buffer.byteLength(line);
+          if (this.linkLive.length >= LINK_PENDING_MAX_FRAMES || this.linkLiveBytes > LINK_PENDING_MAX_BYTES) {
+            this.finish("link: 认领前积压的行太多");
+            return;
+          }
+          this.linkLive.push({ line, seq });
+          return;
+        }
         this.handleLine(line);
         // 处理完才 ack：壳据此判断哪一帧可以不用再交给下一个脑。
         if (seq > 0) {
@@ -215,6 +232,7 @@ export class RpcChild extends EventEmitter {
             link.ack(sessionId, seq);
           }
         }
+        this.drainLive(link, sessionId);
         if (got.pending.overflowed) {
           this.emit("log", "换脑时未确认的行超过 8 MB，这一段交给上层从会话文件补齐");
         }
@@ -277,6 +295,25 @@ export class RpcChild extends EventEmitter {
   }
 
   /**
+   * 把认领期间攒下的实时行按序喂掉。快照里已经涵盖的那些（seq <= lastSeq）跳过 —— 那不是丢，
+   * 是同一条在两处出现（上一轮 attach 已经把它推进窗口，这一轮快照又带回来）。
+   */
+  private drainLive(link: BrainLink, sessionId: string): void {
+    const queued = this.linkLive.splice(0);
+    this.linkLiveBytes = 0;
+    for (const { line, seq } of queued) {
+      if (!this._alive) return;
+      if (seq > 0 && seq <= this.lastSeq) continue;
+      this.handleLine(line);
+      if (!this._alive) return;
+      if (seq > 0) {
+        this.lastSeq = Math.max(this.lastSeq, seq);
+        link.ack(sessionId, seq);
+      }
+    }
+  }
+
+  /**
    * 认领壳里现成的子进程，超时可重试。超时几乎总是「脑这一秒正忙」，不是「壳里没有这个进程」——
    * 真是后者的话，重试拿到的是 no-child，结局与不重试一样；而 attach 幂等（壳回的是未 ack 的窗口，
    * 重放时按 `lastSeq` 跳过已经实时收过的行），重试既不多出写者，也不会把行处理两遍。
@@ -307,6 +344,8 @@ export class RpcChild extends EventEmitter {
     this.linkClaimed = false;
     this.linkPending = [];
     this.linkPendingBytes = 0;
+    this.linkLive.length = 0;
+    this.linkLiveBytes = 0;
     this.settleLink?.({ error: new Error(reason) });
     this.settleLink = null;
     this.detachLink?.();
