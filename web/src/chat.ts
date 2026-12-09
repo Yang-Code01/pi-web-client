@@ -403,6 +403,13 @@ export class ChatView {
    * 每发起一轮锚点就换一代，跳转把代数往前推 — 还没跑的那几次钉作废，不能把视口拽回底部。
    */
   private anchorPinRun = 0;
+  /**
+   * 补页期间「贴底」的逐帧窗口（D556）：内容插进来之后还会再长高（代码块高亮 / 字体落位），
+   * 一次贴底和「贴三次」都会留下空当。跟流时在窗口内每帧贴一次；每插入一块就把窗口往后推，
+   * 于是它只在补页期间跑，最后一块落下 260ms 后自己停。
+   */
+  private followSettleRaf = 0;
+  private followSettleUntil = 0;
   /** Something arrived while the user was reading up top. */
   private unread = false;
   private jump: HTMLButtonElement;
@@ -670,6 +677,7 @@ export class ChatView {
     this.cancelPendingJump();
     if (!this.following || !this.hasRoomBelow()) return;
     this.following = false;
+    this.followSettleUntil = 0;
     this.renderJump();
     this.onScrollUp?.();
   }
@@ -753,6 +761,15 @@ export class ChatView {
       if (Math.abs(delta) > 0.5) this.root.scrollTop += delta / this.layoutScale();
     };
   }
+
+  /** 逐帧贴底（D556）：窗口期内每帧把视口按回底部，补页的晚到排版就盖住了。 */
+  private settleFollow = (): void => {
+    this.followSettleRaf = 0;
+    if (!this.following || this.touching) return;
+    if (performance.now() > this.followSettleUntil) return;
+    this.root.scrollTop = this.root.scrollHeight;
+    this.followSettleRaf = requestAnimationFrame(this.settleFollow);
+  };
 
   /** Jump to the bottom and keep following — used by the button, by reset(), and by "I just sent a message". */
   follow(): void {
@@ -1180,9 +1197,23 @@ export class ChatView {
   /**
    * 把锚点钉回它原来的屏幕位置，一共钉三次：插完立刻一次，下一帧一次，150ms 后再一次。
    * 最后一页常带代码块/字体，高度到下一帧还会动一点，只钉一次就漂。
+   *
+   * **跟流时不钉锚，直接贴底**（D556）：`pin` 的目标是「锚点不动」，那是给往上翻的人用的；
+   * 人还在底部看尾部时，插到上面的是别人的过去式，钉锚等于把视口从底部拽下来一整块的高度。
+   * 切会话补页（`chat-hydrate.ts` 每块 24 条）正好走这条路：每块都拽下来一两百像素、
+   * 下一块再拽，用户看到的就是整屏内容上下甩十几秒（探针实测 lastBot 极差 250px）。
    */
   private restoreAnchor(anchor: HTMLElement | null, topBefore: number): void {
     if (!anchor) return;
+    if (this.following && !this.touching) {
+      // 贴底要「持续」贴：补进来的块常带代码块/字体，高度在插入后几十毫秒才落定（2026-12-09
+      // 实测一块 24 条还会再长 160–200px），而且晚到可能晚于下一次插入。一次贴底会把空当留在
+      // 那儿，下一块再贴时就是一次回弹。这里打开逐帧窗口，每块插入都把窗口往后推。
+      this.follow();
+      this.followSettleUntil = performance.now() + 260;
+      if (!this.followSettleRaf) this.followSettleRaf = requestAnimationFrame(this.settleFollow);
+      return;
+    }
     const run = ++this.anchorPinRun;
     let expected = this.pin(anchor, topBefore, null);
     const again = (): void => {
