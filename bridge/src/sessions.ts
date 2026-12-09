@@ -1608,15 +1608,15 @@ export class Session extends EventEmitter {
     });
   }
 
-  /**
-   * 换脑后接管壳里还在跑的进程（D407）：只认领现成那个，宁可「只读预览」也不多出写者；窗口与重试见 `adopt-retry.ts`。
-   */
+  /** 换脑后接管壳里还在跑的进程（D407）：只认领现成那个，宁可「只读预览」也不多出写者；窗口与重试见 `adopt-retry.ts`。 */
   async adopt(): Promise<boolean> {
     if (this.live) return true;
     const link = brainLink();
     const id = this.state.id;
     if (!link || !id) return false;
     if (!(await takeLockOrWait(() => takeLock(id)))) return false;
+    // 等锁那几秒里 reclaim（openLiveNow）可能已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别挂第二个 rpc。
+    if (this.live) return true;
     this.stopTail();
     this.state.owned = true;
     const rpc = new RpcChild({

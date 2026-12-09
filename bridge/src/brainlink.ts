@@ -8,6 +8,25 @@
 import { EventEmitter } from "node:events";
 import { connectControl, type ControlConn, type ControlMessage } from "./host/control.ts";
 
+/**
+ * 壳没在规定时间内回一帧（`ask` 的超时）。带上稳定的 `code`：调用方按它认「超时」，别去匹配人话文案
+ * —— 文案改一个字，接管的重试就静默失效了。
+ */
+export interface ShellTimeout extends Error {
+  code: "shell-timeout";
+  /** 等的是哪种回帧（`attached` / `spawned` / …），也就是 `ask` 的 okType。 */
+  what: string;
+}
+
+export function shellTimeout(what: string): ShellTimeout {
+  return Object.assign(new Error(`壳 ${what} 超时`), { code: "shell-timeout" as const, what });
+}
+
+export function isShellTimeout(err: unknown, what?: string): boolean {
+  const e = err as Partial<ShellTimeout> | null | undefined;
+  return e?.code === "shell-timeout" && (what === undefined || e.what === what);
+}
+
 export interface SpawnRequest {
   sessionId: string;
   argv: string[];
@@ -301,7 +320,7 @@ export class BrainLink extends EventEmitter {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.asks.delete(rid);
-        reject(new Error(`壳 ${okType} 超时`));
+        reject(shellTimeout(okType));
       }, timeoutMs);
       this.asks.set(rid, { resolve: (v) => resolve(v as T), reject, timer, failType });
       if (!this.send({ ...payload, rid })) {

@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import type { AttachResult, BrainLink } from "./brainlink.ts";
+import { isShellTimeout, type AttachResult, type BrainLink } from "./brainlink.ts";
 import { ADOPT_LINK_TIMEOUT_MS, ADOPT_RETRIES, adoptRetryGapMs } from "./adopt-retry.ts";
 import { ensureDir, piChildEnv } from "./paths.ts";
 
@@ -257,8 +257,7 @@ export class RpcChild extends EventEmitter {
       try {
         return await link.attachSession(sessionId, timeoutMs);
       } catch (err) {
-        const why = String((err as Error).message ?? err);
-        if (attempt >= retries || why !== "壳 attached 超时") throw err;
+        if (attempt >= retries || !isShellTimeout(err, "attached")) throw err;
         this.emit("log", `attach 超时，再试一次（${attempt + 1}/${retries}）：${sessionId}`);
         await new Promise((resolve) => setTimeout(resolve, adoptRetryGapMs(attempt)));
       }

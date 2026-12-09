@@ -23,6 +23,7 @@ import path from "node:path";
 process.env.PI_WEB_ADOPT_RETRY_MS = "0";
 import { RpcChild } from "../dist/rpc.js";
 import { takeLockOrWait } from "../dist/adopt-retry.js";
+import { shellTimeout } from "../dist/brainlink.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-attach-retry-"));
 const logPath = path.join(tmp, "rpc.log");
@@ -30,15 +31,21 @@ const logPath = path.join(tmp, "rpc.log");
 /** 假壳：按 `timeouts` 次「超时」之后认领成功，记下每次用的窗口。 */
 function fakeLink(opts) {
   const calls = [];
+  const watchers = [];
   let left = opts.timeouts;
   return {
     calls,
-    watch: () => () => {},
+    watchers,
+    watch: (_id, watcher) => {
+      watchers.push(watcher);
+      return () => {};
+    },
     attachSession: async (id, timeoutMs) => {
       calls.push({ id, timeoutMs });
       if (left > 0) {
         left -= 1;
-        throw new Error("壳 attached 超时");
+        // 与真壳同一条路：超时的错误由 brainlink 的 ask() 造，重试按它的 code 认，不按文案。
+        throw shellTimeout("attached");
       }
       return {
         pid: 4242,
@@ -88,7 +95,9 @@ function makeRpc(link, opts = {}) {
   );
   assert.deepEqual(exits, [], "重试期间链路不该结算（结算了页面就会看到「pi 进程意外退出」）");
   assert.equal(rpc.alive, true, "认领成功之后链路是活的");
-  rpc.destroy?.();
+  // 收尾：壳那边的子进程退出（这条测试里由假壳发一声），日志流跟着关掉，Windows 上才删得掉临时目录。
+  link.watchers.at(-1).exit("测试结束");
+  assert.equal(rpc.alive, false, "子进程退出后链路要结算");
 }
 
 // 2) 一直超时：重试次数用尽才结算，并把原因原样交出来。
