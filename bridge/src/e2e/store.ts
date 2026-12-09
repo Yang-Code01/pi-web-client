@@ -13,7 +13,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ensureDir, quarantineStateFile, readJson, statePath, writeJson } from "../paths.ts";
+import { ensureDir, quarantineStateFile, readJson, readJsonChecked, statePath, writeJson } from "../paths.ts";
 import {
   caseTemplate,
   checkName,
@@ -30,6 +30,18 @@ export function e2eRoot(): string {
 
 export function runsRoot(): string {
   return statePath("e2e-runs");
+}
+
+/**
+ * 目录空了没有：读不动时一律当「没空」。
+ * 不能拿 `dirs()` 的空数组当判据 —— 一次 EMFILE / 句柄占用就会把整组当成空的删掉。
+ */
+function isEmptyDir(dir: string): boolean {
+  try {
+    return fs.readdirSync(dir).length === 0;
+  } catch {
+    return false;
+  }
 }
 
 function dirs(dir: string): string[] {
@@ -156,7 +168,7 @@ function dropOld(root: string, from: { group: string; name: string }): void {
   try {
     fs.rmSync(inside(root, from.group, from.name), { recursive: true, force: true });
     const oldGroup = path.join(root, from.group);
-    if (dirs(oldGroup).length === 0) fs.rmSync(oldGroup, { recursive: true, force: true });
+    if (isEmptyDir(oldGroup)) fs.rmSync(oldGroup, { recursive: true, force: true });
   } catch {
     /* 删不掉旧目录只影响观感 */
   }
@@ -179,15 +191,21 @@ function baseOf(from: { group: string; name: string } | null, group: string, nam
   return (from ? readCase(from.group, from.name) : null) ?? readCase(group, name);
 }
 
-/** 改名前的旧目录：整块搬（搬不动就等写完再删）并把账本带过去。 */
+/**
+ * 改名前的旧目录：整块搬（搬不动就等写完再删）并把账本带过去。
+ * 搬成功也要看一眼旧组还剩下什么：把某组最后一条改名到别的组，旧组就空了（D554：没有空组）。
+ */
 function moveOld(
   root: string,
   from: { group: string; name: string },
   to: { group: string; name: string; abs: string },
 ): boolean {
   const moved = moveDir(root, from, to.abs);
-  if (moved) moveRuns(from.group, from.name, to.group, to.name);
-  return moved;
+  if (!moved) return false;
+  moveRuns(from.group, from.name, to.group, to.name);
+  const oldGroup = path.join(root, from.group);
+  if (oldGroup !== path.dirname(to.abs) && isEmptyDir(oldGroup)) fs.rmSync(oldGroup, { recursive: true, force: true });
+  return true;
 }
 
 /**
@@ -203,6 +221,8 @@ export function saveCase(input: SaveCaseInput): E2eCase {
   const root = ensureDir(e2eRoot());
   const abs = inside(root, group, name);
   const renaming = isRename(from, group, name);
+  // 改名的目标已经有东西就不能静默覆盖（renameGroup 撞名也是报「已经存在」）：面板弹错，盘上不动。
+  if (renaming && fs.existsSync(abs)) throw new Error(`「${group}」里已经有叫「${name}」的用例了`);
   const base = baseOf(from, group, name);
   const meta = mergeMeta(input, base, group, name, Date.now());
   const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
@@ -244,7 +264,7 @@ export function removeCase(group: string, name: string): boolean {
     dropRuns(group, name);
     // 组空了就不存在了（D554：没有空组）。
     const groupDir = path.join(e2eRoot(), group);
-    if (!dirs(groupDir).length) fs.rmSync(groupDir, { recursive: true, force: true });
+    if (isEmptyDir(groupDir)) fs.rmSync(groupDir, { recursive: true, force: true });
     return true;
   } catch {
     return false;
@@ -313,9 +333,12 @@ export function recordRun(group: string, name: string, run: Partial<E2eRun>): E2
     sessionId: typeof run.sessionId === "string" ? run.sessionId : "",
     note: typeof run.note === "string" ? run.note.slice(0, 2000) : "",
   };
-  // 读坏了就先留档再从空账本起：丢一次结果比拿空账本覆盖掉以往 5 次强（paths.ts 的规矩）。
+  // 读坏了先留档；留档失败（目录只读 / 被独占）就**别写** —— 否则一条新结果会把以往 5 次全覆盖掉
+  // （paths.ts 对 quarantineStateFile 的约定就是「失败要暂停落盘」）。
   const file = path.join(runsRoot(), group, `${name}.json`);
-  if (fs.existsSync(file) && !readJson<unknown>(file, null)) quarantineStateFile(file);
+  if (fs.existsSync(file) && !readJsonChecked<unknown>(file, null).ok && quarantineStateFile(file) === null) {
+    throw new Error("账本能读坏也能留档才敢继续：现在留不了档，先别记这一笔");
+  }
   const runs = [entry, ...readRuns(group, name)].slice(0, RUN_KEEP);
   writeRuns(group, name, runs);
   return runs;

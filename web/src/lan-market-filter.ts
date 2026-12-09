@@ -99,21 +99,42 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   return rail;
 }
 
-function lanList(o: LanMarketBodyOpts): HTMLElement {
+/**
+ * 搜索框。面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
+ * - 输入法合成中（中文 / 日文选词）不触发 onChange —— 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢；
+ * - 重建后把焦点与光标接回去，否则每敲一个字符焦点就丢一次。
+ */
+function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
   const { filter: f } = o;
-  const body = el("div", "lan-body");
-  const tools = el("div", "lan-tools");
   const search = el("label", "lan-search");
   const input = el("input");
   input.type = "search";
   input.placeholder = tr("搜索名称、描述、发布者、分类…");
   input.value = f.q;
   input.spellcheck = false;
-  input.oninput = () => {
+  // 面板每次 onChange 都整栏重建，这个输入框会跟着换新：把光标位置记下来，重建后接回去，
+  // 否则每敲一个字符焦点就丢一次。输入法合成中（中文 / 日文选词）一律不触发重画 ——
+  // 元素被摘掉=选词面板一起消失，假名 / 拼音直接丢。
+  input.oninput = (ev: Event) => {
+    if ((ev as InputEvent).isComposing) return;
+    caret = input.selectionStart ?? input.value.length;
     f.q = input.value;
     o.onChange();
   };
+  input.addEventListener("compositionend", () => {
+    caret = input.value.length;
+    f.q = input.value;
+    o.onChange();
+  });
   search.append(input);
+  if (caret !== null) {
+    const at = caret;
+    caret = null;
+    queueMicrotask(() => {
+      input.focus();
+      input.setSelectionRange(at, at);
+    });
+  }
   if (f.q) {
     const clear = el("button", "lan-clear", "×");
     clear.type = "button";
@@ -125,6 +146,17 @@ function lanList(o: LanMarketBodyOpts): HTMLElement {
     };
     search.append(clear);
   }
+  return search;
+}
+
+/** 重建前记下的光标位置：面板整栏重画后靠它把焦点接回去（一次只可能有一个搜索框）。 */
+let caret: number | null = null;
+
+function lanList(o: LanMarketBodyOpts): HTMLElement {
+  const { filter: f } = o;
+  const body = el("div", "lan-body");
+  const tools = el("div", "lan-tools");
+  const search = lanSearchBox(o);
   const sort = el("select", "lan-sort");
   sort.title = tr("排序");
   for (const s of SORTS) {

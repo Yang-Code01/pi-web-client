@@ -69,6 +69,17 @@ export function looksLikeTicket(group: string): boolean {
   return /^[A-Z][A-Z0-9_]{1,19}-\d+$/.test(String(group ?? "").trim());
 }
 
+/**
+ * 帧 / MCP 参数里的 `unknown` 收口：字符串原样、数字转字符串、别的一律空串。
+ * 两处（frames / mcp）原来各存一份逐字相同的实现，改一处漏一处就会出两套口径。
+ */
+export function asText(v: unknown, max = 2000): string {
+  let out = "";
+  if (typeof v === "string") out = v;
+  else if (typeof v === "number") out = String(v);
+  return out.length > max ? out.slice(0, max) : out;
+}
+
 function str(v: unknown, max = 2000): string {
   if (typeof v !== "string") return "";
   return v.length > max ? v.slice(0, max) : v;

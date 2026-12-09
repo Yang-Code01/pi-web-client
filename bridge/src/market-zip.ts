@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { unzipSync, zipSync } from "fflate";
+import { Unzip, UnzipInflate, zipSync } from "fflate";
 
 export const MAX_FILE = 16 * 1024 * 1024;
 export const MAX_TOTAL = 64 * 1024 * 1024;
@@ -19,16 +19,14 @@ export function safeName(raw: string): string {
   return s;
 }
 
-/** zip 里的文件名必须落在 payload/ 下，不接受绝对路径、..、盘符、NUL、node_modules。 */
+/**
+ * zip 里的文件名必须落在 `payload/` 下，不接受 `..` / NUL / `node_modules`。
+ * 盘符与绝对路径在这一层挡不到（`payload/C:/x` 是合法相对名），真正兜住它们的是
+ * `writePayload` 里的 `path.resolve` + 前缀校验 —— 别人看到这里没有盘符判断也别慌。
+ */
 export function safeRelative(name: string): string {
   const p = name.replace(/\\/g, "/");
-  if (
-    !p.startsWith("payload/") ||
-    p.includes("\0") ||
-    p.split("/").includes("..") ||
-    /^[A-Za-z]:/.test(p) ||
-    p.includes("node_modules/")
-  )
+  if (!p.startsWith("payload/") || p.includes("\0") || p.split("/").includes("..") || p.includes("node_modules/"))
     return "";
   const rel = p.slice("payload/".length);
   return rel && !rel.endsWith("/") ? rel : "";
@@ -40,31 +38,54 @@ function mb(bytes: number): string {
 }
 
 export function extractPayload(zip: Buffer): Map<string, Uint8Array> {
-  // 限额必须在**解压前**拿条目声明的原始大小算一道：远端节点发来的 zip 只要压缩比够高，
-  // 先全量 `unzipSync` 再检查就已经把内存吃掉了（限额变成了事后响）。
+  // 用流式解包，不先 `unzipSync`：限额要按条目声明的原始大小在**解压前**挡一道（压缩比高的包
+  // 否则能把内存吃光），而每条真实解出多少字节也要能核对 —— `unzipSync` 会按声明大小预分配、
+  // 数据更多时静默截断，拿它的产物比长度永远对得上，等于没检查。
+  const out = new Map<string, Uint8Array>();
+  const unzipper = new Unzip();
+  unzipper.register(UnzipInflate);
   let total = 0;
   let count = 0;
-  const entries = unzipSync(new Uint8Array(zip), {
-    filter: (f) => {
-      if (f.name === "manifest.json") return false;
-      const rel = safeRelative(f.name);
-      if (!rel) return false;
-      if (++count > MAX_FILES) throw new Error(`文件太多（上限 ${MAX_FILES}）`);
-      if (f.originalSize > MAX_FILE) throw new Error(`单文件太大（上限 ${mb(MAX_FILE)}）：${rel}`);
-      total += f.originalSize;
-      if (total > MAX_TOTAL) throw new Error(`解压后总量超过 ${mb(MAX_TOTAL)}`);
-      return true;
-    },
-  });
-  const out = new Map<string, Uint8Array>();
-  for (const [name, data] of Object.entries(entries)) {
-    const rel = safeRelative(name);
-    // 声明的大小不可信：解完再对真字节数查一遍（解压前那道挡的是峰值，这道挡的是骗人的头）。
-    if (!rel) continue;
-    if (data.byteLength > MAX_FILE) throw new Error(`单文件太大（上限 ${mb(MAX_FILE)}）：${rel}`);
-    out.set(rel, data);
-  }
+  let failure = "";
+  unzipper.onfile = (file) => {
+    const rel = safeRelative(file.name);
+    if (!rel) return;
+    // 声明大小可能缺（fflate 的类型是可选的）：缺就按「不知道」处理，后面不做长度核对。
+    const declared = file.originalSize ?? -1;
+    if (++count > MAX_FILES) throw new Error(`文件太多（上限 ${MAX_FILES}）`);
+    if (declared > MAX_FILE) throw new Error(`单文件太大（上限 ${mb(MAX_FILE)}）：${rel}`);
+    total += Math.max(declared, 0);
+    if (total > MAX_TOTAL) throw new Error(`解压后总量超过 ${mb(MAX_TOTAL)}`);
+    const chunks: Uint8Array[] = [];
+    let got = 0;
+    file.ondata = (err, chunk, final) => {
+      if (err) {
+        failure = err instanceof Error ? err.message : String(err);
+        return;
+      }
+      chunks.push(chunk);
+      got += chunk.length;
+      if (!final) return;
+      // 声明的 originalSize 与真解出来的字节数对不上 = 头在撒谎，装进去只会是半截文件。
+      if (declared >= 0 && got !== declared) failure = `包里的文件大小与声明的对不上：${rel}`;
+      else out.set(rel, concat(chunks, got));
+    };
+    file.start();
+  };
+  unzipper.push(new Uint8Array(zip), true);
+  if (failure) throw new Error(failure);
   return out;
+}
+
+/** 按已知总长拼起来（`Buffer.concat` 只吃 Buffer，这里拿到的是 Uint8Array 片段）。 */
+function concat(chunks: Uint8Array[], size: number): Uint8Array {
+  const one = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    one.set(c, at);
+    at += c.length;
+  }
+  return one;
 }
 
 /** 把本机目录打成 `payload/**` 的 zip（一键发布）。`prefix` 指 zip 里那层目录（e2e 用例按用例名分层）。 */
@@ -89,12 +110,13 @@ export function zipDirectory(dir: string, prefix = "payload/"): Buffer<ArrayBuff
         continue;
       }
       if (!ent.isFile()) continue;
-      const data = fs.readFileSync(next);
       if (++count > MAX_FILES) throw new Error(`文件太多（上限 ${MAX_FILES}）`);
-      if (data.byteLength > MAX_FILE) throw new Error(`单文件太大（上限 ${mb(MAX_FILE)}）：${relNext}`);
-      total += data.byteLength;
+      // 先 stat 再读：目录里躺着一个几 GB 的录像时，别先把它整份吃进内存再报「太大了」。
+      const size = fs.statSync(next).size;
+      if (size > MAX_FILE) throw new Error(`单文件太大（上限 ${mb(MAX_FILE)}）：${relNext}`);
+      total += size;
       if (total > MAX_TOTAL) throw new Error(`打包后总量超过 ${mb(MAX_TOTAL)}`);
-      files[`${prefix}${relNext}`] = new Uint8Array(data);
+      files[`${prefix}${relNext}`] = new Uint8Array(fs.readFileSync(next));
     }
   };
   walk(abs, "");

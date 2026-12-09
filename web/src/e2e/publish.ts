@@ -26,19 +26,23 @@ function shortHash(text: string): string {
 
 /**
  * 市场条目的 id（`(publisher, id)` 是主键，改版靠 version 往上走，所以 id 必须稳定）。
- * id 有 64 字上限（`safeName`），超了就用组名 + 名字的短哈希，人能认的部分交给 `name` 字段。
+ *
+ * 组名 / 用例名里可能有 `/`（比如「登录/注册」），而桥侧 `safeName` 会直接拒掉带路径分隔符的 id，
+ * 报的还是一句「manifest.json 缺 id / name」。所以先换成 `-`，超长再折成短哈希。
  */
 export function e2eMarketId(group: string, name: string): string {
-  const raw = `e2e-${group}-${name}`;
+  const clean = (s: string): string => s.replace(/[\\/:*?"<>|\0]/g, "-");
+  const raw = clean(`e2e-${group}-${name}`);
   if (raw.length <= 64) return raw;
-  return `e2e-${group.slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`;
+  return clean(`e2e-${group.slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`);
 }
 
 interface MarketPublishFrame {
   type: "market.publish";
   cwd: string | null;
   input: {
-    item: { id: string; type: "e2e"; name: string; description: string };
+    // 不带 `description`：桥会拿用例的「期望」当描述，这里塞空串会把它盖掉。
+    item: { id: string; type: "e2e"; name: string };
     source: { kind: "e2e"; group: string; name: string };
     scope: "global";
   };
@@ -49,7 +53,7 @@ function frameOf(one: E2ePublishTarget, cwd: string | null): MarketPublishFrame 
     type: "market.publish",
     cwd,
     input: {
-      item: { id: e2eMarketId(one.group, one.name), type: "e2e", name: one.name, description: "" },
+      item: { id: e2eMarketId(one.group, one.name), type: "e2e", name: one.name },
       // 组 / 用例名交给桥自己定位：页面不传路径，免得变成一条能读任意目录的通道。
       source: { kind: "e2e", group: one.group, name: one.name },
       scope: "global",

@@ -8,7 +8,7 @@
  * 跑只是建会话 + 替用户发第一句，剩下的交给 pi（D557）。
  */
 import path from "node:path";
-import { caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
+import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { e2eMcpInfo } from "./mcp.ts";
 
@@ -47,10 +47,6 @@ interface E2eFrame {
   force?: unknown;
 }
 
-function str(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
-}
-
 /** 这个帧归不归我们用（`index.ts` 里那一行判据）。 */
 export function isE2eFrame(type: unknown): boolean {
   return typeof type === "string" && type.startsWith("e2e.");
@@ -60,7 +56,7 @@ type Handler = (msg: E2eFrame, ctx: E2eFrameCtx) => Promise<void> | void;
 
 /**
  * 会改盘 / 会替你开跑的帧。它们跟 `create` / `mkdir` 那批一样要口令窗口（`requireStepUp`），
- * 而且隧道来的连接一槕拒 —— 用例库经公网只能看。
+ * 而且隧道来的连接一概拒 —— 用例库经公网只能看。
  */
 const WRITE_FRAMES = new Set(["e2e.save", "e2e.delete", "e2e.group.rename", "e2e.run", "e2e.record"]);
 

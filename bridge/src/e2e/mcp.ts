@@ -20,6 +20,7 @@ import path from "node:path";
 import type http from "node:http";
 import { agentDir, APP_NAME, ensureDir, readJson, statePath, writeJson } from "../paths.ts";
 import { readRawOr, json } from "../http-io.ts";
+import { asText as str } from "./model.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, saveCase } from "./store.ts";
 
 export const E2E_MCP_PATH = "/mcp/e2e";
@@ -96,18 +97,20 @@ export function e2eMcpInfo(): { name: string; url: string | null; registered: bo
  * 靠 `tool_search` 按需取（D556）。返回是否登记成功。
  */
 export function registerE2eMcp(port: number): boolean {
-  const url = e2eMcpUrl(port);
-  const cfg = readConfig();
-  const servers = (cfg.mcpServers ??= {});
-  const cur = servers[E2E_MCP_NAME];
-  if (cur && !String(cur.url ?? "").includes(E2E_MCP_PATH)) return false;
-  servers[E2E_MCP_NAME] = {
-    ...cur,
-    url,
-    exposure: "deferred",
-    description: "回归用例库：列组 / 列用例 / 读一条 / 存一条 / 记一次结果（e2e）。",
-  };
+  // 整段都兜住：`e2eMcpUrl` 会去状态目录写 token，状态目录只读 / ENOSPC 时那一下会抛，
+  // 而这里是 `main()` 里裸调的 —— 一个便利功能不能把桥带走在 listen 之前。
   try {
+    const url = e2eMcpUrl(port);
+    const cfg = readConfig();
+    const servers = (cfg.mcpServers ??= {});
+    const cur = servers[E2E_MCP_NAME];
+    if (cur && !String(cur.url ?? "").includes(E2E_MCP_PATH)) return false;
+    servers[E2E_MCP_NAME] = {
+      ...cur,
+      url,
+      exposure: "deferred",
+      description: "回归用例库：列组 / 列用例 / 读一条 / 存一条 / 记一次结果（e2e）。",
+    };
     writeJson(mcpFile(), cfg);
     return true;
   } catch {
@@ -191,11 +194,6 @@ function text(payload: unknown): ToolResult {
   return {
     content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2) }],
   };
-}
-
-/** 参数都是 `unknown`（JSON）：只认字符串，别的当空。 */
-function str(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
 }
 
 function listCasesTool(args: Record<string, unknown>): ToolResult {

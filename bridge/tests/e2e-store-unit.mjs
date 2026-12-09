@@ -110,7 +110,7 @@ test("改名：用例搬到新名字，旧目录不留幽灵，账本跟着走",
 
 test("改名时整块搬目录：shots/ 这类附带文件不能跟着名字一起没了", () => {
   // 自己一个组：别的用例还在用 ABC-123 里那条，别把它们的现场搅了。
-  saveCase({ group: "SHOTS-1", name: "带截图", command: "echo hi" });
+  saveCase({ group: "SHOTS-1", name: "带截图", meta: { command: "echo hi" } });
   const dir = path.join(e2eRoot(), "SHOTS-1", "带截图");
   fs.mkdirSync(path.join(dir, "shots"), { recursive: true });
   fs.writeFileSync(path.join(dir, "shots", "a.png"), "fake-png");

@@ -21,6 +21,7 @@ process.env.PI_WEB_STATE = stateRoot;
 
 const { normalizeRecord } = await import("../../peer/src/market.ts");
 const { installE2eCase, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
+const { extractPayload } = await import("../src/market-zip.ts");
 const { e2eRoot } = await import("../src/e2e/store.ts");
 
 let failed = 0;
@@ -127,8 +128,19 @@ test("非法名字直接拒，盘上不留东西", () => {
   assert.ok(!fs.existsSync(path.join(stateRoot, "etc")));
 });
 
-test("空包拒装", () => {
-  assert.throws(() => installE2eCase({ id: "x", name: "n", category: "g" }, Buffer.alloc(0)), /./);
+test("空包拒装：报的是「payload/ 里没有文件」，不是随便一个崩溃", () => {
+  assert.throws(() => installE2eCase({ id: "x", name: "n", category: "g" }, Buffer.alloc(0)), /payload\/ 里没有文件/);
+});
+
+test("包头谎报解压后大小：不静默装成半截，直接报错", () => {
+  // 把本地文件头里「解压后大小」（offset 22，4 字节小端）改小 —— 这是 unzipSync 会静默截断的那种包。
+  const text = "# 内容足够长 ".repeat(20);
+  const good = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from(text)) }));
+  const lie = Buffer.from(good);
+  lie.writeUInt32LE(10, 22);
+  assert.throws(() => extractPayload(lie), /与声明的对不上/);
+  // 中文是 3 字节：按 UTF-8 字节数比，不是按字符串长度。
+  assert.equal(extractPayload(good).get("CASE.md").length, Buffer.byteLength(text));
 });
 
 test("读回来：命令 / 期望 / 票号来自 case.json；没有 CASE.md 就发不了", () => {

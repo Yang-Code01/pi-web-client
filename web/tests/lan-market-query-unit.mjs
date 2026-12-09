@@ -147,11 +147,12 @@ test("坏掉的持久化状态回默认，而不是把列表清空", () => {
   // 写不进去也不能炸（隐私模式 / 配额）。
   q.saveLanFilter(q.emptyLanFilter());
   globalThis.localStorage = {
-    getItem: () => JSON.stringify({ cats: ["x"], type: "nope", installed: 1, sort: "bad", q: 5 }),
+    getItem: () => JSON.stringify({ cats: ["x", ""], type: "nope", installed: 1, sort: "bad", q: 5 }),
     setItem: () => {},
   };
   const f = q.readLanFilter();
-  assert.deepEqual(f.cats, ["x"]);
+  // 空串 = 「未分类」那一档，必须留下：`filter(Boolean)` 会把它剔掉，刷新后筛选静默变成「全部」。
+  assert.deepEqual(f.cats, ["x", ""]);
   assert.equal(f.type, "");
   assert.equal(f.installed, false);
   assert.equal(f.sort, "at");

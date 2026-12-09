@@ -125,10 +125,9 @@ export class E2eLibrary {
   private draft: Draft | null = null;
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; name: string } | null = null;
-  /** 删除的两步确认（点一次变红问一次，3 秒内再点才删）。 */
-  /** 删除的两步确认：记的是哪一条 —— 只记时间会让「在 A 上点出的确认」把 B 一次点掉。 */
-  private armDelete: { group: string; name: string; at: number } | null = null;
-  private groupRename: { input: HTMLInputElement } | null = null;
+  /** 删除的两步确认记的是哪一条；改组名记的是输入框 + 打开它时那一组（`from` 不能临时读）。 */
+  private armDelete: { group: string; name: string } | null = null;
+  private groupRename: { input: HTMLInputElement; from: string } | null = null;
   private els: Record<string, HTMLElement> = {};
 
   constructor(host: E2eHost) {
@@ -404,6 +403,7 @@ export class E2eLibrary {
         this.name = null;
         this.current = null;
         this.draft = null;
+        this.groupRename = null;
         this.paint();
         const first = this.groupCases()[0];
         if (first) this.read(g.name, first.name);
@@ -418,18 +418,21 @@ export class E2eLibrary {
   private groupRenameBox(): HTMLElement {
     const box = el("div", "e2e-rename");
     if (this.groupRename) {
-      const input = this.groupRename.input;
-      input.value = this.group ?? "";
+      const { input, from } = this.groupRename;
+      // 不回填 `input.value`：每次 paint 都覆盖一遍会把用户正在敲的字冲掉。
       const ok = el("button", "btn primary", tr("保存"));
       ok.type = "button";
       ok.onclick = () => {
         const to = input.value.trim();
-        if (!to || to === this.group) {
+        if (!to || to === from) {
           this.groupRename = null;
           this.paint();
           return;
         }
-        this.host.send({ type: "e2e.group.rename", from: this.group, to });
+        // `from` 用打开时记下的那一组：中途点过别的组也不能把人家整组改名。
+        this.host.send({ type: "e2e.group.rename", from, to });
+        this.groupRename = null;
+        this.paint();
       };
       const no = el("button", "btn ghost", tr("取消"));
       no.type = "button";
@@ -446,7 +449,8 @@ export class E2eLibrary {
     ren.onclick = () => {
       const input = el("input", "e2e-input");
       input.placeholder = tr("新的组名");
-      this.groupRename = { input };
+      input.value = this.group ?? "";
+      this.groupRename = { input, from: this.group ?? "" };
       this.paint();
     };
     box.append(ren);
@@ -559,10 +563,12 @@ export class E2eLibrary {
     del.type = "button";
     del.onclick = () => {
       if (!armed) {
-        this.armDelete = { group: one.group, name: one.name, at: Date.now() };
+        const mine = { group: one.group, name: one.name };
+        this.armDelete = mine;
         this.paint();
+        // 只清自己这一次：在 A 上点出的确认，不能把 2 秒后 B 的确认窗口一起收掉。
         window.setTimeout(() => {
-          if (this.armDelete) {
+          if (this.armDelete === mine) {
             this.armDelete = null;
             this.paint();
           }
@@ -757,8 +763,8 @@ export class E2eLibrary {
       cwd: d.cwd,
       expect: d.expect,
       jira: d.jira,
-      // 正文只要有内容就原样交回去（新建也一样）：以前新建时无条件丢掉，用户写好的步骤被骨架覆盖。
-      ...(d.body.trim() ? { body: d.body } : {}),
+      // 已有用例的正文一律交回去（清空是有效操作）；新建时留空才让桥写骨架。
+      ...(d.isNew && !d.body.trim() ? {} : { body: d.body }),
       ...(renamed && d.from ? { from: d.from } : {}),
     });
   }
