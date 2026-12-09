@@ -206,6 +206,51 @@ function makeRpc(link, opts = {}) {
   assert.equal(calls, 3, "总共试 3 次就放弃，别把接管无限拖下去");
 }
 
+// 7) 重试的 attach 快照里还带着「已经实时收过」的行（ack 还在路上）：只补 ack，不能处理第二遍。
+{
+  const live = JSON.stringify({ type: "event", event: { type: "agent_start" } });
+  let first = true;
+  let watcher = null;
+  const acks = [];
+  const link = {
+    watch: (_id, w) => {
+      watcher = w;
+      return () => {};
+    },
+    attachSession: async () => {
+      if (first) {
+        first = false;
+        // 壳回 attach 之前就已经把这个脑记成 owner 了：这次超时的窗口里，行照样推过来、被处理并 ack。
+        watcher.line(live, 7);
+        throw shellTimeout("attached");
+      }
+      // 壳的未确认窗口要到 ack 到账才裁，于是第二次 attach 的快照里还有这一行。
+      return {
+        pid: 4242,
+        pending: { fromSeq: 7, toSeq: 7, lines: [{ seq: 7, line: live }], overflowed: false },
+        lastWritten: 7,
+        lastExit: null,
+        lastStderr: null,
+        pendingUi: [],
+      };
+    },
+    spawnSession: () => {
+      throw new Error("接管这条路不许新开进程");
+    },
+    stdin: () => true,
+    ack: (_id, seq) => acks.push(seq),
+    kill: () => {},
+  };
+  const rpc = makeRpc(link);
+  const events = [];
+  rpc.on("event", (ev) => events.push(ev));
+  rpc.start();
+  const claim = await rpc.whenLinked();
+  assert.equal("pid" in claim && claim.pid, 4242, "第二轮认领成功");
+  assert.equal(events.length, 1, "同一行只许处理一次：重放的表单会多出一张、卡片会再画一遍");
+  assert.ok(acks.includes(7), "跳过的那一行也要补 ack，壳才敢把它从窗口里裁掉");
+}
+
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）
 
 fs.rmSync(tmp, { recursive: true, force: true });

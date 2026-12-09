@@ -59,6 +59,13 @@ export class RpcChild extends EventEmitter {
   private linkClaimed = false;
   private linkPending: string[] = [];
   private linkPendingBytes = 0;
+  /**
+   * 已经实时处理过的最大行号。壳在回 attach 之前就把这个脑记成 owner 了（host.ts 的 attach 分支），
+   * 所以回帧超时、重试的那段窗口里行照样会推过来、被处理并 ack；而壳的未确认窗口要到 ack 到账才裁。
+   * 重试的快照可能还带着这一行 —— 按行号跳过，只补 ack，别再 handleLine 一遍
+   * （重放的 extension_ui_request 会多出一张表单，event 会把卡片再画一次）。
+   */
+  private lastSeq = 0;
   /** 认领的最终结果：adopt() 要等它落地才敢说「接管了」。成功/失败都 resolve，避免没人接的 rejection。 */
   private linkResult: Promise<{ pid: number } | { error: Error }> | null = null;
   private settleLink: ((v: { pid: number } | { error: Error }) => void) | null = null;
@@ -155,7 +162,10 @@ export class RpcChild extends EventEmitter {
       line: (line, seq) => {
         this.handleLine(line);
         // 处理完才 ack：壳据此判断哪一帧可以不用再交给下一个脑。
-        if (seq > 0) link.ack(sessionId, seq);
+        if (seq > 0) {
+          this.lastSeq = Math.max(this.lastSeq, seq);
+          link.ack(sessionId, seq);
+        }
       },
       stderr: (text) => {
         this.stderrBuf = (this.stderrBuf + text).slice(-4000);
@@ -178,9 +188,17 @@ export class RpcChild extends EventEmitter {
         // 这时既不能再 ack，也不能继续喂后面的行，否则壳会把下一次接管该重放的数据删掉。
         for (const { line, seq } of got.pending.lines) {
           if (!this._alive) return;
+          // 这一行在等回帧（或重试）的那段窗口里已经实时收过了，只是 ack 还在路上：补个 ack 就够。
+          if (seq > 0 && seq <= this.lastSeq) {
+            link.ack(sessionId, seq);
+            continue;
+          }
           this.handleLine(line);
           if (!this._alive) return;
-          if (seq > 0) link.ack(sessionId, seq);
+          if (seq > 0) {
+            this.lastSeq = Math.max(this.lastSeq, seq);
+            link.ack(sessionId, seq);
+          }
         }
         if (got.pending.overflowed) {
           this.emit("log", "换脑时未确认的行超过 8 MB，这一段交给上层从会话文件补齐");
@@ -240,8 +258,9 @@ export class RpcChild extends EventEmitter {
 
   /**
    * 认领壳里现成的子进程，超时可重试。超时几乎总是「脑这一秒正忙」，不是「壳里没有这个进程」——
-   * 真是后者的话，重试拿到的是 no-child，结局与不重试一样；而 attach 幂等（壳回的是未 ack 的窗口），
-   * 重试既不多出写者，也不会把行重放两遍。中间不结算链路，页面也就看不到「pi 进程意外退出」。
+   * 真是后者的话，重试拿到的是 no-child，结局与不重试一样；而 attach 幂等（壳回的是未 ack 的窗口，
+   * 重放时按 `lastSeq` 跳过已经实时收过的行），重试既不多出写者，也不会把行处理两遍。
+   * 中间不结算链路，页面也就看不到「pi 进程意外退出」。
    */
   private async attachWithRetry(link: BrainLink, sessionId: string): Promise<AttachResult> {
     // 只有换脑接管（`adoptOnly`）开重试：发消息那条路一次慢就该报出来，别替它等。
