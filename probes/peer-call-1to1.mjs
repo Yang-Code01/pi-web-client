@@ -297,6 +297,7 @@ console.log(
 check("A 历史出现通话卡", cardA.includes("语音通话"), cardA);
 check("B 历史出现通话卡", cardB.includes("语音通话"), cardB);
 // 拒接：A 再打一次，B 点拒绝；A 看到未接听，B 不新增通话卡。
+const cardsBefore = await frame.locator(".call-card").count();
 // 先把 B 的面板关掉，来电才会回到主页面横幅；A 保持已打开的话题。
 const closeB = pb.locator(".peer-head-acts button").filter({ hasText: "关闭" });
 if (await closeB.count()) await closeB.first().click();
@@ -307,7 +308,6 @@ await sleep(11_000);
 await callBtn.click();
 await ring.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
 check("B 第二次来电横幅", await ring.isVisible());
-const cardsBefore = await frame.locator(".call-card").count();
 await pb.locator(".pcr-btn.no").click();
 await pa.waitForTimeout(900);
 const toastText = (
@@ -317,7 +317,9 @@ const toastText = (
     .catch(() => [])
 ).join(" / ");
 check("A 看到对方未接听", /未接听|已拒绝/.test(toastText), toastText);
-check("B 拒接后不新增通话卡", (await frame.locator(".call-card").count()) === cardsBefore);
+await pb.goto(`${base(B)}/peer`);
+await pb.waitForTimeout(600);
+check("B 拒接后不新增通话卡", (await pb.locator(".call-card").count()) === cardsBefore);
 await pa.waitForTimeout(800);
 check("页面没有未捕获异常", errors.length === 0, errors.join(" | "));
 

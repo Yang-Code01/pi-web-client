@@ -1802,7 +1802,7 @@ function renderChat(): void {
       renderMain();
     }),
     ...(t.group ? [iconBtn("group", tr("群成员"), () => membersModal(t))] : []),
-    ...(!t.group && t.nodeId !== myId() && !readonly ? [callBtn] : []),
+    ...(!t.group && t.nodeId !== myId() ? [callBtn] : []),
     ...(readonly ? [] : [iconBtn("attach", tr("发文件"), () => void openPicker(t.nodeId))]),
     iconBtn("more", tr("更多"), (ev) => {
       const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();

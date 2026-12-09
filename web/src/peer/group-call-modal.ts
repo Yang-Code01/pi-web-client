@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { CALL_CAPABILITY } from "./capabilities.ts";
 import { h, iconBtn } from "./dom.ts";
 import type { CallUi } from "./call-ui.ts";
 import { openPeerDialog, type PeerDialog } from "./dialog-shell.ts";
@@ -26,7 +27,7 @@ export interface GroupCallHost {
 export function buildGroupCallModal(target: GroupCallTarget, host: GroupCallHost): PeerDialog {
   const members = target.members.filter((m) => m.nodeId !== target.selfId);
   const online = new Map(host.online.map((p) => [p.nodeId, p]));
-  const supports = (nodeId: string): boolean => online.get(nodeId)?.capabilities?.includes("call-v1") === true;
+  const supports = (nodeId: string): boolean => online.get(nodeId)?.capabilities?.includes(CALL_CAPABILITY) === true;
   const callable = members.filter((m) => supports(m.nodeId)).slice(0, 49);
   const unsupported = members.filter((m) => online.has(m.nodeId) && !supports(m.nodeId));
 

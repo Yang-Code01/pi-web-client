@@ -1107,7 +1107,7 @@ async function main(): Promise<void> {
     }
 
     // RMS 一键启动的工具口（loopback only）：只认回环对端 + 会话级令牌，动作与页面那套一样。
-
+    if (await handleRmsTool(req, res, url, publicReq, (t) => sessions.byLoopbackToken(t))) return;
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
     // `gh` 壳跑在子进程里，比页面更没有 cookie：和 /api/mail/tool、/api/preview/open 一样站在
     // cookie 闸**前面**，只认回环对端 + 会话级令牌（`x-pi-loopback`）。这一条很关键：哪怕只是落到

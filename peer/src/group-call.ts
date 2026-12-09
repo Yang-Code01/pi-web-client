@@ -48,6 +48,8 @@ interface GroupSession {
   screenTrack?: MediaStreamTrack;
   screenAudioTrack?: MediaStreamTrack;
   screenTier?: string;
+  /** 上一次广播的最响成员，用来避免每 250ms 重复 emit。 */
+  lastSpeakers?: string;
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
@@ -59,6 +61,12 @@ const MAX_PARTICIPANTS = 50;
 const SLOTS = 6;
 const CALLS_FILE = "group-calls.json";
 const EVENT_KEEP = 500;
+
+export function shareTier(joined: number): "high" | "mid" | "low" {
+  if (joined <= 8) return "high";
+  if (joined <= 20) return "mid";
+  return "low";
+}
 
 /**
  * 群通话的 SFU（#975）。
@@ -78,6 +86,7 @@ export class GroupCallService {
       history: History;
       media?: { portMin: number; portMax: number; explicit?: boolean };
       log: (msg: string) => void;
+      onEnded?: (callId: string) => void;
     },
   ) {
     this.reconcileOnBoot();
@@ -229,7 +238,7 @@ export class GroupCallService {
     this.append(session, "active");
     this.persist();
     this.emitAll(session, "roster", this.roster(session), this.opts.nodeId);
-    await Promise.all(invited.map((nodeId) => this.invite(session, nodeId, groupId, title, hostToken)));
+    await Promise.all(invited.map((nodeId) => this.invite(session, nodeId, groupId, title)));
     this.startTick(session);
     return this.creds(session, this.opts.nodeId);
   }
@@ -259,13 +268,7 @@ export class GroupCallService {
     };
   }
 
-  private async invite(
-    session: GroupSession,
-    nodeId: string,
-    groupId: string,
-    title: string,
-    hostToken: string,
-  ): Promise<void> {
+  private async invite(session: GroupSession, nodeId: string, groupId: string, title: string): Promise<void> {
     const member = session.members.get(nodeId);
     if (!member) return;
     try {
@@ -274,7 +277,6 @@ export class GroupCallService {
         token: member.token,
         hostAddr: session.hostAddr,
         hostPort: session.hostPort,
-        hostToken,
         mode: "group",
         group: { id: groupId, title, members: this.roster(session) },
         from: this.identity(),
@@ -300,6 +302,8 @@ export class GroupCallService {
       participants: this.roster(session),
       startedAt: session.startedAt ?? session.createdAt,
       muted: true,
+      shareTier: shareTier([...session.members.values()].filter((m) => m.state === "joined").length),
+      peer: { nodeId: session.hostNodeId, nickname: session.title },
     };
   }
 
@@ -465,6 +469,7 @@ export class GroupCallService {
       this.sessions.delete(session.callId);
       return;
     }
+    this.opts.onEnded?.(session.callId);
     for (const member of session.members.values()) {
       if (member.state === "left" || member.nodeId === this.opts.nodeId) continue;
       void this.send(member.addr, member.port, "/call/end", {
@@ -477,6 +482,7 @@ export class GroupCallService {
       void member.pc?.close();
       member.pc = undefined;
     }
+    this.sessions.delete(session.callId);
   }
 
   private async events(res: http.ServerResponse, url: URL, send: Send): Promise<void> {
@@ -559,8 +565,9 @@ export class GroupCallService {
     this.forwardScreen(session);
     this.syncQuality(session);
     const speakers = audible.slice(0, SLOTS).map((m) => m.nodeId);
-    const last = session.members.get(this.opts.nodeId)?.slots ?? [];
-    if (speakers.join(",") !== last.join(",")) {
+    const last = session.lastSpeakers ?? "";
+    if (speakers.join(",") !== last) {
+      session.lastSpeakers = speakers.join(",");
       this.emitAll(session, "active-speakers", { speakers }, this.opts.nodeId);
     }
   }
@@ -609,7 +616,7 @@ export class GroupCallService {
   private syncQuality(session: GroupSession): void {
     if (!session.screenNode) return;
     const joined = [...session.members.values()].filter((m) => m.state === "joined").length;
-    const tier = joined <= 8 ? "high" : joined <= 20 ? "mid" : "low";
+    const tier = shareTier(joined);
     if (session.screenTier === tier) return;
     session.screenTier = tier;
     this.emitAll(session, "share-quality", { tier }, this.opts.nodeId);

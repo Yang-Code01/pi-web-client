@@ -66,11 +66,11 @@ const browser = await chromium.launch({
 const errors = [];
 const blockDirect = () => {
   const Orig = window.RTCPeerConnection;
-  const until = Date.now() + 7000;
+  let count = 0;
   window.RTCPeerConnection = class extends Orig {
     constructor(...args) {
       super(...args);
-      if (Date.now() < until) {
+      if (++count === 1) {
         console.log("[block] blocked pc");
         // 第 1 个连接就是直连那一条：远端候选一律丢掉，让它永远连不上。
         this.addIceCandidate = () => {
@@ -127,7 +127,7 @@ await btn.click();
 const ring = pb.locator(".peer-call-ring");
 await ring.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
 check("B 主页面响铃", await ring.isVisible());
-await pb.locator(".pcr-btn.yes").click();
+if (await ring.isVisible()) await pb.locator(".pcr-btn.yes").click();
 const frame = pb.frameLocator(".peer-frame");
 const layerB = frame.locator(".call-layer");
 await layerB.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});

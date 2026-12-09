@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { json, readRaw } from "./http-io.ts";
+import { json, readRawOr } from "./http-io.ts";
 
 /** `/api/peer/call/*` 的转调：桥只管鉴权与广播，通话状态在 peer 里。 */
 export interface PeerCallRouteCtx {
@@ -54,13 +54,44 @@ export async function handlePeerCallRequest(
   res: http.ServerResponse,
   opts: Omit<PeerCallRouteCtx, "url" | "req" | "send">,
 ): Promise<boolean> {
-  return handlePeerCallRoute({ ...opts, url, req, send: (status, body) => json(res, status, body) });
+  const origin = req.headers.origin;
+  if (origin) {
+    let same: boolean;
+    try {
+      same = new URL(origin).host === req.headers.host;
+    } catch {
+      same = false;
+    }
+    if (!same) {
+      json(res, 403, { error: "cross-origin call" });
+      return true;
+    }
+  }
+  const send = (status: number, body: unknown): unknown => json(res, status, body);
+  let body: Record<string, unknown> = {};
+  if (req.method === "POST") {
+    const raw = await readRawOr(res, req, 1_000_000, "请求体太大");
+    if (raw === null) return true;
+    const text = raw.toString("utf8");
+    if (text) {
+      try {
+        body = (JSON.parse(text) as Record<string, unknown>) ?? {};
+      } catch {
+        json(res, 400, { error: "请求体不是合法 JSON" });
+        return true;
+      }
+    }
+  }
+  return handlePeerCallRoute({ ...opts, url, req, send }, () => Promise.resolve(body));
 }
 
-export async function handlePeerCallRoute(ctx: PeerCallRouteCtx): Promise<boolean> {
+export async function handlePeerCallRoute(
+  ctx: PeerCallRouteCtx,
+  read: () => Promise<Record<string, unknown>>,
+): Promise<boolean> {
   const route = routes[ctx.url.pathname];
   if (!route || route.method !== ctx.req.method) return false;
-  await route.run(ctx, () => readBody(ctx.req));
+  await route.run(ctx, read);
   return true;
 }
 
@@ -197,14 +228,5 @@ async function ringing(ctx: PeerCallRouteCtx): Promise<void> {
     ctx.send(200, await ctx.peer.ringingCalls());
   } catch (err) {
     ctx.send(400, { error: (err as Error).message });
-  }
-}
-
-async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  try {
-    const raw = (await readRaw(req, 1_000_000)).toString("utf8");
-    return raw ? ((JSON.parse(raw) as Record<string, unknown>) ?? {}) : {};
-  } catch {
-    return {};
   }
 }

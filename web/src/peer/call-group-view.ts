@@ -1,5 +1,6 @@
 import { h, iconBtn } from "./dom.ts";
 import { tr } from "../i18n/index.ts";
+import { renderScreenBox, screenAudioButton } from "./call-screen.ts";
 
 export interface GroupPersonView {
   nickname: string;
@@ -89,21 +90,11 @@ function appendHostActions(acts: HTMLElement, state: GroupViewState, actions: Gr
 
 function screenAudioBtn(state: GroupViewState, actions: GroupViewActions): HTMLButtonElement | null {
   if (!state.sharing || !state.screenAudio) return null;
-  const b = iconBtn("speaker", state.screenAudioMuted ? tr("共享声已静音") : tr("静音共享声"), actions.onScreenAudio);
-  b.classList.add("call-share-audio");
-  b.classList.toggle("off", state.screenAudioMuted);
-  return b;
+  return screenAudioButton(state.screenAudioMuted, actions.onScreenAudio);
 }
 
 function renderStage(screen: GroupScreenView, stream: MediaStream | null): HTMLElement {
-  const stage = h("div", "gc-screen");
-  const video = document.createElement("video");
-  video.autoplay = true;
-  video.playsInline = true;
-  video.muted = true;
-  if (stream) video.srcObject = stream;
-  stage.append(video, h("div", "gc-screen-name", tr("正在共享：{p1}", { p1: screen.nickname })));
-  return stage;
+  return renderScreenBox("gc-screen", screen.nickname, stream);
 }
 
 function renderPerson(nodeId: string, person: GroupPersonView, state: GroupViewState): HTMLElement {

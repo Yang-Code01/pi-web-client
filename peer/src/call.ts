@@ -6,7 +6,7 @@ import { appendDirect, appendGroup } from "./call-history.ts";
 import { startRelay as startRelaySession } from "./call-relay.ts";
 import { CALL_CAPABILITY, type Discovery } from "./discovery.ts";
 import type { CallPayload, History, PeerIdentity } from "./history.ts";
-import { GroupCallService } from "./group-call.ts";
+import { GroupCallService, shareTier } from "./group-call.ts";
 import { proxyGroupEvents } from "./group-events-proxy.ts";
 import type { CallSession } from "./call-types.ts";
 
@@ -62,6 +62,10 @@ export class CallService {
       history: opts.history,
       media: opts.media,
       log: opts.log,
+      onEnded: (callId) => {
+        const session = this.sessions.get(callId);
+        if (session?.mode === "group") this.finish(session, "ended", "hangup");
+      },
     });
   }
 
@@ -303,6 +307,7 @@ export class CallService {
       hostPresent: true,
       startedAt: session.startedAt ?? session.createdAt,
       muted: true,
+      shareTier: shareTier((session.group?.participants ?? []).filter((p) => p.state !== "left").length),
       peer: { nodeId: session.hostNodeId, nickname: session.title },
     };
   }
@@ -510,8 +515,14 @@ export class CallService {
     } else {
       void this.pushRing(session, hostAddr);
     }
-    send(200, { ok: true, ...(busy ? { busy: true } : this.opts.dnd() ? { dnd: true } : {}) });
+    send(200, { ok: true, ...this.busyFlag(busy) });
     return true;
+  }
+
+  private busyFlag(busy: boolean): Record<string, boolean> {
+    if (busy) return { busy: true };
+    if (this.opts.dnd()) return { dnd: true };
+    return {};
   }
 
   private busy(): boolean {
@@ -526,6 +537,8 @@ export class CallService {
     const mode = body.mode === "group" ? "group" : "direct";
     const group = this.guestGroup(body.group, mode);
     const title = group.group?.title ?? String(from?.nickname ?? "语音通话");
+    const tokens = new Map<string, string>([[this.opts.nodeId, ids.token]]);
+    if (mode !== "group") tokens.set(String(from?.nodeId ?? ""), text(body.hostToken));
     return {
       callId: ids.callId,
       mode,
@@ -537,10 +550,7 @@ export class CallService {
       hostNodeId: String(from?.nodeId ?? ""),
       hostAddr: ids.hostAddr,
       hostPort: typeof body.hostPort === "number" ? body.hostPort : 0,
-      tokens: new Map([
-        [this.opts.nodeId, ids.token],
-        [String(from?.nodeId ?? ""), text(body.hostToken)],
-      ]),
+      tokens,
       events: [],
       seq: 0,
       waiters: new Set(),
@@ -592,10 +602,8 @@ export class CallService {
     const session = this.sessions.get(text(body.callId));
     const token = text(body.token);
     if (!session || ![...session.tokens.values()].includes(token)) return (send(403, { error: "bad token" }), true);
-    // 群通话的结束由 SFU 的 ended 事件统一收口；这个路由结束 1:1（含中转）。
-    if (session.mode === "direct" || session.relay) {
-      this.finish(session, (text(body.state) || "ended") as CallPayload["state"], body.reason as CallPayload["reason"]);
-    }
+    // 群通话的结束也走这条：主持人 SFU 结束后，客人必须把本地会话收掉，否则 busy() 永远是 true。
+    this.finish(session, (text(body.state) || "ended") as CallPayload["state"], body.reason as CallPayload["reason"]);
     send(200, { ok: true });
     return true;
   }
@@ -661,7 +669,7 @@ export class CallService {
         send(200, { ok: true });
         return true;
       }
-      await this.send(session.hostAddr, session.hostPort, "/call/group/leave", base);
+      await this.send(session.hostAddr, session.hostPort, "/call/group/leave", base).catch(() => undefined);
       this.finish(session, "ended", "hangup");
       send(200, { ok: true });
       return true;

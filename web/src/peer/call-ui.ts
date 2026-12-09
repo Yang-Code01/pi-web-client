@@ -21,102 +21,16 @@ import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
 import { tabId } from "./call-tab.ts";
 import { applyShareQuality, qualityLabel, type ShareTier } from "./share-quality.ts";
-
-interface CallEvent {
-  type: string;
-  data?: {
-    sdp?: string;
-    candidate?: RTCIceCandidateInit;
-    muted?: boolean;
-    on?: boolean;
-    state?: string;
-    mute?: boolean;
-    reason?: string;
-    speakers?: string[];
-    nodeId?: string;
-    nickname?: string;
-    tier?: string;
-    participants?: { nodeId: string; nickname: string; state?: string }[];
-  };
-}
-
-interface CallPeer {
-  nodeId: string;
-  nickname: string;
-}
-
-function statusText(state?: string): string {
-  if (state === "dnd") return tr("对方勿扰");
-  if (state === "busy") return tr("对方正在通话中");
-  if (state === "declined" || state === "missed") return tr("对方未接听");
-  return tr("通话已结束");
-}
-
-interface CallCreds {
-  callId: string;
-  token: string;
-  nodeId: string;
-  signalUrl: string;
-  peer: CallPeer;
-  mode?: "direct" | "group";
-  group?: { id: string; title: string };
-  participants?: { nodeId: string; nickname: string; state?: string }[];
-  title?: string;
-  role?: "host" | "guest";
-  startedAt?: number;
-  muted?: boolean;
-  relay?: boolean;
-}
-
-interface GroupPerson {
-  nodeId: string;
-  nickname: string;
-  state?: string;
-}
-
-interface RingingCall {
-  callId: string;
-  title: string;
-  at: number;
-  mode?: "direct" | "group";
-  group?: string;
-  from: CallPeer;
-}
-
-export interface CallUiHost {
-  myId(): string;
-  toast(text: string): void;
-  /** 通话结束后刷新消息流，让历史卡片出现。 */
-  refresh(): void;
-  /** 是否安全上下文；不是就只提示、不建连接。 */
-  canCall(): boolean;
-  /** 来电从主页面接起时，面板里还没有选中会话；接听后要把它打开。 */
-  openThread?(peer: CallPeer): void;
-}
-
-const POST = async <T>(url: string, body?: unknown): Promise<T> => {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(body ?? {}),
-  });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-  return data;
-};
-
-const GET = async <T>(url: string): Promise<T> => {
-  const res = await fetch(url, { headers: { accept: "application/json" } });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-  return data;
-};
+import type { CallCreds, CallEvent, CallPeer, CallUiHost, GroupPerson, RingingCall } from "./call-types.ts";
+import { callStatusText, GET, POST } from "./call-http.ts";
+import { waitIce } from "./call-ice.ts";
 
 /** 1:1 语音通话的最小页面：来电卡、工作台、麦克风与 WebRTC 收发。 */
 export class CallUi {
   private layer: HTMLElement | null = null;
   private incoming: HTMLElement | null = null;
   private ring: RingingCall | null = null;
+  private ringAt = 0;
   active: CallCreds | null = null;
   private role: "caller" | "callee" | null = null;
   pc: RTCPeerConnection | null = null;
@@ -179,7 +93,11 @@ export class CallUi {
 
   /** 每 2 秒由页面轮询调用：没在通话时看来电与已接听状态。 */
   async tick(): Promise<void> {
-    if (!this.visible || this.active || this.ring) return;
+    if (!this.visible || this.active) return;
+    if (this.ring) {
+      if (Date.now() - this.ringAt > 32_000) this.dropRing();
+      return;
+    }
     try {
       const [ringing, state] = await Promise.all([
         GET<{ calls: RingingCall[] }>("/api/peer/call/ringing"),
@@ -269,6 +187,7 @@ export class CallUi {
   }
   private showIncoming(call: RingingCall): void {
     this.ring = call;
+    this.ringAt = Date.now();
     ringStart();
     const card = h("div", "call-ring");
     const av = h("div", "call-ring-av", call.from.nickname.slice(0, 1));
@@ -309,7 +228,11 @@ export class CallUi {
   private async join(creds: CallCreds, role: "caller" | "callee", rejoin = false): Promise<void> {
     if (this.active) return;
     this.adopt(creds, role);
-    if (role === "callee") this.host.openThread?.(creds.peer);
+    if (role === "callee") {
+      const target =
+        creds.mode === "group" && creds.group ? { nodeId: creds.group.id, nickname: creds.group.title } : creds.peer;
+      this.host.openThread?.(target);
+    }
     try {
       await this.ensureMic();
       this.buildPc();
@@ -337,6 +260,7 @@ export class CallUi {
     this.hostAway = false;
     this.muted = creds.muted === true;
     this.mode = creds.mode === "group" ? "group" : "direct";
+    this.shareTier = (creds.shareTier as ShareTier) ?? "high";
     this.relay = creds.relay === true;
     this.group = creds.group ?? null;
     this.people.clear();
@@ -371,6 +295,8 @@ export class CallUi {
     const old = this.pc;
     this.pc = null;
     old?.close();
+    for (const source of this.sources.values()) source.disconnect();
+    this.sources.clear();
     const pc = new RTCPeerConnection({ iceServers: [] });
     this.pc = pc;
     pc.onicecandidate = (ev) => {
@@ -397,6 +323,9 @@ export class CallUi {
     // 屏幕共享槽位：预协商，之后只 replaceTrack，不重新协商。
     this.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     this.screenAudioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
+    if (pc.getTransceivers().length - 1 !== SCREEN_AUDIO_SLOT[this.mode]) {
+      throw new Error("媒体槽位与 SCREEN_AUDIO_SLOT 不一致");
+    }
     if (this.micTrack) void audio.sender.replaceTrack(this.micTrack);
     paintMic(this.layer, this.muted);
   }
@@ -436,7 +365,7 @@ export class CallUi {
     if (!pc) return;
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    if (this.mode === "group") await this.waitIce(pc);
+    if (this.mode === "group") await waitIce(pc);
     const res = (await this.post("offer", { sdp: pc.localDescription?.sdp ?? offer.sdp })) as {
       answer?: { sdp?: string };
     };
@@ -447,21 +376,6 @@ export class CallUi {
   }
 
   /** 群通话不走 trickle：等候选收齐（最多 2.5s）再一次性发 offer。 */
-  private waitIce(pc: RTCPeerConnection): Promise<void> {
-    if (pc.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve) => {
-      const done = (): void => {
-        pc.removeEventListener("icegatheringstatechange", check);
-        resolve();
-      };
-      const check = (): void => {
-        if (pc.iceGatheringState === "complete") done();
-      };
-      pc.addEventListener("icegatheringstatechange", check);
-      setTimeout(done, 2500);
-    });
-  }
-
   post(kind: string, data: Record<string, unknown>): Promise<unknown> {
     const c = this.active;
     return c
@@ -577,7 +491,7 @@ export class CallUi {
   }
 
   private remoteEnded(ev: CallEvent): void {
-    this.finish(statusText(ev.data?.state));
+    this.finish(callStatusText(ev.data?.state));
   }
 
   private handleAccepted(): void {
@@ -696,8 +610,10 @@ export class CallUi {
   }
 
   private paintLive(status: string): void {
-    if (this.relayDirect && this.active) this.paint(this.active.peer, status);
-    else this.paintGroup(status);
+    if (this.relayDirect && this.active) {
+      const peer = this.active.peer ?? { nodeId: this.active.nodeId, nickname: this.active.title ?? tr("语音通话") };
+      this.paint(peer, status);
+    } else this.paintGroup(status);
   }
 
   private paintGroup(status: string): void {

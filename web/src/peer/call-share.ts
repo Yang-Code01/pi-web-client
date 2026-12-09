@@ -1,5 +1,5 @@
 import { tr } from "../i18n/index.ts";
-import { applyShareQuality, constraintsFor, qualityFor } from "./share-quality.ts";
+import { applyShareQuality, constraintsFor, qualityOf } from "./share-quality.ts";
 
 interface ScreenInfo {
   nodeId: string;
@@ -51,20 +51,11 @@ export function handleDirectShare(on: boolean, ui: ShareUi): void {
 
 export async function startShare(ui: ShareUi): Promise<void> {
   if (!ui.active || ui.screen || ui.sharingScreen) return;
-  let stream: MediaStream;
-  try {
-    // 浏览器不支持/来源没声音时只会回视频轨，下面按实际轨道降级。
-    const q = qualityFor(ui.people.size || 1);
-    ui.shareTier = q.tier;
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: constraintsFor(q), audio: true });
-  } catch (err) {
-    const name = (err as DOMException)?.name;
-    if (name !== "NotAllowedError") ui.toast((err as Error).message || tr("无法共享屏幕"));
-    return;
-  }
+  const stream = await pickDisplay(ui);
+  if (!stream) return;
   const track = stream.getVideoTracks()[0];
   const audio = stream.getAudioTracks()[0] ?? null;
-  if (!track) {
+  if (!track || !ui.active) {
     stream.getTracks().forEach((t) => t.stop());
     return;
   }
@@ -73,6 +64,10 @@ export async function startShare(ui: ShareUi): Promise<void> {
   } catch (err) {
     stream.getTracks().forEach((t) => t.stop());
     ui.toast((err as Error).message);
+    return;
+  }
+  if (!ui.active) {
+    stream.getTracks().forEach((t) => t.stop());
     return;
   }
   ui.screenStream = stream;
@@ -84,9 +79,21 @@ export async function startShare(ui: ShareUi): Promise<void> {
   await applyShareQuality(stream, sender, ui.shareTier);
   await ui.screenAudioSender?.replaceTrack(audio).catch(() => undefined);
   track.onended = () => void stopShare(ui);
-  if (audio) ui.toast(tr("建议戴耳机，避免回声"));
-  else ui.toast(tr("该来源不支持声音"));
+  ui.toast(audio ? tr("建议戴耳机，避免回声") : tr("该来源不支持声音"));
   ui.paintCurrent(tr("通话中"));
+}
+
+async function pickDisplay(ui: ShareUi): Promise<MediaStream | null> {
+  try {
+    // 浏览器不支持/来源没声音时只会回视频轨，下面按实际轨道降级。
+    const q = qualityOf(ui.shareTier || "high");
+    ui.shareTier = q.tier;
+    return await navigator.mediaDevices.getDisplayMedia({ video: constraintsFor(q), audio: true });
+  } catch (err) {
+    const name = (err as DOMException)?.name;
+    if (name !== "NotAllowedError") ui.toast((err as Error).message || tr("无法共享屏幕"));
+    return null;
+  }
 }
 
 export async function stopShare(ui: ShareUi): Promise<void> {

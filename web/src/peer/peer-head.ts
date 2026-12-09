@@ -1,11 +1,5 @@
 import { tr } from "../i18n/index.ts";
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+import { h } from "./dom.ts";
 
 /**
  * 内网通弹层的标题栏（#971 从 app.ts 拆出来，避免巨石继续长）。
@@ -22,9 +16,9 @@ export interface PeerHeadHost {
 export function buildPeerHead(host: PeerHeadHost): HTMLElement {
   const { back, panel } = host;
   const MAX_KEY = "pi-web.peer.max";
-  const head = el("div", "sheet-head");
-  const title = el("div", "sheet-title", tr("内网通"));
-  const maxBtn = el("button", "btn ghost peer-max");
+  const head = h("div", "sheet-head");
+  const title = h("div", "sheet-title", tr("内网通"));
+  const maxBtn = h("button", "btn ghost peer-max");
   const paintMax = (on: boolean): void => {
     back.classList.toggle("peer-max-on", on);
     panel.classList.toggle("max", on);
@@ -55,12 +49,12 @@ export function buildPeerHead(host: PeerHeadHost): HTMLElement {
     toggleMax();
   };
 
-  const tab = el("button", "btn ghost", tr("新标签页"));
+  const tab = h("button", "btn ghost", tr("新标签页"));
   tab.title = tr("在新标签页里单独打开内网通");
   tab.onclick = () => host.onTab();
-  const close = el("button", "btn ghost", tr("关闭"));
+  const close = h("button", "btn ghost", tr("关闭"));
   close.onclick = () => host.onClose();
-  const acts = el("div", "peer-head-acts");
+  const acts = h("div", "peer-head-acts");
   acts.append(tab, maxBtn, close);
   head.append(title, acts);
   return head;

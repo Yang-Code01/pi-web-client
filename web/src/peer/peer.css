@@ -4538,7 +4538,7 @@ label.group-row {
   margin-bottom: 10px;
   overflow: hidden;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--ink) 88%, var(--panel));
+  background: var(--media-surface);
 }
 .call-screen video {
   display: block;
@@ -4789,7 +4789,7 @@ label.group-row {
   margin-bottom: 10px;
   overflow: hidden;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--ink) 88%, var(--panel));
+  background: var(--media-surface);
 }
 .gc-screen video {
   display: block;
@@ -4804,7 +4804,7 @@ label.group-row {
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--mac-glass-strong, var(--panel));
-  color: var(--ink);
+  color: var(--media-ink);
   font-size: 11px;
 }
 .gc-grid.compact {

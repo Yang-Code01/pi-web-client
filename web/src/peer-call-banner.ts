@@ -19,6 +19,7 @@ export interface CallBannerHost {
 export class PeerCallBanner {
   private node: HTMLElement | null = null;
   private timer = 0;
+  private poll = 0;
   private callId = "";
   private readonly host: CallBannerHost;
 
@@ -37,12 +38,17 @@ export class PeerCallBanner {
     this.ring(m);
   }
 
+  panelOpened(): void {
+    if (this.callId) this.hide();
+  }
+
   private ring(m: RingMsg): void {
     if (!m.from || typeof m.from.nickname !== "string") return;
     this.hide();
     this.callId = m.callId;
     ringStart();
     this.timer = window.setTimeout(() => this.hide(), 30_000);
+    this.poll = window.setInterval(() => void this.stillRinging(m.callId), 1500);
     const card = h("div", "peer-call-ring");
     const av = h("div", "pcr-av", m.from.nickname.slice(0, 1) || "?");
     const text = h("div", "pcr-text");
@@ -79,9 +85,21 @@ export class PeerCallBanner {
     this.hide();
   }
 
+  private async stillRinging(callId: string): Promise<void> {
+    try {
+      const res = await fetch("/api/peer/call/ringing", { headers: { accept: "application/json" } });
+      const data = (await res.json()) as { calls?: { callId?: string }[] };
+      if (callId === this.callId && !data.calls?.some((c) => c.callId === callId)) this.hide();
+    } catch {
+      /* 断网时保留横幅，等 30 秒兜底 */
+    }
+  }
+
   private hide(): void {
     window.clearTimeout(this.timer);
     this.timer = 0;
+    window.clearInterval(this.poll);
+    this.poll = 0;
     this.callId = "";
     ringStop();
     this.node?.remove();

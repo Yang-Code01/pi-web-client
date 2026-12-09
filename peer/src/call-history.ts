@@ -22,14 +22,7 @@ export function appendDirect(
     : deps.identity;
   const at = session.endedAt ?? Date.now();
   const duration = Math.max(0, Math.floor((at - (session.startedAt ?? session.createdAt)) / 1000));
-  const text =
-    state === "missed"
-      ? "未接来电"
-      : state === "declined"
-        ? "已拒绝"
-        : state === "active" || state === "ended"
-          ? `语音通话 ${durationText(duration)}`
-          : "语音通话";
+  const text = historyText(state, duration);
   const call: CallPayload = {
     callId: session.callId,
     mode: "direct",
@@ -50,6 +43,13 @@ export function appendDirect(
     call,
   };
   deps.history.append(thread, entry);
+}
+
+function historyText(state: CallPayload["state"], duration: number): string {
+  if (state === "missed") return "未接来电";
+  if (state === "declined") return "已拒绝";
+  if (state === "active" || state === "ended") return `语音通话 ${durationText(duration)}`;
+  return "语音通话";
 }
 
 function durationText(seconds: number): string {

@@ -24,25 +24,25 @@ async function api(port, c, path, opt) {
   });
   return res.json();
 }
-async function waitOnline(port, c, nodes) {
+async function waitOnline(port, c) {
   for (let i = 0; i < 30; i++) {
     const s = await api(port, c, "/api/peer");
     const online = (s.status?.online ?? []).filter((p) => p.capabilities?.includes("call-v1"));
-    if (nodes.every((n) => online.some((p) => p.nodeId === n))) return online;
+    if (online.length >= 2) return online;
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error("等不到所有成员在线");
+  throw new Error("等不到 Bob/Carol 在线");
 }
 
 const ca = await login(A);
 const cb = await login(B);
 const cc = await login(C);
-let online = await waitOnline(A, ca, []);
+let online = await waitOnline(A, ca);
 let bob = online.find((p) => p.nickname === "Bob");
 let carol = online.find((p) => p.nickname === "Carol");
 for (let i = 0; i < 30 && (!bob || !carol); i++) {
   await new Promise((r) => setTimeout(r, 500));
-  online = await waitOnline(A, ca, []);
+  online = await waitOnline(A, ca);
   bob = online.find((p) => p.nickname === "Bob");
   carol = online.find((p) => p.nickname === "Carol");
 }
@@ -103,11 +103,7 @@ ok("C 被全员静音", (await pc.locator(".call-mic").getAttribute("class"))?.i
 await pa.locator(".call-hang").click();
 await pa.waitForTimeout(2000);
 const layers = await Promise.all([pa, pb, pc].map((p) => p.locator(".call-layer.on").count()));
-ok(
-  "挂断后三边面板都关",
-  layers.every((n) => n === 0),
-  layers.join("/"),
-);
+ok("主持人离开后会议继续", layers[0] === 0 && layers[1] === 1 && layers[2] === 1, layers.join("/"));
 
 await browser.close();
 console.log(failed ? `\n${failed} 项失败` : "\n全过");

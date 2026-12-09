@@ -1,14 +1,16 @@
 import { iconBtn, h } from "./dom.ts";
 import { ic } from "./icons.ts";
 import { tr } from "../i18n/index.ts";
-import { CallUi, type CallUiHost } from "./call-ui.ts";
+import { CALL_CAPABILITY } from "./capabilities.ts";
+import { CallUi } from "./call-ui.ts";
+import type { CallUiHost } from "./call-types.ts";
 
 /** 把通话 UI 的装配留在这一层：main.ts 只留「按钮放哪、卡片怎么画」两处接线。 */
 export function initCallHost(host: CallUiHost): CallUi {
   const ui = new CallUi(host);
   window.addEventListener("message", (ev: MessageEvent) => {
     if (ev.source !== window.parent || ev.origin !== window.location.origin) return;
-    const data = ev.data as { type?: string; action?: string } | null;
+    const data = ev.data as { type?: string; cmd?: string; visible?: boolean; action?: string } | null;
     if (data?.type === "peer-call-cmd") ui.command(data);
   });
   return ui;
@@ -50,7 +52,7 @@ export function callButton(
   online?: readonly { nodeId: string; capabilities?: string[] }[],
 ): HTMLButtonElement {
   const caps = target.capabilities ?? online?.find((p) => p.nodeId === target.nodeId)?.capabilities;
-  const supported = caps?.includes("call-v1") === true;
+  const supported = caps?.includes(CALL_CAPABILITY) === true;
   const label = !target.online ? tr("对方不在线") : !supported ? tr("对方版本不支持通话") : tr("语音通话");
   const btn = iconBtn("phone", label, () => {
     if (!target.online || !supported) return;

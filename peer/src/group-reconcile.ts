@@ -18,15 +18,11 @@ export interface PersistedGroupCall {
   }[];
 }
 
-/** 启动对账的纯逻辑：文件里但没有活会话 → 中断；活会话但没有文件 → 补写。 */
+/** 启动对账的纯逻辑：文件里有、本次进程没有对应活会话 → 标记中断。 */
 export function reconcileGroupCalls(
   file: PersistedGroupCall[],
   live: PersistedGroupCall[],
-): { interrupted: PersistedGroupCall[]; missing: PersistedGroupCall[] } {
+): { interrupted: PersistedGroupCall[] } {
   const liveIds = new Set(live.map((call) => call.callId));
-  const fileIds = new Set(file.map((call) => call.callId));
-  return {
-    interrupted: file.filter((call) => !liveIds.has(call.callId)),
-    missing: live.filter((call) => !fileIds.has(call.callId)),
-  };
+  return { interrupted: file.filter((call) => !liveIds.has(call.callId)) };
 }

@@ -733,8 +733,7 @@ export class App {
   private foldsFrozen = false;
   /** 内网通那扇的几何句柄：它自带「最大化」，最大化期间要把抓手与 inline 尺寸让开。 */
   private peerGeom: WindowGeomHandle | null = null;
-  /** #971：通话中关面板不销毁 iframe，重开复用同一份 document（见 `peer/peer-frame-host.ts`）。 */
-  private peerFrame: PeerFrameHost | null = null;
+  private peerCall: PeerCallBanner | null = null;
   private peerSheet: { back: HTMLElement; panel: HTMLElement; frame: PeerFrameHost } | null = null;
   /** D321：文件搜索面板（打开时才有，关掉就置 null；`filesearch.*` 帧路由到它）。 */
   private fileSearch: FileSearchHandle | null = null;
@@ -1581,6 +1580,7 @@ export class App {
       peerSheetOpen: () => this.sheetKind === "peer",
       openPeer: () => this.openPeerSheet(),
     });
+    this.peerCall = peerCall;
     this.msgRouter.add((msg) => {
       peerCall.handle(msg);
       return false;
@@ -4792,6 +4792,7 @@ export class App {
   // 未读徽标 / 系统通知 / 那 12 秒一轮的轮询都在 `peer/peer-watch.ts`（PeerWatch）；这里只管弹层本身。
   /** 内网通作为面板打开：iframe 指向独立的 `/peer`，关闭时默认销毁；通话中只藏面板（#971）。 */
   private openPeerSheet(): void {
+    this.peerCall?.panelOpened();
     this.closeSheet();
     // #971：通话中只藏面板；重开直接拿回来，不新建 iframe、不搬节点。
     if (this.peerSheet) {
@@ -4821,7 +4822,6 @@ export class App {
       onClose: () => this.closeSheet(),
     });
     const frameHost = new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"), () => this.openPeerSheet());
-    this.peerFrame = frameHost;
     this.peerSheet = { back, panel: sheet, frame: frameHost };
     frameHost.onIdle(() => this.disposePeerSheet());
     const frameEl = frameHost.el;
@@ -4898,7 +4898,6 @@ export class App {
     const peer = this.peerSheet;
     if (!peer) return;
     this.peerSheet = null;
-    if (this.peerFrame === peer.frame) this.peerFrame = null;
     peer.frame.destroy();
     peer.back.remove();
   }

@@ -15,12 +15,6 @@ const TABLE: Record<ShareTier, ShareQuality> = {
   low: { tier: "low", width: 1280, height: 720, fps: 15, mbps: 1.5 },
 };
 
-export function qualityFor(people: number): ShareQuality {
-  if (people <= 8) return TABLE.high;
-  if (people <= 20) return TABLE.mid;
-  return TABLE.low;
-}
-
 export function qualityOf(tier: string): ShareQuality {
   return Object.hasOwn(TABLE, tier) ? TABLE[tier as ShareTier] : TABLE.high;
 }

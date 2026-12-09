@@ -18,11 +18,7 @@ export class PollGate {
   add(period: number, run: () => void): void {
     const poll: Poll = { period, run, timer: null };
     this.polls.push(poll);
-    if (!this.paused)
-      poll.timer = window.setInterval(() => {
-        // 暂停消息是异步到的：已经排进队列的那一拍也要让开，否则隐藏后还会漏一次请求。
-        if (!this.paused) poll.run();
-      }, period);
+    if (!this.paused) this.start(poll);
   }
 
   pause(): void {
@@ -38,9 +34,16 @@ export class PollGate {
     if (!this.paused) return;
     this.paused = false;
     for (const poll of this.polls) {
-      poll.timer ??= window.setInterval(poll.run, poll.period);
+      poll.timer ??= this.start(poll);
       poll.run();
     }
+  }
+
+  private start(poll: Poll): number {
+    return window.setInterval(() => {
+      // 暂停消息是异步到的：已经排进队列的那一拍也要让开，否则隐藏后还会漏一次请求。
+      if (!this.paused) poll.run();
+    }, poll.period);
   }
 
   get isPaused(): boolean {
