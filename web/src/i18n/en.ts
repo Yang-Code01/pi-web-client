@@ -6119,4 +6119,26 @@ export const en: Dict = {
   "附加 {p1} 项": "Attach {p1}",
   "引用 {p1} + 附加 {p2}": "Quote {p1} + attach {p2}",
   "已跳过 {p1} 条已在输入框里的路径": "Skipped {p1} path(s) already in the box",
+  // 工作流页：缺技能检测与安装提示（#964）。
+  "这条路线还要 {p1} 个技能没装": (p) =>
+    `This route still needs ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"} installed`,
+  "可选步还有 {p1} 个技能没装": (p) =>
+    `Optional steps are still missing ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"}`,
+  全部安装: "Install all",
+  "必做 · 没装": "Required · not installed",
+  "可选 · 没装": "Optional · not installed",
+  已装: "Installed",
+  未装: "Not installed",
+  待重载: "Reload needed",
+  装好待重载: "Installed · reload needed",
+  "{p1} 个技能已装好，重新加载会话后可用": (p) =>
+    `${p.p1} ${Number(p.p1) === 1 ? "skill is" : "skills are"} installed — reload the session to use ${Number(p.p1) === 1 ? "it" : "them"}`,
+  重新加载: "Reload",
+  安装技能: "Install skill",
+  "会插到输入框，自己按回车": "Puts it in the composer — press Enter yourself",
+  这个技能还没装: "This skill isn't installed yet",
+  "这个技能还没装，盘上没有它的 SKILL.md": "Not installed yet — there's no SKILL.md on disk",
+  "装好了，重新加载会话后可用": "Installed — reload the session to use it",
+  "帮我安装 {p1}": "Install {p1} for me",
+  "帮我安装这些技能：{p1}": "Install these skills for me: {p1}",
 };
