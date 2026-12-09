@@ -389,49 +389,80 @@ function makeRpc(link, opts = {}) {
 }
 
 // 11) 认领前的实时行攒到上限：丢掉就行（不 ack），绝不能 finish() —— 那会把壳里好好跑着的 pi 杀掉。
+//     丢掉的行没被 ack，壳的窗口里还在：下一次 attach 的快照会把它补回来（11a）；
+//     如果这次认领就落地了，快照是在这些行之前取的，这一段就只剩一句人话（11b）。
 {
-  const big = (n) => JSON.stringify({ type: "event", event: { type: "message_update", pad: `${n}`.repeat(200) } });
-  let first = true;
-  let watcher = null;
-  const acks = [];
-  const link = {
-    watch: (_id, w) => {
-      watcher = w;
-      return () => {};
-    },
-    attachSession: async () => {
-      if (first) {
-        first = false;
-        // 两次尝试之间攒下的行超过了上限（测试把上限压到 200 字节）。
-        watcher.line(big("a"), 1);
-        watcher.line(big("b"), 2);
-        throw shellTimeout("attached");
-      }
-      return {
-        pid: 4242,
-        pending: { fromSeq: 3, toSeq: 2, lines: [], overflowed: false },
-        lastWritten: 2,
-        lastExit: null,
-        lastStderr: null,
-        pendingUi: [],
-      };
-    },
-    spawnSession: () => {
-      throw new Error("接管这条路不许新开进程");
-    },
-    stdin: () => true,
-    ack: (_id, seq) => acks.push(seq),
-    kill: () => {},
+  const big = (tag) => JSON.stringify({ type: "event", event: { type: "message_update", tag, pad: "x".repeat(200) } });
+  /** 假壳：第一次超时（窗口里那两行攒不下、被丢掉），第二次按壳的真实语义交回未 ack 的行。 */
+  const run = async (snapshotHasLines) => {
+    let first = true;
+    let watcher = null;
+    const acks = [];
+    const link = {
+      watch: (_id, w) => {
+        watcher = w;
+        return () => {};
+      },
+      attachSession: async () => {
+        if (first) {
+          first = false;
+          // 两次尝试之间进的两行，超过测试压到的 200 字节上限。
+          watcher.line(big("a"), 1);
+          watcher.line(big("b"), 2);
+          throw shellTimeout("attached");
+        }
+        // 真壳的 Broker.pending 会把所有未 ack 的行带回来 —— 这两行从没 ack 过，所以一定还在。
+        const lines = snapshotHasLines
+          ? [
+              { seq: 1, line: big("a") },
+              { seq: 2, line: big("b") },
+            ]
+          : [];
+        return {
+          pid: 4242,
+          pending: { fromSeq: snapshotHasLines ? 1 : 3, toSeq: 2, lines, overflowed: false },
+          lastWritten: 2,
+          lastExit: null,
+          lastStderr: null,
+          pendingUi: [],
+        };
+      },
+      spawnSession: () => {
+        throw new Error("接管这条路不许新开进程");
+      },
+      stdin: () => true,
+      ack: (_id, seq) => acks.push(seq),
+      kill: () => {},
+    };
+    const rpc = makeRpc(link);
+    const events = [];
+    rpc.on("event", (ev) => events.push(ev));
+    rpc.start();
+    const claim = await rpc.whenLinked();
+    return { claim, rpc, events, acks };
   };
-  const rpc = makeRpc(link);
-  const events = [];
-  rpc.on("event", (ev) => events.push(ev));
-  rpc.start();
-  const claim = await rpc.whenLinked();
-  assert.equal("pid" in claim && claim.pid, 4242, "攒不下只是少几行，接管照样要落地");
-  assert.equal(rpc.alive, true, "不许因为攒不下就结算链路（壳里的 pi 还好好的）");
-  assert.deepEqual(events, [], "丢掉的行不处理");
-  assert.deepEqual(acks, [], "丢掉的行不许 ack：壳的窗口里还有它，下一次 attach 会补回来");
+
+  // 11a：丢掉的两行从没 ack → 第二次 attach 的快照里还有它们 → 补回来、只处理一遍。
+  {
+    const { claim, rpc, events, acks } = await run(true);
+    assert.equal("pid" in claim && claim.pid, 4242, "攒不下不等于接管失败");
+    assert.equal(rpc.alive, true);
+    assert.deepEqual(
+      events.map((e) => e.event.tag),
+      ["a", "b"],
+      "丢掉的行由下一次 attach 的快照按序补回来",
+    );
+    assert.deepEqual(acks, [1, 2], "补回来的行处理完要 ack");
+  }
+
+  // 11b：这次认领就落地了，快照是在那两行之前取的（窗口是空的）→ 这一段只留一句人话，不再 finish。
+  {
+    const { claim, rpc, events, acks } = await run(false);
+    assert.equal("pid" in claim && claim.pid, 4242, "攒不下只是少几行，接管照样要落地");
+    assert.equal(rpc.alive, true, "不许因为攒不下就结算链路（壳里的 pi 还好好的）");
+    assert.deepEqual(events, [], "丢掉的行不处理");
+    assert.deepEqual(acks, [], "也绝不 ack —— ack 会把壳窗口里更早的行一起裁掉");
+  }
 }
 
 await new Promise((r) => setTimeout(r, 100)); // 等日志流把 fd 放掉再删目录（Windows）

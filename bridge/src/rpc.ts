@@ -194,10 +194,12 @@ export class RpcChild extends EventEmitter {
         if (!this.linkClaimed) {
           const bytes = Buffer.byteLength(line);
           if (this.linkLiveFull || this.linkLiveBytes + bytes > linkLiveMaxBytes()) {
-            // 攒不下了：丢掉这一行（**不 ack**）—— 壳的未确认窗口里还有它，下一次 attach 的快照会带回来。
-            // 绝不能因为「攒不下」就 finish()：那会杀掉壳里好好跑着的 pi、放掉锁，比少几帧严重得多，
-            // 也和壳那边同一处溢出时的处置（`overflowed` → 交给会话文件补齐）对不上。
-            if (!this.linkLiveFull) this.emit("log", "认领前的实时行攒到上限，这一段交给壳的窗口重放");
+            // 攒不下了：丢掉这一行（不 ack），只留一句人话。**别指望壳的窗口兜着** —— 这次认领一旦落地，
+            // 后面的 ack（drainLive 与实时行）会把更大的 seq 确认掉，壳随即把更早的行（包括这些）一起从
+            // 窗口里裁走；只有「这次认领也没成、又换了一次脑」才轮得到下一个脑把它重放出来。
+            // 也绝不能因为「攒不下」就 finish()：那会杀掉壳里好好跑着的 pi、放掉锁，比少几帧严重得多。
+            if (!this.linkLiveFull)
+              this.emit("log", "认领前的实时行超过上限：这一段页面可能缺几帧，翻历史或刷新会从会话文件补回来");
             this.linkLiveFull = true;
             return;
           }
