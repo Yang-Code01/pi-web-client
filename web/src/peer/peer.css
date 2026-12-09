@@ -3142,28 +3142,31 @@ body.embedded .brand .nm {
   width: auto;
   max-height: none;
   transform: none;
-  /* 铺满之后外壳是 flex 列、正文自己滚：下面把内层名单 / 图墙的高度上限撤掉，它们会长到
-     内容高，必须有个能滚的地方 —— `.modal` 是 `overflow: hidden`，不这么做的话超出的正文
-     连同底栏的「取消 / 确定 / 建群」会被裁掉且无处可滚。 */
+}
+
+/* 铺满（`.max`）**或抓手拉过之后**（`.win-resized`，`modal-move.ts` 写 inline 宽高时挂的）：
+   外壳是 flex 列、正文自己滚、内层名单 / 图墙 / 正文的高度上限撤掉。两件事必须成对做 ——
+   `.modal` 是 `overflow: hidden`，只拉矮不改成滚动的话正文与底栏（取消 / 发送 / 建群）会被
+   直接裁掉且无处可滚；只撤内层上限不铺满的话，多出来的只是一片空白（第 5 轮评审打出来的
+   那半条，第 3 轮只修了最大化这条路径）。 */
+.modal:is(.max, .win-resized) {
   display: flex;
   flex-direction: column;
 }
-.modal.max > header,
-.modal.max > .meta,
-.modal.max > footer {
+.modal:is(.max, .win-resized) > header,
+.modal:is(.max, .win-resized) > .meta,
+.modal:is(.max, .win-resized) > footer {
   flex: none;
 }
-.modal.max > .body {
+.modal:is(.max, .win-resized) > .body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
 }
-/* 各扇弹窗自己的内容高度上限也要撤掉：留着的话按一下最大化，正文还在半屏 / 300px 处停住，
-   屏下半截是空白 —— 最大化等于只换了外壳。图墙与群名单同理（滚的是上面那条 `.body`）。 */
-.modal.max .note-body,
-.modal.max .fwd-list,
-.modal.max .note-gallery,
-.modal.max .group-pick {
+.modal:is(.max, .win-resized) .note-body,
+.modal:is(.max, .win-resized) .fwd-list,
+.modal:is(.max, .win-resized) .note-gallery,
+.modal:is(.max, .win-resized) .group-pick {
   max-height: none;
 }
 .notepeek .meta {

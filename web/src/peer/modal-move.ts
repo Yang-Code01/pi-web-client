@@ -99,13 +99,18 @@ interface InlineBox {
   height: string;
 }
 
-/** 换一份 inline 几何：最大化期间摘掉，还原时铺回去。 */
+/**
+ * 换一份 inline 几何：最大化期间摘掉，还原时铺回去。
+ * 有 inline 宽高 = 「用户拉过大小」：`peer.css` 据此把外壳换成 flex 列 + 正文自己滚
+ * （`.win-resized`），不然拉矮之后正文和底栏会被 `.modal` 的 `overflow: hidden` 裁掉。
+ */
 function swapInlinePos(modal: HTMLElement, pos: InlineBox | null): void {
   modal.style.left = pos?.left ?? "";
   modal.style.top = pos?.top ?? "";
   modal.style.width = pos?.width ?? "";
   modal.style.height = pos?.height ?? "";
   modal.classList.toggle("moved", Boolean(pos?.left && pos?.top));
+  modal.classList.toggle("win-resized", pos !== null && (pos.width.length > 0 || pos.height.length > 0));
 }
 
 /**
@@ -187,6 +192,7 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
     const [fw, fh] = fitSize(modal, w, h, limits());
     modal.style.width = `${Math.round(Math.min(fw, styleCap("max-width")))}px`;
     modal.style.height = `${Math.round(Math.min(fh, styleCap("max-height")))}px`;
+    modal.classList.add("win-resized");
   };
 
   /** 视口变小了：只重夹尺寸，位置留给 `wireDrag` 那条（它管 left/top）。 */
@@ -209,6 +215,7 @@ function makeResizeGrip(modal: HTMLElement, min: readonly [number, number], maxC
     if (modal.classList.contains(maxClass)) return;
     modal.style.width = "";
     modal.style.height = "";
+    modal.classList.remove("win-resized");
     floor = null;
   };
   grip.addEventListener("dblclick", reset);
@@ -387,6 +394,15 @@ export function makeModalMovable(modal: HTMLElement, head: HTMLElement, opts: Mo
       const restore = saved && Object.values(saved).some(Boolean) ? saved : null;
       swapInlinePos(modal, restore);
       saved = null;
+      // 最大化 / 全屏期间 `onResize` 是直接 return 的（那时几何由 `.max` 说了算），
+      // 宿主窗口若在这期间变小，记下来的宽高就是过期值 —— 还原时先按当前视口重夹一遍，
+      // 再夹位置（顺序不能反：宽高还是旧的，left 只能贴到 8px，右缘仍在视口外）。
+      resize?.reclamp();
+      if (modal.classList.contains("moved")) {
+        const [l, t] = clampToViewport(modal, modal.offsetLeft, modal.offsetTop);
+        modal.style.left = `${l}px`;
+        modal.style.top = `${t}px`;
+      }
     }
     // 最大化期间抓手收起（铺满的窗没有「角」可拉）；还原时露回来。
     if (resize) resize.grip.hidden = on;

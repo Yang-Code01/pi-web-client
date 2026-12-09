@@ -227,9 +227,18 @@ try {
     );
     await dragFrom(await gripPoint(), 900, 900);
     const rCap = await rect();
+    // `.modal.ghdetail` 自带 `max-height: 84vh`（800 下就是 672），按「≤ 视口高」断言是恒真的；
+    // 宽度也一样：可用区是视口扣掉两边 8px 留白，写成 `<= 1280` 的话漏扣留白照样绿。
+    const capInfo = await page.evaluate(() => {
+      const m = window.__modal;
+      const raw = getComputedStyle(m).maxHeight;
+      const max = Number.parseFloat(raw);
+      return { inline: Number.parseFloat(m.style.height || "NaN"), max: Number.isFinite(max) ? max : null };
+    });
+    ok(rCap.w <= VIEW.width - 16 + 1, `宽度不超出可用区（${Math.round(rCap.w)} ≤ ${VIEW.width - 16}）`);
     ok(
-      rCap.w <= VIEW.width && rCap.h <= VIEW.height,
-      `拉大不会超出视口（${Math.round(rCap.w)}×${Math.round(rCap.h)}）`,
+      capInfo.max !== null && capInfo.inline <= capInfo.max + 2,
+      `高度按样式表上限收（inline=${capInfo.inline} / max=${capInfo.max}）`,
     );
   }
 

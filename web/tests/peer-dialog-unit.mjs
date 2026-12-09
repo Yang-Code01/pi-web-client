@@ -43,8 +43,7 @@ function stripComments(text) {
     .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, (_m, pre) => pre);
 }
 
-/** 自己接外壳。 */
-/** 自己接外壳（用字面量搜索：这条正则的转义在前几轮编辑里被写坏成控制字符过）。 */
+/** 自己接外壳（用字面量搜索，不走正则）。 */
 const WIRES_CALL = "makeModalMovable(";
 
 /** 这一串类名里有没有**单独一项**就叫 `modal`。 */

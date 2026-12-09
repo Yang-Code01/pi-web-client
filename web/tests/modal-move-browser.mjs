@@ -405,6 +405,96 @@ try {
   ok(maxShell.reachable, "长名单够得着（正文或名单自己滚），没有被 overflow:hidden 裁掉");
   await page.evaluate(() => document.getElementById("host").replaceChildren());
 
+  // ---------------------------------------------------------------- ⑭ 抓手把「正文不是滚动容器」的窗拉矮：底栏还在、正文能滚
+  // `.fwd` / `.group-modal` 的正文原本不滚，`.modal` 又是 overflow:hidden —— 拉矮之后正文与
+  // 底栏（取消 / 发送 / 建群）会被裁掉；拉高则名单还卡在 300px，多出来的是空白。
+  // `.win-resized` 这套就是给这条路径的（第 5 轮评审打出来的，第 3 轮只修了最大化）。
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const beforeResize = await page.evaluate(() => {
+    document.getElementById("host").replaceChildren();
+    const modal = document.createElement("div");
+    modal.className = "modal fwd";
+    const head = document.createElement("header");
+    head.textContent = "转发 3 条";
+    const body = document.createElement("div");
+    body.className = "body";
+    const list = document.createElement("div");
+    list.className = "fwd-list";
+    for (let i = 0; i < 40; i += 1) {
+      const row = document.createElement("button");
+      row.className = "fwd-row";
+      row.textContent = `联系人 ${i}`;
+      list.append(row);
+    }
+    body.append(list);
+    const foot = document.createElement("footer");
+    const send = document.createElement("button");
+    send.className = "btn pri";
+    send.textContent = "发送";
+    foot.append(send);
+    modal.append(head, body, foot);
+    document.getElementById("host").append(modal);
+    window.__fwdModal = modal;
+    window.__fwdMove = window.ModalMove.makeModalMovable(modal, head, { resizable: true });
+    const g = modal.querySelector(".win-grip").getBoundingClientRect();
+    return { x: g.x + g.width / 2, y: g.y + g.height / 2, h: modal.getBoundingClientRect().height };
+  });
+  await page.mouse.move(beforeResize.x, beforeResize.y);
+  await page.mouse.down();
+  await page.mouse.move(beforeResize.x - 60, beforeResize.y - 120, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(60);
+  const shrunkShell = await page.evaluate(() => {
+    const m = window.__fwdModal;
+    const foot = m.querySelector("footer").getBoundingClientRect();
+    const mr = m.getBoundingClientRect();
+    const body = m.querySelector(".body");
+    return {
+      h: Math.round(mr.height),
+      footBottom: Math.round(foot.bottom),
+      modalBottom: Math.round(mr.bottom),
+      footInside: foot.height > 0 && foot.bottom <= mr.bottom + 1,
+      // 名单可能在 body 里被 flex 压短、自己滚；也可能整段长高、由 body 滚。两者都算够得着。
+      scrolls:
+        body.scrollHeight > body.clientHeight + 1 ||
+        m.querySelector(".fwd-list").scrollHeight > m.querySelector(".fwd-list").clientHeight + 1,
+    };
+  });
+  ok(shrunkShell.h < beforeResize.h - 60, `抓手把窗拉矮（${Math.round(beforeResize.h)} → ${shrunkShell.h}）`);
+  ok(
+    shrunkShell.footInside && shrunkShell.footBottom <= 800,
+    `拉矮后底栏还在窗里（底 ${shrunkShell.footBottom} / 窗底 ${shrunkShell.modalBottom}）`,
+  );
+  ok(shrunkShell.scrolls, "拉矮后正文自己滚（名单够得着）");
+
+  // ---------------------------------------------------------------- ⑮ 最大化期间视口变小：还原要按新视口夹，不带旧宽高回来
+  // 最大化时 `onResize` 是直接 return 的（几何归 `.max`），所以记下来的 inline 宽高会过期；
+  // 还原时若不重夹，右缘 / 下缘连同抓手整块伸出视口，抓手自己点不回来。
+  await page.evaluate(() => document.getElementById("host").replaceChildren());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mount({ resizable: true });
+  const g0 = await gripPoint();
+  await page.mouse.move(g0.x, g0.y);
+  await page.mouse.down();
+  await page.mouse.move(g0.x + 200, g0.y + 120, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(40);
+  const maxPulled = await rect();
+  ok(maxPulled.w > 1050, `先拉大（${Math.round(maxPulled.w)}×${Math.round(maxPulled.h)}）`);
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(80);
+  await page.setViewportSize({ width: 820, height: 620 });
+  await page.waitForTimeout(120);
+  await page.evaluate(() => window.__maxBtn.click());
+  await page.waitForTimeout(120);
+  const backFromMax = await rect();
+  ok(
+    backFromMax.right <= 820 + 1 && backFromMax.bottom <= 620 + 1,
+    `还原时按新视口夹（${Math.round(backFromMax.w)}×${Math.round(backFromMax.h)}，右下 ${Math.round(backFromMax.right)},${Math.round(backFromMax.bottom)}）`,
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(80);
+
   ok(errors.length === 0, `页面无 JS 报错${errors.length ? `：${errors.slice(0, 2).join(" | ")}` : ""}`);
 } finally {
   await browser.close();
