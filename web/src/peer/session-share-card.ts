@@ -1,0 +1,282 @@
+/**
+ * #994 内网通里的会话分享卡与只读预览。
+ *
+ * 从 `peer/main.ts` 拆出（那个文件在 size-budget 里贴着上限）：卡片 / 预览只画桥给的条目，
+ * 不碰线程状态；需要宿主提供的只有「怎么打开浮层、怎么取 JSON、怎么报 toast、怎么查昵称」。
+ */
+import { fmtNum, fmtTime, tr } from "../i18n/index.ts";
+import { renderMarkdown } from "../md.ts";
+import { sizeOf } from "../ui-util.ts";
+import { openPeerDialog } from "./dialog-shell.ts";
+import { h } from "./dom.ts";
+import { peerFileUrl } from "./file-url.ts";
+import { ic } from "./icons.ts";
+
+export interface SessionShareInfo {
+  v: 1;
+  title: string;
+  source: { cwd: string };
+  stats: { messages: number; tools: number; bytes: number };
+  file: { entryId: string; name: string; size: number; sha256: string };
+  createdAt: number;
+}
+
+export interface ShareEntry {
+  id: string;
+  at: number;
+  from: { nodeId: string; nickname?: string; hostname?: string };
+  state?: "sending" | "delivered" | "failed";
+  sessionShare?: SessionShareInfo;
+}
+
+export interface ShareThread {
+  nodeId: string;
+  hostname?: string;
+}
+
+export interface SessionShareCardHost {
+  layer: HTMLElement;
+  closeLayer(): void;
+  getJson<T>(url: string): Promise<T>;
+  toast(text: string): void;
+  nameOf(id: string, fallback?: string): string;
+}
+
+const MD_OPTS = { tables: false, imageSrc: () => null, openPath: () => undefined };
+
+/** 卡片上的载荷必须是 v1，而且有文件入口；缺一块就退回普通文字（文件气泡照常显示）。 */
+export function sessionShareOf(e: ShareEntry): SessionShareInfo | null {
+  const s = e.sessionShare;
+  if (s?.v !== 1 || !s.file?.entryId || !s.title) return null;
+  return s;
+}
+
+/** 文件消息已经被某张分享卡认领：不再单独画一个文件气泡。 */
+export function claimedByShare(fileId: string, msgs: ShareEntry[]): boolean {
+  return msgs.some((m) => sessionShareOf(m)?.file.entryId === fileId);
+}
+
+/** 会话分享卡（#994）：标题 / 会话标签 / 消息·工具·大小 / 预览与下载。 */
+export function sessionShareCard(
+  e: ShareEntry,
+  t: ShareThread,
+  mine: boolean,
+  host: SessionShareCardHost,
+): HTMLElement {
+  const sh = sessionShareOf(e);
+  if (!sh) return h("div", "scard");
+  const who = host.nameOf(e.from.nodeId, e.from.nickname);
+  const card = h("div", `scard${e.state === "failed" ? " failed" : ""}`);
+  const top = h("div", "scard-top");
+  const ico = h("div", "scard-ico");
+  ico.append(ic("file"));
+  const main = h("div", "scard-main");
+  main.append(h("div", "scard-title", sh.title ? sh.title : tr("会话")));
+  const tags = h("div", "scard-tags");
+  tags.append(h("span", "nchip", tr("会话")), h("span", "nchip st", tr("只读")));
+  main.append(tags);
+  top.append(ico, main);
+  card.append(top);
+  const meta = h("div", "scard-meta");
+  meta.append(
+    h("span", "", tr("{p1} 条消息", { p1: fmtNum(sh.stats.messages) })),
+    h("span", "", tr("{p1} 次工具", { p1: fmtNum(sh.stats.tools) })),
+    h("span", "", sizeOf(sh.stats.bytes)),
+  );
+  card.append(meta);
+  const foot = h("div", "scard-foot");
+  foot.append(h("span", "nfrom", [who, e.from.hostname ?? t.hostname, fmtTime(e.at)].filter(Boolean).join(" · ")));
+  const acts = h("div", "nacts");
+  const open = h("button", "link", tr("点开预览"));
+  open.type = "button";
+  open.addEventListener("click", () => showSessionSharePeek(e, t, host));
+  const dl = h("a", "link", tr("下载 JSONL"));
+  dl.href = peerFileUrl(sh.file.entryId);
+  dl.download = sh.file.name;
+  acts.append(open, dl);
+  if (!mine && e.state !== "failed") {
+    const take = h("button", "link", tr("基于它新建"));
+    take.type = "button";
+    take.addEventListener("click", () => askForShareAccept(e, t, sh, host));
+    acts.append(take);
+  }
+  foot.append(acts);
+  card.append(foot);
+  return card;
+}
+
+/** 把「接受」交给主界面：那边复用新建会话弹层挑目录，这里只发一张带 peer/id 的请求。 */
+function askForShareAccept(e: ShareEntry, t: ShareThread, sh: SessionShareInfo, host: SessionShareCardHost): void {
+  if (window.parent === window) {
+    host.toast(tr("要从主界面的「内网通」弹框里打开，才能基于它新建会话"));
+    return;
+  }
+  window.parent.postMessage(
+    { t: "pi-session-share-open", peer: t.nodeId, id: e.id, title: sh.title, cwd: sh.source.cwd },
+    window.location.origin,
+  );
+}
+
+interface SharePreviewItem {
+  kind: string;
+  text?: string;
+  name?: string;
+  args?: unknown;
+  result?: string;
+  isError?: boolean;
+  durationMs?: number;
+  title?: string;
+  variant?: string;
+  description?: string;
+  status?: string;
+  command?: string;
+  output?: string;
+}
+
+interface SharePreview {
+  title: string;
+  source: { cwd: string };
+  stats: SessionShareInfo["stats"];
+  items: SharePreviewItem[];
+  truncated: boolean;
+  file: { name: string; size: number };
+}
+
+/** 只读预览（#994）：桥把当前分支转成 items，页面只画，不给输入框、不写回。 */
+function showSessionSharePeek(e: ShareEntry, t: ShareThread, host: SessionShareCardHost): void {
+  const sh = sessionShareOf(e);
+  if (!sh) return;
+  host.closeLayer();
+  function close(): void {
+    document.removeEventListener("keydown", onKey, true);
+    host.closeLayer();
+  }
+  function onKey(ev: KeyboardEvent): void {
+    if (ev.key !== "Escape") return;
+    ev.stopPropagation();
+    close();
+  }
+  const meta = h("div", "meta");
+  meta.append(
+    h("span", "nchip", tr("会话")),
+    h("span", "nchip st", tr("只读")),
+    h("span", "nchip", tr("{p1} 条消息", { p1: fmtNum(sh.stats.messages) })),
+  );
+  const dialog = openPeerDialog({
+    layer: host.layer,
+    close,
+    title: sh.title || tr("会话"),
+    cls: "sessionpeek",
+    meta,
+    min: [560, 420],
+    onDispose: () => document.removeEventListener("keydown", onKey, true),
+  });
+  const { body, foot } = dialog;
+  const loading = h("div", "sp-loading", tr("正在取会话…"));
+  body.append(loading);
+  dialog.mount();
+  document.addEventListener("keydown", onKey, true);
+
+  const download = h("a", "btn", tr("下载 JSONL"));
+  download.href = peerFileUrl(sh.file.entryId);
+  download.download = sh.file.name;
+  const accept = h("button", "btn pri", tr("基于它新建会话"));
+  accept.type = "button";
+  accept.addEventListener("click", () => {
+    askForShareAccept(e, t, sh, host);
+    close();
+  });
+  foot.append(download, h("span", "grow"), accept);
+
+  void host
+    .getJson<SharePreview>(
+      `/api/peer/session-share/preview?peer=${encodeURIComponent(t.nodeId)}&id=${encodeURIComponent(e.id)}`,
+    )
+    .then((data) => {
+      if (!body.isConnected) return;
+      body.replaceChildren();
+      const src = h("div", "sp-source");
+      src.append(
+        h("span", "sp-k", tr("来源")),
+        h("span", "sp-v", data.source.cwd || tr("（没有记录）")),
+        h("span", "sp-k", tr("大小")),
+        h("span", "sp-v", sizeOf(data.file.size)),
+      );
+      body.append(src);
+      if (data.truncated) {
+        body.append(h("div", "sp-callout", tr("只显示最近内容；下载完整 JSONL 看全部。")));
+      }
+      const stream = h("div", "sp-stream");
+      for (const item of data.items) stream.append(shareItemNode(item));
+      if (!stream.childElementCount) stream.append(h("div", "empty", tr("这段会话没有可显示的内容")));
+      body.append(stream);
+    })
+    .catch((err: Error) => {
+      if (!body.isConnected) return;
+      body.replaceChildren(h("div", "sp-error", tr("取不到预览：{p1}", { p1: err.message })));
+      const closeBtn = h("button", "btn", tr("关闭"));
+      closeBtn.type = "button";
+      closeBtn.addEventListener("click", close);
+      foot.replaceChildren(h("span", "grow"), closeBtn);
+    });
+}
+
+function shareBubble(kind: "user" | "assistant", who: string, text: string): HTMLElement {
+  const row = h("div", `sp-item ${kind}`);
+  const bub = h("div", "sp-bub");
+  bub.append(renderMarkdown(text, MD_OPTS));
+  row.append(h("div", "sp-who", who), bub);
+  return row;
+}
+
+function shareTool(item: SharePreviewItem): HTMLElement {
+  const box = h("details", "sp-tool");
+  const sum = h("summary");
+  sum.append(
+    h("span", "sp-tool-name", item.name ?? tr("工具")),
+    h("span", `sp-tool-st${item.isError ? " bad" : ""}`, item.isError ? tr("失败") : tr("完成")),
+  );
+  if (item.durationMs) sum.append(h("span", "sp-tool-time", `${(item.durationMs / 1000).toFixed(1)}s`));
+  box.append(sum);
+  if (item.args !== undefined) box.append(h("pre", "sp-pre", JSON.stringify(item.args, null, 2)));
+  if (item.result) box.append(h("pre", "sp-pre", item.result));
+  return box;
+}
+
+function shareBash(item: SharePreviewItem): HTMLElement {
+  const box = h("details", "sp-tool");
+  const sum = h("summary");
+  sum.append(h("span", "sp-tool-name", tr("命令")), h("span", "sp-tool-st", item.command ?? ""));
+  box.append(sum);
+  if (item.output) box.append(h("pre", "sp-pre", item.output));
+  return box;
+}
+
+function shareSummary(item: SharePreviewItem, text: string): HTMLElement {
+  const row = h("div", "sp-item summary");
+  row.append(h("div", "sp-sum-title", item.title ?? tr("摘要")), h("div", "sp-sum", text));
+  return row;
+}
+
+function shareItemNode(item: SharePreviewItem): HTMLElement {
+  const text = typeof item.text === "string" ? item.text : "";
+  switch (item.kind) {
+    case "user":
+      return shareBubble("user", tr("用户"), text);
+    case "assistant":
+      return shareBubble("assistant", tr("助手"), text);
+    case "tool":
+      return shareTool(item);
+    case "bash":
+      return shareBash(item);
+    case "summary":
+      return shareSummary(item, text);
+    case "skill":
+      return h("div", "sp-item summary", `${item.name ?? tr("技能")} · ${item.description ?? ""}`);
+    default: {
+      const row = h("div", "sp-item notice");
+      row.textContent = text;
+      return row;
+    }
+  }
+}

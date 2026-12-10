@@ -305,6 +305,7 @@ import {
   slidesProbe,
 } from "./slides/index.ts";
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
+import { handleSessionShareRoutes } from "./peer-session-share-router.ts";
 import { handleE2eFrame } from "./e2e/frames.ts";
 import { registerE2eMcp, serveE2eMcp } from "./e2e/mcp.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
@@ -317,7 +318,6 @@ import { claimRoute, watchPeerNotify } from "./peernotify.ts";
 import { rangeHeaders, streamPeerFile } from "./peer-file-proxy.ts";
 import { openPage, shouldOpenPage } from "./openbrowser.ts";
 import { injectWindowTitle, windowTitleFromEnv } from "./window-title.ts";
-
 interface Config {
   port: number;
   host: string;
@@ -325,7 +325,6 @@ interface Config {
   /** 局域网 peer 的 HTTP 端口（#45）；`PI_PEER=0` 关掉整块功能。 */
   peerPort: number;
 }
-
 /** D186：公网写入窗口 1 天（原 D15 是 10 分钟）—— 手机上批准不该一轮对话就重输一次口令。 */
 const STEP_UP_MS = 24 * 60 * 60 * 1000;
 /** #455 与 MAX_UPLOAD_BYTES 同一个数：readRaw 被挡和 saveUpload 自查，回的是同一句话。 */
@@ -1232,6 +1231,7 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    if (await handleSessionShareRoutes({ req, res, url, sessions, peer, readBody })) return;
     // #508：把一条记录包原子导入本机记录（截图按 sha 下回来、临时目录写完再提交）。
     if (url.pathname === "/api/peer/note/accept" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));

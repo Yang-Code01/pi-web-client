@@ -88,6 +88,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 ### 内网通
 
 - **[内网通](docs/features/peer.md)** —— 局域网里的人也在同一扇窗里：发现、通讯录、1:1 与群、传文件、@ 人与表情、给自己发东西，以及一张能坐下的牌桌。**明文 HTTP、没有签名**，是熟人之间的通道。
+- **[会话分享](docs/features/session-share.md)** —— `/sent-chat-to-someone` 把当前分支打包成会话护照，发给内网通好友；对方可只读预览，再选自己的目录 fork 出一条带完整上下文的新会话。
 
 ## 边界与安全
 

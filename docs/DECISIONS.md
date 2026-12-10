@@ -11380,3 +11380,23 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么要求写全三段。** `MIN_PI_VERSION` 必须写 `1.9.0` 而不是 `1.90`：`parseSemver("1.90")` 是 `[1,90,0]`，比 `1.9.0` 新，会把正在跑的版本判成「太旧」；反过来 `piTooOld("1.90.0")` 为 false 是对的（按数字比，不是字符串）。单测里两条都钉了。
 
 **代价 / 可改。** ①1.6–1.8 的机器 `npm start` 会被启动关卡拦一次（`scripts/bootstrap.mjs` 的 `checkStart`），跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 就好；已经 ≥1.9.0 的机器无动作。②`test:deps` 仍不在 CI 里（`.github/workflows/ci.yml` 只跑 `format:check` / `lint` / `size-budget` / `typecheck`），所以它红了半个月没人知道 —— 要不要把它挂进 CI 是另一条决定，本条只把测试恢复成绿。③`rpiv-config` 会跟着升到 `^2.16.0`，属正常依赖升级。
+
+## D569 会话分享用「文字载荷 + 文件通道」，接受走 `forkFrom` 而不是 import
+
+**背景。** 把一段 pi 会话交给同事，原先只能 `/export` 出 JSONL / HTML 再当附件发；对方收到的是文件，不是能认出来的卡，想接着做还得自己 import，cwd 一换上下文就断。内网通的「记录包」有卡片 + 接受，但它承载的是笔记；`/share` 已经被「上传会话生成查看链接」占用，不能拿来当内网通分享。
+
+**决定。** 新增 `/sent-chat-to-someone`（`/share` 不动），发送弹层复用现有 sheet。卡片是 `kind:"text"` 的文字消息，挂一个可选的 `sessionShare` 载荷（`v:1`，标题 / 来源 cwd / 统计 / 文件 id、大小、sha256），**不新增 kind**：未知 kind 会被旧 peer 拒绝并触发重试，而未知载荷只会被忽略。完整会话走内网通文件通道，每条收件人一份当前分支的原始 JSONL；文字只放元数据和 fallback。
+
+接收端在主界面内网通 iframe 里点「基于它新建会话」，发同源 `postMessage` 给宿主；宿主打开现有新会话弹层（带 `source` 横幅），提交时调用桥的接受接口。桥重新校验文件大小 / sha / 会话头 `version === 3`，用 pi 的 `SessionManager.forkFrom(sourcePath, targetCwd, sessionDir)` 建新 id、新 cwd、`parentSession` 指向收到的文件。同一 `(peer, 卡片)` 的重复接受用 sidecar 记 `sessionId` 并返回 `dup: true`。
+
+**为什么不用 import。** `sessions.importFile()` 复制原文件、保留原 id 和 header 里的 cwd；它适合「把一份文件放进列表」，不适合「在我的机器、我的目录里继续」。`forkFrom` 才是 pi 自己的分支语义：新 id、新 cwd、`parentSession`，保留分支条目与图片。也不用「复制文件 + 手改头」，那会绕过 pi 的版本 / 分支处理。
+
+**快照。** 只发当前分支（`currentBranch()`），保留会话头和当前分支条目；统计从同一份快照算，卡片、预览、fork 三处一致。源文件还没落盘时拒绝；正在跑的会话允许分享，但最后一轮可能只到上一个完整条目。
+
+**预览与安全。** 预览 / 接受接口只对回环开放；预览最多 500 条 / 约 2 MB，超出标 `truncated`，完整文件走下载。卡片 / 文件 / sha / 版本任一不对，预览与新建都明确失败；不做自动脱敏，发送前只给警告。旧客户端看到 fallback 文字 + JSONL，仍可手动 `/import`。
+
+**状态。** 桥返回的是「本机交给内网通」的结果：在线 `sent`、离线 `queued`、失败 `failed`；最终送达仍以 peer 回执为准，发送弹层不假装已读。
+
+**验证。** `bridge/tests/session-share-unit.mjs` 用真实临时会话和真实 pi `forkFrom`，覆盖当前分支、图片保留、新 id/cwd/parentSession、重复接受；peer 侧有 `sessionShare` 载荷 / 超限 / 坏形状单测。页面用手工测试实例走完「命令 → 选人 → 卡片 → 预览 → 新建 → 新会话打开」。决策落地位置：`peer/src/session-share.ts`、`bridge/src/peer-session-share-api.ts`、`web/src/session-share.ts`。
+
+**代价 / 可改。** ①发送端会给每个收件人各写一份快照文件，收件人多时磁盘占用线性增长；沿用内网通现有保留规则，不新增清理器。②不做群发 / ACL / 过期 / 阅后即焚；本期只做 1:1 与联系人。③状态没有回读 ack 的轮询，只区分在线 / 离线 / 失败；要「已送达」需再接 peer 回执。

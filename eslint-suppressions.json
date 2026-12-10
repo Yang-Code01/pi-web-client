@@ -1721,16 +1721,16 @@
       "count": 9
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 71
+      "count": 70
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 16
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 240
+      "count": 239
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 1
@@ -3111,7 +3111,7 @@
       "count": 3
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 4
@@ -3135,7 +3135,7 @@
       "count": 9
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 309
+      "count": 306
     },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 1
@@ -4052,7 +4052,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -4185,7 +4185,7 @@
       "count": 22
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 15
+      "count": 14
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3

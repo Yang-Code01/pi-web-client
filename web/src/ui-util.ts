@@ -33,3 +33,16 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     ta.remove();
   }
 }
+
+/** 字节数 → 人读的大小（B/KB/MB…）。从 peer/main.ts 搬出，app 与内网通共用。 */
+export function sizeOf(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let n = bytes;
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}

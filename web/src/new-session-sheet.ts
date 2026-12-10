@@ -19,6 +19,25 @@ import type { SheetHost } from "./sheet-host.ts";
 /** #278：桥的 hello `caps` 里表示「ws.create 带 dir 能按目录建组」。旧桥没有这项。 */
 export const WS_CREATE_DIR_CAP = "ws.create.dir";
 
+function firstPath(...values: (string | undefined)[]): string {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return "";
+}
+
+export interface NewSessionSource {
+  /** 「内网通兼容 mac 主题」——分享卡片的标题。 */
+  title: string;
+  /** 一句话说明来源 / 原目录，显示在标题下面。 */
+  note?: string;
+  /** 打开弹层时默认选中的目标目录（通常是分享里的原目录，或上次用过的目录）。 */
+  cwd?: string;
+  /** 点「新建会话」时真正执行接受；`done` 传错误文案，成功时弹层自己关。 */
+  accept(cwd: string, name: string, done: (error?: string) => void): void;
+}
+
 export interface NewSessionHost {
   sheet: SheetHost;
   send(msg: unknown): void;
@@ -67,9 +86,7 @@ export class NewSessionSheet {
   }
 
   private createSession(cwd: string, name: string, onSent: () => void, options?: Record<string, unknown>): void {
-    localStorage.setItem("pi.lastCwd", cwd);
-    const recent = this.recentCwds().filter((c) => c !== cwd);
-    localStorage.setItem("pi.recentCwds", JSON.stringify([cwd, ...recent].slice(0, 12)));
+    this.rememberCwd(cwd);
     this.host.act(() => {
       onSent();
       this.host.send({
@@ -79,6 +96,13 @@ export class NewSessionSheet {
         ...(options && Object.keys(options).length ? { options } : {}),
       });
     });
+  }
+
+  /** 记住这次用的目录：接受一段分享和普通新建共用同一份「最近」。 */
+  private rememberCwd(cwd: string): void {
+    localStorage.setItem("pi.lastCwd", cwd);
+    const recent = this.recentCwds().filter((c) => c !== cwd);
+    localStorage.setItem("pi.recentCwds", JSON.stringify([cwd, ...recent].slice(0, 12)));
   }
 
   /**
@@ -175,12 +199,14 @@ export class NewSessionSheet {
     }
   }
 
-  open(preset?: { cwd?: string; note?: string; name?: string }): void {
+  // eslint-disable-next-line complexity -- 来源预设只加一层分支；方法原本贴着上限，拆开会把目录状态抬出去
+  open(preset?: { cwd?: string; note?: string; name?: string; source?: NewSessionSource }): void {
     this.host.sheet.begin("new");
     const back = el("div", "sheet-back center");
     const sheet = el("div", "sheet ws-new-sheet new-sheet");
+    sheet.classList.toggle("has-source", Boolean(preset?.source));
     const head = el("div", "sheet-head");
-    head.append(el("div", "sheet-title", tr("开新会话")));
+    head.append(el("div", "sheet-title", preset?.source ? tr("基于这段会话新建") : tr("开新会话")));
     const close = el("button", "btn ghost", tr("关闭")) as HTMLButtonElement;
     close.type = "button";
     close.onclick = () => this.host.sheet.close();
@@ -213,7 +239,7 @@ export class NewSessionSheet {
     const dirHost = el("div", "ws-new-dir");
     body.append(side, dirHost);
 
-    let current = cleanDirPath(preset?.cwd?.trim() || this.defaultCwd());
+    let current = cleanDirPath(firstPath(preset?.cwd, preset?.source?.cwd, this.defaultCwd()));
     let picker: DirPicker | null = null;
     const sameDir = (a: string, b: string): boolean =>
       a !== "" && b !== "" && cleanDirPath(a).toLowerCase() === cleanDirPath(b).toLowerCase();
@@ -338,7 +364,7 @@ export class NewSessionSheet {
     const note = el("div", "ws-new-note");
     const openExisting = el("button", "btn ghost", tr("打开已有的")) as HTMLButtonElement;
     openExisting.type = "button";
-    const ok = el("button", "btn primary", tr("新会话")) as HTMLButtonElement;
+    const ok = el("button", "btn primary", preset?.source ? tr("新建会话") : tr("新会话")) as HTMLButtonElement;
     ok.type = "button";
     foot.append(note, openExisting, ok);
     const advanced = this.launchOptionsBox();
@@ -376,8 +402,23 @@ export class NewSessionSheet {
     });
     home.bind(picker);
 
+    const sourceBox = preset?.source
+      ? (() => {
+          const box = el("div", "ns-source");
+          box.append(
+            el("div", "ns-source-title", preset.source.title),
+            el(
+              "div",
+              "ns-source-sub",
+              preset.source.note ?? tr("会复制历史，不会改动原会话；原目录不在这台机器上时，换成你选的目录。"),
+            ),
+          );
+          return box;
+        })()
+      : null;
     sheet.append(
       head,
+      ...(sourceBox ? [sourceBox] : []),
       ...(preset?.note ? [el("div", "ns-note", preset.note)] : []),
       nameRow,
       body,
@@ -481,7 +522,7 @@ export class NewSessionSheet {
       status.hidden = !busy;
       for (const node of [nameField, ok, close] as (HTMLInputElement | HTMLButtonElement)[]) node.disabled = busy;
       body.classList.toggle("disabled", busy);
-      ok.textContent = busy ? tr("启动中…") : tr("新会话");
+      ok.textContent = busy ? tr("启动中…") : preset?.source ? tr("新建会话") : tr("新会话");
     };
     const submit = (): void => {
       if (this.creating) return;
@@ -491,6 +532,26 @@ export class NewSessionSheet {
         return;
       }
       err.textContent = "";
+      if (preset?.source) {
+        this.rememberCwd(cwd);
+        setBusy(true);
+        const timer = setTimeout(() => this.creating?.finish(tr("等了 60 秒还没建好，看看服务端日志")), 60000);
+        this.creating = {
+          finish: (error) => {
+            clearTimeout(timer);
+            this.creating = null;
+            if (!this.host.sheet.isCurrent(back)) return;
+            if (!error) {
+              this.host.sheet.close();
+              return;
+            }
+            setBusy(false);
+            err.textContent = error;
+          },
+        };
+        preset.source.accept(cwd, nameField.value.trim(), (error) => this.creating?.finish(error));
+        return;
+      }
       this.createSession(
         cwd,
         nameField.value.trim(),

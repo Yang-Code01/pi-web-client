@@ -26,6 +26,7 @@ import { listDir } from "./fsbrowse.ts";
 import { MAX_STICKER_BYTES, addSticker, listStickers, removeSticker, stickerCopy, stickerPath } from "./stickers.ts";
 import { afterWatermark, type History } from "./history.ts";
 import { REPLAY_DEFAULT, REPLAY_MAX, type Messages } from "./messages.ts";
+import { sessionShareExtra } from "./message-extras.ts";
 import type { Relations } from "./peers.ts";
 import { MAX_MARKET_FRAME, ingest, manifestResponse, parseFrame, touchBlob } from "./market.ts";
 import type { LocalActivity } from "./presence.ts";
@@ -65,7 +66,6 @@ export async function readBody(req: http.IncomingMessage): Promise<any> {
   // 两份拷贝各自演进会出现「只在大 body 上表现不同」的差异。
   return JSON.parse((await readRaw(req, MAX_BODY)).toString("utf8") || "{}");
 }
-
 /** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
 const MAX_CHUNK = CHUNK + 64 * 1024;
 
@@ -704,7 +704,6 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         activity.touch();
         return json(res, 200, { ok: true, status: activity.status() });
       }
-
       if (url.pathname === "/send" && req.method === "POST") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         const body = await readBody(req).catch(() => ({}));
@@ -724,6 +723,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
             priority: body?.priority,
             topic: body?.topic,
             ...(body?.announce ? { announce: body.announce } : {}),
+            ...sessionShareExtra(body),
           });
           return json(res, 200, result);
         } catch (err) {

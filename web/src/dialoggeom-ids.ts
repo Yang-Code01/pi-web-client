@@ -23,6 +23,7 @@ export const WINDOW_IDS = [
   "sub-policy",
   "sub-handoff",
   "new-session",
+  "session-share",
   "theme-intro",
   "ws-intro",
   "ws-delete",

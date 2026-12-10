@@ -79,6 +79,7 @@ import {
   type ModelSheetHost,
 } from "./model-sheet.ts";
 import { NewSessionSheet, WS_CREATE_DIR_CAP, type NewSessionHost } from "./new-session-sheet.ts";
+import { policyErrorText } from "./policy-errors.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
 import { fmtSize } from "./fmtsize.ts";
 import { stCards, stRow, stSection, stSwitch } from "./st-kit.ts";
@@ -242,6 +243,7 @@ import { DepsPanel, type DepsHost } from "./settings-deps.ts";
 import { PiUpdatePanel, type PiUpdateHost } from "./settings-pi-update.ts";
 import { ComposerComplete, type ComposerCompleteHost } from "./composer-complete.ts";
 import { ShareSheet, type ShareSheetHost } from "./share-sheet.ts";
+import { SessionShareController } from "./session-share-controller.ts";
 import { TreeSheet, type TreeSheetHost } from "./tree-sheet.ts";
 import { PeerWatch } from "./peer/peer-watch.ts";
 
@@ -1747,10 +1749,12 @@ export class App {
     this.els.fsearch = fsearch;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
     // 只要把它挪到别处）。A 里它在行 2 的最左，B/C/D 里挪进顶栏（见 `paintShell()`）。
+    const shareBtn = this.sessionShare.buttonEl();
     topbar.append(
       collapseLeft,
       dot,
       nowSlotTop,
+      shareBtn,
       title,
       sub,
       files,
@@ -2398,6 +2402,7 @@ export class App {
         this.openNotes();
         this.notesSheet?.openNote(id);
       },
+      openSessionShare: (peer, id, title, cwd) => this.sessionShare.openFromCard(peer, id, title, cwd),
       sessions: () => this.sessions,
       currentId: () => this.currentId ?? "",
       openSession: (id) => this.openSession(id),
@@ -4003,6 +4008,7 @@ export class App {
     if (!m) return false;
     const [, name, rest = ""] = m;
     const arg = rest.trim();
+    if (this.sessionShare.command(name)) return done();
     const owned = Boolean(this.session?.owned);
     switch (name) {
       case "new":
@@ -4727,6 +4733,7 @@ export class App {
     };
     look.title = tr("设置：外观 / 连接与设置");
     look.setAttribute("aria-label", look.title);
+    this.sessionShare.sync();
     this.setWideLabel(files, TOPBAR_ICON.artifacts, tr("产物"));
     show("artifacts", files, tr("本会话写过的文件（md / html / 图片…点开预览）"), true);
     show("terminal", term, tr("在这台电脑上开一个真的 shell（本机 / 局域网可用，公网隧道下禁用）"));
@@ -10880,6 +10887,9 @@ export class App {
   /** share-sheet.ts */
   private readonly shareSheets = new ShareSheet(this.hostShareSheet());
 
+  private readonly sessionShare = new SessionShareController(this.newSessionHost(), this.newSheet, (id) =>
+    this.openSession(id),
+  );
   private hostShareSheet(): ShareSheetHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
@@ -15571,17 +15581,4 @@ function stopMedia(root: ParentNode): void {
       /* already gone */
     }
   }
-}
-
-/** #484：桥回的错误码 → 一句人话。 */
-function policyErrorText(error: any): string {
-  const code = String(error?.code ?? "");
-  const field = String(error?.field ?? "");
-  if (code === "range") {
-    return field === "handoff" ? tr("自动交接阈值要在 5% 到 90% 之间") : tr("自动压缩阈值要在 5% 到 90% 之间");
-  }
-  if (code === "equal") return tr("两条阈值不能相同：同一时间只能执行其中一个");
-  if (code === "gap") return tr("两条阈值至少要差 5 个百分点");
-  if (code === "skill") return tr("没装 handoff 技能（/skill:handoff）：自动交接用不了");
-  return String(error?.message ?? error ?? tr("保存失败"));
 }
