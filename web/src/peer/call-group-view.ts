@@ -54,7 +54,9 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   for (const [nodeId, person] of state.people) grid.append(renderPerson(nodeId, person, state));
   const clock = h("div", "call-clock", "00:00");
   const st = h("div", "call-status", state.relay ? tr("已切换到中转") : state.status);
-  if (state.quality) st.append(h("span", "gc-quality", " · " + state.quality));
+  const quality = h("span", "gc-quality", state.quality ? " · " + state.quality : "");
+  quality.dataset.shareQuality = "1";
+  st.append(quality);
   const acts = h("div", "call-acts");
   const mute = muteButton(state.muted, actions.onMute);
   acts.append(mute);

@@ -725,9 +725,10 @@ export class GroupCallService {
     } catch {
       /* 没有文件 = 没有未完成的会议 */
     }
-    const { interrupted } = reconcileGroupCalls(file);
+    const { interrupted, untracked } = reconcileGroupCalls(file, this.sessions.keys());
     for (const call of interrupted) this.appendInterrupted(call);
     if (interrupted.length) this.opts.log(`对账：${interrupted.length} 个群通话标记为已中断`);
+    if (untracked.length) this.opts.log(`对账：${untracked.length} 个活会话没进状态文件，已补落盘`);
     this.persist();
   }
 

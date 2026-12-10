@@ -7,6 +7,7 @@ import {
   SCREEN_AUDIO_SLOT,
 } from "./call-audio.ts";
 import { renderGroup } from "./call-group-view.ts";
+import { renderIncoming } from "./call-incoming.ts";
 import { renderDirect } from "./call-direct-view.ts";
 import {
   forceStopShare,
@@ -20,14 +21,13 @@ import { paintMic, paintSpeaking } from "./call-media-view.ts";
 import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
 import { tabId } from "./call-tab.ts";
-import { applyShareQuality, qualityLabel, type ShareTier } from "./share-quality.ts";
+import { applyShareQuality, type ShareTier } from "./share-quality.ts";
+import { ShareMeter } from "./call-stats.ts";
 import type { CallCreds, CallEvent, CallPeer, CallUiHost, GroupPerson, RingingCall } from "./call-types.ts";
 import { callStatusText, GET, POST } from "./call-http.ts";
 import { waitIce } from "./call-ice.ts";
 import { durationText } from "./call-time.ts";
-
-/** 标签页崩溃时留下的 owner 键，最多认 6 小时；正常关闭由 pagehide 清掉。 */
-const OWNER_TTL_MS = 6 * 60 * 60_000;
+import { CallOwner } from "./call-owner.ts";
 
 /** 1:1 语音通话的最小页面：来电卡、工作台、麦克风与 WebRTC 收发。 */
 export class CallUi {
@@ -51,6 +51,12 @@ export class CallUi {
   mode: "direct" | "group" = "direct";
   private group: { id: string; title: string } | null = null;
   shareTier: ShareTier = "high";
+  /** 共享的实时码率/帧率：每秒对 sender / receiver 取一次，界面只改这一小段文字。 */
+  private statsMeter = new ShareMeter(
+    () => this.pc,
+    () => this.shareKey(),
+    () => this.shareTier,
+  );
   readonly people = new Map<string, { nickname: string; state: string }>();
   private speaking = new Set<string>();
   /** 主持人临时离开：成员继续通话，但全员静音等主持人操作不可用。 */
@@ -81,12 +87,14 @@ export class CallUi {
   audioCtx: AudioContext | null = null;
   sources = new Map<string, MediaStreamAudioSourceNode>();
   private readonly tabId: string;
+  private readonly owner: CallOwner;
   private readonly channel: BroadcastChannel | null = null;
   private readonly host: CallUiHost;
 
   constructor(host: CallUiHost) {
     this.host = host;
     this.tabId = tabId();
+    this.owner = new CallOwner(this.tabId);
     try {
       this.channel = new BroadcastChannel("pi-peer-call");
       this.channel.onmessage = (ev: MessageEvent) => {
@@ -99,7 +107,7 @@ export class CallUi {
       /* 老浏览器没有 BroadcastChannel：只靠服务端先到先得 */
     }
     window.addEventListener("pagehide", () => {
-      if (this.active) this.release(this.active.callId);
+      if (this.active) this.owner.release(this.active.callId);
     });
   }
 
@@ -131,14 +139,14 @@ export class CallUi {
       if (state.call) {
         const call = state.call;
         if (call.callId !== this.skipCallId) {
-          if (this.ownedByOther(call.callId)) {
+          if (this.owner.ownedByOther(call.callId)) {
             if (!this.ownerWarned) {
               this.ownerWarned = true;
               this.host.toast(tr("通话已在另一标签接听"));
             }
             return;
           }
-          if (!this.claim(call.callId)) {
+          if (!this.owner.claim(call.callId)) {
             if (!this.ownerWarned) {
               this.ownerWarned = true;
               this.host.toast(tr("通话已在另一标签接听"));
@@ -164,7 +172,7 @@ export class CallUi {
     if (this.active) return this.host.toast(tr("已经在通话中"));
     try {
       const creds = await POST<CallCreds>("/api/peer/call/start", { peer: peer.nodeId, title: peer.nickname });
-      if (!this.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
+      if (!this.owner.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
       await this.join(creds, "caller");
     } catch (err) {
       this.host.toast((err as Error).message);
@@ -178,7 +186,7 @@ export class CallUi {
     if (this.active) return this.host.toast(tr("已经在通话中"));
     try {
       const creds = await POST<CallCreds>("/api/peer/call/group-start", { group, title, members });
-      if (!this.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
+      if (!this.owner.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
       await this.join(creds, "caller");
     } catch (err) {
       this.host.toast((err as Error).message);
@@ -193,7 +201,7 @@ export class CallUi {
       const state = await GET<{ call: CallCreds | null }>("/api/peer/call/state");
       if (state.call?.mode === "group") {
         if (state.call.callId === this.skipCallId) this.skipCallId = "";
-        if (!this.claim(state.call.callId)) return this.host.toast(tr("通话已在另一标签接听"));
+        if (!this.owner.claim(state.call.callId)) return this.host.toast(tr("通话已在另一标签接听"));
         await this.join(state.call, state.call.role === "host" ? "caller" : "callee", true);
         return;
       }
@@ -215,28 +223,19 @@ export class CallUi {
     this.ring = call;
     this.ringAt = Date.now();
     ringStart();
-    const card = h("div", "call-ring");
-    const av = h("div", "call-ring-av", call.from.nickname.slice(0, 1));
-    const text = h("div", "call-ring-text");
-    text.append(h("div", "call-ring-name", call.from.nickname), h("div", "call-ring-sub", tr("语音通话")));
-    const acts = h("div", "call-ring-acts");
-    const no = h("button", "call-round no", tr("拒绝"));
-    no.type = "button";
-    no.addEventListener("click", () => void this.decline(call.callId));
-    const yes = h("button", "call-round yes", tr("接听"));
-    yes.type = "button";
-    yes.addEventListener("click", () => void this.accept(call.callId));
-    acts.append(no, yes);
-    card.append(av, text, acts);
-    this.incoming = card;
-    document.body.append(card);
+    this.incoming = renderIncoming(
+      call,
+      () => void this.accept(call.callId),
+      () => void this.decline(call.callId),
+    );
+    document.body.append(this.incoming);
   }
   private async accept(callId: string): Promise<void> {
     this.ownerWarned = false;
     this.dropRing();
     try {
       const creds = await POST<CallCreds>("/api/peer/call/accept", { callId });
-      if (!this.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
+      if (!this.owner.claim(creds.callId)) return this.host.toast(tr("通话已在另一标签接听"));
       this.channel?.postMessage({ type: "claimed", callId, tab: this.tabId });
       await this.join(creds, "callee");
     } catch (err) {
@@ -612,7 +611,7 @@ export class CallUi {
       // 预协商的接收轨在通话建立时就存在（只是没有帧）；不能据此判断「对方在共享」，
       // 舞台只在收到 share 信令后出现。
       this.screenStream = new MediaStream([track]);
-      if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("通话中"));
+      if (this.mode === "group") this.paintLive(this.liveStatus());
       return;
     }
     attachMicAudio(this, track);
@@ -624,7 +623,7 @@ export class CallUi {
       this.directTimer = 0;
     }
     if (!this.connectedAt) this.connectedAt = Date.now();
-    if (this.mode === "group") this.paintLive(this.relay ? tr("已切换到中转") : tr("通话中"));
+    if (this.mode === "group") this.paintLive(this.liveStatus());
     else this.paint(this.active?.peer ?? { nodeId: "", nickname: "" }, tr("通话中"));
     if (!this.timer) this.timer = window.setInterval(() => this.paintClock(), 1000);
     this.paintClock();
@@ -671,6 +670,23 @@ export class CallUi {
   private mount(box: HTMLElement): void {
     this.shell().replaceChildren(box);
     this.paintClock();
+    this.statsMeter.start(() => this.paintQuality());
+  }
+
+  /** 当前共享的方向：发出（自己共享）或收进（看别人共享）；没有共享时为空。 */
+  private shareKey(): string {
+    return this.sharingScreen ? "out" : this.screen ? `in:${this.screen.nodeId}` : "";
+  }
+
+  private qualityText(): string {
+    return this.statsMeter.text();
+  }
+
+  private paintQuality(): void {
+    const el = this.layer?.querySelector("[data-share-quality]");
+    if (!el) return;
+    const text = this.qualityText();
+    el.textContent = text ? ` · ${text}` : "";
   }
 
   private paint(peer: CallPeer, status: string): void {
@@ -680,6 +696,7 @@ export class CallUi {
         relay: this.relay,
         status,
         muted: this.muted,
+        quality: this.qualityText(),
         ...this.media(),
       },
       {
@@ -693,6 +710,10 @@ export class CallUi {
       },
     );
     this.mount(box);
+  }
+
+  private liveStatus(): string {
+    return this.relay ? tr("已切换到中转") : tr("通话中");
   }
 
   private paintLive(status: string): void {
@@ -715,7 +736,7 @@ export class CallUi {
         relay: this.relay,
         status: this.hostAway ? tr("主持人已离开") : status,
         ...this.media(),
-        quality: this.sharingScreen || this.screen ? qualityLabel(this.shareTier) : "",
+        quality: this.qualityText(),
       },
       {
         onMute: () => this.toggleMute(),
@@ -782,10 +803,11 @@ export class CallUi {
     this.ended = true;
     const callId = this.active?.callId;
     this.active = null;
-    if (callId) this.release(callId);
+    if (callId) this.owner.release(callId);
     this.notify();
     window.clearInterval(this.timer);
     this.timer = 0;
+    this.statsMeter.stop();
     this.pc?.close();
     this.pc = null;
     this.mic?.getTracks().forEach((t) => t.stop());
@@ -847,45 +869,5 @@ export class CallUi {
       },
       window.location.origin,
     );
-  }
-
-  private ownerKey(callId: string): string {
-    return `pi-web.peer.call.owner.${callId}`;
-  }
-
-  private ownedByOther(callId: string): boolean {
-    try {
-      const raw = localStorage.getItem(this.ownerKey(callId));
-      if (!raw) return false;
-      const [tab, at] = raw.split("|");
-      return tab !== this.tabId && Date.now() - Number(at || 0) < OWNER_TTL_MS;
-    } catch {
-      return false;
-    }
-  }
-
-  private claim(callId: string): boolean {
-    try {
-      const key = this.ownerKey(callId);
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const [tab, at] = raw.split("|");
-        if (tab !== this.tabId && Date.now() - Number(at || 0) < OWNER_TTL_MS) return false;
-      }
-      localStorage.setItem(key, `${this.tabId}|${Date.now()}`);
-      return true;
-    } catch {
-      return true;
-    }
-  }
-
-  private release(callId: string): void {
-    try {
-      const key = this.ownerKey(callId);
-      const raw = localStorage.getItem(key);
-      if (raw?.split("|")[0] === this.tabId) localStorage.removeItem(key);
-    } catch {
-      /* 隐私模式：删不掉只是留个旧键，下一次 claim 会覆盖 */
-    }
   }
 }

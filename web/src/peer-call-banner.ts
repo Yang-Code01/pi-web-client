@@ -46,6 +46,11 @@ export class PeerCallBanner {
   handle(msg: unknown): void {
     const m = msg as { type?: string } & RingMsg;
     if (m?.type !== "peer.call" || !m.callId) return;
+    if (m.event === "dnd") {
+      // 勿扰：peer 已经替本机回绝，这里只留一条静默通知，不响铃、也不提供接听。
+      this.host.toast(tr("勿扰模式：{p1} 来电未响铃", { p1: m.title ?? m.from.nickname }));
+      return;
+    }
     if (m.event !== "ring") {
       if (m.callId === this.callId) this.hide();
       return;

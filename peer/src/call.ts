@@ -61,15 +61,18 @@ export class CallService {
     for (const wake of session.waiters) wake();
     session.waiters.clear();
   }
-  private relay(session: CallSession, kind: string, data: Record<string, unknown>): void {
-    if (session.role === "host") {
-      if (!session.peerAddr || !session.peerPort) return;
-    }
+  /** 信令的对端：主叫发给自己记的被叫，被叫发给来电的主机；缺地址就不发。 */
+  private sessionPeer(session: CallSession): { addr: string; port: number } | null {
     const addr = session.role === "host" ? session.peerAddr : session.hostAddr;
     const port = session.role === "host" ? session.peerPort : session.hostPort;
-    if (!addr || !port) return;
+    return addr && port ? { addr, port } : null;
+  }
+
+  private relay(session: CallSession, kind: string, data: Record<string, unknown>): void {
+    const peer = this.sessionPeer(session);
+    if (!peer) return;
     const token = session.tokens.get(this.opts.nodeId) ?? "";
-    void this.send(String(addr), Number(port), "/call/signal", {
+    void this.send(peer.addr, peer.port, "/call/signal", {
       callId: session.callId,
       token,
       nodeId: this.opts.nodeId,
@@ -99,10 +102,10 @@ export class CallService {
     return (await res.json().catch(() => ({}))) as T;
   }
 
-  private async pushRing(session: CallSession, fromAddr: string): Promise<void> {
+  private async pushRing(session: CallSession, fromAddr: string, event = "ring"): Promise<void> {
     try {
       await this.send("127.0.0.1", this.opts.bridgePort, "/api/peer/call/push", {
-        event: "ring",
+        event,
         callId: session.callId,
         from: { nodeId: session.hostNodeId, nickname: session.title, addr: fromAddr },
         title: session.title,
@@ -494,9 +497,12 @@ export class CallService {
     const busy = this.busy();
     const session = this.guestSession(body, { callId, token, hostAddr });
     this.sessions.set(callId, session);
-    // 忙线 / 勿扰自动回绝：不响铃、不打扰当前通话，呼叫方收到明确的 ended 状态。
-    if (busy || this.opts.dnd()) {
-      this.declineLocal(callId, busy ? "busy" : "dnd");
+    // 忙线自动回绝；勿扰也回绝，但给本机补一条静默通知：不响铃，也不让来电悄无声息地消失。
+    if (busy) {
+      this.declineLocal(callId, "busy");
+    } else if (this.opts.dnd()) {
+      this.declineLocal(callId, "dnd");
+      void this.pushRing(session, hostAddr, "dnd");
     } else {
       armRing(
         session,

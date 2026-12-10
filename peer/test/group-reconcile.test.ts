@@ -23,4 +23,14 @@ test("对账：状态文件里有、SFU 没起来 → 标记中断", () => {
     result.interrupted.map((item) => item.callId),
     ["a"],
   );
+  assert.deepEqual(result.untracked, []);
+});
+
+test("对账：SFU 在、状态文件缺失 → 不误杀活会话，记为未落盘", () => {
+  const result = reconcileGroupCalls([call("a")], ["b"]);
+  assert.deepEqual(
+    result.interrupted.map((item) => item.callId),
+    ["a"],
+  );
+  assert.deepEqual(result.untracked, ["b"]);
 });

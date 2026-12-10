@@ -8,6 +8,7 @@ export interface DirectViewState {
   relay: boolean;
   status: string;
   muted: boolean;
+  quality: string;
   screen: { nickname: string } | null;
   screenStream: MediaStream | null;
   sharing: boolean;
@@ -29,6 +30,9 @@ export function renderDirect(state: DirectViewState, actions: DirectViewActions)
   const av = h("div", "call-av", state.nickname.slice(0, 1));
   const nm = h("div", "call-name", state.nickname);
   const st = h("div", "call-status", state.relay ? tr("已切换到中转") : state.status);
+  const quality = h("span", "gc-quality", state.quality ? " · " + state.quality : "");
+  quality.dataset.shareQuality = "1";
+  st.append(quality);
   const clock = h("div", "call-clock", "00:00");
   const acts = h("div", "call-acts");
   const mute = muteButton(state.muted, actions.onMute);

@@ -92,6 +92,21 @@ const mk = async (port, cookie, block) => {
   await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: base(port) }]);
   if (block) await ctx.addInitScript(blockDirect);
   const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx2d = canvas.getContext("2d");
+    let tick = 0;
+    setInterval(() => {
+      ctx2d.fillStyle = tick++ % 2 ? "#25465f" : "#41708f";
+      ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+    }, 120);
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      configurable: true,
+      value: async () => canvas.captureStream(10),
+    });
+  });
   page.on("pageerror", (e) => errors.push(`${port}: ${e}`));
   page.on("console", (m) => {
     if (m.text().startsWith("[call]") || m.text().startsWith("[block]")) console.log(port, m.text());
@@ -162,6 +177,33 @@ const clockB = await frame
   .innerText()
   .catch(() => "00:00");
 check("中转后计时在走", clockA !== "00:00" && clockB !== "00:00", `${clockA} / ${clockB}`);
+
+// #980：中转后的共享走群 SFU 同一套路径，也要能出舞台并收到视频帧。
+await pa.locator(".call-share").click();
+await pa
+  .locator(".call-screen")
+  .waitFor({ state: "visible", timeout: 5000 })
+  .catch(() => {});
+await frame
+  .locator(".call-screen")
+  .waitFor({ state: "visible", timeout: 5000 })
+  .catch(() => {});
+check("中转后 A 出现共享舞台", await pa.locator(".call-screen").isVisible());
+check("中转后 B 看到共享舞台", await frame.locator(".call-screen").isVisible());
+await pb.waitForTimeout(1800);
+const relayFrames = await frame
+  .locator(".call-screen video")
+  .evaluate((v) => v.videoWidth)
+  .catch(() => 0);
+check("中转后 B 收到共享视频帧", relayFrames > 0, String(relayFrames));
+const relayQuality = await frame
+  .locator(".gc-quality")
+  .innerText()
+  .catch(() => "");
+check("中转共享显示画质档位", relayQuality.includes("1080p30"), relayQuality);
+await pa.locator(".call-share").click();
+await sleep(1000);
+check("中转共享停止后 B 回语音界面", (await frame.locator(".call-screen").count()) === 0);
 
 // 挂断后两边结束，历史仍是一条 call 卡片。
 if (await pa.locator(".call-hang").count()) await pa.locator(".call-hang").click();
