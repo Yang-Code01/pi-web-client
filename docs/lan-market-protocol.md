@@ -69,6 +69,29 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
       "sha256": "…64 位 hex…",
       "dependencies": "Node >= 22，无额外依赖",
       "notes": "首次使用需填 Jira 站点地址"
+    },
+    {
+      "schema": "pi-lan-market/1",
+      "action": "publish",
+      "publisher": "3f2b…",
+      "id": "ABC-123-登录后能进首页",
+      "type": "e2e",
+      "name": "登录后能进首页",
+      "description": "登录成功的冒烟回归",
+      "version": 1,
+      "category": "ABC-123",
+      "at": 1763053200002,
+      "delivery": "archive",
+      "size": 2048,
+      "sha256": "…64 位 hex…",
+      "e2e": {
+        "group": "ABC-123",
+        "name": "登录后能进首页",
+        "command": "node scripts/smoke.mjs",
+        "expect": "进到首页且右上角有昵称",
+        "cwd": "",
+        "jira": "ABC-123"
+      }
     }
   ],
   "tombstones": [
@@ -106,7 +129,7 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 
 `manifest.json` 放在 zip 根；字段见 §4 的 `published` 单条（删掉 `schema` 之外的冗余嵌套）。补充约定：
 
-- `type`：`skill` | `extension` | `mcp`。
+- `type`：`skill` | `extension` | `mcp` | `e2e`。
 - `delivery` 与 `type` 组合决定安装分派（R6）：
 
 | type | delivery | zip 内容 | 安装动作 |
@@ -115,6 +138,25 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 | `extension` | `archive` + `extensionKind:"loose"` | `payload/**` 文件 / 目录 | 放到 `.pi/extensions/<id>/` + 登记 settings |
 | `extension` | `source-ref` + `source:"npm:…"` + `requiresNetwork:true` | 空 | `piCli({op:"pkg.install", source, local})` |
 | `mcp` | `config-fragment` + `config:{mcpServers:{…}}` + `requiredVars:["JIRA_TOKEN"]` | 空 | 确认页填 `${VAR}` → `piCli({op:"mcp.add", …})` |
+| `e2e` | `archive` + `e2e:{…}` | `payload/<用例名>/CASE.md` + `case.json` + 脚本 | 解到**用例库自己的目录** `<state>/e2e/<组>/<用例>/`（`bridge/src/e2e/store.ts`），账本记全局一份 |
+
+### `e2e` 子对象（D561）
+
+`type: "e2e"` 的公告**可以**多带一个 `e2e` 对象，让「没安装也能浏览」：
+
+| 字段 | 说明 |
+| --- | --- |
+| `group` | 组名（D560：组就是组名字符串；`ABC-123` 这种写法就是 Jira 票）。安装落盘时用它当第一层目录 |
+| `name` | 用例名，同时也是落盘的第二层目录与会话名 |
+| `command` | 那条命令；空串 = 手工用例 |
+| `expect` | 期望摘要（一句话判据） |
+| `cwd` | 建议的工作目录；空串 = 用执行时会话的 cwd |
+| `jira` | 可选票号，与组名解耦 |
+
+- 子对象**只是索引**，不是权威：装的时候以 zip 里那份 `case.json` 为准，落盘目录名由 `group` / `name` 决定（不合法就拒绝安装，不做 slug 化 —— 名字就是身份）。
+- 缺 `e2e` 的 `type: "e2e"` 公告仍然可装：组退到 `category`，再退到「未分组」。
+- `e2e` 不分「全局 / 当前项目」两档：用例库只有一份（`<state>/e2e`），安装只记全局账本。
+- **旧节点**：两处 `normalizeRecord` 对不认识的 `type` 落回 `skill`，所以旧桥会把 `e2e` 条目显示成「技能」，且没有这个 type 的安装分派 —— 列表里能看见，装不了（`marketInstall` 会回「不认识的包类型」）。升级前不要指望旧节点能装。
 
 - `source-ref` / `config-fragment` 没有 zip 字节：`size: 0`，`sha256` 填「去掉 `sha256` 字段后的规范 manifest JSON」的 sha256，用于发现公告被改；它们不进 `blobs`，列表打「需联网」/「需填变量」标。
 - zip 配额复用 `bridge/src/skillstore.ts:588-590`：单文件 ≤ 16 MB、总解压 ≤ 64 MB、文件数 ≤ 400；拒绝绝对路径、`..`、盘符、NUL、符号链接；不含 `node_modules` / 站点包 / 大二进制。

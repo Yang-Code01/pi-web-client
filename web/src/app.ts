@@ -56,6 +56,9 @@ import { MailPanel } from "./mail.ts";
 import { MailConfirmDialog } from "./mailconfirm.ts";
 import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
+import { paintNotesBadge } from "./notes-badge.ts";
+import { paintReclaimBanner } from "./session-reclaim-banner.ts";
+import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
@@ -611,6 +614,19 @@ export class App {
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
   private readonly review = new ReviewPanel(this.hostReviewPanel());
+  /** D559：回归用例库。独立模块、独立按钮；帧由 `msgRouter` 认领。 */
+  private readonly e2e = new E2eLibrary(this.hostE2e());
+
+  private hostE2e(): E2eHost {
+    return {
+      sheet: this.sheetHost(),
+      send: (msg) => this.socket.send(msg),
+      openSession: (id) => this.openSession(id),
+      sessionCwd: () => this.session?.cwd ?? null,
+      prefill: (text, name) => this.prefill(text, name),
+      flash: (text, bad) => this.flashToast(text, Boolean(bad), 2200),
+    };
+  }
 
   private hostReviewPanel(): ReviewHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
@@ -1043,6 +1059,7 @@ export class App {
       overlay: (...a) => this.overlay(...a),
       paintSettings: (...a) => this.paintSettings(...a),
       piCli: (...a) => this.piCli(...a),
+      prefill: (...a) => this.prefill(...a),
       get session() {
         return app.session;
       },
@@ -1061,7 +1078,6 @@ export class App {
       },
     };
   }
-
   /** settings-deps.ts */
   private readonly depsPanel = new DepsPanel(this.hostDepsPanel());
 
@@ -1578,6 +1594,7 @@ export class App {
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
+    this.msgRouter.add((msg) => this.e2e.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
@@ -1749,6 +1766,8 @@ export class App {
       look,
       collapseRight,
     );
+    // D559：用例库自己建那颗按钮（图标 + 文案 + 重画都在模块里）。
+    this.e2e.mount(topbar);
     const main = el("div", "main");
 
     const sessionsPane = el("section", "pane");
@@ -3701,20 +3720,8 @@ export class App {
   private showSessionReclaim(id: string): void {
     if (!this.sessionReclaimEl || id !== this.currentId || this.dismissedReclaimIds.has(id)) return;
     this.sessionReclaimId = id;
-    this.paintSessionReclaimBanner();
+    paintReclaimBanner(this.sessionReclaimEl, this.sessionReclaimTextEl);
     this.sessionReclaimEl.hidden = false;
-  }
-
-  private paintSessionReclaimBanner(): void {
-    if (!this.sessionReclaimEl || !this.sessionReclaimTextEl) return;
-    this.sessionReclaimTextEl.textContent = tr("当前会话不存在。重新接管后可以继续使用。");
-    const action = this.sessionReclaimEl.querySelector("button:not(.session-reclaim-close)");
-    if (action) action.textContent = tr("重新接管");
-    const close = this.sessionReclaimEl.querySelector<HTMLButtonElement>(".session-reclaim-close");
-    if (close) {
-      close.title = tr("关闭提示");
-      close.setAttribute("aria-label", close.title);
-    }
   }
 
   private mergeSession(state: SessionState | undefined): void {
@@ -4628,7 +4635,7 @@ export class App {
     // 推送标题跟界面语言走：bridge 只在内存里记这一个值。
     this.socket.send({ type: "lang", lang: next });
     this.renderAll();
-    this.paintSessionReclaimBanner();
+    paintReclaimBanner(this.sessionReclaimEl, this.sessionReclaimTextEl);
     // #86：随手问是独立 dialog，不在 renderAll 的覆盖范围里。
     this.scratch.refreshLang();
     // #248：Jira 面板同理。
@@ -4731,7 +4738,7 @@ export class App {
     show("files", fs, tr("文件资源管理器：浏览这台电脑的盘符与目录，打开或直接编辑文本文件"), true);
     // 记录的 title 带未处理计数，交给 paintNotesBadge() 统一写；这里只按它的结果决定画不画。
     if (notes) {
-      this.paintNotesBadge();
+      paintNotesBadge(this.els.notes, this.notes);
       show("notes", notes, notes.title);
     }
     if (peer) {
@@ -4767,6 +4774,7 @@ export class App {
     // #290：下沿四颗是在拼 composer 时一次建好的，重画 composer 时不经过这里 —— 它自己也会调
     // `paintComposerChrome()`，两处共用同一份判断。
     this.paintComposerChrome();
+    this.e2e.paintButton();
     newBtn.textContent = tr("开新会话");
     sessFilter.placeholder = tr("过滤名字 / 目录");
     manageBtn.textContent = tr("管理");
@@ -8134,21 +8142,7 @@ export class App {
   private setNotes(notes: Note[]): void {
     this.notes = notes;
     this.notesSheet?.setNotes(notes);
-    this.paintNotesBadge();
-  }
-
-  private paintNotesBadge(): void {
-    const btn = this.els.notes;
-    if (!btn) return;
-    const count = this.notes.filter((n) => n.status === "pending").length;
-    // 顶栏只要图标：小字「bug N」把这一行挤得没地方，计数放 title 里。
-    const noteGlyph = el("span", "notes-glyph");
-    noteGlyph.append(icon("bug", { size: 15 }));
-    btn.replaceChildren(noteGlyph);
-    btn.classList.toggle("has-pending", count > 0);
-    btn.title = count
-      ? tr("记录：{p1} 条待处理（Ctrl+Shift+B）", { p1: count })
-      : tr("记录 bug / 变更 / 想法 / 杂事（Ctrl+Shift+B）");
+    paintNotesBadge(this.els.notes, this.notes);
   }
 
   /**
