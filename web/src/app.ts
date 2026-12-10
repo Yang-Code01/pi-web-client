@@ -1013,11 +1013,11 @@ export class App {
   private stopAllReceipt: string | null = null;
   /** D572：运行时列表每行的「终止 / 归档」。等第二下的状态、停完再问一遍数字，都住在它里面。 */
   private readonly runtimeRows = new RuntimeRows({
-    send: (msg) => this.socket.send(msg),
+    terminate: (id) => this.act(() => this.socket.send({ type: "close", sessionId: id })),
+    refresh: () => this.socket.send({ type: "runtime.stats" }),
     archive: (id, on) => this.archiveIds([id], on),
     archived: (id) => this.manage.archived.includes(id),
     known: (id) => this.sessions.some((s) => s.id === id),
-    repaint: () => this.paintSettings(),
   });
   /** settings-login.ts */
   private readonly loginPage = new LoginPage(this.hostLoginPage());
@@ -3477,8 +3477,8 @@ export class App {
         this.maybeReviveCurrent();
         this.renderSessions();
         this.renderNowChip();
-        // D572：运行时那张列表的行尾也能归档 / 取消归档，快照回来时把标签与按钮刷一遍。
-        if (this.sheetKind === "settings" && this.settingsTab === "runtime") this.paintSettings();
+        // D572：运行时那张列表的行尾也能归档 / 取消归档，快照回来时把标签与按钮刷一遍（只刷那一段）。
+        if (this.sheetKind === "settings" && this.settingsTab === "runtime") this.runtimeRows.repaint();
         break;
       }
       // #94：桥侧每次改名 / 拖动 / 建组都会广播一份完整快照。同名快照可能重复到，但重画很便宜。
@@ -3764,7 +3764,7 @@ export class App {
         // 否则等切回工作流页时补问（没用过这个页签的会话不该每轮替它扫一次盘）。
         this.wfSession.rescan();
       }
-      // The writer bar (接管 / 停止运行) and the status line both hang off these two flags.
+      // The writer bar (接管 / 释放会话) and the status line both hang off these two flags.
       // `starting` 不在其中：它只喂状态行（「pi 正在启动…」/ 撤回），`fillHintStatus()` 就够了。
       // 把它算进重画理由会整体重建 composer，正在打字的人被甩出输入框（D178 起启动期可输入）。
       if (prev?.owned !== state.owned || prev?.origin !== state.origin) this.renderChat();

@@ -1,17 +1,20 @@
 /**
  * Probe: D572 —— 设置 → 运行时那张列表的行操作：每颗在跑的 pi 一颗「终止」、每颗会话一颗「归档」。
  *
- * 桩桥 + 真 Chromium。断言七件事：
- *   1. 每个会话一行两颗按钮；随手问那行只有数字、没有按钮（#365）；
- *   2. 空闲的行点「终止」**不确认**，直接发 `close`；
- *   3. 在跑一轮的行点「终止」只把按钮变成「确认终止？」，**不发**消息；再点一次才发 `close`；
- *   4. 那一下不确认，4 秒后自己退回「终止」（计时器，不是「点别处才退」）；
+ * 桩桥 + 真 Chromium。断言九件事：
+ *   1. 每个会话一行两颗按钮；**当前会话（面板底下就是它）那行照样能点**；随手问那行只有数字、没有按钮（#365）；
+ *   2. 在跑一轮的行点「终止」只把按钮变成「确认终止？」；arm / 4 秒自退**只重画那个列表**，
+ *      不整页重建 —— 阈值输入框里没保存的草稿还在（D316「不许先清空」），退回也不算确认；
+ *   3. 空闲的行点「终止」**不确认**，直接发 `close`；停掉的行自己从列表里消失（页面自己重问数字）；
+ *   4. 再点一次「确认终止？」才发 `close`；
  *   5. 桥推来新 `runtime.stats`（重画面板）时，等第二下的状态不会被抹掉；
- *   6. 「归档」发 `manage{action:"archive", on:true}`；归档过的行多一个「已归档」标签、
+ *   7. 「归档」发 `manage{action:"archive", on:true}`；归档过的行多一个「已归档」标签、
  *      按钮变成「取消归档」，再点发 `on:false`；
- *   7. 三语：en / ja 下按钮与「确认终止？」都翻过，控制台没有 `[i18n] missing` 警告。
+ *   8. 窄版（860 px）：两颗文字按钮不许把行撑破，名字那列自己截断；
+ *   9. 三语：en / ja 下按钮与「确认终止？」都翻过，控制台没有 `[i18n] missing` 警告。
  *
  * Run: npm --prefix web run build && node probes/runtime-row-actions.mjs
+ *      端口默认 7913，可用 PI_WEB_PORT=… 覆盖（同别的探针）。
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -23,7 +26,7 @@ import { loadPlaywright } from "../tools/playwright.mjs";
 const { chromium } = await loadPlaywright();
 const { WebSocketServer } = await import(pathToFileURL(wsWrapper()).href);
 
-const PORT = 7913;
+const PORT = Number(process.env.PI_WEB_PORT ?? 7913);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = scratch("runtime-row-actions");
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -235,6 +238,13 @@ try {
   const zh = await openRuntime("zh-CN", "运行时", "pi 设置");
   ok((await row(zh.page, 0).locator(".runtime-act").count()) === 2, "空闲那一行有两颗按钮（终止 / 归档）");
   ok((await row(zh.page, 1).locator(".runtime-act").count()) === 2, "在跑那一行也有两颗");
+  // 口径 3：正在被页面看着的那颗（面板底下就是它）**不**禁用 —— 两颗都不丢桥里的会话对象，所以是安全的。
+  ok(
+    (await row(zh.page, 0).locator(".runtime-name").innerText()).trim() === "重构 sessions.ts" &&
+      (await row(zh.page, 0).locator(".runtime-act.term").isDisabled()) === false &&
+      (await row(zh.page, 0).locator(".runtime-act").count()) === 2,
+    "当前会话（面板底下就是它）那行照样两颗、且都能点",
+  );
   ok((await row(zh.page, 2).locator(".runtime-act").count()) === 0, "认不出的那一行（随手问）一颗按钮都没有（#365）");
   ok(
     (await row(zh.page, 2).innerText()).includes("300") || (await row(zh.page, 2).innerText()).includes("300 MB"),
@@ -242,7 +252,23 @@ try {
   );
   await zh.page.screenshot({ path: path.join(SHOTS, "rows-zh.png") });
 
-  // 2) 空闲：不确认，直接终止 ----------------------------------------------
+  // 2) 4 秒自己退回 + 只重画列表（阈值草稿不被抢）--------------------------
+  world.closes.length = 0;
+  // 阈值是「输入 + 保存」两段式（`runtimeThresholds`），所以没保存的草稿只活在那个 <input> 上。
+  // 整页 `pane.replaceChildren()` 会把它按 stats 重新画一遍 —— 草稿就没了（D316「不许先清空」）。
+  const idleInput = zh.page.locator(".runtime-threshold.idle input");
+  await idleInput.fill("99");
+  await row(zh.page, 1).getByRole("button", { name: "终止", exact: true }).click();
+  await until(async () => (await row(zh.page, 1).locator(".runtime-act.armed").count()) === 1, 3000, "armed again");
+  ok((await idleInput.inputValue()) === "99", "点第一下（arm）没抢掉阈值输入框里没保存的草稿");
+  await until(async () => (await row(zh.page, 1).locator(".runtime-act.armed").count()) === 0, 7000, "自动退回");
+  ok((await idleInput.inputValue()) === "99", "4 秒自退也没抢掉草稿");
+  const backText = (await row(zh.page, 1).locator(".runtime-act.term").innerText()).trim();
+  ok(backText === "终止", `4 秒后自己退回「终止」（${backText}）`);
+  ok(world.closes.length === 0, "退回不算确认：一次 close 都没发");
+  await idleInput.fill("0");
+
+  // 3) 空闲：不确认，直接终止 ----------------------------------------------
   world.closes.length = 0;
   await row(zh.page, 0).getByRole("button", { name: "终止", exact: true }).click();
   await until(async () => world.closes.length === 1, 4000, "close（空闲行）");
@@ -255,7 +281,7 @@ try {
   push(world.stats);
   await until(async () => (await zh.page.locator(".runtime-row").count()) === 3, 4000, "三行回来");
 
-  // 3) 在跑：先变「确认终止？」，不发消息 ------------------------------------
+  // 4) 在跑：先变「确认终止？」，不发消息 ------------------------------------
   world.closes.length = 0;
   await row(zh.page, 1).getByRole("button", { name: "终止", exact: true }).click();
   await until(async () => (await row(zh.page, 1).locator(".runtime-act.armed").count()) === 1, 3000, "armed");
@@ -264,7 +290,7 @@ try {
   ok(armedText === "确认终止？", `按钮就地变成「确认终止？」（${armedText}）`);
   await zh.page.screenshot({ path: path.join(SHOTS, "armed-zh.png") });
 
-  // 4) 桥推来新数字重画面板，确认态不能被抹掉 -------------------------------
+  // 5) 桥推来新数字重画面板，确认态不能被抹掉 -------------------------------
   push(stats());
   await new Promise((r) => setTimeout(r, 400));
   ok(
@@ -272,22 +298,13 @@ try {
     "面板被新 runtime.stats 重画之后，等第二下的状态还在",
   );
 
-  // 5) 第二下才真的停 ------------------------------------------------------
+  // 6) 第二下才真的停 ------------------------------------------------------
   await row(zh.page, 1).locator(".runtime-act.armed").click();
   await until(async () => world.closes.length === 1, 4000, "close（在跑的行）");
   ok(world.closes[0] === "stub-b", `确认之后才发 close（${world.closes.join(",")}）`);
   world.stats = stats();
   push(world.stats);
   await until(async () => (await zh.page.locator(".runtime-row").count()) === 3, 4000, "三行回来（第二颗）");
-
-  // 6) 4 秒自己退回 --------------------------------------------------------
-  world.closes.length = 0;
-  await row(zh.page, 1).getByRole("button", { name: "终止", exact: true }).click();
-  await until(async () => (await row(zh.page, 1).locator(".runtime-act.armed").count()) === 1, 3000, "armed again");
-  await until(async () => (await row(zh.page, 1).locator(".runtime-act.armed").count()) === 0, 7000, "自动退回");
-  const backText = (await row(zh.page, 1).locator(".runtime-act.term").innerText()).trim();
-  ok(backText === "终止", `4 秒后自己退回「终止」（${backText}）`);
-  ok(world.closes.length === 0, "退回不算确认：一次 close 都没发");
 
   // 7) 归档 / 取消归档 -----------------------------------------------------
   world.archives.length = 0;
@@ -306,7 +323,7 @@ try {
   await until(async () => (await row(zh.page, 0).locator(".runtime-tag.archived").count()) === 0, 4000, "标签消失");
   ok(zh.missing.length === 0, `zh 没有缺键警告（${JSON.stringify(zh.missing)}）`);
 
-  // 9) 窄版：两颗文字按钮不许把行撑破（名字截断，行内不出横向溢出）------
+  // 8) 窄版：两颗文字按钮不许把行撑破（名字截断，行内不出横向溢出）------
   await zh.page.setViewportSize({ width: 860, height: 800 });
   await new Promise((r) => setTimeout(r, 400));
   const fit = await row(zh.page, 1).evaluate((n) => ({ scroll: n.scrollWidth, client: n.clientWidth }));
@@ -320,7 +337,7 @@ try {
   await zh.page.setViewportSize({ width: 1440, height: 900 });
   await new Promise((r) => setTimeout(r, 300));
 
-  // 8) 三语 ---------------------------------------------------------------
+  // 9) 三语 ---------------------------------------------------------------
   world.closes.length = 0;
   const en = await openRuntime("en-US", "Runtime", "pi settings");
   ok(

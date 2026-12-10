@@ -8,6 +8,9 @@
  *
  * 随手问的 pi 也在这张列表里（它一样吃内存、一样算进合计），但它的生死归自己的「暂停 / 恢复」
  * 管（#365）：那几行只有数字，没有按钮。
+ *
+ * 行内两步（点一下等第二下）只重画**这一个列表**，不叫 App 整页重画：设置控制台的 `.st-pane`
+ * 是滚动容器，整页 `replaceChildren()` 会把面板滚回顶部、把正在改的阈值输入框清空（D316 / D572）。
  */
 import { createEl as el } from "./chat.ts";
 import { fmtSize } from "./fmtsize.ts";
@@ -25,21 +28,27 @@ export function idleLabel(ms: number): string {
 }
 
 export interface RuntimeRowsHost {
-  /** 发一条桥指令（`close` 与重问 `runtime.stats` 都走它）。 */
-  send: (msg: unknown) => void;
+  /**
+   * 停掉这个会话的 pi 进程。App 必须把它包进 `act()` —— 和输入框下沿那颗「释放会话」一样，
+   * 公网页面上 step-up 过期时那条 `close` 会被桥丢掉，只有 `act()` 会记住、验完再重放。
+   */
+  terminate: (id: string) => void;
+  /** 重新问一遍数字（`close` 没有回执，见 `terminate`）。 */
+  refresh: () => void;
   /** 归档 / 取消归档，走 App 的收口（当前会话被归档时落点由那里算，D176）。 */
   archive: (id: string, on: boolean) => void;
   archived: (id: string) => boolean;
   /** 这一颗在不在左栏的会话列表里 —— 随手问不在任何列表里（#86），那几行不给按钮。 */
   known: (id: string) => boolean;
-  /** 只重画面板，不重新问桥。 */
-  repaint: () => void;
 }
 
 export class RuntimeRows {
   /** 已经点过一下、正等第二下的那一行。放字段里，桥推来新数字重画时也不会把它抹掉。 */
   private arm: string | null = null;
   private timer: number | null = null;
+  /** 上一次画出来的那一份数字，和装着这些行的那个节点 —— arm / disarm 只重画它。 */
+  private stats: RuntimeStats | null = null;
+  private list: HTMLElement | null = null;
   private readonly host: RuntimeRowsHost;
 
   constructor(host: RuntimeRowsHost) {
@@ -48,10 +57,27 @@ export class RuntimeRows {
 
   /** 列表本体；一个 pi 都没有时给那句空态（面板不再自己判一次）。 */
   paint(stats: RuntimeStats): HTMLElement {
-    if (!stats.sessions.length) return el("div", "empty", tr("现在没有在运行的 pi：发一条消息才会拉起一个。"));
-    const list = el("div", "runtime-list");
-    for (const row of stats.sessions) list.append(this.row(row));
-    return list;
+    this.stats = stats;
+    if (!stats.sessions.length) {
+      this.list = el("div", "empty", tr("现在没有在运行的 pi：发一条消息才会拉起一个。"));
+      return this.list;
+    }
+    this.list = el("div", "runtime-list");
+    this.fill();
+    return this.list;
+  }
+
+  /** 面板还开着时就地重画行（归档 / 取消归档的快照回来时走这里，不整页重建）。 */
+  repaint(): void {
+    if (this.list?.isConnected) this.fill();
+  }
+
+  /** 只重画列表里的行。面板的滚动位置、阈值输入框里的草稿都不受影响。 */
+  private fill(): void {
+    const list = this.list;
+    const stats = this.stats;
+    if (!list || !stats) return;
+    list.replaceChildren(...stats.sessions.map((s) => this.row(s)));
   }
 
   private row(s: RuntimeSessionRow): HTMLElement {
@@ -98,10 +124,10 @@ export class RuntimeRows {
       return;
     }
     this.disarm();
-    this.host.send({ type: "close", sessionId: s.id });
+    this.host.terminate(s.id);
     // 桥对 `close` 没有回执（先 abort、最多等 5 秒落盘、再杀进程），所以隔一会儿自己再问一遍数字 ——
     // 不然那一行和合计要等下一轮 60 秒的 tick 才掉。
-    for (const ms of [700, 2500, 7000]) window.setTimeout(() => this.host.send({ type: "runtime.stats" }), ms);
+    for (const ms of [700, 2500, 7000]) window.setTimeout(() => this.host.refresh(), ms);
   }
 
   private archiveButton(s: RuntimeSessionRow, archived: boolean): HTMLButtonElement {
@@ -117,7 +143,7 @@ export class RuntimeRows {
     this.arm = id;
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.disarm(), ARM_MS);
-    this.host.repaint();
+    this.fill();
   }
 
   private disarm(): void {
@@ -125,6 +151,6 @@ export class RuntimeRows {
     this.timer = null;
     if (this.arm === null) return;
     this.arm = null;
-    this.host.repaint();
+    this.fill();
   }
 }
