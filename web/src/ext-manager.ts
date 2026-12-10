@@ -272,7 +272,7 @@ export interface ExtManagerHost {
     | "changelog"
     | "whatsnew";
   readonly sheet: HTMLElement | null;
-  /** D569：我的用例库这一页由 E2eLibrary 建，插件面板只负责挂进来。 */
+  /** D570：我的用例库这一页由 E2eLibrary 建，插件面板只负责挂进来。 */
   readonly e2e: {
     libraryPage: () => HTMLElement;
     refresh: () => void;
@@ -407,7 +407,7 @@ export class ExtManager {
 
   private lanVisible = LAN_PAGE;
 
-  /** D566 / D569：局域网市场的三颗子页签（技能与插件 / 回归用例 / 我的用例库）与它们各自的筛选批次。 */
+  /** D566 / D570：局域网市场的三颗子页签（技能与插件 / 回归用例 / 我的用例库）与它们各自的筛选批次。 */
   private lanSub: LanSub = "plugin";
 
   private lanE2eFilter: LanE2eFilter = readLanE2eFilter();

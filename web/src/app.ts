@@ -617,7 +617,7 @@ export class App {
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
   private readonly review = new ReviewPanel(this.hostReviewPanel());
-  /** D559 / D569：回归用例库。独立模块；顶栏按钮已收掉，面板挂在插件 → 局域网市场 → 我的用例库。 */
+  /** D559 / D570：回归用例库。独立模块；顶栏按钮已收掉，面板挂在插件 → 局域网市场 → 我的用例库。 */
   private readonly e2e = new E2eLibrary(this.hostE2e());
 
   private hostE2e(): E2eHost {

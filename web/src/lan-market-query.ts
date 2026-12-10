@@ -156,7 +156,7 @@ export function applyLanFilter(items: LanMarketItem[], f: LanFilter): LanMarketI
 
 /* --------------------------------------------------------------- 回归用例那一页（D566） */
 
-/** 局域网市场的三颗子页签（D566 / D569）：标签存中文原文，画的时候过 `tr()`。 */
+/** 局域网市场的三颗子页签（D566 / D570）：标签存中文原文，画的时候过 `tr()`。 */
 export const LAN_SUBTABS: { id: "plugin" | "e2e" | "library"; label: string }[] = [
   { id: "plugin", label: "技能与插件" },
   { id: "e2e", label: "回归用例" },

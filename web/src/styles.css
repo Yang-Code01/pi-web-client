@@ -14921,7 +14921,7 @@ body.row-resizing {
   margin: 0 auto;
 }
 
-/* D569：用例库要把 .settings-body 让给三栏，自己滚；面板本身不滚。 */
+/* D570：用例库要把 .settings-body 让给三栏，自己滚；面板本身不滚。 */
 .settings-body.ext-lib-fill {
   display: flex;
   flex-direction: column;
@@ -14937,7 +14937,7 @@ body.row-resizing {
   align-content: normal;
 }
 
-/* D569：设置 → 插件与 MCP 的 .st-pane 也是宿主；与上面的弹窗共用同一条满高规则。 */
+/* D570：设置 → 插件与 MCP 的 .st-pane 也是宿主；与上面的弹窗共用同一条满高规则。 */
 .st-pane.ext-lib-fill {
   display: flex;
   flex-direction: column;
