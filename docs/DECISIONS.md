@@ -3860,6 +3860,8 @@ D
 ## D220 部署时一次把依赖备齐：`npm install` 顺手装 pi 与三个扩展（用户要求）
 
 > **D393 修订（2026-11-23）：** 第 2、3 点与「代价 / 可改」里那条「已装就不动、不升级不降级、页面上只说『比 x 旧，能用』」都已作废。清单里的版本现在是**下限**：没装就装它，低于它就升到它，等于或高于它一动不动；低于下限的包在启动关卡里跟「缺」同等对待。`pi-subagents` 从 0.86.0 推到 0.90.0，`MIN_PI_VERSION` 从 1.5.0 推到 1.6.0。下文其余部分（先查再动、按包名对、共用同一个判据、缺了要看得见、能关掉）不变。
+>
+> **D568 修订（2026-12-10）：** 上面那个 `MIN_PI_VERSION` 的 **1.6.0 已作废，现在是 1.9.0**（依据从「与 `pi-subagents` 同期」改成「我们真跑过的那一版」）；两个 `@juicesharp` 的下限也从 2.15.0 推到 2.16.0。清单里其余包与本节机制不变，细节见 D568。
 
 **问题：** 这个网页有三块能力不在仓库里：设置→子代理直接读 `pi-subagents` 的会话目录（`bridge/src/subagents.ts`、`bridge/src/bgruns.ts`），网页问卷按 `@juicesharp/rpiv-ask-user-question` 的 rpc-fallback 对话框格式回填（`bridge/src/questionnaire.ts`），随手问的联网工具由 `pi-web-access` 提供。它们住在 pi 自己的全局目录（`~/.pi/agent`），clone 下来 `npm install` 拿不到 —— 于是同一份代码在两个人的机器上表现不同，而缺的那块通常只是**静默少一个工具**，不报错，也不在界面上说。
 
@@ -3915,6 +3917,8 @@ D
 **决定：** 执行面板从市场扩展 `@juicesharp/rpiv-todo` 的 `todo` 工具结果读取 `details.tasks`，桥随会话帧与计划帧转发快照；不另造计划工具、不加提示词或规划开关，上线后观察扩展默认行为。扩展固定为 2.15.0，并进入 D220 自动安装清单。
 
 **为什么：** 这是已有成熟扩展，而且作者已在 D220 清单中；它把完整任务快照保存在当前会话分支里，能随 `/reload`、`/resume`、`/tree` 与压缩重放，不需要桥另建一份计划状态。复用同一快照可让网页只读呈现，不为计划再引入另一套真相。
+
+> **D568 修订（2026-12-10）：** 本条「扩展固定为 2.15.0」已作废，下限现在是 **2.16.0**（`STATE_ENTRY_TYPE` 与 `state/` 快照格式未变，读取处仍是 `bridge/src/execplan.ts:78`）。其余（从 `details.tasks` 读、不自建工具）不变。
 
 ## D224 `npm start` 先确认 pi 扩展齐了，缺了就拦下（用户要求）
 
@@ -11358,7 +11362,26 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** 新增 `probes/switch-late-image.mjs`（真 `ChatView` + `hydratedReset` 打进静态页，缩略图走 Playwright 路由晚 600ms 才给；在**排在 ChatView 之后的 ResizeObserver** 里采样，量的是绘制前的最终布局 —— 在 rAF 里量会把还没被贴底的中间态当成画面）：改前 3/3 红（最大离底 229px、lastBottom 变动 229px），改后 3/3 绿。测试实例上的真会话（`17f3c564` / `ebccf828` / `b85603e2` 来回切两轮）改后 0 次反向跳动、末帧离底 ≤ 1px。`hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` / `long-card` 全绿；`settle-top` 改前改后都是 4 次红 3 次（既有的时机抖动，与本条无关）；`send-while-reading` 改前就红。
 
-## D568 切到正在执行的会话：尾部不满一屏时首帧就补到溢出（用户 2026-12-10「如果是正在执行的会话，还是会抖 2s 左右」「最近的 ai 回复的 3 条消息抖动」）
+## D568 依赖清单跟到 pi 1.9.0 与 `@juicesharp` 2.16.0（顺带发现 `test:deps` 早就红了）
+
+**背景。** `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 停在 `1.6.0`，注释写的理由是「钉的 `pi-subagents` 是跟 1.6 同期的」（D393）。2026-12-10 查证这条理由已经两边都不成立：
+
+- `pi-subagents` 的 registry `dist-tags.latest` 仍是 **0.90.0**（2026-11-22 发布），也正是清单里钉的和本机装着的版本 —— 没有更新可用，它的 `peerDependencies` 对 pi 是 `*`。
+- 两个 `@juicesharp` 包确实落后一档：钉的 2.15.0（2026-10-24），latest **2.16.0**（2026-11-26）。
+- pi 1.9.0 发布于 2026-12-09，晚于上面所有扩展的发布 —— 没有任何扩展为 1.9 更新过。
+
+**决定。** 本条取代 D220 里 `MIN_PI_VERSION` 的 `1.6.0`（D393 修订后那个数）与 D223 里「扩展固定为 2.15.0」；两条原文下方各加了一行指向本条的前向注记。
+
+1. `MIN_PI_VERSION` `1.6.0` → **`1.9.0`**，依据改成「我们真跑过的那一版」：本机与日常网页会话都跑在 1.9.0 上；1.6–1.8 那几组组合没人验过。
+2. `@juicesharp/rpiv-ask-user-question` 与 `@juicesharp/rpiv-todo` `2.15.0` → **`2.16.0`**。升级前逐文件解包比对过（npm tarball，不是看 changelog 转述），网页端依赖的两处格式**零改动**：`rpc-fallback.ts`（`bridge/src/questionnaire.ts` 按 D90 解析的逐题对话框文本）两个版本完全一致；`rpiv-todo` 的 `package.json` 与 `state/` 目录逐字节相同，`STATE_ENTRY_TYPE` 仍是 `"rpiv-todo-state"`（仓库侧读它的唯一一处是 `bridge/src/execplan.ts:78`）。2.16.0 的改动都在 TUI 侧：子会话不隐藏前台已完成行、标题行可点、`maxWidgetLines: 0` 表示关掉、超宽行 `truncateToWidth`、OSC 7501 blocked 与 `herdr:blocked` 事件、重放时对 questions 再解一次双重编码（在 `view/transcript.ts`，桥读的 `rpc-fallback.ts` 没动）。
+3. 三份 README 的依赖表补回**版本下限列**。这一列在之前某次改动里被删掉了，而 `bridge/tests/deps-unit.mjs` 末尾那段就是靠 `row.includes(pkg.version ?? "latest")` 把 README 与 `deps.ts` 绑在一起的 —— 删列那一刻 `test:deps` 就红了，一直红到今天（`npm run test:deps` 在 main 上是 `AssertionError: README.md 里 pi-subagents 的版本跟 deps.ts 不一致`）。
+4. 改钉子的连带：`bridge/tests/start-check.mjs` 的假 `pi list` 与「手动装」的命令文案也钉着 2.15.0，跟着改到 2.16.0 —— 不改的话启动关卡那套用例会红（它们走的是同一份 `deps.ts` 判据）。
+
+**为什么要求写全三段。** `MIN_PI_VERSION` 必须写 `1.9.0` 而不是 `1.90`：`parseSemver("1.90")` 是 `[1,90,0]`，比 `1.9.0` 新，会把正在跑的版本判成「太旧」；反过来 `piTooOld("1.90.0")` 为 false 是对的（按数字比，不是字符串）。单测里两条都钉了。
+
+**代价 / 可改。** ①1.6–1.8 的机器 `npm start` 会被启动关卡拦一次（`scripts/bootstrap.mjs` 的 `checkStart`），跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 就好；已经 ≥1.9.0 的机器无动作。②`test:deps` 仍不在 CI 里（`.github/workflows/ci.yml` 只跑 `format:check` / `lint` / `size-budget` / `typecheck`），所以它红了半个月没人知道 —— 要不要把它挂进 CI 是另一条决定，本条只把测试恢复成绿。③`rpiv-config` 会跟着升到 `^2.16.0`，属正常依赖升级。
+
+## D569 切到正在执行的会话：尾部不满一屏时首帧就补到溢出（用户 2026-12-10「如果是正在执行的会话，还是会抖 2s 左右」「最近的 ai 回复的 3 条消息抖动」）
 
 **量到的。** 跑着的会话最后几十条多半是工具调用：全折进「N 个操作」一行，或者是只有思考、没有正文的 assistant（`display: none`）。D553 的 `hydratedReset` 首帧只同步画尾部 60 条，这 60 条画出来**不满一屏**：第一帧内容贴在视口顶上，补页第一块一到就溢出、贴底，最后几条整体往下跳。真会话 fcfd38d6（「买切贩卖no9062」）在测试实例里实测：1920×1080 跳 99px，2560×1400 跳 443px（窗口越高越大）；空闲会话的尾部是正文，一画就满屏，所以只有跑着的会话会这样。
 
@@ -11369,3 +11392,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** 新增 `probes/switch-short-tail.mjs`（真 `ChatView` + `hydratedReset`，尾部 60 条只有首尾可见；绘制帧采样）：改前 2/2 红（最后一条 bottom 变动 482px），改后 2/2 绿（1px）。`web/tests/chat-hydrate-unit.mjs` 加一条：尾部不满时首帧补到满屏就停、面板藏着时最多多补 4 块（改前红）。测试实例上真会话 fcfd38d6：1920×1080 / 2560×1400 两档改后 0 次跳动。`switch-late-image` / `hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` 全绿；`long-card` 改前改后都卡在「echo round」超时（既有，与本条无关）。
 
 **补记（2026-12-10，评审）：块数上限换成可见高度 + 时间预算。** `FILL_CHUNKS = 4` 把两件事混成了一条路：（a）面板藏着（高度 0）时不能整份同步画；（b）窗口高、往回几十条又都是折叠 / 隐藏行时窗口照样不满足。真会话里这很常见（一轮几十个工具调用），按块数截断只补到 96 条就停，高窗口第一帧仍不满一屏、补页第一块一到照旧整体下跳。现在：`chat.root.clientHeight === 0` 时一块都不补（面板藏着，量不出「满没满」，这正是上限要防的），有高度时补到溢出、只受 `FILL_MS = 16` 的预算约束（别把整份同步画掉）。`ChatView.root` 从 `private` 改成 `readonly`（零行增量，与 `hasRoomBelow` 同理）。单测改用导出的 `CHUNK_ITEMS`，并把「藏着的面板」的断言改成「一块都不补」；`probes/switch-short-tail.mjs` 加一档 2560×1500 + 尾部 200 条全折叠 —— 旧的块数上限量到 1258px 跳动，现在 1px。三个探针共用的脚手架抽到 `probes/_chat-page.mjs`（临时页 + esbuild + 浏览器 + 哨兵采样），修采样时机只改一处。
+

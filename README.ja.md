@@ -39,7 +39,7 @@ npm install   # postinstall が scripts/bootstrap.mjs を実行：pi、拡張、
 npm start     # ブリッジを tsc、peer と web/dist をビルドして起動（約 2 秒）
 ```
 
-- **Node ≥ 22.19**（`.nvmrc` は 24）。**pi ≥ 1.6.0** は本リポジトリの npm 依存ではなく、無ければ `npm install` が入れ、1.6.0 以上が既にあればそのままにします。
+- **Node ≥ 22.19**（`.nvmrc` は 24）。**pi ≥ 1.9.0** は本リポジトリの npm 依存ではなく、無ければ `npm install` が入れ、1.9.0 以上が既にあればそのままにします。
 - **配布時は `bridge/ext/` も一緒に**：承認ゲートは `approval-gate.ts` にあり（LAN の三つの agent ツールもそこで登録）、`dist/` だけをコピーすると承認の遮断が黙って全部消えます。
 - 初回起動でパスフレーズが一度だけ表示されます（状態ディレクトリの `passphrase.txt` にも保存）。同じ WiFi のスマホから `http://<LAN の IP>:7864` を開いて入力するだけ。`0.0.0.0` で待つなら `PI_WEB_HOST=0.0.0.0 npm start`。
 - ポートを既にブリッジが握っている場合、`npm start` はまず持ち主を見分けます。このプロジェクトのブリッジなら入れ替えるか尋ね、他のプログラムなら pid とコマンドラインを出すだけで手を出しません。
@@ -50,12 +50,12 @@ npm start     # ブリッジを tsc、peer と web/dist をビルドして起動
 
 いくつかの機能は本リポジトリになく、pi の拡張です（`pi install` で `~/.pi/agent` に入るもので、コードを clone しても付いてきません）。足りないときの症状はたいてい**ツールが黙って一つ減る**なので、`npm install` が埋めます：
 
-| パッケージ | 無いとどうなるか |
-| --- | --- |
-| `pi-subagents` | 設定 → サブエージェント、バックグラウンドカード、サブエージェントのツール |
-| `@juicesharp/rpiv-ask-user-question` | ウェブのアンケートに答えられない |
-| `@juicesharp/rpiv-todo` | 実行パネルに計画が出ない |
-| `pi-web-access` | `web_search` / `fetch_content` / `source_check` が無い |
+| パッケージ | 下限 | 無いとどうなるか |
+| --- | --- | --- |
+| `pi-subagents` | 0.90.0 | 設定 → サブエージェント、バックグラウンドカード、サブエージェントのツール |
+| `@juicesharp/rpiv-ask-user-question` | 2.16.0 | ウェブのアンケートに答えられない |
+| `@juicesharp/rpiv-todo` | 2.16.0 | 実行パネルに計画が出ない |
+| `pi-web-access` | latest | `web_search` / `fetch_content` / `source_check` が無い |
 
 上げるだけ：下限より低いものだけ引き上げ、新しいものはそのまま。`scripts/bootstrap.mjs` が三つ（pi を探す → `pi list` から拡張を補う → 三つのサブパッケージ）を行い、結果を状態ディレクトリの `bootstrap.json` に書き、設定 → 拡張の「このプロジェクトに必要なもの」がそれを読みます。`PI_WEB_NO_AUTOINSTALL=1 npm install` はグローバルを触らず、`node scripts/bootstrap.mjs --check` は確認だけ。
 
