@@ -1,28 +1,29 @@
 /**
  * 帧词表：桥与页面之间那条 WebSocket 上跑的全部消息类型，以及其中最要命的 9 个帧的载荷。
  *
- * 为什么在这里：两侧今天各有一张 128 分支的 `switch (msg.type)`（桥 `index.ts` 收上行、页面
- * `app.ts` 收下行），却没有一处写着「一共有哪些帧」。结果是拼错一个 case、桥发了一个页面不认的
- * 帧、页面认了一个桥从不发的帧，全靠人肉比对。这张表把「帧叫什么」收紧成编译期事实。
+ * 契约：**这个文件是叶子** —— 只有类型、字符串常量与**不 import 任何东西的纯函数**（帧构造器、
+ * 两侧必须认同一个口径的判据，例如 `#741` 的 `tipTargetOf` / `isRunOutdated`）。`app.ts` 会 import
+ * 它，而桥的 `index.ts` 末行会调 `main()`：谁往这里加 import，两侧就有一侧编不过。
  *
- * 契约：**这个文件是叶子**。它只有类型、字符串常量，和**不 import 任何东西的纯函数**（帧构造器、
- * 以及桥和页面必须认同一个口径的判据，例如 `#741` 的 `tipTargetOf` / `isRunOutdated`）——
- * 因为 `app.ts` 会 import 它，而 `app.ts` 头两行 import 了 CSS，桥上编不过；反过来桥的
- * `index.ts` 末行会调 `main()`，页面也不能 import 它。谁往这里加 import，两侧的编译就有一侧会炸。
- *
- * 两个方向的类型是分开的：下行（桥 → 页面）128 个、上行（页面 → 桥）128 个，名字不重样。
- * 别合成一张表 —— `manage`、`presence` 这种双向同名、含义不同的帧会立刻把联合搞成一张假合同。
- *
- * 怎么用它：两侧那两条大 switch 的**判据**写成 `msg.type as ClientFrameType` /
- * `msg.type as ServerFrameType`，于是任何 case 标签只要不在表里，当场 TS2678（"not comparable"）。
- * 128 个臂的载荷**不**逐个收窄 —— 那要几百处 `as`/断言，换来的只是「帧里字段名拼错」，可同一条
- * switch 里的 `msg.foo` 本来就是 `any`，收窄不了那个。所以这里不定义「松袋子帧」类型，也就没有
- * 一个 `any` 要解释。要收窄哪个帧，就给它一个接口（下面 9 个），再把 Arm 搬进页面的帧表。
+ * 用法：两侧那两条大 switch 的**判据**写成 `msg.type as ClientFrameType` /
+ * `msg.type as ServerFrameType`，case 标签不在表里当场 TS2678（"not comparable"）。两个方向分开列
+ * —— `manage`、`presence` 这种双向同名、含义不同的帧合表会立刻变成假合同；臂里的载荷不逐个收窄
+ * （几百处 `as` 只换来帧内字段名检查，而 `msg.foo` 本来就是 `any`）。要收窄哪个帧，就给它一个
+ * 接口，再把 Arm 搬进页面的帧表。
  */
 
-// ---------------------------------------------------------------------------
-// 下行：桥 → 页面
-// ---------------------------------------------------------------------------
+/** e2e 用例库的帧（D559）：名字只在 `e2e.` 后面写一遍。名字自带点，模板字面量照样拼得出联合。 */
+type E2eName<S extends string> = `e2e.${S}`;
+
+/** 桥 → 页面：列表 / 一条用例 / 存完 / 删完 / 改名完 / 跑起来了 / 被拦 / 记完 / 发布完 / 出错。 */
+type E2eServerFrame = E2eName<
+  "case" | "deleted" | "error" | "library" | "published" | "ran" | "recorded" | "renamed" | "run.blocked" | "saved"
+>;
+
+/** 页面 → 桥：列表 / 读一条 / 存 / 删 / 改组名 / 跑 / 记结果 / 批量发布。 */
+type E2eClientFrame = E2eName<"delete" | "group.rename" | "list" | "publish" | "read" | "record" | "run" | "save">;
+
+// ── 下行：桥 → 页面 ─────────────────────────────────────────────────────────────
 
 /** 桥能发给页面的全部帧。与 `bridge/src/index.ts`、`bridge/src/sessions.ts` 的 `emitWs` 对齐。 */
 export type ServerFrameType =
@@ -50,6 +51,7 @@ export type ServerFrameType =
   | "ctxlog"
   | "delete.result"
   | "delta"
+  | E2eServerFrame
   | "editor.set"
   | "error"
   | "exec.child.delta"
@@ -176,9 +178,7 @@ export type ServerFrameType =
   | "ws.delete.result"
   | "ws.resolved";
 
-// ---------------------------------------------------------------------------
-// 上行：页面 → 桥
-// ---------------------------------------------------------------------------
+// ── 上行：页面 → 桥 ─────────────────────────────────────────────────────────────
 
 /** 页面能发给桥的全部帧。与 `bridge/src/index.ts` 的 `switch (msg.type)` 对齐。 */
 export type ClientFrameType =
@@ -204,6 +204,7 @@ export type ClientFrameType =
   | "context.policy.get"
   | "context.policy.set"
   | "create"
+  | E2eClientFrame
   | "exec.child.subscribe"
   | "exec.child.unsubscribe"
   | "ext.inventory"

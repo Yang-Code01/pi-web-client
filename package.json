@@ -40,6 +40,7 @@
     "test:ask": "node --experimental-strip-types bridge/tests/ask-unit.mjs && node bridge/tests/ask-e2e.mjs",
     "test:context": "node --test bridge/tests/context-policy-unit.mjs bridge/tests/context-session-unit.mjs bridge/tests/context-log-unit.mjs bridge/tests/context-log-lazy-unit.mjs bridge/tests/context-insight-unit.mjs bridge/tests/ctxlog-seq-unit.mjs && node --test web/tests/context-unit.mjs && node --experimental-strip-types --test web/tests/chrome-unit.mjs",
     "test:artifacts": "node --experimental-strip-types web/tests/artifact-sources-unit.mjs && node bridge/tests/artifacts-unit.mjs && node bridge/tests/artifacts-e2e.mjs",
+    "test:e2e-lib": "node --experimental-strip-types --test bridge/tests/e2e-store-unit.mjs bridge/tests/market-e2e-unit.mjs",
     "test:ask:ui": "node bridge/tests/ask-ui.mjs",
     "test:ask-tab": "node --experimental-strip-types web/tests/ask-tab-unit.mjs",
     "test:ask-card": "node --experimental-strip-types web/tests/ask-card-unit.mjs",

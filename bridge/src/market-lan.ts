@@ -5,28 +5,26 @@
  * GET /market/manifest 汇总成一张清单，按 (publisher, id) + (version, at) 裁决，
  * 安装时按 sha256 从任一镜像拉字节并强校验，成功后本机转为镜像（D248）。
  *
- * 与既有三套安装器刻意隔离：市场自己写 market-installed.json 账本和
- * .market-meta.json，不写 .pi-store.json / marker.local / pkg.list 的 local 来源。
+ * 与三套安装器隔离：自己写 market-installed.json 与 .market-meta.json，不碰 .pi-store.json / marker.local。
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { unzipSync, zipSync, strFromU8 } from "fflate";
+import { unzipSync, strFromU8 } from "fflate";
 import { agentDir, readJson, writeJson } from "./paths.ts";
 import { scanSkillEntries } from "./skills.ts";
 import { looseExtensions, mcpEntry } from "./market.ts";
 import { mcpFiles } from "./extmgr.ts";
 import { runPiCli } from "./picli.ts";
 import type { PeerHost } from "./peer.ts";
+import { extractPayload, safeName, writePayload, zipDirectory } from "./market-zip.ts";
+import { installE2eCase, normalizeE2e, packE2eCase, removeE2eCase, type MarketE2e } from "./market-e2e.ts";
 
 export const MARKET_SCHEMA = "pi-lan-market/1";
-const MAX_FILE = 16 * 1024 * 1024;
-const MAX_TOTAL = 64 * 1024 * 1024;
-const MAX_FILES = 400;
 const MAX_CONCURRENCY = 8;
 
-export type MarketType = "skill" | "extension" | "mcp";
+export type MarketType = "skill" | "extension" | "mcp" | "e2e";
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
 
 export interface MarketRecord {
@@ -52,6 +50,7 @@ export interface MarketRecord {
   requiresNetwork?: boolean;
   config?: Record<string, unknown>;
   requiredVars?: string[];
+  e2e?: MarketE2e;
 }
 export interface MarketTombstone {
   schema: string;
@@ -131,12 +130,15 @@ function newer(a: { version: number; at: number }, b: { version: number; at: num
 }
 
 function normalizeRecord(raw: any): MarketRecord {
+  // `raw` 是页面 / 别的节点送来的任意 JSON。只把 `e2e` 那一块先收窄成 `unknown`：这个文件的
+  // `no-unsafe-member-access` 抑制额度是满的，在 `raw` 上多读一次就会把该规则的旧违规全报出来。
+  const extra = raw as { e2e?: unknown } | null | undefined;
   return {
     schema: MARKET_SCHEMA,
     action: "publish",
     publisher: str(raw?.publisher, 200),
     id: str(raw?.id, 200),
-    type: (["skill", "extension", "mcp"].includes(raw?.type) ? raw.type : "skill") as MarketType,
+    type: (["skill", "extension", "mcp", "e2e"].includes(raw?.type) ? raw.type : "skill") as MarketType,
     name: str(raw?.name, 300),
     description: str(raw?.description, 4000),
     version: num(raw?.version) || 1,
@@ -161,6 +163,7 @@ function normalizeRecord(raw: any): MarketRecord {
     requiredVars: Array.isArray(raw?.requiredVars)
       ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
       : undefined,
+    e2e: normalizeE2e(extra?.e2e),
   };
 }
 function normalizeTomb(raw: any): MarketTombstone {
@@ -457,91 +460,18 @@ export function marketSources(cwd: string | null): MarketSources {
   return { skills, extensions, mcp };
 }
 
-/* ---------------------------------------------------------------- zip 打包 / 解包 */
-
-function safeName(raw: string): string {
-  const s = String(raw ?? "").trim();
-  if (!s || s === "." || s === ".." || s.length > 64 || /[\/\\\0]/.test(s))
-    throw new Error("名字不合法（不能有路径分隔符）");
-  return s;
-}
-/** zip 里的文件名必须落在 payload/ 下，不接受绝对路径、..、盘符、NUL、node_modules。 */
-function safeRelative(name: string): string {
-  const p = name.replace(/\\/g, "/");
-  if (
-    !p.startsWith("payload/") ||
-    p.includes("\0") ||
-    p.split("/").includes("..") ||
-    /^[A-Za-z]:/.test(p) ||
-    p.includes("node_modules/")
-  )
-    return "";
-  const rel = p.slice("payload/".length);
-  return rel && !rel.endsWith("/") ? rel : "";
-}
-function extractPayload(zip: Buffer): Map<string, Uint8Array> {
-  const entries = unzipSync(new Uint8Array(zip));
-  const out = new Map<string, Uint8Array>();
-  let total = 0;
-  let count = 0;
-  for (const [name, data] of Object.entries(entries)) {
-    if (name === "manifest.json") continue;
-    const rel = safeRelative(name);
-    if (!rel) continue;
-    if (++count > MAX_FILES) throw new Error(`文件太多（上限 ${MAX_FILES}）`);
-    if (data.byteLength > MAX_FILE) throw new Error(`单文件太大（上限 16 MB）：${rel}`);
-    total += data.byteLength;
-    if (total > MAX_TOTAL) throw new Error("解压后总量超过 64 MB");
-    out.set(rel, data);
-  }
-  return out;
-}
-/** 把本机目录打成 payload/** 的 zip（一键发布）。 */
-function zipDirectory(dir: string): Buffer<ArrayBufferLike> {
-  const abs = path.resolve(dir);
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error(`找不到目录：${abs}`);
-  const files: Record<string, Uint8Array> = {};
-  let count = 0;
-  let total = 0;
-  const walk = (cur: string, rel: string): void => {
-    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
-      const name = ent.name;
-      if (name === "node_modules" || name === ".git" || name === "market-installed.json") continue;
-      const next = path.join(cur, name);
-      const relNext = rel ? `${rel}/${name}` : name;
-      if (ent.isSymbolicLink()) continue;
-      if (ent.isDirectory()) {
-        walk(next, relNext);
-        continue;
-      }
-      if (!ent.isFile()) continue;
-      const data = fs.readFileSync(next);
-      if (++count > MAX_FILES) throw new Error(`文件太多（上限 ${MAX_FILES}）`);
-      if (data.byteLength > MAX_FILE) throw new Error(`单文件太大（上限 16 MB）：${relNext}`);
-      total += data.byteLength;
-      if (total > MAX_TOTAL) throw new Error("打包后总量超过 64 MB");
-      files[`payload/${relNext}`] = new Uint8Array(data);
-    }
-  };
-  walk(abs, "");
-  return Buffer.from(zipSync(files, { level: 6 })) as Buffer<ArrayBufferLike>;
-}
-function writePayload(files: Map<string, Uint8Array>, dest: string): void {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const [rel, data] of files) {
-    const out = path.resolve(dest, rel);
-    const inside = path.resolve(dest);
-    if (out !== inside && !out.startsWith(inside + path.sep)) throw new Error(`路径越界：${rel}`);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, Buffer.from(data));
-  }
-}
-
 /* ---------------------------------------------------------------- 发布 / 删除 */
 
 export interface PublishInput {
   item: Partial<MarketRecord>;
-  source: { kind: "skill" | "extension" | "mcp" | "zip" | "none"; path?: string; name?: string; zipB64?: string };
+  source: {
+    kind: "skill" | "extension" | "mcp" | "e2e" | "zip" | "none";
+    path?: string;
+    name?: string;
+    /** `kind: "e2e"` 的组名：用例由桥自己按名字定位，不接受页面传路径。 */
+    group?: string;
+    zipB64?: string;
+  };
   scope: "global" | "project";
   cwd: string | null;
 }
@@ -597,6 +527,34 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
   }
   return { config: { mcpServers: { [name]: cfg } }, requiredVars: [...vars] };
 }
+/**
+ * 来源 → 「zip 字节 + 推导字段」。手工 zip / MCP 片段 / 用例目录 / 技能或扩展 / 无字节各一条。
+ * 提出来当独立函数是为了 marketPublish 的圈复杂度不再往上长（那个函数已经在限额外）。
+ */
+function packSource(input: PublishInput): { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> } {
+  const src = input.source;
+  if (src.kind === "zip") {
+    if (!src.zipB64) throw new Error("没选 zip 文件");
+    const buf = Buffer.from(src.zipB64, "base64");
+    const mf = unzipSync(new Uint8Array(buf))["manifest.json"];
+    if (!mf) throw new Error("zip 根目录缺 manifest.json");
+    // 手工 zip 里的发布者字段一律以本机为准，不接受写死的值（协议 §6）。
+    return { zip: buf, supplied: JSON.parse(strFromU8(mf)) as Record<string, unknown> };
+  }
+  if (src.kind === "mcp") {
+    if (!src.path || !src.name) throw new Error("没选 MCP 服务");
+    return { zip: Buffer.alloc(0), supplied: { ...mcpFragment(src.path, src.name), delivery: "config-fragment" } };
+  }
+  if (src.kind === "e2e") {
+    if (!src.group || !src.name) throw new Error("没选中用例");
+    return packE2eCase(src.group, src.name);
+  }
+  if (src.kind === "skill" || src.kind === "extension") {
+    if (!src.path) throw new Error("没选来源目录");
+    return { zip: zipDirectory(src.path), supplied: { delivery: "archive" } };
+  }
+  return { zip: Buffer.alloc(0), supplied: { delivery: "source-ref", requiresNetwork: true } };
+}
 
 export async function marketPublish(
   host: PeerHost,
@@ -605,36 +563,21 @@ export async function marketPublish(
   const status = host.view().status;
   if (!status?.nodeId) return { ok: false, error: "内网通还没起来，稍后再试" };
   const manual = String(input.source.kind) === "zip";
-  let supplied: Record<string, unknown> = {};
-  let zip: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+  let packed: { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> };
   try {
-    if (manual) {
-      if (!input.source.zipB64) return { ok: false, error: "没选 zip 文件" };
-      zip = Buffer.from(input.source.zipB64, "base64");
-      const entries = unzipSync(new Uint8Array(zip));
-      const mf = entries["manifest.json"];
-      if (!mf) return { ok: false, error: "zip 根目录缺 manifest.json" };
-      supplied = JSON.parse(strFromU8(mf)) as Record<string, unknown>;
-      // 手工 zip 里的发布者字段一律以本机为准，不接受写死的值（协议 §6）。
-    } else if (input.source.kind === "mcp") {
-      if (!input.source.path || !input.source.name) return { ok: false, error: "没选 MCP 服务" };
-      const frag = mcpFragment(input.source.path, input.source.name);
-      supplied = { ...frag, delivery: "config-fragment" };
-    } else if (input.source.kind === "skill" || input.source.kind === "extension") {
-      if (!input.source.path) return { ok: false, error: "没选来源目录" };
-      zip = zipDirectory(input.source.path);
-      supplied = { delivery: "archive" };
-    } else {
-      supplied = { delivery: "source-ref", requiresNetwork: true };
-    }
+    packed = packSource(input);
   } catch (err: any) {
     return { ok: false, error: String(err?.message ?? err) };
   }
+  let zip = packed.zip;
+  const supplied = packed.supplied;
 
   // 手工 zip 以包里的 manifest.json 为准，页面表单只补缺；一键发布反过来让表单覆盖推导值。
   // 发布者 / 昵称 / 主机名 / 时间 / 版本一律不采信包里写死的值（协议 §6）。
   const merged: Record<string, unknown> = manual ? { ...input.item, ...supplied } : { ...supplied, ...input.item };
-  const type = (["skill", "extension", "mcp"].includes(String(merged.type)) ? merged.type : "skill") as MarketType;
+  const type = (
+    ["skill", "extension", "mcp", "e2e"].includes(String(merged.type)) ? merged.type : "skill"
+  ) as MarketType;
   const delivery = (
     ["archive", "source-ref", "config-fragment"].includes(String(merged.delivery)) ? merged.delivery : "archive"
   ) as MarketDelivery;
@@ -774,14 +717,18 @@ export async function marketInstall(
     }
     if (!usedProvider) return { ok: false, error: "包字节与清单的 sha256 / 大小对不上，已拒绝安装" };
   }
-  const root = marketRoot(scope, cwd);
+  // 用例库只有一份（D561）：e2e 一律记全局账本，不看页面的「全局 / 当前项目」。
+  const effScope: "global" | "project" = item.type === "e2e" ? "global" : scope;
+  const root = marketRoot(effScope, cwd);
   const name = safeName(item.id);
-  const installedPath: string | null =
+  let installedPath: string | null =
     item.type === "mcp"
       ? path.join(root, "mcp.json")
       : path.join(root, item.type === "skill" ? "skills" : "extensions", name);
   try {
-    if (item.type === "skill") {
+    if (item.type === "e2e") {
+      installedPath = installE2eCase(item, zip);
+    } else if (item.type === "skill") {
       const files = extractPayload(zip);
       if (!files.size) return { ok: false, error: "payload/ 里没有文件" };
       fs.rmSync(installedPath, { recursive: true, force: true });
@@ -823,12 +770,12 @@ export async function marketInstall(
     version: item.version,
     sha256: item.sha256,
     installedAt: Date.now(),
-    scope,
+    scope: effScope,
     type: item.type,
     name: installedName,
     path: installedPath,
   };
-  putLedger(scope, cwd, record);
+  putLedger(effScope, cwd, record);
   if (item.type !== "mcp" && installedPath) writeMeta(installedPath, record);
   // 安装成功即成为镜像（D248 R3）：把同一条公告以 action:"mirror" 喂给本机 peer。
   if (item.delivery === "archive" && usedProvider) {
@@ -857,29 +804,39 @@ function itemToRecord(item: MarketItem): MarketRecord {
   return rec as MarketRecord;
 }
 
+/** 撤掉账本里的一条；返回失败原因（空串 = 成功）。MCP 只撤自己写过的那一个服务。 */
+function uninstallOne(r: InstalledRecord, cwd: string | null): string {
+  try {
+    if (r.type === "mcp") {
+      const file = r.path;
+      // 账本记的是服务名，删的时候只撤自己写过的那一个，别碰别人的 MCP。
+      const targetName = file && String(file).endsWith("mcp.json") ? r.name || r.id : "";
+      if (file && targetName) removeMcpEntry(file, targetName);
+      return "";
+    }
+    if (r.type === "e2e") {
+      removeE2eCase(r.path, r.name, r);
+      return "";
+    }
+    if (!r.path || !fs.existsSync(r.path)) return "";
+    const root = path.resolve(marketRoot(r.scope, cwd), r.type === "skill" ? "skills" : "extensions");
+    if (path.resolve(r.path).startsWith(root + path.sep)) fs.rmSync(r.path, { recursive: true, force: true });
+    return "";
+  } catch (err) {
+    return (err as Error)?.message ?? String(err);
+  }
+}
+
 export async function marketUninstall(
   cwd: string | null,
   publisher: string,
   id: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const rows = dropLedger(cwd, publisher, id);
+  const rows = installedAll(cwd).filter((r) => keyOf(r.publisher, r.id) === keyOf(publisher, id));
   if (!rows.length) return { ok: false, error: "本机没有装过这个市场的条目" };
-  for (const r of rows) {
-    try {
-      if (r.type === "mcp") {
-        const file = r.path;
-        if (!file) continue;
-        const mcpName = String(file).endsWith("mcp.json") ? r.name : "";
-        // 账本记的是服务名，删的时候只撤自己写过的那一个，别碰别人的 MCP。
-        const targetName = mcpName ? r.name || r.id : "";
-        if (targetName) removeMcpEntry(file, targetName);
-      } else if (r.path && fs.existsSync(r.path)) {
-        const root = path.resolve(marketRoot(r.scope, cwd), r.type === "skill" ? "skills" : "extensions");
-        if (path.resolve(r.path).startsWith(root + path.sep)) fs.rmSync(r.path, { recursive: true, force: true });
-      }
-    } catch {
-      /* 账本先撤，文件删不掉只提示 */
-    }
-  }
+  // 先删文件再撤账本（不短路：两个 scope 各一份时都要删）；删不动就留着账本，别让它卸不掉。
+  const failed = rows.map((r) => uninstallOne(r, cwd)).find(Boolean) ?? "";
+  if (failed) return { ok: false, error: failed };
+  dropLedger(cwd, publisher, id);
   return { ok: true };
 }
