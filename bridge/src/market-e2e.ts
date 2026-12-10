@@ -12,7 +12,7 @@ import path from "node:path";
 import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
-import { extractPayload, writePayload, zipDirectory } from "./market-zip.ts";
+import { extractAnyZip, extractPayload, writePayload, zipDirectory, zipFromFiles } from "./market-zip.ts";
 
 /**
  * `type: "e2e"` 公告里的那个**可选** `e2e` 子对象（D561 / 协议 §6）：只为了让「没装也能浏览」。
@@ -147,6 +147,77 @@ export function packE2eCase(
       e2e: one.e2e,
     },
   };
+}
+
+/**
+ * 上传的用例包 → 市场包（D566）：解包校验，按 `payload/<用例名>/` 重打一份，根上再放一份 `manifest.json`。
+ *
+ * 页面只交 zip 字节与「分到哪个分类」，其余（组名 / 用例名 / id / 公告字段）都由桥推导 ——
+ * 与 D561「页面不传路径」同一条理由：上传的包不先落库，规则必须只有桥这一处。
+ */
+export function packUploadedZip(
+  zip: Buffer,
+  categoryRaw: string,
+): { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> } {
+  const all = extractAnyZip(zip);
+  if (!all.size) throw new Error("这个 zip 里没有文件");
+  // 两种形状都收：协议包（`payload/**`）与人手做的包（`CASE.md` 在根上或一层目录里）。
+  const inner = new Map(
+    [...all].filter(([k]) => k.startsWith("payload/")).map(([k, v]) => [k.slice("payload/".length), v]),
+  );
+  const files = inner.size ? inner : all;
+  const tops = payloadTops(files);
+  if (tops.size > 1) throw new Error("包里有多个顶层目录，认不出哪一层是用例名");
+  const top = tops.has("") ? "" : [...tops][0];
+  const plain = stripTop(files, top ? `${top}/` : "");
+  const meta = caseMetaOf(plain);
+  const group = firstFilled(str(meta.group), "其他组");
+  const name = firstFilled(str(meta.name), top);
+  if (!name) throw new Error("认不出用例名：给 case.json 写上 name，或者把文件放进 payload/<用例名>/");
+  const err = checkName("组", group) ?? checkName("用例", name);
+  if (err) throw new Error(err);
+  if (!plain.has("CASE.md")) throw new Error("包里没有 CASE.md：正文要跟包一起发");
+  const e2e: MarketE2e = {
+    group,
+    name,
+    command: str(meta.command, 4000),
+    expect: str(meta.expect, 4000),
+    cwd: str(meta.cwd, 1000),
+    jira: str(meta.jira, 40),
+  };
+  const supplied: Record<string, unknown> = {
+    id: marketId(group, name),
+    delivery: "archive",
+    type: "e2e",
+    name,
+    description: e2e.expect,
+    category: categoryOf(categoryRaw),
+    e2e,
+  };
+  return {
+    zip: zipFromFiles(plain, `payload/${name}/`, {
+      "manifest.json": new Uint8Array(Buffer.from(JSON.stringify(supplied), "utf8")),
+    }),
+    supplied,
+  };
+}
+
+/** 分类由上传的人选（D566）：没选就落到「其他组」；协议里 `category` 只留 500 字。 */
+function categoryOf(raw: unknown): string {
+  return str(raw, 200).trim() || "其他组";
+}
+
+/** 包里的 `case.json`：读不出来就报错，不当「没有」—— 拿默认值重打等于默默丢掉元数据。 */
+function caseMetaOf(files: Map<string, Uint8Array>): Record<string, unknown> {
+  const raw = files.get("case.json");
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw).toString("utf8"));
+  } catch {
+    throw new Error("包里的 case.json 不是合法 JSON，先修好再传");
+  }
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
 }
 
 /**

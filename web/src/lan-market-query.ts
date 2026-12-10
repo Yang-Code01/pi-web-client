@@ -14,6 +14,7 @@
  *
  * 状态只存本机 `localStorage`，不动 `market.list` 回包、不动协议（D558）。
  */
+import { tr } from "./i18n/index.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
 export type LanSort = "at" | "name" | "size" | "publisher";
@@ -151,4 +152,90 @@ export function applyLanFilter(items: LanMarketItem[], f: LanFilter): LanMarketI
     return (b.at || 0) - (a.at || 0) || byName(a, b);
   });
   return out;
+}
+
+/* --------------------------------------------------------------- 回归用例那一页（D566） */
+
+/** 局域网市场的两颗子页签（D566）：标签存中文原文，画的时候过 `tr()`。 */
+export const LAN_SUBTABS: { id: "plugin" | "e2e"; label: string }[] = [
+  { id: "plugin", label: "技能与插件" },
+  { id: "e2e", label: "回归用例" },
+];
+
+/** 「技能与插件」那一页的类型档：回归用例挪去了它自己的子页，不再混在类型里（D566）。 */
+export const LAN_PLUGIN_TYPES = LAN_TYPES.filter((t) => t.id !== "e2e");
+
+/** 回归用例市场默认就有的两颗分类（D566）：jira 的用例、以及其他组。存中文原文，展示前过 `tr()`。 */
+const E2E_CATS: { label: string }[] = [{ label: "jira" }, { label: "其他组" }];
+
+export const E2E_DEFAULT_CATS: string[] = E2E_CATS.map((c) => c.label);
+
+/** 没有分类的条目落在这一颗（存的是键，不是译文）。 */
+const CAT_OTHER = E2E_DEFAULT_CATS[1];
+
+/** 一条 e2e 条目落在哪颗分类：发布的人没选就落到「其他组」。**整段**比，不切第一段。 */
+export function e2eCatOf(it: LanMarketItem): string {
+  return String(it.category ?? "").trim() || CAT_OTHER;
+}
+
+/** 分类名怎么显示：默认那两颗过 `tr()`，别人自建的分类原样显示（那是用户数据）。 */
+export function e2eCatLabel(name: string): string {
+  return name === CAT_OTHER ? tr(name) : name;
+}
+
+/**
+ * 回归用例那一页的分类：两颗默认分类永远在最前（0 条也显示），其余按条数接在后面。
+ * 不做「只列已经有的」：一个新装的市场里 jira / 其他组 两颗胶囊就是入口，空了也得看得见。
+ */
+export function lanE2eCategories(items: LanMarketItem[]): { name: string; n: number }[] {
+  const counts = new Map<string, number>();
+  for (const it of items) counts.set(e2eCatOf(it), (counts.get(e2eCatOf(it)) ?? 0) + 1);
+  const fixed = E2E_DEFAULT_CATS.map((name) => ({ name, n: counts.get(name) ?? 0 }));
+  const rest = [...counts]
+    .filter(([name]) => !E2E_DEFAULT_CATS.includes(name))
+    .map(([name, n]) => ({ name, n }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "zh-Hans-CN"));
+  return [...fixed, ...rest];
+}
+
+/** 回归用例那一页的筛选：只有分类 / 关键字 / 排序（类型恒为 e2e，没有「只看已安装」）。 */
+export interface LanE2eFilter {
+  cats: string[];
+  q: string;
+  sort: LanSort;
+}
+
+export function emptyLanE2eFilter(): LanE2eFilter {
+  return { cats: [], q: "", sort: "at" };
+}
+
+const E2E_KEY = "pi.lanMarket.e2eFilter";
+
+export function readLanE2eFilter(): LanE2eFilter {
+  const base = emptyLanE2eFilter();
+  try {
+    const raw = JSON.parse(localStorage.getItem(E2E_KEY) ?? "null") as Partial<LanE2eFilter> | null;
+    if (!raw || typeof raw !== "object") return base;
+    return {
+      cats: Array.isArray(raw.cats) ? raw.cats.filter((x): x is string => typeof x === "string") : [],
+      q: typeof raw.q === "string" ? raw.q : "",
+      sort: SORTS.some((s) => s.id === raw.sort) ? raw.sort! : "at",
+    };
+  } catch {
+    return base;
+  }
+}
+
+export function saveLanE2eFilter(f: LanE2eFilter): void {
+  try {
+    localStorage.setItem(E2E_KEY, JSON.stringify(f));
+  } catch {
+    /* 隐私模式 / 配额：这一次照样能用，只是下次打开不记得 */
+  }
+}
+
+/** 回归用例那一页的过滤 + 排序：类型恒 e2e，分类按整段名字比（不切斜杠）。 */
+export function applyLanE2eFilter(items: LanMarketItem[], f: LanE2eFilter): LanMarketItem[] {
+  const sorted = applyLanFilter(items, { cats: [], type: "e2e", installed: false, q: f.q, sort: f.sort });
+  return f.cats.length ? sorted.filter((it) => f.cats.includes(e2eCatOf(it))) : sorted;
 }

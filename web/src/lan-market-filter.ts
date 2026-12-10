@@ -11,7 +11,8 @@ import {
   filterExceptCats,
   lanCategories,
   LAN_PAGE,
-  LAN_TYPES,
+  LAN_PLUGIN_TYPES,
+  LAN_SUBTABS,
   lanTypeLabel,
   SORTS,
   type LanFilter,
@@ -85,7 +86,7 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   rail.append(catGroup);
 
   const typeWrap = el("div", "lan-pills");
-  for (const t of LAN_TYPES) {
+  for (const t of LAN_PLUGIN_TYPES) {
     const pill = el("button", `lan-pill${f.type === t.id ? " on" : ""}`, tr(t.label));
     pill.type = "button";
     pill.onclick = () => {
@@ -111,6 +112,67 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   return rail;
 }
 
+/** 局域网市场的两颗子页签（D566）：技能 / 插件的分享，与回归用例市场。 */
+export type LanSub = "plugin" | "e2e";
+
+export function lanSubtabs(cur: LanSub, onPick: (v: LanSub) => void): HTMLElement {
+  const tabs = el("div", "lan-subtabs");
+  for (const t of LAN_SUBTABS) {
+    const b = el("button", `chip${cur === t.id ? " on" : ""}`, tr(t.label));
+    b.type = "button";
+    b.onclick = () => onPick(t.id);
+    tabs.append(b);
+  }
+  return tabs;
+}
+
+/** 顶栏那几行的数据：本机身份 / 在线节点 / 进度与错误。全部由 `ExtManager` 传进来。 */
+export interface LanTopBarOpts {
+  self: { nickname?: string; hostname?: string; nodeId: string } | null;
+  peers: { ok: boolean; unsupported?: boolean }[];
+  loading: boolean;
+  busy: boolean;
+  error?: string;
+  progress?: string;
+  truncated?: boolean;
+  onRefresh: () => void;
+}
+
+/** 页头：本机是谁 + 在线节点统计 + 刷新；下面接错误 / 进度 / 截断提示（D558 那几行搬过来）。 */
+export function lanMarketTopBar(o: LanTopBarOpts): HTMLElement {
+  const wrap = el("div", "lan-top");
+  const bar = el("div", "settings-foot");
+  const refresh = el("button", "btn", o.loading ? tr("查询中…") : tr("刷新"));
+  refresh.disabled = Boolean(o.loading || o.busy);
+  refresh.onclick = () => o.onRefresh();
+  const who = o.self ? (o.self.nickname?.trim() ? o.self.nickname : o.self.hostname) : "";
+  bar.append(
+    el(
+      "span",
+      "settings-hint",
+      o.self ? tr("本机：{p1}", { p1: `${who} · ${o.self.nodeId.slice(0, 8)}` }) : tr("正在连接局域网…"),
+    ),
+    el("span", "spacer"),
+    refresh,
+  );
+  wrap.append(bar);
+  if (o.self) {
+    const good = o.peers.filter((p) => p.ok && !p.unsupported).length;
+    const old = o.peers.filter((p) => p.unsupported).length;
+    wrap.append(
+      el(
+        "div",
+        "settings-hint",
+        tr("在线节点 {p1} 个，其中 {p2} 个支持市场、{p3} 个是旧节点。", { p1: o.peers.length, p2: good, p3: old }),
+      ),
+    );
+  }
+  if (o.error) wrap.append(el("div", "takeover warn", o.error));
+  if (o.progress) wrap.append(el("div", "settings-hint", o.progress));
+  if (o.truncated) wrap.append(el("div", "takeover warn", tr("有节点的清单太长被截断了，旧条目可能没显示。")));
+  return wrap;
+}
+
 /**
  * 防抖窗口里已经敲进输入框、还没落进 `f.q` 的字：整栏重画时靠它把内容带过去。
  * 计时器也不能挂在元素上 —— 重画会换掉输入框，旧计时器醒来读到的是已经脱离文档的旧值。
@@ -118,28 +180,35 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
 let pendingQuery: string | null = null;
 let searchTimer = 0;
 
+export interface LanSearchOpts {
+  /** 当前的关键字（重画后要带回输入框）。 */
+  value: string;
+  placeholder?: string;
+  /** 防抖结束 / 选词结束 / 点「×」时调：拿到的就是新的关键字。 */
+  onCommit: (q: string) => void;
+}
+
 /**
- * 搜索框。面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
+ * 搜索框（两页共用）：面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
  * - 输入法合成中（中文 / 日文选词）既不提交也不排期 —— 一重画元素就被摘掉，选词面板跟着消失；
  * - 普通打字防抖 250ms：逐字重画整栏 + 逐字同步写一次 localStorage 太费。
  * 焦点与光标的接回由调用方 `paintExtIfOpen()` 统一做，这里不重复一套。
  */
-function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
-  const { filter: f } = o;
+export function lanSearchBox(o: LanSearchOpts): HTMLElement {
   const search = el("label", "lan-search");
   const input = el("input");
   input.type = "search";
-  input.placeholder = tr("搜索名称、描述、发布者、分类…");
+  input.placeholder = o.placeholder ?? tr("搜索名称、描述、发布者、分类…");
   // 还没提交的输入优先：重画时把字带过来，别让用户看着搜索词自己清空。
-  input.value = pendingQuery ?? f.q;
+  input.value = pendingQuery ?? o.value;
   input.spellcheck = false;
   const apply = (): void => {
     window.clearTimeout(searchTimer);
     searchTimer = 0;
     if (pendingQuery === null) return;
-    f.q = pendingQuery;
+    const q = pendingQuery;
     pendingQuery = null;
-    o.onChange();
+    o.onCommit(q);
   };
   input.oninput = (ev: Event) => {
     window.clearTimeout(searchTimer);
@@ -154,17 +223,16 @@ function lanSearchBox(o: LanMarketBodyOpts): HTMLElement {
     apply();
   });
   search.append(input);
-  if (f.q) {
+  if (o.value) {
     const clear = el("button", "lan-clear", "×");
     clear.type = "button";
     clear.title = tr("清除搜索");
     clear.onclick = () => {
-      f.q = "";
       pendingQuery = null;
       window.clearTimeout(searchTimer);
       searchTimer = 0;
       input.value = "";
-      o.onChange();
+      o.onCommit("");
     };
     search.append(clear);
   }
@@ -175,7 +243,13 @@ function lanList(o: LanMarketBodyOpts): HTMLElement {
   const { filter: f } = o;
   const body = el("div", "lan-body");
   const tools = el("div", "lan-tools");
-  const search = lanSearchBox(o);
+  const search = lanSearchBox({
+    value: f.q,
+    onCommit: (q) => {
+      f.q = q;
+      o.onChange();
+    },
+  });
   const sort = el("select", "lan-sort");
   sort.title = tr("排序");
   for (const s of SORTS) {

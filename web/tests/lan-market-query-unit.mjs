@@ -179,3 +179,47 @@ test("坏掉的持久化状态回默认，而不是把列表清空", () => {
   // 替身用完还原：不还原的话，后面新增的用例都会读到上面那个固定回包。
   globalThis.localStorage = real;
 });
+
+test("D566：回归用例那一页默认两颗分类永远在最前，其余按条数接在后面", () => {
+  const items = [
+    item({ id: "1", type: "e2e", name: "a", category: "jira" }),
+    item({ id: "2", type: "e2e", name: "b", category: "jira" }),
+    item({ id: "3", type: "e2e", name: "c", category: "公司/售后" }),
+    item({ id: "4", type: "e2e", name: "d", category: "" }),
+  ];
+  const cats = q.lanE2eCategories(items);
+  // jira / 其他组 永远在前两位，0 条也显示；没填分类的算「其他组」。
+  assert.deepEqual(
+    cats.slice(0, 2).map((c) => c.name),
+    ["jira", "其他组"],
+  );
+  assert.equal(cats[0].n, 2);
+  assert.equal(cats[1].n, 1);
+  // e2e 的分类**整段**比，不切斜杠（切了会把「公司/售后」并成「公司」）。
+  assert.equal(cats[2].name, "公司/售后");
+  assert.equal(cats[2].n, 1);
+});
+
+test("D566：回归用例那一页只认 e2e 条目，分类按整段匹配，搜索走关键字", () => {
+  const items = [
+    item({ id: "1", type: "e2e", name: "登录", category: "jira" }),
+    item({ id: "2", type: "e2e", name: "下单", category: "其他组" }),
+    item({ id: "3", type: "skill", name: "技能", category: "jira" }),
+  ];
+  const all = q.applyLanE2eFilter(items, q.emptyLanE2eFilter());
+  assert.equal(all.length, 2, "技能条目不能混进回归用例那一页");
+  assert.deepEqual(
+    all.map((x) => x.type),
+    ["e2e", "e2e"],
+  );
+  const onlyJira = q.applyLanE2eFilter(items, { cats: ["jira"], q: "", sort: "at" });
+  assert.deepEqual(
+    onlyJira.map((x) => x.name),
+    ["登录"],
+  );
+  const search = q.applyLanE2eFilter(items, { cats: [], q: "下单", sort: "at" });
+  assert.deepEqual(
+    search.map((x) => x.name),
+    ["下单"],
+  );
+});

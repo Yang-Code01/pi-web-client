@@ -3622,11 +3622,8 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 33
+      "count": 19
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 8
@@ -3636,9 +3633,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 47
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1

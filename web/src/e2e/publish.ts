@@ -10,6 +10,8 @@
  */
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
+import { E2E_DEFAULT_CATS, e2eCatLabel } from "../lan-market-query.ts";
+import { pushEscLayer } from "../modal.ts";
 import type { E2eHost } from "./panel.ts";
 
 export interface E2ePublishTarget {
@@ -24,8 +26,67 @@ export interface E2ePublishTarget {
  */
 export function publishCases(host: E2eHost, cases: E2ePublishTarget[]): void {
   if (!cases.length) return;
-  host.send({ type: "e2e.publish", group: cases[0].group, names: cases.map((c) => c.name) });
-  host.flash(tr("正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」", { p1: cases.length }));
+  // D566：发布前选分类（默认 jira）。分类是条目自己的属性，市场上按它聚合；不选就落到 jira。
+  askCategory(host, (category) => {
+    host.send({ type: "e2e.publish", group: cases[0].group, names: cases.map((c) => c.name), category });
+    host.flash(tr("正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」", { p1: cases.length }));
+  });
+}
+
+/** 发布 / 上传前选分类：默认 jira，可以选「其他组」，也可以现输一个新的。 */
+export function askCategory(host: E2eHost, done: (category: string) => void): void {
+  if (document.querySelector(".modal.e2e-cat")) return;
+  const modal = el("div", "modal hi e2e-cat");
+  const form = el("form");
+  const title = el("h2", "", tr("发到哪个分类？"));
+  title.style.margin = "0";
+  title.style.fontSize = "16px";
+  const cats = [...E2E_DEFAULT_CATS];
+  const sel = el("select", "ns-input");
+  for (const name of cats) sel.append(new Option(e2eCatLabel(name), name));
+  sel.append(new Option(tr("＋ 新建分类…"), "__new"));
+  const input = el("input", "ns-input");
+  input.placeholder = tr("新分类的名字");
+  input.style.display = "none";
+  sel.onchange = () => {
+    const isNew = sel.value === "__new";
+    input.style.display = isNew ? "" : "none";
+    if (isNew) input.focus();
+  };
+  const err = el("div", "settings-hint err");
+  const cancel = el("button", "btn", tr("取消"));
+  cancel.type = "button";
+  cancel.onclick = () => modal.remove();
+  const go = el("button", "btn primary", tr("发布"));
+  go.type = "submit";
+  const foot = el("div", "settings-foot");
+  foot.append(err, el("span", "spacer"), cancel, go);
+  form.append(
+    title,
+    el(
+      "div",
+      "settings-hint",
+      tr("分类决定别人在「局域网市场 → 回归用例」里在哪一格看到它。默认 jira；不是票号就选其他组。"),
+    ),
+    sel,
+    input,
+    foot,
+  );
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const category = sel.value === "__new" ? input.value.trim() : sel.value;
+    if (!category) {
+      err.textContent = tr("给新分类起个名字");
+      input.focus();
+      return;
+    }
+    modal.remove();
+    done(category);
+  };
+  modal.append(form);
+  // dialog-geom: 不装抓手 —— alert 形确认（选分类），与「确认安装」同一形制。
+  host.sheet.overlay(modal);
+  pushEscLayer({ el: modal, onEsc: () => modal.remove() });
 }
 
 /** 桥的回包：成功不打扰，失败的那几条说清楚为什么。 */

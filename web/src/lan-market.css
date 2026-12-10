@@ -102,6 +102,14 @@
   flex-wrap: wrap;
 }
 
+/* 局域网市场的两颗子页签（D566）：技能与插件 / 回归用例。 */
+.lan-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .lan-search {
   flex: 1;
   min-width: 160px;

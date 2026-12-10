@@ -33,6 +33,7 @@ const cancelFn = (globalThis as { cancelIdleCallback?: CancelFn }).cancelIdleCal
 
 function idle(cb: (d: Deadline) => void): number {
   if (idleFn) return idleFn(cb, { timeout: 300 });
+  // SAFETY: browsers' setTimeout returns number; Node types it as Timeout and this file is shared by both, so the value is always a timer id usable as number.
   return setTimeout(() => cb({ timeRemaining: () => SLICE_MS, didTimeout: true }), 0) as unknown as number;
 }
 
