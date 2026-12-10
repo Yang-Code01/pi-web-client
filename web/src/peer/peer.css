@@ -1500,8 +1500,30 @@ body.embedded .brand .nm {
 .modal.moved {
   transform: none;
 }
+/* 右下角抓手（`wingrip.css` 那只，与主界面窗口同一份）：压在弹窗的角上。 */
+.modal > .win-grip {
+  right: 0;
+  bottom: 0;
+}
+/* 底栏给抓手让位（两边同一份口径：`--win-grip-foot-pad` = 边长 + 8px）。 */
+.modal.win-grip-panel > footer {
+  padding-right: var(--win-grip-foot-pad);
+}
 .modal .body {
   padding: 14px 15px 4px;
+}
+
+/* 没有底栏、正文自己滚的 `.ghdetail`：结尾那段文字会被压在角上的抓手盖住，底部让出一只抓手
+   的高度。**不按「footer 空不空」一刀切** —— 预览的 `.body` 是满幅 iframe / 图片（padding 本来是 0，
+   垫一条就是屏底凭空多一道空白带），记录包的最后一段是挂在 `modal` 上的 `.note-from` 而不是 body。
+   原生滚动条最下面那一角仍归抓手（与 #755 给 `.peer-pick-list` 让位同一类取舍：让的是内容，
+   不是把抓手挪走）。最大化 / 全屏时抓手自己 hidden，这条也跟着撤。 */
+.modal.ghdetail:not(.max) > .body {
+  padding-bottom: calc(var(--win-grip-size) + 10px);
+}
+/* 记录包那行「来自 …」贴着角：给抓手让出右边一条，最后几个字不被压住。 */
+.modal.notepeek .note-from {
+  padding-right: var(--win-grip-foot-pad);
 }
 .field {
   display: block;
@@ -3102,6 +3124,51 @@ body.embedded .brand .nm {
 .modal.notepeek {
   width: min(720px, calc(var(--vw1) * 92));
 }
+
+/* 空底栏不占位（`dialog-shell.ts` 一律把 footer 挂上，之后往里加按钮才不会静默消失）。 */
+.modal > footer:empty {
+  display: none;
+}
+
+/* 最大化（`modal-move.ts` 的 `.max`）：铺满视口、撤掉居中与 max-height。每一扇弹窗都走这条
+   （`dialog-shell.ts` 统一接的），所以选择器不挂 `.preview`。**必须排在各个 `.modal.xxx` 自己的
+   宽度 / max-height 规则之后**：特异性一样（都是两个类），靠顺序压过去。预览那条 `.modal.preview.max`
+   多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。 */
+.modal.max {
+  left: 8px;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: auto;
+  max-height: none;
+  transform: none;
+}
+
+/* 铺满（`.max`）**或抓手拉过之后**（`.win-resized`，`modal-move.ts` 写 inline 宽高时挂的）：
+   外壳是 flex 列、正文自己滚、内层名单 / 图墙 / 正文的高度上限撤掉。两件事必须成对做 ——
+   `.modal` 是 `overflow: hidden`，只拉矮不改成滚动的话正文与底栏（取消 / 发送 / 建群）会被
+   直接裁掉且无处可滚；只撤内层上限不铺满的话，多出来的只是一片空白（第 5 轮评审打出来的
+   那半条，第 3 轮只修了最大化这条路径）。 */
+.modal:is(.max, .win-resized) {
+  display: flex;
+  flex-direction: column;
+}
+.modal:is(.max, .win-resized) > header,
+.modal:is(.max, .win-resized) > .meta,
+.modal:is(.max, .win-resized) > footer {
+  flex: none;
+}
+.modal:is(.max, .win-resized) > .body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.modal:is(.max, .win-resized) .note-body,
+.modal:is(.max, .win-resized) .fwd-list,
+.modal:is(.max, .win-resized) .note-gallery,
+.modal:is(.max, .win-resized) .group-pick {
+  max-height: none;
+}
 .notepeek .meta {
   padding: 8px 15px 0;
   display: flex;
@@ -4448,4 +4515,337 @@ label.group-row {
 }
 .msg.announce .at-hit {
   color: inherit;
+}
+
+/* ---------------------------------------------------------------- 1:1 语音通话（#972） */
+.call-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
+  backdrop-filter: blur(18px);
+}
+/* 1:1 共享时舞台占主体，头像缩成一行。 */
+.call-surface.screen {
+  width: min(560px, calc(100% - 32px));
+  padding: 14px 14px 18px;
+}
+.call-screen {
+  position: relative;
+  height: min(300px, calc(var(--vh1) * 48));
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--media-surface);
+}
+.call-screen video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.call-surface {
+  width: min(320px, calc(100% - 32px));
+  padding: 28px 22px 22px;
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 18px;
+  background: var(--mac-glass-strong, var(--panel));
+  box-shadow: var(--mac-shadow-window, var(--pi-window-shadow));
+  text-align: center;
+}
+.call-av,
+.call-ring-av {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel-2));
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 500;
+}
+.call-name {
+  font-size: 17px;
+  font-weight: 500;
+}
+.call-clock {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.call-status {
+  min-height: 18px;
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.call-acts {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 22px;
+}
+.call-acts .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--text);
+}
+.call-acts .call-mic.off,
+.call-acts .call-share-audio.off {
+  background: color-mix(in srgb, var(--danger) 16%, var(--panel-2));
+  color: var(--danger);
+}
+.call-acts .call-hang {
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+.call-audio {
+  display: none;
+}
+.call-ring {
+  position: fixed;
+  z-index: 121;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(330px, calc(100% - 24px));
+  padding: 12px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 18px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-menu);
+}
+.call-ring-av {
+  width: 42px;
+  height: 42px;
+  margin: 0;
+  font-size: 15px;
+}
+.call-ring-text {
+  flex: 1;
+  min-width: 0;
+}
+.call-ring-name {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.call-ring-sub {
+  color: var(--dim);
+  font-size: 12px;
+}
+.call-ring-acts {
+  display: flex;
+  gap: 8px;
+}
+.call-round {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--danger-ink);
+  font-size: 11px;
+}
+.call-round.no {
+  background: var(--danger);
+}
+.call-round.yes {
+  background: var(--ok);
+}
+.call-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+  color: var(--dim);
+  font-size: 12px;
+}
+.call-card-text {
+  color: var(--text);
+}
+.call-card.live {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+}
+.call-card-live {
+  color: var(--accent);
+  font-size: 11px;
+}
+.call-card-ended {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 11px;
+}
+.call-card-enter {
+  margin-left: auto;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.group-call {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 48px);
+  overflow: hidden;
+}
+.gc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.gc-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gc-count {
+  flex: 0 0 auto;
+  color: var(--dim);
+  font-size: 11px;
+}
+.gc-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  min-height: 0;
+  margin-bottom: 14px;
+  overflow-y: auto;
+  align-content: start;
+}
+.gc-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 0.5px solid transparent;
+  border-radius: 10px;
+}
+.gc-person.speaking {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.gc-av {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel-2));
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+.gc-person.speaking .gc-av {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.gc-name {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gc-person.me .gc-name {
+  color: var(--text);
+}
+.gc-self {
+  color: var(--accent);
+  font-size: 10px;
+}
+.gc-ring {
+  color: var(--dim);
+  font-size: 10px;
+}
+.gc-person.ringing {
+  opacity: 0.6;
+}
+.group-call .call-acts .call-muteall {
+  background: color-mix(in srgb, var(--panel-2) 80%, transparent);
+}
+
+/* 群通话共享屏幕：舞台给画面，头像墙缩到底部一条。 */
+.gc-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--media-surface);
+}
+.gc-screen video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.gc-screen-name {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--media-surface) 82%, transparent);
+  color: var(--media-ink);
+  font-size: 11px;
+}
+.gc-grid.compact {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+  overflow-x: auto;
+}
+.gc-grid.compact .gc-person {
+  flex: 0 0 64px;
+  padding: 4px 2px;
+}
+.gc-grid.compact .gc-av {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+.gc-grid.compact .gc-name {
+  max-width: 60px;
+  font-size: 10px;
+}
+.call-share.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.call-share.force {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+/* 共享档位：人数多时自动降档，状态里直接写清楚。 */
+.gc-quality {
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }

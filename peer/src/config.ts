@@ -13,6 +13,8 @@ export const PROTO = 1;
 export const DEFAULT_GROUP = "239.255.42.99";
 export const DEFAULT_ANNOUNCE_PORT = 7866;
 export const DEFAULT_PORT = 7865;
+/** 桥的默认端口：手动起 peer / 老版本桥没注 PI_BRIDGE_PORT 时的兜底。 */
+export const DEFAULT_BRIDGE_PORT = 7864;
 /** 「我 → 头像」里最多保留多少张自己上传过的图（hash，最近在前）。 */
 export const MAX_AVATAR_HISTORY = 24;
 
@@ -32,7 +34,10 @@ export interface PeerConfig {
   avatar: string;
   /** 自己上传过的头像 hash（最近在前）。靠它把「我传的」和 avatars/ 里别人的缓存区分开。 */
   avatarHistory: string[];
+  /** 组播发现（地址 + 端口）。 */
   group: { address: string; port: number };
+  /** 群通话 SFU 的 UDP 媒体端口范围（werift）。固定范围便于防火墙放行。 */
+  media: { portMin: number; portMax: number; explicit: boolean };
   /** 手动地址兜底：`["192.168.1.5:7865"]`。组播不通时唯一的出路。 */
   manual: string[];
   /**
@@ -117,6 +122,21 @@ export function loadConfig(): PeerConfig {
   const group = saved.group ?? { address: DEFAULT_GROUP, port: DEFAULT_ANNOUNCE_PORT };
   // 手改 config.json 写进带空格 / 冒号的 repo，会 announce 出去一个谁也匹配不上的标识（评审 #17）。
   const savedRepo = typeof saved.updates?.repo === "string" ? saved.updates.repo.trim() : "";
+  // 只有显式配置过端口范围才认保存值：默认推导出来的 40000-40100 会被 saveConfig
+  // 一并写回，不能再被下一次启动当成「用户指定」，否则随机临时端口会悄悄变成固定段。
+  const savedExplicit = saved.media?.explicit === true;
+  const rawMin = process.env.PI_PEER_MEDIA_PORT_MIN ?? (savedExplicit ? saved.media?.portMin : undefined);
+  const rawMax = process.env.PI_PEER_MEDIA_PORT_MAX ?? (savedExplicit ? saved.media?.portMax : undefined);
+  const minSet = rawMin !== undefined;
+  const maxSet = rawMax !== undefined;
+  const envMin = Number(rawMin ?? 40000);
+  const envMax = Number(rawMax ?? 40100);
+  const validMin = minSet && Number.isInteger(envMin) && envMin > 0 && envMin < 65535;
+  const validMax =
+    maxSet && Number.isInteger(envMax) && envMax > 1 && envMax <= 65535 && (!validMin || envMax > envMin);
+  const portMin = validMin ? envMin : validMax ? Math.max(1, envMax - 100) : 40000;
+  const portMax = validMax ? envMax : Math.min(65535, portMin + 100);
+  const explicitMedia = validMin || validMax;
   return {
     port: Number(process.env.PI_PEER_PORT || saved.port || DEFAULT_PORT),
     bind: process.env.PI_PEER_BIND || saved.bind || "0.0.0.0",
@@ -135,6 +155,7 @@ export function loadConfig(): PeerConfig {
       address: process.env.PI_PEER_GROUP || group.address,
       port: Number(process.env.PI_PEER_ANNOUNCE_PORT || group.port),
     },
+    media: { portMin, portMax, explicit: explicitMedia },
     manual: Array.isArray(saved.manual) ? saved.manual.filter((s) => typeof s === "string") : [],
     updates: {
       repo: isRepo(savedRepo) ? savedRepo : "",

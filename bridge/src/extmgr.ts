@@ -116,10 +116,18 @@ export function mcpFiles(cwd: string | null): string[] {
   return files.filter((f) => fs.existsSync(f));
 }
 
+/**
+ * 界面上只显示「怎么连」，不显示凭据：`?t=` / `?token=` / `?key=` 这类查询参数一律遮掉
+ * （e2e 的 MCP 端点就把一次性 token 放在 `?t=`，它会经 `ext.inventory` 发到页面与导出文件里）。
+ */
+function maskUrl(url: string): string {
+  return url.replace(/([?&](?:t|token|key|secret)=)[^&]*/gi, "$1…");
+}
+
 /** What an mcp.json entry runs, one line: the URL, or the command and its arguments. */
 function transportOf(entry: Record<string, unknown> | undefined): string | null {
   if (!entry) return null;
-  if (typeof entry.url === "string") return entry.url;
+  if (typeof entry.url === "string") return maskUrl(entry.url);
   if (typeof entry.command !== "string") return null;
   const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
   return [entry.command, ...args].join(" ");

@@ -30,6 +30,7 @@ export type SheetKind =
   | "intro"
   | "theme-intro"
   | "bg"
+  | "e2e"
   | "wsnew"
   | "wsdelete"
   | "context"

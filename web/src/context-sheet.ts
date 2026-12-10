@@ -1,3 +1,4 @@
+import { req } from "./api.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
 import { ContextInsightsView } from "./context-insights.ts";
@@ -69,6 +70,10 @@ export interface ContextHost {
 
 export class ContextSheet {
   private readonly host: ContextHost;
+  /** D556：正在取 ctxlog 明细的会话（面板反复打开时不重复取）。 */
+  private readonly ctxLogBusy = new Set<string>();
+  /** D556：取过明细的会话当时有几行 —— 缓存变空说明重连 / 重同步的 meta 帧清过，面板开着就补取。 */
+  private readonly ctxLogSeen = new Map<string, number>();
 
   constructor(host: ContextHost) {
     this.host = host;
@@ -175,6 +180,9 @@ export class ContextSheet {
     this.host.setSheet(back);
     this.contextPanel = new ContextPanel(host);
     this.contextPanel.update(this.contextPanelData());
+    // D556：切会话时桥只报「有」，明细在这里取一次（面板是用户主动打开的，等它一下可以接受）。
+    const sid = this.host.currentId;
+    if (sid) void this.loadContextLog(sid);
     // 打开就问一次：stats 只在 pi 跑着时刷新，冷会话也得看得到当前生效的线。
     if (this.host.currentId) this.host.send({ type: "context.policy.get", sessionId: this.host.currentId });
   }
@@ -460,9 +468,45 @@ export class ContextSheet {
     });
   }
 
+  /**
+   * D556：面板打开时补 ctxlog 明细。桥端读文件 + 解析（长会话 150MB）要一两秒，面板先画
+   * 「还没有数据」，回来后自己重画 —— 不阻塞开关面板，也不再挂在切会话那一下。
+   */
+  private async loadContextLog(id: string): Promise<void> {
+    if (this.ctxLogBusy.has(id)) return;
+    this.ctxLogBusy.add(id);
+    try {
+      const data = await req<{ lines: CtxLine[] }>(`/api/context/log?id=${encodeURIComponent(id)}`);
+      this.mergeContextLog(id, data.lines);
+      this.ctxLogSeen.set(id, this.host.ctxLogs.get(id)?.length ?? 0);
+      this.paintContextIfOpen();
+    } catch {
+      /* 桥打不开 / 会话没了：面板就是空态，不打断操作 */
+    } finally {
+      this.ctxLogBusy.delete(id);
+    }
+  }
+
+  /**
+   * 取回来的明细接在已有缓存前面，不直接覆盖：读文件 + 传 150MB 要一两秒，这期间 `agent_end`
+   * 的增量帧可能已经追加过行，而桥端基线已越过那几行、不会再推 —— 覆盖就把它们丢了。
+   */
+  private mergeContextLog(id: string, lines: CtxLine[]): void {
+    const last = lines.at(-1)?.seq;
+    const tail =
+      typeof last === "number"
+        ? (this.host.ctxLogs.get(id) ?? []).filter((l) => typeof l.seq === "number" && l.seq > last)
+        : [];
+    this.host.ctxLogs.set(id, tail.length ? [...lines, ...tail] : lines);
+  }
+
   /** ctxlog / stats 到了就重画（面板开着才画）。 */
   paintContextIfOpen(): void {
     if (this.host.sheetKind !== "context") return;
+    const id = this.host.currentId;
+    // D556：重连 / 重同步会重发 meta 帧把缓存清空（full + 空行），开着的面板不能停在一屏空白。
+    if (id && (this.host.ctxLogs.get(id)?.length ?? 0) === 0 && (this.ctxLogSeen.get(id) ?? 0) > 0)
+      void this.loadContextLog(id);
     this.contextPanel?.update(this.contextPanelData());
   }
 

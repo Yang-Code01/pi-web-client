@@ -17,8 +17,10 @@ import {
   usedPercent,
   type CopilotView,
 } from "./copilot.ts";
-import { fileNameOf, hasPathToken, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
+import { fileNameOf, hasPathToken } from "./paths.ts";
+import { mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
+import { browserFileActions as buildFileActions, browserFileMenu, deliverSelection } from "./filesel.ts";
 import { GithubPanel } from "./github-panel.ts";
 import { GhSetupStore, type GhCardActions } from "./gh-setup.ts";
 import { refreshGithubCards } from "./github-cards.ts";
@@ -40,6 +42,9 @@ import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
+import { PeerFrameHost } from "./peer/peer-frame-host.ts";
+import { PeerCallBanner } from "./peer-call-banner.ts";
+import { buildPeerHead } from "./peer/peer-head.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { markKeyword } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -54,6 +59,9 @@ import { MailPanel } from "./mail.ts";
 import { MailConfirmDialog } from "./mailconfirm.ts";
 import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
+import { paintNotesBadge } from "./notes-badge.ts";
+import { paintReclaimBanner } from "./session-reclaim-banner.ts";
+import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
@@ -88,23 +96,11 @@ import {
 } from "./chrome.ts";
 import { isPanelTabVisible } from "./panel-tabs.ts";
 import { browserQueueTabStorage, persistQueueTab, readGlobalQueueTab, resolveQueueTab } from "./queue-tab-store.ts";
-import {
-  defaultWorkflowState,
-  evidenceChanged,
-  mergeEvidence,
-  parseWorkflowState,
-  shouldSendWorkflowHint,
-  skillEvidence,
-  stepNextIds,
-  workflowProgress,
-  type Workflow,
-  type WorkflowItemLike,
-  type WorkflowProgress,
-  type WorkflowState,
-} from "./workflow.ts";
+import { type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
-import { mergeWorkflows, wfT, type SourcedWorkflow } from "./workflow-edit.ts";
+import { mergeWorkflows, type SourcedWorkflow } from "./workflow-edit.ts";
 import { renderWorkflowPanel, type WorkflowPanelHost } from "./workflow-panel.ts";
+import { WorkflowSession } from "./workflow-session.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
 import {
@@ -237,10 +233,10 @@ import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
 import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
 import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
-import { type SettingsView } from "./settings-view.ts";
+import { type SettingsView, SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
 import { resolveFromRoot } from "./settings-changelog.ts";
 import { ChangelogPage, type ChangelogHost } from "./settings-changelog.ts";
-import { SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
+import { hydratedReset } from "./chat-hydrate.ts";
 import { type BgRunDto, bgElapsedText } from "./bg-runs.ts";
 import { BgRuns, type BgRunsHost } from "./bg-runs.ts";
 import { BrowserPanel, type BrowserPanelHost } from "./browser-panel.ts";
@@ -621,6 +617,19 @@ export class App {
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
   private readonly review = new ReviewPanel(this.hostReviewPanel());
+  /** D559：回归用例库。独立模块、独立按钮；帧由 `msgRouter` 认领。 */
+  private readonly e2e = new E2eLibrary(this.hostE2e());
+
+  private hostE2e(): E2eHost {
+    return {
+      sheet: this.sheetHost(),
+      send: (msg) => this.socket.send(msg),
+      openSession: (id) => this.openSession(id),
+      sessionCwd: () => this.session?.cwd ?? null,
+      prefill: (text, name) => this.prefill(text, name),
+      flash: (text, bad) => this.flashToast(text, Boolean(bad), 2200),
+    };
+  }
 
   private hostReviewPanel(): ReviewHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
@@ -740,6 +749,8 @@ export class App {
   private foldsFrozen = false;
   /** 内网通那扇的几何句柄：它自带「最大化」，最大化期间要把抓手与 inline 尺寸让开。 */
   private peerGeom: WindowGeomHandle | null = null;
+  private peerCall: PeerCallBanner | null = null;
+  private peerSheet: { back: HTMLElement; panel: HTMLElement; frame: PeerFrameHost } | null = null;
   /** D321：文件搜索面板（打开时才有，关掉就置 null；`filesearch.*` 帧路由到它）。 */
   private fileSearch: FileSearchHandle | null = null;
   private modelChip: HTMLButtonElement | null = null;
@@ -1053,6 +1064,7 @@ export class App {
       overlay: (...a) => this.overlay(...a),
       paintSettings: (...a) => this.paintSettings(...a),
       piCli: (...a) => this.piCli(...a),
+      prefill: (...a) => this.prefill(...a),
       get session() {
         return app.session;
       },
@@ -1071,7 +1083,6 @@ export class App {
       },
     };
   }
-
   /** settings-deps.ts */
   private readonly depsPanel = new DepsPanel(this.hostDepsPanel());
 
@@ -1567,7 +1578,6 @@ export class App {
    *  pending 带消费预算（见 `focusfollow.ts`）：一次键盘动作连来的几条重画各还一次，预算见底即清，
    *  之后的普通重画（改名、收推送…）不再抢焦点。 */
   private pendingFocus: PendingFocusState = { card: null, ws: null };
-
   constructor(me: Me) {
     this.me = me;
     this.tunnel = me.tunnel;
@@ -1581,11 +1591,24 @@ export class App {
     this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
+    const peerCall = new PeerCallBanner({
+      toast: (text) => this.flashToast(text, false, 3000),
+      peerSheetOpen: () => this.sheetKind === "peer",
+      openPeer: () => this.openPeerSheet(),
+    });
+    this.peerCall = peerCall;
+    this.msgRouter.add((msg) => {
+      peerCall.handle(msg);
+      return false;
+    });
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
+    // #964：盘上技能清单记一份给工作流页用；技能商店还要用它，所以在这里只读、不认领。
+    this.msgRouter.add((msg) => this.wfSession.note(msg));
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
+    this.msgRouter.add((msg) => this.e2e.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
@@ -1757,6 +1780,8 @@ export class App {
       look,
       collapseRight,
     );
+    // D559：用例库自己建那颗按钮（图标 + 文案 + 重画都在模块里）。
+    this.e2e.mount(topbar);
     const main = el("div", "main");
 
     const sessionsPane = el("section", "pane");
@@ -2214,18 +2239,7 @@ export class App {
     root.dataset.stTight = String(wasTight ? w <= 640 + band : w <= 640);
   }
 
-  /**
-   * 控制台能长到多宽（视觉 px）= 宿主 content box 的宽。**只在没面板可量时用**
-   * （有面板时 `paintConsoleFolds()` 直接量它自己的 `clientWidth`，那是真实内容宽）。
-   * 宿主优先从**调用方给的那扇面板**往上认（`con.parentElement`）：一个页面上可能同时挂着几扇控制台
-   * （设置、模型、交接），全局 `querySelector` 会拿别人的宿主算自己的档位。
-   *
-   * `.st-back` 的 padding **跟着档位变**（基准 20px，窄版 10px、紧版 0），所以这里固定用基准 20×2 估：
-   * 估出来会与窄版的真实宽度差 20px，但「不会抖」那件事已经交给 `paintConsoleFolds()` 的滞回了。
-   * `.sheet-back`（0 / 16 / 24px，看断点与 `.center`）的留白不由 `data-st-*` 控制，读 computed 才对 ——
-   * 读一次缓存一次（`sheetHostPad()`）：这条路径在拖滑杆时每帧都过，`getComputedStyle()` 会强制同步排版。
-   * 面板还没挂上去（首帧、构造期）才退回视口估 —— 那时没有任何东西可量。
-   */
+  /** 控制台视觉宽 = 宿主 content box；有面板时量它自己的 clientWidth，没面板才估算。`- 40` 是 `.st-back` 基准左右 padding 20×2；优先用 con.parentElement 认宿主（同页可能挂着几扇控制台），拿不到父级才退回全局 querySelector。 */
   private consoleAvail(con?: HTMLElement | null): number {
     const parent = con?.parentElement ?? null;
     const host =
@@ -2819,7 +2833,7 @@ export class App {
         // 订阅（重连 / 切会话 / stepup 重同步）会重发会话帧，清掉就得到下一轮结束才回来。
         this.copilot = msg.copilot && typeof msg.copilot === "object" ? copilotFromFrame(msg.copilot) : null;
         this.fails.resetFailsForSession();
-        this.chat.reset((msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
+        hydratedReset(this.chat, (msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
         this.chat.setRunning(this.session?.running === true);
         this.execSelectedRound = null;
         this.execStreamChars = 0;
@@ -2877,7 +2891,7 @@ export class App {
           this.execPlanRounds = turns
             .filter((turn) => turn.kind !== "ask")
             .map((turn, index) => ({ id: turn.id, ordinal: index + 1 }));
-        this.chat.reset((msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
+        hydratedReset(this.chat, (msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
         if (this.execTabLive()) this.renderQueue();
         // 刷新 / 换设备回来：快照里那些失败的条目也要能被「总结」到，不然按钮永远不亮。
         // 整条记录被换掉：有没有用户消息可能变了（D159 的「灰」就是看这个）。
@@ -3709,20 +3723,8 @@ export class App {
   private showSessionReclaim(id: string): void {
     if (!this.sessionReclaimEl || id !== this.currentId || this.dismissedReclaimIds.has(id)) return;
     this.sessionReclaimId = id;
-    this.paintSessionReclaimBanner();
+    paintReclaimBanner(this.sessionReclaimEl, this.sessionReclaimTextEl);
     this.sessionReclaimEl.hidden = false;
-  }
-
-  private paintSessionReclaimBanner(): void {
-    if (!this.sessionReclaimEl || !this.sessionReclaimTextEl) return;
-    this.sessionReclaimTextEl.textContent = tr("当前会话不存在。重新接管后可以继续使用。");
-    const action = this.sessionReclaimEl.querySelector("button:not(.session-reclaim-close)");
-    if (action) action.textContent = tr("重新接管");
-    const close = this.sessionReclaimEl.querySelector<HTMLButtonElement>(".session-reclaim-close");
-    if (close) {
-      close.title = tr("关闭提示");
-      close.setAttribute("aria-label", close.title);
-    }
   }
 
   private mergeSession(state: SessionState | undefined): void {
@@ -3747,6 +3749,9 @@ export class App {
         // （否则光标一直闪、秒数一直涨），下一次 delta 也才会走「切进流式」那条重置。
         this.setExecPhase("idle");
         void this.refreshGit(true);
+        // #964：这一轮可能刚装完技能 —— 先作废盘上清单的缓存。只有用过工作流页且此刻开着才立刻重问一帧，
+        // 否则等切回工作流页时补问（没用过这个页签的会话不该每轮替它扫一次盘）。
+        this.wfSession.rescan();
       }
       // The writer bar (接管 / 停止运行) and the status line both hang off these two flags.
       // `starting` 不在其中：它只喂状态行（「pi 正在启动…」/ 撤回），`fillHintStatus()` 就够了。
@@ -4633,7 +4638,7 @@ export class App {
     // 推送标题跟界面语言走：bridge 只在内存里记这一个值。
     this.socket.send({ type: "lang", lang: next });
     this.renderAll();
-    this.paintSessionReclaimBanner();
+    paintReclaimBanner(this.sessionReclaimEl, this.sessionReclaimTextEl);
     // #86：随手问是独立 dialog，不在 renderAll 的覆盖范围里。
     this.scratch.refreshLang();
     // #248：Jira 面板同理。
@@ -4736,7 +4741,7 @@ export class App {
     show("files", fs, tr("文件资源管理器：浏览这台电脑的盘符与目录，打开或直接编辑文本文件"), true);
     // 记录的 title 带未处理计数，交给 paintNotesBadge() 统一写；这里只按它的结果决定画不画。
     if (notes) {
-      this.paintNotesBadge();
+      paintNotesBadge(this.els.notes, this.notes);
       show("notes", notes, notes.title);
     }
     if (peer) {
@@ -4772,6 +4777,7 @@ export class App {
     // #290：下沿四颗是在拼 composer 时一次建好的，重画 composer 时不经过这里 —— 它自己也会调
     // `paintComposerChrome()`，两处共用同一份判断。
     this.paintComposerChrome();
+    this.e2e.paintButton();
     newBtn.textContent = tr("开新会话");
     sessFilter.placeholder = tr("过滤名字 / 目录");
     manageBtn.textContent = tr("管理");
@@ -4792,75 +4798,45 @@ export class App {
 
   // ---------------------------------------------------------------- peer sheet (#45)
   // 未读徽标 / 系统通知 / 那 12 秒一轮的轮询都在 `peer/peer-watch.ts`（PeerWatch）；这里只管弹层本身。
-  /**
-   * The LAN page as a dialog rather than a new tab: it is one more thing you look at while the
-   * session stays put. The body is an iframe of the standalone `/peer` document, so the peer page
-   * keeps its own entry (openable directly) without a second implementation; the iframe is removed
-   * on close, which also stops its polling.
-   */
+  /** 内网通作为面板打开：iframe 指向独立的 `/peer`，关闭时默认销毁；通话中只藏面板（#971）。 */
   private openPeerSheet(): void {
+    this.peerCall?.panelOpened();
     this.closeSheet();
+    // #971：通话中只藏面板；重开直接拿回来，不新建 iframe、不搬节点。
+    if (this.peerSheet) {
+      const { back, panel, frame } = this.peerSheet;
+      this.sheetKind = "peer";
+      back.classList.remove("peer-parked");
+      back.removeAttribute("inert");
+      back.removeAttribute("aria-hidden");
+      frame.show();
+      this.peerGeom?.suspend(panel.classList.contains("max"));
+      // 不重复 overlay(back)：把已经挂好的节点再 append 一次会让 Chrome 重载 iframe。
+      this.setSheet(back);
+      return;
+    }
     this.sheetKind = "peer";
     const back = el("div", "sheet-back center");
-
     const sheet = el("div", "sheet peer-sheet");
-    const head = el("div", "sheet-head");
-    const title = el("div", "sheet-title", tr("内网通"));
-    // 最大化：铺满整个浏览器窗口，再点还原；记住上一次的状态，下次打开照旧。
-    const MAX_KEY = "pi-web.peer.max";
-    const maxBtn = el("button", "btn ghost peer-max");
-    const paintMax = (on: boolean): void => {
-      back.classList.toggle("peer-max-on", on);
-      sheet.classList.toggle("max", on);
-      // 最大化靠 CSS 的 `width/height: 100%`，抓手伸出的 inline 尺寸会盖住它 —— 让几何先退场。
-      this.peerGeom?.suspend(on);
-      maxBtn.textContent = on ? tr("还原") : tr("最大化");
-      maxBtn.title = on ? tr("还原成弹框") : tr("铺满整个窗口（双击标题栏也行）");
-    };
-    const toggleMax = (): void => {
-      const on = !sheet.classList.contains("max");
-      try {
-        localStorage.setItem(MAX_KEY, on ? "1" : "0");
-      } catch {
-        /* 隐私模式：只是记不住 */
-      }
-      paintMax(on);
-    };
-    let saved = false;
-    try {
-      saved = localStorage.getItem(MAX_KEY) === "1";
-    } catch {
-      /* ignore */
-    }
-    paintMax(saved);
-    maxBtn.onclick = toggleMax;
-    head.ondblclick = (ev) => {
-      if ((ev.target as HTMLElement).closest("button")) return;
-      toggleMax();
-    };
-    const tab = el("button", "btn ghost", tr("新标签页"));
-    tab.title = tr("在新标签页里单独打开内网通");
-    tab.onclick = () => {
-      window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
-      this.closeSheet();
-    };
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    const acts = el("div", "peer-head-acts");
-    acts.append(tab, maxBtn, close);
-    head.append(title, acts);
-
-    const frame = document.createElement("iframe");
-    frame.className = "peer-frame";
-    frame.title = tr("内网通");
-    frame.allow = "fullscreen";
-    // 带一个每次打开都变的 query：`peer.html` 里引的 bundle 文件名是构建哈希，而 HTML 自己会被
-    // 浏览器缓存 —— 不换 query 就会一直加载上一次构建的页面（用户看到的「在线」里没有「发消息」）。
-    frame.src = `/peer?v=${Date.now()}`;
-
-    sheet.append(head, frame);
+    const head = buildPeerHead({
+      back,
+      panel: sheet,
+      suspend: (on) => this.peerGeom?.suspend(on),
+      onTab: () => {
+        if (frameHost.active) return this.flashToast(tr("通话中不能搬到新标签页"), false, 3000);
+        window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
+        this.closeSheet();
+      },
+      onClose: () => this.closeSheet(),
+    });
+    const frameHost = new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"), () => this.openPeerSheet());
+    this.peerSheet = { back, panel: sheet, frame: frameHost };
+    frameHost.onIdle(() => this.disposePeerSheet());
+    const frameEl = frameHost.el;
+    sheet.append(head);
+    frameHost.mount(sheet);
     // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
-    installPeerEsc(frame, escapeTopLayer);
+    installPeerEsc(frameEl, escapeTopLayer);
     back.append(sheet);
     this.peerGeom = attachWindowGeom("peer", { back, panel: sheet, min: [560, 420] });
     // `paintMax(saved)` 在上面、比接线早：这里补一次，让「上次是最大化」的那一开就退场。
@@ -4913,7 +4889,25 @@ export class App {
       overlay: (node, kind, opts) => this.overlay(node, kind, opts),
     };
   }
-
+  /** 关掉内网通那扇时决定：留着通话（藏起来）/ 该销毁 / 不是它。 */
+  private closePeerSheet(): "none" | "kept" | "discard" {
+    const peer = this.peerSheet;
+    if (!peer || this.sheetKind !== "peer" || this.sheet !== peer.back) return "none";
+    if (!peer.frame.park()) return "discard";
+    peer.back.classList.add("peer-parked");
+    peer.back.setAttribute("inert", "");
+    peer.back.setAttribute("aria-hidden", "true");
+    return "kept";
+  }
+  private disposePeerSheet(): void {
+    const peer = this.peerSheet;
+    if (!peer) return;
+    this.peerSheet = null;
+    this.peerGeom?.dispose();
+    this.peerGeom = null;
+    peer.frame.destroy();
+    if (!peer.back.classList.contains("mac-leaving")) peer.back.remove(); // retireSheet 的退场动画还没跑完
+  }
   private closeSheet(): void {
     const cleanup = this.sheetCleanup;
     this.sheetCleanup = null;
@@ -4927,7 +4921,8 @@ export class App {
     if (this.sheetKind === "new") this.prefillNext = null;
     // Dismissing the question drawer must not make it pop open again on the next subscribe.
     // D308: 面板没了，从它里面开的预览 / 表格 / 幻灯片不再压着谁 —— 回到普通浮窗层带（46/47）。
-    this.retireSheet(this.sheet);
+    const peerAction = this.closePeerSheet();
+    if (peerAction !== "kept") this.retireSheet(this.sheet);
     this.sheet = null;
     this.sheetKind = null;
     this.syncViewerLayer();
@@ -4936,10 +4931,9 @@ export class App {
     this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
-    // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
-    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
-    this.peerGeom?.dispose();
-    this.peerGeom = null;
+    // 内网通那扇的几何句柄由 disposePeerSheet 一并收掉（discard 时）。
+    // #971：通话中弹层已藏起来，iframe 原样留着；通话结束由 onIdle 收掉。
+    if (peerAction === "discard") this.disposePeerSheet();
     this.display.wsPane = null;
     this.display.chromePane = null;
     // #278：按目录新建的对话框关掉 = 这一次不建了；还挂着的「请求在飞」与重画钩子一起摘掉。
@@ -4965,7 +4959,6 @@ export class App {
       });
     }
   }
-
   /** 模型与思考弹层（model-sheet.ts）。 */
   private readonly modelSheet = new ModelSheet(this.modelSheetHost());
 
@@ -8139,21 +8132,7 @@ export class App {
   private setNotes(notes: Note[]): void {
     this.notes = notes;
     this.notesSheet?.setNotes(notes);
-    this.paintNotesBadge();
-  }
-
-  private paintNotesBadge(): void {
-    const btn = this.els.notes;
-    if (!btn) return;
-    const count = this.notes.filter((n) => n.status === "pending").length;
-    // 顶栏只要图标：小字「bug N」把这一行挤得没地方，计数放 title 里。
-    const noteGlyph = el("span", "notes-glyph");
-    noteGlyph.append(icon("bug", { size: 15 }));
-    btn.replaceChildren(noteGlyph);
-    btn.classList.toggle("has-pending", count > 0);
-    btn.title = count
-      ? tr("记录：{p1} 条待处理（Ctrl+Shift+B）", { p1: count })
-      : tr("记录 bug / 变更 / 想法 / 杂事（Ctrl+Shift+B）");
+    paintNotesBadge(this.els.notes, this.notes);
   }
 
   /**
@@ -8542,10 +8521,28 @@ export class App {
         v.lastDir = s.path;
         localStorage.setItem("pi.fsDir", s.path);
       },
-      // #421：浏览页的行仍然「点 = 预览」，右侧两颗按钮补上另一种动作（引用 / 打开）。
-      actions: (abs, name) => this.browserFileActions(v, abs, name),
+      // #421：浏览页的行仍然「点 = 预览」，右侧两颗按钮补上另一种动作（引用 / 打开）；第 4 参 pick 让行内按钮也走锚点。
+      actions: (abs, name, sel, pick) =>
+        buildFileActions({
+          abs,
+          name,
+          sel,
+          pick,
+          quote: (p) => {
+            this.insertPaths([p]);
+            if (this.viewer) this.closeViewer();
+          },
+          open: (p) => void this.openPreview(p, v.sessionId),
+        }),
       onPick: (abs) => void this.pickFromBrowser(v, abs),
       onContext: (abs, name, ev) => this.fileMenu(v, abs, name, ev),
+      multiSelect: true,
+      onConfirmSelection: (sel) => {
+        const picked = deliverSelection(sel, this.textarea?.value ?? this.composerText, false);
+        this.insertPaths(picked.paths);
+        this.closeViewer();
+        if (picked.skipped) this.warn(tr("已跳过 {p1} 条已在输入框里的路径", { p1: String(picked.skipped) }));
+      },
     });
     host.append(handle.root);
     home.bind(handle.picker);
@@ -8554,24 +8551,14 @@ export class App {
 
   /** Q-008: right-click a file — run a script with PowerShell, or elevated on the desktop. */
   private fileMenu(v: Viewer, abs: string, name: string, ev: MouseEvent): void {
-    const script = /\.(ps1|psm1|cmd|bat)$/i.test(name);
     const cwd = v.lastDir || this.session?.cwd || "";
-    const items: { label: string; run: () => void }[] = [];
-    if (script) {
-      items.push({
-        label: tr("用 PowerShell 运行"),
-        run: () => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin: false })),
-      });
-      items.push({
-        label: tr("以管理员身份运行"),
-        run: () => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin: true })),
-      });
-    }
-    items.push({ label: tr("打开"), run: () => void this.pickFromBrowser(v, abs) });
-    items.push({ label: tr("复制路径"), run: () => void navigator.clipboard?.writeText(abs) });
-    this.showMenu(ev.clientX, ev.clientY, items);
+    browserFileMenu(name, {
+      runScript: (admin) => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin })),
+      open: () => void this.pickFromBrowser(v, abs),
+      copy: () => void navigator.clipboard?.writeText(abs),
+      show: (items) => this.showMenu(ev.clientX, ev.clientY, items),
+    });
   }
-
   private showMenu(x: number, y: number, items: { label: string; run: () => void }[]): void {
     document.querySelector(".ctx-menu")?.remove();
     const menu = markSurface(el("div", "ctx-menu"), "menu");
@@ -11610,6 +11597,14 @@ export class App {
         }
       },
       rememberDir: (path) => this.rememberAttachDir(path),
+      multiSelect: true,
+      onConfirmSelection: (sel) => {
+        const picked = deliverSelection(sel, this.textarea?.value ?? this.composerText, true);
+        this.closeSheet();
+        for (const img of picked.images) this.attachImage(img.abs);
+        this.insertPaths(picked.paths);
+        if (picked.skipped) this.warn(tr("已跳过 {p1} 条已在输入框里的路径", { p1: String(picked.skipped) }));
+      },
     });
     pickerPath = () => handle.picker.path();
     home.bind(handle.picker);
@@ -11666,25 +11661,6 @@ export class App {
       .image(abs)
       .then((file) => this.addImages([file]))
       .catch((ex: any) => this.warn(tr("附加图片失败：{p1}", { p1: ex?.message ?? ex })));
-  }
-
-  /** 文件管理器行内的「引用」：插路径、收起面板，把焦点还给输入框。 */
-  private quoteFromViewer(abs: string): void {
-    this.insertPaths([abs]);
-    if (this.viewer) this.closeViewer();
-  }
-
-  /** #421：浏览页行内的两颗按钮（行本身仍然 = 打开预览）。 */
-  private browserFileActions(v: Viewer, abs: string, name: string): HTMLElement[] {
-    const quote = el("button", "fc-act quote", tr("引用")) as HTMLButtonElement;
-    quote.type = "button";
-    quote.title = tr("把 {p1} 的路径引用到输入框", { p1: name });
-    quote.onclick = () => this.quoteFromViewer(abs);
-    const open = el("button", "fc-act", tr("打开")) as HTMLButtonElement;
-    open.type = "button";
-    open.title = tr("在预览里打开 {p1}", { p1: name });
-    open.onclick = () => void this.openPreview(abs, v.sessionId);
-    return [quote, open];
   }
 
   /** 待发图片的入口：点一下看缩略图、单张删。 */
@@ -12773,83 +12749,39 @@ export class App {
     return wrap;
   }
 
-  /** 工作流进度只跟当前会话走：localStorage 里存选择 + 手动覆盖，自动部分每次从聊天条目重算。 */
-  private workflowStorageKey(): string | null {
-    return this.currentId ? `pi.workflow.${this.currentId}` : null;
-  }
-
+  /** 工作流进度只跟当前会话走；状态 / 证据 / 给桥的当前步 / 盘上技能清单都在 `workflow-session.ts`。 */
   private readWorkflowState(): WorkflowState {
-    const key = this.workflowStorageKey();
-    if (!key) return defaultWorkflowState();
-    try {
-      return parseWorkflowState(JSON.parse(localStorage.getItem(key) ?? "null"));
-    } catch {
-      return defaultWorkflowState();
-    }
+    return this.wfSession.read();
   }
 
   private writeWorkflowState(state: WorkflowState): void {
-    const key = this.workflowStorageKey();
-    if (!key) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(state));
-    } catch {
-      // 隐私模式存不了：这次页面里仍然能点，只是刷新后回到自动判定。
-    }
-    this.syncWorkflowHint();
+    this.wfSession.write(state);
   }
 
-  /**
-   * 自动证据 = 已加载条目 + 之前见过的（`state.seen`）。聊天分页加载，只看已加载的会在长会话里把进度算低；
-   * 合并出新东西就顺手记回 localStorage（只写盘，不触发同步，避免与 syncWorkflowHint 互相调用）。
-   */
   private workflowEvidence(state: WorkflowState): Map<string, number> {
-    const merged = mergeEvidence(state.seen, skillEvidence(this.chat.loadedItems() as WorkflowItemLike[]));
-    if (evidenceChanged(state.seen, merged)) {
-      state.seen = Object.fromEntries(merged);
-      const key = this.workflowStorageKey();
-      if (key) {
-        try {
-          localStorage.setItem(key, JSON.stringify(state));
-        } catch {
-          // 存不了就只信已加载的条目。
-        }
-      }
-    }
-    return merged;
+    return this.wfSession.evidence(state);
   }
 
-  /**
-   * 右栏的进度同步给桥：扩展在下一轮 `before_agent_start` 读它。
-   * 只有用户在工作流页签里打开了「告诉模型」、且页签没在设置里关掉时才发；否则发 null，
-   * 桥会删掉 hint 文件——没碰过工作流的会话不能被注入「当前步没完成前不要写代码」。
-   */
   private buildWorkflowHint(): Record<string, unknown> | null {
-    if (!this.currentId) return null;
-    const state = this.readWorkflowState();
-    if (!shouldSendWorkflowHint(state, isPanelTabVisible("workflow", this.uiPrefs.panelTabs))) return null;
-    const workflow = this.workflowFor(state.selected);
-    const evidence = this.workflowEvidence(state);
-    const progress = workflowProgress(workflow, evidence, state.overrides[workflow.id], state.choices);
-    const row = progress.current >= 0 ? progress.steps[progress.current] : null;
-    if (!row) return null;
-    return {
-      workflow: workflow.id,
-      workflowName: wfT(workflow, workflow.name),
-      stepId: row.step.id,
-      stepLabel: wfT(workflow, row.step.label),
-      done: progress.done,
-      total: progress.total,
-      // 更早的记录还没加载：自动判定可能偏低，让模型以用户说的为准。
-      partial: this.chat.hasOlderHistory(),
-      next: stepNextIds(workflow, row.step)
-        .map((id) => workflow.steps.find((step) => step.id === id))
-        .filter((step): step is NonNullable<typeof step> => Boolean(step))
-        .map((step) => ({ id: step.id, label: wfT(workflow, step.label) })),
-    };
+    return this.wfSession.hint();
   }
 
   private lastWorkflowHint = "";
+
+  /** 工作流页的会话侧状态（#964 拆出）：存盘、自动证据、给桥的当前步、盘上技能清单。 */
+  private readonly wfSession = new WorkflowSession({
+    sessionId: () => this.currentId,
+    session: () =>
+      this.session ? { cwd: this.session.cwd, owned: this.session.owned, running: this.session.running } : null,
+    items: () => this.chat.loadedItems() as WorkflowItemLike[],
+    hasOlderHistory: () => this.chat.hasOlderHistory(),
+    panelTabs: () => this.uiPrefs.panelTabs,
+    workflowFor: (id) => this.workflowFor(id),
+    send: (msg) => this.socket.send(msg),
+    syncHint: () => this.syncWorkflowHint(),
+    visible: () => this.queueTab === "workflow",
+    repaint: () => this.renderQueue(),
+  });
 
   /** 自定义工作流（D492）：桥按会话目录读回的两处文件；换会话重新要。 */
   private workflowStore: { sessionId: string; global: Workflow[]; project: Workflow[]; hasProject: boolean } | null =
@@ -12926,6 +12858,11 @@ export class App {
       openGraph: (id, mode) => this.wfGraph.open(id, mode),
       openStepSheet: (progress, index, t) => void this.openWorkflowStepSheet(progress, index, t),
       hasOlderHistory: () => this.chat.hasOlderHistory(),
+      liveSkills: () => this.wfSession.liveSkills(),
+      installedOnDisk: () => this.wfSession.installedOnDisk(),
+      reloadSession: () => this.act(() => this.wfSession.reload()),
+      sessionOwned: () => this.wfSession.owned(),
+      sessionRunning: () => this.wfSession.running(),
     };
   }
 
@@ -14420,7 +14357,7 @@ export class App {
     this.session = null;
     // 与 `openSession()` 换会话时清的是同一批：否则上一颗的待批 / 待答会挂进空态。
     this.resetSessionView();
-    this.chat.reset([]);
+    hydratedReset(this.chat, []);
   }
 
   /** #127：那颗 `NowChip` 什么时候出场 —— 只在「当前会话没出现在 ★ 行里」时。 */

@@ -39,10 +39,14 @@ import { peerFileUrl } from "./file-url.ts";
 import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";
+import { disposePeerDialogs, openPeerDialog } from "./dialog-shell.ts";
 import { composeHint } from "./compose-hint.ts";
 import { type PreviewSrc } from "./preview-fill.ts";
 import { EditUi } from "./edit-ui.ts";
+import { callButton, callCard, callLabel, initCallHost, type CallSummary } from "./call-host.ts";
+import { groupCallButton } from "./group-call-modal.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
+import { polls } from "./peer-polls.ts";
 
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
@@ -75,6 +79,7 @@ interface OnlinePeer {
   /** 他自报的头像 id（没报 / 老对端就是没这个字段）。 */
   avatar?: string;
   ips: string[];
+  capabilities?: string[];
   /** D451：他装的这份检出对应哪个仓库（只读更新组靠它认人）。 */
   updates?: { repo?: string; publisher?: boolean; optOut?: string[] };
 }
@@ -139,7 +144,7 @@ interface Entry extends GameEntryFields {
   at: number;
   from: { nodeId: string; nickname?: string; hostname?: string; port?: number; avatar?: string };
   to: { kind: "node" | "group"; id: string };
-  kind: "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys";
+  kind: "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "call" | "react" | "pin" | "sys";
   /** 群灰条（建群 / 改名 / 拉人 / 退群 / 换发布者）。 */
   sys?: {
     op: "create" | "rename" | "invite" | "leave" | "publisher";
@@ -170,6 +175,8 @@ interface Entry extends GameEntryFields {
   replyTo?: { id: string; from: string; excerpt: string };
   /** `kind:"recall"` 指向被撤回的那条（页面不单独画它，只把原气泡换成灰条）。 */
   ref?: string;
+  /** `kind:"call"` 的通话摘要（时长/状态）。 */
+  call?: CallSummary;
   /** `kind:"note"` 的记录包（#507）。 */
   note?: NoteInfo;
   /** 视图字段（peer 折叠出来，不落盘）：这条已经被撤回。 */
@@ -538,14 +545,12 @@ function guardIme(el: HTMLElement, onCommit?: () => void): void {
   // 拼到一半点别处：有的输入法不发 compositionend（失焦就把候选收回去了），别让主区从此不再重画。
   el.addEventListener("blur", imeEnd);
 }
-
 function clearImeState(): void {
   imeComposing = false;
   imeCommit = null;
   imeEl = null;
   window.clearTimeout(imeStallTimer);
 }
-
 function imeEnd(): void {
   if (!imeComposing) return;
   const commit = imeCommit;
@@ -570,7 +575,6 @@ const hasFormat = (html: string): boolean =>
 function ago(ts: number): string {
   return fmtRelative(ts);
 }
-
 function clock(ts: number): string {
   return fmtTime(ts);
 }
@@ -607,30 +611,10 @@ function inFlight(t: Transfer): boolean {
   return t.status === "sending" || t.status === "receiving";
 }
 
-/**
- * 这一次开页面期间「我发出去过 / 亲眼看着它开始传」的那些传输 id。
- *
- * 为什么要有它：传完了历史里会有真卡片顶掉占位；**传失败的永远不会**，直接撤掉只会让人觉得
- * 「刚才那个文件呢」。所以失败的留一张红卡在最后，但只留这一批 id —— `/transfers` 会把失败
- * 记录留到 peer 重启（最多 20 条），不设这个闸，隔天打开会话尾巴上就是一串昨天半夜的红卡。
- *
- * 记账有两个入口：轮询里看到还在传（收别人的那次），以及**自己刚按了「发送」并拿到 id**
- * （`sendStaged()`）—— 后者不能省：像「发给已离线的 1:1 联系人」「只读更新组」「不在名册」
- * 这类失败在 `Files.run()` 开头就抛，状态从 sending 直接跳到 failed，1.2 秒一轮的轮询一次都
- * 看不到它 sending，只靠轮询记账的话对话里既没有占位也没有红卡，人就彻底不知道没发出去。
- */
+/** 本次开页面期间「我发出去过 / 亲眼看到开始传」的传输 id：/transfers 的失败记录会留到 peer 重启（最多 20 条），不设闸隔天就会看到一串昨夜红卡；发给离线联系人在 Files.run() 开头就抛、轮询看不到 sending，所以自己发送拿到 id 时也要记账；失败卡只留这一批。 */
 const seenInFlight = new Set<string>();
 
-/**
- * 这个会话里正在传（或传失败了）的东西，按开始时间排。
- *
- * 为什么要它：peer 只在整份文件传完、核完哈希之后才往历史里写卡片（`Files.run()` 的最后一件事），
- * 所以传输期间对话流里一条都没有 —— 用户 2026-11-30 报「发送大文件没有进度提示，发图片、视频时
- * 不知道当前进度」。`/transfers` 本来每 1.2 秒就在手上，补进消息流就够，不用动协议。
- *
- * 认会话靠 `thread ?? peerId`：1:1 两个方向都是对方的 nodeId，群文件发出去时 peerId 就是群 id，
- * 收进来时 peerId 是发件人、另有 `thread` 指回群（见 peer/src/files.ts 的 `Transfer.thread`）。
- */
+/** 正在传 / 传失败的传输，按开始时间排，补进消息流；认会话用 `thread ?? peerId`。 */
 function liveTransfers(threadId: string): Transfer[] {
   if (!threadId) return [];
   return S.transfers
@@ -1354,41 +1338,33 @@ function paintList(): void {
   if (S.page === "contacts") return renderContactList();
   return renderTransferList();
 }
-
 function matches(...texts: (string | undefined)[]): boolean {
   const q = S.query.trim().toLowerCase();
   if (!q) return true;
   return texts.some((t) => (t ?? "").toLowerCase().includes(q));
 }
-
 function preview(t: Thread): string {
   const e = t.last;
   if (!e) return tr("还没有消息");
   if (e.recalled) return tr("撤回了一条消息");
   if (e.kind === "sys") return sysTip(e).textContent ?? "";
-  const body =
-    e.kind === "note"
-      ? tr("[记录] {p1}", { p1: e.note?.title ?? "" })
-      : e.kind === "file"
-        ? picKind(e) === "gif"
-          ? tr("[动图]")
-          : picKind(e)
-            ? tr("[图片]")
-            : tr("[文件] {p1}", { p1: e.file?.name ?? "" })
-        : hasRichMarkup(e.text ?? "")
-          ? plainText(e.text ?? "")
-          : (e.text ?? "");
+  let body: string;
+  if (e.kind === "call") body = e.call ? callLabel(e.call, e.text) : (e.text ?? tr("语音通话"));
+  else if (e.kind === "note") body = tr("[记录] {p1}", { p1: e.note?.title ?? "" });
+  else if (e.kind === "file") {
+    if (picKind(e) === "gif") body = tr("[动图]");
+    else if (picKind(e)) body = tr("[图片]");
+    else body = tr("[文件] {p1}", { p1: e.file?.name ?? "" });
+  } else body = hasRichMarkup(e.text ?? "") ? plainText(e.text ?? "") : (e.text ?? "");
   // 最后一条是我发的就加「你:」前缀（QQ 的会话行也这样，不然自己的话看着像对方说的）。
   // 「自己」那个会话里每条都是我发的，前缀会变成噪音。
   if (t.lastMine && t.nodeId !== myId()) return tr("你: {p1}", { p1: body });
   // 群里别人说的：带上是谁（Teams / 微信的群会话行都这样）。
   return t.group ? `${nameOf(e.from.nodeId, e.from.nickname)}: ${body}` : body;
 }
-
 function badgeText(n: number): string {
   return n > 99 ? "99+" : String(n);
 }
-
 /** 把未读打到已读：拿最后一条消息的 `{at, id}` 当水位，同毫秒也不会漏（D299）。 */
 async function markRead(t: Thread): Promise<void> {
   if (!t.last || t.unread === 0) return;
@@ -1807,14 +1783,19 @@ function renderChat(): void {
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
   const view = cardViewToggle();
+  const callBtn =
+    t.group || t.nodeId === myId() ? null : callButton(t, () => void calls.start(t), S.view?.status?.online);
+  const groupBtn = groupCallButton(t, myId(), S.view?.status?.online ?? [], calls, layerEl, closeLayer);
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
+    ...(groupBtn ? [groupBtn] : []),
     // 混合消息两种外观（用户 2026-12-02 ④）：一体卡看内容、摘要看脉络，点一下换。
     iconBtn(view.icon, view.label, () => {
       setCardView(cardView() === "compact" ? "one" : "compact");
       renderMain();
     }),
     ...(t.group ? [iconBtn("group", tr("群成员"), () => membersModal(t))] : []),
+    ...(callBtn ? [callBtn] : []),
     ...(readonly ? [] : [iconBtn("attach", tr("发文件"), () => void openPicker(t.nodeId))]),
     iconBtn("more", tr("更多"), (ev) => {
       const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
@@ -2190,7 +2171,7 @@ async function react(e: Entry, t: Thread, emoji: string): Promise<void> {
 /** 气泡下面那一排「👍 2」。 */
 function reactionRow(e: Entry, t: Thread): HTMLElement | null {
   const list = (e.reactions ?? []).filter((r) => r.who.length);
-  if (!list.length) return null;
+  if (e.kind === "call" || !list.length) return null;
   const row = h("div", "reacts");
   for (const r of list) {
     const mineOn = r.who.includes(myId());
@@ -2298,15 +2279,14 @@ function forwardModal(entries: Entry[]): void {
   const list = entries.filter(canForward).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
   if (!list.length) return toast(tr("这些消息不能转发"));
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal fwd");
-  const head = h("header");
-  head.append(
-    h("strong", "", tr("转发 {p1} 条", { p1: String(list.length) })),
-    iconBtn("close", tr("关掉"), closeLayer),
-  );
-  const body = h("div", "body");
+  // 外壳（遮罩 / 标题栏 / 拖动 / 最大化 / 右下角抓手）一律走 `dialog-shell.ts`（D555）。
+  const dialog = openPeerDialog({
+    layer: layerEl,
+    close: closeLayer,
+    title: tr("转发 {p1} 条", { p1: String(list.length) }),
+    cls: "fwd",
+  });
+  const { body, foot } = dialog;
   const filter = inputEl(tr("搜联系人"));
   const ul = h("div", "fwd-list");
   const chosen = new Set<string>();
@@ -2337,7 +2317,6 @@ function forwardModal(entries: Entry[]): void {
   };
   filter.addEventListener("input", paint);
   body.append(filter, ul);
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", closeLayer);
@@ -2364,8 +2343,7 @@ function forwardModal(entries: Entry[]): void {
     renderAll();
   });
   foot.append(cancel, goBtn);
-  modal.append(head, body, foot);
-  layerEl.append(scrim, modal);
+  dialog.mount();
   paint();
   filter.focus();
 }
@@ -2569,27 +2547,33 @@ function showNotePeek(e: Entry, t: Thread): void {
   const note = e.note;
   if (!note) return;
   closeLayer();
-  const scrim = h("div", "scrim");
-  const modal = h("div", "modal notepeek");
-  const head = h("header");
-  const close = (): void => {
+  /** 自己那层 Esc 要先于页面的层栈摘掉，再交回 `closeLayer()`。 */
+  function close(): void {
     document.removeEventListener("keydown", onKey, true);
     closeLayer();
-  };
-  const onKey = (ev: KeyboardEvent): void => {
+  }
+  function onKey(ev: KeyboardEvent): void {
     if (ev.key !== "Escape") return;
     ev.stopPropagation();
     close();
-  };
-  head.append(h("strong", "nm", note.title || tr("未命名")), iconBtn("close", tr("关闭"), close));
+  }
   const meta = h("div", "meta");
   meta.append(
     h("span", "nchip", NOTE_KIND_TEXT[note.kind] ?? note.kind),
     h("span", "nchip st", tr("发送时") + " · " + (NOTE_STATUS_TEXT[note.status] ?? note.status)),
   );
-  const body = h("div", "body note-body");
+  const dialog = openPeerDialog({
+    layer: layerEl,
+    close,
+    title: note.title || tr("未命名"),
+    cls: "notepeek",
+    meta,
+    onDispose: () => document.removeEventListener("keydown", onKey, true),
+  });
+  const { modal, body } = dialog;
+  body.classList.add("note-body");
   body.append(noteBody(note.body));
-  modal.append(head, meta, body);
+  dialog.mount();
   const shots = (note.shots ?? []).filter((shot) => shot.entryId);
   if (shots.length) {
     const gallery = h("div", "note-gallery");
@@ -2606,8 +2590,6 @@ function showNotePeek(e: Entry, t: Thread): void {
     }),
   );
   modal.append(from);
-  layerEl.append(scrim, modal);
-  scrim.addEventListener("click", close);
   document.addEventListener("keydown", onKey, true);
 }
 
@@ -2726,6 +2708,8 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
+  } else if (e.kind === "call") {
+    box.append(callCard(e.text, e.call, t.nodeId, calls));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
@@ -2895,8 +2879,8 @@ const editFormsHost: EditFormsHost = {
 };
 
 function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, readonly = false): void {
-  // D451 只读群：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
-  if (readonly) {
+  // D451 只读群 / 通话卡：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
+  if (readonly || e.kind === "call") {
     if (e.text)
       openMenu(x, y, [{ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "", toast) }]);
     return;
@@ -3316,20 +3300,14 @@ async function postGroup(body: Record<string, unknown>): Promise<{ group?: { id:
   return data;
 }
 
+/** 旧的「统一外壳」：外壳本体已经搬进 `dialog-shell.ts`（D555），这里只留转调与老参数形状。 */
 function modalShell(
   title: string,
   cls = "modal",
 ): { modal: HTMLElement; body: HTMLElement; foot: HTMLElement; mount: () => void } {
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", cls);
-  const head = h("header");
-  head.append(h("strong", "", title), iconBtn("close", tr("关掉"), closeLayer));
-  const body = h("div", "body");
-  const foot = h("footer");
-  modal.append(head, body, foot);
-  return { modal, body, foot, mount: () => layerEl.append(scrim, modal) };
+  const dialog = openPeerDialog({ layer: layerEl, close: closeLayer, title, cls });
+  return { modal: dialog.modal, body: dialog.body, foot: dialog.foot, mount: dialog.mount };
 }
 
 function btnEl(text: string, cls: string, run: () => void): HTMLButtonElement {
@@ -5188,7 +5166,8 @@ async function refreshAll(): Promise<void> {
 // ---------------------------------------------------------------- 菜单 / 弹窗
 
 function closeLayer(): void {
-  previewLayer.dispose();
+  // 所有弹层的外壳监听（拖动 / 全屏 / 抓手）一次摘干净：菜单、看图器、表格浮窗换层都走这里。
+  disposePeerDialogs();
   band.closeLayer();
 }
 
@@ -5293,16 +5272,11 @@ function contactMenu(x: number, y: number, c: Contact): void {
 
 function addModal(): void {
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal");
-  const head = h("header");
-  head.append(h("strong", "", tr("添加联系人")), iconBtn("close", tr("关掉"), closeLayer));
-  const body = h("div", "body");
+  const dialog = openPeerDialog({ layer: layerEl, close: closeLayer, title: tr("添加联系人") });
+  const { modal, body, foot } = dialog;
   const field = h("label", "field");
   field.append(h("span", "", tr("手动地址")), inputEl("192.168.1.7:7865"));
   body.append(field, h("p", "note", tr("组播被交换机挡住时，填对方的 IP 和端口就能互相出现。")));
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", closeLayer);
@@ -5322,8 +5296,7 @@ function addModal(): void {
     }
   });
   foot.append(cancel, goBtn);
-  modal.append(head, body, foot);
-  layerEl.append(scrim, modal);
+  dialog.mount();
 }
 
 /**
@@ -5332,19 +5305,14 @@ function addModal(): void {
  */
 function renameModal(peerId: string, current: string): void {
   closeLayer();
-  const scrim = h("div", "scrim");
-  scrim.addEventListener("click", closeLayer);
-  const modal = h("div", "modal");
-  const head = h("header");
-  head.append(h("strong", "", tr("改备注名")), iconBtn("close", tr("关掉"), closeLayer));
-  const body = h("div", "body");
+  const dialog = openPeerDialog({ layer: layerEl, close: closeLayer, title: tr("改备注名") });
+  const { modal, body, foot } = dialog;
   const field = h("label", "field");
   const input = inputEl(tr("给他起个名字"));
   input.value = current;
   input.maxLength = 40;
   field.append(h("span", "", tr("备注名")), input);
   body.append(field, h("p", "note", tr("只改你这边的显示名，对方看不到，也不会被对方的改名冲掉。")));
-  const foot = h("footer");
   const cancel = h("button", "btn", tr("取消"));
   cancel.type = "button";
   cancel.addEventListener("click", closeLayer);
@@ -5370,8 +5338,7 @@ function renameModal(peerId: string, current: string): void {
     if (ev.key === "Enter") void run();
   });
   foot.append(cancel, save);
-  modal.append(head, body, foot);
-  layerEl.append(scrim, modal);
+  dialog.mount();
   window.setTimeout(() => input.focus({ preventScroll: true }), 0);
 }
 
@@ -5592,32 +5559,42 @@ async function boot(): Promise<void> {
   void postJson("/api/peer/presence").catch(() => {});
 }
 
+const calls = initCallHost({
+  myId,
+  toast,
+  refresh: () => {
+    void loadThreads();
+    if (S.thread) void loadMessages().then(() => renderMain());
+  },
+  canCall: () => window.isSecureContext && Boolean(navigator.mediaDevices),
+  openThread: (peer) => openThread(peer.nodeId),
+});
+window.addEventListener("resize", fitPeerComposer);
+
 void boot();
 
-window.addEventListener("resize", fitPeerComposer);
-window.setInterval(() => {
+polls.add(5000, () => {
   void loadStatus().then(() => {
     renderBar();
     renderHint();
   });
-}, 5000);
-
-window.setInterval(() => {
+});
+polls.add(4000, () => {
   void loadThreads().then(() => {
     if (S.page === "msg") renderList();
   });
-}, 4000);
+});
 
-window.setInterval(() => {
+polls.add(6000, () => {
   void loadContacts().then(() => {
     if (S.page === "contacts") {
       renderList();
       renderMain();
     }
   });
-}, 6000);
+});
 
-window.setInterval(() => {
+polls.add(2500, () => {
   if (S.page !== "msg" || !S.thread || document.hidden) return;
   // 没有新消息就不重画：整块换 DOM 会把输入框、选区、滚动都拽一遍，2.5 秒一次太贵了。
   const before = msgSig();
@@ -5629,16 +5606,16 @@ window.setInterval(() => {
       if (t) await markRead(t);
     }
   });
-}, 2500);
+});
 
 // P4：页面开着就每分钟报一次「人在」—— away 只在没人动 10 分钟后才成立。
 const heartbeat = (): void => {
-  if (document.hidden) return;
-  void postJson("/api/peer/presence").catch(() => {});
+  if (!document.hidden) void postJson("/api/peer/presence").catch(() => {});
 };
+polls.add(2000, () => void calls.tick());
 window.setInterval(heartbeat, 60_000);
 // 更新组的播报进度在 bridge 上，别等用户手动刷新才看到（评审 #13）。
-window.setInterval(() => {
+polls.add(60_000, () => {
   // 页面在后台就别拉也别画：这个定时器每分钟一次，整块换 DOM 会拽掉焦点，
   // 而且后台失败一次会把卡片换成错误提示、等用户切回来才看见（评审 #14）。
   if (document.hidden) return;
@@ -5651,7 +5628,7 @@ window.setInterval(() => {
     if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
     renderAll();
   });
-}, 60_000);
+});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) heartbeat();
 });
@@ -5663,7 +5640,7 @@ document.addEventListener("visibilitychange", () => {
 let sendingInChat = "";
 let sendingInRows = "";
 
-window.setInterval(() => {
+polls.add(1200, () => {
   void loadTransfers().then(() => {
     if (S.page === "transfers") {
       renderList();
@@ -5692,4 +5669,4 @@ window.setInterval(() => {
       patchSending();
     }
   });
-}, 1200);
+});

@@ -161,9 +161,9 @@ export class PeerHost {
   private threadPollPrimed = false;
   private onNewMessage: ((thread: PeerThread) => void) | null = null;
 
-  private readonly opts: { port: number; entry: string | null; log: (msg: string) => void };
+  private readonly opts: { port: number; bridgePort: number; entry: string | null; log: (msg: string) => void };
 
-  constructor(opts: { port: number; entry: string | null; log: (msg: string) => void }) {
+  constructor(opts: { port: number; bridgePort: number; entry: string | null; log: (msg: string) => void }) {
     this.opts = opts;
     if (!opts.entry) this.reason = "peer 还没构建：在仓库根目录跑 npm run build:peer";
   }
@@ -233,7 +233,11 @@ export class PeerHost {
     this.reason = "";
     this.probeTries = 0;
     const child = fork(entry, [], {
-      env: { ...process.env, PI_PEER_PORT: String(this.opts.port) },
+      env: {
+        ...process.env,
+        PI_PEER_PORT: String(this.opts.port),
+        PI_BRIDGE_PORT: String(this.opts.bridgePort),
+      },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       // fork 的 windowsHide 默认 false：bridge 自己没有控制台时（服务 / 计划任务 / detached 启动器），
       // Windows 会给 peer 新分配一个全黑的空控制台窗口。peer 的输出走 pipe，不需要那个窗口。
@@ -384,13 +388,13 @@ export class PeerHost {
     method: "GET" | "POST",
     pathname: string,
     body?: unknown,
-    opts: { repoll?: boolean } = {},
+    opts: { repoll?: boolean; timeoutMs?: number } = {},
   ): Promise<any> {
     const res = await fetch(`http://127.0.0.1:${this.opts.port}${pathname}`, {
       method,
       headers: { "content-type": "application/json" },
       body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 4000),
     });
     const text = await res.text();
     let parsed: unknown = null;
@@ -412,8 +416,65 @@ export class PeerHost {
     return parsed;
   }
 
-  private call(pathname: string, body?: unknown): Promise<any> {
+  private call(pathname: string, body?: unknown): Promise<unknown> {
     return this.request("POST", pathname, body);
+  }
+
+  startCall(peer: string, title: string): Promise<unknown> {
+    return this.request("POST", "/call/start", { peer, title }, { timeoutMs: 15_000 });
+  }
+
+  acceptCall(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/accept-local", { callId });
+  }
+
+  startGroupCall(group: string, title: string, members: string[]): Promise<unknown> {
+    // start-group 要逐人 invite（每人 4 秒超时），默认的 4 秒会先于 peer 收口。
+    return this.request("POST", "/call/start-group", { group, title, members }, { timeoutMs: 15_000 });
+  }
+
+  startRelay(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/relay", { callId }, { timeoutMs: 15_000 });
+  }
+
+  groupShare(callId: string, on: boolean, force = false, audio = false): Promise<unknown> {
+    return this.request("POST", "/call/group-share", { callId, on, force, audio });
+  }
+
+  groupMuteAll(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/group/mute-all", { callId });
+  }
+
+  groupEnd(callId: string): Promise<unknown> {
+    return this.request("POST", "/call/group/end", { callId });
+  }
+
+  groupEvents(query: string): Promise<unknown> {
+    return this.request("GET", `/call/group/events?${query}`, undefined, { timeoutMs: 70_000 });
+  }
+
+  declineCall(callId: string, reason: string): Promise<unknown> {
+    return this.request("POST", "/call/decline-local", { callId, reason });
+  }
+
+  callState(): Promise<unknown> {
+    return this.request("GET", "/call/state");
+  }
+
+  rejoinCall(): Promise<unknown> {
+    return this.request("POST", "/call/rejoin");
+  }
+
+  callRtc(body: unknown): Promise<unknown> {
+    return this.request("POST", "/call/rtc", body);
+  }
+
+  callEvents(query: string): Promise<unknown> {
+    return this.request("GET", `/call/events?${query}`, undefined, { timeoutMs: 70_000 });
+  }
+
+  ringingCalls(): Promise<unknown> {
+    return this.request("GET", "/call/ringing");
   }
 
   threads(): Promise<{ threads: PeerThread[] }> {
