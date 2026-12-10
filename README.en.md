@@ -39,7 +39,7 @@ npm install   # postinstall runs scripts/bootstrap.mjs: pi, the extensions, the 
 npm start     # tsc for the bridge + bundles for peer and web/dist, then starts the bridge (~2 s)
 ```
 
-- **Node ≥ 22.19** (`.nvmrc` pins 24); **pi ≥ 1.6.0** is not an npm dependency of this repo — `npm install` installs it if missing and leaves a 1.6.0+ alone.
+- **Node ≥ 22.19** (`.nvmrc` pins 24); **pi ≥ 1.9.0** is not an npm dependency of this repo — `npm install` installs it if missing and leaves a 1.9.0+ alone.
 - **Ship `bridge/ext/` along with `dist/`**: the approval gate lives in `approval-gate.ts` (the three LAN agent tools are registered there too). Copying only `dist/` silently loses every approval interception.
 - The first start prints a passphrase once (also stored in the state directory as `passphrase.txt`). On the same WiFi, open `http://<your LAN IP>:7864` and type it in; to listen on `0.0.0.0` use `PI_WEB_HOST=0.0.0.0 npm start`.
 - If a bridge already owns the port, `npm start` identifies the owner first: for this project's bridge it asks whether to replace it, for anything else it only prints pid and command line and never touches it.
@@ -50,12 +50,12 @@ npm start     # tsc for the bridge + bundles for peer and web/dist, then starts 
 
 Several features are not in this repository but are pi extensions (`pi install` puts them in `~/.pi/agent`; cloning the code does not get them). Missing ones usually show up as **a tool that silently is not there**, so `npm install` fills them in:
 
-| Package | What breaks without it |
-| --- | --- |
-| `pi-subagents` | Settings → subagents, background cards, the subagent tools |
-| `@juicesharp/rpiv-ask-user-question` | questionnaires in the web UI cannot be answered |
-| `@juicesharp/rpiv-todo` | the execution panel has no plan |
-| `pi-web-access` | `web_search` / `fetch_content` / `source_check` are gone |
+| Package | Floor | What breaks without it |
+| --- | --- | --- |
+| `pi-subagents` | 0.90.0 | Settings → subagents, background cards, the subagent tools |
+| `@juicesharp/rpiv-ask-user-question` | 2.16.0 | questionnaires in the web UI cannot be answered |
+| `@juicesharp/rpiv-todo` | 2.16.0 | the execution panel has no plan |
+| `pi-web-access` | latest | `web_search` / `fetch_content` / `source_check` are gone |
 
 Upgrade-only: anything below the floor is raised, anything newer is left alone. `scripts/bootstrap.mjs` does three things (find pi → top up extensions from `pi list` → install the three sub-packages) and writes the result to `bootstrap.json` in the state directory, which "what this project needs" in Settings → Extensions reads back. `PI_WEB_NO_AUTOINSTALL=1 npm install` keeps your global directories untouched; `node scripts/bootstrap.mjs --check` only checks.
 

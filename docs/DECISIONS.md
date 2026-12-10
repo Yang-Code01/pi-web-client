@@ -11357,3 +11357,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **没选的：** 「正文任何节点长高都同步贴底」（观察每个顶层子节点）。它也能修这个抖动，但人点开「N 个操作」、展开折叠这种**人点出来的**长高也会把视口拽到底 —— `probes/ops-expand-scroll.mjs` 的 A / A2 / B 当场变红（D251）。也没给缩略图钉固定高度：小图会被放大，且不知道比例。
 
 **验证。** 新增 `probes/switch-late-image.mjs`（真 `ChatView` + `hydratedReset` 打进静态页，缩略图走 Playwright 路由晚 600ms 才给；在**排在 ChatView 之后的 ResizeObserver** 里采样，量的是绘制前的最终布局 —— 在 rAF 里量会把还没被贴底的中间态当成画面）：改前 3/3 红（最大离底 229px、lastBottom 变动 229px），改后 3/3 绿。测试实例上的真会话（`17f3c564` / `ebccf828` / `b85603e2` 来回切两轮）改后 0 次反向跳动、末帧离底 ≤ 1px。`hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` / `long-card` 全绿；`settle-top` 改前改后都是 4 次红 3 次（既有的时机抖动，与本条无关）；`send-while-reading` 改前就红。
+
+## D568 依赖清单跟到 pi 1.9.0 与 `@juicesharp` 2.16.0（顺带发现 `test:deps` 早就红了）
+
+**背景。** `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 停在 `1.6.0`，注释写的理由是「钉的 `pi-subagents` 是跟 1.6 同期的」（D393）。2026-12-10 查证这条理由已经两边都不成立：
+
+- `pi-subagents` 的 registry `dist-tags.latest` 仍是 **0.90.0**（2026-11-22 发布），也正是清单里钉的和本机装着的版本 —— 没有更新可用，它的 `peerDependencies` 对 pi 是 `*`。
+- 两个 `@juicesharp` 包确实落后一档：钉的 2.15.0（2026-10-24），latest **2.16.0**（2026-11-26）。
+- pi 1.9.0 发布于 2026-12-09，晚于上面所有扩展的发布 —— 没有任何扩展为 1.9 更新过。
+
+**决定。**
+
+1. `MIN_PI_VERSION` `1.6.0` → **`1.9.0`**，依据改成「我们真跑过的那一版」：本机与日常网页会话都跑在 1.9.0 上；1.6–1.8 那几组组合没人验过。
+2. `@juicesharp/rpiv-ask-user-question` 与 `@juicesharp/rpiv-todo` `2.15.0` → **`2.16.0`**。升级前逐文件解包比对过（npm tarball，不是看 changelog 转述），网页端依赖的两处格式**零改动**：`rpc-fallback.ts`（`bridge/src/questionnaire.ts` 按 D90 解析的逐题对话框文本）两个版本完全一致；`rpiv-todo` 的 `STATE_ENTRY_TYPE` 仍是 `"rpiv-todo-state"`、`state/` 目录（含 `replay.ts` 的 `isTaskDetails` / `stateOf`）逐字节相同。2.16.0 的改动都在 TUI 侧：子会话不隐藏前台已完成行、标题行可点、`maxWidgetLines: 0` 表示关掉、超宽行 `truncateToWidth`、OSC 7501 blocked 与 `herdr:blocked` 事件。
+3. 三份 README 的依赖表补回**版本下限列**。这一列在之前某次改动里被删掉了，而 `bridge/tests/deps-unit.mjs` 末尾那段就是靠 `row.includes(pkg.version)` 把 README 与 `deps.ts` 绑在一起的 —— 删列那一刻 `test:deps` 就红了，一直红到今天（`npm run test:deps` 在 main 上是 `AssertionError: README.md 里 pi-subagents 的版本跟 deps.ts 不一致`）。
+
+**为什么要求写全三段。** `MIN_PI_VERSION` 必须写 `1.9.0` 而不是 `1.90`：`parseSemver("1.90")` 是 `[1,90,0]`，比 `1.9.0` 新，会把正在跑的版本判成「太旧」；反过来 `piTooOld("1.90.0")` 为 false 是对的（按数字比，不是字符串）。单测里两条都钉了。
+
+**代价 / 可改。** ①1.6–1.8 的机器 `npm start` 会被启动关卡拦一次（`scripts/bootstrap.mjs` 的 `checkStart`），跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 就好；已经 ≥1.9.0 的机器无动作。②`test:deps` 仍不在 CI 里（`.github/workflows/ci.yml` 只跑 `format:check` / `lint` / `size-budget` / `typecheck`），所以它红了半个月没人知道 —— 要不要把它挂进 CI 是另一条决定，本条只把测试恢复成绿。③`rpiv-config` 会跟着升到 `^2.16.0`，属正常依赖升级。
