@@ -63,8 +63,8 @@ const pkgDir = (name, version) => {
 /** 装着的包：`"name"` 用它在下限表里那一版，`["name", "1.2.3"]` 指定一版。 */
 const ALL = [
   ["pi-subagents", "0.90.0"],
-  ["@juicesharp/rpiv-ask-user-question", "2.15.0"],
-  ["@juicesharp/rpiv-todo", "2.15.0"],
+  ["@juicesharp/rpiv-ask-user-question", "2.16.0"],
+  ["@juicesharp/rpiv-todo", "2.16.0"],
   ["pi-web-access", "0.1.0"],
 ];
 const versionOf = (name, override) => {
@@ -141,7 +141,7 @@ assert.equal(missAgain.code, 1);
 // 6. 关了自动安装：npm install 不会装，所以给手动 pi install 的命令 —— 只给缺的。
 const noAuto = start({ installed: ["pi-subagents"], env: { PI_WEB_NO_AUTOINSTALL: "1" } });
 assert.equal(noAuto.code, 1, noAuto.out);
-assert.match(noAuto.out, /pi install npm:@juicesharp\/rpiv-todo@2\.15\.0/);
+assert.match(noAuto.out, /pi install npm:@juicesharp\/rpiv-todo@2\.16\.0/);
 assert.doesNotMatch(noAuto.out, /pi install npm:pi-subagents/, "齐的不该叫人再装");
 
 // 6b. 换了 pi 的 agent 目录（PI_CODING_AGENT_DIR），哪怕 settings.json 一模一样，也要重新确认。
