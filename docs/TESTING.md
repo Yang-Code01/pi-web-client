@@ -24,7 +24,13 @@ node probes/sheet-hit.mjs                                             # 表格�
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 端口 / 服务 / 上下班的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
 npm run test:hotdeploy                                                # 热部署：选分支、编译换进程、未提交改动先暂存再恢复
-npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）
+npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568）
+npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
+npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）
+npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
+node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
+node probes/hydrate-scroll.mjs                                        # 切会话补页：跟流时不许抖（晚到排版的块也算，D556）
+node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行

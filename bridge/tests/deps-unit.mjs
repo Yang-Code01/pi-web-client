@@ -2,7 +2,7 @@
  * 「本项目需要」这份清单的判断逻辑（`bridge/src/deps.ts`）：版本比较、来源拆解、跟 `pi list`
  * 的结果配对。全是纯函数，这里只喂字符串与假行，不跑真 pi。
  *
- * 下面断言里的版本号（1.6.0 / 0.90.0 / 2.15.0）**抄自 `bridge/src/deps.ts`**；README「这个项目
+ * 下面断言里的版本号（1.9.0 / 0.90.0 / 2.16.0）**抄自 `bridge/src/deps.ts`**；README「这个项目
  * 需要什么」那张表也是抄的，最后一段把它和清单对一遍，改下限时三处一起改。
  *
  *   node bridge/tests/deps-unit.mjs
@@ -43,11 +43,12 @@ assert.equal(compareSemver("1.5.1", "1.5.0"), 1);
 assert.equal(compareSemver("2.0.0", "10.0.0"), -1, "按数字比，不按字符串");
 assert.equal(compareSemver("乱写的", "1.0.0"), -1, "解析不出来当 0：宁可说太旧，不静默放行");
 
-assert.equal(MIN_PI_VERSION, "1.6.0");
-assert.equal(piTooOld("1.5.9"), true, "1.5 那组组合没验过：低于 1.6.0 一律算旧");
-assert.equal(piTooOld("1.6.0"), false);
-assert.equal(piTooOld("1.6.0-rc.1"), true, "预发布版比正式版旧（semver）：1.6.0-rc.1 不够 1.6.0");
-assert.equal(piTooOld("1.6.1-rc.1"), false, "下一版的预发布已经比 1.6.0 新");
+assert.equal(MIN_PI_VERSION, "1.9.0");
+assert.equal(piTooOld("1.8.9"), true, "1.6–1.8 那几组组合没验过：低于 1.9.0 一律算旧");
+assert.equal(piTooOld("1.9.0"), false);
+assert.equal(piTooOld("1.9.0-rc.1"), true, "预发布版比正式版旧（semver）：1.9.0-rc.1 不够 1.9.0");
+assert.equal(piTooOld("1.10.0-rc.1"), false, "下一版的预发布已经比 1.9.0 新");
+assert.equal(piTooOld("1.90.0"), false, "按数字比：1.90 > 1.9，不是字符串比较");
 assert.equal(compareSemver("1.5.0-rc.1", "1.5.0"), -1);
 assert.equal(compareSemver("1.5.0", "1.5.0-rc.1"), 1);
 assert.equal(compareSemver("1.5.0-rc.1", "1.5.0-rc.2"), 0, "预发布号之间不细分");
@@ -55,7 +56,7 @@ assert.equal(piTooOld(null), true, "没找到 pi 也算不够");
 
 // ---------------------------------------------------------------- 来源
 
-assert.equal(bareSource("npm:@juicesharp/rpiv-ask-user-question@2.15.0"), "npm:@juicesharp/rpiv-ask-user-question");
+assert.equal(bareSource("npm:@juicesharp/rpiv-ask-user-question@2.16.0"), "npm:@juicesharp/rpiv-ask-user-question");
 assert.equal(
   bareSource("npm:@juicesharp/rpiv-ask-user-question"),
   "npm:@juicesharp/rpiv-ask-user-question",
@@ -68,7 +69,7 @@ assert.equal(bareSource("..\\packages\\pi-tui"), "..\\packages\\pi-tui", "本地
 assert.equal(bareSource("git+https://example.com/x.git@v1.2.3"), "git+https://example.com/x.git");
 
 // 来源本身指向哪个包名：git / 本地路径装的同名包也要认得出来（不然会再装一份 npm 版）。
-assert.equal(sourceName("npm:@juicesharp/rpiv-ask-user-question@2.15.0"), "@juicesharp/rpiv-ask-user-question");
+assert.equal(sourceName("npm:@juicesharp/rpiv-ask-user-question@2.16.0"), "@juicesharp/rpiv-ask-user-question");
 assert.equal(sourceName("npm:pi-subagents"), "pi-subagents");
 assert.equal(sourceName("git:github.com/someone/pi-subagents@v0.86.0"), "pi-subagents");
 assert.equal(sourceName("https://github.com/someone/pi-subagents.git"), "pi-subagents");
@@ -91,8 +92,8 @@ assert.equal(OPTIONAL_PACKAGES[0].name, "billion-context");
 
 const found = [
   { source: "npm:pi-subagents", name: "pi-subagents", version: "0.90.0" },
-  { source: "npm:@juicesharp/rpiv-ask-user-question", name: "@juicesharp/rpiv-ask-user-question", version: "2.15.0" },
-  { source: "npm:@juicesharp/rpiv-todo", name: "@juicesharp/rpiv-todo", version: "2.15.0" },
+  { source: "npm:@juicesharp/rpiv-ask-user-question", name: "@juicesharp/rpiv-ask-user-question", version: "2.16.0" },
+  { source: "npm:@juicesharp/rpiv-todo", name: "@juicesharp/rpiv-todo", version: "2.16.0" },
   { source: "npm:pi-web-access", name: "pi-web-access", version: null },
 ];
 const all = depStatus(found);
@@ -149,14 +150,14 @@ const fake = (dir, name, version) => {
   return full;
 };
 const dirSub = fake("pi-subagents", "pi-subagents", "0.90.0");
-const dirAsk = fake(path.join("@juicesharp", "rpiv-ask-user-question"), "@juicesharp/rpiv-ask-user-question", "2.15.0");
-const dirTodo = fake(path.join("@juicesharp", "rpiv-todo"), "@juicesharp/rpiv-todo", "2.15.0");
+const dirAsk = fake(path.join("@juicesharp", "rpiv-ask-user-question"), "@juicesharp/rpiv-ask-user-question", "2.16.0");
+const dirTodo = fake(path.join("@juicesharp", "rpiv-todo"), "@juicesharp/rpiv-todo", "2.16.0");
 const listText = `User packages:
   npm:pi-subagents
     ${dirSub}
-  npm:@juicesharp/rpiv-ask-user-question@2.15.0
+  npm:@juicesharp/rpiv-ask-user-question@2.16.0
     ${dirAsk}
-  npm:@juicesharp/rpiv-todo@2.15.0
+  npm:@juicesharp/rpiv-todo@2.16.0
     ${dirTodo}
   npm:pi-web-access`;
 const readPkg = (dir) => {
@@ -173,8 +174,8 @@ assert.ok(
   "带版本的来源也要认出来",
 );
 assert.equal(parsed.find((s) => s.name === "pi-subagents").foundVersion, "0.90.0");
-assert.equal(parsed.find((s) => s.name === "@juicesharp/rpiv-ask-user-question").foundVersion, "2.15.0");
-assert.equal(parsed.find((s) => s.name === "@juicesharp/rpiv-todo").foundVersion, "2.15.0");
+assert.equal(parsed.find((s) => s.name === "@juicesharp/rpiv-ask-user-question").foundVersion, "2.16.0");
+assert.equal(parsed.find((s) => s.name === "@juicesharp/rpiv-todo").foundVersion, "2.16.0");
 assert.equal(parsed.find((s) => s.name === "pi-web-access").foundVersion, null, "没给路径就是读不到版本，不是没装");
 
 // 只有表头、或者什么都没有：三个都算缺（不能因为输出像样就以为装上了）。

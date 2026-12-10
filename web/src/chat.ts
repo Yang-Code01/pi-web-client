@@ -8,6 +8,8 @@ import { githubCards } from "./github-cards.ts";
 import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
+import { ContentStick, FollowSettler } from "./chat-follow.ts";
+import { durationText, todoMark, todoStatus } from "./chat-marks.ts";
 import { longCardCounts } from "./longcard.ts";
 import { receiptIn, streamingProse, type ReceiptKind, type ReceiptView } from "./receipt.ts";
 import { verdictLabel } from "./reviewauto.ts";
@@ -403,6 +405,12 @@ export class ChatView {
    * 每发起一轮锚点就换一代，跳转把代数往前推 — 还没跑的那几次钉作废，不能把视口拽回底部。
    */
   private anchorPinRun = 0;
+  /** D556：补页时跟流的人要一直贴底 —— 块的高度会晚到，贴一次不够（见 `chat-follow.ts`）。 */
+  private readonly settler = new FollowSettler({
+    active: () => this.following && !this.touching,
+    jump: () => this.follow(),
+  });
+  private readonly stick: ContentStick;
   /** Something arrived while the user was reading up top. */
   private unread = false;
   private jump: HTMLButtonElement;
@@ -605,12 +613,8 @@ export class ChatView {
       this.queueRailSync();
     });
 
-    // The composer grows and shrinks under the transcript; while following, that must not unstick us.
-    new ResizeObserver(() => {
-      if (this.following) this.scheduleScroll();
-      // 视口变高 / 变矮可能让「下面还有东西」这个前提变了，那颗钮要跟着重算（见 hasRoomBelow）。
-      else this.renderJump();
-    }).observe(root);
+    const active = () => this.following && !this.touching && !this.pendingJump;
+    this.stick = new ContentStick(root, active, () => (this.following ? this.scheduleScroll() : this.renderJump()));
   }
 
   /** Distance left below the viewport, in px. Small enough that "at the bottom" means what it says. */
@@ -670,6 +674,7 @@ export class ChatView {
     this.cancelPendingJump();
     if (!this.following || !this.hasRoomBelow()) return;
     this.following = false;
+    this.settler.stop();
     this.renderJump();
     this.onScrollUp?.();
   }
@@ -1180,9 +1185,21 @@ export class ChatView {
   /**
    * 把锚点钉回它原来的屏幕位置，一共钉三次：插完立刻一次，下一帧一次，150ms 后再一次。
    * 最后一页常带代码块/字体，高度到下一帧还会动一点，只钉一次就漂。
+   *
+   * **跟流时不钉锚，直接贴底**（D556）：`pin` 的目标是「锚点不动」，那是给往上翻的人用的；
+   * 人还在底部看尾部时，插到上面的是别人的过去式，钉锚等于把视口从底部拽下来一整块的高度。
+   * 切会话补页（`chat-hydrate.ts` 每块 24 条）正好走这条路：每块都拽下来一两百像素、
+   * 下一块再拽，用户看到的就是整屏内容上下甩十几秒（探针实测 lastBot 极差 250px）。
    */
   private restoreAnchor(anchor: HTMLElement | null, topBefore: number): void {
     if (!anchor) return;
+    if (this.following && !this.touching) {
+      // D556：跟流时钉锚 = 每插一块把视口从底部拽下一整块；贴底要贴到块高落定，交给 settler。
+      this.anchorPinRun++; // 上一轮排着的 rAF / 150ms 补钉作废，别把视口再拽回去
+      this.follow();
+      this.settler.kick();
+      return;
+    }
     const run = ++this.anchorPinRun;
     let expected = this.pin(anchor, topBefore, null);
     const again = (): void => {
@@ -2168,6 +2185,7 @@ export class ChatView {
       box.classList.toggle("has-fold", tall);
       if (!tall) box.classList.remove("folded");
       apply();
+      this.stick.now();
     };
     new ResizeObserver(measure).observe(clip);
     box.append(clip, btn);
@@ -2216,8 +2234,10 @@ export class ChatView {
       // scrollHeight 是内容高度：折着量、展开量、拉宽了再量，读到的都是同一件事。
       // 开、关两道门槛差 40px（滞环）：卡片自己的边框会把正文挪动一两像素，卡在 240 上下时
       // 一开一关会互相触发 ResizeObserver，翻来覆去没完；留出一条缝就稳定了。
+      const was = tall;
       tall = longByCount || (tall ? body.scrollHeight > LONG_CARD_PX - 40 : body.scrollHeight > LONG_CARD_PX + 8);
       apply();
+      if (tall !== was) this.stick.now();
     };
     const setOpen = (open: boolean) => {
       if (open) this.longOpen.add(id);
@@ -2708,30 +2728,6 @@ type TodoGroup = {
   list: HTMLElement;
   updates: TodoUpdate[];
 };
-
-/** #341: 折叠卡里一行更新的状态 —— 与执行面板计划区同一套记号。 */
-function todoStatus(item: ToolItem): string {
-  const args = item.args && typeof item.args === "object" ? (item.args as Record<string, unknown>) : {};
-  if (String(args.action ?? "") === "clear") return "cleared";
-  const status = String(args.status ?? "");
-  if (status === "completed" || status === "in_progress") return status;
-  const tasks = item.plan?.tasks.filter((task) => task.status !== "deleted") ?? [];
-  return tasks.length && tasks.every((task) => task.status === "completed") ? "completed" : "pending";
-}
-
-function todoMark(item: ToolItem): string {
-  if (item.isError || item.status === "error") return "!";
-  const status = todoStatus(item);
-  if (status === "completed") return "✓";
-  if (status === "in_progress") return "◌";
-  if (status === "cleared") return "—";
-  return "○";
-}
-
-function durationText(ms?: number): string {
-  if (!ms || !Number.isFinite(ms)) return "";
-  return `${Math.round(ms / 100) / 10}s`;
-}
 
 /**
  * One failure on the module's 「AI 执行失败」page: `EXIT n` + one-sentence title + which command,

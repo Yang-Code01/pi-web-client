@@ -1212,7 +1212,7 @@
       "count": 9
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2
@@ -1238,17 +1238,8 @@
     "complexity": {
       "count": 4
     },
-    "max-lines": {
-      "count": 1
-    },
     "max-lines-per-function": {
       "count": 2
-    },
-    "no-useless-assignment": {
-      "count": 1
-    },
-    "no-useless-escape": {
-      "count": 1
     }
   },
   "bridge/src/market.ts": {
@@ -1718,7 +1709,7 @@
       "count": 6
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 59
+      "count": 58
     },
     "@typescript-eslint/no-floating-promises": {
       "count": 1
@@ -1727,16 +1718,16 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 10
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 72
+      "count": 71
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 16
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 246
+      "count": 240
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -1754,7 +1745,7 @@
       "count": 3
     },
     "@typescript-eslint/require-await": {
-      "count": 2
+      "count": 1
     },
     "complexity": {
       "count": 19
@@ -3373,7 +3364,7 @@
       "count": 2
     },
     "@typescript-eslint/no-base-to-string": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-empty-function": {
       "count": 2
@@ -3628,11 +3619,8 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 36
+      "count": 19
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 8
@@ -3643,14 +3631,11 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 47
     },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1
     },
     "complexity": {
-      "count": 10
+      "count": 9
     },
     "max-lines": {
       "count": 1

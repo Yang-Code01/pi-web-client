@@ -56,6 +56,8 @@
 | `PI_WEB_ABORT_GRACE_MS` | 中断时等子进程自己收尾的时间，过了才硬来 | 60 秒 |
 | `PI_WEB_BOOT_STATE_MS` | 启动后等 pi 交第一份 `get_state` 的上限 | 30 秒 |
 | `PI_WEB_PROMPT_ACK_MS` | 发出 prompt 后等 pi 回第一个事件的窗口 | 60 秒 |
+| `PI_WEB_ADOPT_RETRY_MS` | 换脑接管时 `attach` 两次尝试之间等多久（内部：测试把它压到 0，别真等） | 2 秒 / 5 秒 |
+| `PI_WEB_LINK_LIVE_MAX_BYTES` | 认领落地前最多攒多少实时行；超了就丢新行、不 ack（内部：测试把它压小） | 8 MB |
 
 ## 提示词与交付
 
