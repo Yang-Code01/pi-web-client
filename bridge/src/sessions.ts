@@ -4,6 +4,7 @@ import { countRunning } from "./runningcount.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
+import { takeLockOrWait } from "./adopt-retry.ts";
 import { brainLink } from "./brainlink.ts";
 import {
   displayUserText,
@@ -1594,16 +1595,14 @@ export class Session extends EventEmitter {
     });
   }
 
-  /**
-   * 换脑后接管一个壳里还在跑的进程（D407）。不发消息、不开新进程：壳里没有这个会话的子进程就
-   * 什么都不做 —— 页面上宁可显示「只读预览」，也不能凭空多出第二个写者。
-   */
+  /** 换脑后接管壳里还在跑的进程（D407）：只认领现成那个，宁可「只读预览」也不多出写者；窗口与重试见 `adopt-retry.ts`。 */
   async adopt(): Promise<boolean> {
-    if (this.live) return true;
     const link = brainLink();
     const id = this.state.id;
     if (!link || !id) return false;
-    if (!takeLock(id)) return false;
+    const wantsAdopt = () => this.live || this.tailTimer !== null; // 被关掉（tail 停）就别拿锁：拿了还得还
+    if (!(await takeLockOrWait(() => takeLock(id), wantsAdopt))) return false;
+    if (this.live) return true; // 等锁那几秒里 reclaim 已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别再挂 rpc
     this.stopTail();
     this.state.owned = true;
     const rpc = new RpcChild({
@@ -1656,9 +1655,7 @@ export class Session extends EventEmitter {
     // protection window (#79) starts here, whether or not pi has said anything yet.
     this.touch();
     this.stopTail();
-    const id = this.state.id || crypto.randomUUID();
-    this.state.id = id;
-
+    const id = (this.state.id ||= crypto.randomUUID());
     if (!takeLock(id)) {
       throw new Error("这个会话正被另一个进程写入（可能是终端里的 pi）。请先退出那边的会话。");
     }
@@ -1718,6 +1715,7 @@ export class Session extends EventEmitter {
     // listing scans — that is what makes "no record" a fact rather than a filtered display.
     if (this.state.scratch) args.push("--session-dir", scratchSessionsDir());
     if (opts.name && !opts.resume) args.push("--name", opts.name);
+    if (this.live) return this.flushBootQueue(); // 接管那边已挂 rpc（单值字段，盖掉的那条收不到 exit）：让位给它，启动期收下的消息交给它泵
     this.rpc = new RpcChild({
       cli: this.cli,
       args,

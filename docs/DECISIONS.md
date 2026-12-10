@@ -11178,3 +11178,33 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - 新增 `bridge/tests/context-log-lazy-unit.mjs`（7 条：meta 帧只报「有」且清基线、基线为空时不读文件、取明细后基线对齐、增量只推尾巴、空增量不推帧、路由 200 / 404）与 `web/tests/frames-unit.mjs` 的 meta 帧用例（缓存清空 + 面板重画）；`npm run test:context` 全绿。
 - `probes/context-panel.mjs`（面板渲染、轮次、组字）全绿；`npm --prefix web run typecheck`（含 i18n / ui-style / viewport / 单测）、`npx tsc -p bridge --noEmit` 通过。
 - **没验的**：真桥切一个 151MB 的会话在改动后的耗时（要部署后点一次才能量到）；面板打开时读 150MB 的那一段卡顿没有单独量。
+
+## D557 换脑接管不再一枪定生死：attach 给宽窗口 + 重试，拿不到锁也等一等（用户 2026-12-09「热部署过后，正在执行的会话显示需要接管，但好像会话还在执行」）
+
+**问题。** 11:36 那次热部署之后，7 条会话的页面全退回「只读预览」（`owned=false`），其中还在跑的那条一直在长字 —— 因为 pi 子进程在壳手里，没人杀它，只是没有脑在驱动它。每条会话自己的 pi 日志（`<state>/logs/<id>.log`）在 03:36:57–58 各插了一个 `spawn`，15 秒后又各插一条 `===== ended: link: 壳 attached 超时 =====`：新脑的 `adoptLinked()` 给每条会话发了一个 `attach`，**一个都没回来**。
+
+**量到的机制。**
+
+1. `adopt()` 是**一次性**的：`Session.adopt` → `BrainLink.attachSession` → `ask(..., 15_000)`，超时就判这条会话不归这个脑（页面退回只读预览），**没有重试**。接管只发生在 `activate` 那一瞬（`bridge/src/index.ts`）。
+2. 那一刻脑正忙：页面在换脑后必然重连，重连的第一帧 hello 就带 `sessions: sessions.list()`（`bridge/src/index.ts`），它经 `metas()` → `listSessionFiles()` **同步**读每个会话文件的头。本机实测：985 份会话文件冷读一轮 **12.1 s**（热 0.26 s），活着的脑上 `/api/sessions` 一次 0.8–1.9 s。
+3. 事件循环被卡过去之后，Node 先跑已到期的定时器、再 poll —— 已经躺在缓冲区里的 `attached` 回帧就这样被丢掉，8 条 `attach` 在同一秒一起判超时。日志里对得上：`03:36:58.16 → 03:37:09.39`（11.2 s）、`03:37:09.39 → 03:37:14.03`（4.6 s）两段空档，而超时定的正是 03:37:12–13。
+4. 同一台机器上还有另一半同源故障：老脑被卡住、`retire` 没来得及跑就被 5 秒强杀，锁文件留在盘上（pid 还活着），新脑的 `takeLock` 当场失败 —— e2e 里 5 次跑红 4 次就是这种（`[adopt] … 没接管（锁在别处…）`，`readLock` 里 pid 正是老脑那个）。
+
+**决定。**
+
+1. **只在接管这条路放宽**：`adoptOnly` 的 `attach` 窗口 15 s → 25 s，超时再试 1 次（间隔 2 s / 5 s）。发消息时新开进程那条路一个字节都不动。**总窗口必须短于 `PROMPT_ACK_MS`（60 秒）**：认领没落地前页面发来的 prompt 帧只能排在 `RpcChild.linkPending` 里，而它的回执窗口从写帧那一刻就开始算 —— 拖过 60 秒，页面会报「这条消息没等到 pi 确认」，可接管一成它照样写给 pi 并真的跑起来。25 + 5 + 25 = 55 秒，留 5 秒余量。
+2. **拿锁也等，但只在会话还该接的时候拿**：`takeLockOrWait()` 最多试 3 次、合计 ~7 s，专治「老脑被杀、锁晚几秒才消失」；每次真去拿之前先判会话还在不在（等锁那几秒里它可能被 `close()`/`sleep()` 关掉、tail 已停，或被别的路径接活）—— 关掉之后绝不能拿：那时 `state.owned` 还没置 true，`close()` 不会替我们放锁，漏一次终端里的 pi 就永远进不来。真被终端里的 pi 写着时也就是多花这几秒，页面本来就在「只读预览」上。
+3. **重试在 `RpcChild` 里做、不重建链路**：`attach` 是幂等的（壳回的是未 ack 的窗口），重试既不多出写者、也不会把行重放两遍；中间不 `finish`，页面也就看不到「pi 进程意外退出」、`running` 不闪成 false（「思考中」不会消失、「重讲」不会亮起来）。**认领落地前收到的行只攒着、不处理也不 ack**：壳的 `broker.ack` 是单调的（`ack(N)` 把窗口里 `seq<=N` 的行一起裁掉），先 ack 新行会把更早那批「上一代没确认」的行一起裁走，第二次 attach 的快照就再也拿不到那一段（还会乱序）。认领一扫尾按 seq 顺序喂进去，快照里已经涵盖的（`seq <= lastSeq`）跳过。
+4. **策略集中在新模块 `bridge/src/adopt-retry.ts`**：窗口、次数、间隔、`takeLockOrWait()` 都在那儿；`sessions.ts` 净增 0 行（只把一行 `if (!takeLock(...))` 换成 `takeLockOrWait`，注释并成一行，`size-budget` 仍卡在 5759）。
+
+**代价 / 可改。**
+
+- 真接管不上时，判失败要多等 ~12 秒（2 次 × 25 s 是上限，实际卡顿一次就落地）。这段时间页面仍是「只读预览」，发消息会立刻把它接走，不受影响。
+- 三件事**没动**：`sessions.list()` 仍同步扫全盘（冷 12.1 s）、页面重连仍整份 `list()`、`metaCache` 仍只在内存里。这次只让接管扛得住，**没治源头** —— 要治得单独一票（改成持久 metaCache / 分批让出 / 重连只取一次增量）。
+- 老脑被强杀时留下的锁现在「等一等」能等到，但根因（老脑被卡住、5 秒内没跑完 `retire`）没碰。
+
+**验证。**
+
+- `bridge/tests/adopt-retry-unit.mjs`（新）：① 第一次超时、重试落地 → 两次都是 25 s 窗口、全程无 exit、链路仍活；② 一直超时 → 正好 2 次、原因原样交回；③ 非接管路径 → 只试 1 次、仍用默认窗口；④ 壳说 `no-child` → 不重试，照旧 spawn；⑤ `takeLockOrWait`：前两次拿不到、第三次拿到；一直被占则 3 次后放弃；⑥ 重试窗口里链路先结算 → 只 attach 一次；⑦ 快照里带着已经实时处理过的行 → 只处理一次；⑧ 同一张表单被 `pendingUi` 再交回来 → 只出现一次。把 `ADOPT_LINK_ATTEMPTS` 临时改成 1 → ①红，改回 → 绿。
+- `bridge/tests/host-real-brain-e2e.mjs`（真壳 + 真脑 + 假 pi，含换脑后接管）：改后 **3/3 绿**；同一台机器、同一时段改前 **5 次红 4 次**，红法就是上面第 4 条。
+- `bridge/tests/rpc-linked-unit.mjs`、`npm run lint`、`npm run format:check`、`node tools/size-budget.mjs`、`npm run typecheck`（含 web 的 i18n / ui-style / viewport 守卫与 44 个单测）全过。
