@@ -1,8 +1,7 @@
 /**
- * 回归用例库（D559 / D560 / D563）：顶栏按钮打开的三栏控制台 —— 左栏组 / 中栏用例 / 右栏正文。
- *
- * 为什么是独立模块而不是「插件与 MCP」的第四栏（D559）：用例不是技能、不是插件包，界面上也不该
- * 寄生在别人家里。它自己的按钮、自己的面板、自己的帧（`e2e.*`，由 `App.msgRouter` 认领）。
+ * 回归用例库（D559 / D560 / D563 / D571）：局域网市场「我的用例库」子页签里的三栏控制台 ——
+ * 左栏组 / 中栏用例 / 右栏正文。入口在「插件与 MCP → 局域网市场」的第三颗子页签（D571），
+ * 但代码与存储仍是独立模块（D559）：不是技能、不是插件包，帧 `e2e.*` 仍由 `App.msgRouter` 认领。
  *
  * 三条交互由决定直接指定：
  * - 组没有独立组表：左栏就是 `case.json` 里出现过的那几个组名字符串，按最近活动排（D560）。
@@ -11,12 +10,10 @@
  */
 import { createEl as el } from "../chat.ts";
 import { askConfirm } from "../confirm.ts";
-import { attachWindowGeom } from "../dialoggeom.ts";
 import { icon } from "../icons.ts";
-import { markSurface } from "../modal.ts";
 import { renderMarkdown } from "../md.ts";
-import type { SheetHost } from "../sheet-host.ts";
 import { tr } from "../i18n/index.ts";
+import type { SheetHost } from "../sheet-host.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
 import { paintEditor, type Draft } from "./editor.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
@@ -56,6 +53,9 @@ export interface E2eGroup {
 }
 
 export interface E2eHost {
+  /** 自动执行 / 交给 agent 后关掉「插件与 MCP」面板；页面已经切走时不会走到这里。 */
+  close: () => void;
+  /** 发布前选分类的浮层要压在插件面板上（publish.ts 用）。 */
   sheet: SheetHost;
   send: (msg: unknown) => void;
   /** 自动执行之后跳到那个会话（D563 的 watching 指过去）。 */
@@ -97,8 +97,6 @@ interface E2eFrame {
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
 export class E2eLibrary {
   private readonly host: E2eHost;
-  /** 顶栏那颗按钮：模块自己建、自己重画，App 只为它留一行 `mount()`。 */
-  private button: HTMLButtonElement | null = null;
   private root: HTMLElement | null = null;
   private groups: E2eGroup[] = [];
   private cases: E2eMeta[] = [];
@@ -125,36 +123,17 @@ export class E2eLibrary {
     this.host = host;
   }
 
-  /** 把顶栏那颗按钮挂上去（App 的 `build()` 只调这一行）。 */
-  mount(into: HTMLElement): void {
-    const btn = document.createElement("button");
-    btn.className = "icon-btn wide";
-    btn.dataset.act = "e2e";
-    btn.onclick = () => this.open();
-    this.button = btn;
-    this.paintButton();
-    into.append(btn);
+  /** 「我的用例库」子页签把这一页挂进来；同一个节点反复 append 不重建，滚动与草稿都在。 */
+  libraryPage(): HTMLElement {
+    if (!this.root) this.buildPage();
+    return this.root!;
   }
 
-  /** 切语言 / 改「显示名称」偏好时顶栏重画都经过这里（`App.paintChrome()`）。 */
-  paintButton(): void {
-    const btn = this.button;
-    if (!btn) return;
-    const box = el("span", "ic");
-    box.append(icon("checklist", { size: 15 }));
-    btn.replaceChildren(box, el("span", "lb", tr("用例库")));
-    btn.title = tr("回归用例库：按组放 e2e 用例，点「自动执行」开新会话替你发第一句");
-    btn.setAttribute("aria-label", btn.title);
-  }
-
-  /** 顶栏按钮 / 深链都走这里。再点一次不关（跟记录面板一致），只把库刷一遍。 */
-  open(): void {
-    if (this.root?.isConnected) {
-      this.refresh();
-      return;
-    }
-    this.build();
-    this.refresh();
+  /** 切回这一页 / 打开插件面板时刷新；`libraryPage()` 只负责建 DOM。 */
+  refresh(): void {
+    this.loaded = false;
+    this.paint();
+    this.host.send({ type: "e2e.list" });
   }
 
   // ---------------------------------------------------------------- 帧
@@ -286,8 +265,8 @@ export class E2eLibrary {
 
   private onRan(msg: E2eFrame): void {
     const sid = msg.sessionId ?? "";
-    // 建会话要好几秒，这期间用户可能已经关了用例库、开了别的面板：只收自己那一扇。
-    if (this.root && this.host.sheet.isCurrent(this.root)) this.host.sheet.close();
+    // 建会话要好几秒，这期间用户可能已经切走了：只关还挂着这一页的那一扇。
+    if (this.root?.isConnected) this.host.close();
     if (sid) this.host.openSession(sid);
   }
 
@@ -304,12 +283,6 @@ export class E2eLibrary {
 
   // ---------------------------------------------------------------- 请求
 
-  private refresh(): void {
-    this.loaded = false;
-    this.paint();
-    this.host.send({ type: "e2e.list" });
-  }
-
   private read(group: string, name: string): void {
     this.current = null;
     this.host.send({ type: "e2e.read", group, name });
@@ -325,23 +298,19 @@ export class E2eLibrary {
 
   // ---------------------------------------------------------------- 骨架
 
-  private build(): void {
-    const back = markSurface(el("div", "sheet-back e2e-back"), "window");
-    const sheet = el("div", "sheet e2e-sheet");
-    const head = el("div", "sheet-head e2e-head");
+  private buildPage(): void {
+    const root = el("div", "e2e-page");
+    const head = el("div", "e2e-lib-head");
     const title = el("div", "e2e-head-title");
     const glyph = el("span", "e2e-head-glyph");
     glyph.append(icon("checklist", { size: 15 }));
     title.append(glyph, el("span", "", tr("回归用例库")));
     const mcp = el("span", "e2e-mcp", "");
     this.els.mcp = mcp;
-    const close = el("button", "icon-btn");
-    close.type = "button";
-    close.title = tr("关闭");
-    close.setAttribute("aria-label", tr("关闭"));
-    close.append(icon("close", { size: 15 }));
-    close.onclick = () => this.host.sheet.close();
-    head.append(title, mcp, el("span", "spacer"), close);
+    const refresh = el("button", "btn ghost e2e-refresh", tr("刷新"));
+    refresh.type = "button";
+    refresh.onclick = () => this.refresh();
+    head.append(title, mcp, el("span", "spacer"), refresh);
 
     const body = el("div", "e2e-console");
     const groups = el("aside", "e2e-col e2e-groups");
@@ -351,17 +320,8 @@ export class E2eLibrary {
     this.els.cases = cases;
     this.els.pane = pane;
     body.append(groups, cases, pane);
-    sheet.append(head, body);
-    back.append(sheet);
-    attachWindowGeom("e2e", { back, panel: sheet, min: [720, 460] });
-    this.root = back;
-    this.host.sheet.begin("e2e");
-    this.host.sheet.mount(back, () => {
-      // 只清「看着谁」：草稿留着 —— 关掉面板 / 按 Esc 不该把正在写的 CASE.md 丢掉。
-      this.root = null;
-      this.current = null;
-      this.draftEl = null;
-    });
+    root.append(head, body);
+    this.root = root;
     this.paint();
   }
 
@@ -651,7 +611,7 @@ export class E2eLibrary {
     go.onclick = () => {
       const sid = this.blocked?.sessionId ?? "";
       this.blocked = null;
-      this.host.sheet.close();
+      if (this.root?.isConnected) this.host.close();
       if (sid) this.host.openSession(sid);
     };
     const again = el("button", "btn", tr("再开一个"));
@@ -773,7 +733,7 @@ export class E2eLibrary {
       one.expect ? tr("期望：{p1}", { p1: one.expect }) : "",
       tr("跑完把结果告诉我。"),
     ].filter(Boolean);
-    this.host.sheet.close();
+    if (this.root?.isConnected) this.host.close();
     this.host.prefill(lines.join("\n"), one.name);
   }
 }
