@@ -40,7 +40,7 @@ import { assertMixedGate } from "./mixed-gate.ts";
 import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
-
+import { createCalls } from "./call-setup.ts";
 export interface PeerContext {
   cfg: PeerConfig;
   nodeId: string;
@@ -54,19 +54,17 @@ export interface PeerContext {
   activity: LocalActivity;
   groups: Groups;
   game: GameService;
+  log?: (msg: string) => void;
 }
-
 /**
  * 读 JSON 请求体。**留在 http.ts**：返回 `any`（二十多个调用点直接取字段），而
  * `no-explicit-any` 的存量基线登记在本文件里，搬到 httpkit.ts 就算新增违规（D498）。
  */
 export async function readBody(req: http.IncomingMessage): Promise<any> {
-  // 分块读、超限就停、传一半断开——这套逻辑只在 httpkit.ts 里有一份（评审 #23）：
-  // 两份拷贝各自演进会出现「只在大 body 上表现不同」的差异。
+  // 分块读、超限就停、传一半断开——这套逻辑只在 httpkit.ts 里有一份（评审 #23）；两份拷贝会漂。
   return JSON.parse((await readRaw(req, MAX_BODY)).toString("utf8") || "{}");
 }
 
-/** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
 const MAX_CHUNK = CHUNK + 64 * 1024;
 
 /**
@@ -184,6 +182,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     assertMixedGate(peerId, { nodeId, online: (id) => discovery.byId(id) });
   // 「自己」那一行（见 self-endpoints.ts）：每次请求现算 —— 昵称/头像能在 POST /config 里改。
   const selfNow = () => selfRow({ nodeId, nickname: cfg.nickname, port: cfg.port, avatar: cfg.avatar });
+  const calls = createCalls({ nodeId, cfg, discovery, history, log: (msg) => ctx.log?.(msg) });
   const configView = () => ({
     hidden: cfg.hidden,
     pauseFiles: cfg.pauseFiles,
@@ -198,6 +197,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     const loopback = isLoopback(req);
     const from = req.socket.remoteAddress ?? "";
     try {
+      if (url.pathname.startsWith("/call/") && (await calls.handle(req, res, url, loopback))) return;
       if (url.pathname === "/status" && req.method === "GET") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         return json(res, 200, {

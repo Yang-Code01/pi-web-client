@@ -14,8 +14,17 @@
  * 默认就能直接 import `.ts`，只剥类型），编译产物也直接带着它。
  */
 
-/** pi 的最低版本：钉的 `pi-subagents` 是跟 1.6 同期的，1.5 那组组合没验过（D393）。 */
-export const MIN_PI_VERSION = "1.6.0";
+/**
+ * pi 的最低版本 = 我们**真跑过**的那一版（D568）。
+ *
+ * 原来写 1.6.0，理由是「钉的 `pi-subagents` 跟 1.6 同期」（D393）—— 这条论证已经过期：
+ * `pi-subagents` 的最新版仍是 0.90.0（2026-11-22 发布），没有任何扩展为 pi 1.9 更新过。
+ * 于是依据只剩桥自己：本机与日常网页会话都跑在 1.9.0 上，1.6–1.8 那几组没人验过。
+ * 低于它的机器启动会拦一次，跑 `npm i -g @earendil-works/pi-coding-agent@latest` 即可。
+ *
+ * 写全三段：`1.90` 会被 parseSemver 读成 [1,90,0]，比 1.9.0 还新，等于把正在跑的版本判成太旧。
+ */
+export const MIN_PI_VERSION = "1.9.0";
 
 /**
  * 缺了会少哪块功能。**这里是 id，不是文案**：中文只在 `web/src` 里用 `tr()` 写，
@@ -39,15 +48,17 @@ export const REQUIRED_PACKAGES: RequiredPackage[] = [
   // 目录布局变了就静默读不到。换这个数时重取 tests/fixtures/pi-subagents-* 的真样本（D393）。
   { source: "npm:pi-subagents", name: "pi-subagents", version: "0.90.0", id: "subagents" },
   // 下限：网页按它的 rpc-fallback 逐题对话框回填答案（bridge/src/questionnaire.ts），
-  // 对话框格式变了就对不上。
+  // 对话框格式变了就对不上。2.16.0 逐文件比过 2.15.0：`rpc-fallback.ts` 一字未动，改动只在
+  // TUI 侧（OSC 7501 blocked、herdr 事件、重放时对 questions 再解一次双重编码）。
   {
     source: "npm:@juicesharp/rpiv-ask-user-question",
     name: "@juicesharp/rpiv-ask-user-question",
-    version: "2.15.0",
+    version: "2.16.0",
     id: "questionnaire",
   },
-  // 下限：执行面板读取它持久化的 `todo` 快照（D223）。
-  { source: "npm:@juicesharp/rpiv-todo", name: "@juicesharp/rpiv-todo", version: "2.15.0", id: "todo" },
+  // 下限：执行面板读取它持久化的 `todo` 快照（D223，`customType === "rpiv-todo-state"`）。
+  // 2.16.0 逐文件比过 2.15.0：快照类型与 `state/` 目录（含 replay 的字段判定）没动。
+  { source: "npm:@juicesharp/rpiv-todo", name: "@juicesharp/rpiv-todo", version: "2.16.0", id: "todo" },
   // 不写下限：只用它的工具，不解析它的输出格式。
   { source: "npm:pi-web-access", name: "pi-web-access", version: null, id: "web-access" },
 ];

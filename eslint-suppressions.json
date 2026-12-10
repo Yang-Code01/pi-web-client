@@ -1360,7 +1360,7 @@
   },
   "bridge/src/peer.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 2
@@ -2513,9 +2513,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
     },
     "no-useless-assignment": {
       "count": 2

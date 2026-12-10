@@ -42,6 +42,9 @@ import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
+import { PeerFrameHost } from "./peer/peer-frame-host.ts";
+import { PeerCallBanner } from "./peer-call-banner.ts";
+import { buildPeerHead } from "./peer/peer-head.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { markKeyword } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -614,7 +617,7 @@ export class App {
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
   private readonly review = new ReviewPanel(this.hostReviewPanel());
-  /** D559 / D568：回归用例库。独立模块；顶栏按钮已收掉，面板挂在插件 → 局域网市场 → 我的用例库。 */
+  /** D559 / D569：回归用例库。独立模块；顶栏按钮已收掉，面板挂在插件 → 局域网市场 → 我的用例库。 */
   private readonly e2e = new E2eLibrary(this.hostE2e());
 
   private hostE2e(): E2eHost {
@@ -747,6 +750,8 @@ export class App {
   private foldsFrozen = false;
   /** 内网通那扇的几何句柄：它自带「最大化」，最大化期间要把抓手与 inline 尺寸让开。 */
   private peerGeom: WindowGeomHandle | null = null;
+  private peerCall: PeerCallBanner | null = null;
+  private peerSheet: { back: HTMLElement; panel: HTMLElement; frame: PeerFrameHost } | null = null;
   /** D321：文件搜索面板（打开时才有，关掉就置 null；`filesearch.*` 帧路由到它）。 */
   private fileSearch: FileSearchHandle | null = null;
   private modelChip: HTMLButtonElement | null = null;
@@ -1575,7 +1580,6 @@ export class App {
    *  pending 带消费预算（见 `focusfollow.ts`）：一次键盘动作连来的几条重画各还一次，预算见底即清，
    *  之后的普通重画（改名、收推送…）不再抢焦点。 */
   private pendingFocus: PendingFocusState = { card: null, ws: null };
-
   constructor(me: Me) {
     this.me = me;
     this.tunnel = me.tunnel;
@@ -1589,6 +1593,16 @@ export class App {
     this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
+    const peerCall = new PeerCallBanner({
+      toast: (text) => this.flashToast(text, false, 3000),
+      peerSheetOpen: () => this.sheetKind === "peer",
+      openPeer: () => this.openPeerSheet(),
+    });
+    this.peerCall = peerCall;
+    this.msgRouter.add((msg) => {
+      peerCall.handle(msg);
+      return false;
+    });
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
     // #964：盘上技能清单记一份给工作流页用；技能商店还要用它，所以在这里只读、不认领。
     this.msgRouter.add((msg) => this.wfSession.note(msg));
@@ -2225,18 +2239,7 @@ export class App {
     root.dataset.stTight = String(wasTight ? w <= 640 + band : w <= 640);
   }
 
-  /**
-   * 控制台能长到多宽（视觉 px）= 宿主 content box 的宽。**只在没面板可量时用**
-   * （有面板时 `paintConsoleFolds()` 直接量它自己的 `clientWidth`，那是真实内容宽）。
-   * 宿主优先从**调用方给的那扇面板**往上认（`con.parentElement`）：一个页面上可能同时挂着几扇控制台
-   * （设置、模型、交接），全局 `querySelector` 会拿别人的宿主算自己的档位。
-   *
-   * `.st-back` 的 padding **跟着档位变**（基准 20px，窄版 10px、紧版 0），所以这里固定用基准 20×2 估：
-   * 估出来会与窄版的真实宽度差 20px，但「不会抖」那件事已经交给 `paintConsoleFolds()` 的滞回了。
-   * `.sheet-back`（0 / 16 / 24px，看断点与 `.center`）的留白不由 `data-st-*` 控制，读 computed 才对 ——
-   * 读一次缓存一次（`sheetHostPad()`）：这条路径在拖滑杆时每帧都过，`getComputedStyle()` 会强制同步排版。
-   * 面板还没挂上去（首帧、构造期）才退回视口估 —— 那时没有任何东西可量。
-   */
+  /** 控制台视觉宽 = 宿主 content box；有面板时量它自己的 clientWidth，没面板才估算。`- 40` 是 `.st-back` 基准左右 padding 20×2；优先用 con.parentElement 认宿主（同页可能挂着几扇控制台），拿不到父级才退回全局 querySelector。 */
   private consoleAvail(con?: HTMLElement | null): number {
     const parent = con?.parentElement ?? null;
     const host =
@@ -4794,75 +4797,45 @@ export class App {
 
   // ---------------------------------------------------------------- peer sheet (#45)
   // 未读徽标 / 系统通知 / 那 12 秒一轮的轮询都在 `peer/peer-watch.ts`（PeerWatch）；这里只管弹层本身。
-  /**
-   * The LAN page as a dialog rather than a new tab: it is one more thing you look at while the
-   * session stays put. The body is an iframe of the standalone `/peer` document, so the peer page
-   * keeps its own entry (openable directly) without a second implementation; the iframe is removed
-   * on close, which also stops its polling.
-   */
+  /** 内网通作为面板打开：iframe 指向独立的 `/peer`，关闭时默认销毁；通话中只藏面板（#971）。 */
   private openPeerSheet(): void {
+    this.peerCall?.panelOpened();
     this.closeSheet();
+    // #971：通话中只藏面板；重开直接拿回来，不新建 iframe、不搬节点。
+    if (this.peerSheet) {
+      const { back, panel, frame } = this.peerSheet;
+      this.sheetKind = "peer";
+      back.classList.remove("peer-parked");
+      back.removeAttribute("inert");
+      back.removeAttribute("aria-hidden");
+      frame.show();
+      this.peerGeom?.suspend(panel.classList.contains("max"));
+      // 不重复 overlay(back)：把已经挂好的节点再 append 一次会让 Chrome 重载 iframe。
+      this.setSheet(back);
+      return;
+    }
     this.sheetKind = "peer";
     const back = el("div", "sheet-back center");
-
     const sheet = el("div", "sheet peer-sheet");
-    const head = el("div", "sheet-head");
-    const title = el("div", "sheet-title", tr("内网通"));
-    // 最大化：铺满整个浏览器窗口，再点还原；记住上一次的状态，下次打开照旧。
-    const MAX_KEY = "pi-web.peer.max";
-    const maxBtn = el("button", "btn ghost peer-max");
-    const paintMax = (on: boolean): void => {
-      back.classList.toggle("peer-max-on", on);
-      sheet.classList.toggle("max", on);
-      // 最大化靠 CSS 的 `width/height: 100%`，抓手伸出的 inline 尺寸会盖住它 —— 让几何先退场。
-      this.peerGeom?.suspend(on);
-      maxBtn.textContent = on ? tr("还原") : tr("最大化");
-      maxBtn.title = on ? tr("还原成弹框") : tr("铺满整个窗口（双击标题栏也行）");
-    };
-    const toggleMax = (): void => {
-      const on = !sheet.classList.contains("max");
-      try {
-        localStorage.setItem(MAX_KEY, on ? "1" : "0");
-      } catch {
-        /* 隐私模式：只是记不住 */
-      }
-      paintMax(on);
-    };
-    let saved = false;
-    try {
-      saved = localStorage.getItem(MAX_KEY) === "1";
-    } catch {
-      /* ignore */
-    }
-    paintMax(saved);
-    maxBtn.onclick = toggleMax;
-    head.ondblclick = (ev) => {
-      if ((ev.target as HTMLElement).closest("button")) return;
-      toggleMax();
-    };
-    const tab = el("button", "btn ghost", tr("新标签页"));
-    tab.title = tr("在新标签页里单独打开内网通");
-    tab.onclick = () => {
-      window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
-      this.closeSheet();
-    };
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    const acts = el("div", "peer-head-acts");
-    acts.append(tab, maxBtn, close);
-    head.append(title, acts);
-
-    const frame = document.createElement("iframe");
-    frame.className = "peer-frame";
-    frame.title = tr("内网通");
-    frame.allow = "fullscreen";
-    // 带一个每次打开都变的 query：`peer.html` 里引的 bundle 文件名是构建哈希，而 HTML 自己会被
-    // 浏览器缓存 —— 不换 query 就会一直加载上一次构建的页面（用户看到的「在线」里没有「发消息」）。
-    frame.src = `/peer?v=${Date.now()}`;
-
-    sheet.append(head, frame);
+    const head = buildPeerHead({
+      back,
+      panel: sheet,
+      suspend: (on) => this.peerGeom?.suspend(on),
+      onTab: () => {
+        if (frameHost.active) return this.flashToast(tr("通话中不能搬到新标签页"), false, 3000);
+        window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
+        this.closeSheet();
+      },
+      onClose: () => this.closeSheet(),
+    });
+    const frameHost = new PeerFrameHost(`/peer?v=${Date.now()}`, tr("内网通"), () => this.openPeerSheet());
+    this.peerSheet = { back, panel: sheet, frame: frameHost };
+    frameHost.onIdle(() => this.disposePeerSheet());
+    const frameEl = frameHost.el;
+    sheet.append(head);
+    frameHost.mount(sheet);
     // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
-    installPeerEsc(frame, escapeTopLayer);
+    installPeerEsc(frameEl, escapeTopLayer);
     back.append(sheet);
     this.peerGeom = attachWindowGeom("peer", { back, panel: sheet, min: [560, 420] });
     // `paintMax(saved)` 在上面、比接线早：这里补一次，让「上次是最大化」的那一开就退场。
@@ -4915,7 +4888,25 @@ export class App {
       overlay: (node, kind, opts) => this.overlay(node, kind, opts),
     };
   }
-
+  /** 关掉内网通那扇时决定：留着通话（藏起来）/ 该销毁 / 不是它。 */
+  private closePeerSheet(): "none" | "kept" | "discard" {
+    const peer = this.peerSheet;
+    if (!peer || this.sheetKind !== "peer" || this.sheet !== peer.back) return "none";
+    if (!peer.frame.park()) return "discard";
+    peer.back.classList.add("peer-parked");
+    peer.back.setAttribute("inert", "");
+    peer.back.setAttribute("aria-hidden", "true");
+    return "kept";
+  }
+  private disposePeerSheet(): void {
+    const peer = this.peerSheet;
+    if (!peer) return;
+    this.peerSheet = null;
+    this.peerGeom?.dispose();
+    this.peerGeom = null;
+    peer.frame.destroy();
+    if (!peer.back.classList.contains("mac-leaving")) peer.back.remove(); // retireSheet 的退场动画还没跑完
+  }
   private closeSheet(): void {
     const cleanup = this.sheetCleanup;
     this.sheetCleanup = null;
@@ -4929,7 +4920,8 @@ export class App {
     if (this.sheetKind === "new") this.prefillNext = null;
     // Dismissing the question drawer must not make it pop open again on the next subscribe.
     // D308: 面板没了，从它里面开的预览 / 表格 / 幻灯片不再压着谁 —— 回到普通浮窗层带（46/47）。
-    this.retireSheet(this.sheet);
+    const peerAction = this.closePeerSheet();
+    if (peerAction !== "kept") this.retireSheet(this.sheet);
     this.sheet = null;
     this.sheetKind = null;
     this.syncViewerLayer();
@@ -4938,10 +4930,9 @@ export class App {
     this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
-    // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
-    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
-    this.peerGeom?.dispose();
-    this.peerGeom = null;
+    // 内网通那扇的几何句柄由 disposePeerSheet 一并收掉（discard 时）。
+    // #971：通话中弹层已藏起来，iframe 原样留着；通话结束由 onIdle 收掉。
+    if (peerAction === "discard") this.disposePeerSheet();
     this.display.wsPane = null;
     this.display.chromePane = null;
     // #278：按目录新建的对话框关掉 = 这一次不建了；还挂着的「请求在飞」与重画钩子一起摘掉。
@@ -4967,7 +4958,6 @@ export class App {
       });
     }
   }
-
   /** 模型与思考弹层（model-sheet.ts）。 */
   private readonly modelSheet = new ModelSheet(this.modelSheetHost());
 

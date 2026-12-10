@@ -1,4 +1,4 @@
-/* 回归用例库的三栏控制台（D559 / D568）：挂在「插件与 MCP → 局域网市场 → 我的用例库」里。
+/* 回归用例库的三栏控制台（D559 / D569）：挂在「插件与 MCP → 局域网市场 → 我的用例库」里。
  * 刻度与材质照 docs/UI-STYLE.md：只用主题变量、圆角八档、字号七档、时长/缓动走 --dur-* / --mac-ease，色值一个都不写在这里。 */
 
 .e2e-page {
@@ -414,7 +414,7 @@
   font-size: 11px;
 }
 
-/* 窄版 A（D568）：组做横向胶囊条放在左上，用例在左下，正文在右；页宽由 `.e2e-page` 当容器（@container 而不是 @media，D263）。 */
+/* 窄版 A（D569）：组做横向胶囊条放在左上，用例在左下，正文在右；页宽由 `.e2e-page` 当容器（@container 而不是 @media，D263）。 */
 @container (max-width: 760px) {
   .e2e-console {
     grid-template-columns: 280px minmax(0, 1fr);

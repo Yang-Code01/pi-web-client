@@ -40,7 +40,7 @@ npm install   # postinstall 跑 scripts/bootstrap.mjs：补齐 pi、扩展、三
 npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2 秒）
 ```
 
-- **Node ≥ 22.19**（本机 v24，`.nvmrc` 指 24）；**pi ≥ 1.6.0** 不是本项目的 npm 依赖，`npm install` 会顺手装，已经装着的 ≥1.6.0 一动不动。
+- **Node ≥ 22.19**（本机 v24，`.nvmrc` 指 24）；**pi ≥ 1.9.0** 不是本项目的 npm 依赖，`npm install` 会顺手装，已经装着的 ≥1.9.0 一动不动。
 - **部署时 `bridge/ext/` 要跟着走**：审批门禁在 `approval-gate.ts` 里（内网通的三个 agent 工具也注册在那儿），只拷 `dist/` 会静默失去全部审批拦截。
 - 首次启动打印一次口令（也落在状态目录的 `passphrase.txt`）。手机连同一个 WiFi，打开 `http://<本机 IP>:7864`，输口令进门；局域网要听 `0.0.0.0` 就 `PI_WEB_HOST=0.0.0.0 npm start`。
 - 端口上已经有一份桥时，`npm start` 会先认出占用者：是本项目的桥就问一句要不要换，是别人的程序只把 pid 印出来、绝不动手。
@@ -51,12 +51,12 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 
 网页有好几块功能不在这个仓库里，而是 pi 的扩展（`pi install` 装进 `~/.pi/agent`，克隆代码拿不到）。缺了它们的症状往往只是**静默少一个工具**，所以 `npm install` 会顺手补齐：
 
-| 包 | 缺了会怎样 |
-| --- | --- |
-| `pi-subagents` | 设置 → 子代理、后台卡、子代理工具都没有 |
-| `@juicesharp/rpiv-ask-user-question` | 网页上的问卷点不了 |
-| `@juicesharp/rpiv-todo` | 执行面板没有 AI 计划 |
-| `pi-web-access` | `web_search` / `fetch_content` / `source_check` 没有 |
+| 包 | 版本下限 | 缺了会怎样 |
+| --- | --- | --- |
+| `pi-subagents` | 0.90.0 | 设置 → 子代理、后台卡、子代理工具都没有 |
+| `@juicesharp/rpiv-ask-user-question` | 2.16.0 | 网页上的问卷点不了 |
+| `@juicesharp/rpiv-todo` | 2.16.0 | 执行面板没有 AI 计划 |
+| `pi-web-access` | latest | `web_search` / `fetch_content` / `source_check` 没有 |
 
 **只升不降**：低于下限的升上去，已经更高的不动。`scripts/bootstrap.mjs` 做三件事（找 pi → 按 `pi list` 补扩展 → 装三个子包的依赖），结果写进状态目录的 `bootstrap.json`，设置 → 扩展顶部的「本项目需要」照它说话。不碰全局目录用 `PI_WEB_NO_AUTOINSTALL=1 npm install`；只检查不装用 `node scripts/bootstrap.mjs --check`。
 
@@ -87,7 +87,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 
 ### 内网通
 
-- **[内网通](docs/features/peer.md)** —— 局域网里的人也在同一扇窗里：发现、通讯录、1:1 与群、传文件、@ 人与表情、给自己发东西，以及一张能坐下的牌桌。**明文 HTTP、没有签名**，是熟人之间的通道。
+- **[内网通](docs/features/peer.md)** —— 局域网里的人也在同一扇窗里：发现、通讯录、1:1 与群、传文件、@ 人与表情、给自己发东西、语音通话与共享屏幕，以及一张能坐下的牌桌。**明文 HTTP、没有签名**，是熟人之间的通道。
 
 ## 边界与安全
 
