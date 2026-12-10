@@ -4387,7 +4387,6 @@ export const en: Dict = {
   打开所在位置: "Show in folder",
   点一下预览: "Click to preview",
   "读不出来：{p1}": "Could not read it: {p1}",
-  关掉预览: "Close preview",
   收起会话列表: "Collapse the conversation list",
   "太大了（{p1}），点「下载」再看": "Too big ({p1}) — use Download and open it elsewhere",
   未知类型: "unknown type",

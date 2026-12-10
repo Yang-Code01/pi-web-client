@@ -11118,7 +11118,68 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证。** `web/tests/workflow-unit.mjs` 新增 4 组 `skillCheck` 断言（三态、已完成步不再要求、分叉换路换要求、盘上清单没回来时只认 pi 的清单），全套 21 条绿；`web/tests/workflow-session-unit.mjs` 7 组钉住两份清单的缓存与请求时机（会话数据没到不问、换会话作废、cwd 变了重问、扫失败不缓存空清单、`skills` 帧丢包 60 秒重试）；`npm --prefix web run typecheck`（tsc + i18n-check + ui-style + viewport + size-budget）、`npm run lint`、`format:check` 全过。面板本身在假 DOM 里渲染了 5 种情形（都没装 / 只差重载 / 全装好 / 当前步缺技能 / 自定义流程）：横幅与绿色条该出就出、全装好时**什么都不出**、「全部安装」插出的正是那一句、自定义流程只列名字、缺技能时「查看原文」禁用 —— 这条是本地冒烟脚本（`.scratch/`，未提交），因为本机没有可用的 playwright。真浏览器里的观感待热部署后人工看一眼。
 
-## D555 换脑接管不再一枪定生死：attach 给宽窗口 + 重试，拿不到锁也等一等（用户 2026-12-09「热部署过后，正在执行的会话显示需要接管，但好像会话还在执行」）
+## D555 内网通所有弹层收进一个入口：拖动 / 最大化 / 右下角抓手都在 `peer/dialog-shell.ts`，谁也别再手拼 `.modal`（用户 2026-12-08）
+
+**问题**：用户原话「内网通里面发送的 pr 卡片的 dialog，不支持大小拖动，和整个 dialog 拖动。我之前展开改过这个问题。但是现在新开发的内容，又出现了这个问题」。照着验：`.modal.ghdetail`（#962 新加的 PR / issue 详情弹层）顶栏按下去不动、标题栏里没有最大化、右下角也没有抓手。
+
+**根因**：2026-12-06 给预览弹窗补「拖顶栏 + 最大化」时（D545 之前那次），那套接线是**写在 `preview-layer.ts` 里的壳**（`makeModalMovable`），没有成为「所有弹层都得走」的入口。之后谁新开一扇弹窗，谁就得自己再抄一遍；抄漏了不会有任何提示 —— `feat/peer-pr-card` 抄了遮罩 + 标题栏 + 正文，漏了接线。同类漏抄此前也发生过（`modalShell` 那一批从来没接过拖动）。**这不是又一次手误，是结构上没有收口。** 顺带发现：内网通这一页从来**没有**「拉大小」这件事（主界面每扇 `window` 有 `.win-grip`，peer 只有选文件浮层借了 `attachWindowGeom`）。
+
+**决定**
+
+1. **唯一入口 `web/src/peer/dialog-shell.ts`**：`openPeerDialog({ layer, close, title, cls, meta?, fullscreen?, resizable?, maximizable?, min?, onDispose? })` 一次建好遮罩 + 标题栏（最大化 / 关闭）+ 正文 + 底栏，`mount()` 挂上去时把拖动 / 最大化 / 抓手全接好。老调用点的 `modalShell()` 保留为**三行转调**（一堆宿主接口传的就是这个函数）。
+2. **开着的弹层登记在模块里的 `live`**，页面关层（换菜单、开看图器、开表格浮窗、点遮罩、Esc）都走 `closeLayer()` → `disposePeerDialogs()`，一次把 pointer 监听 / 全屏 / 抓手摘干净。以前只有预览那一扇有 `previewLayer.dispose()`，别的弹层关掉后监听还留在 `window` 上。
+3. **抓手复用主界面那只 `.win-grip`**（`wingrip.css`：18px 角、`nwse-resize`、聚焦描边、`body.win-resizing` 都是现成的），拖它改宽高、双击 / Enter 复原、方向键 ±16（Shift ±64）。地板 320×240（与 `dialoggeom.ts` 的 `FLOOR_*` 同义），天花板是**从这扇窗当前位置还能长多少**（拖过顶栏的窗位置写死在 `left/top` 上，按整幅视口算就会把右缘 / 下缘拉出屏幕，角上的抓手自己也跑出去）；没拖过的窗仍然居中，上限才是视口两边各留 8px。最大化的铺满边距也从 10px 改成与拖动夹取同一个 `MARGIN`（8px）。
+4. **最大化 / 还原连宽高一起存还**：最大化前把 `left/top/width/height` 四个 inline 值都记下来、全摘掉交给 `.max`（铺满的 `width:auto` 得先没人 inline 盖着）；还原时铺回去。最大化期间抓手收起（铺满的窗没有角可拉）。
+5. **`.modal.max` 这条通用规则排在各个 `.modal.xxx` 自己的宽度 / `max-height` 之后**：特异性一样（都是两个类），靠顺序压过去；`.modal.preview.max` 多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。这条要写在样式表里，不能靠 JS 写 inline —— 全屏时 `.modal.preview.max:fullscreen { inset: 0 }` 才能盖住铺满。
+6. **几何不落盘**：主界面那套记忆在 `pi.dialogGeom`，而内网通这一页与主界面不同源（`peer` 走 7865 / 独立 iframe），存了读不回来。要记就另开一个键，别偷偷借主界面那条（记在代码注释里）。
+7. **守卫**：`web/tests/peer-dialog-unit.mjs`（挂在 `web` 的 typecheck 链上）扫 `web/src/peer/*.ts`，除 `dialog-shell.ts` 外不准再出现 `h("div", "modal…")`（字符串 / 模板串都抓）、除它与 `modal-move.ts` 外不准直接调 `makeModalMovable`；另外核对 `modalShell` 只是转调。判据自带正反自检。**判不了的**：有人用完全另一个类名（`peer-sheet`）拼外壳 —— 静态扫不出来。
+
+**代价 / 可改**
+
+- 弹层不再是「每扇自己挑样式」：外壳结构（`header > strong.nm + .modal-acts(最大化, ✕)`、`body`、`footer`）统一了，关闭按钮的 aria-label 从预览专用的「关掉预览」变成通用的「关掉」（`en.ts` / `ja.ts` 里那条键随之删掉）。
+- 小表单（改备注、添加联系人、群名）现在也有最大化和抓手：与主界面「每扇窗都能拉」一致，但拉大一个两行的表单确实没什么用。要收窄就给那几处传 `maximizable: false` / `resizable: false`，一处开关。
+- 抓手与顶栏拖动都**不记忆**：关掉再开会回到样式表的默认尺寸与居中。要记忆得先决定存哪儿（见决定 6）。
+- 拖动仍然只动位置、不跨屏幕夹取；拉大小把窗拉出右下时不会自动挪回来（与 `dialoggeom.ts` 一致：这是用户自己拉的）。
+
+**验证**
+
+- `web/tests/peer-gh-sheet-browser.mjs`（新增，13 条）：esbuild 打**真** `gh-sheet.ts`（GitHub 两个接口换成立死不回的桩）+ **真** `peer.css`，真鼠标拖顶栏 / 点最大化 / 拖抓手 / 点遮罩关。**先确认它是红的**：改动前跑同一份，4 条红（顶栏 Δ 0,0、没有 `.modal-acts`、没有 `.win-grip`、重开后仍拖不动）；改动后 13 条全绿。
+- `web/tests/modal-move-browser.mjs` 22 → 29 条（新增抓手 7 条：`resizable` 才挂抓手、+100/+80 改宽高且撞 240 地板就停、没拖过顶栏时保持居中、拉不出视口、双击复原、最大化期间收起 / 还原后露回）。
+- `probes/peer-github-cards.mjs` 41 → 48 条（新增 7 条，真构建 + 真桥）：顶栏拖动整扇窗、标题栏有最大化、最大化铺满视口、还原回原位、右下角有抓手、抓手拉大改宽高。
+- `probes/peer-preview-fullscreen.mjs` 14 条全过（预览改走统一入口之后，Fullscreen API 那条路没坏；探针里关闭按钮的选择器跟着改成 `aria-label="关掉"`）；`probes/peer-picker-preview.mjs` 43 条全绿。
+- `web/tests/peer-dialog-unit.mjs`：拿 `origin/main` 的 `gh-sheet.ts` 喂同一条正则，命中 `h("div", "modal ghdetail"` —— 守卫对这次的 bug 是红的。
+- `npm --prefix web run typecheck`、`npm run lint`、`format:check`、`size-budget` 通过（跑 `size-budget -- --tighten`，`web/src/peer/main.ts` 5695 → 5680）。
+- **没验的**：真机 `zoom` 大于 100% 时抓手把窗拖到右下的边缘手感（内网通这一页没有 `#app` 的 zoom，量到的就是写进去的，所以按 1 处理；主界面那套 `attachWindowGeom` 才需要除以倍率）。
+
+## D556 切会话不再抖，也不再被整份 ctxlog 卡住（用户 2026-12-09「切换回话卡顿，并且会话里面的内容会抖动」）
+
+**症状。** 点一颗跑了几百轮的长会话：先是僵住一会儿（切过去之前），切过去之后**十来秒里整屏内容上下甩**，用户的原话是「每个框上下几毫米抖动」；第二段录屏里同一张 bash 输出卡在两帧之间落在完全不同的 y 位置（相差 200–300px）。
+
+**量到的机制（本机真桥 + 真会话，逐帧采样）。** 两个独立的成因叠在一起：
+
+1. **卡顿**：#384 的 ctxlog 是「切会话就把整份推给前端」。长会话的 `.ctx.jsonl` 一份 151MB / 28264 行，其中 916 条 `request` 行均 93KB（`items` 56MB + `perMessage` 17MB + `header` 13MB）—— 一帧 JSON 出去、前端 parse 完再建视图，主线程卡 ~2 秒（mojo 投递还得把它整段搬过去，实测同帧窗口 `t=2016ms monster`）。
+2. **抖动**：D553 的补页（首帧 60 条，其余 24 条一块在 `requestIdleCallback` 里插到顶部）走的是 `ChatView.prepend()` → `restoreAnchor()` —— **钉住锚点**。那套逻辑是给「往上翻的人」用的：人还在底部跟流时，每块插进来都把视口从底部拽下一整块的高度，下一次 `pin` 再贴回，于是整屏上下甩。代理 `scrollTop` setter 实测 9 秒内 120 次写入中 **116 次来自 `ChatView.pin()`**，写进去的值始终是 `max`，可 `pin()` 的 `expected` 对不上就放弃纠正，视口就停在离底部 200–229px 的位置 300ms 以上。
+
+**决定。**
+
+1. **跟流时补页只贴底、不钉锚**（`web/src/chat.ts` 的 `restoreAnchor()`）：`following && !touching` 的分支直接 `follow()`，并打开一个逐帧窗口（`web/src/chat-follow.ts` 的 `FollowSettler`，每插一块把窗口推到 `now + 260ms`）。原因是补进来的块常带代码块 / 字体，高度在插入后几十毫秒才落定（实测一块 24 条还能再长 160–200px），贴一次、贴三次都会留空当。用户上滚（`stopFollowing()`）立刻停。往上翻的那条路一个字没改。
+2. **ctxlog 改成按需取**：切会话 / 会话起来时桥只发 `{full: true, lazy: true, lines: []}`（`Session.emitContextLogMeta()` → `context-log.ts` 的 `emitCtxLogMeta()`），不再读文件；明细由新的 `GET /api/context/log?id=<会话>` 给，**上下文面板打开时才调**（`ContextSheet.loadContextLog()`，直接 `req<{ lines }>`，不经过 `api` 对象），回来之后自己重画。取明细的那一下（`takeCtxLog()`）把 `ctxBaseline` 对齐到当前行数，之后 `agent_end` 的增量接着推。页面侧不再需要「哪些会话待取」的集合：meta 帧带 `full: true, lines: []`，照常把那格的缓存清空；面板打开时总会取一次，重连 / 重同步把开着的面板清空时也会补取一次（取过数据、缓存却变空了），同一会话正在取时不重复取。`/api/context/insights`（设置 → 上下文洞察）本来就是桥端聚合，不受影响。
+
+**代价 / 可改。**
+
+- 面板打开那一两秒是「空白 → 有数据」：长会话要读文件 + 解析 151MB + 传 150MB JSON（桥端 `JSON.stringify` 也会占一下）。它是一次显式操作，已经比「每次切会话都卡」好得多；再往前一步是**分页 + 剥掉面板不用的字段**（`items` / `perMessage` / `header` 只有「上下文浏览器」的展开视图要），那是另一张票。
+- 逐帧窗口是 260ms：一块 24 条的补页只跑 16 帧左右；补页本身就是 10 秒量级（D553），窗口跟着每块往后推，所以不会中途断。
+- 跟流时如果用户正好在选区 / 拖拽（`touching`），窗口不接管 —— 与 `pin()` 的既有守卫一致。
+
+**验证。**
+
+- 新增 `probes/hydrate-scroll.mjs`：esbuild 把**真** `ChatView` + `hydratedReset` 打包进静态页，喂 400 条合成消息，逐帧量「离底部多远」；每条第 24 条里的一条塞一个 60ms 后才长高的 filler（模拟代码块 / 字体的晚到排版）。**改前**：最长连续 357 帧离底部（最大 2724px）、跑完还差 2724px、坏帧占比 99.4%；**改后**：最长连续 2–3 帧、跑完 0px、坏帧占比 1–2%。反向用例（滚轮关跟流后 `prepend`）仍钉住锚点，位移 0.3px。
+- 线上真会话（2430×1400 视口，逐帧）：`restoreAnchor` 加上跟流分支后 `gap` 从 200–229px 变成 0，12 秒里 lastBot 恒为 1174。
+- 新增 `bridge/tests/context-log-lazy-unit.mjs`（7 条：meta 帧只报「有」且清基线、基线为空时不读文件、取明细后基线对齐、增量只推尾巴、空增量不推帧、路由 200 / 404）与 `web/tests/frames-unit.mjs` 的 meta 帧用例（缓存清空 + 面板重画）；`npm run test:context` 全绿。
+- `probes/context-panel.mjs`（面板渲染、轮次、组字）全绿；`npm --prefix web run typecheck`（含 i18n / ui-style / viewport / 单测）、`npx tsc -p bridge --noEmit` 通过。
+- **没验的**：真桥切一个 151MB 的会话在改动后的耗时（要部署后点一次才能量到）；面板打开时读 150MB 的那一段卡顿没有单独量。
+
+## D557 换脑接管不再一枪定生死：attach 给宽窗口 + 重试，拿不到锁也等一等（用户 2026-12-09「热部署过后，正在执行的会话显示需要接管，但好像会话还在执行」）
 
 **问题。** 11:36 那次热部署之后，7 条会话的页面全退回「只读预览」（`owned=false`），其中还在跑的那条一直在长字 —— 因为 pi 子进程在壳手里，没人杀它，只是没有脑在驱动它。每条会话自己的 pi 日志（`<state>/logs/<id>.log`）在 03:36:57–58 各插了一个 `spawn`，15 秒后又各插一条 `===== ended: link: 壳 attached 超时 =====`：新脑的 `adoptLinked()` 给每条会话发了一个 `attach`，**一个都没回来**。
 
