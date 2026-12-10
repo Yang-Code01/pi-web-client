@@ -19,6 +19,11 @@ export const TAIL_ITEMS = 60;
 const CHUNK_ITEMS = 24;
 /** 一段空闲最多干多久（ms），剩下的留给下一段。 */
 const SLICE_MS = 12;
+/**
+ * 尾部不满一屏时首帧最多再同步补几块（见 `hydratedReset`）。有上限是为了面板藏着（高度 0、永远「不满」）
+ * 时不把整份都同步画掉 —— 那正是 D553 要省的。
+ */
+const FILL_CHUNKS = 4;
 
 interface Deadline {
   timeRemaining(): number;
@@ -95,6 +100,11 @@ export function hydratedReset(chat: ChatView, items: Item[], history?: SessionHi
   const live: SessionHistory = { ...(history ?? { total: items.length }), hasMore: true };
   liveHistory = live;
   chat.reset(tail, live);
+  // 用户 2026-12-10「正在执行的会话还是会抖」：跑着的会话最后几十条多半是工具调用，全折进「N 个操作」一行，
+  // 尾部画出来不满一屏 —— 内容先贴在顶上，补页第一块一到整体跳到底部（实测 99–443px，窗口越高越大）。
+  // 所以首帧就把它补到溢出：同步再插几块，第一次画出来就已经贴底。
+  for (let n = 0; n < FILL_CHUNKS && pending.length && !chat.hasRoomBelow(); n++)
+    chat.prepend("", takeChunk(), pending.length > 0 || hasMoreAtEnd, true);
   scheduled = idle(pump);
 }
 

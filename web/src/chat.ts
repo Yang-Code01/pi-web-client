@@ -627,7 +627,7 @@ export class ChatView {
    * 转录下面还有东西可翻（多于 `BOTTOM_SLACK`）：短会话里上面滚不出旧内容，下面也没有
    * 「回到底部」的去处，那颗钮在那儿只会骗人（D168）。两者共用同一道容差——差几像素不算。
    */
-  private hasRoomBelow(): boolean {
+  hasRoomBelow(): boolean {
     return this.root.scrollHeight - this.root.clientHeight > BOTTOM_SLACK;
   }
 

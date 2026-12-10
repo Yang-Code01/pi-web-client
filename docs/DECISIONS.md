@@ -11357,3 +11357,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **没选的：** 「正文任何节点长高都同步贴底」（观察每个顶层子节点）。它也能修这个抖动，但人点开「N 个操作」、展开折叠这种**人点出来的**长高也会把视口拽到底 —— `probes/ops-expand-scroll.mjs` 的 A / A2 / B 当场变红（D251）。也没给缩略图钉固定高度：小图会被放大，且不知道比例。
 
 **验证。** 新增 `probes/switch-late-image.mjs`（真 `ChatView` + `hydratedReset` 打进静态页，缩略图走 Playwright 路由晚 600ms 才给；在**排在 ChatView 之后的 ResizeObserver** 里采样，量的是绘制前的最终布局 —— 在 rAF 里量会把还没被贴底的中间态当成画面）：改前 3/3 红（最大离底 229px、lastBottom 变动 229px），改后 3/3 绿。测试实例上的真会话（`17f3c564` / `ebccf828` / `b85603e2` 来回切两轮）改后 0 次反向跳动、末帧离底 ≤ 1px。`hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` / `long-card` 全绿；`settle-top` 改前改后都是 4 次红 3 次（既有的时机抖动，与本条无关）；`send-while-reading` 改前就红。
+
+## D568 切到正在执行的会话：尾部不满一屏时首帧就补到溢出（用户 2026-12-10「如果是正在执行的会话，还是会抖 2s 左右」「最近的 ai 回复的 3 条消息抖动」）
+
+**量到的。** 跑着的会话最后几十条多半是工具调用：全折进「N 个操作」一行，或者是只有思考、没有正文的 assistant（`display: none`）。D553 的 `hydratedReset` 首帧只同步画尾部 60 条，这 60 条画出来**不满一屏**：第一帧内容贴在视口顶上，补页第一块一到就溢出、贴底，最后几条整体往下跳。真会话 fcfd38d6（「买切贩卖no9062」）在测试实例里实测：1920×1080 跳 99px，2560×1400 跳 443px（窗口越高越大）；空闲会话的尾部是正文，一画就满屏，所以只有跑着的会话会这样。
+
+**决定。** `chat-hydrate.ts`：`chat.reset(tail)` 之后，只要还有待补的、且 `chat.hasRoomBelow()` 说还没溢出，就**同步**再插一块，最多 `FILL_CHUNKS = 4` 块；第一次画出来就已经贴底。上限是给「面板藏着」留的：高度 0 时永远「不满」，不设上限就等于把整份同步画掉，D553 省下来的那一秒又回来了。`ChatView.hasRoomBelow()` 从 private 改成 public（零行增量）。
+
+**没修的。** 补页期间最后几条每插一块会在 0.3–0.9px 之间晃：内容高度带小数，`scrollTop` 贴到整数 `scrollHeight`，底部对齐差一个小数部分。要消掉得让每块高度取整或改成 `column-reverse` 布局，代价远大于收益；用户若仍觉得抖，先在真浏览器里逐帧量一次再定。
+
+**验证。** 新增 `probes/switch-short-tail.mjs`（真 `ChatView` + `hydratedReset`，尾部 60 条只有首尾可见；绘制帧采样）：改前 2/2 红（最后一条 bottom 变动 482px），改后 2/2 绿（1px）。`web/tests/chat-hydrate-unit.mjs` 加一条：尾部不满时首帧补到满屏就停、面板藏着时最多多补 4 块（改前红）。测试实例上真会话 fcfd38d6：1920×1080 / 2560×1400 两档改后 0 次跳动。`switch-late-image` / `hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` 全绿；`long-card` 改前改后都卡在「echo round」超时（既有，与本条无关）。
