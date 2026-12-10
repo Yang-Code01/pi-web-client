@@ -4,19 +4,19 @@
  * 单独一个模块是为了让 `panel.ts` 留在 800 行内（D498）；这里只有 DOM，状态与回包都在面板里。
  */
 import { createEl as el } from "../chat.ts";
-import { tr } from "../i18n/index.ts";
+import { fmtDate, fmtTime, tr } from "../i18n/index.ts";
 import type { E2eRun } from "./panel.ts";
 
 /** 结果标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
 const RESULT_KEY: Record<E2eRun["result"], string> = { pass: "通过", fail: "失败", blocked: "受阻" };
 const resultLabel = (r: E2eRun["result"]): string => tr(RESULT_KEY[r]);
 
-/** 时间戳 → 「12-08 14:03」（本机时区，够看清先后；列表里不占地方）。 */
+/** 时间戳 → 「2026/12/8 14:03」这类（本机时区，按当前语言格式化）。日期与时刻走 i18n 的两个格式化，不手拼（`docs/I18N.md`）。 */
 export function timeText(at: number): string {
   if (!at) return "";
   const d = new Date(at);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  if (Number.isNaN(d.getTime())) return "";
+  return `${fmtDate(d)} ${fmtTime(d)}`;
 }
 
 export interface RunsOpts {

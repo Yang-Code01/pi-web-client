@@ -140,6 +140,12 @@ test("公告缺 e2e：组退到 category 的第一段（`公司/售后` → `公
   assert.ok(fs.existsSync(path.join(abs, "CASE.md")));
 });
 
+test("category 里的全角 `／` 也当分隔符（与筛选栏 `topCat()` 同一条规则，D559）", () => {
+  const zip = zipOf("冒烟", { "CASE.md": "# 冒烟\n" });
+  const abs = installE2eCase({ id: "x", name: "公告名", category: "公司／售后" }, zip);
+  assert.equal(abs, path.join(e2eRoot(), "公司", "冒烟"));
+});
+
 test("payload 平铺 + 公告什么都没有：组给「未分组」，名字退到条目名", () => {
   const zip = Buffer.from(zipSync({ "payload/CASE.md": new Uint8Array(Buffer.from("# 平铺\n")) }));
   const abs = installE2eCase({ id: "x", name: "平铺用例", category: "" }, zip);

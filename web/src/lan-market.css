@@ -116,6 +116,13 @@
   background: var(--sunken);
 }
 
+/* 输入框自己带 `outline: none`（壳的焦点环只给按钮类，不覆盖普通 input），
+   所以焦点环画在外框上，照 `.notes-head-search:focus` 那一套（UI-STYLE「焦点环统一给」）。 */
+.lan-search:focus-within {
+  border-color: var(--accent-dim);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
 /* 自己画了 .lan-clear 的「×」：原生搜索叉会和它叠在同一块地方（其他搜索框都这么关掉的）。 */
 .lan-search input::-webkit-search-cancel-button,
 .lan-search input::-webkit-search-decoration {

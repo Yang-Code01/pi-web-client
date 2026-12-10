@@ -88,10 +88,12 @@ function firstFilled(...vals: (string | undefined)[]): string {
   return "";
 }
 
-/** `category` 是发布者自由填的字符串（`公司/售后/Jira`，D552）：当组名兜底时只取第一段。 */
+/** `category` 是发布者自由填的字符串（`公司/售后/Jira`，D552）：当组名兜底时只取第一段。
+ *  全角 `／` 也算分隔符 —— 与页面筛选栏的 `topCat()`（`web/src/lan-market-query.ts`）同一条规则，
+ *  中文输入法常打出这个，不切的话整段会被当成组名、`checkName` 再把它拒掉。 */
 function firstSegment(s: string | undefined): string {
   return String(s ?? "")
-    .split("/")[0]
+    .split(/[/／]/)[0]
     .trim();
 }
 
@@ -109,7 +111,7 @@ function cleanId(raw: string): string {
   return raw.replace(/[^\p{L}\p{N} _.-]/gu, "-");
 }
 
-/** 短哈希：只在 id 超 64 字时用，避免两截相同的组名撞到一起。 */
+/** 短哈希（djb2）：市场 id 的尾巴，见 `marketId()`。 */
 function shortHash(text: string): string {
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
