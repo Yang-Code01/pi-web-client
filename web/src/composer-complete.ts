@@ -35,6 +35,7 @@ const BUILTIN_COMMANDS: [string, string][] = [
   ["changelog", tr("pi 更新日志")],
   ["whatsnew", tr("本项目的更新日志（不是 pi 的）")],
   ["share", tr("上传会话、生成查看链接（Radius 或私有 gist）")],
+  ["sent-chat-to-someone", tr("把当前会话发给内网通好友")],
   ["bug", tr("给 pi 开发者提交 bug 报告（/bug 描述）")],
   ["login", tr("登录模型 provider（API key / OAuth）")],
   ["logout", tr("登出某个 provider")],

@@ -380,6 +380,47 @@ export async function loadEntryImage(
 }
 
 /**
+ * 读完整会话（不抹图片、不按预算裁头）。导出当前分支的快照要原样保留附件；
+ * `loadEntries()` 是给界面读的，它会把 base64 抹掉、从头部裁掉正文。
+ *
+ * 坏行跳过而不是整份失败：pi 的会话文件在崩溃时可能留半行，能读多少算多少。
+ */
+export async function readAllEntries(
+  file: string,
+): Promise<{ header: SessionHeader | null; entries: SessionEntry[]; bad: number }> {
+  let header: SessionHeader | null = null;
+  const entries: SessionEntry[] = [];
+  let bad = 0;
+  const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
+  try {
+    for await (const line of rl) {
+      if (!line.trim()) continue;
+      let value: unknown;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        bad += 1;
+        continue;
+      }
+      if (!value || typeof value !== "object") {
+        bad += 1;
+        continue;
+      }
+      const entry = value as SessionEntry;
+      if (entry.type === "session" && !header) {
+        header = entry as unknown as SessionHeader;
+        continue;
+      }
+      if (typeof entry.type === "string" && typeof entry.id === "string") entries.push(entry);
+      else bad += 1;
+    }
+  } finally {
+    rl.close();
+  }
+  return { header, entries, bad };
+}
+
+/**
  * 一次最多读进内存多少原始字节。正常会话文件远小于它；再大就是病态输入（读一次要几秒、
  * 瞬时吃几百 MB 堆），退回「只读尾部」，剩下的交给 `loadEntries()` 的内容预算去裁。
  */
@@ -462,4 +503,22 @@ export function loadEntries(file: string, maxBytes = 16 * 1024 * 1024): LoadResu
     size: stat.size,
     mtime: stat.mtimeMs,
   };
+}
+
+/** First line of a session file, parsed (or null). */
+export function readHeader(file: string): { type?: string; version?: number; id?: string; cwd?: string } | null {
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      const buf = Buffer.alloc(64 * 1024);
+      const n = fs.readSync(fd, buf, 0, buf.length, 0);
+      const line = buf.subarray(0, n).toString("utf8").split("\n")[0];
+      const head = JSON.parse(line) as { type?: string; version?: number; id?: string; cwd?: string } | null;
+      return head?.type === "session" ? head : null;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
 }

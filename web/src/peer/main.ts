@@ -36,6 +36,14 @@ import { renderContactDetail as contactDetailView, type ContactDetailHost } from
 import { mountPicker, mentionPeopleOf, warnAt, type MentionUser } from "./mention-picker.ts";
 import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
+import { sizeOf } from "../ui-util.ts";
+import {
+  claimedByShare,
+  sessionShareCard,
+  sessionShareOf,
+  type SessionShareCardHost,
+  type SessionShareInfo,
+} from "./session-share-card.ts";
 import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";
@@ -47,7 +55,6 @@ import { callButton, callCard, callLabel, initCallHost, type CallSummary } from 
 import { groupCallButton } from "./group-call-modal.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { polls } from "./peer-polls.ts";
-
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
  *
@@ -55,16 +62,13 @@ import { polls } from "./peer-polls.ts";
  * 「轨道 + 列表 + 主区」三栏，窄的时候退回单栏钻取（列表 ↔ 内容）。因为整个页面
  * 既可能全屏、也可能塞在 1000px 的弹框 iframe 里，看视口宽度会判错。
  */
-
 applyLang(bootLang());
-
 // 主题跟主界面走（D350）：同源，读同一份 `pi.prefs`。主界面在设置里换了主题 / 强调色时，
 // 别的文档（包括开着的这个 iframe）会收到 `storage` 事件 —— 当场重画，不用关了重开。
 bootTheme();
 window.addEventListener("storage", (ev) => {
   if (ev.key === "pi.prefs" || ev.key === null) bootTheme();
 });
-
 // 塞在弹框 iframe 里时，外层已经有「内网通 / 关闭」那一行标题了，这页的顶栏就不用再写一遍名字。
 if (window.self !== window.top) document.body.classList.add("embedded");
 
@@ -131,6 +135,7 @@ interface PeerView {
 }
 
 /** 设置页「上传过的」里的一张（peer 的 avatarHistory + 本地文件）。 */
+
 interface UploadRow {
   hash: string;
   id: string;
@@ -179,6 +184,8 @@ interface Entry extends GameEntryFields {
   call?: CallSummary;
   /** `kind:"note"` 的记录包（#507）。 */
   note?: NoteInfo;
+  /** #994：`kind:"text"` 的会话分享卡（旧版本忽略它，只看 fallback 文字与文件）。 */
+  sessionShare?: SessionShareInfo;
   /** 视图字段（peer 折叠出来，不落盘）：这条已经被撤回。 */
   recalled?: boolean;
   /** 视图字段：这条被后面某条 `kind:"edit"` 改过（时间旁挂「已编辑」）。 */
@@ -588,18 +595,6 @@ function dayLabel(ts: number): string {
   y.setDate(y.getDate() - 1);
   if (same(d, y)) return tr("昨天");
   return fmtDate(ts);
-}
-
-function sizeOf(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let n = bytes;
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
 }
 
 function percentOf(t: Transfer): number {
@@ -2474,7 +2469,7 @@ function noteCard(e: Entry, t: Thread, mine: boolean): HTMLElement {
   if (missing) card.append(h("div", "nmiss", tr("还差 {p1} 张图", { p1: String(missing) })));
   const foot = h("div", "nfoot");
   const who = nameOf(e.from.nodeId, e.from.nickname);
-  foot.append(h("span", "nfrom", [who, e.from.hostname || t.hostname, clock(e.at)].join(" · ")));
+  foot.append(h("span", "nfrom", [who, e.from.hostname ?? t.hostname, clock(e.at)].join(" · ")));
   const acts = h("div", "nacts");
   const preview = h("button", "link", tr("预览")) as HTMLButtonElement;
   preview.addEventListener("click", () => showNotePeek(e, t));
@@ -2514,7 +2509,6 @@ function shotThumb(shot: NoteShotInfo): HTMLElement {
   return img;
 }
 
-/** 接受：桥端原子导入，成功后本地卡片变「已接受」，面板由 broadcast 刷新。 */
 async function acceptNote(e: Entry, t: Thread, btn: HTMLButtonElement): Promise<void> {
   btn.disabled = true;
   const label = btn.textContent;
@@ -2684,6 +2678,9 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
       mine ? tr("你撤回了一条消息") : tr("{p1} 撤回了一条消息", { p1: nameOf(e.from.nodeId, e.from.nickname) }),
     );
   }
+  // #994：这张分享卡的文件消息由卡片认领，不再单独画一个文件气泡。
+  if (e.kind === "file" && claimedByShare(e.id, S.msgs)) return h("div", "share-file-claimed");
+  const share = sessionShareOf(e);
   const msg = h("div", `msg${mine ? " mine" : ""}${e.announce ? " announce" : ""}`);
   msg.dataset.id = e.id;
   const who = nameOf(e.from.nodeId, e.from.nickname);
@@ -2712,6 +2709,8 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     box.append(callCard(e.text, e.call, t.nodeId, calls));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
+  } else if (share) {
+    box.append(sessionShareCard(e, t, mine, sessionShareHost));
   } else if (e.kind === "mixed" && e.parts) {
     box.append(mixedCardNode(e, mine, mixedHost));
   } else if (e.kind === "file" && e.file && picKind(e)) {
@@ -3205,7 +3204,6 @@ function sysTip(e: Entry): HTMLElement {
   else if (info?.op === "publisher") text = tr("{p1} 成了新的发布者，之后的更新公告由它发", { p1: names || actor });
   return h("div", "graytip", text || e.text || "");
 }
-
 function leftBar(t: Thread): HTMLElement {
   const bar = h("div", "compose leftbar");
   bar.append(h("span", "", tr("你已退出这个群，收不到也发不了新消息")));
@@ -3213,20 +3211,25 @@ function leftBar(t: Thread): HTMLElement {
   if (t.group?.announceOnly) bar.append(btnEl(tr("重新加入"), "btn", () => void rejoinUpdates(t)));
   return bar;
 }
-
 /** D451：公告卡 / 设置卡共用的一套入口与命令行（评审 #29/#30）。 */
 const MD_OPTS = { tables: false, imageSrc: () => null, openPath: (p: string) => void copyPath(p) };
+const sessionShareHost: SessionShareCardHost = {
+  layer: layerEl,
+  closeLayer,
+  getJson,
+  toast,
+  nameOf,
+  fileEntry: (id) => S.msgs.find((m) => m.id === id),
+};
 const UPDATE_LOG_URL = "/?settings=whatsnew";
 const UPDATE_TOOLS_URL = "/?settings=tools";
 const MANUAL_UPDATE = "git pull && npm install && npm start";
-
 /** D451：只读更新组 —— 公告只认发布者，所以本机不是发布者就没有输入框。 */
 function readonlyGroup(t: Thread): boolean {
   const me = myId();
   // 首屏还没拿到 nodeId、或旧快照没写 publisher 时，宁可当只读：别让成员看到输入框再被协议侧拒（评审 #28）。
   return Boolean(t.group?.announceOnly && (!me || t.group.publisher !== me));
 }
-
 /** 只读更新组底部那条：说明为什么不能发，顺带告诉本机它已经订阅上了。 */
 function announceBar(t: Thread): HTMLElement {
   const bar = h("div", "compose readonlybar");
@@ -3234,7 +3237,6 @@ function announceBar(t: Thread): HTMLElement {
   bar.append(h("span", "", tr("这是只读的更新组：只有 {p1} 能发公告", { p1: who })));
   return bar;
 }
-
 /**
  * D451 更新公告卡片：仓库 + 短提交 + 批次标题，正文按公日志里的分组（`###`）重画，
  * 底下两颗链接分别落到主界面的「日志」与「工具」页；不再内置「立即更新」按钮。
@@ -3277,7 +3279,6 @@ function announceCard(e: Entry, a: NonNullable<Entry["announce"]>): HTMLElement 
   card.append(acts);
   return card;
 }
-
 /** 重新加入更新组（D451）：清掉本机 opt-out，发布者 10 秒内会把快照重新送过来。 */
 async function rejoinUpdates(t?: Thread): Promise<void> {
   const id = t?.nodeId ?? S.updates?.groupId;
@@ -3293,7 +3294,6 @@ async function rejoinUpdates(t?: Thread): Promise<void> {
     toast((err as Error).message);
   }
 }
-
 async function postGroup(body: Record<string, unknown>): Promise<{ group?: { id: string; name: string } }> {
   const data = (await postJson("/api/peer/groups", body)) as { group?: { id: string; name: string } };
   await loadThreads();
