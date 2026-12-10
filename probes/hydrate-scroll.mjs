@@ -16,27 +16,12 @@
  *
  * Run: node probes/hydrate-scroll.mjs
  */
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadPlaywright } from "../tools/playwright.mjs";
+import { srcOf, withChatPage } from "./_chat-page.mjs";
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const esbuild = createRequire(path.join(REPO, "web", "package.json"))("esbuild");
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hydrate-scroll-"));
-
-const chatSrc = path.join(REPO, "web", "src", "chat.ts").replace(/\\/g, "/");
-const hydrateSrc = path.join(REPO, "web", "src", "chat-hydrate.ts").replace(/\\/g, "/");
-const stylesSrc = path.join(REPO, "web", "src", "styles.css").replace(/\\/g, "/");
-
-fs.writeFileSync(
-  path.join(tmp, "entry.ts"),
-  `import ${JSON.stringify(stylesSrc)};
-import { ChatView } from ${JSON.stringify(chatSrc)};
-import { hydratedReset } from ${JSON.stringify(hydrateSrc)};
-import type { Item } from ${JSON.stringify(path.join(REPO, "web", "src", "types.ts").replace(/\\/g, "/"))};
+const entryTs = `import ${srcOf("styles.css")};
+import { ChatView } from ${srcOf("chat.ts")};
+import { hydratedReset } from ${srcOf("chat-hydrate.ts")};
+import type { Item } from ${srcOf("types.ts")};
 
 function makeItems(seed: number, n: number): Item[] {
   const out: Item[] = [];
@@ -100,37 +85,9 @@ const chat = new ChatView(host);
     bot: r ? r.bottom : null,
   };
 };
-`,
-);
+`;
 
-fs.writeFileSync(
-  path.join(tmp, "index.html"),
-  `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="out/entry.css"></head>
-<body><div id="app"><div class="pane chat-scroll" style="height:700px"></div></div><script src="out/entry.js"></script></body></html>`,
-);
-
-await esbuild.build({
-  entryPoints: [path.join(tmp, "entry.ts")],
-  bundle: true,
-  outdir: path.join(tmp, "out"),
-  loader: { ".woff2": "file", ".woff": "file", ".svg": "file", ".png": "file" },
-  logLevel: "error",
-});
-
-let failed = 0;
-const check = (ok, msg) => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${msg}`);
-  if (!ok) failed++;
-};
-
-const { chromium } = await loadPlaywright();
-const browser = await chromium.launch();
-try {
-  const page = await (await browser.newContext({ locale: "zh-CN", viewport: { width: 1200, height: 900 } })).newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(pathToFileURL(path.join(tmp, "index.html")).href);
-  await page.waitForFunction(() => typeof window.__run === "function");
+await withChatPage({ name: "hydrate-scroll", entryTs }, async ({ page, check }) => {
   // 先打开「晚到的排版」，否则合成气泡高度一次到位，量不出真实会话里那一两百像素的空当。
   await page.evaluate(() => window.__lateGrow());
 
@@ -202,11 +159,4 @@ try {
   const drift = Math.abs(pinned.after - pinned.before);
   check(drift <= 3, `往上翻时插块钉住锚点：位移 ${drift.toFixed(1)}px（<=3）`);
   check(pinned.stAfter < pinned.max - 1, "往上翻之后没有被「贴底」拽回最下面");
-
-  check(errors.length === 0, `没有页面异常${errors.length ? "：" + errors[0] : ""}`);
-} finally {
-  await browser.close();
-}
-
-console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
-process.exitCode = failed ? 1 : 0;
+});

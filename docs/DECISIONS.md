@@ -11380,3 +11380,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么要求写全三段。** `MIN_PI_VERSION` 必须写 `1.9.0` 而不是 `1.90`：`parseSemver("1.90")` 是 `[1,90,0]`，比 `1.9.0` 新，会把正在跑的版本判成「太旧」；反过来 `piTooOld("1.90.0")` 为 false 是对的（按数字比，不是字符串）。单测里两条都钉了。
 
 **代价 / 可改。** ①1.6–1.8 的机器 `npm start` 会被启动关卡拦一次（`scripts/bootstrap.mjs` 的 `checkStart`），跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 就好；已经 ≥1.9.0 的机器无动作。②`test:deps` 仍不在 CI 里（`.github/workflows/ci.yml` 只跑 `format:check` / `lint` / `size-budget` / `typecheck`），所以它红了半个月没人知道 —— 要不要把它挂进 CI 是另一条决定，本条只把测试恢复成绿。③`rpiv-config` 会跟着升到 `^2.16.0`，属正常依赖升级。
+
+## D569 切到正在执行的会话：尾部不满一屏时首帧就补到溢出（用户 2026-12-10「如果是正在执行的会话，还是会抖 2s 左右」「最近的 ai 回复的 3 条消息抖动」）
+
+**量到的。** 跑着的会话最后几十条多半是工具调用：全折进「N 个操作」一行，或者是只有思考、没有正文的 assistant（`display: none`）。D553 的 `hydratedReset` 首帧只同步画尾部 60 条，这 60 条画出来**不满一屏**：第一帧内容贴在视口顶上，补页第一块一到就溢出、贴底，最后几条整体往下跳。真会话 fcfd38d6（「买切贩卖no9062」）在测试实例里实测：1920×1080 跳 99px，2560×1400 跳 443px（窗口越高越大）；空闲会话的尾部是正文，一画就满屏，所以只有跑着的会话会这样。
+
+**决定。** `chat-hydrate.ts`：`chat.reset(tail)` 之后，只要还有待补的、且 `chat.hasRoomBelow()` 说还没溢出，就**同步**再插一块，最多 `FILL_CHUNKS = 4` 块；第一次画出来就已经贴底。上限是给「面板藏着」留的：高度 0 时永远「不满」，不设上限就等于把整份同步画掉，D553 省下来的那一秒又回来了。`ChatView.hasRoomBelow()` 从 private 改成 public（零行增量）。
+
+**没修的。** 补页期间最后几条每插一块会在 0.3–0.9px 之间晃：内容高度带小数，`scrollTop` 贴到整数 `scrollHeight`，底部对齐差一个小数部分。要消掉得让每块高度取整或改成 `column-reverse` 布局，代价远大于收益；用户若仍觉得抖，先在真浏览器里逐帧量一次再定。
+
+**验证。** 新增 `probes/switch-short-tail.mjs`（真 `ChatView` + `hydratedReset`，尾部 60 条只有首尾可见；绘制帧采样）：改前 2/2 红（最后一条 bottom 变动 482px），改后 2/2 绿（1px）。`web/tests/chat-hydrate-unit.mjs` 加一条：尾部不满时首帧补到满屏就停、面板藏着时最多多补 4 块（改前红）。测试实例上真会话 fcfd38d6：1920×1080 / 2560×1400 两档改后 0 次跳动。`switch-late-image` / `hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` 全绿；`long-card` 改前改后都卡在「echo round」超时（既有，与本条无关）。
+
+**补记（2026-12-10，评审）：块数上限换成可见高度 + 时间预算。** `FILL_CHUNKS = 4` 把两件事混成了一条路：（a）面板藏着（高度 0）时不能整份同步画；（b）窗口高、往回几十条又都是折叠 / 隐藏行时窗口照样不满足。真会话里这很常见（一轮几十个工具调用），按块数截断只补到 96 条就停，高窗口第一帧仍不满一屏、补页第一块一到照旧整体下跳。现在：`chat.root.clientHeight === 0` 时一块都不补（面板藏着，量不出「满没满」，这正是上限要防的），有高度时补到溢出、只受 `FILL_MS = 16` 的预算约束（别把整份同步画掉）。`ChatView.root` 从 `private` 改成 `readonly`（零行增量，与 `hasRoomBelow` 同理）。单测改用导出的 `CHUNK_ITEMS`，并把「藏着的面板」的断言改成「一块都不补」；`probes/switch-short-tail.mjs` 加一档 2560×1500 + 尾部 200 条全折叠 —— 旧的块数上限量到 1258px 跳动，现在 1px。三个探针共用的脚手架抽到 `probes/_chat-page.mjs`（临时页 + esbuild + 浏览器 + 哨兵采样），修采样时机只改一处。
+
