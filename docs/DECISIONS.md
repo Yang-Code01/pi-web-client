@@ -11381,7 +11381,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** ①1.6–1.8 的机器 `npm start` 会被启动关卡拦一次（`scripts/bootstrap.mjs` 的 `checkStart`），跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 就好；已经 ≥1.9.0 的机器无动作。②`test:deps` 仍不在 CI 里（`.github/workflows/ci.yml` 只跑 `format:check` / `lint` / `size-budget` / `typecheck`），所以它红了半个月没人知道 —— 要不要把它挂进 CI 是另一条决定，本条只把测试恢复成绿。③`rpiv-config` 会跟着升到 `^2.16.0`，属正常依赖升级。
 
-## D569 内网通加语音通话与屏幕共享：1:1 走 P2P，群通话由发起者内嵌 werift SFU，只转发最响 6 路
+## D569 切到正在执行的会话：尾部不满一屏时首帧就补到溢出（用户 2026-12-10「如果是正在执行的会话，还是会抖 2s 左右」「最近的 ai 回复的 3 条消息抖动」）
+
+**量到的。** 跑着的会话最后几十条多半是工具调用：全折进「N 个操作」一行，或者是只有思考、没有正文的 assistant（`display: none`）。D553 的 `hydratedReset` 首帧只同步画尾部 60 条，这 60 条画出来**不满一屏**：第一帧内容贴在视口顶上，补页第一块一到就溢出、贴底，最后几条整体往下跳。真会话 fcfd38d6（「买切贩卖no9062」）在测试实例里实测：1920×1080 跳 99px，2560×1400 跳 443px（窗口越高越大）；空闲会话的尾部是正文，一画就满屏，所以只有跑着的会话会这样。
+
+**决定。** `chat-hydrate.ts`：`chat.reset(tail)` 之后，只要还有待补的、且 `chat.hasRoomBelow()` 说还没溢出，就**同步**再插一块，最多 `FILL_CHUNKS = 4` 块；第一次画出来就已经贴底。上限是给「面板藏着」留的：高度 0 时永远「不满」，不设上限就等于把整份同步画掉，D553 省下来的那一秒又回来了。`ChatView.hasRoomBelow()` 从 private 改成 public（零行增量）。
+
+**没修的。** 补页期间最后几条每插一块会在 0.3–0.9px 之间晃：内容高度带小数，`scrollTop` 贴到整数 `scrollHeight`，底部对齐差一个小数部分。要消掉得让每块高度取整或改成 `column-reverse` 布局，代价远大于收益；用户若仍觉得抖，先在真浏览器里逐帧量一次再定。
+
+**验证。** 新增 `probes/switch-short-tail.mjs`（真 `ChatView` + `hydratedReset`，尾部 60 条只有首尾可见；绘制帧采样）：改前 2/2 红（最后一条 bottom 变动 482px），改后 2/2 绿（1px）。`web/tests/chat-hydrate-unit.mjs` 加一条：尾部不满时首帧补到满屏就停、面板藏着时最多多补 4 块（改前红）。测试实例上真会话 fcfd38d6：1920×1080 / 2560×1400 两档改后 0 次跳动。`switch-late-image` / `hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` 全绿；`long-card` 改前改后都卡在「echo round」超时（既有，与本条无关）。
+
+**补记（2026-12-10，评审）：块数上限换成可见高度 + 时间预算。** `FILL_CHUNKS = 4` 把两件事混成了一条路：（a）面板藏着（高度 0）时不能整份同步画；（b）窗口高、往回几十条又都是折叠 / 隐藏行时窗口照样不满足。真会话里这很常见（一轮几十个工具调用），按块数截断只补到 96 条就停，高窗口第一帧仍不满一屏、补页第一块一到照旧整体下跳。现在：`chat.root.clientHeight === 0` 时一块都不补（面板藏着，量不出「满没满」，这正是上限要防的），有高度时补到溢出、只受 `FILL_MS = 16` 的预算约束（别把整份同步画掉）。`ChatView.root` 从 `private` 改成 `readonly`（零行增量，与 `hasRoomBelow` 同理）。单测改用导出的 `CHUNK_ITEMS`，并把「藏着的面板」的断言改成「一块都不补」；`probes/switch-short-tail.mjs` 加一档 2560×1500 + 尾部 200 条全折叠 —— 旧的块数上限量到 1258px 跳动，现在 1px。三个探针共用的脚手架抽到 `probes/_chat-page.mjs`（临时页 + esbuild + 浏览器 + 哨兵采样），修采样时机只改一处。
+
+## D570 内网通加语音通话与屏幕共享：1:1 走 P2P，群通话由发起者内嵌 werift SFU，只转发最响 6 路
 
 **问题。** 内网通现在只有文字、文件与记录包，用户要加「语音通话 + 通话中共享屏幕」。1:1 与群都要；群要支持 10 人以上，实际按群成员上限 50 人设计。全互联 mesh 在 50 人时是 50×49 = 2450 路音频、约 100Mbps，每人还要 49 个编码器，不可行；引入 LiveKit / mediasoup 这类外部 SFU 又要多一个常驻进程与一套部署，和「内网通就是两台机器之间的 HTTP」这个形态不搭。
 
@@ -11403,4 +11415,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** ①**主持人信任**：SFU 在发起者机器上，媒体在发起者处解密，发起者理论上能录音；群通话首次使用给一次性提示，敏感通话用 1:1 P2P。②**主持人故障**：发起者进程崩溃 / 机器睡眠 = 全员中断，不能迁移；主持人关标签页则 SFU 继续但没人能全员静音 / 停止共享。③**50 人是目标不是承诺**：werift 能否在不解码的情况下把一个远端 track 转发给多个 sender 是生死线，阶段 4 先做 10 接收端 spike、再跑 50 客户端音视频压测；不过就把实测数字带回来重新定上限，不悄悄降级。④**没有 TURN**：只支持同一局域网 / 可直达网段，跨 NAT、VPN、AP 隔离不保证；隧道 / 公网 HTTPS 下混合内容会拦掉。⑤`werift` 是 `peer` 的第一颗 runtime 依赖（纯 TS，无原生模块），固定精确版本。⑥首次群通话 Windows 可能弹防火墙，需允许 node.exe 的专用网络；UDP 端口建议固定 40000–40100。⑦共享画质按人数降档是全局的，不按每个订阅者的带宽单独降；50 人时 720p15 看文字会糊，这是「放视频 / 动画」优先的取舍，以后可加「优化文字」开关。
 
-**验证。** 本 PR 只落设计：`docs/peer-call.md`、`GLOSSARY.md` 的 8 个术语、本条 D569；不改代码。实施按 `docs/peer-call.md` §9 分四阶段，每阶段一个 PR：阶段 2 是 peer 通话核心 + 1:1（`peer/tests/call-unit.mjs`、`probes/peer-call.mjs`），阶段 3 是群 SFU（`peer/tests/call-sfu.mjs` 6 客户端 CI 冒烟 + `call-load.mjs` 50 客户端**纯音频**手动压测，**音频压测通过才合**），阶段 4 是屏幕共享（先做 10 接收端转发 spike，再跑 50 客户端「音频 + 720p15 共享」压测；`probes/peer-call-share.mjs` 断言视频帧、系统声音、第二人共享被拒、主持人强制停止，**压测通过才合**），阶段 5 是重连 / 多标签 / 勿扰 / 150% 字号探针。每阶段都要过 `npm run lint`、`npm --prefix web run typecheck`、`npm run size-budget` 与现有 peer 探针。
+**验证。** 本 PR 只落设计：`docs/peer-call.md`、`GLOSSARY.md` 的 8 个术语、本条 D570；不改代码。实施按 `docs/peer-call.md` §9 分四阶段，每阶段一个 PR：阶段 2 是 peer 通话核心 + 1:1（`peer/tests/call-unit.mjs`、`probes/peer-call.mjs`），阶段 3 是群 SFU（`peer/tests/call-sfu.mjs` 6 客户端 CI 冒烟 + `call-load.mjs` 50 客户端**纯音频**手动压测，**音频压测通过才合**），阶段 4 是屏幕共享（先做 10 接收端转发 spike，再跑 50 客户端「音频 + 720p15 共享」压测；`probes/peer-call-share.mjs` 断言视频帧、系统声音、第二人共享被拒、主持人强制停止，**压测通过才合**），阶段 5 是重连 / 多标签 / 勿扰 / 150% 字号探针。每阶段都要过 `npm run lint`、`npm --prefix web run typecheck`、`npm run size-budget` 与现有 peer 探针。

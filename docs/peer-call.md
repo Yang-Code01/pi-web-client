@@ -1,7 +1,7 @@
 # PLAN · 内网通语音通话与屏幕共享
 
-> 状态：设计已定，待实施（2026-12-08 与用户逐轮确认，决定记在 `docs/DECISIONS.md` D569）。
-> 本文是实施依据；改设计先改这里，再改 D569。
+> 状态：设计已定，待实施（2026-12-08 与用户逐轮确认，决定记在 `docs/DECISIONS.md` D570）。
+> 本文是实施依据；改设计先改这里，再改 D570。
 
 ## 1. 目标
 
@@ -336,7 +336,7 @@ export interface CallPayload {
 
 ### 阶段 1（本 PR）：设计文档
 
-- `docs/peer-call.md`（本文）、`GLOSSARY.md` 术语、`docs/DECISIONS.md` D569。
+- `docs/peer-call.md`（本文）、`GLOSSARY.md` 术语、`docs/DECISIONS.md` D570。
 - 不改代码。
 
 ### 阶段 2：peer 通话核心 + 1:1
@@ -387,4 +387,4 @@ export interface CallPayload {
 
 ## 12. 名词
 
-见 `GLOSSARY.md` 的「语音通话」「群通话」「会议卡片」「通话主机」「通话令牌」「共享屏幕」「最响 6 路」「通话浮条」。决定与理由见 D569。
+见 `GLOSSARY.md` 的「语音通话」「群通话」「会议卡片」「通话主机」「通话令牌」「共享屏幕」「最响 6 路」「通话浮条」。决定与理由见 D570。

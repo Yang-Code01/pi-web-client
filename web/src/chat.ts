@@ -525,7 +525,7 @@ export class ChatView {
   /** #341: toolCallId → 那一行所在的分组。结果帧晚到（用户已经发下一句）时也还能落回原来的卡。 */
   private todoRows = new Map<string, { group: TodoGroup; update: TodoUpdate }>();
 
-  private root: HTMLElement;
+  readonly root: HTMLElement; // chat-hydrate 补页要量面板有没有可见高度（D569）
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -627,7 +627,7 @@ export class ChatView {
    * 转录下面还有东西可翻（多于 `BOTTOM_SLACK`）：短会话里上面滚不出旧内容，下面也没有
    * 「回到底部」的去处，那颗钮在那儿只会骗人（D168）。两者共用同一道容差——差几像素不算。
    */
-  private hasRoomBelow(): boolean {
+  hasRoomBelow(): boolean {
     return this.root.scrollHeight - this.root.clientHeight > BOTTOM_SLACK;
   }
 

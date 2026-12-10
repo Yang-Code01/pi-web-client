@@ -16,9 +16,14 @@ import type { Item, SessionHistory } from "./types.ts";
 /** 首帧同步画多少条：一屏 6–8 条，留足余量，滚一下也不用等补页。 */
 export const TAIL_ITEMS = 60;
 /** 一块补多少条。 */
-const CHUNK_ITEMS = 24;
+export const CHUNK_ITEMS = 24;
 /** 一段空闲最多干多久（ms），剩下的留给下一段。 */
 const SLICE_MS = 12;
+/**
+ * 首帧同步补到溢出最多花多久（ms，见 `hydratedReset`）。预算是给「别把整份同步画掉」设的（D553 省下来的那一秒）；
+ * 不按块数截断，是因为跑着的会话往回几十条可能仍是折叠 / 隐藏行，写死块数会让高窗口照样补不满一屏（D569）。
+ */
+const FILL_MS = 16;
 
 interface Deadline {
   timeRemaining(): number;
@@ -95,6 +100,15 @@ export function hydratedReset(chat: ChatView, items: Item[], history?: SessionHi
   const live: SessionHistory = { ...(history ?? { total: items.length }), hasMore: true };
   liveHistory = live;
   chat.reset(tail, live);
+  // 用户 2026-12-10「正在执行的会话还是会抖」：跑着的会话最后几十条多半是工具调用，全折进「N 个操作」一行，
+  // 尾部画出来不满一屏 —— 内容先贴在顶上，补页第一块一到整体跳到底部（实测 99–443px，窗口越高越大）。
+  // 所以首帧就把它补到溢出：同步再插几块，第一次画出来就已经贴底。
+  // 面板没有可见高度时一块都不补：量不出「满没满」，补下去只会把整份同步画掉。
+  if (chat.root.clientHeight > 0) {
+    const until = performance.now() + FILL_MS;
+    while (pending.length && !chat.hasRoomBelow() && performance.now() < until)
+      chat.prepend("", takeChunk(), pending.length > 0 || hasMoreAtEnd, true);
+  }
   scheduled = idle(pump);
 }
 
