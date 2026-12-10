@@ -27,6 +27,7 @@ npm run test:hotdeploy                                                # 热部�
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
 node probes/hydrate-scroll.mjs                                        # 切会话补页：跟流时不许抖（晚到排版的块也算，D556）
+node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D558）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行

@@ -11208,3 +11208,19 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - `bridge/tests/adopt-retry-unit.mjs`（新）：① 第一次超时、重试落地 → 两次都是 25 s 窗口、全程无 exit、链路仍活；② 一直超时 → 正好 2 次、原因原样交回；③ 非接管路径 → 只试 1 次、仍用默认窗口；④ 壳说 `no-child` → 不重试，照旧 spawn；⑤ `takeLockOrWait`：前两次拿不到、第三次拿到；一直被占则 3 次后放弃；⑥ 重试窗口里链路先结算 → 只 attach 一次；⑦ 快照里带着已经实时处理过的行 → 只处理一次；⑧ 同一张表单被 `pendingUi` 再交回来 → 只出现一次。把 `ADOPT_LINK_ATTEMPTS` 临时改成 1 → ①红，改回 → 绿。
 - `bridge/tests/host-real-brain-e2e.mjs`（真壳 + 真脑 + 假 pi，含换脑后接管）：改后 **3/3 绿**；同一台机器、同一时段改前 **5 次红 4 次**，红法就是上面第 4 条。
 - `bridge/tests/rpc-linked-unit.mjs`、`npm run lint`、`npm run format:check`、`node tools/size-budget.mjs`、`npm run typecheck`（含 web 的 i18n / ui-style / viewport 守卫与 44 个单测）全过。
+
+## D558 切会话后图片晚到不再把正文甩下去再弹回来（用户 2026-12-10「切换会话的时候，会话记录里面的内容会上下抖动」）
+
+**症状。** D556 管住了补页之后，切到某些会话仍然是「往下一跳、再弹回」，有时干脆停在离底部 126px 的地方。
+
+**量到的机制（测试实例 + 真会话，逐帧 + ResizeObserver 记账）。** 跳动的那一帧里长高的是**用户气泡里的缩略图**：`img` 是 `loading="lazy"`、没有预留尺寸，切过去贴底之后几百毫秒才到，从 0 撑到 125–200px；紧跟着折叠判定（`foldable` 的 `has-fold`）再长 29px。那时 D556 的逐帧窗口（260ms）早已关闭，root 的 ResizeObserver 只看视口不看内容，于是最后一条消息往下推 157–229px，靠后来某次顺带的 `scheduleScroll` 才贴回（或者一直贴不回）。会话 `ebccf828` 实测 lastBottom `733 → 938 → 974 → 733`。
+
+**决定。** `web/src/chat-follow.ts` 新增 `ContentStick`：
+
+1. root 上捕获阶段监听图片 `load`，跟流（`following && !touching && !pendingJump`）时**同步**贴底 —— 读 `scrollHeight` 当场把带图片尺寸的布局做完，贴完才绘制，中间那一帧不会画出来。
+2. 折叠 / 长消息卡的判定在 ResizeObserver 里**翻了状态**时调一次 `now()`：祖先在同一帧里收不到第二轮通知，得自己贴。
+3. root 自己的那个 ResizeObserver（输入框长高、窗口拉伸）收进同一个类，行为不变。
+
+**没选的：** 「正文任何节点长高都同步贴底」（观察每个顶层子节点）。它也能修这个抖动，但人点开「N 个操作」、展开折叠这种**人点出来的**长高也会把视口拽到底 —— `probes/ops-expand-scroll.mjs` 的 A / A2 / B 当场变红（D251）。也没给缩略图钉固定高度：小图会被放大，且不知道比例。
+
+**验证。** 新增 `probes/switch-late-image.mjs`（真 `ChatView` + `hydratedReset` 打进静态页，缩略图走 Playwright 路由晚 600ms 才给；在**排在 ChatView 之后的 ResizeObserver** 里采样，量的是绘制前的最终布局 —— 在 rAF 里量会把还没被贴底的中间态当成画面）：改前 3/3 红（最大离底 229px、lastBottom 变动 229px），改后 3/3 绿。测试实例上的真会话（`17f3c564` / `ebccf828` / `b85603e2` 来回切两轮）改后 0 次反向跳动、末帧离底 ≤ 1px。`hydrate-scroll` / `session-switch` / `scroll-race` / `ops-expand-scroll` / `composer-grow` / `jump-nothing-below` / `long-card` 全绿；`settle-top` 改前改后都是 4 次红 3 次（既有的时机抖动，与本条无关）；`send-while-reading` 改前就红。

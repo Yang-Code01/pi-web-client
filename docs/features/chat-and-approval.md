@@ -65,4 +65,5 @@ node bridge/tests/approval-expiry.mjs    # 审批与问卷过期：没人看就�
 node bridge/tests/gate-modes.mjs         # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具
 npm run test:context                     # 上下文日志：七类拆分、逐请求快照、旧日志不画崩
 node probes/hydrate-scroll.mjs            # 切会话补页：跟流时不许抖动（晚到排版的块也算）
+node probes/switch-late-image.mjs         # 切会话后缩略图晚到：跟流时不许「下 → 上」地跳
 ```

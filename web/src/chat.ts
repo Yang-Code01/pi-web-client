@@ -8,7 +8,7 @@ import { githubCards } from "./github-cards.ts";
 import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
-import { FollowSettler } from "./chat-follow.ts";
+import { ContentStick, FollowSettler } from "./chat-follow.ts";
 import { durationText, todoMark, todoStatus } from "./chat-marks.ts";
 import { longCardCounts } from "./longcard.ts";
 import { receiptIn, streamingProse, type ReceiptKind, type ReceiptView } from "./receipt.ts";
@@ -410,6 +410,7 @@ export class ChatView {
     active: () => this.following && !this.touching,
     jump: () => this.follow(),
   });
+  private readonly stick: ContentStick;
   /** Something arrived while the user was reading up top. */
   private unread = false;
   private jump: HTMLButtonElement;
@@ -612,12 +613,8 @@ export class ChatView {
       this.queueRailSync();
     });
 
-    // The composer grows and shrinks under the transcript; while following, that must not unstick us.
-    new ResizeObserver(() => {
-      if (this.following) this.scheduleScroll();
-      // 视口变高 / 变矮可能让「下面还有东西」这个前提变了，那颗钮要跟着重算（见 hasRoomBelow）。
-      else this.renderJump();
-    }).observe(root);
+    const active = () => this.following && !this.touching && !this.pendingJump;
+    this.stick = new ContentStick(root, active, () => (this.following ? this.scheduleScroll() : this.renderJump()));
   }
 
   /** Distance left below the viewport, in px. Small enough that "at the bottom" means what it says. */
@@ -2188,6 +2185,7 @@ export class ChatView {
       box.classList.toggle("has-fold", tall);
       if (!tall) box.classList.remove("folded");
       apply();
+      this.stick.now();
     };
     new ResizeObserver(measure).observe(clip);
     box.append(clip, btn);
@@ -2236,8 +2234,10 @@ export class ChatView {
       // scrollHeight 是内容高度：折着量、展开量、拉宽了再量，读到的都是同一件事。
       // 开、关两道门槛差 40px（滞环）：卡片自己的边框会把正文挪动一两像素，卡在 240 上下时
       // 一开一关会互相触发 ResizeObserver，翻来覆去没完；留出一条缝就稳定了。
+      const was = tall;
       tall = longByCount || (tall ? body.scrollHeight > LONG_CARD_PX - 40 : body.scrollHeight > LONG_CARD_PX + 8);
       apply();
+      if (tall !== was) this.stick.now();
     };
     const setOpen = (open: boolean) => {
       if (open) this.longOpen.add(id);
