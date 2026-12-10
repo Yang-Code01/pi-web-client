@@ -343,6 +343,7 @@ export const en: Dict = {
   "这个工作区里还没有会话。": "No sessions in this workspace yet.",
   "这个工作区里的会话都归档了。": "All sessions in this workspace are archived.",
   放回工程: "Back to its project",
+  "放回它所属的工作区：文件与进程都不动。": "Back to its workspace: neither the file nor the process is touched.",
   "按 cwd 回到「{p1}」": "Returns to “{p1}” by cwd",
   "按 cwd 回到推导出来的组": "Returns to the workspace its cwd implies",
   已展开: "expanded",
@@ -451,6 +452,10 @@ export const en: Dict = {
   信任这个目录: "Trust this folder",
   修改: "Modified",
   停止: "Stop",
+  "停掉这个会话的 pi 进程。它正在跑一轮，所以要先确认：这一轮会断，写下的部分留在磁盘。":
+    "Stop this session's pi process. It is mid-turn, so confirm first: the turn is cut, whatever was written stays on disk.",
+  "停掉这个会话的 pi 进程，把内存还回来：历史留在磁盘，下一条消息会重新拉起。":
+    "Stop this session's pi process and give the memory back. The history stays on disk; the next message brings it back.",
   停用: "Disable",
   "停用中…": "Disabling…",
   "先在下面选一个目录（盘符列表没有路径可复制）": "Pick a folder below first (drive entries have no path to copy)",
@@ -576,6 +581,7 @@ export const en: Dict = {
   "发问方要求 {p1} 秒内作答，已忽略（提问不设上限）":
     "The asker asked for a reply within {p1} s; ignored (questions have no time limit)",
   "取消归档（放回列表）": "Unarchive (back to list)",
+  取消归档: "Unarchive",
   取消提问: "Cancel question",
   取消登录: "Cancel sign-in",
   取消置顶: "Unpin",
@@ -1312,6 +1318,7 @@ export const en: Dict = {
   "看分支、从任意一条消息分叉、复制当前分支（/tree /fork /clone）":
     "View branches, fork from any message, clone the current branch (/tree /fork /clone)",
   确认: "Confirm",
+  "确认终止？": "Terminate?",
   确认上传并生成链接: "Upload and create link",
   "确认删除？": "Delete?",
   "确认卸载？": "Uninstall?",
@@ -1373,6 +1380,7 @@ export const en: Dict = {
   累计费用: "Total cost",
   终端占用: "In terminal",
   终端启动失败: "Terminal failed to start",
+  终止: "Terminate",
   "终端正在使用这个会话，先在那边退出再删": "The terminal is using this session; exit there first, then delete",
   "终端正在占用其中 {p1} 个会话，先在终端退出再删":
     "The terminal is holding {p1} of them; exit there first, then delete",
@@ -1772,6 +1780,8 @@ export const en: Dict = {
   "这条回答不在了（可能被删掉了）。": "That answer is gone (it may have been deleted).",
   "用自己的话讲一遍，看看有没有讲错": "Explain it in your own words and see what is off",
   收进思维模型: "Keep as a mental model",
+  "收进左栏末尾的「已归档」段：文件与进程都不动，「归档后释放」到点才停它。":
+    "Moves it to Archived at the end of the left column: neither the file nor the process is touched; it stops only when the archive-release timer runs out.",
   已收进思维模型: "Kept as a mental model",
   "再点一下从「思维模型」里取消": "Click again to remove it from the mental models",
   "把这张图收进列表页的「思维模型」": "Keep this figure in the mental models on the list page",
@@ -1834,6 +1844,8 @@ export const en: Dict = {
   "桥没有回话：{why}": "The bridge did not answer: {why}",
   "桥回了 {status}，不是预期的答复": "The bridge answered {status}, which is not what was expected",
   再试一次: "Try again",
+  "再点一次就停：正在跑的一轮会断，已经写下的部分留在磁盘。":
+    "Click again to stop: the turn in flight is cut, whatever was written stays on disk.",
   "写进输入框，Enter 才发": "Fills the input box; nothing is sent until you press Enter",
   "删于 {p1}": "Deleted {p1}",
   "删除（放垃圾箱，可复原）": "Delete (to trash, restorable)",

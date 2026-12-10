@@ -21,7 +21,7 @@ import {
   renderMcpMarket,
 } from "./mcpmarket.ts";
 import { createEl as el } from "./chat.ts";
-import { errText, fmtNum, fmtTime, tr } from "./i18n/index.ts";
+import { errText, fmtTime, tr } from "./i18n/index.ts";
 import { pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { checkName, freeName, secretVarName, serverNameFor } from "./mcpstore.ts";
@@ -224,13 +224,6 @@ export interface StoreMcpItem {
   repo: string | null;
   stars: number;
   options: McpOptionView[];
-}
-
-/** 运行时面板里的一行「闲了多久」（D120 / #77）：秒 / 分 / 时三个粒度就够，单位走词典。 */
-export function idleLabel(ms: number): string {
-  if (ms < 60_000) return tr("{p1} 秒", { p1: fmtNum(Math.max(0, Math.round(ms / 1000))) });
-  if (ms < 3_600_000) return tr("{p1} 分钟", { p1: fmtNum(Math.round(ms / 60_000)) });
-  return tr("{p1} 小时", { p1: fmtNum(Math.round(ms / 3_600_000)) });
 }
 
 export interface ExtManagerHost {

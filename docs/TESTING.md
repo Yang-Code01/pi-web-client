@@ -83,6 +83,7 @@ node --experimental-transform-types probes/peer-call-audio-50.mjs     # 50 人�
 node probes/peer-call-reconnect.mjs                                   # 通话中刷新后 30 秒内自动重连（#974）
 node probes/peer-call-multitab.mjs                                    # 第二个标签不能抢答（#974）
 node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
+node probes/runtime-row-actions.mjs                                   # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步（4 秒自退、重画不丢）、随手问不给按钮、三语不缺键（D573，桩桥 + 真 Chromium）
 node bridge/tests/preview-tool.mjs                                    # open_preview 的回环路由：只投给正在看这个会话的页面，没有页面就明确失败（#224，假 pi）
 node --experimental-transform-types bridge/tests/open-preview-unit.mjs  # open_preview 扩展这一层：解释取自桥的 text、英文码不外泄、桥 5 秒不答算通道故障（#224 复审，http stub）
 node --experimental-transform-types peer/test/group-reconcile.test.ts  # 群通话启动对账：文件在/SFU 不在、SFU 在/文件缺失两种不一致（#977）
