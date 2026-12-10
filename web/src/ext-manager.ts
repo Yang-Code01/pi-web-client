@@ -274,7 +274,7 @@ export interface ExtManagerHost {
   readonly sheet: HTMLElement | null;
   /** D568：我的用例库这一页由 E2eLibrary 建，插件面板只负责挂进来。 */
   readonly e2e: {
-    page: () => HTMLElement;
+    libraryPage: () => HTMLElement;
     refresh: () => void;
   };
   sheetKind: SheetKind | null;
@@ -549,7 +549,7 @@ export class ExtManager {
           this.paintExtIfOpen();
         },
       },
-      page: () => this.host.e2e.page(),
+      libraryPage: () => this.host.e2e.libraryPage(),
       publish: {
         state: this.lanPublish,
         scope: this.extScope,
@@ -831,12 +831,12 @@ export class ExtManager {
     }, 4100);
     return false;
   }
-
   paintExtManager(host: HTMLElement): void {
     host.replaceChildren();
     const tabs = el("div", "settings-tabs ext-tabs");
     if (this.extTab === "installed") this.extTab = "ext";
-    host.parentElement?.classList.toggle("ext-lib-fill", this.extTab === "market" && this.lanSub === "library");
+    const fillHost = host.closest<HTMLElement>(".settings-body, .st-pane");
+    fillHost?.classList.toggle("ext-lib-fill", this.extTab === "market" && this.lanSub === "library");
     const def: ["ext" | "mcp" | "market", string][] = [
       ["ext", tr("插件市场")],
       ["mcp", tr("MCP 市场")],

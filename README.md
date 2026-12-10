@@ -73,7 +73,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[产物](docs/features/artifacts.md)** —— 本会话写 / 改过的文件清单，按工具调用推出来，点一下直接看。
 - **[代码评审](docs/features/code-review.md)** —— 右栏评一个 PR / 分支 / 提交 / 工作区改动；两家模型同评同一份 diff，改到都签收为止。**没有闸**：拿到隧道 URL 的人也能发起评审、读本机代码、花你的额度。
 - **[工作流](docs/features/workflow.md)** —— 右栏第五颗页签，只回答「现在在哪一步、下一步做什么」，四套内置流程带分叉。进度只活在浏览器里。
-- **[技能与插件](docs/features/skills-and-plugins.md)** —— 技能商店、插件市场、MCP 市场与你已经装的东西；装 / 停 / 卸都在一处。公网隧道下只读。
+- **[技能与插件](docs/features/skills-and-plugins.md)** —— 技能商店、插件市场、MCP 市场、局域网市场（含回归用例 / 我的用例库）与你已经装的东西；装 / 停 / 卸都在一处。公网隧道下只读。
 - **[设置与 pi](docs/features/settings-and-pi.md)** —— 设置、项目信任、登录、扩展、更新 pi、外观与三语界面。
 - **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、端口与服务、上下班，以及拉起 RMS。只有本机与局域网能用。
 - **[热部署](docs/features/hotdeploy.md)** —— 把这条桥换成某条分支上的构建，进度与失败原因都在面板上。按下去就写明会切断几个正在跑的会话。

@@ -21,6 +21,13 @@ import type { LanE2eFilter } from "./lan-market-query.ts";
 import { lanPublishForm, type LanPublishState } from "./lan-publish-form.ts";
 import type { LanMarketItem, LanMarketPeer, LanMarketSource } from "./ext-manager.ts";
 
+export interface LanPaneFilter<T> {
+  filter: T;
+  visible: number;
+  onChange: () => void;
+  onVisible: (n: number) => void;
+}
+
 export interface LanMarketPageCtx {
   busy: string | null;
   progress: string | null;
@@ -44,20 +51,9 @@ export interface LanMarketPageCtx {
   onRefresh: () => void;
   onSources: () => void;
   acts: LanRowActions;
-  e2e: {
-    filter: LanE2eFilter;
-    visible: number;
-    onChange: () => void;
-    onVisible: (n: number) => void;
-    onUpload: (items: LanMarketItem[]) => void;
-  };
-  plugin: {
-    filter: LanFilter;
-    visible: number;
-    onChange: () => void;
-    onVisible: (n: number) => void;
-  };
-  page: () => HTMLElement;
+  e2e: LanPaneFilter<LanE2eFilter> & { onUpload: (items: LanMarketItem[]) => void };
+  plugin: LanPaneFilter<LanFilter>;
+  libraryPage: () => HTMLElement;
   publish: {
     state: LanPublishState | null;
     scope: "global" | "project";
@@ -71,7 +67,7 @@ export interface LanMarketPageCtx {
 }
 
 /**
- * 画这一页。`我的用例库` 是本地页面：不拉市场、不画市场顶栏，只把 `ctx.page()` 挂进去；
+ * 画这一页。`我的用例库` 是本地页面：不拉市场、不画市场顶栏，只把 `ctx.libraryPage()` 挂进去；
  * 另外两颗子页签才走市场顶栏 / 数据请求。
  */
 export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): void {
@@ -92,7 +88,7 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
   }
   host.append(lanSubtabs(ctx.sub, ctx.onSub));
   if (ctx.sub === "library") {
-    host.append(ctx.page());
+    host.append(ctx.libraryPage());
     return;
   }
 

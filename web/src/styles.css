@@ -14862,6 +14862,22 @@ body.row-resizing {
   flex-direction: column;
   align-content: normal;
 }
+
+/* D568：设置 → 插件与 MCP 的 .st-pane 也是宿主；与上面的弹窗共用同一条满高规则。 */
+.st-pane.ext-lib-fill {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.st-pane.ext-lib-fill > .ext-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-content: normal;
+}
 /* 照 dshmarket：入口页签是一段 30px 高的分段控件，选中项抬起、未选中透明。 */
 .ext-host .ext-tabs {
   display: inline-flex;

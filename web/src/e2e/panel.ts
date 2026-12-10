@@ -124,12 +124,12 @@ export class E2eLibrary {
   }
 
   /** 「我的用例库」子页签把这一页挂进来；同一个节点反复 append 不重建，滚动与草稿都在。 */
-  page(): HTMLElement {
+  libraryPage(): HTMLElement {
     if (!this.root) this.buildPage();
     return this.root!;
   }
 
-  /** 切回这一页 / 打开插件面板时刷新；`page()` 只负责建 DOM。 */
+  /** 切回这一页 / 打开插件面板时刷新；`libraryPage()` 只负责建 DOM。 */
   refresh(): void {
     this.loaded = false;
     this.paint();
