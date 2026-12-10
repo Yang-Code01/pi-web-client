@@ -167,6 +167,11 @@ export interface LanMarketItem {
   hasUpdate: boolean;
   needsNetwork: boolean;
   needsVars: boolean;
+  /**
+   * `type: "e2e"` 的公告子对象（D566）：行上要靠 `command` 决定给「执行」还是「交给 agent 做」。
+   * 只读展示用，写盘仍以包里的 `case.json` 为准（D561）。
+   */
+  e2e?: { group?: string; name?: string; command?: string; expect?: string; cwd?: string; jira?: string };
 }
 
 export interface LanMarketSource {
@@ -253,6 +258,8 @@ export interface ExtManagerHost {
   overlay: (node: HTMLElement, kind?: SurfaceKind, opts?: SurfaceOpts) => void;
   paintSettings: () => void;
   piCli: (req: Record<string, unknown>, key: string) => void;
+  /** 把一段话摆进当前会话的输入框（不发送）：市场里手工用例的「交给 agent 做」用。 */
+  prefill: (text: string, name?: string) => void;
   readonly session: SessionState | null;
   setSheet: (back: HTMLElement) => void;
   readonly settingsTab:
@@ -412,6 +419,9 @@ export class ExtManager {
   private lanBusy: string | null = null;
 
   private lanProgress: string | null = null;
+
+  /** 市场里点了「安装并执行 / 交给 agent 做」：装完要接着做的那一步（D566）。 */
+  private lanPendingE2e: { mode: "run" | "handoff"; group: string; name: string; expect: string } | null = null;
 
   paintExtIfOpen(): void {
     const dialog = this.host.sheetKind === "ext";
@@ -597,7 +607,48 @@ export class ExtManager {
       install: (x) => this.openLanInstall(x),
       uninstall: (x) => this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }),
       remove: (x) => this.lanOp({ type: "market.delete", publisher: x.publisher, id: x.id }),
+      run: (x) => this.lanRunE2e(x, "run"),
+      handoff: (x) => this.lanRunE2e(x, "handoff"),
     };
+  }
+
+  /**
+   * 市场里的 e2e 条目：「执行」/「交给 agent 做」。
+   * 桥的 `e2e.run` 只认本机库里那一条，所以没装就先装（装完在 `market.op` 回包里接着做）。
+   */
+  private lanRunE2e(it: LanMarketItem, mode: "run" | "handoff"): void {
+    const group = it.e2e?.group ?? "";
+    const name = it.e2e?.name?.trim() ? it.e2e.name : it.name;
+    if (!group || !name) {
+      this.host.flashSettings(tr("这个条目的公告里没有组名 / 用例名，先在用例库里建一条"), true);
+      return;
+    }
+    if (!it.installed) {
+      this.lanPendingE2e = { mode, group, name, expect: it.e2e?.expect ?? "" };
+      this.lanOp({ type: "market.install", publisher: it.publisher, id: it.id, scope: this.extScope, vars: {} });
+      return;
+    }
+    this.runLanE2e(mode, group, name, it.e2e?.expect ?? "");
+  }
+
+  /** 真正做事：`run` 交给桥开会话；`handoff` 只把步骤摆进输入框（D559 的口径）。 */
+  private runLanE2e(mode: "run" | "handoff", group: string, name: string, expect: string): void {
+    if (mode === "run") {
+      this.host.send({ type: "e2e.run", group, name });
+      this.host.flashSettings(tr("正在开一个会话来跑「{p1}」", { p1: name }));
+      return;
+    }
+    const lines = [
+      tr("这是一条回归用例「{p1}」（组 {p2}）。", { p1: name, p2: group }),
+      tr("它已经在你的用例库里：用 MCP 工具 `mcp__e2e__read_case` 读组「{p1}」的「{p2}」，按里面的步骤人工跑一遍。", {
+        p1: group,
+        p2: name,
+      }),
+      expect ? tr("期望：{p1}", { p1: expect }) : "",
+      tr("跑完把结果告诉我。"),
+    ].filter(Boolean);
+    this.host.prefill(lines.join("\n"), name);
+    this.host.closeSheet();
   }
 
   /** D566：上传用例包 —— 分类候选就是市场上已经出现过的分类（含默认的 jira / 其他组）。 */
@@ -1827,7 +1878,14 @@ export class ExtManager {
         this.lanProgress = null;
         const ok = Boolean(msg.ok);
         this.host.flashSettings(ok ? tr("已保存") : String(msg.error ?? tr("操作失败")), !ok);
-        if (ok && String(msg.op) === "market.publish") this.lanPublish = null;
+        const op = String(msg.op);
+        if (ok && op === "market.publish") this.lanPublish = null;
+        // D566：市场里点了「安装并执行 / 交给 agent 做」—— 装完接着做那一步。
+        if (ok && op === "market.install" && this.lanPendingE2e) {
+          const pending = this.lanPendingE2e;
+          this.lanPendingE2e = null;
+          this.runLanE2e(pending.mode, pending.group, pending.name, pending.expect);
+        }
         this.requestLanMarket();
         this.paintExtIfOpen();
         break;

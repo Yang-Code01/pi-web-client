@@ -1059,6 +1059,7 @@ export class App {
       overlay: (...a) => this.overlay(...a),
       paintSettings: (...a) => this.paintSettings(...a),
       piCli: (...a) => this.piCli(...a),
+      prefill: (...a) => this.prefill(...a),
       get session() {
         return app.session;
       },
@@ -1077,7 +1078,6 @@ export class App {
       },
     };
   }
-
   /** settings-deps.ts */
   private readonly depsPanel = new DepsPanel(this.hostDepsPanel());
 

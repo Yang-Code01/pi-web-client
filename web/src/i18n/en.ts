@@ -6204,6 +6204,13 @@ export const en: Dict = {
   给新分类起个名字: "Give the new category a name",
   这个分类下还没有回归用例: "No regression cases in this category yet",
   用例包: "Case package",
+  "执行|run": "Run",
+  安装并执行: "Install & run",
+  "这个条目的公告里没有组名 / 用例名，先在用例库里建一条":
+    "This entry's announcement has no group / case name — create one in the case library first",
+  "正在开一个会话来跑「{p1}」": 'Opening a session to run "{p1}"',
+  "它已经在你的用例库里：用 MCP 工具 `mcp__e2e__read_case` 读组「{p1}」的「{p2}」，按里面的步骤人工跑一遍。":
+    'It is already in your case library: read group "{p1}" case "{p2}" with the MCP tool `mcp__e2e__read_case`, then work through its steps by hand.',
   "＋ 新建分类…": "+ New category…",
   "发到哪个分类？": "Publish to which category?",
   "分类决定别人在「局域网市场 → 回归用例」里在哪一格看到它。默认 jira；不是票号就选其他组。":
