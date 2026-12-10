@@ -19,8 +19,10 @@ import {
   readSessionShare,
   sessionShareFallback,
   sha256File,
+  shareStats,
   writeBranchSnapshot,
   type SessionSharePayload,
+  type ShareStats,
 } from "./peer-session-share.ts";
 import { readHeader } from "./sessionfile.ts";
 import type { SessionManager } from "./sessions.ts";
@@ -137,6 +139,13 @@ async function sendOne(
       error: (err as Error).message,
     };
   }
+}
+
+/** 发送前统计：只读当前会话的当前分支，不落快照。 */
+export async function statSessionShare(sessions: SessionManager, sessionId: string): Promise<ShareStats> {
+  const where = sessions.locate(sessionId);
+  if (!where?.file) throw new Error("这个会话的文件不在本机");
+  return shareStats(where.file);
 }
 
 /** 一次快照，逐人「文件 → 卡片」；单人失败不影响其他人。 */

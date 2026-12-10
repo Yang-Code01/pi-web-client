@@ -1231,7 +1231,7 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    if (await handleSessionShareRoutes({ req, res, url, sessions, peer, readBody })) return;
+    if (await handleSessionShareRoutes({ req, res, url, sessions, peer, publicReq, readBody })) return;
     // #508：把一条记录包原子导入本机记录（截图按 sha 下回来、临时目录写完再提交）。
     if (url.pathname === "/api/peer/note/accept" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));

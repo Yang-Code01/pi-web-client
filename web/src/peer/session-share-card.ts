@@ -24,7 +24,9 @@ export interface SessionShareInfo {
 export interface ShareEntry {
   id: string;
   at: number;
+  kind?: string;
   from: { nodeId: string; nickname?: string; hostname?: string };
+  file?: { name: string; size: number; sha256?: string };
   state?: "sending" | "delivered" | "failed";
   sessionShare?: SessionShareInfo;
 }
@@ -38,11 +40,31 @@ export interface SessionShareCardHost {
   layer: HTMLElement;
   closeLayer(): void;
   getJson<T>(url: string): Promise<T>;
+  fileEntry?(id: string): ShareEntry | undefined;
   toast(text: string): void;
   nameOf(id: string, fallback?: string): string;
 }
 
 const MD_OPTS = { tables: false, imageSrc: () => null, openPath: () => undefined };
+
+type ShareCardState = "ok" | "waiting" | "bad" | "failed";
+
+/** 文件没到、大小 / sha 对不上、消息发送失败：卡片必须先把状态说清楚，再决定能不能点。 */
+function shareCardState(e: ShareEntry, sh: SessionShareInfo, file?: ShareEntry): ShareCardState {
+  if (e.state === "failed" || file?.state === "failed") return "failed";
+  const meta = file?.file;
+  if (!meta) return "waiting";
+  if (meta.size !== sh.file.size) return "bad";
+  if (sh.file.sha256 && meta.sha256 && meta.sha256 !== sh.file.sha256) return "bad";
+  return "ok";
+}
+
+function shareCardNote(state: ShareCardState): string {
+  if (state === "bad") return tr("校验失败，请让对方重发");
+  if (state === "failed") return tr("发送失败");
+  if (state === "waiting") return tr("文件还在传，稍等");
+  return "";
+}
 
 /** 卡片上的载荷必须是 v1，而且有文件入口；缺一块就退回普通文字（文件气泡照常显示）。 */
 export function sessionShareOf(e: ShareEntry): SessionShareInfo | null {
@@ -65,8 +87,11 @@ export function sessionShareCard(
 ): HTMLElement {
   const sh = sessionShareOf(e);
   if (!sh) return h("div", "scard");
+  const state = shareCardState(e, sh, host.fileEntry?.(sh.file.entryId));
+  const blocked = state !== "ok";
   const who = host.nameOf(e.from.nodeId, e.from.nickname);
-  const card = h("div", `scard${e.state === "failed" ? " failed" : ""}`);
+  const bad = state === "bad" || state === "failed";
+  const card = h("div", `scard${bad ? " failed" : state === "waiting" ? " waiting" : ""}`);
   const top = h("div", "scard-top");
   const ico = h("div", "scard-ico");
   ico.append(ic("file"));
@@ -84,19 +109,28 @@ export function sessionShareCard(
     h("span", "", sizeOf(sh.stats.bytes)),
   );
   card.append(meta);
+  const note = shareCardNote(state);
+  if (note) card.append(h("div", `scard-note${bad ? " bad" : ""}`, note));
   const foot = h("div", "scard-foot");
   foot.append(h("span", "nfrom", [who, e.from.hostname ?? t.hostname, fmtTime(e.at)].filter(Boolean).join(" · ")));
   const acts = h("div", "nacts");
   const open = h("button", "link", tr("点开预览"));
   open.type = "button";
+  open.disabled = blocked;
   open.addEventListener("click", () => showSessionSharePeek(e, t, host));
   const dl = h("a", "link", tr("下载 JSONL"));
-  dl.href = peerFileUrl(sh.file.entryId);
-  dl.download = sh.file.name;
+  if (blocked) {
+    dl.setAttribute("aria-disabled", "true");
+    dl.addEventListener("click", (ev) => ev.preventDefault());
+  } else {
+    dl.href = peerFileUrl(sh.file.entryId);
+    dl.download = sh.file.name;
+  }
   acts.append(open, dl);
-  if (!mine && e.state !== "failed") {
+  if (!mine) {
     const take = h("button", "link", tr("基于它新建"));
     take.type = "button";
+    take.disabled = blocked;
     take.addEventListener("click", () => askForShareAccept(e, t, sh, host));
     acts.append(take);
   }

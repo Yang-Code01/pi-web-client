@@ -12,7 +12,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { forkSharedSession, writeBranchSnapshot } from "../dist/peer-session-share.js";
+import { forkSharedSession, shareStats, writeBranchSnapshot } from "../dist/peer-session-share.js";
+import { statSessionShare } from "../dist/peer-session-share-api.js";
+import { handleSessionShareRoutes } from "../dist/peer-session-share-router.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ROOT = path.join(REPO, ".scratch", "session-share-unit");
@@ -81,6 +83,12 @@ const old = new Date(Date.now() - 3600_000);
 fs.utimesSync(SOURCE, old, old);
 
 const { stats } = await writeBranchSnapshot(SOURCE, SNAPSHOT);
+assert.deepEqual(await shareStats(SOURCE), stats, "发送前统计与快照一致，且只算当前分支");
+assert.deepEqual(
+  await statSessionShare({ locate: () => ({ file: SOURCE }) }, "x"),
+  stats,
+  "统计端点按 sessionId 定位到同一个文件",
+);
 assert.equal(stats.messages, 6, "当前分支 3 问 3 答");
 assert.equal(stats.tools, 0);
 assert.ok(stats.bytes > 0);
@@ -118,5 +126,36 @@ await assert.rejects(
   () => forkSharedSession(process.execPath, SNAPSHOT, path.join(ROOT, "missing"), SESSIONS),
   /目标目录不存在/,
 );
+
+// 公网（隧道）进来的请求，即使带着有效 cookie，也不能发送 / 统计 / 预览 / 接受会话。
+for (const pathname of [
+  "/api/peer/session-share/send",
+  "/api/peer/session-share/stats",
+  "/api/peer/session-share/preview",
+  "/api/peer/session-share/accept",
+]) {
+  let status = 0;
+  let body = "";
+  const res = {
+    writeHead(code) {
+      status = code;
+    },
+    end(chunk) {
+      body += chunk ?? "";
+    },
+  };
+  const handled = await handleSessionShareRoutes({
+    req: { method: "POST" },
+    res,
+    url: new URL(`http://127.0.0.1${pathname}`),
+    sessions: {},
+    peer: {},
+    publicReq: true,
+    readBody: async () => ({}),
+  });
+  assert.equal(handled, true, `${pathname} 应被会话分享路由接管`);
+  assert.equal(status, 403, `${pathname} 在公网应 403`);
+  assert.match(body, /session_share_public/);
+}
 
 console.log("session-share-unit: ok");

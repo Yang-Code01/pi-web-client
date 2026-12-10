@@ -24944,6 +24944,11 @@ body.row-resizing {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
+.session-share-sheet .ss-stats {
+  margin-top: 5px;
+  color: var(--dim);
+  font: 11px var(--mono);
+}
 .session-share-sheet .ss-hint {
   margin-bottom: 10px;
   padding: 8px 10px;

@@ -6360,4 +6360,12 @@ export const en: Dict = {
   "（{p1} 个离线）": " ({p1} offline)",
   "（没有工作目录）": "(no working directory)",
   "（没有记录）": "(not recorded)",
+  "文件还在传，稍等": "The file is still transferring; hold on",
+  "校验失败，请让对方重发": "Verification failed; ask the sender to resend",
+  "正在统计…": "Counting…",
+  "会话正在运行：最后一轮可能只到上一个完整条目。":
+    "This session is running: the last turn may stop at the previous complete entry.",
+  " · 已选 {p1} 人共约 {p2}": " · about {p2} for {p1} selected",
+  "{p1} 条消息 · {p2} 次工具 · {p3}": "{p1} messages · {p2} tool calls · {p3}",
+  统计不可用: "Stats unavailable",
 };

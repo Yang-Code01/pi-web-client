@@ -104,6 +104,20 @@ export function branchStats(entries: SessionEntry[], bytes: number): ShareStats 
   return { messages, tools, bytes };
 }
 
+/** 发送前预览统计：只读源文件，不落临时快照；bytes 按快照同样的序列化方式算。 */
+export async function shareStats(source: string): Promise<ShareStats> {
+  const { header, entries } = await readAllEntries(source);
+  if (!header) throw new Error("会话文件没有 pi 的会话头");
+  if (header.version !== 3) throw new Error("这个会话是旧格式，先在终端用 pi 打开升级后再分享");
+  const branch = currentBranch(entries);
+  if (!branch.length) throw new Error("当前分支没有可分享的条目");
+  const bytes =
+    Buffer.byteLength(JSON.stringify(header)) +
+    1 +
+    branch.reduce((sum, entry) => sum + Buffer.byteLength(JSON.stringify(entry)) + 1, 0);
+  return branchStats(branch, bytes);
+}
+
 /**
  * 把当前分支写成一份独立的 pi 会话文件（头 + 分支条目）。不写回源文件。
  * 返回的 stats 从这份快照算，所以卡片上的数字与对方真正拿到的东西一致。
@@ -173,10 +187,7 @@ interface PiSessionModule {
   };
 }
 
-/**
- * 用 pi 自己的 `SessionManager.forkFrom` 建新会话：新 id、新 cwd、`parentSession` 指向收到的文件。
- * `sessionDir` 由调用方按现有会话根规则算好（custom 目录平铺 / 默认按 cwd 分文件夹）。
- */
+/** 用 pi 自己的 `SessionManager.forkFrom` 建新会话：新 id、新 cwd、`parentSession` 指向收到的文件。 */
 export async function forkSharedSession(
   cli: string,
   source: string,

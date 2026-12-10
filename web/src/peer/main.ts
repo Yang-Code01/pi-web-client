@@ -3204,7 +3204,6 @@ function sysTip(e: Entry): HTMLElement {
   else if (info?.op === "publisher") text = tr("{p1} 成了新的发布者，之后的更新公告由它发", { p1: names || actor });
   return h("div", "graytip", text || e.text || "");
 }
-
 function leftBar(t: Thread): HTMLElement {
   const bar = h("div", "compose leftbar");
   bar.append(h("span", "", tr("你已退出这个群，收不到也发不了新消息")));
@@ -3212,21 +3211,25 @@ function leftBar(t: Thread): HTMLElement {
   if (t.group?.announceOnly) bar.append(btnEl(tr("重新加入"), "btn", () => void rejoinUpdates(t)));
   return bar;
 }
-
 /** D451：公告卡 / 设置卡共用的一套入口与命令行（评审 #29/#30）。 */
 const MD_OPTS = { tables: false, imageSrc: () => null, openPath: (p: string) => void copyPath(p) };
-const sessionShareHost: SessionShareCardHost = { layer: layerEl, closeLayer, getJson, toast, nameOf };
+const sessionShareHost: SessionShareCardHost = {
+  layer: layerEl,
+  closeLayer,
+  getJson,
+  toast,
+  nameOf,
+  fileEntry: (id) => S.msgs.find((m) => m.id === id),
+};
 const UPDATE_LOG_URL = "/?settings=whatsnew";
 const UPDATE_TOOLS_URL = "/?settings=tools";
 const MANUAL_UPDATE = "git pull && npm install && npm start";
-
 /** D451：只读更新组 —— 公告只认发布者，所以本机不是发布者就没有输入框。 */
 function readonlyGroup(t: Thread): boolean {
   const me = myId();
   // 首屏还没拿到 nodeId、或旧快照没写 publisher 时，宁可当只读：别让成员看到输入框再被协议侧拒（评审 #28）。
   return Boolean(t.group?.announceOnly && (!me || t.group.publisher !== me));
 }
-
 /** 只读更新组底部那条：说明为什么不能发，顺带告诉本机它已经订阅上了。 */
 function announceBar(t: Thread): HTMLElement {
   const bar = h("div", "compose readonlybar");
@@ -3234,7 +3237,6 @@ function announceBar(t: Thread): HTMLElement {
   bar.append(h("span", "", tr("这是只读的更新组：只有 {p1} 能发公告", { p1: who })));
   return bar;
 }
-
 /**
  * D451 更新公告卡片：仓库 + 短提交 + 批次标题，正文按公日志里的分组（`###`）重画，
  * 底下两颗链接分别落到主界面的「日志」与「工具」页；不再内置「立即更新」按钮。
@@ -3277,7 +3279,6 @@ function announceCard(e: Entry, a: NonNullable<Entry["announce"]>): HTMLElement 
   card.append(acts);
   return card;
 }
-
 /** 重新加入更新组（D451）：清掉本机 opt-out，发布者 10 秒内会把快照重新送过来。 */
 async function rejoinUpdates(t?: Thread): Promise<void> {
   const id = t?.nodeId ?? S.updates?.groupId;
@@ -3293,7 +3294,6 @@ async function rejoinUpdates(t?: Thread): Promise<void> {
     toast((err as Error).message);
   }
 }
-
 async function postGroup(body: Record<string, unknown>): Promise<{ group?: { id: string; name: string } }> {
   const data = (await postJson("/api/peer/groups", body)) as { group?: { id: string; name: string } };
   await loadThreads();

@@ -9,6 +9,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { errText, tr } from "./i18n/index.ts";
 import type { SheetHost } from "./sheet-host.ts";
 import type { SessionState } from "./types.ts";
+import { sizeOf } from "./ui-util.ts";
 
 interface PeerOnline {
   nodeId: string;
@@ -136,6 +137,11 @@ export class SessionShareSheet {
       el("div", "ss-sub", tr("当前分支 · 完整记录（含工具调用）")),
       el("div", "ss-cwd mono", session.cwd || tr("（没有工作目录）")),
     );
+    const statsLine = el("div", "ss-stats", tr("正在统计…"));
+    summary.append(statsLine);
+    if (session.running) {
+      summary.append(el("div", "ss-hint", tr("会话正在运行：最后一轮可能只到上一个完整条目。")));
+    }
     const privacy = el(
       "div",
       "ss-hint",
@@ -185,6 +191,16 @@ export class SessionShareSheet {
     let rows: { node: HTMLButtonElement; person: PeerPerson }[] = [];
     let busy = false;
     let failed: string[] = [];
+    let statsBytes = 0;
+    let statsBase = tr("正在统计…");
+
+    const paintStats = (): void => {
+      statsLine.textContent =
+        statsBase +
+        (statsBytes && chosen.size
+          ? tr(" · 已选 {p1} 人共约 {p2}", { p1: String(chosen.size), p2: sizeOf(statsBytes * chosen.size) })
+          : "");
+    };
 
     const paintCount = (): void => {
       const online = [...chosen].filter((id) => byId.get(id)?.online).length;
@@ -200,6 +216,7 @@ export class SessionShareSheet {
       allBtn.textContent =
         onlinePeople.length > 0 && onlinePeople.every((p) => chosen.has(p.nodeId)) ? tr("取消全选") : tr("全选在线");
       allBtn.disabled = busy || onlinePeople.length === 0;
+      paintStats();
     };
 
     const paint = (): void => {
@@ -327,6 +344,11 @@ export class SessionShareSheet {
         const ok = recipients.filter((r) => r.status !== "failed");
         const bad = recipients.filter((r) => r.status === "failed");
         if (bad.length === 0) localStorage.setItem(LAST_KEY, targets.at(-1)?.nodeId ?? "");
+        if (bad.length === 0) {
+          this.host.flashToast(tr("已发给 {p1} 位好友", { p1: String(ok.length) }), false, 3200);
+          this.host.sheet.close();
+          return;
+        }
         paintResults(data, targets);
         this.host.flashToast(
           bad.length
@@ -357,6 +379,25 @@ export class SessionShareSheet {
         if (!this.host.sheet.isCurrent(back)) return;
         loading.textContent = tr("连不上内网通：{p1}", { p1: e.message });
         loading.classList.add("bad");
+      });
+
+    void json<{ stats: { messages: number; tools: number; bytes: number } }>(
+      `/api/peer/session-share/stats?id=${encodeURIComponent(session.id)}`,
+    )
+      .then((data) => {
+        if (!this.host.sheet.isCurrent(back)) return;
+        statsBytes = data.stats.bytes;
+        statsBase = tr("{p1} 条消息 · {p2} 次工具 · {p3}", {
+          p1: String(data.stats.messages),
+          p2: String(data.stats.tools),
+          p3: sizeOf(data.stats.bytes),
+        });
+        paintCount();
+      })
+      .catch(() => {
+        if (!this.host.sheet.isCurrent(back)) return;
+        statsBase = tr("统计不可用");
+        paintCount();
       });
   }
 }

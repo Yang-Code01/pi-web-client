@@ -3024,6 +3024,23 @@ body.embedded .brand .nm {
 .scard.failed {
   border-color: color-mix(in srgb, var(--danger) 55%, transparent);
 }
+.scard.waiting {
+  border-left-color: var(--dim);
+}
+.scard-note {
+  padding: 0 12px 8px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.scard-note.bad {
+  color: var(--danger);
+}
+.scard .link:disabled,
+.scard .link[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
 .scard-top {
   display: flex;
   align-items: flex-start;

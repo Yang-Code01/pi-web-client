@@ -239,7 +239,7 @@ export class NewSessionSheet {
     const dirHost = el("div", "ws-new-dir");
     body.append(side, dirHost);
 
-    let current = cleanDirPath(firstPath(preset?.cwd, preset?.source?.cwd, this.defaultCwd()));
+    let current = cleanDirPath(firstPath(preset?.cwd, this.defaultCwd()));
     let picker: DirPicker | null = null;
     const sameDir = (a: string, b: string): boolean =>
       a !== "" && b !== "" && cleanDirPath(a).toLowerCase() === cleanDirPath(b).toLowerCase();
