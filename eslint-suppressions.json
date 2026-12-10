@@ -3644,7 +3644,7 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 6
+      "count": 5
     }
   },
   "web/src/fail-ledger-ui.ts": {

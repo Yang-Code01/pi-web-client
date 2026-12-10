@@ -6149,8 +6149,6 @@ export const en: Dict = {
   受阻: "Blocked",
   "可选；组名本身就是票号时不用填": "Optional; not needed when the group name already is the ticket",
   回归用例库: "Regression case library",
-  "回归用例库：按组放 e2e 用例，点「自动执行」开新会话替你发第一句":
-    "Regression case library: e2e cases by group; Run opens a session and sends the first line for you",
   手工: "Manual",
   "手工用例：只能人工跑": "Manual case: run it by hand",
   "手工用例：把步骤与路径摆进当前会话的输入框，不替你按发送":
@@ -6167,7 +6165,6 @@ export const en: Dict = {
   期望: "Expected",
   用例: "Case",
   用例名: "Case name",
-  用例库: "Cases",
   "留空 = 手工用例": "Empty = manual case",
   "留空 = 执行时当前会话的 cwd": "Empty = the cwd of the session that runs it",
   确认删除: "Confirm delete",
@@ -6194,6 +6191,7 @@ export const en: Dict = {
 
   // D566 局域网市场 →「回归用例」子页：分类、上传用例包。
   技能与插件: "Skills & plugins",
+  我的用例库: "My case library",
   其他组: "Other groups",
   上传: "Upload",
   上传回归用例包: "Upload regression case packages",

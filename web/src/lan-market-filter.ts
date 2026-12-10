@@ -112,8 +112,8 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   return rail;
 }
 
-/** 局域网市场的两颗子页签（D566）：技能 / 插件的分享，与回归用例市场。 */
-export type LanSub = "plugin" | "e2e";
+/** 局域网市场的三颗子页签（D566 / D568）：技能 / 插件的分享、回归用例市场、我的用例库。 */
+export type LanSub = "plugin" | "e2e" | "library";
 
 export function lanSubtabs(cur: LanSub, onPick: (v: LanSub) => void): HTMLElement {
   const tabs = el("div", "lan-subtabs");

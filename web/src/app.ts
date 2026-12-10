@@ -614,11 +614,12 @@ export class App {
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
   private readonly review = new ReviewPanel(this.hostReviewPanel());
-  /** D559：回归用例库。独立模块、独立按钮；帧由 `msgRouter` 认领。 */
+  /** D559 / D568：回归用例库。独立模块；顶栏按钮已收掉，面板挂在插件 → 局域网市场 → 我的用例库。 */
   private readonly e2e = new E2eLibrary(this.hostE2e());
 
   private hostE2e(): E2eHost {
     return {
+      close: () => this.closeSheet(),
       sheet: this.sheetHost(),
       send: (msg) => this.socket.send(msg),
       openSession: (id) => this.openSession(id),
@@ -1067,6 +1068,7 @@ export class App {
       get settingsTab() {
         return app.settingsTab;
       },
+      e2e: app.e2e,
       get sheet() {
         return app.sheet;
       },
@@ -1766,8 +1768,6 @@ export class App {
       look,
       collapseRight,
     );
-    // D559：用例库自己建那颗按钮（图标 + 文案 + 重画都在模块里）。
-    this.e2e.mount(topbar);
     const main = el("div", "main");
 
     const sessionsPane = el("section", "pane");
@@ -4774,7 +4774,6 @@ export class App {
     // #290：下沿四颗是在拼 composer 时一次建好的，重画 composer 时不经过这里 —— 它自己也会调
     // `paintComposerChrome()`，两处共用同一份判断。
     this.paintComposerChrome();
-    this.e2e.paintButton();
     newBtn.textContent = tr("开新会话");
     sessFilter.placeholder = tr("过滤名字 / 目录");
     manageBtn.textContent = tr("管理");
