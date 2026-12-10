@@ -21,6 +21,8 @@ export interface PeerHandoffHost {
   hasNote(id: string): boolean;
   /** 打开记录面板并选中那一条。 */
   openNote(id: string): void;
+  /** #994：内网通里点「基于它新建会话」——带 peer / 卡片 id / 标题 / 来源目录。 */
+  openSessionShare(peer: string, id: string, title: string, cwd: string): void;
   /** 主界面手上的会话（含已归档的：归档的也能打开）。 */
   sessions(): readonly HandoffSession[];
   currentId(): string;
@@ -135,19 +137,45 @@ export function consumeReviewDeepLink(): Partial<ReviewRequest> | null {
  * 装上监听：记录包（#508）、交给评审（#961），以及独立标签页带来的深链。
  * 深链要等会话列表回来才能挑会话，所以是轮询，不是当场就做。
  */
+interface PeerMessageData {
+  t?: string;
+  id?: string;
+  repo?: string;
+  number?: number;
+  head?: string;
+  peer?: string;
+  title?: string;
+  cwd?: string;
+}
+
+function takeNoteFrame(host: PeerHandoffHost, d: PeerMessageData): boolean {
+  if (d.t !== "pi-note-open" || typeof d.id !== "string") return false;
+  if (host.hasNote(d.id)) host.openNote(d.id);
+  return true;
+}
+
+function takeShareFrame(host: PeerHandoffHost, ev: MessageEvent, d: PeerMessageData): boolean {
+  if (d.t !== "pi-session-share-open" || !fromPeerFrame(ev)) return false;
+  if (typeof d.peer !== "string" || typeof d.id !== "string") return true;
+  const title = typeof d.title === "string" ? d.title : "";
+  const cwd = typeof d.cwd === "string" ? d.cwd : "";
+  host.openSessionShare(d.peer, d.id, title, cwd);
+  return true;
+}
+
+function handlePeerFrame(host: PeerHandoffHost, ev: MessageEvent): void {
+  if (ev.origin !== window.location.origin) return;
+  const d = ev.data as PeerMessageData | null;
+  if (!d) return;
+  if (takeNoteFrame(host, d)) return;
+  if (takeShareFrame(host, ev, d)) return;
+  if (d.t === REVIEW_FRAME && fromPeerFrame(ev)) {
+    takeReviewRequest(host, { repo: d.repo, number: Number(d.number ?? 0), head: d.head ?? "" });
+  }
+}
+
 export function installPeerHandoff(host: PeerHandoffHost): void {
-  window.addEventListener("message", (ev) => {
-    if (ev.origin !== window.location.origin) return;
-    const d = ev.data as { t?: string; id?: string; repo?: string; number?: number; head?: string } | null;
-    if (d?.t === "pi-note-open" && typeof d.id === "string") {
-      if (!host.hasNote(d.id)) return;
-      host.openNote(d.id);
-      return;
-    }
-    if (d?.t === REVIEW_FRAME && fromPeerFrame(ev)) {
-      takeReviewRequest(host, { repo: d.repo, number: Number(d.number ?? 0), head: d.head ?? "" });
-    }
-  });
+  window.addEventListener("message", (ev) => handlePeerFrame(host, ev));
 
   const pending = consumeReviewDeepLink();
   if (!pending) return;

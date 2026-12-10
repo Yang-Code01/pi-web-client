@@ -1232,7 +1232,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   border-top: 0;
 }
 
-/* D572：操作列 —— 每行两颗，和面板顶上那排「全部休眠 / 全部停止」同一种小按钮。
+/* D573：操作列 —— 每行两颗，和面板顶上那排「全部休眠 / 全部停止」同一种小按钮。
    字节给一个固定的最小宽、右对齐，两颗按钮因此每行都落在同一条竖线上。 */
 .st-console.settings-sheet .runtime-bytes {
   min-width: 56px;

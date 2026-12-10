@@ -12,6 +12,7 @@ import {
   loadEntryImage,
   listSessionFiles,
   normalizeUserText,
+  readHeader,
   readMeta,
   titleFromUserText,
   typedSkill,
@@ -46,6 +47,7 @@ import {
 } from "./items.ts";
 import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
+import { forkSharedSession } from "./peer-session-share.ts";
 import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions } from "./launch.ts";
 import { lessonFile } from "./lessons.ts";
 import { DELIVERY_HINT, PLAN_HINT } from "./delivery.ts";
@@ -59,6 +61,7 @@ import {
   scratchCwd,
   scratchSessionsDir,
   sessionsRoot,
+  encodeCwd,
   sessionsRootInfo,
   statePath,
   readJson,
@@ -497,30 +500,8 @@ export interface TreeNode {
 }
 
 /** pi's folder name for a cwd under the default sessions dir (session-manager.js getDefaultSessionDirPath). */
-/** First line of a session file, parsed (or null). */
-export function readHeader(file: string): { type?: string; version?: number; id?: string; cwd?: string } | null {
-  try {
-    const fd = fs.openSync(file, "r");
-    try {
-      const buf = Buffer.alloc(64 * 1024);
-      const n = fs.readSync(fd, buf, 0, buf.length, 0);
-      const line = buf.subarray(0, n).toString("utf8").split("\n")[0];
-      const head = JSON.parse(line);
-      return head?.type === "session" ? head : null;
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return null;
-  }
-}
 
-export function encodeCwd(cwd: string): string {
-  return `--${path
-    .resolve(cwd)
-    .replace(/^[/\\]/, "")
-    .replace(/[/\\:]/g, "-")}--`;
-}
+export { encodeCwd } from "./paths.ts";
 
 export function isPermissionMode(v: unknown): v is PermissionMode {
   return typeof v === "string" && (PERMISSION_MODES as string[]).includes(v);
@@ -4469,6 +4450,25 @@ export class SessionManager extends EventEmitter {
     this.emit("ws", { type: "sessions.list", sessions: this.list(), workspace: this.workspaces.snapshot() });
     this.pinNew(id);
     return { sessionId: id };
+  }
+
+  /** #994：把内网通收到的一份会话快照 fork 到用户选的目录（新 id/cwd/parentSession）。 */
+  async acceptShared(source: string, cwd: string, name: string): Promise<{ sessionId: string }> {
+    const target = path.resolve(cwd);
+    const root = sessionsRootInfo();
+    const dir =
+      root.source === "default" || root.source === "PI_AGENT_DIR" ? path.join(root.dir, encodeCwd(target)) : root.dir;
+    const { sessionId } = await forkSharedSession(this.cli, source, target, dir);
+    this.cache = null;
+    const label = name.trim().slice(0, 120) || "分享的会话";
+    try {
+      await this.rename(sessionId, label);
+    } catch {
+      // 名字落不下去不该让整个接收失败：会话已经建好，打开后还能改。
+    }
+    this.pinNew(sessionId);
+    this.emit("ws", { type: "sessions.list", sessions: this.list(), workspace: this.workspaces.snapshot() });
+    return { sessionId };
   }
 
   /** Only ids this bridge spawned or found on disk; anything else from a client is refused. */

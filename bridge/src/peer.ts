@@ -4,6 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SessionSharePayload } from "./peer-session-share.ts";
 
 export interface PeerView {
   nodeId: string;
@@ -612,12 +613,13 @@ export class PeerHost {
     text: string,
     via?: "pi",
     replyTo?: { id: string; from: string; excerpt: string },
-    extra: { priority?: string; topic?: string; announce?: PeerAnnounce } = {},
+    extra: { priority?: string; topic?: string; announce?: PeerAnnounce; sessionShare?: SessionSharePayload } = {},
   ): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
     const body: Record<string, unknown> = { peer, text };
     if (extra.priority) body.priority = extra.priority;
     if (extra.topic) body.topic = extra.topic;
     if (extra.announce) body.announce = extra.announce;
+    if (extra.sessionShare) body.sessionShare = extra.sessionShare;
     if (via) body.via = via;
     if (replyTo) body.replyTo = replyTo;
     return this.request("POST", "/send", body);

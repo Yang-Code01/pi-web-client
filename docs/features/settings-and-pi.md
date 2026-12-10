@@ -35,7 +35,7 @@
 
 ## 设置 → 运行时
 
-谁在吃内存，以及逐颗动手（D120 / D572）：
+谁在吃内存，以及逐颗动手（D120 / D573）：
 
 - **数字**：桥自己拉起的那些 pi 子进程（Windows `tasklist` / macOS、Linux `ps`），按空闲时长排。读不到就写「不可用」，不猜、不写 0。一个 pi 都没起时是那句空态。
 - **每行两颗按钮**：**终止**只停这颗 pi 进程（= 输入框下沿「释放会话」那条 `close`：先 abort、最多等 5 秒落盘、再杀进程，历史留盘，下一条消息重新拉起）；**归档**只把它收进左栏末尾的「已归档」段（= 会话卡片那颗归档，文件与进程都不动）。两颗都不丢桥里的会话对象。
@@ -54,7 +54,7 @@
 
 ```bash
 node bridge/tests/settings-trust.mjs        # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载
-node probes/runtime-row-actions.mjs         # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步、随手问不给按钮（D572）
+node probes/runtime-row-actions.mjs         # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步、随手问不给按钮（D573）
 node --experimental-transform-types bridge/tests/settings-defaults.mjs  # 设置面板的默认值来自 pi 包的 schema
 node bridge/tests/login-flow.mjs            # /login /logout：API key、取消、OAuth 授权链接转达、登出
 node bridge/tests/session-lock.mjs          # 终端会话锁扩展 + bridge 拒绝接管 + 安装 / 移除

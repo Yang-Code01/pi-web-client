@@ -48,6 +48,7 @@ node bridge/tests/session-dirs.mjs                                    # 会话�
 node bridge/tests/session-sync.mjs                                    # 分支只显示当前一支、用户消息多端同步、扩展状态/小部件、/compact 指令（D74，假 pi）
 node bridge/tests/composer-actions.mjs                                # 引导/排到之后与队列撤回、!cmd 卡片（D75，假 pi）
 node bridge/tests/branch-ops.mjs                                      # 会话树 / 分叉 / 复制 / 导入 / 导出 / @ 文件搜索（D77，真 pi，不调模型）
+npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受（#994，真 pi，不调模型）
 node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
 node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
 node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）
@@ -82,7 +83,7 @@ node --experimental-transform-types probes/peer-call-audio-50.mjs     # 50 人�
 node probes/peer-call-reconnect.mjs                                   # 通话中刷新后 30 秒内自动重连（#974）
 node probes/peer-call-multitab.mjs                                    # 第二个标签不能抢答（#974）
 node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
-node probes/runtime-row-actions.mjs                                   # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步（4 秒自退、重画不丢）、随手问不给按钮、三语不缺键（D572，桩桥 + 真 Chromium）
+node probes/runtime-row-actions.mjs                                   # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步（4 秒自退、重画不丢）、随手问不给按钮、三语不缺键（D573，桩桥 + 真 Chromium）
 node bridge/tests/preview-tool.mjs                                    # open_preview 的回环路由：只投给正在看这个会话的页面，没有页面就明确失败（#224，假 pi）
 node --experimental-transform-types bridge/tests/open-preview-unit.mjs  # open_preview 扩展这一层：解释取自桥的 text、英文码不外泄、桥 5 秒不答算通道故障（#224 复审，http stub）
 node --experimental-transform-types peer/test/group-reconcile.test.ts  # 群通话启动对账：文件在/SFU 不在、SFU 在/文件缺失两种不一致（#977）

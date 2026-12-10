@@ -7,6 +7,7 @@ import { isMessage, summarizeTail } from "./thread-tail.ts";
 /** 已读水位的判据（D299）：`messages` / `http` 从这儿拿，实现跟会话行那套在一起。 */
 export { afterWatermark } from "./thread-tail.ts";
 import type { AnnouncePayload } from "./announce.ts";
+import type { SessionSharePayload } from "./session-share.ts";
 import type { ThreadMeta } from "./threads.ts";
 import type { GameInvite, GameResultPayload } from "./game/card.ts";
 
@@ -118,6 +119,8 @@ export interface Entry {
   name?: string;
   /** `kind:"note"` 的记录包（#507）。 */
   note?: NotePayload;
+  /** `kind:"text"` 的会话分享卡（#994）：旧版本忽略它，只看 fallback 文字与后面的文件。 */
+  sessionShare?: SessionSharePayload;
   /** `kind:"react"`：对 `ref` 那条消息点的表情；`on:false` 是取消（同一个人同一个表情最后一条说了算）。 */
   emoji?: string;
   on?: boolean;

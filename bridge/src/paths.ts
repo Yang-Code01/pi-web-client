@@ -210,3 +210,11 @@ export function writeJson(file: string, value: unknown): void {
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
   fs.renameSync(tmp, file);
 }
+
+/** pi 的默认 sessions 目录按 cwd 编出的文件夹名（session-manager.js getDefaultSessionDirPath）。 */
+export function encodeCwd(cwd: string): string {
+  return `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
+}

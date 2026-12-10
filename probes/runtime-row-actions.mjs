@@ -1,5 +1,5 @@
 /**
- * Probe: D572 —— 设置 → 运行时那张列表的行操作：每颗在跑的 pi 一颗「终止」、每颗会话一颗「归档」。
+ * Probe: D573 —— 设置 → 运行时那张列表的行操作：每颗在跑的 pi 一颗「终止」、每颗会话一颗「归档」。
  *
  * 桩桥 + 真 Chromium。断言九件事：
  *   1. 每个会话一行两颗按钮；**当前会话（面板底下就是它）那行照样能点**；随手问那行只有数字、没有按钮（#365）；
@@ -176,7 +176,7 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "close") {
       world.closes.push(String(msg.sessionId));
-      // 真桥停完不广播（D572 的代价那一条），桩桥也不推 —— 页面得自己再问一遍才算对。
+      // 真桥停完不广播（D573 的代价那一条），桩桥也不推 —— 页面得自己再问一遍才算对。
       world.stats = afterClose(world.stats, String(msg.sessionId));
       return;
     }
