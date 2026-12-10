@@ -167,6 +167,7 @@ const server = createPeerServer({
   activity,
   groups,
   game,
+  log,
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
