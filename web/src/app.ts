@@ -221,7 +221,7 @@ import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
 import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
 import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
-import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from "./ext-manager.ts";
+import { ExtManager, type ExtManagerHost, type ExtInventory } from "./ext-manager.ts";
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
 import { AskDock, type AskDockHost } from "./ask-dock.ts";
 import { weatherDockButton } from "./weather/dock.ts";
@@ -233,6 +233,7 @@ import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
 import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
 import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
+import { RuntimeRows } from "./runtime-rows.ts";
 import { type SettingsView, SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
 import { resolveFromRoot } from "./settings-changelog.ts";
 import { ChangelogPage, type ChangelogHost } from "./settings-changelog.ts";
@@ -1010,6 +1011,14 @@ export class App {
   private sleepAllReceipt: SleepAllReceipt | null = null;
   /** D407 / story 13：「全部停止」的回执。关了窗口之后，这是唯一说得出口的关机口。 */
   private stopAllReceipt: string | null = null;
+  /** D572：运行时列表每行的「终止 / 归档」。等第二下的状态、停完再问一遍数字，都住在它里面。 */
+  private readonly runtimeRows = new RuntimeRows({
+    send: (msg) => this.socket.send(msg),
+    archive: (id, on) => this.archiveIds([id], on),
+    archived: (id) => this.manage.archived.includes(id),
+    known: (id) => this.sessions.some((s) => s.id === id),
+    repaint: () => this.paintSettings(),
+  });
   /** settings-login.ts */
   private readonly loginPage = new LoginPage(this.hostLoginPage());
 
@@ -3468,6 +3477,8 @@ export class App {
         this.maybeReviveCurrent();
         this.renderSessions();
         this.renderNowChip();
+        // D572：运行时那张列表的行尾也能归档 / 取消归档，快照回来时把标签与按钮刷一遍。
+        if (this.sheetKind === "settings" && this.settingsTab === "runtime") this.paintSettings();
         break;
       }
       // #94：桥侧每次改名 / 拖动 / 建组都会广播一份完整快照。同名快照可能重复到，但重画很便宜。
@@ -10007,7 +10018,7 @@ export class App {
    * D120 / #78：下面多了一个阈值区 —— 这一页上唯一能改的东西，改的就是回收判据本身。
    *
    * D120 / #80：临时要腾内存时的出口是这里那个「全部休眠」。它只收空闲的，正在跑的一轮
-   * 一定不动，也一定不会出现在「已休眠」里（回执点名跳过的是谁）。
+   * 一定不动，也一定不会出现在「已休眠」里（回执点名跳过的是谁）。D572 逐颗动手的出口是每行末尾那两颗（`RuntimeRows`），那一颗可以停正在跑的一轮，所以要行内两步确认。
    */
   private paintRuntime(body: HTMLElement): void {
     const stats = this.runtimeStats;
@@ -10110,21 +10121,7 @@ export class App {
         ),
       ),
     );
-    if (!stats.sessions.length) {
-      body.append(el("div", "empty", tr("现在没有在运行的 pi：发一条消息才会拉起一个。")));
-    } else {
-      const list = el("div", "runtime-list");
-      for (const s of stats.sessions) {
-        const row = el("div", "runtime-row");
-        row.append(el("span", "runtime-name", s.name || s.id));
-        row.append(el("span", "runtime-idle", tr("闲了 {p1}", { p1: idleLabel(s.idleMs) })));
-        if (s.running) row.append(el("span", "runtime-tag", tr("在跑")));
-        const bytes = typeof s.bytes === "number" ? fmtSize(s.bytes) : tr("不可用");
-        row.append(el("span", `runtime-bytes${typeof s.bytes === "number" ? "" : " bad"}`, bytes));
-        list.append(row);
-      }
-      body.append(list);
-    }
+    body.append(this.runtimeRows.paint(stats));
     body.append(stSection(tr("回收阈值")), this.runtimeThresholds(stats));
   }
 

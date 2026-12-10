@@ -1232,6 +1232,40 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   border-top: 0;
 }
 
+/* D572：操作列 —— 每行两颗，和面板顶上那排「全部休眠 / 全部停止」同一种小按钮。
+   字节给一个固定的最小宽、右对齐，两颗按钮因此每行都落在同一条竖线上。 */
+.st-console.settings-sheet .runtime-bytes {
+  min-width: 56px;
+  text-align: right;
+}
+
+.st-console.settings-sheet .runtime-acts {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+}
+
+.st-console.settings-sheet .runtime-act {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* 行内两步的第二下：和左栏卡片那颗删除按钮同一个红（`--danger` + `--danger-bg`）。 */
+.st-console.settings-sheet .runtime-act.armed {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  font-weight: 500;
+}
+
+.st-console.settings-sheet .runtime-tag.archived {
+  color: var(--faint);
+  border-color: var(--line);
+}
+
 .st-console.settings-sheet .runtime-thresholds {
   gap: 8px;
   padding: 12px 14px;
