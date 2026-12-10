@@ -525,7 +525,7 @@ export class ChatView {
   /** #341: toolCallId → 那一行所在的分组。结果帧晚到（用户已经发下一句）时也还能落回原来的卡。 */
   private todoRows = new Map<string, { group: TodoGroup; update: TodoUpdate }>();
 
-  private root: HTMLElement;
+  readonly root: HTMLElement; // chat-hydrate 补页要量面板有没有可见高度（D568）
 
   constructor(root: HTMLElement) {
     this.root = root;

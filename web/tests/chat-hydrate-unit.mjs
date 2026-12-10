@@ -17,7 +17,7 @@
 globalThis.requestIdleCallback = (cb) => setTimeout(() => cb({ timeRemaining: () => 0, didTimeout: true }), 0);
 globalThis.cancelIdleCallback = (id) => clearTimeout(id);
 
-const { hydratedReset, splitTail, TAIL_ITEMS } = await import("../src/chat-hydrate.ts");
+const { hydratedReset, splitTail, TAIL_ITEMS, CHUNK_ITEMS } = await import("../src/chat-hydrate.ts");
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -31,10 +31,12 @@ const ITEMS = Array.from({ length: 600 }, (_, i) => ({
 /**
  * 只记入参的 ChatView：reset / prepend 的语义与 `web/src/chat.ts` 同形。
  * `fill`：画出来的条数达到它才算「溢出一屏」（`hasRoomBelow()`）；默认 0 = 尾部一画就满屏。
+ * `height`：面板的可见高度（`clientHeight`）；0 = 面板藏着。
  */
-function fakeChat(fill = 0) {
+function fakeChat(fill = 0, height = 700) {
   return {
     items: [],
+    root: { clientHeight: height },
     hasRoomBelow() {
       return this.items.length >= fill;
     },
@@ -72,14 +74,16 @@ test("首帧只画尾部，其余在空闲时段补上来（剩余时间为 0 �
   );
 });
 
-test("尾部不满一屏：首帧同步补到溢出，但不超过上限（用户 2026-12-10「正在执行的会话还是会抖」）", () => {
-  const short = fakeChat(TAIL_ITEMS + 30);
+test("尾部不满一屏：首帧同步补到溢出，且不按固定块数截断（用户 2026-12-10「正在执行的会话还是会抖」）", () => {
+  // 要补的比「4 块」多：跑着的会话往回几十条可能仍是折叠 / 隐藏行，块数上限会让高窗口只补一半。
+  const tall = TAIL_ITEMS + 8 * CHUNK_ITEMS;
+  const short = fakeChat(tall);
   hydratedReset(short, ITEMS, { hasMore: false, total: ITEMS.length });
-  assert.ok(short.items.length >= TAIL_ITEMS + 30, `首帧就补到满屏：${short.items.length} 条`);
+  assert.ok(short.items.length >= tall, `首帧就补到满屏：${short.items.length} 条（需要 ${tall}）`);
   assert.ok(short.items.length < ITEMS.length / 2, "补到满屏就停，不把整份同步画掉");
-  const hidden = fakeChat(Infinity); // 面板藏着：永远「不满」
+  const hidden = fakeChat(Infinity, 0); // 面板藏着：量不出「满没满」，补多少都不算数
   hydratedReset(hidden, ITEMS, { hasMore: false, total: ITEMS.length });
-  assert.ok(hidden.items.length <= TAIL_ITEMS + 4 * 24, `藏着的面板最多再补 4 块：${hidden.items.length} 条`);
+  assert.ok(hidden.items.length <= TAIL_ITEMS, `藏着的面板一块都不补：${hidden.items.length} 条`);
 });
 
 test("补完之后交给 ChatView 的历史改回真值（桥说没有了）", async () => {
