@@ -397,7 +397,7 @@ export class ExtManager {
     file: File | null;
   } | null = null;
 
-  /** D552：局域网市场的筛选与批次。筛选只存本机（`localStorage`），不进协议。 */
+  /** D558：局域网市场的筛选与批次。筛选只存本机（`localStorage`），不进协议。 */
   private lanFilter: LanFilter = readLanFilter();
 
   private lanVisible = LAN_PAGE;
@@ -527,7 +527,7 @@ export class ExtManager {
     if (!state.items.length) {
       host.append(el("div", "settings-hint", state.loading ? tr("查询中…") : tr("没有找到")));
     } else {
-      // D552：左侧竖排筛选栏（分类 / 类型 / 只看已安装）+ 右侧搜索、排序、30 条一批。
+      // D558：左侧竖排筛选栏（分类 / 类型 / 只看已安装）+ 右侧搜索、排序、30 条一批。
       // 控件改筛选 → 存盘、批次归零、整栏重画；「再显示 30 条」只改批次。
       host.append(
         lanMarketBody({

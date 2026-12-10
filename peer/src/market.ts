@@ -21,7 +21,7 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
 
-/** `type: "e2e"` 公告里那个可选的索引对象（D555 / 协议 §6）：只为了让「没装也能浏览」。 */
+/** `type: "e2e"` 公告里那个可选的索引对象（D561 / 协议 §6）：只为了让「没装也能浏览」。 */
 export interface MarketE2e {
   group: string;
   name: string;
@@ -141,7 +141,7 @@ const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /**
- * `type: "e2e"` 的索引对象（D555 / 协议 §6）。`raw` 是任意 JSON，所以先收窄成 `unknown`：
+ * `type: "e2e"` 的索引对象（D561 / 协议 §6）。`raw` 是任意 JSON，所以先收窄成 `unknown`：
  * 这个文件的 `no-unsafe-member-access` 抑制额度是满的，在 `raw`（any）上多数几次就全报出来了。
  */
 function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e | undefined {

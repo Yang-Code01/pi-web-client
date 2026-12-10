@@ -1500,8 +1500,30 @@ body.embedded .brand .nm {
 .modal.moved {
   transform: none;
 }
+/* 右下角抓手（`wingrip.css` 那只，与主界面窗口同一份）：压在弹窗的角上。 */
+.modal > .win-grip {
+  right: 0;
+  bottom: 0;
+}
+/* 底栏给抓手让位（两边同一份口径：`--win-grip-foot-pad` = 边长 + 8px）。 */
+.modal.win-grip-panel > footer {
+  padding-right: var(--win-grip-foot-pad);
+}
 .modal .body {
   padding: 14px 15px 4px;
+}
+
+/* 没有底栏、正文自己滚的 `.ghdetail`：结尾那段文字会被压在角上的抓手盖住，底部让出一只抓手
+   的高度。**不按「footer 空不空」一刀切** —— 预览的 `.body` 是满幅 iframe / 图片（padding 本来是 0，
+   垫一条就是屏底凭空多一道空白带），记录包的最后一段是挂在 `modal` 上的 `.note-from` 而不是 body。
+   原生滚动条最下面那一角仍归抓手（与 #755 给 `.peer-pick-list` 让位同一类取舍：让的是内容，
+   不是把抓手挪走）。最大化 / 全屏时抓手自己 hidden，这条也跟着撤。 */
+.modal.ghdetail:not(.max) > .body {
+  padding-bottom: calc(var(--win-grip-size) + 10px);
+}
+/* 记录包那行「来自 …」贴着角：给抓手让出右边一条，最后几个字不被压住。 */
+.modal.notepeek .note-from {
+  padding-right: var(--win-grip-foot-pad);
 }
 .field {
   display: block;
@@ -3101,6 +3123,51 @@ body.embedded .brand .nm {
 /* 记录包预览（只读） */
 .modal.notepeek {
   width: min(720px, calc(var(--vw1) * 92));
+}
+
+/* 空底栏不占位（`dialog-shell.ts` 一律把 footer 挂上，之后往里加按钮才不会静默消失）。 */
+.modal > footer:empty {
+  display: none;
+}
+
+/* 最大化（`modal-move.ts` 的 `.max`）：铺满视口、撤掉居中与 max-height。每一扇弹窗都走这条
+   （`dialog-shell.ts` 统一接的），所以选择器不挂 `.preview`。**必须排在各个 `.modal.xxx` 自己的
+   宽度 / max-height 规则之后**：特异性一样（都是两个类），靠顺序压过去。预览那条 `.modal.preview.max`
+   多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。 */
+.modal.max {
+  left: 8px;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: auto;
+  max-height: none;
+  transform: none;
+}
+
+/* 铺满（`.max`）**或抓手拉过之后**（`.win-resized`，`modal-move.ts` 写 inline 宽高时挂的）：
+   外壳是 flex 列、正文自己滚、内层名单 / 图墙 / 正文的高度上限撤掉。两件事必须成对做 ——
+   `.modal` 是 `overflow: hidden`，只拉矮不改成滚动的话正文与底栏（取消 / 发送 / 建群）会被
+   直接裁掉且无处可滚；只撤内层上限不铺满的话，多出来的只是一片空白（第 5 轮评审打出来的
+   那半条，第 3 轮只修了最大化这条路径）。 */
+.modal:is(.max, .win-resized) {
+  display: flex;
+  flex-direction: column;
+}
+.modal:is(.max, .win-resized) > header,
+.modal:is(.max, .win-resized) > .meta,
+.modal:is(.max, .win-resized) > footer {
+  flex: none;
+}
+.modal:is(.max, .win-resized) > .body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.modal:is(.max, .win-resized) .note-body,
+.modal:is(.max, .win-resized) .fwd-list,
+.modal:is(.max, .win-resized) .note-gallery,
+.modal:is(.max, .win-resized) .group-pick {
+  max-height: none;
 }
 .notepeek .meta {
   padding: 8px 15px 0;

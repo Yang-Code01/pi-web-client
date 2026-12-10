@@ -1,11 +1,11 @@
 /**
- * 用例库的 WS 帧（D553 / D557）。
+ * 用例库的 WS 帧（D559 / D563）。
  *
  * 桥这一侧不往 `index.ts` 那条 6 千行的大 switch 里加 case：`handleE2eFrame()` 一条判据认领
  * 整族帧，实现全在这个模块里（`index.ts` 只涨一处调用）。
  *
  * 帧面故意窄：列表 / 读一条 / 存 / 删 / 改组名 / 跑 / 记结果。**没有「写 CASE.md 之外的副作用」**：
- * 跑只是建会话 + 替用户发第一句，剩下的交给 pi（D557）。
+ * 跑只是建会话 + 替用户发第一句，剩下的交给 pi（D563）。
  */
 import path from "node:path";
 import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
@@ -178,7 +178,7 @@ export async function handleE2eFrame(raw: unknown, ctx: E2eFrameCtx): Promise<bo
 }
 
 /**
- * 批量发布（D555）：一次口令闸、一次回包。
+ * 批量发布（D561）：一次口令闸、一次回包。
  * 以前页面是循环里一条一条发 `market.publish` —— 口令窗口没开时会收到 N 个 `need-stepup` 与 N 条
  * 通知，而页面先弹了「已发布」的吐司，其实一条都没发出去。
  */
@@ -219,7 +219,7 @@ function caseKey(group: string, name: string): string {
   return `${group}\u0000${name}`;
 }
 
-/** 自动执行（D557）：建会话 → 自动发第一句 → 页面跳过去。 */
+/** 自动执行（D563）：建会话 → 自动发第一句 → 页面跳过去。 */
 async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   const group = str(msg.group);
   const name = str(msg.name);
@@ -229,11 +229,11 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     return;
   }
   if (!one.command.trim()) {
-    // 手工用例（D553）：不替用户按发送键，页面改走「交给 agent 做」。
+    // 手工用例（D559）：不替用户按发送键，页面改走「交给 agent 做」。
     ctx.send({ type: "e2e.error", op: "run", message: "这是手工用例，只能交给 agent 做" });
     return;
   }
-  // D557 的拦重复：同一条用例且还在跑（含正在启动）就先问，不默默开第二份。
+  // D563 的拦重复：同一条用例且还在跑（含正在启动）就先问，不默默开第二份。
   // 会话名只有用例名，两个组有同名用例时得靠 running 表分：表里没有的（桥重启前开的）退回按名字判。
   const key = caseKey(group, name);
   const busy = ctx.sessions.list().find((s) => {
@@ -299,7 +299,7 @@ function uniqueName(base: string, ctx: E2eFrameCtx): string {
   return `${base} · ${Date.now()}`;
 }
 
-/** D557 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。 */
+/** D563 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。 */
 export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string): string {
   const ticket = one.jira || (looksLikeTicket(one.group) ? one.group : "");
   const lines: (string | undefined)[] = [

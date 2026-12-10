@@ -44,6 +44,7 @@ import {
 } from "./sessions.ts";
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
+import { contextLogApi } from "./context-log.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
 import { entriesToItems } from "./items.ts";
 import type { Item } from "./items.ts";
@@ -1197,7 +1198,7 @@ async function main(): Promise<void> {
     // 这里必须同时看 publicReq：cloudflared 由本进程本地起（tunnel.ts 的 --url 127.0.0.1），
     // 隧道请求的 remoteAddress 也是回环，只判 loopbackPeer 等于给公网开了后门。
     const loopbackPeer = isLoopbackPeer(peerOf(req));
-    // 回归用例库的 MCP 端点（D556）：自带 token，所以坐在 cookie 闸门前面；只认本机回环。
+    // 回归用例库的 MCP 端点（D562）：自带 token，所以坐在 cookie 闸门前面；只认本机回环。
     if (await serveE2eMcp(req, res, url, loopbackPeer && !publicReq)) return;
     if (url.pathname.startsWith("/api/peer") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
@@ -2826,9 +2827,9 @@ async function main(): Promise<void> {
 
     if (url.pathname === "/api/sessions") return json(res, 200, { sessions: sessions.list(), tunnel: tunnel.state });
 
-    // 设置 → 工具 → 上下文洞察：跨会话的 Token / 费用 / 技能 / 工具 / 项目汇总。
-    // 读取所有 ctxlog 的聚合，不把逐请求正文搬出桥；解析结果按文件 mtime/size 缓存。
-    if (url.pathname === "/api/context/insights" && req.method === "GET") {
+    // 上下文洞察聚合；D556：/api/context/log 明细面板打开时才取（切会话不推整份，长会话 150MB）。
+    if (url.pathname.startsWith("/api/context/") && req.method === "GET") {
+      if (url.pathname === "/api/context/log") return contextLogApi(res, url, sessions);
       return json(
         res,
         200,
@@ -2839,7 +2840,6 @@ async function main(): Promise<void> {
         }),
       );
     }
-
     if (url.pathname === "/api/session" && req.method === "GET") {
       const id = url.searchParams.get("id");
       if (!id) return json(res, 400, { error: "id required" });
@@ -3919,8 +3919,8 @@ async function main(): Promise<void> {
             // Copilot 积分只随 boot / 轮末推 —— 订阅（重连、切会话、stepup 重同步都走这条）时
             // 补一次，否则面板要空到下一轮结束（D322）。增量读，代价是一次 stat。
             void opened?.refreshCopilot();
-            // #384：ctxlog 是 per-session 文件，不跟着 session 帧走；新打开一个页面时补一次全量。
-            void opened?.emitContextLog(true);
+            // #384/D556：不跟着 session 帧推行 —— 以前补全量（长会话 150MB），现在只报「有」。
+            opened?.emitContextLogMeta();
             return;
           }
           /**
@@ -6281,7 +6281,7 @@ async function main(): Promise<void> {
 
   // 有壳时（壳把 `PI_HOST_LINK` 塞进环境）：监听零号口，流量全由壳转进来；pid 文件、公网口、隧道都归壳。
   const linkedPath = process.env.PI_HOST_LINK ?? "";
-  // D556：启动时把用例库的 MCP 端点登记进 pi 的全局 mcp.json（撞名先判后写）。
+  // D562：启动时把用例库的 MCP 端点登记进 pi 的全局 mcp.json（撞名先判后写）。
   if (!registerE2eMcp(cfg.port)) log("e2e: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
 
   process.on("exit", () => {

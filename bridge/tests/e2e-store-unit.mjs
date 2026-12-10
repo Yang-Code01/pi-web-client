@@ -1,5 +1,5 @@
 /**
- * e2e 用例库存储的单元测试（D553 / D554 / D557）。
+ * e2e 用例库存储的单元测试（D559 / D560 / D563）。
  *
  * 跑法：`node --experimental-strip-types --test bridge/tests/e2e-store-unit.mjs`
  * 每个用例都把 `PI_WEB_STATE` 指到一个临时目录：不碰真的状态目录，也不碰任何人的用例。

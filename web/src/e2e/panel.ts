@@ -1,13 +1,13 @@
 /**
- * 回归用例库（D553 / D554 / D557）：顶栏按钮打开的三栏控制台 —— 左栏组 / 中栏用例 / 右栏正文。
+ * 回归用例库（D559 / D560 / D563）：顶栏按钮打开的三栏控制台 —— 左栏组 / 中栏用例 / 右栏正文。
  *
- * 为什么是独立模块而不是「插件与 MCP」的第四栏（D553）：用例不是技能、不是插件包，界面上也不该
+ * 为什么是独立模块而不是「插件与 MCP」的第四栏（D559）：用例不是技能、不是插件包，界面上也不该
  * 寄生在别人家里。它自己的按钮、自己的面板、自己的帧（`e2e.*`，由 `App.msgRouter` 认领）。
  *
  * 三条交互由决定直接指定：
- * - 组没有独立组表：左栏就是 `case.json` 里出现过的那几个组名字符串，按最近活动排（D554）。
- * - 自动执行 = 新开会话 + 自动发第一句；同名用例已在跑时先拦，给「切过去 / 再开一个」（D557）。
- * - 手工用例（命令为空）没有「自动执行」，只有「交给 agent 做」：只预填、不发送（D553）。
+ * - 组没有独立组表：左栏就是 `case.json` 里出现过的那几个组名字符串，按最近活动排（D560）。
+ * - 自动执行 = 新开会话 + 自动发第一句；同名用例已在跑时先拦，给「切过去 / 再开一个」（D563）。
+ * - 手工用例（命令为空）没有「自动执行」，只有「交给 agent 做」：只预填、不发送（D559）。
  */
 import { createEl as el } from "../chat.ts";
 import { askConfirm } from "../confirm.ts";
@@ -58,7 +58,7 @@ export interface E2eGroup {
 export interface E2eHost {
   sheet: SheetHost;
   send: (msg: unknown) => void;
-  /** 自动执行之后跳到那个会话（D557 的 watching 指过去）。 */
+  /** 自动执行之后跳到那个会话（D563 的 watching 指过去）。 */
   openSession: (id: string) => void;
   /** 用例没写 cwd 时的兜底：当前会话的工作目录。 */
   sessionCwd: () => string | null;
@@ -159,7 +159,7 @@ export class E2eLibrary {
 
   // ---------------------------------------------------------------- 帧
 
-  /** `App.msgRouter` 认领 `e2e.*`（D553：不往 `onMessage` 的 switch 里加 case）。 */
+  /** `App.msgRouter` 认领 `e2e.*`（D559：不往 `onMessage` 的 switch 里加 case）。 */
   handleMsg(raw: unknown): boolean {
     const msg = (raw ?? {}) as E2eFrame;
     const type = msg.type ?? "";
@@ -433,7 +433,7 @@ export class E2eLibrary {
     }
   }
 
-  /** 「改组名」：没有组表，改名就是批量改这一组里每条用例的组名（D554 的代价段）。 */
+  /** 「改组名」：没有组表，改名就是批量改这一组里每条用例的组名（D560 的代价段）。 */
   private groupRenameBox(): HTMLElement {
     const box = el("div", "e2e-rename");
     if (this.groupRename) {
@@ -640,7 +640,7 @@ export class E2eLibrary {
     return meta;
   }
 
-  /** 同名会话在跑（D557）：给「切过去 / 再开一个」，不默默开第二份。 */
+  /** 同名会话在跑（D563）：给「切过去 / 再开一个」，不默默开第二份。 */
   private blockedBox(one: E2eCaseData): HTMLElement {
     const box = el("div", "e2e-blocked");
     box.append(
@@ -763,7 +763,7 @@ export class E2eLibrary {
     this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd() });
   }
 
-  /** 手工用例：只预填不发送（D553）。 */
+  /** 手工用例：只预填不发送（D559）。 */
   private handoff(one: E2eCaseData): void {
     const where = one.dir ? `${one.dir}/CASE.md` : "CASE.md";
     const lines = [

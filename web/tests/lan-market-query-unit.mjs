@@ -1,5 +1,5 @@
 /**
- * 局域网市场筛选的纯逻辑单测（D552）：分类只取第一段、按类型 / 已安装 / 关键字筛、排序、坏状态回默认。
+ * 局域网市场筛选的纯逻辑单测（D558）：分类只取第一段、按类型 / 已安装 / 关键字筛、排序、坏状态回默认。
  *
  * 跑：`node --experimental-strip-types --test web/tests/lan-market-query-unit.mjs`
  *

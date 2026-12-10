@@ -1,10 +1,10 @@
 /**
- * 局域网市场的筛选与分批的**纯逻辑**（D552）：分类 / 类型 / 只看已安装 / 搜索 / 排序 / 持久化。
+ * 局域网市场的筛选与分批的**纯逻辑**（D558）：分类 / 类型 / 只看已安装 / 搜索 / 排序 / 持久化。
  *
  * 与画界面分开是为了能在 node 里单测（`web/tests/lan-market-query-unit.mjs`）：这一份不 import
  * `chat.ts`（那里有 DOM 依赖），界面那半边在 `lan-market-filter.ts`。
  *
- * 原始说明：局域网市场的筛选与分批（D552，界面取原型 C：左侧竖排筛选栏 + 右侧行列表）。
+ * 原始说明：局域网市场的筛选与分批（D558，界面取原型 C：左侧竖排筛选栏 + 右侧行列表）。
  *
  * 为什么是独立模块：`ext-manager.ts` 已在 `size-budget.json` 里登记（只许变小），而这一栏的
  * 筛选状态机 + 三块控件本身就有几百行；`ExtManager` 只负责把条目与「点一下要重画」交给这里。
@@ -12,7 +12,7 @@
  * 分类按 `category` 的**第一段**取一级值（`公司/售后/Jira` → `公司`）：发布表单的 category 是
  * 发布者自由填的字符串，实际数据多数只有一段；真正写得细的交给搜索框，不再往竖栏里塞几十颗胶囊。
  *
- * 状态只存本机 `localStorage`，不动 `market.list` 回包、不动协议（D552）。
+ * 状态只存本机 `localStorage`，不动 `market.list` 回包、不动协议（D558）。
  */
 import type { LanMarketItem } from "./ext-manager.ts";
 
@@ -30,7 +30,7 @@ export interface LanFilter {
   sort: LanSort;
 }
 
-/** D552：一批 30 条，不做虚拟滚动（`web/src` 里没有列表虚拟化的先例）。 */
+/** D558：一批 30 条，不做虚拟滚动（`web/src` 里没有列表虚拟化的先例）。 */
 export const LAN_PAGE = 30;
 
 /** 筛选栏的持久化键。前缀跟插件市场那几颗（`pi.pluginMarket.*`）一致。 */
@@ -112,7 +112,7 @@ export function lanCategories(items: LanMarketItem[]): { name: string; n: number
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "zh-Hans-CN"));
 }
 
-/** 命中判据：名称 + 描述 + 发布者 + 分类（D552 右侧搜索框的口径）。 */
+/** 命中判据：名称 + 描述 + 发布者 + 分类（D558 右侧搜索框的口径）。 */
 function matches(it: LanMarketItem, q: string): boolean {
   if (!q) return true;
   // 行上显示的是 `publisher.slice(0, 8)`（节点 id），所以它也得能搜到。

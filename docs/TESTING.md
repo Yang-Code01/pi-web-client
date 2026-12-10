@@ -1,0 +1,105 @@
+# 测试
+
+这份文档是全部用例与跑法的唯一清单 —— 各功能页只写「这块怎么验」，命令都在这里。
+
+**跑一遍全部 E2E**：`npm run test:all`（= `node tools/run-tests.mjs`，D298）。每个测试都自己起一份桥和一个浏览器，彼此独立，所以按 CPU 并发跑：默认 `min(6, CPU-1)` 路。`--jobs 4` 降并发、`--only ask-ui,share-bug` 只跑几个、`--skip peer-ui` 跳过、`--timeout 600` 放宽单测超时、`--list` 先看清单和并发计划。碰真 `~/.pi/agent`、系统服务、内网通节点的七个（`rename-check`、`session-dirs`、`ext-manager`、`sysmanage-ui`、`peer-e2e`、`peer-ui`、`peer-history`）会自动排在并行波之后串行跑，理由写在 `tools/run-tests.mjs` 的 `SERIAL` 表里；连手工起的 7867 实例的那三个（`e2e`、`browser`、`model-check`）默认不跑，要跑就 `--only`。每份桥还会拿到一个自己的内网通端口（`PI_PEER_PORT`），不然并发时都在抢 7865。各测完整输出落 `.scratch/tests/<name>.log`，终端只留一行结果、失败时再打尾巴；拿不准某个失败是不是并行带来的，用 `--jobs 1 --only <name>` 复跑一次。跑之前先 `npm run build`。
+
+下面这些是单独的用例，按需单跑：
+
+```bash
+# 起一个隔离的桥（假状态目录，7867），e2e 会真发 prompt、真点审批
+PI_WEB_PORT=7867 PI_WEB_STATE="$PWD/.scratch/test-state" npm start &
+npm test                                                                # WS 协议 + 审批 + 中断
+npm run test:rpc                                                        # 回归：子进程 stdin 关闭后应答 ui_request 不能崩桥
+node bridge/tests/browser.mjs                                           # 真 Chromium，手机/桌面截图
+node probes/rename-ui.mjs                                              # 改名：Enter/Esc/失焦/刷新后仍在
+node bridge/tests/manage-check.mjs                                     # 会话管理：置顶/排序/归档/删除/拒删 live/重启后仍在
+node probes/manage-ui.mjs                                              # 会话管理 UI：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
+node probes/pin-auto-open.mjs                                          # 打开不置顶（D146）+ 置顶横栏折成「＋N」（桩桥 + 真 Chromium）
+node probes/workspace-migrate.mjs                                      # 迁移预览：首次弹、数字与左栏一致、确认后不再弹（桩桥 + 真 Chromium，7907）
+npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
+npm run test:mail:html                                                # 邮箱 HTML：真 Chromium 跑清理 / cid 映射 / srcset / 远程图片拦截（需 Playwright）
+npm run test:sheet                                                    # 表格：数字格式、215 个函数、样式与主题色、跨表引用（不花模型调用）
+node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
+npm run test:sysmanage                                                # 本机管理：概况 / DNS / 端口 / 服务 / 上下班的解析与记录器
+npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
+npm run test:hotdeploy                                                # 热部署：选分支、编译换进程、未提交改动先暂存再恢复
+npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
+node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
+node probes/hydrate-scroll.mjs                                        # 切会话补页：跟流时不许抖（晚到排版的块也算，D556）
+npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
+npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
+npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行
+node probes/readme-shots.mjs                                          # 重拍 README 那六张图（临时桥 + fixture 会话，不碰 ~/.pi/agent）
+node probes/scroll-race.mjs                                           # 滚动竞争：流式输出时快滑 / 慢滑 / 回到底部（桩桥 + 真触摸）
+node probes/reveal-check.mjs                                          # 在文件夹中显示：三平台命令 + 缺文件/目录/隧道 403（REVEAL_OPEN=1 真弹窗）
+node probes/terminal-multi.mjs                                        # 终端多开：标签切换 + 两条独立 pty 流不串（真桥 + 真 PowerShell）
+node probes/term-dialog.mjs                                           # 终端浮窗：拖动 / 缩放 / 最小化 / 刷新后几何仍在（桩桥 + 真 Chromium）
+node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
+node probes/viewer-split.mjs                                         # 预览面板宽度：拖到最窄关闭/全屏仍在屏内、拖到盖住聊天区自动全屏、退出全屏回默认宽度（D121）
+node probes/session-starting.mjs                                     # pi 正在启动：状态行说清楚、输入框禁用、起来后恢复（D122，桩桥 + 真 Chromium）
+node bridge/tests/run-lifecycle.mjs                                   # 一轮的边界：重试期间不算空闲、停止清队列、长压缩不超时（假 pi，不花模型调用，需先 build:bridge）
+node bridge/tests/session-dirs.mjs                                    # 会话目录解析顺序与列表不截断（D73）
+node bridge/tests/session-sync.mjs                                    # 分支只显示当前一支、用户消息多端同步、扩展状态/小部件、/compact 指令（D74，假 pi）
+node bridge/tests/composer-actions.mjs                                # 引导/排到之后与队列撤回、!cmd 卡片（D75，假 pi）
+node bridge/tests/branch-ops.mjs                                      # 会话树 / 分叉 / 复制 / 导入 / 导出 / @ 文件搜索（D77，真 pi，不调模型）
+node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
+node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
+node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）
+node --experimental-transform-types bridge/tests/settings-defaults.mjs  # 设置面板的默认值来自 pi 包的 schema（D160）
+node --experimental-transform-types bridge/tests/whatsnew-unit.mjs  # 「本项目更新日志」读检出根 `CHANGELOG.md`，按字节截断、缺文件不抛（D195）
+node bridge/tests/default-permission.mjs  # 默认权限：项目→全局→ask，会话首次被看见时钉住（D161）
+node bridge/tests/login-flow.mjs                                      # /login /logout：API key、取消、OAuth 授权链接转达、登出（D79，不联网）
+node bridge/tests/session-lock.mjs                                    # 终端会话锁扩展 + bridge 拒绝接管 + 安装 / 移除（D79）
+node bridge/tests/session-lifecycle.mjs                               # 会话生命周期：完成 + 空闲阈值到点就休眠，消息还在、下一条消息唤醒，在跑的一轮不动（D120，假 pi，tick 与阈值都注入成秒级，约 15 秒）
+node bridge/tests/create-fast.mjs                                    # 新建会话不等 pi 启动：桩 pi「启动」4 秒，create 应答仍要 1.5 秒内到、starting 之后翻回 false（D122）
+node bridge/tests/approval-expiry.mjs                                 # 审批 / 问卷过期：没有任何页面 present 满阈值就丢弃 + 休眠 + notice，有一个 present 就永不过期（#82，假 pi，约 15 秒）
+node bridge/tests/runtime-panel.mjs                                   # 运行时面板：tasklist / ps 解析、runtime.stats 的总额与排序、采样坏掉时「不可用」且不影响空闲回收（D120，假 pi + 桩进程表，约 20 秒）
+node bridge/tests/memory-cap.mjs                                      # 内存水位兜底：超 5 GB 按空闲降序收、在跑 / 保护期内 / 最后一个都不收、读不到数就一个都不收（D120 / D372，假 pi + 桩进程表，约 45 秒）
+node bridge/tests/pi-cli.mjs                                          # pi install / list / remove 与 pi mcp add / list / remove（D79，真 pi CLI，fixture 目录）
+node bridge/tests/share-bug.mjs                                       # /share（假 gh）与 /bug（zip / 离线拒绝上传）（D80，不联网）
+node bridge/tests/ext-manager.mjs                                     # 扩展管理：清单与版本、启停、MCP 改版本、商店→pi mcp add、按钮开关、公网只读（D81）
+node bridge/tests/skill-store.mjs                                     # 技能商店：地址解析、仓库树→目录、说明、安装/重装/防覆盖、已安装清单、卸载与链接（D126，不联网）
+node bridge/tests/skill-store-ws.mjs                                  # 技能商店的 WS 层：真 bridge，清单/按地址/公网只读/装与卸真动磁盘（D126）
+node probes/skill-store.mjs                                           # 技能商店 UI：面板入口、两段式搜索、装/卸、按地址安装（D126，桩桥 + 真 Chromium）
+node probes/bug-notes.mjs                                             # 记录：桥端整条链路（隔离桥 7899、真 WS、落盘断言，不花模型调用）（D108）
+node probes/bug-notes-ui.mjs                                          # 记录 UI：真 Chromium，归档/垃圾箱/贴图/复制 Markdown/交给 agent（D108）
+node probes/notes-handoff.mjs                                         # 「交给 agent」到底填进哪个会话：预填/新开会话/取消后不串会话（D127）
+node bridge/tests/i18n-ui.mjs                                         # 三语：en-US 语境自动英文 → 切日文 → 切回中文 → 刷新后仍在（D110）
+node bridge/tests/peer-e2e.mjs                                        # 内网通：两实例互见、组播不可达时手动地址、消息/回执/补投、好友、文件哈希、agent 工具（D96–D107，先 build:peer）
+node probes/peer-multicast.mjs                                        # 组播快检：这台机器的网络栈放不放行 239.255.42.99（通过 ≠ 穿过交换机也通）
+node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
+node bridge/tests/preview-tool.mjs                                    # open_preview 的回环路由：只投给正在看这个会话的页面，没有页面就明确失败（#224，假 pi）
+node --experimental-transform-types bridge/tests/open-preview-unit.mjs  # open_preview 扩展这一层：解释取自桥的 text、英文码不外泄、桥 5 秒不答算通道故障（#224 复审，http stub）
+node bridge/tests/hint-spawn.mjs                                      # 网页会话的系统提示词：默认教训 + 交付 + 计划三段都在、顺序对，PI_WEB_HINT / PI_WEB_LESSONS / PI_WEB_PLAN_HINT 各只关自己那段（#226 #339，假 pi）
+node probes/preview-open.mjs                                          # open_preview 到 viewer：真 Chromium 里预览面板弹出、标题就是文件名（#224，桩桥 + 真 Chromium）
+```
+
+`npm run typecheck` 分别跑 bridge、peer 和 web 的 `tsc --noEmit`。
+
+**测试不写死端口**（D296）：`bridge/tests` 与 `web/tests` 统一用 `tools/free-port.mjs` 的 `freePort()` 让系统挑端口（要钉死就用各自的 `<X>_PORT` 环境变量），所以日志里每次的端口都不同、两份也能并行跑。为什不容许写死：Windows 的保留段会让 `listen` 报 **EACCES**（不是 EADDRINUSE），测试会先空转二十秒等 healthz 再抛一句 `fetch failed`，看起来像「慢」其实是永远过不了。守卫是 `npm run test:ports`。`probes/` 那批手工脚本还没改，仍用写死的默认端口（可用 `PI_WEB_PORT=` 覆盖）。
+
+测试与探针不再写死盘符或用户目录（D114）：仓库根从脚本自己的 `import.meta.url` 反推（`tools/paths.mjs`），playwright 自己找（`PW_PATH` → 仓库 `node_modules` → npx 缓存，且必须真启动一次才算找到），pi CLI 复用桥的 `resolvePi()`。每个探针的端口都能用 `PI_WEB_PORT=` 覆盖（默认值就是上面写的那些），所以两份可以并行跑。
+
+## 隔离测试实例
+
+`/skill:pi-web-client-test-dev` 一条命令起一份能和正式实例并存的 web：口令恒为 `test`，端口从 17864 自动探测，支持多开、可指定 worktree 或分支，不碰正式跑在 7864 上的那份。技能随仓库分发，就在 `.pi/skills/pi-web-client-test-dev/`（`bin/env.mjs` 就是那个脚本），pi 在**本仓库或其子目录**里跑时自动发现，不需要单独安装（D109）：
+
+```bash
+node .pi/skills/pi-web-client-test-dev/bin/env.mjs start --dir <仓库或 worktree 绝对路径> [--name t1] [--peers 1] [--build]
+node .pi/skills/pi-web-client-test-dev/bin/env.mjs list          # 在跑哪些
+node .pi/skills/pi-web-client-test-dev/bin/env.mjs stop --id t1 # 或 --all
+```
+
+端口、pid 与实例 state 目录登记在 `~/.pi/agent/state/pi-web-test-dev/instances.json`；7864 / 7865 / 7866 硬保留给正式实例，不会被分配。`--peers 1` 会额外起一份隔离的 peer，用来本机演「两台机器」的内网通。
+
+## 录一段 e2e 视频
+
+把一次端到端操作录成带红框、字幕和中文旁白的视频，再包成一份能直接打开的 HTML。两种用法：
+
+```text
+/skill:pi-web-e2e-test 复现：点发送后草稿没清空       # bug 模式：先诊断根因，只写方案不改代码
+/skill:pi-web-e2e-test 验收：会话列表按更新时间排序   # change 模式：改前/改后各录一遍并排对照
+```
+
+技能在 `.pi/skills/pi-web-e2e-test/`，带 `disable-model-invocation: true`，只有这一个入口（不再配同名 `/` 命令，D383），手动敲 `/skill:pi-web-e2e-test` 后面跟 bug 描述或变更说明，可附额外要求。bug 产物是 `<描述>bug.html`（现象 / 原因 / 复现手顺 / 修改方案），change 产物是 `<描述>变更.html`（结论表 + 每条用例的改前/改后双视频 + 同步播放）。视频 H.264 + AAC，点击有红框、按键有键帽、瞬时 bug 自动慢放；产物默认写主检出的 `.scratch/e2e/`，跑完自动停隔离环境、删 before worktree。用法与用例 API 见该目录的 `SKILL.md`，写法见 `references/writing-cases.md`。

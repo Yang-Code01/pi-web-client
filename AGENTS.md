@@ -159,3 +159,11 @@ The bridge (`http://127.0.0.1:7864`) is normally started by hand in a terminal; 
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` at the repo root and the decision log at `docs/DECISIONS.md` (`D1`…`Dn`, 决定 + 为什么). See `docs/agents/domain.md`.
+
+### 文档：README 是枢纽，细节在分册
+
+- `README.md` 只留「这是什么、为什么、长什么样、跑起来、功能地图、边界、测试与变量的入口」。**每块能力一两行，其余全部在 `docs/features/<slug>.md`。**
+- **改到某块功能，就顺手改它那一页**（新能力就新建一页，并在 README 的功能地图里加一行）。这是硬规矩，不是建议：README 从 350 行收敛成枢纽，就是为了不再出现「7 天长出 7 块功能、首页一个字不提」。
+- 环境变量加一个 `PI_*`，就同时补 `docs/ENV.md`；测试命令加一个，就补 `docs/TESTING.md`，各功能页只写「这块怎么验」。
+- 守门：`npm run docs:check`（已挂在根 `typecheck` 末尾）查 README ↔ 分册双向链接、页里写的 `PI_*` 在代码里存在、代码读到的 `PI_*` 都在 `docs/ENV.md`、`docs/shots/*.png` 被引用时真实存在。夹在 `typecheck` 里是因为那条是合并前必跑的。
+- 截图不要手工拍：`node probes/readme-shots.mjs` 在 `.scratch/` 里起 fixture 桥重拍（会话、内网通、学习台都是假数据，**不碰** `~/.pi/agent`、`~/.pi-peer`）；代码评审、天气各自用 `probes/review-cards.mjs`、`probes/weather.mjs`。

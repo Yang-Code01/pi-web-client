@@ -717,7 +717,7 @@ export async function marketInstall(
     }
     if (!usedProvider) return { ok: false, error: "包字节与清单的 sha256 / 大小对不上，已拒绝安装" };
   }
-  // 用例库只有一份（D555）：e2e 一律记全局账本，不看页面的「全局 / 当前项目」。
+  // 用例库只有一份（D561）：e2e 一律记全局账本，不看页面的「全局 / 当前项目」。
   const effScope: "global" | "project" = item.type === "e2e" ? "global" : scope;
   const root = marketRoot(effScope, cwd);
   const name = safeName(item.id);

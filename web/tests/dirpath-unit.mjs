@@ -105,3 +105,8 @@ test("引号也算边界（含空格的路径是带着引号插进去的）", ()
   assert.equal(hasPathToken("看下C:\\Program Files\\x", "C:\\Program Files\\x"), false);
   assert.equal(hasPathToken("", "F:\\a"), false);
 });
+
+test("Windows 路径不区分大小写，POSIX 路径照旧", () => {
+  assert.equal(hasPathToken("看下 f:\\A.txt", "F:\\a.TXT"), true);
+  assert.equal(hasPathToken("/tmp/A.txt", "/tmp/a.txt"), false);
+});

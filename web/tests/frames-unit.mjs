@@ -168,6 +168,15 @@ test("ctxlog：增量只收有数字 seq 的行，full 整份替换", () => {
   assert.deepEqual(v.ctxLogs.get(S1), [{ seq: 9 }]);
 });
 
+test("ctxlog：切会话的 meta 帧（lazy）不带行，缓存清空、面板重画", () => {
+  const v = view();
+  v.ctxLogs.set(S1, [{ seq: 1, kind: "a" }]);
+  // D556：桥只报「有」，明细由上下文面板打开时经 /api/context/log 自己取。
+  const meta = { type: "ctxlog", sessionId: S1, full: true, total: 0, lines: [], lazy: true };
+  assert.deepEqual(applyFrame(v, meta), ["context"]);
+  assert.deepEqual(v.ctxLogs.get(S1), []);
+});
+
 test("ctxlog：别的会话的行也存（切过去要画全量），但不重画", () => {
   const v = view();
   assert.deepEqual(applyFrame(v, ctxlogFrame(S2, { full: false, total: 1, lines: [{ seq: 1 }] })), []);

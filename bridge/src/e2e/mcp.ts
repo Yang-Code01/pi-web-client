@@ -1,11 +1,11 @@
 /**
- * 用例库的 MCP 端点（D556）：桥自己的回环 HTTP 上的一段 streamable-HTTP。
+ * 用例库的 MCP 端点（D562）：桥自己的回环 HTTP 上的一段 streamable-HTTP。
  *
  * 为什么自己做而不是起一个 MCP 进程：桥活着才有会话，一次本地 HTTP 握手就够，不 spawn 子进程、
- * 不 `npx` 下载；端口与鉴权天然跟桥一致（D556）。
+ * 不 `npx` 下载；端口与鉴权天然跟桥一致（D562）。
  *
- * 只读 + 记账，**不提供 run**（D556）：回归要的是失败时能看见错误原文与截图，MCP 代跑会把它藏进
- * 一条看不见的进程链里。跑由页面（`e2e.run`，D557）或 agent 自己 bash 完成。
+ * 只读 + 记账，**不提供 run**（D562）：回归要的是失败时能看见错误原文与截图，MCP 代跑会把它藏进
+ * 一条看不见的进程链里。跑由页面（`e2e.run`，D563）或 agent 自己 bash 完成。
  *
  * 客户端是 pi 的 `StreamableHttpTransport`（`@earendil-works/pi-mcp`）：
  * - 请求：POST JSON-RPC，`accept: application/json, text/event-stream`；
@@ -79,7 +79,7 @@ function readConfig(): { ok: boolean; cfg: McpConfig } {
   return { ok: true, cfg };
 }
 
-/** 面板上那一行「MCP：已接入 / 未接入」（D556 的代价③：静默改全局配置要说出来）。 */
+/** 面板上那一行「MCP：已接入 / 未接入」（D562 的代价③：静默改全局配置要说出来）。 */
 export function e2eMcpInfo(): { name: string; url: string | null; registered: boolean; conflict?: boolean } {
   const { ok, cfg } = readConfig();
   const entry = ok ? cfg.mcpServers?.[E2E_MCP_NAME] : undefined;
@@ -96,11 +96,11 @@ export function e2eMcpInfo(): { name: string; url: string | null; registered: bo
 }
 
 /**
- * 桥启动时把端点登记进 pi 的全局 `mcp.json`（D556）。撞名先判后写（D379：`pi mcp add` 撞名只打
+ * 桥启动时把端点登记进 pi 的全局 `mcp.json`（D562）。撞名先判后写（D379：`pi mcp add` 撞名只打
  * 一行 `Replaced`，我们不能照抄）：名字被别人的条目占着就一个字都不改，只在 `e2eMcpInfo()` 里报冲突。
  *
  * 不写 `enabled`（默认就是连）；写 `exposure: "deferred"` —— 5 个工具的 schema 不进每轮 prompt，
- * 靠 `tool_search` 按需取（D556）。返回是否登记成功。
+ * 靠 `tool_search` 按需取（D562）。返回是否登记成功。
  */
 export function registerE2eMcp(port: number): boolean {
   // 别往「开发者真实的」全局 `mcp.json` 里写：测试 / 多开实例都会另给 `PI_WEB_STATE`（状态目录不是
@@ -130,7 +130,7 @@ export function registerE2eMcp(port: number): boolean {
   }
 }
 
-// ------------------------------------------------------------------ 工具面（D556）
+// ------------------------------------------------------------------ 工具面（D562）
 
 const TOOLS = [
   {

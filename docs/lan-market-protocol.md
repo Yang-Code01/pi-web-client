@@ -140,13 +140,13 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 | `mcp` | `config-fragment` + `config:{mcpServers:{…}}` + `requiredVars:["JIRA_TOKEN"]` | 空 | 确认页填 `${VAR}` → `piCli({op:"mcp.add", …})` |
 | `e2e` | `archive` + `e2e:{…}` | `payload/<用例名>/CASE.md` + `case.json` + 脚本 | 解到**用例库自己的目录** `<state>/e2e/<组>/<用例>/`（`bridge/src/e2e/store.ts`），账本记全局一份 |
 
-### `e2e` 子对象（D555）
+### `e2e` 子对象（D561）
 
 `type: "e2e"` 的公告**可以**多带一个 `e2e` 对象，让「没安装也能浏览」：
 
 | 字段 | 说明 |
 | --- | --- |
-| `group` | 组名（D554：组就是组名字符串；`ABC-123` 这种写法就是 Jira 票）。安装落盘时用它当第一层目录 |
+| `group` | 组名（D560：组就是组名字符串；`ABC-123` 这种写法就是 Jira 票）。安装落盘时用它当第一层目录 |
 | `name` | 用例名，同时也是落盘的第二层目录与会话名 |
 | `command` | 那条命令；空串 = 手工用例 |
 | `expect` | 期望摘要（一句话判据） |

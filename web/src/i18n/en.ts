@@ -4392,7 +4392,6 @@ export const en: Dict = {
   打开所在位置: "Show in folder",
   点一下预览: "Click to preview",
   "读不出来：{p1}": "Could not read it: {p1}",
-  关掉预览: "Close preview",
   收起会话列表: "Collapse the conversation list",
   "太大了（{p1}），点「下载」再看": "Too big ({p1}) — use Download and open it elsewhere",
   未知类型: "unknown type",
@@ -6113,7 +6112,7 @@ export const en: Dict = {
     "Text and files you send here stay on this machine; files get copied into the inbox folder.",
   "先写一句想学什么，再点「开一个」。": "Type what you want to learn first, then hit Open.",
 
-  // D552 局域网市场的筛选栏。
+  // D564 局域网市场的筛选栏。
   分类: "Category",
   发布时间: "Published",
   未分类: "Uncategorized",
@@ -6125,7 +6124,7 @@ export const en: Dict = {
   "按一级分类筛选：{p1}": "Filter by top-level category: {p1}",
   没有填分类的条目: "Items with no category",
 
-  // D553 回归用例库。
+  // D565 回归用例库。
   "MCP：已接入": "MCP: connected",
   "MCP：未接入": "MCP: not connected",
   "pi 的 mcp.json 里已经有另一个叫 e2e 的服务，桥不改它":
@@ -6187,10 +6186,44 @@ export const en: Dict = {
   "（不填 = 当前会话的 cwd）": "(empty = the current session's cwd)",
   "（无：手工用例）": "(none: manual case)",
 
-  // D553 手动用例的「交给 agent 做」文案。
+  // D565 手动用例的「交给 agent 做」文案。
   "这是一条回归用例「{p1}」（组 {p2}）。": 'This is the regression case "{p1}" (group {p2}).',
   "先读 {p1}，按里面的步骤人工跑一遍。": "Read {p1} first, then work through its steps by hand.",
   "工作目录：{p1}": "Working directory: {p1}",
   "期望：{p1}": "Expected: {p1}",
   "跑完把结果告诉我。": "Tell me the result when you're done.",
+  多选引用: "Select multiple",
+  全选已加载的文件: "Select everything loaded",
+  勾选: "Select",
+  "勾选 {p1}": "Select {p1}",
+  勾选这一行: "Select this row",
+  取消勾选: "Deselect",
+  取消勾选这一行: "Deselect this row",
+  "已选 {p1} 项": "{p1} selected",
+  "引用 {p1} 项": "Quote {p1}",
+  "附加 {p1} 项": "Attach {p1}",
+  "引用 {p1} + 附加 {p2}": "Quote {p1} + attach {p2}",
+  "已跳过 {p1} 条已在输入框里的路径": "Skipped {p1} path(s) already in the box",
+  // 工作流页：缺技能检测与安装提示（#964）。
+  "这条路线还要 {p1} 个技能没装": (p) =>
+    `This route still needs ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"} installed`,
+  "可选步还有 {p1} 个技能没装": (p) =>
+    `Optional steps are still missing ${p.p1} ${Number(p.p1) === 1 ? "skill" : "skills"}`,
+  全部安装: "Install all",
+  "必做 · 没装": "Required · not installed",
+  "可选 · 没装": "Optional · not installed",
+  已装: "Installed",
+  未装: "Not installed",
+  待重载: "Reload needed",
+  装好待重载: "Installed · reload needed",
+  "{p1} 个技能已装好，重新加载会话后可用": (p) =>
+    `${p.p1} ${Number(p.p1) === 1 ? "skill is" : "skills are"} installed — reload the session to use ${Number(p.p1) === 1 ? "it" : "them"}`,
+  重新加载: "Reload",
+  安装技能: "Install skill",
+  "会插到输入框，自己按回车": "Puts it in the composer — press Enter yourself",
+  这个技能还没装: "This skill isn't installed yet",
+  "这个技能还没装，盘上没有它的 SKILL.md": "Not installed yet — there's no SKILL.md on disk",
+  "装好了，重新加载会话后可用": "Installed — reload the session to use it",
+  "帮我安装 {p1}": "Install {p1} for me",
+  "帮我安装这些技能：{p1}": "Install these skills for me: {p1}",
 };

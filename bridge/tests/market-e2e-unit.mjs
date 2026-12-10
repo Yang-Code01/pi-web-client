@@ -1,13 +1,13 @@
 /**
- * `type: "e2e"` 的那一段市场逻辑（D555）的单元测试。
+ * `type: "e2e"` 的那一段市场逻辑（D561）的单元测试。
  *
  * 跑法：`node --experimental-strip-types --test bridge/tests/market-e2e-unit.mjs`
  * `PI_WEB_STATE` 指到临时目录：装进的是临时用例库，不碰任何人的真用例。
  *
  * 钉住的四件事：
- * - 两处白名单都认 `e2e`，而**不认识的 type 仍旧落回 skill**（旧节点的行为，D555 的代价段）；
+ * - 两处白名单都认 `e2e`，而**不认识的 type 仍旧落回 skill**（旧节点的行为，D561 的代价段）；
  * - 装的时候剥掉 payload 里那层用例名目录，落进 `<state>/e2e/<组>/<用例>/`；
- * - 组名 / 用例名的合法性沿用 `checkName`：非法就直接拒，不做 slug 化（D554）；
+ * - 组名 / 用例名的合法性沿用 `checkName`：非法就直接拒，不做 slug 化（D560）；
  * - 卸载只删库根下面那一条，组空了顺手收掉；库外路径一律不动。
  */
 import assert from "node:assert/strict";
@@ -133,14 +133,14 @@ test("装一条：剥掉 payload 里那层目录，落进 <组>/<用例>，case.
   assert.equal(meta.command, "echo hi");
 });
 
-test("公告缺 e2e：组退到 category 的第一段（`公司/售后` → `公司`，D552）", () => {
+test("公告缺 e2e：组退到 category 的第一段（`公司/售后` → `公司`，D558）", () => {
   const zip = zipOf("冒烟", { "CASE.md": "# 冒烟\n" });
   const abs = installE2eCase({ id: "x", name: "公告名", category: "公司/售后" }, zip);
   assert.equal(abs, path.join(e2eRoot(), "公司", "冒烟"));
   assert.ok(fs.existsSync(path.join(abs, "CASE.md")));
 });
 
-test("category 里的全角 `／` 也当分隔符（与筛选栏 `topCat()` 同一条规则，D559）", () => {
+test("category 里的全角 `／` 也当分隔符（与筛选栏 `topCat()` 同一条规则，D565）", () => {
   const zip = zipOf("冒烟", { "CASE.md": "# 冒烟\n" });
   const abs = installE2eCase({ id: "x", name: "公告名", category: "公司／售后" }, zip);
   assert.equal(abs, path.join(e2eRoot(), "公司", "冒烟"));
@@ -316,7 +316,7 @@ test("卸载：删掉那一条，组空了跟着消失，库外路径一律不�
   const groupDir = path.dirname(abs);
   removeE2eCase(abs);
   assert.ok(!fs.existsSync(abs));
-  assert.ok(!fs.existsSync(groupDir), "组空了就没有空组（D554）");
+  assert.ok(!fs.existsSync(groupDir), "组空了就没有空组（D560）");
 
   // 三条边界：完全无关的目录、库根的**兄弟**目录（前缀相同）、以及库根本身。
   // 兄弟目录是这条校验唯一的真考验：`startsWith(root)` 少写一个分隔符它就会被连锅删掉。
@@ -342,7 +342,7 @@ test("账本里的路径与名字都过期（用例被改名）时，按 (publis
   const { abs } = marketInstalled("MOVE-1", "老名字", zip);
   assert.ok(fs.existsSync(abs));
 
-  // 在库里改名（D554 允许随时改）：账本记的绝对路径与名字**同时**失效（生产链路只会给旧名字）。
+  // 在库里改名（D560 允许随时改）：账本记的绝对路径与名字**同时**失效（生产链路只会给旧名字）。
   const { saveCase } = store;
   saveCase({ group: "MOVE-1", name: "新名字", from: { group: "MOVE-1", name: "老名字" } });
   assert.ok(!fs.existsSync(abs), "旧目录已经在改名时搬走");

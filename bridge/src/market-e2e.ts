@@ -1,11 +1,11 @@
 /**
- * `type: "e2e"` 的那一段市场逻辑（D555）：公告里的索引对象、发布取包、装进用例库、卸载。
+ * `type: "e2e"` 的那一段市场逻辑（D561）：公告里的索引对象、发布取包、装进用例库、卸载。
  *
  * 为什么单独一个模块：`market-lan.ts` 登记在 `size-budget.json` 里只许变小，而这段是
  * 「另一种包类型」的完整分派（发布 / 安装 / 卸载 + 索引对象收口），塞回去会把那个文件撑大。
  *
- * 落盘仍归用例库自己的存储（`bridge/src/e2e/store.ts`，D553）：这里只负责把 zip 变成
- * `<state>/e2e/<组>/<用例>/` 下的文件，名字合法性沿用 `checkName`（D554：名字就是身份）。
+ * 落盘仍归用例库自己的存储（`bridge/src/e2e/store.ts`，D559）：这里只负责把 zip 变成
+ * `<state>/e2e/<组>/<用例>/` 下的文件，名字合法性沿用 `checkName`（D560：名字就是身份）。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
 import { extractPayload, writePayload, zipDirectory } from "./market-zip.ts";
 
 /**
- * `type: "e2e"` 公告里的那个**可选** `e2e` 子对象（D555 / 协议 §6）：只为了让「没装也能浏览」。
+ * `type: "e2e"` 公告里的那个**可选** `e2e` 子对象（D561 / 协议 §6）：只为了让「没装也能浏览」。
  * 落盘以 zip 里的 `case.json` 为准，它不是权威。
  */
 export interface MarketE2e {
@@ -52,7 +52,7 @@ export interface E2eAnnouncedItem {
 
 /**
  * 定位一条可发布的用例：组 / 用例由**桥**按名字找（页面不传路径，免得变成一条能读任意目录的通道）。
- * 名字不合法直接拒 —— 不做 slug 化（D554）。
+ * 名字不合法直接拒 —— 不做 slug 化（D560）。
  */
 export function readE2eCase(group: string, name: string): { abs: string; e2e: MarketE2e } {
   const err = checkName("组", group) ?? checkName("用例", name);
@@ -88,7 +88,7 @@ function firstFilled(...vals: (string | undefined)[]): string {
   return "";
 }
 
-/** `category` 是发布者自由填的字符串（`公司/售后/Jira`，D552）：当组名兜底时只取第一段。
+/** `category` 是发布者自由填的字符串（`公司/售后/Jira`，D558）：当组名兜底时只取第一段。
  *  全角 `／` 也算分隔符 —— 与页面筛选栏的 `topCat()`（`web/src/lan-market-query.ts`）同一条规则，
  *  中文输入法常打出这个，不切的话整段会被当成组名、`checkName` 再把它拒掉。 */
 function firstSegment(s: string | undefined): string {
@@ -129,7 +129,7 @@ export function marketId(group: string, name: string): string {
   return `e2e-${cleanId(name).slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`;
 }
 
-/** 把一条用例打成市场包（`payload/<用例名>/**`）并推导公告字段（D555）。 */
+/** 把一条用例打成市场包（`payload/<用例名>/**`）并推导公告字段（D561）。 */
 export function packE2eCase(
   group: string,
   name: string,
@@ -219,7 +219,7 @@ function assertPayloadOk(files: Map<string, Uint8Array>): void {
 }
 
 /**
- * 撤掉一条装的用例：只动用例库根下面那一条；组空了顺手收掉（D554：没有空组）。
+ * 撤掉一条装的用例：只动用例库根下面那一条；组空了顺手收掉（D560：没有空组）。
  *
  * 账本记的是**安装当时**的绝对路径：用例在库里被改名 / 搬组之后那个路径就没了。这时按用例名在库里
  * 找唯一一条删掉；找不到就抛 —— 让「卸载」报错，而不是账本删了、用例还躺在库里（那样再也卸不掉）。

@@ -4464,6 +4464,157 @@ body.pin-dragging {
   line-height: 1.45;
 }
 
+/* 缺技能（#964）：一条横幅 + 可展开三组清单。暖色是「要你动一下」，绿条是「装好了、差重载」。 */
+/* 两类同时存在时上下叠放（绿色那条不能展开，不能把「还没装」那条替掉）。 */
+.wf-miss-stack {
+  display: grid;
+  gap: 8px;
+}
+.wf-missing {
+  overflow: hidden;
+  border: 0.5px solid color-mix(in srgb, var(--warn) 26%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+}
+.wf-missing-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px 9px 12px;
+}
+.wf-missing-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: var(--warn-ink);
+  font: 600 11px/1 var(--sans);
+}
+.wf-missing-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.wf-missing-title {
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.wf-missing-names {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.wf-missing-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.wf-missing-list {
+  display: grid;
+  gap: 8px;
+  padding: 9px 12px 10px 37px;
+  border-top: 0.5px solid color-mix(in srgb, var(--warn) 18%, transparent);
+}
+.wf-miss-group {
+  display: grid;
+  gap: 3px;
+}
+.wf-miss-title {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+}
+.wf-miss-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wf-miss-name {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--mac-fill, var(--panel-2));
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.wf-miss-name.miss {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn);
+}
+.wf-miss-where {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-miss-state {
+  flex: none;
+  color: var(--warn);
+  font-size: 10px;
+}
+.wf-miss-state.on {
+  color: var(--ok);
+}
+.wf-reload {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px 9px 12px;
+  border: 0.5px solid color-mix(in srgb, var(--ok) 30%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ok) 8%, var(--panel));
+}
+.wf-reload-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: var(--ok-ink);
+  font: 600 10px/1 var(--sans);
+}
+.wf-reload-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* 步骤行里的技能 chip 三态：没装暖色、待重载绿色；行尾小字只说一遍。 */
+.wf-skill.miss {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn);
+}
+.wf-skill.disk {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: var(--ok);
+}
+.wf-skill-tag {
+  color: var(--warn);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.wf-skill-tag.ok {
+  color: var(--ok);
+}
+
 /* 分组标题：小号、灰、缩进到卡片内文的起点，紧贴下面的卡片。 */
 .wf-sec-label {
   margin: 2px 0 -6px;
@@ -4664,6 +4815,16 @@ body.pin-dragging {
   border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));
   color: var(--accent-ink);
+}
+/* 无框那颗：横幅里的「展开 / 收起」，不跟主按钮抢眼。 */
+.wf-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent);
+}
+.wf-btn.ghost:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .wf-btn:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);

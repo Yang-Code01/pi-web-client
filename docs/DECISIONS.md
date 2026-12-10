@@ -11047,7 +11047,169 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **验证**：`probes/peer-github-cards.mjs` 扩到 37 条（新增 10 条：混合消息整段链接被卡替掉、附件照旧在、页标题不再重复、夹在正文里文字留着 + 卡追加、链接带下划线与强调色、评审钮存在且文案指向主界面、嵌在父页里点钮 → 父页收到 `{repo, number}` 且不开新标签不开弹层、`?review=` 深链被取走且不报错）。**先确认它是红的**：把改动 stash 掉、用 origin/main 的构建跑同一份探针，卡在第 10 条第一项「混合消息里的卡」超时 —— 正是用户报的那个现象。`web/tests/peer-handoff-unit.mjs` 8 条（`pickReviewSession` 的目录名匹配 / 大小写与反斜杠 / 当前优先 / 随手问排除 / 对不上返回 null；`takeReviewRequest` 的顺序与「没有会话只提示」；`cleanReviewRequest` 的仓库与号校验）。`npm run typecheck` / `npm run lint` / `format:check` / `size-budget` 通过（`eslint-suppressions.json` 顺 `lint:prune` 从 310 收到 309，`size-budget.json` 里 app.ts 从 15642 收到 15640）；`probes/github-card-review.mjs`（chat 侧）全过。评审又补了两处：整段替换前先判链接文字（地址本身 / GitHub 页标题才换，`[fix the crash](url)` 这种自己的话留着），以及深链读写 `reviewDeepLinkHref()` / `takeReviewDeepLink()` 的单测（键只写一处，漂了会红）—— 探针 40 条、单测 11 条。**没验的**：真的把一条 PR 交给右栏评审并跑起来（探针里没有那个仓库的会话，`openReviewForPull` 之后由 `github-card-review.mjs` 覆盖同一段代码；桥侧的 `pr_foreign_repo` 是既有单测）。
 
-## D552 局域网市场加筛选：左侧竖排筛选栏 + 右侧行列表（用户 2026-12-08「局域网市场里面的列表中，当共享的内容过多后，不好查看，要支持分类筛选」）
+## D552 文件弹层与浏览页支持「多选引用」：勾选集按绝对路径记，确认时一次插入（#955）
+
+**问题：** 附件弹层（下沿「文件」）与文件管理器浏览页（顶栏 📁）一次只能引用一个文件：挑三张图、两个脚本要来回开三次面板，路径还得自己拼。两处是同一份 `openFileConsole`（D320），所以要多选就得两边都长。
+
+**决定：**
+
+- **勾选集是独立的 `FileSelection`（`web/src/filesel.ts`）**：key 是绝对路径，跨目录、跨筛选、跨分页都保留；目录行不能勾；确认（或关面板）才清空。确认时按用户勾选的先后插入，`deliverSelection` 用 `hasPathToken`（D163）跳过输入框里已有的路径并报 `skipped`。
+- **点行的语义随「有没有勾选」切**：浏览页有勾选时点行 = 勾 / 取消这一行（Shift 连选按当前页顺序），没勾选时点行 = 打开预览；弹层点行 = 引用（图片 = 附加）并收起，有勾选时同样变成勾选。行内第一颗按钮跟着换说法（平常「引用 / 附加」、多选模式「勾选 / 取消勾选」），文案由 `actionLabels` 登记、`syncSelRows` 在勾选变化时换字 —— 不能建行时定死：勾选变化只刷复选框，不重画行。
+- **勾选集变更一次一批**：表头全选走 `setMany()` 只 emit 一次；逐条 `add` / `delete` 会让订阅方（整表同步）跑 N 遍，大目录全选是 O(N²)。
+- **表头三态算「已加载」不算「第一页」**：分页清单里「加载更多」只追加，全选框的勾选 / 横杠按 `entries` 全量算，文案也写「全选已加载的文件」。
+- **Shift 锚点记的是当前页下标，列表重画就断**：换目录、改筛选词、重排序都会重画、顺序或长度会变，旧下标会连到错位区间；锚点在 `paint()` 里清掉。
+- **两份壳共用按钮骨架**（`quoteButton` / `openButton`）：两边只差「平常做什么」（引用路径 / 附加图片）与文案，以后改一处不会漏另一边。
+
+**取舍：** 勾选集跨目录保留是刻意的（勾完 A 目录再进 B 目录接着勾），但关面板与确认后都清空，避免下次打开时旧勾选偷偷还在；确认时再用 `hasPathToken` 跳过输入框里已有的路径。全选只作用于已加载的那几屏（桥端分页，没加载的条目不知道有没有）。
+
+**验证：** `node probes/fs-console-ui.mjs` 24 项（多选引用两条路径进输入框、勾选中的行按钮是「取消勾选」、取消一行后自己变回「勾选」而另一行仍「取消勾选」、附件弹层确认条、五列表头、900 / 560 不溢出…）；`npm --prefix web run typecheck`（i18n / viewport / ui-style 守卫）、`npm run lint`、`npm run size-budget`。
+## D553 切到长会话时首帧只画尾部，其余在空闲时段补上去（用户 2026-12-08「现在切换会话会卡顿」）
+
+**问题。** 点一颗跑了几十兆的会话，界面要僵 0.5–1.3 秒才动。用户报的是「切换会话会卡顿」，量下来卡的是**帧到达之后同步建 DOM 那一段**，不是网络、也不是点击本身。
+
+**量到的机制（本机 headless，1440×900，真浏览器 + CPU profile）。** 本机 / 内网连接是整段下发历史的（D215），一份 56.5 MB 的会话 `f51c0c92` 帧里 1109 个 items、画成 419 个 `.msg`：`case "session"` → `chat.reset(msg.items)` 在**一个任务里**把 419 个气泡全建出来，消息分发占 1028 ms，主线程最大定时器漂移 1261 ms。profile 里紧跟其后还有两笔：`recordFail()` 每条都同步 `syncFailCta()` → `placeFailCta()` 用 `getComputedStyle` + `getBoundingClientRect` 遍历 composer host 的每个子元素（44 条失败吃掉 340 ms），以及 `fitComposer` 每次 4 次强制布局（切换窗口里只调 4 次，却是 270 ms）。
+
+**决定。**
+
+1. **首帧只画尾部**（`web/src/chat-hydrate.ts` 的 `splitTail`）：从末尾取 60 条，尽量退到 `kind === "user"` 的边界，剩下的进 `pending`。60 条 ≈ 1.6 屏，够用户看到「切过来了」，往上翻还有本地块顶着（第 2 条）。
+2. **补页在空闲时段一块一块插到顶部**（`hydratedReset` / `pump`）：每块 24 条，`requestIdleCallback(cb, { timeout: 300 })`，`until = performance.now() + min(12ms, timeRemaining())`；没有 rIC 的环境退回 `setTimeout(0)` 伪造 `timeRemaining`。块边界也尽量停在一轮开头。
+3. **补页期间「更早」这一行照旧在，但它喂的是本地数据**：`hasMore` 先按 true 画，`wrapLoadOlder()` 把 `chat.onLoadOlder` 换成「`pending` 还有就先从本地取一块，取空了才调原来的 `net`」。用户往上翻时立刻有内容，也**不会**让桥按「已载入段头」再取一遍（那会插两遍）。为此 `chat.prepend(before, items, hasMore, local = false)` 多一个参数：补页插入不受 `loadingOlder` 守卫限制，其它调用点照旧。
+4. **切走就取消**：`generation` 自增 + `cancelIdleCallback`，迟到的补页块不会插进别的会话。
+5. **顺手两笔**：`recordFail()` 的 `syncFailCta()` 收进一个 `queueMicrotask`（同一帧绘制前合并成一次，340 ms → 一次遍历）；`content-visibility` 试过又放弃 —— 实测只把分发从 1030 ms 压到 835 ms，`scrollHeight` 却从 8678 缩到 7286（浏览器把屏外内容折叠了），滚动条与「更早」的位置都会跳。
+
+**代价 / 可改。**
+
+- 补页是背景活：rIC 在持续有帧活动时不主动给空闲，走 `timeout: 300` 那条路，一块 24 条要 ~300 ms，一份 1109 条的会话要 10 秒左右才铺完。这段时间 `.chat-more` 一直显示「载入更早」——它现在点了有用（第 3 条），不是死行。想更快就加大 `CHUNK_ITEMS`，代价是每块的主线程占用跟着涨（实测每块 ~90 ms 布局，与块大小关系不大，所以别指望大块更省）。
+- 首帧那 60 条里如果有跨块边界的分组（工具折叠、`summary`），补页插进来时它们各自独立重算，不会合并成一组 —— 视觉上与「翻页载入」一致，不额外处理。
+- `fitComposer`（270 ms / 4 次调用，`web/src/app.ts` 顶格文件）这次**没动**：要抽成 `composer-fit.ts` 才能再省，属于另一张票。
+
+**验证。**
+
+- `probes/session-switch.mjs`（桩桥 + 600 条合成会话，`npm --prefix web run build` 后 `node probes/session-switch.mjs`）：首帧 60 个 `.msg`（< 1/3）、补页补到 600 条、最上面那条只在 DOM 里出现一次、最后一条不重复、**全程 0 次 `history.before`**、补页期间最大漂移 832 ms。**修前红 3 条**（首帧 600 条、不补页、最大漂移 21882 ms —— 用 `SWITCH_DIST=/f/pi-web-client/web/dist` 指到 main 的构建跑同一份探针）。
+- 真会话 `f51c0c92`（1109 items / 419 `.msg`）：分发 1028 ms → 303 ms，最大漂移 1261 ms → 439 ms，首帧 41 条 / `scrollHeight` 1189（全量 12887）；6 秒后 419 条、`.chat-more` 隐藏、与 main 全量渲染的 419 条一致；补页途中点「更早」发 0 次 `history.before`。另扫 6 份会话（439–1639 ms → 169–270 ms，不再随条数线性涨）。
+- `npm run typecheck`（含 i18n-check / ui-style / viewport 守卫 / 44 个单测）/ `node tools/size-budget.mjs` 通过：`app.ts` 15640、`chat.ts` 2833 正好等于预算上限（新 import 用「合并同一模块两条 import」腾的行，净 0）。
+
+**补记（2026-12-09）：切会话停在半截（用户报「不会到最下面，会跳到某个时间点」）。** 根因在锚点：`ChatView.contentTop()` 取「root 里第一个不是『载入更早』/回底钮的子元素」，没检查画不画得出来。**只有思考、没有正文**的 assistant 在界面上是 `display: none`（`.msg.assistant.no-text`），`getBoundingClientRect()` 全是 0 —— 拿它当锚点，`prepend()` 插前插后的差值恒为 0，`pin()` 一个像素也不补，整块高度就这么丢了。真会话是「一个用户输入 → 几十条 assistant」的形状，补页每块 24 条退不到用户消息边界，块首经常落在这类气泡上；于是切过去停在离底部几块（实测 2060px）、手动拖到底再切走切回又重来一遍。修法：`contentTop()` 连 `getClientRects()` 为空的块一起跳过（净行数不变，`chat.ts` 仍是 2833）。
+
+`probes/session-switch.mjs` 的合成会话改成真会话的形状（每 60 条一个用户输入、块首因此落在空正文 assistant 上），新增两条断言「补完仍停在底部」「切走再切回仍在底部」：**修前红 18321px，修后 0px**；现有 7 条断言仍绿。另用本机两份真会话（553 / 394 条）跑切走切回：修前离底 2060px、修后 0px。
+
+## D554 工作流页：缺技能时给三态检测与一句「全部安装」（#964，用户 2026-12-08「新用户可能没装 Matt Pocock 的 skill」）
+
+**问题。** 右栏「工作流」页只按技能跑没跑过来算进度，完全不看那个技能装没装。新用户第一次点开看到的是一串 `/skill:` 名字，他一粒 Matt Pocock 的技能都没装：「插入命令」照旧插，发出去 pi 回一句未知命令；「查看 skill 原文」点开是空的；进度永远 0/N，看着像这套东西坏了。
+
+**决定。**
+
+1. **只管当前路线未完成的步**（`workflowPath()`，分叉按已选的走）。必做步进横幅的主数字，可选步单列一节、不挡开始、不进分母。技能名精确匹配（`normalizeSkill()`），不猜别名：流程写 `grill-with-docs`、用户装的是 `grilling`，就是没装。
+2. **三态**：**已装**（在 `this.skills` 里，`/skill:` 现在就能用）/ **装好待重载**（盘上有、pi 还没认）/ **没装**（两边都没有）。已装 = pi 的清单 ∪ 盘上扫描。盘上清单用现成的 `skill.installed` 帧（`installedSkills(cwd)` 实时扫 `skillRoots()`，含 `~/.agents/skills`），开面板时要一次、按会话缓存；用户自己 `git clone` 装的也认。
+3. **一条横幅 + 可展开三组清单**（必做没装 / 可选没装 / 装好待重载 / 已装），放在头卡与「让模型按这条流程走」下面。缺技能不改变进度语义，也不改当前步。
+4. **安装只有一颗「全部安装」**，插进输入框的就一句 **`帮我安装 github.com/mattpocock/skills`**（用户定的：整仓装，不逐个技能报目录），**不自动发送**，光标停在末尾。自定义流程没有来源可写，退回 `帮我安装这些技能：a、b`。展开清单里**没有**逐行的「装」按钮。
+5. **缺技能那一步**：「插入命令」→「安装技能」（插同一句），「查看 skill 原文」禁用（盘上没那份 `SKILL.md`）；装好、reload 之后自动变回「插入命令 / 查看原文」。
+6. **只差重载时**，同一条横幅换绿色：「N 个技能已装好，重新加载会话后可用」+ 一颗「重新加载」（走现成的 `{type:"reload"}`）。
+7. **agent 装完能被看见**：一轮结束（`running` 真→假）先作废盘上清单的缓存；用过工作流页且此刻开着的才立刻重问一帧，否则等切回工作流页时补问（没用过这个页签的会话不该每轮替它扫一次盘）—— 这样「点全部安装 → agent 装好 → 切回工作流页」看到的是新清单，横幅不会劝人再装一遍。
+8. **不动桥给模型的当前步提示**、**不给工作流 JSON 加 `source`**、**不在面板里直接调 `skill.install`**（口令与公网只读这些约束都留给 agent）、**不在「说明 · 流程图」弹窗里重复**。
+
+**代价 / 可改。**
+
+- 盘上清单是**扫描结果**，不是 pi 的实际加载集：如果某个技能目录在 `skillRoots()` 之外（自定义 `--skill` 路径），它会显示「没装」。宁可按 pi 的清单说没装，也不假装能用。
+- 两条清单（`skills` 帧与盘上扫描）**只要有一条还没到**（`null`），`skillCheck()` 就什么都不报（不猜三态）—— 本地目录扫描一帧就回；宁可晚一刻，也不能把「盘上有、只差重载」报成没装（「全部安装」就成了叫人重装一次的按钮），也不能把「还没读到 pi 的清单」当成「pi 一个都不认」（那会把盘上已有的技能全报成待重载）。桥扫不动（帧带 `error` / 没 `items`）时同样**不缓存空清单**，等下一次 rescan 再要。
+- 只认名字：Matt 的技能改名 / 用户装了 fork 的同名技能，都会按名字对。
+- 「全部安装」假定内置流程的技能全在那个仓库里；换仓库要改 `BUILTIN_SKILL_SOURCE`（`web/src/workflow.ts`）。
+- **顺手拆出 `web/src/workflow-session.ts`**（存盘 / 自动证据 / 给桥的当前步 / 盘上技能清单）：`app.ts` 只留转调。`app.ts` 是只许变小的巨石文件，加了 5 个 host 方法就得付出等价的行数，`size-budget.json` 顺 `--tighten` 收到当前行数（合并 main 之后重跑一次；只降不升）。
+
+**验证。** `web/tests/workflow-unit.mjs` 新增 4 组 `skillCheck` 断言（三态、已完成步不再要求、分叉换路换要求、盘上清单没回来时只认 pi 的清单），全套 21 条绿；`web/tests/workflow-session-unit.mjs` 7 组钉住两份清单的缓存与请求时机（会话数据没到不问、换会话作废、cwd 变了重问、扫失败不缓存空清单、`skills` 帧丢包 60 秒重试）；`npm --prefix web run typecheck`（tsc + i18n-check + ui-style + viewport + size-budget）、`npm run lint`、`format:check` 全过。面板本身在假 DOM 里渲染了 5 种情形（都没装 / 只差重载 / 全装好 / 当前步缺技能 / 自定义流程）：横幅与绿色条该出就出、全装好时**什么都不出**、「全部安装」插出的正是那一句、自定义流程只列名字、缺技能时「查看原文」禁用 —— 这条是本地冒烟脚本（`.scratch/`，未提交），因为本机没有可用的 playwright。真浏览器里的观感待热部署后人工看一眼。
+
+## D555 内网通所有弹层收进一个入口：拖动 / 最大化 / 右下角抓手都在 `peer/dialog-shell.ts`，谁也别再手拼 `.modal`（用户 2026-12-08）
+
+**问题**：用户原话「内网通里面发送的 pr 卡片的 dialog，不支持大小拖动，和整个 dialog 拖动。我之前展开改过这个问题。但是现在新开发的内容，又出现了这个问题」。照着验：`.modal.ghdetail`（#962 新加的 PR / issue 详情弹层）顶栏按下去不动、标题栏里没有最大化、右下角也没有抓手。
+
+**根因**：2026-12-06 给预览弹窗补「拖顶栏 + 最大化」时（D545 之前那次），那套接线是**写在 `preview-layer.ts` 里的壳**（`makeModalMovable`），没有成为「所有弹层都得走」的入口。之后谁新开一扇弹窗，谁就得自己再抄一遍；抄漏了不会有任何提示 —— `feat/peer-pr-card` 抄了遮罩 + 标题栏 + 正文，漏了接线。同类漏抄此前也发生过（`modalShell` 那一批从来没接过拖动）。**这不是又一次手误，是结构上没有收口。** 顺带发现：内网通这一页从来**没有**「拉大小」这件事（主界面每扇 `window` 有 `.win-grip`，peer 只有选文件浮层借了 `attachWindowGeom`）。
+
+**决定**
+
+1. **唯一入口 `web/src/peer/dialog-shell.ts`**：`openPeerDialog({ layer, close, title, cls, meta?, fullscreen?, resizable?, maximizable?, min?, onDispose? })` 一次建好遮罩 + 标题栏（最大化 / 关闭）+ 正文 + 底栏，`mount()` 挂上去时把拖动 / 最大化 / 抓手全接好。老调用点的 `modalShell()` 保留为**三行转调**（一堆宿主接口传的就是这个函数）。
+2. **开着的弹层登记在模块里的 `live`**，页面关层（换菜单、开看图器、开表格浮窗、点遮罩、Esc）都走 `closeLayer()` → `disposePeerDialogs()`，一次把 pointer 监听 / 全屏 / 抓手摘干净。以前只有预览那一扇有 `previewLayer.dispose()`，别的弹层关掉后监听还留在 `window` 上。
+3. **抓手复用主界面那只 `.win-grip`**（`wingrip.css`：18px 角、`nwse-resize`、聚焦描边、`body.win-resizing` 都是现成的），拖它改宽高、双击 / Enter 复原、方向键 ±16（Shift ±64）。地板 320×240（与 `dialoggeom.ts` 的 `FLOOR_*` 同义），天花板是**从这扇窗当前位置还能长多少**（拖过顶栏的窗位置写死在 `left/top` 上，按整幅视口算就会把右缘 / 下缘拉出屏幕，角上的抓手自己也跑出去）；没拖过的窗仍然居中，上限才是视口两边各留 8px。最大化的铺满边距也从 10px 改成与拖动夹取同一个 `MARGIN`（8px）。
+4. **最大化 / 还原连宽高一起存还**：最大化前把 `left/top/width/height` 四个 inline 值都记下来、全摘掉交给 `.max`（铺满的 `width:auto` 得先没人 inline 盖着）；还原时铺回去。最大化期间抓手收起（铺满的窗没有角可拉）。
+5. **`.modal.max` 这条通用规则排在各个 `.modal.xxx` 自己的宽度 / `max-height` 之后**：特异性一样（都是两个类），靠顺序压过去；`.modal.preview.max` 多一个类，仍然由它说了算（10px 边、body / iframe 跟着长）。这条要写在样式表里，不能靠 JS 写 inline —— 全屏时 `.modal.preview.max:fullscreen { inset: 0 }` 才能盖住铺满。
+6. **几何不落盘**：主界面那套记忆在 `pi.dialogGeom`，而内网通这一页与主界面不同源（`peer` 走 7865 / 独立 iframe），存了读不回来。要记就另开一个键，别偷偷借主界面那条（记在代码注释里）。
+7. **守卫**：`web/tests/peer-dialog-unit.mjs`（挂在 `web` 的 typecheck 链上）扫 `web/src/peer/*.ts`，除 `dialog-shell.ts` 外不准再出现 `h("div", "modal…")`（字符串 / 模板串都抓）、除它与 `modal-move.ts` 外不准直接调 `makeModalMovable`；另外核对 `modalShell` 只是转调。判据自带正反自检。**判不了的**：有人用完全另一个类名（`peer-sheet`）拼外壳 —— 静态扫不出来。
+
+**代价 / 可改**
+
+- 弹层不再是「每扇自己挑样式」：外壳结构（`header > strong.nm + .modal-acts(最大化, ✕)`、`body`、`footer`）统一了，关闭按钮的 aria-label 从预览专用的「关掉预览」变成通用的「关掉」（`en.ts` / `ja.ts` 里那条键随之删掉）。
+- 小表单（改备注、添加联系人、群名）现在也有最大化和抓手：与主界面「每扇窗都能拉」一致，但拉大一个两行的表单确实没什么用。要收窄就给那几处传 `maximizable: false` / `resizable: false`，一处开关。
+- 抓手与顶栏拖动都**不记忆**：关掉再开会回到样式表的默认尺寸与居中。要记忆得先决定存哪儿（见决定 6）。
+- 拖动仍然只动位置、不跨屏幕夹取；拉大小把窗拉出右下时不会自动挪回来（与 `dialoggeom.ts` 一致：这是用户自己拉的）。
+
+**验证**
+
+- `web/tests/peer-gh-sheet-browser.mjs`（新增，13 条）：esbuild 打**真** `gh-sheet.ts`（GitHub 两个接口换成立死不回的桩）+ **真** `peer.css`，真鼠标拖顶栏 / 点最大化 / 拖抓手 / 点遮罩关。**先确认它是红的**：改动前跑同一份，4 条红（顶栏 Δ 0,0、没有 `.modal-acts`、没有 `.win-grip`、重开后仍拖不动）；改动后 13 条全绿。
+- `web/tests/modal-move-browser.mjs` 22 → 29 条（新增抓手 7 条：`resizable` 才挂抓手、+100/+80 改宽高且撞 240 地板就停、没拖过顶栏时保持居中、拉不出视口、双击复原、最大化期间收起 / 还原后露回）。
+- `probes/peer-github-cards.mjs` 41 → 48 条（新增 7 条，真构建 + 真桥）：顶栏拖动整扇窗、标题栏有最大化、最大化铺满视口、还原回原位、右下角有抓手、抓手拉大改宽高。
+- `probes/peer-preview-fullscreen.mjs` 14 条全过（预览改走统一入口之后，Fullscreen API 那条路没坏；探针里关闭按钮的选择器跟着改成 `aria-label="关掉"`）；`probes/peer-picker-preview.mjs` 43 条全绿。
+- `web/tests/peer-dialog-unit.mjs`：拿 `origin/main` 的 `gh-sheet.ts` 喂同一条正则，命中 `h("div", "modal ghdetail"` —— 守卫对这次的 bug 是红的。
+- `npm --prefix web run typecheck`、`npm run lint`、`format:check`、`size-budget` 通过（跑 `size-budget -- --tighten`，`web/src/peer/main.ts` 5695 → 5680）。
+- **没验的**：真机 `zoom` 大于 100% 时抓手把窗拖到右下的边缘手感（内网通这一页没有 `#app` 的 zoom，量到的就是写进去的，所以按 1 处理；主界面那套 `attachWindowGeom` 才需要除以倍率）。
+
+## D556 切会话不再抖，也不再被整份 ctxlog 卡住（用户 2026-12-09「切换回话卡顿，并且会话里面的内容会抖动」）
+
+**症状。** 点一颗跑了几百轮的长会话：先是僵住一会儿（切过去之前），切过去之后**十来秒里整屏内容上下甩**，用户的原话是「每个框上下几毫米抖动」；第二段录屏里同一张 bash 输出卡在两帧之间落在完全不同的 y 位置（相差 200–300px）。
+
+**量到的机制（本机真桥 + 真会话，逐帧采样）。** 两个独立的成因叠在一起：
+
+1. **卡顿**：#384 的 ctxlog 是「切会话就把整份推给前端」。长会话的 `.ctx.jsonl` 一份 151MB / 28264 行，其中 916 条 `request` 行均 93KB（`items` 56MB + `perMessage` 17MB + `header` 13MB）—— 一帧 JSON 出去、前端 parse 完再建视图，主线程卡 ~2 秒（mojo 投递还得把它整段搬过去，实测同帧窗口 `t=2016ms monster`）。
+2. **抖动**：D553 的补页（首帧 60 条，其余 24 条一块在 `requestIdleCallback` 里插到顶部）走的是 `ChatView.prepend()` → `restoreAnchor()` —— **钉住锚点**。那套逻辑是给「往上翻的人」用的：人还在底部跟流时，每块插进来都把视口从底部拽下一整块的高度，下一次 `pin` 再贴回，于是整屏上下甩。代理 `scrollTop` setter 实测 9 秒内 120 次写入中 **116 次来自 `ChatView.pin()`**，写进去的值始终是 `max`，可 `pin()` 的 `expected` 对不上就放弃纠正，视口就停在离底部 200–229px 的位置 300ms 以上。
+
+**决定。**
+
+1. **跟流时补页只贴底、不钉锚**（`web/src/chat.ts` 的 `restoreAnchor()`）：`following && !touching` 的分支直接 `follow()`，并打开一个逐帧窗口（`web/src/chat-follow.ts` 的 `FollowSettler`，每插一块把窗口推到 `now + 260ms`）。原因是补进来的块常带代码块 / 字体，高度在插入后几十毫秒才落定（实测一块 24 条还能再长 160–200px），贴一次、贴三次都会留空当。用户上滚（`stopFollowing()`）立刻停。往上翻的那条路一个字没改。
+2. **ctxlog 改成按需取**：切会话 / 会话起来时桥只发 `{full: true, lazy: true, lines: []}`（`Session.emitContextLogMeta()` → `context-log.ts` 的 `emitCtxLogMeta()`），不再读文件；明细由新的 `GET /api/context/log?id=<会话>` 给，**上下文面板打开时才调**（`ContextSheet.loadContextLog()`，直接 `req<{ lines }>`，不经过 `api` 对象），回来之后自己重画。取明细的那一下（`takeCtxLog()`）把 `ctxBaseline` 对齐到当前行数，之后 `agent_end` 的增量接着推。页面侧不再需要「哪些会话待取」的集合：meta 帧带 `full: true, lines: []`，照常把那格的缓存清空；面板打开时总会取一次，重连 / 重同步把开着的面板清空时也会补取一次（取过数据、缓存却变空了），同一会话正在取时不重复取。`/api/context/insights`（设置 → 上下文洞察）本来就是桥端聚合，不受影响。
+
+**代价 / 可改。**
+
+- 面板打开那一两秒是「空白 → 有数据」：长会话要读文件 + 解析 151MB + 传 150MB JSON（桥端 `JSON.stringify` 也会占一下）。它是一次显式操作，已经比「每次切会话都卡」好得多；再往前一步是**分页 + 剥掉面板不用的字段**（`items` / `perMessage` / `header` 只有「上下文浏览器」的展开视图要），那是另一张票。
+- 逐帧窗口是 260ms：一块 24 条的补页只跑 16 帧左右；补页本身就是 10 秒量级（D553），窗口跟着每块往后推，所以不会中途断。
+- 跟流时如果用户正好在选区 / 拖拽（`touching`），窗口不接管 —— 与 `pin()` 的既有守卫一致。
+
+**验证。**
+
+- 新增 `probes/hydrate-scroll.mjs`：esbuild 把**真** `ChatView` + `hydratedReset` 打包进静态页，喂 400 条合成消息，逐帧量「离底部多远」；每条第 24 条里的一条塞一个 60ms 后才长高的 filler（模拟代码块 / 字体的晚到排版）。**改前**：最长连续 357 帧离底部（最大 2724px）、跑完还差 2724px、坏帧占比 99.4%；**改后**：最长连续 2–3 帧、跑完 0px、坏帧占比 1–2%。反向用例（滚轮关跟流后 `prepend`）仍钉住锚点，位移 0.3px。
+- 线上真会话（2430×1400 视口，逐帧）：`restoreAnchor` 加上跟流分支后 `gap` 从 200–229px 变成 0，12 秒里 lastBot 恒为 1174。
+- 新增 `bridge/tests/context-log-lazy-unit.mjs`（7 条：meta 帧只报「有」且清基线、基线为空时不读文件、取明细后基线对齐、增量只推尾巴、空增量不推帧、路由 200 / 404）与 `web/tests/frames-unit.mjs` 的 meta 帧用例（缓存清空 + 面板重画）；`npm run test:context` 全绿。
+- `probes/context-panel.mjs`（面板渲染、轮次、组字）全绿；`npm --prefix web run typecheck`（含 i18n / ui-style / viewport / 单测）、`npx tsc -p bridge --noEmit` 通过。
+- **没验的**：真桥切一个 151MB 的会话在改动后的耗时（要部署后点一次才能量到）；面板打开时读 150MB 的那一段卡顿没有单独量。
+
+## D557 换脑接管不再一枪定生死：attach 给宽窗口 + 重试，拿不到锁也等一等（用户 2026-12-09「热部署过后，正在执行的会话显示需要接管，但好像会话还在执行」）
+
+**问题。** 11:36 那次热部署之后，7 条会话的页面全退回「只读预览」（`owned=false`），其中还在跑的那条一直在长字 —— 因为 pi 子进程在壳手里，没人杀它，只是没有脑在驱动它。每条会话自己的 pi 日志（`<state>/logs/<id>.log`）在 03:36:57–58 各插了一个 `spawn`，15 秒后又各插一条 `===== ended: link: 壳 attached 超时 =====`：新脑的 `adoptLinked()` 给每条会话发了一个 `attach`，**一个都没回来**。
+
+**量到的机制。**
+
+1. `adopt()` 是**一次性**的：`Session.adopt` → `BrainLink.attachSession` → `ask(..., 15_000)`，超时就判这条会话不归这个脑（页面退回只读预览），**没有重试**。接管只发生在 `activate` 那一瞬（`bridge/src/index.ts`）。
+2. 那一刻脑正忙：页面在换脑后必然重连，重连的第一帧 hello 就带 `sessions: sessions.list()`（`bridge/src/index.ts`），它经 `metas()` → `listSessionFiles()` **同步**读每个会话文件的头。本机实测：985 份会话文件冷读一轮 **12.1 s**（热 0.26 s），活着的脑上 `/api/sessions` 一次 0.8–1.9 s。
+3. 事件循环被卡过去之后，Node 先跑已到期的定时器、再 poll —— 已经躺在缓冲区里的 `attached` 回帧就这样被丢掉，8 条 `attach` 在同一秒一起判超时。日志里对得上：`03:36:58.16 → 03:37:09.39`（11.2 s）、`03:37:09.39 → 03:37:14.03`（4.6 s）两段空档，而超时定的正是 03:37:12–13。
+4. 同一台机器上还有另一半同源故障：老脑被卡住、`retire` 没来得及跑就被 5 秒强杀，锁文件留在盘上（pid 还活着），新脑的 `takeLock` 当场失败 —— e2e 里 5 次跑红 4 次就是这种（`[adopt] … 没接管（锁在别处…）`，`readLock` 里 pid 正是老脑那个）。
+
+**决定。**
+
+1. **只在接管这条路放宽**：`adoptOnly` 的 `attach` 窗口 15 s → 25 s，超时再试 1 次（间隔 2 s / 5 s）。发消息时新开进程那条路一个字节都不动。**总窗口必须短于 `PROMPT_ACK_MS`（60 秒）**：认领没落地前页面发来的 prompt 帧只能排在 `RpcChild.linkPending` 里，而它的回执窗口从写帧那一刻就开始算 —— 拖过 60 秒，页面会报「这条消息没等到 pi 确认」，可接管一成它照样写给 pi 并真的跑起来。25 + 5 + 25 = 55 秒，留 5 秒余量。
+2. **拿锁也等，但只在会话还该接的时候拿**：`takeLockOrWait()` 最多试 3 次、合计 ~7 s，专治「老脑被杀、锁晚几秒才消失」；每次真去拿之前先判会话还在不在（等锁那几秒里它可能被 `close()`/`sleep()` 关掉、tail 已停，或被别的路径接活）—— 关掉之后绝不能拿：那时 `state.owned` 还没置 true，`close()` 不会替我们放锁，漏一次终端里的 pi 就永远进不来。真被终端里的 pi 写着时也就是多花这几秒，页面本来就在「只读预览」上。
+3. **重试在 `RpcChild` 里做、不重建链路**：`attach` 是幂等的（壳回的是未 ack 的窗口），重试既不多出写者、也不会把行重放两遍；中间不 `finish`，页面也就看不到「pi 进程意外退出」、`running` 不闪成 false（「思考中」不会消失、「重讲」不会亮起来）。**认领落地前收到的行只攒着、不处理也不 ack**：壳的 `broker.ack` 是单调的（`ack(N)` 把窗口里 `seq<=N` 的行一起裁掉），先 ack 新行会把更早那批「上一代没确认」的行一起裁走，第二次 attach 的快照就再也拿不到那一段（还会乱序）。认领一扫尾按 seq 顺序喂进去，快照里已经涵盖的（`seq <= lastSeq`）跳过。
+4. **策略集中在新模块 `bridge/src/adopt-retry.ts`**：窗口、次数、间隔、`takeLockOrWait()` 都在那儿；`sessions.ts` 净增 0 行（只把一行 `if (!takeLock(...))` 换成 `takeLockOrWait`，注释并成一行，`size-budget` 仍卡在 5759）。
+
+**代价 / 可改。**
+
+- 真接管不上时，判失败要多等 ~12 秒（2 次 × 25 s 是上限，实际卡顿一次就落地）。这段时间页面仍是「只读预览」，发消息会立刻把它接走，不受影响。
+- 三件事**没动**：`sessions.list()` 仍同步扫全盘（冷 12.1 s）、页面重连仍整份 `list()`、`metaCache` 仍只在内存里。这次只让接管扛得住，**没治源头** —— 要治得单独一票（改成持久 metaCache / 分批让出 / 重连只取一次增量）。
+- 老脑被强杀时留下的锁现在「等一等」能等到，但根因（老脑被卡住、5 秒内没跑完 `retire`）没碰。
+
+**验证。**
+
+- `bridge/tests/adopt-retry-unit.mjs`（新）：① 第一次超时、重试落地 → 两次都是 25 s 窗口、全程无 exit、链路仍活；② 一直超时 → 正好 2 次、原因原样交回；③ 非接管路径 → 只试 1 次、仍用默认窗口；④ 壳说 `no-child` → 不重试，照旧 spawn；⑤ `takeLockOrWait`：前两次拿不到、第三次拿到；一直被占则 3 次后放弃；⑥ 重试窗口里链路先结算 → 只 attach 一次；⑦ 快照里带着已经实时处理过的行 → 只处理一次；⑧ 同一张表单被 `pendingUi` 再交回来 → 只出现一次。把 `ADOPT_LINK_ATTEMPTS` 临时改成 1 → ①红，改回 → 绿。
+- `bridge/tests/host-real-brain-e2e.mjs`（真壳 + 真脑 + 假 pi，含换脑后接管）：改后 **3/3 绿**；同一台机器、同一时段改前 **5 次红 4 次**，红法就是上面第 4 条。
+- `bridge/tests/rpc-linked-unit.mjs`、`npm run lint`、`npm run format:check`、`node tools/size-budget.mjs`、`npm run typecheck`（含 web 的 i18n / ui-style / viewport 守卫与 44 个单测）全过。
+
+## D558 局域网市场加筛选：左侧竖排筛选栏 + 右侧行列表（用户 2026-12-08「局域网市场里面的列表中，当共享的内容过多后，不好查看，要支持分类筛选」）
 
 **问题。** `web/src/ext-manager.ts` 的 `paintLanMarket()` 只有一个「刷新」按钮、一句在线节点统计，然后就是平铺的 `.login-list`；分类只以一行文本出现（`lanMarketRow()`，「分类：X」）。条目一多只能靠肉眼滚。同一扇 dialog 里的插件市场与 MCP 市场**都**已经有分类胶囊 + 搜索 + 排序（`marketCategory` / `mcpCategory`），局域网这一栏是唯一没有的。
 
@@ -11064,7 +11226,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **已实现（2026-12-08，`feat/e2e-case-library`）。** 判据（分类第一段 / 类型 / 已安装 / 关键字 / 四种排序 / `localStorage` 回默认）在 `web/src/lan-market-query.ts`，界面在 `web/src/lan-market-filter.ts`（`paintLanMarket()` 只转调），单测 `web/tests/lan-market-query-unit.mjs`。分批做成「再显示 30 条」按钮而不是滚到底的钩子：这一栏的滚动容器在设置控制台里是 `.st-pane`、在弹窗里是 `.settings-body`，挂滚动监听得同时认两个宿主，按钮更直白。
 
-## D553 回归用例库是独立模块：代码 / 存储 / 界面三层都不寄生在技能里（用户 2026-12-08「回归的 e2e 应该作为一个独立的模块」「不要做成 skill」）
+## D559 回归用例库是独立模块：代码 / 存储 / 界面三层都不寄生在技能里（用户 2026-12-08「回归的 e2e 应该作为一个独立的模块」「不要做成 skill」）
 
 **背景。** 中途曾定「一条用例 = 一个 pi 技能（`SKILL.md` + `e2e.json`）」，理由是数据能随市场包走、agent 天然能发现。用户否决，而否决的理由可以量化：pi 在**每个会话**启动时把每个技能的 name + description + 路径写进系统提示词（`dist/core/skills.d.ts` 的 `formatSkillsForPrompt`），几十上百条回归用例就是每次会话几千 token，还会诱导模型自作主张挑一条跑。
 
@@ -11077,13 +11239,13 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **为什么。** ①`disable-model-invocation: true` 确实能让技能不进提示词（同上文件，`Skills with disableModelInvocation=true are excluded from the prompt`），但那样 agent 就看不见它们了 —— 与「做一个库让 AI 自己来查」正好相反。独立存储 + MCP 工具能同时拿到「不污染上下文」与「AI 找得到」。②不塞技能根也就不会在技能面板与「已安装」里冒出几十条，省掉一整套 UI 层排除规则。
 
-**代价 / 可改。** ①市场那套「装到 skills 根」的安装分派不能复用，得加 `type: "e2e"`（D555）。②不再享受 pi 的自动发现：agent 只能靠 MCP 工具或显式 `read` 绝对路径，所以自动执行的第一句必须带路径（D557）。③库的备份/迁移得自己管（不像技能目录那样换个机器就跟着走）。
+**代价 / 可改。** ①市场那套「装到 skills 根」的安装分派不能复用，得加 `type: "e2e"`（D561）。②不再享受 pi 的自动发现：agent 只能靠 MCP 工具或显式 `read` 绝对路径，所以自动执行的第一句必须带路径（D563）。③库的备份/迁移得自己管（不像技能目录那样换个机器就跟着走）。
 
-**原型。** 六个变体（用例库 A/B/C × 市场筛选行 A/B/C）在 throwaway 分支 `proto/e2e-case-library-ui`（`web/prototypes/e2e-case-library-proto.html`，自包含 HTML，`?screen=&variant=` 切换）。选型结论就是本条与 D552。
+**原型。** 六个变体（用例库 A/B/C × 市场筛选行 A/B/C）在 throwaway 分支 `proto/e2e-case-library-ui`（`web/prototypes/e2e-case-library-proto.html`，自包含 HTML，`?screen=&variant=` 切换）。选型结论就是本条与 D558。
 
 **已实现（2026-12-08）。** 桥：`bridge/src/e2e/model.ts`（名字校验 / 模板）、`store.ts`（`<state>/e2e/<组>/<用例>/`）、`frames.ts`（`e2e.*` 一族，`index.ts` 只加一处 `handleE2eFrame()` 判据）。页面：`web/src/e2e/panel.ts`（三栏、`App.msgRouter` 认领），顶栏按钮自己建自己重画（`App` 只调 `mount()` / `paintButton()`，`app.ts` 行数反而少 6 行）。
 
-## D554 用例组就是组名字符串：没有组表，一条用例只属一个组，Jira 票号只是一种写法
+## D560 用例组就是组名字符串：没有组表，一条用例只属一个组，Jira 票号只是一种写法
 
 **决定。** 组的身份 = `case.json` 里那行组名；**同名即同组**（两个人各写「登录回归」就是同一个组）。不建 `groups.json`、不存颜色 / 顺序 / 描述；一条用例只属一个组；Jira 票只是组名的一种写法（`ABC-123`），不单设实体，面板上认得出「像票号」就多给一个跳 Jira 的入口。
 
@@ -11091,7 +11253,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改。** ①组改名 = 批量改写用例（面板的「重命名组」就是干这个）。②没有空组：一组没了用例就不存在，不能先建组后放用例。③组不能上色 / 排序，左栏顺序按「组的最近活动」排。
 
-## D555 局域网共享沿用市场协议，新增 `type: "e2e"`
+## D561 局域网共享沿用市场协议，新增 `type: "e2e"`
 
 **事实。** `type` 是**两处白名单**：`bridge/src/market-lan.ts` 的 `MarketType` 与 `peer/src/market.ts` 的 `normalizeRecord`；安装分派按 `type × delivery` 查表（`docs/lan-market-protocol.md` §6）。
 
@@ -11103,7 +11265,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **已实现（2026-12-09）。** 协议 §6 加了 `type: "e2e"` 那一行与 `e2e` 子对象；两处白名单（`bridge/src/market-lan.ts` 的 `MarketType` / `peer/src/market.ts` 的 `normalizeRecord`）都认它，**不认识的 type 仍旧落回 `skill`**（旧节点行为不变）。发布 / 安装 / 卸载在 `bridge/src/market-e2e.ts`，zip 装解包搬到 `bridge/src/market-zip.ts`（`market-lan.ts` 是登记在 `size-budget.json` 里的巨石文件，只许变小；这轮 1032 → 848）。发布入口在用例库面板：右栏「发布」一条 + 中栏「发布整组」。单测 `bridge/tests/market-e2e-unit.mjs`（`npm run test:e2e-lib`）钉住白名单 / 剥 payload 目录 / 名字合法性 / 卸载边界。
 
-## D556 MCP 服务：桥回环的 streamable-HTTP + 全局 mcp.json 自动注册 + `deferred` 曝光；只读与记账，不提供 run
+## D562 MCP 服务：桥回环的 streamable-HTTP + 全局 mcp.json 自动注册 + `deferred` 曝光；只读与记账，不提供 run
 
 **决定。**
 
@@ -11115,7 +11277,7 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 
 **代价 / 可改。** ①桥换端口要重写 url（启动时按实际端口校验一遍）。②`deferred` 下 agent 得先 `tool_search` 才看得见工具；若实测发现模型想不到，可改 `exposure: "direct"`（代价是 5 个工具的 schema 每轮进上下文）。③自动注册会静默改用户的一份全局配置 —— 面板上要有一行「MCP：已接入 / 未接入」把它说出来。
 
-## D557 自动执行 = `e2e.run` → 建会话 → 自动发第一句；拦重复；结果本机留 5 次
+## D563 自动执行 = `e2e.run` → 建会话 → 自动发第一句；拦重复；结果本机留 5 次
 
 **决定。**
 
@@ -11125,35 +11287,35 @@ Esc 的关闭顺序跟层带同向：`sheetOnTop()` **直接读浮窗实际的 `
 - 手工用例：按钮换成「交给 agent 做」，只预填不发送（跟「记录」「Jira」两个面板同一个出口）。
 - 结果：本机账本每用例留最近 5 次（时间 / pass·fail·blocked / 会话 id / 备注），列表只显最近一次。
 
-**为什么。** ①用户要的是「点了就跑」；现有的 `newSessionWith()` 只把文字放进输入框，一个键都不按，名不副实。②结果**本机**留 5 次而不是随包共享：跑的结果是「这台机器的环境 + 这个人当时的判断」，跨机会互相污染；而且每跑一次都改共享目录会引入写冲突，而技能目录那条路刚被 D553 否掉。
+**为什么。** ①用户要的是「点了就跑」；现有的 `newSessionWith()` 只把文字放进输入框，一个键都不按，名不副实。②结果**本机**留 5 次而不是随包共享：跑的结果是「这台机器的环境 + 这个人当时的判断」，跨机会互相污染；而且每跑一次都改共享目录会引入写冲突，而技能目录那条路刚被 D559 否掉。
 
 **代价 / 可改。** ①多一条「建会话后自动发第一句」的链路，要防重复触发（请求 id + 同名会话检查）。②第一句一发出 pi 就开跑，想反悔只能中断那一轮 —— 所以拦重复那一层必须真的挡住。③5 次是「够看趋势」的经验值，可改。
 
 **已实现（2026-12-08）。** `bridge/src/e2e/frames.ts` 的 `runCase()`：同名且 `running || starting` 先回 `e2e.run.blocked`（面板画「切过去 / 再开一个」，后者带 `force: true` 且新会话名加「· 2」）；`sessions.create()` → 立刻 `prompt()`（桥自己的 boot 队列会等 pi 装完扩展）。第一句带 `CASE.md` 与 `case.json` 的**绝对路径**、命令、cwd，并要求跑完调 `mcp__e2e__record_run`。真机自检（隔离桥 + 真 WS）验过：`e2e.run` 建出会话并回 `e2e.ran`；cwd 不存在时回「开会话失败」，不是静默。
 
-## D558 用例库实现里决定本身没写的三件小事：MCP 的 token 放 URL、账本放在用例目录外、分批用按钮
+## D564 用例库实现里决定本身没写的三件小事：MCP 的 token 放 URL、账本放在用例目录外、分批用按钮
 
-D552–D557 定了「做什么」，实现时有三处必须自己选，记在这里免得下一个人重推一遍。
+D558–D563 定了「做什么」，实现时有三处必须自己选，记在这里免得下一个人重推一遍。
 
 **决定。**
 
 - **MCP 端点鉴权 = 回环 + 本机 token（放 URL 的 `?t=`）**。pi 的 `StreamableHttpTransport` 不带我们的 cookie，只用回环判据在隧道 / 端口转发下不够（cloudflared 由本进程起，隧道请求的 remoteAddress 也是回环）。token 落在 `<state>/e2e-mcp-token`（`0600`），每次启动按实际端口重写到 `mcp.json` 的 `url` 里；错 token 一律 403。
-- **账本放 `<state>/e2e-runs/<组>/<用例>.json`，不在用例目录里**。D553 的用例目录将来要能整包发布 / 进 git，跑的结果是「这台机器 + 这个人」，放进去会让每次回归都污染一份共享内容（D557 的理由在存储层也要成立）。
-- **分批用「再显示 30 条」按钮，不挂滚动监听**。D552 说 30 条一批；滚动容器在弹窗里是 `.settings-body`、在设置控制台里是 `.st-pane`，挂监听要同时认两个宿主且回包时容易抖。按钮还能被键盘与读屏器用。
+- **账本放 `<state>/e2e-runs/<组>/<用例>.json`，不在用例目录里**。D559 的用例目录将来要能整包发布 / 进 git，跑的结果是「这台机器 + 这个人」，放进去会让每次回归都污染一份共享内容（D563 的理由在存储层也要成立）。
+- **分批用「再显示 30 条」按钮，不挂滚动监听**。D558 说 30 条一批；滚动容器在弹窗里是 `.settings-body`、在设置控制台里是 `.st-pane`，挂监听要同时认两个宿主且回包时容易抖。按钮还能被键盘与读屏器用。
 - **MCP 端点只做 JSON 回包，GET 回 405**：pi 的 `StreamableHttpTransport` 在收到 405 时就不开服务端流，我们也不需要推送；`DELETE`（客户端关闭时发）回 204。
 
 **代价 / 可改。** ①token 在 URL 里会出现在 pi 的日志与进程参数里（`mcp.json` 本来就是敏感文件，且只在本机回环上）；想更严可以改成 header，代价是要在 `mcp.json` 里写死一个 `Authorization`（用户改端口时要手动同步）。②重启桥会换 session id 与端口，`mcp.json` 每次启动重写一遍；换端口后旧进程里的 pi 若还在跑，会拿到 404（客户端会重连）。
 
-## D559 用例库发布到市场时决定本身没写的几件小事：入口是「发这一条 / 发整组」、页面不传路径、市场 id 恒带短哈希
+## D565 用例库发布到市场时决定本身没写的几件小事：入口是「发这一条 / 发整组」、页面不传路径、市场 id 恒带短哈希
 
-D555 说「用例库列表多选后可批量发布」，实现时有三处必须自己选，记在这里免得下一个人重推一遍。
+D561 说「用例库列表多选后可批量发布」，实现时有三处必须自己选，记在这里免得下一个人重推一遍。
 
 **决定。**
 
-- **入口 = 右栏「发布」一颗 + 中栏底部「发布整组（N 条）」一颗，不做勾选框多选**。中栏每一行是 `<button>`（点开就切到右栏正文），再塞一个勾选框会把「点开看」与「勾上要发」挤在同一个目标上；而组本来就是发布单位（D554 一条只属一个组），「发整组」等价于把多选一次勾全。发起时一条用例一个市场条目（`(publisher, id)` 主键只认单条，协议 §5）。
+- **入口 = 右栏「发布」一颗 + 中栏底部「发布整组（N 条）」一颗，不做勾选框多选**。中栏每一行是 `<button>`（点开就切到右栏正文），再塞一个勾选框会把「点开看」与「勾上要发」挤在同一个目标上；而组本来就是发布单位（D560 一条只属一个组），「发整组」等价于把多选一次勾全。发起时一条用例一个市场条目（`(publisher, id)` 主键只认单条，协议 §5）。
 - **页面不传路径**：`market.publish` 的 `source` 只给 `{ kind: "e2e", group, name }`，由桥用 `caseDir(e2eRoot(), 组, 用例)` 自己定位。理由：让页面交路径等于开一条「能读任意目录并打包上传」的通道。
 - **市场 id 恒带短哈希：`e2e-<用例名前 40 字>-<「组名\0用例名」的短哈希>`**（4 + 40 + 1 + 8 = 53 字，在 `safeName` 的 64 字上限内）。**可读那一截只取用例名，唯一性全交给哈希**：组名拼用例名会撞 —— `ABC-1` + `2` 与 `ABC` + `1-2` 都成 `e2e-ABC-1-2`，`cleanId` 把禁用字符统一换成 `-` 还会再造一批；而「只有超长才折哈希」还留了一段「短 id 靠拼接」的撞车窗口 —— `(publisher, id)` 是主键，撞上就是盖掉别人的条目。哈希取 `组名\0用例名`（NUL 分隔，源码里写 `\u0000` 转义，不要裸 NUL，否则 git 整个文件当二进制）而不是拼好的字符串：不同组里的同名用例 id 因此不同，这是想要的。id 必须稳定（改版只靠 version 往上走），可读性交给 `name` 字段与公告里的 `e2e` 子对象。
-- **组名的兜底链**：`e2e.group` → `category` 的**第一段**（与 D552 筛选栏同一条规则：半角 `/` 与全角 `／` 都算分隔符，`公司/售后/Jira` 与 `公司／售后` 都 → `公司`）→ 「未分组」。直接用整个 `category` 会带进分隔符，`checkName` 会一律拒装。
+- **组名的兜底链**：`e2e.group` → `category` 的**第一段**（与 D558 筛选栏同一条规则：半角 `/` 与全角 `／` 都算分隔符，`公司/售后/Jira` 与 `公司／售后` 都 → `公司`）→ 「未分组」。直接用整个 `category` 会带进分隔符，`checkName` 会一律拒装。
 - **payload 平铺也认**：自己打的是 `payload/<用例名>/**`，但手做 zip 常常是 `payload/**`。装的时候「所有文件共享同一层目录」才当用例名，否则退到公告的 `e2e.name` / `name`。
 - **e2e 一律记全局账本**：用例库只有一份（`<state>/e2e`），不看页面的「全局 / 当前项目」。
 - **桥侧拆成两个新模块**：`bridge/src/market-zip.ts`（zip 打包 / 解包 / `safeName`）与 `bridge/src/market-e2e.ts`（索引对象 / 发布取包 / 安装 / 卸载）。`market-lan.ts` 在 `size-budget.json` 里只许变小，这轮它从 885 降到 848。

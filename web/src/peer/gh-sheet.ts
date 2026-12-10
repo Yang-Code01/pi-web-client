@@ -1,7 +1,8 @@
 import { githubApi } from "../api.ts";
 import { issueDetailCells, pullDetailCells, type GhDetailActions } from "../gh-detail.ts";
 import { tr } from "../i18n/index.ts";
-import { h, iconBtn } from "./dom.ts";
+import { h } from "./dom.ts";
+import { openPeerDialog } from "./dialog-shell.ts";
 
 /**
  * 气泡里那张 PR / issue 卡点开：**本页**弹层，不新开标签（内网通经常被嵌在别的页里，开新标签
@@ -9,8 +10,8 @@ import { h, iconBtn } from "./dom.ts";
  *
  * 只给外链这一颗动作：这里没有会话 cwd，合并不该从这儿发起（见 `gh-detail.ts` 抬头）。
  *
- * 从 `main.ts` 搬出来的（D498 行数棘轮）：除了弹层宿主那三个动作（`layer` / `close` / `toast`
- * / `errorText`），它跟页面状态没有关系。
+ * 外壳走 `dialog-shell.ts`（D555）：拖不动 / 不能最大化 / 拉不了大小那次（2026-12-08）就是这里
+ * 自己拼的 `.modal`，没接上 2026-12-06 那套。
  */
 export interface GhSheetHost {
   /** 挂弹层的那块（`#layer`）。 */
@@ -23,21 +24,18 @@ export interface GhSheetHost {
 
 export function openGhDetail(host: GhSheetHost, kind: "pull" | "issue", repo: string, number: number): void {
   host.close();
-  const scrim = h("div", "scrim");
-  const modal = h("div", "modal ghdetail");
-  const head = h("header");
-  head.append(
-    h("strong", "nm", `${repo}#${number}`),
-    iconBtn("close", tr("关闭"), () => host.close()),
-  );
-  const body = h("div", "body");
+  // 宽度（680px）与滚动容器在 `peer.css` 的 `.modal.ghdetail` 上；外壳交给统一入口。
+  const dialog = openPeerDialog({
+    layer: host.layer(),
+    close: () => host.close(),
+    title: `${repo}#${number}`,
+    cls: "ghdetail",
+  });
+  const { modal, body } = dialog;
   const loading = (what: "PR" | "issue"): HTMLElement =>
     h("div", "ghp-empty", what === "PR" ? tr("正在读 PR…") : tr("正在读 issue…"));
   body.append(loading(kind === "pull" ? "PR" : "issue"));
-  // ESC 由全局那一层管（`layerEl` 里有东西就关掉），这儿不另装监听。
-  modal.append(head, body);
-  host.layer().append(scrim, modal);
-  scrim.addEventListener("click", () => host.close());
+  dialog.mount();
 
   // 详情里的 URL 都是桥转述的 GitHub 响应，但不要闭着眼往外跳：只放 GitHub 自己的 http(s) 链接。
   const openExternal = (url: string): void => {

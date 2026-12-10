@@ -1,7 +1,7 @@
 /**
  * 市场包的 zip 打包 / 解包（协议 §6 的 `payload/**` 约定）。
  *
- * 从 `market-lan.ts` 摘出来的一份纯工具：e2e 用例（D555）也要打同样的包，
+ * 从 `market-lan.ts` 摘出来的一份纯工具：e2e 用例（D561）也要打同样的包，
  * 而 `market-lan.ts` 是登记在 `size-budget.json` 里的巨石文件，只许变小。
  */
 import fs from "node:fs";
@@ -116,7 +116,7 @@ export function zipDirectory(dir: string, prefix = "payload/"): Buffer<ArrayBuff
       const name = ent.name;
       if (name === "node_modules" || name === ".git" || name === "market-installed.json") continue;
       // `.market-meta.json` 是本机的安装出处（publisher / sha256）；重新发布时不能把它打进包，
-      // 否则对方用例目录里会多一份「上一台机器装的」元数据（D248 / D555）。
+      // 否则对方用例目录里会多一份「上一台机器装的」元数据（D248 / D561）。
       if (name === ".market-meta.json") continue;
       const next = path.join(cur, name);
       const relNext = rel ? `${rel}/${name}` : name;
