@@ -112,7 +112,7 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
   return rail;
 }
 
-/** 局域网市场的三颗子页签（D566 / D570）：技能 / 插件的分享、回归用例市场、我的用例库。 */
+/** 局域网市场的三颗子页签（D566 / D571）：技能 / 插件的分享、回归用例市场、我的用例库。 */
 export type LanSub = "plugin" | "e2e" | "library";
 
 export function lanSubtabs(cur: LanSub, onPick: (v: LanSub) => void): HTMLElement {

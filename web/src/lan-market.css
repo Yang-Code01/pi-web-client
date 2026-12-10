@@ -102,7 +102,7 @@
   flex-wrap: wrap;
 }
 
-/* 局域网市场的三颗子页签（D566 / D570）：技能与插件 / 回归用例 / 我的用例库。 */
+/* 局域网市场的三颗子页签（D566 / D571）：技能与插件 / 回归用例 / 我的用例库。 */
 .lan-subtabs {
   display: flex;
   align-items: center;
