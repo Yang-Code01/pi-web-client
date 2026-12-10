@@ -37,12 +37,18 @@ export interface TailInput {
 }
 
 /**
- * 视图里要显示的**四种**「一条消息」：text / file / mixed / note。
+ * 视图里要显示的**五种**「一条消息」：text / file / mixed / note / call。
  * 回执不占位，撤回也不单独占位（它把原气泡换掉）；群的系统灰条走 `kind:"sys"` 那条分支，
  * 不算消息 —— 未读与 @ 的判断都以这个清单为准。
  */
 export function isMessage(entry: Entry): boolean {
-  return entry.kind === "text" || entry.kind === "file" || entry.kind === "mixed" || entry.kind === "note";
+  return (
+    entry.kind === "text" ||
+    entry.kind === "file" ||
+    entry.kind === "mixed" ||
+    entry.kind === "note" ||
+    entry.kind === "call"
+  );
 }
 
 export function summarizeTail(tail: readonly Entry[], input: TailInput): TailSummary {
@@ -73,10 +79,16 @@ function countUnread(tail: readonly Entry[], alive: (entry: Entry) => boolean, i
   let unread = 0;
   let urgent = false;
   let mention = false;
+  const calls = new Set<string>();
   for (const entry of tail) {
     if (!isMessage(entry) || !alive(entry)) continue;
     if (entry.from.nodeId === input.me) continue;
     if (input.readAt !== undefined && !afterWatermark(entry, input.readAt, input.readId ?? "")) continue;
+    // 同一通电话会追加多条状态（ringing/active/ended）；会话行只算一次未读。
+    if (entry.kind === "call" && entry.call) {
+      if (calls.has(entry.call.callId)) continue;
+      calls.add(entry.call.callId);
+    }
     unread += 1;
     if (entry.priority === "urgent") urgent = true;
     if (mentionsMe(entry, input.meName)) mention = true;

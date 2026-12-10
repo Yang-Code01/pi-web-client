@@ -26,12 +26,7 @@ import { pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { checkName, freeName, secretVarName, serverNameFor } from "./mcpstore.ts";
 import {
-  applyLanFilter,
   LAN_PAGE,
-  lanMarketBody,
-  lanMarketRow,
-  lanMarketTopBar,
-  lanSubtabs,
   readLanFilter,
   saveLanFilter,
   type LanFilter,
@@ -39,8 +34,9 @@ import {
   type LanSub,
 } from "./lan-market-filter.ts";
 import { lanE2eCategories, readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-market-query.ts";
-import { lanE2eBody, openLanUpload } from "./lan-market-e2e.ts";
-import { lanPublishForm, type LanPublishState } from "./lan-publish-form.ts";
+import { openLanUpload } from "./lan-market-e2e.ts";
+import { type LanPublishState } from "./lan-publish-form.ts";
+import { paintLanMarketPage } from "./lan-market-page.ts";
 import "./lan-market.css";
 import { type Me, type SessionState } from "./types.ts";
 import { type SheetKind } from "./sheet-host.ts";
@@ -276,6 +272,11 @@ export interface ExtManagerHost {
     | "changelog"
     | "whatsnew";
   readonly sheet: HTMLElement | null;
+  /** D571：我的用例库这一页由 E2eLibrary 建，插件面板只负责挂进来。 */
+  readonly e2e: {
+    libraryPage: () => HTMLElement;
+    refresh: () => void;
+  };
   sheetKind: SheetKind | null;
 }
 
@@ -406,7 +407,7 @@ export class ExtManager {
 
   private lanVisible = LAN_PAGE;
 
-  /** D566：局域网市场的两颗子页签（技能与插件 / 回归用例）与它们各自的筛选批次。 */
+  /** D566 / D571：局域网市场的三颗子页签（技能与插件 / 回归用例 / 我的用例库）与它们各自的筛选批次。 */
   private lanSub: LanSub = "plugin";
 
   private lanE2eFilter: LanE2eFilter = readLanE2eFilter();
@@ -507,85 +508,53 @@ export class ExtManager {
   /** D248 第四 tab：公告与 blobs 解耦，确认页分列原发布者与提供字节的镜像。 */
   private paintLanMarket(host: HTMLElement): void {
     const ro = Boolean(this.host.me.public);
-    const state = this.lanMarket;
-    if (!this.lanSources.loaded && !this.lanSources.inflight) this.requestLanSources();
-    host.append(
-      lanMarketTopBar({
-        self: state.self,
-        peers: state.peers.filter((p) => !p.self),
-        loading: Boolean(state.loading),
-        busy: Boolean(this.lanBusy),
-        error: state.error,
-        progress: this.lanProgress ?? undefined,
-        truncated: state.truncated,
-        onRefresh: () => this.requestLanMarket(),
-      }),
-    );
-    host.append(
-      lanSubtabs(this.lanSub, (v) => {
+    paintLanMarketPage(host, {
+      busy: this.lanBusy,
+      progress: this.lanProgress,
+      state: this.lanMarket,
+      sources: this.lanSources,
+      sub: this.lanSub,
+      onSub: (v) => {
         this.lanSub = v;
         this.paintExtIfOpen();
-      }),
-    );
-    const acts = this.lanActions(ro);
-    if (this.lanSub === "e2e") {
-      const e2eItems = state.items.filter((it) => it.type === "e2e");
-      host.append(
-        lanE2eBody({
-          items: e2eItems,
-          filter: this.lanE2eFilter,
-          visible: this.lanE2eVisible,
-          ro,
-          rowOf: (it) => lanMarketRow(it, acts),
-          onChange: () => {
-            saveLanE2eFilter(this.lanE2eFilter);
-            this.lanE2eVisible = LAN_PAGE;
-            this.paintExtIfOpen();
-          },
-          onVisible: (n) => {
-            this.lanE2eVisible = n;
-            this.paintExtIfOpen();
-          },
-          onUpload: () => this.openLanUpload(e2eItems),
-        }),
-      );
-      return;
-    }
-    // D566：技能 / 插件的分享只在这里，回归用例已经不混在「类型」里。
-    const pluginItems = state.items.filter((it) => it.type !== "e2e");
-    if (!pluginItems.length) {
-      host.append(el("div", "settings-hint", state.loading ? tr("查询中…") : tr("没有找到")));
-    } else {
-      // D558：左侧竖排筛选栏（分类 / 类型 / 只看已安装）+ 右侧搜索、排序、30 条一批。
-      // 控件改筛选 → 存盘、批次归零、整栏重画；「再显示 30 条」只改批次。
-      host.append(
-        lanMarketBody({
-          items: pluginItems,
-          filtered: applyLanFilter(pluginItems, this.lanFilter),
-          filter: this.lanFilter,
-          visible: this.lanVisible,
-          onChange: () => {
-            saveLanFilter(this.lanFilter);
-            this.lanVisible = LAN_PAGE;
-            this.paintExtIfOpen();
-          },
-          onVisible: (n) => {
-            this.lanVisible = n;
-            this.paintExtIfOpen();
-          },
-          rowOf: (it) => lanMarketRow(it, acts),
-        }),
-      );
-    }
-    host.append(
-      lanPublishForm({
+        if (v === "library") this.host.e2e.refresh();
+      },
+      onRefresh: () => this.requestLanMarket(),
+      onSources: () => this.requestLanSources(),
+      acts: this.lanActions(ro),
+      e2e: {
+        filter: this.lanE2eFilter,
+        visible: this.lanE2eVisible,
+        onChange: () => {
+          saveLanE2eFilter(this.lanE2eFilter);
+          this.lanE2eVisible = LAN_PAGE;
+          this.paintExtIfOpen();
+        },
+        onVisible: (n) => {
+          this.lanE2eVisible = n;
+          this.paintExtIfOpen();
+        },
+        onUpload: (items) => this.openLanUpload(items),
+      },
+      plugin: {
+        filter: this.lanFilter,
+        visible: this.lanVisible,
+        onChange: () => {
+          saveLanFilter(this.lanFilter);
+          this.lanVisible = LAN_PAGE;
+          this.paintExtIfOpen();
+        },
+        onVisible: (n) => {
+          this.lanVisible = n;
+          this.paintExtIfOpen();
+        },
+      },
+      libraryPage: () => this.host.e2e.libraryPage(),
+      publish: {
         state: this.lanPublish,
-        sources: this.lanSources,
         scope: this.extScope,
         hasCwd: Boolean(this.host.session?.cwd),
-        ro,
-        busy: Boolean(this.lanBusy),
-        row: (label, input) => this.formRow(label, input),
+        formRow: (label, input) => this.formRow(label, input),
         onState: (p) => {
           this.lanPublish = p;
         },
@@ -594,8 +563,8 @@ export class ExtManager {
         },
         repaint: () => this.paintExtIfOpen(),
         submit: () => void this.submitLanPublish(),
-      }),
-    );
+      },
+    });
   }
 
   /** 行上的三个动作（两页共用）：安装确认 / 卸载 / 删除。 */
@@ -783,10 +752,10 @@ export class ExtManager {
   }
 
   /** The dialog the composer's 扩展 button opens. */
-  openExtManager(tab: "installed" | "ext" | "mcp" | "market" = "ext"): void {
+  openExtManager(tab?: "installed" | "ext" | "mcp" | "market"): void {
     this.host.closeSheet();
     this.host.sheetKind = "ext";
-    this.extTab = tab;
+    if (tab) this.extTab = tab;
     this.extDirty = false;
     this.extVars = [];
     const back = el("div", "sheet-back");
@@ -812,6 +781,7 @@ export class ExtManager {
     // fresh one in stages, so 「联网检查」 never hides the rows again.
     this.loadExtInventory();
     this.paintExtManager(host);
+    if (this.extTab === "market" && this.lanSub === "library") this.host.e2e.refresh();
   }
 
   /**
@@ -861,11 +831,12 @@ export class ExtManager {
     }, 4100);
     return false;
   }
-
   paintExtManager(host: HTMLElement): void {
     host.replaceChildren();
     const tabs = el("div", "settings-tabs ext-tabs");
     if (this.extTab === "installed") this.extTab = "ext";
+    const fillHost = host.closest<HTMLElement>(".settings-body, .st-pane");
+    fillHost?.classList.toggle("ext-lib-fill", this.extTab === "market" && this.lanSub === "library");
     const def: ["ext" | "mcp" | "market", string][] = [
       ["ext", tr("插件市场")],
       ["mcp", tr("MCP 市场")],

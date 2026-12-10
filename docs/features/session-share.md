@@ -45,5 +45,5 @@ node --test peer/test/session-share.test.ts
 ## 相关
 
 - [内网通](peer.md) —— 文件通道、outbox、回执、记录包（笔记的卡片，不要与会话护照混用）。
-- 决策：`docs/DECISIONS.md` 的 D569。
+- 决策：`docs/DECISIONS.md` 的 D572。
 - 术语：`GLOSSARY.md` 的「会话分享」「会话护照」「分享快照」「接受」。

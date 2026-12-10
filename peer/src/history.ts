@@ -20,7 +20,8 @@ import type { GameInvite, GameResultPayload } from "./game/card.ts";
  *
  * D299 之后这是**加性**扩展：新字段全部可选，旧版本读新文件只是看不见它们。
  */
-export type EntryKind = "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys" | "edit";
+export type EntryKind =
+  "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys" | "edit" | "call";
 
 /** 群里的系统灰条：谁建了群 / 改了名 / 拉了谁 / 退了群 / 换了发布者。页面按 `op` 翻译，不落中文原句。 */
 export interface SysInfo {
@@ -55,6 +56,20 @@ export interface NotePayload {
   shots: NoteShot[];
   noteCreatedAt?: number;
   noteUpdatedAt?: number;
+}
+
+/** 1:1 / 群通话卡片（#972）：状态变化追加同 callId 的新条目，读取时按 callId 折叠。 */
+export interface CallPayload {
+  callId: string;
+  mode: "direct" | "group";
+  state: "ringing" | "active" | "ended" | "missed" | "declined" | "busy" | "dnd" | "failed";
+  host: string;
+  title?: string;
+  startedAt: number;
+  endedAt?: number;
+  participants?: { nodeId: string; nickname?: string; joinedAt?: number; leftAt?: number }[];
+  sharer?: string;
+  reason?: "hangup" | "timeout" | "declined" | "busy" | "dnd" | "error" | "interrupted";
 }
 
 /** 引用：`excerpt` 截过，不把整段原文塞进信封（D299）。 */
@@ -111,6 +126,8 @@ export interface Entry {
   on?: boolean;
   /** `kind:"sys"`：群的系统灰条。 */
   sys?: SysInfo;
+  /** `kind:"call"`：通话卡片。 */
+  call?: CallPayload;
   /**
    * 更新组里的公告（D451）：仍然是 `kind:"text"`，`text` 是给旧版本看的退化正文，
    * 这里只让认识它的页面把气泡画成卡片。
@@ -221,15 +238,61 @@ function safeName(nodeId: string): string {
  *
  * 不落盘、不改历史文件：同一份 JSONL 在旧版本里读出来还是它原来的样子。
  */
+/** 同一通电话的状态更新只留最后一条（#973）：callId 是身份，不按 entry id 重复出卡。 */
+function carryCallView(entry: ViewEntry, old: ViewEntry, byId: Map<string, ViewEntry>): ViewEntry {
+  const carried: Partial<ViewEntry> = {
+    ...(old.recalled ? { recalled: true } : {}),
+    ...(old.reactions ? { reactions: old.reactions } : {}),
+    ...(old.pinned ? { pinned: old.pinned } : {}),
+    ...(old.edited ? { edited: true } : {}),
+    ...(old.readBy ? { readBy: old.readBy } : {}),
+  };
+  const view: ViewEntry = { ...entry, ...carried };
+  // 旧视图被替换后，先前按 entry.id 登记的固定 / 回应入口全部指到新视图。
+  for (const [id, mapped] of byId) if (mapped === old) byId.set(id, view);
+  return view;
+}
+
+/** 通话卡折叠：同一 callId 只留最后一张卡，并把用户挂上的回应 / 固定带过去。 */
+function foldCall(entry: Entry, out: ViewEntry[], callAt: Map<string, number>, byId: Map<string, ViewEntry>): boolean {
+  if (entry.kind !== "call") return false;
+  if (!entry.call?.callId) {
+    const view: ViewEntry = { ...entry };
+    byId.set(entry.id, view);
+    out.push(view);
+    return true;
+  }
+  const prev = callAt.get(entry.call.callId);
+  if (prev === undefined) {
+    const view: ViewEntry = { ...entry };
+    callAt.set(entry.call.callId, out.length);
+    out.push(view);
+    byId.set(entry.id, view);
+    return true;
+  }
+  // 状态更新是「后一条盖前一条」，但卡片上已经落过的回应 / 固定不能跟着旧视图一起丢。
+  const old = out[prev];
+  const view = carryCallView(entry, old, byId);
+  // 通话卡要停在后一条状态的时间线上：先摘掉旧卡，再把合并后的卡追到末尾。
+  out.splice(prev, 1);
+  for (const [id, index] of callAt) if (index > prev) callAt.set(id, index - 1);
+  callAt.set(entry.call.callId, out.length);
+  out.push(view);
+  byId.set(entry.id, view);
+  return true;
+}
+
 export function foldEntries(
   entries: Entry[],
   me: string,
   pending: Set<string>,
   why?: Map<string, PendingInfo>,
 ): ViewEntry[] {
-  const byId = new Map<string, ViewEntry>();
-  const out: ViewEntry[] = [];
+  const byId = new Map<string, ViewEntry>(),
+    out: ViewEntry[] = [];
+  const callAt = new Map<string, number>();
   for (const entry of entries) {
+    if (foldCall(entry, out, callAt, byId)) continue;
     if (
       entry.kind === "text" ||
       entry.kind === "file" ||
@@ -306,7 +369,10 @@ function applyReaction(target: ViewEntry, who: string, emoji: string, on: boolea
 }
 
 export class History {
-  constructor(private readonly log: (msg: string) => void) {
+  private readonly log: (msg: string) => void;
+
+  constructor(log: (msg: string) => void) {
+    this.log = log;
     try {
       fs.mkdirSync(statePath("history"), { recursive: true });
     } catch (err) {
@@ -371,6 +437,8 @@ export class History {
     for (let i = tail.length - 1; i >= 0; i -= 1) {
       const seq = tail[i].seq;
       if (typeof seq === "number" && Number.isFinite(seq)) return seq + 1;
+      // 通话卡是服务端折进来的状态行，没有 seq；它不能把会话的编号重置回 1。
+      if (tail[i].kind === "call") continue;
       if (isMessage(tail[i])) return 1;
     }
     return 1;
@@ -381,7 +449,7 @@ export class History {
     return new Set(this.read(nodeId, count).map((entry) => entry.id));
   }
 
-  /** 会话列表。名字优先用查得到的人：在线表 → 通讯录 → 最后一条的 from。 */
+  /** 会话列表；名字：在线表 → 通讯录 → 最后一条 from；count 只算文字/混合。 */
   threads(input: {
     online: {
       nodeId: string;
@@ -414,7 +482,6 @@ export class History {
       const nodeId = name.slice(0, -".jsonl".length);
       const tail = this.read(nodeId, 2000);
       const meta = input.meta(nodeId);
-      // 撤回折进最后一条 / 未读：被撤回的那条不算「最后说了什么」，也不该继续挂在红点上。
       const { last, unread, urgent, mention } = summarizeTail(tail, {
         me: input.me,
         meName: input.meName,
@@ -422,18 +489,11 @@ export class History {
         readId: meta.readId,
       });
       const group = nodeId.startsWith("grp-") ? (input.group?.(nodeId) ?? null) : null;
-      // 刚建好的群还没人说话：拿最后一条灰条（「X 创建了群」）占住会话行。
       const row = last ?? (group ? ([...tail].reverse().find((entry) => entry.kind === "sys") ?? null) : null);
       if (!row) continue;
-      // 最后一条是我发的（回执 / 回信）时 `last.from` 是我，`from` 为 null：
-      // 这时候只有通讯录还记着他的名字，不回退就会把 uuid 前 8 位当昵称显示。
-      // 名字先看通讯录：那里是我给他起的备注（D303 改名只改本机），在线表里是他自报的昵称。
-      const live = byId.get(nodeId);
-      const contact = byContact.get(nodeId);
+      const [live, contact] = [byId.get(nodeId), byContact.get(nodeId)];
       const known = contact ?? live ?? byId.get(row.from.nodeId) ?? byContact.get(row.from.nodeId);
       const from = row.from.nodeId === nodeId ? row.from : null;
-      // 文字 / 混合消息的条数（会话行的 `count`；未读在 `summarizeTail()` 里算）。
-      const texts = tail.filter((entry) => entry.kind === "text" || entry.kind === "mixed").length;
       const anyOnline = group ? group.members.some((m) => m.nodeId !== input.me && byId.has(m.nodeId)) : false;
       out.push({
         nodeId,
@@ -441,7 +501,7 @@ export class History {
         hostname: group ? "" : live?.hostname || known?.hostname || from?.hostname || "",
         port: group ? 0 : (live?.port ?? known?.port ?? from?.port ?? 0),
         last: row,
-        count: texts,
+        count: tail.filter((entry) => entry.kind === "text" || entry.kind === "mixed").length,
         online: group ? anyOnline : byId.has(nodeId),
         status: group ? (anyOnline ? "online" : "offline") : (live?.status ?? (live ? "online" : "offline")),
         // 头像永远拿最新的：在线表里是他刚报的，离线就显通讯录里存下的（上一次说 hello 时的）。

@@ -31,6 +31,7 @@ npm run test:context                                                  # 上下�
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
 node probes/hydrate-scroll.mjs                                        # 切会话补页：跟流时不许抖（晚到排版的块也算，D556）
 node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）
+node probes/switch-short-tail.mjs                                     # 切到跑着的会话、尾部不满一屏：第一帧就贴底，不整体跳（D569）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行
@@ -73,9 +74,19 @@ node probes/notes-handoff.mjs                                         # 「交�
 node bridge/tests/i18n-ui.mjs                                         # 三语：en-US 语境自动英文 → 切日文 → 切回中文 → 刷新后仍在（D110）
 node bridge/tests/peer-e2e.mjs                                        # 内网通：两实例互见、组播不可达时手动地址、消息/回执/补投、好友、文件哈希、agent 工具（D96–D107，先 build:peer）
 node probes/peer-multicast.mjs                                        # 组播快检：这台机器的网络栈放不放行 239.255.42.99（通过 ≠ 穿过交换机也通）
+node probes/peer-call-frame.mjs                                       # 通话面板保活：iframe 不重载、轮询暂停、150% 字号与三主题（#971）
+node probes/peer-call-1to1.mjs                                        # 1:1 语音：接听/拒接/忙线/勿扰/离线、浮条、刷新、多标签、共享（#972–#980）
+node probes/peer-call-group.mjs                                       # 群语音：50 人上限、响铃、卡片、主持人离开/重进、共享画质（#975–#982）
+node probes/peer-call-group3.mjs                                      # 三人群：全员静音、主持人离开后成员继续（#975/#977）
+node probes/peer-call-relay.mjs                                       # 1:1 直连失败切发起者中转（#978）
+node --experimental-transform-types probes/peer-call-audio-50.mjs     # 50 人纯音频转发（本机 werift，手动跑，不进 CI；#976）
+node probes/peer-call-reconnect.mjs                                   # 通话中刷新后 30 秒内自动重连（#974）
+node probes/peer-call-multitab.mjs                                    # 第二个标签不能抢答（#974）
 node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
 node bridge/tests/preview-tool.mjs                                    # open_preview 的回环路由：只投给正在看这个会话的页面，没有页面就明确失败（#224，假 pi）
 node --experimental-transform-types bridge/tests/open-preview-unit.mjs  # open_preview 扩展这一层：解释取自桥的 text、英文码不外泄、桥 5 秒不答算通道故障（#224 复审，http stub）
+node --experimental-transform-types peer/test/group-reconcile.test.ts  # 群通话启动对账：文件在/SFU 不在、SFU 在/文件缺失两种不一致（#977）
+node --experimental-transform-types peer/test/call-state.test.ts      # 通话卡按 callId 折叠、旧条目保留（#973）
 node bridge/tests/hint-spawn.mjs                                      # 网页会话的系统提示词：默认教训 + 交付 + 计划三段都在、顺序对，PI_WEB_HINT / PI_WEB_LESSONS / PI_WEB_PLAN_HINT 各只关自己那段（#226 #339，假 pi）
 node probes/preview-open.mjs                                          # open_preview 到 viewer：真 Chromium 里预览面板弹出、标题就是文件名（#224，桩桥 + 真 Chromium）
 ```

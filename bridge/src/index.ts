@@ -312,6 +312,7 @@ import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
 import { LearningStore } from "./learning/store.ts";
 import { handleLearningRoute } from "./learning/http.ts";
+import { handlePeerCallRequest } from "./peer-call-routes.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { isLoopbackPeer, peerOf } from "./loopback.ts";
 import { claimRoute, watchPeerNotify } from "./peernotify.ts";
@@ -861,7 +862,7 @@ async function main(): Promise<void> {
 
   // #45：peer 是独立子进程（自己绑 7865、要被局域网访问），bridge 只托管它并把状态转给页面。
   const peerOn = process.env.PI_PEER !== "0";
-  const peer = new PeerHost({ port: cfg.peerPort, entry: peerOn ? peerEntry() : null, log });
+  const peer = new PeerHost({ port: cfg.peerPort, bridgePort: cfg.port, entry: peerOn ? peerEntry() : null, log });
   if (peerOn) peer.start();
   else log("peer 已禁用（PI_PEER=0）");
 
@@ -1109,7 +1110,6 @@ async function main(): Promise<void> {
 
     // RMS 一键启动的工具口（loopback only）：只认回环对端 + 会话级令牌，动作与页面那套一样。
     if (await handleRmsTool(req, res, url, publicReq, (t) => sessions.byLoopbackToken(t))) return;
-
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
     // `gh` 壳跑在子进程里，比页面更没有 cookie：和 /api/mail/tool、/api/preview/open 一样站在
     // cookie 闸**前面**，只认回环对端 + 会话级令牌（`x-pi-loopback`）。这一条很关键：哪怕只是落到
@@ -1203,13 +1203,13 @@ async function main(): Promise<void> {
       return json(res, 401, { error: "unauthorized" });
     }
 
-    // ---------------------------------------------------------------- Learning (#865)
     // 学习台的数据也在磁盘上，闸门与 peer 同一条：隧道过来又没 cookie 的请求一律 401。
     // 路由细节在 learning/http.ts（列台 / 建台 / 软删 / 恢复 / 存储位置）。
     if (url.pathname.startsWith("/api/learning") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
     }
     if (await handleLearningRoute({ url, req, res, store: learningStore, readBody, json })) return;
+    if (await handlePeerCallRequest(url, req, res, { publicReq, loopbackPeer, broadcast, peer })) return;
     if (url.pathname === "/api/peer") {
       const view = peer.view();
       return json(res, 200, { ...view, enabled: peerOn && view.enabled });
