@@ -1,5 +1,6 @@
 import { h, iconBtn } from "./dom.ts";
 import { hangButton, muteButton, shareButton } from "./call-actions.ts";
+import { micHint, micWave } from "./call-mic.ts";
 import { tr } from "../i18n/index.ts";
 import { renderScreenBox, screenAudioButton } from "./call-screen.ts";
 
@@ -59,7 +60,7 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   st.append(quality);
   const acts = h("div", "call-acts");
   const mute = muteButton(state.muted, actions.onMute);
-  acts.append(mute);
+  acts.append(mute, micWave());
   const share = shareButton(state.sharing, actions.onShare);
   acts.append(share);
   const sound = screenAudioBtn(state, actions);
@@ -69,7 +70,7 @@ export function renderGroup(state: GroupViewState, actions: GroupViewActions): H
   acts.append(hang);
   box.append(head);
   if (stage) box.append(stage);
-  box.append(grid, clock, st, acts);
+  box.append(grid, clock, st, acts, micHint());
   return box;
 }
 

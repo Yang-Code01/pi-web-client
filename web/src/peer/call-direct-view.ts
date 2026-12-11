@@ -1,6 +1,7 @@
 import { h } from "./dom.ts";
 import { hangButton, muteButton, shareButton } from "./call-actions.ts";
 import { renderScreenBox, screenAudioButton } from "./call-screen.ts";
+import { micHint, micWave } from "./call-mic.ts";
 import { tr } from "../i18n/index.ts";
 
 export interface DirectViewState {
@@ -43,11 +44,12 @@ export function renderDirect(state: DirectViewState, actions: DirectViewActions)
     share.title = tr("对方正在共享");
   }
   const hang = hangButton(actions.onHangup);
-  acts.append(mute, share, hang);
+  // 音浪紧跟麦克风：它就是那颗按钮的「到底采到没有」的解释。
+  acts.append(mute, micWave(), share, hang);
   if (state.screenAudio) {
     acts.insertBefore(screenAudioButton(state.screenAudioMuted, actions.onScreenAudio), hang);
   }
   if (screen) box.classList.add("screen");
-  box.append(...(screen ? [screen, av, nm] : [av, nm]), clock, st, acts);
+  box.append(...(screen ? [screen, av, nm] : [av, nm]), clock, st, acts, micHint());
   return box;
 }

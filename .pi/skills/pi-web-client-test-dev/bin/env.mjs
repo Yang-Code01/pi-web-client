@@ -246,6 +246,26 @@ function windowTitleFor(id) {
   return `测试 ${id}`;
 }
 
+/**
+ * `--manual ip:port[,…]`：把这个实例的 peer 指向别的 peer 的 HTTP 口。
+ * 两个测试实例的组播端口不同（各自探测出来的），默认谁也看不见谁；通话 / 传文件这类要两个 peer
+ * 互相发现的探针就得靠它。写的是 peer 自己的 `config.json`，所以必须在 peer 起来之前写。
+ */
+function writeManual(peerState, manual) {
+  if (!manual.length) return;
+  fs.mkdirSync(peerState, { recursive: true });
+  const file = path.join(peerState, "config.json");
+  let cfg = {};
+  try {
+    cfg = JSON.parse(fs.readFileSync(file, "utf8")) ?? {};
+  } catch {
+    /* 还没有 config.json：从空对象开始 */
+  }
+  const had = Array.isArray(cfg.manual) ? cfg.manual.filter((s) => typeof s === "string") : [];
+  cfg.manual = [...new Set([...had, ...manual])];
+  fs.writeFileSync(file, `${JSON.stringify(cfg, null, 2)}\n`);
+}
+
 /** 桥的环境变量。`--hotdeploy` 时额外放行热部署（linked worktree 里默认是禁的）。 */
 function bridgeSpawnEnv({ id, state, ports, hotdeploy }) {
   const env = {
@@ -389,6 +409,12 @@ async function cmdStart(opts) {
   const { ports } = await findSlot(peers);
   const state = path.join(HOME, id);
   fs.mkdirSync(path.join(state, "bridge"), { recursive: true });
+  const manual = String(opts.manual ?? "")
+    .split(/[,\s]+/)
+    .map((v) => v.trim())
+    .filter((v) => /^[^:\s]+:\d+$/.test(v));
+  if (opts.manual && !manual.length) throw new Error("--manual 要写成 ip:port，多个用逗号隔开");
+  writeManual(path.join(state, "peer-a"), manual);
 
   // 口令固定 test：bridge 带 --passphrase 跑一次就写进 state，随后正常启动。
   const preset = spawnSync(
@@ -425,6 +451,7 @@ async function cmdStart(opts) {
   }
   for (const [i, e] of (ports.extra ?? []).entries()) {
     const peerState = path.join(state, `peer-${i + 2}`);
+    writeManual(peerState, manual);
     extraPids.push(
       spawnHidden(
         process.execPath,
@@ -454,7 +481,7 @@ async function cmdStart(opts) {
     });
     login = res.status;
   } catch {
-    login = 0;
+    /* 连不上就是 0：下面照实报「口令没生效」 */
   }
 
   const entry = {
@@ -545,7 +572,7 @@ try {
   else if (cmd === "ports") await cmdPorts(opts);
   else {
     say(
-      "用法：node env.mjs list | ports [--peers N] | start --dir <path> [--name t1] [--peers 1] [--build] [--no-open] [--hotdeploy] | stop --id t1|--all",
+      "用法：node env.mjs list | ports [--peers N] | start --dir <path> [--name t1] [--peers 1] [--build] [--no-open] [--hotdeploy] [--manual ip:port,ip:port] | stop --id t1|--all",
     );
     process.exitCode = 2;
   }

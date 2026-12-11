@@ -4,11 +4,6 @@
       "count": 7
     }
   },
-  ".pi/skills/pi-web-client-test-dev/bin/env.mjs": {
-    "no-useless-assignment": {
-      "count": 1
-    }
-  },
   ".pi/skills/pi-web-e2e-test/bin/e2e.mjs": {
     "no-useless-assignment": {
       "count": 5

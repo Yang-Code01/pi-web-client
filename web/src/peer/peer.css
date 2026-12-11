@@ -4913,6 +4913,105 @@ label.group-row {
   background: var(--danger);
   color: var(--danger-ink);
 }
+/* 麦克风音浪：四根柱子跟着输入电平高低，紧挨着麦克风按钮 —— 「到底采到没有」一眼就能看出来。 */
+.call-mic-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 28px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.call-mic-wave i {
+  width: 3px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--ok);
+  transform: scaleY(0.1);
+  transition:
+    transform var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease);
+}
+.call-mic-wave.off i {
+  background: var(--dot-idle);
+}
+.call-mic-wave.warn i {
+  background: var(--warn);
+}
+.call-mic-hint {
+  margin-top: 10px;
+  color: var(--warn);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.call-mic-hint[hidden] {
+  display: none;
+}
+/* 共享舞台的全屏按钮：压在画面右下角，玻璃底才不会被亮画面吞掉。 */
+.call-screen-fs {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 8px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  color: var(--text);
+}
+/* 全屏看共享：全屏的是通话层（它不会被重画），舞台铺满，控制条压到底部 —— 不是把卡片放大。 */
+.call-layer:fullscreen,
+.call-layer.fs-stage {
+  background: var(--media-back);
+}
+.call-layer.fs-stage .call-surface {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* 层是 grid + place-items:center，`height:100%` 会被内容撑开；钉成 inset:0 才是真正的满屏。 */
+  position: absolute;
+  inset: 0;
+  width: auto;
+  padding: 0 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+}
+.call-layer.fs-stage .call-screen,
+.call-layer.fs-stage .gc-screen {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+}
+.call-layer.fs-stage .call-av,
+.call-layer.fs-stage .call-name {
+  display: none;
+}
+.call-layer.fs-stage .call-clock,
+.call-layer.fs-stage .call-status,
+.call-layer.fs-stage .gc-title,
+.call-layer.fs-stage .gc-count {
+  color: var(--media-ink);
+}
+.call-layer.fs-stage .call-clock {
+  margin-top: 12px;
+}
+.call-layer.fs-stage .call-acts {
+  margin: 12px 0 0;
+}
+.call-layer.fs-stage .call-mic-hint {
+  margin-bottom: 12px;
+}
 .call-audio {
   display: none;
 }

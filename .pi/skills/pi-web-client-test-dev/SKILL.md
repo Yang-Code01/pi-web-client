@@ -29,12 +29,11 @@ git worktree add <仓库父目录>/<仓库名>-wt/<slug> <branch>   # slug = 分
 脚本在本技能目录的 `bin/env.mjs`，**直接 node 跑，不要包启动器**：
 
 ```bash
-node <skill>/bin/env.mjs start --dir <仓库或 worktree 绝对路径> [--name t1] [--peers 1] [--build] [--no-open] [--hotdeploy]
+node <skill>/bin/env.mjs start --dir <仓库或 worktree 绝对路径> [--name t1] [--peers 1] [--build] [--no-open] [--hotdeploy] [--manual ip:port,…]
 node <skill>/bin/env.mjs list
 node <skill>/bin/env.mjs stop --id t1 | --all
 node <skill>/bin/env.mjs ports [--peers 2]
 ```
-
 - **口令恒为 `test`**：脚本用 `node bridge/dist/index.js --passphrase test` 先写进该实例自己的 state，再正常启动。没有改口令的参数，也不要去改。
 - **端口先探再用**：从 17864 起，每个实例要 bridge / peer / announce(UDP) 三个端口（`--peers N` 再各加两个）。探测分两步——先对 127.0.0.1 真连一次，再以 `exclusive` 独占绑定（Windows 上只靠 `listen` 会因为 SO_REUSEADDR「绑得上但抢别人端口」），UDP 单独探。7864 / 7865 / 7866 永远保留给正式实例。
 - 端口与实例登记在 `~/.pi/agent/state/pi-web-test-dev/instances.json`，不同 worktree 的实例都在同一张表里，所以多开不需要人工指定端口。
@@ -44,6 +43,12 @@ node <skill>/bin/env.mjs ports [--peers 2]
 - **tab 标题是「测试 <实例名>」**：桥按 `PI_WEB_WINDOW_TITLE` 改写主页面标题（D360；`/peer` 页的例外与细节见下面「窗口」一节）。
 - **启动完自动开一个新窗口**（下面「窗口」一节）；不想开加 `--no-open`。
 - **要验热部署就加 `--hotdeploy`**：热部署默认在 linked worktree 里是禁的（`bridge/src/hotdeploy.ts` 的 `inLinkedWorktree`），测试环境本来就跑在 worktree 里，所以这个开关会给桥注入 `PI_HOTDEPLOY_ALLOW_WORKTREE=1`，面板里的「热部署」才可点；`list` 里开过的实例会带「热部署已放行」。
+- **`--manual ip:port` 让两个实例互相发现**：每个实例的组播端口是各自探测出来的，默认谁也看不见谁。通话 / 传文件这类要「两个 peer 在同一张在线表里」的探针（`probes/peer-call-*.mjs`）先把对方的 peer 口写进这边的 `config.json`：
+  ```bash
+  node <skill>/bin/env.mjs start --dir <目录> --name ca --manual 127.0.0.1:17871 --no-open
+  node <skill>/bin/env.mjs start --dir <目录> --name cb --manual 127.0.0.1:17865 --no-open
+  ```
+  端口就是各自 `start` 输出里的 `peer=`；`--manual` 会**合并**进已有的 `manual` 名单，重启实例后仍然生效。先在两边互发一条消息（或等一轮 announce）再跑探针。
 
 ## 启动后自检
 

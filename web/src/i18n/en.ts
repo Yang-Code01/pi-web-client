@@ -6179,6 +6179,13 @@ export const en: Dict = {
   "正在共享：{p1}": "Sharing: {p1}",
   已切换到中转: "Switched to relay",
   切换中转失败: "Failed to switch to relay",
+  麦克风输入电平: "Microphone input level",
+  "没收到你的声音：检查麦克风设备或浏览器权限":
+    "No sound from your microphone — check the input device and browser permission",
+  "麦克风有声音，但没有发出去：检查网络或对方是否已断线":
+    "Your microphone is picking up sound but nothing is being sent — check the network or whether the other side dropped",
+  "对方的声音被浏览器拦住了：点一下通话面板继续":
+    "The browser is blocking the other side's audio — click the call panel to resume",
 
   // D564 局域网市场的筛选栏。
   分类: "Category",
