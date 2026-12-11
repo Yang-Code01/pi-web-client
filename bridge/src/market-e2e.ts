@@ -12,7 +12,7 @@ import path from "node:path";
 import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
-import { foreignPaths, looksAbsolute, toPortable } from "./e2e/portable.ts";
+import { CASE_TOKEN, foreignPaths, looksAbsolute, sameDir, toPortable } from "./e2e/portable.ts";
 import { extractAnyZip, extractPayload, writePayload, zipDirectory, zipFromFiles } from "./market-zip.ts";
 
 /**
@@ -131,15 +131,17 @@ export function marketId(group: string, name: string): string {
 }
 
 /**
- * 发布前的便携化（D574）：把发布者的本机路径换成占位符，换不掉的直接拒发。
+ * 发布前把一条用例换成「换台机器也说得通」的写法（D574），换不掉就抛（拒发）。
  *
- * `cwd` 是绝对路径时，包里的 `cwd` 落成空串 —— 那正好等价于 `<cwd>` 解析出来的值（用执行时会话的
- * 目录），而发布者自己那边用的是本机的 `case.json`，一个字都不受影响。相对路径本来就是便携的。
+ * `cwd` 是发布者本机的绝对路径时，包里的 `cwd` 落成空串 —— 那正好等价于 `<cwd>` 解析出来的值
+ * （用执行时会话的目录）。唯一例外是它**就是这条用例自己的目录**：那时发 `<case>`，装上去照旧开在
+ * 用例目录里（脚本随包发的那类用例要的就是这个）。相对路径本来就是便携的，原样留着。
+ * 发布者自己那边用的是本机 `case.json`，一个字都不受影响。
  */
-export function portableOf(e2e: MarketE2e, caseDirAbs: string): MarketE2e {
+export function publishable(e2e: MarketE2e, caseDirAbs: string): MarketE2e {
   const cwd = e2e.cwd.trim();
-  const mine = looksAbsolute(cwd) ? cwd : "";
-  const command = toPortable(e2e.command, { cwd: mine, caseDir: caseDirAbs });
+  const publisherCwd = looksAbsolute(cwd) ? cwd : "";
+  const command = toPortable(e2e.command, { cwd: publisherCwd, caseDir: caseDirAbs });
   const foreign = foreignPaths(command);
   if (foreign.length) {
     const more = foreign.length > 3 ? " 等" : "";
@@ -148,7 +150,9 @@ export function portableOf(e2e: MarketE2e, caseDirAbs: string): MarketE2e {
         `改成相对路径，或用 <cwd>（运行时的目录）/ <case>（这条用例的目录）引用再发`,
     );
   }
-  return { ...e2e, command, cwd: mine ? "" : cwd };
+  if (!publisherCwd) return { ...e2e, command, cwd };
+  const portableCwd = sameDir(publisherCwd, caseDirAbs) ? CASE_TOKEN : "";
+  return { ...e2e, command, cwd: portableCwd };
 }
 
 /** 包里那份 `case.json` 也要换成便携值：装的人拿到的是它，不能只改公告（D574）。 */
@@ -176,7 +180,7 @@ export function packE2eCase(
   name: string,
 ): { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> } {
   const one = readE2eCase(group, name);
-  const e2e = portableOf(one.e2e, one.abs);
+  const e2e = publishable(one.e2e, one.abs);
   // 先按目录打、再按便携值重打：`zipDirectory` 会跳过 `.market-meta.json`（D248 / D561），
   // 这份过滤只有它一处，别为了改一个 case.json 在发布路里再写一套遍历。
   const files = extractPayload(zipDirectory(one.abs));
@@ -232,7 +236,7 @@ export function packUploadedZip(
   };
   // 上传的包同样过一道便携化（D574）：人手做的包里写自己本机路径是常事，规则不能只在「发布」那一头。
   // `caseDir` 传空：这条用例还没装到本机，`<case>` 留到安装后由运行侧换（那才是它真正的目录）。
-  const portable = portableOf(e2e, "");
+  const portable = publishable(e2e, "");
   const supplied: Record<string, unknown> = {
     id: marketId(group, name),
     delivery: "archive",

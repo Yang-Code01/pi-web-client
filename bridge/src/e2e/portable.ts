@@ -23,10 +23,16 @@ export const CWD_TOKEN = "<cwd>";
 export const CASE_TOKEN = "<case>";
 
 /** 正斜杠 + 收掉重复分隔符：盘符路径在 Windows 上大小写与分隔符都不敏感，比较前先统一。 */
-export function flatPath(p: string): string {
+function flatPath(p: string): string {
   return String(p ?? "")
     .replace(/\\/g, "/")
     .replace(/\/{2,}/g, "/");
+}
+
+/** 两个路径指的是不是同一个目录（Windows 上大小写不敏感，分隔符两种写法都要认）。 */
+export function sameDir(a: string, b: string): boolean {
+  const one = flatPath(a).replace(/\/+$/, "").toLowerCase();
+  return !!one && one === flatPath(b).replace(/\/+$/, "").toLowerCase();
 }
 
 /**
@@ -42,7 +48,7 @@ export function looksAbsolute(p: string): boolean {
  * 同一个目录在命令里可能的几种写法：`D:/a/b`（发布者常这么写）、`D:\a\b`、git-bash 的 `/d/a/b`。
  * 太短的（`.`、`web`）不参与替换 —— 拿 `.` 去全局替换会把命令里的每个句点都吃掉。
  */
-export function pathForms(dir: string): string[] {
+function pathForms(dir: string): string[] {
   const fwd = flatPath(dir).replace(/\/+$/, "");
   if (fwd.length < 3 || !fwd.includes("/")) return [];
   const out = [fwd, fwd.replace(/\//g, "\\")];
@@ -59,7 +65,7 @@ function escapeRe(s: string): string {
  * 把 `text` 里出现的 `dir` 换成占位符。后面紧跟名字字符时不算命中：`cwd` 是 `D:/a/b` 时
  * `D:/a/bc` 不能被替换成 `<cwd>c`。
  */
-export function replaceDir(text: string, dir: string, token: string): string {
+function replaceDir(text: string, dir: string, token: string): string {
   let out = text;
   for (const form of pathForms(dir)) {
     out = out.replace(new RegExp(`${escapeRe(form)}(?![A-Za-z0-9._~-])`, "gi"), token);
@@ -88,22 +94,32 @@ export function expandTokens(text: string, dirs: { cwd?: string; caseDir?: strin
  * 命令里残留的「本机绝对路径」：盘符锚定（`C:/x`、`C:\x`）或 git-bash 的盘符（`/c/x`）。
  *
  * 只认这两种写法是故意的 —— URL（`http://…`）、页面路径（`/planning/plannings`）、正则里的斜杠
- * 都不是本机路径，误报会让发布变成一场猜谜。拦下来的这些换不成占位符（它们不在工作目录之下，
- * 也不在这条用例的包里），发出去就是别人跑不了，所以发布时直接拒绝（D574）。
+ * 都不是本机路径，误报会让发布变成一场猜谜。**匹配必须落在 token 的头上**（开头，或紧跟 `=` / 引号）：
+ * `s/a/b/g`、`feature/a/b` 里的 `/a/` 只看“一字母一段”就会被当成盘符，而那只是一个相对路径。
+ *
+ * 拦下来的这些换不成占位符（它们不在工作目录之下，也不在这条用例的包里），发出去就是别人跑不了，
+ * 所以发布时直接拒绝（D574）。
  */
 export function foreignPaths(command: string): string[] {
   const out: string[] = [];
   for (const raw of String(command ?? "").split(/\s+/)) {
     const tok = raw.replace(/^["']+|["']+$/g, "");
     if (!tok || tok.includes("://")) continue;
-    const at = tok.search(/[A-Za-z]:[\\/]|\/[A-Za-z]\//);
-    if (at < 0) continue;
-    const hit = tok.slice(at).replace(/[.,;:)\]}"']+$/, "");
-    // `C:` 这种只剩盘符、后面没有分隔符的不算路径。
-    if (!hit.replace(/^[A-Za-z]:/, "").includes("/") && !hit.replace(/^[A-Za-z]:/, "").includes("\\")) continue;
-    if (!out.includes(hit)) out.push(hit);
+    const hit = pathHead(tok);
+    if (!hit || out.includes(hit)) continue;
+    out.push(hit);
   }
   return out;
+}
+
+/** token 里那截盘符路径（从它开头算起）；没有就返回空串。 */
+function pathHead(tok: string): string {
+  const m = /(?:^|[\s"'=])((?:[A-Za-z]:[\\/]|\/[A-Za-z]\/))/.exec(tok);
+  if (!m) return "";
+  const hit = tok.slice(m.index + m[0].length - m[1].length).replace(/[.,;:)\]}"']+$/, "");
+  // `C:` 这种只剩盘符、后面没有分隔符的不算路径。
+  const rest = hit.replace(/^[A-Za-z]:/, "");
+  return rest.includes("/") || rest.includes("\\") ? hit : "";
 }
 
 /** 一条路径在本机是不是一个存在的目录。`cwdMissing` 与运行时的降级走同一条判据。 */
@@ -113,4 +129,10 @@ export function isDir(p: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** 本机的绝对路径、而这台机器上没有它（D574）：面板标一句、运行降级都用这一条判据。 */
+export function missingHere(p: string): boolean {
+  const s = String(p ?? "").trim();
+  return !!s && looksAbsolute(s) && !isDir(s);
 }

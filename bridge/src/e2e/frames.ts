@@ -9,7 +9,7 @@
  */
 import path from "node:path";
 import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
-import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute } from "./portable.ts";
+import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { E2E_MCP_NAME, e2eMcpInfo } from "./mcp.ts";
@@ -371,27 +371,27 @@ interface RunDir {
  * 页面拿不到 cwd 时（比如没开会话）桥看着的那个才算兜底（`E2eFrameCtx.conn`）。
  *
  * 用例里的 `<cwd>` / `<case>` 在这里换成本机目录（D574）。换了之后本机还是没有这个目录，就不再把
- * 「自动执行」判死：落到当前会话目录并记下那一个，让第一句去交代（用户现场就是装来的用例带着
- * 发布者的 `C:/api/...`，点一下只得到「开会话失败」）。
+ * 「自动执行」判死：落到一个一定存在的目录（当前会话的，没有就用用例自己的），并记下那一个，
+ * 让第一句去交代（用户现场就是装来的用例带着发布者的 `C:/api/...`，点一下只得到「开会话失败」）。
+ *
+ * 「没开会话」这条不能漏：市场页那一行的「执行」不发 `cwd`（`ext-manager.ts`），`sessions.list()` 里
+ * 也找不到看着的那条，`base` 就是空串 —— 拿空串去开会话只会得到一句「工作目录不存在」的假报错。
  */
 function resolveCwd(one: E2eCaseMeta, msg: E2eFrame, ctx: E2eFrameCtx, abs: string): RunDir {
   const watching = ctx.conn?.watching ?? null;
   const here = watching ? ctx.sessions.list().find((s) => s.id === watching) : undefined;
   const pageCwd = str(msg.cwd).trim();
   const base = pageCwd === "" ? (here?.cwd ?? "") : pageCwd;
+  // 落脚处：当前会话的目录优先；没有（没开会话 / 刚被删 / 那个目录真不在）就用用例自己的目录。
+  const fallback = isDir(base) ? base : abs;
   const raw = one.cwd.trim();
-  if (!raw) return { dir: base, missing: "" };
-  const expanded = expandTokens(raw, { cwd: base, caseDir: abs });
-  // 用例里手填的相对路径（`.`、`web`）按「当前会话目录」解析：`sessions.create` 会拿桥进程的
+  if (!raw) return { dir: fallback, missing: "" };
+  const expanded = expandTokens(raw, { cwd: fallback, caseDir: abs });
+  // 用例里手填的相对路径（`.`、`web`）按落脚目录解析：`sessions.create` 会拿桥进程的
   // cwd 去 stat —— 那就把会话开在 pi-web 仓库里了，后续命令也在那儿跑。
-  if (!looksAbsolute(expanded)) {
-    if (!base) throw new Error(`这条用例的 cwd 是相对路径「${raw}」，但当前会话没有工作目录可参照`);
-    return { dir: path.resolve(base, expanded), missing: "" };
-  }
+  if (!looksAbsolute(expanded)) return { dir: path.resolve(fallback, expanded), missing: "" };
   if (isDir(expanded)) return { dir: expanded, missing: "" };
-  if (isDir(base)) return { dir: base, missing: expanded };
-  // 连当前会话目录都没有（没开会话 / 刚被删）：就让它去报自己那句 —— 没有可退的地方了。
-  return { dir: expanded, missing: "" };
+  return { dir: fallback, missing: expanded };
 }
 
 /** 用例点名的目录在不在这台机器上（D574）：多半是发布者机器上的绝对路径，装过来就带着。 */
@@ -399,8 +399,7 @@ function cwdMissing(raw: string): boolean {
   const s = raw.trim();
   if (!s || s.includes(CWD_TOKEN) || s.includes(CASE_TOKEN)) return false;
   // 相对路径按当前会话目录解析，谈不上「本机没有」。
-  if (!looksAbsolute(s)) return false;
-  return !isDir(s);
+  return missingHere(s);
 }
 
 /** 「再开一个」的名字：按已有会话往上找第一个没占的 `名字 · N`，不固定用 2。 */

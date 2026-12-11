@@ -66,7 +66,8 @@ function putCase(one) {
   fs.mkdirSync(abs, { recursive: true });
   fs.writeFileSync(path.join(abs, "CASE.md"), "# 用例\n");
   const command = typeof one.command === "function" ? one.command(abs) : one.command;
-  fs.writeFileSync(path.join(abs, "case.json"), JSON.stringify({ group, name, command, cwd: one.cwd ?? "" }));
+  const cwd = typeof one.cwd === "function" ? one.cwd(abs) : (one.cwd ?? "");
+  fs.writeFileSync(path.join(abs, "case.json"), JSON.stringify({ group, name, command, cwd }));
   return abs;
 }
 
@@ -174,6 +175,38 @@ test("安装：便携值原样落盘（不在这里二次改写）", () => {
   assert.equal(one.command, "bash <cwd>/run.sh --video <cwd>");
 });
 
+// ---------------------------------------------------------------- 发布：误报与 <case>
+
+test("发布：`s/a/b/g`、`feature/a/b` 这类相对路径不算本机绝对路径（不挡发布）", () => {
+  putCase({ command: "sed -i s/a/b/g notes.txt && git log origin/feature/a/b", cwd: "" });
+  const { zip } = packE2eCase("メディアプラン", "TC-01");
+  assert.equal(packedMeta(zip, "TC-01").command, "sed -i s/a/b/g notes.txt && git log origin/feature/a/b");
+});
+
+test("发布：`--dir=/c/api/x`（盘符跟在 = 后面）照样拦下", () => {
+  putCase({ command: "bash run.sh --dir=/c/api/only-here", cwd: "" });
+  assert.throws(() => packE2eCase("メディアプラン", "TC-01"), /\/c\/api\/only-here/);
+});
+
+test("发布：cwd 就是用例自己的目录时发 <case>，装完照旧开在用例目录里", async () => {
+  putCase({ command: (abs) => `bash ${abs}/e2e.sh`, cwd: (abs) => abs });
+  const packed = packE2eCase("メディアプラン", "TC-01");
+  assert.equal(packed.supplied.e2e.cwd, "<case>");
+  assert.equal(packed.supplied.e2e.command, "bash <cwd>/e2e.sh");
+
+  // 同事那边：清空库、装下来，再跑一次
+  fs.rmSync(e2eRoot(), { recursive: true, force: true });
+  const abs = installE2eCase(
+    { id: packed.supplied.id, publisher: "p1", name: "TC-01", e2e: packed.supplied.e2e },
+    packed.zip,
+  );
+  const base = localDir();
+  const { ran, err, created } = await run("メディアプラン", "TC-01", base);
+  assert.equal(err, undefined, `不该报错：${err?.message ?? ""}`);
+  assert.ok(ran);
+  assert.equal(created[0].cwd, abs.replace(/\\/g, "/"), "cwd 是 <case> 时要开在用例自己的目录里");
+});
+
 // ---------------------------------------------------------------- 运行：还原本机目录
 
 test("运行：cwd 留空的用例开在当前会话目录里", async () => {
@@ -216,6 +249,39 @@ test("运行：老包里夹着发布者的绝对 cwd（本机没有）→ 落到
   assert.equal(err, undefined, `用户报的就是这条：${err?.message ?? ""}`);
   assert.ok(ran);
   assert.equal(created[0].cwd, base, "要在当前会话目录里跑，而不是拿发布者的路径去 stat");
+});
+
+test("运行：页面没开会话（base 为空）时也降级到用例目录，不抛开会话失败", async () => {
+  const abs = putCase({ group: "G", name: "C1", command: "bash e2e.sh", cwd: PUB });
+  // 市场页那一行的「执行」不发 cwd，`sessions.list()` 里也没有「看着的那条」：base 为空串。
+  const frames = [];
+  const created = [];
+  const ctx = {
+    send: (p) => frames.push(p),
+    log: () => {},
+    requireStepUp: async () => true,
+    conn: {},
+    sessions: {
+      list: () => [],
+      create: async (cwd) => {
+        created.push(cwd);
+        let ok = false;
+        try {
+          fs.statSync(cwd);
+          ok = true;
+        } catch {
+          /* 不存在 */
+        }
+        if (!ok) throw new Error(`工作目录不存在：${cwd}`);
+        return { state: { id: "s-new" }, prompt: async () => {} };
+      },
+    },
+  };
+  await handleE2eFrame({ type: "e2e.run", group: "G", name: "C1" }, ctx);
+  const err = frames.find((f) => f.type === "e2e.error");
+  assert.equal(err, undefined, `没开会话时也不该死在开会话上：${err?.message ?? ""}`);
+  assert.ok(frames.find((f) => f.type === "e2e.ran"));
+  assert.equal(created[0], abs, "没有会话时落到用例自己的目录（原生分隔符）");
 });
 
 test("运行：降级时第一句要说清楚原路径是发布者的", async () => {
