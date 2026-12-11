@@ -33,6 +33,7 @@ node probes/hydrate-scroll.mjs                                        # 切会�
 node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）
 node probes/switch-short-tail.mjs                                     # 切到跑着的会话、尾部不满一屏：第一帧就贴底，不整体跳（D569）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
+npm run test:e2e-lib                                                 # 回归用例库：存储 / 市场包 / 便携写法（<cwd> 与 <case>、本机绝对路径拒发、旧包降级，D574）
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行
 node probes/readme-shots.mjs                                          # 重拍 README 那六张图（临时桥 + fixture 会话，不碰 ~/.pi/agent）

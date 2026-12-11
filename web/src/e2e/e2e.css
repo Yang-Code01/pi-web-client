@@ -292,6 +292,14 @@
   font: 12px/17px var(--sans);
 }
 
+.e2e-warn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font: 12px/17px var(--sans);
+}
+
 .e2e-blocked {
   display: grid;
   gap: 8px;

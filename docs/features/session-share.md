@@ -8,7 +8,7 @@
 - 弹层里是当前会话的标题、来源目录、消息 / 工具 / 字节统计，以及内网通好友多选。在线与离线都能选；离线的人进 outbox，上线后补投。
 - 发送时桥先导出**当前分支**的原始 JSONL，经内网通文件通道发给每个收件人，再发一条带 `sessionShare` 载荷的文字消息作为卡片。文字只放元数据，完整会话在文件里。
 - 收件人看到卡片后可以：
-  - **点开预览**：只读履历，用户 / 助手 / 工具卡都在，没有输入框，不能写回；连续的工具调用收成默认折叠的「N 个操作」组，展开才逐张看（D574）；
+  - **点开预览**：只读履历，用户 / 助手 / 工具卡都在，没有输入框，不能写回；连续的工具调用收成默认折叠的「N 个操作」组，展开才逐张看（D575）；
   - **下载 JSONL**：归档，或在终端里手动 `/import`；
   - **基于它新建会话**：走主界面的「开新会话」弹层，带来源横幅，选自己的本地目录；桥用 pi 的 `forkFrom` 建新 id、新 cwd、`parentSession` 指向收到的文件。原会话与对方的文件都不动。
 
@@ -31,7 +31,7 @@
   - `GET /api/peer/session-share/preview?peer=&id=`：校验大小 / sha / 会话头 `version === 3`，返回最多 500 条、约 2 MB 的只读 items；
   - `POST /api/peer/session-share/accept`：重新校验后 `forkFrom`，同一 `(peer, 卡片)` 用 sidecar 去重，重复接受返回 `dup: true`。
 - 页面：`web/src/session-share.ts`（发送弹层）、`web/src/peer/main.ts`（卡片 / 预览 / 待宿主接手）、`web/src/peer-handoff.ts` 的 `pi-session-share-open`、`web/src/new-session-sheet.ts` 的 `source` 预设。
-- 预览聚合（D574）：分组是纯函数 `web/src/peer/session-share-group.ts`（连续 `tool`/`bash` 成组，其余 kind 断组；单测 `web/tests/session-share-preview-unit.mjs`），渲染在 `session-share-card.ts` 的 `shareGroup()`；桥端与 `v:1` 协议不动。
+- 预览聚合（D575）：分组是纯函数 `web/src/peer/session-share-group.ts`（连续 `tool`/`bash` 成组，其余 kind 断组；单测 `web/tests/session-share-preview-unit.mjs`），渲染在 `session-share-card.ts` 的 `shareGroup()`；桥端与 `v:1` 协议不动。
 - 宿主交接只用同源 `postMessage`；内网通 iframe 不直接操作主界面的新会话弹层。
 
 ## 怎么验
