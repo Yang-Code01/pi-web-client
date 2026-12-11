@@ -10,6 +10,8 @@
  * B. `PI_WEB_HINT=0`：剩下教训 + 计划（关一段不能顺手把别的顶掉）。
  * C. `PI_WEB_LESSONS=0`：剩下交付 + 计划（反过来也一样）。
  * D. `PI_WEB_PLAN_HINT=0`：剩下教训 + 交付（第三个开关同样独立）。
+ * E. 用例库那段（D577）：桥把 `e2e` 登记进隔离的 `mcp.json` 后，`PI_WEB_E2E_HINT` 不关就多一段
+ *    「我的用例库 = MCP 服务 e2e」。A~D 默认关掉它，各自的段数不受影响。
  *
  * 自带丢弃式 bridge + 脚本化 pi（fixture 把 argv 写进 FAKE_PI_LOG），不花模型 turn、
  * 不碰 7864。每个用例按系统分配的空闲端口起桥，四个用例可以连跑、也不会撞上别的探针。
@@ -81,6 +83,8 @@ async function bootCase(label, extra = {}) {
   delete env.PI_WEB_HINT;
   delete env.PI_WEB_LESSONS;
   delete env.PI_WEB_PLAN_HINT;
+  // A~D 只数前三段；用例库那段（D577）由 E 单独开着验。
+  env.PI_WEB_E2E_HINT = "0";
   Object.assign(
     env,
     {
@@ -321,6 +325,20 @@ const countOf = (ps) => ps.length;
     d.argv.every((a) => !a.includes("执行 → 计划") && !a.includes("in_progress")),
   );
   await d.stop();
+}
+
+// ---- E. D577：e2e 登记了 + PI_WEB_E2E_HINT 不关 → 多一段用例库叫法 ----
+{
+  const e = await bootCase("e2e-on", { PI_WEB_E2E_HINT: "1" });
+  const ps = prompts(e.argv);
+  check("e2e 那段在：四段 --append-system-prompt", countOf(ps) === 4, JSON.stringify(ps.map((p) => p.slice(0, 40))));
+  const e2e = ps.find((p) => p.includes("我的用例库")) ?? "";
+  check(
+    "用例库那段把叫法对上 MCP 服务 e2e，并说清便携写法",
+    ["MCP 服务 `e2e`", "e2e_save_case", "<case>", "<cwd>", "portable.ok"].every((w) => e2e.includes(w)),
+    e2e.slice(0, 120),
+  );
+  await e.stop();
 }
 
 const failed = results.filter((r) => !r.ok).length;

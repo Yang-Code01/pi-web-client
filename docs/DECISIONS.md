@@ -11513,3 +11513,22 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** `node --experimental-strip-types --test web/tests/session-share-preview-unit.mjs`（11 项：原 5 项 + 空助手跨过不断组、空正文带 `errorMessage` 不断组、首尾空助手不产段、被中断的空轮同样吞掉、有正文的助手 / 技能提示断组、行分类映射表），并已随 web 的 typecheck 链跑。三套主题下红字对比度没有自动守卫，合并前人工看一眼。
 
 **为什么不在桥端把空气条目直接省掉。** 那条转换同时餵主界面转录，省掉等于改主界面（这次用户明确「只改预览」）。**为什么不给空轮补「思考摘要」：** 预览是履历不是思考记录，塞进思考只会让「N 个操作」组重新被切碎。
+
+## D577 「我的用例库」叫法进系统提示词；`save_case` 当场体检便携性；拒发理由拆开 `bash -lc '…'`（用户 2026-12-11「我说了很多次，ai才懂得调用用例的mcp 服务」「用例发布的时候会报错…命令里有本机绝对路径」）
+
+**现场。** cas3 工作区的接棒会话里，用户说「把用例更新到我的用例库」，AI 先把文件拷进了 `D:\e2e-cases`（上一轮它自己建的、README 标题就叫「用例库」），再去翻另一个项目 cas-e2e-platform；用户前后说了五遍、最后点名「有 mcp 服务」才调到 `e2e`。存进去的 11 条命令是 `bash -lc 'cd /c/api/.agents/skills/… && "C:/Users/…/python.exe" run.py …'`，直到在局域网市场点「发布」才被 D574 拒掉 —— 写命令的会话早就结束了；拒发理由还把整段引号里的命令当成一个路径报出来，python.exe 那一处被藏在里面。
+
+**根因。** ①`e2e` 按 D562 是 `exposure: "deferred"`，pi-mcp-adapter 每轮只在 `mcp` 工具说明里列服务名，服务的 description 不进提示词；用户的叫法（界面上的「我的用例库」「局域网市场」）与模型能看到的三个字母 `e2e` 之间没有任何连接。②便携性只在发布那一刻检查，离写命令的人最远。③`foreignPaths()` 按 shell token 切，`-c` 的参数整段是一个 token。
+
+**决定。**
+
+- 桥 spawn 会话时多挂一段 `E2E_HINT`（`bridge/src/delivery.ts`，`webHintArgs()` 统一管三段）：「用例库 / 我的用例库 / 局域网市场里的用例 = MCP 服务 `e2e`」+ 便携写法两句。**只在 `e2e` 真登记在 `mcp.json` 里时挂**，`PI_WEB_E2E_HINT=0` 可关。不改 `deferred`：5 个工具的 schema 仍按需取，补的只是叫法。
+- `mcp.json` 的 description、`list_groups` 说明、服务 instructions 都带上「我的用例库」：`mcp({ search })` 与读服务说明时能命中用户的叫法。
+- `save_case` 回包多 `dir`（用例目录，脚本拷这里）与 `portable`（`portableReport()`：命令里换不掉的本机路径 + 用例目录里脚本写死的本机路径 + 改法）。**只体检、不拦存**：本机自己跑要的就是绝对路径，拦的仍是发布（D574 不变）。
+- `foreignPaths()` 遇到「带空白且含内层引号或 `&&` `;` `|`」的 token 递归再切，逐个报出 `-c` 里的本机路径；`bash "D:/my work/x.sh"` 这种不带连接符的引号路径仍整截报（D574 的约定不变）。
+
+**为什么不改成 `exposure: "direct"`。** 那是每轮多 5 个 schema；这次缺的不是工具形状，是「用户说的那个东西叫什么」。一段三行的提示词比常驻 schema 便宜，也比 schema 更直接地回答了「我的用例库是哪个」。
+
+**代价 / 可改。** ①脚本扫描是逐行跑 `foreignPaths`，注释里的路径也会报（只是提示，不拦发布）；只扫常见脚本扩展名、≤256KB、≤200 个文件。②随包脚本里写死的路径发布时仍不拦 —— 判据会误伤，先只在存的时候提醒。③提示词按 spawn 时的 `mcp.json` 判断，桥中途才登记 `e2e` 的话下一次 spawn 才带上。
+
+**验证。** `npm run test:e2e-lib`（新增：`bash -lc` 逐个报、嵌套引号路径不截短、`portableReport` 报命令与脚本、便携用例体检通过）；`node bridge/tests/hint-spawn.mjs` 新增 E 段（`e2e` 登记后多一段、内容命中 `e2e_save_case` / `<case>` / `<cwd>` / `portable.ok`）。

@@ -20,12 +20,16 @@ import path from "node:path";
 import type http from "node:http";
 import { agentDir, APP_NAME, ensureDir, readJsonChecked, stateDirIsDefault, statePath, writeJson } from "../paths.ts";
 import { readRawOr, json } from "../http-io.ts";
-import { asText as str } from "./model.ts";
+import { asText as str, caseDir } from "./model.ts";
+import { portableReport } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, saveCase } from "./store.ts";
 
 export const E2E_MCP_PATH = "/mcp/e2e";
 /** mcp.json 里的服务名（工具名会变成 `mcp__e2e__<tool>`）。 */
 export const E2E_MCP_NAME = "e2e";
+/** mcp.json 里的说明。带上界面叫法「我的用例库」：用户说的是它，`mcp({ search })` 也靠这几个字命中（D577）。 */
+const E2E_MCP_DESCRIPTION =
+  "我的用例库 / 回归用例库（局域网市场）：列组 / 列用例 / 读一条 / 存一条 / 记一次结果（e2e）。";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const TOKEN_FILE = "e2e-mcp-token";
@@ -121,7 +125,7 @@ export function registerE2eMcp(port: number): boolean {
       ...cur,
       url,
       exposure: "deferred",
-      description: "回归用例库：列组 / 列用例 / 读一条 / 存一条 / 记一次结果（e2e）。",
+      description: E2E_MCP_DESCRIPTION,
     };
     writeJson(mcpFile(), cfg);
     return true;
@@ -135,7 +139,7 @@ export function registerE2eMcp(port: number): boolean {
 const TOOLS = [
   {
     name: "list_groups",
-    description: "列出回归用例库里的组（组名 / 条数 / 最近活动）。",
+    description: "列出我的用例库（回归用例库）里的组（组名 / 条数 / 最近活动）。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -162,15 +166,21 @@ const TOOLS = [
   },
   {
     name: "save_case",
-    description: "新建或覆盖一条用例（写 CASE.md 与 case.json）。只传要改的字段。",
+    description:
+      "新建或覆盖一条用例（写 CASE.md 与 case.json）。只传要改的字段。" +
+      "用例会发布到局域网市场给别人装：command / cwd 不写本机绝对路径，脚本拷进回包的 dir 后用 <case>/… 引用，" +
+      "运行目录用 <cwd>。回包的 portable.ok 为 false 就按 hint 改完再存一次。",
     inputSchema: {
       type: "object",
       properties: {
         group: { type: "string" },
         name: { type: "string" },
         body: { type: "string", description: "CASE.md 全文" },
-        command: { type: "string", description: "要跑的命令；空串 = 手工用例" },
-        cwd: { type: "string" },
+        command: {
+          type: "string",
+          description: "要跑的命令；空串 = 手工用例。用 <case>（用例目录）/ <cwd>（运行目录）占位，不写盘符路径",
+        },
+        cwd: { type: "string", description: "建议的运行目录；空串 = 执行时会话的目录，<case> = 用例目录" },
         expect: { type: "string" },
         jira: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
@@ -239,7 +249,9 @@ function saveCaseTool(args: Record<string, unknown>): ToolResult {
     },
   });
   const { body, ...meta } = one;
-  return text({ ok: true, case: meta, bodyChars: body.length });
+  // D577：发布时才会被拒的路径，存的这一刻就告诉 agent（它还在这一轮里，改得动）。
+  const dir = caseDir(e2eRoot(), meta.group, meta.name);
+  return text({ ok: true, case: meta, bodyChars: body.length, dir, portable: portableReport(meta, dir) });
 }
 
 function recordRunTool(args: Record<string, unknown>): ToolResult {
@@ -297,7 +309,10 @@ function handleMessage(msg: Rpc): { reply?: RpcReply; notify?: boolean } {
           capabilities: { tools: {} },
           serverInfo: { name: `${APP_NAME}-e2e`, version: "1" },
           instructions:
-            "回归用例库。用 list_groups / list_cases / read_case 找用例，save_case 存，record_run 记结果；不提供 run（由 agent 自己 bash 跑）。用例根目录：" +
+            "回归用例库（界面上叫「插件 → 局域网市场 → 我的用例库」）。用 list_groups / list_cases / read_case 找用例，" +
+            "save_case 存，record_run 记结果；不提供 run（由 agent 自己 bash 跑）。" +
+            "用例会被发布给别人：脚本拷进用例目录、命令里用 <case> / <cwd> 占位，不写本机绝对路径；save_case 回包的 portable 会当场体检。" +
+            "用例根目录：" +
             e2eRoot(),
         }),
       };

@@ -100,16 +100,29 @@ export function expandTokens(text: string, dirs: { cwd?: string; caseDir?: strin
  * 拦下来的这些换不成占位符（它们不在工作目录之下，也不在这条用例的包里），发出去就是别人跑不了，
  * 所以发布时直接拒绝（D574）。
  */
-export function foreignPaths(command: string): string[] {
+export function foreignPaths(command: string, depth = 0): string[] {
   const out: string[] = [];
+  const add = (hit: string) => {
+    if (hit && !out.includes(hit)) out.push(hit);
+  };
   for (const tok of shellTokens(command)) {
     // `\"D:/my work/x.sh\"` 这种带空格的路径必须整截留下：按空白劈开会把拒发理由截成 `D:/my`。
-    if (!tok || tok.includes("://")) continue;
-    const hit = pathHead(tok);
-    if (!hit || out.includes(hit)) continue;
-    out.push(hit);
+    if (!tok) continue;
+    // `bash -lc 'cd /c/x && "C:/py.exe" run.py'`：引号里是一整条命令，不是一个路径。不拆开就会把
+    // 「/c/x && … run.py」整段当成一个路径报出来，里面第二个本机路径还被藏住（D577 用户现场）。
+    if (depth < 3 && isNestedCommand(tok)) {
+      for (const hit of foreignPaths(tok, depth + 1)) add(hit);
+      continue;
+    }
+    if (tok.includes("://")) continue;
+    add(pathHead(tok));
   }
   return out;
+}
+
+/** 引号里包着的是一整条命令（`-c` 的参数）：有空白，且带内层引号或 shell 连接符。 */
+function isNestedCommand(tok: string): boolean {
+  return /\s/.test(tok) && (/["']/.test(tok) || /&&|\|\||;|\|/.test(tok));
 }
 
 /** 按 shell 的习惯切 token：引号里的空格不切，引号本身不留在 token 里（只用来算「路径从哪开始」）。 */
@@ -155,6 +168,81 @@ export function isDir(p: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** `save_case` 当场的便携体检（D577）。`ok:false` 时发布一定会被拒，或者装到别人机器上跑不起来。 */
+export interface PortableReport {
+  ok: boolean;
+  /** 命令里换不成 `<cwd>` / `<case>` 的本机绝对路径（发布时就拒在这几个上）。 */
+  foreign: string[];
+  /** 用例目录里的脚本写死的本机绝对路径（发布不拦，但装到别人机器上会跑坏）。 */
+  scripts: { file: string; paths: string[] }[];
+  hint?: string;
+}
+
+const SCRIPT_EXT = /\.(py|sh|bash|js|mjs|cjs|ts|ps1|bat|cmd|json|ya?ml|toml|ini|cfg)$/i;
+const SKIP_DIRS = new Set(["node_modules", "__pycache__", ".git", ".venv", "venv"]);
+const SCAN_MAX_FILES = 200;
+const SCAN_MAX_BYTES = 256 * 1024;
+
+/** 用例目录里会被随包发出去的脚本（不含 `case.json` —— 它的命令与 cwd 单独查）。 */
+function scriptFiles(dir: string, rel = "", out: string[] = []): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (out.length >= SCAN_MAX_FILES) break;
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (!SKIP_DIRS.has(e.name)) scriptFiles(`${dir}/${e.name}`, r, out);
+    } else if (e.isFile() && r !== "case.json" && SCRIPT_EXT.test(e.name)) out.push(r);
+  }
+  return out;
+}
+
+/** 一个脚本里写死的本机绝对路径（逐行查，注释也算 —— 宁可多报一句，提示不拦发布）。 */
+function scriptForeign(abs: string): string[] {
+  let text: string;
+  try {
+    if (fs.statSync(abs).size > SCAN_MAX_BYTES) return [];
+    text = fs.readFileSync(abs, "utf8");
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    for (const hit of foreignPaths(line)) if (!out.includes(hit)) out.push(hit);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+/**
+ * 存用例时就把发布时才会冒出来的问题说出来（D577）：用户现场是 AI 存了 11 条带本机路径的命令，
+ * 直到在局域网市场点「发布」才被 D574 拒掉，而那时写命令的会话早就结束了。判据与 `publishable()`
+ * 同一套（`toPortable` + `foreignPaths`），存不存照旧由调用方决定 —— 这里只体检、不拦。
+ */
+export function portableReport(meta: { command?: string; cwd?: string }, caseDirAbs: string): PortableReport {
+  const cwd = String(meta.cwd ?? "").trim();
+  const command = toPortable(String(meta.command ?? ""), {
+    cwd: looksAbsolute(cwd) ? cwd : "",
+    caseDir: caseDirAbs,
+  });
+  const foreign = foreignPaths(command);
+  const scripts = scriptFiles(caseDirAbs)
+    .map((file) => ({ file, paths: scriptForeign(`${caseDirAbs}/${file}`) }))
+    .filter((s) => s.paths.length)
+    .slice(0, 10);
+  const ok = !foreign.length && !scripts.length;
+  if (ok) return { ok, foreign, scripts };
+  const hint =
+    "这条用例换台机器跑不了，发布到局域网市场时会被拒或装了跑坏。改法：脚本拷进用例目录（回包里的 dir），" +
+    "命令里用 <case>/… 引用；运行目录写 <cwd>；解释器写 python / bash（走 PATH），不写全路径；" +
+    "脚本里的 sys.path / import 用相对自己的路径。改完再 save_case 一次，直到 portable.ok 为 true。";
+  return { ok, foreign, scripts, hint };
 }
 
 /** 本机的绝对路径、而这台机器上没有它（D574）：面板标一句、运行降级都用这一条判据。 */
