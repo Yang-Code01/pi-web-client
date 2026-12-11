@@ -183,6 +183,17 @@ test("发布：`s/a/b/g`、`feature/a/b` 这类相对路径不算本机绝对路
   assert.equal(packedMeta(zip, "TC-01").command, "sed -i s/a/b/g notes.txt && git log origin/feature/a/b");
 });
 
+test("发布：带空格且加了引号的路径，拒发理由里是完整的一条（不被空白截短）", () => {
+  putCase({ command: 'bash "D:/my work/api/e2e.sh" --video x', cwd: "" });
+  assert.throws(
+    () => packE2eCase("メディアプラン", "TC-01"),
+    (err) => {
+      assert.ok(err.message.includes("D:/my work/api/e2e.sh"), `理由里要给出完整路径：${err.message}`);
+      return true;
+    },
+  );
+});
+
 test("发布：`--dir=/c/api/x`（盘符跟在 = 后面）照样拦下", () => {
   putCase({ command: "bash run.sh --dir=/c/api/only-here", cwd: "" });
   assert.throws(() => packE2eCase("メディアプラン", "TC-01"), /\/c\/api\/only-here/);

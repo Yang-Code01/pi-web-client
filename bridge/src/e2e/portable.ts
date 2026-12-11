@@ -102,13 +102,39 @@ export function expandTokens(text: string, dirs: { cwd?: string; caseDir?: strin
  */
 export function foreignPaths(command: string): string[] {
   const out: string[] = [];
-  for (const raw of String(command ?? "").split(/\s+/)) {
-    const tok = raw.replace(/^["']+|["']+$/g, "");
+  for (const tok of shellTokens(command)) {
+    // `\"D:/my work/x.sh\"` 这种带空格的路径必须整截留下：按空白劈开会把拒发理由截成 `D:/my`。
     if (!tok || tok.includes("://")) continue;
     const hit = pathHead(tok);
     if (!hit || out.includes(hit)) continue;
     out.push(hit);
   }
+  return out;
+}
+
+/** 按 shell 的习惯切 token：引号里的空格不切，引号本身不留在 token 里（只用来算「路径从哪开始」）。 */
+function shellTokens(command: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote = "";
+  for (const ch of String(command ?? "")) {
+    if (quote) {
+      if (ch === quote) quote = "";
+      else cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (cur) out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) out.push(cur);
   return out;
 }
 

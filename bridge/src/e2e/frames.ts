@@ -326,11 +326,8 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     return;
   }
   const abs = caseDir(e2eRoot(), group, name);
+  // `resolveCwd` 一定会给一个目录（最次也是用例自己的那个），所以这里没有「没写 cwd」那个分支。
   const at = resolveCwd(one, msg, ctx, abs);
-  if (!at.dir) {
-    ctx.send({ type: "e2e.error", op: "run", message: "这条用例没有写 cwd，页面也没给当前会话的目录" });
-    return;
-  }
   let session: { state: { id: string }; prompt(text: string): Promise<void> };
   try {
     session = await ctx.sessions.create(at.dir, busy ? uniqueName(name, ctx) : name);
