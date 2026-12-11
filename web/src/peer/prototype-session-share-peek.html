@@ -1,0 +1,1052 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PROTOTYPE · 会话分享预览的工具聚合（#998）</title>
+    <!--
+  PROTOTYPE — 一次性样张，别合进 main（分支 proto/session-share-peek-group）。
+
+  问题：内网通「会话分享」的只读预览里，连续的工具调用（bash / read…）每条占一行，
+  一轮几十个调用就把对话淹没（issue #998）。这一页回答「聚合组该长什么样」：
+
+  三个结构上不同的形态，`?variant=A|B|C` 切换，底部浮动胶囊或 ←/→ 键翻：
+    A 汇总折叠条 —— 一行「N 个操作 · bash ×5 …」，展开还是现在逐张 sp-tool 卡（最贴现行设计）
+    B 密排时间线 —— 展开后是竖轨 + 状态点的一行一条，点开行内联输出，失败点红
+    C 统计芯片 + 过滤 —— 组头是一排可点的工具芯片（点 chip 过滤），下面密排单行
+
+  用户 / 助手气泡、技能行、摘要行三个形态里保持一致（它们不进组）；只有「组」不同。
+  数据是手写的假会话（一次真实的排障对话），样式从 theme-tokens.css 与 peer.css 的
+  sessionpeek 段照抄，保证跟真页面同 token。无持久化、无测试 —— 看完即弃。
+-->
+    <style>
+      /* ===== theme-tokens.css（照抄，三套主题） ===== */
+      :root {
+        --bg: #f5f5f7;
+        --sunken: #ececef;
+        --panel: #ffffff;
+        --panel-2: #f2f2f4;
+        --panel-3: #e8e8ed;
+        --line: #dedee3;
+        --line-soft: #ebebef;
+        --line-strong: #c7c7cc;
+        --line-lit: #aeaeb2;
+        --text: #1d1d1f;
+        --dim: #515154;
+        --faint: #636366;
+        --accent: #007aff;
+        --accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
+        --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff);
+        --accent-ink: #ffffff;
+        --ok: #248a3d;
+        --ok-bg: #eaf7ee;
+        --warn: #b25000;
+        --warn-bg: #fff6e5;
+        --danger: #d70015;
+        --danger-bg: #fff0f1;
+        --danger-ink: #ffffff;
+        --pi-scrim-strong: rgba(0, 0, 0, 0.28);
+        --pi-window-shadow: 0 24px 64px rgba(0, 0, 0, 0.28), 0 4px 16px rgba(0, 0, 0, 0.14);
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+        --dur-1: 140ms;
+        color-scheme: light;
+      }
+      :root[data-theme="mac-dark"] {
+        --bg: #1c1c1e;
+        --sunken: #161618;
+        --panel: #232325;
+        --panel-2: #2c2c2e;
+        --panel-3: #343436;
+        --line: #38383a;
+        --line-soft: #2e2e30;
+        --line-strong: #48484a;
+        --line-lit: #5a5a5e;
+        --text: #f5f5f7;
+        --dim: #b8b8bd;
+        --faint: #a1a1a6;
+        --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+        --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
+        --accent-ink: #04202b;
+        --ok: #30d158;
+        --ok-bg: #102a18;
+        --warn: #ffd60a;
+        --warn-bg: #2b2508;
+        --danger: #ff453a;
+        --danger-bg: #331311;
+        --danger-ink: #10141a;
+        --pi-scrim-strong: rgba(0, 0, 0, 0.5);
+        color-scheme: dark;
+      }
+      :root[data-theme="mac-midnight"] {
+        --bg: #171c26;
+        --sunken: #131720;
+        --panel: #1d2330;
+        --panel-2: #242b3a;
+        --panel-3: #2b3343;
+        --line: #333c4e;
+        --line-soft: #283041;
+        --line-strong: #434d63;
+        --line-lit: #56617a;
+        --text: #eef1f7;
+        --dim: #b3bccc;
+        --faint: #a3adbf;
+        --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+        --accent-bg: color-mix(in srgb, var(--accent) 14%, #171c26);
+        --accent-ink: #04202b;
+        --ok: #30d158;
+        --ok-bg: #11291f;
+        --warn: #ffd60a;
+        --warn-bg: #2a2614;
+        --danger: #ff453a;
+        --danger-bg: #33171d;
+        --danger-ink: #10141a;
+        --pi-scrim-strong: rgba(0, 0, 0, 0.5);
+        color-scheme: dark;
+      }
+
+      /* ===== 页面底 + 弹层外壳（peer.css 照抄） ===== */
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.6 var(--sans);
+      }
+      .scrim {
+        position: fixed;
+        inset: 0;
+        background: var(--pi-scrim-strong);
+        backdrop-filter: blur(1.5px);
+      }
+      .modal {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        z-index: 50;
+        width: min(880px, calc(100vw - 32px));
+        max-height: calc(100vh - 64px);
+        transform: translate(-50%, -50%);
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel-2);
+        box-shadow: var(--pi-window-shadow);
+        overflow: hidden;
+      }
+      .modal header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 13px 15px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .modal header strong {
+        font-size: 14px;
+      }
+      .modal-acts {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: auto;
+      }
+      .iconbtn {
+        width: 26px;
+        height: 26px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dim);
+        cursor: pointer;
+      }
+      .iconbtn:hover {
+        background: var(--panel-3);
+        color: var(--text);
+      }
+      .meta {
+        padding: 8px 15px 0;
+        display: flex;
+        gap: 6px;
+      }
+      .nchip {
+        padding: 1px 6px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--dim);
+        font: 10px var(--mono);
+        white-space: nowrap;
+      }
+      .nchip.st {
+        color: var(--accent);
+      }
+      .modal .body {
+        padding: 10px 15px 14px;
+        overflow: auto;
+      }
+      .modal footer {
+        display: flex;
+        gap: 7px;
+        justify-content: flex-end;
+        padding: 12px 15px 14px;
+        border-top: 1px solid var(--line-soft);
+      }
+      .btn {
+        height: 29px;
+        padding: 0 11px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .btn.pri {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .grow {
+        flex: 1;
+      }
+
+      /* ===== 预览正文（peer.css sessionpeek 段照抄） ===== */
+      .sp-source {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        padding: 8px 10px;
+        margin-bottom: 10px;
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--panel);
+        font-size: 11px;
+      }
+      .sp-k {
+        color: var(--faint);
+        font-family: var(--mono);
+      }
+      .sp-v {
+        min-width: 0;
+        color: var(--dim);
+        word-break: break-all;
+      }
+      .sp-stream {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        padding: 2px 2px 4px;
+      }
+      .sp-item {
+        max-width: 88%;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .sp-item.user {
+        align-self: flex-end;
+      }
+      .sp-who {
+        margin-bottom: 2px;
+        color: var(--faint);
+        font: 10px var(--mono);
+      }
+      .sp-item.user .sp-who {
+        text-align: right;
+      }
+      .sp-bub {
+        padding: 8px 11px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--panel);
+        white-space: normal;
+      }
+      .sp-item.user .sp-bub {
+        background: var(--accent-bg);
+        border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+      .sp-bub p {
+        margin: 0 0 5px;
+      }
+      .sp-bub p:last-child {
+        margin-bottom: 0;
+      }
+      .sp-item.summary {
+        align-self: stretch;
+        max-width: none;
+        padding: 7px 10px;
+        border-left: 2px solid var(--line);
+        color: var(--dim);
+      }
+      .sp-sum-title {
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .sp-sum {
+        margin-top: 3px;
+        font-size: 12px;
+      }
+      .sp-item.skill {
+        align-self: stretch;
+        max-width: none;
+        padding: 6px 10px;
+        font-size: 12px;
+        color: var(--dim);
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+      }
+      .sp-item.notice {
+        align-self: center;
+        color: var(--faint);
+        font-size: 11px;
+        text-align: center;
+      }
+
+      /* 现在的单卡形态（组展开后 / 未聚合时） */
+      .sp-tool {
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--panel);
+        font-size: 12px;
+      }
+      .sp-tool summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 9px;
+        cursor: pointer;
+      }
+      .sp-tool-name {
+        flex: 1;
+        min-width: 0;
+        font-family: var(--mono);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .sp-tool-st {
+        color: var(--dim);
+        font: 10px var(--mono);
+      }
+      .sp-tool-st.bad {
+        color: var(--danger);
+      }
+      .sp-tool-time {
+        color: var(--faint);
+        font: 10px var(--mono);
+      }
+      .sp-pre {
+        margin: 0;
+        padding: 8px 9px;
+        border-top: 1px solid var(--line-soft);
+        max-height: 180px;
+        overflow: auto;
+        color: var(--dim);
+        font: 11px/1.5 var(--mono);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      /* ===== 形态 A：汇总折叠条 ===== */
+      .va-group {
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+      .va-group > summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        cursor: pointer;
+        list-style: none;
+      }
+      .va-group > summary::-webkit-details-marker {
+        display: none;
+      }
+      .va-chev {
+        color: var(--faint);
+        font-size: 10px;
+        transition: transform var(--dur-1) var(--ease);
+      }
+      .va-group[open] > summary .va-chev {
+        transform: rotate(90deg);
+      }
+      .va-title {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+        color: var(--text);
+      }
+      .va-title b {
+        font-weight: 600;
+      }
+      .va-title .dist {
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+      .va-fails {
+        color: var(--danger);
+        font: 10px var(--mono);
+        white-space: nowrap;
+      }
+      .va-body {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 0 8px 8px;
+      }
+
+      /* ===== 形态 B：密排时间线 ===== */
+      .vb-group {
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .vb-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: 12px var(--sans);
+        cursor: pointer;
+        text-align: left;
+      }
+      .vb-head .va-chev {
+        flex: none;
+      }
+      .vb-head .t {
+        flex: 1;
+      }
+      .vb-head .t b {
+        font-weight: 600;
+      }
+      .vb-head .sum {
+        color: var(--faint);
+        font: 10px var(--mono);
+      }
+      .vb-rail {
+        border-top: 1px solid var(--line-soft);
+        padding: 4px 0;
+      }
+      .vb-row {
+        border-bottom: 0;
+      }
+      .vb-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 5px 10px 5px 14px;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: 12px var(--sans);
+        cursor: pointer;
+        text-align: left;
+        position: relative;
+      }
+      .vb-row + .vb-row .vb-line {
+        border-top: 1px solid var(--line-soft);
+      }
+      .vb-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--ok);
+        flex: none;
+        position: absolute;
+        left: 10px;
+        top: 11px;
+      }
+      .vb-row.bad .vb-dot {
+        background: var(--danger);
+      }
+      .vb-name {
+        font-family: var(--mono);
+        font-size: 11px;
+        flex: none;
+      }
+      .vb-row.bad .vb-name {
+        color: var(--danger);
+      }
+      .vb-cmd {
+        flex: 1;
+        min-width: 0;
+        color: var(--dim);
+        font: 11px var(--mono);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .vb-time {
+        color: var(--faint);
+        font: 10px var(--mono);
+        flex: none;
+      }
+      .vb-out {
+        border-top: 1px dashed var(--line-soft);
+      }
+
+      /* ===== 形态 C：统计芯片 + 过滤 ===== */
+      .vc-group {
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .vc-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 8px 10px 6px;
+      }
+      .vc-head b {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .vc-head .sum {
+        color: var(--faint);
+        font: 10px var(--mono);
+      }
+      .vc-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 0 10px 8px;
+      }
+      .vc-chip {
+        padding: 2px 8px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--dim);
+        font: 10px var(--mono);
+        cursor: pointer;
+      }
+      .vc-chip:hover {
+        border-color: var(--line-strong);
+        color: var(--text);
+      }
+      .vc-chip.on {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .vc-chip.bad.on {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: var(--danger-ink);
+      }
+      .vc-rows {
+        border-top: 1px solid var(--line-soft);
+      }
+      .vc-row {
+        border: 0;
+      }
+      .vc-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 5px 10px;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: 12px var(--sans);
+        cursor: pointer;
+        text-align: left;
+      }
+      .vc-row + .vc-row .vc-line {
+        border-top: 1px solid var(--line-soft);
+      }
+      .vc-st {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--ok);
+        flex: none;
+      }
+      .vc-row.bad .vc-st {
+        background: var(--danger);
+      }
+      .vc-name {
+        font-family: var(--mono);
+        font-size: 11px;
+        width: 64px;
+        flex: none;
+      }
+      .vc-row.bad .vc-name {
+        color: var(--danger);
+      }
+      .vc-cmd {
+        flex: 1;
+        min-width: 0;
+        color: var(--dim);
+        font: 11px var(--mono);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .vc-time {
+        color: var(--faint);
+        font: 10px var(--mono);
+        flex: none;
+      }
+      .vc-empty {
+        padding: 8px 10px;
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      /* ===== 浮动切换胶囊（样张自己的，不算设计的一部分） ===== */
+      .pill {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        z-index: 99;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 6px;
+        border-radius: 999px;
+        background: #17181c;
+        color: #f2f2f4;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        font: 12px var(--sans);
+        user-select: none;
+      }
+      .pill button {
+        border: 0;
+        background: transparent;
+        color: #f2f2f4;
+        cursor: pointer;
+        width: 26px;
+        height: 26px;
+        border-radius: 999px;
+        font-size: 14px;
+      }
+      .pill button:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      .pill .label {
+        padding: 0 8px;
+        white-space: nowrap;
+      }
+      .pill .label small {
+        color: #9a9aa2;
+      }
+      .pill .sep {
+        width: 1px;
+        height: 18px;
+        background: rgba(255, 255, 255, 0.2);
+        margin: 0 2px;
+      }
+      .pill .theme {
+        width: auto;
+        padding: 0 8px;
+        font-size: 11px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="scrim"></div>
+
+    <div class="modal" role="dialog" aria-label="会话预览">
+      <header>
+        <strong id="dlg-title">调通 bridge 端口</strong>
+        <div class="modal-acts">
+          <button class="iconbtn" title="最大化">▢</button>
+          <button class="iconbtn" title="关掉">✕</button>
+        </div>
+      </header>
+      <div class="meta">
+        <span class="nchip">会话</span><span class="nchip st">只读</span><span class="nchip">14 条消息</span>
+      </div>
+      <div class="body">
+        <div class="sp-source">
+          <span class="sp-k">来源</span><span class="sp-v">E:\yqm\pi-web-client</span> <span class="sp-k">大小</span
+          ><span class="sp-v">182 KB</span>
+        </div>
+        <div class="sp-stream" id="stream"></div>
+      </div>
+      <footer>
+        <button class="btn">下载 JSONL</button>
+        <span class="grow"></span>
+        <button class="btn pri">基于它新建会话</button>
+      </footer>
+    </div>
+
+    <div class="pill" id="pill">
+      <button id="prev" title="上一形态（←）">‹</button>
+      <span class="label" id="pill-label"></span>
+      <button id="next" title="下一形态（→）">›</button>
+      <span class="sep"></span>
+      <button class="theme" id="theme" title="换主题">浅色</button>
+    </div>
+
+    <script>
+      /* ===== 假会话数据（形状 = 桥端 preview 端点返回的 items） ===== */
+      const ITEMS = [
+        { kind: "user", text: "bridge 起不来了，7864 端口没反应，帮我看看。" },
+        { kind: "assistant", text: "我先看桥的进程和端口占用，再翻启动日志。" },
+        {
+          kind: "group",
+          items: [
+            {
+              kind: "bash",
+              command: "npm start",
+              output: "> pi-web-client@0.9.0 start\n> node bridge/dist/index.js\n",
+              exitCode: 0,
+              durationMs: 4200,
+            },
+            {
+              kind: "bash",
+              command: "netstat -ano | findstr 7864",
+              output: "  TCP    127.0.0.1:7864        0.0.0.0:0              LISTENING       23884\n",
+              exitCode: 0,
+              durationMs: 300,
+            },
+            {
+              kind: "tool",
+              name: "read",
+              args: { path: "bridge/src/index.ts" },
+              result: "（读文件 412 行）",
+              isError: false,
+              durationMs: 90,
+            },
+            {
+              kind: "tool",
+              name: "read",
+              args: { path: "bridge/src/paths.ts" },
+              result: "（读文件 88 行）",
+              isError: false,
+              durationMs: 60,
+            },
+            {
+              kind: "bash",
+              command: "node .pi/skills/bridge-update/bin/restart.mjs --check --dir .",
+              output: "behind: 3 commits\n",
+              exitCode: 0,
+              durationMs: 2100,
+            },
+            {
+              kind: "tool",
+              name: "edit",
+              args: { path: "bridge/src/paths.ts", edits: "2 处" },
+              result: "Edited bridge/src/paths.ts.",
+              isError: false,
+              durationMs: 350,
+            },
+            {
+              kind: "bash",
+              command: "npm run build",
+              output: "tsc -p bridge\nsrc/paths.ts(41,3): error TS2304: Cannot find name 'STATE_DIR'.\n",
+              exitCode: 2,
+              durationMs: 8900,
+            },
+            {
+              kind: "tool",
+              name: "read",
+              args: { path: "bridge/src/paths.ts" },
+              result: "（读文件 92 行）",
+              isError: false,
+              durationMs: 55,
+            },
+            {
+              kind: "tool",
+              name: "edit",
+              args: { path: "bridge/src/paths.ts", edits: "1 处" },
+              result: "Edited bridge/src/paths.ts.",
+              isError: false,
+              durationMs: 280,
+            },
+            {
+              kind: "bash",
+              command: "npm start",
+              output: "bridge listening on http://127.0.0.1:7864\n",
+              exitCode: 0,
+              durationMs: 3900,
+            },
+          ],
+        },
+        {
+          kind: "assistant",
+          text: "原因找到了：`paths.ts` 里 `STATE_DIR` 拼写错了导致构建失败。已修复并重启，7864 现在能连上了。",
+        },
+        { kind: "skill", name: "bridge-update", description: "把 bridge 更新到 main 最新并重启" },
+        {
+          kind: "group",
+          items: [
+            {
+              kind: "tool",
+              name: "read",
+              args: { path: ".scratch/bridge-update/last-run.json" },
+              result: '{ "ok": true, "at": "2026-12-12T09:12:44Z" }',
+              isError: false,
+              durationMs: 45,
+            },
+          ],
+        },
+        { kind: "assistant", text: "热部署记录也正常。以后换构建直接在 设置 → 工具 点「热部署」就行。" },
+        {
+          kind: "summary",
+          title: "上下文摘要",
+          text: "此前讨论了 bridge 的端口占用排查与 restart.mjs 的流程……（压缩摘要）",
+        },
+        { kind: "user", text: "好，谢谢。" },
+      ];
+
+      /* ===== 分组规则（与 #998 规格一致：连续 tool/bash 成组，其余断组） ===== */
+      function isTool(it) {
+        return it.kind === "tool" || it.kind === "bash";
+      }
+      function nameOf(it) {
+        return it.kind === "bash" ? "bash" : it.name || "工具";
+      }
+      function cmdOf(it) {
+        return it.kind === "bash" ? it.command : JSON.stringify(it.args ?? {});
+      }
+      function failed(it) {
+        return it.kind === "bash" ? (it.exitCode ?? 0) !== 0 : !!it.isError;
+      }
+      function groupStats(items) {
+        const dist = new Map();
+        let fails = 0,
+          ms = 0;
+        for (const it of items) {
+          dist.set(nameOf(it), (dist.get(nameOf(it)) ?? 0) + 1);
+          if (failed(it)) fails++;
+          ms += it.durationMs ?? 0;
+        }
+        return { n: items.length, dist, fails, ms };
+      }
+      function fmtMs(ms) {
+        if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
+        return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
+      }
+      function distText(stats) {
+        return [...stats.dist].map(([n, c]) => `${n} ×${c}`).join(" · ");
+      }
+
+      /* ===== 三个形态共用的小件 ===== */
+      function el(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+      }
+      function bubble(kind, who, text) {
+        const row = el("div", `sp-item ${kind}`);
+        row.append(el("div", "sp-who", who));
+        const bub = el("div", "sp-bub");
+        for (const p of text.split("\n")) bub.append(el("p", "", p));
+        row.append(bub);
+        return row;
+      }
+      /** 现在的单卡形态（A 展开后用、也是没聚合时的样子）。 */
+      function toolCard(it) {
+        const box = el("details", "sp-tool");
+        const sum = el("summary");
+        sum.append(el("span", "sp-tool-name", `${nameOf(it)}  ${cmdOf(it)}`));
+        sum.append(el("span", `sp-tool-st${failed(it) ? " bad" : ""}`, failed(it) ? "失败" : "完成"));
+        if (it.durationMs) sum.append(el("span", "sp-tool-time", fmtMs(it.durationMs)));
+        box.append(sum);
+        const out = it.kind === "bash" ? it.output : it.result;
+        if (out) box.append(el("pre", "sp-pre", out));
+        return box;
+      }
+
+      /* ----- 形态 A：汇总折叠条 ----- */
+      function renderA(group) {
+        const stats = groupStats(group.items);
+        const box = el("details", "va-group");
+        const sum = el("summary");
+        const chev = el("span", "va-chev", "▶");
+        const title = el("span", "va-title");
+        title.append(document.createTextNode(""));
+        const b = el("b", "", `${stats.n} 个操作`);
+        title.replaceChildren(b, document.createTextNode(` · `), el("span", "dist", distText(stats)));
+        sum.append(chev, title);
+        if (stats.fails) sum.append(el("span", "va-fails", `· ${stats.fails} 失败`));
+        box.append(sum);
+        const body = el("div", "va-body");
+        for (const it of group.items) body.append(toolCard(it));
+        box.append(body);
+        return box;
+      }
+
+      /* ----- 形态 B：密排时间线 ----- */
+      function renderB(group) {
+        const stats = groupStats(group.items);
+        const box = el("div", "vb-group");
+        const head = el("button", "vb-head");
+        head.type = "button";
+        const chev = el("span", "va-chev", "▶");
+        const t = el("span", "t");
+        t.append(el("b", "", `${stats.n} 个操作`), document.createTextNode(` · ${distText(stats)}`));
+        head.append(chev, t);
+        if (stats.fails) head.append(el("span", "va-fails", `· ${stats.fails} 失败`));
+        head.append(el("span", "sum", fmtMs(stats.ms)));
+        const rail = el("div", "vb-rail");
+        rail.hidden = true;
+        head.onclick = () => {
+          rail.hidden = !rail.hidden;
+          chev.style.transform = rail.hidden ? "" : "rotate(90deg)";
+        };
+        box.append(head, rail);
+        for (const it of group.items) {
+          const row = el("div", `vb-row${failed(it) ? " bad" : ""}`);
+          const line = el("button", "vb-line");
+          line.type = "button";
+          line.append(el("span", "vb-dot"), el("span", "vb-name", nameOf(it)), el("span", "vb-cmd", cmdOf(it)));
+          if (it.durationMs) line.append(el("span", "vb-time", fmtMs(it.durationMs)));
+          const out = el("div", "vb-out");
+          out.hidden = true;
+          const pre = el(
+            "pre",
+            "sp-pre",
+            it.kind === "bash" ? it.output : (it.result ?? JSON.stringify(it.args, null, 2)),
+          );
+          out.append(pre);
+          line.onclick = () => {
+            out.hidden = !out.hidden;
+          };
+          row.append(line, out);
+          rail.append(row);
+        }
+        return box;
+      }
+
+      /* ----- 形态 C：统计芯片 + 过滤 ----- */
+      function renderC(group) {
+        const stats = groupStats(group.items);
+        const box = el("div", "vc-group");
+        const head = el("div", "vc-head");
+        head.append(el("b", "", `${stats.n} 个操作`), el("span", "sum", `总耗时 ${fmtMs(stats.ms)}`));
+        box.append(head);
+        const chips = el("div", "vc-chips");
+        let filter = null; // null = 全部；字符串 = 工具名；"__bad" = 只看失败
+        const rowsBox = el("div", "vc-rows");
+        const chipDefs = [
+          ...[...stats.dist].map(([n, c]) => ({ key: n, label: `${n} ×${c}`, bad: false })),
+          ...(stats.fails ? [{ key: "__bad", label: `失败 ×${stats.fails}`, bad: true }] : []),
+        ];
+        const chipEls = new Map();
+        function repaint() {
+          rowsBox.replaceChildren();
+          const shown = group.items.filter((it) =>
+            filter === null ? true : filter === "__bad" ? failed(it) : nameOf(it) === filter,
+          );
+          if (!shown.length) rowsBox.append(el("div", "vc-empty", "没有匹配的调用"));
+          for (const it of shown) {
+            const row = el("div", `vc-row${failed(it) ? " bad" : ""}`);
+            const line = el("button", "vc-line");
+            line.type = "button";
+            line.append(el("span", "vc-st"), el("span", "vc-name", nameOf(it)), el("span", "vc-cmd", cmdOf(it)));
+            if (it.durationMs) line.append(el("span", "vc-time", fmtMs(it.durationMs)));
+            const out = el("div", "sp-pre");
+            out.hidden = true;
+            out.textContent = it.kind === "bash" ? it.output : (it.result ?? JSON.stringify(it.args, null, 2));
+            line.onclick = () => {
+              out.hidden = !out.hidden;
+            };
+            row.append(line, out);
+            rowsBox.append(row);
+          }
+          for (const [k, c] of chipEls) c.classList.toggle("on", k === filter);
+        }
+        for (const def of chipDefs) {
+          const chip = el("button", `vc-chip${def.bad ? " bad" : ""}`, def.label);
+          chip.type = "button";
+          chip.onclick = () => {
+            filter = filter === def.key ? null : def.key;
+            repaint();
+          };
+          chipEls.set(def.key, chip);
+          chips.append(chip);
+        }
+        box.append(chips, rowsBox);
+        repaint();
+        return box;
+      }
+
+      const VARIANTS = [
+        { key: "A", name: "汇总折叠条", render: renderA },
+        { key: "B", name: "密排时间线", render: renderB },
+        { key: "C", name: "统计芯片过滤", render: renderC },
+      ];
+      const THEMES = ["", "mac-dark", "mac-midnight"];
+      const THEME_NAMES = ["浅色", "深色", "午夜"];
+
+      function currentVariant() {
+        const q = new URLSearchParams(location.search).get("variant");
+        const hit = VARIANTS.find((v) => v.key === (q ?? "").toUpperCase());
+        return hit ? hit.key : "A";
+      }
+      function render() {
+        const key = currentVariant();
+        const v = VARIANTS.find((x) => x.key === key);
+        const stream = document.getElementById("stream");
+        stream.replaceChildren();
+        for (const it of ITEMS) {
+          if (it.kind === "user") stream.append(bubble("user", "用户", it.text));
+          else if (it.kind === "assistant") stream.append(bubble("assistant", "助手", it.text));
+          else if (it.kind === "group") stream.append(v.render(it.items));
+          else if (it.kind === "skill") stream.append(el("div", "sp-item skill", `⚡ ${it.name} · ${it.description}`));
+          else if (it.kind === "summary") {
+            const row = el("div", "sp-item summary");
+            row.append(el("div", "sp-sum-title", it.title), el("div", "sp-sum", it.text));
+            stream.append(row);
+          } else stream.append(el("div", "sp-item notice", it.text));
+        }
+        document.getElementById("pill-label").textContent = "";
+        const label = document.getElementById("pill-label");
+        label.append(
+          document.createTextNode(` ${v.key} · ${v.name} `),
+          el("small", "", `（${key}/${VARIANTS.length}）`),
+        );
+      }
+      function setVariant(key) {
+        const q = new URLSearchParams(location.search);
+        q.set("variant", key);
+        history.replaceState(null, "", `?${q}`);
+        render();
+      }
+      function cycle(dir) {
+        const i = VARIANTS.findIndex((v) => v.key === currentVariant());
+        setVariant(VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length].key);
+      }
+      document.getElementById("prev").onclick = () => cycle(-1);
+      document.getElementById("next").onclick = () => cycle(1);
+      let themeIdx = 0;
+      document.getElementById("theme").onclick = (e) => {
+        themeIdx = (themeIdx + 1) % THEMES.length;
+        if (THEMES[themeIdx]) document.documentElement.dataset.theme = THEMES[themeIdx];
+        else delete document.documentElement.dataset.theme;
+        e.currentTarget.textContent = THEME_NAMES[themeIdx];
+      };
+      document.addEventListener("keydown", (ev) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
+        if (ev.key === "ArrowLeft") cycle(-1);
+        if (ev.key === "ArrowRight") cycle(1);
+      });
+      render();
+    </script>
+  </body>
+</html>
