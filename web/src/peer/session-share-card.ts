@@ -11,7 +11,7 @@ import { openPeerDialog } from "./dialog-shell.ts";
 import { h } from "./dom.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { ic } from "./icons.ts";
-import { groupShareItems, shareGroupStats, type SharePreviewItem } from "./session-share-group.ts";
+import { groupShareItems, isToolFailed, shareGroupStats, type SharePreviewItem } from "./session-share-group.ts";
 
 export interface SessionShareInfo {
   v: 1;
@@ -266,9 +266,15 @@ function shareTool(item: SharePreviewItem): HTMLElement {
 }
 
 function shareBash(item: SharePreviewItem): HTMLElement {
+  const failed = isToolFailed(item);
   const box = h("details", "sp-tool");
   const sum = h("summary");
-  sum.append(h("span", "sp-tool-name", tr("命令")), h("span", "sp-tool-st", item.command ?? ""));
+  sum.append(
+    h("span", "sp-tool-name", tr("命令")),
+    h("span", "sp-tool-st", item.command ?? ""),
+    // 失败按 exitCode 判定（与组头「· n 失败」同一口径），否则展开后指不出是哪一条。
+    h("span", `sp-tool-st${failed ? " bad" : ""}`, failed ? tr("失败") : tr("完成")),
+  );
   box.append(sum);
   if (item.output) box.append(h("pre", "sp-pre", item.output));
   return box;
@@ -293,7 +299,8 @@ function shareGroup(items: SharePreviewItem[]): HTMLElement {
   if (stats.fails) sum.append(h("span", "sp-group-fails", tr(" · {p1} 失败", { p1: fmtNum(stats.fails) })));
   box.append(sum);
   const body = h("div", "sp-group-body");
-  for (const item of items) body.append(item.kind === "bash" ? shareBash(item) : shareTool(item));
+  // 组里只有 tool / bash（由 groupShareItems 保证），单卡映射复用 shareItemNode，不再另写一份。
+  for (const item of items) body.append(shareItemNode(item));
   box.append(body);
   return box;
 }
