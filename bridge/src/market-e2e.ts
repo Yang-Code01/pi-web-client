@@ -12,6 +12,7 @@ import path from "node:path";
 import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
+import { foreignPaths, looksAbsolute, toPortable } from "./e2e/portable.ts";
 import { extractAnyZip, extractPayload, writePayload, zipDirectory, zipFromFiles } from "./market-zip.ts";
 
 /**
@@ -129,22 +130,66 @@ export function marketId(group: string, name: string): string {
   return `e2e-${cleanId(name).slice(0, 40)}-${shortHash(`${group}\u0000${name}`)}`;
 }
 
+/**
+ * 发布前的便携化（D574）：把发布者的本机路径换成占位符，换不掉的直接拒发。
+ *
+ * `cwd` 是绝对路径时，包里的 `cwd` 落成空串 —— 那正好等价于 `<cwd>` 解析出来的值（用执行时会话的
+ * 目录），而发布者自己那边用的是本机的 `case.json`，一个字都不受影响。相对路径本来就是便携的。
+ */
+export function portableOf(e2e: MarketE2e, caseDirAbs: string): MarketE2e {
+  const cwd = e2e.cwd.trim();
+  const mine = looksAbsolute(cwd) ? cwd : "";
+  const command = toPortable(e2e.command, { cwd: mine, caseDir: caseDirAbs });
+  const foreign = foreignPaths(command);
+  if (foreign.length) {
+    const more = foreign.length > 3 ? " 等" : "";
+    throw new Error(
+      `命令里有本机绝对路径，别人装了跑不了：${foreign.slice(0, 3).join("、")}${more}。` +
+        `改成相对路径，或用 <cwd>（运行时的目录）/ <case>（这条用例的目录）引用再发`,
+    );
+  }
+  return { ...e2e, command, cwd: mine ? "" : cwd };
+}
+
+/** 包里那份 `case.json` 也要换成便携值：装的人拿到的是它，不能只改公告（D574）。 */
+function withPortableMeta(files: Map<string, Uint8Array>, e2e: MarketE2e): Map<string, Uint8Array> {
+  const raw = files.get("case.json");
+  let meta: Record<string, unknown> = {};
+  if (raw) {
+    // 坏 JSON 在前面的 `readE2eCase` / `caseMetaOf` 已经挡过；这里只保留 tags / 时间戳这些别的字段。
+    try {
+      const parsed: unknown = JSON.parse(Buffer.from(raw).toString("utf8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) meta = parsed as Record<string, unknown>;
+    } catch {
+      meta = {};
+    }
+  }
+  const out = new Map(files);
+  const body = `${JSON.stringify({ ...meta, command: e2e.command, cwd: e2e.cwd }, null, 2)}\n`;
+  out.set("case.json", new Uint8Array(Buffer.from(body, "utf8")));
+  return out;
+}
+
 /** 把一条用例打成市场包（`payload/<用例名>/**`）并推导公告字段（D561）。 */
 export function packE2eCase(
   group: string,
   name: string,
 ): { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> } {
   const one = readE2eCase(group, name);
+  const e2e = portableOf(one.e2e, one.abs);
+  // 先按目录打、再按便携值重打：`zipDirectory` 会跳过 `.market-meta.json`（D248 / D561），
+  // 这份过滤只有它一处，别为了改一个 case.json 在发布路里再写一套遍历。
+  const files = extractPayload(zipDirectory(one.abs));
   return {
-    zip: zipDirectory(one.abs, `payload/${one.e2e.name}/`),
+    zip: zipFromFiles(withPortableMeta(files, e2e), `payload/${e2e.name}/`),
     supplied: {
       id: marketId(group, name),
       delivery: "archive",
       type: "e2e",
-      name: one.e2e.name,
-      description: one.e2e.expect,
-      category: one.e2e.group,
-      e2e: one.e2e,
+      name: e2e.name,
+      description: e2e.expect,
+      category: e2e.group,
+      e2e,
     },
   };
 }
@@ -185,17 +230,20 @@ export function packUploadedZip(
     cwd: str(meta.cwd, 1000),
     jira: str(meta.jira, 40),
   };
+  // 上传的包同样过一道便携化（D574）：人手做的包里写自己本机路径是常事，规则不能只在「发布」那一头。
+  // `caseDir` 传空：这条用例还没装到本机，`<case>` 留到安装后由运行侧换（那才是它真正的目录）。
+  const portable = portableOf(e2e, "");
   const supplied: Record<string, unknown> = {
     id: marketId(group, name),
     delivery: "archive",
     type: "e2e",
     name,
-    description: e2e.expect,
+    description: portable.expect,
     category: categoryOf(categoryRaw),
-    e2e,
+    e2e: portable,
   };
   return {
-    zip: zipFromFiles(plain, `payload/${name}/`, {
+    zip: zipFromFiles(withPortableMeta(plain, portable), `payload/${name}/`, {
       "manifest.json": new Uint8Array(Buffer.from(JSON.stringify(supplied), "utf8")),
     }),
     supplied,

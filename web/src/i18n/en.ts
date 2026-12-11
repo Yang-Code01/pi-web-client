@@ -6249,6 +6249,9 @@ export const en: Dict = {
   通过: "Pass",
   "（不填 = 当前会话的 cwd）": "(empty = the current session's cwd)",
   "（无：手工用例）": "(none: manual case)",
+  // D567 用例的 cwd 是发布者机器上的绝对路径。
+  "这台机器上没有「{p1}」：那是发布者机器上的路径；执行时会落在当前会话的目录里。":
+    'This machine has no "{p1}": that path comes from the publisher machine, so running the case will use the current session directory instead.',
 
   // D565 手动用例的「交给 agent 做」文案。
   "这是一条回归用例「{p1}」（组 {p2}）。": 'This is the regression case "{p1}" (group {p2}).',
