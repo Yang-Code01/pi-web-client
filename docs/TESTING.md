@@ -82,6 +82,7 @@ node probes/peer-call-group3.mjs                                      # 三人�
 node probes/peer-call-relay.mjs                                       # 1:1 直连失败切发起者中转（#978）
 node --experimental-transform-types probes/peer-call-audio-50.mjs     # 50 人纯音频转发（本机 werift，手动跑，不进 CI；#976）
 node probes/peer-call-reconnect.mjs                                   # 通话中刷新后 30 秒内自动重连（#974）
+node probes/peer-call-mic.mjs                                         # 1:1 真实音频闭环：双向远端 RMS、中转后不静音、音浪电平、共享全屏（D576）
 node probes/peer-call-multitab.mjs                                    # 第二个标签不能抢答（#974）
 node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
 node probes/runtime-row-actions.mjs                                   # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步（4 秒自退、重画不丢）、随手问不给按钮、三语不缺键（D573，桩桥 + 真 Chromium）

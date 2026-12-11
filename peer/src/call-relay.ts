@@ -33,7 +33,9 @@ export async function startRelay(deps: RelayDeps, callId: string): Promise<Recor
     title: session.peerName,
     participants: data.host.participants as NonNullable<CallSession["group"]>["participants"],
   };
-  session.relayCreds = data.host;
+  // 群通话那一套凭据默认「进会静音」；1:1 换中转不能把麦克风静默关掉 —— 用户原来说话就继续说话。
+  const muted = session.muted === true;
+  session.relayCreds = { ...data.host, muted };
   const oldGuestToken = session.tokens.get(session.peerNodeId) ?? "";
   session.tokens.set(session.hostNodeId, String(data.host.token));
   session.tokens.set(session.peerNodeId, String(data.guest.token));
@@ -43,7 +45,7 @@ export async function startRelay(deps: RelayDeps, callId: string): Promise<Recor
       token: oldGuestToken,
       nodeId: session.peerNodeId,
       kind: "relay",
-      relay: data.guest,
+      relay: { ...data.guest, muted },
     });
   } catch (err) {
     deps.group.endRelay(callId);

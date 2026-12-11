@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { resumePlayback } from "./call-sound.ts";
 
 export const SCREEN_AUDIO_SLOT = { direct: 2, group: 8 } as const;
 
@@ -27,7 +28,7 @@ export function attachMicAudio(ui: AudioUi, track: MediaStreamTrack): void {
   if (ui.mode === "group") {
     if (!ui.audioCtx) {
       ui.audioCtx = new AudioContext();
-      void ui.audioCtx.resume();
+      resumePlayback(ui.audioCtx);
     }
     if (ui.sources.has(track.id)) return;
     const source = ui.audioCtx.createMediaStreamSource(new MediaStream([track]));

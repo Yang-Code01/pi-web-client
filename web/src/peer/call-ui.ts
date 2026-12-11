@@ -18,6 +18,8 @@ import {
   toggleScreenAudio,
 } from "./call-share.ts";
 import { paintMic, paintSpeaking } from "./call-media-view.ts";
+import { MicMeter } from "./call-mic.ts";
+import { watchStageFullscreen } from "./call-screen.ts";
 import { ringStart, ringStop } from "./ringtone.ts";
 import { tr } from "../i18n/index.ts";
 import { tabId } from "./call-tab.ts";
@@ -88,6 +90,13 @@ export class CallUi {
   sources = new Map<string, MediaStreamAudioSourceNode>();
   private readonly tabId: string;
   private readonly owner: CallOwner;
+  /** 本机麦克风电平与外发自检：对方听不见时，界面能说清是「没采到」还是「没发出去」。 */
+  private readonly meter = new MicMeter(
+    () => this.pc,
+    () => this.muted,
+    () => Boolean(this.connectedAt),
+    () => this.layer,
+  );
   private readonly channel: BroadcastChannel | null = null;
   private readonly host: CallUiHost;
 
@@ -109,6 +118,7 @@ export class CallUi {
     window.addEventListener("pagehide", () => {
       if (this.active) this.owner.release(this.active.callId);
     });
+    watchStageFullscreen();
   }
 
   /** 本地 32 秒兜底之外，每轮再向 peer 确认主叫是否已经取消。 */
@@ -307,6 +317,7 @@ export class CallUi {
     this.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
     this.micTrack = this.mic.getAudioTracks()[0] ?? null;
     if (this.micTrack) this.micTrack.enabled = !this.muted;
+    this.meter.attach(this.micTrack);
   }
 
   /** 重新建一条 PeerConnection（刷新重连用）；麦克风轨道留着不打断。 */
@@ -366,11 +377,16 @@ export class CallUi {
 
   private async beginRelay(creds: CallCreds, role: "caller" | "callee"): Promise<void> {
     const wasDirect = this.mode === "direct";
+    // 中转只是换传输：relay 凭据走的是群通话那一套（默认 muted），不能因此把用户开着的麦关掉。
+    const muted = this.muted;
     this.pc?.close();
     this.pc = null;
-    this.remoteAudio?.pause();
+    // 直连那个 <audio> 换到中转后就只剩一条 ended 的轨（中转走 WebAudio 混音），留着只会误导判断。
+    this.remoteAudio?.remove();
+    this.remoteAudio = null;
     this.since = 0;
     this.adopt(creds, role);
+    this.muted = muted;
     this.relay = true;
     this.relayDirect = wasDirect;
     if (this.micTrack) this.micTrack.enabled = !this.muted;
@@ -670,6 +686,7 @@ export class CallUi {
   private mount(box: HTMLElement): void {
     this.shell().replaceChildren(box);
     this.paintClock();
+    this.meter.paint(this.layer);
     this.statsMeter.start(() => this.paintQuality());
   }
 
@@ -787,6 +804,7 @@ export class CallUi {
     this.muted = !this.muted;
     this.micTrack.enabled = !this.muted;
     paintMic(this.layer, this.muted);
+    this.meter.paint(this.layer);
     this.notify();
     if (this.mode === "direct") void this.post("mute", { muted: this.muted });
   }
@@ -808,6 +826,7 @@ export class CallUi {
     window.clearInterval(this.timer);
     this.timer = 0;
     this.statsMeter.stop();
+    this.meter.stop();
     this.pc?.close();
     this.pc = null;
     this.mic?.getTracks().forEach((t) => t.stop());
