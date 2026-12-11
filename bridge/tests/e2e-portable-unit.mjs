@@ -39,6 +39,7 @@ const { saveCase, e2eRoot } = await import("../src/e2e/store.ts");
 const { installE2eCase, packE2eCase } = await import("../src/market-e2e.ts");
 const { extractPayload } = await import("../src/market-zip.ts");
 const { handleE2eFrame } = await import("../src/e2e/frames.ts");
+const { foreignPaths, portableReport } = await import("../src/e2e/portable.ts");
 
 /** 发布者机器上的工作目录：本机一定没有（别换成 `C:/api` —— 那台机器上真有）。 */
 const PUB = "D:/work/api/.scratch/e2e-plan-create-3001/e2e";
@@ -192,6 +193,35 @@ test("发布：带空格且加了引号的路径，拒发理由里是完整的�
       return true;
     },
   );
+});
+
+test("发布：bash -lc '…' 里是一整条命令，逐个报出里面的本机路径，不把整段当一个路径（D577）", () => {
+  const cmd =
+    "bash -lc 'cd /c/api/.agents/skills/cas3-plan-e2e/scripts && E2E_VIDEO=1 " +
+    '"C:/Users/me/Python/python.exe" run.py "<cwd>" "<cwd>/cases/TC-05.py"\'';
+  assert.deepEqual(foreignPaths(cmd), ["/c/api/.agents/skills/cas3-plan-e2e/scripts", "C:/Users/me/Python/python.exe"]);
+});
+
+test("发布：bash -c 里带空格的引号路径仍整截报（嵌套也不截短）", () => {
+  assert.deepEqual(foreignPaths(`bash -c "cd 'D:/my work/a' && ./x.sh"`), ["D:/my work/a"]);
+});
+
+test("存：portableReport 当场指出命令与随包脚本里的本机路径（D577）", () => {
+  const abs = putCase({ command: "", cwd: PUB });
+  fs.mkdirSync(path.join(abs, "cases"), { recursive: true });
+  fs.writeFileSync(path.join(abs, "cases", "TC-05.py"), "import sys\nsys.path.insert(0, 'C:/api/.scratch/x/e2e')\n");
+  const bad = portableReport({ command: `bash ${SKILL} --video "${PUB}"`, cwd: PUB }, abs);
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.foreign, [SKILL]);
+  assert.deepEqual(bad.scripts, [{ file: "cases/TC-05.py", paths: ["C:/api/.scratch/x/e2e"] }]);
+  assert.match(bad.hint, /<case>/);
+});
+
+test("存：脚本随包 + 占位符的用例体检通过", () => {
+  const abs = putCase({ command: "", cwd: "" });
+  fs.writeFileSync(path.join(abs, "run.sh"), 'cd "$(dirname "$0")" && python t.py\n');
+  const good = portableReport({ command: `bash "${abs}/run.sh" "<cwd>"`, cwd: "" }, abs);
+  assert.deepEqual(good, { ok: true, foreign: [], scripts: [] });
 });
 
 test("发布：`--dir=/c/api/x`（盘符跟在 = 后面）照样拦下", () => {

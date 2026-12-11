@@ -50,7 +50,8 @@ import { piModule } from "./pimods.ts";
 import { forkSharedSession } from "./peer-session-share.ts";
 import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions } from "./launch.ts";
 import { lessonFile } from "./lessons.ts";
-import { DELIVERY_HINT, PLAN_HINT } from "./delivery.ts";
+import { webHintArgs } from "./delivery.ts";
+import { e2eMcpInfo } from "./e2e/mcp.ts";
 import { forgetSession } from "./artifacts.ts";
 import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
@@ -1683,13 +1684,9 @@ export class Session extends EventEmitter {
       const lessons = lessonFile(opts.ws);
       if (lessons) args.push("--append-system-prompt", lessons);
     }
-    // #226 / D191：告诉模型它跑在网页客户端里，附交付礼仪（`PI_WEB_HINT=0` 可关）。
-    // 与上面那段各自追加：pi 的 `--append-system-prompt` 可重复，两个开关互不影响，谁关了都不顶掉另一个。
-    // 顺序是「用户手填 → 工作区教训 → 交付提示 → 计划提示」：事实在前、这次会话的规矩在后（离对话最近）。
-    if (process.env.PI_WEB_HINT !== "0") args.push("--append-system-prompt", DELIVERY_HINT);
-    // #339 / D229：执行面板的计划列表只有 todo 一个数据源，不更新就永远停创建时（`PI_WEB_PLAN_HINT=0` 可关）。
-    // 第三个开关，同样不顶掉前两段：谁知道哪个模型听哪句话呢，关一个只关它自己那条。
-    if (process.env.PI_WEB_PLAN_HINT !== "0") args.push("--append-system-prompt", PLAN_HINT);
+    // #226 / D191 交付礼仪、#339 / D229 计划提示、D577 用例库叫法：各自一个开关（`PI_WEB_HINT` /
+    // `PI_WEB_PLAN_HINT` / `PI_WEB_E2E_HINT`），关一个只关它自己。顺序是「用户手填 → 工作区教训 → 这几段」：事实在前、规矩在后。
+    args.push(...webHintArgs(e2eMcpInfo().registered));
     this.state.launch = describeLaunch(launch) || undefined;
     args.push(...sessionOpenArgs(opts.resume, this.state.file, id));
     // 随手问 (#86): pi writes into its own throwaway session dir, outside the root that every
