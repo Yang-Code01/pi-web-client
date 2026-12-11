@@ -3227,6 +3227,58 @@ body.embedded .brand .nm {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* #998 会话分享预览：连续工具调用的聚合组（默认折叠，组头「N 个操作 · bash ×5 … · n 失败」）。 */
+.sp-group {
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+}
+.sp-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.sp-group > summary::-webkit-details-marker {
+  display: none;
+}
+.sp-group-chev {
+  color: var(--faint);
+  font-size: 10px;
+  transition: transform var(--dur-1) var(--ease);
+}
+.sp-group[open] > summary .sp-group-chev {
+  transform: rotate(90deg);
+}
+.sp-group-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.sp-group-title b {
+  font-weight: 600;
+}
+.sp-group-dist {
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.sp-group-fails {
+  color: var(--danger);
+  font: 10px var(--mono);
+  white-space: nowrap;
+}
+.sp-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+
 .sp-item.summary {
   align-self: stretch;
   max-width: none;

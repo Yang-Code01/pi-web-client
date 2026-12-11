@@ -11,6 +11,7 @@ import { openPeerDialog } from "./dialog-shell.ts";
 import { h } from "./dom.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { ic } from "./icons.ts";
+import { groupShareItems, shareGroupStats, type SharePreviewItem } from "./session-share-group.ts";
 
 export interface SessionShareInfo {
   v: 1;
@@ -151,22 +152,6 @@ function askForShareAccept(e: ShareEntry, t: ShareThread, sh: SessionShareInfo, 
   );
 }
 
-interface SharePreviewItem {
-  kind: string;
-  text?: string;
-  name?: string;
-  args?: unknown;
-  result?: string;
-  isError?: boolean;
-  durationMs?: number;
-  title?: string;
-  variant?: string;
-  description?: string;
-  status?: string;
-  command?: string;
-  output?: string;
-}
-
 interface SharePreview {
   title: string;
   source: { cwd: string };
@@ -241,7 +226,10 @@ function showSessionSharePeek(e: ShareEntry, t: ShareThread, host: SessionShareC
         body.append(h("div", "sp-callout", tr("只显示最近内容；下载完整 JSONL 看全部。")));
       }
       const stream = h("div", "sp-stream");
-      for (const item of data.items) stream.append(shareItemNode(item));
+      // #998：连续的 tool / bash 收进一个默认折叠的组（纯函数在 session-share-group.ts，单测在那边）。
+      for (const seg of groupShareItems(data.items)) {
+        stream.append(seg.kind === "group" ? shareGroup(seg.items) : shareItemNode(seg.item));
+      }
       if (!stream.childElementCount) stream.append(h("div", "empty", tr("这段会话没有可显示的内容")));
       body.append(stream);
     })
@@ -283,6 +271,30 @@ function shareBash(item: SharePreviewItem): HTMLElement {
   sum.append(h("span", "sp-tool-name", tr("命令")), h("span", "sp-tool-st", item.command ?? ""));
   box.append(sum);
   if (item.output) box.append(h("pre", "sp-pre", item.output));
+  return box;
+}
+
+/**
+ * 一组连续的工具调用（#998，形态 A「汇总折叠条」，样张在 proto/session-share-peek-group 分支）：
+ * 默认折叠，组头一行「N 个操作 · bash ×5 · read ×2」+「· n 失败」；展开后是逐张可单独折叠的卡
+ * （与未聚合时同一种 shareTool / shareBash，失败卡红态）。分布文案用 tr 既有键拼，不新造句式。
+ */
+function shareGroup(items: SharePreviewItem[]): HTMLElement {
+  const stats = shareGroupStats(items);
+  const box = h("details", "sp-group");
+  const sum = h("summary");
+  sum.append(h("span", "sp-group-chev", "▸"));
+  const title = h("span", "sp-group-title");
+  title.append(
+    h("b", "", tr("{p1} 个操作", { p1: fmtNum(stats.count) })),
+    h("span", "sp-group-dist", ` · ${stats.dist.map(([name, n]) => `${name || tr("工具")} ×${n}`).join(" · ")}`),
+  );
+  sum.append(title);
+  if (stats.fails) sum.append(h("span", "sp-group-fails", tr(" · {p1} 失败", { p1: fmtNum(stats.fails) })));
+  box.append(sum);
+  const body = h("div", "sp-group-body");
+  for (const item of items) body.append(item.kind === "bash" ? shareBash(item) : shareTool(item));
+  box.append(body);
   return box;
 }
 

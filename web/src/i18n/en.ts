@@ -249,6 +249,7 @@ export const en: Dict = {
   "shell 路径": "Shell path",
   "{p1} 个可以更新": "{p1} updates available",
   "{p1} 个操作 · {p2}": "{p1} operations · {p2}",
+  "{p1} 个操作": "{p1} operations",
   "{p1} 个没删：{p2}{p3}": "{p1} not deleted: {p2}{p3}",
   "{p1} 个没还原：{p2}": "{p1} not restored: {p2}",
   "{p1} 可用": "{p1} free",
