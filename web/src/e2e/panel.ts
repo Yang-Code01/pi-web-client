@@ -89,6 +89,8 @@ interface E2eFrame {
   createdAt?: number;
   updatedAt?: number;
   dir?: string;
+  /** D574：`cwd` 是发布者机器上的绝对路径、本机没有。 */
+  cwdMissing?: boolean;
   ok?: boolean;
   n?: number;
   to?: string;
@@ -205,6 +207,7 @@ export class E2eLibrary {
         body: msg.body ?? "",
         runs: msg.runs ?? [],
         dir: msg.dir,
+        cwdMissing: msg.cwdMissing ?? false,
       };
       this.group = this.current.group;
       this.name = this.current.name;
