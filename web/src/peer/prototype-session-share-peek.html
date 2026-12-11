@@ -993,10 +993,18 @@
       const THEMES = ["", "mac-dark", "mac-midnight"];
       const THEME_NAMES = ["浅色", "深色", "午夜"];
 
-      function currentVariant() {
+      /* 形态状态以内存为准；URL 参数只做初始值与尽力同步 ——
+   预览面板 / file:// 里 history.replaceState 会抛 SecurityError，不能让切换依赖它。 */
+      let current = "A";
+      try {
         const q = new URLSearchParams(location.search).get("variant");
         const hit = VARIANTS.find((v) => v.key === (q ?? "").toUpperCase());
-        return hit ? hit.key : "A";
+        if (hit) current = hit.key;
+      } catch {
+        /* location.search 都读不到就算了，默认 A */
+      }
+      function currentVariant() {
+        return current;
       }
       function render() {
         const key = currentVariant();
@@ -1022,9 +1030,14 @@
         );
       }
       function setVariant(key) {
-        const q = new URLSearchParams(location.search);
-        q.set("variant", key);
-        history.replaceState(null, "", `?${q}`);
+        current = key;
+        try {
+          const q = new URLSearchParams(location.search);
+          q.set("variant", key);
+          history.replaceState(null, "", `?${q}`);
+        } catch {
+          /* 换不了 URL 就只换内存态，切换照常工作 */
+        }
         render();
       }
       function cycle(dir) {
