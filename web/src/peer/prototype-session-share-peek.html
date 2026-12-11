@@ -612,6 +612,30 @@
         font-size: 11px;
       }
 
+      /* ===== 对比视图（默认）：三个形态竖排 ===== */
+      .pv-sec {
+        margin-bottom: 22px;
+      }
+      .pv-h {
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 2px;
+      }
+      .pv-sub {
+        color: var(--faint);
+        font-size: 11px;
+        margin-bottom: 8px;
+      }
+      .pv-demo {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        margin: 9px 0;
+      }
+      .pv-sec .sp-item {
+        max-width: 100%;
+      }
+
       /* ===== 浮动切换胶囊（样张自己的，不算设计的一部分） ===== */
       .pill {
         position: fixed;
@@ -994,40 +1018,72 @@
       const THEME_NAMES = ["浅色", "深色", "午夜"];
 
       /* 形态状态以内存为准；URL 参数只做初始值与尽力同步 ——
-   预览面板 / file:// 里 history.replaceState 会抛 SecurityError，不能让切换依赖它。 */
-      let current = "A";
+   预览面板 / file:// 里 history.replaceState 会抛 SecurityError，不能让切换依赖它。
+         默认是对比视图（all）：三个形态竖着全摆，不需要点击也能看全。 */
+      let current = "all";
       try {
         const q = new URLSearchParams(location.search).get("variant");
-        const hit = VARIANTS.find((v) => v.key === (q ?? "").toUpperCase());
-        if (hit) current = hit.key;
+        const hit = q ? ["all", ...VARIANTS.map((x) => x.key)].find((k) => k === q.toUpperCase()) : null;
+        if (hit) current = hit;
       } catch {
-        /* location.search 都读不到就算了，默认 A */
+        /* location.search 都读不到就算了，默认对比视图 */
       }
       function currentVariant() {
         return current;
       }
+      /* 对比视图：三个形态竖着全摆出来，不依赖任何点击切换（预览面板吞事件也能看全）。 */
+      function renderCompare(stream) {
+        const demo = ITEMS.find((it) => it.kind === "group").items;
+        const user = ITEMS[0];
+        const after = ITEMS.find((it) => it.kind === "assistant");
+        for (const v of VARIANTS) {
+          const sec = el("div", "pv-sec");
+          sec.append(el("div", "pv-h", `形态 ${v.key} · ${v.name}`));
+          sec.append(
+            el(
+              "div",
+              "pv-sub",
+              "用户气泡 / 助手气泡 / 技能行 / 摘要行三个形态一致，差别只在中间的聚合组。组默认折叠，点开看展开态。",
+            ),
+          );
+          sec.append(bubble("user", "用户", user.text));
+          const box = el("div", "pv-demo");
+          box.append(v.render(demo));
+          sec.append(box);
+          sec.append(bubble("assistant", "助手", after.text));
+          stream.append(sec);
+        }
+      }
       function render() {
         const key = currentVariant();
-        const v = VARIANTS.find((x) => x.key === key);
         const stream = document.getElementById("stream");
         stream.replaceChildren();
-        for (const it of ITEMS) {
-          if (it.kind === "user") stream.append(bubble("user", "用户", it.text));
-          else if (it.kind === "assistant") stream.append(bubble("assistant", "助手", it.text));
-          else if (it.kind === "group") stream.append(v.render(it.items));
-          else if (it.kind === "skill") stream.append(el("div", "sp-item skill", `⚡ ${it.name} · ${it.description}`));
-          else if (it.kind === "summary") {
-            const row = el("div", "sp-item summary");
-            row.append(el("div", "sp-sum-title", it.title), el("div", "sp-sum", it.text));
-            stream.append(row);
-          } else stream.append(el("div", "sp-item notice", it.text));
+        if (key === "all") {
+          renderCompare(stream);
+        } else {
+          const v = VARIANTS.find((x) => x.key === key);
+          for (const it of ITEMS) {
+            if (it.kind === "user") stream.append(bubble("user", "用户", it.text));
+            else if (it.kind === "assistant") stream.append(bubble("assistant", "助手", it.text));
+            else if (it.kind === "group") stream.append(v.render(it.items));
+            else if (it.kind === "skill")
+              stream.append(el("div", "sp-item skill", `⚡ ${it.name} · ${it.description}`));
+            else if (it.kind === "summary") {
+              const row = el("div", "sp-item summary");
+              row.append(el("div", "sp-sum-title", it.title), el("div", "sp-sum", it.text));
+              stream.append(row);
+            } else stream.append(el("div", "sp-item notice", it.text));
+          }
         }
-        document.getElementById("pill-label").textContent = "";
         const label = document.getElementById("pill-label");
-        label.append(
-          document.createTextNode(` ${v.key} · ${v.name} `),
-          el("small", "", `（${key}/${VARIANTS.length}）`),
-        );
+        label.replaceChildren();
+        const order = ["all", ...VARIANTS.map((x) => x.key)];
+        const i = order.indexOf(key) + 1;
+        if (key === "all") label.append(document.createTextNode(" 对比视图 "), el("small", "", `（${i}/4）`));
+        else {
+          const v = VARIANTS.find((x) => x.key === key);
+          label.append(document.createTextNode(` ${v.key} · ${v.name} `), el("small", "", `（${i}/4）`));
+        }
       }
       function setVariant(key) {
         current = key;
@@ -1041,8 +1097,9 @@
         render();
       }
       function cycle(dir) {
-        const i = VARIANTS.findIndex((v) => v.key === currentVariant());
-        setVariant(VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length].key);
+        const order = ["all", ...VARIANTS.map((x) => x.key)];
+        const i = order.indexOf(currentVariant());
+        setVariant(order[(i + dir + order.length) % order.length]);
       }
       document.getElementById("prev").onclick = () => cycle(-1);
       document.getElementById("next").onclick = () => cycle(1);
