@@ -9,6 +9,7 @@
  */
 import path from "node:path";
 import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
+import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { E2E_MCP_NAME, e2eMcpInfo } from "./mcp.ts";
@@ -97,7 +98,13 @@ const HANDLERS: Record<string, Handler> = {
     const one = readCase(group, name);
     ctx.send(
       one
-        ? { type: "e2e.case", ...one, dir: caseDir(e2eRoot(), group, name) }
+        ? {
+            type: "e2e.case",
+            ...one,
+            dir: caseDir(e2eRoot(), group, name),
+            // 面板据此标一句「本机没有这个目录」（D574）：市场上装来的老包会夹着发布者的绝对 cwd。
+            cwdMissing: cwdMissing(one.cwd),
+          }
         : { type: "e2e.case", group, name, error: "这条用例不在本机（别人的用例要先安装）" },
     );
   },
@@ -318,15 +325,12 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     ctx.send({ type: "e2e.run.blocked", group, name, sessionId: busy.id });
     return;
   }
-  const cwd = resolveCwd(one, msg, ctx);
-  if (!cwd) {
-    ctx.send({ type: "e2e.error", op: "run", message: "这条用例没有写 cwd，页面也没给当前会话的目录" });
-    return;
-  }
   const abs = caseDir(e2eRoot(), group, name);
+  // `resolveCwd` 一定会给一个目录（最次也是用例自己的那个），所以这里没有「没写 cwd」那个分支。
+  const at = resolveCwd(one, msg, ctx, abs);
   let session: { state: { id: string }; prompt(text: string): Promise<void> };
   try {
-    session = await ctx.sessions.create(cwd, busy ? uniqueName(name, ctx) : name);
+    session = await ctx.sessions.create(at.dir, busy ? uniqueName(name, ctx) : name);
   } catch (err) {
     ctx.send({ type: "e2e.error", op: "run", message: `开会话失败：${(err as Error)?.message ?? String(err)}` });
     return;
@@ -334,9 +338,17 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   runningCases.set(session.state.id, key);
   ctx.send({ type: "e2e.ran", group, name, sessionId: session.state.id });
   ctx.log(`e2e.run ${group}/${name} → ${session.state.id}`);
+  // 降级要说出来（D574）：页面已经跳过去了，红条 / 提示都不能只活在这一帧的返回值里。
+  if (at.missing) {
+    ctx.send({
+      type: "notice",
+      text: `「${name}」写的工作目录本机没有（${at.missing}），这次在当前会话的目录里跑`,
+      level: "warn",
+    });
+  }
   // 会话刚 live 时 pi 还在装扩展；`prompt()` 自己会进 boot 队列（D178），所以这里直接发。
   // 发不出去（比如窗口里 rpc 还没 alive）不能只进日志：页面已经跳过来了，得在会话里也有个说法。
-  void session.prompt(runPrompt(one, abs, cwd)).catch((err: unknown) => {
+  void session.prompt(runPrompt(one, abs, at.dir, at.missing)).catch((err: unknown) => {
     const message = `自动执行没发出去：${(err as Error)?.message ?? String(err)}`;
     ctx.log(`e2e.run prompt failed: ${message}`);
     ctx.send({ type: "e2e.error", op: "run", message });
@@ -344,22 +356,47 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   });
 }
 
+/** 开会话要用的目录 + 「用例点名了、这台机器上却没有」的那一个（D574）。 */
+interface RunDir {
+  dir: string;
+  /** 发布者机器上的路径：非空 = 已降级，第一句里要说清楚。 */
+  missing: string;
+}
+
 /**
  * 跑到哪儿：用例自己写的最硬，其次页面给的当前会话目录，最后才是「这条连接正看着的会话」——
  * 页面拿不到 cwd 时（比如没开会话）桥看着的那个才算兜底（`E2eFrameCtx.conn`）。
+ *
+ * 用例里的 `<cwd>` / `<case>` 在这里换成本机目录（D574）。换了之后本机还是没有这个目录，就不再把
+ * 「自动执行」判死：落到一个一定存在的目录（当前会话的，没有就用用例自己的），并记下那一个，
+ * 让第一句去交代（用户现场就是装来的用例带着发布者的 `C:/api/...`，点一下只得到「开会话失败」）。
+ *
+ * 「没开会话」这条不能漏：市场页那一行的「执行」不发 `cwd`（`ext-manager.ts`），`sessions.list()` 里
+ * 也找不到看着的那条，`base` 就是空串 —— 拿空串去开会话只会得到一句「工作目录不存在」的假报错。
  */
-function resolveCwd(one: E2eCaseMeta, msg: E2eFrame, ctx: E2eFrameCtx): string {
+function resolveCwd(one: E2eCaseMeta, msg: E2eFrame, ctx: E2eFrameCtx, abs: string): RunDir {
   const watching = ctx.conn?.watching ?? null;
   const here = watching ? ctx.sessions.list().find((s) => s.id === watching) : undefined;
   const pageCwd = str(msg.cwd).trim();
   const base = pageCwd === "" ? (here?.cwd ?? "") : pageCwd;
+  // 落脚处：当前会话的目录优先；没有（没开会话 / 刚被删 / 那个目录真不在）就用用例自己的目录。
+  const fallback = isDir(base) ? base : abs;
   const raw = one.cwd.trim();
-  if (!raw) return base;
-  // 用例里手填的相对路径（`.`、`web`）按「当前会话目录」解析：`sessions.create` 会拿桥进程的
+  if (!raw) return { dir: fallback, missing: "" };
+  const expanded = expandTokens(raw, { cwd: fallback, caseDir: abs });
+  // 用例里手填的相对路径（`.`、`web`）按落脚目录解析：`sessions.create` 会拿桥进程的
   // cwd 去 stat —— 那就把会话开在 pi-web 仓库里了，后续命令也在那儿跑。
-  if (path.isAbsolute(raw)) return raw;
-  if (!base) throw new Error(`这条用例的 cwd 是相对路径「${raw}」，但当前会话没有工作目录可参照`);
-  return path.resolve(base, raw);
+  if (!looksAbsolute(expanded)) return { dir: path.resolve(fallback, expanded), missing: "" };
+  if (isDir(expanded)) return { dir: expanded, missing: "" };
+  return { dir: fallback, missing: expanded };
+}
+
+/** 用例点名的目录在不在这台机器上（D574）：多半是发布者机器上的绝对路径，装过来就带着。 */
+function cwdMissing(raw: string): boolean {
+  const s = raw.trim();
+  if (!s || s.includes(CWD_TOKEN) || s.includes(CASE_TOKEN)) return false;
+  // 相对路径按当前会话目录解析，谈不上「本机没有」。
+  return missingHere(s);
 }
 
 /** 「再开一个」的名字：按已有会话往上找第一个没占的 `名字 · N`，不固定用 2。 */
@@ -372,15 +409,21 @@ function uniqueName(base: string, ctx: E2eFrameCtx): string {
   return `${base} · ${Date.now()}`;
 }
 
-/** D563 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。 */
-export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string): string {
+/** D563 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。
+ *  `missing` 非空 = 用例写的工作目录本机没有（D574），这一句得把「原路径是发布者的」说清楚。 */
+export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = ""): string {
   const ticket = one.jira || (looksLikeTicket(one.group) ? one.group : "");
+  const displaced = missing
+    ? `注意：用例里写的工作目录「${missing}」在这台机器上不存在（那是发布者机器上的路径），这次改在上面那个目录里跑。` +
+      `命令里的 <cwd> 已经换成了它，其它绝对路径按 CASE.md 的「环境」段自己准备。`
+    : undefined;
   const lines: (string | undefined)[] = [
     `这是一条回归用例「${one.name}」（组 ${one.group}${ticket && ticket !== one.group ? `，票号 ${ticket}` : ""}）。`,
     "",
     `先读 ${path.join(abs, "CASE.md")} 与 ${path.join(abs, "case.json")}，按里面的步骤与命令跑一遍。`,
     `工作目录：${cwd}`,
-    one.command ? `命令：${one.command}` : undefined,
+    displaced,
+    one.command ? `命令：${expandTokens(one.command, { cwd, caseDir: abs })}` : undefined,
     one.expect ? `期望：${one.expect}` : undefined,
     "",
     "失败就把错误原文（不要摘要）与截图路径贴回来，不要自己改写步骤或命令。",

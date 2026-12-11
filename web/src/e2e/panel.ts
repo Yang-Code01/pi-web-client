@@ -44,6 +44,8 @@ export interface E2eCaseData extends E2eMeta {
   runs: E2eRun[];
   /** 这条用例在盘上的目录（手工用例的「交给 agent 做」要带绝对路径）。 */
   dir?: string;
+  /** `cwd` 是发布者机器上的绝对路径、本机没有（D574）：右栏要标一句，别让人以为点了就能跑。 */
+  cwdMissing?: boolean;
 }
 
 export interface E2eGroup {
@@ -87,6 +89,8 @@ interface E2eFrame {
   createdAt?: number;
   updatedAt?: number;
   dir?: string;
+  /** D574：`cwd` 是发布者机器上的绝对路径、本机没有。 */
+  cwdMissing?: boolean;
   ok?: boolean;
   n?: number;
   to?: string;
@@ -203,6 +207,7 @@ export class E2eLibrary {
         body: msg.body ?? "",
         runs: msg.runs ?? [],
         dir: msg.dir,
+        cwdMissing: msg.cwdMissing ?? false,
       };
       this.group = this.current.group;
       this.name = this.current.name;
@@ -597,6 +602,15 @@ export class E2eLibrary {
     if (one.jira) meta.append(this.metaRow(tr("票号"), one.jira));
     if (one.tags?.length) meta.append(this.metaRow(tr("标签"), one.tags.join(" · ")));
     if (one.dir) meta.append(this.metaRow(tr("位置"), one.dir));
+    if (one.cwdMissing) {
+      meta.append(
+        el(
+          "div",
+          "e2e-warn",
+          tr("这台机器上没有「{p1}」：那是发布者机器上的路径；执行时会落在当前会话的目录里。", { p1: one.cwd }),
+        ),
+      );
+    }
     return meta;
   }
 
