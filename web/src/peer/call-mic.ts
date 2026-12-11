@@ -221,9 +221,11 @@ export class MicMeter {
           bar.style.transform = `scaleY(${scale.toFixed(3)})`;
         });
       }
-      const color = this.muted() ? "off" : this.stalled ? "warn" : "";
-      wave.classList.toggle("off", color === "off");
-      wave.classList.toggle("warn", color === "warn");
+      // 静音时柱子变灰；开麦但发不出去时变警告色。两个状态互斥，先算布尔再落类名。
+      const off = this.muted();
+      const warn = !off && this.stalled;
+      wave.classList.toggle("off", off);
+      wave.classList.toggle("warn", warn);
     }
     const hint = layer?.querySelector<HTMLElement>(".call-mic-hint");
     if (hint) {
