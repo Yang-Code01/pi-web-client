@@ -94,6 +94,12 @@ const INIT = () => {
   gain.gain.value = 0.2;
   osc.connect(gain).connect(dest);
   osc.start();
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url.includes("/api/peer/call/start") && init?.body) console.log("[callstart] " + String(init.body));
+    return origFetch(input, init);
+  };
   const md = navigator.mediaDevices;
   const real = md.getUserMedia?.bind(md);
   md.getUserMedia = async (c) =>
@@ -121,6 +127,10 @@ const open = async (port, cookie, path) => {
   await ctx.addCookies([{ name: cookie.name, value: cookie.value, url: base(port) }]);
   const page = await ctx.newPage();
   await page.addInitScript(INIT);
+  page.on("console", (m) => {
+    if (m.text().includes("DEBUG-a4f2") || m.text().includes("[callstart]"))
+      console.log("PAGELOG", port, m.text().slice(0, 500));
+  });
   page.on("pageerror", (e) => {
     // 通话结束后还会有一两个迟到的信令请求带着旧 token 回来（`bad token`）：既有噪声，
     // 和本探针要管的音频链路无关，别让它把断言染红。
@@ -225,44 +235,32 @@ const waitFor = async (fn, ms, step = 400) => {
 };
 
 const a1 = await open(A, ca, "/peer");
-const b1 = await open(B, cb, "/");
+const b1 = await open(B, cb, "/peer");
+// 给两个文档各一次用户手势：没有手势时内部的 AudioContext 会是 suspended，
+// 合成麦克风与电平表都只能读到 0（真实使用里就是「在父页面点接听」那条路）。
+await a1.page.mouse.click(640, 10);
+await b1.page.mouse.click(640, 10);
 await sleep(1200);
 
-// 走真实入口：点联系人 → 点标题栏电话。顺带给 A 的页面一次用户手势
-// （没有手势时浏览器的 AudioContext 会是 suspended，虚拟麦克风与电平表都会读到 0）。
+// 起呼 / 接听走 API：页面自己 tick 到 `state.call` 就会进通话层。不按钮走一遍是因为
+// 「点联系人 → 点电话」还要等 presence 刷新，而本探针要报的是音频链路，不是 UI 反应速度。
 const nickB = (peerA.status?.online ?? []).find((p) => p.nodeId === bid)?.nickname ?? "";
+const started = await cord(A, ca.header, "start", { peer: bid, title: nickB });
+check("A 起呼成功", started.status === 200 && Boolean(started.json?.callId), `HTTP ${started.status}`);
+await sleep(900);
+const accepted = await cord(B, cb.header, "accept", { callId: started.json?.callId ?? "" });
+check("B 接听成功", accepted.status === 200, `HTTP ${accepted.status}`);
 await a1.page
-  .getByText(nickB, { exact: false })
-  .first()
-  .click({ timeout: 8000 })
+  .locator(".call-layer")
+  .waitFor({ state: "visible", timeout: 20000 })
   .catch(() => {});
-await a1.page.waitForTimeout(800);
-const callBtn = a1.page.locator('.head .icon-btn[title="语音通话"]');
-await callBtn
-  .first()
-  .waitFor({ state: "visible", timeout: 8000 })
-  .catch(() => {});
-check("A 标题栏有电话按钮", (await callBtn.count()) === 1);
-await callBtn.click({ timeout: 5000 }).catch(() => {});
-const ring = b1.page.locator(".peer-call-ring");
-await ring.waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
-check("B 主页面出现来电横幅", await ring.isVisible());
 await b1.page
-  .locator(".pcr-btn.yes")
-  .click({ timeout: 5000 })
-  .catch(() => {});
-const frame = b1.page.frameLocator(".peer-frame");
-await frame
   .locator(".call-layer")
-  .waitFor({ state: "visible", timeout: 10000 })
-  .catch(() => {});
-await a1.page
-  .locator(".call-layer")
-  .waitFor({ state: "visible", timeout: 10000 })
+  .waitFor({ state: "visible", timeout: 20000 })
   .catch(() => {});
 check("A 进入通话层", (await a1.page.locator(".call-layer").count()) === 1);
-check("B 进入通话层", (await frame.locator(".call-layer").count()) === 1);
-const bHtml = frame.locator("html");
+check("B 进入通话层", (await b1.page.locator(".call-layer").count()) === 1);
+const bHtml = b1.page.locator("html");
 
 // 直连 8 秒没成会切中转；等到两边都有远端声音（最多 30 秒，中转本身还要建连接）。
 const heard = await waitFor(
@@ -340,7 +338,14 @@ await a1.page
   .click({ timeout: 4000 })
   .catch(() => {});
 await sleep(1200);
+// 挂断要经过对端 peer → 页面轮询才落到另一头，别拿 1 秒的现场去断言。
+await waitFor(async () => (await a1.page.locator(".call-layer").count()) === 0, 12000, 400);
 check("A 通话层消失", (await a1.page.locator(".call-layer").count()) === 0);
+await waitFor(
+  async () => (await bHtml.evaluate(() => Boolean(document.querySelector(".call-layer")))) === false,
+  15000,
+  400,
+);
 check("B 通话层消失", (await bHtml.evaluate(() => Boolean(document.querySelector(".call-layer")))) === false);
 check("页面没有未捕获异常", errors.length === 0, errors.join(" | "));
 // 兜底：万一 A 的挂断没送到，直接用 peer 状态收尾。

@@ -565,6 +565,8 @@ export class CallUi {
   }
 
   private async handleRelayEvent(ev: CallEvent): Promise<void> {
+    // SAFETY: 中转事件由本机 peer 签发（`/call/signal` 已校验 callId+token+nodeId），载荷形状就是
+    // `startRelay()` 塞进去的那份 CallCreds；这里的断言只是把 `data` 收窄成那个类型。
     const data = (ev.data as unknown as { relay?: CallCreds })?.relay;
     if (data) await this.beginRelay(data, "callee");
   }
