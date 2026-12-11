@@ -25,6 +25,37 @@ export interface SharePreviewItem {
   command?: string;
   output?: string;
   exitCode?: number | null;
+  errorMessage?: string;
+}
+
+/** 正文为空的助手轮（「只想了没说话」）：预览里没有可读内容，既不该画成空气泡，也不该把命令组切开。
+ *  例外是带错误信息的那一轮：它虽然没打字，但读者需要看见这一轮报过错，所以既保留成段、也断开前后两组。 */
+export function isBlankAssistant(item: SharePreviewItem): boolean {
+  return item.kind === "assistant" && !(item.text ?? "").trim() && !item.errorMessage;
+}
+
+/** 预览里一条条目画成什么：完全吞掉 / 正文气泡 / 报错通知 / 工具卡 / 命令卡 / 摘要 / 技能 / 提示行。
+ *  渲染层只负责把这个分类映射成 DOM，不再自己判「正文是不是空的」。 */
+export type ShareRowKind = "skip" | "bubble" | "error" | "tool" | "bash" | "summary" | "skill" | "notice";
+
+export function shareRowOf(item: SharePreviewItem): ShareRowKind {
+  switch (item.kind) {
+    case "assistant":
+      if (isBlankAssistant(item)) return "skip";
+      return (item.text ?? "").trim() ? "bubble" : "error";
+    case "tool":
+      return "tool";
+    case "bash":
+      return "bash";
+    case "summary":
+      return "summary";
+    case "skill":
+      return "skill";
+    case "user":
+      return "bubble";
+    default:
+      return "notice";
+  }
 }
 
 /** 进组的两种 kind：普通工具调用与用户 `!cmd` 命令。 */
@@ -81,6 +112,7 @@ export function groupShareItems(items: SharePreviewItem[]): SharePreviewSegment[
     }
   }
   for (const item of items) {
+    if (isBlankAssistant(item)) continue;
     if (isToolItem(item)) run.push(item);
     else {
       flush();

@@ -11,7 +11,13 @@ import { openPeerDialog } from "./dialog-shell.ts";
 import { h } from "./dom.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { ic } from "./icons.ts";
-import { groupShareItems, isToolFailed, shareGroupStats, type SharePreviewItem } from "./session-share-group.ts";
+import {
+  groupShareItems,
+  isToolFailed,
+  shareGroupStats,
+  shareRowOf,
+  type SharePreviewItem,
+} from "./session-share-group.ts";
 
 export interface SessionShareInfo {
   v: 1;
@@ -228,7 +234,8 @@ function showSessionSharePeek(e: ShareEntry, t: ShareThread, host: SessionShareC
       const stream = h("div", "sp-stream");
       // #998：连续的 tool / bash 收进一个默认折叠的组（纯函数在 session-share-group.ts，单测在那边）。
       for (const seg of groupShareItems(data.items)) {
-        stream.append(seg.kind === "group" ? shareGroup(seg.items) : shareItemNode(seg.item));
+        if (seg.kind === "group") stream.append(shareGroup(seg.items));
+        else stream.append(...shareItemNodes(seg.item));
       }
       if (!stream.childElementCount) stream.append(h("div", "empty", tr("这段会话没有可显示的内容")));
       body.append(stream);
@@ -245,9 +252,23 @@ function showSessionSharePeek(e: ShareEntry, t: ShareThread, host: SessionShareC
 
 function shareBubble(kind: "user" | "assistant", who: string, text: string): HTMLElement {
   const row = h("div", `sp-item ${kind}`);
-  const bub = h("div", "sp-bub");
-  bub.append(renderMarkdown(text, MD_OPTS));
-  row.append(h("div", "sp-who", who), bub);
+  row.append(h("div", "sp-who", who));
+  // 只有 thinking / 工具调用的一轮没有正文可展示：空气泡在那里只是噪声（与主界面转录同口径）。
+  if (text.trim()) {
+    const bub = h("div", "sp-bub");
+    bub.append(renderMarkdown(text, MD_OPTS));
+    row.append(bub);
+  }
+  return row;
+}
+
+/** 报错行：正文可以是空的（模型没打字），但这一轮报过错不能让读者看不见。
+ *  借用提示行的行式，只加红字（`--danger` 是仓库现成的危险色 token）。 */
+function shareError(item: SharePreviewItem): HTMLElement {
+  const row = h("div", "sp-item notice bad");
+  const reason = item.errorMessage?.trim() ?? "";
+  // 空白串也要退回兜底文案，所以看长度而不是用 `??`（`??` 只认 null / undefined）。
+  row.textContent = tr("模型调用出错：{p1}", { p1: reason.length > 0 ? reason : tr("pi 没有给出原因") });
   return row;
 }
 
@@ -299,8 +320,8 @@ function shareGroup(items: SharePreviewItem[]): HTMLElement {
   if (stats.fails) sum.append(h("span", "sp-group-fails", tr(" · {p1} 失败", { p1: fmtNum(stats.fails) })));
   box.append(sum);
   const body = h("div", "sp-group-body");
-  // 组里只有 tool / bash（由 groupShareItems 保证），单卡映射复用 shareItemNode，不再另写一份。
-  for (const item of items) body.append(shareItemNode(item));
+  // 组里只有 tool / bash（由 groupShareItems 保证），单卡映射复用 shareItemNodes，不再另写一份。
+  for (const item of items) body.append(...shareItemNodes(item));
   box.append(body);
   return box;
 }
@@ -311,25 +332,32 @@ function shareSummary(item: SharePreviewItem, text: string): HTMLElement {
   return row;
 }
 
-function shareItemNode(item: SharePreviewItem): HTMLElement {
+function shareItemNodes(item: SharePreviewItem): HTMLElement[] {
   const text = typeof item.text === "string" ? item.text : "";
-  switch (item.kind) {
-    case "user":
-      return shareBubble("user", tr("用户"), text);
-    case "assistant":
-      return shareBubble("assistant", tr("助手"), text);
+  switch (shareRowOf(item)) {
+    case "skip":
+      // 正文为空的助手轮：分组阶段已经丢掉，这里只是兜底（不走渲染）。
+      return [];
+    case "bubble": {
+      const who = item.kind === "user" ? tr("用户") : tr("助手");
+      const nodes = [shareBubble(item.kind === "user" ? "user" : "assistant", who, text)];
+      if (item.errorMessage) nodes.push(shareError(item));
+      return nodes;
+    }
+    case "error":
+      return [shareError(item)];
     case "tool":
-      return shareTool(item);
+      return [shareTool(item)];
     case "bash":
-      return shareBash(item);
+      return [shareBash(item)];
     case "summary":
-      return shareSummary(item, text);
+      return [shareSummary(item, text)];
     case "skill":
-      return h("div", "sp-item summary", `${item.name ?? tr("技能")} · ${item.description ?? ""}`);
-    default: {
+      return [h("div", "sp-item summary", `${item.name ?? tr("技能")} · ${item.description ?? ""}`)];
+    case "notice": {
       const row = h("div", "sp-item notice");
       row.textContent = text;
-      return row;
+      return [row];
     }
   }
 }

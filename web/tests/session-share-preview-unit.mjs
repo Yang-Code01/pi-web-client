@@ -8,7 +8,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupShareItems, shareGroupStats, toolNameOf, isToolFailed } from "../src/peer/session-share-group.ts";
+import {
+  groupShareItems,
+  shareGroupStats,
+  toolNameOf,
+  isToolFailed,
+  shareRowOf,
+} from "../src/peer/session-share-group.ts";
 
 const tool = (name, extra = {}) => ({ kind: "tool", name, ...extra });
 const bash = (command, extra = {}) => ({ kind: "bash", command, ...extra });
@@ -83,4 +89,52 @@ test("统计：数量、按首现顺序的分布、失败数（isError / exitCod
   assert.equal(isToolFailed(bash("c", { exitCode: 2 })), true);
   assert.equal(isToolFailed(tool("read")), false);
   assert.equal(isToolFailed(tool("read", { isError: true })), true);
+});
+
+const assistant = (text, extra = {}) => ({ kind: "assistant", text, ...extra });
+
+test("正文为空的助手轮不切断命令组：前后两组并成一组", () => {
+  const items = [bash("a"), tool("read"), assistant(""), bash("b"), tool("edit")];
+  const segments = groupShareItems(items);
+  assert.deepEqual(
+    segments.map((s) => s.kind),
+    ["group"],
+  );
+  assert.deepEqual(
+    segments[0].items.map((i) => i.name ?? i.command),
+    ["a", "read", "b", "edit"],
+  );
+});
+
+test("正文为空但带错误信息的助手轮不能被吞：单独成段并断开前后两组", () => {
+  const items = [tool("read"), assistant("", { errorMessage: "boom" }), bash("a")];
+  const segments = groupShareItems(items);
+  assert.deepEqual(
+    segments.map((s) => s.kind),
+    ["group", "single", "group"],
+  );
+  assert.equal(segments[1].item.errorMessage, "boom");
+});
+
+test("首尾的空助手轮不产出任何段，整段只有空助手轮时什么都不出", () => {
+  assert.deepEqual(
+    groupShareItems([assistant(""), tool("read"), assistant(" \n ")]).map((s) => s.kind),
+    ["group"],
+  );
+  assert.deepEqual(groupShareItems([assistant(""), assistant("")]), []);
+});
+
+test("行分类：一条条目画成什么（透明 / 正文气泡 / 报错行 / 工具 / 命令 / 摘要 / 技能 / 提示）", () => {
+  assert.equal(shareRowOf(assistant("")), "skip");
+  assert.equal(shareRowOf(assistant("   \n ")), "skip");
+  assert.equal(shareRowOf(assistant("", { errorMessage: "boom" })), "error");
+  assert.equal(shareRowOf(assistant("说到一半", { errorMessage: "boom" })), "bubble");
+  assert.equal(shareRowOf({ kind: "user", text: "你好" }), "bubble");
+  assert.equal(shareRowOf(tool("read")), "tool");
+  assert.equal(shareRowOf(bash("a")), "bash");
+  assert.equal(shareRowOf({ kind: "summary", text: "s" }), "summary");
+  assert.equal(shareRowOf({ kind: "skill", name: "tdd" }), "skill");
+  assert.equal(shareRowOf({ kind: "notice", text: "n" }), "notice");
+  // 桥端将来新增的 kind：不认识就当提示行画出来，别静默丢掉。
+  assert.equal(shareRowOf({ kind: "unknown-future-kind", text: "n" }), "notice");
 });
