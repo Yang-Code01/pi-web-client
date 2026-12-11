@@ -48,3 +48,28 @@ export const PLAN_HINT = [
   "- 不要攒到最后一次性批量标记；也不要在回话里说「已完成第 N 步」却不更新计划。",
   "- 计划本身变了（拆分、合并、加任务、任务不再需要）就当场 `update` / `create`，别留一行对不上现实的旧任务。",
 ].join("\n");
+
+/**
+ * D577：「我的用例库」就是 MCP 服务 `e2e`。
+ *
+ * 为什么要有这段：`e2e` 按 D562 注册成 `exposure: "deferred"`，pi-mcp-adapter 每轮只在 `mcp` 工具说明里
+ * 列一个服务名 `e2e`，服务的 description 不进提示词。用户嘴里是界面上的叫法（「我的用例库」「局域网市场」），
+ * 模型手里只有三个字母，于是先去找磁盘上叫「用例库」的目录、再去翻别的项目 —— 2026-12-11 的会话里用户
+ * 说了五遍才调到它。这段只把叫法对上，不进工具 schema（5 个工具的 schema 仍按需取，D562 的初衷不变）。
+ *
+ * 只在 `e2e` 真的登记在 `mcp.json` 里时挂（撞名 / 没登记时说了反而误导）；`PI_WEB_E2E_HINT=0` 关掉。
+ */
+export const E2E_HINT = [
+  "## 「我的用例库」= MCP 服务 `e2e`",
+  '用户说「用例库 / 我的用例库 / 回归用例 / 局域网市场里的用例」，指的是本客户端「插件 → 局域网市场 → 我的用例库」，读写只走 MCP 服务 `e2e`（先 `mcp({ server: "e2e" })` 看工具，`e2e_save_case` 存、`e2e_record_run` 记结果），不是磁盘上哪个叫「用例库」的目录。',
+  "- 用例会发布给别人装：`command` / `cwd` 不写本机绝对路径（盘符、`/c/…`、解释器全路径）；脚本拷进 `e2e_save_case` 回包的 `dir`，命令里用 `<case>/…` 引用，运行目录用 `<cwd>`。回包 `portable.ok` 为 false 就按 `hint` 改完再存。",
+].join("\n");
+
+/** spawn 时追加到系统提示词的几段（顺序：交付 → 计划 → 用例库），各自一个开关、互不顶掉。 */
+export function webHintArgs(e2eRegistered: boolean): string[] {
+  const out: string[] = [];
+  if (process.env.PI_WEB_HINT !== "0") out.push("--append-system-prompt", DELIVERY_HINT);
+  if (process.env.PI_WEB_PLAN_HINT !== "0") out.push("--append-system-prompt", PLAN_HINT);
+  if (e2eRegistered && process.env.PI_WEB_E2E_HINT !== "0") out.push("--append-system-prompt", E2E_HINT);
+  return out;
+}

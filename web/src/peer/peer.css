@@ -3301,6 +3301,10 @@ body.embedded .brand .nm {
   font-size: 11px;
   text-align: center;
 }
+/* 预览里的「模型调用出错」行：同一行式，只把字换成危险色（正文为空、只报错的助手轮会单独占一行）。 */
+.sp-item.notice.bad {
+  color: var(--danger);
+}
 
 /* 记录卡片（#508）：内网通里收到的一条「记录包」。 */
 .ncard {
