@@ -54,6 +54,14 @@ test("其余 kind 各自成段并断组：user / assistant / skill / summary / n
   );
 });
 
+test("有正文的助手、技能提示与摘要一样都断组（透明只限正文为空的那一轮）", () => {
+  const items = [bash("a"), assistant("先说一句"), bash("b"), { kind: "skill", name: "tdd" }, bash("c")];
+  assert.deepEqual(
+    groupShareItems(items).map((s) => s.kind),
+    ["group", "single", "group", "single", "group"],
+  );
+});
+
 test("无条件分组：两条消息之间只有一个调用也成组", () => {
   const only = tool("read");
   const segments = groupShareItems([user(), only, user()]);
@@ -122,6 +130,14 @@ test("首尾的空助手轮不产出任何段，整段只有空助手轮时什�
     ["group"],
   );
   assert.deepEqual(groupShareItems([assistant(""), assistant("")]), []);
+});
+
+test("被中断且没留下正文的那一轮跟空轮一样吞掉（不因为「已中断」就重新切组）", () => {
+  const items = [tool("read"), assistant("", { stopReason: "aborted" }), bash("a")];
+  assert.deepEqual(
+    groupShareItems(items).map((s) => s.kind),
+    ["group"],
+  );
 });
 
 test("行分类：一条条目画成什么（透明 / 正文气泡 / 报错行 / 工具 / 命令 / 摘要 / 技能 / 提示）", () => {
