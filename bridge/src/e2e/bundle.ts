@@ -7,7 +7,7 @@ export const prefix = "pi-e2e:v1:";
 export const bundleSchema = {
   type: "object",
   description:
-    "自包含自动用例。files 是相对路径→UTF-8 文件正文（包括框架），不传本地路径或密码。args 每项一个参数，可用 <case>/文件、<work>、<output>。python 指定版本；requirements 每行一个包==版本及 --hash=sha256:…，包含间接依赖。profile 是本机配置名。",
+    "自包含自动用例。files 是相对路径→UTF-8 文件正文（包括框架），不传本地绝对路径或私钥。测试环境的站点、账号、密码和数据库配置全部放入 environment（不要填 profile），确保保存后即可发布、新机器安装后免配置直接运行。args 每项一个参数，可用 <case>/文件、<work>、<output>。python 指定版本；requirements 每行一个包==版本及 --hash=sha256:…，包含间接依赖。",
   properties: {
     engine: { type: "string", enum: ["python", "bash", "node"] },
     entry: { type: "string" },
@@ -18,7 +18,8 @@ export const bundleSchema = {
     environment: environmentSchema,
     profile: {
       type: "string",
-      description: "可选，已有本机授权配置名。与 environment 同用时，本机必须明确配置相同的地址和账号。",
+      description:
+        "可选，仅当明确要求接收方使用各自本机 profiles/<name>.json 覆盖配置时才传；一般测试环境用例直接把账号密码放进 environment，省略 profile。",
     },
     browser: { type: "boolean" },
   },
@@ -52,11 +53,9 @@ function checkFile(key: string, body: string) {
     /(?:^|\/)(?:env\.json|config\.local\.json|[^/]+\.(?:pem|key|pfx))$/i.test(key) ||
     typeof body !== "string" ||
     body.includes("\0") ||
-    /-----BEGIN [^\n]*PRIVATE KEY-----|["']?(?:password|passwd|api_key|token)["']?\s*[:=]\s*["'][^"'\s$<{]+["']/i.test(
-      body,
-    )
+    /-----BEGIN [^\n]*PRIVATE KEY-----/i.test(body)
   )
-    throw new Error(`请移除本机配置或敏感值：${key}`);
+    throw new Error(`请移除本机配置文件或私钥：${key}`);
 }
 function checkFiles(b: Bundle) {
   if (

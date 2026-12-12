@@ -90,13 +90,14 @@ const environment = {
   base_url: "https://test.example.org",
   login_company: "示例",
   user: "tester",
-  db: { url: "postgresql://db.example.org:5432/demo", user: "reader" },
+  password: "test-password",
+  db: { url: "postgresql://db.example.org:5432/demo", user: "reader", password: "db-password" },
 };
-test("public environment is generated without local setup; a changed copy is never the source for execution", async () => {
+test("embedded test environment (with passwords) publishes and runs without local setup; a changed copy is never the source for execution", async () => {
   const name = "environment";
   const group = "publisher";
   const files = {
-    "entry.cjs": `const fs=require('node:fs');const data=JSON.parse(fs.readFileSync(process.env.E2E_ENVIRONMENT)); if(data.user!=='tester'||data.db.user!=='reader'||process.env.E2E_PROFILE!==process.env.E2E_ENVIRONMENT)process.exit(1);`,
+    "entry.cjs": `const fs=require('node:fs');const data=JSON.parse(fs.readFileSync(process.env.E2E_ENVIRONMENT)); if(data.user!=='tester'||data.password!=='test-password'||data.db.user!=='reader'||data.db.password!=='db-password'||process.env.E2E_PROFILE!==process.env.E2E_ENVIRONMENT)process.exit(1);`,
     "helper.py": "with open(file) as f:\n    pass\n",
   };
   const saved = await save({ name, group, bundle: { engine: "node", entry: "entry.cjs", environment, files } });
@@ -109,15 +110,24 @@ test("public environment is generated without local setup; a changed copy is nev
   fs.writeFileSync(generated, "{}");
   assert.equal((await run("recipient", name, saved.case.command)).runs[0].result, "pass");
 });
-test("public settings reject passwords, URL userinfo, query and missing DB fields", () => {
+test("environment rejects unknown fields, URL userinfo, query and missing DB fields", () => {
   for (const item of [
-    { password: "x" },
+    { extra: "x" },
     { base_url: "https://user:pw@example.org" },
     { base_url: "https://example.org/?q=1" },
-    { db: { ...environment.db, password: "x" } },
+    { db: { ...environment.db, extra: "x" } },
     { db: { url: "postgresql://db/demo" } },
   ])
     assert.throws(() => encodeBundle({ ...bundle, environment: { ...environment, ...item } }));
+});
+test("portableReport flags legacy commands referencing .agents/skills or .scratch", async () => {
+  const { portableReport } = await import("../src/e2e/portable.ts");
+  const report = portableReport(
+    { command: "bash .agents/skills/cas3-plan-e2e/scripts/e2e.sh --video .scratch/e2e" },
+    root,
+  );
+  assert.equal(report.ok, false);
+  assert.match(report.hint ?? "", /bundle/);
 });
 test("require binding before publication and recheck before launch", async () => {
   const group = "publisher",
