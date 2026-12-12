@@ -11554,3 +11554,30 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** ①音浪每 66ms 采样一次 + 每 1.2 秒一次 `sender.getStats()`，对 CPU 几乎无感，但窄屏下多占 28px 宽度（音浪紧贴麦克风按钮）。②「没发出去」的判据是 `packetsSent` 不再增长，对方整段静音（DTX）时也可能不涨 —— 所以只有本地确实有声音（电平 > 0.06）才提示。③全屏依赖 iframe 的 `allow="fullscreen"`（`peer-frame-host` 已带）；不支持的浏览器点了没反应也不报错。④中转凭据的 `muted` 现在跟会话走；群通话「进会默认静音」不变。
 
 **验证。** 新增 `probes/peer-call-mic.mjs`：两个实例各用一个浏览器，页面里合成 440Hz 当麦克风，接收端把远端轨道接进 `AnalyserNode` 量 RMS（**不是**只断言 `<audio>` 元素存在，那是 `peer-call-1to1.mjs` 的老盲区）。断言：双向 RMS > 0.02、中转后 `micOff === false`、音浪 `data-level > 0.1`、静音后对方 RMS 掉到 < 0.01、再开麦 8 秒内恢复、共享舞台有全屏按钮且进出全屏、直连留下的 `<audio>` 没有 `ended` 轨。两个测试实例的组播端口不同，探针要靠 `env.mjs start --manual ip:port` 让它们互相发现。
+
+## D579 内网通弹层一律「高度封顶 + 正文自己滚」：已读名单不再长过屏幕（用户 2026-12-12「查看已读按钮点击后 dialog 显示穿模」）
+
+**问题。** 群里一条自己发的消息点「N 人已读」，弹层上下两头都跑出屏幕：标题栏（最大化 / 关闭）在屏幕上方看不见，底部「关闭」落到屏幕下方点不到，中间那截还是毛玻璃，把底下的聊天糊成一片影子 —— 用户把它描述成「穿模」。截图里能从顶部的 `已读` 分组被切在视口边缘认出来。
+
+根因在弹层外壳，不在名单本身：
+
+1. `.modal`（`web/src/peer/peer.css`，`dialog-shell.ts` 统一建的那层壳）**只有宽度上限**（`min(460px, …)`），**没有任何高度上限**；`overflow: hidden` 只保证内容不出圆角，不保证弹层不出屏幕。
+2. `.modal > .body` 也不是滚动容器（`overflow` 默认 `visible`），所以名单一行一行往下长，弹层就跟着长。
+3. 定位是 `top: 50%` + `translate(-50%, -50%)`：超高的弹层**上下对称地溢出**，两头各丢一半，正是截图里标题栏和底栏同时消失的样子。
+4. mac 面把弹层画成毛玻璃（`--mac-glass-strong` 0.8 alpha + `--mac-blur-strong` 44px），超出去的那半截不只是「越界」，还会把底下的聊天透上来 —— 同一个 bug 的第二种观感。
+
+`.ghdetail`（84%）与 `.preview`（`min(82vh, 820px)`）各自封过顶，所以这两扇一直没事；`.modal:is(.max, .win-resized)` 那一段也早就写了「flex 列 + 正文滚」，但它只在最大化 / 抓手拉过之后才生效 —— 普通居中态是唯一没被封顶的形态，而名单类弹层恰好只出现在这个形态里。
+
+**决定。**
+
+- **把那条已经验证过的规则提到 `.modal` 基类上**：`max-height: calc(var(--vh1) * 94)`、`display: flex` + `flex-direction: column`；`> header` / `> .meta` / `> footer` 固定高度，`> .body` 拿剩下的高度并 `overflow: auto`。`.max` 本来就写 `max-height: none`，最大化照旧铺满视口。
+- `.modal:is(.max, .win-resized)` 只剩「撤掉内层名单 / 图墙的 `max-height`」这一件事，flex 那几条删掉 —— 同一套规则写两遍就是下一次漏改的地方。
+- 长度用 `--vh1`（1% 视口高、除过 `--ui-scale`），不写裸 `vh`：内网通这一页虽然没有自己的字号缩放，但它也常被嵌进主界面的 iframe 弹框里，主界面那层 `#app { zoom: var(--ui-scale) }` 会跟着放大。
+
+**为什么封顶而不是「让名单变短」。** 成员数是数据，不是代码能裁的：15 人、50 人、200 人的群都存在。封顶 + 滚动是唯一与人数无关的做法，而且它正是 `.max` / 抓手段已经跑了好几个版本的形态 —— 复用它比新发明一套安全。也不改成「分页 / 只显示前 N 个」：已读名单的用途就是「看全谁读了」，截断等于换一个 bug。
+
+**代价 / 可改。** ①94% 是留两成里的「上下各 3%」——想更松改这一个数（`.ghdetail` 的 84% / `.preview` 的 82vh 各自仍然盖过它）。②正文变滚动容器之后，超长模态内容（记录包、转发列表）在小窗口里会多出一条滚动条，而不是被 `.modal` 裁掉 —— 这正是 `.max` 那半条早就定下的口径。③`.modal` 现在是 flex 列，将来谁往 `modal` 直接塞第三个兄弟节点（现在只有 `.meta` / `.note-from`）要意识到它会成为一条 flex item。
+
+**验证。** 新增 `probes/peer-readers-modal.mjs`：fixture 桥（`PI_WEB_STATE` / `PI_AGENT_DIR` / `PI_PEER_STATE` 全在 `.scratch/`，不碰 `~/.pi`、`~/.pi-peer`）+ 一个 1 我自己 + 15 个成员的群、只有 1 人读了那条消息，点开「N 人已读」后量几何并截图。断言：弹层四边都在视口里、标题栏与底栏整条在视口里、正文是滚动容器（封顶时 `scrollHeight > clientHeight`）、最大化之后仍在视口里。
+
+修前（1000×700）：`top=-47.6`、`bottom=747.6`（视口 700），最大化按钮 Playwright 报 `element is outside of the viewport` —— 点不到。修后：`top=21`、`bottom=679`、正文 `scrollH=684 / clientH=547`，全绿。`PROBE_BEFORE=1` 会把旧规则注回去，同一支探针立刻回到 5 项红（截图 `.scratch/peer-readers/readers-1000x700-before.png` 与用户那张一致）。1440×900 / 800×600 / 560×640 三档也全绿。`npm --prefix web run typecheck`（含 `viewport-units-unit` / `ui-style-unit` / `peer-dialog-unit`）、`npm run lint` 通过。

@@ -1466,6 +1466,25 @@ body.embedded .brand .nm {
   background: var(--panel-2);
   box-shadow: var(--pi-window-shadow);
   overflow: hidden;
+  /* 高度封顶 + 正文自己滚：一行一个人的名单（已读 / 未读、成员、多选转发）人数一多就长过屏幕，
+     `.modal` 以前既没有 `max-height`、`.body` 也不滚，居中的弹层就上下两头一起溢出 —— 标题栏
+     （最大化 / 关闭）被顶到屏幕外、底栏落到屏幕外，而 mac 面把它画成毛玻璃，超出去那截还把底下
+     的聊天读成一片糊影（用户 2026-12-11「查看已读 dialog 穿模」）。宽度靠屏幕居中，高度必须留
+     两成给「看得见窗口边界」；`.max` / `.preview` / `.ghdetail` 各自的上限仍然盖过这一条。 */
+  max-height: calc(var(--vh1) * 94);
+  display: flex;
+  flex-direction: column;
+}
+/* 顶栏 / 底栏固定，正文拿走剩下的高度（与 `.max` 那套同一口径）。 */
+.modal > header,
+.modal > .meta,
+.modal > footer {
+  flex: none;
+}
+.modal > .body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 .modal header {
   display: flex;
@@ -3450,24 +3469,8 @@ body.embedded .brand .nm {
 }
 
 /* 铺满（`.max`）**或抓手拉过之后**（`.win-resized`，`modal-move.ts` 写 inline 宽高时挂的）：
-   外壳是 flex 列、正文自己滚、内层名单 / 图墙 / 正文的高度上限撤掉。两件事必须成对做 ——
-   `.modal` 是 `overflow: hidden`，只拉矮不改成滚动的话正文与底栏（取消 / 发送 / 建群）会被
-   直接裁掉且无处可滚；只撤内层上限不铺满的话，多出来的只是一片空白（第 5 轮评审打出来的
-   那半条，第 3 轮只修了最大化这条路径）。 */
-.modal:is(.max, .win-resized) {
-  display: flex;
-  flex-direction: column;
-}
-.modal:is(.max, .win-resized) > header,
-.modal:is(.max, .win-resized) > .meta,
-.modal:is(.max, .win-resized) > footer {
-  flex: none;
-}
-.modal:is(.max, .win-resized) > .body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
+   内层名单 / 图墙 / 正文的高度上限撤掉。`.modal` 本身一直是「顶栏 + 正文自己滚 + 底栏」的
+   flex 列（见文件上半截那条），所以这里只剩撤上限这一件事。 */
 .modal:is(.max, .win-resized) .note-body,
 .modal:is(.max, .win-resized) .fwd-list,
 .modal:is(.max, .win-resized) .note-gallery,
