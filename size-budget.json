@@ -41,7 +41,7 @@
     "web/src/context.ts": 1024,
     "web/src/dirpicker.ts": 1020,
     "web/src/display-sheet.ts": 1599,
-    "web/src/ext-manager.ts": 1883,
+    "web/src/ext-manager.ts": 1879,
     "web/src/jira.ts": 2502,
     "web/src/mail.ts": 1830,
     "web/src/notes/editor.ts": 809,

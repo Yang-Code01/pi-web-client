@@ -9,6 +9,7 @@
  * 与「勾上要发」挤在同一个目标上。记在 D565。
  */
 import { createEl as el } from "../chat.ts";
+import { askChoice } from "../confirm.ts";
 import { tr } from "../i18n/index.ts";
 import { E2E_DEFAULT_CATS, e2eCatLabel } from "../lan-market-query.ts";
 import { pushEscLayer } from "../modal.ts";
@@ -98,11 +99,22 @@ export function onPublished(host: E2eHost, raw: unknown): void {
     host.flash(tr("已发布 {p1} 条用例", { p1: total }));
     return;
   }
-  const head = failed
-    .slice(0, 3)
-    .map((f) => `${f.name ?? ""} - ${f.error ?? ""}`)
-    .join("; ");
-  host.flash(tr("{p1} 条发布失败：{p2}", { p1: failed.length, p2: head }), true);
+  showPublishErrors(failed, total);
+}
+
+export function showPublishErrors(failed: { name?: string; error?: string }[], total = failed.length): void {
+  const groups = new Map<string, string[]>();
+  for (const f of failed) {
+    const reason = f.error?.trim() ? f.error.trim() : tr("操作失败");
+    const names = groups.get(reason) ?? [];
+    if (f.name) names.push(f.name);
+    groups.set(reason, names);
+  }
+  const details = Array.from(groups, ([reason, names]) =>
+    [reason, ...names.map((name) => `• ${name}`)].join("\n"),
+  ).join("\n\n");
+  const title = tr("用例发布失败（{p1}/{p2}）", { p1: failed.length, p2: Math.max(total, failed.length) });
+  void askChoice(title, [{ id: "ok", label: tr("知道了"), primary: true }], details, true);
 }
 
 /** 右栏标题行的「发布」：只发当前这一条。 */

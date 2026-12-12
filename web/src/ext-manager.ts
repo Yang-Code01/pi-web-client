@@ -34,6 +34,7 @@ import {
   type LanSub,
 } from "./lan-market-filter.ts";
 import { lanE2eCategories, readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-market-query.ts";
+import { showPublishErrors } from "./e2e/publish.ts";
 import { openLanUpload } from "./lan-market-e2e.ts";
 import { type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
@@ -1860,14 +1861,9 @@ export class ExtManager {
         this.lanUploading = false;
         this.lanProgress = null;
         // 回包是 `any`：先收成一块带类型的，后面的取值就不会踩 no-unsafe-member-access。
-        const up = msg as { failed?: { error?: string }[]; total?: number };
-        const failed = up.failed ?? [];
-        this.host.flashSettings(
-          failed.length
-            ? tr("{p1} 个包没传上去：{p2}", { p1: failed.length, p2: failed[0]?.error ?? "" })
-            : tr("已上传 {p1} 个用例包", { p1: up.total ?? 0 }),
-          failed.length > 0,
-        );
+        const up = msg as { failed?: { name?: string; error?: string }[]; total?: number };
+        if (up.failed?.length) showPublishErrors(up.failed, up.total);
+        else this.host.flashSettings(tr("已上传 {p1} 个用例包", { p1: up.total ?? 0 }), false);
         this.requestLanMarket();
         this.paintExtIfOpen();
         break;

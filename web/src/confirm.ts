@@ -23,11 +23,11 @@ export interface ChooseButton {
  * 弹一个小框，返回被点的 id；Esc / 关掉都返回 `"cancel"`。
  * `body` 是标题下面那段说明（可以有多行），不传就只有一行标题。
  */
-export function askChoice(title: string, buttons: ChooseButton[], body?: string): Promise<string> {
+export function askChoice(title: string, buttons: ChooseButton[], body?: string, details = false): Promise<string> {
   return new Promise((resolve) => {
     // dialog-geom: 不装抓手 —— alert 形的小确认框，几行字
     const back = markSurface(el("div", "choose-back"), "window", { enter: "alert" });
-    const box = el("div", "choose");
+    const box = el("div", details ? "choose choose-details" : "choose");
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-modal", "true");
     box.setAttribute("aria-label", title);

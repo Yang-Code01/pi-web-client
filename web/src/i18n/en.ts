@@ -6222,7 +6222,7 @@ export const en: Dict = {
   "正在发布 {p1} 条用例：结果看「插件与 MCP → 局域网市场」": (p) =>
     `Publishing ${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"}; results show under Plugins & MCP → LAN market`,
   "已发布 {p1} 条用例": (p) => `Published ${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"}`,
-  "{p1} 条发布失败：{p2}": "{p1} failed to publish: {p2}",
+  "用例发布失败（{p1}/{p2}）": "Failed to publish {p1} of {p2} cases",
   先在左边选一个组: "Pick a group on the left first",
   再开一个: "Start another",
   删除失败: "Delete failed",
@@ -6300,7 +6300,6 @@ export const en: Dict = {
   通过公网访问时只能看: "Read-only when reached through the tunnel",
   "正在上传 {p1} 个用例包…": (p) => `Uploading ${p.p1} case ${Number(p.p1) === 1 ? "package" : "packages"}…`,
   "已上传 {p1} 个用例包": (p) => `Uploaded ${p.p1} case ${Number(p.p1) === 1 ? "package" : "packages"}`,
-  "{p1} 个包没传上去：{p2}": "{p1} package(s) failed to upload: {p2}",
   "选 .zip 传到市场：包里放 CASE.md 与 case.json，可以平铺，也可以套一层目录":
     "Upload .zip files to the market: each holds CASE.md and case.json, flat or one folder deep",
   "选 .zip 传到市场：包里放 CASE.md 与 case.json（可以平铺，也可以套一层目录）。传上去的是市场条目，本机库里不会多一份。":

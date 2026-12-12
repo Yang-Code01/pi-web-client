@@ -17,7 +17,7 @@ import type { SheetHost } from "../sheet-host.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
 import { paintEditor, type Draft } from "./editor.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
-import { onPublished, publishGroupButton, publishOneButton } from "./publish.ts";
+import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
 import "./e2e.css";
 
 export interface E2eMeta {
@@ -96,6 +96,7 @@ interface E2eFrame {
   to?: string;
   sessionId?: string;
   message?: string;
+  op?: string;
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
@@ -282,6 +283,7 @@ export class E2eLibrary {
   }
 
   private onError(msg: E2eFrame): void {
+    if (msg.op === "publish" || msg.op === "e2e.publish") return showPublishErrors([{ error: msg.message }]);
     this.error = msg.message ?? tr("操作失败");
     this.paint();
   }

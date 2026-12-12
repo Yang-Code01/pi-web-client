@@ -233,14 +233,15 @@ export function bundleReport(b: Bundle): PortableReport {
     .map(([file, text]) => ({ file, paths: textForeign(text) }))
     .filter((s) => s.paths.length)
     .slice(0, 10);
-  let publisherReady = true;
+  let profileError = "";
   if (b.profile) {
     try {
       localProfile(b.profile, b.environment);
-    } catch {
-      publisherReady = false;
+    } catch (err) {
+      profileError = err instanceof Error ? err.message : "本机授权配置不可用";
     }
   }
+  const publisherReady = !profileError;
   const configuration: PortableReport["configuration"] = {
     mode: b.profile ? "local-profile" : b.environment ? "embedded" : "none",
     publisherReady,
@@ -249,7 +250,7 @@ export function bundleReport(b: Bundle): PortableReport {
   const ok = publisherReady && !scripts.length;
   const hint = [
     scripts.length ? "请移除脚本中的本机路径。" : "",
-    !publisherReady ? "本机授权配置缺失、无效或与环境不匹配，当前仅保存草稿。" : "",
+    profileError ? `${profileError}\n当前仅保存草稿。` : "",
     b.profile ? "接收方也必须已有匹配授权，不能视为免配置用例。" : "",
   ].join("");
   return { ok, foreign: [], scripts, configuration, ...(hint ? { hint } : {}) };
