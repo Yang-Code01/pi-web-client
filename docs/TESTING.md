@@ -85,6 +85,7 @@ node --experimental-transform-types probes/peer-call-audio-50.mjs     # 50 人�
 node probes/peer-call-reconnect.mjs                                   # 通话中刷新后 30 秒内自动重连（#974）
 node probes/peer-call-mic.mjs                                         # 1:1 真实音频闭环：双向远端 RMS、中转后不静音、音浪电平、共享全屏（D578）
 node probes/peer-call-multitab.mjs                                    # 第二个标签不能抢答（#974）
+node probes/peer-readers-modal.mjs                                    # 群里「N 人已读」名单弹层：四边在视口里、标题栏与底栏点得到、正文自己滚（D579，fixture 桥 + 真 Chromium）
 node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
 node probes/runtime-row-actions.mjs                                   # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步（4 秒自退、重画不丢）、随手问不给按钮、三语不缺键（D573，桩桥 + 真 Chromium）
 node bridge/tests/preview-tool.mjs                                    # open_preview 的回环路由：只投给正在看这个会话的页面，没有页面就明确失败（#224，假 pi）
