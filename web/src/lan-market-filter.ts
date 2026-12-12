@@ -307,10 +307,6 @@ export interface LanRowActions {
   install: (it: LanMarketItem) => void;
   uninstall: (it: LanMarketItem) => void;
   remove: (it: LanMarketItem) => void;
-  /** 回归用例那一页：有命令的条目「执行」（没装会先装），D566。 */
-  run?: (it: LanMarketItem) => void;
-  /** 回归用例那一页：手工用例「交给 agent 做」（只预填不发送）。 */
-  handoff?: (it: LanMarketItem) => void;
 }
 
 /** 市场里的一行：左边是说明（名字 / 标签 / 描述 / 原发布者 / 依赖与备注），右边三个动作。 */
@@ -358,9 +354,6 @@ function rowName(it: LanMarketItem): HTMLElement {
 
 function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   const acts = el("div", "login-acts");
-  // 回归用例：先给「执行 / 安装并执行 / 交给 agent 做」—— 装 / 卸是维护动作，跑起来才是这页的目的（D566）。
-  const go = runButton(it, a);
-  if (go) acts.append(go);
   const install = el(
     "button",
     it.installed && !it.hasUpdate ? "btn" : "btn primary",
@@ -375,17 +368,6 @@ function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   if (a.selfNodeId === it.publisher)
     acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it), `remove:${it.key}`));
   return acts;
-}
-
-/** 回归用例那一颗（D566）：有命令的给「执行 / 安装并执行」，手工用例给「交给 agent 做」。 */
-function runButton(it: LanMarketItem, a: LanRowActions): HTMLButtonElement | null {
-  if (it.type !== "e2e" || (!a.run && !a.handoff)) return null;
-  const hasCmd = Boolean(it.e2e?.command?.trim());
-  const label = hasCmd ? (it.installed ? tr("执行|run") : tr("安装并执行")) : tr("交给 agent 做");
-  const go = el("button", "btn primary", label);
-  go.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
-  go.onclick = () => (hasCmd ? a.run?.(it) : a.handoff?.(it));
-  return go;
 }
 
 /**

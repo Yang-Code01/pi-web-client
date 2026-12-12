@@ -29,6 +29,8 @@ export interface MarketE2e {
   expect: string;
   cwd: string;
   jira: string;
+  suite?: string;
+  dependsOn?: string[];
 }
 
 export interface MarketRecord {
@@ -148,6 +150,14 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
   const o = raw?.e2e;
   if (!o || typeof o !== "object" || Array.isArray(o)) return undefined;
   const one = o as Record<string, unknown>;
+  const suite = str(one.suite, 120).trim();
+  const dependsOn = Array.isArray(one.dependsOn)
+    ? (one.dependsOn as unknown[])
+        .filter((s: unknown): s is string => typeof s === "string")
+        .map((s) => s.trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, 64)
+    : [];
   return {
     group: str(one.group, 120),
     name: str(one.name, 120),
@@ -155,6 +165,8 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
     expect: str(one.expect, 4000),
     cwd: str(one.cwd, 1000),
     jira: str(one.jira, 40),
+    ...(suite ? { suite } : {}),
+    ...(dependsOn.length ? { dependsOn } : {}),
   };
 }
 

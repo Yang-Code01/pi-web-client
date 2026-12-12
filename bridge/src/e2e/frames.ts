@@ -13,7 +13,15 @@ import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere 
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { prefix } from "./bundle.ts";
-import { abortBatch, abortBundle, runBatch, runBundle, runningBundle, runningBundles } from "./runner.ts";
+import {
+  abortBatch,
+  abortBundle,
+  runBatch,
+  runBundle,
+  runningBatches,
+  runningBundle,
+  runningBundles,
+} from "./runner.ts";
 import { e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
@@ -108,6 +116,7 @@ const HANDLERS: Record<string, Handler> = {
       cases,
       mcp: e2eMcpInfo(),
       running: runningBundles(),
+      batches: runningBatches(),
     });
   },
 
@@ -477,8 +486,12 @@ export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = 
   return lines.filter((l) => l !== undefined).join("\n");
 }
 
-/** 批量串行执行一组用例包（按页面已排好的依赖顺序，忽略单条失败跑完）。 */
+/** 批量串行执行一组用例包（按页面已排好的依赖顺序，忽略单条失败跑完；单任务互斥）。 */
 async function runBatchCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
+  if (runningBatches().length > 0) {
+    ctx.send({ type: "e2e.error", op: "run.batch", message: "已有批量任务正在执行，请等待完成或中止后再试" });
+    return;
+  }
   const group = str(msg.group);
   const suite = str(msg.suite);
   const batchId = str(msg.batchId) || `batch-${Date.now()}`;

@@ -6,7 +6,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { lanE2eBody } from "./lan-market-e2e.ts";
+import { lanE2eBody, type LanE2eNotice, type LanE2eSelection } from "./lan-market-e2e.ts";
 import {
   applyLanFilter,
   lanMarketBody,
@@ -17,7 +17,7 @@ import {
   type LanRowActions,
   type LanSub,
 } from "./lan-market-filter.ts";
-import type { LanE2eFilter } from "./lan-market-query.ts";
+import type { LanE2eFilter, LanMarketE2eGroup } from "./lan-market-query.ts";
 import { lanPublishForm, type LanPublishState } from "./lan-publish-form.ts";
 import type { LanMarketItem, LanMarketPeer, LanMarketSource } from "./ext-manager.ts";
 
@@ -51,7 +51,18 @@ export interface LanMarketPageCtx {
   onRefresh: () => void;
   onSources: () => void;
   acts: LanRowActions;
-  e2e: LanPaneFilter<LanE2eFilter> & { onUpload: (items: LanMarketItem[]) => void };
+  e2e: {
+    filter: LanE2eFilter;
+    sel: LanE2eSelection;
+    notice: LanE2eNotice | null;
+    onDismissNotice: () => void;
+    onGoLibrary: (group?: string, name?: string) => void;
+    onChange: () => void;
+    onRepaint: () => void;
+    onUpload: (items: LanMarketItem[]) => void;
+    onInstallGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
+    onDeleteGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
+  };
   plugin: LanPaneFilter<LanFilter>;
   libraryPage: () => HTMLElement;
   publish: {
@@ -99,12 +110,17 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
       lanE2eBody({
         items: e2eItems,
         filter: ctx.e2e.filter,
-        visible: ctx.e2e.visible,
+        sel: ctx.e2e.sel,
+        acts,
+        notice: ctx.e2e.notice,
+        onDismissNotice: ctx.e2e.onDismissNotice,
+        onGoLibrary: ctx.e2e.onGoLibrary,
         ro: acts.ro,
-        rowOf: (it) => lanMarketRow(it, acts),
         onChange: ctx.e2e.onChange,
-        onVisible: ctx.e2e.onVisible,
+        onRepaint: ctx.e2e.onRepaint,
         onUpload: () => ctx.e2e.onUpload(e2eItems),
+        onInstallGroup: ctx.e2e.onInstallGroup,
+        onDeleteGroup: ctx.e2e.onDeleteGroup,
       }),
     );
     return;

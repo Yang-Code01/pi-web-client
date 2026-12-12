@@ -223,3 +223,73 @@ test("D566：回归用例那一页只认 e2e 条目，分类按整段匹配，�
     ["下单"],
   );
 });
+
+test("Issue #1021：回归用例市场按 (publisher, group) 聚合、子组拆分与依赖拓扑排序", () => {
+  const items = [
+    item({
+      key: "p1:2",
+      publisher: "p1",
+      nickname: "我",
+      type: "e2e",
+      name: "02-下单",
+      at: 200,
+      installed: true,
+      hasUpdate: true,
+      e2e: { group: "JIRA-1", name: "02-下单", suite: "主流程", dependsOn: ["01-登录"], command: "cmd", expect: "" },
+    }),
+    item({
+      key: "p1:1",
+      publisher: "p1",
+      nickname: "我",
+      type: "e2e",
+      name: "01-登录",
+      at: 100,
+      installed: true,
+      hasUpdate: false,
+      e2e: { group: "JIRA-1", name: "01-登录", suite: "主流程", command: "cmd", expect: "" },
+    }),
+    item({
+      key: "p1:3",
+      publisher: "p1",
+      nickname: "我",
+      type: "e2e",
+      name: "03-退款",
+      at: 150,
+      installed: false,
+      e2e: { group: "JIRA-1", name: "03-退款", suite: "售后", command: "", expect: "" },
+    }),
+    item({
+      key: "p2:1",
+      publisher: "p2",
+      nickname: "张工",
+      type: "e2e",
+      name: "01-压测",
+      at: 50,
+      installed: false,
+      e2e: { group: "JIRA-1", name: "01-压测", command: "cmd", expect: "" },
+    }),
+  ];
+  const groups = q.lanE2eGroups(items, "p1");
+  assert.equal(groups.length, 2, "不同发布者的同名组必须分开聚合");
+  assert.equal(groups[0].publisher, "p1");
+  assert.equal(groups[0].group, "JIRA-1");
+  assert.equal(groups[0].isMine, true);
+  assert.equal(groups[0].installedCount, 2);
+  assert.equal(groups[0].updatableCount, 1);
+  assert.deepEqual(
+    groups[0].items.map((x) => x.name),
+    ["01-登录", "02-下单", "03-退款"],
+    "组内用例应按 dependsOn 拓扑排序",
+  );
+  assert.deepEqual(groups[0].suites, [
+    { suite: "售后", count: 1 },
+    { suite: "主流程", count: 2 },
+  ]);
+  assert.deepEqual(
+    q.lanE2eGroupCases(groups[0], "主流程").map((x) => x.name),
+    ["01-登录", "02-下单"],
+  );
+  assert.equal(groups[1].publisher, "p2");
+  assert.equal(groups[1].isMine, false);
+  assert.deepEqual(groups[1].suites, []);
+});

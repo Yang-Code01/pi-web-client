@@ -412,3 +412,63 @@ test("D566：没正文 / 坏 case.json / 多层目录都拒，不静默造一条
   );
   assert.throws(() => packUploadedZip(twoTops, "jira"), /多个顶层目录/);
 });
+
+test("Issue #1021：e2e 公告支持可选 suite 与 dependsOn，缺省向后兼容", () => {
+  const rec = normalizeRecord({
+    type: "e2e",
+    e2e: {
+      group: "JIRA-1",
+      name: "下单",
+      command: "echo hi",
+      expect: "成功",
+      cwd: "",
+      jira: "JIRA-1",
+      suite: "订单主流程",
+      dependsOn: ["登录", 123, "  ", "鉴权"],
+    },
+  });
+  assert.equal(rec.e2e.suite, "订单主流程");
+  assert.deepEqual(rec.e2e.dependsOn, ["登录", "鉴权"]);
+
+  const bridgeE2e = normalizeE2e({
+    group: "JIRA-1",
+    name: "下单",
+    suite: "订单主流程",
+    dependsOn: ["登录", "鉴权"],
+  });
+  assert.equal(bridgeE2e.suite, "订单主流程");
+  assert.deepEqual(bridgeE2e.dependsOn, ["登录", "鉴权"]);
+
+  // 上传包透出 suite 与 dependsOn
+  const raw = Buffer.from(
+    zipSync({
+      "CASE.md": new Uint8Array(Buffer.from("# 下单\n")),
+      "case.json": new Uint8Array(
+        Buffer.from(
+          JSON.stringify({
+            group: "JIRA-1",
+            name: "下单",
+            suite: "订单主流程",
+            dependsOn: ["登录"],
+            command: "echo hi",
+            expect: "成功",
+          }),
+        ),
+      ),
+    }),
+  );
+  const packed = packUploadedZip(raw, "jira");
+  assert.equal(packed.supplied.e2e.suite, "订单主流程");
+  assert.deepEqual(packed.supplied.e2e.dependsOn, ["登录"]);
+
+  // 本地用例 readE2eCase 透出 suite 与 dependsOn
+  store.saveCase({
+    group: "JIRA-1",
+    name: "下单",
+    body: "# 下单\n",
+    meta: { command: "echo hi", expect: "成功", suite: "订单主流程", dependsOn: ["登录"] },
+  });
+  const read = readE2eCase("JIRA-1", "下单");
+  assert.equal(read.e2e.suite, "订单主流程");
+  assert.deepEqual(read.e2e.dependsOn, ["登录"]);
+});

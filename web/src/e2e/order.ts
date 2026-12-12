@@ -84,3 +84,31 @@ export function dependentsMap(items: OrderableCase[]): Map<string, number> {
   }
   return counts;
 }
+
+export interface BatchButtonSnapshot {
+  group: string;
+  suite: string;
+  status: "running" | "done";
+  items: { status: string }[];
+}
+
+export type BatchButtonState =
+  { kind: "idle" } | { kind: "active"; done: number; total: number } | { kind: "blocked"; group: string };
+
+/** 批量执行按钮三态：无任务可执行 / 当前组运行中可查进度 / 其他组运行中互斥禁用。 */
+export function batchButtonState(
+  active: BatchButtonSnapshot | null | undefined,
+  group: string | null,
+  suite: string | null,
+): BatchButtonState {
+  if (active?.status !== "running") return { kind: "idle" };
+  const activeSuite = active.suite.trim() || null;
+  const targetSuite = (suite ?? "").trim() || null;
+  if (active.group === group && activeSuite === targetSuite) {
+    const done = active.items.filter(
+      (i) => i.status === "pass" || i.status === "fail" || i.status === "blocked",
+    ).length;
+    return { kind: "active", done, total: active.items.length };
+  }
+  return { kind: "blocked", group: active.group };
+}

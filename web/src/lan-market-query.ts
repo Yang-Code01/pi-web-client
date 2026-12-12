@@ -15,6 +15,7 @@
  * 状态只存本机 `localStorage`，不动 `market.list` 回包、不动协议（D558）。
  */
 import { tr } from "./i18n/index.ts";
+import { topoSortCases, type SuiteInfo } from "./e2e/order.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
 export type LanSort = "at" | "name" | "size" | "publisher";
@@ -239,4 +240,93 @@ export function saveLanE2eFilter(f: LanE2eFilter): void {
 export function applyLanE2eFilter(items: LanMarketItem[], f: LanE2eFilter): LanMarketItem[] {
   const sorted = applyLanFilter(items, { cats: [], type: "e2e", installed: false, q: f.q, sort: f.sort });
   return f.cats.length ? sorted.filter((it) => f.cats.includes(e2eCatOf(it))) : sorted;
+}
+
+/** 回归用例市场三栏按 `(publisher, group)` 聚合后的用例组。 */
+export interface LanMarketE2eGroup {
+  key: string;
+  group: string;
+  publisher: string;
+  publisherLabel: string;
+  isMine: boolean;
+  items: LanMarketItem[];
+  suites: SuiteInfo[];
+  installedCount: number;
+  updatableCount: number;
+  latestAt: number;
+}
+
+/** 一条市场回归用例归属的组名：优先读公告的 `e2e.group`，缺省退回分类名。 */
+export function lanE2eGroupName(it: LanMarketItem): string {
+  const g = it.e2e?.group?.trim() ?? "";
+  return g || e2eCatOf(it);
+}
+
+function itemCaseName(it: LanMarketItem): string {
+  const n = it.e2e?.name?.trim() ?? "";
+  return n || it.name || it.id;
+}
+
+function sortMarketCases(items: LanMarketItem[]): LanMarketItem[] {
+  const wrapped = items.map((item) => ({
+    name: itemCaseName(item),
+    suite: item.e2e?.suite?.trim() ?? "",
+    dependsOn: item.e2e?.dependsOn ?? [],
+    item,
+  }));
+  return topoSortCases(wrapped).map((w) => w.item);
+}
+
+function groupSuitesOf(items: LanMarketItem[]): SuiteInfo[] {
+  if (!items.some((it) => Boolean(it.e2e?.suite?.trim()))) return [];
+  const counts = new Map<string, number>();
+  for (const it of items) {
+    const s = it.e2e?.suite?.trim() ?? "";
+    counts.set(s, (counts.get(s) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([suite, count]) => ({ suite, count }))
+    .sort((a, b) => {
+      if (!a.suite) return 1;
+      if (!b.suite) return -1;
+      return a.suite.localeCompare(b.suite, "zh-Hans-CN");
+    });
+}
+
+/** 将回归用例市场条目按 `(publisher, group)` 聚合，组内按 `dependsOn` 拓扑排序。 */
+export function lanE2eGroups(items: LanMarketItem[], selfNodeId: string | null): LanMarketE2eGroup[] {
+  const map = new Map<string, LanMarketItem[]>();
+  for (const it of items) {
+    const group = lanE2eGroupName(it);
+    const key = `${it.publisher}\u0000${group}`;
+    const list = map.get(key) ?? [];
+    list.push(it);
+    map.set(key, list);
+  }
+  const out: LanMarketE2eGroup[] = [];
+  for (const [key, list] of map) {
+    const first = list[0];
+    const group = lanE2eGroupName(first);
+    const sorted = sortMarketCases(list);
+    const who = first.nickname || first.hostname || first.publisher.slice(0, 8);
+    out.push({
+      key,
+      group,
+      publisher: first.publisher,
+      publisherLabel: `${who} · ${first.publisher.slice(0, 8)}`,
+      isMine: Boolean(selfNodeId && first.publisher === selfNodeId),
+      items: sorted,
+      suites: groupSuitesOf(sorted),
+      installedCount: sorted.filter((x) => x.installed).length,
+      updatableCount: sorted.filter((x) => x.installed && x.hasUpdate).length,
+      latestAt: sorted.reduce((m, x) => Math.max(m, x.at || 0), 0),
+    });
+  }
+  return out.sort((a, b) => b.latestAt - a.latestAt || a.group.localeCompare(b.group, "zh-Hans-CN"));
+}
+
+/** 取某一组在指定子组下的用例列表（`suite === null` 表示整组）。 */
+export function lanE2eGroupCases(group: LanMarketE2eGroup, suite: string | null): LanMarketItem[] {
+  if (suite === null) return group.items;
+  return group.items.filter((it) => (it.e2e?.suite?.trim() ?? "") === suite);
 }
