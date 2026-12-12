@@ -28,6 +28,7 @@ npm run test:deps                                                     # 依赖�
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
+npm run test:models                                                   # 模型目录：两段式抓取（快那趟 -ne / 完整那趟）的 argv 与两种失败；models.json 一变就重取并广播（D150、D580，假 pi，不调模型）
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
 node probes/hydrate-scroll.mjs                                        # 切会话补页：跟流时不许抖（晚到排版的块也算，D556）
 node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）

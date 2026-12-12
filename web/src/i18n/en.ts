@@ -4655,7 +4655,7 @@ export const en: Dict = {
   "搜索文件名或路径…": "Search file name or path…",
   搜索范围: "Search scope",
   未建索引: "No index",
-  // D580：查询发出去到回包之间的「检索中」。
+  // D581：查询发出去到回包之间的「检索中」。
   "检索中…": "Searching…",
   "仍在检索…": "Still searching…",
   "正在检索 {p1}": "Searching {p1}",

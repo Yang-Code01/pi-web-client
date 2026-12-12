@@ -11,7 +11,7 @@ import { markSurface } from "./modal.ts";
  * 右栏是四列表格。真正干活的是 bridge 侧的 `fileindex.ts` —— 这里只发查询、画结果，
  * 一次查询最多 200 行，搜索框每个键都发（后端前缀段是 0.4 ms 级）。
  *
- * **检索期有一块自己的地方**（D580）：查询发出去到回包之间，表格里既不该留着上一个词的
+ * **检索期有一块自己的地方**（D581）：查询发出去到回包之间，表格里既不该留着上一个词的
  * 200 行冒充这次的结果（用户看着就像「查过了，没找到」），也不该闪一个空态就完事。
  * 所以发查询那一刻就清表 + 画检索中占位，超过 SLOW_MS 还没回包就换一句说清「桥可能被占住」。
  */
@@ -76,7 +76,7 @@ export interface FileSearchHandle {
 
 const LIMIT = 200;
 const DEBOUNCE_MS = 120;
-/** 过了这么久还没回包，就把提示换成「仍在检索」并说清桥可能被那次同步查询占住（D580）。 */
+/** 过了这么久还没回包，就把提示换成「仍在检索」并说清桥可能被那次同步查询占住（D581）。 */
 const SLOW_MS = 2000;
 const QUERY_STORAGE_KEY = "pi.filesearch.query";
 const SORT_STORAGE_KEY = "pi.filesearch.sort";
@@ -145,7 +145,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     el("div", "sys-sub", tr("输入名字的一段就行 · 点一行 = 引用到输入框 · Ctrl+Enter = 在预览里打开")),
   );
   const badges = el("div", "sys-badges");
-  // 顶栏那枚计数徽章：检索期写成「检索中…」（D580）—— 余光就能看到，不必盯着表头。
+  // 顶栏那枚计数徽章：检索期写成「检索中…」（D581）—— 余光就能看到，不必盯着表头。
   const countBadge = el("span", "sys-badge", tr("0 项"));
   const stateBadge = el("span", "sys-badge", tr("读取索引…"));
   badges.append(countBadge, stateBadge, el("span", "sys-badge", tr("Esc 关闭")));
@@ -157,7 +157,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   const closeBtn = el("button", "btn ghost", tr("关闭")) as HTMLButtonElement;
   closeBtn.type = "button";
   // 关面板前拆定时器（见 stopTimers）：面板拆了之后闭包里的定时器照旧会触发，
-  // 对着一个已经不在页面上的节点改文案（D580）。
+  // 对着一个已经不在页面上的节点改文案（D581）。
   closeBtn.onclick = () => {
     stopTimers();
     opts.onClose();
@@ -232,7 +232,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     headCell("mtime", "fse-c4", tr("修改时间")),
     el("span", "fse-c5", ""),
   );
-  // 检索期的进度条贴在表头正下方（D580）：不知道进度，但「正在跑」这件事必须看得见。
+  // 检索期的进度条贴在表头正下方（D581）：不知道进度，但「正在跑」这件事必须看得见。
   // 它是 .fse-grid 的直接子节点、不是 table 的行，所以不违反 role=table 的子节点约束。
   const bar = el("div", "fse-bar");
   bar.hidden = true;
@@ -262,7 +262,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   let qid = 0;
   let lastMs = 0;
   let volumeSig = "";
-  /** 最近一次查询的编号与发出的词：回包按 id 认领，慢查询兜底按词换文案（D580）。 */
+  /** 最近一次查询的编号与发出的词：回包按 id 认领，慢查询兜底按词换文案（D581）。 */
   let pendingId = 0;
   let pendingQ = "";
   /** SLOW_MS 的到期句柄：每次发查询重开，回包 / 换词 / 关面板时清掉。 */
@@ -414,7 +414,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
       stateBadge.dataset.state = st.state;
       scanBtn.textContent = st.state === "scanning" ? tr("暂停") : st.state === "paused" ? tr("继续") : tr("重建索引");
       // 页脚那行只属于「没在查的时候」：检索期它写的是「正在检索…」，被索引状态帧抢回去
-      // 就等于提示一闪而过（D580）。
+      // 就等于提示一闪而过（D581）。
       if (!pendingId) {
         footMeta.textContent = tr("索引 {p1} 卷 · {p2} 项 · {p3} ms", {
           p1: String(st.volumes.filter((v) => v.count > 0).length),
@@ -491,7 +491,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     timer = window.setTimeout(() => run(), DEBOUNCE_MS);
   }
 
-  // ---------------------------------------------------------------- 检索中（D580）
+  // ---------------------------------------------------------------- 检索中（D581）
 
   /**
    * 查询发出去了、回包还没到：清表、画占位、开进度条，并挂一个 SLOW_MS 的兜底。
@@ -651,7 +651,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   }
 
   function paintEmpty(): void {
-    // 检索中不归空态管（D580）：占位由 paintBusy() 自己画，慢查询兜底时也不该冒出「没找到」。
+    // 检索中不归空态管（D581）：占位由 paintBusy() 自己画，慢查询兜底时也不该冒出「没找到」。
     // 守卫必须在清空之前 —— 否则这一句就把 paintBusy() 画的 spinner 整块抹掉了（评审意见）：
     // 检索期 rows 已被 run() 置空，此时来一帧索引状态，push() 里的 `if (!rows.length) paintEmpty()`
     // 就会走到这里，把「正在检索」换回上一个词的「没找到 / 输入点什么」。
