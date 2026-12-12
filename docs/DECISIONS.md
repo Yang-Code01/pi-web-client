@@ -11582,7 +11582,8 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** 新增 `probes/peer-readers-modal.mjs`：fixture 桥（`PI_WEB_STATE` / `PI_AGENT_DIR` / `PI_PEER_STATE` 全在 `.scratch/`，不碰 `~/.pi`、`~/.pi-peer`）+ 一个 1 我自己 + 15 个成员的群、只有 1 人读了那条消息，点开「N 人已读」后量几何并截图。断言：弹层四边都在视口里、标题栏与底栏整条在视口里、正文是滚动容器（封顶时 `scrollHeight > clientHeight`）、最大化之后仍在视口里。
 
 修前（1000×700）：`top=-47.6`、`bottom=747.6`（视口 700），最大化按钮 Playwright 报 `element is outside of the viewport` —— 点不到。修后：`top=21`、`bottom=679`、正文 `scrollH=684 / clientH=547`，全绿。`PROBE_BEFORE=1` 会把旧的**高度**规则注回去（640px 宽度不注回去 —— 宽度由单独那条 `min(640, 视口 - 32)` 断言守着），并跳过「最大化」那一步：旧规则下那一排按钮在视口外，Playwright 点不动会直接抛。跳过之后它按预期打出 **5 项红**（顶边 / 底边 / 标题栏 / 底栏 / 正文滚动），退出码非 0。截图 `.scratch/peer-readers/readers-1000x700-before.png` 与用户那张一致。另外单独断言「本页给了 `::-webkit-scrollbar` 宽度」＝8px：headless 用的是 overlay 滚动条，`offsetWidth - clientWidth` 恒为 0（带样式也一样，实测过），所以只能查样式在不在，判不了就如实说判不了。1440×900 / 800×600 / 560×640 三档也全绿。`npm --prefix web run typecheck`（含 `viewport-units-unit` / `ui-style-unit` / `peer-dialog-unit`）、`npm run lint` 通过。
-## D579 改了 `models.json` 不用等缓存过期：桥盯住这个文件，内容一变就重取并广播（用户 2026-12-12「模型更新了，但是本地配置的模型列表没有更新」）
+
+## D580 改了 `models.json` 不用等缓存过期：桥盯住这个文件，内容一变就重取并广播（用户 2026-12-12「模型更新了，但是本地配置的模型列表没有更新」）
 
 **问题。** 用户在面板那边同步了上游模型（`copilot-api-panel` 的 `sync-models` 改写 `~/.pi/agent/models.json`，24 → 30 个），网页上点开模型面板还是老的那几个。排查下来 `models.json` 完全没问题（用同样的 `pi --mode rpc -ne` 子进程问一遍，30 个都在），卡的是两层缓存：
 
