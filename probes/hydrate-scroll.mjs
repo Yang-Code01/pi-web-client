@@ -1,18 +1,18 @@
 /**
- * Probe D556: 切会话的「补页」不许让正文上下抖。
+ * Probe D556 / D582: 切到长会话，只画尾部；**不自动补页**，所以正文不会上下抖。
  *
- * 背景：`chat-hydrate.ts` 切会话时只同步画尾部 60 条，其余按 24 条一块在空闲时段 `prepend` 上去。
- * 以前每块插完都走 `restoreAnchor()`（钉三次锚点）。人还在底部跟流时，钉锚等于把视口从底部
- * 往下拽一整块的高度，下一块再拽 —— 2026-12-09 实测切一个 900 条的会话，尾部最后一条消息的
- * 屏幕位置在 12 秒里被甩到 1424px（正常 1174px），就是用户说的「每个框上下几毫米抖动」。
+ * 背景：本机连接会把整段历史一次性发给前端；以前 `chat-hydrate.ts` 把尾部之外的内容按 24 条一块
+ * 在空闲时段自动 `prepend`，每块都 `follow()` 贴底。125% 缩放下 `scrollTop` 取整到设备像素，
+ * 最后一张卡片会在 0.3–0.9px 之间反复翻方向；用户看到的就是「切到已接管的长会话后，卡片连续
+ * 快速颤约 5 秒」。
  *
- * 这个探针不起 bridge：把 ChatView + chat-hydrate 打包进一张静态页，喂 400 条合成消息，
- * 然后逐帧量「离底部多远」和「最后一条消息的屏幕位置」。守两条：
+ * 现在只同步画尾部（再补到溢出），其余留在 `pending`，等用户点「载入更早」才取。这个探针守：
  *
- *  1. 跟流补页期间，每一帧都必须贴在底部（`scrollHeight - scrollTop - clientHeight <= 1`）；
- *  2. 最后一条消息的 top/bottom 全程不许动（≤ 2px 的舍入）。
+ *  1. 切过去 3 秒内消息数不增长（没有后台自动补页）；
+ *  2. 第一帧起就贴着底，最后一条消息的 bottom 不上下跳（≤ 2px）；
+ *  3. 点「载入更早」在本地插入一页，锚点不漂。
  *
- * 反例（把 `restoreAnchor` 的跟流分支删掉）实测会红在 200–250px。
+ * 不起 bridge：真 `ChatView` + `hydratedReset` 打进静态页，喂 400 条合成消息。
  *
  * Run: node probes/hydrate-scroll.mjs
  */
@@ -47,28 +47,6 @@ const chat = new ChatView(host);
 (window as any).__run = (seed: number) => {
   hydratedReset(chat, makeItems(seed, 400), { hasMore: true, total: 400 });
 };
-/** 模拟真实会话里的「晚到的排版」：代码块高亮 / 字体落位会让一块内容在插入后几十毫秒再长高。 */
-(window as any).__lateGrow = () => {
-  let n = 0;
-  const seen = new WeakSet<Element>();
-  new MutationObserver((records) => {
-    for (const rec of records) {
-      for (const node of Array.from(rec.addedNodes)) {
-        const el = node as HTMLElement;
-        if (!el.classList || !el.classList.contains("msg") || seen.has(el)) continue;
-        seen.add(el);
-        // 每块（24 条）里只有一条会「晚到地长高」——真实会话里大约就是一块里有个代码块 / 图片。
-        if (++n % 24 !== 1) continue;
-        const filler = document.createElement("div");
-        filler.style.height = "0px";
-        el.append(filler);
-        setTimeout(() => {
-          filler.style.height = "160px";
-        }, 60);
-      }
-    }
-  }).observe(host, { childList: true });
-};
 (window as any).__prepend = (seed: number) => {
   chat.prepend("", makeItems(seed, 24), true, true);
 };
@@ -88,10 +66,6 @@ const chat = new ChatView(host);
 `;
 
 await withChatPage({ name: "hydrate-scroll", entryTs }, async ({ page, check }) => {
-  // 先打开「晚到的排版」，否则合成气泡高度一次到位，量不出真实会话里那一两百像素的空当。
-  await page.evaluate(() => window.__lateGrow());
-
-  // 逐帧采样：rAF 里记一帧，跑 6 秒（400 条 = 尾部 60 + 15 块，足够补完）。
   const frames = await page.evaluate(async () => {
     const w = window;
     const out = [];
@@ -102,42 +76,41 @@ await withChatPage({ name: "hydrate-scroll", entryTs }, async ({ page, check }) 
     };
     w.__run(1);
     requestAnimationFrame(tick);
-    await new Promise((r) => setTimeout(r, 6000));
+    await new Promise((r) => setTimeout(r, 3000));
     running = false;
     return out;
   });
   check(frames.length > 30, `采到 ${frames.length} 帧（要有足够帧才能量）`);
 
-  // 第一帧通常是空列表刚 reset，从第二帧起看。
   const body = frames.slice(2).filter((f) => f.n > 0);
-  const gaps = body.map((f) => f.max - f.st);
-  const bad = body.map((f) => f.max - f.st > 1);
-  const maxGap = Math.max(...gaps);
-
-  // 补页那一两百毫秒里主线程是满的（15 块 + 每块布局），rAF 落到 20fps，一帧之内长高几百像素
-  // 是量的到的物理事实，谁也贴不住；用户看到的是「持续存在」的空当——那就是内容被甩来甩去。
-  // 所以判据是「空当不许连续超过两帧」，不是「一帧都不许有」。
-  let run = 0;
-  let worstRun = 0;
-  for (const isBad of bad) {
-    run = isBad ? run + 1 : 0;
-    worstRun = Math.max(worstRun, run);
-  }
+  const first = body[0];
   const lastFrame = body[body.length - 1];
-  const lastGap = lastFrame.max - lastFrame.st;
-  const share = bad.filter(Boolean).length / bad.length;
+  check(lastFrame.n === first.n, `3 秒内没有自动补页（消息数 ${first.n} → ${lastFrame.n}）`);
 
-  check(worstRun <= 3, `空当没有连续挂着：最长连续 ${worstRun} 帧（<=3），全场最大 ${maxGap}px`);
-  check(lastGap <= 1, `补页跑完后贴在底部：离底部 ${lastGap}px（<=1）`);
-  check(share <= 0.1, `离底部的时间占比 ${(share * 100).toFixed(1)}%（<=10%）`);
+  const gaps = body.map((f) => f.max - f.st);
+  const worst = Math.max(...gaps);
+  const bots = body.map((f) => f.bot).filter((x) => x !== null);
+  const botDrift = Math.max(...bots) - Math.min(...bots);
+  check(worst <= 1, `第一帧起就贴着底：最远离底 ${worst.toFixed(1)}px（<=1）`);
+  check(botDrift <= 2, `最后一条消息不上下跳：bottom 变动 ${botDrift.toFixed(1)}px（<=2）`);
 
-  const grew = frames[frames.length - 1].n > frames.find((f) => f.n > 0).n;
-  check(grew, `补页确实在跑（消息数 ${frames.find((f) => f.n > 0)?.n} → ${frames[frames.length - 1].n}）`);
+  // 滚到顶即加载一页：本地取，不碰桥；插在顶部，锚点不漂。
+  const before = await page.evaluate(() => window.__sample());
+  const after = await page.evaluate(async () => {
+    const root = document.querySelector(".pane.chat-scroll");
+    // 真滚轮一下才算「用户自己往上翻」：ChatView 只在 wheel / 触摸 / 键盘时关跟流。
+    root.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }));
+    root.scrollTop = 0;
+    root.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 300));
+    return window.__sample();
+  });
+  check(after.n > before.n, `滚到顶自动插进一页（${before.n} → ${after.n}）`);
+  check(after.st >= 0, "载入后滚动位置有效");
 
   // 反向：用户自己滚上去了，插块必须钉住他正在看的那一条（不许被贴底逻辑顶走）。
   const pinned = await page.evaluate(async () => {
     const root = document.querySelector(".pane.chat-scroll");
-    // 真滚轮一下才算「用户自己往上翻」：ChatView 只在 wheel / 触摸 / 键盘时关跟流。
     root.dispatchEvent(new WheelEvent("wheel", { deltaY: -160, bubbles: true }));
     root.scrollTop = Math.round((root.scrollHeight - root.clientHeight) * 0.5);
     await new Promise((r) => setTimeout(r, 120));

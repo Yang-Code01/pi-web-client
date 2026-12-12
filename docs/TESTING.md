@@ -30,7 +30,7 @@ npm run test:start-check                                              # 启动�
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
 npm run test:models                                                   # 模型目录：两段式抓取（快那趟 -ne / 完整那趟）的 argv 与两种失败；models.json 一变就重取并广播（D150、D580，假 pi，不调模型）
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
-node probes/hydrate-scroll.mjs                                        # 切会话补页：跟流时不许抖（晚到排版的块也算，D556）
+node probes/hydrate-scroll.mjs                                        # 切长会话：不自动补页、首帧贴底、最后一条不抖；点载入更早才插一页（D582）
 node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）
 node probes/switch-short-tail.mjs                                     # 切到跑着的会话、尾部不满一屏：第一帧就贴底，不整体跳（D569）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）

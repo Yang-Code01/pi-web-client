@@ -1,18 +1,18 @@
 /**
- * Probe: 切到一个「很长」的会话时，第一帧只画尾部，其余在空闲时段补上去。
+ * Probe: 切到一个「很长」的会话时，第一帧只画尾部，**不会**后台自动补页（D582）。
  *
  * 本机 / 内网连接是整段下发历史的（D215），一份跑了几十兆的会话有一千多条：全部同步建 DOM
  * 实测 0.7–1.6 秒，用户看到的就是「点一下卡一秒」。这里用桩桥造一份 600 条 / 两个会话的会话，
  * 量的是**切过去之后**的那一帧：
  *
  *   1. 帧到达后 120ms 内，正文里的条目远少于整份（尾部渲染）—— 旧代码这里是全量，红；
- *   2. 空闲补页完成后，整份都在（最上面那条用户消息找得到），且没有重复插入；
- *   3. 补页走的是本地数据：全程没有发过 `history.before`（发了就等于去桥再取一遍，会插两遍）；
- *   4. 主线程不再被一次性占住：帧到达之后最大的定时器漂移要小（旧代码 >1s）。
+ *   2. 切过去 2 秒内条数不再增长（没有后台补页，这正是抖动的来源）；
+ *   3. 用户滚到顶逐页加载后，整份都在（最上面那条用户消息找得到），且没有重复插入；
+ *   4. 翻页走本地数据：全程没有发过 `history.before`（发了就等于去桥再取一遍，会插两遍）；
+ *   5. 主线程不再被一次性占住：帧到达之后最大的定时器漂移要小（旧代码 >1s）。
  *
- * 实测（本机 headless）：旧代码首帧就是整份 600 条、最大漂移 >1.3s；现在首帧 60 条、
- * 空闲时段补到 600 条、最大漂移 814ms（桩会话的条目比真会话更重；真会话
- * f51c0c92 上同一套代码量到 439ms）。阈值取 1200ms 给桩数据留余量。
+ * 实测（本机 headless）：旧代码首帧就是整份 600 条、最大漂移 >1.3s；现在首帧 60 条，
+ * 之后只在用户滚到顶时一页页加。
  *
  * Run: npm --prefix web run build && node probes/session-switch.mjs
  */
@@ -228,35 +228,51 @@ await page.evaluate(() => {
 await page.locator('.session-card[data-id="big"]').click();
 await sleep(120);
 const early = await snap();
-// 补页是空闲时段一块一块铺的（rIC timeout 300ms），轮询到条数不再增长为止。
-let done = early;
-let same = 0;
+// 没有后台补页：等 2 秒，条数必须一动不动。
+await sleep(2000);
+const still = await snap();
+const stable = still.count === early.count;
+
+// 用户逐次滚到顶，每次取一页本地块；直到第一条出现或没有更多可翻。
+let done = still;
 const series = [early.count];
-for (let i = 0; i < 60; i++) {
-  await sleep(500);
-  const next = await snap();
-  series.push(next.count);
-  same = next.count === done.count ? same + 1 : 0;
-  done = next;
-  if (same >= 3) break;
+for (let i = 0; i < 20; i++) {
+  await page.evaluate(() => {
+    const root = document.querySelector(".pane.chat-scroll");
+    if (!root) return;
+    root.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }));
+    root.scrollTop = 0;
+    root.dispatchEvent(new Event("scroll"));
+  });
+  await sleep(180);
+  done = await snap();
+  series.push(done.count);
+  if (done.text.includes(FIRST_MARK)) break;
 }
 
 const maxGap = Math.max(0, ...done.drift.map((d) => d.gap));
 const hits = (needle) => done.text.split(needle).length - 1;
 const zeroHits = await page.evaluate(() => window.__idleZeroHits ?? 0);
 console.log(`idle 模式 ${idleZero ? "超时(剩余0)" : "正常"}，强制回调命中 ${zeroHits} 次`);
-console.log(`整份 ${ITEMS.length} 条；首帧 ${early.count} 个 .msg；补完 ${done.count} 个`);
+console.log(`整份 ${ITEMS.length} 条；首帧 ${early.count} 个 .msg；稳定后 ${still.count}；翻完 ${done.count}`);
 console.log(`补页期间主线程最大阻塞 ${maxGap}ms，history.before 发了 ${beforeFrames} 次`);
 console.log("条数序列", series.join(" "));
 
 ok(early.count > 0, "首帧有内容（不是空白）");
 ok(early.count < ITEMS.length / 3, "首帧只画尾部", `${early.count} < ${Math.round(ITEMS.length / 3)}`);
-ok(done.count > early.count, "空闲时段把更早的补上来了", `${early.count} → ${done.count}`);
-ok(hits(FIRST_MARK) === 1, "补完之后最上面那条也在（一条不少、不重复）", `命中 ${hits(FIRST_MARK)} 次`);
+ok(stable, "切过去 2 秒内没有后台补页", `${early.count} → ${still.count}`);
+ok(done.count > early.count, "滚到顶逐页把更早的补上来了", `${early.count} → ${done.count}`);
+ok(hits(FIRST_MARK) === 1, "翻完之后最上面那条也在（一条不少、不重复）", `命中 ${hits(FIRST_MARK)} 次`);
 ok(hits("ZZZ599") === 2, "最后一条只在尾部那一份里（没有重复插入）", `命中 ${hits("ZZZ599")} 次`);
-ok(beforeFrames === 0, "补页走本地数据，没去桥再取一遍");
-ok(maxGap < 1200, "补页不再一次性占住主线程", `${maxGap}ms < 1200ms`);
-ok(done.gap !== null && done.gap <= 2, "补完仍停在底部", `离底 ${done.gap}px`);
+ok(beforeFrames === 0, "翻页走本地数据，没去桥再取一遍");
+ok(maxGap < 1200, "翻页没有一次性占住主线程", `${maxGap}ms < 1200ms`);
+await page.evaluate(() => {
+  const root = document.querySelector(".pane.chat-scroll");
+  if (root) root.scrollTop = root.scrollHeight;
+});
+await sleep(120);
+const bottom = await snap();
+ok(bottom.gap !== null && bottom.gap <= 2, "翻完滚回底部仍贴着底", `离底 ${bottom.gap}px`);
 
 // 用户报的第二个症状：拖到底 → 切走 → 切回，视口又跑到半截。
 // 补页是往顶部插的，`contentTop()` 若把一块 `display: none` 的气泡当锚点，
