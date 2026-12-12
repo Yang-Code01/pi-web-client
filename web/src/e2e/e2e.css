@@ -193,6 +193,11 @@
   color: var(--dim);
 }
 
+.e2e-tag.running {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
 .e2e-empty {
   padding: 16px 12px;
   color: var(--faint);
@@ -308,6 +313,72 @@
   background: var(--warn-bg);
   color: var(--text);
   font: 12px/17px var(--sans);
+}
+
+.e2e-running {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  font: 12px/17px var(--sans);
+}
+
+.e2e-running-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.e2e-running-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: e2e-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes e2e-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.e2e-running-stage {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.e2e-running-elapsed {
+  margin-left: auto;
+  font: 11px/16px var(--mono);
+  color: var(--dim);
+}
+
+.e2e-running-path {
+  font: 11px/16px var(--mono);
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.e2e-running-log {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font: 11px/16px var(--mono);
+  color: var(--dim);
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .e2e-meta {

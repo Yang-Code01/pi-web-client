@@ -12170,6 +12170,7 @@ video.md-media {
 }
 .choose {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   width: min(420px, 100%);
   padding: 16px;
@@ -12198,6 +12199,8 @@ video.md-media {
   font-size: 13px;
   line-height: 1.6;
   color: var(--dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .choose-row {
   display: flex;
@@ -12208,6 +12211,14 @@ video.md-media {
 .btn.danger {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+.btn.primary.danger {
+  background: var(--danger);
+  color: var(--danger-ink);
+  border-color: transparent;
+}
+.btn.primary.danger:hover {
+  background: color-mix(in srgb, var(--danger) 88%, var(--text));
 }
 .file-picker-body {
   display: flex;

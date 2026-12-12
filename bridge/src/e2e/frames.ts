@@ -13,7 +13,7 @@ import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere 
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { prefix } from "./bundle.ts";
-import { runBundle } from "./runner.ts";
+import { runBundle, runningBundle, runningBundles } from "./runner.ts";
 import { e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
@@ -24,6 +24,8 @@ export interface E2eSessions {
 
 export interface E2eFrameCtx {
   send: (payload: unknown) => void;
+  /** 可选广播：用例包后台运行时把进度与结果推给所有连着这一台桥的页面。 */
+  broadcast?: (payload: unknown) => void;
   sessions: E2eSessions;
   log: (line: string) => void;
   /** 连接那一格：`watching` 用来记结果，`publicReq` = 隧道（公网）来的连接。 */
@@ -92,21 +94,29 @@ const WRITE_FRAMES = new Set([
 const HANDLERS: Record<string, Handler> = {
   "e2e.list": (_msg, ctx) => {
     const cases = listCases();
-    ctx.send({ type: "e2e.library", groups: groupSummary(cases), cases, mcp: e2eMcpInfo() });
+    ctx.send({
+      type: "e2e.library",
+      groups: groupSummary(cases),
+      cases,
+      mcp: e2eMcpInfo(),
+      running: runningBundles(),
+    });
   },
 
   "e2e.read": (msg, ctx) => {
     const group = str(msg.group);
     const name = str(msg.name);
     const one = readCase(group, name);
+    const dir = caseDir(e2eRoot(), group, name);
     ctx.send(
       one
         ? {
             type: "e2e.case",
             ...one,
-            dir: caseDir(e2eRoot(), group, name),
+            dir,
             // 面板据此标一句「本机没有这个目录」（D574）：市场上装来的老包会夹着发布者的绝对 cwd。
             cwdMissing: cwdMissing(one.cwd),
+            running: runningBundle(dir) ?? null,
           }
         : { type: "e2e.case", group, name, error: "这条用例不在本机（别人的用例要先安装）" },
     );
@@ -317,8 +327,11 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     return;
   }
   if (one.command.startsWith(prefix)) {
-    const runs = await runBundle(one, caseDir(e2eRoot(), group, name), msg.confirmedBundle);
-    ctx.send({ type: "e2e.recorded", group, name, runs });
+    const emit = ctx.broadcast ?? ctx.send;
+    const runs = await runBundle(one, caseDir(e2eRoot(), group, name), msg.confirmedBundle, (running) => {
+      emit({ type: "e2e.run.progress", group, name, running });
+    });
+    emit({ type: "e2e.recorded", group, name, runs });
     return;
   }
   // D563 的拦重复：同一条用例且还在跑（含正在启动）就先问，不默默开第二份。

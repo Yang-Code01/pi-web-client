@@ -17,6 +17,7 @@ import type { SheetHost } from "../sheet-host.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
 import { paintEditor, type Draft } from "./editor.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
+import { RunTracker, runningBox, type E2eRunState } from "./running-view.ts";
 import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
 import "./e2e.css";
 
@@ -97,6 +98,7 @@ interface E2eFrame {
   sessionId?: string;
   message?: string;
   op?: string;
+  running?: E2eRunState | E2eRunState[] | null;
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
@@ -122,6 +124,7 @@ export class E2eLibrary {
   private blocked: { sessionId: string; group: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
   private groupRename: { input: HTMLInputElement; from: string } | null = null;
+  private readonly running = new RunTracker(() => this.root);
   private els: Record<string, HTMLElement> = {};
 
   constructor(host: E2eHost) {
@@ -162,6 +165,12 @@ export class E2eLibrary {
     "e2e.deleted": (msg) => this.onDeleted(msg),
     "e2e.renamed": (msg) => this.onRenamed(msg),
     "e2e.recorded": (msg) => this.onRecorded(msg),
+    "e2e.run.progress": (msg) => {
+      if (msg.running && !Array.isArray(msg.running)) {
+        this.running.set(msg.running);
+        this.paint();
+      }
+    },
     "e2e.ran": (msg) => this.onRan(msg),
     "e2e.run.blocked": (msg) => this.onBlocked(msg),
     "e2e.error": (msg) => this.onError(msg),
@@ -172,6 +181,7 @@ export class E2eLibrary {
     this.groups = msg.groups ?? [];
     this.cases = msg.cases ?? [];
     this.mcp = msg.mcp ?? { registered: false };
+    if (Array.isArray(msg.running)) this.running.syncList(msg.running);
     this.loaded = true;
     this.repick();
     this.paint();
@@ -212,6 +222,7 @@ export class E2eLibrary {
       };
       this.group = this.current.group;
       this.name = this.current.name;
+      if (!Array.isArray(msg.running)) this.running.syncOne(this.current.group, this.current.name, msg.running);
       this.error = null;
     }
     this.paint();
@@ -258,6 +269,7 @@ export class E2eLibrary {
   }
 
   private onRecorded(msg: E2eFrame): void {
+    if (msg.group && msg.name) this.running.clear(msg.group, msg.name);
     // 回包带 group / name：点完马上切到另一条时，晚到的账本不能塞给现在这条。
     const mine = msg.group === this.current?.group && msg.name === this.current?.name;
     if (mine && this.current && msg.runs) {
@@ -284,6 +296,9 @@ export class E2eLibrary {
 
   private onError(msg: E2eFrame): void {
     if (msg.op === "publish" || msg.op === "e2e.publish") return showPublishErrors([{ error: msg.message }]);
+    if ((msg.op === "run" || msg.op === "e2e.run") && msg.message !== "用例正在运行" && this.current) {
+      this.running.clear(this.current.group, this.current.name);
+    }
     this.error = msg.message ?? tr("操作失败");
     this.paint();
   }
@@ -461,6 +476,7 @@ export class E2eLibrary {
       current: this.name,
       loaded: this.loaded,
       rows: this.groupCases(),
+      runningKeys: this.running.keys(),
       whole: group ? this.cases.filter((c) => c.group === group).map((c) => c.name) : [],
       onFilter: (value) => {
         this.filter = value;
@@ -524,6 +540,8 @@ export class E2eLibrary {
   private paintViewer(one: E2eCaseData): HTMLElement {
     const wrap = el("div", "e2e-view");
     wrap.append(this.viewerHead(one));
+    const active = this.running.get(one.group, one.name);
+    if (active) wrap.append(runningBox(active));
     if (this.error) wrap.append(el("div", "e2e-error", this.error));
     if (this.blocked?.group === one.group && this.blocked.name === one.name) wrap.append(this.blockedBox(one));
     wrap.append(this.viewerMeta(one));
@@ -551,9 +569,11 @@ export class E2eLibrary {
       if (badge) acts.append(badge);
     }
     if (one.command) {
-      const run = el("button", "btn primary", tr("自动执行"));
+      const busy = Boolean(this.running.get(one.group, one.name));
+      const run = el("button", "btn primary", busy ? tr("运行中…") : tr("自动执行"));
       run.type = "button";
-      run.title = tr("新开一个会话（名字 = 用例名），把第一句替你发出去");
+      run.disabled = busy;
+      run.title = busy ? tr("正在后台执行用例包") : tr("新开一个会话（名字 = 用例名），把第一句替你发出去");
       run.onclick = () => this.run(one);
       acts.append(run);
     } else {
@@ -750,10 +770,12 @@ export class E2eLibrary {
         }))
       )
         return;
+      this.running.startOptimistic(one.group, one.name);
       this.host.flash(tr("正在准备环境，结果将写入运行记录"));
     }
     this.blocked = null;
     this.error = null;
+    if (confirmedBundle) this.paint();
     this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd(), confirmedBundle });
   }
 

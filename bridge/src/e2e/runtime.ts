@@ -42,26 +42,49 @@ async function uv() {
   return downloading;
 }
 
-export function execute(bin: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, log: string) {
+export type BundleStage = "prepare" | "install" | "run";
+
+export function execute(
+  bin: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  log: string,
+  onOutput?: (chunk: string) => void,
+) {
   return new Promise<number>((resolve, reject) => {
-    const fd = fs.openSync(log, "a", 0o600);
-    try {
-      const proc = spawn(bin, args, { cwd, env, windowsHide: true, stdio: ["ignore", fd, fd], timeout: 900000 });
-      proc.once("error", reject);
-      proc.once("close", (code, signal) => {
+    const stream = fs.createWriteStream(log, { flags: "a", mode: 0o600 });
+    const proc = spawn(bin, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 900000 });
+    const pipe = (buf: Buffer) => {
+      stream.write(buf);
+      onOutput?.(buf.toString("utf8"));
+    };
+    proc.stdout?.on("data", pipe);
+    proc.stderr?.on("data", pipe);
+    proc.once("error", (err) => {
+      stream.end();
+      reject(err);
+    });
+    proc.once("close", (code, signal) => {
+      stream.end(() => {
         if (code === null) reject(new Error(`进程终止：${signal}`));
         else resolve(code);
       });
-    } finally {
-      fs.closeSync(fd);
-    }
+    });
   });
 }
 const pending = new Map<string, Promise<string>>();
-async function prepare(b: Bundle, dir: string, log: string) {
+async function prepare(
+  b: Bundle,
+  dir: string,
+  log: string,
+  onStage?: (stage: BundleStage) => void,
+  onOutput?: (chunk: string) => void,
+) {
   const python = path.join(dir, windows ? "Scripts/python.exe" : "bin/python");
   const ready = path.join(dir, ".ready");
   if (fs.existsSync(ready) && fs.existsSync(python)) return python;
+  onStage?.("prepare");
   const bin = await uv();
   const base = statePath("runtimes");
   fs.mkdirSync(base, { recursive: true });
@@ -71,7 +94,7 @@ async function prepare(b: Bundle, dir: string, log: string) {
     UV_CACHE_DIR: path.join(base, "cache"),
   };
   const run = async (args: string[]) => {
-    if ((await execute(bin, ["--no-config", ...args], base, env, log)) !== 0)
+    if ((await execute(bin, ["--no-config", ...args], base, env, log, onOutput)) !== 0)
       throw new Error(`uv ${args[0]} 失败，检查网络、Python 版本和依赖锁`);
   };
   const create = ["venv", "--clear", "--python", String(b.python), dir];
@@ -84,6 +107,7 @@ async function prepare(b: Bundle, dir: string, log: string) {
     await run(create);
   }
   if (b.requirements?.length) {
+    onStage?.("install");
     const lock = path.join(dir, "requirements.lock");
     fs.writeFileSync(lock, b.requirements.join("\n") + "\n");
     await run([
@@ -102,12 +126,17 @@ async function prepare(b: Bundle, dir: string, log: string) {
   fs.writeFileSync(ready, "1");
   return python;
 }
-export function pythonFor(b: Bundle, log: string) {
+export function pythonFor(
+  b: Bundle,
+  log: string,
+  onStage?: (stage: BundleStage) => void,
+  onOutput?: (chunk: string) => void,
+) {
   const key = digest(JSON.stringify([process.platform, process.arch, b.python, b.requirements ?? []]));
   const dir = statePath("runtimes", "envs", key);
   const current = pending.get(dir);
   if (current) return current;
-  const task = prepare(b, dir, log).finally(() => pending.delete(dir));
+  const task = prepare(b, dir, log, onStage, onOutput).finally(() => pending.delete(dir));
   pending.set(dir, task);
   return task;
 }
@@ -142,7 +171,12 @@ function localEnv() {
       env[k] = v;
   return env;
 }
-export async function runtime(b: Bundle, log: string) {
+export async function runtime(
+  b: Bundle,
+  log: string,
+  onStage?: (stage: BundleStage) => void,
+  onOutput?: (chunk: string) => void,
+) {
   const env = localEnv();
   let bin = b.engine === "bash" ? bash() : process.execPath;
   if (b.environment) {
@@ -152,7 +186,7 @@ export async function runtime(b: Bundle, log: string) {
   if (b.profile) env.E2E_PROFILE = localProfile(b.profile, b.environment);
   if (b.browser) env.E2E_BROWSER = chrome();
   if (b.python) {
-    const python = await pythonFor(b, log);
+    const python = await pythonFor(b, log, onStage, onOutput);
     env.E2E_PYTHON = python;
     const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
     env[key] = path.dirname(python) + path.delimiter + (env[key] ?? "");

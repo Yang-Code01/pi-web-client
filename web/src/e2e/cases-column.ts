@@ -20,6 +20,8 @@ export interface CaseColumnOpts {
   loaded: boolean;
   /** 已经按筛选框过滤过的这一组用例。 */
   rows: { group: string; name: string; command: string }[];
+  /** 正在运行的用例键集合（`${group}\u0000${name}`）。 */
+  runningKeys?: Set<string>;
   /** 整组的名字：发布整组用的是它，不是筛选后的那几条。 */
   whole: string[];
   onFilter: (value: string) => void;
@@ -64,6 +66,7 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     const row = el("button", `e2e-row${c.name === o.current ? " on" : ""}`);
     row.type = "button";
     const tags = el("span", "e2e-tags");
+    if (o.runningKeys?.has(`${c.group}\u0000${c.name}`)) tags.append(el("span", "e2e-tag running", tr("运行中")));
     if (!c.command) tags.append(el("span", "e2e-tag", tr("手工")));
     row.append(el("span", "e2e-row-name", c.name), tags);
     row.title = c.command || tr("手工用例：只能人工跑");

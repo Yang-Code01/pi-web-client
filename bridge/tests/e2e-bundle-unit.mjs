@@ -158,6 +158,69 @@ test("missing profile blocks, nonzero script fails", async () => {
     assert.equal((await run("test", name, c.command)).runs[0].result, name);
   }
 });
+
+test("bundle execution emits e2e.run.progress with stage and live output tail, then clears on finish", async () => {
+  const { case: c } = await save({
+    group: "progress",
+    name: "stream",
+    bundle: {
+      engine: "node",
+      entry: "run.cjs",
+      files: {
+        "run.cjs": 'console.log("step-1-started"); setTimeout(() => { console.log("step-2-done"); }, 350);',
+      },
+    },
+  });
+  const frames = [];
+  let duringRead = null;
+  const pending = handleE2eFrame(
+    { type: "e2e.run", group: "progress", name: "stream", confirmedBundle: c.command },
+    {
+      send: (x) => frames.push(x),
+      broadcast: (x) => {
+        frames.push(x);
+        if (x.type === "e2e.run.progress" && x.running?.stage === "run" && !duringRead) {
+          void handleE2eFrame(
+            { type: "e2e.read", group: "progress", name: "stream" },
+            {
+              send: (r) => {
+                duringRead = r;
+              },
+            },
+          );
+        }
+      },
+    },
+  );
+  await pending;
+  const progress = frames.filter((f) => f.type === "e2e.run.progress");
+  assert.ok(progress.length >= 2, `expected progress frames, got ${progress.length}`);
+  assert.ok(
+    progress.some((f) => f.running?.stage === "prepare"),
+    "expected prepare stage",
+  );
+  assert.ok(
+    progress.some((f) => f.running?.stage === "run"),
+    "expected run stage",
+  );
+  assert.ok(
+    progress.some((f) => String(f.running?.tail ?? "").includes("step-1-started")),
+    "expected live stdout tail in progress frames",
+  );
+  assert.ok(duringRead?.running, "expected e2e.read to expose active running state");
+  const recorded = frames.find((f) => f.type === "e2e.recorded");
+  assert.equal(recorded?.runs?.[0]?.result, "pass");
+  let afterRead = null;
+  await handleE2eFrame(
+    { type: "e2e.read", group: "progress", name: "stream" },
+    {
+      send: (r) => {
+        afterRead = r;
+      },
+    },
+  );
+  assert.equal(afterRead?.running, null, "expected running state to clear after finish");
+});
 if (process.argv.includes("--python-smoke"))
   test("bundled bash launcher resolves the Python script without the publisher skill", async () => {
     const { case: c } = await save({
