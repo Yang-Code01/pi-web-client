@@ -77,6 +77,16 @@ test("尾部不满一屏：首帧同步补到溢出就停，且不按固定块�
   assert.ok(hidden.items.length <= TAIL_ITEMS, `藏着的面板一块都不补：${hidden.items.length} 条`);
 });
 
+test("首帧补页把 pending 吃空：history.hasMore 要交回真值", () => {
+  // 会话略多于 60 条、尾部不满一屏：首帧同步补页会把 pending 全部插完，
+  // 不能把「先亮着」的 hasMore=true 留在 ChatView 的 history 里。
+  const chat = fakeChat(Infinity);
+  hydratedReset(chat, ITEMS, { hasMore: false, total: ITEMS.length });
+  assert.equal(chat.items.length, ITEMS.length, "首帧补完了整份");
+  assert.equal(chat.history.hasMore, false, "redraw 时不能复活「载入更早」");
+  assert.equal(chat.hasMore, false, "最后一块 prepend 的 hasMore 也是真值");
+});
+
 test("滚到顶一次吃一页本地块；本地吃完后才问桥", () => {
   const chat = fakeChat();
   let asked = 0;

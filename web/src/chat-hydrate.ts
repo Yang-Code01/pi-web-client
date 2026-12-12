@@ -76,6 +76,9 @@ export function hydratedReset(chat: ChatView, items: Item[], history?: SessionHi
     const until = performance.now() + FILL_MS;
     while (pending.length && !chat.hasRoomBelow() && performance.now() < until)
       chat.prepend("", takeChunk(CHUNK_ITEMS), pending.length > 0 || hasMoreAtEnd, true);
+    // 首帧补页也可能把 pending 吃空：这时 `live` 还挂着「先亮着」的 hasMore，必须交回真值，
+    // 否则下次 redraw / setRunning(false) 会把「载入更早」又亮出来。
+    if (!pending.length && liveHistory) liveHistory.hasMore = hasMoreAtEnd;
   }
 }
 
