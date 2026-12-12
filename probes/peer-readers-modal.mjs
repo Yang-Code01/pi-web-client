@@ -314,6 +314,8 @@ try {
         scrollH: body.scrollHeight,
         clientH: body.clientHeight,
         overflowY: bcs.overflowY,
+        // 滚动条实际占了几 px（0 = overlay，下拉条看不见）
+        sbW: body.offsetWidth - body.clientWidth,
       },
       rows: body.querySelectorAll(".readers-row").length,
       bg: cs.backgroundColor,
@@ -334,6 +336,9 @@ try {
 
   // --- 断言：弹层整块留在视口里，标题栏与底栏都点得到
   check("弹层左边不出界", box.modal.x >= 0, `x=${box.modal.x.toFixed(1)}`);
+  // 宽一点（用户 2026-12-12）：默认弹层 460，这扇名单固定 640，窄屏才收到 `100vw - 32`。
+  const wantW = Math.min(640, box.vw - 32);
+  check("名单弹层宽度 = min(640, 视口 - 32)", Math.abs(box.modal.w - wantW) <= 1, `w=${box.modal.w} want=${wantW}`);
   check(
     "弹层右边不出界",
     box.modal.x + box.modal.w <= box.vw + 0.5,

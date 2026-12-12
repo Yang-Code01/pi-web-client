@@ -4573,6 +4573,12 @@ label.group-row {
   color: var(--ok);
   font-size: inherit;
 }
+/* 名单比默认弹层宽一圈（用户 2026-12-12：「改成宽一点，能支持下拉滚动条的」）：一行一个人，
+   昵称后面还挂着主机名的成员（`qianyx · DA02-QIANSS-PC`）在 460px 里也偏挤。宽度只管这一扇，
+   高度不放开 —— 仍然封顶到九成视口、名单在 `.body` 里自己滚（D579）。窄屏照旧收到视口以内。 */
+.readers-modal {
+  width: min(640px, calc(100vw - 32px));
+}
 .readers-title {
   padding: 8px 2px 4px;
   font-size: 11px;
