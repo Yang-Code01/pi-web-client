@@ -11643,3 +11643,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价。** 切到长会话时，用户往上翻要多点几次「载入更早」（每次一页 60 条）；换来的是切过去第一帧就稳定、不再连续抖动。
 
 **验证。** 重写 `web/tests/chat-hydrate-unit.mjs`（6 条，含「首帧后 80ms 条数不变」）；重写 `probes/hydrate-scroll.mjs`（3 秒不增长、首帧贴底、最后一条 bottom 变动 0px、点载入更早 60→120、上翻插块锚点 0.3px）；`probes/switch-short-tail.mjs` 两档仍全绿；测试实例（`--name jitter`，fixture 9e89）旧构建 244→1569，新构建稳定 60。
+
+## D583 右栏代码评审不再无限重问 gh 状态（用户 2026-12-12「切到代码评审后整个右侧区域卡死」）
+
+**量到的。** 测试实例里 `PATH` 上同时有 pi 自己写的无扩展名 `gh` shim / `gh.cmd` 与真正的 `gh.exe`。桥的 `findRealGh()` 在 Windows 上按 `[".exe", ".cmd", ".bat", ""]` 顺序找，先命中的是 shim；`execFile` 起不了它，报 `spawn EINVAL`，`/api/github/state` 返回 500。前端每次重画评审面板都调 `GhSetupStore.ensure()`；失败帧没有 `setup`，挡不住下一次 `ensure()`，失败帧又触发 `onGhSetupChanged` → `renderQueue`，形成「渲染 → 500 → 渲染」死循环。实测切到评审后 `gh.setup.status` 从 39 帧涨到 324 帧、rAF 掉到 18–25/s。
+
+**决定。**
+
+- `web/src/gh-setup.ts`：`ensure()` 自动探测只发一次（`probed`），失败后不随重画重发；卡片上的「重新检测」走显式 `refresh()`，仍可重试。
+- `bridge/src/github.ts`：Windows 上只认 PATH 里的 `gh.exe`，不再把 `.cmd` / 无扩展名 shim 当成真 gh。非 Windows 行为不变。
+- 两条单测分别锁住「失败帧不重问」与「PATH 里有 shim 时选 `.exe`」；前者已挂进 `web` 的 `typecheck`。
+
+**为什么不是只修桥。** 桥修好后这个实例能通，但任何一次 `gh` 探测失败（未安装、未登录、临时错误）都会让同一个循环复活；前端必须自己保证「自动探测只发一次」。
+
+**验证。** 临时去掉 `|| this.probed` / 恢复旧 exts，两条新测试分别变红；恢复后 web 3 pass、bridge 8 pass。修复后的隔离实例：`/api/github/state` 总共 3 次、`gh.setup.status` 只 1 帧且 `ok:true`（`gh.exe` 2.100.0，`Yang-Code01`），rAF 稳定 ~60/s；评审 / 执行 / 需要你来回复切，点击响应 4–40ms。
