@@ -87,6 +87,7 @@ curl -s -m 3 http://127.0.0.1:<peer>/status                             # 期望
 ## 坑
 
 - **不要碰 7864**：那是用户正在用的正式实例。脚本把 7864/7865/7866 硬编码保留。
+- **口令一直 401、口令文件本身却是对的**时，先怀疑环境串味而不是口令：agent 常常就是被正式桥 spawn 出来的子进程，身上带着 `PI_HOST_LINK=\\.\pipe\pi-web-brain-7864` 这类「壳 ↔ 脑」接线。漏给测试实例的话，新实例的脑会照 `index.ts` 的规矩**改成监听零号口**、把流量交给**正式桥**，于是 17864 上收到的 `/api/login` 压根不经过它的 state 目录 —— 表现就是口令怎么输都 401（`state/<id>/bridge.out.log` 里还可能莫名出现一次 `login ok`）。脚本的 `inheritEnv()` 已经把这批变量（`PI_HOST_*`、`PI_WEB_LOOPBACK*`、`PI_WEB_ALLOW_FILE` / `_SETTINGS_FILE` / `_WORKFLOW_FILE` / `_ROOT` / `_STATE`、`PI_PEER_*` 端口与昵称、`PI_CODING_AGENT` / `PI_SESSION_*`）在 spawn 前剔掉；**手工**用 `node bridge/dist/index.js` 起实例时记得自己不带这些。
 - **不要用启动器（`Start-Process` 之类）起这些进程**：子进程会继承 bash 管道，工具调用会挂到超时；直接 `node <skill>/bin/env.mjs`。（Windows 上额外注意：`$_` 会被 MSYS 展开成 `/usr/bin/bash`；含中文的 `.ps1` 必须存 UTF-8 **with BOM**。）
 - 判断成败看 HTTP 状态码，不看退出码（Windows `Start-Process` 永远返回 0）。
 - 本机历史遗留：`.scratch/peer-test/` 那套老实例不在本技能的 registry 里，`list` 看不到；先停掉它，再用本技能重起一份。
