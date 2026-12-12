@@ -11572,13 +11572,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 - **把那条已经验证过的规则提到 `.modal` 基类上**：`max-height: calc(var(--vh1) * 94)`、`display: flex` + `flex-direction: column`；`> header` / `> .meta` / `> footer` 固定高度，`> .body` 拿剩下的高度并 `overflow: auto`。`.max` 本来就写 `max-height: none`，最大化照旧铺满视口。
 - `.modal:is(.max, .win-resized)` 只剩「撤掉内层名单 / 图墙的 `max-height`」这一件事，flex 那几条删掉 —— 同一套规则写两遍就是下一次漏改的地方。
-- **已读名单这扇单独加宽到 640px**（`.readers-modal`，用户随后补的要求「改成宽一点，能支持下拉滚动条」）：一行一个人，昵称后面还挂着主机名的成员在 460px 里偏挤；宽度只管这一扇，高度不放开，窄屏自动收到 `100vw - 32px`。加宽只换横向，不把名单排成两列 —— 已读 / 未读两个分组竖着读更顺。
+- **已读名单这扇单独加宽到 640px**（`.readers-modal`，用户随后补的要求「改成宽一点，能支持下拉滚动条」）：一行一个人，昵称后面还挂着主机名的成员在 460px 里偏挤；宽度只管这一扇，高度不放开，窄屏自动收到 `calc(var(--vw1) * 100 - 32px)` —— 与 `.ghdetail` 同一套口径，不写裸 `vw`（这一页同样会被嵌进主界面那层 `#app { zoom }` 里）。加宽只换横向，不把名单排成两列 —— 已读 / 未读两个分组竖着读更顺。
 - 长度用 `--vh1`（1% 视口高、除过 `--ui-scale`），不写裸 `vh`：内网通这一页虽然没有自己的字号缩放，但它也常被嵌进主界面的 iframe 弹框里，主界面那层 `#app { zoom: var(--ui-scale) }` 会跟着放大。
 
 **为什么封顶而不是「让名单变短」。** 成员数是数据，不是代码能裁的：15 人、50 人、200 人的群都存在。封顶 + 滚动是唯一与人数无关的做法，而且它正是 `.max` / 抓手段已经跑了好几个版本的形态 —— 复用它比新发明一套安全。也不改成「分页 / 只显示前 N 个」：已读名单的用途就是「看全谁读了」，截断等于换一个 bug。
 
-**代价 / 可改。** ①94% 是留两成里的「上下各 3%」——想更松改这一个数（`.ghdetail` 的 84% / `.preview` 的 82vh 各自仍然盖过它）。②正文变滚动容器之后，超长模态内容（记录包、转发列表）在小窗口里会多出一条滚动条，而不是被 `.modal` 裁掉 —— 这正是 `.max` 那半条早就定下的口径。③`.modal` 现在是 flex 列，将来谁往 `modal` 直接塞第三个兄弟节点（现在只有 `.meta` / `.note-from`）要意识到它会成为一条 flex item。
+**代价 / 可改。** ①94% 是留两成里的「上下各 3%」——想更松改这一个数（`.ghdetail` 的 84% / `.preview` 的 82vh 各自仍然盖过它）。②正文变滚动容器之后，超长模态内容（记录包、转发列表）在小窗口里会多出一条滚动条，而不是被 `.modal` 裁掉 —— 这正是 `.max` 那半条早就定下的口径。③`.modal` 现在是 flex 列，`.note-from` 这类直接挂在 `modal` 上的兄弟节点会变成一条 flex item（按内容高，不会被拉伸）。④**右下角抓手的行为也跟着收紧了一点**：`modal-move.ts` 的 `styleCap("max-height")` 以前对「没有 `max-height`」的弹窗拿到 ∞，现在一律被 94% 视口钳住 —— 方向与这次要的「不许长过屏幕」一致，但确实是拿掉了一个（其实并没在用的）余量；想放开就把 `.modal` 的 `max-height` 换回 `none`、让各扇自己封顶。
 
 **验证。** 新增 `probes/peer-readers-modal.mjs`：fixture 桥（`PI_WEB_STATE` / `PI_AGENT_DIR` / `PI_PEER_STATE` 全在 `.scratch/`，不碰 `~/.pi`、`~/.pi-peer`）+ 一个 1 我自己 + 15 个成员的群、只有 1 人读了那条消息，点开「N 人已读」后量几何并截图。断言：弹层四边都在视口里、标题栏与底栏整条在视口里、正文是滚动容器（封顶时 `scrollHeight > clientHeight`）、最大化之后仍在视口里。
 
-修前（1000×700）：`top=-47.6`、`bottom=747.6`（视口 700），最大化按钮 Playwright 报 `element is outside of the viewport` —— 点不到。修后：`top=21`、`bottom=679`、正文 `scrollH=684 / clientH=547`，全绿。`PROBE_BEFORE=1` 会把旧规则注回去，同一支探针立刻回到 5 项红（截图 `.scratch/peer-readers/readers-1000x700-before.png` 与用户那张一致）。1440×900 / 800×600 / 560×640 三档也全绿。`npm --prefix web run typecheck`（含 `viewport-units-unit` / `ui-style-unit` / `peer-dialog-unit`）、`npm run lint` 通过。
+修前（1000×700）：`top=-47.6`、`bottom=747.6`（视口 700），最大化按钮 Playwright 报 `element is outside of the viewport` —— 点不到。修后：`top=21`、`bottom=679`、正文 `scrollH=684 / clientH=547`，全绿。`PROBE_BEFORE=1` 会把旧的**高度**规则注回去（640px 宽度不注回去 —— 宽度由单独那条 `min(640, 视口 - 32)` 断言守着），并跳过「最大化」那一步：旧规则下那一排按钮在视口外，Playwright 点不动会直接抛。跳过之后它按预期打出 **5 项红**（顶边 / 底边 / 标题栏 / 底栏 / 正文滚动），退出码非 0。截图 `.scratch/peer-readers/readers-1000x700-before.png` 与用户那张一致。另外单独断言「本页给了 `::-webkit-scrollbar` 宽度」＝8px：headless 用的是 overlay 滚动条，`offsetWidth - clientWidth` 恒为 0（带样式也一样，实测过），所以只能查样式在不在，判不了就如实说判不了。1440×900 / 800×600 / 560×640 三档也全绿。`npm --prefix web run typecheck`（含 `viewport-units-unit` / `ui-style-unit` / `peer-dialog-unit`）、`npm run lint` 通过。

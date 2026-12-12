@@ -383,15 +383,39 @@ try {
     `overflow-y=${box.body.overflowY} capped=${capped} scrollH=${box.body.scrollH} clientH=${box.body.clientH}`,
   );
   console.log(`名单行数 ${box.rows}（1 已读 + 14 未读）`);
-
-  // 关掉再开一次：最大化 / 还原之后也不能出界（`.max` 那条路径本来就该铺满）
-  await page.locator(".modal.readers-modal .modal-acts button").first().click();
-  await sleep(500);
-  const maxBox = await modal.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, h: r.height, vh: window.innerHeight, cls: el.className };
+  // 用户要的「下拉滚动条」得是**看得见的一条**：内网通这一页给 `::-webkit-scrollbar` 定了 8px，
+  // Chromium 上就是实体纵向滚动条。headless 用的是 overlay 滚动条，`offsetWidth - clientWidth`
+  // 恒为 0（实测，带样式也一样），所以只能查「样式在不在」——量不出来就别假报一个数字。
+  const barW = await page.evaluate(() => {
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue; // 跨源表读不到，跳过
+      }
+      for (const rule of rules) {
+        const txt = rule.cssText ?? "";
+        if (txt.startsWith("::-webkit-scrollbar") && /width:\s*([0-9.]+)px/.test(txt)) {
+          return Number(/width:\s*([0-9.]+)px/.exec(txt)[1]);
+        }
+      }
+    }
+    return 0;
   });
-  check("最大化之后照样在视口里", maxBox.top >= -0.5 && maxBox.bottom <= maxBox.vh + 0.5, JSON.stringify(maxBox));
+  check("下拉滚动条是看得见的实体条（本页给了 ::-webkit-scrollbar 宽度）", barW >= 6, `scrollbar-width=${barW}px`);
+
+  // 关掉再开一次：最大化 / 还原之后也不能出界（`.max` 那条路径本来就该铺满）。
+  // PROBE_BEFORE 下不跑这段：旧规则下一整排按钮都在视口外，Playwright 点不动会直接抛。
+  if (!process.env.PROBE_BEFORE) {
+    await page.locator(".modal.readers-modal .modal-acts button").first().click();
+    await sleep(500);
+    const maxBox = await modal.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: r.height, vh: window.innerHeight, cls: el.className };
+    });
+    check("最大化之后照样在视口里", maxBox.top >= -0.5 && maxBox.bottom <= maxBox.vh + 0.5, JSON.stringify(maxBox));
+  }
 
   // 别的弹层没被这条基类规则连坐：发起群聊那扇（`.group-modal`）仍然整块在视口里，
   // 它的名单自己封顶（`.group-pick` 的 `min(360px, 50vh)`），不是靠弹层长到屏幕外。

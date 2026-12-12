@@ -4577,7 +4577,9 @@ label.group-row {
    昵称后面还挂着主机名的成员（`qianyx · DA02-QIANSS-PC`）在 460px 里也偏挤。宽度只管这一扇，
    高度不放开 —— 仍然封顶到九成视口、名单在 `.body` 里自己滚（D579）。窄屏照旧收到视口以内。 */
 .readers-modal {
-  width: min(640px, calc(100vw - 32px));
+  /* 与 `.ghdetail` 同一套口径：长度走 `--vw1`（1% 视口宽、除过 `--ui-scale`），不写裸 `vw` ——
+     这一页也常被嵌进主界面的 iframe 弹框，那层 `#app { zoom }` 会跟着放大。 */
+  width: min(640px, calc(var(--vw1) * 100 - 32px));
 }
 .readers-title {
   padding: 8px 2px 4px;
