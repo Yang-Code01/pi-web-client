@@ -5,7 +5,21 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
+import { registerHooks } from "node:module";
+
+// pluginmarket.ts 的依赖链里有 `import "….css"`（chat.ts → github-panel.css 那一串），
+// Node 的 --experimental-strip-types 不认 CSS 后缀，不拦就 ERR_UNKNOWN_FILE_EXTENSION。
+// 这里给所有 .css 导入一个空模块桩：单测只验纯函数，样式一行也不需要。
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.endsWith(".css")) {
+      return { url: "data:text/javascript,export%20default%20%7B%7D", shortCircuit: true };
+    }
+    return next(specifier, context);
+  },
+});
+
+const {
   categoriesOf,
   distributeColumns,
   filterPackages,
@@ -13,7 +27,7 @@ import {
   masonryColumns,
   rankSearchResults,
   sortPackages,
-} from "../src/pluginmarket.ts";
+} = await import("../src/pluginmarket.ts");
 
 const pkg = (name, extra = {}) => ({
   name,
@@ -146,9 +160,13 @@ test("distributeColumns：交替分列，保持从左到右的阅读顺序", () 
   assert.deepEqual(distributeColumns([1, 2, 3], 1), [[1, 2, 3]]);
 });
 
-test("masonryColumns：dshmarket 的列数公式", () => {
+test("masonryColumns：列数公式（dshmarket 步进 + 本项目封顶 5）", () => {
   assert.equal(masonryColumns(680), 1);
   assert.equal(masonryColumns(700), 2);
   assert.equal(masonryColumns(860), 3);
   assert.equal(masonryColumns(960), 3);
+  // 窗框拉大后内容跟随加列（fix/ext-content-follow-width）：每约 290px 一列，封顶 5。
+  assert.equal(masonryColumns(1200), 4);
+  assert.equal(masonryColumns(1490), 5);
+  assert.equal(masonryColumns(2400), 5);
 });
