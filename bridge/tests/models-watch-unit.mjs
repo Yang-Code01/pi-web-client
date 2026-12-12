@@ -80,6 +80,19 @@ await check("同一份字节重写不回调", async () => {
   assert.equal(changes, before, `字节没变不该回调，实际多了 ${changes - before} 次`);
 });
 
+await check("长度不变、只改一个字符也要回调", async () => {
+  // 踩过的坑：先用 mtime + size 短路的话，这两笔的 size 一样，长度补不上，改动就静默丢了。
+  const before = changes;
+  fs.writeFileSync(file, '{"providers":{"a":{"models":[1,3]}}}\n');
+  assert.equal(
+    fs.statSync(file).size,
+    Buffer.byteLength('{"providers":{"a":{"models":[1,2]}}}\n'),
+    "两笔的内容长度必须一样",
+  );
+  assert.ok(await until(() => changes > before), "同长度的改动没有回调");
+  await sleep(250);
+});
+
 await check("stop() 之后不再回调", async () => {
   stop();
   const before = changes;
