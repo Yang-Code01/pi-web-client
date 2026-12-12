@@ -5,8 +5,7 @@
  * - `~/.dsh/profiles/desktop/node_modules/dshmarket/client/client.js`（Market.module.css，
  *   类名前缀 `nUhMVa_`，482 条规则）。关键几何：1440×900 宿主里内容宽 960，三列卡片各
  *   310.66px（列距 10），卡片圆角 20、内边距 12/14、标题 14/20·500、正文 12/18、标签 11/17；
- *   搜索框高 32、圆角 12；内层页签高 32、字号 13/20；最近收录横条每张 80px 高。
- *   列数公式照搬步进但封顶放宽到 5（dshmarket 封顶 3），见 `masonryColumns()`。
+ *   搜索框高 32、圆角 12；内层页签高 32、字号 13/20；最近收录横条每张 80px 高。列数封顶从 3 放宽到 5，见 `masonryColumns()`。
  * - REA 6.9.0 `analyze-javascript-application` 对 client.js 的静态分析（Evidence 在
  *   `/tmp/dshmarket-rea`，47.8 MB）确认了 Masonry 的列数公式与卡片字段。
  *
@@ -342,11 +341,7 @@ export function distributeColumns<T>(items: T[], columns: number): T[][] {
   return buckets;
 }
 
-/**
- * dshmarket 的加列步进（每约 290px 一列）+ 本项目的封顶 5：窗框拉大时内容跟随加列
- * （fix/ext-content-follow-width），超过 5 列后卡片不再变窄，多出的宽摊在卡片上。
- * dshmarket 原版封顶 3，那是 1440×900 宿主里内容宽 960 的产物，这里有意放宽。
- */
+/** dshmarket 的加列步进（约 290px/列）；本项目封顶 5（原版 3，有意放宽，见 fix/ext-content-follow-width）。 */
 export function masonryColumns(width: number): number {
   if (width <= 680) return 1;
   return Math.min(5, Math.max(2, Math.floor((width + 10) / 290)));
