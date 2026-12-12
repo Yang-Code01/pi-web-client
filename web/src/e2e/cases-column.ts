@@ -1,31 +1,36 @@
 /**
- * 用例库中栏：组内用例列表 + 底部「发布整组」（D559 / D561 / D565）。
- *
- * 为什么单独一个模块：`panel.ts` 卡在 800 行上限（D498），而这里只是「把给定的一批用例画出来」，
- * 不持有状态 —— 数据与回调都由 `E2eLibrary` 交进来。
- *
- * 输入框只在第一次建：以前每敲一个字就整列 `replaceChildren()`，正在输入的元素被摘掉，焦点直接丢，
- * 筛选实际上只能一个字一个字打。
+ * 用例库中栏：套件一键全跑横幅 + 按依赖关系排序的用例流 + 底部「发布整组」（D559 / D561 / D565）。
  */
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
+import { dependentsMap } from "./order.ts";
+
+export interface CaseColumnRow {
+  group: string;
+  name: string;
+  command: string;
+  suite?: string;
+  dependsOn?: string[];
+}
 
 export interface CaseColumnOpts {
   /** 中栏那一列（`.e2e-col`）。 */
   host: HTMLElement;
   filter: string;
   group: string | null;
+  suite: string | null;
   /** 当前选中的用例名（画高亮）。 */
   current: string | null;
   loaded: boolean;
-  /** 已经按筛选框过滤过的这一组用例。 */
-  rows: { group: string; name: string; command: string }[];
+  /** 已按依赖关系排序并筛选过的这一组/子组用例。 */
+  rows: CaseColumnRow[];
   /** 正在运行的用例键集合（`${group}\u0000${name}`）。 */
   runningKeys?: Set<string>;
   /** 整组的名字：发布整组用的是它，不是筛选后的那几条。 */
   whole: string[];
   onFilter: (value: string) => void;
   onPick: (group: string, name: string) => void | Promise<void>;
+  onRunAll?: (rows: CaseColumnRow[]) => void;
   publishFoot: (names: string[]) => HTMLElement;
 }
 
@@ -45,7 +50,6 @@ export function caseColumn(o: CaseColumnOpts): HTMLElement {
 }
 
 export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
-  // 每次重画都是新建一个滚动容器（scrollTop 归零）：点一条靠下的用例会整列弹回顶部。
   const top = slot.querySelector<HTMLElement>(".e2e-list")?.scrollTop ?? 0;
   slot.replaceChildren();
   if (!o.group) {
@@ -53,7 +57,6 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     return;
   }
   if (!o.rows.length) {
-    // `rows` 已经过了筛选框：组里明明有、只是没命中时不能说「还没有用例」，否则用户会去重复建。
     let why = tr("这个组里还没有用例");
     if (!o.loaded) why = tr("读取中…");
     else if (o.whole.length) why = tr("没有匹配的用例");
@@ -61,18 +64,47 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     if (o.whole.length) slot.append(o.publishFoot(o.whole));
     return;
   }
+  const runnable = o.rows.filter((r) => r.command.startsWith("pi-e2e:v1:"));
+  if (runnable.length > 1 && o.onRunAll) {
+    const bar = el("div", "e2e-suite-bar");
+    const label = el("span", "e2e-suite-bar-name", o.suite ?? o.group);
+    const runAll = el("button", "btn primary e2e-run-all", tr("一键全部执行（{p1}）", { p1: runnable.length }));
+    runAll.type = "button";
+    runAll.title = tr("按依赖顺序依次执行全部用例包（单条失败继续跑完）");
+    runAll.onclick = () => o.onRunAll?.(runnable);
+    bar.append(label, runAll);
+    slot.append(bar);
+  }
+  const depCounts = dependentsMap(o.rows);
+  const orderOf = new Map(o.rows.map((r, i) => [r.name, i + 1]));
   const list = el("div", "e2e-list");
-  for (const c of o.rows) {
-    const row = el("button", `e2e-row${c.name === o.current ? " on" : ""}`);
+  o.rows.forEach((c, idx) => {
+    const validDeps = (c.dependsOn ?? []).filter((d) => orderOf.has(d));
+    const downCount = depCounts.get(c.name) ?? 0;
+    const isChild = validDeps.length > 0;
+    const row = el("button", `e2e-row${c.name === o.current ? " on" : ""}${isChild ? " dep-child" : ""}`);
     row.type = "button";
+    const num = el("span", `e2e-order-num${downCount > 0 ? " root" : ""}`, String(idx + 1));
+    const main = el("span", "e2e-row-main");
+    main.append(el("span", "e2e-row-name", c.name));
+    if (downCount > 0 || isChild) {
+      const sub = el("span", "e2e-row-deps");
+      if (downCount > 0) sub.append(el("span", "e2e-dep-chip root", tr("前置 · {p1} 条依赖", { p1: downCount })));
+      if (isChild) {
+        const firstDep = validDeps[0];
+        const firstNo = orderOf.get(firstDep) ?? 1;
+        sub.append(el("span", "e2e-dep-chip", tr("依赖 #{p1}", { p1: firstNo })));
+      }
+      main.append(sub);
+    }
     const tags = el("span", "e2e-tags");
     if (o.runningKeys?.has(`${c.group}\u0000${c.name}`)) tags.append(el("span", "e2e-tag running", tr("运行中")));
     if (!c.command) tags.append(el("span", "e2e-tag", tr("手工")));
-    row.append(el("span", "e2e-row-name", c.name), tags);
+    row.append(num, main, tags);
     row.title = c.command || tr("手工用例：只能人工跑");
     row.onclick = () => o.onPick(c.group, c.name);
     list.append(row);
-  }
+  });
   slot.append(list, o.publishFoot(o.whole));
   list.scrollTop = top;
 }

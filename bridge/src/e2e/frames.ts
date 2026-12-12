@@ -13,7 +13,7 @@ import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere 
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { prefix } from "./bundle.ts";
-import { abortBundle, runBundle, runningBundle, runningBundles } from "./runner.ts";
+import { abortBatch, abortBundle, runBatch, runBundle, runningBundle, runningBundles } from "./runner.ts";
 import { e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
@@ -50,12 +50,16 @@ interface E2eFrame {
   cwd?: unknown;
   expect?: unknown;
   jira?: unknown;
+  suite?: unknown;
+  dependsOn?: unknown;
   tags?: unknown;
   result?: unknown;
   note?: unknown;
   sessionId?: unknown;
   force?: unknown;
   confirmedBundle?: unknown;
+  confirmedBundles?: unknown;
+  batchId?: unknown;
   names?: unknown;
   /** `e2e.publish` / `e2e.upload` 的分到哪个分类（D566）：jira / 其他组 / 自建的。 */
   category?: unknown;
@@ -87,6 +91,9 @@ const WRITE_FRAMES = new Set([
   "e2e.group.rename",
   "e2e.run",
   "e2e.run.abort",
+  "e2e.run.batch",
+  "e2e.run.batch.abort",
+  "e2e.run.agent",
   "e2e.record",
   "e2e.publish",
   "e2e.upload",
@@ -134,6 +141,8 @@ const HANDLERS: Record<string, Handler> = {
           cwd: typeof msg.cwd === "string" ? msg.cwd : undefined,
           expect: typeof msg.expect === "string" ? msg.expect : undefined,
           jira: typeof msg.jira === "string" ? msg.jira : undefined,
+          suite: typeof msg.suite === "string" ? msg.suite : undefined,
+          dependsOn: Array.isArray(msg.dependsOn) ? msg.dependsOn.map((d) => str(d)) : undefined,
           // `map(str)` 会把下标当 `max` 传进来（第 1 个标签被截成空串），必须显式包一层。
           tags: Array.isArray(msg.tags) ? msg.tags.map((t) => str(t)) : undefined,
         },
@@ -190,6 +199,13 @@ const HANDLERS: Record<string, Handler> = {
       ctx.send({ type: "e2e.error", op: "run.abort", message: "当前没有正在运行的用例" });
     }
   },
+  "e2e.run.batch": (msg, ctx) => runBatchCases(msg, ctx),
+  "e2e.run.batch.abort": (msg, ctx) => {
+    if (!abortBatch(str(msg.batchId))) {
+      ctx.send({ type: "e2e.error", op: "run.batch.abort", message: "当前没有正在运行的批量任务" });
+    }
+  },
+  "e2e.run.agent": (msg, ctx) => runCaseByAgent(msg, ctx),
   "e2e.publish": (msg, ctx) => publishCases(msg, ctx),
   "e2e.upload": (msg, ctx) => uploadCases(msg, ctx),
 };
@@ -459,4 +475,75 @@ export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = 
     `跑完先用 mcp({server:"e2e"}) 发现工具，再调用 e2e_record_run 记一笔：group=${one.group}、name=${one.name}、result=pass|fail|blocked、note 一句话。`,
   ];
   return lines.filter((l) => l !== undefined).join("\n");
+}
+
+/** 批量串行执行一组用例包（按页面已排好的依赖顺序，忽略单条失败跑完）。 */
+async function runBatchCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
+  const group = str(msg.group);
+  const suite = str(msg.suite);
+  const batchId = str(msg.batchId) || `batch-${Date.now()}`;
+  const names = Array.isArray(msg.names) ? msg.names.map((n) => str(n)).filter(Boolean) : [];
+  const confirmedMap =
+    msg.confirmedBundles && typeof msg.confirmedBundles === "object" && !Array.isArray(msg.confirmedBundles)
+      ? (msg.confirmedBundles as Record<string, unknown>)
+      : {};
+  const entries = names
+    .map((name) => {
+      const one = readCase(group, name);
+      if (!one?.command.startsWith(prefix)) return null;
+      return { one, abs: caseDir(e2eRoot(), group, name), confirmed: confirmedMap[name] };
+    })
+    .filter((x): x is { one: NonNullable<ReturnType<typeof readCase>>; abs: string; confirmed: unknown } => x !== null);
+  if (!entries.length) {
+    ctx.send({ type: "e2e.error", op: "run.batch", message: "没有可自动执行的用例包" });
+    return;
+  }
+  const emit = ctx.broadcast ?? ctx.send;
+  await runBatch(
+    { id: batchId, group, suite, entries },
+    (batch) => emit({ type: "e2e.batch.progress", batch }),
+    (name, runs) => emit({ type: "e2e.recorded", group, name, runs }),
+  );
+}
+
+/** 交给 Agent 执行：新开会话由 AI 执行、诊断失败原因、解决并重跑直至通过。 */
+async function runCaseByAgent(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
+  const group = str(msg.group);
+  const name = str(msg.name);
+  const one = readCase(group, name);
+  if (!one) {
+    ctx.send({ type: "e2e.error", op: "run.agent", message: "这条用例不在本机" });
+    return;
+  }
+  const abs = caseDir(e2eRoot(), group, name);
+  const at = resolveCwd(one, msg, ctx, abs);
+  let session: { state: { id: string }; prompt(text: string): Promise<void> };
+  try {
+    session = await ctx.sessions.create(at.dir, uniqueName(`${name} · Agent`, ctx));
+  } catch (err) {
+    ctx.send({ type: "e2e.error", op: "run.agent", message: `开会话失败：${(err as Error)?.message ?? String(err)}` });
+    return;
+  }
+  ctx.send({ type: "e2e.ran", group, name, sessionId: session.state.id });
+  ctx.log(`e2e.run.agent ${group}/${name} → ${session.state.id}`);
+  const last = one.runs[0];
+  const lines: (string | undefined)[] = [
+    `请帮我通过 Agent 执行并跑通回归用例「${one.name}」（组：${one.group}${one.suite ? ` / 子组：${one.suite}` : ""}）。`,
+    "",
+    `1. 先读 ${path.join(abs, "CASE.md")} 与 ${path.join(abs, "case.json")}，了解用例步骤、依赖与脚本位置；`,
+    one.dependsOn?.length
+      ? `2. 注意前置依赖：${one.dependsOn.join("、")}（若前置未跑或数据被污染，请先处理前置依赖）；`
+      : undefined,
+    last && last.result !== "pass" ? `最近一次执行状态：${last.result}，备注/日志：${last.note}` : undefined,
+    one.expect ? `期望结果：${one.expect}` : undefined,
+    "",
+    "请实际执行该用例并观察输出：如果执行失败，请分析根因（如前置未执行、测试数据冲突、环境或定位问题），自动解决后重新执行，直到最终执行成功；",
+    `完成后先用 mcp({server:"e2e"}) 发现工具，再调用 e2e_record_run 记录结果：group=${one.group}、name=${one.name}、result=pass|fail|blocked、note 一句话总结。`,
+  ];
+  void session.prompt(lines.filter((l) => l !== undefined).join("\n")).catch((err: unknown) => {
+    const message = `交给 Agent 执行失败：${(err as Error)?.message ?? String(err)}`;
+    ctx.log(`e2e.run.agent prompt failed: ${message}`);
+    ctx.send({ type: "e2e.error", op: "run.agent", message });
+    ctx.send({ type: "notice", text: message, level: "error" });
+  });
 }

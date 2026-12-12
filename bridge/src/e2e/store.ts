@@ -178,7 +178,7 @@ export interface SaveCaseInput {
   create?: boolean;
   /** 不给就保留盘上的原正文；新建时给模板。 */
   body?: string;
-  meta?: Partial<Pick<E2eCaseMeta, "command" | "cwd" | "expect" | "jira" | "tags">>;
+  meta?: Partial<Pick<E2eCaseMeta, "command" | "cwd" | "expect" | "jira" | "suite" | "dependsOn" | "tags">>;
   /** 改名前的位置（重命名用例；留空 = 新建或原地保存）。 */
   from?: { group: string; name: string };
 }
@@ -276,6 +276,8 @@ function mergeMeta(input: SaveCaseInput, base: E2eCase | null, group: string, na
       cwd: next.cwd ?? prev.cwd,
       expect: next.expect ?? prev.expect,
       jira: next.jira ?? prev.jira,
+      suite: next.suite ?? prev.suite,
+      dependsOn: next.dependsOn ?? prev.dependsOn,
       tags: next.tags ?? prev.tags,
       createdAt: prev.createdAt ?? now,
       updatedAt: now,

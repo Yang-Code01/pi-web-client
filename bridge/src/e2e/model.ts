@@ -23,6 +23,10 @@ export interface E2eCaseMeta {
   expect: string;
   /** 可选票号：组名不像票号时也能关联（D560 只把票号当写法，不设实体）。 */
   jira: string;
+  /** 可选子组 / 套件名：同一组内按业务流程或组合套件细分。 */
+  suite?: string;
+  /** 可选前置依赖：同组内需先执行的用例名列表（用于依赖排序与组合执行）。 */
+  dependsOn?: string[];
   tags: string[];
   createdAt: number;
   updatedAt: number;
@@ -101,6 +105,10 @@ export function normalizeMeta(raw: unknown, group: string, name: string): E2eCas
         .filter(Boolean)
         .slice(0, 20)
     : [];
+  const suite = asText(o.suite, 80).trim();
+  const dependsOn = Array.isArray(o.dependsOn)
+    ? [...new Set(o.dependsOn.map((d) => asText(d, 120).trim()).filter((d) => d && d !== name))].slice(0, 20)
+    : [];
   return {
     group,
     name,
@@ -108,6 +116,8 @@ export function normalizeMeta(raw: unknown, group: string, name: string): E2eCas
     cwd: asText(o.cwd, 1000).trim(),
     expect: asText(o.expect, 4000).trim(),
     jira: asText(o.jira, 40).trim(),
+    ...(suite ? { suite } : {}),
+    ...(dependsOn.length ? { dependsOn } : {}),
     tags,
     createdAt: stamp(o.createdAt),
     updatedAt: stamp(o.updatedAt),

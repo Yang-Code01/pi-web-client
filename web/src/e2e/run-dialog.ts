@@ -26,6 +26,7 @@ import {
 export interface RunDialogHost {
   onAbort: (group: string, name: string) => void;
   onRerun: (group: string, name: string) => void;
+  onAgentFix?: (group: string, name: string) => void;
   openPreview?: (path: string) => void;
   flash?: (text: string) => void;
 }
@@ -365,6 +366,15 @@ export class E2eRunDialog {
       const again = el("button", "btn ghost", tr("再跑一次"));
       again.type = "button";
       again.onclick = () => this.host.onRerun(state.group, state.name);
+      if ((state.status === "fail" || state.status === "blocked") && this.host.onAgentFix) {
+        const fix = el("button", "btn e2e-agent-btn", tr("交给 Agent 修复"));
+        fix.type = "button";
+        fix.onclick = () => {
+          this.close();
+          this.host.onAgentFix?.(state.group, state.name);
+        };
+        acts.append(fix);
+      }
       const done = el("button", "btn primary", tr("完成"));
       done.type = "button";
       done.onclick = () => this.close();

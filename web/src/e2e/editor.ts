@@ -17,6 +17,8 @@ export interface Draft {
   cwd: string;
   expect: string;
   jira: string;
+  suite: string;
+  dependsOn: string;
   body: string;
 }
 
@@ -53,6 +55,8 @@ export function paintEditor(d: Draft, o: EditorOpts): HTMLElement {
     field(tr("命令"), d.command, (v) => (d.command = v), tr("留空 = 手工用例")),
     field(tr("工作目录"), d.cwd, (v) => (d.cwd = v), tr("留空 = 执行时当前会话的 cwd")),
     field(tr("期望"), d.expect, (v) => (d.expect = v), tr("跑完怎么算通过：一句话")),
+    field(tr("子组"), d.suite, (v) => (d.suite = v), tr("可选；同组内按业务套件细分")),
+    field(tr("前置依赖"), d.dependsOn, (v) => (d.dependsOn = v), tr("可选；先执行的用例名，多个用逗号分隔")),
     field(tr("票号"), d.jira, (v) => (d.jira = v), tr("可选；组名本身就是票号时不用填")),
   );
   wrap.append(form);

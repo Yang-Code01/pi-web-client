@@ -75,6 +75,8 @@ function collectArtifacts(outputDir: string, logPath: string): BundleArtifact[] 
       if (out.length >= MAX_ARTIFACTS) return;
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) {
+        // 跳过录屏中间帧等隐藏/临时目录（如 output/videos/_frames），避免淹没最终产物。
+        if (ent.name.startsWith("_") || ent.name.startsWith(".")) continue;
         walk(full);
       } else if (ent.isFile()) {
         const st = fs.statSync(full);
@@ -256,6 +258,100 @@ export function abortBundle(abs: string): boolean {
   if (!entry) return false;
   entry.abort.abort();
   return true;
+}
+
+export interface BatchItemState {
+  name: string;
+  status: "pending" | "running" | "pass" | "fail" | "blocked";
+  runState?: BundleRunState;
+  error?: string;
+}
+
+export interface BatchRunState {
+  id: string;
+  group: string;
+  suite: string;
+  status: "running" | "done";
+  startedAt: number;
+  endedAt?: number;
+  items: BatchItemState[];
+}
+
+const batches = new Map<string, { state: BatchRunState; aborted: boolean; activeAbs: string | null }>();
+
+function cloneBatch(b: BatchRunState): BatchRunState {
+  return {
+    ...b,
+    items: b.items.map((it) => ({ ...it, runState: it.runState ? cloneState(it.runState) : undefined })),
+  };
+}
+
+export function abortBatch(id: string): boolean {
+  const entry = batches.get(id);
+  if (!entry) return false;
+  entry.aborted = true;
+  if (entry.activeAbs) abortBundle(entry.activeAbs);
+  return true;
+}
+
+/** 按给定顺序串行执行一组用例包（忽略单条失败，全部跑完）。 */
+export async function runBatch(
+  opts: {
+    id: string;
+    group: string;
+    suite: string;
+    entries: { one: E2eCaseMeta; abs: string; confirmed: unknown }[];
+  },
+  onUpdate: (state: BatchRunState) => void,
+  onRecorded: (name: string, runs: E2eRun[]) => void,
+): Promise<BatchRunState> {
+  const state: BatchRunState = {
+    id: opts.id,
+    group: opts.group,
+    suite: opts.suite,
+    status: "running",
+    startedAt: Date.now(),
+    items: opts.entries.map((e) => ({ name: e.one.name, status: "pending" })),
+  };
+  const tracker = { state, aborted: false, activeAbs: null as string | null };
+  batches.set(opts.id, tracker);
+  onUpdate(cloneBatch(state));
+  try {
+    for (let i = 0; i < opts.entries.length; i++) {
+      const item = state.items[i];
+      if (tracker.aborted) {
+        item.status = "blocked";
+        item.error = "已中止执行";
+        onUpdate(cloneBatch(state));
+        continue;
+      }
+      const { one, abs, confirmed } = opts.entries[i];
+      item.status = "running";
+      tracker.activeAbs = abs;
+      onUpdate(cloneBatch(state));
+      try {
+        const runs = await runBundle(one, abs, confirmed, (runState) => {
+          item.runState = runState;
+          onUpdate(cloneBatch(state));
+        });
+        const res = runs[0]?.result ?? "blocked";
+        item.status = res;
+        onRecorded(one.name, runs);
+      } catch (err) {
+        item.status = "blocked";
+        item.error = (err as Error).message;
+      } finally {
+        tracker.activeAbs = null;
+        onUpdate(cloneBatch(state));
+      }
+    }
+    state.status = "done";
+    state.endedAt = Date.now();
+    onUpdate(cloneBatch(state));
+    return cloneBatch(state);
+  } finally {
+    batches.delete(opts.id);
+  }
 }
 
 export async function runBundle(
