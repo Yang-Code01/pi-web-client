@@ -1,0 +1,56 @@
+/**
+ * 回归守卫：
+ * 1) 确认框 `.choose` 与 `.choose-note` 防止长 hash 穿模（`grid-template-columns: minmax(0, 1fr)`、
+ *    `overflow-wrap: anywhere`、`white-space: pre-wrap`）以及 `.btn.primary.danger` 对比度；
+ * 2) `web/src/e2e/running-view.ts` 的 `formatElapsed` / `RunTracker` 状态流转。
+ *
+ *   node --experimental-strip-types web/tests/e2e-running-view-unit.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
+
+test(".choose CSS constrains grid column and wraps long tokens", () => {
+  const css = fs.readFileSync(here("../src/styles.css"), "utf8");
+  const chooseBlock = css.match(/\.choose\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(chooseBlock, /grid-template-columns:\s*minmax\(0,\s*1fr\)/, ".choose must set minmax(0, 1fr)");
+  const noteBlock = css.match(/\n\.choose-note\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(noteBlock, /overflow-wrap:\s*anywhere/, ".choose-note must wrap long tokens");
+  assert.match(noteBlock, /white-space:\s*pre-wrap/, ".choose-note must preserve line breaks");
+  assert.match(
+    css,
+    /\.btn\.primary\.danger\s*\{[^}]*background:\s*var\(--danger\)/,
+    ".btn.primary.danger must use danger bg",
+  );
+});
+
+test("RunTracker tracks optimistic, progress, list sync, and clear transitions", async () => {
+  globalThis.window = {
+    setInterval: () => 1,
+    clearInterval: () => {},
+  };
+  const { formatElapsed, RunTracker, runKey } = await import("../src/e2e/running-view.ts");
+  assert.equal(formatElapsed(1000, 1000), "0s");
+  assert.equal(formatElapsed(1000, 16000), "15s");
+  assert.equal(formatElapsed(0, 125000), "2m 5s");
+
+  const tracker = new RunTracker(() => null);
+  tracker.startOptimistic("g1", "c1");
+  assert.equal(tracker.get("g1", "c1")?.stage, "prepare");
+  assert.ok(tracker.keys().has(runKey("g1", "c1")));
+
+  tracker.set({ group: "g1", name: "c1", stage: "install", startedAt: 100, log: "run.log", tail: "downloading..." });
+  assert.equal(tracker.get("g1", "c1")?.stage, "install");
+  assert.equal(tracker.get("g1", "c1")?.tail, "downloading...");
+
+  tracker.syncOne("g1", "c1", null);
+  assert.equal(tracker.get("g1", "c1"), undefined);
+
+  tracker.syncList([{ group: "g2", name: "c2", stage: "run", startedAt: 200, log: "a.log", tail: "ok" }]);
+  assert.equal(tracker.get("g2", "c2")?.stage, "run");
+  tracker.clear("g2", "c2");
+  assert.equal(tracker.keys().size, 0);
+});

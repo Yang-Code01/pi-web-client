@@ -1,12 +1,5 @@
 /**
- * 回归用例库（D559 / D560 / D563 / D571）：局域网市场「我的用例库」子页签里的三栏控制台 ——
- * 左栏组 / 中栏用例 / 右栏正文。入口在「插件与 MCP → 局域网市场」的第三颗子页签（D571），
- * 但代码与存储仍是独立模块（D559）：不是技能、不是插件包，帧 `e2e.*` 仍由 `App.msgRouter` 认领。
- *
- * 三条交互由决定直接指定：
- * - 组没有独立组表：左栏就是 `case.json` 里出现过的那几个组名字符串，按最近活动排（D560）。
- * - 自动执行 = 新开会话 + 自动发第一句；同名用例已在跑时先拦，给「切过去 / 再开一个」（D563）。
- * - 手工用例（命令为空）没有「自动执行」，只有「交给 agent 做」：只预填、不发送（D559）。
+ * 回归用例库（D559 / D560 / D563 / D571）：局域网市场「我的用例库」三栏控制台。
  */
 import { createEl as el } from "../chat.ts";
 import { askConfirm } from "../confirm.ts";
@@ -17,6 +10,8 @@ import type { SheetHost } from "../sheet-host.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
 import { paintEditor, type Draft } from "./editor.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
+import { E2eRunDialog } from "./run-dialog.ts";
+import { RunTracker, runningBox, type E2eRunState } from "./running-view.ts";
 import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
 import "./e2e.css";
 
@@ -97,6 +92,7 @@ interface E2eFrame {
   sessionId?: string;
   message?: string;
   op?: string;
+  running?: E2eRunState | E2eRunState[] | null;
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
@@ -122,10 +118,18 @@ export class E2eLibrary {
   private blocked: { sessionId: string; group: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
   private groupRename: { input: HTMLInputElement; from: string } | null = null;
+  private readonly running = new RunTracker(() => this.root);
+  private readonly runDialog: E2eRunDialog;
   private els: Record<string, HTMLElement> = {};
 
   constructor(host: E2eHost) {
     this.host = host;
+    this.runDialog = new E2eRunDialog({
+      onAbort: (group, name) => this.host.send({ type: "e2e.run.abort", group, name }),
+      onRerun: (group, name) => {
+        if (this.current?.group === group && this.current.name === name) void this.run(this.current);
+      },
+    });
   }
 
   /** 「我的用例库」子页签把这一页挂进来；同一个节点反复 append 不重建，滚动与草稿都在。 */
@@ -162,6 +166,13 @@ export class E2eLibrary {
     "e2e.deleted": (msg) => this.onDeleted(msg),
     "e2e.renamed": (msg) => this.onRenamed(msg),
     "e2e.recorded": (msg) => this.onRecorded(msg),
+    "e2e.run.progress": (msg) => {
+      if (msg.running && !Array.isArray(msg.running)) {
+        this.running.set(msg.running);
+        this.runDialog.update(msg.running);
+        this.paint();
+      }
+    },
     "e2e.ran": (msg) => this.onRan(msg),
     "e2e.run.blocked": (msg) => this.onBlocked(msg),
     "e2e.error": (msg) => this.onError(msg),
@@ -172,6 +183,7 @@ export class E2eLibrary {
     this.groups = msg.groups ?? [];
     this.cases = msg.cases ?? [];
     this.mcp = msg.mcp ?? { registered: false };
+    if (Array.isArray(msg.running)) this.running.syncList(msg.running);
     this.loaded = true;
     this.repick();
     this.paint();
@@ -212,6 +224,7 @@ export class E2eLibrary {
       };
       this.group = this.current.group;
       this.name = this.current.name;
+      if (!Array.isArray(msg.running)) this.running.syncOne(this.current.group, this.current.name, msg.running);
       this.error = null;
     }
     this.paint();
@@ -258,6 +271,7 @@ export class E2eLibrary {
   }
 
   private onRecorded(msg: E2eFrame): void {
+    if (msg.group && msg.name) this.running.clear(msg.group, msg.name);
     // 回包带 group / name：点完马上切到另一条时，晚到的账本不能塞给现在这条。
     const mine = msg.group === this.current?.group && msg.name === this.current?.name;
     if (mine && this.current && msg.runs) {
@@ -284,6 +298,9 @@ export class E2eLibrary {
 
   private onError(msg: E2eFrame): void {
     if (msg.op === "publish" || msg.op === "e2e.publish") return showPublishErrors([{ error: msg.message }]);
+    if ((msg.op === "run" || msg.op === "e2e.run") && msg.message !== "用例正在运行" && this.current) {
+      this.running.clear(this.current.group, this.current.name);
+    }
     this.error = msg.message ?? tr("操作失败");
     this.paint();
   }
@@ -461,6 +478,7 @@ export class E2eLibrary {
       current: this.name,
       loaded: this.loaded,
       rows: this.groupCases(),
+      runningKeys: this.running.keys(),
       whole: group ? this.cases.filter((c) => c.group === group).map((c) => c.name) : [],
       onFilter: (value) => {
         this.filter = value;
@@ -524,6 +542,8 @@ export class E2eLibrary {
   private paintViewer(one: E2eCaseData): HTMLElement {
     const wrap = el("div", "e2e-view");
     wrap.append(this.viewerHead(one));
+    const active = this.running.get(one.group, one.name);
+    if (active) wrap.append(runningBox(active, () => this.runDialog.open(active)));
     if (this.error) wrap.append(el("div", "e2e-error", this.error));
     if (this.blocked?.group === one.group && this.blocked.name === one.name) wrap.append(this.blockedBox(one));
     wrap.append(this.viewerMeta(one));
@@ -551,9 +571,11 @@ export class E2eLibrary {
       if (badge) acts.append(badge);
     }
     if (one.command) {
-      const run = el("button", "btn primary", tr("自动执行"));
+      const busy = Boolean(this.running.get(one.group, one.name));
+      const run = el("button", "btn primary", busy ? tr("运行中…") : tr("自动执行"));
       run.type = "button";
-      run.title = tr("新开一个会话（名字 = 用例名），把第一句替你发出去");
+      run.disabled = busy;
+      run.title = busy ? tr("正在后台执行用例包") : tr("新开一个会话（名字 = 用例名），把第一句替你发出去");
       run.onclick = () => this.run(one);
       acts.append(run);
     } else {
@@ -750,10 +772,13 @@ export class E2eLibrary {
         }))
       )
         return;
+      const optimistic = this.running.startOptimistic(one.group, one.name);
+      this.runDialog.open(optimistic);
       this.host.flash(tr("正在准备环境，结果将写入运行记录"));
     }
     this.blocked = null;
     this.error = null;
+    if (confirmedBundle) this.paint();
     this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd(), confirmedBundle });
   }
 

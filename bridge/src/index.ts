@@ -3763,7 +3763,6 @@ async function main(): Promise<void> {
       // 另一个页签的登录不归这条连接管，不能顺手杀掉（cancelGhSetup 按 owner 认领）。
       if ((ws as any).ghSetup) cancelGhSetup(ws);
     });
-
     ws.on("message", async (raw) => {
       let msg: any;
       try {
@@ -3774,6 +3773,7 @@ async function main(): Promise<void> {
       try {
         const e2eCtx = {
           send,
+          broadcast,
           sessions,
           log,
           requireStepUp,

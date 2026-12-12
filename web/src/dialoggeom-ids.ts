@@ -65,6 +65,7 @@ export const WINDOW_IDS = [
   "sysmanage",
   "weather",
   "whatsnew",
+  "e2e-run",
 ] as const;
 
 /**
