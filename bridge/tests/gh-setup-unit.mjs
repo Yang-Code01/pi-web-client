@@ -81,3 +81,31 @@ test("没装 gh 时状态是 installed:false，并带一份可执行的计划（
   assert.ok(status.plan.url.startsWith("https://cli.github.com/"));
   assert.ok(["win32", "darwin", "linux"].includes(status.platform));
 });
+
+test(
+  "Windows：PATH 里同时有 pi 的无扩展名 shim 与真 gh.exe 时，只选 .exe",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const { resolveGhBinary } = await import("../src/github.ts");
+    const shimDir = path.join(tmp, "global-state", "github", "bin");
+    const realDir = path.join(tmp, "program-files", "GitHub CLI");
+    fs.mkdirSync(shimDir, { recursive: true });
+    fs.mkdirSync(realDir, { recursive: true });
+    // 与 `githubBinDir()` 写的壳同一个形状：无扩展名的 POSIX 脚本 + gh.cmd。
+    fs.writeFileSync(path.join(shimDir, "gh"), '#!/bin/sh\nexec node github-shim.js "$@"\n');
+    fs.writeFileSync(path.join(shimDir, "gh.cmd"), "@echo off\r\nnode github-shim.js %*\r\n");
+    fs.writeFileSync(path.join(realDir, "gh.exe"), "not a real exe, only resolution is under test");
+
+    const oldPath = process.env.PATH;
+    const oldJs = process.env.PI_WEB_GH_JS;
+    delete process.env.PI_WEB_GH_JS;
+    process.env.PATH = [shimDir, realDir].join(path.delimiter);
+    try {
+      assert.equal(resolveGhBinary(), path.join(realDir, "gh.exe"));
+    } finally {
+      process.env.PATH = oldPath;
+      if (oldJs === undefined) delete process.env.PI_WEB_GH_JS;
+      else process.env.PI_WEB_GH_JS = oldJs;
+    }
+  },
+);
