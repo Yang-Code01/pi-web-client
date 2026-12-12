@@ -125,6 +125,7 @@ test("require binding before publication and recheck before launch", async () =>
   const params = { group, name, bundle: { ...bundle, environment, profile: "bound" } };
   const saved = await save(params);
   assert.equal(saved.portable.ok, false);
+  assert.ok(saved.portable.hint.includes(path.join("profiles", "bound.json")));
   assert.throws(() => packE2eCase(group, name), /授权/);
   const dir = path.join(root, "profiles");
   fs.mkdirSync(dir, { recursive: true });

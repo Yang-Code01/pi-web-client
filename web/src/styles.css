@@ -12182,6 +12182,18 @@ video.md-media {
   font-size: 14px;
   font-weight: 500;
 }
+.choose.choose-details {
+  width: min(580px, 100%);
+  max-height: calc(var(--vh1) * 90);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.choose-details .choose-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  user-select: text;
+}
 .choose-note {
   font-size: 13px;
   line-height: 1.6;
