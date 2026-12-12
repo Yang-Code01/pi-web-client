@@ -364,6 +364,38 @@ try {
     return { top: r.top, bottom: r.bottom, h: r.height, vh: window.innerHeight, cls: el.className };
   });
   check("最大化之后照样在视口里", maxBox.top >= -0.5 && maxBox.bottom <= maxBox.vh + 0.5, JSON.stringify(maxBox));
+
+  // 别的弹层没被这条基类规则连坐：发起群聊那扇（`.group-modal`）仍然整块在视口里，
+  // 它的名单自己封顶（`.group-pick` 的 `min(360px, 50vh)`），不是靠弹层长到屏幕外。
+  await page.keyboard.press("Escape");
+  await sleep(400);
+  await page.locator('.listhead button[title="发起群聊"]').first().click();
+  const gm = page.locator(".modal.group-modal").first();
+  await gm.waitFor({ timeout: 10000 });
+  await sleep(500);
+  const gmBox = await gm.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const pick = el.querySelector(".group-pick");
+    return {
+      top: r.top,
+      bottom: r.bottom,
+      right: r.right,
+      vh: window.innerHeight,
+      vw: window.innerWidth,
+      pickMax: pick ? getComputedStyle(pick).maxHeight : null,
+      pickScrolls: pick ? pick.scrollHeight > pick.clientHeight : null,
+    };
+  });
+  check(
+    "发起群聊那扇也在视口里（基类规则没连坐别的弹层）",
+    gmBox.top >= -0.5 && gmBox.bottom <= gmBox.vh + 0.5 && gmBox.right <= gmBox.vw + 0.5,
+    JSON.stringify(gmBox),
+  );
+  check(
+    "发起群聊的名单自己封顶（max-height 仍归 .group-pick）",
+    gmBox.pickMax !== "none",
+    `max-height=${gmBox.pickMax}`,
+  );
 } finally {
   await browser?.close().catch(() => {});
   // Windows 上 `child.kill()` 只收掉桥自己，它拉的 peer 子进程会活着占住组播组与 announce 口，
