@@ -207,6 +207,17 @@ test("bundle execution emits e2e.run.progress with stage and live output tail, t
     progress.some((f) => String(f.running?.tail ?? "").includes("step-1-started")),
     "expected live stdout tail in progress frames",
   );
+  const lastProgress = progress.at(-1)?.running;
+  assert.equal(lastProgress?.status, "pass", "expected final progress snapshot with status=pass");
+  assert.deepEqual(
+    lastProgress?.steps?.map((s) => s.id),
+    ["unpack", "run", "record"],
+    "expected execution plan steps for node bundle",
+  );
+  assert.ok(
+    String(lastProgress?.steps?.find((s) => s.id === "run")?.log ?? "").includes("step-2-done"),
+    "expected per-step log on run step",
+  );
   assert.ok(duringRead?.running, "expected e2e.read to expose active running state");
   const recorded = frames.find((f) => f.type === "e2e.recorded");
   assert.equal(recorded?.runs?.[0]?.result, "pass");

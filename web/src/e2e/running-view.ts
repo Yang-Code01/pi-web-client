@@ -1,5 +1,5 @@
 /**
- * 用例包（`pi-e2e:v1:`）后台执行时的实时状态追踪与渲染卡片。
+ * 用例包（`pi-e2e:v1:`）后台执行时的实时状态追踪与右栏摘要卡片。
  *
  * 单独拆出模块，避免 `panel.ts` 撞上 800 行上限（D498）。
  */
@@ -13,14 +13,30 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 export type E2eRunStage = "prepare" | "install" | "run";
+export type E2eStepId = "unpack" | "python" | "install" | "run" | "record";
+export type E2eStepStatus = "pending" | "running" | "done" | "skipped" | "error";
+
+export interface E2eStepState {
+  id: E2eStepId;
+  status: E2eStepStatus;
+  cached?: boolean;
+  detail?: string;
+  startedAt?: number;
+  endedAt?: number;
+  log: string;
+}
 
 export interface E2eRunState {
   group: string;
   name: string;
   stage: E2eRunStage;
+  status?: "running" | "pass" | "fail" | "blocked";
   startedAt: number;
+  endedAt?: number;
+  summary?: string;
   log: string;
   tail: string;
+  steps?: E2eStepState[];
 }
 
 export function runKey(group: string, name: string): string {
@@ -33,6 +49,14 @@ export function stageLabel(stage: E2eRunStage): string {
   return tr("准备环境中…");
 }
 
+export function stepTitle(id: E2eStepId): string {
+  if (id === "unpack") return tr("校验并解包用例包");
+  if (id === "python") return tr("准备 Python 环境");
+  if (id === "install") return tr("安装锁定依赖");
+  if (id === "run") return tr("执行用例脚本");
+  return tr("写入运行记录");
+}
+
 export function formatElapsed(startedAt: number, now = Date.now()): string {
   const sec = Math.max(0, Math.floor((now - startedAt) / 1000));
   if (sec < 60) return `${sec}s`;
@@ -40,8 +64,16 @@ export function formatElapsed(startedAt: number, now = Date.now()): string {
   return `${min}m ${sec % 60}s`;
 }
 
-/** 渲染右栏的运行中状态条（脉冲点 + 当前阶段 + 已耗时 + 日志路径 + 实时尾部）。 */
-export function runningBox(state: E2eRunState): HTMLElement {
+export function defaultSteps(): E2eStepState[] {
+  return [
+    { id: "unpack", status: "running", startedAt: Date.now(), log: "" },
+    { id: "run", status: "pending", log: "" },
+    { id: "record", status: "pending", log: "" },
+  ];
+}
+
+/** 渲染右栏的运行中状态条（脉冲点 + 当前阶段 + 已耗时 + 查看进度按钮 + 实时尾部）。 */
+export function runningBox(state: E2eRunState, onOpen?: () => void): HTMLElement {
   const box = el("div", "e2e-running");
   box.dataset.startedAt = String(state.startedAt);
   const head = el("div", "e2e-running-head");
@@ -50,6 +82,12 @@ export function runningBox(state: E2eRunState): HTMLElement {
   const stage = el("span", "e2e-running-stage", stageLabel(state.stage));
   const elapsed = el("span", "e2e-running-elapsed", formatElapsed(state.startedAt));
   head.append(dot, stage, elapsed);
+  if (onOpen) {
+    const open = el("button", "btn ghost e2e-running-open", tr("查看进度"));
+    open.type = "button";
+    open.onclick = onOpen;
+    head.append(open);
+  }
   box.append(head);
   if (state.log) box.append(el("div", "e2e-running-path", state.log));
   const log = el("pre", "e2e-running-log", state.tail.trim() || tr("等待输出…"));
@@ -75,24 +113,39 @@ export class RunTracker {
     return new Set(this.items.keys());
   }
 
-  startOptimistic(group: string, name: string): void {
-    this.set({ group, name, stage: "prepare", startedAt: Date.now(), log: "", tail: "" });
+  startOptimistic(group: string, name: string): E2eRunState {
+    const state: E2eRunState = {
+      group,
+      name,
+      stage: "prepare",
+      status: "running",
+      startedAt: Date.now(),
+      log: "",
+      tail: "",
+      steps: defaultSteps(),
+    };
+    this.set(state);
+    return state;
   }
 
   set(state: E2eRunState): void {
-    this.items.set(runKey(state.group, state.name), state);
+    const key = runKey(state.group, state.name);
+    if (state.status && state.status !== "running") this.items.delete(key);
+    else this.items.set(key, state);
     this.syncTimer();
   }
 
   syncList(list?: E2eRunState[]): void {
     if (!Array.isArray(list)) return;
     this.items.clear();
-    for (const s of list) this.items.set(runKey(s.group, s.name), s);
+    for (const s of list) {
+      if (!s.status || s.status === "running") this.items.set(runKey(s.group, s.name), s);
+    }
     this.syncTimer();
   }
 
   syncOne(group: string, name: string, state: E2eRunState | null | undefined): void {
-    if (state) this.items.set(runKey(group, name), state);
+    if (state && (!state.status || state.status === "running")) this.items.set(runKey(group, name), state);
     else if (state === null) this.items.delete(runKey(group, name));
     this.syncTimer();
   }

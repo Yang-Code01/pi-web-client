@@ -44,6 +44,13 @@ async function uv() {
 
 export type BundleStage = "prepare" | "install" | "run";
 
+export interface RuntimeHooks {
+  onStage?: (stage: BundleStage) => void;
+  onOutput?: (chunk: string) => void;
+  onCacheHit?: () => void;
+  signal?: AbortSignal;
+}
+
 export function execute(
   bin: string,
   args: string[],
@@ -51,10 +58,23 @@ export function execute(
   env: NodeJS.ProcessEnv,
   log: string,
   onOutput?: (chunk: string) => void,
+  signal?: AbortSignal,
 ) {
   return new Promise<number>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("已中止执行"));
+      return;
+    }
     const stream = fs.createWriteStream(log, { flags: "a", mode: 0o600 });
     const proc = spawn(bin, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 900000 });
+    const onAbort = () => {
+      try {
+        proc.kill();
+      } catch {
+        /* ignore */
+      }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     const pipe = (buf: Buffer) => {
       stream.write(buf);
       onOutput?.(buf.toString("utf8"));
@@ -62,29 +82,29 @@ export function execute(
     proc.stdout?.on("data", pipe);
     proc.stderr?.on("data", pipe);
     proc.once("error", (err) => {
+      signal?.removeEventListener("abort", onAbort);
       stream.end();
       reject(err);
     });
-    proc.once("close", (code, signal) => {
+    proc.once("close", (code, signalName) => {
+      signal?.removeEventListener("abort", onAbort);
       stream.end(() => {
-        if (code === null) reject(new Error(`进程终止：${signal}`));
+        if (signal?.aborted) reject(new Error("已中止执行"));
+        else if (code === null) reject(new Error(`进程终止：${signalName}`));
         else resolve(code);
       });
     });
   });
 }
 const pending = new Map<string, Promise<string>>();
-async function prepare(
-  b: Bundle,
-  dir: string,
-  log: string,
-  onStage?: (stage: BundleStage) => void,
-  onOutput?: (chunk: string) => void,
-) {
+async function prepare(b: Bundle, dir: string, log: string, hooks: RuntimeHooks = {}) {
   const python = path.join(dir, windows ? "Scripts/python.exe" : "bin/python");
   const ready = path.join(dir, ".ready");
-  if (fs.existsSync(ready) && fs.existsSync(python)) return python;
-  onStage?.("prepare");
+  if (fs.existsSync(ready) && fs.existsSync(python)) {
+    hooks.onCacheHit?.();
+    return python;
+  }
+  hooks.onStage?.("prepare");
   const bin = await uv();
   const base = statePath("runtimes");
   fs.mkdirSync(base, { recursive: true });
@@ -94,7 +114,7 @@ async function prepare(
     UV_CACHE_DIR: path.join(base, "cache"),
   };
   const run = async (args: string[]) => {
-    if ((await execute(bin, ["--no-config", ...args], base, env, log, onOutput)) !== 0)
+    if ((await execute(bin, ["--no-config", ...args], base, env, log, hooks.onOutput, hooks.signal)) !== 0)
       throw new Error(`uv ${args[0]} 失败，检查网络、Python 版本和依赖锁`);
   };
   const create = ["venv", "--clear", "--python", String(b.python), dir];
@@ -102,12 +122,12 @@ async function prepare(
     await run(create);
   } catch (err) {
     // Windows 文件索引器短暂占用解压目录时，uv 最后的 rename 会失败。只重试环境准备，不重跑用例。
-    if (!windows || !fs.readFileSync(log, "utf8").includes("os error 5")) throw err;
+    if (!windows || hooks.signal?.aborted || !fs.readFileSync(log, "utf8").includes("os error 5")) throw err;
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await run(create);
   }
   if (b.requirements?.length) {
-    onStage?.("install");
+    hooks.onStage?.("install");
     const lock = path.join(dir, "requirements.lock");
     fs.writeFileSync(lock, b.requirements.join("\n") + "\n");
     await run([
@@ -126,17 +146,12 @@ async function prepare(
   fs.writeFileSync(ready, "1");
   return python;
 }
-export function pythonFor(
-  b: Bundle,
-  log: string,
-  onStage?: (stage: BundleStage) => void,
-  onOutput?: (chunk: string) => void,
-) {
+export function pythonFor(b: Bundle, log: string, hooks: RuntimeHooks = {}) {
   const key = digest(JSON.stringify([process.platform, process.arch, b.python, b.requirements ?? []]));
   const dir = statePath("runtimes", "envs", key);
   const current = pending.get(dir);
   if (current) return current;
-  const task = prepare(b, dir, log, onStage, onOutput).finally(() => pending.delete(dir));
+  const task = prepare(b, dir, log, hooks).finally(() => pending.delete(dir));
   pending.set(dir, task);
   return task;
 }
@@ -171,12 +186,7 @@ function localEnv() {
       env[k] = v;
   return env;
 }
-export async function runtime(
-  b: Bundle,
-  log: string,
-  onStage?: (stage: BundleStage) => void,
-  onOutput?: (chunk: string) => void,
-) {
+export async function runtime(b: Bundle, log: string, hooks: RuntimeHooks = {}) {
   const env = localEnv();
   let bin = b.engine === "bash" ? bash() : process.execPath;
   if (b.environment) {
@@ -186,7 +196,7 @@ export async function runtime(
   if (b.profile) env.E2E_PROFILE = localProfile(b.profile, b.environment);
   if (b.browser) env.E2E_BROWSER = chrome();
   if (b.python) {
-    const python = await pythonFor(b, log, onStage, onOutput);
+    const python = await pythonFor(b, log, hooks);
     env.E2E_PYTHON = python;
     const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
     env[key] = path.dirname(python) + path.delimiter + (env[key] ?? "");

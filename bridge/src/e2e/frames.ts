@@ -13,7 +13,7 @@ import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere 
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { prefix } from "./bundle.ts";
-import { runBundle, runningBundle, runningBundles } from "./runner.ts";
+import { abortBundle, runBundle, runningBundle, runningBundles } from "./runner.ts";
 import { e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
@@ -86,6 +86,7 @@ const WRITE_FRAMES = new Set([
   "e2e.delete",
   "e2e.group.rename",
   "e2e.run",
+  "e2e.run.abort",
   "e2e.record",
   "e2e.publish",
   "e2e.upload",
@@ -182,6 +183,13 @@ const HANDLERS: Record<string, Handler> = {
   },
 
   "e2e.run": (msg, ctx) => runCase(msg, ctx),
+  "e2e.run.abort": (msg, ctx) => {
+    const group = str(msg.group);
+    const name = str(msg.name);
+    if (!abortBundle(caseDir(e2eRoot(), group, name))) {
+      ctx.send({ type: "e2e.error", op: "run.abort", message: "当前没有正在运行的用例" });
+    }
+  },
   "e2e.publish": (msg, ctx) => publishCases(msg, ctx),
   "e2e.upload": (msg, ctx) => uploadCases(msg, ctx),
 };
