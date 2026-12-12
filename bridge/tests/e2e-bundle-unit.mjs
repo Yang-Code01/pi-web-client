@@ -129,34 +129,35 @@ test("portableReport flags legacy commands referencing .agents/skills or .scratc
   assert.equal(report.ok, false);
   assert.match(report.hint ?? "", /bundle/);
 });
-test("require binding before publication and recheck before launch", async () => {
+test("save_case rejects profile; legacy bundle with profile is blocked from publishing even when publisher has local profile", async () => {
   const group = "publisher",
-    name = "existing profile";
-  const params = { group, name, bundle: { ...bundle, environment, profile: "bound" } };
-  const saved = await save(params);
-  assert.equal(saved.portable.ok, false);
-  assert.ok(saved.portable.hint.includes(path.join("profiles", "bound.json")));
-  assert.throws(() => packE2eCase(group, name), /授权/);
+    name = "legacy profile";
+  assert.throws(() => encodeBundle({ ...bundle, environment, profile: "bound" }), /profile/);
+  // 模拟磁盘上旧版本已保存的带 profile 用例包
+  const legacy = encodeBundle({ ...bundle, environment, profile: "bound" }, { allowLegacyProfile: true });
+  saveCase({ group, name, bundle: legacy, meta: { command: legacy.command, cwd: "" } });
   const dir = path.join(root, "profiles");
   fs.mkdirSync(dir, { recursive: true });
   const local = path.join(dir, "bound.json");
   fs.writeFileSync(local, JSON.stringify({ ...environment, privateField: "localOnly" }));
-  assert.equal((await save(params)).portable.configuration.mode, "local-profile");
-  const { zip } = packE2eCase(group, name);
-  const dest = installE2eCase({ name, id: "profile", publisher: "demo", e2e: { group: "recipient", name } }, zip);
-  for (const f of fs.readdirSync(dest)) assert(!fs.readFileSync(path.join(dest, f), "utf8").includes("localOnly"));
-  assert.equal((await run("recipient", name, saved.case.command)).runs[0].result, "pass");
+  // 即使发布者本机有匹配的 profiles/bound.json，也不允许发布（其他机器没有该文件会失败）
+  assert.throws(() => packE2eCase(group, name), /bundle\.environment/);
+  // 旧包在本机仍兼容运行：匹配 profile 时通过，不匹配时 blocked
+  assert.equal((await run(group, name, legacy.command)).runs[0].result, "pass");
   fs.writeFileSync(local, JSON.stringify({ ...environment, user: "wrong" }));
-  assert.equal((await run("recipient", name, saved.case.command)).runs[0].result, "blocked");
+  assert.equal((await run(group, name, legacy.command)).runs[0].result, "blocked");
 });
-test("missing profile blocks, nonzero script fails", async () => {
-  for (const [name, part] of [
-    ["blocked", { profile: "missing" }],
-    ["fail", { args: [] }],
-  ]) {
-    const { case: c } = await save({ group: "test", name, bundle: { ...bundle, ...part } });
-    assert.equal((await run("test", name, c.command)).runs[0].result, name);
-  }
+test("missing legacy profile blocks, nonzero script fails", async () => {
+  const legacyMissing = encodeBundle({ ...bundle, profile: "missing" }, { allowLegacyProfile: true });
+  saveCase({
+    group: "test",
+    name: "blocked",
+    bundle: legacyMissing,
+    meta: { command: legacyMissing.command, cwd: "" },
+  });
+  assert.equal((await run("test", "blocked", legacyMissing.command)).runs[0].result, "blocked");
+  const { case: c } = await save({ group: "test", name: "fail", bundle: { ...bundle, args: [] } });
+  assert.equal((await run("test", "fail", c.command)).runs[0].result, "fail");
 });
 
 test("bundle execution emits e2e.run.progress with stage and live output tail, then clears on finish", async () => {

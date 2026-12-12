@@ -64,17 +64,17 @@ AI 调 `e2e_save_case` 时用 `bundle` 代替 `command` 和 `cwd`。示例：
 }
 ```
 
-只有 `base_url` 必填；传 `db` 时须同时给地址和用户名（`password` 可选）。禁止未知额外字段、URL 内嵌凭据与查询参数。默认省略 `profile`，保存后即可直接发布；新机器安装时生成 `public-environment.json`，运行时按已确认的包内容重新生成，`E2E_ENVIRONMENT` 与 `E2E_PROFILE` 均指向该文件，无需任何本机手工配置。
+只有 `base_url` 必填；传 `db` 时须同时给地址和用户名（`password` 可选）。禁止未知额外字段、URL 内嵌凭据与查询参数。MCP `save_case` 不再接受 `profile` 字段，确保保存后即可直接发布；新机器安装时生成 `public-environment.json`，运行时按已确认的包内容重新生成，`E2E_ENVIRONMENT` 与 `E2E_PROFILE` 均指向该文件，无需任何本机手工配置。
 
-**可选的本机覆盖（`profile`）。** 仅当明确需要接收方用各自本机 `<state>/profiles/<name>.json` 覆盖配置时才声明 `profile`。若同时声明 `profile` 和 `environment`，本机对应 profile 必须有一致的站点、公司、账号和数据库目标，脚本通过 `E2E_PROFILE` 单独读取本机文件。没有声明 `environment` 的旧包仍按原格式读取 profile。不会合并、生成或分发本机 profile 文件。
+**旧包 `profile` 拦截。** 历史上声明了 `profile`（依赖 `<state>/profiles/<name>.json`）的旧包仍可在本机兼容运行，但**不允许发布或上传到局域网市场**（即使发布者本机存在对应 profile 文件也会被拒绝），必须先把账号、密码和数据库配置合并到 `bundle.environment` 并移除 `profile` 后重新保存。
 
-**发布失败提示。** 单条、整组发布或上传用例包收到失败明细时，用「知道了」确认框显示失败数 / 总数，相同原因合并列出全部用例名。长消息可以滚动和复制，不会定时消失。缺少本机授权配置时显示需要的文件路径。全部成功仍用短提示。
+**发布失败提示。** 单条、整组发布或上传用例包收到失败明细时，用「知道了」确认框显示失败数 / 总数，相同原因合并列出全部用例名。长消息可以滚动和复制，不会定时消失。全部成功仍用短提示。
 
-**保存与发布。** `portable.configuration.mode` 为 `embedded`（公共环境）、`local-profile`（依赖本机授权）或 `none`（未声明）。`publisherReady` 只说明发布机配置文件检查结果，不验证登录或网络，也不代表接收方已获授权。缺少声明的本机配置、配置冲突或活动包内脚本发现本机路径时允许保存草稿，但市场发布和 ZIP 上传会拒绝。接收机运行前重新核对本机配置。检查读取实际脚本文本而非序列化后的 JSON，忽略旧包副本。
+**保存与发布。** `portable.configuration.mode` 为 `embedded`（随包环境）、`local-profile`（旧包依赖本机授权，禁止发布）或 `none`（未声明）。活动包内脚本发现本机路径或旧包仍带 `profile` 时，市场发布和 ZIP 上传会拒绝。检查读取实际脚本文本而非序列化后的 JSON，忽略旧包副本。
 
 - 把脚本、用到的公共模块和数据作为 UTF-8 文本收齐（包上限 3 MiB），不依赖当前会话、发布者的 Skill 或 `.scratch`。系统不会自动推断动态导入。保存、发布和运行会检查入口、包内文件参数、依赖声明及路径；内容指纹绑定确认的版本。旧用例仍可走 AI，引用 `.agents/skills` 或 `.scratch` 的旧命令需迁移后再发。两端都需支持 v1。
 - Python 声明版本，`requirements` 中每个依赖（含传递依赖）一行 `包名==版本 --hash=sha256:实际的64位十六进制wheel摘要`，可重复哈希参数。只装 wheel。优先 PATH 上的 uv；Windows x64 缺失时从官方 GitHub 下载并校验固定版本，其他平台先装 uv。uv 按需获取解释器和依赖，首次需要可用下载源，环境按平台、版本和依赖缓存在 `<state>/runtimes`。`node` 使用桥的 Node，不自动安装 npm 包；`bash` 要求本机 Bash，声明 `python` 后从 `E2E_PYTHON` 读取解释器。
-- `browser: true` 要求本机 Chrome、Edge 或 Chromium，`E2E_BROWSER` 提供路径，不负责启动调试端口。`profile: "cas3"` 仅在需要本机覆盖时使用，要求用户自备 `<state>/profiles/cas3.json`，脚本通过 `E2E_PROFILE` 读该路径；一般测试环境用例直接把账号密码放进 `environment` 并省略 `profile` 即可。请勿打包私钥（`.pem`/`.key`/`.pfx`）。
+- `browser: true` 要求本机 Chrome、Edge 或 Chromium，`E2E_BROWSER` 提供路径，不负责启动调试端口。测试环境账号密码直接放进 `environment` 随包发布，不再使用 `profile`。请勿打包私钥（`.pem`/`.key`/`.pfx`）。
 - 通过原来的市场发布和安装。只确认信任的来源：独立目录**不是沙箱**，程序以当前用户权限运行。每次解包到 `<state>/e2e-artifacts/run-*`，参数支持 `<case>`、`<work>`（进程 cwd）、`<output>`，对应 `E2E_CASE`、`E2E_WORK`、`E2E_OUTPUT`。脚本自己写截图、视频到输出目录，断言失败务必非零退出。Bridge 直接记录 pass / fail / blocked 和 `run.log` 路径，不调用模型。日志和工作目录保留在本机，使用后按需清理。
 
 ## 边界
