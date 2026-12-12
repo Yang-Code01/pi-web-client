@@ -70,10 +70,18 @@ export function expandTilde(p: string): string {
  * passed on to pi, so the pi children keep their real auth/models while the bridge lists fixtures.
  */
 export function agentDir(): string {
-  if (process.env.PI_AGENT_DIR) return process.env.PI_AGENT_DIR;
+  return process.env.PI_AGENT_DIR ?? piAgentDir();
+}
+
+/**
+ * 同上，但**不吃** `PI_AGENT_DIR` —— 要跟 pi 子进程看同一个目录时用它。
+ * 两者指到不同地方是真实存在的：探针把 `PI_AGENT_DIR` 指向 fixture 树，而 pi 子进程读的仍是
+ * 真实 `~/.pi/agent`（见 `agentDir` 的注释）。拿 `agentDir()` 去读/盯 pi 的文件，就会盯到一个 pi
+ * 根本不看的地方。
+ */
+export function piAgentDir(): string {
   const env = process.env.PI_CODING_AGENT_DIR;
-  if (env) return expandTilde(env);
-  return path.join(os.homedir(), ".pi", "agent");
+  return env ? expandTilde(env) : path.join(os.homedir(), ".pi", "agent");
 }
 
 export interface SessionsRoot {

@@ -89,7 +89,7 @@
     "test:skill-group": "node probes/skill-group.mjs",
     "test:skill-boot": "node bridge/tests/skill-boot-list.mjs",
     "test:window-title": "node --experimental-strip-types --test bridge/tests/window-title-unit.mjs web/tests/window-title-unit.mjs",
-    "test:models": "node bridge/tests/models-unit.mjs",
+    "test:models": "node bridge/tests/models-unit.mjs && node bridge/tests/models-watch-unit.mjs",
     "test:stat": "node bridge/tests/stat-path.mjs",
     "test:dirpage": "node bridge/tests/dirpage.mjs",
     "test:dirpage-big": "node --experimental-strip-types bridge/tests/dirpage-big.mjs",
