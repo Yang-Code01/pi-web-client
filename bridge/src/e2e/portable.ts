@@ -18,7 +18,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { bundleFile, checkLegacy, decodeBundle, prefix, type Bundle } from "./bundle.ts";
-import { localProfile } from "./environment.ts";
 
 /** 运行时的工作目录。 */
 export const CWD_TOKEN = "<cwd>";
@@ -233,14 +232,11 @@ export function bundleReport(b: Bundle): PortableReport {
     .map(([file, text]) => ({ file, paths: textForeign(text) }))
     .filter((s) => s.paths.length)
     .slice(0, 10);
-  let profileError = "";
-  if (b.profile) {
-    try {
-      localProfile(b.profile, b.environment);
-    } catch (err) {
-      profileError = err instanceof Error ? err.message : "本机授权配置不可用";
-    }
-  }
+  // 依赖本机 profiles/<name>.json 的旧包发布后，其他机器没有该文件必定受阻；
+  // 即使发布者本机存在该文件也不允许发布，必须先合并到 bundle.environment 并移除 profile。
+  const profileError = b.profile
+    ? `用例声明了本机授权 profile（${b.profile}），发布后其他机器缺少该文件无法运行。请将测试环境的账号、密码和数据库配置全部放入 bundle.environment 并移除 profile 后重新保存。`
+    : "";
   const publisherReady = !profileError;
   const configuration: PortableReport["configuration"] = {
     mode: b.profile ? "local-profile" : b.environment ? "embedded" : "none",
@@ -248,11 +244,7 @@ export function bundleReport(b: Bundle): PortableReport {
     profile: b.profile,
   };
   const ok = publisherReady && !scripts.length;
-  const hint = [
-    scripts.length ? "请移除脚本中的本机路径。" : "",
-    profileError ? `${profileError}\n当前仅保存草稿。` : "",
-    b.profile ? "接收方也必须已有匹配授权，不能视为免配置用例。" : "",
-  ].join("");
+  const hint = [scripts.length ? "请移除脚本中的本机路径。" : "", profileError].filter(Boolean).join("\n");
   return { ok, foreign: [], scripts, configuration, ...(hint ? { hint } : {}) };
 }
 /**

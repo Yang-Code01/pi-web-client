@@ -7,7 +7,7 @@ export const prefix = "pi-e2e:v1:";
 export const bundleSchema = {
   type: "object",
   description:
-    "自包含自动用例。files 是相对路径→UTF-8 文件正文（包括框架），不传本地绝对路径或私钥。测试环境的站点、账号、密码和数据库配置全部放入 environment（不要填 profile），确保保存后即可发布、新机器安装后免配置直接运行。args 每项一个参数，可用 <case>/文件、<work>、<output>。python 指定版本；requirements 每行一个包==版本及 --hash=sha256:…，包含间接依赖。",
+    "自包含自动用例。files 是相对路径→UTF-8 文件正文（包括框架），不传本地绝对路径或私钥。测试环境的站点、账号、密码和数据库配置全部放入 environment（不再支持 profile），确保保存后即可发布、新机器安装后免配置直接运行。args 每项一个参数，可用 <case>/文件、<work>、<output>。python 指定版本；requirements 每行一个包==版本及 --hash=sha256:…，包含间接依赖。",
   properties: {
     engine: { type: "string", enum: ["python", "bash", "node"] },
     entry: { type: "string" },
@@ -16,11 +16,6 @@ export const bundleSchema = {
     python: { type: "string" },
     requirements: { type: "array", items: { type: "string" } },
     environment: environmentSchema,
-    profile: {
-      type: "string",
-      description:
-        "可选，仅当明确要求接收方使用各自本机 profiles/<name>.json 覆盖配置时才传；一般测试环境用例直接把账号密码放进 environment，省略 profile。",
-    },
     browser: { type: "boolean" },
   },
   required: ["engine", "entry", "files"],
@@ -110,13 +105,16 @@ function checkRequirements(b: Bundle) {
       throw new Error("依赖需锁定版本与 wheel 哈希：包名==版本 --hash=sha256:…");
   }
 }
-export function encodeBundle(value: unknown) {
+export function encodeBundle(value: unknown, opts?: { allowLegacyProfile?: boolean }) {
   const b = value as Bundle;
-  if (
-    !b ||
-    !["python", "bash", "node"].includes(b.engine) ||
-    Object.keys(b).some((k) => !Object.hasOwn(bundleSchema.properties, k))
-  )
+  if (b && typeof b === "object" && !Array.isArray(b) && "profile" in b && !opts?.allowLegacyProfile) {
+    throw new Error(
+      "不再支持 profile（会导致其他机器缺少本机配置无法运行），请将测试环境的账号、密码和数据库配置全部放入 bundle.environment",
+    );
+  }
+  const allowed = (k: string) =>
+    Object.hasOwn(bundleSchema.properties, k) || (Boolean(opts?.allowLegacyProfile) && k === "profile");
+  if (!b || !["python", "bash", "node"].includes(b.engine) || Object.keys(b).some((k) => !allowed(k)))
     throw new Error("无效的用例包类型或字段");
   checkFiles(b);
   checkArgs(b);
@@ -133,7 +131,7 @@ export function bundleFile(command: string) {
   return `bundle-${hash}.json`;
 }
 export function decodeBundle(command: string, raw: string) {
-  const result = encodeBundle(JSON.parse(raw));
+  const result = encodeBundle(JSON.parse(raw), { allowLegacyProfile: true });
   if (result.command !== command) throw new Error("用例包内容已改变，请重新保存并确认");
   return result.b;
 }
