@@ -392,6 +392,15 @@ html[data-ui="mac"] .btn.ghost:hover {
 html[data-ui="mac"] .btn.danger {
   color: var(--danger);
 }
+html[data-ui="mac"] .btn.primary.danger {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 88%, var(--mix-white)), var(--danger));
+  color: var(--danger-ink);
+  border-color: color-mix(in srgb, var(--danger) 70%, var(--mix-black));
+  box-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--mix-white) 30%, transparent);
+}
+html[data-ui="mac"] .btn.primary.danger:hover {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 80%, var(--mix-white)), var(--danger));
+}
 html[data-ui="mac"] .btn:disabled {
   scale: 1;
   filter: none;

@@ -6,8 +6,22 @@ import { runtime, execute, type BundleStage } from "./runtime.ts";
 import { recordRun } from "./store.ts";
 import type { E2eCaseMeta, E2eRun } from "./model.ts";
 
-export type BundleStepId = "unpack" | "python" | "install" | "run" | "record";
+export type BundleStepId = "unpack" | "python" | "install" | "run" | "record" | "artifacts";
 export type BundleStepStatus = "pending" | "running" | "done" | "skipped" | "error";
+
+export interface BundleExecutor {
+  kind: "script" | "ai";
+  engine?: string;
+  model?: string;
+}
+
+export interface BundleArtifact {
+  name: string;
+  rel: string;
+  path: string;
+  size: number;
+  kind: "image" | "video" | "log" | "file";
+}
 
 export interface BundleStepState {
   id: BundleStepId;
@@ -24,22 +38,58 @@ export interface BundleRunState {
   name: string;
   stage: BundleStage;
   status: "running" | "pass" | "fail" | "blocked";
+  executor?: BundleExecutor;
   startedAt: number;
   endedAt?: number;
   summary?: string;
   log: string;
   tail: string;
   steps: BundleStepState[];
+  artifacts?: BundleArtifact[];
 }
 
 const TAIL_LINES = 12;
 const TAIL_CHARS = 1500;
 const STEP_LOG_LINES = 80;
 const STEP_LOG_CHARS = 4000;
+const MAX_ARTIFACTS = 100;
 
 function trimLog(prev: string, chunk: string, maxLines: number, maxChars: number): string {
   const merged = (prev + chunk.replace(/\r\n?/g, "\n")).slice(-maxChars * 2);
   return merged.split("\n").slice(-maxLines).join("\n").slice(-maxChars);
+}
+
+function artifactKind(file: string): BundleArtifact["kind"] {
+  const ext = path.extname(file).toLowerCase();
+  if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"].includes(ext)) return "image";
+  if ([".mp4", ".webm", ".mov", ".mkv"].includes(ext)) return "video";
+  if ([".log", ".txt"].includes(ext)) return "log";
+  return "file";
+}
+
+function collectArtifacts(outputDir: string, logPath: string): BundleArtifact[] {
+  const out: BundleArtifact[] = [];
+  const walk = (dir: string) => {
+    if (out.length >= MAX_ARTIFACTS || !dir || !fs.existsSync(dir)) return;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (out.length >= MAX_ARTIFACTS) return;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else if (ent.isFile()) {
+        const st = fs.statSync(full);
+        const rel = path.relative(outputDir, full).replaceAll("\\", "/");
+        out.push({ name: ent.name, rel: `output/${rel}`, path: full, size: st.size, kind: artifactKind(ent.name) });
+      }
+    }
+  };
+  walk(outputDir);
+  out.sort((a, b) => a.rel.localeCompare(b.rel));
+  if (logPath && fs.existsSync(logPath)) {
+    const st = fs.statSync(logPath);
+    out.push({ name: path.basename(logPath), rel: path.basename(logPath), path: logPath, size: st.size, kind: "log" });
+  }
+  return out;
 }
 
 function buildSteps(b?: Bundle): BundleStepState[] {
@@ -52,11 +102,17 @@ function buildSteps(b?: Bundle): BundleStepState[] {
   }
   steps.push({ id: "run", status: "pending", detail: b?.entry, log: "" });
   steps.push({ id: "record", status: "pending", log: "" });
+  steps.push({ id: "artifacts", status: "pending", log: "" });
   return steps;
 }
 
 function cloneState(s: BundleRunState): BundleRunState {
-  return { ...s, steps: s.steps.map((st) => ({ ...st })) };
+  return {
+    ...s,
+    executor: s.executor ? { ...s.executor } : undefined,
+    steps: s.steps.map((st) => ({ ...st })),
+    artifacts: s.artifacts?.map((a) => ({ ...a })),
+  };
 }
 
 function unpack(b: Bundle, root: string) {
@@ -123,13 +179,15 @@ async function launch(
   state: BundleRunState,
   notify: (force?: boolean) => void,
   signal: AbortSignal,
-): Promise<Partial<E2eRun>> {
+): Promise<{ run: Partial<E2eRun>; outputDir: string; log: string }> {
   let log = "";
+  let outputDir = "";
   const plan = makePlanOps(state, notify);
   plan.start("unpack", "prepare");
   try {
     const b = decodeBundle(command, fs.readFileSync(path.join(abs, bundleFile(command)), "utf8"));
     const prevUnpack = state.steps[0];
+    state.executor = { kind: "script", engine: b.engine };
     state.steps = buildSteps(b);
     state.steps[0] = { ...state.steps[0], ...prevUnpack, detail: `${Object.keys(b.files).length} files` };
     const base = statePath("e2e-artifacts");
@@ -139,6 +197,7 @@ async function launch(
     fs.writeFileSync(log, "", { mode: 0o600 });
     state.log = log;
     const { work, dir, output, args } = unpack(b, root);
+    outputDir = output;
     plan.append(`unpacked ${Object.keys(b.files).length} files → ${dir}\n`);
     plan.finish("unpack", "done");
 
@@ -159,17 +218,25 @@ async function launch(
       bin,
       args,
       work,
-      { ...env, E2E_CASE: dir, E2E_WORK: work, E2E_OUTPUT: output, PYTHONNOUSERSITE: "1", PYTHONUTF8: "1" },
+      {
+        ...env,
+        E2E_CASE: dir,
+        E2E_WORK: work,
+        E2E_OUTPUT: output,
+        PYTHONNOUSERSITE: "1",
+        PYTHONUTF8: "1",
+        PYTHONUNBUFFERED: "1",
+      },
       log,
       plan.append,
       signal,
     );
     plan.finish("run", code === 0 ? "done" : "error", { detail: `exit ${code}` });
-    return { result: code === 0 ? "pass" : "fail", note: `exit ${code} · ${log}` };
+    return { run: { result: code === 0 ? "pass" : "fail", note: `exit ${code} · ${log}` }, outputDir, log };
   } catch (err) {
     const msg = (err as Error).message;
     plan.failActive(msg);
-    return { result: "blocked", note: `${msg} · ${log}` };
+    return { run: { result: "blocked", note: `${msg} · ${log}` }, outputDir, log };
   }
 }
 
@@ -205,6 +272,7 @@ export async function runBundle(
     name: one.name,
     stage: "prepare",
     status: "running",
+    executor: { kind: "script" },
     startedAt: Date.now(),
     log: "",
     tail: "",
@@ -226,7 +294,7 @@ export async function runBundle(
   running.set(abs, { state, abort });
   emit();
   try {
-    const res = await launch(abs, one.command, state, notify, abort.signal);
+    const { run: res, outputDir, log } = await launch(abs, one.command, state, notify, abort.signal);
     const recStep = state.steps.find((s) => s.id === "record");
     if (recStep) {
       recStep.status = "running";
@@ -237,6 +305,16 @@ export async function runBundle(
       recStep.status = "done";
       recStep.endedAt = Date.now();
       recStep.log = `${res.result ?? "blocked"} · ${res.note ?? ""}\n`;
+    }
+    const artStep = state.steps.find((s) => s.id === "artifacts");
+    const artifacts = collectArtifacts(outputDir, log);
+    state.artifacts = artifacts;
+    if (artStep) {
+      artStep.startedAt = Date.now();
+      artStep.endedAt = Date.now();
+      artStep.status = "done";
+      artStep.detail = `${artifacts.length} files`;
+      artStep.log = artifacts.map((a) => `${a.rel} (${a.size} B)`).join("\n");
     }
     state.status = res.result === "pass" || res.result === "fail" ? res.result : "blocked";
     state.summary = res.note ?? "";

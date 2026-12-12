@@ -25,6 +25,12 @@ test(".choose CSS constrains grid column and wraps long tokens", () => {
     /\.btn\.primary\.danger\s*\{[^}]*background:\s*var\(--danger\)/,
     ".btn.primary.danger must use danger bg",
   );
+  const macCss = fs.readFileSync(here("../src/mac.css"), "utf8");
+  assert.match(
+    macCss,
+    /html\[data-ui="mac"\]\s+\.btn\.primary\.danger\s*\{[^}]*var\(--danger\)/,
+    "mac.css must style .btn.primary.danger with danger bg",
+  );
 });
 
 test("RunTracker tracks optimistic, progress, list sync, and clear transitions", async () => {
@@ -32,10 +38,14 @@ test("RunTracker tracks optimistic, progress, list sync, and clear transitions",
     setInterval: () => 1,
     clearInterval: () => {},
   };
-  const { formatElapsed, RunTracker, runKey } = await import("../src/e2e/running-view.ts");
+  const { executorLabel, formatBytes, formatElapsed, RunTracker, runKey } = await import("../src/e2e/running-view.ts");
   assert.equal(formatElapsed(1000, 1000), "0s");
   assert.equal(formatElapsed(1000, 16000), "15s");
   assert.equal(formatElapsed(0, 125000), "2m 5s");
+  assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(2048), "2.0 KB");
+  assert.match(executorLabel({ kind: "script", engine: "python" }), /无 AI/);
+  assert.match(executorLabel({ kind: "ai", model: "claude-sonnet" }), /claude-sonnet/);
 
   const tracker = new RunTracker(() => null);
   tracker.startOptimistic("g1", "c1");

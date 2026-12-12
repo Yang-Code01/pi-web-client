@@ -622,7 +622,6 @@ export class App {
   private readonly review = new ReviewPanel(this.hostReviewPanel());
   /** D559 / D571：回归用例库。独立模块；顶栏按钮已收掉，面板挂在插件 → 局域网市场 → 我的用例库。 */
   private readonly e2e = new E2eLibrary(this.hostE2e());
-
   private hostE2e(): E2eHost {
     return {
       close: () => this.closeSheet(),
@@ -631,6 +630,7 @@ export class App {
       openSession: (id) => this.openSession(id),
       sessionCwd: () => this.session?.cwd ?? null,
       prefill: (text, name) => this.prefill(text, name),
+      openPreview: (path) => void this.openPreview(path),
       flash: (text, bad) => this.flashToast(text, Boolean(bad), 2200),
     };
   }

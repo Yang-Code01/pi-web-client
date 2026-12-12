@@ -12,9 +12,12 @@ import { tr } from "../i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "../modal.ts";
 import {
   defaultSteps,
+  executorLabel,
+  formatBytes,
   formatElapsed,
   runKey,
   stepTitle,
+  type E2eArtifact,
   type E2eRunState,
   type E2eStepState,
   type E2eStepStatus,
@@ -23,6 +26,8 @@ import {
 export interface RunDialogHost {
   onAbort: (group: string, name: string) => void;
   onRerun: (group: string, name: string) => void;
+  openPreview?: (path: string) => void;
+  flash?: (text: string) => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -77,6 +82,13 @@ function stepDuration(s: E2eStepState): string {
   if (s.status === "skipped") return tr("已跳过");
   if (s.status === "pending") return tr("待执行");
   return "";
+}
+
+function artifactKindLabel(kind: E2eArtifact["kind"]): string {
+  if (kind === "image") return tr("图片");
+  if (kind === "video") return tr("视频");
+  if (kind === "log") return tr("日志");
+  return tr("文件");
 }
 
 function pillInfo(state: E2eRunState, steps: E2eStepState[]): { cls: string; text: string } {
@@ -207,7 +219,10 @@ export class E2eRunDialog {
     const row = el("div", "e2e-rd-title-row");
     const pill = pillInfo(state, steps);
     row.append(el("h2", "e2e-rd-title", state.name), el("span", `e2e-rd-pill ${pill.cls}`, pill.text));
-    wrap.append(row, el("div", "e2e-rd-sub", state.group));
+    const sub = el("div", "e2e-rd-sub");
+    const execCls = state.executor?.kind === "ai" ? "e2e-rd-exec ai" : "e2e-rd-exec";
+    sub.append(el("span", "", state.group), el("span", execCls, executorLabel(state.executor)));
+    wrap.append(row, sub);
     const elapsed = el("div", "e2e-rd-elapsed", formatElapsed(state.startedAt, state.endedAt ?? Date.now()));
     head.append(wrap, elapsed);
     return head;
@@ -268,18 +283,69 @@ export class E2eRunDialog {
       right.append(banner);
     }
 
-    const logCard = el("div", "e2e-rd-log");
-    const logHead = el("div", "e2e-rd-log-head");
-    logHead.append(
-      el("span", "", tr("步骤 {p1} 输出：{p2}", { p1: this.selectedIdx + 1, p2: stepTitle(active.id) })),
-      el("span", "e2e-rd-log-path", state.log || ""),
-    );
-    const bodyText = active.log.trim() || (this.selectedIdx === 0 && state.tail.trim()) || tr("等待当前步骤输出…");
-    const pre = el("pre", "e2e-rd-log-pre", bodyText);
-    logCard.append(logHead, pre);
-    right.append(logCard);
+    if (active.id === "artifacts") {
+      right.append(this.paintArtifacts(state));
+    } else {
+      const logCard = el("div", "e2e-rd-log");
+      const logHead = el("div", "e2e-rd-log-head");
+      logHead.append(
+        el("span", "", tr("步骤 {p1} 输出：{p2}", { p1: this.selectedIdx + 1, p2: stepTitle(active.id) })),
+        el("span", "e2e-rd-log-path", state.log || ""),
+      );
+      const bodyText = active.log.trim() || (this.selectedIdx === 0 && state.tail.trim()) || tr("等待当前步骤输出…");
+      const pre = el("pre", "e2e-rd-log-pre", bodyText);
+      logCard.append(logHead, pre);
+      right.append(logCard);
+    }
     split.append(left, right);
     return split;
+  }
+
+  private paintArtifacts(state: E2eRunState): HTMLElement {
+    const card = el("div", "e2e-rd-log");
+    const list = state.artifacts ?? [];
+    const head = el("div", "e2e-rd-log-head");
+    head.append(
+      el("span", "", tr("执行产物（{p1} 个文件）", { p1: list.length })),
+      el("span", "e2e-rd-log-path", state.log || ""),
+    );
+    const body = el("div", "e2e-rd-artifacts");
+    if (!list.length) {
+      body.append(el("div", "e2e-rd-art-empty", tr("暂无产物（执行完成后自动收集）")));
+    } else {
+      for (const art of list) body.append(this.paintArtifactRow(art));
+    }
+    card.append(head, body);
+    return card;
+  }
+
+  private paintArtifactRow(art: E2eArtifact): HTMLElement {
+    const row = el("div", "e2e-rd-art-row");
+    const open = el("button", "e2e-rd-art-open");
+    open.type = "button";
+    open.title = art.path;
+    open.append(
+      el("span", `e2e-rd-art-kind ${art.kind}`, artifactKindLabel(art.kind)),
+      el("span", "e2e-rd-art-rel", art.rel),
+      el("span", "e2e-rd-art-size", formatBytes(art.size)),
+    );
+    open.onclick = () => {
+      if (this.host.openPreview) {
+        this.close();
+        this.host.openPreview(art.path);
+      } else {
+        void navigator.clipboard?.writeText(art.path);
+        this.host.flash?.(tr("已复制路径"));
+      }
+    };
+    const copy = el("button", "btn ghost e2e-rd-art-copy", tr("复制路径"));
+    copy.type = "button";
+    copy.onclick = () => {
+      void navigator.clipboard?.writeText(art.path);
+      this.host.flash?.(tr("已复制路径"));
+    };
+    row.append(open, copy);
+    return row;
   }
 
   private paintFoot(state: E2eRunState, running: boolean): HTMLElement {
