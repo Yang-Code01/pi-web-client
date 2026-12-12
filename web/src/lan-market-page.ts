@@ -10,7 +10,7 @@ import { lanE2eBody } from "./lan-market-e2e.ts";
 import {
   applyLanFilter,
   lanMarketBody,
-  lanMarketRow,
+  lanMarketCard,
   lanMarketTopBar,
   lanSubtabs,
   type LanFilter,
@@ -101,7 +101,7 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
         filter: ctx.e2e.filter,
         visible: ctx.e2e.visible,
         ro: acts.ro,
-        rowOf: (it) => lanMarketRow(it, acts),
+        cardOf: (it) => lanMarketCard(it, acts),
         onChange: ctx.e2e.onChange,
         onVisible: ctx.e2e.onVisible,
         onUpload: () => ctx.e2e.onUpload(e2eItems),
@@ -122,7 +122,7 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
         visible: ctx.plugin.visible,
         onChange: ctx.plugin.onChange,
         onVisible: ctx.plugin.onVisible,
-        rowOf: (it) => lanMarketRow(it, acts),
+        cardOf: (it) => lanMarketCard(it, acts),
       }),
     );
   }

@@ -17,7 +17,7 @@ import {
   type LanE2eFilter,
   type LanSort,
 } from "./lan-market-query.ts";
-import { lanMarketRow, lanSearchBox, type LanRowActions } from "./lan-market-filter.ts";
+import { lanMarketCard, lanSearchBox, type LanRowActions } from "./lan-market-filter.ts";
 import { pushEscLayer } from "./modal.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
@@ -26,7 +26,7 @@ export interface LanE2eBodyOpts {
   items: LanMarketItem[];
   filter: LanE2eFilter;
   visible: number;
-  rowOf: (it: LanMarketItem) => HTMLElement;
+  cardOf: (it: LanMarketItem) => HTMLElement;
   /** 控件改过筛选：调用方负责存盘、批次归零、重画。 */
   onChange: () => void;
   onVisible: (n: number) => void;
@@ -40,46 +40,42 @@ export function lanE2eBody(o: LanE2eBodyOpts): HTMLElement {
   const filtered = applyLanE2eFilter(o.items, o.filter);
   const box = el("div", "lan-market-box");
   const root = el("div", "lan-market");
-  root.append(lanE2eRail(o), lanE2eList(o, filtered));
+  root.append(lanE2eSide(o), lanE2eList(o, filtered));
   box.append(root);
   return box;
 }
 
-/** 左栏：分类（jira / 其他组 永远在最前，其余按条数）—— 这一页没有「类型」，类型恒为 e2e。 */
-function lanE2eRail(o: LanE2eBodyOpts): HTMLElement {
+/** 侧栏：分类勾选（jira / 其他组 永远在最前，其余按条数）—— 这一页没有「类型」，类型恒为 e2e。 */
+function lanE2eSide(o: LanE2eBodyOpts): HTMLElement {
   const f = o.filter;
-  const rail = el("aside", "lan-rail");
+  const side = el("aside", "lan-side");
+  const group = el("div", "lan-side-group");
+  group.append(el("div", "lan-side-h", tr("分类")));
   const cats = lanE2eCategories(o.items);
-  const all = el("button", `lan-pill${f.cats.length ? "" : " on"}`, tr("全部 ({p1})", { p1: o.items.length }));
-  all.type = "button";
-  all.onclick = () => {
-    f.cats = [];
-    o.onChange();
-  };
-  // 选中了但这次没条目的分类也要有胶囊：条目下线后胶囊消失、筛选还在，列表会空且看不出为什么。
+  // 选中了但这次没条目的分类也要有行：条目下线后勾选消失、筛选还在，列表会空且看不出为什么。
   const seen = new Set(cats.map((c) => c.name));
   for (const name of f.cats) if (!seen.has(name)) cats.push({ name, n: 0 });
-  const wrap = el("div", "lan-pills");
-  wrap.append(all);
   for (const c of cats) {
     const on = f.cats.includes(c.name);
-    const pill = el("button", `lan-pill${on ? " on" : ""}`, `${e2eCatLabel(c.name)} (${c.n})`);
-    pill.type = "button";
-    pill.onclick = () => {
+    const label = el("label", "lan-side-check");
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = on;
+    cb.title = tr("按分类筛选：{p1}", { p1: e2eCatLabel(c.name) });
+    cb.onchange = () => {
       f.cats = on ? f.cats.filter((x) => x !== c.name) : [...f.cats, c.name];
       o.onChange();
     };
-    wrap.append(pill);
+    label.append(cb, el("span", "", e2eCatLabel(c.name)), el("span", "lan-side-n", `(${c.n})`));
+    group.append(label);
   }
-  const group = el("div", "lan-rail-group");
-  group.append(el("div", "lan-rail-h", tr("分类")), wrap);
-  rail.append(group);
-  return rail;
+  side.append(group);
+  return side;
 }
 
 function lanE2eList(o: LanE2eBodyOpts, filtered: LanMarketItem[]): HTMLElement {
   const f = o.filter;
-  const body = el("div", "lan-body");
+  const body = el("div", "lan-main");
   const tools = el("div", "lan-tools");
   tools.append(
     lanSearchBox({
@@ -132,9 +128,9 @@ function lanE2eList(o: LanE2eBodyOpts, filtered: LanMarketItem[]): HTMLElement {
     body.append(el("div", "settings-hint", tr("这个分类下还没有回归用例")));
     return body;
   }
-  const list = el("div", "login-list");
-  for (const it of filtered.slice(0, shown)) list.append(o.rowOf(it));
-  body.append(list);
+  const grid = el("div", "lan-cards");
+  for (const it of filtered.slice(0, shown)) grid.append(o.cardOf(it));
+  body.append(grid);
   if (shown < total) {
     const more = el("button", "btn", tr("再显示 {p1} 条", { p1: Math.min(LAN_PAGE, total - shown) }));
     more.type = "button";
@@ -261,7 +257,7 @@ function base64Of(f: File): Promise<string> {
   });
 }
 
-/** 行怎么画与「技能与插件」那一页是同一个函数：这一页只决定「哪些行」，不管动作。 */
-export type LanE2eRowOf = (it: LanMarketItem, a: LanRowActions) => HTMLElement;
+/** 卡片怎么画与「技能与插件」那一页是同一个函数：这一页只决定「哪些卡片」，不管动作。 */
+export type LanE2eCardOf = (it: LanMarketItem, a: LanRowActions) => HTMLElement;
 
-export { lanMarketRow };
+export { lanMarketCard };

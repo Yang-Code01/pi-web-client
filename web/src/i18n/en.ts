@@ -3507,7 +3507,6 @@ export const en: Dict = {
   发布方式: "Publish from",
   "依赖：{p1}": "Dependencies: {p1}",
   "分类（例：公司 / 项目 / 其他）": "Category (e.g. Company / Project / Other)",
-  "分类：{p1}": "Category: {p1}",
   "原发布者：{p1}": "Original publisher: {p1}",
   "原发布者：{p1} · 提供字节：{p2} · sha256 {p3}": "Publisher: {p1} · Bytes from: {p2} · sha256 {p3}",
   发布: "Publish",
@@ -6203,6 +6202,7 @@ export const en: Dict = {
   "再显示 {p1} 条": "Show {p1} more",
   "搜索名称、描述、发布者、分类…": "Search name, description, publisher, category…",
   没有符合筛选的条目: "Nothing matches these filters",
+  "按分类筛选：{p1}": "Filter by category: {p1}",
   "按一级分类筛选：{p1}": "Filter by top-level category: {p1}",
   没有填分类的条目: "Items with no category",
 
