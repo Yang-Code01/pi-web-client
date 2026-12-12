@@ -27,14 +27,23 @@ const ROOT = path.join(OUT, "fixture");
 const STATE = path.join(ROOT, "state");
 const AGENT = path.join(ROOT, "agent");
 const DIST = path.join(REPO, "web/dist");
-// worktree 里通常没有 bridge/dist（那是构建产物）：退回主检出的那一份（桥的代码不参与这次改动）。
+// worktree 里通常没有 bridge/dist（那是构建产物）：退回**主检出**的那一份（D114：不许写死盘符 / 用户目录
+// —— 主检出根从 worktree 的 `.git` 指针里推出来，`gitdir: <主检出>/.git/worktrees/<名>`）。
+function mainCheckout() {
+  try {
+    const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(path.join(REPO, ".git"), "utf8"));
+    // 普通检出的 `.git` 是目录，读不动就到此为止（那就只有 REPO 自己那份）。
+    return m ? path.resolve(m[1].trim(), "..", "..", "..") : null;
+  } catch {
+    return null;
+  }
+}
+const MAIN = mainCheckout();
 const BRIDGE =
   process.env.BRIDGE_DIST ??
-  [
-    path.join(REPO, "bridge/dist/index.js"),
-    path.resolve(REPO, "../../pi-web-client/bridge/dist/index.js"),
-    "E:/yqm/pi-web-client/bridge/dist/index.js",
-  ].find((p) => fs.existsSync(p));
+  [path.join(REPO, "bridge/dist/index.js"), ...(MAIN ? [path.join(MAIN, "bridge/dist/index.js")] : [])].find((p) =>
+    fs.existsSync(p),
+  );
 
 const argv = process.argv.slice(2);
 const arg = (name, dflt) => {
@@ -44,7 +53,7 @@ const arg = (name, dflt) => {
 const W = Number(arg("width", 1000));
 const H = Number(arg("height", 700));
 const SCALE = Number(arg("scale", 1));
-const PORT = Number(arg("port", 7893));
+const PORT = Number(arg("port", process.env.PI_WEB_PORT ?? 7893));
 
 let bad = 0;
 const check = (name, ok, extra = "") => {
@@ -169,6 +178,16 @@ function seedPeer(dir) {
 }
 
 // ---------------------------------------------------------------- 起桥
+/** Windows 上 `child.kill()` 只收掉桥自己，它拉的 peer 子进程会活着占住组播组与 announce 口，
+ *  下一轮就卡在「banner 之后没动静」——用 taskkill /T 连子孙一起收。 */
+async function killTree(child) {
+  if (process.platform === "win32")
+    await new Promise((r) =>
+      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("exit", r),
+    );
+  else child.kill();
+}
+
 async function startBridge() {
   fs.rmSync(ROOT, { recursive: true, force: true });
   fs.mkdirSync(STATE, { recursive: true });
@@ -204,20 +223,26 @@ async function startBridge() {
   child.stdout.on("data", relay("out"));
   child.stderr.on("data", relay("err"));
   child.on("exit", (code) => fs.appendFileSync(logFile, `\n[exit ${code}]\n`));
-  await until(
-    async () => {
-      try {
-        return (await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok;
-      } catch {
-        return false;
-      }
-    },
-    90000,
-    `bridge healthz（日志 ${path.relative(REPO, logFile)}）`,
-  );
-  const pass = path.join(STATE, "passphrase.txt");
-  if (!fs.existsSync(pass)) throw new Error("桥没写 passphrase.txt");
-  return { child, passphrase: fs.readFileSync(pass, "utf8").trim() };
+  // 起不来时也要把这一支收掉：不然失败的探针会留下一份占着端口的桥，下一次跑就换成另一种失败。
+  try {
+    await until(
+      async () => {
+        try {
+          return (await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok;
+        } catch {
+          return false;
+        }
+      },
+      90000,
+      `bridge healthz（日志 ${path.relative(REPO, logFile)}）`,
+    );
+    const pass = path.join(STATE, "passphrase.txt");
+    if (!fs.existsSync(pass)) throw new Error("桥没写 passphrase.txt");
+    return { child, passphrase: fs.readFileSync(pass, "utf8").trim() };
+  } catch (err) {
+    await killTree(child);
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------- 跑
@@ -314,8 +339,6 @@ try {
         scrollH: body.scrollHeight,
         clientH: body.clientHeight,
         overflowY: bcs.overflowY,
-        // 滚动条实际占了几 px（0 = overlay，下拉条看不见）
-        sbW: body.offsetWidth - body.clientWidth,
       },
       rows: body.querySelectorAll(".readers-row").length,
       bg: cs.backgroundColor,
@@ -403,13 +426,7 @@ try {
   );
 } finally {
   await browser?.close().catch(() => {});
-  // Windows 上 `child.kill()` 只收掉桥自己，它拉的 peer 子进程会活着占住组播组与 announce 口，
-  // 下一轮就卡在「banner 之后没动静」——用 taskkill /T 连子孙一起收。
-  if (process.platform === "win32")
-    await new Promise((r) =>
-      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("exit", r),
-    );
-  else child.kill();
+  await killTree(child);
 }
 
 console.log(bad ? `\n${bad} 项红` : "\n全绿");
