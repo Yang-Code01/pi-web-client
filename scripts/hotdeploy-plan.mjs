@@ -11,6 +11,9 @@ export const PACKAGES = ["bridge", "peer", "web"];
 /** 根目录这两个一起变：装出来的依赖是三个包共用的。 */
 const ROOT_FULL = new Set(["package.json", "package-lock.json"]);
 
+// 只排除明确不参与打包的文档；不能一概忽略 .md，包内可能把它作为资源导入。
+const DOC = /^(?:(?:README|CHANGELOG|GLOSSARY)|docs\/.+|\.pi\/skills\/[^/]+\/SKILL)\.md$/;
+
 /**
  * build id 是 `<sha7>-<时间戳36>`（`scripts/build.mjs` 写的），port 与 REST 都拿它比对。
  * `dev` / 手工 set 的值没有 sha，返回空串 —— 调用方据此判定「不算任何提交」。
@@ -66,9 +69,10 @@ export function changedPackages(changed) {
   const full = (why) => ({ full: true, packages: [...PACKAGES], why });
   if (!files.length) return full("没有拿到改动清单");
   for (const file of files) {
+    if (DOC.test(file)) continue;
     if (ROOT_FULL.has(file)) return full(`${file} 变了：三个包的依赖是同一份`);
     if (!PACKAGES.some((pkg) => file.startsWith(`${pkg}/`))) return full(`${file} 不在任何包的目录下`);
   }
   const hit = PACKAGES.filter((pkg) => files.some((file) => file.startsWith(`${pkg}/`)));
-  return { full: false, packages: hit, why: hit.join(", ") };
+  return { full: false, packages: hit, why: hit.join(", ") || "仅文档变化" };
 }

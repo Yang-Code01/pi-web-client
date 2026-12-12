@@ -12,7 +12,9 @@ import path from "node:path";
 import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
-import { CASE_TOKEN, foreignPaths, looksAbsolute, sameDir, toPortable } from "./e2e/portable.ts";
+import { writeEnvironment } from "./e2e/environment.ts";
+import { prefix, decodeBundle, bundleFile, publishedFiles } from "./e2e/bundle.ts";
+import { bundleReport, CASE_TOKEN, foreignPaths, looksAbsolute, sameDir, toPortable } from "./e2e/portable.ts";
 import { extractAnyZip, extractPayload, writePayload, zipDirectory, zipFromFiles } from "./market-zip.ts";
 
 /**
@@ -168,7 +170,12 @@ function withPortableMeta(files: Map<string, Uint8Array>, e2e: MarketE2e): Map<s
       meta = {};
     }
   }
-  const out = new Map(files);
+  const out = publishedFiles(e2e.command, files);
+  const bundle = marketBundle(e2e.command, out);
+  if (bundle) {
+    const report = bundleReport(bundle);
+    if (!report.ok) throw new Error(report.hint);
+  }
   const body = `${JSON.stringify({ ...meta, command: e2e.command, cwd: e2e.cwd }, null, 2)}\n`;
   out.set("case.json", new Uint8Array(Buffer.from(body, "utf8")));
   return out;
@@ -276,6 +283,16 @@ function caseMetaOf(files: Map<string, Uint8Array>): Record<string, unknown> {
  * 装一条回归用例：payload 里可能带一层用例名目录，也可能平铺。
  * 组名取公告的 `e2e.group`，退到 `category`，再退到「未分组」。
  */
+function marketBundle(command: string, files: Map<string, Uint8Array>) {
+  if (!command.startsWith(prefix)) return;
+  const bytes = files.get(bundleFile(command));
+  if (!bytes) throw new Error("缺少用例包");
+  return decodeBundle(command, Buffer.from(bytes).toString("utf8"));
+}
+function installEnvironment(abs: string, plain: Map<string, Uint8Array>) {
+  const installed = marketBundle(str(caseMetaOf(plain).command, 4000).trim(), plain);
+  if (installed?.environment) writeEnvironment(abs, installed.environment);
+}
 export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
   const files = extractPayload(zip);
   if (!files.size) throw new Error("payload/ 里没有文件");
@@ -308,6 +325,7 @@ export function installE2eCase(item: E2eAnnouncedItem, zip: Buffer): string {
     fs.renameSync(tmp, abs);
     // 目录名就是身份：把 case.json 里的组名 / 用例名改齐（缺正文时 store 会补骨架）。
     // 这一步也在事务里 —— 它失败时旧版本还在 `bak`，别让用户两头落空。
+    installEnvironment(abs, plain);
     saveCase({ group, name });
     if (had) fs.rmSync(bak, { recursive: true, force: true });
   } catch (err) {

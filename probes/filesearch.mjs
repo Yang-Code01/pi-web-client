@@ -321,7 +321,7 @@ try {
   await page.screenshot({ path: path.join(OUT, "2e-sort.png"), animations: "disabled" });
   log("2e 表头排序 ok：常驻 ⇅、大小 ↓ / ↑、位置列不可点、目录体积「—」");
 
-  // ---- 2f. 检索中（D579）：发查询到回包之间有一段自己的状态，而不是「旧结果 / 没找到」。
+  // ---- 2f. 检索中（D580）：发查询到回包之间有一段自己的状态，而不是「旧结果 / 没找到」。
   //
   // 怎么造出一个可观测的「检索中」窗口：本机的索引查询是微秒级的，真实界面上根本看不到。
   // 所以包一层 WebSocket.prototype.send，把 filesearch.query 帧延后发出（只延这一种帧，

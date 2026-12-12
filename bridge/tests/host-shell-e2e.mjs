@@ -276,13 +276,19 @@ try {
   await brainGet("/deploy?action=swap", oldPid);
   // 壳把 deploy 置成 running/observing 时必须同步告诉脑：否则脑的 deployState 停在 idle，
   // 有壳模式下面板的 busy 检查和 running 映射整段失效。
-  await until(() => readBrain(oldPid)?.deploy?.phase === "running", "老脑收到 running");
+  await until(() => readBrain(oldPid)?.deployPhases.includes("running"), "老脑收到 running");
   const nextBrain = await until(async () => {
     const b = (await get("/api/host/status")).body?.brain;
     return b?.ready && b.pid !== oldPid ? b : null;
   }, "新一代脑接管");
   await brainOf(nextBrain.pid);
   await until(() => readBrain(nextBrain.pid)?.deploy?.phase === "switched", "新脑收到 switched");
+  const timing = (await get("/api/host/status")).body.deploy;
+  assert.equal(timing.swapOnly, true);
+  assert.ok(
+    timing.startedAt <= timing.observingAt && timing.observingAt < timing.at,
+    "换代后仍保留开始、观察与切换时间",
+  );
   assert.equal((await get("/api/host/status")).body.brain.buildId, "fake-brain-1", "换上的还是同一份构建");
   // 老脑应该被明确告知让位，而不是悄悄被断线。
   await until(async () => readBrain(oldPid)?.retired >= 1, "老脑收到 retire");

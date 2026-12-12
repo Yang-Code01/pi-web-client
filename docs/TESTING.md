@@ -23,7 +23,7 @@ npm run test:sheet                                                    # 表格�
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 端口 / 服务 / 上下班的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
-npm run test:hotdeploy                                                # 热部署：选分支、编译换进程、未提交改动先暂存再恢复
+npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
 npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）
@@ -33,7 +33,8 @@ node probes/hydrate-scroll.mjs                                        # 切会�
 node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）
 node probes/switch-short-tail.mjs                                     # 切到跑着的会话、尾部不满一屏：第一帧就贴底，不整体跳（D569）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
-npm run test:e2e-lib                                                 # 回归用例库：存储 / 市场包 / 便携写法（<cwd> 与 <case>、本机绝对路径拒发、旧包降级，D574）
+npm run test:e2e-lib                                                 # 回归用例库：存储 / 市场包 / 便携写法 / MCP 自包含包跨目录执行与回写
+node --experimental-strip-types bridge/tests/e2e-bundle-unit.mjs --python-smoke  # 可选：uv + Python 3.14 虚拟环境与复用，可能下载
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行
 node probes/readme-shots.mjs                                          # 重拍 README 那六张图（临时桥 + fixture 会话，不碰 ~/.pi/agent）
@@ -84,6 +85,7 @@ node --experimental-transform-types probes/peer-call-audio-50.mjs     # 50 人�
 node probes/peer-call-reconnect.mjs                                   # 通话中刷新后 30 秒内自动重连（#974）
 node probes/peer-call-mic.mjs                                         # 1:1 真实音频闭环：双向远端 RMS、中转后不静音、音浪电平、共享全屏（D578）
 node probes/peer-call-multitab.mjs                                    # 第二个标签不能抢答（#974）
+node probes/peer-readers-modal.mjs                                    # 群里「N 人已读」名单弹层：四边在视口里、标题栏与底栏点得到、正文自己滚（D579，fixture 桥 + 真 Chromium）
 node probes/runtime-panel.mjs                                         # 运行时面板 UI：一行摘要 + 每个运行中的 pi 一行、桥广播就跟着变、「不可用」不留空、三语不缺键（#77，桩桥 + 真 Chromium）
 node probes/runtime-row-actions.mjs                                   # 运行时每行的「终止 / 归档」：空闲不确认、在跑一轮行内两步（4 秒自退、重画不丢）、随手问不给按钮、三语不缺键（D573，桩桥 + 真 Chromium）
 node bridge/tests/preview-tool.mjs                                    # open_preview 的回环路由：只投给正在看这个会话的页面，没有页面就明确失败（#224，假 pi）

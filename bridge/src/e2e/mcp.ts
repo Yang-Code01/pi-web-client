@@ -21,6 +21,7 @@ import type http from "node:http";
 import { agentDir, APP_NAME, ensureDir, readJsonChecked, stateDirIsDefault, statePath, writeJson } from "../paths.ts";
 import { readRawOr, json } from "../http-io.ts";
 import { asText as str, caseDir } from "./model.ts";
+import { bundleSchema, encodeBundle, checkLegacy } from "./bundle.ts";
 import { portableReport } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, saveCase } from "./store.ts";
 
@@ -168,7 +169,7 @@ const TOOLS = [
     name: "save_case",
     description:
       "新建或覆盖一条用例（写 CASE.md 与 case.json）。只传要改的字段。" +
-      "用例会发布到局域网市场给别人装：command / cwd 不写本机绝对路径，脚本拷进回包的 dir 后用 <case>/… 引用，" +
+      "发布自动用例优先使用 bundle（完整脚本、框架、锁定依赖和 environment 公共配置；不要同时传 command/cwd；profile 仅引用接收方已有授权，不能用于免配置声明）。旧格式：command / cwd 不写本机绝对路径，脚本用 <case>/… 引用，" +
       "运行目录用 <cwd>。回包的 portable.ok 为 false 就按 hint 改完再存一次。",
     inputSchema: {
       type: "object",
@@ -176,6 +177,7 @@ const TOOLS = [
         group: { type: "string" },
         name: { type: "string" },
         body: { type: "string", description: "CASE.md 全文" },
+        bundle: bundleSchema,
         command: {
           type: "string",
           description: "要跑的命令；空串 = 手工用例。用 <case>（用例目录）/ <cwd>（运行目录）占位，不写盘符路径",
@@ -235,13 +237,17 @@ function readCaseTool(args: Record<string, unknown>): ToolResult {
 }
 
 function saveCaseTool(args: Record<string, unknown>): ToolResult {
+  const bundle = args.bundle === undefined ? undefined : encodeBundle(args.bundle);
+  if (bundle && (args.command !== undefined || args.cwd !== undefined)) throw new Error("bundle 不与 command/cwd 混用");
+  if (typeof args.command === "string") checkLegacy(args.command);
   const one = saveCase({
+    bundle,
     group: str(args.group),
     name: str(args.name),
     body: typeof args.body === "string" ? args.body : undefined,
     meta: {
-      command: typeof args.command === "string" ? args.command : undefined,
-      cwd: typeof args.cwd === "string" ? args.cwd : undefined,
+      command: bundle?.command ?? (typeof args.command === "string" ? args.command : undefined),
+      cwd: bundle ? "" : typeof args.cwd === "string" ? args.cwd : undefined,
       expect: typeof args.expect === "string" ? args.expect : undefined,
       jira: typeof args.jira === "string" ? args.jira : undefined,
       // `map(str)` 会把下标当 `max`：第 1 个标签被截成空串、第 2 个只剩 1 个字符。
@@ -311,7 +317,7 @@ function handleMessage(msg: Rpc): { reply?: RpcReply; notify?: boolean } {
           instructions:
             "回归用例库（界面上叫「插件 → 局域网市场 → 我的用例库」）。用 list_groups / list_cases / read_case 找用例，" +
             "save_case 存，record_run 记结果；不提供 run（由 agent 自己 bash 跑）。" +
-            "用例会被发布给别人：脚本拷进用例目录、命令里用 <case> / <cwd> 占位，不写本机绝对路径；save_case 回包的 portable 会当场体检。" +
+            "分享自动用例用 save_case 的 bundle 收齐脚本、框架和 environment 公共配置，禁止密码和本机路径；save_case 回包的 portable 会当场体检。" +
             "用例根目录：" +
             e2eRoot(),
         }),

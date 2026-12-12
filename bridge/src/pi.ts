@@ -111,7 +111,8 @@ function npmRootCandidates(p: PiProbe): string[] {
   return root ? [path.join(root, PKG_IN_NM)] : [];
 }
 
-export function piCandidates(over: Partial<PiProbe> = {}): string[] {
+/** 按优先级惰性求值：命中本机路径时不再同步等待 npm root -g。 */
+function* candidatePaths(over: Partial<PiProbe>): Generator<string> {
   const p: PiProbe = {
     platform: process.platform,
     execPath: process.execPath,
@@ -120,29 +121,34 @@ export function piCandidates(over: Partial<PiProbe> = {}): string[] {
     npmRoot: () => npmRootBySpawn(p),
     ...over,
   };
-  const list: string[] = [];
-  if (p.env.PI_BIN) list.push(p.env.PI_BIN);
-  list.push(...nvmCandidates(p));
-  list.push(...posixCandidates(p));
-  list.push(...launcherCandidates(p));
+  if (p.env.PI_BIN) yield p.env.PI_BIN;
+  yield* nvmCandidates(p);
+  yield* posixCandidates(p);
+  yield* launcherCandidates(p);
   // Windows 的便携版 node 会把全局包装在 node 自己的目录下（POSIX 上那是 `bin/node_modules`，从来的错位置）。
-  if (p.platform === "win32") list.push(path.join(path.dirname(p.execPath), PKG));
-  list.push(...npmRootCandidates(p));
+  if (p.platform === "win32") yield path.join(path.dirname(p.execPath), PKG);
+  yield* npmRootCandidates(p);
   // 老位置留着：Windows 上 npm 的全局前缀就是 `%APPDATA%\npm`，有人直接拿它当 bin 目录。
-  list.push(path.join(p.env.APPDATA ?? "", "npm", PKG));
-  list.push(path.join(p.env.ProgramData ?? "C:/ProgramData", "npm", PKG));
-  return Array.from(new Set(list.filter(Boolean)));
+  yield path.join(p.env.APPDATA ?? "", "npm", PKG);
+  yield path.join(p.env.ProgramData ?? "C:/ProgramData", "npm", PKG);
 }
 
-export function resolvePi(): { cli: string; version: string } {
-  for (const cli of piCandidates()) {
+export function piCandidates(over: Partial<PiProbe> = {}): string[] {
+  return [...new Set(candidatePaths(over))];
+}
+
+export function resolvePi(over: Partial<PiProbe> = {}): { cli: string; version: string } {
+  const tried = new Set<string>();
+  for (const cli of candidatePaths(over)) {
+    if (tried.has(cli)) continue;
+    tried.add(cli);
     if (!fs.existsSync(cli)) continue;
     return { cli, version: readVersion(cli) };
   }
   throw new Error(
     [
       "找不到 pi 的 CLI。试过这些路径：",
-      ...piCandidates().map((c) => `  - ${c}`),
+      ...Array.from(tried, (c) => `  - ${c}`),
       "可以设置环境变量 PI_BIN 指向 .../pi-coding-agent/dist/bundle/cli.js",
     ].join("\n"),
   );

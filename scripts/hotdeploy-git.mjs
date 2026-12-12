@@ -32,10 +32,16 @@ export const FETCH_PROXY_TIMEOUT_MS = 90_000;
 
 /**
  * 全部候选都不通时再试一轮（D376）：网络抖动几秒就好的情况，一次失败即终止太脆。
- * 重试前等 3s，然后把「直连 + 每个代理」原样再走一遍。
+ * 第一轮已等过各条路线的超时，短暂停顿后再试。
  */
 export const FETCH_ATTEMPTS = 2;
-export const FETCH_RETRY_DELAY_MS = 3_000;
+export const FETCH_RETRY_DELAY_MS = 1_000;
+
+/** 没有已配置的代理且上次直连成功时，4 秒容易误杀可用的慢连接。 */
+export function directTimeout(attempt, remembered, proxies) {
+  if (attempt > 1) return FETCH_DIRECT_TIMEOUT_SLOW_MS;
+  return remembered?.kind === "direct" && !proxies.length ? 8_000 : FETCH_DIRECT_TIMEOUT_MS;
+}
 
 /**
  * 所有尝试加起来的上限（D376）。候选一多，一轮就是 20s + N×90s，两轮能把「检查更新」又拖回五分钟；
