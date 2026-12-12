@@ -1,5 +1,5 @@
 /**
- * 用例库左栏：组 → 子组（套件）二级树 + 新建用例 + 改组名。
+ * 用例库左栏：组 → 子组（套件）二级树 + 改组名。
  */
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";

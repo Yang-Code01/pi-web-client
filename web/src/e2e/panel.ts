@@ -329,7 +329,8 @@ export class E2eLibrary {
       this.running.clear(this.current.group, this.current.name);
     }
     if (msg.op === "run.batch" || msg.op === "e2e.run.batch") {
-      this.activeBatch = null;
+      if (msg.message?.includes("已有批量任务正在执行")) this.host.send({ type: "e2e.list" });
+      else this.activeBatch = null;
     }
     this.error = msg.message ?? tr("操作失败");
     this.paint();
@@ -548,7 +549,7 @@ export class E2eLibrary {
     return wrap;
   }
 
-  /** 标题行 + 动作：自动执行 / 交给 agent 做 / 编辑 / 删除。 */
+  /** 标题行 + 动作：自动执行 / 交给 agent 做 / 发布 / 删除。 */
   private viewerHead(one: E2eCaseData): HTMLElement {
     const head = el("div", "e2e-pane-h");
     const title = el("div", "e2e-pane-title");

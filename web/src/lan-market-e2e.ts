@@ -475,7 +475,7 @@ export function openLanUpload(o: LanUploadOpts): void {
   const form = el("form");
   const title = el("h2", "", tr("上传回归用例包"));
   title.style.margin = "0";
-  title.style.fontSize = "16px";
+  title.style.fontSize = "15px";
   const hint = el(
     "div",
     "settings-hint",
