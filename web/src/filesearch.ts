@@ -156,10 +156,10 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   scanBtn.type = "button";
   const closeBtn = el("button", "btn ghost", tr("关闭")) as HTMLButtonElement;
   closeBtn.type = "button";
-  // 关面板前拆定时器：检索中那枚 SLOW_MS 兜底定时器在面板拆了之后还会触发，
+  // 关面板前拆定时器（见 stopTimers）：面板拆了之后闭包里的定时器照旧会触发，
   // 对着一个已经不在页面上的节点改文案（D579）。
   closeBtn.onclick = () => {
-    window.clearTimeout(slowTimer);
+    stopTimers();
     opts.onClose();
   };
   headActions.append(scanBtn, closeBtn);
@@ -548,6 +548,19 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     bar.hidden = true;
   }
 
+  /**
+   * 面板要关了：两枚定时器一起拆。
+   *
+   * 只拆 SLOW_MS 那枚是不够的 —— `schedule()` 的 DEBOUNCE_MS 防抖定时器还在：输入之后
+   * 120ms 内关面板，`run()` 照样会在面板卸载之后执行，重新挂上 slowTimer 并改已卸载的节点。
+   */
+  function stopTimers(): void {
+    window.clearTimeout(timer);
+    timer = 0;
+    window.clearTimeout(slowTimer);
+    slowTimer = 0;
+  }
+
   // ---------------------------------------------------------------- render
   function paintRows(): void {
     body.replaceChildren();
@@ -592,6 +605,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
       acts.append(
         // 和文件弹层同序：先收回面板，再把焦点交还给输入框 / 预览。
         act(tr("引用"), tr("把 {p1} 的路径引用到输入框", { p1: row.name }), () => {
+          stopTimers();
           opts.onClose();
           opts.onQuote(row.path);
         }),
@@ -628,6 +642,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
       node.onclick = () => {
         select(i);
         // 整行点击还是样张 A 的规矩「点一行 = 引用到输入框」，顺序同文件弹层：先收面板再插入。
+        stopTimers();
         opts.onClose();
         opts.onQuote(row.path);
       };
@@ -636,10 +651,13 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   }
 
   function paintEmpty(): void {
+    // 检索中不归空态管（D579）：占位由 paintBusy() 自己画，慢查询兜底时也不该冒出「没找到」。
+    // 守卫必须在清空之前 —— 否则这一句就把 paintBusy() 画的 spinner 整块抹掉了（评审意见）：
+    // 检索期 rows 已被 run() 置空，此时来一帧索引状态，push() 里的 `if (!rows.length) paintEmpty()`
+    // 就会走到这里，把「正在检索」换回上一个词的「没找到 / 输入点什么」。
+    if (pendingId) return;
     empty.hidden = false;
     empty.replaceChildren();
-    // 检索中不归空态管（D579）：占位由 paintBusy() 自己画，慢查询兜底时也不该冒出「没找到」。
-    if (pendingId) return;
     const st = status;
     if (!st || st.state === "off") {
       empty.append(
@@ -713,6 +731,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         return;
       }
       opts.onQuote(row.path);
+      stopTimers();
       opts.onClose();
     }
   };
@@ -731,7 +750,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   back.onkeydown = (ev) => {
     if (ev.key === "Escape") {
       ev.preventDefault();
-      window.clearTimeout(slowTimer);
+      stopTimers();
       opts.onClose();
     }
   };

@@ -219,17 +219,21 @@
   content: "";
   position: absolute;
   inset-block: 0;
+  left: 0;
   width: 40%;
   background: var(--accent);
   animation: fse-bar-slide 1.1s var(--mac-ease) infinite;
 }
 
+/* 跑马灯走 `transform`（合成层），不动 `left` —— 动 `left` 每帧都要重排一次。
+   `translateX` 的百分比相对**自身**宽度（= 容器宽的 40%），所以 -100% → 250% 与原来的
+   `left: -40% → 100%` 完全等价：两端都还在 `.fse-bar` 的 `overflow: hidden` 之外，视觉上不变。 */
 @keyframes fse-bar-slide {
   from {
-    left: -40%;
+    transform: translateX(-100%);
   }
   to {
-    left: 100%;
+    transform: translateX(250%);
   }
 }
 
