@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { environmentSchema, validateEnvironment, type PublicEnvironment } from "./environment.ts";
 export const prefix = "pi-e2e:v1:";
 export const bundleSchema = {
   type: "object",
@@ -14,7 +15,11 @@ export const bundleSchema = {
     args: { type: "array", items: { type: "string" } },
     python: { type: "string" },
     requirements: { type: "array", items: { type: "string" } },
-    profile: { type: "string" },
+    environment: environmentSchema,
+    profile: {
+      type: "string",
+      description: "可选，已有本机授权配置名。与 environment 同用时，本机必须明确配置相同的地址和账号。",
+    },
     browser: { type: "boolean" },
   },
   required: ["engine", "entry", "files"],
@@ -27,6 +32,7 @@ export interface Bundle {
   args?: string[];
   python?: string;
   requirements?: string[];
+  environment?: PublicEnvironment;
   profile?: string;
   browser?: boolean;
 }
@@ -116,6 +122,7 @@ export function encodeBundle(value: unknown) {
   checkFiles(b);
   checkArgs(b);
   checkRuntime(b);
+  if (b.environment !== undefined) validateEnvironment(b.environment);
   const raw = JSON.stringify(b);
   if (Buffer.byteLength(raw) > 3 * 1024 * 1024) throw new Error("用例包超过 3 MiB");
   const command = prefix + digest(raw);

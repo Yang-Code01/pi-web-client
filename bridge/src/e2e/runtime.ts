@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { unzipSync } from "fflate";
 import { statePath } from "../paths.ts";
+import { localProfile, writeEnvironment } from "./environment.ts";
 import { digest, type Bundle } from "./bundle.ts";
 
 const windows = process.platform === "win32";
@@ -144,12 +145,11 @@ function localEnv() {
 export async function runtime(b: Bundle, log: string) {
   const env = localEnv();
   let bin = b.engine === "bash" ? bash() : process.execPath;
-  if (b.profile) {
-    const file = statePath("profiles", b.profile + ".json");
-    if (!fs.existsSync(file)) throw new Error("请先准备本机 JSON 配置：" + file);
-    JSON.parse(fs.readFileSync(file, "utf8"));
-    env.E2E_PROFILE = file;
+  if (b.environment) {
+    env.E2E_ENVIRONMENT = writeEnvironment(path.dirname(log), b.environment);
+    env.E2E_PROFILE = env.E2E_ENVIRONMENT;
   }
+  if (b.profile) env.E2E_PROFILE = localProfile(b.profile, b.environment);
   if (b.browser) env.E2E_BROWSER = chrome();
   if (b.python) {
     const python = await pythonFor(b, log);
