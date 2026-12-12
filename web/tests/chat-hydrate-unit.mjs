@@ -130,6 +130,20 @@ test("桥说还有更早的：本地吃完之后 hasMore 仍然是 true", () => 
   assert.equal(asked, 1, "本地吃完后把游标交回桥");
 });
 
+test("切点落在 assistant 上：往前退到 user，最多 2n-1 条", () => {
+  const one = ITEMS.map((it, i) => (i === 540 ? { ...it, kind: "assistant" } : it));
+  const a = splitTail(one, 60);
+  assert.equal(a.tail[0].kind, "user", "退到最近一条 user");
+  assert.ok(a.tail.length > 60 && a.tail.length <= 119, `尾部 ${a.tail.length} 条`);
+  assert.equal(a.tail.length + a.head.length, one.length);
+
+  // 最远只退 n-1 条：481 是最后一条 user，尾部 119 条；再往前不找了。
+  const far = ITEMS.map((it, i) => ({ ...it, kind: i === 481 ? "user" : "assistant" }));
+  const b = splitTail(far, 60);
+  assert.equal(b.tail.length, 119, "上限 2n-1，不会为了轮次边界撑回几百条");
+  assert.equal(b.tail[0].kind, "user");
+});
+
 test("小会话不切：一次 reset 就画完", () => {
   const chat = fakeChat();
   const small = ITEMS.slice(0, 10);
