@@ -14,7 +14,7 @@ import type * as http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonChecked } from "./paths.ts";
-import { brainLink } from "./brainlink.ts";
+import { brainLink, type DeployState } from "./brainlink.ts";
 import { BUILD_ID } from "./build-id.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -69,6 +69,8 @@ export interface RunState {
   port?: number;
   stash?: string;
   stashRestored?: boolean;
+  docsOnly?: boolean;
+  stamps?: { step: number; at: number }[];
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
@@ -507,35 +509,31 @@ async function removeWorktree(req: http.IncomingMessage, res: http.ServerRespons
  * 切成功与构建失败都会从面板上掉下去（D407 的 story 6 / 7）。
  * `stage` 原样带上：面板用它说明「正在观察」「已切换」。
  */
-function shellRun(
-  st: {
-    phase: string;
-    at?: number;
-    ok?: boolean;
-    reason?: string;
-    buildId?: string;
-    nochange?: boolean;
-    shellStale?: boolean;
-  },
-  hostBuildId: string,
-  port: number,
-): Record<string, unknown> {
-  const at = st.at ? new Date(st.at).toISOString() : new Date().toISOString();
-  const live = st.phase === "running" || st.phase === "observing";
+function shellPhase(st: DeployState): RunState["phase"] {
+  if (st.phase === "running" || st.phase === "observing") return "running";
+  return st.phase === "needs-group-restart" || st.ok ? "ok" : "fail";
+}
+
+function shellRun(st: DeployState, hostBuildId: string, port: number, worker: RunState = {}): Record<string, unknown> {
+  const at = new Date(st.at ?? Date.now()).toISOString();
+  const phase = shellPhase(st);
+  const stamps = [...(worker.stamps ?? [])];
+  if (st.observingAt) stamps.push({ step: 5, at: st.observingAt });
   return {
     pid: 0,
     branch: "",
-    // 步骤表里「换进程」那一行：有壳时编译、拉新脑、观察、切换都在这一步里。
-    step: 4,
-    phase: live ? "running" : st.phase === "needs-group-restart" ? "ok" : st.ok ? "ok" : "fail",
+    ...worker,
+    stamps,
+    step: hostedStep(st, worker),
+    phase,
     // 壳知道这一轮其实什么都没换（worker 报 nochange）：面板据此说「已是最新」。
     result: st.nochange ? "nochange" : undefined,
-    startedAt: at,
-    finishedAt: live ? null : at,
+    startedAt: st.startedAt ? new Date(st.startedAt).toISOString() : at,
+    finishedAt: phase === "running" ? null : at,
     updatedAt: at,
-    buildId: st.buildId ?? hostBuildId,
+    buildId: st.buildId ?? worker.buildId ?? hostBuildId,
     // 整组重启不是「构建失败」：构建已经成功，只是要换壳本身；原因由 stage 文案说明。
-    error: live || st.phase === "needs-group-restart" ? null : (st.reason ?? null),
+    error: phase === "fail" ? (st.reason ?? worker.error ?? null) : null,
     port,
     stage: st.phase,
     // 壳的代码也变了：这次换的只是脑与内网通，壳侧改动要整组重启才生效（D541）。
@@ -543,17 +541,16 @@ function shellRun(
   };
 }
 
+function hostedStep(st: DeployState, worker?: RunState): number {
+  if (st.observingAt || st.phase === "observing" || (st.phase === "switched" && !st.nochange)) return 5;
+  if (worker?.step !== undefined) return worker.step;
+  if (st.nochange) return 1;
+  return st.swapOnly || st.phase !== "running" ? 4 : 0;
+}
+
 export function pickRun(
   workerRun: RunState | null,
-  deploy: {
-    phase: string;
-    at?: number;
-    ok?: boolean;
-    reason?: string;
-    buildId?: string;
-    nochange?: boolean;
-    shellStale?: boolean;
-  },
+  deploy: DeployState,
   hostBuildId: string,
   port: number,
 ): Record<string, unknown> | null {
@@ -561,11 +558,20 @@ export function pickRun(
   // 「已是最新」那一轮 worker 在换脑之前就退了，壳那边压根不知道，还会留着上一轮的
   // switched。这时看壳的记录会让面板说「已切换到新脑」—— 拿 worker 那份说「已是最新」。
   const finished = Date.parse(String(workerRun?.finishedAt ?? ""));
-  const live = deploy.phase === "running" || deploy.phase === "observing";
+  const live = shellPhase(deploy) === "running";
   if (!live && workerRun?.result === "nochange" && Number.isFinite(finished) && finished > Number(deploy.at ?? 0)) {
     return workerRun as Record<string, unknown>;
   }
-  return shellRun(deploy, hostBuildId, port);
+  return shellRun(deploy, hostBuildId, port, matchingWorker(workerRun, deploy, port));
+}
+
+/** state.json 在新 worker 落盘之前仍属于上一轮；旧壳仅在运行/观察期保留起点。 */
+function matchingWorker(run: RunState | null, deploy: DeployState, port: number): RunState | undefined {
+  if (!run?.startedAt || deploy.swapOnly || (run.port && run.port !== port)) return;
+  const live = shellPhase(deploy) === "running";
+  const since = deploy.startedAt ?? (live ? deploy.at : undefined);
+  const started = Date.parse(run.startedAt);
+  if (since && started >= since && (live || started <= Number(deploy.at))) return run;
 }
 
 export async function handleHotdeploy(
@@ -582,7 +588,8 @@ export async function handleHotdeploy(
     if (ctx.publicReq) return (fail(res, 403, "hotdeploy_public", "公网不能换本机进程；请回本机操作"), true);
     try {
       if (p === "/api/hotdeploy" && req.method === "GET") {
-        const snap = await snapshot(ctx);
+        // 运行中只取进度，避免每轮轮询都启动一批 git 并与 stash/checkout 争用索引。
+        const snap = url.searchParams.has("progress") ? { run: currentRun() } : await snapshot(ctx);
         json(res, 200, {
           ...snap,
           hosted: true,

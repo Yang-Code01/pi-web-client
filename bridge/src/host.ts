@@ -16,6 +16,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { statePath } from "./paths.ts";
 import { runDeployWorker } from "./host/deploy-run.ts";
+import type { DeployState } from "./brainlink.ts";
 import { readPidFile, removePidFile, writePidFile } from "./pidfile.ts";
 import { Broker } from "./host/broker.ts";
 import { Children, type SpawnSpec } from "./host/children.ts";
@@ -51,21 +52,6 @@ interface Brain {
   attachedAt: number;
   /** 子进程 exit 已经落地。换脑后强杀老脑前先看它一眼，别对复用的 pid 下手。 */
   exited: boolean;
-}
-
-interface DeployState {
-  phase: "idle" | "running" | "observing" | "switched" | "failed" | "needs-group-restart";
-  at: number;
-  ok?: boolean;
-  reason?: string;
-  buildId?: string;
-  /** worker 报「已是最新」：本轮没编译也没换脑，面板据此说人话（D497）。 */
-  nochange?: boolean;
-  /** 磁盘上的壳代码和正在跑的这份不一样：这次换的只是脑与内网通，壳侧改动要整组重启才生效（D541）。
-   * `needs-group-restart` 现在没人发了，但旧壳还会发它，页面也仍要认。 */
-  shellStale?: boolean;
-  /** 新脑 pid，面板爱显示就显示 */
-  brainPid?: number;
 }
 
 function log(line: string): void {
@@ -224,8 +210,17 @@ async function main(): Promise<void> {
   /** 所有部署状态变更都从这里走：壳自己记住，同时立刻告诉当前脑。
    *  不发的话脑的 deployState 会停在 idle，面板的 busy 检查与 running 映射整段失效。 */
   function publishDeploy(next: DeployState): void {
-    deploy = next;
-    brain?.conn.send({ t: "deploy-state", ...next });
+    // 终态 at 是切换/失败时刻，保留本轮起点和 ready 时刻，供新脑接续进度。
+    deploy =
+      next.phase === "running"
+        ? { ...next, startedAt: next.at }
+        : {
+            ...next,
+            startedAt: deploy.startedAt,
+            swapOnly: deploy.swapOnly,
+            observingAt: next.phase === "observing" ? Date.now() : deploy.observingAt,
+          };
+    brain?.conn.send({ t: "deploy-state", ...deploy });
   }
   let shuttingDown = false;
 
@@ -427,7 +422,7 @@ async function main(): Promise<void> {
         !starting &&
         !swapChild
       ) {
-        publishDeploy({ phase: "running", at: Date.now() });
+        publishDeploy({ phase: "running", at: Date.now(), swapOnly: true });
         spawnBrain({ swap: true });
       }
       return void json(res, 200, { ok: true, accepted: true, deploy });
@@ -694,8 +689,7 @@ async function main(): Promise<void> {
             b.conn.send({ t: "deploy-state", ...deploy });
             return;
           }
-          const { ok: _ok, reason: _reason, ...rest } = deploy;
-          publishDeploy({ ...rest, phase: "running", at: Date.now() });
+          publishDeploy({ phase: "running", at: Date.now(), swapOnly: true });
           spawnBrain({ swap: true });
         }
         return;

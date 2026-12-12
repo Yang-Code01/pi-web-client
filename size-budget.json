@@ -9,7 +9,7 @@
     "bridge/src/frames.ts": 804,
     "bridge/src/github.ts": 1397,
     "bridge/src/gitops.ts": 1127,
-    "bridge/src/host.ts": 1172,
+    "bridge/src/host.ts": 1166,
     "bridge/src/index.ts": 6433,
     "bridge/src/jira.ts": 1606,
     "bridge/src/mail.ts": 953,

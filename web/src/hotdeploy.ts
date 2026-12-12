@@ -8,7 +8,8 @@
  * 版式是原型 A（单栏 880px，`.scratch/hot-deploy/prototype/a-single.html`）。
  */
 import { attachWindowGeom } from "./dialoggeom.ts";
-import { api } from "./api.ts";
+import { api, req } from "./api.ts";
+import { progressRow } from "./hotdeploy-progress.ts";
 import { createEl as el } from "./chat.ts";
 import type { HotdeployBranch, HotdeployPhase, HotdeployRun, HotdeploySnapshot } from "./hotdeploy-types.ts";
 import { askConfirm } from "./confirm.ts";
@@ -17,32 +18,9 @@ import { markSurface, retireOverlay } from "./modal.ts";
 import "./hotdeploy.css";
 
 /** 步骤名与 worker 的 step 序号一一对应；中文原文就是 i18n 键。 */
-const STEPS = ["检查更新", "拉取所选分支", "编译前端与桥", "恢复本地改动", "换进程", "健康检查"];
-/** 步骤表里「换进程」那一行的下标：有壳时整条换脑链都落在它上面。 */
-const SWAP_STEP = 4;
-
-/**
- * 有壳时 `run.stage` 的人话（D407）：壳把换脑拆成四步，步骤表只画得出「换进程」那一格，
- * 具体卡在哪一步得靠这句说清楚，否则用户只看到「部署中」。
- */
-const STAGE_TEXT: Record<string, string> = {
-  running: "正在编译并拉起新脑",
-  observing: "新脑就绪，观察 5 秒确认它不会立刻掉线，再切",
-  switched: "已切换到新脑：会话没断，pid 不变",
-  failed: "换脑失败，老脑继续服务",
-  "needs-group-restart": "壳的代码也变了，这次要整组重启（会话会被切断）",
-};
-/** 步骤表右侧那一格很窄：同一个 stage 给一句短标签，详细说明留给横幅。 */
-const STAGE_SHORT: Record<string, string> = {
-  running: "编译 / 拉起新脑",
-  observing: "观察新脑",
-  switched: "已切换",
-  failed: "失败，老脑继续",
-  "needs-group-restart": "需整组重启",
-};
+const STEPS = ["检查更新", "拉取所选分支", "编译构建", "恢复本地改动", "换进程", "健康检查"];
 /** 步骤行左侧的图标：中文键值表不适合翻译，按状态查表即可。 */
 const STEP_ICONS: Record<string, string> = { ok: "✓", fail: "✕", run: "◐" };
-const RESTORE_STEP = 3;
 /** worker 写回来的 error 是稳定代号（D110），界面上得说人话。 */
 const FAIL_WHY: Record<string, string> = {
   "bad-args": "参数不对：多半是端口没给或占着。",
@@ -273,10 +251,19 @@ class HotdeployPanel {
 
   private async load(): Promise<void> {
     // 一次快照要跑几条 git（本仓库 30+ worktree，实测 3–4s）；间隔短了只会互相叠着排队。
-    if (this.closed || this.loading) return;
+    if (this.closed || this.loading || this.pending) return;
     this.loading = true;
+    const before = this.snap;
+    const previous = before?.run;
     try {
-      const snap = await api.hotdeploy();
+      const snap =
+        before?.hosted && previous?.phase === "running"
+          ? {
+              ...before,
+              ...(await req<Pick<HotdeploySnapshot, "run" | "busy" | "hostStale">>("/api/hotdeploy?progress=1")),
+            }
+          : await api.hotdeploy();
+      if (this.closed || this.pending || previous !== this.snap?.run) return;
       this.down = false;
       this.snap = snap;
       if (!this.selected || !snap.branches.some((b) => b.name === this.selected)) {
@@ -439,57 +426,19 @@ class HotdeployPanel {
   }
 
   private paintSteps(run: HotdeployRun | null, phase: Phase): void {
-    // 有壳时整条链都在「换进程」那一步里（编译 → 拉新脑 → 观察 → 切换），别的行没真的走过。
-    // 把它们画成绿的等于骗人：只点亮第 5 行，其余留空。
-    if (run?.stage) {
-      const short = STAGE_SHORT[run.stage];
-      const stageInfo = short ? tr(short) : "";
-      this.steps.forEach((row, i) => {
-        let cls = "";
-        if (i === SWAP_STEP) {
-          if (phase === "fail") cls = "fail";
-          else if (phase === "ok") cls = "ok";
-          else if (phase === "running") cls = "run";
-        }
-        row.className = `hot-step${cls ? ` ${cls}` : ""}`;
-        const [ico, , info] = Array.from(row.children) as HTMLElement[];
-        ico.textContent = STEP_ICONS[cls] ?? "○";
-        ico.classList.toggle("hot-spin", cls === "run");
-        // 有壳时只有「换进程」这一行真的走过；把 stage 留在这一行，ok/fail 之后也能看见
-        // 是切成功了还是老脑继续服务，而不是只剩横幅一句话。
-        info.textContent = i === SWAP_STEP ? stageInfo : "";
-      });
-      return;
-    }
-    const step = typeof run?.step === "number" ? run.step : 0;
-    const stamps = run?.stamps ?? [];
-    const hasStash = Boolean(run?.stash);
-    const at = (i: number) => stamps.find((s) => s.step === i)?.at ?? 0;
+    const now = Date.now();
     this.steps.forEach((row, i) => {
-      let cls = "";
-      if (phase === "running") cls = i < step ? "ok" : i === step ? "run" : "";
-      else if (phase === "ok") cls = "ok";
-      else if (phase === "fail") cls = i < step ? "ok" : i === step ? "fail" : "skip";
-      if (i === RESTORE_STEP) {
-        if (!hasStash) cls = "skip";
-        else if (run?.stashRestored && cls === "skip") cls = "ok";
-      }
+      const { status: cls, seconds } = progressRow(run, phase, i, now);
       row.className = `hot-step${cls ? ` ${cls}` : ""}`;
       const [ico, , info] = Array.from(row.children) as HTMLElement[];
-      ico.textContent = cls === "ok" ? "✓" : cls === "fail" ? "✕" : cls === "run" ? "◐" : "○";
+      ico.textContent = STEP_ICONS[cls] ?? "○";
       ico.classList.toggle("hot-spin", cls === "run");
-      // 每步用时：从它开工到下一步开工；最后一步算到结束时。
-      const from = at(i);
-      const to = at(i + 1) || (phase === "ok" || phase === "fail" ? Date.parse(run?.finishedAt ?? "") : 0);
-      if (from && to && to > from && (cls === "ok" || cls === "fail"))
-        info.textContent = `${((to - from) / 1000).toFixed(1)}s`;
-      else if (cls === "fail") info.textContent = tr("退出码 {code}", { code: run?.exitCode ?? "?" });
-      else info.textContent = "";
+      info.textContent = cls === "skip" ? tr("已跳过") : seconds ? `${seconds}s` : "";
     });
   }
 
   private paintClock(): void {
-    const run = this.runOf();
+    const run = this.pending ? null : this.runOf();
     if (!run?.startedAt) {
       this.clock.textContent = "";
       return;
@@ -531,7 +480,11 @@ class HotdeployPanel {
     if (phase === "running") {
       const box = this.banner("warn");
       box.textContent = tr("正在部署：桥会被换掉，这页稍后自己刷新。");
-      if (run?.stage && STAGE_TEXT[run.stage]) box.append(el("div", "hot-why", tr(STAGE_TEXT[run.stage])));
+      if (run?.stage) {
+        const step = run.step ?? 0;
+        const text = step === 5 ? tr("观察新脑") : step === 4 ? tr("正在启动新进程") : tr(STEPS[step]);
+        box.append(el("div", "hot-why", text));
+      }
       banners.push(box);
     } else if (phase === "ok") {
       const box = this.banner("ok");
@@ -541,7 +494,13 @@ class HotdeployPanel {
         // 目标提交就是正在跑的那份：没编译也没换进程，不能说「已切换」。
         line.append(
           el("b", "", tr("已是最新")),
-          el("span", "", tr(" —— {branch} 上没有新提交，这次没编译、也没换进程。", { branch: run.branch ?? "" })),
+          el(
+            "span",
+            "",
+            run.docsOnly
+              ? tr(" —— 仅文档变更，已复用当前构建。")
+              : tr(" —— {branch} 上没有新提交，这次没编译、也没换进程。", { branch: run.branch ?? "" }),
+          ),
         );
       } else if (run?.stage === "needs-group-restart") {
         // 构建成功但壳自己也变了：不能说「已切换到新脑」，那是另一条路径的结论。

@@ -20,7 +20,7 @@ import path from "node:path";
 import {
   FETCH_ATTEMPTS,
   FETCH_DIRECT_TIMEOUT_MS,
-  FETCH_DIRECT_TIMEOUT_SLOW_MS,
+  directTimeout,
   FETCH_PROXY_TIMEOUT_MS,
   FETCH_RETRY_DELAY_MS,
   FETCH_SSH_TIMEOUT_MS,
@@ -538,8 +538,7 @@ function fetchOrigin() {
       sleepSync(FETCH_RETRY_DELAY_MS);
     }
     const nth = FETCH_ATTEMPTS > 1 ? `，第 ${attempt}/${FETCH_ATTEMPTS} 轮` : "";
-    // 首轮直连给短（被墙时别干等），重试轮才放宽：真慢的网也该有一次机会。
-    const limit = attempt === 1 ? FETCH_DIRECT_TIMEOUT_MS : FETCH_DIRECT_TIMEOUT_SLOW_MS;
+    const limit = directTimeout(attempt, remembered, proxies);
     const hit = fetchRound({ nth, steps, insteadOf, left, budget, limit, failures });
     if (hit) {
       if (attempt > 1) log(`第 ${attempt} 轮通了`);
@@ -691,8 +690,8 @@ async function main() {
 
   const fetched = fetchOrigin();
   if (!fetched.ok) fail(0, "fetch-failed", null, `git fetch 失败：${String(fetched.err || "")}`);
-  const has =
-    localBranch(BRANCH) || git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).status === 0;
+  const local = cur === BRANCH || localBranch(BRANCH);
+  const has = local || git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).status === 0;
   if (!has) fail(0, "no-branch", null, `本地和 origin 都没有这条分支：${BRANCH}`);
   log("fetch ok");
 
@@ -744,7 +743,7 @@ async function main() {
     log(`已暂存 ${tracked.length} 个改动：${msg}`);
   }
 
-  if (localBranch(BRANCH)) {
+  if (local) {
     if (cur !== BRANCH) {
       const sw = git(["switch", BRANCH]);
       if (sw.status !== 0)
@@ -788,14 +787,19 @@ async function main() {
   writeState({});
   log(`现在在 ${BRANCH} ${state.toSha}`);
 
-  // ---- 2. 编译（失败就停在这里：旧进程照跑，窗口期为零）
-  writeState({ step: 2 });
-  const plan = planFor(target);
-  const built = build(plan);
-  if (built.code !== 0) failAfterStash(2, "build-failed", built.code, String(built.why || "").slice(0, 1200));
-  state.buildId = distBuildId();
-  writeState({});
-  log(`build ok ${state.buildId}`);
+  // ---- 2. 纯文档在更新源码后复用原产物；上次换脑失败或运行版本未知时仍全量重建。
+  const plan = planFor(state.toSha);
+  if (!plan.packages.length && running && RUNNING === running && !prevStash) {
+    writeState({ docsOnly: true, buildId: running });
+    log("仅文档变化，复用当前构建");
+  } else {
+    writeState({ step: 2 });
+    const built = build(plan.packages.length ? plan : { full: true, why: "无法确认运行版本" });
+    if (built.code !== 0) failAfterStash(2, "build-failed", built.code, String(built.why || "").slice(0, 1200));
+    state.buildId = distBuildId();
+    writeState({});
+    log(`build ok ${state.buildId}`);
+  }
 
   // ---- 3. 恢复本地改动（只有真的暂存了才走这里；必须在杀旧进程之前）
   if (state.stash) {
@@ -808,6 +812,8 @@ async function main() {
     writeState({});
     log("本地改动已恢复");
   }
+
+  if (state.docsOnly) finish("nochange");
 
   // ---- 4. 换进程
   // 有壳时到这里就结束：壳持有端口和会话管道，换脑由它做（它才活得过这次切换）。
