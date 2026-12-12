@@ -112,7 +112,11 @@ test("normalizeE2e：非对象一律 undefined，字段走统一的 unknown 收�
     expect: "",
     cwd: "",
     jira: "",
+    repoScripts: false,
   });
+  // 「要在执行者自己的仓库里跑」这条声明只认字面 true（字符串 / 1 都不算，D582）。
+  assert.equal(normalizeE2e({ group: "G", repoScripts: "true" }).repoScripts, false);
+  assert.equal(normalizeE2e({ group: "G", repoScripts: true }).repoScripts, true);
 });
 
 test("装一条：剥掉 payload 里那层目录，落进 <组>/<用例>，case.json 的组名被改齐", () => {

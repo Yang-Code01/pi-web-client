@@ -20,7 +20,7 @@ import path from "node:path";
 import type http from "node:http";
 import { agentDir, APP_NAME, ensureDir, readJsonChecked, stateDirIsDefault, statePath, writeJson } from "../paths.ts";
 import { readRawOr, json } from "../http-io.ts";
-import { asText as str, caseDir } from "./model.ts";
+import { asText as str, caseDir, checkName } from "./model.ts";
 import { portableReport } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, saveCase } from "./store.ts";
 
@@ -169,7 +169,8 @@ const TOOLS = [
     description:
       "新建或覆盖一条用例（写 CASE.md 与 case.json）。只传要改的字段。" +
       "用例会发布到局域网市场给别人装：command / cwd 不写本机绝对路径，脚本拷进回包的 dir 后用 <case>/… 引用，" +
-      "运行目录用 <cwd>。回包的 portable.ok 为 false 就按 hint 改完再存一次。",
+      "运行目录用 <cwd>。回包的 portable.ok 为 false 就按 hint 改完再存一次：" +
+      "命令里点名的脚本不在用例包里时，存不进去（除非 force: true），因为别人装上只会 exit 127。",
     inputSchema: {
       type: "object",
       properties: {
@@ -181,6 +182,15 @@ const TOOLS = [
           description: "要跑的命令；空串 = 手工用例。用 <case>（用例目录）/ <cwd>（运行目录）占位，不写盘符路径",
         },
         cwd: { type: "string", description: "建议的运行目录；空串 = 执行时会话的目录，<case> = 用例目录" },
+        repoScripts: {
+          type: "boolean",
+          description:
+            "命令里的脚本在用例包外、但执行者的工作区里自带（如 node probes/x.mjs）时才置 true；并在 CASE.md 的「前置」写清要先装什么",
+        },
+        force: {
+          type: "boolean",
+          description: "明知 portable.ok 为 false 还要存（本地草稿）时才传 true；发布仍然会被拒",
+        },
         expect: { type: "string" },
         jira: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
@@ -234,14 +244,51 @@ function readCaseTool(args: Record<string, unknown>): ToolResult {
   return one ? text(one) : text({ error: "没有这条用例" });
 }
 
+/**
+ * 存之前把没传的字段拿盘上那份补齐（D582）：只改标题不改命令的存法也要查，否则坏命令会从
+ * 「没传的那个字段」渗过去。名字不合法时不读盘（那会变成一条能拼出 `../` 的路径），`saveCase` 会报同一句错。
+ */
+function mergedSaveFields(
+  args: Record<string, unknown>,
+  group: string,
+  name: string,
+): { command?: string; cwd?: string; repoScripts?: boolean } {
+  const prev = (checkName("组", group) ?? checkName("用例", name)) ? null : readCase(group, name);
+  const text = (key: string): string | undefined => (typeof args[key] === "string" ? String(args[key]) : undefined);
+  const flag = typeof args.repoScripts === "boolean" ? args.repoScripts : undefined;
+  return {
+    command: text("command") ?? prev?.command,
+    cwd: text("cwd") ?? prev?.cwd,
+    repoScripts: flag ?? prev?.repoScripts,
+  };
+}
+
 function saveCaseTool(args: Record<string, unknown>): ToolResult {
+  const group = str(args.group).trim();
+  const name = str(args.name).trim();
+  // 存的这一刻就拦（D577 只提提示，D582 变成拦）：发不出去的用例不该先落盘。
+  const badName = checkName("组", group) ?? checkName("用例", name);
+  const fields = mergedSaveFields(args, group, name);
+  const dir = caseDir(e2eRoot(), group, name);
+  const report = badName ? null : portableReport(fields, dir);
+  const forced = args.force === true;
+  if (report && !report.ok && !forced) {
+    return {
+      ...text({
+        ok: false,
+        error:
+          "没存：这条用例换台机器跑不了。按 portable.hint 改完再存（确实要在执行者的仓库里跑就写 repoScripts: true）。",
+        portable: report,
+      }),
+      isError: true,
+    };
+  }
   const one = saveCase({
-    group: str(args.group),
-    name: str(args.name),
+    group,
+    name,
     body: typeof args.body === "string" ? args.body : undefined,
     meta: {
-      command: typeof args.command === "string" ? args.command : undefined,
-      cwd: typeof args.cwd === "string" ? args.cwd : undefined,
+      ...fields,
       expect: typeof args.expect === "string" ? args.expect : undefined,
       jira: typeof args.jira === "string" ? args.jira : undefined,
       // `map(str)` 会把下标当 `max`：第 1 个标签被截成空串、第 2 个只剩 1 个字符。
@@ -249,9 +296,15 @@ function saveCaseTool(args: Record<string, unknown>): ToolResult {
     },
   });
   const { body, ...meta } = one;
-  // D577：发布时才会被拒的路径，存的这一刻就告诉 agent（它还在这一轮里，改得动）。
-  const dir = caseDir(e2eRoot(), meta.group, meta.name);
-  return text({ ok: true, case: meta, bodyChars: body.length, dir, portable: portableReport(meta, dir) });
+  return text({
+    ok: true,
+    case: meta,
+    bodyChars: body.length,
+    dir,
+    portable: report ?? undefined,
+    // force 存进来的东西发布时一样会被拒，别以为存上了就发得出去。
+    forced: !!report && !report.ok && forced,
+  });
 }
 
 function recordRunTool(args: Record<string, unknown>): ToolResult {

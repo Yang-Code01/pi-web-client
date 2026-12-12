@@ -12,7 +12,7 @@ import path from "node:path";
 import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
-import { CASE_TOKEN, foreignPaths, looksAbsolute, sameDir, toPortable } from "./e2e/portable.ts";
+import { CASE_TOKEN, foreignPaths, looksAbsolute, sameDir, scriptRefs, toPortable } from "./e2e/portable.ts";
 import { extractAnyZip, extractPayload, writePayload, zipDirectory, zipFromFiles } from "./market-zip.ts";
 
 /**
@@ -26,6 +26,8 @@ export interface MarketE2e {
   expect: string;
   cwd: string;
   jira: string;
+  /** 命令里 `<case>` 包外的脚本是故意的（要在执行者自己的仓库里跑）；没声明就拒发（D582）。 */
+  repoScripts: boolean;
 }
 
 export function normalizeE2e(raw: unknown): MarketE2e | undefined {
@@ -38,6 +40,7 @@ export function normalizeE2e(raw: unknown): MarketE2e | undefined {
     expect: str(o.expect, 4000),
     cwd: str(o.cwd, 1000),
     jira: str(o.jira, 40),
+    repoScripts: o.repoScripts === true,
   };
 }
 
@@ -74,6 +77,7 @@ export function readE2eCase(group: string, name: string): { abs: string; e2e: Ma
       expect: str(raw?.expect, 4000).trim(),
       cwd: str(raw?.cwd, 1000).trim(),
       jira: str(raw?.jira, 40).trim(),
+      repoScripts: raw?.repoScripts === true,
     },
   };
 }
@@ -150,6 +154,21 @@ export function publishable(e2e: MarketE2e, caseDirAbs: string): MarketE2e {
         `改成相对路径，或用 <cwd>（运行时的目录）/ <case>（这条用例的目录）引用再发`,
     );
   }
+  // 相对路径逃过了 `foreignPaths`（D574 只认盘符写法），但包外的脚本同样发不出去：只有用例
+  // 目录里的文件会进 zip，别人装上后这条相对路径是按他的工作目录解析的（D582 的现场）。
+  // `caseDirAbs` 为空 = 人手上传的包（还没装到本机、包里的文件也 stat 不了），这条判据用不上。
+  const refs = caseDirAbs ? scriptRefs(command, caseDirAbs, publisherCwd).filter((r) => !r.ships) : [];
+  if (refs.length && !e2e.repoScripts) {
+    const more = refs.length > 3 ? " 等" : "";
+    throw new Error(
+      `命令里的脚本不在用例包里，别人装了会 exit 127：${refs
+        .slice(0, 3)
+        .map((r) => r.text)
+        .join("、")}${more}。` +
+        `把脚本拷进用例目录用 <case>/… 引用；确实要在执行者自己的仓库里跑，就在 case.json 里写 "repoScripts": true，` +
+        `并在 CASE.md 的「前置」写清要先装什么`,
+    );
+  }
   if (!publisherCwd) return { ...e2e, command, cwd };
   const portableCwd = sameDir(publisherCwd, caseDirAbs) ? CASE_TOKEN : "";
   return { ...e2e, command, cwd: portableCwd };
@@ -169,7 +188,7 @@ function withPortableMeta(files: Map<string, Uint8Array>, e2e: MarketE2e): Map<s
     }
   }
   const out = new Map(files);
-  const body = `${JSON.stringify({ ...meta, command: e2e.command, cwd: e2e.cwd }, null, 2)}\n`;
+  const body = `${JSON.stringify({ ...meta, command: e2e.command, cwd: e2e.cwd, repoScripts: e2e.repoScripts }, null, 2)}\n`;
   out.set("case.json", new Uint8Array(Buffer.from(body, "utf8")));
   return out;
 }
@@ -233,6 +252,7 @@ export function packUploadedZip(
     expect: str(meta.expect, 4000),
     cwd: str(meta.cwd, 1000),
     jira: str(meta.jira, 40),
+    repoScripts: meta.repoScripts === true,
   };
   // 上传的包同样过一道便携化（D574）：人手做的包里写自己本机路径是常事，规则不能只在「发布」那一头。
   // `caseDir` 传空：这条用例还没装到本机，`<case>` 留到安装后由运行侧换（那才是它真正的目录）。

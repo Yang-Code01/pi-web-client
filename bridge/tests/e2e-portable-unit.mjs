@@ -39,7 +39,7 @@ const { saveCase, e2eRoot } = await import("../src/e2e/store.ts");
 const { installE2eCase, packE2eCase } = await import("../src/market-e2e.ts");
 const { extractPayload } = await import("../src/market-zip.ts");
 const { handleE2eFrame } = await import("../src/e2e/frames.ts");
-const { foreignPaths, portableReport } = await import("../src/e2e/portable.ts");
+const { foreignPaths, portableReport, scriptRefs } = await import("../src/e2e/portable.ts");
 
 /** 发布者机器上的工作目录：本机一定没有（别换成 `C:/api` —— 那台机器上真有）。 */
 const PUB = "D:/work/api/.scratch/e2e-plan-create-3001/e2e";
@@ -68,7 +68,10 @@ function putCase(one) {
   fs.writeFileSync(path.join(abs, "CASE.md"), "# 用例\n");
   const command = typeof one.command === "function" ? one.command(abs) : one.command;
   const cwd = typeof one.cwd === "function" ? one.cwd(abs) : (one.cwd ?? "");
-  fs.writeFileSync(path.join(abs, "case.json"), JSON.stringify({ group, name, command, cwd }));
+  fs.writeFileSync(
+    path.join(abs, "case.json"),
+    JSON.stringify({ group, name, command, cwd, repoScripts: one.repoScripts === true }),
+  );
   return abs;
 }
 
@@ -125,6 +128,8 @@ test("发布：cwd 的三种写法都换成 <cwd>，包里的 cwd 落成空串",
   putCase({
     command: `bash ${PUB}/run.sh --video ${PUB.replace(/\//g, "\\")} --log /d/work/api/.scratch/e2e-plan-create-3001/e2e/log.txt`,
     cwd: PUB,
+    // `<cwd>/run.sh` 是包外脚本（要执行者自己的工作区自带）：D582 之后得声明。
+    repoScripts: true,
   });
   const { zip, supplied } = packE2eCase("メディアプラン", "TC-01");
   const want = "bash <cwd>/run.sh --video <cwd> --log <cwd>/log.txt";
@@ -154,17 +159,94 @@ test("发布：命令里残留别的本机绝对路径就拦下，并指出来",
   );
 });
 
-test("发布：不带本机路径的用例照旧能发（<cwd> 原样留着）", () => {
-  putCase({ command: "bash scripts/run.sh --video <cwd>/videos", cwd: "" });
+test("发布：不带本机路径、脚本随包发的用例照旧能发", () => {
+  putCase({ command: "bash <case>/scripts/run.sh --video <cwd>/videos", cwd: "" });
   const { zip } = packE2eCase("メディアプラン", "TC-01");
-  assert.equal(packedMeta(zip, "TC-01").command, "bash scripts/run.sh --video <cwd>/videos");
+  assert.equal(packedMeta(zip, "TC-01").command, "bash <case>/scripts/run.sh --video <cwd>/videos");
   assert.equal(packedMeta(zip, "TC-01").cwd, "");
+});
+
+// ------------------------------------------------ 发布：命令点名的脚本要在包里（D582）
+
+test("发布：相对路径指向发布者工作区里的脚本 → 拒，理由指到那一处（D582 的现场）", () => {
+  // 用户现场：`bash .agents/skills/cas3-plan-e2e/scripts/e2e.sh …` 发出去了，`foreignPaths` 一个字
+  // 没报（它是相对路径），同事装上后按他自己的目录解析 → exit 127。
+  putCase({
+    command:
+      'bash .agents/skills/cas3-plan-e2e/scripts/e2e.sh --video .scratch/e2e-plan-trades-3001/e2e "<case>/00_TC-00_plan.py"',
+    cwd: PUB,
+  });
+  assert.throws(
+    () => packE2eCase("メディアプラン", "TC-01"),
+    (err) => {
+      assert.match(err.message, /不在用例包里/);
+      assert.ok(
+        err.message.includes(".agents/skills/cas3-plan-e2e/scripts/e2e.sh"),
+        `理由里要指到那个脚本：${err.message}`,
+      );
+      return true;
+    },
+  );
+});
+
+test("发布：脚本在用例目录里（<case>/…）就不算包外引用", () => {
+  const abs = putCase({ command: 'bash <case>/scripts/e2e.sh "<case>/00_TC-00_plan.py"', cwd: "" });
+  fs.mkdirSync(path.join(abs, "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(abs, "scripts", "e2e.sh"), "#!/bin/bash\necho ok\n");
+  const { zip } = packE2eCase("メディアプラン", "TC-01");
+  assert.match(packedMeta(zip, "TC-01").command, /^bash <case>\/scripts\/e2e\.sh/);
+});
+
+test("发布：声明了 repoScripts 就发得出去，包里那份也带上这个声明", () => {
+  putCase({ command: "node probes/selection-visible.mjs <cwd>", cwd: PUB, repoScripts: true });
+  const { zip, supplied } = packE2eCase("メディアプラン", "TC-01");
+  assert.equal(packedMeta(zip, "TC-01").repoScripts, true, "装到别人机器上要认得这条是声明过的");
+  assert.equal(supplied.e2e.repoScripts, true);
+});
+
+test("存：体检报告里 refs 指到包外脚本；声明过就 ok，hint 说两条出路", () => {
+  const abs = putCase({ command: "", cwd: PUB });
+  const meta = { command: 'bash .agents/skills/cas3-plan-e2e/scripts/e2e.sh "<case>/x.py"', cwd: PUB };
+  const bad = portableReport(meta, abs);
+  assert.equal(bad.ok, false);
+  assert.deepEqual(
+    bad.refs.map((r) => r.text),
+    [".agents/skills/cas3-plan-e2e/scripts/e2e.sh"],
+  );
+  assert.match(bad.hint, /repoScripts/);
+  assert.match(bad.hint, /<case>/);
+  const declared = portableReport({ ...meta, repoScripts: true }, abs);
+  assert.equal(declared.ok, true);
+  assert.equal(declared.declared, true);
+});
+
+test("体检：参数里的文件名、sed 的 a/b/g、非脚本文件都不算点名", () => {
+  const abs = putCase({ command: "", cwd: "" });
+  for (const cmd of [
+    "sed -i s/a/b/g notes.txt && git log origin/feature/a/b",
+    'python -c "print(1)" # 改 msg.py 的事另说',
+    'git commit -m "顺手修了 msg.py"',
+  ]) {
+    assert.deepEqual(scriptRefs(cmd, abs, ""), [], `不该点名：${cmd}`);
+  }
+});
+
+test("体检：解释器后面的裸脚本名也算点名（python run.py / bash run.sh）", () => {
+  const abs = putCase({ command: "", cwd: "" });
+  assert.deepEqual(
+    scriptRefs("python run.py <cwd>", abs, "").map((r) => r.text),
+    ["run.py"],
+  );
+  assert.deepEqual(
+    scriptRefs("bash run.sh --report results.xlsx", abs, "").map((r) => r.text),
+    ["run.sh"],
+  );
 });
 
 // ---------------------------------------------------------------- 安装：原样落盘
 
 test("安装：便携值原样落盘（不在这里二次改写）", () => {
-  putCase({ command: `bash ${PUB}/run.sh --video ${PUB}`, cwd: PUB });
+  putCase({ command: `bash ${PUB}/run.sh --video ${PUB}`, cwd: PUB, repoScripts: true });
   const { zip } = packE2eCase("メディアプラン", "TC-01");
   fs.rmSync(e2eRoot(), { recursive: true, force: true });
   installE2eCase(
@@ -221,7 +303,7 @@ test("存：脚本随包 + 占位符的用例体检通过", () => {
   const abs = putCase({ command: "", cwd: "" });
   fs.writeFileSync(path.join(abs, "run.sh"), 'cd "$(dirname "$0")" && python t.py\n');
   const good = portableReport({ command: `bash "${abs}/run.sh" "<cwd>"`, cwd: "" }, abs);
-  assert.deepEqual(good, { ok: true, foreign: [], scripts: [] });
+  assert.deepEqual(good, { ok: true, foreign: [], scripts: [], refs: [], declared: false });
 });
 
 test("发布：`--dir=/c/api/x`（盘符跟在 = 后面）照样拦下", () => {
@@ -261,6 +343,7 @@ test("运行：cwd 留空的用例开在当前会话目录里", async () => {
 
 test("运行：第一句里的命令已经还原成本机路径", async () => {
   const base = localDir();
+  fs.writeFileSync(path.join(base, "run.sh"), "#!/bin/bash\necho ok\n");
   saveCase({ group: "G", name: "C1", meta: { command: "bash <cwd>/run.sh --video <cwd>/videos", cwd: "" } });
   const { ctx } = fakeCtx(base);
   const sent = [];
@@ -369,4 +452,47 @@ test("读一条：便携写法与存在的目录都不算 cwdMissing", async () 
     await handleE2eFrame({ type: "e2e.read", group: "G", name }, { ...ctx, send: (p) => frames.push(p) });
     assert.equal(frames.find((f) => f.type === "e2e.case").cwdMissing, false, `${name} 不该报缺失`);
   }
+});
+
+// ---------------------------------------------------------------- 运行：脚本没随包发（D582）
+
+/** 跑一次自动执行，把第一句的文本也拿回来。 */
+async function runPromptOf(group, name, base) {
+  const { ctx, frames } = fakeCtx(base);
+  const sent = [];
+  ctx.sessions.create = async (cwd) => ({ state: { id: "s-new" }, prompt: async (text) => sent.push({ cwd, text }) });
+  await handleE2eFrame({ type: "e2e.run", group, name, cwd: base }, { ...ctx, send: (p) => frames.push(p) });
+  return { text: sent[0]?.text ?? "", frames };
+}
+
+test("运行：命令点名的脚本在当前目录里找不到 → 第一句说清楚，并补一条 warn notice", async () => {
+  const base = localDir();
+  // 存与发都拦不住的老用例（存的时候没查），到执行这一步要说清楚，别让它默默跑成 exit 127。
+  const abs = putCase({
+    group: "G",
+    name: "C1",
+    command: 'bash .agents/skills/cas3-plan-e2e/scripts/e2e.sh "<case>/x.py"',
+    cwd: "",
+    repoScripts: true,
+  });
+  fs.writeFileSync(path.join(abs, "x.py"), "print(1)\n");
+  const { text, frames } = await runPromptOf("G", "C1", base);
+  assert.ok(text.includes(".agents/skills/cas3-plan-e2e/scripts/e2e.sh"), `第一句要点名那个脚本：${text}`);
+  assert.match(text, /不存在/);
+  assert.match(text, /不要改用命令/);
+  const note = frames.find((f) => f.type === "notice" && f.level === "warn");
+  assert.ok(note, `面板上也要有一条 warn：${JSON.stringify(frames)}`);
+});
+
+test("运行：脚本随包发的用例不多嘴（没有 notice，第一句不提缺文件）", async () => {
+  const base = localDir();
+  const abs = putCase({ group: "G", name: "C1", command: 'bash "<case>/scripts/e2e.sh"', cwd: "" });
+  fs.mkdirSync(path.join(abs, "scripts"), { recursive: true });
+  fs.writeFileSync(path.join(abs, "scripts", "e2e.sh"), "#!/bin/bash\necho ok\n");
+  const { text, frames } = await runPromptOf("G", "C1", base);
+  assert.equal(
+    frames.find((f) => f.type === "notice" && f.level === "warn"),
+    undefined,
+  );
+  assert.ok(!/不存在/.test(text), text);
 });

@@ -9,7 +9,7 @@
  */
 import path from "node:path";
 import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
-import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere } from "./portable.ts";
+import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere, scriptRefs } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { E2E_MCP_NAME, e2eMcpInfo } from "./mcp.ts";
@@ -346,9 +346,19 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
       level: "warn",
     });
   }
+  // 命令里点名的脚本在这台机器上不存在（D582）：那是发布者的工作区里才有的文件。存与发都拦不住
+  // 的老用例（存时才查）到这一步还能说清楚，别让它默默跑成一句 exit 127。
+  const refs = missingRefs(one, abs, at.dir);
+  if (refs.length) {
+    ctx.send({
+      type: "notice",
+      text: `「${name}」命令里的脚本在当前目录里找不到（${refs.slice(0, 3).join("、")}${refs.length > 3 ? " 等" : ""}），多半是发布者工作区里的文件`,
+      level: "warn",
+    });
+  }
   // 会话刚 live 时 pi 还在装扩展；`prompt()` 自己会进 boot 队列（D178），所以这里直接发。
   // 发不出去（比如窗口里 rpc 还没 alive）不能只进日志：页面已经跳过来了，得在会话里也有个说法。
-  void session.prompt(runPrompt(one, abs, at.dir, at.missing)).catch((err: unknown) => {
+  void session.prompt(runPrompt(one, abs, at.dir, at.missing, refs)).catch((err: unknown) => {
     const message = `自动执行没发出去：${(err as Error)?.message ?? String(err)}`;
     ctx.log(`e2e.run prompt failed: ${message}`);
     ctx.send({ type: "e2e.error", op: "run", message });
@@ -409,9 +419,22 @@ function uniqueName(base: string, ctx: E2eFrameCtx): string {
   return `${base} · ${Date.now()}`;
 }
 
+/**
+ * 命令里点名、但在这个目录下找不到的脚本（D582）。`<case>` 里的那些装包时已经落盘，不会进这份名单。
+ */
+function missingRefs(one: E2eCaseMeta, abs: string, cwd: string): string[] {
+  return (
+    scriptRefs(one.command, abs, cwd)
+      .filter((r) => r.exists === false)
+      // 报回去的是换完占位符的那一段：agent 看到的得是它真去找的路径，不是 `<cwd>` 这种写法。
+      .map((r) => expandTokens(r.text, { cwd, caseDir: abs }))
+  );
+}
+
 /** D563 定的第一句：带绝对路径 + 命令 + cwd + 失败怎么贴 + 最后记账。
- *  `missing` 非空 = 用例写的工作目录本机没有（D574），这一句得把「原路径是发布者的」说清楚。 */
-export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = ""): string {
+ *  `missing` 非空 = 用例写的工作目录本机没有（D574），这一句得把「原路径是发布者的」说清楚。
+ *  `refs` = 命令里点名、当前目录里没有的脚本（D582）：要么按「前置」准备，要么别跑，不要改命令。 */
+export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = "", refs: string[] = []): string {
   const ticket = one.jira || (looksLikeTicket(one.group) ? one.group : "");
   const displaced = missing
     ? `注意：用例里写的工作目录「${missing}」在这台机器上不存在（那是发布者机器上的路径），这次改在上面那个目录里跑。` +
@@ -423,6 +446,13 @@ export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = 
     `先读 ${path.join(abs, "CASE.md")} 与 ${path.join(abs, "case.json")}，按里面的步骤与命令跑一遍。`,
     `工作目录：${cwd}`,
     displaced,
+    refs.length
+      ? `注意：命令里点名的这些文件在「${cwd}」下不存在：${refs.join("、")}。它们多半在发布者自己的工作区里、没随包发出来。` +
+        (one.repoScripts
+          ? "这条用例声明了要在自带这些脚本的工作区里跑，先按 CASE.md 的「前置」准备。"
+          : "先按 CASE.md 的「前置」准备。") +
+        "不要改用命令、也不要换个脚本硬跑；准备不了就 blocked。"
+      : undefined,
     one.command ? `命令：${expandTokens(one.command, { cwd, caseDir: abs })}` : undefined,
     one.expect ? `期望：${one.expect}` : undefined,
     "",

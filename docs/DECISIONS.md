@@ -11554,3 +11554,23 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** ①音浪每 66ms 采样一次 + 每 1.2 秒一次 `sender.getStats()`，对 CPU 几乎无感，但窄屏下多占 28px 宽度（音浪紧贴麦克风按钮）。②「没发出去」的判据是 `packetsSent` 不再增长，对方整段静音（DTX）时也可能不涨 —— 所以只有本地确实有声音（电平 > 0.06）才提示。③全屏依赖 iframe 的 `allow="fullscreen"`（`peer-frame-host` 已带）；不支持的浏览器点了没反应也不报错。④中转凭据的 `muted` 现在跟会话走；群通话「进会默认静音」不变。
 
 **验证。** 新增 `probes/peer-call-mic.mjs`：两个实例各用一个浏览器，页面里合成 440Hz 当麦克风，接收端把远端轨道接进 `AnalyserNode` 量 RMS（**不是**只断言 `<audio>` 元素存在，那是 `peer-call-1to1.mjs` 的老盲区）。断言：双向 RMS > 0.02、中转后 `micOff === false`、音浪 `data-level > 0.1`、静音后对方 RMS 掉到 < 0.01、再开麦 8 秒内恢复、共享舞台有全屏按钮且进出全屏、直连留下的 `<audio>` 没有 `ended` 轨。两个测试实例的组播端口不同，探针要靠 `env.mjs start --manual ip:port` 让它们互相发现。
+
+## D579 用例命令里点名的脚本必须在用例包里，否则存与发都拒；要「在执行者的仓库里跑」就声明 `repoScripts`（用户 2026-12-12「我的用例库分享到回归用例后，其他人执行后报错，查一下原因」）
+
+**现场。** メディアプラン 那 11 条发到局域网市场，同事装完点自动执行：一条是 `bash: .agents/skills/cas3-plan-e2e/scripts/e2e.sh: No such file or directory` + exit 127；另一条走 AI 终端时撞上那台机器坏掉的 WSL（`bash` 解析到 `C:\Windows\System32\bash.exe`，`CreateProcessParseCommon:711 Failed to translate …`、`getpwuid(0) failed 2`），命令根本没启动。用例的 `cwd`（`C:/api`）按 D574 已经换成空串，会话开在执行者自己的仓库里 —— 这一步是对的；坏的是命令里那条**相对路径**：脚本住在发布者的工作区（`C:/api/.agents/skills/cas3-plan-e2e/scripts/`），不在用例目录里，所以没进 zip；到别人机器上按别人的工作目录解析，必然 127。
+
+**根因。** D574 / D577 的判据是「本机绝对路径」：`foreignPaths()` 只认 `C:/…` 与 `/c/…`。相对路径按「本来就是便携的」放行，可「便携」的前提是那个文件在包里 —— 只有用例目录（`<case>`）里的文件会进 zip。存的时候 `portable.ok` 是 true，发布也过，坏数据从存一路走到执行，跟 D574 当初一模一样，只是换了一种写法。
+
+**决定。**
+
+- `portable.ts` 新增 `scriptRefs()`：按 shell token 找命令点名的脚本（带脚本扩展名，且要么带路径分隔符、要么紧跟在 `bash` / `python` / `node` 这类解释器后面），分成「随包发」（命令里写了 `<case>/…`，或指向用例目录里的绝对路径）与「包外」。
+- `portableReport()` 多 `refs` / `declared`：点了包外脚本又没声明 → `ok:false`，hint 里点名那个脚本并给两条出路。
+- **存与发都拒**：`e2e_save_case` 在 `ok:false` 时不写盘（回 `isError` + `portable`），要存草稿得显式 `force: true`（force 存进去的发布仍会被拒）；`publishable()` 用同一判据抛错。
+- 例外要显式声明：`case.json` 里 `"repoScripts": true` = 「这条要在执行者自己也有的那个仓库里跑」（`node probes/x.mjs` 那类）。`MarketE2e` 与包里的 `case.json` 都带上它。
+- 执行侧兜底（老用例、以及 force 存进来的）：`e2e.run` 前按执行目录 stat 命令里点名的脚本，缺了就发一条 warn notice，并把「这些文件在 X 下不存在 / 不要改用命令硬跑 / 准备不了就 blocked」写进第一句（`missingRefs()` 报的是换完占位符的真实路径）。
+
+**为什么不在发布时把脚本自动拷进包里。** 拷哪个要猜：`e2e.sh` 还要 `config.local.json`（Python / Chrome 路径与账号密码）、`run.py`、`plan.py`、Java + `pg.jar`，整个 skill 1.4MB 且含凭据。猜错就是把别人的密码发出去。要么作者自己拷（判据清楚），要么声明「在执行者的仓库里跑」，并让执行时看得见缺什么。
+
+**代价 / 可改。** ①`node probes/x.mjs` 这类仓库脚本现在必须写 `repoScripts: true` 才存 / 发得进去 —— 多一步，但那种用例以前也只在「同一个仓库」的前提下才跑得起来。②`bash run.sh`（裸名 + 解释器）同样算点名，会误伤「脚本在 PATH 上」的写法，那种写 `repoScripts: true`。③执行时的 stat 只认命令里点名的脚本，管不到脚本自己 `import` 的东西。④面板不加新字段，只有 notice 与第一句：存之前就存在的旧用例，缺口只在跑的那一刻显形。
+
+**验证。** `npm run test:e2e-lib`：新增 6 条（TC-00 那条真实命令被拒且理由点到脚本、`<case>/…` 放行、`repoScripts` 放行且进包、`refs` 与 hint、点名不误报 `s/a/b/g` 与 `-m "…py"`、执行时缺脚本 → 第一句 + warn notice 且随包发的不多嘴）；`market-e2e-unit.mjs` 的 `normalizeE2e` 形状多一个 `repoScripts`（只认字面 `true`）。

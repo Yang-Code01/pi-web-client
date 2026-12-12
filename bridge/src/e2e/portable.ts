@@ -16,6 +16,7 @@
  * 当前会话目录、并在第一句里把「原路径是发布者机器上的」写清楚（D574）。
  */
 import fs from "node:fs";
+import path from "node:path";
 
 /** 运行时的工作目录。 */
 export const CWD_TOKEN = "<cwd>";
@@ -161,6 +162,89 @@ function pathHead(tok: string): string {
   return rest.includes("/") || rest.includes("\\") ? hit : "";
 }
 
+/** `p` 落在 `dir` 之下（含它自己）。两边都先统一分隔符再比，Windows 上大小写不敏感。 */
+function underDir(p: string, dir: string): boolean {
+  const one = flatPath(p).replace(/\/+$/, "").toLowerCase();
+  const base = flatPath(dir).replace(/\/+$/, "").toLowerCase();
+  return !!base && (one === base || one.startsWith(`${base}/`));
+}
+
+/**
+ * 命令里点名的脚本文件 —— 这一类绝对路径守卫看不见。
+ *
+ * 现场（2026-12，用户报）：`bash .agents/skills/cas3-plan-e2e/scripts/e2e.sh …` 发出去了，
+ * `foreignPaths` 一个字没报（它是相对路径，按 D574 的约定「相对本来就是便携的」），可那个脚本住在
+ * 发布者工作区里、不在用例目录里，所以没进包。装到别人机器上，相对路径按**他**的工作目录解析 →
+ * `No such file or directory`，exit 127。
+ *
+ * 判据不是「在不在本机」，而是**会不会随包发出去**：只有落在用例目录里（`<case>/…`）的那一份才在
+ * zip 里。包外的引用要么拷进包，要么在 `case.json` 里声明 `repoScripts: true`（意思是「这条用例要在
+ * 自带这些脚本的工作区里跑」），否则发出去就是别人跑不了。
+ */
+export interface ScriptRef {
+  /** 命令里写的那一段（原样，报错文案要用它）。 */
+  text: string;
+  /** 在用例目录里 = 会随包发出去。 */
+  ships: boolean;
+  /** 按 `cwd` 解析后本机有没有它；解析不了（没写运行目录、又是相对路径）时为 null。 */
+  exists: boolean | null;
+}
+
+const REF_EXT = /\.(sh|bash|zsh|py|js|mjs|cjs|ts|mts|ps1|bat|cmd)$/i;
+/** 后面紧跟脚本名的解释器：`python run.py` 里的 `run.py` 没有分隔符，也算点名。 */
+const INTERPRETERS = new Set([
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "python",
+  "python3",
+  "py",
+  "node",
+  "deno",
+  "bun",
+  "tsx",
+  "pwsh",
+  "powershell",
+  "java",
+]);
+
+/** 算不算「命令点名了一个要执行的文件」：带脚本扩展名，且要么带路径分隔符、要么紧跟在解释器后面。 */
+function isRef(tok: string, prev: string): boolean {
+  if (!tok || tok.startsWith("-") || !REF_EXT.test(tok)) return false;
+  // `-m "改 msg.py"` 那种参数里的文件名不算点名：没有分隔符，前面也不是解释器。
+  return /[/\\]/.test(tok) || INTERPRETERS.has(prev.toLowerCase());
+}
+
+/**
+ * 命令里点名的脚本（相对 / 绝对 / `<case>` / `<cwd>` 写法都认）。
+ * `cwd` 是解析相对路径的基准：存用例时传发布者写的工作目录，执行时传这台机器上的真实目录。
+ */
+export function scriptRefs(command: string, caseDirAbs: string, cwd = ""): ScriptRef[] {
+  const base = looksAbsolute(cwd) ? cwd : "";
+  const out: ScriptRef[] = [];
+  const seen = new Set<string>();
+  const toks = shellTokens(command);
+  for (let i = 0; i < toks.length; i++) {
+    const prev = i ? toks[i - 1] : "";
+    const tok = toks[i];
+    if (!isRef(tok, prev)) continue;
+    const text = expandTokens(tok, { cwd: base, caseDir: caseDirAbs });
+    const key = flatPath(text).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const abs = looksAbsolute(text) ? text : base ? path.resolve(base, text) : "";
+    out.push({
+      text: tok,
+      // 随包发的只有两种写法：命令里就写了 `<case>/…`，戒它指向的就是用例目录里的一个绝对路径
+      // （发布时会被换成 `<case>`）。相对写法不算：执行时它是按执行者的目录解析的。
+      ships: tok.includes(CASE_TOKEN) || (!!abs && underDir(abs, caseDirAbs)),
+      exists: abs ? fs.existsSync(abs) : null,
+    });
+  }
+  return out;
+}
+
 /** 一条路径在本机是不是一个存在的目录。`cwdMissing` 与运行时的降级走同一条判据。 */
 export function isDir(p: string): boolean {
   try {
@@ -177,6 +261,10 @@ export interface PortableReport {
   foreign: string[];
   /** 用例目录里的脚本写死的本机绝对路径（发布不拦，但装到别人机器上会跑坏）。 */
   scripts: { file: string; paths: string[] }[];
+  /** 命令点名了、但不在用例目录里的脚本（不会随包发出去）。`repoScripts: true` 才算声明过。 */
+  refs: ScriptRef[];
+  /** 这条用例声明了「要在自带这些脚本的工作区里跑」。 */
+  declared: boolean;
   hint?: string;
 }
 
@@ -225,24 +313,34 @@ function scriptForeign(abs: string): string[] {
  * 直到在局域网市场点「发布」才被 D574 拒掉，而那时写命令的会话早就结束了。判据与 `publishable()`
  * 同一套（`toPortable` + `foreignPaths`），存不存照旧由调用方决定 —— 这里只体检、不拦。
  */
-export function portableReport(meta: { command?: string; cwd?: string }, caseDirAbs: string): PortableReport {
+export function portableReport(
+  meta: { command?: string; cwd?: string; repoScripts?: boolean },
+  caseDirAbs: string,
+): PortableReport {
   const cwd = String(meta.cwd ?? "").trim();
-  const command = toPortable(String(meta.command ?? ""), {
-    cwd: looksAbsolute(cwd) ? cwd : "",
-    caseDir: caseDirAbs,
-  });
+  const base = looksAbsolute(cwd) ? cwd : "";
+  const command = toPortable(String(meta.command ?? ""), { cwd: base, caseDir: caseDirAbs });
   const foreign = foreignPaths(command);
   const scripts = scriptFiles(caseDirAbs)
     .map((file) => ({ file, paths: scriptForeign(`${caseDirAbs}/${file}`) }))
     .filter((s) => s.paths.length)
     .slice(0, 10);
-  const ok = !foreign.length && !scripts.length;
-  if (ok) return { ok, foreign, scripts };
-  const hint =
-    "这条用例换台机器跑不了，发布到局域网市场时会被拒或装了跑坏。改法：脚本拷进用例目录（回包里的 dir），" +
-    "命令里用 <case>/… 引用；运行目录写 <cwd>；解释器写 python / bash（走 PATH），不写全路径；" +
+  const refs = scriptRefs(command, caseDirAbs, base).filter((r) => !r.ships);
+  const declared = meta.repoScripts === true;
+  const ok = !foreign.length && !scripts.length && (!refs.length || declared);
+  if (ok) return { ok, foreign, scripts, refs, declared };
+  const refHint = refs.length
+    ? `命令里点名的脚本不在用例包里（${refs.map((r) => r.text).join("、")}）：只有用例目录里的文件会随包发出去，` +
+      "别人装上后这条相对路径是按**他的**工作目录解析的，必然 No such file or directory（exit 127）。" +
+      "要么把脚本拷进用例目录（回包里的 dir）用 <case>/… 引用；要么这条就是「在执行者自己也有的那个仓库里跑」——"
+    : "";
+  const tail =
+    "命令里用 <case>/… 引用脚本；运行目录写 <cwd>；解释器写 python / bash（走 PATH），不写全路径；" +
     "脚本里的 sys.path / import 用相对自己的路径。改完再 save_case 一次，直到 portable.ok 为 true。";
-  return { ok, foreign, scripts, hint };
+  const hint = refs.length
+    ? `${refHint}在 case.json 里写 "repoScripts": true 声明它，并在 CASE.md 的「前置」里写清要先装什么。${tail}`
+    : `这条用例换台机器跑不了，发布到局域网市场时会被拒或装了跑坏。改法：脚本拷进用例目录（回包里的 dir），${tail}`;
+  return { ok, foreign, scripts, refs, declared, hint };
 }
 
 /** 本机的绝对路径、而这台机器上没有它（D574）：面板标一句、运行降级都用这一条判据。 */

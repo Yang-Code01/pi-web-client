@@ -23,6 +23,11 @@ export interface E2eCaseMeta {
   expect: string;
   /** 可选票号：组名不像票号时也能关联（D560 只把票号当写法，不设实体）。 */
   jira: string;
+  /**
+   * 命令里 `<case>` 之外的脚本是有意为之：这条用例要在一个自带这些脚本的工作区里跑（D582）。
+   * 没声明就当作 mistake —— 存与发都拒，因为那种相对路径到别人机器上会按他的目录解析，127。
+   */
+  repoScripts: boolean;
   tags: string[];
   createdAt: number;
   updatedAt: number;
@@ -106,6 +111,7 @@ export function normalizeMeta(raw: unknown, group: string, name: string): E2eCas
     cwd: asText(o.cwd, 1000).trim(),
     expect: asText(o.expect, 4000).trim(),
     jira: asText(o.jira, 40).trim(),
+    repoScripts: o.repoScripts === true,
     tags,
     createdAt: stamp(o.createdAt),
     updatedAt: stamp(o.updatedAt),
