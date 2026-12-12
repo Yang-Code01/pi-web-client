@@ -34,6 +34,8 @@ export interface E2eRun {
   result: "pass" | "fail" | "blocked";
   sessionId: string;
   note: string;
+  /** 自动执行用例包时的完整步骤/日志/产物快照，供履历点击回看。 */
+  snapshot?: object;
 }
 
 export interface E2eCase extends E2eCaseMeta {

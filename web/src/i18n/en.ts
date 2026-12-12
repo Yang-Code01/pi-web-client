@@ -1890,6 +1890,8 @@ export const en: Dict = {
   "本地脚本（无 AI）": "Local script (no AI)",
   "执行产物（{p1} 个文件）": "Artifacts ({p1} files)",
   "暂无产物（执行完成后自动收集）": "No artifacts yet (collected automatically after run)",
+  查看这次执行的详细计划与日志: "Inspect execution plan and logs for this run",
+  本次运行未记录详细输出: "No detailed output recorded for this run",
   已处理: "Done",
   已复制到剪贴板: "Copied to clipboard",
   "已归档 · 不在列表里，复原才回来": "Archived · not in the list; restore it to bring it back",
@@ -6265,7 +6267,6 @@ export const en: Dict = {
   "手工用例：只能人工跑": "Manual case: run it by hand",
   "手工用例：把步骤与路径摆进当前会话的输入框，不替你按发送":
     "Manual case: puts the steps and path into the composer, but does not press send",
-  "把最近一次结果记成「{p1}」": 'Record the latest result as "{p1}"',
   改组名: "Rename group",
   "改组名：{p1} 条": (p) => `Group renamed: ${p.p1} ${Number(p.p1) === 1 ? "case" : "cases"}`,
   新建用例: "New case",

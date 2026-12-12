@@ -11,7 +11,7 @@ import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.t
 import { paintEditor, type Draft } from "./editor.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
 import { E2eRunDialog } from "./run-dialog.ts";
-import { RunTracker, runningBox, type E2eRunState } from "./running-view.ts";
+import { RunTracker, runningBox, snapshotFromRun, type E2eRunState } from "./running-view.ts";
 import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
 import "./e2e.css";
 
@@ -32,6 +32,7 @@ export interface E2eRun {
   result: "pass" | "fail" | "blocked";
   sessionId: string;
   note: string;
+  snapshot?: E2eRunState;
 }
 
 export interface E2eCaseData extends E2eMeta {
@@ -548,7 +549,7 @@ export class E2eLibrary {
       md,
       viewerRuns({
         runs: one.runs,
-        record: (result) => this.host.send({ type: "e2e.record", group: one.group, name: one.name, result }),
+        inspect: (run) => this.runDialog.open(snapshotFromRun(one.group, one.name, run)),
       }),
     );
     return wrap;

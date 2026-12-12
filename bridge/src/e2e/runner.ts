@@ -296,19 +296,15 @@ export async function runBundle(
   try {
     const { run: res, outputDir, log } = await launch(abs, one.command, state, notify, abort.signal);
     const recStep = state.steps.find((s) => s.id === "record");
-    if (recStep) {
-      recStep.status = "running";
-      recStep.startedAt = Date.now();
-    }
-    const runs = recordRun(one.group, one.name, res);
-    if (recStep) {
-      recStep.status = "done";
-      recStep.endedAt = Date.now();
-      recStep.log = `${res.result ?? "blocked"} · ${res.note ?? ""}\n`;
-    }
     const artStep = state.steps.find((s) => s.id === "artifacts");
     const artifacts = collectArtifacts(outputDir, log);
     state.artifacts = artifacts;
+    if (recStep) {
+      recStep.startedAt = Date.now();
+      recStep.endedAt = Date.now();
+      recStep.status = "done";
+      recStep.log = `${res.result ?? "blocked"} · ${res.note ?? ""}\n`;
+    }
     if (artStep) {
       artStep.startedAt = Date.now();
       artStep.endedAt = Date.now();
@@ -319,6 +315,10 @@ export async function runBundle(
     state.status = res.result === "pass" || res.result === "fail" ? res.result : "blocked";
     state.summary = res.note ?? "";
     state.endedAt = Date.now();
+    const runs = recordRun(one.group, one.name, {
+      ...res,
+      snapshot: cloneState(state),
+    });
     emit();
     return runs;
   } finally {

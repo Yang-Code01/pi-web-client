@@ -331,7 +331,7 @@ export class E2eRunDialog {
     );
     open.onclick = () => {
       if (this.host.openPreview) {
-        this.close();
+        // D308：预览浮在执行计划弹窗之上（`.viewer.hi` 83 > `.e2e-run-back` 82），关掉预览回到原弹窗。
         this.host.openPreview(art.path);
       } else {
         void navigator.clipboard?.writeText(art.path);

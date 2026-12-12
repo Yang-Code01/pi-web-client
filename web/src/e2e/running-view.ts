@@ -101,6 +101,42 @@ export function defaultSteps(): E2eStepState[] {
   ];
 }
 
+/** 把一条历史履历还原成弹窗状态：新记录直接用落盘快照，老记录用 note 与日志路径兜底。 */
+export function snapshotFromRun(
+  group: string,
+  name: string,
+  run: { at: number; result: "pass" | "fail" | "blocked"; note: string; snapshot?: E2eRunState },
+): E2eRunState {
+  if (run.snapshot && typeof run.snapshot === "object" && Array.isArray(run.snapshot.steps)) {
+    return run.snapshot;
+  }
+  const note = run.note ?? "";
+  const logMatch = /·\s*(.+run\.log)\s*$/i.exec(note);
+  const logPath = logMatch?.[1]?.trim() ?? "";
+  const artifacts: E2eArtifact[] = logPath
+    ? [{ name: "run.log", rel: "run.log", path: logPath, size: 0, kind: "log" }]
+    : [];
+  const stepStatus: E2eStepStatus = run.result === "pass" ? "done" : "error";
+  return {
+    group,
+    name,
+    stage: "run",
+    status: run.result,
+    executor: { kind: "script" },
+    startedAt: run.at,
+    endedAt: run.at,
+    summary: note,
+    log: logPath,
+    tail: note,
+    artifacts,
+    steps: [
+      { id: "run", status: stepStatus, detail: run.result, log: note || tr("本次运行未记录详细输出") },
+      { id: "record", status: "done", log: `${run.result} · ${note}` },
+      { id: "artifacts", status: "done", detail: `${artifacts.length} files`, log: logPath },
+    ],
+  };
+}
+
 /** 渲染右栏的运行中状态条（脉冲点 + 当前阶段 + 已耗时 + 查看进度按钮 + 实时尾部）。 */
 export function runningBox(state: E2eRunState, onOpen?: () => void): HTMLElement {
   const box = el("div", "e2e-running");

@@ -242,6 +242,11 @@ test("bundle execution emits e2e.run.progress with stage and live output tail, t
     },
   );
   assert.equal(afterRead?.running, null, "expected running state to clear after finish");
+  assert.equal(afterRead?.runs?.[0]?.snapshot?.status, "pass", "expected persisted run snapshot on e2e.read");
+  assert.ok(
+    afterRead?.runs?.[0]?.snapshot?.artifacts?.some((a) => a.rel === "output/shot.png"),
+    "expected persisted artifacts in run snapshot",
+  );
 });
 if (process.argv.includes("--python-smoke"))
   test("bundled bash launcher resolves the Python script without the publisher skill", async () => {
