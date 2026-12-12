@@ -1,54 +1,171 @@
 /**
- * 局域网市场 →「回归用例」子页（D566）。
- *
- * 为什么单独一页而不是一个「类型」筛选项：技能 / 插件的分享要的是「检索 + 排序 + 详情」，
- * 回归用例要的是「按 jira / 其他组 分类、能上传用例包」——两件事的控件不一样，混在一个列表里
- * 只会让类型筛选栏变成一堆互斥的开关。这一页只画 UI，判据在 `lan-market-query.ts`。
+ * 局域网市场 →「回归用例」子页（D566 / Issue #1021）：
+ * 顶部工具条（分类胶囊 + 搜索 + 排序 + 上传用例包）+ 下方与「我的用例库」同构的三栏分组视图
+ * （左栏按发布者+组名聚合与子组树 / 中栏按依赖排序的用例流 + 整组安装与删除 / 右栏详情与单条操作）。
  */
+import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import {
   applyLanE2eFilter,
   E2E_DEFAULT_CATS,
   e2eCatLabel,
-  LAN_PAGE,
   lanE2eCategories,
+  lanE2eGroupCases,
+  lanE2eGroups,
   SORTS,
   type LanE2eFilter,
+  type LanMarketE2eGroup,
   type LanSort,
 } from "./lan-market-query.ts";
-import { lanMarketRow, lanSearchBox, type LanRowActions } from "./lan-market-filter.ts";
+import { lanSearchBox, type LanRowActions } from "./lan-market-filter.ts";
+import { dependentsMap } from "./e2e/order.ts";
 import { pushEscLayer } from "./modal.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
+
+export interface LanE2eSelection {
+  groupKey: string | null;
+  suite: string | null;
+  caseKey: string | null;
+}
+
+export interface LanE2eNotice {
+  text: string;
+  group?: string;
+  name?: string;
+  bad?: boolean;
+}
 
 export interface LanE2eBodyOpts {
   /** 只含 `type: "e2e"` 的条目（调用方已经滤过）。 */
   items: LanMarketItem[];
   filter: LanE2eFilter;
-  visible: number;
-  rowOf: (it: LanMarketItem) => HTMLElement;
-  /** 控件改过筛选：调用方负责存盘、批次归零、重画。 */
+  sel: LanE2eSelection;
+  acts: LanRowActions;
+  notice?: LanE2eNotice | null;
+  onDismissNotice?: () => void;
+  onGoLibrary?: (group?: string, name?: string) => void;
+  /** 控件改过筛选或选中态：调用方负责存盘与重画。 */
   onChange: () => void;
-  onVisible: (n: number) => void;
+  onRepaint: () => void;
   /** 打开「上传用例包」对话框。 */
   onUpload: () => void;
-  /** 公网只读：上传按钮禁掉。 */
+  /** 批量安装整组（或当前子组）。 */
+  onInstallGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
+  /** 批量删除自己发布的整组。 */
+  onDeleteGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
+  /** 公网只读：上传与写动作禁掉。 */
   ro: boolean;
+}
+
+const armedAt = new Map<string, number>();
+
+function isArmed(key: string): boolean {
+  const until = armedAt.get(key) ?? 0;
+  if (Date.now() < until) return true;
+  armedAt.delete(key);
+  return false;
+}
+
+function twoStepButton(
+  label: string,
+  confirm: string,
+  disabled: boolean,
+  key: string,
+  run: () => void,
+): HTMLButtonElement {
+  const hot = isArmed(key);
+  const btn = el("button", hot ? "btn ghost danger" : "btn ghost", hot ? confirm : label);
+  btn.type = "button";
+  btn.disabled = disabled;
+  btn.onclick = () => {
+    if (!isArmed(key)) {
+      armedAt.set(key, Date.now() + 3000);
+      btn.textContent = confirm;
+      btn.classList.add("danger");
+      window.setTimeout(() => {
+        if (!isArmed(key)) {
+          btn.textContent = label;
+          btn.classList.remove("danger");
+        }
+      }, 3050);
+      return;
+    }
+    armedAt.delete(key);
+    run();
+  };
+  return btn;
 }
 
 export function lanE2eBody(o: LanE2eBodyOpts): HTMLElement {
   const filtered = applyLanE2eFilter(o.items, o.filter);
-  const box = el("div", "lan-market-box");
-  const root = el("div", "lan-market");
-  root.append(lanE2eRail(o), lanE2eList(o, filtered));
-  box.append(root);
-  return box;
+  const groups = lanE2eGroups(filtered, o.acts.selfNodeId);
+  const curGroup = resolveGroup(groups, o.sel);
+  const visibleItems = curGroup ? lanE2eGroupCases(curGroup, o.sel.suite) : [];
+  const curItem = resolveItem(visibleItems, o.sel);
+
+  const page = el("div", "lan-e2e-page");
+  page.append(lanE2eToolbar(o));
+  if (o.notice) page.append(noticeBanner(o.notice, o.onGoLibrary, o.onDismissNotice));
+
+  const consoleEl = el("div", "e2e-console lan-e2e-console");
+  consoleEl.append(
+    paintGroupCol(o, groups, curGroup),
+    paintCaseCol(o, curGroup, visibleItems, curItem),
+    paintDetailCol(o, curItem),
+  );
+  page.append(consoleEl);
+  return page;
 }
 
-/** 左栏：分类（jira / 其他组 永远在最前，其余按条数）—— 这一页没有「类型」，类型恒为 e2e。 */
-function lanE2eRail(o: LanE2eBodyOpts): HTMLElement {
+function resolveGroup(groups: LanMarketE2eGroup[], sel: LanE2eSelection): LanMarketE2eGroup | null {
+  const hit = sel.groupKey ? groups.find((g) => g.key === sel.groupKey) : undefined;
+  const cur = hit ?? groups[0] ?? null;
+  if (cur) {
+    if (sel.groupKey !== cur.key) sel.suite = null;
+    sel.groupKey = cur.key;
+    if (sel.suite !== null && !cur.suites.some((s) => s.suite === sel.suite)) sel.suite = null;
+  } else {
+    sel.groupKey = null;
+    sel.suite = null;
+  }
+  return cur;
+}
+
+function resolveItem(items: LanMarketItem[], sel: LanE2eSelection): LanMarketItem | null {
+  const hit = sel.caseKey ? items.find((it) => it.key === sel.caseKey) : undefined;
+  const cur = hit ?? items[0] ?? null;
+  sel.caseKey = cur?.key ?? null;
+  return cur;
+}
+
+function noticeBanner(
+  notice: LanE2eNotice,
+  onGoLibrary?: (group?: string, name?: string) => void,
+  onDismiss?: () => void,
+): HTMLElement {
+  const bar = el("div", `lan-e2e-notice${notice.bad ? " bad" : ""}`);
+  bar.append(el("span", "lan-e2e-notice-text", notice.text), el("span", "spacer"));
+  if (!notice.bad && notice.group && onGoLibrary) {
+    const go = el("button", "btn primary", tr("去我的用例库"));
+    go.type = "button";
+    go.onclick = () => onGoLibrary(notice.group, notice.name);
+    bar.append(go);
+  }
+  if (onDismiss) {
+    const close = el("button", "btn ghost", "×");
+    close.type = "button";
+    close.title = tr("关闭");
+    close.onclick = () => onDismiss();
+    bar.append(close);
+  }
+  return bar;
+}
+
+function lanE2eToolbar(o: LanE2eBodyOpts): HTMLElement {
   const f = o.filter;
-  const rail = el("aside", "lan-rail");
+  const bar = el("div", "lan-e2e-toolbar");
+  const catsWrap = el("div", "lan-pills");
   const cats = lanE2eCategories(o.items);
   const all = el("button", `lan-pill${f.cats.length ? "" : " on"}`, tr("全部 ({p1})", { p1: o.items.length }));
   all.type = "button";
@@ -56,11 +173,9 @@ function lanE2eRail(o: LanE2eBodyOpts): HTMLElement {
     f.cats = [];
     o.onChange();
   };
-  // 选中了但这次没条目的分类也要有胶囊：条目下线后胶囊消失、筛选还在，列表会空且看不出为什么。
   const seen = new Set(cats.map((c) => c.name));
   for (const name of f.cats) if (!seen.has(name)) cats.push({ name, n: 0 });
-  const wrap = el("div", "lan-pills");
-  wrap.append(all);
+  catsWrap.append(all);
   for (const c of cats) {
     const on = f.cats.includes(c.name);
     const pill = el("button", `lan-pill${on ? " on" : ""}`, `${e2eCatLabel(c.name)} (${c.n})`);
@@ -69,18 +184,10 @@ function lanE2eRail(o: LanE2eBodyOpts): HTMLElement {
       f.cats = on ? f.cats.filter((x) => x !== c.name) : [...f.cats, c.name];
       o.onChange();
     };
-    wrap.append(pill);
+    catsWrap.append(pill);
   }
-  const group = el("div", "lan-rail-group");
-  group.append(el("div", "lan-rail-h", tr("分类")), wrap);
-  rail.append(group);
-  return rail;
-}
 
-function lanE2eList(o: LanE2eBodyOpts, filtered: LanMarketItem[]): HTMLElement {
-  const f = o.filter;
-  const body = el("div", "lan-body");
-  const tools = el("div", "lan-tools");
+  const tools = el("div", "lan-e2e-tools");
   tools.append(
     lanSearchBox({
       value: f.q,
@@ -111,37 +218,238 @@ function lanE2eList(o: LanE2eBodyOpts, filtered: LanMarketItem[]): HTMLElement {
     : tr("选 .zip 传到市场：包里放 CASE.md 与 case.json，可以平铺，也可以套一层目录");
   upload.onclick = () => o.onUpload();
   tools.append(sort, upload);
-  body.append(tools);
+  bar.append(catsWrap, tools);
+  return bar;
+}
 
-  const total = filtered.length;
-  const shown = Math.min(o.visible, total);
-  body.append(
-    el(
-      "div",
-      "lan-count",
-      total > shown
-        ? tr("已加载 {p1} / 共 {p2}（再显示 {p3} 条）", {
-            p1: shown,
-            p2: total,
-            p3: Math.min(LAN_PAGE, total - shown),
-          })
-        : tr("共 {p1} 条", { p1: total }),
-    ),
-  );
-  if (!total) {
-    body.append(el("div", "settings-hint", tr("这个分类下还没有回归用例")));
-    return body;
+function paintGroupCol(o: LanE2eBodyOpts, groups: LanMarketE2eGroup[], cur: LanMarketE2eGroup | null): HTMLElement {
+  const col = el("aside", "e2e-col e2e-groups");
+  const head = el("div", "e2e-col-h");
+  head.append(el("span", "", tr("组")), el("span", "spacer"), el("span", "e2e-count", String(groups.length)));
+  col.append(head);
+  if (!groups.length) {
+    col.append(el("div", "e2e-empty", tr("这个分类下还没有回归用例")));
+    return col;
   }
-  const list = el("div", "login-list");
-  for (const it of filtered.slice(0, shown)) list.append(o.rowOf(it));
-  body.append(list);
-  if (shown < total) {
-    const more = el("button", "btn", tr("再显示 {p1} 条", { p1: Math.min(LAN_PAGE, total - shown) }));
-    more.type = "button";
-    more.onclick = () => o.onVisible(shown + LAN_PAGE);
-    body.append(more);
+  const list = el("div", "e2e-list");
+  for (const g of groups) {
+    const on = cur?.key === g.key && o.sel.suite === null;
+    const row = el("button", `e2e-row${on ? " on" : ""}`);
+    row.type = "button";
+    const main = el("span", "e2e-row-main");
+    main.append(el("span", "e2e-row-name", g.group), el("span", "lan-e2e-pub", g.publisherLabel));
+    row.append(main, el("span", "e2e-count", String(g.items.length)));
+    row.title = `${g.group} · ${g.publisherLabel}`;
+    row.onclick = () => {
+      o.sel.groupKey = g.key;
+      o.sel.suite = null;
+      o.sel.caseKey = g.items[0]?.key ?? null;
+      o.onRepaint();
+    };
+    list.append(row);
+    if (cur?.key === g.key && g.suites.length) {
+      const sub = el("div", "e2e-suites");
+      for (const s of g.suites) {
+        const sRow = el("button", `e2e-suite-row${o.sel.suite === s.suite ? " on" : ""}`);
+        sRow.type = "button";
+        sRow.append(el("span", "e2e-row-name", s.suite || tr("未分子组")), el("span", "e2e-count", String(s.count)));
+        sRow.onclick = () => {
+          o.sel.suite = s.suite;
+          o.sel.caseKey = lanE2eGroupCases(g, s.suite)[0]?.key ?? null;
+          o.onRepaint();
+        };
+        sub.append(sRow);
+      }
+      list.append(sub);
+    }
   }
-  return body;
+  col.append(list);
+  return col;
+}
+
+function caseDisplayName(it: LanMarketItem): string {
+  const n = it.e2e?.name?.trim() ?? "";
+  return n || it.name || it.id;
+}
+
+function installedBadge(it: LanMarketItem): HTMLElement | null {
+  if (!it.installed) return null;
+  return el("span", `e2e-tag${it.hasUpdate ? " warn" : " ok"}`, it.hasUpdate ? tr("有新版本") : tr("已安装"));
+}
+
+function paintCaseCol(
+  o: LanE2eBodyOpts,
+  curGroup: LanMarketE2eGroup | null,
+  items: LanMarketItem[],
+  curItem: LanMarketItem | null,
+): HTMLElement {
+  const col = el("section", "e2e-col e2e-cases");
+  const head = el("div", "e2e-col-h");
+  const title = curGroup ? (o.sel.suite ? `${curGroup.group} / ${o.sel.suite}` : curGroup.group) : tr("用例");
+  head.append(el("span", "e2e-row-name", title), el("span", "e2e-count", String(items.length)));
+  col.append(head);
+  if (!curGroup || !items.length) {
+    col.append(el("div", "e2e-empty", tr("先在左边选一个组")));
+    return col;
+  }
+  const orderable = items.map((it) => ({
+    name: caseDisplayName(it),
+    dependsOn: it.e2e?.dependsOn ?? [],
+  }));
+  const depCounts = dependentsMap(orderable);
+  const orderOf = new Map(orderable.map((r, i) => [r.name, i + 1]));
+  const list = el("div", "e2e-list");
+  items.forEach((it, idx) => list.append(paintCaseRow(o, it, idx, curItem, depCounts, orderOf)));
+  col.append(list, paintGroupFoot(o, curGroup, items));
+  return col;
+}
+
+function caseDepsRow(downCount: number, validDeps: string[], orderOf: Map<string, number>): HTMLElement | null {
+  if (downCount <= 0 && !validDeps.length) return null;
+  const sub = el("span", "e2e-row-deps");
+  if (downCount > 0) sub.append(el("span", "e2e-dep-chip root", tr("前置 · {p1} 条依赖", { p1: downCount })));
+  if (validDeps.length > 0)
+    sub.append(el("span", "e2e-dep-chip", tr("依赖 #{p1}", { p1: orderOf.get(validDeps[0]) ?? 1 })));
+  return sub;
+}
+
+function paintCaseRow(
+  o: LanE2eBodyOpts,
+  it: LanMarketItem,
+  idx: number,
+  curItem: LanMarketItem | null,
+  depCounts: Map<string, number>,
+  orderOf: Map<string, number>,
+): HTMLElement {
+  const name = caseDisplayName(it);
+  const validDeps = (it.e2e?.dependsOn ?? []).filter((d) => orderOf.has(d));
+  const downCount = depCounts.get(name) ?? 0;
+  const row = el("button", `e2e-row${curItem?.key === it.key ? " on" : ""}${validDeps.length ? " dep-child" : ""}`);
+  row.type = "button";
+  const main = el("span", "e2e-row-main");
+  main.append(el("span", "e2e-row-name", name));
+  const depsEl = caseDepsRow(downCount, validDeps, orderOf);
+  if (depsEl) main.append(depsEl);
+  const tags = el("span", "e2e-tags");
+  const badge = installedBadge(it);
+  if (badge) tags.append(badge);
+  if (!it.e2e?.command?.trim()) tags.append(el("span", "e2e-tag", tr("手工")));
+  row.append(el("span", `e2e-order-num${downCount > 0 ? " root" : ""}`, String(idx + 1)), main, tags);
+  row.onclick = () => {
+    o.sel.caseKey = it.key;
+    o.onRepaint();
+  };
+  return row;
+}
+
+function paintGroupFoot(o: LanE2eBodyOpts, group: LanMarketE2eGroup, items: LanMarketItem[]): HTMLElement {
+  const foot = el("div", "e2e-publish-foot lan-e2e-foot");
+  const disabled = o.acts.ro || o.acts.busy;
+  if (group.isMine) {
+    foot.append(
+      twoStepButton(tr("删除整组"), tr("确认删除整组？"), disabled, `del-group:${group.key}`, () =>
+        o.onDeleteGroup(group, items),
+      ),
+      el("span", "spacer"),
+    );
+  }
+  const installable = items.filter((it) => it.delivery !== "archive" || it.providers.length > 0);
+  const pending = installable.filter((it) => !it.installed || it.hasUpdate);
+  const hasUpdates = installable.some((it) => it.installed && it.hasUpdate);
+  const label = !pending.length
+    ? tr("重装整组（{p1} 条）", { p1: installable.length })
+    : hasUpdates
+      ? tr("安装/更新整组（{p1}/{p2}）", { p1: pending.length, p2: installable.length })
+      : tr("安装整组（{p1} 条）", { p1: pending.length });
+  const btn = el("button", pending.length ? "btn primary" : "btn", label);
+  btn.type = "button";
+  btn.disabled = disabled || !installable.length;
+  btn.onclick = () => o.onInstallGroup(group, pending.length ? pending : installable);
+  foot.append(btn);
+  return foot;
+}
+
+function paintDetailCol(o: LanE2eBodyOpts, it: LanMarketItem | null): HTMLElement {
+  const col = el("section", "e2e-col e2e-pane");
+  if (!it) {
+    col.append(el("div", "e2e-empty", tr("选一条用例查看详情")));
+    return col;
+  }
+  const view = el("div", "e2e-view");
+  view.append(detailHead(o, it), detailMeta(it));
+  if (it.dependencies || it.notes) {
+    const extra = el("div", "lan-e2e-notes");
+    if (it.dependencies) extra.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
+    if (it.notes) extra.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));
+    view.append(extra);
+  }
+  view.append(el("div", "settings-hint", tr("安装后将加入「我的用例库」，请在「我的用例库」中执行。")));
+  col.append(view);
+  return col;
+}
+
+function detailTitle(it: LanMarketItem): HTMLElement {
+  const title = el("div", "e2e-pane-title");
+  title.append(el("span", "e2e-pane-name", caseDisplayName(it)));
+  if (it.e2e?.group) title.append(el("span", "e2e-pane-group", it.e2e.group));
+  if (it.e2e?.suite) title.append(el("span", "e2e-pane-group", it.e2e.suite));
+  title.append(el("span", "e2e-tag", `v${it.version}`));
+  const badge = installedBadge(it);
+  if (badge) title.append(badge);
+  return title;
+}
+
+function detailActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
+  const acts = el("div", "e2e-acts");
+  const isUp = it.installed && it.hasUpdate;
+  const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary", isUp ? tr("更新") : tr("安装"));
+  install.type = "button";
+  install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
+  install.onclick = () => a.install(it);
+  acts.append(install);
+  if (it.installed) {
+    acts.append(
+      twoStepButton(tr("卸载"), tr("确认卸载？"), a.ro || a.busy, `uninstall:${it.key}`, () => a.uninstall(it)),
+    );
+  }
+  if (a.selfNodeId === it.publisher) {
+    acts.append(twoStepButton(tr("删除"), tr("确认删除？"), a.ro || a.busy, `remove:${it.key}`, () => a.remove(it)));
+  }
+  return acts;
+}
+
+function detailHead(o: LanE2eBodyOpts, it: LanMarketItem): HTMLElement {
+  const head = el("div", "e2e-pane-h");
+  head.append(detailTitle(it), el("span", "spacer"), detailActs(it, o.acts));
+  return head;
+}
+
+function metaRowsOf(it: LanMarketItem): [string, string, boolean][] {
+  const e2e = it.e2e;
+  const expectText = (e2e?.expect ?? "") || it.description || "—";
+  const cmd = e2e?.command ?? "";
+  const who = it.nickname || it.hostname;
+  const sizeText = it.delivery === "archive" ? formatBytes(it.size) : tr("无实体包");
+  const rows: [string, string, boolean][] = [
+    [tr("期望"), expectText, false],
+    [tr("命令"), cmd || tr("手工用例（无脚本命令）"), Boolean(cmd)],
+    [tr("原发布者"), `${who} · ${it.publisher.slice(0, 8)}`, false],
+    [tr("提供字节"), `${it.providerLabel || tr("本机")} · ${sizeText}`, false],
+    [tr("分类"), it.category ? e2eCatLabel(it.category) : "—", false],
+    [tr("校验"), it.sha256.slice(0, 12), true],
+  ];
+  if (e2e?.dependsOn?.length) rows.push([tr("前置依赖"), e2e.dependsOn.join(", "), false]);
+  return rows;
+}
+
+function detailMeta(it: LanMarketItem): HTMLElement {
+  const grid = el("div", "lan-e2e-meta-grid");
+  for (const [k, v, mono] of metaRowsOf(it)) {
+    const card = el("div", "lan-e2e-meta-card");
+    card.append(el("div", "lan-e2e-meta-k", k), el("div", `lan-e2e-meta-v${mono ? " mono" : ""}`, v));
+    grid.append(card);
+  }
+  return grid;
 }
 
 export interface LanUploadOpts {
@@ -248,20 +556,10 @@ function base64Of(f: File): Promise<string> {
     reader.onerror = () => reject(new Error(tr("读不了这个文件")));
     reader.onload = () => {
       const result = reader.result;
-      // `result` 也可能是 ArrayBuffer：只认字符串，其余一律当读不出来（`String(…)` 会得到 "[object ArrayBuffer]"）。
-      if (typeof result !== "string") {
-        reject(new Error(tr("读不了这个文件")));
-        return;
-      }
+      if (typeof result !== "string") return reject(new Error(tr("读不了这个文件")));
       const comma = result.indexOf(",");
-      if (comma < 0) reject(new Error(tr("读不了这个文件")));
-      else resolve(result.slice(comma + 1));
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
     };
     reader.readAsDataURL(f);
   });
 }
-
-/** 行怎么画与「技能与插件」那一页是同一个函数：这一页只决定「哪些行」，不管动作。 */
-export type LanE2eRowOf = (it: LanMarketItem, a: LanRowActions) => HTMLElement;
-
-export { lanMarketRow };

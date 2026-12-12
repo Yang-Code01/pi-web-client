@@ -3,7 +3,8 @@
  */
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
-import { dependentsMap } from "./order.ts";
+import type { BatchRunState } from "./batch-dialog.ts";
+import { batchButtonState, dependentsMap } from "./order.ts";
 
 export interface CaseColumnRow {
   group: string;
@@ -26,11 +27,14 @@ export interface CaseColumnOpts {
   rows: CaseColumnRow[];
   /** 正在运行的用例键集合（`${group}\u0000${name}`）。 */
   runningKeys?: Set<string>;
+  /** 当前活跃的批量执行任务（用于展示执行中可查进度与跨组互斥）。 */
+  activeBatch?: BatchRunState | null;
   /** 整组的名字：发布整组用的是它，不是筛选后的那几条。 */
   whole: string[];
   onFilter: (value: string) => void;
   onPick: (group: string, name: string) => void | Promise<void>;
   onRunAll?: (rows: CaseColumnRow[]) => void;
+  onOpenBatch?: () => void;
   publishFoot: (names: string[]) => HTMLElement;
 }
 
@@ -68,10 +72,25 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
   if (runnable.length > 1 && o.onRunAll) {
     const bar = el("div", "e2e-suite-bar");
     const label = el("span", "e2e-suite-bar-name", o.suite ?? o.group);
-    const runAll = el("button", "btn primary e2e-run-all", tr("一键全部执行（{p1}）", { p1: runnable.length }));
+    const st = batchButtonState(o.activeBatch, o.group, o.suite);
+    const runAll = el(
+      "button",
+      st.kind === "active" ? "btn e2e-run-all running" : "btn primary e2e-run-all",
+      st.kind === "active"
+        ? tr("执行中（{p1}/{p2}）· 查看进度", { p1: st.done, p2: st.total })
+        : tr("一键全部执行（{p1}）", { p1: runnable.length }),
+    );
     runAll.type = "button";
-    runAll.title = tr("按依赖顺序依次执行全部用例包（单条失败继续跑完）");
-    runAll.onclick = () => o.onRunAll?.(runnable);
+    if (st.kind === "active") {
+      runAll.title = tr("正在执行中，点击查看当前执行步骤与实时日志");
+      runAll.onclick = () => o.onOpenBatch?.();
+    } else if (st.kind === "blocked") {
+      runAll.disabled = true;
+      runAll.title = tr("「{p1}」正在批量执行中，完成后可启动新的批量任务", { p1: st.group });
+    } else {
+      runAll.title = tr("按依赖顺序依次执行全部用例包（单条失败继续跑完）");
+      runAll.onclick = () => o.onRunAll?.(runnable);
+    }
     bar.append(label, runAll);
     slot.append(bar);
   }

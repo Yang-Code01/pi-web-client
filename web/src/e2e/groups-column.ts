@@ -13,7 +13,6 @@ export interface GroupColumnOpts {
   currentGroup: string | null;
   currentSuite: string | null;
   groupRename: { input: HTMLInputElement; from: string } | null;
-  onNew: () => void;
   onPickGroup: (group: string, suite: string | null) => void;
   onStartRename: (group: string) => void;
   onCommitRename: (from: string, to: string) => void;
@@ -29,10 +28,6 @@ export function paintGroupsColumn(o: GroupColumnOpts): void {
 
   const head = el("div", "e2e-col-h");
   head.append(el("span", "", tr("组")), el("span", "spacer"));
-  const add = el("button", "btn ghost e2e-add", tr("新建用例"));
-  add.type = "button";
-  add.onclick = o.onNew;
-  head.append(add);
   host.append(head);
 
   if (!o.groups.length) {

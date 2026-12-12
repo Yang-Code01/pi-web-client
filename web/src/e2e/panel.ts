@@ -9,7 +9,6 @@ import { tr } from "../i18n/index.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { E2eBatchDialog, type BatchRunState } from "./batch-dialog.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts, type CaseColumnRow } from "./cases-column.ts";
-import { paintEditor, type Draft } from "./editor.ts";
 import { paintGroupsColumn } from "./groups-column.ts";
 import { topoSortCases } from "./order.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
@@ -104,6 +103,7 @@ interface E2eFrame {
   op?: string;
   running?: E2eRunState | E2eRunState[] | null;
   batch?: BatchRunState;
+  batches?: BatchRunState[];
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
@@ -120,12 +120,7 @@ export class E2eLibrary {
   private name: string | null = null;
   private filter = "";
   private current: E2eCaseData | null = null;
-  private draft: Draft | null = null;
-  /** 编辑态那棵树与它对应的草稿：同一份草稿重复 paint 时不再重建（保住焦点）。 */
-  private draftEl: HTMLElement | null = null;
-  private draftRef: Draft | null = null;
-  /** 打开草稿那一刻的快照，用来判「改过没有」。 */
-  private draftBase = "";
+  private activeBatch: BatchRunState | null = null;
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; group: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
@@ -167,6 +162,17 @@ export class E2eLibrary {
     this.host.send({ type: "e2e.list" });
   }
 
+  /** 从回归用例市场安装后跳到「我的用例库」并定位到刚安装的组 / 用例。 */
+  focus(group?: string, name?: string): void {
+    if (group) {
+      this.group = group;
+      this.suite = null;
+      this.name = name ?? null;
+      this.current = null;
+    }
+    this.refresh();
+  }
+
   // ---------------------------------------------------------------- 帧
 
   /** `App.msgRouter` 认领 `e2e.*`。 */
@@ -194,7 +200,11 @@ export class E2eLibrary {
       }
     },
     "e2e.batch.progress": (msg) => {
-      if (msg.batch) this.batchDialog.update(msg.batch);
+      if (msg.batch) {
+        this.activeBatch = msg.batch.status === "running" ? msg.batch : null;
+        this.batchDialog.update(msg.batch);
+        this.paint();
+      }
     },
     "e2e.ran": (msg) => this.onRan(msg),
     "e2e.run.blocked": (msg) => this.onBlocked(msg),
@@ -207,10 +217,13 @@ export class E2eLibrary {
     this.cases = msg.cases ?? [];
     this.mcp = msg.mcp ?? { registered: false };
     if (Array.isArray(msg.running)) this.running.syncList(msg.running);
+    if (Array.isArray(msg.batches)) {
+      this.activeBatch = msg.batches.find((b) => b.status === "running") ?? null;
+    }
     this.loaded = true;
     this.repick();
     this.paint();
-    if (this.group && this.name && !this.draft) this.read(this.group, this.name);
+    if (this.group && this.name) this.read(this.group, this.name);
   }
 
   /** 选中的组 / 用例没了（被删、被改名），退回到第一个。 */
@@ -255,15 +268,6 @@ export class E2eLibrary {
   }
 
   private onSaved(msg: E2eFrame): void {
-    // 保存后立刻点了「新建 / 编辑另一条」时，这份回包不属于现在开着的草稿：别清它、别切走。
-    const mine =
-      !this.draft || (this.draft.group.trim() === msg.case?.group && this.draft.name.trim() === msg.case?.name);
-    if (!mine) {
-      this.loaded = false;
-      this.refresh();
-      return;
-    }
-    this.draft = null;
     this.error = null;
     this.host.flash(tr("已保存"));
     if (msg.case) {
@@ -276,7 +280,6 @@ export class E2eLibrary {
   }
 
   private onDeleted(msg: E2eFrame): void {
-    this.draft = null;
     this.current = null;
     if (msg.ok) {
       this.name = null;
@@ -324,6 +327,9 @@ export class E2eLibrary {
     if (msg.op === "publish" || msg.op === "e2e.publish") return showPublishErrors([{ error: msg.message }]);
     if ((msg.op === "run" || msg.op === "e2e.run") && msg.message !== "用例正在运行" && this.current) {
       this.running.clear(this.current.group, this.current.name);
+    }
+    if (msg.op === "run.batch" || msg.op === "e2e.run.batch") {
+      this.activeBatch = null;
     }
     this.error = msg.message ?? tr("操作失败");
     this.paint();
@@ -403,8 +409,7 @@ export class E2eLibrary {
       currentGroup: this.group,
       currentSuite: this.suite,
       groupRename: this.groupRename,
-      onNew: () => void this.canLeaveDraft().then((ok) => ok && this.startNew()),
-      onPickGroup: (g, suite) => void this.pickGroup(g, suite),
+      onPickGroup: (g, suite) => this.pickGroup(g, suite),
       onStartRename: (g) => {
         const input = el("input", "e2e-input");
         input.placeholder = tr("新的组名");
@@ -424,13 +429,11 @@ export class E2eLibrary {
     });
   }
 
-  private async pickGroup(group: string, suite: string | null): Promise<void> {
-    if (!(await this.canLeaveDraft())) return;
+  private pickGroup(group: string, suite: string | null): void {
     this.group = group;
     this.suite = suite;
     this.name = null;
     this.current = null;
-    this.draft = null;
     this.blocked = null;
     this.groupRename = null;
     this.filter = "";
@@ -457,21 +460,23 @@ export class E2eLibrary {
       loaded: this.loaded,
       rows: this.groupCases(),
       runningKeys: this.running.keys(),
+      activeBatch: this.activeBatch,
       whole: group ? this.cases.filter((c) => c.group === group).map((c) => c.name) : [],
       onFilter: (value) => {
         this.filter = value;
         paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
       },
-      onPick: async (g, name) => {
-        if (!(await this.canLeaveDraft())) return;
+      onPick: (g, name) => {
         this.name = name;
-        this.draft = null;
         this.blocked = null;
         this.error = null;
         this.paint();
         this.read(g, name);
       },
       onRunAll: (rows) => void this.runBatch(rows),
+      onOpenBatch: () => {
+        if (this.activeBatch) this.batchDialog.open(this.activeBatch);
+      },
       publishFoot: (names) => publishGroupButton(this.host, group ?? "", names),
     };
   }
@@ -479,34 +484,10 @@ export class E2eLibrary {
   private paintPane(): void {
     const host = this.els.pane;
     if (!host) return;
-    if (this.draft && this.draftEl && this.draftRef === this.draft && host.contains(this.draftEl)) {
-      const box = this.draftEl.querySelector<HTMLElement>(".e2e-error");
-      if (box) {
-        box.textContent = this.error ?? "";
-        box.hidden = !this.error;
-      }
-      return;
-    }
     host.replaceChildren();
-    if (this.draft) {
-      this.draftRef = this.draft;
-      this.draftEl = paintEditor(this.draft, {
-        error: this.error,
-        onSave: () => this.save(this.draft!),
-        onCancel: () => {
-          this.draft = null;
-          this.error = null;
-          this.paint();
-        },
-      });
-      host.append(this.draftEl);
-      return;
-    }
-    this.draftEl = null;
-    this.draftRef = null;
     const one = this.current;
     if (!one) {
-      const why = this.error ?? (this.name ? tr("读取中…") : tr("选一条用例，或点「新建用例」"));
+      const why = this.error ?? (this.name ? tr("读取中…") : tr("选一条用例，或通过 AI（MCP）/ 局域网市场添加"));
       host.append(el("div", "e2e-empty", why));
       return;
     }
@@ -579,12 +560,15 @@ export class E2eLibrary {
       if (badge) acts.append(badge);
     }
     if (one.command) {
-      const busy = Boolean(this.running.get(one.group, one.name));
-      const run = el("button", "btn primary", busy ? tr("运行中…") : tr("自动执行"));
+      const active = this.running.get(one.group, one.name);
+      const run = el(
+        "button",
+        active ? "btn e2e-run-btn running" : "btn primary e2e-run-btn",
+        active ? tr("运行中 · 查看进度") : tr("自动执行"),
+      );
       run.type = "button";
-      run.disabled = busy;
-      run.title = busy ? tr("正在后台执行用例包") : tr("直接运行本地脚本（无 AI）");
-      run.onclick = () => this.run(one);
+      run.title = active ? tr("正在后台执行用例包，点击查看执行步骤与实时日志") : tr("直接运行本地脚本（无 AI）");
+      run.onclick = () => (active ? this.runDialog.open(active) : void this.run(one));
       const agent = el("button", "btn e2e-agent-btn", tr("交给 Agent 执行"));
       agent.type = "button";
       agent.title = tr("新开会话由 AI 执行并自动诊断修复失败原因直至通过");
@@ -597,10 +581,7 @@ export class E2eLibrary {
       hand.onclick = () => this.handoff(one);
       acts.append(hand);
     }
-    const edit = el("button", "btn", tr("编辑"));
-    edit.type = "button";
-    edit.onclick = () => void this.canLeaveDraft().then((ok) => ok && this.startEdit(one));
-    acts.append(edit, publishOneButton(this.host, one), this.deleteButton(one));
+    acts.append(publishOneButton(this.host, one), this.deleteButton(one));
     head.append(title, el("span", "spacer"), acts);
     return head;
   }
@@ -632,92 +613,6 @@ export class E2eLibrary {
 
   // ---------------------------------------------------------------- 动作
 
-  private startNew(): void {
-    this.error = null;
-    this.blocked = null;
-    this.draft = {
-      isNew: true,
-      group: this.group ?? "",
-      name: "",
-      command: "",
-      cwd: this.host.sessionCwd() ?? "",
-      expect: "",
-      jira: "",
-      suite: this.suite ?? "",
-      dependsOn: "",
-      body: "",
-    };
-    this.draftBase = draftKey(this.draft);
-    this.paint();
-  }
-
-  private startEdit(one: E2eCaseData): void {
-    this.error = null;
-    this.draft = {
-      isNew: false,
-      from: { group: one.group, name: one.name },
-      group: one.group,
-      name: one.name,
-      command: one.command,
-      cwd: one.cwd,
-      expect: one.expect,
-      jira: one.jira,
-      suite: one.suite ?? "",
-      dependsOn: (one.dependsOn ?? []).join(", "),
-      body: one.body,
-    };
-    this.draftBase = draftKey(this.draft);
-    this.paint();
-  }
-
-  /** 草稿改过没有：拿打开时的快照比（正文常常是最长的一段，离开前得问一句）。 */
-  private draftDirty(): boolean {
-    return Boolean(this.draft) && draftKey(this.draft!) !== this.draftBase;
-  }
-
-  /** 离开编辑态前问一句；返回 true = 可以走（本来没改，或用户确认放弃）。 */
-  private async canLeaveDraft(): Promise<boolean> {
-    if (!this.draftDirty()) return true;
-    return askConfirm({
-      title: tr("放弃这条用例没保存的修改？"),
-      body: tr("表单和正文里改过的内容都会丢掉。"),
-      ok: tr("放弃"),
-      danger: true,
-    });
-  }
-
-  private save(d: Draft): void {
-    const group = d.group.trim();
-    const name = d.name.trim();
-    if (!group || !name) {
-      this.error = tr("组名与用例名都要填");
-      this.paint();
-      return;
-    }
-    this.error = null;
-    const renamed = d.from && (d.from.group !== group || d.from.name !== name);
-    const dependsOn = d.dependsOn
-      .split(/[,，\n]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    this.host.send({
-      type: "e2e.save",
-      group,
-      name,
-      command: d.command,
-      cwd: d.cwd,
-      expect: d.expect,
-      jira: d.jira,
-      suite: d.suite.trim(),
-      dependsOn,
-      // 新建：让桥区分「新建」与「原地覆盖」，同名时报错而不是把手写那条的字段冲掉。
-      ...(d.isNew ? { create: true } : {}),
-      // 已有用例的正文一律交回去（清空是有效操作）；新建时留空才让桥写骨架。
-      ...(d.isNew && !d.body.trim() ? {} : { body: d.body }),
-      ...(renamed && d.from ? { from: d.from } : {}),
-    });
-  }
-
   private async run(one: E2eCaseData): Promise<void> {
     const confirmedBundle = one.command.startsWith("pi-e2e:v1:") ? one.command : undefined;
     if (confirmedBundle) {
@@ -746,7 +641,7 @@ export class E2eLibrary {
   }
 
   private async runBatch(rows: CaseColumnRow[]): Promise<void> {
-    if (!this.group || !rows.length) return;
+    if (!this.group || !rows.length || this.activeBatch) return;
     if (
       !(await askConfirm({
         title: tr("按依赖顺序执行全部 {p1} 条用例？", { p1: rows.length }),
@@ -762,14 +657,17 @@ export class E2eLibrary {
     const batchId = `batch-${Date.now()}`;
     const confirmedBundles: Record<string, string> = {};
     for (const r of rows) confirmedBundles[r.name] = r.command;
-    this.batchDialog.open({
+    const initial: BatchRunState = {
       id: batchId,
       group: this.group,
       suite: this.suite ?? "",
       status: "running",
       startedAt: Date.now(),
       items: rows.map((r) => ({ name: r.name, status: "pending" })),
-    });
+    };
+    this.activeBatch = initial;
+    this.paint();
+    this.batchDialog.open(initial);
     this.host.send({
       type: "e2e.run.batch",
       batchId,
@@ -798,9 +696,4 @@ export class E2eLibrary {
     if (this.root?.isConnected) this.host.close();
     this.host.prefill(lines.join("\n"), one.name);
   }
-}
-
-/** 草稿的「内容指纹」：判脏、判是不是同一份都靠它。 */
-function draftKey(d: Draft): string {
-  return JSON.stringify([d.group, d.name, d.command, d.cwd, d.expect, d.jira, d.suite, d.dependsOn, d.body]);
 }

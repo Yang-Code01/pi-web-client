@@ -1150,6 +1150,13 @@
   cursor: pointer;
 }
 
+.e2e-run-all.running,
+.e2e-run-btn.running {
+  background: var(--accent-bg);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
+}
+
 .e2e-batch-arts {
   display: flex;
   flex-wrap: wrap;

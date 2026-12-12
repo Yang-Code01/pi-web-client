@@ -110,3 +110,28 @@ test("topoSortCases orders prerequisites first and handles cycles; groupSuites s
     ["プラン新規:1", "媒体明細:2"],
   );
 });
+
+test("Issue #1021：.ext-host 取消 max-width 锁死；批量按钮三态（idle / active / blocked）", async () => {
+  const css = fs.readFileSync(here("../src/styles.css"), "utf8");
+  const extHostBlock = css.match(/\.ext-host\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.ok(extHostBlock.length > 0, ".ext-host 样式块应存在");
+  assert.doesNotMatch(extHostBlock, /max-width:\s*960px/, ".ext-host 不应再写死 max-width: 960px");
+
+  const { batchButtonState } = await import("../src/e2e/order.ts");
+  assert.equal(batchButtonState(null, "G1", null).kind, "idle");
+  const running = {
+    id: "b1",
+    group: "G1",
+    suite: "S1",
+    status: "running",
+    items: [
+      { name: "a", status: "pass" },
+      { name: "b", status: "running" },
+      { name: "c", status: "pending" },
+    ],
+  };
+  assert.deepEqual(batchButtonState(running, "G1", "S1"), { kind: "active", done: 1, total: 3 });
+  assert.equal(batchButtonState(running, "G1", null).kind, "blocked");
+  assert.equal(batchButtonState(running, "G2", null).kind, "blocked");
+  assert.equal(batchButtonState({ ...running, status: "done" }, "G1", "S1").kind, "idle");
+});

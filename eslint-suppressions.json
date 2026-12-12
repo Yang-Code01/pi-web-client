@@ -3618,13 +3618,13 @@
       "count": 19
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 8
+      "count": 7
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 47
+      "count": 42
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1

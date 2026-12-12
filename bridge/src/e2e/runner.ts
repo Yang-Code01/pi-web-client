@@ -286,6 +286,10 @@ function cloneBatch(b: BatchRunState): BatchRunState {
   };
 }
 
+export function runningBatches(): BatchRunState[] {
+  return [...batches.values()].map((entry) => cloneBatch(entry.state));
+}
+
 export function abortBatch(id: string): boolean {
   const entry = batches.get(id);
   if (!entry) return false;

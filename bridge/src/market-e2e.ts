@@ -28,11 +28,24 @@ export interface MarketE2e {
   expect: string;
   cwd: string;
   jira: string;
+  suite?: string;
+  dependsOn?: string[];
+}
+
+function cleanDeps(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((v): v is string => typeof v === "string")
+    .map((s) => s.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 64);
 }
 
 export function normalizeE2e(raw: unknown): MarketE2e | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const o = raw as Record<string, unknown>;
+  const suite = str(o.suite, 120).trim();
+  const dependsOn = cleanDeps(o.dependsOn);
   return {
     group: str(o.group, 120),
     name: str(o.name, 120),
@@ -40,6 +53,8 @@ export function normalizeE2e(raw: unknown): MarketE2e | undefined {
     expect: str(o.expect, 4000),
     cwd: str(o.cwd, 1000),
     jira: str(o.jira, 40),
+    ...(suite ? { suite } : {}),
+    ...(dependsOn.length ? { dependsOn } : {}),
   };
 }
 
@@ -67,6 +82,8 @@ export function readE2eCase(group: string, name: string): { abs: string; e2e: Ma
   const meta = readJsonChecked<Record<string, unknown>>(path.join(abs, "case.json"), {});
   if (!meta.ok) throw new Error(`这条用例的 case.json 读不出来（被占用或坏了），先别发：${meta.error ?? ""}`.trim());
   const raw = meta.value;
+  const suite = str(raw?.suite, 120).trim();
+  const dependsOn = cleanDeps(raw?.dependsOn);
   return {
     abs,
     e2e: {
@@ -76,6 +93,8 @@ export function readE2eCase(group: string, name: string): { abs: string; e2e: Ma
       expect: str(raw?.expect, 4000).trim(),
       cwd: str(raw?.cwd, 1000).trim(),
       jira: str(raw?.jira, 40).trim(),
+      ...(suite ? { suite } : {}),
+      ...(dependsOn.length ? { dependsOn } : {}),
     },
   };
 }
@@ -233,6 +252,8 @@ export function packUploadedZip(
   const err = checkName("组", group) ?? checkName("用例", name);
   if (err) throw new Error(err);
   if (!plain.has("CASE.md")) throw new Error("包里没有 CASE.md：正文要跟包一起发");
+  const suite = str(meta.suite, 120).trim();
+  const dependsOn = cleanDeps(meta.dependsOn);
   const e2e: MarketE2e = {
     group,
     name,
@@ -240,6 +261,8 @@ export function packUploadedZip(
     expect: str(meta.expect, 4000),
     cwd: str(meta.cwd, 1000),
     jira: str(meta.jira, 40),
+    ...(suite ? { suite } : {}),
+    ...(dependsOn.length ? { dependsOn } : {}),
   };
   // 上传的包同样过一道便携化（D574）：人手做的包里写自己本机路径是常事，规则不能只在「发布」那一头。
   // `caseDir` 传空：这条用例还没装到本机，`<case>` 留到安装后由运行侧换（那才是它真正的目录）。

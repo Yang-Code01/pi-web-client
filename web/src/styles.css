@@ -14961,8 +14961,6 @@ body.row-resizing {
   gap: 8px;
   min-width: 0;
   width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
 }
 
 /* D571：用例库要把 .settings-body 让给三栏，自己滚；面板本身不滚。 */
