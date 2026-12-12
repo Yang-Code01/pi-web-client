@@ -17,7 +17,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { bundleFile, decodeBundle, prefix, type Bundle } from "./bundle.ts";
+import { bundleFile, checkLegacy, decodeBundle, prefix, type Bundle } from "./bundle.ts";
 import { localProfile } from "./environment.ts";
 
 /** 运行时的工作目录。 */
@@ -260,6 +260,15 @@ export function bundleReport(b: Bundle): PortableReport {
  * 直到在局域网市场点「发布」才被 D574 拒掉，而那时写命令的会话早就结束了。判据与 `publishable()`
  * 同一套（`toPortable` + `foreignPaths`），存不存照旧由调用方决定 —— 这里只体检、不拦。
  */
+function legacyReason(command: string): string {
+  try {
+    checkLegacy(command);
+    return "";
+  } catch (err) {
+    return err instanceof Error ? err.message : "命令依赖项目工作区，请改用 bundle";
+  }
+}
+
 export function portableReport(meta: { command?: string; cwd?: string }, caseDirAbs: string): PortableReport {
   const id = meta.command?.trim();
   if (id?.startsWith(prefix)) {
@@ -274,17 +283,19 @@ export function portableReport(meta: { command?: string; cwd?: string }, caseDir
     cwd: looksAbsolute(cwd) ? cwd : "",
     caseDir: caseDirAbs,
   });
+  const legacyError = legacyReason(command);
   const foreign = foreignPaths(command);
   const scripts = scriptFiles(caseDirAbs)
     .map((file) => ({ file, paths: scriptForeign(`${caseDirAbs}/${file}`) }))
     .filter((s) => s.paths.length)
     .slice(0, 10);
-  const ok = !foreign.length && !scripts.length;
+  const ok = !legacyError && !foreign.length && !scripts.length;
   if (ok) return { ok, foreign, scripts };
-  const hint =
+  const baseHint =
     "这条用例换台机器跑不了，发布到局域网市场时会被拒或装了跑坏。改法：脚本拷进用例目录（回包里的 dir），" +
     "命令里用 <case>/… 引用；运行目录写 <cwd>；解释器写 python / bash（走 PATH），不写全路径；" +
     "脚本里的 sys.path / import 用相对自己的路径。改完再 save_case 一次，直到 portable.ok 为 true。";
+  const hint = legacyError ? `${legacyError}。${foreign.length || scripts.length ? baseHint : ""}` : baseHint;
   return { ok, foreign, scripts, hint };
 }
 

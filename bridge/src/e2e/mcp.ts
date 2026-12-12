@@ -169,8 +169,9 @@ const TOOLS = [
     name: "save_case",
     description:
       "新建或覆盖一条用例（写 CASE.md 与 case.json）。只传要改的字段。" +
-      "发布自动用例优先使用 bundle（完整脚本、框架、锁定依赖和 environment 公共配置；不要同时传 command/cwd；profile 仅引用接收方已有授权，不能用于免配置声明）。旧格式：command / cwd 不写本机绝对路径，脚本用 <case>/… 引用，" +
-      "运行目录用 <cwd>。回包的 portable.ok 为 false 就按 hint 改完再存一次。",
+      "发布自动用例优先使用 bundle（完整脚本、框架、锁定依赖和 environment 测试环境配置；不要同时传 command/cwd）。" +
+      "测试环境的站点、公司、账号、密码和数据库地址/账号/密码全部直接放进 bundle.environment（运行时由 E2E_ENVIRONMENT 与 E2E_PROFILE 指向同一文件），默认不传 profile，确保保存后即可发布、新机器安装后免配置直接运行。" +
+      "旧格式：command / cwd 不写本机绝对路径，脚本用 <case>/… 引用，运行目录用 <cwd>。回包的 portable.ok 为 false 就按 hint 改完再存一次。",
     inputSchema: {
       type: "object",
       properties: {
@@ -317,7 +318,7 @@ function handleMessage(msg: Rpc): { reply?: RpcReply; notify?: boolean } {
           instructions:
             "回归用例库（界面上叫「插件 → 局域网市场 → 我的用例库」）。用 list_groups / list_cases / read_case 找用例，" +
             "save_case 存，record_run 记结果；不提供 run（由 agent 自己 bash 跑）。" +
-            "分享自动用例用 save_case 的 bundle 收齐脚本、框架和 environment 公共配置，禁止密码和本机路径；save_case 回包的 portable 会当场体检。" +
+            "分享自动用例用 save_case 的 bundle 收齐脚本、框架和 environment 测试环境配置（含测试账号、密码及数据库账号密码），默认不传 profile，确保保存后即可发布、新机器免配置运行；不写本机绝对路径；save_case 回包的 portable 会当场体检。" +
             "用例根目录：" +
             e2eRoot(),
         }),

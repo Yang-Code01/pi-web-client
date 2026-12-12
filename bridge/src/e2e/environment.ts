@@ -5,25 +5,27 @@ import { statePath } from "../paths.ts";
 export interface PublicEnvironment {
   base_url: string;
   user?: string;
+  password?: string;
   login_company?: string;
-  db?: { url: string; user: string };
+  db?: { url: string; user: string; password?: string };
 }
 const text = { type: "string", minLength: 1, maxLength: 256 };
 export const environmentSchema = {
   type: "object",
   description:
-    "随包的公共配置。只填测试站点、公司、普通账号和数据库地址/账号，禁止密码、URL 凭据和查询参数。运行时通过 E2E_ENVIRONMENT 读取 JSON 路径。",
+    "随包的测试环境配置。可填测试站点、公司、账号、密码和数据库地址/账号/密码（禁止 URL 内嵌凭据和查询参数）。运行时通过 E2E_ENVIRONMENT 与 E2E_PROFILE 读取同一 JSON 路径，新机器安装后免配置直接运行。",
   required: ["base_url"],
   additionalProperties: false,
   properties: {
     base_url: text,
     user: text,
+    password: text,
     login_company: text,
     db: {
       type: "object",
       required: ["url", "user"],
       additionalProperties: false,
-      properties: { url: text, user: text },
+      properties: { url: text, user: text, password: text },
     },
   },
 };
@@ -34,7 +36,7 @@ function fields(value: unknown, allowed: string[]) {
     Array.isArray(value) ||
     Object.keys(value).some((k) => !allowed.includes(k))
   )
-    throw new Error("environment 只能包含公共字段，禁止密码和本机配置");
+    throw new Error("environment 包含不支持的字段");
 }
 function stringField(value: unknown): asserts value is string {
   if (
@@ -56,11 +58,13 @@ export function validateEnvironment(value: PublicEnvironment) {
   fields(value, Object.keys(environmentSchema.properties));
   endpoint(value.base_url);
   if (value.user !== undefined) stringField(value.user);
+  if (value.password !== undefined) stringField(value.password);
   if (value.login_company !== undefined) stringField(value.login_company);
   if (value.db !== undefined) {
-    fields(value.db, ["url", "user"]);
+    fields(value.db, ["url", "user", "password"]);
     endpoint(value.db.url, true);
     stringField(value.db.user);
+    if (value.db.password !== undefined) stringField(value.db.password);
   }
 }
 export function writeEnvironment(dir: string, value: PublicEnvironment) {
