@@ -69,7 +69,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[会话与工作区](docs/features/sessions-and-workspaces.md)** —— 磁盘上所有 pi 会话按工作区成树，拖拽排序、★、归档、改名、过滤；开一个会话就是「接管」它，**写者永远是独占的**。
 - **[对话与审批](docs/features/chat-and-approval.md)** —— 流式文本、可折叠的思考、工具卡、`!命令`、排队与引导；危险命令摊成抽屉，四档权限按会话切；右栏的「需要你 / 执行」也在这一页。
 - **[终端](docs/features/terminal.md)** —— 桥里的真 shell，浮窗可多开、可拖动缩放，最小化不停进程；人 / AI 两段主控。**走公网隧道时禁用**。
-- **[文件与预览](docs/features/files-and-preview.md)** —— 从盘符开始浏览、就地改文本；md / html / 图片 / 代码带高亮；`.xlsx` 点开就是一张能编辑的表格。**这台机器上能读写的很多，口令别给不信任的人**。
+- **[文件与预览](docs/features/files-and-preview.md)** —— 从盘符开始浏览、就地改文本；md / html / 图片 / 代码带高亮；`.xlsx` 点开就是一张能编辑的表格；顶栏放大镜的 Everything 按名字找全盘文件（索引建在本机，检索中有自己的提示）。**这台机器上能读写的很多，口令别给不信任的人**。
 - **[产物](docs/features/artifacts.md)** —— 本会话写 / 改过的文件清单，按工具调用推出来，点一下直接看。
 - **[代码评审](docs/features/code-review.md)** —— 右栏评一个 PR / 分支 / 提交 / 工作区改动；两家模型同评同一份 diff，改到都签收为止。**没有闸**：拿到隧道 URL 的人也能发起评审、读本机代码、花你的额度。
 - **[工作流](docs/features/workflow.md)** —— 右栏第五颗页签，只回答「现在在哪一步、下一步做什么」，四套内置流程带分叉。进度只活在浏览器里。

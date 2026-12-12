@@ -316,6 +316,75 @@ try {
   await page.screenshot({ path: path.join(OUT, "2e-sort.png"), animations: "disabled" });
   log("2e 表头排序 ok：常驻 ⇅、大小 ↓ / ↑、位置列不可点、目录体积「—」");
 
+  // ---- 2f. 检索中（D579）：发查询到回包之间有一段自己的状态，而不是「旧结果 / 没找到」。
+  //
+  // 怎么造出一个可观测的「检索中」窗口：本机的索引查询是微秒级的，真实界面上根本看不到。
+  // 所以包一层 WebSocket.prototype.send，把 filesearch.query 帧延后发出（只延这一种帧，
+  // 其余照旧）—— 前端已经画了「检索中」，回包晚到，这段窗口就是确定可复现的。
+  // 不为测试给产品代码或 bridge 加开关。
+  const setFseDelay = (ms) =>
+    page.evaluate((v) => {
+      const w = window;
+      if (!w.__fseOrigSend) {
+        w.__fseOrigSend = WebSocket.prototype.send;
+        w.__fseDelayMs = 0;
+        WebSocket.prototype.send = function (data) {
+          const delay = w.__fseDelayMs;
+          if (delay > 0 && typeof data === "string" && data.includes('"filesearch.query"')) {
+            const self = this;
+            setTimeout(() => w.__fseOrigSend.call(self, data), delay);
+            return;
+          }
+          return w.__fseOrigSend.call(this, data);
+        };
+      }
+      w.__fseDelayMs = v;
+    }, ms);
+  const clearFseDelay = () =>
+    page.evaluate(() => {
+      if (window.__fseOrigSend) WebSocket.prototype.send = window.__fseOrigSend;
+      delete window.__fseOrigSend;
+    });
+  const badgeText = async () => (await page.locator(".fse-back .sys-badges .sys-badge").first().textContent()).trim();
+  const footText = async () => (await page.locator(".fse-back .sys-foot__meta").textContent()).trim();
+  // 表头下那条细进度条：检索期必须真的在（不是只把文案换掉就算完）。
+  const barShown = async () => (await page.locator(".fse-bar").isVisible()) === true;
+
+  // A. 普通查询：延后 1200ms 回包（防抖 120ms，所以窗口约 1.3s）。
+  await setFseDelay(1200);
+  await page.locator(".fse-input").fill("report");
+  await sleep(450);
+  assert((await page.locator(".fse-body .fse-row").count()) === 0, "检索中不该留着上一个词的行冒充这次的结果");
+  assert(await barShown(), "检索期表头下应出现细进度条");
+  assert((await page.locator(".fse-spin").count()) >= 1, "检索期表体里应有 spinner");
+  assert((await badgeText()) === "检索中…", `顶栏计数徐章应写「检索中…」（实际「${await badgeText()}」）`);
+  assert((await footText()).includes("正在检索"), `页脚应写正在检索（实际「${await footText()}」）`);
+  const emptyText = await page.locator(".fse-empty").innerText();
+  assert(!emptyText.includes("没找到"), `检索中不得显示「没找到」（实际「${emptyText.replace(/\s+/g, " ")}」）`);
+  await page.screenshot({ path: path.join(OUT, "2f-searching.png"), animations: "disabled" });
+  log("2f-A 检索中 ok：旧行清空 + 细条 + spinner + 「检索中…」，没提前说「没找到」");
+
+  // B. 回包一直不来（延后 4000ms > SLOW_MS 2000）：2 秒后换成「仍在检索」并说清缘由。
+  await setFseDelay(4000);
+  await page.locator(".fse-input").fill("install");
+  await sleep(2700);
+  assert((await badgeText()) === "仍在检索…", `2 秒后顶栏应换成「仍在检索…」（实际「${await badgeText()}」）`);
+  assert((await footText()).includes("同步"), `兑底文案要说清桥被同步查询占住（实际「${await footText()}」）`);
+  const slowText = await page.locator(".fse-empty").innerText();
+  assert(slowText.includes("还在查"), `兑底时表体应写「还在查」（实际「${slowText.replace(/\s+/g, " ")}」）`);
+  assert(!slowText.includes("没找到"), `兑底时不得说「没找到」（实际「${slowText.replace(/\s+/g, " ")}」）`);
+  await page.screenshot({ path: path.join(OUT, "2f-slow.png"), animations: "disabled" });
+  log("2f-B 慢查询兑底 ok：2 秒后「仍在检索…」+ 同步查询的缘由");
+
+  // C. 回包到了：细条收掉、徐章换回计数、结果正常。
+  await until(async () => (await page.locator(".fse-body .fse-row").count()) === 1, 15000, "install 结果");
+  assert(!(await barShown()), "回包后细进度条应消失");
+  assert(!((await badgeText()) === "检索中…"), `回包后顶栏不该还写着「检索中…」（实际「${await badgeText()}」）`);
+  log("2f-C 回包后 ok：", await badgeText(), "|", await footText());
+
+  await setFseDelay(0);
+  await clearFseDelay();
+
   // ---- 3. 点一行 → 引用到输入框（路径进 composer）
   await page.locator(".fse-input").fill("quarterly");
   await until(

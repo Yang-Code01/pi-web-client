@@ -4660,6 +4660,18 @@ export const en: Dict = {
   "搜索文件名或路径…": "Search file name or path…",
   搜索范围: "Search scope",
   未建索引: "No index",
+  // D579：查询发出去到回包之间的「检索中」。
+  "检索中…": "Searching…",
+  "仍在检索…": "Still searching…",
+  "正在检索 {p1}": "Searching {p1}",
+  "正在检索「{p1}」…": "Searching for “{p1}”…",
+  "正在按修改时间列出…": "Listing by modified time…",
+  "仍在检索：桥端的索引查询是同步跑的，这一条可能正占着它":
+    "Still searching: the bridge runs index queries synchronously, so this one may be holding it up",
+  "还在查「{p1}」…": "Still looking for “{p1}”…",
+  "还在列…": "Still listing…",
+  "慢的通常是带路径的那类词：它得顺序读完整张索引表。":
+    "The slow ones are words containing a path separator: those read the whole index table in order.",
   正在建索引: "Building the index",
   "正在扫描：{p1} 项": "Scanning: {p1} items",
   没找到: "Nothing found",
