@@ -76,3 +76,37 @@ test("RunTracker tracks optimistic, progress, list sync, and clear transitions",
   tracker.clear("g2", "c2");
   assert.equal(tracker.keys().size, 0);
 });
+
+test("topoSortCases orders prerequisites first and handles cycles; groupSuites splits sub-suites", async () => {
+  const { dependentsMap, groupSuites, topoSortCases } = await import("../src/e2e/order.ts");
+  const sorted = topoSortCases([
+    { name: "TC-10", dependsOn: ["TC-00"] },
+    { name: "TC-02", dependsOn: ["TC-00"] },
+    { name: "TC-00", dependsOn: [] },
+  ]);
+  assert.deepEqual(
+    sorted.map((c) => c.name),
+    ["TC-00", "TC-02", "TC-10"],
+  );
+  assert.equal(dependentsMap(sorted).get("TC-00"), 2);
+
+  // 环路不死循环、不丢用例
+  const cyclic = topoSortCases([
+    { name: "B", dependsOn: ["A"] },
+    { name: "A", dependsOn: ["B"] },
+  ]);
+  assert.equal(cyclic.length, 2);
+
+  const suites = groupSuites(
+    [
+      { group: "G", suite: "媒体明細" },
+      { group: "G", suite: "プラン新規" },
+      { group: "G", suite: "媒体明細" },
+    ],
+    "G",
+  );
+  assert.deepEqual(
+    suites.map((s) => `${s.suite}:${s.count}`),
+    ["プラン新規:1", "媒体明細:2"],
+  );
+});

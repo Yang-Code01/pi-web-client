@@ -169,7 +169,7 @@ test("bundle execution emits e2e.run.progress with stage and live output tail, t
       entry: "run.cjs",
       files: {
         "run.cjs":
-          'const fs=require("fs"),path=require("path"); fs.writeFileSync(path.join(process.env.E2E_OUTPUT,"shot.png"),"png"); console.log("step-1-started"); setTimeout(() => { console.log("step-2-done"); }, 350);',
+          'const fs=require("fs"),path=require("path"); fs.mkdirSync(path.join(process.env.E2E_OUTPUT,"videos","_frames"),{recursive:true}); fs.writeFileSync(path.join(process.env.E2E_OUTPUT,"videos","_frames","001.png"),"frame"); fs.writeFileSync(path.join(process.env.E2E_OUTPUT,"shot.png"),"png"); console.log("step-1-started"); setTimeout(() => { console.log("step-2-done"); }, 350);',
       },
     },
   });
@@ -247,6 +247,39 @@ test("bundle execution emits e2e.run.progress with stage and live output tail, t
     afterRead?.runs?.[0]?.snapshot?.artifacts?.some((a) => a.rel === "output/shot.png"),
     "expected persisted artifacts in run snapshot",
   );
+  assert.ok(
+    !afterRead?.runs?.[0]?.snapshot?.artifacts?.some((a) => a.rel.includes("_frames")),
+    "expected _frames intermediate directory to be skipped from artifacts",
+  );
+});
+
+test("e2e.run.batch runs cases sequentially and continues after failure", async () => {
+  const { case: c1 } = await save({
+    group: "batchg",
+    name: "step-1-fail",
+    bundle: { engine: "node", entry: "a.cjs", files: { "a.cjs": "process.exit(1);" } },
+  });
+  const { case: c2 } = await save({
+    group: "batchg",
+    name: "step-2-pass",
+    bundle: { engine: "node", entry: "b.cjs", files: { "b.cjs": 'console.log("ok");' } },
+  });
+  const frames = [];
+  await handleE2eFrame(
+    {
+      type: "e2e.run.batch",
+      batchId: "b-1",
+      group: "batchg",
+      suite: "s1",
+      names: ["step-1-fail", "step-2-pass"],
+      confirmedBundles: { "step-1-fail": c1.command, "step-2-pass": c2.command },
+    },
+    { send: (x) => frames.push(x), broadcast: (x) => frames.push(x) },
+  );
+  const lastBatch = frames.filter((f) => f.type === "e2e.batch.progress").at(-1)?.batch;
+  assert.equal(lastBatch?.status, "done");
+  assert.equal(lastBatch?.items?.[0]?.status, "fail");
+  assert.equal(lastBatch?.items?.[1]?.status, "pass");
 });
 if (process.argv.includes("--python-smoke"))
   test("bundled bash launcher resolves the Python script without the publisher skill", async () => {

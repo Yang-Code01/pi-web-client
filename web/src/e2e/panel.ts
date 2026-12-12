@@ -7,12 +7,16 @@ import { icon } from "../icons.ts";
 import { renderMarkdown } from "../md.ts";
 import { tr } from "../i18n/index.ts";
 import type { SheetHost } from "../sheet-host.ts";
-import { caseColumn, paintCaseSlot, type CaseColumnOpts } from "./cases-column.ts";
+import { E2eBatchDialog, type BatchRunState } from "./batch-dialog.ts";
+import { caseColumn, paintCaseSlot, type CaseColumnOpts, type CaseColumnRow } from "./cases-column.ts";
 import { paintEditor, type Draft } from "./editor.ts";
+import { paintGroupsColumn } from "./groups-column.ts";
+import { topoSortCases } from "./order.ts";
 import { lastBadge, viewerRuns } from "./runs.ts";
 import { E2eRunDialog } from "./run-dialog.ts";
 import { RunTracker, runningBox, snapshotFromRun, type E2eRunState } from "./running-view.ts";
 import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
+import { blockedNoticeBox, viewerMetaBox } from "./viewer-meta.ts";
 import "./e2e.css";
 
 export interface E2eMeta {
@@ -22,6 +26,8 @@ export interface E2eMeta {
   cwd: string;
   expect: string;
   jira: string;
+  suite?: string;
+  dependsOn?: string[];
   tags: string[];
   createdAt: number;
   updatedAt: number;
@@ -82,6 +88,8 @@ interface E2eFrame {
   cwd?: string;
   expect?: string;
   jira?: string;
+  suite?: string;
+  dependsOn?: string[];
   tags?: string[];
   createdAt?: number;
   updatedAt?: number;
@@ -95,6 +103,7 @@ interface E2eFrame {
   message?: string;
   op?: string;
   running?: E2eRunState | E2eRunState[] | null;
+  batch?: BatchRunState;
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
@@ -107,6 +116,7 @@ export class E2eLibrary {
   private error: string | null = null;
   private mcp: { registered: boolean; name?: string; conflict?: boolean } = { registered: false };
   private group: string | null = null;
+  private suite: string | null = null;
   private name: string | null = null;
   private filter = "";
   private current: E2eCaseData | null = null;
@@ -122,6 +132,7 @@ export class E2eLibrary {
   private groupRename: { input: HTMLInputElement; from: string } | null = null;
   private readonly running = new RunTracker(() => this.root);
   private readonly runDialog: E2eRunDialog;
+  private readonly batchDialog: E2eBatchDialog;
   private els: Record<string, HTMLElement> = {};
 
   constructor(host: E2eHost) {
@@ -131,6 +142,13 @@ export class E2eLibrary {
       onRerun: (group, name) => {
         if (this.current?.group === group && this.current.name === name) void this.run(this.current);
       },
+      onAgentFix: (group, name) => this.runByAgent(group, name),
+      openPreview: (path) => this.host.openPreview?.(path),
+      flash: (text) => this.host.flash(text),
+    });
+    this.batchDialog = new E2eBatchDialog({
+      onAbort: (batchId) => this.host.send({ type: "e2e.run.batch.abort", batchId }),
+      onAgentFix: (group, name) => this.runByAgent(group, name),
       openPreview: (path) => this.host.openPreview?.(path),
       flash: (text) => this.host.flash(text),
     });
@@ -175,6 +193,9 @@ export class E2eLibrary {
         this.paint();
       }
     },
+    "e2e.batch.progress": (msg) => {
+      if (msg.batch) this.batchDialog.update(msg.batch);
+    },
     "e2e.ran": (msg) => this.onRan(msg),
     "e2e.run.blocked": (msg) => this.onBlocked(msg),
     "e2e.error": (msg) => this.onError(msg),
@@ -215,6 +236,8 @@ export class E2eLibrary {
         cwd: msg.cwd ?? "",
         expect: msg.expect ?? "",
         jira: msg.jira ?? "",
+        suite: msg.suite,
+        dependsOn: msg.dependsOn,
         tags: msg.tags ?? [],
         createdAt: msg.createdAt ?? 0,
         updatedAt: msg.updatedAt ?? 0,
@@ -315,10 +338,11 @@ export class E2eLibrary {
 
   private groupCases(): E2eMeta[] {
     const q = this.filter.trim().toLowerCase();
-    return this.cases
+    const list = this.cases
       .filter((c) => c.group === this.group)
-      .filter((c) => !q || [c.name, c.command, c.expect, c.jira].join(" ").toLowerCase().includes(q))
-      .sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+      .filter((c) => this.suite === null || (c.suite?.trim() ?? "") === this.suite)
+      .filter((c) => !q || [c.name, c.command, c.expect, c.jira, c.suite ?? ""].join(" ").toLowerCase().includes(q));
+    return topoSortCases(list);
   }
 
   // ---------------------------------------------------------------- 骨架
@@ -371,94 +395,48 @@ export class E2eLibrary {
   private paintGroups(): void {
     const host = this.els.groups;
     if (!host) return;
-    const top = host.querySelector<HTMLElement>(".e2e-list")?.scrollTop ?? 0; // 重画别把滚动位置归零
-    // 改名框里的 input 会被这次重画摘下来：记下焦点与光标，重挂之后接回去。
-    const editing = this.groupRename?.input ?? null;
-    const caret = editing && document.activeElement === editing ? (editing.selectionStart ?? 0) : null;
-    host.replaceChildren();
-    const head = el("div", "e2e-col-h");
-    head.append(el("span", "", tr("组")), el("span", "spacer"));
-    const add = el("button", "btn ghost e2e-add", tr("新建用例"));
-    add.type = "button";
-    add.onclick = () => void this.canLeaveDraft().then((ok) => ok && this.startNew());
-    head.append(add);
-    host.append(head);
-    if (!this.groups.length) {
-      host.append(el("div", "e2e-empty", this.loaded ? tr("还没有用例") : tr("读取中…")));
-      return;
-    }
-    const list = el("div", "e2e-list");
-    for (const g of this.groups) {
-      const row = el("button", `e2e-row${g.name === this.group ? " on" : ""}`);
-      row.type = "button";
-      row.append(el("span", "e2e-row-name", g.name), el("span", "e2e-count", String(g.n)));
-      row.title = tr("{p1} 条用例", { p1: g.n });
-      row.onclick = async () => {
-        if (!(await this.canLeaveDraft())) return;
-        this.group = g.name;
-        this.name = null;
-        this.current = null;
-        this.draft = null;
-        this.blocked = null;
-        this.groupRename = null;
-        // 筛选框是上一组留下的词：不清掉会把新组筛成「没有匹配的用例」，看着像这组是空的。
-        this.filter = "";
+    paintGroupsColumn({
+      host,
+      groups: this.groups,
+      cases: this.cases,
+      loaded: this.loaded,
+      currentGroup: this.group,
+      currentSuite: this.suite,
+      groupRename: this.groupRename,
+      onNew: () => void this.canLeaveDraft().then((ok) => ok && this.startNew()),
+      onPickGroup: (g, suite) => void this.pickGroup(g, suite),
+      onStartRename: (g) => {
+        const input = el("input", "e2e-input");
+        input.placeholder = tr("新的组名");
+        input.value = g;
+        this.groupRename = { input, from: g };
         this.paint();
-        const first = this.groupCases()[0];
-        if (first) this.read(g.name, first.name);
-      };
-      list.append(row);
-    }
-    host.append(list);
-    list.scrollTop = top;
-    host.append(this.groupRenameBox());
-    if (editing && caret !== null) {
-      editing.focus();
-      editing.setSelectionRange(caret, caret);
-    }
-  }
-
-  /** 「改组名」：没有组表，改名就是批量改这一组里每条用例的组名（D560 的代价段）。 */
-  private groupRenameBox(): HTMLElement {
-    const box = el("div", "e2e-rename");
-    if (this.groupRename) {
-      const { input, from } = this.groupRename;
-      // 不回填 `input.value`：每次 paint 都覆盖一遍会把用户正在敲的字冲掉。
-      const ok = el("button", "btn primary", tr("保存"));
-      ok.type = "button";
-      ok.onclick = () => {
-        const to = input.value.trim();
-        if (!to || to === from) {
-          this.groupRename = null;
-          this.paint();
-          return;
-        }
-        // `from` 用打开时记下的那一组：中途点过别的组也不能把人家整组改名。
+      },
+      onCommitRename: (from, to) => {
         this.host.send({ type: "e2e.group.rename", from, to });
         this.groupRename = null;
         this.paint();
-      };
-      const no = el("button", "btn ghost", tr("取消"));
-      no.type = "button";
-      no.onclick = () => {
+      },
+      onCancelRename: () => {
         this.groupRename = null;
         this.paint();
-      };
-      box.append(input, ok, no);
-      return box;
-    }
-    if (!this.group) return box;
-    const ren = el("button", "btn ghost e2e-rename-btn", tr("改组名"));
-    ren.type = "button";
-    ren.onclick = () => {
-      const input = el("input", "e2e-input");
-      input.placeholder = tr("新的组名");
-      input.value = this.group ?? "";
-      this.groupRename = { input, from: this.group ?? "" };
-      this.paint();
-    };
-    box.append(ren);
-    return box;
+      },
+    });
+  }
+
+  private async pickGroup(group: string, suite: string | null): Promise<void> {
+    if (!(await this.canLeaveDraft())) return;
+    this.group = group;
+    this.suite = suite;
+    this.name = null;
+    this.current = null;
+    this.draft = null;
+    this.blocked = null;
+    this.groupRename = null;
+    this.filter = "";
+    this.paint();
+    const first = this.groupCases()[0];
+    if (first) this.read(group, first.name);
   }
 
   private paintCases(): void {
@@ -474,6 +452,7 @@ export class E2eLibrary {
       host: this.els.cases,
       filter: this.filter,
       group,
+      suite: this.suite,
       current: this.name,
       loaded: this.loaded,
       rows: this.groupCases(),
@@ -492,6 +471,7 @@ export class E2eLibrary {
         this.paint();
         this.read(g, name);
       },
+      onRunAll: (rows) => void this.runBatch(rows),
       publishFoot: (names) => publishGroupButton(this.host, group ?? "", names),
     };
   }
@@ -541,8 +521,40 @@ export class E2eLibrary {
     const active = this.running.get(one.group, one.name);
     if (active) wrap.append(runningBox(active, () => this.runDialog.open(active)));
     if (this.error) wrap.append(el("div", "e2e-error", this.error));
-    if (this.blocked?.group === one.group && this.blocked.name === one.name) wrap.append(this.blockedBox(one));
-    wrap.append(this.viewerMeta(one));
+    if (this.blocked?.group === one.group && this.blocked.name === one.name) {
+      wrap.append(
+        blockedNoticeBox(this.blocked.name, {
+          onSwitch: () => {
+            const sid = this.blocked?.sessionId ?? "";
+            this.blocked = null;
+            if (this.root?.isConnected) this.host.close();
+            if (sid) this.host.openSession(sid);
+          },
+          onForce: () => {
+            this.blocked = null;
+            this.host.send({
+              type: "e2e.run",
+              group: one.group,
+              name: one.name,
+              cwd: this.host.sessionCwd(),
+              force: true,
+            });
+            this.paint();
+          },
+          onCancel: () => {
+            this.blocked = null;
+            this.paint();
+          },
+        }),
+      );
+    }
+    wrap.append(
+      viewerMetaBox(one, (group, dep) => {
+        this.name = dep;
+        this.paint();
+        this.read(group, dep);
+      }),
+    );
     const md = el("div", "e2e-md md");
     md.append(renderMarkdown(one.body || ""));
     wrap.append(
@@ -571,9 +583,13 @@ export class E2eLibrary {
       const run = el("button", "btn primary", busy ? tr("运行中…") : tr("自动执行"));
       run.type = "button";
       run.disabled = busy;
-      run.title = busy ? tr("正在后台执行用例包") : tr("新开一个会话（名字 = 用例名），把第一句替你发出去");
+      run.title = busy ? tr("正在后台执行用例包") : tr("直接运行本地脚本（无 AI）");
       run.onclick = () => this.run(one);
-      acts.append(run);
+      const agent = el("button", "btn e2e-agent-btn", tr("交给 Agent 执行"));
+      agent.type = "button";
+      agent.title = tr("新开会话由 AI 执行并自动诊断修复失败原因直至通过");
+      agent.onclick = () => this.runByAgent(one.group, one.name);
+      acts.append(run, agent);
     } else {
       const hand = el("button", "btn primary", tr("交给 agent 做"));
       hand.type = "button";
@@ -614,65 +630,6 @@ export class E2eLibrary {
     return del;
   }
 
-  private viewerMeta(one: E2eCaseData): HTMLElement {
-    const meta = el("div", "e2e-meta");
-    meta.append(this.metaRow(tr("命令"), one.command || tr("（无：手工用例）")));
-    meta.append(this.metaRow(tr("工作目录"), one.cwd || tr("（不填 = 当前会话的 cwd）")));
-    if (one.expect) meta.append(this.metaRow(tr("期望"), one.expect));
-    if (one.jira) meta.append(this.metaRow(tr("票号"), one.jira));
-    if (one.tags?.length) meta.append(this.metaRow(tr("标签"), one.tags.join(" · ")));
-    if (one.dir) meta.append(this.metaRow(tr("位置"), one.dir));
-    if (one.cwdMissing) {
-      meta.append(
-        el(
-          "div",
-          "e2e-warn",
-          tr("这台机器上没有「{p1}」：那是发布者机器上的路径；执行时会落在当前会话的目录里。", { p1: one.cwd }),
-        ),
-      );
-    }
-    return meta;
-  }
-
-  /** 同名会话在跑（D563）：给「切过去 / 再开一个」，不默默开第二份。 */
-  private blockedBox(one: E2eCaseData): HTMLElement {
-    const box = el("div", "e2e-blocked");
-    box.append(
-      el("div", "", tr("这条用例已经有一个会话在跑（名字 = {p1}）。", { p1: this.blocked?.name ?? one.name })),
-    );
-    const go = el("button", "btn primary", tr("切过去"));
-    go.type = "button";
-    go.onclick = () => {
-      const sid = this.blocked?.sessionId ?? "";
-      this.blocked = null;
-      if (this.root?.isConnected) this.host.close();
-      if (sid) this.host.openSession(sid);
-    };
-    const again = el("button", "btn", tr("再开一个"));
-    again.type = "button";
-    again.onclick = () => {
-      this.blocked = null;
-      this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd(), force: true });
-      this.paint();
-    };
-    const no = el("button", "btn ghost", tr("取消"));
-    no.type = "button";
-    no.onclick = () => {
-      this.blocked = null;
-      this.paint();
-    };
-    const acts = el("div", "e2e-acts");
-    acts.append(go, again, no);
-    box.append(acts);
-    return box;
-  }
-
-  private metaRow(label: string, value: string): HTMLElement {
-    const row = el("div", "e2e-meta-row");
-    row.append(el("span", "e2e-meta-k", label), el("span", "e2e-meta-v", value));
-    return row;
-  }
-
   // ---------------------------------------------------------------- 动作
 
   private startNew(): void {
@@ -686,6 +643,8 @@ export class E2eLibrary {
       cwd: this.host.sessionCwd() ?? "",
       expect: "",
       jira: "",
+      suite: this.suite ?? "",
+      dependsOn: "",
       body: "",
     };
     this.draftBase = draftKey(this.draft);
@@ -703,6 +662,8 @@ export class E2eLibrary {
       cwd: one.cwd,
       expect: one.expect,
       jira: one.jira,
+      suite: one.suite ?? "",
+      dependsOn: (one.dependsOn ?? []).join(", "),
       body: one.body,
     };
     this.draftBase = draftKey(this.draft);
@@ -735,6 +696,10 @@ export class E2eLibrary {
     }
     this.error = null;
     const renamed = d.from && (d.from.group !== group || d.from.name !== name);
+    const dependsOn = d.dependsOn
+      .split(/[,，\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     this.host.send({
       type: "e2e.save",
       group,
@@ -743,6 +708,8 @@ export class E2eLibrary {
       cwd: d.cwd,
       expect: d.expect,
       jira: d.jira,
+      suite: d.suite.trim(),
+      dependsOn,
       // 新建：让桥区分「新建」与「原地覆盖」，同名时报错而不是把手写那条的字段冲掉。
       ...(d.isNew ? { create: true } : {}),
       // 已有用例的正文一律交回去（清空是有效操作）；新建时留空才让桥写骨架。
@@ -778,6 +745,46 @@ export class E2eLibrary {
     this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd(), confirmedBundle });
   }
 
+  private async runBatch(rows: CaseColumnRow[]): Promise<void> {
+    if (!this.group || !rows.length) return;
+    if (
+      !(await askConfirm({
+        title: tr("按依赖顺序执行全部 {p1} 条用例？", { p1: rows.length }),
+        body:
+          rows.map((r, i) => `${i + 1}. ${r.name}`).join("\n") +
+          "\n\n" +
+          tr("代码将以你的权限在本机顺序运行，单条失败会继续跑完其余用例。"),
+        ok: tr("全部执行"),
+        danger: true,
+      }))
+    )
+      return;
+    const batchId = `batch-${Date.now()}`;
+    const confirmedBundles: Record<string, string> = {};
+    for (const r of rows) confirmedBundles[r.name] = r.command;
+    this.batchDialog.open({
+      id: batchId,
+      group: this.group,
+      suite: this.suite ?? "",
+      status: "running",
+      startedAt: Date.now(),
+      items: rows.map((r) => ({ name: r.name, status: "pending" })),
+    });
+    this.host.send({
+      type: "e2e.run.batch",
+      batchId,
+      group: this.group,
+      suite: this.suite ?? "",
+      names: rows.map((r) => r.name),
+      confirmedBundles,
+    });
+  }
+
+  private runByAgent(group: string, name: string): void {
+    this.error = null;
+    this.host.send({ type: "e2e.run.agent", group, name, cwd: this.host.sessionCwd() });
+  }
+
   /** 手工用例：只预填不发送（D559）。 */
   private handoff(one: E2eCaseData): void {
     const where = one.dir ? `${one.dir}/CASE.md` : "CASE.md";
@@ -795,5 +802,5 @@ export class E2eLibrary {
 
 /** 草稿的「内容指纹」：判脏、判是不是同一份都靠它。 */
 function draftKey(d: Draft): string {
-  return JSON.stringify([d.group, d.name, d.command, d.cwd, d.expect, d.jira, d.body]);
+  return JSON.stringify([d.group, d.name, d.command, d.cwd, d.expect, d.jira, d.suite, d.dependsOn, d.body]);
 }
