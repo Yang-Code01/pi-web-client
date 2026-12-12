@@ -11582,3 +11582,23 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** 新增 `probes/peer-readers-modal.mjs`：fixture 桥（`PI_WEB_STATE` / `PI_AGENT_DIR` / `PI_PEER_STATE` 全在 `.scratch/`，不碰 `~/.pi`、`~/.pi-peer`）+ 一个 1 我自己 + 15 个成员的群、只有 1 人读了那条消息，点开「N 人已读」后量几何并截图。断言：弹层四边都在视口里、标题栏与底栏整条在视口里、正文是滚动容器（封顶时 `scrollHeight > clientHeight`）、最大化之后仍在视口里。
 
 修前（1000×700）：`top=-47.6`、`bottom=747.6`（视口 700），最大化按钮 Playwright 报 `element is outside of the viewport` —— 点不到。修后：`top=21`、`bottom=679`、正文 `scrollH=684 / clientH=547`，全绿。`PROBE_BEFORE=1` 会把旧的**高度**规则注回去（640px 宽度不注回去 —— 宽度由单独那条 `min(640, 视口 - 32)` 断言守着），并跳过「最大化」那一步：旧规则下那一排按钮在视口外，Playwright 点不动会直接抛。跳过之后它按预期打出 **5 项红**（顶边 / 底边 / 标题栏 / 底栏 / 正文滚动），退出码非 0。截图 `.scratch/peer-readers/readers-1000x700-before.png` 与用户那张一致。另外单独断言「本页给了 `::-webkit-scrollbar` 宽度」＝8px：headless 用的是 overlay 滚动条，`offsetWidth - clientWidth` 恒为 0（带样式也一样，实测过），所以只能查样式在不在，判不了就如实说判不了。1440×900 / 800×600 / 560×640 三档也全绿。`npm --prefix web run typecheck`（含 `viewport-units-unit` / `ui-style-unit` / `peer-dialog-unit`）、`npm run lint` 通过。
+## D579 改了 `models.json` 不用等缓存过期：桥盯住这个文件，内容一变就重取并广播（用户 2026-12-12「模型更新了，但是本地配置的模型列表没有更新」）
+
+**问题。** 用户在面板那边同步了上游模型（`copilot-api-panel` 的 `sync-models` 改写 `~/.pi/agent/models.json`，24 → 30 个），网页上点开模型面板还是老的那几个。排查下来 `models.json` 完全没问题（用同样的 `pi --mode rpc -ne` 子进程问一遍，30 个都在），卡的是两层缓存：
+
+1. **桥的模型目录缓存 10 分钟**（D150 的 `MODEL_TTL_MS`），而目录正是从 `models.json` 读的；
+2. **页面手里的列表只在连接时更新**：bridge 只在握手时推 `catalog`，模型面板只有在**列表为空**时才会再问一次（`web/src/model-sheet.ts` 的 `models.length === 0`），所以重开面板、甚至 F5 都可能仍是旧的 —— F5 走的是 `modelsFast(false)`，缓存没过期就还是旧列表。
+
+用户能看到的唯一出路是「等 10 分钟再刷新页面」，而没有任何地方写着这件事。
+
+**决定。** 桥新增 `bridge/src/models-watch.ts`：`watchModelsFile(file, onChange)` 盯 `<agentDir>/models.json`，启动时挂上，内容一变就 `refreshCatalog(true)`（作废两段缓存 + 逐条连接各推一次）。要点：
+
+- **轮询路径、不 `watch` inode**：编辑器常「写临时文件 → rename 覆盖」，盯 inode 的 watch 会跟着旧文件消失；文件一开始不存在也没关系（`models.json` 是可选文件）。
+- **先比 `mtime + size`，再比内容 sha1**：NTFS 的 mtime 按块更新，紧挨着两次写可能拿同一个 mtime，长度补上；而字节没变的重写（编辑器空保存、`git checkout` 回同一份）**不算改动** —— 一次刷新要起两个 pi 子进程（快 1–2 s / 全 12–15 s），不该为空转买单。
+- **300ms 合并**：编辑器一次保存可能触发多笔写，只重取一次。
+
+**为什么不改成「关掉缓存」或「面板加刷新按钮」。** 关缓存意味着每次打开面板都起两个 pi 子进程；加按钮则要用户先知道「我得点一下」。文件本身变了才是那个唯一值得重取的事件，盯它最省事也最准确。
+
+**代价 / 可改。** ①轮询间隔 2 s（`persistent: false`，不挡进程退出），即改完文件最多 2 s + 300ms 生效；②重取一次的代价是那两个子进程，文件被脚本反复改写（几十秒内几十次）时合并窗口之外仍可能连着起几轮 —— 真要防得加更长的冷却，现在没有必要；③只盯全局 `models.json`，`PI_CODING_AGENT_DIR` 指到别处时盯的也是那一份。
+
+**验证。** `npm run test:models` 新增 `bridge/tests/models-watch-unit.mjs`：文件不存在时也能盯上并回调、内容变了回调、连写三笔合并成一次、同一份字节重写不回调、`stop()` 后不再回调。端到端手验（隔离实例，真 `~/.pi/agent/models.json`）：往 provider 里塞一个假模型，**2.7 秒**后收到含它的新 `catalog` 帧，bridge.log 跟着多一行 `catalog: fast 58 / full 58`；还原文件后目录又回到原样。同一套流程在真实页面上重跑一遍：模型面板里搜索那个假模型，**1.9 秒**就出现在列表里（中途没有刷新页面），还原后又消失了。

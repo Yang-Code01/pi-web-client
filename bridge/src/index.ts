@@ -23,6 +23,7 @@ import {
   verifyPassphrase,
 } from "./auth.ts";
 import { stateDir } from "./paths.ts";
+import { watchAgentModels } from "./models-watch.ts";
 import { entryPage } from "./subpages.ts";
 import { noticesText } from "./notices.ts";
 import { describeContextError } from "./context-policy.ts";
@@ -46,8 +47,7 @@ import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
 import { contextLogApi } from "./context-log.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
-import { entriesToItems } from "./items.ts";
-import type { Item } from "./items.ts";
+import { entriesToItems, type Item } from "./items.ts";
 import { loadEntries, type SessionEntry } from "./sessionfile.ts";
 import { copilotFromEntries } from "./copilot-credits.ts";
 import { planReplayFromEntries, type PlanSnapshot } from "./execplan.ts";
@@ -91,7 +91,7 @@ import {
   gitState,
   type GitOpParams,
 } from "./gitops.ts";
-import { cachedPrHeads, listPullRequests, pullRequestInfo, remotePrHeads } from "./gitpr.ts";
+import { cachedPrHeads, listPullRequests, localRepoName, pullRequestInfo, remotePrHeads } from "./gitpr.ts";
 import {
   cancelReview,
   cleanRuns,
@@ -138,7 +138,6 @@ import {
 import { lsRemoteHead } from "./gitremote.ts";
 import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
-import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
 import { createBridgeLog, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
 import {
@@ -3496,6 +3495,7 @@ async function main(): Promise<void> {
   const refreshCatalog = (bustCache: boolean): void => {
     for (const client of wss.clients) void pushCatalog(client as WebSocket, { bustCache });
   };
+  watchAgentModels(() => refreshCatalog(true)); // models.json 一变就整份重取并广播（见 models-watch.ts）
 
   // Terminals live in the bridge, not in a connection: a page reload re-attaches and replays output.
   // 有壳时（#813 A）真正起 shell 的是壳：脑只留一个遥控器（RemoteTerminals），换脑不丢终端。
