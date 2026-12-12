@@ -143,9 +143,9 @@ export function knownGhPaths(
   return ["/usr/bin/gh", "/usr/local/bin/gh", "/snap/bin/gh", "/opt/gh/bin/gh", "/home/linuxbrew/.linuxbrew/bin/gh"];
 }
 
-/** PATH 里找 `gh`，**跳过我们自己的 bin 目录**（否则解析出的是自己的壳，壳再去 exec 它）。 */
+/** PATH 里找 `gh`，**跳过我们自己的 bin 目录**（否则解析出的是自己的壳，壳再去 exec 它）。Windows 上只认 `.exe`：execFile 起不了 `.cmd` / 无扩展名 shim（`spawn EINVAL`）。 */
 function findRealGh(skipDir?: string): string | null {
-  const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  const exts = process.platform === "win32" ? [".exe"] : [""];
   const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
   const skip = skipDir ? path.resolve(skipDir) : "";
   for (const dir of dirs) {

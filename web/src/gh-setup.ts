@@ -110,6 +110,8 @@ export class GhSetupStore {
   private send: (frame: unknown) => void;
   private onChange: () => void;
   private onPatSaved: () => void;
+  /** `ensure()` 是否已经自动问过 —— 失败帧不建 `setup`，不能靠它挡住下一次重画。 */
+  private probed = false;
 
   constructor(
     send: (frame: unknown) => void,
@@ -122,14 +124,15 @@ export class GhSetupStore {
     this.onPatSaved = onPatSaved;
   }
 
-  /** 只问一次；之后靠 `gh.setup.status` 帧（安装/登录完成时桥会广播）。 */
+  /** 只自动问一次；失败也不在每次重画时重问（重试走卡片上的「重新检测」）。 */
   ensure(): void {
-    if (this.setup || this.loading) return;
+    if (this.setup || this.loading || this.probed) return;
     this.refresh();
   }
 
   refresh(): void {
     if (this.loading) return;
+    this.probed = true;
     this.loading = true;
     this.error = "";
     this.send({ type: "gh.setup.status" });

@@ -1147,7 +1147,7 @@ export class ChatView {
   }
 
   /** 点「载入更早」：加载中按钮是灰的，所以连点也只会发一个请求（#220）。 */
-  private loadOlder(): void {
+  loadOlder(): void {
     if (!this.hasOlder || this.loadingOlder || !this.topId) return;
     this.loadingOlder = true;
     this.renderMore();
