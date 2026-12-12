@@ -14938,8 +14938,6 @@ body.row-resizing {
   gap: 8px;
   min-width: 0;
   width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
 }
 
 /* D571：用例库要把 .settings-body 让给三栏，自己滚；面板本身不滚。 */
@@ -20496,14 +20494,13 @@ body.row-resizing {
    几何从 dshmarket 的 Market.module.css 与 1440×900 宿主实测里拿：
    内容宽 960 / 三列卡片 310.66 / 列距 10 / 卡片圆角 18（本项目的八档，原图是 20）/ 内边距 12 14 /
    标题 14·20·500 / 正文 12·17 / 标签 11·17 / 搜索框高 32·圆角 12 / 内层页签高 32·字号 13。配色换成本项目
-   的暗色令牌，但层级、间距与尺寸不改。 */
+   的暗色令牌，但层级、间距与尺寸不改。两处例外是有意放宽（fix/ext-content-follow-width）：
+   内容宽不再是 960（随窗框铺满），列数封顶从 3 放宽到 5（见 pluginmarket.ts 的 masonryColumns）。 */
 .mk-root {
   --mk-radius-xl: 18px;
   --mk-radius-lg: 12px;
   --mk-radius-sm: 8px;
   width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
   min-width: 0;
   color: var(--text);
   font: 13px/1.5 var(--sans);
