@@ -1,8 +1,9 @@
 /**
- * 局域网市场的筛选栏与行（D558）：界面这一半 —— 左侧竖排筛选栏 + 右侧「搜索 / 排序 / 行列表」。
+ * 局域网市场的侧栏与卡片（D582）：界面这一半 —— 左侧类型 / 分类导航 + 右侧「搜索 / 排序 / 卡片网格」。
  *
  * 筛选与排序的判据在 `lan-market-query.ts`（那边不碰 DOM，能在 node 里单测）；这里只管画。
- * 原始取舍见那份文件头。
+ * 2026-12 重设计（用户选原型 A）：类型从右栏的一排胶囊挪进侧栏导航（带条数），分类改成侧栏
+ * 多选勾选，条目从密集文字行换成卡片 —— 图标磁贴、两行截断的描述、底部发布者与大小。
  */
 import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
@@ -21,8 +22,9 @@ import {
 import type { LanMarketItem } from "./ext-manager.ts";
 
 export * from "./lan-market-query.ts";
+
 export interface LanMarketBodyOpts {
-  /** 全部条目（算分类条数用）。 */
+  /** 全部条目（算导航条数用）。 */
   items: LanMarketItem[];
   /** `applyLanFilter` 的结果（已排序）。 */
   filtered: LanMarketItem[];
@@ -33,73 +35,86 @@ export interface LanMarketBodyOpts {
   onChange: () => void;
   /** 只改批次（「再显示 30 条」）。 */
   onVisible: (n: number) => void;
-  /** 一条条目怎么画（行本体还在 ext-manager：安装 / 卸载 / 删除都在那边）。 */
-  rowOf: (it: LanMarketItem) => HTMLElement;
+  /** 一张卡片怎么画（安装 / 卸载 / 删除的动作还在 ext-manager：`LanRowActions`）。 */
+  cardOf: (it: LanMarketItem) => HTMLElement;
 }
 
 /**
- * 搭出这一栏：左侧竖排筛选栏（分类 / 类型 / 只看已安装）+ 右侧搜索、排序、计数、行列表。
- * 返回的容器由调用方 `append` 进面板；行列表与分页按钮都已经画好。
+ * 搭出这一栏：左侧导航（类型 / 分类 / 只看已安装）+ 右侧搜索、排序、计数、卡片网格。
+ * 容器由调用方 `append` 进面板；分页按钮也已经画好。
  */
 export function lanMarketBody(o: LanMarketBodyOpts): HTMLElement {
   // 容器查询要一个能做容器的祖先：`.lan-market-box` 自己 `container-type: inline-size`，
-  // 窄到放不下两列时由 `.lan-market` 的 `@container` 规则折成顶部一行（D558 的代价段）。
+  // 窄到放不下两列时由 `.lan-market` 的 `@container` 规则把导航折到上方（D263）。
   const box = el("div", "lan-market-box");
   const root = el("div", "lan-market");
-  root.append(lanRail(o), lanList(o));
+  root.append(lanSide(o), lanMain(o));
   box.append(root);
   return box;
 }
 
-function lanRail(o: LanMarketBodyOpts): HTMLElement {
-  const { filter: f } = o;
-  const rail = el("aside", "lan-rail");
-  // 分类与「全部」的条数都只数「分类以外」的筛选已经命中的那些，不然切了类型后胶囊条数对不上。
-  const scope = filterExceptCats(o.items, f);
-  const cats = lanCategories(scope);
-  const all = el("button", `lan-pill${f.cats.length ? "" : " on"}`, tr("全部 ({p1})", { p1: scope.length }));
-  all.type = "button";
-  all.onclick = () => {
-    f.cats = [];
-    o.onChange();
-  };
-  // 选中但这次没数据的分类也要有胶囊：条目下线后胶囊消失、筛选项还在，列表会是「没有符合的条目」
-  // 却找不到任何被选中的东西。
-  const seen = new Set(cats.map((c) => c.name));
-  for (const name of f.cats) if (!seen.has(name)) cats.push({ name, n: 0 });
-  const catWrap = el("div", "lan-pills");
-  catWrap.append(all);
-  for (const c of cats) {
-    const name = c.name || tr("未分类");
-    const on = f.cats.includes(c.name);
-    const pill = el("button", `lan-pill${on ? " on" : ""}`, `${name} (${c.n})`);
-    pill.type = "button";
-    pill.title = c.name ? tr("按一级分类筛选：{p1}", { p1: c.name }) : tr("没有填分类的条目");
-    pill.onclick = () => {
-      f.cats = on ? f.cats.filter((x) => x !== c.name) : [...f.cats, c.name];
-      o.onChange();
-    };
-    catWrap.append(pill);
-  }
-  const catGroup = el("div", "lan-rail-group");
-  catGroup.append(el("div", "lan-rail-h", tr("分类")), catWrap);
-  rail.append(catGroup);
+/* ------------------------------------------------------------------ 侧栏 */
 
-  const typeWrap = el("div", "lan-pills");
+/** 侧栏：类型（单选、带条数）+ 分类（多选勾选）+ 只看已安装。条数只数「类型以外」筛过的条目。 */
+function lanSide(o: LanMarketBodyOpts): HTMLElement {
+  const side = el("aside", "lan-side");
+  const scope = filterExceptCats(o.items, { ...o.filter, type: "" });
+  side.append(lanSideTypes(o, scope), lanSideCats(o, scope), lanSideInstalled(o));
+  return side;
+}
+
+function lanSideTypes(o: LanMarketBodyOpts, scope: LanMarketItem[]): HTMLElement {
+  const f = o.filter;
+  const group = el("div", "lan-side-group");
+  group.append(el("div", "lan-side-h", tr("类型")));
+  const items = el("div", "lan-side-items");
+  const counts = new Map<string, number>();
+  for (const it of scope) counts.set(it.type, (counts.get(it.type) ?? 0) + 1);
   for (const t of LAN_PLUGIN_TYPES) {
-    const pill = el("button", `lan-pill${f.type === t.id ? " on" : ""}`, tr(t.label));
-    pill.type = "button";
-    pill.onclick = () => {
+    const n = t.id ? (counts.get(t.id) ?? 0) : scope.length;
+    const b = el("button", `lan-side-item${f.type === t.id ? " on" : ""}`);
+    b.type = "button";
+    b.append(lanTypeIcon(t.id || "all"), el("span", "", tr(t.label)), el("span", "lan-side-n", String(n)));
+    b.onclick = () => {
       f.type = t.id;
       o.onChange();
     };
-    typeWrap.append(pill);
+    items.append(b);
   }
-  const typeGroup = el("div", "lan-rail-group");
-  typeGroup.append(el("div", "lan-rail-h", tr("类型")), typeWrap);
-  rail.append(typeGroup);
+  group.append(items);
+  return group;
+}
 
-  const only = el("label", "lan-only");
+/** 分类勾选：条数与「全部」都只数分类以外筛过的条目，切了类型后数字跟着变（D558 的老理由）。 */
+function lanSideCats(o: LanMarketBodyOpts, scope: LanMarketItem[]): HTMLElement {
+  const f = o.filter;
+  const group = el("div", "lan-side-group");
+  group.append(el("div", "lan-side-h", tr("分类")));
+  const cats = lanCategories(scope);
+  // 选中但这次没数据的分类也要有行：条目下线后勾选消失、筛选还在，列表会空且看不出为什么。
+  const seen = new Set(cats.map((c) => c.name));
+  for (const name of f.cats) if (!seen.has(name)) cats.push({ name, n: 0 });
+  for (const c of cats) {
+    const name = c.name || tr("未分类");
+    const on = f.cats.includes(c.name);
+    const label = el("label", "lan-side-check");
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = on;
+    cb.title = c.name ? tr("按一级分类筛选：{p1}", { p1: c.name }) : tr("没有填分类的条目");
+    cb.onchange = () => {
+      f.cats = on ? f.cats.filter((x) => x !== c.name) : [...f.cats, c.name];
+      o.onChange();
+    };
+    label.append(cb, el("span", "", name), el("span", "lan-side-n", `(${c.n})`));
+    group.append(label);
+  }
+  return group;
+}
+
+function lanSideInstalled(o: LanMarketBodyOpts): HTMLElement {
+  const f = o.filter;
+  const label = el("label", "lan-only");
   const cb = el("input");
   cb.type = "checkbox";
   cb.checked = f.installed;
@@ -107,10 +122,232 @@ function lanRail(o: LanMarketBodyOpts): HTMLElement {
     f.installed = cb.checked;
     o.onChange();
   };
-  only.append(cb, el("span", "", tr("只看已安装")));
-  rail.append(only);
-  return rail;
+  label.append(cb, el("span", "", tr("只看已安装")));
+  return label;
 }
+
+/** 类型的线性图标（24 网格 / 1.5 stroke / currentColor，照 UI-STYLE 的手绘规范）。 */
+function lanTypeIcon(t: string): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const paths: Record<string, string[]> = {
+    all: ["M4 4h7v7H4V4zM13 4h7v7h-7V4zM4 13h7v7H4v-7zM13 13h7v7h-7v-7z"],
+    skill: ["M13 2 4.5 12.5H11L9.5 22 19 10h-6.5L13 2z"],
+    extension: ["M12 2.5 20 7v10l-8 4.5L4 17V7l8-4.5z", "M12 11.5 20 7M12 11.5v10M12 11.5 4 7"],
+    mcp: ["M4 4h16v6H4V4zM4 14h16v6H4v-6zM8 7h.01M8 17h.01"],
+    e2e: ["M5 4h14v16H5V4zM9 9l2 2 4-4M9 16h6"],
+  };
+  for (const d of paths[t] ?? paths.all) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+/* ------------------------------------------------------------------ 主区 */
+
+function lanMain(o: LanMarketBodyOpts): HTMLElement {
+  const { filter: f } = o;
+  const main = el("div", "lan-main");
+  const tools = el("div", "lan-tools");
+  tools.append(
+    lanSearchBox({
+      value: f.q,
+      onCommit: (q) => {
+        f.q = q;
+        o.onChange();
+      },
+    }),
+  );
+  const sort = el("select", "lan-sort");
+  sort.title = tr("排序");
+  for (const s of SORTS) {
+    const opt = el("option", "", tr(s.label));
+    opt.value = s.id;
+    sort.append(opt);
+  }
+  sort.value = f.sort;
+  sort.onchange = () => {
+    f.sort = sort.value as LanSort;
+    o.onChange();
+  };
+  tools.append(sort);
+  const total = o.filtered.length;
+  const shown = Math.min(o.visible, total);
+  tools.append(
+    el(
+      "div",
+      "lan-count",
+      total > shown
+        ? tr("已加载 {p1} / 共 {p2}（再显示 {p3} 条）", { p1: shown, p2: total, p3: Math.min(LAN_PAGE, total - shown) })
+        : tr("共 {p1} 条", { p1: total }),
+    ),
+  );
+  main.append(tools);
+  if (!total) {
+    main.append(el("div", "settings-hint", tr("没有符合筛选的条目")));
+    return main;
+  }
+  const grid = el("div", "lan-cards");
+  for (const it of o.filtered.slice(0, shown)) grid.append(o.cardOf(it));
+  main.append(grid);
+  if (shown < total) {
+    const more = el("button", "btn", tr("再显示 {p1} 条", { p1: Math.min(LAN_PAGE, total - shown) }));
+    more.type = "button";
+    more.onclick = () => o.onVisible(shown + LAN_PAGE);
+    main.append(more);
+  }
+  return main;
+}
+
+/* ------------------------------------------------------------------ 卡片 */
+
+/** 市场里的一张卡片：图标磁贴 + 名称 / 版本 / 徽标 + 两行描述 + 底部发布者、大小与动作。 */
+export function lanMarketCard(it: LanMarketItem, a: LanRowActions): HTMLElement {
+  const card = el("article", "lan-card");
+  card.title = tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
+    p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`,
+    p2: it.providerLabel || tr("本机"),
+    p3: it.sha256.slice(0, 12),
+  });
+  card.append(lanCardHead(it), lanCardBody(it), lanCardFoot(it, a));
+  return card;
+}
+
+function lanCardHead(it: LanMarketItem): HTMLElement {
+  const top = el("div", "lan-card-top");
+  const tile = el("span", `lan-tile lan-tile-${it.type}`);
+  tile.append(lanTypeIcon(it.type));
+  const head = el("div", "lan-card-head");
+  const name = el("div", "lan-card-name");
+  name.append(el("strong", "", it.name || it.id), el("span", "lan-ver", `v${it.version}`));
+  for (const b of lanBadges(it)) name.append(b);
+  head.append(name);
+  head.append(el("div", "lan-card-sub", [tr(lanTypeLabel(it.type)), it.category || tr("未分类")].join(" · ")));
+  top.append(tile, head);
+  return top;
+}
+
+/** 状态徽标：已安装（绿）/ 有新版本、需填变量（橙）/ 需联网（灰）。 */
+function lanBadges(it: LanMarketItem): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  if (it.installed)
+    out.push(el("span", `lan-badge ${it.hasUpdate ? "warn" : "ok"}`, it.hasUpdate ? tr("有新版本") : tr("已安装")));
+  if (it.needsVars) out.push(el("span", "lan-badge warn", tr("需填变量")));
+  if (it.needsNetwork) out.push(el("span", "lan-badge", tr("需联网")));
+  return out;
+}
+
+function lanCardBody(it: LanMarketItem): HTMLElement {
+  const wrap = el("div", "lan-card-body");
+  wrap.append(el("p", "lan-card-desc", it.description || tr("（没有描述）")));
+  const extra = [
+    it.dependencies ? tr("依赖：{p1}", { p1: it.dependencies }) : "",
+    it.notes ? tr("备注：{p1}", { p1: it.notes }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (extra) wrap.append(el("div", "lan-card-extra", extra));
+  return wrap;
+}
+
+function lanCardFoot(it: LanMarketItem, a: LanRowActions): HTMLElement {
+  const who = it.nickname || it.hostname;
+  const av = el("i", "lan-av", (who || "?").slice(0, 1).toUpperCase());
+  av.title = who;
+  const meta = [it.delivery === "archive" ? formatBytes(it.size) : tr("无实体包"), lanDay(it.at)]
+    .filter(Boolean)
+    .join(" · ");
+  const pub = el("span", "lan-pub");
+  pub.append(av, el("span", "", who));
+  const foot = el("div", "lan-card-foot");
+  foot.append(pub, el("span", "lan-meta", meta), el("span", "grow"));
+  for (const node of lanCardActs(it, a)) foot.append(node);
+  return foot;
+}
+
+function lanDay(at: number): string {
+  if (!at) return "";
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+/** 动作区：回归用例先给「执行」，然后 安装 / 更新；卸载、删除是两步确认的告警态。 */
+function lanCardActs(it: LanMarketItem, a: LanRowActions): HTMLElement[] {
+  const acts: HTMLElement[] = [];
+  const go = runButton(it, a);
+  if (go) acts.push(go);
+  if (!it.installed || it.hasUpdate) {
+    const install = el("button", "btn primary", it.hasUpdate ? tr("更新") : tr("安装"));
+    install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
+    install.onclick = () => a.install(it);
+    acts.push(install);
+  }
+  if (it.installed) acts.push(actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it), `uninstall:${it.key}`));
+  if (a.selfNodeId === it.publisher)
+    acts.push(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it), `remove:${it.key}`));
+  return acts;
+}
+
+/** 回归用例那一颗（D566）：有命令的给「执行 / 安装并执行」，手工用例给「交给 agent 做」。 */
+function runButton(it: LanMarketItem, a: LanRowActions): HTMLButtonElement | null {
+  if (it.type !== "e2e" || (!a.run && !a.handoff)) return null;
+  const hasCmd = Boolean(it.e2e?.command?.trim());
+  const label = hasCmd ? (it.installed ? tr("执行|run") : tr("安装并执行")) : tr("交给 agent 做");
+  const go = el("button", "btn primary", label);
+  go.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
+  go.onclick = () => (hasCmd ? a.run?.(it) : a.handoff?.(it));
+  return go;
+}
+
+/**
+ * 两步确认的告警态：记在模块上（`键 → 过期时间`）。不能只放在按钮闭包里 —— 面板整栏重画
+ * （市场回包 / 进度帧）会换掉按钮，闭包里的状态跟着没，用户第二次点只是重新告警、永远点不成。
+ */
+const armedAt = new Map<string, number>();
+
+/** 第一次点把按钮变成「确认…？」，3 秒内再点才真跑；状态在 `armedAt` 里，重画之后照样在。 */
+function actButton(label: string, confirm: string, a: LanRowActions, run: () => void, key: string): HTMLButtonElement {
+  const armed = (): boolean => {
+    const until = armedAt.get(key) ?? 0;
+    if (Date.now() < until) return true;
+    armedAt.delete(key);
+    return false;
+  };
+  const hot = armed();
+  const b = el("button", "btn ghost", hot ? confirm : label);
+  if (hot) b.classList.add("danger");
+  b.disabled = a.ro || a.busy;
+  const show = (on: boolean): void => {
+    b.textContent = on ? confirm : label;
+    b.classList.toggle("danger", on);
+  };
+  b.onclick = () => {
+    if (!armed()) {
+      armedAt.set(key, Date.now() + 3000);
+      show(true);
+      // 3 秒内没再点就把按钮变回原样：不靠「下一次恰好有重画」，否则过期了还写着「确认…？」。
+      window.setTimeout(() => {
+        if (!armed()) show(false);
+      }, 3050);
+      return;
+    }
+    armedAt.delete(key);
+    run();
+  };
+  return b;
+}
+
+/* ------------------------------------------------------------------ 子页签 / 顶栏 / 搜索 */
 
 /** 局域网市场的三颗子页签（D566 / D571）：技能 / 插件的分享、回归用例市场、我的用例库。 */
 export type LanSub = "plugin" | "e2e" | "library";
@@ -147,6 +384,7 @@ export function lanMarketTopBar(o: LanTopBarOpts): HTMLElement {
   refresh.onclick = () => o.onRefresh();
   const who = o.self ? (o.self.nickname?.trim() ? o.self.nickname : o.self.hostname) : "";
   bar.append(
+    el("span", "lan-dot"),
     el(
       "span",
       "settings-hint",
@@ -192,14 +430,12 @@ export interface LanSearchOpts {
  * 搜索框（两页共用）：面板每次 onChange 都整栏重建，所以这里要管两件容易被忘掉的事：
  * - 输入法合成中（中文 / 日文选词）既不提交也不排期 —— 一重画元素就被摘掉，选词面板跟着消失；
  * - 普通打字防抖 250ms：逐字重画整栏 + 逐字同步写一次 localStorage 太费。
- * 焦点与光标的接回由调用方 `paintExtIfOpen()` 统一做，这里不重复一套。
  */
 export function lanSearchBox(o: LanSearchOpts): HTMLElement {
   const search = el("label", "lan-search");
   const input = el("input");
   input.type = "search";
   input.placeholder = o.placeholder ?? tr("搜索名称、描述、发布者、分类…");
-  // 还没提交的输入优先：重画时把字带过来，别让用户看着搜索词自己清空。
   input.value = pendingQuery ?? o.value;
   input.spellcheck = false;
   const apply = (): void => {
@@ -213,9 +449,8 @@ export function lanSearchBox(o: LanSearchOpts): HTMLElement {
   input.oninput = (ev: Event) => {
     window.clearTimeout(searchTimer);
     searchTimer = 0;
-    // 合成中也要记着当前的字：外部重画（market.list / 进度帧）会换掉这个输入框，靠它带过去。
     pendingQuery = input.value;
-    if ((ev as InputEvent).isComposing) return; // 但不提交、也不排期
+    if ((ev as InputEvent).isComposing) return; // 合成中：记字但不提交、也不排期
     searchTimer = window.setTimeout(apply, 250);
   };
   input.addEventListener("compositionend", () => {
@@ -239,63 +474,6 @@ export function lanSearchBox(o: LanSearchOpts): HTMLElement {
   return search;
 }
 
-function lanList(o: LanMarketBodyOpts): HTMLElement {
-  const { filter: f } = o;
-  const body = el("div", "lan-body");
-  const tools = el("div", "lan-tools");
-  const search = lanSearchBox({
-    value: f.q,
-    onCommit: (q) => {
-      f.q = q;
-      o.onChange();
-    },
-  });
-  const sort = el("select", "lan-sort");
-  sort.title = tr("排序");
-  for (const s of SORTS) {
-    const opt = el("option", "", tr(s.label));
-    opt.value = s.id;
-    sort.append(opt);
-  }
-  sort.value = f.sort;
-  sort.onchange = () => {
-    f.sort = sort.value as LanSort;
-    o.onChange();
-  };
-  tools.append(search, sort);
-
-  const total = o.filtered.length;
-  const shown = Math.min(o.visible, total);
-  const count = el(
-    "div",
-    "lan-count",
-    total > shown
-      ? tr("已加载 {p1} / 共 {p2}（再显示 {p3} 条）", {
-          p1: shown,
-          p2: total,
-          p3: Math.min(LAN_PAGE, total - shown),
-        })
-      : tr("共 {p1} 条", { p1: total }),
-  );
-  tools.append(count);
-  body.append(tools);
-
-  if (!total) {
-    body.append(el("div", "settings-hint", tr("没有符合筛选的条目")));
-    return body;
-  }
-  const list = el("div", "login-list");
-  for (const it of o.filtered.slice(0, shown)) list.append(o.rowOf(it));
-  body.append(list);
-  if (shown < total) {
-    const more = el("button", "btn", tr("再显示 {p1} 条", { p1: Math.min(LAN_PAGE, total - shown) }));
-    more.type = "button";
-    more.onclick = () => o.onVisible(shown + LAN_PAGE);
-    body.append(more);
-  }
-  return body;
-}
-
 /** 一行上的动作全由 `ExtManager` 提供：这一栏只管画，不碰桥、不碰装 / 卸的逻辑。 */
 export interface LanRowActions {
   /** 只读（公网 / 非本机）：所有写动作禁掉。 */
@@ -311,118 +489,4 @@ export interface LanRowActions {
   run?: (it: LanMarketItem) => void;
   /** 回归用例那一页：手工用例「交给 agent 做」（只预填不发送）。 */
   handoff?: (it: LanMarketItem) => void;
-}
-
-/** 市场里的一行：左边是说明（名字 / 标签 / 描述 / 原发布者 / 依赖与备注），右边三个动作。 */
-export function lanMarketRow(it: LanMarketItem, a: LanRowActions): HTMLElement {
-  const row = el("div", "login-row");
-  row.append(rowName(it), rowActs(it, a));
-  return row;
-}
-
-function rowName(it: LanMarketItem): HTMLElement {
-  const name = el("div", "login-name");
-  const tags: string[] = [tr(lanTypeLabel(it.type)), `v${it.version}`];
-  if (it.needsNetwork) tags.push(tr("需联网"));
-  if (it.needsVars) tags.push(tr("需填变量"));
-  if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
-  name.append(el("strong", "", it.name || it.id), el("span", "ext-kind", ` · ${tags.join(" · ")}`));
-  name.append(
-    el(
-      "div",
-      "ext-desc",
-      [
-        it.description,
-        it.category ? tr("分类：{p1}", { p1: it.category }) : "",
-        it.delivery === "archive" ? formatBytes(it.size) : tr("无实体包"),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    ),
-  );
-  name.append(
-    el(
-      "div",
-      "ext-desc",
-      tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
-        p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`,
-        p2: it.providerLabel || tr("本机"),
-        p3: it.sha256.slice(0, 12),
-      }),
-    ),
-  );
-  if (it.dependencies) name.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
-  if (it.notes) name.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));
-  return name;
-}
-
-function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
-  const acts = el("div", "login-acts");
-  // 回归用例：先给「执行 / 安装并执行 / 交给 agent 做」—— 装 / 卸是维护动作，跑起来才是这页的目的（D566）。
-  const go = runButton(it, a);
-  if (go) acts.append(go);
-  const install = el(
-    "button",
-    it.installed && !it.hasUpdate ? "btn" : "btn primary",
-    it.installed && it.hasUpdate ? tr("更新") : tr("安装"),
-  );
-  install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
-  install.onclick = () => a.install(it);
-  acts.append(install);
-  if (it.installed)
-    acts.append(actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it), `uninstall:${it.key}`));
-  // 自己发布的条目才能删（别人发布的删不掉，桥那边也会拒）。
-  if (a.selfNodeId === it.publisher)
-    acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it), `remove:${it.key}`));
-  return acts;
-}
-
-/** 回归用例那一颗（D566）：有命令的给「执行 / 安装并执行」，手工用例给「交给 agent 做」。 */
-function runButton(it: LanMarketItem, a: LanRowActions): HTMLButtonElement | null {
-  if (it.type !== "e2e" || (!a.run && !a.handoff)) return null;
-  const hasCmd = Boolean(it.e2e?.command?.trim());
-  const label = hasCmd ? (it.installed ? tr("执行|run") : tr("安装并执行")) : tr("交给 agent 做");
-  const go = el("button", "btn primary", label);
-  go.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
-  go.onclick = () => (hasCmd ? a.run?.(it) : a.handoff?.(it));
-  return go;
-}
-
-/**
- * 两步确认的告警态：记在模块上（`键 → 过期时间`）。不能只放在按钮闭包里 —— 面板整栏重画
- * （市场回包 / 进度帧）会换掉按钮，闭包里的状态跟着没，用户第二次点只是重新告警、永远点不成。
- */
-const armedAt = new Map<string, number>();
-
-/** 第一次点把按钮变成「确认…？」，3 秒内再点才真跑；状态在 `armedAt` 里，重画之后照样在。 */
-function actButton(label: string, confirm: string, a: LanRowActions, run: () => void, key: string): HTMLButtonElement {
-  const armed = (): boolean => {
-    const until = armedAt.get(key) ?? 0;
-    if (Date.now() < until) return true;
-    armedAt.delete(key);
-    return false;
-  };
-  const hot = armed();
-  const b = el("button", "btn ghost", hot ? confirm : label);
-  if (hot) b.classList.add("danger");
-  b.disabled = a.ro || a.busy;
-  const show = (hot: boolean): void => {
-    b.textContent = hot ? confirm : label;
-    b.classList.toggle("danger", hot);
-  };
-  b.onclick = () => {
-    if (!armed()) {
-      armedAt.set(key, Date.now() + 3000);
-      show(true);
-      // 3 秒内没再点就把按钮变回原样：不靠「下一次恰好有重画」，否则过期了还写着「确认…？」，
-      // 用户点下去只是重新告警，看着像点了没反应。
-      window.setTimeout(() => {
-        if (!armed()) show(false);
-      }, 3050);
-      return;
-    }
-    armedAt.delete(key);
-    run();
-  };
-  return b;
 }
