@@ -123,8 +123,10 @@ async function until(fn, ms, label) {
 
 let browser = null;
 try {
-  await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
+  // 给足 90 秒：这台机器上冷启动一份桥（探引擎、登记 MCP、开索引库）实测 4 秒到 20 秒开外，
+  // 20 秒的预算在机器忙的时候会把它误判成「没起来」。
+  await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 90000, "passphrase");
+  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 90000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
   const login = await fetch(`${BASE}/api/login`, {
     method: "POST",
@@ -138,7 +140,10 @@ try {
   await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await context.newPage();
   page.on("pageerror", (e) => log("page error:", e.message));
-  await page.goto(BASE, { waitUntil: "networkidle" });
+  // 等 domcontentloaded 而不是 networkidle：这份桥会去拉模型目录 / 长轮询，页面上的网络
+  // 永远不「安静」500ms，networkidle 在忙机器上直接超时。后面每段都用 until() 等具体节点，
+  // 不靠「网络空闲」当就绪信号。
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
 
   await until(async () => (await page.locator(".session-card").count()) >= 1, 15000, "one card");
   await page.locator(".session-card").first().click();
@@ -316,6 +321,159 @@ try {
   await page.screenshot({ path: path.join(OUT, "2e-sort.png"), animations: "disabled" });
   log("2e 表头排序 ok：常驻 ⇅、大小 ↓ / ↑、位置列不可点、目录体积「—」");
 
+  // ---- 2f. 检索中（D581）：发查询到回包之间有一段自己的状态，而不是「旧结果 / 没找到」。
+  //
+  // 怎么造出一个可观测的「检索中」窗口：本机的索引查询是微秒级的，真实界面上根本看不到。
+  // 所以包一层 WebSocket.prototype.send，把 filesearch.query 帧延后发出（只延这一种帧，
+  // 其余照旧）—— 前端已经画了「检索中」，回包晚到，这段窗口就是确定可复现的。
+  // 不为测试给产品代码或 bridge 加开关。
+  const setFseDelay = (ms) =>
+    page.evaluate((v) => {
+      const w = window;
+      if (!w.__fseOrigSend) {
+        w.__fseOrigSend = WebSocket.prototype.send;
+        w.__fseDelayMs = 0;
+        // 发出去的查询帧数：第 E 段要断言「关了面板之后一条也不该再发」，
+        // 那种东西在界面上看不见，只能数帧。
+        w.__fseQuerySends = 0;
+        WebSocket.prototype.send = function (data) {
+          const delay = w.__fseDelayMs;
+          const isQuery = typeof data === "string" && data.includes('"filesearch.query"');
+          if (isQuery) w.__fseQuerySends += 1;
+          if (delay > 0 && isQuery) {
+            const self = this;
+            setTimeout(() => w.__fseOrigSend.call(self, data), delay);
+            return;
+          }
+          return w.__fseOrigSend.call(this, data);
+        };
+      }
+      w.__fseDelayMs = v;
+    }, ms);
+  const clearFseDelay = () =>
+    page.evaluate(() => {
+      if (window.__fseOrigSend) WebSocket.prototype.send = window.__fseOrigSend;
+      delete window.__fseOrigSend;
+    });
+  const badgeText = async () => (await page.locator(".fse-back .sys-badges .sys-badge").first().textContent()).trim();
+  const footText = async () => (await page.locator(".fse-back .sys-foot__meta").textContent()).trim();
+  // 表头下那条细进度条：检索期必须真的在（不是只把文案换掉就算完）。
+  const barShown = async () => (await page.locator(".fse-bar").isVisible()) === true;
+
+  // A. 普通查询：延后 1200ms 回包（防抖 120ms，所以窗口约 1.3s）。
+  await setFseDelay(1200);
+  await page.locator(".fse-input").fill("report");
+  await sleep(450);
+  assert((await page.locator(".fse-body .fse-row").count()) === 0, "检索中不该留着上一个词的行冒充这次的结果");
+  assert(await barShown(), "检索期表头下应出现细进度条");
+  assert((await page.locator(".fse-spin").count()) >= 1, "检索期表体里应有 spinner");
+  assert((await badgeText()) === "检索中…", `顶栏计数徽章应写「检索中…」（实际「${await badgeText()}」）`);
+  assert((await footText()).includes("正在检索"), `页脚应写正在检索（实际「${await footText()}」）`);
+  const emptyText = await page.locator(".fse-empty").innerText();
+  assert(!emptyText.includes("没找到"), `检索中不得显示「没找到」（实际「${emptyText.replace(/\s+/g, " ")}」）`);
+  await page.screenshot({ path: path.join(OUT, "2f-searching.png"), animations: "disabled" });
+  log("2f-A 检索中 ok：旧行清空 + 细条 + spinner + 「检索中…」，没提前说「没找到」");
+
+  // B. 回包一直不来（延后 4000ms > SLOW_MS 2000）：2 秒后换成「仍在检索」并说清缘由。
+  await setFseDelay(4000);
+  await page.locator(".fse-input").fill("install");
+  await sleep(2700);
+  assert((await badgeText()) === "仍在检索…", `2 秒后顶栏应换成「仍在检索…」（实际「${await badgeText()}」）`);
+  assert((await footText()).includes("同步"), `兜底文案要说清桥被同步查询占住（实际「${await footText()}」）`);
+  const slowText = await page.locator(".fse-empty").innerText();
+  assert(slowText.includes("还在查"), `兜底时表体应写「还在查」（实际「${slowText.replace(/\s+/g, " ")}」）`);
+  assert(!slowText.includes("没找到"), `兜底时不得说「没找到」（实际「${slowText.replace(/\s+/g, " ")}」）`);
+  await page.screenshot({ path: path.join(OUT, "2f-slow.png"), animations: "disabled" });
+  log("2f-B 慢查询兜底 ok：2 秒后「仍在检索…」+ 同步查询的缘由");
+
+  // C. 回包到了：细条收掉、徽章换回计数、结果正常。
+  await until(async () => (await page.locator(".fse-body .fse-row").count()) === 1, 15000, "install 结果");
+  assert(!(await barShown()), "回包后细进度条应消失");
+  assert(!((await badgeText()) === "检索中…"), `回包后顶栏不该还写着「检索中…」（实际「${await badgeText()}」）`);
+  log("2f-C 回包后 ok：", await badgeText(), "|", await footText());
+
+  await setFseDelay(0);
+  await clearFseDelay();
+
+  // D. 检索期来一帧索引状态（评审第 1 条）：占位不许被 paintEmpty() 抹掉。
+  //
+  // 怎么在检索期真的塞进一条 filesearch.status：点左栅的「所有卷」。那下 `sendVolumes()`
+  // 会让 bridge 回一帧状态，而卷本来就是全勾的 —— 产品状态不变，只多一帧。
+  // 这条就是上一版探针盖不住的洞：延后回包的窗口里一帧状态也没来过，所以它绿着。
+  // 延后 4000ms（不是 1200）：点一下左栅那颗按钮在忙机器上就要几百毫秒，1200ms 的窗口
+  // 会在断言跑到一半时被回包关掉 —— 那就变成「测了个寂寞」。
+  await setFseDelay(4000);
+  await page.locator(".fse-input").fill("report");
+  await sleep(400);
+  assert(await barShown(), "检索期细进度条应在");
+  await page.locator(".fse-back .fse-nav .sys-nav__item", { hasText: "所有卷" }).first().click();
+  await sleep(500);
+  assert(await barShown(), "索引状态帧到了也不该收掉细进度条");
+  assert(
+    (await page.locator(".fse-spin").count()) >= 1,
+    "检索期收到 filesearch.status 帧后 spinner 应仍在（paintEmpty 不得把它抹掉）",
+  );
+  const dText = await page.locator(".fse-empty").innerText();
+  assert(
+    !/没找到|输入点什么/.test(dText),
+    `检索期不得因为一帧索引状态就退回空态（实际「${dText.replace(/\s+/g, " ")}」）`,
+  );
+  // 延后 4000ms 跑过了 SLOW_MS，所以顶标这里应当是「仍在检索…」；关键不是哪一句，
+  // 而是它不能被一帧索引状态换回「0 项 / N 项」。
+  assert(
+    /^(检索中…|仍在检索…)$/.test(await badgeText()),
+    `顶标应还写着「检索中」那一套（实际「${await badgeText()}」）`,
+  );
+  await page.screenshot({ path: path.join(OUT, "2d-status-during-pending.png"), animations: "disabled" });
+  await until(async () => (await page.locator(".fse-body .fse-row").count()) === 2, 15000, "report 两行结果");
+  log("2g 检索期来一帧索引状态 ok：spinner / 细条 / 「检索中…」都保住了");
+
+  // E. 输入后立刻关面板（评审第 2 条）：防抖那枚定时器也要拆。
+  // 同一段 JS 里先造 input 事件再点关闭：防抖 120ms 根本来不及跑，关面板时定时器一定还挂着。
+  const querySends = async () => await page.evaluate(() => window.__fseQuerySends ?? 0);
+  const sentBefore = await querySends();
+  await page.evaluate(() => {
+    const input = document.querySelector(".fse-back .fse-input");
+    input.value = "install";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const btn = [...document.querySelectorAll(".fse-back .sys-head__actions .btn")].find(
+      (b) => b.textContent.trim() === "关闭",
+    );
+    if (!btn) throw new Error("顶栏没找到「关闭」按钮");
+    btn.click();
+  });
+  await sleep(600);
+  assert((await page.locator(".fse-back").count()) === 0, "点关闭后面板应关掉");
+  assert(
+    (await querySends()) === sentBefore,
+    `关面板后防抖不该再发一条查询（发了 ${(await querySends()) - sentBefore} 条）`,
+  );
+  // Esc 那条路径同理（back.onkeydown）。
+  await fsearchBtn.first().click();
+  await page.locator(".fse-back .fse-console").waitFor({ timeout: 10000 });
+  // 等开面板自己列那一遍真的跑完（status 到了会 seeded run()）：不等就拿基线，
+  // 那条自动查询会在基线之后落数，把断言顶成假红。
+  await until(async () => (await page.locator(".fse-body .fse-row").count()) >= 1, 20000, "重开后自动列出");
+  const sentBefore2 = await querySends();
+  await page.evaluate(() => {
+    const input = document.querySelector(".fse-back .fse-input");
+    input.value = "install";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    document
+      .querySelector(".fse-back")
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  await sleep(600);
+  assert((await page.locator(".fse-back").count()) === 0, "Esc 后面板应关掉");
+  assert(
+    (await querySends()) === sentBefore2,
+    `Esc 关面板后防抖不该再发一条查询（发了 ${(await querySends()) - sentBefore2} 条）`,
+  );
+  log("2h 输入后立刻关面板 ok：关闭 / Esc 两条路都不再发防抖查询");
+  // 后面第 3 段要在面板里点行：重新打开。
+  await fsearchBtn.first().click();
+  await page.locator(".fse-back .fse-console").waitFor({ timeout: 10000 });
+
   // ---- 3. 点一行 → 引用到输入框（路径进 composer）
   await page.locator(".fse-input").fill("quarterly");
   await until(
@@ -354,7 +512,7 @@ try {
 
   // ---- 5. 刷新后仍记住搜索词；点清空后再开应为空；目录 → 打开目录：真进到那一层（应用内文件管理器）
   // 预览面板盖住顶栏，点了也没反应 —— 重新加载一次最稳（偏好与索引都在桥端）。
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 15000, "one card");
   await page.locator(".session-card").first().click();
   await until(async () => fsearchBtn.isVisible(), 8000, "顶栏 Everything");
@@ -374,13 +532,19 @@ try {
   await page.locator(".fse-row .fse-act", { hasText: "打开目录" }).first().click();
   // app.ts 里的 openDir 是故意的：文件管理器压在搜索面板**之上**，搜索面板留着当「← / Esc 回退」。
   // 所以这里等项目录真的进到那一层，而不是等搜索面板消失（那条断言跟实现对不上，主检出上也跑不过）。
+  //
+  // 判据用面包屑的最后一段，不用「整页文本里出现 subfolder」：上一层的清单里本来就列着
+  // subfolder 这一行，忙机器上文件管理器还没导航过去的那一帧就会判过，接着读到的是上一层。
   await until(
-    async () => (await page.locator(".viewer").filter({ hasText: "subfolder" }).count()) > 0,
-    15000,
+    async () => (await page.locator(".viewer .dir-path .crumb").last().textContent()).trim() === "subfolder",
+    20000,
     "文件管理器落在 subfolder",
   );
   const shown = await page.locator(".viewer").first().innerText();
-  assert(shown.includes("subfolder"), `文件管理器应落在 subfolder 这一层（实际：${shown.slice(0, 200)}）`);
+  assert(
+    shown.includes("空目录") || shown.includes("subfolder"),
+    `文件管理器应落在 subfolder 这一层（实际：${shown.slice(0, 200)}）`,
+  );
   log("5 刷新记忆 + 目录 → 打开目录 ok");
   await page.screenshot({ path: path.join(OUT, "5-dir.png"), animations: "disabled" });
 } catch (err) {
