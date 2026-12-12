@@ -168,7 +168,8 @@ test("bundle execution emits e2e.run.progress with stage and live output tail, t
       engine: "node",
       entry: "run.cjs",
       files: {
-        "run.cjs": 'console.log("step-1-started"); setTimeout(() => { console.log("step-2-done"); }, 350);',
+        "run.cjs":
+          'const fs=require("fs"),path=require("path"); fs.writeFileSync(path.join(process.env.E2E_OUTPUT,"shot.png"),"png"); console.log("step-1-started"); setTimeout(() => { console.log("step-2-done"); }, 350);',
       },
     },
   });
@@ -210,10 +211,19 @@ test("bundle execution emits e2e.run.progress with stage and live output tail, t
   );
   const lastProgress = progress.at(-1)?.running;
   assert.equal(lastProgress?.status, "pass", "expected final progress snapshot with status=pass");
+  assert.deepEqual(lastProgress?.executor, { kind: "script", engine: "node" }, "expected script executor metadata");
   assert.deepEqual(
     lastProgress?.steps?.map((s) => s.id),
-    ["unpack", "run", "record"],
+    ["unpack", "run", "record", "artifacts"],
     "expected execution plan steps for node bundle",
+  );
+  assert.ok(
+    lastProgress?.artifacts?.some((a) => a.rel === "output/shot.png" && a.kind === "image"),
+    "expected collected output artifact",
+  );
+  assert.ok(
+    lastProgress?.artifacts?.some((a) => a.rel === "run.log" && a.kind === "log"),
+    "expected run.log in artifacts",
   );
   assert.ok(
     String(lastProgress?.steps?.find((s) => s.id === "run")?.log ?? "").includes("step-2-done"),

@@ -596,9 +596,26 @@
 }
 
 .e2e-rd-sub {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--dim);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.e2e-rd-exec {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--dim);
+}
+
+.e2e-rd-exec.ai {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
 }
 
 .e2e-rd-pill {
@@ -863,6 +880,90 @@
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.e2e-rd-artifacts {
+  flex: 1;
+  overflow: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.e2e-rd-art-empty {
+  padding: 20px 12px;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.e2e-rd-art-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 4px 6px;
+}
+
+.e2e-rd-art-open {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 6px;
+  transition: background-color var(--dur-1) var(--mac-ease);
+}
+
+.e2e-rd-art-open:hover {
+  background: var(--panel-3);
+}
+
+.e2e-rd-art-kind {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--dim);
+  flex: none;
+}
+
+.e2e-rd-art-kind.image,
+.e2e-rd-art-kind.video {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.e2e-rd-art-rel {
+  flex: 1;
+  min-width: 0;
+  font: 12px/17px var(--mono);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.e2e-rd-art-size {
+  font: 11px/16px var(--mono);
+  color: var(--faint);
+  flex: none;
+}
+
+.e2e-rd-art-copy {
+  font-size: 11px;
+  padding: 2px 8px;
+  flex: none;
 }
 
 .e2e-rd-foot {

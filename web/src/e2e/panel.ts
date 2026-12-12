@@ -61,6 +61,7 @@ export interface E2eHost {
   sessionCwd: () => string | null;
   /** 「交给 agent 做」：只填输入框，不按发送键（跟记录 / Jira 面板同一个出口）。 */
   prefill: (text: string, name?: string) => void;
+  openPreview?: (path: string) => void;
   flash: (text: string, bad?: boolean) => void;
 }
 
@@ -129,6 +130,8 @@ export class E2eLibrary {
       onRerun: (group, name) => {
         if (this.current?.group === group && this.current.name === name) void this.run(this.current);
       },
+      openPreview: (path) => this.host.openPreview?.(path),
+      flash: (text) => this.host.flash(text),
     });
   }
 
@@ -147,12 +150,10 @@ export class E2eLibrary {
 
   // ---------------------------------------------------------------- 帧
 
-  /** `App.msgRouter` 认领 `e2e.*`（D559：不往 `onMessage` 的 switch 里加 case）。 */
+  /** `App.msgRouter` 认领 `e2e.*`。 */
   handleMsg(raw: unknown): boolean {
     const msg = (raw ?? {}) as E2eFrame;
     const type = msg.type ?? "";
-    // 只认自己的属性：直接 `this.frames[type]` 会走原型链，`constructor` / `toString` 这种帧会被当成
-    // 「已处理」而不再往下传。
     if (!Object.hasOwn(this.frames, type)) return false;
     this.frames[type].call(this, msg);
     return true;
@@ -201,12 +202,11 @@ export class E2eLibrary {
   }
 
   private onCase(msg: E2eFrame): void {
+    // 帧是平铺的，逐字段收口。
     if (msg.error) {
       this.current = null;
       this.error = msg.error;
     } else {
-      // 帧是平铺的：一条用例的所有字段都在这一层（桥那边 `{...one, dir}`）。逐字段收口，
-      // 不做 `as` —— 少写一个字段时 TS 会当场说，而不是运行到右栏才显示空白。
       this.current = {
         group: msg.group ?? "",
         name: msg.name ?? "",
@@ -463,8 +463,6 @@ export class E2eLibrary {
   private paintCases(): void {
     const host = this.els.cases;
     if (!host) return;
-    // 判据是「slot 还是当前这一列的子节点吗」，不是 `isConnected`：关闭遮罩要等 210ms 才摘掉，
-    // 这期间重开面板会拿到新的一列、旧 slot 却还挂在文档上，中栏就整块空白。
     if (!this.els.caseSlot || !host.contains(this.els.caseSlot)) this.els.caseSlot = caseColumn(this.caseColumnOpts());
     paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
   }
@@ -500,10 +498,7 @@ export class E2eLibrary {
   private paintPane(): void {
     const host = this.els.pane;
     if (!host) return;
-    // 同一份草稿且它就在这一栏里：整块跳过重建。判据必须在 `replaceChildren()` **之前** ——
-    // 清空之后 `isConnected` 永远是 false，守卫从不生效（第 4 轮修过一次，就是踩在这里）。
     if (this.draft && this.draftEl && this.draftRef === this.draft && host.contains(this.draftEl)) {
-      // 只更新错误那一行：重建整块编辑器会把正在输入的元素换掉，而报错必须看得见。
       const box = this.draftEl.querySelector<HTMLElement>(".e2e-error");
       if (box) {
         box.textContent = this.error ?? "";

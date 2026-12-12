@@ -13,8 +13,22 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 export type E2eRunStage = "prepare" | "install" | "run";
-export type E2eStepId = "unpack" | "python" | "install" | "run" | "record";
+export type E2eStepId = "unpack" | "python" | "install" | "run" | "record" | "artifacts";
 export type E2eStepStatus = "pending" | "running" | "done" | "skipped" | "error";
+
+export interface E2eExecutor {
+  kind: "script" | "ai";
+  engine?: string;
+  model?: string;
+}
+
+export interface E2eArtifact {
+  name: string;
+  rel: string;
+  path: string;
+  size: number;
+  kind: "image" | "video" | "log" | "file";
+}
 
 export interface E2eStepState {
   id: E2eStepId;
@@ -31,12 +45,14 @@ export interface E2eRunState {
   name: string;
   stage: E2eRunStage;
   status?: "running" | "pass" | "fail" | "blocked";
+  executor?: E2eExecutor;
   startedAt: number;
   endedAt?: number;
   summary?: string;
   log: string;
   tail: string;
   steps?: E2eStepState[];
+  artifacts?: E2eArtifact[];
 }
 
 export function runKey(group: string, name: string): string {
@@ -54,7 +70,19 @@ export function stepTitle(id: E2eStepId): string {
   if (id === "python") return tr("准备 Python 环境");
   if (id === "install") return tr("安装锁定依赖");
   if (id === "run") return tr("执行用例脚本");
+  if (id === "artifacts") return tr("执行产物");
   return tr("写入运行记录");
+}
+
+export function executorLabel(exec?: E2eExecutor): string {
+  if (exec?.kind === "ai") return tr("AI 执行 · {p1}", { p1: exec.model ?? tr("默认模型") });
+  return tr("本地脚本（无 AI）");
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function formatElapsed(startedAt: number, now = Date.now()): string {
@@ -69,6 +97,7 @@ export function defaultSteps(): E2eStepState[] {
     { id: "unpack", status: "running", startedAt: Date.now(), log: "" },
     { id: "run", status: "pending", log: "" },
     { id: "record", status: "pending", log: "" },
+    { id: "artifacts", status: "pending", log: "" },
   ];
 }
 
