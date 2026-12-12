@@ -12,7 +12,9 @@ import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./mod
 import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere } from "./portable.ts";
 import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
 import { packUploadedZip } from "../market-e2e.ts";
-import { E2E_MCP_NAME, e2eMcpInfo } from "./mcp.ts";
+import { prefix } from "./bundle.ts";
+import { runBundle } from "./runner.ts";
+import { e2eMcpInfo } from "./mcp.ts";
 
 /** 只用到两个方法，不 import `Sessions` 本体：那边 5700 行、还 import 整个桥的上下文。 */
 export interface E2eSessions {
@@ -51,6 +53,7 @@ interface E2eFrame {
   note?: unknown;
   sessionId?: unknown;
   force?: unknown;
+  confirmedBundle?: unknown;
   names?: unknown;
   /** `e2e.publish` / `e2e.upload` 的分到哪个分类（D566）：jira / 其他组 / 自建的。 */
   category?: unknown;
@@ -313,6 +316,11 @@ async function runCase(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     ctx.send({ type: "e2e.error", op: "run", message: "这是手工用例，只能交给 agent 做" });
     return;
   }
+  if (one.command.startsWith(prefix)) {
+    const runs = await runBundle(one, caseDir(e2eRoot(), group, name), msg.confirmedBundle);
+    ctx.send({ type: "e2e.recorded", group, name, runs });
+    return;
+  }
   // D563 的拦重复：同一条用例且还在跑（含正在启动）就先问，不默默开第二份。
   // 会话名只有用例名，两个组有同名用例时得靠 running 表分：表里没有的（桥重启前开的）退回按名字判。
   const key = caseKey(group, name);
@@ -427,7 +435,7 @@ export function runPrompt(one: E2eCaseMeta, abs: string, cwd: string, missing = 
     one.expect ? `期望：${one.expect}` : undefined,
     "",
     "失败就把错误原文（不要摘要）与截图路径贴回来，不要自己改写步骤或命令。",
-    `跑完调用 MCP 工具 \`mcp__${E2E_MCP_NAME}__record_run\` 记一笔：group=${one.group}、name=${one.name}、result=pass|fail|blocked、note 一句话。`,
+    `跑完先用 mcp({server:"e2e"}) 发现工具，再调用 e2e_record_run 记一笔：group=${one.group}、name=${one.name}、result=pass|fail|blocked、note 一句话。`,
   ];
   return lines.filter((l) => l !== undefined).join("\n");
 }

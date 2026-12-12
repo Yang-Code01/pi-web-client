@@ -62,7 +62,7 @@ export const PLAN_HINT = [
 export const E2E_HINT = [
   "## 「我的用例库」= MCP 服务 `e2e`",
   '用户说「用例库 / 我的用例库 / 回归用例 / 局域网市场里的用例」，指的是本客户端「插件 → 局域网市场 → 我的用例库」，读写只走 MCP 服务 `e2e`（先 `mcp({ server: "e2e" })` 看工具，`e2e_save_case` 存、`e2e_record_run` 记结果），不是磁盘上哪个叫「用例库」的目录。',
-  "- 用例会发布给别人装：`command` / `cwd` 不写本机绝对路径（盘符、`/c/…`、解释器全路径）；脚本拷进 `e2e_save_case` 回包的 `dir`，命令里用 `<case>/…` 引用，运行目录用 `<cwd>`。回包 `portable.ok` 为 false 就按 `hint` 改完再存。",
+  "- 发布自动用例用 `e2e_save_case` 的 `bundle`（不传 command/cwd），把测试、框架和公共模块的文本放入 files；声明 Python 版本和带哈希的 requirements，参数用 `<case>/…` / `<work>`。本机配置用 profile，禁止打包密码。旧格式运行目录用 `<cwd>`。回包 `portable.ok` 为 false 就按 `hint` 改完再存。",
 ].join("\n");
 
 /** spawn 时追加到系统提示词的几段（顺序：交付 → 计划 → 用例库），各自一个开关、互不顶掉。 */

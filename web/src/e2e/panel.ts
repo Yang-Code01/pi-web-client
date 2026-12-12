@@ -731,10 +731,28 @@ export class E2eLibrary {
     });
   }
 
-  private run(one: E2eCaseData): void {
+  private async run(one: E2eCaseData): Promise<void> {
+    const confirmedBundle = one.command.startsWith("pi-e2e:v1:") ? one.command : undefined;
+    if (confirmedBundle) {
+      if (
+        !(await askConfirm({
+          title: tr("准备环境并运行用例包？"),
+          body:
+            one.name +
+            "\n" +
+            tr("可能下载 uv、Python 和依赖。代码将以你的权限在本机运行，可访问本机数据。仅运行你信任的用例包。") +
+            "\n" +
+            confirmedBundle,
+          ok: tr("准备并执行"),
+          danger: true,
+        }))
+      )
+        return;
+      this.host.flash(tr("正在准备环境，结果将写入运行记录"));
+    }
     this.blocked = null;
     this.error = null;
-    this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd() });
+    this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd(), confirmedBundle });
   }
 
   /** 手工用例：只预填不发送（D559）。 */

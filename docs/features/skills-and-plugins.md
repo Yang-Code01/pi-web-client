@@ -31,6 +31,32 @@ pi 包还能「**停用**」而不卸载：写进 `autoload: false`，文件留�
 
 协议在 [docs/lan-market-protocol.md](../lan-market-protocol.md)。
 
+### 分享自包含回归用例（v1）
+
+AI 调 `e2e_save_case` 时用 `bundle` 代替 `command` 和 `cwd`。示例：
+
+```json
+{
+  "group": "示例",
+  "name": "独立工作目录",
+  "bundle": {
+    "engine": "python",
+    "python": "3.12",
+    "entry": "tests/check.py",
+    "args": ["<case>/data.txt", "<output>"],
+    "files": {
+      "tests/check.py": "import sys, pathlib\nassert pathlib.Path(sys.argv[1]).read_text() == 'ok'",
+      "data.txt": "ok"
+    }
+  }
+}
+```
+
+- 把脚本、用到的公共模块和数据作为 UTF-8 文本收齐（包上限 3 MiB），不依赖当前会话、发布者的 Skill 或 `.scratch`。系统不会自动推断动态导入。保存、发布和运行会检查入口、包内文件参数、依赖声明及路径；内容指纹绑定确认的版本。旧用例仍可走 AI，引用 `.agents/skills` 或 `.scratch` 的旧命令需迁移后再发。两端都需支持 v1。
+- Python 声明版本，`requirements` 中每个依赖（含传递依赖）一行 `包名==版本 --hash=sha256:实际的64位十六进制wheel摘要`，可重复哈希参数。只装 wheel。优先 PATH 上的 uv；Windows x64 缺失时从官方 GitHub 下载并校验固定版本，其他平台先装 uv。uv 按需获取解释器和依赖，首次需要可用下载源，环境按平台、版本和依赖缓存在 `<state>/runtimes`。`node` 使用桥的 Node，不自动安装 npm 包；`bash` 要求本机 Bash，声明 `python` 后从 `E2E_PYTHON` 读取解释器。
+- `browser: true` 要求本机 Chrome、Edge 或 Chromium，`E2E_BROWSER` 提供路径，不负责启动调试端口。`profile: "cas3"` 要求用户自备 `<state>/profiles/cas3.json`，脚本通过 `E2E_PROFILE` 读该路径。不要将密码放进正文、参数、脚本或输出。配置不是加密保险库。
+- 通过原来的市场发布和安装。只确认信任的来源：独立目录**不是沙箱**，程序以当前用户权限运行。每次解包到 `<state>/e2e-artifacts/run-*`，参数支持 `<case>`、`<work>`（进程 cwd）、`<output>`，对应 `E2E_CASE`、`E2E_WORK`、`E2E_OUTPUT`。脚本自己写截图、视频到输出目录，断言失败务必非零退出。Bridge 直接记录 pass / fail / blocked 和 `run.log` 路径，不调用模型。日志和工作目录保留在本机，使用后按需清理。
+
 ## 边界
 
 - **公网隧道下只读**：能看能搜，不能装、不能卸。
