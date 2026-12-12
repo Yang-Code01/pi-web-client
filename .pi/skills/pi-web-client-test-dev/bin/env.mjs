@@ -266,10 +266,56 @@ function writeManual(peerState, manual) {
   fs.writeFileSync(file, `${JSON.stringify(cfg, null, 2)}\n`);
 }
 
+/**
+ * 起测试实例时必须从继承来的环境里剔掉的变量：agent 自己往往就是被某个正式桥 spawn 出来的子进程，
+ * 身上带着那一套「壳 ↔ 脑」的接线，照抄给测试实例会让它去认别人家的桥（实测：`PI_HOST_LINK`
+ * 指到 7864 的管道，新实例的脑改成监听零号口、流量全进了正式桥，页面口令永远 401）。
+ * 键名与 `bridge/src` `peer/src` 里真实读到的那份对齐：认得的都剔掉，本脚本要设的随后覆盖回去。
+ */
+const INHERIT_DENY = new Set([
+  // 壳 ↔ 脑的接线（`bridge/src/host.ts` 写、`index.ts` 读）。`PI_HOST_LINK` 一旦漏下去，
+  // 脑就不再自己监听公网口。
+  "PI_HOST_LINK",
+  "PI_HOST_PID",
+  "PI_HOST_BRAIN",
+  "PI_HOST_DISABLE",
+  "PI_HOST_OBSERVE_MS",
+  // 回环自调用的地址与令牌（`github-shim.ts` 等）：漏下去等于让测试实例替正式桥干活。
+  "PI_WEB_LOOPBACK",
+  "PI_WEB_LOOPBACK_TOKEN",
+  // 指向别的实例的路径类设置：allow / settings / workflow / 根目录 / 状态目录。
+  "PI_WEB_ALLOW_FILE",
+  "PI_WEB_SETTINGS_FILE",
+  "PI_WEB_WORKFLOW_FILE",
+  "PI_WEB_ROOT",
+  "PI_WEB_STATE",
+  // 会话自己的身份（pi 子进程会把它当「还在上一轮会话里」）。
+  "PI_CODING_AGENT",
+  "PI_SESSION_ID",
+  "PI_SESSION_FILE",
+  // 端口与身份由下面这份对象说了算，别让别处的值先钻进来。
+  "PI_WEB_PORT",
+  "PI_WEB_HOST",
+  "PI_PEER_PORT",
+  "PI_PEER_ANNOUNCE_PORT",
+  "PI_PEER_STATE",
+  "PI_PEER_NICKNAME",
+]);
+
+/** 剔干净的环境：`undefined` 的键在 spawn 时本来就会被丢掉，这里显式 delete 一份，省得读者再想一遍。 */
+function inheritEnv() {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || INHERIT_DENY.has(key)) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
 /** 桥的环境变量。`--hotdeploy` 时额外放行热部署（linked worktree 里默认是禁的）。 */
 function bridgeSpawnEnv({ id, state, ports, hotdeploy }) {
   const env = {
-    ...process.env,
+    ...inheritEnv(),
     PI_WEB_PORT: String(ports.bridge),
     PI_WEB_STATE: path.join(state, "bridge"),
     PI_PEER_STATE: path.join(state, "peer-a"),
@@ -421,7 +467,7 @@ async function cmdStart(opts) {
     process.execPath,
     [path.join(dir, "bridge", "dist", "index.js"), "--passphrase", PASSPHRASE],
     {
-      env: { ...process.env, PI_WEB_STATE: path.join(state, "bridge") },
+      env: { ...inheritEnv(), PI_WEB_STATE: path.join(state, "bridge") },
       encoding: "utf8",
       timeout: 20000,
       windowsHide: true,
@@ -457,7 +503,7 @@ async function cmdStart(opts) {
         process.execPath,
         [path.join(dir, "peer", "dist", "index.js")],
         {
-          ...process.env,
+          ...inheritEnv(),
           PI_PEER_STATE: peerState,
           PI_PEER_PORT: String(e.http),
           PI_PEER_ANNOUNCE_PORT: String(e.announce),
