@@ -131,12 +131,16 @@ export function readRuns(group: string, name: string): E2eRun[] {
       const o = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
       const result: E2eRun["result"] =
         o.result === "pass" || o.result === "fail" || o.result === "blocked" ? o.result : "blocked";
-      return {
+      const entry: E2eRun = {
         at: Number(o.at) || 0,
         result,
         sessionId: typeof o.sessionId === "string" ? o.sessionId : "",
         note: typeof o.note === "string" ? o.note : "",
       };
+      if (o.snapshot && typeof o.snapshot === "object" && !Array.isArray(o.snapshot)) {
+        entry.snapshot = o.snapshot;
+      }
+      return entry;
     })
     .filter((r) => r.at > 0)
     .slice(0, RUN_KEEP);
@@ -362,6 +366,9 @@ export function recordRun(group: string, name: string, run: Partial<E2eRun>): E2
     result,
     sessionId: typeof run.sessionId === "string" ? run.sessionId : "",
     note: typeof run.note === "string" ? run.note.slice(0, 2000) : "",
+    ...(run.snapshot && typeof run.snapshot === "object" && !Array.isArray(run.snapshot)
+      ? { snapshot: run.snapshot }
+      : {}),
   };
   // 读坏了先留档；留档失败（目录只读 / 被独占）就**别写** —— 否则一条新结果会把以往 5 次全覆盖掉
   // （paths.ts 对 quarantineStateFile 的约定就是「失败要暂停落盘」）。

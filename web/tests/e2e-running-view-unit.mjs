@@ -31,6 +31,9 @@ test(".choose CSS constrains grid column and wraps long tokens", () => {
     /html\[data-ui="mac"\]\s+\.btn\.primary\.danger\s*\{[^}]*var\(--danger\)/,
     "mac.css must style .btn.primary.danger with danger bg",
   );
+  const e2eCss = fs.readFileSync(here("../src/e2e/e2e.css"), "utf8");
+  const runBack = e2eCss.match(/\.e2e-run-back\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(runBack, /z-index:\s*82\b/, ".e2e-run-back must sit below .viewer.hi (83) so preview stays on top");
 });
 
 test("RunTracker tracks optimistic, progress, list sync, and clear transitions", async () => {
@@ -38,7 +41,8 @@ test("RunTracker tracks optimistic, progress, list sync, and clear transitions",
     setInterval: () => 1,
     clearInterval: () => {},
   };
-  const { executorLabel, formatBytes, formatElapsed, RunTracker, runKey } = await import("../src/e2e/running-view.ts");
+  const { executorLabel, formatBytes, formatElapsed, RunTracker, runKey, snapshotFromRun } =
+    await import("../src/e2e/running-view.ts");
   assert.equal(formatElapsed(1000, 1000), "0s");
   assert.equal(formatElapsed(1000, 16000), "15s");
   assert.equal(formatElapsed(0, 125000), "2m 5s");
@@ -46,6 +50,14 @@ test("RunTracker tracks optimistic, progress, list sync, and clear transitions",
   assert.equal(formatBytes(2048), "2.0 KB");
   assert.match(executorLabel({ kind: "script", engine: "python" }), /无 AI/);
   assert.match(executorLabel({ kind: "ai", model: "claude-sonnet" }), /claude-sonnet/);
+  const fallback = snapshotFromRun("g", "c", {
+    at: 1000,
+    result: "fail",
+    note: "exit 1 · C:\\tmp\\run-1\\run.log",
+  });
+  assert.equal(fallback.status, "fail");
+  assert.equal(fallback.log, "C:\\tmp\\run-1\\run.log");
+  assert.equal(fallback.artifacts?.[0]?.path, "C:\\tmp\\run-1\\run.log");
 
   const tracker = new RunTracker(() => null);
   tracker.startOptimistic("g1", "c1");

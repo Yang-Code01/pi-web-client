@@ -21,30 +21,23 @@ export function timeText(at: number): string {
 
 export interface RunsOpts {
   runs: E2eRun[];
-  /** 记一笔：面板把这一帧发给桥。 */
-  record: (result: E2eRun["result"]) => void;
+  /** 点击履历里的结果按钮：弹开当时自动执行时的执行计划弹窗。 */
+  inspect: (run: E2eRun) => void;
 }
 
 export function viewerRuns(o: RunsOpts): HTMLElement {
   const box = el("div", "e2e-runs");
   const head = el("div", "e2e-col-h");
-  head.append(el("span", "", tr("最近结果")), el("span", "spacer"));
-  for (const r of ["pass", "fail", "blocked"] as const) {
-    const b = el("button", `btn ghost e2e-rec ${r}`, resultLabel(r));
-    b.type = "button";
-    b.title = tr("把最近一次结果记成「{p1}」", { p1: resultLabel(r) });
-    b.onclick = () => o.record(r);
-    head.append(b);
-  }
+  head.append(el("span", "", tr("最近结果")));
   box.append(head);
   if (!o.runs.length) box.append(el("div", "e2e-empty", tr("还没跑过")));
   for (const r of o.runs) {
     const row = el("div", `e2e-run ${r.result}`);
-    row.append(
-      el("span", `e2e-badge ${r.result}`, resultLabel(r.result)),
-      el("span", "e2e-run-at", timeText(r.at)),
-      el("span", "e2e-run-note", r.note || ""),
-    );
+    const badge = el("button", `e2e-badge ${r.result} is-btn`, resultLabel(r.result));
+    badge.type = "button";
+    badge.title = tr("查看这次执行的详细计划与日志");
+    badge.onclick = () => o.inspect(r);
+    row.append(badge, el("span", "e2e-run-at", timeText(r.at)), el("span", "e2e-run-note", r.note || ""));
     box.append(row);
   }
   return box;

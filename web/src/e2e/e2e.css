@@ -289,6 +289,16 @@
   color: var(--warn);
 }
 
+.e2e-badge.is-btn {
+  border: 0;
+  cursor: pointer;
+  transition: filter var(--dur-1) var(--mac-ease);
+}
+
+.e2e-badge.is-btn:hover {
+  filter: brightness(1.15);
+}
+
 .e2e-error {
   padding: 6px 10px;
   border-radius: 8px;
@@ -544,7 +554,7 @@
 .e2e-run-back {
   position: fixed;
   inset: 0;
-  z-index: 84;
+  z-index: 82;
   background: var(--mac-scrim-strong);
   display: grid;
   place-items: center;
