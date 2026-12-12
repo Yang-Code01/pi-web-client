@@ -12,6 +12,7 @@ import path from "node:path";
 import { readJson, readJsonChecked } from "./paths.ts";
 import { asText as str, caseDir, checkName } from "./e2e/model.ts";
 import { e2eRoot, listCases, removeCase, saveCase } from "./e2e/store.ts";
+import { publishedFiles } from "./e2e/bundle.ts";
 import { CASE_TOKEN, foreignPaths, looksAbsolute, sameDir, toPortable } from "./e2e/portable.ts";
 import { extractAnyZip, extractPayload, writePayload, zipDirectory, zipFromFiles } from "./market-zip.ts";
 
@@ -168,7 +169,7 @@ function withPortableMeta(files: Map<string, Uint8Array>, e2e: MarketE2e): Map<s
       meta = {};
     }
   }
-  const out = new Map(files);
+  const out = publishedFiles(e2e.command, files);
   const body = `${JSON.stringify({ ...meta, command: e2e.command, cwd: e2e.cwd }, null, 2)}\n`;
   out.set("case.json", new Uint8Array(Buffer.from(body, "utf8")));
   return out;

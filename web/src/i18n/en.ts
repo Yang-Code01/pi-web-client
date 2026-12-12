@@ -1864,6 +1864,11 @@ export const en: Dict = {
   复原: "Restore",
   "复原：放回列表": "Restore: put it back in the list",
   已保存: "Saved",
+  "准备环境并运行用例包？": "Prepare the environment and run the package?",
+  "可能下载 uv、Python 和依赖。代码将以你的权限在本机运行，可访问本机数据。仅运行你信任的用例包。":
+    "May download uv, Python and dependencies. Code runs with your permissions and can access local data. Only run packages you trust.",
+  准备并执行: "Prepare and run",
+  "正在准备环境，结果将写入运行记录": "Preparing the environment. Results will appear in run history.",
   已处理: "Done",
   已复制到剪贴板: "Copied to clipboard",
   "已归档 · 不在列表里，复原才回来": "Archived · not in the list; restore it to bring it back",

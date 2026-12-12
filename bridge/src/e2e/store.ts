@@ -165,7 +165,9 @@ export function readCase(group: string, name: string): E2eCase | null {
   return { ...meta, body, runs: readRuns(group, name) };
 }
 
+import { saveBundle, type encodeBundle } from "./bundle.ts";
 export interface SaveCaseInput {
+  bundle?: ReturnType<typeof encodeBundle>;
   group: string;
   name: string;
   /** 新建（页面上的「新建用例」）：目标已存在就报错，不许当成原地覆盖。 */
@@ -254,6 +256,7 @@ export function saveCase(input: SaveCaseInput): E2eCase {
   const body = typeof input.body === "string" ? input.body : (base?.body ?? caseTemplate(meta));
   // 改名：整块搬过去（搬不动会抛，旧目录原样留着）。
   if (from && renaming) moveOld(root, from, { group, name, abs });
+  if (input.bundle) saveBundle(abs, input.bundle);
   writeCase(abs, meta, body);
   return { ...meta, body, runs: readRuns(group, name) };
 }
