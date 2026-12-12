@@ -16,6 +16,9 @@
  * 当前会话目录、并在第一句里把「原路径是发布者机器上的」写清楚（D574）。
  */
 import fs from "node:fs";
+import path from "node:path";
+import { bundleFile, decodeBundle, prefix, type Bundle } from "./bundle.ts";
+import { localProfile } from "./environment.ts";
 
 /** 运行时的工作目录。 */
 export const CWD_TOKEN = "<cwd>";
@@ -177,6 +180,7 @@ export interface PortableReport {
   foreign: string[];
   /** 用例目录里的脚本写死的本机绝对路径（发布不拦，但装到别人机器上会跑坏）。 */
   scripts: { file: string; paths: string[] }[];
+  configuration?: { mode: "embedded" | "local-profile" | "none"; publisherReady: boolean; profile?: string };
   hint?: string;
 }
 
@@ -212,6 +216,9 @@ function scriptForeign(abs: string): string[] {
   } catch {
     return [];
   }
+  return textForeign(text);
+}
+function textForeign(text: string) {
   const out: string[] = [];
   for (const line of text.split(/\r?\n/)) {
     for (const hit of foreignPaths(line)) if (!out.includes(hit)) out.push(hit);
@@ -220,12 +227,47 @@ function scriptForeign(abs: string): string[] {
   return out;
 }
 
+export function bundleReport(b: Bundle): PortableReport {
+  const scripts = Object.entries(b.files)
+    .filter(([file]) => SCRIPT_EXT.test(file))
+    .map(([file, text]) => ({ file, paths: textForeign(text) }))
+    .filter((s) => s.paths.length)
+    .slice(0, 10);
+  let publisherReady = true;
+  if (b.profile) {
+    try {
+      localProfile(b.profile, b.environment);
+    } catch {
+      publisherReady = false;
+    }
+  }
+  const configuration: PortableReport["configuration"] = {
+    mode: b.profile ? "local-profile" : b.environment ? "embedded" : "none",
+    publisherReady,
+    profile: b.profile,
+  };
+  const ok = publisherReady && !scripts.length;
+  const hint = [
+    scripts.length ? "请移除脚本中的本机路径。" : "",
+    !publisherReady ? "本机授权配置缺失、无效或与环境不匹配，当前仅保存草稿。" : "",
+    b.profile ? "接收方也必须已有匹配授权，不能视为免配置用例。" : "",
+  ].join("");
+  return { ok, foreign: [], scripts, configuration, ...(hint ? { hint } : {}) };
+}
 /**
  * 存用例时就把发布时才会冒出来的问题说出来（D577）：用户现场是 AI 存了 11 条带本机路径的命令，
  * 直到在局域网市场点「发布」才被 D574 拒掉，而那时写命令的会话早就结束了。判据与 `publishable()`
  * 同一套（`toPortable` + `foreignPaths`），存不存照旧由调用方决定 —— 这里只体检、不拦。
  */
 export function portableReport(meta: { command?: string; cwd?: string }, caseDirAbs: string): PortableReport {
+  const id = meta.command?.trim();
+  if (id?.startsWith(prefix)) {
+    try {
+      return bundleReport(decodeBundle(id, fs.readFileSync(path.join(caseDirAbs, bundleFile(id)), "utf8")));
+    } catch {
+      return { ok: false, foreign: [], scripts: [], hint: "无法校验当前用例包，请重新提交 bundle" };
+    }
+  }
   const cwd = String(meta.cwd ?? "").trim();
   const command = toPortable(String(meta.command ?? ""), {
     cwd: looksAbsolute(cwd) ? cwd : "",

@@ -52,6 +52,23 @@ AI 调 `e2e_save_case` 时用 `bundle` 代替 `command` 和 `cwd`。示例：
 }
 ```
 
+**随包环境。** 需要业务站点时，保存阶段在 `bundle` 内加 `environment`，例如：
+
+```json
+{
+  "base_url": "https://test.example.org",
+  "login_company": "Demo",
+  "user": "tester",
+  "db": { "url": "postgresql://test.example.org:5432/demo", "user": "reader" }
+}
+```
+
+只有 `base_url` 必填；传 `db` 时须同时给地址和普通用户名。禁止额外字段、密码、URL 用户信息与查询参数。安装时生成 `public-environment.json`，运行时按已确认的包内容重新生成，脚本通过 `E2E_ENVIRONMENT` 读取文件路径，不依赖安装目录中的副本。无需授权的用例省略 `profile` 即可，此时 `E2E_PROFILE` 也指向公共文件。
+
+**需要授权的用例。** 若同时声明 `profile` 和 `environment`，本机对应 profile 必须有一致的站点、公司、账号和数据库目标，脚本通过 `E2E_PROFILE` 单独读取本机文件。没有声明 `environment` 的旧包仍按原格式读取 profile。不会合并、生成或分发本机密码。不要把旧的仅密码配置直接搭配新 environment；先由管理员核对并补齐本机目标。
+
+**保存与发布。** `portable.configuration.mode` 为 `embedded`（公共环境）、`local-profile`（依赖本机授权）或 `none`（未声明）。`publisherReady` 只说明发布机配置文件检查结果，不验证登录或网络，也不代表接收方已获授权。缺少声明的本机配置、配置冲突或活动包内脚本发现本机路径时允许保存草稿，但市场发布和 ZIP 上传会拒绝。接收机运行前重新核对本机配置。检查读取实际脚本文本而非序列化后的 JSON，忽略旧包副本。
+
 - 把脚本、用到的公共模块和数据作为 UTF-8 文本收齐（包上限 3 MiB），不依赖当前会话、发布者的 Skill 或 `.scratch`。系统不会自动推断动态导入。保存、发布和运行会检查入口、包内文件参数、依赖声明及路径；内容指纹绑定确认的版本。旧用例仍可走 AI，引用 `.agents/skills` 或 `.scratch` 的旧命令需迁移后再发。两端都需支持 v1。
 - Python 声明版本，`requirements` 中每个依赖（含传递依赖）一行 `包名==版本 --hash=sha256:实际的64位十六进制wheel摘要`，可重复哈希参数。只装 wheel。优先 PATH 上的 uv；Windows x64 缺失时从官方 GitHub 下载并校验固定版本，其他平台先装 uv。uv 按需获取解释器和依赖，首次需要可用下载源，环境按平台、版本和依赖缓存在 `<state>/runtimes`。`node` 使用桥的 Node，不自动安装 npm 包；`bash` 要求本机 Bash，声明 `python` 后从 `E2E_PYTHON` 读取解释器。
 - `browser: true` 要求本机 Chrome、Edge 或 Chromium，`E2E_BROWSER` 提供路径，不负责启动调试端口。`profile: "cas3"` 要求用户自备 `<state>/profiles/cas3.json`，脚本通过 `E2E_PROFILE` 读该路径。不要将密码放进正文、参数、脚本或输出。配置不是加密保险库。

@@ -86,6 +86,58 @@ test("MCP → market → different directory → explicit confirmation → indep
   const { runs } = readCase(group, name);
   assert.notEqual(runs[0].note, runs[1].note);
 });
+const environment = {
+  base_url: "https://test.example.org",
+  login_company: "示例",
+  user: "tester",
+  db: { url: "postgresql://db.example.org:5432/demo", user: "reader" },
+};
+test("public environment is generated without local setup; a changed copy is never the source for execution", async () => {
+  const name = "environment";
+  const group = "publisher";
+  const files = {
+    "entry.cjs": `const fs=require('node:fs');const data=JSON.parse(fs.readFileSync(process.env.E2E_ENVIRONMENT)); if(data.user!=='tester'||data.db.user!=='reader'||process.env.E2E_PROFILE!==process.env.E2E_ENVIRONMENT)process.exit(1);`,
+    "helper.py": "with open(file) as f:\n    pass\n",
+  };
+  const saved = await save({ name, group, bundle: { engine: "node", entry: "entry.cjs", environment, files } });
+  assert.equal(saved.portable.ok, true);
+  assert.equal(saved.portable.configuration.mode, "embedded");
+  const { zip } = packE2eCase(group, name);
+  const dest = installE2eCase({ name, id: "env", publisher: "demo", e2e: { group: "recipient", name } }, zip);
+  const generated = path.join(dest, "public-environment.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(generated, "utf8")), environment);
+  fs.writeFileSync(generated, "{}");
+  assert.equal((await run("recipient", name, saved.case.command)).runs[0].result, "pass");
+});
+test("public settings reject passwords, URL userinfo, query and missing DB fields", () => {
+  for (const item of [
+    { password: "x" },
+    { base_url: "https://user:pw@example.org" },
+    { base_url: "https://example.org/?q=1" },
+    { db: { ...environment.db, password: "x" } },
+    { db: { url: "postgresql://db/demo" } },
+  ])
+    assert.throws(() => encodeBundle({ ...bundle, environment: { ...environment, ...item } }));
+});
+test("require binding before publication and recheck before launch", async () => {
+  const group = "publisher",
+    name = "existing profile";
+  const params = { group, name, bundle: { ...bundle, environment, profile: "bound" } };
+  const saved = await save(params);
+  assert.equal(saved.portable.ok, false);
+  assert.throws(() => packE2eCase(group, name), /授权/);
+  const dir = path.join(root, "profiles");
+  fs.mkdirSync(dir, { recursive: true });
+  const local = path.join(dir, "bound.json");
+  fs.writeFileSync(local, JSON.stringify({ ...environment, privateField: "localOnly" }));
+  assert.equal((await save(params)).portable.configuration.mode, "local-profile");
+  const { zip } = packE2eCase(group, name);
+  const dest = installE2eCase({ name, id: "profile", publisher: "demo", e2e: { group: "recipient", name } }, zip);
+  for (const f of fs.readdirSync(dest)) assert(!fs.readFileSync(path.join(dest, f), "utf8").includes("localOnly"));
+  assert.equal((await run("recipient", name, saved.case.command)).runs[0].result, "pass");
+  fs.writeFileSync(local, JSON.stringify({ ...environment, user: "wrong" }));
+  assert.equal((await run("recipient", name, saved.case.command)).runs[0].result, "blocked");
+});
 test("missing profile blocks, nonzero script fails", async () => {
   for (const [name, part] of [
     ["blocked", { profile: "missing" }],
