@@ -5,18 +5,10 @@ import type { Dict } from "./index.ts";
  * 键里常有全角括号、空格、箭头，不加引号会语法报错。生成方式见 .scratch/i18n/merge.mjs。
  */
 export const en: Dict = {
-  正在编译并拉起新脑: "Building and launching the new brain",
-  "新脑就绪，观察 5 秒确认它不会立刻掉线，再切":
-    "New brain is ready; watching it for 5 s to make sure it stays up before switching",
-  "已切换到新脑：会话没断，pid 不变": "Switched to the new brain: sessions uninterrupted, pids unchanged",
-  "换脑失败，老脑继续服务": "Brain swap failed; the old brain keeps serving",
-  "壳的代码也变了，这次要整组重启（会话会被切断）":
-    "The shell's own code changed, so this run restarts the whole group (sessions will be cut)",
-  "编译 / 拉起新脑": "Build / launch new brain",
+  正在启动新进程: "Starting the new process",
+  编译构建: "Build changed packages",
+  " —— 仅文档变更，已复用当前构建。": " — Only documentation changed. Reused the current build.",
   观察新脑: "Watching new brain",
-  已切换: "Switched",
-  "失败，老脑继续": "Failed; old brain continues",
-  需整组重启: "Group restart needed",
   "构建完成，需要整组重启": "Build finished; a group restart is required",
   " —— 壳的代码也变了，重启后新代码才会生效，正在跑的会话会被切断。":
     " — the shell's code changed too; the new code only takes effect after a restart, and running sessions will be cut.",
@@ -3739,13 +3731,11 @@ export const en: Dict = {
     "{path} is gone, but some link targets are missing — check the log",
   确认强删: "Force remove",
   "等新进程…": "Waiting for the new process…",
-  编译前端与桥: "Build web and bridge",
   "落后 {n}": "{n} behind",
   "这个桥是从 worktree 起的（{repo}），热部署不碰它":
     "This bridge runs from a worktree ({repo}); hot deploy leaves it alone",
   这条分支被占用: "Branch is taken",
   进度: "Progress",
-  "退出码 {code}": "exit {code}",
   选一条分支: "Pick a branch",
   "部署中…": "Deploying…",
   部署到哪条分支: "Deploy which branch",

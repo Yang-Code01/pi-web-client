@@ -49,6 +49,11 @@ export type DeployPhase = "idle" | "running" | "observing" | "switched" | "faile
 export interface DeployState {
   phase: DeployPhase;
   at?: number;
+  /** 一轮部署的起点；不能拿终态 at 代替，否则总耗时变成零。 */
+  startedAt?: number;
+  observingAt?: number;
+  swapOnly?: boolean;
+  nochange?: boolean;
   ok?: boolean;
   reason?: string;
   buildId?: string;

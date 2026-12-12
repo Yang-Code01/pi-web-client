@@ -303,6 +303,25 @@ function makeRepo() {
   assert.equal(state.phase, "ok");
   assert.equal(state.step, 1, "停在「拉取所选分支」这一步就收工");
 
+  write(repo, "README.md", "docs only\n");
+  git(repo, "add", "README.md");
+  git(repo, "commit", "-q", "-m", "docs");
+  const deploy = (id) =>
+    spawnSync(
+      process.execPath,
+      [worker, "--dir", repo, "--branch", "main", "--port", "65532", "--stash", "--mode", "brain", "--running", id],
+      { encoding: "utf8" },
+    );
+  assert.equal(deploy(`${head}-manual`).status, 0);
+  const docs = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
+  assert.equal(docs.result, "nochange");
+  assert.equal(docs.docsOnly, true);
+  assert.equal(docs.stashRestored, true);
+  assert.equal(fs.existsSync(path.join(repo, ".scratch", "build-ran")), false);
+  assert.equal(read(repo, "tracked.txt"), "local\n");
+  assert.notEqual(deploy("deadbeef-other").status, 0, "运行版本不匹配不能跳过构建");
+  assert.equal(fs.existsSync(path.join(repo, ".scratch", "build-ran")), true);
+
   fs.rmSync(repo, { recursive: true, force: true });
   fs.rmSync(remote, { recursive: true, force: true });
 }

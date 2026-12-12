@@ -19,6 +19,7 @@ import {
   tailLines,
 } from "../src/hotdeploy.ts";
 import {
+  directTimeout,
   FETCH_ATTEMPTS,
   FETCH_DIRECT_TIMEOUT_MS,
   FETCH_DIRECT_TIMEOUT_SLOW_MS,
@@ -220,6 +221,10 @@ for (const call of fetchCalls) {
 
 // ------------------------------------------------- ⑥ 失败后重试一轮，但总时长有预算（D376）
 
+assert.equal(directTimeout(1, { kind: "direct" }, []), 8000);
+assert.equal(directTimeout(1, { kind: "direct" }, ["proxy"]), FETCH_DIRECT_TIMEOUT_MS);
+assert.equal(directTimeout(1, null, []), FETCH_DIRECT_TIMEOUT_MS);
+assert.equal(directTimeout(2, null, []), FETCH_DIRECT_TIMEOUT_SLOW_MS);
 assert.equal(FETCH_ATTEMPTS, 2, "所有候选都不通时只再试一轮，不无限重试");
 assert.ok(
   Number.isInteger(FETCH_RETRY_DELAY_MS) && FETCH_RETRY_DELAY_MS >= 1_000 && FETCH_RETRY_DELAY_MS <= 10_000,
@@ -392,7 +397,14 @@ assert.deepEqual(changedPackages(["peer/src/http.ts"]).packages, ["peer"]);
 assert.equal(changedPackages(["package-lock.json"]).full, true, "根锁文件变了：依赖可能整体变了");
 assert.equal(changedPackages(["package.json"]).full, true);
 assert.equal(changedPackages(["scripts/build.mjs"]).full, true, "构建脚本自己变了");
-assert.equal(changedPackages(["README.md"]).full, true, "落到包外面又不认识的文件：宁可全量");
+assert.deepEqual(changedPackages(["bridge/src/e2e/mcp.ts", "docs/features/skills-and-plugins.md"]).packages, [
+  "bridge",
+]);
+assert.deepEqual(changedPackages(["README.md", "docs/DECISIONS.md", "CHANGELOG.md", "GLOSSARY.md"]).packages, []);
+assert.deepEqual(changedPackages([".pi/skills/pi-web-client-test-dev/SKILL.md", "web/src/app.ts"]).packages, ["web"]);
+for (const path of ["unknown.md", "docs/script.js", "scripts/build.mjs", "package-lock.json"]) {
+  assert.equal(changedPackages(["docs/a.md", path]).full, true, `未知或共享输入仍然全量：${path}`);
+}
 assert.deepEqual(changedPackages(["web/package-lock.json"]).packages, ["web"], "包自己的锁只影响它自己");
 assert.deepEqual(changedPackages(["bridge/tsconfig.json"]).packages, ["bridge"], "包的 tsconfig 只影响它自己");
 
@@ -515,6 +527,47 @@ assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSr
   );
   assert.match(String(failed?.error), /error TS1/, "失败原因要原样送到面板");
   assert.equal(failed?.phase, "fail");
+}
+
+// 第 81 秒仍在编译。壳不能在 worker 刚启动时借用上一轮的状态，也不能提前报成功。
+{
+  const start = Date.parse("2026-12-12T05:24:43.900Z");
+  const iso = (ms) => new Date(start + ms).toISOString();
+  const stamps = [50, 17944, 26937].map((ms, step) => ({ step, at: start + ms }));
+  const run = { pid: 71796, port: 7864, branch: "main", phase: "running", startedAt: iso(14), step: 2, stamps };
+  const shell = { phase: "running", at: start, startedAt: start };
+  const pick = (worker, extra = {}) => pickRun(worker, { ...shell, ...extra }, "host", 7864);
+  for (const step of [0, 1, 2, 3]) assert.equal(pick({ ...run, step }).step, step);
+  assert.deepEqual(pick(run).stamps, stamps);
+  assert.equal(pick({ ...run, startedAt: iso(-1000) }).step, 0);
+  assert.equal(pick({ ...run, port: 9999 }).step, 0);
+  assert.equal(pickRun(run, { phase: "running", at: start }, "host", 7864).step, 2, "旧壳也能看到编译");
+  const ready = {
+    ...run,
+    phase: "ok",
+    result: "ok",
+    step: 4,
+    finishedAt: iso(92221),
+    stamps: [...stamps, { step: 4, at: start + 92186 }],
+  };
+  assert.equal(pick(ready).phase, "running");
+  assert.equal(pick(ready).step, 4);
+  const observingAt = start + 117081;
+  const watching = pick(ready, { phase: "observing", observingAt });
+  assert.equal(watching.step, 5);
+  assert.equal(watching.finishedAt, null);
+  const done = pick(ready, { phase: "switched", ok: true, at: start + 122129, observingAt });
+  assert.equal(done.step, 5);
+  assert.equal(done.stamps.at(-1).at, observingAt);
+  assert.equal(done.startedAt, iso(0));
+  assert.equal(done.finishedAt, iso(122129));
+  const bad = pick(
+    { ...run, phase: "fail", finishedAt: iso(81000) },
+    { phase: "failed", at: start + 81100, reason: "tsc error" },
+  );
+  assert.equal(bad.step, 2);
+  assert.equal(bad.error, "tsc error");
+  assert.equal(pick(ready, { phase: "failed", at: start + 120000, observingAt }).step, 5);
 }
 
 // ------------------------------------------------- ⑭ 失败原因：从本轮 state 里读，别只剩退出码

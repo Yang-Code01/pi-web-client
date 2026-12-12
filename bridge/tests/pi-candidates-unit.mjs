@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { piCandidates, readVersion } from "../src/pi.ts";
+import { piCandidates, readVersion, resolvePi } from "../src/pi.ts";
 
 const PKG_IN_NM = path.join("@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js");
 /** 假探针：不问真 npm、不读真 PATH，只看拼出来的路径。 */
@@ -89,6 +89,13 @@ const fake = (over = {}) => ({
     fs.writeFileSync(path.join(pkgRoot, "package.json"), JSON.stringify({ version: "9.9.9" }));
     const cli = path.join(pkgRoot, "dist", "bundle", "cli.js");
     fs.writeFileSync(cli, '#!/usr/bin/env node\nimport "./cli-runtime.js";\n');
+    const fast = fake({ env: { PI_BIN: cli }, npmRoot: () => assert.fail("已命中就不应再启动 npm") });
+    assert.equal(resolvePi(fast).cli, cli);
+    const fallback = fake({
+      execPath: path.join(tmp, "missing", "bin", "node"),
+      npmRoot: () => path.join(tmp, "lib", "node_modules"),
+    });
+    assert.equal(resolvePi(fallback).cli, cli, "仍保留 npm 的后备路径");
     fs.mkdirSync(path.join(tmp, "bin"), { recursive: true });
     // Windows 上建软链要 Developer Mode（否则 EPERM）：建不出来就跳过这条断言，
     // 别让整套测试因为平台权限而变红。

@@ -29,6 +29,7 @@ const stats = {
   retired: 0,
   childExits: [],
   deploy: null,
+  deployPhases: [],
   pending: null,
   paused: false,
   termOpened: null,
@@ -198,6 +199,7 @@ function handle(msg) {
       break;
     case "deploy-state":
       stats.deploy = msg;
+      stats.deployPhases.push(msg.phase);
       break;
     case "term-opened":
       stats.termOpened = msg.opened;
@@ -226,7 +228,6 @@ function handle(msg) {
     default:
       stats.unknown = msg.t;
   }
-  writeStats();
 }
 
 socket.on("data", (chunk) => {
@@ -243,6 +244,8 @@ socket.on("data", (chunk) => {
       /* 假脑不负责容错 */
     }
   }
+  // 高频 tick 和控制帧会合并到同一批。逐帧同步写盘会让 retire 排在写队列后，直到壳关掉连接。
+  writeStats();
 });
 socket.on("close", () => process.exit(0));
 
