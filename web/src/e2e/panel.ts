@@ -11,7 +11,7 @@ import { E2eBatchDialog, type BatchRunState } from "./batch-dialog.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts, type CaseColumnRow } from "./cases-column.ts";
 import { paintGroupsColumn } from "./groups-column.ts";
 import { topoSortCases } from "./order.ts";
-import { lastBadge, viewerRuns } from "./runs.ts";
+import { lastResultButton, viewerRuns } from "./runs.ts";
 import { E2eRunDialog } from "./run-dialog.ts";
 import { RunTracker, runningBox, snapshotFromRun, type E2eRunState } from "./running-view.ts";
 import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
@@ -557,7 +557,8 @@ export class E2eLibrary {
     const acts = el("div", "e2e-acts");
     const last = one.runs[0];
     if (last) {
-      const badge = lastBadge(last);
+      // 和右栏「最近结果」里第一颗是同一个按钮：点击打开最近这一次的执行计划（D584）。
+      const badge = lastResultButton(last, (run) => this.runDialog.open(snapshotFromRun(one.group, one.name, run)));
       if (badge) acts.append(badge);
     }
     if (one.command) {

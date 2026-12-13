@@ -133,6 +133,13 @@ export function fmtDate(ts: number | Date = Date.now()): string {
   return d.toLocaleDateString(locale());
 }
 
+/** 月日：`12/13` 这类（不写年份，给按钮里的短时间用；完整时间留给 title 与详情弹窗，D584）。 */
+export function fmtMonthDay(ts: number | Date = Date.now()): string {
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(locale(), { month: "2-digit", day: "2-digit" });
+}
+
 export function fmtNum(value: number, opts?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(locale(), opts).format(value);
 }
