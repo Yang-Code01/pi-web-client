@@ -13,18 +13,12 @@ const resultLabel = (r: E2eRun["result"]): string => tr(RESULT_KEY[r]);
 
 /** 时间戳 → 「2026/12/8 14:03」这类（本机时区，按当前语言格式化）。日期与时刻走 i18n 的两个格式化，不手拼（`docs/I18N.md`）。 */
 export function timeText(at: number): string {
-  if (!at) return "";
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${fmtDate(d)} ${fmtTime(d)}`;
+  return at ? `${fmtDate(at)} ${fmtTime(at)}` : "";
 }
 
 /** 按钮里的短时间：`12/13 23:23`。年份不写 —— 「最近 5 次」都是近期；完整时间在 title 与执行弹窗里（D584）。 */
-export function shortTimeText(at: number): string {
-  if (!at) return "";
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${fmtMonthDay(d)} ${fmtTime(d)}`;
+function shortTimeText(at: number): string {
+  return at ? `${fmtMonthDay(at)} ${fmtTime(at)}` : "";
 }
 
 /** 一颗结果按钮：标题行那颗与「最近结果」里的是同一个组件，点击都打开那一次的执行计划（D584）。 */
@@ -51,7 +45,9 @@ export function viewerRuns(o: RunsOpts): HTMLElement {
   if (!o.runs.length) box.append(el("div", "e2e-empty", tr("还没跑过")));
   for (const r of o.runs) {
     const row = el("div", `e2e-run ${r.result}`);
-    const badge = resultButton(r, { title: `${timeText(r.at)} · ${tr("查看这次执行的详细计划与日志")}` });
+    const at = timeText(r.at);
+    const hint = tr("查看这次执行的详细计划与日志");
+    const badge = resultButton(r, { title: at ? `${at} · ${hint}` : hint });
     badge.onclick = () => o.inspect(r);
     row.append(badge, el("span", "e2e-run-note", r.note || ""));
     box.append(row);
@@ -60,9 +56,10 @@ export function viewerRuns(o: RunsOpts): HTMLElement {
 }
 
 /** 标题行上那颗：最近一次的结果，和履历里第一颗是同一颗按钮（点击打开那次执行）。 */
-export function lastResultButton(run: E2eRun | undefined, inspect: (run: E2eRun) => void): HTMLElement | null {
-  if (!run) return null;
-  const btn = resultButton(run, { title: tr("最近一次：{p1}", { p1: timeText(run.at) }) });
+export function lastResultButton(run: E2eRun, inspect: (run: E2eRun) => void): HTMLButtonElement {
+  const at = timeText(run.at);
+  const hint = tr("查看这次执行的详细计划与日志");
+  const btn = resultButton(run, { title: at ? tr("最近一次：{p1}", { p1: at }) : hint });
   btn.onclick = () => inspect(run);
   return btn;
 }

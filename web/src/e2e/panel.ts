@@ -558,8 +558,7 @@ export class E2eLibrary {
     const last = one.runs[0];
     if (last) {
       // 和右栏「最近结果」里第一颗是同一个按钮：点击打开最近这一次的执行计划（D584）。
-      const badge = lastResultButton(last, (run) => this.runDialog.open(snapshotFromRun(one.group, one.name, run)));
-      if (badge) acts.append(badge);
+      acts.append(lastResultButton(last, (run) => this.runDialog.open(snapshotFromRun(one.group, one.name, run))));
     }
     if (one.command) {
       const active = this.running.get(one.group, one.name);

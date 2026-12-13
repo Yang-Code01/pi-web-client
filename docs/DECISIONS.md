@@ -11665,9 +11665,9 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。**
 
 - 标题行与「最近结果」共用 `resultButton()`（`web/src/e2e/runs.ts`）：都是 `<button class="e2e-badge is-btn">`，点击都 `runDialog.open(snapshotFromRun(...))`；标题行那颗就是履历里第一颗。
-- 样式收成 6px 方角 —— 胶囊读作标签：1px 同色描边（`--ok-dim` / `--danger-dim` / `--warn-dim`）+ `--mac-shadow-control`，hover 换底色与描边、`:active` 下移 1px；`white-space: nowrap` + `flex: none` 让长备注只能截断自己。
-- 时间移进按钮，用短格式 `12/13 23:23`（`fmtMonthDay` + `fmtTime`）：最近 5 次都是近期，省略年份后标题行与每行都不换行；完整时间留在 `title` 与执行弹窗里。
+- 样式收成 6px 方角 —— 胶囊读作标签：1px 同色描边（`--ok-dim` / `--danger-dim` / `--warn-dim`）+ `--mac-shadow-control`，hover 换底色与描边、`:active` 走 `scale: 0.96` + `--mac-spring`（`docs/UI-STYLE.md` §3.8）；间距取 4 的倍数（`gap: 6px` / `padding: 2px 8px`），`white-space: nowrap` + `flex: none` 让长备注只能截断自己。
+- 时间移进按钮，用短格式 `12/13 23:23`（`fmtMonthDay` + `fmtTime`）：最近 5 次都是近期，省略年份后标题行与每行都不换行；完整时间在 `title` 与执行弹窗标题下（`run-dialog.ts` 的 `paintHead`，顺手把老记录弹窗只显示 `0s` 那个空档补上）。
 
 **为什么不是只把标题行换成按钮。** 只换标签，两颗还是长得一样却行为不同；长备注照样会把按钮压成竖排 —— 视觉与可点性得一起改。
 
-**验证。** `.scratch/e2e-result-btn/verify.mjs` 在隔离实例（17864）量：5 颗行内按钮全部 130×27 且横排、标题行与第一颗同形同一时间、6px 圆角 + 1px 描边 + 控件阴影、点标题行打开最近一次、点履历里失败那行打开那一次、无 JS 报错；浅色 / 深色 / 午夜蓝各拍一张。
+**验证。** `.scratch/e2e-result-btn/verify.mjs` 在隔离实例（17864）量：5 颗行内按钮全部 128×27 且横排、标题行与第一颗同形同一时间、6px 圆角 + 1px 描边 + 控件阴影、点标题行打开最近一次（弹窗标题下是完整时间 `2026/12/13 23:23`）、点履历里失败那行打开那一次、无 JS 报错；浅色 / 深色 / 午夜蓝各拍一张。

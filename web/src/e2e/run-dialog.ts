@@ -10,6 +10,7 @@ import { createEl as el } from "../chat.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { tr } from "../i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "../modal.ts";
+import { timeText } from "./runs.ts";
 import {
   defaultSteps,
   executorLabel,
@@ -223,6 +224,9 @@ export class E2eRunDialog {
     const sub = el("div", "e2e-rd-sub");
     const execCls = state.executor?.kind === "ai" ? "e2e-rd-exec ai" : "e2e-rd-exec";
     sub.append(el("span", "", state.group), el("span", execCls, executorLabel(state.executor)));
+    // 按钮里只有 `12/13 23:23`，完整时间在这里（D584）；没有时间戳（极老的记录）就不占位。
+    const at = timeText(state.startedAt);
+    if (at) sub.append(el("span", "e2e-rd-at", at));
     wrap.append(row, sub);
     const elapsed = el("div", "e2e-rd-elapsed", formatElapsed(state.startedAt, state.endedAt ?? Date.now()));
     head.append(wrap, elapsed);

@@ -292,10 +292,10 @@
 .e2e-badge.is-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
   white-space: nowrap;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
   box-shadow: var(--mac-shadow-control);
@@ -304,7 +304,8 @@
   cursor: pointer;
   transition:
     background var(--dur-1) var(--mac-ease),
-    border-color var(--dur-1) var(--mac-ease);
+    border-color var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
 }
 
 .e2e-badge.pass.is-btn {
@@ -335,7 +336,8 @@
 }
 
 .e2e-badge.is-btn:active {
-  transform: translateY(1px);
+  transform: none;
+  scale: 0.96;
 }
 
 /* 按钮里的时间（D584）：比结果字淡一档，等宽数字，`12/13 23:23`。 */
@@ -663,6 +665,11 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* 弹窗标题下的完整时间（D584）：按钮里只写 `12/13 23:23`。 */
+.e2e-rd-at {
+  font-variant-numeric: tabular-nums;
 }
 
 .e2e-rd-exec {
