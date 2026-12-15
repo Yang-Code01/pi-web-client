@@ -1,0 +1,1063 @@
+/* 中八 3D：内网通游戏页的第二个标签页。
+   3D 台面在 canvas 里（web/src/peer/billiards-world.ts），这一份只管大厅、HUD 与操作面板。
+   尺寸走 flex / 百分比 / 容器查询，颜色与刻度全部走主题 token。 */
+
+.bl-root {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bl-root [hidden] {
+  display: none !important;
+}
+.bl-root button {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- 大厅 */
+
+.bl-hall {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  container-type: inline-size;
+}
+
+.bl-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 160% at 100% 0%, color-mix(in srgb, var(--ok) 18%, transparent), transparent 58%),
+    linear-gradient(160deg, var(--panel-2), var(--panel));
+}
+.bl-kicker {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+.bl-hero h2 {
+  margin: 6px 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.bl-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.bl-emblem {
+  position: relative;
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--text) 62%, transparent), var(--text) 70%);
+  box-shadow: var(--mac-shadow-panel);
+}
+.bl-emblem i {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel);
+}
+
+.bl-hall-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  gap: 14px;
+  align-items: start;
+}
+.bl-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bl-mode-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease);
+}
+.bl-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--mac-shadow-panel);
+}
+.bl-card-ai {
+  background:
+    radial-gradient(100% 140% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+    var(--panel);
+}
+.bl-card-k {
+  font-size: 15px;
+  font-weight: 600;
+}
+.bl-card-d {
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+.bl-card-go {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.bl-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.bl-tag.hot {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.bl-tag.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.bl-online {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.bl-online-line {
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.55;
+}
+.bl-online-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bl-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+.bl-btn:hover {
+  background: var(--panel-3);
+  border-color: var(--line-lit);
+}
+.bl-btn.pri {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.bl-btn.pri:hover {
+  background: var(--accent-hover);
+}
+.bl-btn.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.bl-btn.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+.bl-btn[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.bl-btn.sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.bl-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bl-scores,
+.bl-help {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.bl-scores-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.bl-score-total {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.bl-score-total strong {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+}
+.bl-score-total span {
+  font-size: 12px;
+  color: var(--dim);
+}
+.bl-score-rate {
+  font-size: 11px;
+  color: var(--dim);
+  margin-bottom: 10px;
+}
+.bl-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bl-recent li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-recent li b {
+  font-weight: 500;
+  color: var(--text);
+}
+.bl-recent li b.win {
+  color: var(--ok);
+}
+.bl-recent li b.loss {
+  color: var(--danger);
+}
+.bl-recent-empty {
+  font-size: 12px;
+  color: var(--dim);
+}
+.bl-help summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+.bl-help summary::-webkit-details-marker {
+  display: none;
+}
+.bl-help ul {
+  margin: 10px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+
+/* ---------------------------------------------------------------- 邀请弹层 */
+
+.bl-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+.bl-modal-card {
+  width: min(100%, 420px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-window);
+  overflow: hidden;
+}
+.bl-modal-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 14px;
+  font-weight: 600;
+}
+.bl-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bl-pick-h {
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bl-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.bl-pick input {
+  accent-color: var(--accent);
+}
+.bl-pick small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 15px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* ---------------------------------------------------------------- 牌桌 */
+
+.bl-table {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--bg);
+  container-type: size;
+  overflow: hidden;
+}
+.bl-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sunken);
+}
+.bl-stage {
+  position: absolute;
+  inset: 0;
+}
+.bl-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+.bl-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 100% at 50% 42%, transparent 58%, color-mix(in srgb, var(--bg) 65%, transparent));
+}
+
+.bl-hud-tl {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.bl-hud-tl > * {
+  pointer-events: auto;
+}
+.bl-back {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+  box-shadow: var(--mac-shadow-control);
+  transition: background var(--dur-1) var(--mac-ease);
+}
+.bl-back:hover {
+  background: var(--panel-2);
+}
+.bl-players {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+}
+.bl-p {
+  min-width: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.bl-p.aim {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.bl-p-n {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bl-p-m {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.bl-p-m.live {
+  color: var(--warn);
+}
+.bl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line-lit);
+  flex: none;
+}
+.bl-dot.on {
+  background: var(--ok);
+}
+.bl-dot.off {
+  background: var(--danger);
+}
+.bl-vs {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.bl-vs b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bl-hud-tr {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: min(58%, 520px);
+}
+
+.bl-status {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(92%, 620px);
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bl-status .bl-turn {
+  font-weight: 600;
+}
+.bl-status .bl-note {
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bl-status.go {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.bl-status.warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+}
+
+.bl-emote-pop {
+  position: absolute;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-menu);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: bl-pop 180ms var(--mac-spring);
+}
+.bl-emote-pop small {
+  margin-right: 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+@keyframes bl-pop {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.bl-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+}
+.bl-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  max-width: min(100%, 380px);
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-window);
+}
+.bl-overlay-card h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.bl-overlay-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+.bl-overlay-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.bl-connecting {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--dim);
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+  pointer-events: none;
+}
+
+/* 底部操作区：左击球点、中提示/蓄力条、右杆角与力量 */
+.bl-bottom {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+.bl-bottom > * {
+  pointer-events: auto;
+}
+.bl-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+}
+.bl-spinbox {
+  flex: none;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bl-panel-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-panel-h b {
+  font-weight: 500;
+  color: var(--text);
+}
+.bl-spin {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 3px;
+  padding: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--panel) 18%, var(--panel-3) 100%);
+  border: 1px solid var(--line-strong);
+}
+.bl-spin button {
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.bl-spin button i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  transition:
+    scale var(--dur-1) var(--mac-ease),
+    background var(--dur-1) var(--mac-ease);
+}
+.bl-spin button:hover i {
+  background: var(--dim);
+}
+.bl-spin button.on i {
+  background: var(--accent);
+  scale: 1.5;
+}
+.bl-spin-dot {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 1px solid var(--panel);
+  pointer-events: none;
+  transition:
+    left var(--dur-1) var(--mac-ease),
+    top var(--dur-1) var(--mac-ease);
+}
+
+.bl-centerbox {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 2px;
+}
+.bl-hint {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.bl-powerwrap {
+  width: min(100%, 300px);
+  height: 10px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-control);
+}
+.bl-powerbar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ok), var(--warn) 70%, var(--danger));
+  transition: width var(--dur-1) var(--mac-ease);
+}
+
+.bl-shotbox {
+  flex: none;
+  width: 188px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bl-range {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-range span {
+  display: flex;
+  justify-content: space-between;
+}
+.bl-range b {
+  font-weight: 500;
+  color: var(--text);
+}
+.bl-range input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.bl-power-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-shotbox .bl-powerbar {
+  flex: 1;
+  min-width: 40px;
+  background: color-mix(in srgb, var(--accent) 28%, var(--panel-3));
+  box-shadow: none;
+}
+.bl-power-val {
+  min-width: 34px;
+  text-align: right;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.bl-emotes {
+  position: absolute;
+  right: 12px;
+  bottom: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.bl-emotes .bl-panel-h {
+  padding-right: 4px;
+}
+
+/* 窄版：按面板自己的宽度切 */
+@container (max-width: 760px) {
+  .bl-hall-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bl-players {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .bl-p {
+    min-width: 0;
+  }
+  .bl-vs {
+    display: none;
+  }
+  .bl-status {
+    top: auto;
+    bottom: 172px;
+    max-width: calc(100% - 24px);
+  }
+  .bl-shotbox {
+    width: 152px;
+  }
+  .bl-spin {
+    width: 64px;
+    height: 64px;
+  }
+  .bl-emotes {
+    bottom: 122px;
+  }
+}
+@container (max-width: 540px) {
+  .bl-mode-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bl-hall {
+    padding: 14px;
+  }
+  .bl-hero {
+    padding: 14px;
+  }
+  .bl-emblem {
+    width: 54px;
+    height: 54px;
+  }
+  .bl-emblem i {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+  .bl-hud-tr {
+    max-width: calc(100% - 24px);
+    top: 48px;
+  }
+  .bl-bottom {
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .bl-centerbox {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .bl-shotbox {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .bl-emotes {
+    display: none;
+  }
+  .bl-status {
+    bottom: 190px;
+  }
+}
+
+/* 手机高度很紧时藏起次要说明 */
+@container (max-height: 520px) {
+  .bl-spinbox small,
+  .bl-emotes {
+    display: none;
+  }
+  .bl-status {
+    top: 64px;
+  }
+  .bl-emote-pop {
+    top: 100px;
+  }
+}
+
+/* ---------------------------------------------------------------- 游戏页外壳与辅助块 */
+
+.peer-games {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.peer-games-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.peer-games-tab {
+  padding: 7px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+.peer-games-tab:hover {
+  color: var(--text);
+}
+.peer-games-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.peer-games-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.peer-games-body > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.bl-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 210px;
+  max-width: 280px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.bl-invite-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.bl-invite-ball {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.bl-invite-t {
+  font-size: 13px;
+  color: var(--text);
+}
+.bl-invite-m {
+  font-size: 11px;
+  color: var(--dim);
+}
+.bl-invite .bl-btn {
+  align-self: flex-start;
+}
+.bl-emote-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bl-spin-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--dim);
+  text-align: center;
+}
+
+/* 窄窗口不画错位的 3D：只给桌面鼠标用，提示换电脑开。 */
+.bl-narrow {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+  text-align: center;
+}
+.bl-narrow p {
+  max-width: 320px;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.7;
+}
+@media (max-width: 900px) {
+  .bl-narrow {
+    display: flex;
+  }
+  .bl-table .bl-stage {
+    visibility: hidden;
+  }
+}

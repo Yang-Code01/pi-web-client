@@ -18,3 +18,15 @@ declare module "*.css" {
   const css: string;
   export default css;
 }
+
+/** Three.js 贴图（台呢 / 球桌木纹）：Vite 把静态资源导成 URL。 */
+declare module "*.jpg" {
+  const url: string;
+  export default url;
+}
+
+/** 音效文件（撞击 / 落袋 / 杆击）：Vite 把静态资源导成 URL。 */
+declare module "*.mp3" {
+  const url: string;
+  export default url;
+}

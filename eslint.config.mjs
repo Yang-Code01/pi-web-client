@@ -32,6 +32,9 @@ const SHARED_PEER = [
   "./src/game/ai.ts",
   "./src/game/timing.ts",
   "./src/game/cards.ts",
+  "./src/billiards/physics.ts",
+  "./src/billiards/table.ts",
+  "./src/billiards/ai.ts",
 ];
 
 export default tseslint.config(

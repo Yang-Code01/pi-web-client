@@ -658,6 +658,43 @@ export class PeerHost {
     return this.call("/game/close");
   }
 
+  /** 中八 3D：与斗地主平行，走本机 peer 的回环端点。 */
+  billiardsScores(): Promise<unknown> {
+    return this.request("GET", "/billiards/scores");
+  }
+
+  billiardsOpen(): Promise<unknown> {
+    return this.call("/billiards/open");
+  }
+
+  billiardsInvite(to: string[]): Promise<unknown> {
+    return this.call("/billiards/invite", { to });
+  }
+
+  billiardsJoin(invite: unknown): Promise<unknown> {
+    return this.call("/billiards/join", invite);
+  }
+
+  billiardsState(): Promise<unknown> {
+    return this.request("GET", "/billiards/state");
+  }
+
+  billiardsAct(act: unknown, rev: number, roundId: string): Promise<unknown> {
+    return this.call("/billiards/act", { act, rev, roundId });
+  }
+
+  billiardsLeave(): Promise<unknown> {
+    return this.call("/billiards/leave");
+  }
+
+  billiardsClose(): Promise<unknown> {
+    return this.call("/billiards/close");
+  }
+
+  billiardsLocalResult(body: unknown): Promise<unknown> {
+    return this.call("/billiards/local-result", body);
+  }
+
   /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
   edit(peer: string, id: string, edit: unknown): Promise<{ ok: boolean; at: number; local: boolean }> {
     return this.request("POST", "/edit", { peer, id, edit });

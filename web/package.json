@@ -12,6 +12,7 @@
     "test:richcopy": "node --experimental-strip-types --test tests/richcopy-unit.mjs && node tests/richcopy-browser.mjs"
   },
   "devDependencies": {
+    "@types/three": "^0.170.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.7"
