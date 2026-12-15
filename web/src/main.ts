@@ -4,6 +4,7 @@ import { api } from "./api.ts";
 import { App } from "./app.ts";
 import { bootScale } from "./prefs.ts";
 import "./mac.css";
+import "./stage.css";
 import type { Me } from "./types.ts";
 import { bootTheme } from "./theme.ts";
 import { applyLang, bootLang, errText, tr } from "./i18n/index.ts";

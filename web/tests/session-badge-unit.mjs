@@ -11,7 +11,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sessionBadge } from "../src/session-badge.ts";
+import { liveBadge, sessionBadge, sessionName } from "../src/session-badge.ts";
 
 /** 一个什么都没发生的会话：没在跑、没跑完、没在等、没后台、没评审。 */
 const idle = { running: false, done: false, approvals: 0 };
@@ -78,4 +78,19 @@ test("能点的只有两枚：后台（看详情）与评审（去评审现场�
   assert.equal(badge({ done: true }).clickable, false);
   assert.equal(badge({ running: true }).clickable, false);
   assert.equal(badge({ asks: 1 }).clickable, false);
+});
+
+test("台前调度缩略档位：启动中 / 待命自己补，其余沿用会话徽标", () => {
+  assert.deepEqual(liveBadge(idle, "start"), { cls: "run", text: "启动中" });
+  assert.deepEqual(liveBadge({ running: false, done: true, approvals: 0 }, "idle"), { cls: "idle", text: "待命" });
+  const running = liveBadge({ ...idle, running: true }, "run");
+  assert.equal(running.cls, "run");
+  assert.equal(running.text, "运行中");
+  assert.equal(liveBadge({ ...idle, asks: 1 }, "wait").cls, "wait");
+});
+
+test("会话显示名：有名字用名字，没名字退回 id 前 8 位", () => {
+  assert.equal(sessionName({ id: "abcdefghijkl", name: "我的会话" }), "我的会话");
+  assert.equal(sessionName({ id: "abcdefghijkl" }), "abcdefgh");
+  assert.equal(sessionName({ id: "abcdefghijkl", name: "" }), "abcdefgh");
 });

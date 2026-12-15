@@ -197,10 +197,7 @@ export const en: Dict = {
   "跑着呢：这轮做完才能发下一条（Shift+Enter 换行）":
     "Running: one question at a time — wait for this turn to finish (Shift+Enter for a new line)",
   "HTTP 代理": "HTTP proxy",
-  "HTTP 服务器 URL（stdio 服务器留空，填下面的命令）":
-    "HTTP server URL (leave empty for stdio servers, fill in the command below)",
-  "MCP 服务名，例如 github": "MCP server name, e.g. github",
-  "MCP 服务器": "MCP servers",
+
   "OAuth 登录": "OAuth login",
   "Radius（组织内可见）": "Radius (visible in your org)",
   "SVG「{p1}」渲染失败，没有附加": 'Couldn\'t render SVG "{p1}", not attached',
@@ -225,8 +222,7 @@ export const en: Dict = {
   "pi CLI 在终端里正用着这个会话，网页这边只能看":
     "pi CLI is using this session in a terminal; the web view is read-only",
   "pi mcp list 出错：{p1}": "pi mcp list failed: {p1}",
-  "pi mcp login：在这台电脑上打开浏览器完成授权": "pi mcp login: opens a browser on this machine to authorize",
-  "pi 包": "pi packages",
+
   "pi 按模型价格表算的估计值（get_session_stats）": "Estimate from pi's model price table (get_session_stats)",
   "pi 日志": "pi log",
   "pi 更新日志": "pi changelog",
@@ -449,8 +445,7 @@ export const en: Dict = {
     "Stop this session's pi process. It is mid-turn, so confirm first: the turn is cut, whatever was written stays on disk.",
   "停掉这个会话的 pi 进程，把内存还回来：历史留在磁盘，下一条消息会重新拉起。":
     "Stop this session's pi process and give the memory back. The history stays on disk; the next message brings it back.",
-  停用: "Disable",
-  "停用中…": "Disabling…",
+
   "先在下面选一个目录（盘符列表没有路径可复制）": "Pick a folder below first (drive entries have no path to copy)",
   "盘符列表没有目录可引用，先点进一个文件夹": "The drive list has no folder to reference — open one first",
   "把目录 {p1} 引用到输入框": "Put folder {p1} in the input box",
@@ -594,7 +589,7 @@ export const en: Dict = {
   只读: "Read-only",
   "可以多选；也可以在输入框里另外写几句。": "You can pick several; you can also type extra notes in the box.",
   "可更新到 {p1}": "Update available: {p1}",
-  "可更新到 {p1} · {p2}": "Update available: {p1} · {p2}",
+
   可疑: "Suspicious",
   可选: "Optional",
   名称: "Name",
@@ -606,11 +601,10 @@ export const en: Dict = {
   "等待 pi 启动…": "waiting for pi to start…",
   "处理中…": "Working…",
   启动参数: "Launch arguments",
-  "启动命令 + 参数（空格分隔），例如 npx -y @modelcontextprotocol/server-everything":
-    "Launch command + arguments (space separated), e.g. npx -y @modelcontextprotocol/server-everything",
+
   启动失败: "Failed to start",
   启用: "Enabled",
-  "启用中…": "Enabling…",
+
   告诉模型你不回答这次提问: "Tell the model you will not answer this question",
   "命令失败（exit {p1}）": "Command failed (exit {p1})",
   "命令正常退出（exit 0），但被标成了失败": "Command exited cleanly (exit 0) but was marked as failed",
@@ -667,7 +661,7 @@ export const en: Dict = {
   安装: "Install",
   "安装到 pi 的全局扩展": "Install as a global pi extension",
   "安装到{p1}": "Install to {p1}",
-  安装包: "Install package",
+
   "安装中…": "Installing…",
   完成: "Done",
   "完整输出（{p1} 字符）": "Full output ({p1} chars)",
@@ -699,7 +693,7 @@ export const en: Dict = {
   工具操作: "Tool actions",
   "AI 执行失败": "AI failures",
   "工具权限（只对这个会话）": "Tool permissions (this session only)",
-  "工具（{p1}）": "Tools ({p1})",
+
   还没有打开会话: "No session open yet",
   "{p1}里还没有会话": "No sessions in {p1} yet",
   "{p1}里的会话还没打开": "Nothing from {p1} is open yet",
@@ -712,9 +706,7 @@ export const en: Dict = {
   "已保存的决定：{p1}（{p2}）": "Saved decision: {p1} ({p2})",
   已停止: "Halted",
   已停用: "Disabled",
-  " · 项目里仍启用": " · still on in this project",
-  " · 全局仍在加载": " · still loaded globally",
-  " · 可更新到 {p1}": " · {p1} available",
+
   "已关闭通知：不再推 Windows 通知，也不发微信": "Notifications off: no more Windows notifications or WeChat messages",
   "已分享到{p1}：{p2}{p3}": "Shared to {p1}: {p2}{p3}",
   "已分叉成新会话，原来那条消息放回了输入框。":
@@ -746,7 +738,7 @@ export const en: Dict = {
     "Installed as a pi global extension: terminal pi started later registers the sessions it has open",
   "已超时，正在拒绝…": "Timed out, rejecting…",
   "已还原 {p1} 个": "Restored {p1}",
-  "已连接 · {p1} 个工具": "Connected · {p1} tools",
+
   "已选 {p1} · 共 {p2} 个 · 占 {p3}": "Selected {p1} · {p2} total · {p3}",
   "已选 {p1} · 显示 {p2} / 共 {p3}": "Selected {p1} · showing {p2} / {p3}",
   "已配置（{p1}）": "Configured ({p1})",
@@ -803,7 +795,7 @@ export const en: Dict = {
   扩展: "Extensions",
   "扩展小部件：{p1}": "Extension widget: {p1}",
   "扩展状态：{p1}": "Extension status: {p1}",
-  "插件（内置 / 单独的文件）": "Plugins (built-in / standalone files)",
+
   批准: "Approve",
   "找不到「{p1}」": 'Can\'t find "{p1}"',
   "找不到文件 / 目录": "File / directory not found",
@@ -881,8 +873,7 @@ export const en: Dict = {
   "排队中 {p1} 条": "Queued: {p1}",
   "已排队 {p1}（桥按资源一个接一个跑）": "Queued: {p1} (the bridge runs one resource at a time)",
   "排队中…": "Queued…",
-  "一次全点下去：桥按资源排队跑，不会两个同时改同一个目录":
-    "Queue them all at once: the bridge runs them one resource at a time, so two never edit the same folder together",
+
   "接管中…": "Taking over…",
   接管会话: "Take over session",
   接管会话后才能压缩: "Take over the session to compact",
@@ -1037,8 +1028,7 @@ export const en: Dict = {
   "权限不足，被系统挡住了": "Permission denied by the system",
   "权限模式：{p1}——{p2}": "Permission mode: {p1} — {p2}",
   来源: "Source",
-  "来源是官方 MCP Registry，按仓库的 GitHub star 排序。":
-    "Results come from the official MCP Registry, sorted by the repository's GitHub stars.",
+
   "查看 / 删除待发图片": "View / remove pending images",
   "查询中…": "Searching…",
   "检查于 {p1}": "Checked {p1}",
@@ -1271,7 +1261,7 @@ export const en: Dict = {
   "没有符合条件的会话。": "No sessions match.",
   "没有等你的事。": "Nothing needs you.",
   "没有结果（exit {p1}），通常不算故障": "No output (exit {p1}); usually not a failure",
-  没查到最新版: "Version check failed",
+
   "没登录 GitHub CLI（gh），star 只查到一部分：运行 gh auth login 后排行更准。":
     "GitHub CLI (gh) is not signed in, so stars are only partly counted: run gh auth login for a more accurate ranking.",
   "没跑起来：{p1}": "Failed to start: {p1}",
@@ -1280,7 +1270,7 @@ export const en: Dict = {
   "浏览器拖拽拿不到「{p1}」的完整路径。请在资源管理器里复制它再 {p2}，或用「文件」按钮选":
     "The browser can't get the full path of {p1} when you drag it in. Copy it in File Explorer and {p2}, or use the File button.",
   浏览本机文件: "Browse local files",
-  "添加 MCP": "Add MCP",
+
   清除: "Clear",
   渲染: "Render",
   源码: "Source",
@@ -1485,7 +1475,7 @@ export const en: Dict = {
   "读不到更新日志：{p1}": "Couldn't read the changelog: {p1}",
   "定位失败：{p1}": "Couldn't locate that path: {p1}",
   "读取中…": "Loading…",
-  "读取已安装的包和扩展…": "Loading the installed packages and extensions…",
+
   "读取失败：{p1}": "Failed to read: {p1}",
   "超过 2 MB，浏览器里改不了": "Over 2 MB — can't edit it in the browser",
   "跑着呢：Enter 引导当前任务 · Alt+Enter 等这轮做完再处理 · Shift+Enter 换行":
@@ -4035,65 +4025,46 @@ export const en: Dict = {
   "放了 5 分钟没点确认，没发出去": "No answer for 5 minutes, so nothing was sent",
   上下文与记忆: "Context & memory",
   "全部 ({p1})": "All ({p1})",
-  "共 {p1} 个收藏": "{p1} favorites",
-  刷新插件目录: "Refresh plugin catalog",
-  加入收藏: "Add to favorites",
+
   "加载更多（还有 {p1} 个）": "Load more ({p1} left)",
   取消屏蔽: "Unblock",
   只看已安装: "Installed only",
-  "商店里没有的 git、本地路径，直接从来源装。":
-    "Install a git URL or local path that is not in the store, straight from its source.",
+
   "在 npm 上查看": "View on npm",
-  "在 npm 上查看这个插件": "View this plugin on npm",
+
   "在输入框下方显示「插件」按钮（点开就是下面这套管理界面）":
     'Show a "Plugins" button under the input box (it opens the manager below)',
   安全与权限: "Security & permissions",
   安装位置: "Install location",
   导出日志: "Export log",
-  屏蔽: "Block",
+
   工作流与自动化: "Workflows & automation",
   工具与能力: "Tools & capabilities",
   已屏蔽: "Blocked",
   开发与运行时: "Development & runtime",
-  "当前项目不可用时只能装到全局。": "When the current project is unavailable, only a global install is possible.",
-  "把当前目录与已安装清单写成纯文本，方便反馈。":
-    "Write the current catalog and installed list as plain text for easier feedback.",
-  按来源安装包: "Install package by source",
+
   排序字段: "Sort field",
   排序方向: "Sort direction",
   插件: "Plugins",
   "插件与 MCP": "Plugins & MCP",
   插件市场: "Plugin market",
   插件目录加载失败: "Failed to load the plugin catalog",
-  "搜索插件，例如：通知、终端、记忆…": "Search plugins, e.g. notifications, terminal, memory…",
+
   收录时间: "Date added",
-  "数据源是 npm（keywords:pi-package），和 pi.dev 画廊同一批包。":
-    "The source is npm (keywords:pi-package), the same package set as the pi.dev gallery.",
-  显示最近收录: "Show recently added",
-  暂无进行中的操作: "No operations in progress",
-  最近收录: "Recently added",
-  月下载量: "Monthly downloads",
-  "未声明 pi 要求": "No pi requirement declared",
+
   模型与账号接入: "Models & account access",
   "正在加载插件目录…": "Loading the plugin catalog…",
   "没有找到匹配的插件。": "No matching plugins.",
   清除搜索: "Clear search",
-  清除筛选: "Clear filters",
+
   界面与主题: "Interface & themes",
-  "目录来自 npm（keywords:pi-package），按月下载量排序；搜索走 npm。":
-    "The catalog comes from npm (keywords:pi-package), ranked by monthly downloads; search goes through npm.",
-  评论: "Comments",
-  "还没有屏蔽任何插件。": "No blocked plugins yet.",
-  隐藏这一块: "Hide this section",
-  "（排队中）": " (queued)",
+
   "（没有描述）": "(No description)",
-  "正在刷新插件目录…": "Refreshing the plugin catalog…",
-  "还没有收藏。在「发现」里点书签图标，或在「已安装」的「···」里加入收藏。":
-    'No favorites yet. Tap the bookmark icon in Discover, or add one from the "···" menu under Installed.',
+
   "Star 数": "Stars",
   "官方 MCP Registry": "Official MCP Registry",
   "正在加载 MCP 目录…": "Loading the MCP catalog…",
-  "MCP 目录加载失败": "Failed to load the MCP catalog",
+
   "没有找到匹配的 MCP 服务。": "No matching MCP servers.",
   "安装 {p1}": "Install {p1}",
   "MCP 市场": "MCP market",
@@ -4869,26 +4840,18 @@ export const en: Dict = {
     "When off, the top bar and the row under the composer show icons only; badges and the model name stay",
   "界面文字、推送标题都跟着换": "Changes UI text and notification titles",
   语言与字号: "Language & size",
-  "extensions 目录": "extensions folder",
-  "pi-mcp-adapter 的服务器": "pi-mcp-adapter servers",
-  "settings 里列出": "listed in settings",
+
   "后台连接 MCP 服务器中，连上一个更新一个状态…":
     "Connecting to the MCP servers in the background; each row updates as it connects…",
-  固定版本: "pinned version",
+
   "填服务名，再填 URL 或启动命令": "Enter a server name, then a URL or a launch command",
-  始终用最新: "always latest",
-  "市场里没有的服务：填 URL（HTTP 服务器）或启动命令（stdio 服务器），写进 pi 的 mcp.json。":
-    "For servers not in the market: give a URL (HTTP server) or a launch command (stdio server); it is written to pi's mcp.json.",
+
   "手动添加 MCP 服务器": "Add an MCP server manually",
-  "没有配置 MCP 服务器，去「发现」看看": "No MCP servers configured — have a look in Discover",
-  状态未知: "state unknown",
+
   由扩展管理: "managed by the extension",
-  "还没有装任何包，去「发现」看看": "No packages installed yet — have a look in Discover",
-  "这些写在 pi-mcp-adapter 自己的配置里，由那个扩展在会话里连接；pi mcp 管不到，这里只列出来。用 /mcp-adapter 管理。":
-    "These live in pi-mcp-adapter's own config and that extension connects them inside sessions; pi mcp can't manage them, so they are only listed here. Manage them with /mcp-adapter.",
+
   需要登录: "needs sign-in",
-  "正在从 npm 取更多…": "Fetching more from npm…",
-  "从 npm 加载更多": "Load more from npm",
+
   "Web Push 与公网隧道": "Web Push and public tunnel",
   "pi 设置、本机管理、热部署、上下文洞察": "pi settings, local machine, hot deploy, context insights",
   工作区布局与标签行: "Workspace layout and tab row",
@@ -6643,4 +6606,105 @@ export const en: Dict = {
   "邀请发出去了，有 {p1} 个没送到": "Invites sent; {p1} could not be delivered",
   重摆: "Re-rack",
   高杆: "follow",
+  台前调度: "Stage Manager",
+  "台前调度：只留下正在工作的会话，聚焦当前内容": "Stage Manager: keep only working sessions in focus",
+  退出台前调度: "Exit Stage Manager",
+  右侧面板: "Right sidebar",
+  "{p1} · 点击展开右侧面板": "{p1} · Click to open the right sidebar",
+  "{p1} · 点击收起右侧面板": "{p1} · Click to collapse the right sidebar",
+  收起顶栏工具: "Hide topbar tools",
+  "顶栏工具：主页面右上角的全部按钮": "Topbar tools: all buttons from the main page's top-right corner",
+  收起右侧面板: "Hide right sidebar",
+  展开右侧面板: "Show right sidebar",
+  "HTTPS 地址（远程）": "HTTPS URL (remote)",
+  "npm 包名、git 地址或本地路径": "npm package name, git URL, or local path",
+  "npm 还有更多结果，加载更多会继续取。": "npm has more results; Load more keeps fetching.",
+  "pi 启动时加载的扩展。": "Extensions loaded when pi starts.",
+  "✓ 已启用": "✓ Enabled",
+  "✓ 已安装": "✓ Installed",
+  下载量: "Downloads",
+  "不在 Registry 里的服务，自己填地址或命令。": "Servers not in the Registry: enter the URL or command yourself.",
+  "从左边选一个 MCP 服务": "Select an MCP server from the left",
+  "停用后 pi 不再加载这个包，配置与文件保留。":
+    "Once disabled, pi no longer loads this package; its config and files are kept.",
+  "停用后 pi 启动时不再加载这个扩展。": "Once disabled, pi no longer loads this extension at startup.",
+  "全局：所有项目都会加载。": "Global: loaded in every project.",
+  自动更新: "Auto-update",
+  "有新版本时提示，不静默替换。": "Notify when a newer version is available; never replaces silently.",
+  仅提示: "Notify only",
+  "共 {p1} 项": "{p1} items",
+  "内置扩展随 pi 一起发布，不能卸载。": "Built-in extensions ship with pi and cannot be removed.",
+  "写在 pi-mcp-adapter 自己的配置里，由那个扩展在会话里连接；pi mcp 管不到。用 /mcp-adapter 管理。":
+    "Defined in pi-mcp-adapter's own config; that extension connects it during sessions and pi mcp can't manage it. Use /mcp-adapter.",
+  刷新已装清单: "Refresh installed list",
+  刷新目录: "Refresh catalog",
+  加载方式: "How it's loaded",
+  "卸载后 pi 不再加载这个包。": "Once removed, pi no longer loads this package.",
+  只在当前项目生效: "Only takes effect in this project",
+  "只在这个项目里生效。": "Takes effect only in this project.",
+  只显示已安装: "Installed only",
+  "只看已安装（{p1}）": "Installed only ({p1})",
+  只看收藏: "Favorites only",
+  可更新: "Update available",
+  "启用 {p1}": "Enable {p1}",
+  "在 pi 里用来指代这个服务器的名字。": "The name pi uses to refer to this server.",
+  "填了地址就按远程 HTTP 服务器连接。": "If a URL is given, it connects as a remote HTTP server.",
+  填写安装配置: "Fill in install config",
+  复制名称: "Copy name",
+  "安装之后可以在这里启用、停用或卸载。": "Once installed, you can enable, disable, or remove it here.",
+  "安装到全局，或只装进当前项目。": "Install globally, or only into the current project.",
+  "安装并连接后，这里会列出这个服务提供的工具：{p1}":
+    "After installing and connecting, tools offered by this server will be listed here: {p1}",
+  安装方式: "Install method",
+  安装来源: "Install source",
+  屏蔽此插件: "Block this plugin",
+  "工具列表由 pi-mcp-adapter 管理，pi 这边看不到。": "The tool list is managed by pi-mcp-adapter; pi can't see it.",
+  "已停用，启用后才会连接。": "Disabled; it connects only after being enabled.",
+  已启用: "Enabled",
+  已固定版本: "Pinned version",
+  "已安装的插件包。": "Installed plugin packages.",
+  "已屏蔽 {p1}": "Blocked {p1}",
+  "已屏蔽 {p1} 个": "{p1} blocked",
+  已登记: "Registered",
+  "当前会话是只读的，不能改动插件。": "This session is read-only; plugins can't be changed.",
+  "当前是只读模式，不能修改服务器配置。": "Read-only mode; server config can't be changed.",
+  或本地命令: "Or local command",
+  手动添加: "Add manually",
+  打开仓库: "Open repository",
+  "把 npm 包名、git 地址或本地目录交给 pi install 安装。":
+    "Hand an npm package name, git URL, or local folder to pi install.",
+  "按来源安装…": "Install from source…",
+  按来源安装插件: "Install plugin from source",
+  插件包: "Plugin packages",
+  "搜索插件…": "Search plugins…",
+  "更新到 {p1}": "Update to {p1}",
+  月下载: "Monthly downloads",
+  "有 {p1} 项可更新": "{p1} updates available",
+  "有 {p1} 项已安装的 MCP 可更新": "{p1} installed MCP servers can be updated",
+  本机配置: "Local config",
+  "检查版本中…": "Checking versions…",
+  概览: "Overview",
+  "正在检查最新版…": "Checking latest version…",
+  添加: "Add",
+  "添加中…": "Adding…",
+  添加到: "Add to",
+  "清单显示已经装过了，但没找到它的配置行。点列表底部的刷新已装清单重读一次。":
+    "The list says it's installed, but its config row wasn't found. Use Refresh installed list at the bottom of the list to reload.",
+  "版本 {p1}": "Version {p1}",
+  "用空格分开命令和参数。": "Separate command and arguments with spaces.",
+  "登录…": "Sign in…",
+  自动发现: "Auto-discovered",
+  "被屏蔽的插件不会出现在列表和搜索结果里。": "Blocked plugins won't appear in the list or search results.",
+  访问级别: "Access level",
+  "读不到 MCP 目录": "Failed to load MCP catalog",
+  "读取已安装…": "Reading installed…",
+  "还没连上，连上后这里会列出它提供的工具。": "Not connected yet; its tools will be listed here once connected.",
+  "这个服务没有声明工具。": "This server declares no tools.",
+  "连接中…连上后这里会列出它提供的工具。": "Connecting… its tools will be listed here once connected.",
+  "选一种运行方式、填好配置就能安装。": "Pick a run method and fill in the config to install.",
+  配置: "Config",
+  配置文件: "Config file",
+  重新读取已装清单: "Reload installed list",
+  "随 pi 一起发布。": "Ships with pi.",
+  "需要先登录，登录后才会列出工具。": "Sign in first; tools will be listed after sign-in.",
 };

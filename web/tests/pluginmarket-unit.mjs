@@ -1,19 +1,11 @@
 /**
- * 插件市场的纯函数单测：分类、排序、筛选、瀑布流分列、数字缩写。
+ * 插件市场的纯函数单测：分类、排序、筛选、数字缩写。
  *
  *   node --experimental-strip-types web/tests/pluginmarket-unit.mjs
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  categoriesOf,
-  distributeColumns,
-  filterPackages,
-  formatCount,
-  masonryColumns,
-  rankSearchResults,
-  sortPackages,
-} from "../src/pluginmarket.ts";
+import { categoriesOf, filterPackages, formatCount, rankSearchResults, sortPackages } from "../src/pluginmarket.ts";
 
 const pkg = (name, extra = {}) => ({
   name,
@@ -135,20 +127,4 @@ test("filterPackages：分类与只看已安装", () => {
     filterPackages(list, "all", true, new Set(["ctx", "both"])).map((p) => p.name),
     ["ctx", "both"],
   );
-});
-
-test("distributeColumns：交替分列，保持从左到右的阅读顺序", () => {
-  assert.deepEqual(distributeColumns([1, 2, 3, 4, 5, 6, 7], 3), [
-    [1, 4, 7],
-    [2, 5],
-    [3, 6],
-  ]);
-  assert.deepEqual(distributeColumns([1, 2, 3], 1), [[1, 2, 3]]);
-});
-
-test("masonryColumns：dshmarket 的列数公式", () => {
-  assert.equal(masonryColumns(680), 1);
-  assert.equal(masonryColumns(700), 2);
-  assert.equal(masonryColumns(860), 3);
-  assert.equal(masonryColumns(960), 3);
 });

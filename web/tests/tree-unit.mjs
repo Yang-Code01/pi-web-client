@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, wsColor, WS_COLORS } from "../src/tree.ts";
+import { buildTree, groupNameOf, wsColor, WS_COLORS } from "../src/tree.ts";
 import { wsAccent } from "../src/nowchip.ts";
 import { MAC_ACCENTS } from "../src/palette.ts";
 
@@ -338,4 +338,11 @@ test("当前打开的会话优先显示在所属工作区最前面", () => {
   const t = buildTree(sessions, { pin: ["pinned"], order: [], archived: [] }, { groups: [LIB, PWC] }, "", "current");
   assert.deepEqual(ids(t.groups.find((g) => g.id === LIB.id).sessions), ["current", "pinned"]);
   assert.deepEqual(ids(t.groups.find((g) => g.id === PWC.id).sessions), ["other"]);
+});
+
+test("groupNameOf：组内会话用组名，归档与未归组各有说明", () => {
+  const t = tree([s("a", LIB.id), s("b", LIB.id)], { archived: ["b"] }, { groups: [{ ...LIB, name: "网页客户端" }] });
+  assert.equal(groupNameOf(t, s("a", LIB.id)), "网页客户端");
+  assert.equal(groupNameOf(t, s("b", LIB.id)), "已归档");
+  assert.equal(groupNameOf(t, s("c", "c:/x/other")), "未分组");
 });

@@ -67,7 +67,13 @@ export class AskDock {
    * composer has always drawn (PLAN-ask.md).
    */
   askDock(): boolean {
-    return this.askWanted() && !this.host.collapsed.queue;
+    return this.askWanted() && (!this.host.collapsed.queue || this.stageRightOpen());
+  }
+
+  /** 台前调度下右侧栏展开时，右栏在 UI 上是可见的（data-stage-right），但 app.collapsed.queue 仍为真。 */
+  private stageRightOpen(): boolean {
+    const ds = document.documentElement.dataset;
+    return ds.stage === "on" && ds.stageRight === "open";
   }
 
   /**
@@ -103,7 +109,7 @@ export class AskDock {
    */
   syncAskDock(): void {
     const main = this.host.els.main;
-    const open = this.askWanted() && this.host.collapsed.queue && !this.host.askAutoOpened;
+    const open = this.askWanted() && this.host.collapsed.queue && !this.host.askAutoOpened && !this.stageRightOpen();
     // 这一趟刚把它打开的话，宽度要在同一趟写进去：否则它先按 CSS 默认的 300px 露一下，
     // 要等下一次渲染才跳到 384。
     const want = this.askDock() || open;
