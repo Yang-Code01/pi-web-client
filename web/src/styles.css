@@ -3356,7 +3356,7 @@ html[data-ui="mac"] .learning-frame {
   }
 }
 /* the compact + model buttons sit at the far right of the hint row, past the keyboard hint.
-   D586：四颗工具和模型 chip 收进同一条玻璃药丸 —— 工具退成无边框分段，模型 chip 是最后一节，
+   D587：四颗工具和模型 chip 收进同一条玻璃药丸 —— 工具退成无边框分段，模型 chip 是最后一节，
    「释放会话」仍是独立文字段；各段之间的发丝线用 ::before 画，不往 DOM 里塞分隔符（那会让
    `paintComposerChrome()` 的「全关就整行隐藏」误判成还有可见子节点）。 */
 .composer .hint-tools {
@@ -8643,7 +8643,7 @@ body.win-dragging [data-mac-surface="window"] > :first-child {
   border-radius: 6px;
   background: var(--panel);
 }
-/* D586：预览里的下沿跟真界面一样收成一条迷你玻璃药丸（工具无边框分段 + 模型圆胶囊）。 */
+/* D587：预览里的下沿跟真界面一样收成一条迷你玻璃药丸（工具无边框分段 + 模型圆胶囊）。 */
 .chrome-pv-dock {
   flex: none;
   display: inline-flex;
