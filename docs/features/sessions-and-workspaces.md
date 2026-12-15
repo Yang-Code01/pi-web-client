@@ -4,7 +4,9 @@
 
 ## GitHub Copilot 模型
 
-网页会话和模型探测内置 `github-native-catalog.ts`，无需另装。原生 `github-copilot` 在 OAuth 登录或刷新时记录账号可用 ID；同系列、同协议的新版本按已有模板补全，名称标注 `estimated`（限制、能力和费用均为估计）。不推断未知系列，不另发请求，不影响 `copilot`。未登录或无目录时沿用原生列表。独立 CLI 不随网页更新。
+网页会话和模型探测内置 `github-native-catalog.ts`，无需另装。原生 `github-copilot` 登录后，会话启动时通过 pi 的 OAuth 接口向官方 Individual、Business 或 Enterprise 端点查询模型。按目录中的协议、上下文、输出、图片与推理能力注册；新模型需要已支持的协议和明确的上下文及输出限制，费用仅为模板估算。未登录时不请求目录，不改变 `copilot` 或独立 CLI。
+
+同一登录凭据下的会话共享五分钟目录缓存，按需刷新，不轮询。网络失败优先沿用上次目录，无缓存则沿用原生清单。缓存位于 agent 目录的 `cache/web-copilot-v1`，只存模型元数据，不存凭据。重新登录可能使用新的缓存。
 
 ## 列表
 

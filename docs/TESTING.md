@@ -6,6 +6,8 @@
 
 下面这些是单独的用例，按需单跑：
 
+- `node bridge/tests/github-native-catalog.mjs`：模拟 GitHub Copilot 目录，验证协议、能力、并发去重、下架与离线回退，不使用真实账号。
+
 ```bash
 # 起一个隔离的桥（假状态目录，7867），e2e 会真发 prompt、真点审批
 PI_WEB_PORT=7867 PI_WEB_STATE="$PWD/.scratch/test-state" npm start &
