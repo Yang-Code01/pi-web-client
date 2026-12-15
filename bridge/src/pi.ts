@@ -197,6 +197,7 @@ export async function fetchModels(
   opts: { fast?: boolean; timeoutMs?: number } = {},
 ): Promise<ModelInfo[]> {
   const args = opts.fast ? [cli, "--mode", "rpc", "-ne", "--no-session"] : [cli, "--mode", "rpc"];
+  args.push("-e", path.join(import.meta.dirname, "..", "ext", "github-native-catalog.ts"));
   // 完整那趟要跑用户装的全部扩展，25 s 在这台机器上已经不够用了；快的那趟没有扩展可等。
   const timeoutMs = opts.timeoutMs ?? (opts.fast ? 15000 : 45000);
   return new Promise((resolve, reject) => {
