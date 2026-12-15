@@ -135,10 +135,30 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 | type | delivery | zip 内容 | 安装动作 |
 | --- | --- | --- | --- |
 | `skill` | `archive` | `payload/**` 实体文件 | 解到技能目录 + 写 `.market-meta.json` |
+| `skill` | `git`（issue #1027 / D585，见下） | 空（无 zip 字节） | clone 仓库默认分支到技能目录 + 账本记 commit |
 | `extension` | `archive` + `extensionKind:"loose"` | `payload/**` 文件 / 目录 | 放到 `.pi/extensions/<id>/` + 登记 settings |
 | `extension` | `source-ref` + `source:"npm:…"` + `requiresNetwork:true` | 空 | `piCli({op:"pkg.install", source, local})` |
 | `mcp` | `config-fragment` + `config:{mcpServers:{…}}` + `requiredVars:["JIRA_TOKEN"]` | 空 | 确认页填 `${VAR}` → `piCli({op:"mcp.add", …})` |
 | `e2e` | `archive` + `e2e:{…}` | `payload/<用例名>/CASE.md` + `case.json` + 脚本 | 解到**用例库自己的目录** `<state>/e2e/<组>/<用例>/`（`bridge/src/e2e/store.ts`），账本记全局一份 |
+
+### `delivery: "git"`：git 载体技能（issue #1027 / D585，协议形状 PR①）
+
+设计稿 `docs/lan-market-git-skills.md`（issue #1026，未合并）：一个技能 = 一个 Gitea 仓库（仓库名 = 技能 id），市场元数据写在仓库根 `SKILL.md` 的 frontmatter 里、随内容同一 commit 演进。本节只记 **PR① 落地的协议形状与存储**；发布 / 安装 / 枚举链路在后续 PR。
+
+- **记录形状**：`published` 单条多一个可选 `git` 对象，`delivery` 白名单多一个 `"git"`：
+
+  ```json
+  {
+    "delivery": "git",
+    "git": { "url": "https://gitea.example.com/team/my-skill.git", "commit": "3f2b…（4~64 位 hex）" }
+  }
+  ```
+
+- **门禁**（账本 / 清单两处 `normalizeRecord` 共用同一规则，`bridge/src/market-git.ts` 的 `normalizeGitRef`；peer 侧因依赖方向白名单各维一份同形状）：`url` 非空字符串（截 2000），`commit` 是 4~64 位十六进制（小写化）。畸形就**丢字段保行**——手改 / 半截的账本或公告不该拖垮整条记录。
+- **`size` / `sha256`**：git 条目没有 zip 字节，沿用 `source-ref` / `config-fragment` 的口径——`size: 0`，`sha256` 填「去掉 `sha256` 字段后的规范 manifest JSON」的 sha256；**不进 `blobs`**。
+- **双写口径（可见性）**：v2 节点把枚举到的 git 条目也写进自己的 manifest（`delivery: "git"`）；v1 节点的 `normalizeRecord` 把不认识的 `delivery` 落回 `"archive"`、`git` 字段被洗掉 → 找不到字节 → **可见不可装**，正好满足 issue 验收口径，不需要按 schema 号分流。
+- **SKILL.md frontmatter 市场字段**：`bridge/src/skills.ts` 的 `frontmatter()` 除 `name` / `description` 外还读 `category` / `dependencies`，与市场页表单字段一一对应（写法同 `description`：单行 / 引号 / `>` 折叠 / `|` 保换行）。
+- **账本**：`market-installed.json` 的行多一个可选 `git: { url, commit }`，记装的那个 commit；v1 安装的行为 `undefined`，读回时逐行过 `normalizeGitRef`（坏 git 字段丢字段保行）。
 
 ### `e2e` 子对象（D561）
 
@@ -196,5 +216,6 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 ## 9. 兼容性与演进
 
 - 旧节点：无 `/market/*` → 404 → `unsupported`，在线表照常显示；不升 `PROTO`。
+- git 条目对旧节点：`delivery` 白名单没有 `"git"` → 落回 `"archive"` → 可见不可装（见 §6「`delivery: "git"`」的双写口径），在线表与 v1 zip 公告流不受影响。
 - 协议演进：`schema` 取 `pi-lan-market/1`，未来不兼容升级改 schema 号并让 bridge 按号分流；本版不预留未知字段忽略策略以外的兼容承诺。
 - 可改默认值：端点路径、1 MB manifest 截断、8 并发拉取、2 GB 上限、分类示例「公司 / 项目 / 其他」、`.market-meta.json` 文件名、tab 文案（走 `tr()` 并补 `web/src/i18n/en.ts` / `web/src/i18n/ja.ts`）。
