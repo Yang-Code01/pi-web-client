@@ -9823,6 +9823,8 @@ if (stop >= 0) {
 **验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
 ## D486 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
 
+> **D586 修订（2026-12-15）：** 「钉住菜单」作废 —— 点「查看」后菜单立即收起，预览独占视线；`completePinned` 移除（`.complete-pop` 的 `z-index: 70` 保留，否则预览开着时再打 `/` 菜单的右半截会被预览盖住）。其余（按钮、置灰、桥按盘上扫描、看不算用）不变。
+
 **现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
 
 **决定。**
@@ -11696,7 +11698,30 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `npm run test:e2e-lib`（e2e 存储单测新增批量账本截断/改名/删空/清理与统计按真实字节，帧级集成新增批量记录/中止/组记录/清理统计与写闸）；新增 `node probes/e2e-records.mjs`（静态页真 Chromium：中栏按钮三态、两个弹窗与清理确认，41 项断言）；`npm --prefix web run typecheck`（i18n 5744 键 ×3 语、ui-style、viewport、dialog-geom 新窗 id）、`npm run typecheck`、`npm run lint`、`npm run build`。
 
-## D586 大文件代码预览虚拟滚动 + 窗口高亮（用户 2026-12-15「预览 styles.css：1、语法高亮没有 2、会卡顿，右上方关闭按钮要很久才能激活点击」）
+## D586 `/` 菜单点「查看」后收起菜单，预览覆盖技能选择框（用户 2026-12-15「点击查看 skill 后，查看画面应该覆盖弹出的 skill 选择 dialog。如图，现在是两个都表示」）
+
+**问题。** D486 / #799 为了「看完一个接着挑下一个」把 `/` 菜单钉在预览旁边（`completePinned` + `.complete-pop { z-index: 70 }`）。真用起来是两块界面同时占着屏幕：左边是技能选择框、右边是 SKILL.md 预览，预览反而被菜单压着；技能面板的「查看」本来就是点完即关，两个入口行为也不一致。
+
+**决定。** `/` 菜单技能行的「查看」点下去就 `close()` 菜单，再开 `skill:<名字>` 预览 —— 和技能面板 `.sk-view` 的 `openSkillView()` 一致；预览独占视线。删除 `completePinned` 状态、`input.onblur` 里的钉住豁免、`input.oninput` 的清位。`.composer .complete-pop` 的 `position: relative; z-index: 70` 保留：预览开着时重新打 `/` 选第二个技能，菜单仍压在预览之上、右端的「查看」才点得到；点完它自己就收掉，不会和预览并排留在屏幕上。行本身仍是「使用」、看不算用、盘上无 SKILL.md 置灰都沿用 D486。
+
+**为什么不是只把菜单层降下去。** 预览是右侧 55vw 的浮窗，菜单横跨整个输入框宽度；只降 z-index 会变成预览盖住菜单右半截（「查看」按钮点不到），左半截仍和预览并排，「两个都表示」也没解决。收起菜单才让「查看」变成一次干净的聚焦。
+
+**代价 / 可改。** 连续看两份要先重新打 `/skill:`（或 `/`）；想恢复「钉住」就回到 D486 的 `completePinned`，但别再同时把菜单抬到预览之上。
+
+**验证。** `bridge/tests/skill-view-ui.mjs` G 段改为：点「查看」后菜单 0 个、输入框仍为 `/skill:pan`、预览渲染正文、失焦后仍收着、再打 `/skill:second` 看第二份仍是同一扇预览且菜单再收掉、「←」退回第一份不带回菜单、Esc 仍能收菜单；其余置灰/点行使用/看不算用断言不变。`npm --prefix web run typecheck`、`npm run typecheck`、`npm run test:skill:ui`。
+
+
+## D587 输入框下沿工具条收成一条玻璃胶囊（用户 2026-12-15「chat框下面的帮我重新设计一下ui，做几个原型让我选」，四个样张里选了 A「统一玻璃胶囊」）
+
+**问题。** 输入框下面那一行是四个各自带 1px 描边的 28px 方按钮（技能 / 上下文 / 插件 / 文件）加一颗独立模型胶囊（再带「释放会话」），五个框挨在一起像一排表单控件，视觉噪声压过了输入框本身。
+
+**决定。** `.composer .hint-tools` 整行改成一颗玻璃药丸：`--mac-glass-solid` 底 + `0.5px solid --mac-glass-line` 描边 + `--mac-shadow-panel`，`padding: 3px`、`gap: 2px`、圆角 `999px`。四颗工具退成无边框的 28px 分段（hover `--mac-fill`、on 态 `--accent-bg`+`--accent`），模型 chip 变成药丸最后一节（无边框、28px 高、名字 12px sans、悬停 `--mac-fill`）；「释放会话」保持独立文字段，悬停走 `--warn` 底。分段之间的发丝线用 `::before` 画（只有前面有可见 `.icon-btn` 时出现），**不往 `.hint-tools` 里塞 DOM 分隔符**，`paintComposerChrome()` 的「全关就整行隐藏」判断保持原样。关掉「显示名称」或 ≤560px 时四颗仍回 28×28 方块（D469 规则原样保留）；设置页的上沿预览 `.chrome-pv-comp` 同样收成一枚迷你药丸（`.chrome-pv-dock`），免得预览还在画旧样式。
+
+**为什么选 A 而不是 B/C/D。** B（全无框）第一次用要靠图标和悬停认；C 要把工具条挪进输入卡片底栏，得改 DOM 与圆角和侧边两颗按钮对齐；D 把这一行从 28px 拉到 34px。A 只动这一行的样式就把五个框收成一个控件，标签、模型读数与徽标位置全部保留。
+
+**验证。** `npm --prefix web run typecheck`（含 ui-style / viewport）；`node probes/chrome-bottom.mjs`（显示名称开关两档 28×28、角标贴按钮右上角、五颗全关整行隐藏、390px 不横向溢出）全绿；`node probes/hint-row-wrap.mjs`（九档宽度 + 空闲 / 等批准 / 极窄，960px 仍同一行且 slack=0、900px 换行且无横向溢出）全绿；`node probes/chrome-sheet.mjs` 的预览与 D469 段全绿（末尾「恢复默认」定位歧义为 main 上已有的探测脚本问题，与本改动无关）。样张与目录页在 `.scratch/chat-toolbar/prototype/`。
+
+## D588 大文件代码预览虚拟滚动 + 窗口高亮（用户 2026-12-15「预览 styles.css：1、语法高亮没有 2、会卡顿，右上方关闭按钮要很久才能激活点击」）
 
 **量到的。** 556 KB / 25305 行的 `web/src/styles.css` 在预览里：`517793 > HL_MAX_BYTES(204800)` 所以整份保持纯文本；整份塞进 `.viewer-src` 两个文本节点（正文 + 行号）后，4x CPU 降速下挂载后主线程卡 2.2s（rAF 1976ms / task 2215ms），关闭按钮点击要等这波排版跑完。
 

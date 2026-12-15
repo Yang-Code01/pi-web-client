@@ -1370,7 +1370,7 @@ export class DisplaySheet {
       ["model", tr("模型")],
     ];
     const pvComp = el("div", "chrome-pv-comp");
-    pvComp.append(el("span", "chrome-pv-in"));
+    pvComp.append(el("span", "chrome-pv-in"), el("div", "chrome-pv-dock"));
     for (const [id, name] of bottomItems) {
       const btn = el("button", `chrome-pv-tool${id === "model" ? " chrome-pv-model" : ""}`) as HTMLButtonElement;
       btn.type = "button";
@@ -1389,7 +1389,7 @@ export class DisplaySheet {
       }
       btn.append(el("span", "pv-name", name));
       btn.onclick = () => set(id, false);
-      pvComp.append(keep(btn));
+      pvComp.lastElementChild?.append(keep(btn));
     }
     pv.append(pvComp);
     pane.append(pv);
