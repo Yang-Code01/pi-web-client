@@ -6469,6 +6469,9 @@ export const en: Dict = {
     "Once disabled, pi no longer loads this package; its config and files are kept.",
   "停用后 pi 启动时不再加载这个扩展。": "Once disabled, pi no longer loads this extension at startup.",
   "全局：所有项目都会加载。": "Global: loaded in every project.",
+  自动更新: "Auto-update",
+  "有新版本时提示，不静默替换。": "Notify when a newer version is available; never replaces silently.",
+  仅提示: "Notify only",
   "共 {p1} 项": "{p1} items",
   "内置扩展随 pi 一起发布，不能卸载。": "Built-in extensions ship with pi and cannot be removed.",
   "写在 pi-mcp-adapter 自己的配置里，由那个扩展在会话里连接；pi mcp 管不到。用 /mcp-adapter 管理。":

@@ -4,11 +4,11 @@
  * 概览 / 配置（含安装表单、启停、更新、删除）/ 工具。安装表单仍由 App 的 `mcpInstallForm` 画。
  */
 import { tr } from "./i18n/index.ts";
-import { formatCount } from "./pluginmarket.ts";
 import { createEl as el } from "./chat.ts";
 import { mdBtn, mdEmpty, mdFilter, mdMenuGroup, mdNote, mdRoot, mdRow, mdSearch } from "./ext-md.ts";
 import {
-  fmtTime,
+  fmtClock,
+  formatCount,
   installedByName,
   itemSub,
   kindLabel,
@@ -251,12 +251,12 @@ function fillMcpListHead(
   if (banner) listHead.append(banner);
 }
 
-function mcpRowEnd(r: McpRow): string | undefined {
-  if (r.update) return tr("可更新");
-  if (r.kind === "registry") return r.installed ? tr("✓ 已安装") : undefined;
+function mcpRowEnd(r: McpRow): { text?: string; tone?: "ok" | "warn" } {
+  if (r.update) return { text: tr("可更新"), tone: "warn" };
+  if (r.kind === "registry") return r.installed ? { text: tr("✓ 已安装"), tone: "ok" } : {};
   const disabled = r.kind === "installed" ? !r.server?.enabled : !r.adapter?.enabled;
-  if (disabled) return tr("已停用");
-  return r.kind === "installed" ? tr("已连接") : undefined;
+  if (disabled) return { text: tr("已停用"), tone: "warn" };
+  return r.kind === "installed" ? { text: tr("已连接"), tone: "ok" } : {};
 }
 
 function fillMcpListBody(
@@ -282,7 +282,6 @@ function fillMcpListBody(
   }
   for (const r of rows) {
     const end = mcpRowEnd(r);
-    const endTone = r.update || end === tr("已停用") ? "warn" : end === tr("✓ 已安装") ? "ok" : undefined;
     listBody.append(
       mdRow({
         active: r.key === selectedKey,
@@ -290,8 +289,8 @@ function fillMcpListBody(
         iconKind: r.kind === "adapter" ? "adapter" : "mcp",
         name: r.name,
         sub: r.sub,
-        end,
-        endTone,
+        end: end.text,
+        endTone: end.tone,
         onclick: () => actions.onSelect(r.key),
       }),
     );
@@ -319,7 +318,7 @@ function fillMcpListFoot(
       el(
         "div",
         "md-list-more",
-        state.checking ? tr("检查版本中…") : tr("检查于 {p1}", { p1: fmtTime(state.checkedAt) }),
+        state.checking ? tr("检查版本中…") : tr("检查于 {p1}", { p1: fmtClock(state.checkedAt) }),
       ),
     );
   }

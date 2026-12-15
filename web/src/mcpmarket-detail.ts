@@ -3,7 +3,6 @@
  */
 import { tr } from "./i18n/index.ts";
 import { createEl as el } from "./chat.ts";
-import { formatCount } from "./pluginmarket.ts";
 import { icon } from "./icons.ts";
 import { markSurface } from "./modal.ts";
 import {
@@ -26,6 +25,7 @@ import {
   mdInput,
 } from "./ext-md.ts";
 import {
+  formatCount,
   kindLabel,
   installedByName,
   itemSub,
@@ -109,6 +109,12 @@ function registryActs(
   return acts;
 }
 
+function mcpTab(id: string): McpDetailTab {
+  if (id === "config") return "config";
+  if (id === "tools") return "tools";
+  return "overview";
+}
+
 function detailTabs(state: McpMarketState, toolsCount: number | undefined, actions: McpMarketActions): HTMLElement {
   return mdTabs(
     [
@@ -116,7 +122,7 @@ function detailTabs(state: McpMarketState, toolsCount: number | undefined, actio
       { id: "config", label: tr("配置"), active: state.detailTab === "config" },
       { id: "tools", label: tr("工具"), count: toolsCount, active: state.detailTab === "tools" },
     ],
-    (id) => actions.onDetailTab(id as McpDetailTab),
+    (id) => actions.onDetailTab(mcpTab(id)),
   );
 }
 

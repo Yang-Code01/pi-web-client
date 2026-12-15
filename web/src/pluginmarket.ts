@@ -10,6 +10,7 @@ import { mdBtn, mdEmpty, mdFilter, mdMenuGroup, mdNote, mdRoot, mdRow, mdSearch 
 import {
   CATEGORY_DEFS,
   categoriesOf,
+  fmtClock,
   formatCount,
   howLabel,
   scopeLabel,
@@ -118,31 +119,11 @@ export function rankSearchResults(
   return tiers.flatMap((tier) => sortPackages(tier, sort, dir));
 }
 
-/** Deal items alternately into N columns, like dshmarket's Masonry. */
-export function distributeColumns<T>(items: T[], columns: number): T[][] {
-  const n = Math.max(1, Math.floor(columns) || 1);
-  const buckets: T[][] = Array.from({ length: n }, () => []);
-  items.forEach((item, i) => buckets[i % n].push(item));
-  return buckets;
-}
-
-/** dshmarket's own formula: 2 columns normally, a third once every column can hold a full card. */
-export function masonryColumns(width: number): number {
-  if (width <= 680) return 1;
-  return Math.min(3, Math.max(2, Math.floor((width + 10) / 290)));
-}
-
 // ------------------------------------------------------------------ view model
 
 interface PluginList {
   items: PluginItem[];
   more: number;
-}
-
-function fmtClock(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 function installedNameSet(state: PluginMarketState): Set<string> {
@@ -170,6 +151,7 @@ function appendInstalledOnly(
   for (const p of state.installedPkgs) {
     const name = p.name ?? p.source;
     if (listed.has(name) || state.blocked.has(name)) continue;
+    if (state.onlyFavorites && !state.favorites.has(name)) continue;
     if (q && !name.toLowerCase().includes(q)) continue;
     listed.add(name);
     const pkg = pkgByName.get(name) ?? null;
@@ -177,6 +159,7 @@ function appendInstalledOnly(
   }
   for (const x of state.installedExts) {
     const label = x.label || x.id;
+    if (state.onlyFavorites) continue;
     if (q && !`${label} ${x.id}`.toLowerCase().includes(q)) continue;
     out.push({ key: `ext:${x.id}`, name: label, pkg: null, instPkg: null, instExt: x, installed: true });
   }
@@ -207,7 +190,7 @@ function pluginItems(state: PluginMarketState): PluginList {
       installed: !!instPkg || state.installed.has(pkg.name),
     };
   });
-  if (state.category === "all" && !state.onlyFavorites) {
+  if (state.category === "all") {
     appendInstalledOnly(items, state, listed, new Map((state.items ?? []).map((p) => [p.name, p])));
   }
   return { items, more: Math.max(0, ranked.length - visiblePkgs.length) };

@@ -2,6 +2,7 @@
  * 插件市场的类型与纯函数/文案小工具，供 pluginmarket.ts 与 pluginmarket-detail.ts 共用。
  */
 import { tr } from "./i18n/index.ts";
+import { createEl as el } from "./chat.ts";
 
 export type MarketSort = "downloads" | "published" | "name";
 export type MarketDir = "desc" | "asc";
@@ -286,15 +287,29 @@ export interface PluginItem {
   blocked?: boolean;
 }
 
-export function opBusy(state: PluginMarketState, key: string, running: string): string | null {
+export function opBusy(state: { ops: MarketOp[] }, key: string, running: string): string | null {
   const op = state.ops.find((o) => o.key === key);
   if (!op) return null;
   return op.state === "queued" ? tr("排队中…") : running;
 }
 
-export function scopeLabel(scope: "user" | "project" | "builtin"): string {
+export function scopeLabel(scope: string): string {
   if (scope === "builtin") return tr("内置");
   return scope === "project" ? tr("当前项目") : tr("全局");
+}
+
+export function fmtClock(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function linkNode(href: string, label: string): HTMLElement {
+  const a = el("a", "md-link", label);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
 }
 
 export function howLabel(how: "builtin" | "discovered" | "listed"): string {

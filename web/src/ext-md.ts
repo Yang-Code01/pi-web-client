@@ -94,7 +94,7 @@ export function mdSeg(options: MdSegOpt[], value: string, onPick: (v: string) =>
   for (const o of options) {
     const b = el("button", `md-seg-btn${o.value === value ? " on" : ""}`, o.label);
     b.type = "button";
-    b.setAttribute("aria-pressed", String(o.value === value));
+    b.setAttribute("aria-selected", String(o.value === value));
     if (o.title) b.title = o.title;
     b.onclick = () => onPick(o.value);
     wrap.append(b);
@@ -163,7 +163,7 @@ export function mdTags(words: string[]): HTMLElement {
 }
 
 export function mdCode(text: string): HTMLElement {
-  return el("pre", "md-code", text);
+  return el("pre", "md-snip", text);
 }
 
 export function mdSec(...children: Node[]): HTMLElement {

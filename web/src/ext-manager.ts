@@ -740,7 +740,7 @@ export class ExtManager {
     this.extDirty = false;
     this.extVars = [];
     const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet settings-sheet ext-sheet ext-md-sheet");
+    const sheet = el("div", "sheet settings-sheet ext-sheet");
     const head = el("div", "sheet-head");
     head.append(el("div", "sheet-title", tr("插件与 MCP")));
     const close = el("button", "btn ghost", tr("关闭"));
@@ -822,7 +822,7 @@ export class ExtManager {
     const isE2eFill = this.extTab === "market" && (this.lanSub === "library" || this.lanSub === "e2e");
     fillHost?.classList.toggle("ext-lib-fill", isE2eFill);
     fillHost?.classList.toggle("ext-md-fill", isMdFill);
-    host.classList.toggle("md-fill", isMdFill);
+    host.closest<HTMLElement>(".sheet.ext-sheet")?.classList.toggle("ext-md-sheet", isMdFill);
     const def: ["ext" | "mcp" | "market", string][] = [
       ["ext", tr("插件市场")],
       ["mcp", tr("MCP 市场")],

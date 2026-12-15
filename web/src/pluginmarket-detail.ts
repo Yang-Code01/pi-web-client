@@ -27,6 +27,7 @@ import {
   formatCount,
   pluginDesc,
   howLabel,
+  linkNode,
   opBusy,
   scopeLabel,
   type MarketPackage,
@@ -36,14 +37,6 @@ import {
   type PluginMarketActions,
   type PluginMarketState,
 } from "./pluginmarket-shared.ts";
-
-function linkNode(href: string, label: string): HTMLAnchorElement {
-  const a = el("a", "", label);
-  a.href = href;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  return a;
-}
 
 function menuButton(label: string, onclick: () => void): HTMLButtonElement {
   const b = el("button", "", label);
@@ -220,7 +213,9 @@ function installedPkgSettings(
       mdSwitch(!p.disabled, () => actions.onTogglePkg(p), locked),
     ),
   );
-  rows.push(mdSetRow(tr("安装位置"), tr("全局：所有项目都会加载。"), mdBadge(scopeLabel(p.scope))));
+  const where = p.scope === "project" ? tr("只在这个项目里生效。") : tr("全局：所有项目都会加载。");
+  rows.push(mdSetRow(tr("安装位置"), where, mdBadge(scopeLabel(p.scope))));
+  rows.push(mdSetRow(tr("自动更新"), tr("有新版本时提示，不静默替换。"), mdBadge(tr("仅提示"))));
   rows.push(mdSetRow(tr("版本 {p1}", { p1: p.version ?? "—" }), pkgVersionHint(p, state), null));
   rows.push(mdSetRow(tr("来源"), p.source, null));
   rows.push(

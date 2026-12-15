@@ -2,8 +2,9 @@
  * MCP 市场的类型与纯函数 / 小工具，供 mcpmarket.ts 与 mcpmarket-detail.ts 共用。
  */
 import { tr } from "./i18n/index.ts";
-import { createEl as el } from "./chat.ts";
-import { formatCount, type MarketOp } from "./pluginmarket.ts";
+import { fmtClock, formatCount, linkNode, opBusy, scopeLabel, type MarketOp } from "./pluginmarket-shared.ts";
+
+export { fmtClock, formatCount, linkNode, opBusy, scopeLabel };
 
 export type McpCategory = "all" | "npm" | "pypi" | "oci" | "remote";
 export type McpSort = "stars" | "name";
@@ -201,30 +202,6 @@ export function serverForItem(item: McpMarketItem, state: McpMarketState): McpIn
 export function installedByName(item: McpMarketItem, state: McpMarketState, actions: McpMarketActions): boolean {
   if (serverForItem(item, state)) return true;
   return item.options.some((o) => o.identifier && actions.isInstalled(o.identifier)) || actions.isInstalled(item.name);
-}
-
-export function opBusy(state: McpMarketState, key: string, running: string): string | null {
-  const op = state.ops.find((o) => o.key === key);
-  if (!op) return null;
-  return op.state === "queued" ? tr("排队中…") : running;
-}
-
-export function fmtTime(ts: number): string {
-  const d = new Date(ts);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
-export function linkNode(href: string, label: string): HTMLElement {
-  const a = el("a", "md-link", label);
-  a.href = href;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  return a;
-}
-
-export function scopeLabel(scope: string): string {
-  return scope === "project" ? tr("当前项目") : tr("全局");
 }
 
 export function stateTone(state: string | null): "ok" | "warn" | "danger" | "muted" {
