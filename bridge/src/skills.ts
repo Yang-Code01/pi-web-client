@@ -29,23 +29,32 @@ function readUsage(): UsageMap {
 }
 
 /**
- * Minimal frontmatter reader: only `name` and `description` matter here. It follows YAML for the
- * shapes skills actually use: a plain one-liner, a quoted string, and a block scalar (`>` folds to
- * spaces, `|` keeps the line breaks) — long descriptions are routinely written as `description: >`.
+ * Minimal frontmatter reader. Beyond pi's own `name` / `description` it also reads the two market
+ * metadata fields (issue #1027: `category` / `dependencies`, one-to-one with the 市场页 form) — the
+ * git 技能 route keeps market metadata in SKILL.md so it evolves with the content in one commit.
+ * It follows YAML for the shapes skills actually use: a plain one-liner, a quoted string, and a
+ * block scalar (`>` folds to spaces, `|` keeps the line breaks) — long descriptions are routinely
+ * written as `description: >`.
  */
-export function frontmatter(text: string): { name?: string; description?: string } {
+export interface SkillFrontmatter {
+  name?: string;
+  description?: string;
+  category?: string;
+  dependencies?: string;
+}
+export function frontmatter(text: string): SkillFrontmatter {
   // BOM 与开头空行是编辑器常见的手抖；它们不影响 frontmatter 的意思，却会把 startsWith 坑掉。
   const src = text.replace(/^\uFEFF/, "").replace(/^(?:[ \t]*\r?\n)+/, "");
   if (!src.startsWith("---")) return {};
   const end = src.indexOf("\n---", 3);
   if (end < 0) return {};
   const lines = src.slice(3, end).split(/\r?\n/);
-  const out: { name?: string; description?: string } = {};
+  const out: SkillFrontmatter = {};
   for (let i = 0; i < lines.length; i++) {
     // Top-level keys only: a nested `name:` inside `metadata:` is not this skill's name.
-    const m = /^(name|description):\s*(.*)$/.exec(lines[i]);
+    const m = /^(name|description|category|dependencies):\s*(.*)$/.exec(lines[i]);
     if (!m) continue;
-    const key = m[1] as "name" | "description";
+    const key = m[1] as keyof SkillFrontmatter;
     const inline = m[2].trim();
     if (/^[>|][+-]?$/.test(inline)) {
       const block: string[] = [];
