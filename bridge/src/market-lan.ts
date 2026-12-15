@@ -26,6 +26,9 @@ import { installE2eCase, normalizeE2e, packE2eCase, removeE2eCase, type MarketE2
 export const MARKET_SCHEMA = "pi-lan-market/1";
 const MAX_CONCURRENCY = 8;
 
+/** type 白名单：normalizeRecord 与发布入口共用；新 type 只改这一处。 */
+const MARKET_TYPES: string[] = ["skill", "extension", "mcp", "e2e"];
+
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
 
@@ -115,8 +118,6 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 const sha = (buf: Buffer): string => crypto.createHash("sha256").update(buf).digest("hex");
 const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id}`;
 
-export { normalizeGitRef };
-export type { MarketGitRef };
 /** 比较 (version, at)，墓碑与公告共用一个单调序（D248 R7）。 */
 function rank(r: { version: number; at: number }): [number, number] {
   return [num(r.version), num(r.at)];
@@ -136,7 +137,7 @@ function normalizeRecord(raw: any): MarketRecord {
     action: "publish",
     publisher: str(raw?.publisher, 200),
     id: str(raw?.id, 200),
-    type: (["skill", "extension", "mcp", "e2e"].includes(raw?.type) ? raw.type : "skill") as MarketType,
+    type: (MARKET_TYPES.includes(raw?.type) ? raw.type : "skill") as MarketType,
     name: str(raw?.name, 300),
     description: str(raw?.description, 4000),
     version: num(raw?.version) || 1,
@@ -270,8 +271,14 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       addr: r.node.addr,
       port: r.node.port,
     };
-    for (const raw of r.manifest.published ?? []) consider(normalizeRecord(raw), false, normalizeRecord(raw), null);
-    for (const raw of r.manifest.tombstones ?? []) consider(normalizeTomb(raw), true, null, normalizeTomb(raw));
+    for (const raw of r.manifest.published ?? []) {
+      const rec = normalizeRecord(raw);
+      consider(rec, false, rec, null);
+    }
+    for (const raw of r.manifest.tombstones ?? []) {
+      const tomb = normalizeTomb(raw);
+      consider(tomb, true, null, tomb);
+    }
     for (const b of r.manifest.blobs ?? []) {
       if (!/^[0-9a-f]{64}$/.test(String(b.sha256 ?? ""))) continue;
       const k = keyOf(String(b.publisher ?? ""), String(b.id ?? "")) + "\u0000" + String(b.sha256);
@@ -518,9 +525,8 @@ export async function marketPublish(
   // 手工 zip 以包里的 manifest.json 为准，页面表单只补缺；一键发布反过来让表单覆盖推导值。
   // 发布者 / 昵称 / 主机名 / 时间 / 版本一律不采信包里写死的值（协议 §6）。
   const merged: Record<string, unknown> = manual ? { ...input.item, ...supplied } : { ...supplied, ...input.item };
-  const type = (
-    ["skill", "extension", "mcp", "e2e"].includes(String(merged.type)) ? merged.type : "skill"
-  ) as MarketType;
+  const type = (MARKET_TYPES.includes(String(merged.type)) ? merged.type : "skill") as MarketType;
+  // 发布白名单故意不含 "git"：git 条目走枚举 + 双写（PR③④），不从 zip 发布流进来。
   const delivery = (
     ["archive", "source-ref", "config-fragment"].includes(String(merged.delivery)) ? merged.delivery : "archive"
   ) as MarketDelivery;

@@ -6,7 +6,8 @@
  * 2. 安装账本 market-installed.json 的 git 字段（url + commit，实现在 market-store.ts），
  *    旧行没有 git 字段照常解析；
  * 3. marketList 的 v1 / v2 分流：delivery:"git" 条目不找 blob 提供者、不校 sha256、不进镜像登记；
- *    旧节点（normalize 白名单不认 git）拿到同样清单时 git 条目可见不可装（协议 §9 口径）。
+ *    旧节点（normalize 白名单不认 git）拿到同样清单时 git 条目可见不可装（协议 §9 口径）；
+ *    peer 侧 normalizeRecord 双写落地：git 字段经 ingest 不被洗掉，畸形丢字段保行。
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -261,10 +262,26 @@ test("marketList: v1 条目照旧走 blob 合并，git 条目不找提供者、g
   assert.equal(git.needsNetwork, false);
 });
 
-test("marketList: 旧桥（不认 git）拿到同样清单时 git 条目可见不可装——delivery 落回 archive 后找不到字节", async () => {
-  // 协议 §9 口径：旧节点的 normalizeRecord 把 delivery 白名单外的值落回 archive；
-  // 这里直接钉 bridge 侧 normalize 的镜像行为不存在——钉的是旧桥代码路径的结果：
-  // git 条目在旧桥里 size 0 / 无 blob → providers 空 → marketInstall 拒绝（「没有在线节点持有字节」）。
+test("peer normalizeRecord: git 条目双写落地不被洗掉，畸形 git 丢字段保行", async () => {
+  const { normalizeRecord: peerNormalize } = await import("../../peer/src/market.ts");
+  const rec = peerNormalize(GIT_REC);
+  assert.equal(rec.delivery, "git");
+  assert.deepEqual(rec.git, { url: GIT_URL, commit: COMMIT }, "ingest 一过 git 字段还在");
+  const bad = peerNormalize({ ...GIT_REC, git: { url: GIT_URL, commit: "不是十六进制!!" } });
+  assert.equal(bad.id, "git-skill", "行还在");
+  assert.equal(bad.git, undefined, "畸形 git 丢字段");
+});
+
+test("marketList: v1 节点（旧白名单）拿到同样清单时 git 条目可见不可装", async () => {
+  // 协议 §9 口径：旧节点的 normalizeRecord 把 delivery 白名单外的值落回 "archive"，git 字段被洗掉。
+  // 这里模拟那份旧 normalize 的输出再喂给现行 marketList：
+  // delivery 落回 archive、size 0、无 blob → providers 空 → marketInstall 拒绝（「没有在线节点持有字节」）。
+  const oldNodeNormalize = (raw) => {
+    const deliveries = ["archive", "source-ref", "config-fragment"];
+    const rest = { ...raw };
+    delete rest.git;
+    return { ...rest, delivery: deliveries.includes(raw.delivery) ? raw.delivery : "archive" };
+  };
   const { host } = fakeHost({
     schema: "pi-lan-market/1",
     proto: 1,
@@ -272,12 +289,14 @@ test("marketList: 旧桥（不认 git）拿到同样清单时 git 条目可见�
     nickname: "小 A",
     hostname: "host-a",
     generatedAt: Date.now(),
-    published: [GIT_REC],
+    published: [oldNodeNormalize(GIT_REC)],
     tombstones: [],
     blobs: [],
   });
   const list = await marketList(host, stateRoot);
   const git = list.items.find((x) => x.id === "git-skill");
   assert.ok(git, "条目可见");
+  assert.equal(git.delivery, "archive");
+  assert.equal(git.git, undefined);
   assert.deepEqual(git.providers, [], "没有提供者 → 装不了");
 });

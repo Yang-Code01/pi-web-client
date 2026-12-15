@@ -181,6 +181,20 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
   };
 }
 
+/**
+ * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
+ * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
+ * peer 侧（peer/src/market.ts）维一份同形状的同款实现：依赖方向白名单不许 peer import bridge。
+ */
+export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as { url?: unknown; commit?: unknown };
+  const url = typeof o.url === "string" ? o.url.trim().slice(0, 2000) : "";
+  const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
+  if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
+  return { url, commit };
+}
+
 /** 把任意 manifest 规整成一条 publish 公告（补齐默认字段，防止镜像转发时缺列）。 */
 export function normalizeRecord(raw: any): MarketRecord {
   return {
@@ -211,6 +225,9 @@ export function normalizeRecord(raw: any): MarketRecord {
       ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
       : undefined,
     e2e: normalizeE2eIndex(raw as { e2e?: unknown } | null | undefined),
+    // 双写落地（issue #1027）：git 条目进 manifest 存储时 git 字段必须留活，
+    // 否则 ingest 一过就把 url + commit 洗掉，列表永远携不到它。
+    git: normalizeGitRef((raw as { git?: unknown } | null | undefined)?.git),
   };
 }
 
