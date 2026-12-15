@@ -11737,3 +11737,11 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 大文件预览里 DOM 只有当前窗口，`Ctrl+A`/复制只拿到已渲染的窗口行；窗口边界处的跨行语法（超过 60 行 overscan 的长块注释）可能着色不完整。阈值（200 KB / 1200 行 / overscan 60 / 量化 30）都是可改默认值。
 
 **验证。** `node probes/round22-hl.mjs`：208 KB / 16000 行 `.ts` 现在 `.viewer-src.virt` + `.hl` + `data-lang=typescript`，窗口 span 308、DOM 文本 2001 字符（vs 源 224000）、行号窗 154 行，且断言行号首行与代码首行对齐、`scrollHeight = 总行数 × 行高 + 上下内边距`；~350 KB 的大 CSS 同样虚拟滚动且 `data-lang=css` 有 span；单行 >200 KB 的 `.js` 按边界切片后仍有 span 且 `innerText` 字符数与源一致；4x 降速挂载后 task 77ms、滚到 100000px 后行号换到 5311 且仍有 308 个 span、关闭按钮 151ms 可点（修复前同一 556 KB CSS 2.2s 卡顿）；小 `.ts`/`.txt`/围栏/编辑态高亮断言照旧。另以真实 517793 字符 CSS 手测：spans 209、lag 87ms、开+立即关 589ms。
+
+## D589 本机整段会话点刻度带早期 ghost 行不再误报「没翻到第 N 轮」
+
+**问题。** 用户报「在右侧 history 刻度表中，点击早前的记录，显示没翻到第几轮」。本机连接（`bridge/src/index.ts:3078` 的 `frameFor`）下发的 `session` / `items` 帧是 `session.frame({ full: true })`：整段 items 在本地，`history.hasMore` 为 false。点早期 ghost 行时 `web/src/chat.ts` 的 `jumpToTurnId` 调 `loadOlder()`，`web/src/chat-hydrate.ts` 的 `wrapLoadOlder` 同步取一块（60 项）并 `chat.prepend(..., true)`，而 `prepend` 一开头就把 `loadingOlder` 置回 false。随后 `jumpToTurnId` 用 `if (!this.loadingOlder) this.failPendingJump()` 判断「一页都发不出去」，第一块刚插完就误判失败：3 秒「没翻到第 N 轮」提示、后续 `afterOlderPage` 的续页也被掐断。
+
+**决定。** `ChatView.loadOlder()` 改为返回 `boolean`（这次有没有真的发出一页）：守卫不过返回 false，否则发出并返回 true。`jumpToTurnId` 与 `afterOlderPage` 的续页 `setTimeout` 回调都改成 `const started = this.loadOlder(); if (!started && !this.loadingOlder) this.failPendingJump();` —— 本地块同步插完、`loadingOlder` 已归零不算失败；只有真正没发出去（加载中 / 没有更早了）才判定失败。分页路径语义不变。
+
+**验证。** 新增 `probes/rail-ghost-local.mjs`（`npm run probe:rail-ghost-local`，也挂进 `probe:rail`）：不起桥，真 ChatView + `hydratedReset`，160 轮整段 items + 全量 `history.turns`、第 2 轮是 ask 问卷卡；展开刻度带、滚到顶、点第 2 轮 ghost 行 → 本地连续补 5 块直到第 2 轮到货、`.turn-flash` 亮在问卷卡上、当前轮落在第 2 轮、全程没有「没翻到第 N 轮」、不 busy、users 30 → 160。回退 `web/src/chat.ts` 跑同一探针变红（跳到中途并停在 60 轮）；修复后全绿。另跑 `probes/hydrate-scroll.mjs` 及 typecheck / lint。
