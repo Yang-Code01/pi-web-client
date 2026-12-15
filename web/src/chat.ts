@@ -841,9 +841,9 @@ export class ChatView {
     }
     this.pendingJump = { id, n: this.turnOrdinal.get(id) ?? 0 };
     this.turnRail.setBusy(true);
-    this.loadOlder();
-    // 一页都发不出去（没有游标 / 本来就没有更早的）：没有回包可等，当场收尾。
-    if (!this.loadingOlder) this.failPendingJump();
+    // 一页都发不出去（包括本地块同步插完、loadingOlder 已归零的情况）才当场收尾。
+    const started = this.loadOlder();
+    if (!started && !this.loadingOlder) this.failPendingJump();
   }
 
   /**
@@ -877,8 +877,8 @@ export class ChatView {
     if (advanced && this.hasOlder) {
       setTimeout(() => {
         if (!this.pendingJump) return;
-        this.loadOlder();
-        if (!this.loadingOlder) this.failPendingJump();
+        const started = this.loadOlder();
+        if (!started && !this.loadingOlder) this.failPendingJump();
       }, 0);
       return;
     }
@@ -1145,13 +1145,13 @@ export class ChatView {
     // #244: 自动翻页的下一步在插完、钉回锚点之后才做 —— 中间那一次不打乱用户正在看的位置。
     this.afterOlderPage(true);
   }
-
-  /** 点「载入更早」：加载中按钮是灰的，所以连点也只会发一个请求（#220）。 */
-  loadOlder(): void {
-    if (!this.hasOlder || this.loadingOlder || !this.topId) return;
+  /** 点「载入更早」：加载中按钮是灰的，所以连点也只会发一个请求（#220）。返回这次有没有真的发出一页。 */
+  loadOlder(): boolean {
+    if (!this.hasOlder || this.loadingOlder || !this.topId) return false;
     this.loadingOlder = true;
     this.renderMore();
     this.onLoadOlder?.(this.topId);
+    return true;
   }
 
   /**

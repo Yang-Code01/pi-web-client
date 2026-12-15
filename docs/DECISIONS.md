@@ -11738,7 +11738,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/round22-hl.mjs`：208 KB / 16000 行 `.ts` 现在 `.viewer-src.virt` + `.hl` + `data-lang=typescript`，窗口 span 308、DOM 文本 2001 字符（vs 源 224000）、行号窗 154 行，且断言行号首行与代码首行对齐、`scrollHeight = 总行数 × 行高 + 上下内边距`；~350 KB 的大 CSS 同样虚拟滚动且 `data-lang=css` 有 span；单行 >200 KB 的 `.js` 按边界切片后仍有 span 且 `innerText` 字符数与源一致；4x 降速挂载后 task 77ms、滚到 100000px 后行号换到 5311 且仍有 308 个 span、关闭按钮 151ms 可点（修复前同一 556 KB CSS 2.2s 卡顿）；小 `.ts`/`.txt`/围栏/编辑态高亮断言照旧。另以真实 517793 字符 CSS 手测：spans 209、lag 87ms、开+立即关 589ms。
 
-## D589 台前调度在窄栏退回普通界面 + 右栏展开时提问面板只画一份（用户 2026-12-16「继续」后的代码评审修复）
+## D590 台前调度在窄栏退回普通界面 + 右栏展开时提问面板只画一份（用户 2026-12-16「继续」后的代码评审修复）
 
 **问题。** 评审两轴指出台前调度几处边角：① 保存着 `pi.stage=1` 的用户把窗口缩窄到 900px 以下（`data-compact="true"`）时按钮被藏起来，`StageView.active` 却仍为真，`renderSessions()` 提前返回导致普通左栏空白、人也退不出去；② 台前调度下 `hostAskDock()` 无条件返回 `askDockMuted=true`，右栏展开到「需要你」后 `askDock()` 仍为假，题目卡同时画在输入框上方与右栏两处；③ 普通模式也挂着隐藏的右侧页签条与 MutationObserver；④ 顶栏横幅白名单漏掉提醒铃，普通模式部分组件样式未限定作用域；⑤ 会话显示名、工作区名在 `stage-view.ts` 重复实现。
 
@@ -11753,3 +11753,11 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 窗口缩到窄栏会退出台前调度画面（偏好保留，拉宽自动回来）；镜像横幅现在包含顶栏上的所有可见按钮（以后新加顶栏按钮自动出现），若某个按钮不该在台前调度里出现需要显式排除。
 
 **验证。** `npm --prefix web run typecheck`（含 UI 规范守卫）、`node --experimental-strip-types --test web/tests/session-badge-unit.mjs`、`node --experimental-transform-types --test web/tests/tree-unit.mjs`；浏览器回归：存 `pi.stage=1` 缩到 900px 以下左栏正常显示工作区树，右栏展开「需要你」后只见一份提问面板，普通模式无 `.stage-right-rail` 节点；台前调度横幅包含 `.remind-bell` 镜像。
+
+## D589 本机整段会话点刻度带早期 ghost 行不再误报「没翻到第 N 轮」
+
+**问题。** 用户报「在右侧 history 刻度表中，点击早前的记录，显示没翻到第几轮」。本机连接（`bridge/src/index.ts:3078` 的 `frameFor`）下发的 `session` / `items` 帧是 `session.frame({ full: true })`：整段 items 在本地，`history.hasMore` 为 false。点早期 ghost 行时 `web/src/chat.ts` 的 `jumpToTurnId` 调 `loadOlder()`，`web/src/chat-hydrate.ts` 的 `wrapLoadOlder` 同步取一块（60 项）并 `chat.prepend(..., true)`，而 `prepend` 一开头就把 `loadingOlder` 置回 false。随后 `jumpToTurnId` 用 `if (!this.loadingOlder) this.failPendingJump()` 判断「一页都发不出去」，第一块刚插完就误判失败：3 秒「没翻到第 N 轮」提示、后续 `afterOlderPage` 的续页也被掐断。
+
+**决定。** `ChatView.loadOlder()` 改为返回 `boolean`（这次有没有真的发出一页）：守卫不过返回 false，否则发出并返回 true。`jumpToTurnId` 与 `afterOlderPage` 的续页 `setTimeout` 回调都改成 `const started = this.loadOlder(); if (!started && !this.loadingOlder) this.failPendingJump();` —— 本地块同步插完、`loadingOlder` 已归零不算失败；只有真正没发出去（加载中 / 没有更早了）才判定失败。分页路径语义不变。
+
+**验证。** 新增 `probes/rail-ghost-local.mjs`（`npm run probe:rail-ghost-local`，也挂进 `probe:rail`）：不起桥，真 ChatView + `hydratedReset`，160 轮整段 items + 全量 `history.turns`、第 2 轮是 ask 问卷卡；展开刻度带、滚到顶、点第 2 轮 ghost 行 → 本地连续补 5 块直到第 2 轮到货、`.turn-flash` 亮在问卷卡上、当前轮落在第 2 轮、全程没有「没翻到第 N 轮」、不 busy、users 30 → 160。回退 `web/src/chat.ts` 跑同一探针变红（跳到中途并停在 60 轮）；修复后全绿。另跑 `probes/hydrate-scroll.mjs` 及 typecheck / lint。
