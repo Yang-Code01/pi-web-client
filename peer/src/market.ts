@@ -18,7 +18,16 @@ export const MARKET_CACHE_SOFT_LIMIT = 2 * 1024 * 1024 * 1024;
 /** GET /market/manifest 响应体积上限，超了按 at 丢最旧的公告并置 truncated。 */
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 
-export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
+export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
+
+/**
+ * git 载体元数据（issue #1027 / D585）：仓库 URL + 当时的 commit。
+ * peer 不能 import bridge（依赖方向白名单），所以与 bridge/src/market-lan.ts 各维一份，形状一致。
+ */
+export interface MarketGitRef {
+  url: string;
+  commit: string;
+}
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
 
 /** `type: "e2e"` 公告里那个可选的索引对象（D561 / 协议 §6）：只为了让「没装也能浏览」。 */
@@ -57,6 +66,8 @@ export interface MarketRecord {
   config?: Record<string, unknown>;
   requiredVars?: string[];
   e2e?: MarketE2e;
+  /** git 技能才有（issue #1027）：仓库 URL + 快照时的 commit。 */
+  git?: MarketGitRef;
 }
 
 export interface MarketTombstone {
@@ -185,7 +196,7 @@ export function normalizeRecord(raw: any): MarketRecord {
     nickname: str(raw.nickname, 200),
     hostname: str(raw.hostname, 200),
     at: num(raw.at) || Date.now(),
-    delivery: (["archive", "source-ref", "config-fragment"].includes(raw.delivery)
+    delivery: (["archive", "source-ref", "config-fragment", "git"].includes(raw.delivery)
       ? raw.delivery
       : "archive") as MarketDelivery,
     size: num(raw.size),

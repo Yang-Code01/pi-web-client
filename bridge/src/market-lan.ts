@@ -12,30 +12,22 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { unzipSync, strFromU8 } from "fflate";
-import { agentDir, readJson, writeJson } from "./paths.ts";
+import { readJson, writeJson } from "./paths.ts";
 import { scanSkillEntries } from "./skills.ts";
 import { looseExtensions, mcpEntry } from "./market.ts";
 import { mcpFiles } from "./extmgr.ts";
 import { runPiCli } from "./picli.ts";
 import type { PeerHost } from "./peer.ts";
 import { extractPayload, safeName, writePayload, zipDirectory } from "./market-zip.ts";
+import { normalizeGitRef, type MarketGitRef } from "./market-git.ts";
+import { dropLedger, installedAll, marketRoot, putLedger, writeMeta, type InstalledRecord } from "./market-store.ts";
 import { installE2eCase, normalizeE2e, packE2eCase, removeE2eCase, type MarketE2e } from "./market-e2e.ts";
 
 export const MARKET_SCHEMA = "pi-lan-market/1";
 const MAX_CONCURRENCY = 8;
 
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
-export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
-
-/**
- * git 载体元数据（issue #1027 / D585）：仓库 URL + 当时的 commit。
- * 安装账本里记它（PR①）；公告 / 清单里的 git 条目也带同一形状（PR③ 双写）。
- * peer 侧不能 import bridge（依赖方向白名单），所以两边各自 normalize 一份，形状一致。
- */
-export interface MarketGitRef {
-  url: string;
-  commit: string;
-}
+export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
 
 export interface MarketRecord {
   schema: string;
@@ -61,6 +53,8 @@ export interface MarketRecord {
   config?: Record<string, unknown>;
   requiredVars?: string[];
   e2e?: MarketE2e;
+  /** git 技能才有（issue #1027 / D585）：仓库 URL + 快照时的 commit。 */
+  git?: MarketGitRef;
 }
 export interface MarketTombstone {
   schema: string;
@@ -95,19 +89,8 @@ export interface MarketPeerState extends MarketProvider {
   unsupported: boolean;
   error?: string;
 }
-export interface InstalledRecord {
-  publisher: string;
-  id: string;
-  version: number;
-  sha256: string;
-  installedAt: number;
-  scope: "global" | "project";
-  type: MarketType;
-  name: string;
-  path: string | null;
-  /** git 技能才有（issue #1027）：仓库 URL + 装的那个 commit；v1 行为 undefined。 */
-  git?: MarketGitRef;
-}
+export type { InstalledRecord } from "./market-store.ts";
+
 /** 页面看到的一行：公告 + 谁有字节 + 本机是否装过。 */
 export interface MarketItem extends MarketRecord {
   key: string;
@@ -132,18 +115,8 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 const sha = (buf: Buffer): string => crypto.createHash("sha256").update(buf).digest("hex");
 const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id}`;
 
-/**
- * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
- * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
- */
-export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
-  const o = v as { url?: unknown; commit?: unknown };
-  const url = typeof o.url === "string" ? o.url.trim().slice(0, 2000) : "";
-  const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
-  if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
-  return { url, commit };
-}
+export { normalizeGitRef };
+export type { MarketGitRef };
 /** 比较 (version, at)，墓碑与公告共用一个单调序（D248 R7）。 */
 function rank(r: { version: number; at: number }): [number, number] {
   return [num(r.version), num(r.at)];
@@ -155,9 +128,9 @@ function newer(a: { version: number; at: number }, b: { version: number; at: num
 }
 
 function normalizeRecord(raw: any): MarketRecord {
-  // `raw` 是页面 / 别的节点送来的任意 JSON。只把 `e2e` 那一块先收窄成 `unknown`：这个文件的
+  // `raw` 是页面 / 别的节点送来的任意 JSON。只把 `e2e` / `git` 那一块先收窄成 `unknown`：这个文件的
   // `no-unsafe-member-access` 抑制额度是满的，在 `raw` 上多读一次就会把该规则的旧违规全报出来。
-  const extra = raw as { e2e?: unknown } | null | undefined;
+  const extra = raw as { e2e?: unknown; git?: unknown } | null | undefined;
   return {
     schema: MARKET_SCHEMA,
     action: "publish",
@@ -171,7 +144,7 @@ function normalizeRecord(raw: any): MarketRecord {
     nickname: str(raw?.nickname, 200),
     hostname: str(raw?.hostname, 200),
     at: num(raw?.at) || 0,
-    delivery: (["archive", "source-ref", "config-fragment"].includes(raw?.delivery)
+    delivery: (["archive", "source-ref", "config-fragment", "git"].includes(raw?.delivery)
       ? raw.delivery
       : "archive") as MarketDelivery,
     size: num(raw?.size),
@@ -189,6 +162,7 @@ function normalizeRecord(raw: any): MarketRecord {
       ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
       : undefined,
     e2e: normalizeE2e(extra?.e2e),
+    git: normalizeGitRef(extra?.git),
   };
 }
 function normalizeTomb(raw: any): MarketTombstone {
@@ -205,67 +179,6 @@ function normalizeTomb(raw: any): MarketTombstone {
 export function recordDigest(rec: MarketRecord): string {
   const { sha256: _ignored, ...rest } = rec;
   return sha(Buffer.from(JSON.stringify(rest), "utf8"));
-}
-
-/* ---------------------------------------------------------------- 落盘账本 */
-
-/**
- * 市场自己的安装根。生产里 PI_WEB_STATE 不设，落 agentDir()（pi 会扫描到）。
- * 多开测试环境给每个实例注入不同的 PI_WEB_STATE，用它隔开三台机器的已安装状态，
- * 免得三份 bridge 共用同一个 ~/.pi/agent 导致「A 装了 B 也显示已装」。
- */
-function marketRoot(scope: "global" | "project", cwd: string | null): string {
-  if (scope === "project") return path.join(cwd || process.cwd(), ".pi");
-  const state = process.env.PI_WEB_STATE;
-  return state ? path.join(path.resolve(state), "market-home") : agentDir();
-}
-function ledgerPath(scope: "global" | "project", cwd: string | null): string {
-  return path.join(marketRoot(scope, cwd), "market-installed.json");
-}
-function readLedger(file: string): InstalledRecord[] {
-  const rows = readJson<unknown>(file, []);
-  if (!Array.isArray(rows)) return [];
-  // SAFETY: 账本是自己 writeJson 写的、下面已逐行收窄成对象；缺字段由 InstalledRecord 的
-  // 消费方（列表 / 卸载）容忍，git 字段另过 normalizeGitRef，不在这里逐字段重建。
-  return rows
-    .filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object" && !Array.isArray(r))
-    .map((r) => ({ ...(r as unknown as InstalledRecord), git: normalizeGitRef(r.git) }));
-}
-export function installedAll(cwd: string | null): InstalledRecord[] {
-  return [...readLedger(ledgerPath("global", cwd)), ...readLedger(ledgerPath("project", cwd))];
-}
-function putLedger(scope: "global" | "project", cwd: string | null, rec: InstalledRecord): void {
-  const file = ledgerPath(scope, cwd);
-  const rows = readLedger(file).filter((r) => keyOf(r.publisher, r.id) !== keyOf(rec.publisher, rec.id));
-  rows.push(rec);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeJson(file, rows);
-}
-function dropLedger(cwd: string | null, publisher: string, id: string): InstalledRecord[] {
-  const hit: InstalledRecord[] = [];
-  for (const scope of ["global", "project"] as const) {
-    const file = ledgerPath(scope, cwd);
-    const rows = readLedger(file);
-    const found = rows.find((r) => keyOf(r.publisher, r.id) === keyOf(publisher, id));
-    if (found) {
-      hit.push(found);
-      writeJson(
-        file,
-        rows.filter((r) => r !== found),
-      );
-    }
-  }
-  return hit;
-}
-function writeMeta(dir: string, rec: InstalledRecord): void {
-  writeJson(path.join(dir, ".market-meta.json"), {
-    publisher: rec.publisher,
-    id: rec.id,
-    version: rec.version,
-    sha256: rec.sha256,
-    installedAt: rec.installedAt,
-    scope: rec.scope,
-  });
 }
 
 /* ---------------------------------------------------------------- 清单拉取与合并 */

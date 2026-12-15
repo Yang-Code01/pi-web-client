@@ -1,0 +1,28 @@
+/**
+ * 局域网市场 · git 技能分发的协议形状（issue #1027 / D585，设计稿 docs/lan-market-git-skills.md）。
+ *
+ * PR①（协议与存储）只放两样东西：git 条目的元数据形状 `MarketGitRef` 与它的门禁 `normalizeGitRef`。
+ * market-lan.ts 已超体积预算，新形状一律住这里；安装 / 发布 / 枚举链路（PR②③④）也各自成模块。
+ *
+ * peer 侧不能 import bridge（依赖方向白名单），peer/src/market.ts 自己维一份同形状的
+ * MarketGitRef——两处改一处必须改两处。
+ */
+
+/** git 载体元数据：仓库 URL + 当时的 commit（安装账本记它，清单里的 git 条目也带它）。 */
+export interface MarketGitRef {
+  url: string;
+  commit: string;
+}
+
+/**
+ * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
+ * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
+ */
+export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as { url?: unknown; commit?: unknown };
+  const url = typeof o.url === "string" ? o.url.trim().slice(0, 2000) : "";
+  const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
+  if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
+  return { url, commit };
+}
