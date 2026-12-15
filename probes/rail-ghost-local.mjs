@@ -7,7 +7,7 @@
  * 本机连接的 `chat-hydrate.wrapLoadOlder` 是**同步**插一块并在 `prepend` 里把 `loadingOlder` 归零的，
  * 于是第一块刚插完就被判成「没翻到第 N 轮」，后续 `afterOlderPage` 排的续页也全被掐掉。
  *
- * 真 `ChatView` + `hydratedReset` 打进静态页，120 轮（第 2 轮是一张问答卡，对齐截图里的失败那条）：
+ * 真 `ChatView` + `hydratedReset` 打进静态页，160 轮（第 2 轮是一张问答卡，对齐截图里的失败那条）：
  *  1. 初始只载入尾部；第 2 轮是 ghost 行；
  *  2. 点它 → 本地续页直到把第 2 轮补进来，跳过去闪一下、`cur` 落在它上面；
  *  3. 全程不出现「没翻到第 N 轮」的失败提示，刻度带不卡 busy。
@@ -64,7 +64,6 @@ const items = makeItems();
 const history: SessionHistory = { hasMore: false, total: items.length, turns: turnIndex(items) };
 const host = document.querySelector(".pane.chat-scroll") as HTMLElement;
 const chat = new ChatView(host);
-(window as any).__chat = chat;
 (window as any).__run = () => hydratedReset(chat, items, history);
 (window as any).__sample = () => {
   const root = document.querySelector(".pane.chat-scroll") as HTMLElement;
@@ -83,6 +82,14 @@ const chat = new ChatView(host);
   };
 };
 `;
+
+async function until(predicate, ms, interval) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await predicate()) return;
+    await new Promise((r) => setTimeout(r, interval));
+  }
+}
 
 await withChatPage({ name: "rail-ghost-local", entryTs }, async ({ page, check }) => {
   const init = await page.evaluate(() => {
@@ -109,24 +116,29 @@ await withChatPage({ name: "rail-ghost-local", entryTs }, async ({ page, check }
   // 本机续页是同步 setTimeout(0) 一块一块插的：等跳转落定（flash 亮起）最多几秒。
   let landed = null;
   let seenNote = null;
-  const end = Date.now() + 8000;
-  while (Date.now() < end) {
-    const s = await page.evaluate(() => window.__sample());
-    if (s.note) seenNote = seenNote ?? s.note;
-    if (s.note || (s.flash && s.flash.includes("要打开哪个原型"))) {
-      landed = s;
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 60));
-  }
+  await until(
+    async () => {
+      const s = await page.evaluate(() => window.__sample());
+      if (s.note) seenNote = seenNote ?? s.note;
+      if (s.note || (s.flash && s.flash.includes("要打开哪个原型"))) {
+        landed = s;
+        return true;
+      }
+      return false;
+    },
+    8000,
+    60,
+  );
   // 平滑滚动要飞一阵：等当前轮那一行真的落到第 2 轮（最多 6 秒）。
   let after = null;
-  const curEnd = Date.now() + 6000;
-  while (Date.now() < curEnd) {
-    after = await page.evaluate(() => window.__sample());
-    if (after.cur && after.cur.includes("问卷概况")) break;
-    await new Promise((r) => setTimeout(r, 120));
-  }
+  await until(
+    async () => {
+      after = await page.evaluate(() => window.__sample());
+      return Boolean(after.cur && after.cur.includes("问卷概况"));
+    },
+    6000,
+    120,
+  );
   check(
     landed !== null && landed.flash !== null && landed.flash.includes("要打开哪个原型"),
     "点早期 ghost 后跳到那张问卷卡并闪了一下",
