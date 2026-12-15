@@ -99,12 +99,9 @@ export type BatchButtonState =
 export function batchButtonState(
   active: BatchButtonSnapshot | null | undefined,
   group: string | null,
-  suite: string | null,
 ): BatchButtonState {
   if (active?.status !== "running") return { kind: "idle" };
-  const activeSuite = active.suite.trim() || null;
-  const targetSuite = (suite ?? "").trim() || null;
-  if (active.group === group && activeSuite === targetSuite) {
+  if (active.group === group) {
     const done = active.items.filter(
       (i) => i.status === "pass" || i.status === "fail" || i.status === "blocked",
     ).length;

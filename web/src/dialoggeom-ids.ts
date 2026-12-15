@@ -67,6 +67,8 @@ export const WINDOW_IDS = [
   "whatsnew",
   "e2e-run",
   "e2e-batch",
+  "e2e-batch-record",
+  "e2e-group-records",
 ] as const;
 
 /**

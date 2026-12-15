@@ -4,6 +4,7 @@ import { statePath } from "../paths.ts";
 import { bundleFile, decodeBundle, type Bundle } from "./bundle.ts";
 import { runtime, execute, type BundleStage } from "./runtime.ts";
 import { recordRun } from "./store.ts";
+import { recordBatch, type E2eBatchItemRecord, type E2eBatchRecord } from "./batch.ts";
 import type { E2eCaseMeta, E2eRun } from "./model.ts";
 
 export type BundleStepId = "unpack" | "python" | "install" | "run" | "record" | "artifacts";
@@ -298,16 +299,41 @@ export function abortBatch(id: string): boolean {
   return true;
 }
 
+function batchItemOf(item: BatchItemState): E2eBatchItemRecord {
+  const status =
+    item.status === "pass" || item.status === "fail" || item.status === "blocked" ? item.status : "blocked";
+  const out: E2eBatchItemRecord = { name: item.name, status };
+  if (item.error) out.error = item.error;
+  else if (item.status === "pending" || item.status === "running") out.error = "已中止执行";
+  if (item.runState) out.run = cloneState(item.runState);
+  return out;
+}
+
+function batchRecordOf(state: BatchRunState, scope: "group" | "list", aborted: boolean): E2eBatchRecord {
+  return {
+    id: state.id,
+    group: state.group,
+    suite: state.suite,
+    scope,
+    status: aborted ? "aborted" : "done",
+    startedAt: state.startedAt,
+    endedAt: state.endedAt ?? Date.now(),
+    items: state.items.map(batchItemOf),
+  };
+}
+
 /** 按给定顺序串行执行一组用例包（忽略单条失败，全部跑完）。 */
 export async function runBatch(
   opts: {
     id: string;
     group: string;
     suite: string;
+    scope?: "group" | "list";
     entries: { one: E2eCaseMeta; abs: string; confirmed: unknown }[];
   },
   onUpdate: (state: BatchRunState) => void,
   onRecorded: (name: string, runs: E2eRun[]) => void,
+  onBatchRecorded?: (record: E2eBatchRecord) => void,
 ): Promise<BatchRunState> {
   const state: BatchRunState = {
     id: opts.id,
@@ -352,6 +378,9 @@ export async function runBatch(
     state.status = "done";
     state.endedAt = Date.now();
     onUpdate(cloneBatch(state));
+    const record = batchRecordOf(state, opts.scope ?? "list", tracker.aborted);
+    recordBatch(record);
+    onBatchRecorded?.(record);
     return cloneBatch(state);
   } finally {
     batches.delete(opts.id);

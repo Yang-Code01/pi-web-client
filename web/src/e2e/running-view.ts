@@ -239,3 +239,48 @@ export class RunTracker {
     if (Number.isFinite(startedAt) && startedAt > 0) elSpan.textContent = formatElapsed(startedAt);
   }
 }
+
+/** 产物类型标签（列表 / 弹窗共用；调用时再过 tr，避免模块加载时语言还没启动，D110）。 */
+export function artifactKindLabel(kind: string): string {
+  if (kind === "image") return tr("图片");
+  if (kind === "video") return tr("视频");
+  if (kind === "log") return tr("日志");
+  return tr("文件");
+}
+
+/** 预览产物；没接预览时退回复制路径。 */
+export function openArtifactPath(
+  path: string,
+  host: { openPreview?: (p: string) => void; flash?: (text: string) => void },
+): void {
+  if (host.openPreview) host.openPreview(path);
+  else {
+    void navigator.clipboard?.writeText(path);
+    host.flash?.(tr("已复制路径"));
+  }
+}
+
+/** 一行产物按钮（批量重放弹窗与组记录与产物弹窗共用同一套版式与回调）。 */
+export function artifactRow(a: E2eArtifact, onOpen: (path: string) => void): HTMLElement {
+  const row = el("div", "e2e-rd-art-row");
+  const open = el("button", "e2e-rd-art-open");
+  open.type = "button";
+  open.title = a.path;
+  open.append(
+    el("span", `e2e-rd-art-kind ${a.kind}`, artifactKindLabel(a.kind)),
+    el("span", "e2e-rd-art-rel", a.rel),
+    el("span", "e2e-rd-art-size", formatBytes(a.size)),
+  );
+  open.onclick = () => onOpen(a.path);
+  row.append(open);
+  return row;
+}
+
+/** 一次运行最后一段可读日志：run 步骤 → tail → summary（找不到返回空串）。 */
+export function runOutputText(run: E2eRunState | undefined): string {
+  const stepLog = run?.steps?.find((s) => s.id === "run")?.log?.trim();
+  if (stepLog) return stepLog;
+  const tail = run?.tail?.trim();
+  if (tail) return tail;
+  return run?.summary?.trim() ?? "";
+}
