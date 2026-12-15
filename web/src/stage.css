@@ -18,7 +18,9 @@
 .stage-wrap {
   display: none;
 }
-.stage-chat-head {
+.stage-chat-head,
+.stage-banner,
+.stage-edge-btn {
   display: none;
 }
 html[data-compact="true"] .stage-toggle {
@@ -384,6 +386,76 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 0.5px solid var(--line-soft);
+  background: color-mix(in srgb, var(--panel-2) 55%, var(--panel));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner[hidden] {
+  display: none;
+}
+.stage-banner::-webkit-scrollbar {
+  display: none;
+}
+.stage-banner .stage-banner-btn {
+  flex: none;
+  height: 28px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  box-shadow: none;
+}
+.stage-banner .stage-banner-btn:hover {
+  color: var(--text);
+  background: var(--mac-fill-2, var(--panel-2));
+}
+.stage-banner .stage-banner-btn:active {
+  scale: 0.96;
+}
+.stage-banner .stage-banner-btn .ic {
+  display: inline-grid;
+  place-items: center;
+}
+.stage-banner .stage-banner-btn .lb {
+  display: inline-block;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-edge-btn {
+  display: flex;
+  position: fixed;
+  top: 18px;
+  right: 0;
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 44px;
+  padding: 0;
+  cursor: pointer;
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: var(--mac-glass-strong, var(--panel-2));
+  -webkit-backdrop-filter: var(--mac-blur, blur(20px));
+  backdrop-filter: var(--mac-blur, blur(20px));
+  color: var(--dim);
+  box-shadow: var(--mac-shadow-panel, 0 0 0 0.5px color-mix(in srgb, var(--text) 8%, transparent));
+  transition:
+    color var(--dur-1) var(--mac-ease, var(--ease)),
+    background-color var(--dur-1) var(--mac-ease, var(--ease));
+}
+.stage-edge-btn:hover {
+  color: var(--text);
+}
+.stage-edge-btn.on {
+  color: var(--accent);
+  background: var(--accent-bg);
 }
 html[data-stage="on"]:not([data-compact="true"]) .chat-pane > .chat-scroll {
   flex: 1 1 auto;

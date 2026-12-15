@@ -56,6 +56,11 @@ export class StageView {
   private readonly count: HTMLElement;
   private readonly chatName: HTMLElement;
   private readonly chatSub: HTMLElement;
+  private topbar: HTMLElement | null = null;
+  private topbarObserved = false;
+  private readonly edgeBtn: HTMLButtonElement;
+  private readonly banner: HTMLElement;
+  private bannerOpen = false;
   private readonly thumbs = new Map<string, ThumbEls>();
   private rail: HTMLElement | null = null;
   private queuePane: HTMLElement | null = null;
@@ -102,6 +107,18 @@ export class StageView {
     chatHead.append(lights, title, el("div", "stage-chat-spacer"));
     host.chatPane.prepend(chatHead);
 
+    this.banner = el("div", "stage-banner");
+    this.banner.hidden = true;
+    chatHead.after(this.banner);
+    this.edgeBtn = el("button", "stage-edge-btn");
+    this.edgeBtn.type = "button";
+    this.edgeBtn.dataset.act = "stage-tools";
+    this.edgeBtn.append(icon("dots", { size: 16 }));
+    this.edgeBtn.onclick = () => this.setBannerOpen(!this.bannerOpen);
+    (document.getElementById("app") ?? host.chatPane).append(this.edgeBtn);
+    this.paintEdge();
+    this.ensureTopbar();
+
     this.paint();
   }
 
@@ -127,12 +144,85 @@ export class StageView {
       /* quota / private mode */
     }
     this.rightOpen = false;
+    this.setBannerOpen(false);
     this.paint();
     this.host.onToggle(next);
   }
 
+  private paintEdge(): void {
+    const title = this.bannerOpen ? tr("收起顶栏工具") : tr("顶栏工具：主页面右上角的全部按钮");
+    this.edgeBtn.classList.toggle("on", this.bannerOpen);
+    this.edgeBtn.setAttribute("aria-expanded", String(this.bannerOpen));
+    this.edgeBtn.title = title;
+    this.edgeBtn.setAttribute("aria-label", title);
+  }
+
+  private setBannerOpen(open: boolean): void {
+    this.bannerOpen = open;
+    this.banner.hidden = !open;
+    this.paintEdge();
+    if (open) this.syncBanner();
+  }
+
+  /** 把主页面顶栏右侧的功能按钮镜像成一条横幅：点镜像等于点原按钮，状态跟原按钮同步。 */
+  private syncBanner(): void {
+    if (!this.bannerOpen) return;
+    const tb = this.ensureTopbar();
+    if (!tb) return;
+    const sources = [...tb.children].filter(
+      (n): n is HTMLButtonElement =>
+        n instanceof HTMLButtonElement &&
+        !n.hidden &&
+        (n.matches(".icon-btn.wide") ||
+          n.matches(".set-btn") ||
+          n.matches(".branch-chip") ||
+          n.matches(".share-btn") ||
+          n.matches('.side-toggle[data-side="right"]')),
+    );
+    this.banner.replaceChildren(
+      ...sources.map((src) => {
+        const mirror = src.cloneNode(true) as HTMLButtonElement;
+        mirror.classList.add("stage-banner-btn");
+        mirror.hidden = false;
+        mirror.removeAttribute("id");
+        mirror.type = "button";
+        mirror.disabled = src.disabled;
+        const rightToggle = src.matches('.side-toggle[data-side="right"]');
+        if (rightToggle) {
+          const title = this.rightOpen ? tr("收起右侧面板") : tr("展开右侧面板");
+          mirror.title = title;
+          mirror.setAttribute("aria-label", title);
+          mirror.onclick = () => this.toggleRight();
+        } else {
+          mirror.title = src.title;
+          mirror.onclick = () => src.click();
+        }
+        return mirror;
+      }),
+    );
+    this.banner.hidden = false;
+  }
+
+  /** 顶栏在 StageView 构造之后才挂进页面，所以这里每次都重新解析并只挂一次观察器。 */
+  private ensureTopbar(): HTMLElement | null {
+    const tb = this.host.chatPane.closest(".app")?.querySelector<HTMLElement>(".topbar") ?? null;
+    this.topbar = tb;
+    if (tb && !this.topbarObserved) {
+      this.topbarObserved = true;
+      const obs = new MutationObserver(() => this.syncBanner());
+      obs.observe(tb, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "disabled", "title", "class", "aria-label"],
+      });
+    }
+    return tb;
+  }
+
   /** 每次左栏重画后调用：把正在工作的会话（外加当前打开的会话）铺成缩略图条。 */
   render(tree: Tree<SessionState>, current: SessionState | null): void {
+    this.ensureTopbar();
     this.ensureRail();
     this.syncRail();
     const rows: LiveRow<SessionState>[] = [...tree.live];
@@ -290,6 +380,17 @@ export class StageView {
     this.rightOpen = open;
     document.documentElement.dataset.stageRight = open ? "open" : "off";
     this.syncRail();
+    this.syncBanner();
+  }
+
+  private toggleRight(): void {
+    if (this.rightOpen) {
+      this.setRight(false);
+      return;
+    }
+    const active = this.queuePane?.querySelector<HTMLButtonElement>(".exec-tabs button.on[data-exec-tab]")?.dataset
+      .execTab;
+    this.pickTab(active ?? "needs");
   }
 
   private paintChat(row: LiveRow<SessionState> | null): void {

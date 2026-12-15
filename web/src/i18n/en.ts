@@ -6499,4 +6499,8 @@ export const en: Dict = {
   右侧面板: "Right sidebar",
   "{p1} · 点击展开右侧面板": "{p1} · Click to open the right sidebar",
   "{p1} · 点击收起右侧面板": "{p1} · Click to collapse the right sidebar",
+  收起顶栏工具: "Hide topbar tools",
+  "顶栏工具：主页面右上角的全部按钮": "Topbar tools: all buttons from the main page's top-right corner",
+  收起右侧面板: "Hide right sidebar",
+  展开右侧面板: "Show right sidebar",
 };
