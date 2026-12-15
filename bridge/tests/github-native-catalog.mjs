@@ -72,12 +72,22 @@ const familyRow = {
     supports: { vision: true, reasoning: true },
   },
 };
+const highRow = {
+  ...row,
+  id: "gpt-6.4-astra",
+  capabilities: {
+    type: "chat",
+    limits: { max_context_window_tokens: 1200000, max_output_tokens: 128000 },
+    supports: { vision: true, reasoning: true },
+  },
+};
 let calls = 0;
 let data = [
   row,
   row,
   oldRow,
   familyRow,
+  highRow,
   { ...row, id: "unknown", supported_endpoints: ["/unsupported"] },
   { ...row, id: "disabled", policy: { state: "disabled" } },
 ];
@@ -126,7 +136,7 @@ if (worker) {
       const ms = p.filterModels(p.getModels(), credential);
       assert.deepEqual(
         ms.map((m) => m.id),
-        ["new-vendor", "old", "gpt-6.3-astra"],
+        ["new-vendor", "old", "gpt-6.3-astra", "gpt-6.4-astra"],
       );
       const byId = new Map(ms.map((m) => [m.id, m]));
       assert.equal(byId.get("new-vendor").contextWindow, 8000);
@@ -137,6 +147,7 @@ if (worker) {
       assert.equal(byId.get("old").maxTokens, 60);
       assert.equal(byId.get("gpt-6.3-astra").contextWindow, 1050000);
       assert.equal(byId.get("gpt-6.3-astra").maxTokens, 128000);
+      assert.equal(byId.get("gpt-6.4-astra").contextWindow, 1200000);
     }
     const offline = provider();
     await offline.refreshModels({ ...ctx, allowNetwork: false });

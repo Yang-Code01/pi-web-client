@@ -132,10 +132,10 @@ function largest(...values: (number | undefined)[]) {
   return best > 0 ? best : undefined;
 }
 function familyContext(row: Entry, chat: readonly Model[], api: string) {
-  const shape = (id: string) => id.replace(/\d+(?:\.\d+)*/g, "#");
-  const key = shape(row.id);
+  const stripVersions = (id: string) => id.replace(/\d+(?:\.\d+)*/g, "#");
+  const key = stripVersions(row.id);
   return largest(
-    ...chat.filter((m) => m.id !== row.id && m.api === api && shape(m.id) === key).map((m) => m.contextWindow),
+    ...chat.filter((m) => m.id !== row.id && m.api === api && stripVersions(m.id) === key).map((m) => m.contextWindow),
   );
 }
 function applyCapabilities(row: Entry, base: Model, existing?: Model, family?: number) {
@@ -145,10 +145,9 @@ function applyCapabilities(row: Entry, base: Model, existing?: Model, family?: n
     name: existing?.name ?? `${row.id} (estimated cost)`,
     contextWindow: largest(existing?.contextWindow, row.context, family),
     maxTokens: largest(existing?.maxTokens, row.output),
-    reasoning: existing?.reasoning ?? row.reasoning ?? false,
+    reasoning: row.reasoning ?? existing?.reasoning ?? false,
   };
-  if (existing?.input) model.input = existing.input;
-  else if (row.vision !== undefined || !existing) model.input = row.vision ? ["text", "image"] : ["text"];
+  if (row.vision !== undefined || !existing) model.input = row.vision ? ["text", "image"] : ["text"];
   return model;
 }
 function credentialCacheKey(c?: Credential) {
