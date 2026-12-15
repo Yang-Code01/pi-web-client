@@ -6496,4 +6496,7 @@ export const en: Dict = {
   台前调度: "Stage Manager",
   "台前调度：只留下正在工作的会话，聚焦当前内容": "Stage Manager: keep only working sessions in focus",
   退出台前调度: "Exit Stage Manager",
+  右侧面板: "Right sidebar",
+  "{p1} · 点击展开右侧面板": "{p1} · Click to open the right sidebar",
+  "{p1} · 点击收起右侧面板": "{p1} · Click to collapse the right sidebar",
 };

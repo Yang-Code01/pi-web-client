@@ -28,6 +28,26 @@ function groupOf(tree: Tree<SessionState>, s: SessionState): string {
   return tr("未分组");
 }
 
+interface ThumbEls {
+  btn: HTMLButtonElement;
+  ws: HTMLElement;
+  name: HTMLElement;
+  state: HTMLElement;
+  dot: HTMLElement;
+}
+
+interface RailTab {
+  id: string;
+  label: string;
+  active: boolean;
+}
+
+function tabLabel(btn: HTMLButtonElement): string {
+  let s = "";
+  for (const n of btn.childNodes) if (n.nodeType === Node.TEXT_NODE) s += n.textContent ?? "";
+  return s.trim() || btn.textContent?.trim() || "";
+}
+
 export class StageView {
   private readonly host: StageHost;
   private readonly btn: HTMLButtonElement;
@@ -36,10 +56,23 @@ export class StageView {
   private readonly count: HTMLElement;
   private readonly chatName: HTMLElement;
   private readonly chatSub: HTMLElement;
+  private readonly thumbs = new Map<string, ThumbEls>();
+  private rail: HTMLElement | null = null;
+  private queuePane: HTMLElement | null = null;
+  private readonly railButtons = new Map<string, HTMLButtonElement>();
+  private railSig = "";
+  private rightOpen = false;
 
   constructor(host: StageHost) {
     this.host = host;
-    document.documentElement.dataset.stage = "off";
+    let saved = false;
+    try {
+      saved = localStorage.getItem("pi.stage") === "1";
+    } catch {
+      /* quota / private mode */
+    }
+    document.documentElement.dataset.stage = saved ? "on" : "off";
+    document.documentElement.dataset.stageRight = "off";
 
     this.btn = el("button", "btn stage-toggle");
     this.btn.type = "button";
@@ -87,58 +120,176 @@ export class StageView {
   private toggle(): void {
     const next = !this.active;
     document.documentElement.dataset.stage = next ? "on" : "off";
+    document.documentElement.dataset.stageRight = "off";
+    try {
+      localStorage.setItem("pi.stage", next ? "1" : "0");
+    } catch {
+      /* quota / private mode */
+    }
+    this.rightOpen = false;
     this.paint();
     this.host.onToggle(next);
   }
 
   /** 每次左栏重画后调用：把正在工作的会话（外加当前打开的会话）铺成缩略图条。 */
   render(tree: Tree<SessionState>, current: SessionState | null): void {
+    this.ensureRail();
+    this.syncRail();
     const rows: LiveRow<SessionState>[] = [...tree.live];
     if (current && !rows.some((r) => r.session.id === current.id)) {
       rows.unshift({ session: current, kind: "idle", groupId: "", group: groupOf(tree, current) });
     }
     this.count.textContent = String(rows.length);
-    this.strip.replaceChildren();
+    const currentId = current?.id ?? null;
     let active: LiveRow<SessionState> | null = null;
-    rows.forEach((row, i) => {
-      const thumb = this.thumb(row, i);
-      if (row.session.id === current?.id) active = row;
-      this.strip.append(thumb);
-    });
-    if (!rows.length) this.strip.append(el("div", "stage-empty", tr("现在没有在工作的会话")));
+    if (!rows.length) {
+      this.thumbs.clear();
+      this.strip.replaceChildren(el("div", "stage-empty", tr("现在没有在工作的会话")));
+    } else {
+      const empty = this.strip.querySelector(".stage-empty");
+      if (empty) empty.remove();
+      const keep = new Set(rows.map((r) => r.session.id));
+      for (const [id, t] of this.thumbs) {
+        if (!keep.has(id)) {
+          t.btn.remove();
+          this.thumbs.delete(id);
+        }
+      }
+      rows.forEach((row, i) => {
+        const id = row.session.id;
+        let thumb = this.thumbs.get(id);
+        if (!thumb) {
+          thumb = this.createThumb(row);
+          this.thumbs.set(id, thumb);
+        }
+        this.updateThumb(thumb, row, i, currentId);
+        const at = this.strip.children[i] ?? null;
+        if (at !== thumb.btn) this.strip.insertBefore(thumb.btn, at);
+        if (id === currentId) active = row;
+      });
+    }
     this.paintChat(active);
   }
 
-  private thumb(row: LiveRow<SessionState>, index: number): HTMLElement {
-    const s = row.session;
-    const cur = this.host.current();
-    const b = liveBadge(s, row.kind);
+  private createThumb(row: LiveRow<SessionState>): ThumbEls {
     const btn = el("button", "stage-thumb");
     btn.type = "button";
-    btn.dataset.id = s.id;
-    btn.style.setProperty("--i", String(index));
-    if (s.id === cur?.id) {
-      btn.classList.add("active");
-      btn.setAttribute("aria-current", "true");
-    }
-    btn.title = `${row.group} · ${sessionName(s)} · ${b.text}`;
-    btn.setAttribute("aria-label", btn.title);
-    btn.onclick = () => this.host.openSession(s.id);
-
+    btn.dataset.id = row.session.id;
+    btn.onclick = () => this.host.openSession(row.session.id);
     const mini = el("div", "stage-mini");
     mini.setAttribute("aria-hidden", "true");
     const bar = el("div", "stage-mini-bar");
-    bar.append(el("i"), el("i"), el("i"), el("span", "stage-mini-ws", row.group));
+    bar.append(el("i"), el("i"), el("i"));
+    const ws = el("span", "stage-mini-ws");
+    bar.append(ws);
     const body = el("div", "stage-mini-body");
     body.append(el("div", "stage-mini-row"), el("div", "stage-mini-row b"), el("div", "stage-mini-row c"));
     mini.append(bar, body);
-
     const foot = el("div", "stage-mini-foot");
-    const name = el("span", "stage-mini-name", sessionName(s));
-    const state = el("span", "stage-mini-state", b.text);
-    foot.append(name, state, el("span", `stage-mini-dot ${b.cls}`));
+    const name = el("span", "stage-mini-name");
+    const state = el("span", "stage-mini-state");
+    const dot = el("span", "stage-mini-dot");
+    foot.append(name, state, dot);
     btn.append(mini, foot);
-    return btn;
+    return { btn, ws, name, state, dot };
+  }
+
+  private updateThumb(t: ThumbEls, row: LiveRow<SessionState>, index: number, currentId: string | null): void {
+    const s = row.session;
+    const b = liveBadge(s, row.kind);
+    const isCur = currentId !== null && s.id === currentId;
+    t.ws.textContent = row.group;
+    t.name.textContent = sessionName(s);
+    t.state.textContent = b.text;
+    t.dot.className = `stage-mini-dot ${b.cls}`;
+    t.btn.classList.toggle("active", isCur);
+    t.btn.style.setProperty("--i", String(index));
+    if (isCur) t.btn.setAttribute("aria-current", "true");
+    else t.btn.removeAttribute("aria-current");
+    const title = `${row.group} · ${sessionName(s)} · ${b.text}`;
+    t.btn.title = title;
+    t.btn.setAttribute("aria-label", title);
+  }
+
+  private ensureRail(): void {
+    if (this.rail) return;
+    const main = this.host.chatPane.parentElement;
+    if (!(main instanceof HTMLElement)) return;
+    const queuePane = main.querySelector<HTMLElement>('.pane[data-region="queue"]');
+    if (!queuePane) return;
+    this.queuePane = queuePane;
+    const rail = el("aside", "stage-right-rail");
+    rail.setAttribute("aria-label", tr("右侧面板"));
+    rail.setAttribute("role", "tablist");
+    rail.setAttribute("aria-orientation", "vertical");
+    this.rail = rail;
+    main.append(rail);
+    const obs = new MutationObserver(() => this.syncRail());
+    obs.observe(queuePane, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    this.railSig = "";
+    this.syncRail();
+  }
+
+  private syncRail(): void {
+    if (!this.rail || !this.queuePane) return;
+    this.ensureRail();
+    const real = [...this.queuePane.querySelectorAll<HTMLButtonElement>(".exec-tabs button[data-exec-tab]")];
+    const tabs: RailTab[] = real.length
+      ? real.map((b) => ({
+          id: b.dataset.execTab ?? "",
+          label: tabLabel(b),
+          active: b.classList.contains("on"),
+        }))
+      : [
+          { id: "needs", label: tr("需要你"), active: true },
+          { id: "exec", label: tr("执行"), active: false },
+          { id: "review", label: tr("代码评审"), active: false },
+          { id: "workflow", label: tr("工作流"), active: false },
+        ];
+    const sig = tabs.map((t) => `${t.id}:${t.label}`).join("|");
+    if (sig !== this.railSig) {
+      this.railSig = sig;
+      this.rail.replaceChildren();
+      this.railButtons.clear();
+      for (const tab of tabs) {
+        const b = el("button", "stage-rail-tab");
+        b.type = "button";
+        b.dataset.tab = tab.id;
+        b.append(el("span", "stage-rail-label", tab.label));
+        b.onclick = () => this.pickTab(tab.id);
+        this.railButtons.set(tab.id, b);
+        this.rail.append(b);
+      }
+    }
+    for (const tab of tabs) {
+      const b = this.railButtons.get(tab.id);
+      if (!b) continue;
+      const openActive = this.rightOpen && tab.active;
+      b.classList.toggle("on", tab.active);
+      b.setAttribute("aria-pressed", String(openActive));
+      b.title = openActive
+        ? tr("{p1} · 点击收起右侧面板", { p1: tab.label })
+        : tr("{p1} · 点击展开右侧面板", { p1: tab.label });
+      b.setAttribute("aria-label", b.title);
+    }
+  }
+
+  private pickTab(id: string): void {
+    const activeId = this.queuePane?.querySelector<HTMLButtonElement>(".exec-tabs button.on[data-exec-tab]")?.dataset
+      .execTab;
+    if (this.rightOpen && activeId === id) {
+      this.setRight(false);
+      return;
+    }
+    const btn = this.queuePane?.querySelector<HTMLButtonElement>(`.exec-tabs button[data-exec-tab="${id}"]`);
+    btn?.click();
+    this.setRight(true);
+  }
+
+  private setRight(open: boolean): void {
+    this.rightOpen = open;
+    document.documentElement.dataset.stageRight = open ? "open" : "off";
+    this.syncRail();
   }
 
   private paintChat(row: LiveRow<SessionState> | null): void {

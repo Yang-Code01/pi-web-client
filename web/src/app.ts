@@ -5612,8 +5612,7 @@ export class App {
     // #98：工作区浮层开着时列表一变就得跟着重画（B 里拖完一颗，段里的位置立刻换）。
     if (this.wsPop) this.renderWsPop();
     this.renderBinCount();
-    const host = this.els.sessList;
-    // 重画会换掉所有子节点：旧的落点线 / 「放回工程」都是孤儿了，引用先清掉（拖动中会再挂上）。
+    const host = this.els.sessList; // 重画会换掉所有子节点：旧的落点线 / 「放回工程」都是孤儿了，引用先清掉（拖动中会再挂上）。
     this.dropLine = null;
     this.dragPool = null;
     // A re-render mid-edit must not eat the caret: remember where it was before the DOM swap.
@@ -5638,6 +5637,7 @@ export class App {
       this.filter.trim() || openAllGroups() ? "all" : this.prefs.wsExpanded,
     );
     this.stage?.render(tree, this.session ?? null);
+    if (this.stage?.active) return;
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
     // A deleted or now-hidden session must not stay "picked".
