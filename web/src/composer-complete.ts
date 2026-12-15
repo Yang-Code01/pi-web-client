@@ -72,13 +72,6 @@ export class ComposerComplete {
     node: HTMLElement;
   } | null = null;
 
-  /**
-   * #799：`/` 菜单里点了技能行的「查看」，预览会拿走焦点 —— 菜单得留着，好接着挑下一个。
-   * 置起它，`input.onblur` 的「焦点走了就关」就跳过；重新输入或关菜单时清掉。放在 App 上而不是
-   * `this.complete` 里：`showComplete()` 每敲一个字都会把那一份整个重造。
-   */
-  completePinned = false;
-
   /** pi's commands for the current session (get_commands), for the `/` menu. */
   private piCommands: {
     sessionId: string;
@@ -205,7 +198,7 @@ export class ComposerComplete {
       if (item.desc) row.append(el("span", "complete-desc", item.desc));
       row.onmousedown = (ev) => ev.preventDefault(); // keep the caret in the textarea
       row.onclick = () => this.pick(i);
-      if (item.skill) row.append(this.viewButton(item, i));
+      if (item.skill) row.append(this.viewButton(item));
       c.node.append(row);
     });
     c.node.querySelector(".complete-row.on")?.scrollIntoView({ block: "nearest" });
@@ -261,10 +254,10 @@ export class ComposerComplete {
   }
 
   /**
-   * #799：`/` 菜单技能行的「查看」。和技能面板的 `.sk-view` 走同一个出口（`skill:` 预览），
-   * 区别只有一处：点完菜单留着、并且钉住（`completePinned`），不影响「行本身 = 使用」。
+   * `/` 菜单技能行的「查看」。和技能面板的 `.sk-view` 走同一个出口（`skill:` 预览），
+   * 点完就把菜单收掉 —— 预览独占视线，和技能面板的「查看」一致；「行本身 = 使用」不受影响。
    */
-  private viewButton(item: CommandItem, index: number): HTMLButtonElement {
+  private viewButton(item: CommandItem): HTMLButtonElement {
     const btn = el("button", "complete-view") as HTMLButtonElement;
     btn.type = "button";
     btn.tabIndex = -1; // 键盘入口先不做：↑↓/Enter 仍是「使用」
@@ -275,16 +268,13 @@ export class ComposerComplete {
     btn.onclick = (ev) => {
       ev.stopPropagation(); // 否则冒泡到行上，变成「使用」
       if (!item.skill || item.viewable === false) return;
-      this.completePinned = true;
-      if (this.complete) this.complete.sel = index;
-      this.paint();
+      this.close();
       void this.host.openPreview(`skill:${item.skill}`);
     };
     return btn;
   }
 
   close(): void {
-    this.completePinned = false;
     this.complete?.node.remove();
     this.complete = null;
   }

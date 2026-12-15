@@ -375,24 +375,24 @@ try {
   check((await menuView("/skill:panel-skill").innerText()).trim() === "查看", "按钮写着查看");
   await page.screenshot({ path: path.join(SHOTS, "5-slash-menu.png") });
 
-  // 看不算用：打开后输入框不动，菜单钉住（真失焦 400ms 也不关）
+  // 看不算用：打开后输入框不动，菜单收掉（预览独占视线，和技能面板的「查看」一致）
   await menuView("/skill:panel-skill").click();
   await until(
     async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"),
     10000,
     "`/` 菜单的查看打开了 SKILL.md",
   );
-  check((await menu.count()) === 1, "查看之后 `/` 菜单还开着");
+  await until(async () => (await menu.count()) === 0, 3000, "查看之后 `/` 菜单收掉");
   check(
     (await textarea.inputValue()) === "/skill:pan",
     `查看不改输入框：${JSON.stringify(await textarea.inputValue())}`,
   );
   await textarea.blur(); // 真失焦：预览面板占住了对话区，点 .msg 会先撞上它
   await sleep(400);
-  check((await menu.count()) === 1, "失焦 400ms 后仍钉住");
-  await page.screenshot({ path: path.join(SHOTS, "6-slash-pinned.png") });
+  check((await menu.count()) === 0, "失焦后菜单仍然收着");
+  await page.screenshot({ path: path.join(SHOTS, "6-slash-viewed.png") });
 
-  // 连续查看：预览换成第二个技能那份（替换，不是叠两个）
+  // 连续查看：重新打 `/` 挑第二个，预览换成第二份（替换，不是叠两个）
   await textarea.fill("");
   await textarea.click();
   await textarea.type("/skill:second");
@@ -404,7 +404,7 @@ try {
     "预览换成 second-skill",
   );
   check((await page.locator(".viewer").count()) === 1, "预览只有一扇，换掉了上一份");
-  check((await menu.count()) === 1, "连看第二个时菜单仍钉住");
+  await until(async () => (await menu.count()) === 0, 3000, "查看第二个时菜单也收掉");
 
   // 预览自己的「←」能退回上一份（历史栈照旧走 pushStep）：连看两份之后退回去还是第一份的正文。
   await page.locator(".viewer .viewer-nav button").first().click();
@@ -413,13 +413,7 @@ try {
     10000,
     "「←」退回 panel-skill",
   );
-  check((await menu.count()) === 1, "点预览的「←」不会把钉住的菜单收掉");
-
-  // 打字解除钉住：这之后失焦 150ms 就该关
-  await textarea.click();
-  await textarea.type("x");
-  await textarea.blur();
-  await until(async () => (await menu.count()) === 0, 5000, "打字解除钉住后，失焦即关");
+  check((await menu.count()) === 0, "点预览的「←」不会把菜单带回来");
 
   // 盘上没有的那个：查看置灰、有说明、点了不动输入框
   await textarea.fill("");
@@ -460,15 +454,13 @@ try {
   await until(async () => (await textarea.inputValue()) === "/skill:panel-skill ", 3000, "点行 = 使用");
   check((await menu.count()) === 0, "选完之后菜单关掉");
 
-  // 钉住状态下 Esc 也能关
+  // Esc 照旧能收菜单
   await textarea.fill("");
   await textarea.click();
   await textarea.type("/skill:pan");
   await until(async () => (await menuRow("/skill:panel-skill").count()) === 1, 8000, "第三次列 panel-skill");
-  await menuView("/skill:panel-skill").click();
-  await until(async () => (await menu.count()) === 1, 3000, "菜单还开着");
   await page.keyboard.press("Escape");
-  await until(async () => (await menu.count()) === 0, 3000, "Esc 关掉钉住的菜单");
+  await until(async () => (await menu.count()) === 0, 3000, "Esc 关掉菜单");
 
   // 看不算用：连着看了两份 SKILL.md，两个技能的计数都还是 0。
   const usageAfterViews = fs.existsSync(usageFile) ? JSON.parse(fs.readFileSync(usageFile, "utf8")) : {};

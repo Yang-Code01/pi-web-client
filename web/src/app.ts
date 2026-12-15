@@ -8957,7 +8957,6 @@ export class App {
     this.pasteHost = pasteHost;
     box.append(pasteHost, input);
     input.oninput = () => {
-      this.completer.completePinned = false; // #799：重新输入就是「换回普通补全」，别再钉住
       this.composerText = input.value;
       this.noteDraft();
       this.fitComposer();
@@ -8969,7 +8968,6 @@ export class App {
     // A click on a suggestion blurs the field first: give the click time to land.
     input.onblur = () =>
       setTimeout(() => {
-        if (this.completer.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
         if (document.activeElement !== this.textarea) this.completer.close();
       }, 150);
     input.onpaste = (ev) => {
