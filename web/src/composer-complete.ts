@@ -49,7 +49,7 @@ export interface ComposerCompleteHost {
   readonly els: Record<string, HTMLElement>;
   fitComposer: (preGrowHeight?: number) => void;
   noteDraft: () => void;
-  openPreview: (path: string, sessionId?: string | null, replace?: boolean) => Promise<boolean>;
+  openSkillView: (name: string) => void;
   readonly session: SessionState | null;
   readonly textarea: HTMLTextAreaElement | null;
 }
@@ -264,12 +264,12 @@ export class ComposerComplete {
     btn.textContent = tr("查看");
     btn.disabled = item.viewable === false;
     btn.title = btn.disabled ? tr("扩展提供的技能，本机没有它的 SKILL.md") : tr("查看 SKILL.md");
-    btn.onmousedown = (ev) => ev.preventDefault(); // 别把 caret / 选区抢走（也盖住行的 mousedown）
+    btn.onmousedown = (ev) => ev.preventDefault(); // 别把 caret / 选区抢走
     btn.onclick = (ev) => {
       ev.stopPropagation(); // 否则冒泡到行上，变成「使用」
       if (!item.skill || item.viewable === false) return;
       this.close();
-      void this.host.openPreview(`skill:${item.skill}`);
+      this.host.openSkillView(item.skill);
     };
     return btn;
   }

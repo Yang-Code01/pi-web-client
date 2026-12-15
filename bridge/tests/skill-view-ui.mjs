@@ -390,6 +390,7 @@ try {
   await textarea.blur(); // 真失焦：预览面板占住了对话区，点 .msg 会先撞上它
   await sleep(400);
   check((await menu.count()) === 0, "失焦后菜单仍然收着");
+  check(((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"), "失焦后预览还开着");
   await page.screenshot({ path: path.join(SHOTS, "6-slash-viewed.png") });
 
   // 连续查看：重新打 `/` 挑第二个，预览换成第二份（替换，不是叠两个）

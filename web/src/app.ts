@@ -864,7 +864,7 @@ export class App {
       },
       fitComposer: (...a) => this.fitComposer(...a),
       noteDraft: (...a) => this.noteDraft(...a),
-      openPreview: (...a) => this.openPreview(...a),
+      openSkillView: (name) => this.openSkillView({ name, viewable: true }),
       get session() {
         return app.session;
       },
@@ -5238,10 +5238,10 @@ export class App {
   }
 
   /**
-   * 面板「查看」（#462）：把名字交给桥解析成那份 SKILL.md —— 页面不知道技能目录，商店行才用它
-   * 自己那份路径（同名遮蔽时按名字会开错文档）。看不算用：`uses` 只在 `sendPrompt()` 里数。
+   * 面板与 `/` 菜单的「查看」共用（#462 / #799）：把名字交给桥解析成那份 SKILL.md —— 页面不知道
+   * 技能目录，商店行才用它自己那份路径（同名遮蔽时按名字会开错文档）。看不算用：`uses` 只在 `sendPrompt()` 里数。
    */
-  private openSkillView(skill: SkillInfo): void {
+  private openSkillView(skill: Pick<SkillInfo, "name" | "viewable">): void {
     if (skill.viewable === false) return;
     this.closeSkillPalette();
     void this.openPreview(`skill:${skill.name}`);
