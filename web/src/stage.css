@@ -389,17 +389,36 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-banner {
   display: flex;
+  position: fixed;
+  top: 18px;
+  right: 0;
+  z-index: 39;
   align-items: center;
-  flex: none;
   gap: 4px;
-  padding: 6px 10px;
+  max-width: calc(var(--vw1) * 100 - 16px);
+  height: 44px;
+  padding: 0 40px 0 12px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
-  border-bottom: 0.5px solid var(--line-soft);
-  background: color-mix(in srgb, var(--panel-2) 55%, var(--panel));
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  background: var(--mac-glass-strong, var(--panel-2));
+  -webkit-backdrop-filter: var(--mac-blur, blur(20px));
+  backdrop-filter: var(--mac-blur, blur(20px));
+  box-shadow: var(--mac-shadow-panel, 0 0 0 0.5px color-mix(in srgb, var(--text) 8%, transparent));
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(110%);
+  transition:
+    transform var(--dur-spring) var(--mac-spring, var(--ease)),
+    opacity var(--dur-2) var(--mac-ease, var(--ease));
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-banner[hidden] {
-  display: none;
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
 }
 .stage-banner::-webkit-scrollbar {
   display: none;

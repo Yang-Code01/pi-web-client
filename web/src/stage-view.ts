@@ -107,15 +107,15 @@ export class StageView {
     chatHead.append(lights, title, el("div", "stage-chat-spacer"));
     host.chatPane.prepend(chatHead);
 
+    const root = document.getElementById("app") ?? host.chatPane;
     this.banner = el("div", "stage-banner");
-    this.banner.hidden = true;
-    chatHead.after(this.banner);
+    this.banner.setAttribute("aria-hidden", "true");
     this.edgeBtn = el("button", "stage-edge-btn");
     this.edgeBtn.type = "button";
     this.edgeBtn.dataset.act = "stage-tools";
     this.edgeBtn.append(icon("dots", { size: 16 }));
     this.edgeBtn.onclick = () => this.setBannerOpen(!this.bannerOpen);
-    (document.getElementById("app") ?? host.chatPane).append(this.edgeBtn);
+    root.append(this.banner, this.edgeBtn);
     this.paintEdge();
     this.ensureTopbar();
 
@@ -159,7 +159,8 @@ export class StageView {
 
   private setBannerOpen(open: boolean): void {
     this.bannerOpen = open;
-    this.banner.hidden = !open;
+    this.banner.classList.toggle("open", open);
+    this.banner.setAttribute("aria-hidden", String(!open));
     this.paintEdge();
     if (open) this.syncBanner();
   }
@@ -200,7 +201,6 @@ export class StageView {
         return mirror;
       }),
     );
-    this.banner.hidden = false;
   }
 
   /** 顶栏在 StageView 构造之后才挂进页面，所以这里每次都重新解析并只挂一次观察器。 */
