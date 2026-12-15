@@ -8,7 +8,7 @@ import { join } from "node:path";
 const hook = registerHooks({
   resolve(id, ctx, next) {
     if (id !== "@earendil-works/pi-ai/providers/all") return next(id, ctx);
-    const mock = `const models=[{id:'old',api:'openai-responses',type:'chat',contextWindow:100,compat:{old:true},thinkingLevelMap:{high:'high'}}];
+    const mock = `const models=[{id:'old',api:'openai-responses',type:'chat',contextWindow:100,maxTokens:60,compat:{old:true},thinkingLevelMap:{high:'high'}},{id:'gpt-6.2-astra',api:'openai-responses',type:'chat',contextWindow:1050000,maxTokens:128000}];
  const filter=(ms,c)=>ms.filter(m=>!c||c.availableModelIds.includes(m.id));
  export const builtinProviders=()=>[{id:'github-copilot',auth:{oauth:{toAuth:async()=>({baseUrl:'https://api.individual.githubcopilot.com',apiKey:'fixture'})}},getModels:()=>models,getAllModels:()=>models,filterModels:filter,filterAllModels:filter}];`;
     return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(mock) };
@@ -54,10 +54,30 @@ const row = {
     supports: { vision: true, reasoning: true },
   },
 };
+const oldRow = {
+  ...row,
+  id: "old",
+  capabilities: {
+    type: "chat",
+    limits: { max_context_window_tokens: 50, max_output_tokens: 20 },
+    supports: { vision: false, reasoning: false },
+  },
+};
+const familyRow = {
+  ...row,
+  id: "gpt-6.3-astra",
+  capabilities: {
+    type: "chat",
+    limits: { max_context_window_tokens: 400000, max_output_tokens: 128000 },
+    supports: { vision: true, reasoning: true },
+  },
+};
 let calls = 0;
 let data = [
   row,
   row,
+  oldRow,
+  familyRow,
   { ...row, id: "unknown", supported_endpoints: ["/unsupported"] },
   { ...row, id: "disabled", policy: { state: "disabled" } },
 ];
@@ -83,7 +103,7 @@ if (worker) {
       workers.reduce((sum, r) => sum + Number(r.stdout), 0),
       1,
     );
-    const cache = join(dir, "cache", "web-copilot-v1");
+    const cache = join(dir, "cache", "web-copilot-v2");
     const file = join(
       cache,
       (await readdir(cache)).find((f) => f.endsWith(".json")),
@@ -106,12 +126,17 @@ if (worker) {
       const ms = p.filterModels(p.getModels(), credential);
       assert.deepEqual(
         ms.map((m) => m.id),
-        ["new-vendor"],
+        ["new-vendor", "old", "gpt-6.3-astra"],
       );
-      assert.equal(ms[0].contextWindow, 8000);
-      assert.equal(ms[0].maxTokens, 500);
-      assert.equal(ms[0].reasoning, true);
-      assert.deepEqual(ms[0].input, ["text", "image"]);
+      const byId = new Map(ms.map((m) => [m.id, m]));
+      assert.equal(byId.get("new-vendor").contextWindow, 8000);
+      assert.equal(byId.get("new-vendor").maxTokens, 500);
+      assert.equal(byId.get("new-vendor").reasoning, true);
+      assert.deepEqual(byId.get("new-vendor").input, ["text", "image"]);
+      assert.equal(byId.get("old").contextWindow, 100);
+      assert.equal(byId.get("old").maxTokens, 60);
+      assert.equal(byId.get("gpt-6.3-astra").contextWindow, 1050000);
+      assert.equal(byId.get("gpt-6.3-astra").maxTokens, 128000);
     }
     const offline = provider();
     await offline.refreshModels({ ...ctx, allowNetwork: false });

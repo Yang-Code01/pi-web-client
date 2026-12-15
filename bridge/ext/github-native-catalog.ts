@@ -113,7 +113,7 @@ function resolveModel(row: Entry, chat: readonly Model[]): Model[] {
   const base = existing?.api === api ? existing : chat.find((m) => m.api === api);
   if (!base) return [];
   if (!existing && (!row.context || !row.output)) return [];
-  return [applyCapabilities(row, base, existing)];
+  return [applyCapabilities(row, base, existing, existing ? undefined : familyContext(row, chat, api))];
 }
 function protocolDefaults(base: Model, existing?: Model) {
   return existing?.api === base.api
@@ -127,16 +127,28 @@ function protocolDefaults(base: Model, existing?: Model) {
         cost: existing?.cost ?? base.cost,
       };
 }
-function applyCapabilities(row: Entry, base: Model, existing?: Model) {
+function largest(...values: (number | undefined)[]) {
+  const best = Math.max(...values.map((v) => v ?? 0));
+  return best > 0 ? best : undefined;
+}
+function familyContext(row: Entry, chat: readonly Model[], api: string) {
+  const shape = (id: string) => id.replace(/\d+(?:\.\d+)*/g, "#");
+  const key = shape(row.id);
+  return largest(
+    ...chat.filter((m) => m.id !== row.id && m.api === api && shape(m.id) === key).map((m) => m.contextWindow),
+  );
+}
+function applyCapabilities(row: Entry, base: Model, existing?: Model, family?: number) {
   const model: Model = {
     ...protocolDefaults(base, existing),
     id: row.id,
     name: existing?.name ?? `${row.id} (estimated cost)`,
-    contextWindow: row.context ?? existing?.contextWindow,
-    maxTokens: row.output ?? existing?.maxTokens,
-    reasoning: row.reasoning ?? existing?.reasoning ?? false,
+    contextWindow: largest(existing?.contextWindow, row.context, family),
+    maxTokens: largest(existing?.maxTokens, row.output),
+    reasoning: existing?.reasoning ?? row.reasoning ?? false,
   };
-  if (row.vision !== undefined || !existing) model.input = row.vision ? ["text", "image"] : ["text"];
+  if (existing?.input) model.input = existing.input;
+  else if (row.vision !== undefined || !existing) model.input = row.vision ? ["text", "image"] : ["text"];
   return model;
 }
 function credentialCacheKey(c?: Credential) {
@@ -269,7 +281,7 @@ export default function install(pi: ExtensionAPI) {
         });
         return;
       }
-      const dir = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "cache", "web-copilot-v1");
+      const dir = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "cache", "web-copilot-v2");
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const snapshot = await loadOrRefreshCatalog(join(dir, key + ".json"), ctx, () => download(native, c, ctx.signal));
       const chat = native.getModels();
