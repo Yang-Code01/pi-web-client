@@ -3615,7 +3615,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 19
+      "count": 12
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 7
@@ -3630,7 +3630,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 9
+      "count": 6
     },
     "max-lines": {
       "count": 1
@@ -3945,20 +3945,6 @@
       "count": 1
     }
   },
-  "web/src/mcpmarket.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 14
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "web/src/md-inline.ts": {
     "no-control-regex": {
       "count": 1
@@ -4229,20 +4215,6 @@
       "count": 3
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "web/src/pluginmarket.ts": {
-    "@typescript-eslint/consistent-generic-constructors": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 31
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 7
-    },
-    "max-lines": {
       "count": 1
     }
   },

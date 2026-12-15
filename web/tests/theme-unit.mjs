@@ -377,7 +377,7 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
     ["web/src/notesheet.ts", "note-handoff note-peer-menu", "menu"],
     ["web/src/notesheet.ts", "peer-pick", "window"],
     ["web/src/pinmenu.ts", "pin-menu", "menu"],
-    ["web/src/pluginmarket.ts", "mk-menu", "menu"],
+    ["web/src/pluginmarket-detail.ts", "mk-menu", "menu"],
     ["web/src/jira.ts", "jira-handoff-pop", "menu"],
     ["web/src/jira.ts", "jira-user-pop", "menu"],
     ["web/src/branchsheet.ts", "go-cmp-menu", "menu"],
