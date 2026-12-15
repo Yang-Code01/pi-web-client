@@ -10,6 +10,9 @@ interface Model {
   id: string;
   api: string;
   type?: string;
+  provider?: string;
+  baseUrl?: string;
+  cost?: unknown;
   headers?: Record<string, string>;
   reasoning?: boolean;
   input?: string[];
@@ -30,7 +33,7 @@ interface Context {
   publish(change: { update(): void }): Promise<boolean>;
 }
 type Filter = (models: readonly Model[], credential?: Credential) => readonly Model[];
-interface Provider {
+export interface Provider {
   id: string;
   auth?: { oauth?: { toAuth(c: Credential): Promise<{ apiKey: string; baseUrl: string }> } };
   getModels(): readonly Model[];
@@ -69,7 +72,7 @@ function positive(n: unknown) {
 function flag(v: unknown) {
   return typeof v === "boolean" ? v : undefined;
 }
-function entry(value: unknown): Entry[] {
+function parseCatalogEntry(value: unknown): Entry[] {
   const item = record(value),
     cap = record(item.capabilities),
     limits = record(cap.limits),
@@ -112,9 +115,21 @@ function resolveModel(row: Entry, chat: readonly Model[]): Model[] {
   if (!existing && (!row.context || !row.output)) return [];
   return [applyCapabilities(row, base, existing)];
 }
+function protocolDefaults(base: Model, existing?: Model) {
+  return existing?.api === base.api
+    ? existing
+    : {
+        api: base.api,
+        provider: base.provider,
+        baseUrl: base.baseUrl,
+        type: "chat",
+        headers: base.headers,
+        cost: existing?.cost ?? base.cost,
+      };
+}
 function applyCapabilities(row: Entry, base: Model, existing?: Model) {
   const model: Model = {
-    ...base,
+    ...protocolDefaults(base, existing),
     id: row.id,
     name: existing?.name ?? `${row.id} (estimated cost)`,
     contextWindow: row.context ?? existing?.contextWindow,
@@ -124,7 +139,7 @@ function applyCapabilities(row: Entry, base: Model, existing?: Model) {
   if (row.vision !== undefined || !existing) model.input = row.vision ? ["text", "image"] : ["text"];
   return model;
 }
-function scope(c?: Credential) {
+function credentialCacheKey(c?: Credential) {
   return c?.type === "oauth" && c.refresh ? createHash("sha256").update(c.refresh).digest("hex") : undefined;
 }
 async function download(native: Provider, c: Credential, signal: AbortSignal): Promise<Snapshot> {
@@ -146,12 +161,21 @@ async function download(native: Provider, c: Credential, signal: AbortSignal): P
     )
   )
     throw Error("Invalid catalog");
-  const rows = data.flatMap(entry);
+  const rows = data.flatMap(parseCatalogEntry);
   const fallback = auth.baseUrl.includes(".individual.") && !rows.some((r) => r.picker);
   const entries = rows.filter((r) => (fallback ? r.enabled : r.picker));
-  return { at: Date.now(), entries: [...new Map(entries.map((r) => [r.id, r])).values()] };
+  const chat = native.getModels();
+  const usable = entries.filter((r) => resolveModel(r, chat).length > 0);
+  if (
+    !usable.length &&
+    !data
+      .filter((v) => record(record(v).capabilities).type === "chat")
+      .every((v) => record(record(v).policy).state === "disabled")
+  )
+    throw Error("Unusable catalog");
+  return { at: Date.now(), entries: [...new Map(usable.map((r) => [r.id, r])).values()] };
 }
-async function cached(path: string): Promise<Snapshot | undefined> {
+async function readCachedCatalog(path: string): Promise<Snapshot | undefined> {
   try {
     const s = JSON.parse(await readFile(path, "utf8")) as Snapshot;
     if (
@@ -166,7 +190,7 @@ async function cached(path: string): Promise<Snapshot | undefined> {
   return undefined;
 }
 // A single refresh owner across the model probe and all RPC processes.
-async function claim(lock: string) {
+async function tryAcquireCatalogLock(lock: string) {
   try {
     await mkdir(lock);
     return true;
@@ -176,20 +200,23 @@ async function claim(lock: string) {
     return false;
   }
 }
-async function load(path: string, ctx: Context, fetchRows: () => Promise<Snapshot>) {
+async function loadOrRefreshCatalog(path: string, ctx: Context, fetchRows: () => Promise<Snapshot>) {
   const start = Date.now();
-  const previous = await cached(path);
+  const previous = await readCachedCatalog(path);
   if (!ctx.allowNetwork || (!ctx.force && previous && start - previous.at < 300000)) return previous;
   const lock = path + ".lock";
   const tmp = path + "." + randomUUID();
   try {
-    while (!(await claim(lock))) {
-      if (Date.now() - start > 5000) return previous;
+    while (!(await tryAcquireCatalogLock(lock))) {
+      if (Date.now() - start > 5000) return (await readCachedCatalog(path)) ?? previous;
       await delay(100, undefined, { signal: ctx.signal });
-      if (!(await stat(lock).catch(() => undefined))) return (await cached(path)) ?? previous;
+      if (!(await stat(lock).catch(() => undefined))) {
+        const latest = await readCachedCatalog(path);
+        if (latest) return latest;
+      }
     }
     try {
-      const newer = await cached(path);
+      const newer = await readCachedCatalog(path);
       if (newer && newer.at >= start && newer.at !== previous?.at) return newer;
       const fresh = await fetchRows();
       await writeFile(tmp, JSON.stringify(fresh), { mode: 0o600 });
@@ -204,17 +231,18 @@ async function load(path: string, ctx: Context, fetchRows: () => Promise<Snapsho
   }
 }
 export default function install(pi: ExtensionAPI) {
-  const providers = builtinProviders as () => Provider[];
-  const native = providers().find((p) => p.id === "github-copilot");
+  const native = builtinProviders().find((p) => p.id === "github-copilot");
   if (native?.refreshModels || !native?.filterModels || !native.filterAllModels || !native.getAllModels) return;
   let active: { key: string; models: Model[] } | undefined;
-  function filter(models: readonly Model[], credential: Credential | undefined, original: Filter) {
+  function filter(
+    models: readonly Model[],
+    credential: Credential | undefined,
+    original: Filter,
+    fallback: () => readonly Model[],
+  ) {
     if (!active) return original(models, credential);
-    if (scope(credential) !== active.key) return original(nativeModels(models), credential);
+    if (credentialCacheKey(credential) !== active.key) return original(fallback(), credential);
     return original(models, { ...credential!, availableModelIds: active.models.map((m) => m.id) });
-  }
-  function nativeModels(models: readonly Model[]) {
-    return models.some((m) => m.type === "classifier") ? native!.getAllModels!() : native!.getModels();
   }
   pi.on("session_start", async (_, ctx) => {
     await ctx.modelRegistry
@@ -228,11 +256,11 @@ export default function install(pi: ExtensionAPI) {
       active
         ? [...active.models, ...native.getAllModels!().filter((m) => m.type !== "chat" && m.type !== undefined)]
         : native.getAllModels!(),
-    filterModels: (ms, c) => filter(ms, c, native.filterModels!),
-    filterAllModels: (ms, c) => filter(ms, c, native.filterAllModels!),
+    filterModels: (ms, c) => filter(ms, c, native.filterModels!, () => native.getModels()),
+    filterAllModels: (ms, c) => filter(ms, c, native.filterAllModels!, () => native.getAllModels!()),
     async refreshModels(ctx) {
       const c = ctx.credential,
-        key = scope(c);
+        key = credentialCacheKey(c);
       if (!key || !c) {
         await ctx.publish({
           update: () => {
@@ -243,7 +271,7 @@ export default function install(pi: ExtensionAPI) {
       }
       const dir = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "cache", "web-copilot-v1");
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      const snapshot = await load(join(dir, key + ".json"), ctx, () => download(native, c, ctx.signal));
+      const snapshot = await loadOrRefreshCatalog(join(dir, key + ".json"), ctx, () => download(native, c, ctx.signal));
       const chat = native.getModels();
       const models = snapshot?.entries.flatMap((r) => resolveModel(r, chat));
       await ctx.publish({
