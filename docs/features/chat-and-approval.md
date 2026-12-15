@@ -48,7 +48,7 @@
 
 ## 轮次刻度带
 
-对话右缘一列刻度，一轮一根；悬停展开每轮输入的列表（单行右对齐、当前轮是长的那根），点一行跳到那一轮。几百轮的会话会自动抽样，首尾两根一定在。
+对话右缘一列刻度，一轮一根；悬停展开每轮输入的列表（单行右对齐、当前轮是长的那根），点一行跳到那一轮。几百轮的会话会自动抽样，首尾两根一定在。未载入的早期轮次是淡色 ghost 行，点它会往回补页直到那一轮到货（本机整段会话从本地块同步补，隧道分页向桥取）；中途用户自己滚走就停下（不弹提示）。
 
 ## 边界
 
@@ -67,6 +67,7 @@ node bridge/tests/approval-expiry.mjs    # 审批与问卷过期：没人看就�
 node bridge/tests/gate-modes.mjs         # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具
 npm run test:context                     # 上下文日志：七类拆分、逐请求快照、旧日志不画崩
 node probes/hydrate-scroll.mjs            # 切长会话：不自动补页、首帧贴底、最后一条不抖；点载入更早才插一页
+node probes/rail-ghost-local.mjs          # 本机整段会话点早期 ghost 行：本地同步补块后仍能续页到第 2 轮（不能误报「没翻到」）
 node probes/switch-late-image.mjs         # 切会话后缩略图晚到：跟流时不许「下 → 上」地跳
 node probes/switch-short-tail.mjs          # 切到跑着的会话、尾部不满一屏：第一帧就贴底
 ```
