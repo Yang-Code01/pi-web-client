@@ -11695,3 +11695,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 批量记录每组只留 5 条，更早的会被截掉；总产物只汇总各 case 最近一次运行的产物；清理会清掉所有组的历史（不提供按组局部清理）；历史批量记录里的用例名不随单条用例改名/删除改写；快捷清理需要先结束运行中的任务。
 
 **验证。** `npm run test:e2e-lib`（e2e 存储单测新增批量账本截断/改名/删空/清理与统计按真实字节，帧级集成新增批量记录/中止/组记录/清理统计与写闸）；新增 `node probes/e2e-records.mjs`（静态页真 Chromium：中栏按钮三态、两个弹窗与清理确认，41 项断言）；`npm --prefix web run typecheck`（i18n 5744 键 ×3 语、ui-style、viewport、dialog-geom 新窗 id）、`npm run typecheck`、`npm run lint`、`npm run build`。
+
+## D586 输入框下沿工具条收成一条玻璃胶囊（用户 2026-12-15「chat框下面的帮我重新设计一下ui，做几个原型让我选」，四个样张里选了 A「统一玻璃胶囊」）
+
+**问题。** 输入框下面那一行是四个各自带 1px 描边的 28px 方按钮（技能 / 上下文 / 插件 / 文件）加一颗独立模型胶囊（再带「释放会话」），五个框挨在一起像一排表单控件，视觉噪声压过了输入框本身。
+
+**决定。** `.composer .hint-tools` 整行改成一颗玻璃药丸：`--mac-glass-solid` 底 + `0.5px solid --mac-glass-line` 描边 + `--mac-shadow-panel`，`padding: 3px`、`gap: 2px`、圆角 `999px`。四颗工具退成无边框的 28px 分段（hover `--mac-fill`、on 态 `--accent-bg`+`--accent`），模型 chip 变成药丸最后一节（无边框、28px 高、名字 12px sans、悬停 `--mac-fill`）；「释放会话」保持独立文字段，悬停走 `--warn` 底。分段之间的发丝线用 `::before` 画（只有前面有可见 `.icon-btn` 时出现），**不往 `.hint-tools` 里塞 DOM 分隔符**，`paintComposerChrome()` 的「全关就整行隐藏」判断保持原样。关掉「显示名称」或 ≤560px 时四颗仍回 28×28 方块（D469 规则原样保留）；设置页的上沿预览 `.chrome-pv-comp` 同样收成一枚迷你药丸（`.chrome-pv-dock`），免得预览还在画旧样式。
+
+**为什么选 A 而不是 B/C/D。** B（全无框）第一次用要靠图标和悬停认；C 要把工具条挪进输入卡片底栏，得改 DOM 与圆角和侧边两颗按钮对齐；D 把这一行从 28px 拉到 34px。A 只动这一行的样式就把五个框收成一个控件，标签、模型读数与徽标位置全部保留。
+
+**验证。** `npm --prefix web run typecheck`（含 ui-style / viewport）；`node probes/chrome-bottom.mjs`（显示名称开关两档 28×28、角标贴按钮右上角、五颗全关整行隐藏、390px 不横向溢出）全绿；`node probes/hint-row-wrap.mjs`（九档宽度 + 空闲 / 等批准 / 极窄，960px 仍同一行且 slack=0、900px 换行且无横向溢出）全绿；`node probes/chrome-sheet.mjs` 的预览与 D469 段全绿（末尾「恢复默认」定位歧义为 main 上已有的探测脚本问题，与本改动无关）。样张与目录页在 `.scratch/chat-toolbar/prototype/`。
