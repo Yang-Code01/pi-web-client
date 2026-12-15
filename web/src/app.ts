@@ -52,7 +52,8 @@ import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from
 import { activeLayout } from "./layout.ts";
 import { railModel, shellParts, tabsAddShown, type RailItem } from "./shells.ts";
 import { bgBusy, continueState } from "./continue-state.ts";
-import { sessionBadge, type SessionBadge } from "./session-badge.ts";
+import { liveBadge, sessionBadge, sessionName, type SessionBadge } from "./session-badge.ts";
+import { StageView } from "./stage-view.ts";
 import { retellState } from "./retell-state.ts";
 import { paintTheme, THEMES, type ThemeId } from "./theme.ts";
 import { JiraPanel } from "./jira.ts";
@@ -119,7 +120,7 @@ import {
   type ExecSubagentRow,
   type ExecViewModel,
 } from "./exec-view.ts";
-import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
+import { buildTree, openAllGroups, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import {
   TABS_DEFAULT,
@@ -435,7 +436,7 @@ export class App {
         app.askAutoOpened = v;
       },
       get askDockMuted() {
-        return app.askDockMuted;
+        return app.askDockMuted || Boolean(app.stage?.active && !app.stage.rightPaneOpen);
       },
       set askDockMuted(v) {
         app.askDockMuted = v;
@@ -590,6 +591,7 @@ export class App {
   /** 开着的窗还在跟流（`finish()` 之后为 false，别再往里追加新的思考段）。 */
   private thinkLive = false;
   private chat!: ChatView;
+  private stage: StageView | null = null;
   private pending: (() => void)[] = [];
   /** Local-clock end of the step-up window; 0 = must verify before the next write (public only). */
   private stepUntil = 0;
@@ -1871,6 +1873,12 @@ export class App {
     const composerHost = el("div", "composer");
     composerHost.dataset.region = "composer";
     chatPane.append(handoffBanner, reclaim, scroll, composerHost);
+    this.stage = new StageView({
+      buttonHost: create,
+      chatPane,
+      openSession: (id) => this.openFromList(id),
+      onToggle: () => this.renderAll(),
+    });
 
     const queuePane = el("section", "pane");
     queuePane.dataset.region = "queue";
@@ -2208,6 +2216,7 @@ export class App {
       this.placeNowChip();
       this.placeWsTabs();
       this.reminders?.place();
+      this.stage?.syncActive();
     }
     const previousQueueTab = this.queueTab;
     if (changed) this.syncQueueTabMemory(true);
@@ -5446,7 +5455,7 @@ export class App {
     }
     const target = this.sessions.find((s) => s.id === to);
     text.textContent = target
-      ? tr("已交给新会话：{p1}", { p1: target.name || target.id.slice(0, 8) })
+      ? tr("已交给新会话：{p1}", { p1: sessionName(target) })
       : tr("已交给新会话（它还在列表里，往下翻翻）");
     banner.hidden = false;
   }
@@ -5603,8 +5612,7 @@ export class App {
     // #98：工作区浮层开着时列表一变就得跟着重画（B 里拖完一颗，段里的位置立刻换）。
     if (this.wsPop) this.renderWsPop();
     this.renderBinCount();
-    const host = this.els.sessList;
-    // 重画会换掉所有子节点：旧的落点线 / 「放回工程」都是孤儿了，引用先清掉（拖动中会再挂上）。
+    const host = this.els.sessList; // 重画会换掉所有子节点：旧的落点线 / 「放回工程」都是孤儿了，引用先清掉（拖动中会再挂上）。
     this.dropLine = null;
     this.dragPool = null;
     // A re-render mid-edit must not eat the caret: remember where it was before the DOM swap.
@@ -5622,12 +5630,14 @@ export class App {
       this.sessions,
       this.manage,
       this.workspaces,
-      this.filter,
+      this.stage?.active ? "" : this.filter,
       this.currentId,
       // #790 默认收起：只有 prefs 里显式展开过的组打开。过滤时一律摊开（否则命中卡片被 folded 藏起来）；
       // 探针默认也摊开（见 `wsOpenAll()`）。
-      this.filter.trim() || this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
+      this.filter.trim() || openAllGroups() ? "all" : this.prefs.wsExpanded,
     );
+    this.stage?.render(tree, this.session ?? null);
+    if (this.stage?.active) return;
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
     // A deleted or now-hidden session must not stay "picked".
@@ -5666,20 +5676,6 @@ export class App {
     this.maybeWorkspaceIntro(tree);
     // #478：刚建 / 刚被带过去的组在左栏里滚到并闪一下（横条那一半已经在 renderWorkspaceTabs 里做完）。
     this.revealWsInTree();
-  }
-
-  /**
-   * #790 自动化默认把工作区都摊开：169 份既有探针都靠点 `.session-card` 走流程，默认收起会让它们
-   * 每份都先点一次组头。要验「真·默认收起」的探针在首次导航前往 sessionStorage 写
-   * `pi.probe.wsClosedDefault = "1"`，再刷新。跟主题引导弹窗（`maybeThemeIntro`）同一套约定。
-   */
-  private wsOpenAll(): boolean {
-    if (!navigator.webdriver) return false;
-    try {
-      return sessionStorage.getItem("pi.probe.wsClosedDefault") !== "1";
-    } catch {
-      return true;
-    }
   }
 
   /**
@@ -5743,9 +5739,10 @@ export class App {
     };
     card.setAttribute("role", "button");
     card.tabIndex = 0;
-    card.title = `${row.group} · ${s.name || s.id.slice(0, 8)}`;
+    card.title = `${row.group} · ${sessionName(s)}`;
     // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
-    card.setAttribute("aria-label", `${row.group} · ${s.name || s.id.slice(0, 8)} · ${this.liveText(s, row.kind)}`);
+    const b = liveBadge(s, row.kind);
+    card.setAttribute("aria-label", `${row.group} · ${sessionName(s)} · ${b.text}`);
     card.onclick = open;
     card.onkeydown = (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -5754,19 +5751,9 @@ export class App {
       }
     };
     card.append(el("span", "live-ws", row.group));
-    card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
-    const badge = sessionBadge(s);
-    // 档位取色沿用它自己的 cls（`session-badge.ts` 是唯一判定）；只有 live 独有的两档要自己补。
-    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : (badge?.cls ?? "idle");
-    card.append(el("span", `badge ${cls}`, this.liveText(s, row.kind)));
+    card.append(el("span", "live-name", sessionName(s)));
+    card.append(el("span", `badge ${b.cls}`, b.text));
     return card;
-  }
-
-  /** 这一档写什么字：共用的五档直接借 `sessionBadge()` 的文案，只有「启动中」「待命」是 live 独有。 */
-  private liveText(s: SessionState, kind: LiveKind): string {
-    if (kind === "start") return tr("启动中");
-    if (kind === "idle") return tr("待命");
-    return sessionBadge(s)?.text ?? tr("待命");
   }
 
   private toggleLive(): void {
@@ -6590,7 +6577,7 @@ export class App {
       }
       row.append(field);
     } else {
-      row.append(el("span", "name", s.name || s.id.slice(0, 8)));
+      row.append(el("span", "name", sessionName(s)));
       const web = s.origin === "web";
       const src = el("span", `src-tag ${web ? "web" : "cli"}`, web ? tr("网页") : "CLI");
       src.title = web ? tr("在网页里新建的会话") : tr("在终端 pi CLI 里创建的会话");
@@ -14193,7 +14180,7 @@ export class App {
       : s.owned
         ? tr("网页已接管（pi 进程在本服务里）")
         : tr("未接管（只读历史；发消息会自动接管）");
-    item.append(dot, el("span", "ws-pop-item-name", s.name || s.id.slice(0, 8)));
+    item.append(dot, el("span", "ws-pop-item-name", sessionName(s)));
     const chip = this.badgeChip(s);
     if (chip) item.append(chip);
     item.onclick = () => {

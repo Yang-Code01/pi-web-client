@@ -11738,6 +11738,22 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/round22-hl.mjs`：208 KB / 16000 行 `.ts` 现在 `.viewer-src.virt` + `.hl` + `data-lang=typescript`，窗口 span 308、DOM 文本 2001 字符（vs 源 224000）、行号窗 154 行，且断言行号首行与代码首行对齐、`scrollHeight = 总行数 × 行高 + 上下内边距`；~350 KB 的大 CSS 同样虚拟滚动且 `data-lang=css` 有 span；单行 >200 KB 的 `.js` 按边界切片后仍有 span 且 `innerText` 字符数与源一致；4x 降速挂载后 task 77ms、滚到 100000px 后行号换到 5311 且仍有 308 个 span、关闭按钮 151ms 可点（修复前同一 556 KB CSS 2.2s 卡顿）；小 `.ts`/`.txt`/围栏/编辑态高亮断言照旧。另以真实 517793 字符 CSS 手测：spans 209、lag 87ms、开+立即关 589ms。
 
+## D590 台前调度在窄栏退回普通界面 + 右栏展开时提问面板只画一份（用户 2026-12-16「继续」后的代码评审修复）
+
+**问题。** 评审两轴指出台前调度几处边角：① 保存着 `pi.stage=1` 的用户把窗口缩窄到 900px 以下（`data-compact="true"`）时按钮被藏起来，`StageView.active` 却仍为真，`renderSessions()` 提前返回导致普通左栏空白、人也退不出去；② 台前调度下 `hostAskDock()` 无条件返回 `askDockMuted=true`，右栏展开到「需要你」后 `askDock()` 仍为假，题目卡同时画在输入框上方与右栏两处；③ 普通模式也挂着隐藏的右侧页签条与 MutationObserver；④ 顶栏横幅白名单漏掉提醒铃，普通模式部分组件样式未限定作用域；⑤ 会话显示名、工作区名在 `stage-view.ts` 重复实现。
+
+**决定。**
+- `StageView.active` 要求 `data-stage="on"` 且 `data-compact !== "true"`；`syncCompact()` 在断点翻转时调 `stage.syncActive()`，窄栏退出换壳并触发 `onToggle` 重画普通左栏，拉宽后恢复台前调度。切到窄栏时 `teardown()` 拆掉页签条、断开观察器并复位右栏状态。
+- `hostAskDock()` 只在 `stage.active && !stage.rightPaneOpen` 时静音；`AskDock.askDock()` 另把 `data-stage-right="open"` 视同右栏展开（台前调度不改 `app.collapsed.queue`），`syncAskDock()` 在台前调度右栏展开时不再自动打开普通右栏。右栏展开 / 收起通过 `onToggle` 让 App 重画（含 ask dock），`renderQueue()` 已有逻辑接管右栏题目面板。
+- 右侧页签条只在 `render()` 且 active 时挂载；普通模式直接早退并清理。顶栏横幅在打开时才创建观察器，镜像 `.topbar` 直接可见按钮（只排除左栏折叠按钮）并补上默认壳里挂在 `.ws-session-row` 的提醒铃，同时观察顶栏与 ★ 行。
+- `stage.css` 的组件规则前缀限定到 active 作用域（保留组件根节点默认隐藏与 `.stage-toggle` 不动），去掉重复的 `--mac-*` 回退值；`sessionName()` 抽到 `session-badge.ts`，`groupNameOf()` 抽到 `tree.ts`。
+
+**为什么不是只加一个 `@media` 隐藏。** 窄栏是 `#app` 字号缩放后的布局宽度判据（`compact()` 看 `window.innerWidth / uiScale`），单独用媒体查询会与普通界面的 `data-compact` 分叉；把判据并进 `active` 才能保证换壳与普通左栏互为开关。提问面板复制则是渲染层两个宿主同时认为自己是家，必须让「台前调度是否展开右栏」参与 `askDock()` 判据。
+
+**代价 / 可改。** 窗口缩到窄栏会退出台前调度画面（偏好保留，拉宽自动回来）；镜像横幅现在包含顶栏上的所有可见按钮（以后新加顶栏按钮自动出现），若某个按钮不该在台前调度里出现需要显式排除。
+
+**验证。** `npm --prefix web run typecheck`（含 UI 规范守卫）、`node --experimental-strip-types --test web/tests/session-badge-unit.mjs`、`node --experimental-transform-types --test web/tests/tree-unit.mjs`；浏览器回归：存 `pi.stage=1` 缩到 900px 以下左栏正常显示工作区树，右栏展开「需要你」后只见一份提问面板，普通模式无 `.stage-right-rail` 节点；台前调度横幅包含 `.remind-bell` 镜像。
+
 ## D589 本机整段会话点刻度带早期 ghost 行不再误报「没翻到第 N 轮」
 
 **问题。** 用户报「在右侧 history 刻度表中，点击早前的记录，显示没翻到第几轮」。本机连接（`bridge/src/index.ts:3078` 的 `frameFor`）下发的 `session` / `items` 帧是 `session.frame({ full: true })`：整段 items 在本地，`history.hasMore` 为 false。点早期 ghost 行时 `web/src/chat.ts` 的 `jumpToTurnId` 调 `loadOlder()`，`web/src/chat-hydrate.ts` 的 `wrapLoadOlder` 同步取一块（60 项）并 `chat.prepend(..., true)`，而 `prepend` 一开头就把 `loadingOlder` 置回 false。随后 `jumpToTurnId` 用 `if (!this.loadingOlder) this.failPendingJump()` 判断「一页都发不出去」，第一块刚插完就误判失败：3 秒「没翻到第 N 轮」提示、后续 `afterOlderPage` 的续页也被掐断。
