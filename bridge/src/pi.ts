@@ -7,6 +7,9 @@ import { piChildEnv } from "./paths.ts";
  *  再拼一次就成了 `node_modules/node_modules/...`（这条曾经让 POSIX 与 Windows 都白跑）。 */
 const PKG_IN_NM = path.join("@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js");
 const PKG = path.join("node_modules", PKG_IN_NM);
+export function nativeCatalogPath() {
+  return path.join(import.meta.dirname, "..", "ext", "github-native-catalog.ts");
+}
 
 /** 找 pi 要看的那些「环境」。默认取真进程的；测试传假的，免得真去 fork npm 或真读 bundle。 */
 export interface PiProbe {
@@ -197,6 +200,7 @@ export async function fetchModels(
   opts: { fast?: boolean; timeoutMs?: number } = {},
 ): Promise<ModelInfo[]> {
   const args = opts.fast ? [cli, "--mode", "rpc", "-ne", "--no-session"] : [cli, "--mode", "rpc"];
+  args.push("-e", nativeCatalogPath());
   // 完整那趟要跑用户装的全部扩展，25 s 在这台机器上已经不够用了；快的那趟没有扩展可等。
   const timeoutMs = opts.timeoutMs ?? (opts.fast ? 15000 : 45000);
   return new Promise((resolve, reject) => {

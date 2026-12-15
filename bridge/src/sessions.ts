@@ -69,7 +69,7 @@ import {
   readJsonChecked,
   writeJson,
 } from "./paths.ts";
-import { fetchModels, type ModelInfo } from "./pi.ts";
+import { fetchModels, nativeCatalogPath, type ModelInfo } from "./pi.ts";
 import { Manage } from "./manage.ts";
 import { Workspaces, groupId, normalizePath, type PlaceContext, type WsGroup } from "./workspaces.ts";
 import { dayKey } from "./wsorder.ts";
@@ -1655,8 +1655,8 @@ export class Session extends EventEmitter {
     args.push("-e", artifactToolPath());
     // #357：计划收尾核对。总是挂上，开不开由它每次自己读全局设置 `web.planNudge`（默认关）。
     args.push("-e", planNudgePath());
-    // 提问兜底：正文提问没走表单就续跑一次。开关 `web.askNudge`，默认开。
     args.push("-e", askNudgePath());
+    args.push("-e", nativeCatalogPath());
     // #384：Context 面板组成数据。每次 LLM 调用前写一行 JSONL（估算），面板读它画六类组成。
     args.push("-e", ensureContextLogExt());
     // 邮箱：读、写、发用户的邮箱。发送前的确认由桥推给正在看这个会话的页面，不走审批弹窗。
