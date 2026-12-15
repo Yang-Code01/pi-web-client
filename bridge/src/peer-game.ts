@@ -49,6 +49,23 @@ const ROUTES: Record<string, Route> = {
   },
   "/api/peer/game/leave": { method: "POST", run: (c) => c.peer.gameLeave() },
   "/api/peer/game/close": { method: "POST", run: (c) => c.peer.gameClose() },
+  // 中八 3D：与斗地主平行的另一块。
+  "/api/peer/billiards/scores": { method: "GET", run: (c) => c.peer.billiardsScores() },
+  "/api/peer/billiards/open": { method: "POST", run: (c) => c.peer.billiardsOpen() },
+  "/api/peer/billiards/invite": {
+    method: "POST",
+    run: (c) =>
+      c.peer.billiardsInvite((Array.isArray(c.body.to) ? c.body.to : [c.body.to]).map(asText).filter(Boolean)),
+  },
+  "/api/peer/billiards/join": { method: "POST", run: (c) => c.peer.billiardsJoin(c.body) },
+  "/api/peer/billiards/state": { method: "GET", run: (c) => c.peer.billiardsState() },
+  "/api/peer/billiards/act": {
+    method: "POST",
+    run: (c) => c.peer.billiardsAct(c.body.act, Number(c.body.rev), asText(c.body.roundId)),
+  },
+  "/api/peer/billiards/leave": { method: "POST", run: (c) => c.peer.billiardsLeave() },
+  "/api/peer/billiards/close": { method: "POST", run: (c) => c.peer.billiardsClose() },
+  "/api/peer/billiards/local-result": { method: "POST", run: (c) => c.peer.billiardsLocalResult(c.body) },
 };
 
 /** 读请求体的结果：`ok:false` 表示「已经回好响应了，直接 return」。 */

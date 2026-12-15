@@ -15,6 +15,8 @@ import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
 import { GameService } from "./game/service.ts";
+import { BilliardsService } from "./billiards/service.ts";
+import { isBilliardsResult } from "./billiards/card.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -151,8 +153,18 @@ const game = new GameService({
   messages,
   log,
 });
-// 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
-messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
+const billiards = new BilliardsService({
+  nodeId,
+  nickname: () => cfg.nickname,
+  discovery,
+  messages,
+  log,
+});
+// 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。中八成绩按 kind 分流。
+messages.gameResultHook = (payload, from) => {
+  if (isBilliardsResult(payload)) billiards.recordResult(payload, from);
+  else game.recordResult(payload, from);
+};
 
 const server = createPeerServer({
   cfg,
@@ -167,6 +179,7 @@ const server = createPeerServer({
   activity,
   groups,
   game,
+  billiards,
   log,
 });
 
@@ -183,11 +196,13 @@ server.listen(cfg.port, cfg.bind, () => {
   discovery.start();
   outbox.start();
   game.start();
+  billiards.start();
 });
 
 const shutdown = (sig: string): void => {
   log(`收到 ${sig}，退出`);
   game.stop();
+  billiards.stop();
   discovery.stop();
   outbox.stop();
   server.close(() => process.exit(0));

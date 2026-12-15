@@ -1,7 +1,9 @@
 import { tr } from "../i18n/index.ts";
 import { GamePanel } from "./game-panel.ts";
+import { BilliardsPanel } from "./billiards-panel.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
+import { isBilliardsInvite, type BilliardsInvite } from "./billiards-shared.ts";
 
 /**
  * 内网通「游戏」这一页的接线（D510）：导航里那一项、解锁口令、牌桌 / 邀请卡的挂点。
@@ -15,18 +17,23 @@ type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 
 /** 挂在一条文字消息上的游戏字段（D510）：`Entry` 直接 extends 这个，别在那边各写一份。 */
 export interface GameEntryFields {
-  /** 邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）。 */
-  game?: GameInvite;
+  /** 邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）；中八带 `kind:"billiards"`。 */
+  game?: GameInvite | BilliardsInvite;
   /** 房主投过来的成绩（本机拿它在自己这台落盘）。 */
-  gameResult?: {
-    tableId: string;
-    roundId: string;
-    delta: number;
-    at?: number;
-    multiplier?: number;
-    landlordWin?: boolean;
-    seat?: number;
-  };
+  gameResult?:
+    | {
+        tableId: string;
+        roundId: string;
+        delta: number;
+        at?: number;
+        multiplier?: number;
+        landlordWin?: boolean;
+        seat?: number;
+      }
+    | {
+        kind: "billiards";
+        [key: string]: unknown;
+      };
 }
 
 /** 主页面那套弹层工具：口令框就地复用，别另造一套样式。 */
@@ -93,9 +100,17 @@ const BASE_PAGES: { id: Page; icon: string; label: string; color: string }[] = [
 
 const GAME_PAGE = { id: "game" as Page, icon: "game", label: "游戏", color: "var(--c-game)" };
 
+type GameTab = "ddz" | "billiards";
+
 export class GamePage {
   private readonly host: GamePageHost;
   private panel: GamePanel | null = null;
+  private billiardsPanel: BilliardsPanel | null = null;
+  private shell: HTMLElement | null = null;
+  private tabBody: HTMLElement | null = null;
+  private tabs: HTMLButtonElement[] = [];
+  private tab: GameTab = "ddz";
+  private on = false;
   private taps: number[] = [];
 
   constructor(host: GamePageHost) {
@@ -113,9 +128,66 @@ export class GamePage {
       groups: () => this.host.groups(),
       nameOf: (id) => this.host.nameOf(id),
       toast: (msg) => this.host.toast(msg),
-      openGame: () => this.host.goGame(),
+      openGame: () => this.openTab("ddz"),
     });
     return this.panel;
+  }
+
+  private billiards(): BilliardsPanel {
+    this.billiardsPanel ??= new BilliardsPanel({
+      contacts: () => this.host.contacts(),
+      groups: () => this.host.groups(),
+      nameOf: (id) => this.host.nameOf(id),
+      toast: (msg) => this.host.toast(msg),
+      openGame: () => this.openTab("billiards"),
+    });
+    return this.billiardsPanel;
+  }
+
+  private openTab(tab: GameTab): void {
+    this.tab = tab;
+    this.paintTabs();
+    this.host.goGame();
+    if (this.on) this.host.renderAll();
+  }
+
+  private buildShell(): void {
+    const shell = document.createElement("div");
+    shell.className = "peer-games";
+    const bar = document.createElement("div");
+    bar.className = "peer-games-tabs";
+    bar.setAttribute("role", "tablist");
+    const mk = (tab: GameTab, label: string): HTMLButtonElement => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "peer-games-tab";
+      b.dataset.gtab = tab;
+      b.textContent = label;
+      b.setAttribute("role", "tab");
+      b.addEventListener("click", () => {
+        if (this.tab === tab) return;
+        this.tab = tab;
+        this.paintTabs();
+        if (this.on) this.host.renderAll();
+      });
+      bar.append(b);
+      return b;
+    };
+    this.tabs = [mk("ddz", tr("斗地主")), mk("billiards", tr("中八 3D"))];
+    const body = document.createElement("div");
+    body.className = "peer-games-body";
+    shell.append(bar, body);
+    this.shell = shell;
+    this.tabBody = body;
+    this.paintTabs();
+  }
+
+  private paintTabs(): void {
+    for (const b of this.tabs) {
+      const on = b.dataset.gtab === this.tab;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    }
   }
 
   /** 「我 → 更新公告」2 秒内连点 5 次：解锁游戏页，已经解锁就直接进。 */
@@ -155,13 +227,21 @@ export class GamePage {
   /** 主区交给它画。返回 true 表示这一页归游戏（主页面别再画别的）。 */
   paint(page: Page, mainEl: HTMLElement): boolean {
     const on = page === "game";
-    this.ui().setActive(on);
-    if (on) this.ui().mount(mainEl);
+    this.on = on;
+    this.ui().setActive(on && this.tab === "ddz");
+    this.billiards().setActive(on && this.tab === "billiards");
+    if (on) {
+      if (!this.shell) this.buildShell();
+      if (mainEl.firstElementChild !== this.shell) mainEl.replaceChildren(this.shell!);
+      if (this.tab === "ddz") this.ui().mount(this.tabBody!);
+      else this.billiards().mount(this.tabBody!);
+    }
     return on;
   }
 
   /** 聊天流里那条邀请卡（旧版客户端看到的仍是同一条 text）。 */
-  inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
+  inviteCard(invite: GameInvite | BilliardsInvite, fromName: string, mine: boolean): HTMLElement {
+    if (isBilliardsInvite(invite)) return this.billiards().inviteCard(invite, fromName, mine);
     return this.ui().inviteCard(invite, fromName, mine);
   }
 }
