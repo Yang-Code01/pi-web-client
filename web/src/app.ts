@@ -29,7 +29,8 @@ import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
 import { openModalShell } from "./modalshell.ts";
 import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
-import { highlightFragment, langOf } from "./highlight.ts";
+import { highlightFragment } from "./highlight.ts";
+import { mountCodePreview } from "./code-view.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { openImageLightbox } from "./lightbox.ts";
 import { overlayTakesFiles } from "./overlay-files.ts";
@@ -7434,6 +7435,7 @@ export class App {
   private closeViewer(): void {
     const v = this.viewer;
     if (!v) return;
+    v.codeView?.destroy();
     // 编辑中关掉面板：先问一下未保存的改动（D50）。
     if (v.pane === "edit" && v.dirty) {
       void this.editor.leaveEditor(v).then((ok) => {
@@ -7684,6 +7686,7 @@ export class App {
   private paintViewer(): void {
     const v = this.viewer;
     if (!v) return;
+    v.codeView?.destroy();
     const { root, head, body, info } = v;
     root.classList.toggle("full", v.full);
     head.replaceChildren();
@@ -7985,22 +7988,7 @@ export class App {
       body.append(doc);
       return;
     }
-    const pre = el("pre", "viewer-src");
-    // Q-031: 代码/配置类文件按扩展名上色；不认识的语言、超过 200 KB 的文件保持纯文本。
-    const hl = highlightFragment(v.text, info.name);
-    const lines = v.text.split(/\r?\n/);
-    const gutter = el("div", "ln-gutter", lines.map((_, k) => k + 1).join("\n"));
-    const code = el("code");
-    if (hl === null) {
-      code.textContent = v.text;
-    } else {
-      code.className = "hl";
-      code.append(hl);
-      pre.classList.add("hl");
-      pre.dataset.lang = langOf(info.name) ?? "";
-    }
-    pre.append(gutter, code);
-    body.append(pre);
+    v.codeView = mountCodePreview(body, v.text, info.name);
   }
 
   /** file-editor.ts */
