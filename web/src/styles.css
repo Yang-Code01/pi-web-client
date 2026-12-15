@@ -10045,6 +10045,9 @@ video.md-media {
   white-space: pre;
   overflow-x: auto;
 }
+.viewer-src.virt {
+  overflow-anchor: none;
+}
 
 /* ------------------------------------------------------------------ Q-031 语法高亮
    Token 色直接落在现有调色板上（accent / ok / warn / danger + 两个补充色相），不引外部主题文件：

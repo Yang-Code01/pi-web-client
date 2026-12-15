@@ -4,6 +4,7 @@
  */
 import { type PreviewInfo } from "./types.ts";
 import { type TrView } from "./translateview.ts";
+import { type CodeView } from "./code-view.ts";
 
 export type ViewerPane = "browse" | "preview" | "edit" | "translate";
 
@@ -27,6 +28,8 @@ export interface Viewer {
   lastDir: string;
   /** 409 冲突说明，有值就显示冲突条。 */
   conflict: string | null;
+  /** 大文件代码预览的虚拟滚动句柄；换 pane / 重画 / 关闭时要 destroy。 */
+  codeView?: CodeView | null;
   /** 当前挂着的 html iframe；只看它发来的 postMessage（D63）。 */
   frame: HTMLIFrameElement | null;
   /** iframe 里**实际显示**的文件与它当初用哪个 token 取的。导航后两者都会变，

@@ -2,7 +2,8 @@
  * Probe: Q-031 — 代码预览与 markdown 围栏上色。
  *
  * 该染的要染：`.ts` 预览出 `hljs-keyword`、```ts 围栏出同款 span、行号槽还在、文字一个字符不丢。
- * 不该染的保持原样：`.txt`、超过 200 KB 的 `.log`、不认识的围栏语言（```zzz）。
+ * 不该染的保持原样：`.txt`、不认识的围栏语言（```zzz）。
+ * 大文件（>200 KB / 行数很多）走虚拟滚动：窗口里照常上色，DOM 只有视口附近百来行，不再把主线程卡死。
  * 颜色靠 `hljs-*` class + `web/src/styles.css` 里的变量，探针只认结构不认具体色号。
  *
  * Run: node probes/round22-hl.mjs   (needs `npm run build:web` first)
@@ -225,6 +226,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
   page.on("pageerror", (e) => log("page error:", e.message));
+  const cdp = await context.newCDPSession(page);
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session cards");
   await page.locator(".session-card").first().click();
@@ -273,7 +275,8 @@ try {
     `预览里关键字要有自己的颜色（base=${previewColors.base} kw=${previewColors.kw || "无"}）`,
   );
   await page.screenshot({ path: path.join(OUT, "2-preview-ts.png") });
-  await page.keyboard.press("Escape");
+  await page.locator('.viewer-btn[title^="关闭"]').last().click();
+  await until(async () => (await page.locator(".viewer-src").count()) === 0, 8000, "preview closed");
   await sleep(200);
 
   // 4) .txt：照旧纯文本
@@ -285,21 +288,75 @@ try {
   assert(txtHl === 0, ".txt 不该被染色");
   assert(txtSpans === 0, ".txt 不该产生 span");
   assert((await page.locator(".viewer-src code").innerText()).includes("纯文本"), ".txt 内容照旧");
-  await page.keyboard.press("Escape");
+  await page.locator('.viewer-btn[title^="关闭"]').last().click();
+  await until(async () => (await page.locator(".viewer-src").count()) === 0, 8000, "preview closed");
   await sleep(200);
 
-  // 5) 208 KB 的 .log：越过阈值就保持纯文本（哪怕语言认识）
+  // 5) 208 KB / 16000 行的 .ts：虚拟滚动 + 窗口高亮，DOM 不随文件变大，主线程不被排版卡死
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await page.locator(".msg a", { hasText: "tmp/big.ts" }).first().click();
   await until(async () => (await page.locator(".viewer-src").count()) === 1, 12000, "big preview");
-  const bigHl = await page.locator(".viewer-src.hl").count();
-  const bigSpans = await page.locator(".viewer-src code span").count();
-  const bigLen = (await page.locator(".viewer-src code").innerText()).length;
-  log("big hl:", bigHl, "spans:", bigSpans, "chars:", bigLen);
-  assert(bigHl === 0, "超过 200 KB 不该染色");
-  assert(bigSpans === 0, "超过 200 KB 不该产生 span");
-  assert(bigLen >= BIG_SRC.length - 4, `大文件内容仍在（${bigLen} / ${BIG_SRC.length}）`);
+  // 内容挂上后主线程应立刻能跑下一帧/下一个 task（整份 16000 行排版会拖到秒级）。
+  const bigLag = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const start = performance.now();
+        requestAnimationFrame(() => {
+          const raf = performance.now() - start;
+          setTimeout(() => resolve({ raf, task: performance.now() - start }), 0);
+        });
+      }),
+  );
+  const big = await page.evaluate(() => {
+    const pre = document.querySelector(".viewer-src");
+    const code = pre?.querySelector("code");
+    const gutterLines = pre?.querySelector(".ln-gutter")?.textContent.split("\n") ?? [];
+    return {
+      virt: pre?.classList.contains("virt") ?? false,
+      hlClass: pre?.classList.contains("hl") ?? false,
+      lang: pre?.getAttribute("data-lang") ?? "",
+      spans: code?.querySelectorAll("span").length ?? 0,
+      codeChars: code?.innerText.length ?? -1,
+      gutterLines: gutterLines.length,
+      gutterFirst: Number(gutterLines[0] ?? "0"),
+      domNodes: document.querySelectorAll("*").length,
+    };
+  });
+  log("big lag:", JSON.stringify(bigLag), "big:", JSON.stringify(big));
+  assert(big.virt, "大文件应走虚拟滚动（.viewer-src.virt）");
+  assert(big.hlClass && big.spans >= 1, `大文件窗口也要上色（hl=${big.hlClass} spans=${big.spans}）`);
+  assert(big.lang === "typescript", `大文件 data-lang 记下 typescript（拿到 ${big.lang}）`);
+  assert(big.gutterFirst === 1, `初始窗口从第 1 行开始（拿到 ${big.gutterFirst}）`);
+  assert(big.gutterLines < 300, `行号槽只渲染窗口（拿到 ${big.gutterLines} 行）`);
+  assert(big.codeChars < BIG_SRC.length / 4, `DOM 只放窗口文本（${big.codeChars} / ${BIG_SRC.length}）`);
+  assert(bigLag.task < 800, `大文件挂上后主线程不应长时间阻塞（task=${Math.round(bigLag.task)}ms @4x）`);
+  // 滚动到远处：行号与高亮都跟着窗口换，滚动位置不被重排顶回去。
+  const deep = await page.evaluate(async () => {
+    const body = document.querySelector(".viewer-body");
+    body.scrollTop = 100000;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const pre = document.querySelector(".viewer-src");
+    const gutterLines = pre.querySelector(".ln-gutter").textContent.split("\n");
+    return {
+      scrollTop: body.scrollTop,
+      first: Number(gutterLines[0]),
+      spans: pre.querySelectorAll("code span").length,
+      hl: pre.classList.contains("hl"),
+    };
+  });
+  log("big deep scroll:", JSON.stringify(deep));
+  assert(Math.abs(deep.scrollTop - 100000) < 5, `滚动位置保持（拿到 ${deep.scrollTop}）`);
+  assert(deep.first > 5000 && deep.first < 6000, `滚到 100000px 后行号跟着换（首行 ${deep.first}）`);
+  assert(deep.hl && deep.spans >= 1, "滚动后的窗口仍带高亮");
   await page.screenshot({ path: path.join(OUT, "3-preview-big.png") });
-  await page.keyboard.press("Escape");
+  // 右上方关闭按钮在 4x 降速下也要马上能点。
+  const tClose = Date.now();
+  await page.locator('.viewer-btn[title^="关闭"]').last().click({ timeout: 30000 });
+  await until(async () => (await page.locator(".viewer-src").count()) === 0, 8000, "big preview closed");
+  const closeMs = Date.now() - tClose;
+  log("big close click ms:", closeMs);
+  assert(closeMs < 1500, `关闭按钮不该点半天没反应（${closeMs}ms @4x）`);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   await sleep(200);
 
   // 6) Q-034：编辑态也上色（下层 <pre> 画字，textarea 自己的字透明，只留光标与选区）
