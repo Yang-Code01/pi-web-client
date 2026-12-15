@@ -4,7 +4,9 @@
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
 import type { BatchRunState } from "./batch-dialog.ts";
+import type { BatchSummary } from "./batch-record-dialog.ts";
 import { batchButtonState, dependentsMap } from "./order.ts";
+import { timeText } from "./runs.ts";
 
 export interface CaseColumnRow {
   group: string;
@@ -35,6 +37,8 @@ export interface CaseColumnOpts {
   groupRunnableCount: number;
   /** 当前组是否有批量执行记录（决定「显示记录」是否出现）。 */
   hasBatchRecords?: boolean;
+  /** 当前组最近一条批量记录的摘要（中栏显示「上次批量」概要）。 */
+  lastBatch?: BatchSummary | null;
   onFilter: (value: string) => void;
   onPick: (group: string, name: string) => void | Promise<void>;
   onRunAllGroup?: () => void;
@@ -60,21 +64,43 @@ export function caseColumn(o: CaseColumnOpts): HTMLElement {
   return slot;
 }
 
+function batchSummaryLabel(sum: BatchSummary): string {
+  const parts = [sum.status === "aborted" ? tr("已中止") : "", tr("{p1} 通过", { p1: sum.pass })];
+  if (sum.fail) parts.push(tr("{p1} 失败", { p1: sum.fail }));
+  if (sum.blocked) parts.push(tr("{p1} 受阻", { p1: sum.blocked }));
+  return tr("上次批量：{p1}", { p1: parts.filter(Boolean).join(" · ") });
+}
+
+function hasRecordEntry(o: CaseColumnOpts): boolean {
+  const batchBtn = Boolean(o.hasBatchRecords && o.onOpenBatchRecord);
+  const groupBtn = Boolean(o.onOpenGroupRecords && o.whole.length > 0);
+  return batchBtn || groupBtn || Boolean(o.lastBatch);
+}
+
+function paintRecordButtons(acts: HTMLElement, o: CaseColumnOpts): void {
+  if (o.hasBatchRecords && o.onOpenBatchRecord) {
+    acts.append(barButton(tr("显示记录"), "e2e-record-btn", o.onOpenBatchRecord));
+  }
+  if (o.onOpenGroupRecords && o.whole.length > 0) {
+    acts.append(barButton(tr("组记录与产物"), "e2e-record-btn", o.onOpenGroupRecords));
+  }
+  if (!o.lastBatch) return;
+  const note = el("span", "e2e-last-batch", batchSummaryLabel(o.lastBatch));
+  note.title = timeText(o.lastBatch.startedAt);
+  acts.append(note);
+}
+
 function suiteBar(o: CaseColumnOpts): HTMLElement | null {
   if (!o.group) return null;
   const listRunnable = o.rows.filter((r) => r.command.startsWith("pi-e2e:v1:"));
   const whole = o.groupRunnableCount;
   const activeSame = o.activeBatch?.status === "running" && o.activeBatch.group === o.group;
   const showRun = whole > 1 || activeSame;
-  const hasBatch = Boolean(o.hasBatchRecords && o.onOpenBatchRecord);
-  const hasRecord = hasBatch || Boolean(o.onOpenGroupRecords);
-  if (!showRun && !hasRecord) return null;
+  if (!showRun && !hasRecordEntry(o)) return null;
   const bar = el("div", "e2e-suite-bar");
   const acts = el("div", "e2e-suite-acts");
   if (showRun) paintRunButtons(acts, o, listRunnable, whole);
-  if (o.hasBatchRecords && o.onOpenBatchRecord)
-    acts.append(barButton(tr("显示记录"), "e2e-record-btn", o.onOpenBatchRecord));
-  if (o.onOpenGroupRecords) acts.append(barButton(tr("组记录与产物"), "e2e-record-btn", o.onOpenGroupRecords));
+  paintRecordButtons(acts, o);
   bar.append(el("span", "e2e-suite-bar-name", o.suite ?? o.group), acts);
   return bar;
 }
@@ -87,7 +113,7 @@ function barButton(label: string, extra: string, onclick: () => void): HTMLButto
 }
 
 function paintRunButtons(acts: HTMLElement, o: CaseColumnOpts, listRunnable: CaseColumnRow[], whole: number): void {
-  const st = batchButtonState(o.activeBatch, o.group, o.suite);
+  const st = batchButtonState(o.activeBatch, o.group);
   if (st.kind === "active") {
     const active = el(
       "button",

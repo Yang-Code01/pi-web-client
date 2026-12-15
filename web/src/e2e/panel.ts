@@ -545,6 +545,7 @@ export class E2eLibrary {
   private caseColumnOpts(): CaseColumnOpts {
     const group = this.group;
     const wholeRunnable = this.groupRunnable(group);
+    const lastBatch = group ? (this.batchSummaries.find((s) => s.group === group) ?? null) : null;
     return {
       host: this.els.cases,
       filter: this.filter,
@@ -558,6 +559,7 @@ export class E2eLibrary {
       whole: group ? this.cases.filter((c) => c.group === group).map((c) => c.name) : [],
       groupRunnableCount: wholeRunnable.length,
       hasBatchRecords: Boolean(group && this.batchSummaries.some((s) => s.group === group)),
+      lastBatch,
       onRunAllGroup: () => void this.runBatch(wholeRunnable, "group"),
       onRunList: (rows) => void this.runBatch(rows, "list"),
       onOpenBatchRecord: () => {

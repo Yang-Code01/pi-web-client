@@ -11694,4 +11694,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 批量记录每组只留 5 条，更早的会被截掉；总产物只汇总各 case 最近一次运行的产物；清理会清掉所有组的历史（不提供按组局部清理）；历史批量记录里的用例名不随单条用例改名/删除改写；快捷清理需要先结束运行中的任务。
 
-**验证。** `npm run test:e2e-lib`（e2e 存储单测新增批量账本截断/改名/删空/清理与统计按真实字节，帧级集成新增批量记录/中止/组记录/清理统计与写闸）；新增 `node probes/e2e-records.mjs`（静态页真 Chromium：中栏按钮三态、两个弹窗与清理确认，38 项断言）；`npm --prefix web run typecheck`（i18n 5743 键 ×3 语、ui-style、viewport、dialog-geom 新窗 id）、`npm run typecheck`、`npm run lint`、`npm run build`。
+**验证。** `npm run test:e2e-lib`（e2e 存储单测新增批量账本截断/改名/删空/清理与统计按真实字节，帧级集成新增批量记录/中止/组记录/清理统计与写闸）；新增 `node probes/e2e-records.mjs`（静态页真 Chromium：中栏按钮三态、两个弹窗与清理确认，41 项断言）；`npm --prefix web run typecheck`（i18n 5744 键 ×3 语、ui-style、viewport、dialog-geom 新窗 id）、`npm run typecheck`、`npm run lint`、`npm run build`。

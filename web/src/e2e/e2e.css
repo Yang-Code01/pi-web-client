@@ -708,6 +708,11 @@
   color: var(--danger);
 }
 
+.e2e-rd-pill.aborted {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
 .e2e-rd-elapsed {
   font: 12px/18px var(--mono);
   color: var(--dim);
@@ -1317,7 +1322,6 @@
   border-collapse: collapse;
   font-size: 12px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
 }
 
 .e2e-rec-table th {
@@ -1418,6 +1422,13 @@
 
 .e2e-suite-bar {
   flex-wrap: wrap;
+}
+
+.e2e-last-batch {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .e2e-clean-btn {

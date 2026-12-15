@@ -6492,4 +6492,5 @@ export const en: Dict = {
   "运行产物目录：{p1} 个 · 预计释放 {p2}": "Run artifact directories: {p1} · estimated free space: {p2}",
   还没有产物: "No artifacts yet",
   "重放那一次批量执行的用例队列、日志与产物": "Replay the batch queue, logs, and artifacts from that run",
+  "上次批量：{p1}": "Last batch: {p1}",
 };

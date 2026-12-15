@@ -76,6 +76,19 @@ const opts = {
   whole: ["case-a", "case-b", "case-c"],
   groupRunnableCount: 3,
   hasBatchRecords: true,
+  lastBatch: {
+    group: "G1",
+    id: "b1",
+    startedAt: 1797175416506,
+    endedAt: 1797175421506,
+    scope: "group",
+    suite: "S1",
+    status: "done",
+    total: 5,
+    pass: 4,
+    fail: 1,
+    blocked: 0,
+  },
   onFilter() {},
   onPick() {},
   onRunAllGroup: () => window.__hits.push("run-group"),
@@ -173,6 +186,11 @@ try {
   check("列表缩小时出现仅跑当前列表", (await slot.getByRole("button", { name: "仅跑当前列表（1）" }).count()) === 1);
   check("有记录时出现显示记录", (await slot.getByRole("button", { name: "显示记录" }).count()) === 1);
   check("组记录与产物常驻", (await slot.getByRole("button", { name: "组记录与产物" }).count()) === 1);
+  check(
+    "中栏显示最近一次批量概要",
+    ((await slot.locator(".e2e-last-batch").textContent()) ?? "").includes("上次批量：4 通过 · 1 失败"),
+    (await slot.locator(".e2e-last-batch").textContent()) ?? "",
+  );
   await slot.getByRole("button", { name: "一键全部执行（整组 3）" }).click();
   await slot.getByRole("button", { name: "仅跑当前列表（1）" }).click();
   await slot.getByRole("button", { name: "显示记录" }).click();
@@ -190,6 +208,10 @@ try {
   });
   check("无批量记录时隐藏显示记录", (await slot.getByRole("button", { name: "显示记录" }).count()) === 0);
   check("无批量记录时组记录与产物仍在", (await slot.getByRole("button", { name: "组记录与产物" }).count()) === 1);
+  await page.evaluate(() => {
+    window.__paintSlot({ hasBatchRecords: false, lastBatch: null, whole: [], groupRunnableCount: 0, rows: [] });
+  });
+  check("空组不显示组记录与产物", (await slot.getByRole("button", { name: "组记录与产物" }).count()) === 0);
 
   await page.evaluate(() => {
     window.__paintSlot({
@@ -271,13 +293,16 @@ try {
     "中止记录保留已跑完条目与受阻条目",
     (await recDlg.locator(".e2e-rd-left .e2e-badge").allTextContents()).join(",") === "通过,受阻",
   );
-  await recDlg.locator(".e2e-rd-left .e2e-rd-step").nth(1).click();
   check(
-    "受阻条目无日志时显示中止原因",
-    ((await recDlg.locator(".e2e-rd-log-pre").textContent()) ?? "").includes("已中止执行"),
+    "切历次记录保留同名选中（停在 case-b）",
+    ((await recDlg.locator(".e2e-rd-left .e2e-rd-step.selected").textContent()) ?? "").includes("case-b") &&
+      ((await recDlg.locator(".e2e-rd-log-pre").textContent()) ?? "").includes("已中止执行"),
   );
   await recDlg.locator(".e2e-rec-select").selectOption("0");
-  await recDlg.locator(".e2e-rd-left .e2e-rd-step").nth(1).click();
+  check(
+    "切回历次记录仍停在 case-b 的失败日志",
+    ((await recDlg.locator(".e2e-rd-log-pre").textContent()) ?? "").includes("boom-log"),
+  );
   await recDlg.getByRole("button", { name: "交给 Agent 修复" }).click();
   hits = await page.evaluate(() => window.__hits);
   check("交给 Agent 修复派回失败用例", hits.includes("rec-fix:G1/case-b"), hits.join(","));

@@ -118,7 +118,7 @@ test("Issue #1021：.ext-host 取消 max-width 锁死；批量按钮三态（idl
   assert.doesNotMatch(extHostBlock, /max-width:\s*960px/, ".ext-host 不应再写死 max-width: 960px");
 
   const { batchButtonState } = await import("../src/e2e/order.ts");
-  assert.equal(batchButtonState(null, "G1", null).kind, "idle");
+  assert.equal(batchButtonState(null, "G1").kind, "idle");
   const running = {
     id: "b1",
     group: "G1",
@@ -130,8 +130,8 @@ test("Issue #1021：.ext-host 取消 max-width 锁死；批量按钮三态（idl
       { name: "c", status: "pending" },
     ],
   };
-  assert.deepEqual(batchButtonState(running, "G1", "S1"), { kind: "active", done: 1, total: 3 });
-  assert.equal(batchButtonState(running, "G1", null).kind, "active");
-  assert.equal(batchButtonState(running, "G2", null).kind, "blocked");
-  assert.equal(batchButtonState({ ...running, status: "done" }, "G1", "S1").kind, "idle");
+  assert.deepEqual(batchButtonState(running, "G1"), { kind: "active", done: 1, total: 3 });
+  assert.equal(batchButtonState(running, "G1").kind, "active");
+  assert.equal(batchButtonState(running, "G2").kind, "blocked");
+  assert.equal(batchButtonState({ ...running, status: "done" }, "G1").kind, "idle");
 });

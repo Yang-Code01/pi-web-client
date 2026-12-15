@@ -7,7 +7,7 @@ import { attachWindowGeom } from "../dialoggeom.ts";
 import { tr } from "../i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "../modal.ts";
 import { icon } from "../icons.ts";
-import { formatBytes, type E2eRunState } from "./running-view.ts";
+import { artifactRow, openArtifactPath, runOutputText, type E2eRunState } from "./running-view.ts";
 import { timeText } from "./runs.ts";
 
 export interface BatchItemRecord {
@@ -59,22 +59,13 @@ function scopeLabel(scope: BatchRecord["scope"]): string {
   return scope === "group" ? tr("整组") : tr("当前列表");
 }
 
-const KIND_KEY: Record<string, string> = { image: "图片", video: "视频", log: "日志" };
-
-function kindLabel(kind: string): string {
-  return KIND_KEY[kind] ? tr(KIND_KEY[kind]) : tr("文件");
-}
-
 function recordTitle(record: BatchRecord): string {
   return record.suite ? `${record.group} / ${record.suite}` : record.group;
 }
 
 function itemLogText(item: BatchItemRecord): string {
-  const runLog = item.run?.steps?.find((s) => s.id === "run")?.log?.trim();
-  if (runLog) return runLog;
-  const tail = item.run?.tail?.trim();
-  if (tail) return tail;
-  if (item.run?.summary?.trim()) return item.run.summary.trim();
+  const text = runOutputText(item.run);
+  if (text) return text;
   return item.error ?? tr("本次运行没有日志");
 }
 
@@ -202,12 +193,17 @@ export class E2eBatchRecordDialog {
       if (one.id === cur.id) opt.selected = true;
       sel.append(opt);
     });
-    sel.onchange = () => {
-      this.idx = Number(sel.value) || 0;
-      this.selected = 0;
-      this.paint();
-    };
+    sel.onchange = () => this.switchTo(Number(sel.value) || 0);
     return sel;
+  }
+
+  private switchTo(idx: number): void {
+    const curName = this.record()?.items[this.selected]?.name;
+    this.idx = idx;
+    const items = this.record()?.items ?? [];
+    const found = curName ? items.findIndex((one) => one.name === curName) : -1;
+    this.selected = found >= 0 ? found : 0;
+    this.paint();
   }
 
   private paintSplit(record: BatchRecord): HTMLElement {
@@ -261,28 +257,9 @@ export class E2eBatchRecordDialog {
       return card;
     }
     const list = el("div", "e2e-rec-art-list");
-    for (const a of arts) {
-      const btn = el("button", "e2e-rd-art-open", "");
-      btn.type = "button";
-      btn.title = a.path;
-      btn.append(
-        el("span", `e2e-rd-art-kind ${a.kind}`, kindLabel(a.kind)),
-        el("span", "e2e-rd-art-rel", a.rel),
-        el("span", "e2e-rd-art-size", formatBytes(a.size)),
-      );
-      btn.onclick = () => this.openArtifact(a.path);
-      list.append(btn);
-    }
+    for (const a of arts) list.append(artifactRow(a, (path) => openArtifactPath(path, this.host)));
     card.append(list);
     return card;
-  }
-
-  private openArtifact(path: string): void {
-    if (this.host.openPreview) this.host.openPreview(path);
-    else {
-      void navigator.clipboard?.writeText(path);
-      this.host.flash?.(tr("已复制路径"));
-    }
   }
 
   private paintFoot(record: BatchRecord): HTMLElement {

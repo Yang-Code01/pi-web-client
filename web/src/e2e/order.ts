@@ -99,7 +99,6 @@ export type BatchButtonState =
 export function batchButtonState(
   active: BatchButtonSnapshot | null | undefined,
   group: string | null,
-  _suite?: string | null,
 ): BatchButtonState {
   if (active?.status !== "running") return { kind: "idle" };
   if (active.group === group) {

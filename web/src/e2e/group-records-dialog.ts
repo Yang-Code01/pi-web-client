@@ -11,7 +11,15 @@ import { icon } from "../icons.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "../modal.ts";
 import { topoSortCases } from "./order.ts";
 import type { E2eRun } from "./panel.ts";
-import { formatBytes, formatElapsed, snapshotFromRun, type E2eArtifact } from "./running-view.ts";
+import {
+  artifactRow,
+  formatBytes,
+  formatElapsed,
+  openArtifactPath,
+  runOutputText,
+  snapshotFromRun,
+  type E2eArtifact,
+} from "./running-view.ts";
 import { timeText } from "./runs.ts";
 
 export interface GroupRecordCase {
@@ -41,12 +49,9 @@ function durationOf(latest: E2eRun | null): string {
 
 function logOf(c: GroupRecordCase): string {
   if (!c.latest) return "";
-  const snap = snapshotFromRun(c.group, c.name, c.latest);
-  const stepLog = snap.steps?.find((s) => s.id === "run")?.log?.trim();
-  if (stepLog) return stepLog;
-  const anyLog = snap.steps?.find((s) => s.log?.trim())?.log?.trim();
-  if (anyLog) return anyLog;
-  return snap.tail?.trim() || c.latest.note || tr("没有日志");
+  const text = runOutputText(snapshotFromRun(c.group, c.name, c.latest));
+  if (text) return text;
+  return c.latest.note || tr("没有日志");
 }
 
 function artifactsOf(c: GroupRecordCase): E2eArtifact[] {
@@ -57,13 +62,6 @@ function artifactsOf(c: GroupRecordCase): E2eArtifact[] {
 function resultBadge(latest: E2eRun | null): HTMLElement {
   if (!latest) return el("span", "e2e-badge", tr("未执行"));
   return el("span", `e2e-badge ${latest.result}`, tr(RESULT_KEY[latest.result]));
-}
-
-function kindLabel(kind: E2eArtifact["kind"]): string {
-  if (kind === "image") return tr("图片");
-  if (kind === "video") return tr("视频");
-  if (kind === "log") return tr("日志");
-  return tr("文件");
 }
 
 export class E2eGroupRecordsDialog {
@@ -239,31 +237,8 @@ export class E2eGroupRecordsDialog {
       el("span", "e2e-rec-art-count", tr("{p1} 个 · {p2}", { p1: arts.length, p2: formatBytes(bytes) })),
     );
     box.append(head);
-    for (const a of arts) box.append(this.paintArtifactRow(a));
+    for (const a of arts) box.append(artifactRow(a, (path) => openArtifactPath(path, this.host)));
     return box;
-  }
-
-  private paintArtifactRow(a: E2eArtifact): HTMLElement {
-    const row = el("div", "e2e-rd-art-row");
-    const open = el("button", "e2e-rd-art-open");
-    open.type = "button";
-    open.title = a.path;
-    open.append(
-      el("span", `e2e-rd-art-kind ${a.kind}`, kindLabel(a.kind)),
-      el("span", "e2e-rd-art-rel", a.rel),
-      el("span", "e2e-rd-art-size", formatBytes(a.size)),
-    );
-    open.onclick = () => this.openArtifact(a.path);
-    row.append(open);
-    return row;
-  }
-
-  private openArtifact(path: string): void {
-    if (this.host.openPreview) this.host.openPreview(path);
-    else {
-      void navigator.clipboard?.writeText(path);
-      this.host.flash?.(tr("已复制路径"));
-    }
   }
 
   private paintFoot(): HTMLElement {
