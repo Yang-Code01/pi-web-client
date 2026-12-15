@@ -27,6 +27,16 @@ const MAX_CONCURRENCY = 8;
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
 
+/**
+ * git 载体元数据（issue #1027 / D585）：仓库 URL + 当时的 commit。
+ * 安装账本里记它（PR①）；公告 / 清单里的 git 条目也带同一形状（PR③ 双写）。
+ * peer 侧不能 import bridge（依赖方向白名单），所以两边各自 normalize 一份，形状一致。
+ */
+export interface MarketGitRef {
+  url: string;
+  commit: string;
+}
+
 export interface MarketRecord {
   schema: string;
   action: "publish";
@@ -95,6 +105,8 @@ export interface InstalledRecord {
   type: MarketType;
   name: string;
   path: string | null;
+  /** git 技能才有（issue #1027）：仓库 URL + 装的那个 commit；v1 行为 undefined。 */
+  git?: MarketGitRef;
 }
 /** 页面看到的一行：公告 + 谁有字节 + 本机是否装过。 */
 export interface MarketItem extends MarketRecord {
@@ -119,6 +131,19 @@ const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const sha = (buf: Buffer): string => crypto.createHash("sha256").update(buf).digest("hex");
 const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id}`;
+
+/**
+ * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
+ * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
+ */
+export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as { url?: unknown; commit?: unknown };
+  const url = typeof o.url === "string" ? o.url.trim().slice(0, 2000) : "";
+  const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
+  if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
+  return { url, commit };
+}
 /** 比较 (version, at)，墓碑与公告共用一个单调序（D248 R7）。 */
 function rank(r: { version: number; at: number }): [number, number] {
   return [num(r.version), num(r.at)];
@@ -199,7 +224,12 @@ function ledgerPath(scope: "global" | "project", cwd: string | null): string {
 }
 function readLedger(file: string): InstalledRecord[] {
   const rows = readJson<unknown>(file, []);
-  return Array.isArray(rows) ? (rows as InstalledRecord[]) : [];
+  if (!Array.isArray(rows)) return [];
+  // SAFETY: 账本是自己 writeJson 写的、下面已逐行收窄成对象；缺字段由 InstalledRecord 的
+  // 消费方（列表 / 卸载）容忍，git 字段另过 normalizeGitRef，不在这里逐字段重建。
+  return rows
+    .filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object" && !Array.isArray(r))
+    .map((r) => ({ ...(r as unknown as InstalledRecord), git: normalizeGitRef(r.git) }));
 }
 export function installedAll(cwd: string | null): InstalledRecord[] {
   return [...readLedger(ledgerPath("global", cwd)), ...readLedger(ledgerPath("project", cwd))];
