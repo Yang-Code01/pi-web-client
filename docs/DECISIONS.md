@@ -11703,11 +11703,12 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。**
 
 - 新增 `web/src/code-view.ts`：小文件（≤200 KB 且 ≤1200 行）保持整份 `<pre class="viewer-src">` 渲染；大文件走虚拟滚动，只在 `.viewer-body` 的滚动窗口附近渲染约 `视口行数 + 2×60` 行（按 30 行量化重算，用上下 padding 撑出总高度），行号与代码同步替换。
-- 窗口文本（含上下 overscan 作为多行注释上下文）单独送 `highlightFragment`，所以大文件不再因为整份超过 `HL_MAX_BYTES` 而失掉高亮；未知语言/高亮器抛错仍保持纯文本。
-- `Viewer` 上挂 `codeView` 句柄，`paintViewer` 开头与 `closeViewer` 里 `destroy()`：摘 scroll 监听、`ResizeObserver`、rAF；`.viewer-src.virt { overflow-anchor: none }` 防止窗口内容替换时滚动锚点乱跳。
+- 窗口文本（含上下 overscan 作为多行注释上下文）单独送 `highlightFragment`，所以大文件不再因为整份超过 `HL_MAX_BYTES` 而失掉高亮；窗口本身超过 200 KB（单行巨型文件或超长行）时按换行/空格/`,`/`;`/`}` 的安全边界切成小块分别高亮再拼接。未知语言/高亮器抛错仍保持纯文本。
+- `Viewer` 上挂 `codeView` 句柄，`paintViewer` 开头与 `closeViewer` 里 `destroy()`：摘 scroll 监听、`ResizeObserver`、rAF；`.viewer-src.virt { overflow-anchor: none }` 防止窗口内容替换时滚动锚点乱跳。基础内边距与行高从计算样式量取，不复制 CSS 里的 `12px` / `18.6px` 常量。
+- `.viewer-src code { font: inherit }`：`code` 默认吃 UA 的 `monospace`，和行号槽的 `--mono` 字体度量差 2px，首行基线对不齐；改为继承父级字体栈后实测对齐差 0px。
 
 **为什么不是提高 `HL_MAX_BYTES`。** 只调阈值会把整份 517 KB 的 hljs 输出（实测 1.96 MB HTML / 39816 个 span）和 25305 行 DOM 一起塞进页面，主线程照样卡、只是多了颜色。虚拟滚动把 DOM 与高亮量都压到视口窗口这一小截，打开和关闭都即时。
 
 **代价 / 可改。** 大文件预览里 DOM 只有当前窗口，`Ctrl+A`/复制只拿到已渲染的窗口行；窗口边界处的跨行语法（超过 60 行 overscan 的长块注释）可能着色不完整。阈值（200 KB / 1200 行 / overscan 60 / 量化 30）都是可改默认值。
 
-**验证。** `node probes/round22-hl.mjs`：208 KB / 16000 行 `.ts` 现在 `.viewer-src.virt` + `.hl` + `data-lang=typescript`，窗口 span 308、DOM 文本 2001 字符（vs 源 224000）、行号窗 154 行；4x 降速挂载后 task 77ms、滚到 100000px 后行号换到 5311 且仍有 308 个 span、关闭按钮 151ms 可点（修复前同一 556 KB CSS 2.2s 卡顿）；小 `.ts`/`.txt`/围栏/编辑态高亮断言照旧。另以真实 517793 字符 CSS 手测：spans 209、lag 87ms、开+立即关 589ms。
+**验证。** `node probes/round22-hl.mjs`：208 KB / 16000 行 `.ts` 现在 `.viewer-src.virt` + `.hl` + `data-lang=typescript`，窗口 span 308、DOM 文本 2001 字符（vs 源 224000）、行号窗 154 行，且断言行号首行与代码首行对齐、`scrollHeight = 总行数 × 行高 + 上下内边距`；~350 KB 的大 CSS 同样虚拟滚动且 `data-lang=css` 有 span；单行 >200 KB 的 `.js` 按边界切片后仍有 span 且 `innerText` 字符数与源一致；4x 降速挂载后 task 77ms、滚到 100000px 后行号换到 5311 且仍有 308 个 span、关闭按钮 151ms 可点（修复前同一 556 KB CSS 2.2s 卡顿）；小 `.ts`/`.txt`/围栏/编辑态高亮断言照旧。另以真实 517793 字符 CSS 手测：spans 209、lag 87ms、开+立即关 589ms。

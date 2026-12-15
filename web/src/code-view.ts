@@ -5,6 +5,7 @@
  * highlight.js 超过 200 KB 就整份放弃高亮。虚拟滚动把 DOM 和排版压到百来行，高亮也只做
  * 当前窗口（窗口自带上下 overscan，多行注释这类跨行语法不会轻易被截断）。
  */
+import { createEl as el } from "./chat.ts";
 import { highlightFragment, HL_MAX_BYTES, langOf } from "./highlight.ts";
 
 export interface CodeView {
@@ -15,17 +16,10 @@ export interface CodeView {
 const VIRTUAL_LINES = 1200;
 const OVERSCAN = 60;
 const QUANTUM = 30;
-const BASE_PAD = 12;
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+const FALLBACK_LINE_HEIGHT = 18.6;
 
 /** 超过 200 KB 或行数超过阈值就走虚拟滚动；数行数遇到阈值就停，不扫完整份文本。 */
-export function shouldVirtualize(text: string): boolean {
+function shouldVirtualize(text: string): boolean {
   if (text.length > HL_MAX_BYTES) return true;
   let lines = 1;
   for (let i = 0; i < text.length && lines <= VIRTUAL_LINES; i++) {
@@ -34,22 +28,64 @@ export function shouldVirtualize(text: string): boolean {
   return lines > VIRTUAL_LINES;
 }
 
-/** Q-031: 代码/配置类文件按扩展名上色；不认识的语言、小文件整份高亮。 */
-function mountPlainPreview(body: HTMLElement, text: string, name: string): void {
-  const pre = el("pre", "viewer-src");
-  const hl = highlightFragment(text, name);
-  const lines = text.split(/\r?\n/);
-  const gutter = el("div", "ln-gutter", lines.map((_, k) => k + 1).join("\n"));
+/**
+ * 高亮一段窗口文本。窗口通常只有几 KB；单行巨型文件或超长行可能让窗口本身仍超过
+ * `HL_MAX_BYTES`，这时按安全边界切成 <=200 KB 的片分别高亮再拼接，避免又被整份拒绝。
+ */
+function highlightWindow(text: string, name: string): DocumentFragment | null {
+  if (text.length <= HL_MAX_BYTES) return highlightFragment(text, name);
+  const frag = document.createDocumentFragment();
+  let off = 0;
+  while (off < text.length) {
+    let end = Math.min(text.length, off + HL_MAX_BYTES);
+    if (end < text.length) {
+      const floor = off + Math.floor(HL_MAX_BYTES * 0.75);
+      for (let i = end - 1; i >= floor; i--) {
+        const c = text.charCodeAt(i);
+        if (c === 10 || c === 32 || c === 44 || c === 59 || c === 125) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    const part = highlightFragment(text.slice(off, end), name);
+    if (!part) return null;
+    frag.append(part);
+    off = end;
+  }
+  return frag;
+}
+
+function makeSurface(virt: boolean): { pre: HTMLPreElement; gutter: HTMLDivElement; code: HTMLElement } {
+  const pre = el("pre", virt ? "viewer-src virt" : "viewer-src");
+  const gutter = el("div", "ln-gutter");
+  gutter.setAttribute("aria-hidden", "true");
   const code = el("code");
-  if (hl === null) {
-    code.textContent = text;
-  } else {
+  pre.append(gutter, code);
+  return { pre, gutter, code };
+}
+
+function setHighlight(pre: HTMLPreElement, code: HTMLElement, text: string, name: string): void {
+  const frag = highlightWindow(text, name);
+  if (frag) {
     code.className = "hl";
-    code.append(hl);
+    code.replaceChildren(frag);
     pre.classList.add("hl");
     pre.dataset.lang = langOf(name) ?? "";
+  } else {
+    code.className = "";
+    code.textContent = text;
+    pre.classList.remove("hl");
+    delete pre.dataset.lang;
   }
-  pre.append(gutter, code);
+}
+
+/** Q-031: 代码/配置类文件按扩展名上色；不认识的语言、小文件整份高亮。 */
+function mountPlainPreview(body: HTMLElement, text: string, name: string): void {
+  const { pre, gutter, code } = makeSurface(false);
+  const lines = text.split(/\r?\n/);
+  gutter.textContent = lines.map((_, k) => k + 1).join("\n");
+  setHighlight(pre, code, text, name);
   body.append(pre);
 }
 
@@ -61,6 +97,7 @@ class VirtualCodeView implements CodeView {
   private readonly gutter: HTMLDivElement;
   private readonly code: HTMLElement;
   private readonly lh: number;
+  private readonly basePad: number;
   private readonly ro: ResizeObserver;
   private start = -1;
   private end = -1;
@@ -71,13 +108,14 @@ class VirtualCodeView implements CodeView {
     this.body = body;
     this.name = name;
     this.lines = text.split(/\r?\n/);
-    this.pre = el("pre", "viewer-src virt");
-    this.gutter = el("div", "ln-gutter");
-    this.gutter.setAttribute("aria-hidden", "true");
-    this.code = el("code");
-    this.pre.append(this.gutter, this.code);
-    body.append(this.pre);
-    this.lh = parseFloat(getComputedStyle(this.pre).lineHeight) || 18.6;
+    const { pre, gutter, code } = makeSurface(true);
+    this.pre = pre;
+    this.gutter = gutter;
+    this.code = code;
+    body.append(pre);
+    this.lh = parseFloat(getComputedStyle(pre).lineHeight) || FALLBACK_LINE_HEIGHT;
+    // 基础上下内边距从这里量，不照抄 CSS 里的 12px；改了样式滚动高度也不会悄悄错位。
+    this.basePad = parseFloat(getComputedStyle(code).paddingTop) || 0;
     this.ro = new ResizeObserver(() => this.paint());
     this.ro.observe(body);
     body.addEventListener("scroll", this.onScroll, { passive: true });
@@ -104,23 +142,11 @@ class VirtualCodeView implements CodeView {
     this.start = s;
     this.end = e;
     const shown = this.lines.slice(s, e);
-    const chunk = shown.join("\n");
-    const frag = highlightFragment(chunk, this.name);
     const sx = this.code.scrollLeft;
-    if (frag) {
-      this.code.className = "hl";
-      this.code.replaceChildren(frag);
-      this.pre.classList.add("hl");
-      this.pre.dataset.lang = langOf(this.name) ?? "";
-    } else {
-      this.code.className = "";
-      this.code.textContent = chunk;
-      this.pre.classList.remove("hl");
-      delete this.pre.dataset.lang;
-    }
+    setHighlight(this.pre, this.code, shown.join("\n"), this.name);
     this.gutter.textContent = shown.map((_, k) => s + k + 1).join("\n");
-    const top = `${BASE_PAD + s * this.lh}px`;
-    const bottom = `${BASE_PAD + (total - e) * this.lh}px`;
+    const top = `${this.basePad + s * this.lh}px`;
+    const bottom = `${this.basePad + (total - e) * this.lh}px`;
     for (const cell of [this.gutter, this.code]) {
       cell.style.paddingTop = top;
       cell.style.paddingBottom = bottom;

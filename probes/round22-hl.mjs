@@ -36,6 +36,8 @@ export async function load(file: string, size = 4096): Promise<string> {
 `;
 const TXT_SRC = "这是纯文本，没有语言。\n第二行 const x = 1;\n";
 const BIG_SRC = "const x = 1;\n".repeat(16000); // 208 KB，越过 200 KB 阈值
+const BIG_CSS = ".rule { color: var(--accent); /* 注释 */ }\n".repeat(8000); // ~350 KB，复现用户预览的 CSS
+const LONG_JS = `const s = "${"x".repeat(210 * 1024)}";`; // 单行 >200 KB：窗口本身就是整份，仍须高亮
 const FENCE_TS = "```ts\nexport const answer: number = 42;\n```";
 const FENCE_UNKNOWN = "```zzz\nplain words stay plain\n```";
 
@@ -43,6 +45,8 @@ const FILES = {
   "src/app.ts": { name: "app.ts", abs: `${CWD}/src/app.ts`, text: TS_SRC, kind: "text" },
   "tmp/a.txt": { name: "a.txt", abs: `${CWD}/tmp/a.txt`, text: TXT_SRC, kind: "text" },
   "tmp/big.ts": { name: "big.ts", abs: `${CWD}/tmp/big.ts`, text: BIG_SRC, kind: "text" },
+  "tmp/big.css": { name: "big.css", abs: `${CWD}/tmp/big.css`, text: BIG_CSS, kind: "text" },
+  "tmp/long.js": { name: "long.js", abs: `${CWD}/tmp/long.js`, text: LONG_JS, kind: "text" },
 };
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -105,7 +109,7 @@ const ITEMS = [
     kind: "assistant",
     id: "a1",
     ts: Date.now() - 50_000,
-    text: `${FENCE_TS}\n\n再看这个：\n\n${FENCE_UNKNOWN}\n\n文件：src/app.ts 与 tmp/a.txt、tmp/big.ts`,
+    text: `${FENCE_TS}\n\n再看这个：\n\n${FENCE_UNKNOWN}\n\n文件：src/app.ts 与 tmp/a.txt、tmp/big.ts、tmp/big.css、tmp/long.js`,
   },
 ];
 
@@ -307,10 +311,26 @@ try {
         });
       }),
   );
-  const big = await page.evaluate(() => {
+  const big = await page.evaluate((totalLines) => {
+    const body = document.querySelector(".viewer-body");
     const pre = document.querySelector(".viewer-src");
     const code = pre?.querySelector("code");
-    const gutterLines = pre?.querySelector(".ln-gutter")?.textContent.split("\n") ?? [];
+    const gutter = pre?.querySelector(".ln-gutter");
+    const gutterLines = gutter?.textContent.split("\n") ?? [];
+    const lh = parseFloat(getComputedStyle(pre).lineHeight);
+    const pad = parseFloat(getComputedStyle(code).paddingTop);
+    const firstCharTop = (root) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const node = walker.nextNode();
+      if (!node) return null;
+      const at = Math.max(0, (node.textContent ?? "").search(/\S/));
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      return range.getBoundingClientRect().top;
+    };
+    const codeTop = firstCharTop(code);
+    const gutterTop = firstCharTop(gutter);
     return {
       virt: pre?.classList.contains("virt") ?? false,
       hlClass: pre?.classList.contains("hl") ?? false,
@@ -320,8 +340,11 @@ try {
       gutterLines: gutterLines.length,
       gutterFirst: Number(gutterLines[0] ?? "0"),
       domNodes: document.querySelectorAll("*").length,
+      align: codeTop === null || gutterTop === null ? -1 : Math.abs(codeTop - gutterTop),
+      scrollHeight: body?.scrollHeight ?? -1,
+      expectedHeight: totalLines * lh + 2 * pad,
     };
-  });
+  }, BIG_SRC.split("\n").length);
   log("big lag:", JSON.stringify(bigLag), "big:", JSON.stringify(big));
   assert(big.virt, "大文件应走虚拟滚动（.viewer-src.virt）");
   assert(big.hlClass && big.spans >= 1, `大文件窗口也要上色（hl=${big.hlClass} spans=${big.spans}）`);
@@ -329,6 +352,11 @@ try {
   assert(big.gutterFirst === 1, `初始窗口从第 1 行开始（拿到 ${big.gutterFirst}）`);
   assert(big.gutterLines < 300, `行号槽只渲染窗口（拿到 ${big.gutterLines} 行）`);
   assert(big.codeChars < BIG_SRC.length / 4, `DOM 只放窗口文本（${big.codeChars} / ${BIG_SRC.length}）`);
+  assert(big.align >= 0 && big.align < 2, `行号首行与代码首行对齐（差 ${big.align}px）`);
+  assert(
+    Math.abs(big.scrollHeight - big.expectedHeight) < 3,
+    `滚动高度 = 总行数 × 行高 + 上下内边距（${big.scrollHeight} vs ${big.expectedHeight.toFixed(1)}）`,
+  );
   assert(bigLag.task < 800, `大文件挂上后主线程不应长时间阻塞（task=${Math.round(bigLag.task)}ms @4x）`);
   // 滚动到远处：行号与高亮都跟着窗口换，滚动位置不被重排顶回去。
   const deep = await page.evaluate(async () => {
@@ -357,6 +385,55 @@ try {
   log("big close click ms:", closeMs);
   assert(closeMs < 1500, `关闭按钮不该点半天没反应（${closeMs}ms @4x）`);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await sleep(200);
+
+  // 5b) 大 CSS（用户报的那类文件）：虚拟滚动 + CSS 语法上色
+  await page.locator(".msg a", { hasText: "tmp/big.css" }).first().click();
+  await until(async () => (await page.locator(".viewer-src.virt").count()) === 1, 12000, "big css preview");
+  const bigCss = await page.evaluate(() => {
+    const pre = document.querySelector(".viewer-src");
+    const code = pre?.querySelector("code");
+    return {
+      virt: pre?.classList.contains("virt") ?? false,
+      hlClass: pre?.classList.contains("hl") ?? false,
+      lang: pre?.getAttribute("data-lang") ?? "",
+      spans: code?.querySelectorAll("span").length ?? 0,
+      chars: code?.innerText.length ?? -1,
+      gutterLines: pre?.querySelector(".ln-gutter")?.textContent.split("\n").length ?? 0,
+    };
+  });
+  log("big css:", JSON.stringify(bigCss));
+  assert(bigCss.virt, "大 CSS 应走虚拟滚动");
+  assert(bigCss.hlClass && bigCss.spans >= 1, `大 CSS 窗口要上色（hl=${bigCss.hlClass} spans=${bigCss.spans}）`);
+  assert(bigCss.lang === "css", `大 CSS data-lang 记下 css（拿到 ${bigCss.lang}）`);
+  assert(bigCss.gutterLines < 300 && bigCss.chars < BIG_CSS.length / 4, "大 CSS 只渲染视口附近的行");
+  await page.screenshot({ path: path.join(OUT, "3b-preview-big-css.png") });
+  await page.locator('.viewer-btn[title^="关闭"]').last().click();
+  await until(async () => (await page.locator(".viewer-src").count()) === 0, 8000, "big css preview closed");
+  await sleep(150);
+
+  // 5c) 单行 >200 KB 的 .js：窗口本身就是整份，切片高亮后仍有色、文字不丢
+  await page.locator(".msg a", { hasText: "tmp/long.js" }).first().click();
+  await until(async () => (await page.locator(".viewer-src.virt").count()) === 1, 12000, "long line preview");
+  const longLine = await page.evaluate(() => {
+    const pre = document.querySelector(".viewer-src");
+    const code = pre?.querySelector("code");
+    return {
+      hlClass: pre?.classList.contains("hl") ?? false,
+      lang: pre?.getAttribute("data-lang") ?? "",
+      spans: code?.querySelectorAll("span").length ?? 0,
+      chars: code?.innerText.length ?? -1,
+    };
+  });
+  log("long line:", JSON.stringify(longLine));
+  assert(
+    longLine.hlClass && longLine.spans >= 1,
+    `单行 >200KB 也要上色（hl=${longLine.hlClass} spans=${longLine.spans}）`,
+  );
+  assert(longLine.lang === "javascript", `单行大文件 data-lang 记下 javascript（拿到 ${longLine.lang}）`);
+  assert(longLine.chars === LONG_JS.length, `单行大文件文字不能丢（${longLine.chars} / ${LONG_JS.length}）`);
+  await page.locator('.viewer-btn[title^="关闭"]').last().click();
+  await until(async () => (await page.locator(".viewer-src").count()) === 0, 8000, "long line preview closed");
   await sleep(200);
 
   // 6) Q-034：编辑态也上色（下层 <pre> 画字，textarea 自己的字透明，只留光标与选区）
