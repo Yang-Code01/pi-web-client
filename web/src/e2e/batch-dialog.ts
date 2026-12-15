@@ -31,6 +31,7 @@ export interface BatchRunState {
 export interface BatchDialogHost {
   onAbort: (batchId: string) => void;
   onAgentFix: (group: string, name: string) => void;
+  onShowRecord?: (group: string) => void;
   openPreview?: (path: string) => void;
   flash?: (text: string) => void;
 }
@@ -273,6 +274,12 @@ export class E2eBatchDialog {
           };
           acts.append(fix);
         }
+      }
+      if (this.host.onShowRecord) {
+        const rec = el("button", "btn ghost", tr("显示记录"));
+        rec.type = "button";
+        rec.onclick = () => this.host.onShowRecord?.(state.group);
+        acts.append(rec);
       }
       const done = el("button", "btn primary", tr("完成"));
       done.type = "button";

@@ -38,6 +38,7 @@ node probes/switch-short-tail.mjs                                     # 切到�
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
 npm run test:e2e-lib                                                 # 回归用例库：存储 / 市场包 / 便携写法 / MCP 自包含包跨目录执行与回写
 node probes/e2e-result-buttons.mjs                                    # 用例库结果按钮：240px 窄栏 + 长备注下仍是横排、6px 方角、点击派回对应那一条（D584）
+node probes/e2e-records.mjs                                           # 用例库批量执行记录/组记录与产物弹窗/清理确认：静态页真 Chromium（D585）
 node --experimental-strip-types bridge/tests/e2e-bundle-unit.mjs --python-smoke  # 可选：uv + Python 3.14 虚拟环境与复用，可能下载
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行

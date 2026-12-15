@@ -25,6 +25,8 @@ process.env.PI_WEB_STATE = stateRoot;
 const { asText, checkName, looksLikeTicket, RUN_KEEP } = await import("../src/e2e/model.ts");
 const { e2eRoot, listCases, readCase, recordRun, removeCase, renameGroup, runsRoot, saveCase } =
   await import("../src/e2e/store.ts");
+const { BATCH_KEEP, allBatchSummaries, batchesRoot, readBatches, recordBatch } = await import("../src/e2e/batch.ts");
+const { artifactsRoot, cleanAll, cleanStats } = await import("../src/e2e/clean.ts");
 
 // 收尾删掉临时状态目录（node:test 下断言失败也是一次正常退出，照样走这里）。
 process.on("exit", () => {
@@ -41,6 +43,8 @@ const FIX = { group: "ABC-123", name: "登录后能进首页" };
 beforeEach(() => {
   fs.rmSync(e2eRoot(), { recursive: true, force: true });
   fs.rmSync(runsRoot(), { recursive: true, force: true });
+  fs.rmSync(batchesRoot(), { recursive: true, force: true });
+  fs.rmSync(artifactsRoot(), { recursive: true, force: true });
   saveCase({ ...FIX, meta: { command: "npm run e2e:login", cwd: "/tmp", expect: "进首页" } });
 });
 
@@ -203,4 +207,102 @@ test("新建（create）撞上已有用例：报错，不覆盖", () => {
 
 test("非法名字不进盘", () => {
   assert.throws(() => saveCase({ group: "a/b", name: "x" }), /不能包含/);
+});
+
+const batchSnapshot = {
+  group: FIX.group,
+  name: FIX.name,
+  stage: "run",
+  status: "pass",
+  startedAt: 1000,
+  endedAt: 2000,
+  log: "",
+  tail: "ok",
+  steps: [{ id: "run", status: "done", log: "ok" }],
+  artifacts: [{ name: "a.png", rel: "output/a.png", path: "/tmp/a.png", size: 3, kind: "image" }],
+};
+
+test("批量执行记录：每组只留最近 5 条，摘要只带计数不带快照", () => {
+  for (let i = 0; i < BATCH_KEEP + 2; i++) {
+    recordBatch({
+      id: `b${i}`,
+      group: FIX.group,
+      suite: "",
+      scope: "group",
+      status: "done",
+      startedAt: 1000 + i,
+      endedAt: 2000 + i,
+      items: [{ name: FIX.name, status: i === 0 ? "fail" : "pass", run: batchSnapshot }],
+    });
+  }
+  const list = readBatches(FIX.group);
+  assert.equal(list.length, BATCH_KEEP);
+  assert.equal(list[0].id, `b${BATCH_KEEP + 1}`);
+  assert.equal(list[0].items[0].run?.steps?.[0]?.log, "ok");
+  const sum = allBatchSummaries().find((x) => x.group === FIX.group && x.id === `b${BATCH_KEEP + 1}`);
+  assert.ok(sum, "摘要应包含最新一条批量记录");
+  assert.equal(sum.total, 1);
+  assert.equal(sum.fail, 0);
+  assert.equal(Object.hasOwn(sum, "items"), false);
+});
+
+test("批量记录随改组名搬走；组删空收掉，删单条不改写历史", () => {
+  recordBatch({
+    id: "b1",
+    group: FIX.group,
+    suite: "",
+    scope: "group",
+    status: "done",
+    startedAt: 1000,
+    endedAt: 2000,
+    items: [{ name: FIX.name, status: "pass" }],
+  });
+  renameGroup(FIX.group, "ABC-456");
+  assert.equal(readBatches(FIX.group).length, 0);
+  assert.equal(readBatches("ABC-456").length, 1);
+  saveCase({ group: "ABC-456", name: "第二条" });
+  removeCase("ABC-456", FIX.name);
+  assert.equal(readBatches("ABC-456").length, 1, "删单条不改写历史批量记录");
+  removeCase("ABC-456", "第二条");
+  assert.equal(readBatches("ABC-456").length, 0, "组删空后批量记录一起收掉");
+});
+
+test("一键清理：清空回归记录、批量记录与整个 e2e-artifacts，用例文件不动；统计按真实磁盘占用", () => {
+  recordRun(FIX.group, FIX.name, { result: "pass", note: "via agent" });
+  recordBatch({
+    id: "b1",
+    group: FIX.group,
+    suite: "",
+    scope: "group",
+    status: "aborted",
+    startedAt: 1000,
+    endedAt: 2000,
+    items: [{ name: FIX.name, status: "blocked", error: "已中止执行" }],
+  });
+  const artRoot = artifactsRoot();
+  fs.mkdirSync(path.join(artRoot, "run-old", "output"), { recursive: true });
+  fs.writeFileSync(path.join(artRoot, "run-old", "output", "a.bin"), Buffer.alloc(102400));
+  fs.mkdirSync(path.join(artRoot, "agent-x"), { recursive: true });
+  fs.writeFileSync(path.join(artRoot, "agent-x", "note.txt"), "hello");
+
+  const stats = cleanStats();
+  assert.equal(stats.groups, 1);
+  assert.equal(stats.cases, 1);
+  assert.equal(stats.runs, 1);
+  assert.equal(stats.batches, 1);
+  assert.equal(stats.artifactDirs, 2);
+  assert.equal(stats.artifactBytes, 102405);
+
+  assert.deepEqual(cleanAll(), stats);
+  assert.equal(readCase(FIX.group, FIX.name).runs.length, 0);
+  assert.equal(readBatches(FIX.group).length, 0);
+  assert.equal(fs.existsSync(path.join(artRoot, "run-old")), false);
+  assert.equal(fs.existsSync(path.join(artRoot, "agent-x")), false);
+  assert.ok(fs.existsSync(path.join(e2eRoot(), FIX.group, FIX.name, "CASE.md")), "用例文件不受影响");
+
+  const again = cleanAll();
+  assert.equal(again.runs, 0);
+  assert.equal(again.batches, 0);
+  assert.equal(again.artifactDirs, 0);
+  assert.equal(again.artifactBytes, 0);
 });

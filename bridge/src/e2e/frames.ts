@@ -10,7 +10,19 @@
 import path from "node:path";
 import { asText as str, caseDir, looksLikeTicket, type E2eCaseMeta } from "./model.ts";
 import { CASE_TOKEN, CWD_TOKEN, expandTokens, isDir, looksAbsolute, missingHere } from "./portable.ts";
-import { e2eRoot, groupSummary, listCases, readCase, recordRun, removeCase, renameGroup, saveCase } from "./store.ts";
+import {
+  e2eRoot,
+  groupSummary,
+  listCases,
+  readCase,
+  readRuns,
+  recordRun,
+  removeCase,
+  renameGroup,
+  saveCase,
+} from "./store.ts";
+import { allBatchSummaries, batchSummary, readBatches } from "./batch.ts";
+import { cleanAll, cleanStats } from "./clean.ts";
 import { packUploadedZip } from "../market-e2e.ts";
 import { prefix } from "./bundle.ts";
 import {
@@ -69,6 +81,8 @@ interface E2eFrame {
   confirmedBundles?: unknown;
   batchId?: unknown;
   names?: unknown;
+  /** 批量执行范围：整组（group）或当前列表（list）。 */
+  scope?: unknown;
   /** `e2e.publish` / `e2e.upload` 的分到哪个分类（D566）：jira / 其他组 / 自建的。 */
   category?: unknown;
   /** `e2e.upload`：`[{ name, b64 }]`，每个元素是一个用例包。 */
@@ -105,6 +119,7 @@ const WRITE_FRAMES = new Set([
   "e2e.record",
   "e2e.publish",
   "e2e.upload",
+  "e2e.clean",
 ]);
 
 const HANDLERS: Record<string, Handler> = {
@@ -117,7 +132,43 @@ const HANDLERS: Record<string, Handler> = {
       mcp: e2eMcpInfo(),
       running: runningBundles(),
       batches: runningBatches(),
+      batchSummaries: allBatchSummaries(),
     });
+  },
+
+  "e2e.batches": (msg, ctx) => {
+    const group = str(msg.group);
+    ctx.send({ type: "e2e.batches", group, history: readBatches(group) });
+  },
+
+  "e2e.group.records": (msg, ctx) => {
+    const group = str(msg.group);
+    const records = group
+      ? listCases()
+          .filter((one) => one.group === group)
+          .map((one) => ({
+            group: one.group,
+            name: one.name,
+            suite: one.suite ?? "",
+            dependsOn: one.dependsOn ?? [],
+            latest: readRuns(one.group, one.name)[0] ?? null,
+          }))
+      : [];
+    ctx.send({ type: "e2e.group.records", group, records });
+  },
+
+  "e2e.clean.stats": (_msg, ctx) => {
+    ctx.send({ type: "e2e.clean.stats", stats: cleanStats() });
+  },
+
+  "e2e.clean": (_msg, ctx) => {
+    if (runningBundles().length > 0 || runningBatches().length > 0) {
+      ctx.send({ type: "e2e.error", op: "clean", message: "有正在运行的用例或批量任务，先结束再清理" });
+      return;
+    }
+    const stats = cleanAll();
+    ctx.send({ type: "e2e.cleaned", stats });
+    ctx.log?.(`e2e.clean freed ${stats.artifactBytes} bytes`);
   },
 
   "e2e.read": (msg, ctx) => {
@@ -512,10 +563,12 @@ async function runBatchCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
     return;
   }
   const emit = ctx.broadcast ?? ctx.send;
+  const scope = str(msg.scope) === "group" ? "group" : "list";
   await runBatch(
-    { id: batchId, group, suite, entries },
+    { id: batchId, group, suite, scope, entries },
     (batch) => emit({ type: "e2e.batch.progress", batch }),
     (name, runs) => emit({ type: "e2e.recorded", group, name, runs }),
+    (record) => emit({ type: "e2e.batch.recorded", group, summary: batchSummary(record) }),
   );
 }
 

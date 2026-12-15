@@ -31,10 +31,17 @@ export interface CaseColumnOpts {
   activeBatch?: BatchRunState | null;
   /** 整组的名字：发布整组用的是它，不是筛选后的那几条。 */
   whole: string[];
+  /** 当前组整组里可自动执行的用例包数（主按钮「一键全部执行（整组 N）」）。 */
+  groupRunnableCount: number;
+  /** 当前组是否有批量执行记录（决定「显示记录」是否出现）。 */
+  hasBatchRecords?: boolean;
   onFilter: (value: string) => void;
   onPick: (group: string, name: string) => void | Promise<void>;
-  onRunAll?: (rows: CaseColumnRow[]) => void;
+  onRunAllGroup?: () => void;
+  onRunList?: (rows: CaseColumnRow[]) => void;
   onOpenBatch?: () => void;
+  onOpenBatchRecord?: () => void;
+  onOpenGroupRecords?: () => void;
   publishFoot: (names: string[]) => HTMLElement;
 }
 
@@ -53,6 +60,72 @@ export function caseColumn(o: CaseColumnOpts): HTMLElement {
   return slot;
 }
 
+function suiteBar(o: CaseColumnOpts): HTMLElement | null {
+  if (!o.group) return null;
+  const listRunnable = o.rows.filter((r) => r.command.startsWith("pi-e2e:v1:"));
+  const whole = o.groupRunnableCount;
+  const activeSame = o.activeBatch?.status === "running" && o.activeBatch.group === o.group;
+  const showRun = whole > 1 || activeSame;
+  const hasBatch = Boolean(o.hasBatchRecords && o.onOpenBatchRecord);
+  const hasRecord = hasBatch || Boolean(o.onOpenGroupRecords);
+  if (!showRun && !hasRecord) return null;
+  const bar = el("div", "e2e-suite-bar");
+  const acts = el("div", "e2e-suite-acts");
+  if (showRun) paintRunButtons(acts, o, listRunnable, whole);
+  if (o.hasBatchRecords && o.onOpenBatchRecord)
+    acts.append(barButton(tr("显示记录"), "e2e-record-btn", o.onOpenBatchRecord));
+  if (o.onOpenGroupRecords) acts.append(barButton(tr("组记录与产物"), "e2e-record-btn", o.onOpenGroupRecords));
+  bar.append(el("span", "e2e-suite-bar-name", o.suite ?? o.group), acts);
+  return bar;
+}
+
+function barButton(label: string, extra: string, onclick: () => void): HTMLButtonElement {
+  const btn = el("button", `btn ghost e2e-run-all ${extra}`.trim(), label);
+  btn.type = "button";
+  btn.onclick = onclick;
+  return btn;
+}
+
+function paintRunButtons(acts: HTMLElement, o: CaseColumnOpts, listRunnable: CaseColumnRow[], whole: number): void {
+  const st = batchButtonState(o.activeBatch, o.group, o.suite);
+  if (st.kind === "active") {
+    const active = el(
+      "button",
+      "btn e2e-run-all running",
+      tr("执行中（{p1}/{p2}）· 查看进度", { p1: st.done, p2: st.total }),
+    );
+    active.type = "button";
+    active.title = tr("正在执行中，点击查看当前执行步骤与实时日志");
+    active.onclick = () => o.onOpenBatch?.();
+    acts.append(active);
+    return;
+  }
+  if (!o.group || whole <= 1) return;
+  const blocked = st.kind === "blocked";
+  const main = el("button", "btn primary e2e-run-all", tr("一键全部执行（整组 {p1}）", { p1: whole }));
+  main.type = "button";
+  if (blocked) {
+    main.disabled = true;
+    main.title = tr("「{p1}」正在批量执行中，完成后可启动新的批量任务", { p1: st.group });
+  } else {
+    main.title = tr("按依赖顺序依次执行整组全部用例包（含所有子组，单条失败继续跑完）");
+    main.onclick = () => o.onRunAllGroup?.();
+  }
+  acts.append(main);
+  if (listRunnable.length >= 1 && listRunnable.length < whole) {
+    const list = barButton(tr("仅跑当前列表（{p1}）", { p1: listRunnable.length }), "", () =>
+      o.onRunList?.(listRunnable),
+    );
+    if (blocked) {
+      list.disabled = true;
+      list.title = tr("「{p1}」正在批量执行中，完成后可启动新的批量任务", { p1: st.group });
+    } else {
+      list.title = tr("只执行当前中栏列表里的用例包");
+    }
+    acts.append(list);
+  }
+}
+
 export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
   const top = slot.querySelector<HTMLElement>(".e2e-list")?.scrollTop ?? 0;
   slot.replaceChildren();
@@ -60,6 +133,8 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     slot.append(el("div", "e2e-empty", tr("先在左边选一个组")));
     return;
   }
+  const bar = suiteBar(o);
+  if (bar) slot.append(bar);
   if (!o.rows.length) {
     let why = tr("这个组里还没有用例");
     if (!o.loaded) why = tr("读取中…");
@@ -67,32 +142,6 @@ export function paintCaseSlot(slot: HTMLElement, o: CaseColumnOpts): void {
     slot.append(el("div", "e2e-empty", why));
     if (o.whole.length) slot.append(o.publishFoot(o.whole));
     return;
-  }
-  const runnable = o.rows.filter((r) => r.command.startsWith("pi-e2e:v1:"));
-  if (runnable.length > 1 && o.onRunAll) {
-    const bar = el("div", "e2e-suite-bar");
-    const label = el("span", "e2e-suite-bar-name", o.suite ?? o.group);
-    const st = batchButtonState(o.activeBatch, o.group, o.suite);
-    const runAll = el(
-      "button",
-      st.kind === "active" ? "btn e2e-run-all running" : "btn primary e2e-run-all",
-      st.kind === "active"
-        ? tr("执行中（{p1}/{p2}）· 查看进度", { p1: st.done, p2: st.total })
-        : tr("一键全部执行（{p1}）", { p1: runnable.length }),
-    );
-    runAll.type = "button";
-    if (st.kind === "active") {
-      runAll.title = tr("正在执行中，点击查看当前执行步骤与实时日志");
-      runAll.onclick = () => o.onOpenBatch?.();
-    } else if (st.kind === "blocked") {
-      runAll.disabled = true;
-      runAll.title = tr("「{p1}」正在批量执行中，完成后可启动新的批量任务", { p1: st.group });
-    } else {
-      runAll.title = tr("按依赖顺序依次执行全部用例包（单条失败继续跑完）");
-      runAll.onclick = () => o.onRunAll?.(runnable);
-    }
-    bar.append(label, runAll);
-    slot.append(bar);
   }
   const depCounts = dependentsMap(o.rows);
   const orderOf = new Map(o.rows.map((r, i) => [r.name, i + 1]));
