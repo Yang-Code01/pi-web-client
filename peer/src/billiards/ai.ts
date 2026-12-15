@@ -3,7 +3,7 @@
  * 只读 snapshot，不接触表格内部状态。
  */
 import { PHYSICS, POCKETS, deterministicRandom, simulateShot, type BallState, type ShotParams } from "./physics.ts";
-import type { BilliardsGroup, BilliardsSnapshot } from "./table.ts";
+import { ballGroup, type BilliardsGroup, type BilliardsSnapshot } from "./table.ts";
 
 export type AiDifficulty = 0 | 1 | 2;
 
@@ -24,11 +24,11 @@ const R = PHYSICS.R;
 const TWO_R = 2 * R;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
-/** 最近 10 局胜率 >60% 升一档、<30% 降一档，范围 0..2。 */
+/** 最近 10 局完整战绩才调档：胜率 >60% 升一档、<30% 降一档，范围 0..2；不足 10 局不调整。 */
 export function nextDifficulty(cur: number, recent: ("win" | "loss")[]): AiDifficulty {
   const last = recent.slice(-10);
   const c = clamp(cur, 0, 2);
-  if (last.length === 0) return Math.round(c) as AiDifficulty;
+  if (last.length < 10) return Math.round(c) as AiDifficulty;
   const wins = last.filter((r) => r === "win").length;
   const rate = wins / last.length;
   if (rate > 0.6) return clamp(c + 1, 0, 2) as AiDifficulty;
@@ -36,21 +36,17 @@ export function nextDifficulty(cur: number, recent: ("win" | "loss")[]): AiDiffi
   return clamp(c, 0, 2) as AiDifficulty;
 }
 
-const isSolid = (n: number): boolean => n >= 1 && n <= 7;
-const isStripe = (n: number): boolean => n >= 9 && n <= 15;
-
 function targetNums(snap: AiSnapshot): number[] {
   const seat = snap.turn;
   const group = snap.groups[seat];
   const active = snap.balls.filter((b) => !b.pocketed);
-  const ofGroup = (g: BilliardsGroup): number[] =>
-    active.filter((b) => (g === "solid" ? isSolid(b.num) : isStripe(b.num))).map((b) => b.num);
+  const ofGroup = (g: BilliardsGroup): number[] => active.filter((b) => ballGroup(b.num) === g).map((b) => b.num);
   if (group === "solid" || group === "stripe") {
     const list = ofGroup(group);
     if (list.length > 0) return list;
     return active.some((b) => b.num === 8) ? [8] : [];
   }
-  const colors = active.filter((b) => isSolid(b.num) || isStripe(b.num)).map((b) => b.num);
+  const colors = active.filter((b) => ballGroup(b.num) !== null).map((b) => b.num);
   if (colors.length > 0) return colors;
   return active.some((b) => b.num === 8) ? [8] : [];
 }

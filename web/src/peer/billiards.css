@@ -517,6 +517,60 @@
   font-weight: 600;
   color: var(--text);
 }
+.bl-banner {
+  align-self: flex-start;
+  max-width: 340px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: var(--mac-shadow-panel);
+}
+.bl-potted {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-control);
+  font-size: 11px;
+}
+.bl-potted-k {
+  color: var(--dim);
+  white-space: nowrap;
+}
+.bl-potted-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bl-pot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+}
+.bl-pot.stripe {
+  border-style: dashed;
+}
+.bl-pot.eight {
+  border-color: var(--warn);
+  color: var(--warn);
+}
 
 .bl-hud-tr {
   position: absolute;

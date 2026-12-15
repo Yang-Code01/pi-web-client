@@ -3,7 +3,13 @@
  * 只管「拿到状态怎么画」，不发起请求、不持游戏规则。
  */
 import { tr } from "../i18n/index.ts";
-import type { BilliardsGroup, BilliardsSeat, BilliardsSnapshot } from "../../../peer/src/billiards/table.ts";
+import {
+  ballGroup,
+  type BilliardsGroup,
+  type BilliardsSeat,
+  type BilliardsSnapshot,
+} from "../../../peer/src/billiards/table.ts";
+import { h } from "./billiards-api.ts";
 import type { BilliardsCameraMode } from "./billiards-scene.ts";
 import { difficultyLabel, emoteTexts, type BilliardsScoresView, type BilliardsWireState } from "./billiards-shared.ts";
 
@@ -15,6 +21,8 @@ export interface HudInfo {
   note: string;
   status: "" | "go" | "warn";
   hint: string;
+  potted: number[];
+  banner: string;
 }
 
 export interface OverlayBtn {
@@ -57,6 +65,9 @@ export interface HudRefs {
   overlayBtns: HTMLElement;
   emotePop: HTMLElement;
   emotes: HTMLElement;
+  banner: HTMLElement;
+  potted: HTMLElement;
+  pottedList: HTMLElement;
   powerBars: HTMLElement[];
   powerVals: HTMLElement[];
   spinDot: HTMLElement;
@@ -88,15 +99,8 @@ export interface HudRenderInput {
   overlay: OverlaySpec | null;
 }
 
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text) el.textContent = text;
-  return el;
-}
-
 export function ballInGroup(b: { num: number }, g: BilliardsGroup): boolean {
-  return g === "solid" ? b.num >= 1 && b.num <= 7 : b.num >= 9 && b.num <= 15;
+  return ballGroup(b.num) === g;
 }
 
 export function groupText(g: BilliardsGroup | null): string {
@@ -147,6 +151,8 @@ export function tableTemplate(): string {
           <span class="bl-vs"><b>0</b> : <b>0</b></span>
           <div class="bl-p" data-p="1"><span class="bl-p-n"><i class="bl-dot on"></i><b></b><span class="bl-tag"></span></span><span class="bl-p-m"></span></div>
         </div>
+        <div class="bl-banner" hidden></div>
+        <div class="bl-potted" hidden><span class="bl-potted-k">${tr("进袋")}</span><span class="bl-potted-list"></span></div>
       </div>
       <div class="bl-hud-tr">
         <button class="bl-btn sm" data-b="ready" type="button">${tr("准备")}</button>
@@ -316,6 +322,9 @@ export function collectHud(root: HTMLElement): HudRefs {
     overlayBtns: q(".bl-overlay-btns"),
     emotePop: q(".bl-emote-pop"),
     emotes: q(".bl-emotes"),
+    banner: q(".bl-banner"),
+    potted: q(".bl-potted"),
+    pottedList: q(".bl-potted-list"),
     powerBars: qa(".bl-powerbar"),
     powerVals: qa(".bl-power-val"),
     spinDot: q(".bl-spin-dot"),
@@ -373,9 +382,9 @@ export function buildLocalInfo(input: LocalInfoInput): HudInfo {
       online: true,
     },
   ];
-  const base = { single: practice, players, score: s.score };
+  const base = { single: practice, players, score: s.score, potted: s.potted, banner: "" };
   if (s.phase === "ended") {
-    const turn = practice ? tr("练习结束") : s.winner === 0 ? tr("你赢了") : tr("惜败");
+    const turn = s.winner === 0 ? tr("你赢了") : tr("惜败");
     return { ...base, turn, note: reasonText(s.winReason), status: "", hint: tr("本局已结束") };
   }
   if (replayBusy) return { ...base, turn: tr("击球中…"), note: "", status: "", hint: tr("回放这一杆…") };
@@ -490,6 +499,34 @@ function onlineRoomInfo(
   return { ...base, turn: tr("准备阶段"), note, status: "", hint: tr("双方都准备后自动开球") };
 }
 
+function seatName(w: BilliardsWireState, seat: number, me: number): string {
+  const name = w.seats[seat]?.nickname;
+  if (name) return name;
+  if (seat === me) return tr("你");
+  return seat === 0 ? tr("房主") : tr("对手");
+}
+
+function foulLabel(foul: string): string {
+  if (foul === "noHit") return tr("空杆没碰到球");
+  if (foul === "wrongHit") return tr("先碰到对方花色");
+  if (foul === "cuePotted") return tr("白球落袋");
+  return tr("犯规");
+}
+
+function onlineBanner(w: BilliardsWireState, me: number): string {
+  if (w.phase !== "aiming") return "";
+  const shot = w.lastShot;
+  if (shot?.foul) {
+    return tr("犯规：{p1}（{p2}），{p3} 获得自由球", {
+      p1: seatName(w, shot.shooter, me),
+      p2: foulLabel(shot.foul),
+      p3: seatName(w, 1 - shot.shooter, me),
+    });
+  }
+  if (w.ballInHand) return tr("自由球：{p1} 可任意摆放白球", { p1: seatName(w, w.turn, me) });
+  return "";
+}
+
 function onlineTurnInfo(
   base: Omit<HudInfo, "turn" | "note" | "status" | "hint">,
   w: BilliardsWireState,
@@ -519,7 +556,13 @@ function onlineTurnInfo(
 
 export function buildOnlineInfo(input: OnlineInfoInput): HudInfo {
   const { wire: w, me, replayBusy, hostName, now } = input;
-  const base = { single: false, players: onlinePlayers(w, me, hostName), score: w.score };
+  const base = {
+    single: false,
+    players: onlinePlayers(w, me, hostName),
+    score: w.score,
+    potted: w.potted,
+    banner: onlineBanner(w, me),
+  };
   if (w.phase === "room") return onlineRoomInfo(base, w, me, Boolean(w.seats[1].nodeId) && w.seats[1].online);
   if (w.phase === "ended") {
     const won = w.winner === me;
@@ -562,18 +605,7 @@ export interface OverlayInput {
 
 function localOverlay(input: OverlayInput): OverlaySpec | null {
   const s = input.snap;
-  if (s?.phase !== "ended" || input.replayBusy) return null;
-  if (input.localMode === "practice") {
-    return {
-      key: `practice-ended-${s.roundId}`,
-      title: tr("练习结束"),
-      text: tr("本局练习已结束（打进黑八或清台后可以重新摆球）。"),
-      btn: [
-        { label: tr("重新摆球"), cls: "bl-btn pri", run: () => input.actions.rack() },
-        { label: tr("返回大厅"), cls: "bl-btn", run: () => input.actions.exit() },
-      ],
-    };
-  }
+  if (s?.phase !== "ended" || input.replayBusy || input.localMode === "practice") return null;
   const won = s.winner === 0;
   return {
     key: `ai-ended-${s.roundId}-${won}`,
@@ -638,6 +670,7 @@ export class BilliardsHud {
   private readonly refs: HudRefs;
   private overlayKey = "";
   private emoteTimer = 0;
+  private pottedKey = "";
 
   constructor(root: HTMLElement) {
     this.refs = collectHud(root);
@@ -646,6 +679,8 @@ export class BilliardsHud {
   render(input: HudRenderInput): void {
     this.paintPlayers(input.info);
     this.paintStatus(input.info);
+    this.paintBanner(input.info);
+    this.paintPotted(input.info);
     this.paintToolbar(input);
     this.paintControls(input);
     this.paintOverlay(input.overlay);
@@ -691,6 +726,25 @@ export class BilliardsHud {
     hd.vs.hidden = info.single;
     hd.scores[0].textContent = String(info.score[0]);
     hd.scores[1].textContent = String(info.score[1]);
+  }
+
+  private paintBanner(info: HudInfo): void {
+    const banner = this.refs.banner;
+    banner.textContent = info.banner;
+    banner.hidden = !info.banner;
+  }
+
+  private paintPotted(info: HudInfo): void {
+    const key = info.potted.join(",");
+    if (key === this.pottedKey) return;
+    this.pottedKey = key;
+    this.refs.potted.hidden = info.potted.length === 0;
+    const chips = info.potted.map((num) => {
+      const chip = h("span", "bl-pot", String(num));
+      chip.classList.add(num === 8 ? "eight" : num > 8 ? "stripe" : "solid");
+      return chip;
+    });
+    this.refs.pottedList.replaceChildren(...chips);
   }
 
   private paintStatus(info: HudInfo): void {

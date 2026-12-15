@@ -4,13 +4,24 @@ import { BilliardsTable } from "../src/billiards/table.ts";
 import { chooseAiShot, nextDifficulty } from "../src/billiards/ai.ts";
 import { ball, simulateShot, type BallState } from "../src/billiards/physics.ts";
 
-test("自适应难度：最近 10 局胜率 >60% 升档、<30% 降档、其余不变且有上下限", () => {
-  assert.equal(nextDifficulty(1, ["win", "win", "win", "win", "loss"]), 2);
-  assert.equal(nextDifficulty(1, ["loss", "loss", "loss", "loss", "win"]), 0);
-  assert.equal(nextDifficulty(1, ["win", "loss", "win", "loss", "loss"]), 1);
-  assert.equal(nextDifficulty(2, ["win", "win", "win", "win"]), 2);
-  assert.equal(nextDifficulty(0, ["loss", "loss", "loss"]), 0);
-  // 只看最近 10 局
+test("自适应难度：满 10 局才按最近 10 局胜率调档，>60% 升、<30% 降、其余不变且有上下限", () => {
+  const ten = (wins: number): ("win" | "loss")[] => [
+    ...Array<"win">(wins).fill("win"),
+    ...Array<"loss">(10 - wins).fill("loss"),
+  ];
+  // 不足 10 局不调档（哪怕全胜 / 全负）
+  assert.equal(nextDifficulty(1, []), 1);
+  assert.equal(nextDifficulty(1, ["win", "win", "win", "win", "win"]), 1);
+  assert.equal(nextDifficulty(1, ["loss", "loss", "loss", "loss", "loss"]), 1);
+  // 满 10 局：>60% 升、<30% 降、30%–60% 不变
+  assert.equal(nextDifficulty(1, ten(7)), 2);
+  assert.equal(nextDifficulty(1, ten(6)), 1);
+  assert.equal(nextDifficulty(1, ten(5)), 1);
+  assert.equal(nextDifficulty(1, ten(3)), 1);
+  assert.equal(nextDifficulty(1, ten(2)), 0);
+  // 上下限与只看最近 10 局
+  assert.equal(nextDifficulty(2, ten(10)), 2);
+  assert.equal(nextDifficulty(0, ten(0)), 0);
   assert.equal(nextDifficulty(1, [...Array(10).fill("win"), "loss", "loss", "loss"]), 2);
 });
 

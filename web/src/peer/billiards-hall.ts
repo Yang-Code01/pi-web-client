@@ -5,6 +5,7 @@
 import { tr } from "../i18n/index.ts";
 import { difficultyLabel, type BilliardsInvite, type BilliardsScoresView } from "./billiards-shared.ts";
 import { buildHelp, buildScoresSide, hallTemplate } from "./billiards-view.ts";
+import { h } from "./billiards-api.ts";
 
 export interface InviteSendResult {
   ok: boolean;
@@ -20,13 +21,6 @@ export interface BilliardsHallCallbacks {
   groups(): { id: string; name: string }[];
   nameOf(nodeId: string): string;
   toast(msg: string): void;
-}
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text) el.textContent = text;
-  return el;
 }
 
 export class BilliardsHall {

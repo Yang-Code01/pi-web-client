@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import {
   SHOT_TIMEOUT_MS,
+  ballGroup,
   BilliardsTable,
   type BilliardsGroup,
   type BilliardsLastShot,
@@ -103,9 +104,6 @@ export interface BilliardsRoomConfig {
   hostName: string;
   now?: () => number;
 }
-
-const isSolid = (n: number): boolean => n >= 1 && n <= 7;
-const isStripe = (n: number): boolean => n >= 9 && n <= 15;
 
 const isFreeKind = (kind: string): boolean => kind === "ready" || kind === "emote";
 
@@ -475,8 +473,8 @@ export class BilliardsRoom {
   ): BilliardsSeatView {
     const group = groups[seat];
     const remaining = group
-      ? balls.filter((b) => !b.pocketed && (group === "solid" ? isSolid(b.num) : isStripe(b.num))).length
-      : balls.filter((b) => !b.pocketed && (isSolid(b.num) || isStripe(b.num))).length;
+      ? balls.filter((b) => !b.pocketed && ballGroup(b.num) === group).length
+      : balls.filter((b) => !b.pocketed && ballGroup(b.num) !== null).length;
     return {
       seat,
       nodeId: this.nodeIds[seat],

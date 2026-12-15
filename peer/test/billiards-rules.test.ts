@@ -199,6 +199,22 @@ test("练习台：任意摆球、清台、重摆，不计战绩", () => {
   assert.equal(racked.winner, null);
 });
 
+test("练习台：打进黑八不结束、不计分、不判胜，白球落袋自动复位继续练", () => {
+  const t = makeTable("practice");
+  const s = t.applyOutcome(0, outcome(t, { pots: [8], firstHit: 8 }));
+  assert.equal(s.phase, "aiming");
+  assert.equal(s.winner, null);
+  assert.equal(s.winReason, null);
+  assert.deepEqual(s.score, [0, 0]);
+  assert.deepEqual(s.groups, [null, null]);
+  assert.ok(s.potted.includes(8));
+  const s2 = t.applyOutcome(0, outcome(t, { pots: [0], firstHit: 1, cuePotted: true }));
+  assert.equal(s2.phase, "aiming");
+  assert.equal(s2.ballInHand, false);
+  assert.equal(s2.balls.find((b) => b.num === 0)!.pocketed, false);
+  assert.deepEqual(s2.score, [0, 0]);
+});
+
 test("超时按未进球换手、认输对手胜；再来一局轮换先手", () => {
   const t = makeTable();
   const s = t.timeout(0);

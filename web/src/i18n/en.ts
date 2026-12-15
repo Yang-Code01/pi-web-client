@@ -6548,7 +6548,6 @@ export const en: Dict = {
   "左侧 3×3 点选击球点（高/低杆与左右塞）；右下调整杆角 0–60°。":
     "Pick a contact point on the 3×3 grid (follow/draw and left/right english); adjust cue elevation 0–60° at the bottom right.",
   左塞: "left english",
-  差一点: "So close",
   "已准备 · 取消": "Ready · Cancel",
   "已进 {p1} 个球": "{p1} balls pocketed",
   "开一张桌 →": "Open a table →",
@@ -6564,10 +6563,8 @@ export const en: Dict = {
   "思考中…": "Thinking…",
   惜败: "So close",
   我的战绩: "My record",
-  "打得好！": "Nice shot!",
   打进黑八: "Pocketed the 8-ball",
   打黑八: "On the 8-ball",
-  承让了: "Good game",
   "拖动任意彩球调整位置，摆好后点「摆球中」返回瞄准":
     "Drag any colored ball to reposition it, then click “Placing” to return to aiming.",
   "拖动任意球调整位置；摆好后切回瞄准": "Drag any ball to reposition it; switch back to aiming when done",
@@ -6587,8 +6584,6 @@ export const en: Dict = {
   "最近对局会显示在这里（练习台不计成绩）": "Recent games appear here (practice does not count)",
   未定: "Unassigned",
   本局已结束: "This game is over",
-  "本局练习已结束（打进黑八或清台后可以重新摆球）。":
-    "Practice game ended (you can re-rack after pocketing the 8-ball or clearing the table).",
   杆角: "Cue angle",
   桌主已离开: "The host has left",
   "桌号 #{p1} · 点「邀请好友」把邀请卡发给对方；对方点卡片就能进桌。":
@@ -6604,7 +6599,6 @@ export const en: Dict = {
   白球摆不下去: "Cannot place the cue ball there",
   "白球落袋、空杆或先碰到对方花色都会犯规，对手获得自由球。":
     "Pocketing the cue ball, missing everything, or hitting the opponent's group first is a foul; the opponent gets ball in hand.",
-  看我的: "Watch this",
   离开牌桌: "Leave table",
   "等待 {p1} 出杆": "Waiting for {p1}",
   "等待 {p1} 秒；超时未回按掉线判负。": "Waiting {p1}s; if they do not return in time, they forfeit by disconnect.",
@@ -6614,7 +6608,6 @@ export const en: Dict = {
   等待电脑出杆: "Waiting for the computer",
   "等待重连（{p1} 秒）": "Waiting to reconnect ({p1}s)",
   练习台: "Practice table",
-  练习结束: "Practice over",
   群: "Group",
   联机: "Online",
   "联机时对手的操作由房主统一裁决并回放，两边看到同一杆结果。":
@@ -6622,7 +6615,18 @@ export const en: Dict = {
   胜: "W",
   "胜率 {p1}% · 共 {p2} 局": "{p1}% win rate · {p2} games",
   "自由球 · 你来摆放白球": "Ball in hand · place the cue ball",
+  "自由球：{p1} 可任意摆放白球": "Ball in hand: {p1} may place the cue ball anywhere",
   自由球: "Ball in hand",
+  犯规: "Foul",
+  "犯规：{p1}（{p2}），{p3} 获得自由球": "Foul: {p1} ({p2}); {p3} gets ball in hand",
+  空杆没碰到球: "No ball hit",
+  先碰到对方花色: "Hit the opponent's group first",
+  白球落袋: "Cue ball pocketed",
+  进袋: "Pocketed",
+  好球: "Good shot",
+  侥幸: "Lucky",
+  手下留情: "Go easy on me",
+  快点呀: "Hurry up",
   自由练球: "Free practice",
   "自由练球，可摆球、重摆、清台": "Free practice — place balls, re-rack, clear the table",
   花色: "Stripes",
@@ -6638,6 +6642,5 @@ export const en: Dict = {
   "进练习台 →": "Open practice →",
   "邀请发出去了，有 {p1} 个没送到": "Invites sent; {p1} could not be delivered",
   重摆: "Re-rack",
-  重新摆球: "Re-rack",
   高杆: "follow",
 };

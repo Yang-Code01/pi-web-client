@@ -18,6 +18,11 @@ export type BilliardsFoul = "noHit" | "wrongHit" | "cuePotted" | null;
 export type BilliardsWinReason = "black8" | "resign" | "timeout" | null;
 export type BilliardsSeat = 0 | 1;
 
+export const isSolidBall = (num: number): boolean => num >= 1 && num <= 7;
+export const isStripeBall = (num: number): boolean => num >= 9 && num <= 15;
+export const ballGroup = (num: number): BilliardsGroup | null =>
+  isSolidBall(num) ? "solid" : isStripeBall(num) ? "stripe" : null;
+
 export interface BilliardsPlayer {
   nodeId: string;
   nickname: string;
@@ -64,10 +69,7 @@ export interface BilliardsStrikeResult {
 export const SHOT_TIMEOUT_MS = 120_000;
 
 const cloneBall = (b: BallState): BallState => ({ ...b });
-const isSolid = (num: number): boolean => num >= 1 && num <= 7;
-const isStripe = (num: number): boolean => num >= 9 && num <= 15;
-const groupOf = (num: number): BilliardsGroup | null => (isSolid(num) ? "solid" : isStripe(num) ? "stripe" : null);
-const inGroup = (num: number, group: BilliardsGroup): boolean => groupOf(num) === group;
+const inGroup = (num: number, group: BilliardsGroup): boolean => ballGroup(num) === group;
 
 function zeroBall(b: BallState): void {
   b.vx = 0;
@@ -230,6 +232,9 @@ export class BilliardsTable {
     this.rev++;
     this.lastShot = { shooter, potted: pots.filter((n) => n !== 0), foul: null };
 
+    // 练习台：不判犯规、不定花色、不进终局、不计分；黑八进袋也继续练。
+    if (this.mode === "practice") return this.finishPractice(pots, cuePocketed, cueOffTable);
+
     // 开球进黑八：重摆重开（同一局、同一 roundId、同一先手）
     if (wasBreak && pots.includes(8)) return this.respawnBreakBlack8(shooter);
 
@@ -259,6 +264,22 @@ export class BilliardsTable {
     }
   }
 
+  /** 练习台没有胜负/犯规/花色：黑八落袋也继续练，白球落袋自动复位。 */
+  private finishPractice(pots: number[], cuePocketed: boolean, cueOffTable: boolean): BilliardsSnapshot {
+    this.recordPots(pots);
+    if (cuePocketed || cueOffTable) this.respawnCue();
+    this.breakShot = false;
+    this.groups = [null, null];
+    this.winner = null;
+    this.winReason = null;
+    this.ballInHand = false;
+    this.phase = "aiming";
+    this.turn = 0;
+    this.deadlineAt = this.clock() + SHOT_TIMEOUT_MS;
+    this.rev++;
+    return this.snapshot();
+  }
+
   private respawnBreakBlack8(shooter: BilliardsSeat): BilliardsSnapshot {
     this.balls = rackBalls(this.roundSeed);
     this.potted = [];
@@ -283,9 +304,9 @@ export class BilliardsTable {
 
   private assignGroups(shooter: BilliardsSeat, opponent: BilliardsSeat, pots: number[]): void {
     if (this.groups[0] !== null || this.groups[1] !== null) return;
-    const firstColor = pots.find((n) => groupOf(n) !== null);
+    const firstColor = pots.find((n) => ballGroup(n) !== null);
     if (firstColor === undefined) return;
-    const g = groupOf(firstColor)!;
+    const g = ballGroup(firstColor)!;
     this.groups[shooter] = g;
     this.groups[opponent] = g === "solid" ? "stripe" : "solid";
   }

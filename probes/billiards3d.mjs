@@ -4,7 +4,7 @@
  * 要两份测试环境（同机、互相是好友）。先起：
  *   node .pi/skills/pi-web-client-test-dev/bin/env.mjs start --dir <worktree> --name pool3d --peers 1 --build --no-open
  *   … --name pool3d-b …
- * 端口从 instances.json 里按名字取（也可以 PI_BILLIARDS_BRIDGES=17864:17865,17870:17871 直接指定）。
+ * 端口从 instances.json 里按名字取（先按 test-dev 技能起两份测试环境）。
  *
  * 验的东西：
  *   1. 开桌 / 桌号号码 / 令牌 / 重复开桌 409 / 邀请卡（text + game 扩展）/ 客人加入 / 重复加入幂等；
@@ -59,22 +59,9 @@ function realInstances() {
 }
 
 function targets() {
-  const env = process.env.PI_BILLIARDS_BRIDGES;
-  const list = instanceList(realInstances());
-  if (env) {
-    return env.split(",").map((raw, i) => {
-      const [bridge, peer] = raw.split(":");
-      const hit = list.find((it) => Number(it.ports?.bridge ?? it.bridge) === Number(bridge));
-      return {
-        name: hit ? (hit.id ?? hit.name) : `t${i + 1}`,
-        bridge: Number(bridge),
-        peer: Number(peer || hit?.ports?.peer || hit?.peer || 0),
-        state: hit?.state ?? path.join(stateRoot(), `t${i + 1}`),
-      };
-    });
-  }
   const all = realInstances();
-  if (!all) throw new Error("找不到 instances.json；先用 test-dev 技能起 pool3d / pool3d-b，或设 PI_BILLIARDS_BRIDGES");
+  if (!all) throw new Error("找不到 instances.json；先用 test-dev 技能起 pool3d / pool3d-b");
+  const list = instanceList(all);
   const byName = new Map(list.map((it) => [it.id ?? it.name, it]));
   return ["pool3d", "pool3d-b"].map((name) => {
     const it = byName.get(name);
@@ -521,8 +508,12 @@ async function runUi() {
   const scy = shotBox.y + shotBox.height / 2;
   await page.mouse.move(scx, scy);
   await page.mouse.down();
-  await page.waitForTimeout(380);
-  const powerTxt = await page.locator(".bl-power-val").first().innerText();
+  let powerTxt = "0%";
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(100);
+    powerTxt = await page.locator(".bl-power-val").first().innerText();
+    if (Number(powerTxt.replace(/[^\d.]/g, "")) > 0) break;
+  }
   await page.mouse.up();
   const powerNum = Number(powerTxt.replace(/[^\d.]/g, ""));
   check("按住蓄力，力度条有数", powerNum > 0, powerTxt);
@@ -733,8 +724,12 @@ async function runUi() {
     const ocy = obox.y + obox.height / 2;
     await page.mouse.move(ocx, ocy);
     await page.mouse.down();
-    await page.waitForTimeout(420);
-    const opower = await page.locator(".bl-power-val").first().innerText();
+    let opower = "0%";
+    for (let i = 0; i < 30; i++) {
+      await page.waitForTimeout(100);
+      opower = await page.locator(".bl-power-val").first().innerText();
+      if (Number(opower.replace(/[^\d.]/g, "")) > 0) break;
+    }
     await page.mouse.up();
     check("联机房主蓄力出杆", Number(opower.replace(/[^\d.]/g, "")) > 0, opower);
 

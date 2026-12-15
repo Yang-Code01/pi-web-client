@@ -124,5 +124,5 @@ export function difficultyLabel(n: number): string {
 }
 
 export function emoteTexts(): string[] {
-  return [tr("打得好！"), tr("差一点"), tr("看我的"), tr("承让了")];
+  return [tr("好球"), tr("侥幸"), tr("手下留情"), tr("快点呀")];
 }
