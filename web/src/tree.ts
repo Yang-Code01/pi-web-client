@@ -96,6 +96,20 @@ export interface TreeGroup<T extends TreeSession = TreeSession> {
   collapsed: boolean;
 }
 
+/**
+ * #790 自动化默认把工作区都摊开：169 份既有探针都靠点 `.session-card` 走流程，默认收起会让它们
+ * 每份都先点一次组头。要验「真·默认收起」的探针在首次导航前往 sessionStorage 写
+ * `pi.probe.wsClosedDefault = "1"`，再刷新。跟主题引导弹窗（`maybeThemeIntro`）同一套约定。
+ */
+export function openAllGroups(): boolean {
+  if (!navigator.webdriver) return false;
+  try {
+    return sessionStorage.getItem("pi.probe.wsClosedDefault") !== "1";
+  } catch {
+    return true;
+  }
+}
+
 export interface Tree<T extends TreeSession = TreeSession> {
   groups: TreeGroup<T>[];
   archived: T[];

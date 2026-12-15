@@ -6493,4 +6493,7 @@ export const en: Dict = {
   还没有产物: "No artifacts yet",
   "重放那一次批量执行的用例队列、日志与产物": "Replay the batch queue, logs, and artifacts from that run",
   "上次批量：{p1}": "Last batch: {p1}",
+  台前调度: "Stage Manager",
+  "台前调度：只留下正在工作的会话，聚焦当前内容": "Stage Manager: keep only working sessions in focus",
+  退出台前调度: "Exit Stage Manager",
 };

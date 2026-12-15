@@ -15,6 +15,7 @@
  */
 import { bgBusy } from "./continue-state.ts";
 import { tr } from "./i18n/index.ts";
+import type { LiveKind } from "./tree.ts";
 
 export type BadgeKind = "ask" | "approve" | "locked" | "run" | "bg" | "review" | "done";
 
@@ -122,4 +123,17 @@ export function sessionBadge(s: BadgeSession): SessionBadge | null {
   }
   if (s.done) return { kind: "done", text: tr("完成"), cls: "done", title: "", pending: false, clickable: false };
   return null;
+}
+
+export interface LiveBadge {
+  cls: "wait" | "lock" | "run" | "reviewing" | "done" | "idle";
+  text: string;
+}
+
+/** 「正在工作」那一行 / 台前调度缩略图的档位文案：共用五档借 `sessionBadge`，另补「启动中 / 待命」。 */
+export function liveBadge(s: BadgeSession, kind: LiveKind): LiveBadge {
+  const b = sessionBadge(s);
+  if (kind === "start") return { cls: "run", text: tr("启动中") };
+  if (kind === "idle") return { cls: "idle", text: tr("待命") };
+  return { cls: b?.cls ?? "idle", text: b?.text ?? tr("待命") };
 }
