@@ -52,7 +52,7 @@ import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from
 import { activeLayout } from "./layout.ts";
 import { railModel, shellParts, tabsAddShown, type RailItem } from "./shells.ts";
 import { bgBusy, continueState } from "./continue-state.ts";
-import { liveBadge, sessionBadge, type SessionBadge } from "./session-badge.ts";
+import { liveBadge, sessionBadge, sessionName, type SessionBadge } from "./session-badge.ts";
 import { StageView } from "./stage-view.ts";
 import { retellState } from "./retell-state.ts";
 import { paintTheme, THEMES, type ThemeId } from "./theme.ts";
@@ -436,7 +436,7 @@ export class App {
         app.askAutoOpened = v;
       },
       get askDockMuted() {
-        return app.askDockMuted || document.documentElement.dataset.stage === "on";
+        return app.askDockMuted || Boolean(app.stage?.active && !app.stage.rightPaneOpen);
       },
       set askDockMuted(v) {
         app.askDockMuted = v;
@@ -1876,7 +1876,6 @@ export class App {
     this.stage = new StageView({
       buttonHost: create,
       chatPane,
-      current: () => this.session ?? null,
       openSession: (id) => this.openFromList(id),
       onToggle: () => this.renderAll(),
     });
@@ -2217,6 +2216,7 @@ export class App {
       this.placeNowChip();
       this.placeWsTabs();
       this.reminders?.place();
+      this.stage?.syncActive();
     }
     const previousQueueTab = this.queueTab;
     if (changed) this.syncQueueTabMemory(true);
@@ -5455,7 +5455,7 @@ export class App {
     }
     const target = this.sessions.find((s) => s.id === to);
     text.textContent = target
-      ? tr("已交给新会话：{p1}", { p1: target.name || target.id.slice(0, 8) })
+      ? tr("已交给新会话：{p1}", { p1: sessionName(target) })
       : tr("已交给新会话（它还在列表里，往下翻翻）");
     banner.hidden = false;
   }
@@ -5739,10 +5739,10 @@ export class App {
     };
     card.setAttribute("role", "button");
     card.tabIndex = 0;
-    card.title = `${row.group} · ${s.name || s.id.slice(0, 8)}`;
+    card.title = `${row.group} · ${sessionName(s)}`;
     // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
     const b = liveBadge(s, row.kind);
-    card.setAttribute("aria-label", `${row.group} · ${s.name || s.id.slice(0, 8)} · ${b.text}`);
+    card.setAttribute("aria-label", `${row.group} · ${sessionName(s)} · ${b.text}`);
     card.onclick = open;
     card.onkeydown = (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -5751,7 +5751,7 @@ export class App {
       }
     };
     card.append(el("span", "live-ws", row.group));
-    card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
+    card.append(el("span", "live-name", sessionName(s)));
     card.append(el("span", `badge ${b.cls}`, b.text));
     return card;
   }
@@ -6577,7 +6577,7 @@ export class App {
       }
       row.append(field);
     } else {
-      row.append(el("span", "name", s.name || s.id.slice(0, 8)));
+      row.append(el("span", "name", sessionName(s)));
       const web = s.origin === "web";
       const src = el("span", `src-tag ${web ? "web" : "cli"}`, web ? tr("网页") : "CLI");
       src.title = web ? tr("在网页里新建的会话") : tr("在终端 pi CLI 里创建的会话");
@@ -14180,7 +14180,7 @@ export class App {
       : s.owned
         ? tr("网页已接管（pi 进程在本服务里）")
         : tr("未接管（只读历史；发消息会自动接管）");
-    item.append(dot, el("span", "ws-pop-item-name", s.name || s.id.slice(0, 8)));
+    item.append(dot, el("span", "ws-pop-item-name", sessionName(s)));
     const chip = this.badgeChip(s);
     if (chip) item.append(chip);
     item.onclick = () => {

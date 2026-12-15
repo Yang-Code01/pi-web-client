@@ -137,3 +137,9 @@ export function liveBadge(s: BadgeSession, kind: LiveKind): LiveBadge {
   if (kind === "idle") return { cls: "idle", text: tr("待命") };
   return { cls: b?.cls ?? "idle", text: b?.text ?? tr("待命") };
 }
+
+/** 会话的显示名：有名字用名字，没有就用会话 id 的前 8 位（左栏、★ 行、浮层共用）。 */
+export function sessionName(s: { id: string; name?: string }): string {
+  const name = s.name ?? "";
+  return name.length > 0 ? name : s.id.slice(0, 8);
+}

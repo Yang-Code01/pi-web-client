@@ -290,3 +290,10 @@ export function buildTree<T extends TreeSession>(
 
   return { groups, archived: archivedList, live };
 }
+
+/** 会话所属工作区的显示名（找不到时退到已归档 / 未分组）。 */
+export function groupNameOf<T extends TreeSession>(tree: Tree<T>, s: T): string {
+  for (const g of tree.groups) if (g.sessions.some((x) => x.id === s.id)) return g.name;
+  if (tree.archived.some((x) => x.id === s.id)) return tr("已归档");
+  return tr("未分组");
+}

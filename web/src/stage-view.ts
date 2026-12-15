@@ -5,27 +5,16 @@
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
-import { liveBadge } from "./session-badge.ts";
-import type { LiveRow, Tree } from "./tree.ts";
+import { liveBadge, sessionName } from "./session-badge.ts";
+import { groupNameOf, type LiveRow, type Tree } from "./tree.ts";
 import type { SessionState } from "./types.ts";
 
 export interface StageHost {
   /** 「开新会话」所在的那块（台前调度按钮与缩略条都挂在它旁边）。 */
   buttonHost: HTMLElement;
   chatPane: HTMLElement;
-  current(): SessionState | null;
   openSession(id: string): void;
   onToggle(active: boolean): void;
-}
-
-function sessionName(s: SessionState): string {
-  return s.name || s.id.slice(0, 8);
-}
-
-function groupOf(tree: Tree<SessionState>, s: SessionState): string {
-  for (const g of tree.groups) if (g.sessions.some((x) => x.id === s.id)) return g.name;
-  if (tree.archived.some((x) => x.id === s.id)) return tr("已归档");
-  return tr("未分组");
 }
 
 interface ThumbEls {
@@ -57,16 +46,18 @@ export class StageView {
   private readonly chatName: HTMLElement;
   private readonly chatSub: HTMLElement;
   private topbar: HTMLElement | null = null;
-  private topbarObserved = false;
+  private topbarObs: MutationObserver | null = null;
   private readonly edgeBtn: HTMLButtonElement;
   private readonly banner: HTMLElement;
   private bannerOpen = false;
   private readonly thumbs = new Map<string, ThumbEls>();
   private rail: HTMLElement | null = null;
+  private railObs: MutationObserver | null = null;
   private queuePane: HTMLElement | null = null;
   private readonly railButtons = new Map<string, HTMLButtonElement>();
   private railSig = "";
   private rightOpen = false;
+  private lastActive = false;
 
   constructor(host: StageHost) {
     this.host = host;
@@ -78,6 +69,7 @@ export class StageView {
     }
     document.documentElement.dataset.stage = saved ? "on" : "off";
     document.documentElement.dataset.stageRight = "off";
+    this.lastActive = this.active;
 
     this.btn = el("button", "btn stage-toggle");
     this.btn.type = "button";
@@ -112,18 +104,51 @@ export class StageView {
     this.banner.setAttribute("aria-hidden", "true");
     this.edgeBtn = el("button", "stage-edge-btn");
     this.edgeBtn.type = "button";
-    this.edgeBtn.dataset.act = "stage-tools";
     this.edgeBtn.append(icon("dots", { size: 16 }));
     this.edgeBtn.onclick = () => this.setBannerOpen(!this.bannerOpen);
     root.append(this.banner, this.edgeBtn);
     this.paintEdge();
-    this.ensureTopbar();
-
     this.paint();
   }
 
+  /** 真的在台前调度里：设置开着，并且窗口够宽（窄栏退回普通界面，不会把左栏留成空白）。 */
   get active(): boolean {
-    return document.documentElement.dataset.stage === "on";
+    return document.documentElement.dataset.stage === "on" && document.documentElement.dataset.compact !== "true";
+  }
+
+  /** 右侧面板现在是否展开（提问面板据此决定画在右栏还是输入框上方）。 */
+  get rightPaneOpen(): boolean {
+    return this.rightOpen;
+  }
+
+  /** 窗口跨过窄栏断点（或字号改到跨过）时由 App 调用，切换普通 / 台前调度两种界面。 */
+  syncActive(): void {
+    const now = this.active;
+    if (now === this.lastActive) return;
+    this.lastActive = now;
+    if (!now) this.teardown();
+    else {
+      this.setBannerOpen(false);
+      this.paint();
+    }
+    this.host.onToggle(now);
+  }
+
+  /** 退出台前调度 / 窄栏时把挂到页面上的栏与观察器收干净，普通模式不留隐藏的副作用。 */
+  private teardown(): void {
+    if (this.bannerOpen) this.setBannerOpen(false);
+    this.rightOpen = false;
+    document.documentElement.dataset.stageRight = "off";
+    this.railObs?.disconnect();
+    this.railObs = null;
+    this.rail?.remove();
+    this.rail = null;
+    this.queuePane = null;
+    this.railButtons.clear();
+    this.railSig = "";
+    this.topbarObs?.disconnect();
+    this.topbarObs = null;
+    this.topbar = null;
   }
 
   private paint(): void {
@@ -135,9 +160,11 @@ export class StageView {
   }
 
   private toggle(): void {
+    if (document.documentElement.dataset.compact === "true") return;
     const next = !this.active;
     document.documentElement.dataset.stage = next ? "on" : "off";
     document.documentElement.dataset.stageRight = "off";
+    this.lastActive = next;
     try {
       localStorage.setItem("pi.stage", next ? "1" : "0");
     } catch {
@@ -145,6 +172,7 @@ export class StageView {
     }
     this.rightOpen = false;
     this.setBannerOpen(false);
+    if (!next) this.teardown();
     this.paint();
     this.host.onToggle(next);
   }
@@ -163,6 +191,11 @@ export class StageView {
     this.banner.setAttribute("aria-hidden", String(!open));
     this.paintEdge();
     if (open) this.syncBanner();
+    else {
+      this.topbarObs?.disconnect();
+      this.topbarObs = null;
+      this.topbar = null;
+    }
   }
 
   /** 把主页面顶栏右侧的功能按钮镜像成一条横幅：点镜像等于点原按钮，状态跟原按钮同步。 */
@@ -172,14 +205,12 @@ export class StageView {
     if (!tb) return;
     const sources = [...tb.children].filter(
       (n): n is HTMLButtonElement =>
-        n instanceof HTMLButtonElement &&
-        !n.hidden &&
-        (n.matches(".icon-btn.wide") ||
-          n.matches(".set-btn") ||
-          n.matches(".branch-chip") ||
-          n.matches(".share-btn") ||
-          n.matches('.side-toggle[data-side="right"]')),
+        n instanceof HTMLButtonElement && !n.hidden && !n.matches('.side-toggle[data-side="left"]'),
     );
+    // 提醒铃在默认壳里挂在 ★ 行右端而不是顶栏里（app.ts ReminderCenter 的 mount），一样要进横幅。
+    const row = this.host.chatPane.closest(".app")?.querySelector<HTMLElement>(".ws-session-row") ?? null;
+    const bell = row?.querySelector<HTMLButtonElement>(".remind-bell") ?? null;
+    if (bell && !bell.hidden && !sources.includes(bell)) sources.push(bell);
     this.banner.replaceChildren(
       ...sources.map((src) => {
         const mirror = src.cloneNode(true) as HTMLButtonElement;
@@ -203,31 +234,41 @@ export class StageView {
     );
   }
 
-  /** 顶栏在 StageView 构造之后才挂进页面，所以这里每次都重新解析并只挂一次观察器。 */
+  /** 顶栏可能晚于本组件挂进页面：解析到之后盯住它，按钮可见性 / 标题 / 禁用一变镜像跟着更新。 */
   private ensureTopbar(): HTMLElement | null {
-    const tb = this.host.chatPane.closest(".app")?.querySelector<HTMLElement>(".topbar") ?? null;
-    this.topbar = tb;
-    if (tb && !this.topbarObserved) {
-      this.topbarObserved = true;
-      const obs = new MutationObserver(() => this.syncBanner());
-      obs.observe(tb, {
+    const app = this.host.chatPane.closest(".app");
+    const tb = app?.querySelector<HTMLElement>(".topbar") ?? null;
+    const row = app?.querySelector<HTMLElement>(".ws-session-row") ?? null;
+    if (tb !== this.topbar) {
+      this.topbar = tb;
+    }
+    this.topbarObs?.disconnect();
+    this.topbarObs = null;
+    if (tb) {
+      this.topbarObs = new MutationObserver(() => this.syncBanner());
+      const options: MutationObserverInit = {
         childList: true,
         subtree: true,
         attributes: true,
         attributeFilter: ["hidden", "disabled", "title", "class", "aria-label"],
-      });
+      };
+      this.topbarObs.observe(tb, options);
+      if (row) this.topbarObs.observe(row, options);
     }
     return tb;
   }
 
   /** 每次左栏重画后调用：把正在工作的会话（外加当前打开的会话）铺成缩略图条。 */
   render(tree: Tree<SessionState>, current: SessionState | null): void {
-    this.ensureTopbar();
+    if (!this.active) {
+      if (this.rail || this.railObs || this.topbar || this.bannerOpen || this.rightOpen) this.teardown();
+      return;
+    }
     this.ensureRail();
     this.syncRail();
     const rows: LiveRow<SessionState>[] = [...tree.live];
     if (current && !rows.some((r) => r.session.id === current.id)) {
-      rows.unshift({ session: current, kind: "idle", groupId: "", group: groupOf(tree, current) });
+      rows.unshift({ session: current, kind: "idle", groupId: "", group: groupNameOf(tree, current) });
     }
     this.count.textContent = String(rows.length);
     const currentId = current?.id ?? null;
@@ -314,15 +355,14 @@ export class StageView {
     rail.setAttribute("aria-orientation", "vertical");
     this.rail = rail;
     main.append(rail);
-    const obs = new MutationObserver(() => this.syncRail());
-    obs.observe(queuePane, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    this.railObs = new MutationObserver(() => this.syncRail());
+    this.railObs.observe(queuePane, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     this.railSig = "";
     this.syncRail();
   }
 
   private syncRail(): void {
     if (!this.rail || !this.queuePane) return;
-    this.ensureRail();
     const real = [...this.queuePane.querySelectorAll<HTMLButtonElement>(".exec-tabs button[data-exec-tab]")];
     const tabs: RailTab[] = real.length
       ? real.map((b) => ({
@@ -377,10 +417,12 @@ export class StageView {
   }
 
   private setRight(open: boolean): void {
+    if (this.rightOpen === open) return;
     this.rightOpen = open;
     document.documentElement.dataset.stageRight = open ? "open" : "off";
     this.syncRail();
     this.syncBanner();
+    this.host.onToggle(this.active);
   }
 
   private toggleRight(): void {
