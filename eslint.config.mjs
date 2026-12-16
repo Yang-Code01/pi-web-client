@@ -48,6 +48,8 @@ export default tseslint.config(
       "bridge/tests/fixtures/**",
       "web/prototypes/**",
       "web/public/**",
+      // 铁幕黄昏（D592）：按顺序拼成一个作用域的单文件脚本，共享全局 G / 辅助函数，不按模块规则扫
+      "web/fps/**",
     ],
   },
   { linterOptions: { reportUnusedDisableDirectives: "error" } },

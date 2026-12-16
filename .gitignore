@@ -36,5 +36,6 @@ desktop.ini
 .fast/*
 
 # web 构建先写 dist.next、过了门禁才换成 dist（web/scripts/promote-dist.mjs）
+web/public/fps/
 web/dist.next/
 web/dist.old/

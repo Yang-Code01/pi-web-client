@@ -11773,3 +11773,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 有选区时 `Ctrl+C` 是复制而不是中断（与 Windows Terminal / VS Code 一致）；想中断先点一下清掉选区或按别的。`onTermData` 只在新一轮输出开始时多一次头部重画，持续输出仍由 500ms 时钟节流。
 
 **验证。** 新增 `probes/term-clipboard.mjs`（真桥 + 真 PowerShell + Playwright）：量 `Ctrl+V`（`term.input` 收到剪贴板文字、回车后 shell 回显并输出）、`Ctrl+Shift+V`、合成多行中文 paste、输出到达时 `.term-blk-run` 在没碰头部的情况下亮起再回空闲、拖选后 `Ctrl+C` 复制到剪贴板且不发 `^C`、无选区 `Ctrl+C` 仍发 `\x03`。修复前跑同一探针：Ctrl+V 只发 `\u0016`、状态点一直是 `term-blk-idle`（红）；修复后全绿。`probes/terminal-multi.mjs` 由 4 项失败回到全绿；`npm run typecheck` 全过。
+
+
+## D592 内网通游戏页第三个页签「铁幕黄昏」：一局制 FPS，离线单文件页 + 页签区同源 iframe（用户 2026-12-16 起）
+
+**背景。** 内网通隐藏游戏页原本只有斗地主与中八 3D 两个页签。用户要求把一款 Three.js 第一人称射击「铁幕黄昏」接进游戏页：废弃工业小镇、四把虚构枪械、手雷、波次敌人与连杀奖励，并改成**一局制**（阵亡即结算、再来一局）、仅桌面键鼠、本地最佳成绩、开始/暂停菜单里带画质三档与声音/灵敏度设置；入口解锁与斗地主一致（「更新公告」连点 5 下）。
+
+**决定。** 游戏源码落在 `web/fps/src/NN-*.js`（同一作用域的顺序脚本，沿用单文件写法），`web/scripts/fps-build.mjs` 用 esbuild 解析 `three@0.170.0` / `three/addons/*` 并压成 IIFE、内联 CSS 与模板，产出 `web/public/fps/iron-dusk.html`（进 .gitignore；`npm run dev` 与 `scripts/build.mjs` 都先跑它）。宿主 `web/src/peer/fps-panel.ts` 变成 `GamePage` 的第三个页签：**同源 iframe**（`allow="pointer-lock; fullscreen; autoplay"`）挂在 `document.body` 的固定定位层上，位置由 `mount(host)` 记录的页签内容区矩形决定（`ResizeObserver` + window resize/scroll 重算）；`setActive(false)` 只隐藏层并向 iframe `postMessage("iron-dusk:pause")`，不摘 DOM；第一次切到该页签才创建 iframe（懒加载）。游戏侧：`onPlayerDeath` 立刻算本局成绩与分项纪录写 `ironDusk.best`，等倒地镜头 1.2s 后再 `showDeath(true)`；结算按钮 `#btn-respawn` 文案固定为「再来一局」并调用与主菜单相同的重置流程；窄屏/粗指针显示 `#unsupported` 且停在 boot 不建 renderer；指针锁定失败时进入自由瞄准回退（不阻塞试玩）。
+
+**为什么是同源 iframe 挂 body，而不是直接挂进 `tabBody`。** 游戏的 `:root`、通配样式与全局键鼠/指针锁定需要和主界面隔离，iframe 天然做到；但游戏页 `GamePage.paint()` 每次切页签都会 `this.ui().mount(tabBody)` / `this.billiards().mount(tabBody)` 并 `tabBody.replaceChildren()` —— iframe 若在里面会被摘下、browsing context 销毁，切回来只能从主菜单重载（实测 mask=42 丢失）。挂 body + 固定层对齐既复用现有 `mount(host)` 结构，又保住「切走暂停、切回继续」。懒加载保证没点进页签时不下载 866KB 的页面、不起 WebGL。单文件页仍保持「双击可玩」的独立构建产物，内网通只是它的一个宿主。
+
+**代价 / 可改。** `web/fps/` 不在主前端 TS 包里，不被 i18n 检查器与 UI 风格守卫扫到（游戏自己的美术方向与中文界面独立）；改 `web/fps/` 后验收要跑 `npm --prefix web run build`（或 `fps:build`），产物 `web/public/fps/` 不进 git。根 ESLint 也忽略 `web/fps/**`：它按顺序拼成单一作用域，不按模块规则扫（游戏本体仍是零外挂依赖的离线单文件页）。iframe 依赖 `allow` 委托指针锁定/全屏/自动播放；受限宿主里指针锁定会被拒，游戏自行退回自由瞄准。窄屏门限（宽度 ≤720 或粗指针）在游戏页内判断，换阈值只改 `web/fps/src` 一处。游戏成绩只存本机 `localStorage`，不上传、不跨设备。
+
+**验证。** `probes/iron-dusk.mjs`（先起命名 `fps1` 的 test-dev 实例并 `npm --prefix web run build`）：23 项通过 —— 三页签、懒加载、iframe 铺满页签区；主菜单本地最佳暂无记录、操作说明含一局制；开始 → playing（指针锁定成功）→ 阵亡先倒地后弹结算（波次 3 / 击杀 7 / 得分 1,234 / 时间 1:35 / 爆头 4 / 最高连杀 3）→ 新纪录高亮 + `ironDusk.best` 写入 + opacity=1 →「再来一局」清零并恢复武器模型、结算隐藏；宿主 postMessage 暂停、暂停按钮变「继续游戏」、点它恢复 playing、退出指针锁定自动暂停；切斗地主后 iframe 隐藏、切回 mask=42 不重载且仍暂停；reload 后主菜单显示「本地最佳 1,234 分 · 第 3 波 · 击杀 7」、低分不覆盖；600×800 窄屏显示「请使用电脑键鼠」且 `renderer=null`。截图见 `.scratch/iron-dusk-probe/`。
