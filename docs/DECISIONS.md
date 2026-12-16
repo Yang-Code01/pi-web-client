@@ -11766,7 +11766,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **问题。** ① 内置终端按 `Ctrl+V` 粘不进内容：xterm 5.5 的 `evaluateKeyboardEvent` 把 Windows / Linux 的 `Ctrl+V` 当 C0 字符 `^V`（`\x16`）发给 pty 并 `preventDefault`，浏览器因此不会触发 `paste` —— 实测页面的 `term.input` 帧就是 `"\u0016"`；`Ctrl+Shift+V` 能用是因为它不在 xterm 的控制字符表里。同一个原因，有选区时 `Ctrl+C` 也只发 `^C`（`\x03`），复制不出来。② 终端输出到达时头部状态点从不亮「正在输出」：`TermDock.onTermData` 只改 `lastDataAt` 不通知 `TermHead` 重画，而 `TermHead.syncClock` 只在已经看到 `run` 状态时才启动 500ms 时钟 —— 空闲状态下第一下永远等不到；`probes/terminal-multi.mjs` 的「行跟着输出亮起来」因此变红。
 
-**决定。** `addTermTab` 里给 xterm 挂 `attachCustomKeyEventHandler`：`ctrl/meta + V` 返回 `false`（交回浏览器，走 xterm 自己在 `.xterm-helper-textarea` 上挂的 `paste` 监听）；`ctrl/meta + C` 且 `term.hasSelection()` 返回 `false`（走浏览器 copy 事件 → xterm 的 `copyHandler` 写入选区），没选区照旧让 xterm 发 `^C`。`onTermData` 在「空闲 → 正在输出」这条边（距上次数据 ≥ `BUSY_MS`）调一次 `paintHead()`，之后由 `TermHead` 的 500ms 时钟接住并在 1.5s 后自己停下；`BUSY_MS` 从 `term-head.ts` 导出，1.5s 只留这一处。
+**决定。** `addTermTab` 里给 xterm 挂 `attachCustomKeyEventHandler`（只认 `keydown`，keyup / keypress 照旧放行）：`ctrl/meta + V` 返回 `false`（交回浏览器，走 xterm 自己在 `.xterm-helper-textarea` 上挂的 `paste` 监听）；`ctrl/meta + C` 且 `term.hasSelection()` 返回 `false`（走浏览器 copy 事件 → xterm 的 `copyHandler` 写入选区），没选区照旧让 xterm 发 `^C`。`onTermData` 在「空闲 → 正在输出」这条边（距上次数据 ≥ `BUSY_MS`）调一次 `paintHead()`，之后由 `TermHead` 的 500ms 时钟接住并在 1.5s 后自己停下；`BUSY_MS` 与 `isBusy()` 住在 `term-head.ts`，1.5s 的阈值与忙碌判据只留一处（`TermDock.onTermData` 与 `TermHead.stateOf` 共用）。
 
 **为什么不是手动读剪贴板塞进 pty。** Ctrl+V 失败的原因是浏览器**没机会触发 `paste`**；交回浏览器后 xterm 自带的 paste / copy 处理照旧负责 `\r\n` 归一化、bracketed paste 与选区文字，不用另写一套剪贴板逻辑。复制只在有选区时让路，`^C` 中断的肌肉记忆不丢。
 

@@ -19,7 +19,7 @@
 
 ## 剪贴板
 
-- `Ctrl+V`（macOS 是 `⌘V`）与 `Ctrl+Shift+V` 把剪贴板文字粘进终端；xterm 会自己把 `\r\n` 归一成 `\r`，shell 开了 bracketed paste 时整段一次交过去。右键菜单里的复制 / 粘贴也照常。
+- `Ctrl+V`（macOS 是 `⌘V`）与 `Ctrl+Shift+V`（macOS 是 `⌘Shift+V`）把剪贴板文字粘进终端；xterm 会自己把 `\r\n` 归一成 `\r`，shell 开了 bracketed paste 时整段一次交过去。右键菜单里的复制 / 粘贴也照常。
 - 拖选文字后 `Ctrl+C`（macOS `⌘C`）把选区复制到剪贴板；**没有选区时照旧是终端中断（`^C`）**。
 - 这两个键是 `term-dock.ts` 里 `attachCustomKeyEventHandler` 交给浏览器的：xterm 在 Windows / Linux 把 `Ctrl+V` 当 C0 控制字符 `^V`（`\x16`）发给 pty 并 `preventDefault`，不让路就永远触发不了 `paste`。
 

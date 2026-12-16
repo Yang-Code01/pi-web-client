@@ -11,7 +11,8 @@
  *   5. 拖选文字后 Ctrl+C 复制到剪贴板且不发 ^C；没有选区时 Ctrl+C 仍发中断（\x03）。
  *
  * 每段用各自的新终端，免得上一段半截的命令 / 慢半拍的回显污染下一段（这台机器上 PowerShell 的
- * 输入响应偶尔要好几秒）。所有等待都等「出现」而不是固定 sleep。
+ * 输入响应偶尔要好几秒）。关键断言都等「出现」而不是固定 sleep（剩下的几个 sleep 只是让刚发出的
+ * 输入 / 剪贴板写入落地）。
  *
  * Run: npm run build && node probes/term-clipboard.mjs
  */
@@ -173,14 +174,14 @@ await sleep(300);
 async function freshTerm() {
   const before = await page.locator(".term-body").count();
   sock.send(JSON.stringify({ type: "term.open", cwd: WORK, cols: 100, rows: 30 }));
-  const opened = await waitFor(async () => (await page.locator(".term-body").count()) > before, 20000);
+  const opened = await waitFor(async () => (await page.locator(".term-body").count()) > before, 45000);
   if (!opened) {
     log("term.open failed:", JSON.stringify(sockFrames.filter((f) => f.type === "term.error").slice(-2)));
     return null;
   }
   await page.waitForSelector(".term-body:not([hidden]) .xterm", { timeout: 20000 });
   const id = await page.locator(".term-body:not([hidden])").getAttribute("data-id");
-  const prompt = await waitFor(async () => (await screenText()).trim().length > 0, 20000);
+  await waitFor(async () => (await screenText()).trim().length > 0, 30000);
   const focused = await waitFor(
     async () => (await page.evaluate(() => document.activeElement?.className ?? "")) === "xterm-helper-textarea",
     3000,
@@ -190,11 +191,11 @@ async function freshTerm() {
     await page.mouse.click(box.x + 40, box.y + 30);
     await sleep(200);
   }
-  return { id, prompt };
+  return { id };
 }
 
 const firstBody = page.locator(".term-body:not([hidden])");
-const firstPrompt = await waitFor(async () => (await screenText()).trim().length > 0, 20000);
+const firstPrompt = await waitFor(async () => (await screenText()).trim().length > 0, 30000);
 ok(Boolean(await firstBody.getAttribute("data-id")) && firstPrompt, "terminal opened and its shell prompt is up");
 
 // Focus the first terminal by clicking its body (activeElement becomes xterm's helper textarea).
@@ -205,7 +206,10 @@ const active = await page.evaluate(() => document.activeElement?.className ?? ""
 ok(active === "xterm-helper-textarea", `click focuses the xterm textarea (${active})`);
 
 // ---- 1) Ctrl+V -----------------------------------------------------------------------------------
-const pasteKey = process.platform === "darwin" ? "Meta+V" : "Control+V";
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const pasteKey = `${MOD}+V`;
+const copyKey = `${MOD}+C`;
+const shiftPasteKey = `${MOD}+Shift+V`;
 const m1 = `PASTE_${Date.now().toString(36)}`;
 await page.evaluate(async (t) => navigator.clipboard.writeText(`echo ${t}`), m1);
 await clearSent();
@@ -221,15 +225,16 @@ log("screen tail:", JSON.stringify((await screenText()).slice(-160)));
 ok(ran, "pasted command ran in the shell (echoed + output)");
 
 // ---- 2) Ctrl+Shift+V still pastes ---------------------------------------------------------------
-if (process.platform !== "darwin") {
-  const m2 = `echo SHIFT_${Date.now().toString(36)}`;
-  await page.evaluate(async (t) => navigator.clipboard.writeText(t), m2);
-  await clearSent();
-  await page.keyboard.press("Control+Shift+V");
-  const shiftPasted = await waitFor(async () => (await sent()).join("").includes(m2), 3000);
-  log("Ctrl+Shift+V sent:", JSON.stringify(await sent()));
-  ok(shiftPasted, "Ctrl+Shift+V still pastes");
-}
+const m2 = `echo SHIFT_${Date.now().toString(36)}`;
+await page.evaluate(async (t) => navigator.clipboard.writeText(t), m2);
+await clearSent();
+await page.keyboard.press(shiftPasteKey);
+const shiftPasted = await waitFor(async () => (await sent()).join("").includes(m2), 3000);
+log(`${shiftPasteKey} sent:`, JSON.stringify(await sent()));
+ok(shiftPasted, `${shiftPasteKey} still pastes`);
+// Clear the half-typed line instead of running it (Ctrl+C = ^C in the terminal on every platform).
+await page.keyboard.press("Control+C");
+await sleep(250);
 
 // ---- 3) synthetic paste (multi-line + CJK) — fresh tab so it can't disturb section 4/5 ----------
 const t3 = await freshTerm();
@@ -300,7 +305,7 @@ if (!t4) {
     log("selection rects in DOM:", selCount);
     await page.evaluate(async () => navigator.clipboard.writeText("UNCHANGED"));
     await clearSent();
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+C" : "Control+C");
+    await page.keyboard.press(copyKey);
     await sleep(400);
     const clip = await page.evaluate(async () => navigator.clipboard.readText());
     const cSent = await sent();
@@ -321,7 +326,7 @@ if (!t4) {
     });
     log("after clicking blank area:", JSON.stringify(cleared));
     await clearSent();
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+C" : "Control+C");
+    await page.keyboard.press(copyKey);
     await sleep(400);
     const noSel = await sent();
     log("after Ctrl+C without selection: sent=", JSON.stringify(noSel));
