@@ -11761,3 +11761,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。** `ChatView.loadOlder()` 改为返回 `boolean`（这次有没有真的发出一页）：守卫不过返回 false，否则发出并返回 true。`jumpToTurnId` 与 `afterOlderPage` 的续页 `setTimeout` 回调都改成 `const started = this.loadOlder(); if (!started && !this.loadingOlder) this.failPendingJump();` —— 本地块同步插完、`loadingOlder` 已归零不算失败；只有真正没发出去（加载中 / 没有更早了）才判定失败。分页路径语义不变。
 
 **验证。** 新增 `probes/rail-ghost-local.mjs`（`npm run probe:rail-ghost-local`，也挂进 `probe:rail`）：不起桥，真 ChatView + `hydratedReset`，160 轮整段 items + 全量 `history.turns`、第 2 轮是 ask 问卷卡；展开刻度带、滚到顶、点第 2 轮 ghost 行 → 本地连续补 5 块直到第 2 轮到货、`.turn-flash` 亮在问卷卡上、当前轮落在第 2 轮、全程没有「没翻到第 N 轮」、不 busy、users 30 → 160。回退 `web/src/chat.ts` 跑同一探针变红（跳到中途并停在 60 轮）；修复后全绿。另跑 `probes/hydrate-scroll.mjs` 及 typecheck / lint。
+
+## D591 终端的 Ctrl+V / 选区 Ctrl+C 交回浏览器，头部「正在输出」自己亮起来（用户 2026-12-16「内置的 Terminal 里面不能黏贴内容」）
+
+**问题。** ① 内置终端按 `Ctrl+V` 粘不进内容：xterm 5.5 的 `evaluateKeyboardEvent` 把 Windows / Linux 的 `Ctrl+V` 当 C0 字符 `^V`（`\x16`）发给 pty 并 `preventDefault`，浏览器因此不会触发 `paste` —— 实测页面的 `term.input` 帧就是 `"\u0016"`；`Ctrl+Shift+V` 能用是因为它不在 xterm 的控制字符表里。同一个原因，有选区时 `Ctrl+C` 也只发 `^C`（`\x03`），复制不出来。② 终端输出到达时头部状态点从不亮「正在输出」：`TermDock.onTermData` 只改 `lastDataAt` 不通知 `TermHead` 重画，而 `TermHead.syncClock` 只在已经看到 `run` 状态时才启动 500ms 时钟 —— 空闲状态下第一下永远等不到；`probes/terminal-multi.mjs` 的「行跟着输出亮起来」因此变红。
+
+**决定。** `addTermTab` 里给 xterm 挂 `attachCustomKeyEventHandler`：`ctrl/meta + V` 返回 `false`（交回浏览器，走 xterm 自己在 `.xterm-helper-textarea` 上挂的 `paste` 监听）；`ctrl/meta + C` 且 `term.hasSelection()` 返回 `false`（走浏览器 copy 事件 → xterm 的 `copyHandler` 写入选区），没选区照旧让 xterm 发 `^C`。`onTermData` 在「空闲 → 正在输出」这条边（距上次数据 ≥ `BUSY_MS`）调一次 `paintHead()`，之后由 `TermHead` 的 500ms 时钟接住并在 1.5s 后自己停下；`BUSY_MS` 从 `term-head.ts` 导出，1.5s 只留这一处。
+
+**为什么不是手动读剪贴板塞进 pty。** Ctrl+V 失败的原因是浏览器**没机会触发 `paste`**；交回浏览器后 xterm 自带的 paste / copy 处理照旧负责 `\r\n` 归一化、bracketed paste 与选区文字，不用另写一套剪贴板逻辑。复制只在有选区时让路，`^C` 中断的肌肉记忆不丢。
+
+**代价 / 可改。** 有选区时 `Ctrl+C` 是复制而不是中断（与 Windows Terminal / VS Code 一致）；想中断先点一下清掉选区或按别的。`onTermData` 只在新一轮输出开始时多一次头部重画，持续输出仍由 500ms 时钟节流。
+
+**验证。** 新增 `probes/term-clipboard.mjs`（真桥 + 真 PowerShell + Playwright）：量 `Ctrl+V`（`term.input` 收到剪贴板文字、回车后 shell 回显并输出）、`Ctrl+Shift+V`、合成多行中文 paste、输出到达时 `.term-blk-run` 在没碰头部的情况下亮起再回空闲、拖选后 `Ctrl+C` 复制到剪贴板且不发 `^C`、无选区 `Ctrl+C` 仍发 `\x03`。修复前跑同一探针：Ctrl+V 只发 `\u0016`、状态点一直是 `term-blk-idle`（红）；修复后全绿。`probes/terminal-multi.mjs` 由 4 项失败回到全绿；`npm run typecheck` 全过。

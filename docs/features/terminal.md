@@ -17,6 +17,16 @@
 - 关掉页面再回来，会按桥里的活进程把标签重建（`term.list` + 全量回放），但不会自己弹窗。
 - 层级：终端与文件预览谁最后被点 / 聚焦谁就在前面；整条层带仍在口令框与底部抽屉之下 —— 能盖住工具的只有真正的模态。
 
+## 剪贴板
+
+- `Ctrl+V`（macOS 是 `⌘V`）与 `Ctrl+Shift+V` 把剪贴板文字粘进终端；xterm 会自己把 `\r\n` 归一成 `\r`，shell 开了 bracketed paste 时整段一次交过去。右键菜单里的复制 / 粘贴也照常。
+- 拖选文字后 `Ctrl+C`（macOS `⌘C`）把选区复制到剪贴板；**没有选区时照旧是终端中断（`^C`）**。
+- 这两个键是 `term-dock.ts` 里 `attachCustomKeyEventHandler` 交给浏览器的：xterm 在 Windows / Linux 把 `Ctrl+V` 当 C0 控制字符 `^V`（`\x16`）发给 pty 并 `preventDefault`，不让路就永远触发不了 `paste`。
+
+## 头部状态
+
+- 头部叠块与展开条里的状态点跟着输出走：最后一块输出不到 1.5 秒时是「正在输出」，之后自己回「空闲」；`term.exit` 到了是 ✓ / ✗N。输出一到就亮，不用先点头部。
+
 ## shell
 
 新建时可选 PowerShell / Git Bash / cmd（macOS / Linux 用 `$SHELL`）；默认跟着平台，Windows 上是 PowerShell。
@@ -35,6 +45,7 @@ agent 也能开终端：它的 `term_run` / `term_read` / `term_send` / `term_ki
 
 ```bash
 node probes/terminal-multi.mjs       # 多开：标签切换 + 两条独立 pty 流不串（真桥 + 真 PowerShell）
+node probes/term-clipboard.mjs       # 剪贴板（Ctrl+V / Ctrl+Shift+V / 选区 Ctrl+C）与头部「正在输出」（真桥 + 真 PowerShell）
 node probes/term-dialog.mjs          # 拖动 / 缩放 / 最小化 / 刷新后几何仍在
 node bridge/tests/shells.mjs         # 终端可选 shell（Windows / macOS / Linux）
 ```

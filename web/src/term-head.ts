@@ -18,7 +18,7 @@ import { openAnchorMenu } from "./term-menu.ts";
 import { copyToClipboard } from "./ui-util.ts";
 
 /** 最后一块输出之后多久不再算「正在输出」。 */
-const BUSY_MS = 1500;
+export const BUSY_MS = 1500;
 /** 我自己开着的终端数超过它时提醒一次（D501）。 */
 const USER_TERM_HINT = 12;
 
