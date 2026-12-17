@@ -516,6 +516,10 @@ export function savePreviewFile(
  * The viewer needs this because the page runs in an opaque origin (no allow-same-origin), so the
  * parent cannot read `contentWindow.location` and cannot see that a navigation happened at all.
  * Reports are anonymous (`parent.postMessage("*")`): an opaque origin has no other way out.
+ *
+ * `pi-painted` (D595): 首帧出画前两帧 rAF 之后报一次。预览面板在 iframe 上面盖着「正在渲染页面…」
+ * 占位，靠这一声（加 token 验人）摘掉；页面的脚本还没跑完 / 还在排版时，占位还在，用户看到的
+ * 不是一片白屏。
  */
 function navScript(token: string): string {
   // ASCII-only on purpose: the response is utf-8, but escaping keeps this safe to concatenate into
@@ -542,6 +546,10 @@ try{window.scrollTo(0,d.y||0)}catch(x){}});
 var pend=0;
 function beat(){pend=0;post({t:"pi-y",tk:T,y:window.scrollY||0})}
 window.addEventListener("scroll",function(){if(pend)return;pend=1;requestAnimationFrame(beat)},{passive:true});
+var painted=false;
+function didPaint(){if(painted)return;painted=true;post({t:"pi-painted",tk:T})}
+function whenPaint(){requestAnimationFrame(function(){requestAnimationFrame(didPaint)})}
+if(document.readyState==="complete")whenPaint();else window.addEventListener("load",whenPaint);
 })();</script>`;
 }
 

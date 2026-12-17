@@ -231,6 +231,7 @@ import { weatherDockButton } from "./weather/dock.ts";
 import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
 import { type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { mountHtmlFrame, releaseHtmlFrameLoad, settleHtmlFrameLoad, showHtmlFrameLoad } from "./viewer-html.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
 import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
@@ -2434,11 +2435,15 @@ export class App {
     // 预览页里的链接点击（D63）：用 token 认人，不靠 ev.source（跨文档导航后指针不相等）。
     window.addEventListener("message", (ev) => {
       const d = ev.data as { t?: string; rel?: string; href?: string; y?: number; tk?: string } | null;
-      if (!d || (d.t !== "pi-nav" && d.t !== "pi-y")) return;
+      if (!d || (d.t !== "pi-nav" && d.t !== "pi-y" && d.t !== "pi-painted")) return;
       const v = this.viewer;
       if (!v) return;
       const expect = v.frameToken || v.info?.token || "";
       if (!expect || d.tk !== expect) return;
+      if (d.t === "pi-painted") {
+        settleHtmlFrameLoad(v);
+        return;
+      }
       if (d.t === "pi-y") {
         // html 页里的滚动位置只能靠它自己报：按钮返回/前进时没有别的渠道拿到（D63）。
         const top = this.histOf(v.sessionId).steps[this.histOf(v.sessionId).at];
@@ -7433,6 +7438,7 @@ export class App {
     this.trPane.stopTrPoll(v);
     v.tr = null;
     stopMedia(v.root);
+    releaseHtmlFrameLoad(v);
     v.root.remove();
     this.viewer = null;
     this.syncViewerLayer();
@@ -7663,6 +7669,8 @@ export class App {
       v.ext = null;
       v.framePath = next.abs;
       if (tk) v.frameToken = tk;
+      // iframe 里跳去了另一份 html：页还在加载，占位先盖回来，等新文档自己的 pi-painted 摘（D595）。
+      showHtmlFrameLoad(v);
       this.paintViewer();
       return;
     }
@@ -7830,7 +7838,7 @@ export class App {
       if (live?.dataset.mediaSrc === key) return;
     }
     stopMedia(body);
-
+    releaseHtmlFrameLoad(v);
     body.replaceChildren();
     body.className = "viewer-body";
     v.frame = null;
@@ -7867,26 +7875,7 @@ export class App {
     }
     const url = rawUrl(info);
     if (info.kind === "html" && v.mode === "render") {
-      const f = el("iframe", "viewer-frame") as HTMLIFrameElement;
-      // No allow-same-origin: the page runs in an opaque origin and cannot reach this app.
-      f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads");
-      f.referrerPolicy = "no-referrer";
-      f.src = url;
-      f.dataset.src = url;
-      v.frame = f;
-      v.framePath = info.abs;
-      v.frameToken = info.token;
-      f.addEventListener("load", () => {
-        if (!v.pendingScroll) return;
-        try {
-          f.contentWindow?.postMessage({ t: "pi-scroll", y: v.pendingScroll }, "*");
-        } catch {
-          /* frame went away */
-        }
-        v.pendingScroll = 0;
-      });
-      body.classList.add("frame");
-      body.append(f);
+      mountHtmlFrame(v, info, url, body);
       return;
     }
     if (info.kind === "image") {

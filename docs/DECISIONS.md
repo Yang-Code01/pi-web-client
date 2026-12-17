@@ -11821,3 +11821,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 黄灯拖柄在右栏展开时拖动不写记忆值；宽度只存一个全局值，不按会话记忆；灯保持原来的 9px 圆点外观（不画 hover 小符号）；不拦截也不感知浏览器自身 F11 进入的全屏。
 
 **验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D595 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
+
+**现象与根因。** 点开 147 KB 的 html 原型预览，面板头部与文件名早就画好了，正文却是一片白，过 1–3 秒整页才出来。量下来（有头 Chromium + 桥自己的 `/raw`）：iframe 插入后 20–30 ms 发出请求，页面自己 146 KB 里 110 KB 的内联脚本要跑 ~140 ms、样式与排版 ~110 ms、整屏模糊 / 玻璃滤镜再栅格 ~230 ms，冷启 ~0.5 s，机器忙时到秒级。这些全在被打开的页面自己那儿；而 `.viewer-body.frame` 衬的是 `--media-paper`（白纸，不跟主题走），加载期间既没有字也没有转圈，看着就是白屏 / 卡死，深色主题下尤其刺眼。
+
+**决定。**
+- **占位**：html 预览的 iframe 上面盖一层 `.viewer-frame-load`（新模块 `web/src/viewer-html.ts` 跟 iframe 一起挂）：底色 `var(--bg)`（立刻盖住白屏，跟主题走），中间 `.viewer-msg` 是转圈 +「正在渲染页面…」（en / ja 补译），`animation: frame-load-in` 带 200 ms 延迟并从透明淡入 —— 本地小页面在这之前就画完、整层直接摘掉，不会闪一下加载提示；慢的页面 200 ms 后才露出来。
+- **何时算画完**：桥给 `/raw` 的每份 html 注入的 `navScript` 加一段 `pi-painted`：`load` 之后两帧 `requestAnimationFrame` 往父页面 post `{t:"pi-painted", tk}`（token 认人，和 `pi-nav` / `pi-y` 同一套）；父页面收到后等下一帧再摘占位（消息在页面的 rAF 里发出，那一帧还没落屏）。iframe 里点链接跳去另一份 html 时（`trackRawNav`）占位先盖回来，等新文档自己报。
+- **兜底**：收不到 `pi-painted` 的页面（≥4 MB 的 html 桥不注入脚本，或始终不 `load`）走两条：iframe `load` 之后再等 600 ms 摘掉；总上限 12 s。换文件 / 换 pane / 关面板 / `paintViewer` 重画前都清计时器并摘占位。
+- `app.ts` 里原来散着的 iframe 构造搬进 `viewer-html.ts`，行数不增反减（15542 → 15531，已 `size-budget -- --tighten`）。
+
+**为什么不是给页面加个转圈或想办法缩短加载。** 加载时间的大头在被打开的页面自己（脚本、排版、滤镜栅格），应用这边不碰用户 HTML 的内容；能做的只有把「一片白」换成明确的状态反馈。延迟 200 ms 淡入是为了小页面不闪；底色用 `--bg` 而不是 `--media-paper` 是让等待期的底色跟主题走，深色主题下不再突然白一下。
+
+**代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时靠 load + 600 ms 兜底（比实际出画可能略早或略晚一点）。
+
+**验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；没有注入脚本的页面靠 load 后宽限兜底摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。
