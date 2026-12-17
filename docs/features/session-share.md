@@ -21,6 +21,7 @@
 - 旧版 peer / 页面只看到 fallback 文字与 JSONL 文件，不会因为新载荷被拒收；之后可手动 `/import`。
 - 没有新的持久队列或云归档：沿用内网通现有收件箱、outbox 与保留规则。
 - 接受后的 fork 不携带发送者的 API key、系统提示词、技能或启动参数；接收端用自己的模型与权限默认值。
+- 分享出去的历史会洗掉 provider 连接绑定的重放痕迹（thinking / text 签名、`responseId`、工具调用 `|itemId` 与 `thoughtSignature`），只留可移植的内容。否则接收端用自己的连接继续聊天时，Copilot Responses 等 provider 会拒绝重放旧连接的 item state（401 `input item ID does not belong to this connection`）。
 
 ## 协议与实现位置
 
@@ -30,6 +31,7 @@
   - `POST /api/peer/session-share/send`：一次快照、逐人「文件 → 卡片」，返回每人 `sent` / `queued` / `failed`；
   - `GET /api/peer/session-share/preview?peer=&id=`：校验大小 / sha / 会话头 `version === 3`，返回最多 500 条、约 2 MB 的只读 items；
   - `POST /api/peer/session-share/accept`：重新校验后 `forkFrom`，同一 `(peer, 卡片)` 用 sidecar 去重，重复接受返回 `dup: true`。
+  - 快照写入与 fork 之后都走 `portableEntries`（`bridge/src/peer-session-share.ts`）：去掉上面说的连接绑定 state，旧版发送的文件也在 fork 时补洗；旧版已接受的会话重新点「基于它新建会话」（`dup: true`）时，按 sidecar 缺 `portable` 标记补洗那个会话文件并记上标记。
 - 页面：`web/src/session-share.ts`（发送弹层）、`web/src/peer/main.ts`（卡片 / 预览 / 待宿主接手）、`web/src/peer-handoff.ts` 的 `pi-session-share-open`、`web/src/new-session-sheet.ts` 的 `source` 预设。
 - 预览聚合（D575 / D576）：分组是纯函数 `web/src/peer/session-share-group.ts`（连续 `tool`/`bash` 成组，其余 kind 断组；正文为空的助手轮整条跳过、不断组，带 `errorMessage` 的例外，单测 `web/tests/session-share-preview-unit.mjs`），渲染在 `session-share-card.ts` 的 `shareGroup()` 与 `shareItemNodes()`（气泡只在正文非空时画）；桥端与 `v:1` 协议不动。
 - 宿主交接只用同源 `postMessage`；内网通 iframe 不直接操作主界面的新会话弹层。
@@ -37,7 +39,7 @@
 ## 怎么验
 
 ```bash
-npm run test:session-share   # 真实临时会话 + 真实 pi forkFrom：当前分支 / 图片 / 新 id/cwd/parentSession / 重复接受
+npm run test:session-share   # 真实临时会话 + 真实 pi forkFrom：当前分支 / 图片 / 新 id/cwd/parentSession / 重复接受 / Copilot item state 洗掉后能继续聊
 node --test peer/test/session-share.test.ts
 ```
 

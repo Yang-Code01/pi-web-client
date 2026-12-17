@@ -11833,3 +11833,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么不是桥模拟 F11 或改成本页最大化。** 桥模拟 F11 只在本机 Windows 前台有效、远程 / 多客户端不可靠还抢焦点；本页最大化不隐藏浏览器 chrome 也不是 F11。用户确认改走 F11 提示（问句四选一选了「提示按 F11」）。
 
 **验证。** `node probes/stage-lights.mjs`（⑤ 改为验证绿灯 title 含 F11、点击出含「F11」的 toast、不调用 `requestFullscreen`、不进全屏；④ 增加「黄灯点亮即出现可见拖动条」的 ::before / ::after 颜色断言；其余平台 / 归档 / 调宽断言保持）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D596 会话分享洗掉 provider 连接绑定的重放痕迹，接完能继续聊（用户 2026-12-17「接着内网通好友发送的会话记录继续聊天会失败」）
+
+**问题。** 内网通好友发来一条会话记录，接收站点点「基于它新建会话」后发第一句话就报 `模型调用出错: github-copilot API error (401): {"message":"input item ID does not belong to this connection",...}`。根因是 Copilot Responses 的 assistant 条目里带着连接绑定的 item state：`thinkingSignature` 是带 `id` + `encrypted_content` 的 reasoning item，`textSignature` 带 `id`，工具调用 id 形如 `callId|itemId`。分享只是把条目原样抄进快照、再 `forkFrom` 复制，接收端用自己的 Copilot 连接重放时，服务端发现这些 item id 不是本连接签发的就 401。
+
+**决定。**
+- `bridge/src/peer-session-share.ts` 增 `portableEntries`：assistant 的 thinking 去掉 `thinkingSignature`（保留 thinking 文本；`redacted` 块整条丢掉）、text 去掉 `textSignature`、toolCall 去掉 `thoughtSignature` 与 `|itemId` 后缀（toolResult 的 `toolCallId` 同步去掉后缀），并删掉 `responseId`。
+- 发送端 `writeBranchSnapshot` 与发送前统计 `shareStats` 都先洗再算字节 / 写快照（卡片上的字节数与实际文件一致）；接收端 `forkSharedSession` 在 `forkFrom` 之后补洗一遍，旧版客户端发来的文件也能继续聊。旧版已经接受的会话：接受 sidecar 记 `portable: true`，旧记录没有这个字段，重新点「基于它新建会话」返回 `dup` 时补洗已有会话文件并补记标记。
+
+**为什么不是改 pi 或给 provider 加重试。** 条目里没有记录是哪条连接签发的，接收端无法区分「本连接有效 state」与「别人的 state」；会话分享本来就是跨机器 / 跨账号场景，源头的连接绑定 state 对接收端一律无效。pi 自己的会话过期（约 30 天）是另一个问题，不在这次分享修复范围。
+
+**代价 / 可改。** 接收端历史里的 thinking 文本仍在，但不会再作为 reasoning item 重放（跨账号本来也解不开）；旧快照下载后手动 `/import` 的文件不经 `forkSharedSession`，仍是旧行为。
+
+**验证。** `npm run test:session-share`（新增 `bridge/tests/session-share-replay.mjs`：真实 pi + 本地假 Copilot 端点，fork 出的会话里若还带连接绑定 item state 就按 Copilot 口径回 401；修复前该测试红并复现了原报错，修复后继续聊天成功；另断言快照 / fork / 旧文件 fork 都洗掉了签名与 `|itemId`、重复接受补洗旧文件并记 `portable` 标记，发送端原文件不改）。
