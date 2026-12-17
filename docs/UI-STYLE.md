@@ -427,6 +427,46 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 }
 ```
 
+### 8.8 调宽拖柄（台前调度对话窗右缘，D595）
+
+```css
+.handle {
+  width: 9px;                          /* 命中区，贴窗内右缘绝对定位 */
+  cursor: col-resize;
+  touch-action: none;
+}
+.handle::after {                       /* 1px 竖线：点亮即显形，常显半透明，hover / 拖动才实心 */
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: background var(--dur-1) var(--mac-ease);
+}
+.handle::before {                      /* 中部把手：静态不位移，hover / 拖动只提亮 */
+  content: "";
+  position: absolute;
+  top: calc(50% - 22px);
+  right: 1px;
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.7;
+  transition: opacity var(--dur-1) var(--mac-ease);
+}
+.handle:hover::after,
+.handle.dragging::after {
+  background: var(--accent);
+}
+.handle:hover::before,
+.handle.dragging::before {
+  opacity: 1;
+}
+```
+
 ---
 
 ## 9. 反例对照

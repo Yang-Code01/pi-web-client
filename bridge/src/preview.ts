@@ -517,7 +517,7 @@ export function savePreviewFile(
  * parent cannot read `contentWindow.location` and cannot see that a navigation happened at all.
  * Reports are anonymous (`parent.postMessage("*")`): an opaque origin has no other way out.
  *
- * `pi-painted` (D595): 首帧出画前两帧 rAF 之后报一次。预览面板在 iframe 上面盖着「正在渲染页面…」
+ * `pi-painted` (D596): 首帧出画前两帧 rAF 之后报一次。预览面板在 iframe 上面盖着「正在渲染页面…」
  * 占位，靠这一声（加 token 验人）摘掉；页面的脚本还没跑完 / 还在排版时，占位还在，用户看到的
  * 不是一片白屏。
  */

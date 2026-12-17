@@ -11822,7 +11822,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
 
-## D595 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
+## D595 台前调度窗口灯修正：绿灯改成按 F11 提示，黄灯拖柄点亮即显形（#1050 后续，取代 D594 的绿灯一条）
+
+**问题。** 合并 #1051 后用户实测两处：① 绿灯走 `documentElement.requestFullscreen()` 与 F11 不一致——网页的 Fullscreen API 进的是「标签页全屏」，鼠标到顶部出浏览器自己的圆形 X 退出按钮（没有标签栏）；F11 是浏览器级全屏，网页脚本无权触发，`navigationUI` 在桌面 Chromium 也只映射 Android 导航栏偏好。② 黄灯点击后其实已生成 `.stage-chat-grip`，但 1px 竖线默认 `background: transparent`、只在 hover 到 9px 命中区才染强调色，看起来像「点了没反应」。
+
+**决定。**
+- 绿灯不再调 Fullscreen API：去掉 `requestFullscreen` / `exitFullscreen` / `fullscreenchange` 监听与激活态；按钮 `title` / `aria-label` 改为「全屏（按 F11）」，点击经现有 `StageHost.toast` 提示「浏览器不允许网页触发全屏，请按 F11」。行为与 F11 一致（用户自己按 F11 进浏览器级全屏，顶部悬停显示标签栏）。
+- 黄灯点亮后的拖柄立即显形：保留 9px 命中区；`::after` 1px 竖线默认用强调色 45% 混合；新增 `::before` 中部 3×44px 强调色把手（圆角 999px、静态不位移，hover / 拖动只提亮）。再点黄灯收起。
+
+**为什么不是桥模拟 F11 或改成本页最大化。** 桥模拟 F11 只在本机 Windows 前台有效、远程 / 多客户端不可靠还抢焦点；本页最大化不隐藏浏览器 chrome 也不是 F11。用户确认改走 F11 提示（问句四选一选了「提示按 F11」）。
+
+**验证。** `node probes/stage-lights.mjs`（⑤ 改为验证绿灯 title 含 F11、点击出含「F11」的 toast、不调用 `requestFullscreen`、不进全屏；④ 增加「黄灯点亮即出现可见拖动条」的 ::before / ::after 颜色断言；其余平台 / 归档 / 调宽断言保持）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D596 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
 
 **现象与根因。** 点开 147 KB 的 html 原型预览，面板头部与文件名早就画好了，正文却是一片白，过 1–3 秒整页才出来。量下来（有头 Chromium + 桥自己的 `/raw`）：iframe 插入后 20–30 ms 发出请求，页面自己 146 KB 里 110 KB 的内联脚本要跑 ~140 ms、样式与排版 ~110 ms、整屏模糊 / 玻璃滤镜再栅格 ~230 ms，冷启 ~0.5 s，机器忙时到秒级。这些全在被打开的页面自己那儿；而 `.viewer-body.frame` 衬的是 `--media-paper`（白纸，不跟主题走），加载期间既没有字也没有转圈，看着就是白屏 / 卡死，深色主题下尤其刺眼。
 

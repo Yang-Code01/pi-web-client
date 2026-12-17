@@ -10034,7 +10034,7 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   display: block;
   background: var(--media-paper);
 }
-/* html 预览出画前盖在 iframe 上面的一层（D595）：底色立刻盖住白屏，转圈延迟 200ms 才淡入——
+/* html 预览出画前盖在 iframe 上面的一层（D596）：底色立刻盖住白屏，转圈延迟 200ms 才淡入——
    本地小页面在这之前就画完、整层被摘掉，不会闪；慢的页面看到的是「正在渲染页面…」。 */
 .viewer-frame-load {
   position: absolute;
