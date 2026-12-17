@@ -11821,3 +11821,45 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 黄灯拖柄在右栏展开时拖动不写记忆值；宽度只存一个全局值，不按会话记忆；灯保持原来的 9px 圆点外观（不画 hover 小符号）；不拦截也不感知浏览器自身 F11 进入的全屏。
 
 **验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D595 台前调度窗口灯修正：绿灯改成按 F11 提示，黄灯拖柄点亮即显形（#1050 后续，取代 D594 的绿灯一条）
+
+**问题。** 合并 #1051 后用户实测两处：① 绿灯走 `documentElement.requestFullscreen()` 与 F11 不一致——网页的 Fullscreen API 进的是「标签页全屏」，鼠标到顶部出浏览器自己的圆形 X 退出按钮（没有标签栏）；F11 是浏览器级全屏，网页脚本无权触发，`navigationUI` 在桌面 Chromium 也只映射 Android 导航栏偏好。② 黄灯点击后其实已生成 `.stage-chat-grip`，但 1px 竖线默认 `background: transparent`、只在 hover 到 9px 命中区才染强调色，看起来像「点了没反应」。
+
+**决定。**
+- 绿灯不再调 Fullscreen API：去掉 `requestFullscreen` / `exitFullscreen` / `fullscreenchange` 监听与激活态；按钮 `title` / `aria-label` 改为「全屏（按 F11）」，点击经现有 `StageHost.toast` 提示「浏览器不允许网页触发全屏，请按 F11」。行为与 F11 一致（用户自己按 F11 进浏览器级全屏，顶部悬停显示标签栏）。
+- 黄灯点亮后的拖柄立即显形：保留 9px 命中区；`::after` 1px 竖线默认用强调色 45% 混合；新增 `::before` 中部 3×44px 强调色把手（圆角 999px、静态不位移，hover / 拖动只提亮）。再点黄灯收起。
+
+**为什么不是桥模拟 F11 或改成本页最大化。** 桥模拟 F11 只在本机 Windows 前台有效、远程 / 多客户端不可靠还抢焦点；本页最大化不隐藏浏览器 chrome 也不是 F11。用户确认改走 F11 提示（问句四选一选了「提示按 F11」）。
+
+**验证。** `node probes/stage-lights.mjs`（⑤ 改为验证绿灯 title 含 F11、点击出含「F11」的 toast、不调用 `requestFullscreen`、不进全屏；④ 增加「黄灯点亮即出现可见拖动条」的 ::before / ::after 颜色断言；其余平台 / 归档 / 调宽断言保持）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D596 会话分享洗掉 provider 连接绑定的重放痕迹，接完能继续聊（用户 2026-12-17「接着内网通好友发送的会话记录继续聊天会失败」）
+
+**问题。** 内网通好友发来一条会话记录，接收站点点「基于它新建会话」后发第一句话就报 `模型调用出错: github-copilot API error (401): {"message":"input item ID does not belong to this connection",...}`。根因是 Copilot Responses 的 assistant 条目里带着连接绑定的 item state：`thinkingSignature` 是带 `id` + `encrypted_content` 的 reasoning item，`textSignature` 带 `id`，工具调用 id 形如 `callId|itemId`。分享只是把条目原样抄进快照、再 `forkFrom` 复制，接收端用自己的 Copilot 连接重放时，服务端发现这些 item id 不是本连接签发的就 401。
+
+**决定。**
+- `bridge/src/peer-session-share.ts` 增 `portableEntries`：assistant 的 thinking 去掉 `thinkingSignature`（保留 thinking 文本；`redacted` 块整条丢掉）、text 去掉 `textSignature`、toolCall 去掉 `thoughtSignature` 与 `|itemId` 后缀（toolResult 的 `toolCallId` 同步去掉后缀），并删掉 `responseId`。
+- 发送端 `writeBranchSnapshot` 与发送前统计 `shareStats` 都先洗再算字节 / 写快照（卡片上的字节数与实际文件一致）；接收端 `forkSharedSession` 在 `forkFrom` 之后补洗一遍，旧版客户端发来的文件也能继续聊。旧版已经接受的会话：接受 sidecar 记 `portable: true`，旧记录没有这个字段，重新点「基于它新建会话」返回 `dup` 时补洗已有会话文件并补记标记。
+
+**为什么不是改 pi 或给 provider 加重试。** 条目里没有记录是哪条连接签发的，接收端无法区分「本连接有效 state」与「别人的 state」；会话分享本来就是跨机器 / 跨账号场景，源头的连接绑定 state 对接收端一律无效。pi 自己的会话过期（约 30 天）是另一个问题，不在这次分享修复范围。
+
+**代价 / 可改。** 接收端历史里的 thinking 文本仍在，但不会再作为 reasoning item 重放（跨账号本来也解不开）；旧快照下载后手动 `/import` 的文件不经 `forkSharedSession`，仍是旧行为。
+
+**验证。** `npm run test:session-share`（新增 `bridge/tests/session-share-replay.mjs`：真实 pi + 本地假 Copilot 端点，fork 出的会话里若还带连接绑定 item state 就按 Copilot 口径回 401；修复前该测试红并复现了原报错，修复后继续聊天成功；另断言快照 / fork / 旧文件 fork 都洗掉了签名与 `|itemId`、重复接受补洗旧文件并记 `portable` 标记，发送端原文件不改）。
+
+## D597 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
+
+**现象与根因。** 点开 147 KB 的 html 原型预览，面板头部与文件名早就画好了，正文却是一片白，过 1–3 秒整页才出来。量下来（有头 Chromium + 桥自己的 `/raw`）：iframe 插入后 20–30 ms 发出请求，页面自己 146 KB 里 110 KB 的内联脚本要跑 ~140 ms、样式与排版 ~110 ms、整屏模糊 / 玻璃滤镜再栅格 ~230 ms，冷启 ~0.5 s，机器忙时到秒级。这些全在被打开的页面自己那儿；而 `.viewer-body.frame` 衬的是 `--media-paper`（白纸，不跟主题走），加载期间既没有字也没有转圈，看着就是白屏 / 卡死，深色主题下尤其刺眼。
+
+**决定。**
+- **占位**：html 预览的 iframe 上面盖一层 `.viewer-frame-load`（新模块 `web/src/viewer-html.ts` 跟 iframe 一起挂）：底色 `var(--bg)`（立刻盖住白屏，跟主题走），中间 `.viewer-msg` 是转圈 +「正在渲染页面…」（en / ja 补译），`animation: frame-load-in` 带 200 ms 延迟并从透明淡入 —— 本地小页面在这之前就画完、整层直接摘掉，不会闪出加载提示；慢的页面 200 ms 后才露出来。
+- **何时算画完**：桥给 `/raw` 的每份 html 注入的 `navScript` 加一段 `pi-painted`：`load` 之后两帧 `requestAnimationFrame` 往父页面 post `{t:"pi-painted", tk}`（token 认人，和 `pi-nav` / `pi-y` 同一套）；父页面收到后等下一帧再摘占位（消息在页面的 rAF 里发出，那一帧还没落屏）。iframe 里点链接跳去另一份 html 时（`trackRawNav`）占位先盖回来，等新文档自己报。
+- **兜底按「桥会不会注入脚本」分开**：`/api/preview` 的 `PreviewInfo` 带一个 `navScript: true`（只在 `kind === "html"` 且文件 < 4 MB、`/raw` 会注入脚本时给；阈值和 `serveRaw` 共用 `NAV_SCRIPT_MAX_BYTES`）。注入过的页面等 `pi-painted`，`load` 后只留 **4 s** 兜底（页面把 rAF / postMessage 弄坏时不至于挂满 12 s）——不能给 600 ms：页面自己的 load 脚本 / 长任务会把那两帧 rAF 往后推，600 ms 宽限会早于 `pi-painted` 把占位摘掉、白屏又回来（评审 C1）；桥不注入的（≥4 MB）`load` 后 600 ms 摘。总上限 12 s。换文件 / 换 pane / 关面板 / `paintViewer` 重画前都清计时器并摘占位。
+- `app.ts` 里原来散着的 iframe 构造搬进 `viewer-html.ts`，行数不增反减（15542 → 15531，已 `size-budget -- --tighten`）。
+
+**为什么不是给页面加个转圈或想办法缩短加载。** 加载时间的大头在被打开的页面自己（脚本、排版、滤镜栅格），应用这边不碰用户 HTML 的内容；能做的只有把「一片白」换成明确的状态反馈。延迟 200 ms 淡入是为了小页面不闪；底色用 `--bg` 而不是 `--media-paper` 是让等待期的底色跟主题走，深色主题下不再突然白一下。
+
+**代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；小页面在摘掉前仍会露一瞬 `--bg` 底色块（跟面板同色，不再是白纸）；iframe 内跳页时，旧文档若在点击前还没报过 `pi-painted`，它晚到的那一声会提前摘掉新占位（要极快点进未加载完的页面里的链接才碰得到，影响只是一下占位）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时走 `load` 后的宽限（比实际出画可能略早或略晚一点）。
+
+**验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；小 html 的 `openPreview` 带 `navScript: true`，≥4 MB 的没有；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；注入过脚本的页面把两帧 rAF 拖到 `load` 后 ~1 s（`load` 早、出画晚）时占位还在、等 `pi-painted` 到了才摘（把宽限改回 600 ms 这条会红）；真的 4.3 MB html（桥不注入）靠 `load` 后 600 ms 宽限摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。
