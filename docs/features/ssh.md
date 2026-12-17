@@ -61,4 +61,4 @@ npm run test:ssh      # 单测：存储与凭据 / ssh 参数与 pty / 监视聚
 npm run test:ssh:ui   # 真 Chromium：入口、监视页、仪表盘与输出区、自定义命令、文件冲突、自动探测（需先 build:web）
 ```
 
-相关背景见 [DECISIONS.md](../DECISIONS.md) 的 D594 与 [GLOSSARY.md](../../GLOSSARY.md) 的 **SSH 对话框** / **主机仪表盘** / **AI 监视**。
+相关背景见 [DECISIONS.md](../DECISIONS.md) 的 D598 与 [GLOSSARY.md](../../GLOSSARY.md) 的 **SSH 对话框** / **主机仪表盘** / **AI 监视**。

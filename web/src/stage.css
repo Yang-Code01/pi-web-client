@@ -270,7 +270,8 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 7px;
+  justify-content: center;
+  gap: 6px;
   width: 100%;
   min-height: 0;
   padding: 0;
@@ -343,101 +344,71 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 5px;
-  min-height: 0;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name {
+  min-width: 0;
   overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-bar {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 4px;
+/* 重命名输入框直接沿用主界面左栏的 .rename-input 配方（§8.7 / styles.css），这里只补宽度与让焦点环不被裁剪。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name:has(.rename-input) {
+  overflow: visible;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name .rename-input {
+  width: 100%;
   min-width: 0;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-bar i {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--line-strong);
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-ws {
-  margin-left: 2px;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-ws {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--faint);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-row {
-  height: 3px;
-  border-radius: 4px;
-  background: var(--line-soft);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-row.b {
-  width: 78%;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-row.c {
-  width: 54%;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active .stage-mini-row {
-  background: var(--line);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-foot {
-  display: flex;
-  align-items: center;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-state {
   flex: none;
-  gap: 6px;
-  min-width: 0;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-state {
-  display: none;
-  flex: none;
-  margin-left: auto;
   color: var(--dim);
   font-size: 10px;
   white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active .stage-mini-state {
-  display: inline;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 0.5px solid var(--warn-dim);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot {
   flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--dim);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.wait {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.wait {
   background: var(--warn);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.run {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.run {
   background: var(--accent);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.done {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.done {
   background: var(--ok);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.reviewing {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.reviewing {
   background: var(--review);
 }
 html[data-stage="on"]:not([data-compact="true"]) .chat-pane {
@@ -447,7 +418,7 @@ html[data-stage="on"]:not([data-compact="true"]) .chat-pane {
   flex-direction: column;
   align-self: center;
   justify-self: center;
-  width: min(100%, 940px);
+  width: min(100%, var(--stage-chat-w, 940px));
   height: calc(100% - 4px);
   margin: 0;
   overflow: hidden;
@@ -458,7 +429,9 @@ html[data-stage="on"]:not([data-compact="true"]) .chat-pane {
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
   display: grid;
+  /* 两侧等宽列：灯在左（macOS）或在右（Windows 等）时标题都保持正中（#1050）。 */
   grid-template-columns: 52px minmax(0, 1fr) 52px;
+  grid-template-areas: "lights title spacer";
   align-items: center;
   flex: none;
   gap: 8px;
@@ -467,27 +440,101 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
   background: color-mix(in srgb, var(--panel-2) 70%, var(--panel));
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-lights {
+  grid-area: lights;
   display: flex;
   align-items: center;
   gap: 5px;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-lights i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--mac-traffic-close);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-lights i:nth-child(2) {
-  background: var(--mac-traffic-min);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-lights i:nth-child(3) {
-  background: var(--mac-traffic-max);
-}
 html[data-stage="on"]:not([data-compact="true"]) .stage-chat-title {
+  grid-area: title;
   display: grid;
   gap: 1px;
   min-width: 0;
   text-align: center;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-spacer {
+  grid-area: spacer;
+}
+/* 三颗窗口灯是真按钮（#1050）：外观仍是三色圆点，hover / 聚焦只提亮。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-light {
+  --light: var(--mac-traffic-close);
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--light);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow {
+  --light: var(--mac-traffic-min);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.green {
+  --light: var(--mac-traffic-max);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:hover:not(:disabled),
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:focus-visible,
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.on {
+  background: color-mix(in srgb, var(--light) 80%, var(--text));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* 非 macOS：灯搬右上，DOM 与视觉顺序都已镜像成绿黄红（红贴最右），这里只负责靠右对齐。 */
+html[data-stage="on"][data-stage-lights="right"]:not([data-compact="true"]) .stage-chat-head {
+  grid-template-areas: "spacer title lights";
+}
+html[data-stage="on"][data-stage-lights="right"]:not([data-compact="true"]) .stage-lights {
+  justify-content: flex-end;
+}
+/* 黄灯点亮的调宽拖柄（#1050）：与列分隔条同款交互 —— 9px 命中区 + 1px 视觉线，hover / 拖动用强调色。 */
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* 贴在窗内右缘：chat-pane 是 overflow:hidden，探出边缘会被裁掉（命中区就没了）。 */
+  right: 0;
+  width: 9px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  /* 点亮即显形（D595）：默认透明只有在 hover 到 9px 命中区时才染强调色，看起来像点了没反应。 */
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: background var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 22px);
+  right: 1px;
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.7;
+  transition: opacity var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip:hover::after,
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip.dragging::after {
+  background: var(--accent);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip:hover::before,
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip.dragging::before {
+  opacity: 1;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-grip {
+  display: none;
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-chat-name {
   overflow: hidden;
