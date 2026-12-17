@@ -27,7 +27,7 @@ export interface StageHost {
   buttonHost: HTMLElement;
   chatPane: HTMLElement;
   actions: StageActions;
-  /** 窗口灯的轻提示出口（#1050）：绿灯被拒时复用主应用的同一套 toast。 */
+  /** 窗口灯的轻提示出口（#1050）：绿灯提示按 F11 时复用主应用的同一套 toast。 */
   toast(text: string): void;
 }
 
@@ -161,7 +161,12 @@ export class StageView {
     for (const b of [this.lightRed, this.lightYellow, this.lightGreen]) b.type = "button";
     this.lightRed.onclick = () => this.archiveCurrent();
     this.lightYellow.onclick = () => this.toggleGrip();
-    this.lightGreen.onclick = () => this.toggleFullscreen();
+    // 网页脚本无权触发浏览器级 F11 全屏（Fullscreen API 进的是标签页全屏，顶部会出 X 而不是标签栏）：
+    // 绿灯改为提示用户按 F11（D595）。
+    const fullscreenTitle = tr("全屏（按 F11）");
+    this.lightGreen.title = fullscreenTitle;
+    this.lightGreen.setAttribute("aria-label", fullscreenTitle);
+    this.lightGreen.onclick = () => this.host.toast(tr("浏览器不允许网页触发全屏，请按 F11"));
     // 非 macOS 放右上时 DOM 顺序也镜像成绿黄红，视觉顺序与 Tab 顺序一致。
     lights.append(
       ...(this.lightsSide === "right"
@@ -176,8 +181,6 @@ export class StageView {
     host.chatPane.prepend(chatHead);
     this.setGrip(false);
     this.restoreChatW();
-    document.addEventListener("fullscreenchange", this.syncFullscreen);
-    this.syncFullscreen();
 
     const root = document.getElementById("app") ?? host.chatPane;
     this.banner = el("div", "stage-banner");
@@ -335,31 +338,6 @@ export class StageView {
     grip.addEventListener("pointerup", onUp);
     grip.addEventListener("pointercancel", onUp);
   }
-
-  /** 绿灯：整页全屏（等效 F11）。被拒 / 不可用时给一条轻提示，不降级。 */
-  private toggleFullscreen(): void {
-    if (document.fullscreenElement) {
-      // 浏览器可能已经把全屏收掉（Esc / 切窗口）：失败的拒绝不用报错，fullscreenchange 会同步按钮态。
-      void document.exitFullscreen().catch(() => this.syncFullscreen());
-      return;
-    }
-    const denied = () => this.host.toast(tr("浏览器不允许全屏，请按 F11"));
-    if (document.fullscreenEnabled === false) {
-      denied();
-      return;
-    }
-    document.documentElement.requestFullscreen().catch(denied);
-  }
-
-  /** 全屏状态与浏览器同步：Esc / 浏览器退出也走 fullscreenchange。 */
-  private readonly syncFullscreen = (): void => {
-    const on = document.fullscreenElement === document.documentElement;
-    this.lightGreen.classList.toggle("on", on);
-    this.lightGreen.setAttribute("aria-pressed", String(on));
-    const title = on ? tr("退出全屏") : tr("全屏");
-    this.lightGreen.title = title;
-    this.lightGreen.setAttribute("aria-label", title);
-  };
 
   private paint(): void {
     const on = this.active;

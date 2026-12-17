@@ -1,5 +1,5 @@
 /**
- * Probe: 台前调度对话窗的三颗窗口灯（#1050）：按系统摆放 + 归档 / 调宽 / 整页全屏。
+ * Probe: 台前调度对话窗的三颗窗口灯（#1050）：按系统摆放 + 归档 / 调宽 / 绿灯提示按 F11（D595）。
  *
  * 起一份 fixture 桥（临时 agent 目录 + 临时状态目录，不碰 ~/.pi/agent），3 个会话全标 owned，
  * 平台用 addInitScript 模拟 navigator（macOS / Windows）。断言只看用户可见的外部行为：
@@ -9,9 +9,8 @@
  *   ④ 黄灯：调宽开关 —— 拖柄出现 / 收起、拖动变宽保持居中、clamp 520px 与所在列宽、
  *      宽度写 localStorage `pi.stageChatW` 并在刷新 / 切会话后保留、拖柄切会话 / 刷新后默认收起、
  *      右栏展开按剩余列宽 clamp 且收起后恢复记住值、普通布局与窄栏无残留。
- *   ⑤ 绿灯：整页全屏（documentElement）、激活态与文案切换、再点 / 浏览器退出（fullscreenchange）同步、
- *      切会话与归档当前会话不退全屏、空态可用；fullscreenEnabled=false 与 requestFullscreen 拒绝
- *      时出轻提示、不进全屏、不改布局。
+ *   ⑤ 绿灯：点击只给「请按 F11」轻提示（网页不能触发浏览器级 F11 全屏，不调 requestFullscreen），
+ *      不进浏览器全屏、不改布局，空态同样可用（D595）。
  *
  * Run: node probes/stage-lights.mjs
  */
@@ -175,6 +174,16 @@ try {
     Object.defineProperty(navigator, "platform", { get: () => "MacIntel", configurable: true });
     Object.defineProperty(navigator, "maxTouchPoints", { get: () => 0, configurable: true });
   });
+  await context.addInitScript(() => {
+    const orig = Element.prototype.requestFullscreen;
+    window.__fsCalls = 0;
+    if (orig) {
+      Element.prototype.requestFullscreen = function (...args) {
+        window.__fsCalls++;
+        return orig.apply(this, args);
+      };
+    }
+  });
   const page = await context.newPage();
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(`${BASE}/#/s/zz-lights-0`, { waitUntil: "networkidle" });
@@ -253,30 +262,23 @@ try {
     const focus2 = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
     await page.keyboard.press("Tab");
     const focus3 = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
-    check("② Tab 在三颗灯间可达", focus2 === "调宽对话窗" && focus3 === "全屏", `${focus2} → ${focus3}`);
+    check("② Tab 在三颗灯间可达", focus2 === "调宽对话窗" && focus3 === "全屏（按 F11）", `${focus2} → ${focus3}`);
   }
 
-  // ---- ⑤a 绿灯：整页全屏、激活态与文案、浏览器退出（fullscreenchange）同步。
+  // ---- ⑤a 绿灯：点击只给「按 F11」轻提示，不调用 Fullscreen API。
   {
     const green = page.locator(".stage-lights button").nth(2);
-    const title0 = (await green.getAttribute("title")) ?? "";
+    const title = (await green.getAttribute("title")) ?? "";
+    const aria = (await green.getAttribute("aria-label")) ?? "";
+    check("⑤a 绿灯 title / aria 提示按 F11", title.includes("F11") && aria.includes("F11"), `${title} / ${aria}`);
     await green.click();
-    await page.waitForFunction(() => document.fullscreenElement === document.documentElement, null, { timeout: 5000 });
-    check("⑤a 点击进入整页全屏", await page.evaluate(() => document.fullscreenElement === document.documentElement));
-    const title1 = (await green.getAttribute("title")) ?? "";
-    check("⑤a 全屏中 title 变为退出全屏", title1 !== title0 && title1.includes("退出"), `${title0} → ${title1}`);
-    // 浏览器自身退出（Esc 在真浏览器里是浏览器 UI 层行为，headless 不触发）：用 exitFullscreen() 走同一条 fullscreenchange 路径。
-    await page.evaluate(() => document.exitFullscreen());
-    await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 5000 });
-    await sleep(200); // fullscreenchange 的同步要落完
-    const title2 = (await green.getAttribute("title")) ?? "";
-    check("⑤a 浏览器退出后 title 经 fullscreenchange 复位", title2 === title0, `${title1} → ${title2}`);
-    // 再点绿灯退出：这回点完要真的退出来。
-    await green.click();
-    await page.waitForFunction(() => document.fullscreenElement === document.documentElement, null, { timeout: 5000 });
-    await green.click();
-    await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 5000 });
-    check("⑤a 再点绿灯退出全屏", (await page.evaluate(() => document.fullscreenElement)) === null);
+    await sleep(400);
+    const toast = await page.locator(".fail-toast").count();
+    const text = toast ? await page.locator(".fail-toast").innerText() : "";
+    check("⑤a 点绿灯出「请按 F11」轻提示", toast >= 1 && text.includes("F11"), `toast=${toast} ${text}`);
+    check("⑤a 不进浏览器全屏", (await page.evaluate(() => document.fullscreenElement)) === null);
+    check("⑤a 没调用 requestFullscreen", (await page.evaluate(() => window.__fsCalls)) === 0);
+    check("⑤a 绿灯无激活态", !(await green.evaluate((e) => e.classList.contains("on"))));
   }
 
   // ---- ④a 黄灯：拖柄显隐 + 拖动变宽 + 居中 + clamp + localStorage。
@@ -285,6 +287,24 @@ try {
     await yellow.click();
     await page.waitForSelector(".stage-chat-grip", { timeout: 3000 });
     check("④a 点黄灯出现拖柄", (await page.locator(".stage-chat-grip").count()) === 1);
+    const gripPaint = await page.evaluate(() => {
+      const g = document.querySelector(".stage-chat-grip");
+      if (!g) return null;
+      const line = getComputedStyle(g, "::after");
+      const knob = getComputedStyle(g, "::before");
+      return { line: line.backgroundColor, knob: knob.backgroundColor, opacity: knob.opacity };
+    });
+    check(
+      "④a 点黄灯即出现可见拖动条",
+      Boolean(
+        gripPaint &&
+        gripPaint.line !== "rgba(0, 0, 0, 0)" &&
+        gripPaint.knob !== "rgba(0, 0, 0, 0)" &&
+        Number(gripPaint.opacity) > 0,
+      ),
+      JSON.stringify(gripPaint),
+    );
+    check("④a 黄灯按下态", (await yellow.getAttribute("aria-pressed")) === "true");
     const gbAlign = await page.locator(".stage-chat-grip").boundingBox();
     const paneBox = await page.locator(".chat-pane").boundingBox();
     check(
@@ -438,99 +458,31 @@ try {
     check("③ 落到邻居（乙）", landed === "乙", `landed=${landed}`);
   }
 
-  // ---- ⑤b 全屏中切会话 / 归档当前会话不退全屏；绿灯空态可用；红灯空态禁用。
+  // ---- ⑤b 切会话 / 红灯归档后仍只提示按 F11；空态红灯禁用、黄绿可用。
   {
-    const green = page.locator(".stage-lights button").nth(2);
-    await green.click();
-    await page.waitForFunction(() => document.fullscreenElement === document.documentElement, null, { timeout: 5000 });
     await page.locator('.stage-thumb[data-id="zz-lights-2"] .stage-thumb-main').click();
     await until(
       async () => (await page.$eval(".stage-chat-name", (e) => e.textContent)) === "丙",
       5000,
       "switched to 丙",
     );
-    check("⑤b 切会话不退全屏", await page.evaluate(() => document.fullscreenElement === document.documentElement));
     await page.locator(".stage-lights button").first().click();
     await until(() => manage().archived.includes("zz-lights-2"), 5000, "archive 丙 persisted");
-    check(
-      "⑤b 归档当前会话不退全屏",
-      await page.evaluate(() => document.fullscreenElement === document.documentElement),
-    );
-    // 退全屏，走到空态：只剩乙（当前）。归档乙 → 空态。
-    await page.evaluate(() => document.exitFullscreen());
-    await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 5000 });
+    // 只剩乙（当前）。归档乙 → 空态。
     await page.locator(".stage-lights button").first().click();
     await until(async () => (await page.locator(".stage-empty").count()) === 1, 5000, "empty state");
     const metas = await page.$$eval(".stage-lights button", (els) =>
       els.map((e) => ({ dis: e.disabled, title: e.getAttribute("title") })),
     );
-    check("⑤c 空态红灯禁用", metas[0].dis === true, JSON.stringify(metas[0]));
-    check("⑤c 空态黄灯绿灯可用", metas[1].dis === false && metas[2].dis === false, JSON.stringify(metas));
-    // 空态绿灯仍可全屏。
+    check("⑤b 空态红灯禁用", metas[0].dis === true, JSON.stringify(metas[0]));
+    check("⑤b 空态黄灯绿灯可用", metas[1].dis === false && metas[2].dis === false, JSON.stringify(metas));
     await page.locator(".stage-lights button").nth(2).click();
-    await page.waitForFunction(() => document.fullscreenElement === document.documentElement, null, { timeout: 5000 });
-    check(
-      "⑤c 空态绿灯可用（进全屏）",
-      await page.evaluate(() => document.fullscreenElement === document.documentElement),
-    );
-    await page.evaluate(() => document.exitFullscreen());
-    await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 5000 });
-  }
-
-  // ---- ⑤d 拒绝全屏：提示出现、不进全屏、不改布局。
-  {
-    const deny = await browser.newContext({ viewport: { width: 2000, height: 1000 }, locale: "zh-CN" });
-    await deny.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
-    await deny.addInitScript(() => localStorage.setItem("pi.stage", "1"));
-    await deny.addInitScript(WS_PATCH);
-    await deny.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }), configurable: true });
-      Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("denied"));
-    });
-    const dpage = await deny.newPage();
-    await dpage.goto(`${BASE}/#/s/zz-lights-1`, { waitUntil: "networkidle" });
-    await until(
-      async () => (await dpage.$eval(".stage-chat-name", (e) => e.textContent)) === "乙",
-      10000,
-      "deny page current 乙",
-    );
     await sleep(400);
-    await dpage.locator(".stage-lights button").nth(2).click();
-    await sleep(500);
-    const toast = await dpage.locator(".fail-toast").count();
-    check("⑤d requestFullscreen 拒绝时出轻提示", toast >= 1, `toast=${toast}`);
-    check("⑤d 没进全屏", (await dpage.evaluate(() => document.fullscreenElement)) === null);
-    const paneW = await dpage.$eval(".chat-pane", (e) => e.offsetWidth);
-    check("⑤d 不降级改布局（对话窗仍在 940 宽）", Math.abs(paneW - 940) <= 30, `width=${paneW}`);
-    await deny.close();
-  }
-
-  // ---- ⑤e fullscreenEnabled=false：不出全屏、给轻提示、不改布局。
-  {
-    const nofs = await browser.newContext({ viewport: { width: 2000, height: 1000 }, locale: "zh-CN" });
-    await nofs.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
-    await nofs.addInitScript(() => localStorage.setItem("pi.stage", "1"));
-    await nofs.addInitScript(WS_PATCH);
-    await nofs.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }), configurable: true });
-      Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false, configurable: true });
-    });
-    const nfpage = await nofs.newPage();
-    await nfpage.goto(`${BASE}/#/s/zz-lights-1`, { waitUntil: "networkidle" });
-    await until(
-      async () => (await nfpage.$eval(".stage-chat-name", (e) => e.textContent)) === "乙",
-      10000,
-      "nofs page current 乙",
-    );
-    await sleep(400);
-    await nfpage.locator(".stage-lights button").nth(2).click();
-    await sleep(500);
-    const toast = await nfpage.locator(".fail-toast").count();
-    check("⑤e fullscreenEnabled=false 时出轻提示", toast >= 1, `toast=${toast}`);
-    check("⑤e 没进全屏", (await nfpage.evaluate(() => document.fullscreenElement)) === null);
-    const width = await nfpage.$eval(".chat-pane", (e) => e.offsetWidth);
-    check("⑤e 不降级改布局（对话窗仍在 940 宽）", Math.abs(width - 940) <= 30, `width=${width}`);
-    await nofs.close();
+    const toast = await page.locator(".fail-toast").count();
+    const text = toast ? await page.locator(".fail-toast").innerText() : "";
+    check("⑤b 空态绿灯给「按 F11」提示", toast >= 1 && text.includes("F11"), `toast=${toast} ${text}`);
+    check("⑤b 空态绿灯不进全屏", (await page.evaluate(() => document.fullscreenElement)) === null);
+    check("⑤b 绿灯始终没调 requestFullscreen", (await page.evaluate(() => window.__fsCalls)) === 0);
   }
 
   // ---- ①b Windows：灯在右侧、绿黄红、红贴最右。
