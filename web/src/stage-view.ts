@@ -27,6 +27,8 @@ export interface StageHost {
   buttonHost: HTMLElement;
   chatPane: HTMLElement;
   actions: StageActions;
+  /** 窗口灯的轻提示出口（#1050）：绿灯被拒时复用主应用的同一套 toast。 */
+  toast(text: string): void;
 }
 
 interface ThumbEls {
@@ -54,6 +56,23 @@ function tabLabel(btn: HTMLButtonElement): string {
   return s.trim() || btn.textContent?.trim() || "";
 }
 
+/** 对话窗宽度下限（#1050）：拖柄再怎么拖，窗不窄过这个数。 */
+const CHAT_W_MIN = 520;
+
+/**
+ * 窗口灯按浏览器所在系统摆放（#1050）：仅 macOS 桌面在左（红黄绿），Windows / Linux / iPad /
+ * Android / 未知都归右上（红贴最右）。iPadOS 桌面 UA 也是 MacIntel，但它带触摸点，不算 macOS。
+ */
+function stageLightsSide(): "left" | "right" {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const p = (nav.userAgentData?.platform ?? navigator.platform ?? "").toLowerCase();
+  if (p) {
+    if (p.includes("mac")) return nav.maxTouchPoints > 0 ? "right" : "left";
+    return "right";
+  }
+  return /mac/i.test(nav.userAgent) ? "left" : "right";
+}
+
 export class StageView {
   private readonly host: StageHost;
   private readonly actions: StageActions;
@@ -63,6 +82,15 @@ export class StageView {
   private readonly count: HTMLElement;
   private readonly chatName: HTMLElement;
   private readonly chatSub: HTMLElement;
+  private readonly lightsSide: "left" | "right";
+  private readonly lightRed: HTMLButtonElement;
+  private readonly lightYellow: HTMLButtonElement;
+  private readonly lightGreen: HTMLButtonElement;
+  private grip: HTMLElement | null = null;
+  /** 黄灯的调宽开关：只存在视图内存，默认收、不持久化；切会话 / 退出台前调度时收起。 */
+  private gripOn = false;
+  /** 当前打开的会话 id：红灯的可用性与「切会话收拖柄」都以它为准。 */
+  private currentId: string | null = null;
   private topbar: HTMLElement | null = null;
   private topbarObs: MutationObserver | null = null;
   private readonly edgeBtn: HTMLButtonElement;
@@ -124,16 +152,32 @@ export class StageView {
     this.wrap.append(head, this.strip);
     host.buttonHost.after(this.wrap);
 
+    this.lightsSide = stageLightsSide();
     const chatHead = el("div", "stage-chat-head");
     const lights = el("div", "stage-lights");
-    lights.setAttribute("aria-hidden", "true");
-    for (let i = 0; i < 3; i++) lights.append(el("i"));
+    this.lightRed = el("button", "stage-light red");
+    this.lightYellow = el("button", "stage-light yellow");
+    this.lightGreen = el("button", "stage-light green");
+    for (const b of [this.lightRed, this.lightYellow, this.lightGreen]) b.type = "button";
+    this.lightRed.onclick = () => this.archiveCurrent();
+    this.lightYellow.onclick = () => this.toggleGrip();
+    this.lightGreen.onclick = () => this.toggleFullscreen();
+    // 非 macOS 放右上时 DOM 顺序也镜像成绿黄红，视觉顺序与 Tab 顺序一致。
+    lights.append(
+      ...(this.lightsSide === "right"
+        ? [this.lightGreen, this.lightYellow, this.lightRed]
+        : [this.lightRed, this.lightYellow, this.lightGreen]),
+    );
     const title = el("div", "stage-chat-title");
     this.chatName = el("div", "stage-chat-name");
     this.chatSub = el("div", "stage-chat-sub");
     title.append(this.chatName, this.chatSub);
     chatHead.append(lights, title, el("div", "stage-chat-spacer"));
     host.chatPane.prepend(chatHead);
+    this.setGrip(false);
+    this.restoreChatW();
+    document.addEventListener("fullscreenchange", this.syncFullscreen);
+    this.syncFullscreen();
 
     const root = document.getElementById("app") ?? host.chatPane;
     this.banner = el("div", "stage-banner");
@@ -163,10 +207,8 @@ export class StageView {
     if (now === this.lastActive) return;
     this.lastActive = now;
     if (!now) this.teardown();
-    else {
-      this.setBannerOpen(false);
-      this.paint();
-    }
+    else this.setBannerOpen(false);
+    this.paint();
     this.actions.renderAll();
   }
 
@@ -185,10 +227,144 @@ export class StageView {
     this.topbarObs?.disconnect();
     this.topbarObs = null;
     this.topbar = null;
+    this.setGrip(false);
+    this.restoreChatW();
   }
+
+  /** 红灯：归档当前会话（#1050）。落点交给现有 switchAfterArchive，这里不复制判断。 */
+  private archiveCurrent(): void {
+    if (!this.currentId) return;
+    this.actions.archiveIds([this.currentId], true);
+  }
+
+  /** 红灯的可用与提示跟当前会话走；会话切换时拖柄默认收起（显隐不记忆）。 */
+  private setCurrent(id: string | null): void {
+    if (id !== this.currentId) this.setGrip(false);
+    this.currentId = id;
+    const archived = id !== null && this.actions.manage.archived.includes(id);
+    this.lightRed.disabled = !id || archived;
+    const title = id ? tr("归档当前会话") : tr("没有可归档的会话");
+    this.lightRed.title = title;
+    this.lightRed.setAttribute("aria-label", title);
+  }
+
+  /** 黄灯：调宽开关。点亮后对话窗右缘出现拖柄；显隐不记忆，宽度另存 localStorage。 */
+  private toggleGrip(): void {
+    if (!this.active) return;
+    this.setGrip(!this.gripOn);
+  }
+
+  private setGrip(on: boolean): void {
+    this.gripOn = on;
+    if (on) document.documentElement.dataset.stageGrip = "on";
+    else delete document.documentElement.dataset.stageGrip;
+    const title = on ? tr("收起调宽拖柄") : tr("调宽对话窗");
+    this.lightYellow.title = title;
+    this.lightYellow.setAttribute("aria-label", title);
+    this.lightYellow.setAttribute("aria-pressed", String(on));
+    this.lightYellow.classList.toggle("on", on);
+    if (on && !this.grip) {
+      const grip = el("div", "stage-chat-grip");
+      grip.title = tr("拖动调整对话窗宽度");
+      grip.addEventListener("pointerdown", (ev) => this.startDrag(ev));
+      this.host.chatPane.append(grip);
+      this.grip = grip;
+    } else if (!on && this.grip) {
+      this.grip.remove();
+      this.grip = null;
+    }
+  }
+
+  /** 记住的宽度：读回并写进根元素的 CSS 变量（只有台前调度作用域消费它）；没存过就撤掉变量。 */
+  private restoreChatW(): void {
+    let w = Number.NaN;
+    try {
+      w = Number(localStorage.getItem("pi.stageChatW"));
+    } catch {
+      /* quota / private mode */
+    }
+    if (Number.isFinite(w) && w >= CHAT_W_MIN)
+      document.documentElement.style.setProperty("--stage-chat-w", `${Math.round(w)}px`);
+    else document.documentElement.style.removeProperty("--stage-chat-w");
+  }
+
+  private setChatW(w: number, persist = true): void {
+    document.documentElement.style.setProperty("--stage-chat-w", `${Math.round(w)}px`);
+    if (!persist) return;
+    try {
+      localStorage.setItem("pi.stageChatW", String(Math.round(w)));
+    } catch {
+      /* quota / private mode */
+    }
+  }
+
+  /** 对话窗所在列的宽（布局 px）：`.main` 网格第 2 轨（chat-pane 的列）；右栏展开时它自然收窄。 */
+  private maxChatW(): number {
+    const main = this.host.chatPane.parentElement;
+    if (!(main instanceof HTMLElement)) return CHAT_W_MIN;
+    const tracks = getComputedStyle(main).gridTemplateColumns.match(/-?\d+(?:\.\d+)?px/g) ?? [];
+    const w = Number.parseFloat(tracks[1] ?? "");
+    return Number.isFinite(w) && w > 0 ? Math.round(w) : CHAT_W_MIN;
+  }
+
+  /** 拖柄拖动：向右拖变宽、向左拖变窄，实时写宽度（居中由 CSS 保证），clamp 520px ~ 所在列宽。 */
+  private startDrag(ev: PointerEvent): void {
+    const grip = this.grip;
+    const pane = this.host.chatPane;
+    if (!grip) return;
+    ev.preventDefault();
+    grip.setPointerCapture(ev.pointerId);
+    grip.classList.add("dragging");
+    const zoom = pane.offsetWidth > 0 ? pane.getBoundingClientRect().width / pane.offsetWidth : 1;
+    const startX = ev.clientX;
+    const startW = pane.offsetWidth;
+    const max = this.maxChatW();
+    // 右栏展开时只视觉收窄（CSS min(100%, …) 已把窗按剩余列宽 cap 住），不覆盖记住的宽度。
+    const persist = !this.rightOpen;
+    const onMove = (e: PointerEvent) => {
+      const w = Math.round(startW + (e.clientX - startX) / zoom);
+      this.setChatW(Math.min(Math.max(w, CHAT_W_MIN), max), persist);
+    };
+    const onUp = () => {
+      grip.classList.remove("dragging");
+      grip.removeEventListener("pointermove", onMove);
+      grip.removeEventListener("pointerup", onUp);
+      grip.removeEventListener("pointercancel", onUp);
+    };
+    grip.addEventListener("pointermove", onMove);
+    grip.addEventListener("pointerup", onUp);
+    grip.addEventListener("pointercancel", onUp);
+  }
+
+  /** 绿灯：整页全屏（等效 F11）。被拒 / 不可用时给一条轻提示，不降级。 */
+  private toggleFullscreen(): void {
+    if (document.fullscreenElement) {
+      // 浏览器可能已经把全屏收掉（Esc / 切窗口）：失败的拒绝不用报错，fullscreenchange 会同步按钮态。
+      void document.exitFullscreen().catch(() => this.syncFullscreen());
+      return;
+    }
+    const denied = () => this.host.toast(tr("浏览器不允许全屏，请按 F11"));
+    if (document.fullscreenEnabled === false) {
+      denied();
+      return;
+    }
+    document.documentElement.requestFullscreen().catch(denied);
+  }
+
+  /** 全屏状态与浏览器同步：Esc / 浏览器退出也走 fullscreenchange。 */
+  private readonly syncFullscreen = (): void => {
+    const on = document.fullscreenElement === document.documentElement;
+    this.lightGreen.classList.toggle("on", on);
+    this.lightGreen.setAttribute("aria-pressed", String(on));
+    const title = on ? tr("退出全屏") : tr("全屏");
+    this.lightGreen.title = title;
+    this.lightGreen.setAttribute("aria-label", title);
+  };
 
   private paint(): void {
     const on = this.active;
+    if (on) document.documentElement.dataset.stageLights = this.lightsSide;
+    else delete document.documentElement.dataset.stageLights;
     this.btn.classList.toggle("on", on);
     this.btn.setAttribute("aria-pressed", String(on));
     this.btn.title = on ? tr("退出台前调度") : tr("台前调度：只留下正在工作的会话，聚焦当前内容");
@@ -311,6 +487,7 @@ export class StageView {
     const sig = `${currentId ?? ""}#${rows.map((r) => r.session.id).join(",")}`;
     const first = sig !== this.layoutSig ? flipFirst([...this.thumbs.values()].map((t) => t.root)) : null;
     this.layoutSig = sig;
+    this.setCurrent(currentId);
     this.fillStrip(rows, currentId);
     if (first) flipPlay(first, this.strip);
     this.paintChat(rows.find((r) => r.session.id === currentId) ?? null);
@@ -500,6 +677,7 @@ export class StageView {
     if (this.rightOpen === open) return;
     this.rightOpen = open;
     document.documentElement.dataset.stageRight = open ? "open" : "off";
+    if (!open) this.restoreChatW(); // 收起右栏：回到记住的宽度（展开期间的视觉收窄不落盘）
     this.syncRail();
     this.syncBanner();
     this.actions.renderAll();
