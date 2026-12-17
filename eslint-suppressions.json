@@ -2772,11 +2772,6 @@
       "count": 1
     }
   },
-  "probes/manage-ui.mjs": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "probes/media-preview.mjs": {
     "no-empty": {
       "count": 2

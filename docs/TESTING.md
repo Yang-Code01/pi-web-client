@@ -16,7 +16,7 @@ npm run test:rpc                                                        # 回归
 node bridge/tests/browser.mjs                                           # 真 Chromium，手机/桌面截图
 node probes/rename-ui.mjs                                              # 改名：Enter/Esc/失焦/刷新后仍在
 node bridge/tests/manage-check.mjs                                     # 会话管理：置顶/排序/归档/删除/拒删 live/重启后仍在
-node probes/manage-ui.mjs                                              # 会话管理 UI：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
+node probes/manage-ui.mjs                                              # 会话管理 UI（含台前调度管理入口与缩略卡片归档/删除）：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
 node probes/pin-auto-open.mjs                                          # 打开不置顶（D146）+ 置顶横栏折成「＋N」（桩桥 + 真 Chromium）
 node probes/workspace-migrate.mjs                                      # 迁移预览：首次弹、数字与左栏一致、确认后不再弹（桩桥 + 真 Chromium，7907）
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
