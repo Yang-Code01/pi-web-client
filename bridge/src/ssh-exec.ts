@@ -1,0 +1,390 @@
+/**
+ * SSH 执行器：用 node-pty 跑系统自带的 `ssh` / `scp`，在伪终端里自动应答密码与 sudo 提示。
+ *
+ * 不引 Node SSH 库、不依赖 sshpass。所有进程交互都经 `ExecSpawner` 注入，单测用假 spawner；
+ * 纯函数（参数拼装、远程标记、文件列表解析）单独导出。
+ */
+import * as pty from "node-pty";
+import { expandTilde } from "./paths.ts";
+
+export interface ExecServer {
+  id: string;
+  user: string;
+  host: string;
+  port: number;
+  os: string;
+  auth: string;
+  keyPath: string;
+}
+
+export interface ExecCredentials {
+  password: string;
+  sudoPassword: string;
+}
+
+export interface ExecResult {
+  output: string;
+  exitCode: number;
+}
+
+export interface ExecHandle {
+  write(data: string): void;
+  kill(): void;
+  onData(cb: (data: string) => void): void;
+  onExit(cb: (code: number) => void): void;
+}
+
+export type ExecSpawner = (file: string, args: string[]) => ExecHandle;
+
+export class SshExecError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const nullDevice = (): string => (process.platform === "win32" ? "NUL" : "/dev/null");
+
+const commonOptions = (): string[] => [
+  "-o",
+  "StrictHostKeyChecking=no",
+  "-o",
+  `UserKnownHostsFile=${nullDevice()}`,
+  "-o",
+  "ConnectTimeout=8",
+  "-o",
+  "ServerAliveInterval=15",
+  "-o",
+  "ServerAliveCountMax=4",
+];
+
+function identityArgs(server: ExecServer): string[] {
+  if (server.auth !== "key" || !server.keyPath) return [];
+  return ["-i", expandTilde(server.keyPath), "-o", "IdentitiesOnly=yes"];
+}
+
+/** `ssh` 的连接参数（不含远程命令）。`_creds` 只为调用方对称，密码经 pty 提示喂入，不进 argv。 */
+export function buildSshArgs(server: ExecServer, _creds?: ExecCredentials): string[] {
+  return [
+    "-p",
+    String(server.port || 22),
+    ...commonOptions(),
+    ...identityArgs(server),
+    `${server.user}@${server.host}`,
+  ];
+}
+
+/** `scp` 的参数（-P 大写）。 */
+export function buildScpArgs(
+  direction: "upload" | "download",
+  server: ExecServer,
+  localPath: string,
+  remotePath: string,
+): string[] {
+  const target = `${server.user}@${server.host}:${remotePath}`;
+  return [
+    "-P",
+    String(server.port || 22),
+    ...commonOptions(),
+    ...identityArgs(server),
+    direction === "upload" ? localPath : target,
+    direction === "upload" ? target : localPath,
+  ];
+}
+
+/** 把远程命令包一层，尾部打印 `__SSH_END__<退出码>__` 供解析。 */
+export function wrapRemoteCommand(osName: string, command: string): string {
+  if (osName === "windows") {
+    const b64 = Buffer.from(command, "utf16le").toString("base64");
+    return `powershell -NoProfile -EncodedCommand ${b64} & echo __SSH_END__%ERRORLEVEL%`;
+  }
+  return `${command}; printf '\\n__SSH_END__%d__\\n' $?`;
+}
+
+const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+
+function cleanOutput(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "").replace(ANSI_RE, "").trim();
+}
+
+interface SessionHooks {
+  marker?: (exitCode: number, output: string) => void;
+  exit: (code: number, tail: string) => void;
+  error: (err: Error) => void;
+}
+
+class PtySession {
+  private buffer = "";
+  private done = false;
+  private passTried = false;
+  private sudoTries = 0;
+  private readonly handle: ExecHandle;
+  private readonly timer: NodeJS.Timeout;
+  private readonly creds: ExecCredentials;
+  private readonly hooks: SessionHooks;
+
+  constructor(
+    spawner: ExecSpawner,
+    file: string,
+    args: string[],
+    creds: ExecCredentials,
+    timeoutMs: number,
+    hooks: SessionHooks,
+  ) {
+    this.creds = creds;
+    this.hooks = hooks;
+    this.handle = spawner(file, args);
+    this.timer = setTimeout(() => this.fail(new SshExecError("timeout", "SSH 命令超时")), timeoutMs);
+    this.handle.onData((data) => this.feed(data));
+    this.handle.onExit((code) => this.onExit(code));
+  }
+
+  private feed(data: string): void {
+    if (this.done) return;
+    this.buffer += data;
+    if (this.answerPrompt()) return;
+    this.detectMarker();
+  }
+
+  private answerPrompt(): boolean {
+    const sudo = /(?:^|\n)[^\n]*\[sudo\] password for [^:\r\n]+:\s*$/.exec(this.buffer);
+    if (sudo) {
+      const pwd = this.creds.sudoPassword || this.creds.password;
+      if (!pwd || this.sudoTries >= 3) {
+        this.fail(new SshExecError("auth", "需要 sudo 密码，但没有保存"));
+        return true;
+      }
+      this.sudoTries += 1;
+      this.buffer = this.buffer.slice(0, sudo.index);
+      this.handle.write(`${pwd}\r`);
+      return true;
+    }
+    const pw = /(?:^|\n)[^\n]*password[^:\r\n]*:\s*$/i.exec(this.buffer);
+    if (!pw || this.passTried) return false;
+    if (!this.creds.password) {
+      this.fail(new SshExecError("auth", "服务器要求密码，但没有保存密码"));
+      return true;
+    }
+    this.passTried = true;
+    this.buffer = this.buffer.slice(0, pw.index);
+    this.handle.write(`${this.creds.password}\r`);
+    return true;
+  }
+
+  private detectMarker(): void {
+    if (!this.hooks.marker) return;
+    const m = /__SSH_END__(\d+)__/.exec(this.buffer);
+    if (!m) return;
+    const output = cleanOutput(this.buffer.slice(0, m.index));
+    this.settle();
+    this.hooks.marker(Number(m[1]), output);
+  }
+
+  private onExit(code: number): void {
+    if (this.done) return;
+    const tail = cleanOutput(this.buffer).slice(-500);
+    this.settle();
+    this.hooks.exit(code, tail);
+  }
+
+  private fail(err: SshExecError): void {
+    if (this.done) return;
+    this.settle();
+    try {
+      this.handle.kill();
+    } catch {
+      /* 已经退出 */
+    }
+    this.hooks.error(err);
+  }
+
+  private settle(): void {
+    this.done = true;
+    clearTimeout(this.timer);
+  }
+}
+
+function ptyEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
+  return env;
+}
+
+function defaultSpawner(file: string, args: string[]): ExecHandle {
+  const proc = pty.spawn(file, args, { name: "xterm-256color", cols: 200, rows: 50, env: ptyEnv() });
+  return {
+    write: (data) => proc.write(data),
+    kill: () => {
+      try {
+        proc.kill();
+      } catch {
+        /* 已经退出 */
+      }
+    },
+    onData: (cb) => {
+      proc.onData(cb);
+    },
+    onExit: (cb) => {
+      proc.onExit((e) => cb(e.exitCode));
+    },
+  };
+}
+
+export interface ExecOpts {
+  spawner?: ExecSpawner;
+  timeoutMs?: number;
+}
+
+export function runSshCommand(
+  server: ExecServer,
+  creds: ExecCredentials,
+  command: string,
+  opts: ExecOpts = {},
+): Promise<ExecResult> {
+  const osName = server.os === "windows" ? "windows" : "linux";
+  const args = [...buildSshArgs(server, creds), wrapRemoteCommand(osName, command)];
+  const spawner = opts.spawner ?? defaultSpawner;
+  return new Promise((resolve, reject) => {
+    new PtySession(spawner, "ssh", args, creds, opts.timeoutMs ?? 20_000, {
+      marker: (exitCode, output) => resolve({ output, exitCode }),
+      exit: (code, tail) => reject(new SshExecError("exit", `SSH 连接结束（退出码 ${code}）：${tail}`)),
+      error: reject,
+    });
+  });
+}
+
+/** 首次连接探测系统类型（不依赖已知 os）：`uname -s` 成功或带 MINGW/MSYS 算 Linux，cmd 报「不是内部或外部命令」算 Windows。 */
+export function probeRemoteOs(
+  server: ExecServer,
+  creds: ExecCredentials,
+  opts: ExecOpts = {},
+): Promise<"linux" | "windows"> {
+  const args = [...buildSshArgs(server, creds), "uname -s"];
+  const spawner = opts.spawner ?? defaultSpawner;
+  const winMsg = /not recognized|not be found|不是内部或外部命令|不是内部命令/i;
+  return new Promise((resolve, reject) => {
+    new PtySession(spawner, "ssh", args, creds, opts.timeoutMs ?? 15_000, {
+      exit: (code, tail) => {
+        if (code === 0) resolve(/mingw|msys|cygwin/i.test(tail) ? "windows" : "linux");
+        else if (winMsg.test(tail)) resolve("windows");
+        else reject(new SshExecError("exit", `SSH 连接结束（退出码 ${code}）：${tail}`));
+      },
+      error: reject,
+    });
+  });
+}
+
+export function runScpTransfer(
+  direction: "upload" | "download",
+  server: ExecServer,
+  creds: ExecCredentials,
+  localPath: string,
+  remotePath: string,
+  opts: ExecOpts = {},
+): Promise<void> {
+  const args = buildScpArgs(direction, server, localPath, remotePath);
+  const spawner = opts.spawner ?? defaultSpawner;
+  return new Promise((resolve, reject) => {
+    new PtySession(spawner, "scp", args, creds, opts.timeoutMs ?? 60_000, {
+      exit: (code, tail) =>
+        code === 0 ? resolve() : reject(new SshExecError("exit", `传输失败（退出码 ${code}）：${tail}`)),
+      error: reject,
+    });
+  });
+}
+
+/** POSIX shell 单引号转义。 */
+export function shQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function psQuote(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+/** 列目录命令：Linux 走 stat 管道格式，Windows 走 Get-ChildItem → JSON（由宿主 PowerShell 执行）。 */
+export function listingCommand(osName: string, dir: string): string {
+  if (osName === "windows") {
+    return `Get-ChildItem -Force -LiteralPath ${psQuote(dir)} | Select-Object Name,PSIsContainer,Length,@{n='LastWriteTime';e={$_.LastWriteTime.ToString('o')}} | ConvertTo-Json -Compress`;
+  }
+  const q = shQuote(dir);
+  return (
+    `cd -- ${q} && for f in * .[!.]*; do [ -e "$f" ] || continue; ` +
+    `if [ -d "$f" ]; then printf '%s|d|-|%s|%s\\n' "$f" "$(stat -c %a "$f")" "$(stat -c %Y "$f")"; ` +
+    `else printf '%s|f|%s|%s|%s\\n' "$f" "$(stat -c %s "$f")" "$(stat -c %a "$f")" "$(stat -c %Y "$f")"; fi; done`
+  );
+}
+
+export interface SshFileEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  perm: string;
+  mtime: number;
+}
+
+function sortEntries(list: SshFileEntry[]): SshFileEntry[] {
+  return list.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
+}
+
+/** 解析 Linux 列目录的 `name|d/f|size|perm|mtime` 行。 */
+export function parsePosixListing(text: string): SshFileEntry[] {
+  const out: SshFileEntry[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s) continue;
+    const parts = s.split("|");
+    if (parts.length < 5) continue;
+    const dir = parts[1] === "d";
+    out.push({
+      name: parts[0],
+      dir,
+      size: dir ? 0 : Number(parts[2]) || 0,
+      perm: dir || parts[3] === "-" ? "" : parts[3],
+      mtime: Number(parts[4]) || 0,
+    });
+  }
+  return sortEntries(out);
+}
+
+interface WinEntry {
+  Name?: unknown;
+  PSIsContainer?: unknown;
+  Length?: unknown;
+  LastWriteTime?: unknown;
+}
+
+function epochSec(v: unknown): number {
+  if (typeof v !== "string") return 0;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? Math.floor(t / 1000) : 0;
+}
+
+/** 解析 Windows `Get-ChildItem | ConvertTo-Json` 的输出（数组或单个对象）。 */
+export function parseWindowsListing(text: string): SshFileEntry[] {
+  const s = text.trim();
+  if (!s) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(s);
+  } catch {
+    return [];
+  }
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  const out: SshFileEntry[] = [];
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object") continue;
+    const e = raw as WinEntry;
+    if (typeof e.Name !== "string") continue;
+    const dir = e.PSIsContainer === true;
+    out.push({
+      name: e.Name,
+      dir,
+      size: dir ? 0 : Number(e.Length) || 0,
+      perm: "",
+      mtime: epochSec(e.LastWriteTime),
+    });
+  }
+  return sortEntries(out);
+}
