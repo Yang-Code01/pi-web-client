@@ -7,7 +7,7 @@
 - 打开后 `html[data-stage="on"]`：
   - 顶栏、工作区标签行、置顶会话行、底部标签栏全部收起；
   - 左侧只保留「开新会话」「台前调度」按钮、 「正在工作」标题行（右侧带「垃圾箱」「管理」入口，打开主页面同一扇会话管理面板的垃圾箱 / 管理列表，关闭后仍停在台前调度），以及「正在工作」的会话缩略卡片（正在运行、等待审批 / 回答，外加当前打开的会话）；
-  - 右侧当前会话是一张浮在背景上的圆角对话窗，带三颗 macOS 风格的红黄绿灯与标题栏；输入框贴在同张窗的底边（一条发丝分隔线），不再另套一层卡片；
+  - 右侧当前会话是一张浮在背景上的圆角对话窗，带三颗真按钮的窗口灯与标题栏（macOS 摆左上角红黄绿；Windows / Linux / 平板等其它系统按浏览器平台摆右上角、镜像成绿黄红且红贴最右）：红灯归档当前会话（沿用现有归档落点，留在台前调度，空态禁用），黄灯开关对话窗右缘的调宽拖柄（左右拖改宽、窗保持居中，520px ~ 所在列宽、默认 940px，宽度记在 `localStorage` 的 `pi.stageChatW`，拖柄显隐不记忆，空态可用），绿灯整页全屏（等效 F11，`fullscreenchange` 同步，再点或 Esc 退出，切会话 / 归档不退全屏，被拒 / 不可用时给一条轻提示不降级，空态可用）；悬停或聚焦只提亮并显示功能提示；输入框贴在同张窗的底边（一条发丝分隔线），不再另套一层卡片；
   - 右侧边缘常驻一条竖排页签条（需要你 / 执行 / 代码评审 / 工作流，默认折叠，`html[data-stage-right="off"]`）；点一颗展开该页的右侧栏（`data-stage-right="open"`），再点当前页签收起；
   - 窗口右上角贴边有一颗「⋯」按钮（`.stage-edge-btn`），点开后从右侧贴边处向左滑出一条浮在页面上的横向工具横条（`.stage-banner`，不在对话窗里），里面镜像主页面顶栏里的全部可见功能按钮（会话分享 / 产物 / 终端 / 记录 / 内网通 / 随手问 / Jira / 邮箱 / Everything / 设置 / 提醒铃 / 右侧面板开关等，只排除左栏折叠按钮，按当前可见与禁用状态同步）；点镜像按钮等同于点顶栏上的原按钮，顶栏状态变化时横条自动刷新；再次点击贴边按钮横条滑回右侧收起；
   - 点击缩略卡片主体直接切到对应会话，缩略卡片按 id 复用 DOM，切换时尺寸与位置走 FLIP 补间（只动 `translate` / `scale`，在合成线程上跑），倾角与当前卡的深投影只淡入淡出，不重放入场动画；
@@ -18,6 +18,10 @@
 ## 实现
 
 - `web/src/stage-view.ts` 负责按钮、缩略条与对话窗标题栏；`web/src/stage.css` 负责换壳样式（规则限定在 `html[data-stage="on"]:not([data-compact="true"])` 下；组件根节点在普通模式默认隐藏）。`StageView.active` 要求 `data-stage="on"` 且不在窄栏；窗口跨过窄栏断点时 `syncCompact()` 调用 `stage.syncActive()` 切换普通界面并触发重画。
+- 三颗窗口灯（`.stage-lights`）是真 `<button>`（`.stage-light.red` / `.yellow` / `.green`），`title` / `aria-label` 走 `tr()` 并补齐 en / ja。平台判定 `stageLightsSide()` 看浏览器所在系统（`navigator.userAgentData.platform` → `navigator.platform` → `navigator.userAgent`）：仅 macOS 桌面算左侧，Windows / Linux / iPad / Android / 未知归右侧；iPadOS 桌面 UA（`MacIntel` + 触摸点）不能误算成 macOS。结果落 `html[data-stage-lights="left|right"]` 供 CSS 摆放；右侧时 DOM 顺序与视觉顺序一起镜像成绿、黄、红。标题栏 `grid-template-columns: 52px minmax(0, 1fr) 52px` 两侧对称，灯在哪边标题都居中。
+- 红灯归档复用 `StageActions.archiveIds([currentId], true)`，落点交给现有 `switchAfterArchive`（右邻 → 左邻 → 空态），`StageView` 只保存当前会话 id 并在 `render()` 里同步 `setCurrent()`；空态禁用并显示「没有可归档的会话」。
+- 黄灯拖柄 `setGrip()` 挂在 `.chat-pane` 右缘（`.stage-chat-grip`，9px 命中区 + 1px 视觉线），显隐只存在视图内存（`html[data-stage-grip]`），切会话 / 退出台前调度 / 刷新默认收起；`startDrag()` 计算宽度（向右拖变宽、向左变窄，折回布局 px），写 `html` 的 `--stage-chat-w`（台前调度作用域下 `.chat-pane` 的 `width: min(100%, var(--stage-chat-w, 940px))`），clamp 520px ~ `maxChatW()`（`.main` 网格第 2 轨），并持久化到 `localStorage` 的 `pi.stageChatW`；右栏展开时只视觉 clamp 不写记忆值，收起右栏 / teardown 时 `restoreChatW()` 恢复记住的宽度。
+- 绿灯对 `documentElement` 调 `requestFullscreen()`（整页全屏，等效 F11），监听 `fullscreenchange` 同步按钮激活态与「全屏 / 退出全屏」文案；再点调 `exitFullscreen()`，Esc / 浏览器退出走同一事件同步；全屏是页面级状态，切会话与红灯归档不退出全屏。`fullscreenEnabled === false` 或 `requestFullscreen()` 被拒时经 `StageHost.toast`（App 传入的 `flashToast` 出口）提示「浏览器不允许全屏，请按 F11」，不铺满、不改布局。
 - 缩略列表复用左栏的 `buildTree().live`（与「正在工作」同一套判定），`web/src/session-badge.ts` 的 `liveBadge()` 提供档位与文案。
 - 「垃圾箱」「管理」两颗入口挂在 `.stage-head` 右侧的 `.stage-head-acts` 里，通过 `StageActions.manager.open("trash" | "list")` 打开同一扇 `SessionManager` 面板的对应视图；面板关闭后仍在台前调度。
 - 缩略卡片根节点是 `.stage-thumb`（`div`），主体是 `.stage-thumb-main`（切换会话的 `<button>`，`aria-current` 挂在这里），动作按钮是叠在右上角的 `.stage-thumb-acts`（绝对定位，拆在主体按钮外，避免 `<button>` 嵌套）。动作按钮显隐走 CSS 的 `:hover` / `:focus-within` / `.active`；隐藏时仍保留在 Tab 序里，键盘聚焦到它会触发 `:focus-within` 显现。
@@ -38,6 +42,7 @@ node --experimental-strip-types --test web/tests/session-badge-unit.mjs
 node --experimental-transform-types --test web/tests/tree-unit.mjs
 node probes/manage-ui.mjs
 node probes/stage-switch.mjs   # 切换动效：只动合成属性、不重放入场、不逐帧重排
+node probes/stage-lights.mjs   # 三颗窗口灯：平台摆放 + 归档 / 调宽 / 整页全屏 + 空态与拒绝全屏
 ```
 
 改样式后在浏览器点一下「台前调度」：
@@ -45,6 +50,7 @@ node probes/stage-switch.mjs   # 切换动效：只动合成属性、不重放�
 - 点别的缩略卡能切会话并更新窗口标题；
 - 「正在工作」标题行的「管理」「垃圾箱」分别打开管理列表 / 垃圾箱，关闭后仍在台前调度；
 - 缩略卡片平时不露动作按钮，悬停 / 键盘聚焦 / 当前卡片才显示归档与删除；点动作不切走当前会话；归档非当前卡片后它从缩略条消失，归档当前卡片后落到邻居或空态；删除第一下只进入待确认（4 秒后复位）、第二下才进垃圾箱，锁定会话的删除禁用；
+- 三颗窗口灯：macOS 在左（红黄绿）；模拟 Windows 平台在右（绿黄红，红贴最右）；红灯归档当前会话并落到邻居 / 空态，空态红灯禁用；黄灯点亮出现右缘拖柄，左右拖动改宽且窗保持居中，宽度刷新 / 切会话保留、拖柄默认收起，右栏展开按剩余列宽 clamp、收起恢复；绿灯整页全屏、再点 / Esc 退出，拒绝时出轻提示且不改布局；
 - 再点一次恢复原布局。
 
 窄栏与右栏回归：

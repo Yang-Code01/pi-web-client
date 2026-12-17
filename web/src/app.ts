@@ -1877,8 +1877,8 @@ export class App {
       buttonHost: create,
       chatPane,
       actions: this,
+      toast: (text) => this.flashToast(text, false, 3000),
     });
-
     const queuePane = el("section", "pane");
     queuePane.dataset.region = "queue";
     const queueInner = el("div", "queue");

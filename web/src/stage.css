@@ -447,7 +447,7 @@ html[data-stage="on"]:not([data-compact="true"]) .chat-pane {
   flex-direction: column;
   align-self: center;
   justify-self: center;
-  width: min(100%, 940px);
+  width: min(100%, var(--stage-chat-w, 940px));
   height: calc(100% - 4px);
   margin: 0;
   overflow: hidden;
@@ -458,7 +458,9 @@ html[data-stage="on"]:not([data-compact="true"]) .chat-pane {
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
   display: grid;
+  /* 两侧等宽列：灯在左（macOS）或在右（Windows 等）时标题都保持正中（#1050）。 */
   grid-template-columns: 52px minmax(0, 1fr) 52px;
+  grid-template-areas: "lights title spacer";
   align-items: center;
   flex: none;
   gap: 8px;
@@ -467,27 +469,91 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
   background: color-mix(in srgb, var(--panel-2) 70%, var(--panel));
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-lights {
+  grid-area: lights;
   display: flex;
   align-items: center;
   gap: 5px;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-lights i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--mac-traffic-close);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-lights i:nth-child(2) {
-  background: var(--mac-traffic-min);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-lights i:nth-child(3) {
-  background: var(--mac-traffic-max);
-}
 html[data-stage="on"]:not([data-compact="true"]) .stage-chat-title {
+  grid-area: title;
   display: grid;
   gap: 1px;
   min-width: 0;
   text-align: center;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-spacer {
+  grid-area: spacer;
+}
+/* 三颗窗口灯是真按钮（#1050）：外观仍是三色圆点，hover / 聚焦只提亮。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-light {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mac-traffic-close);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow {
+  background: var(--mac-traffic-min);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.green {
+  background: var(--mac-traffic-max);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:hover:not(:disabled),
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:focus-visible {
+  background: color-mix(in srgb, var(--mac-traffic-close) 80%, var(--text));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow:hover:not(:disabled),
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow:focus-visible {
+  background: color-mix(in srgb, var(--mac-traffic-min) 80%, var(--text));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.green:hover:not(:disabled),
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.green:focus-visible,
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.green.on {
+  background: color-mix(in srgb, var(--mac-traffic-max) 80%, var(--text));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* 非 macOS：灯搬右上，DOM 与视觉顺序都已镜像成绿黄红（红贴最右），这里只负责靠右对齐。 */
+html[data-stage="on"][data-stage-lights="right"]:not([data-compact="true"]) .stage-chat-head {
+  grid-template-areas: "spacer title lights";
+}
+html[data-stage="on"][data-stage-lights="right"]:not([data-compact="true"]) .stage-lights {
+  justify-content: flex-end;
+}
+/* 黄灯点亮的调宽拖柄（#1050）：与列分隔条同款交互 —— 9px 命中区 + 1px 视觉线，hover / 拖动用强调色。 */
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* 贴在窗内右缘：chat-pane 是 overflow:hidden，探出边缘会被裁掉（命中区就没了）。 */
+  right: 0;
+  width: 9px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background var(--dur-1);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip:hover::after,
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip.dragging::after {
+  background: var(--accent);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-grip {
+  display: none;
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-chat-name {
   overflow: hidden;
