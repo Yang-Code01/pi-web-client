@@ -7669,7 +7669,7 @@ export class App {
       v.ext = null;
       v.framePath = next.abs;
       if (tk) v.frameToken = tk;
-      // iframe 里跳去了另一份 html：页还在加载，占位先盖回来，等新文档自己的 pi-painted 摘（D596）。
+      // iframe 里跳去了另一份 html：页还在加载，占位先盖回来，等新文档自己的 pi-painted 摘（D597）。
       showHtmlFrameLoad(v);
       this.paintViewer();
       return;

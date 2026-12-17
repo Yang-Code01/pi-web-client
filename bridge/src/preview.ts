@@ -31,14 +31,14 @@ export interface PreviewInfo {
   size: number;
   mtime: number;
   kind: PreviewKind;
-  /** Only for `kind === "html"`: `/raw` 会注入 navScript（< 4 MB），页面首帧后报 `pi-painted`（D596）。 */
+  /** Only for `kind === "html"`: `/raw` 会注入 navScript（< 4 MB），页面首帧后报 `pi-painted`（D597）。 */
   navScript?: boolean;
   /** Only for `kind === "slides"`: how many pages we counted (null = unknown) and whether this
    * machine can render them here (no PowerPoint → the page says so instead of spinning). */
   slides?: { pages: number | null; engine: boolean };
 }
 
-/** `/raw` 给 html 注入 navScript（D63 的点击上报 + D596 的 `pi-painted`）的大小上限；
+/** `/raw` 给 html 注入 navScript（D63 的点击上报 + D597 的 `pi-painted`）的大小上限；
  *  ≥ 这个尺寸的文件不注入、直接流字节。`openPreview` 靠它告诉页面会不会报 `pi-painted`。 */
 const NAV_SCRIPT_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -352,7 +352,7 @@ export function openPreview(
   const ext = path.extname(abs).toLowerCase();
   if (OPENS_ON_DESKTOP.has(ext)) registerFileGrant(token, abs, st.mtimeMs);
   const info: PreviewInfo = { token, rel, root, name: path.basename(abs), abs, size: st.size, mtime: st.mtimeMs, kind };
-  // 会被 /raw 注入 navScript 的 html 才带这个标记（D596 的加载占位靠它决定宽限）。
+  // 会被 /raw 注入 navScript 的 html 才带这个标记（D597 的加载占位靠它决定宽限）。
   if (kind === "html" && st.size < NAV_SCRIPT_MAX_BYTES) info.navScript = true;
   return info;
 }
@@ -526,7 +526,7 @@ export function savePreviewFile(
  * parent cannot read `contentWindow.location` and cannot see that a navigation happened at all.
  * Reports are anonymous (`parent.postMessage("*")`): an opaque origin has no other way out.
  *
- * `pi-painted` (D596): 首帧出画前两帧 rAF 之后报一次。预览面板在 iframe 上面盖着「正在渲染页面…」
+ * `pi-painted` (D597): 首帧出画前两帧 rAF 之后报一次。预览面板在 iframe 上面盖着「正在渲染页面…」
  * 占位，靠这一声（加 token 验人）摘掉；页面的脚本还没跑完 / 还在排版时，占位还在，用户看到的
  * 不是一片白屏。
  */

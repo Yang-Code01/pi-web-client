@@ -53,14 +53,14 @@ node probes/term-clipboard.mjs                                        # 终端�
 node probes/term-dialog.mjs                                           # 终端浮窗：拖动 / 缩放 / 最小化 / 刷新后几何仍在（桩桥 + 真 Chromium）
 node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
 node probes/viewer-split.mjs                                         # 预览面板宽度：拖到最窄关闭/全屏仍在屏内、拖到盖住聊天区自动全屏、退出全屏回默认宽度（D121）
-node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、load 早出画晚不提前摘、≥4MB 靠宽限、iframe 内跳页重新挂（D596，桥的 openPreview/serveRaw + 真 Chromium）
+node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、load 早出画晚不提前摘、≥4MB 靠宽限、iframe 内跳页重新挂（D597，桥的 openPreview/serveRaw + 真 Chromium）
 node probes/session-starting.mjs                                     # pi 正在启动：状态行说清楚、输入框禁用、起来后恢复（D122，桩桥 + 真 Chromium）
 node bridge/tests/run-lifecycle.mjs                                   # 一轮的边界：重试期间不算空闲、停止清队列、长压缩不超时（假 pi，不花模型调用，需先 build:bridge）
 node bridge/tests/session-dirs.mjs                                    # 会话目录解析顺序与列表不截断（D73）
 node bridge/tests/session-sync.mjs                                    # 分支只显示当前一支、用户消息多端同步、扩展状态/小部件、/compact 指令（D74，假 pi）
 node bridge/tests/composer-actions.mjs                                # 引导/排到之后与队列撤回、!cmd 卡片（D75，假 pi）
 node bridge/tests/branch-ops.mjs                                      # 会话树 / 分叉 / 复制 / 导入 / 导出 / @ 文件搜索（D77，真 pi，不调模型）
-npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受（#994，真 pi，不调模型）
+npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受 / Copilot item state 洗掉后能继续聊（#994，真 pi，不调模型）
 node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
 node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
 node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）

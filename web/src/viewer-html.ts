@@ -1,5 +1,5 @@
 /**
- * HTML 预览的沙箱 iframe 与它的加载占位（D596）。
+ * HTML 预览的沙箱 iframe 与它的加载占位（D597）。
  *
  * 为什么要占位：html 是 `/raw` 里的一份文档，先跑脚本、排版、栅格，再出画 —— 147 KB 的原型
  * 冷启就要 ~0.5 s，机器忙时 1–3 s。这段时间面板只有一片白（`.viewer-body.frame` 衬的是
@@ -14,7 +14,7 @@
  * 走兜底，**按桥说的算**：
  *   - 注入过脚本的（`info.navScript`）：等 `pi-painted`；页面自己的 load 脚本 / 长任务会把那两帧
  *     rAF 往后推，所以 `load` 之后只留 4 s 兜底（rAF / postMessage 被页面弄坏时不至于挂满 12 s），
- *     不能给 600 ms —— 主线程一忙它就会**早于** pi-painted 摘掉占位，白屏又回来（D596 评审）。
+ *     不能给 600 ms —— 主线程一忙它就会**早于** pi-painted 摘掉占位，白屏又回来（D597 评审）。
  *   - 桥不注入脚本的（≥4 MB 的 html）：`load` 之后 600 ms 摘掉。
  *   - 总上限 12 s：不管哪种，别让「正在渲染」一直挂着。
  */
@@ -33,7 +33,7 @@ const FRAME_LOAD_GRACE_MS = 4_000;
 /** 桥不注入脚本的页面（≥4 MB 的 html）：iframe `load` 之后再给的宽限。 */
 const FRAME_LOAD_GRACE_BIG_MS = 600;
 
-/** 这份 html 会不会由 `/raw` 注入 navScript（桥在 /api/preview 里算好的，D596）。 */
+/** 这份 html 会不会由 `/raw` 注入 navScript（桥在 /api/preview 里算好的，D597）。 */
 function hasPaintReporter(info: HtmlPreviewInfo | null): boolean {
   return info?.navScript === true;
 }
