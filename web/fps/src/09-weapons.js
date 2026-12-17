@@ -18,14 +18,18 @@ const AMMO_TYPES = {
   dmr: { name: '精确步枪弹', max: 72, pickup: 18 },
 };
 
+/* 满配 M4A1 全息瞄具光轴参数（模型分划与开镜定位共用） */
+const M4_SIGHT = { y: 0.108, z: -0.05, dist: 0.24 };
+
 const WEAPON_DEFS = [
   {
-    id: 'ar', name: '风暴-7', cls: '突击步枪', mode: '全自动', auto: true, sound: 'ar', ammo: 'rifle',
+    id: 'ar', name: 'M4A1', cls: '突击步枪', mode: '全自动', auto: true, sound: 'ar', ammo: 'rifle',
+    suppressed: true, noiseRadius: 7, flashMul: 0.36,
     mag: 30, reserveStart: 150, rpm: 620, dmg: 27, headMul: 1.85, pellets: 1,
     falloff: [[0, 1], [26, 1], [62, 0.55], [115, 0.3]],
     spreadHip: 0.85, spreadAds: 0.1, spreadMove: 0.55, bloomPerShot: 0.24, bloomMax: 2.2, bloomRecover: 5.5,
-    recoilPitch: 0.82, recoilYaw: 0.36, kick: 1.0, adsFov: 58, adsTime: 0.2, adsDist: 0.24,
-    reloadTime: 2.05, reloadEmptyTime: 2.45, switchTime: 0.55, sight: 'reddot', sightY: 0.098, sightZ: -0.035,
+    recoilPitch: 0.74, recoilYaw: 0.33, kick: 1.0, adsFov: 36, adsTime: 0.2, adsDist: M4_SIGHT.dist,
+    reloadTime: 1.8, reloadEmptyTime: 2.2, switchTime: 0.5, sight: 'holo', sightY: M4_SIGHT.y, sightZ: M4_SIGHT.z,
     hip: [0.155, -0.135, -0.33, 0.015, 0.04, -0.03],
   },
   {
@@ -65,6 +69,9 @@ function buildWeaponMaterials() {
   WMAT.metal2 = std({ color: 0x3b3e43, roughness: 0.34, metalness: 0.88 });
   WMAT.polymer = std({ color: 0x131518, roughness: 0.66, metalness: 0.02 });
   WMAT.tan = std({ color: 0x6f5d46, roughness: 0.72, metalness: 0.04 });
+  WMAT.fde = std({ color: 0x8a7355, roughness: 0.7, metalness: 0.06 });
+  WMAT.lightLens = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.0, 1.62), fog: false });
+  WMAT.laserLens = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 0.16, 0.1), fog: false });
   WMAT.wood = std({ color: 0x7a5638, roughness: 0.58, metalness: 0.02, map: TEX.wood.map, normalMap: TEX.wood.normalMap });
   WMAT.glove = std({ color: 0x2c2a27, roughness: 0.9, metalness: 0.0, map: TEX.burlap.map, normalMap: TEX.burlap.normalMap });
   WMAT.sleeve = std({ color: 0x5c5a45, roughness: 0.95, metalness: 0.0, map: TEX.burlap.map, normalMap: TEX.burlap.normalMap });
@@ -104,6 +111,44 @@ function vmRail(parent, mat, z0, z1, y, w = 0.024) {
   const n = Math.floor(len / 0.032);
   for (let i = 0; i < n; i++) vmBox(parent, mat, w * 0.9, 0.007, 0.014, 0, y + 0.009, z0 - (i + 0.5) * (len / n), { r: 0.0015, seg: 1 });
 }
+/* 朝任意方向的皮卡汀尼导轨：rotZ=0 朝上、-PI/2 朝右、PI/2 朝左、PI 朝下 */
+function vmRailZ(parent, mat, z0, z1, x, y, rotZ, w = 0.024) {
+  const grp = new THREE.Group(); grp.position.set(x, y, 0); grp.rotation.z = rotZ; parent.add(grp);
+  vmRail(grp, mat, z0, z1, 0, w);
+  return grp;
+}
+/* 把同材质的静态网格合并成一个：非索引、只留 position / normal / uv（子 Group 递归处理，用于减少武器层 draw call） */
+function vmCompactGroup(grp) {
+  const buckets = new Map(); const rest = [];
+  for (const ch of grp.children.slice()) {
+    if (ch.isMesh && !ch.children.length) {
+      let arr = buckets.get(ch.material);
+      if (!arr) { arr = []; buckets.set(ch.material, arr); }
+      arr.push(ch);
+    } else rest.push(ch);
+  }
+  for (const [mat, list] of buckets) {
+    if (list.length < 2) { list[0].updateMatrix(); continue; }
+    const geos = [];
+    for (const m of list) {
+      m.updateMatrix();
+      const g2 = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g2.applyMatrix4(m.matrix);
+      for (const name of Object.keys(g2.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g2.deleteAttribute(name);
+      const cnt = g2.attributes.position.count;
+      if (!g2.attributes.normal) g2.computeVertexNormals();
+      if (!g2.attributes.uv) g2.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+      geos.push(g2);
+    }
+    const merged = mergeGeometries(geos, false);
+    if (merged) {
+      for (const m of list) { grp.remove(m); if (m.geometry.dispose) m.geometry.dispose(); }
+      const mm = new THREE.Mesh(merged, mat); mm.frustumCulled = false; grp.add(mm);
+    }
+    for (const gg of geos) gg.dispose();
+  }
+  for (const ch of rest) if (ch.children.length) vmCompactGroup(ch);
+}
 /* 护木散热孔（两侧凹槽） */
 function vmVents(parent, mat, zs, y, hw, h = 0.016, d = 0.04) {
   for (const z of zs) for (const s of [-1, 1]) vmBox(parent, mat, 0.004, h, d, s * hw, y, z, { r: 0.001, seg: 1 });
@@ -137,62 +182,213 @@ const rtz = (a, b, k) => a[2] + (b[2] - a[2]) * k;
 const ltx = rtx, lty = rty, ltz = rtz;
 
 /* ---------------- 四把枪的模型 ---------------- */
-function buildGunAR() {
+/* ---------- 第一把：满配 M4A1 ----------
+   配件：消音器 / 四面皮卡汀尼导轨护木（FDE）/ 垂直前握把 / EOTech 式全息镜 /
+   侧翻倍率镜（翻到右侧不挡光路）/ PEQ-15 激光照明盒 / 左导轨激光指示器 / 右导轨战术枪灯 /
+   M4 伸缩托（FDE）/ 30 发弯弹匣 + 快拔拉片 / 打开的防尘盖 + 抛壳挡板 + 辅助推机柄 + 空仓挂机 */
+function buildGunM4() {
   const g = new THREE.Group(); const M = WMAT;
-  // 机匣
-  vmBox(g, M.metal, 0.052, 0.074, 0.33, 0, -0.012, -0.03, { r: 0.008 });
-  vmBox(g, M.metal2, 0.056, 0.02, 0.2, 0, 0.018, -0.06, { r: 0.004 });
-  vmBox(g, M.metal, 0.048, 0.05, 0.2, 0, -0.066, -0.055, { r: 0.008 });
-  vmBox(g, M.metal2, 0.02, 0.03, 0.07, 0.022, 0.006, -0.02, { r: 0.004 });     // 抛壳窗框
-  vmBox(g, M.black, 0.006, 0.02, 0.05, 0.031, 0.006, -0.02, { r: 0.001, seg: 1 });
-  // 护木 + 散热孔 + 下导轨
-  vmBox(g, M.polymer, 0.056, 0.064, 0.30, 0, -0.004, -0.345, { r: 0.013, seg: 2 });
-  vmBox(g, M.metal2, 0.03, 0.012, 0.30, 0, -0.04, -0.345, { r: 0.003 });
-  vmVents(g, M.black, [-0.24, -0.3, -0.36, -0.42], 0.004, 0.0292, 0.018, 0.042);
-  vmBox(g, M.metal2, 0.06, 0.02, 0.026, 0, -0.002, -0.205, { r: 0.004 });      // 护木箍
-  // 顶导轨 + 全长
-  vmRail(g, M.metal2, 0.12, -0.5, 0.036);
-  // 枪管 + 导气箍 + 制退器
-  vmCyl(g, M.metal2, 0.011, 0.011, 0.34, 0, 0, -0.65, { seg: 12 });
-  vmBox(g, M.metal, 0.03, 0.04, 0.035, 0, -0.005, -0.52, { r: 0.005 });
-  vmCyl(g, M.metal, 0.021, 0.019, 0.08, 0, 0, -0.82, { seg: 10 });
-  for (const z of [-0.805, -0.835]) vmBox(g, M.black, 0.045, 0.007, 0.012, 0, 0, z, { r: 0.001, seg: 1 });
-  // 弹匣 + 扳机护圈 + 握把
-  const mag = new THREE.Group(); mag.position.set(0, -0.092, -0.085); g.add(mag);
-  vmBox(mag, M.metal2, 0.03, 0.17, 0.068, 0, -0.08, 0, { r: 0.006, rx: 0.2 });
-  vmBox(mag, M.black, 0.032, 0.012, 0.07, 0.0, -0.158, -0.016, { r: 0.003, rx: 0.2 });
-  for (let i = 0; i < 4; i++) vmBox(mag, M.metal, 0.033, 0.006, 0.05, 0, -0.035 - i * 0.032, 0.004 + i * 0.006, { r: 0.001, seg: 1, rx: 0.2 });
-  vmBox(g, M.metal, 0.012, 0.007, 0.085, 0, -0.108, -0.012, { r: 0.002 });
-  vmBox(g, M.metal2, 0.012, 0.026, 0.008, 0, -0.096, -0.005, { r: 0.002, rx: 0.3 });
-  vmBox(g, M.polymer, 0.034, 0.11, 0.054, 0, -0.14, 0.068, { r: 0.012, rx: -0.33 });
-  for (let i = 0; i < 5; i++) vmBox(g, M.black, 0.036, 0.006, 0.036, 0, -0.112 - i * 0.017, 0.048 + i * 0.0055, { r: 0.0015, seg: 1, rx: -0.33 });
-  // 枪托
-  vmCyl(g, M.metal2, 0.015, 0.015, 0.24, 0, -0.02, 0.25, { seg: 10 });
-  vmBox(g, M.polymer, 0.048, 0.115, 0.045, 0, -0.04, 0.375, { r: 0.014, rx: -0.06 });
-  vmBox(g, M.polymer, 0.042, 0.026, 0.17, 0, 0.006, 0.27, { r: 0.01 });
-  vmBox(g, M.metal, 0.03, 0.06, 0.022, 0, -0.03, 0.12, { r: 0.006 });
-  // 红点镜：底座 + 镜框 + 镜片 + 红点
-  vmBox(g, M.metal, 0.036, 0.018, 0.09, 0, 0.052, -0.045, { r: 0.005 });
-  vmBox(g, M.metal, 0.012, 0.014, 0.05, 0.022, 0.058, -0.045, { r: 0.004 });
-  const rd = new THREE.Group(); rd.position.set(0, 0.098, -0.055); g.add(rd);
-  vmBox(rd, M.metal2, 0.052, 0.009, 0.062, 0, 0.027, 0, { r: 0.003 });      // 顶
-  vmBox(rd, M.metal2, 0.052, 0.009, 0.062, 0, -0.027, 0, { r: 0.003 });     // 底
-  vmBox(rd, M.metal2, 0.009, 0.062, 0.062, -0.024, 0, 0, { r: 0.003 });
-  vmBox(rd, M.metal2, 0.009, 0.062, 0.062, 0.024, 0, 0, { r: 0.003 });
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.021, 20), M.lens); lens.position.set(0, 0, 0.02); rd.add(lens);
-  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0022, 12), M.reticle); dot.position.set(0, 0, 0.0215); rd.add(dot);
-  vmBox(g, M.metal2, 0.02, 0.01, 0.04, 0, 0.043, 0.07, { r: 0.003 });       // 折叠后照门座
-  // 拉机柄（右侧）
-  const bolt = new THREE.Group(); bolt.position.set(0.036, 0.012, 0.03); g.add(bolt);
-  vmBox(bolt, M.metal2, 0.02, 0.016, 0.03, 0, 0, 0, { r: 0.004 });
-  vmCyl(bolt, M.metal, 0.007, 0.007, 0.03, 0.012, 0, 0, { seg: 8, rz: PI / 2 });
-  // 背带环
-  vmBox(g, M.metal2, 0.012, 0.03, 0.012, -0.03, -0.005, -0.5, { r: 0.003 });
-  // 手臂
-  vmArms(g, [0.012, -0.17, 0.075], [-0.004, -0.055, -0.32], [0.2, -0.36, 0.4], [-0.22, -0.3, 0.02]);
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -0.875); g.add(muzzle);
-  const eject = new THREE.Object3D(); eject.position.set(0.045, 0.014, -0.02); g.add(eject);
-  return { group: g, muzzle, eject, parts: { mag, bolt, magBase: mag.position.clone(), boltBase: bolt.position.clone() } };
+  const YC = M4_SIGHT.y, ZC = M4_SIGHT.z;
+
+  /* —— 上 / 下机匣、弹匣井与操作件 —— */
+  vmBox(g, M.metal, 0.052, 0.062, 0.30, 0, -0.004, -0.03, { r: 0.007, seg: 2 });
+  vmBox(g, M.metal2, 0.044, 0.012, 0.295, 0, 0.028, -0.03, { r: 0.003 });
+  vmBox(g, M.metal, 0.050, 0.046, 0.205, 0, -0.056, -0.045, { r: 0.006 });
+  vmBox(g, M.metal, 0.052, 0.060, 0.088, 0, -0.070, -0.116, { r: 0.007 });
+  vmBox(g, M.metal2, 0.057, 0.012, 0.094, 0, -0.097, -0.118, { r: 0.004 });
+  for (const rx of [-0.013, 0, 0.013]) vmBox(g, M.black, 0.006, 0.034, 0.004, rx, -0.070, -0.161, { r: 0.001, seg: 1 });
+  for (const s of [-1, 1]) {
+    vmBox(g, M.metal2, 0.004, 0.016, 0.05, s * 0.0255, -0.056, -0.012, { r: 0.002, seg: 1 });
+    vmBox(g, M.metal2, 0.004, 0.016, 0.034, s * 0.0255, -0.056, 0.052, { r: 0.002, seg: 1 });
+  }
+  // 前铰链销 / 后分解销
+  vmCyl(g, M.metal2, 0.0065, 0.0065, 0.056, 0, -0.032, -0.168, { seg: 10, rz: PI / 2 });
+  vmCyl(g, M.metal2, 0.0065, 0.0065, 0.056, 0, -0.036, 0.060, { seg: 10, rz: PI / 2 });
+  // 空仓挂机（左）
+  vmBox(g, M.metal2, 0.006, 0.026, 0.012, -0.0295, -0.05, -0.066, { r: 0.002 });
+  vmBox(g, M.metal, 0.008, 0.022, 0.016, -0.035, -0.036, -0.07, { r: 0.003, rz: 0.25 });
+  // 弹匣释放钮（右）
+  vmCyl(g, M.metal2, 0.0075, 0.0075, 0.010, 0.031, -0.060, -0.078, { seg: 10, rz: PI / 2 });
+  vmCyl(g, M.black, 0.0105, 0.0105, 0.004, 0.0275, -0.060, -0.078, { seg: 10, rz: PI / 2 });
+  // 快慢机（左）
+  vmCyl(g, M.metal2, 0.009, 0.009, 0.012, -0.028, -0.048, 0.026, { seg: 10, rz: PI / 2 });
+  vmBox(g, M.black, 0.006, 0.007, 0.032, -0.036, -0.048, 0.013, { r: 0.002, rx: -0.2 });
+  vmBox(g, M.metal2, 0.005, 0.009, 0.009, -0.037, -0.048, 0.030, { r: 0.0015 });
+  // 扳机护圈 / 扳机
+  vmBox(g, M.metal, 0.010, 0.006, 0.074, 0, -0.104, -0.004, { r: 0.002 });
+  vmBox(g, M.metal, 0.010, 0.030, 0.007, 0, -0.092, -0.040, { r: 0.002 });
+  vmBox(g, M.metal2, 0.007, 0.026, 0.006, 0, -0.086, -0.006, { r: 0.002, rx: 0.35 });
+  // 握把（底盖 + 背部防滑纹）
+  vmBox(g, M.polymer, 0.034, 0.115, 0.052, 0, -0.140, 0.062, { r: 0.012, rx: -0.32, seg: 2 });
+  vmBox(g, M.polymer, 0.030, 0.024, 0.060, 0, -0.090, 0.032, { r: 0.008, rx: -0.32 });
+  for (let i = 0; i < 5; i++) vmBox(g, M.black, 0.036, 0.006, 0.030, 0, -0.114 - i * 0.017, 0.042 + i * 0.0055, { r: 0.0015, seg: 1, rx: -0.32 });
+  vmBox(g, M.black, 0.034, 0.010, 0.038, 0, -0.199, 0.083, { r: 0.006, rx: -0.32 });
+
+  /* —— 枪托：锁紧螺母 + 缓冲管 + M4 伸缩托（FDE）+ 橡胶托底 —— */
+  vmCyl(g, M.metal2, 0.021, 0.021, 0.018, 0, -0.012, 0.137, { seg: 10 });
+  vmBox(g, M.metal2, 0.042, 0.062, 0.008, 0, -0.014, 0.126, { r: 0.004 });
+  vmCyl(g, M.metal2, 0.0155, 0.0155, 0.245, 0, -0.008, 0.255, { seg: 12 });
+  for (let i = 0; i < 5; i++) vmBox(g, M.black, 0.010, 0.004, 0.014, 0, -0.025, 0.19 + i * 0.034, { r: 0.0015, seg: 1 });
+  vmBox(g, M.fde, 0.046, 0.086, 0.15, 0, -0.024, 0.312, { r: 0.014, seg: 2 });
+  vmBox(g, M.fde, 0.040, 0.016, 0.112, 0, 0.026, 0.312, { r: 0.006 });
+  vmBox(g, M.fde, 0.026, 0.036, 0.07, 0, -0.016, 0.245, { r: 0.01 });
+  vmBox(g, M.fde, 0.016, 0.014, 0.074, 0, -0.072, 0.262, { r: 0.005 });
+  vmBox(g, M.black, 0.050, 0.112, 0.022, 0, -0.022, 0.398, { r: 0.01, seg: 2 });
+  for (let i = 0; i < 4; i++) vmBox(g, M.metal2, 0.052, 0.008, 0.006, 0, -0.060 + i * 0.024, 0.4095, { r: 0.002, seg: 1 });
+  vmCyl(g, M.metal2, 0.008, 0.008, 0.010, 0.024, 0.004, 0.365, { seg: 10, rz: PI / 2 });
+  vmBox(g, M.metal2, 0.010, 0.022, 0.010, -0.03, -0.01, 0.34, { r: 0.003 });
+
+  /* —— 抛壳窗 / 打开的防尘盖 / 黄铜偏转器 / 辅助推机柄 —— */
+  vmBox(g, M.metal2, 0.006, 0.030, 0.062, 0.0265, 0.006, -0.036, { r: 0.002 });
+  vmBox(g, M.black, 0.005, 0.032, 0.060, 0.030, -0.014, -0.036, { r: 0.002, rz: -0.55 });
+  vmCyl(g, M.metal2, 0.0025, 0.0025, 0.03, 0.036, -0.020, -0.036, { seg: 6 });
+  vmBox(g, M.metal, 0.018, 0.024, 0.030, 0.031, 0.012, 0.006, { r: 0.005, rz: -0.5 });
+  vmCyl(g, M.metal, 0.008, 0.008, 0.038, 0.030, 0.000, 0.050, { seg: 10 });
+  vmCyl(g, M.metal2, 0.0105, 0.0105, 0.014, 0.030, 0.000, 0.070, { seg: 10 });
+  for (let i = 0; i < 3; i++) vmCyl(g, M.black, 0.011, 0.011, 0.002, 0.030, 0.000, 0.064 + i * 0.005, { seg: 10 });
+  // 机匣顶导轨 + 折叠后照门（BUIS）
+  vmRail(g, M.metal2, 0.115, -0.192, 0.038, 0.024);
+  vmBox(g, M.metal, 0.030, 0.008, 0.036, 0, 0.054, 0.086, { r: 0.003 });
+  vmBox(g, M.metal2, 0.026, 0.007, 0.046, 0, 0.061, 0.090, { r: 0.003 });
+  { const ap = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.002, 6, 16), M.metal2); ap.rotation.x = -PI / 2; ap.position.set(0, 0.066, 0.094); g.add(ap); }
+
+  /* —— 拉机柄（空仓换弹时随枪机后拉）—— */
+  const bolt = new THREE.Group(); bolt.position.set(0, 0.036, 0.100); g.add(bolt);
+  vmBox(bolt, M.metal2, 0.050, 0.010, 0.014, 0, 0.004, 0.012, { r: 0.003 });
+  for (const s of [-1, 1]) vmBox(bolt, M.metal, 0.014, 0.011, 0.024, s * 0.038, 0.004, 0.008, { r: 0.003 });
+  vmBox(bolt, M.black, 0.018, 0.007, 0.018, -0.052, 0.002, 0.004, { r: 0.002 });
+  vmBox(bolt, M.metal2, 0.008, 0.022, 0.052, 0.027, -0.030, -0.136, { r: 0.002 });
+
+  /* —— 护木（FDE 主体 + 四面导轨 + 散热槽 + 螺钉）—— */
+  vmBox(g, M.fde, 0.050, 0.052, 0.265, 0, 0.004, -0.332, { r: 0.008, seg: 2 });
+  vmCyl(g, M.metal2, 0.028, 0.028, 0.020, 0, 0.004, -0.198, { seg: 12 });
+  vmCyl(g, M.metal2, 0.026, 0.025, 0.014, 0, 0.004, -0.468, { seg: 12 });
+  vmRail(g, M.metal2, -0.200, -0.470, 0.036, 0.024);
+  vmRailZ(g, M.metal2, -0.212, -0.462, 0.025, 0.002, -PI / 2);
+  vmRailZ(g, M.metal2, -0.212, -0.462, -0.025, 0.002, PI / 2);
+  vmRailZ(g, M.metal2, -0.212, -0.462, 0, -0.022, PI);
+  vmVents(g, M.black, [-0.238, -0.298, -0.358, -0.418], -0.015, 0.0245, 0.013, 0.036);
+  for (const z of [-0.205, -0.462]) for (const s of [-1, 1]) vmCyl(g, M.black, 0.0035, 0.0035, 0.004, s * 0.020, -0.020, z, { seg: 8 });
+
+  /* —— 顶部前段：PEQ-15 激光照明盒（FDE）+ 压力开关线 + 折叠前准星 —— */
+  vmBox(g, M.fde, 0.036, 0.022, 0.078, 0, 0.064, -0.395, { r: 0.005, seg: 2 });
+  vmBox(g, M.metal2, 0.040, 0.008, 0.084, 0, 0.051, -0.395, { r: 0.003 });
+  vmBox(g, M.polymer, 0.030, 0.014, 0.036, 0, 0.050, -0.438, { r: 0.005 });
+  vmCyl(g, M.lens, 0.0115, 0.0115, 0.006, -0.008, 0.066, -0.4355, { seg: 14 });
+  vmCyl(g, M.black, 0.0125, 0.0125, 0.004, -0.008, 0.066, -0.4325, { seg: 14 });
+  vmCyl(g, M.laserLens, 0.0055, 0.0055, 0.006, 0.009, 0.061, -0.4355, { seg: 10 });
+  vmCyl(g, M.metal2, 0.008, 0.008, 0.008, 0, 0.078, -0.385, { seg: 10, axis: 'y' });
+  vmBox(g, M.black, 0.014, 0.006, 0.022, -0.014, 0.076, -0.410, { r: 0.002 });
+  vmBox(g, M.black, 0.005, 0.020, 0.030, -0.026, 0.052, -0.360, { r: 0.002, rz: 0.5 });
+  vmBox(g, M.black, 0.006, 0.020, 0.055, -0.032, 0.020, -0.335, { r: 0.002, rx: 0.9 });
+  vmBox(g, M.black, 0.008, 0.016, 0.040, -0.033, 0.000, -0.290, { r: 0.003 });
+  vmBox(g, M.metal, 0.028, 0.008, 0.024, 0, 0.052, -0.455, { r: 0.003 });
+  vmBox(g, M.metal2, 0.020, 0.008, 0.036, 0, 0.060, -0.450, { r: 0.003, rx: 0.06 });
+
+  /* —— 左导轨：激光指示器（金属盒 + 红色发射窗 + 调节旋钮）—— */
+  vmBox(g, M.metal, 0.026, 0.030, 0.064, -0.043, 0.002, -0.405, { r: 0.005 });
+  vmBox(g, M.metal2, 0.010, 0.036, 0.072, -0.031, 0.002, -0.405, { r: 0.003 });
+  vmCyl(g, M.laserLens, 0.006, 0.006, 0.006, -0.043, 0.006, -0.4385, { seg: 10 });
+  vmCyl(g, M.black, 0.008, 0.008, 0.006, -0.043, -0.006, -0.4385, { seg: 10 });
+  vmBox(g, M.fde, 0.012, 0.006, 0.022, -0.048, 0.019, -0.392, { r: 0.002 });
+
+  /* —— 右导轨：战术枪灯（FDE 筒身 + 金属攻击头 + 尾盖 + 常亮暖白灯珠）—— */
+  vmBox(g, M.metal2, 0.012, 0.026, 0.040, 0.031, 0.002, -0.405, { r: 0.003 });
+  vmCyl(g, M.fde, 0.0155, 0.0155, 0.088, 0.050, 0.002, -0.402, { seg: 14 });
+  vmCyl(g, M.metal, 0.0195, 0.0195, 0.024, 0.050, 0.002, -0.452, { seg: 14 });
+  vmCyl(g, M.black, 0.0165, 0.0165, 0.016, 0.050, 0.002, -0.350, { seg: 14 });
+  for (let i = 0; i < 3; i++) vmCyl(g, M.black, 0.0175, 0.0175, 0.005, 0.050, 0.002, -0.430 + i * 0.012, { seg: 14 });
+  vmCyl(g, M.lightLens, 0.0165, 0.0165, 0.004, 0.050, 0.002, -0.4615, { seg: 14 });
+  { const gl = new THREE.Mesh(new THREE.TorusGeometry(0.0195, 0.0016, 6, 20), M.lightLens); gl.position.set(0.050, 0.002, -0.464); g.add(gl); }
+
+  /* —— 底部导轨：垂直前握把（FDE 主体 + 防滑环 + 底盖）—— */
+  vmBox(g, M.metal2, 0.034, 0.014, 0.042, 0, -0.036, -0.315, { r: 0.004 });
+  vmCyl(g, M.fde, 0.019, 0.016, 0.090, 0, -0.086, -0.315, { seg: 12, axis: 'y' });
+  for (let i = 0; i < 3; i++) vmCyl(g, M.black, 0.0195, 0.0195, 0.006, 0, -0.062 - i * 0.024, -0.315, { seg: 12, axis: 'y' });
+  vmCyl(g, M.black, 0.020, 0.018, 0.012, 0, -0.135, -0.315, { seg: 12, axis: 'y' });
+
+  /* —— 枪管 / 导气箍 / 导气管 / 枪口螺纹 —— */
+  vmCyl(g, M.metal2, 0.0105, 0.0105, 0.39, 0, 0.0, -0.655, { seg: 12 });
+  vmBox(g, M.metal, 0.024, 0.038, 0.026, 0, 0.008, -0.565, { r: 0.004 });
+  vmBox(g, M.metal2, 0.020, 0.020, 0.020, 0, -0.002, -0.565, { r: 0.005 });
+  vmCyl(g, M.metal2, 0.0035, 0.0035, 0.36, 0, 0.019, -0.375, { seg: 6 });
+  vmCyl(g, M.black, 0.0118, 0.0118, 0.036, 0, 0.0, -0.862, { seg: 10 });
+
+  /* —— 消音器：锁环 + 筒身 + FDE 隔热套 + 箍带 + 挡板环 + 尾盖 —— */
+  vmCyl(g, M.metal2, 0.0245, 0.0245, 0.020, 0, 0.0, -0.872, { seg: 14 });
+  vmCyl(g, M.metal, 0.0225, 0.0225, 0.146, 0, 0.0, -0.951, { seg: 16 });
+  vmCyl(g, M.fde, 0.0240, 0.0240, 0.056, 0, 0.0, -0.952, { seg: 14 });
+  vmCyl(g, M.black, 0.0248, 0.0248, 0.007, 0, 0.0, -0.976, { seg: 14 });
+  vmCyl(g, M.black, 0.0248, 0.0248, 0.007, 0, 0.0, -0.928, { seg: 14 });
+  for (let i = 0; i < 3; i++) vmCyl(g, M.metal2, 0.0236, 0.0236, 0.006, 0, 0.0, -0.995 - i * 0.010, { seg: 14 });
+  vmCyl(g, M.metal2, 0.0242, 0.0242, 0.012, 0, 0.0, -1.024, { seg: 16 });
+  vmCyl(g, M.black, 0.009, 0.009, 0.004, 0, 0.0, -1.0315, { seg: 10 });
+
+  /* —— 全息镜（EOTech 风格）：底座 + 护罩 + 镜片 + 环形分划（分划中心正好在 YC/ZC）—— */
+  vmBox(g, M.metal, 0.046, 0.013, 0.080, 0, 0.057, -0.055, { r: 0.004 });
+  for (const s of [-1, 1]) vmCyl(g, M.metal2, 0.0085, 0.0085, 0.010, s * 0.028, 0.055, -0.030, { seg: 8, rz: PI / 2 });
+  vmCyl(g, M.metal2, 0.0055, 0.0055, 0.060, 0, 0.050, -0.082, { seg: 8, rz: PI / 2 });
+  vmBox(g, M.metal2, 0.058, 0.012, 0.088, 0, 0.070, -0.052, { r: 0.004 });
+  vmBox(g, M.metal, 0.052, 0.020, 0.028, 0, 0.070, -0.095, { r: 0.007 });
+  for (const s of [-1, 1]) vmBox(g, M.metal, 0.008, 0.060, 0.070, s * 0.028, YC, -0.060, { r: 0.003 });
+  vmBox(g, M.metal, 0.064, 0.009, 0.080, 0, YC + 0.031, -0.060, { r: 0.004 });
+  vmBox(g, M.metal, 0.062, 0.010, 0.012, 0, YC - 0.028, -0.024, { r: 0.003 });
+  for (const s of [-1, 1]) vmBox(g, M.metal, 0.008, 0.020, 0.022, s * 0.028, YC + 0.019, -0.102, { r: 0.003 });
+  vmBox(g, M.metal, 0.064, 0.008, 0.020, 0, YC + 0.033, -0.101, { r: 0.003 });
+  vmBox(g, M.polymer, 0.008, 0.010, 0.014, -0.034, YC - 0.018, -0.038, { r: 0.003 });
+  vmBox(g, M.polymer, 0.008, 0.010, 0.014, -0.034, YC - 0.004, -0.038, { r: 0.003 });
+  { const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.048, 0.052), M.lens); lens.position.set(0, YC, -0.054); g.add(lens); }
+  { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0135, 0.0011, 6, 32), M.reticle); ring.position.set(0, YC, ZC); g.add(ring); }
+  { const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0019, 12), M.reticle); dot.position.set(0, YC, ZC + 0.0005); g.add(dot); }
+  for (const [dx, dy] of [[0.0135, 0], [-0.0135, 0], [0, 0.0135], [0, -0.0135]]) {
+    const tk = new THREE.Mesh(new THREE.PlaneGeometry(dx ? 0.006 : 0.0015, dx ? 0.0015 : 0.006), M.reticle);
+    tk.position.set(dx, YC + dy, ZC + 0.0008); g.add(tk);
+  }
+
+  /* —— 侧翻倍率镜：底座 / 铰链臂（静止）+ 镜筒组（开镜时绕铰链向右翻开，不挡全息光路）—— */
+  vmBox(g, M.metal2, 0.030, 0.012, 0.070, 0.006, 0.056, 0.020, { r: 0.003 });
+  vmBox(g, M.metal, 0.038, 0.020, 0.046, 0.030, 0.064, 0.022, { r: 0.006 });
+  vmCyl(g, M.metal, 0.008, 0.008, 0.062, 0.026, 0.064, 0.014, { seg: 10 });
+  vmCyl(g, M.black, 0.010, 0.010, 0.010, 0.062, 0.064, 0.014, { seg: 10, rz: PI / 2 });
+  vmLimb(g, M.metal, [0.034, 0.068, 0.018], [0.050, 0.088, 0.036], 0.018, 0.016);
+  const scope = new THREE.Group(); scope.position.set(0.050, YC, 0.022); g.add(scope);
+  vmCyl(scope, M.metal2, 0.0195, 0.0195, 0.022, 0.012, 0, -0.018, { seg: 16 });          // 物镜罩（前）
+  vmCyl(scope, M.fde, 0.0162, 0.0162, 0.070, 0.012, 0, 0.016, { seg: 16 });                // 筒身（FDE）
+  for (let i = 0; i < 2; i++) vmCyl(scope, M.black, 0.0170, 0.0170, 0.006, 0.012, 0, 0.004 + i * 0.010, { seg: 16 }); // 防滑箍带
+  vmCyl(scope, M.metal2, 0.0182, 0.0182, 0.024, 0.012, 0, 0.054, { seg: 16 });           // 目镜座
+  vmCyl(scope, M.black, 0.0188, 0.0188, 0.007, 0.012, 0, 0.065, { seg: 16 });             // 橡胶目镜圈
+  vmCyl(scope, M.black, 0.0062, 0.0062, 0.012, 0.012, 0.019, 0.016, { seg: 10, axis: 'y' }); // 顶部调节旋钮
+  vmCyl(scope, M.black, 0.0060, 0.0060, 0.010, 0.031, 0, 0.016, { seg: 10, rz: PI / 2 });   // 右侧调节旋钮
+  { const gl = new THREE.Mesh(new THREE.CircleGeometry(0.0148, 20), M.lens); gl.position.set(0.0132, 0, 0.0693); scope.add(gl); } // 目镜玻璃
+  { const gl = new THREE.Mesh(new THREE.CircleGeometry(0.0158, 20), M.lens); gl.position.set(0.0132, 0, -0.0293); gl.rotation.y = PI; scope.add(gl); } // 物镜玻璃
+  vmCyl(scope, M.metal2, 0.0075, 0.0075, 0.012, -0.004, 0, 0.006, { seg: 10 });            // 铰链筒
+
+  /* —— 30 发弯弹匣（五段弧 + 侧面加强筋 + 快拔底片）—— */
+  const mag = new THREE.Group(); mag.position.set(0, -0.088, -0.118); g.add(mag);
+  {
+    let jy = 0, jz = 0;
+    for (let k = 0; k < 5; k++) {
+      const a = 0.07 + k * 0.095, h = 0.034;
+      const dy = -Math.cos(a) * h, dz = -Math.sin(a) * h;
+      const cy = jy + dy / 2, cz = jz + dz / 2;
+      vmBox(mag, M.metal2, 0.028, h + 0.004, 0.060, 0, cy, cz, { r: 0.004, rx: a, seg: 2 });
+      vmBox(mag, M.metal, 0.031, 0.007, 0.050, 0, cy - Math.cos(a) * 0.007, cz - Math.sin(a) * 0.007, { r: 0.002, rx: a });
+      vmBox(mag, M.black, 0.0315, 0.009, 0.020, 0, cy, cz, { r: 0.002, rx: a });
+      jy += dy; jz += dz;
+    }
+    const aEnd = 0.07 + 5 * 0.095;
+    vmBox(mag, M.black, 0.034, 0.012, 0.070, 0, jy + 0.002, jz - 0.002, { r: 0.003, rx: aEnd });
+    vmBox(mag, M.fde, 0.022, 0.009, 0.026, 0, jy - 0.003, jz - 0.042, { r: 0.003, rx: aEnd });
+  }
+
+  /* —— 戴手套的双手与手臂：右手握把、左手握垂直前握把 —— */
+  vmArms(g, [0.012, -0.166, 0.078], [-0.004, -0.112, -0.312], [0.2, -0.36, 0.42], [-0.24, -0.34, 0.03]);
+
+  // 同材质静态网格合并（大幅减少 draw call；mag / bolt 保留独立以便动画）
+  vmCompactGroup(g);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -1.034); g.add(muzzle);
+  const eject = new THREE.Object3D(); eject.position.set(0.040, 0.016, -0.030); g.add(eject);
+  return { group: g, muzzle, eject, parts: { mag, bolt, magBase: mag.position.clone(), boltBase: bolt.position.clone(), magScope: scope, magScopeBase: scope.position.clone() } };
 }
 
 function buildGunSMG() {
@@ -364,9 +560,9 @@ class WeaponSystem {
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 12);
     this.hemi = new THREE.HemisphereLight(0xffe0bd, 0x2b2a28, 1.25); this.scene.add(this.hemi);
     this.key = new THREE.DirectionalLight(0xffc58f, 2.1); this.key.position.set(-0.7, 1.0, 0.55); this.scene.add(this.key);
-    this.fill = new THREE.DirectionalLight(0x7fa0d8, 0.7); this.fill.position.set(0.9, -0.4, 0.3); this.scene.add(this.fill);
+    this.fill = new THREE.DirectionalLight(0x7fa0d8, 0.95); this.fill.position.set(0.9, -0.4, 0.3); this.scene.add(this.fill);
     this.rig = new THREE.Group(); this.scene.add(this.rig);
-    const builders = [buildGunAR, buildGunSMG, buildGunShotgun, buildGunDMR];
+    const builders = [buildGunM4, buildGunSMG, buildGunShotgun, buildGunDMR];
     this.models = WEAPON_DEFS.map((def, i) => {
       const m = builders[i](); m.group.visible = false; this.rig.add(m.group);
       return m;
@@ -396,6 +592,7 @@ class WeaponSystem {
     this.onThrow = null;
     this.hudDirty = true;
     this.models[0].group.visible = true;
+    this._initAttachments();
     this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler();
     this._fwd = new THREE.Vector3(); this._right = new THREE.Vector3(); this._up = new THREE.Vector3(); this._mz = new THREE.Vector3();
   }
@@ -563,6 +760,7 @@ class WeaponSystem {
 
     this.updateCasings(dt);
     this.animate(dt);
+    this.updateAttachments();
   }
 
   /* ---------- 开火 ---------- */
@@ -589,17 +787,23 @@ class WeaponSystem {
     const mz = ez + this._fwd.z * mf + this._right.z * mr + this._up.z * mu;
 
     // 枪口火光 / 声音 / 点光源
-    const flashScale = d.id === 'sg' ? 1.5 : d.id === 'dmr' ? 1.25 : d.id === 'smg' ? 0.85 : 1.0;
+    // 枪口火光 / 声音 / 点光源（消音器：火光缩到 36%，枪声走闷声分支）
+    const sup = !!d.suppressed;
+    const flashScale = (d.id === 'sg' ? 1.5 : d.id === 'dmr' ? 1.25 : d.id === 'smg' ? 0.85 : 1.0) * (d.flashMul ?? 1);
     fx.muzzleFlash(mx, my, mz, this._fwd.x, this._fwd.y, this._fwd.z, flashScale, true);
-    G.audio.shot(d.sound, null, true);
+    G.audio.shot(d.sound, null, true, sup);
     // 后坐力（视角上跳 + 随机水平偏移）
     const adsMul = lerp(1.0, 0.72, adsK);
     p.addRecoilKick(d.recoilPitch * adsMul * rand(0.85, 1.15), d.recoilYaw * rand(-1, 1) * adsMul);
     // 武器层后坐冲量
     this.kick.vz += 1.6 * d.kick; this.kick.vrx += 5.5 * d.kick; this.kick.vrz += rand(-1.6, 1.6) * d.kick;
     p.addShake(d.kick * 0.006 * (1 - adsK * 0.4));
-    // 枪口烟
-    fx.pSmoke.spawn({ x: mx, y: my, z: mz, vx: this._fwd.x * 1.6 + rand(-0.2, 0.2), vy: 0.5 + rand(0, 0.3), vz: this._fwd.z * 1.6 + rand(-0.2, 0.2), life: 0.55, s0: 0.12, s1: 0.72, c0: [0.5, 0.48, 0.45, 0.2], c1: [0.5, 0.48, 0.46, 0], drag: 1.6, grav: 0.4, wind: 0.8, ease: 0.6 });
+    // 枪口烟（消音器只隔一发留一缕淡烟）
+    if (!sup) {
+      fx.pSmoke.spawn({ x: mx, y: my, z: mz, vx: this._fwd.x * 1.6 + rand(-0.2, 0.2), vy: 0.5 + rand(0, 0.3), vz: this._fwd.z * 1.6 + rand(-0.2, 0.2), life: 0.55, s0: 0.12, s1: 0.72, c0: [0.5, 0.48, 0.45, 0.2], c1: [0.5, 0.48, 0.46, 0], drag: 1.6, grav: 0.4, wind: 0.8, ease: 0.6 });
+    } else if ((this.shotsFired & 1) === 0) {
+      fx.pSmoke.spawn({ x: mx, y: my, z: mz, vx: this._fwd.x * 1.1 + rand(-0.1, 0.1), vy: 0.45 + rand(0, 0.15), vz: this._fwd.z * 1.1 + rand(-0.1, 0.1), life: 0.38, s0: 0.04, s1: 0.3, c0: [0.46, 0.45, 0.43, 0.11], c1: [0.46, 0.45, 0.44, 0], drag: 1.9, grav: 0.3, wind: 0.8, ease: 0.6 });
+    }
     this.ejectCasing(mx, my, mz);
 
     // 逐弹丸计算扩散与命中
@@ -652,7 +856,7 @@ class WeaponSystem {
         G.fx.hitEffect(surface, tx, ty, tz, wh.nx, wh.ny, wh.nz, dx, dy, dz, {});
         if (surface === 'metal') G.audio.ricochet(tx, ty, tz);
       }
-      G.enemies && G.enemies.notifyNoise(tx, ty, tz, 16, 'shot');
+      G.enemies && G.enemies.notifyNoise(tx, ty, tz, d.noiseRadius ?? 16, 'shot');
     }
   }
 
@@ -725,6 +929,12 @@ class WeaponSystem {
     const adsX = 0, adsY = -d.sightY, adsZ = -d.adsDist - d.sightZ;
     px = lerp(px, adsX, adsA); py = lerp(py, adsY, adsA); pz = lerp(pz, adsZ, adsA);
     rx = lerp(rx, 0, adsA); ry = lerp(ry, 0, adsA); rz = lerp(rz, 0, adsA);
+    // 侧翻倍率镜：开镜时绕铰链向右翻开并外移（全息视野里不再挡右半屏）
+    if (parts.magScope) {
+      const fl = smoothstep(0.2, 0.85, this.adsT), b = parts.magScopeBase;
+      parts.magScope.rotation.y = fl * 0.85;
+      parts.magScope.position.set(b.x + fl * 0.085, b.y - fl * 0.012, b.z + fl * 0.006);
+    }
     // 腰射时枪口上跳
     rx += k.rx * 0.05; rz += k.rz * 0.04; pz += k.z * 0.022; py += -Math.abs(k.rx) * 0.004;
     // 呼吸 / 摆动（开镜时大幅衰减）
@@ -803,6 +1013,72 @@ class WeaponSystem {
     // 狙击镜开镜时隐藏第一人称模型（由 2D 瞄准镜遮罩接管）
     g.visible = !(d.sight === 'scope' && this.adsT > 0.9) && lower < 0.98;
     // 相机 FOV 由玩家根据 adsT / adsFov 设置
+  }
+
+  /* ---------- 满配 M4A1 的常亮战术配件：枪灯（真实 SpotLight + 体积光锥）与激光指示器 ---------- */
+  _initAttachments() {
+    const sc = G.scene;
+    this._av = new THREE.Vector3(); this._aq = new THREE.Vector3();
+    // 枪灯点光：场景构造时就常驻（强度为 0 也参与着色器编译），切到 M4A1 才点亮 —— 运行中不增删灯光
+    const fl = this.flashlight = new THREE.SpotLight(0xfff0d2, 0, 36, 0.56, 0.58, 1.45);
+    fl.position.set(0, -50, 0); fl.castShadow = false;
+    fl.target.position.set(0, -50, -1); sc.add(fl); sc.add(fl.target);
+    // 体积光锥（加性透明，GTAO 因材质透明自动排除；细弱固定，Bloom 下不过曝）
+    const coneGeo = new THREE.ConeGeometry(1, 1, 24, 1, true);
+    coneGeo.translate(0, -0.5, 0); coneGeo.rotateX(PI / 2);
+    const coneMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(1.0, 0.9, 0.74) }, uAlpha: { value: 0.075 } },
+      vertexShader: 'varying float vT; varying float vRim; void main(){ vT = clamp(-position.z, 0.0, 1.0); vec4 mv = modelViewMatrix * vec4(position, 1.0); vec3 n = normalize(normalMatrix * normal); vec3 v = normalize(-mv.xyz); vRim = 1.0 - abs(dot(n, v)); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uAlpha; varying float vT; varying float vRim; void main(){ float along = smoothstep(0.0, 0.06, vT) * pow(1.0 - vT, 2.0); float a = along * (0.32 + pow(clamp(vRim, 0.0, 1.0), 1.6) * 0.68) * uAlpha; gl_FragColor = vec4(uColor * a, a); }',
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    });
+    const cone = this.lightCone = new THREE.Mesh(coneGeo, coneMat);
+    cone.visible = false; cone.frustumCulled = false; cone.renderOrder = 6; cone.userData.gtaoIgnore = true; sc.add(cone);
+    // 激光束（加性红束，从枪口前方开始画，避免贴脸变粗）
+    const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.1, 0.06), transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const beam = this.laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 1, 6, 1, true), beamMat);
+    beam.visible = false; beam.frustumCulled = false; beam.renderOrder = 5; sc.add(beam);
+    // 激光落点光斑
+    const dotMat = new THREE.MeshBasicMaterial({ map: G.fx ? G.fx.tex.soft : null, color: new THREE.Color(2.4, 0.12, 0.07), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const dot = this.laserDot = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.085), dotMat);
+    dot.visible = false; dot.frustumCulled = false; dot.renderOrder = 5; sc.add(dot);
+  }
+
+  updateAttachments() {
+    const on = this.def.id === 'ar' && this.p.alive && G.game && G.game.state === 'playing';
+    const fl = this.flashlight, cone = this.lightCone, beam = this.laserBeam, dot = this.laserDot;
+    if (!on) { fl.intensity = 0; cone.visible = false; beam.visible = false; dot.visible = false; return; }
+    const cam = G.camera; cam.getWorldQuaternion(this._q);
+    const f = this._fwd.set(0, 0, -1).applyQuaternion(this._q);
+    const r = this._right.set(1, 0, 0).applyQuaternion(this._q);
+    const u = this._up.set(0, 1, 0).applyQuaternion(this._q);
+    const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+    // 枪灯：枪管右前下方 → 沿视线方向投射（真实照亮世界）
+    const fx = cx + f.x * 0.46 + r.x * 0.086 - u.x * 0.086;
+    const fy = cy + f.y * 0.46 + r.y * 0.086 - u.y * 0.086;
+    const fz = cz + f.z * 0.46 + r.z * 0.086 - u.z * 0.086;
+    fl.position.set(fx, fy, fz);
+    fl.target.position.set(fx + f.x * 14, fy + f.y * 14, fz + f.z * 14);
+    fl.intensity = 150;
+    cone.position.set(fx, fy, fz); cone.quaternion.copy(this._q);
+    cone.scale.set(3.1, 3.1, 7.6); cone.visible = true;
+    // 激光：左前 PEQ 发射窗 → 沿视线打到最近表面
+    const lx = cx + f.x * 0.52 - r.x * 0.045 - u.x * 0.04;
+    const ly = cy + f.y * 0.52 - r.y * 0.045 - u.y * 0.04;
+    const lz = cz + f.z * 0.52 - r.z * 0.045 - u.z * 0.04;
+    const hit = raycastAll(lx, ly, lz, f.x, f.y, f.z, 75, {});
+    const hd = hit ? hit.t : 75;
+    if (hd > 0.45) {
+      const len = hd - 0.3;
+      beam.position.set(lx + f.x * (0.3 + len / 2), ly + f.y * (0.3 + len / 2), lz + f.z * (0.3 + len / 2));
+      beam.quaternion.setFromUnitVectors(this._aq.set(0, 1, 0), this._av.set(f.x, f.y, f.z));
+      beam.scale.set(1, len, 1); beam.visible = true;
+    } else beam.visible = false;
+    if (hit) {
+      dot.position.set(hit.x + hit.nx * 0.012, hit.y + hit.ny * 0.012, hit.z + hit.nz * 0.012);
+      dot.quaternion.setFromUnitVectors(this._aq.set(0, 0, 1), this._av.set(hit.nx, hit.ny, hit.nz));
+      dot.visible = true;
+    } else dot.visible = false;
   }
 
   /* HUD 数据 */

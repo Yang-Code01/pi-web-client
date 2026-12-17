@@ -1437,6 +1437,7 @@ class Game {
 const game = new Game();
 game.G = G;
 window.__IRON_DUSK__ = () => game; // 调试探针（不影响玩家）
+window.__IRON_DUSK_G__ = () => G; // 调试探针：访问当前武器 / 玩家 / 特效状态
 // 非桌面设备（触屏 / 窄屏）只显示「请使用电脑键鼠游玩」，不启动 WebGL；回到桌面尺寸后再启动
 if (typeof window.__IRON_DUSK_DESKTOP__ === 'function' && !window.__IRON_DUSK_DESKTOP__()) {
   const mq = window.matchMedia('(pointer: coarse), (max-width: 720px)');

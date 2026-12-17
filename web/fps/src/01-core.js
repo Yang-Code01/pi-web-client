@@ -722,19 +722,19 @@ class AudioSys {
     return d / 343;
   }
   /* ---- 枪声：高频爆裂 + 中频枪体 + 低频冲击 + 机械声，逐枪独立音色 ---- */
-  shot(weaponId, pos = null, isPlayer = true) {
+  shot(weaponId, pos = null, isPlayer = true, suppressed = false) {
     if (!this.ready) return;
     const c = this.ctx, t0 = c.currentTime + (pos ? this._distDelay(pos.x, pos.y, pos.z) : 0);
     const p = pos ? this._pannerFor(pos.x, pos.y, pos.z, 4, 1.15, 200) : null;
     if (pos) {
       const l = this.listenerPos; const d = Math.hypot(pos.x - l.x, pos.y - l.y, pos.z - l.z);
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = clamp(19000 * Math.exp(-d / 42), 620, 19000);
-      lp.connect(p); this._shotInto(lp, t0, weaponId, d);
+      lp.connect(p); this._shotInto(lp, t0, weaponId, d, false, suppressed);
     } else {
-      this._shotInto(this.master, t0, weaponId, 0, true);
+      this._shotInto(this.master, t0, weaponId, 0, true, suppressed);
     }
   }
-  _shotInto(dest, t, id, dist = 0, playerTail = false) {
+  _shotInto(dest, t, id, dist = 0, playerTail = false, suppressed = false) {
     const P = {
       ar:      { crack: 5200, body: 1150, boom: 155, dur: 0.22, g: 0.9, pitch: 1.0 },
       smg:     { crack: 6000, body: 1700, boom: 190, dur: 0.15, g: 0.72, pitch: 1.25 },
@@ -742,6 +742,17 @@ class AudioSys {
       dmr:     { crack: 4600, body: 980,  boom: 120, dur: 0.36, g: 1.15, pitch: 0.85 },
     }[id] || { crack: 5000, body: 1100, boom: 150, dur: 0.2, g: 0.8, pitch: 1 };
     const G0 = P.g;
+    if (suppressed) {
+      // 消音器：高频爆裂几乎抹平，只剩闷住的枪体气声 + 低频“噗”+ 清楚的枪机复进声
+      this._noiseBurst(t, 0.07, { type: 'bandpass', f: 2200, f1: 900, q: 0.7, g: 0.16 * G0, a: 0.0012, dest, wet: 0.25 });
+      this._noiseBurst(t, P.dur * 0.6, { type: 'lowpass', f: 420, f1: 180, q: 0.6, g: 0.34 * G0, a: 0.002, dest, wet: 0.35 });
+      this._noiseBurst(t, 0.09, { type: 'bandpass', f: 780, f1: 480, q: 1.2, g: 0.24 * G0, a: 0.004, dest, wet: 0.3 });
+      this._tone(t, P.boom * 1.1, P.boom * 0.5, P.dur * 1.1, { type: 'sine', g: 0.24 * G0, a: 0.002, dest });
+      this._noiseBurst(t + 0.035, 0.5, { type: 'lowpass', f: 360, f1: 170, q: 0.5, g: 0.07 * G0, a: 0.02, dest: this.wetInput });
+      this._noiseBurst(t + 0.028, 0.03, { type: 'bandpass', f: 3200, q: 3, g: 0.16 * G0, dest });
+      this._tone(t + 0.03, 520, 300, 0.05, { type: 'triangle', g: 0.1 * G0, dest });
+      return;
+    }
     this._noiseBurst(t, 0.055, { type: 'highpass', f: P.crack, q: 0.5, g: 0.5 * G0, a: 0.0008, dest, wet: 0.35 });
     this._noiseBurst(t, P.dur * 0.62, { type: 'bandpass', f: P.body, f1: P.body * 0.35, q: 0.7, g: 0.42 * G0, a: 0.001, dest, wet: 0.45 });
     this._tone(t, P.boom * 1.5, P.boom * 0.4, P.dur * 1.5, { type: 'sine', g: 0.5 * G0, a: 0.0015, dest });
