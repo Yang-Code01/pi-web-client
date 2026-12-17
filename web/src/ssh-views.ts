@@ -92,6 +92,16 @@ export function resolveSub(srv: SshServerView, chosen: string | undefined): stri
 const osLabel = (srv: SshServerView): string =>
   srv.os === "windows" ? "Windows" : srv.os === "auto" ? tr("自动探测") : "Linux";
 
+/** SSH 对话框顶栏（全屏 / 关闭交通灯）。 */
+export function dialogHeaderHtml(fullscreen: boolean): string {
+  const fullIc = fullscreen ? "collapse" : "expand";
+  const fullTitle = fullscreen ? tr("退出全屏") : tr("全屏");
+  return `<header class="ssh-head">
+    <div class="ssh-title"><span class="ssh-ico" data-ico="ssh" data-ico-size="16"></span><span>SSH</span><span class="ssh-subtitle">${esc(tr("远程服务器"))}</span></div>
+    <div class="ssh-head-dots"><button class="ssh-wdot full" data-act="fullscreen" title="${esc(fullTitle)}" aria-label="${esc(fullTitle)}"><span class="ssh-ico" data-ico="${fullIc}" data-ico-size="11"></span></button><button class="ssh-wdot close" data-act="close" title="${esc(tr("关闭"))}" aria-label="${esc(tr("关闭"))}"><span class="ssh-ico" data-ico="close" data-ico-size="11"></span></button></div>
+  </header>`;
+}
+
 export function sidebarHtml(servers: SshServerView[], activeId: string, filter: string): string {
   const row = (s: SshServerView): string => {
     const sub = s.monitor ? `${s.user} · ${s.kind ?? ""}` : `${s.user}@${s.host}`;
@@ -419,6 +429,24 @@ function formField(label: string, name: string, value: string, type = "text", pl
   return `<label class="ssh-field"><span>${esc(label)}</span><input class="ssh-input" name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" /></label>`;
 }
 
+function passwordField(label: string, name: string, value: string, placeholder = ""): string {
+  const labelText = tr("显示密码");
+  return `<label class="ssh-field"><span>${esc(label)}</span><span class="ssh-pwd-wrap"><input class="ssh-input" name="${name}" type="password" value="${esc(value)}" placeholder="${esc(placeholder)}" /><button type="button" class="ssh-pwd-eye" data-pwd-toggle title="${esc(labelText)}" aria-label="${esc(labelText)}">${svg("eye", 14)}</button></span></label>`;
+}
+
+export type SshModalState =
+  | { kind: "add"; form: SshAddForm; editing: boolean; error: string }
+  | { kind: "command"; form: SshCommandForm; editing: boolean; error: string }
+  | {
+      kind: "prompt";
+      title: string;
+      label: string;
+      value: string;
+      okLabel: string;
+      resolve: (v: string | null) => void;
+    }
+  | { kind: "confirm"; title: string; message: string; resolve: (ok: boolean) => void };
+
 export function commandModalHtml(form: SshCommandForm, editing: boolean, error: string): string {
   return `<div class="ssh-modal-veil"><div class="ssh-modal wide ssh-command-form">
     <h3>${esc(editing ? tr("编辑命令") : tr("添加自定义命令"))}</h3>
@@ -433,6 +461,16 @@ export function commandModalHtml(form: SshCommandForm, editing: boolean, error: 
       <button class="ssh-btn primary" data-modal="cmd-ok">${esc(tr("保存"))}</button>
     </div>
   </div></div>`;
+}
+
+export function dialogModalHtml(m: SshModalState | null): string {
+  if (!m) return "";
+  if (m.kind === "add") {
+    return `${addServerModalHtml(m.form, m.editing)}${m.error ? `<div class="ssh-form-error">${m.error}</div>` : ""}`;
+  }
+  if (m.kind === "command") return commandModalHtml(m.form, m.editing, m.error);
+  if (m.kind === "prompt") return promptModalHtml(m.title, m.label, m.value, m.okLabel);
+  return confirmModalHtml(m.title, m.message);
 }
 
 export function addServerModalHtml(form: SshAddForm, editing: boolean): string {
@@ -453,8 +491,8 @@ export function addServerModalHtml(form: SshAddForm, editing: boolean): string {
         <option value="key" ${form.auth === "key" ? "selected" : ""}>${esc(tr("私钥文件"))}</option>
       </select></label>
       ${formField(tr("私钥文件（可选）"), "keyPath", form.keyPath, "text", "~/.ssh/gpu_monitor_key")}
-      ${formField(tr("密码"), "password", form.password, "password", editing ? tr("留空不修改") : "")}
-      ${formField(tr("sudo 密码（可选）"), "sudoPassword", form.sudoPassword, "password", editing ? tr("留空不修改") : "")}
+      ${passwordField(tr("密码"), "password", form.password, editing ? tr("留空不修改") : "")}
+      ${passwordField(tr("sudo 密码（可选）"), "sudoPassword", form.sudoPassword, editing ? tr("留空不修改") : "")}
     </div>
     <p class="ssh-form-hint">${esc(tr("密码用本机 DPAPI 加密保存；主机密钥不校验。"))}</p>
     <div class="ssh-modal-actions">

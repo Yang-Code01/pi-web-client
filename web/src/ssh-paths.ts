@@ -1,4 +1,8 @@
-/** 远程路径拼接 / 取上级（Linux 与 Windows 两套分隔符）。 */
+/** 远程路径拼接 / 取上级 / 默认起始目录（Linux 与 Windows 两套分隔符）。 */
+
+export function defaultRemotePath(os: string): string {
+  return os === "windows" ? "C:\\" : "/";
+}
 
 export function joinPath(os: string, dir: string, name: string): string {
   if (os === "windows") return dir.endsWith("\\") ? dir + name : `${dir}\\${name}`;

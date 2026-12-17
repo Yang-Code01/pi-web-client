@@ -6,6 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import { expandTilde } from "./paths.ts";
+import { resolveExecutable } from "./ssh-exec.ts";
 import { SSH_AGENT_SOURCE } from "./ssh-agent-src.ts";
 import { listSshServers } from "./ssh-store.ts";
 
@@ -200,7 +201,7 @@ function defaultWorkerSpawner(intervalSec: number): WorkerSpawner {
       "-o",
       "StrictHostKeyChecking=no",
       "-o",
-      `UserKnownHostsFile=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+      `UserKnownHostsFile=/dev/null`,
       "-i",
       expandTilde(target.keyPath),
       "-o",
@@ -208,7 +209,7 @@ function defaultWorkerSpawner(intervalSec: number): WorkerSpawner {
       `${target.user}@${target.host}`,
       remotePython(target, intervalSec),
     ];
-    const child = spawn("ssh", args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(resolveExecutable("ssh"), args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let lineCb: ((line: string) => void) | null = null;
     let exitCb: ((msg: string) => void) | null = null;
     let buf = "";

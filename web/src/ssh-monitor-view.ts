@@ -37,9 +37,34 @@ function fmtPctRatio(r: number | null): string {
   return r == null ? "—" : `${(r * 100).toFixed(1)}%`;
 }
 
+function fmtB(bytes: number | null, d = 1): string {
+  if (bytes == null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = bytes;
+  let i = 0;
+  while (Math.abs(v) >= 1024 && i < 4) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(i ? d : 0)} ${units[i]}`;
+}
+
+function fmtDur(sec: number | null): string {
+  if (sec == null) return "—";
+  const s = Math.max(0, Math.round(sec));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d) return `${d}${tr("天")}${h}${tr("时")}`;
+  if (h) return `${h}${tr("时")}${m}${tr("分")}`;
+  if (m) return `${m}${tr("分")}${s % 60}${tr("秒")}`;
+  return `${s}${tr("秒")}`;
+}
+
 function fmtCtx(n: number | null): string {
   if (n == null) return "—";
-  return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
 }
 
 function gbOf(bytes: number | null): number {
@@ -58,18 +83,58 @@ function fmtUptime(sec: number | null): string {
   return `${Math.floor(sec / 86400)} ${tr("天")} ${Math.floor((sec % 86400) / 3600)} ${tr("时")}`;
 }
 
+function phaseLabel(phase: string): string {
+  if (phase === "prefill") return tr("读取提示词中");
+  if (phase === "decode") return tr("生成中");
+  if (phase === "idle") return tr("空闲");
+  return phase;
+}
+
+function modelState(md: Obj, running: number): { label: string; cls: string } {
+  if (md.ok === false) return { label: tr("API 不可用"), cls: "bad" };
+  if (md.ready === false) return { label: tr("未就绪"), cls: "" };
+  const phase = str(md.phase) || (running > 0 ? "decode" : "idle");
+  return { label: phaseLabel(phase), cls: running > 0 || phase !== "idle" ? "ok" : "" };
+}
+
+function modelMeta(md: Obj): string {
+  const p = (md.proc ?? {}) as Obj;
+  const started = num(md.started);
+  const up = started != null ? Date.now() / 1000 - started : null;
+  const cpu = num(p.cpu);
+  const rss = num(p.rss);
+  return [
+    up != null ? tr("服务已运行 {p1}", { p1: fmtDur(up) }) : "",
+    rss ? tr("进程内存 {p1}", { p1: fmtB(rss) }) : "",
+    cpu != null ? tr("CPU {p1}%", { p1: String(cpu) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function modelKv(md: Obj): string {
+  const args = (md.args ?? {}) as Obj;
+  const extra = (md.extra ?? {}) as Obj;
+  const kv = str(args["kv-dtype"]) || str(extra.kv);
+  return kv;
+}
+
 function modelHead(md: Obj, running: number): string {
   const chips = [
     `<span class="ssh-chip accent"><b>${esc(str(md.id) || "—")}</b></span>`,
     `<span class="ssh-chip">${esc(str(md.engine) || str(md.kind) || "—")}</span>`,
   ];
   if (str(md.spec)) chips.push(`<span class="ssh-chip">${esc(tr("投机"))} ${esc(str(md.spec))}</span>`);
+  if (str(md.file)) chips.push(`<span class="ssh-chip">${esc(str(md.file))}</span>`);
+  if (modelKv(md)) chips.push(`<span class="ssh-chip">KV ${esc(modelKv(md))}</span>`);
   chips.push(`<span class="ssh-chip">${esc(tr("上下文"))} ${esc(fmtCtx(num(md.ctx_max)))}</span>`);
-  const state = running > 0 ? tr("运行中") : tr("空闲");
-  return `<div class="ssh-card-head">
+  const st = modelState(md, running);
+  const meta = md.ok === false && str(md.err) ? tr("API 不可用：{p1}", { p1: str(md.err) }) : modelMeta(md);
+  return `<div class="ssh-card-head ssh-model-head">
     <div class="ssh-card-title"><span class="ssh-ci">${svg("monitor", 14)}</span>${esc(tr("AI 模型"))}</div>
     ${chips.join("")}
-    <span class="ssh-tag ${running > 0 ? "ok" : ""}">${esc(state)}</span>
+    ${meta ? `<span class="ssh-card-note ssh-model-meta">${esc(meta)}</span>` : ""}
+    <span class="ssh-tag ${st.cls}">${esc(st.label)}</span>
   </div>`;
 }
 
@@ -130,6 +195,9 @@ function miniCharts(md: Obj, hist: SshMonitorServer["hist"]): string {
 function modelCard(ms: SshMonitorServer): string {
   const md = (ms.model ?? {}) as Obj;
   const running = num(md.running) ?? 0;
+  if (!ms.model || Object.keys(md).length === 0) {
+    return `<section class="ssh-card"><div class="ssh-card-head"><div class="ssh-card-title"><span class="ssh-ci">${svg("monitor", 14)}</span>${esc(tr("AI 模型"))}</div><span class="ssh-card-note">${esc(tr("未配置模型"))}</span></div></section>`;
+  }
   return `<section class="ssh-card">
     ${modelHead(md, running)}
     ${kpiGrid(md, running)}

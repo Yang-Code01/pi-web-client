@@ -265,3 +265,29 @@ test("probeRemoteOs：uname 成功算 linux，cmd 报不认识 uname 算 windows
     (e) => e.code === "exit",
   );
 });
+
+test("resolveExecutable：Windows 上 node-pty 需要绝对路径（ssh/scp 真的能找到文件）", async () => {
+  const path = await import("node:path");
+  const fs = await import("node:fs");
+  for (const name of ["ssh", "scp"]) {
+    const resolved = E.resolveExecutable(name);
+    if (process.platform === "win32") {
+      assert.ok(path.isAbsolute(resolved), `${name} 应是绝对路径：${resolved}`);
+      assert.equal(fs.existsSync(resolved), true, `${resolved} 应存在`);
+    } else {
+      assert.equal(resolved, name);
+    }
+  }
+});
+
+test("cleanOutput：剥掉 Windows 终端标题 OSC、ANSI 与 known_hosts 警告行", async () => {
+  const run = startRun(PW_SRV, CRED, "echo Linux");
+  const esc = String.fromCharCode(27);
+  const bel = String.fromCharCode(7);
+  run.handle.emit(`${esc}]0;C:\\WINDOWS\\System32\\OpenSSH\\ssh.EXE${bel}`);
+  run.handle.emit("Warning: Permanently added '10.0.0.5' (ED25519) to the list of known hosts.\r\n");
+  run.handle.emit(`${esc}[32mLinux${esc}[0m\r\n`);
+  run.handle.emit("__SSH_END__0__");
+  const r = await run.promise;
+  assert.equal(r.output, "Linux");
+});

@@ -202,6 +202,7 @@ function snapshotOf(modelId) {
             now - 10,
             "2025-12-18 10:22:11 INFO throughput | 5.0s | prefill 900 tok/s (1200 tok), decode 100 tok/s (500 tok), running 1",
           ],
+          ...Array.from({ length: 36 }, (_, i) => [now - 5, `2025-12-18 10:22:50 INFO filler line ${i}`]),
         ],
         sys: {
           cpu: 25,
@@ -231,6 +232,12 @@ function snapshotOf(modelId) {
           engine: "vllm",
           kind: "ninfer",
           spec: "eagle3",
+          phase: "idle",
+          ready: true,
+          file: "qwen4_35b_a3b.ninfer",
+          args: { "kv-dtype": "fp8" },
+          started: now - 93700,
+          proc: { rss: 17.6 * 1024 ** 3, cpu: 0.4 },
           ctx_max: 131072,
           running: 1,
           max_conc: 32,
@@ -599,6 +606,29 @@ const sshBtnSeen = () =>
   ok(head.hero.includes("172.28.1.73") && head.sub.includes("监视"), "B 默认打开 172.28.1.73 的「监视」子页");
   ok(monitorFrames >= 1, "B 打开对话框后向桥发了 ssh.monitor on=true");
 
+  const headBlue = await page.evaluate(() => ({
+    full: Boolean(document.querySelector(".ssh-wdot.full")),
+    okDot: Boolean(document.querySelector(".ssh-wdot.ok")),
+    title: document.querySelector(".ssh-wdot.full")?.title ?? "",
+  }));
+  ok(
+    headBlue.full && !headBlue.okDot && headBlue.title.includes("全屏"),
+    "B 右上角是「全屏」按钮（不再是不会动的绿点）",
+  );
+  await page.locator(".ssh-wdot.full").click();
+  await sleep(200);
+  ok(
+    await page.evaluate(
+      () =>
+        document.querySelector(".ssh-back")?.classList.contains("full") &&
+        Math.round(document.querySelector(".ssh-win")?.getBoundingClientRect().width ?? 0) > 1400,
+    ),
+    "B 点全屏：对话框铺满视口",
+  );
+  await page.locator(".ssh-wdot.full").click();
+  await sleep(200);
+  ok(await page.evaluate(() => !document.querySelector(".ssh-back")?.classList.contains("full")), "B 再点退出全屏");
+
   const mon = await page.evaluate(() => ({
     kpis: document.querySelectorAll(".ssh-kpi-grid .ssh-kpi").length,
     gauges: document.querySelectorAll(".ssh-gauges .ssh-gauge").length,
@@ -624,6 +654,20 @@ const sshBtnSeen = () =>
     mon.logText.includes("请求 #1 完成（正常答完）") && mon.logText.includes("最近 5.0 秒"),
     "B 日志被翻译成中文易读说明",
   );
+  const mhead = await page.evaluate(() => ({
+    meta: document.querySelector(".ssh-model-meta")?.textContent ?? "",
+    chips: [...document.querySelectorAll(".ssh-model-head .ssh-chip")].map((n) => n.textContent?.trim() ?? ""),
+  }));
+  ok(
+    mhead.meta.includes("服务已运行") && mhead.meta.includes("进程内存 17.6 GB") && mhead.meta.includes("CPU 0.4%"),
+    `B AI 模型头补齐 服务已运行/进程内存/CPU（实际：${mhead.meta}）`,
+  );
+  ok(
+    mhead.chips.some((c) => c.includes("qwen4_35b_a3b.ninfer")) &&
+      mhead.chips.some((c) => c.includes("KV fp8")) &&
+      mhead.chips.some((c) => c.includes("上下文 131.1k")),
+    "B AI 模型头补齐 file / KV / 上下文 标签",
+  );
 
   // WS 帧推来新快照 → 模型名跟着变
   await page.waitForFunction(
@@ -634,8 +678,31 @@ const sshBtnSeen = () =>
   ok(true, "B WS 帧 ssh.monitor 推新快照 → 页面模型名更新");
 
   // 日志四控件
-  await page.locator("[data-log-raw]").click();
+  const scrollBefore = await page.evaluate(() => {
+    const pg = document.querySelector(".ssh-monitor-page");
+    pg.scrollTop = 120;
+    const term = document.querySelector(".ssh-log-terminal");
+    return {
+      page: Math.round(pg.scrollTop),
+      logBottomGap: Math.round(term.scrollHeight - term.clientHeight - term.scrollTop),
+    };
+  });
+  ok(scrollBefore.page > 50, `B 监视页内容够高可滚动（实际 ${scrollBefore.page}）`);
+  ok(scrollBefore.logBottomGap <= 2, `B 自动滚动默认贴在日志底部（差 ${scrollBefore.logBottomGap}）`);
+  await page.evaluate(() => document.querySelector("[data-log-raw]")?.click());
   await sleep(200);
+  const scrollAfter = await page.evaluate(() => {
+    const term = document.querySelector(".ssh-log-terminal");
+    return {
+      page: Math.round(document.querySelector(".ssh-monitor-page").scrollTop),
+      logBottomGap: Math.round(term.scrollHeight - term.clientHeight - term.scrollTop),
+    };
+  });
+  ok(
+    Math.abs(scrollAfter.page - scrollBefore.page) <= 2,
+    `B 点「看原文」不把整页滚回顶部（${scrollBefore.page}→${scrollAfter.page}）`,
+  );
+  ok(scrollAfter.logBottomGap <= 2, `B 点「看原文」日志仍贴底（差 ${scrollAfter.logBottomGap}）`);
   ok((await page.locator(".ssh-log-terminal").textContent())?.includes("req#1 done"), "B 点「看原文」显示原始日志行");
   await page.locator("[data-log-raw]").click();
   await sleep(200);
@@ -795,6 +862,13 @@ const sshBtnSeen = () =>
     edit.title.includes("编辑服务器") && edit.host === "10.6.8.50" && edit.port === "3389" && edit.del,
     "E 抬头「编辑服务器」打开预填表单并带删除按钮",
   );
+  await page.locator(".ssh-server-form [data-pwd-toggle]").first().click();
+  ok(
+    (await page.locator('.ssh-server-form [name="password"]').getAttribute("type")) === "text",
+    "E 密码框旁眼睛：点一下显示密码",
+  );
+  await page.locator(".ssh-server-form [data-pwd-toggle]").first().click();
+  ok((await page.locator('.ssh-server-form [name="password"]').getAttribute("type")) === "password", "E 再点隐藏密码");
   await page.locator('.ssh-server-form [data-modal="cancel"]').click();
   await sleep(150);
 

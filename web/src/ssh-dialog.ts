@@ -8,8 +8,8 @@ import { markSurface, retireOverlay } from "./modal.ts";
 import * as api from "./ssh-api.ts";
 import { SshApiError } from "./ssh-api.ts";
 import { drawSshCharts } from "./ssh-charts.ts";
-import { hydrateIcons, setHtml } from "./ssh-dom.ts";
-import { joinPath, parentPath } from "./ssh-paths.ts";
+import { hydrateIcons, setHtml, togglePasswordField } from "./ssh-dom.ts";
+import { defaultRemotePath, joinPath, parentPath } from "./ssh-paths.ts";
 import { monitorPageHtml, type SshLogViewState } from "./ssh-monitor-view.ts";
 import type {
   SshActivityEntry,
@@ -20,25 +20,23 @@ import type {
   SshServerView,
 } from "./ssh-types.ts";
 import {
-  addServerModalHtml,
-  commandModalHtml,
-  confirmModalHtml,
   dashboardHtml,
+  dialogHeaderHtml,
+  dialogModalHtml,
   editorHtml,
   EMPTY_COMMAND_FORM,
   EMPTY_SERVER_FORM,
   filesHtml,
   heroHtml,
-  promptModalHtml,
   resolveSub,
   serverFormFrom,
   sidebarHtml,
   subbarHtml,
   tabsHtml,
   type SshAddForm,
-  type SshCommandForm,
   type SshEditorState,
   type SshFileState,
+  type SshModalState,
   type SshOutState,
 } from "./ssh-views.ts";
 import "./ssh.css";
@@ -48,18 +46,7 @@ export interface SshDialogHost {
   onClose?: () => void;
 }
 
-type ModalState =
-  | { kind: "add"; form: SshAddForm; editing: boolean; error: string }
-  | { kind: "command"; form: SshCommandForm; editing: boolean; error: string }
-  | {
-      kind: "prompt";
-      title: string;
-      label: string;
-      value: string;
-      okLabel: string;
-      resolve: (v: string | null) => void;
-    }
-  | { kind: "confirm"; title: string; message: string; resolve: (ok: boolean) => void };
+type ModalState = SshModalState;
 
 interface DashState {
   data: SshDashboard | null;
@@ -109,6 +96,7 @@ class SshDialog {
   private logView = new Map<string, SshLogViewState>();
   private detecting = new Set<string>();
   private snapshot: SshMonitorSnapshot | null = null;
+  private fullscreen = false;
   private modal: ModalState | null = null;
   private toastText = "";
   private toastTimer: number | null = null;
@@ -182,7 +170,7 @@ class SshDialog {
   }
 
   private defaultPath(srv: SshServerView): string {
-    return srv.os === "windows" ? "C:\\" : "/";
+    return defaultRemotePath(srv.os);
   }
 
   private toast(text: string): void {
@@ -277,30 +265,41 @@ class SshDialog {
     const win = this.root.querySelector<HTMLElement>(".ssh-win");
     if (!win) return;
     const srv = this.server();
-    const monitor = Boolean(srv && this.currentSub(srv) === "monitor");
-    const prevTop = win.querySelector<HTMLElement>(".ssh-log-terminal")?.scrollTop ?? 0;
-    setHtml(win, `${this.headerHtml()}${this.bodyHtml(srv)}${this.modalHtml()}${this.toastHtml()}`);
+    const prev = this.captureScroll(win);
+    this.root.classList.toggle("full", this.fullscreen);
+    setHtml(
+      win,
+      `${dialogHeaderHtml(this.fullscreen)}${this.bodyHtml(srv)}${dialogModalHtml(this.modal)}${this.toastHtml()}`,
+    );
     hydrateIcons(win);
-    if (monitor && srv) {
+    this.afterRender(win, srv, prev);
+  }
+
+  private captureScroll(win: HTMLElement): { page: number; dash: number; log: number } {
+    return {
+      page: win.querySelector<HTMLElement>(".ssh-monitor-page")?.scrollTop ?? 0,
+      dash: win.querySelector<HTMLElement>(".ssh-dash-scroll")?.scrollTop ?? 0,
+      log: win.querySelector<HTMLElement>(".ssh-log-terminal")?.scrollTop ?? 0,
+    };
+  }
+
+  /** 重绘后的收尾：画图、恢复各滚动区；日志区跟流时贴底，否则保持原位置。 */
+  private afterRender(
+    win: HTMLElement,
+    srv: SshServerView | null,
+    prev: { page: number; dash: number; log: number },
+  ): void {
+    if (srv && this.currentSub(srv) === "monitor") {
       const ms = this.snapshot?.servers.find((s) => s.id === srv.id) ?? null;
       drawSshCharts(win, ms);
-      this.restoreLogScroll(win, srv, prevTop);
+      const term = win.querySelector<HTMLElement>(".ssh-log-terminal");
+      const lv = this.logViewOf(srv.id);
+      if (term) term.scrollTop = lv.follow && !lv.paused ? term.scrollHeight : prev.log;
     }
-  }
-
-  /** 日志区的滚动：跟流时贴底；暂停或关掉跟流时保持重绘前的位置。 */
-  private restoreLogScroll(win: HTMLElement, srv: SshServerView, prevTop: number): void {
-    const term = win.querySelector<HTMLElement>(".ssh-log-terminal");
-    if (!term) return;
-    const lv = this.logViewOf(srv.id);
-    term.scrollTop = lv.follow && !lv.paused ? term.scrollHeight : prevTop;
-  }
-
-  private headerHtml(): string {
-    return `<header class="ssh-head">
-      <div class="ssh-title"><span class="ssh-ico-wrap" data-ico="ssh" data-ico-size="16"></span><span>SSH</span><span class="ssh-subtitle">${tr("远程服务器")}</span></div>
-      <div class="ssh-head-dots"><span class="ssh-wdot ok"></span><button class="ssh-wdot close" data-act="close" title="${tr("关闭")}"><span class="ssh-ico-wrap" data-ico="close" data-ico-size="10"></span></button></div>
-    </header>`;
+    const page = win.querySelector<HTMLElement>(".ssh-monitor-page");
+    if (page) page.scrollTop = prev.page;
+    const dash = win.querySelector<HTMLElement>(".ssh-dash-scroll");
+    if (dash) dash.scrollTop = prev.dash;
   }
 
   private bodyHtml(srv: SshServerView | null): string {
@@ -338,17 +337,6 @@ class SshDialog {
     if (ed) return editorHtml(srv, ed);
     const st = this.files.get(srv.id) ?? { path: this.defaultPath(srv), entries: [], loading: true, error: "" };
     return filesHtml(srv, st);
-  }
-
-  private modalHtml(): string {
-    const m = this.modal;
-    if (!m) return "";
-    if (m.kind === "add") {
-      return `${addServerModalHtml(m.form, m.editing)}${m.error ? `<div class="ssh-form-error">${m.error}</div>` : ""}`;
-    }
-    if (m.kind === "command") return commandModalHtml(m.form, m.editing, m.error);
-    if (m.kind === "prompt") return promptModalHtml(m.title, m.label, m.value, m.okLabel);
-    return confirmModalHtml(m.title, m.message);
   }
 
   private toastHtml(): string {
@@ -493,6 +481,7 @@ class SshDialog {
   private onClick(ev: MouseEvent): void {
     const target = ev.target as Element | null;
     if (!target || !this.root) return;
+    if (togglePasswordField(target)) return;
     if (this.handleModalClick(target)) return;
     if (this.handleNavClick(target)) return;
     if (this.handleActionClick(target)) return;
@@ -569,7 +558,10 @@ class SshDialog {
     const act = actEl.dataset.act ?? "";
     const srv = this.server();
     if (act === "close") this.close();
-    else if (act === "out-close") this.closeOutput(srv);
+    else if (act === "fullscreen") {
+      this.fullscreen = !this.fullscreen;
+      this.render();
+    } else if (act === "out-close") this.closeOutput(srv);
     else if (act === "out-copy") this.copyOutput(srv);
     else if (act === "add-server") this.openServerModal(null);
     else if (act === "edit-server") this.openServerModal(srv);

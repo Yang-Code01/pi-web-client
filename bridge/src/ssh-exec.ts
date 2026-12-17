@@ -5,7 +5,36 @@
  * 纯函数（参数拼装、远程标记、文件列表解析）单独导出。
  */
 import * as pty from "node-pty";
+import fs from "node:fs";
+import path from "node:path";
 import { expandTilde } from "./paths.ts";
+
+/**
+ * 找可执行文件的绝对路径。
+ * Windows 上 node-pty 不能靠 PATH 解析裸命令名（`pty.spawn("ssh", …)` 会抛 `File not found: `），
+ * 所以自己扫：先看系统自带 OpenSSH，再扫 PATH（按 PATHEXT）。非 Windows 直接用原名。
+ */
+export function resolveExecutable(name: string): string {
+  if (process.platform !== "win32") return name;
+  const dirs: string[] = [];
+  if (process.env.SystemRoot) dirs.push(path.join(process.env.SystemRoot, "System32", "OpenSSH"));
+  dirs.push(...(process.env.PATH ?? "").split(path.delimiter));
+  const exts = (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean);
+  for (const dir of dirs) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const cand = path.join(dir, `${name}${ext}`);
+      try {
+        if (fs.statSync(cand).isFile()) return cand;
+      } catch {
+        /* 这个目录没有 */
+      }
+    }
+  }
+  return name;
+}
+
+const BIN = { ssh: resolveExecutable("ssh"), scp: resolveExecutable("scp") };
 
 export interface ExecServer {
   id: string;
@@ -44,13 +73,11 @@ export class SshExecError extends Error {
   }
 }
 
-const nullDevice = (): string => (process.platform === "win32" ? "NUL" : "/dev/null");
-
 const commonOptions = (): string[] => [
   "-o",
   "StrictHostKeyChecking=no",
   "-o",
-  `UserKnownHostsFile=${nullDevice()}`,
+  `UserKnownHostsFile=/dev/null`,
   "-o",
   "ConnectTimeout=8",
   "-o",
@@ -102,10 +129,18 @@ export function wrapRemoteCommand(osName: string, command: string): string {
   return `${command}; printf '\\n__SSH_END__%d__\\n' $?`;
 }
 
-const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ANSI_RE = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]`, "g");
+const OSC_RE = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, "g");
 
 function cleanOutput(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "").replace(ANSI_RE, "").trim();
+  const stripped = text.replace(OSC_RE, "").replace(/\r\n/g, "\n").replace(/\r/g, "").replace(ANSI_RE, "");
+  return stripped
+    .split("\n")
+    .filter((line) => !line.startsWith("Warning: Permanently added "))
+    .join("\n")
+    .trim();
 }
 
 interface SessionHooks {
@@ -212,7 +247,8 @@ function ptyEnv(): Record<string, string> {
 }
 
 function defaultSpawner(file: string, args: string[]): ExecHandle {
-  const proc = pty.spawn(file, args, { name: "xterm-256color", cols: 200, rows: 50, env: ptyEnv() });
+  const bin = file === "ssh" ? BIN.ssh : file === "scp" ? BIN.scp : file;
+  const proc = pty.spawn(bin, args, { name: "xterm-256color", cols: 200, rows: 50, env: ptyEnv() });
   return {
     write: (data) => proc.write(data),
     kill: () => {

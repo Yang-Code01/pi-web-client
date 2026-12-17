@@ -1,5 +1,6 @@
 /** SSH 对话框的 DOM 小工具：转义、图标占位（渲染后统一换成 icons.ts 的线性 SVG）。 */
 import { icon, isIconName, type IconName } from "./icons.ts";
+import { tr } from "./i18n/index.ts";
 
 export function esc(v: unknown): string {
   const s =
@@ -31,6 +32,21 @@ export function hydrateIcons(root: ParentNode): void {
     if (!isIconName(name)) continue;
     node.replaceChildren(icon(name, { size: Number(node.dataset.icoSize) || 16 }));
   }
+}
+
+/** 密码框旁边的眼睛：切换 password / text（title / aria 跟着变）。 */
+export function togglePasswordField(target: Element): boolean {
+  const btn = target.closest<HTMLElement>("[data-pwd-toggle]");
+  if (!btn) return false;
+  const input = btn.parentElement?.querySelector<HTMLInputElement>("input");
+  if (!input) return false;
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.classList.toggle("on", show);
+  const label = show ? tr("隐藏密码") : tr("显示密码");
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  return true;
 }
 
 /** epoch 秒 → `HH:MM:SS`（本地时区）。 */
