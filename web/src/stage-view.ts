@@ -5,7 +5,7 @@
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
-import { liveBadge, sessionName } from "./session-badge.ts";
+import { liveBadge, sessionBadge, sessionName } from "./session-badge.ts";
 import { SessionManager } from "./session-manager.ts";
 import { flipFirst, flipPlay } from "./stage-flip.ts";
 import { groupNameOf, type LiveRow, type Tree } from "./tree.ts";
@@ -39,7 +39,8 @@ interface ThumbEls {
   ws: HTMLElement;
   name: HTMLElement;
   state: HTMLElement;
-  dot: HTMLElement;
+  /** 第二行右侧：待回答 / 待确认 常显文字徽标，其它状态是小圆点。 */
+  mark: HTMLElement;
   /** 上次画动作按钮时的状态签名：没变就不重建图标（流式输出期间 render 很频繁）。 */
   actSig: string;
 }
@@ -530,21 +531,15 @@ export class StageView {
     main.type = "button";
     const id = row.session.id;
     main.onclick = () => this.actions.openFromList(id);
-    const mini = el("div", "stage-mini");
-    mini.setAttribute("aria-hidden", "true");
-    const bar = el("div", "stage-mini-bar");
-    bar.append(el("i"), el("i"), el("i"));
-    const ws = el("span", "stage-mini-ws");
-    bar.append(ws);
-    const body = el("div", "stage-mini-body");
-    body.append(el("div", "stage-mini-row"), el("div", "stage-mini-row b"), el("div", "stage-mini-row c"));
-    mini.append(bar, body);
-    const foot = el("div", "stage-mini-foot");
-    const name = el("span", "stage-mini-name");
-    const state = el("span", "stage-mini-state");
-    const dot = el("span", "stage-mini-dot");
-    foot.append(name, state, dot);
-    main.append(mini, foot);
+    // 卡片只放真信息：会话名独占一行，第二行左边工作区名小字、右边状态（徽标 / 圆点 / 当前卡文字）。
+    const name = el("div", "stage-thumb-name");
+    const meta = el("div", "stage-thumb-meta");
+    const ws = el("span", "stage-thumb-ws");
+    const state = el("span", "stage-thumb-state");
+    const mark = el("span", "stage-thumb-dot");
+    mark.setAttribute("aria-hidden", "true");
+    meta.append(ws, state, mark);
+    main.append(name, meta);
     const acts = el("div", "stage-thumb-acts");
     const archive = el("button", "stage-thumb-act archive");
     archive.type = "button";
@@ -560,22 +555,35 @@ export class StageView {
     };
     acts.append(archive, del);
     root.append(main, acts);
-    return { root, main, archive, del, ws, name, state, dot, actSig: "" };
+    return { root, main, archive, del, ws, name, state, mark, actSig: "" };
   }
 
   private updateThumb(t: ThumbEls, row: LiveRow<SessionState>, index: number, currentId: string | null): void {
     const s = row.session;
     const b = liveBadge(s, row.kind);
+    const badge = sessionBadge(s);
     const isCur = currentId !== null && s.id === currentId;
     t.ws.textContent = row.group;
+    t.ws.title = row.group;
     t.name.textContent = sessionName(s);
-    t.state.textContent = b.text;
-    t.dot.className = `stage-mini-dot ${b.cls}`;
     t.root.classList.toggle("active", isCur);
     t.root.style.setProperty("--i", String(index));
+    if (badge?.pending) {
+      // 在等你的两种（待回答 / 待确认）不分当前卡，永远用文字徽标说出来 —— 圆点分不出谁在等。
+      t.mark.className = "stage-thumb-badge";
+      t.mark.textContent = badge.text;
+      t.state.hidden = true;
+      t.state.textContent = "";
+    } else {
+      t.mark.className = `stage-thumb-dot ${b.cls}`;
+      t.mark.textContent = "";
+      t.state.hidden = !isCur;
+      t.state.textContent = isCur ? b.text : "";
+    }
     if (isCur) t.main.setAttribute("aria-current", "true");
     else t.main.removeAttribute("aria-current");
-    const title = `${row.group} · ${sessionName(s)} · ${b.text}`;
+    const desc = badge?.pending ? badge.text : b.text;
+    const title = `${row.group} · ${sessionName(s)} · ${desc}`;
     t.main.title = title;
     t.main.setAttribute("aria-label", title);
     this.paintThumbActions(t, s);

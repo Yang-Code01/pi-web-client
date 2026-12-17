@@ -270,7 +270,8 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 7px;
+  justify-content: center;
+  gap: 6px;
   width: 100%;
   min-height: 0;
   padding: 0;
@@ -343,101 +344,63 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 5px;
-  min-height: 0;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name {
+  min-width: 0;
   overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-bar {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-meta {
   display: flex;
   align-items: center;
-  flex: none;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-bar i {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--line-strong);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-ws {
-  margin-left: 2px;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-ws {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--faint);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-row {
-  height: 3px;
-  border-radius: 4px;
-  background: var(--line-soft);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-row.b {
-  width: 78%;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-row.c {
-  width: 54%;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active .stage-mini-row {
-  background: var(--line);
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-foot {
-  display: flex;
-  align-items: center;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-state {
   flex: none;
-  gap: 6px;
-  min-width: 0;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-state {
-  display: none;
-  flex: none;
-  margin-left: auto;
   color: var(--dim);
   font-size: 10px;
   white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active .stage-mini-state {
-  display: inline;
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--warn-dim);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot {
   flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--dim);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.wait {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.wait {
   background: var(--warn);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.run {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.run {
   background: var(--accent);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.done {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.done {
   background: var(--ok);
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-mini-dot.reviewing {
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.reviewing {
   background: var(--review);
 }
 html[data-stage="on"]:not([data-compact="true"]) .chat-pane {

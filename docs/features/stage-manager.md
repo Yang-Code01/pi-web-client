@@ -10,7 +10,7 @@
   - 右侧当前会话是一张浮在背景上的圆角对话窗，带三颗真按钮的窗口灯与标题栏（macOS 摆左上角红黄绿；Windows / Linux / 平板等其它系统按浏览器平台摆右上角、镜像成绿黄红且红贴最右）：红灯归档当前会话（沿用现有归档落点，留在台前调度，空态禁用），黄灯开关对话窗右缘的调宽拖柄（左右拖改宽、窗保持居中，520px ~ 所在列宽、默认 940px，宽度记在 `localStorage` 的 `pi.stageChatW`，拖柄显隐不记忆，空态可用），绿灯整页全屏（等效 F11，`fullscreenchange` 同步，再点或 Esc 退出，切会话 / 归档不退全屏，被拒 / 不可用时给一条轻提示不降级，空态可用）；悬停或聚焦只提亮并显示功能提示；输入框贴在同张窗的底边（一条发丝分隔线），不再另套一层卡片；
   - 右侧边缘常驻一条竖排页签条（需要你 / 执行 / 代码评审 / 工作流，默认折叠，`html[data-stage-right="off"]`）；点一颗展开该页的右侧栏（`data-stage-right="open"`），再点当前页签收起；
   - 窗口右上角贴边有一颗「⋯」按钮（`.stage-edge-btn`），点开后从右侧贴边处向左滑出一条浮在页面上的横向工具横条（`.stage-banner`，不在对话窗里），里面镜像主页面顶栏里的全部可见功能按钮（会话分享 / 产物 / 终端 / 记录 / 内网通 / 随手问 / Jira / 邮箱 / Everything / 设置 / 提醒铃 / 右侧面板开关等，只排除左栏折叠按钮，按当前可见与禁用状态同步）；点镜像按钮等同于点顶栏上的原按钮，顶栏状态变化时横条自动刷新；再次点击贴边按钮横条滑回右侧收起；
-  - 点击缩略卡片主体直接切到对应会话，缩略卡片按 id 复用 DOM，切换时尺寸与位置走 FLIP 补间（只动 `translate` / `scale`，在合成线程上跑），倾角与当前卡的深投影只淡入淡出，不重放入场动画；
+  - 点击缩略卡片主体直接切到对应会话，缩略卡片只在真实信息上做两行：第一行是会话名（过长省略），第二行左边是工作区名小字、右边是状态——「待回答 / 待确认」不论是不是当前卡都用文字徽标（「待回答 N」带份数）常显，其余状态是不带字的圆点（当前卡才补文字）；迷你窗格与骨架装饰已去掉；卡片保留轻微倾角与当前卡略大的尺寸（168×86 / 当前 200×108）；缩略卡片按 id 复用 DOM，切换时尺寸与位置走 FLIP 补间（只动 `translate` / `scale`，在合成线程上跑），倾角与当前卡的深投影只淡入淡出，不重放入场动画；
   - 每张缩略卡片带「归档 / 取消归档」与「删除」两颗动作按钮，只在悬停、键盘聚焦或当前卡片上显示（平时不见、不占位、不改变卡片尺寸）；点动作不切换当前会话。归档是开关，已归档的当前卡片显示取消归档；删除沿用主页面两步确认（4 秒内第二下才移入垃圾箱），被终端占用的会话删除按钮禁用并显示同样提示；归档 / 删除当前会话后的落点与主页面一致（邻居 / 左邻 / 空态）。
 - 再点一次「台前调度」退出，恢复原来的三栏 / 顶栏布局。
 - 窗口窄过 900px（`html[data-compact="true"]`）时不启用台前调度：按钮收起，界面退回普通布局（左栏照常显示工作区与会话树）；重新拉宽后若 `pi.stage` 仍为 `1` 会自动回到台前调度。
@@ -22,7 +22,7 @@
 - 红灯归档复用 `StageActions.archiveIds([currentId], true)`，落点交给现有 `switchAfterArchive`（右邻 → 左邻 → 空态），`StageView` 只保存当前会话 id 并在 `render()` 里同步 `setCurrent()`；空态禁用并显示「没有可归档的会话」。
 - 黄灯拖柄 `setGrip()` 挂在 `.chat-pane` 右缘（`.stage-chat-grip`，9px 命中区 + 1px 视觉线），显隐只存在视图内存（`html[data-stage-grip]`），切会话 / 退出台前调度 / 刷新默认收起；`startDrag()` 计算宽度（向右拖变宽、向左变窄，折回布局 px），写 `html` 的 `--stage-chat-w`（台前调度作用域下 `.chat-pane` 的 `width: min(100%, var(--stage-chat-w, 940px))`），clamp 520px ~ `maxChatW()`（`.main` 网格第 2 轨），并持久化到 `localStorage` 的 `pi.stageChatW`；右栏展开时只视觉 clamp 不写记忆值，收起右栏 / teardown 时 `restoreChatW()` 恢复记住的宽度。
 - 绿灯对 `documentElement` 调 `requestFullscreen()`（整页全屏，等效 F11），监听 `fullscreenchange` 同步按钮激活态与「全屏 / 退出全屏」文案；再点调 `exitFullscreen()`，Esc / 浏览器退出走同一事件同步；全屏是页面级状态，切会话与红灯归档不退出全屏。`fullscreenEnabled === false` 或 `requestFullscreen()` 被拒时经 `StageHost.toast`（App 传入的 `flashToast` 出口）提示「浏览器不允许全屏，请按 F11」，不铺满、不改布局。
-- 缩略列表复用左栏的 `buildTree().live`（与「正在工作」同一套判定），`web/src/session-badge.ts` 的 `liveBadge()` 提供档位与文案。
+- 缩略列表复用左栏的 `buildTree().live`（与「正在工作」同一套判定），`web/src/session-badge.ts` 的 `liveBadge()` 提供档位与文案。卡片内容只有真信息（`.stage-thumb-name` / `.stage-thumb-ws` / `.stage-thumb-state` 与右侧徽标 / 圆点）：第二行的右侧元素由 `sessionBadge()` 判定——`pending`（待回答 / 待确认）时换成 `.stage-thumb-badge`（warn 色胶囊，文案「待回答」「待回答 N」「待确认」），不管是不是当前卡都常显；其余状态保持小圆点（`.stage-thumb-dot` + `liveBadge` 的 `cls`），只有当前卡在圆点旁补状态文字。
 - 「垃圾箱」「管理」两颗入口挂在 `.stage-head` 右侧的 `.stage-head-acts` 里，通过 `StageActions.manager.open("trash" | "list")` 打开同一扇 `SessionManager` 面板的对应视图；面板关闭后仍在台前调度。
 - 缩略卡片根节点是 `.stage-thumb`（`div`），主体是 `.stage-thumb-main`（切换会话的 `<button>`，`aria-current` 挂在这里），动作按钮是叠在右上角的 `.stage-thumb-acts`（绝对定位，拆在主体按钮外，避免 `<button>` 嵌套）。动作按钮显隐走 CSS 的 `:hover` / `:focus-within` / `.active`；隐藏时仍保留在 Tab 序里，键盘聚焦到它会触发 `:focus-within` 显现。
 - 卡片动作经由 `StageHost.actions`（App 实现的 `StageActions` 接口）复用已有流程：`archiveIds([id], on)`；删除走同一个 `deleteOne(id)` 与共享的 `cardDelArm` 4 秒待确认状态；已归档状态读 `manage.archived`，待确认状态读 `cardDelArm`；`SessionManager.deleteBlocked()` / `deleteWhy()` 提供终端占用禁用与提示。台前调度侧不另写落点、计时器或删除判定；切换会话调 `openFromList()`，重画调 `renderAll()`。
@@ -43,6 +43,7 @@ node --experimental-transform-types --test web/tests/tree-unit.mjs
 node probes/manage-ui.mjs
 node probes/stage-switch.mjs   # 切换动效：只动合成属性、不重放入场、不逐帧重排
 node probes/stage-lights.mjs   # 三颗窗口灯：平台摆放 + 归档 / 调宽 / 整页全屏 + 空态与拒绝全屏
+node probes/stage-thumb-badges.mjs   # 缩略卡内容与待回答 / 待确认常显徽标（非当前卡也要有）
 ```
 
 改样式后在浏览器点一下「台前调度」：
@@ -50,6 +51,7 @@ node probes/stage-lights.mjs   # 三颗窗口灯：平台摆放 + 归档 / 调�
 - 点别的缩略卡能切会话并更新窗口标题；
 - 「正在工作」标题行的「管理」「垃圾箱」分别打开管理列表 / 垃圾箱，关闭后仍在台前调度；
 - 缩略卡片平时不露动作按钮，悬停 / 键盘聚焦 / 当前卡片才显示归档与删除；点动作不切走当前会话；归档非当前卡片后它从缩略条消失，归档当前卡片后落到邻居或空态；删除第一下只进入待确认（4 秒后复位）、第二下才进垃圾箱，锁定会话的删除禁用；
+- 有会话挂着「待回答」或「待确认」时，它的缩略卡在非当前状态下也显示对应的文字徽标（多份时带数字），不只是颜色圆点；卡片上只有会话名、工作区名与状态，没有假窗格与骨架条；
 - 三颗窗口灯：macOS 在左（红黄绿）；模拟 Windows 平台在右（绿黄红，红贴最右）；红灯归档当前会话并落到邻居 / 空态，空态红灯禁用；黄灯点亮出现右缘拖柄，左右拖动改宽且窗保持居中，宽度刷新 / 切会话保留、拖柄默认收起，右栏展开按剩余列宽 clamp、收起恢复；绿灯整页全屏、再点 / Esc 退出，拒绝时出轻提示且不改布局；
 - 再点一次恢复原布局。
 
