@@ -5061,7 +5061,6 @@ export class App {
       return;
     }
     if (Date.now() - this.skillsAt > 60_000) this.socket.send({ type: "skills", sessionId: this.currentId });
-
     const pop = el("div", "skill-pop");
     const panel = markSurface(el("div", "skill-panel"), "menu");
     const search = el("input", "skill-search") as HTMLInputElement;
