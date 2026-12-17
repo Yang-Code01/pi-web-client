@@ -36,6 +36,9 @@ export interface Viewer {
    *  所以不能拿 v.info 现算（D63）。 */
   framePath: string;
   frameToken: string;
+  /** html 预览出画前盖的「正在渲染页面…」占位（D597）与它的计时器；不在加载时是 null / 未设。 */
+  frameLoad?: HTMLElement | null;
+  frameLoadTimer?: number | null;
   /** 外链 / 越界占位：这一格没法在应用里预览，只给个出口。 */
   ext: { url: string; label: string } | null;
   /** 回到一步 html 预览时要回放的滚动位置，等 iframe load 再发（D63）。 */

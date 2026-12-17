@@ -11847,3 +11847,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 接收端历史里的 thinking 文本仍在，但不会再作为 reasoning item 重放（跨账号本来也解不开）；旧快照下载后手动 `/import` 的文件不经 `forkSharedSession`，仍是旧行为。
 
 **验证。** `npm run test:session-share`（新增 `bridge/tests/session-share-replay.mjs`：真实 pi + 本地假 Copilot 端点，fork 出的会话里若还带连接绑定 item state 就按 Copilot 口径回 401；修复前该测试红并复现了原报错，修复后继续聊天成功；另断言快照 / fork / 旧文件 fork 都洗掉了签名与 `|itemId`、重复接受补洗旧文件并记 `portable` 标记，发送端原文件不改）。
+
+## D597 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
+
+**现象与根因。** 点开 147 KB 的 html 原型预览，面板头部与文件名早就画好了，正文却是一片白，过 1–3 秒整页才出来。量下来（有头 Chromium + 桥自己的 `/raw`）：iframe 插入后 20–30 ms 发出请求，页面自己 146 KB 里 110 KB 的内联脚本要跑 ~140 ms、样式与排版 ~110 ms、整屏模糊 / 玻璃滤镜再栅格 ~230 ms，冷启 ~0.5 s，机器忙时到秒级。这些全在被打开的页面自己那儿；而 `.viewer-body.frame` 衬的是 `--media-paper`（白纸，不跟主题走），加载期间既没有字也没有转圈，看着就是白屏 / 卡死，深色主题下尤其刺眼。
+
+**决定。**
+- **占位**：html 预览的 iframe 上面盖一层 `.viewer-frame-load`（新模块 `web/src/viewer-html.ts` 跟 iframe 一起挂）：底色 `var(--bg)`（立刻盖住白屏，跟主题走），中间 `.viewer-msg` 是转圈 +「正在渲染页面…」（en / ja 补译），`animation: frame-load-in` 带 200 ms 延迟并从透明淡入 —— 本地小页面在这之前就画完、整层直接摘掉，不会闪出加载提示；慢的页面 200 ms 后才露出来。
+- **何时算画完**：桥给 `/raw` 的每份 html 注入的 `navScript` 加一段 `pi-painted`：`load` 之后两帧 `requestAnimationFrame` 往父页面 post `{t:"pi-painted", tk}`（token 认人，和 `pi-nav` / `pi-y` 同一套）；父页面收到后等下一帧再摘占位（消息在页面的 rAF 里发出，那一帧还没落屏）。iframe 里点链接跳去另一份 html 时（`trackRawNav`）占位先盖回来，等新文档自己报。
+- **兜底按「桥会不会注入脚本」分开**：`/api/preview` 的 `PreviewInfo` 带一个 `navScript: true`（只在 `kind === "html"` 且文件 < 4 MB、`/raw` 会注入脚本时给；阈值和 `serveRaw` 共用 `NAV_SCRIPT_MAX_BYTES`）。注入过的页面等 `pi-painted`，`load` 后只留 **4 s** 兜底（页面把 rAF / postMessage 弄坏时不至于挂满 12 s）——不能给 600 ms：页面自己的 load 脚本 / 长任务会把那两帧 rAF 往后推，600 ms 宽限会早于 `pi-painted` 把占位摘掉、白屏又回来（评审 C1）；桥不注入的（≥4 MB）`load` 后 600 ms 摘。总上限 12 s。换文件 / 换 pane / 关面板 / `paintViewer` 重画前都清计时器并摘占位。
+- `app.ts` 里原来散着的 iframe 构造搬进 `viewer-html.ts`，行数不增反减（15542 → 15531，已 `size-budget -- --tighten`）。
+
+**为什么不是给页面加个转圈或想办法缩短加载。** 加载时间的大头在被打开的页面自己（脚本、排版、滤镜栅格），应用这边不碰用户 HTML 的内容；能做的只有把「一片白」换成明确的状态反馈。延迟 200 ms 淡入是为了小页面不闪；底色用 `--bg` 而不是 `--media-paper` 是让等待期的底色跟主题走，深色主题下不再突然白一下。
+
+**代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；小页面在摘掉前仍会露一瞬 `--bg` 底色块（跟面板同色，不再是白纸）；iframe 内跳页时，旧文档若在点击前还没报过 `pi-painted`，它晚到的那一声会提前摘掉新占位（要极快点进未加载完的页面里的链接才碰得到，影响只是一下占位）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时走 `load` 后的宽限（比实际出画可能略早或略晚一点）。
+
+**验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；小 html 的 `openPreview` 带 `navScript: true`，≥4 MB 的没有；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；注入过脚本的页面把两帧 rAF 拖到 `load` 后 ~1 s（`load` 早、出画晚）时占位还在、等 `pi-painted` 到了才摘（把宽限改回 600 ms 这条会红）；真的 4.3 MB html（桥不注入）靠 `load` 后 600 ms 宽限摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。

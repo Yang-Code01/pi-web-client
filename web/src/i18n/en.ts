@@ -1056,6 +1056,7 @@ export const en: Dict = {
   "正在打开…": "Opening…",
   "正在拉起 pi 进程，通常要几秒": "Launching the pi process, usually a few seconds",
   "正在读取…": "Reading…",
+  "正在渲染页面…": "Rendering page…",
   "正在运行 {p1}…": "Running {p1}…",
   此电脑: "This PC",
   "每条是你发过的一条消息，缩进表示分支。⑂ = 从这条消息之前分叉成新会话（消息放回输入框）；● = pi 会接着走的那条分支。终端里 /tree 切到的分支，要在终端里继续，或者分叉出来。":
