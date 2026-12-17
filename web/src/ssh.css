@@ -928,6 +928,196 @@
   padding: 0;
   overflow: hidden;
 }
+.ssh-fc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 0.5px solid var(--line-soft);
+  flex: none;
+}
+.ssh-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.ssh-crumb {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dim);
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex: none;
+}
+.ssh-crumb:hover {
+  background: var(--mac-fill-2);
+  color: var(--text);
+}
+.ssh-crumb.on {
+  color: var(--text);
+  font-weight: 500;
+}
+.ssh-crumb.root {
+  color: var(--accent);
+}
+.ssh-crumb-sep {
+  color: var(--faint);
+  font-size: 11px;
+}
+.ssh-fc-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--line-soft);
+  flex: none;
+}
+.ssh-fc-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.ssh-fc-pathbox {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  height: 30px;
+}
+.ssh-fc-filterwrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: 180px;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+  padding: 0 8px;
+}
+.ssh-fc-filterwrap .ssh-ico .ico {
+  color: var(--faint);
+}
+.ssh-fc-filter {
+  border: 0;
+  background: transparent;
+  height: 28px;
+  padding: 0;
+  width: 100%;
+}
+.ssh-fc-checkcol {
+  width: 38px;
+  text-align: center;
+}
+.ssh-fc-cb {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ssh-fc-table td {
+  vertical-align: middle;
+}
+.ssh-fc-name {
+  min-width: 180px;
+}
+.ssh-fname-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 2px 0;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+.ssh-fname-btn .ssh-ico .ico {
+  color: var(--faint);
+}
+.ssh-fname-btn.dir .ssh-ico .ico {
+  color: var(--accent);
+}
+.ssh-fname-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ssh-fname-btn:hover span {
+  text-decoration: underline;
+}
+.ssh-drives {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  padding: 12px;
+}
+.ssh-drive {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 0.5px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    background var(--dur-1) var(--mac-ease);
+}
+.ssh-drive:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--mac-fill-2);
+}
+.ssh-drive-ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ssh-drive-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--dim);
+}
+.ssh-drive-txt b {
+  font-size: 12px;
+  color: var(--text);
+  font-weight: 500;
+}
+.ssh-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 0.5px solid var(--line-soft);
+  background: var(--panel-2);
+  font-size: 12px;
+  color: var(--dim);
+  flex: none;
+}
+
 .ssh-file-bar,
 .ssh-editor-head {
   display: flex;

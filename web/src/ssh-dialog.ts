@@ -6,27 +6,16 @@ import { tr, errText } from "./i18n/index.ts";
 import { createEl as el } from "./chat.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
 import * as api from "./ssh-api.ts";
-import { SshApiError } from "./ssh-api.ts";
 import { drawSshCharts } from "./ssh-charts.ts";
 import { hydrateIcons, setHtml, togglePasswordField } from "./ssh-dom.ts";
-import { defaultRemotePath, joinPath, parentPath } from "./ssh-paths.ts";
 import { monitorPageHtml, type SshLogViewState } from "./ssh-monitor-view.ts";
-import type {
-  SshActivityEntry,
-  SshDashboard,
-  SshFileEntry,
-  SshMonitorSnapshot,
-  SshServerInput,
-  SshServerView,
-} from "./ssh-types.ts";
+import type { SshActivityEntry, SshDashboard, SshMonitorSnapshot, SshServerInput, SshServerView } from "./ssh-types.ts";
 import {
   dashboardHtml,
   dialogHeaderHtml,
   dialogModalHtml,
-  editorHtml,
   EMPTY_COMMAND_FORM,
   EMPTY_SERVER_FORM,
-  filesHtml,
   heroHtml,
   resolveSub,
   serverFormFrom,
@@ -34,15 +23,18 @@ import {
   subbarHtml,
   tabsHtml,
   type SshAddForm,
-  type SshEditorState,
-  type SshFileState,
   type SshModalState,
   type SshOutState,
 } from "./ssh-views.ts";
+import { SshFileController } from "./ssh-files.ts";
 import "./ssh.css";
 
 export interface SshDialogHost {
   send: (msg: Record<string, unknown>) => void;
+  /** 用本项目的预览面板打开一份本地文件（远程文件由桥下载到本地缓存后再调这里）。 */
+  preview?: (localPath: string) => Promise<boolean> | boolean;
+  /** 把引用文本插进当前会话的输入框。 */
+  quote?: (text: string) => void;
   onClose?: () => void;
 }
 
@@ -58,6 +50,8 @@ interface DashState {
 const EMPTY_LOG_VIEW: SshLogViewState = { raw: false, paused: false, folded: false, follow: true };
 
 let current: SshDialog | null = null;
+/** 从预览回来重开对话框时，回到上次预览前那台服务器/目录。 */
+let savedView: { serverId: string; path: string } | null = null;
 
 /** 打开 SSH 对话框（重复调用先关旧的）。 */
 export function openSshDialog(host: SshDialogHost = { send: () => undefined }): void {
@@ -82,6 +76,7 @@ export function handleSshFrame(msg: unknown): boolean {
 class SshDialog {
   onClose: (() => void) | null = null;
   private readonly host: SshDialogHost;
+  private readonly files: SshFileController;
   private root: HTMLElement | null = null;
   private servers: SshServerView[] = [];
   private tabs: string[] = [];
@@ -91,8 +86,6 @@ class SshDialog {
   private dash = new Map<string, DashState>();
   private out = new Map<string, SshOutState>();
   private activity = new Map<string, SshActivityEntry[]>();
-  private files = new Map<string, SshFileState>();
-  private editor = new Map<string, SshEditorState | null>();
   private logView = new Map<string, SshLogViewState>();
   private detecting = new Set<string>();
   private snapshot: SshMonitorSnapshot | null = null;
@@ -111,6 +104,24 @@ class SshDialog {
 
   constructor(host: SshDialogHost) {
     this.host = host;
+    this.files = new SshFileController({
+      root: () => this.root,
+      server: () => this.server(),
+      render: () => this.render(),
+      toast: (text) => this.toast(text),
+      prompt: (title, label, value, okLabel) => this.prompt(title, label, value, okLabel),
+      confirm: (title, message) => this.confirm(title, message),
+      preview: async (localPath) => (this.host.preview ? await this.host.preview(localPath) : false),
+      quote: (text) => {
+        if (!this.host.quote) return false;
+        this.host.quote(text);
+        return true;
+      },
+      close: () => this.close(),
+      remember: (serverId, path) => {
+        savedView = { serverId, path };
+      },
+    });
   }
 
   mount(): void {
@@ -121,6 +132,10 @@ class SshDialog {
     document.addEventListener("keydown", this.keyHandler, true);
     this.root.addEventListener("click", (ev) => this.onClick(ev));
     this.root.addEventListener("input", (ev) => this.onInput(ev));
+    this.root.addEventListener("change", (ev) => this.files.handleChange(ev));
+    this.root.addEventListener("keydown", (ev) => {
+      this.files.handleKey(ev);
+    });
     this.host.send({ type: "ssh.monitor", on: true });
     void this.bootstrap();
   }
@@ -152,8 +167,14 @@ class SshDialog {
       this.servers = servers;
       if (snapshot) this.snapshot = snapshot;
       if (!this.tabs.length && servers.length) {
-        const first = servers.find((s) => s.id === "ai-73") ?? servers[0];
+        const prefer = savedView ? servers.find((s) => s.id === savedView?.serverId) : undefined;
+        const first = prefer ?? servers.find((s) => s.id === "ai-73") ?? servers[0];
+        if (prefer && savedView) {
+          this.sub[prefer.id] = "files";
+          this.files.setPath(prefer, savedView.path);
+        }
         this.openServer(first.id);
+        savedView = null;
       }
     } catch (err) {
       this.toast(`${tr("读取服务器列表失败：")}${errText(err)}`);
@@ -167,10 +188,6 @@ class SshDialog {
 
   private currentSub(srv: SshServerView): string {
     return resolveSub(srv, this.sub[srv.id]);
-  }
-
-  private defaultPath(srv: SshServerView): string {
-    return defaultRemotePath(srv.os);
   }
 
   private toast(text: string): void {
@@ -213,7 +230,7 @@ class SshDialog {
   private async ensureCurrent(srv: SshServerView): Promise<void> {
     const sub = this.currentSub(srv);
     if (sub === "actions") await this.loadDashboard(srv.id);
-    else if (sub === "files") await this.loadFiles(srv.id, this.files.get(srv.id)?.path ?? this.defaultPath(srv));
+    else if (sub === "files") await this.files.ensure(srv);
   }
 
   private async loadDashboard(id: string, force = false): Promise<void> {
@@ -238,20 +255,6 @@ class SshDialog {
         updatedAt: prev?.updatedAt ?? 0,
       });
     }
-  }
-
-  private async loadFiles(id: string, path: string, force = false): Promise<void> {
-    const prev = this.files.get(id);
-    if (!force && prev?.path === path && !prev.error && prev.entries.length) return;
-    this.files.set(id, { path, entries: prev?.path === path ? prev.entries : [], loading: true, error: "" });
-    if (id === this.active) this.render();
-    try {
-      const res = await api.listSshFiles(id, path);
-      this.files.set(id, { path: res.path, entries: res.entries, loading: false, error: "" });
-    } catch (err) {
-      this.files.set(id, { path, entries: [], loading: false, error: errText(err) });
-    }
-    if (id === this.active) this.render();
   }
 
   private logViewOf(id: string): SshLogViewState {
@@ -333,10 +336,7 @@ class SshDialog {
   }
 
   private filesOrEditorHtml(srv: SshServerView): string {
-    const ed = this.editor.get(srv.id);
-    if (ed) return editorHtml(srv, ed);
-    const st = this.files.get(srv.id) ?? { path: this.defaultPath(srv), entries: [], loading: true, error: "" };
-    return filesHtml(srv, st);
+    return this.files.viewHtml(srv);
   }
 
   private toastHtml(): string {
@@ -486,8 +486,7 @@ class SshDialog {
     if (this.handleNavClick(target)) return;
     if (this.handleActionClick(target)) return;
     if (this.handleDashClick(target)) return;
-    if (this.handleFileClick(target)) return;
-    if (this.handleEditorClick(target)) return;
+    if (this.files.handleClick(target)) return;
     if (this.handleMonitorClick(target)) return;
   }
 
@@ -565,7 +564,7 @@ class SshDialog {
     else if (act === "out-copy") this.copyOutput(srv);
     else if (act === "add-server") this.openServerModal(null);
     else if (act === "edit-server") this.openServerModal(srv);
-    else if (srv && act.startsWith("file-")) void this.onFileAction(act);
+    else if (srv && this.files.ownsAction(act)) void this.files.runAction(act, srv);
     return true;
   }
 
@@ -658,172 +657,7 @@ class SshDialog {
     this.render();
   }
 
-  private handleFileClick(target: Element): boolean {
-    const fileAct = target.closest<HTMLElement>("[data-file-act]");
-    const srv = this.server();
-    if (fileAct && srv) {
-      void this.onRowAction(srv, fileAct.dataset.fileAct ?? "", fileAct.dataset.name ?? "");
-      return true;
-    }
-    const fileEl = target.closest<HTMLElement>("[data-file]");
-    if (fileEl && srv) {
-      const name = fileEl.dataset.file ?? "";
-      const st = this.files.get(srv.id);
-      const entry: SshFileEntry | undefined = st?.entries.find((e) => e.name === name);
-      if (entry?.dir && st) void this.loadFiles(srv.id, joinPath(srv.os, st.path, name), true);
-      else if (entry && st) void this.openEditor(srv, st, entry);
-      return true;
-    }
-    return false;
-  }
-
-  private async openEditor(srv: SshServerView, st: SshFileState, entry: SshFileEntry): Promise<void> {
-    const path = joinPath(srv.os, st.path, entry.name);
-    try {
-      const res = await api.readSshFile(srv.id, path);
-      this.editor.set(srv.id, {
-        path,
-        content: res.content,
-        mtime: res.mtime,
-        dirty: false,
-        conflict: null,
-        busy: false,
-      });
-    } catch (err) {
-      this.toast(errText(err));
-    }
-    this.render();
-  }
-
-  private async onRowAction(srv: SshServerView, action: string, name: string): Promise<void> {
-    const st = this.files.get(srv.id);
-    if (!st) return;
-    const path = joinPath(srv.os, st.path, name);
-    if (action === "download") {
-      const a = document.createElement("a");
-      a.href = api.sshDownloadUrl(srv.id, path);
-      a.download = name;
-      a.click();
-    } else if (action === "rename") {
-      const next = await this.prompt(tr("重命名"), tr("新名字"), name, tr("重命名"));
-      if (next && next !== name)
-        await this.fileOp(srv, () => api.renameSsh(srv.id, path, joinPath(srv.os, st.path, next)));
-    } else if (action === "chmod") {
-      const mode = await this.prompt(tr("修改权限"), tr("权限（如 644 / 755）"), "644", tr("确定"));
-      if (mode) await this.fileOp(srv, () => api.chmodSsh(srv.id, path, mode));
-    } else if (action === "delete") {
-      const ok = await this.confirm(tr("删除文件"), tr("确定要删除 {p1} 吗？", { p1: path }));
-      if (ok) await this.fileOp(srv, () => api.deleteSshFile(srv.id, path));
-    }
-  }
-
-  private async fileOp(srv: SshServerView, op: () => Promise<void>): Promise<void> {
-    try {
-      await op();
-    } catch (err) {
-      this.toast(errText(err));
-    }
-    const st = this.files.get(srv.id);
-    if (st) await this.loadFiles(srv.id, st.path, true);
-    this.render();
-  }
-
-  private async onFileAction(act: string): Promise<void> {
-    const srv = this.server();
-    if (!srv) return;
-    const st = this.files.get(srv.id) ?? { path: this.defaultPath(srv), entries: [], loading: false, error: "" };
-    if (act === "file-refresh") await this.loadFiles(srv.id, st.path, true);
-    else if (act === "file-up") await this.loadFiles(srv.id, parentPath(srv.os, st.path), true);
-    else if (act === "file-mkdir") {
-      const name = await this.prompt(tr("新建文件夹"), tr("文件夹名字"), "", tr("创建"));
-      if (name) await this.fileOp(srv, () => api.mkdirSsh(srv.id, joinPath(srv.os, st.path, name)));
-    } else if (act === "file-upload") {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.onchange = () => {
-        const file = input.files?.[0];
-        if (file) void this.uploadPicked(srv, st, file);
-      };
-      input.click();
-    }
-    this.render();
-  }
-
   /** 上传：同名文件先确认覆盖，上传中/成功/失败都给一句提示。 */
-  private async uploadPicked(srv: SshServerView, st: SshFileState, file: File): Promise<void> {
-    const existing = st.entries.find((e) => !e.dir && e.name === file.name);
-    if (existing) {
-      const ok = await this.confirm(tr("覆盖上传"), tr("服务器上已有同名文件 {p1}，要覆盖吗？", { p1: file.name }));
-      if (!ok) return;
-    }
-    this.toast(tr("正在上传 {p1}…", { p1: file.name }));
-    try {
-      await api.uploadSshFile(srv.id, joinPath(srv.os, st.path, file.name), file);
-      this.toast(tr("已上传"));
-      await this.loadFiles(srv.id, st.path, true);
-    } catch (err) {
-      this.toast(errText(err));
-    }
-  }
-
-  private handleEditorClick(target: Element): boolean {
-    const srv = this.server();
-    const ed = srv ? this.editor.get(srv.id) : null;
-    if (!srv || !ed) return false;
-    if (target.closest("[data-ed-close]")) {
-      this.editor.set(srv.id, null);
-      this.render();
-      return true;
-    }
-    if (target.closest("[data-ed-save]")) {
-      void this.saveEditor(srv, ed);
-      return true;
-    }
-    const conflict = target.closest<HTMLElement>("[data-ed-conflict]");
-    if (conflict) {
-      void this.resolveConflict(srv, conflict.dataset.edConflict ?? "");
-      return true;
-    }
-    return false;
-  }
-
-  private async saveEditor(srv: SshServerView, ed: SshEditorState, force = false): Promise<void> {
-    ed.busy = true;
-    this.render();
-    try {
-      const res = await api.writeSshFile(srv.id, ed.path, ed.content, force ? undefined : ed.mtime);
-      ed.mtime = res.mtime;
-      ed.dirty = false;
-      ed.conflict = null;
-      this.toast(tr("已保存"));
-    } catch (err) {
-      if (err instanceof SshApiError && err.code === "conflict") {
-        ed.conflict = { mtime: Number(err.data.mtime) || 0 };
-      } else this.toast(errText(err));
-    }
-    ed.busy = false;
-    this.render();
-  }
-
-  private async resolveConflict(srv: SshServerView, action: string): Promise<void> {
-    const ed = this.editor.get(srv.id);
-    if (!ed) return;
-    if (action === "reload") {
-      try {
-        const res = await api.readSshFile(srv.id, ed.path);
-        ed.content = res.content;
-        ed.mtime = res.mtime;
-        ed.dirty = false;
-        ed.conflict = null;
-      } catch (err) {
-        this.toast(errText(err));
-      }
-      this.render();
-    } else if (action === "overwrite") {
-      await this.saveEditor(srv, ed, true);
-    }
-  }
-
   private handleMonitorClick(target: Element): boolean {
     const srv = this.server();
     if (!srv) return false;
@@ -851,19 +685,13 @@ class SshDialog {
       }
       return;
     }
+    if (this.files.handleFilterInput(ev)) return;
+    if (this.files.handleEditorInput(t)) return;
     const srv = this.server();
     if (!srv) return;
     if (t.dataset.field === "logFollow") {
       const lv = { ...this.logViewOf(srv.id), follow: (t as HTMLInputElement).checked };
       this.logView.set(srv.id, lv);
-      return;
-    }
-    if (t.matches("textarea[data-ed-text]")) {
-      const ed = this.editor.get(srv.id);
-      if (ed) {
-        ed.content = (t as HTMLTextAreaElement).value;
-        ed.dirty = true;
-      }
     }
   }
 }

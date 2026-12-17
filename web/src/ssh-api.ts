@@ -3,6 +3,7 @@ import type {
   SshActivityEntry,
   SshCustomCommand,
   SshDashboard,
+  SshDrive,
   SshExecResult,
   SshFileEntry,
   SshFileRead,
@@ -98,6 +99,18 @@ export async function fetchSshDashboard(serverId: string): Promise<{ dashboard: 
 export async function listSshFiles(serverId: string, path: string): Promise<{ path: string; entries: SshFileEntry[] }> {
   const r = await call<{ path: string; entries: SshFileEntry[] }>(`/api/ssh/files?${q({ serverId, path })}`);
   return { path: r.path, entries: r.entries ?? [] };
+}
+
+export async function listSshDrives(serverId: string): Promise<SshDrive[]> {
+  const r = await call<{ drives: SshDrive[] }>(`/api/ssh/drives?${q({ serverId })}`);
+  return r.drives ?? [];
+}
+
+export function cacheSshPreview(
+  serverId: string,
+  path: string,
+): Promise<{ localPath: string; name: string; size: number }> {
+  return post<{ localPath: string; name: string; size: number }>("/api/ssh/file/preview", { serverId, path });
 }
 
 export function readSshFile(serverId: string, path: string): Promise<SshFileRead> {

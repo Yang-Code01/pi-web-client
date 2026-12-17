@@ -7,7 +7,6 @@ import type {
   SshDashboardDisk,
   SshDashboardMem,
   SshExecResult,
-  SshFileEntry,
   SshProc,
   SshServerView,
 } from "./ssh-types.ts";
@@ -15,13 +14,6 @@ import { esc, svg } from "./ssh-dom.ts";
 
 export interface SshOutState extends SshExecResult {
   at: number;
-}
-
-export interface SshFileState {
-  path: string;
-  entries: SshFileEntry[];
-  loading: boolean;
-  error: string;
 }
 
 export interface SshEditorState {
@@ -160,7 +152,7 @@ export function subbarHtml(srv: SshServerView, sub: string): string {
     sub === "monitor"
       ? tr("每 5 秒刷新 · 最近 15 分钟历史")
       : sub === "files"
-        ? tr("点文本文件可在线编辑，保存时自动检测冲突")
+        ? tr("勾选文件 / 文件夹可引用到输入框；点文件预览或在线编辑，保存自动检测冲突")
         : tr("主机仪表盘 · 点「看命令」查看原始输出");
   return `<div class="ssh-subbar">
     <div class="ssh-seg">
@@ -344,55 +336,6 @@ export function dashboardHtml(opts: DashboardViewOpts): string {
     </div>`;
   }
   return `<div class="ssh-actions-page"><div class="ssh-dash-scroll">${body}</div>${outConsole(opts.out)}</div>`;
-}
-
-function rowActions(srv: SshServerView, e: SshFileEntry): string {
-  if (e.dir) return "";
-  const chmod =
-    srv.os === "windows"
-      ? ""
-      : `<button class="ssh-row-btn" data-file-act="chmod" data-name="${esc(e.name)}">${esc(tr("权限"))}</button>`;
-  return `<button class="ssh-row-btn" data-file-act="download" data-name="${esc(e.name)}">${esc(tr("下载"))}</button><button class="ssh-row-btn" data-file-act="rename" data-name="${esc(e.name)}">${esc(tr("重命名"))}</button>${chmod}<button class="ssh-row-btn danger" data-file-act="delete" data-name="${esc(e.name)}">${esc(tr("删除"))}</button>`;
-}
-
-function formatSize(n: number): string {
-  if (!n) return "—";
-  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${n} B`;
-}
-
-function formatMtime(sec: number): string {
-  if (!sec) return "";
-  const d = new Date(sec * 1000);
-  const p = (n: number): string => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-export function filesHtml(srv: SshServerView, st: SshFileState): string {
-  const rows = st.entries
-    .map((e) => {
-      const meta = e.dir ? tr("文件夹") : `${formatSize(e.size)} · ${e.perm || "—"} · ${formatMtime(e.mtime)}`;
-      return `<tr><td><span class="ssh-fname ${e.dir ? "dir" : ""}" data-file="${esc(e.name)}">${svg(e.dir ? "folder" : "file", 15)}<span>${esc(e.name)}</span></span></td><td class="ssh-fmeta">${esc(meta)}</td><td><div class="ssh-facts">${rowActions(srv, e)}</div></td></tr>`;
-    })
-    .join("");
-  const body = st.loading
-    ? `<div class="ssh-empty">${esc(tr("正在读取目录…"))}</div>`
-    : st.error
-      ? `<div class="ssh-empty">${esc(st.error)}</div>`
-      : `<table class="ssh-table"><thead><tr><th>${esc(tr("名称"))}</th><th>${esc(tr("大小 / 权限 / 修改时间"))}</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
-  return `<div class="ssh-files-page"><div class="ssh-card ssh-file-card">
-    <div class="ssh-file-bar">
-      <div class="ssh-path-chip">${svg("folder", 14)}<span>${esc(st.path)}</span></div>
-      <div class="ssh-file-actions">
-        <button class="ssh-btn" data-act="file-up">${esc(tr("上级"))}</button>
-        <button class="ssh-btn" data-act="file-upload">${esc(tr("上传"))}</button>
-        <button class="ssh-btn" data-act="file-mkdir">${esc(tr("新建文件夹"))}</button>
-        <button class="ssh-btn" data-act="file-refresh">${esc(tr("刷新"))}</button>
-      </div>
-    </div>
-    <div class="ssh-file-wrap">${body}</div>
-  </div></div>`;
 }
 
 export function editorHtml(srv: SshServerView, ed: SshEditorState): string {

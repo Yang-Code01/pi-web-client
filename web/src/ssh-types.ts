@@ -107,6 +107,13 @@ export interface SshFileEntry {
   mtime: number;
 }
 
+export interface SshDrive {
+  name: string;
+  path: string;
+  usedGb?: number;
+  freeGb?: number;
+}
+
 export interface SshExecResult {
   label: string;
   cmd: string;

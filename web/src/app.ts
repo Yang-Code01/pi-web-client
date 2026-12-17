@@ -295,7 +295,6 @@ type QueueFocus = {
 };
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
 export class App {
   private socket = new Socket();
   private me: Me;
@@ -1669,7 +1668,6 @@ export class App {
   private build(): void {
     const app = document.getElementById("app")!;
     app.replaceChildren();
-
     const shell = el("div", "app");
     const topbar = el("header", "topbar");
     // D441：五块区域各自缩放，`data-region` 是它们的唯一标记 —— CSS 在那里挂 `zoom`，探针也按它取节点。
@@ -1771,7 +1769,12 @@ export class App {
     const ssh = this.wideBtn(TOPBAR_ICON.ssh, "SSH");
     ssh.title = tr("SSH 服务器：常用动作、文件与 AI 监视");
     ssh.dataset.act = "ssh";
-    ssh.onclick = () => openSshDialog({ send: (msg) => this.socket.send(msg) });
+    ssh.onclick = () =>
+      openSshDialog({
+        send: (msg) => this.socket.send(msg),
+        preview: (p) => this.openPreview(p),
+        quote: (text) => this.insertPaths([text]),
+      });
     this.els.ssh = ssh;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
     // 只要把它挪到别处）。A 里它在行 2 的最左，B/C/D 里挪进顶栏（见 `paintShell()`）。
@@ -1798,7 +1801,6 @@ export class App {
       collapseRight,
     );
     const main = el("div", "main");
-
     const sessionsPane = el("section", "pane");
     sessionsPane.dataset.region = "sessions";
     const sessionsInner = el("div", "session-list");
@@ -1831,7 +1833,6 @@ export class App {
     const sessList = el("div", "session-cards");
     sessionsInner.append(create, manageBar, sessList);
     sessionsPane.append(sessionsInner);
-
     const chatPane = el("section", "pane chat-pane");
     const reclaim = el("div", "session-reclaim");
     reclaim.hidden = true;
@@ -1877,7 +1878,6 @@ export class App {
       chatPane,
       actions: this,
     });
-
     const queuePane = el("section", "pane");
     queuePane.dataset.region = "queue";
     const queueInner = el("div", "queue");

@@ -385,3 +385,45 @@ test("系统探测：POST /api/ssh/detect 探测并落库；AI 服务器固定 l
   const noSrv = await call("POST", "/api/ssh/detect", { serverId: "ghost" });
   assert.equal(noSrv.status, 404);
 });
+
+test("盘符列表（此电脑）与远程文件预览缓存", async () => {
+  fake = fakeRunner();
+  ctx.runner = fake.runner;
+  const lin = await call("GET", "/api/ssh/drives?serverId=ai-73");
+  assert.equal(lin.status, 200);
+  assert.deepEqual(
+    lin.json.drives.map((d) => d.path),
+    ["/", "/home/ubuntu"],
+  );
+  fake = fakeRunner();
+  fake.runner.exec = async (_server, _creds, cmd) => {
+    if (cmd.includes("Get-PSDrive -PSProvider FileSystem | ForEach-Object")) {
+      const json = JSON.stringify([
+        { name: "C:", path: "C:\\", usedGb: 540, freeGb: 192 },
+        { name: "D:", path: "D:\\", usedGb: 112.5, freeGb: 86 },
+      ]);
+      return {
+        output: Buffer.from(json, "utf8")
+          .toString("base64")
+          .replace(/(.{100})/g, "$1\n"),
+        exitCode: 0,
+      };
+    }
+    return { output: "", exitCode: 0 };
+  };
+  ctx.runner = fake.runner;
+  const win = await call("POST", "/api/ssh/servers", { host: "10.6.8.60", user: "ops", os: "windows" });
+  const wid = win.json.server.id;
+  const dr = await call("GET", `/api/ssh/drives?serverId=${wid}`);
+  assert.equal(dr.status, 200);
+  assert.deepEqual(
+    dr.json.drives.map((d) => d.name),
+    ["C:", "D:"],
+  );
+  assert.equal(dr.json.drives[0].usedGb, 540);
+  fake.remoteFiles.set("/root/app.log", "Hello preview");
+  const pv = await call("POST", "/api/ssh/file/preview", { serverId: "ai-33", path: "/root/app.log" });
+  assert.equal(pv.status, 200);
+  assert.ok(fs.existsSync(pv.json.localPath));
+  assert.equal(fs.readFileSync(pv.json.localPath, "utf8"), "Hello preview");
+});

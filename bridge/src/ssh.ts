@@ -8,10 +8,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
+import path from "node:path";
 import { readRawOr, json } from "./http-io.ts";
 import { statePath } from "./paths.ts";
 import { dashboardCommand, findAction, parseDashboard } from "./ssh-actions.ts";
 import {
+  decodeB64Text,
   listingCommand,
   parsePosixListing,
   parseWindowsListing,
@@ -217,6 +219,74 @@ export async function sshListFiles(
   const result = await callExec(srv, ctx, listingCommand(os, dir));
   const entries = os === "windows" ? parseWindowsListing(result.output) : parsePosixListing(result.output);
   return { path: dir, entries };
+}
+
+export interface SshDrive {
+  name: string;
+  path: string;
+  usedGb?: number;
+  freeGb?: number;
+}
+
+/** 盘符 / 根目录列表（文件区的「此电脑」）：Windows 走 Get-PSDrive，Linux 给 `/` 与家目录。 */
+function parseWindowsDrives(output: string): SshDrive[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decodeB64Text(output).trim());
+  } catch {
+    return [];
+  }
+  const rows = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  const out: SshDrive[] = [];
+  for (const raw of rows) {
+    if (!raw || typeof raw !== "object") continue;
+    const o = raw as Record<string, unknown>;
+    const name = typeof o.name === "string" ? o.name : "";
+    const p = typeof o.path === "string" ? o.path : name ? `${name}\\` : "";
+    if (!name || !p) continue;
+    const usedGb = Number(o.usedGb);
+    const freeGb = Number(o.freeGb);
+    out.push({
+      name,
+      path: p,
+      usedGb: Number.isFinite(usedGb) ? usedGb : undefined,
+      freeGb: Number.isFinite(freeGb) ? freeGb : undefined,
+    });
+  }
+  return out;
+}
+
+/** 盘符 / 根目录列表（文件区的「此电脑」）：Windows 走 Get-PSDrive，Linux 给 `/` 与家目录。 */
+export async function sshListDrives(srv: SshServerView, ctx: SshCtx): Promise<SshDrive[]> {
+  if (effectiveOs(srv) !== "windows") {
+    const home = srv.user === "root" ? "/root" : `/home/${srv.user || "user"}`;
+    const out: SshDrive[] = [{ name: "/", path: "/" }];
+    if (home !== "/") out.push({ name: "~", path: home });
+    return out;
+  }
+  const cmd =
+    "$d=Get-PSDrive -PSProvider FileSystem | ForEach-Object { [pscustomobject]@{name=($_.Name+':');path=($_.Name+':\\');usedGb=[math]::Round(($_.Used/1GB),1);freeGb=[math]::Round(($_.Free/1GB),1)} }; " +
+    "$j=$d|ConvertTo-Json -Compress; " +
+    "$b=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j)); " +
+    "while ($b.Length -gt 0) { Write-Output $b.Substring(0,[Math]::Min(100,$b.Length)); $b=$b.Substring([Math]::Min(100,$b.Length)) }";
+  const result = await callExec(srv, ctx, cmd);
+  return parseWindowsDrives(result.output);
+}
+
+/** 把远程文件下载到桥端缓存目录（`ssh/preview/<id>/<文件名>`），给项目自带的预览面板读。 */
+export async function sshCacheForPreview(
+  srv: SshServerView,
+  ctx: SshCtx,
+  p: string,
+): Promise<{ localPath: string; name: string; size: number }> {
+  const data = await sshDownloadFile(srv, ctx, p);
+  const dir = statePath("ssh", "preview", srv.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const base = p.split(/[\\/]/).filter(Boolean).pop() ?? "file";
+  const name = base.replace(/[\\/:*?"<>|]/g, "_") || "file";
+  const localPath = path.join(dir, name);
+  fs.writeFileSync(localPath, data);
+  return { localPath, name, size: data.length };
 }
 
 async function remoteStat(srv: SshServerView, ctx: SshCtx, p: string): Promise<{ size: number; mtime: number }> {
@@ -430,6 +500,22 @@ const filesRoute: Route = async (_req, res, url, ctx) => {
   json(res, 200, { ok: true, ...(await sshListFiles(srv, ctx, dir)) });
 };
 
+const drivesRoute: Route = async (_req, res, url, ctx) => {
+  const srv = needServer(url.searchParams.get("serverId"), res);
+  if (!srv) return;
+  json(res, 200, { ok: true, drives: await sshListDrives(srv, ctx) });
+};
+
+const previewCacheRoute: Route = async (req, res, _url, ctx) => {
+  const b = await readJson(req, res);
+  if (!b) return;
+  const srv = needServer(b.serverId, res);
+  if (!srv) return;
+  const p = needPath(b.path, res);
+  if (!p) return;
+  json(res, 200, { ok: true, ...(await sshCacheForPreview(srv, ctx, p)) });
+};
+
 const readFileRoute: Route = async (req, res, _url, ctx) => {
   const b = await readJson(req, res);
   if (!b) return;
@@ -558,6 +644,8 @@ const ROUTES: Record<string, Route> = {
   "POST /api/ssh/exec": execRoute,
   "GET /api/ssh/dashboard": dashboardRoute,
   "GET /api/ssh/files": filesRoute,
+  "GET /api/ssh/drives": drivesRoute,
+  "POST /api/ssh/file/preview": previewCacheRoute,
   "POST /api/ssh/file/read": readFileRoute,
   "POST /api/ssh/file/write": writeFileRoute,
   "POST /api/ssh/file/mkdir": mkdirRoute,

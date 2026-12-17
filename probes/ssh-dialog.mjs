@@ -122,6 +122,7 @@ let servers = [ai33, ai73, ai192, winBox];
 let dashFetches = 0;
 let detectCalls = [];
 let writeCalls = 0;
+let previewCalls = [];
 let conflictHappened = false;
 let execCalls = [];
 
@@ -399,10 +400,29 @@ const server = http.createServer(async (req, res) => {
       entries: [{ at: Date.now(), tool: "mcp__ssh__ssh_exec", detail: "uptime", ok: true }],
     });
   }
+  if (url.pathname === "/api/ssh/drives") {
+    return json(200, {
+      ok: true,
+      drives: [
+        { name: "C:", path: "C:\\", usedGb: 540, freeGb: 192 },
+        { name: "D:", path: "D:\\", usedGb: 112.5, freeGb: 86 },
+      ],
+    });
+  }
   if (url.pathname === "/api/ssh/files") {
     const sid = url.searchParams.get("serverId");
     const p = url.searchParams.get("path");
     if (sid === "w1") {
+      if (p === "D:\\") {
+        return json(200, {
+          ok: true,
+          path: "D:\\",
+          entries: [
+            { name: "projects", dir: true, size: 0, perm: "", mtime: 1766000000 },
+            { name: "readme.md", dir: false, size: 20, perm: "", mtime: 1766000500 },
+          ],
+        });
+      }
       return json(200, {
         ok: true,
         path: p || "C:\\",
@@ -412,9 +432,10 @@ const server = http.createServer(async (req, res) => {
         ],
       });
     }
+    const base = !p || p === "/" ? "/home/ubuntu" : p;
     return json(200, {
       ok: true,
-      path: p || "/home/ubuntu",
+      path: base,
       entries: [
         { name: "logs", dir: true, size: 0, perm: "755", mtime: 1766000000 },
         { name: "app.log", dir: false, size: 1234, perm: "644", mtime: 1766000500 },
@@ -428,6 +449,29 @@ const server = http.createServer(async (req, res) => {
       mtime: 1766000500,
       size: 6,
     });
+  }
+  if (url.pathname === "/api/ssh/file/preview") {
+    const b = JSON.parse((await readBody(req)) || "{}");
+    previewCalls.push(b);
+    return json(200, { ok: true, localPath: "C:\\Temp\\app.log", name: "app.log", size: 21 });
+  }
+  if (url.pathname === "/api/preview" && req.method === "POST") {
+    const b = JSON.parse((await readBody(req)) || "{}");
+    return json(200, {
+      token: "t1",
+      rel: "app.log",
+      name: "app.log",
+      abs: String(b.path ?? "C:\\Temp\\app.log"),
+      root: "C:\\Temp",
+      size: 21,
+      mtime: 1766000500,
+      kind: "text",
+    });
+  }
+  if (url.pathname.startsWith("/raw/")) {
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+    res.end("cached remote content\n");
+    return;
   }
   if (url.pathname === "/api/ssh/file/upload") {
     await readBody(req);
@@ -789,23 +833,27 @@ const sshBtnSeen = () =>
   ok(tilesAfter.length === 2 && tilesAfter.some((t) => t.includes("重启服务")), "C 添加自定义命令后保存成新 tile");
 }
 
-// ---------------------------------------------------------------- D 文件区与编辑器冲突
+// ---------------------------------------------------------------- D 文件区（面包屑 / 勾选引用 / 预览 / 编辑器冲突）
 {
   await page.locator('.ssh-seg [data-sub="files"]').click();
   await page.waitForSelector(".ssh-file-wrap table", { timeout: 5000 });
   await sleep(200);
   const names = await page.evaluate(() =>
-    [...document.querySelectorAll(".ssh-fname")].map((n) => n.textContent?.trim() ?? ""),
+    [...document.querySelectorAll(".ssh-fname-btn")].map((n) => n.textContent?.trim() ?? ""),
   );
   ok(names.includes("logs") && names.includes("app.log"), "D 文件表列出目录与文件");
   ok(
     await page.evaluate(() => Boolean(document.querySelector('[data-file-act="chmod"]'))),
     "D Linux 文件行显示「权限」按钮",
   );
-  await page.locator('[data-file="app.log"]').click();
+  ok(
+    await page.evaluate(() => document.querySelectorAll("[data-field='fileCheck']").length === 2),
+    "D 每行都有勾选框（目录与文件都能勾）",
+  );
+  await page.locator('[data-file-act="edit"][data-name="app.log"]').click();
   await page.waitForSelector("textarea[data-ed-text]", { timeout: 5000 });
   await sleep(150);
-  ok((await page.locator("textarea[data-ed-text]").inputValue()) === "Hello\n", "D 点文本文件进入编辑器，载入内容");
+  ok((await page.locator("textarea[data-ed-text]").inputValue()) === "Hello\n", "D 点「编辑」进编辑器，载入内容");
   await page.locator("textarea[data-ed-text]").fill("my edit\n");
   await page.locator("[data-ed-save]").click();
   await page.waitForSelector(".ssh-conflict-bar", { timeout: 5000 });
@@ -830,10 +878,48 @@ const sshBtnSeen = () =>
   await page.locator('.ssh-modal [data-modal="ok"]').click();
   await sleep(300);
   ok(((await page.locator(".ssh-toast").textContent()) ?? "").includes("已上传"), "D 确认后上传并提示已上传");
+  await page.locator('[data-file-act="preview"][data-name="app.log"]').click();
+  await page.waitForSelector(".viewer", { timeout: 5000 });
+  await sleep(300);
+  ok(
+    previewCalls.some((c) => c.path === "/home/ubuntu/app.log"),
+    "D 预览先调 /api/ssh/file/preview 把远程文件缓存到桥端",
+  );
+  ok(
+    ((await page.locator(".viewer").textContent()) ?? "").includes("cached remote content"),
+    "D 用本项目的预览面板显示远程文件内容",
+  );
+  await page.locator('.viewer-head button[title*="关闭"]').click();
+  await sleep(300);
+  await page.locator('.topbar [data-act="ssh"]').click();
+  await page.waitForSelector(".ssh-win", { timeout: 5000 });
+  await page.waitForSelector(".ssh-file-wrap table", { timeout: 5000 });
+  await sleep(250);
+  ok(((await page.locator(".ssh-crumbs").textContent()) ?? "").includes("ubuntu"), "D 从预览回来重开：回到之前的目录");
+  await page.locator('[data-field="fileCheck"][data-name="logs"]').check();
+  await sleep(150);
+  await page.locator('[data-field="fileCheck"][data-name="app.log"]').check();
+  await sleep(150);
+  ok(
+    ((await page.locator(".ssh-pick-bar").textContent()) ?? "").includes("已选 2 项"),
+    "D 勾选目录与文件：底部显示已选 2 项",
+  );
+  await page.locator('[data-act="picked-quote"]').click();
+  await sleep(300);
+  const quoted = await page.evaluate(() => document.querySelector(".composer-input textarea")?.value ?? "");
+  ok(
+    quoted.includes("ubuntu@172.28.1.73:/home/ubuntu/logs") &&
+      quoted.includes("ubuntu@172.28.1.73:/home/ubuntu/app.log"),
+    "D 引用文件、文件夹到输入框",
+  );
+  ok((await page.locator(".ssh-win").count()) === 0, "D 引用后对话框收起");
 }
 
 // ---------------------------------------------------------------- E 自动探测 / Windows 隐藏改权限 / 编辑服务器 / 无监视子页
 {
+  await page.locator('.topbar [data-act="ssh"]').click();
+  await page.waitForSelector(".ssh-win", { timeout: 5000 });
+  await sleep(200);
   await page.locator('.ssh-srv[data-server="w1"]').click();
   await page.waitForFunction(() => document.querySelector(".ssh-hero")?.textContent?.includes("Windows"), null, {
     timeout: 5000,
@@ -850,6 +936,18 @@ const sshBtnSeen = () =>
     await page.evaluate(() => document.querySelectorAll('[data-file-act="chmod"]').length === 0),
     "E 探测成 Windows 后：隐藏改权限",
   );
+  await page.locator('.ssh-crumb[data-crumb=""]').click();
+  await page.waitForSelector(".ssh-drives", { timeout: 5000 });
+  await sleep(200);
+  const driveText = (await page.locator(".ssh-drives").textContent()) ?? "";
+  ok(driveText.includes("C:") && driveText.includes("D:"), "E 点面包屑「此电脑」列出盘符");
+  await page.locator(".ssh-drive", { hasText: "D:" }).click();
+  await page.waitForFunction(() => document.body.textContent?.includes("readme.md"), null, { timeout: 5000 });
+  ok(((await page.locator(".ssh-file-wrap").textContent()) ?? "").includes("projects"), "E 点 D: 盘符切到 D: 盘目录");
+  await page.locator('[data-field="filePath"]').fill("C:\\");
+  await page.locator('[data-field="filePath"]').press("Enter");
+  await page.waitForFunction(() => document.body.textContent?.includes("note.txt"), null, { timeout: 5000 });
+  ok(true, "E 路径框输入路径回车可跳转");
   await page.locator('[data-act="edit-server"]').click();
   await page.waitForSelector(".ssh-server-form", { timeout: 3000 });
   const edit = await page.evaluate(() => ({
