@@ -286,6 +286,30 @@ try {
   const nonCur = thumb("zz-manage-ui-1");
   const acts = nonCur.locator(".stage-thumb-acts");
   assert((await acts.evaluate((e) => getComputedStyle(e).opacity)) === "0", "non-current actions hidden at rest");
+  await nonCur.locator(".stage-thumb-main").focus();
+  await until(
+    async () => (await acts.evaluate((e) => getComputedStyle(e).opacity)) === "1",
+    2000,
+    "keyboard focus reveals actions",
+  );
+  await page.keyboard.press("Tab");
+  const ring = await page.evaluate(() => {
+    const e = document.activeElement;
+    if (!(e instanceof HTMLElement)) return null;
+    const s = getComputedStyle(e);
+    return { cls: e.className, style: s.outlineStyle, width: s.outlineWidth };
+  });
+  assert(
+    ring && ring.cls.includes("stage-thumb-act") && ring.style === "solid" && parseFloat(ring.width) > 0,
+    `keyboard focus keeps the unified focus ring (got ${JSON.stringify(ring)})`,
+  );
+  await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
+  await page.mouse.move(1, 1);
+  await until(
+    async () => (await acts.evaluate((e) => getComputedStyle(e).opacity)) === "0",
+    2000,
+    "actions hide again without hover/focus",
+  );
   const before = await nonCur.boundingBox();
   await nonCur.hover();
   await until(
@@ -314,6 +338,20 @@ try {
   );
   assert((await page.getAttribute("html", "data-stage")) === "on", "stage stays on after archiving current");
 
+  // Clicking the card body still switches sessions.
+  await thumb("zz-manage-ui-0").locator(".stage-thumb-main").click();
+  await until(
+    async () => (await thumb("zz-manage-ui-0").getAttribute("class"))?.includes("active"),
+    3000,
+    "card body switches session",
+  );
+  await thumb("zz-manage-ui-2").locator(".stage-thumb-main").click();
+  await until(
+    async () => (await thumb("zz-manage-ui-2").getAttribute("class"))?.includes("active"),
+    3000,
+    "switch back to pinned session",
+  );
+
   const target = thumb("zz-manage-ui-0");
   await target.hover();
   const del = target.locator(".stage-thumb-act.del");
@@ -330,15 +368,28 @@ try {
   assert(fs.existsSync(path.join(STATE, "trash", "zz-manage-ui-0.jsonl")), "stage delete landed in trash");
   await until(async () => (await thumb("zz-manage-ui-0").count()) === 0, 5000, "deleted thumb gone");
 
+  // Deleting the current session falls to the empty state without leaving stage mode.
+  const curCard = thumb("zz-manage-ui-2");
+  await curCard.hover();
+  const curDel = curCard.locator(".stage-thumb-act.del");
+  await curDel.click();
+  assert(((await curDel.textContent()) ?? "").trim() === "删除?", "current delete first click arms");
+  await curDel.click();
+  await until(() => !fs.existsSync(files["丙"]), 5000, "current delete moved file");
+  assert(fs.existsSync(path.join(STATE, "trash", "zz-manage-ui-2.jsonl")), "current delete landed in trash");
+  await until(async () => (await page.locator(".stage-thumb").count()) === 0, 5000, "no thumbs after deleting current");
+  assert(await page.locator(".stage-empty").isVisible(), "empty state shown after deleting current");
+  assert((await page.getAttribute("html", "data-stage")) === "on", "stage stays on after deleting current");
+
   // Both stage-head entries open the shared manager sheet without leaving stage mode.
   await page.locator('.stage-head-btn[data-act="manage"]').click();
   await page.waitForSelector(".mgr-sheet", { timeout: 5000 });
-  assert((await page.locator(".mgr-sheet .mgr-row").count()) >= 3, "manager lists sessions");
+  assert((await page.locator(".mgr-sheet .mgr-row").count()) === 2, "manager lists the two archived sessions");
   await closeManager();
   assert((await page.getAttribute("html", "data-stage")) === "on", "still in stage after closing manager");
   await page.locator('.stage-head-btn[data-act="trash"]').click();
   await page.waitForSelector(".mgr-sheet", { timeout: 5000 });
-  assert((await page.locator(".mgr-sheet .trash-row").count()) === 2, "trash shows the two deleted sessions");
+  assert((await page.locator(".mgr-sheet .trash-row").count()) === 3, "trash shows the three deleted sessions");
   await closeManager();
   assert((await page.getAttribute("html", "data-stage")) === "on", "still in stage after closing trash");
   await page.screenshot({ path: path.join(OUT, "7-stage.png") });
@@ -346,10 +397,10 @@ try {
 
   // Reload keeps stage mode and the persisted archive/delete results.
   await page.reload({ waitUntil: "networkidle" });
-  await page.waitForSelector(".stage-thumb", { timeout: 8000 });
+  await page.waitForSelector(".stage-empty", { timeout: 8000 });
   assert((await page.getAttribute("html", "data-stage")) === "on", "stage mode persisted across reload");
-  assert((await thumb("zz-manage-ui-1").count()) === 0, "archived card absent after reload");
-  assert((await thumb("zz-manage-ui-0").count()) === 0, "deleted card absent after reload");
+  assert((await page.locator(".stage-thumb").count()) === 0, "only archived sessions left after reload");
+  assert(await page.locator(".stage-empty").isVisible(), "empty state persisted after reload");
 
   // Narrowing past the stage breakpoint falls back to the ordinary layout; widening returns.
   await page.setViewportSize({ width: 880, height: 860 });
@@ -357,7 +408,7 @@ try {
   assert(!(await page.locator(".stage-head").isVisible()), "stage head hidden in compact layout");
   assert(!(await page.locator(".stage-toggle").isVisible()), "stage toggle hidden in compact layout");
   await page.setViewportSize({ width: 1180, height: 860 });
-  await page.waitForSelector(".stage-thumb", { state: "visible", timeout: 5000 });
+  await page.waitForSelector(".stage-head", { state: "visible", timeout: 5000 });
   assert((await page.getAttribute("html", "data-stage")) === "on", "stage returns after widening");
 
   console.log("ALL OK");
