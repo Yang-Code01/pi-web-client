@@ -352,22 +352,13 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-rename {
-  appearance: none;
+/* 重命名输入框直接沿用主界面左栏的 .rename-input 配方（§8.7 / styles.css），这里只补宽度与让焦点环不被裁剪。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name:has(.rename-input) {
+  overflow: visible;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name .rename-input {
   width: 100%;
   min-width: 0;
-  height: 20px;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--text);
-  font: 12px/1 var(--sans);
-  outline: none;
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-rename:focus {
-  border-color: var(--accent);
-  box-shadow: var(--mac-shadow-control);
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-meta {
   display: flex;
@@ -393,11 +384,11 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-state {
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-badge {
   flex: none;
   padding: 1px 6px;
-  border: 1px solid var(--warn-dim);
+  border: 0.5px solid var(--warn-dim);
   border-radius: 999px;
   background: var(--warn-bg);
   color: var(--warn);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.35;
   white-space: nowrap;
 }

@@ -8,8 +8,10 @@
  *   4. 另一个会话挂上审批（approval.add）→ 它的卡显示「待确认」；两枚徽标都在（.stage-thumb-badge 共 2 枚）。
  *   5. 其它状态（运行中）非当前卡只露小圆点，当前卡才补状态文字；切走当前卡后文字消失、换新当前卡显示。
  *   6. 卡片尺寸保持：非当前 86px、当前 108px（offsetHeight，布局 px）。
- *   7. 缩放卡重命名：铅笔按钮 → 名字变输入框、自动全选，Enter 提交并发 rename 消息，不切当前会话。
+ *   7. 缩略卡重命名：铅笔按钮 → 名字变输入框、自动全选，Enter 提交并发 rename 消息，不切当前会话。
  *   8. Esc 取消重命名：名字回原名、不发 rename 消息。
+ *   9. 编辑中点卡片空白处：失焦提交改名，但不切当前会话；点输入框本身不切会话、仍在编辑。
+ *  10. 编辑中条目重排（别的会话来问卷导致顺序变）：输入框所在卡不挪节点，焦点与草稿不丢、不提前提交。
  *
  * Run: npm run build:web && node probes/stage-thumb-badges.mjs
  */
@@ -237,9 +239,11 @@ try {
 
   // 1. 卡片只有真信息，没有假 mini 窗与骨架条。
   {
+    // 卡片内容只有两行（名字行 + 元信息行）：没有旧假 mini 窗的圆点条 / 三根骨架线。
+    assert((await thumb("s-ask").locator(".stage-thumb-main > *").count()) === 2, "卡片主体只有名字行与元信息行两块");
     assert(
-      (await page.locator(".stage-mini, .stage-mini-bar, .stage-mini-row").count()) === 0,
-      "旧假窗格 / 骨架 DOM 应已删掉",
+      (await thumb("s-ask").locator(".stage-thumb-meta > *").count()) === 3,
+      "元信息行只有工作区名 + 状态文字 + 徽标/圆点",
     );
     assert((await thumb("s-ask").locator(".stage-thumb-name").innerText()) === "等你回答的事", "会话名在第一行");
     const ws = (await thumb("s-ask").locator(".stage-thumb-ws").innerText()).trim();
@@ -340,6 +344,73 @@ try {
     assert((await thumb("s-ask").locator(".stage-thumb-name").innerText()) === "等你回答的事", "Esc 保持原名");
     assert(renamed.filter((m) => m.sessionId === "s-ask").length === 0, "Esc 取消不发 rename");
     log("8 OK Esc 取消重命名");
+  }
+
+  // 9. 编辑中点卡片空白处：失焦提交改名，但不切走当前会话；点输入框本身不切会话、仍在编辑。
+  {
+    await thumb("s-appr").hover();
+    await thumb("s-appr").locator(".stage-thumb-act.rename").click();
+    const input = page.locator(".stage-thumb-rename");
+    await until(() => input.evaluate((e) => document.activeElement === e), 3000, "rename input 3 focused");
+    await page.keyboard.type("失焦名字");
+    await thumb("s-appr").locator(".stage-thumb-ws").click();
+    await until(
+      async () => (await thumb("s-appr").locator(".stage-thumb-rename").count()) === 0,
+      3000,
+      "rename committed by blur",
+    );
+    await until(
+      async () => (await thumb("s-appr").locator(".stage-thumb-name").innerText()) === "失焦名字",
+      3000,
+      "blur committed name",
+    );
+    assert(
+      renamed.some((m) => m.sessionId === "s-appr" && m.name === "失焦名字"),
+      "失焦提交发了 rename 消息",
+    );
+    assert((await thumb("s-ask").getAttribute("class")).includes("active"), "编辑中点卡片不切走当前会话");
+
+    await thumb("s-appr").hover();
+    await thumb("s-appr").locator(".stage-thumb-act.rename").click();
+    await until(() => input.evaluate((e) => document.activeElement === e), 3000, "rename input 4 focused");
+    await input.click();
+    assert((await input.count()) === 1, "点输入框仍在编辑");
+    assert((await thumb("s-ask").getAttribute("class")).includes("active"), "点输入框不切会话");
+    await page.keyboard.press("Escape");
+    await until(
+      async () => (await thumb("s-appr").locator(".stage-thumb-rename").count()) === 0,
+      3000,
+      "rename 4 closed",
+    );
+    log("9 OK 编辑中点击卡片 / 输入框都不切会话、失焦提交");
+  }
+
+  // 10. 编辑中条目重排：别的卡拿到问卷会排到前面，被编辑的卡不挪 DOM 节点（否则 blur 会提前提交、丢光标）。
+  {
+    await thumb("s-cur").hover();
+    await thumb("s-cur").locator(".stage-thumb-act.rename").click();
+    const input = page.locator(".stage-thumb-rename");
+    await until(() => input.evaluate((e) => document.activeElement === e), 3000, "rename input 5 focused");
+    await page.keyboard.type("不半截提交");
+    const ASK3 = { ...ASK, id: "ask_probe3", sessionId: "s-cur" };
+    pending["s-cur"].asks.push(ASK3);
+    send({ type: "ask.add", sessionId: "s-cur", ask: ASK3, tool: "question", toolCallId: "t3" });
+    await until(async () => (await page.locator(".stage-thumb-badge").count()) >= 3, 4000, "s-cur got pending badge");
+    await sleep(300);
+    assert((await input.count()) === 1, "重排后输入框还在（没被提前提交）");
+    assert(await input.evaluate((e) => document.activeElement === e), "重排后输入框仍在前台");
+    assert((await input.inputValue()) === "不半截提交", "重排后草稿不丢");
+    assert(renamed.filter((m) => m.name === "不半截提交").length === 0, "重排不得触发 blur 提前提交");
+    await page.keyboard.press("Enter");
+    await until(
+      async () => (await thumb("s-cur").locator(".stage-thumb-name").innerText()) === "不半截提交",
+      3000,
+      "enter commits after reorder",
+    );
+    await sleep(200);
+    const ids = await page.$$eval(".stage-thumb", (els) => els.map((e) => e.dataset.id));
+    assert(ids.indexOf("s-cur") < ids.indexOf("s-appr"), `提交后卡片按新顺序归位（got ${ids.join(",")}）`);
+    log("10 OK 重排不打断编辑、提交后按新顺序归位");
   }
 
   await page.screenshot({ path: path.join(OUT, "stage-thumb-badges.png") });

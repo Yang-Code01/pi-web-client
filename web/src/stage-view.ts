@@ -228,9 +228,7 @@ export class StageView {
 
   /** 退出台前调度 / 窄栏时把挂到页面上的栏与观察器收干净，普通模式不留隐藏的副作用。 */
   private teardown(): void {
-    this.renameId = null;
-    this.renameDraft = "";
-    this.renameFocus = false;
+    this.resetRename();
     if (this.bannerOpen) this.setBannerOpen(false);
     this.rightOpen = false;
     document.documentElement.dataset.stageRight = "off";
@@ -514,6 +512,11 @@ export class StageView {
   /** 被编辑的卡从缩略条消失（或退出台前调度）时把输入态收掉，别留着一个指向已不在的卡的 renameId。 */
   private dropStaleRename(rows: readonly LiveRow<SessionState>[]): void {
     if (!this.renameId || rows.some((r) => r.session.id === this.renameId)) return;
+    this.resetRename();
+  }
+
+  /** 清掉缩略卡的就地重命名状态（退出台前调度 / 被编辑的卡消失 / 提交 / 取消共用）。 */
+  private resetRename(): void {
     this.renameId = null;
     this.renameDraft = "";
     this.renameFocus = false;
@@ -543,7 +546,9 @@ export class StageView {
       }
       this.updateThumb(thumb, row, i, currentId);
       const at = this.strip.children[i] ?? null;
-      if (at !== thumb.root) this.strip.insertBefore(thumb.root, at);
+      // 正在输入名字的卡不能挪节点：移动含焦点输入框的 DOM 节点会触发 blur → 半截提前提交、光标丢失。
+      // 等它退出编辑（提交 / 取消触发重画）时再归位。
+      if (at !== thumb.root && document.activeElement !== thumb.input) this.strip.insertBefore(thumb.root, at);
     });
   }
 
@@ -556,10 +561,17 @@ export class StageView {
     const main = el("div", "stage-thumb-main");
     main.setAttribute("role", "button");
     main.tabIndex = 0;
+    // 编辑中点卡片空白处：mousedown 先让输入框失焦提交（renameId 被清掉），click 才到。
+    // 所以在按下那一刻记住它当时是否在编辑，click 据此收手，别把「失焦提交」误当成「切会话」。
+    let editingAtDown = false;
+    main.onmousedown = () => {
+      editingAtDown = this.renameId === id;
+    };
     main.onclick = (ev) => {
-      // 编辑中的卡片：点名字输入框、或编辑时点卡片其他位置（失焦会提交）都不切会话。
-      if (this.renameId === id) return;
-      if ((ev.target as HTMLElement | null)?.closest?.(".stage-thumb-rename")) return;
+      const wasEditing = editingAtDown;
+      editingAtDown = false;
+      if (wasEditing || this.renameId === id) return;
+      if ((ev.target as HTMLElement | null)?.closest?.(".rename-input")) return;
       this.actions.openFromList(id);
     };
     main.onkeydown = (ev) => {
@@ -581,9 +593,9 @@ export class StageView {
     const acts = el("div", "stage-thumb-acts");
     const rename = el("button", "stage-thumb-act rename");
     rename.type = "button";
-    rename.append(icon("pencil", { size: 13 }));
+    rename.append(icon("pencil", { size: 14 }));
     rename.title = tr("改个名字");
-    rename.setAttribute("aria-label", tr("重命名会话"));
+    rename.setAttribute("aria-label", rename.title);
     rename.onclick = (ev) => {
       ev.stopPropagation();
       this.startRename(id);
@@ -653,18 +665,14 @@ export class StageView {
     const id = this.renameId;
     if (!id) return;
     const name = this.renameDraft;
-    this.renameId = null;
-    this.renameDraft = "";
-    this.renameFocus = false;
+    this.resetRename();
     this.actions.applyRename(id, name);
     this.actions.renderSessions();
   }
 
   private cancelRename(): void {
     if (!this.renameId) return;
-    this.renameId = null;
-    this.renameDraft = "";
-    this.renameFocus = false;
+    this.resetRename();
     this.actions.renderSessions();
   }
 
@@ -678,7 +686,8 @@ export class StageView {
       return;
     }
     if (!t.input) {
-      const input = el("input", "stage-thumb-rename");
+      // 复用主界面左栏改名输入框的样式配方（.rename-input），只多带一个台前调度自己的类。
+      const input = el("input", "rename-input stage-thumb-rename");
       input.spellcheck = false;
       input.maxLength = 120;
       input.value = this.renameDraft;
@@ -722,13 +731,13 @@ export class StageView {
     const sig = `${archived}|${armed}|${held}|${SessionManager.deleteWhy(s, armed, "")}`;
     if (sig === t.actSig) return;
     t.actSig = sig;
-    t.archive.replaceChildren(icon(archived ? "unarchive" : "archive", { size: 13 }));
+    t.archive.replaceChildren(icon(archived ? "unarchive" : "archive", { size: 14 }));
     t.archive.title = archived ? tr("取消归档（放回列表）") : tr("归档（收进「已归档」，文件不动）");
     t.archive.setAttribute("aria-label", t.archive.title);
     t.del.disabled = held;
     t.del.classList.toggle("armed", armed);
     if (armed) t.del.textContent = tr("删除?");
-    else t.del.replaceChildren(icon("trash", { size: 13 }));
+    else t.del.replaceChildren(icon("trash", { size: 14 }));
     t.del.title = SessionManager.deleteWhy(s, armed, tr("删除（先进垃圾箱，可在会话管理里还原）"));
     t.del.setAttribute("aria-label", armed ? tr("再点一次：移入垃圾箱") : tr("删除会话"));
   }
