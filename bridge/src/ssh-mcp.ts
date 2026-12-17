@@ -96,14 +96,13 @@ const TOOLS = [
   {
     name: "ssh_action",
     description:
-      "在一台 SSH 服务器上跑内置只读动作（actionId: sys/disk/mem/proc/svc/log/port）、已保存的自定义命令（commandId，见 ssh_servers 的 commands）或临时命令（command）。",
+      "在一台 SSH 服务器上跑内置只读动作（actionId: sys/disk/mem/proc/svc/log/port）或已保存的自定义命令（commandId，见 ssh_servers 的 commands）。",
     inputSchema: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "ssh_servers 返回的 id" },
         actionId: { type: "string", description: "内置动作 id：sys / disk / mem / proc / svc / log / port" },
-        commandId: { type: "string", description: "已保存的自定义命令 id（与 actionId/command 三选一）" },
-        command: { type: "string", description: "自定义命令文本（与 actionId 二选一）" },
+        commandId: { type: "string", description: "已保存的自定义命令 id（与 actionId 二选一）" },
         label: { type: "string", description: "可选：这次执行的显示名" },
       },
       required: ["serverId"],
@@ -226,12 +225,13 @@ async function runServerTool(
   if (name === "ssh_action" || name === "ssh_exec") {
     const command = str(args.command);
     if (name === "ssh_exec" && !command.trim()) throw new Error("缺参数 command");
-    const out = await sshExec(srv, ctx, {
-      actionId: str(args.actionId),
-      command,
-      commandId: str(args.commandId),
-      label: name === "ssh_exec" ? str(args.label) || "AI 执行命令" : str(args.label),
-    });
+    const out = await sshExec(
+      srv,
+      ctx,
+      name === "ssh_exec"
+        ? { command, label: str(args.label) || "AI 执行命令" }
+        : { actionId: str(args.actionId), commandId: str(args.commandId), label: str(args.label) },
+    );
     return { result: text(out), detail: out.cmd };
   }
   if (name === "ssh_read_file") {

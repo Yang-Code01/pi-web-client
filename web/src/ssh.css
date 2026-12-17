@@ -99,6 +99,7 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  container-type: inline-size;
 }
 
 /* ---------------------------------------------------------------- 左栏 */
@@ -1549,7 +1550,7 @@
   cursor: pointer;
 }
 
-@media (max-width: 980px) {
+@container (max-width: 980px) {
   .ssh-side {
     width: 206px;
   }
@@ -1559,14 +1560,14 @@
   .ssh-mon-row {
     grid-template-columns: 1fr;
   }
-}
-@media (max-width: 780px) {
   .ssh-dash-grid {
     grid-template-columns: 1fr;
   }
   .ssh-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+@container (max-width: 780px) {
   .ssh-pools,
   .ssh-mini-charts {
     grid-template-columns: 1fr;

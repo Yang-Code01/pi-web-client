@@ -260,6 +260,11 @@ function snapshotOf(modelId) {
 }
 let snapshot = snapshotOf("qwen-3-235b");
 const snapshotV2 = snapshotOf("qwen-3-235b-v2");
+const snapshotV3 = snapshotOf("qwen-3-235b-v2");
+snapshotV3.servers[0].logs = [
+  ...snapshotV3.servers[0].logs,
+  [Math.floor(Date.now() / 1000), "2025-12-18 10:23:00 INFO req#2 done | 10:00:01 | stop token | prompt 10 | output 5"],
+];
 
 const MIME = {
   ".js": "text/javascript",
@@ -416,6 +421,10 @@ const server = http.createServer(async (req, res) => {
       mtime: 1766000500,
       size: 6,
     });
+  }
+  if (url.pathname === "/api/ssh/file/upload") {
+    await readBody(req);
+    return json(200, { ok: true });
   }
   if (url.pathname === "/api/ssh/file/write") {
     const b = JSON.parse((await readBody(req)) || "{}");
@@ -637,6 +646,15 @@ const sshBtnSeen = () =>
     await page.evaluate(() => document.querySelector(".ssh-log-terminal")?.classList.contains("off")),
     "B 点「暂停」→ 日志区暂停态",
   );
+  for (const c of clients) c.send(JSON.stringify({ type: "ssh.monitor", snapshot: snapshotV3 }));
+  await sleep(300);
+  ok(
+    !((await page.locator(".ssh-log-terminal").textContent()) ?? "").includes("请求 #2"),
+    "B 暂停时新快照的日志不进来",
+  );
+  await page.locator("[data-log-pause]").click();
+  await sleep(250);
+  ok(((await page.locator(".ssh-log-terminal").textContent()) ?? "").includes("请求 #2"), "B 点「继续」后补上最新日志");
   await page.locator("[data-log-fold]").click();
   await sleep(150);
   ok(await page.evaluate(() => Boolean(document.querySelector(".ssh-list-card.folded"))), "B 点「折叠」→ 日志卡折叠");
@@ -659,6 +677,10 @@ const sshBtnSeen = () =>
   ok(dash.cards >= 8, `C 仪表盘卡片 ≥8（概况/磁盘/内存/进程/服务/端口/日志/自定义/AI记录）实际 ${dash.cards}`);
   ok(dash.tiles === 1 && dash.tileLabel.includes("看负载"), "C 自定义命令 tile 画出来（带「需确认」标记）");
   ok(dash.out === 0, "C 命令行输出区默认不出现");
+  ok(
+    await page.evaluate(() => !document.querySelector('[data-show-out="activity"]')),
+    "C AI 操作记录卡没有会报 400 的「看命令」按钮",
+  );
 
   const before = dashFetches;
   await page.locator('[data-show-out="disk"]').click();
@@ -731,6 +753,16 @@ const sshBtnSeen = () =>
   await page.locator("[data-ed-close]").click();
   await sleep(200);
   ok((await page.locator(".ssh-file-wrap").count()) === 1, "D 点「文件列表」回到列表");
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.locator('[data-act="file-upload"]').click(),
+  ]);
+  await chooser.setFiles({ name: "app.log", mimeType: "text/plain", buffer: Buffer.from("up") });
+  await page.waitForSelector(".ssh-modal", { timeout: 3000 });
+  ok((await page.locator(".ssh-modal h3").textContent())?.includes("覆盖上传"), "D 上传同名文件先弹覆盖确认");
+  await page.locator('.ssh-modal [data-modal="ok"]').click();
+  await sleep(300);
+  ok(((await page.locator(".ssh-toast").textContent()) ?? "").includes("已上传"), "D 确认后上传并提示已上传");
 }
 
 // ---------------------------------------------------------------- E 自动探测 / Windows 隐藏改权限 / 编辑服务器 / 无监视子页

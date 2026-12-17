@@ -6836,4 +6836,8 @@ export const en: Dict = {
   自定义命令: "Custom commands",
   "还没有自定义命令，点「添加命令」加一条": "No custom commands yet — click Add command",
   需确认: "Confirm",
+  已上传: "Uploaded",
+  "服务器上已有同名文件 {p1}，要覆盖吗？": "A file named {p1} already exists on the server. Overwrite it?",
+  "正在上传 {p1}…": "Uploading {p1}…",
+  覆盖上传: "Overwrite upload",
 };

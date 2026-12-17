@@ -53,6 +53,42 @@ export interface SshCommandForm {
   confirm: boolean;
 }
 
+export const EMPTY_SERVER_FORM: SshAddForm = {
+  name: "",
+  host: "",
+  user: "",
+  port: "22",
+  os: "auto",
+  auth: "password",
+  keyPath: "",
+  password: "",
+  sudoPassword: "",
+};
+
+export const EMPTY_COMMAND_FORM: SshCommandForm = { label: "", cmd: "", confirm: true };
+
+/** 编辑服务器时把已有视图填进表单（密码字段留空 = 不修改）。 */
+export function serverFormFrom(srv: SshServerView): SshAddForm {
+  return {
+    id: srv.id,
+    name: srv.name,
+    host: srv.host,
+    user: srv.user,
+    port: String(srv.port),
+    os: srv.os,
+    auth: srv.auth,
+    keyPath: srv.keyPath,
+    password: "",
+    sudoPassword: "",
+  };
+}
+
+/** 这台服务器当前的子页：没选过时 AI 服务器默认「监视」，其余默认「常用动作」。 */
+export function resolveSub(srv: SshServerView, chosen: string | undefined): string {
+  if (chosen === "monitor" && !srv.monitor) return "actions";
+  return chosen ?? (srv.monitor ? "monitor" : "actions");
+}
+
 const osLabel = (srv: SshServerView): string =>
   srv.os === "windows" ? "Windows" : srv.os === "auto" ? tr("自动探测") : "Linux";
 
@@ -241,7 +277,7 @@ function activityCard(entries: SshActivityEntry[], updated: string): string {
         `<div class="ssh-act-row"><span class="ssh-dot ${e.ok ? "on" : "bad"}"></span><span class="ssh-mono">${esc(new Date(e.at).toTimeString().slice(0, 8))}</span><span>${esc(e.tool)}</span><span class="ssh-sdesc" title="${esc(e.detail)}">${esc(e.detail)}</span></div>`,
     )
     .join("");
-  return `<section class="ssh-card ssh-span2">${cardHead("robot", tr("AI 操作记录"), "activity", updated)}<div class="ssh-svc-list">${rows}</div></section>`;
+  return `<section class="ssh-card ssh-span2"><div class="ssh-card-head"><div class="ssh-card-title"><span class="ssh-ci">${svg("robot", 14)}</span>${esc(tr("AI 操作记录"))}</div><div class="ssh-card-tools"><span class="ssh-updated">${esc(tr("更新于 {p1}", { p1: updated }))}</span></div></div><div class="ssh-svc-list">${rows}</div></section>`;
 }
 
 function outConsole(out: SshOutState | null): string {

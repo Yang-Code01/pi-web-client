@@ -1,9 +1,8 @@
 /** AI 监视页的两类曲线：生成/预填充小曲线与主机 15 分钟历史曲线（canvas 2D）。 */
 import type { SshHistPoint, SshMonitorServer } from "./ssh-types.ts";
 
-function cssColor(name: string, fallback: string): string {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
+function cssColor(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 function toRgba(color: string, alpha: number): string {
@@ -22,7 +21,7 @@ function drawSpark(ctx: CanvasRenderingContext2D, w: number, h: number, vals: (n
   if (!data.length) return;
   const max = Math.max(1, ...data);
   const pad = 4;
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.08)";
+  ctx.strokeStyle = toRgba(cssColor("--line"), 0.8);
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, h - pad);
@@ -59,10 +58,10 @@ interface SeriesSpec {
 
 function histSeries(): SeriesSpec[] {
   return [
-    { key: "cpu", color: cssColor("--ok", "rgb(36, 138, 61)") },
-    { key: "mem", color: cssColor("--warn", "rgb(178, 80, 0)") },
-    { key: "gpu", color: cssColor("--accent", "rgb(0, 122, 255)") },
-    { key: "vram", color: cssColor("--danger", "rgb(215, 0, 21)") },
+    { key: "cpu", color: cssColor("--ok") },
+    { key: "mem", color: cssColor("--warn") },
+    { key: "gpu", color: cssColor("--accent") },
+    { key: "vram", color: cssColor("--danger") },
   ];
 }
 
@@ -87,13 +86,13 @@ function drawHist(ctx: CanvasRenderingContext2D, w: number, h: number, hist: Ssh
   const ph = h - top - bottom;
   const yOf = (v: number): number => top + (1 - Math.max(0, Math.min(100, v)) / 100) * ph;
   const xOf = (i: number): number => left + (hist.length === 1 ? pw / 2 : (i / (hist.length - 1)) * pw);
-  ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+  ctx.font = `10px ${getComputedStyle(document.body).fontFamily}`;
+  ctx.fillStyle = toRgba(cssColor("--faint"), 0.85);
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const g of [100, 50, 0]) {
     const y = yOf(g);
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.07)";
+    ctx.strokeStyle = toRgba(cssColor("--line"), 0.7);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(left, y);
@@ -149,7 +148,7 @@ export function drawSshCharts(root: HTMLElement, server: SshMonitorServer | null
         w,
         h,
         server.hist.map((x) => x.dec),
-        cssColor("--accent", "rgb(0, 122, 255)"),
+        cssColor("--accent"),
       );
     else if (kind === "pre")
       drawSpark(
@@ -157,7 +156,7 @@ export function drawSshCharts(root: HTMLElement, server: SshMonitorServer | null
         w,
         h,
         server.hist.map((x) => x.pre),
-        cssColor("--ok", "rgb(36, 138, 61)"),
+        cssColor("--ok"),
       );
   }
 }

@@ -10,6 +10,8 @@ export interface SshLogViewState {
   paused: boolean;
   folded: boolean;
   follow: boolean;
+  /** 点「暂停」时那一刻的日志（暂停期间不随新快照变化）。 */
+  pausedLogs?: [number, string][];
 }
 
 type Obj = Record<string, unknown>;
@@ -238,7 +240,7 @@ function hostCard(ms: SshMonitorServer): string {
     ${gpuLines(gpus)}
     <div class="ssh-sys-mini">
       <span>${esc(tr("负荷"))} <b>${esc(loads)}</b></span>
-      <span>Swap <b>${swapUsed.toFixed(1)} MB / ${swapTotal.toFixed(0)} GB</b></span>
+      <span>Swap <b>${swapUsed.toFixed(1)} GB / ${swapTotal.toFixed(0)} GB</b></span>
       <span>${esc(tr("网络"))} <b>↑ ${esc(fmtRate(num(sy.tx)))} · ↓ ${esc(fmtRate(num(sy.rx)))}</b></span>
     </div>
     <div class="ssh-hist-card"><div class="ssh-hist-head">
@@ -270,7 +272,8 @@ function recentCard(ms: SshMonitorServer): string {
 const LOG_CLS: Record<string, string> = { ok: "ok", go: "go", warn: "warn", err: "err", dim: "dim", "": "plain" };
 
 function logLines(ms: SshMonitorServer, view: SshLogViewState): string {
-  const lines = buildLogLines(ms.logs);
+  const entries = view.paused && view.pausedLogs ? view.pausedLogs : ms.logs;
+  const lines = buildLogLines(entries);
   return lines
     .map((x) => {
       const cls = view.raw

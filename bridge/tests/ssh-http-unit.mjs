@@ -63,7 +63,10 @@ function fakeRunner() {
             : "23|1766000500";
         return { output: p, exitCode: 0 };
       }
-      if (cmd.startsWith("base64 -w0")) return { output: Buffer.from("Hello").toString("base64"), exitCode: 0 };
+      if (cmd.startsWith("base64 -w0")) {
+        const bytes = cmd.includes("bin.dat") ? Buffer.from([0x61, 0x00, 0x0a, 0x62]) : Buffer.from("Hello");
+        return { output: bytes.toString("base64"), exitCode: 0 };
+      }
       if (cmd.startsWith("df -h"))
         return { output: "Filesystem Size Used Avail Use% Mounted on\n/dev/sda2 98G 61G 33G 66% /", exitCode: 0 };
       if (cmd.startsWith("cd -- "))
@@ -244,6 +247,9 @@ test("文件列表 / 读文件 / 超大只读", async () => {
   const big = await call("POST", "/api/ssh/file/read", { serverId: "ai-33", path: "/root/big.log" });
   assert.equal(big.status, 413);
   assert.equal(big.json.code, "too_large");
+  const bin = await call("POST", "/api/ssh/file/read", { serverId: "ai-33", path: "/root/bin.dat" });
+  assert.equal(bin.status, 415);
+  assert.equal(bin.json.code, "binary");
 });
 
 test("写文件：基准 mtime 不一致报 conflict（409），一致就 scp 上传", async () => {

@@ -373,13 +373,13 @@ export async function saveSshServer(input: SshServerInput): Promise<SshServerVie
   return cloneView(record);
 }
 
-export async function deleteSshServer(id: string): Promise<void> {
-  await Promise.resolve();
+export function deleteSshServer(id: string): Promise<void> {
   if (AI_SERVERS.some((s) => s.id === id)) {
-    throw new SshStoreError("monitored", "三台 AI 服务器是写死的，不能删");
+    return Promise.reject(new SshStoreError("monitored", "三台 AI 服务器是写死的，不能删"));
   }
   const stored = readStored();
   const next = stored.filter((s) => s.id !== id);
   if (next.length !== stored.length) writeStored(next);
   if (fs.existsSync(secretFile(id))) removeSecret(secretFile(id));
+  return Promise.resolve();
 }

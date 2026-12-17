@@ -237,6 +237,17 @@ function readCmd(srv: SshServerView, p: string): string {
     : `base64 -w0 -- ${shQuote(p)}`;
 }
 
+function looksBinary(buf: Buffer): boolean {
+  const sample = buf.subarray(0, 4096);
+  let ctrl = 0;
+  for (const b of sample) {
+    if (b === 0) return true;
+    if (b < 7 || (b > 13 && b < 32)) ctrl += 1;
+  }
+  if (sample.toString("utf8").includes("\uFFFD")) return true;
+  return sample.length > 0 && ctrl / sample.length > 0.1;
+}
+
 export async function sshReadFile(
   srv: SshServerView,
   ctx: SshCtx,
@@ -245,8 +256,9 @@ export async function sshReadFile(
   const st = await remoteStat(srv, ctx, p);
   if (st.size > MAX_EDIT_BYTES) throw new SshOpError("too_large", 413, "文件太大，只能下载，不在网页里编辑");
   const result = await callExec(srv, ctx, readCmd(srv, p));
-  const content = Buffer.from(result.output.trim(), "base64").toString("utf8");
-  return { content, mtime: st.mtime, size: st.size };
+  const raw = Buffer.from(result.output.trim(), "base64");
+  if (looksBinary(raw)) throw new SshOpError("binary", 415, "这是二进制文件，只能下载，不在网页里编辑");
+  return { content: raw.toString("utf8"), mtime: st.mtime, size: st.size };
 }
 
 async function uploadBuffer(srv: SshServerView, ctx: SshCtx, p: string, data: Buffer): Promise<void> {

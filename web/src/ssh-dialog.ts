@@ -25,9 +25,13 @@ import {
   confirmModalHtml,
   dashboardHtml,
   editorHtml,
+  EMPTY_COMMAND_FORM,
+  EMPTY_SERVER_FORM,
   filesHtml,
   heroHtml,
   promptModalHtml,
+  resolveSub,
+  serverFormFrom,
   sidebarHtml,
   subbarHtml,
   tabsHtml,
@@ -65,18 +69,6 @@ interface DashState {
 }
 
 const EMPTY_LOG_VIEW: SshLogViewState = { raw: false, paused: false, folded: false, follow: true };
-const EMPTY_FORM: SshAddForm = {
-  name: "",
-  host: "",
-  user: "",
-  port: "22",
-  os: "auto",
-  auth: "password",
-  keyPath: "",
-  password: "",
-  sudoPassword: "",
-};
-const EMPTY_CMD_FORM: SshCommandForm = { label: "", cmd: "", confirm: true };
 
 let current: SshDialog | null = null;
 
@@ -172,7 +164,7 @@ class SshDialog {
       this.servers = servers;
       if (snapshot) this.snapshot = snapshot;
       if (!this.tabs.length && servers.length) {
-        const first = servers.find((s) => s.host === "172.28.1.73") ?? servers[0];
+        const first = servers.find((s) => s.id === "ai-73") ?? servers[0];
         this.openServer(first.id);
       }
     } catch (err) {
@@ -186,9 +178,7 @@ class SshDialog {
   }
 
   private currentSub(srv: SshServerView): string {
-    const chosen = this.sub[srv.id];
-    if (chosen === "monitor" && !srv.monitor) return "actions";
-    return chosen ?? (srv.monitor ? "monitor" : "actions");
+    return resolveSub(srv, this.sub[srv.id]);
   }
 
   private defaultPath(srv: SshServerView): string {
@@ -287,12 +277,23 @@ class SshDialog {
     const win = this.root.querySelector<HTMLElement>(".ssh-win");
     if (!win) return;
     const srv = this.server();
+    const monitor = Boolean(srv && this.currentSub(srv) === "monitor");
+    const prevTop = win.querySelector<HTMLElement>(".ssh-log-terminal")?.scrollTop ?? 0;
     setHtml(win, `${this.headerHtml()}${this.bodyHtml(srv)}${this.modalHtml()}${this.toastHtml()}`);
     hydrateIcons(win);
-    if (srv && this.currentSub(srv) === "monitor") {
+    if (monitor && srv) {
       const ms = this.snapshot?.servers.find((s) => s.id === srv.id) ?? null;
       drawSshCharts(win, ms);
+      this.restoreLogScroll(win, srv, prevTop);
     }
+  }
+
+  /** 日志区的滚动：跟流时贴底；暂停或关掉跟流时保持重绘前的位置。 */
+  private restoreLogScroll(win: HTMLElement, srv: SshServerView, prevTop: number): void {
+    const term = win.querySelector<HTMLElement>(".ssh-log-terminal");
+    if (!term) return;
+    const lv = this.logViewOf(srv.id);
+    term.scrollTop = lv.follow && !lv.paused ? term.scrollHeight : prevTop;
   }
 
   private headerHtml(): string {
@@ -589,20 +590,7 @@ class SshDialog {
 
   private openServerModal(srv: SshServerView | null): void {
     if (srv?.monitor) return;
-    const form: SshAddForm = srv
-      ? {
-          id: srv.id,
-          name: srv.name,
-          host: srv.host,
-          user: srv.user,
-          port: String(srv.port),
-          os: srv.os,
-          auth: srv.auth,
-          keyPath: srv.keyPath,
-          password: "",
-          sudoPassword: "",
-        }
-      : { ...EMPTY_FORM };
+    const form = srv ? serverFormFrom(srv) : { ...EMPTY_SERVER_FORM };
     this.modal = { kind: "add", form, editing: Boolean(srv), error: "" };
     this.render();
   }
@@ -618,10 +606,8 @@ class SshDialog {
       return true;
     }
     if (refresh) {
-      if ((refresh.dataset.dashRefresh ?? "") === "all" || this.dash.get(srv.id)?.error) {
-        this.dash.delete(srv.id);
-        void this.loadDashboard(srv.id, true);
-      } else void this.loadDashboard(srv.id, true);
+      if ((refresh.dataset.dashRefresh ?? "") === "all" || this.dash.get(srv.id)?.error) this.dash.delete(srv.id);
+      void this.loadDashboard(srv.id, true);
       return true;
     }
     return false;
@@ -642,7 +628,7 @@ class SshDialog {
       return true;
     }
     if (target.closest("[data-cmd-add]")) {
-      this.modal = { kind: "command", form: { ...EMPTY_CMD_FORM }, editing: false, error: "" };
+      this.modal = { kind: "command", form: { ...EMPTY_COMMAND_FORM }, editing: false, error: "" };
       this.render();
       return true;
     }
@@ -764,11 +750,28 @@ class SshDialog {
       input.type = "file";
       input.onchange = () => {
         const file = input.files?.[0];
-        if (file) void this.fileOp(srv, () => api.uploadSshFile(srv.id, joinPath(srv.os, st.path, file.name), file));
+        if (file) void this.uploadPicked(srv, st, file);
       };
       input.click();
     }
     this.render();
+  }
+
+  /** 上传：同名文件先确认覆盖，上传中/成功/失败都给一句提示。 */
+  private async uploadPicked(srv: SshServerView, st: SshFileState, file: File): Promise<void> {
+    const existing = st.entries.find((e) => !e.dir && e.name === file.name);
+    if (existing) {
+      const ok = await this.confirm(tr("覆盖上传"), tr("服务器上已有同名文件 {p1}，要覆盖吗？", { p1: file.name }));
+      if (!ok) return;
+    }
+    this.toast(tr("正在上传 {p1}…", { p1: file.name }));
+    try {
+      await api.uploadSshFile(srv.id, joinPath(srv.os, st.path, file.name), file);
+      this.toast(tr("已上传"));
+      await this.loadFiles(srv.id, st.path, true);
+    } catch (err) {
+      this.toast(errText(err));
+    }
   }
 
   private handleEditorClick(target: Element): boolean {
@@ -834,8 +837,11 @@ class SshDialog {
     if (!srv) return false;
     const lv = { ...this.logViewOf(srv.id) };
     if (target.closest("[data-log-raw]")) lv.raw = !lv.raw;
-    else if (target.closest("[data-log-pause]")) lv.paused = !lv.paused;
-    else if (target.closest("[data-log-fold]")) lv.folded = !lv.folded;
+    else if (target.closest("[data-log-pause]")) {
+      lv.paused = !lv.paused;
+      const ms = this.snapshot?.servers.find((s) => s.id === srv.id) ?? null;
+      lv.pausedLogs = lv.paused && ms ? ms.logs.map(([t, line]) => [t, line] as [number, string]) : undefined;
+    } else if (target.closest("[data-log-fold]")) lv.folded = !lv.folded;
     else return false;
     this.logView.set(srv.id, lv);
     this.render();
