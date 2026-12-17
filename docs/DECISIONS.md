@@ -11811,13 +11811,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **决定。**
 - 三颗灯改成真 `<button>`（`title` / `aria-label` 走 i18n，补齐 en / ja；hover / 聚焦只提亮，保持三色圆点、不画小符号）。平台看浏览器所在系统（`navigator.userAgentData.platform` → `navigator.platform` → `navigator.userAgent`）：仅 macOS 桌面摆左侧（红黄绿），Windows / Linux / iPad / Android / 未知摆右上并镜像成绿黄红（DOM 顺序与视觉顺序一起镜像，Tab 顺序一致，红贴最右），结果落 `html[data-stage-lights]`；iPadOS 的 `MacIntel` + 触摸点不算 macOS。标题栏网格两侧等宽 52px，灯在左 / 右标题都居中。
-- 红灯 = 归档当前会话：调现有 `StageActions.archiveIds([currentId], true)`，落点沿用现有 `switchAfterArchive`（右邻 → 左邻 → 空态），留在台前调度；空态禁用并显示「没有可归档的会话」；不新增确认步骤。
+- 红灯 = 归档当前会话：调现有 `StageActions.archiveIds([currentId], true)`，落点沿用现有 `switchAfterArchive`（右邻 → 左邻 → 空态），留在台前调度；空态或当前会话已在归档里时禁用（空态显示「没有可归档的会话」）；不新增确认步骤。
 - 黄灯 = 调宽开关：只存在视图内存（默认收，切会话 / 退出台前调度 / 刷新都收起）；点亮后对话窗右缘出现 `.stage-chat-grip` 竖拖柄（9px 命中区 + 1px 线，hover / 拖动用强调色），向右拖变宽、向左拖变窄，窗保持居中；宽度写 `html` 的 `--stage-chat-w`，clamp 520px ~ 对话窗所在列宽（`.main` 网格第 2 轨），默认 940px；宽度记在 `localStorage` 的 `pi.stageChatW`（刷新 / 切会话保留）；右栏展开时按剩余列宽视觉 clamp 且不覆盖记住值，收起右栏 / teardown 时恢复记住的宽度；空态可用。
 - 绿灯 = 整页全屏（等效 F11）：对 `documentElement` 调 `requestFullscreen()`，`fullscreenchange` 同步按钮激活态与「全屏 / 退出全屏」文案；再点调 `exitFullscreen()`，Esc / 浏览器退出走同一事件同步；全屏是页面级状态，切会话 / 红灯归档不退出全屏；空态可用；`fullscreenEnabled === false` 或请求被拒时经 `StageHost.toast`（复用 App 的 `flashToast`）提示「浏览器不允许全屏，请按 F11」，不降级改布局。
 - `StageHost` 增加 `toast` 出口；`app.ts` 只加一行传参并用删除一个空行抵消，满足体积棘轮。
 
 **为什么不是红灯关闭窗口 / 黄灯最小化 / 绿灯铺满对话窗。** 网页里没有系统级窗口可关 / 最小化；红灯接现有归档流程、黄灯按用户要求映射成「出现调节左右拖动条」的宽度调节、绿灯按用户要求等效 F11 整页全屏；边界行为（空态、全屏被拒、宽度记忆）一并定死，不静默降级。
 
-**代价 / 可改。** 黄灯拖柄在右栏展开时拖动不写记忆值；宽度只存一个全局值，不按会话记忆；灯从原来的 9px 圆点略大到 11px 以便点按；不拦截也不感知浏览器自身 F11 进入的全屏。
+**代价 / 可改。** 黄灯拖柄在右栏展开时拖动不写记忆值；宽度只存一个全局值，不按会话记忆；灯保持原来的 9px 圆点外观（不画 hover 小符号）；不拦截也不感知浏览器自身 F11 进入的全屏。
 
 **验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。

@@ -486,33 +486,26 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-chat-spacer {
 }
 /* 三颗窗口灯是真按钮（#1050）：外观仍是三色圆点，hover / 聚焦只提亮。 */
 html[data-stage="on"]:not([data-compact="true"]) .stage-light {
-  width: 11px;
-  height: 11px;
+  --light: var(--mac-traffic-close);
+  width: 9px;
+  height: 9px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--mac-traffic-close);
+  background: var(--light);
   cursor: pointer;
   transition: background var(--dur-1) var(--mac-ease);
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow {
-  background: var(--mac-traffic-min);
+  --light: var(--mac-traffic-min);
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-light.green {
-  background: var(--mac-traffic-max);
+  --light: var(--mac-traffic-max);
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-light:hover:not(:disabled),
-html[data-stage="on"]:not([data-compact="true"]) .stage-light:focus-visible {
-  background: color-mix(in srgb, var(--mac-traffic-close) 80%, var(--text));
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow:hover:not(:disabled),
-html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow:focus-visible {
-  background: color-mix(in srgb, var(--mac-traffic-min) 80%, var(--text));
-}
-html[data-stage="on"]:not([data-compact="true"]) .stage-light.green:hover:not(:disabled),
-html[data-stage="on"]:not([data-compact="true"]) .stage-light.green:focus-visible,
-html[data-stage="on"]:not([data-compact="true"]) .stage-light.green.on {
-  background: color-mix(in srgb, var(--mac-traffic-max) 80%, var(--text));
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:focus-visible,
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.on {
+  background: color-mix(in srgb, var(--light) 80%, var(--text));
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-light:disabled {
   opacity: 0.45;

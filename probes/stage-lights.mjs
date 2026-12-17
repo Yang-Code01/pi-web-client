@@ -9,7 +9,7 @@
  *   ④ 黄灯：调宽开关 —— 拖柄出现 / 收起、拖动变宽保持居中、clamp 520px 与所在列宽、
  *      宽度写 localStorage `pi.stageChatW` 并在刷新 / 切会话后保留、拖柄切会话 / 刷新后默认收起、
  *      右栏展开按剩余列宽 clamp 且收起后恢复记住值、普通布局与窄栏无残留。
- *   ⑤ 绿灯：整页全屏（documentElement）、激活态与文案切换、再点 / Esc / fullscreenchange 同步退出、
+ *   ⑤ 绿灯：整页全屏（documentElement）、激活态与文案切换、再点 / 浏览器退出（fullscreenchange）同步、
  *      切会话与归档当前会话不退全屏、空态可用；fullscreenEnabled=false 与 requestFullscreen 拒绝
  *      时出轻提示、不进全屏、不改布局。
  *
@@ -250,11 +250,13 @@ try {
     const first = page.locator(".stage-lights button").first();
     await first.focus();
     await page.keyboard.press("Tab");
-    const focused = await page.evaluate(() => document.activeElement?.closest(".stage-lights") !== null);
-    check("② Tab 在三颗灯间可达", focused);
+    const focus2 = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    await page.keyboard.press("Tab");
+    const focus3 = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    check("② Tab 在三颗灯间可达", focus2 === "调宽对话窗" && focus3 === "全屏", `${focus2} → ${focus3}`);
   }
 
-  // ---- ⑤a 绿灯：整页全屏、激活态与文案、Esc 退出、状态经 fullscreenchange 同步。
+  // ---- ⑤a 绿灯：整页全屏、激活态与文案、浏览器退出（fullscreenchange）同步。
   {
     const green = page.locator(".stage-lights button").nth(2);
     const title0 = (await green.getAttribute("title")) ?? "";
@@ -263,8 +265,7 @@ try {
     check("⑤a 点击进入整页全屏", await page.evaluate(() => document.fullscreenElement === document.documentElement));
     const title1 = (await green.getAttribute("title")) ?? "";
     check("⑤a 全屏中 title 变为退出全屏", title1 !== title0 && title1.includes("退出"), `${title0} → ${title1}`);
-    // 浏览器自身退出（Esc 在真浏览器里是 UI 层行为）：用 exitFullscreen() 走同一条 fullscreenchange 路径。
-    await page.keyboard.press("Escape").catch(() => undefined);
+    // 浏览器自身退出（Esc 在真浏览器里是浏览器 UI 层行为，headless 不触发）：用 exitFullscreen() 走同一条 fullscreenchange 路径。
     await page.evaluate(() => document.exitFullscreen());
     await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 5000 });
     await sleep(200); // fullscreenchange 的同步要落完
@@ -284,6 +285,13 @@ try {
     await yellow.click();
     await page.waitForSelector(".stage-chat-grip", { timeout: 3000 });
     check("④a 点黄灯出现拖柄", (await page.locator(".stage-chat-grip").count()) === 1);
+    const gbAlign = await page.locator(".stage-chat-grip").boundingBox();
+    const paneBox = await page.locator(".chat-pane").boundingBox();
+    check(
+      "④a 拖柄贴在对话窗右缘",
+      Boolean(gbAlign && paneBox) && Math.abs(gbAlign.x + gbAlign.width - (paneBox.x + paneBox.width)) <= 3,
+      JSON.stringify({ grip: gbAlign, pane: paneBox }),
+    );
     await page.screenshot({ path: path.join(ROOT, "1-grip.png") });
 
     const w0 = await paneW();
@@ -396,6 +404,22 @@ try {
     await until(async () => (await page.locator(".stage-thumb").count()) === 3, 5000, "stage back");
   }
 
+  // ---- ④g 退出台前调度回普通布局：无窗口灯 / 拖柄残留，再进台前调度正常。
+  {
+    await page.locator(".stage-toggle").click();
+    await until(async () => (await page.getAttribute("html", "data-stage")) === "off", 5000, "stage off");
+    check(
+      "④g 普通布局无窗口灯与拖柄",
+      !(await page.locator(".stage-lights").isVisible()) &&
+        (await page.locator(".stage-chat-grip").count()) === 0 &&
+        (await page.getAttribute("html", "data-stage-lights")) === null &&
+        (await page.getAttribute("html", "data-stage-grip")) === null,
+    );
+    await page.locator(".stage-toggle").click();
+    await until(async () => (await page.getAttribute("html", "data-stage")) === "on", 5000, "stage on again");
+    await until(async () => (await page.locator(".stage-thumb").count()) === 3, 5000, "stage thumbs back");
+  }
+
   // ---- ③ 红灯：归档当前会话，落邻居，台前调度保持。
   {
     const red = page.locator(".stage-lights button").first();
@@ -432,7 +456,7 @@ try {
       "⑤b 归档当前会话不退全屏",
       await page.evaluate(() => document.fullscreenElement === document.documentElement),
     );
-    // 退全屏，走到空态：只剩丁。归档丁（当前）→ 空态。
+    // 退全屏，走到空态：只剩乙（当前）。归档乙 → 空态。
     await page.evaluate(() => document.exitFullscreen());
     await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 5000 });
     await page.locator(".stage-lights button").first().click();
@@ -481,6 +505,34 @@ try {
     await deny.close();
   }
 
+  // ---- ⑤e fullscreenEnabled=false：不出全屏、给轻提示、不改布局。
+  {
+    const nofs = await browser.newContext({ viewport: { width: 2000, height: 1000 }, locale: "zh-CN" });
+    await nofs.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
+    await nofs.addInitScript(() => localStorage.setItem("pi.stage", "1"));
+    await nofs.addInitScript(WS_PATCH);
+    await nofs.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }), configurable: true });
+      Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false, configurable: true });
+    });
+    const nfpage = await nofs.newPage();
+    await nfpage.goto(`${BASE}/#/s/zz-lights-1`, { waitUntil: "networkidle" });
+    await until(
+      async () => (await nfpage.$eval(".stage-chat-name", (e) => e.textContent)) === "乙",
+      10000,
+      "nofs page current 乙",
+    );
+    await sleep(400);
+    await nfpage.locator(".stage-lights button").nth(2).click();
+    await sleep(500);
+    const toast = await nfpage.locator(".fail-toast").count();
+    check("⑤e fullscreenEnabled=false 时出轻提示", toast >= 1, `toast=${toast}`);
+    check("⑤e 没进全屏", (await nfpage.evaluate(() => document.fullscreenElement)) === null);
+    const width = await nfpage.$eval(".chat-pane", (e) => e.offsetWidth);
+    check("⑤e 不降级改布局（对话窗仍在 940 宽）", Math.abs(width - 940) <= 30, `width=${width}`);
+    await nofs.close();
+  }
+
   // ---- ①b Windows：灯在右侧、绿黄红、红贴最右。
   {
     const winCtx = await browser.newContext({ viewport: { width: 2000, height: 1000 }, locale: "zh-CN" });
@@ -498,6 +550,7 @@ try {
       "win page current 乙",
     );
     await sleep(500);
+    await until(() => !manage().archived.includes("zz-lights-1"), 5000, "乙 revived before win test");
     check("①b 平台标记 data-stage-lights=right", (await wpage.getAttribute("html", "data-stage-lights")) === "right");
     const lb = await wpage.locator(".stage-lights").boundingBox();
     const hb = await wpage.locator(".stage-chat-head").boundingBox();

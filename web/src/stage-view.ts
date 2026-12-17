@@ -82,12 +82,13 @@ export class StageView {
   private readonly count: HTMLElement;
   private readonly chatName: HTMLElement;
   private readonly chatSub: HTMLElement;
+  private readonly lightsSide: "left" | "right";
   private readonly lightRed: HTMLButtonElement;
   private readonly lightYellow: HTMLButtonElement;
   private readonly lightGreen: HTMLButtonElement;
   private grip: HTMLElement | null = null;
   /** 黄灯的调宽开关：只存在视图内存，默认收、不持久化；切会话 / 退出台前调度时收起。 */
-  private wideOn = false;
+  private gripOn = false;
   /** 当前打开的会话 id：红灯的可用性与「切会话收拖柄」都以它为准。 */
   private currentId: string | null = null;
   private topbar: HTMLElement | null = null;
@@ -151,8 +152,7 @@ export class StageView {
     this.wrap.append(head, this.strip);
     host.buttonHost.after(this.wrap);
 
-    const side = stageLightsSide();
-    document.documentElement.dataset.stageLights = side;
+    this.lightsSide = stageLightsSide();
     const chatHead = el("div", "stage-chat-head");
     const lights = el("div", "stage-lights");
     this.lightRed = el("button", "stage-light red");
@@ -160,11 +160,11 @@ export class StageView {
     this.lightGreen = el("button", "stage-light green");
     for (const b of [this.lightRed, this.lightYellow, this.lightGreen]) b.type = "button";
     this.lightRed.onclick = () => this.archiveCurrent();
-    this.lightYellow.onclick = () => this.toggleWide();
+    this.lightYellow.onclick = () => this.toggleGrip();
     this.lightGreen.onclick = () => this.toggleFullscreen();
     // 非 macOS 放右上时 DOM 顺序也镜像成绿黄红，视觉顺序与 Tab 顺序一致。
     lights.append(
-      ...(side === "right"
+      ...(this.lightsSide === "right"
         ? [this.lightGreen, this.lightYellow, this.lightRed]
         : [this.lightRed, this.lightYellow, this.lightGreen]),
     );
@@ -207,10 +207,8 @@ export class StageView {
     if (now === this.lastActive) return;
     this.lastActive = now;
     if (!now) this.teardown();
-    else {
-      this.setBannerOpen(false);
-      this.paint();
-    }
+    else this.setBannerOpen(false);
+    this.paint();
     this.actions.renderAll();
   }
 
@@ -243,25 +241,28 @@ export class StageView {
   private setCurrent(id: string | null): void {
     if (id !== this.currentId) this.setGrip(false);
     this.currentId = id;
-    this.lightRed.disabled = !id;
+    const archived = id !== null && this.actions.manage.archived.includes(id);
+    this.lightRed.disabled = !id || archived;
     const title = id ? tr("归档当前会话") : tr("没有可归档的会话");
     this.lightRed.title = title;
     this.lightRed.setAttribute("aria-label", title);
   }
 
   /** 黄灯：调宽开关。点亮后对话窗右缘出现拖柄；显隐不记忆，宽度另存 localStorage。 */
-  private toggleWide(): void {
+  private toggleGrip(): void {
     if (!this.active) return;
-    this.setGrip(!this.wideOn);
+    this.setGrip(!this.gripOn);
   }
 
   private setGrip(on: boolean): void {
-    this.wideOn = on;
-    document.documentElement.dataset.stageGrip = on ? "on" : "off";
+    this.gripOn = on;
+    if (on) document.documentElement.dataset.stageGrip = "on";
+    else delete document.documentElement.dataset.stageGrip;
     const title = on ? tr("收起调宽拖柄") : tr("调宽对话窗");
     this.lightYellow.title = title;
     this.lightYellow.setAttribute("aria-label", title);
     this.lightYellow.setAttribute("aria-pressed", String(on));
+    this.lightYellow.classList.toggle("on", on);
     if (on && !this.grip) {
       const grip = el("div", "stage-chat-grip");
       grip.title = tr("拖动调整对话窗宽度");
@@ -301,8 +302,8 @@ export class StageView {
   private maxChatW(): number {
     const main = this.host.chatPane.parentElement;
     if (!(main instanceof HTMLElement)) return CHAT_W_MIN;
-    const track = main.style.gridTemplateColumns || getComputedStyle(main).gridTemplateColumns;
-    const w = Number.parseFloat(track.split(/\s+/)[1] ?? "");
+    const tracks = getComputedStyle(main).gridTemplateColumns.match(/-?\d+(?:\.\d+)?px/g) ?? [];
+    const w = Number.parseFloat(tracks[1] ?? "");
     return Number.isFinite(w) && w > 0 ? Math.round(w) : CHAT_W_MIN;
   }
 
@@ -362,6 +363,8 @@ export class StageView {
 
   private paint(): void {
     const on = this.active;
+    if (on) document.documentElement.dataset.stageLights = this.lightsSide;
+    else delete document.documentElement.dataset.stageLights;
     this.btn.classList.toggle("on", on);
     this.btn.setAttribute("aria-pressed", String(on));
     this.btn.title = on ? tr("退出台前调度") : tr("台前调度：只留下正在工作的会话，聚焦当前内容");
