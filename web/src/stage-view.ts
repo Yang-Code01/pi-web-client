@@ -7,6 +7,7 @@ import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
 import { liveBadge, sessionName } from "./session-badge.ts";
 import { SessionManager } from "./session-manager.ts";
+import { flipFirst, flipPlay } from "./stage-flip.ts";
 import { groupNameOf, type LiveRow, type Tree } from "./tree.ts";
 import type { SessionState } from "./types.ts";
 
@@ -37,6 +38,8 @@ interface ThumbEls {
   name: HTMLElement;
   state: HTMLElement;
   dot: HTMLElement;
+  /** 上次画动作按钮时的状态签名：没变就不重建图标（流式输出期间 render 很频繁）。 */
+  actSig: string;
 }
 
 interface RailTab {
@@ -73,6 +76,8 @@ export class StageView {
   private railSig = "";
   private rightOpen = false;
   private lastActive = false;
+  /** 上次缩略条的「顺序 + 当前会话」：只有它变了才量外框做 FLIP，其余重画不强制排版。 */
+  private layoutSig = "";
 
   constructor(host: StageHost) {
     this.host = host;
@@ -303,39 +308,47 @@ export class StageView {
     }
     this.count.textContent = String(rows.length);
     const currentId = current?.id ?? null;
-    let active: LiveRow<SessionState> | null = null;
+    const sig = `${currentId ?? ""}#${rows.map((r) => r.session.id).join(",")}`;
+    const first = sig !== this.layoutSig ? flipFirst([...this.thumbs.values()].map((t) => t.root)) : null;
+    this.layoutSig = sig;
+    this.fillStrip(rows, currentId);
+    if (first) flipPlay(first, this.strip);
+    this.paintChat(rows.find((r) => r.session.id === currentId) ?? null);
+  }
+
+  /** 按 id 复用卡片 DOM，只挂上新增、摘掉消失、挂正顺序。 */
+  private fillStrip(rows: LiveRow<SessionState>[], currentId: string | null): void {
     if (!rows.length) {
       this.thumbs.clear();
       this.strip.replaceChildren(el("div", "stage-empty", tr("现在没有在工作的会话")));
-    } else {
-      const empty = this.strip.querySelector(".stage-empty");
-      if (empty) empty.remove();
-      const keep = new Set(rows.map((r) => r.session.id));
-      for (const [id, t] of this.thumbs) {
-        if (!keep.has(id)) {
-          t.root.remove();
-          this.thumbs.delete(id);
-        }
-      }
-      rows.forEach((row, i) => {
-        const id = row.session.id;
-        let thumb = this.thumbs.get(id);
-        if (!thumb) {
-          thumb = this.createThumb(row);
-          this.thumbs.set(id, thumb);
-        }
-        this.updateThumb(thumb, row, i, currentId);
-        const at = this.strip.children[i] ?? null;
-        if (at !== thumb.root) this.strip.insertBefore(thumb.root, at);
-        if (id === currentId) active = row;
-      });
+      return;
     }
-    this.paintChat(active);
+    this.strip.querySelector(".stage-empty")?.remove();
+    const keep = new Set(rows.map((r) => r.session.id));
+    for (const [id, t] of this.thumbs) {
+      if (!keep.has(id)) {
+        t.root.remove();
+        this.thumbs.delete(id);
+      }
+    }
+    rows.forEach((row, i) => {
+      const id = row.session.id;
+      let thumb = this.thumbs.get(id);
+      if (!thumb) {
+        thumb = this.createThumb(row);
+        this.thumbs.set(id, thumb);
+      }
+      this.updateThumb(thumb, row, i, currentId);
+      const at = this.strip.children[i] ?? null;
+      if (at !== thumb.root) this.strip.insertBefore(thumb.root, at);
+    });
   }
 
   private createThumb(row: LiveRow<SessionState>): ThumbEls {
-    const root = el("div", "stage-thumb");
+    // 入场淡入只给新建的卡片，放完就摘掉：挂在基类上的话，换顺序时 insertBefore 会把动画从头重放一遍。
+    const root = el("div", "stage-thumb enter");
     root.dataset.id = row.session.id;
+    root.addEventListener("animationend", () => root.classList.remove("enter"), { once: true });
     const main = el("button", "stage-thumb-main");
     main.type = "button";
     const id = row.session.id;
@@ -370,7 +383,7 @@ export class StageView {
     };
     acts.append(archive, del);
     root.append(main, acts);
-    return { root, main, archive, del, ws, name, state, dot };
+    return { root, main, archive, del, ws, name, state, dot, actSig: "" };
   }
 
   private updateThumb(t: ThumbEls, row: LiveRow<SessionState>, index: number, currentId: string | null): void {
@@ -393,11 +406,14 @@ export class StageView {
 
   private paintThumbActions(t: ThumbEls, s: SessionState): void {
     const archived = this.actions.manage.archived.includes(s.id);
+    const armed = this.actions.cardDelArm?.id === s.id;
+    const held = SessionManager.deleteBlocked(s);
+    const sig = `${archived}|${armed}|${held}|${SessionManager.deleteWhy(s, armed, "")}`;
+    if (sig === t.actSig) return;
+    t.actSig = sig;
     t.archive.replaceChildren(icon(archived ? "unarchive" : "archive", { size: 13 }));
     t.archive.title = archived ? tr("取消归档（放回列表）") : tr("归档（收进「已归档」，文件不动）");
     t.archive.setAttribute("aria-label", t.archive.title);
-    const armed = this.actions.cardDelArm?.id === s.id;
-    const held = SessionManager.deleteBlocked(s);
     t.del.disabled = held;
     t.del.classList.toggle("armed", armed);
     if (armed) t.del.textContent = tr("删除?");

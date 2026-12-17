@@ -10,7 +10,7 @@
   - 右侧当前会话是一张浮在背景上的圆角对话窗，带三颗 macOS 风格的红黄绿灯与标题栏；输入框贴在同张窗的底边（一条发丝分隔线），不再另套一层卡片；
   - 右侧边缘常驻一条竖排页签条（需要你 / 执行 / 代码评审 / 工作流，默认折叠，`html[data-stage-right="off"]`）；点一颗展开该页的右侧栏（`data-stage-right="open"`），再点当前页签收起；
   - 窗口右上角贴边有一颗「⋯」按钮（`.stage-edge-btn`），点开后从右侧贴边处向左滑出一条浮在页面上的横向工具横条（`.stage-banner`，不在对话窗里），里面镜像主页面顶栏里的全部可见功能按钮（会话分享 / 产物 / 终端 / 记录 / 内网通 / 随手问 / Jira / 邮箱 / Everything / 设置 / 提醒铃 / 右侧面板开关等，只排除左栏折叠按钮，按当前可见与禁用状态同步）；点镜像按钮等同于点顶栏上的原按钮，顶栏状态变化时横条自动刷新；再次点击贴边按钮横条滑回右侧收起；
-  - 点击缩略卡片主体直接切到对应会话，缩略卡片按 id 复用 DOM，切换时尺寸 / 旋转 / 投影走 CSS 过渡，不重放入场动画；
+  - 点击缩略卡片主体直接切到对应会话，缩略卡片按 id 复用 DOM，切换时尺寸与位置走 FLIP 补间（只动 `translate` / `scale`，在合成线程上跑），倾角与当前卡的深投影只淡入淡出，不重放入场动画；
   - 每张缩略卡片带「归档 / 取消归档」与「删除」两颗动作按钮，只在悬停、键盘聚焦或当前卡片上显示（平时不见、不占位、不改变卡片尺寸）；点动作不切换当前会话。归档是开关，已归档的当前卡片显示取消归档；删除沿用主页面两步确认（4 秒内第二下才移入垃圾箱），被终端占用的会话删除按钮禁用并显示同样提示；归档 / 删除当前会话后的落点与主页面一致（邻居 / 左邻 / 空态）。
 - 再点一次「台前调度」退出，恢复原来的三栏 / 顶栏布局。
 - 窗口窄过 900px（`html[data-compact="true"]`）时不启用台前调度：按钮收起，界面退回普通布局（左栏照常显示工作区与会话树）；重新拉宽后若 `pi.stage` 仍为 `1` 会自动回到台前调度。
@@ -27,6 +27,7 @@
 - 台前调度下右栏折叠（默认）时 `hostAskDock()` 返回假，待回答 / 审批面板留在对话输入框上方；通过右侧页签条展开右栏后 `AskDock.askDock()` 把 `data-stage-right="open"` 视同右栏展开（即使 `app.collapsed.queue` 仍为真），提问面板移到右栏，输入框上方只留占位文案（同一份问题不会画两套），`syncAskDock()` 也不会为这道题去改正常右栏的折叠状态。展开 / 收起右栏时通过 `onToggle` 通知 App 重画（含 ask dock）。
 - 开关状态存 `localStorage` 的 `pi.stage`（`1` / `0`），刷新后保持台前调度模式；右栏展开状态不持久化，刷新回到折叠。
 - 退出台前调度或进入窄栏时 `stage-view.ts` 会拆掉右侧页签条、断开它的 MutationObserver，普通模式不残留隐藏 DOM 与观察器。
+- 切换动效（D593）：`stage.css` 的 `.stage-thumb` 只过渡 `opacity` 与 `rotate`（倾角放在独立的 `rotate` 属性上）；当前卡更深的窗口投影画在 `::after` 上、只过渡 `opacity`；入场淡入只挂在新建卡片的 `.enter` 类上，放完就摘（换顺序时 `insertBefore` 不会重放）。尺寸 / 位置变化由 `web/src/stage-flip.ts` 做 FLIP：`render()` 只在「当前会话 + 卡片顺序」变了时先量旧外框、改完 DOM 再量新外框，用 WAAPI 从旧外框补间 `translate` / `scale` 回原位，时长与曲线读 `--dur-spring` / `--mac-ease`，`prefers-reduced-motion` 下不做。**不要再给卡片过渡 width / height / padding / box-shadow / transform / 背景色 / 边框色**：这些每帧都要在主线程重排、重绘或重算样式，切会话时主线程正忙着画对话窗，动效就会卡。卡片动作条用实底不用玻璃（卡片本身不透，铺 `backdrop-filter` 只会让补间的每帧重算模糊）。动作按钮的图标只在归档 / 待确认 / 锁定状态变化时重建。
 - 会话显示名统一走 `web/src/session-badge.ts` 的 `sessionName()`，工作区显示名走 `web/src/tree.ts` 的 `groupNameOf()`。
 
 ## 怎么验
@@ -36,6 +37,7 @@ npm --prefix web run typecheck
 node --experimental-strip-types --test web/tests/session-badge-unit.mjs
 node --experimental-transform-types --test web/tests/tree-unit.mjs
 node probes/manage-ui.mjs
+node probes/stage-switch.mjs   # 切换动效：只动合成属性、不重放入场、不逐帧重排
 ```
 
 改样式后在浏览器点一下「台前调度」：

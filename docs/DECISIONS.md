@@ -11789,3 +11789,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 台前调度左栏不放过滤输入框；缩略卡片只加归档与删除，不放置顶 / 重命名 / 批量操作；隐藏动作按钮在 Tab 序里（键盘可达的代价）。为了让 `StageView` 不复制状态且 `app.ts` 不增行，`StageActions` 接口直接由 App 实现（`openFromList` / `archiveIds` / `deleteOne` / `renderAll` / `manager` / `manage` / `cardDelArm` 改为公开成员）。若以后加更多动作，放 `.stage-thumb-acts` 并沿用同一显隐规则。
 
 **验证。** `node probes/manage-ui.mjs`（扩展原会话管理探针：真实一次性桥 + 临时状态目录 + Chromium，覆盖主页面置顶 / 拖拽 / 管理面板归档还原与两步删除、过滤，以及台前调度标题行「管理」「垃圾箱」入口、缩略卡片动作悬停显隐与零尺寸变化、锁定会话删除禁用、归档非当前 / 当前卡片、4 秒待确认复位与两步删除、面板关闭后仍在台前调度、刷新保持、窄栏退回再拉宽恢复）；`npm --prefix web run typecheck`（i18n / UI 规范 / 体积守卫）与 `npm run typecheck` 全过。
+
+## D593 台前调度切会话的动效改成 FLIP + 合成线程属性（用户 2026-12-17「台前调度左边切换的时候动效卡顿，要求性能提升」）
+
+**现象与根因。** 切会话时缩略卡片要从 168×86 长到 200×108、别的卡片挪位置，原来靠 CSS 直接过渡 `width` / `height` / `padding` / `box-shadow` / `transform` / 背景色 / 边框色。前三个每帧重排整条缩略条，阴影每帧重绘模糊，颜色每帧在主线程重算样式；而点卡片的同一个任务里 `openFromList()` 还在渲染新会话的对话窗——主线程一忙，这些主线程动画就一顿一顿的。另外入场动画 `stage-thumb-in` 挂在基类上，`insertBefore` 挪动卡片时会把它从头重放（卡片先闪成透明再淡入）。`probes/stage-switch.mjs` 在 4x CPU 降速下量旧构建：每次切换后 450ms 内重排 9–13 次。
+
+**决定。**
+- 布局一步到位，尺寸 / 位置的变化交给 `web/src/stage-flip.ts` 做 FLIP：`StageView.render()` 只在「当前会话 + 卡片顺序」签名变了时先 `getBoundingClientRect()` 量旧外框（含正在跑的补间，连点时从当前位置接着走），改完 DOM 再量新外框，用 WAAPI 补间独立变换属性 `translate` / `scale`（它们和 CSS 的 `transform` / `rotate` 各自生效、在合成线程上跑）。`#app` 的 zoom 用缩略条的视觉宽 ÷ 布局宽折回布局 px。时长 / 曲线读 `--dur-spring` / `--mac-ease`，`prefers-reduced-motion` 下不做。
+- CSS 只留合成线程能跑的过渡：`opacity` 与 `rotate`（倾角从 `transform` 挪到独立的 `rotate` 属性）。当前卡的 `--mac-shadow-window` 画在 `::after` 上，只淡入 `opacity`。入场动画改挂 `.enter`，新建卡片才有、`animationend` 就摘。
+- 卡片动作条从玻璃换成实底 `--panel`：底下是不透明的卡片，`backdrop-filter` 什么也透不出，却让每帧补间都重算一遍模糊。`paintThumbActions()` 按「归档 / 待确认 / 锁定 / 提示」签名跳过未变化的重画，流式输出期间不再每次 `render` 都重建两颗图标。
+
+**为什么不是给所有卡片统一一个布局尺寸、只用 `scale` 区分当前卡。** 那样非当前卡的字会被缩到 9px 上下，卡片间距也只能靠负外边距凑，外观会变；FLIP 保留原来的最终版式，只在 260ms 的补间里文字略有拉伸。
+
+**代价 / 可改。** 卡片的背景色 / 边框色切换不再渐变（被 FLIP 补间盖住，看不出来）；悬停改边框也是瞬变。补间过程中卡片内部（状态文案出现、内边距）直接是终态，靠缩放过渡。以后给 `.stage-thumb` 加过渡前先看 `stage-switch` 探针第 1 条：只许合成属性。
+
+**验证。** `node probes/stage-switch.mjs`（fixture 桥 + 5 张卡，断言过渡属性只剩 `opacity, rotate`、切换时起的是只含 `translate` / `scale` 的 WAAPI 动画且没有 `CSSAnimation` 重放、4x 降速下 450ms 动画窗口重排 ≤ 5 次；实测从旧构建的 9–13 次 / 约 13ms 降到 2–3 次 / 约 2–3ms，前几次含切会话本身的排版）；`STAGE_SWITCH_BASE=<旧检出>` 只量不判可出对照数字。样式重算次数只打印：合成线程上的过渡与对话气泡的 `mac-bubble-in` 也会让 Chrome 每帧在主线程记一次轻量更新，不代表掉帧。`node probes/manage-ui.mjs` 回归缩略卡动作；`npm --prefix web run typecheck` 全过。

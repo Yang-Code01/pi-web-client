@@ -211,19 +211,35 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb {
   background: var(--panel);
   color: var(--text);
   box-shadow: var(--mac-shadow-panel);
-  transform: rotate(var(--tilt, 0deg)) scale(0.98);
+  /* D593：切换时只过渡合成线程能跑的属性（opacity / rotate）。尺寸与位置的变化由 stage-flip.ts 用 FLIP
+     补间 translate / scale；不要再给 width / height / padding / box-shadow / transform 加 transition——
+     它们每帧都要重排或重绘；background-color / border-color 也不加——合成线程跑不了，每帧要在主线程
+     重算一次样式。切会话时主线程正忙着画对话窗，这些动效就一顿一顿的。 */
+  rotate: var(--tilt, 0deg);
+  transform: scale(0.98);
   transform-origin: left center;
+  contain: layout style;
   transition:
-    width var(--dur-spring) var(--mac-spring),
-    height var(--dur-spring) var(--mac-spring),
-    padding var(--dur-spring) var(--mac-spring),
     opacity var(--dur-2) var(--mac-ease),
-    transform var(--dur-spring) var(--mac-spring),
-    background-color var(--dur-2) var(--mac-ease),
-    border-color var(--dur-2) var(--mac-ease),
-    box-shadow var(--dur-2) var(--mac-ease);
+    rotate var(--dur-spring) var(--mac-spring);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.enter {
   animation: stage-thumb-in var(--dur-2) var(--mac-ease) backwards;
   animation-delay: calc(var(--i, 0) * 30ms);
+}
+/* 当前卡片更深的窗口投影画在伪元素上、只淡入淡出 opacity，不逐帧重绘模糊阴影。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--mac-shadow-window);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active::after {
+  opacity: 1;
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:nth-child(3n + 1) {
   --tilt: -1.4deg;
@@ -245,10 +261,9 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active {
   padding: 11px 14px;
   opacity: 1;
   --tilt: 0deg;
-  transform: rotate(0deg) translateX(4px) scale(1);
+  transform: translateX(4px);
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   background: var(--panel-2);
-  box-shadow: var(--mac-shadow-window);
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-main {
   appearance: none;
@@ -278,9 +293,8 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-acts {
   padding: 1px;
   border: 0.5px solid var(--mac-glass-line);
   border-radius: 8px;
-  background: var(--mac-glass-strong);
-  -webkit-backdrop-filter: var(--mac-blur);
-  backdrop-filter: var(--mac-blur);
+  /* 卡片本身是实底，这里铺玻璃也透不出东西，反倒让卡片 FLIP 补间的每一帧都重算一遍背景模糊。 */
+  background: var(--panel);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-1) var(--mac-ease);
