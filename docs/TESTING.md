@@ -53,7 +53,7 @@ node probes/term-clipboard.mjs                                        # 终端�
 node probes/term-dialog.mjs                                           # 终端浮窗：拖动 / 缩放 / 最小化 / 刷新后几何仍在（桩桥 + 真 Chromium）
 node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
 node probes/viewer-split.mjs                                         # 预览面板宽度：拖到最窄关闭/全屏仍在屏内、拖到盖住聊天区自动全屏、退出全屏回默认宽度（D121）
-node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、无注入靠宽限、iframe 内跳页重新挂（D596，桥的 openPreview/serveRaw + 真 Chromium）
+node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、load 早出画晚不提前摘、≥4MB 靠宽限、iframe 内跳页重新挂（D596，桥的 openPreview/serveRaw + 真 Chromium）
 node probes/session-starting.mjs                                     # pi 正在启动：状态行说清楚、输入框禁用、起来后恢复（D122，桩桥 + 真 Chromium）
 node bridge/tests/run-lifecycle.mjs                                   # 一轮的边界：重试期间不算空闲、停止清队列、长压缩不超时（假 pi，不花模型调用，需先 build:bridge）
 node bridge/tests/session-dirs.mjs                                    # 会话目录解析顺序与列表不截断（D73）

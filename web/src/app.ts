@@ -7875,7 +7875,7 @@ export class App {
     }
     const url = rawUrl(info);
     if (info.kind === "html" && v.mode === "render") {
-      mountHtmlFrame(v, info, url, body);
+      mountHtmlFrame(v, info, url);
       return;
     }
     if (info.kind === "image") {

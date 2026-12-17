@@ -9,14 +9,17 @@
  * 注入的脚本只有一份。
  *
  * 段：
- *   1. `/raw` 的 html 里真的带 pi-painted 上报脚本（+ CSP sandbox 头）。
+ *   1. `/raw` 的 html 里真的带 pi-painted 上报脚本（+ CSP sandbox 头）；`openPreview` 给的 `navScript` 标记
+ *      按桥的注入阈值（< 4 MB）算：小 html 是 true，≥4 MB 不注入的没有。
  *   2. 慢页面（阻塞解析的外链脚本拖 600 ms）：占位立刻挂上、刚挂上 opacity 是 0 / animation-delay
  *      0.2s；之后转圈与「正在渲染页面…」淡入到可见、底色是 `--bg` 不是白；页面出画（慢脚本回来、
  *      两帧 rAF 后报 pi-painted）才摘，且不是立刻摘的。
  *   3. 快页面：占位同样延迟淡入，出画即摘。
- *   4. 没有注入脚本的页面（桥 ≥4 MB 不注入，这里用 route 模拟）：iframe load 之后的宽限兜底
- *      会把占位摘掉，不会一直挂着。
- *   5. iframe 里点链接跳去另一份 html：占位重新盖回来，等新页面自己报 pi-painted 再摘，标题跟着换。
+ *   4. 注入过脚本的页面 load 后主线程被占住（load 回调里排个 1.2 s 忙等）：load 早、出画晚时，
+ *      占位必须等 pi-painted（load 后 600 ms 的宽限不能拿来摘它，D596 评审），不能提前变回白屏。
+ *   5. 桥不注入脚本的页面（真的写一份 4.3 MB html，`navScript` 不是 true）：靠 `load` 后 600 ms
+ *      宽限兜底摘掉。
+ *   6. iframe 里点链接跳去另一份 html：占位重新盖回来，等新页面自己报 pi-painted 再摘，标题跟着换。
  *
  * Run: npm --prefix web run build && node probes/html-preview-loading.mjs
  */
@@ -38,7 +41,8 @@ const ROOT = scratch("html-preview-loading");
 const FIX = path.join(ROOT, "fixtures");
 const SLOW = path.join(FIX, "slow.html");
 const FAST = path.join(FIX, "fast.html");
-const FALLBACK = path.join(FIX, "fallback.html");
+const STALL = path.join(FIX, "stall.html");
+const BIG = path.join(FIX, "big.html");
 const VIEWPORT = { width: 1440, height: 900 };
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -76,9 +80,18 @@ fs.writeFileSync(
   '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>快页</title></head><body><h1>快页</h1></body></html>',
   "utf8",
 );
+// load 早、出画晚：页面把 `requestAnimationFrame` 换成每次延 500 ms 的版本，navScript 那两帧 rAF
+// 要 1 s 才跑完（load 早早就发完了）；旧的 600 ms 宽限会在 pi-painted 之前把占位提前摘掉。
 fs.writeFileSync(
-  FALLBACK,
-  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>无注入</title></head><body><h1>无注入</h1></body></html>',
+  STALL,
+  `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>停页</title></head>
+<body><h1>停页</h1><script>window.requestAnimationFrame = function (cb) { return setTimeout(cb, 500); };</script></body></html>`,
+  "utf8",
+);
+// 超过桥的 4 MB 注入阈值：`/raw` 不注入 navScript，收不到 pi-painted。
+fs.writeFileSync(
+  BIG,
+  `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>大页</title></head><body><h1>大页</h1><!--${"x".repeat(4_300_000)}--></body></html>`,
   "utf8",
 );
 
@@ -254,6 +267,9 @@ try {
     "响应还是 CSP sandbox",
     rawResp.headers.get("content-security-policy") ?? "(none)",
   );
+  check(slowInfo.navScript === true, "小 html 的 PreviewInfo 带 navScript:true", JSON.stringify(slowInfo.navScript));
+  const bigInfo = openPreview({ cwd: REPO, file: null }, BIG);
+  check(bigInfo.navScript !== true, "≥4 MB 的 html 没有 navScript（桥不注入）", JSON.stringify(bigInfo.navScript));
 
   await page.evaluate(WATCH);
 
@@ -310,28 +326,29 @@ try {
   check(true, "快页面挂→摘走完");
   check((await page.locator(".viewer-name").innerText()) === "fast.html", "标题是 fast.html");
 
-  // ------------------------------------------------------------ 4. 没注入脚本的页面：load 后宽限兜底
-  log("4. 没有 pi-painted 的页面（route 掉注入脚本）：load 之后宽限兜底会摘");
-  await page.route("**/raw/**/fallback.html", (route) =>
-    route.fulfill({
-      status: 200,
-      headers: {
-        "content-type": "text/html",
-        "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads",
-        "cache-control": "no-store",
-      },
-      body: fs.readFileSync(FALLBACK, "utf8"),
-    }),
-  );
-  const tFb = Date.now();
-  await open(FALLBACK, await addedCount());
-  await until(loaderGone, 6000, "loader removed by grace fallback");
-  const fbMs = Date.now() - tFb;
-  check(fbMs >= 400 && fbMs < 5000, "宽限兜底摘掉了占位（不是一直挂着，也不是立刻）", `${fbMs}ms`);
-  check((await page.locator(".viewer-name").innerText()) === "fallback.html", "标题是 fallback.html");
+  // ------------------------------------------------------------ 4. load 早、出画晚：宽限不能提前摘
+  log("4. 注入过脚本的页面两帧 rAF 被拖到 load 后 ~1s：占位要等到 pi-painted，不能被 600ms 宽限提前摘掉");
+  const tStall = Date.now();
+  await open(STALL, await addedCount());
+  await sleep(750);
+  const stillThere = await page.evaluate(() => document.querySelector(".viewer-body .viewer-frame-load") !== null);
+  check(stillThere, "load 后 750 ms 占位还在（没被 600 ms 宽限提前摘掉）");
+  await until(loaderGone, 6000, "loader removed after stall page painted");
+  const stallLife = Date.now() - tStall;
+  check(stallLife >= 850, "两帧 rAF（1 s）跑完、pi-painted 到了才摘", `${stallLife}ms`);
+  check((await page.locator(".viewer-name").innerText()) === "stall.html", "标题是 stall.html");
 
-  // ------------------------------------------------------------ 5. iframe 内导航：占位重新盖回来
-  log("5. iframe 里点链接去另一份 html：占位重新挂回，等新页报 pi-painted 再摘");
+  // ------------------------------------------------------------ 5. 桥不注入脚本的 ≥4 MB 页面：load 后宽限兜底
+  log("5. ≥4 MB html（桥不注入脚本）：load 后 600 ms 宽限兜底摘掉");
+  const tBig = Date.now();
+  await open(BIG, await addedCount());
+  await until(loaderGone, 8000, "loader removed by grace fallback for big html");
+  const bigMs = Date.now() - tBig;
+  check(bigMs >= 400 && bigMs < 6000, "宽限兜底摘掉了占位（不是一直挂着，也不是立刻）", `${bigMs}ms`);
+  check((await page.locator(".viewer-name").innerText()) === "big.html", "标题是 big.html");
+
+  // ------------------------------------------------------------ 6. iframe 内导航：占位重新盖回来
+  log("6. iframe 里点链接去另一份 html：占位重新挂回，等新页报 pi-painted 再摘");
   await open(SLOW, await addedCount());
   await until(loaderGone, 6000, "slow page loaded for nav");
   const frame = page.frames().find((f) => f.url().includes("slow.html"));
