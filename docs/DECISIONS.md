@@ -11775,7 +11775,116 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** 新增 `probes/term-clipboard.mjs`（真桥 + 真 PowerShell + Playwright）：量 `Ctrl+V`（`term.input` 收到剪贴板文字、回车后 shell 回显并输出）、`Ctrl+Shift+V`、合成多行中文 paste、输出到达时 `.term-blk-run` 在没碰头部的情况下亮起再回空闲、拖选后 `Ctrl+C` 复制到剪贴板且不发 `^C`、无选区 `Ctrl+C` 仍发 `\x03`。修复前跑同一探针：Ctrl+V 只发 `\u0016`、状态点一直是 `term-blk-idle`（红）；修复后全绿。`probes/terminal-multi.mjs` 由 4 项失败回到全绿；`npm run typecheck` 全过。
 
 
-## D592 内网通游戏页第三个页签「铁幕黄昏」：一局制 FPS，离线单文件页 + 页签区同源 iframe（用户 2026-12-16 起）
+## D592 台前调度追加管理与垃圾箱入口，左侧缩略卡片支持归档 / 删除（#1047）
+
+**问题。** 台前调度打开后左栏只留「开新会话」「台前调度」和缩略卡片，主页面左栏的「垃圾箱」「管理」与卡片上的归档 / 删除都随 hidden 的 `manage-bar` / 会话卡片一起消失；用户想整理会话只能先退出台前调度，缩略卡片也只能切换、不能就地归档或删除。
+
+**决定。**
+- 「正在工作」标题行右侧（`.stage-head-acts`）加「垃圾箱」「管理」两颗 `.stage-head-btn`，分别调 `StageHost.actions.manager.open("trash" | "list")` 打开主页面同一扇 `SessionManager` 面板对应视图；面板关闭后 `pi.stage` 不变、仍停在台前调度。
+- 缩略卡片根节点从单个 `<button class="stage-thumb">` 改成 `div.stage-thumb` + 主体按钮 `button.stage-thumb-main` + 绝对定位的 `.stage-thumb-acts`（归档 / 取消归档 + 删除），避免按钮嵌套；主体保留 `aria-current` 与整卡点击区域。动作按钮平时 `opacity:0; pointer-events:none`，在 `:hover` / `:focus-within` / `.active` 时显示，不占布局、不改卡片尺寸；隐藏时仍在 Tab 序里以触发键盘聚焦。
+- 归档与删除复用 App 已有流程：`StageHost.actions` 就是 App 本体实现的 `StageActions` 接口，直接调 `archiveIds([id], on)`、`deleteOne(id)` 并读共享 `cardDelArm`（同一份 4 秒两步删除状态，不另起计时器）/ `manage.archived`；禁用与提示复用 `SessionManager.deleteBlocked()` / `deleteWhy()`。归档 / 删除当前会话后的落点仍由现有 `switchAfterArchive()` / `session.gone` 处理（右邻 → 左邻 → 空态），台前调度不复制判断。
+- 卡片状态在每次 `StageView.render()` 时随 `updateThumb()` 重画（含归档图标、删除待确认文案 / 禁用、`aria-label`）。
+
+**为什么不是缩略卡片内部再套两颗按钮，或在 `StageView` 里另写一套归档 / 删除判定。** `<button>` 不能嵌套，拆出主体按钮和兄弟动作按钮既保语义也保整卡可点；另写判定会与主页面的「归档当前会话落点」「运行中先停止再删」「终端占用删不掉」分叉。
+
+**代价 / 可改。** 台前调度左栏不放过滤输入框；缩略卡片只加归档与删除，不放置顶 / 重命名 / 批量操作；隐藏动作按钮在 Tab 序里（键盘可达的代价）。为了让 `StageView` 不复制状态且 `app.ts` 不增行，`StageActions` 接口直接由 App 实现（`openFromList` / `archiveIds` / `deleteOne` / `renderAll` / `manager` / `manage` / `cardDelArm` 改为公开成员）。若以后加更多动作，放 `.stage-thumb-acts` 并沿用同一显隐规则。
+
+**验证。** `node probes/manage-ui.mjs`（扩展原会话管理探针：真实一次性桥 + 临时状态目录 + Chromium，覆盖主页面置顶 / 拖拽 / 管理面板归档还原与两步删除、过滤，以及台前调度标题行「管理」「垃圾箱」入口、缩略卡片动作悬停显隐与零尺寸变化、锁定会话删除禁用、归档非当前 / 当前卡片、4 秒待确认复位与两步删除、面板关闭后仍在台前调度、刷新保持、窄栏退回再拉宽恢复）；`npm --prefix web run typecheck`（i18n / UI 规范 / 体积守卫）与 `npm run typecheck` 全过。
+
+## D593 台前调度切会话的动效改成 FLIP + 合成线程属性（用户 2026-12-17「台前调度左边切换的时候动效卡顿，要求性能提升」）
+
+**现象与根因。** 切会话时缩略卡片要从 168×86 长到 200×108、别的卡片挪位置，原来靠 CSS 直接过渡 `width` / `height` / `padding` / `box-shadow` / `transform` / 背景色 / 边框色。前三个每帧重排整条缩略条，阴影每帧重绘模糊，颜色每帧在主线程重算样式；而点卡片的同一个任务里 `openFromList()` 还在渲染新会话的对话窗——主线程一忙，这些主线程动画就一顿一顿的。另外入场动画 `stage-thumb-in` 挂在基类上，`insertBefore` 挪动卡片时会把它从头重放（卡片先闪成透明再淡入）。`probes/stage-switch.mjs` 在 4x CPU 降速下量旧构建：每次切换后 450ms 内重排 9–13 次。
+
+**决定。**
+- 布局一步到位，尺寸 / 位置的变化交给 `web/src/stage-flip.ts` 做 FLIP：`StageView.render()` 只在「当前会话 + 卡片顺序」签名变了时先 `getBoundingClientRect()` 量旧外框（含正在跑的补间，连点时从当前位置接着走），改完 DOM 再量新外框，用 WAAPI 补间独立变换属性 `translate` / `scale`（它们和 CSS 的 `transform` / `rotate` 各自生效、在合成线程上跑）。`#app` 的 zoom 用缩略条的视觉宽 ÷ 布局宽折回布局 px。时长 / 曲线读 `--dur-spring` / `--mac-ease`，`prefers-reduced-motion` 下不做。
+- CSS 只留合成线程能跑的过渡：`opacity` 与 `rotate`（倾角从 `transform` 挪到独立的 `rotate` 属性）。当前卡的 `--mac-shadow-window` 画在 `::after` 上，只淡入 `opacity`。入场动画改挂 `.enter`，新建卡片才有、`animationend` 就摘。
+- 卡片动作条从玻璃换成实底 `--panel`：底下是不透明的卡片，`backdrop-filter` 什么也透不出，却让每帧补间都重算一遍模糊。`paintThumbActions()` 按「归档 / 待确认 / 锁定 / 提示」签名跳过未变化的重画，流式输出期间不再每次 `render` 都重建两颗图标。
+
+**为什么不是给所有卡片统一一个布局尺寸、只用 `scale` 区分当前卡。** 那样非当前卡的字会被缩到 9px 上下，卡片间距也只能靠负外边距凑，外观会变；FLIP 保留原来的最终版式，只在 260ms 的补间里文字略有拉伸。
+
+**代价 / 可改。** 卡片的背景色 / 边框色切换不再渐变（被 FLIP 补间盖住，看不出来）；悬停改边框也是瞬变。补间过程中卡片内部（状态文案出现、内边距）直接是终态，靠缩放过渡。以后给 `.stage-thumb` 加过渡前先看 `stage-switch` 探针第 1 条：只许合成属性。
+
+**验证。** `node probes/stage-switch.mjs`（fixture 桥 + 5 张卡，断言过渡属性只剩 `opacity, rotate`、切换时起的是只含 `translate` / `scale` 的 WAAPI 动画且没有 `CSSAnimation` 重放、4x 降速下 450ms 动画窗口重排 ≤ 5 次；实测从旧构建的 9–13 次 / 约 13ms 降到 2–3 次 / 约 2–3ms，前几次含切会话本身的排版）；`STAGE_SWITCH_BASE=<旧检出>` 只量不判可出对照数字。样式重算次数只打印：合成线程上的过渡与对话气泡的 `mac-bubble-in` 也会让 Chrome 每帧在主线程记一次轻量更新，不代表掉帧。`node probes/manage-ui.mjs` 回归缩略卡动作；`npm --prefix web run typecheck` 全过。
+
+## D594 台前调度对话窗三颗窗口灯：按系统摆放 + 归档 / 调宽 / 整页全屏（#1050）
+
+**问题。** 台前调度对话窗标题栏的三颗红黄绿灯只是 `aria-hidden` 的装饰圆点，点了没反应：想在台前调度里归档当前会话、调整对话窗宽度或整页全屏都没有入口；而且三颗灯固定在左上角，只符合 macOS 习惯，Windows / Linux 等用户习惯窗口按钮在右上角、关闭贴最右。
+
+**决定。**
+- 三颗灯改成真 `<button>`（`title` / `aria-label` 走 i18n，补齐 en / ja；hover / 聚焦只提亮，保持三色圆点、不画小符号）。平台看浏览器所在系统（`navigator.userAgentData.platform` → `navigator.platform` → `navigator.userAgent`）：仅 macOS 桌面摆左侧（红黄绿），Windows / Linux / iPad / Android / 未知摆右上并镜像成绿黄红（DOM 顺序与视觉顺序一起镜像，Tab 顺序一致，红贴最右），结果落 `html[data-stage-lights]`；iPadOS 的 `MacIntel` + 触摸点不算 macOS。标题栏网格两侧等宽 52px，灯在左 / 右标题都居中。
+- 红灯 = 归档当前会话：调现有 `StageActions.archiveIds([currentId], true)`，落点沿用现有 `switchAfterArchive`（右邻 → 左邻 → 空态），留在台前调度；空态或当前会话已在归档里时禁用（空态显示「没有可归档的会话」）；不新增确认步骤。
+- 黄灯 = 调宽开关：只存在视图内存（默认收，切会话 / 退出台前调度 / 刷新都收起）；点亮后对话窗右缘出现 `.stage-chat-grip` 竖拖柄（9px 命中区 + 1px 线，hover / 拖动用强调色），向右拖变宽、向左拖变窄，窗保持居中；宽度写 `html` 的 `--stage-chat-w`，clamp 520px ~ 对话窗所在列宽（`.main` 网格第 2 轨），默认 940px；宽度记在 `localStorage` 的 `pi.stageChatW`（刷新 / 切会话保留）；右栏展开时按剩余列宽视觉 clamp 且不覆盖记住值，收起右栏 / teardown 时恢复记住的宽度；空态可用。
+- 绿灯 = 整页全屏（等效 F11）：对 `documentElement` 调 `requestFullscreen()`，`fullscreenchange` 同步按钮激活态与「全屏 / 退出全屏」文案；再点调 `exitFullscreen()`，Esc / 浏览器退出走同一事件同步；全屏是页面级状态，切会话 / 红灯归档不退出全屏；空态可用；`fullscreenEnabled === false` 或请求被拒时经 `StageHost.toast`（复用 App 的 `flashToast`）提示「浏览器不允许全屏，请按 F11」，不降级改布局。
+- `StageHost` 增加 `toast` 出口；`app.ts` 只加一行传参并用删除一个空行抵消，满足体积棘轮。
+
+**为什么不是红灯关闭窗口 / 黄灯最小化 / 绿灯铺满对话窗。** 网页里没有系统级窗口可关 / 最小化；红灯接现有归档流程、黄灯按用户要求映射成「出现调节左右拖动条」的宽度调节、绿灯按用户要求等效 F11 整页全屏；边界行为（空态、全屏被拒、宽度记忆）一并定死，不静默降级。
+
+**代价 / 可改。** 黄灯拖柄在右栏展开时拖动不写记忆值；宽度只存一个全局值，不按会话记忆；灯保持原来的 9px 圆点外观（不画 hover 小符号）；不拦截也不感知浏览器自身 F11 进入的全屏。
+
+**验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D595 台前调度窗口灯修正：绿灯改成按 F11 提示，黄灯拖柄点亮即显形（#1050 后续，取代 D594 的绿灯一条）
+
+**问题。** 合并 #1051 后用户实测两处：① 绿灯走 `documentElement.requestFullscreen()` 与 F11 不一致——网页的 Fullscreen API 进的是「标签页全屏」，鼠标到顶部出浏览器自己的圆形 X 退出按钮（没有标签栏）；F11 是浏览器级全屏，网页脚本无权触发，`navigationUI` 在桌面 Chromium 也只映射 Android 导航栏偏好。② 黄灯点击后其实已生成 `.stage-chat-grip`，但 1px 竖线默认 `background: transparent`、只在 hover 到 9px 命中区才染强调色，看起来像「点了没反应」。
+
+**决定。**
+- 绿灯不再调 Fullscreen API：去掉 `requestFullscreen` / `exitFullscreen` / `fullscreenchange` 监听与激活态；按钮 `title` / `aria-label` 改为「全屏（按 F11）」，点击经现有 `StageHost.toast` 提示「浏览器不允许网页触发全屏，请按 F11」。行为与 F11 一致（用户自己按 F11 进浏览器级全屏，顶部悬停显示标签栏）。
+- 黄灯点亮后的拖柄立即显形：保留 9px 命中区；`::after` 1px 竖线默认用强调色 45% 混合；新增 `::before` 中部 3×44px 强调色把手（圆角 999px、静态不位移，hover / 拖动只提亮）。再点黄灯收起。
+
+**为什么不是桥模拟 F11 或改成本页最大化。** 桥模拟 F11 只在本机 Windows 前台有效、远程 / 多客户端不可靠还抢焦点；本页最大化不隐藏浏览器 chrome 也不是 F11。用户确认改走 F11 提示（问句四选一选了「提示按 F11」）。
+
+**验证。** `node probes/stage-lights.mjs`（⑤ 改为验证绿灯 title 含 F11、点击出含「F11」的 toast、不调用 `requestFullscreen`、不进全屏；④ 增加「黄灯点亮即出现可见拖动条」的 ::before / ::after 颜色断言；其余平台 / 归档 / 调宽断言保持）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D596 会话分享洗掉 provider 连接绑定的重放痕迹，接完能继续聊（用户 2026-12-17「接着内网通好友发送的会话记录继续聊天会失败」）
+
+**问题。** 内网通好友发来一条会话记录，接收站点点「基于它新建会话」后发第一句话就报 `模型调用出错: github-copilot API error (401): {"message":"input item ID does not belong to this connection",...}`。根因是 Copilot Responses 的 assistant 条目里带着连接绑定的 item state：`thinkingSignature` 是带 `id` + `encrypted_content` 的 reasoning item，`textSignature` 带 `id`，工具调用 id 形如 `callId|itemId`。分享只是把条目原样抄进快照、再 `forkFrom` 复制，接收端用自己的 Copilot 连接重放时，服务端发现这些 item id 不是本连接签发的就 401。
+
+**决定。**
+- `bridge/src/peer-session-share.ts` 增 `portableEntries`：assistant 的 thinking 去掉 `thinkingSignature`（保留 thinking 文本；`redacted` 块整条丢掉）、text 去掉 `textSignature`、toolCall 去掉 `thoughtSignature` 与 `|itemId` 后缀（toolResult 的 `toolCallId` 同步去掉后缀），并删掉 `responseId`。
+- 发送端 `writeBranchSnapshot` 与发送前统计 `shareStats` 都先洗再算字节 / 写快照（卡片上的字节数与实际文件一致）；接收端 `forkSharedSession` 在 `forkFrom` 之后补洗一遍，旧版客户端发来的文件也能继续聊。旧版已经接受的会话：接受 sidecar 记 `portable: true`，旧记录没有这个字段，重新点「基于它新建会话」返回 `dup` 时补洗已有会话文件并补记标记。
+
+**为什么不是改 pi 或给 provider 加重试。** 条目里没有记录是哪条连接签发的，接收端无法区分「本连接有效 state」与「别人的 state」；会话分享本来就是跨机器 / 跨账号场景，源头的连接绑定 state 对接收端一律无效。pi 自己的会话过期（约 30 天）是另一个问题，不在这次分享修复范围。
+
+**代价 / 可改。** 接收端历史里的 thinking 文本仍在，但不会再作为 reasoning item 重放（跨账号本来也解不开）；旧快照下载后手动 `/import` 的文件不经 `forkSharedSession`，仍是旧行为。
+
+**验证。** `npm run test:session-share`（新增 `bridge/tests/session-share-replay.mjs`：真实 pi + 本地假 Copilot 端点，fork 出的会话里若还带连接绑定 item state 就按 Copilot 口径回 401；修复前该测试红并复现了原报错，修复后继续聊天成功；另断言快照 / fork / 旧文件 fork 都洗掉了签名与 `|itemId`、重复接受补洗旧文件并记 `portable` 标记，发送端原文件不改）。
+
+## D597 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
+
+**现象与根因。** 点开 147 KB 的 html 原型预览，面板头部与文件名早就画好了，正文却是一片白，过 1–3 秒整页才出来。量下来（有头 Chromium + 桥自己的 `/raw`）：iframe 插入后 20–30 ms 发出请求，页面自己 146 KB 里 110 KB 的内联脚本要跑 ~140 ms、样式与排版 ~110 ms、整屏模糊 / 玻璃滤镜再栅格 ~230 ms，冷启 ~0.5 s，机器忙时到秒级。这些全在被打开的页面自己那儿；而 `.viewer-body.frame` 衬的是 `--media-paper`（白纸，不跟主题走），加载期间既没有字也没有转圈，看着就是白屏 / 卡死，深色主题下尤其刺眼。
+
+**决定。**
+- **占位**：html 预览的 iframe 上面盖一层 `.viewer-frame-load`（新模块 `web/src/viewer-html.ts` 跟 iframe 一起挂）：底色 `var(--bg)`（立刻盖住白屏，跟主题走），中间 `.viewer-msg` 是转圈 +「正在渲染页面…」（en / ja 补译），`animation: frame-load-in` 带 200 ms 延迟并从透明淡入 —— 本地小页面在这之前就画完、整层直接摘掉，不会闪出加载提示；慢的页面 200 ms 后才露出来。
+- **何时算画完**：桥给 `/raw` 的每份 html 注入的 `navScript` 加一段 `pi-painted`：`load` 之后两帧 `requestAnimationFrame` 往父页面 post `{t:"pi-painted", tk}`（token 认人，和 `pi-nav` / `pi-y` 同一套）；父页面收到后等下一帧再摘占位（消息在页面的 rAF 里发出，那一帧还没落屏）。iframe 里点链接跳去另一份 html 时（`trackRawNav`）占位先盖回来，等新文档自己报。
+- **兜底按「桥会不会注入脚本」分开**：`/api/preview` 的 `PreviewInfo` 带一个 `navScript: true`（只在 `kind === "html"` 且文件 < 4 MB、`/raw` 会注入脚本时给；阈值和 `serveRaw` 共用 `NAV_SCRIPT_MAX_BYTES`）。注入过的页面等 `pi-painted`，`load` 后只留 **4 s** 兜底（页面把 rAF / postMessage 弄坏时不至于挂满 12 s）——不能给 600 ms：页面自己的 load 脚本 / 长任务会把那两帧 rAF 往后推，600 ms 宽限会早于 `pi-painted` 把占位摘掉、白屏又回来（评审 C1）；桥不注入的（≥4 MB）`load` 后 600 ms 摘。总上限 12 s。换文件 / 换 pane / 关面板 / `paintViewer` 重画前都清计时器并摘占位。
+- `app.ts` 里原来散着的 iframe 构造搬进 `viewer-html.ts`，行数不增反减（15542 → 15531，已 `size-budget -- --tighten`）。
+
+**为什么不是给页面加个转圈或想办法缩短加载。** 加载时间的大头在被打开的页面自己（脚本、排版、滤镜栅格），应用这边不碰用户 HTML 的内容；能做的只有把「一片白」换成明确的状态反馈。延迟 200 ms 淡入是为了小页面不闪；底色用 `--bg` 而不是 `--media-paper` 是让等待期的底色跟主题走，深色主题下不再突然白一下。
+
+**代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；小页面在摘掉前仍会露一瞬 `--bg` 底色块（跟面板同色，不再是白纸）；iframe 内跳页时，旧文档若在点击前还没报过 `pi-painted`，它晚到的那一声会提前摘掉新占位（要极快点进未加载完的页面里的链接才碰得到，影响只是一下占位）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时走 `load` 后的宽限（比实际出画可能略早或略晚一点）。
+
+**验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；小 html 的 `openPreview` 带 `navScript: true`，≥4 MB 的没有；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；注入过脚本的页面把两帧 rAF 拖到 `load` 后 ~1 s（`load` 早、出画晚）时占位还在、等 `pi-painted` 到了才摘（把宽限改回 600 ms 这条会红）；真的 4.3 MB html（桥不注入）靠 `load` 后 600 ms 宽限摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。
+
+## D598 SSH 对话框与三台 AI 服务器监视（入口在界面元素默认隐藏；密码 DPAPI + 私钥并存；主机密钥完全不校验；MCP 首次默认关）
+
+**问题。** 连服务器只能用命令行 `ssh`，传文件、改文件、记命令都靠人背；三台 AI 推理服务器（`172.28.1.33` / `172.28.1.73` / `10.6.2.192`）另有一套独立 Python 监视工具（`E:\yqm\ai-study\gpu_monitor_20261201_v2`，8710 端口 + 独立 ssh 密钥），要另起进程、另看一个页面。
+
+**决定。**
+- **入口**：稳定 id `ssh`，文案「SSH」，进 `web/src/chrome.ts` 的 `CHROME_IDS` / `DEFAULT_HIDDEN` 与桥端白名单（`bridge/src/extmgr.ts`），**默认不显示**；点亮后顶栏出现按钮，点开专用对话框（**不是终端视图**，也不放在「本机管理」）。只有本机与局域网能用：公网隧道下 `/api/ssh*` 一律 403，`/mcp/ssh` 只接受回环。
+- **凭据**：自建服务器存 `<state>/ssh/servers.json`；密码与 sudo 密码走 `dpapi.ts` secret 文件（Windows DPAPI，其余平台 600），视图只有 `hasPassword` / `hasSudoPassword`；私钥路径与密码**并存**（`auth: "key"` 时带 `-i` + `IdentitiesOnly=yes`）。三台 AI 服务器写死在 `ssh-store.ts`（带 `monitor: true` 与各自日志 / 模型参数），不能改也不能删。
+- **执行**：`bridge/src/ssh-exec.ts` 用 `node-pty` 跑系统 `ssh` / `scp`（不引 ssh2、不依赖 sshpass），pty 里自动喂密码 / sudo 提示，尾部用 `__SSH_END__<码>__` 标记解析退出码；Windows 远端命令走 `powershell -NoProfile -EncodedCommand`。**主机密钥完全不校验**（`StrictHostKeyChecking=no`、`UserKnownHostsFile=/dev/null`），也不改 `~/.ssh/config`。代价：不防中间人攻击，只适合可信局域网 —— 换机器/换网络前要自己心里有数。
+- **主机仪表盘**：常用动作做成整页可视化卡片（概况 / 磁盘 / 内存 / 进程 / 服务 / 端口 / 日志 / 自定义命令 / AI 操作记录），每卡「重新取数」「看命令」；**下方深色命令行输出区默认不渲染**，点「看命令」或执行自定义命令才滑出，头部 `标签 $ 命令`，可复制、可关闭。内置动作全只读，Linux / Windows 各一套。自定义命令（名称 + 命令 + 执行前确认，默认勾）存 `<state>/ssh/commands.json`（写死的三台也能加），网页执行前弹确认，MCP 走 `ssh_action` 的 `commandId`。
+- **文件区**（照 chat 文件弹层重做）：面包屑 +「此电脑」盘符 / 根目录列表（Windows `Get-PSDrive` 切盘）、路径框 Enter 跳转、筛选框、每行勾选框（文件与文件夹）+ 全选当前目录 + 底部「引用 N 项」把 `user@host:绝对路径` 插进输入框；点文件 / 预览先把远程文件缓存到 `<state>/ssh/preview/<id>/` 再调本项目自带的预览面板（收起 SSH 对话框，重开回原目录）；列目录 / 上传 / 下载 / 新建文件夹 / 重命名 / 删除（确认）/ 改权限（Linux；Windows 隐藏）/ 编辑保存。读文本上限 2 MB；保存带基准 `mtime`，服务器文件变了回 409 `conflict`，页面给「载入服务器版本 / 强制覆盖」。系统类型 `auto` 的服务器首次打开时 `POST /api/ssh/detect`（远端 `uname -s`）探测 Linux / Windows 并落库，之后可手动改。
+- **监视搬进桥**：`bridge/src/ssh-monitor.ts` + 内嵌 `agent.py` 原文（`ssh-agent-src.ts`），每台一条持久 ssh 从 stdin 注入远端 `python3`，每 5 秒收 NDJSON；桥聚合（15 分钟历史、1500 行日志）后经 WS 帧 `ssh.monitor` 推页面，断线按 `retryMs` 重连。日志面板照 `ai-study` 的 `humanize()` / `pushLog()` 移植（`web/src/ssh-log.ts`），中文易读 + 上色 + 连续同类进度行原地合并，控件「看原文/看易读、暂停/继续、折叠/展开、自动滚动」；**不做正则过滤输入框**，译文不走 `tr()`（不随界面语言切）。
+- **AI / MCP**：桥内回环 HTTP MCP 端点 `/mcp/ssh`（照 D562 的 `e2e/mcp.ts`），登记 pi 全局 `mcp.json`（服务名 `ssh`、工具 `mcp__ssh__*`、exposure deferred）；**首次登记写 `enabled: false`**，之后重启不覆盖用户的 `enabled`，开关复用 设置 → 插件与 MCP 里现成的启停（已开会话需重载）。工具 7 个：`ssh_servers` / `ssh_action` / `ssh_exec` / `ssh_read_file` / `ssh_write_file` / `ssh_upload` / `ssh_download`，不回传密码 / 私钥；危险命令走 `approval-gate.ts` 的 `sshGateDecision`（只读模式拦、strict 全拦、危险命令弹审批卡）；调用写进 `ssh/activity`，页面上「AI 操作记录」卡能看到。
+
+**为什么不是引 ssh2 / 自己实现 SFTP，或把监视继续留在 8710 进程里。** 用户明确要求底层仍走系统 `ssh` / `scp`；持久 ssh + 远端 `python3` 的采集已有现成实现，搬进桥端后不用另起进程、不用另配密钥，也能把三台服务器的监视塞进同一扇窗。MCP 首次默认关是把「能连到有凭据的机器」这个能力先关在门外，用户显式打开才暴露给 AI。
+
+**代价 / 可改。** 不校验主机密钥（用户明确选择）；不读 `~/.ssh/config`；没有持久交互 shell / 端口转发 / X11 / 实时同步 / Windows ACL 改权限 / 自定义命令批量编排。三台 AI 服务器写死不可编辑；自定义命令确认只在网页侧弹，MCP 侧靠审批闸。若以后要加主机指纹校验或支持任意服务器监视，接缝在 `ssh-exec.ts` 的 `commonOptions()` 与 `ssh-store.ts` 的服务器清单。
+
+**验证。** `npm run test:ssh`（`ssh-store` / `ssh-exec` / `ssh-monitor` / `ssh-http` / `ssh-mcp` + `approval-gate` 与 web 的 `ssh-log` / `chrome` 单测，共 65 项）；`npm run test:ssh:ui`（`probes/ssh-dialog.mjs`，桩桥 + 真 Chromium：入口默认隐藏/点亮、监视页 KPIs/仪表/canvas/日志四控件与 WS 帧、仪表盘与输出区默认隐藏、自定义命令确认与保存、文件编辑器 409 冲突、自动探测 Windows 隐藏改权限、编辑服务器表单）；`npm --prefix bridge run typecheck`、`npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）与根 `npm run typecheck` 全过。
+
+## D599 内网通游戏页第三个页签「铁幕黄昏」：一局制 FPS，离线单文件页 + 页签区同源 iframe（用户 2026-12-16 起）
 
 **背景。** 内网通隐藏游戏页原本只有斗地主与中八 3D 两个页签。用户要求把一款 Three.js 第一人称射击「铁幕黄昏」接进游戏页：废弃工业小镇、四把虚构枪械、手雷、波次敌人与连杀奖励，并改成**一局制**（阵亡即结算、再来一局）、仅桌面键鼠、本地最佳成绩、开始/暂停菜单里带画质三档与声音/灵敏度设置；入口解锁与斗地主一致（「更新公告」连点 5 下）。
 

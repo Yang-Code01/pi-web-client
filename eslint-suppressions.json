@@ -2772,11 +2772,6 @@
       "count": 1
     }
   },
-  "probes/manage-ui.mjs": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "probes/media-preview.mjs": {
     "no-empty": {
       "count": 2
@@ -3115,7 +3110,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 128
+      "count": 127
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3841,9 +3836,6 @@
     }
   },
   "web/src/icons.ts": {
-    "@typescript-eslint/array-type": {
-      "count": 2
-    },
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
     }

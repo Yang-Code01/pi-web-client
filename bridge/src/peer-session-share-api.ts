@@ -14,9 +14,10 @@ import { entriesToItems } from "./items.ts";
 import { statePath } from "./paths.ts";
 import type { PeerHost } from "./peer.ts";
 import {
+  acceptedShareRecord,
   markAcceptedShare,
-  readAcceptedShare,
   readSessionShare,
+  sanitizeSessionFile,
   sessionShareFallback,
   sha256File,
   shareStats,
@@ -219,8 +220,18 @@ export async function acceptSessionShare(
   const cwd = stringField(body.cwd);
   if (!peerId || !cardId) throw new Error("缺 peer 或卡片 id");
   if (!cwd) throw new Error("先选一个放新会话的目录");
-  const done = readAcceptedShare(peerId, cardId);
-  if (done) return { sessionId: done, dup: true };
+  const done = acceptedShareRecord(peerId, cardId);
+  if (done) {
+    // 旧版接受的会话文件里还带着连接绑定的 state：重新点「基于它新建会话」时补洗一次。
+    if (!done.portable && !sessions.get(done.sessionId)?.state.running) {
+      const where = sessions.locate(done.sessionId);
+      if (where?.file && fs.existsSync(where.file)) {
+        sanitizeSessionFile(where.file);
+        markAcceptedShare(peerId, cardId, done.sessionId, true);
+      }
+    }
+    return { sessionId: done.sessionId, dup: true };
+  }
   const card = await findCard(peer, peerId, cardId);
   const payload = readSessionShare(card.sessionShare);
   if (!payload) throw new Error("卡片里的会话信息不完整");
@@ -228,6 +239,6 @@ export async function acceptSessionShare(
   const rawName = stringField(body.name).trim();
   const name = rawName ? rawName : payload.title;
   const accepted = await sessions.acceptShared(file, cwd, name);
-  markAcceptedShare(peerId, cardId, accepted.sessionId);
+  markAcceptedShare(peerId, cardId, accepted.sessionId, true);
   return accepted;
 }

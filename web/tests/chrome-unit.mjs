@@ -21,18 +21,30 @@ import {
   uiPrefsFrom,
 } from "../src/chrome.ts";
 
-const TOP = ["artifacts", "terminal", "files", "notes", "peer", "learning", "scratch", "jira", "mail", "filesearch"];
+const TOP = [
+  "artifacts",
+  "terminal",
+  "files",
+  "notes",
+  "peer",
+  "learning",
+  "scratch",
+  "jira",
+  "mail",
+  "filesearch",
+  "ssh",
+];
 const BOTTOM = ["skills", "context", "ext", "attach", "model"];
 // D332 之后宽度不再参与可见性：场景只剩「有会话 / 没会话」一个维度（原先按桌面 / 390 分四组）。
 const SESSION = { hasSession: true };
 const NO_SESSION = { hasSession: false };
 
-test("15 个稳定 id，顶栏 10 颗、下沿 5 颗", () => {
+test("16 个稳定 id，顶栏 11 颗、下沿 5 颗", () => {
   assert.deepEqual([...CHROME_IDS], [...TOP, ...BOTTOM]);
 });
 
-test("键缺失 = 默认：开了会话，除默认隐藏的两颗外全画", () => {
-  for (const id of CHROME_IDS.filter((x) => x !== "files" && x !== "learning")) {
+test("键缺失 = 默认：开了会话，除默认隐藏的三颗外全画", () => {
+  for (const id of CHROME_IDS.filter((x) => x !== "files" && x !== "learning" && x !== "ssh")) {
     assert.equal(isChromeVisible(id, {}, SESSION), true, id);
   }
   // D332：用户 2026-11-19 把两颗的默认对调 —— 文件管理器默认不占顶栏，Everything 默认画。
@@ -40,6 +52,8 @@ test("键缺失 = 默认：开了会话，除默认隐藏的两颗外全画", ()
   assert.equal(isChromeVisible("filesearch", {}, SESSION), true, "Everything 默认画");
   assert.equal(isChromeVisible("files", { files: true }, SESSION), true, "设置里点亮就出来");
   assert.equal(isChromeVisible("filesearch", { filesearch: false }, SESSION), false, "Everything 也能关");
+  assert.equal(isChromeVisible("ssh", {}, SESSION), false, "SSH 默认不占顶栏");
+  assert.equal(isChromeVisible("ssh", { ssh: true }, SESSION), true, "设置里点亮 SSH 就出来");
 });
 
 test("false = 关掉：有会话 / 没会话都不画", () => {
@@ -84,10 +98,11 @@ test("非布尔值当作没写：退回默认，不被 truthy 骗成 true", () =
 test("默认不占顶栏的那张表：页面开关墙照它说「默认不显示」", () => {
   assert.deepEqual(
     CHROME_IDS.filter((id) => isDefaultHidden(id)),
-    ["files", "learning"],
-    "默认隐藏的是文件管理器与 Learning",
+    ["files", "learning", "ssh"],
+    "默认隐藏的是文件管理器、Learning 与 SSH",
   );
   assert.equal(isDefaultHidden("filesearch"), false, "Everything 是默认画的那一颗");
+  assert.equal(isDefaultHidden("ssh"), true, "SSH 默认不显示");
   assert.equal(isDefaultHidden("look"), false, "不认识的 id 不算默认隐藏");
 });
 
