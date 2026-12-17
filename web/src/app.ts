@@ -5607,7 +5607,7 @@ export class App {
    * 这里只负责画。「置顶」不再是一个分区 —— ★ 只剩组内排序的意思，归档仍是末尾的全局分区。
    * 每次拖动、每次点 ★ 最后都落到一条 arrange 消息上。
    */
-  private renderSessions(): void {
+  renderSessions(): void {
     // D374：选中的组要是已经从桥的快照里消失（删组 / 临时组被 prune），选中态自己退场。
     this.pruneSelectedWs();
     this.renderSessionRow();
@@ -8749,7 +8749,7 @@ export class App {
     };
   }
 
-  private applyRename(id: string, raw: string): void {
+  applyRename(id: string, raw: string): void {
     const name = raw.trim().replace(/\s+/g, " ");
     const target = this.sessions.find((s) => s.id === id);
     if (!target || !name || name === target.name) return;

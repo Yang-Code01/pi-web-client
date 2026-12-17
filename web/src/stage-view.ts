@@ -5,7 +5,7 @@
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
-import { liveBadge, sessionName } from "./session-badge.ts";
+import { liveBadge, sessionBadge, sessionName } from "./session-badge.ts";
 import { SessionManager } from "./session-manager.ts";
 import { flipFirst, flipPlay } from "./stage-flip.ts";
 import { groupNameOf, type LiveRow, type Tree } from "./tree.ts";
@@ -19,6 +19,9 @@ export interface StageActions {
   openFromList(id: string): void;
   archiveIds(ids: string[], on: boolean): void;
   deleteOne(id: string): void;
+  /** 改名提交（与主界面左栏同一个 `applyRename` → `rename` 消息），以及重画左栏。 */
+  applyRename(id: string, raw: string): void;
+  renderSessions(): void;
   renderAll(): void;
 }
 
@@ -33,13 +36,20 @@ export interface StageHost {
 
 interface ThumbEls {
   root: HTMLElement;
-  main: HTMLButtonElement;
+  /** 主体是 div[role=button]（不是 <button>）：重命名时名字行里要装得下一个 <input>。 */
+  main: HTMLElement;
+  rename: HTMLButtonElement;
   archive: HTMLButtonElement;
   del: HTMLButtonElement;
   ws: HTMLElement;
   name: HTMLElement;
   state: HTMLElement;
-  dot: HTMLElement;
+  /** 最新的会话快照：点铅笔时从这里取现名字当作输入框初值。 */
+  session: SessionState;
+  /** 第二行右侧：待回答 / 待确认 常显文字徽标，其它状态是小圆点。 */
+  mark: HTMLElement;
+  /** 正在编辑名字的输入框：只在 renameId 指向本卡时存在，重画时原地复用不丢焦点。 */
+  input: HTMLInputElement | null;
   /** 上次画动作按钮时的状态签名：没变就不重建图标（流式输出期间 render 很频繁）。 */
   actSig: string;
 }
@@ -106,6 +116,10 @@ export class StageView {
   private lastActive = false;
   /** 上次缩略条的「顺序 + 当前会话」：只有它变了才量外框做 FLIP，其余重画不强制排版。 */
   private layoutSig = "";
+  /** 缩略卡自己的就地重命名（主界面左栏那一份在 App 上，互不干扰）：正在输入的卡、草稿、要不要抢焦点。 */
+  private renameId: string | null = null;
+  private renameDraft = "";
+  private renameFocus = false;
 
   constructor(host: StageHost) {
     this.host = host;
@@ -214,6 +228,7 @@ export class StageView {
 
   /** 退出台前调度 / 窄栏时把挂到页面上的栏与观察器收干净，普通模式不留隐藏的副作用。 */
   private teardown(): void {
+    this.resetRename();
     if (this.bannerOpen) this.setBannerOpen(false);
     this.rightOpen = false;
     document.documentElement.dataset.stageRight = "off";
@@ -468,6 +483,7 @@ export class StageView {
       rows.unshift({ session: current, kind: "idle", groupId: "", group: groupNameOf(tree, current) });
     }
     this.count.textContent = String(rows.length);
+    this.dropStaleRename(rows);
     const currentId = current?.id ?? null;
     const sig = `${currentId ?? ""}#${rows.map((r) => r.session.id).join(",")}`;
     const first = sig !== this.layoutSig ? flipFirst([...this.thumbs.values()].map((t) => t.root)) : null;
@@ -476,6 +492,19 @@ export class StageView {
     this.fillStrip(rows, currentId);
     if (first) flipPlay(first, this.strip);
     this.paintChat(rows.find((r) => r.session.id === currentId) ?? null);
+  }
+
+  /** 被编辑的卡从缩略条消失（或退出台前调度）时把输入态收掉，别留着一个指向已不在的卡的 renameId。 */
+  private dropStaleRename(rows: readonly LiveRow<SessionState>[]): void {
+    if (!this.renameId || rows.some((r) => r.session.id === this.renameId)) return;
+    this.resetRename();
+  }
+
+  /** 清掉缩略卡的就地重命名状态（退出台前调度 / 被编辑的卡消失 / 提交 / 取消共用）。 */
+  private resetRename(): void {
+    this.renameId = null;
+    this.renameDraft = "";
+    this.renameFocus = false;
   }
 
   /** 按 id 复用卡片 DOM，只挂上新增、摘掉消失、挂正顺序。 */
@@ -502,7 +531,9 @@ export class StageView {
       }
       this.updateThumb(thumb, row, i, currentId);
       const at = this.strip.children[i] ?? null;
-      if (at !== thumb.root) this.strip.insertBefore(thumb.root, at);
+      // 正在输入名字的卡不能挪节点：移动含焦点输入框的 DOM 节点会触发 blur → 半截提前提交、光标丢失。
+      // 等它退出编辑（提交 / 取消触发重画）时再归位。
+      if (at !== thumb.root && document.activeElement !== thumb.input) this.strip.insertBefore(thumb.root, at);
     });
   }
 
@@ -511,26 +542,49 @@ export class StageView {
     const root = el("div", "stage-thumb enter");
     root.dataset.id = row.session.id;
     root.addEventListener("animationend", () => root.classList.remove("enter"), { once: true });
-    const main = el("button", "stage-thumb-main");
-    main.type = "button";
     const id = row.session.id;
-    main.onclick = () => this.actions.openFromList(id);
-    const mini = el("div", "stage-mini");
-    mini.setAttribute("aria-hidden", "true");
-    const bar = el("div", "stage-mini-bar");
-    bar.append(el("i"), el("i"), el("i"));
-    const ws = el("span", "stage-mini-ws");
-    bar.append(ws);
-    const body = el("div", "stage-mini-body");
-    body.append(el("div", "stage-mini-row"), el("div", "stage-mini-row b"), el("div", "stage-mini-row c"));
-    mini.append(bar, body);
-    const foot = el("div", "stage-mini-foot");
-    const name = el("span", "stage-mini-name");
-    const state = el("span", "stage-mini-state");
-    const dot = el("span", "stage-mini-dot");
-    foot.append(name, state, dot);
-    main.append(mini, foot);
+    const main = el("div", "stage-thumb-main");
+    main.setAttribute("role", "button");
+    main.tabIndex = 0;
+    // 编辑中点卡片空白处：mousedown 先让输入框失焦提交（renameId 被清掉），click 才到。
+    // 所以在按下那一刻记住它当时是否在编辑，click 据此收手，别把「失焦提交」误当成「切会话」。
+    let editingAtDown = false;
+    main.onmousedown = () => {
+      editingAtDown = this.renameId === id;
+    };
+    main.onclick = (ev) => {
+      const wasEditing = editingAtDown;
+      editingAtDown = false;
+      if (wasEditing || this.renameId === id) return;
+      if ((ev.target as HTMLElement | null)?.closest?.(".rename-input")) return;
+      this.actions.openFromList(id);
+    };
+    main.onkeydown = (ev) => {
+      if (ev.target !== main) return; // 输入框 / 动作按钮自己处理按键
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        this.actions.openFromList(id);
+      }
+    };
+    // 卡片只放真信息：会话名独占一行（重命名时此处换成输入框），第二行左边工作区名小字、右边状态。
+    const name = el("div", "stage-thumb-name");
+    const meta = el("div", "stage-thumb-meta");
+    const ws = el("span", "stage-thumb-ws");
+    const state = el("span", "stage-thumb-state");
+    const mark = el("span", "stage-thumb-dot");
+    mark.setAttribute("aria-hidden", "true");
+    meta.append(ws, state, mark);
+    main.append(name, meta);
     const acts = el("div", "stage-thumb-acts");
+    const rename = el("button", "stage-thumb-act rename");
+    rename.type = "button";
+    rename.append(icon("pencil", { size: 14 }));
+    rename.title = tr("改个名字");
+    rename.setAttribute("aria-label", rename.title);
+    rename.onclick = (ev) => {
+      ev.stopPropagation();
+      this.startRename(id);
+    };
     const archive = el("button", "stage-thumb-act archive");
     archive.type = "button";
     archive.onclick = (ev) => {
@@ -543,27 +597,116 @@ export class StageView {
       ev.stopPropagation();
       if (!del.disabled) this.actions.deleteOne(id);
     };
-    acts.append(archive, del);
+    acts.append(rename, archive, del);
     root.append(main, acts);
-    return { root, main, archive, del, ws, name, state, dot, actSig: "" };
+    return { root, main, rename, archive, del, ws, name, state, session: row.session, mark, input: null, actSig: "" };
   }
 
   private updateThumb(t: ThumbEls, row: LiveRow<SessionState>, index: number, currentId: string | null): void {
     const s = row.session;
     const b = liveBadge(s, row.kind);
+    const badge = sessionBadge(s);
     const isCur = currentId !== null && s.id === currentId;
+    const editing = this.renameId === s.id;
+    t.session = s;
     t.ws.textContent = row.group;
-    t.name.textContent = sessionName(s);
-    t.state.textContent = b.text;
-    t.dot.className = `stage-mini-dot ${b.cls}`;
+    t.ws.title = row.group;
+    this.syncRenameInput(t, s, editing);
+    if (!editing) t.name.textContent = sessionName(s);
     t.root.classList.toggle("active", isCur);
     t.root.style.setProperty("--i", String(index));
+    if (badge?.pending) {
+      // 在等你的两种（待回答 / 待确认）不分当前卡，永远用文字徽标说出来 —— 圆点分不出谁在等。
+      t.mark.className = "stage-thumb-badge";
+      t.mark.textContent = badge.text;
+      t.state.hidden = true;
+      t.state.textContent = "";
+    } else {
+      t.mark.className = `stage-thumb-dot ${b.cls}`;
+      t.mark.textContent = "";
+      t.state.hidden = !isCur;
+      t.state.textContent = isCur ? b.text : "";
+    }
     if (isCur) t.main.setAttribute("aria-current", "true");
     else t.main.removeAttribute("aria-current");
-    const title = `${row.group} · ${sessionName(s)} · ${b.text}`;
+    const desc = badge?.pending ? badge.text : b.text;
+    const title = `${row.group} · ${sessionName(s)} · ${desc}`;
     t.main.title = title;
     t.main.setAttribute("aria-label", title);
     this.paintThumbActions(t, s);
+  }
+
+  /** 缩略卡上的就地重命名：与主界面走同一个 applyRename（同一个 rename 协议），视图只管输入框。 */
+  private startRename(id: string): void {
+    const s = this.thumbs.get(id)?.session;
+    if (!s) return;
+    this.renameId = id;
+    this.renameDraft = s.name || "";
+    this.renameFocus = true;
+    this.actions.renderSessions();
+  }
+
+  private commitRename(): void {
+    const id = this.renameId;
+    if (!id) return;
+    const name = this.renameDraft;
+    this.resetRename();
+    this.actions.applyRename(id, name);
+    this.actions.renderSessions();
+  }
+
+  private cancelRename(): void {
+    if (!this.renameId) return;
+    this.resetRename();
+    this.actions.renderSessions();
+  }
+
+  /** 名字行里的就地输入框：只在 renameId 指向本卡时存在；重画期间原地复用不丢焦点，退出时拆掉。 */
+  private syncRenameInput(t: ThumbEls, s: SessionState, editing: boolean): void {
+    if (!editing) {
+      if (t.input) {
+        t.input.remove();
+        t.input = null;
+      }
+      return;
+    }
+    if (!t.input) {
+      // 复用主界面左栏改名输入框的样式配方（.rename-input），只多带一个台前调度自己的类。
+      const input = el("input", "rename-input stage-thumb-rename");
+      input.spellcheck = false;
+      input.maxLength = 120;
+      input.value = this.renameDraft;
+      input.setAttribute("aria-label", tr("会话名称"));
+      input.onclick = (ev) => ev.stopPropagation();
+      input.oninput = () => {
+        this.renameDraft = input.value;
+      };
+      input.onkeydown = (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          this.commitRename();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          this.cancelRename();
+        }
+      };
+      input.onblur = () => {
+        if (this.renameId === s.id) this.commitRename();
+      };
+      t.name.textContent = "";
+      t.name.append(input);
+      t.input = input;
+    }
+    if (this.renameFocus) {
+      this.renameFocus = false;
+      queueMicrotask(() => {
+        if (t.input?.isConnected) {
+          t.input.focus();
+          t.input.select();
+        }
+      });
+    }
   }
 
   private paintThumbActions(t: ThumbEls, s: SessionState): void {
@@ -573,13 +716,13 @@ export class StageView {
     const sig = `${archived}|${armed}|${held}|${SessionManager.deleteWhy(s, armed, "")}`;
     if (sig === t.actSig) return;
     t.actSig = sig;
-    t.archive.replaceChildren(icon(archived ? "unarchive" : "archive", { size: 13 }));
+    t.archive.replaceChildren(icon(archived ? "unarchive" : "archive", { size: 14 }));
     t.archive.title = archived ? tr("取消归档（放回列表）") : tr("归档（收进「已归档」，文件不动）");
     t.archive.setAttribute("aria-label", t.archive.title);
     t.del.disabled = held;
     t.del.classList.toggle("armed", armed);
     if (armed) t.del.textContent = tr("删除?");
-    else t.del.replaceChildren(icon("trash", { size: 13 }));
+    else t.del.replaceChildren(icon("trash", { size: 14 }));
     t.del.title = SessionManager.deleteWhy(s, armed, tr("删除（先进垃圾箱，可在会话管理里还原）"));
     t.del.setAttribute("aria-label", armed ? tr("再点一次：移入垃圾箱") : tr("删除会话"));
   }
