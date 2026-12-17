@@ -318,7 +318,6 @@ export class App {
   /** #384：当前会话的组成日志（ctxlog 消息累积），面板数据源。留在 App：applyFrame 把 App 当 FrameView 直接写它。 */
   private ctxLogs = new Map<string, CtxLine[]>();
   private readonly ctxSheet = new ContextSheet(this.hostContextSheet());
-
   private hostContextSheet(): ContextHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
@@ -371,6 +370,7 @@ export class App {
         return app.usage;
       },
       wideBtn: (...a) => this.wideBtn(...a),
+      newSessionWith: (...a) => this.newSessionWith(...a),
     };
   }
 

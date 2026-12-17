@@ -46,6 +46,7 @@ import {
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
 import { contextLogApi } from "./context-log.ts";
+import { sessionStatsApi } from "./session-stats.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
 import { entriesToItems, type Item } from "./items.ts";
 import { loadEntries, type SessionEntry } from "./sessionfile.ts";
@@ -2825,7 +2826,6 @@ async function main(): Promise<void> {
     }
 
     if (url.pathname === "/api/sessions") return json(res, 200, { sessions: sessions.list(), tunnel: tunnel.state });
-
     // 上下文洞察聚合；D556：/api/context/log 明细面板打开时才取（切会话不推整份，长会话 150MB）。
     if (url.pathname.startsWith("/api/context/") && req.method === "GET") {
       if (url.pathname === "/api/context/log") return contextLogApi(res, url, sessions);
@@ -2848,7 +2848,7 @@ async function main(): Promise<void> {
         return json(res, 404, { error: String(err?.message ?? err) });
       }
     }
-
+    if (url.pathname === "/api/session/stats" && req.method === "GET") return sessionStatsApi(res, url, sessions);
     // 会话里的一枚图片（点开缩略图）。条目正文里只有 mimeType，字节按条目 id 从会话文件流式读；
     // 刚发出、还没落盘的 `user:N` 气泡由桥内存里那份兜底。
     if (url.pathname === "/api/session/image" && req.method === "GET") {

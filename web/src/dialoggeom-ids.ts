@@ -20,6 +20,7 @@ export const WINDOW_IDS = [
   "skillstore",
   "insight",
   "context",
+  "session-stats",
   "sub-policy",
   "sub-handoff",
   "new-session",

@@ -11,6 +11,7 @@ import { type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { type SessionState } from "./types.ts";
 import { type SheetKind } from "./sheet-host.ts";
 import { type IconName } from "./icons.ts";
+import { openSessionStatsSheet } from "./session-stats-sheet.ts";
 
 /**
  * 上下文：顶栏的上下文按钮、「上下文」弹窗与洞察弹窗、立即压缩，以及两张子弹窗——
@@ -66,6 +67,7 @@ export interface ContextHost {
   subSheetPaint: (() => void) | null;
   readonly usage: { contextTokens: number | null; contextWindow: number | null };
   wideBtn: (iconName: IconName, label: string, extra?: string) => HTMLButtonElement;
+  newSessionWith: (text: string, name?: string) => void;
 }
 
 export class ContextSheet {
@@ -158,13 +160,17 @@ export class ContextSheet {
     compactBtn.dataset.act = "context-compact";
     compactBtn.title = tr("立刻压缩当前会话的上下文");
     compactBtn.onclick = () => this.compactNow();
+    const statsBtn = el("button", "btn ghost", tr("会话时间统计"));
+    statsBtn.dataset.act = "context-stats";
+    statsBtn.title = tr("逐条工具调用与模型请求的耗时榜，可交给 agent 优化分析");
+    statsBtn.onclick = () => openSessionStatsSheet(this.host);
     const handoffBtn = el("button", "btn ghost", tr("交接")) as HTMLButtonElement;
     handoffBtn.dataset.act = "context-handoff";
     handoffBtn.title = tr("把现场写成交接文档，在新会话里继续");
     handoffBtn.onclick = () => this.openHandoffSheet();
     const close = el("button", "btn ghost", tr("关闭"));
     close.onclick = () => this.host.closeSheet();
-    actions.append(policyBtn, compactBtn, handoffBtn, close);
+    actions.append(policyBtn, compactBtn, statsBtn, handoffBtn, close);
     head.append(el("div", "sheet-title", tr("上下文")), actions);
     const body = el("div", "settings-body");
     const host = el("div", "ctx-host");

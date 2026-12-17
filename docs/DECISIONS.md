@@ -11863,3 +11863,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；小页面在摘掉前仍会露一瞬 `--bg` 底色块（跟面板同色，不再是白纸）；iframe 内跳页时，旧文档若在点击前还没报过 `pi-painted`，它晚到的那一声会提前摘掉新占位（要极快点进未加载完的页面里的链接才碰得到，影响只是一下占位）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时走 `load` 后的宽限（比实际出画可能略早或略晚一点）。
 
 **验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；小 html 的 `openPreview` 带 `navScript: true`，≥4 MB 的没有；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；注入过脚本的页面把两帧 rAF 拖到 `load` 后 ~1 s（`load` 早、出画晚）时占位还在、等 `pi-painted` 到了才摘（把宽限改回 600 ms 这条会红）；真的 4.3 MB html（桥不注入）靠 `load` 后 600 ms 宽限摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。
+
+## D598 会话时间统计弹窗：逐条操作耗时榜 + 一键交给 agent 优化分析（用户 2026-12-17）
+
+**需求。** AI 执行的操作耗时长短不一，有时会在某处打转、重复执行命令浪费时间；希望在会话结束后点一个按钮，弹出 dialog 列出所有 AI 执行的操作及耗时、按耗时排序，并能一键交给 agent 做优化分析，提升后续执行速度。
+
+**决定。**
+- 入口：上下文弹窗头部按钮组、「交接」左边新增「会话时间统计」；打开独立的 `session-stats` 窗体（`web/src/session-stats-sheet.ts`，几何 id `session-stats`）。形态选方案 A（耗时榜 · 双栏）：三套 UI 样张 A 耗时榜双栏 / B 时间去向分层钻取 / C 排行 + 详情主从（`.scratch/session-stats/prototype/index.html`）里用户选了 A。
+- 数据口径：只读落盘转录，不新增埋点 —— 桥端新模块 `bridge/src/session-stats.ts` 从 `currentBranch` 的 assistant 消息取模型请求 `durationMs`、从 toolResult 取工具 `durationMs` 与 `isError`，按用户消息切轮次；`GET /api/session/stats?id=` 返回逐条调用（含同工具同参数的稳定 key、程序名、摘要、轮次）与模型请求。旧会话缺字段显示「—」且不计入合计。
+- 范围与总览：整条会话 / 仅最近一轮（顶部切换）；顶部四数：会话跨度（首条消息 → 末次活动）、AI 活跃耗时（模型 + 工具执行）、工具合计、模型合计；运行中可点开，按已落定调用算并标「会话仍在进行 · 统计截至 HH:mm」。
+- 榜与聚合：逐条工具调用按单次耗时降序，失败 / 进行中直接标；同工具 + 同参数第 2 次出现起挂「重复 ×N」徽标（只标记不合并，排序仍按单条耗时）；模型生成单独一块按耗时降序；右栏按类型聚合 = 工具名称 + bash 按程序（pnpm / node …，次数 / 总耗时 / 占比 / 平均）。
+- 交给 agent：右栏底部「交给 agent 优化分析」→ 复用 `newSessionWith` 新开同工作区会话（新建会话面板带名字），把总览、top 10、按类型聚合、重复 / 失败线索、当前会话转录路径预填进输入框（只填不发）；提示词明确先给按耗时的根因分析与优化建议清单（标明预计省多少），经用户确认后才允许改仓库里的 AGENTS.md / skills / 脚本 / 文档，不改 pi 本体。
+- 子代理调用算一行、不展开内部；重复只标记不合并。
+
+**为什么不是新增埋点 / 合并重复行 / 只展示不交给 agent。** 转录里已有 assistant `durationMs` 与 toolResult `durationMs`（本机抽查一个会话 60 条 assistant / 82 条 toolResult 全带），复用即可覆盖历史会话；合并重复行会让「哪一次更慢」不可见，只标记保留逐条信息；交给 agent 是为了把耗时分析落成可执行的规则 / 技能 / 脚本优化，而不是仅看数字。
+
+**代价 / 可改。** 文件超过 16 MB 的会话会被 `loadEntries` 去掉头部，弹窗会标「只统计了后半段」；bash 程序名只取命令行第一个 token（跳过 `K=V`）；模型请求块不含首字等待（ctxlog 的 waitMs 没接进来）；运行中口径是打开弹窗那一刻的快照（截至时间标出），刷新需重开；提示词是中文固定文案，不随界面语言变。
+
+**验证。** `npm run test:session-stats`（`bridge/tests/session-stats-unit.mjs` 转录折算、`web/tests/session-stats-unit.mjs` 过滤 / 排序 / 重复 / 跨度 / 提示词）；`npm run typecheck`、`npm run lint`。
