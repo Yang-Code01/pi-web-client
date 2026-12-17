@@ -352,6 +352,23 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-rename {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: 12px/1 var(--sans);
+  outline: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-rename:focus {
+  border-color: var(--accent);
+  box-shadow: var(--mac-shadow-control);
+}
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-meta {
   display: flex;
   align-items: center;

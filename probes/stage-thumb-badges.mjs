@@ -8,6 +8,8 @@
  *   4. 另一个会话挂上审批（approval.add）→ 它的卡显示「待确认」；两枚徽标都在（.stage-thumb-badge 共 2 枚）。
  *   5. 其它状态（运行中）非当前卡只露小圆点，当前卡才补状态文字；切走当前卡后文字消失、换新当前卡显示。
  *   6. 卡片尺寸保持：非当前 86px、当前 108px（offsetHeight，布局 px）。
+ *   7. 缩放卡重命名：铅笔按钮 → 名字变输入框、自动全选，Enter 提交并发 rename 消息，不切当前会话。
+ *   8. Esc 取消重命名：名字回原名、不发 rename 消息。
  *
  * Run: npm run build:web && node probes/stage-thumb-badges.mjs
  */
@@ -105,6 +107,8 @@ const pending = {
   "s-cur": { approvals: [], asks: [] },
 };
 let sock = null;
+/** 客户端发给（假）桥的 rename 消息：验证提交真的发了协议。 */
+const renamed = [];
 const send = (msg) => sock && sock.readyState === 1 && sock.send(JSON.stringify(msg));
 const snapshot = (id) => {
   const s = SESSIONS.find((x) => x.id === id);
@@ -176,6 +180,10 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       send(snapshot(String(msg.sessionId)));
+      return;
+    }
+    if (msg.type === "rename") {
+      renamed.push({ sessionId: msg.sessionId, name: msg.name });
       return;
     }
     if (msg.type === "answer") {
@@ -284,6 +292,54 @@ try {
     const otherH = await thumb("s-cur").evaluate((e) => e.offsetHeight);
     assert(curH === 108 && otherH === 86, `卡片尺寸应保持当前 108 / 非当前 86，实际 ${curH} / ${otherH}`);
     log("6 OK 尺寸保持", `${curH} / ${otherH}`);
+  }
+
+  // 7. 缩略卡重命名：铅笔按钮 → 名字变输入框并全选，Enter 提交，不切会话。
+  {
+    await thumb("s-appr").hover();
+    await thumb("s-appr").locator(".stage-thumb-act.rename").click();
+    const input = page.locator(".stage-thumb-rename");
+    await until(async () => (await input.count()) === 1, 4000, "rename input");
+    await until(() => input.evaluate((e) => document.activeElement === e), 3000, "rename input focused");
+    assert((await input.inputValue()) === "等你确认的事", "输入框预填当前名字");
+    await page.keyboard.type("改好名字");
+    assert((await thumb("s-ask").getAttribute("class")).includes("active"), "开始重命名不切走当前会话");
+    await page.keyboard.press("Enter");
+    await until(
+      async () => (await thumb("s-appr").locator(".stage-thumb-rename").count()) === 0,
+      3000,
+      "rename closed",
+    );
+    await until(
+      async () => (await thumb("s-appr").locator(".stage-thumb-name").innerText()) === "改好名字",
+      3000,
+      "renamed card name",
+    );
+    assert(
+      renamed.some((m) => m.sessionId === "s-appr" && m.name === "改好名字"),
+      "rename 消息已发给桥",
+    );
+    assert((await thumb("s-ask").getAttribute("class")).includes("active"), "重命名后当前会话不变");
+    log("7 OK 缩略卡重命名");
+  }
+
+  // 8. Esc 取消重命名：保持原名、不发 rename 消息。
+  {
+    await thumb("s-ask").hover();
+    await thumb("s-ask").locator(".stage-thumb-act.rename").click();
+    const input = page.locator(".stage-thumb-rename");
+    await until(async () => (await input.count()) === 1, 4000, "rename input 2");
+    await until(() => input.evaluate((e) => document.activeElement === e), 3000, "rename input 2 focused");
+    await page.keyboard.type("不要这个");
+    await page.keyboard.press("Escape");
+    await until(
+      async () => (await thumb("s-ask").locator(".stage-thumb-rename").count()) === 0,
+      3000,
+      "rename cancelled",
+    );
+    assert((await thumb("s-ask").locator(".stage-thumb-name").innerText()) === "等你回答的事", "Esc 保持原名");
+    assert(renamed.filter((m) => m.sessionId === "s-ask").length === 0, "Esc 取消不发 rename");
+    log("8 OK Esc 取消重命名");
   }
 
   await page.screenshot({ path: path.join(OUT, "stage-thumb-badges.png") });
