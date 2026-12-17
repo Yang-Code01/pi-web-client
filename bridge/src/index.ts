@@ -306,6 +306,10 @@ import {
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handleSessionShareRoutes } from "./peer-session-share-router.ts";
 import { handleE2eFrame } from "./e2e/frames.ts";
+import { handleSsh } from "./ssh.ts";
+import { registerSshMcp, serveSshMcp } from "./ssh-mcp.ts";
+import { SshMonitor } from "./ssh-monitor.ts";
+import { handleSshFrame } from "./ssh-ws.ts";
 import { registerE2eMcp, serveE2eMcp } from "./e2e/mcp.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
@@ -335,7 +339,6 @@ const UPLOAD_TOO_LARGE = "文件太大了（上限 64 MB）";
  * 桥这边再写一份 512 KB 只会多出一个和 peer 不同步的数字（评审 #2 / #6）。
  */
 const MAX_AVATAR_UPLOAD = 2 * 1024 * 1024;
-
 interface ChildWatch {
   sessionId: string;
   runId: string;
@@ -348,7 +351,6 @@ interface ChildWatch {
   stats: ChildSessionStats | null;
   state: string;
 }
-
 interface ChildSessionStats {
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } | null;
   cost: number | null;
@@ -360,7 +362,6 @@ interface ChildSessionStats {
   contextTokens: null;
   contextWindow: null;
 }
-
 /** Child session files have no live RPC stats endpoint, so derive cumulative usage from saved assistant entries. */
 function childSessionStats(entries: SessionEntry[]): ChildSessionStats {
   const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
@@ -400,13 +401,16 @@ function childSessionStats(entries: SessionEntry[]): ChildSessionStats {
     contextWindow: null,
   };
 }
+function registerMcpEndpoints(port: number, log: (line: string) => void): void {
+  if (!registerE2eMcp(port)) log("e2e: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
+  if (!registerSshMcp(port)) log("ssh: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
+}
 
 /**
  * 关隧道时给回包留的时间：先把响应写出去，再等这么久才杀 cloudflared。
  * 前半段是 `res.end` 的回调（数据已交给内核），剩下的留给 cloudflared 把回包转给 Cloudflare 边缘。
  */
 const TUNNEL_STOP_GRACE_MS = 400;
-
 function loadConfig(): Config {
   const cfg = readJson<Partial<Config>>(statePath("config.json"), {});
   return {
@@ -416,7 +420,6 @@ function loadConfig(): Config {
     peerPort: Number(process.env.PI_PEER_PORT || 7865),
   };
 }
-
 const WEB_ROOT = (() => {
   const found: string[] = [];
   if (process.env.PI_WEB_ROOT) found.push(process.env.PI_WEB_ROOT);
@@ -428,14 +431,12 @@ const WEB_ROOT = (() => {
   found.push(path.resolve(process.cwd(), "web", "dist"));
   return found.find((p) => fs.existsSync(p)) ?? found[found.length - 1];
 })();
-
 const INDEX_HTML = path.join(WEB_ROOT, "index.html");
 // 学习台的落盘层（#865）：状态目录下的 `learning/`，跟桥的其它状态同一处。
 // 构造时不建目录：真正列台 / 建台时才落盘，于是「从没打开过 Learning」的机器上一个字节也不多。
 const learningStore = new LearningStore({ root: statePath("learning") });
 // D360：测试实例的窗口标题（`PI_WEB_WINDOW_TITLE`，由测试环境脚本设成「测试 <实例名>」）。正式实例没设。
 const WINDOW_TITLE = windowTitleFromEnv();
-
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -447,7 +448,6 @@ const MIME: Record<string, string> = {
   ".webmanifest": "application/manifest+json",
   ".woff2": "font/woff2",
 };
-
 function serveStatic(res: http.ServerResponse, rel: string): void {
   const clean = rel.split("?")[0];
   const wanted = entryPage(clean);
@@ -472,7 +472,6 @@ function serveStatic(res: http.ServerResponse, rel: string): void {
   }
   fs.createReadStream(file).pipe(res);
 }
-
 /**
  * D389：`/api/notify` 的凭据。一个本机 token 文件（首次用到时生成、600），脚本可以
  * `curl -H "X-Notify-Token: $(cat <state>/notify-token)"`。它只证明「你有本机文件系统权限」，
@@ -493,7 +492,6 @@ function notifyToken(): string {
 }
 
 const MAX_BODY = 30 * 1024 * 1024;
-
 /**
  * 读 JSON 请求体。和 json / readRaw 不一样，它**留在 index.ts**：返回类型是 `any`，
  * 一百多个调用点都靠这个直接取字段，而 `no-explicit-any` 的存量基线登记在本文件里 ——
@@ -522,7 +520,6 @@ function readBody(req: http.IncomingMessage): Promise<any> {
     req.on("error", reject);
   });
 }
-
 /** 页面断开（关页面 / 取消请求）就 abort 上游，别让到 peer 的请求自己跑完。 */
 function abortOnClose(res: http.ServerResponse): AbortSignal {
   const ctrl = new AbortController();
@@ -531,7 +528,6 @@ function abortOnClose(res: http.ServerResponse): AbortSignal {
   });
   return ctrl.signal;
 }
-
 /**
  * D110：错误响应带**稳定错误码**。`error` 仍是中文兜底句（日志、curl、旧前端都还读它），
  * 前端拿 `code` + `params` 去查词典（`bridge.err.<code>`），查不到才显示 `error`。
@@ -574,7 +570,6 @@ const pendingApply = new Map<
 function dropStaleApplies(): void {
   for (const [k, v] of pendingApply) if (Date.now() - v.at > 10 * 60_000) pendingApply.delete(k);
 }
-
 const pendingPageAck = new Map<string, { ws: WebSocket; settle: (ack: PageAck) => void }>();
 
 /** 页面回执的通用形状：`preview.open.done` 与 `mail.confirm.done` 共用同一张 reqId 结算表。 */
@@ -1198,6 +1193,7 @@ async function main(): Promise<void> {
     const loopbackPeer = isLoopbackPeer(peerOf(req));
     // 回归用例库的 MCP 端点（D562）：自带 token，所以坐在 cookie 闸门前面；只认本机回环。
     if (await serveE2eMcp(req, res, url, loopbackPeer && !publicReq)) return;
+    if (await serveSshMcp(req, res, url, loopbackPeer && !publicReq, { publicReq, monitor: sshMonitor })) return;
     if (url.pathname.startsWith("/api/peer") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
     }
@@ -1883,6 +1879,7 @@ async function main(): Promise<void> {
 
     // #266 本机管理：读本机信息；DNS 改动只有本机/局域网能发起，公网在模块里 403。
     if (await handleSysmanage(req, res, url, { publicReq, port: cfg.port, version: VERSION, log })) return;
+    if (await handleSsh(req, res, url, { publicReq, monitor: sshMonitor, log })) return;
 
     // D451：局域网更新组。发布者开关会写 peer 的 `config.json`，所以公网一律 403。
     if (url.pathname === "/api/updates" && req.method === "GET") {
@@ -3110,6 +3107,7 @@ async function main(): Promise<void> {
       client.send(data);
     }
   };
+  const sshMonitor = new SshMonitor({ onEvent: (snapshot) => broadcast({ type: "ssh.monitor", snapshot }) });
 
   // 评审状态帧只在这里拼：review.get、换脑接回后的 onState 都发同一份，字段不会漏一个。
   const reviewStateFrame = (repo: string, session: string, pinned: string) => ({
@@ -3781,6 +3779,7 @@ async function main(): Promise<void> {
           conn: ws as unknown as { watching?: string; publicReq?: boolean },
         };
         if (await handleE2eFrame(msg, e2eCtx)) return;
+        if (handleSshFrame(msg, { ws: ws as unknown as { publicReq?: boolean }, sshMonitor, broadcast })) return;
         // `as ClientFrameType`：case 标签不在帧词表里（拼错、已删的帧）当场 TS2678，不用等收到那一帧
         // 才发现。臂里的 `msg.foo` 仍是 any —— 见 frames.ts 文件头「怎么用它」。
         switch (msg.type as ClientFrameType) {
@@ -6281,12 +6280,13 @@ async function main(): Promise<void> {
 
   // 有壳时（壳把 `PI_HOST_LINK` 塞进环境）：监听零号口，流量全由壳转进来；pid 文件、公网口、隧道都归壳。
   const linkedPath = process.env.PI_HOST_LINK ?? "";
-  // D562：启动时把用例库的 MCP 端点登记进 pi 的全局 mcp.json（撞名先判后写）。
-  if (!registerE2eMcp(cfg.port)) log("e2e: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
+  // D562：启动时把用例库与 SSH 的 MCP 端点登记进 pi 的全局 mcp.json（撞名先判后写）。
+  registerMcpEndpoints(cfg.port, log);
 
   process.on("exit", () => {
     peer.stop();
     updates.stop();
+    sshMonitor.stop();
     // 有壳时 pid 文件写的是壳的 pid，脑不许动它。
     if (!linkedPath) removePidFile(cfg.port);
   });

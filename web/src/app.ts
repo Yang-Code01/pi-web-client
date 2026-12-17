@@ -65,6 +65,7 @@ import { paintNotesBadge } from "./notes-badge.ts";
 import { paintReclaimBanner } from "./session-reclaim-banner.ts";
 import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
+import { handleSshFrame, openSshDialog } from "./ssh-dialog.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
 import { BranchSheet } from "./branchsheet.ts";
@@ -253,22 +254,18 @@ import { ShareSheet, type ShareSheetHost } from "./share-sheet.ts";
 import { SessionShareController } from "./session-share-controller.ts";
 import { TreeSheet, type TreeSheetHost } from "./tree-sheet.ts";
 import { PeerWatch } from "./peer/peer-watch.ts";
-
 type Tab = "sessions" | "chat" | "queue";
-
 /**
  * 点了「继续」之后多久内不再认第二次点击（D159）。`pi.status(running)` 回到页面之前按钮还亮着，
  * 这期间连点会排上两条一模一样的消息。按会话记，不是按页面：切到别的会话再点不该被这边吞掉。
  */
 const CONTINUE_GUARD_MS = 1500;
-
 /**
  * 点「继续」时发给 pi 的**字面**文本（D159）：按钮标签走 `tr("继续")`，但这行字**不翻译** ——
  * 英文界面发 `Continue` 会让模型读到的东西跟着界面语言变，而用户要的就是「继续」这两个字。
  * （写成模块级常量也是告诉 `i18n-check`：这不是漏翻的界面文案。）
  */
 const CONTINUE_TEXT = "继续";
-
 /**
  * #357：计划可能过期时「让 agent 同步计划」发出去的**字面**文本，同 CONTINUE_TEXT 不翻译。
  * 措辞与 bridge/ext/plan-nudge.ts 的自动核对同一个意思：只对齐事实，不借机接着干、不为交差打勾。
@@ -277,11 +274,9 @@ const CONTINUE_TEXT = "继续";
 const PLAN_SYNC_TEXT =
   "用 todo 把执行面板上的计划同步成实际进度：确实做完的标 completed，不再需要的 delete，整份作废就 clear；没做完的保持原状。只做这一件事，做完回一句「计划已同步」。";
 // i18n-ignore-end
-
 /** #455 上传暂存区的前端上限：和桥的 64 MB / 10 个对齐，先拦一道省得白传。 */
 const DEVICE_UPLOAD_MAX_BYTES = 64 * 1024 * 1024;
 const DEVICE_UPLOAD_MAX_FILES = 10;
-
 /** #278：桥的 hello `caps` 里表示「ws.resolve 能把子目录 / worktree 折回已有组」。旧桥没有这项。 */
 const WS_RESOLVE_DIR_CAP = "ws.resolve.dir";
 const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
@@ -292,7 +287,6 @@ const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
  * 流式越长每一段都越贵（O(n²)），而且用户眼前的内容会一格一格地无声消失。
  */
 const THINK_DIALOG_MAX = 256 * 1024;
-
 /** 右栏整栏重画前记下的焦点：从面板根往里那串子节点下标 + 文本控件里的选区（D481 / D485）。 */
 type QueueFocus = {
   path: number[];
@@ -300,10 +294,8 @@ type QueueFocus = {
   key: string;
   selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null;
 };
-
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
 export class App {
   private socket = new Socket();
   private me: Me;
@@ -1625,7 +1617,7 @@ export class App {
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
-    this.msgRouter.add((msg) => this.e2e.handleMsg(msg));
+    this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
@@ -1677,7 +1669,6 @@ export class App {
   private build(): void {
     const app = document.getElementById("app")!;
     app.replaceChildren();
-
     const shell = el("div", "app");
     const topbar = el("header", "topbar");
     // D441：五块区域各自缩放，`data-region` 是它们的唯一标记 —— CSS 在那里挂 `zoom`，探针也按它取节点。
@@ -1776,6 +1767,16 @@ export class App {
     fsearch.dataset.act = "filesearch";
     fsearch.onclick = () => this.openFileSearch();
     this.els.fsearch = fsearch;
+    const ssh = this.wideBtn(TOPBAR_ICON.ssh, "SSH");
+    ssh.title = tr("SSH 服务器：常用动作、文件与 AI 监视");
+    ssh.dataset.act = "ssh";
+    ssh.onclick = () =>
+      openSshDialog({
+        send: (msg) => this.socket.send(msg),
+        preview: (p) => this.openPreview(p),
+        quote: (text) => this.insertPaths([text]),
+      });
+    this.els.ssh = ssh;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
     // 只要把它挪到别处）。A 里它在行 2 的最左，B/C/D 里挪进顶栏（见 `paintShell()`）。
     const shareBtn = this.sessionShare.buttonEl();
@@ -1795,12 +1796,12 @@ export class App {
       jira,
       mail,
       fsearch,
+      ssh,
       this.hotChip,
       look,
       collapseRight,
     );
     const main = el("div", "main");
-
     const sessionsPane = el("section", "pane");
     sessionsPane.dataset.region = "sessions";
     const sessionsInner = el("div", "session-list");
@@ -1833,7 +1834,6 @@ export class App {
     const sessList = el("div", "session-cards");
     sessionsInner.append(create, manageBar, sessList);
     sessionsPane.append(sessionsInner);
-
     const chatPane = el("section", "pane chat-pane");
     const reclaim = el("div", "session-reclaim");
     reclaim.hidden = true;
@@ -4728,7 +4728,7 @@ export class App {
    * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这十颗。
    */
   private paintChrome(): void {
-    const { look, files, term, fs, notes, peer, scratch, jira, mail, fsearch, manageBtn, binBtn, tabs } = this.els;
+    const { look, files, term, fs, notes, peer, scratch, jira, mail, fsearch, ssh, manageBtn, binBtn, tabs } = this.els;
     const newBtn = this.els.newBtn as HTMLButtonElement;
     const sessFilter = this.els.sessFilter as HTMLInputElement;
     const ctx = this.chromeCtx();
@@ -4806,6 +4806,7 @@ export class App {
       this.setWideLabel(fsearch, TOPBAR_ICON.filesearch, tr("Everything|顶栏按钮"));
       show("filesearch", fsearch, tr("在这台电脑上按名字找文件：索引建在本机，不依赖 Everything"));
     }
+    if (ssh) show("ssh", ssh, tr("SSH 服务器：常用动作、文件与 AI 监视"));
     // #290：下沿四颗是在拼 composer 时一次建好的，重画 composer 时不经过这里 —— 它自己也会调
     // `paintComposerChrome()`，两处共用同一份判断。
     this.paintComposerChrome();
@@ -5060,7 +5061,6 @@ export class App {
       return;
     }
     if (Date.now() - this.skillsAt > 60_000) this.socket.send({ type: "skills", sessionId: this.currentId });
-
     const pop = el("div", "skill-pop");
     const panel = markSurface(el("div", "skill-panel"), "menu");
     const search = el("input", "skill-search") as HTMLInputElement;

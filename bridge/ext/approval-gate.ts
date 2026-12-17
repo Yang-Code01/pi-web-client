@@ -15,8 +15,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { currentBranch, grantAllows, type AutoGrant } from "./grant-match.ts";
 
-const SHELL_TOOLS = new Set(["bash", "powershell", "shell", "run_command", "execute", "exec", "terminal", "term_run"]);
+const SHELL_TOOLS = new Set([
+  "bash",
+  "powershell",
+  "shell",
+  "run_command",
+  "execute",
+  "exec",
+  "terminal",
+  "term_run",
+  "mcp__ssh__ssh_exec",
+  "mcp__ssh__ssh_action",
+]);
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "apply_patch", "create_file", "str_replace"]);
+/** SSH MCP 里会写远程文件的工具：默认模式下也要审批（目标不在本地 cwd 里，不走本地路径那条规则）。 */
+const SSH_WRITE_TOOLS = new Set(["mcp__ssh__ssh_write_file", "mcp__ssh__ssh_upload"]);
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
 
 // #814 / spec #812 §4：这些写法会在桌面上弹命令行窗口（抢焦点、打断输入），审批卡解决不了
@@ -125,6 +138,10 @@ const READ_ONLY_TOOLS = new Set([
   "mail_list",
   "mail_read",
   "mail_image",
+  // SSH 的「看」：列服务器、读文件、下载；执行命令 / 写文件 / 上传不在这张白名单里。
+  "mcp__ssh__ssh_servers",
+  "mcp__ssh__ssh_read_file",
+  "mcp__ssh__ssh_download",
 ]);
 /**
  * 给内网通里的人发文字（#45 第 5 片，决定 33）：它不写本地磁盘，所以严格模式下放行，
@@ -330,6 +347,10 @@ function isOutside(cwd: string, target: string): boolean {
 
 function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): { why: string; detail: string } | null {
   const name = toolName.toLowerCase();
+  if (SSH_WRITE_TOOLS.has(name)) {
+    const target = targetPath(input).trim();
+    return { why: "写远程文件", detail: target || JSON.stringify(input).slice(0, 200) };
+  }
   if (SHELL_TOOLS.has(name)) {
     const command = shellCommand(input).trim();
     if (!command) return null;
@@ -349,6 +370,26 @@ function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): 
     return null;
   }
   return null;
+}
+
+/**
+ * SSH MCP 工具（`mcp__ssh__*`）在四种审批模式下的判定（纯函数，单测直接调）：
+ * readonly 只放行只读工具；strict 对非只读一律 ask；ask（默认）安全命令 allow、危险命令 / 写远程文件 ask；
+ * auto 全放行。与 tool_call 钩子里的分支同一口径。
+ */
+export function sshGateDecision(
+  mode: Mode,
+  toolName: string,
+  input: Record<string, unknown>,
+  cwd: string = process.cwd(),
+): "allow" | "ask" | "block" | "other" {
+  const lower = toolName.toLowerCase();
+  if (!lower.startsWith("mcp__ssh__")) return "other";
+  if (mode === "auto") return "allow";
+  const looksOnly = READ_ONLY_TOOLS.has(lower);
+  if (mode === "readonly") return looksOnly ? "allow" : "block";
+  if (mode === "strict") return looksOnly ? "allow" : "ask";
+  return riskOf(toolName, input, cwd) ? "ask" : "allow";
 }
 
 // ---------------------------------------------------------------- peer 工具（第 5 片）

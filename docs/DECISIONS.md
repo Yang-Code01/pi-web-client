@@ -11863,3 +11863,22 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；小页面在摘掉前仍会露一瞬 `--bg` 底色块（跟面板同色，不再是白纸）；iframe 内跳页时，旧文档若在点击前还没报过 `pi-painted`，它晚到的那一声会提前摘掉新占位（要极快点进未加载完的页面里的链接才碰得到，影响只是一下占位）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时走 `load` 后的宽限（比实际出画可能略早或略晚一点）。
 
 **验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；小 html 的 `openPreview` 带 `navScript: true`，≥4 MB 的没有；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；注入过脚本的页面把两帧 rAF 拖到 `load` 后 ~1 s（`load` 早、出画晚）时占位还在、等 `pi-painted` 到了才摘（把宽限改回 600 ms 这条会红）；真的 4.3 MB html（桥不注入）靠 `load` 后 600 ms 宽限摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。
+
+## D598 SSH 对话框与三台 AI 服务器监视（入口在界面元素默认隐藏；密码 DPAPI + 私钥并存；主机密钥完全不校验；MCP 首次默认关）
+
+**问题。** 连服务器只能用命令行 `ssh`，传文件、改文件、记命令都靠人背；三台 AI 推理服务器（`172.28.1.33` / `172.28.1.73` / `10.6.2.192`）另有一套独立 Python 监视工具（`E:\yqm\ai-study\gpu_monitor_20261201_v2`，8710 端口 + 独立 ssh 密钥），要另起进程、另看一个页面。
+
+**决定。**
+- **入口**：稳定 id `ssh`，文案「SSH」，进 `web/src/chrome.ts` 的 `CHROME_IDS` / `DEFAULT_HIDDEN` 与桥端白名单（`bridge/src/extmgr.ts`），**默认不显示**；点亮后顶栏出现按钮，点开专用对话框（**不是终端视图**，也不放在「本机管理」）。只有本机与局域网能用：公网隧道下 `/api/ssh*` 一律 403，`/mcp/ssh` 只接受回环。
+- **凭据**：自建服务器存 `<state>/ssh/servers.json`；密码与 sudo 密码走 `dpapi.ts` secret 文件（Windows DPAPI，其余平台 600），视图只有 `hasPassword` / `hasSudoPassword`；私钥路径与密码**并存**（`auth: "key"` 时带 `-i` + `IdentitiesOnly=yes`）。三台 AI 服务器写死在 `ssh-store.ts`（带 `monitor: true` 与各自日志 / 模型参数），不能改也不能删。
+- **执行**：`bridge/src/ssh-exec.ts` 用 `node-pty` 跑系统 `ssh` / `scp`（不引 ssh2、不依赖 sshpass），pty 里自动喂密码 / sudo 提示，尾部用 `__SSH_END__<码>__` 标记解析退出码；Windows 远端命令走 `powershell -NoProfile -EncodedCommand`。**主机密钥完全不校验**（`StrictHostKeyChecking=no`、`UserKnownHostsFile=/dev/null`），也不改 `~/.ssh/config`。代价：不防中间人攻击，只适合可信局域网 —— 换机器/换网络前要自己心里有数。
+- **主机仪表盘**：常用动作做成整页可视化卡片（概况 / 磁盘 / 内存 / 进程 / 服务 / 端口 / 日志 / 自定义命令 / AI 操作记录），每卡「重新取数」「看命令」；**下方深色命令行输出区默认不渲染**，点「看命令」或执行自定义命令才滑出，头部 `标签 $ 命令`，可复制、可关闭。内置动作全只读，Linux / Windows 各一套。自定义命令（名称 + 命令 + 执行前确认，默认勾）存 `<state>/ssh/commands.json`（写死的三台也能加），网页执行前弹确认，MCP 走 `ssh_action` 的 `commandId`。
+- **文件区**（照 chat 文件弹层重做）：面包屑 +「此电脑」盘符 / 根目录列表（Windows `Get-PSDrive` 切盘）、路径框 Enter 跳转、筛选框、每行勾选框（文件与文件夹）+ 全选当前目录 + 底部「引用 N 项」把 `user@host:绝对路径` 插进输入框；点文件 / 预览先把远程文件缓存到 `<state>/ssh/preview/<id>/` 再调本项目自带的预览面板（收起 SSH 对话框，重开回原目录）；列目录 / 上传 / 下载 / 新建文件夹 / 重命名 / 删除（确认）/ 改权限（Linux；Windows 隐藏）/ 编辑保存。读文本上限 2 MB；保存带基准 `mtime`，服务器文件变了回 409 `conflict`，页面给「载入服务器版本 / 强制覆盖」。系统类型 `auto` 的服务器首次打开时 `POST /api/ssh/detect`（远端 `uname -s`）探测 Linux / Windows 并落库，之后可手动改。
+- **监视搬进桥**：`bridge/src/ssh-monitor.ts` + 内嵌 `agent.py` 原文（`ssh-agent-src.ts`），每台一条持久 ssh 从 stdin 注入远端 `python3`，每 5 秒收 NDJSON；桥聚合（15 分钟历史、1500 行日志）后经 WS 帧 `ssh.monitor` 推页面，断线按 `retryMs` 重连。日志面板照 `ai-study` 的 `humanize()` / `pushLog()` 移植（`web/src/ssh-log.ts`），中文易读 + 上色 + 连续同类进度行原地合并，控件「看原文/看易读、暂停/继续、折叠/展开、自动滚动」；**不做正则过滤输入框**，译文不走 `tr()`（不随界面语言切）。
+- **AI / MCP**：桥内回环 HTTP MCP 端点 `/mcp/ssh`（照 D562 的 `e2e/mcp.ts`），登记 pi 全局 `mcp.json`（服务名 `ssh`、工具 `mcp__ssh__*`、exposure deferred）；**首次登记写 `enabled: false`**，之后重启不覆盖用户的 `enabled`，开关复用 设置 → 插件与 MCP 里现成的启停（已开会话需重载）。工具 7 个：`ssh_servers` / `ssh_action` / `ssh_exec` / `ssh_read_file` / `ssh_write_file` / `ssh_upload` / `ssh_download`，不回传密码 / 私钥；危险命令走 `approval-gate.ts` 的 `sshGateDecision`（只读模式拦、strict 全拦、危险命令弹审批卡）；调用写进 `ssh/activity`，页面上「AI 操作记录」卡能看到。
+
+**为什么不是引 ssh2 / 自己实现 SFTP，或把监视继续留在 8710 进程里。** 用户明确要求底层仍走系统 `ssh` / `scp`；持久 ssh + 远端 `python3` 的采集已有现成实现，搬进桥端后不用另起进程、不用另配密钥，也能把三台服务器的监视塞进同一扇窗。MCP 首次默认关是把「能连到有凭据的机器」这个能力先关在门外，用户显式打开才暴露给 AI。
+
+**代价 / 可改。** 不校验主机密钥（用户明确选择）；不读 `~/.ssh/config`；没有持久交互 shell / 端口转发 / X11 / 实时同步 / Windows ACL 改权限 / 自定义命令批量编排。三台 AI 服务器写死不可编辑；自定义命令确认只在网页侧弹，MCP 侧靠审批闸。若以后要加主机指纹校验或支持任意服务器监视，接缝在 `ssh-exec.ts` 的 `commonOptions()` 与 `ssh-store.ts` 的服务器清单。
+
+**验证。** `npm run test:ssh`（`ssh-store` / `ssh-exec` / `ssh-monitor` / `ssh-http` / `ssh-mcp` + `approval-gate` 与 web 的 `ssh-log` / `chrome` 单测，共 65 项）；`npm run test:ssh:ui`（`probes/ssh-dialog.mjs`，桩桥 + 真 Chromium：入口默认隐藏/点亮、监视页 KPIs/仪表/canvas/日志四控件与 WS 帧、仪表盘与输出区默认隐藏、自定义命令确认与保存、文件编辑器 409 冲突、自动探测 Windows 隐藏改权限、编辑服务器表单）；`npm --prefix bridge run typecheck`、`npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）与根 `npm run typecheck` 全过。
