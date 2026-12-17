@@ -6,19 +6,33 @@ import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
 import { liveBadge, sessionName } from "./session-badge.ts";
+import { SessionManager } from "./session-manager.ts";
 import { groupNameOf, type LiveRow, type Tree } from "./tree.ts";
 import type { SessionState } from "./types.ts";
+
+/** 台前调度用到的宿主能力：由 App 本体提供，视图不直接持有管理数据。 */
+export interface StageActions {
+  manager: { open(view?: "list" | "trash"): void };
+  manage: { archived: string[] };
+  cardDelArm: { id: string; at: number } | null;
+  openFromList(id: string): void;
+  archiveIds(ids: string[], on: boolean): void;
+  deleteOne(id: string): void;
+  renderAll(): void;
+}
 
 export interface StageHost {
   /** 「开新会话」所在的那块（台前调度按钮与缩略条都挂在它旁边）。 */
   buttonHost: HTMLElement;
   chatPane: HTMLElement;
-  openSession(id: string): void;
-  onToggle(active: boolean): void;
+  actions: StageActions;
 }
 
 interface ThumbEls {
-  btn: HTMLButtonElement;
+  root: HTMLElement;
+  main: HTMLButtonElement;
+  archive: HTMLButtonElement;
+  del: HTMLButtonElement;
   ws: HTMLElement;
   name: HTMLElement;
   state: HTMLElement;
@@ -39,6 +53,7 @@ function tabLabel(btn: HTMLButtonElement): string {
 
 export class StageView {
   private readonly host: StageHost;
+  private readonly actions: StageActions;
   private readonly btn: HTMLButtonElement;
   private readonly wrap: HTMLElement;
   private readonly strip: HTMLElement;
@@ -61,6 +76,7 @@ export class StageView {
 
   constructor(host: StageHost) {
     this.host = host;
+    this.actions = host.actions;
     let saved = false;
     try {
       saved = localStorage.getItem("pi.stage") === "1";
@@ -83,6 +99,21 @@ export class StageView {
     head.append(el("span", "", tr("正在工作")));
     this.count = el("span", "n");
     head.append(this.count);
+    const headActs = el("div", "stage-head-acts");
+    const binBtn = el("button", "stage-head-btn", tr("垃圾箱"));
+    binBtn.type = "button";
+    binBtn.dataset.act = "trash";
+    binBtn.title = tr("垃圾箱：删掉的会话会先进这里，可以还原");
+    binBtn.setAttribute("aria-label", binBtn.title);
+    binBtn.onclick = () => this.actions.manager.open("trash");
+    const manageBtn = el("button", "stage-head-btn", tr("管理"));
+    manageBtn.type = "button";
+    manageBtn.dataset.act = "manage";
+    manageBtn.title = tr("管理全部会话：检索、筛选、排序、分组、批量操作");
+    manageBtn.setAttribute("aria-label", manageBtn.title);
+    manageBtn.onclick = () => this.actions.manager.open("list");
+    headActs.append(binBtn, manageBtn);
+    head.append(headActs);
     this.strip = el("div", "stage-strip");
     this.wrap = el("div", "stage-wrap");
     this.wrap.append(head, this.strip);
@@ -131,7 +162,7 @@ export class StageView {
       this.setBannerOpen(false);
       this.paint();
     }
-    this.host.onToggle(now);
+    this.actions.renderAll();
   }
 
   /** 退出台前调度 / 窄栏时把挂到页面上的栏与观察器收干净，普通模式不留隐藏的副作用。 */
@@ -174,7 +205,7 @@ export class StageView {
     this.setBannerOpen(false);
     if (!next) this.teardown();
     this.paint();
-    this.host.onToggle(next);
+    this.actions.renderAll();
   }
 
   private paintEdge(): void {
@@ -282,7 +313,7 @@ export class StageView {
       const keep = new Set(rows.map((r) => r.session.id));
       for (const [id, t] of this.thumbs) {
         if (!keep.has(id)) {
-          t.btn.remove();
+          t.root.remove();
           this.thumbs.delete(id);
         }
       }
@@ -295,7 +326,7 @@ export class StageView {
         }
         this.updateThumb(thumb, row, i, currentId);
         const at = this.strip.children[i] ?? null;
-        if (at !== thumb.btn) this.strip.insertBefore(thumb.btn, at);
+        if (at !== thumb.root) this.strip.insertBefore(thumb.root, at);
         if (id === currentId) active = row;
       });
     }
@@ -303,10 +334,12 @@ export class StageView {
   }
 
   private createThumb(row: LiveRow<SessionState>): ThumbEls {
-    const btn = el("button", "stage-thumb");
-    btn.type = "button";
-    btn.dataset.id = row.session.id;
-    btn.onclick = () => this.host.openSession(row.session.id);
+    const root = el("div", "stage-thumb");
+    root.dataset.id = row.session.id;
+    const main = el("button", "stage-thumb-main");
+    main.type = "button";
+    const id = row.session.id;
+    main.onclick = () => this.actions.openFromList(id);
     const mini = el("div", "stage-mini");
     mini.setAttribute("aria-hidden", "true");
     const bar = el("div", "stage-mini-bar");
@@ -321,8 +354,23 @@ export class StageView {
     const state = el("span", "stage-mini-state");
     const dot = el("span", "stage-mini-dot");
     foot.append(name, state, dot);
-    btn.append(mini, foot);
-    return { btn, ws, name, state, dot };
+    main.append(mini, foot);
+    const acts = el("div", "stage-thumb-acts");
+    const archive = el("button", "stage-thumb-act archive");
+    archive.type = "button";
+    archive.onclick = (ev) => {
+      ev.stopPropagation();
+      this.actions.archiveIds([id], !this.actions.manage.archived.includes(id));
+    };
+    const del = el("button", "stage-thumb-act del");
+    del.type = "button";
+    del.onclick = (ev) => {
+      ev.stopPropagation();
+      if (!del.disabled) this.actions.deleteOne(id);
+    };
+    acts.append(archive, del);
+    root.append(main, acts);
+    return { root, main, archive, del, ws, name, state, dot };
   }
 
   private updateThumb(t: ThumbEls, row: LiveRow<SessionState>, index: number, currentId: string | null): void {
@@ -333,13 +381,29 @@ export class StageView {
     t.name.textContent = sessionName(s);
     t.state.textContent = b.text;
     t.dot.className = `stage-mini-dot ${b.cls}`;
-    t.btn.classList.toggle("active", isCur);
-    t.btn.style.setProperty("--i", String(index));
-    if (isCur) t.btn.setAttribute("aria-current", "true");
-    else t.btn.removeAttribute("aria-current");
+    t.root.classList.toggle("active", isCur);
+    t.root.style.setProperty("--i", String(index));
+    if (isCur) t.main.setAttribute("aria-current", "true");
+    else t.main.removeAttribute("aria-current");
     const title = `${row.group} · ${sessionName(s)} · ${b.text}`;
-    t.btn.title = title;
-    t.btn.setAttribute("aria-label", title);
+    t.main.title = title;
+    t.main.setAttribute("aria-label", title);
+    this.paintThumbActions(t, s);
+  }
+
+  private paintThumbActions(t: ThumbEls, s: SessionState): void {
+    const archived = this.actions.manage.archived.includes(s.id);
+    t.archive.replaceChildren(icon(archived ? "unarchive" : "archive", { size: 13 }));
+    t.archive.title = archived ? tr("取消归档（放回列表）") : tr("归档（收进「已归档」，文件不动）");
+    t.archive.setAttribute("aria-label", t.archive.title);
+    const armed = this.actions.cardDelArm?.id === s.id;
+    const held = SessionManager.deleteBlocked(s);
+    t.del.disabled = held;
+    t.del.classList.toggle("armed", armed);
+    if (armed) t.del.textContent = tr("删除?");
+    else t.del.replaceChildren(icon("trash", { size: 13 }));
+    t.del.title = SessionManager.deleteWhy(s, armed, tr("删除（先进垃圾箱，可在会话管理里还原）"));
+    t.del.setAttribute("aria-label", armed ? tr("再点一次：移入垃圾箱") : tr("删除会话"));
   }
 
   private ensureRail(): void {
@@ -422,7 +486,7 @@ export class StageView {
     document.documentElement.dataset.stageRight = open ? "open" : "off";
     this.syncRail();
     this.syncBanner();
-    this.host.onToggle(this.active);
+    this.actions.renderAll();
   }
 
   private toggleRight(): void {

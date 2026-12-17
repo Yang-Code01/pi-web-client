@@ -1468,7 +1468,7 @@ export class App {
   /** 当前面板关掉之后要回到哪里（从齿轮设置的「工具」打开的子面板）；kind 变了就作废。 */
   private sheetReturn: { kind: SheetKind; run: () => void } | null = null;
   /** Sidebar arrangement owned by the user: pin / manual order / archive (D46). */
-  private manage: ManageState = { pin: [], order: [], archived: [] };
+  manage: ManageState = { pin: [], order: [], archived: [] };
   /** D386：正在请回来的那一颗（`revive` 已经发出，等桥的快照确认它出了归档）。 */
   private reviving: string | null = null;
   private archivedOpen = false;
@@ -1585,7 +1585,7 @@ export class App {
   );
   /** 预览历史，按会话分开（D63）：关预览保留、刷新页面清空、切会话各自一份。 */
   private vhist = new Map<string, { steps: VStep[]; at: number }>();
-  private cardDelArm: { id: string; at: number } | null = null;
+  cardDelArm: { id: string; at: number } | null = null;
   private dragId: string | null = null;
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
@@ -1876,8 +1876,7 @@ export class App {
     this.stage = new StageView({
       buttonHost: create,
       chatPane,
-      openSession: (id) => this.openFromList(id),
-      onToggle: () => this.renderAll(),
+      actions: this,
     });
 
     const queuePane = el("section", "pane");
@@ -5399,7 +5398,7 @@ export class App {
   }
 
   // ---------------------------------------------------------------- render
-  private renderAll(): void {
+  renderAll(): void {
     this.renderTop();
     // #289：偏好、壳、语言、当前会话任何一样变了都重画；顶栏七颗的可见性只由 paintChrome() 算。
     this.paintChrome();
@@ -8656,7 +8655,7 @@ export class App {
     return askChoice(title, buttons);
   }
 
-  private openFromList(id: string): void {
+  openFromList(id: string): void {
     this.go("chat", true);
     location.hash = `#/s/${id}`;
     this.openSession(id);
@@ -8673,7 +8672,7 @@ export class App {
     this.wsTree.sendArrangement(pin, order);
   }
 
-  private archiveIds(ids: string[], on: boolean): void {
+  archiveIds(ids: string[], on: boolean): void {
     if (!ids.length) return;
     this.act(() => this.socket.send({ type: "manage", action: "archive", ids, on }));
   }
@@ -8711,7 +8710,7 @@ export class App {
   }
 
   /** Per-card delete needs a second click within 4s. */
-  private deleteOne(id: string): void {
+  deleteOne(id: string): void {
     if (this.cardDelArm?.id === id && Date.now() - this.cardDelArm.at < 4000) {
       this.cardDelArm = null;
       this.act(() => this.socket.send({ type: "manage", action: "delete", ids: [id] }));
@@ -8730,7 +8729,7 @@ export class App {
 
   // ---------------------------------------------------------------- session manager
   /** 会话管理器（session-manager.ts）。 */
-  private readonly manager = new SessionManager(this.sessionManagerHost());
+  readonly manager = new SessionManager(this.sessionManagerHost());
 
   private sessionManagerHost(): SessionManagerHost {
     // 数据项是 getter，里面的 this 是宿主对象，所以先把 App 存进 app

@@ -11773,3 +11773,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 有选区时 `Ctrl+C` 是复制而不是中断（与 Windows Terminal / VS Code 一致）；想中断先点一下清掉选区或按别的。`onTermData` 只在新一轮输出开始时多一次头部重画，持续输出仍由 500ms 时钟节流。
 
 **验证。** 新增 `probes/term-clipboard.mjs`（真桥 + 真 PowerShell + Playwright）：量 `Ctrl+V`（`term.input` 收到剪贴板文字、回车后 shell 回显并输出）、`Ctrl+Shift+V`、合成多行中文 paste、输出到达时 `.term-blk-run` 在没碰头部的情况下亮起再回空闲、拖选后 `Ctrl+C` 复制到剪贴板且不发 `^C`、无选区 `Ctrl+C` 仍发 `\x03`。修复前跑同一探针：Ctrl+V 只发 `\u0016`、状态点一直是 `term-blk-idle`（红）；修复后全绿。`probes/terminal-multi.mjs` 由 4 项失败回到全绿；`npm run typecheck` 全过。
+
+## D592 台前调度追加管理与垃圾箱入口，左侧缩略卡片支持归档 / 删除（#1047）
+
+**问题。** 台前调度打开后左栏只留「开新会话」「台前调度」和缩略卡片，主页面左栏的「垃圾箱」「管理」与卡片上的归档 / 删除都随 hidden 的 `manage-bar` / 会话卡片一起消失；用户想整理会话只能先退出台前调度，缩略卡片也只能切换、不能就地归档或删除。
+
+**决定。**
+- 「正在工作」标题行右侧（`.stage-head-acts`）加「垃圾箱」「管理」两颗 `.stage-head-btn`，分别调 `StageHost.actions.manager.open("trash" | "list")` 打开主页面同一扇 `SessionManager` 面板对应视图；面板关闭后 `pi.stage` 不变、仍停在台前调度。
+- 缩略卡片根节点从单个 `<button class="stage-thumb">` 改成 `div.stage-thumb` + 主体按钮 `button.stage-thumb-main` + 绝对定位的 `.stage-thumb-acts`（归档 / 取消归档 + 删除），避免按钮嵌套；主体保留 `aria-current` 与整卡点击区域。动作按钮平时 `opacity:0; pointer-events:none`，在 `:hover` / `:focus-within` / `.active` 时显示，不占布局、不改卡片尺寸；隐藏时仍在 Tab 序里以触发键盘聚焦。
+- 归档与删除复用 App 已有流程：`StageHost.actions` 就是 App 本体实现的 `StageActions` 接口，直接调 `archiveIds([id], on)`、`deleteOne(id)` 并读共享 `cardDelArm`（同一份 4 秒两步删除状态，不另起计时器）/ `manage.archived`；禁用与提示复用 `SessionManager.deleteBlocked()` / `deleteWhy()`。归档 / 删除当前会话后的落点仍由现有 `switchAfterArchive()` / `session.gone` 处理（右邻 → 左邻 → 空态），台前调度不复制判断。
+- 卡片状态在每次 `StageView.render()` 时随 `updateThumb()` 重画（含归档图标、删除待确认文案 / 禁用、`aria-label`）。
+
+**为什么不是缩略卡片内部再套两颗按钮，或在 `StageView` 里另写一套归档 / 删除判定。** `<button>` 不能嵌套，拆出主体按钮和兄弟动作按钮既保语义也保整卡可点；另写判定会与主页面的「归档当前会话落点」「运行中先停止再删」「终端占用删不掉」分叉。
+
+**代价 / 可改。** 台前调度左栏不放过滤输入框；缩略卡片只加归档与删除，不放置顶 / 重命名 / 批量操作；隐藏动作按钮在 Tab 序里（键盘可达的代价）。为了让 `StageView` 不复制状态且 `app.ts` 不增行，`StageActions` 接口直接由 App 实现（`openFromList` / `archiveIds` / `deleteOne` / `renderAll` / `manager` / `manage` / `cardDelArm` 改为公开成员）。若以后加更多动作，放 `.stage-thumb-acts` 并沿用同一显隐规则。
+
+**验证。** `node probes/manage-ui.mjs`（扩展原会话管理探针：真实一次性桥 + 临时状态目录 + Chromium，覆盖主页面置顶 / 拖拽 / 管理面板归档还原与两步删除、过滤，以及台前调度标题行「管理」「垃圾箱」入口、缩略卡片动作悬停显隐与零尺寸变化、锁定会话删除禁用、归档非当前 / 当前卡片、4 秒待确认复位与两步删除、面板关闭后仍在台前调度、刷新保持、窄栏退回再拉宽恢复）；`npm --prefix web run typecheck`（i18n / UI 规范 / 体积守卫）与 `npm run typecheck` 全过。
