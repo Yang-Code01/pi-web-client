@@ -2,6 +2,7 @@
  * SSH 常用动作的内置目录 + 主机仪表盘的远程命令与解析（Linux / Windows 各一套）。
  * 这些是只读命令；自定义命令不在这里，由调用方直接传 command。
  */
+import { decodeB64Text } from "./ssh-exec.ts";
 export interface BuiltinAction {
   id: string;
   label: string;
@@ -155,7 +156,9 @@ const WINDOWS_DASHBOARD_CMD = [
   "$svc=Get-Service | Where-Object Status -eq Running | Select-Object -First 5 | ForEach-Object { [pscustomobject]@{name=$_.Name;desc=$_.DisplayName} }",
   "$ports=Get-NetTCPConnection -State Listen | Select-Object -First 5 | ForEach-Object { [pscustomobject]@{proto='tcp';addr=($_.LocalAddress+':'+$_.LocalPort);proc=[string]$_.OwningProcess} }",
   "$logs=Get-WinEvent -LogName System -MaxEvents 5 | ForEach-Object { $lv=if($_.LevelDisplayName -match 'Error'){'error'}elseif($_.LevelDisplayName -match 'Warning'){'warn'}else{'info'}; [pscustomobject]@{t=$_.TimeCreated.ToString('HH:mm:ss');text=($_.LevelDisplayName+' '+$_.ProviderName+': '+(($_.Message -split \"`n\")[0]));level=$lv} }",
-  "[pscustomobject]@{overview=[pscustomobject]@{host=$env:COMPUTERNAME;os=$os.Caption;kernel=$os.Version;uptime=('up '+[math]::Round((New-TimeSpan -Start $os.LastBootUpTime).TotalDays,0)+' days')};disks=@($disks);mem=$mem;procs=@($procs);services=@($svc);ports=@($ports);logs=@($logs)} | ConvertTo-Json -Depth 6 -Compress",
+  "$j=[pscustomobject]@{overview=[pscustomobject]@{host=$env:COMPUTERNAME;os=$os.Caption;kernel=$os.Version;uptime=('up '+[math]::Round((New-TimeSpan -Start $os.LastBootUpTime).TotalDays,0)+' days')};disks=@($disks);mem=$mem;procs=@($procs);services=@($svc);ports=@($ports);logs=@($logs)} | ConvertTo-Json -Depth 6 -Compress",
+  "$b=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j))",
+  "while ($b.Length -gt 0) { Write-Output $b.Substring(0, [Math]::Min(100, $b.Length)); $b = $b.Substring([Math]::Min(100, $b.Length)) }",
 ].join("; ");
 
 export function dashboardCommand(osName: string): string {
@@ -328,7 +331,7 @@ function parseWindowsDashboard(text: string): DashboardData {
   };
   let root: Record<string, unknown>;
   try {
-    root = JSON.parse(text.trim()) as Record<string, unknown>;
+    root = JSON.parse(decodeB64Text(text).trim()) as Record<string, unknown>;
   } catch {
     return empty;
   }

@@ -109,15 +109,18 @@ test("buildSshArgs：私钥登录带 -i（展开 ~）与 IdentitiesOnly=yes", ()
   assert.equal(args[args.length - 1], "root@172.28.1.33");
 });
 
-test("wrapRemoteCommand：Linux 追加 __SSH_END__<退出码>__；Windows 走 powershell -EncodedCommand", () => {
+test("wrapRemoteCommand：Linux 追加 __SSH_END__<退出码>__；Windows 走 powershell -EncodedCommand 且自己打标记", () => {
   const linux = E.wrapRemoteCommand("linux", "df -h");
   assert.ok(linux.startsWith("df -h"));
   assert.match(linux, /__SSH_END__%d__/);
   const win = E.wrapRemoteCommand("windows", "Get-Service | Select-Object Name");
-  const m = win.match(/powershell -NoProfile -EncodedCommand ([A-Za-z0-9+/=]+)/);
+  const m = win.match(/powershell -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)/);
   assert.ok(m, "要带 -EncodedCommand");
-  assert.equal(Buffer.from(m[1], "base64").toString("utf16le"), "Get-Service | Select-Object Name");
-  assert.match(win, /__SSH_END__%ERRORLEVEL%/);
+  const script = Buffer.from(m[1], "base64").toString("utf16le");
+  assert.ok(script.includes("Get-Service | Select-Object Name"));
+  assert.ok(script.includes("$ProgressPreference='SilentlyContinue'"));
+  assert.ok(script.includes('Write-Output "__SSH_END__$($__c)__"'));
+  assert.equal(win.includes("echo __SSH_END__%ERRORLEVEL%"), false);
 });
 
 test("runSshCommand：读到密码提示自动写入密码，收到标记返回输出与退出码", async () => {
@@ -290,4 +293,30 @@ test("cleanOutput：剥掉 Windows 终端标题 OSC、ANSI 与 known_hosts 警�
   run.handle.emit("__SSH_END__0__");
   const r = await run.promise;
   assert.equal(r.output, "Linux");
+});
+
+test("Windows 输出折行成 base64 也能还原（文件列表 JSON / 仪表盘 JSON）", async () => {
+  const A = await import("../src/ssh-actions.ts");
+  const wrapB64 = (s) =>
+    Buffer.from(s, "utf8")
+      .toString("base64")
+      .replace(/(.{100})/g, "$1\n");
+  const listing = '{"Name":"a.txt","PSIsContainer":false,"Length":12,"LastWriteTime":"2025-12-18T10:00:00+09:00"}';
+  const entries = E.parseWindowsListing(wrapB64(listing));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].name, "a.txt");
+  const dash = JSON.stringify({
+    overview: { host: "h", os: "Windows", kernel: "10", uptime: "up 1 days" },
+    disks: [],
+    mem: { totalGb: 8, usedGb: 4, swapTotalGb: 0, swapUsedGb: 0 },
+    procs: [],
+    services: [],
+    ports: [],
+    logs: [],
+  });
+  const d = A.parseDashboard("windows", wrapB64(dash));
+  assert.equal(d.overview.host, "h");
+  assert.equal(d.mem.totalGb, 8);
+  // 普通 JSON 仍然解析（兼容旧输出）
+  assert.equal(A.parseDashboard("windows", dash).overview.os, "Windows");
 });

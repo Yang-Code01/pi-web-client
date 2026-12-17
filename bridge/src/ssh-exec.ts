@@ -34,6 +34,17 @@ export function resolveExecutable(name: string): string {
   return name;
 }
 
+/** 把 PowerShell 输出的（可能按终端宽度折行的）base64 文本解码回 UTF-8；不是 base64 就原样返回。 */
+export function decodeB64Text(text: string): string {
+  const s = text.replace(/\s+/g, "");
+  if (!s || !/^[A-Za-z0-9+/=]+$/.test(s)) return text;
+  try {
+    return Buffer.from(s, "base64").toString("utf8");
+  } catch {
+    return text;
+  }
+}
+
 const BIN = { ssh: resolveExecutable("ssh"), scp: resolveExecutable("scp") };
 
 export interface ExecServer {
@@ -123,8 +134,16 @@ export function buildScpArgs(
 /** 把远程命令包一层，尾部打印 `__SSH_END__<退出码>__` 供解析。 */
 export function wrapRemoteCommand(osName: string, command: string): string {
   if (osName === "windows") {
-    const b64 = Buffer.from(command, "utf16le").toString("base64");
-    return `powershell -NoProfile -EncodedCommand ${b64} & echo __SSH_END__%ERRORLEVEL%`;
+    // 标记由 PowerShell 自己输出（cmd 的 %ERRORLEVEL% 在 & 后展开的是旧值，不能用），
+    // 并关掉 ProgressPreference，否则 Get-CimInstance / Get-WinEvent 等的 CLIXML 进度混进输出。
+    const script = [
+      "$ProgressPreference='SilentlyContinue'",
+      `& { ${command} }`,
+      "$__c = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 }",
+      'Write-Output "__SSH_END__$($__c)__"',
+    ].join("; ");
+    const b64 = Buffer.from(script, "utf16le").toString("base64");
+    return `powershell -NoProfile -NonInteractive -EncodedCommand ${b64}`;
   }
   return `${command}; printf '\\n__SSH_END__%d__\\n' $?`;
 }
@@ -342,7 +361,13 @@ function psQuote(value: string): string {
 /** 列目录命令：Linux 走 stat 管道格式，Windows 走 Get-ChildItem → JSON（由宿主 PowerShell 执行）。 */
 export function listingCommand(osName: string, dir: string): string {
   if (osName === "windows") {
-    return `Get-ChildItem -Force -LiteralPath ${psQuote(dir)} | Select-Object Name,PSIsContainer,Length,@{n='LastWriteTime';e={$_.LastWriteTime.ToString('o')}} | ConvertTo-Json -Compress`;
+    const q = psQuote(dir);
+    return (
+      `$j=Get-ChildItem -Force -LiteralPath ${q} | Select-Object Name,PSIsContainer,Length,@{n='LastWriteTime';e={$_.LastWriteTime.ToString('o')}} | ConvertTo-Json -Compress; ` +
+      `if (-not $j) { $j = '' }; ` +
+      `$b=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j)); ` +
+      `while ($b.Length -gt 0) { Write-Output $b.Substring(0, [Math]::Min(100, $b.Length)); $b = $b.Substring([Math]::Min(100, $b.Length)) }`
+    );
   }
   const q = shQuote(dir);
   return (
@@ -399,7 +424,7 @@ function epochSec(v: unknown): number {
 
 /** 解析 Windows `Get-ChildItem | ConvertTo-Json` 的输出（数组或单个对象）。 */
 export function parseWindowsListing(text: string): SshFileEntry[] {
-  const s = text.trim();
+  const s = decodeB64Text(text).trim();
   if (!s) return [];
   let parsed: unknown;
   try {
