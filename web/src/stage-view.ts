@@ -162,10 +162,7 @@ export class StageView {
     this.lightRed.onclick = () => this.archiveCurrent();
     this.lightYellow.onclick = () => this.toggleGrip();
     // 网页脚本无权触发浏览器级 F11 全屏（Fullscreen API 进的是标签页全屏，顶部会出 X 而不是标签栏）：
-    // 绿灯改为提示用户按 F11（D595）。
-    const fullscreenTitle = tr("全屏（按 F11）");
-    this.lightGreen.title = fullscreenTitle;
-    this.lightGreen.setAttribute("aria-label", fullscreenTitle);
+    // 绿灯只提示按 F11（D595）；三颗灯的 title / aria-label 由 paintLights() 统一维护，运行中切语言也会刷新。
     this.lightGreen.onclick = () => this.host.toast(tr("浏览器不允许网页触发全屏，请按 F11"));
     // 非 macOS 放右上时 DOM 顺序也镜像成绿黄红，视觉顺序与 Tab 顺序一致。
     lights.append(
@@ -244,11 +241,23 @@ export class StageView {
   private setCurrent(id: string | null): void {
     if (id !== this.currentId) this.setGrip(false);
     this.currentId = id;
+    this.paintLights();
+  }
+
+  /** 三颗灯的 title / aria-label 随当前会话、调宽开关与界面语言刷新（运行中切语言也要更新，D595）。 */
+  private paintLights(): void {
+    const id = this.currentId;
     const archived = id !== null && this.actions.manage.archived.includes(id);
     this.lightRed.disabled = !id || archived;
-    const title = id ? tr("归档当前会话") : tr("没有可归档的会话");
-    this.lightRed.title = title;
-    this.lightRed.setAttribute("aria-label", title);
+    const red = id ? tr("归档当前会话") : tr("没有可归档的会话");
+    this.lightRed.title = red;
+    this.lightRed.setAttribute("aria-label", red);
+    const yellow = this.gripOn ? tr("收起调宽拖柄") : tr("调宽对话窗");
+    this.lightYellow.title = yellow;
+    this.lightYellow.setAttribute("aria-label", yellow);
+    const green = tr("全屏（按 F11）");
+    this.lightGreen.title = green;
+    this.lightGreen.setAttribute("aria-label", green);
   }
 
   /** 黄灯：调宽开关。点亮后对话窗右缘出现拖柄；显隐不记忆，宽度另存 localStorage。 */
@@ -261,11 +270,9 @@ export class StageView {
     this.gripOn = on;
     if (on) document.documentElement.dataset.stageGrip = "on";
     else delete document.documentElement.dataset.stageGrip;
-    const title = on ? tr("收起调宽拖柄") : tr("调宽对话窗");
-    this.lightYellow.title = title;
-    this.lightYellow.setAttribute("aria-label", title);
     this.lightYellow.setAttribute("aria-pressed", String(on));
     this.lightYellow.classList.toggle("on", on);
+    this.paintLights();
     if (on && !this.grip) {
       const grip = el("div", "stage-chat-grip");
       grip.title = tr("拖动调整对话窗宽度");

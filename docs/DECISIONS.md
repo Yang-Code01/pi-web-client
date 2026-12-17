@@ -11822,7 +11822,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
 
-## D595 台前调度窗口灯修正：绿灯改成按 F11 提示，黄灯拖柄点亮即显形（#1050 后续）
+## D595 台前调度窗口灯修正：绿灯改成按 F11 提示，黄灯拖柄点亮即显形（#1050 后续，取代 D594 的绿灯一条）
 
 **问题。** 合并 #1051 后用户实测两处：① 绿灯走 `documentElement.requestFullscreen()` 与 F11 不一致——网页的 Fullscreen API 进的是「标签页全屏」，鼠标到顶部出浏览器自己的圆形 X 退出按钮（没有标签栏）；F11 是浏览器级全屏，网页脚本无权触发，`navigationUI` 在桌面 Chromium 也只映射 Android 导航栏偏好。② 黄灯点击后其实已生成 `.stage-chat-grip`，但 1px 竖线默认 `background: transparent`、只在 hover 到 9px 命中区才染强调色，看起来像「点了没反应」。
 

@@ -47,6 +47,13 @@ const check = (name, ok, extra = "") => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 读当前轻提示（.fail-toast）的条数与文字。 */
+const readToast = async (target) => {
+  const count = await target.locator(".fail-toast").count();
+  const text = count ? await target.locator(".fail-toast").innerText() : "";
+  return { count, text };
+};
+
 /** 三个会话，甲最新（当前打开）；红灯归档用。 */
 const names = ["甲", "乙", "丙"];
 const files = {};
@@ -273,8 +280,7 @@ try {
     check("⑤a 绿灯 title / aria 提示按 F11", title.includes("F11") && aria.includes("F11"), `${title} / ${aria}`);
     await green.click();
     await sleep(400);
-    const toast = await page.locator(".fail-toast").count();
-    const text = toast ? await page.locator(".fail-toast").innerText() : "";
+    const { count: toast, text } = await readToast(page);
     check("⑤a 点绿灯出「请按 F11」轻提示", toast >= 1 && text.includes("F11"), `toast=${toast} ${text}`);
     check("⑤a 不进浏览器全屏", (await page.evaluate(() => document.fullscreenElement)) === null);
     check("⑤a 没调用 requestFullscreen", (await page.evaluate(() => window.__fsCalls)) === 0);
@@ -458,7 +464,7 @@ try {
     check("③ 落到邻居（乙）", landed === "乙", `landed=${landed}`);
   }
 
-  // ---- ⑤b 切会话 / 红灯归档后仍只提示按 F11；空态红灯禁用、黄绿可用。
+  // ---- ⑤b 空态：红灯禁用、黄灯绿灯可用，绿灯仍只提示按 F11。
   {
     await page.locator('.stage-thumb[data-id="zz-lights-2"] .stage-thumb-main').click();
     await until(
@@ -478,8 +484,7 @@ try {
     check("⑤b 空态黄灯绿灯可用", metas[1].dis === false && metas[2].dis === false, JSON.stringify(metas));
     await page.locator(".stage-lights button").nth(2).click();
     await sleep(400);
-    const toast = await page.locator(".fail-toast").count();
-    const text = toast ? await page.locator(".fail-toast").innerText() : "";
+    const { count: toast, text } = await readToast(page);
     check("⑤b 空态绿灯给「按 F11」提示", toast >= 1 && text.includes("F11"), `toast=${toast} ${text}`);
     check("⑤b 空态绿灯不进全屏", (await page.evaluate(() => document.fullscreenElement)) === null);
     check("⑤b 绿灯始终没调 requestFullscreen", (await page.evaluate(() => window.__fsCalls)) === 0);
