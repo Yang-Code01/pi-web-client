@@ -58,6 +58,21 @@ export function localPending(approvals: readonly unknown[], asks: readonly unkno
   return { approvals: approvals.length, asks: asks.length };
 }
 
+/** 件数规范化：非数字当 0、负数夹 0、截断小数（标题数字与 App Badge 共用）。 */
+export function pendingNumber(value: number | string | null | undefined): number {
+  return Math.max(0, Math.trunc(Number(value) || 0));
+}
+
+/** 画一颗会话 / 合计前取那份计数：`fresh` 时当前会话换成本地队列，否则读列表累加值（D156）。 */
+export function shownPending(
+  s: SessionState,
+  currentId: string | null,
+  local: PendingCounts,
+  fresh: boolean,
+): SessionState {
+  return fresh ? badgeSession(s, currentId, local) : s;
+}
+
 /**
  * 全部会话的「待答件数」：待回答问卷 + 待确认审批，每份问卷 / 每张审批卡各算 1 件（多题不拆）。
  *
@@ -73,8 +88,8 @@ export function pendingTotal(
 ): number {
   let total = 0;
   for (const s of sessions) {
-    const shown = fresh ? badgeSession(s, currentId, local) : s;
-    total += Math.max(0, Number(shown.asks) || 0) + Math.max(0, Number(shown.approvals) || 0);
+    const shown = shownPending(s, currentId, local, fresh);
+    total += pendingNumber(shown.asks) + pendingNumber(shown.approvals);
   }
   return total;
 }

@@ -11957,4 +11957,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** App Badge 只有「安装为应用」时才有可见效果（Chrome / Edge，Firefox 等静默无效果）；标题数字会挤占标签页标题最前面约 4 个字符的宽度；模块级 `AppBadgeWriter` 记住上次数值，页面里多标签同源共用一个系统角标（同值幂等，最后写的值相同）。若以后要支持「静音会话不进任务栏数字」或非阻塞通知也计数，只需改 `pendingTotal()` 的入参与调用处一处。
 
-**验证。** `npm run test:taskbar-badge`（`pending-unit` / `window-title-unit` / 新增 `taskbar-badge-unit`，共 20 项：总数口径与负数 / 缺字段 / 本地覆盖、fresh 前后差异、不改原对象、标题前缀与测试实例顺序 / 0 件还原、App Badge set / clear / 同值去重 / 降级 / 抛错吞掉）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。
+**验证。** `npm run test:taskbar-badge`（`pending-unit` / `window-title-unit` / 新增 `taskbar-badge-unit`，共 22 项：总数口径与负数 / 缺字段 / 本地覆盖、fresh 前后差异、不改原对象、标题前缀与测试实例顺序 / 0 件还原、App Badge set / clear / 同值去重 / 降级 / 抛错吞掉）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。

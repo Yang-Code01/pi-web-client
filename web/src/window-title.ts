@@ -1,3 +1,5 @@
+import { pendingNumber } from "./pending.ts";
+
 /**
  * D360：浏览器 tab 上的标题。
  *
@@ -32,6 +34,6 @@ export function documentTitle(
 ): string {
   const title = String(sessionTitle ?? "").trim();
   const base = !prefix ? (title ? `${title} · pi` : "pi") : title ? `${prefix} · ${title}` : prefix;
-  const n = Math.max(0, Math.trunc(Number(pending) || 0));
+  const n = pendingNumber(pending);
   return n > 0 ? `(${n}) ${base}` : base;
 }

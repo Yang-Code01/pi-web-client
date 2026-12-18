@@ -41,7 +41,7 @@ import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
-import { badgeSession, localPending, syncPending } from "./pending.ts";
+import { localPending, shownPending, syncPending } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { PeerFrameHost } from "./peer/peer-frame-host.ts";
 import { PeerCallBanner } from "./peer-call-banner.ts";
@@ -3860,7 +3860,7 @@ export class App {
    * `web/tests/session-badge-unit.mjs`）；这里只合出那份输入。
    */
   private badgeOf(s: SessionState): SessionBadge | null {
-    const shown = this.pendingFresh ? badgeSession(s, this.currentId, localPending(this.approvals, this.asks)) : s;
+    const shown = shownPending(s, this.currentId, localPending(this.approvals, this.asks), this.pendingFresh);
     return sessionBadge(shown);
   }
 

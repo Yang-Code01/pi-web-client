@@ -11,7 +11,7 @@
  *   （PWA 窗口）后任务栏图标上才显示数字；普通浏览器标签页看不到，也不报错。不支持的浏览器
  *   （Firefox 等）/ 非安全上下文 / 调用失败一律安静跳过；同一数值不重复调系统接口。
  */
-import { localPending, pendingTotal } from "./pending.ts";
+import { localPending, pendingNumber, pendingTotal } from "./pending.ts";
 import type { SessionState } from "./types.ts";
 import { documentTitle, windowTitlePrefix } from "./window-title.ts";
 
@@ -51,7 +51,7 @@ export class AppBadgeWriter {
   }
 
   set(count: number): void {
-    const n = Math.max(0, Math.trunc(Number(count) || 0));
+    const n = pendingNumber(count);
     if (this.last === n) return;
     const nav = this.nav;
     if (!nav) {
@@ -59,15 +59,11 @@ export class AppBadgeWriter {
       return;
     }
     try {
-      const call =
-        n > 0
-          ? nav.setAppBadge?.(n)
-          : nav.clearAppBadge
-            ? nav.clearAppBadge()
-            : nav.setAppBadge
-              ? nav.setAppBadge(0)
-              : undefined;
-      if (call && typeof call.catch === "function") void call.catch(() => undefined);
+      let call: Promise<void> | undefined;
+      if (n > 0) call = nav.setAppBadge?.(n);
+      else if (nav.clearAppBadge) call = nav.clearAppBadge();
+      else if (nav.setAppBadge) call = nav.setAppBadge(0);
+      if (call) void Promise.resolve(call).catch(() => undefined);
     } catch {
       /* 不支持 / 被拒 / 非安全上下文：安静跳过 */
     }

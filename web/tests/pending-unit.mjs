@@ -1,11 +1,19 @@
 /**
  * 会话卡「待确认」清不掉的那条账（D156）：`applyPending` / `badgeSession` 的纯函数层。
  *
- * Run: node --experimental-transform-types web/tests/pending-unit.mjs
+ * Run: node --experimental-strip-types web/tests/pending-unit.mjs
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyPending, badgeSession, localPending, pendingTotal, syncPending } from "../src/pending.ts";
+import {
+  applyPending,
+  badgeSession,
+  localPending,
+  pendingNumber,
+  pendingTotal,
+  shownPending,
+  syncPending,
+} from "../src/pending.ts";
 
 const s = (id, over = {}) => ({
   id,
@@ -75,6 +83,22 @@ function pick(v) {
 test("localPending 把本地两份队列折成计数（供 badgeSession / pendingTotal 用）", () => {
   assert.deepEqual(localPending([1, 2], ["a"]), { approvals: 2, asks: 1 });
   assert.deepEqual(localPending([], []), { approvals: 0, asks: 0 });
+});
+
+test("pendingNumber 规范化：非数字 / 负数当 0，小数截断", () => {
+  assert.equal(pendingNumber(3), 3);
+  assert.equal(pendingNumber(-2), 0);
+  assert.equal(pendingNumber(2.9), 2);
+  assert.equal(pendingNumber("4"), 4);
+  assert.equal(pendingNumber("abc"), 0);
+  assert.equal(pendingNumber(Number.NaN), 0);
+});
+
+test("shownPending：fresh 时当前会话用本地队列，非 fresh 原样返回", () => {
+  const row = s("a", { approvals: 1, asks: 0 });
+  assert.deepEqual(pick(shownPending(row, "a", { approvals: 0, asks: 2 }, true)), { approvals: 0, asks: 2 });
+  assert.equal(shownPending(row, "a", { approvals: 0, asks: 2 }, false), row);
+  assert.equal(shownPending(row, null, { approvals: 7, asks: 7 }, true), row);
 });
 
 test("pendingTotal：全部会话的待回答问卷 + 待确认审批，每份 / 每张各 1 件", () => {
