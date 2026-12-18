@@ -312,10 +312,16 @@ function buildPluginListHead(
   }
   head.append(meta);
   if (!state.showBlocked && state.updates > 0) {
+    const updating = state.ops.some((o) => o.op === "pkg.update" || o.op === "mcp.bump");
     const banner = el("div", "md-banner");
     banner.append(el("span", "", tr("有 {p1} 项可更新", { p1: state.updates })), el("span", "md-grow"));
     banner.append(
-      mdBtn(tr("全部更新（{p1}）", { p1: state.updates }), { kind: "primary", onclick: () => actions.onUpdateAll() }),
+      mdBtn(updating ? tr("更新中…") : tr("全部更新（{p1}）", { p1: state.updates }), {
+        kind: "primary",
+        busy: updating,
+        disabled: state.readOnly || updating,
+        onclick: () => actions.onUpdateAll(),
+      }),
     );
     head.append(banner);
   }

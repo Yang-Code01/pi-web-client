@@ -663,6 +663,11 @@ export const en: Dict = {
   "安装到{p1}": "Install to {p1}",
 
   "安装中…": "Installing…",
+  "开启中…": "Turning on…",
+  "启用中…": "Enabling…",
+  "停用中…": "Disabling…",
+  "删除中…": "Deleting…",
+  "登录中…": "Signing in…",
   完成: "Done",
   "完整输出（{p1} 字符）": "Full output ({p1} chars)",
   "密钥：mcp.json 里写成 ${{p1}}，请在系统环境变量里设置它。{p2}":

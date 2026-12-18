@@ -6,6 +6,7 @@
 import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
+import { paintBusyButton } from "./busy-label.ts";
 import {
   applyLanE2eFilter,
   E2E_DEFAULT_CATS,
@@ -73,12 +74,16 @@ function twoStepButton(
   disabled: boolean,
   key: string,
   run: () => void,
+  busyLabel: string | null = null,
 ): HTMLButtonElement {
   const hot = isArmed(key);
-  const btn = el("button", hot ? "btn ghost danger" : "btn ghost", hot ? confirm : label);
+  const btn = el("button", hot && !busyLabel ? "btn ghost danger" : "btn ghost");
   btn.type = "button";
   btn.disabled = disabled;
+  if (busyLabel) paintBusyButton(btn, busyLabel, true);
+  else btn.textContent = hot ? confirm : label;
   btn.onclick = () => {
+    if (busyLabel) return;
     if (!isArmed(key)) {
       armedAt.set(key, Date.now() + 3000);
       btn.textContent = confirm;
@@ -347,8 +352,13 @@ function paintGroupFoot(o: LanE2eBodyOpts, group: LanMarketE2eGroup, items: LanM
   const disabled = o.acts.ro || o.acts.busy;
   if (group.isMine) {
     foot.append(
-      twoStepButton(tr("删除整组"), tr("确认删除整组？"), disabled, `del-group:${group.key}`, () =>
-        o.onDeleteGroup(group, items),
+      twoStepButton(
+        tr("删除整组"),
+        tr("确认删除整组？"),
+        disabled,
+        `del-group:${group.key}`,
+        () => o.onDeleteGroup(group, items),
+        o.acts.busyKey === `delete-group:${group.key}` ? tr("删除中…") : null,
       ),
       el("span", "spacer"),
     );
@@ -361,8 +371,11 @@ function paintGroupFoot(o: LanE2eBodyOpts, group: LanMarketE2eGroup, items: LanM
     : hasUpdates
       ? tr("安装/更新整组（{p1}/{p2}）", { p1: pending.length, p2: installable.length })
       : tr("安装整组（{p1} 条）", { p1: pending.length });
-  const btn = el("button", pending.length ? "btn primary" : "btn", label);
+  const installing =
+    o.acts.busyKey === `install-group:${group.key}` ? (hasUpdates ? tr("更新中…") : tr("安装中…")) : null;
+  const btn = el("button", pending.length ? "btn primary" : "btn");
   btn.type = "button";
+  paintBusyButton(btn, installing ?? label, Boolean(installing));
   btn.disabled = disabled || !installable.length;
   btn.onclick = () => o.onInstallGroup(group, pending.length ? pending : installable);
   foot.append(btn);
@@ -399,21 +412,47 @@ function detailTitle(it: LanMarketItem): HTMLElement {
   return title;
 }
 
+function busyLabelFor(a: LanRowActions, key: string, label: string): string | null {
+  return a.busyKey === key ? label : null;
+}
+
+function installBusyText(a: LanRowActions, it: LanMarketItem, updating: boolean): string | null {
+  return a.busyKey === `install:${it.key}` ? (updating ? tr("更新中…") : tr("安装中…")) : null;
+}
+
 function detailActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   const acts = el("div", "e2e-acts");
   const isUp = it.installed && it.hasUpdate;
-  const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary", isUp ? tr("更新") : tr("安装"));
+  const installBusy = installBusyText(a, it, isUp);
+  const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary");
   install.type = "button";
+  paintBusyButton(install, installBusy ?? (isUp ? tr("更新") : tr("安装")), Boolean(installBusy));
   install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
   install.onclick = () => a.install(it);
   acts.append(install);
   if (it.installed) {
     acts.append(
-      twoStepButton(tr("卸载"), tr("确认卸载？"), a.ro || a.busy, `uninstall:${it.key}`, () => a.uninstall(it)),
+      twoStepButton(
+        tr("卸载"),
+        tr("确认卸载？"),
+        a.ro || a.busy,
+        `uninstall:${it.key}`,
+        () => a.uninstall(it),
+        busyLabelFor(a, `uninstall:${it.key}`, tr("卸载中…")),
+      ),
     );
   }
   if (a.selfNodeId === it.publisher) {
-    acts.append(twoStepButton(tr("删除"), tr("确认删除？"), a.ro || a.busy, `remove:${it.key}`, () => a.remove(it)));
+    acts.append(
+      twoStepButton(
+        tr("删除"),
+        tr("确认删除？"),
+        a.ro || a.busy,
+        `remove:${it.key}`,
+        () => a.remove(it),
+        busyLabelFor(a, `remove:${it.key}`, tr("删除中…")),
+      ),
+    );
   }
   return acts;
 }

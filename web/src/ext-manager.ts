@@ -39,6 +39,7 @@ import { openLanUpload } from "./lan-market-e2e.ts";
 import { LanE2eMarketOps } from "./lan-market-e2e-ops.ts";
 import { type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
+import { paintBusyButton } from "./busy-label.ts";
 import "./lan-market.css";
 import { type Me, type SessionState } from "./types.ts";
 import { type SheetKind } from "./sheet-host.ts";
@@ -426,7 +427,7 @@ export class ExtManager {
   private readonly lanE2eOps = new LanE2eMarketOps({
     isBusy: () => Boolean(this.lanBusy),
     scope: () => this.extScope,
-    lanOp: (req) => this.lanOp(req),
+    lanOp: (req, key) => this.lanOp(req, key),
     flash: (text, bad) => this.host.flashSettings(text, bad),
     refreshMarket: () => this.requestLanMarket(),
     repaint: () => this.paintExtIfOpen(),
@@ -434,9 +435,9 @@ export class ExtManager {
 
   /** 正在上传用例包：回包 `e2e.published` 该由这一页接，而不是用例库面板。 */
   private lanUploading = false;
-
   private lanBusy: string | null = null;
-
+  /** 在飞的动作键（install:/uninstall:/remove:/publish / 整组）：行按钮据此写「安装中…」。 */
+  private lanBusyKey: string | null = null;
   private lanProgress: string | null = null;
 
   paintExtIfOpen(): void {
@@ -473,11 +474,9 @@ export class ExtManager {
     if (after) after.scrollTop = top;
   }
 
-  /**
-   * D113: a write that just edits a file (启用 / 停用 an extension or MCP server, bump a channel's
-   * version). No console: the bridge answers with `ext.op` running / done for this `reqId`.
-   */
+  /** D113: 直接改文件的写操作（启停扩展 / MCP、bump 版本）；无控制台，回包走 `ext.op` running / done。 */
   private extWrite(req: Record<string, unknown>, key: string): void {
+    if (this.host.opFor(key)) return;
     const cwd = this.host.session?.cwd;
     const reqId = `op_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     this.host.act(() => {
@@ -510,9 +509,11 @@ export class ExtManager {
     });
   }
 
-  private lanOp(req: Record<string, unknown>): void {
+  private lanOp(req: Record<string, unknown>, key?: string): void {
+    if (this.lanBusy) return;
     const reqId = this.lanReqId();
     this.lanBusy = reqId;
+    this.lanBusyKey = key ?? null;
     this.lanProgress = null;
     this.host.act(() => {
       this.host.send({ ...req, reqId, ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}) });
@@ -593,10 +594,12 @@ export class ExtManager {
     return {
       ro,
       busy: Boolean(this.lanBusy),
+      busyKey: this.lanBusyKey,
       selfNodeId: this.lanMarket.self?.nodeId ?? null,
       install: (x) => this.openLanInstall(x),
-      uninstall: (x) => this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }),
-      remove: (x) => this.lanOp({ type: "market.delete", publisher: x.publisher, id: x.id }),
+      uninstall: (x) =>
+        this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }, `uninstall:${x.key}`),
+      remove: (x) => this.lanOp({ type: "market.delete", publisher: x.publisher, id: x.id }, `remove:${x.key}`),
     };
   }
 
@@ -618,7 +621,7 @@ export class ExtManager {
 
   /** D248 安装前明示：原发布者 / 镜像主机 / 风险 / MCP 要自己填的变量。 */
   private openLanInstall(it: LanMarketItem): void {
-    if (document.querySelector(".modal")) return;
+    if (document.querySelector(".modal") || this.lanBusy) return;
     const modal = el("div", "modal hi");
     const form = el("form");
     form.onsubmit = (ev) => {
@@ -663,7 +666,10 @@ export class ExtManager {
       goBtn.disabled = true;
       modal.remove();
       this.lanE2eOps.rememberSingle(it);
-      this.lanOp({ type: "market.install", publisher: it.publisher, id: it.id, scope: this.extScope, vars });
+      this.lanOp(
+        { type: "market.install", publisher: it.publisher, id: it.id, scope: this.extScope, vars },
+        `install:${it.key}`,
+      );
     };
     foot.append(err, el("span", "spacer"), cancel, goBtn);
     form.append(foot);
@@ -676,15 +682,14 @@ export class ExtManager {
   /** D248 两种发布入口：从已安装一键发布 + 上传手工 zip（共用 manifest.json）。 */
   private async submitLanPublish(): Promise<void> {
     const p = this.lanPublish;
-    if (!p) return;
-    const reqId = this.lanReqId();
-    this.lanBusy = reqId;
+    if (!p || this.lanBusy) return;
     if (p.kind === "zip") {
       if (!p.file) {
         this.host.flashSettings(tr("请先选一个 zip 文件。"), true);
-        this.lanBusy = null;
         return;
       }
+      this.lanBusy = this.lanReqId();
+      this.paintExtIfOpen();
       try {
         const res = await fetch("/api/market/publish-zip", {
           method: "POST",
@@ -708,7 +713,6 @@ export class ExtManager {
     const sourcePath = rest.join(":");
     if (!sourcePath) {
       this.host.flashSettings(tr("请先选一个来源。"), true);
-      this.lanBusy = null;
       return;
     }
     const sk = label === tr("技能"),
@@ -1444,17 +1448,11 @@ export class ExtManager {
       this.mcpForm = null;
       this.paintExtIfOpen();
     };
-    const go = el(
-      "button",
-      "btn primary",
-      this.host.opLabel(`mcpadd:${f.item}`, tr("安装中…")) ??
-        tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") }),
-    ) as HTMLButtonElement;
+    const go = el("button", "btn primary") as HTMLButtonElement;
     const idleLabel = tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") });
     const installed = this.extInv?.mcp ?? [];
     // D379: 名字是可编辑的，所以「这一装会不会替换掉谁」必须跟着输入重算；空名 / 非法字符点下去
-    // 只会让 pi 报一句 stderr，按钮当场拦住。替换不禁用按钮 —— 把话写清楚，让人自己决定。
-    // 同名分两种：同目标档（项目/全局）才是替换，项目档里面的同名只会盖住全局的。
+    // 只会让 pi 报一句 stderr，按钮当场拦住。同名分两种：同目标档才是替换，项目档里面的同名只会盖住全局的。
     const target = this.extScope;
     // 输入事件与点击看同一份判断：点击前先 syncName() 一遍，比再算一次更不容易漂。
     let check = checkName(f.name, installed, target);
@@ -1478,7 +1476,7 @@ export class ExtManager {
         });
       }
       go.disabled = Boolean(this.host.me.public) || Boolean(running) || Boolean(opt.unavailable) || !check.ok;
-      go.textContent = running ?? (check.ok && check.taken ? tr("替换安装") : idleLabel);
+      paintBusyButton(go, running ?? (check.ok && check.taken ? tr("替换安装") : idleLabel), Boolean(running));
     };
     go.onclick = () => {
       syncName();
@@ -1515,8 +1513,8 @@ export class ExtManager {
    *  `msg: any` 与 App.onMessage / scratch.handle 同一约定：帧只有类型名表，字段没有逐帧类型；case 标签仍由 `ServerFrameType` 检查。 */
   private onMarketOp(msg: Record<string, unknown>): void {
     const rid = typeof msg.reqId === "string" ? msg.reqId : null;
-    if (rid) this.lanBusy = this.lanBusy === rid ? null : this.lanBusy;
-    else this.lanBusy = null;
+    if (!rid || this.lanBusy === rid) this.lanBusy = null;
+    if (!this.lanBusy) this.lanBusyKey = null;
     this.lanProgress = null;
     const ok = Boolean(msg.ok);
     const op = typeof msg.op === "string" ? msg.op : "";

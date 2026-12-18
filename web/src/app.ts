@@ -10871,6 +10871,7 @@ export class App {
    * from the one actually running.
    */
   private piCli(req: Record<string, unknown>, key: string): void {
+    if (this.opFor(key)) return;
     const cwd = this.session?.cwd;
     const reqId = `op_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const op = String(req.op ?? req.type ?? "");

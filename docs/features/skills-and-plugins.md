@@ -19,6 +19,8 @@
 - **MCP 市场**：官方 MCP Registry，按 GitHub star 排，同一个主从界面：左清单是 Registry 服务 + 本机已装 MCP（含 pi-mcp-adapter 管的那些），右边分「概览 / 配置 / 工具」：支持搜索、安装方式筛选（npm / PyPI / Docker / 远程）、一键安装与安装表单（npx / uvx / Docker / 远程 HTTP，密钥只以 `${变量}` 写进 `mcp.json`），已装服务器在这里启停、登录、更新、删除。
 - **局域网市场**：见下一节。
 
+三个市场里凡是会动盘或改配置的按钮（安装 / 更新 / 全部更新 / 启停 / 卸载 / 删除 / 登录）在操作在途时都会禁用，按钮文字变成「排队中… → 安装中… / 开启中… / 停用中… / 更新中…」并带转圈动画；重复点击不会再发一次请求。
+
 pi 包还能「**停用**」而不卸载：写进 `autoload: false`，文件留在盘上、随时再启用，不另立开关。停用后已经开着的会话要重新加载才生效，项目里同名的那条会顶替全局的（D287）。
 
 ## 局域网市场
@@ -92,4 +94,5 @@ node probes/skill-store.mjs          # 真 Chromium：面板入口、两段式�
 npm run test:skill:ui                # 「使用 / 查看」：看不算用、公网不给绝对路径
 npm run test:e2e-lib                 # 用例库存储 / 市场包 / 便携写法（<cwd> 与 <case>、拒发、旧包降级）
 node probes/e2e-records.mjs              # 批量执行重放弹窗 / 组记录与产物弹窗 / 清理确认（静态页真 Chromium，D585）
+node probes/market-busy.mjs              # 插件 / MCP / 局域网市场：安装、启停、全部更新在途时禁用 + 文字 + 转圈动画，连点不重复发请求（桩桥 + 真 Chromium）
 ```
