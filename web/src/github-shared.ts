@@ -300,19 +300,25 @@ export function ghBareRefs(text: string, repo: string): GhLink[] {
  *
  * 去重按 `仓库 + 号`：GitHub 的 issue 与 PR 共用一套编号（`/issues/12` 也可能是只 PR），
  * 所以 `/issues/12/` 与猜测的 `PR #12` 指向同一个对象，只能画一次。
- * 不同仓库的同号不算重复（D399：跨仓的同号 PR 是两件事）。
+ * 不同仓库的同号 URL 各自保留（D399：跨仓的同号 PR 是两件事）。
+ * **但裸号猜测不再跨仓补一张**：同一条文本里已经出现了同号的 PR URL（哪怕是别的仓，例如
+ * `[PR #11572](前台仓/pull/11572)`），裸号视为在复述那个 URL；再拿会话仓库去猜会多画一张
+ * 会话仓同号的另一个 PR（用户实测把 API 仓 968 天前的老 PR 当前台 PR 报了出来）。
  * 猜测卡在仓库还没问回来（`repo` 空）时排不进去重，交给卡片层在判据到达后再比一次。
  */
 export function ghCardLinks(text: string, repo: string, max: number, bare = true): GhLink[] {
   const links = ghLinksIn(text);
   // 号在 issue / PR 之间是共用的，键里不带 kind：同号只有一个对象。
   const seen = new Set(links.map((l) => `${l.repo.toLowerCase()}#${l.id}`));
+  const linkedPullIds = new Set(links.filter((l) => l.kind === "pull").map((l) => l.id));
   const out: GhLink[] = [...links];
   // `bare: false`：只要 URL。裸号是「拿本会话仓库去猜」，没有会话仓库的页面（内网通）猜不了、
   // 也不该猜 —— 猜错就把 issue 说成了 PR。
   if (bare) {
     for (const ref of ghBareRefs(text, repo)) {
       if (repo && seen.has(`${repo.toLowerCase()}#${ref.id}`)) continue;
+      // 正文已有同号 PR URL（任意仓库）：裸号是在回指那条链接，不许再猜会话仓库的同号 PR。
+      if (linkedPullIds.has(ref.id)) continue;
       out.push(ref);
     }
   }

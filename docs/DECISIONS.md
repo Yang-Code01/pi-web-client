@@ -11940,3 +11940,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么不是只特判 `e2e` / 只放过本机回环地址。** 同类碰撞对任何 npm 包名都可能发生（`ssh`、短英文词路径），且 Registry 里有真实远程服务的 URL 也需要与本地同 URL 的配置认出是同一个服务；按运输方式区分同时修掉误认并补上「远程 URL 同名但带不同 token 参数仍算已安装」，不依赖具体包名或地址。
 
 **验证。** `node --experimental-strip-types --import ./tools/css-stub.mjs web/tests/mcpmarket-unit.mjs`（新增 3 例：本机 `/mcp/e2e?t=…` 不匹配 registry `io.github.e2e-inc/e2e` 的 npm `e2e`；远程 HTTPS 选项与本地同 URL 忽略 query / 末尾斜杠仍匹配；stdio `npx -y @harusame64/desktop-touch-mcp` 仍按 identifier 认出）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。
+
+## D603 链接卡：正文已有同号 PR 链接时，裸号不再拿会话仓库猜一张
+
+**问题。** 用户给 AI 发的是前台仓 `dentsusoken/cas3-onecas-ui` 的 PR #11572；AI 回复里用 Markdown 链接 `[PR #11572](…/cas3-onecas-ui/pull/11572)` 复述（或者同段里同时有该链接与 `PR #11572` 裸号），而会话仓库是 API 仓。`ghCardLinks()` 按 `仓库#号` 去重，前台 URL 的键与会话仓（API）补出来的猜测卡键不同；于是桥又查了 API 仓 #11572（968 天前的老 PR），聊天里同时挂出两张 PR #11572 卡 —— 一张是用户要的前台 PR，一张是看起来正常但完全无关的 API 老 PR。
+
+**决定。** `ghCardLinks()` 在收集裸号猜测卡前先记下正文里所有 **PR** URL 的号（`linkedPullIds`）。同一段文本里已经出现过该号的 PR 链接（任意仓库）时，`PR #N` 视为回指那条链接，不再用会话仓库补一张猜测卡；显式 URL 卡本身照旧每个仓库各留一张（D399：跨仓同号 URL 是两件事）。issue URL 不参与这条拦截（issue 与 PR 在仓库内共用编号，但裸号明确写着 `PR`）。
+
+**为什么不是继续按「跨仓同号不吞猜测卡」豁免。** 裸号没有仓库信息，是拿会话仓库**猜**出来的；正文里同号 PR 链接已经是唯一有依据的指代，再猜一次只会把别仓同号（常是几百天前的老 PR）当前台 PR 报出来。按 D403 的取向，猜出来的卡「宁可少一张，不要一张可能错的卡」。
+
+**代价 / 可改。** 同段里真的同时提到「A 仓 #N 的链接」和「本仓另一个 #N 的裸 PR」时，本仓猜测卡不再出现（需要贴出本仓 URL 才会出卡）。裸号在另一条消息、同号 URL 只在上一条消息时仍不知道跨消息上下文，行为不变。
+
+**验证。** `node --experimental-strip-types --test web/tests/github-unit.mjs`（新增 / 改写 2 例：`https://github.com/acme/other/pull/669 与 PR #669` 在会话仓 `a/b` 下只留 `acme/other` 那张；`[PR #11572](…/cas3-onecas-ui/pull/11572)` 在会话仓 `dentsusoken/cas3-onecas-api` 下只留前台那张、不再补 API 猜卡）；修前该文件 22 过 2 败（实际多出 `cas3-onecas-api#11572` 猜测卡），修后 24 全过。

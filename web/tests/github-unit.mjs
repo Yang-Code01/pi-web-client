@@ -96,14 +96,19 @@ test("ghCardLinks：URL 那张优先（有依据的先画），同号不再猜�
   assert.equal(links[0].weak, undefined, "留下的那张是 URL 来的，不是猜的");
 });
 
-test("ghCardLinks：别的仓库同号 URL 不吞掉本仓的猜测卡", () => {
+test("ghCardLinks：别的仓库同号 URL 已经给出这个号时，不再用会话仓库猜一张（会把别仓 PR 报成本仓同号 PR）", () => {
   const links = ghCardLinks("https://github.com/acme/other/pull/669 与 PR #669", "a/b", 5);
   assert.deepEqual(
     links.map((l) => [l.repo, l.id]),
-    [
-      ["acme/other", "669"],
-      ["a/b", "669"],
-    ],
+    [["acme/other", "669"]],
+  );
+});
+
+test("ghCardLinks：[PR #11572](前台链接) 这种 Markdown 链接不再多猜一张 API 仓同号卡", () => {
+  const text = "看了 [PR #11572](https://github.com/dentsusoken/cas3-onecas-ui/pull/11572) 最新提交";
+  assert.deepEqual(
+    ghCardLinks(text, "dentsusoken/cas3-onecas-api", 3).map((l) => [l.repo, l.id, l.weak]),
+    [["dentsusoken/cas3-onecas-ui", "11572", undefined]],
   );
 });
 
