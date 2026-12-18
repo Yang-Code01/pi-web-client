@@ -4,10 +4,12 @@
  * 钉住：
  * - 登记进 pi 全局 mcp.json：服务名 ssh、url 带 /mcp/ssh?t=、exposure deferred、首次默认 enabled:false；
  *   再次登记保留用户开关（enabled:true 不被改回 false）；名字被别人的条目占着就不动文件；
- * - 只认本机回环 + token；initialize / tools/list / tools/call 全套；工具集包含列服务器、动作、执行命令、
- *   读写文件、上传、下载；回包不含密码；
- * - 审批三档：readonly 只放行只读工具；strict 对非只读一律 ask；ask 模式安全命令 allow、危险命令 ask、
- *   写远程文件 ask；auto 全放行。
+ * - 只认本机回环 + token；initialize / tools/list / tools/call 全套；21 个工具（服务器与自定义命令增删改、
+ *   动作、任意命令、仪表盘、监视、操作记录、目录/盘符、读写传下、建目录改名删权限）；回包不含密码；
+ * - 文件操作非零退出码报错；上传 64MB 上限在 sshUploadFile 内部也拦；写文件冲突回 isError + conflict；
+ * - 审批：readonly 只放行只读工具；strict 对非只读一律 ask；ask 模式安全命令 allow、危险命令 ask、
+ *   写远程文件 / 新配置类工具 ask；auto 全放行；ssh_action 带 commandId 时先解开保存的命令，
+ *   勾了确认或危险命一律 ask，解不开 fail-closed，不能被额外 `command` 字段短路。
  *
  * Run: node --experimental-strip-types --test bridge/tests/ssh-mcp-unit.mjs
  */
@@ -25,6 +27,8 @@ process.env.PI_AGENT_DIR = agentRoot;
 
 const MCP = await import("../src/ssh-mcp.ts");
 const GATE = await import("../ext/approval-gate.ts");
+const SSH = await import("../src/ssh.ts");
+const STORE = await import("../src/ssh-store.ts");
 
 const mcpJson = path.join(agentRoot, "mcp.json");
 const readMcp = () => JSON.parse(fs.readFileSync(mcpJson, "utf8"));
@@ -217,7 +221,10 @@ test("tools/call ssh_servers / ssh_exec / ssh_action / ssh_read_file / ssh_write
     content: "x",
     baseMtime: 111,
   });
+  assert.equal(conflict.result.isError, true);
   assert.equal(JSON.parse(conflict.text).code, "conflict");
+  assert.equal(JSON.parse(conflict.text).mtime, 999);
+  assert.equal(fake.files.has("/root/conflict.txt"), false);
   const write = await callTool("ssh_write_file", {
     serverId: "ai-33",
     path: "/root/a.txt",
@@ -237,6 +244,33 @@ test("tools/call ssh_servers / ssh_exec / ssh_action / ssh_read_file / ssh_write
 
   const down = await callTool("ssh_download", { serverId: "ai-33", path: "/root/anything.bin" });
   assert.equal(Buffer.from(JSON.parse(down.text).contentBase64, "base64").toString(), "hello-bytes");
+
+  const acts = await callTool("ssh_activity", { serverId: "ai-33" });
+  assert.ok(JSON.parse(acts.text).entries.some((e) => e.tool === "ssh_write_file" && e.ok === false));
+});
+
+test("tools/call：文件操作非零退出码报错；上传 64MB 上限；写死的 AI 服务器不能被 ssh_save_server 改", async () => {
+  fake = fakeRunner();
+  ctx.runner = {
+    ...fake.runner,
+    exec: async (srv, creds, cmd) => {
+      if (cmd.startsWith("mv -- ")) return { output: "mv: cannot move", exitCode: 1 };
+      return fake.runner.exec(srv, creds, cmd);
+    },
+  };
+  const renamed = await callTool("ssh_rename", { serverId: "ai-33", from: "/tmp/a", to: "/tmp/b" });
+  assert.equal(renamed.result.isError, true);
+  assert.match(renamed.text, /重命名失败/);
+
+  const srv = STORE.getSshServer("ai-33");
+  const big = Buffer.alloc(64 * 1024 * 1024 + 1);
+  await assert.rejects(
+    () => SSH.sshUploadFile(srv, { publicReq: false, runner: fake.runner }, "/root/big.bin", big),
+    /太大/,
+  );
+
+  const modAi = await callTool("ssh_save_server", { serverId: "ai-33", host: "10.0.0.1", user: "root" });
+  assert.equal(modAi.result.isError, true);
 });
 
 test("tools/call 新工具：目录 / 盘符 / 仪表盘 / 建目录改名删权限 / 配置 / 记录", async () => {
@@ -294,6 +328,9 @@ test("tools/call 新工具：目录 / 盘符 / 仪表盘 / 建目录改名删权
   const newSrv = JSON.parse(made.text).server;
   assert.ok(newSrv.id);
   assert.equal(made.text.includes("p@ss") || made.text.includes("s3cret"), false);
+  const newActs = await callTool("ssh_activity", { serverId: newSrv.id });
+  assert.ok(JSON.parse(newActs.text).entries.length > 0);
+  assert.equal(newActs.text.includes("p@ss") || newActs.text.includes("s3cret"), false);
   const det = await callTool("ssh_detect_os", { serverId: newSrv.id });
   assert.equal(JSON.parse(det.text).os, "linux");
   await callTool("ssh_delete_server", { serverId: newSrv.id });
@@ -414,6 +451,19 @@ test("approval-gate：自定义命令 commandId 解开成正文与 confirm 标�
     );
     // 解不开（表里没有 / 文件不在）按有风险处理，不能静默放行
     assert.equal(GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "nope" }), "ask");
+    // 额外的 command 字段不能把 commandId 短路（ssh_action 执行的是保存的命令，不是 command）
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-danger", command: "ls" }),
+      "ask",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-confirm", command: "ls" }),
+      "ask",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-safe", command: "ls" }),
+      "allow",
+    );
     assert.equal(
       GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-73", commandId: "c-safe" }),
       "ask",

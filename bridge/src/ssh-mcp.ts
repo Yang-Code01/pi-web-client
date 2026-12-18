@@ -21,10 +21,9 @@ import {
   listSshServers,
   saveSshCommand,
   saveSshServer,
-  type SshServerInput,
 } from "./ssh-store.ts";
 import { listSshActivity, pushSshActivity } from "./ssh-activity.ts";
-import type { MonitorSnapshot } from "./ssh-monitor.ts";
+import type { MonitorServerState, MonitorSnapshot } from "./ssh-monitor.ts";
 import {
   sshChmod,
   sshDashboard,
@@ -37,6 +36,7 @@ import {
   sshMkdir,
   sshReadFile,
   sshRename,
+  sshServerInputFrom,
   sshUploadFile,
   sshWriteFile,
   type SshCtx,
@@ -407,25 +407,8 @@ function clampInt(v: unknown, fallback: number, min: number, max: number): numbe
   return Math.max(min, Math.min(max, n));
 }
 
-interface MonitorServerView {
-  id: string;
-  label: string;
-  host: string;
-  user: string;
-  status: string;
-  err: string;
-  last: number;
-  sys: Record<string, unknown> | null;
-  sys_static: Record<string, unknown> | null;
-  gpus: unknown[];
-  procs: unknown[];
-  load: unknown;
-  gpu_err: string;
-  log_err: string;
-  model: Record<string, unknown> | null;
-  logs: [number, string][];
-  hist_points: number;
-}
+/** 投影给 MCP 的监视状态：去掉整段 `hist`（只给点数），日志由调用方按行数截断。 */
+type MonitorServerView = Omit<MonitorServerState, "hist"> & { hist_points: number };
 
 interface MonitorView {
   now: number;
@@ -437,25 +420,10 @@ interface MonitorView {
 function trimMonitorSnapshot(snap: MonitorSnapshot, serverId: string, logs: number): MonitorView {
   const servers = snap.servers
     .filter((s) => !serverId || s.id === serverId)
-    .map((s) => ({
-      id: s.id,
-      label: s.label,
-      host: s.host,
-      user: s.user,
-      status: s.status,
-      err: s.err,
-      last: s.last,
-      sys: s.sys,
-      sys_static: s.sys_static,
-      gpus: s.gpus,
-      procs: s.procs,
-      load: s.load,
-      gpu_err: s.gpu_err,
-      log_err: s.log_err,
-      model: s.model,
-      logs: logs > 0 ? s.logs.slice(-logs) : [],
-      hist_points: s.hist.length,
-    }));
+    .map((s) => {
+      const { hist, ...rest } = s;
+      return { ...rest, logs: logs > 0 ? s.logs.slice(-logs) : [], hist_points: hist.length };
+    });
   return { now: snap.now, interval: snap.interval, servers };
 }
 
@@ -469,7 +437,7 @@ async function waitMonitorUp(getSnap: () => MonitorSnapshot, ids: string[], wait
   }
 }
 
-async function monitorTool(args: Record<string, unknown>, ctx: SshCtx): Promise<ToolResult> {
+async function monitorTool(args: Record<string, unknown>, ctx: SshCtx): Promise<{ result: ToolResult; ids: string[] }> {
   const mon = ctx.monitor;
   if (!mon) throw new Error("桥没有接入监视");
   const snap0 = mon.snapshot();
@@ -489,7 +457,8 @@ async function monitorTool(args: Record<string, unknown>, ctx: SshCtx): Promise<
       mon.start();
       await waitMonitorUp(() => mon.snapshot(), only, waitMs);
     }
-    return text(trimMonitorSnapshot(mon.snapshot(), serverId, logs));
+    const view = trimMonitorSnapshot(mon.snapshot(), serverId, logs);
+    return { result: text(view), ids: view.servers.map((s) => s.id) };
   } finally {
     if (temporary) mon.stop();
   }
@@ -500,6 +469,8 @@ async function monitorTool(args: Record<string, unknown>, ctx: SshCtx): Promise<
 interface ToolOutcome {
   result: ToolResult;
   detail: string;
+  /** false = 这次「失败」（如写文件冲突）；只影响 AI 操作记录的 ok 点，不改回包。 */
+  ok?: boolean;
 }
 
 async function runExecTool(
@@ -574,7 +545,7 @@ async function runFilePayloadTool(
     const out = await sshWriteFile(srv, ctx, p, str(args.content), baseMtime);
     if (!out.ok) {
       const body = { ...out, error: "服务器上的文件已被别人修改；先重新读文件再决定要不要强制覆盖" };
-      return { result: { ...text(body), isError: true }, detail: p };
+      return { result: { ...text(body), isError: true }, detail: p, ok: false };
     }
     return { result: text(out), detail: p };
   }
@@ -626,34 +597,28 @@ async function runConfigTool(
   throw new Error(`没有这个工具：${name}`);
 }
 
-function saveServerInput(args: Record<string, unknown>): SshServerInput {
-  const os = str(args.os);
-  const auth = str(args.auth);
-  return {
-    id: str(args.serverId) || undefined,
-    name: str(args.name) || undefined,
-    label: str(args.label) || undefined,
-    host: str(args.host) || undefined,
-    user: str(args.user) || undefined,
-    port: typeof args.port === "number" ? args.port : undefined,
-    os: os === "linux" || os === "windows" || os === "auto" ? os : undefined,
-    auth: auth === "key" || auth === "password" ? auth : undefined,
-    keyPath: str(args.keyPath) || undefined,
-    password: typeof args.password === "string" ? args.password : undefined,
-    sudoPassword: typeof args.sudoPassword === "string" ? args.sudoPassword : undefined,
-    clearPassword: args.clearPassword === true,
-    clearSudoPassword: args.clearSudoPassword === true,
-  };
-}
-
 async function saveServerTool(args: Record<string, unknown>): Promise<ToolOutcome & { serverId: string }> {
-  const saved = await saveSshServer(saveServerInput(args));
+  const saved = await saveSshServer(sshServerInputFrom(args));
   return {
     result: text({ server: saved }),
     detail: `${saved.name} ${saved.user}@${saved.host}:${saved.port}`,
     serverId: saved.id,
   };
 }
+
+/** 文件类工具名（列表、盘符、建目录、改名、删除、改权限、读、写、传、下）：一张表收敛分派。 */
+const FILE_TOOL_NAMES = new Set([
+  "ssh_list_files",
+  "ssh_list_drives",
+  "ssh_mkdir",
+  "ssh_rename",
+  "ssh_delete_file",
+  "ssh_chmod",
+  "ssh_read_file",
+  "ssh_write_file",
+  "ssh_upload",
+  "ssh_download",
+]);
 
 async function runServerTool(
   name: string,
@@ -662,50 +627,52 @@ async function runServerTool(
   srv: ReturnType<typeof needServerArg>,
 ): Promise<ToolOutcome> {
   if (name === "ssh_action" || name === "ssh_exec") return runExecTool(name, args, ctx, srv);
-  if (
-    name === "ssh_list_files" ||
-    name === "ssh_list_drives" ||
-    name === "ssh_mkdir" ||
-    name === "ssh_rename" ||
-    name === "ssh_delete_file" ||
-    name === "ssh_chmod" ||
-    name === "ssh_read_file" ||
-    name === "ssh_write_file" ||
-    name === "ssh_upload" ||
-    name === "ssh_download"
-  ) {
-    return runFileTool(name, args, ctx, srv);
-  }
+  if (FILE_TOOL_NAMES.has(name)) return runFileTool(name, args, ctx, srv);
   return runConfigTool(name, args, ctx, srv);
 }
 
 async function callServerTool(name: string, args: Record<string, unknown>, ctx: SshCtx): Promise<ToolResult> {
   const srv = needServerArg(args);
   try {
-    const { result, detail } = await runServerTool(name, args, ctx, srv);
-    pushSshActivity(srv.id, name, detail, true);
-    return result;
+    const out = await runServerTool(name, args, ctx, srv);
+    pushSshActivity(srv.id, name, out.detail, out.ok !== false);
+    return out.result;
   } catch (err) {
     pushSshActivity(srv.id, name, (err as Error)?.message ?? String(err), false);
     throw err;
   }
 }
 
+async function monitorCall(args: Record<string, unknown>, ctx: SshCtx): Promise<ToolResult> {
+  try {
+    const out = await monitorTool(args, ctx);
+    for (const id of out.ids) pushSshActivity(id, "ssh_monitor", id, true);
+    return out.result;
+  } catch (err) {
+    const sid = str(args.serverId);
+    if (sid) pushSshActivity(sid, "ssh_monitor", (err as Error)?.message ?? String(err), false);
+    throw err;
+  }
+}
+
+async function callSaveServer(args: Record<string, unknown>): Promise<ToolResult> {
+  try {
+    const out = await saveServerTool(args);
+    pushSshActivity(out.serverId, "ssh_save_server", out.detail, true);
+    return out.result;
+  } catch (err) {
+    const sid = str(args.serverId);
+    if (sid) pushSshActivity(sid, "ssh_save_server", (err as Error)?.message ?? String(err), false);
+    throw err;
+  }
+}
+
 async function callTool(name: string, args: Record<string, unknown>, ctx: SshCtx): Promise<ToolResult> {
   if (name === "ssh_servers") return text({ servers: listSshServers() });
-  if (name === "ssh_monitor") {
-    const result = await monitorTool(args, ctx);
-    const sid = str(args.serverId);
-    if (sid) pushSshActivity(sid, name, sid, true);
-    return result;
-  }
+  if (name === "ssh_monitor") return monitorCall(args, ctx);
   // ssh_save_server 是唯一一个「还没有这台服务器的 id」就要调的工具（新增场景），
   // 不能走 callServerTool 的 needServerArg。
-  if (name === "ssh_save_server") {
-    const out = await saveServerTool(args);
-    pushSshActivity(out.serverId, name, out.detail, true);
-    return out.result;
-  }
+  if (name === "ssh_save_server") return callSaveServer(args);
   return callServerTool(name, args, ctx);
 }
 

@@ -419,26 +419,30 @@ function savedSshCommand(serverId: string, commandId: string): SshSavedCommand |
  */
 function sshActionRisk(input: Record<string, unknown>): { why: string; detail: string } | null {
   const command = shellCommand(input).trim();
-  if (command) return shellPatternRisk(command);
   const commandId = typeof input.commandId === "string" ? input.commandId.trim() : "";
-  if (!commandId) return null;
-  const serverId = typeof input.serverId === "string" ? input.serverId : "";
-  const saved = savedSshCommand(serverId, commandId);
-  if (!saved) return { why: "执行无法核对内容的已存自定义命令", detail: `commandId=${commandId}` };
-  if (saved.confirm) return { why: "执行勾了「执行前确认」的自定义命令", detail: saved.cmd };
-  return shellPatternRisk(saved.cmd);
+  // 带 commandId 时以保存的命令为准：先解开它，不能让额外的 `command` 字段把它短路。
+  if (commandId) {
+    const serverId = typeof input.serverId === "string" ? input.serverId : "";
+    const saved = savedSshCommand(serverId, commandId);
+    if (!saved) return { why: "执行无法核对内容的已存自定义命令", detail: `commandId=${commandId}` };
+    if (saved.confirm) return { why: "执行勾了「执行前确认」的自定义命令", detail: saved.cmd };
+    return shellPatternRisk(saved.cmd) ?? (command ? shellPatternRisk(command) : null);
+  }
+  return command ? shellPatternRisk(command) : null;
 }
 
 /** 新配置类工具的审批卡摘要：只拼 id / 路径 / 名字，不碰密码字段。 */
 function sshMutateDetail(name: string, input: Record<string, unknown>): string {
   const s = (k: string): string => (typeof input[k] === "string" ? input[k] : "");
-  if (name === "mcp__ssh__ssh_save_server") {
-    return [s("serverId") || "(新增)", s("name"), `${s("user")}@${s("host")}`].filter(Boolean).join(" ");
-  }
-  if (name === "mcp__ssh__ssh_rename") return `${s("from")} → ${s("to")}`;
-  if (name === "mcp__ssh__ssh_chmod") return `${s("path")} ${s("mode")}`;
-  if (name === "mcp__ssh__ssh_save_command") return `${s("serverId")} ${s("label")}`;
-  return s("serverId") || s("path") || "";
+  const server = s("serverId");
+  const join = (...parts: string[]): string => parts.filter(Boolean).join(" ");
+  if (name === "mcp__ssh__ssh_save_server") return join(server || "(新增)", s("name"), `${s("user")}@${s("host")}`);
+  if (name === "mcp__ssh__ssh_rename") return join(server, `${s("from")} → ${s("to")}`);
+  if (name === "mcp__ssh__ssh_chmod") return join(server, s("path"), s("mode"));
+  if (name === "mcp__ssh__ssh_save_command") return join(server, s("label"), s("commandId"));
+  if (name === "mcp__ssh__ssh_delete_command") return join(server, s("commandId"));
+  if (name === "mcp__ssh__ssh_detect_os" || name === "mcp__ssh__ssh_delete_server") return server;
+  return join(server, s("path"));
 }
 
 function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): { why: string; detail: string } | null {
