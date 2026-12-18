@@ -6463,6 +6463,7 @@ export const en: Dict = {
   "← 离开牌桌": "← Leave table",
   "中八 3D 邀请": "Chinese 8-Ball 3D invite",
   "中八 3D": "Chinese 8-Ball 3D",
+  铁幕黄昏: "Iron Dusk",
   中塞: "center english",
   中杆: "center ball",
   中级: "Medium",

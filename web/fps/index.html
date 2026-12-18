@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>铁幕黄昏 · IRON DUSK</title>
+<style>
+/*__FPS_STYLE__*/
+</style>
+</head>
+<body>
+<div id="game-root">
+  <canvas id="gl" tabindex="0"></canvas>
+
+  <!-- 屏幕空间后期叠加层 -->
+  <div id="fx-layer">
+    <div id="vignette-base"></div>
+    <div id="lowhp-vignette"></div>
+    <div id="hurt-vignette"></div>
+    <div id="hit-flash"></div>
+  </div>
+
+  <!-- ===================== HUD ===================== -->
+  <div id="hud" class="hidden">
+    <div class="hud-tl">
+      <div class="wave-chip"><span class="k">WAVE</span><span id="wave-num">01</span><span class="sep"></span><span id="enemy-left">剩余敌人 <b>0</b></span></div>
+      <div class="threat-line" id="threat-line">威胁等级 <b>低</b> · 区域 十字路口</div>
+    </div>
+    <div class="hud-tr">
+      <div class="score-label">SCORE / 得分</div>
+      <div id="score-num">0</div>
+      <div class="score-sub"><span>击杀 <b id="kills-num">0</b></span><span>爆头 <b id="headshots-num">0</b></span></div>
+    </div>
+    <div id="fps"><b>60</b> FPS</div>
+    <button id="hud-sound" class="hud-sound" type="button" title="静音 / 恢复声音（M）" aria-label="切换声音">
+      <svg class="ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15.2 9.2c1.3 1.6 1.3 4 0 5.6"/><path d="M17.8 7c2.3 2.8 2.3 7.2 0 10"/></svg>
+      <svg class="ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15.6 9.4l4.8 5.2M20.4 9.4l-4.8 5.2"/></svg>
+    </button>
+    <div id="freelook-note" class="hidden">自由瞄准模式 · 移动鼠标转向 · Esc 暂停</div>
+    <div id="wave-banner"><div class="wb-sub">第 1 波</div><div class="wb-title">敌袭警报</div><div class="wb-line"></div><div class="wb-desc">武装分子正在逼近</div></div>
+    <div id="streak-toast"><div class="st-k">连杀奖励</div><div class="st-v"></div><div class="st-d"></div></div>
+    <div id="kill-feed"></div>
+    <div id="dmg-indicators"></div>
+    <div id="crosshair"><i class="ch t"></i><i class="ch b"></i><i class="ch l"></i><i class="ch r"></i><i class="ch dot"></i></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="score-popups"></div>
+    <div id="center-hints">
+      <div id="grenade-warn">⚠ 手雷接近</div>
+      <div id="reload-hint">按 R 换弹</div>
+    </div>
+    <div class="hud-bl">
+      <div class="hp-head"><span class="lbl">生命值 / VITALS</span><span id="hp-num">100</span></div>
+      <div class="hp-bar"><div id="hp-ghost"></div><div id="hp-fill"></div></div>
+      <div class="hp-sub">
+        <div class="nade-box">
+          <svg viewBox="0 0 24 24"><path d="M12 3c2.6 0 4.7 1.5 5.6 3.7l2.4-1.2.8 1.7-2.4 1.2c.3.9.4 1.8.4 2.8 0 5-2.6 9.3-6.8 10.5C7.8 20.5 5.2 16.2 5.2 11.2c0-1 .1-1.9.4-2.8L3.2 7.2l.8-1.7 2.4 1.2C7.3 4.5 9.4 3 12 3Z"/><path d="M9.5 1.8h5M12 1.8v1.4"/></svg>
+          手雷 <b id="nade-num">2</b>
+        </div>
+        <div class="streak-box" id="streak-box">连杀 <b id="streak-num">0</b></div>
+        <div class="regen-tag" id="regen-tag">恢复中</div>
+      </div>
+    </div>
+    <div id="artillery-status">炮火覆盖 · 已呼叫<div class="as-bar"><i id="artillery-bar"></i></div></div>
+    <div class="hud-br">
+      <div class="weapon-slots" id="weapon-slots"></div>
+      <div class="wpn-line"><span id="wpn-name">M4A1</span><span id="wpn-mode">全自动</span></div>
+      <div class="ammo-line"><span id="ammo-mag">30</span><span class="ammo-slash">/</span><span id="ammo-res">210</span></div>
+      <div class="ammo-track"><div id="ammo-track-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- 精确射手步枪瞄准镜 -->
+  <div id="scope-overlay" class="hidden">
+    <div class="scope-lens">
+      <div class="sl-h"></div><div class="sl-v"></div>
+      <div class="sl-thick l"></div><div class="sl-thick r"></div>
+      <div class="sl-ring"></div><div class="sl-dot"></div>
+      <div class="sl-tick h" style="left:31%"></div><div class="sl-tick h" style="right:31%"></div>
+      <div class="sl-tick h" style="left:39%"></div><div class="sl-tick h" style="right:39%"></div>
+      <div class="sl-tick v" style="top:34%"></div><div class="sl-tick v" style="bottom:34%"></div>
+      <div class="sl-tick v" style="top:41%"></div><div class="sl-tick v" style="bottom:41%"></div>
+      <div class="sl-info">HAWKEYE MK2 · 4.0× · 600M</div>
+    </div>
+  </div>
+
+  <!-- 阵亡结算（一局制：阵亡即结算并保存本地最佳，不再自动重生） -->
+  <div id="death-overlay">
+    <div class="death-card">
+      <div class="d-k">MISSION REPORT · 本局结算</div>
+      <h2>你已阵亡</h2>
+      <div class="d-sub" id="settle-flags">本局战斗已结束</div>
+      <div class="death-stats">
+        <div><b id="ds-wave">1</b><span>到达波次</span></div>
+        <div><b id="ds-kills">0</b><span>本局击杀</span></div>
+        <div><b id="ds-score">0</b><span>本局得分</span></div>
+        <div><b id="ds-time">0:00</b><span>生存时间</span></div>
+      </div>
+      <div class="d-record" id="ds-record"></div>
+      <div class="d-best" id="ds-best"></div>
+      <div class="death-actions">
+        <button id="btn-respawn" class="btn respawn" type="button">再来一局</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 菜单（初始 / 暂停共用） -->
+  <div id="menu" class="overlay hidden">
+    <div class="menu-top">
+      <div class="brand">
+        <div class="brand-kicker">TACTICAL FPS · 单人清剿模拟</div>
+        <h1>铁幕黄昏</h1>
+        <div class="brand-en">IRON DUSK</div>
+        <p class="brand-desc" id="brand-desc">黄昏之下，废弃的工业小镇已沦为交战区。四把制式武器、手雷与连杀火力支援，守住十字路口，清剿一波又一波的武装分子——一局制，阵亡即结算。</p>
+        <div class="brand-tags"><span>150M 工业小镇</span><span>四把虚构枪械</span><span>无尽波次</span><span>一局制结算</span></div>
+      </div>
+      <section class="menu-panel">
+        <div class="panel-title"><span>作战终端</span><b id="panel-state">STANDBY</b></div>
+        <div class="best-line" id="best-line">本地最佳 · 暂无记录</div>
+        <div class="menu-actions">
+          <button id="btn-start" class="btn primary">开始游戏</button>
+          <button id="btn-restart" class="btn ghost hidden">重新开始</button>
+          <button id="btn-fullscreen" class="btn">进入全屏</button>
+        </div>
+        <div class="menu-settings">
+          <div class="set-row">
+            <div class="sr-head"><span>画质档位</span><span style="color:var(--ink-faint);font-size:10px">可随时切换</span></div>
+            <select id="quality-select">
+              <option value="high">高 · 原生分辨率 / GTAO / 4×MSAA / 2048 阴影</option>
+              <option value="medium">中 · 0.82× 分辨率 / GTAO / 2×MSAA / 1024 阴影</option>
+              <option value="low">低 · 0.65× 分辨率 / 关闭 AO / 无 MSAA / 512 阴影</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <div class="sr-head"><span>声音</span><output id="vol-val">85</output></div>
+            <div class="sound-line">
+              <button id="sound-toggle" class="sound-btn" type="button" title="静音 / 恢复声音（M）">
+                <svg class="ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15.2 9.2c1.3 1.6 1.3 4 0 5.6"/><path d="M17.8 7c2.3 2.8 2.3 7.2 0 10"/></svg>
+                <svg class="ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z"/><path d="M15.6 9.4l4.8 5.2M20.4 9.4l-4.8 5.2"/></svg>
+                <span id="sound-toggle-txt">声音开启</span>
+              </button>
+              <input id="vol-range" type="range" min="0" max="100" step="1" value="85" aria-label="主音量">
+            </div>
+          </div>
+          <div class="set-row">
+            <div class="sr-head"><span>鼠标灵敏度</span><output id="sens-val">1.00</output></div>
+            <input id="sens-range" type="range" min="0.3" max="2.5" step="0.05" value="1">
+          </div>
+        </div>
+        <div class="menu-note" id="menu-note">建议佩戴耳机。点击「开始游戏」后鼠标将被锁定，按 <b>Esc</b> 暂停并释放鼠标。</div>
+      </section>
+    </div>
+    <div class="menu-bottom">
+      <div class="controls-card">
+        <h3>操作说明 · CONTROLS</h3>
+        <div class="controls-grid">
+          <div class="ctrl"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</div>
+          <div class="ctrl"><kbd>鼠标</kbd> 视角 / 瞄准</div>
+          <div class="ctrl"><kbd>左键</kbd> 射击</div>
+          <div class="ctrl"><kbd>右键</kbd> 开镜瞄准</div>
+          <div class="ctrl"><kbd>Shift</kbd> 奔跑</div>
+          <div class="ctrl"><kbd>空格</kbd> 跳跃</div>
+          <div class="ctrl"><kbd>R</kbd> 换弹</div>
+          <div class="ctrl"><kbd>1</kbd>–<kbd>4</kbd> / 滚轮 切换武器</div>
+          <div class="ctrl"><kbd>G</kbd> 投掷手雷</div>
+          <div class="ctrl"><kbd>F</kbd> 切换全屏</div>
+          <div class="ctrl"><kbd>M</kbd> 静音 / 恢复声音</div>
+          <div class="ctrl"><kbd>Esc</kbd> 暂停 / 释放鼠标</div>
+          <div class="ctrl"><kbd>一局制</kbd> 阵亡即结算并保存最佳</div>
+        </div>
+      </div>
+      <div class="menu-foot"><b>IRON DUSK</b> · Three.js r170 / WebGL2<br>程序化纹理 · 实时合成音频 · 无外部素材</div>
+    </div>
+  </div>
+
+  <!-- 加载界面 -->
+  <div id="loading">
+    <div class="load-inner">
+      <div class="load-brand">铁幕黄昏</div>
+      <div class="load-sub">IRON DUSK</div>
+      <div class="load-bar"><div id="load-fill"></div></div>
+      <div class="load-meta"><span id="load-text">正在初始化渲染器…</span><span id="load-pct">0%</span></div>
+      <div class="load-steps" id="load-steps">
+        <div data-step="tex">生成 PBR 纹理与材质（反照率 / 法线 / 粗糙度）</div>
+        <div data-step="world">搭建废弃工业小镇与远景天际线</div>
+        <div data-step="fx">装配粒子、贴花、武器与敌人模型</div>
+        <div data-step="audio">合成武器音色与混响环境</div>
+        <div data-step="shader">预编译着色器与后期处理链</div>
+      </div>
+      <div class="load-error" id="load-error"></div>
+    </div>
+    <div class="load-tip">建议使用电脑键鼠（Chrome / Edge）· 已内置 Three.js r170，离线可用</div>
+  </div>
+
+  <!-- 非桌面设备提示（触屏 / 窄屏不启动 WebGL） -->
+  <div id="unsupported">
+    <div class="unsupported-card">
+      <div class="u-k">DESKTOP ONLY</div>
+      <h2>请使用电脑键鼠游玩</h2>
+      <p>「铁幕黄昏」是第一人称射击游戏，需要键盘与鼠标操作（WASD 移动 + 鼠标瞄准）。请在桌面浏览器中打开，或把窗口拉宽到 720px 以上。</p>
+    </div>
+  </div>
+
+  <div id="lock-hint" class="hidden">点击画面锁定鼠标，继续战斗</div>
+  <div id="cold-start"></div>
+</div>
+<script>
+/* 非桌面设备闸门：触屏或窄屏只显示提示，不启动 WebGL（桌面渲染脚本读到 window.__IRON_DUSK_DESKTOP__ 才启动） */
+(function () {
+  var mq = window.matchMedia('(pointer: coarse), (max-width: 720px)');
+  window.__IRON_DUSK_DESKTOP__ = function () { return !mq.matches; };
+  function sync() { document.getElementById('unsupported').classList.toggle('show', mq.matches); }
+  sync();
+  if (mq.addEventListener) mq.addEventListener('change', sync); else if (mq.addListener) mq.addListener(sync);
+})();
+</script>
+<script>
+/*__FPS_SCRIPT__*/
+</script>
+</body>
+</html>
