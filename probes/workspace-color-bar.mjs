@@ -1,39 +1,46 @@
 /**
  * Probe: 台前调度缩略卡与左栏「正在工作」行按工作区加左侧色条（#1061）。
  *
- * 起一个假桥（只发事件、不点桥，html 从 web/dist 静态服务；不碰 ~/.pi/agent），4 个 owned 会话进「正在工作」：
- *   同一 cwd 两个会话（/proj/alpha → s-a1 / s-a2）+ /proj/beta（s-b1，挂问卷）+ /proj/gamma（s-c1），
- *   三条路径哈希后分别落到绿 / 橙 / 石墨（夹具先自检三色互不相同）。
- * 独立期望值：探针自己复刻 wsAccent() 的 FNV-1a + MAC_ACCENTS 八色，不读被测元素上的 --ws；
- *   主题的 --panel / --line / --line-soft 从根元素 token 取，混色用探针自己的通道换算（±2 舍入容差）。
+ * 起一个假桥（只发事件、不点桥，html 从 web/dist 静态服务；不碰 ~/.pi/agent），5 个 owned 会话进「正在工作」：
+ *   同一 cwd 两个会话（/proj/alpha → s-a1 / s-a2）+ /proj/beta（s-b1，挂问卷）+ /proj/gamma（s-c1）
+ *   + cwd 为空的「未分组」会话（s-u1）；另有一个 owned:false 的 s-off（cwd 也在 /proj/beta，不在 live）。
+ *   四个工作区哈希后分别落到绿 / 橙 / 石墨 / 黄（夹具先自检四色互不相同、未分组落黄）。
+ * 独立期望值：探针自己复刻 wsAccent() 的 FNV-1a，调色板直接 import web/src/palette.ts（不另抄一份），
+ *   不读被测元素上的 --ws-color；主题的 --panel / --line / --line-soft 从根元素 token 取，
+ *   混色用探针自己的通道换算（±2 舍入容差）。
  *
  * 台前调度（localStorage pi.stage=1，#/s/s-a1）：
- *   1. 排序保持急迫优先（挂问卷的 s-b1 排第一）；4 张卡顺序 s-b1, s-a1, s-a2, s-c1；待回答徽标仍在。
- *   2. 每张卡根节点 --ws 正确：同工作区两张卡同色、不同工作区异色。
- *   3. 普通卡：卡面 = 主题 --panel、描边 = --line-soft；::before 是 4px 满高色条、左缘贴边、背景 = --ws、不挡点击。
+ *   1. 排序保持急迫优先（挂问卷的 s-b1 排第一）；5 张卡顺序 s-b1, s-a1, s-a2, s-c1, s-u1；
+ *      待回答徽标仍在，会话名 / 工作区名文字不变（未分组卡第二行写「未分组」）。
+ *   2. 每张卡根节点 --ws-color 正确：同工作区两张卡同色、不同工作区异色，未分组等于 wsColor("") 黄。
+ *   3. 普通卡：卡面 = 主题 --panel、描边 = --line-soft；::before 是 4px 满高色条、左缘贴边、背景 = --ws-color、不挡点击。
  *   4. 当前卡：18% 工作区色混 --panel 淡底 + 70% 工作区色混 --line 描边，色条仍 4px 不变；高 108（普通卡 86）。
  *   5. 三套主题（mac-light / mac-dark / mac-midnight）下色条仍是工作区色、普通卡底跟着各主题 --panel 变、
  *      当前卡混色按各主题 --panel / --line 算对。
+ *   6. 当前会话不在 live（owned:false 的 s-off，#/s/s-off）：合成当前卡仍按它真实工作区取色（橙，不是未分组黄），
+ *      第二行工作区名仍是 beta，18% 淡底 + 70% 同色描边同样成立。
  * 常态左栏（localStorage pi.stage=0，#/s/s-a1）：
- *   6. .live-card 同样 --ws 正确、::before 4px 满高色条、普通行中性底（--panel / --line）。
- *   7. 当前行：18% 淡底 + 70% 同色描边，boxShadow 不再有原强调色 inset 左条；hover 不盖掉当前行样式。
- *   8. 三套主题下同样成立；点另一行仍能切到对应会话（当前行跟着换）。
+ *   7. .live-card 同样 --ws-color 正确（含未分组黄）、::before 4px 满高色条、普通行中性底（--panel / --line）。
+ *   8. 当前行：18% 淡底 + 70% 同色描边，boxShadow 不再有原强调色 inset 左条；hover 不盖掉当前行样式。
+ *   9. 三套主题下同样成立；点另一行仍能切到对应会话（当前行跟着换）。
  *
  * Run: npm run build:web && node probes/workspace-color-bar.mjs
- * 端口默认 7918（是 PI_WEB_PORT 可覆盖）。
+ * 端口自动分配（PI_WEB_PORT 可覆盖）。
  */
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { freePort } from "../tools/free-port.mjs";
 import { DIST, scratch, wsWrapper } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { MAC_ACCENTS, MAC_ACCENT_IDS } from "../web/src/palette.ts";
 
 const { chromium } = await loadPlaywright();
 const wsMod = await import(pathToFileURL(wsWrapper()).href);
 const { WebSocketServer } = wsMod;
 
-const PORT = Number(process.env.PI_WEB_PORT ?? 7918);
+const PORT = Number(process.env.PI_WEB_PORT ?? (await freePort()));
 const OUT = scratch("workspace-color-bar");
 const BASE = `http://127.0.0.1:${PORT}`;
 fs.rmSync(OUT, { recursive: true, force: true });
@@ -58,28 +65,14 @@ const until = async (fn, ms, what) => {
 };
 
 // ---------------------------------------------------------------- 独立期望值
-/** 与 web/src/nowchip.ts 的 wsAccent + palette.ts 的 MAC_ACCENTS 同一套规则，探针自己复刻。 */
-const ACCENT_IDS = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"];
-const ACCENT_HEX = {
-  blue: "#0a84ff",
-  purple: "#bf5af2",
-  pink: "#ff375f",
-  red: "#ff453a",
-  orange: "#ff9f0a",
-  yellow: "#ffd60a",
-  green: "#30d158",
-  graphite: "#98989d",
-};
-function wsAccentId(groupId) {
+/** 与 web/src/nowchip.ts 的 wsAccent 同一套 FNV-1a；调色板直接读 palette.ts，探针不另抄八色表。 */
+function wsHex(groupId) {
   let h = 0x811c9dc5;
   for (let i = 0; i < groupId.length; i += 1) {
     h ^= groupId.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return ACCENT_IDS[(h >>> 0) % ACCENT_IDS.length];
-}
-function wsHex(groupId) {
-  return ACCENT_HEX[wsAccentId(groupId)];
+  return MAC_ACCENTS[MAC_ACCENT_IDS[(h >>> 0) % MAC_ACCENT_IDS.length]].accent;
 }
 
 function parseColor(str) {
@@ -113,8 +106,9 @@ const cwdA = "/proj/alpha";
 const cwdB = "/proj/beta";
 const cwdC = "/proj/gamma";
 {
-  const uniq = new Set([cwdA, cwdB, cwdC].map(wsHex));
-  assert(uniq.size === 3, `夹具自检：三个工作区哈希色必须互不相同（${[...uniq].join(",")}）`);
+  const uniq = new Set([cwdA, cwdB, cwdC, ""].map(wsHex));
+  assert(uniq.size === 4, `夹具自检：三个目录与未分组哈希色必须互不相同（${[...uniq].join(",")}）`);
+  assert(wsHex("").toLowerCase() === "#ffd60a", `夹具自检：未分组应落到黄色 #ffd60a，实际 ${wsHex("")}`);
 }
 const now = Date.now();
 const base = {
@@ -133,12 +127,16 @@ const SESSIONS = [
   { ...base, id: "s-a2", name: "同组的乙", cwd: cwdA, updatedAt: now - 2000 },
   { ...base, id: "s-b1", name: "等你回答的丙", cwd: cwdB, updatedAt: now - 3000 },
   { ...base, id: "s-c1", name: "另一组的丁", cwd: cwdC, updatedAt: now - 4000 },
+  { ...base, id: "s-u1", name: "未分组的事", cwd: "", updatedAt: now - 5000 },
+  { ...base, id: "s-off", name: "锁在终端的戊", cwd: cwdB, owned: false, updatedAt: now - 6000 },
 ];
 const wsOf = {
   "s-a1": wsHex(cwdA),
   "s-a2": wsHex(cwdA),
   "s-b1": wsHex(cwdB),
   "s-c1": wsHex(cwdC),
+  "s-u1": wsHex(""),
+  "s-off": wsHex(cwdB),
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
 const ASK = {
@@ -286,13 +284,13 @@ async function setTheme(page, theme) {
   await sleep(400);
 }
 
-/** 读一张卡 / 一行的计算样式：自身底色 / 描边 / 阴影 / 高 / --ws，以及 ::before 色条。 */
+/** 读一张卡 / 一行的计算样式：自身底色 / 描边 / 阴影 / 高 / --ws-color，以及 ::before 色条。 */
 async function readEl(page, selector) {
   return page.locator(selector).evaluate((el) => {
     const cs = getComputedStyle(el);
     const b = getComputedStyle(el, "::before");
     return {
-      ws: cs.getPropertyValue("--ws").trim(),
+      ws: cs.getPropertyValue("--ws-color").trim(),
       bg: cs.backgroundColor,
       border: cs.borderTopColor,
       shadow: cs.boxShadow,
@@ -354,11 +352,14 @@ function checkActive(st, tokens, id, where = id) {
 }
 
 async function checkWsAttr(st, label) {
-  assert(st.ws !== "", `${label}：根节点缺少 --ws 自定义属性`);
-  const got = mustColor(st.ws, `${label} --ws`);
+  assert(st.ws !== "", `${label}：根节点缺少 --ws-color 自定义属性`);
+  const got = mustColor(st.ws, `${label} --ws-color`);
   const want = mustColor(wsOf[label], `${label} 期望工作区色`);
-  assert(rgbNear(got, want, 0), `${label}：--ws 应为工作区色 ${fmt(want)}，实际 ${fmt(got)}`);
+  assert(rgbNear(got, want, 0), `${label}：--ws-color 应为工作区色 ${fmt(want)}，实际 ${fmt(got)}`);
 }
+
+/** 正在工作 / 缩略条里 owned 的 5 张卡（跨 4 个工作区，含未分组）。 */
+const rowIds = ["s-a1", "s-a2", "s-b1", "s-c1", "s-u1"];
 
 // ---------------------------------------------------------------- 浏览器断言
 let browser;
@@ -371,7 +372,7 @@ try {
   const page = await stageCtx.newPage();
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(`${BASE}/#/s/s-a1`, { waitUntil: "networkidle" });
-  await until(async () => (await page.locator(".stage-thumb").count()) === 4, 8000, "4 stage thumbs");
+  await until(async () => (await page.locator(".stage-thumb").count()) === 5, 8000, "5 stage thumbs");
 
   // 给 s-b1 挂问卷：它应排到最前，且待回答徽标仍在。
   pendingBox["s-b1"].asks = [{ ...ASK }];
@@ -386,36 +387,46 @@ try {
   );
   await sleep(600);
 
-  // 1. 排序保持急迫优先（s-b1 第一），徽标可见。
+  // 1. 排序保持急迫优先（s-b1 第一），徽标可见；会话名 / 工作区名文字不变（含未分组卡）。
   {
     const ids = await page.$$eval(".stage-thumb", (els) => els.map((e) => e.dataset.id));
-    assert(ids.join(",") === "s-b1,s-a1,s-a2,s-c1", `缩略卡顺序应保持急迫优先，实际 ${ids.join(",")}`);
+    assert(ids.join(",") === "s-b1,s-a1,s-a2,s-c1,s-u1", `缩略卡顺序应保持急迫优先，实际 ${ids.join(",")}`);
     const badge = page.locator('.stage-thumb[data-id="s-b1"] .stage-thumb-badge');
     assert((await badge.innerText()).trim() === "待回答", "待回答徽标文案应保持「待回答」");
     assert(await badge.isVisible(), "待回答徽标应仍可见");
-    log("1 OK 排序急迫优先、待回答徽标仍在");
+    const labelOf = async (id) => {
+      const name = (await page.locator(`.stage-thumb[data-id="${id}"] .stage-thumb-name`).innerText()).trim();
+      const ws = (await page.locator(`.stage-thumb[data-id="${id}"] .stage-thumb-ws`).innerText()).trim();
+      return `${ws}/${name}`;
+    };
+    const labels = { a1: await labelOf("s-a1"), b1: await labelOf("s-b1"), u1: await labelOf("s-u1") };
+    assert(labels.a1 === "alpha/正在跑的甲", `s-a1 卡片文字应保持 alpha/正在跑的甲，实际 ${labels.a1}`);
+    assert(labels.b1 === "beta/等你回答的丙", `s-b1 卡片文字应保持 beta/等你回答的丙，实际 ${labels.b1}`);
+    assert(labels.u1 === "未分组/未分组的事", `未分组卡文字应为 未分组/未分组的事，实际 ${labels.u1}`);
+    log("1 OK 排序急迫优先、待回答徽标仍在、卡片文字未变（未分组卡写「未分组」）");
   }
 
-  const stageTitles = ["s-a1", "s-a2", "s-b1", "s-c1"];
   let stageStyles = {};
-  for (const id of stageTitles) stageStyles[id] = await readEl(page, `.stage-thumb[data-id="${id}"]`);
+  for (const id of rowIds) stageStyles[id] = await readEl(page, `.stage-thumb[data-id="${id}"]`);
   let tokens = await readTokens(page);
 
-  // 2. --ws 正确：同工作区同色、不同工作区异色。
+  // 2. --ws-color 正确：同工作区同色、不同工作区异色，未分组按 wsColor("") 落黄。
   {
-    for (const id of stageTitles) await checkWsAttr(stageStyles[id], id);
-    const a1 = mustColor(stageStyles["s-a1"].ws, "s-a1 --ws");
-    const a2 = mustColor(stageStyles["s-a2"].ws, "s-a2 --ws");
-    const b1 = mustColor(stageStyles["s-b1"].ws, "s-b1 --ws");
-    const c1 = mustColor(stageStyles["s-c1"].ws, "s-c1 --ws");
-    assert(rgbNear(a1, a2, 0), `同工作区两张卡 --ws 应同色：a1=${fmt(a1)} a2=${fmt(a2)}`);
-    assert(!rgbNear(a1, b1, 2) && !rgbNear(a1, c1, 2) && !rgbNear(b1, c1, 2), "不同工作区 --ws 应互不相同");
-    log("2 OK 缩略卡 --ws 同组同色、异组异色");
+    for (const id of rowIds) await checkWsAttr(stageStyles[id], id);
+    const a1 = mustColor(stageStyles["s-a1"].ws, "s-a1 --ws-color");
+    const a2 = mustColor(stageStyles["s-a2"].ws, "s-a2 --ws-color");
+    const b1 = mustColor(stageStyles["s-b1"].ws, "s-b1 --ws-color");
+    const c1 = mustColor(stageStyles["s-c1"].ws, "s-c1 --ws-color");
+    const u1 = mustColor(stageStyles["s-u1"].ws, "s-u1 --ws-color");
+    assert(rgbNear(a1, a2, 0), `同工作区两张卡 --ws-color 应同色：a1=${fmt(a1)} a2=${fmt(a2)}`);
+    assert(!rgbNear(a1, b1, 2) && !rgbNear(a1, c1, 2) && !rgbNear(b1, c1, 2), "不同工作区 --ws-color 应互不相同");
+    assert(!rgbNear(u1, a1, 2) && !rgbNear(u1, b1, 2) && !rgbNear(u1, c1, 2), "未分组色应与三个工作区色互不相同");
+    log('2 OK 缩略卡 --ws-color 同组同色、异组异色，未分组等于 wsColor("") 黄');
   }
 
   // 3. 普通卡：中性底 / 中性描边 + 4px 满高色条；高 86。
   {
-    for (const id of ["s-b1", "s-a2", "s-c1"]) {
+    for (const id of ["s-b1", "s-a2", "s-c1", "s-u1"]) {
       const st = stageStyles[id];
       assert(!st.active, `${id} 不应是当前卡`);
       checkBar(st, id);
@@ -440,7 +451,7 @@ try {
     for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
       await setTheme(page, theme);
       const t = await readTokens(page);
-      for (const id of ["s-b1", "s-a2", "s-c1"]) {
+      for (const id of ["s-b1", "s-a2", "s-c1", "s-u1"]) {
         const st = await readEl(page, `.stage-thumb[data-id="${id}"]`);
         checkBar(st, id);
         checkNeutral(st, t, `${theme}/${id}`, "lineSoft");
@@ -456,13 +467,49 @@ try {
   await page.screenshot({ path: path.join(OUT, "stage-workspace-color-bar.png") });
   await stageCtx.close();
 
+  // ===== 6. 当前会话不在 live（owned:false）仍按它自己的真实工作区取色 =====
+  {
+    const offCtx = await browser.newContext({ viewport: { width: 1600, height: 900 }, locale: "zh-CN" });
+    await offCtx.addInitScript(() => localStorage.setItem("pi.stage", "1"));
+    const off = await offCtx.newPage();
+    off.on("pageerror", (e) => log("page error:", e.message));
+    await off.goto(`${BASE}/#/s/s-off`, { waitUntil: "networkidle" });
+    await until(async () => (await off.locator(".stage-thumb").count()) === 6, 8000, "6 stage thumbs (off)");
+    const ids = await off.$$eval(".stage-thumb", (els) => els.map((e) => e.dataset.id));
+    assert(
+      ids.join(",") === "s-off,s-a1,s-a2,s-b1,s-c1,s-u1",
+      `当前不在 live 时合成当前行应排第一，实际 ${ids.join(",")}`,
+    );
+    const offTokens = await readTokens(off);
+    const cur = await readEl(off, '.stage-thumb[data-id="s-off"]');
+    assert(cur.active, "s-off 应是当前卡");
+    await checkWsAttr(cur, "s-off");
+    checkBar(cur, "s-off");
+    checkActive(cur, offTokens, "s-off", "s-off(owned:false)");
+    const got = mustColor(cur.ws, "s-off --ws-color");
+    const ungrouped = mustColor(wsOf["s-u1"], "未分组色");
+    assert(!rgbNear(got, ungrouped, 2), `owned:false 的当前会话不应落到未分组黄 ${fmt(ungrouped)}，实际 ${fmt(got)}`);
+    const wsName = (await off.locator('.stage-thumb[data-id="s-off"] .stage-thumb-ws').innerText()).trim();
+    const name = (await off.locator('.stage-thumb[data-id="s-off"] .stage-thumb-name').innerText()).trim();
+    assert(wsName === "beta", `s-off 第二行工作区名应为 beta，实际 ${wsName}`);
+    assert(name === "锁在终端的戊", `s-off 会话名应保持 锁在终端的戊，实际 ${name}`);
+    for (const id of rowIds) {
+      const st = await readEl(off, `.stage-thumb[data-id="${id}"]`);
+      checkBar(st, id);
+      checkNeutral(st, offTokens, `off/${id}`, "lineSoft");
+    }
+    await off.screenshot({ path: path.join(OUT, "stage-current-off.png") });
+    await offCtx.close();
+    log("6 OK 当前会话不在 live：合成当前卡仍按真实工作区取橙、第二行写 beta、18% 淡底 + 70% 描边");
+  }
+
   // ===== 常态左栏「正在工作」 =====
   const liveCtx = await browser.newContext({ viewport: { width: 1600, height: 900 }, locale: "zh-CN" });
   await liveCtx.addInitScript(() => localStorage.setItem("pi.stage", "0"));
   const live = await liveCtx.newPage();
   live.on("pageerror", (e) => log("page error:", e.message));
   await live.goto(`${BASE}/#/s/s-a1`, { waitUntil: "networkidle" });
-  await until(async () => (await live.locator(".live-card").count()) === 4, 8000, "4 live cards");
+  await until(async () => (await live.locator(".live-card").count()) === 5, 8000, "5 live cards");
 
   // 再挂一次问卷（第二个连接是新 hello，asks 仍是 0），确认「正在工作」排序也不变。
   pendingBox["s-b1"].asks = [{ ...ASK }];
@@ -478,14 +525,14 @@ try {
   await sleep(300);
 
   let liveStyles = {};
-  for (const id of stageTitles) liveStyles[id] = await readEl(live, `.live-card[data-id="${id}"]`);
+  for (const id of rowIds) liveStyles[id] = await readEl(live, `.live-card[data-id="${id}"]`);
   tokens = await readTokens(live);
 
-  // 6. --ws + 4px 色条 + 普通行中性底。
+  // 7. --ws-color + 4px 色条 + 普通行中性底，含未分组行。
   {
     const ids = await live.$$eval(".live-card", (els) => els.map((e) => e.dataset.id));
-    assert(ids.join(",") === "s-b1,s-a1,s-a2,s-c1", `「正在工作」顺序应保持急迫优先，实际 ${ids.join(",")}`);
-    for (const id of stageTitles) {
+    assert(ids.join(",") === "s-b1,s-a1,s-a2,s-c1,s-u1", `「正在工作」顺序应保持急迫优先，实际 ${ids.join(",")}`);
+    for (const id of rowIds) {
       const st = liveStyles[id];
       await checkWsAttr(st, id);
       checkBar(st, id);
@@ -494,10 +541,13 @@ try {
         checkNeutral(st, tokens, id, "line");
       }
     }
-    log("6 OK 左栏「正在工作」：--ws 正确、4px 满高色条、普通行中性底");
+    const uWs = (await live.locator('.live-card[data-id="s-u1"] .live-ws').textContent()).trim();
+    const uName = (await live.locator('.live-card[data-id="s-u1"] .live-name').textContent()).trim();
+    assert(uWs === "未分组" && uName === "未分组的事", `未分组行文字应为 未分组/未分组的事，实际 ${uWs}/${uName}`);
+    log("7 OK 左栏「正在工作」：--ws-color 正确、4px 满高色条、普通行中性底，未分组按黄取色");
   }
 
-  // 7. 当前行：18% 淡底 + 70% 同色描边、无强调色 inset 左条；hover 不盖掉当前行样式。
+  // 8. 当前行：18% 淡底 + 70% 同色描边、无强调色 inset 左条；hover 不盖掉当前行样式。
   {
     const cur = liveStyles["s-a1"];
     assert(cur.active, "s-a1 应是当前行");
@@ -508,15 +558,15 @@ try {
     const hovered = await readEl(live, '.live-card[data-id="s-a1"]');
     checkActive(hovered, tokens, "s-a1");
     await live.mouse.move(0, 0);
-    log("7 OK 当前「正在工作」行：18% 淡底 + 70% 同色描边、无原强调色左条、hover 不盖掉");
+    log("8 OK 当前「正在工作」行：18% 淡底 + 70% 同色描边、无原强调色左条、hover 不盖掉");
   }
 
-  // 8. 三套主题 + 点击跳转。
+  // 9. 三套主题 + 点击跳转。
   {
     for (const theme of ["mac-light", "mac-dark", "mac-midnight"]) {
       await setTheme(live, theme);
       const t = await readTokens(live);
-      for (const id of ["s-b1", "s-a2", "s-c1"]) {
+      for (const id of ["s-b1", "s-a2", "s-c1", "s-u1"]) {
         const st = await readEl(live, `.live-card[data-id="${id}"]`);
         checkBar(st, id);
         checkNeutral(st, t, `${theme}/${id}`, "line");
@@ -532,7 +582,7 @@ try {
       5000,
       "点击「正在工作」行切到 s-c1",
     );
-    log("8 OK 三套主题成立；点击另一行仍会切到对应会话");
+    log("9 OK 三套主题成立；点击另一行仍会切到对应会话");
   }
 
   await live.screenshot({ path: path.join(OUT, "live-workspace-color-bar.png") });

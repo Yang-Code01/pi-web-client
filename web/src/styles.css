@@ -1240,9 +1240,9 @@ body.col-resizing {
   top: 0;
   bottom: 0;
   left: 0;
-  width: 4px;
+  width: var(--ws-bar-w);
   border-radius: 10px 0 0 10px;
-  background: var(--ws);
+  background: var(--ws-color);
   pointer-events: none;
 }
 .live-card:hover,
@@ -1252,8 +1252,8 @@ body.col-resizing {
   outline: none;
 }
 .live-card.active {
-  border-color: color-mix(in srgb, var(--ws) 70%, var(--line));
-  background: color-mix(in srgb, var(--ws) 18%, var(--panel));
+  border-color: color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line));
+  background: color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel));
 }
 .live-card .live-ws {
   flex: 0 1 auto;

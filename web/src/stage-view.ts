@@ -470,18 +470,34 @@ export class StageView {
     return tb;
   }
 
-  /** 每次左栏重画后调用：把正在工作的会话（外加当前打开的会话）铺成缩略图条。 */
-  render(tree: Tree<SessionState>, current: SessionState | null): void {
+  /** 台前调度铺的行：`tree.live` 外加不在 live 里的当前会话（合成行也带它真实归属的 `currentGroupId`）。 */
+  private liveRows(
+    tree: Tree<SessionState>,
+    current: SessionState | null,
+    currentGroupId: string,
+  ): LiveRow<SessionState>[] {
+    const rows: LiveRow<SessionState>[] = [...tree.live];
+    if (current && !rows.some((r) => r.session.id === current.id)) {
+      rows.unshift({
+        session: current,
+        kind: "idle",
+        groupId: currentGroupId,
+        group: groupNameOf(tree, current),
+        color: wsColor(currentGroupId),
+      });
+    }
+    return rows;
+  }
+
+  /** 每次左栏重画后调用：把正在工作的会话（外加当前打开的会话）铺成缩略图条。`currentGroupId` 是当前会话自己的归属（`wsIdOf()`），合成行也按它取色。 */
+  render(tree: Tree<SessionState>, current: SessionState | null, currentGroupId = ""): void {
     if (!this.active) {
       if (this.rail || this.railObs || this.topbar || this.bannerOpen || this.rightOpen) this.teardown();
       return;
     }
     this.ensureRail();
     this.syncRail();
-    const rows: LiveRow<SessionState>[] = [...tree.live];
-    if (current && !rows.some((r) => r.session.id === current.id)) {
-      rows.unshift({ session: current, kind: "idle", groupId: "", group: groupNameOf(tree, current) });
-    }
+    const rows = this.liveRows(tree, current, currentGroupId);
     this.count.textContent = String(rows.length);
     this.dropStaleRename(rows);
     const currentId = current?.id ?? null;
@@ -615,7 +631,7 @@ export class StageView {
     if (!editing) t.name.textContent = sessionName(s);
     t.root.classList.toggle("active", isCur);
     t.root.style.setProperty("--i", String(index));
-    t.root.style.setProperty("--ws", wsColor(row.groupId));
+    t.root.style.setProperty("--ws-color", row.color);
     if (badge?.pending) {
       // 在等你的两种（待回答 / 待确认）不分当前卡，永远用文字徽标说出来 —— 圆点分不出谁在等。
       t.mark.className = "stage-thumb-badge";

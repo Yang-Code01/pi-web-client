@@ -53,6 +53,7 @@
 ```bash
 node bridge/tests/manage-check.mjs   # 置顶 / 排序 / 归档 / 删除 / 拒删运行中的 / 重启后仍在
 node probes/manage-ui.mjs            # 真 Chromium：☆ / 拖拽 / 多选归档 / 两步删除 / 过滤
+node probes/workspace-color-bar.mjs  # 缩略卡与「正在工作」行工作区色条：4px 满高、未分组落黄、不在 live 的当前会话按真实工作区取色（自动端口）
 node probes/pin-auto-open.mjs        # 打开不置顶、置顶行装不下折成「＋N」
 node probes/workspace-migrate.mjs    # 工作区迁移预览：首次弹、数字与左栏一致
 node bridge/tests/session-lifecycle.mjs  # 完成 + 空闲阈值到点休眠，下一条消息唤醒

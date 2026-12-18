@@ -11920,8 +11920,8 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **决定。**
 - 颜色继续用现有工作区哈希色 `wsColor(groupId)`（`wsAccent()` 的 FNV-1a → `MAC_ACCENTS` 八色，与左栏工作区色点、竖列色点条、顶栏「当前在哪」同源）；不新增调色板 / 设置 / 哈希，「未分组」按同一规则（空 group id）取色。
-- 渲染时把工作区色写成元素自己的 `--ws`（`stage-view.ts` 的 `updateThumb()`、`app.ts` 的 `liveCard()`），CSS 只引用 `var(--ws)` 与主题 token 做 `color-mix`，不往 CSS 里写色值。
-- 台前调度缩略卡（`.stage-thumb`）：普通卡面保持 `var(--panel)` + `var(--line-soft)` 中性，左缘加 4px 满高色条（`::before`，`background: var(--ws)`、圆角贴卡片 12px、`pointer-events: none`；`::after` 仍留给当前卡窗口投影）。当前卡在既有 200×108、右移 4px 与深投影之上改用 18% 工作区色混 `--panel` 淡底 + 70% 工作区色混 `--line` 描边，色条不变；按 D593 不给 background / border 加过渡。
+- 渲染时把工作区色写成元素自己的 `--ws-color`：`LiveRow.color` 在 `buildTree` 里预先算好 `wsColor(groupId)`，`stage-view.ts` 的 `updateThumb()` 与 `app.ts` 的 `liveCard()` 只读 `row.color`；台前调度里不在 live 的合成当前行由 `StageView.render(tree, current, currentGroupId)` 收下 `app.ts` 传的 `wsIdOf(session, workspaces)`（与 `buildTree` 归组共用同一条规则，归档 / 终端占用 / 被过滤的当前会话仍按真实工作区取色、不落「未分组」黄）。CSS 只引用 `var(--ws-color)` 与主题 token 做 `color-mix`，不往 CSS 里写色值。
+- 台前调度缩略卡（`.stage-thumb`）：普通卡面保持 `var(--panel)` + `var(--line-soft)` 中性，左缘加 4px 满高色条（`::before`，`width: var(--ws-bar-w)`、`background: var(--ws-color)`、圆角贴卡片 12px、`pointer-events: none`；`::after` 仍留给当前卡窗口投影）。当前卡在既有 200×108、右移 4px 与深投影之上改用 `color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel))` 淡底 + `color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line))` 描边，色条不变；按 D593 不给 background / border 加过渡。条宽与两个混色比例（`--ws-bar-w` / `--ws-bar-tint` / `--ws-bar-line`）定义在 `theme-tokens.css` 的 `:root`，缩略卡与「正在工作」行共用一份。
 - 常态左栏「正在工作」行（`.live-card`）：普通行保持 `var(--panel)` 卡面，左缘同款 4px 满高色条（圆角贴行 10px）；当前行去掉原来的 `inset 2px` 强调色左条，改用同样的 18% 淡底 + 70% 同色描边，hover / 聚焦仍中性、active 压过 hover。
 - 排序保持既有急迫优先；会话名、状态圆点、待回答 / 待确认徽标、重命名、归档、删除与点击跳转都不变；普通左栏工作区树里的 `.session-card` 及其当前行不改；三套主题都通过各自 `--panel` / `--line` 混色自动适配。
 
@@ -11929,4 +11929,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 八色哈希本来就可能撞色，本次不解决（只保证同一工作区稳定同色）；色条占用了 `::before`，以后要在同一元素上再画别的伪元素得先换层。色条只在台前调度与「正在工作」两处，普通左栏树与其它列表不加。
 
-**验证。** `node probes/workspace-color-bar.mjs`（新 Playwright 探针，假桥 + 真界面、两条界面 × 三套主题：4 个会话跨 3 个工作区，自己用 FNV-1a 八色表算期望色值；断言同工作区 `--ws` 同色、异组异色、`::before` 4px 满高且颜色等于工作区色、普通卡 / 行中性底、当前卡 / 行 18% 淡底 + 70% 描边（独立通道换算 ±2 容差）、当前行无强调色 inset 左条、急迫排序与待回答徽标仍在、高 86/108、三主题混色跟 `--panel` / `--line`、点击行仍切会话；先在未实现的构建上跑出红灯「根节点缺少 --ws」）；`node probes/stage-thumb-badges.mjs` 回归；`npm --prefix web run typecheck`（含 UI 规范守卫）、`npm run lint`、`npm run typecheck`（含 docs:check、size-budget）。
+**验证。** `node probes/workspace-color-bar.mjs`（Playwright 探针，假桥 + 真界面、两条界面 × 三套主题：5 个 owned 会话跨 4 个工作区（含未分组）+ 一个 owned:false 的当前会话；探针自己用 FNV-1a + `import palette.ts` 的八色表算期望色值；断言同工作区 `--ws-color` 同色、异组异色、未分组落 `wsColor("")` 黄、`::before` 4px 满高且颜色等于工作区色、普通卡 / 行中性底、当前卡 / 行 18% 淡底 + 70% 描边（独立通道换算 ±2 容差）、当前行无强调色 inset 左条、不在 live 的当前会话合成卡按真实工作区取色且第二行写真实工作区名、会话名 / 工作区名文字未变、急迫排序与待回答徽标仍在、高 86/108、三主题混色跟 `--panel` / `--line`、点击行仍切会话；先在未实现的构建上跑出红灯「根节点缺少 `--ws-color`」，再在修前构建上跑出红灯「`s-off` 的 `--ws-color` 应为橙、实际未分组黄」）；`node probes/stage-thumb-badges.mjs` 回归；`node --experimental-transform-types --test web/tests/tree-unit.mjs`（含 `wsIdOf` 与 `LiveRow.color`）；`npm --prefix web run typecheck`（含 UI 规范守卫）、`npm run lint`、`npm run typecheck`（含 docs:check、size-budget）。

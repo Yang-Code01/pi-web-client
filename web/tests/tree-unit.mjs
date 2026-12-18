@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, groupNameOf, wsColor, WS_COLORS } from "../src/tree.ts";
+import { buildTree, groupNameOf, wsColor, wsIdOf, WS_COLORS } from "../src/tree.ts";
 import { wsAccent } from "../src/nowchip.ts";
 import { MAC_ACCENTS } from "../src/palette.ts";
 
@@ -126,6 +126,19 @@ test("#102：树组色与顶栏 accent 同源（同一 FNV-1a 桶），不是两
   for (const id of ids) {
     assert.equal(wsColor(id), MAC_ACCENTS[wsAccent(id)].accent, id);
   }
+});
+
+test("wsIdOf 与 buildTree 同一条归属规则：声明组 / 快照缺项回退 cwd / 未分组", () => {
+  const snap = { groups: [LIB, PWC] };
+  // 声明组在快照里：认声明（与 buildTree 的 bucketFor 一致），即使 cwd 指向别处
+  assert.equal(wsIdOf({ id: "a", ws: LIB.id, cwd: "E:/other" }, snap), LIB.id);
+  // 声明组不在快照里：照旧回退 cwd（大小写 / 尾斜杠归一化同 buildTree）
+  assert.equal(wsIdOf({ id: "b", ws: "gone:ws", cwd: "F:/pi-web-client/" }, snap), "f:/pi-web-client");
+  // 没有 ws（旧桥 / 桩桥）：按 cwd 兜底
+  assert.equal(wsIdOf({ id: "c", cwd: "F:/pi-web-client" }, null), "f:/pi-web-client");
+  // cwd 为空（或都没有）：落「未分组」空 id
+  assert.equal(wsIdOf({ id: "d", cwd: "" }, snap), "");
+  assert.equal(wsIdOf({ id: "e" }, snap), "");
 });
 
 // ---------------------------------------------------------------- 组内顺序
@@ -315,6 +328,21 @@ test("正在工作的行带工作区名字：用户改名跟着变，没快照�
     [
       ["a", PWC.id, "网页客户端"],
       ["b", "c:/x/other", "other"],
+    ],
+  );
+});
+
+test('正在工作行自带预计算的工作区色：未分组按 wsColor("") 取色', () => {
+  const list = [
+    s("a", LIB.id, { owned: true, updatedAt: 5 }),
+    { id: "u", name: "u", cwd: "", owned: true, updatedAt: 4 },
+  ];
+  const t = tree(list, {}, { groups: [LIB] });
+  assert.deepEqual(
+    t.live.map((r) => [r.session.id, r.groupId, r.color]),
+    [
+      ["a", LIB.id, wsColor(LIB.id)],
+      ["u", "", wsColor("")],
     ],
   );
 });
