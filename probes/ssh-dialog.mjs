@@ -120,6 +120,7 @@ const winBox = {
 let servers = [ai33, ai73, ai192, winBox];
 
 let dashFetches = 0;
+let dashServerIds = [];
 let detectCalls = [];
 let writeCalls = 0;
 let previewCalls = [];
@@ -332,6 +333,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/ssh/detect") {
     const b = JSON.parse((await readBody(req)) || "{}");
     detectCalls.push(b.serverId);
+    if (b.serverId === "w1") await sleep(300);
     const s = servers.find((x) => x.id === b.serverId);
     if (!s) return json(404, { ok: false, code: "not_found", error: "找不到这台服务器" });
     if (!s.monitor) s.os = "windows";
@@ -392,6 +394,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/api/ssh/dashboard") {
     dashFetches += 1;
+    dashServerIds.push(url.searchParams.get("serverId") ?? "");
     return json(200, { ok: true, dashboard: DASH, updatedAt: Date.now() });
   }
   if (url.pathname === "/api/ssh/activity") {
@@ -920,11 +923,21 @@ const sshBtnSeen = () =>
   await page.locator('.topbar [data-act="ssh"]').click();
   await page.waitForSelector(".ssh-win", { timeout: 5000 });
   await sleep(200);
+  const w1DashBefore = dashServerIds.filter((id) => id === "w1").length;
   await page.locator('.ssh-srv[data-server="w1"]').click();
+  await sleep(120);
+  ok(detectCalls.includes("w1"), "E os=auto 的服务器首次打开调用 /api/ssh/detect");
+  ok(
+    dashServerIds.filter((id) => id === "w1").length === w1DashBefore,
+    "E 探测返回前不先按 Linux 拉仪表盘（否则 Windows 上报路径错误）",
+  );
   await page.waitForFunction(() => document.querySelector(".ssh-hero")?.textContent?.includes("Windows"), null, {
     timeout: 5000,
   });
-  ok(detectCalls.includes("w1"), "E os=auto 的服务器首次打开调用 /api/ssh/detect");
+  await page.waitForSelector(".ssh-dash-grid", { timeout: 5000 });
+  await sleep(150);
+  ok(dashServerIds.filter((id) => id === "w1").length === w1DashBefore + 1, "E 探测成 Windows 后才按 Windows 拉仪表盘");
+  ok((await page.locator(".ssh-error-card").count()) === 0, "E 自动探测流程不出现连接错误卡");
   ok(
     await page.evaluate(() => !document.querySelector('.ssh-seg [data-sub="monitor"]')),
     "E 非 AI 服务器没有「监视」子页",

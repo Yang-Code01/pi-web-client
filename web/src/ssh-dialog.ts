@@ -209,25 +209,36 @@ class SshDialog {
     if (!this.sub[id]) this.sub[id] = srv.monitor ? "monitor" : "actions";
     this.render();
     void this.ensureCurrent(srv);
-    if (srv.os === "auto") void this.detectOs(srv);
   }
 
   /** 系统类型为「自动探测」的服务器：首次打开时连上去 `uname -s` 判一下并落库。 */
-  private async detectOs(srv: SshServerView): Promise<void> {
-    if (this.detecting.has(srv.id)) return;
+  private async detectOs(srv: SshServerView): Promise<boolean> {
+    if (this.detecting.has(srv.id)) return false;
     this.detecting.add(srv.id);
+    let ok = false;
     try {
       await api.detectSshOs(srv.id);
       this.servers = await api.listSshServers();
+      ok = true;
     } catch (err) {
-      this.toast(`${tr("系统探测失败：")}${errText(err)}`);
+      const msg = `${tr("系统探测失败：")}${errText(err)}`;
+      this.toast(msg);
+      this.dash.set(srv.id, { data: null, loading: false, error: msg, updatedAt: 0 });
     } finally {
       this.detecting.delete(srv.id);
     }
     if (this.root) this.render();
+    return ok;
   }
 
   private async ensureCurrent(srv: SshServerView): Promise<void> {
+    if (srv.os === "auto") {
+      if (!(await this.detectOs(srv))) return;
+      const latest = this.server(srv.id);
+      if (!latest || latest.os === "auto" || !this.tabs.includes(srv.id)) return;
+      await this.ensureCurrent(latest);
+      return;
+    }
     const sub = this.currentSub(srv);
     if (sub === "actions") await this.loadDashboard(srv.id);
     else if (sub === "files") await this.files.ensure(srv);
@@ -597,6 +608,12 @@ class SshDialog {
       return true;
     }
     if (refresh) {
+      if (srv.os === "auto") {
+        this.dash.delete(srv.id);
+        this.render();
+        void this.ensureCurrent(srv);
+        return true;
+      }
       if ((refresh.dataset.dashRefresh ?? "") === "all" || this.dash.get(srv.id)?.error) this.dash.delete(srv.id);
       void this.loadDashboard(srv.id, true);
       return true;

@@ -8,7 +8,7 @@
 - 自己加的服务器存 `<state>/ssh/servers.json`：显示名、地址、端口、用户名、系统类型、认证方式（密码 / 私钥文件，两者可并存）、私钥路径、sudo 密码（留空复用登录密码）。
 - 密码与 sudo 密码走 `bridge/src/dpapi.ts` 的 secret 文件（Windows DPAPI；其余平台 0600 明文），页面上只看到 `hasPassword` / `hasSudoPassword`，回包不含明文。
 - 端口、用户名、密码、私钥、系统类型都能改：抬头上的铅笔按钮打开「编辑服务器」表单；表单里也能删掉这台（写死的三台没有这颗按钮）。
-- 系统类型选「自动探测」时，首次打开这台服务器会连上去跑 `uname -s` 判断 Linux / Windows 并落库（`POST /api/ssh/detect`）；之后可以手动改。
+- 系统类型选「自动探测」时，首次打开这台服务器会先连上去跑 `uname -s` 判断 Linux / Windows 并落库（`POST /api/ssh/detect`），探测完成前不会先按 Linux 拉仪表盘或文件；判定不依赖本地化报错文案（OpenSSH 自身失败统一退出 255，其余非 0 视为远端 shell 不认 `uname`、即 Windows，报错被代码页转成乱码也能认）。之后可以手动改。
 - **不校验主机密钥**（`StrictHostKeyChecking=no`、`UserKnownHostsFile=NUL`/`/dev/null`），也**不改 `~/.ssh/config`**。代价：不防中间人攻击，只适合可信局域网。
 
 ## 对话框

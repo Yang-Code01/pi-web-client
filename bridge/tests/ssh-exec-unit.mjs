@@ -247,7 +247,7 @@ test("路径转义：shQuote 处理单引号；listingCommand 按系统带对路
   assert.ok(E.listingCommand("windows", "C:\\apps\\web").includes("Get-ChildItem"));
 });
 
-test("probeRemoteOs：uname 成功算 linux，cmd 报不认识 uname 算 windows，连接失败抛错", async () => {
+test("probeRemoteOs：uname 成功算 linux，远端不认 uname 算 windows（本地化报错乱码也不影响），连接失败抛错", async () => {
   const run = (emit, exitCode) => {
     let h = null;
     const p = E.probeRemoteOs({ ...PW_SRV, os: "auto" }, CRED, {
@@ -263,6 +263,11 @@ test("probeRemoteOs：uname 成功算 linux，cmd 报不认识 uname 算 windows
   assert.equal(await run("Linux\r\n", 0), "linux");
   assert.equal(await run("MINGW64_NT-10.0-19045\r\n", 0), "windows");
   assert.equal(await run("'uname' 不是内部或外部命令，也不是可运行的程序\r\n", 1), "windows");
+  assert.equal(
+    await run("'uname' \ufffd\u0341A\ufffd\ufffd\ufffd\ufffdR\ufffd}\ufffd\ufffd\ufffdh\ufffd", 1),
+    "windows",
+    "Windows 的本地化 cmd 报错经 CP932 被解成乱码时，探测仍应判成 Windows",
+  );
   await assert.rejects(
     () => run("Permission denied (publickey).\r\n", 255),
     (e) => e.code === "exit",
