@@ -46,8 +46,11 @@
 
 - 桥内回环 HTTP MCP 端点 `/mcp/ssh`（D562 的做法），登记进 pi 全局 `mcp.json`：服务名 `ssh`、工具 `mcp__ssh__*`、`exposure: "deferred"`。
 - **首次登记 `enabled: false`**，之后重启桥不覆盖用户的选择；在 设置 → 插件与 MCP → 已装 MCP 的现成开关里打开（已开的会话要重载才认）。
-- 工具：`ssh_servers`（含自定义命令列表，不含密码）、`ssh_action`（内置动作 / `commandId` / 临时命令）、`ssh_exec`、`ssh_read_file`、`ssh_write_file`、`ssh_upload`、`ssh_download`。
-- 危险命令走 `bridge/ext/approval-gate.ts`：只读模式拦、strict 全拦、危险命令走审批卡；调用写进 `ssh/activity` 并出现在对应服务器的「AI 操作记录」卡里。
+- 工具覆盖对话框的桥端能力（页面上的勾选引用 / 预览 / 编辑器界面本身不暴露给 AI）：
+  - 清单与配置：`ssh_servers`（含自定义命令列表，不含密码）、`ssh_save_server` / `ssh_delete_server`（写死的三台 AI 服务器改不了）、`ssh_detect_os`、`ssh_save_command` / `ssh_delete_command`。
+  - 执行与看数据：`ssh_action`（内置 7 个只读动作 / `commandId`）、`ssh_exec`（任意命令）、`ssh_dashboard`（解析后的主机仪表盘）、`ssh_monitor`（三台 AI 服务器的监视快照：模型 KPI / 主机与 GPU / 日志；原本没在跑时临时启动、取到第一轮就停）、`ssh_activity`（AI 操作记录）。
+  - 文件：`ssh_list_files`、`ssh_list_drives`、`ssh_read_file`、`ssh_write_file`（`baseMtime` 冲突时回 `isError` + `code: "conflict"`，不覆盖）、`ssh_upload`（单文件上限 64MB，请求体上限 96MB）、`ssh_download`、`ssh_mkdir`、`ssh_rename`、`ssh_delete_file`、`ssh_chmod`。
+- 危险命令走 `bridge/ext/approval-gate.ts`：只读模式拦、strict 全拦、危险命令走审批卡；新增的配置 / 文件变更工具也在 `ask` 模式下弹审批卡（只带 id / 路径摘要，绝不带密码）。`ssh_action` 带 `commandId` 时审批闸会从 `PI_WEB_ALLOW_FILE` 反推的 `<state>/ssh/commands.json` 里把那一条解开：勾了「执行前确认」的一律要审批，解不开也按有风险（fail-closed）。调用写进 `ssh/activity` 并出现在对应服务器的「AI 操作记录」卡里。
 
 ## 边界
 

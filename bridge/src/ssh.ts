@@ -64,6 +64,8 @@ export interface SshRunner {
 export interface SshMonitorLike {
   start(): void;
   stop(): void;
+  /** 是否已经在采：没在跑时 ssh_monitor 工具临时启动，取完就停。 */
+  readonly running?: boolean;
   snapshot(): MonitorSnapshot;
 }
 
@@ -371,7 +373,7 @@ export async function sshDownloadFile(srv: SshServerView, ctx: SshCtx, p: string
   }
 }
 
-async function sshMkdir(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
+export async function sshMkdir(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
   const cmd =
     effectiveOs(srv) === "windows"
       ? `New-Item -ItemType Directory -Force -Path ${psq(p)} | Out-Null`
@@ -379,7 +381,7 @@ async function sshMkdir(srv: SshServerView, ctx: SshCtx, p: string): Promise<voi
   await callExec(srv, ctx, cmd);
 }
 
-async function sshRename(srv: SshServerView, ctx: SshCtx, from: string, to: string): Promise<void> {
+export async function sshRename(srv: SshServerView, ctx: SshCtx, from: string, to: string): Promise<void> {
   const cmd =
     effectiveOs(srv) === "windows"
       ? `Move-Item -LiteralPath ${psq(from)} -Destination ${psq(to)} -Force`
@@ -387,13 +389,13 @@ async function sshRename(srv: SshServerView, ctx: SshCtx, from: string, to: stri
   await callExec(srv, ctx, cmd);
 }
 
-async function sshDelete(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
+export async function sshDelete(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
   const cmd =
     effectiveOs(srv) === "windows" ? `Remove-Item -LiteralPath ${psq(p)} -Recurse -Force` : `rm -rf -- ${shQuote(p)}`;
   await callExec(srv, ctx, cmd);
 }
 
-async function sshChmod(srv: SshServerView, ctx: SshCtx, p: string, mode: string): Promise<void> {
+export async function sshChmod(srv: SshServerView, ctx: SshCtx, p: string, mode: string): Promise<void> {
   if (!/^[0-7]{3,4}$/.test(mode)) throw new SshOpError("invalid_mode", 400, "权限要写成 644 这样的数字");
   if (effectiveOs(srv) === "windows") throw new SshOpError("unsupported", 400, "Windows 服务器不支持 chmod");
   await callExec(srv, ctx, `chmod ${mode} -- ${shQuote(p)}`);
