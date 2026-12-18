@@ -11970,6 +11970,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `npm run test:taskbar-badge`（`pending-unit` / `window-title-unit` / 新增 `taskbar-badge-unit`，共 22 项：总数口径与负数 / 缺字段 / 本地覆盖、fresh 前后差异、不改原对象、标题前缀与测试实例顺序 / 0 件还原、App Badge set / clear / 同值去重 / 降级 / 抛错吞掉）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。
 
+## D605 左右栏分隔条拖拽按界面缩放折算：字号放大下 1:1 跟手，已存满的右栏不再拖不动
+
+**问题。** 用户报左 / 右两栏分隔条拖动「不跟手」，个别用户反映右栏完全拖不动。`#app` 上有 `zoom: var(--ui-scale)`（D276 起默认 1.25），`wireGrip` 却拿视觉 px 的 `clientX` / `getBoundingClientRect()` 直接写布局 px 的 `--sessions-w` / `--queue-w`：125% 下拖 100px 实际跑 125px（起手还要叠加一次「宽度 × 0.25」的跳变）；宽度已经存到上限（如 `pi.queueW=600`，即 750 视觉 px）时，拖动前 150 视觉 px 全被 `clamp(600)` 吞掉，看起来就是「右侧拖不动」。
+
+**决定。** 把 `wireGrip` 从 `app.ts` 拆到 `web/src/col-grip.ts`（app.ts 减 56 行，顺手收紧 `size-budget.json`），指针位置先除 `uiScale()` 再 clamp 写变量：`w / s`。与预览（D124）、终端（D93）、GitHub 面板拖拽同一套换算；存盘值仍是布局 px，双击复位语义不变。
+
+**为什么不是把 clamp 调大或把宽度四舍五入。** 误差随缩放线性放大（1.25 档 800px 处偏 200px，同 D124）；除系数后指针与分隔条在任意字号下 1:1 跟手，存到上限的侧栏下一步就能朝反方向拖动。
+
+**验证。** `node probes/col-grip-zoom.mjs`（新探针：100 / 125 / 150% 三档字号，左右分隔条拖 100px 视觉位移也是 100px、落盘布局 px 等于当前列宽、双击复位；`pi.queueW=600` @125% 向右拖 80px 立刻缩 80px、拖回上限并夹住；修前 9 条红、修后 34 条全绿，假桥 + 真 Chromium，自动端口）。`probes/round1-ui.mjs` 的 Q-003 段改为按视觉尺寸断言（原按布局 px 写死 120px，在默认 125% 字号下早已假红），左 / 右 / 双击复位三组断言全绿。
+
 ## D606 局域网市场的技能改走 git 载体分发：多人协作维护同一技能（issue #1027 / 用户 2026-12-13「有没有办法改成 git 类似的方式管理？……多人协作维护同一技能」）
 
 **背景。** v1（`pi-lan-market/1`）是「公告 + zip 字节」：同 `(publisher, id)` 只能原发布者线性推进（发布时 version 强制 `maxSeen+1`），冲突模型是「最新版赢、旧的丢」。别人想改一版只能另起 `(publisher', id)`，永远合不回来；没有历史、没有签名、没有分叉。用户要的是**多人协作维护同一技能**——分支、合并、回滚、可审计，这些是 git 的本职，自造不划算。
