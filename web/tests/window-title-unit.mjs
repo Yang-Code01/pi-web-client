@@ -32,3 +32,17 @@ test("前缀从注入的全局读，非字符串一律当没有", () => {
   assert.equal(windowTitlePrefix({}), "");
   assert.equal(windowTitlePrefix(), "", "真浏览器里没注入时不该报错");
 });
+
+test("D603：待答数字在最前面，测试实例前缀跟在数字后面", () => {
+  assert.equal(documentTitle("会话甲", "", 2), "(2) 会话甲 · pi");
+  assert.equal(documentTitle("会话甲", "测试 t1", 2), "(2) 测试 t1 · 会话甲");
+  assert.equal(documentTitle(null, "", 3), "(3) pi");
+  assert.equal(documentTitle(null, "测试 t1", 1), "(1) 测试 t1");
+});
+
+test("D603：待答为 0 / 负数 / 非数字时完全还原", () => {
+  assert.equal(documentTitle("会话甲", "", 0), "会话甲 · pi");
+  assert.equal(documentTitle("会话甲", "测试 t1", -2), "测试 t1 · 会话甲");
+  assert.equal(documentTitle("会话甲", "", Number.NaN), "会话甲 · pi");
+  assert.equal(documentTitle("会话甲", "", 2.9), "(2) 会话甲 · pi");
+});
