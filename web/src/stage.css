@@ -230,6 +230,19 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.enter {
   animation: stage-thumb-in var(--dur-2) var(--mac-ease) backwards;
   animation-delay: calc(var(--i, 0) * 30ms);
 }
+/* #1061：普通卡保持中性面板底与中性描边，左缘 4px 满高工作区色条画在 ::before（::after 已被当前卡
+   的窗口投影占用）。圆角贴卡片 12px，视觉上落到 4px 宽色条（超宽圆角会被浏览器等比缩放）。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--ws-bar-w);
+  border-radius: 12px 0 0 12px;
+  background: var(--ws-color);
+  pointer-events: none;
+}
 /* 当前卡片更深的窗口投影画在伪元素上、只淡入淡出 opacity，不逐帧重绘模糊阴影。 */
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb::after {
   content: "";
@@ -265,8 +278,8 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active {
   opacity: 1;
   --tilt: 0deg;
   transform: translateX(4px);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  background: var(--panel-2);
+  border-color: color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line));
+  background: color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel));
 }
 html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-main {
   appearance: none;

@@ -1216,6 +1216,7 @@ body.col-resizing {
   display: none;
 }
 .live-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1232,6 +1233,18 @@ body.col-resizing {
     background var(--dur-1),
     border-color var(--dur-1);
 }
+/* #1061：左缘 4px 满高工作区色条（与台前调度缩略卡同款），普通行卡面保持中性面板底。 */
+.live-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--ws-bar-w);
+  border-radius: 10px 0 0 10px;
+  background: var(--ws-color);
+  pointer-events: none;
+}
 .live-card:hover,
 .live-card:focus-visible {
   background: var(--panel-2);
@@ -1239,8 +1252,8 @@ body.col-resizing {
   outline: none;
 }
 .live-card.active {
-  border-color: var(--line-strong);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-color: color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line));
+  background: color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel));
 }
 .live-card .live-ws {
   flex: 0 1 auto;
