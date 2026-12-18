@@ -52,24 +52,24 @@
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--mac-fill-2);
   flex: none;
 }
 
 .ss-seg-btn {
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   font-size: 12px;
-  color: var(--dim);
+  font-weight: 500;
+  color: var(--text);
   white-space: nowrap;
 }
 
 .ss-seg-btn.on {
-  background: var(--panel);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: var(--mac-shadow-control);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--mac-shadow-glow);
 }
 
 .ss-content {
@@ -163,9 +163,10 @@
 }
 
 .ss-chip.on {
-  background: var(--mac-fill-2);
-  color: var(--text);
-  font-weight: 600;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 500;
+  box-shadow: var(--mac-shadow-glow);
 }
 
 .ss-tools-note {
@@ -234,7 +235,7 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 6px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   white-space: nowrap;
 }
@@ -242,19 +243,19 @@
 .ss-badge.rep {
   color: var(--warn);
   background: var(--warn-bg);
-  border: 1px solid var(--warn-dim);
+  border: 0.5px solid var(--warn-dim);
 }
 
 .ss-badge.fail {
   color: var(--danger);
   background: var(--danger-bg);
-  border: 1px solid var(--danger-dim);
+  border: 0.5px solid var(--danger-dim);
 }
 
 .ss-badge.run {
   color: var(--accent);
   background: var(--accent-bg);
-  border: 1px solid var(--accent-dim);
+  border: 0.5px solid var(--accent-dim);
 }
 
 .ss-bar {
@@ -356,7 +357,7 @@
 .ss-card {
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--line-soft);
+  border: 0.5px solid var(--line);
   background: var(--panel);
 }
 
@@ -422,26 +423,11 @@
   margin-top: auto;
   padding: 12px;
   border-radius: 10px;
-  border: 1px solid var(--line-soft);
+  border: 0.5px solid var(--line);
   background: var(--panel);
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.ss-primary {
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--accent-ink);
-  background: var(--accent);
-  box-shadow: var(--mac-shadow-control);
-}
-
-.ss-primary:hover {
-  background: var(--accent-hover);
 }
 
 .ss-cta-hint {

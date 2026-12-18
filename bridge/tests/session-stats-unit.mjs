@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { programOf, statsFromEntries, toolSummary } from "../src/session-stats.ts";
+import { ctxModelsFromLines, mergeModelStats, programOf, statsFromEntries, toolSummary } from "../src/session-stats.ts";
 
 const user = (id, parentId, ts, text = "hi") => ({
   type: "message",
@@ -100,6 +100,76 @@ test("逐条工具调用带耗时、状态、程序与轮次；模型请求带 d
   assert.equal(c3.durationMs, null);
   assert.equal(c3.status, "unknown");
   assert.equal(c3.key, c1.key, "同工具同参数的 key 相同");
+});
+
+test("运行中只标最后一轮未落定调用 running，旧轮遗留保持 unknown", () => {
+  const entries = [
+    user("u1", null, 1000),
+    assistant("a1", "u1", 1500, {
+      durationMs: 300,
+      content: [{ type: "toolCall", id: "call_old", name: "bash", arguments: { command: "old" } }],
+    }),
+    user("u2", "a1", 9000),
+    assistant("a2", "u2", 9500, {
+      durationMs: 300,
+      content: [{ type: "toolCall", id: "call_new", name: "bash", arguments: { command: "new" } }],
+    }),
+  ];
+  const out = statsFromEntries(entries, true);
+  const byId = Object.fromEntries(out.calls.map((c) => [c.id, c]));
+  assert.equal(byId.call_old.status, "unknown");
+  assert.equal(byId.call_new.status, "running");
+});
+
+test("孤儿 toolResult 各有各的 key，不会被误标重复", () => {
+  const entries = [
+    user("u1", null, 1000),
+    toolResult("r1", "u1", 2000, { toolCallId: "missing_1", toolName: "bash", durationMs: 100 }),
+    toolResult("r2", "r1", 3000, { toolCallId: "missing_2", toolName: "bash", durationMs: 200 }),
+  ];
+  const out = statsFromEntries(entries, false);
+  assert.equal(out.calls.length, 2);
+  assert.notEqual(out.calls[0].key, out.calls[1].key);
+  assert.equal(out.calls[0].key.includes("orphan:r1"), true);
+});
+
+test("ctxlog usage 行带出 waitMs / durationMs，mergeModelStats 按长度对齐", () => {
+  const lines = [
+    { seq: 1, ts: 1000, kind: "request", turn: 1, model: "test-model" },
+    {
+      seq: 2,
+      ts: 1000,
+      kind: "usage",
+      atSeq: 1,
+      model: "test-model",
+      durationMs: 800,
+      waitMs: 200,
+      usage: { output: 42 },
+    },
+  ];
+  const ctx = ctxModelsFromLines(lines);
+  assert.deepEqual(ctx, [
+    { id: "m2", model: "test-model", durationMs: 800, waitMs: 200, ts: 1000, turn: 1, outputTokens: 42 },
+  ]);
+  const base = [{ id: "b1", model: "test-model", durationMs: 700, waitMs: null, ts: 1000, turn: 1, outputTokens: 10 }];
+  const enriched = mergeModelStats(base, ctx);
+  assert.equal(enriched[0].durationMs, 800);
+  assert.equal(enriched[0].waitMs, 200);
+  assert.equal(enriched[0].outputTokens, 42);
+  assert.equal(enriched[0].id, "b1", "保留转录一侧的 id / turn");
+  const partial = mergeModelStats(
+    [...base, { id: "b2", model: "x", durationMs: 5000, waitMs: null, ts: 2000, turn: 2, outputTokens: null }],
+    ctx,
+  );
+  assert.equal(partial[0].waitMs, null, "ctxlog 更少时按尾部对齐，不污染前一条");
+  assert.equal(partial[1].waitMs, 200);
+});
+
+test("模型请求时间戳优先用 message.timestamp（请求开始）", () => {
+  const entries = [user("u1", null, 1000), assistant("a1", "u1", 1500, { timestamp: 1500, durationMs: 300 })];
+  const out = statsFromEntries(entries, false);
+  assert.equal(out.models[0].ts, 1500);
+  assert.equal(out.models[0].waitMs, null);
 });
 
 test("运行中时没有结果的末次调用标 running", () => {

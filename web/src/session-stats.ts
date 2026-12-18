@@ -4,41 +4,15 @@
  * 以及生成交给 agent 的预填提示词。
  */
 
+import type {
+  SessionStatCall,
+  SessionStatModel,
+  SessionStatsPayload,
+} from "../../bridge/src/session-stats-protocol.ts";
+
+export type { SessionStatCall, SessionStatModel, SessionStatsPayload };
+
 export type SessionStatsRange = "all" | "recent";
-
-export interface SessionStatCall {
-  id: string;
-  /** 同工具 + 同参数的稳定键，用来认定重复。 */
-  key: string;
-  name: string;
-  program?: string;
-  label: string;
-  durationMs: number | null;
-  status: "ok" | "error" | "running" | "unknown";
-  ts: number | null;
-  turn: number;
-  error?: string;
-}
-
-export interface SessionStatModel {
-  id: string;
-  model: string;
-  durationMs: number | null;
-  ts: number | null;
-  turn: number;
-  outputTokens: number | null;
-}
-
-export interface SessionStatsPayload {
-  sessionId: string;
-  file: string | null;
-  running: boolean;
-  truncated?: boolean;
-  now: number;
-  turnStarts: (number | null)[];
-  calls: SessionStatCall[];
-  models: SessionStatModel[];
-}
 
 export interface StatCallView extends SessionStatCall {
   ord: number;
@@ -94,6 +68,12 @@ export function statPct(part: number, total: number): string {
   if (!total) return "0%";
   const v = (part / total) * 100;
   return `${v >= 10 ? Math.round(v) : v.toFixed(1)}%`;
+}
+
+/** 模型请求的合计耗时 = 首字等待 + 生成；两部分都缺（旧会话）时返回 null。 */
+export function modelTotalMs(model: Pick<SessionStatModel, "durationMs" | "waitMs">): number | null {
+  if (model.durationMs == null && model.waitMs == null) return null;
+  return (model.durationMs ?? 0) + (model.waitMs ?? 0);
 }
 
 /** 图上的「截至 HH:mm」（本地时间）。 */
@@ -181,8 +161,10 @@ export function computeSessionStatsView(payload: SessionStatsPayload, range: Ses
     if (c.name === "bash") addGroup(bashMap, c.program ?? "?", c.durationMs);
   }
   const toolMs = calls.reduce((sum, c) => sum + (c.durationMs ?? 0), 0);
-  const modelMs = rawModels.reduce((sum, m) => sum + (m.durationMs ?? 0), 0);
-  const models = [...rawModels].sort(byDurationDesc);
+  const modelMs = rawModels.reduce((sum, m) => sum + (modelTotalMs(m) ?? 0), 0);
+  const models = [...rawModels].sort(
+    (a, b) => (modelTotalMs(b) ?? -1) - (modelTotalMs(a) ?? -1) || (a.ts ?? 0) - (b.ts ?? 0),
+  );
   const sortedCalls = [...calls].sort(byDurationDesc);
 
   const repeatGroups: RepeatGroup[] = [];
@@ -212,7 +194,7 @@ export function computeSessionStatsView(payload: SessionStatsPayload, range: Ses
     failed: calls.filter((c) => c.status === "error"),
     repeated: calls.filter((c) => c.repeat),
     repeatGroups,
-    truncated: payload.truncated === true,
+    truncated: payload.truncated,
   };
 }
 

@@ -31,6 +31,7 @@ const model = (over) => ({
   id: "m1",
   model: "m",
   durationMs: 2000,
+  waitMs: null,
   ts: 1_000_000,
   turn: 1,
   outputTokens: 100,
@@ -174,6 +175,24 @@ test("运行中：跨度截至 now；失败的进 failed 列表", () => {
   assert.equal(v.failed[0].id, "c1");
 });
 
+test("模型耗时 = 首字等待 + 生成；排序与模型合计都含等待", () => {
+  const p = payload({
+    calls: [],
+    models: [
+      model({ id: "m1", durationMs: 2000, waitMs: 8000, ts: 1_000_000 }),
+      model({ id: "m2", durationMs: 9000, waitMs: 500, ts: 1_001_000 }),
+      model({ id: "m3", durationMs: null, waitMs: null, ts: 1_002_000 }),
+    ],
+  });
+  const v = computeSessionStatsView(p, "all");
+  assert.deepEqual(
+    v.models.map((m) => m.id),
+    ["m1", "m2", "m3"],
+  );
+  assert.equal(v.modelMs, 19_500);
+  assert.equal(v.activeMs, 19_500);
+});
+
 test("预填提示词含转录路径、top、聚合、重复/失败线索与改动范围", () => {
   const p = payload({
     calls: [
@@ -189,7 +208,6 @@ test("预填提示词含转录路径、top、聚合、重复/失败线索与改�
       }),
     ],
     models: [model({ id: "m1", durationMs: 8200 })],
-    truncations: undefined,
   });
   const v = computeSessionStatsView(p, "all");
   const text = buildSessionStatsPrompt(p, v, "修会话统计弹窗");

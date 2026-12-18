@@ -6,48 +6,18 @@
  * 会话文件、路径与运行态从桥的会话名册取；不新增埋点、不改转录。
  */
 import type { ServerResponse } from "node:http";
+import { readCtxLog, type CtxLine } from "./context-log.ts";
 import { json } from "./http-io.ts";
 import { currentBranch } from "./items.ts";
 import { extractText, loadEntries, type SessionEntry } from "./sessionfile.ts";
+import type { SessionStatCall, SessionStatModel, SessionStatsPayload } from "./session-stats-protocol.ts";
 
-export interface SessionStatCall {
-  id: string;
-  /** 同工具 + 同参数的稳定键，前端据此标「重复」。 */
-  key: string;
-  name: string;
-  program?: string;
-  label: string;
-  durationMs: number | null;
-  status: "ok" | "error" | "running" | "unknown";
-  ts: number | null;
-  turn: number;
-  error?: string;
-}
-
-export interface SessionStatModel {
-  id: string;
-  model: string;
-  durationMs: number | null;
-  ts: number | null;
-  turn: number;
-  outputTokens: number | null;
-}
-
-export interface SessionStatsPayload {
-  sessionId: string;
-  file: string | null;
-  running: boolean;
-  truncated: boolean;
-  now: number;
-  /** 每个用户轮次的起始时间（毫秒）；下标 = 轮次 - 1。 */
-  turnStarts: (number | null)[];
-  calls: SessionStatCall[];
-  models: SessionStatModel[];
-}
+export type { SessionStatCall, SessionStatModel, SessionStatsPayload } from "./session-stats-protocol.ts";
 
 /** 转录里一条 message 里我们会读到的字段（条目是磁盘 JSON，按形状收窄）。 */
 interface TranscriptMessage {
   role?: unknown;
+  timestamp?: unknown;
   model?: unknown;
   durationMs?: unknown;
   usage?: { output?: unknown } | null;
@@ -170,11 +140,13 @@ function contentBlocks(msg: TranscriptMessage): ContentBlock[] {
 function addAssistant(entry: SessionEntry, turn: number, ctx: WalkCtx): void {
   const msg = messageOf(entry);
   if (!msg) return;
-  const at = tsMs(entry.timestamp);
+  // AssistantMessage.timestamp 是请求开始；entry.timestamp 是落盘时间（完成），优先前者。
+  const at = tsMs(msg.timestamp) ?? tsMs(entry.timestamp);
   ctx.models.push({
     id: String(entry.id ?? `m${ctx.models.length + 1}`),
     model: typeof msg.model === "string" ? msg.model : "",
     durationMs: numOrNull(msg.durationMs),
+    waitMs: null,
     ts: at,
     turn,
     outputTokens: msg.usage && typeof msg.usage.output === "number" ? msg.usage.output : null,
@@ -188,7 +160,7 @@ function addAssistant(entry: SessionEntry, turn: number, ctx: WalkCtx): void {
       id: blockId || `${entry.id}:${ctx.calls.length}`,
       key: `${name}\u0000${safeJson(block.arguments)}`,
       name,
-      ...(program ? { program } : {}),
+      ...(name === "bash" && program ? { program } : {}),
       label,
       durationMs: null,
       status: "unknown",
@@ -209,7 +181,8 @@ function addToolResult(entry: SessionEntry, turn: number, ctx: WalkCtx): void {
     const name = strOr(msg.toolName, "tool");
     rec = {
       id: id || String(entry.id ?? `t${ctx.calls.length}`),
-      key: `${name}\u0000`,
+      // 参数未知的孤儿结果不能和别的孤儿共用同一个 key，否则会被误标成「重复 ×N」。
+      key: `${name}\u0000orphan:${String(entry.id ?? ctx.calls.length)}`,
       name,
       label: name,
       durationMs: null,
@@ -250,17 +223,85 @@ export function statsFromEntries(
     }
   }
   if (running) {
+    // 只有最后一个用户轮次里没落定结果的调用才可能是「正在跑」；更早轮次遗留的是被中断的。
     for (const call of ctx.calls) {
-      if (call.status === "unknown" && call.durationMs === null) call.status = "running";
+      if (call.turn === turn && call.status === "unknown" && call.durationMs === null) call.status = "running";
     }
   }
   return { turnStarts: ctx.turnStarts, calls: ctx.calls, models: ctx.models };
+}
+
+interface CtxRequestInfo {
+  ts: number | null;
+  turn: number;
+  model: string;
+}
+
+function ctxOutputTokens(line: CtxLine): number | null {
+  const u = line.usage;
+  if (!u || typeof u !== "object") return null;
+  const out = (u as Record<string, unknown>).output;
+  return typeof out === "number" && Number.isFinite(out) ? Math.round(out) : null;
+}
+
+/** 从 ctxlog 的 request / usage 行折出模型请求（带首字等待 waitMs）。 */
+function ctxRequests(lines: CtxLine[]): Map<number, CtxRequestInfo> {
+  const reqs = new Map<number, CtxRequestInfo>();
+  for (const line of lines) {
+    if (line.kind !== "request") continue;
+    const ts = typeof line.ts === "number" && Number.isFinite(line.ts) ? Math.round(line.ts) : null;
+    const turn = typeof line.turn === "number" && Number.isFinite(line.turn) ? Math.round(line.turn) : 0;
+    const model = typeof line.model === "string" ? line.model : "";
+    reqs.set(line.seq, { ts, turn, model });
+  }
+  return reqs;
+}
+
+function ctxModelOf(line: CtxLine, req: CtxRequestInfo | undefined): SessionStatModel {
+  return {
+    id: `m${line.seq}`,
+    model: typeof line.model === "string" && line.model ? line.model : (req?.model ?? ""),
+    durationMs: numOrNull(line.durationMs),
+    waitMs: numOrNull(line.waitMs),
+    ts: req?.ts ?? null,
+    turn: req?.turn ?? 0,
+    outputTokens: ctxOutputTokens(line),
+  };
+}
+
+/** 从 ctxlog 的 request / usage 行折出模型请求（带首字等待 waitMs）。 */
+export function ctxModelsFromLines(lines: CtxLine[]): SessionStatModel[] {
+  const reqs = ctxRequests(lines);
+  return lines
+    .filter((line) => line.kind === "usage")
+    .map((line) => ctxModelOf(line, reqs.get(numOrNull(line.atSeq) ?? -1)));
+}
+
+function enrichModel(base: SessionStatModel, ctx: SessionStatModel): SessionStatModel {
+  return {
+    ...base,
+    durationMs: ctx.durationMs ?? base.durationMs,
+    waitMs: ctx.waitMs ?? base.waitMs,
+    outputTokens: ctx.outputTokens ?? base.outputTokens,
+    ts: base.ts ?? ctx.ts,
+  };
+}
+
+/** 把 ctxlog 的模型请求并进转录模型：通常一一对应；ctxlog 更少时按尾部对齐，更多时以 ctxlog 为主。 */
+export function mergeModelStats(base: SessionStatModel[], ctx: SessionStatModel[]): SessionStatModel[] {
+  if (!ctx.length) return base;
+  if (!base.length) return ctx.map((m) => ({ ...m }));
+  if (ctx.length === base.length) return base.map((b, i) => enrichModel(b, ctx[i]));
+  if (ctx.length > base.length) return ctx.map((m) => ({ ...m }));
+  const offset = base.length - ctx.length;
+  return base.map((b, i) => (i >= offset ? enrichModel(b, ctx[i - offset]) : b));
 }
 
 export function computeSessionStats(input: {
   sessionId: string;
   file: string | null;
   running: boolean;
+  ctxFile?: string | null;
   now?: number;
 }): SessionStatsPayload {
   let entries: SessionEntry[] = [];
@@ -275,13 +316,17 @@ export function computeSessionStats(input: {
     }
   }
   const base = statsFromEntries(entries, input.running);
+  const ctxModels = input.ctxFile ? ctxModelsFromLines(readCtxLog(input.ctxFile)) : [];
+  const models = mergeModelStats(base.models, ctxModels);
   return {
     sessionId: input.sessionId,
     file: input.file,
     running: input.running,
     truncated,
     now: input.now ?? Date.now(),
-    ...base,
+    turnStarts: base.turnStarts,
+    calls: base.calls,
+    models,
   };
 }
 
@@ -290,13 +335,15 @@ export function sessionStatsApi(
   res: ServerResponse,
   url: URL,
   sessions: {
-    get(id: string): { state: { running: boolean } } | undefined;
+    get(id: string): { state: { running: boolean }; contextLogFile?: () => string | null } | undefined;
     locate(id: string): { file: string | null } | null;
   },
 ): void {
   const id = String(url.searchParams.get("id") ?? "");
   const where = id ? sessions.locate(id) : null;
   if (!where) return json(res, 404, { error: "no_session" });
-  const running = sessions.get(id)?.state.running === true;
-  json(res, 200, computeSessionStats({ sessionId: id, file: where.file, running }));
+  const session = sessions.get(id);
+  const running = session?.state.running === true;
+  const ctxFile = session?.contextLogFile?.() ?? null;
+  json(res, 200, computeSessionStats({ sessionId: id, file: where.file, running, ctxFile }));
 }

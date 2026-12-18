@@ -6745,9 +6745,8 @@ export const en: Dict = {
   "模型 + 工具执行": "Model + tool execution",
   模型合计: "Model total",
   模型生成: "Model generation",
-  耗时优化: "Timing optimization",
+  "首字 {p1}": "First token {p1}",
   读不到会话统计: "Could not read session stats",
-  "输出 {p1} tok": "Output {p1} tok",
   "逐条工具调用与模型请求的耗时榜，可交给 agent 优化分析":
     "Duration ranking of every tool call and model request; hand it to an agent for analysis",
   重复: "Repeated",

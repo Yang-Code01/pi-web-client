@@ -11870,14 +11870,14 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **决定。**
 - 入口：上下文弹窗头部按钮组、「交接」左边新增「会话时间统计」；打开独立的 `session-stats` 窗体（`web/src/session-stats-sheet.ts`，几何 id `session-stats`）。形态选方案 A（耗时榜 · 双栏）：三套 UI 样张 A 耗时榜双栏 / B 时间去向分层钻取 / C 排行 + 详情主从（`.scratch/session-stats/prototype/index.html`）里用户选了 A。
-- 数据口径：只读落盘转录，不新增埋点 —— 桥端新模块 `bridge/src/session-stats.ts` 从 `currentBranch` 的 assistant 消息取模型请求 `durationMs`、从 toolResult 取工具 `durationMs` 与 `isError`，按用户消息切轮次；`GET /api/session/stats?id=` 返回逐条调用（含同工具同参数的稳定 key、程序名、摘要、轮次）与模型请求。旧会话缺字段显示「—」且不计入合计。
-- 范围与总览：整条会话 / 仅最近一轮（顶部切换）；顶部四数：会话跨度（首条消息 → 末次活动）、AI 活跃耗时（模型 + 工具执行）、工具合计、模型合计；运行中可点开，按已落定调用算并标「会话仍在进行 · 统计截至 HH:mm」。
+- 数据口径：只读落盘数据，不新增埋点 —— 桥端新模块 `bridge/src/session-stats.ts` 从 `currentBranch` 的 assistant 消息取模型请求底稿（`durationMs` 回退），并从该会话 ctxlog 的 `request` / `usage` 行补首字等待 `waitMs` 与 `durationMs`（通常一一对应，ctxlog 更少时按尾部对齐）；从 toolResult 取工具 `durationMs` 与 `isError`，按用户消息切轮次；`GET /api/session/stats?id=` 返回逐条调用（含同工具同参数的稳定 key、程序名、摘要、轮次）与模型请求。旧会话缺字段显示「—」且不计入合计。协议类型收在 `bridge/src/session-stats-protocol.ts`（两边共用）。
+- 范围与总览：整条会话 / 仅最近一轮（顶部切换）；顶部四数：会话跨度（首条消息 → 末次活动）、AI 活跃耗时（模型等待 + 生成 + 工具执行）、工具合计、模型合计；运行中可点开，按已落定调用算并标「会话仍在进行 · 统计截至 HH:mm」，只把最后一个轮次里未落定结果的调用标「进行中」；孤儿 toolResult 的 key 带 entry id，不会被误标重复。
 - 榜与聚合：逐条工具调用按单次耗时降序，失败 / 进行中直接标；同工具 + 同参数第 2 次出现起挂「重复 ×N」徽标（只标记不合并，排序仍按单条耗时）；模型生成单独一块按耗时降序；右栏按类型聚合 = 工具名称 + bash 按程序（pnpm / node …，次数 / 总耗时 / 占比 / 平均）。
-- 交给 agent：右栏底部「交给 agent 优化分析」→ 复用 `newSessionWith` 新开同工作区会话（新建会话面板带名字），把总览、top 10、按类型聚合、重复 / 失败线索、当前会话转录路径预填进输入框（只填不发）；提示词明确先给按耗时的根因分析与优化建议清单（标明预计省多少），经用户确认后才允许改仓库里的 AGENTS.md / skills / 脚本 / 文档，不改 pi 本体。
+- 交给 agent：右栏底部「交给 agent 优化分析」→ 复用 `newSessionWith` 新开同工作区会话，把总览、top 10、按类型聚合、重复 / 失败线索、当前会话转录路径预填进输入框（只填不发）；提示词明确先给按耗时的根因分析与优化建议清单（标明预计省多少），经用户确认后才允许改仓库里的 AGENTS.md / skills / 脚本 / 文档，不改 pi 本体。
 - 子代理调用算一行、不展开内部；重复只标记不合并。
 
 **为什么不是新增埋点 / 合并重复行 / 只展示不交给 agent。** 转录里已有 assistant `durationMs` 与 toolResult `durationMs`（本机抽查一个会话 60 条 assistant / 82 条 toolResult 全带），复用即可覆盖历史会话；合并重复行会让「哪一次更慢」不可见，只标记保留逐条信息；交给 agent 是为了把耗时分析落成可执行的规则 / 技能 / 脚本优化，而不是仅看数字。
 
-**代价 / 可改。** 文件超过 16 MB 的会话会被 `loadEntries` 去掉头部，弹窗会标「只统计了后半段」；bash 程序名只取命令行第一个 token（跳过 `K=V`）；模型请求块不含首字等待（ctxlog 的 waitMs 没接进来）；运行中口径是打开弹窗那一刻的快照（截至时间标出），刷新需重开；提示词是中文固定文案，不随界面语言变。
+**代价 / 可改。** 文件超过 16 MB 的会话会被 `loadEntries` 去掉头部，弹窗会标「只统计了后半段」；bash 程序名只取命令行第一个 token（跳过 `K=V`）；模型请求与 ctxlog usage 按长度对齐（数量不等时按尾部对齐，极端缺行时可能对错行），ctxlog 缺失时回退转录 `durationMs`、首字等待显示「—」；运行中口径是打开弹窗那一刻的快照（截至时间标出），刷新需重开；提示词是中文固定文案，不随界面语言变。
 
-**验证。** `npm run test:session-stats`（`bridge/tests/session-stats-unit.mjs` 转录折算、`web/tests/session-stats-unit.mjs` 过滤 / 排序 / 重复 / 跨度 / 提示词）；`npm run typecheck`、`npm run lint`。
+**验证。** `npm run test:session-stats`（`bridge/tests/session-stats-unit.mjs` 转录折算 / ctxlog waitMs / 孤儿 key / 运行中只标末轮、`web/tests/session-stats-unit.mjs` 过滤 / 排序 / 重复 / 跨度 / 模型等待 / 提示词）；`npm run typecheck`、`npm run lint`。

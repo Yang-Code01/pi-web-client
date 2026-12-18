@@ -15,6 +15,7 @@ import {
   computeSessionStatsView,
   fmtStatDuration,
   formatClock,
+  modelTotalMs,
   statPct,
   type SessionStatsPayload,
   type SessionStatsRange,
@@ -139,8 +140,8 @@ function modelRows(view: SessionStatsView): HTMLElement {
   view.models.forEach((m, i) => {
     const row = el("div", "ss-mrow");
     row.append(el("span", "ss-seq", `#${i + 1}`), el("span", "ss-mname", m.model || tr("未知模型")));
-    const meta = m.outputTokens == null ? "—" : tr("输出 {p1} tok", { p1: String(m.outputTokens) });
-    row.append(el("span", "ss-mmeta", meta), el("span", "ss-dur", fmtStatDuration(m.durationMs)));
+    const meta = m.waitMs == null ? "—" : tr("首字 {p1}", { p1: fmtStatDuration(m.waitMs) });
+    row.append(el("span", "ss-mmeta", meta), el("span", "ss-dur", fmtStatDuration(modelTotalMs(m))));
     row.append(el("span", "ss-time", m.ts == null ? "—" : formatClock(m.ts)));
     wrap.append(row);
   });
@@ -191,7 +192,7 @@ function rail(view: SessionStatsView, onHandoff: () => void): HTMLElement {
     ),
   );
   const cta = el("div", "ss-cta");
-  const go = btn("ss-primary", tr("交给 agent 优化分析"));
+  const go = btn("btn primary", tr("交给 agent 优化分析"));
   go.dataset.act = "ss-handoff";
   go.onclick = onHandoff;
   cta.append(go, el("div", "ss-cta-hint", tr("新开同工作区会话，把耗时摘要 + 转录路径预填进输入框，不自动发送")));
@@ -233,22 +234,27 @@ function mainColumn(view: SessionStatsView, state: ViewState, repaint: () => voi
   return main;
 }
 
-function paintContent(content: HTMLElement, state: ViewState, host: SessionStatsHost, repaint: () => void): void {
+function paintContent(
+  content: HTMLElement,
+  state: ViewState,
+  host: SessionStatsHost,
+  repaint: () => void,
+  view: SessionStatsView | null,
+): void {
   content.textContent = "";
   if (state.loading) {
     content.append(el("div", "ss-loading", tr("正在统计…")));
     return;
   }
-  if (state.error || !state.payload) {
+  if (state.error || !state.payload || !view) {
     content.append(el("div", "ss-empty", state.error || tr("读不到会话统计")));
     return;
   }
-  const view = computeSessionStatsView(state.payload, state.range);
+  const payload = state.payload;
   const layout = el("div", "ss-layout");
   const onHandoff = (): void => {
-    const current = computeSessionStatsView(state.payload!, state.range);
-    const prompt = buildSessionStatsPrompt(state.payload!, current, host.session?.name ?? "");
-    host.newSessionWith(prompt, tr("耗时优化"));
+    const prompt = buildSessionStatsPrompt(payload, view, host.session?.name ?? "");
+    host.newSessionWith(prompt);
   };
   layout.append(mainColumn(view, state, repaint), rail(view, onHandoff));
   content.append(layout);
@@ -306,7 +312,7 @@ export function openSessionStatsSheet(host: SessionStatsHost): void {
     if (running && state.payload) {
       cutoff.textContent = tr("会话仍在进行 · 统计截至 {p1}", { p1: formatClock(state.payload.now) });
     }
-    paintContent(content, state, host, paint);
+    paintContent(content, state, host, paint, view);
   };
 
   seg.addEventListener("click", (ev) => {
