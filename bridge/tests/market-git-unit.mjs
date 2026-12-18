@@ -259,7 +259,7 @@ test("marketList: v1 条目照旧走 blob 合并，git 条目不找提供者、g
   assert.equal(git.delivery, "git", "delivery 不再落回 archive");
   assert.deepEqual(git.git, { url: GIT_URL, commit: COMMIT });
   assert.deepEqual(git.providers, [], "git 条目不走 blob，没有提供者");
-  assert.equal(git.needsNetwork, false);
+  assert.equal(git.needsNetwork, true);
 });
 
 test("peer normalizeRecord: git 条目双写落地不被洗掉，畸形 git 丢字段保行", async () => {
@@ -301,7 +301,8 @@ test("marketList: v1 节点（旧白名单）拿到同样清单时 git 条目可
   assert.deepEqual(git.providers, [], "没有提供者 → 装不了");
 });
 
-test("marketInstall: git 条目在本版本给出明确拒绝，不解空 zip", async () => {
+test("marketInstall: git 载体不可达且无本地缓存时给出明确错误，不解空 zip", async () => {
+  const missing = { ...GIT_REC, git: { url: path.join(stateRoot, "no-such-git-repo.git"), commit: COMMIT } };
   const { host } = fakeHost({
     schema: "pi-lan-market/1",
     proto: 1,
@@ -309,11 +310,11 @@ test("marketInstall: git 条目在本版本给出明确拒绝，不解空 zip", 
     nickname: "小 A",
     hostname: "host-a",
     generatedAt: Date.now(),
-    published: [GIT_REC],
+    published: [missing],
     tombstones: [],
     blobs: [],
   });
   const res = await marketInstall(host, { cli: "pi" }, stateRoot, SELF, "git-skill", "global", {});
   assert.equal(res.ok, false);
-  assert.match(res.error ?? "", /git 载体技能/);
+  assert.match(res.error ?? "", /git 载体都拉不到/);
 });

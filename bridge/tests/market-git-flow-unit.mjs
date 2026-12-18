@@ -1,0 +1,241 @@
+/**
+ * 局域网市场 · git 技能安装 / 更新 / 离线缓存与配置门禁的流程测试（issue #1027 PR②③）。
+ *
+ * 用本机临时裸仓当 Gitea 仓库：真走 git fetch / 检出 / 重新安装、账本 commit 记账与离线回退。
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-git-flow-"));
+process.env.PI_WEB_STATE = stateRoot;
+process.on("exit", () => {
+  try {
+    fs.rmSync(stateRoot, { recursive: true, force: true });
+  } catch {
+    /* 删不掉就留着 */
+  }
+});
+
+const { marketInstall, marketList } = await import("../src/market-lan.ts");
+const { installedAll } = await import("../src/market-store.ts");
+const { updateSkillFrontmatter } = await import("../src/market-git-skill.ts");
+const { saveMarketGitConfig, readMarketGitConfig, marketGitConfigView } = await import("../src/market-git-config.ts");
+const { gitCandidates } = await import("../src/market-git-install.ts");
+const { frontmatter } = await import("../src/skills.ts");
+
+const SELF = "node-a";
+const STATUS = { nodeId: SELF, nickname: "小 A", hostname: "host-a", port: 7865, online: [] };
+
+function git(args, cwd) {
+  return execFileSync("git", ["-c", "user.name=测试", "-c", "user.email=test@example.com", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  }).trim();
+}
+
+let repoNo = 0;
+function makeRepo(version = 1) {
+  repoNo += 1;
+  const base = path.join(stateRoot, `repo-${repoNo}`);
+  const work = path.join(base, "work");
+  const bare = path.join(base, "bare.git");
+  fs.mkdirSync(work, { recursive: true });
+  fs.mkdirSync(bare, { recursive: true });
+  fs.writeFileSync(
+    path.join(work, "SKILL.md"),
+    `---\nname: 演示技能\ndescription: 测试用技能\ncategory: 公司/演示\ndependencies: |\n  无\n---\n\n# 正文 v${version}\n`,
+  );
+  fs.writeFileSync(path.join(work, "note.txt"), `v${version}\n`);
+  git(["init", "-q"], work);
+  git(["symbolic-ref", "HEAD", "refs/heads/main"], work);
+  git(["init", "--bare", "-q"], bare);
+  git(["add", "-A"], work);
+  git(["commit", "--quiet", "-m", `v${version}`], work);
+  const sha = git(["rev-parse", "HEAD"], work);
+  git(["push", "--quiet", bare, "HEAD:refs/heads/main"], work);
+  return {
+    bare,
+    work,
+    sha,
+    commitVersion: (n) => {
+      fs.writeFileSync(path.join(work, "note.txt"), `v${n}\n`);
+      git(["add", "-A"], work);
+      git(["commit", "--quiet", "-m", `v${n}`], work);
+      const next = git(["rev-parse", "HEAD"], work);
+      git(["push", "--quiet", bare, "HEAD:refs/heads/main"], work);
+      return next;
+    },
+  };
+}
+
+function fakeHost(manifest) {
+  return {
+    view: () => ({ enabled: true, running: true, reason: "", status: STATUS }),
+    marketManifestLocal: async () => manifest,
+    marketManifestRemote: async () => {
+      throw new Error("404");
+    },
+    marketBlobRemote: async () => {
+      throw new Error("没有字节");
+    },
+    marketPublishLocal: async () => ({}),
+  };
+}
+
+function gitRecord(repo, commit, at = 2000) {
+  return {
+    schema: "pi-lan-market/1",
+    action: "publish",
+    publisher: SELF,
+    id: "git-skill",
+    type: "skill",
+    name: "演示技能",
+    description: "测试用技能",
+    version: 1,
+    category: "公司/演示",
+    nickname: "小 A",
+    hostname: "host-a",
+    at,
+    delivery: "git",
+    size: 0,
+    sha256: "b".repeat(64),
+    dependencies: "无",
+    notes: "",
+    git: { url: repo.bare, commit },
+  };
+}
+
+function manifestOf(rec) {
+  return {
+    schema: "pi-lan-market/1",
+    proto: 1,
+    nodeId: SELF,
+    nickname: "小 A",
+    hostname: "host-a",
+    generatedAt: Date.now(),
+    published: [rec],
+    tombstones: [],
+    blobs: [],
+  };
+}
+
+test("updateSkillFrontmatter: 替换顶层块标量并保留其余键与正文", () => {
+  const text = "---\nname: 旧名\ndescription: >\n  第一行\n  第二行\ntools: bash\n---\n\n# 正文\n";
+  const next = updateSkillFrontmatter(text, {
+    name: "新名",
+    description: "新的描述",
+    category: "公司/演示",
+    dependencies: "Node >= 22",
+  });
+  const fm = frontmatter(next);
+  assert.equal(fm.name, "新名");
+  assert.equal(fm.description, "新的描述");
+  assert.equal(fm.category, "公司/演示");
+  assert.equal(fm.dependencies, "Node >= 22");
+  assert.match(next, /tools: bash/);
+  assert.match(next, /# 正文/);
+  assert.doesNotMatch(next, /第一行/);
+});
+
+test("updateSkillFrontmatter: 没有 frontmatter 时在开头建一段", () => {
+  const next = updateSkillFrontmatter("# 只有正文\n", { name: "n", description: "d" });
+  assert.match(next, /^---\n/);
+  assert.equal(frontmatter(next).name, "n");
+  assert.match(next, /# 只有正文/);
+});
+
+test("git 载体配置：规范化 URL、按 id 去重、组织校验", async () => {
+  const view = await saveMarketGitConfig({
+    org: "pi-skills",
+    carriers: [{ url: "https://gitea.example.com/" }, { url: "ftp://bad" }, { url: "https://gitea.example.com" }],
+  });
+  assert.equal(view.org, "pi-skills");
+  assert.equal(view.carriers.length, 1);
+  assert.equal(view.carriers[0].url, "https://gitea.example.com");
+  assert.equal(view.carriers[0].hasToken, false);
+  assert.equal(readMarketGitConfig().org, "pi-skills");
+  assert.equal(marketGitConfigView().carriers[0].hasToken, false);
+  await assert.rejects(saveMarketGitConfig({ org: "bad/org", carriers: [{ url: "https://gitea.example.com" }] }));
+  fs.rmSync(path.join(stateRoot, "market-git"), { recursive: true, force: true });
+});
+
+test("gitCandidates: 主地址在前，其余配置载体按同名 mirror 追加并去重", () => {
+  const carriers = [
+    { id: "a", url: "https://g1.example.com" },
+    { id: "b", url: "https://g2.example.com" },
+  ];
+  const list = gitCandidates("https://g1.example.com/pi-skills/demo.git", "pi-skills", "demo", carriers);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].kind, "primary");
+  assert.equal(list[0].carrier?.id, "a");
+  assert.equal(list[1].url, "https://g2.example.com/pi-skills/demo.git");
+  assert.equal(list[1].kind, "mirror");
+});
+
+test("marketInstall: git 安装 / 更新检测 / 离线缓存回退", async () => {
+  const repo = makeRepo(1);
+  const rec1 = gitRecord(repo, repo.sha, 2000);
+  const installed1 = await marketInstall(
+    fakeHost(manifestOf(rec1)),
+    { cli: "pi" },
+    stateRoot,
+    SELF,
+    "git-skill",
+    "global",
+    {},
+  );
+  assert.equal(installed1.ok, true, installed1.error);
+  const target = path.join(stateRoot, "market-home", "skills", "git-skill");
+  assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v1/);
+  const row1 = installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill");
+  assert.deepEqual(row1?.git, { url: repo.bare, commit: repo.sha });
+  assert.equal(row1?.gitSource, "primary");
+
+  const sha2 = repo.commitVersion(2);
+  const rec2 = gitRecord(repo, sha2, 3000);
+  const list = await marketList(fakeHost(manifestOf(rec2)), stateRoot);
+  const item = list.items.find((x) => x.id === "git-skill");
+  assert.equal(item?.installed, true);
+  assert.equal(item?.hasUpdate, true, "远端 commit 变了就是有新版本");
+  const updated = await marketInstall(
+    fakeHost(manifestOf(rec2)),
+    { cli: "pi" },
+    stateRoot,
+    SELF,
+    "git-skill",
+    "global",
+    {},
+  );
+  assert.equal(updated.ok, true, updated.error);
+  assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v2/);
+  assert.equal(installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill")?.git?.commit, sha2);
+
+  // 远端整个目录移走：拉取失败，退回本地缓存里已装的 commit，标 offline。
+  const moved = `${repo.bare}.away`;
+  fs.renameSync(repo.bare, moved);
+  try {
+    const recOffline = gitRecord(repo, "d".repeat(40), 4000);
+    const offline = await marketInstall(
+      fakeHost(manifestOf(recOffline)),
+      { cli: "pi" },
+      stateRoot,
+      SELF,
+      "git-skill",
+      "global",
+      {},
+    );
+    assert.equal(offline.ok, true, offline.error);
+    assert.equal(offline.source, "offline");
+    assert.equal(offline.commit, sha2);
+    const row = installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill");
+    assert.equal(row?.gitSource, "offline");
+    assert.equal(row?.git?.commit, sha2);
+  } finally {
+    fs.renameSync(moved, repo.bare);
+  }
+});

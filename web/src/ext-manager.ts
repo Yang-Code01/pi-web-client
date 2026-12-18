@@ -22,7 +22,7 @@ import {
 } from "./mcpmarket.ts";
 import { createEl as el } from "./chat.ts";
 import { errText, tr } from "./i18n/index.ts";
-import { pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
+import { type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { checkName, freeName, secretVarName, serverNameFor } from "./mcpstore.ts";
 import {
@@ -39,6 +39,9 @@ import { openLanUpload } from "./lan-market-e2e.ts";
 import { LanE2eMarketOps } from "./lan-market-e2e-ops.ts";
 import { type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
+import { openLanInstallDialog } from "./lan-market-install-dialog.ts";
+import { submitLanPublish as runLanPublish } from "./lan-market-publish-ops.ts";
+import { marketGitSettingsSection, type LanGitCarrierInput, type LanGitConfigView } from "./market-git-settings.ts";
 import { paintBusyButton } from "./busy-label.ts";
 import "./lan-market.css";
 import { type Me, type SessionState } from "./types.ts";
@@ -150,7 +153,7 @@ export interface LanMarketItem {
   nickname: string;
   hostname: string;
   at: number;
-  delivery: "archive" | "source-ref" | "config-fragment";
+  delivery: "archive" | "source-ref" | "config-fragment" | "git";
   size: number;
   sha256: string;
   dependencies?: string;
@@ -166,6 +169,10 @@ export interface LanMarketItem {
   hasUpdate: boolean;
   needsNetwork: boolean;
   needsVars: boolean;
+  /** git 技能：仓库 URL + 清单里的 commit。 */
+  git?: { url: string; commit: string };
+  /** 已装 git 技能来自镜像 / 离线缓存时的陈旧标记。 */
+  gitStale?: "mirror" | "offline";
   /**
    * `type: "e2e"` 的公告子对象（D566 / Issue #1021）：供回归用例市场三栏按组/子组/依赖聚合展示。
    * 只读展示用，写盘仍以包里的 `case.json` 为准（D561）。
@@ -400,6 +407,7 @@ export class ExtManager {
     generatedAt: number;
     truncated?: boolean;
     error?: string;
+    gitErrors?: string[];
     loading?: boolean;
     inflight?: string | null;
   } = { items: [], peers: [], self: null, generatedAt: 0 };
@@ -439,6 +447,9 @@ export class ExtManager {
   /** 在飞的动作键（install:/uninstall:/remove:/publish / 整组）：行按钮据此写「安装中…」。 */
   private lanBusyKey: string | null = null;
   private lanProgress: string | null = null;
+  private gitConfig: LanGitConfigView | null = null;
+  private gitConfigInflight: string | null = null;
+  private gitConfigError: string | null = null;
 
   paintExtIfOpen(): void {
     const dialog = this.host.sheetKind === "ext";
@@ -509,6 +520,21 @@ export class ExtManager {
     });
   }
 
+  private requestGitConfig(): void {
+    if (this.gitConfigInflight) return;
+    const reqId = this.lanReqId();
+    this.gitConfigInflight = reqId;
+    this.host.send({ type: "market.git.config", reqId });
+  }
+
+  private saveGitConfig(input: { org: string; carriers: LanGitCarrierInput[] }): void {
+    const reqId = this.lanReqId();
+    this.gitConfigInflight = reqId;
+    this.gitConfigError = null;
+    this.host.send({ type: "market.git.config.set", reqId, ...input });
+    this.paintExtIfOpen();
+  }
+
   private lanOp(req: Record<string, unknown>, key?: string): void {
     if (this.lanBusy) return;
     const reqId = this.lanReqId();
@@ -524,11 +550,13 @@ export class ExtManager {
   /** D248 第四 tab：公告与 blobs 解耦，确认页分列原发布者与提供字节的镜像。 */
   private paintLanMarket(host: HTMLElement): void {
     const ro = Boolean(this.host.me.public);
+    if (!this.gitConfig && !this.gitConfigInflight) this.requestGitConfig();
     paintLanMarketPage(host, {
       busy: this.lanBusy,
       progress: this.lanProgress,
       state: this.lanMarket,
       sources: this.lanSources,
+      gitConfig: this.gitConfig,
       sub: this.lanSub,
       onSub: (v) => {
         this.lanSub = v;
@@ -619,120 +647,43 @@ export class ExtManager {
     });
   }
 
-  /** D248 安装前明示：原发布者 / 镜像主机 / 风险 / MCP 要自己填的变量。 */
+  /** D248 安装前明示：原发布者 / 镜像主机 / 风险 / MCP 要自己填的变量；git 技能另列仓库与 commit。 */
   private openLanInstall(it: LanMarketItem): void {
     if (document.querySelector(".modal") || this.lanBusy) return;
-    const modal = el("div", "modal hi");
-    const form = el("form");
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      go();
-    };
-    const title = el("h2", "", tr("确认安装「{p1}」", { p1: it.name || it.id }));
-    title.style.margin = "0";
-    title.style.fontSize = "16px";
-    const facts = [
-      tr("原发布者：{p1}", { p1: `${it.nickname || it.hostname} · ${it.publisher}` }),
-      tr("提供字节：{p1}", { p1: it.providerLabel || tr("本机") }),
-      tr("版本：{p1} · 类型：{p2} · 校验：{p3}", { p1: it.version, p2: it.type, p3: it.sha256.slice(0, 16) }),
-      tr("风险：局域网内没有签名验证，包字节只用清单里的 sha256 与大小核对。只装你信得过的。"),
-    ];
-    if (it.dependencies) facts.push(tr("依赖：{p1}", { p1: it.dependencies }));
-    if (it.notes) facts.push(tr("备注：{p1}", { p1: it.notes }));
-    if (it.needsNetwork) facts.push(tr("这个条目要联网安装包，镜像不提供字节。"));
-    form.append(title, ...facts.map((t) => el("p", "settings-hint", t)));
-    const vars: Record<string, string> = {};
-    for (const v of it.requiredVars ?? []) {
-      const input = el("input") as HTMLInputElement;
-      input.type = "text";
-      input.placeholder = tr("{p1}（只写进本机的配置）", { p1: v });
-      input.oninput = () => (vars[v] = input.value);
-      form.append(this.formRow(v, input));
-    }
-    const err = el("div", "err");
-    const foot = el("div", "settings-foot");
-    const cancel = el("button", "btn ghost", tr("取消")) as HTMLButtonElement;
-    cancel.type = "button";
-    cancel.onclick = () => modal.remove();
-    const goBtn = el("button", "btn primary", tr("确认安装")) as HTMLButtonElement;
-    goBtn.type = "submit";
-    const go = () => {
-      for (const v of it.requiredVars ?? []) {
-        if (!vars[v]?.trim()) {
-          err.textContent = tr("请填完所有变量再安装。");
-          return;
-        }
-      }
-      goBtn.disabled = true;
-      modal.remove();
-      this.lanE2eOps.rememberSingle(it);
-      this.lanOp(
-        { type: "market.install", publisher: it.publisher, id: it.id, scope: this.extScope, vars },
-        `install:${it.key}`,
-      );
-    };
-    foot.append(err, el("span", "spacer"), cancel, goBtn);
-    form.append(foot);
-    modal.append(form);
-    // dialog-geom: 不装抓手 —— alert 形确认：同上（安装变量的表单）
-    this.host.overlay(modal);
-    pushEscLayer({ el: modal, onEsc: () => modal.remove() });
+    openLanInstallDialog({
+      item: it,
+      row: (label, input) => this.formRow(label, input),
+      // dialog-geom: 确认安装弹窗是 alert 形确认，不装抓手（弹窗本体在 lan-market-install-dialog.ts）。
+      overlay: (node) => this.host.overlay(node),
+      onConfirm: (item, vars) => {
+        this.lanE2eOps.rememberSingle(item);
+        this.lanOp(
+          { type: "market.install", publisher: item.publisher, id: item.id, scope: this.extScope, vars },
+          `install:${item.key}`,
+        );
+      },
+    });
   }
 
-  /** D248 两种发布入口：从已安装一键发布 + 上传手工 zip（共用 manifest.json）。 */
+  /** D248 三种发布入口（实现见 lan-market-publish-ops.ts）：v1 公告 / 手工 zip / git 载体。 */
   private async submitLanPublish(): Promise<void> {
-    const p = this.lanPublish;
-    if (!p || this.lanBusy) return;
-    if (p.kind === "zip") {
-      if (!p.file) {
-        this.host.flashSettings(tr("请先选一个 zip 文件。"), true);
-        return;
-      }
-      this.lanBusy = this.lanReqId();
-      this.paintExtIfOpen();
-      try {
-        const res = await fetch("/api/market/publish-zip", {
-          method: "POST",
-          headers: { "content-type": "application/octet-stream" },
-          body: p.file,
-        });
-        const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        this.lanBusy = null;
-        this.host.flashSettings(out.ok ? tr("已保存") : String(out.error ?? tr("操作失败")), !out.ok);
-        if (out.ok) this.lanPublish = null;
-        this.requestLanMarket();
-        this.paintExtIfOpen();
-      } catch (err: any) {
-        this.lanBusy = null;
-        this.host.flashSettings(String(err?.message ?? err), true);
-        this.paintExtIfOpen();
-      }
-      return;
-    }
-    const [label, ...rest] = p.source.split(":");
-    const sourcePath = rest.join(":");
-    if (!sourcePath) {
-      this.host.flashSettings(tr("请先选一个来源。"), true);
-      return;
-    }
-    const sk = label === tr("技能"),
-      mcp = label === tr("MCP 服务");
-    this.lanOp({
-      type: "market.publish",
-      input: {
-        item: {
-          id: p.id || p.name,
-          name: p.name,
-          type: sk ? "skill" : mcp ? "mcp" : "extension",
-          delivery: mcp ? "config-fragment" : "archive",
-          category: p.category,
-          description: p.description,
-          version: p.version,
-        },
-        source: { kind: sk ? "skill" : mcp ? "mcp" : "extension", path: sourcePath, name: p.name },
-        scope: p.scope,
-        cwd: this.host.session?.cwd ?? null,
+    await runLanPublish({
+      state: this.lanPublish,
+      busy: Boolean(this.lanBusy),
+      extScope: this.extScope,
+      cwd: this.host.session?.cwd ?? null,
+      selfNodeId: this.lanMarket.self?.nodeId ?? null,
+      lanOp: (req, key) => this.lanOp(req, key),
+      flash: (text, bad) => this.host.flashSettings(text, bad),
+      setBusy: (id) => {
+        this.lanBusy = id;
       },
+      newReqId: () => this.lanReqId(),
+      requestMarket: () => this.requestLanMarket(),
+      clearDraft: () => {
+        this.lanPublish = null;
+      },
+      paint: () => this.paintExtIfOpen(),
     });
   }
 
@@ -842,6 +793,17 @@ export class ExtManager {
       tabs.append(b);
     }
     host.append(tabs);
+    if (this.host.sheetKind === "settings") {
+      if (!this.gitConfig && !this.gitConfigInflight) this.requestGitConfig();
+      host.append(
+        marketGitSettingsSection({
+          state: this.gitConfig,
+          error: this.gitConfigError,
+          busy: Boolean(this.gitConfigInflight),
+          save: (input) => this.saveGitConfig(input),
+        }),
+      );
+    }
     if (this.host.me.public)
       host.append(
         el("div", "takeover warn", tr("通过公网访问：这里只能查看，安装 / 卸载 / 更新 / 启停请在本机或局域网操作。")),
@@ -1522,7 +1484,7 @@ export class ExtManager {
     const res = this.lanE2eOps.onMarketOp(ok, op, err);
     if (res.handledQueue) return;
     if (!res.flashed) this.host.flashSettings(ok ? tr("已保存") : (err ?? tr("操作失败")), !ok);
-    if (ok && op === "market.publish") this.lanPublish = null;
+    if (ok && (op === "market.publish" || op === "market.git.publish")) this.lanPublish = null;
     this.requestLanMarket();
     this.paintExtIfOpen();
   }
@@ -1575,6 +1537,21 @@ export class ExtManager {
       case "ext.error":
         this.host.flashSettings(String(msg.message ?? tr("操作失败")), true);
         break;
+      case "market.git.config": {
+        const m = msg as Record<string, unknown>;
+        const rid = typeof m.reqId === "string" ? m.reqId : null;
+        if (rid && this.gitConfigInflight && rid !== this.gitConfigInflight) break;
+        this.gitConfigInflight = null;
+        this.gitConfigError = typeof m.error === "string" && m.error ? m.error : null;
+        if (typeof m.org === "string" || Array.isArray(m.carriers)) {
+          this.gitConfig = {
+            org: typeof m.org === "string" ? m.org : "",
+            carriers: Array.isArray(m.carriers) ? (m.carriers as LanGitConfigView["carriers"]) : [],
+          };
+        }
+        this.paintExtIfOpen();
+        break;
+      }
       case "market.list": {
         const rid = typeof msg.reqId === "string" ? msg.reqId : null;
         if (rid && this.lanMarket.inflight !== rid) break;
@@ -1588,6 +1565,11 @@ export class ExtManager {
           generatedAt: Number(msg.generatedAt) || 0,
           truncated: Boolean(msg.truncated),
           error: msg.error ? String(msg.error) : undefined,
+          gitErrors: Array.isArray((msg as Record<string, unknown>).gitErrors)
+            ? ((msg as Record<string, unknown>).gitErrors as unknown[]).filter(
+                (x): x is string => typeof x === "string",
+              )
+            : undefined,
         };
         this.paintExtIfOpen();
         break;

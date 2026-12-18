@@ -1,0 +1,249 @@
+/**
+ * 局域网市场 · git 技能分发的 git CLI 封装（clone / fetch / 检出 / push / 本地缓存）。
+ *
+ * 令牌不进 URL、不进命令行参数：通过 GIT_CONFIG_COUNT 环境变量给这一次 git 加
+ * `http.extraHeader=Authorization: Basic …`，错误文案再过 gitremote.ts 的 redactGitError。
+ * 本机缓存是裸仓 `<state>/market-git/cache/<hash>.git`：全部载体不可达时还能重装旧 commit。
+ */
+import { execFile } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { redactGitError } from "./gitremote.ts";
+import { statePath } from "./paths.ts";
+
+export interface GitAuth {
+  token?: string;
+  username?: string;
+}
+
+export interface GitRunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+const exec = promisify(execFile);
+
+function authEnv(auth?: GitAuth): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    GCM_INTERACTIVE: "never",
+  };
+  if (auth?.token) {
+    const user = auth.username ?? "oauth2";
+    const basic = Buffer.from(`${user}:${auth.token}`, "utf8").toString("base64");
+    env.GIT_CONFIG_COUNT = "1";
+    env.GIT_CONFIG_KEY_0 = "http.extraHeader";
+    env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${basic}`;
+  }
+  return env;
+}
+
+async function runGit(
+  args: string[],
+  opts: { cwd?: string; auth?: GitAuth; timeoutMs?: number } = {},
+): Promise<GitRunResult> {
+  try {
+    const { stdout, stderr } = await exec("git", args, {
+      cwd: opts.cwd,
+      env: authEnv(opts.auth),
+      timeout: opts.timeoutMs ?? 60_000,
+      maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
+      encoding: "utf8",
+    });
+    return { code: 0, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") };
+  } catch (err) {
+    const e = err as { code?: number; stdout?: unknown; stderr?: unknown; message?: unknown };
+    const textOf = (v: unknown): string => (typeof v === "string" ? v : v instanceof Buffer ? v.toString("utf8") : "");
+    return {
+      code: typeof e.code === "number" && e.code > 0 ? e.code : 1,
+      stdout: textOf(e.stdout),
+      stderr: textOf(e.stderr) || textOf(e.message),
+    };
+  }
+}
+
+export function gitFailure(res: GitRunResult, fallback: string): string {
+  const line = redactGitError(res.stderr) || redactGitError(res.stdout);
+  return line || fallback;
+}
+
+export function cacheDirFor(publisher: string, id: string): string {
+  const key = crypto.createHash("sha1").update(`${publisher}\u0000${id}`).digest("hex").slice(0, 20);
+  return statePath("market-git", "cache", `${key}.git`);
+}
+
+export async function cacheHasCommit(cacheDir: string, commit: string): Promise<boolean> {
+  if (!commit || !fs.existsSync(path.join(cacheDir, "HEAD"))) return false;
+  const res = await runGit(["-C", cacheDir, "cat-file", "-e", `${commit}^{commit}`]);
+  return res.code === 0;
+}
+
+/** 把远端（主载体或任一 mirror）的同仓 refs 拉进裸仓，再核对目标 commit 在不在。 */
+export async function fetchIntoCache(
+  cacheDir: string,
+  url: string,
+  commit: string,
+  auth?: GitAuth,
+): Promise<{ ok: boolean; error?: string }> {
+  fs.mkdirSync(path.dirname(cacheDir), { recursive: true });
+  if (!fs.existsSync(path.join(cacheDir, "HEAD"))) {
+    const init = await runGit(["init", "--bare", "-q", cacheDir]);
+    if (init.code !== 0) return { ok: false, error: gitFailure(init, "初始化本地 git 缓存失败") };
+  }
+  const res = await runGit(["-C", cacheDir, "fetch", "--quiet", "--force", url, "+refs/heads/*:refs/heads/*"], {
+    auth,
+    timeoutMs: 90_000,
+  });
+  if (res.code !== 0) return { ok: false, error: gitFailure(res, `拉取 ${url} 失败`) };
+  if (commit && !(await cacheHasCommit(cacheDir, commit))) {
+    return { ok: false, error: `远端 ${url} 里没有 commit ${commit.slice(0, 12)}` };
+  }
+  return { ok: true };
+}
+
+function copyFilter(src: string, root: string): boolean {
+  const rel = path.relative(root, src).split(path.sep).join("/");
+  if (!rel) return true;
+  if (rel === ".git" || rel === ".market-meta.json" || rel === "node_modules") return false;
+  if (rel.includes("/.git/") || rel.startsWith(".git/")) return false;
+  if (rel.includes("/node_modules/") || rel.startsWith("node_modules/")) return false;
+  try {
+    if (fs.lstatSync(src).isSymbolicLink()) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/** 把裸仓里某个 commit 的树写到目标目录（整目录替换；先落暂存再换，失败不碰旧目录）。 */
+export async function materializeCommit(
+  cacheDir: string,
+  commit: string,
+  targetDir: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-git-"));
+  try {
+    const clone = await runGit(["clone", "--quiet", "--no-checkout", cacheDir, tmp]);
+    if (clone.code !== 0) return { ok: false, error: gitFailure(clone, "从本地缓存建工作树失败") };
+    const checkout = await runGit(["-C", tmp, "checkout", "--quiet", "--detach", commit]);
+    if (checkout.code !== 0)
+      return { ok: false, error: gitFailure(checkout, `检出 commit ${commit.slice(0, 12)} 失败`) };
+    fs.rmSync(path.join(tmp, ".git"), { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+    const staged = `${targetDir}.new-${process.pid}-${Date.now()}`;
+    fs.rmSync(staged, { recursive: true, force: true });
+    fs.cpSync(tmp, staged, { recursive: true, filter: (src) => copyFilter(src, tmp) });
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    fs.renameSync(staged, targetDir);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String((err as Error)?.message ?? err) };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** 新仓 / 空仓的工作树：init 并切到指定分支。 */
+export async function initWorkingTree(dir: string, branch: string): Promise<{ ok: boolean; error?: string }> {
+  fs.mkdirSync(dir, { recursive: true });
+  const init = await runGit(["init", "-q", dir]);
+  if (init.code !== 0) return { ok: false, error: gitFailure(init, "初始化发布工作树失败") };
+  const sym = await runGit(["-C", dir, "symbolic-ref", "HEAD", `refs/heads/${branch}`]);
+  if (sym.code !== 0) return { ok: false, error: gitFailure(sym, "设置发布分支失败") };
+  return { ok: true };
+}
+
+/** 已有仓库：clone 出默认分支的工作树。 */
+export async function cloneWorkingTree(
+  url: string,
+  dir: string,
+  branch: string,
+  auth?: GitAuth,
+): Promise<{ ok: boolean; error?: string }> {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const res = await runGit(["clone", "--quiet", "--branch", branch, "--single-branch", url, dir], {
+    auth,
+    timeoutMs: 90_000,
+  });
+  if (res.code !== 0) return { ok: false, error: gitFailure(res, `克隆 ${url} 失败`) };
+  const remote = await runGit(["-C", dir, "remote", "set-url", "origin", url]);
+  if (remote.code !== 0) return { ok: false, error: gitFailure(remote, "设置 origin 失败") };
+  return { ok: true };
+}
+
+/** 清掉工作树里除 .git 以外的文件，准备用本地技能目录整体覆盖再提交。 */
+export function clearWorktree(dir: string): void {
+  for (const name of fs.readdirSync(dir)) {
+    if (name === ".git") continue;
+    fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+  }
+}
+
+/** 把本地技能目录（不含 .git / .market-meta.json / node_modules / 符号链接）拷进工作树。 */
+export function copySkillInto(sourceDir: string, targetDir: string): void {
+  fs.cpSync(sourceDir, targetDir, { recursive: true, filter: (src) => copyFilter(src, sourceDir) });
+}
+
+export async function gitHasChanges(dir: string): Promise<boolean> {
+  const add = await runGit(["-C", dir, "add", "-A"]);
+  if (add.code !== 0) throw new Error(gitFailure(add, "git add 失败"));
+  const diff = await runGit(["-C", dir, "diff", "--cached", "--quiet"]);
+  return diff.code === 1;
+}
+
+export async function gitCommit(
+  dir: string,
+  message: string,
+  author: { name: string; email: string },
+): Promise<{ ok: boolean; error?: string; empty?: boolean }> {
+  try {
+    if (!(await gitHasChanges(dir))) return { ok: true, empty: true };
+  } catch (err) {
+    return { ok: false, error: String((err as Error)?.message ?? err) };
+  }
+  const res = await runGit([
+    "-C",
+    dir,
+    "-c",
+    `user.name=${author.name || "pi-web-client"}`,
+    "-c",
+    `user.email=${author.email || "pi-web-client@localhost"}`,
+    "commit",
+    "--quiet",
+    "-m",
+    message,
+  ]);
+  if (res.code !== 0) return { ok: false, error: gitFailure(res, "git commit 失败") };
+  return { ok: true };
+}
+
+export async function gitHead(dir: string): Promise<string> {
+  const res = await runGit(["-C", dir, "rev-parse", "HEAD"]);
+  return res.code === 0 ? res.stdout.trim() : "";
+}
+
+export async function gitPushBranch(
+  dir: string,
+  url: string,
+  branch: string,
+  auth?: GitAuth,
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await runGit(["-C", dir, "push", "--quiet", url, `HEAD:refs/heads/${branch}`], {
+    auth,
+    timeoutMs: 120_000,
+  });
+  if (res.code !== 0) return { ok: false, error: gitFailure(res, `推送到 ${url} 失败`) };
+  return { ok: true };
+}
+
+/** 测试 / 诊断用：给裸仓直接 fetch 到本地目录（不做检出）。 */
+export async function fetchLocalBare(cacheDir: string, url: string): Promise<{ ok: boolean; error?: string }> {
+  return fetchIntoCache(cacheDir, url, "");
+}

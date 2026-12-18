@@ -25,6 +25,8 @@ export interface InstalledRecord {
   path: string | null;
   /** git 技能才有（issue #1027）：仓库 URL + 装的那个 commit；v1 行为 undefined。 */
   git?: MarketGitRef;
+  /** 装的时候从哪来：主载体 / 镜像（可能陈旧）/ 离线缓存（可能不是最新）。 */
+  gitSource?: "primary" | "mirror" | "offline";
 }
 
 /**
@@ -84,5 +86,6 @@ export function writeMeta(dir: string, rec: InstalledRecord): void {
     sha256: rec.sha256,
     installedAt: rec.installedAt,
     scope: rec.scope,
+    ...(rec.git ? { git: rec.git } : {}),
   });
 }

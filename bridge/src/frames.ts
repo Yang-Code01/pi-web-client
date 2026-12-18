@@ -17,10 +17,8 @@ type E2eName<S extends string> = `e2e.${S}`;
 type E2eServerFrame = E2eName<
   "case" | "deleted" | "error" | "library" | "published" | "ran" | "recorded" | "renamed" | "run.blocked" | "saved"
 >;
-
 /** 页面 → 桥：列表 / 读一条 / 存 / 删 / 改组名 / 跑 / 记结果 / 批量发布。 */
 type E2eClientFrame = E2eName<"delete" | "group.rename" | "list" | "publish" | "read" | "record" | "run" | "save">;
-
 // ── 下行：桥 → 页面 ─────────────────────────────────────────────────────────────
 
 /** 桥能发给页面的全部帧。与 `bridge/src/index.ts`、`bridge/src/sessions.ts` 的 `emitWs` 对齐。 */
@@ -88,6 +86,7 @@ export type ServerFrameType =
   | "mail.confirm"
   | "manage"
   | "market.changed"
+  | "market.git.config"
   | "market.list"
   | "market.op"
   | "market.progress"
@@ -176,9 +175,7 @@ export type ServerFrameType =
   | "ws.delete.result"
   | "ws.resolved"
   | "ssh.monitor";
-
 // ── 上行：页面 → 桥 ─────────────────────────────────────────────────────────────
-
 /** 页面能发给桥的全部帧。与 `bridge/src/index.ts` 的 `switch (msg.type)` 对齐。 */
 export type ClientFrameType =
   | "abort"
@@ -236,6 +233,9 @@ export type ClientFrameType =
   | "mail.confirm.done"
   | "manage"
   | "market.delete"
+  | "market.git.config"
+  | "market.git.config.set"
+  | "market.git.publish"
   | "market.install"
   | "market.list"
   | "market.publish"

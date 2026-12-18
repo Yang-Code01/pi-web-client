@@ -208,15 +208,8 @@ import {
   writeUiPrefs,
 } from "./extmgr.ts";
 import { settingsScopeFor } from "./pkgs.ts";
-import {
-  marketDelete,
-  marketInstall,
-  marketList,
-  marketPublish,
-  marketSources,
-  marketUninstall,
-  type PublishInput,
-} from "./market-lan.ts";
+import { marketPublish, type PublishInput } from "./market-lan.ts";
+import { handleMarketFrame } from "./market-ws.ts";
 import { createWriteLock } from "./writelock.ts";
 import {
   answer as answerLogin,
@@ -4861,78 +4854,24 @@ async function main(): Promise<void> {
             send({ type: "ext.updates", count: await updateCount(pi.cli, cwd).catch(() => 0) });
             return;
           }
-          // D248：局域网共享市场。列清单 / 列本机可发布来源只读；发布 / 安装 / 删除 / 卸载全部拒公网。
-          case "market.list": {
-            const cwd = msg.cwd ? String(msg.cwd) : null;
-            const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
-            try {
-              send({ type: "market.list", reqId, ...(await marketList(peer, cwd)) });
-            } catch (err: any) {
-              send({ type: "market.list", reqId, items: [], peers: [], error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "market.sources": {
-            const cwd = msg.cwd ? String(msg.cwd) : null;
-            const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
-            try {
-              send({ type: "market.sources", reqId, ...marketSources(cwd) });
-            } catch (err: any) {
-              send({
-                type: "market.sources",
-                reqId,
-                skills: [],
-                extensions: [],
-                mcp: [],
-                error: String(err?.message ?? err),
-              });
-            }
-            return;
-          }
+          // D248：局域网市场 + git 载体配置 / 发布（实现见 market-ws.ts）。
+          case "market.list":
+          case "market.sources":
+          case "market.git.config":
+          case "market.git.config.set":
+          case "market.git.publish":
           case "market.publish":
           case "market.delete":
           case "market.install":
           case "market.uninstall": {
-            const op = String(msg.type ?? "");
-            const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
-            const cwd = msg.cwd ? String(msg.cwd) : null;
-            const done = (out: { ok: boolean; error?: string; [k: string]: unknown }) => {
-              send({ type: "market.op", reqId, op, ...out });
-              if (out.ok) broadcast({ type: "market.changed" });
-              else send({ type: "notice", text: String(out.error ?? "市场操作失败"), level: "error" });
-            };
-            if ((ws as any).publicReq) {
-              done({ ok: false, error: "通过公网访问时局域网市场只能查看" });
-              return;
-            }
-            if (!(await requireStepUp())) {
-              done({ ok: false, error: "要重新输入口令才能改局域网市场" });
-              return;
-            }
-            try {
-              const publisher = String(msg.publisher ?? "");
-              const id = String(msg.id ?? "");
-              const scope = msg.scope === "project" ? "project" : "global";
-              if (op === "market.publish") done(await marketPublish(peer, (msg.input ?? {}) as PublishInput));
-              else if (op === "market.delete") done(await marketDelete(peer, cwd, publisher, id));
-              else if (op === "market.uninstall") done(await marketUninstall(cwd, publisher, id));
-              else {
-                const vars =
-                  msg.vars && typeof msg.vars === "object" && !Array.isArray(msg.vars)
-                    ? Object.fromEntries(
-                        Object.entries(msg.vars as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
-                      )
-                    : {};
-                send({ type: "market.progress", reqId, text: "正在读取在线节点的清单…" });
-                done(
-                  await marketInstall(peer, pi, cwd, publisher, id, scope, vars, (text) =>
-                    send({ type: "market.progress", reqId, text }),
-                  ),
-                );
-              }
-            } catch (err: any) {
-              done({ ok: false, error: String(err?.message ?? err) });
-            }
+            await handleMarketFrame(String(msg.type ?? ""), msg as Record<string, unknown>, {
+              send,
+              broadcast,
+              publicReq: Boolean((ws as any).publicReq),
+              requireStepUp,
+              peer,
+              pi,
+            });
             return;
           }
           case "ext.store": {

@@ -141,9 +141,9 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 | `mcp` | `config-fragment` + `config:{mcpServers:{…}}` + `requiredVars:["JIRA_TOKEN"]` | 空 | 确认页填 `${VAR}` → `piCli({op:"mcp.add", …})` |
 | `e2e` | `archive` + `e2e:{…}` | `payload/<用例名>/CASE.md` + `case.json` + 脚本 | 解到**用例库自己的目录** `<state>/e2e/<组>/<用例>/`（`bridge/src/e2e/store.ts`），账本记全局一份 |
 
-### `delivery: "git"`：git 载体技能（issue #1027 / D585，协议形状 PR①）
+### `delivery: "git"`：git 载体技能（issue #1027 / D585）
 
-设计稿 `docs/lan-market-git-skills.md`（issue #1026，未合并）：一个技能 = 一个 Gitea 仓库（仓库名 = 技能 id），市场元数据写在仓库根 `SKILL.md` 的 frontmatter 里、随内容同一 commit 演进。本节只记 **PR① 落地的协议形状与存储**；发布 / 安装 / 枚举链路在后续 PR。
+设计稿 `docs/lan-market-git-skills.md`（issue #1026）：一个技能 = 一个 Gitea 仓库（仓库名 = 技能 id），市场元数据写在仓库根 `SKILL.md` 的 frontmatter 里、随内容同一 commit 演进。本节记协议形状、存储、安装更新、发布与仓库枚举。
 
 - **记录形状**：`published` 单条多一个可选 `git` 对象，`delivery` 白名单多一个 `"git"`：
 
@@ -158,7 +158,11 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 - **`size` / `sha256`**：git 条目没有 zip 字节，沿用 `source-ref` / `config-fragment` 的口径——`size: 0`，`sha256` 填「去掉 `sha256` 字段后的规范 manifest JSON」的 sha256；**不进 `blobs`**。
 - **双写口径（可见性）**：v2 节点把枚举到的 git 条目也写进自己的 manifest（`delivery: "git"`）；v1 节点的 `normalizeRecord` 把不认识的 `delivery` 落回 `"archive"`、`git` 字段被洗掉 → 找不到字节 → **可见不可装**，正好满足 issue 验收口径，不需要按 schema 号分流。
 - **SKILL.md frontmatter 市场字段**：`bridge/src/skills.ts` 的 `frontmatter()` 除 `name` / `description` 外还读 `category` / `dependencies`，与市场页表单字段一一对应（写法同 `description`：单行 / 引号 / `>` 折叠 / `|` 保换行）。
-- **账本**：`market-installed.json` 的行多一个可选 `git: { url, commit }`，记装的那个 commit；v1 安装的行为 `undefined`，读回时逐行过 `normalizeGitRef`（坏 git 字段丢字段保行）。
+- **账本**：`market-installed.json` 的行多一个可选 `git: { url, commit }`，记装的那个 commit；v1 安装的行为 `undefined`，读回时逐行过 `normalizeGitRef`（坏 git 字段丢字段保行）。另记 `gitSource: "primary" | "mirror" | "offline"` 供列表标「可能陈旧 / 离线：可能不是最新」。
+- **安装 / 更新**：按清单的 `git.url` 先拉主载体，再试配置载体上的同名 mirror 地址，拉进 `<state>/market-git/cache/<hash>.git` 裸仓缓存，检出清单的 commit 到技能目录；清单 commit 与账本不同即 `hasUpdate`，再次安装即覆盖更新。全部载体不可达时退回本地缓存里装过的旧 commit（`gitSource:"offline"`），没有缓存则报「git 载体都拉不到：…」。
+- **载体配置**：`<state>/market-git/config.json` 存固定组织 `org` 与 Gitea 载体列表；每个载体的 PAT 存 `<state>/market-git/pat/<carrierId>.secret`（`dpapi.ts`，Windows DPAPI、其余平台 0600），页面只看到 `hasToken`。WS 帧：`market.git.config`（读）/ `market.git.config.set`（写，拒公网并过口令闸门）。
+- **发布**：`market.git.publish` 在固定组织下首发自动建仓（组织不存在原样回 Gitea 的错误），把本地技能目录拷进仓库工作树、更新根 `SKILL.md` frontmatter，commit 后 push 默认分支；其余勾选载体上建 pull-mirror 指向主载体并调 `mirror-sync`。主载体取仓库在配置载体里唯一的那份非镜像仓库，没有现有仓库时取本次勾选的第一台。错误原样直传（非协作者 push 被拒等）。
+- **仓库枚举（市场页）**：按 `org` 列所有配置载体的仓库，过滤 `archived`；同名仓库优先取非 mirror 那份做主载体（主不可达时可用 mirror 的 commit 与 SKILL.md 内容）。元数据读默认分支根 `SKILL.md` 的 frontmatter，`git.commit` 取默认分支当前 commit；结果以 `publisher: "git:<org>"` 双写进本机 peer manifest。列表并列展示 v1 公告与 git 仓库，确认页显示仓库 URL、当前 commit 与 Gitea 协作者设置入口。
 
 ### `e2e` 子对象（D561）
 

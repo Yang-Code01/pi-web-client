@@ -7,9 +7,10 @@
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
+import type { LanGitConfigView } from "./market-git-settings.ts";
 
 export interface LanPublishState {
-  kind: "installed" | "zip";
+  kind: "installed" | "zip" | "git";
   source: string;
   id: string;
   name: string;
@@ -18,6 +19,8 @@ export interface LanPublishState {
   version: number;
   scope: "global" | "project";
   file: File | null;
+  /** kind=git 时勾选的载体 id；未给时默认全部有 PAT 的载体。 */
+  carrierIds?: string[];
 }
 
 export interface LanPublishSources {
@@ -30,6 +33,8 @@ export interface LanPublishOpts {
   /** 上一次填的内容（面板每次重画都从它恢复）。 */
   state: LanPublishState | null;
   sources: LanPublishSources;
+  /** 设置页里配的 git 载体与固定组织；null = 还没读回来 / 没配。 */
+  gitConfig?: LanGitConfigView | null;
   /** 当前的「装到」：表单改它时通过 `onScope` 回给调用方。 */
   scope: "global" | "project";
   /** 当前会话有 cwd 才能选「装到当前项目」。 */
@@ -61,9 +66,13 @@ class PublishForm {
   private version = el("input", "ns-input");
   private file = el("input");
   private scope = el("select", "ns-input");
+  private gitCarrierIds: string[] = [];
 
   constructor(o: LanPublishOpts) {
     this.o = o;
+    const carriers = o.gitConfig?.carriers ?? [];
+    const saved = o.state?.carrierIds;
+    this.gitCarrierIds = saved ?? carriers.filter((c) => c.hasToken).map((c) => c.id);
   }
 
   private get saved(): LanPublishState {
@@ -94,7 +103,11 @@ class PublishForm {
         tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"),
       ),
     );
-    this.kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("上传手工 zip"), "zip"));
+    this.kind.append(
+      new Option(tr("从已安装发布"), "installed"),
+      new Option(tr("上传手工 zip"), "zip"),
+      new Option(tr("发布技能到 Git 载体"), "git"),
+    );
     this.kind.value = this.saved.kind;
     this.kind.onchange = () => {
       this.sync();
@@ -154,11 +167,14 @@ class PublishForm {
       this.source.append(new Option(tr("zip 根目录要有 manifest.json，文件放 payload/"), ""));
       return;
     }
-    const groups: [string, LanMarketSource[]][] = [
-      [tr("技能"), this.o.sources.skills],
-      [tr("扩展"), this.o.sources.extensions],
-      [tr("MCP 服务"), this.o.sources.mcp],
-    ];
+    const groups: [string, LanMarketSource[]][] =
+      this.kind.value === "git"
+        ? [[tr("技能"), this.o.sources.skills]]
+        : [
+            [tr("技能"), this.o.sources.skills],
+            [tr("扩展"), this.o.sources.extensions],
+            [tr("MCP 服务"), this.o.sources.mcp],
+          ];
     for (const [label, list] of groups) {
       for (const s of list) {
         const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
@@ -176,6 +192,16 @@ class PublishForm {
         o.row(tr("zip 文件"), this.file),
         el("div", "settings-hint", tr("手工 zip 的发布者、昵称、主机名、时间以本机为准。")),
       );
+    } else if (this.kind.value === "git") {
+      this.prefillFromSource();
+      wrap.append(
+        o.row(tr("来源"), this.source),
+        o.row(tr("标识"), this.id),
+        o.row(tr("名称"), this.name),
+        o.row(tr("分类"), this.category),
+        o.row(tr("描述"), this.description),
+        this.gitCarrierPicker(),
+      );
     } else {
       this.prefillFromSource();
       wrap.append(
@@ -187,7 +213,34 @@ class PublishForm {
         o.row(tr("版本"), this.version),
       );
     }
-    wrap.append(o.row(tr("装到"), this.scope));
+    if (this.kind.value !== "git") wrap.append(o.row(tr("装到"), this.scope));
+  }
+
+  /** git 发布要选载体：默认勾选全部已配 PAT 的；没有配置时给一句该去哪儿配。 */
+  private gitCarrierPicker(): HTMLElement {
+    const box = el("div", "git-carriers");
+    const cfg = this.o.gitConfig;
+    if (!cfg?.carriers.length) {
+      box.append(el("div", "settings-hint", tr("还没配置 Git 载体与组织（设置 → 插件与 MCP → Git 技能载体）。")));
+      return box;
+    }
+    box.append(el("div", "settings-hint", tr("固定组织：{p1}", { p1: cfg.org || tr("未填写") })));
+    for (const c of cfg.carriers) {
+      const line = el("label", "git-carrier-row");
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = this.gitCarrierIds.includes(c.id);
+      cb.disabled = !c.hasToken;
+      cb.onchange = () => {
+        if (cb.checked) {
+          if (!this.gitCarrierIds.includes(c.id)) this.gitCarrierIds.push(c.id);
+        } else this.gitCarrierIds = this.gitCarrierIds.filter((id) => id !== c.id);
+        this.sync();
+      };
+      line.append(cb, el("span", "", c.hasToken ? c.url : tr("{p1}（未配置 PAT）", { p1: c.url })));
+      box.append(line);
+    }
+    return box;
   }
 
   /** 从已安装里选了来源、但还没填名字时，把名字与标识带出来。 */
@@ -204,8 +257,9 @@ class PublishForm {
 
   private sync(): void {
     const p = this.saved;
+    const kind = this.kind.value === "zip" ? "zip" : this.kind.value === "git" ? "git" : "installed";
     this.o.onState({
-      kind: this.kind.value === "zip" ? "zip" : "installed",
+      kind,
       source: this.source.value,
       id: this.id.value.trim(),
       name: this.name.value.trim(),
@@ -214,6 +268,7 @@ class PublishForm {
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
       file: this.file.files?.[0] ?? p.file,
+      ...(kind === "git" ? { carrierIds: [...this.gitCarrierIds] } : {}),
     });
   }
 }
