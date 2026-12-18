@@ -293,6 +293,13 @@ export function opBusy(state: { ops: MarketOp[] }, key: string, running: string)
   return op.state === "queued" ? tr("排队中…") : running;
 }
 
+/** 同一行共用 key 的几种操作（如 pkg.update / pkg.toggle）只认自己那一种的忙碌态。 */
+export function opBusyFor(state: { ops: MarketOp[] }, key: string, op: string, running: string): string | null {
+  const hit = state.ops.find((o) => o.key === key && o.op === op);
+  if (!hit) return null;
+  return hit.state === "queued" ? tr("排队中…") : running;
+}
+
 export function scopeLabel(scope: string): string {
   if (scope === "builtin") return tr("内置");
   return scope === "project" ? tr("当前项目") : tr("全局");

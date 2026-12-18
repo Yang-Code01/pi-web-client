@@ -8,6 +8,7 @@ import { markSurface } from "./modal.ts";
 import {
   mdBadge,
   mdBtn,
+  mdBusyControl,
   mdCode,
   mdDetailBody,
   mdDetailHead,
@@ -32,6 +33,7 @@ import {
   linkNode,
   mcpKinds,
   opBusy,
+  opBusyFor,
   scopeLabel,
   stateText,
   stateTone,
@@ -61,8 +63,10 @@ function registryBadges(
 
 function registryInstallBtn(item: McpMarketItem, state: McpMarketState, actions: McpMarketActions): HTMLElement {
   const addKey = `mcpadd:${item.name}`;
-  return mdBtn(opBusy(state, addKey, tr("安装中…")) ?? tr("安装"), {
+  const busy = opBusy(state, addKey, tr("安装中…"));
+  return mdBtn(busy ?? tr("安装"), {
     kind: "primary",
+    busy: !!busy,
     disabled: state.readOnly || state.ops.some((o) => o.key === addKey),
     onclick: () => actions.onOpenInstall(item),
   });
@@ -97,9 +101,11 @@ function registryActs(
   const updater = server?.version.update ? server : null;
   if (updater) {
     const updKey = `mcp:${updater.source}:${updater.name}`;
+    const busy = opBusyFor(state, updKey, "mcp.bump", tr("更新中…"));
     acts.push(
-      mdBtn(opBusy(state, updKey, tr("更新中…")) ?? tr("更新到 {p1}", { p1: updater.version.latest ?? "?" }), {
+      mdBtn(busy ?? tr("更新到 {p1}", { p1: updater.version.latest ?? "?" }), {
         kind: "primary",
+        busy: !!busy,
         disabled: state.readOnly || state.ops.some((o) => o.key === updKey),
         onclick: () => actions.onUpdate(updater),
       }),
@@ -246,8 +252,10 @@ function serverUpdateBtn(
 ): HTMLElement | null {
   if (!server.version.update) return null;
   const key = `mcp:${server.source}:${server.name}`;
-  return mdBtn(opBusy(state, key, tr("更新中…")) ?? tr("更新到 {p1}", { p1: server.version.latest ?? "?" }), {
+  const busy = opBusyFor(state, key, "mcp.bump", tr("更新中…"));
+  return mdBtn(busy ?? tr("更新到 {p1}", { p1: server.version.latest ?? "?" }), {
     kind: "primary",
+    busy: !!busy,
     disabled: state.readOnly || state.ops.some((o) => o.key === key),
     onclick: () => actions.onUpdate(server),
   });
@@ -308,12 +316,22 @@ function serverStatusCard(server: McpInstalledServer): HTMLElement {
   return status;
 }
 
-function serverSettingRows(server: McpInstalledServer, ro: boolean, actions: McpMarketActions): HTMLElement[] {
+function serverSettingRows(
+  server: McpInstalledServer,
+  state: McpMarketState,
+  actions: McpMarketActions,
+): HTMLElement[] {
+  const key = `mcp:${server.source}:${server.name}`;
+  const toggleBusy = opBusyFor(state, key, "mcp.toggle", server.enabled ? tr("停用中…") : tr("开启中…"));
+  const locked = state.readOnly || state.ops.some((o) => o.key === key);
   return [
     mdSetRow(
       tr("启用"),
       server.scope === "project" ? tr("只在当前项目生效") : null,
-      mdSwitch(server.enabled, () => actions.onToggleServer(server), ro),
+      mdBusyControl(
+        mdSwitch(server.enabled, () => actions.onToggleServer(server), locked),
+        toggleBusy,
+      ),
     ),
     mdSetRow(
       tr("版本"),
@@ -330,20 +348,25 @@ function serverSettingRows(server: McpInstalledServer, ro: boolean, actions: Mcp
 function serverDangerActs(server: McpInstalledServer, state: McpMarketState, actions: McpMarketActions): HTMLElement {
   const key = `mcp:${server.source}:${server.name}`;
   const ro = state.readOnly;
+  const rowBusy = state.ops.some((o) => o.key === key);
+  const loginBusy = opBusyFor(state, key, "mcp.login", tr("登录中…"));
+  const removeBusy = opBusyFor(state, key, "mcp.remove", tr("删除中…"));
   const acts = el("div", "md-form-acts");
   if (/^https?:/i.test(server.transport ?? "")) {
     acts.append(
-      mdBtn(tr("登录…"), {
-        disabled: ro || state.ops.some((o) => o.key === key),
+      mdBtn(loginBusy ?? tr("登录…"), {
+        busy: !!loginBusy,
+        disabled: ro || rowBusy,
         onclick: () => actions.onLogin(server),
       }),
     );
   }
   const armed = state.armedKey === key;
   acts.append(
-    mdBtn(opBusy(state, key, tr("处理中…")) ?? (armed ? tr("确认删除？") : tr("删除")), {
+    mdBtn(removeBusy ?? (armed ? tr("确认删除？") : tr("删除")), {
       kind: "danger",
-      disabled: ro || state.ops.some((o) => o.key === key),
+      busy: !!removeBusy,
+      disabled: ro || rowBusy,
       onclick: () => actions.onRemove(server),
     }),
   );
@@ -353,7 +376,7 @@ function serverDangerActs(server: McpInstalledServer, state: McpMarketState, act
 function serverSettings(server: McpInstalledServer, state: McpMarketState, actions: McpMarketActions): Node[] {
   const out: Node[] = [];
   if (state.detailTab !== "tools") out.push(serverStatusCard(server));
-  out.push(mdSec(...serverSettingRows(server, state.readOnly, actions)), serverDangerActs(server, state, actions));
+  out.push(mdSec(...serverSettingRows(server, state, actions)), serverDangerActs(server, state, actions));
   return out;
 }
 
@@ -410,7 +433,12 @@ export function manualDetail(state: McpMarketState, actions: McpMarketActions): 
   acts.append(
     mdBtn(busy ?? tr("添加"), {
       kind: "primary",
-      disabled: ro || !state.manual.name.trim() || (!state.manual.url.trim() && !state.manual.cmd.trim()),
+      busy: !!busy,
+      disabled:
+        ro ||
+        state.ops.some((o) => o.key === "mcpadd:manual") ||
+        !state.manual.name.trim() ||
+        (!state.manual.url.trim() && !state.manual.cmd.trim()),
       onclick: () => actions.onManualAdd(),
     }),
   );

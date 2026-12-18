@@ -2,9 +2,17 @@
  * MCP 市场的类型与纯函数 / 小工具，供 mcpmarket.ts 与 mcpmarket-detail.ts 共用。
  */
 import { tr } from "./i18n/index.ts";
-import { fmtClock, formatCount, linkNode, opBusy, scopeLabel, type MarketOp } from "./pluginmarket-shared.ts";
+import {
+  fmtClock,
+  formatCount,
+  linkNode,
+  opBusy,
+  opBusyFor,
+  scopeLabel,
+  type MarketOp,
+} from "./pluginmarket-shared.ts";
 
-export { fmtClock, formatCount, linkNode, opBusy, scopeLabel };
+export { fmtClock, formatCount, linkNode, opBusy, opBusyFor, scopeLabel };
 
 export type McpCategory = "all" | "npm" | "pypi" | "oci" | "remote";
 export type McpSort = "stars" | "name";

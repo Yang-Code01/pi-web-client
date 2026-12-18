@@ -424,6 +424,21 @@
   cursor: default;
 }
 
+.md-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.ext-host .md-btn .act-spin,
+.ext-host .md-busy .act-spin {
+  margin-right: 0;
+}
+
 .md-btn.primary {
   border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));

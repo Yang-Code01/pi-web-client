@@ -10,6 +10,7 @@ import type { LanMarketItem } from "./ext-manager.ts";
 interface GroupQueue {
   op: "install" | "delete";
   group: string;
+  groupKey: string;
   items: LanMarketItem[];
   ok: number;
   failed: string[];
@@ -18,7 +19,7 @@ interface GroupQueue {
 export interface LanE2eOpsHost {
   isBusy: () => boolean;
   scope: () => "global" | "project";
-  lanOp: (req: Record<string, unknown>) => void;
+  lanOp: (req: Record<string, unknown>, key?: string) => void;
   flash: (text: string, bad?: boolean) => void;
   refreshMarket: () => void;
   repaint: () => void;
@@ -48,7 +49,7 @@ export class LanE2eMarketOps {
   startGroup(op: "install" | "delete", group: LanMarketE2eGroup, items: LanMarketItem[]): void {
     if (!items.length || this.host.isBusy()) return;
     this.notice = null;
-    this.queue = { op, group: group.group, items: [...items], ok: 0, failed: [] };
+    this.queue = { op, group: group.group, groupKey: group.key, items: [...items], ok: 0, failed: [] };
     this.stepQueue();
   }
 
@@ -82,16 +83,20 @@ export class LanE2eMarketOps {
       this.finishQueue(q);
       return;
     }
+    const key = `${q.op === "install" ? "install-group" : "delete-group"}:${q.groupKey}`;
     if (q.op === "install") {
-      this.host.lanOp({
-        type: "market.install",
-        publisher: next.publisher,
-        id: next.id,
-        scope: this.host.scope(),
-        vars: {},
-      });
+      this.host.lanOp(
+        {
+          type: "market.install",
+          publisher: next.publisher,
+          id: next.id,
+          scope: this.host.scope(),
+          vars: {},
+        },
+        key,
+      );
     } else {
-      this.host.lanOp({ type: "market.delete", publisher: next.publisher, id: next.id });
+      this.host.lanOp({ type: "market.delete", publisher: next.publisher, id: next.id }, key);
     }
   }
 

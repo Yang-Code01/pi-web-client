@@ -47,6 +47,7 @@ export function mdSearch(placeholder: string, value: string, onInput: (v: string
 export interface MdBtnOpts {
   kind?: "primary" | "danger";
   disabled?: boolean;
+  busy?: boolean;
   title?: string;
   icon?: IconName;
   onclick?: () => void;
@@ -56,7 +57,9 @@ export function mdBtn(label: string, opts: MdBtnOpts = {}): HTMLButtonElement {
   const b = el("button", `md-btn${opts.kind ? ` ${opts.kind}` : ""}`);
   b.type = "button";
   if (opts.icon) b.append(icon(opts.icon, { size: 14 }));
+  if (opts.busy) b.append(el("span", "act-spin"));
   if (label) b.append(el("span", "", label));
+  if (opts.busy) b.setAttribute("aria-busy", "true");
   b.disabled = !!opts.disabled;
   if (opts.title) b.title = opts.title;
   if (opts.onclick) b.onclick = opts.onclick;
@@ -111,6 +114,14 @@ export function mdSwitch(checked: boolean, onchange: () => void, disabled = fals
   b.append(el("span", "md-switch-knob"));
   b.onclick = onchange;
   return b;
+}
+
+/** 控件旁边挂一段「转圈 + 正在做什么」：开关在途时仍然看得见它禁用着。 */
+export function mdBusyControl(control: HTMLElement, busy: string | null): HTMLElement {
+  if (!busy) return control;
+  const wrap = el("span", "md-busy");
+  wrap.append(el("span", "act-spin"), el("span", "", busy), control);
+  return wrap;
 }
 
 export function mdSetRow(label: string, hint: string | null, control: Node | null): HTMLElement {

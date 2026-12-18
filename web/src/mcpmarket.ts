@@ -13,7 +13,6 @@ import {
   itemSub,
   kindLabel,
   mcpKinds,
-  opBusy,
   rankMcpSearch,
   scopeLabel,
   serverForItem,
@@ -226,11 +225,12 @@ function mcpUpdateBanner(state: McpMarketState, actions: McpMarketActions, updat
   if (!updates) return null;
   const banner = el("div", "md-banner");
   banner.append(el("span", "", tr("有 {p1} 项已安装的 MCP 可更新", { p1: updates })));
-  const updKey = "mcp:update-all";
+  const updating = state.ops.some((o) => o.op === "pkg.update" || o.op === "mcp.bump");
   banner.append(
-    mdBtn(opBusy(state, updKey, tr("更新中…")) ?? tr("全部更新（{p1}）", { p1: updates }), {
+    mdBtn(updating ? tr("更新中…") : tr("全部更新（{p1}）", { p1: updates }), {
       kind: "primary",
-      disabled: state.readOnly || state.ops.some((o) => o.key === updKey),
+      busy: updating,
+      disabled: state.readOnly || updating,
       onclick: () => actions.onUpdateAll(),
     }),
   );

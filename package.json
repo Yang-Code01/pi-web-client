@@ -168,6 +168,7 @@
     "probe:translate": "node probes/translate-ui.mjs",
     "probe:translate-speed": "node probes/translate-speed.mjs",
     "probe:extstore": "node probes/ext-store-paint.mjs",
+    "probe:market-busy": "node probes/market-busy.mjs",
     "probe:skill-boot": "node probes/skill-boot-hint.mjs",
     "probe:rail": "node probes/rail-click.mjs && node probes/round20-turns.mjs && node probes/turn-rail-last.mjs && node probes/rail-ghost-local.mjs && node probes/rail-ghost.mjs",
     "probe:rail-ghost-local": "node probes/rail-ghost-local.mjs",

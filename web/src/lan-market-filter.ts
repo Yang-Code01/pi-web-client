@@ -7,6 +7,7 @@
 import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
+import { paintBusyButton } from "./busy-label.ts";
 import {
   filterExceptCats,
   lanCategories,
@@ -302,6 +303,8 @@ export interface LanRowActions {
   ro: boolean;
   /** 有写操作在飞：按钮一律禁用。 */
   busy: boolean;
+  /** 在飞的是哪一条的哪一种动作（`install:` / `uninstall:` / `remove:`）：那颗按钮写「安装中…」。 */
+  busyKey?: string | null;
   /** 自己的节点 id（等于发布者的条目多一颗「删除」）。 */
   selfNodeId: string | null;
   install: (it: LanMarketItem) => void;
@@ -354,19 +357,21 @@ function rowName(it: LanMarketItem): HTMLElement {
 
 function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   const acts = el("div", "login-acts");
-  const install = el(
-    "button",
-    it.installed && !it.hasUpdate ? "btn" : "btn primary",
-    it.installed && it.hasUpdate ? tr("更新") : tr("安装"),
-  );
+  const updating = it.installed && it.hasUpdate;
+  const installBusy = a.busyKey === `install:${it.key}` ? (updating ? tr("更新中…") : tr("安装中…")) : null;
+  const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary");
+  install.type = "button";
+  paintBusyButton(install, installBusy ?? (updating ? tr("更新") : tr("安装")), Boolean(installBusy));
   install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
   install.onclick = () => a.install(it);
   acts.append(install);
   if (it.installed)
-    acts.append(actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it), `uninstall:${it.key}`));
+    acts.append(
+      actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it), `uninstall:${it.key}`, tr("卸载中…")),
+    );
   // 自己发布的条目才能删（别人发布的删不掉，桥那边也会拒）。
   if (a.selfNodeId === it.publisher)
-    acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it), `remove:${it.key}`));
+    acts.append(actButton(tr("删除"), tr("确认删除？"), a, () => a.remove(it), `remove:${it.key}`, tr("删除中…")));
   return acts;
 }
 
@@ -377,7 +382,14 @@ function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
 const armedAt = new Map<string, number>();
 
 /** 第一次点把按钮变成「确认…？」，3 秒内再点才真跑；状态在 `armedAt` 里，重画之后照样在。 */
-function actButton(label: string, confirm: string, a: LanRowActions, run: () => void, key: string): HTMLButtonElement {
+function actButton(
+  label: string,
+  confirm: string,
+  a: LanRowActions,
+  run: () => void,
+  key: string,
+  busyText: string,
+): HTMLButtonElement {
   const armed = (): boolean => {
     const until = armedAt.get(key) ?? 0;
     if (Date.now() < until) return true;
@@ -385,8 +397,13 @@ function actButton(label: string, confirm: string, a: LanRowActions, run: () => 
     return false;
   };
   const hot = armed();
-  const b = el("button", "btn ghost", hot ? confirm : label);
-  if (hot) b.classList.add("danger");
+  const busy = a.busyKey === key;
+  const b = el("button", "btn ghost");
+  if (busy) paintBusyButton(b, busyText, true);
+  else {
+    b.textContent = hot ? confirm : label;
+    if (hot) b.classList.add("danger");
+  }
   b.disabled = a.ro || a.busy;
   const show = (hot: boolean): void => {
     b.textContent = hot ? confirm : label;

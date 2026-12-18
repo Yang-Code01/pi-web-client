@@ -8,6 +8,7 @@ import { icon } from "./icons.ts";
 import {
   mdBadge,
   mdBtn,
+  mdBusyControl,
   mdDetailBody,
   mdDetailHead,
   mdEmpty,
@@ -29,6 +30,7 @@ import {
   howLabel,
   linkNode,
   opBusy,
+  opBusyFor,
   scopeLabel,
   type MarketPackage,
   type PluginInstalledPkg,
@@ -92,11 +94,13 @@ function installedPkgAction(
   state: PluginMarketState,
   actions: PluginMarketActions,
 ): HTMLElement {
-  const busy = opBusy(state, `pkg:${instPkg.source}`, instPkg.update ? tr("更新中…") : tr("处理中…"));
+  const key = `pkg:${instPkg.source}`;
+  const busy = opBusyFor(state, key, "pkg.update", tr("更新中…"));
   if (instPkg.update) {
     return mdBtn(busy ?? tr("更新到 {p1}", { p1: instPkg.latest ?? "" }), {
       kind: "primary",
-      disabled: state.readOnly || !!busy,
+      busy: !!busy,
+      disabled: state.readOnly || state.ops.some((o) => o.key === key),
       onclick: () => actions.onUpdate(instPkg),
     });
   }
@@ -108,6 +112,7 @@ function marketPkgAction(pkg: MarketPackage, state: PluginMarketState, actions: 
   const busy = opBusy(state, `install:${pkg.name}`, tr("安装中…"));
   return mdBtn(busy ?? tr("安装"), {
     kind: "primary",
+    busy: !!busy,
     disabled: state.readOnly || !!busy,
     onclick: () => actions.onInstall(pkg),
   });
@@ -203,6 +208,8 @@ function installedPkgSettings(
 ): HTMLElement[] {
   const key = `pkg:${p.source}`;
   const busy = opBusy(state, key, tr("处理中…"));
+  const toggleBusy = opBusyFor(state, key, "pkg.toggle", p.disabled ? tr("启用中…") : tr("停用中…"));
+  const removeBusy = opBusyFor(state, key, "pkg.remove", tr("卸载中…"));
   const locked = state.readOnly || !!busy;
   const armed = state.armedKey === key;
   const rows: HTMLElement[] = [];
@@ -210,7 +217,10 @@ function installedPkgSettings(
     mdSetRow(
       tr("启用 {p1}", { p1: p.name ?? p.source }),
       tr("停用后 pi 不再加载这个包，配置与文件保留。"),
-      mdSwitch(!p.disabled, () => actions.onTogglePkg(p), locked),
+      mdBusyControl(
+        mdSwitch(!p.disabled, () => actions.onTogglePkg(p), locked),
+        toggleBusy,
+      ),
     ),
   );
   const where = p.scope === "project" ? tr("只在这个项目里生效。") : tr("全局：所有项目都会加载。");
@@ -222,8 +232,9 @@ function installedPkgSettings(
     mdSetRow(
       tr("卸载"),
       tr("卸载后 pi 不再加载这个包。"),
-      mdBtn(armed ? tr("确认卸载？") : tr("卸载"), {
+      mdBtn(removeBusy ?? (armed ? tr("确认卸载？") : tr("卸载")), {
         kind: "danger",
+        busy: !!removeBusy,
         disabled: locked,
         onclick: () => actions.onRemovePkg(p),
       }),
@@ -235,6 +246,7 @@ function installedPkgSettings(
 function looseExtSettings(x: PluginLooseExt, state: PluginMarketState, actions: PluginMarketActions): HTMLElement[] {
   const key = `ext:${x.id}`;
   const busy = opBusy(state, key, tr("处理中…"));
+  const toggleBusy = opBusyFor(state, key, "ext.toggle", x.enabled ? tr("停用中…") : tr("启用中…"));
   const locked = state.readOnly || !!busy;
   const where =
     x.scope === "builtin"
@@ -246,7 +258,10 @@ function looseExtSettings(x: PluginLooseExt, state: PluginMarketState, actions: 
     mdSetRow(
       tr("启用"),
       tr("停用后 pi 启动时不再加载这个扩展。"),
-      mdSwitch(x.enabled, () => actions.onToggleExt(x), locked),
+      mdBusyControl(
+        mdSwitch(x.enabled, () => actions.onToggleExt(x), locked),
+        toggleBusy,
+      ),
     ),
     mdSetRow(tr("位置"), where, mdBadge(scopeLabel(x.scope))),
     mdSetRow(tr("加载方式"), howLabel(x.how), null),
@@ -279,6 +294,7 @@ function sourceDetailNodes(state: PluginMarketState, actions: PluginMarketAction
   const input = mdInput(state.sourceDraft, tr("npm 包名、git 地址或本地路径"), true, (v) => actions.onSourceDraft(v));
   const btn = mdBtn(busy ?? tr("安装"), {
     kind: "primary",
+    busy: !!busy,
     disabled: state.readOnly || !!busy || !state.sourceDraft.trim(),
     onclick: () => actions.onInstallSource(state.sourceDraft.trim()),
   });
