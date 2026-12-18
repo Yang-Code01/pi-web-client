@@ -22,6 +22,7 @@
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { shouldAdvanceBridgeId } from "./build-record.mjs";
+import { ensureSheetSidecar } from "./sheet-sidecar-build.mjs";
 import { discardStage, promoteDist } from "../web/scripts/promote-dist.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -149,13 +150,18 @@ if (stale.length) {
 }
 
 if (targets.length < PACKAGES.length) console.log(`只编 ${targets.join(" / ")}（--only）`);
-const codes = await Promise.all(targets.map((pkg) => npm(pkg, env)));
+const tasks = targets.map((pkg) => npm(pkg, env));
+const rustTask = targets.includes("bridge") ? ensureSheetSidecar(root, env) : null;
+const results = await Promise.all(rustTask ? [...tasks, rustTask] : tasks);
+const codes = results.slice(0, targets.length);
+const rustCode = rustTask ? results[targets.length] : 0;
 const failed = targets.filter((_, i) => codes[i] !== 0);
+if (rustCode !== 0) failed.push("rust");
 if (failed.length) {
   // 并行时别的包挂了，web 可能已经编好：别换上去，旧脑会直接从磁盘把新页面发出去。
   if (targets.includes("web")) discardStage();
   console.error(`✗ 构建失败：${failed.join(" / ")}`);
-  process.exit(codes.find((code) => code) ?? 1);
+  process.exit(rustCode !== 0 ? rustCode : (codes.find((code) => code) ?? 1));
 }
 if (targets.includes("web")) promoteDist();
 

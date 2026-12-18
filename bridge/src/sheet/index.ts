@@ -16,6 +16,8 @@ import {
 } from "./xlsx.ts";
 import { entryBytes } from "./zip.ts";
 import { imageType } from "./media.ts";
+import { rustOpen, rustWindow } from "./rust-sidecar.ts";
+import { buildFastBook, hydrateRows, FastUnsupported, type FastBook } from "./rust-hydrate.ts";
 
 interface Grant {
   abs: string;
@@ -65,8 +67,74 @@ const books = new Map<string, CachedBook>();
 /** 驻留的 zip 原始字节上限：100 万格轻量实测整表约 32MB，允许同时挂 3-4 个。 */
 const MAX_BOOK_BYTES = 128 * 1024 * 1024;
 
+/** 简单工作簿的 Rust 快路径元信息（不含整表字节，权重按样式表大小估）。 */
+interface CachedFast {
+  fast: FastBook;
+  bytes: number;
+}
+const fastBooks = new Map<string, CachedFast>();
+const fastMisses = new Map<string, true>();
+const MAX_FAST_BYTES = 32 * 1024 * 1024;
+
 function cacheKey(abs: string, mtimeMs: number, size: number): string {
   return `${abs}\u0000${mtimeMs}\u0000${size}`;
+}
+
+function touchBook(key: string): CachedBook | null {
+  const hit = books.get(key);
+  if (!hit) return null;
+  books.delete(key);
+  books.set(key, hit);
+  return hit;
+}
+
+function markFastMiss(key: string): void {
+  fastMisses.set(key, true);
+  if (fastMisses.size > 64) {
+    const oldest = fastMisses.keys().next().value;
+    if (oldest) fastMisses.delete(oldest);
+  }
+}
+
+function touchFast(key: string): CachedFast | null {
+  const hit = fastBooks.get(key);
+  if (!hit) return null;
+  fastBooks.delete(key);
+  fastBooks.set(key, hit);
+  return hit;
+}
+
+function rememberFast(key: string, fast: FastBook, bytes: number): void {
+  fastBooks.set(key, { fast, bytes });
+  let total = 0;
+  for (const c of fastBooks.values()) total += c.bytes;
+  while (total > MAX_FAST_BYTES && fastBooks.size > 1) {
+    const oldest = fastBooks.keys().next().value;
+    if (!oldest) break;
+    total -= fastBooks.get(oldest)?.bytes ?? 0;
+    fastBooks.delete(oldest);
+  }
+}
+
+async function fastBookFor(abs: string, st: fs.Stats): Promise<FastBook | null> {
+  const key = cacheKey(abs, st.mtimeMs, st.size);
+  const hit = touchFast(key);
+  if (hit) return hit.fast;
+  if (fastMisses.has(key)) return null;
+  const open = await rustOpen(abs, st.mtimeMs, st.size);
+  const fast = open?.simple ? buildFastBook(open) : null;
+  if (!fast || !open) {
+    markFastMiss(key);
+    return null;
+  }
+  rememberFast(key, fast, (open.stylesXml?.length ?? 0) + (open.themeXml?.length ?? 0) + 4096);
+  return fast;
+}
+
+async function statFile(abs: string): Promise<fs.Stats> {
+  const st = await fs.promises.stat(abs);
+  if (!st.isFile()) throw new Error("不是文件");
+  return st;
 }
 
 async function loadBook(abs: string): Promise<CachedBook> {
@@ -96,7 +164,25 @@ async function loadBook(abs: string): Promise<CachedBook> {
 }
 
 export async function readMeta(abs: string): Promise<WorkbookMeta> {
+  const st = await statFile(abs);
+  const hit = touchBook(cacheKey(abs, st.mtimeMs, st.size));
+  if (hit) return hit.book.meta;
+  const fast = await fastBookFor(abs, st);
+  if (fast) return fast.meta;
   return (await loadBook(abs)).book.meta;
+}
+
+function readWindowTs(cached: CachedBook, sheet: string, r0: number, r1: number, c0: number, c1: number): SheetWindow {
+  const { book, buf } = cached;
+  const info = book.meta.sheets.find((s) => s.name === sheet);
+  if (!info) throw new Error("找不到这个工作表");
+  // 单次窗口设上限：前端再乱要，也不会一次拖走整张表（D166「永不整表发前端」）。
+  const rr0 = Math.max(0, Math.min(info.rows - 1, Math.trunc(r0)));
+  const rr1 = Math.max(rr0, Math.min(info.rows - 1, Math.trunc(r1), rr0 + 399));
+  const cc0 = Math.max(0, Math.min(info.cols - 1, Math.trunc(c0)));
+  const cc1 = Math.max(cc0, Math.min(info.cols - 1, Math.trunc(c1), cc0 + 99));
+  if (info.rows === 0 || info.cols === 0) return { sheet, r0: 0, r1: 0, c0: 0, c1: 0, rows: [] };
+  return readWindowFrom(buf, book, sheet, rr0, rr1, cc0, cc1);
 }
 
 export async function readWindow(
@@ -107,16 +193,31 @@ export async function readWindow(
   c0: number,
   c1: number,
 ): Promise<SheetWindow> {
-  const { book, buf } = await loadBook(abs);
-  const info = book.meta.sheets.find((s) => s.name === sheet);
-  if (!info) throw new Error("找不到这个工作表");
-  // 单次窗口设上限：前端再乱要，也不会一次拖走整张表（D166「永不整表发前端」）。
-  const rr0 = Math.max(0, Math.min(info.rows - 1, Math.trunc(r0)));
-  const rr1 = Math.max(rr0, Math.min(info.rows - 1, Math.trunc(r1), rr0 + 399));
-  const cc0 = Math.max(0, Math.min(info.cols - 1, Math.trunc(c0)));
-  const cc1 = Math.max(cc0, Math.min(info.cols - 1, Math.trunc(c1), cc0 + 99));
-  if (info.rows === 0 || info.cols === 0) return { sheet, r0: 0, r1: 0, c0: 0, c1: 0, rows: [] };
-  return readWindowFrom(buf, book, sheet, rr0, rr1, cc0, cc1);
+  const st = await statFile(abs);
+  const key = cacheKey(abs, st.mtimeMs, st.size);
+  const bookHit = touchBook(key);
+  if (bookHit) return readWindowTs(bookHit, sheet, r0, r1, c0, c1);
+  const fast = await fastBookFor(abs, st);
+  if (fast) {
+    const info = fast.meta.sheets.find((s) => s.name === sheet);
+    if (!info) throw new Error("找不到这个工作表");
+    const rr0 = Math.max(0, Math.min(info.rows - 1, Math.trunc(r0)));
+    const rr1 = Math.max(rr0, Math.min(info.rows - 1, Math.trunc(r1), rr0 + 399));
+    const cc0 = Math.max(0, Math.min(info.cols - 1, Math.trunc(c0)));
+    const cc1 = Math.max(cc0, Math.min(info.cols - 1, Math.trunc(c1), cc0 + 99));
+    if (info.rows === 0 || info.cols === 0) return { sheet, r0: 0, r1: 0, c0: 0, c1: 0, rows: [] };
+    if (info.tier === "none") throw Object.assign(new Error("这张表太大，不在这里滚"), { code: "sheet_too_big" });
+    const raw = await rustWindow(abs, st.mtimeMs, st.size, sheet, rr0, rr1, cc0, cc1);
+    if (raw) {
+      try {
+        const rows = hydrateRows(raw, fast);
+        return { sheet, r0: rr0, r1: rr1, c0: cc0, c1: cc1, rows, bytes: raw.bytes, partBytes: raw.partBytes };
+      } catch (err) {
+        if (!(err instanceof FastUnsupported)) throw err;
+      }
+    }
+  }
+  return readWindowTs(await loadBook(abs), sheet, r0, r1, c0, c1);
 }
 
 /** #107：查找。整表扫描，只回坐标；文件版本仍按 loadBook 的缓存来。 */
