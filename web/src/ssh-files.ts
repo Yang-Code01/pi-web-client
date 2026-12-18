@@ -204,7 +204,8 @@ export interface SshFilesHost {
   preview(localPath: string): Promise<boolean>;
   quote(text: string): boolean;
   close(): void;
-  remember(serverId: string, path: string): void;
+  savedPath(serverId: string, fallback: string): string;
+  rememberPath(serverId: string, path: string): void;
 }
 
 /** 「文件」子页的全部状态与事件：浏览 / 盘符、勾选引用、预览、编辑器、上传与文件操作。 */
@@ -223,20 +224,20 @@ export class SshFileController {
     return defaultRemotePath(srv.os);
   }
 
-  setPath(srv: SshServerView, path: string): void {
-    this.files.set(srv.id, emptyFileState(path));
-  }
-
   viewHtml(srv: SshServerView): string {
     const ed = this.editors.get(srv.id);
     if (ed) return editorHtml(srv, ed);
-    const st = this.files.get(srv.id) ?? emptyFileState(this.defaultPath(srv));
+    const st = this.files.get(srv.id) ?? emptyFileState(this.initialPath(srv));
     return filesHtml(srv, st, this.picksOf(srv.id));
+  }
+
+  private initialPath(srv: SshServerView): string {
+    return this.host.savedPath(srv.id, this.defaultPath(srv));
   }
 
   async ensure(srv: SshServerView): Promise<void> {
     const cur = this.files.get(srv.id);
-    await this.load(srv, cur ? cur.path : this.defaultPath(srv));
+    await this.load(srv, cur ? cur.path : this.initialPath(srv));
   }
 
   async load(srv: SshServerView, path: string, force = false): Promise<void> {
@@ -257,22 +258,27 @@ export class SshFileController {
     const token = (this.seq.get(id) ?? 0) + 1;
     this.seq.set(id, token);
     if (this.host.server()?.id === id) this.host.render();
-    let filled: Pick<SshFileState, "path" | "entries" | "drives">;
-    let error = "";
-    try {
-      if (path === "") filled = { path: "", drives: await api.listSshDrives(id), entries: [] };
-      else {
-        const res = await api.listSshFiles(id, path);
-        filled = { path: res.path, entries: res.entries, drives: [] };
-      }
-    } catch (err) {
-      filled = { path, entries: [], drives: [] };
-      error = errText(err);
-    }
+    const { filled, error } = await this.fetchListing(id, path);
     if (this.seq.get(id) !== token) return;
+    if (!error) this.host.rememberPath(id, filled.path);
     const cur = this.files.get(id) ?? next;
     this.files.set(id, { ...cur, ...filled, loading: false, error });
     if (this.host.server()?.id === id) this.host.render();
+  }
+
+  private async fetchListing(
+    id: string,
+    path: string,
+  ): Promise<{ filled: Pick<SshFileState, "path" | "entries" | "drives">; error: string }> {
+    try {
+      if (path === "") {
+        return { filled: { path: "", drives: await api.listSshDrives(id), entries: [] }, error: "" };
+      }
+      const res = await api.listSshFiles(id, path);
+      return { filled: { path: res.path, entries: res.entries, drives: [] }, error: "" };
+    } catch (err) {
+      return { filled: { path, entries: [], drives: [] }, error: errText(err) };
+    }
   }
 
   private cached(prev: SshFileState | undefined, path: string): boolean {
@@ -320,7 +326,7 @@ export class SshFileController {
   }
 
   private currentPath(srv: SshServerView): string {
-    return this.files.get(srv.id)?.path ?? this.defaultPath(srv);
+    return this.files.get(srv.id)?.path ?? this.initialPath(srv);
   }
 
   private goPath(srv: SshServerView): void {
@@ -391,11 +397,7 @@ export class SshFileController {
       this.host.toast(tr("正在准备预览…"));
       const res = await api.cacheSshPreview(srv.id, path);
       const opened = await this.host.preview(res.localPath);
-      if (opened) {
-        this.host.remember(srv.id, this.currentPath(srv));
-        this.host.close();
-        return;
-      }
+      if (opened) return;
       this.host.toast(tr("没有打开的会话，无法打开预览"));
     } catch (err) {
       this.host.toast(errText(err));

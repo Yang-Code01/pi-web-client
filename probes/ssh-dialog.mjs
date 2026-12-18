@@ -892,13 +892,15 @@ const sshBtnSeen = () =>
     ((await page.locator(".viewer").textContent()) ?? "").includes("cached remote content"),
     "D 用本项目的预览面板显示远程文件内容",
   );
-  await page.locator('.viewer-head button[title*="关闭"]').click();
+  ok((await page.locator(".viewer.hi").count()) === 1, "D 预览浮窗在 SSH 上方（hi 层）");
+  ok((await page.locator(".ssh-win").count()) === 1, "D 预览打开时 SSH 对话框仍在下方");
+  await page.locator('.viewer-head button[title*="返回上一个面板"]').click();
   await sleep(300);
-  await page.locator('.topbar [data-act="ssh"]').click();
-  await page.waitForSelector(".ssh-win", { timeout: 5000 });
-  await page.waitForSelector(".ssh-file-wrap table", { timeout: 5000 });
-  await sleep(250);
-  ok(((await page.locator(".ssh-crumbs").textContent()) ?? "").includes("ubuntu"), "D 从预览回来重开：回到之前的目录");
+  ok(
+    (await page.locator(".ssh-win").count()) === 1,
+    "D 预览点「← 返回上一个面板」直接回到 SSH 对话框（不用重新点顶栏）",
+  );
+  ok(((await page.locator(".ssh-crumbs").textContent()) ?? "").includes("ubuntu"), "D 回到预览前的原目录");
   await page.locator('[data-field="fileCheck"][data-name="logs"]').check();
   await sleep(150);
   await page.locator('[data-field="fileCheck"][data-name="app.log"]').check();
@@ -986,6 +988,19 @@ const sshBtnSeen = () =>
   await page.locator('[data-act="close"]').click();
   await sleep(400);
   ok((await page.locator(".ssh-win").count()) === 0, "E 关闭对话框");
+
+  await page.locator('.topbar [data-act="ssh"]').click();
+  await page.waitForSelector(".ssh-win", { timeout: 5000 });
+  await sleep(600);
+  const reopened = await page.evaluate(() => ({
+    hero: document.querySelector(".ssh-hero")?.textContent ?? "",
+    path: document.querySelector('[data-field="filePath"]')?.value ?? "",
+    table: document.querySelector(".ssh-file-wrap")?.textContent ?? "",
+  }));
+  ok(reopened.hero.includes("10.6.8.50") && reopened.path === "C:\\", "E 关闭再开：回到上次那台服务器的文件页与原目录");
+  ok(reopened.table.includes("note.txt"), "E 重新打开后原目录文件列表直接恢复");
+  await page.locator('[data-act="close"]').click();
+  await sleep(300);
 }
 
 ok(errors.length === 0, `无 pageerror（${errors.length} 个）`);

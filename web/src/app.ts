@@ -1775,6 +1775,7 @@ export class App {
         send: (msg) => this.socket.send(msg),
         preview: (p) => this.openPreview(p),
         quote: (text) => this.insertPaths([text]),
+        onClose: () => this.syncViewerLayer(),
       });
     this.els.ssh = ssh;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
@@ -7091,12 +7092,9 @@ export class App {
     this.paintViewer();
   }
 
-  /**
-   * D308：预览 / 表格 / 幻灯片浮窗是否压在某个父弹层之上（底部 sheet、子层、设置台、
-   * Everything、附件控制台、Jira 等），用于决定是否抬高到 `.hi` 层带、以及「←」是否能退回父层。
-   */
+  /** D308：预览 / 表格 / 幻灯片浮窗是否压在某个父弹层之上（sheet / 子层 / 设置台 / Everything / 附件 / Jira / SSH），决定 `.hi` 层带与「←」退回父层。 */
   private viewerOverParent(): boolean {
-    return Boolean(this.sheet || this.subSheet || document.querySelector(".jc-back"));
+    return Boolean(this.sheet || this.subSheet || document.querySelector(".jc-back, .ssh-back"));
   }
 
   /**
