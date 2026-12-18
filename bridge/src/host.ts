@@ -23,10 +23,9 @@ import { Children, type SpawnSpec } from "./host/children.ts";
 import { BrainProxy } from "./host/proxy.ts";
 import { CONTROL_PROTO, ControlConn, controlPath, serveControl, type ControlMessage } from "./host/control.ts";
 import { UsageLedger } from "./host/ledger.ts";
+import { SessionIdentities } from "./host/identity.ts";
+import { PendingUi } from "./host/pending-ui.ts";
 import { Terminals } from "./terminal.ts";
-
-/** pi 会等回答的扩展 UI 方法（docs/rpc-extension-ui.md 的 dialog methods）。其余都是只播报的。 */
-const AWAITED_UI_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
 const VERSION = "0.1.0";
 /** 新脑 ready 之后先观察这么久再切（用户选了「切完老脑立刻退」，所以观察必须在切换之前）。 */
@@ -181,10 +180,13 @@ async function main(): Promise<void> {
   const ledger = new UsageLedger(statePath("host", "usage.jsonl"));
   if (ledger.size) log(`账本里已有 ${ledger.size} 个会话的用量`);
   /** 每个会话还没被回答的 extension_ui_request（问卷 / 审批）：换脑时页面上的表单不能凭空消失。 */
-  const pendingUi = new Map<string, Map<string, string>>();
+  const pendingUi = new PendingUi();
+  /** 每个会话的身份（#1068）：脑推来、换脑后随 snapshot 交给下一代脑。 */
+  const identities = new SessionIdentities();
   /** 每个会话这一轮还在不在跑（换脑后脑要靠它把 running 恢复出来）。 */
   const turns = new Map<string, boolean>();
-  const snapshotSessions = () => broker.sessions().map((id) => ({ id, turnActive: Boolean(turns.get(id)) }));
+  const snapshotSessions = () =>
+    broker.sessions().map((id) => ({ id, turnActive: Boolean(turns.get(id)), ...identities.entry(id) }));
   let brain: Brain | null = null;
   let starting: Brain | null = null;
   /** 刚为换脑拉起了一代、还没握手：它的 hello 要当候选，而不是「多余的脑」。 */
@@ -224,53 +226,6 @@ async function main(): Promise<void> {
   }
   let shuttingDown = false;
 
-  /** 从一帧 extension_ui_request 里取 id：同一张表单可能同时躺在未确认窗口和 pendingUi 里。 */
-  function uiIdOf(line: string): string {
-    if (!line.includes('"extension_ui_request"')) return "";
-    try {
-      return String(JSON.parse(line)?.id ?? "");
-    } catch {
-      return "";
-    }
-  }
-
-  /**
-   * 记下一条还没答的 extension_ui_request（按 id 去重；同一条被重放多少次都只有一份）。
-   * 只记等回答的对话类（select / confirm / input / editor）：notify / setStatus / setWidget /
-   * setTitle / set_editor_text 永远不会有 extension_ui_response 来消掉它，记下来只会越攒越多：
-   * 长会话里上万条播报帧把 attach 的回帧撑到控制通道吞不下，接管一律「壳 attached 超时」。
-   */
-  function rememberUi(sessionId: string, line: string): void {
-    try {
-      const msg = JSON.parse(line);
-      const id = String(msg?.id ?? "");
-      if (!id) return;
-      if (!AWAITED_UI_METHODS.has(String(msg?.method ?? ""))) return;
-      let box = pendingUi.get(sessionId);
-      if (!box) {
-        box = new Map();
-        pendingUi.set(sessionId, box);
-      }
-      box.set(id, line);
-    } catch {
-      /* 不是 JSON 就不是我们的活 */
-    }
-  }
-
-  /** 脑把回答写回 stdin 了：这条不用再重放。 */
-  function forgetAnsweredUi(sessionId: string, data: string): void {
-    const box = pendingUi.get(sessionId);
-    if (!box?.size || !data.includes('"extension_ui_response"')) return;
-    for (const raw of data.split("\n")) {
-      if (!raw.includes('"extension_ui_response"')) continue;
-      try {
-        box.delete(String(JSON.parse(raw)?.id ?? ""));
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-
   // 终端也归壳持有（#813 A）：热部署换代只换脑，终端进程和它的历史输出原地不动，
   // 新脑接手后 list / history / 写入都还能看到同一个会话。回调只发给当前脑，无脑丢弃。
   const terminals = new Terminals({
@@ -296,7 +251,7 @@ async function main(): Promise<void> {
         broker.endTurn(sessionId);
       }
       // 还没答的问卷 / 审批留在壳里：换脑后由新脑重放，否则页面那张表单就哑了（D407）。
-      if (line.includes('"extension_ui_request"')) rememberUi(sessionId, line);
+      if (line.includes('"extension_ui_request"')) pendingUi.remember(sessionId, line);
       const target = brain && brain.sessions.has(sessionId) ? brain : null;
       // 没有脑（或新脑还不认识这个会话）时，行留在 broker 的未确认窗口里：
       // 下一个 attach 的脑会从 pending 里原样拿走，不丢也不重。
@@ -309,6 +264,7 @@ async function main(): Promise<void> {
       log(`会话 ${sessionId} 的子进程退出（code=${code} signal=${signal}）`);
       turns.delete(sessionId);
       pendingUi.delete(sessionId);
+      identities.delete(sessionId);
       // 进程没了，这一轮的窗口也就没人可交了：留着它只会让下一次 attach 拿到幽灵行。
       broker.detach(sessionId);
       // 子进程是壳的，退出只有壳看得到；认领这个会话的脑要收到一声，否则它会一直以为还在跑。
@@ -615,11 +571,8 @@ async function main(): Promise<void> {
         const p = broker.pending(sessionId);
         // 老脑死前没 ack 的问卷会同时留在 broker 的未确认窗口和 pendingUi 里；两处都交给新脑，
         // 它就会把同一张卡片投两次（approvals 覆盖后重发，问卷直接多一张）。以 pending 里的行为准。
-        const replayedUi = new Set(p.lines.map((l) => uiIdOf(l.line)).filter(Boolean));
-        const carriedUi = [...(pendingUi.get(sessionId)?.values() ?? [])].filter((line) => {
-          const id = uiIdOf(line);
-          return !id || !replayedUi.has(id);
-        });
+        const replayedUi = p.lines.map((l) => l.line);
+        const carriedUi = pendingUi.carried(sessionId, replayedUi);
         b.conn.send({
           t: "attached",
           rid: msg.rid,
@@ -645,9 +598,14 @@ async function main(): Promise<void> {
           b.conn.send({ t: "write-failed", sessionId, seq });
           return;
         }
-        forgetAnsweredUi(sessionId, String(msg.data ?? ""));
+        pendingUi.forget(sessionId, String(msg.data ?? ""));
         broker.written(sessionId, seq);
         b.conn.send({ t: "written", sessionId, seq });
+        return;
+      }
+      case "session-identity": {
+        // #1068：脑推来的会话身份，换脑后随 snapshot 交给下一代脑（只认当前脑）。
+        if (b === brain && typeof msg.sessionId === "string") identities.set(msg.sessionId, msg.identity);
         return;
       }
       case "ack": {

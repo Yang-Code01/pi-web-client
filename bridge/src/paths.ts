@@ -158,19 +158,48 @@ export function scratchCwd(): string {
 }
 
 /**
- * Wipe 随手问's directory and put the two empty directories back. Called at startup (before anything
- * is spawned, when nothing can exist there yet) and on shutdown, so "no record" survives a crash as
- * well as a clean exit. Idempotent and never throws: a leftover we cannot delete is not worth a
- * failed boot.
+ * Wipe 随手问's directory and put the two empty directories back. Called on a clean shutdown and by a
+ * brain that was booted WITHOUT a shell (a shell boot is a brain swap: the old 随手问 pi may still be
+ * running, and wiping under it would pull the session file away — #1068). Idempotent and never throws.
+ *
+ * #1068：逐项删而不是把整个根一次递归删掉 —— Windows 上某一项还被活进程占着（cwd 是它）时，
+ * 一次失败的 rmSync 会中止整轮，别的残留就原封不动留下来；现在删不掉的那一项写进日志（不再静默吞掉）。
  */
-export function resetScratchDir(): void {
+export function resetScratchDir(opts: { log?: (line: string) => void; rm?: (target: string) => void } = {}): void {
+  const root = scratchRoot();
+  const log = opts.log;
+  const rm = opts.rm ?? ((target: string) => fs.rmSync(target, { recursive: true, force: true }));
+  let names: string[] = [];
   try {
-    fs.rmSync(scratchRoot(), { recursive: true, force: true });
-  } catch {
-    /* an undeletable leftover only costs disk, the same as an unwritable state dir */
+    names = fs.readdirSync(root);
+  } catch (err) {
+    if (scratchCode(err) !== "ENOENT") log?.(`随手问临时目录读不出来（${root}）：${scratchReason(err)}`);
+  }
+  for (const name of names) removeScratchEntry(rm, path.join(root, name), log);
+  try {
+    rm(root);
+  } catch (err) {
+    log?.(`随手问临时目录删不掉（${root}）：${scratchReason(err)}`);
   }
   ensureDir(scratchSessionsDir());
   ensureDir(scratchCwd());
+}
+
+function scratchReason(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function scratchCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : "";
+}
+
+function removeScratchEntry(rm: (target: string) => void, target: string, log?: (line: string) => void): void {
+  try {
+    rm(target);
+  } catch (err) {
+    log?.("随手问临时目录里的 " + path.basename(target) + " 删不掉：" + scratchReason(err));
+  }
 }
 
 /**

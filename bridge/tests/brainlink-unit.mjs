@@ -70,4 +70,40 @@ function fakeConn() {
   await assert.rejects(asked, /^Error: no-child$/);
 }
 
+// ⑤ snapshot 带会话身份（#1068）：按形状收下，缺 / 畸形的不算
+{
+  const conn = fakeConn();
+  const link = new BrainLink(conn);
+  conn.msg({
+    t: "snapshot",
+    sessions: [
+      {
+        id: "s1",
+        turnActive: true,
+        identity: { cwd: "C:/repo", file: "C:/repo/a.jsonl", name: "随手问", scratch: true },
+      },
+      { id: "s2", turnActive: false },
+      { id: "s3", identity: { name: "缺 cwd" } },
+    ],
+  });
+  assert.deepEqual(link.identityOf("s1"), {
+    cwd: "C:/repo",
+    file: "C:/repo/a.jsonl",
+    name: "随手问",
+    scratch: true,
+  });
+  assert.equal(link.identityOf("s2"), null, "旧壳没带身份 -> null，由脑走盘上兜底");
+  assert.equal(link.identityOf("s3"), null, "畸形身份不算");
+  assert.deepEqual(link.liveSessionIds(), ["s1", "s2", "s3"]);
+}
+
+// ⑥ 脑可以把会话身份推给壳（帧形状）
+{
+  const conn = fakeConn();
+  const link = new BrainLink(conn);
+  const identity = { cwd: "C:/api", file: null, name: "修 bug", scratch: false };
+  link.sessionIdentity("s4", identity);
+  assert.deepEqual(conn.sent.at(-1), { t: "session-identity", sessionId: "s4", identity });
+}
+
 console.log("brainlink-unit: ok");

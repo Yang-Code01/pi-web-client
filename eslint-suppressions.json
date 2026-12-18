@@ -812,10 +812,10 @@
       "count": 14
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 7
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
