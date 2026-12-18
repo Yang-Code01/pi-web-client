@@ -19,6 +19,7 @@ node bridge/tests/manage-check.mjs                                     # 会话�
 node probes/manage-ui.mjs                                              # 会话管理 UI（含台前调度管理入口与缩略卡片归档/删除）：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
 node probes/stage-switch.mjs                                           # 台前调度切会话动效（D593）：卡片不过渡尺寸/阴影，FLIP 只动 translate/scale、不重放入场，4x 降速下动画窗口不逐帧重排（7878；STAGE_SWITCH_BASE=<旧检出> 只量不判做对照）
 node probes/stage-lights.mjs                                           # 台前调度三颗窗口灯（#1050 / D595）：平台摆放（mac 左 / 其它右，绿黄红镜像）、红灯归档 / 黄灯调宽（点亮即显拖动条）/ 绿灯提示按 F11、空态（真 Chromium，7879）
+node probes/stage-thumb-badges.mjs                                     # 台前调度左侧缩略卡：只剩真信息、非当前会话的待回答 / 待确认常显文字徽标、就地重命名（提交 / 取消 / 点击与重排边界）（假桥 + 真界面，7914）
 node probes/pin-auto-open.mjs                                          # 打开不置顶（D146）+ 置顶横栏折成「＋N」（桩桥 + 真 Chromium）
 node probes/workspace-migrate.mjs                                      # 迁移预览：首次弹、数字与左栏一致、确认后不再弹（桩桥 + 真 Chromium，7907）
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
@@ -27,12 +28,14 @@ npm run test:sheet                                                    # 表格�
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 端口 / 服务 / 上下班的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
+npm run test:ssh                                                      # SSH：存储与凭据 / ssh 参数与 pty / 监视聚合 / HTTP / MCP+审批闸 / 日志易读 / 顶栏元素表
+npm run test:ssh:ui                                                   # SSH 对话框：真 Chromium，入口 + 监视 + 仪表盘/输出区 + 自定义命令 + 文件冲突 + 自动探测（需先 build:web）
 npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
 npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
-npm run test:session-stats                                            # 会话时间统计：过滤 / 排序 / 重复徽标 / 跨度 / 提示词与桥端转录折算（D598）
+npm run test:session-stats                                            # 会话时间统计：过滤 / 排序 / 重复徽标 / 跨度 / 提示词与桥端转录折算（D600）
 npm run test:models                                                   # 模型目录：两段式抓取（快那趟 -ne / 完整那趟）的 argv 与两种失败；models.json 一变就重取并广播（D150、D580，假 pi，不调模型）
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
 node probes/hydrate-scroll.mjs                                        # 切长会话：不自动补页、首帧贴底、最后一条不抖；点载入更早才插一页（D582）
@@ -88,6 +91,7 @@ node bridge/tests/i18n-ui.mjs                                         # 三语�
 node bridge/tests/peer-e2e.mjs                                        # 内网通：两实例互见、组播不可达时手动地址、消息/回执/补投、好友、文件哈希、agent 工具（D96–D107，先 build:peer）
 node --experimental-strip-types --test peer/test/billiards-*.test.ts    # 中八 3D：规则 / 物理 / AI / 服务（#1035）
 node probes/billiards3d.mjs                                              # 中八 3D 端到端：先起两份测试环境 pool3d / pool3d-b（#1035）
+node probes/iron-dusk.mjs --name fps1                                    # 铁幕黄昏端到端：先起命名 fps1 的测试环境（一局制结算 / 暂停 / 切页签 / 窄屏，D599）
 node probes/peer-multicast.mjs                                        # 组播快检：这台机器的网络栈放不放行 239.255.42.99（通过 ≠ 穿过交换机也通）
 node probes/peer-call-frame.mjs                                       # 通话面板保活：iframe 不重载、轮询暂停、150% 字号与三主题（#971）
 node probes/peer-call-1to1.mjs                                        # 1:1 语音：接听/拒接/忙线/勿扰/离线、浮条、刷新、多标签、共享（#972–#980）

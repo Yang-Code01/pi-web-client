@@ -16,4 +16,5 @@ export const TOPBAR_ICON = {
   jira: "lozenge",
   mail: "mail",
   filesearch: "search",
+  ssh: "ssh",
 } satisfies Record<string, IconName>;
