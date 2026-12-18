@@ -69,6 +69,61 @@ function npm(pkg, env) {
   });
 }
 
+/** 构建 Rust 表格 sidecar 并复制到 bridge/dist；没装 Rust 工具链时只警告（TS 引擎继续可用）。 */
+function rustSidecar(env) {
+  return new Promise((done) => {
+    const exe = process.platform === "win32" ? "sheet-sidecar.exe" : "sheet-sidecar";
+    const manifest = path.join(root, "rust", "sheet-poc", "Cargo.toml");
+    const built = path.join(root, "rust", "sheet-poc", "target", "release", exe);
+    const dest = path.join(root, "bridge", "dist", exe);
+    let settled = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      done(code);
+    };
+    const child = spawn("cargo", ["build", "--release", "--manifest-path", manifest, "--bin", "sheet-sidecar"], {
+      cwd: root,
+      stdio: "inherit",
+      env,
+      windowsHide: true,
+    });
+    child.on("error", (e) => {
+      if (e.code === "ENOENT") {
+        console.warn("· 未找到 cargo，跳过 Rust sheet sidecar；表格仍走原 TS 引擎");
+        finish(0);
+      } else {
+        console.error(`✗ Rust sheet sidecar 起不来：${e.message}`);
+        finish(1);
+      }
+    });
+    child.on("exit", (code, signal) => {
+      if (settled) return;
+      if (code !== 0) {
+        console.error(`✗ Rust sheet sidecar 构建失败（${code ?? signal ?? "?"}）`);
+        finish(code ?? 1);
+        return;
+      }
+      try {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(built, dest);
+        if (process.platform !== "win32") fs.chmodSync(dest, 0o755);
+        console.log("✓ Rust sheet sidecar 已就位");
+        finish(0);
+      } catch (e) {
+        // Windows 下正在运行的 exe 不能被覆盖：热部署时保留旧二进制，整组重启后生效。
+        if (process.platform === "win32" && (e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES")) {
+          console.warn("· Rust sheet sidecar 正在运行，暂不覆盖；整组重启后生效");
+          finish(0);
+        } else {
+          console.error(`✗ 复制 Rust sheet sidecar 失败：${e.message}`);
+          finish(1);
+        }
+      }
+    });
+  });
+}
+
 function shortSha() {
   try {
     return execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], {
@@ -149,13 +204,18 @@ if (stale.length) {
 }
 
 if (targets.length < PACKAGES.length) console.log(`只编 ${targets.join(" / ")}（--only）`);
-const codes = await Promise.all(targets.map((pkg) => npm(pkg, env)));
+const tasks = targets.map((pkg) => npm(pkg, env));
+const rustTask = targets.includes("bridge") ? rustSidecar(env) : null;
+const results = await Promise.all(rustTask ? [...tasks, rustTask] : tasks);
+const codes = results.slice(0, targets.length);
+const rustCode = rustTask ? results[targets.length] : 0;
 const failed = targets.filter((_, i) => codes[i] !== 0);
+if (rustCode !== 0) failed.push("rust");
 if (failed.length) {
   // 并行时别的包挂了，web 可能已经编好：别换上去，旧脑会直接从磁盘把新页面发出去。
   if (targets.includes("web")) discardStage();
   console.error(`✗ 构建失败：${failed.join(" / ")}`);
-  process.exit(codes.find((code) => code) ?? 1);
+  process.exit(rustCode !== 0 ? rustCode : (codes.find((code) => code) ?? 1));
 }
 if (targets.includes("web")) promoteDist();
 

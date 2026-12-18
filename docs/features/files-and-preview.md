@@ -41,6 +41,8 @@
 
 点右上「编辑」就地改，顶上换成 WPS 那条功能区（开始 / 插入 / 页面 / 公式 / 数据 / 视图）：函数、WPS 那套数字格式（含「单位：万元」「中文大写数字」）、色板、格式刷、填充柄拖拽、冻结窗格、筛选与数据验证下拉，`Ctrl+S` 写回原 `.xlsx`（第一次保存留一份 `.bak`，别的表不动）。
 
+简单工作簿（没有条件格式、图片/图表、超链接、批注、筛选/数据验证、未缓存公式等特性）的元信息与窗口读取走 **Rust sidecar**（`rust/sheet-poc/src/sidecar.rs`，Node 客户端 `bridge/src/sheet/rust-sidecar.ts`，结果水合 `bridge/src/sheet/rust-hydrate.ts`）：窗口滚动在 100 万格表上约快 3–5×、峰值内存约为原来的 1/19。`npm start` / `npm run build:bridge` 会自动 `cargo build` 并把二进制放到 `bridge/dist/sheet-sidecar`；机器上没装 Rust 工具链时只警告并跳过。复杂工作簿、sidecar 缺失/崩溃/超时都会自动回退原来的 TS 引擎；排查或对照时可用 `PI_SHEET_RUST=0` 关掉快路径。
+
 做了什么、缺什么、为什么不做，逐条对照在 [docs/SHEET-WPS.md](../SHEET-WPS.md)。
 
 ## 边界

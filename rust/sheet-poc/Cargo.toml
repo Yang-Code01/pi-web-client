@@ -4,6 +4,18 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lib]
+name = "sheet_poc"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sheet-poc"
+path = "src/main.rs"
+
+[[bin]]
+name = "sheet-sidecar"
+path = "src/sidecar.rs"
+
 [dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 quick-xml = "0.38"

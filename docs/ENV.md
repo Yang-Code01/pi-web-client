@@ -31,6 +31,8 @@
 | `PI_WEB_WINDOW_TITLE` | 启动时把浏览器窗口标题设成这个名字（测试实例用它标「测试 t1」） | 自动 |
 | `PI_START_FORCE` | `npm start` 时发现端口被本项目的桥占着，非交互场景下明确授权换掉它 | 关 |
 | `PI_WEB_NO_AUTOINSTALL` | `npm install` 时只装子包依赖，不碰全局的 pi 与扩展（CI 默认这个） | 关 |
+| `PI_SHEET_RUST` | `0` = 关掉表格预览的 Rust sidecar 快路径，回退原 TS 引擎（排错/对照用） | 开 |
+| `PI_SHEET_SIDECAR` | 手动指定 sheet sidecar 可执行文件路径（内部/测试替换用；文件不存在按未找到处理） | 自动找 `bridge/dist/sheet-sidecar` 或 `rust/sheet-poc/target/release/sheet-sidecar` |
 
 ## pi 本体与扩展
 

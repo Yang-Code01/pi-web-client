@@ -1,8 +1,10 @@
-# sheet-poc — 用 Rust 复刻 xlsx 读取引擎的可行性验证
+# sheet-poc — 用 Rust 复刻 xlsx 读取引擎的可行性验证与 bridge sidecar
 
 对应 TS 引擎：`bridge/src/sheet/`（22 个模块，约 8.5k 行；核心读取在 `xlsx.ts` 947 行，加上 `zip.ts`、`struct.ts`、`styles.ts`、`numfmt.ts`、`cf.ts`、`calc.ts`、`functions.ts` 等）。
 
 PoC 只做了**读取链路的核心**：zip 中央目录按需解压 → workbook 元信息/尺寸/tier → 流式解析 sheet XML、只保留窗口内的格 → 输出与 TS `readWindow` 同形的 JSON。用同一批夹具对比，证明瓶颈部分可以明显提速，同时把「要补多少东西才算完整」摆清楚。
+
+**已接入 bridge（2026-12）**：`src/sidecar.rs` 编译成 `sheet-sidecar`，bridge 的 `bridge/src/sheet/index.ts` 对简单工作簿走 Rust 快路径（`rust-sidecar.ts` 通信、`rust-hydrate.ts` 水合），复杂工作簿或 sidecar 异常自动回退 TS 引擎。`npm start` / `npm run build:bridge` 会自动构建并复制二进制到 `bridge/dist/sheet-sidecar`（没装 cargo 就跳过）。开关与路径见 `docs/ENV.md` 的 `PI_SHEET_RUST` / `PI_SHEET_SIDECAR`。
 
 ## 已实现
 
@@ -11,6 +13,7 @@ PoC 只做了**读取链路的核心**：zip 中央目录按需解压 → workbo
   - `read_book`：sheet 列表与关系、维度/`rows`/`cols`/`cells`、`tier`（≤10 万格 full / ≤100 万 light / 更多 none）、共享字符串、合并格、冻结窗格、隐藏行列、列宽/默认行高、`gridLines`、`noCache` 计数。
   - `read_window`：quick-xml 流式扫 sheet XML，只保留窗口内单元格（inlineStr / 共享串 / 数字 / bool / error / 公式原文 / `noCache`），范围不夹回；`tier=none` 直接报错 `sheet_too_big`。
 - `src/main.rs`：`meta <file>`、`window <file> <sheet> <r0> <r1> <c0> <c1>`、`bench <file> <r0> <r1> <c0> <c1>`。
+- `src/sidecar.rs`：给 bridge 用的长驻进程（stdin/stdout JSON 行协议，`open` / `window`；简单工作簿判定 `is_simple`、未实现特性报 `reason` 交给 TS 回退）。
 
 没移植（TS 里仍在、对应差异见下）：样式表 + 数字格式 `numfmt`、条件格式 `cf`、公式求值 `calc`/`functions`、引用资源 `refs`（链接/批注/图片等）、筛选/数据验证、搜索与写入。也就是说：**核心 IO/解析可搬，整包重写工作量不小**。
 
@@ -74,4 +77,4 @@ node --experimental-strip-types rust/sheet-poc/parity.mjs   # 逐格/元信息�
 
 - `node rust/sheet-poc/bench.mjs --no-build`：对照基准表（`--json` 输出原始数据）。
 - `node --experimental-strip-types rust/sheet-poc/parity.mjs`：预期看到 `rich/cond/valid/filter/refs` OK 与 4 类已知差异（`report/styled/formula/calc` 共 10 组）。
-- 本机已有 TS 引擎测试（`bridge/tests` 里的 sheet 相关单测）不受影响，本 PoC 没有改动生产代码。
+- bridge 接入后的回归：`node --experimental-strip-types --test bridge/tests/sheet-rust-unit.mjs`（Rust 快路径与 TS 引擎逐格一致；sidecar 未构建时自动跳过）。`PI_SHEET_RUST=0` 可强制走 TS 引擎做对照。

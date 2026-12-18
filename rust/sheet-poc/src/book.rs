@@ -109,12 +109,28 @@ pub struct WorkbookMeta {
     pub charts: bool,
 }
 
+#[derive(Default, Clone, Debug)]
+pub struct Features {
+    pub cf: bool,
+    pub filter: bool,
+    pub valid: bool,
+    pub drawing: bool,
+    pub hyperlink: bool,
+    pub notes: bool,
+}
+
 pub struct Book {
     pub meta: WorkbookMeta,
     pub parts: HashMap<String, String>,
     pub dir: HashMap<String, Entry>,
     pub tiers: HashMap<String, &'static str>,
+    pub features: HashMap<String, Features>,
+    pub tab_colors: HashMap<String, String>,
+    pub styles_xml: Option<String>,
+    pub theme_xml: Option<String>,
+    pub date1904: bool,
     strings: Option<Vec<String>>,
+    strings_rich: bool,
 }
 
 // ---------- 引用解析 ----------
@@ -526,10 +542,22 @@ fn apply_meta_tag(e: &BytesStart, ex: &mut Extras, seen_view: &mut bool, seen_pa
     }
 }
 
-fn scan_sheet_meta(buf: &[u8], entry: &Entry) -> Result<(Extras, usize)> {
+fn note_feature(e: &BytesStart, f: &mut Features) {
+    match e.name().as_ref() {
+        b"conditionalFormatting" => f.cf = true,
+        b"autoFilter" => f.filter = true,
+        b"dataValidations" => f.valid = true,
+        b"drawing" => f.drawing = true,
+        b"hyperlink" => f.hyperlink = true,
+        _ => {}
+    }
+}
+
+fn scan_sheet_meta(buf: &[u8], entry: &Entry) -> Result<(Extras, usize, Features)> {
     let reader = zip::entry_reader(buf, entry)?;
     let mut xml = Reader::from_reader(BufReader::new(reader));
     let mut ex = Extras::default();
+    let mut feats = Features::default();
     let mut no_cache = 0usize;
     let mut seen_view = false;
     let mut seen_pane = false;
@@ -544,6 +572,7 @@ fn scan_sheet_meta(buf: &[u8], entry: &Entry) -> Result<(Extras, usize)> {
         match xml.read_event_into(&mut xbuf) {
             Ok(Event::Start(e)) => {
                 apply_meta_tag(&e, &mut ex, &mut seen_view, &mut seen_pane);
+                note_feature(&e, &mut feats);
                 match e.name().as_ref() {
                     b"c" => {
                         in_cell = true;
@@ -568,6 +597,7 @@ fn scan_sheet_meta(buf: &[u8], entry: &Entry) -> Result<(Extras, usize)> {
             }
             Ok(Event::Empty(e)) => {
                 apply_meta_tag(&e, &mut ex, &mut seen_view, &mut seen_pane);
+                note_feature(&e, &mut feats);
                 match e.name().as_ref() {
                     b"f" => {
                         if in_cell {
@@ -624,7 +654,7 @@ fn scan_sheet_meta(buf: &[u8], entry: &Entry) -> Result<(Extras, usize)> {
         }
         xbuf.clear();
     }
-    Ok((ex, no_cache))
+    Ok((ex, no_cache, feats))
 }
 
 fn sheet_info(
@@ -694,6 +724,8 @@ pub fn read_book(buf: &[u8]) -> Result<Book> {
     let mut sheets = Vec::new();
     let mut parts = HashMap::new();
     let mut tiers = HashMap::new();
+    let mut features = HashMap::new();
+    let mut tab_colors = HashMap::new();
     for d in decls {
         let Some(part) = rels.get(&d.rid).cloned() else {
             continue;
@@ -702,7 +734,11 @@ pub fn read_book(buf: &[u8]) -> Result<Book> {
             continue;
         };
         let prefix = read_prefix(zip::entry_reader(buf, &entry)?, PREFIX_BYTES);
-        let dim = dimension_of(&String::from_utf8_lossy(&prefix));
+        let prefix_text = String::from_utf8_lossy(&prefix).into_owned();
+        if let Some(tag) = tab_color_tag(&prefix_text) {
+            tab_colors.insert(d.name.clone(), tag);
+        }
+        let dim = dimension_of(&prefix_text);
         let (rows, cols) = match dim {
             Some(x) => x,
             None => {
@@ -714,13 +750,16 @@ pub fn read_book(buf: &[u8]) -> Result<Book> {
         };
         let cells = rows.saturating_mul(cols);
         let tier = tier_of(cells);
-        let (extras, no_cache) = if tier == "none" {
-            (Extras::default(), 0)
+        let (extras, no_cache, mut feats) = if tier == "none" {
+            (Extras::default(), 0, Features::default())
         } else {
-            scan_sheet_meta(buf, &entry).unwrap_or_else(|_| (Extras::default(), 0))
+            scan_sheet_meta(buf, &entry)
+                .unwrap_or_else(|_| (Extras::default(), 0, Features::default()))
         };
+        feats.notes = has_comments_rel(buf, &dir, &part);
         let info = sheet_info(&d.name, rows, cols, &d.state, &extras, no_cache);
         sheets.push(info);
+        features.insert(d.name.clone(), feats);
         parts.insert(d.name.clone(), part);
         tiers.insert(d.name, tier);
     }
@@ -734,25 +773,94 @@ pub fn read_book(buf: &[u8]) -> Result<Book> {
         sheets,
         charts: dir.keys().any(|k| k.starts_with("xl/charts/chart")),
     };
+    let styles_xml = part_text(buf, &dir, "xl/styles.xml");
+    let theme_xml = part_text(buf, &dir, "xl/theme/theme1.xml");
     Ok(Book {
         meta,
         parts,
         dir,
         tiers,
+        features,
+        tab_colors,
+        styles_xml,
+        theme_xml,
+        date1904: workbook_date1904(&workbook),
         strings: None,
+        strings_rich: false,
     })
+}
+
+fn tab_color_tag(xml: &str) -> Option<String> {
+    let start = xml.find("<tabColor")?;
+    let rest = &xml[start + "<tabColor".len()..];
+    let first = rest.chars().next()?;
+    if !(first.is_whitespace() || first == '/' || first == '>') {
+        return None;
+    }
+    let end = rest.find('>')?;
+    Some(format!("<tabColor{}", &rest[..=end]))
+}
+
+fn workbook_date1904(xml: &str) -> bool {
+    let mut reader = Reader::from_reader(xml.as_bytes());
+    let mut x = Vec::new();
+    loop {
+        match reader.read_event_into(&mut x) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                if e.name().as_ref() == b"workbookPr" {
+                    if let Some(v) = attr_value(&e, b"date1904") {
+                        let t = v.trim().to_ascii_lowercase();
+                        return t == "1" || t == "true";
+                    }
+                    return false;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return false,
+            _ => {}
+        }
+        x.clear();
+    }
+}
+
+fn has_comments_rel(buf: &[u8], dir: &HashMap<String, Entry>, part: &str) -> bool {
+    let Some(pos) = part.rfind('/') else {
+        return false;
+    };
+    let rels_name = format!("{}_rels/{}.rels", &part[..=pos], &part[pos + 1..]);
+    let Some(xml) = part_text(buf, dir, &rels_name) else {
+        return false;
+    };
+    let mut reader = Reader::from_reader(xml.as_bytes());
+    let mut x = Vec::new();
+    loop {
+        match reader.read_event_into(&mut x) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                if e.name().as_ref() == b"Relationship" {
+                    if let Some(t) = attr_value(&e, b"Type") {
+                        if t.to_ascii_lowercase().ends_with("/comments") {
+                            return true;
+                        }
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return false,
+            _ => {}
+        }
+        x.clear();
+    }
 }
 
 // ---------- sharedStrings ----------
 
-fn shared_strings(buf: &[u8], dir: &HashMap<String, Entry>) -> Vec<String> {
+fn shared_strings(buf: &[u8], dir: &HashMap<String, Entry>) -> (Vec<String>, bool) {
     let Some(e) = dir.get("xl/sharedStrings.xml") else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
     let Ok(bytes) = zip::entry_bytes(buf, e) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
     let mut out = Vec::new();
+    let mut rich = false;
     let mut reader = Reader::from_reader(bytes.as_slice());
     let mut x = Vec::new();
     let mut in_si = false;
@@ -766,6 +874,7 @@ fn shared_strings(buf: &[u8], dir: &HashMap<String, Entry>) -> Vec<String> {
                     in_si = true;
                     cur.clear();
                 }
+                b"r" if in_si => rich = true,
                 b"rPh" => {
                     rph += 1;
                 }
@@ -782,6 +891,11 @@ fn shared_strings(buf: &[u8], dir: &HashMap<String, Entry>) -> Vec<String> {
                 }
                 _ => {}
             },
+            Ok(Event::Empty(ev)) => {
+                if in_si && ev.name().as_ref() == b"r" {
+                    rich = true;
+                }
+            }
             Ok(Event::Text(t)) => {
                 if in_si && in_t && rph == 0 {
                     cur.push_str(&text_of(&t));
@@ -802,7 +916,23 @@ fn shared_strings(buf: &[u8], dir: &HashMap<String, Entry>) -> Vec<String> {
         }
         x.clear();
     }
-    out
+    (out, rich)
+}
+
+impl Book {
+    /// 确保共享字符串已解析；返回是否含富文本 run。
+    pub fn ensure_strings(&mut self, buf: &[u8]) -> bool {
+        if self.strings.is_none() {
+            let (list, rich) = shared_strings(buf, &self.dir);
+            self.strings = Some(list);
+            self.strings_rich = rich;
+        }
+        self.strings_rich
+    }
+
+    pub fn strings(&self) -> &[String] {
+        self.strings.as_deref().unwrap_or(&[])
+    }
 }
 
 // ---------- window ----------
@@ -811,6 +941,7 @@ struct CellParse {
     r: usize,
     c: usize,
     kind: String,
+    styled: f64,
     v: String,
     f: String,
     inline_text: String,
@@ -818,15 +949,15 @@ struct CellParse {
     in_f: bool,
     in_is: bool,
     in_t: bool,
-    rph: usize,
 }
 
 impl CellParse {
-    fn new(r: usize, c: usize, kind: String) -> Self {
+    fn new(r: usize, c: usize, kind: String, styled: f64) -> Self {
         CellParse {
             r,
             c,
             kind,
+            styled,
             v: String::new(),
             f: String::new(),
             inline_text: String::new(),
@@ -834,7 +965,6 @@ impl CellParse {
             in_f: false,
             in_is: false,
             in_t: false,
-            rph: 0,
         }
     }
 }
@@ -852,11 +982,342 @@ impl<R: Read> Read for CountingReader<R> {
     }
 }
 
-fn build_wire_cell(c: CellParse, strings: &[String]) -> Option<WireCell> {
+#[derive(Serialize, Clone, Debug)]
+pub struct RawCell {
+    pub r: usize,
+    pub c: usize,
+    pub k: String,
+    pub cached: bool,
+    pub v: String,
+    pub f: String,
+    pub inline: String,
+    pub s: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub st: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct RawRow {
+    pub r: usize,
+    pub cells: Vec<RawCell>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct RawWindow {
+    pub rows: Vec<RawRow>,
+    pub bytes: u64,
+    pub part_bytes: u64,
+}
+
+fn styled_attr(e: &BytesStart) -> f64 {
+    let Some(v) = attr_value(e, b"s") else {
+        return 0.0; // Number("") = 0，与 TS 的默认 style 0 对齐
+    };
+    let t = v.trim();
+    if t.is_empty() {
+        return 0.0;
+    }
+    match t.parse::<f64>() {
+        Ok(n) if n.is_finite() && n <= 4095.0 => n,
+        _ => -1.0,
+    }
+}
+
+fn raw_from_parse(p: CellParse) -> RawCell {
+    let cached = !p.v.trim().is_empty();
+    RawCell {
+        r: p.r,
+        c: p.c,
+        k: p.kind,
+        cached,
+        v: p.v,
+        f: p.f.trim().to_string(),
+        inline: p.inline_text,
+        s: p.styled,
+        st: None,
+    }
+}
+
+fn scan_raw(
+    buf: &[u8],
+    entry: &Entry,
+    r0: usize,
+    r1: usize,
+    c0: usize,
+    c1: usize,
+) -> Result<RawWindow> {
+    let part_bytes = entry.size as u64;
+    let counting = Rc::new(Cell::new(0u64));
+    let inner = zip::entry_reader(buf, entry)?;
+    let counted = CountingReader {
+        inner,
+        count: counting.clone(),
+    };
+    let mut xml = Reader::from_reader(BufReader::with_capacity(64 * 1024, counted));
+    let mut xbuf = Vec::new();
+    let mut rows: Vec<RawRow> = Vec::new();
+    let mut cur_cells: Vec<RawCell> = Vec::new();
+    let mut cur_row: Option<usize> = None;
+    let mut row_visible = false;
+    let mut cell: Option<CellParse> = None;
+
+    'events: loop {
+        match xml.read_event_into(&mut xbuf) {
+            Ok(Event::Start(e)) => match e.name().as_ref() {
+                b"row" => {
+                    let idx = attr_f64(&e, b"r").and_then(|v| {
+                        let i = v - 1.0;
+                        if i >= 0.0 {
+                            Some(i as usize)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(i) = idx {
+                        if i > r1 {
+                            break 'events;
+                        }
+                        cur_row = Some(i);
+                        cur_cells.clear();
+                        row_visible = i >= r0;
+                    } else {
+                        cur_row = None;
+                        row_visible = false;
+                    }
+                }
+                b"c" => {
+                    if let Some(row_idx) = cur_row {
+                        if row_visible {
+                            let kind = attr_value(&e, b"t").unwrap_or_else(|| "n".to_string());
+                            let pos = attr_value(&e, b"r").and_then(|r| parse_ref(&r));
+                            match pos {
+                                Some((pr, pc)) if pr == row_idx && pc >= c0 && pc <= c1 => {
+                                    cell = Some(CellParse::new(pr, pc, kind, styled_attr(&e)));
+                                }
+                                _ => cell = None,
+                            }
+                        } else {
+                            cell = None;
+                        }
+                    } else {
+                        cell = None;
+                    }
+                }
+                b"v" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_v = true;
+                    }
+                }
+                b"f" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_f = true;
+                    }
+                }
+                b"is" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_is = true;
+                    }
+                }
+                b"t" => {
+                    if let Some(c) = cell.as_mut() {
+                        if c.in_is {
+                            c.in_t = true;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::Empty(e)) => match e.name().as_ref() {
+                b"row" => {
+                    if let Some(v) = attr_f64(&e, b"r") {
+                        if v - 1.0 > r1 as f64 {
+                            break 'events;
+                        }
+                    }
+                }
+                b"c" => {
+                    if let Some(row_idx) = cur_row {
+                        if row_visible {
+                            let kind = attr_value(&e, b"t").unwrap_or_else(|| "n".to_string());
+                            let pos = attr_value(&e, b"r").and_then(|r| parse_ref(&r));
+                            if let Some((pr, pc)) = pos {
+                                if pr == row_idx && pc >= c0 && pc <= c1 {
+                                    let p = CellParse::new(pr, pc, kind, styled_attr(&e));
+                                    cur_cells.push(raw_from_parse(p));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::End(e)) => match e.name().as_ref() {
+                b"t" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_t = false;
+                    }
+                }
+                b"is" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_is = false;
+                        c.in_t = false;
+                    }
+                }
+                b"v" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_v = false;
+                    }
+                }
+                b"f" => {
+                    if let Some(c) = cell.as_mut() {
+                        c.in_f = false;
+                    }
+                }
+                b"c" => {
+                    if let Some(p) = cell.take() {
+                        cur_cells.push(raw_from_parse(p));
+                    }
+                }
+                b"row" => {
+                    if let Some(i) = cur_row {
+                        if row_visible && !cur_cells.is_empty() {
+                            rows.push(RawRow {
+                                r: i,
+                                cells: std::mem::take(&mut cur_cells),
+                            });
+                        }
+                    }
+                    cur_row = None;
+                    row_visible = false;
+                    cur_cells.clear();
+                }
+                _ => {}
+            },
+            Ok(Event::Text(t)) => {
+                if let Some(c) = cell.as_mut() {
+                    if c.in_v {
+                        c.v.push_str(&text_of(&t));
+                    } else if c.in_f {
+                        c.f.push_str(&text_of(&t));
+                    } else if c.in_is && c.in_t {
+                        c.inline_text.push_str(&text_of(&t));
+                    }
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if let Some(c) = cell.as_mut() {
+                    if c.in_v {
+                        c.v.push_str(&ref_text(&r));
+                    } else if c.in_f {
+                        c.f.push_str(&ref_text(&r));
+                    } else if c.in_is && c.in_t {
+                        c.inline_text.push_str(&ref_text(&r));
+                    }
+                }
+            }
+            Ok(Event::CData(c)) => {
+                if let Some(cell_p) = cell.as_mut() {
+                    if cell_p.in_v {
+                        cell_p.v.push_str(&String::from_utf8_lossy(&c));
+                    } else if cell_p.in_f {
+                        cell_p.f.push_str(&String::from_utf8_lossy(&c));
+                    } else if cell_p.in_is && cell_p.in_t {
+                        cell_p.inline_text.push_str(&String::from_utf8_lossy(&c));
+                    }
+                }
+            }
+            Ok(Event::Eof) => break 'events,
+            Err(e) => return Err(format!("sheet_decode: 这个文件解不开：{e}")),
+            _ => {}
+        }
+        xbuf.clear();
+    }
+    Ok(RawWindow {
+        rows,
+        bytes: counting.get(),
+        part_bytes,
+    })
+}
+
+fn js_string_index(s: &str) -> Option<usize> {
+    let t = s.trim();
+    if t.is_empty() {
+        return Some(0);
+    }
+    let n: f64 = t.parse().ok()?;
+    if !n.is_finite() || n < 0.0 || n.fract() != 0.0 || n > 4_294_967_295.0 {
+        return None;
+    }
+    Some(n as usize)
+}
+
+/// 给窗口内引用共享字符串的格子补上 st；遇到富文本返回 unsupported 让上层回退 TS。
+pub fn read_window_raw(
+    book: &mut Book,
+    buf: &[u8],
+    sheet: &str,
+    r0: usize,
+    r1: usize,
+    c0: usize,
+    c1: usize,
+) -> Result<RawWindow> {
+    let info = book
+        .meta
+        .sheets
+        .iter()
+        .find(|s| s.name == sheet)
+        .ok_or_else(|| "sheet_missing: 找不到这张工作表".to_string())?;
+    let tier = *book.tiers.get(sheet).unwrap_or(&info.tier);
+    if tier == "none" {
+        return Err("sheet_too_big: 这张表太大，不在这里滚".into());
+    }
+    let part = book
+        .parts
+        .get(sheet)
+        .ok_or_else(|| "sheet_missing: 找不到这张工作表".to_string())?;
+    let entry = book
+        .dir
+        .get(part)
+        .cloned()
+        .ok_or_else(|| "sheet_unsupported: 找不到工作表内容".to_string())?;
+    let mut scan = scan_raw(buf, &entry, r0, r1, c0, c1)?;
+    let needs_strings = scan
+        .rows
+        .iter()
+        .flat_map(|r| r.cells.iter())
+        .any(|c| c.k == "s" && c.cached);
+    if needs_strings {
+        if book.ensure_strings(buf) {
+            return Err("unsupported:rich text".into());
+        }
+        let mut resolved: Vec<(usize, usize, String)> = Vec::new();
+        for row in &scan.rows {
+            for c in &row.cells {
+                if c.k == "s" && c.cached {
+                    if let Some(idx) = js_string_index(&c.v) {
+                        if let Some(st) = book.strings().get(idx) {
+                            resolved.push((c.r, c.c, st.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        for (r, c, st) in resolved {
+            if let Some(row) = scan.rows.iter_mut().find(|row| row.r == r) {
+                if let Some(cell) = row.cells.iter_mut().find(|cell| cell.c == c) {
+                    cell.st = Some(st);
+                }
+            }
+        }
+    }
+    Ok(scan)
+}
+
+fn wire_from_raw(c: RawCell, strings: &[String]) -> Option<WireCell> {
     let raw_v = c.v.trim().to_string();
     let cached = !raw_v.is_empty();
     let mut decoded: Option<(&'static str, String, Option<f64>)> = None;
-    match c.kind.as_str() {
+    match c.k.as_str() {
         "s" => {
             if cached {
                 if let Ok(idx) = raw_v.parse::<usize>() {
@@ -866,7 +1327,7 @@ fn build_wire_cell(c: CellParse, strings: &[String]) -> Option<WireCell> {
                 }
             }
         }
-        "inlineStr" => decoded = Some(("s", c.inline_text.clone(), None)),
+        "inlineStr" => decoded = Some(("s", c.inline.clone(), None)),
         "str" => decoded = Some(("s", raw_v.clone(), None)),
         "b" => {
             decoded = Some((
@@ -935,10 +1396,6 @@ pub fn read_window(
     c0: usize,
     c1: usize,
 ) -> Result<SheetWindow> {
-    if book.strings.is_none() {
-        book.strings = Some(shared_strings(buf, &book.dir));
-    }
-    let strings = book.strings.as_ref().unwrap();
     let info = book
         .meta
         .sheets
@@ -958,210 +1415,20 @@ pub fn read_window(
         .get(part)
         .cloned()
         .ok_or_else(|| "sheet_unsupported: 找不到工作表内容".to_string())?;
-    let part_bytes = entry.size as u64;
-
-    let counting = Rc::new(Cell::new(0u64));
-    let inner = zip::entry_reader(buf, &entry)?;
-    let counted = CountingReader {
-        inner,
-        count: counting.clone(),
-    };
-    let mut xml = Reader::from_reader(BufReader::with_capacity(64 * 1024, counted));
-    let mut xbuf = Vec::new();
-    let mut rows: Vec<WireRow> = Vec::new();
-    let mut cur_cells: Vec<WireCell> = Vec::new();
-    let mut cur_row: Option<usize> = None;
-    let mut row_visible = false;
-    let mut cell: Option<CellParse> = None;
-
-    'events: loop {
-        match xml.read_event_into(&mut xbuf) {
-            Ok(Event::Start(e)) => match e.name().as_ref() {
-                b"row" => {
-                    let idx = attr_f64(&e, b"r").and_then(|v| {
-                        let i = v - 1.0;
-                        if i >= 0.0 {
-                            Some(i as usize)
-                        } else {
-                            None
-                        }
-                    });
-                    if let Some(i) = idx {
-                        if i > r1 {
-                            break 'events;
-                        }
-                        cur_row = Some(i);
-                        cur_cells.clear();
-                        row_visible = i >= r0;
-                    } else {
-                        cur_row = None;
-                        row_visible = false;
-                    }
-                }
-                b"c" => {
-                    if let Some(row_idx) = cur_row {
-                        if row_visible {
-                            let kind = attr_value(&e, b"t").unwrap_or_else(|| "n".to_string());
-                            let pos = attr_value(&e, b"r").and_then(|r| parse_ref(&r));
-                            match pos {
-                                Some((pr, pc)) if pr == row_idx && pc >= c0 && pc <= c1 => {
-                                    cell = Some(CellParse::new(pr, pc, kind));
-                                }
-                                _ => cell = None,
-                            }
-                        } else {
-                            cell = None;
-                        }
-                    } else {
-                        cell = None;
-                    }
-                }
-                b"v" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_v = true;
-                    }
-                }
-                b"f" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_f = true;
-                    }
-                }
-                b"is" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_is = true;
-                    }
-                }
-                b"t" => {
-                    if let Some(c) = cell.as_mut() {
-                        if c.in_is {
-                            c.in_t = true;
-                        }
-                    }
-                }
-                b"rPh" => {
-                    if let Some(c) = cell.as_mut() {
-                        if c.in_is {
-                            c.rph += 1;
-                        }
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::Empty(e)) => match e.name().as_ref() {
-                b"row" => {
-                    if let Some(v) = attr_f64(&e, b"r") {
-                        if v - 1.0 > r1 as f64 {
-                            break 'events;
-                        }
-                    }
-                }
-                b"c" => {
-                    if let Some(row_idx) = cur_row {
-                        if row_visible {
-                            let kind = attr_value(&e, b"t").unwrap_or_else(|| "n".to_string());
-                            let pos = attr_value(&e, b"r").and_then(|r| parse_ref(&r));
-                            if let Some((pr, pc)) = pos {
-                                if pr == row_idx && pc >= c0 && pc <= c1 {
-                                    let p = CellParse::new(pr, pc, kind);
-                                    if let Some(wc) = build_wire_cell(p, strings) {
-                                        cur_cells.push(wc);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::End(e)) => match e.name().as_ref() {
-                b"t" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_t = false;
-                    }
-                }
-                b"rPh" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.rph = c.rph.saturating_sub(1);
-                    }
-                }
-                b"is" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_is = false;
-                        c.in_t = false;
-                    }
-                }
-                b"v" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_v = false;
-                    }
-                }
-                b"f" => {
-                    if let Some(c) = cell.as_mut() {
-                        c.in_f = false;
-                    }
-                }
-                b"c" => {
-                    if let Some(p) = cell.take() {
-                        if let Some(wc) = build_wire_cell(p, strings) {
-                            cur_cells.push(wc);
-                        }
-                    }
-                }
-                b"row" => {
-                    if let Some(i) = cur_row {
-                        if row_visible && !cur_cells.is_empty() {
-                            rows.push(WireRow {
-                                r: i,
-                                cells: std::mem::take(&mut cur_cells),
-                            });
-                        }
-                    }
-                    cur_row = None;
-                    row_visible = false;
-                    cur_cells.clear();
-                }
-                _ => {}
-            },
-            Ok(Event::Text(t)) => {
-                if let Some(c) = cell.as_mut() {
-                    if c.in_v {
-                        c.v.push_str(&text_of(&t));
-                    } else if c.in_f {
-                        c.f.push_str(&text_of(&t));
-                    } else if c.in_is && c.in_t && c.rph == 0 {
-                        c.inline_text.push_str(&text_of(&t));
-                    }
-                }
-            }
-            Ok(Event::GeneralRef(r)) => {
-                if let Some(c) = cell.as_mut() {
-                    if c.in_v {
-                        c.v.push_str(&ref_text(&r));
-                    } else if c.in_f {
-                        c.f.push_str(&ref_text(&r));
-                    } else if c.in_is && c.in_t && c.rph == 0 {
-                        c.inline_text.push_str(&ref_text(&r));
-                    }
-                }
-            }
-            Ok(Event::CData(c)) => {
-                if let Some(cell_p) = cell.as_mut() {
-                    if cell_p.in_v {
-                        cell_p.v.push_str(&String::from_utf8_lossy(&c));
-                    } else if cell_p.in_f {
-                        cell_p.f.push_str(&String::from_utf8_lossy(&c));
-                    } else if cell_p.in_is && cell_p.in_t && cell_p.rph == 0 {
-                        cell_p.inline_text.push_str(&String::from_utf8_lossy(&c));
-                    }
-                }
-            }
-            Ok(Event::Eof) => break 'events,
-            Err(e) => return Err(format!("sheet_decode: 这个文件解不开：{e}")),
-            _ => {}
+    book.ensure_strings(buf);
+    let scan = scan_raw(buf, &entry, r0, r1, c0, c1)?;
+    let strings = book.strings();
+    let mut rows = Vec::new();
+    for rr in scan.rows {
+        let cells: Vec<WireCell> = rr
+            .cells
+            .into_iter()
+            .filter_map(|c| wire_from_raw(c, strings))
+            .collect();
+        if !cells.is_empty() {
+            rows.push(WireRow { r: rr.r, cells });
         }
-        xbuf.clear();
     }
-    let bytes = counting.get();
     Ok(SheetWindow {
         sheet: sheet.to_string(),
         r0,
@@ -1169,7 +1436,7 @@ pub fn read_window(
         c0,
         c1,
         rows,
-        bytes,
-        part_bytes,
+        bytes: scan.bytes,
+        part_bytes: scan.part_bytes,
     })
 }
