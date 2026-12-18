@@ -1,5 +1,5 @@
 /**
- * 局域网市场 · git 技能分发的协议形状（issue #1027 / D585，设计稿 docs/lan-market-git-skills.md）。
+ * 局域网市场 · git 技能分发的协议形状（issue #1027 / D606，设计稿 docs/lan-market-git-skills.md）。
  *
  * PR①（协议与存储）只放两样东西：git 条目的元数据形状 `MarketGitRef` 与它的门禁 `normalizeGitRef`。
  * market-lan.ts 已超体积预算，新形状一律住这里；安装 / 发布 / 枚举链路（PR②③④）也各自成模块。

@@ -5,8 +5,8 @@
  * 同一仓库名在多个载体出现时，非 mirror 的那份是主载体；主不可达时用 mirror 的 commit 与内容。
  * 枚举结果按协议 §6 双写进本机 peer manifest（publisher 用 `git:<org>`），旧节点照样看见、可见不可装。
  */
-import crypto from "node:crypto";
 import type { PeerHost } from "./peer.ts";
+import { frameOf, recordDigest } from "./market-wire.ts";
 import { frontmatter } from "./skills.ts";
 import { carrierToken, readMarketGitConfig } from "./market-git-config.ts";
 import type { MarketGitCarrier } from "./market-git-config.ts";
@@ -20,11 +20,6 @@ interface Candidate {
   carrier: MarketGitCarrier;
   token: string;
   repo: GiteaRepo;
-}
-
-function digestWithoutSha(rec: MarketRecord): string {
-  const { sha256: _ignored, ...rest } = rec;
-  return crypto.createHash("sha256").update(JSON.stringify(rest), "utf8").digest("hex");
 }
 
 function hostOf(url: string): string {
@@ -155,7 +150,7 @@ async function recordFor(org: string, name: string, rows: Candidate[]): Promise<
     notes: "",
     git: { url: primaryClone, commit: read.commit },
   };
-  rec.sha256 = digestWithoutSha(rec);
+  rec.sha256 = recordDigest(rec);
   return rec;
 }
 
@@ -172,13 +167,6 @@ async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>
   return out;
 }
 
-function frameOf(manifest: unknown): Buffer {
-  const json = Buffer.from(JSON.stringify(manifest), "utf8");
-  const head = Buffer.alloc(4);
-  head.writeUInt32BE(json.length, 0);
-  return Buffer.concat([head, json]);
-}
-
 /** 把枚举到的 git 条目双写进本机 peer manifest（mirror 动作，publisher 不是本机 nodeId 也能落）。 */
 async function dualWrite(host: PeerHost, records: MarketRecord[]): Promise<void> {
   for (const rec of records) {
@@ -188,6 +176,121 @@ async function dualWrite(host: PeerHost, records: MarketRecord[]): Promise<void>
       /* 本机 peer 不可用时不影响本次列表；下次打开再双写 */
     }
   }
+}
+
+interface LocalRow {
+  publisher: string;
+  id: string;
+  version: number;
+  at: number;
+  delivery?: string;
+}
+
+function rowsOf(raw: unknown): LocalRow[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LocalRow[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const o = item as Record<string, unknown>;
+    const publisher = typeof o.publisher === "string" ? o.publisher : "";
+    const id = typeof o.id === "string" ? o.id : "";
+    if (!publisher || !id) continue;
+    out.push({
+      publisher,
+      id,
+      version: typeof o.version === "number" && Number.isFinite(o.version) ? o.version : 0,
+      at: typeof o.at === "number" && Number.isFinite(o.at) ? o.at : 0,
+      delivery: typeof o.delivery === "string" ? o.delivery : undefined,
+    });
+  }
+  return out;
+}
+
+function keyOfGit(publisher: string, id: string): string {
+  return `${publisher}\u0000${id}`;
+}
+
+function tombMapOf(tombstones: LocalRow[]): Map<string, LocalRow> {
+  const out = new Map<string, LocalRow>();
+  for (const tomb of tombstones) {
+    const k = keyOfGit(tomb.publisher, tomb.id);
+    const prev = out.get(k);
+    if (!prev || tomb.version > prev.version || (tomb.version === prev.version && tomb.at > prev.at)) {
+      out.set(k, tomb);
+    }
+  }
+  return out;
+}
+
+function liftAboveTombstones(
+  records: MarketRecord[],
+  published: LocalRow[],
+  tombByKey: Map<string, LocalRow>,
+): MarketRecord[] {
+  const toWrite: MarketRecord[] = [];
+  for (const rec of records) {
+    const tomb = tombByKey.get(keyOfGit(rec.publisher, rec.id));
+    if (tomb && (rec.version < tomb.version || (rec.version === tomb.version && rec.at <= tomb.at))) {
+      rec.version = tomb.version + 1;
+      rec.at = Math.max(tomb.at + 1, rec.at);
+      rec.sha256 = recordDigest(rec);
+    }
+    const same = published.some(
+      (p) => p.publisher === rec.publisher && p.id === rec.id && p.version === rec.version && p.at === rec.at,
+    );
+    if (!same) toWrite.push(rec);
+  }
+  return toWrite;
+}
+
+async function cleanupStale(
+  host: PeerHost,
+  prefix: string,
+  published: LocalRow[],
+  present: Set<string>,
+  tombByKey: Map<string, LocalRow>,
+): Promise<void> {
+  for (const old of published) {
+    if (old.publisher !== prefix || old.delivery !== "git") continue;
+    const k = keyOfGit(old.publisher, old.id);
+    if (present.has(k)) continue;
+    const tomb = tombByKey.get(k);
+    if (tomb && (tomb.version > old.version || (tomb.version === old.version && tomb.at >= old.at))) continue;
+    const frame = {
+      schema: SCHEMA,
+      action: "delete",
+      publisher: old.publisher,
+      id: old.id,
+      version: old.version + 1,
+      at: Math.max(Date.now(), old.at + 1),
+    };
+    try {
+      await host.marketPublishLocal(frameOf(frame));
+    } catch {
+      /* 下次打开再清理 */
+    }
+  }
+}
+
+/**
+ * 枚举结果同步进本机 peer manifest：
+ * - 仍在的仓库：写 mirror 记录；本地已有墓碑且压着它时把 version/at 抬到墓碑之上（unarchive / 改名复活）。
+ * - 这次没枚举到的 git:<org> 旧记录：发 delete 墓碑，否则 archive / 删仓后市场页仍会从本机 manifest 读到它。
+ */
+async function syncManifest(host: PeerHost, org: string, records: MarketRecord[]): Promise<void> {
+  let raw: unknown = {};
+  try {
+    raw = await host.marketManifestLocal();
+  } catch {
+    /* 读不到本机 manifest 时只做双写，不做清理 */
+  }
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const published = rowsOf(obj.published);
+  const tombByKey = tombMapOf(rowsOf(obj.tombstones));
+  const toWrite = liftAboveTombstones(records, published, tombByKey);
+  if (toWrite.length) await dualWrite(host, toWrite);
+  const present = new Set(records.map((r) => keyOfGit(r.publisher, r.id)));
+  await cleanupStale(host, `git:${org}`.slice(0, 200), published, present, tombByKey);
 }
 
 export interface GitCatalogResult {
@@ -211,6 +314,6 @@ export async function listGitCatalog(host?: PeerHost): Promise<GitCatalogResult>
     }
   });
   const out = records.filter((r): r is MarketRecord => Boolean(r));
-  if (host && out.length) await dualWrite(host, out);
+  if (host) await syncManifest(host, cfg.org, out);
   return { records: out, errors };
 }

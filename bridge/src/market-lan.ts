@@ -22,6 +22,8 @@ import { dropLedger, installedAll, marketRoot, putLedger, writeMeta, type Instal
 import { installE2eCase, normalizeE2e, packE2eCase, removeE2eCase, type MarketE2e } from "./market-e2e.ts";
 import { installGitSkill } from "./market-git-install.ts";
 import { listGitCatalog } from "./market-git-catalog.ts";
+import { cacheDirFor, gitIsAncestor } from "./market-git-remote.ts";
+import { frameOf, recordDigest } from "./market-wire.ts";
 export { marketSources, type MarketSourceItem, type MarketSources } from "./market-sources.ts";
 
 export const MARKET_SCHEMA = "pi-lan-market/1";
@@ -57,7 +59,7 @@ export interface MarketRecord {
   config?: Record<string, unknown>;
   requiredVars?: string[];
   e2e?: MarketE2e;
-  /** git 技能才有（issue #1027 / D585）：仓库 URL + 快照时的 commit。 */
+  /** git 技能才有（issue #1027 / D606）：仓库 URL + 快照时的 commit。 */
   git?: MarketGitRef;
 }
 export interface MarketTombstone {
@@ -180,12 +182,6 @@ function normalizeTomb(raw: any): MarketTombstone {
     at: num(raw?.at) || 0,
   };
 }
-/** 无字节条目（source-ref / config-fragment）的 sha256：规范 manifest JSON 去掉 sha256 字段。 */
-export function recordDigest(rec: MarketRecord): string {
-  const { sha256: _ignored, ...rest } = rec;
-  return sha(Buffer.from(JSON.stringify(rest), "utf8"));
-}
-
 /* ---------------------------------------------------------------- 清单拉取与合并 */
 
 interface OnlineNode extends MarketProvider {
@@ -320,6 +316,13 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       ...(gitStale ? { gitStale } : {}),
     });
   }
+  for (const it of items) {
+    if (it.delivery !== "git" || !it.installed || !it.hasUpdate || !it.git) continue;
+    const mine = installed.find((r) => keyOf(r.publisher, r.id) === it.key);
+    if (!mine?.git) continue;
+    const ahead = await gitIsAncestor(cacheDirFor(mine.publisher, mine.id), mine.git.commit, it.git.commit);
+    if (ahead === false) it.hasUpdate = false;
+  }
   items.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 
   // R7：把在线节点清单里见过、本机还没有的墓碑回灌本机 peer。
@@ -378,12 +381,6 @@ export interface PublishInput {
   };
   scope: "global" | "project";
   cwd: string | null;
-}
-function frameOf(manifest: unknown, zip: Buffer<ArrayBufferLike>): Buffer<ArrayBufferLike> {
-  const json = Buffer.from(JSON.stringify(manifest), "utf8");
-  const head = Buffer.alloc(4);
-  head.writeUInt32BE(json.length, 0);
-  return Buffer.concat([head, json, zip]);
 }
 /** MCP 配置片段：去掉本机私密值，只留 ${VAR} 占位符，并列出需要填的变量。 */
 function mcpFragment(file: string, name: string): { config: Record<string, unknown>; requiredVars: string[] } {

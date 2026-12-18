@@ -12,6 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { redactGitError } from "./gitremote.ts";
+import { giteaCurrentUser } from "./market-git-api.ts";
+import type { MarketGitCarrier } from "./market-git-config.ts";
 import { statePath } from "./paths.ts";
 
 export interface GitAuth {
@@ -71,6 +73,37 @@ async function runGit(
 export function gitFailure(res: GitRunResult, fallback: string): string {
   const line = redactGitError(res.stderr) || redactGitError(res.stdout);
   return line || fallback;
+}
+
+/** token → Gitea 用户名 → Basic 头；用户名拿不到时退到 oauth2（权限错误留给 git / API 直说）。 */
+export async function gitAuthFor(
+  carrier: MarketGitCarrier,
+  token: string,
+  users?: Map<string, string>,
+): Promise<GitAuth> {
+  let username = users?.get(carrier.id) ?? "";
+  if (!username) {
+    try {
+      username = (await giteaCurrentUser(carrier, token)).login;
+    } catch {
+      username = "oauth2";
+    }
+    if (username && users) users.set(carrier.id, username);
+  }
+  return { token, username: username || "oauth2" };
+}
+
+/** ancestor 是否是 descendant 的祖先；对象不全时返回 undefined（调用方再决定保守策略）。 */
+export async function gitIsAncestor(
+  cacheDir: string,
+  ancestor: string,
+  descendant: string,
+): Promise<boolean | undefined> {
+  if (!(await cacheHasCommit(cacheDir, ancestor)) || !(await cacheHasCommit(cacheDir, descendant))) return undefined;
+  const res = await runGit(["-C", cacheDir, "merge-base", "--is-ancestor", ancestor, descendant]);
+  if (res.code === 0) return true;
+  if (res.code === 1) return false;
+  return undefined;
 }
 
 export function cacheDirFor(publisher: string, id: string): string {

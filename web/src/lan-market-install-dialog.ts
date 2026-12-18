@@ -67,7 +67,7 @@ export function openLanInstallDialog(o: LanInstallDialogOpts): void {
   };
   const title = el("h2", "", tr("确认安装「{p1}」", { p1: it.name || it.id }));
   title.style.margin = "0";
-  title.style.fontSize = "16px";
+  title.style.fontSize = "15px";
   form.append(title, ...factsOf(it).map((t) => el("p", "settings-hint", t)));
   if (it.delivery === "git" && it.git) {
     const link = el("a", "settings-hint", tr("在 Gitea 打开仓库与协作者设置"));

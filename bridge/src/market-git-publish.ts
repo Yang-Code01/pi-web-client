@@ -12,9 +12,9 @@ import path from "node:path";
 import { carrierToken, readMarketGitConfig } from "./market-git-config.ts";
 import type { MarketGitCarrier, MarketGitConfig } from "./market-git-config.ts";
 import {
+  giteaCloneUrl,
   giteaCreateMirror,
   giteaCreateOrgRepo,
-  giteaCurrentUser,
   giteaGetRepo,
   giteaSyncMirror,
   type GiteaRepo,
@@ -23,6 +23,7 @@ import {
   clearWorktree,
   cloneWorkingTree,
   copySkillInto,
+  gitAuthFor,
   gitCommit,
   gitHead,
   gitPushBranch,
@@ -66,6 +67,7 @@ interface ResolvedInput {
   id: string;
   sourceDir: string;
   selected: MarketGitCarrier[];
+  skillText: string;
 }
 
 function text(v: unknown): string {
@@ -95,12 +97,12 @@ function resolveInput(input: GitPublishInput, cfg: MarketGitConfig): ResolvedInp
   }
   const selected = selectCarriers(cfg, input.carrierIds);
   if (!selected.length) return { error: "请至少勾选一个载体" };
-  return { id, sourceDir, selected };
-}
-
-function cloneUrlFor(carrier: MarketGitCarrier, org: string, name: string, repo: GiteaRepo | null): string {
-  if (repo?.clone_url) return repo.clone_url;
-  return `${carrier.url}/${encodeURIComponent(org)}/${encodeURIComponent(name)}.git`;
+  const skillFile = path.join(sourceDir, "SKILL.md");
+  if (!fs.existsSync(skillFile) || !fs.statSync(skillFile).isFile()) {
+    return { error: "技能目录根要有 SKILL.md（市场元数据写在它的 frontmatter 里）" };
+  }
+  const skillText = fs.readFileSync(skillFile, "utf8");
+  return { id, sourceDir, selected, skillText };
 }
 
 async function loadStates(carriers: MarketGitCarrier[], org: string, id: string): Promise<CarrierState[]> {
@@ -113,15 +115,9 @@ async function loadStates(carriers: MarketGitCarrier[], org: string, id: string)
       throw new Error(`读取 ${carrier.url} 的 PAT 失败：${String((err as Error)?.message ?? err)}`, { cause: err });
     }
     if (!token) throw new Error(`载体 ${carrier.url} 还没配置 PAT（设置 → 插件与 MCP → Git 载体）`);
-    let login = "oauth2";
-    try {
-      const me = await giteaCurrentUser(carrier, token);
-      if (me.login) login = me.login;
-    } catch {
-      /* 用户信息拿不到时退到 oauth2，API 权限错误留给后续步骤直说 */
-    }
+    const auth = await gitAuthFor(carrier, token);
     const repo = await giteaGetRepo(carrier, org, id, token);
-    states.push({ carrier, token, login, repo });
+    states.push({ carrier, token, login: auth.username ?? "oauth2", repo });
   }
   return states;
 }
@@ -139,7 +135,7 @@ function pickPrimary(states: CarrierState[], org: string, id: string): { primary
     if (mirror?.repo?.original_url) {
       const hit = states.find(
         (s) =>
-          cloneUrlFor(s.carrier, org, id, s.repo) === mirror.repo?.original_url ||
+          giteaCloneUrl(s.carrier, org, id, s.repo?.clone_url) === mirror.repo?.original_url ||
           s.carrier.url === mirror.repo?.original_url,
       );
       primary = hit ?? mirror;
@@ -162,7 +158,7 @@ async function preparePrimary(
     primary.repo = repo;
   }
   const branch = repo.default_branch || "main";
-  const cloneUrl = cloneUrlFor(primary.carrier, org, id, repo);
+  const cloneUrl = giteaCloneUrl(primary.carrier, org, id, repo.clone_url);
   const auth: GitAuth = { token: primary.token, username: primary.login };
   const cloned =
     created || repo.empty
@@ -173,10 +169,6 @@ async function preparePrimary(
 }
 
 function writeSkillMd(workDir: string, sourceDir: string, fields: SkillMarketFields): { ok: boolean; error?: string } {
-  const skillFile = path.join(sourceDir, "SKILL.md");
-  if (!fs.existsSync(skillFile) || !fs.statSync(skillFile).isFile()) {
-    return { ok: false, error: "技能目录根要有 SKILL.md（市场元数据写在它的 frontmatter 里）" };
-  }
   clearWorktree(workDir);
   copySkillInto(sourceDir, workDir);
   const targetFile = path.join(workDir, "SKILL.md");
@@ -226,11 +218,10 @@ async function publishInto(
   resolved: ResolvedInput,
   temp: string,
 ): Promise<GitPublishResult> {
-  const { id, sourceDir, selected } = resolved;
+  const { id, sourceDir, selected, skillText } = resolved;
   const states = await loadStates(selected, cfg.org, id);
   const { primary, rest } = pickPrimary(states, cfg.org, id);
-  const originalText = fs.readFileSync(path.join(sourceDir, "SKILL.md"), "utf8");
-  const fields = buildFields(input, originalText, id);
+  const fields = buildFields(input, skillText, id);
   const { branch, cloneUrl, auth } = await preparePrimary(primary, cfg.org, id, temp);
   const written = writeSkillMd(temp, sourceDir, fields);
   if (!written.ok) return { ok: false, error: written.error ?? "写入 SKILL.md 失败" };

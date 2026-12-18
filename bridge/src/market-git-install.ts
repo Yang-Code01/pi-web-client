@@ -6,10 +6,17 @@
  * 全部载体不可达时退回本地裸仓里装过的旧 commit，记 `gitSource:"offline"` 让页面标「可能不是最新」。
  */
 import path from "node:path";
-import { carrierForUrl, carrierToken, normalizeCarrierUrl, readMarketGitConfig } from "./market-git-config.ts";
+import { carrierMatching, carrierToken, normalizeCarrierUrl, readMarketGitConfig } from "./market-git-config.ts";
 import type { MarketGitCarrier } from "./market-git-config.ts";
-import { giteaCurrentUser } from "./market-git-api.ts";
-import { cacheDirFor, cacheHasCommit, fetchIntoCache, materializeCommit, type GitAuth } from "./market-git-remote.ts";
+import { giteaCloneUrl } from "./market-git-api.ts";
+import {
+  cacheDirFor,
+  cacheHasCommit,
+  fetchIntoCache,
+  gitAuthFor,
+  materializeCommit,
+  type GitAuth,
+} from "./market-git-remote.ts";
 import { installedAll, marketRoot, putLedger, writeMeta, type InstalledRecord } from "./market-store.ts";
 import type { MarketGitRef } from "./market-git.ts";
 import { safeName } from "./market-zip.ts";
@@ -60,14 +67,11 @@ export function gitCandidates(primaryUrl: string, org: string, id: string, carri
   add(primaryUrl, "primary");
   if (org) {
     for (const carrier of carriers) {
-      add(`${carrier.url}/${encodeURIComponent(org)}/${encodeURIComponent(id)}.git`, "mirror", carrier);
+      add(giteaCloneUrl(carrier, org, id), "mirror", carrier);
     }
   }
   const primary = out[0];
-  if (primary && !primary.carrier) {
-    const hit = carriers.find((c) => primary.url.startsWith(`${c.url}/`) || primary.url === c.url);
-    if (hit) primary.carrier = hit;
-  }
+  if (primary && !primary.carrier) primary.carrier = carrierMatching(carriers, primary.url);
   return out;
 }
 
@@ -76,10 +80,7 @@ function findCarrier(
   url: string,
   fallback?: MarketGitCarrier,
 ): MarketGitCarrier | undefined {
-  if (fallback) return fallback;
-  const hit = carrierForUrl(cfg, url);
-  if (hit) return hit.carrier;
-  return cfg.carriers.find((c) => url.startsWith(`${c.url}/`) || url === c.url);
+  return fallback ?? carrierMatching(cfg.carriers, url);
 }
 
 class TokenCache {
@@ -99,16 +100,7 @@ class TokenCache {
       return { error: `读取 ${carrier.url} 的 PAT 失败：${String((err as Error)?.message ?? err)}` };
     }
     if (!token) return {};
-    let username = this.users.get(carrier.id) ?? "";
-    if (!username) {
-      try {
-        username = (await giteaCurrentUser(carrier, token)).login;
-        this.users.set(carrier.id, username);
-      } catch {
-        username = "oauth2";
-      }
-    }
-    return { auth: { token, username } };
+    return { auth: await gitAuthFor(carrier, token, this.users) };
   }
 }
 

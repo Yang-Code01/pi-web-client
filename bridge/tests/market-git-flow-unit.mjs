@@ -149,6 +149,10 @@ test("updateSkillFrontmatter: 没有 frontmatter 时在开头建一段", () => {
   assert.match(next, /# 只有正文/);
 });
 
+test("updateSkillFrontmatter: frontmatter 缺少闭合 --- 时报错而不是重复老内容", () => {
+  assert.throws(() => updateSkillFrontmatter("---\nname: 旧名\n", { name: "新名" }), /缺少闭合的 ---/);
+});
+
 test("git 载体配置：规范化 URL、按 id 去重、组织校验", async () => {
   const view = await saveMarketGitConfig({
     org: "pi-skills",
@@ -214,6 +218,10 @@ test("marketInstall: git 安装 / 更新检测 / 离线缓存回退", async () =
   assert.equal(updated.ok, true, updated.error);
   assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v2/);
   assert.equal(installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill")?.git?.commit, sha2);
+
+  // 远端回滚到旧 commit：本地缓存里两个 commit 都在，不算「领先」，不提示更新。
+  const rolledBack = await marketList(fakeHost(manifestOf(gitRecord(repo, repo.sha, 3500))), stateRoot);
+  assert.equal(rolledBack.items.find((x) => x.id === "git-skill")?.hasUpdate, false);
 
   // 远端整个目录移走：拉取失败，退回本地缓存里已装的 commit，标 offline。
   const moved = `${repo.bare}.away`;

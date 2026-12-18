@@ -25,6 +25,7 @@ process.on("exit", () => {
 const { saveMarketGitConfig, carrierIdOf } = await import("../src/market-git-config.ts");
 const { publishGitSkill } = await import("../src/market-git-publish.ts");
 const { listGitCatalog } = await import("../src/market-git-catalog.ts");
+const { giteaCreateOrgRepo } = await import("../src/market-git-api.ts");
 const { frontmatter } = await import("../src/skills.ts");
 
 function git(args, cwd) {
@@ -206,6 +207,11 @@ test("publishGitSkill: 首发建仓 + frontmatter 写入 + push 主载体 + 从�
     });
     const ids = cfg.carriers.map((c) => c.id);
     assert.equal(ids.length, 2);
+    const emptySrc = path.join(stateRoot, "publish-empty");
+    fs.mkdirSync(emptySrc, { recursive: true });
+    const missingSkill = await publishGitSkill({ sourcePath: emptySrc, id: "no-skill", name: "无 SKILL" });
+    assert.equal(missingSkill.ok, false);
+    assert.match(missingSkill.error ?? "", /SKILL\.md/);
     const src = path.join(stateRoot, "publish-src");
     sourceSkill(src, 1);
     const out = await publishGitSkill({
@@ -259,7 +265,19 @@ test("publishGitSkill: 首发建仓 + frontmatter 写入 + push 主载体 + 从�
   }
 });
 
-test("listGitCatalog: 按组织枚举、archived 过滤、读 SKILL.md 元数据并双写 manifest", async () => {
+test("giteaCreateOrgRepo: 组织不存在时给出先建组织的提示", async () => {
+  const fetchImpl = async () =>
+    new Response(JSON.stringify({ message: "org not found" }), {
+      status: 404,
+      headers: { "content-type": "application/json" },
+    });
+  await assert.rejects(
+    giteaCreateOrgRepo("https://gitea.example.com", "pi-skills", "demo", "pat", { fetchImpl }),
+    /组织「pi-skills」不存在.*先.*创建/,
+  );
+});
+
+test("listGitCatalog: 按组织枚举、archived 过滤、读 SKILL.md 元数据并双写 manifest（含 archive 清理与复活）", async () => {
   const gitea = await startFakeGitea("pat-catalog");
   try {
     const org = "pi-skills";
@@ -292,10 +310,16 @@ test("listGitCatalog: 按组织枚举、archived 过滤、读 SKILL.md 元数据
     });
     await saveMarketGitConfig({ org, carriers: [{ url: gitea.base, token: "pat-catalog" }] });
     assert.equal(carrierIdOf(gitea.base).length, 12);
+    const manifestState = { published: [], tombstones: [] };
     const duals = [];
     const host = {
+      marketManifestLocal: async () => manifestState,
       marketPublishLocal: async (frame) => {
         duals.push(frame);
+        const len = frame.readUInt32BE(0);
+        const body = JSON.parse(frame.subarray(4, 4 + len).toString("utf8"));
+        if (body.action === "delete") manifestState.tombstones.push(body);
+        else manifestState.published.push(body);
         return {};
       },
     };
@@ -323,6 +347,22 @@ test("listGitCatalog: 按组织枚举、archived 过滤、读 SKILL.md 元数据
     assert.equal(manifest.action, "mirror");
     assert.equal(manifest.delivery, "git");
     assert.deepEqual(manifest.git, rec.git);
+
+    // archive 后再次枚举：不返回该仓库，并给本机 manifest 里旧记录发 delete 墓碑。
+    gitea.state.repos.get(`${org}/jira-helper`).archived = true;
+    const archived = await listGitCatalog(host);
+    assert.deepEqual(archived.records, []);
+    const tomb = manifestState.tombstones.find((t) => t.publisher === `git:${org}` && t.id === "jira-helper");
+    assert.ok(tomb, "archive 后写墓碑清理旧 manifest 记录");
+    assert.equal(tomb.action, "delete");
+    assert.ok(tomb.version > rec.version);
+
+    // unarchive 后再次枚举：记录 version/at 抬到墓碑之上，能复活。
+    gitea.state.repos.get(`${org}/jira-helper`).archived = false;
+    const revived = await listGitCatalog(host);
+    assert.equal(revived.records.length, 1);
+    assert.ok(revived.records[0].version > tomb.version);
+    assert.ok(revived.records[0].at > tomb.at);
   } finally {
     await gitea.close();
   }

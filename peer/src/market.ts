@@ -21,8 +21,8 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
 
 /**
- * git 载体元数据（issue #1027 / D585）：仓库 URL + 当时的 commit。
- * peer 不能 import bridge（依赖方向白名单），所以与 bridge/src/market-lan.ts 各维一份，形状一致。
+ * git 载体元数据（issue #1027 / D606）：仓库 URL + 当时的 commit。
+ * peer 不能 import bridge（依赖方向白名单），所以与 bridge/src/market-git.ts 各维一份，形状一致。
  */
 export interface MarketGitRef {
   url: string;
@@ -184,7 +184,7 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
 /**
  * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
  * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
- * peer 侧（peer/src/market.ts）维一份同形状的同款实现：依赖方向白名单不许 peer import bridge。
+ * 与 bridge/src/market-git.ts 同形状：依赖方向白名单不许 peer import bridge，两处改一处必须改两处。
  */
 export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;

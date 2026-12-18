@@ -43,6 +43,17 @@ function baseOf(carrier: MarketGitCarrier | string): string {
   return url.replace(/\/+$/, "");
 }
 
+/** 仓库克隆地址：优先用 Gitea 返回的 clone_url，否则按实例根 + 组织/仓库名拼。 */
+export function giteaCloneUrl(
+  carrier: MarketGitCarrier | string,
+  org: string,
+  name: string,
+  cloneUrl?: string,
+): string {
+  if (cloneUrl) return cloneUrl;
+  return `${baseOf(carrier)}/${encodeURIComponent(org)}/${encodeURIComponent(name)}.git`;
+}
+
 function headersOf(token?: string, json = false): Record<string, string> {
   const h: Record<string, string> = { accept: "application/json" };
   if (json) h["content-type"] = "application/json";
@@ -183,14 +194,22 @@ export async function giteaCreateOrgRepo(
   token: string,
   opts: GiteaOptions = {},
 ): Promise<GiteaRepo> {
-  const raw = await requestJson<unknown>(
-    carrier,
-    token,
-    "POST",
-    `/orgs/${encodeURIComponent(org)}/repos`,
-    { name, private: false, auto_init: false, default_branch: "main" },
-    opts,
-  );
+  let raw: unknown;
+  try {
+    raw = await requestJson<unknown>(
+      carrier,
+      token,
+      "POST",
+      `/orgs/${encodeURIComponent(org)}/repos`,
+      { name, private: false, auto_init: false, default_branch: "main" },
+      opts,
+    );
+  } catch (err) {
+    if (err instanceof GiteaError && err.status === 404) {
+      throw new GiteaError(404, `组织「${org}」不存在，请先在 Gitea 上创建它再发布`);
+    }
+    throw err;
+  }
   const repo = normalizeRepo(raw);
   if (!repo) throw new Error("Gitea 建仓回包没有仓库名");
   const empty = Boolean(raw && typeof raw === "object" && (raw as { empty?: unknown }).empty === true);

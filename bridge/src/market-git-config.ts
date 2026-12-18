@@ -1,5 +1,5 @@
 /**
- * 局域网市场 · git 技能分发的本机配置（issue #1027 / D585）。
+ * 局域网市场 · git 技能分发的本机配置（issue #1027 / D606）。
  *
  * 载体列表与固定组织落 `<state>/market-git/config.json`；每个载体一把 Gitea PAT，
  * 存在 `<state>/market-git/pat/<carrierId>.secret`，走 dpapi.ts（Windows DPAPI，其余 0600 明文）。
@@ -145,19 +145,26 @@ export async function hasCarrierToken(id: string): Promise<boolean> {
   }
 }
 
+/** 按候选 URL 找它属于哪个已配置载体（取最长前缀匹配）。 */
+export function carrierMatching(carriers: MarketGitCarrier[], rawUrl: string): MarketGitCarrier | undefined {
+  const target = rawUrl.trim();
+  let best: MarketGitCarrier | undefined;
+  for (const c of carriers) {
+    if (target === c.url || target.startsWith(`${c.url}/`)) {
+      if (!best || c.url.length > best.url.length) best = c;
+    }
+  }
+  return best;
+}
+
 /** 按候选 URL 找它属于哪个已配置载体（例如克隆 URL 的主机/前缀）。 */
 export function carrierForUrl(
   cfg: MarketGitConfig,
   rawUrl: string,
 ): { carrier: MarketGitCarrier; relative: string } | null {
-  const target = rawUrl.trim();
-  let best: MarketGitCarrier | null = null;
-  for (const c of cfg.carriers) {
-    if (target === c.url || target.startsWith(`${c.url}/`)) {
-      if (!best || c.url.length > best.url.length) best = c;
-    }
-  }
+  const best = carrierMatching(cfg.carriers, rawUrl);
   if (!best) return null;
+  const target = rawUrl.trim();
   const relative = target.startsWith(`${best.url}/`) ? target.slice(best.url.length + 1) : "";
   return { carrier: best, relative };
 }
