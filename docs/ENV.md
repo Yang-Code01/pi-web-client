@@ -105,6 +105,9 @@
 | `PI_WEB_FILEINDEX` | `1` / `0` = 开机是否扫全盘建文件索引；不设就看状态目录是不是默认那个 | 自动 |
 | `PI_WEB_FILEINDEX_ROOTS` | 顶掉「可扫的根」（测试用） | 全部可读盘 |
 | `PI_WEB_FILEINDEX_VERBOSE` | `1` = 索引过程打日志 | 关 |
+| `PI_WEB_FILEINDEX_IMPL` | 实现选择：`auto`（默认，优先 Rust、失败回退 TS）/ `ts`（强制旧实现与旧库）/ `rust`（优先 Rust，失败仍回退 TS） | `auto` |
+| `PI_WEB_FILEINDEX_SIDECAR` | 覆盖 sidecar 二进制的绝对路径（任意平台可用；同目录有 `manifest.json` 时校验 sha256） | 未设置 |
+| `PI_WEB_FILEINDEX_WORKERS` | 扫描线程数，夹取到 1..16 后传给 sidecar；缺省不传 | 未设置 |
 | `PI_WEB_BROWSER_WATCH` | `0` = 不盯着浏览器类调用做「疑似卡住」的软判定 | 开 |
 | `PI_WEB_REVIEW_SILENCE_MS` | 见上（评审那一节） | 90 秒 |
 | `PI_WEB_PROCESS_TABLE_BIN` | 用一支 node 脚本顶掉进程表命令（测试用） | 平台命令 |

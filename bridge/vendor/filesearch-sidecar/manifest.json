@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "target": "win32-x64",
+  "file": "win32-x64/fileindex-sidecar.exe",
+  "sha256": "1fee2830af72ac885d1786f3456fc85cd88e1c03c1e9a5badd459b09c9dcaaa3"
+}

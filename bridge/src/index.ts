@@ -139,7 +139,7 @@ import {
 import { lsRemoteHead } from "./gitremote.ts";
 import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
-import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
+import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex-facade.ts";
 import { createBridgeLog, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
 import {
   changelog,
@@ -4304,7 +4304,7 @@ async function main(): Promise<void> {
             // 排序的白名单只写在 fileindex 里一份（sort / dir 各自的脏值回落也在那里）。
             const { col: sort, dir } = normalizeSort(msg.sort, msg.dir);
             try {
-              const result = fileIndex.query(String(msg.q ?? ""), {
+              const result = await fileIndex.query(String(msg.q ?? ""), {
                 volumes: Array.isArray(msg.volumes) ? msg.volumes.map(String) : undefined,
                 sort,
                 dir,
