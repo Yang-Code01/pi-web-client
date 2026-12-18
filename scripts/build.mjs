@@ -22,6 +22,7 @@
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { shouldAdvanceBridgeId } from "./build-record.mjs";
+import { ensureSheetSidecar } from "./sheet-sidecar-build.mjs";
 import { discardStage, promoteDist } from "../web/scripts/promote-dist.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -66,61 +67,6 @@ function npm(pkg, env) {
       done(1);
     });
     child.on("exit", (code, signal) => done(code ?? (signal ? 1 : 0)));
-  });
-}
-
-/** 构建 Rust 表格 sidecar 并复制到 bridge/dist；没装 Rust 工具链时只警告（TS 引擎继续可用）。 */
-function rustSidecar(env) {
-  return new Promise((done) => {
-    const exe = process.platform === "win32" ? "sheet-sidecar.exe" : "sheet-sidecar";
-    const manifest = path.join(root, "rust", "sheet-poc", "Cargo.toml");
-    const built = path.join(root, "rust", "sheet-poc", "target", "release", exe);
-    const dest = path.join(root, "bridge", "dist", exe);
-    let settled = false;
-    const finish = (code) => {
-      if (settled) return;
-      settled = true;
-      done(code);
-    };
-    const child = spawn("cargo", ["build", "--release", "--manifest-path", manifest, "--bin", "sheet-sidecar"], {
-      cwd: root,
-      stdio: "inherit",
-      env,
-      windowsHide: true,
-    });
-    child.on("error", (e) => {
-      if (e.code === "ENOENT") {
-        console.warn("· 未找到 cargo，跳过 Rust sheet sidecar；表格仍走原 TS 引擎");
-        finish(0);
-      } else {
-        console.error(`✗ Rust sheet sidecar 起不来：${e.message}`);
-        finish(1);
-      }
-    });
-    child.on("exit", (code, signal) => {
-      if (settled) return;
-      if (code !== 0) {
-        console.error(`✗ Rust sheet sidecar 构建失败（${code ?? signal ?? "?"}）`);
-        finish(code ?? 1);
-        return;
-      }
-      try {
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.copyFileSync(built, dest);
-        if (process.platform !== "win32") fs.chmodSync(dest, 0o755);
-        console.log("✓ Rust sheet sidecar 已就位");
-        finish(0);
-      } catch (e) {
-        // Windows 下正在运行的 exe 不能被覆盖：热部署时保留旧二进制，整组重启后生效。
-        if (process.platform === "win32" && (e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES")) {
-          console.warn("· Rust sheet sidecar 正在运行，暂不覆盖；整组重启后生效");
-          finish(0);
-        } else {
-          console.error(`✗ 复制 Rust sheet sidecar 失败：${e.message}`);
-          finish(1);
-        }
-      }
-    });
   });
 }
 
@@ -205,7 +151,7 @@ if (stale.length) {
 
 if (targets.length < PACKAGES.length) console.log(`只编 ${targets.join(" / ")}（--only）`);
 const tasks = targets.map((pkg) => npm(pkg, env));
-const rustTask = targets.includes("bridge") ? rustSidecar(env) : null;
+const rustTask = targets.includes("bridge") ? ensureSheetSidecar(root, env) : null;
 const results = await Promise.all(rustTask ? [...tasks, rustTask] : tasks);
 const codes = results.slice(0, targets.length);
 const rustCode = rustTask ? results[targets.length] : 0;

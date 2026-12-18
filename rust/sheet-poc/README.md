@@ -4,7 +4,7 @@
 
 PoC 只做了**读取链路的核心**：zip 中央目录按需解压 → workbook 元信息/尺寸/tier → 流式解析 sheet XML、只保留窗口内的格 → 输出与 TS `readWindow` 同形的 JSON。用同一批夹具对比，证明瓶颈部分可以明显提速，同时把「要补多少东西才算完整」摆清楚。
 
-**已接入 bridge（2026-12）**：`src/sidecar.rs` 编译成 `sheet-sidecar`，bridge 的 `bridge/src/sheet/index.ts` 对简单工作簿走 Rust 快路径（`rust-sidecar.ts` 通信、`rust-hydrate.ts` 水合），复杂工作簿或 sidecar 异常自动回退 TS 引擎。`npm start` / `npm run build:bridge` 会自动构建并复制二进制到 `bridge/dist/sheet-sidecar`（没装 cargo 就跳过）。开关与路径见 `docs/ENV.md` 的 `PI_SHEET_RUST` / `PI_SHEET_SIDECAR`。
+**已接入 bridge（2026-12）**：`src/sidecar.rs` 编译成 `sheet-sidecar`，bridge 的 `bridge/src/sheet/index.ts` 对简单工作簿走 Rust 快路径（`rust-sidecar.ts` 通信、`rust-hydrate.ts` 水合），复杂工作簿或 sidecar 异常自动回退 TS 引擎。`npm start` / `npm run build:bridge` 会优先用本机 `cargo` 构建并复制二进制到 `bridge/dist/sheet-sidecar`；没装 Rust 工具链（或本地构建失败）时，自动从 GitHub Release `sheet-sidecar-prebuilt` 下载按当前源码哈希命名的预编译包（`.github/workflows/sheet-sidecar.yml` 按 Windows / macOS / Linux 构建并发布，带 `SHA256SUMS`），都取不到才警告并跳过。开关、路径与内网镜像见 `docs/ENV.md` 的 `PI_SHEET_RUST` / `PI_SHEET_SIDECAR` / `PI_SHEET_PREBUILT_BASE`。
 
 ## 已实现
 

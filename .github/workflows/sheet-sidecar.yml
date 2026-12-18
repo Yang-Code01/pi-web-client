@@ -1,0 +1,95 @@
+# 给没装 Rust 工具链的用户准备预编译的 sheet-sidecar：
+# 每个平台构建一次，按源码哈希命名，发布到滚动 Release `sheet-sidecar-prebuilt`。
+# bridge 构建时按当前源码哈希取对应资产；没有匹配资产或网络不通时回退 TS 引擎。
+name: sheet-sidecar
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rust/sheet-poc/**"
+      - "scripts/sidecar-version.mjs"
+      - ".github/workflows/sheet-sidecar.yml"
+  pull_request:
+    paths:
+      - "rust/sheet-poc/**"
+      - "scripts/sidecar-version.mjs"
+      - ".github/workflows/sheet-sidecar.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sheet-sidecar-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            os: windows
+            arch: x64
+          - runner: macos-15-intel
+            os: macos
+            arch: x64
+          - runner: macos-15
+            os: macos
+            arch: arm64
+          - runner: ubuntu-latest
+            os: linux
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 编译 sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path rust/sheet-poc/Cargo.toml --bin sheet-sidecar
+          ext=""
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
+          hash="$(node scripts/sidecar-version.mjs)"
+          name="sheet-sidecar-${{ matrix.os }}-${{ matrix.arch }}-$hash$ext"
+          mkdir -p prebuilt
+          cp "rust/sheet-poc/target/release/sheet-sidecar$ext" "prebuilt/$name"
+          echo "打包 $name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sidecar-${{ matrix.os }}-${{ matrix.arch }}
+          path: prebuilt/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: sidecar-*
+          merge-multiple: true
+      - name: 发布预编译包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum sheet-sidecar-* > SHA256SUMS
+          cat SHA256SUMS
+          tag=sheet-sidecar-prebuilt
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Rust sheet sidecar 预编译包" \
+              --notes "按 Rust 源码哈希命名的预编译二进制；npm start 构建时自动下载匹配当前源码的版本。"
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | while read -r old; do
+            if [ -n "$old" ]; then
+              gh release delete-asset "$tag" "$old" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber *

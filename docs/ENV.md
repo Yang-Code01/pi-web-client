@@ -33,6 +33,7 @@
 | `PI_WEB_NO_AUTOINSTALL` | `npm install` 时只装子包依赖，不碰全局的 pi 与扩展（CI 默认这个） | 关 |
 | `PI_SHEET_RUST` | `0` = 关掉表格预览的 Rust sidecar 快路径，回退原 TS 引擎（排错/对照用） | 开 |
 | `PI_SHEET_SIDECAR` | 手动指定 sheet sidecar 可执行文件路径（内部/测试替换用；文件不存在按未找到处理） | 自动找 `bridge/dist/sheet-sidecar` 或 `rust/sheet-poc/target/release/sheet-sidecar` |
+| `PI_SHEET_PREBUILT_BASE` | 自定义 Rust sheet sidecar 预编译包下载目录（目录里要有按源码哈希命名的二进制和 `SHA256SUMS`；内网镜像/离线安装用） | GitHub Release `sheet-sidecar-prebuilt` |
 
 ## pi 本体与扩展
 
