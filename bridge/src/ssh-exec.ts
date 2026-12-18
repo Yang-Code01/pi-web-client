@@ -309,7 +309,7 @@ export function runSshCommand(
   });
 }
 
-/** 首次连接探测系统类型（不依赖已知 os）：`uname -s` 成功或带 MINGW/MSYS 算 Linux，cmd 报「不是内部或外部命令」算 Windows。 */
+/** 首次连接探测系统类型（不依赖已知 os）：`uname -s` 成功或带 MINGW/MSYS 算 Linux，远端 shell 不认 `uname` 算 Windows。 */
 export function probeRemoteOs(
   server: ExecServer,
   creds: ExecCredentials,
@@ -317,13 +317,20 @@ export function probeRemoteOs(
 ): Promise<"linux" | "windows"> {
   const args = [...buildSshArgs(server, creds), "uname -s"];
   const spawner = opts.spawner ?? defaultSpawner;
-  const winMsg = /not recognized|not be found|不是内部或外部命令|不是内部命令/i;
   return new Promise((resolve, reject) => {
     new PtySession(spawner, "ssh", args, creds, opts.timeoutMs ?? 15_000, {
       exit: (code, tail) => {
-        if (code === 0) resolve(/mingw|msys|cygwin/i.test(tail) ? "windows" : "linux");
-        else if (winMsg.test(tail)) resolve("windows");
-        else reject(new SshExecError("exit", `SSH 连接结束（退出码 ${code}）：${tail}`));
+        if (code === 0) {
+          resolve(/mingw|msys|cygwin/i.test(tail) ? "windows" : "linux");
+          return;
+        }
+        // OpenSSH 自己失败（连不上 / 认证失败）统一 255；其余非 0 是远端 shell 执行了命令但不认 uname。
+        // 不能靠报错文案判断：Windows cmd 的本地化报错常是 CP932/GBK，经 pty 按 UTF-8 解已成乱码。
+        if (code !== 255) {
+          resolve("windows");
+          return;
+        }
+        reject(new SshExecError("exit", `SSH 连接结束（退出码 ${code}）：${tail}`));
       },
       error: reject,
     });
