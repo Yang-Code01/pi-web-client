@@ -112,9 +112,17 @@ try {
       const g = getComputedStyle(document.querySelector(".main")).gridTemplateColumns.trim().split(/\s+/);
       return g.map((v) => Math.round(parseFloat(v)));
     });
+  // 分隔条拖拽跟手看的是**视觉** px（D605）：`#app` 有 zoom（默认 1.25），布局 px 的增幅要除这个系数。
+  const vis = () =>
+    page.evaluate(() => ({
+      sessions: document.querySelector(".pane[data-region='sessions']")?.getBoundingClientRect().width ?? 0,
+      queue: document.querySelector(".pane[data-region='queue']")?.getBoundingClientRect().width ?? 0,
+      scale: Number.parseFloat(getComputedStyle(document.getElementById("app")).zoom) || 1,
+    }));
 
   // ---------------------------------------------------------------- Q-003 grips
   const before = await cols();
+  const vBefore = await vis();
   log("columns before:", before.join(" / "));
   const gl = page.locator(".col-grip.grip-l");
   const gr = page.locator(".col-grip.grip-r");
@@ -128,7 +136,15 @@ try {
   await page.mouse.up();
   await sleep(150);
   let after = await cols();
-  assert(Math.abs(after[0] - (before[0] + 120)) <= 6, `left column grew by 120 (${before[0]} → ${after[0]})`);
+  let vAfter = await vis();
+  assert(
+    Math.abs(vAfter.sessions - (vBefore.sessions + 120)) <= 6,
+    `left column visually grew by 120 (${vBefore.sessions.toFixed(1)} → ${vAfter.sessions.toFixed(1)})`,
+  );
+  assert(
+    Math.abs(after[0] - (before[0] + 120 / vBefore.scale)) <= 6,
+    `left layout width grew by 120 / ${vBefore.scale} (${before[0]} → ${after[0]})`,
+  );
   const savedL = await page.evaluate(() => localStorage.getItem("pi.sessionsW"));
   assert(savedL && Math.abs(Number(savedL) - after[0]) <= 6, `pi.sessionsW remembered (${savedL})`);
   log("left grip drag:", before[0], "→", after[0], "saved", savedL);
@@ -140,7 +156,15 @@ try {
   await page.mouse.up();
   await sleep(150);
   after = await cols();
-  assert(Math.abs(after[2] - (before[2] + 80)) <= 6, `right column grew by 80 (${before[2]} → ${after[2]})`);
+  vAfter = await vis();
+  assert(
+    Math.abs(vAfter.queue - (vBefore.queue + 80)) <= 6,
+    `right column visually grew by 80 (${vBefore.queue.toFixed(1)} → ${vAfter.queue.toFixed(1)})`,
+  );
+  assert(
+    Math.abs(after[2] - (before[2] + 80 / vBefore.scale)) <= 6,
+    `right layout width grew by 80 / ${vBefore.scale} (${before[2]} → ${after[2]})`,
+  );
   const savedR = await page.evaluate(() => localStorage.getItem("pi.queueW"));
   assert(savedR && Math.abs(Number(savedR) - after[2]) <= 6, `pi.queueW remembered (${savedR})`);
   log("right grip drag:", before[2], "→", after[2], "saved", savedR);
@@ -150,9 +174,9 @@ try {
   await gl.dblclick();
   await sleep(150);
   after = await cols();
-  assert(after[0] === 280, `dblclick reset the left column (got ${after[0]})`);
+  assert(after[0] === before[0], `dblclick reset the left column (${before[0]} ← ${after[0]})`);
   assert(!(await page.evaluate(() => localStorage.getItem("pi.sessionsW"))), "pi.sessionsW cleared");
-  log("dblclick reset left column to 280");
+  log("dblclick reset left column to", before[0]);
 
   // ---------------------------------------------------------------- Q-005 label
   await page.locator(".session-card").first().click();
