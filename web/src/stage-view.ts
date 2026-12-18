@@ -8,7 +8,7 @@ import { tr } from "./i18n/index.ts";
 import { liveBadge, sessionBadge, sessionName } from "./session-badge.ts";
 import { SessionManager } from "./session-manager.ts";
 import { flipFirst, flipPlay } from "./stage-flip.ts";
-import { groupNameOf, type LiveRow, type Tree } from "./tree.ts";
+import { groupNameOf, wsColor, type LiveRow, type Tree } from "./tree.ts";
 import type { SessionState } from "./types.ts";
 
 /** 台前调度用到的宿主能力：由 App 本体提供，视图不直接持有管理数据。 */
@@ -615,6 +615,7 @@ export class StageView {
     if (!editing) t.name.textContent = sessionName(s);
     t.root.classList.toggle("active", isCur);
     t.root.style.setProperty("--i", String(index));
+    t.root.style.setProperty("--ws", wsColor(row.groupId));
     if (badge?.pending) {
       // 在等你的两种（待回答 / 待确认）不分当前卡，永远用文字徽标说出来 —— 圆点分不出谁在等。
       t.mark.className = "stage-thumb-badge";

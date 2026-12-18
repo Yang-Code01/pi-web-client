@@ -122,7 +122,7 @@ import {
   type ExecViewModel,
 } from "./exec-view.ts";
 import { jumpToExecPlan } from "./exec-plan-jump.ts";
-import { buildTree, openAllGroups, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
+import { buildTree, openAllGroups, wsColor, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import {
   TABS_DEFAULT,
@@ -5735,6 +5735,7 @@ export class App {
     const s = row.session;
     const card = el("div", "live-card");
     card.dataset.id = s.id;
+    card.style.setProperty("--ws", wsColor(row.groupId));
     if (s.id === this.currentId) card.classList.add("active");
     // 点这一行 = 打开 + 跳到它所属工作区：组还收着就先展开，否则「跳过去」只落在一条折叠的组头上。
     const open = () => {
