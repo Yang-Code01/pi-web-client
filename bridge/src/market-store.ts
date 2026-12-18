@@ -1,8 +1,8 @@
 /**
  * 局域网市场 · 安装账本与落盘（issue #1027 PR①「协议与存储」的存储半边）。
  *
- * 从 `market-lan.ts` 摘出来的原因和 `market-zip.ts` / `market-e2e.ts` 一样：market-lan.ts
- * 登记在 `size-budget.json` 里只许变小，账本这摊是独立Concern，正适合独立成模块。
+ * 从 `market-lan.ts` 摘出来的原因和 `market-zip.ts` / `market-e2e.ts` 一样：账本这摊是独立
+ * 关注点，正适合独立成模块（market-lan.ts 已低于 800 行上限，由 ESLint `max-lines` 接管）。
  *
  * 与三套安装器隔离：自己写 market-installed.json 与 .market-meta.json，不碰 .pi-store.json / marker.local。
  * git 技能多一个 `git` 字段（url + commit，D585）；读取时过 `normalizeGitRef`，坏数据丢字段保行。

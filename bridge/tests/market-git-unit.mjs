@@ -176,7 +176,7 @@ test("installedAll: git 字段畸形时丢字段保行（手改 / 半截文件�
 
 /* ---------------------------------------------------------------- 接缝 3：marketList 的 v1 / v2 分流 */
 
-const { marketList } = await import("../src/market-lan.ts");
+const { marketInstall, marketList } = await import("../src/market-lan.ts");
 
 const SELF = "node-a";
 // 假 host 只用得到这几个字段；status.online 为空 = 局域网里只有自己一个节点。
@@ -299,4 +299,21 @@ test("marketList: v1 节点（旧白名单）拿到同样清单时 git 条目可
   assert.equal(git.delivery, "archive");
   assert.equal(git.git, undefined);
   assert.deepEqual(git.providers, [], "没有提供者 → 装不了");
+});
+
+test("marketInstall: git 条目在本版本给出明确拒绝，不解空 zip", async () => {
+  const { host } = fakeHost({
+    schema: "pi-lan-market/1",
+    proto: 1,
+    nodeId: SELF,
+    nickname: "小 A",
+    hostname: "host-a",
+    generatedAt: Date.now(),
+    published: [GIT_REC],
+    tombstones: [],
+    blobs: [],
+  });
+  const res = await marketInstall(host, { cli: "pi" }, stateRoot, SELF, "git-skill", "global", {});
+  assert.equal(res.ok, false);
+  assert.match(res.error ?? "", /git 载体技能/);
 });

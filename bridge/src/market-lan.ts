@@ -461,7 +461,7 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
     cfg.env = env.map((s) => {
       const t = String(s);
       const k = t.split("=")[0];
-      if (/\$\{/.test(t)) {
+      if (t.includes("${")) {
         const m = /\$\{([A-Za-z_][\w]*)\}/.exec(t);
         if (m) vars.add(m[1]);
       }
@@ -469,7 +469,7 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
     });
   else if (env && typeof env === "object") {
     const out: Record<string, string> = {};
-    for (const k of Object.keys(env as Record<string, unknown>)) {
+    for (const k of Object.keys(env)) {
       vars.add(k);
       out[k] = `\${${k}}`;
     }
@@ -646,6 +646,9 @@ export async function marketInstall(
   const list = await marketList(host, cwd);
   const item = list.items.find((x) => x.key === keyOf(publisher, id));
   if (!item) return { ok: false, error: "这个条目已经被删除或看不到了，刷新后再试" };
+  // 协议 §6 的 delivery:"git" 只落形状与存储（PR①），安装 / clone 链路在后续 PR；
+  // 这里明确拒绝，别让它落进 type=="skill" 分支对空 zip 调 extractPayload。
+  if (item.delivery === "git") return { ok: false, error: "git 载体技能的安装还没上线，这个版本只能浏览" };
   say("正在从在线节点取包字节…");
   let zip: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   let usedProvider: MarketProvider | null = null;
@@ -750,7 +753,7 @@ function itemToRecord(item: MarketItem): MarketRecord {
     needsVars: _nv,
     ...rec
   } = item;
-  return rec as MarketRecord;
+  return rec;
 }
 
 /** 撤掉账本里的一条；返回失败原因（空串 = 成功）。MCP 只撤自己写过的那一个服务。 */

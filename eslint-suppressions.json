@@ -1206,9 +1206,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 9
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2
     },
@@ -1217,9 +1214,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 45
-    },
-    "@typescript-eslint/prefer-includes": {
-      "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
