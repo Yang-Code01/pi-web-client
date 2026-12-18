@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resetScratchDir, scratchCwd, scratchRoot, scratchSessionsDir, statePath } from "../src/paths.ts";
+import { planBootScratch, readScratchRecord, writeScratchRecord } from "../src/scratch-store.ts";
 
 const KEY = "PI_WEB_STATE";
 const saved = process.env[KEY];
@@ -55,6 +56,47 @@ try {
   resetScratchDir();
   assert.deepEqual(fs.readdirSync(scratchRoot()).sort(), ["cwd", "sessions"]);
   ok("重复清理是幂等的，不会把目录删没了");
+
+  // #1068：某一项被占着删不掉时 -> 其余项照删、失败要上报（不再静默吞掉）。
+  fs.writeFileSync(path.join(scratchSessionsDir(), "stubborn.jsonl"), "{}\n");
+  fs.writeFileSync(path.join(scratchCwd(), "throwaway.txt"), "x");
+  const notes = [];
+  resetScratchDir({
+    log: (line) => notes.push(line),
+    rm: (target) => {
+      // 目录被活进程占着（Windows 上常见）：删它这一项失败，其余项照旧要清掉。
+      if (target.endsWith("sessions")) throw new Error("EBUSY");
+      fs.rmSync(target, { recursive: true, force: true });
+    },
+  });
+  assert.ok(
+    notes.some((l) => l.includes("sessions") && l.includes("EBUSY")),
+    "删不掉的那一项要写进日志",
+  );
+  assert.deepEqual(fs.readdirSync(scratchCwd()), [], "其余项照样清掉，不因一项失败中止整轮");
+  assert.ok(fs.existsSync(scratchSessionsDir()) && fs.existsSync(scratchCwd()), "两个目录照旧存在");
+  ok("单项删除失败被上报，其余项照删");
+
+  // 记录当前随手问的那份文件也住在临时目录里，整组清理时一起没了。
+  fs.writeFileSync(path.join(scratchRoot(), "current.json"), '{"id":"x"}\n');
+  resetScratchDir();
+  assert.equal(fs.existsSync(path.join(scratchRoot(), "current.json")), false);
+  ok("随手问的当前记录随临时目录一起清掉");
+
+  // #1068：启动时清不清随手问临时目录的判定（纯函数）。
+  assert.equal(planBootScratch(false, null, null), "wipe");
+  assert.equal(planBootScratch(true, null, null), "defer");
+  assert.equal(planBootScratch(true, ["s-1"], { id: "s-1", paused: false }), "keep");
+  assert.equal(planBootScratch(true, [], { id: "s-1", paused: false }), "wipe");
+  assert.equal(planBootScratch(true, [], { id: "s-1", paused: true }), "keep");
+  assert.equal(planBootScratch(true, ["other"], null), "wipe");
+  ok("启动清理判定：无壳清；有壳等快照，活着或暂停着才留，残留清掉");
+
+  writeScratchRecord({ id: "s-9", paused: true });
+  assert.deepEqual(readScratchRecord(), { id: "s-9", paused: true });
+  resetScratchDir();
+  assert.equal(readScratchRecord(), null);
+  ok("当前随手问记录写了能读回、整组清理后没了");
 } finally {
   if (saved === undefined) delete process.env[KEY];
   else process.env[KEY] = saved;

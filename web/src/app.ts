@@ -3761,8 +3761,8 @@ export class App {
   private mergeSession(state: SessionState | undefined): void {
     if (!state) return;
     // #86：随手问不在会话列表里。桥已经把它从 list() 里滤掉了，这里是第二道（
-    // session.state 是广播的，任何一条都不能把它塞回侧栏）。
-    if (state.scratch) return;
+    // session.state 是广播的，任何一条都不能把它塞回侧栏）。#1068：身份不全的接管会话同理。
+    if (state.scratch || state.hidden) return;
     // Set before renderChat below, which runs when `owned` flips.
     if (state.owned && state.id === this.claiming) this.claiming = null;
     const idx = this.sessions.findIndex((s) => s.id === state.id);

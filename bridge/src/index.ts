@@ -68,6 +68,7 @@ import { diskReminders, type Reminder, type ReminderSettings } from "./reminders
 import { anyPresent, dropClient, reportPresence } from "./presence.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
+import { bootScratch, snapshotScratch } from "./scratch-store.ts";
 import {
   APP_NAME,
   VERSION,
@@ -757,9 +758,7 @@ async function main(): Promise<void> {
   // 本来是给别的测试造的，不该让一张模态弹窗盖住它们要点的东西。
   const whatsnewVeteran = process.env.PI_WEB_WHATS_NEW !== "0" && fs.existsSync(statePath("passphrase.hash"));
   ensureStateDirs();
-  // 随手问 (#86): nothing can be live at this point (it is created lazily), so wiping its dir is
-  // unconditional — that is what makes 「桥重启 = 清空」 true, crashes included.
-  resetScratchDir();
+  bootScratch(Boolean(process.env.PI_HOST_LINK), resetScratchDir, (line) => console.error(line));
   // #651 代码评审：盘上还写着 running 的那几次（上次桥被重启 / 被杀）永远不会再有人收尾，
   // 开机时统一转成「已失效」，否则面板会一直转圈。
   sweepStaleRuns();
@@ -6303,6 +6302,7 @@ async function main(): Promise<void> {
       const internalPort = typeof addr === "object" && addr ? addr.port : 0;
       try {
         const link = await BrainLink.connect(linkedPath);
+        link.on("snapshot", () => snapshotScratch(link.liveSessionIds(), resetScratchDir, log));
         const welcome = await link.hello({ buildId: BUILD_ID, internalPort });
         setBrainLink(link);
         // 终端推送改走新 link（#813 A）：换代之后壳发来的 term-data/term-exit 才到得了新脑。
@@ -6410,8 +6410,7 @@ async function main(): Promise<void> {
       // 只有「真正停桥」（页面停止 / SIGTERM / SIGINT）才把 detached worker 收掉（D446）。
       if (stopReviews) await stopAllReviews();
       await sessions.shutdown();
-      // Closing the bridge is closing 随手问: a clean exit leaves nothing to resume.
-      resetScratchDir();
+      resetScratchDir({ log });
       server.close();
       clearTimeout(forceExit);
       process.exit(0);

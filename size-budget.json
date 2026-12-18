@@ -9,15 +9,15 @@
     "bridge/src/frames.ts": 804,
     "bridge/src/github.ts": 1397,
     "bridge/src/gitops.ts": 1127,
-    "bridge/src/host.ts": 1166,
-    "bridge/src/index.ts": 6433,
+    "bridge/src/host.ts": 1124,
+    "bridge/src/index.ts": 6432,
     "bridge/src/jira.ts": 1606,
     "bridge/src/mail.ts": 953,
     "bridge/src/market-lan.ts": 842,
     "bridge/src/market.ts": 1375,
     "bridge/src/review.ts": 2848,
     "bridge/src/reviewauto.ts": 2298,
-    "bridge/src/sessions.ts": 5711,
+    "bridge/src/sessions.ts": 5707,
     "bridge/src/sheet/calc.ts": 861,
     "bridge/src/sheet/functions.ts": 1638,
     "bridge/src/sheet/numfmt.ts": 824,
@@ -59,7 +59,7 @@
     "web/src/subagents.ts": 987,
     "web/src/sysmanage.ts": 1549,
     "web/src/turns.ts": 881,
-    "web/src/types.ts": 1092,
+    "web/src/types.ts": 1091,
     "web/src/workflow-graph-sheet.ts": 835
   }
 }

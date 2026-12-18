@@ -96,6 +96,16 @@ import {
   type ContextSettings,
 } from "./context-policy.ts";
 import { readSettings, trustInfo } from "./pisettings.ts";
+import { forgetOrigin, originOf, setWebOrigin } from "./web-origin.ts";
+import {
+  SCRATCH_NAME,
+  firstNonEmpty,
+  resolveAdoptIdentity,
+  revealedHiddenPatch,
+  type SessionIdentity,
+} from "./session-identity.ts";
+import { findScratchSessionFile, readScratchRecord } from "./scratch-store.ts";
+import { ScratchOps } from "./scratch-ops.ts";
 import { reviewRunningCount } from "./review.ts";
 
 /**
@@ -340,6 +350,8 @@ export interface SessionState {
    * read by all four rules, so they cannot drift apart.
    */
   scratch?: boolean;
+  /** 身份不全的接管会话（#1068）：不进会话列表 /「正在工作」，在身份补齐前也不装扮成「新会话」。 */
+  hidden?: boolean;
   /** User-owned pause for 随手问 (#367); unlike ordinary sleep, opening it never wakes pi. */
   paused?: boolean;
   /** True while the pi child is still booting (extensions load there: ~8 s with a big set, D122). */
@@ -897,39 +909,6 @@ function preferredName(id: string, name: string | null, nameAt: string | null): 
   return override.name;
 }
 
-/**
- * Sessions this bridge created. The file itself does not say who started it, and the sidebar must
- * tell web sessions from terminal (pi CLI) ones even after a bridge restart.
- */
-let webOrigins: Set<string> | null = null;
-
-function readWebOrigins(): Set<string> {
-  if (webOrigins) return webOrigins;
-  const raw = readJson<unknown>(statePath("web-sessions.json"), []);
-  webOrigins = new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
-  return webOrigins;
-}
-
-function setWebOrigin(id: string, on: boolean): void {
-  const all = readWebOrigins();
-  if (all.has(id) === on) return;
-  if (on) all.add(id);
-  else all.delete(id);
-  try {
-    writeJson(statePath("web-sessions.json"), [...all]);
-  } catch {
-    /* an unwritable state dir only costs persistence */
-  }
-}
-
-export function forgetOrigin(id: string): void {
-  setWebOrigin(id, false);
-}
-
-function originOf(id: string): "web" | "disk" {
-  return readWebOrigins().has(id) ? "web" : "disk";
-}
-
 const DEFAULT_NAME = "新会话";
 
 /**
@@ -977,9 +956,6 @@ export function idFromSessionFile(file: string): string | null {
   return SESSION_ID_SHAPE.test(id) ? id : null;
 }
 
-/** 随手问 (#86): what it is called, and the only tools it ever gets. Not user-settable — the point
- * of the fixed list is that a write tool cannot be talked into existing. */
-const SCRATCH_NAME = "随手问";
 /**
  * 读本机文件 + 联网查，仍然不写、不改、不跑命令。
  *
@@ -1249,10 +1225,15 @@ export class Session extends EventEmitter {
 
   private cli: string;
 
-  constructor(cli: string, meta: SessionFileMeta | null, opts: { id?: string; name?: string } = {}) {
+  constructor(
+    cli: string,
+    meta: SessionFileMeta | null,
+    opts: { id?: string; name?: string; identity?: SessionIdentity; hidden?: boolean } = {},
+  ) {
     super();
     this.cli = cli;
     const id = opts.id ?? meta?.id ?? "";
+    const ident = opts.identity;
     const onDiskName = preferredName(id, meta?.name ?? null, meta?.nameAt ?? null);
     const finished = readFinishedAt(id);
     // D162: 桥停机期间终端续写过这个会话（文件比完成标记新），旧的「完成」已经过期。
@@ -1260,9 +1241,9 @@ export class Session extends EventEmitter {
     if (finishedStale) writeFinishedAt(id, null);
     this.state = {
       id,
-      name: opts.name ?? onDiskName ?? meta?.firstUserText?.slice(0, 40) ?? DEFAULT_NAME,
-      cwd: meta?.cwd ?? process.cwd(),
-      file: meta?.file ?? null,
+      name: opts.name ?? firstNonEmpty(ident?.name, onDiskName, meta?.firstUserText?.slice(0, 40)) ?? DEFAULT_NAME,
+      cwd: ident?.cwd ?? meta?.cwd ?? process.cwd(),
+      file: ident?.file ?? meta?.file ?? null,
       owned: false,
       origin: id ? originOf(id) : "disk",
       running: false,
@@ -1276,12 +1257,14 @@ export class Session extends EventEmitter {
       startedAt: meta?.startedAt ?? new Date().toISOString(),
       approvals: 0,
       asks: 0,
-      permission: readPermission(id),
+      permission: ident?.scratch ? "readonly" : readPermission(id),
+      ...(ident?.scratch ? { scratch: true } : {}),
+      ...(opts.hidden ? { hidden: true } : {}),
       ...(meta?.firstUserText ? { preview: meta.firstUserText } : {}),
     };
     const launch = id ? describeLaunch(readLaunch(id)) : "";
     if (launch) this.state.launch = launch;
-    if (meta) this.loadFromFile();
+    if (meta || ident?.file) this.loadFromFile();
   }
 
   get live(): boolean {
@@ -1346,10 +1329,30 @@ export class Session extends EventEmitter {
     this.state.updatedAt = Date.now();
   }
 
+  /** #1068：身份的签名 —— 只盯会跟着换脑传的那几项，其余状态变化不推壳。 */
+  private identitySignature(): string {
+    const st = this.state;
+    return `${st.cwd}\n${st.file ?? ""}\n${st.name}\n${st.scratch === true}`;
+  }
+
+  /** #1068：把会话身份推给壳，换脑后新脑照它重建这条会话（未知身份的隐藏会话不推）。 */
+  syncIdentity(): void {
+    const link = brainLink();
+    if (this.state.hidden || !link || !this.state.id) return;
+    link.sessionIdentity(this.state.id, {
+      cwd: this.state.cwd,
+      file: this.state.file ?? null,
+      name: this.state.name,
+      scratch: this.state.scratch === true,
+    });
+  }
+
   private setState(patch: Partial<SessionState>, opts: { touch?: boolean } = {}): void {
+    const before = this.identitySignature();
     Object.assign(this.state, patch);
     if (opts.touch !== false) this.touch();
     this.emit("state", this.state);
+    if (this.identitySignature() !== before) this.syncIdentity();
   }
 
   // ---------------------------------------------------------------- file view
@@ -1893,6 +1896,13 @@ export class Session extends EventEmitter {
       },
       opts,
     );
+    if (this.state.hidden && typeof file === "string" && file) this.revealHidden(file, opts);
+  }
+
+  /** #1068：身份不明的接管会话后来拿到会话文件：从文件头补齐身份并解除隐藏。 */
+  private revealHidden(file: string, opts: { touch?: boolean }): void {
+    const patch = this.state.hidden ? revealedHiddenPatch(file, this.state.name) : null;
+    if (patch) this.setState(patch, opts);
   }
 
   private onPiEvent(ev: any): void {
@@ -3956,9 +3966,8 @@ export class SessionManager extends EventEmitter {
     for (const s of this.sessions.values()) {
       seen.add(s.state.id);
       if (s.state.file) files.add(s.state.file);
-      // 随手问 is not one of the user's sessions (#86): it has no place in any listing, not even
-      // for a moment. Defence in depth — its files already sit outside the scanned root.
-      if (s.state.scratch) continue;
+      // 随手问 is not one of the user's sessions (#86); 身份不全的接管会话（#1068）同样不进列表。
+      if (s.state.scratch || s.state.hidden) continue;
       const lock = readLock(s.state.id);
       // Copy: these flags must not leak into the live state a session broadcasts.
       out.push({
@@ -4011,7 +4020,9 @@ export class SessionManager extends EventEmitter {
     // 并行认领：attach 是异步的，串行时一条卡住的会话会把后面的都堵在 15 秒超时里。
     const results = await Promise.all(
       ids.map(async (id) => {
-        const s = this.ensure(id);
+        const identity = this.adoptIdentityFor(id);
+        const s = this.ensure(id, identity, !identity);
+        if (identity?.scratch) this.scratch().noteAdopted(s.state.id, Boolean(s.state.paused));
         return { id, ok: s.live ? true : await s.adopt() };
       }),
     );
@@ -4093,17 +4104,35 @@ export class SessionManager extends EventEmitter {
     session.on("approval-resolved", (sessionId: string, id: string, decision: string) =>
       this.emit("approval-resolved", sessionId, id, decision),
     );
+    // #1068：新接管的会话立刻把身份推给壳（未知身份的隐藏会话自己会跳过）。
+    session.syncIdentity();
   }
 
-  private ensure(id: string): Session {
+  private ensure(id: string, identity?: SessionIdentity | null, hidden = false): Session {
     const existing = this.sessions.get(id);
     if (existing) return existing;
     const meta = this.metaFor(id);
-    const session = new Session(this.cli, meta, { id });
+    const session = new Session(this.cli, meta, { id, identity: identity ?? undefined, hidden });
     this.wire(session);
     if (!session.live) session.startTail();
     this.sessions.set(id, session);
     return session;
+  }
+
+  /** 接管一条壳里的会话时它是什么：壳快照带的身份最准 → 磁盘元数据 → 随手问线索 → null（隐藏，不进列表）。 */
+  private adoptIdentityFor(id: string): SessionIdentity | null {
+    const shell = brainLink()?.identityOf(id) ?? null;
+    const meta = shell ? null : this.metaFor(id);
+    const disk = meta
+      ? {
+          cwd: meta.cwd,
+          file: meta.file,
+          name: preferredName(id, meta.name, meta.nameAt) ?? meta.firstUserText?.slice(0, 40) ?? null,
+        }
+      : null;
+    const scratchId = !meta ? (readScratchRecord()?.id ?? null) : null;
+    const scratchFile = !meta ? findScratchSessionFile(id) : null;
+    return resolveAdoptIdentity(id, { shell, disk, scratchId, scratchFile });
   }
 
   async create(
@@ -4210,86 +4239,53 @@ export class SessionManager extends EventEmitter {
 
   // ------------------------------------------------------------ 随手问 (#86)
 
-  /** The one live 随手问. Bridge-side only: nothing is persisted, so a restart forgets it. */
-  private scratchId: string | null = null;
-  /** Two tabs may toggle together; serialize lifecycle changes so close and resume cannot cross. */
-  private scratchTransition: Promise<void> = Promise.resolve();
+  /** 随手问的生命周期住在 `scratch-ops.ts`（#1068）：只给它几个出口，不把会话注册表交出去。 */
+  private scratchOps: ScratchOps<Session> | null = null;
 
-  private async serializeScratch<T>(operation: () => Promise<T>): Promise<T> {
-    const previous = this.scratchTransition;
-    let release!: () => void;
-    this.scratchTransition = new Promise<void>((resolve) => (release = resolve));
-    await previous;
-    try {
-      return await operation();
-    } finally {
-      release();
-    }
+  private scratch(): ScratchOps<Session> {
+    this.scratchOps ??= new ScratchOps<Session>({
+      get: (id) => this.sessions.get(id),
+      openLive: (id) => this.openLive(id),
+      create: () => this.createScratch(),
+      restore: (id) => this.restoreScratch(id),
+    });
+    return this.scratchOps;
   }
 
-  /**
-   * 随手问 (#86): a session that is on no list, has its own longer idle rule and is never reaped by
-   * the watermark. Opened lazily — the first click pays the cold start, nothing after it does — and
-   * woken the ordinary way (resume) when it has slept.
-   */
-  async scratchSession(): Promise<Session> {
-    if (this.scratchId) {
-      const existing = this.sessions.get(this.scratchId);
-      if (existing) {
-        if (!existing.live && !existing.state.paused) await this.openLive(this.scratchId);
-        return existing;
-      }
-      this.scratchId = null;
-    }
+  private async createScratch(): Promise<Session> {
     ensureDir(scratchCwd());
     ensureDir(scratchSessionsDir());
-    const session = await this.create(
+    return this.create(
       scratchCwd(),
       SCRATCH_NAME,
       { tools: SCRATCH_TOOLS, thinking: SCRATCH_THINKING },
       { scratch: true },
     );
-    this.scratchId = session.state.id;
-    return session;
   }
 
-  /** 「清空」: a fresh session inside the same pi process (#86), or an empty paused one (#367). */
-  async clearScratch(): Promise<Session> {
-    const session = await this.scratchSession();
-    await session.scratchClear();
-    return session;
+  /** 旧壳 / 暂停着没被接管的随手问：按盘上线索把对象建回来（不拉起 pi）。 */
+  private restoreScratch(id: string): Session | null {
+    if (this.sessions.has(id)) return this.sessions.get(id)!;
+    const file = findScratchSessionFile(id);
+    if (!file) return null;
+    const identity: SessionIdentity = { cwd: scratchCwd(), file, name: SCRATCH_NAME, scratch: true };
+    return this.ensure(id, identity, false);
   }
 
-  async pauseScratch(): Promise<Session> {
-    return this.serializeScratch(async () => {
-      if (!this.scratchId) throw new Error("随手问还没有打开");
-      const session = this.sessions.get(this.scratchId);
-      if (!session) throw new Error("随手问还没有打开");
-      await session.pauseScratch();
-      return session;
-    });
+  scratchSession(): Promise<Session> {
+    return this.scratch().scratchSession();
   }
-
-  async resumeScratch(): Promise<Session> {
-    return this.serializeScratch(async () => {
-      if (!this.scratchId) throw new Error("随手问还没有打开");
-      const session = this.sessions.get(this.scratchId);
-      if (!session) throw new Error("随手问还没有打开");
-      if (!session.state.paused) throw new Error("随手问没有暂停");
-      session.setScratchPaused(false);
-      try {
-        await this.openLive(session.state.id);
-      } catch (err) {
-        session.setScratchPaused(true);
-        throw err;
-      }
-      return session;
-    });
+  clearScratch(): Promise<Session> {
+    return this.scratch().clearScratch();
   }
-
+  pauseScratch(): Promise<Session> {
+    return this.scratch().pauseScratch();
+  }
+  resumeScratch(): Promise<Session> {
+    return this.scratch().resumeScratch();
+  }
   isPausedScratch(id: string): boolean {
-    const session = this.sessions.get(id);
-    return Boolean(session?.state.scratch && session.state.paused);
+    return this.scratch().isPaused(id);
   }
 
   /**

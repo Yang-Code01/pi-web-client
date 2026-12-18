@@ -11969,3 +11969,23 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** App Badge 只有「安装为应用」时才有可见效果（Chrome / Edge，Firefox 等静默无效果）；标题数字会挤占标签页标题最前面约 4 个字符的宽度；模块级 `AppBadgeWriter` 记住上次数值，页面里多标签同源共用一个系统角标（同值幂等，最后写的值相同）。若以后要支持「静音会话不进任务栏数字」或非阻塞通知也计数，只需改 `pendingTotal()` 的入参与调用处一处。
 
 **验证。** `npm run test:taskbar-badge`（`pending-unit` / `window-title-unit` / 新增 `taskbar-badge-unit`，共 22 项：总数口径与负数 / 缺字段 / 本地覆盖、fresh 前后差异、不改原对象、标题前缀与测试实例顺序 / 0 件还原、App Badge set / clear / 同值去重 / 降级 / 抛错吞掉）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。
+
+## D605 换脑接回同一条随手问：会话身份由脑推给壳、随 snapshot 跨代（#1068）
+
+**问题。** 用户每次热部署（只换脑、壳不换）结束后，台前调度「正在工作」与普通左栏都会多出一张叫「新会话」的卡，挂在 pi-web-client 工作区下面；同时随手问（顶栏「随手问」）里的对话没了，再打开是一条新的空会话。现场日志：换脑结束 14 秒后新脑逐条 adopt 壳里还活着的会话，其中随手问的那条被记成接管（`owned` 且名字回落默认名），再过 10 秒用户的随手问一边新建了一条会话。
+
+**根因。** 新脑 `activate` 时 `adoptLinked(link.liveSessionIds())` 逐条 `ensure(id)`；随手问的会话文件在 `scratch/sessions`（`--session-dir`，不在会话扫描根里），`metaFor(id)` 找不到它 → `new Session(cli, null, {id})` 退化成 `DEFAULT_NAME = "新会话"` + `cwd: process.cwd()`，且 `scratch` 标记只存在于创建那一刻的内存态。标记一丢，`list()` 的 `if (s.state.scratch) continue` 拦不住它，adopt 又把 `owned` 置真 → 它满足「正在工作」的判据（`owned && !locked && !archived`），于是缩略卡片里冒出「新会话」。同时「当前是哪条随手问」只住在脑内存里（`scratchId`），新脑再开随手问就新建。附带：`main()` 每次启动无条件 `resetScratchDir()`，换脑时旧随手问 pi 还活着（Windows 上 `scratch/cwd` 是它的 cwd），`rmSync` 抛 `EBUSY` 被 `catch` 吞掉，临时目录处于半截状态。
+
+**决定。**
+
+- **语义**：换脑也是 D407 的「跨代不断」——壳里活着的随手问 pi 被新脑认回**同一条**（同一会话 id、同一段对话、同一个 pi 进程）；不再出现「新会话」卡，也不再被悄悄新开一条。「随手问 = 空」只属于**整组停桥**与用户点「清空」。
+- **会话身份跨代**：壳的快照每条会话多带一份可选 `identity = { cwd, file, name, scratch }`（`brainlink.ts` 的 `SessionIdentity`）。上一代脑在会话创建 / 接管 / 改名 / 文件或随手问标记变化时经 `session-identity` 帧推给壳（`host/identity.ts` 的 `SessionIdentities`），`snapshotSessions` 带上它；`adopt` 用它重建 `Session`。壳只认形状对的字段，旧脑不推也没有关系。
+- **旧壳兜底**：快照没有身份时，新脑按盘上线索解析（`session-identity.ts` 的 `resolveAdoptIdentity`）：普通会话退回磁盘元数据；随手问认状态目录里新记的 `scratch/current.json`（`scratch-store.ts`）或按 id 在随手问临时会话目录里对到文件；**都认不出 → 隐藏**（`SessionState.hidden`，不进 `list()` /「正在工作」，页面 `mergeSession` 也跳过）—— pi 照旧被接管（不断那一轮），只是不伪装成「新会话」。随手问身份恢复时还补回 `scratch` 标记、固定名与中性 cwd、`readonly` 权限与当前随手问指针（`ScratchOps.noteAdopted`），`scratch.open` 复用这条。
+- **清理时机（`scratch-store.ts` 的 `planBootScratch` / `bootScratch` / `snapshotScratch`）**：无壳单进程启动即清、`shutdown()` 照清；有壳启动不在开机那一刻定 —— 等壳的 `snapshot` 到了，记录里那条随手问还在壳里活着（或 `paused: true`）就留临时目录（换脑接回），否则（上次硬杀留下的残留 / 坏记录）照「桥重启 = 清空」清掉。`resetScratchDir()` 改成逐项删并接受 `{ log, rm }`（`rm` 是测试接缝）：删不掉的那一项写日志、其余项照删（不再静默吞掉）。
+- **随手问逻辑外移**：`sessions.ts` 有行数棘轮（5711），生命周期搬去 `scratch-ops.ts`、来历（`originOf` / `setWebOrigin` / `forgetOrigin`）搬去 `web-origin.ts`，`sessions.ts` 只留转调；`host.ts` 的待答 UI 登记搬去 `host/pending-ui.ts` 腾出身份相关行数。`sessions.ts` 5707、`host.ts` 1124、`index.ts` 6432、`web/types.ts` 1091、`app.ts` 15528（不超预算）。
+
+**为什么不做「整组重启才能用」/ 为什么也留着盘上记录。** 这次壳的协议也变了，而热部署只换脑：没有兜底的话，修完第一次热部署仍然收到不带身份的旧快照，随手问会变成一条新开的空会话，得先整组重启才修好。`scratch/current.json` 住在随手问临时目录里，整组停桥时随目录一起清掉（不会跨整组重启复活旧会话），换脑不丢 —— 正好只兜那一档。
+
+**代价 / 可改。** ① 身份解析给每条被接管的会话多扫一次随手问临时目录（只在快照没带身份时才扫；目录里至多几条会话文件）。② 未知身份的接管会话先标 `hidden`（它不在 `list()` 里，页面 `mergeSession` 也跳过）：接管后 `get_state` 带回会话文件时按文件头补齐身份并解除隐藏（`revealedHiddenPatch`），仍拿不到身份就留在隐藏状态直到进程结束；照目前所有会话都会先有磁盘元数据或快照身份这条，走不到。③ 暂停中的随手问换脑后靠 `current.json.paused` + 临时目录里的文件重建为暂停态（不拉起 pi），恢复时照旧用原会话文件。④ 整组停桥若被硬杀，`resetScratchDir()` 没机会跑，临时目录要等下次无壳启动 / 正常停机才清（旧行为本来如此）。
+
+**验证。** `node bridge/tests/host-real-brain-e2e.mjs`（新增：开随手问发一句 → 换脑 → 同一 sessionId / 同一段历史回来、列表只多出普通会话且没有「新会话」或随手问、随手问 pi pid 不变、临时目录没被清；`fixtures/chatty-pi.mjs` 只在给 `--session-dir` 时写会话文件）；`node bridge/tests/session-identity-unit.mjs`（10 项：快照身份优先、缺文件/名字补齐、旧壳磁盘兜底、按记录/文件认随手问、精确相等、畸形身份不算、全无线索返回 null）；`node bridge/tests/scratch-dirs.mjs`（新增：单项删除失败要上报且其余照删、`current.json` 随目录清掉、启动清理计划六种情形）；`node bridge/tests/brainlink-unit.mjs`（新增：snapshot 带/不带身份两种帧、`sessionIdentity` 帧形状）；`npm run build:bridge`、`npm --prefix bridge exec tsc --noEmit` 等由 `npm run typecheck` 覆盖。`scratch-chat.mjs` 在本机 / 该 worktree 下原本有 6 项与本次无关的环境失败（模型目录探针的 argv 里有 `-e`，被它自己的 `sessionArgv()` 算成了会话进程），main 与改动分支结果一致。
