@@ -73,7 +73,10 @@ html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"]) .main 
   min-width: 0;
   min-height: 0;
   margin: 22px 0;
-  overflow: hidden;
+  /* 右栏自己就是滚动容器（.queue 是它的唯一子元素，普通布局里滚的也是 .pane）：
+     overflow: hidden 会让执行 / 工作流的 scrollTop 永远停在 0，滚轮和 scrollIntoView 都失效。 */
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 0.5px solid var(--mac-glass-line);
   border-radius: 18px;
   background: var(--panel);
