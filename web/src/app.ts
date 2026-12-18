@@ -2000,8 +2000,7 @@ export class App {
     // feed its own height back in.
     new ResizeObserver(() => this.fitComposer()).observe(chatPane);
     this.binBtn = binBtn;
-    // #93：左栏收起时那条横栏里的三样东西（胶囊 /「＋N」/ 折起来那张列表）现在是一个共用组件：
-    // 外壳只交数据与回调，组件自己管排布、★ 点完的焦点归还与浮层。
+    // #93：左栏收起时那条横栏里的三样东西（胶囊 /「＋N」/ 折起来那张列表）现在是一个共用组件：外壳只交数据与回调，组件自己管排布、★ 点完的焦点归还与浮层。
     this.pillBar = new PillBar<SessionState>(pinStrip, {
       // D170：钉条胶囊里那行小字就是徽标本身；「后台」与「评审中」都点得开（胶囊其余部分仍是打开会话）。
       badge: (s) => {

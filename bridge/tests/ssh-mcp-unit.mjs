@@ -4,10 +4,12 @@
  * 钉住：
  * - 登记进 pi 全局 mcp.json：服务名 ssh、url 带 /mcp/ssh?t=、exposure deferred、首次默认 enabled:false；
  *   再次登记保留用户开关（enabled:true 不被改回 false）；名字被别人的条目占着就不动文件；
- * - 只认本机回环 + token；initialize / tools/list / tools/call 全套；工具集包含列服务器、动作、执行命令、
- *   读写文件、上传、下载；回包不含密码；
- * - 审批三档：readonly 只放行只读工具；strict 对非只读一律 ask；ask 模式安全命令 allow、危险命令 ask、
- *   写远程文件 ask；auto 全放行。
+ * - 只认本机回环 + token；initialize / tools/list / tools/call 全套；21 个工具（服务器与自定义命令增删改、
+ *   动作、任意命令、仪表盘、监视、操作记录、目录/盘符、读写传下、建目录改名删权限）；回包不含密码；
+ * - 文件操作非零退出码报错；上传 64MB 上限在 sshUploadFile 内部也拦；写文件冲突回 isError + conflict；
+ * - 审批：readonly 只放行只读工具；strict 对非只读一律 ask；ask 模式安全命令 allow、危险命令 ask、
+ *   写远程文件 / 新配置类工具 ask；auto 全放行；ssh_action 带 commandId 时先解开保存的命令，
+ *   勾了确认或危险命一律 ask，解不开 fail-closed，不能被额外 `command` 字段短路。
  *
  * Run: node --experimental-strip-types --test bridge/tests/ssh-mcp-unit.mjs
  */
@@ -25,6 +27,8 @@ process.env.PI_AGENT_DIR = agentRoot;
 
 const MCP = await import("../src/ssh-mcp.ts");
 const GATE = await import("../ext/approval-gate.ts");
+const SSH = await import("../src/ssh.ts");
+const STORE = await import("../src/ssh-store.ts");
 
 const mcpJson = path.join(agentRoot, "mcp.json");
 const readMcp = () => JSON.parse(fs.readFileSync(mcpJson, "utf8"));
@@ -76,6 +80,10 @@ function fakeRunner() {
         return { output: cmd.includes("conflict") ? "3|999" : "5|1234", exitCode: 0 };
       if (cmd.startsWith("base64 -w0")) return { output: Buffer.from("Hello").toString("base64"), exitCode: 0 };
       return { output: "cmd-output", exitCode: 0 };
+    },
+    async probe() {
+      calls.push({ kind: "probe", server: server.id });
+      return "linux";
     },
     async scp(direction, server, _creds, local, remote) {
       calls.push({ kind: "scp", direction, server: server.id, local, remote });
@@ -159,10 +167,24 @@ test("initialize / tools/list：工具集齐全", async () => {
     "ssh_servers",
     "ssh_action",
     "ssh_exec",
+    "ssh_dashboard",
+    "ssh_monitor",
+    "ssh_activity",
+    "ssh_list_files",
+    "ssh_list_drives",
     "ssh_read_file",
     "ssh_write_file",
     "ssh_upload",
     "ssh_download",
+    "ssh_mkdir",
+    "ssh_rename",
+    "ssh_delete_file",
+    "ssh_chmod",
+    "ssh_save_command",
+    "ssh_delete_command",
+    "ssh_save_server",
+    "ssh_delete_server",
+    "ssh_detect_os",
   ]) {
     assert.ok(names.includes(n), n);
   }
@@ -199,7 +221,10 @@ test("tools/call ssh_servers / ssh_exec / ssh_action / ssh_read_file / ssh_write
     content: "x",
     baseMtime: 111,
   });
+  assert.equal(conflict.result.isError, true);
   assert.equal(JSON.parse(conflict.text).code, "conflict");
+  assert.equal(JSON.parse(conflict.text).mtime, 999);
+  assert.equal(fake.files.has("/root/conflict.txt"), false);
   const write = await callTool("ssh_write_file", {
     serverId: "ai-33",
     path: "/root/a.txt",
@@ -219,6 +244,241 @@ test("tools/call ssh_servers / ssh_exec / ssh_action / ssh_read_file / ssh_write
 
   const down = await callTool("ssh_download", { serverId: "ai-33", path: "/root/anything.bin" });
   assert.equal(Buffer.from(JSON.parse(down.text).contentBase64, "base64").toString(), "hello-bytes");
+
+  const acts = await callTool("ssh_activity", { serverId: "ai-33" });
+  assert.ok(JSON.parse(acts.text).entries.some((e) => e.tool === "ssh_write_file" && e.ok === false));
+});
+
+test("tools/call：文件操作非零退出码报错；上传 64MB 上限；写死的 AI 服务器不能被 ssh_save_server 改", async () => {
+  fake = fakeRunner();
+  ctx.runner = {
+    ...fake.runner,
+    exec: async (srv, creds, cmd) => {
+      if (cmd.startsWith("mv -- ")) return { output: "mv: cannot move", exitCode: 1 };
+      return fake.runner.exec(srv, creds, cmd);
+    },
+  };
+  const renamed = await callTool("ssh_rename", { serverId: "ai-33", from: "/tmp/a", to: "/tmp/b" });
+  assert.equal(renamed.result.isError, true);
+  assert.match(renamed.text, /重命名失败/);
+
+  const srv = STORE.getSshServer("ai-33");
+  const big = Buffer.alloc(64 * 1024 * 1024 + 1);
+  await assert.rejects(
+    () => SSH.sshUploadFile(srv, { publicReq: false, runner: fake.runner }, "/root/big.bin", big),
+    /太大/,
+  );
+
+  const modAi = await callTool("ssh_save_server", { serverId: "ai-33", host: "10.0.0.1", user: "root" });
+  assert.equal(modAi.result.isError, true);
+});
+
+test("tools/call 新工具：目录 / 盘符 / 仪表盘 / 建目录改名删权限 / 配置 / 记录", async () => {
+  fake = fakeRunner();
+  ctx.runner = fake.runner;
+
+  const ls = await callTool("ssh_list_files", { serverId: "ai-33", path: "/root" });
+  assert.equal(JSON.parse(ls.text).path, "/root");
+  assert.ok(fake.calls.some((c) => c.kind === "exec" && c.cmd.includes("/root")));
+
+  const drives = await callTool("ssh_list_drives", { serverId: "ai-33" });
+  assert.ok(Array.isArray(JSON.parse(drives.text).drives));
+
+  const dash = await callTool("ssh_dashboard", { serverId: "ai-33" });
+  const data = JSON.parse(dash.text);
+  assert.ok(data.overview && Array.isArray(data.disks) && data.mem);
+
+  await callTool("ssh_mkdir", { serverId: "ai-33", path: "/tmp/dir" });
+  assert.ok(fake.calls.some((c) => c.kind === "exec" && c.cmd.includes("mkdir -p") && c.cmd.includes("/tmp/dir")));
+  await callTool("ssh_rename", { serverId: "ai-33", from: "/tmp/a", to: "/tmp/b" });
+  assert.ok(fake.calls.some((c) => c.kind === "exec" && c.cmd.startsWith("mv -- ")));
+  await callTool("ssh_delete_file", { serverId: "ai-33", path: "/tmp/b" });
+  assert.ok(fake.calls.some((c) => c.kind === "exec" && c.cmd.startsWith("rm -rf -- ")));
+  await callTool("ssh_chmod", { serverId: "ai-33", path: "/tmp/c", mode: "644" });
+  assert.ok(fake.calls.some((c) => c.kind === "exec" && c.cmd.includes("chmod 644")));
+  const badMode = await callTool("ssh_chmod", { serverId: "ai-33", path: "/tmp/c", mode: "x" });
+  assert.equal(badMode.result.isError, true);
+
+  const saved = await callTool("ssh_save_command", {
+    serverId: "ai-33",
+    label: "看日志",
+    cmd: "tail -n 20 /var/log/syslog",
+    confirm: false,
+  });
+  const cmd = JSON.parse(saved.text).command;
+  assert.equal(cmd.confirm, false);
+  const ran = await callTool("ssh_action", { serverId: "ai-33", commandId: cmd.id });
+  assert.ok(ran.text.includes("cmd-output"));
+  await callTool("ssh_delete_command", { serverId: "ai-33", commandId: cmd.id });
+  assert.equal(
+    JSON.parse((await callTool("ssh_servers", {})).text).servers.find((s) => s.id === "ai-33").commands.length,
+    0,
+  );
+
+  const acts = await callTool("ssh_activity", { serverId: "ai-33" });
+  assert.ok(JSON.parse(acts.text).entries.some((e) => e.tool === "ssh_exec"));
+
+  const made = await callTool("ssh_save_server", {
+    host: "10.0.0.9",
+    user: "bob",
+    port: 2222,
+    password: "p@ss",
+    sudoPassword: "s3cret",
+  });
+  const newSrv = JSON.parse(made.text).server;
+  assert.ok(newSrv.id);
+  assert.equal(made.text.includes("p@ss") || made.text.includes("s3cret"), false);
+  const newActs = await callTool("ssh_activity", { serverId: newSrv.id });
+  assert.ok(JSON.parse(newActs.text).entries.length > 0);
+  assert.equal(newActs.text.includes("p@ss") || newActs.text.includes("s3cret"), false);
+  const det = await callTool("ssh_detect_os", { serverId: newSrv.id });
+  assert.equal(JSON.parse(det.text).os, "linux");
+  await callTool("ssh_delete_server", { serverId: newSrv.id });
+  assert.equal(JSON.parse((await callTool("ssh_servers", {})).text).servers.length, 3);
+  const rmFixed = await callTool("ssh_delete_server", { serverId: "ai-33" });
+  assert.equal(rmFixed.result.isError, true);
+});
+
+test("tools/call ssh_monitor：临时启动取第一轮后停下，只带请求的那台，日志按行截断", async () => {
+  let running = false;
+  const state = {
+    id: "ai-33",
+    label: "172.28.1.33",
+    host: "172.28.1.33",
+    user: "root",
+    status: "init",
+    err: "",
+    last: 0,
+    gpus: [],
+    procs: [],
+    load: null,
+    gpu_err: "",
+    log_err: "",
+    model: null,
+    sys: null,
+    sys_static: null,
+    hist: [],
+    logs: [],
+  };
+  ctx.monitor = {
+    get running() {
+      return running;
+    },
+    start() {
+      running = true;
+      state.status = "up";
+      state.logs = [
+        [1, "one"],
+        [2, "two"],
+        [3, "three"],
+      ];
+    },
+    stop() {
+      running = false;
+    },
+    snapshot() {
+      return { now: 1, interval: 5, servers: [state] };
+    },
+  };
+  const mon = await callTool("ssh_monitor", { serverId: "ai-33", logs: 1 });
+  const snap = JSON.parse(mon.text);
+  assert.equal(snap.servers.length, 1);
+  assert.equal(snap.servers[0].status, "up");
+  assert.deepEqual(snap.servers[0].logs, [[3, "three"]]);
+  assert.equal(running, false);
+  const bad = await callTool("ssh_monitor", { serverId: "ai-73" });
+  assert.equal(bad.result.isError, true);
+  delete ctx.monitor;
+});
+
+test("approval-gate：新工具的分类与 commandId 解开", () => {
+  // 只读工具在 readonly 下放行，新配置类工具全部拦
+  for (const name of ["ssh_list_files", "ssh_list_drives", "ssh_dashboard", "ssh_monitor", "ssh_activity"]) {
+    assert.equal(GATE.sshGateDecision("readonly", `mcp__ssh__${name}`, {}), "allow", name);
+  }
+  for (const name of [
+    "ssh_mkdir",
+    "ssh_rename",
+    "ssh_delete_file",
+    "ssh_chmod",
+    "ssh_save_command",
+    "ssh_delete_command",
+    "ssh_save_server",
+    "ssh_delete_server",
+    "ssh_detect_os",
+  ]) {
+    assert.equal(GATE.sshGateDecision("readonly", `mcp__ssh__${name}`, {}), "block", name);
+    assert.equal(GATE.sshGateDecision("strict", `mcp__ssh__${name}`, {}), "ask", name);
+    assert.equal(GATE.sshGateDecision("ask", `mcp__ssh__${name}`, {}), "ask", name);
+  }
+  assert.equal(GATE.sshGateDecision("ask", "mcp__ssh__ssh_dashboard", { serverId: "ai-33" }), "allow");
+  assert.equal(GATE.sshGateDecision("ask", "mcp__ssh__ssh_monitor", { serverId: "ai-33" }), "allow");
+  assert.equal(
+    GATE.sshGateDecision("ask", "mcp__ssh__ssh_save_server", { host: "h", user: "u", password: "p" }),
+    "ask",
+  );
+});
+
+test("approval-gate：自定义命令 commandId 解开成正文与 confirm 标记", () => {
+  const file = path.join(stateRoot, "ssh", "commands.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      commands: {
+        "ai-33": [
+          { id: "c-safe", label: "看目录", cmd: "ls -la", confirm: false },
+          { id: "c-confirm", label: "重启", cmd: "ls -la", confirm: true },
+          { id: "c-danger", label: "清掉", cmd: "rm -rf /tmp/x", confirm: false },
+        ],
+      },
+    }),
+  );
+  const prev = process.env.PI_WEB_ALLOW_FILE;
+  process.env.PI_WEB_ALLOW_FILE = path.join(stateRoot, "allow", "test.json");
+  try {
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-safe" }),
+      "allow",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-confirm" }),
+      "ask",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-danger" }),
+      "ask",
+    );
+    // 解不开（表里没有 / 文件不在）按有风险处理，不能静默放行
+    assert.equal(GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "nope" }), "ask");
+    // 额外的 command 字段不能把 commandId 短路（ssh_action 执行的是保存的命令，不是 command）
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-danger", command: "ls" }),
+      "ask",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-confirm", command: "ls" }),
+      "ask",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-safe", command: "ls" }),
+      "allow",
+    );
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-73", commandId: "c-safe" }),
+      "ask",
+    );
+    delete process.env.PI_WEB_ALLOW_FILE;
+    assert.equal(
+      GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", commandId: "c-safe" }),
+      "ask",
+    );
+    // 内置动作不受影响
+    assert.equal(GATE.sshGateDecision("ask", "mcp__ssh__ssh_action", { serverId: "ai-33", actionId: "disk" }), "allow");
+  } finally {
+    if (prev === undefined) delete process.env.PI_WEB_ALLOW_FILE;
+    else process.env.PI_WEB_ALLOW_FILE = prev;
+  }
 });
 
 test("approval-gate：mcp__ssh__* 三种模式与危险命令判定", () => {
