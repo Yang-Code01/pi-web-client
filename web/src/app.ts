@@ -156,6 +156,7 @@ import {
   type DirResolution,
 } from "./wsmanage.ts";
 import { moveTo } from "./drag.ts";
+import { wireGrip } from "./col-grip.ts";
 import type {
   AskAnswer,
   AskRequest,
@@ -2099,65 +2100,8 @@ export class App {
     // D190: 折叠态的提问条 —— 上滑读历史就收成一行，回到底部再展开。
     this.chat.onScrollUp = () => this.askDockUi.foldAskForReading();
     this.chat.onSettleBottom = () => this.askDockUi.unfoldAskAtBottom();
-    this.wireGrip(gripL, "sessions");
-    this.wireGrip(gripR, "queue");
-  }
-
-  /**
-   * Drag the divider between a side column and the chat. Same shape as the viewer's grip: capture the
-   * pointer, write a CSS variable live, remember the width afterwards; double-click forgets it.
-   */
-  private wireGrip(grip: HTMLElement, side: "sessions" | "queue"): void {
-    const key = side === "sessions" ? "pi.sessionsW" : "pi.queueW";
-    const cssVar = side === "sessions" ? "--sessions-w" : "--queue-w";
-    const min = side === "sessions" ? 200 : 220;
-    const max = side === "sessions" ? 520 : 600;
-    const host = this.els.main;
-    const clamp = (w: number) => Math.round(Math.max(min, Math.min(max, w)));
-    const width = () => {
-      const v = parseInt(host.style.getPropertyValue(cssVar), 10);
-      return Number.isFinite(v) && v > 0 ? v : side === "sessions" ? 280 : 300;
-    };
-    try {
-      const saved = Number(localStorage.getItem(key));
-      if (Number.isFinite(saved) && saved > 0) host.style.setProperty(cssVar, `${clamp(saved)}px`);
-    } catch {
-      // private mode: just start from the default width
-    }
-    grip.onpointerdown = (ev) => {
-      if (ev.button !== 0) return;
-      ev.preventDefault();
-      const r = host.getBoundingClientRect();
-      grip.setPointerCapture(ev.pointerId);
-      grip.classList.add("dragging");
-      document.body.classList.add("col-resizing");
-      const move = (e: PointerEvent) => {
-        host.style.setProperty(cssVar, `${clamp(side === "sessions" ? e.clientX - r.left : r.right - e.clientX)}px`);
-      };
-      const done = () => {
-        grip.removeEventListener("pointermove", move);
-        grip.removeEventListener("pointerup", done);
-        grip.removeEventListener("pointercancel", done);
-        grip.classList.remove("dragging");
-        document.body.classList.remove("col-resizing");
-        try {
-          localStorage.setItem(key, String(width()));
-        } catch {
-          // the drag still works for this visit
-        }
-      };
-      grip.addEventListener("pointermove", move);
-      grip.addEventListener("pointerup", done);
-      grip.addEventListener("pointercancel", done);
-    };
-    grip.ondblclick = () => {
-      host.style.removeProperty(cssVar);
-      try {
-        localStorage.removeItem(key);
-      } catch {
-        // nothing to forget
-      }
-    };
+    wireGrip(gripL, "sessions", this.els.main, () => this.uiScale());
+    wireGrip(gripR, "queue", this.els.main, () => this.uiScale());
   }
 
   // ---------------------------------------------------------------- terminal geometry (D92 · D93)
