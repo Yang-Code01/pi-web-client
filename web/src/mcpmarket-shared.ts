@@ -197,12 +197,45 @@ export interface McpRow {
   adapter?: McpAdapterServer;
 }
 
+function isUrlTransport(transport: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(transport);
+}
+
+/** URL 身份：协议 + 主机 + 路径，忽略 query / hash / 末尾斜杠（token 与次要参数不算另一台服务）。 */
+function urlIdentity(raw: string): string {
+  try {
+    const u = new URL(raw);
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return raw.trim().replace(/\/+$/, "");
+  }
+}
+
+/** stdio 命令行里按「独立参数」认出这个包（`pkg`、`pkg@1.0`、`pkg==1.0`），不拿路径里的同名片段当数。 */
+function commandUsesPackage(transport: string, identifier: string): boolean {
+  return transport.split(/\s+/).some((raw) => {
+    const tok = raw.replace(/^["']|["']$/g, "");
+    return tok === identifier || tok.startsWith(`${identifier}@`) || tok.startsWith(`${identifier}==`);
+  });
+}
+
 export function serverForItem(item: McpMarketItem, state: McpMarketState): McpInstalledServer | null {
   const ids = item.options.map((o) => o.identifier).filter(Boolean);
   for (const s of state.installedMcp) {
     if (s.name === item.name) return s;
     if (s.version.identifier && ids.includes(s.version.identifier)) return s;
-    if (s.transport && ids.some((id) => s.transport!.includes(id))) return s;
+    const transport = s.transport;
+    if (!transport) continue;
+    if (isUrlTransport(transport)) {
+      // HTTP 传输只认远程选项的 URL（同协议 + 主机 + 路径）：URL 里正好出现某个 npm 包名
+      // （`/mcp/e2e?t=…` ↔ npm 包 `e2e`）不是同一个服务。
+      const key = urlIdentity(transport);
+      if (item.options.some((o) => o.kind === "remote" && urlIdentity(o.url ?? o.identifier) === key)) return s;
+    } else if (
+      item.options.some((o) => o.kind !== "remote" && o.identifier && commandUsesPackage(transport, o.identifier))
+    ) {
+      return s;
+    }
   }
   return null;
 }

@@ -11930,3 +11930,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 八色哈希本来就可能撞色，本次不解决（只保证同一工作区稳定同色）；色条占用了 `::before`，以后要在同一元素上再画别的伪元素得先换层。色条只在台前调度与「正在工作」两处，普通左栏树与其它列表不加。
 
 **验证。** `node probes/workspace-color-bar.mjs`（Playwright 探针，假桥 + 真界面、两条界面 × 三套主题：5 个 owned 会话跨 4 个工作区（含未分组）+ 一个 owned:false 的当前会话；探针自己用 FNV-1a + `import palette.ts` 的八色表算期望色值；断言同工作区 `--ws-color` 同色、异组异色、未分组落 `wsColor("")` 黄、`::before` 4px 满高且颜色等于工作区色、普通卡 / 行中性底、当前卡 / 行 18% 淡底 + 70% 描边（独立通道换算 ±2 容差）、当前行无强调色 inset 左条、不在 live 的当前会话合成卡按真实工作区取色且第二行写真实工作区名、会话名 / 工作区名文字未变、急迫排序与待回答徽标仍在、高 86/108、三主题混色跟 `--panel` / `--line`、点击行仍切会话；先在未实现的构建上跑出红灯「根节点缺少 `--ws-color`」，再在修前构建上跑出红灯「`s-off` 的 `--ws-color` 应为橙、实际未分组黄」）；`node probes/stage-thumb-badges.mjs` 回归；`node --experimental-transform-types --test web/tests/tree-unit.mjs`（含 `wsIdOf` 与 `LiveRow.color`）；`npm --prefix web run typecheck`（含 UI 规范守卫）、`npm run lint`、`npm run typecheck`（含 docs:check、size-budget）。
+
+## D602 MCP 市场的「已安装」按运输方式匹配，URL 路径里撞上 npm 包名不算
+
+**问题。** 本机全局 `mcp.json` 的 `e2e` 是桥自己的 HTTP MCP 服务（`http://127.0.0.1:7864/mcp/e2e?t=…`），官方 Registry 的 `io.github.e2e-inc/e2e` 的 npm 选项 identifier 恰好叫 `e2e`。`serverForItem` 旧逻辑对所有本机 `transport` 一律 `transport.includes(identifier)`，URL 路径里的 `/mcp/e2e` 命中了 registry 的 npm 包名 `e2e`，于是插件对话框的 MCP 市场把 `io.github.e2e-inc/e2e` 标成「✓ 已安装」，详情还带出本机的传输地址与配置文件。
+
+**决定。** `serverForItem` 按本机运输方式分开匹配：`http(s)://` 的 transport 只和 Registry 条目里 `kind: "remote"` 的选项比 URL 身份（协议 + 主机 + 路径，去掉 query / hash / 末尾斜杠，transport 上被遮掉的 `?t=…` 不参与）；stdio 命令行才按包认，把命令行按空白切成参数，identifier 必须作为独立参数出现（`pkg`、`pkg@ver`、`pkg==ver`），不再做任意子串 `includes`。名字完全相等（`s.name === item.name`）与 `s.version.identifier` 精确相等的原有两条保留。
+
+**为什么不是只特判 `e2e` / 只放过本机回环地址。** 同类碰撞对任何 npm 包名都可能发生（`ssh`、短英文词路径），且 Registry 里有真实远程服务的 URL 也需要与本地同 URL 的配置认出是同一个服务；按运输方式区分同时修掉误认并补上「远程 URL 同名但带不同 token 参数仍算已安装」，不依赖具体包名或地址。
+
+**验证。** `node --experimental-strip-types --import ./tools/css-stub.mjs web/tests/mcpmarket-unit.mjs`（新增 3 例：本机 `/mcp/e2e?t=…` 不匹配 registry `io.github.e2e-inc/e2e` 的 npm `e2e`；远程 HTTPS 选项与本地同 URL 忽略 query / 末尾斜杠仍匹配；stdio `npx -y @harusame64/desktop-touch-mcp` 仍按 identifier 认出）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。

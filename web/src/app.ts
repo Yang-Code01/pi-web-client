@@ -5747,9 +5747,8 @@ export class App {
     card.setAttribute("role", "button");
     card.tabIndex = 0;
     card.title = `${row.group} · ${sessionName(s)}`;
-    // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
     const b = liveBadge(s, row.kind);
-    card.setAttribute("aria-label", `${row.group} · ${sessionName(s)} · ${b.text}`);
+    card.setAttribute("aria-label", `${row.group} · ${sessionName(s)} · ${b.text}`); // 读屏念全：工作区名、会话名、状态（spec 第 6 条）
     card.onclick = open;
     card.onkeydown = (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
