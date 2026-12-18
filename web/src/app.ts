@@ -121,6 +121,7 @@ import {
   type ExecSubagentRow,
   type ExecViewModel,
 } from "./exec-view.ts";
+import { jumpToExecPlan } from "./exec-plan-jump.ts";
 import { buildTree, openAllGroups, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import {
@@ -11783,14 +11784,13 @@ export class App {
 
   private openExecPlanFromChat(): void {
     this.execSelectedPlanTaskId = null;
-    this.selectQueueTab("exec");
-    requestAnimationFrame(() => {
-      const box = this.els.queueInner?.querySelector<HTMLElement>(".exec-plan");
-      if (!box) return;
-      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      box.classList.add("exec-flash");
-      window.setTimeout(() => box.classList.remove("exec-flash"), 1200);
-    });
+    // 计划卡指向的是当前计划：先把轮次拨回当前轮，否则停在历史轮时会画出那一轮的空计划。
+    this.execSelectedRound = null;
+    if (!this.stage?.openRightTab("exec")) {
+      if (this.collapsed.queue) this.togglePane("queue");
+      this.selectQueueTab("exec");
+    }
+    jumpToExecPlan(this.els.queueInner);
   }
 
   private execStatsSnapshot(): ExecStatsSnapshot {

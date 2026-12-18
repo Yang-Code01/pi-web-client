@@ -27,7 +27,8 @@
 - 缩略卡片根节点是 `.stage-thumb`（`div`），主体是 `.stage-thumb-main`（是 `div[role="button"][tabindex="0"]`，不是 `<button>`：重命名时名字行里要装一个 `<input>`；`aria-current` 挂在它上面，Enter / Space 等同点击），动作按钮是叠在右上角的 `.stage-thumb-acts`（绝对定位，拆在主体外面，避免按钮嵌套）。动作按钮显隐走 CSS 的 `:hover` / `:focus-within` / `.active`；隐藏时仍保留在 Tab 序里，键盘聚焦到它会触发 `:focus-within` 显现。
 - 缩略卡的重命名走与主界面同一个协议：`StageActions` 暴露 `applyRename(id, raw)`（它内部的 `applyRename` 会乐观改本地名字并发 `rename` 消息）与 `renderSessions`；台前调度自己的输入态（`renameId` / `renameDraft` / `renameFocus`）住在 `StageView` 里，不与主界面左栏那一份串位。铅笔按钮只调 `startRename(id)`，名字行里的 `.rename-input.stage-thumb-rename` 输入框直接沿用主界面左栏改名输入框的样式配方，重画期间原地复用（不重建、不丢焦点与光标）；重排时正在输入的卡不挪 DOM 节点（移动含焦点输入框的节点会触发 blur 提前提交）；提交走 `commitRename()` → `actions.applyRename()`；编辑中点击卡片空白处（`mousedown` 记下当时是否在编辑，`click` 据此收手）只失焦提交、不切会话；退出台前调度、被编辑的卡从缩略条消失时把输入态清掉。
 - 卡片动作经由 `StageHost.actions`（App 实现的 `StageActions` 接口）复用已有流程：`archiveIds([id], on)`；删除走同一个 `deleteOne(id)` 与共享的 `cardDelArm` 4 秒待确认状态；已归档状态读 `manage.archived`，待确认状态读 `cardDelArm`；`SessionManager.deleteBlocked()` / `deleteWhy()` 提供终端占用禁用与提示。台前调度侧不另写落点、计时器或删除判定；切换会话调 `openFromList()`，重画调 `renderAll()`。
-- 右侧页签条由 `stage-view.ts` 挂在 `.main` 第 4 列，页签数据实时跟随右栏里的 `.exec-tabs button[data-exec-tab]`（MutationObserver 同步），点页签会代为切到对应 app 页签。
+- 右侧页签条由 `stage-view.ts` 挂在 `.main` 第 4 列，页签数据实时跟随右栏里的 `.exec-tabs button[data-exec-tab]`（MutationObserver 同步），点页签会代为切到对应 app 页签。展开后的右栏面板（`.pane[data-region="queue"]`）自己是滚动容器（`overflow-y: auto`）：执行、工作流等页在台前调度下照样能用滚轮滚到底，页签条仍贴顶。
+- 聊天里的计划折叠卡（`openExecPlanFromChat`）跳到执行面板时：先把回看的轮次拨回当前轮，台前调度下经 `stage.openRightTab("exec")` 展开右栏并切到执行页（普通布局下若右栏收起也会展开），再滚动并闪一下计划区。
 - 顶栏工具横幅由 `stage-view.ts` 从 `.topbar` 直接子级的可见按钮（排除 `.side-toggle[data-side="left"]`）加 `.ws-session-row .remind-bell`（默认壳里提醒铃挂在 ★ 行右端）克隆成镜像按钮，点击时转发给原按钮；横幅打开时才挂 MutationObserver 同时监听顶栏与 ★ 行的隐藏、禁用、标题与标签变化并重建镜像，关闭或退出时断开。
 - 台前调度下右栏折叠（默认）时 `hostAskDock()` 返回假，待回答 / 审批面板留在对话输入框上方；通过右侧页签条展开右栏后 `AskDock.askDock()` 把 `data-stage-right="open"` 视同右栏展开（即使 `app.collapsed.queue` 仍为真），提问面板移到右栏，输入框上方只留占位文案（同一份问题不会画两套），`syncAskDock()` 也不会为这道题去改正常右栏的折叠状态。展开 / 收起右栏时通过 `onToggle` 通知 App 重画（含 ask dock）。
 - 开关状态存 `localStorage` 的 `pi.stage`（`1` / `0`），刷新后保持台前调度模式；右栏展开状态不持久化，刷新回到折叠。
@@ -45,6 +46,7 @@ node probes/manage-ui.mjs
 node probes/stage-switch.mjs   # 切换动效：只动合成属性、不重放入场、不逐帧重排
 node probes/stage-lights.mjs   # 三颗窗口灯：平台摆放 + 归档 / 调宽（点亮即显拖动条）/ 绿灯提示按 F11 + 空态
 node probes/stage-thumb-badges.mjs   # 缩略卡内容、待回答 / 待确认常显徽标与就地重命名
+node probes/stage-right-panel.mjs    # 台前调度右栏：执行 / 工作流可滚到底；收起时点聊天计划卡会展开右栏并显示当前计划；历史轮次跳回当前轮
 ```
 
 改样式后在浏览器点一下「台前调度」：

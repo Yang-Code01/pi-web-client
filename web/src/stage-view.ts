@@ -811,6 +811,20 @@ export class StageView {
     this.actions.renderAll();
   }
 
+  /**
+   * 从别处（聊天里的计划卡）跳右栏某颗页签：展开右栏并切过去，已展开也保持展开。
+   * 返回 true 表示台前调度接住了这次跳转；不在台前调度时返回 false，由调用方走普通布局。
+   */
+  openRightTab(id: string): boolean {
+    if (!this.active) return false;
+    if (!this.queuePane) this.ensureRail();
+    const btn = this.queuePane?.querySelector<HTMLButtonElement>(`.exec-tabs button[data-exec-tab="${id}"]`);
+    if (!btn) return false;
+    btn.click();
+    this.setRight(true);
+    return true;
+  }
+
   private toggleRight(): void {
     if (this.rightOpen) {
       this.setRight(false);
