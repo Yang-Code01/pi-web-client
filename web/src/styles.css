@@ -1216,6 +1216,7 @@ body.col-resizing {
   display: none;
 }
 .live-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1232,6 +1233,18 @@ body.col-resizing {
     background var(--dur-1),
     border-color var(--dur-1);
 }
+/* #1061：左缘 4px 满高工作区色条（与台前调度缩略卡同款），普通行卡面保持中性面板底。 */
+.live-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--ws-bar-w);
+  border-radius: 10px 0 0 10px;
+  background: var(--ws-color);
+  pointer-events: none;
+}
 .live-card:hover,
 .live-card:focus-visible {
   background: var(--panel-2);
@@ -1239,8 +1252,8 @@ body.col-resizing {
   outline: none;
 }
 .live-card.active {
-  border-color: var(--line-strong);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-color: color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line));
+  background: color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel));
 }
 .live-card .live-ws {
   flex: 0 1 auto;
@@ -3355,31 +3368,96 @@ html[data-ui="mac"] .learning-frame {
     transform: rotate(360deg);
   }
 }
-/* the compact + model buttons sit at the far right of the hint row, past the keyboard hint */
+/* the compact + model buttons sit at the far right of the hint row, past the keyboard hint.
+   D587：四颗工具和模型 chip 收进同一条玻璃药丸 —— 工具退成无边框分段，模型 chip 是最后一节，
+   「释放会话」仍是独立文字段；各段之间的发丝线用 ::before 画，不往 DOM 里塞分隔符（那会让
+   `paintComposerChrome()` 的「全关就整行隐藏」误判成还有可见子节点）。 */
 .composer .hint-tools {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   min-width: 0;
   max-width: 100%;
+  padding: 3px;
   flex-wrap: wrap;
   justify-content: flex-end;
-  row-gap: 4px;
+  row-gap: 2px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 999px;
+  background: var(--mac-glass-solid);
+  box-shadow: var(--mac-shadow-panel);
 }
 /* #290: `display: flex` 会盖过 UA 的 [hidden]，四颗全关时整行要真的让位。 */
 .composer .hint-tools[hidden] {
   display: none;
 }
-.composer .hint-tools .btn {
-  padding: 4px 12px;
+.composer .hint-tools .icon-btn {
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+}
+.hint-tools .icon-btn.wide {
+  padding: 0 11px;
+}
+.hint-tools .icon-btn.wide:hover {
+  color: var(--text);
+  background: var(--mac-fill);
+}
+/* D469：名称关掉 / 窄屏只剩图标时回到 28×28 方块，药丸里也一样（与顶栏同一条规则）。 */
+@media (max-width: 560px) {
+  .hint-tools .icon-btn.wide {
+    padding: 0;
+    gap: 0;
+  }
+}
+html[data-chrome-labels="off"] .hint-tools .icon-btn.wide {
+  padding: 0;
+  gap: 0;
+}
+.composer .hint-tools .model-chip {
+  position: relative;
+  height: 28px;
+  padding: 0 10px 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  transition: background var(--dur-1) var(--mac-ease);
+}
+.composer .hint-tools .model-chip:hover {
+  border-color: transparent;
+  background: var(--mac-fill);
+}
+.composer .hint-tools .model-chip .chip-model {
+  font-family: var(--sans);
   font-size: 12px;
-  border-radius: 8px;
-  flex: 0 0 auto;
-  white-space: nowrap;
+}
+/* 前面真有可见工具时，模型 chip / 释放会话左边才画分隔线：全关只剩一颗时不带一根孤线。 */
+.composer .hint-tools .icon-btn:not([hidden]) ~ .model-chip::before,
+.composer .hint-tools .icon-btn:not([hidden]) ~ .release-btn::before {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  margin-top: -8px;
+  background: var(--line);
 }
 .composer .hint-tools .release-btn {
+  position: relative;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
   color: var(--dim);
+  font-size: 12px;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .claim-btn {
   display: inline-flex;
@@ -3402,7 +3480,8 @@ html[data-ui="mac"] .learning-frame {
 }
 .composer .hint-tools .release-btn:hover {
   color: var(--warn);
-  border-color: var(--warn-dim);
+  background: var(--warn-bg);
+  border-color: transparent;
 }
 
 /* An ask panel that was closed mid-answer still shows what was filled in. */
@@ -8577,6 +8656,18 @@ body.win-dragging [data-mac-surface="window"] > :first-child {
   border-radius: 6px;
   background: var(--panel);
 }
+/* D587：预览里的下沿跟真界面一样收成一条迷你玻璃药丸（工具无边框分段 + 模型圆胶囊）。 */
+.chrome-pv-dock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 999px;
+  background: var(--mac-glass-solid);
+  box-shadow: var(--mac-shadow-control);
+}
 .chrome-pv-tool {
   flex: none;
   display: inline-flex;
@@ -8584,9 +8675,9 @@ body.win-dragging [data-mac-surface="window"] > :first-child {
   gap: 3px;
   height: 14px;
   padding: 0 4px;
-  border: 1px solid var(--line-soft);
-  border-radius: 6px;
-  background: var(--panel);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
   color: var(--dim);
   font: 10px/12px var(--sans);
   white-space: nowrap;
@@ -8600,7 +8691,7 @@ body.win-dragging [data-mac-surface="window"] > :first-child {
   display: none;
 }
 .chrome-pv-tool:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  background: var(--mac-fill);
   color: var(--text);
 }
 .chrome-pv-model {
@@ -9946,6 +10037,7 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
 }
 .viewer-body.frame {
   overflow: hidden;
+  position: relative;
   background: var(--media-paper);
 }
 .viewer-frame {
@@ -9954,6 +10046,23 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   border: 0;
   display: block;
   background: var(--media-paper);
+}
+/* html 预览出画前盖在 iframe 上面的一层（D597）：底色立刻盖住白屏，转圈延迟 200ms 才淡入——
+   本地小页面在这之前就画完、整层被摘掉，不会闪；慢的页面看到的是「正在渲染页面…」。 */
+.viewer-frame-load {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+}
+.viewer-frame-load .viewer-msg {
+  animation: frame-load-in var(--dur-1) var(--ease) 200ms both;
+}
+@keyframes frame-load-in {
+  from {
+    opacity: 0;
+  }
 }
 .viewer-body.image {
   display: grid;
@@ -10041,9 +10150,13 @@ video.md-media {
   border-right: 1px solid var(--line-soft);
 }
 .viewer-src code {
+  font: inherit;
   padding: 12px 16px;
   white-space: pre;
   overflow-x: auto;
+}
+.viewer-src.virt {
+  overflow-anchor: none;
 }
 
 /* ------------------------------------------------------------------ Q-031 语法高亮

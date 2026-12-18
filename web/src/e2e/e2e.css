@@ -708,6 +708,11 @@
   color: var(--danger);
 }
 
+.e2e-rd-pill.aborted {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
 .e2e-rd-elapsed {
   font: 12px/18px var(--mono);
   color: var(--dim);
@@ -1223,4 +1228,214 @@
 .e2e-batch-art {
   font: 11px/16px var(--mono);
   padding: 2px 8px;
+}
+
+/* ─── 批量执行记录重放 + 组记录与产物 + 清理（D585） ─── */
+.e2e-record-dlg,
+.e2e-group-rec-dlg {
+  width: min(900px, 100%);
+}
+
+.e2e-rec-select {
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  align-self: center;
+  max-width: 220px;
+}
+
+.e2e-rec-close {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+.e2e-rec-close:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.e2e-rec-arts {
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel-2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex: none;
+}
+
+.e2e-rec-art-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.e2e-group-rec-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.e2e-rec-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.e2e-rec-section-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.e2e-rec-total {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.e2e-rec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  border: 1px solid var(--line-soft);
+}
+
+.e2e-rec-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap;
+}
+
+.e2e-rec-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: middle;
+}
+
+.e2e-rec-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.e2e-rec-row {
+  cursor: pointer;
+}
+
+.e2e-rec-row:hover td {
+  background: var(--panel-2);
+}
+
+.e2e-rec-row.on td {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.e2e-rec-num {
+  width: 28px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.e2e-rec-log-row td {
+  padding: 0 8px 8px;
+}
+
+.e2e-rec-log-row .e2e-rd-log-pre {
+  max-height: 160px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.e2e-rec-art-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.e2e-rec-art-group {
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.e2e-rec-art-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--panel-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.e2e-rec-art-case {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.e2e-rec-art-count {
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.e2e-rec-art-group .e2e-rd-art-row {
+  margin: 6px 8px;
+}
+
+.e2e-suite-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.e2e-suite-bar {
+  flex-wrap: wrap;
+}
+
+.e2e-last-batch {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.e2e-clean-btn {
+  color: var(--danger);
+}
+
+.e2e-clean-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

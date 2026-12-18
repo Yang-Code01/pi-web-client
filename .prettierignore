@@ -18,6 +18,8 @@ bridge/tests/fixtures/
 # 原型与静态资源
 web/prototypes/
 web/public/
+# 铁幕黄昏（D592）：游戏源码按单文件写法手排，构建时内联，不进 Prettier
+web/fps/
 
 # 基线文件由工具生成
 eslint-suppressions.json

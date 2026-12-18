@@ -11,6 +11,8 @@ const { encodeBundle, checkLegacy, decodeBundle } = await import("../src/e2e/bun
 const { serveE2eMcp, e2eMcpUrl } = await import("../src/e2e/mcp.ts");
 const { handleE2eFrame } = await import("../src/e2e/frames.ts");
 const { readCase, saveCase } = await import("../src/e2e/store.ts");
+const { readBatches } = await import("../src/e2e/batch.ts");
+const { artifactsRoot, cleanStats } = await import("../src/e2e/clean.ts");
 const { packE2eCase, installE2eCase } = await import("../src/market-e2e.ts");
 const bundle = {
   engine: "node",
@@ -281,6 +283,200 @@ test("e2e.run.batch runs cases sequentially and continues after failure", async 
   assert.equal(lastBatch?.items?.[0]?.status, "fail");
   assert.equal(lastBatch?.items?.[1]?.status, "pass");
 });
+const passBundle = {
+  engine: "node",
+  entry: "run.cjs",
+  files: {
+    "run.cjs":
+      'const fs=require("node:fs"),path=require("node:path"); fs.writeFileSync(path.join(process.env.E2E_OUTPUT,"shot.png"),"png"); console.log("ok");',
+  },
+};
+
+test("e2e.run.batch 落批量执行记录与摘要，按范围区分整组/当前列表", async () => {
+  const { case: pass } = await save({ group: "batchrec", name: "pass", bundle: passBundle });
+  const { case: fail } = await save({
+    group: "batchrec",
+    name: "fail",
+    bundle: { engine: "node", entry: "bad.cjs", files: { "bad.cjs": "process.exit(1);" } },
+  });
+  const frames = [];
+  await handleE2eFrame(
+    {
+      type: "e2e.run.batch",
+      batchId: "brec-1",
+      group: "batchrec",
+      suite: "",
+      scope: "group",
+      names: ["pass", "fail"],
+      confirmedBundles: { pass: pass.command, fail: fail.command },
+    },
+    { send: (x) => frames.push(x), broadcast: (x) => frames.push(x) },
+  );
+  const recorded = frames.find((f) => f.type === "e2e.batch.recorded");
+  assert.equal(recorded?.summary?.scope, "group");
+  assert.equal(recorded?.summary?.total, 2);
+  assert.equal(recorded?.summary?.pass, 1);
+  assert.equal(recorded?.summary?.fail, 1);
+  assert.equal(Object.hasOwn(recorded?.summary ?? {}, "items"), false, "广播带摘要不带全文");
+
+  let lib = null;
+  await handleE2eFrame({ type: "e2e.list" }, { send: (x) => (lib = x) });
+  const sum = lib?.batchSummaries?.find((x) => x.group === "batchrec" && x.id === "brec-1");
+  assert.equal(sum?.total, 2, "库快照带批量摘要");
+
+  let reply = null;
+  await handleE2eFrame({ type: "e2e.batches", group: "batchrec" }, { send: (x) => (reply = x) });
+  assert.equal(reply?.type, "e2e.batches");
+  assert.equal(reply?.history?.length, 1);
+  const rec = reply?.history?.[0];
+  assert.equal(rec?.items?.[0]?.status, "pass");
+  assert.ok(
+    rec?.items?.[0]?.run?.artifacts?.some((a) => a.rel === "output/shot.png"),
+    "批量记录保留每条的执行快照与产物",
+  );
+  assert.equal(rec?.items?.[1]?.status, "fail");
+
+  const frames2 = [];
+  await handleE2eFrame(
+    {
+      type: "e2e.run.batch",
+      batchId: "brec-2",
+      group: "batchrec",
+      scope: "list",
+      names: ["pass"],
+      confirmedBundles: { pass: pass.command },
+    },
+    { send: (x) => frames2.push(x), broadcast: (x) => frames2.push(x) },
+  );
+  const list = readBatches("batchrec");
+  assert.equal(list.length, 2, "同组批量记录按时间追加");
+  assert.equal(list[0].id, "brec-2");
+  assert.equal(list[0].scope, "list");
+  assert.equal(list[0].items.length, 1);
+});
+
+test("中止的批量也落 aborted 记录，保留已完成条目与产物", async () => {
+  const { case: pass } = await save({ group: "abortg", name: "pass", bundle: passBundle });
+  const { case: slow } = await save({
+    group: "abortg",
+    name: "slow",
+    bundle: { engine: "node", entry: "slow.cjs", files: { "slow.cjs": "setTimeout(() => {}, 4000);" } },
+  });
+  const { case: tail } = await save({ group: "abortg", name: "tail", bundle: passBundle });
+  const frames = [];
+  let aborted = false;
+  await handleE2eFrame(
+    {
+      type: "e2e.run.batch",
+      batchId: "ab-1",
+      group: "abortg",
+      scope: "list",
+      names: ["pass", "slow", "tail"],
+      confirmedBundles: { pass: pass.command, slow: slow.command, tail: tail.command },
+    },
+    {
+      send: (x) => frames.push(x),
+      broadcast: (x) => {
+        frames.push(x);
+        if (!aborted && x.type === "e2e.batch.progress" && x.batch?.items?.[1]?.status === "running") {
+          aborted = true;
+          void handleE2eFrame({ type: "e2e.run.batch.abort", batchId: "ab-1" }, { send: (y) => frames.push(y) });
+        }
+      },
+    },
+  );
+  const rec = readBatches("abortg")[0];
+  assert.equal(rec?.id, "ab-1");
+  assert.equal(rec?.status, "aborted");
+  assert.equal(rec?.items?.length, 3);
+  assert.equal(rec?.items?.[0]?.status, "pass");
+  assert.ok(rec?.items?.[0]?.run?.artifacts?.some((a) => a.rel === "output/shot.png"));
+  assert.equal(rec?.items?.[2]?.status, "blocked");
+  assert.equal(rec?.items?.[2]?.error, "已中止执行");
+  assert.equal(rec?.items?.[2]?.run, undefined);
+  const recorded = frames.find((f) => f.type === "e2e.batch.recorded");
+  assert.equal(recorded?.summary?.status, "aborted");
+  assert.equal(recorded?.summary?.blocked, 1);
+});
+
+test("e2e.group.records 返回整组每条 case 的元数据与最近一次记录（没跑过为 null）", async () => {
+  const { case: pass } = await save({ group: "grp-rec", name: "first", bundle: passBundle });
+  await run("grp-rec", "first", pass.command);
+  saveCase({
+    group: "grp-rec",
+    name: "second",
+    body: "# second",
+    meta: { command: "", suite: "S1", dependsOn: ["first"] },
+  });
+  saveCase({ group: "other-grp", name: "outside", meta: { command: "" } });
+  let reply = null;
+  await handleE2eFrame({ type: "e2e.group.records", group: "grp-rec" }, { send: (x) => (reply = x) });
+  assert.equal(reply?.type, "e2e.group.records");
+  assert.equal(reply?.group, "grp-rec");
+  assert.equal(reply?.records?.length, 2);
+  const first = reply.records.find((c) => c.name === "first");
+  const second = reply.records.find((c) => c.name === "second");
+  assert.equal(first?.latest?.result, "pass");
+  assert.ok(first?.latest?.snapshot?.artifacts?.some((a) => a.rel === "output/shot.png"));
+  assert.equal(second?.latest, null);
+  assert.equal(second?.suite, "S1");
+  assert.deepEqual(second?.dependsOn, ["first"]);
+});
+
+test("e2e.clean.stats / e2e.clean：运行中拒绝、写闸生效，清空记录与产物且不动用例", async () => {
+  const { case: pass } = await save({ group: "cleang", name: "pass", bundle: passBundle });
+  await run("cleang", "pass", pass.command);
+  const { case: slow } = await save({
+    group: "cleang",
+    name: "slow",
+    bundle: { engine: "node", entry: "slow.cjs", files: { "slow.cjs": "setTimeout(() => {}, 500);" } },
+  });
+
+  let statsReply = null;
+  await handleE2eFrame({ type: "e2e.clean.stats" }, { send: (x) => (statsReply = x) });
+  assert.equal(statsReply?.type, "e2e.clean.stats");
+  const current = cleanStats();
+  assert.equal(statsReply?.stats?.artifactBytes, current.artifactBytes);
+  assert.equal(statsReply?.stats?.artifactDirs, current.artifactDirs);
+  assert.ok(current.artifactDirs >= 1 && current.artifactBytes > 0);
+
+  const pending = handleE2eFrame(
+    { type: "e2e.run", group: "cleang", name: "slow", confirmedBundle: slow.command },
+    { send: () => {} },
+  );
+  let busy = null;
+  await handleE2eFrame({ type: "e2e.clean" }, { send: (x) => (busy = x) });
+  assert.equal(busy?.type, "e2e.error");
+  assert.match(busy?.message ?? "", /正在运行/);
+  await pending;
+
+  let pub = null;
+  await handleE2eFrame({ type: "e2e.clean" }, { send: (x) => (pub = x), conn: { publicReq: true } });
+  assert.match(pub?.message ?? "", /公网/);
+
+  const framesBlocked = [];
+  await handleE2eFrame({ type: "e2e.clean" }, { send: (x) => framesBlocked.push(x), requireStepUp: async () => false });
+  assert.equal(framesBlocked.length, 0, "口令窗口未过时不执行也不回包");
+
+  const expected = cleanStats();
+  let cleaned = null;
+  await handleE2eFrame({ type: "e2e.clean" }, { send: (x) => (cleaned = x) });
+  assert.equal(cleaned?.type, "e2e.cleaned");
+  assert.equal(cleaned?.stats?.artifactBytes, expected.artifactBytes);
+  assert.equal(cleaned?.stats?.artifactDirs, expected.artifactDirs);
+  assert.equal(cleaned?.stats?.runs, expected.runs);
+  assert.equal(cleaned?.stats?.batches, expected.batches);
+  assert.equal(readCase("cleang", "pass").runs.length, 0);
+  assert.equal(readBatches("batchrec").length, 0);
+  assert.deepEqual(fs.readdirSync(artifactsRoot()), []);
+  assert.ok(fs.existsSync(path.join(root, "e2e", "cleang", "pass", "CASE.md")), "用例文件不动");
+  const after = cleanStats();
+  assert.equal(after.runs, 0);
+  assert.equal(after.batches, 0);
+  assert.equal(after.artifactDirs, 0);
+  assert.equal(after.artifactBytes, 0);
+});
+
 if (process.argv.includes("--python-smoke"))
   test("bundled bash launcher resolves the Python script without the publisher skill", async () => {
     const { case: c } = await save({

@@ -1,4 +1,12 @@
 import { normalizeAnnounce, type AnnouncePayload } from "./announce.ts";
+import {
+  isBilliardsInvite,
+  isBilliardsResult,
+  normalizeBilliardsInvite,
+  normalizeBilliardsResult,
+  type BilliardsInvite,
+  type BilliardsResultPayload,
+} from "./billiards/card.ts";
 import { normalizeInvite, normalizeResult, type GameInvite, type GameResultPayload } from "./game/card.ts";
 import { normalizeSessionShare, type SessionSharePayload } from "./session-share.ts";
 
@@ -20,9 +28,31 @@ export interface SendExtras {
 
 export interface MessageExtras {
   announce?: AnnouncePayload;
-  game?: GameInvite;
-  gameResult?: GameResultPayload;
+  game?: GameInvite | BilliardsInvite;
+  gameResult?: GameResultPayload | BilliardsResultPayload;
   sessionShare?: SessionSharePayload;
+}
+
+function normalizeGameInvite(raw: unknown): GameInvite | BilliardsInvite | null {
+  if (isBilliardsInvite(raw)) {
+    try {
+      return normalizeBilliardsInvite(raw);
+    } catch {
+      return null;
+    }
+  }
+  return normalizeInvite(raw);
+}
+
+function normalizeGameResult(raw: unknown): GameResultPayload | BilliardsResultPayload | null {
+  if (isBilliardsResult(raw)) {
+    try {
+      return normalizeBilliardsResult(raw);
+    } catch {
+      return null;
+    }
+  }
+  return normalizeResult(raw);
 }
 
 /** 去掉值为 `null` / `undefined` 的那几项：`Entry` 上不写的字段才是「没有」。 */
@@ -42,9 +72,9 @@ function compact(e: { [K in keyof MessageExtras]: MessageExtras[K] | null }): Me
 export function outgoingExtras(opts: SendExtras): MessageExtras {
   const announce = opts.announce ? normalizeAnnounce(opts.announce) : null;
   if (opts.announce && !announce) throw new Error("公告格式不对，没发出去");
-  const game = opts.game ? normalizeInvite(opts.game) : null;
+  const game = opts.game ? normalizeGameInvite(opts.game) : null;
   if (opts.game && !game) throw new Error("邀请卡格式不对，没发出去");
-  const gameResult = opts.gameResult ? normalizeResult(opts.gameResult) : null;
+  const gameResult = opts.gameResult ? normalizeGameResult(opts.gameResult) : null;
   if (opts.gameResult && !gameResult) throw new Error("成绩格式不对，没发出去");
   const sessionShare = opts.sessionShare ? normalizeSessionShare(opts.sessionShare) : null;
   if (opts.sessionShare && !sessionShare) throw new Error("会话分享格式不对，没发出去");
@@ -64,20 +94,20 @@ function readAnnounce(it: Record<string, unknown>, log: (message: string) => voi
   return out;
 }
 
-function readGame(it: Record<string, unknown>, log: (message: string) => void): GameInvite | null {
-  const out = it.game ? normalizeInvite(it.game) : null;
-  if (it.game && !out) log("收到的斗地主邀请格式不对，已按普通文本落库");
+function readGame(it: Record<string, unknown>, log: (message: string) => void): GameInvite | BilliardsInvite | null {
+  const out = it.game ? normalizeGameInvite(it.game) : null;
+  if (it.game && !out) log("收到的游戏邀请格式不对，已按普通文本落库");
   return out;
 }
 
 function readResult(
   it: Record<string, unknown>,
   log: (message: string) => void,
-  onResult: ((payload: GameResultPayload, from: string) => void) | null | undefined,
+  onResult: ((payload: GameResultPayload | BilliardsResultPayload, from: string) => void) | null | undefined,
   from: string,
-): GameResultPayload | null {
-  const out = it.gameResult ? normalizeResult(it.gameResult) : null;
-  if (it.gameResult && !out) log("收到的斗地主成绩格式不对，已忽略");
+): GameResultPayload | BilliardsResultPayload | null {
+  const out = it.gameResult ? normalizeGameResult(it.gameResult) : null;
+  if (it.gameResult && !out) log("收到的游戏成绩格式不对，已忽略");
   if (out) onResult?.(out, from);
   return out;
 }
@@ -92,7 +122,7 @@ export function incomingExtras(
   /** 对端发来的消息帧（外面是 `any`）：这里先收成 unknown，再逐个字段校验。 */
   raw: unknown,
   log: (message: string) => void,
-  onResult?: ((payload: GameResultPayload, from: string) => void) | null,
+  onResult?: ((payload: GameResultPayload | BilliardsResultPayload, from: string) => void) | null,
   /** 发送方的 nodeId（已校验）；成绩条要它才能确认「是不是房主本人发来的」。 */
   from = "",
 ): MessageExtras {

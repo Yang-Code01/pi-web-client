@@ -6,7 +6,8 @@
  *
  * - unknown languages stay plain text on purpose (`highlightAuto` tries every grammar, which is the
  *   wrong trade for a viewer that may be showing a 190 KB log);
- * - anything past `HL_MAX_BYTES` stays plain too, same reason (Q-031 决策 4).
+ * - anything past `HL_MAX_BYTES` stays plain for callers that hand over the whole text; the code
+ *   preview virtualizes big files and hands over only the visible window (D588).
  *
  * The returned string is HTML with the original text escaped by highlight.js, so `textContent` still
  * equals the source — copy/paste and the line gutter keep working.
@@ -124,7 +125,7 @@ const BY_NAME: Record<string, string> = {
   "cmakelists.txt": "makefile",
 };
 
-/** Past this the text stays plain: one big file should not freeze the tab. */
+/** 超过它的整份文本保持纯文本（大文件预览只把窗口那一截交给高亮，见 code-view.ts / D588）。 */
 export const HL_MAX_BYTES = 200 * 1024;
 
 /** Grammar for a file or fence label, or null when we do not want to touch it. */

@@ -1,0 +1,744 @@
+/* 台前调度（Stage Manager）：模仿 macOS 台前调度 —— 左边只剩「开新会话 / 台前调度 / 正在工作缩略条」，
+   右边是一张浮在桌面上的大对话窗，顶栏、工作区标签、置顶会话行、右栏与底部 tab 全部让位。 */
+
+.stage-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.stage-toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+.stage-toggle .ico {
+  flex: none;
+}
+.stage-wrap {
+  display: none;
+}
+.stage-chat-head,
+.stage-banner,
+.stage-edge-btn {
+  display: none;
+}
+html[data-compact="true"] .stage-toggle {
+  display: none;
+}
+
+html[data-stage="on"]:not([data-compact="true"]) .app {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main";
+  gap: 0;
+  padding: 14px 26px 18px 14px;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+}
+html[data-stage="on"]:not([data-compact="true"]) .app > :is(.topbar, .ws-tabs-row, .ws-session-row, .tabs) {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .ws-rail,
+html[data-stage="on"]:not([data-compact="true"]) .ws-strip {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .main-wrap {
+  overflow: visible;
+}
+html[data-stage="on"]:not([data-compact="true"]) .main,
+html[data-stage="on"]:not([data-compact="true"]) .main.no-left,
+html[data-stage="on"]:not([data-compact="true"]) .main.no-right,
+html[data-stage="on"]:not([data-compact="true"]) .main.no-left.no-right {
+  grid-template-columns: 236px minmax(0, 1fr) 0px 38px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+  overflow: visible;
+}
+html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"]) .main,
+html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"]) .main.no-left,
+html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"]) .main.no-right,
+html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"]) .main.no-left.no-right {
+  grid-template-columns: 236px minmax(0, 1fr) minmax(280px, 360px) 38px;
+}
+html[data-stage="on"]:not([data-compact="true"]) .main > .col-grip {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .main > .pane[data-region="queue"] {
+  display: none;
+}
+html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"]) .main > .pane[data-region="queue"] {
+  display: flex !important;
+  grid-column: 3;
+  grid-row: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 22px 0;
+  /* 右栏自己就是滚动容器（.queue 是它的唯一子元素，普通布局里滚的也是 .pane）：
+     overflow: hidden 会让执行 / 工作流的 scrollTop 永远停在 0，滚轮和 scrollIntoView 都失效。 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-window);
+}
+html[data-stage="on"][data-stage-right="open"]:not([data-compact="true"])
+  .main
+  > .pane[data-region="queue"]
+  .exec-tabs-bar {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .main > .pane[data-region="sessions"] {
+  grid-column: 1;
+  grid-row: 1;
+  display: block !important;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: hidden;
+}
+html[data-stage="on"]:not([data-compact="true"]) .session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 4px 6px 4px 2px;
+  overflow: hidden;
+}
+html[data-stage="on"]:not([data-compact="true"]) .session-list > :is(.manage-bar, .session-cards) {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .new-session {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  padding: 0;
+}
+html[data-stage="on"]:not([data-compact="true"]) .new-session .btn {
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-head {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  flex: none;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 6px 3px 8px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 8px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.2;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-head .n {
+  color: var(--faint);
+  font-size: 11px;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-head-acts {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  margin-left: 2px;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-head-btn {
+  appearance: none;
+  flex: none;
+  padding: 2px 6px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-head-btn:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--mac-fill-2);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-strip {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 4px 20px 2px;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-empty {
+  width: 100%;
+  padding: 12px 4px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.6;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(168px, 100%);
+  height: 86px;
+  padding: 10px 12px;
+  opacity: 0.86;
+  border: 0.5px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--mac-shadow-panel);
+  /* D593：切换时只过渡合成线程能跑的属性（opacity / rotate）。尺寸与位置的变化由 stage-flip.ts 用 FLIP
+     补间 translate / scale；不要再给 width / height / padding / box-shadow / transform 加 transition——
+     它们每帧都要重排或重绘；background-color / border-color 也不加——合成线程跑不了，每帧要在主线程
+     重算一次样式。切会话时主线程正忙着画对话窗，这些动效就一顿一顿的。 */
+  rotate: var(--tilt, 0deg);
+  transform: scale(0.98);
+  transform-origin: left center;
+  contain: layout style;
+  transition:
+    opacity var(--dur-2) var(--mac-ease),
+    rotate var(--dur-spring) var(--mac-spring);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.enter {
+  animation: stage-thumb-in var(--dur-2) var(--mac-ease) backwards;
+  animation-delay: calc(var(--i, 0) * 30ms);
+}
+/* #1061：普通卡保持中性面板底与中性描边，左缘 4px 满高工作区色条画在 ::before（::after 已被当前卡
+   的窗口投影占用）。圆角贴卡片 12px，视觉上落到 4px 宽色条（超宽圆角会被浏览器等比缩放）。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--ws-bar-w);
+  border-radius: 12px 0 0 12px;
+  background: var(--ws-color);
+  pointer-events: none;
+}
+/* 当前卡片更深的窗口投影画在伪元素上、只淡入淡出 opacity，不逐帧重绘模糊阴影。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--mac-shadow-window);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active::after {
+  opacity: 1;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:nth-child(3n + 1) {
+  --tilt: -1.4deg;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:nth-child(3n + 2) {
+  --tilt: 1.1deg;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:nth-child(3n) {
+  --tilt: -0.4deg;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:hover {
+  opacity: 1;
+  border-color: var(--line-strong);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active {
+  width: 100%;
+  max-width: 200px;
+  height: 108px;
+  padding: 11px 14px;
+  opacity: 1;
+  --tilt: 0deg;
+  transform: translateX(4px);
+  border-color: color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line));
+  background: color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-main {
+  appearance: none;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-acts {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 8px;
+  /* 卡片本身是实底，这里铺玻璃也透不出东西，反倒让卡片 FLIP 补间的每一帧都重算一遍背景模糊。 */
+  background: var(--panel);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:hover .stage-thumb-acts,
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb:focus-within .stage-thumb-acts,
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb.active .stage-thumb-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--dim);
+  font: 11px/1 var(--sans);
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
+  border-color: var(--line);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act.del:hover:not(:disabled) {
+  color: var(--danger);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act.armed {
+  width: auto;
+  padding: 0 6px;
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  font-weight: 500;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-act:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 重命名输入框直接沿用主界面左栏的 .rename-input 配方（§8.7 / styles.css），这里只补宽度与让焦点环不被裁剪。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name:has(.rename-input) {
+  overflow: visible;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-name .rename-input {
+  width: 100%;
+  min-width: 0;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-ws {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-state {
+  flex: none;
+  color: var(--dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 0.5px solid var(--warn-dim);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.wait {
+  background: var(--warn);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.run {
+  background: var(--accent);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.done {
+  background: var(--ok);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-thumb-dot.reviewing {
+  background: var(--review);
+}
+html[data-stage="on"]:not([data-compact="true"]) .chat-pane {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  flex-direction: column;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, var(--stage-chat-w, 940px));
+  height: calc(100% - 4px);
+  margin: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-window);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-head {
+  display: grid;
+  /* 两侧等宽列：灯在左（macOS）或在右（Windows 等）时标题都保持正中（#1050）。 */
+  grid-template-columns: 52px minmax(0, 1fr) 52px;
+  grid-template-areas: "lights title spacer";
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 0.5px solid var(--line-soft);
+  background: color-mix(in srgb, var(--panel-2) 70%, var(--panel));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-lights {
+  grid-area: lights;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-title {
+  grid-area: title;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  text-align: center;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-spacer {
+  grid-area: spacer;
+}
+/* 三颗窗口灯是真按钮（#1050）：外观仍是三色圆点，hover / 聚焦只提亮。 */
+html[data-stage="on"]:not([data-compact="true"]) .stage-light {
+  --light: var(--mac-traffic-close);
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--light);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.yellow {
+  --light: var(--mac-traffic-min);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.green {
+  --light: var(--mac-traffic-max);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:hover:not(:disabled),
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:focus-visible,
+html[data-stage="on"]:not([data-compact="true"]) .stage-light.on {
+  background: color-mix(in srgb, var(--light) 80%, var(--text));
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-light:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* 非 macOS：灯搬右上，DOM 与视觉顺序都已镜像成绿黄红（红贴最右），这里只负责靠右对齐。 */
+html[data-stage="on"][data-stage-lights="right"]:not([data-compact="true"]) .stage-chat-head {
+  grid-template-areas: "spacer title lights";
+}
+html[data-stage="on"][data-stage-lights="right"]:not([data-compact="true"]) .stage-lights {
+  justify-content: flex-end;
+}
+/* 黄灯点亮的调宽拖柄（#1050）：与列分隔条同款交互 —— 9px 命中区 + 1px 视觉线，hover / 拖动用强调色。 */
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* 贴在窗内右缘：chat-pane 是 overflow:hidden，探出边缘会被裁掉（命中区就没了）。 */
+  right: 0;
+  width: 9px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  /* 点亮即显形（D595）：默认透明只有在 hover 到 9px 命中区时才染强调色，看起来像点了没反应。 */
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: background var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 22px);
+  right: 1px;
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.7;
+  transition: opacity var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip:hover::after,
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip.dragging::after {
+  background: var(--accent);
+}
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip:hover::before,
+html[data-stage="on"][data-stage-grip="on"]:not([data-compact="true"]) .stage-chat-grip.dragging::before {
+  opacity: 1;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-grip {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-chat-sub {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner {
+  display: flex;
+  position: fixed;
+  top: 18px;
+  right: 0;
+  z-index: 39;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(var(--vw1) * 100 - 16px);
+  height: 44px;
+  padding: 0 40px 0 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border: 0.5px solid var(--mac-glass-line);
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-panel);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(110%);
+  transition:
+    transform var(--dur-spring) var(--mac-spring),
+    opacity var(--dur-2) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner::-webkit-scrollbar {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner .stage-banner-btn {
+  flex: none;
+  height: 28px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  box-shadow: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner .stage-banner-btn:hover {
+  color: var(--text);
+  background: var(--mac-fill-2);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner .stage-banner-btn:active {
+  scale: 0.96;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner .stage-banner-btn .ic {
+  display: inline-grid;
+  place-items: center;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-banner .stage-banner-btn .lb {
+  display: inline-block;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-edge-btn {
+  display: flex;
+  position: fixed;
+  top: 18px;
+  right: 0;
+  z-index: 40;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 44px;
+  padding: 0;
+  cursor: pointer;
+  border: 0.5px solid var(--mac-glass-line);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  color: var(--dim);
+  box-shadow: var(--mac-shadow-panel);
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-edge-btn:hover {
+  color: var(--text);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-edge-btn.on {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+html[data-stage="on"]:not([data-compact="true"]) .chat-pane > .chat-scroll {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 22px 28px 12px;
+  border: 0;
+}
+html[data-stage="on"]:not([data-compact="true"]) .chat-pane > .composer {
+  flex: none;
+  width: 100%;
+  margin: 0;
+  padding: 12px 28px 16px;
+  border: 0;
+  border-top: 0.5px solid var(--line-soft);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .chat-pane > .composer:has(> .chat-empty) {
+  width: auto;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-right-rail {
+  display: flex;
+  grid-column: 4;
+  grid-row: 1;
+  flex-direction: column;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  max-height: calc(100% - 40px);
+  padding: 8px 4px;
+  overflow-y: auto;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 18px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-panel);
+}
+.stage-right-rail {
+  display: none;
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-rail-tab {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 72px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  letter-spacing: 1px;
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-rail-tab:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-rail-tab.on {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+html[data-stage="on"]:not([data-compact="true"]) .stage-rail-label {
+  pointer-events: none;
+}
+@keyframes stage-thumb-in {
+  from {
+    opacity: 0;
+  }
+}

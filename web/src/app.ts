@@ -5,7 +5,7 @@ import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { askChoice } from "./confirm.ts";
 import { BUILD_ID } from "./build.ts";
-import { documentTitle } from "./window-title.ts";
+import { paintTaskbarTitle, syncTaskbarBadge, type TaskbarBadgeHost } from "./taskbar-badge.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import {
   copilotFromFrame,
@@ -29,7 +29,8 @@ import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
 import { openModalShell } from "./modalshell.ts";
 import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
-import { highlightFragment, langOf } from "./highlight.ts";
+import { highlightFragment } from "./highlight.ts";
+import { mountCodePreview } from "./code-view.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { openImageLightbox } from "./lightbox.ts";
 import { overlayTakesFiles } from "./overlay-files.ts";
@@ -40,7 +41,7 @@ import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
-import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
+import { localPending, shownPending, syncPending } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { PeerFrameHost } from "./peer/peer-frame-host.ts";
 import { PeerCallBanner } from "./peer-call-banner.ts";
@@ -51,7 +52,8 @@ import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from
 import { activeLayout } from "./layout.ts";
 import { railModel, shellParts, tabsAddShown, type RailItem } from "./shells.ts";
 import { bgBusy, continueState } from "./continue-state.ts";
-import { sessionBadge, type SessionBadge } from "./session-badge.ts";
+import { liveBadge, sessionBadge, sessionName, type SessionBadge } from "./session-badge.ts";
+import { StageView } from "./stage-view.ts";
 import { retellState } from "./retell-state.ts";
 import { paintTheme, THEMES, type ThemeId } from "./theme.ts";
 import { JiraPanel } from "./jira.ts";
@@ -63,6 +65,7 @@ import { paintNotesBadge } from "./notes-badge.ts";
 import { paintReclaimBanner } from "./session-reclaim-banner.ts";
 import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
+import { handleSshFrame, openSshDialog } from "./ssh-dialog.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
 import { BranchSheet } from "./branchsheet.ts";
@@ -118,7 +121,8 @@ import {
   type ExecSubagentRow,
   type ExecViewModel,
 } from "./exec-view.ts";
-import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
+import { jumpToExecPlan } from "./exec-plan-jump.ts";
+import { buildTree, openAllGroups, wsIdOf, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import {
   TABS_DEFAULT,
@@ -229,6 +233,7 @@ import { weatherDockButton } from "./weather/dock.ts";
 import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
 import { type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { mountHtmlFrame, releaseHtmlFrameLoad, settleHtmlFrameLoad, showHtmlFrameLoad } from "./viewer-html.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
 import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
@@ -250,22 +255,18 @@ import { ShareSheet, type ShareSheetHost } from "./share-sheet.ts";
 import { SessionShareController } from "./session-share-controller.ts";
 import { TreeSheet, type TreeSheetHost } from "./tree-sheet.ts";
 import { PeerWatch } from "./peer/peer-watch.ts";
-
 type Tab = "sessions" | "chat" | "queue";
-
 /**
  * 点了「继续」之后多久内不再认第二次点击（D159）。`pi.status(running)` 回到页面之前按钮还亮着，
  * 这期间连点会排上两条一模一样的消息。按会话记，不是按页面：切到别的会话再点不该被这边吞掉。
  */
 const CONTINUE_GUARD_MS = 1500;
-
 /**
  * 点「继续」时发给 pi 的**字面**文本（D159）：按钮标签走 `tr("继续")`，但这行字**不翻译** ——
  * 英文界面发 `Continue` 会让模型读到的东西跟着界面语言变，而用户要的就是「继续」这两个字。
  * （写成模块级常量也是告诉 `i18n-check`：这不是漏翻的界面文案。）
  */
 const CONTINUE_TEXT = "继续";
-
 /**
  * #357：计划可能过期时「让 agent 同步计划」发出去的**字面**文本，同 CONTINUE_TEXT 不翻译。
  * 措辞与 bridge/ext/plan-nudge.ts 的自动核对同一个意思：只对齐事实，不借机接着干、不为交差打勾。
@@ -274,11 +275,9 @@ const CONTINUE_TEXT = "继续";
 const PLAN_SYNC_TEXT =
   "用 todo 把执行面板上的计划同步成实际进度：确实做完的标 completed，不再需要的 delete，整份作废就 clear；没做完的保持原状。只做这一件事，做完回一句「计划已同步」。";
 // i18n-ignore-end
-
 /** #455 上传暂存区的前端上限：和桥的 64 MB / 10 个对齐，先拦一道省得白传。 */
 const DEVICE_UPLOAD_MAX_BYTES = 64 * 1024 * 1024;
 const DEVICE_UPLOAD_MAX_FILES = 10;
-
 /** #278：桥的 hello `caps` 里表示「ws.resolve 能把子目录 / worktree 折回已有组」。旧桥没有这项。 */
 const WS_RESOLVE_DIR_CAP = "ws.resolve.dir";
 const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
@@ -289,7 +288,6 @@ const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
  * 流式越长每一段都越贵（O(n²)），而且用户眼前的内容会一格一格地无声消失。
  */
 const THINK_DIALOG_MAX = 256 * 1024;
-
 /** 右栏整栏重画前记下的焦点：从面板根往里那串子节点下标 + 文本控件里的选区（D481 / D485）。 */
 type QueueFocus = {
   path: number[];
@@ -297,10 +295,8 @@ type QueueFocus = {
   key: string;
   selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null;
 };
-
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
 export class App {
   private socket = new Socket();
   private me: Me;
@@ -315,7 +311,6 @@ export class App {
   /** #384：当前会话的组成日志（ctxlog 消息累积），面板数据源。留在 App：applyFrame 把 App 当 FrameView 直接写它。 */
   private ctxLogs = new Map<string, CtxLine[]>();
   private readonly ctxSheet = new ContextSheet(this.hostContextSheet());
-
   private hostContextSheet(): ContextHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
@@ -368,6 +363,7 @@ export class App {
         return app.usage;
       },
       wideBtn: (...a) => this.wideBtn(...a),
+      newSessionWith: (...a) => this.newSessionWith(...a),
     };
   }
 
@@ -393,7 +389,6 @@ export class App {
    * subscribe，快照回来之前本地那两份是「过期的空」，徽标得退回列表里的计数。
    */
   private pendingFresh = false;
-  /** Question ids this page has already put on screen, so a re-subscribe does not re-open them. */
   /** Per-ask progress in the composer panel (active tab + drafts), kept across re-renders. */
   private askDrafts = new Map<string, { active: number; drafts: Map<string, AskAnswer> }>();
   /**
@@ -434,7 +429,7 @@ export class App {
         app.askAutoOpened = v;
       },
       get askDockMuted() {
-        return app.askDockMuted;
+        return app.askDockMuted || Boolean(app.stage?.active && !app.stage.rightPaneOpen);
       },
       set askDockMuted(v) {
         app.askDockMuted = v;
@@ -589,6 +584,7 @@ export class App {
   /** 开着的窗还在跟流（`finish()` 之后为 false，别再往里追加新的思考段）。 */
   private thinkLive = false;
   private chat!: ChatView;
+  private stage: StageView | null = null;
   private pending: (() => void)[] = [];
   /** Local-clock end of the step-up window; 0 = must verify before the next write (public only). */
   private stepUntil = 0;
@@ -864,7 +860,7 @@ export class App {
       },
       fitComposer: (...a) => this.fitComposer(...a),
       noteDraft: (...a) => this.noteDraft(...a),
-      openPreview: (...a) => this.openPreview(...a),
+      openSkillView: (name) => this.openSkillView({ name, viewable: true }),
       get session() {
         return app.session;
       },
@@ -1465,7 +1461,7 @@ export class App {
   /** 当前面板关掉之后要回到哪里（从齿轮设置的「工具」打开的子面板）；kind 变了就作废。 */
   private sheetReturn: { kind: SheetKind; run: () => void } | null = null;
   /** Sidebar arrangement owned by the user: pin / manual order / archive (D46). */
-  private manage: ManageState = { pin: [], order: [], archived: [] };
+  manage: ManageState = { pin: [], order: [], archived: [] };
   /** D386：正在请回来的那一颗（`revive` 已经发出，等桥的快照确认它出了归档）。 */
   private reviving: string | null = null;
   private archivedOpen = false;
@@ -1582,7 +1578,7 @@ export class App {
   );
   /** 预览历史，按会话分开（D63）：关预览保留、刷新页面清空、切会话各自一份。 */
   private vhist = new Map<string, { steps: VStep[]; at: number }>();
-  private cardDelArm: { id: string; at: number } | null = null;
+  cardDelArm: { id: string; at: number } | null = null;
   private dragId: string | null = null;
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
@@ -1621,7 +1617,7 @@ export class App {
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
-    this.msgRouter.add((msg) => this.e2e.handleMsg(msg));
+    this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
@@ -1673,7 +1669,6 @@ export class App {
   private build(): void {
     const app = document.getElementById("app")!;
     app.replaceChildren();
-
     const shell = el("div", "app");
     const topbar = el("header", "topbar");
     // D441：五块区域各自缩放，`data-region` 是它们的唯一标记 —— CSS 在那里挂 `zoom`，探针也按它取节点。
@@ -1772,6 +1767,17 @@ export class App {
     fsearch.dataset.act = "filesearch";
     fsearch.onclick = () => this.openFileSearch();
     this.els.fsearch = fsearch;
+    const ssh = this.wideBtn(TOPBAR_ICON.ssh, "SSH");
+    ssh.title = tr("SSH 服务器：常用动作、文件与 AI 监视");
+    ssh.dataset.act = "ssh";
+    ssh.onclick = () =>
+      openSshDialog({
+        send: (msg) => this.socket.send(msg),
+        preview: (p) => this.openPreview(p),
+        quote: (text) => this.insertPaths([text]),
+        onClose: () => this.syncViewerLayer(),
+      });
+    this.els.ssh = ssh;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
     // 只要把它挪到别处）。A 里它在行 2 的最左，B/C/D 里挪进顶栏（见 `paintShell()`）。
     const shareBtn = this.sessionShare.buttonEl();
@@ -1791,12 +1797,12 @@ export class App {
       jira,
       mail,
       fsearch,
+      ssh,
       this.hotChip,
       look,
       collapseRight,
     );
     const main = el("div", "main");
-
     const sessionsPane = el("section", "pane");
     sessionsPane.dataset.region = "sessions";
     const sessionsInner = el("div", "session-list");
@@ -1829,7 +1835,6 @@ export class App {
     const sessList = el("div", "session-cards");
     sessionsInner.append(create, manageBar, sessList);
     sessionsPane.append(sessionsInner);
-
     const chatPane = el("section", "pane chat-pane");
     const reclaim = el("div", "session-reclaim");
     reclaim.hidden = true;
@@ -1870,7 +1875,12 @@ export class App {
     const composerHost = el("div", "composer");
     composerHost.dataset.region = "composer";
     chatPane.append(handoffBanner, reclaim, scroll, composerHost);
-
+    this.stage = new StageView({
+      buttonHost: create,
+      chatPane,
+      actions: this,
+      toast: (text) => this.flashToast(text, false, 3000),
+    });
     const queuePane = el("section", "pane");
     queuePane.dataset.region = "queue";
     const queueInner = el("div", "queue");
@@ -1989,8 +1999,7 @@ export class App {
     // feed its own height back in.
     new ResizeObserver(() => this.fitComposer()).observe(chatPane);
     this.binBtn = binBtn;
-    // #93：左栏收起时那条横栏里的三样东西（胶囊 /「＋N」/ 折起来那张列表）现在是一个共用组件：
-    // 外壳只交数据与回调，组件自己管排布、★ 点完的焦点归还与浮层。
+    // #93：左栏收起时那条横栏里的三样东西（胶囊 /「＋N」/ 折起来那张列表）现在是一个共用组件：外壳只交数据与回调，组件自己管排布、★ 点完的焦点归还与浮层。
     this.pillBar = new PillBar<SessionState>(pinStrip, {
       // D170：钉条胶囊里那行小字就是徽标本身；「后台」与「评审中」都点得开（胶囊其余部分仍是打开会话）。
       badge: (s) => {
@@ -2207,6 +2216,7 @@ export class App {
       this.placeNowChip();
       this.placeWsTabs();
       this.reminders?.place();
+      this.stage?.syncActive();
     }
     const previousQueueTab = this.queueTab;
     if (changed) this.syncQueueTabMemory(true);
@@ -2425,11 +2435,15 @@ export class App {
     // 预览页里的链接点击（D63）：用 token 认人，不靠 ev.source（跨文档导航后指针不相等）。
     window.addEventListener("message", (ev) => {
       const d = ev.data as { t?: string; rel?: string; href?: string; y?: number; tk?: string } | null;
-      if (!d || (d.t !== "pi-nav" && d.t !== "pi-y")) return;
+      if (!d || (d.t !== "pi-nav" && d.t !== "pi-y" && d.t !== "pi-painted")) return;
       const v = this.viewer;
       if (!v) return;
       const expect = v.frameToken || v.info?.token || "";
       if (!expect || d.tk !== expect) return;
+      if (d.t === "pi-painted") {
+        settleHtmlFrameLoad(v);
+        return;
+      }
       if (d.t === "pi-y") {
         // html 页里的滚动位置只能靠它自己报：按钮返回/前进时没有别的渠道拿到（D63）。
         const top = this.histOf(v.sessionId).steps[this.histOf(v.sessionId).at];
@@ -2870,7 +2884,8 @@ export class App {
         this.asks = (msg.asks ?? []) as AskRequest[];
         this.syncQueueTabMemory(true);
         // 快照里的队列是权威值：顺手把列表里那条累加值对齐，曾经算歪的会话打开一次就回到真值（D156）。
-        syncPending(this.sessions, String(msg.sessionId ?? this.currentId ?? ""), this.localCounts());
+        const local = localPending(this.approvals, this.asks);
+        syncPending(this.sessions, String(msg.sessionId ?? this.currentId ?? ""), local);
         this.pendingFresh = true;
         this.renderAll();
         // 「交给 agent → 新开会话」：会话建好之后才把文字填进去。此刻 textarea 已经指向新会话。
@@ -3798,11 +3813,6 @@ export class App {
     }, 0);
   }
 
-  /** 当前会话自己的两份队列长度（`badgeSession` 用）。 */
-  private localCounts(): PendingCounts {
-    return { approvals: this.approvals.length, asks: this.asks.length };
-  }
-
   /**
    * 徽标唯一的一颗元素。能点的有两枚（D170 「后台」、D453 「评审中」），其它只是读数：
    * 点它们不能顺带把卡片 / 胶囊自己的「打开这个会话」也触发，所以一律 stopPropagation。
@@ -3849,7 +3859,7 @@ export class App {
    * `web/tests/session-badge-unit.mjs`）；这里只合出那份输入。
    */
   private badgeOf(s: SessionState): SessionBadge | null {
-    const shown = this.pendingFresh ? badgeSession(s, this.currentId, this.localCounts()) : s;
+    const shown = shownPending(s, this.currentId, localPending(this.approvals, this.asks), this.pendingFresh);
     return sessionBadge(shown);
   }
 
@@ -4714,7 +4724,7 @@ export class App {
    * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这十颗。
    */
   private paintChrome(): void {
-    const { look, files, term, fs, notes, peer, scratch, jira, mail, fsearch, manageBtn, binBtn, tabs } = this.els;
+    const { look, files, term, fs, notes, peer, scratch, jira, mail, fsearch, ssh, manageBtn, binBtn, tabs } = this.els;
     const newBtn = this.els.newBtn as HTMLButtonElement;
     const sessFilter = this.els.sessFilter as HTMLInputElement;
     const ctx = this.chromeCtx();
@@ -4792,6 +4802,7 @@ export class App {
       this.setWideLabel(fsearch, TOPBAR_ICON.filesearch, tr("Everything|顶栏按钮"));
       show("filesearch", fsearch, tr("在这台电脑上按名字找文件：索引建在本机，不依赖 Everything"));
     }
+    if (ssh) show("ssh", ssh, tr("SSH 服务器：常用动作、文件与 AI 监视"));
     // #290：下沿四颗是在拼 composer 时一次建好的，重画 composer 时不经过这里 —— 它自己也会调
     // `paintComposerChrome()`，两处共用同一份判断。
     this.paintComposerChrome();
@@ -5046,7 +5057,6 @@ export class App {
       return;
     }
     if (Date.now() - this.skillsAt > 60_000) this.socket.send({ type: "skills", sessionId: this.currentId });
-
     const pop = el("div", "skill-pop");
     const panel = markSurface(el("div", "skill-panel"), "menu");
     const search = el("input", "skill-search") as HTMLInputElement;
@@ -5238,10 +5248,10 @@ export class App {
   }
 
   /**
-   * 面板「查看」（#462）：把名字交给桥解析成那份 SKILL.md —— 页面不知道技能目录，商店行才用它
-   * 自己那份路径（同名遮蔽时按名字会开错文档）。看不算用：`uses` 只在 `sendPrompt()` 里数。
+   * 面板与 `/` 菜单的「查看」共用（#462 / #799）：把名字交给桥解析成那份 SKILL.md —— 页面不知道
+   * 技能目录，商店行才用它自己那份路径（同名遮蔽时按名字会开错文档）。看不算用：`uses` 只在 `sendPrompt()` 里数。
    */
-  private openSkillView(skill: SkillInfo): void {
+  private openSkillView(skill: Pick<SkillInfo, "name" | "viewable">): void {
     if (skill.viewable === false) return;
     this.closeSkillPalette();
     void this.openPreview(`skill:${skill.name}`);
@@ -5389,7 +5399,7 @@ export class App {
   }
 
   // ---------------------------------------------------------------- render
-  private renderAll(): void {
+  renderAll(): void {
     this.renderTop();
     // #289：偏好、壳、语言、当前会话任何一样变了都重画；顶栏七颗的可见性只由 paintChrome() 算。
     this.paintChrome();
@@ -5445,7 +5455,7 @@ export class App {
     }
     const target = this.sessions.find((s) => s.id === to);
     text.textContent = target
-      ? tr("已交给新会话：{p1}", { p1: target.name || target.id.slice(0, 8) })
+      ? tr("已交给新会话：{p1}", { p1: sessionName(target) })
       : tr("已交给新会话（它还在列表里，往下翻翻）");
     banner.hidden = false;
   }
@@ -5593,7 +5603,9 @@ export class App {
    * 这里只负责画。「置顶」不再是一个分区 —— ★ 只剩组内排序的意思，归档仍是末尾的全局分区。
    * 每次拖动、每次点 ★ 最后都落到一条 arrange 消息上。
    */
-  private renderSessions(): void {
+  renderSessions(): void {
+    // D604：会话 / 待回答 / 待确认的变化都落到这里或 renderTabs（本地作答那条路）——数字与标题跟着同一趟更新。
+    syncTaskbarBadge(this as unknown as TaskbarBadgeHost);
     // D374：选中的组要是已经从桥的快照里消失（删组 / 临时组被 prune），选中态自己退场。
     this.pruneSelectedWs();
     this.renderSessionRow();
@@ -5602,8 +5614,7 @@ export class App {
     // #98：工作区浮层开着时列表一变就得跟着重画（B 里拖完一颗，段里的位置立刻换）。
     if (this.wsPop) this.renderWsPop();
     this.renderBinCount();
-    const host = this.els.sessList;
-    // 重画会换掉所有子节点：旧的落点线 / 「放回工程」都是孤儿了，引用先清掉（拖动中会再挂上）。
+    const host = this.els.sessList; // 重画会换掉所有子节点：旧的落点线 / 「放回工程」都是孤儿了，引用先清掉（拖动中会再挂上）。
     this.dropLine = null;
     this.dragPool = null;
     // A re-render mid-edit must not eat the caret: remember where it was before the DOM swap.
@@ -5621,12 +5632,14 @@ export class App {
       this.sessions,
       this.manage,
       this.workspaces,
-      this.filter,
+      this.stage?.active ? "" : this.filter,
       this.currentId,
       // #790 默认收起：只有 prefs 里显式展开过的组打开。过滤时一律摊开（否则命中卡片被 folded 藏起来）；
       // 探针默认也摊开（见 `wsOpenAll()`）。
-      this.filter.trim() || this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
+      this.filter.trim() || openAllGroups() ? "all" : this.prefs.wsExpanded,
     );
+    this.stage?.render(tree, this.session ?? null, this.session ? wsIdOf(this.session, this.workspaces) : "");
+    if (this.stage?.active) return;
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
     // A deleted or now-hidden session must not stay "picked".
@@ -5665,20 +5678,6 @@ export class App {
     this.maybeWorkspaceIntro(tree);
     // #478：刚建 / 刚被带过去的组在左栏里滚到并闪一下（横条那一半已经在 renderWorkspaceTabs 里做完）。
     this.revealWsInTree();
-  }
-
-  /**
-   * #790 自动化默认把工作区都摊开：169 份既有探针都靠点 `.session-card` 走流程，默认收起会让它们
-   * 每份都先点一次组头。要验「真·默认收起」的探针在首次导航前往 sessionStorage 写
-   * `pi.probe.wsClosedDefault = "1"`，再刷新。跟主题引导弹窗（`maybeThemeIntro`）同一套约定。
-   */
-  private wsOpenAll(): boolean {
-    if (!navigator.webdriver) return false;
-    try {
-      return sessionStorage.getItem("pi.probe.wsClosedDefault") !== "1";
-    } catch {
-      return true;
-    }
   }
 
   /**
@@ -5732,6 +5731,7 @@ export class App {
     const s = row.session;
     const card = el("div", "live-card");
     card.dataset.id = s.id;
+    card.style.setProperty("--ws-color", row.color);
     if (s.id === this.currentId) card.classList.add("active");
     // 点这一行 = 打开 + 跳到它所属工作区：组还收着就先展开，否则「跳过去」只落在一条折叠的组头上。
     const open = () => {
@@ -5742,9 +5742,9 @@ export class App {
     };
     card.setAttribute("role", "button");
     card.tabIndex = 0;
-    card.title = `${row.group} · ${s.name || s.id.slice(0, 8)}`;
-    // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
-    card.setAttribute("aria-label", `${row.group} · ${s.name || s.id.slice(0, 8)} · ${this.liveText(s, row.kind)}`);
+    card.title = `${row.group} · ${sessionName(s)}`;
+    const b = liveBadge(s, row.kind);
+    card.setAttribute("aria-label", `${row.group} · ${sessionName(s)} · ${b.text}`); // 读屏念全：工作区名、会话名、状态（spec 第 6 条）
     card.onclick = open;
     card.onkeydown = (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -5753,19 +5753,9 @@ export class App {
       }
     };
     card.append(el("span", "live-ws", row.group));
-    card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
-    const badge = sessionBadge(s);
-    // 档位取色沿用它自己的 cls（`session-badge.ts` 是唯一判定）；只有 live 独有的两档要自己补。
-    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : (badge?.cls ?? "idle");
-    card.append(el("span", `badge ${cls}`, this.liveText(s, row.kind)));
+    card.append(el("span", "live-name", sessionName(s)));
+    card.append(el("span", `badge ${b.cls}`, b.text));
     return card;
-  }
-
-  /** 这一档写什么字：共用的五档直接借 `sessionBadge()` 的文案，只有「启动中」「待命」是 live 独有。 */
-  private liveText(s: SessionState, kind: LiveKind): string {
-    if (kind === "start") return tr("启动中");
-    if (kind === "idle") return tr("待命");
-    return sessionBadge(s)?.text ?? tr("待命");
   }
 
   private toggleLive(): void {
@@ -6589,7 +6579,7 @@ export class App {
       }
       row.append(field);
     } else {
-      row.append(el("span", "name", s.name || s.id.slice(0, 8)));
+      row.append(el("span", "name", sessionName(s)));
       const web = s.origin === "web";
       const src = el("span", `src-tag ${web ? "web" : "cli"}`, web ? tr("网页") : "CLI");
       src.title = web ? tr("在网页里新建的会话") : tr("在终端 pi CLI 里创建的会话");
@@ -7099,12 +7089,9 @@ export class App {
     this.paintViewer();
   }
 
-  /**
-   * D308：预览 / 表格 / 幻灯片浮窗是否压在某个父弹层之上（底部 sheet、子层、设置台、
-   * Everything、附件控制台、Jira 等），用于决定是否抬高到 `.hi` 层带、以及「←」是否能退回父层。
-   */
+  /** D308：预览 / 表格 / 幻灯片浮窗是否压在某个父弹层之上（sheet / 子层 / 设置台 / Everything / 附件 / Jira / SSH），决定 `.hi` 层带与「←」退回父层。 */
   private viewerOverParent(): boolean {
-    return Boolean(this.sheet || this.subSheet || document.querySelector(".jc-back"));
+    return Boolean(this.sheet || this.subSheet || document.querySelector(".jc-back, .ssh-back"));
   }
 
   /**
@@ -7434,6 +7421,7 @@ export class App {
   private closeViewer(): void {
     const v = this.viewer;
     if (!v) return;
+    v.codeView?.destroy();
     // 编辑中关掉面板：先问一下未保存的改动（D50）。
     if (v.pane === "edit" && v.dirty) {
       void this.editor.leaveEditor(v).then((ok) => {
@@ -7445,6 +7433,7 @@ export class App {
     this.trPane.stopTrPoll(v);
     v.tr = null;
     stopMedia(v.root);
+    releaseHtmlFrameLoad(v);
     v.root.remove();
     this.viewer = null;
     this.syncViewerLayer();
@@ -7675,6 +7664,8 @@ export class App {
       v.ext = null;
       v.framePath = next.abs;
       if (tk) v.frameToken = tk;
+      // iframe 里跳去了另一份 html：页还在加载，占位先盖回来，等新文档自己的 pi-painted 摘（D597）。
+      showHtmlFrameLoad(v);
       this.paintViewer();
       return;
     }
@@ -7684,6 +7675,7 @@ export class App {
   private paintViewer(): void {
     const v = this.viewer;
     if (!v) return;
+    v.codeView?.destroy();
     const { root, head, body, info } = v;
     root.classList.toggle("full", v.full);
     head.replaceChildren();
@@ -7841,7 +7833,7 @@ export class App {
       if (live?.dataset.mediaSrc === key) return;
     }
     stopMedia(body);
-
+    releaseHtmlFrameLoad(v);
     body.replaceChildren();
     body.className = "viewer-body";
     v.frame = null;
@@ -7878,26 +7870,7 @@ export class App {
     }
     const url = rawUrl(info);
     if (info.kind === "html" && v.mode === "render") {
-      const f = el("iframe", "viewer-frame") as HTMLIFrameElement;
-      // No allow-same-origin: the page runs in an opaque origin and cannot reach this app.
-      f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads");
-      f.referrerPolicy = "no-referrer";
-      f.src = url;
-      f.dataset.src = url;
-      v.frame = f;
-      v.framePath = info.abs;
-      v.frameToken = info.token;
-      f.addEventListener("load", () => {
-        if (!v.pendingScroll) return;
-        try {
-          f.contentWindow?.postMessage({ t: "pi-scroll", y: v.pendingScroll }, "*");
-        } catch {
-          /* frame went away */
-        }
-        v.pendingScroll = 0;
-      });
-      body.classList.add("frame");
-      body.append(f);
+      mountHtmlFrame(v, info, url);
       return;
     }
     if (info.kind === "image") {
@@ -7985,22 +7958,7 @@ export class App {
       body.append(doc);
       return;
     }
-    const pre = el("pre", "viewer-src");
-    // Q-031: 代码/配置类文件按扩展名上色；不认识的语言、超过 200 KB 的文件保持纯文本。
-    const hl = highlightFragment(v.text, info.name);
-    const lines = v.text.split(/\r?\n/);
-    const gutter = el("div", "ln-gutter", lines.map((_, k) => k + 1).join("\n"));
-    const code = el("code");
-    if (hl === null) {
-      code.textContent = v.text;
-    } else {
-      code.className = "hl";
-      code.append(hl);
-      pre.classList.add("hl");
-      pre.dataset.lang = langOf(info.name) ?? "";
-    }
-    pre.append(gutter, code);
-    body.append(pre);
+    v.codeView = mountCodePreview(body, v.text, info.name);
   }
 
   /** file-editor.ts */
@@ -8681,7 +8639,7 @@ export class App {
     return askChoice(title, buttons);
   }
 
-  private openFromList(id: string): void {
+  openFromList(id: string): void {
     this.go("chat", true);
     location.hash = `#/s/${id}`;
     this.openSession(id);
@@ -8698,7 +8656,7 @@ export class App {
     this.wsTree.sendArrangement(pin, order);
   }
 
-  private archiveIds(ids: string[], on: boolean): void {
+  archiveIds(ids: string[], on: boolean): void {
     if (!ids.length) return;
     this.act(() => this.socket.send({ type: "manage", action: "archive", ids, on }));
   }
@@ -8736,7 +8694,7 @@ export class App {
   }
 
   /** Per-card delete needs a second click within 4s. */
-  private deleteOne(id: string): void {
+  deleteOne(id: string): void {
     if (this.cardDelArm?.id === id && Date.now() - this.cardDelArm.at < 4000) {
       this.cardDelArm = null;
       this.act(() => this.socket.send({ type: "manage", action: "delete", ids: [id] }));
@@ -8755,7 +8713,7 @@ export class App {
 
   // ---------------------------------------------------------------- session manager
   /** 会话管理器（session-manager.ts）。 */
-  private readonly manager = new SessionManager(this.sessionManagerHost());
+  readonly manager = new SessionManager(this.sessionManagerHost());
 
   private sessionManagerHost(): SessionManagerHost {
     // 数据项是 getter，里面的 this 是宿主对象，所以先把 App 存进 app
@@ -8786,7 +8744,7 @@ export class App {
     };
   }
 
-  private applyRename(id: string, raw: string): void {
+  applyRename(id: string, raw: string): void {
     const name = raw.trim().replace(/\s+/g, " ");
     const target = this.sessions.find((s) => s.id === id);
     if (!target || !name || name === target.name) return;
@@ -8957,7 +8915,6 @@ export class App {
     this.pasteHost = pasteHost;
     box.append(pasteHost, input);
     input.oninput = () => {
-      this.completer.completePinned = false; // #799：重新输入就是「换回普通补全」，别再钉住
       this.composerText = input.value;
       this.noteDraft();
       this.fitComposer();
@@ -8969,7 +8926,6 @@ export class App {
     // A click on a suggestion blurs the field first: give the click time to land.
     input.onblur = () =>
       setTimeout(() => {
-        if (this.completer.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
         if (document.activeElement !== this.textarea) this.completer.close();
       }, 150);
     input.onpaste = (ev) => {
@@ -10911,6 +10867,7 @@ export class App {
    * from the one actually running.
    */
   private piCli(req: Record<string, unknown>, key: string): void {
+    if (this.opFor(key)) return;
     const cwd = this.session?.cwd;
     const reqId = `op_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const op = String(req.op ?? req.type ?? "");
@@ -10994,7 +10951,7 @@ export class App {
   /** Extension widgets above / below the editor, status lines below, title on the browser tab. */
   private fillExt(): void {
     const ext = this.currentId ? this.ext : { status: [], widgets: [], title: null };
-    document.title = documentTitle(ext.title);
+    paintTaskbarTitle(this as unknown as TaskbarBadgeHost);
     const block = (lines: string[], cls: string, title: string) => {
       const node = el("pre", cls, lines.join("\n"));
       node.title = title;
@@ -11822,14 +11779,13 @@ export class App {
 
   private openExecPlanFromChat(): void {
     this.execSelectedPlanTaskId = null;
-    this.selectQueueTab("exec");
-    requestAnimationFrame(() => {
-      const box = this.els.queueInner?.querySelector<HTMLElement>(".exec-plan");
-      if (!box) return;
-      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      box.classList.add("exec-flash");
-      window.setTimeout(() => box.classList.remove("exec-flash"), 1200);
-    });
+    // 计划卡指向的是当前计划：先把轮次拨回当前轮，否则停在历史轮时会画出那一轮的空计划。
+    this.execSelectedRound = null;
+    if (!this.stage?.openRightTab("exec")) {
+      if (this.collapsed.queue) this.togglePane("queue");
+      this.selectQueueTab("exec");
+    }
+    jumpToExecPlan(this.els.queueInner);
   }
 
   private execStatsSnapshot(): ExecStatsSnapshot {
@@ -14207,7 +14163,7 @@ export class App {
       : s.owned
         ? tr("网页已接管（pi 进程在本服务里）")
         : tr("未接管（只读历史；发消息会自动接管）");
-    item.append(dot, el("span", "ws-pop-item-name", s.name || s.id.slice(0, 8)));
+    item.append(dot, el("span", "ws-pop-item-name", sessionName(s)));
     const chip = this.badgeChip(s);
     if (chip) item.append(chip);
     item.onclick = () => {
@@ -14813,6 +14769,8 @@ export class App {
   }
 
   private renderTabs(): void {
+    // D604：本地答掉一份问卷（AskDock.answerAsk）或批准一张卡（decide）不经过 renderSessions，靠这里同步数字。
+    syncTaskbarBadge(this as unknown as TaskbarBadgeHost);
     for (const btn of Array.from(this.els.tabs.querySelectorAll<HTMLButtonElement>("button"))) {
       const key = btn.dataset.tab as Tab;
       btn.classList.toggle("on", key === this.tab);

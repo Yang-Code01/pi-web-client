@@ -1,0 +1,777 @@
+/**
+ * SSH 对话框：顶栏 `SSH` 按钮打开的专用窗口（不是终端视图）。
+ * 左边服务器清单 / 右边多标签 + 子页（常用动作仪表盘 · 文件 · 监视），全部走 `/api/ssh*`。
+ */
+import { tr, errText } from "./i18n/index.ts";
+import { createEl as el } from "./chat.ts";
+import { markSurface, retireOverlay } from "./modal.ts";
+import * as api from "./ssh-api.ts";
+import { drawSshCharts } from "./ssh-charts.ts";
+import { hydrateIcons, setHtml, togglePasswordField } from "./ssh-dom.ts";
+import { monitorPageHtml, type SshLogViewState } from "./ssh-monitor-view.ts";
+import type { SshActivityEntry, SshDashboard, SshMonitorSnapshot, SshServerInput, SshServerView } from "./ssh-types.ts";
+import {
+  dashboardHtml,
+  dialogHeaderHtml,
+  dialogModalHtml,
+  EMPTY_COMMAND_FORM,
+  EMPTY_SERVER_FORM,
+  heroHtml,
+  resolveSub,
+  serverFormFrom,
+  sidebarHtml,
+  subbarHtml,
+  tabsHtml,
+  type SshAddForm,
+  type SshModalState,
+  type SshOutState,
+} from "./ssh-views.ts";
+import { SshFileController } from "./ssh-files.ts";
+import "./ssh.css";
+
+export interface SshDialogHost {
+  send: (msg: Record<string, unknown>) => void;
+  /** 用本项目的预览面板打开一份本地文件（远程文件由桥下载到本地缓存后再调这里）。 */
+  preview?: (localPath: string) => Promise<boolean> | boolean;
+  /** 把引用文本插进当前会话的输入框。 */
+  quote?: (text: string) => void;
+  onClose?: () => void;
+}
+
+type ModalState = SshModalState;
+
+interface DashState {
+  data: SshDashboard | null;
+  loading: boolean;
+  error: string;
+  updatedAt: number;
+}
+
+const EMPTY_LOG_VIEW: SshLogViewState = { raw: false, paused: false, folded: false, follow: true };
+const LAST_VIEW_KEY = "pi.sshLastView";
+const FILE_PATHS_KEY = "pi.sshFilePaths";
+
+interface SshLastView {
+  serverId: string;
+  sub: string;
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readLastView(): SshLastView | null {
+  try {
+    const raw: unknown = JSON.parse(storage()?.getItem(LAST_VIEW_KEY) ?? "null");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const v = raw as { serverId?: unknown; sub?: unknown };
+    if (typeof v.serverId !== "string" || typeof v.sub !== "string") return null;
+    if (v.sub !== "monitor" && v.sub !== "actions" && v.sub !== "files") return null;
+    return { serverId: v.serverId, sub: v.sub };
+  } catch {
+    return null;
+  }
+}
+
+function readFilePaths(): Record<string, string> {
+  try {
+    const raw: unknown = JSON.parse(storage()?.getItem(FILE_PATHS_KEY) ?? "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: Record<string, string> = {};
+    for (const [id, path] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof path === "string") out[id] = path;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeStore(key: string, value: unknown): void {
+  try {
+    storage()?.setItem(key, JSON.stringify(value));
+  } catch {
+    /* 隐私模式等存不了：不影响这次使用 */
+  }
+}
+
+let current: SshDialog | null = null;
+
+/** 打开 SSH 对话框（重复调用先关旧的）。 */
+export function openSshDialog(host: SshDialogHost = { send: () => undefined }): void {
+  if (current) {
+    current.onClose = null;
+    current.close();
+  }
+  current = new SshDialog(host);
+  current.mount();
+}
+
+/** 桥推来的 `ssh.monitor` 帧；对话框开着就更新快照，返回是否认领。 */
+export function handleSshFrame(msg: unknown): boolean {
+  const m = msg && typeof msg === "object" ? (msg as { type?: unknown; snapshot?: unknown }) : null;
+  if (m?.type !== "ssh.monitor") return false;
+  if (current && m.snapshot && typeof m.snapshot === "object") {
+    current.setSnapshot(m.snapshot as SshMonitorSnapshot);
+  }
+  return true;
+}
+
+class SshDialog {
+  onClose: (() => void) | null = null;
+  private readonly host: SshDialogHost;
+  private readonly files: SshFileController;
+  private root: HTMLElement | null = null;
+  private servers: SshServerView[] = [];
+  private tabs: string[] = [];
+  private active = "";
+  private sub: Record<string, string> = {};
+  private filter = "";
+  private dash = new Map<string, DashState>();
+  private out = new Map<string, SshOutState>();
+  private activity = new Map<string, SshActivityEntry[]>();
+  private logView = new Map<string, SshLogViewState>();
+  private readonly filePaths = readFilePaths();
+  private detecting = new Set<string>();
+  private snapshot: SshMonitorSnapshot | null = null;
+  private fullscreen = false;
+  private modal: ModalState | null = null;
+  private toastText = "";
+  private toastTimer: number | null = null;
+  private readonly keyHandler = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && this.root) {
+      if (this.modal) {
+        this.closeModal(null);
+        ev.stopPropagation();
+      }
+    }
+  };
+
+  constructor(host: SshDialogHost) {
+    this.host = host;
+    this.files = new SshFileController({
+      root: () => this.root,
+      server: () => this.server(),
+      render: () => this.render(),
+      toast: (text) => this.toast(text),
+      prompt: (title, label, value, okLabel) => this.prompt(title, label, value, okLabel),
+      confirm: (title, message) => this.confirm(title, message),
+      preview: async (localPath) => (this.host.preview ? await this.host.preview(localPath) : false),
+      quote: (text) => {
+        if (!this.host.quote) return false;
+        this.host.quote(text);
+        return true;
+      },
+      close: () => this.close(),
+      savedPath: (serverId, fallback) => this.filePaths[serverId] ?? fallback,
+      rememberPath: (serverId, path) => this.rememberPath(serverId, path),
+    });
+  }
+
+  mount(): void {
+    // dialog-geom: 不装抓手 —— SSH 对话框固定尺寸居中（和本机管理控制台同形），不支持拖拽改大小
+    this.root = markSurface(el("div", "ssh-back"), "window");
+    setHtml(this.root, `<div class="ssh-win"></div>`);
+    (document.getElementById("app") ?? document.body).append(this.root);
+    document.addEventListener("keydown", this.keyHandler, true);
+    this.root.addEventListener("click", (ev) => this.onClick(ev));
+    this.root.addEventListener("input", (ev) => this.onInput(ev));
+    this.root.addEventListener("change", (ev) => this.files.handleChange(ev));
+    this.root.addEventListener("keydown", (ev) => {
+      this.files.handleKey(ev);
+    });
+    this.host.send({ type: "ssh.monitor", on: true });
+    void this.bootstrap();
+  }
+
+  close(): void {
+    this.rememberView();
+    if (this.toastTimer) window.clearTimeout(this.toastTimer);
+    document.removeEventListener("keydown", this.keyHandler, true);
+    this.host.send({ type: "ssh.monitor", on: false });
+    const root = this.root;
+    this.root = null;
+    if (root) retireOverlay(root);
+    if (current === this) current = null;
+    this.onClose?.();
+  }
+
+  setSnapshot(snap: SshMonitorSnapshot): void {
+    this.snapshot = snap;
+    if (!this.root) return;
+    const srv = this.server();
+    if (srv && this.currentSub(srv) === "monitor" && !this.modal) this.render();
+  }
+
+  private async bootstrap(): Promise<void> {
+    try {
+      const [servers, snapshot] = await Promise.all([
+        api.listSshServers(),
+        api.fetchSshMonitorSnapshot().catch(() => null),
+      ]);
+      this.servers = servers;
+      if (snapshot) this.snapshot = snapshot;
+      if (!this.tabs.length && servers.length) {
+        const saved = readLastView();
+        const prefer = saved ? servers.find((s) => s.id === saved.serverId) : undefined;
+        const first = prefer ?? servers.find((s) => s.id === "ai-73") ?? servers[0];
+        if (prefer && saved) this.sub[prefer.id] = resolveSub(prefer, saved.sub);
+        this.openServer(first.id);
+      }
+    } catch (err) {
+      this.toast(`${tr("读取服务器列表失败：")}${errText(err)}`);
+    }
+    this.render();
+  }
+
+  private server(id = this.active): SshServerView | null {
+    return this.servers.find((s) => s.id === id) ?? null;
+  }
+
+  private currentSub(srv: SshServerView): string {
+    return resolveSub(srv, this.sub[srv.id]);
+  }
+
+  private toast(text: string): void {
+    this.toastText = text;
+    if (this.toastTimer) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastText = "";
+      this.render();
+    }, 2600);
+  }
+
+  /* ------------------------------------------------------------ 数据加载 */
+
+  private rememberPath(serverId: string, path: string): void {
+    if (this.filePaths[serverId] === path) return;
+    this.filePaths[serverId] = path;
+    writeStore(FILE_PATHS_KEY, this.filePaths);
+  }
+
+  private rememberView(): void {
+    const srv = this.server();
+    if (!srv) return;
+    writeStore(LAST_VIEW_KEY, { serverId: srv.id, sub: this.currentSub(srv) });
+  }
+
+  private openServer(id: string): void {
+    const srv = this.server(id);
+    if (!srv) return;
+    if (!this.tabs.includes(id)) this.tabs.push(id);
+    this.active = id;
+    if (!this.sub[id]) this.sub[id] = srv.monitor ? "monitor" : "actions";
+    this.rememberView();
+    this.render();
+    void this.ensureCurrent(srv);
+  }
+
+  /** 系统类型为「自动探测」的服务器：首次打开时连上去 `uname -s` 判一下并落库。 */
+  private async detectOs(srv: SshServerView): Promise<boolean> {
+    if (this.detecting.has(srv.id)) return false;
+    this.detecting.add(srv.id);
+    let ok = false;
+    try {
+      await api.detectSshOs(srv.id);
+      this.servers = await api.listSshServers();
+      ok = true;
+    } catch (err) {
+      const msg = `${tr("系统探测失败：")}${errText(err)}`;
+      this.toast(msg);
+      this.dash.set(srv.id, { data: null, loading: false, error: msg, updatedAt: 0 });
+    } finally {
+      this.detecting.delete(srv.id);
+    }
+    if (this.root) this.render();
+    return ok;
+  }
+
+  private async ensureCurrent(srv: SshServerView): Promise<void> {
+    if (srv.os === "auto") {
+      if (!(await this.detectOs(srv))) return;
+      const latest = this.server(srv.id);
+      if (!latest || latest.os === "auto" || !this.tabs.includes(srv.id)) return;
+      await this.ensureCurrent(latest);
+      return;
+    }
+    const sub = this.currentSub(srv);
+    if (sub === "actions") await this.loadDashboard(srv.id);
+    else if (sub === "files") await this.files.ensure(srv);
+  }
+
+  private async loadDashboard(id: string, force = false): Promise<void> {
+    const prev = this.dash.get(id);
+    if (prev?.loading || (prev?.data && !force)) return;
+    this.dash.set(id, { data: prev?.data ?? null, loading: true, error: "", updatedAt: prev?.updatedAt ?? 0 });
+    if (id === this.active) this.render();
+    await this.fetchDashboardInto(id, prev);
+    if (id === this.active) this.render();
+  }
+
+  private async fetchDashboardInto(id: string, prev: DashState | undefined): Promise<void> {
+    try {
+      const [res, acts] = await Promise.all([api.fetchSshDashboard(id), api.listSshActivity(id).catch(() => [])]);
+      this.dash.set(id, { data: res.dashboard, loading: false, error: "", updatedAt: res.updatedAt });
+      this.activity.set(id, acts);
+    } catch (err) {
+      this.dash.set(id, {
+        data: prev?.data ?? null,
+        loading: false,
+        error: errText(err),
+        updatedAt: prev?.updatedAt ?? 0,
+      });
+    }
+  }
+
+  private logViewOf(id: string): SshLogViewState {
+    return this.logView.get(id) ?? EMPTY_LOG_VIEW;
+  }
+
+  /* ------------------------------------------------------------ 渲染 */
+
+  private render(): void {
+    if (!this.root) return;
+    const win = this.root.querySelector<HTMLElement>(".ssh-win");
+    if (!win) return;
+    const srv = this.server();
+    const prev = this.captureScroll(win);
+    this.root.classList.toggle("full", this.fullscreen);
+    setHtml(
+      win,
+      `${dialogHeaderHtml(this.fullscreen)}${this.bodyHtml(srv)}${dialogModalHtml(this.modal)}${this.toastHtml()}`,
+    );
+    hydrateIcons(win);
+    this.afterRender(win, srv, prev);
+  }
+
+  private captureScroll(win: HTMLElement): { page: number; dash: number; log: number } {
+    return {
+      page: win.querySelector<HTMLElement>(".ssh-monitor-page")?.scrollTop ?? 0,
+      dash: win.querySelector<HTMLElement>(".ssh-dash-scroll")?.scrollTop ?? 0,
+      log: win.querySelector<HTMLElement>(".ssh-log-terminal")?.scrollTop ?? 0,
+    };
+  }
+
+  /** 重绘后的收尾：画图、恢复各滚动区；日志区跟流时贴底，否则保持原位置。 */
+  private afterRender(
+    win: HTMLElement,
+    srv: SshServerView | null,
+    prev: { page: number; dash: number; log: number },
+  ): void {
+    if (srv && this.currentSub(srv) === "monitor") {
+      const ms = this.snapshot?.servers.find((s) => s.id === srv.id) ?? null;
+      drawSshCharts(win, ms);
+      const term = win.querySelector<HTMLElement>(".ssh-log-terminal");
+      const lv = this.logViewOf(srv.id);
+      if (term) term.scrollTop = lv.follow && !lv.paused ? term.scrollHeight : prev.log;
+    }
+    const page = win.querySelector<HTMLElement>(".ssh-monitor-page");
+    if (page) page.scrollTop = prev.page;
+    const dash = win.querySelector<HTMLElement>(".ssh-dash-scroll");
+    if (dash) dash.scrollTop = prev.dash;
+  }
+
+  private bodyHtml(srv: SshServerView | null): string {
+    const side = sidebarHtml(this.servers, this.active, this.filter);
+    const main = srv
+      ? this.mainHtml(srv)
+      : `<div class="ssh-empty-main">${tr("左侧选一台服务器，或者添加一台新的")}</div>`;
+    return `<div class="ssh-body"><aside class="ssh-side">${side}</aside><section class="ssh-main">${main}</section></div>`;
+  }
+
+  private mainHtml(srv: SshServerView): string {
+    const sub = this.currentSub(srv);
+    let content: string;
+    if (sub === "actions") content = this.actionsHtml(srv);
+    else if (sub === "files") content = this.filesOrEditorHtml(srv);
+    else content = monitorPageHtml(this.snapshot?.servers.find((s) => s.id === srv.id) ?? null, this.logViewOf(srv.id));
+    return `${tabsHtml(this.tabs, this.servers, this.active)}${heroHtml(srv)}${subbarHtml(srv, sub)}<div class="ssh-content">${content}</div>`;
+  }
+
+  private actionsHtml(srv: SshServerView): string {
+    const d = this.dash.get(srv.id);
+    return dashboardHtml({
+      dash: d?.data ?? null,
+      loading: d?.loading ?? true,
+      error: d?.error ?? "",
+      updatedAt: d?.updatedAt ?? 0,
+      out: this.out.get(srv.id) ?? null,
+      activity: this.activity.get(srv.id) ?? [],
+      commands: srv.commands ?? [],
+    });
+  }
+
+  private filesOrEditorHtml(srv: SshServerView): string {
+    return this.files.viewHtml(srv);
+  }
+
+  private toastHtml(): string {
+    return this.toastText ? `<div class="ssh-toast" role="status">${this.toastText}</div>` : "";
+  }
+
+  /* ------------------------------------------------------------ 弹窗 */
+
+  private closeModal(result: string | null): void {
+    const m = this.modal;
+    this.modal = null;
+    if (!m) return;
+    if (m.kind === "prompt") m.resolve(result);
+    else if (m.kind === "confirm") m.resolve(result === "ok");
+    this.render();
+  }
+
+  private prompt(title: string, label: string, value: string, okLabel: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      this.modal = { kind: "prompt", title, label, value, okLabel, resolve };
+      this.render();
+    });
+  }
+
+  private confirm(title: string, message: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.modal = { kind: "confirm", title, message, resolve };
+      this.render();
+    });
+  }
+
+  private formOf(modal: HTMLElement): SshAddForm {
+    const val = (name: string): string => {
+      const input = modal.querySelector<HTMLInputElement>(`[name="${name}"]`);
+      return input ? input.value.trim() : "";
+    };
+    return {
+      id: this.modal?.kind === "add" ? this.modal.form.id : undefined,
+      name: val("name"),
+      host: val("host"),
+      user: val("user"),
+      port: val("port"),
+      os: val("os"),
+      auth: val("auth"),
+      keyPath: val("keyPath"),
+      password: modal.querySelector<HTMLInputElement>('[name="password"]')?.value ?? "",
+      sudoPassword: modal.querySelector<HTMLInputElement>('[name="sudoPassword"]')?.value ?? "",
+    };
+  }
+
+  private async saveServerModal(): Promise<void> {
+    if (this.modal?.kind !== "add") return;
+    const modalEl = this.root?.querySelector<HTMLElement>(".ssh-server-form");
+    if (!modalEl) return;
+    const form = this.formOf(modalEl);
+    const input: SshServerInput = {
+      id: form.id,
+      name: form.name || undefined,
+      host: form.host,
+      user: form.user,
+      port: Number(form.port) || 22,
+      os: form.os,
+      auth: form.auth,
+      keyPath: form.keyPath || undefined,
+      password: form.password || undefined,
+      sudoPassword: form.sudoPassword || undefined,
+    };
+    try {
+      const saved = await api.saveSshServer(input);
+      this.servers = await api.listSshServers();
+      this.modal = null;
+      if (!this.tabs.includes(saved.id)) this.tabs.push(saved.id);
+      this.active = saved.id;
+      this.rememberView();
+      this.toast(tr("已保存服务器"));
+      void this.ensureCurrent(saved);
+    } catch (err) {
+      this.modal = { kind: "add", form, editing: Boolean(form.id), error: errText(err) };
+    }
+    this.render();
+  }
+
+  private async deleteServerModal(): Promise<void> {
+    if (this.modal?.kind !== "add") return;
+    const id = this.modal.form.id;
+    if (!id) return;
+    try {
+      await api.deleteSshServer(id);
+      this.servers = await api.listSshServers();
+      this.tabs = this.tabs.filter((t) => t !== id);
+      if (this.active === id) this.active = "";
+      this.modal = null;
+      this.toast(tr("已删除服务器"));
+    } catch (err) {
+      this.toast(errText(err));
+    }
+    this.render();
+  }
+
+  private async saveCommandModal(): Promise<void> {
+    if (this.modal?.kind !== "command") return;
+    const prevId = this.modal.form.id;
+    const srv = this.server();
+    const formEl = this.root?.querySelector<HTMLElement>(".ssh-command-form");
+    if (!srv || !formEl) return;
+    const label = formEl.querySelector<HTMLInputElement>('[name="label"]')?.value ?? "";
+    const cmd = formEl.querySelector<HTMLTextAreaElement>('[name="cmd"]')?.value ?? "";
+    const confirm = formEl.querySelector<HTMLInputElement>('[name="confirm"]')?.checked ?? true;
+    try {
+      await api.saveSshCommand(srv.id, { id: prevId, label, cmd, confirm });
+      this.servers = await api.listSshServers();
+      this.modal = null;
+      this.toast(tr("已保存命令"));
+    } catch (err) {
+      this.modal = {
+        kind: "command",
+        form: { id: prevId, label, cmd, confirm },
+        editing: Boolean(prevId),
+        error: errText(err),
+      };
+    }
+    this.render();
+  }
+
+  private async deleteCommandModal(): Promise<void> {
+    if (this.modal?.kind !== "command") return;
+    const srv = this.server();
+    const id = this.modal.form.id;
+    if (!srv || !id) return;
+    try {
+      await api.deleteSshCommand(srv.id, id);
+      this.servers = await api.listSshServers();
+      this.modal = null;
+      this.toast(tr("已删除命令"));
+    } catch (err) {
+      this.toast(errText(err));
+    }
+    this.render();
+  }
+
+  /* ------------------------------------------------------------ 事件 */
+
+  private onClick(ev: MouseEvent): void {
+    const target = ev.target as Element | null;
+    if (!target || !this.root) return;
+    if (togglePasswordField(target)) return;
+    if (this.handleModalClick(target)) return;
+    if (this.handleNavClick(target)) return;
+    if (this.handleActionClick(target)) return;
+    if (this.handleDashClick(target)) return;
+    if (this.files.handleClick(target)) return;
+    if (this.handleMonitorClick(target)) return;
+  }
+
+  private handleModalClick(target: Element): boolean {
+    const btn = target.closest("[data-modal]");
+    if (!btn || !this.modal) return false;
+    this.runModalAction((btn as HTMLElement).dataset.modal ?? "");
+    return true;
+  }
+
+  private runModalAction(action: string): void {
+    if (action === "cancel") this.closeModal(null);
+    else if (action === "delete") void this.deleteServerModal();
+    else if (action === "cmd-delete") void this.deleteCommandModal();
+    else if (action === "cmd-ok") void this.saveCommandModal();
+    else if (action === "ok") this.confirmModalOk();
+  }
+
+  private confirmModalOk(): void {
+    const m = this.modal;
+    if (!m) return;
+    if (m.kind === "add") void this.saveServerModal();
+    else if (m.kind === "prompt")
+      this.closeModal(this.root?.querySelector<HTMLInputElement>("[data-modal-input]")?.value ?? "");
+    else if (m.kind === "confirm") this.closeModal("ok");
+  }
+
+  private handleNavClick(target: Element): boolean {
+    const closeTab = target.closest<HTMLElement>("[data-close-tab]");
+    if (closeTab) {
+      const id = closeTab.dataset.closeTab ?? "";
+      this.tabs = this.tabs.filter((t) => t !== id);
+      if (this.active === id) this.active = this.tabs[this.tabs.length - 1] ?? "";
+      this.rememberView();
+      const next = this.server();
+      if (next) void this.ensureCurrent(next);
+      this.render();
+      return true;
+    }
+    const tab = target.closest<HTMLElement>("[data-tab]");
+    if (tab) {
+      this.active = tab.dataset.tab ?? this.active;
+      this.rememberView();
+      this.render();
+      const srv = this.server();
+      if (srv) void this.ensureCurrent(srv);
+      return true;
+    }
+    const srvEl = target.closest<HTMLElement>("[data-server]");
+    if (srvEl) {
+      this.openServer(srvEl.dataset.server ?? "");
+      return true;
+    }
+    const sub = target.closest<HTMLElement>("[data-sub]");
+    if (sub) {
+      const srv = this.server();
+      if (srv && sub.dataset.sub) {
+        this.sub[srv.id] = sub.dataset.sub;
+        this.rememberView();
+        this.render();
+        void this.ensureCurrent(srv);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private handleActionClick(target: Element): boolean {
+    const actEl = target.closest<HTMLElement>("[data-act]");
+    if (!actEl) return false;
+    const act = actEl.dataset.act ?? "";
+    const srv = this.server();
+    if (act === "close") this.close();
+    else if (act === "fullscreen") {
+      this.fullscreen = !this.fullscreen;
+      this.render();
+    } else if (act === "out-close") this.closeOutput(srv);
+    else if (act === "out-copy") this.copyOutput(srv);
+    else if (act === "add-server") this.openServerModal(null);
+    else if (act === "edit-server") this.openServerModal(srv);
+    else if (srv && this.files.ownsAction(act)) void this.files.runAction(act, srv);
+    return true;
+  }
+
+  private closeOutput(srv: SshServerView | null): void {
+    if (srv) this.out.delete(srv.id);
+    this.render();
+  }
+
+  private copyOutput(srv: SshServerView | null): void {
+    const out = srv ? this.out.get(srv.id) : null;
+    if (out) void navigator.clipboard?.writeText(out.output).catch(() => undefined);
+    this.toast(tr("已复制输出"));
+  }
+
+  private openServerModal(srv: SshServerView | null): void {
+    if (srv?.monitor) return;
+    const form = srv ? serverFormFrom(srv) : { ...EMPTY_SERVER_FORM };
+    this.modal = { kind: "add", form, editing: Boolean(srv), error: "" };
+    this.render();
+  }
+
+  private handleDashClick(target: Element): boolean {
+    const showOut = target.closest<HTMLElement>("[data-show-out]");
+    const refresh = target.closest<HTMLElement>("[data-dash-refresh]");
+    const srv = this.server();
+    if (!srv) return false;
+    if (this.handleCommandClick(target, srv)) return true;
+    if (showOut) {
+      void this.runAction(srv, showOut.dataset.showOut ?? "");
+      return true;
+    }
+    if (refresh) {
+      if (srv.os === "auto") {
+        this.dash.delete(srv.id);
+        this.render();
+        void this.ensureCurrent(srv);
+        return true;
+      }
+      if ((refresh.dataset.dashRefresh ?? "") === "all" || this.dash.get(srv.id)?.error) this.dash.delete(srv.id);
+      void this.loadDashboard(srv.id, true);
+      return true;
+    }
+    return false;
+  }
+
+  private handleCommandClick(target: Element, srv: SshServerView): boolean {
+    const editEl = target.closest<HTMLElement>("[data-cmd-edit]");
+    if (editEl) {
+      const c = (srv.commands ?? []).find((x) => x.id === editEl.dataset.cmdEdit);
+      if (c)
+        this.modal = {
+          kind: "command",
+          form: { id: c.id, label: c.label, cmd: c.cmd, confirm: c.confirm },
+          editing: true,
+          error: "",
+        };
+      this.render();
+      return true;
+    }
+    if (target.closest("[data-cmd-add]")) {
+      this.modal = { kind: "command", form: { ...EMPTY_COMMAND_FORM }, editing: false, error: "" };
+      this.render();
+      return true;
+    }
+    const runEl = target.closest<HTMLElement>("[data-run-cmd]");
+    if (runEl) {
+      void this.runCustom(srv, runEl.dataset.runCmd ?? "");
+      return true;
+    }
+    return false;
+  }
+
+  private async runCustom(srv: SshServerView, id: string): Promise<void> {
+    const c = (srv.commands ?? []).find((x) => x.id === id);
+    if (!c) return;
+    if (c.confirm) {
+      const ok = await this.confirm(tr("执行自定义命令"), `${c.label}\n$ ${c.cmd}`);
+      if (!ok) return;
+    }
+    try {
+      const res = await api.runSshSavedCommand(srv.id, id);
+      this.out.set(srv.id, { ...res, at: Date.now() });
+    } catch (err) {
+      this.toast(errText(err));
+    }
+    this.render();
+  }
+
+  private async runAction(srv: SshServerView, actionId: string): Promise<void> {
+    try {
+      const res = await api.runSshAction(srv.id, actionId);
+      this.out.set(srv.id, { ...res, at: Date.now() });
+    } catch (err) {
+      this.toast(errText(err));
+    }
+    this.render();
+  }
+
+  /** 上传：同名文件先确认覆盖，上传中/成功/失败都给一句提示。 */
+  private handleMonitorClick(target: Element): boolean {
+    const srv = this.server();
+    if (!srv) return false;
+    const lv = { ...this.logViewOf(srv.id) };
+    if (target.closest("[data-log-raw]")) lv.raw = !lv.raw;
+    else if (target.closest("[data-log-pause]")) {
+      lv.paused = !lv.paused;
+      const ms = this.snapshot?.servers.find((s) => s.id === srv.id) ?? null;
+      lv.pausedLogs = lv.paused && ms ? ms.logs.map(([t, line]) => [t, line] as [number, string]) : undefined;
+    } else if (target.closest("[data-log-fold]")) lv.folded = !lv.folded;
+    else return false;
+    this.logView.set(srv.id, lv);
+    this.render();
+    return true;
+  }
+
+  private onInput(ev: Event): void {
+    const t = ev.target as HTMLElement | null;
+    if (!t) return;
+    if (t.dataset.field === "serverFilter") {
+      this.filter = (t as HTMLInputElement).value;
+      const q = this.filter.trim().toLowerCase();
+      for (const node of this.root?.querySelectorAll<HTMLElement>("[data-kind='srv']") ?? []) {
+        node.hidden = Boolean(q) && !(node.dataset.search ?? "").includes(q);
+      }
+      return;
+    }
+    if (this.files.handleFilterInput(ev)) return;
+    if (this.files.handleEditorInput(t)) return;
+    const srv = this.server();
+    if (!srv) return;
+    if (t.dataset.field === "logFollow") {
+      const lv = { ...this.logViewOf(srv.id), follow: (t as HTMLInputElement).checked };
+      this.logView.set(srv.id, lv);
+    }
+  }
+}

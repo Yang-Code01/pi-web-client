@@ -74,6 +74,8 @@ export interface LiveRow<T extends TreeSession = TreeSession> {
   groupId: string;
   /** 工作区显示名：用户起的名字 → 目录名 → 「未分组」。 */
   group: string;
+  /** 该行左缘色条的颜色：`wsColor(groupId)` 预先算好，渲染层直接写进 `--ws-color`。 */
+  color: string;
 }
 
 export interface TreeGroup<T extends TreeSession = TreeSession> {
@@ -94,6 +96,20 @@ export interface TreeGroup<T extends TreeSession = TreeSession> {
   pending: number;
   /** #790 默认收起：只有 prefs 里显式展开过的组才是打开的。 */
   collapsed: boolean;
+}
+
+/**
+ * #790 自动化默认把工作区都摊开：169 份既有探针都靠点 `.session-card` 走流程，默认收起会让它们
+ * 每份都先点一次组头。要验「真·默认收起」的探针在首次导航前往 sessionStorage 写
+ * `pi.probe.wsClosedDefault = "1"`，再刷新。跟主题引导弹窗（`maybeThemeIntro`）同一套约定。
+ */
+export function openAllGroups(): boolean {
+  if (!navigator.webdriver) return false;
+  try {
+    return sessionStorage.getItem("pi.probe.wsClosedDefault") !== "1";
+  } catch {
+    return true;
+  }
 }
 
 export interface Tree<T extends TreeSession = TreeSession> {
@@ -131,6 +147,17 @@ function baseName(path: string): string {
 }
 
 const UNGROUPED = "";
+
+/**
+ * 会话归属规则只写一处：`buildTree` 的归组与 `wsIdOf` 共用。
+ * `ws` 指向快照里声明的组就认它；声明失踪（旧桥 / 脏会话）或没有 `ws` 时按 cwd 兜底；cwd 为空落「未分组」。
+ */
+function resolveWs(session: TreeSession, known: Map<string, TreeGroupInfo>): { id: string; key: string } {
+  const declared = session.ws ? known.get(session.ws) : undefined;
+  if (declared) return { id: declared.id, key: declared.key };
+  const key = normalizePath(session.cwd);
+  return key ? { id: key.toLowerCase(), key } : { id: UNGROUPED, key: "" };
+}
 
 function nameOf(info: TreeGroupInfo | undefined, key: string): string {
   const own = (info?.name ?? "").trim();
@@ -191,12 +218,10 @@ export function buildTree<T extends TreeSession>(
   // 快照里声明的组都先占位：手建的空组也要能显示空态。
   for (const info of known.values()) bucket(info.id, info.key);
 
-  // 归属规则只写一处：归档与可见会话都按它落到组里，只是归档的不进 `sessions`。
+  // 归属规则只写一处（`resolveWs`）：归档与可见会话都按它落到组里，只是归档的不进 `sessions`。
   const bucketFor = (session: T) => {
-    const declared = session.ws ? known.get(session.ws) : undefined;
-    if (declared) return bucket(declared.id, declared.key);
-    const key = normalizePath(session.cwd);
-    return key ? bucket(key.toLowerCase(), key) : bucket(UNGROUPED, "");
+    const { id, key } = resolveWs(session, known);
+    return bucket(id, key);
   };
   for (const session of sessions) {
     const found = bucketFor(session);
@@ -215,7 +240,7 @@ export function buildTree<T extends TreeSession>(
     const found = bucketFor(session);
     const group = nameOf(found.info, found.key);
     if (q && !hit(session) && !group.toLowerCase().includes(q)) continue;
-    live.push({ session, kind: liveKind(session), groupId: found.id, group });
+    live.push({ session, kind: liveKind(session), groupId: found.id, group, color: wsColor(found.id) });
   }
   live.sort((a, b) => LIVE_RANK[a.kind] - LIVE_RANK[b.kind] || (b.session.updatedAt ?? 0) - (a.session.updatedAt ?? 0));
 
@@ -275,4 +300,20 @@ export function buildTree<T extends TreeSession>(
   const archivedList = sessions.filter((x) => archived.has(x.id) && hit(x)).sort(compare);
 
   return { groups, archived: archivedList, live };
+}
+
+/**
+ * 会话归属的工作区 id：与 `buildTree` 的归组完全同一条规则（`ws` 声明的组不在快照里也回退 cwd）。
+ * 给不在 `tree.live` 里的会话用（如台前调度的合成当前行）：归档 / 终端占用 / 被过滤的当前会话
+ * 色条与组名仍按它真实的工作区算，不会落到「未分组」黄。
+ */
+export function wsIdOf<T extends TreeSession>(session: T, workspace?: TreeWorkspace | null): string {
+  return resolveWs(session, new Map((workspace?.groups ?? []).map((g) => [g.id, g]))).id;
+}
+
+/** 会话所属工作区的显示名（找不到时退到已归档 / 未分组）。 */
+export function groupNameOf<T extends TreeSession>(tree: Tree<T>, s: T): string {
+  for (const g of tree.groups) if (g.sessions.some((x) => x.id === s.id)) return g.name;
+  if (tree.archived.some((x) => x.id === s.id)) return tr("已归档");
+  return tr("未分组");
 }

@@ -40,7 +40,7 @@ import { normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.
 import { assertMixedGate } from "./mixed-gate.ts";
 import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
-import { handleGameHttp } from "./game/http.ts";
+import { handleGamesHttp } from "./games-http.ts";
 import { createCalls } from "./call-setup.ts";
 export interface PeerContext {
   cfg: PeerConfig;
@@ -55,6 +55,7 @@ export interface PeerContext {
   activity: LocalActivity;
   groups: Groups;
   game: GameService;
+  billiards: import("./billiards/service.ts").BilliardsService;
   log?: (msg: string) => void;
 }
 /**
@@ -468,9 +469,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, result.status, result.body);
       }
 
-      // 斗地主（D510）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
-      // 四个巨石文件的 max-lines 棘轮（D498）只许变小，游戏代码不许堆进来。
-      if (await handleGameHttp({ game, url, req, res, loopback, readBody, json })) return;
+      // 游戏（D510）：端点各一块，这里只做一次转调（四个巨石文件的棘轮只许变小）。
+      if (await handleGamesHttp({ game, billiards: ctx.billiards, url, req, res, loopback, readBody, json })) return;
 
       // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin（决定 13/24）：
       // token 只在收方 begin 成功后才存在，伪造 from 的人拿不到 token，写不进盘。

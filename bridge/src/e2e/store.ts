@@ -23,6 +23,7 @@ import {
   type E2eCaseMeta,
   type E2eRun,
 } from "./model.ts";
+import { dropBatches, moveBatches } from "./batch.ts";
 
 export function e2eRoot(): string {
   return statePath("e2e");
@@ -295,9 +296,12 @@ export function removeCase(group: string, name: string): boolean {
     if (!fs.existsSync(abs)) return false;
     fs.rmSync(abs, { recursive: true, force: true });
     dropRuns(group, name);
-    // 组空了就不存在了（D560：没有空组）。
+    // 组空了就不存在了（D560：没有空组）；该组的批量记录一起收掉。
     const groupDir = path.join(e2eRoot(), group);
-    if (isEmptyDir(groupDir)) fs.rmSync(groupDir, { recursive: true, force: true });
+    if (isEmptyDir(groupDir)) {
+      fs.rmSync(groupDir, { recursive: true, force: true });
+      dropBatches(group);
+    }
     return true;
   } catch {
     return false;
@@ -316,6 +320,7 @@ export function renameGroup(from: string, to: string): number {
   if (dst.toLowerCase() !== src.toLowerCase() && fs.existsSync(dst)) throw new Error(`组「${to}」已经存在`);
   ensureDir(path.dirname(dst));
   fs.renameSync(src, dst);
+  moveBatches(from, to);
   let n = 0;
   for (const name of dirs(dst)) {
     try {

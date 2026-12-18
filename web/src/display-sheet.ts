@@ -37,7 +37,6 @@ import { TABS_DEFAULT, TABS_MAX, TABS_MIN } from "./wstabs.ts";
 import { type SheetHost, type SheetKind } from "./sheet-host.ts";
 import { type Me, type TunnelState, type WorkspaceState } from "./types.ts";
 import type { SettingsTab } from "./settings-view.ts";
-
 /**
  * 输入框下沿那四颗按钮的图标（D469）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
  * 开着名称时也是「图标 + 文字」，切换只让文字进出，形状与位置不跳。
@@ -1337,6 +1336,7 @@ export class DisplaySheet {
       ["jira", "lozenge", "Jira"],
       ["mail", "mail", tr("邮箱")],
       ["filesearch", "search", tr("Everything|顶栏按钮")],
+      ["ssh", "ssh", "SSH"],
     ];
     for (const [id, iconName, name] of topItems) {
       const btn = el("button", "chrome-pv-btn") as HTMLButtonElement;
@@ -1370,7 +1370,7 @@ export class DisplaySheet {
       ["model", tr("模型")],
     ];
     const pvComp = el("div", "chrome-pv-comp");
-    pvComp.append(el("span", "chrome-pv-in"));
+    pvComp.append(el("span", "chrome-pv-in"), el("div", "chrome-pv-dock"));
     for (const [id, name] of bottomItems) {
       const btn = el("button", `chrome-pv-tool${id === "model" ? " chrome-pv-model" : ""}`) as HTMLButtonElement;
       btn.type = "button";
@@ -1389,7 +1389,7 @@ export class DisplaySheet {
       }
       btn.append(el("span", "pv-name", name));
       btn.onclick = () => set(id, false);
-      pvComp.append(keep(btn));
+      pvComp.lastElementChild?.append(keep(btn));
     }
     pv.append(pvComp);
     pane.append(pv);

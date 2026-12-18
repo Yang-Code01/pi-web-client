@@ -67,6 +67,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 ### 工作面
 
 - **[会话与工作区](docs/features/sessions-and-workspaces.md)** —— 磁盘上所有 pi 会话按工作区成树，拖拽排序、★、归档、改名、过滤；开一个会话就是「接管」它，**写者永远是独占的**。
+- **[台前调度](docs/features/stage-manager.md)** —— 左栏「开新会话」下的台前调度按钮：只留下正在工作的会话缩略条（可就地归档 / 删除，标题行直达管理与垃圾箱），顶栏与右栏让位，当前对话浮成一张聚焦的窗。
 - **[对话与审批](docs/features/chat-and-approval.md)** —— 流式文本、可折叠的思考、工具卡、`!命令`、排队与引导；危险命令摊成抽屉，四档权限按会话切；右栏的「需要你 / 执行」也在这一页。
 - **[终端](docs/features/terminal.md)** —— 桥里的真 shell，浮窗可多开、可拖动缩放，最小化不停进程；人 / AI 两段主控。**走公网隧道时禁用**。
 - **[文件与预览](docs/features/files-and-preview.md)** —— 从盘符开始浏览、就地改文本；md / html / 图片 / 代码带高亮；`.xlsx` 点开就是一张能编辑的表格；顶栏放大镜的 Everything 按名字找全盘文件（索引建在本机，检索中有自己的提示）。**这台机器上能读写的很多，口令别给不信任的人**。
@@ -76,6 +77,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[技能与插件](docs/features/skills-and-plugins.md)** —— 技能商店、插件市场、MCP 市场、局域网市场（含回归用例 / 我的用例库）与你已经装的东西；装 / 停 / 卸都在一处。公网隧道下只读。
 - **[设置与 pi](docs/features/settings-and-pi.md)** —— 设置、项目信任、登录、扩展、更新 pi、外观与三语界面。
 - **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、端口与服务、上下班，以及拉起 RMS。只有本机与局域网能用。
+- **[SSH](docs/features/ssh.md)** —— 顶栏可点亮的 SSH 对话框：服务器清单、主机仪表盘与原始命令输出区、远程文件与在线编辑、三台 AI 服务器的实时监视。**主机密钥不校验**，只有本机与局域网能用；AI 工具默认关闭。
 - **[热部署](docs/features/hotdeploy.md)** —— 把这条桥换成某条分支上的构建，进度与失败原因都在面板上。按下去就写明会切断几个正在跑的会话。
 - **[邮箱](docs/features/mail.md)** —— 多账号收发、按邮件时间翻页。AI 的 `mail_*` 工具默认不挂，提到邮件才挂上。
 - **[记录](docs/features/notes.md)** —— 顶栏那颗瓢虫：bug / 变更 / 想法 / 杂事，归档与垃圾箱是两条独立轴，出口是 Markdown 或交给 agent。
@@ -88,8 +90,8 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 ### 内网通
 
 - **[内网通](docs/features/peer.md)** —— 局域网里的人也在同一扇窗里：发现、通讯录、1:1 与群、传文件、@ 人与表情、给自己发东西、语音通话与共享屏幕，以及一张能坐下的牌桌。**明文 HTTP、没有签名**，是熟人之间的通道。
-
-- **[内网通](docs/features/peer.md)** —— 局域网里的人也在同一扇窗里：发现、通讯录、1:1 与群、传文件、@ 人与表情、给自己发东西，以及一张能坐下的牌桌。**明文 HTTP、没有签名**，是熟人之间的通道。
+- **[中八 3D](docs/features/billiards.md)** —— 内网通游戏页里与斗地主并列的 Three.js 中式八球：单机三档 AI / 自由练习台，也能在聊天里邀请好友联机；自研 3D 台球物理、完整中八规则、离线 CC0 贴图与音效。
+- **[铁幕黄昏](docs/features/iron-dusk.md)** —— 游戏页第三个页签：Three.js 第一人称射击，废弃工业小镇、四把枪械与手雷、波次敌人和连杀奖励；一局制，阵亡结算并记本地最佳，离线单文件页装在同源 iframe 里。
 - **[会话分享](docs/features/session-share.md)** —— `/sent-chat-to-someone` 把当前分支打包成会话护照，发给内网通好友；对方可只读预览，再选自己的目录 fork 出一条带完整上下文的新会话。
 
 ## 边界与安全

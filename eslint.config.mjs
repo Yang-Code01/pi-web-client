@@ -19,7 +19,14 @@ const SRC = ["web/src/**/*.ts", "bridge/src/**/*.ts", "bridge/ext/**/*.ts", "pee
 
 // web 可以拿来用的 bridge / peer 文件：只放「协议 / 纯函数」，前后端必须共用同一份定义。
 // 新增一项要在 PR 里说明为什么不能各写一份。
-const SHARED_BRIDGE = ["./src/frames.ts", "./src/review-verdicts.ts", "./src/review-conv.ts", "./src/git-refs.ts"];
+const SHARED_BRIDGE = [
+  "./src/frames.ts",
+  "./src/review-verdicts.ts",
+  "./src/review-conv.ts",
+  "./src/git-refs.ts",
+  // 会话时间统计的协议类型：桥端算、页面画，各写一份会让字段静默漂移（已踩过 truncated / waitMs）。
+  "./src/session-stats-protocol.ts",
+];
 // 斗地主那几份都是纯函数 / 纯常量，两边必须是同一个定义：
 // - rules.ts：牌型与比大小，页面出牌前要预判（与服务端判罚一致）；
 // - ai.ts：findMoves 生成「能压住的候选」，页面「提示」与托管共用（策略一处，不两份）；
@@ -32,6 +39,9 @@ const SHARED_PEER = [
   "./src/game/ai.ts",
   "./src/game/timing.ts",
   "./src/game/cards.ts",
+  "./src/billiards/physics.ts",
+  "./src/billiards/table.ts",
+  "./src/billiards/ai.ts",
 ];
 
 export default tseslint.config(
@@ -45,6 +55,8 @@ export default tseslint.config(
       "bridge/tests/fixtures/**",
       "web/prototypes/**",
       "web/public/**",
+      // 铁幕黄昏（D599）：按顺序拼成一个作用域的单文件脚本，共享全局 G / 辅助函数，不按模块规则扫
+      "web/fps/**",
     ],
   },
   { linterOptions: { reportUnusedDisableDirectives: "error" } },

@@ -88,6 +88,75 @@ export function sessionShareFallback(title: string, stats: ShareStats): string {
   return `我分享了一段会话：「${title}」 · ${stats.messages} 条消息 · ${stats.tools} 次工具调用 · ${size}。用新版 pi-web-client 可预览并基于它新建会话；完整 JSONL 见下方文件。`;
 }
 
+/** Responses API 把工具调用 id 记成 `callId|itemId`；`|` 后面是签发连接的 item id，跨机器不能重放。 */
+function portableCallId(id: string): string {
+  const cut = id.indexOf("|");
+  return cut > 0 ? id.slice(0, cut) : id;
+}
+
+/**
+ * 会话分享是跨机器 / 跨账号的：把 provider 连接绑定的不透明重放痕迹洗掉，只留下可移植的内容。
+ * - `thinking.thinkingSignature`：Copilot Responses 里是带 id + encrypted_content 的 reasoning item，
+ *   换连接后重放会 401 `input item ID does not belong to this connection`；Anthropic / Google 的签名同理。
+ *   redacted 块整个只剩这段签名，直接丢掉；普通 thinking 文本保留。
+ * - `text.textSignature`、`toolCall.thoughtSignature`、`responseId`。
+ * - `toolCall.id` / `toolResult.toolCallId` 里 `|` 后的 item id，保留 callId 让调用与结果对得上。
+ * 不改原条目，返回新副本。
+ */
+interface PortablePart {
+  type?: unknown;
+  redacted?: unknown;
+  thinkingSignature?: unknown;
+  textSignature?: unknown;
+  thoughtSignature?: unknown;
+  id?: unknown;
+}
+
+interface PortableMessage {
+  role?: unknown;
+  content?: unknown;
+  toolCallId?: unknown;
+  responseId?: unknown;
+}
+
+function isPortablePart(value: unknown): value is PortablePart {
+  return Boolean(value) && typeof value === "object";
+}
+
+function stripConnectionState(part: PortablePart): void {
+  if (part.type === "thinking") {
+    delete part.thinkingSignature;
+  } else if (part.type === "text") {
+    delete part.textSignature;
+  } else if (part.type === "toolCall") {
+    delete part.thoughtSignature;
+    if (typeof part.id === "string") part.id = portableCallId(part.id);
+  }
+}
+
+export function portableEntries(entries: SessionEntry[]): SessionEntry[] {
+  return entries.map((entry) => {
+    if (entry.type !== "message" || !entry.message || typeof entry.message !== "object") return entry;
+    const copy = structuredClone(entry);
+    const message = copy.message as PortableMessage;
+    if (message.role === "assistant") {
+      delete message.responseId;
+      if (Array.isArray(message.content)) {
+        message.content = (message.content as unknown[])
+          .filter((part) => !(isPortablePart(part) && part.type === "thinking" && part.redacted))
+          .map((part) => {
+            if (isPortablePart(part)) stripConnectionState(part);
+            return part;
+          });
+      }
+    }
+    if (message.role === "toolResult" && typeof message.toolCallId === "string") {
+      message.toolCallId = portableCallId(message.toolCallId);
+    }
+    return copy;
+  });
+}
+
 /** 分支里的消息 / 工具计数与快照本身一致；卡片、预览、fork 都读同一份。 */
 export function branchStats(entries: SessionEntry[], bytes: number): ShareStats {
   let messages = 0;
@@ -109,7 +178,7 @@ export async function shareStats(source: string): Promise<ShareStats> {
   const { header, entries } = await readAllEntries(source);
   if (!header) throw new Error("会话文件没有 pi 的会话头");
   if (header.version !== 3) throw new Error("这个会话是旧格式，先在终端用 pi 打开升级后再分享");
-  const branch = currentBranch(entries);
+  const branch = portableEntries(currentBranch(entries));
   if (!branch.length) throw new Error("当前分支没有可分享的条目");
   const bytes =
     Buffer.byteLength(JSON.stringify(header)) +
@@ -129,7 +198,7 @@ export async function writeBranchSnapshot(
   const { header, entries } = await readAllEntries(source);
   if (!header) throw new Error("会话文件没有 pi 的会话头");
   if (header.version !== 3) throw new Error("这个会话是旧格式，先在终端用 pi 打开升级后再分享");
-  const branch = currentBranch(entries);
+  const branch = portableEntries(currentBranch(entries));
   if (!branch.length) throw new Error("当前分支没有可分享的条目");
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const fd = fs.openSync(dest, "w");
@@ -155,20 +224,31 @@ export function acceptedSharesFile(): string {
   return statePath("peer", "session-shares-accepted.json");
 }
 
-export function readAcceptedShares(): Record<string, { sessionId: string; at: number }> {
-  const res = readJsonChecked<Record<string, { sessionId: string; at: number }>>(acceptedSharesFile(), {});
+export interface AcceptedShareEntry {
+  sessionId: string;
+  at: number;
+  /** 新会话已经洗过连接绑定的 state（旧 sidecar 没这个字段，见 acceptSessionShare 的补洗）。 */
+  portable?: boolean;
+}
+
+export function readAcceptedShares(): Record<string, AcceptedShareEntry> {
+  const res = readJsonChecked<Record<string, AcceptedShareEntry>>(acceptedSharesFile(), {});
   if (!res.ok || !res.value || typeof res.value !== "object") return {};
   return res.value;
 }
 
-export function readAcceptedShare(peer: string, cardId: string): string | null {
+export function acceptedShareRecord(peer: string, cardId: string): AcceptedShareEntry | null {
   const hit = readAcceptedShares()[`${peer}:${cardId}`];
-  return typeof hit?.sessionId === "string" ? hit.sessionId : null;
+  return typeof hit?.sessionId === "string" ? hit : null;
 }
 
-export function markAcceptedShare(peer: string, cardId: string, sessionId: string): void {
+export function readAcceptedShare(peer: string, cardId: string): string | null {
+  return acceptedShareRecord(peer, cardId)?.sessionId ?? null;
+}
+
+export function markAcceptedShare(peer: string, cardId: string, sessionId: string, portable = false): void {
   const all = readAcceptedShares();
-  all[`${peer}:${cardId}`] = { sessionId, at: Date.now() };
+  all[`${peer}:${cardId}`] = { sessionId, at: Date.now(), ...(portable ? { portable: true } : {}) };
   writeJson(acceptedSharesFile(), all);
 }
 
@@ -185,6 +265,43 @@ interface PiSessionModule {
   SessionManager: {
     forkFrom(source: string, targetCwd: string, sessionDir: string): ForkedSession;
   };
+}
+
+/**
+ * 把一份会话文件里连接绑定的 state 洗掉。只改需要改的行，未变化时不写盘；
+ * 读不了 / 没有条目时不动文件。返回是否真的改写。
+ */
+export function sanitizeSessionFile(file: string): boolean {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch {
+    return false;
+  }
+  const hadTrailing = raw.endsWith("\n");
+  const lines = (hadTrailing ? raw.slice(0, -1) : raw).split("\n");
+  let changed = false;
+  const out = lines.map((line) => {
+    if (!line.trim()) return line;
+    let value: unknown;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      return line;
+    }
+    if (!value || typeof value !== "object") return line;
+    const entry = value as SessionEntry;
+    if (entry.type === "session" || typeof entry.id !== "string") return line;
+    const next = JSON.stringify(portableEntries([entry])[0]);
+    if (next !== line) {
+      changed = true;
+      return next;
+    }
+    return line;
+  });
+  if (!changed) return false;
+  fs.writeFileSync(file, `${out.join("\n")}${hadTrailing ? "\n" : ""}`);
+  return true;
 }
 
 /** 用 pi 自己的 `SessionManager.forkFrom` 建新会话：新 id、新 cwd、`parentSession` 指向收到的文件。 */
@@ -205,5 +322,7 @@ export async function forkSharedSession(
   const file = sm.getSessionFile();
   const sessionId = sm.getSessionId();
   if (!file || !sessionId) throw new Error("pi 没有给出新会话文件");
+  // 旧版客户端发来的文件没洗过连接绑定的 state，fork 之后再洗一遍（新快照洗过，这里是幂等的）。
+  sanitizeSessionFile(file);
   return { sessionId, file };
 }

@@ -18,7 +18,12 @@ import { openAnchorMenu } from "./term-menu.ts";
 import { copyToClipboard } from "./ui-util.ts";
 
 /** 最后一块输出之后多久不再算「正在输出」。 */
-const BUSY_MS = 1500;
+export const BUSY_MS = 1500;
+
+/** 距最后一块输出还不到 `BUSY_MS` 算「正在输出」。头部状态点与 TermDock 的「首次输出」边缘共用这一份判据。 */
+export function isBusy(lastDataAt: number, now: number): boolean {
+  return lastDataAt > 0 && now - lastDataAt < BUSY_MS;
+}
 /** 我自己开着的终端数超过它时提醒一次（D501）。 */
 const USER_TERM_HINT = 12;
 
@@ -385,7 +390,7 @@ export class TermHead {
     const code = item.ai ? (item.ai.running ? null : (item.ai.exitCode ?? 0)) : item.exitCode;
     if (code !== null) return code === 0 ? "ok" : "bad";
     if (item.ai) return "run";
-    return item.lastDataAt > 0 && now - item.lastDataAt < BUSY_MS ? "run" : "idle";
+    return isBusy(item.lastDataAt, now) ? "run" : "idle";
   }
 
   private codeOf(item: TermRowInfo, state: RowState): string {

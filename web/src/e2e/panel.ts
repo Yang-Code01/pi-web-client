@@ -8,12 +8,15 @@ import { renderMarkdown } from "../md.ts";
 import { tr } from "../i18n/index.ts";
 import type { SheetHost } from "../sheet-host.ts";
 import { E2eBatchDialog, type BatchRunState } from "./batch-dialog.ts";
+import { E2eBatchRecordDialog, type BatchRecord, type BatchSummary } from "./batch-record-dialog.ts";
 import { caseColumn, paintCaseSlot, type CaseColumnOpts, type CaseColumnRow } from "./cases-column.ts";
+import { askCleanConfirm, type CleanStats } from "./clean.ts";
+import { E2eGroupRecordsDialog, type GroupRecordCase } from "./group-records-dialog.ts";
 import { paintGroupsColumn } from "./groups-column.ts";
 import { topoSortCases } from "./order.ts";
 import { lastResultButton, viewerRuns } from "./runs.ts";
 import { E2eRunDialog } from "./run-dialog.ts";
-import { RunTracker, runningBox, snapshotFromRun, type E2eRunState } from "./running-view.ts";
+import { formatBytes, RunTracker, runningBox, snapshotFromRun, type E2eRunState } from "./running-view.ts";
 import { onPublished, publishGroupButton, publishOneButton, showPublishErrors } from "./publish.ts";
 import { blockedNoticeBox, viewerMetaBox } from "./viewer-meta.ts";
 import "./e2e.css";
@@ -104,6 +107,11 @@ interface E2eFrame {
   running?: E2eRunState | E2eRunState[] | null;
   batch?: BatchRunState;
   batches?: BatchRunState[];
+  batchSummaries?: BatchSummary[];
+  summary?: BatchSummary;
+  history?: BatchRecord[];
+  records?: GroupRecordCase[];
+  stats?: CleanStats;
 }
 
 /** 标签在用的时候才过 `tr()`：模块加载时 `bootLang()` 还没跑，做成常量会永远停在中文（D110）。 */
@@ -121,6 +129,7 @@ export class E2eLibrary {
   private filter = "";
   private current: E2eCaseData | null = null;
   private activeBatch: BatchRunState | null = null;
+  private batchSummaries: BatchSummary[] = [];
   /** 已经在跑的同名会话（`e2e.run.blocked` 带回来，右栏画「切过去 / 再开一个」）。 */
   private blocked: { sessionId: string; group: string; name: string } | null = null;
   private armDelete: { group: string; name: string } | null = null;
@@ -128,6 +137,8 @@ export class E2eLibrary {
   private readonly running = new RunTracker(() => this.root);
   private readonly runDialog: E2eRunDialog;
   private readonly batchDialog: E2eBatchDialog;
+  private readonly batchRecordDialog: E2eBatchRecordDialog;
+  private readonly groupRecordsDialog: E2eGroupRecordsDialog;
   private els: Record<string, HTMLElement> = {};
 
   constructor(host: E2eHost) {
@@ -144,6 +155,20 @@ export class E2eLibrary {
     this.batchDialog = new E2eBatchDialog({
       onAbort: (batchId) => this.host.send({ type: "e2e.run.batch.abort", batchId }),
       onAgentFix: (group, name) => this.runByAgent(group, name),
+      onShowRecord: (group) => {
+        this.batchDialog.close();
+        this.host.send({ type: "e2e.batches", group });
+      },
+      openPreview: (path) => this.host.openPreview?.(path),
+      flash: (text) => this.host.flash(text),
+    });
+    this.batchRecordDialog = new E2eBatchRecordDialog({
+      onAgentFix: (group, name) => this.runByAgent(group, name),
+      onOpenGroupRecords: (group) => this.host.send({ type: "e2e.group.records", group }),
+      openPreview: (path) => this.host.openPreview?.(path),
+      flash: (text) => this.host.flash(text),
+    });
+    this.groupRecordsDialog = new E2eGroupRecordsDialog({
       openPreview: (path) => this.host.openPreview?.(path),
       flash: (text) => this.host.flash(text),
     });
@@ -192,6 +217,20 @@ export class E2eLibrary {
     "e2e.deleted": (msg) => this.onDeleted(msg),
     "e2e.renamed": (msg) => this.onRenamed(msg),
     "e2e.recorded": (msg) => this.onRecorded(msg),
+    "e2e.batch.recorded": () => {
+      this.loaded = false;
+      this.refresh();
+    },
+    "e2e.batches": (msg) => {
+      if (msg.group && msg.history?.length) this.batchRecordDialog.open(msg.group, msg.history);
+    },
+    "e2e.group.records": (msg) => {
+      if (msg.group) this.groupRecordsDialog.open(msg.group, msg.records ?? []);
+    },
+    "e2e.clean.stats": (msg) => {
+      if (msg.stats) void this.confirmClean(msg.stats);
+    },
+    "e2e.cleaned": (msg) => this.onCleaned(msg),
     "e2e.run.progress": (msg) => {
       if (msg.running && !Array.isArray(msg.running)) {
         this.running.set(msg.running);
@@ -215,6 +254,7 @@ export class E2eLibrary {
   private onLibrary(msg: E2eFrame): void {
     this.groups = msg.groups ?? [];
     this.cases = msg.cases ?? [];
+    this.batchSummaries = msg.batchSummaries ?? [];
     this.mcp = msg.mcp ?? { registered: false };
     if (Array.isArray(msg.running)) this.running.syncList(msg.running);
     if (Array.isArray(msg.batches)) {
@@ -290,9 +330,21 @@ export class E2eLibrary {
   }
 
   private onRenamed(msg: E2eFrame): void {
+    this.batchRecordDialog.close();
+    this.groupRecordsDialog.close();
     this.host.flash(tr("改组名：{p1} 条", { p1: msg.n ?? 0 }));
     this.group = msg.to ?? "";
     this.groupRename = null;
+    this.loaded = false;
+    this.refresh();
+  }
+
+  private onCleaned(msg: E2eFrame): void {
+    this.batchRecordDialog.close();
+    this.groupRecordsDialog.close();
+    this.current = null;
+    const stats = msg.stats;
+    if (stats) this.host.flash(tr("已清理：释放 {p1}", { p1: formatBytes(stats.artifactBytes) }));
     this.loaded = false;
     this.refresh();
   }
@@ -325,6 +377,10 @@ export class E2eLibrary {
 
   private onError(msg: E2eFrame): void {
     if (msg.op === "publish" || msg.op === "e2e.publish") return showPublishErrors([{ error: msg.message }]);
+    if (msg.op === "clean" || msg.op === "e2e.clean") {
+      this.host.flash(msg.message ?? tr("操作失败"), true);
+      return;
+    }
     if ((msg.op === "run" || msg.op === "e2e.run") && msg.message !== "用例正在运行" && this.current) {
       this.running.clear(this.current.group, this.current.name);
     }
@@ -366,7 +422,11 @@ export class E2eLibrary {
     const refresh = el("button", "btn ghost e2e-refresh", tr("刷新"));
     refresh.type = "button";
     refresh.onclick = () => this.refresh();
-    head.append(title, mcp, el("span", "spacer"), refresh);
+    const clean = el("button", "btn ghost e2e-clean-btn", tr("清理所有执行记录"));
+    clean.type = "button";
+    clean.onclick = () => this.requestClean();
+    this.els.clean = clean;
+    head.append(title, mcp, el("span", "spacer"), clean, refresh);
 
     const body = el("div", "e2e-console");
     const groups = el("aside", "e2e-col e2e-groups");
@@ -384,9 +444,34 @@ export class E2eLibrary {
   private paint(): void {
     if (!this.root) return;
     this.paintMcp();
+    this.paintClean();
     this.paintGroups();
     this.paintCases();
     this.paintPane();
+  }
+
+  private cleanBlocked(): boolean {
+    return Boolean(this.activeBatch?.status === "running" || this.running.keys().size > 0);
+  }
+
+  private paintClean(): void {
+    const btn = this.els.clean as HTMLButtonElement | undefined;
+    if (!btn) return;
+    const blocked = this.cleanBlocked();
+    btn.disabled = blocked;
+    btn.title = blocked ? tr("有正在运行的用例或批量任务，先结束再清理") : tr("清空所有执行记录并删除全部运行产物");
+  }
+
+  private requestClean(): void {
+    if (this.cleanBlocked()) {
+      this.host.flash(tr("有正在运行的用例或批量任务，先结束再清理"), true);
+      return;
+    }
+    this.host.send({ type: "e2e.clean.stats" });
+  }
+
+  private async confirmClean(stats: CleanStats): Promise<void> {
+    if (await askCleanConfirm(stats)) this.host.send({ type: "e2e.clean" });
   }
 
   private paintMcp(): void {
@@ -431,6 +516,8 @@ export class E2eLibrary {
   }
 
   private pickGroup(group: string, suite: string | null): void {
+    this.batchRecordDialog.close();
+    this.groupRecordsDialog.close();
     this.group = group;
     this.suite = suite;
     this.name = null;
@@ -450,8 +537,15 @@ export class E2eLibrary {
     paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
   }
 
+  private groupRunnable(group: string | null): CaseColumnRow[] {
+    if (!group) return [];
+    return topoSortCases(this.cases.filter((c) => c.group === group)).filter((c) => c.command.startsWith("pi-e2e:v1:"));
+  }
+
   private caseColumnOpts(): CaseColumnOpts {
     const group = this.group;
+    const wholeRunnable = this.groupRunnable(group);
+    const lastBatch = group ? (this.batchSummaries.find((s) => s.group === group) ?? null) : null;
     return {
       host: this.els.cases,
       filter: this.filter,
@@ -463,6 +557,17 @@ export class E2eLibrary {
       runningKeys: this.running.keys(),
       activeBatch: this.activeBatch,
       whole: group ? this.cases.filter((c) => c.group === group).map((c) => c.name) : [],
+      groupRunnableCount: wholeRunnable.length,
+      hasBatchRecords: Boolean(group && this.batchSummaries.some((s) => s.group === group)),
+      lastBatch,
+      onRunAllGroup: () => void this.runBatch(wholeRunnable, "group"),
+      onRunList: (rows) => void this.runBatch(rows, "list"),
+      onOpenBatchRecord: () => {
+        if (group) this.host.send({ type: "e2e.batches", group });
+      },
+      onOpenGroupRecords: () => {
+        if (group) this.host.send({ type: "e2e.group.records", group });
+      },
       onFilter: (value) => {
         this.filter = value;
         paintCaseSlot(this.els.caseSlot, this.caseColumnOpts());
@@ -474,7 +579,6 @@ export class E2eLibrary {
         this.paint();
         this.read(g, name);
       },
-      onRunAll: (rows) => void this.runBatch(rows),
       onOpenBatch: () => {
         if (this.activeBatch) this.batchDialog.open(this.activeBatch);
       },
@@ -641,7 +745,7 @@ export class E2eLibrary {
     this.host.send({ type: "e2e.run", group: one.group, name: one.name, cwd: this.host.sessionCwd(), confirmedBundle });
   }
 
-  private async runBatch(rows: CaseColumnRow[]): Promise<void> {
+  private async runBatch(rows: CaseColumnRow[], scope: "group" | "list"): Promise<void> {
     if (!this.group || !rows.length || this.activeBatch) return;
     if (
       !(await askConfirm({
@@ -674,6 +778,7 @@ export class E2eLibrary {
       batchId,
       group: this.group,
       suite: this.suite ?? "",
+      scope,
       names: rows.map((r) => r.name),
       confirmedBundles,
     });

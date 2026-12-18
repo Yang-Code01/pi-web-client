@@ -9823,6 +9823,8 @@ if (stop >= 0) {
 **验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
 ## D486 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
 
+> **D586 修订（2026-12-15）：** 「钉住菜单」作废 —— 点「查看」后菜单立即收起，预览独占视线；`completePinned` 移除（`.complete-pop` 的 `z-index: 70` 保留，否则预览开着时再打 `/` 菜单的右半截会被预览盖住）。其余（按钮、置灰、桥按盘上扫描、看不算用）不变。
+
 **现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
 
 **决定。**
@@ -11671,3 +11673,299 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么不是只把标题行换成按钮。** 只换标签，两颗还是长得一样却行为不同；长备注照样会把按钮压成竖排 —— 视觉与可点性得一起改。
 
 **验证。** 隔离实例（17864）里量：5 颗行内按钮全部 128×27 且横排、标题行与第一颗同形同一时间、6px 圆角 + 1px 描边 + 控件阴影、点标题行打开最近一次（弹窗标题下是完整时间 `2026/12/13 23:23`）、点履历里失败那行打开那一次、无 JS 报错；浅色 / 深色 / 午夜蓝各拍一张。尺寸与点击派回已收成免桥探针 `probes/e2e-result-buttons.mjs`（240px 窄栏 + 长备注；把 `nowrap` / `flex: none` 去掉会立刻变红：63×38、`flex-shrink: 1`）。
+
+## D585 用例库新增批量执行记录、组记录与总产物一览、一键清理所有执行记录（用户 2026-12-15「一键全部执行完了要显示记录按钮/一键清理所有执行记录/组里每个 case 记录与总产物一览」）
+
+**问题。** 批量执行本身不落盘：关掉弹窗、刷新或桥重启后看不到上一次批量执行的整批记录，每条 case 的最近 5 次回归记录也分不清哪些属于同一次批量；「一键全部执行」只跑当前中栏（受子组与筛选影响），不能一键跑整组；每条 case 的截图/视频/Excel 报表散在记录里，没有组级「每个 case 最近记录 + 总产物」一览；运行产物 `<state>/e2e-artifacts/run-*` 没有任何清理入口，本机实测堆了 70 个 `run-*` + 1 个 `agent-*` 残留、约 4.5 GB。
+
+**决定。**
+
+- 中栏批量栏拆成主按钮「一键全部执行（整组 N）」（整组全部可自动执行用例包，含所有子组）与列表缩小时的「仅跑当前列表（N）」；仍单任务互斥、运行中可点开进度。
+- 每次批量执行（整组 / 当前列表，**包括中止**）落一条**批量执行记录**（`<state>/e2e-batches/<组>.json`，每组保留最近 5 条）：id、组、范围、子组、状态（完成/已中止）、起止时间、逐条结果与快照（含产物）；批量收尾广播 `e2e.batch.recorded` 摘要，`e2e.list` 带 `batchSummaries`；改组名随组搬走，组删空一起收掉，删单条不改写历史。
+- WS 新帧：读帧 `e2e.batches`（某组最近 5 条完整记录）、`e2e.group.records`（整组每条 case 元数据 + 最近一次记录/快照）、`e2e.clean.stats`（按真实磁盘占用统计组/用例/回归记录/批量记录/产物目录数/字节）；写帧 `e2e.clean`（口令窗口 + 公网只读闸门，运行中拒绝）清空回归记录、批量记录与整个 `e2e-artifacts` 目录内容，用例与用例目录里的文件不动。
+- 两个独立弹窗（原型里选的 C 方案）：**批量执行重放弹窗**（左用例队列 / 右步骤日志与本次产物、顶部切历次记录、只读、失败或受阻可「交给 Agent 修复」，底栏进汇总）与**组记录与产物弹窗**（上下两块：上半整组全部 case 最近一次记录表，按依赖排序含「未执行」与手工用例、可展开日志；下半按 case 分组的「总产物一览」，口径是各 case 最近一次运行的产物，含合计大小与预览）。
+- 入口：批量完成弹窗底栏「显示记录」+ 中栏有记录时「显示记录」；中栏常驻「组记录与产物」+ 批量重放弹窗底栏按钮。
+- 顶部全局「清理所有执行记录」：先取清理统计并弹二次确认（显示记录数、产物目录数与预计释放空间），确认后写入 `e2e.clean`；清理完成刷新列表、当前用例并关闭记录弹窗。
+- 术语写入 GLOSSARY：批量执行记录 / 运行产物 / 组记录与产物。
+
+**为什么不是把批量记录并进回归记录。** 回归记录是「每条 case 最近 5 次」的履历，放不下「某一次批量包含哪些 case、什么范围、是否中止」这层整批语义；而且保留 5 条会把跨批次的记录混在一起。批量记录单独按组存、同样只留 5 条，正好回答「上一次一键全部执行跑了什么」。
+
+**为什么不是只留内存或只删记录引用到的产物。** 只留内存刷新/重启即丢；用户要一键释放磁盘，必须按真实磁盘占用清空整个 `e2e-artifacts`（含已被 5 次上限挤掉的孤儿 `run-*` 与 `agent-*` 残留），只删记录引用到的会让 4.5 GB 里大部分旧目录永远留着。清理不可恢复，所以给二次确认 + 运行中拒绝 + 显示预计释放空间。
+
+**为什么组汇总取各 case 最近一次而不是最近一次批量。** 用户要的是「组里每个 case 的记录一览 + 总产物合集」的当前现状；单条重跑或 Agent 跑过之后也应该更新，不绑定某一次批量。
+
+**代价 / 可改。** 批量记录每组只留 5 条，更早的会被截掉；总产物只汇总各 case 最近一次运行的产物；清理会清掉所有组的历史（不提供按组局部清理）；历史批量记录里的用例名不随单条用例改名/删除改写；快捷清理需要先结束运行中的任务。
+
+**验证。** `npm run test:e2e-lib`（e2e 存储单测新增批量账本截断/改名/删空/清理与统计按真实字节，帧级集成新增批量记录/中止/组记录/清理统计与写闸）；新增 `node probes/e2e-records.mjs`（静态页真 Chromium：中栏按钮三态、两个弹窗与清理确认，41 项断言）；`npm --prefix web run typecheck`（i18n 5744 键 ×3 语、ui-style、viewport、dialog-geom 新窗 id）、`npm run typecheck`、`npm run lint`、`npm run build`。
+
+## D586 `/` 菜单点「查看」后收起菜单，预览覆盖技能选择框（用户 2026-12-15「点击查看 skill 后，查看画面应该覆盖弹出的 skill 选择 dialog。如图，现在是两个都表示」）
+
+**问题。** D486 / #799 为了「看完一个接着挑下一个」把 `/` 菜单钉在预览旁边（`completePinned` + `.complete-pop { z-index: 70 }`）。真用起来是两块界面同时占着屏幕：左边是技能选择框、右边是 SKILL.md 预览，预览反而被菜单压着；技能面板的「查看」本来就是点完即关，两个入口行为也不一致。
+
+**决定。** `/` 菜单技能行的「查看」点下去就 `close()` 菜单，再开 `skill:<名字>` 预览 —— 和技能面板 `.sk-view` 的 `openSkillView()` 一致；预览独占视线。删除 `completePinned` 状态、`input.onblur` 里的钉住豁免、`input.oninput` 的清位。`.composer .complete-pop` 的 `position: relative; z-index: 70` 保留：预览开着时重新打 `/` 选第二个技能，菜单仍压在预览之上、右端的「查看」才点得到；点完它自己就收掉，不会和预览并排留在屏幕上。行本身仍是「使用」、看不算用、盘上无 SKILL.md 置灰都沿用 D486。
+
+**为什么不是只把菜单层降下去。** 预览是右侧 55vw 的浮窗，菜单横跨整个输入框宽度；只降 z-index 会变成预览盖住菜单右半截（「查看」按钮点不到），左半截仍和预览并排，「两个都表示」也没解决。收起菜单才让「查看」变成一次干净的聚焦。
+
+**代价 / 可改。** 连续看两份要先重新打 `/skill:`（或 `/`）；想恢复「钉住」就回到 D486 的 `completePinned`，但别再同时把菜单抬到预览之上。
+
+**验证。** `bridge/tests/skill-view-ui.mjs` G 段改为：点「查看」后菜单 0 个、输入框仍为 `/skill:pan`、预览渲染正文、失焦后仍收着、再打 `/skill:second` 看第二份仍是同一扇预览且菜单再收掉、「←」退回第一份不带回菜单、Esc 仍能收菜单；其余置灰/点行使用/看不算用断言不变。`npm --prefix web run typecheck`、`npm run typecheck`、`npm run test:skill:ui`。
+
+
+## D587 输入框下沿工具条收成一条玻璃胶囊（用户 2026-12-15「chat框下面的帮我重新设计一下ui，做几个原型让我选」，四个样张里选了 A「统一玻璃胶囊」）
+
+**问题。** 输入框下面那一行是四个各自带 1px 描边的 28px 方按钮（技能 / 上下文 / 插件 / 文件）加一颗独立模型胶囊（再带「释放会话」），五个框挨在一起像一排表单控件，视觉噪声压过了输入框本身。
+
+**决定。** `.composer .hint-tools` 整行改成一颗玻璃药丸：`--mac-glass-solid` 底 + `0.5px solid --mac-glass-line` 描边 + `--mac-shadow-panel`，`padding: 3px`、`gap: 2px`、圆角 `999px`。四颗工具退成无边框的 28px 分段（hover `--mac-fill`、on 态 `--accent-bg`+`--accent`），模型 chip 变成药丸最后一节（无边框、28px 高、名字 12px sans、悬停 `--mac-fill`）；「释放会话」保持独立文字段，悬停走 `--warn` 底。分段之间的发丝线用 `::before` 画（只有前面有可见 `.icon-btn` 时出现），**不往 `.hint-tools` 里塞 DOM 分隔符**，`paintComposerChrome()` 的「全关就整行隐藏」判断保持原样。关掉「显示名称」或 ≤560px 时四颗仍回 28×28 方块（D469 规则原样保留）；设置页的上沿预览 `.chrome-pv-comp` 同样收成一枚迷你药丸（`.chrome-pv-dock`），免得预览还在画旧样式。
+
+**为什么选 A 而不是 B/C/D。** B（全无框）第一次用要靠图标和悬停认；C 要把工具条挪进输入卡片底栏，得改 DOM 与圆角和侧边两颗按钮对齐；D 把这一行从 28px 拉到 34px。A 只动这一行的样式就把五个框收成一个控件，标签、模型读数与徽标位置全部保留。
+
+**验证。** `npm --prefix web run typecheck`（含 ui-style / viewport）；`node probes/chrome-bottom.mjs`（显示名称开关两档 28×28、角标贴按钮右上角、五颗全关整行隐藏、390px 不横向溢出）全绿；`node probes/hint-row-wrap.mjs`（九档宽度 + 空闲 / 等批准 / 极窄，960px 仍同一行且 slack=0、900px 换行且无横向溢出）全绿；`node probes/chrome-sheet.mjs` 的预览与 D469 段全绿（末尾「恢复默认」定位歧义为 main 上已有的探测脚本问题，与本改动无关）。样张与目录页在 `.scratch/chat-toolbar/prototype/`。
+
+## D588 大文件代码预览虚拟滚动 + 窗口高亮（用户 2026-12-15「预览 styles.css：1、语法高亮没有 2、会卡顿，右上方关闭按钮要很久才能激活点击」）
+
+**量到的。** 556 KB / 25305 行的 `web/src/styles.css` 在预览里：`517793 > HL_MAX_BYTES(204800)` 所以整份保持纯文本；整份塞进 `.viewer-src` 两个文本节点（正文 + 行号）后，4x CPU 降速下挂载后主线程卡 2.2s（rAF 1976ms / task 2215ms），关闭按钮点击要等这波排版跑完。
+
+**决定。**
+
+- 新增 `web/src/code-view.ts`：小文件（≤200 KB 且 ≤1200 行）保持整份 `<pre class="viewer-src">` 渲染；大文件走虚拟滚动，只在 `.viewer-body` 的滚动窗口附近渲染约 `视口行数 + 2×60` 行（按 30 行量化重算，用上下 padding 撑出总高度），行号与代码同步替换。
+- 窗口文本（含上下 overscan 作为多行注释上下文）单独送 `highlightFragment`，所以大文件不再因为整份超过 `HL_MAX_BYTES` 而失掉高亮；窗口本身超过 200 KB（单行巨型文件或超长行）时按换行/空格/`,`/`;`/`}` 的安全边界切成小块分别高亮再拼接。未知语言/高亮器抛错仍保持纯文本。
+- `Viewer` 上挂 `codeView` 句柄，`paintViewer` 开头与 `closeViewer` 里 `destroy()`：摘 scroll 监听、`ResizeObserver`、rAF；`.viewer-src.virt { overflow-anchor: none }` 防止窗口内容替换时滚动锚点乱跳。基础内边距与行高从计算样式量取，不复制 CSS 里的 `12px` / `18.6px` 常量。
+- `.viewer-src code { font: inherit }`：`code` 默认吃 UA 的 `monospace`，和行号槽的 `--mono` 字体度量差 2px，首行基线对不齐；改为继承父级字体栈后实测对齐差 0px。
+
+**为什么不是提高 `HL_MAX_BYTES`。** 只调阈值会把整份 517 KB 的 hljs 输出（实测 1.96 MB HTML / 39816 个 span）和 25305 行 DOM 一起塞进页面，主线程照样卡、只是多了颜色。虚拟滚动把 DOM 与高亮量都压到视口窗口这一小截，打开和关闭都即时。
+
+**代价 / 可改。** 大文件预览里 DOM 只有当前窗口，`Ctrl+A`/复制只拿到已渲染的窗口行；窗口边界处的跨行语法（超过 60 行 overscan 的长块注释）可能着色不完整。阈值（200 KB / 1200 行 / overscan 60 / 量化 30）都是可改默认值。
+
+**验证。** `node probes/round22-hl.mjs`：208 KB / 16000 行 `.ts` 现在 `.viewer-src.virt` + `.hl` + `data-lang=typescript`，窗口 span 308、DOM 文本 2001 字符（vs 源 224000）、行号窗 154 行，且断言行号首行与代码首行对齐、`scrollHeight = 总行数 × 行高 + 上下内边距`；~350 KB 的大 CSS 同样虚拟滚动且 `data-lang=css` 有 span；单行 >200 KB 的 `.js` 按边界切片后仍有 span 且 `innerText` 字符数与源一致；4x 降速挂载后 task 77ms、滚到 100000px 后行号换到 5311 且仍有 308 个 span、关闭按钮 151ms 可点（修复前同一 556 KB CSS 2.2s 卡顿）；小 `.ts`/`.txt`/围栏/编辑态高亮断言照旧。另以真实 517793 字符 CSS 手测：spans 209、lag 87ms、开+立即关 589ms。
+
+## D590 台前调度在窄栏退回普通界面 + 右栏展开时提问面板只画一份（用户 2026-12-16「继续」后的代码评审修复）
+
+**问题。** 评审两轴指出台前调度几处边角：① 保存着 `pi.stage=1` 的用户把窗口缩窄到 900px 以下（`data-compact="true"`）时按钮被藏起来，`StageView.active` 却仍为真，`renderSessions()` 提前返回导致普通左栏空白、人也退不出去；② 台前调度下 `hostAskDock()` 无条件返回 `askDockMuted=true`，右栏展开到「需要你」后 `askDock()` 仍为假，题目卡同时画在输入框上方与右栏两处；③ 普通模式也挂着隐藏的右侧页签条与 MutationObserver；④ 顶栏横幅白名单漏掉提醒铃，普通模式部分组件样式未限定作用域；⑤ 会话显示名、工作区名在 `stage-view.ts` 重复实现。
+
+**决定。**
+- `StageView.active` 要求 `data-stage="on"` 且 `data-compact !== "true"`；`syncCompact()` 在断点翻转时调 `stage.syncActive()`，窄栏退出换壳并触发 `onToggle` 重画普通左栏，拉宽后恢复台前调度。切到窄栏时 `teardown()` 拆掉页签条、断开观察器并复位右栏状态。
+- `hostAskDock()` 只在 `stage.active && !stage.rightPaneOpen` 时静音；`AskDock.askDock()` 另把 `data-stage-right="open"` 视同右栏展开（台前调度不改 `app.collapsed.queue`），`syncAskDock()` 在台前调度右栏展开时不再自动打开普通右栏。右栏展开 / 收起通过 `onToggle` 让 App 重画（含 ask dock），`renderQueue()` 已有逻辑接管右栏题目面板。
+- 右侧页签条只在 `render()` 且 active 时挂载；普通模式直接早退并清理。顶栏横幅在打开时才创建观察器，镜像 `.topbar` 直接可见按钮（只排除左栏折叠按钮）并补上默认壳里挂在 `.ws-session-row` 的提醒铃，同时观察顶栏与 ★ 行。
+- `stage.css` 的组件规则前缀限定到 active 作用域（保留组件根节点默认隐藏与 `.stage-toggle` 不动），去掉重复的 `--mac-*` 回退值；`sessionName()` 抽到 `session-badge.ts`，`groupNameOf()` 抽到 `tree.ts`。
+
+**为什么不是只加一个 `@media` 隐藏。** 窄栏是 `#app` 字号缩放后的布局宽度判据（`compact()` 看 `window.innerWidth / uiScale`），单独用媒体查询会与普通界面的 `data-compact` 分叉；把判据并进 `active` 才能保证换壳与普通左栏互为开关。提问面板复制则是渲染层两个宿主同时认为自己是家，必须让「台前调度是否展开右栏」参与 `askDock()` 判据。
+
+**代价 / 可改。** 窗口缩到窄栏会退出台前调度画面（偏好保留，拉宽自动回来）；镜像横幅现在包含顶栏上的所有可见按钮（以后新加顶栏按钮自动出现），若某个按钮不该在台前调度里出现需要显式排除。
+
+**验证。** `npm --prefix web run typecheck`（含 UI 规范守卫）、`node --experimental-strip-types --test web/tests/session-badge-unit.mjs`、`node --experimental-transform-types --test web/tests/tree-unit.mjs`；浏览器回归：存 `pi.stage=1` 缩到 900px 以下左栏正常显示工作区树，右栏展开「需要你」后只见一份提问面板，普通模式无 `.stage-right-rail` 节点；台前调度横幅包含 `.remind-bell` 镜像。
+
+## D589 本机整段会话点刻度带早期 ghost 行不再误报「没翻到第 N 轮」
+
+**问题。** 用户报「在右侧 history 刻度表中，点击早前的记录，显示没翻到第几轮」。本机连接（`bridge/src/index.ts:3078` 的 `frameFor`）下发的 `session` / `items` 帧是 `session.frame({ full: true })`：整段 items 在本地，`history.hasMore` 为 false。点早期 ghost 行时 `web/src/chat.ts` 的 `jumpToTurnId` 调 `loadOlder()`，`web/src/chat-hydrate.ts` 的 `wrapLoadOlder` 同步取一块（60 项）并 `chat.prepend(..., true)`，而 `prepend` 一开头就把 `loadingOlder` 置回 false。随后 `jumpToTurnId` 用 `if (!this.loadingOlder) this.failPendingJump()` 判断「一页都发不出去」，第一块刚插完就误判失败：3 秒「没翻到第 N 轮」提示、后续 `afterOlderPage` 的续页也被掐断。
+
+**决定。** `ChatView.loadOlder()` 改为返回 `boolean`（这次有没有真的发出一页）：守卫不过返回 false，否则发出并返回 true。`jumpToTurnId` 与 `afterOlderPage` 的续页 `setTimeout` 回调都改成 `const started = this.loadOlder(); if (!started && !this.loadingOlder) this.failPendingJump();` —— 本地块同步插完、`loadingOlder` 已归零不算失败；只有真正没发出去（加载中 / 没有更早了）才判定失败。分页路径语义不变。
+
+**验证。** 新增 `probes/rail-ghost-local.mjs`（`npm run probe:rail-ghost-local`，也挂进 `probe:rail`）：不起桥，真 ChatView + `hydratedReset`，160 轮整段 items + 全量 `history.turns`、第 2 轮是 ask 问卷卡；展开刻度带、滚到顶、点第 2 轮 ghost 行 → 本地连续补 5 块直到第 2 轮到货、`.turn-flash` 亮在问卷卡上、当前轮落在第 2 轮、全程没有「没翻到第 N 轮」、不 busy、users 30 → 160。回退 `web/src/chat.ts` 跑同一探针变红（跳到中途并停在 60 轮）；修复后全绿。另跑 `probes/hydrate-scroll.mjs` 及 typecheck / lint。
+
+## D591 终端的 Ctrl+V / 选区 Ctrl+C 交回浏览器，头部「正在输出」自己亮起来（用户 2026-12-16「内置的 Terminal 里面不能黏贴内容」）
+
+**问题。** ① 内置终端按 `Ctrl+V` 粘不进内容：xterm 5.5 的 `evaluateKeyboardEvent` 把 Windows / Linux 的 `Ctrl+V` 当 C0 字符 `^V`（`\x16`）发给 pty 并 `preventDefault`，浏览器因此不会触发 `paste` —— 实测页面的 `term.input` 帧就是 `"\u0016"`；`Ctrl+Shift+V` 能用是因为它不在 xterm 的控制字符表里。同一个原因，有选区时 `Ctrl+C` 也只发 `^C`（`\x03`），复制不出来。② 终端输出到达时头部状态点从不亮「正在输出」：`TermDock.onTermData` 只改 `lastDataAt` 不通知 `TermHead` 重画，而 `TermHead.syncClock` 只在已经看到 `run` 状态时才启动 500ms 时钟 —— 空闲状态下第一下永远等不到；`probes/terminal-multi.mjs` 的「行跟着输出亮起来」因此变红。
+
+**决定。** `addTermTab` 里给 xterm 挂 `attachCustomKeyEventHandler`（只认 `keydown`，keyup / keypress 照旧放行）：`ctrl/meta + V` 返回 `false`（交回浏览器，走 xterm 自己在 `.xterm-helper-textarea` 上挂的 `paste` 监听）；`ctrl/meta + C` 且 `term.hasSelection()` 返回 `false`（走浏览器 copy 事件 → xterm 的 `copyHandler` 写入选区），没选区照旧让 xterm 发 `^C`。`onTermData` 在「空闲 → 正在输出」这条边（距上次数据 ≥ `BUSY_MS`）调一次 `paintHead()`，之后由 `TermHead` 的 500ms 时钟接住并在 1.5s 后自己停下；`BUSY_MS` 与 `isBusy()` 住在 `term-head.ts`，1.5s 的阈值与忙碌判据只留一处（`TermDock.onTermData` 与 `TermHead.stateOf` 共用）。
+
+**为什么不是手动读剪贴板塞进 pty。** Ctrl+V 失败的原因是浏览器**没机会触发 `paste`**；交回浏览器后 xterm 自带的 paste / copy 处理照旧负责 `\r\n` 归一化、bracketed paste 与选区文字，不用另写一套剪贴板逻辑。复制只在有选区时让路，`^C` 中断的肌肉记忆不丢。
+
+**代价 / 可改。** 有选区时 `Ctrl+C` 是复制而不是中断（与 Windows Terminal / VS Code 一致）；想中断先点一下清掉选区或按别的。`onTermData` 只在新一轮输出开始时多一次头部重画，持续输出仍由 500ms 时钟节流。
+
+**验证。** 新增 `probes/term-clipboard.mjs`（真桥 + 真 PowerShell + Playwright）：量 `Ctrl+V`（`term.input` 收到剪贴板文字、回车后 shell 回显并输出）、`Ctrl+Shift+V`、合成多行中文 paste、输出到达时 `.term-blk-run` 在没碰头部的情况下亮起再回空闲、拖选后 `Ctrl+C` 复制到剪贴板且不发 `^C`、无选区 `Ctrl+C` 仍发 `\x03`。修复前跑同一探针：Ctrl+V 只发 `\u0016`、状态点一直是 `term-blk-idle`（红）；修复后全绿。`probes/terminal-multi.mjs` 由 4 项失败回到全绿；`npm run typecheck` 全过。
+
+
+## D592 台前调度追加管理与垃圾箱入口，左侧缩略卡片支持归档 / 删除（#1047）
+
+**问题。** 台前调度打开后左栏只留「开新会话」「台前调度」和缩略卡片，主页面左栏的「垃圾箱」「管理」与卡片上的归档 / 删除都随 hidden 的 `manage-bar` / 会话卡片一起消失；用户想整理会话只能先退出台前调度，缩略卡片也只能切换、不能就地归档或删除。
+
+**决定。**
+- 「正在工作」标题行右侧（`.stage-head-acts`）加「垃圾箱」「管理」两颗 `.stage-head-btn`，分别调 `StageHost.actions.manager.open("trash" | "list")` 打开主页面同一扇 `SessionManager` 面板对应视图；面板关闭后 `pi.stage` 不变、仍停在台前调度。
+- 缩略卡片根节点从单个 `<button class="stage-thumb">` 改成 `div.stage-thumb` + 主体按钮 `button.stage-thumb-main` + 绝对定位的 `.stage-thumb-acts`（归档 / 取消归档 + 删除），避免按钮嵌套；主体保留 `aria-current` 与整卡点击区域。动作按钮平时 `opacity:0; pointer-events:none`，在 `:hover` / `:focus-within` / `.active` 时显示，不占布局、不改卡片尺寸；隐藏时仍在 Tab 序里以触发键盘聚焦。
+- 归档与删除复用 App 已有流程：`StageHost.actions` 就是 App 本体实现的 `StageActions` 接口，直接调 `archiveIds([id], on)`、`deleteOne(id)` 并读共享 `cardDelArm`（同一份 4 秒两步删除状态，不另起计时器）/ `manage.archived`；禁用与提示复用 `SessionManager.deleteBlocked()` / `deleteWhy()`。归档 / 删除当前会话后的落点仍由现有 `switchAfterArchive()` / `session.gone` 处理（右邻 → 左邻 → 空态），台前调度不复制判断。
+- 卡片状态在每次 `StageView.render()` 时随 `updateThumb()` 重画（含归档图标、删除待确认文案 / 禁用、`aria-label`）。
+
+**为什么不是缩略卡片内部再套两颗按钮，或在 `StageView` 里另写一套归档 / 删除判定。** `<button>` 不能嵌套，拆出主体按钮和兄弟动作按钮既保语义也保整卡可点；另写判定会与主页面的「归档当前会话落点」「运行中先停止再删」「终端占用删不掉」分叉。
+
+**代价 / 可改。** 台前调度左栏不放过滤输入框；缩略卡片只加归档与删除，不放置顶 / 重命名 / 批量操作；隐藏动作按钮在 Tab 序里（键盘可达的代价）。为了让 `StageView` 不复制状态且 `app.ts` 不增行，`StageActions` 接口直接由 App 实现（`openFromList` / `archiveIds` / `deleteOne` / `renderAll` / `manager` / `manage` / `cardDelArm` 改为公开成员）。若以后加更多动作，放 `.stage-thumb-acts` 并沿用同一显隐规则。
+
+**验证。** `node probes/manage-ui.mjs`（扩展原会话管理探针：真实一次性桥 + 临时状态目录 + Chromium，覆盖主页面置顶 / 拖拽 / 管理面板归档还原与两步删除、过滤，以及台前调度标题行「管理」「垃圾箱」入口、缩略卡片动作悬停显隐与零尺寸变化、锁定会话删除禁用、归档非当前 / 当前卡片、4 秒待确认复位与两步删除、面板关闭后仍在台前调度、刷新保持、窄栏退回再拉宽恢复）；`npm --prefix web run typecheck`（i18n / UI 规范 / 体积守卫）与 `npm run typecheck` 全过。
+
+## D593 台前调度切会话的动效改成 FLIP + 合成线程属性（用户 2026-12-17「台前调度左边切换的时候动效卡顿，要求性能提升」）
+
+**现象与根因。** 切会话时缩略卡片要从 168×86 长到 200×108、别的卡片挪位置，原来靠 CSS 直接过渡 `width` / `height` / `padding` / `box-shadow` / `transform` / 背景色 / 边框色。前三个每帧重排整条缩略条，阴影每帧重绘模糊，颜色每帧在主线程重算样式；而点卡片的同一个任务里 `openFromList()` 还在渲染新会话的对话窗——主线程一忙，这些主线程动画就一顿一顿的。另外入场动画 `stage-thumb-in` 挂在基类上，`insertBefore` 挪动卡片时会把它从头重放（卡片先闪成透明再淡入）。`probes/stage-switch.mjs` 在 4x CPU 降速下量旧构建：每次切换后 450ms 内重排 9–13 次。
+
+**决定。**
+- 布局一步到位，尺寸 / 位置的变化交给 `web/src/stage-flip.ts` 做 FLIP：`StageView.render()` 只在「当前会话 + 卡片顺序」签名变了时先 `getBoundingClientRect()` 量旧外框（含正在跑的补间，连点时从当前位置接着走），改完 DOM 再量新外框，用 WAAPI 补间独立变换属性 `translate` / `scale`（它们和 CSS 的 `transform` / `rotate` 各自生效、在合成线程上跑）。`#app` 的 zoom 用缩略条的视觉宽 ÷ 布局宽折回布局 px。时长 / 曲线读 `--dur-spring` / `--mac-ease`，`prefers-reduced-motion` 下不做。
+- CSS 只留合成线程能跑的过渡：`opacity` 与 `rotate`（倾角从 `transform` 挪到独立的 `rotate` 属性）。当前卡的 `--mac-shadow-window` 画在 `::after` 上，只淡入 `opacity`。入场动画改挂 `.enter`，新建卡片才有、`animationend` 就摘。
+- 卡片动作条从玻璃换成实底 `--panel`：底下是不透明的卡片，`backdrop-filter` 什么也透不出，却让每帧补间都重算一遍模糊。`paintThumbActions()` 按「归档 / 待确认 / 锁定 / 提示」签名跳过未变化的重画，流式输出期间不再每次 `render` 都重建两颗图标。
+
+**为什么不是给所有卡片统一一个布局尺寸、只用 `scale` 区分当前卡。** 那样非当前卡的字会被缩到 9px 上下，卡片间距也只能靠负外边距凑，外观会变；FLIP 保留原来的最终版式，只在 260ms 的补间里文字略有拉伸。
+
+**代价 / 可改。** 卡片的背景色 / 边框色切换不再渐变（被 FLIP 补间盖住，看不出来）；悬停改边框也是瞬变。补间过程中卡片内部（状态文案出现、内边距）直接是终态，靠缩放过渡。以后给 `.stage-thumb` 加过渡前先看 `stage-switch` 探针第 1 条：只许合成属性。
+
+**验证。** `node probes/stage-switch.mjs`（fixture 桥 + 5 张卡，断言过渡属性只剩 `opacity, rotate`、切换时起的是只含 `translate` / `scale` 的 WAAPI 动画且没有 `CSSAnimation` 重放、4x 降速下 450ms 动画窗口重排 ≤ 5 次；实测从旧构建的 9–13 次 / 约 13ms 降到 2–3 次 / 约 2–3ms，前几次含切会话本身的排版）；`STAGE_SWITCH_BASE=<旧检出>` 只量不判可出对照数字。样式重算次数只打印：合成线程上的过渡与对话气泡的 `mac-bubble-in` 也会让 Chrome 每帧在主线程记一次轻量更新，不代表掉帧。`node probes/manage-ui.mjs` 回归缩略卡动作；`npm --prefix web run typecheck` 全过。
+
+## D594 台前调度对话窗三颗窗口灯：按系统摆放 + 归档 / 调宽 / 整页全屏（#1050）
+
+**问题。** 台前调度对话窗标题栏的三颗红黄绿灯只是 `aria-hidden` 的装饰圆点，点了没反应：想在台前调度里归档当前会话、调整对话窗宽度或整页全屏都没有入口；而且三颗灯固定在左上角，只符合 macOS 习惯，Windows / Linux 等用户习惯窗口按钮在右上角、关闭贴最右。
+
+**决定。**
+- 三颗灯改成真 `<button>`（`title` / `aria-label` 走 i18n，补齐 en / ja；hover / 聚焦只提亮，保持三色圆点、不画小符号）。平台看浏览器所在系统（`navigator.userAgentData.platform` → `navigator.platform` → `navigator.userAgent`）：仅 macOS 桌面摆左侧（红黄绿），Windows / Linux / iPad / Android / 未知摆右上并镜像成绿黄红（DOM 顺序与视觉顺序一起镜像，Tab 顺序一致，红贴最右），结果落 `html[data-stage-lights]`；iPadOS 的 `MacIntel` + 触摸点不算 macOS。标题栏网格两侧等宽 52px，灯在左 / 右标题都居中。
+- 红灯 = 归档当前会话：调现有 `StageActions.archiveIds([currentId], true)`，落点沿用现有 `switchAfterArchive`（右邻 → 左邻 → 空态），留在台前调度；空态或当前会话已在归档里时禁用（空态显示「没有可归档的会话」）；不新增确认步骤。
+- 黄灯 = 调宽开关：只存在视图内存（默认收，切会话 / 退出台前调度 / 刷新都收起）；点亮后对话窗右缘出现 `.stage-chat-grip` 竖拖柄（9px 命中区 + 1px 线，hover / 拖动用强调色），向右拖变宽、向左拖变窄，窗保持居中；宽度写 `html` 的 `--stage-chat-w`，clamp 520px ~ 对话窗所在列宽（`.main` 网格第 2 轨），默认 940px；宽度记在 `localStorage` 的 `pi.stageChatW`（刷新 / 切会话保留）；右栏展开时按剩余列宽视觉 clamp 且不覆盖记住值，收起右栏 / teardown 时恢复记住的宽度；空态可用。
+- 绿灯 = 整页全屏（等效 F11）：对 `documentElement` 调 `requestFullscreen()`，`fullscreenchange` 同步按钮激活态与「全屏 / 退出全屏」文案；再点调 `exitFullscreen()`，Esc / 浏览器退出走同一事件同步；全屏是页面级状态，切会话 / 红灯归档不退出全屏；空态可用；`fullscreenEnabled === false` 或请求被拒时经 `StageHost.toast`（复用 App 的 `flashToast`）提示「浏览器不允许全屏，请按 F11」，不降级改布局。
+- `StageHost` 增加 `toast` 出口；`app.ts` 只加一行传参并用删除一个空行抵消，满足体积棘轮。
+
+**为什么不是红灯关闭窗口 / 黄灯最小化 / 绿灯铺满对话窗。** 网页里没有系统级窗口可关 / 最小化；红灯接现有归档流程、黄灯按用户要求映射成「出现调节左右拖动条」的宽度调节、绿灯按用户要求等效 F11 整页全屏；边界行为（空态、全屏被拒、宽度记忆）一并定死，不静默降级。
+
+**代价 / 可改。** 黄灯拖柄在右栏展开时拖动不写记忆值；宽度只存一个全局值，不按会话记忆；灯保持原来的 9px 圆点外观（不画 hover 小符号）；不拦截也不感知浏览器自身 F11 进入的全屏。
+
+**验证。** `node probes/stage-lights.mjs`（新浏览器探针：macOS / Windows 平台模拟、button / Tab / title、红灯归档落点与空态禁用、黄灯拖柄显隐 / 拖动 / 居中 / clamp 520px~列宽 / localStorage 记忆 / 右栏 clamp 恢复 / 窄栏无残留、绿灯整页全屏 / fullscreenchange / 切会话不退 / 拒绝全屏提示不降级）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D595 台前调度窗口灯修正：绿灯改成按 F11 提示，黄灯拖柄点亮即显形（#1050 后续，取代 D594 的绿灯一条）
+
+**问题。** 合并 #1051 后用户实测两处：① 绿灯走 `documentElement.requestFullscreen()` 与 F11 不一致——网页的 Fullscreen API 进的是「标签页全屏」，鼠标到顶部出浏览器自己的圆形 X 退出按钮（没有标签栏）；F11 是浏览器级全屏，网页脚本无权触发，`navigationUI` 在桌面 Chromium 也只映射 Android 导航栏偏好。② 黄灯点击后其实已生成 `.stage-chat-grip`，但 1px 竖线默认 `background: transparent`、只在 hover 到 9px 命中区才染强调色，看起来像「点了没反应」。
+
+**决定。**
+- 绿灯不再调 Fullscreen API：去掉 `requestFullscreen` / `exitFullscreen` / `fullscreenchange` 监听与激活态；按钮 `title` / `aria-label` 改为「全屏（按 F11）」，点击经现有 `StageHost.toast` 提示「浏览器不允许网页触发全屏，请按 F11」。行为与 F11 一致（用户自己按 F11 进浏览器级全屏，顶部悬停显示标签栏）。
+- 黄灯点亮后的拖柄立即显形：保留 9px 命中区；`::after` 1px 竖线默认用强调色 45% 混合；新增 `::before` 中部 3×44px 强调色把手（圆角 999px、静态不位移，hover / 拖动只提亮）。再点黄灯收起。
+
+**为什么不是桥模拟 F11 或改成本页最大化。** 桥模拟 F11 只在本机 Windows 前台有效、远程 / 多客户端不可靠还抢焦点；本页最大化不隐藏浏览器 chrome 也不是 F11。用户确认改走 F11 提示（问句四选一选了「提示按 F11」）。
+
+**验证。** `node probes/stage-lights.mjs`（⑤ 改为验证绿灯 title 含 F11、点击出含「F11」的 toast、不调用 `requestFullscreen`、不进全屏；④ 增加「黄灯点亮即出现可见拖动条」的 ::before / ::after 颜色断言；其余平台 / 归档 / 调宽断言保持）；`node probes/manage-ui.mjs`、`node probes/stage-switch.mjs` 回归；`npm run typecheck` 全过。
+
+## D596 会话分享洗掉 provider 连接绑定的重放痕迹，接完能继续聊（用户 2026-12-17「接着内网通好友发送的会话记录继续聊天会失败」）
+
+**问题。** 内网通好友发来一条会话记录，接收站点点「基于它新建会话」后发第一句话就报 `模型调用出错: github-copilot API error (401): {"message":"input item ID does not belong to this connection",...}`。根因是 Copilot Responses 的 assistant 条目里带着连接绑定的 item state：`thinkingSignature` 是带 `id` + `encrypted_content` 的 reasoning item，`textSignature` 带 `id`，工具调用 id 形如 `callId|itemId`。分享只是把条目原样抄进快照、再 `forkFrom` 复制，接收端用自己的 Copilot 连接重放时，服务端发现这些 item id 不是本连接签发的就 401。
+
+**决定。**
+- `bridge/src/peer-session-share.ts` 增 `portableEntries`：assistant 的 thinking 去掉 `thinkingSignature`（保留 thinking 文本；`redacted` 块整条丢掉）、text 去掉 `textSignature`、toolCall 去掉 `thoughtSignature` 与 `|itemId` 后缀（toolResult 的 `toolCallId` 同步去掉后缀），并删掉 `responseId`。
+- 发送端 `writeBranchSnapshot` 与发送前统计 `shareStats` 都先洗再算字节 / 写快照（卡片上的字节数与实际文件一致）；接收端 `forkSharedSession` 在 `forkFrom` 之后补洗一遍，旧版客户端发来的文件也能继续聊。旧版已经接受的会话：接受 sidecar 记 `portable: true`，旧记录没有这个字段，重新点「基于它新建会话」返回 `dup` 时补洗已有会话文件并补记标记。
+
+**为什么不是改 pi 或给 provider 加重试。** 条目里没有记录是哪条连接签发的，接收端无法区分「本连接有效 state」与「别人的 state」；会话分享本来就是跨机器 / 跨账号场景，源头的连接绑定 state 对接收端一律无效。pi 自己的会话过期（约 30 天）是另一个问题，不在这次分享修复范围。
+
+**代价 / 可改。** 接收端历史里的 thinking 文本仍在，但不会再作为 reasoning item 重放（跨账号本来也解不开）；旧快照下载后手动 `/import` 的文件不经 `forkSharedSession`，仍是旧行为。
+
+**验证。** `npm run test:session-share`（新增 `bridge/tests/session-share-replay.mjs`：真实 pi + 本地假 Copilot 端点，fork 出的会话里若还带连接绑定 item state 就按 Copilot 口径回 401；修复前该测试红并复现了原报错，修复后继续聊天成功；另断言快照 / fork / 旧文件 fork 都洗掉了签名与 `|itemId`、重复接受补洗旧文件并记 `portable` 标记，发送端原文件不改）。
+
+## D597 HTML 预览出画前盖一层「正在渲染页面…」占位，不再白屏（用户 2026-12-17「ssh 功能研究产出的 html 点预览要白屏 1~3 秒」）
+
+**现象与根因。** 点开 147 KB 的 html 原型预览，面板头部与文件名早就画好了，正文却是一片白，过 1–3 秒整页才出来。量下来（有头 Chromium + 桥自己的 `/raw`）：iframe 插入后 20–30 ms 发出请求，页面自己 146 KB 里 110 KB 的内联脚本要跑 ~140 ms、样式与排版 ~110 ms、整屏模糊 / 玻璃滤镜再栅格 ~230 ms，冷启 ~0.5 s，机器忙时到秒级。这些全在被打开的页面自己那儿；而 `.viewer-body.frame` 衬的是 `--media-paper`（白纸，不跟主题走），加载期间既没有字也没有转圈，看着就是白屏 / 卡死，深色主题下尤其刺眼。
+
+**决定。**
+- **占位**：html 预览的 iframe 上面盖一层 `.viewer-frame-load`（新模块 `web/src/viewer-html.ts` 跟 iframe 一起挂）：底色 `var(--bg)`（立刻盖住白屏，跟主题走），中间 `.viewer-msg` 是转圈 +「正在渲染页面…」（en / ja 补译），`animation: frame-load-in` 带 200 ms 延迟并从透明淡入 —— 本地小页面在这之前就画完、整层直接摘掉，不会闪出加载提示；慢的页面 200 ms 后才露出来。
+- **何时算画完**：桥给 `/raw` 的每份 html 注入的 `navScript` 加一段 `pi-painted`：`load` 之后两帧 `requestAnimationFrame` 往父页面 post `{t:"pi-painted", tk}`（token 认人，和 `pi-nav` / `pi-y` 同一套）；父页面收到后等下一帧再摘占位（消息在页面的 rAF 里发出，那一帧还没落屏）。iframe 里点链接跳去另一份 html 时（`trackRawNav`）占位先盖回来，等新文档自己报。
+- **兜底按「桥会不会注入脚本」分开**：`/api/preview` 的 `PreviewInfo` 带一个 `navScript: true`（只在 `kind === "html"` 且文件 < 4 MB、`/raw` 会注入脚本时给；阈值和 `serveRaw` 共用 `NAV_SCRIPT_MAX_BYTES`）。注入过的页面等 `pi-painted`，`load` 后只留 **4 s** 兜底（页面把 rAF / postMessage 弄坏时不至于挂满 12 s）——不能给 600 ms：页面自己的 load 脚本 / 长任务会把那两帧 rAF 往后推，600 ms 宽限会早于 `pi-painted` 把占位摘掉、白屏又回来（评审 C1）；桥不注入的（≥4 MB）`load` 后 600 ms 摘。总上限 12 s。换文件 / 换 pane / 关面板 / `paintViewer` 重画前都清计时器并摘占位。
+- `app.ts` 里原来散着的 iframe 构造搬进 `viewer-html.ts`，行数不增反减（15542 → 15531，已 `size-budget -- --tighten`）。
+
+**为什么不是给页面加个转圈或想办法缩短加载。** 加载时间的大头在被打开的页面自己（脚本、排版、滤镜栅格），应用这边不碰用户 HTML 的内容；能做的只有把「一片白」换成明确的状态反馈。延迟 200 ms 淡入是为了小页面不闪；底色用 `--bg` 而不是 `--media-paper` 是让等待期的底色跟主题走，深色主题下不再突然白一下。
+
+**代价 / 可改。** 占位在 iframe 之上，加载期间点不进页面（本来也点不了）；PDF 仍然白等（浏览器内建查看器，没有 `pi-painted` 这类信号，这次只收 html）；小页面在摘掉前仍会露一瞬 `--bg` 底色块（跟面板同色，不再是白纸）；iframe 内跳页时，旧文档若在点击前还没报过 `pi-painted`，它晚到的那一声会提前摘掉新占位（要极快点进未加载完的页面里的链接才碰得到，影响只是一下占位）；`pi-painted` 依赖注入脚本，页面自己删掉 / 文档太大不注入时走 `load` 后的宽限（比实际出画可能略早或略晚一点）。
+
+**验证。** `node probes/html-preview-loading.mjs`（桩桥直接用真桥的 `openPreview` / `serveRaw`）：`/raw` 的 html 带 `pi-painted`；小 html 的 `openPreview` 带 `navScript: true`，≥4 MB 的没有；慢页面（外链脚本拖 600 ms）占位出现且刚挂上 `opacity: 0` / `animation-delay: 0.2s` / 文案「正在渲染页面…」/ 底色不是白，之后淡入到可见、真的等到慢脚本回来才摘；快页面占位同样延迟淡入、出画即摘；注入过脚本的页面把两帧 rAF 拖到 `load` 后 ~1 s（`load` 早、出画晚）时占位还在、等 `pi-painted` 到了才摘（把宽限改回 600 ms 这条会红）；真的 4.3 MB html（桥不注入）靠 `load` 后 600 ms 宽限摘掉；iframe 内点链接导航时占位重新挂上、标题跟过去。`node probes/window-front.mjs`、`node probes/viewer-split.mjs` 回归；`npm run typecheck`、`npm run lint` 全过（`viewer-split` 的「默认宽度 760px」那条在本机 main 与分支上都红，与本次改动无关）。
+
+## D598 SSH 对话框与三台 AI 服务器监视（入口在界面元素默认隐藏；密码 DPAPI + 私钥并存；主机密钥完全不校验；MCP 首次默认关）
+
+**问题。** 连服务器只能用命令行 `ssh`，传文件、改文件、记命令都靠人背；三台 AI 推理服务器（`172.28.1.33` / `172.28.1.73` / `10.6.2.192`）另有一套独立 Python 监视工具（`E:\yqm\ai-study\gpu_monitor_20261201_v2`，8710 端口 + 独立 ssh 密钥），要另起进程、另看一个页面。
+
+**决定。**
+- **入口**：稳定 id `ssh`，文案「SSH」，进 `web/src/chrome.ts` 的 `CHROME_IDS` / `DEFAULT_HIDDEN` 与桥端白名单（`bridge/src/extmgr.ts`），**默认不显示**；点亮后顶栏出现按钮，点开专用对话框（**不是终端视图**，也不放在「本机管理」）。只有本机与局域网能用：公网隧道下 `/api/ssh*` 一律 403，`/mcp/ssh` 只接受回环。
+- **凭据**：自建服务器存 `<state>/ssh/servers.json`；密码与 sudo 密码走 `dpapi.ts` secret 文件（Windows DPAPI，其余平台 600），视图只有 `hasPassword` / `hasSudoPassword`；私钥路径与密码**并存**（`auth: "key"` 时带 `-i` + `IdentitiesOnly=yes`）。三台 AI 服务器写死在 `ssh-store.ts`（带 `monitor: true` 与各自日志 / 模型参数），不能改也不能删。
+- **执行**：`bridge/src/ssh-exec.ts` 用 `node-pty` 跑系统 `ssh` / `scp`（不引 ssh2、不依赖 sshpass），pty 里自动喂密码 / sudo 提示，尾部用 `__SSH_END__<码>__` 标记解析退出码；Windows 远端命令走 `powershell -NoProfile -EncodedCommand`。**主机密钥完全不校验**（`StrictHostKeyChecking=no`、`UserKnownHostsFile=/dev/null`），也不改 `~/.ssh/config`。代价：不防中间人攻击，只适合可信局域网 —— 换机器/换网络前要自己心里有数。
+- **主机仪表盘**：常用动作做成整页可视化卡片（概况 / 磁盘 / 内存 / 进程 / 服务 / 端口 / 日志 / 自定义命令 / AI 操作记录），每卡「重新取数」「看命令」；**下方深色命令行输出区默认不渲染**，点「看命令」或执行自定义命令才滑出，头部 `标签 $ 命令`，可复制、可关闭。内置动作全只读，Linux / Windows 各一套。自定义命令（名称 + 命令 + 执行前确认，默认勾）存 `<state>/ssh/commands.json`（写死的三台也能加），网页执行前弹确认，MCP 走 `ssh_action` 的 `commandId`。
+- **文件区**（照 chat 文件弹层重做）：面包屑 +「此电脑」盘符 / 根目录列表（Windows `Get-PSDrive` 切盘）、路径框 Enter 跳转、筛选框、每行勾选框（文件与文件夹）+ 全选当前目录 + 底部「引用 N 项」把 `user@host:绝对路径` 插进输入框；点文件 / 预览先把远程文件缓存到 `<state>/ssh/preview/<id>/` 再调本项目自带的预览面板（压在 SSH 上方，关闭预览直接回到原 SSH 文件页与原目录；每台服务器的上次目录与上次所在服务器/子页也记在 `localStorage`）；列目录 / 上传 / 下载 / 新建文件夹 / 重命名 / 删除（确认）/ 改权限（Linux；Windows 隐藏）/ 编辑保存。读文本上限 2 MB；保存带基准 `mtime`，服务器文件变了回 409 `conflict`，页面给「载入服务器版本 / 强制覆盖」。系统类型 `auto` 的服务器首次打开时 `POST /api/ssh/detect`（远端 `uname -s`）探测 Linux / Windows 并落库，之后可手动改。
+- **监视搬进桥**：`bridge/src/ssh-monitor.ts` + 内嵌 `agent.py` 原文（`ssh-agent-src.ts`），每台一条持久 ssh 从 stdin 注入远端 `python3`，每 5 秒收 NDJSON；桥聚合（15 分钟历史、1500 行日志）后经 WS 帧 `ssh.monitor` 推页面，断线按 `retryMs` 重连。日志面板照 `ai-study` 的 `humanize()` / `pushLog()` 移植（`web/src/ssh-log.ts`），中文易读 + 上色 + 连续同类进度行原地合并，控件「看原文/看易读、暂停/继续、折叠/展开、自动滚动」；**不做正则过滤输入框**，译文不走 `tr()`（不随界面语言切）。
+- **AI / MCP**：桥内回环 HTTP MCP 端点 `/mcp/ssh`（照 D562 的 `e2e/mcp.ts`），登记 pi 全局 `mcp.json`（服务名 `ssh`、工具 `mcp__ssh__*`、exposure deferred）；**首次登记写 `enabled: false`**，之后重启不覆盖用户的 `enabled`，开关复用 设置 → 插件与 MCP 里现成的启停（已开会话需重载）。工具 7 个：`ssh_servers` / `ssh_action` / `ssh_exec` / `ssh_read_file` / `ssh_write_file` / `ssh_upload` / `ssh_download`，不回传密码 / 私钥；危险命令走 `approval-gate.ts` 的 `sshGateDecision`（只读模式拦、strict 全拦、危险命令弹审批卡）；调用写进 `ssh/activity`，页面上「AI 操作记录」卡能看到。
+
+**为什么不是引 ssh2 / 自己实现 SFTP，或把监视继续留在 8710 进程里。** 用户明确要求底层仍走系统 `ssh` / `scp`；持久 ssh + 远端 `python3` 的采集已有现成实现，搬进桥端后不用另起进程、不用另配密钥，也能把三台服务器的监视塞进同一扇窗。MCP 首次默认关是把「能连到有凭据的机器」这个能力先关在门外，用户显式打开才暴露给 AI。
+
+**代价 / 可改。** 不校验主机密钥（用户明确选择）；不读 `~/.ssh/config`；没有持久交互 shell / 端口转发 / X11 / 实时同步 / Windows ACL 改权限 / 自定义命令批量编排。三台 AI 服务器写死不可编辑；自定义命令确认只在网页侧弹，MCP 侧靠审批闸。若以后要加主机指纹校验或支持任意服务器监视，接缝在 `ssh-exec.ts` 的 `commonOptions()` 与 `ssh-store.ts` 的服务器清单。
+
+**验证。** `npm run test:ssh`（`ssh-store` / `ssh-exec` / `ssh-monitor` / `ssh-http` / `ssh-mcp` + `approval-gate` 与 web 的 `ssh-log` / `chrome` 单测，共 65 项）；`npm run test:ssh:ui`（`probes/ssh-dialog.mjs`，桩桥 + 真 Chromium：入口默认隐藏/点亮、监视页 KPIs/仪表/canvas/日志四控件与 WS 帧、仪表盘与输出区默认隐藏、自定义命令确认与保存、文件编辑器 409 冲突、自动探测 Windows 隐藏改权限、编辑服务器表单）；`npm --prefix bridge run typecheck`、`npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）与根 `npm run typecheck` 全过。
+
+## D599 内网通游戏页第三个页签「铁幕黄昏」：一局制 FPS，离线单文件页 + 页签区同源 iframe（用户 2026-12-16 起）
+
+**背景。** 内网通隐藏游戏页原本只有斗地主与中八 3D 两个页签。用户要求把一款 Three.js 第一人称射击「铁幕黄昏」接进游戏页：废弃工业小镇、四把虚构枪械、手雷、波次敌人与连杀奖励，并改成**一局制**（阵亡即结算、再来一局）、仅桌面键鼠、本地最佳成绩、开始/暂停菜单里带画质三档与声音/灵敏度设置；入口解锁与斗地主一致（「更新公告」连点 5 下）。
+
+**决定。** 游戏源码落在 `web/fps/src/NN-*.js`（同一作用域的顺序脚本，沿用单文件写法），`web/scripts/fps-build.mjs` 用 esbuild 解析 `three@0.170.0` / `three/addons/*` 并压成 IIFE、内联 CSS 与模板，产出 `web/public/fps/iron-dusk.html`（进 .gitignore；`npm run dev` 与 `scripts/build.mjs` 都先跑它）。宿主 `web/src/peer/fps-panel.ts` 变成 `GamePage` 的第三个页签：**同源 iframe**（`allow="pointer-lock; fullscreen; autoplay"`）挂在 `document.body` 的固定定位层上，位置由 `mount(host)` 记录的页签内容区矩形决定（`ResizeObserver` + window resize/scroll 重算）；`setActive(false)` 只隐藏层并向 iframe `postMessage("iron-dusk:pause")`，不摘 DOM；第一次切到该页签才创建 iframe（懒加载）。游戏侧：`onPlayerDeath` 立刻算本局成绩与分项纪录写 `ironDusk.best`，等倒地镜头 1.2s 后再 `showDeath(true)`；结算按钮 `#btn-respawn` 文案固定为「再来一局」并调用与主菜单相同的重置流程；窄屏/粗指针显示 `#unsupported` 且停在 boot 不建 renderer；指针锁定失败时进入自由瞄准回退（不阻塞试玩）。
+
+**为什么是同源 iframe 挂 body，而不是直接挂进 `tabBody`。** 游戏的 `:root`、通配样式与全局键鼠/指针锁定需要和主界面隔离，iframe 天然做到；但游戏页 `GamePage.paint()` 每次切页签都会 `this.ui().mount(tabBody)` / `this.billiards().mount(tabBody)` 并 `tabBody.replaceChildren()` —— iframe 若在里面会被摘下、browsing context 销毁，切回来只能从主菜单重载（实测 mask=42 丢失）。挂 body + 固定层对齐既复用现有 `mount(host)` 结构，又保住「切走暂停、切回继续」。懒加载保证没点进页签时不下载 866KB 的页面、不起 WebGL。单文件页仍保持「双击可玩」的独立构建产物，内网通只是它的一个宿主。
+
+**代价 / 可改。** `web/fps/` 不在主前端 TS 包里，不被 i18n 检查器与 UI 风格守卫扫到（游戏自己的美术方向与中文界面独立）；改 `web/fps/` 后验收要跑 `npm --prefix web run build`（或 `fps:build`），产物 `web/public/fps/` 不进 git。根 ESLint 也忽略 `web/fps/**`：它按顺序拼成单一作用域，不按模块规则扫（游戏本体仍是零外挂依赖的离线单文件页）。iframe 依赖 `allow` 委托指针锁定/全屏/自动播放；受限宿主里指针锁定会被拒，游戏自行退回自由瞄准。窄屏门限（宽度 ≤720 或粗指针）在游戏页内判断，换阈值只改 `web/fps/src` 一处。游戏成绩只存本机 `localStorage`，不上传、不跨设备。
+
+**验证。** `probes/iron-dusk.mjs`（先起命名 `fps1` 的 test-dev 实例并 `npm --prefix web run build`）：23 项通过 —— 三页签、懒加载、iframe 铺满页签区；主菜单本地最佳暂无记录、操作说明含一局制；开始 → playing（指针锁定成功）→ 阵亡先倒地后弹结算（波次 3 / 击杀 7 / 得分 1,234 / 时间 1:35 / 爆头 4 / 最高连杀 3）→ 新纪录高亮 + `ironDusk.best` 写入 + opacity=1 →「再来一局」清零并恢复武器模型、结算隐藏；宿主 postMessage 暂停、暂停按钮变「继续游戏」、点它恢复 playing、退出指针锁定自动暂停；切斗地主后 iframe 隐藏、切回 mask=42 不重载且仍暂停；reload 后主菜单显示「本地最佳 1,234 分 · 第 3 波 · 击杀 7」、低分不覆盖；600×800 窄屏显示「请使用电脑键鼠」且 `renderer=null`。截图见 `.scratch/iron-dusk-probe/`。
+
+## D600 会话时间统计弹窗：逐条操作耗时榜 + 一键交给 agent 优化分析（用户 2026-12-17）
+
+**需求。** AI 执行的操作耗时长短不一，有时会在某处打转、重复执行命令浪费时间；希望在会话结束后点一个按钮，弹出 dialog 列出所有 AI 执行的操作及耗时、按耗时排序，并能一键交给 agent 做优化分析，提升后续执行速度。
+
+**决定。**
+- 入口：上下文弹窗头部按钮组、「交接」左边新增「会话时间统计」；打开独立的 `session-stats` 窗体（`web/src/session-stats-sheet.ts`，几何 id `session-stats`）。形态选方案 A（耗时榜 · 双栏）：三套 UI 样张 A 耗时榜双栏 / B 时间去向分层钻取 / C 排行 + 详情主从（`.scratch/session-stats/prototype/index.html`）里用户选了 A。
+- 数据口径：只读落盘数据，不新增埋点 —— 桥端新模块 `bridge/src/session-stats.ts` 从 `currentBranch` 的 assistant 消息取模型请求底稿（`durationMs` 回退），并从该会话 ctxlog 的 `request` / `usage` 行补首字等待 `waitMs` 与 `durationMs`（通常一一对应，ctxlog 更少时按尾部对齐）；从 toolResult 取工具 `durationMs` 与 `isError`，按用户消息切轮次；`GET /api/session/stats?id=` 返回逐条调用（含同工具同参数的稳定 key、程序名、摘要、轮次）与模型请求。旧会话缺字段显示「—」且不计入合计。协议类型收在 `bridge/src/session-stats-protocol.ts`（两边共用）。
+- 范围与总览：整条会话 / 仅最近一轮（顶部切换）；顶部四数：会话跨度（首条消息 → 末次活动）、AI 活跃耗时（模型等待 + 生成 + 工具执行）、工具合计、模型合计；运行中可点开，按已落定调用算并标「会话仍在进行 · 统计截至 HH:mm」，只把最后一个轮次里未落定结果的调用标「进行中」；孤儿 toolResult 的 key 带 entry id，不会被误标重复。
+- 榜与聚合：逐条工具调用按单次耗时降序，失败 / 进行中直接标；同工具 + 同参数第 2 次出现起挂「重复 ×N」徽标（只标记不合并，排序仍按单条耗时）；模型生成单独一块按耗时降序；右栏按类型聚合 = 工具名称 + bash 按程序（pnpm / node …，次数 / 总耗时 / 占比 / 平均）。
+- 交给 agent：右栏底部「交给 agent 优化分析」→ 复用 `newSessionWith` 新开同工作区会话，把总览、top 10、按类型聚合、重复 / 失败线索、当前会话转录路径预填进输入框（只填不发）；提示词明确先给按耗时的根因分析与优化建议清单（标明预计省多少），经用户确认后才允许改仓库里的 AGENTS.md / skills / 脚本 / 文档，不改 pi 本体。
+- 子代理调用算一行、不展开内部；重复只标记不合并。
+
+**为什么不是新增埋点 / 合并重复行 / 只展示不交给 agent。** 转录里已有 assistant `durationMs` 与 toolResult `durationMs`（本机抽查一个会话 60 条 assistant / 82 条 toolResult 全带），复用即可覆盖历史会话；合并重复行会让「哪一次更慢」不可见，只标记保留逐条信息；交给 agent 是为了把耗时分析落成可执行的规则 / 技能 / 脚本优化，而不是仅看数字。
+
+**代价 / 可改。** 文件超过 16 MB 的会话会被 `loadEntries` 去掉头部，弹窗会标「只统计了后半段」；bash 程序名只取命令行第一个 token（跳过 `K=V`）；模型请求与 ctxlog usage 按长度对齐（数量不等时按尾部对齐，极端缺行时可能对错行），ctxlog 缺失时回退转录 `durationMs`、首字等待显示「—」；运行中口径是打开弹窗那一刻的快照（截至时间标出），刷新需重开；提示词是中文固定文案，不随界面语言变。
+
+**验证。** `npm run test:session-stats`（`bridge/tests/session-stats-unit.mjs` 转录折算 / ctxlog waitMs / 孤儿 key / 运行中只标末轮、`web/tests/session-stats-unit.mjs` 过滤 / 排序 / 重复 / 跨度 / 模型等待 / 提示词）；`npm run typecheck`、`npm run lint`。
+
+## D601 台前调度缩略卡与左栏「正在工作」行按工作区加左侧色条（#1061）
+
+**问题。** 台前调度左侧的「正在工作」缩略卡片全是中性面板底，常态左栏「正在工作」行也只有「工作区名 · 会话名」的纯文字；会话按急迫程度跨工作区混排，用户只能读第二行那颗 10px 工作区名小字才能认出「谁和谁同属一个工作区」，扫一眼看不出来。
+
+**决定。**
+- 颜色继续用现有工作区哈希色 `wsColor(groupId)`（`wsAccent()` 的 FNV-1a → `MAC_ACCENTS` 八色，与左栏工作区色点、竖列色点条、顶栏「当前在哪」同源）；不新增调色板 / 设置 / 哈希，「未分组」按同一规则（空 group id）取色。
+- 渲染时把工作区色写成元素自己的 `--ws-color`：`LiveRow.color` 在 `buildTree` 里预先算好 `wsColor(groupId)`，`stage-view.ts` 的 `updateThumb()` 与 `app.ts` 的 `liveCard()` 只读 `row.color`；台前调度里不在 live 的合成当前行由 `StageView.render(tree, current, currentGroupId)` 收下 `app.ts` 传的 `wsIdOf(session, workspaces)`（与 `buildTree` 归组共用同一条规则，归档 / 终端占用 / 被过滤的当前会话仍按真实工作区取色、不落「未分组」黄）。CSS 只引用 `var(--ws-color)` 与主题 token 做 `color-mix`，不往 CSS 里写色值。
+- 台前调度缩略卡（`.stage-thumb`）：普通卡面保持 `var(--panel)` + `var(--line-soft)` 中性，左缘加 4px 满高色条（`::before`，`width: var(--ws-bar-w)`、`background: var(--ws-color)`、圆角贴卡片 12px、`pointer-events: none`；`::after` 仍留给当前卡窗口投影）。当前卡在既有 200×108、右移 4px 与深投影之上改用 `color-mix(in srgb, var(--ws-color) var(--ws-bar-tint), var(--panel))` 淡底 + `color-mix(in srgb, var(--ws-color) var(--ws-bar-line), var(--line))` 描边，色条不变；按 D593 不给 background / border 加过渡。条宽与两个混色比例（`--ws-bar-w` / `--ws-bar-tint` / `--ws-bar-line`）定义在 `theme-tokens.css` 的 `:root`，缩略卡与「正在工作」行共用一份。
+- 常态左栏「正在工作」行（`.live-card`）：普通行保持 `var(--panel)` 卡面，左缘同款 4px 满高色条（圆角贴行 10px）；当前行去掉原来的 `inset 2px` 强调色左条，改用同样的 18% 淡底 + 70% 同色描边，hover / 聚焦仍中性、active 压过 hover。
+- 排序保持既有急迫优先；会话名、状态圆点、待回答 / 待确认徽标、重命名、归档、删除与点击跳转都不变；普通左栏工作区树里的 `.session-card` 及其当前行不改；三套主题都通过各自 `--panel` / `--line` 混色自动适配。
+
+**为什么不是整卡淡底 / 饱和实底。** UI-STYLE §5 的强调色实底只有三处（正文压字的实底），整卡涂工作区色等于把它变成第四个实底并牵出反相字对比；整卡淡底则让每张卡都染色，与状态点、待回答 / 待确认徽标争注意力，列表不再安静。色条把分组信息放在不抢内容的左缘边缘；当前卡再叠同色淡底 + 同色描边，既延续既有「当前卡略大 + 描边」的选中逻辑，又不把选中态变成另一种颜色、丢掉工作区信息。
+
+**代价 / 可改。** 八色哈希本来就可能撞色，本次不解决（只保证同一工作区稳定同色）；色条占用了 `::before`，以后要在同一元素上再画别的伪元素得先换层。色条只在台前调度与「正在工作」两处，普通左栏树与其它列表不加。
+
+**验证。** `node probes/workspace-color-bar.mjs`（Playwright 探针，假桥 + 真界面、两条界面 × 三套主题：5 个 owned 会话跨 4 个工作区（含未分组）+ 一个 owned:false 的当前会话；探针自己用 FNV-1a + `import palette.ts` 的八色表算期望色值；断言同工作区 `--ws-color` 同色、异组异色、未分组落 `wsColor("")` 黄、`::before` 4px 满高且颜色等于工作区色、普通卡 / 行中性底、当前卡 / 行 18% 淡底 + 70% 描边（独立通道换算 ±2 容差）、当前行无强调色 inset 左条、不在 live 的当前会话合成卡按真实工作区取色且第二行写真实工作区名、会话名 / 工作区名文字未变、急迫排序与待回答徽标仍在、高 86/108、三主题混色跟 `--panel` / `--line`、点击行仍切会话；先在未实现的构建上跑出红灯「根节点缺少 `--ws-color`」，再在修前构建上跑出红灯「`s-off` 的 `--ws-color` 应为橙、实际未分组黄」）；`node probes/stage-thumb-badges.mjs` 回归；`node --experimental-transform-types --test web/tests/tree-unit.mjs`（含 `wsIdOf` 与 `LiveRow.color`）；`npm --prefix web run typecheck`（含 UI 规范守卫）、`npm run lint`、`npm run typecheck`（含 docs:check、size-budget）。
+
+## D602 MCP 市场的「已安装」按运输方式匹配，URL 路径里撞上 npm 包名不算
+
+**问题。** 本机全局 `mcp.json` 的 `e2e` 是桥自己的 HTTP MCP 服务（`http://127.0.0.1:7864/mcp/e2e?t=…`），官方 Registry 的 `io.github.e2e-inc/e2e` 的 npm 选项 identifier 恰好叫 `e2e`。`serverForItem` 旧逻辑对所有本机 `transport` 一律 `transport.includes(identifier)`，URL 路径里的 `/mcp/e2e` 命中了 registry 的 npm 包名 `e2e`，于是插件对话框的 MCP 市场把 `io.github.e2e-inc/e2e` 标成「✓ 已安装」，详情还带出本机的传输地址与配置文件。
+
+**决定。** `serverForItem` 按本机运输方式分开匹配：`http(s)://` 的 transport 只和 Registry 条目里 `kind: "remote"` 的选项比 URL 身份（协议 + 主机 + 路径，去掉 query / hash / 末尾斜杠，transport 上被遮掉的 `?t=…` 不参与）；stdio 命令行才按包认，把命令行按空白切成参数，identifier 必须作为独立参数出现（`pkg`、`pkg@ver`、`pkg==ver`），不再做任意子串 `includes`。名字完全相等（`s.name === item.name`）与 `s.version.identifier` 精确相等的原有两条保留。
+
+**为什么不是只特判 `e2e` / 只放过本机回环地址。** 同类碰撞对任何 npm 包名都可能发生（`ssh`、短英文词路径），且 Registry 里有真实远程服务的 URL 也需要与本地同 URL 的配置认出是同一个服务；按运输方式区分同时修掉误认并补上「远程 URL 同名但带不同 token 参数仍算已安装」，不依赖具体包名或地址。
+
+**验证。** `node --experimental-strip-types --import ./tools/css-stub.mjs web/tests/mcpmarket-unit.mjs`（新增 3 例：本机 `/mcp/e2e?t=…` 不匹配 registry `io.github.e2e-inc/e2e` 的 npm `e2e`；远程 HTTPS 选项与本地同 URL 忽略 query / 末尾斜杠仍匹配；stdio `npx -y @harusame64/desktop-touch-mcp` 仍按 identifier 认出）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。
+
+## D603 链接卡：正文已有同号 PR 链接时，裸号不再拿会话仓库猜一张
+
+**问题。** 用户给 AI 发的是前台仓 `dentsusoken/cas3-onecas-ui` 的 PR #11572；AI 回复里用 Markdown 链接 `[PR #11572](…/cas3-onecas-ui/pull/11572)` 复述（或者同段里同时有该链接与 `PR #11572` 裸号），而会话仓库是 API 仓。`ghCardLinks()` 按 `仓库#号` 去重，前台 URL 的键与会话仓（API）补出来的猜测卡键不同；于是桥又查了 API 仓 #11572（968 天前的老 PR），聊天里同时挂出两张 PR #11572 卡 —— 一张是用户要的前台 PR，一张是看起来正常但完全无关的 API 老 PR。
+
+**决定。** `ghCardLinks()` 在收集裸号猜测卡前先记下正文里所有 **PR** URL 的号（`linkedPullIds`）。同一段文本里已经出现过该号的 PR 链接（任意仓库）时，`PR #N` 视为回指那条链接，不再用会话仓库补一张猜测卡；显式 URL 卡本身照旧每个仓库各留一张（D399：跨仓同号 URL 是两件事）。issue URL 不参与这条拦截（issue 与 PR 在仓库内共用编号，但裸号明确写着 `PR`）。
+
+**为什么不是继续按「跨仓同号不吞猜测卡」豁免。** 裸号没有仓库信息，是拿会话仓库**猜**出来的；正文里同号 PR 链接已经是唯一有依据的指代，再猜一次只会把别仓同号（常是几百天前的老 PR）当前台 PR 报出来。按 D403 的取向，猜出来的卡「宁可少一张，不要一张可能错的卡」。
+
+**代价 / 可改。** 同段里真的同时提到「A 仓 #N 的链接」和「本仓另一个 #N 的裸 PR」时，本仓猜测卡不再出现（需要贴出本仓 URL 才会出卡）。裸号在另一条消息、同号 URL 只在上一条消息时仍不知道跨消息上下文，行为不变。
+
+**验证。** `node --experimental-strip-types --test web/tests/github-unit.mjs`（新增 / 改写 2 例：`https://github.com/acme/other/pull/669 与 PR #669` 在会话仓 `a/b` 下只留 `acme/other` 那张；`[PR #11572](…/cas3-onecas-ui/pull/11572)` 在会话仓 `dentsusoken/cas3-onecas-api` 下只留前台那张、不再补 API 猜卡）；修前该文件 22 过 2 败（实际多出 `cas3-onecas-api#11572` 猜测卡），修后 24 全过。
+## D604 待答数字：窗口标题前 `(n) ` + 安装成应用后的任务栏图标 App Badge
+
+**需求。** 需要回答的问卷、权限确认等待你处理的事，要在任务栏的浏览器上直接看到数字提示。
+
+**决定。**
+- 口径：**全部会话**的待回答问卷 + 待确认审批合计数；一份问卷、一张审批卡各算 1 件（多题问卷不拆题数）；不含非阻塞通知（notice）；提醒中心里被「静音」的会话**照样算**。数字实时随着 `ask.add/remove`、`approval.add/remove` 与本地作答 / 批准增减，归 0 完全清零。与顶栏提醒中心角标（桥端 `waiting` 数，含非阻塞通知、排除静音）是两个不同的数（D389）。
+- 两条显示通道（A / B / C 三方案原型里用户选定 A · App Badge + 标题兜底；样张在 `.scratch/badge-prototype/index.html`）：
+  - 标题：`web/src/window-title.ts` 的 `documentTitle()` 第三个参数 `pending`，>0 时在最前面加 `(n) `（`(2) 会话名 · pi`，测试实例 `(2) 测试 t1 · 会话名`，无标题会话 `(2) pi`）；0 件时完全还原。
+  - App Badge：`navigator.setAppBadge(n)`（0 件 `clearAppBadge()`；没有 `clearAppBadge` 时退回 `setAppBadge(0)`），同一数值不重复调用；不支持的浏览器 / 非安全上下文 / 调用抛错或 Promise 拒绝一律安静跳过。
+- 代码：口径在 `web/src/pending.ts` 新增 `localPending()`、`pendingNumber()`、`shownPending()` 与 `pendingTotal(sessions, currentId, local, fresh)`（`shownPending` 是「`fresh` 时当前会话以本地队列为准，否则读列表累加值」的唯一实现，`badgeOf` 与 `pendingTotal` 共用）；显示在 `web/src/taskbar-badge.ts`（`AppBadgeWriter`、`paintTaskbarTitle()`、`syncTaskbarBadge(host)`，host 是 App 的 `sessions/currentId/approvals/asks/pendingFresh/ext`，调用处用 `this as unknown as TaskbarBadgeHost`，同 `frameView()` 做法）。`App` 在 `renderSessions()` 与 `renderTabs()` 顶部调 `syncTaskbarBadge()`（前者覆盖会话列表 / 帧事件 / 切会话，后者覆盖本地答问卷 `AskDock.answerAsk` 与批准 `decide` 两条不经过 `renderSessions` 的路），`fillExt()` 用 `paintTaskbarTitle()` 重画标题。只增加调用行，不把逻辑塞回 `app.ts`（顺手把 `localCounts()` 折进 `pending.ts` 的 `localPending()`，`app.ts` 15530 → 15528 行）。
+- 时机：有待答项就一直显示，不看页面在前台还是后台；答完 / 取消即减。不随「静音」排除，不做「点一下清零」。
+
+**为什么不是只做 App Badge / 只改标题 / 用提醒中心那枚数。** 任务栏图标上的数字只有装成桌面应用（PWA 窗口）后 Badging API 才显示；普通浏览器窗口里网页改不了浏览器自己的任务栏图标，只有窗口标题（标签页 / 任务栏按钮标题 / 悬停缩略图 / Alt+Tab）可见，所以保留标题兜底。提醒中心那枚数含非阻塞通知且排除静音会话，和「正在等你动手的问卷 / 审批」不是同一个问题。数字不封顶（按真实件数写给 `setAppBadge` 与标题，系统如何截断由系统决定）。
+
+**代价 / 可改。** App Badge 只有「安装为应用」时才有可见效果（Chrome / Edge，Firefox 等静默无效果）；标题数字会挤占标签页标题最前面约 4 个字符的宽度；模块级 `AppBadgeWriter` 记住上次数值，页面里多标签同源共用一个系统角标（同值幂等，最后写的值相同）。若以后要支持「静音会话不进任务栏数字」或非阻塞通知也计数，只需改 `pendingTotal()` 的入参与调用处一处。
+
+**验证。** `npm run test:taskbar-badge`（`pending-unit` / `window-title-unit` / 新增 `taskbar-badge-unit`，共 22 项：总数口径与负数 / 缺字段 / 本地覆盖、fresh 前后差异、不改原对象、标题前缀与测试实例顺序 / 0 件还原、App Badge set / clear / 同值去重 / 降级 / 抛错吞掉）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。

@@ -2766,11 +2766,6 @@
       "count": 1
     }
   },
-  "probes/manage-ui.mjs": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "probes/media-preview.mjs": {
     "no-empty": {
       "count": 2
@@ -3109,7 +3104,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 128
+      "count": 127
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3609,7 +3604,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 19
+      "count": 12
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 7
@@ -3624,7 +3619,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 9
+      "count": 6
     },
     "max-lines": {
       "count": 1
@@ -3835,9 +3830,6 @@
     }
   },
   "web/src/icons.ts": {
-    "@typescript-eslint/array-type": {
-      "count": 2
-    },
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
     }
@@ -3936,20 +3928,6 @@
       "count": 1
     },
     "no-useless-assignment": {
-      "count": 1
-    }
-  },
-  "web/src/mcpmarket.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 14
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -4223,20 +4201,6 @@
       "count": 3
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "web/src/pluginmarket.ts": {
-    "@typescript-eslint/consistent-generic-constructors": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 31
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 7
-    },
-    "max-lines": {
       "count": 1
     }
   },

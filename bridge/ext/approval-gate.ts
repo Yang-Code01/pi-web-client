@@ -15,8 +15,36 @@ import fs from "node:fs";
 import path from "node:path";
 import { currentBranch, grantAllows, type AutoGrant } from "./grant-match.ts";
 
-const SHELL_TOOLS = new Set(["bash", "powershell", "shell", "run_command", "execute", "exec", "terminal", "term_run"]);
+const SHELL_TOOLS = new Set([
+  "bash",
+  "powershell",
+  "shell",
+  "run_command",
+  "execute",
+  "exec",
+  "terminal",
+  "term_run",
+  "mcp__ssh__ssh_exec",
+  "mcp__ssh__ssh_action",
+]);
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "apply_patch", "create_file", "str_replace"]);
+/** SSH MCP 里会写远程文件的工具：默认模式下也要审批（目标不在本地 cwd 里，不走本地路径那条规则）。 */
+const SSH_WRITE_TOOLS = new Set(["mcp__ssh__ssh_write_file", "mcp__ssh__ssh_upload"]);
+/**
+ * SSH MCP 里改远程文件 / 改 SSH 配置的工具：默认模式下也要审批。
+ * detail 只带安全的摘要（绝不带 password / sudoPassword）。
+ */
+const SSH_MUTATE_TOOLS: Record<string, string> = {
+  mcp__ssh__ssh_mkdir: "在远程服务器上新建目录",
+  mcp__ssh__ssh_rename: "重命名远程文件",
+  mcp__ssh__ssh_delete_file: "删除远程文件",
+  mcp__ssh__ssh_chmod: "改远程文件权限",
+  mcp__ssh__ssh_save_command: "保存 SSH 自定义命令",
+  mcp__ssh__ssh_delete_command: "删除 SSH 自定义命令",
+  mcp__ssh__ssh_save_server: "修改 SSH 服务器清单",
+  mcp__ssh__ssh_delete_server: "删除 SSH 服务器",
+  mcp__ssh__ssh_detect_os: "探测并改写服务器系统类型",
+};
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
 
 // #814 / spec #812 §4：这些写法会在桌面上弹命令行窗口（抢焦点、打断输入），审批卡解决不了
@@ -125,6 +153,16 @@ const READ_ONLY_TOOLS = new Set([
   "mail_list",
   "mail_read",
   "mail_image",
+  // SSH 的「看」：列服务器、读文件、下载、列目录、仪表盘、监视快照、操作记录；
+  // 执行命令 / 写远程文件 / 上传 / 改配置不在这张白名单里。
+  "mcp__ssh__ssh_servers",
+  "mcp__ssh__ssh_read_file",
+  "mcp__ssh__ssh_download",
+  "mcp__ssh__ssh_list_files",
+  "mcp__ssh__ssh_list_drives",
+  "mcp__ssh__ssh_dashboard",
+  "mcp__ssh__ssh_monitor",
+  "mcp__ssh__ssh_activity",
 ]);
 /**
  * 给内网通里的人发文字（#45 第 5 片，决定 33）：它不写本地磁盘，所以严格模式下放行，
@@ -328,17 +366,97 @@ function isOutside(cwd: string, target: string): boolean {
   return rel.startsWith("..") || path.isAbsolute(rel);
 }
 
+function shellPatternRisk(command: string): { why: string; detail: string } | null {
+  // 反斜杠续行在 shell 里是同一条命令，先接回去再匹配，否则 `gh -R a/b \` + 换行 +
+  // `pr merge 12` 从换行处漏过去（规则里的 `[^\n]*` 就断在这儿）。报给用户的仍是原串。
+  const flat = command.replace(/\\\r?\n/g, " ");
+  for (const rule of SHELL_PATTERNS) if (rule.re.test(flat)) return { why: rule.why, detail: command };
+  return null;
+}
+
+interface SshSavedCommand {
+  label: string;
+  cmd: string;
+  confirm: boolean;
+}
+
+/**
+ * 自定义命令表在 `<state>/ssh/commands.json`。桥把 `PI_WEB_ALLOW_FILE` 指到 `<state>/allow/<id>.json`，
+ * 从它反推 state 目录（sessions.ts 的 allowFile），不给子进程多塞一个环境变量。
+ */
+function sshCommandsFile(): string {
+  const allow = process.env.PI_WEB_ALLOW_FILE;
+  if (!allow) return "";
+  return path.join(path.dirname(path.dirname(allow)), "ssh", "commands.json");
+}
+
+/** 从桥给的自定义命令表里把 commandId 解开（解不开返回 null，由调用方按有风险处理）。 */
+function savedSshCommand(serverId: string, commandId: string): SshSavedCommand | null {
+  const file = sshCommandsFile();
+  if (!file || !serverId || !commandId) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as { commands?: Record<string, unknown> };
+    const list = raw?.commands?.[serverId];
+    if (!Array.isArray(list)) return null;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (o.id !== commandId) continue;
+      const cmd = typeof o.cmd === "string" ? o.cmd.trim() : "";
+      if (!cmd) return null;
+      return { label: typeof o.label === "string" ? o.label : "", cmd, confirm: o.confirm !== false };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ssh_action 的风险判定：临时命令（command 入参）看 shell 危险规则；commandId 要打开 commands.json
+ * 解开成正文与 confirm 标记 —— 勾了「执行前确认」的一律要审批，解不开也按有风险（fail-closed）；
+ * 纯内置动作（7 个只读）直接放行。
+ */
+function sshActionRisk(input: Record<string, unknown>): { why: string; detail: string } | null {
+  const command = shellCommand(input).trim();
+  const commandId = typeof input.commandId === "string" ? input.commandId.trim() : "";
+  // 带 commandId 时以保存的命令为准：先解开它，不能让额外的 `command` 字段把它短路。
+  if (commandId) {
+    const serverId = typeof input.serverId === "string" ? input.serverId : "";
+    const saved = savedSshCommand(serverId, commandId);
+    if (!saved) return { why: "执行无法核对内容的已存自定义命令", detail: `commandId=${commandId}` };
+    if (saved.confirm) return { why: "执行勾了「执行前确认」的自定义命令", detail: saved.cmd };
+    return shellPatternRisk(saved.cmd) ?? (command ? shellPatternRisk(command) : null);
+  }
+  return command ? shellPatternRisk(command) : null;
+}
+
+/** 新配置类工具的审批卡摘要：只拼 id / 路径 / 名字，不碰密码字段。 */
+function sshMutateDetail(name: string, input: Record<string, unknown>): string {
+  const s = (k: string): string => (typeof input[k] === "string" ? input[k] : "");
+  const server = s("serverId");
+  const join = (...parts: string[]): string => parts.filter(Boolean).join(" ");
+  if (name === "mcp__ssh__ssh_save_server") return join(server || "(新增)", s("name"), `${s("user")}@${s("host")}`);
+  if (name === "mcp__ssh__ssh_rename") return join(server, `${s("from")} → ${s("to")}`);
+  if (name === "mcp__ssh__ssh_chmod") return join(server, s("path"), s("mode"));
+  if (name === "mcp__ssh__ssh_save_command") return join(server, s("label"), s("commandId"));
+  if (name === "mcp__ssh__ssh_delete_command") return join(server, s("commandId"));
+  if (name === "mcp__ssh__ssh_detect_os" || name === "mcp__ssh__ssh_delete_server") return server;
+  return join(server, s("path"));
+}
+
 function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): { why: string; detail: string } | null {
   const name = toolName.toLowerCase();
+  if (SSH_WRITE_TOOLS.has(name)) {
+    const target = targetPath(input).trim();
+    return { why: "写远程文件", detail: target || JSON.stringify(input).slice(0, 200) };
+  }
+  const mutateWhy = SSH_MUTATE_TOOLS[name];
+  if (mutateWhy) return { why: mutateWhy, detail: sshMutateDetail(name, input) };
+  if (name === "mcp__ssh__ssh_action") return sshActionRisk(input);
   if (SHELL_TOOLS.has(name)) {
     const command = shellCommand(input).trim();
-    if (!command) return null;
-    // 反斜杠续行在 shell 里是同一条命令，先接回去再匹配，否则 `gh -R a/b \` + 换行 +
-    // `pr merge 12` 从换行处漏过去（规则里的 `[^\n]*` 就断在这儿）。报给用户的仍是原串。
-    const flat = command.replace(/\\\r?\n/g, " ");
-    // 开桌面窗口已由钩子里的 windowOpenerBlock 先挡（任何模式都不走审批卡），这里只剩别的危险规则。
-    for (const rule of SHELL_PATTERNS) if (rule.re.test(flat)) return { why: rule.why, detail: command };
-    return null;
+    return command ? shellPatternRisk(command) : null;
   }
   if (WRITE_TOOLS.has(name)) {
     const target = targetPath(input).trim();
@@ -349,6 +467,26 @@ function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): 
     return null;
   }
   return null;
+}
+
+/**
+ * SSH MCP 工具（`mcp__ssh__*`）在四种审批模式下的判定（纯函数，单测直接调）：
+ * readonly 只放行只读工具；strict 对非只读一律 ask；ask（默认）安全命令 allow、危险命令 / 写远程文件 ask；
+ * auto 全放行。与 tool_call 钩子里的分支同一口径。
+ */
+export function sshGateDecision(
+  mode: Mode,
+  toolName: string,
+  input: Record<string, unknown>,
+  cwd: string = process.cwd(),
+): "allow" | "ask" | "block" | "other" {
+  const lower = toolName.toLowerCase();
+  if (!lower.startsWith("mcp__ssh__")) return "other";
+  if (mode === "auto") return "allow";
+  const looksOnly = READ_ONLY_TOOLS.has(lower);
+  if (mode === "readonly") return looksOnly ? "allow" : "block";
+  if (mode === "strict") return looksOnly ? "allow" : "ask";
+  return riskOf(toolName, input, cwd) ? "ask" : "allow";
 }
 
 // ---------------------------------------------------------------- peer 工具（第 5 片）

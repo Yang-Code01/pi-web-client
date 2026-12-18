@@ -8,7 +8,7 @@ import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
 import type { SurfaceKind, SurfaceOpts } from "./modal.ts";
 import { openShellMenu } from "./term-shell-menu.ts";
-import { TermHead, type TermRowInfo } from "./term-head.ts";
+import { isBusy, TermHead, type TermRowInfo } from "./term-head.ts";
 import { icon } from "./icons.ts";
 import { accentFor, TERM_THEMES } from "./theme.ts";
 import { type Prefs } from "./prefs.ts";
@@ -81,6 +81,22 @@ export interface TermDockHost {
   uiScale(): number;
   winFront: HTMLElement | null;
   wireWindowRaise(win: HTMLElement): void;
+}
+
+/**
+ * xterm 在 Windows / Linux 把 Ctrl+V 按 C0 控制字符（^V = \x16）发给 pty 并 preventDefault，浏览器
+ * 因此不会触发 paste —— 用户看到的就是「终端里黏贴不进去」。Ctrl+C 同理永远发 ^C，选中了字也复制
+ * 不出来。把这两个键交回浏览器：Ctrl+V（macOS 的 ⌘V 本来就没被 xterm 拦，一起放行）触发 xterm 自己
+ * 的 paste 监听；有选区时的 Ctrl+C 触发它的 copy 监听，没选区时照旧由 xterm 发中断。
+ */
+function wireTermClipboardKeys(term: Terminal): void {
+  term.attachCustomKeyEventHandler((ev) => {
+    if (ev.type !== "keydown" || ev.altKey || !(ev.ctrlKey || ev.metaKey)) return true;
+    const key = ev.key.toLowerCase();
+    if (key === "v") return false;
+    if (key === "c" && term.hasSelection()) return false;
+    return true;
+  });
 }
 
 export class TermDock {
@@ -527,6 +543,7 @@ export class TermDock {
     this.termTabs.set(id, view);
     if (ai) this.paintAiTab(view);
     this.paintTermButton();
+    wireTermClipboardKeys(term);
     term.onData((data) => this.host.send({ type: "term.input", id, data }));
     term.onResize(({ cols, rows }) => this.host.send({ type: "term.resize", id, cols, rows }));
     // A hidden body has no measurable size, so only the visible tab is worth fitting here.
@@ -715,8 +732,13 @@ export class TermDock {
   private onTermData(msg: RawTermFrame): void {
     const view = msg.id ? this.termTabs.get(msg.id) : undefined;
     if (!view) return;
-    view.lastDataAt = Date.now();
+    const now = Date.now();
+    const wasBusy = isBusy(view.lastDataAt, now);
+    view.lastDataAt = now;
     if (typeof msg.data === "string") view.term.write(msg.data);
+    // 只在「空闲 → 正在输出」这条边上重画头部：之后由 TermHead 的 500ms 时钟接住，1.5s 后自己停。
+    // 以前这里一次都不画，时钟也就永远等不到第一下（头部状态点从不亮）。
+    if (!wasBusy) this.paintHead();
   }
 
   /** 进程退了：页面上写一行提示，标签留着；用户标签记下退出码（卡片上画 ✓ / ✗N）。 */

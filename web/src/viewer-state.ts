@@ -4,6 +4,7 @@
  */
 import { type PreviewInfo } from "./types.ts";
 import { type TrView } from "./translateview.ts";
+import { type CodeView } from "./code-view.ts";
 
 export type ViewerPane = "browse" | "preview" | "edit" | "translate";
 
@@ -27,12 +28,17 @@ export interface Viewer {
   lastDir: string;
   /** 409 冲突说明，有值就显示冲突条。 */
   conflict: string | null;
+  /** 大文件代码预览的虚拟滚动句柄；换 pane / 重画 / 关闭时要 destroy。 */
+  codeView?: CodeView | null;
   /** 当前挂着的 html iframe；只看它发来的 postMessage（D63）。 */
   frame: HTMLIFrameElement | null;
   /** iframe 里**实际显示**的文件与它当初用哪个 token 取的。导航后两者都会变，
    *  所以不能拿 v.info 现算（D63）。 */
   framePath: string;
   frameToken: string;
+  /** html 预览出画前盖的「正在渲染页面…」占位（D597）与它的计时器；不在加载时是 null / 未设。 */
+  frameLoad?: HTMLElement | null;
+  frameLoadTimer?: number | null;
   /** 外链 / 越界占位：这一格没法在应用里预览，只给个出口。 */
   ext: { url: string; label: string } | null;
   /** 回到一步 html 预览时要回放的滚动位置，等 iframe load 再发（D63）。 */

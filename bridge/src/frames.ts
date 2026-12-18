@@ -11,10 +11,8 @@
  * （几百处 `as` 只换来帧内字段名检查，而 `msg.foo` 本来就是 `any`）。要收窄哪个帧，就给它一个
  * 接口，再把 Arm 搬进页面的帧表。
  */
-
 /** e2e 用例库的帧（D559）：名字只在 `e2e.` 后面写一遍。名字自带点，模板字面量照样拼得出联合。 */
 type E2eName<S extends string> = `e2e.${S}`;
-
 /** 桥 → 页面：列表 / 一条用例 / 存完 / 删完 / 改名完 / 跑起来了 / 被拦 / 记完 / 发布完 / 出错。 */
 type E2eServerFrame = E2eName<
   "case" | "deleted" | "error" | "library" | "published" | "ran" | "recorded" | "renamed" | "run.blocked" | "saved"
@@ -176,7 +174,8 @@ export type ServerFrameType =
   | "workspaces"
   | "ws.created"
   | "ws.delete.result"
-  | "ws.resolved";
+  | "ws.resolved"
+  | "ssh.monitor";
 
 // ── 上行：页面 → 桥 ─────────────────────────────────────────────────────────────
 
@@ -271,6 +270,7 @@ export type ClientFrameType =
   | "preview.open.done"
   | "prompt"
   | "workflow.set"
+  | "ssh.monitor"
   | "workflows.delete"
   | "workflows.list"
   | "workflows.save"

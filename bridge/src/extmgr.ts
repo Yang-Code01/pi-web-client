@@ -514,6 +514,7 @@ export const CHROME_IDS = [
   "jira",
   "mail",
   "filesearch",
+  "ssh",
   "skills",
   "context",
   "ext",

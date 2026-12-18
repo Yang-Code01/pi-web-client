@@ -6,6 +6,8 @@
 
 下面这些是单独的用例，按需单跑：
 
+- `node bridge/tests/github-native-catalog.mjs`：模拟 GitHub Copilot 目录，验证协议、能力、并发去重、下架与离线回退，不使用真实账号。
+
 ```bash
 # 起一个隔离的桥（假状态目录，7867），e2e 会真发 prompt、真点审批
 PI_WEB_PORT=7867 PI_WEB_STATE="$PWD/.scratch/test-state" npm start &
@@ -14,7 +16,12 @@ npm run test:rpc                                                        # 回归
 node bridge/tests/browser.mjs                                           # 真 Chromium，手机/桌面截图
 node probes/rename-ui.mjs                                              # 改名：Enter/Esc/失焦/刷新后仍在
 node bridge/tests/manage-check.mjs                                     # 会话管理：置顶/排序/归档/删除/拒删 live/重启后仍在
-node probes/manage-ui.mjs                                              # 会话管理 UI：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
+node probes/manage-ui.mjs                                              # 会话管理 UI（含台前调度管理入口与缩略卡片归档/删除）：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
+node probes/stage-switch.mjs                                           # 台前调度切会话动效（D593）：卡片不过渡尺寸/阴影，FLIP 只动 translate/scale、不重放入场，4x 降速下动画窗口不逐帧重排（7878；STAGE_SWITCH_BASE=<旧检出> 只量不判做对照）
+node probes/stage-lights.mjs                                           # 台前调度三颗窗口灯（#1050 / D595）：平台摆放（mac 左 / 其它右，绿黄红镜像）、红灯归档 / 黄灯调宽（点亮即显拖动条）/ 绿灯提示按 F11、空态（真 Chromium，7879）
+node probes/stage-thumb-badges.mjs                                     # 台前调度左侧缩略卡：只剩真信息、非当前会话的待回答 / 待确认常显文字徽标、就地重命名（提交 / 取消 / 点击与重排边界）（假桥 + 真界面，7914）
+node probes/workspace-color-bar.mjs                                    # 缩略卡与左栏「正在工作」行的工作区色条（#1061 / D601）：同工作区 --ws-color 同色、未分组落黄、4px 满高色条、普通中性底、当前卡 / 行 18% 淡底 + 70% 同色描边、不在 live 的当前会话按真实工作区取色、急迫排序与徽标不变、三套主题（假桥 + 真界面，自动端口）
+node probes/stage-right-panel.mjs                                      # 台前调度右栏：执行 / 工作流面板可滚动到底，收起时点聊天计划卡会展开右栏并显示当前计划，历史轮次跳回当前轮（假 pi + 真 Chromium，自动端口）
 node probes/pin-auto-open.mjs                                          # 打开不置顶（D146）+ 置顶横栏折成「＋N」（桩桥 + 真 Chromium）
 node probes/workspace-migrate.mjs                                      # 迁移预览：首次弹、数字与左栏一致、确认后不再弹（桩桥 + 真 Chromium，7907）
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
@@ -23,20 +30,27 @@ npm run test:sheet                                                    # 表格�
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 端口 / 服务 / 上下班的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
+npm run test:ssh                                                      # SSH：存储与凭据 / ssh 参数与 pty / 监视聚合 / HTTP / MCP+审批闸 / 日志易读 / 顶栏元素表
+npm run test:ssh:ui                                                   # SSH 对话框：真 Chromium，入口 + 监视 + 仪表盘/输出区 + 自定义命令 + 文件冲突 + 自动探测（需先 build:web）
 npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
 npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
+npm run test:session-stats                                            # 会话时间统计：过滤 / 排序 / 重复徽标 / 跨度 / 提示词与桥端转录折算（D600）
+npm run test:taskbar-badge                                            # 待答数字：全部会话问卷 + 审批合计、当前会话本地队列覆盖、标题 (n) 前缀、App Badge 写入（D604）
 npm run test:models                                                   # 模型目录：两段式抓取（快那趟 -ne / 完整那趟）的 argv 与两种失败；models.json 一变就重取并广播（D150、D580，假 pi，不调模型）
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
 node probes/hydrate-scroll.mjs                                        # 切长会话：不自动补页、首帧贴底、最后一条不抖；点载入更早才插一页（D582）
+node probes/rail-ghost-local.mjs                                      # 本机整段会话点刻度带早期 ghost 行：本地同步补块后仍能续页到目标轮次，不误报「没翻到」（D589）
 node probes/switch-late-image.mjs                                     # 切会话后缩略图晚到：跟流时最后一条不许上下跳（D567）
 node probes/switch-short-tail.mjs                                     # 切到跑着的会话、尾部不满一屏：第一帧就贴底，不整体跳（D569）
 npm run test:skill:ui                                                 # 技能面板「使用 / 查看」：看不算用、公网不给绝对路径（D281）
 npm run test:e2e-lib                                                 # 回归用例库：存储 / 市场包 / 便携写法 / MCP 自包含包跨目录执行与回写
 npm run test:market-git                                               # 局域网市场 git 载体技能：frontmatter / 账本 git 字段 / v1-v2 分流 / 安装明确拒绝
 node probes/e2e-result-buttons.mjs                                    # 用例库结果按钮：240px 窄栏 + 长备注下仍是横排、6px 方角、点击派回对应那一条（D584）
+node probes/e2e-records.mjs                                           # 用例库批量执行记录/组记录与产物弹窗/清理确认：静态页真 Chromium（D585）
+node probes/market-busy.mjs                                           # 插件 / MCP / 局域网市场的安装、启停、全部更新：在途禁用 + 进行中文案 + 转圈动画，连点不重复发请求（桩桥 + 真 Chromium）
 node --experimental-strip-types bridge/tests/e2e-bundle-unit.mjs --python-smoke  # 可选：uv + Python 3.14 虚拟环境与复用，可能下载
 npm run test:ask                                                      # 提问通道：HTTP 三道闸 + 真模型作答/取消（自带隔离桥）
 npm run test:ask:ui                                                   # 提问抽屉：真 Chromium，刷新补发/多题/自己写/停止运行
@@ -44,16 +58,18 @@ node probes/readme-shots.mjs                                          # 重拍 R
 node probes/scroll-race.mjs                                           # 滚动竞争：流式输出时快滑 / 慢滑 / 回到底部（桩桥 + 真触摸）
 node probes/reveal-check.mjs                                          # 在文件夹中显示：三平台命令 + 缺文件/目录/隧道 403（REVEAL_OPEN=1 真弹窗）
 node probes/terminal-multi.mjs                                        # 终端多开：标签切换 + 两条独立 pty 流不串（真桥 + 真 PowerShell）
+node probes/term-clipboard.mjs                                        # 终端剪贴板：Ctrl+V / Ctrl+Shift+V / 选区 Ctrl+C 与头部「正在输出」状态（真桥 + 真 PowerShell）
 node probes/term-dialog.mjs                                           # 终端浮窗：拖动 / 缩放 / 最小化 / 刷新后几何仍在（桩桥 + 真 Chromium）
 node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
 node probes/viewer-split.mjs                                         # 预览面板宽度：拖到最窄关闭/全屏仍在屏内、拖到盖住聊天区自动全屏、退出全屏回默认宽度（D121）
+node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、load 早出画晚不提前摘、≥4MB 靠宽限、iframe 内跳页重新挂（D597，桥的 openPreview/serveRaw + 真 Chromium）
 node probes/session-starting.mjs                                     # pi 正在启动：状态行说清楚、输入框禁用、起来后恢复（D122，桩桥 + 真 Chromium）
 node bridge/tests/run-lifecycle.mjs                                   # 一轮的边界：重试期间不算空闲、停止清队列、长压缩不超时（假 pi，不花模型调用，需先 build:bridge）
 node bridge/tests/session-dirs.mjs                                    # 会话目录解析顺序与列表不截断（D73）
 node bridge/tests/session-sync.mjs                                    # 分支只显示当前一支、用户消息多端同步、扩展状态/小部件、/compact 指令（D74，假 pi）
 node bridge/tests/composer-actions.mjs                                # 引导/排到之后与队列撤回、!cmd 卡片（D75，假 pi）
 node bridge/tests/branch-ops.mjs                                      # 会话树 / 分叉 / 复制 / 导入 / 导出 / @ 文件搜索（D77，真 pi，不调模型）
-npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受（#994，真 pi，不调模型）
+npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受 / Copilot item state 洗掉后能继续聊（#994，真 pi，不调模型）
 node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
 node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
 node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）
@@ -78,6 +94,9 @@ node probes/bug-notes-ui.mjs                                          # 记录 U
 node probes/notes-handoff.mjs                                         # 「交给 agent」到底填进哪个会话：预填/新开会话/取消后不串会话（D127）
 node bridge/tests/i18n-ui.mjs                                         # 三语：en-US 语境自动英文 → 切日文 → 切回中文 → 刷新后仍在（D110）
 node bridge/tests/peer-e2e.mjs                                        # 内网通：两实例互见、组播不可达时手动地址、消息/回执/补投、好友、文件哈希、agent 工具（D96–D107，先 build:peer）
+node --experimental-strip-types --test peer/test/billiards-*.test.ts    # 中八 3D：规则 / 物理 / AI / 服务（#1035）
+node probes/billiards3d.mjs                                              # 中八 3D 端到端：先起两份测试环境 pool3d / pool3d-b（#1035）
+node probes/iron-dusk.mjs --name fps1                                    # 铁幕黄昏端到端：先起命名 fps1 的测试环境（一局制结算 / 暂停 / 切页签 / 窄屏，D599）
 node probes/peer-multicast.mjs                                        # 组播快检：这台机器的网络栈放不放行 239.255.42.99（通过 ≠ 穿过交换机也通）
 node probes/peer-call-frame.mjs                                       # 通话面板保活：iframe 不重载、轮询暂停、150% 字号与三主题（#971）
 node probes/peer-call-1to1.mjs                                        # 1:1 语音：接听/拒接/忙线/勿扰/离线、浮条、刷新、多标签、共享（#972–#980）
