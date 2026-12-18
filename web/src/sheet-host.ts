@@ -33,6 +33,7 @@ export type SheetKind =
   | "wsnew"
   | "wsdelete"
   | "context"
+  | "session-stats"
   | "context-insights"
   | "filesearch"
   | "weather";
