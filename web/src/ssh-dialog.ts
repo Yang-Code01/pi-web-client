@@ -48,10 +48,58 @@ interface DashState {
 }
 
 const EMPTY_LOG_VIEW: SshLogViewState = { raw: false, paused: false, folded: false, follow: true };
+const LAST_VIEW_KEY = "pi.sshLastView";
+const FILE_PATHS_KEY = "pi.sshFilePaths";
+
+interface SshLastView {
+  serverId: string;
+  sub: string;
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readLastView(): SshLastView | null {
+  try {
+    const raw: unknown = JSON.parse(storage()?.getItem(LAST_VIEW_KEY) ?? "null");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const v = raw as { serverId?: unknown; sub?: unknown };
+    if (typeof v.serverId !== "string" || typeof v.sub !== "string") return null;
+    if (v.sub !== "monitor" && v.sub !== "actions" && v.sub !== "files") return null;
+    return { serverId: v.serverId, sub: v.sub };
+  } catch {
+    return null;
+  }
+}
+
+function readFilePaths(): Record<string, string> {
+  try {
+    const raw: unknown = JSON.parse(storage()?.getItem(FILE_PATHS_KEY) ?? "{}");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: Record<string, string> = {};
+    for (const [id, path] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof path === "string") out[id] = path;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeStore(key: string, value: unknown): void {
+  try {
+    storage()?.setItem(key, JSON.stringify(value));
+  } catch {
+    /* 隐私模式等存不了：不影响这次使用 */
+  }
+}
 
 let current: SshDialog | null = null;
-/** 从预览回来重开对话框时，回到上次预览前那台服务器/目录。 */
-let savedView: { serverId: string; path: string } | null = null;
 
 /** 打开 SSH 对话框（重复调用先关旧的）。 */
 export function openSshDialog(host: SshDialogHost = { send: () => undefined }): void {
@@ -87,6 +135,7 @@ class SshDialog {
   private out = new Map<string, SshOutState>();
   private activity = new Map<string, SshActivityEntry[]>();
   private logView = new Map<string, SshLogViewState>();
+  private readonly filePaths = readFilePaths();
   private detecting = new Set<string>();
   private snapshot: SshMonitorSnapshot | null = null;
   private fullscreen = false;
@@ -118,9 +167,8 @@ class SshDialog {
         return true;
       },
       close: () => this.close(),
-      remember: (serverId, path) => {
-        savedView = { serverId, path };
-      },
+      savedPath: (serverId, fallback) => this.filePaths[serverId] ?? fallback,
+      rememberPath: (serverId, path) => this.rememberPath(serverId, path),
     });
   }
 
@@ -141,6 +189,7 @@ class SshDialog {
   }
 
   close(): void {
+    this.rememberView();
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
     document.removeEventListener("keydown", this.keyHandler, true);
     this.host.send({ type: "ssh.monitor", on: false });
@@ -167,14 +216,11 @@ class SshDialog {
       this.servers = servers;
       if (snapshot) this.snapshot = snapshot;
       if (!this.tabs.length && servers.length) {
-        const prefer = savedView ? servers.find((s) => s.id === savedView?.serverId) : undefined;
+        const saved = readLastView();
+        const prefer = saved ? servers.find((s) => s.id === saved.serverId) : undefined;
         const first = prefer ?? servers.find((s) => s.id === "ai-73") ?? servers[0];
-        if (prefer && savedView) {
-          this.sub[prefer.id] = "files";
-          this.files.setPath(prefer, savedView.path);
-        }
+        if (prefer && saved) this.sub[prefer.id] = resolveSub(prefer, saved.sub);
         this.openServer(first.id);
-        savedView = null;
       }
     } catch (err) {
       this.toast(`${tr("读取服务器列表失败：")}${errText(err)}`);
@@ -201,12 +247,25 @@ class SshDialog {
 
   /* ------------------------------------------------------------ 数据加载 */
 
+  private rememberPath(serverId: string, path: string): void {
+    if (this.filePaths[serverId] === path) return;
+    this.filePaths[serverId] = path;
+    writeStore(FILE_PATHS_KEY, this.filePaths);
+  }
+
+  private rememberView(): void {
+    const srv = this.server();
+    if (!srv) return;
+    writeStore(LAST_VIEW_KEY, { serverId: srv.id, sub: this.currentSub(srv) });
+  }
+
   private openServer(id: string): void {
     const srv = this.server(id);
     if (!srv) return;
     if (!this.tabs.includes(id)) this.tabs.push(id);
     this.active = id;
     if (!this.sub[id]) this.sub[id] = srv.monitor ? "monitor" : "actions";
+    this.rememberView();
     this.render();
     void this.ensureCurrent(srv);
   }
@@ -421,6 +480,7 @@ class SshDialog {
       this.modal = null;
       if (!this.tabs.includes(saved.id)) this.tabs.push(saved.id);
       this.active = saved.id;
+      this.rememberView();
       this.toast(tr("已保存服务器"));
       void this.ensureCurrent(saved);
     } catch (err) {
@@ -531,6 +591,7 @@ class SshDialog {
       const id = closeTab.dataset.closeTab ?? "";
       this.tabs = this.tabs.filter((t) => t !== id);
       if (this.active === id) this.active = this.tabs[this.tabs.length - 1] ?? "";
+      this.rememberView();
       const next = this.server();
       if (next) void this.ensureCurrent(next);
       this.render();
@@ -539,6 +600,7 @@ class SshDialog {
     const tab = target.closest<HTMLElement>("[data-tab]");
     if (tab) {
       this.active = tab.dataset.tab ?? this.active;
+      this.rememberView();
       this.render();
       const srv = this.server();
       if (srv) void this.ensureCurrent(srv);
@@ -554,6 +616,7 @@ class SshDialog {
       const srv = this.server();
       if (srv && sub.dataset.sub) {
         this.sub[srv.id] = sub.dataset.sub;
+        this.rememberView();
         this.render();
         void this.ensureCurrent(srv);
       }
