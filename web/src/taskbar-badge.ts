@@ -1,5 +1,5 @@
 /**
- * D603：任务栏图标上的待答数字（App Badge）+ 标题数字前缀 `(n) `。
+ * D604：任务栏图标上的待答数字（App Badge）+ 标题数字前缀 `(n) `。
  *
  * 数字口径在 `pending.ts` 的 `pendingTotal()`：全部会话的待回答问卷 + 待确认审批，每份 / 每张各算
  * 1 件；不含非阻塞通知，静音会话照样算（与顶栏提醒中心角标不是同一个数）。
@@ -82,7 +82,7 @@ function paintTitle(host: TaskbarBadgeHost, count: number): void {
   if (document.title !== next) document.title = next;
 }
 
-/** 标题唯一出口：D360 的 `documentTitle()` + D603 的 `(n) ` 前缀；供 `fillExt()` 调。 */
+/** 标题唯一出口：D360 的 `documentTitle()` + D604 的 `(n) ` 前缀；供 `fillExt()` 调。 */
 export function paintTaskbarTitle(host: TaskbarBadgeHost): void {
   paintTitle(host, pendingCount(host));
 }

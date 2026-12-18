@@ -37,8 +37,10 @@ import {
   SshStoreError,
   type SshCredentials,
   type SshCustomCommand,
+  type SshOs,
   type SshServerInput,
   type SshServerView,
+  type SshAuth,
 } from "./ssh-store.ts";
 import type { DashboardData } from "./ssh-actions.ts";
 import { listSshActivity } from "./ssh-activity.ts";
@@ -64,6 +66,8 @@ export interface SshRunner {
 export interface SshMonitorLike {
   start(): void;
   stop(): void;
+  /** 是否已经在采：没在跑时 ssh_monitor 工具临时启动，取完就停。 */
+  readonly running: boolean;
   snapshot(): MonitorSnapshot;
 }
 
@@ -358,6 +362,9 @@ export async function sshWriteFile(
 }
 
 export async function sshUploadFile(srv: SshServerView, ctx: SshCtx, p: string, data: Buffer): Promise<void> {
+  if (data.length > MAX_UPLOAD_BYTES) {
+    throw new SshOpError("too_large", 413, `文件太大（上限 ${MAX_UPLOAD_BYTES / 1024 / 1024}MB）`);
+  }
   await uploadBuffer(srv, ctx, p, data);
 }
 
@@ -371,47 +378,61 @@ export async function sshDownloadFile(srv: SshServerView, ctx: SshCtx, p: string
   }
 }
 
-async function sshMkdir(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
+async function execChecked(srv: SshServerView, ctx: SshCtx, cmd: string, what: string): Promise<void> {
+  const result = await callExec(srv, ctx, cmd);
+  if (result.exitCode !== 0) {
+    throw new SshOpError(
+      "remote_failed",
+      502,
+      `${what}失败（exit ${result.exitCode}）：${result.output.slice(0, 200)}`,
+    );
+  }
+}
+
+export async function sshMkdir(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
   const cmd =
     effectiveOs(srv) === "windows"
       ? `New-Item -ItemType Directory -Force -Path ${psq(p)} | Out-Null`
       : `mkdir -p -- ${shQuote(p)}`;
-  await callExec(srv, ctx, cmd);
+  await execChecked(srv, ctx, cmd, "建目录");
 }
 
-async function sshRename(srv: SshServerView, ctx: SshCtx, from: string, to: string): Promise<void> {
+export async function sshRename(srv: SshServerView, ctx: SshCtx, from: string, to: string): Promise<void> {
   const cmd =
     effectiveOs(srv) === "windows"
       ? `Move-Item -LiteralPath ${psq(from)} -Destination ${psq(to)} -Force`
       : `mv -- ${shQuote(from)} ${shQuote(to)}`;
-  await callExec(srv, ctx, cmd);
+  await execChecked(srv, ctx, cmd, "重命名");
 }
 
-async function sshDelete(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
+export async function sshDelete(srv: SshServerView, ctx: SshCtx, p: string): Promise<void> {
   const cmd =
     effectiveOs(srv) === "windows" ? `Remove-Item -LiteralPath ${psq(p)} -Recurse -Force` : `rm -rf -- ${shQuote(p)}`;
-  await callExec(srv, ctx, cmd);
+  await execChecked(srv, ctx, cmd, "删除");
 }
 
-async function sshChmod(srv: SshServerView, ctx: SshCtx, p: string, mode: string): Promise<void> {
+export async function sshChmod(srv: SshServerView, ctx: SshCtx, p: string, mode: string): Promise<void> {
   if (!/^[0-7]{3,4}$/.test(mode)) throw new SshOpError("invalid_mode", 400, "权限要写成 644 这样的数字");
   if (effectiveOs(srv) === "windows") throw new SshOpError("unsupported", 400, "Windows 服务器不支持 chmod");
-  await callExec(srv, ctx, `chmod ${mode} -- ${shQuote(p)}`);
+  await execChecked(srv, ctx, `chmod ${mode} -- ${shQuote(p)}`, "改权限");
 }
 
-function inputOf(b: Record<string, unknown>): SshServerInput {
-  const os = b.os === "linux" || b.os === "windows" || b.os === "auto" ? b.os : undefined;
-  const auth = b.auth === "key" || b.auth === "password" ? b.auth : undefined;
+const optStr = (v: unknown): string | undefined => str(v) || undefined;
+const optOs = (v: unknown): SshOs | undefined => (v === "linux" || v === "windows" || v === "auto" ? v : undefined);
+const optAuth = (v: unknown): SshAuth | undefined => (v === "key" || v === "password" ? v : undefined);
+
+/** 把 `/api/ssh/servers` 与 MCP `ssh_save_server` 的入参（id 或 serverId）统一成 `SshServerInput`。 */
+export function sshServerInputFrom(b: Record<string, unknown>): SshServerInput {
   return {
-    id: str(b.id) || undefined,
-    name: str(b.name) || undefined,
-    label: str(b.label) || undefined,
-    host: str(b.host) || undefined,
-    user: str(b.user) || undefined,
+    id: optStr(b.id) ?? optStr(b.serverId),
+    name: optStr(b.name),
+    label: optStr(b.label),
+    host: optStr(b.host),
+    user: optStr(b.user),
     port: typeof b.port === "number" ? b.port : undefined,
-    os,
-    auth,
-    keyPath: str(b.keyPath) || undefined,
+    os: optOs(b.os),
+    auth: optAuth(b.auth),
+    keyPath: optStr(b.keyPath),
     password: typeof b.password === "string" ? b.password : undefined,
     sudoPassword: typeof b.sudoPassword === "string" ? b.sudoPassword : undefined,
     clearPassword: b.clearPassword === true,
@@ -430,7 +451,7 @@ const listServersRoute: Route = (_req, res) => {
 const saveServerRoute: Route = async (req, res) => {
   const b = await readJson(req, res);
   if (!b) return;
-  json(res, 200, { ok: true, server: await saveSshServer(inputOf(b)) });
+  json(res, 200, { ok: true, server: await saveSshServer(sshServerInputFrom(b)) });
 };
 
 const deleteServerRoute: Route = async (req, res) => {

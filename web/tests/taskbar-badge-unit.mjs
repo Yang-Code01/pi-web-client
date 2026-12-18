@@ -1,5 +1,5 @@
 /**
- * D603：任务栏数字（App Badge）+ 标题前缀 `(n) `。
+ * D604：任务栏数字（App Badge）+ 标题前缀 `(n) `。
  *
  *   node --experimental-strip-types --test web/tests/taskbar-badge-unit.mjs
  */

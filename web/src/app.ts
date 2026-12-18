@@ -1999,8 +1999,7 @@ export class App {
     // feed its own height back in.
     new ResizeObserver(() => this.fitComposer()).observe(chatPane);
     this.binBtn = binBtn;
-    // #93：左栏收起时那条横栏里的三样东西（胶囊 /「＋N」/ 折起来那张列表）现在是一个共用组件：
-    // 外壳只交数据与回调，组件自己管排布、★ 点完的焦点归还与浮层。
+    // #93：左栏收起时那条横栏里的三样东西（胶囊 /「＋N」/ 折起来那张列表）现在是一个共用组件：外壳只交数据与回调，组件自己管排布、★ 点完的焦点归还与浮层。
     this.pillBar = new PillBar<SessionState>(pinStrip, {
       // D170：钉条胶囊里那行小字就是徽标本身；「后台」与「评审中」都点得开（胶囊其余部分仍是打开会话）。
       badge: (s) => {
@@ -5605,7 +5604,7 @@ export class App {
    * 每次拖动、每次点 ★ 最后都落到一条 arrange 消息上。
    */
   renderSessions(): void {
-    // D603：会话 / 待回答 / 待确认的变化都落到这里或 renderTabs（本地作答那条路）——数字与标题跟着同一趟更新。
+    // D604：会话 / 待回答 / 待确认的变化都落到这里或 renderTabs（本地作答那条路）——数字与标题跟着同一趟更新。
     syncTaskbarBadge(this as unknown as TaskbarBadgeHost);
     // D374：选中的组要是已经从桥的快照里消失（删组 / 临时组被 prune），选中态自己退场。
     this.pruneSelectedWs();
@@ -14770,7 +14769,7 @@ export class App {
   }
 
   private renderTabs(): void {
-    // D603：本地答掉一份问卷（AskDock.answerAsk）或批准一张卡（decide）不经过 renderSessions，靠这里同步数字。
+    // D604：本地答掉一份问卷（AskDock.answerAsk）或批准一张卡（decide）不经过 renderSessions，靠这里同步数字。
     syncTaskbarBadge(this as unknown as TaskbarBadgeHost);
     for (const btn of Array.from(this.els.tabs.querySelectorAll<HTMLButtonElement>("button"))) {
       const key = btn.dataset.tab as Tab;

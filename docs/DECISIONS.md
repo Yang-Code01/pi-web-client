@@ -11941,7 +11941,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node --experimental-strip-types --import ./tools/css-stub.mjs web/tests/mcpmarket-unit.mjs`（新增 3 例：本机 `/mcp/e2e?t=…` 不匹配 registry `io.github.e2e-inc/e2e` 的 npm `e2e`；远程 HTTPS 选项与本地同 URL 忽略 query / 末尾斜杠仍匹配；stdio `npx -y @harusame64/desktop-touch-mcp` 仍按 identifier 认出）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。
 
-## D603 待答数字：窗口标题前 `(n) ` + 安装成应用后的任务栏图标 App Badge
+## D603 链接卡：正文已有同号 PR 链接时，裸号不再拿会话仓库猜一张
+
+**问题。** 用户给 AI 发的是前台仓 `dentsusoken/cas3-onecas-ui` 的 PR #11572；AI 回复里用 Markdown 链接 `[PR #11572](…/cas3-onecas-ui/pull/11572)` 复述（或者同段里同时有该链接与 `PR #11572` 裸号），而会话仓库是 API 仓。`ghCardLinks()` 按 `仓库#号` 去重，前台 URL 的键与会话仓（API）补出来的猜测卡键不同；于是桥又查了 API 仓 #11572（968 天前的老 PR），聊天里同时挂出两张 PR #11572 卡 —— 一张是用户要的前台 PR，一张是看起来正常但完全无关的 API 老 PR。
+
+**决定。** `ghCardLinks()` 在收集裸号猜测卡前先记下正文里所有 **PR** URL 的号（`linkedPullIds`）。同一段文本里已经出现过该号的 PR 链接（任意仓库）时，`PR #N` 视为回指那条链接，不再用会话仓库补一张猜测卡；显式 URL 卡本身照旧每个仓库各留一张（D399：跨仓同号 URL 是两件事）。issue URL 不参与这条拦截（issue 与 PR 在仓库内共用编号，但裸号明确写着 `PR`）。
+
+**为什么不是继续按「跨仓同号不吞猜测卡」豁免。** 裸号没有仓库信息，是拿会话仓库**猜**出来的；正文里同号 PR 链接已经是唯一有依据的指代，再猜一次只会把别仓同号（常是几百天前的老 PR）当前台 PR 报出来。按 D403 的取向，猜出来的卡「宁可少一张，不要一张可能错的卡」。
+
+**代价 / 可改。** 同段里真的同时提到「A 仓 #N 的链接」和「本仓另一个 #N 的裸 PR」时，本仓猜测卡不再出现（需要贴出本仓 URL 才会出卡）。裸号在另一条消息、同号 URL 只在上一条消息时仍不知道跨消息上下文，行为不变。
+
+**验证。** `node --experimental-strip-types --test web/tests/github-unit.mjs`（新增 / 改写 2 例：`https://github.com/acme/other/pull/669 与 PR #669` 在会话仓 `a/b` 下只留 `acme/other` 那张；`[PR #11572](…/cas3-onecas-ui/pull/11572)` 在会话仓 `dentsusoken/cas3-onecas-api` 下只留前台那张、不再补 API 猜卡）；修前该文件 22 过 2 败（实际多出 `cas3-onecas-api#11572` 猜测卡），修后 24 全过。
+## D604 待答数字：窗口标题前 `(n) ` + 安装成应用后的任务栏图标 App Badge
 
 **需求。** 需要回答的问卷、权限确认等待你处理的事，要在任务栏的浏览器上直接看到数字提示。
 
@@ -11950,7 +11961,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 - 两条显示通道（A / B / C 三方案原型里用户选定 A · App Badge + 标题兜底；样张在 `.scratch/badge-prototype/index.html`）：
   - 标题：`web/src/window-title.ts` 的 `documentTitle()` 第三个参数 `pending`，>0 时在最前面加 `(n) `（`(2) 会话名 · pi`，测试实例 `(2) 测试 t1 · 会话名`，无标题会话 `(2) pi`）；0 件时完全还原。
   - App Badge：`navigator.setAppBadge(n)`（0 件 `clearAppBadge()`；没有 `clearAppBadge` 时退回 `setAppBadge(0)`），同一数值不重复调用；不支持的浏览器 / 非安全上下文 / 调用抛错或 Promise 拒绝一律安静跳过。
-- 代码：口径在 `web/src/pending.ts` 新增 `localPending()` 与 `pendingTotal(sessions, currentId, local, fresh)`（当前会话在 `pendingFresh` 为真时以本地队列为准，否则读列表累加值，与 `badgeOf` / D156 同一规则）；显示在 `web/src/taskbar-badge.ts`（`AppBadgeWriter`、`paintTaskbarTitle()`、`syncTaskbarBadge(host)`，host 是 App 的 `sessions/currentId/approvals/asks/pendingFresh/ext`，调用处用 `this as unknown as TaskbarBadgeHost`，同 `frameView()` 做法）。`App` 在 `renderSessions()` 与 `renderTabs()` 顶部调 `syncTaskbarBadge()`（前者覆盖会话列表 / 帧事件 / 切会话，后者覆盖本地答问卷 `AskDock.answerAsk` 与批准 `decide` 两条不经过 `renderSessions` 的路），`fillExt()` 用 `paintTaskbarTitle()` 重画标题。只增加调用行，不把逻辑塞回 `app.ts`（顺手把 `localCounts()` 折进 `pending.ts` 的 `localPending()`，`app.ts` 15530 → 15528 行）。
+- 代码：口径在 `web/src/pending.ts` 新增 `localPending()`、`pendingNumber()`、`shownPending()` 与 `pendingTotal(sessions, currentId, local, fresh)`（`shownPending` 是「`fresh` 时当前会话以本地队列为准，否则读列表累加值」的唯一实现，`badgeOf` 与 `pendingTotal` 共用）；显示在 `web/src/taskbar-badge.ts`（`AppBadgeWriter`、`paintTaskbarTitle()`、`syncTaskbarBadge(host)`，host 是 App 的 `sessions/currentId/approvals/asks/pendingFresh/ext`，调用处用 `this as unknown as TaskbarBadgeHost`，同 `frameView()` 做法）。`App` 在 `renderSessions()` 与 `renderTabs()` 顶部调 `syncTaskbarBadge()`（前者覆盖会话列表 / 帧事件 / 切会话，后者覆盖本地答问卷 `AskDock.answerAsk` 与批准 `decide` 两条不经过 `renderSessions` 的路），`fillExt()` 用 `paintTaskbarTitle()` 重画标题。只增加调用行，不把逻辑塞回 `app.ts`（顺手把 `localCounts()` 折进 `pending.ts` 的 `localPending()`，`app.ts` 15530 → 15528 行）。
 - 时机：有待答项就一直显示，不看页面在前台还是后台；答完 / 取消即减。不随「静音」排除，不做「点一下清零」。
 
 **为什么不是只做 App Badge / 只改标题 / 用提醒中心那枚数。** 任务栏图标上的数字只有装成桌面应用（PWA 窗口）后 Badging API 才显示；普通浏览器窗口里网页改不了浏览器自己的任务栏图标，只有窗口标题（标签页 / 任务栏按钮标题 / 悬停缩略图 / Alt+Tab）可见，所以保留标题兜底。提醒中心那枚数含非阻塞通知且排除静音会话，和「正在等你动手的问卷 / 审批」不是同一个问题。数字不封顶（按真实件数写给 `setAppBadge` 与标题，系统如何截断由系统决定）。
