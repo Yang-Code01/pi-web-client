@@ -5,7 +5,7 @@ import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { askChoice } from "./confirm.ts";
 import { BUILD_ID } from "./build.ts";
-import { documentTitle } from "./window-title.ts";
+import { paintTaskbarTitle, syncTaskbarBadge, type TaskbarBadgeHost } from "./taskbar-badge.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import {
   copilotFromFrame,
@@ -41,7 +41,7 @@ import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
-import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
+import { localPending, shownPending, syncPending } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { PeerFrameHost } from "./peer/peer-frame-host.ts";
 import { PeerCallBanner } from "./peer-call-banner.ts";
@@ -389,7 +389,6 @@ export class App {
    * subscribe，快照回来之前本地那两份是「过期的空」，徽标得退回列表里的计数。
    */
   private pendingFresh = false;
-  /** Question ids this page has already put on screen, so a re-subscribe does not re-open them. */
   /** Per-ask progress in the composer panel (active tab + drafts), kept across re-renders. */
   private askDrafts = new Map<string, { active: number; drafts: Map<string, AskAnswer> }>();
   /**
@@ -2885,7 +2884,8 @@ export class App {
         this.asks = (msg.asks ?? []) as AskRequest[];
         this.syncQueueTabMemory(true);
         // 快照里的队列是权威值：顺手把列表里那条累加值对齐，曾经算歪的会话打开一次就回到真值（D156）。
-        syncPending(this.sessions, String(msg.sessionId ?? this.currentId ?? ""), this.localCounts());
+        const local = localPending(this.approvals, this.asks);
+        syncPending(this.sessions, String(msg.sessionId ?? this.currentId ?? ""), local);
         this.pendingFresh = true;
         this.renderAll();
         // 「交给 agent → 新开会话」：会话建好之后才把文字填进去。此刻 textarea 已经指向新会话。
@@ -3813,11 +3813,6 @@ export class App {
     }, 0);
   }
 
-  /** 当前会话自己的两份队列长度（`badgeSession` 用）。 */
-  private localCounts(): PendingCounts {
-    return { approvals: this.approvals.length, asks: this.asks.length };
-  }
-
   /**
    * 徽标唯一的一颗元素。能点的有两枚（D170 「后台」、D453 「评审中」），其它只是读数：
    * 点它们不能顺带把卡片 / 胶囊自己的「打开这个会话」也触发，所以一律 stopPropagation。
@@ -3864,7 +3859,7 @@ export class App {
    * `web/tests/session-badge-unit.mjs`）；这里只合出那份输入。
    */
   private badgeOf(s: SessionState): SessionBadge | null {
-    const shown = this.pendingFresh ? badgeSession(s, this.currentId, this.localCounts()) : s;
+    const shown = shownPending(s, this.currentId, localPending(this.approvals, this.asks), this.pendingFresh);
     return sessionBadge(shown);
   }
 
@@ -5609,6 +5604,8 @@ export class App {
    * 每次拖动、每次点 ★ 最后都落到一条 arrange 消息上。
    */
   renderSessions(): void {
+    // D604：会话 / 待回答 / 待确认的变化都落到这里或 renderTabs（本地作答那条路）——数字与标题跟着同一趟更新。
+    syncTaskbarBadge(this as unknown as TaskbarBadgeHost);
     // D374：选中的组要是已经从桥的快照里消失（删组 / 临时组被 prune），选中态自己退场。
     this.pruneSelectedWs();
     this.renderSessionRow();
@@ -10954,7 +10951,7 @@ export class App {
   /** Extension widgets above / below the editor, status lines below, title on the browser tab. */
   private fillExt(): void {
     const ext = this.currentId ? this.ext : { status: [], widgets: [], title: null };
-    document.title = documentTitle(ext.title);
+    paintTaskbarTitle(this as unknown as TaskbarBadgeHost);
     const block = (lines: string[], cls: string, title: string) => {
       const node = el("pre", cls, lines.join("\n"));
       node.title = title;
@@ -14772,6 +14769,8 @@ export class App {
   }
 
   private renderTabs(): void {
+    // D604：本地答掉一份问卷（AskDock.answerAsk）或批准一张卡（decide）不经过 renderSessions，靠这里同步数字。
+    syncTaskbarBadge(this as unknown as TaskbarBadgeHost);
     for (const btn of Array.from(this.els.tabs.querySelectorAll<HTMLButtonElement>("button"))) {
       const key = btn.dataset.tab as Tab;
       btn.classList.toggle("on", key === this.tab);

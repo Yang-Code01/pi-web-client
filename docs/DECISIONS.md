@@ -11952,3 +11952,20 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 同段里真的同时提到「A 仓 #N 的链接」和「本仓另一个 #N 的裸 PR」时，本仓猜测卡不再出现（需要贴出本仓 URL 才会出卡）。裸号在另一条消息、同号 URL 只在上一条消息时仍不知道跨消息上下文，行为不变。
 
 **验证。** `node --experimental-strip-types --test web/tests/github-unit.mjs`（新增 / 改写 2 例：`https://github.com/acme/other/pull/669 与 PR #669` 在会话仓 `a/b` 下只留 `acme/other` 那张；`[PR #11572](…/cas3-onecas-ui/pull/11572)` 在会话仓 `dentsusoken/cas3-onecas-api` 下只留前台那张、不再补 API 猜卡）；修前该文件 22 过 2 败（实际多出 `cas3-onecas-api#11572` 猜测卡），修后 24 全过。
+## D604 待答数字：窗口标题前 `(n) ` + 安装成应用后的任务栏图标 App Badge
+
+**需求。** 需要回答的问卷、权限确认等待你处理的事，要在任务栏的浏览器上直接看到数字提示。
+
+**决定。**
+- 口径：**全部会话**的待回答问卷 + 待确认审批合计数；一份问卷、一张审批卡各算 1 件（多题问卷不拆题数）；不含非阻塞通知（notice）；提醒中心里被「静音」的会话**照样算**。数字实时随着 `ask.add/remove`、`approval.add/remove` 与本地作答 / 批准增减，归 0 完全清零。与顶栏提醒中心角标（桥端 `waiting` 数，含非阻塞通知、排除静音）是两个不同的数（D389）。
+- 两条显示通道（A / B / C 三方案原型里用户选定 A · App Badge + 标题兜底；样张在 `.scratch/badge-prototype/index.html`）：
+  - 标题：`web/src/window-title.ts` 的 `documentTitle()` 第三个参数 `pending`，>0 时在最前面加 `(n) `（`(2) 会话名 · pi`，测试实例 `(2) 测试 t1 · 会话名`，无标题会话 `(2) pi`）；0 件时完全还原。
+  - App Badge：`navigator.setAppBadge(n)`（0 件 `clearAppBadge()`；没有 `clearAppBadge` 时退回 `setAppBadge(0)`），同一数值不重复调用；不支持的浏览器 / 非安全上下文 / 调用抛错或 Promise 拒绝一律安静跳过。
+- 代码：口径在 `web/src/pending.ts` 新增 `localPending()`、`pendingNumber()`、`shownPending()` 与 `pendingTotal(sessions, currentId, local, fresh)`（`shownPending` 是「`fresh` 时当前会话以本地队列为准，否则读列表累加值」的唯一实现，`badgeOf` 与 `pendingTotal` 共用）；显示在 `web/src/taskbar-badge.ts`（`AppBadgeWriter`、`paintTaskbarTitle()`、`syncTaskbarBadge(host)`，host 是 App 的 `sessions/currentId/approvals/asks/pendingFresh/ext`，调用处用 `this as unknown as TaskbarBadgeHost`，同 `frameView()` 做法）。`App` 在 `renderSessions()` 与 `renderTabs()` 顶部调 `syncTaskbarBadge()`（前者覆盖会话列表 / 帧事件 / 切会话，后者覆盖本地答问卷 `AskDock.answerAsk` 与批准 `decide` 两条不经过 `renderSessions` 的路），`fillExt()` 用 `paintTaskbarTitle()` 重画标题。只增加调用行，不把逻辑塞回 `app.ts`（顺手把 `localCounts()` 折进 `pending.ts` 的 `localPending()`，`app.ts` 15530 → 15528 行）。
+- 时机：有待答项就一直显示，不看页面在前台还是后台；答完 / 取消即减。不随「静音」排除，不做「点一下清零」。
+
+**为什么不是只做 App Badge / 只改标题 / 用提醒中心那枚数。** 任务栏图标上的数字只有装成桌面应用（PWA 窗口）后 Badging API 才显示；普通浏览器窗口里网页改不了浏览器自己的任务栏图标，只有窗口标题（标签页 / 任务栏按钮标题 / 悬停缩略图 / Alt+Tab）可见，所以保留标题兜底。提醒中心那枚数含非阻塞通知且排除静音会话，和「正在等你动手的问卷 / 审批」不是同一个问题。数字不封顶（按真实件数写给 `setAppBadge` 与标题，系统如何截断由系统决定）。
+
+**代价 / 可改。** App Badge 只有「安装为应用」时才有可见效果（Chrome / Edge，Firefox 等静默无效果）；标题数字会挤占标签页标题最前面约 4 个字符的宽度；模块级 `AppBadgeWriter` 记住上次数值，页面里多标签同源共用一个系统角标（同值幂等，最后写的值相同）。若以后要支持「静音会话不进任务栏数字」或非阻塞通知也计数，只需改 `pendingTotal()` 的入参与调用处一处。
+
+**验证。** `npm run test:taskbar-badge`（`pending-unit` / `window-title-unit` / 新增 `taskbar-badge-unit`，共 22 项：总数口径与负数 / 缺字段 / 本地覆盖、fresh 前后差异、不改原对象、标题前缀与测试实例顺序 / 0 件还原、App Badge set / clear / 同值去重 / 降级 / 抛错吞掉）；`npm --prefix web run typecheck`、`npm run lint`、`npm run typecheck`。

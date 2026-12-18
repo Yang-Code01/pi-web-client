@@ -52,3 +52,44 @@ export function badgeSession(s: SessionState, currentId: string | null, local: P
   if (!currentId || s.id !== currentId) return s;
   return { ...s, approvals: local.approvals, asks: local.asks };
 }
+
+/** 当前会话自己的两份队列长度（`App.approvals` / `App.asks` → `PendingCounts`）。 */
+export function localPending(approvals: readonly unknown[], asks: readonly unknown[]): PendingCounts {
+  return { approvals: approvals.length, asks: asks.length };
+}
+
+/** 件数规范化：非数字当 0、负数夹 0、截断小数（标题数字与 App Badge 共用）。 */
+export function pendingNumber(value: number | string | null | undefined): number {
+  return Math.max(0, Math.trunc(Number(value) || 0));
+}
+
+/** 画一颗会话 / 合计前取那份计数：`fresh` 时当前会话换成本地队列，否则读列表累加值（D156）。 */
+export function shownPending(
+  s: SessionState,
+  currentId: string | null,
+  local: PendingCounts,
+  fresh: boolean,
+): SessionState {
+  return fresh ? badgeSession(s, currentId, local) : s;
+}
+
+/**
+ * 全部会话的「待答件数」：待回答问卷 + 待确认审批，每份问卷 / 每张审批卡各算 1 件（多题不拆）。
+ *
+ * 与顶栏提醒中心的角标**不是同一个数**：这里不含非阻塞通知、也不排除被「静音」的会话。
+ * 当前会话在 `fresh`（订阅快照已到）时换成本地队列，和左栏徽标同一份来源；快照没到之前退回
+ * 列表里的累加值（与 `badgeOf` 的 `pendingFresh` 同一套规则）。
+ */
+export function pendingTotal(
+  sessions: SessionState[],
+  currentId: string | null,
+  local: PendingCounts,
+  fresh: boolean,
+): number {
+  let total = 0;
+  for (const s of sessions) {
+    const shown = shownPending(s, currentId, local, fresh);
+    total += pendingNumber(shown.asks) + pendingNumber(shown.approvals);
+  }
+  return total;
+}
