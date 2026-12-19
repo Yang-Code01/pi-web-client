@@ -319,36 +319,46 @@ export function lanMarketRow(it: LanMarketItem, a: LanRowActions): HTMLElement {
   return row;
 }
 
-function rowName(it: LanMarketItem): HTMLElement {
-  const name = el("div", "login-name");
+function rowTags(it: LanMarketItem): string[] {
   const tags: string[] = [tr(lanTypeLabel(it.type)), `v${it.version}`];
-  if (it.needsNetwork) tags.push(tr("需联网"));
+  if (it.delivery === "git") tags.push(tr("git 载体"));
+  if (it.needsNetwork && it.delivery !== "git") tags.push(tr("需联网"));
   if (it.needsVars) tags.push(tr("需填变量"));
   if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
-  name.append(el("strong", "", it.name || it.id), el("span", "ext-kind", ` · ${tags.join(" · ")}`));
+  if (it.gitStale === "mirror") tags.push(tr("可能陈旧"));
+  if (it.gitStale === "offline") tags.push(tr("离线：可能不是最新"));
+  return tags;
+}
+
+function rowSize(it: LanMarketItem): string {
+  if (it.delivery === "archive") return formatBytes(it.size);
+  if (it.delivery === "git" && it.git) return tr("git 仓库 · commit {p1}", { p1: it.git.commit.slice(0, 12) });
+  return tr("无实体包");
+}
+
+function rowDetail(it: LanMarketItem): string {
+  return [it.description, it.category ? tr("分类：{p1}", { p1: it.category }) : "", rowSize(it)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function rowSource(it: LanMarketItem): string {
+  const who = `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`;
+  if (it.delivery === "git" && it.git) return tr("原发布者：{p1} · git 仓库：{p2}", { p1: who, p2: it.git.url });
+  return tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
+    p1: who,
+    p2: it.providerLabel || tr("本机"),
+    p3: it.sha256.slice(0, 12),
+  });
+}
+
+function rowName(it: LanMarketItem): HTMLElement {
+  const name = el("div", "login-name");
   name.append(
-    el(
-      "div",
-      "ext-desc",
-      [
-        it.description,
-        it.category ? tr("分类：{p1}", { p1: it.category }) : "",
-        it.delivery === "archive" ? formatBytes(it.size) : tr("无实体包"),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    ),
-  );
-  name.append(
-    el(
-      "div",
-      "ext-desc",
-      tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
-        p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`,
-        p2: it.providerLabel || tr("本机"),
-        p3: it.sha256.slice(0, 12),
-      }),
-    ),
+    el("strong", "", it.name || it.id),
+    el("span", "ext-kind", ` · ${rowTags(it).join(" · ")}`),
+    el("div", "ext-desc", rowDetail(it)),
+    el("div", "ext-desc", rowSource(it)),
   );
   if (it.dependencies) name.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
   if (it.notes) name.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));

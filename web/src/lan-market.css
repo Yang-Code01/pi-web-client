@@ -333,3 +333,17 @@
   background: var(--warn-bg);
   color: var(--warn);
 }
+
+/* Git 技能：设置页载体列表与发布表单里的载体勾选（issue #1027）。 */
+.git-carriers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+.git-carrier-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

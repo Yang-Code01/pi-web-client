@@ -12,20 +12,28 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { unzipSync, strFromU8 } from "fflate";
-import { agentDir, readJson, writeJson } from "./paths.ts";
-import { scanSkillEntries } from "./skills.ts";
-import { looseExtensions, mcpEntry } from "./market.ts";
-import { mcpFiles } from "./extmgr.ts";
+import { writeJson } from "./paths.ts";
+import { mcpEntry } from "./market.ts";
 import { runPiCli } from "./picli.ts";
 import type { PeerHost } from "./peer.ts";
 import { extractPayload, safeName, writePayload, zipDirectory } from "./market-zip.ts";
+import { normalizeGitRef, type MarketGitRef } from "./market-git.ts";
+import { dropLedger, installedAll, marketRoot, putLedger, writeMeta, type InstalledRecord } from "./market-store.ts";
 import { installE2eCase, normalizeE2e, packE2eCase, removeE2eCase, type MarketE2e } from "./market-e2e.ts";
+import { installGitSkill } from "./market-git-install.ts";
+import { listGitCatalog } from "./market-git-catalog.ts";
+import { cacheDirFor, gitIsAncestor } from "./market-git-remote.ts";
+import { frameOf, recordDigest } from "./market-wire.ts";
+export { marketSources, type MarketSourceItem, type MarketSources } from "./market-sources.ts";
 
 export const MARKET_SCHEMA = "pi-lan-market/1";
 const MAX_CONCURRENCY = 8;
 
+/** type 白名单：normalizeRecord 与发布入口共用；新 type 只改这一处。 */
+const MARKET_TYPES: string[] = ["skill", "extension", "mcp", "e2e"];
+
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
-export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
+export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
 
 export interface MarketRecord {
   schema: string;
@@ -51,6 +59,8 @@ export interface MarketRecord {
   config?: Record<string, unknown>;
   requiredVars?: string[];
   e2e?: MarketE2e;
+  /** git 技能才有（issue #1027 / D609）：仓库 URL + 快照时的 commit。 */
+  git?: MarketGitRef;
 }
 export interface MarketTombstone {
   schema: string;
@@ -85,17 +95,8 @@ export interface MarketPeerState extends MarketProvider {
   unsupported: boolean;
   error?: string;
 }
-export interface InstalledRecord {
-  publisher: string;
-  id: string;
-  version: number;
-  sha256: string;
-  installedAt: number;
-  scope: "global" | "project";
-  type: MarketType;
-  name: string;
-  path: string | null;
-}
+export type { InstalledRecord } from "./market-store.ts";
+
 /** 页面看到的一行：公告 + 谁有字节 + 本机是否装过。 */
 export interface MarketItem extends MarketRecord {
   key: string;
@@ -106,6 +107,8 @@ export interface MarketItem extends MarketRecord {
   hasUpdate: boolean;
   needsNetwork: boolean;
   needsVars: boolean;
+  /** 已装 git 技能来自镜像（可能陈旧）或本地缓存（离线，可能不是最新）。 */
+  gitStale?: "mirror" | "offline";
 }
 export interface MarketList {
   items: MarketItem[];
@@ -113,12 +116,14 @@ export interface MarketList {
   self: { nodeId: string; nickname: string; hostname: string };
   generatedAt: number;
   truncated: boolean;
+  gitErrors?: string[];
 }
 
 const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const sha = (buf: Buffer): string => crypto.createHash("sha256").update(buf).digest("hex");
 const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id}`;
+
 /** 比较 (version, at)，墓碑与公告共用一个单调序（D248 R7）。 */
 function rank(r: { version: number; at: number }): [number, number] {
   return [num(r.version), num(r.at)];
@@ -130,15 +135,15 @@ function newer(a: { version: number; at: number }, b: { version: number; at: num
 }
 
 function normalizeRecord(raw: any): MarketRecord {
-  // `raw` 是页面 / 别的节点送来的任意 JSON。只把 `e2e` 那一块先收窄成 `unknown`：这个文件的
+  // `raw` 是页面 / 别的节点送来的任意 JSON。只把 `e2e` / `git` 那一块先收窄成 `unknown`：这个文件的
   // `no-unsafe-member-access` 抑制额度是满的，在 `raw` 上多读一次就会把该规则的旧违规全报出来。
-  const extra = raw as { e2e?: unknown } | null | undefined;
+  const extra = raw as { e2e?: unknown; git?: unknown } | null | undefined;
   return {
     schema: MARKET_SCHEMA,
     action: "publish",
     publisher: str(raw?.publisher, 200),
     id: str(raw?.id, 200),
-    type: (["skill", "extension", "mcp", "e2e"].includes(raw?.type) ? raw.type : "skill") as MarketType,
+    type: (MARKET_TYPES.includes(raw?.type) ? raw.type : "skill") as MarketType,
     name: str(raw?.name, 300),
     description: str(raw?.description, 4000),
     version: num(raw?.version) || 1,
@@ -146,7 +151,7 @@ function normalizeRecord(raw: any): MarketRecord {
     nickname: str(raw?.nickname, 200),
     hostname: str(raw?.hostname, 200),
     at: num(raw?.at) || 0,
-    delivery: (["archive", "source-ref", "config-fragment"].includes(raw?.delivery)
+    delivery: (["archive", "source-ref", "config-fragment", "git"].includes(raw?.delivery)
       ? raw.delivery
       : "archive") as MarketDelivery,
     size: num(raw?.size),
@@ -164,6 +169,7 @@ function normalizeRecord(raw: any): MarketRecord {
       ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
       : undefined,
     e2e: normalizeE2e(extra?.e2e),
+    git: normalizeGitRef(extra?.git),
   };
 }
 function normalizeTomb(raw: any): MarketTombstone {
@@ -176,68 +182,6 @@ function normalizeTomb(raw: any): MarketTombstone {
     at: num(raw?.at) || 0,
   };
 }
-/** 无字节条目（source-ref / config-fragment）的 sha256：规范 manifest JSON 去掉 sha256 字段。 */
-export function recordDigest(rec: MarketRecord): string {
-  const { sha256: _ignored, ...rest } = rec;
-  return sha(Buffer.from(JSON.stringify(rest), "utf8"));
-}
-
-/* ---------------------------------------------------------------- 落盘账本 */
-
-/**
- * 市场自己的安装根。生产里 PI_WEB_STATE 不设，落 agentDir()（pi 会扫描到）。
- * 多开测试环境给每个实例注入不同的 PI_WEB_STATE，用它隔开三台机器的已安装状态，
- * 免得三份 bridge 共用同一个 ~/.pi/agent 导致「A 装了 B 也显示已装」。
- */
-function marketRoot(scope: "global" | "project", cwd: string | null): string {
-  if (scope === "project") return path.join(cwd || process.cwd(), ".pi");
-  const state = process.env.PI_WEB_STATE;
-  return state ? path.join(path.resolve(state), "market-home") : agentDir();
-}
-function ledgerPath(scope: "global" | "project", cwd: string | null): string {
-  return path.join(marketRoot(scope, cwd), "market-installed.json");
-}
-function readLedger(file: string): InstalledRecord[] {
-  const rows = readJson<unknown>(file, []);
-  return Array.isArray(rows) ? (rows as InstalledRecord[]) : [];
-}
-export function installedAll(cwd: string | null): InstalledRecord[] {
-  return [...readLedger(ledgerPath("global", cwd)), ...readLedger(ledgerPath("project", cwd))];
-}
-function putLedger(scope: "global" | "project", cwd: string | null, rec: InstalledRecord): void {
-  const file = ledgerPath(scope, cwd);
-  const rows = readLedger(file).filter((r) => keyOf(r.publisher, r.id) !== keyOf(rec.publisher, rec.id));
-  rows.push(rec);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeJson(file, rows);
-}
-function dropLedger(cwd: string | null, publisher: string, id: string): InstalledRecord[] {
-  const hit: InstalledRecord[] = [];
-  for (const scope of ["global", "project"] as const) {
-    const file = ledgerPath(scope, cwd);
-    const rows = readLedger(file);
-    const found = rows.find((r) => keyOf(r.publisher, r.id) === keyOf(publisher, id));
-    if (found) {
-      hit.push(found);
-      writeJson(
-        file,
-        rows.filter((r) => r !== found),
-      );
-    }
-  }
-  return hit;
-}
-function writeMeta(dir: string, rec: InstalledRecord): void {
-  writeJson(path.join(dir, ".market-meta.json"), {
-    publisher: rec.publisher,
-    id: rec.id,
-    version: rec.version,
-    sha256: rec.sha256,
-    installedAt: rec.installedAt,
-    scope: rec.scope,
-  });
-}
-
 /* ---------------------------------------------------------------- 清单拉取与合并 */
 
 interface OnlineNode extends MarketProvider {
@@ -284,6 +228,8 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       self: false,
     });
   }
+  // git 仓库枚举与逐节点拉清单互不依赖，同时跑；下面合并时再 await。
+  const gitCatalogPromise = listGitCatalog(host);
   // 8 并发，慢节点不拖住整张清单。
   const results: Awaited<ReturnType<typeof fetchManifest>>[] = [];
   for (let i = 0; i < nodes.length; i += MAX_CONCURRENCY) {
@@ -327,8 +273,14 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       addr: r.node.addr,
       port: r.node.port,
     };
-    for (const raw of r.manifest.published ?? []) consider(normalizeRecord(raw), false, normalizeRecord(raw), null);
-    for (const raw of r.manifest.tombstones ?? []) consider(normalizeTomb(raw), true, null, normalizeTomb(raw));
+    for (const raw of r.manifest.published ?? []) {
+      const rec = normalizeRecord(raw);
+      consider(rec, false, rec, null);
+    }
+    for (const raw of r.manifest.tombstones ?? []) {
+      const tomb = normalizeTomb(raw);
+      consider(tomb, true, null, tomb);
+    }
     for (const b of r.manifest.blobs ?? []) {
       if (!/^[0-9a-f]{64}$/.test(String(b.sha256 ?? ""))) continue;
       const k = keyOf(String(b.publisher ?? ""), String(b.id ?? "")) + "\u0000" + String(b.sha256);
@@ -338,6 +290,8 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
     }
   }
 
+  const gitCatalog = await gitCatalogPromise;
+  for (const rec of gitCatalog.records) consider(rec, false, rec, null);
   const installed = installedAll(cwd);
   const items: MarketItem[] = [];
   for (const [key, w] of winners) {
@@ -347,6 +301,8 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
     const providers = rec.delivery === "archive" && rec.size > 0 ? (blobs.get(blobKey)?.providers ?? []) : [];
     const mine = installed.find((r) => keyOf(r.publisher, r.id) === key);
     const needsVars = rec.type === "mcp" && (rec.requiredVars?.length ?? 0) > 0;
+    const isGit = rec.delivery === "git";
+    const gitStale = mine?.gitSource === "mirror" || mine?.gitSource === "offline" ? mine.gitSource : undefined;
     items.push({
       ...rec,
       key,
@@ -354,11 +310,23 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       providerLabel: providers.length ? `${providers[0].nickname || providers[0].hostname || providers[0].addr}` : "—",
       installed: Boolean(mine),
       installedVersion: mine?.version ?? null,
-      hasUpdate: Boolean(mine && rec.version > mine.version),
-      needsNetwork: rec.delivery === "source-ref" || rec.requiresNetwork === true,
+      hasUpdate: Boolean(
+        mine && (isGit && rec.git && mine.git ? rec.git.commit !== mine.git.commit : rec.version > mine.version),
+      ),
+      needsNetwork: rec.delivery === "source-ref" || isGit || rec.requiresNetwork === true,
       needsVars,
+      ...(gitStale ? { gitStale } : {}),
     });
   }
+  await Promise.all(
+    items.map(async (it) => {
+      if (it.delivery !== "git" || !it.installed || !it.hasUpdate || !it.git) return;
+      const mine = installed.find((r) => keyOf(r.publisher, r.id) === it.key);
+      if (!mine?.git) return;
+      const ahead = await gitIsAncestor(cacheDirFor(mine.publisher, mine.id.trim()), mine.git.commit, it.git.commit);
+      if (ahead === false) it.hasUpdate = false;
+    }),
+  );
   items.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 
   // R7：把在线节点清单里见过、本机还没有的墓碑回灌本机 peer。
@@ -399,65 +367,8 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
     self: { nodeId: self.nodeId, nickname: self.nickname, hostname: self.hostname },
     generatedAt: Date.now(),
     truncated,
+    ...(gitCatalog.errors.length ? { gitErrors: gitCatalog.errors } : {}),
   };
-}
-
-/* ---------------------------------------------------------------- 已安装来源（一键发布） */
-
-export interface MarketSourceItem {
-  id: string;
-  name: string;
-  description: string;
-  path: string;
-  scope: string;
-  kind: string;
-}
-export interface MarketSources {
-  skills: MarketSourceItem[];
-  extensions: MarketSourceItem[];
-  mcp: MarketSourceItem[];
-}
-
-/** 「从已安装发布」的候选：技能目录、loose 扩展、mcp.json 里的服务。 */
-export function marketSources(cwd: string | null): MarketSources {
-  const skills: MarketSourceItem[] = scanSkillEntries(cwd).map((s) => ({
-    id: s.name,
-    name: s.name,
-    description: s.description,
-    path: s.path ?? "",
-    scope: s.source,
-    kind: "skill",
-  }));
-  const extensions: MarketSourceItem[] = looseExtensions(cwd)
-    .filter((x) => x.scope !== "builtin")
-    .map((x) => ({
-      id: x.id,
-      name: x.label,
-      description: x.how,
-      scope: x.scope,
-      kind: "extension",
-      path: path.join(
-        x.scope === "project" ? path.join(cwd || process.cwd(), ".pi") : marketRoot("global", cwd),
-        "extensions",
-        x.id,
-      ),
-    }));
-  const mcp: MarketSourceItem[] = [];
-  for (const file of mcpFiles(cwd)) {
-    const json = readJson<{ mcpServers?: Record<string, Record<string, unknown>> }>(file, {});
-    const servers = json.mcpServers ?? {};
-    for (const name of Object.keys(servers)) {
-      mcp.push({
-        id: name,
-        name,
-        description: String(servers[name]?.command ?? servers[name]?.url ?? ""),
-        path: file,
-        scope: file.includes(`${path.sep}.pi${path.sep}`) ? "project" : "global",
-        kind: "mcp",
-      });
-    }
-  }
-  return { skills, extensions, mcp };
 }
 
 /* ---------------------------------------------------------------- 发布 / 删除 */
@@ -474,12 +385,6 @@ export interface PublishInput {
   };
   scope: "global" | "project";
   cwd: string | null;
-}
-function frameOf(manifest: unknown, zip: Buffer<ArrayBufferLike>): Buffer<ArrayBufferLike> {
-  const json = Buffer.from(JSON.stringify(manifest), "utf8");
-  const head = Buffer.alloc(4);
-  head.writeUInt32BE(json.length, 0);
-  return Buffer.concat([head, json, zip]);
 }
 /** MCP 配置片段：去掉本机私密值，只留 ${VAR} 占位符，并列出需要填的变量。 */
 function mcpFragment(file: string, name: string): { config: Record<string, unknown>; requiredVars: string[] } {
@@ -511,7 +416,7 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
     cfg.env = env.map((s) => {
       const t = String(s);
       const k = t.split("=")[0];
-      if (/\$\{/.test(t)) {
+      if (t.includes("${")) {
         const m = /\$\{([A-Za-z_][\w]*)\}/.exec(t);
         if (m) vars.add(m[1]);
       }
@@ -519,7 +424,7 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
     });
   else if (env && typeof env === "object") {
     const out: Record<string, string> = {};
-    for (const k of Object.keys(env as Record<string, unknown>)) {
+    for (const k of Object.keys(env)) {
       vars.add(k);
       out[k] = `\${${k}}`;
     }
@@ -575,9 +480,8 @@ export async function marketPublish(
   // 内部 zip 包（`e2e.upload`）以包里的 manifest.json 为准，调用方参数只补缺；一键发布反过来让表单覆盖推导值。
   // 发布者 / 昵称 / 主机名 / 时间 / 版本一律不采信包里写死的值（协议 §6）。
   const merged: Record<string, unknown> = manual ? { ...input.item, ...supplied } : { ...supplied, ...input.item };
-  const type = (
-    ["skill", "extension", "mcp", "e2e"].includes(String(merged.type)) ? merged.type : "skill"
-  ) as MarketType;
+  const type = (MARKET_TYPES.includes(String(merged.type)) ? merged.type : "skill") as MarketType;
+  // 发布白名单故意不含 "git"：git 条目走枚举 + 双写（PR③④），不从 zip 发布流进来。
   const delivery = (
     ["archive", "source-ref", "config-fragment"].includes(String(merged.delivery)) ? merged.delivery : "archive"
   ) as MarketDelivery;
@@ -691,12 +595,31 @@ export async function marketInstall(
   scope: "global" | "project",
   vars: Record<string, string>,
   onProgress?: (text: string) => void,
-): Promise<{ ok: boolean; error?: string; name?: string }> {
+): Promise<{
+  ok: boolean;
+  error?: string;
+  name?: string;
+  source?: "primary" | "mirror" | "offline";
+  commit?: string;
+  git?: MarketGitRef;
+}> {
   const say = onProgress ?? (() => {});
   // 不信任页面传来的条目：重新拉一次清单，按合并后的公告裁决。
   const list = await marketList(host, cwd);
   const item = list.items.find((x) => x.key === keyOf(publisher, id));
   if (!item) return { ok: false, error: "这个条目已经被删除或看不到了，刷新后再试" };
+  if (item.delivery === "git") {
+    const out = await installGitSkill(item, cwd, scope, say);
+    return out.ok
+      ? {
+          ok: true,
+          name: item.name || safeName(item.id),
+          source: out.source,
+          commit: out.commit,
+          git: out.git,
+        }
+      : { ok: false, error: out.error ?? "安装 git 技能失败" };
+  }
   say("正在从在线节点取包字节…");
   let zip: Buffer<ArrayBufferLike> = Buffer.alloc(0);
   let usedProvider: MarketProvider | null = null;
@@ -799,9 +722,10 @@ function itemToRecord(item: MarketItem): MarketRecord {
     hasUpdate: _u,
     needsNetwork: _n,
     needsVars: _nv,
+    gitStale: _gs,
     ...rec
   } = item;
-  return rec as MarketRecord;
+  return rec;
 }
 
 /** 撤掉账本里的一条；返回失败原因（空串 = 成功）。MCP 只撤自己写过的那一个服务。 */

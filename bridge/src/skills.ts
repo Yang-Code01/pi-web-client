@@ -29,37 +29,57 @@ function readUsage(): UsageMap {
 }
 
 /**
- * Minimal frontmatter reader: only `name` and `description` matter here. It follows YAML for the
- * shapes skills actually use: a plain one-liner, a quoted string, and a block scalar (`>` folds to
- * spaces, `|` keeps the line breaks) — long descriptions are routinely written as `description: >`.
+ * Minimal frontmatter reader. Beyond pi's own `name` / `description` it also reads the two market
+ * metadata fields (issue #1027: `category` / `dependencies`, one-to-one with the 市场页 form) — the
+ * git 技能 route keeps market metadata in SKILL.md so it evolves with the content in one commit.
+ * It follows YAML for the shapes skills actually use: a plain one-liner, a quoted string, and a
+ * block scalar (`>` folds to spaces, `|` keeps the line breaks) — long descriptions are routinely
+ * written as `description: >`.
  */
-export function frontmatter(text: string): { name?: string; description?: string } {
+export interface SkillFrontmatter {
+  name?: string;
+  description?: string;
+  category?: string;
+  dependencies?: string;
+}
+function blockValue(lines: string[], at: number, marker: string): string {
+  const block: string[] = [];
+  for (let j = at + 1; j < lines.length; j++) {
+    const line = lines[j];
+    if (line.trim() && !/^\s/.test(line)) break; // dedent ends the block
+    block.push(line.trim());
+  }
+  while (block.length && !block[block.length - 1]) block.pop();
+  return marker.startsWith(">") ? block.join(" ").replace(/\s+/g, " ").trim() : block.join("\n").trim();
+}
+
+function unquoteInline(inline: string): string {
+  if (inline.length >= 2 && inline.startsWith('"') && inline.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(inline);
+      if (typeof parsed === "string") return parsed;
+    } catch {
+      /* 非法双引号就退回最小 reader 的剥引号结果 */
+    }
+  }
+  return inline.replace(/^["']|["']$/g, "");
+}
+
+export function frontmatter(text: string): SkillFrontmatter {
   // BOM 与开头空行是编辑器常见的手抖；它们不影响 frontmatter 的意思，却会把 startsWith 坑掉。
   const src = text.replace(/^\uFEFF/, "").replace(/^(?:[ \t]*\r?\n)+/, "");
   if (!src.startsWith("---")) return {};
   const end = src.indexOf("\n---", 3);
   if (end < 0) return {};
   const lines = src.slice(3, end).split(/\r?\n/);
-  const out: { name?: string; description?: string } = {};
+  const out: SkillFrontmatter = {};
   for (let i = 0; i < lines.length; i++) {
     // Top-level keys only: a nested `name:` inside `metadata:` is not this skill's name.
-    const m = /^(name|description):\s*(.*)$/.exec(lines[i]);
+    const m = /^(name|description|category|dependencies):\s*(.*)$/.exec(lines[i]);
     if (!m) continue;
-    const key = m[1] as "name" | "description";
+    const key = m[1] as keyof SkillFrontmatter;
     const inline = m[2].trim();
-    if (/^[>|][+-]?$/.test(inline)) {
-      const block: string[] = [];
-      for (let j = i + 1; j < lines.length; j++) {
-        const line = lines[j];
-        if (line.trim() && !/^\s/.test(line)) break; // dedent ends the block
-        block.push(line.trim());
-      }
-      while (block.length && !block[block.length - 1]) block.pop();
-      const value = inline.startsWith(">") ? block.join(" ").replace(/\s+/g, " ").trim() : block.join("\n").trim();
-      if (value) out[key] = value;
-      continue;
-    }
-    const value = inline.replace(/^["']|[\"']$/g, "");
+    const value = /^[>|][+-]?$/.test(inline) ? blockValue(lines, i, inline) : unquoteInline(inline);
     if (value) out[key] = value;
   }
   return out;

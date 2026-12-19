@@ -18,7 +18,16 @@ export const MARKET_CACHE_SOFT_LIMIT = 2 * 1024 * 1024 * 1024;
 /** GET /market/manifest 响应体积上限，超了按 at 丢最旧的公告并置 truncated。 */
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 
-export type MarketDelivery = "archive" | "source-ref" | "config-fragment";
+export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
+
+/**
+ * git 载体元数据（issue #1027 / D609）：仓库 URL + 当时的 commit。
+ * peer 不能 import bridge（依赖方向白名单），所以与 bridge/src/market-git.ts 各维一份，形状一致。
+ */
+export interface MarketGitRef {
+  url: string;
+  commit: string;
+}
 export type MarketType = "skill" | "extension" | "mcp" | "e2e";
 
 /** `type: "e2e"` 公告里那个可选的索引对象（D561 / 协议 §6）：只为了让「没装也能浏览」。 */
@@ -57,6 +66,8 @@ export interface MarketRecord {
   config?: Record<string, unknown>;
   requiredVars?: string[];
   e2e?: MarketE2e;
+  /** git 技能才有（issue #1027）：仓库 URL + 快照时的 commit。 */
+  git?: MarketGitRef;
 }
 
 export interface MarketTombstone {
@@ -170,6 +181,35 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
   };
 }
 
+/**
+ * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
+ * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
+ * 与 bridge/src/market-git.ts 同形状：依赖方向白名单不许 peer import bridge，两处改一处必须改两处。
+ */
+function safeGitUrl(raw: unknown): string {
+  const url = typeof raw === "string" ? raw.trim().slice(0, 2000) : "";
+  if (!url || url.startsWith("-") || /\s/.test(url)) return "";
+  if (/^(https?|ssh|git):\/\//i.test(url)) {
+    if (!/^(https?|ssh|git):\/\/[^/\s]+/i.test(url)) return "";
+    try {
+      const u = new URL(url);
+      return u.hostname ? url : "";
+    } catch {
+      return "";
+    }
+  }
+  return /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$/.test(url) ? url : "";
+}
+
+export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as { url?: unknown; commit?: unknown };
+  const url = safeGitUrl(o.url);
+  const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
+  if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
+  return { url, commit };
+}
+
 /** 把任意 manifest 规整成一条 publish 公告（补齐默认字段，防止镜像转发时缺列）。 */
 export function normalizeRecord(raw: any): MarketRecord {
   return {
@@ -185,7 +225,7 @@ export function normalizeRecord(raw: any): MarketRecord {
     nickname: str(raw.nickname, 200),
     hostname: str(raw.hostname, 200),
     at: num(raw.at) || Date.now(),
-    delivery: (["archive", "source-ref", "config-fragment"].includes(raw.delivery)
+    delivery: (["archive", "source-ref", "config-fragment", "git"].includes(raw.delivery)
       ? raw.delivery
       : "archive") as MarketDelivery,
     size: num(raw.size),
@@ -200,6 +240,9 @@ export function normalizeRecord(raw: any): MarketRecord {
       ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
       : undefined,
     e2e: normalizeE2eIndex(raw as { e2e?: unknown } | null | undefined),
+    // 双写落地（issue #1027）：git 条目进 manifest 存储时 git 字段必须留活，
+    // 否则 ingest 一过就把 url + commit 洗掉，列表永远携不到它。
+    git: normalizeGitRef((raw as { git?: unknown } | null | undefined)?.git),
   };
 }
 

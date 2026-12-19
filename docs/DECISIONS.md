@@ -12033,3 +12033,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么不是改用 `@mermaid-js/layout-elk` 或把 `doc` 强行设 true。** ELK 需要额外引入大依赖包，现阶段 `mermaid` 内置 `dagre` + `basis` 曲线与配色调优已足够清晰；而把聊天气泡强行当 `doc: true` 会连带改变标题层级与 frontmatter 行为，只放宽已闭合的 `mermaid` 围栏影响最小。
 
 **验证。** `npm run test:mermaid`（Chromium：类图 / 时序图 / flowchart `<br>` 与 `<colgroup>` / D483 零外链请求 / 聊天气泡已闭合围栏出图 / 流式未闭合围栏保留 `<pre>` / 3 个工具角标 / 点击打开全屏查看器含 9+ 控件与关闭，顺带修好 D500 后遗留的 `:scope > .md-code > pre` 断言）。真 Chromium 截图对比核对过内联图与全屏查看器：边标签文字清晰不截断、右下角十字控件不遮挡节点。
+
+## D609 局域网市场的技能改走 git 载体分发：多人协作维护同一技能（issue #1027 / 用户 2026-12-13「有没有办法改成 git 类似的方式管理？……多人协作维护同一技能」）
+
+**背景。** v1（`pi-lan-market/1`）是「公告 + zip 字节」：同 `(publisher, id)` 只能原发布者线性推进（发布时 version 强制 `maxSeen+1`），冲突模型是「最新版赢、旧的丢」。别人想改一版只能另起 `(publisher', id)`，永远合不回来；没有历史、没有签名、没有分叉。用户要的是**多人协作维护同一技能**——分支、合并、回滚、可审计，这些是 git 的本职，自造不划算。
+
+**决定**（设计共识经三轮 grill 逐题敲定；设计稿在 `docs/lan-market-git-skills.md`，实现见 issue #1027 / PR #1028）。
+
+- **范围**：只做 `skill`（extension 顺带可能；mcp / e2e 维持 v1）。v1 zip 公告流原样保留，市场页两条目录并存，旧节点按协议 §9 分流。
+- **仓库**：一个技能 = 一个仓库，仓库名 = 技能 id；每团队一个固定 Gitea 组织，市场页按组织枚举。首发时 bridge 用 PAT 在主载体自动建仓，组织不存在时提示先建。
+- **元数据**：`SKILL.md` YAML frontmatter 与市场页字段一一对应（name / description / category / dependencies），随内容同一 commit 演进；不用 Gitea 仓库字段（无历史）。
+- **拓扑**：主载体 = 创建者首发所在的 Gitea 实例；从载体 = 其余实例上的 Gitea mirror 仓库（原生 pull-mirror，同步白拿）。发布 = push 主 + 触发从同步一次。主挂：发布报错、安装落从并标「可能陈旧」。不做「每技能显式指定主」——「谁是主」易变会产生双主分叉。
+- **权限**：维护者名单 = Gitea 仓库协作者，bridge 不自建名单；凭据 = 每人 PAT，dpapi 加密存设置页。拒绝共享令牌与机器级 deploy key（摧毁审计，与协作目标矛盾）。
+- **安装 / 更新**：clone 默认分支、账本记 commit；更新 = 远端 HEAD 领先即提示。不钉 tag（忘打 tag 就发不出去）。全部载体不可达时允许本地缓存重装旧 commit，标「离线：可能不是最新」。
+- **下架**：Gitea archive 仓库，市场页不列；unarchive 复活；不在协议里发明墓碑。枚举结果双写进本机 manifest，仓库不再枚举到时写 delete 墓碑清理残留。
+
+**为什么值得打破零中心。** v1 的两条根基是零中心服务与零配置。这个方案两条都破（要 Gitea 常驻、每台安装机要访问 Gitea + 存 PAT），换的是 git 全套协作能力与「冲突解决从分发时挪回开发时」。团队场景下 Gitea 单机部署成本低（`bridge/src/git.ts` / `gitops.ts` 已有 git CLI 封装，git 依赖不是新负担）；单人自用场景继续用 v1，两条路并存互不影响。
+
+**验证。** `npm run test:market-git`（协议/存储、安装更新与离线缓存、假 Gitea 发布/mirror/枚举双写）；`npm run typecheck`（bridge/peer/web + size-budget + docs:check + i18n）；`npm run lint`。

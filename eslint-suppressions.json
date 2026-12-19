@@ -916,7 +916,7 @@
       "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 161
+      "count": 157
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
@@ -928,13 +928,13 @@
       "count": 83
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 188
+      "count": 178
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 37
+      "count": 34
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 933
+      "count": 909
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -1197,17 +1197,11 @@
     }
   },
   "bridge/src/market-lan.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-empty-function": {
       "count": 2
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 9
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2
@@ -1217,12 +1211,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 45
-    },
-    "@typescript-eslint/prefer-includes": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1
@@ -1968,9 +1956,6 @@
   },
   "bridge/src/skills.ts": {
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
-    "no-useless-escape": {
       "count": 1
     }
   },
@@ -3607,7 +3592,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 12
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 7

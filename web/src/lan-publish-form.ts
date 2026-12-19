@@ -7,8 +7,10 @@
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
+import type { LanGitConfigView } from "./market-git-settings.ts";
 
 export interface LanPublishState {
+  kind: "installed" | "git";
   source: string;
   id: string;
   name: string;
@@ -16,6 +18,8 @@ export interface LanPublishState {
   description: string;
   version: number;
   scope: "global" | "project";
+  /** kind=git 时勾选的载体 id；未给时默认全部有 PAT 的载体。 */
+  carrierIds?: string[];
 }
 
 export interface LanPublishSources {
@@ -28,6 +32,8 @@ export interface LanPublishOpts {
   /** 上一次填的内容（面板每次重画都从它恢复）。 */
   state: LanPublishState | null;
   sources: LanPublishSources;
+  /** 设置页里配的 git 载体与固定组织；null = 还没读回来 / 没配。 */
+  gitConfig?: LanGitConfigView | null;
   /** 当前的「装到」：表单改它时通过 `onScope` 回给调用方。 */
   scope: "global" | "project";
   /** 当前会话有 cwd 才能选「装到当前项目」。 */
@@ -38,17 +44,24 @@ export interface LanPublishOpts {
   row: (label: string, input: HTMLElement) => HTMLElement;
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
+  repaint: () => void;
   submit: () => void;
 }
 
-/** 从已安装一键发布到局域网市场。 */
+/** 从已安装一键发布到局域网市场 / 发布技能到 Git 载体。 */
 export function lanPublishForm(o: LanPublishOpts): HTMLElement {
   return new PublishForm(o).render();
 }
 
-/** 表单本体：控件一次性建好，渲染来源下拉与元数据行。 */
+function kindOf(value: string): LanPublishState["kind"] {
+  if (value === "git") return "git";
+  return "installed";
+}
+
+/** 表单本体：控件一次性建好，渲染发布方式、来源下拉与元数据行。 */
 class PublishForm {
   private readonly o: LanPublishOpts;
+  private kind = el("select", "ns-input");
   private source = el("select", "ns-input");
   private id = el("input", "ns-input");
   private name = el("input", "ns-input");
@@ -58,14 +71,22 @@ class PublishForm {
   private scope = el("select", "ns-input");
   private sourceMap = new Map<string, LanMarketSource>();
   private lastSource = "";
+  private gitCarrierIds: string[] = [];
 
   constructor(o: LanPublishOpts) {
     this.o = o;
+    const carriers = o.gitConfig?.carriers ?? [];
+    const allowed = new Set(carriers.filter((c) => c.hasToken).map((c) => c.id));
+    const saved = o.state?.carrierIds;
+    if (!carriers.length) this.gitCarrierIds = [];
+    else if (saved) this.gitCarrierIds = saved.filter((id) => allowed.has(id));
+    else this.gitCarrierIds = [...allowed];
   }
 
   private get saved(): LanPublishState {
     return (
       this.o.state ?? {
+        kind: "installed",
         source: "",
         id: "",
         name: "",
@@ -89,6 +110,14 @@ class PublishForm {
         tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"),
       ),
     );
+    this.kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("发布技能到 Git 载体"), "git"));
+    this.kind.value = this.saved.kind;
+    this.kind.onchange = () => {
+      this.sync();
+      this.fillSources();
+      o.repaint();
+    };
+    wrap.append(o.row(tr("发布方式"), this.kind));
     this.setupInputs();
     this.fillSources();
     if (this.saved.source && this.sourceMap.has(this.saved.source)) this.source.value = this.saved.source;
@@ -100,9 +129,9 @@ class PublishForm {
       o.row(tr("名称"), this.name),
       o.row(tr("分类"), this.category),
       o.row(tr("描述"), this.description),
-      o.row(tr("版本"), this.version),
-      o.row(tr("装到"), this.scope),
     );
+    if (this.kind.value === "git") wrap.append(this.gitCarrierPicker());
+    else wrap.append(o.row(tr("版本"), this.version), o.row(tr("装到"), this.scope));
     const submit = el("button", "btn primary", tr("发布"));
     submit.disabled = o.ro || o.busy;
     submit.onclick = () => {
@@ -147,15 +176,18 @@ class PublishForm {
     };
   }
 
-  /** 「来源」下拉：列已安装的技能 / 扩展 / MCP。 */
+  /** 「来源」下拉：列已安装的技能 / 扩展 / MCP；Git 载体只发技能。 */
   private fillSources(): void {
     this.source.replaceChildren();
     this.sourceMap.clear();
-    const groups: [string, LanMarketSource[]][] = [
-      [tr("技能"), this.o.sources.skills],
-      [tr("扩展"), this.o.sources.extensions],
-      [tr("MCP 服务"), this.o.sources.mcp],
-    ];
+    const groups: [string, LanMarketSource[]][] =
+      this.kind.value === "git"
+        ? [[tr("技能"), this.o.sources.skills]]
+        : [
+            [tr("技能"), this.o.sources.skills],
+            [tr("扩展"), this.o.sources.extensions],
+            [tr("MCP 服务"), this.o.sources.mcp],
+          ];
     for (const [label, list] of groups) {
       for (const s of list) {
         const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
@@ -178,8 +210,37 @@ class PublishForm {
     if (!curId || curId === prev?.id) this.id.value = next.id;
   }
 
+  /** git 发布要选载体：默认勾选全部已配 PAT 的；没有配置时给一句该去哪儿配。 */
+  private gitCarrierPicker(): HTMLElement {
+    const box = el("div", "git-carriers");
+    const cfg = this.o.gitConfig;
+    if (!cfg?.carriers.length) {
+      box.append(el("div", "settings-hint", tr("还没配置 Git 载体与组织（设置 → 插件与 MCP → Git 技能载体）。")));
+      return box;
+    }
+    box.append(el("div", "settings-hint", tr("固定组织：{p1}", { p1: cfg.org || tr("未填写") })));
+    for (const c of cfg.carriers) {
+      const line = el("label", "git-carrier-row");
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = this.gitCarrierIds.includes(c.id);
+      cb.disabled = !c.hasToken;
+      cb.onchange = () => {
+        if (cb.checked) {
+          if (!this.gitCarrierIds.includes(c.id)) this.gitCarrierIds.push(c.id);
+        } else this.gitCarrierIds = this.gitCarrierIds.filter((id) => id !== c.id);
+        this.sync();
+      };
+      line.append(cb, el("span", "", c.hasToken ? c.url : tr("{p1}（未配置 PAT）", { p1: c.url })));
+      box.append(line);
+    }
+    return box;
+  }
+
   private sync(): void {
+    const kind = kindOf(this.kind.value);
     this.o.onState({
+      kind,
       source: this.source.value,
       id: this.id.value.trim(),
       name: this.name.value.trim(),
@@ -187,6 +248,9 @@ class PublishForm {
       description: this.description.value.trim(),
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
+      ...(kind === "git" && (this.o.gitConfig?.carriers.length ?? 0) > 0
+        ? { carrierIds: [...this.gitCarrierIds] }
+        : {}),
     });
   }
 }

@@ -20,6 +20,7 @@ import {
 import type { LanE2eFilter, LanMarketE2eGroup } from "./lan-market-query.ts";
 import { lanPublishForm, type LanPublishState } from "./lan-publish-form.ts";
 import type { LanMarketItem, LanMarketPeer, LanMarketSource } from "./ext-manager.ts";
+import type { LanGitConfigView } from "./market-git-settings.ts";
 
 export interface LanPaneFilter<T> {
   filter: T;
@@ -37,6 +38,7 @@ export interface LanMarketPageCtx {
     self: { nodeId: string; nickname: string; hostname: string } | null;
     truncated?: boolean;
     error?: string;
+    gitErrors?: string[];
     loading?: boolean;
   };
   sources: {
@@ -46,6 +48,7 @@ export interface LanMarketPageCtx {
     loaded?: boolean;
     inflight?: string | null;
   };
+  gitConfig?: LanGitConfigView | null;
   sub: LanSub;
   onSub: (v: LanSub) => void;
   onRefresh: () => void;
@@ -72,6 +75,7 @@ export interface LanMarketPageCtx {
     formRow: (label: string, input: HTMLElement) => HTMLElement;
     onState: (p: LanPublishState) => void;
     onScope: (v: "global" | "project") => void;
+    repaint: () => void;
     submit: () => void;
   };
 }
@@ -95,6 +99,9 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
         onRefresh: ctx.onRefresh,
       }),
     );
+    if (ctx.state.gitErrors?.length) {
+      host.append(el("div", "takeover warn", tr("git 载体读取失败：{p1}", { p1: ctx.state.gitErrors.join("; ") })));
+    }
   }
   host.append(lanSubtabs(ctx.sub, ctx.onSub));
   if (ctx.sub === "library") {
@@ -145,6 +152,7 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
     lanPublishForm({
       state: ctx.publish.state,
       sources: ctx.sources,
+      gitConfig: ctx.gitConfig,
       scope: ctx.publish.scope,
       hasCwd: ctx.publish.hasCwd,
       ro: acts.ro,
@@ -152,6 +160,7 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
       row: ctx.publish.formRow,
       onState: ctx.publish.onState,
       onScope: ctx.publish.onScope,
+      repaint: ctx.publish.repaint,
       submit: ctx.publish.submit,
     }),
   );
