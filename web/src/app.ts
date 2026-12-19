@@ -1043,7 +1043,6 @@ export class App {
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
   /** D81 扩展 manager state. #290: 只有 `chrome` 一份真源（扩展开关就是 `chrome.ext`），没有旧布尔。 */
   private uiPrefs: PageUiPrefs = { chrome: {}, labels: true, panelTabs: {} };
-  /** ext-manager.ts */
   private readonly extMgr = new ExtManager(this.hostExtManager());
 
   private hostExtManager(): ExtManagerHost {
@@ -1078,6 +1077,7 @@ export class App {
         return app.session;
       },
       setSheet: (...a) => this.setSheet(...a),
+      openSettings: (tab) => this.openSettingsSheet(tab),
       get settingsTab() {
         return app.settingsTab;
       },

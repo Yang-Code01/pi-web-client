@@ -28,6 +28,9 @@ export interface MarketGitSettingsOpts {
   state: LanGitConfigView | null;
   error?: string | null;
   busy?: boolean;
+  /** 从发布弹窗「去设置」跳过来时为 true：自动展开、滚动并短暂高亮。 */
+  focus?: boolean;
+  onFocused?: () => void;
   save: (input: { org: string; carriers: LanGitCarrierInput[] }) => void;
 }
 
@@ -130,12 +133,57 @@ class GitSettingsPanel {
     }
   }
 
+  private buildGuide(): HTMLElement {
+    const guide = el("div", "git-guide-box");
+    guide.append(
+      el(
+        "div",
+        "git-guide-title",
+        tr("第一次配置？按下面 5 步操作（一个技能 = 一个 Gitea 仓库，元数据保存在根 SKILL.md）"),
+      ),
+    );
+    const ol = el("ol", "git-guide-steps");
+    const steps: [string, string, string][] = [
+      [
+        tr("准备固定组织："),
+        tr("在 Gitea 上创建或确认团队组织（例如 {code}），市场只枚举该组织下的未归档仓库。"),
+        "pi-skills",
+      ],
+      [
+        tr("填写实例地址："),
+        tr("填 Gitea 根地址（如 {code}），不要带组织路径或 .git 后缀。"),
+        "https://gitea.example.com",
+      ],
+      [
+        tr("生成访问令牌 PAT："),
+        tr("在 Gitea「设置 → 应用 → 管理访问令牌」创建令牌，勾选 {code}。"),
+        "read:user / write:organization / write:repository",
+      ],
+      [
+        tr("多载体同步（可选）："),
+        tr("可添加多个 Gitea 实例；首个建仓的实例为主载体，其余勾选载体自动创建 {code} 并在发布后触发同步。"),
+        "pull-mirror",
+      ],
+      [tr("安全保存："), tr("保存时会触发口令验证，PAT 通过 {code} 加密只存本机，页面只写不读。"), "DPAPI"],
+    ];
+    for (const [head, body, codeText] of steps) {
+      const li = el("li");
+      li.append(el("strong", "", head));
+      const [before, after = ""] = body.split("{code}");
+      li.append(document.createTextNode(before), el("code", "", codeText), document.createTextNode(after));
+      ol.append(li);
+    }
+    guide.append(ol);
+    return guide;
+  }
+
   render(): HTMLElement {
-    const wrap = el("details", "ext-form");
+    const wrap = el("details", "ext-form git-settings-card");
     wrap.open = true;
     wrap.append(el("summary", "", tr("Git 技能载体（Gitea）")));
     wrap.append(
       el("div", "settings-hint", tr("一个技能 = 一个仓库；市场按固定组织枚举仓库，元数据读仓库根 SKILL.md。")),
+      this.buildGuide(),
     );
     const org = this.input(this.draft.org, tr("组织名（如 pi-skills）"));
     org.oninput = () => (this.draft.org = org.value.trim());
@@ -168,6 +216,12 @@ class GitSettingsPanel {
     foot.append(add, el("span", "spacer"), save);
     wrap.append(foot);
     this.paintRows();
+    if (this.o.focus) {
+      wrap.classList.add("is-flash");
+      this.o.onFocused?.();
+      requestAnimationFrame(() => wrap.scrollIntoView({ behavior: "smooth", block: "start" }));
+      window.setTimeout(() => wrap.classList.remove("is-flash"), 1800);
+    }
     return wrap;
   }
 }

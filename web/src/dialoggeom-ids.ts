@@ -70,6 +70,7 @@ export const WINDOW_IDS = [
   "e2e-batch",
   "e2e-batch-record",
   "e2e-group-records",
+  "lan-publish",
 ] as const;
 
 /**

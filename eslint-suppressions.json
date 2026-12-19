@@ -3601,7 +3601,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 41
+      "count": 35
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1

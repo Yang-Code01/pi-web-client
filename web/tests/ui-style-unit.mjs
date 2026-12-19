@@ -129,7 +129,7 @@ function blocks(text) {
  * 写成顶层常量而不是埋在规则里 —— `docs/UI-STYLE.md` §3.8 直接引用这个名字，
  * 下一个人加一扇可拖窗时至少要在两处对齐（这里 + 那条样式）。
  */
-const DRAG_HEAD_SELECTORS = [".win-head-drag", ".sd-head", ".modal-drag", ".term-head"];
+const DRAG_HEAD_SELECTORS = [".win-head-drag", ".sd-head", ".modal-drag", ".term-head", ".lan-publish-head"];
 /** 拖动中的整页：`body.win-dragging` 也是这条规则的一部分（以前是 `grabbing`）。 */
 const DRAG_STATE_SELECTOR = "body.win-dragging";
 // 选择器里的 `.` 要转义（`body\.win-dragging` 这类），其余字符都安全。
