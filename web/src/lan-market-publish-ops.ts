@@ -15,12 +15,12 @@ export interface LanPublishOpsHost {
   flash: (text: string, bad?: boolean) => void;
 }
 
-function submitGit(o: LanPublishOpsHost, p: LanPublishState): void {
+function submitGit(o: LanPublishOpsHost, p: LanPublishState): boolean {
   const [label, ...rest] = p.source.split(":");
   const sourcePath = rest.join(":");
   if (label !== tr("技能") || !sourcePath) {
     o.flash(tr("请先选一个技能来源。"), true);
-    return;
+    return false;
   }
   o.lanOp(
     {
@@ -37,14 +37,15 @@ function submitGit(o: LanPublishOpsHost, p: LanPublishState): void {
     },
     "publish:git",
   );
+  return true;
 }
 
-function submitV1(o: LanPublishOpsHost, p: LanPublishState): void {
+function submitV1(o: LanPublishOpsHost, p: LanPublishState): boolean {
   const [label, ...rest] = p.source.split(":");
   const sourcePath = rest.join(":");
   if (!sourcePath) {
     o.flash(tr("请先选一个来源。"), true);
-    return;
+    return false;
   }
   let kind: "skill" | "mcp" | "extension" = "extension";
   if (label === tr("技能")) kind = "skill";
@@ -66,11 +67,12 @@ function submitV1(o: LanPublishOpsHost, p: LanPublishState): void {
       cwd: o.cwd,
     },
   });
+  return true;
 }
 
-export function submitLanPublish(o: LanPublishOpsHost): void {
+export function submitLanPublish(o: LanPublishOpsHost): boolean {
   const p = o.state;
-  if (!p || o.busy) return;
+  if (!p || o.busy) return false;
   if (p.kind === "git") return submitGit(o, p);
-  submitV1(o, p);
+  return submitV1(o, p);
 }

@@ -457,7 +457,16 @@
   transition:
     background var(--dur-1) var(--mac-ease),
     color var(--dur-1) var(--mac-ease),
-    border-color var(--dur-1) var(--mac-ease);
+    border-color var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
+}
+
+.lan-peer-btn:active,
+.lan-filter-btn:active,
+.lan-qchip:active,
+.lan-md-item:active,
+.lan-dtab:active {
+  scale: 0.96;
 }
 
 .lan-peer-btn:hover {
@@ -659,7 +668,8 @@
   position: relative;
   transition:
     color var(--dur-1) var(--mac-ease),
-    border-color var(--dur-1) var(--mac-ease);
+    border-color var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
 }
 
 .lan-filter-btn:hover {
@@ -720,7 +730,8 @@
   white-space: nowrap;
   transition:
     background var(--dur-1) var(--mac-ease),
-    color var(--dur-1) var(--mac-ease);
+    color var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
 }
 
 .lan-qchip:hover {
@@ -763,7 +774,9 @@
   gap: 10px;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-1) var(--mac-ease);
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
 }
 
 .lan-md-item:hover {
@@ -816,7 +829,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .lan-md-item-top {
@@ -961,7 +974,8 @@
   box-shadow: inset 0 -2px 0 transparent;
   transition:
     color var(--dur-1) var(--mac-ease),
-    box-shadow var(--dur-1) var(--mac-ease);
+    box-shadow var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
 }
 
 .lan-dtab:hover {

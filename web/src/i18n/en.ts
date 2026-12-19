@@ -6949,4 +6949,7 @@ export const en: Dict = {
   环境变量: "Environment variables",
   筛选与排序: "Filter & sort",
   "节点与校验 ({p1})": (p) => `Peers & checksum (${p.p1})`,
+  "只看有更新 ({p1})": (p) => `Updates only (${p.p1})`,
+  "缺少 Git 载体信息，暂无法读取仓库地址与提交。":
+    "Git carrier metadata is missing; cannot read repository URL or commit.",
 };

@@ -665,8 +665,8 @@ export class ExtManager {
   }
 
   /** D248 两种发布入口（实现见 lan-market-publish-ops.ts）：v1 公告 / git 载体。 */
-  private submitLanPublish(): void {
-    runLanPublish({
+  private submitLanPublish(): boolean {
+    return runLanPublish({
       state: this.lanPublish,
       busy: Boolean(this.lanBusy),
       extScope: this.extScope,

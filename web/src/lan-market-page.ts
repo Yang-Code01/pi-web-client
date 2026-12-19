@@ -8,9 +8,10 @@
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
+import { pushEscLayer } from "./modal.ts";
 import { lanE2eBody, type LanE2eNotice, type LanE2eSelection } from "./lan-market-e2e.ts";
 import { applyLanFilter, LAN_SUBTABS, type LanFilter, type LanRowActions, type LanSub } from "./lan-market-filter.ts";
-import { lanMarketMaster } from "./lan-market-master.ts";
+import { closeLanFilterPopover, lanMarketMaster } from "./lan-market-master.ts";
 import type { LanE2eFilter, LanMarketE2eGroup } from "./lan-market-query.ts";
 import { openLanPublishModal, type LanPublishState } from "./lan-publish-form.ts";
 import type { LanMarketItem, LanMarketPeer, LanMarketSource } from "./ext-manager.ts";
@@ -70,11 +71,53 @@ export interface LanMarketPageCtx {
     onState: (p: LanPublishState) => void;
     onScope: (v: "global" | "project") => void;
     overlay: (node: HTMLElement) => void;
-    submit: () => void;
+    submit: () => boolean;
   };
 }
 
 let peersOpen = false;
+let peersEscOff: (() => void) | null = null;
+let outsideWired = false;
+
+function closePeerPopover(): void {
+  peersOpen = false;
+  peersEscOff?.();
+  peersEscOff = null;
+  const open = document.querySelector<HTMLDetailsElement>(".lan-peer-pop[open]");
+  if (open) open.open = false;
+}
+
+function closeAllPopovers(): void {
+  closePeerPopover();
+  closeLanFilterPopover();
+}
+
+function ensureOutsidePopoverClose(): void {
+  if (outsideWired) return;
+  outsideWired = true;
+  document.addEventListener(
+    "pointerdown",
+    (ev) => {
+      const target = ev.target;
+      if (!(target instanceof Node)) return;
+      const peerEl = document.querySelector<HTMLDetailsElement>(".lan-peer-pop[open]");
+      if (peerEl && !peerEl.contains(target)) closePeerPopover();
+      const filterEl = document.querySelector<HTMLDetailsElement>(".lan-filter-pop[open]");
+      if (filterEl && !filterEl.contains(target)) closeLanFilterPopover();
+    },
+    true,
+  );
+}
+
+function syncPeerEsc(det: HTMLDetailsElement): void {
+  peersEscOff?.();
+  peersEscOff = null;
+  if (!det.open) return;
+  peersEscOff = pushEscLayer({
+    el: det,
+    onEsc: () => closePeerPopover(),
+  });
+}
 
 function buildSubtabs(cur: LanSub, counts: Record<LanSub, number | null>, onPick: (v: LanSub) => void): HTMLElement {
   const tabs = el("div", "lan-subtabs");
@@ -84,7 +127,10 @@ function buildSubtabs(cur: LanSub, counts: Record<LanSub, number | null>, onPick
     b.append(el("span", "", tr(t.label)));
     const n = counts[t.id];
     if (n !== null && n > 0) b.append(el("span", "lan-tab-count", String(n)));
-    b.onclick = () => onPick(t.id);
+    b.onclick = () => {
+      closeAllPopovers();
+      onPick(t.id);
+    };
     tabs.append(b);
   }
   return tabs;
@@ -118,9 +164,13 @@ function buildPeerPopover(ctx: LanMarketPageCtx): HTMLElement {
   const det = document.createElement("details");
   det.className = "lan-peer-pop";
   det.open = peersOpen;
+  det.onclick = (ev) => ev.stopPropagation();
   det.ontoggle = () => {
     peersOpen = det.open;
+    if (det.open) closeLanFilterPopover();
+    syncPeerEsc(det);
   };
+  if (det.open) syncPeerEsc(det);
   const sum = el("summary", "lan-peer-btn");
   sum.append(
     el("span", `lan-dot${good > 0 || ctx.state.self ? " ok" : ""}`),
@@ -202,6 +252,7 @@ function appendBanners(host: HTMLElement, ctx: LanMarketPageCtx): void {
  * 技能与插件 / 回归用例 / 我的用例库三页均铺满弹窗高度，与插件市场 / MCP 市场一致。
  */
 export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): void {
+  ensureOutsidePopoverClose();
   if (ctx.sub !== "library" && !ctx.sources.loaded && !ctx.sources.inflight) ctx.onSources();
   const pluginItems = ctx.state.items.filter((it) => it.type !== "e2e");
   const e2eItems = ctx.state.items.filter((it) => it.type === "e2e");
@@ -251,8 +302,9 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
         loading: Boolean(ctx.state.loading),
         acts,
         onChange: ctx.plugin.onChange,
-        onRepaint: ctx.e2e.onRepaint,
+        onRepaint: () => ctx.e2e.onRepaint(),
         onVisible: ctx.plugin.onVisible,
+        onOpenPopover: () => closePeerPopover(),
       }),
     );
   }

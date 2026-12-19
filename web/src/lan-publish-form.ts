@@ -46,7 +46,7 @@ export interface LanPublishOpts {
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
   repaint: () => void;
-  submit: () => void;
+  submit: () => boolean;
 }
 
 /** 从已安装一键发布到局域网市场 / 发布技能到 Git 载体。 */
@@ -72,8 +72,11 @@ export function openLanPublishModal(o: Omit<LanPublishOpts, "repaint">, overlay:
       },
       repaint: () => paint(),
       submit: () => {
-        modal.remove();
-        o.submit();
+        if (o.submit()) {
+          modal.remove();
+          return true;
+        }
+        return false;
       },
     }).renderModal(() => modal.remove());
     body.append(form);
@@ -142,21 +145,21 @@ class PublishForm {
   }
 
   renderModal(onCancel: () => void): HTMLElement {
-    const wrap = el("div", "lan-publish-form");
-    const title = el("h2", "lan-publish-title", tr("发布到局域网市场"));
-    wrap.append(title);
-    this.fillBody(
-      wrap,
-      () => {
-        this.sync();
-        this.o.submit();
-      },
-      onCancel,
-    );
+    const wrap = el("form", "lan-publish-form");
+    wrap.append(el("h2", "lan-publish-title", tr("发布到局域网市场")));
+    const handleSubmit = (): void => {
+      this.sync();
+      this.o.submit();
+    };
+    wrap.onsubmit = (ev) => {
+      ev.preventDefault();
+      handleSubmit();
+    };
+    this.fillBody(wrap, handleSubmit, onCancel, true);
     return wrap;
   }
 
-  private fillBody(wrap: HTMLElement, onSubmit: () => void, onCancel?: () => void): void {
+  private fillBody(wrap: HTMLElement, onSubmit: () => void, onCancel?: () => void, isForm = false): void {
     const o = this.o;
     wrap.append(
       el(
@@ -188,9 +191,9 @@ class PublishForm {
     if (this.kind.value === "git") wrap.append(this.gitCarrierPicker());
     else wrap.append(o.row(tr("版本"), this.version), o.row(tr("装到"), this.scope));
     const submit = el("button", "btn primary", tr("发布"));
-    submit.type = "button";
+    submit.type = isForm ? "submit" : "button";
     submit.disabled = o.ro || o.busy;
-    submit.onclick = onSubmit;
+    if (!isForm) submit.onclick = onSubmit;
     const foot = el("div", "settings-foot");
     foot.append(el("span", "spacer"));
     if (onCancel) {
@@ -307,9 +310,7 @@ class PublishForm {
       description: this.description.value.trim(),
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
-      ...(kind === "git" && (this.o.gitConfig?.carriers.length ?? 0) > 0
-        ? { carrierIds: [...this.gitCarrierIds] }
-        : {}),
+      ...(this.o.gitConfig?.carriers.length ? { carrierIds: [...this.gitCarrierIds] } : {}),
     });
   }
 }

@@ -28,6 +28,8 @@ export interface LanFilter {
   /** 类型单选；空串 = 全部。 */
   type: "" | LanMarketType;
   installed: boolean;
+  /** 可选：只看已安装且有新版本的条目（Variant A 筛选与快捷芯片共用）。 */
+  onlyUpdates?: boolean;
   q: string;
   sort: LanSort;
 }
@@ -77,6 +79,7 @@ export function readLanFilter(): LanFilter {
       cats: Array.isArray(raw.cats) ? raw.cats.filter((x): x is string => typeof x === "string") : [],
       type: LAN_TYPES.some((t) => t.id === raw.type) ? raw.type! : "",
       installed: raw.installed === true,
+      ...(raw.onlyUpdates === true ? { onlyUpdates: true } : {}),
       q: typeof raw.q === "string" ? raw.q : "",
       sort: SORTS.some((s) => s.id === raw.sort) ? raw.sort! : "at",
     };
@@ -134,6 +137,7 @@ export function filterExceptCats(items: LanMarketItem[], f: LanFilter): LanMarke
   const q = f.q.trim().toLowerCase();
   return items.filter((it) => {
     if (f.installed && !it.installed) return false;
+    if (f.onlyUpdates && !(it.installed && it.hasUpdate)) return false;
     if (f.type && it.type !== f.type) return false;
     return matches(it, q);
   });

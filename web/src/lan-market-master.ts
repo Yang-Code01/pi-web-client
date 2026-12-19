@@ -1,7 +1,7 @@
 /**
  * 局域网市场「技能与插件」主从详情视图（Variant A，与插件市场 / MCP 市场同构）。
  *
- * 左栏：搜索 + 筛选弹出（类型 / 分类 / 只看已安装 / 排序）+ 快捷筛选芯片 + 紧凑条目清单。
+ * 左栏：搜索 + 筛选弹出（类型 / 分类 / 只看已安装 / 只看有更新 / 排序）+ 快捷筛选芯片 + 紧凑条目清单。
  * 右栏：标题 / 状态徽标 / 操作区 + 概览 / 节点与校验（或 Git 载体） / 依赖与备注。
  *
  * 状态与安装逻辑仍在 `ExtManager`；选中键与详情页签放模块内存（与 `armedAt` 同一惯例），
@@ -9,8 +9,9 @@
  */
 import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
-import { tr } from "./i18n/index.ts";
+import { fmtRelative, tr } from "./i18n/index.ts";
 import { icon, type IconName } from "./icons.ts";
+import { pushEscLayer } from "./modal.ts";
 import {
   filterExceptCats,
   lanCategories,
@@ -39,12 +40,32 @@ export interface LanMarketMasterOpts {
   onChange: () => void;
   onRepaint: () => void;
   onVisible: (n: number) => void;
+  onOpenPopover?: () => void;
 }
 
 let selectedKey: string | null = null;
 let detailTab: LanDetailTab = "overview";
-let onlyUpdates = false;
 let filterOpen = false;
+let filterEscOff: (() => void) | null = null;
+
+/** 供外层（切页签 / 开节点气泡）同步收起筛选弹出并摘掉 Esc 层。 */
+export function closeLanFilterPopover(): void {
+  filterOpen = false;
+  filterEscOff?.();
+  filterEscOff = null;
+  const open = document.querySelector<HTMLDetailsElement>(".lan-filter-pop[open]");
+  if (open) open.open = false;
+}
+
+function syncFilterEsc(det: HTMLDetailsElement): void {
+  filterEscOff?.();
+  filterEscOff = null;
+  if (!det.open) return;
+  filterEscOff = pushEscLayer({
+    el: det,
+    onEsc: () => closeLanFilterPopover(),
+  });
+}
 
 function typeIconName(type: LanMarketItem["type"]): IconName {
   if (type === "extension") return "box";
@@ -59,12 +80,7 @@ function typeGlyph(type: LanMarketItem["type"], size: number, cls = ""): HTMLEle
 }
 
 function hasActiveFilter(f: LanFilter): boolean {
-  return Boolean(f.cats.length || f.type || f.installed || onlyUpdates);
-}
-
-function resolveItems(filtered: LanMarketItem[]): LanMarketItem[] {
-  if (!onlyUpdates) return filtered;
-  return filtered.filter((it) => it.installed && it.hasUpdate);
+  return Boolean(f.cats.length || f.type || f.installed || f.onlyUpdates);
 }
 
 function resolveSelected(list: LanMarketItem[]): LanMarketItem | null {
@@ -72,15 +88,6 @@ function resolveSelected(list: LanMarketItem[]): LanMarketItem | null {
   const cur = hit ?? list[0] ?? null;
   selectedKey = cur?.key ?? null;
   return cur;
-}
-
-function fmtRelTime(at: number): string {
-  if (!at) return "—";
-  const diffMin = Math.max(1, Math.round((Date.now() - at) / 60000));
-  if (diffMin < 60) return tr("{p1} 分钟前", { p1: diffMin });
-  const diffH = Math.round(diffMin / 60);
-  if (diffH < 24) return tr("{p1} 小时前", { p1: diffH });
-  return tr("{p1} 天前", { p1: Math.round(diffH / 24) });
 }
 
 function makeBadge(text: string, tone = ""): HTMLElement {
@@ -136,14 +143,28 @@ function addFilterTypes(menu: HTMLElement, o: LanMarketMasterOpts): void {
   menu.append(el("div", "lan-pop-h", tr("类型")), wrap);
 }
 
-function buildFilterPopover(o: LanMarketMasterOpts): HTMLElement {
+function buildToggleRow(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const row = el("label", "lan-only lan-pop-only");
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = checked;
+  cb.onchange = () => onChange(cb.checked);
+  row.append(cb, el("span", "", label));
+  return row;
+}
+
+function buildFilterPopover(o: LanMarketMasterOpts, updateCount: number): HTMLElement {
   const f = o.filter;
   const det = document.createElement("details");
   det.className = "lan-filter-pop";
   det.open = filterOpen;
+  det.onclick = (ev) => ev.stopPropagation();
   det.ontoggle = () => {
     filterOpen = det.open;
+    if (det.open) o.onOpenPopover?.();
+    syncFilterEsc(det);
   };
+  if (det.open) syncFilterEsc(det);
   const sum = el("summary", "lan-filter-btn");
   sum.title = tr("筛选与排序");
   sum.append(icon("updown", { size: 14 }));
@@ -151,18 +172,21 @@ function buildFilterPopover(o: LanMarketMasterOpts): HTMLElement {
   const menu = el("div", "lan-popover");
   addFilterTypes(menu, o);
   addFilterCats(menu, o);
-  const only = el("label", "lan-only lan-pop-only");
-  const cb = el("input");
-  cb.type = "checkbox";
-  cb.checked = f.installed;
-  cb.onchange = () => {
-    f.installed = cb.checked;
-    o.onChange();
-  };
-  only.append(cb, el("span", "", tr("只看已安装")));
-  menu.append(only);
+  menu.append(
+    buildToggleRow(tr("只看已安装"), f.installed, (checked) => {
+      f.installed = checked;
+      if (checked) f.onlyUpdates = false;
+      o.onChange();
+    }),
+    buildToggleRow(tr("只看有更新 ({p1})", { p1: updateCount }), Boolean(f.onlyUpdates), (checked) => {
+      f.onlyUpdates = checked;
+      if (checked) f.installed = false;
+      o.onChange();
+    }),
+  );
   const sortRow = el("div", "lan-pop-sort");
-  const sort = el("select", "lan-sort");
+  const sort = document.createElement("select");
+  sort.className = "lan-sort";
   sort.title = tr("排序");
   for (const s of SORTS) sort.append(new Option(tr(s.label), s.id));
   sort.value = f.sort;
@@ -179,29 +203,29 @@ function buildFilterPopover(o: LanMarketMasterOpts): HTMLElement {
 function buildQuickChips(o: LanMarketMasterOpts, updateCount: number): HTMLElement {
   const f = o.filter;
   const row = el("div", "lan-quick-chips");
-  const allOn = !f.installed && !onlyUpdates && !f.type;
+  const allOn = !f.installed && !f.onlyUpdates && !f.type;
   const bAll = el("button", `lan-qchip${allOn ? " on" : ""}`, tr("全部"));
   bAll.type = "button";
   bAll.onclick = () => {
     f.installed = false;
+    f.onlyUpdates = false;
     f.type = "";
-    onlyUpdates = false;
     o.onChange();
   };
-  const bInst = el("button", `lan-qchip${f.installed && !onlyUpdates ? " on" : ""}`, tr("已安装"));
+  const bInst = el("button", `lan-qchip${f.installed && !f.onlyUpdates ? " on" : ""}`, tr("已安装"));
   bInst.type = "button";
   bInst.onclick = () => {
     f.installed = true;
-    onlyUpdates = false;
+    f.onlyUpdates = false;
     o.onChange();
   };
   row.append(bAll, bInst);
-  if (updateCount > 0 || onlyUpdates) {
-    const bUpd = el("button", `lan-qchip${onlyUpdates ? " on" : ""}`, tr("可更新 {p1}", { p1: updateCount }));
+  if (updateCount > 0 || f.onlyUpdates) {
+    const bUpd = el("button", `lan-qchip${f.onlyUpdates ? " on" : ""}`, tr("可更新 {p1}", { p1: updateCount }));
     bUpd.type = "button";
     bUpd.onclick = () => {
-      onlyUpdates = !onlyUpdates;
-      if (onlyUpdates) f.installed = false;
+      f.onlyUpdates = !f.onlyUpdates;
+      if (f.onlyUpdates) f.installed = false;
       o.onChange();
     };
     row.append(bUpd);
@@ -220,7 +244,8 @@ function buildQuickChips(o: LanMarketMasterOpts, updateCount: number): HTMLEleme
 }
 
 function buildListItem(it: LanMarketItem, active: boolean, onRepaint: () => void): HTMLButtonElement {
-  const btn = el("button", `lan-md-item${active ? " on" : ""}`);
+  const btn = document.createElement("button");
+  btn.className = `lan-md-item${active ? " on" : ""}`;
   btn.type = "button";
   const main = el("div", "lan-md-item-main");
   const top = el("div", "lan-md-item-top");
@@ -245,6 +270,7 @@ function buildListItem(it: LanMarketItem, active: boolean, onRepaint: () => void
 function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMarketItem | null): HTMLElement {
   const pane = el("aside", "lan-md-list");
   const head = el("div", "lan-md-list-head");
+  const updateCount = o.items.filter((it) => it.installed && it.hasUpdate).length;
   const searchRow = el("div", "lan-md-search-row");
   searchRow.append(
     lanSearchBox({
@@ -254,9 +280,8 @@ function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMa
         o.onChange();
       },
     }),
-    buildFilterPopover(o),
+    buildFilterPopover(o, updateCount),
   );
-  const updateCount = o.items.filter((it) => it.installed && it.hasUpdate).length;
   const sortLabel = SORTS.find((s) => s.id === o.filter.sort)?.label ?? SORTS[0].label;
   const meta = el("div", "lan-md-list-meta");
   meta.append(
@@ -330,7 +355,11 @@ function buildOverviewTab(it: LanMarketItem): HTMLElement {
 
 function buildNodesTab(it: LanMarketItem): HTMLElement {
   const box = el("div", "lan-detail-section");
-  if (it.delivery === "git" && it.git) {
+  if (it.delivery === "git") {
+    if (!it.git) {
+      box.append(el("div", "lan-detail-warn", tr("缺少 Git 载体信息，暂无法读取仓库地址与提交。")));
+      return box;
+    }
     const grid = el("div", "lan-kv-grid");
     grid.append(kvCard(tr("仓库地址"), it.git.url, true, true), kvCard(tr("当前提交"), it.git.commit, true, true));
     box.append(grid);
@@ -390,7 +419,7 @@ function buildDetailPane(it: LanMarketItem | null, acts: LanRowActions, onRepain
     [
       `${tr(lanTypeLabel(it.type))} · v${it.version}`,
       topCat(it.category) || tr("未分类"),
-      tr("{p1} 发布于 {p2}", { p1: it.nickname || it.hostname, p2: fmtRelTime(it.at) }),
+      tr("{p1} 发布于 {p2}", { p1: it.nickname || it.hostname, p2: it.at ? fmtRelative(it.at) : "—" }),
     ].join(" · "),
   );
   info.append(titleRow, sub);
@@ -426,11 +455,10 @@ function buildDetailPane(it: LanMarketItem | null, acts: LanRowActions, onRepain
 
 /** 渲染「技能与插件」主从双栏视图。 */
 export function lanMarketMaster(o: LanMarketMasterOpts): HTMLElement {
-  const list = resolveItems(o.filtered);
-  const cur = resolveSelected(list);
+  const cur = resolveSelected(o.filtered);
   const box = el("div", "lan-md-box");
   const root = el("div", "lan-md-root");
-  root.append(buildListPane(o, list, cur), buildDetailPane(cur, o.acts, o.onRepaint));
+  root.append(buildListPane(o, o.filtered, cur), buildDetailPane(cur, o.acts, o.onRepaint));
   box.append(root);
   return box;
 }
