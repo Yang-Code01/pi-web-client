@@ -6,10 +6,6 @@
  * - 全屏查看器：铺满视口、拖拽平移、滚轮缩放、右下角十字控件（缩放 / 平移 / 重置），复用 modal.ts 层带。
  */
 
-:root {
-  --md-mermaid-shadow: var(--mac-shadow-menu, var(--mac-shadow-control));
-}
-
 .md-mermaid {
   position: relative;
   margin: 12px 0;
@@ -26,6 +22,10 @@
   border-radius: 10px;
   cursor: zoom-in;
   transition: border-color var(--dur-1) var(--mac-ease);
+}
+
+.md-mermaid-fig[hidden] {
+  display: none;
 }
 
 .md-mermaid-fig:hover {

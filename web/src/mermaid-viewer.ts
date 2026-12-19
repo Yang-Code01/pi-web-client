@@ -226,5 +226,3 @@ export function openMermaidViewer(svgEl: SVGSVGElement, source: string): void {
   requestAnimationFrame(fit);
   close.focus();
 }
-
-export { ICONS as MERMAID_ICONS };
