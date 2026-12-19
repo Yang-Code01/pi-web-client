@@ -583,8 +583,7 @@ export class ExtManager {
         onScope: (v) => {
           this.extScope = v;
         },
-        repaint: () => this.paintExtIfOpen(),
-        submit: () => void this.submitLanPublish(),
+        submit: () => this.submitLanPublish(),
       },
     });
   }
@@ -679,36 +678,10 @@ export class ExtManager {
     pushEscLayer({ el: modal, onEsc: () => modal.remove() });
   }
 
-  /** D248 两种发布入口：从已安装一键发布 + 上传手工 zip（共用 manifest.json）。 */
-  private async submitLanPublish(): Promise<void> {
+  /** D248 从已安装一键发布到局域网市场。 */
+  private submitLanPublish(): void {
     const p = this.lanPublish;
     if (!p || this.lanBusy) return;
-    if (p.kind === "zip") {
-      if (!p.file) {
-        this.host.flashSettings(tr("请先选一个 zip 文件。"), true);
-        return;
-      }
-      this.lanBusy = this.lanReqId();
-      this.paintExtIfOpen();
-      try {
-        const res = await fetch("/api/market/publish-zip", {
-          method: "POST",
-          headers: { "content-type": "application/octet-stream" },
-          body: p.file,
-        });
-        const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        this.lanBusy = null;
-        this.host.flashSettings(out.ok ? tr("已保存") : String(out.error ?? tr("操作失败")), !out.ok);
-        if (out.ok) this.lanPublish = null;
-        this.requestLanMarket();
-        this.paintExtIfOpen();
-      } catch (err: any) {
-        this.lanBusy = null;
-        this.host.flashSettings(String(err?.message ?? err), true);
-        this.paintExtIfOpen();
-      }
-      return;
-    }
     const [label, ...rest] = p.source.split(":");
     const sourcePath = rest.join(":");
     if (!sourcePath) {
