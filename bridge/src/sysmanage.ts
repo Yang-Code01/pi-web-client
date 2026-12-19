@@ -2,19 +2,17 @@
  * 本机管理（#266）：只读的本机信息 + 逐网卡的 DNS 切换 + 重启 WinNAT。
  *
  * 三条边界：
- * - 读：本机与局域网照常；公网隧道只回打码后的数据（主机名 / IP / MAC / 端口 / 服务名）。
+ * - 读：本机与局域网照常；公网隧道只回打码后的数据（主机名 / IP / MAC）。
  * - 写：只有 DNS 与重启 WinNAT，而且必须在本机桌面点 UAC「是」；公网一律 403。
- * - 平台：Windows 走 PowerShell/CIM；其它平台只回概况与网卡，DNS/端口/服务明确「暂不支持」。
+ * - 平台：Windows 走 PowerShell/CIM；其它平台只回概况与网卡，DNS 明确「暂不支持」。
  *
- * 采集尽量少起 PowerShell：概况用 Node `os` + `statfs` + 一次注册表；网卡/服务用带 TTL 的 CIM
- * 缓存；端口用 `netstat` + `Win32_Process`。冷启动的 CIM 可能十几秒，所以每个 section 分开取，
- * 页面按需加载。
+ * 采集尽量少起 PowerShell：概况用 Node `os` + `statfs` + 一次注册表；网卡用带 TTL 的 CIM
+ * 缓存。冷启动的 CIM 可能十几秒，所以每个 section 分开取，页面按需加载。
  */
 import fs from "node:fs";
 import http from "node:http";
 import { isIP } from "node:net";
 import os from "node:os";
-import { spawn } from "node:child_process";
 import { readJsonChecked, statePath, writeJson } from "./paths.ts";
 import { parseJson, psQuote, runElevated, runPowerShell } from "./ps.ts";
 import { handleRms } from "./rms.ts";
@@ -22,7 +20,7 @@ import { handleWorkclockAction, readWorkclock } from "./workclock.ts";
 
 const MAX_BODY = 8 * 1024;
 
-export type SysSection = "overview" | "network" | "ports" | "services" | "workclock";
+export type SysSection = "overview" | "network" | "workclock";
 export type NetStatus = "up" | "disconnected" | "not_present" | "unknown";
 
 export interface SysOverview {
@@ -85,46 +83,6 @@ export interface WinnatResult {
   /** 停 WinNAT 时被连带停掉、事后没拉起来的依赖服务名；不影响结果。 */
   depsFailed: string[];
   winnat: WinnatInfo;
-}
-
-export type PortScope = "all" | "nic" | "loopback";
-
-export interface SysPort {
-  proto: "tcp" | "udp";
-  local: string;
-  port: number;
-  pid: number;
-  process: string;
-  scope: PortScope;
-}
-
-export interface SysPorts {
-  public: boolean;
-  platform: string;
-  supported: boolean;
-  ports: SysPort[];
-  firewall: { domain: boolean | null; private: boolean | null; public: boolean | null };
-  summary: { total: number; external: number; tcp: number; udp: number };
-  updatedAt: number;
-}
-
-export interface SysService {
-  name: string;
-  display: string;
-  state: string;
-  start: string;
-  pid: number | null;
-  path: string;
-  microsoft: boolean;
-}
-
-export interface SysServices {
-  public: boolean;
-  platform: string;
-  supported: boolean;
-  services: SysService[];
-  summary: { total: number; running: number; nonMicrosoft: number };
-  updatedAt: number;
 }
 
 export interface DnsResult {
@@ -447,196 +405,6 @@ export async function readNetwork(ctx: SysmanageCtx): Promise<SysNetwork> {
       dns: a.dns.map(maskIp),
     })),
   };
-}
-
-// ---------------------------------------------------------------- 端口
-
-function splitEndpoint(text: string): { host: string; port: number } | null {
-  const at = text.lastIndexOf(":");
-  if (at <= 0) return null;
-  const port = Number(text.slice(at + 1));
-  if (!Number.isInteger(port) || port < 0 || port > 65535) return null;
-  let host = text.slice(0, at);
-  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
-  if (!host || host === "*") host = "0.0.0.0";
-  return { host, port };
-}
-
-function scopeOf(host: string): PortScope {
-  if (host === "0.0.0.0" || host === "::") return "all";
-  if (host === "127.0.0.1" || host === "::1") return "loopback";
-  return "nic";
-}
-
-export function parseNetstat(text: string): Omit<SysPort, "process">[] {
-  const rows: Omit<SysPort, "process">[] = [];
-  const seen = new Set<string>();
-  for (const line of text.split(/\r?\n/)) {
-    const cols = line.trim().split(/\s+/);
-    if (cols.length < 4) continue;
-    const proto = cols[0]?.toUpperCase();
-    if (proto !== "TCP" && proto !== "UDP") continue;
-    if (proto === "TCP" && cols[3] !== "LISTENING") continue;
-    const endpoint = splitEndpoint(cols[1] ?? "");
-    if (!endpoint) continue;
-    const pid = Number(proto === "TCP" ? cols[4] : cols[3]);
-    const key = `${proto}:${endpoint.host}:${endpoint.port}:${pid}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rows.push({
-      proto: proto === "TCP" ? "tcp" : "udp",
-      local: endpoint.host,
-      port: endpoint.port,
-      pid: Number.isInteger(pid) ? pid : 0,
-      scope: scopeOf(endpoint.host),
-    });
-  }
-  return rows;
-}
-
-async function readProcessNames(): Promise<Map<number, string>> {
-  const map = new Map<number, string>();
-  const result = await runPowerShell(
-    `Get-CimInstance Win32_Process | Select-Object ProcessId,Name | ConvertTo-Json -Compress`,
-    20_000,
-  );
-  const data = parseJson<{ ProcessId?: number; Name?: string } | { ProcessId?: number; Name?: string }[]>(
-    result.stdout,
-  );
-  for (const row of asArray(data)) {
-    if (typeof row.ProcessId === "number" && typeof row.Name === "string") map.set(row.ProcessId, row.Name);
-  }
-  return map;
-}
-
-async function readFirewall(): Promise<SysPorts["firewall"]> {
-  if (process.platform !== "win32") return { domain: null, private: null, public: null };
-  const base = "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy";
-  const result = await runPowerShell(
-    `$b='${base}'\n` +
-      `$out=@{};foreach($n in 'DomainProfile','StandardProfile','PublicProfile'){try{$p=Get-ItemProperty "$b\\$n" -ErrorAction Stop;$out[$n]=[bool]$p.EnableFirewall}catch{$out[$n]=$null}}\n` +
-      `[pscustomobject]@{domain=$out['DomainProfile'];private=$out['StandardProfile'];public=$out['PublicProfile']} | ConvertTo-Json -Compress`,
-    15_000,
-  );
-  const data = parseJson<{ domain?: boolean | null; private?: boolean | null; public?: boolean | null }>(result.stdout);
-  if (!data) return { domain: null, private: null, public: null };
-  return {
-    domain: typeof data.domain === "boolean" ? data.domain : null,
-    private: typeof data.private === "boolean" ? data.private : null,
-    public: typeof data.public === "boolean" ? data.public : null,
-  };
-}
-
-async function readPortsRaw(): Promise<{ ports: SysPort[]; firewall: SysPorts["firewall"] }> {
-  if (process.platform !== "win32") return { ports: [], firewall: { domain: null, private: null, public: null } };
-  const netstat = await new Promise<{ out: string; err: string }>((resolve) => {
-    let out = "";
-    let err = "";
-    const child = spawn("netstat.exe", ["-ano"], { windowsHide: true });
-    child.stdout.on("data", (c: Buffer) => (out += c.toString("utf8")));
-    child.stderr.on("data", (c: Buffer) => (err += c.toString("utf8")));
-    child.on("error", () => resolve({ out, err }));
-    child.on("close", () => resolve({ out, err }));
-  });
-  const rows = parseNetstat(netstat.out);
-  const [names, firewall] = await Promise.all([
-    readProcessNames().catch(() => new Map<number, string>()),
-    readFirewall(),
-  ]);
-  const ports = rows.map((row) => ({ ...row, process: names.get(row.pid) ?? "" }));
-  const scopeOrder = { all: 0, nic: 1, loopback: 2 } as const;
-  ports.sort((a, b) => {
-    if (a.scope !== b.scope) return scopeOrder[a.scope] - scopeOrder[b.scope];
-    if (a.proto !== b.proto) return a.proto === "tcp" ? -1 : 1;
-    return a.port - b.port;
-  });
-  return { ports, firewall };
-}
-
-export async function readPorts(ctx: SysmanageCtx): Promise<SysPorts> {
-  const rawData = await cached("ports", 10_000, readPortsRaw);
-  const external = rawData.ports.filter((p) => p.scope !== "loopback").length;
-  const raw: SysPorts = {
-    public: false,
-    platform: process.platform,
-    supported: process.platform === "win32",
-    ports: rawData.ports,
-    firewall: rawData.firewall,
-    summary: {
-      total: rawData.ports.length,
-      external,
-      tcp: rawData.ports.filter((p) => p.proto === "tcp").length,
-      udp: rawData.ports.filter((p) => p.proto === "udp").length,
-    },
-    updatedAt: Date.now(),
-  };
-  return ctx.publicReq ? { ...raw, public: true, ports: [] } : raw;
-}
-
-// ---------------------------------------------------------------- 服务
-
-interface RawService {
-  Name?: string;
-  DisplayName?: string;
-  State?: string;
-  StartMode?: string;
-  ProcessId?: number | null;
-  PathName?: string | null;
-}
-
-export function normalizeServices(raw: RawService[]): SysService[] {
-  return raw
-    .filter((s) => typeof s.Name === "string" && s.Name)
-    .map((s) => {
-      const path = (s.PathName ?? "").trim();
-      const lower = path.toLowerCase();
-      const display = s.DisplayName ?? s.Name ?? "";
-      const microsoft =
-        !lower ||
-        /^microsoft(\s|$)/i.test(display) ||
-        /(^|\\)(windows|microsoft)(\\| |$)/i.test(lower) ||
-        lower.startsWith("c:\\windows");
-      return {
-        name: s.Name ?? "",
-        display: s.DisplayName ?? s.Name ?? "",
-        state: s.State ?? "",
-        start: s.StartMode ?? "",
-        pid: typeof s.ProcessId === "number" && s.ProcessId > 0 ? s.ProcessId : null,
-        path,
-        microsoft,
-      };
-    })
-    .sort((a, b) => a.display.localeCompare(b.display));
-}
-
-async function readServicesRaw(): Promise<SysService[]> {
-  if (process.platform !== "win32") return [];
-  const result = await runPowerShell(
-    `Get-CimInstance Win32_Service | Select-Object Name,DisplayName,State,StartMode,ProcessId,PathName | ConvertTo-Json -Depth 4 -Compress`,
-    35_000,
-  );
-  if (result.timedOut) throw new SysError(504, "sys_timeout", "读取服务超时");
-  const data = parseJson<RawService | RawService[]>(result.stdout);
-  if (!data) throw new SysError(500, "sys_services", result.stderr.trim() || "读不到服务列表");
-  return normalizeServices(asArray(data));
-}
-
-export async function readServices(ctx: SysmanageCtx): Promise<SysServices> {
-  const services = await cached("services", 30_000, readServicesRaw);
-  const running = services.filter((s) => s.state === "Running").length;
-  const raw: SysServices = {
-    public: false,
-    platform: process.platform,
-    supported: process.platform === "win32",
-    services,
-    summary: {
-      total: services.length,
-      running,
-      nonMicrosoft: services.filter((s) => s.state === "Running" && !s.microsoft).length,
-    },
-    updatedAt: Date.now(),
-  };
-  return ctx.publicReq ? { ...raw, public: true, services: [] } : raw;
 }
 
 // ---------------------------------------------------------------- DNS 状态
@@ -990,14 +758,6 @@ export async function handleSysmanage(
         }
         case "network": {
           json(res, 200, await readNetwork(ctx));
-          return true;
-        }
-        case "ports": {
-          json(res, 200, await readPorts(ctx));
-          return true;
-        }
-        case "services": {
-          json(res, 200, await readServices(ctx));
           return true;
         }
         case "workclock": {

@@ -1,6 +1,6 @@
 # 局域网市场 · git 技能分发（设计稿，已实现）
 
-> 状态：**已实现（issue #1027，PR #1028；决定记录见 D606）。**
+> 状态：**已实现（issue #1027，PR #1028；决定记录见 D609）。**
 > 实现模块：`bridge/src/market-git*.ts`、`bridge/src/market-store.ts`、`peer/src/market.ts`、`web/src/market-git-settings.ts`；v1 公告协议见 [lan-market-protocol.md](./lan-market-protocol.md)。
 
 ## 为什么
@@ -49,7 +49,7 @@ v1（`pi-lan-market/1`）是「公告 + zip 字节」模型：每个节点发公
 
 ## 边界与已接受的代价
 
-- 打破 v1 的两条根基：**零中心服务**（至少要有 Gitea 常驻）与**零配置**（每台安装机要能访问 Gitea + 存 PAT）。这是为多人协作付出的、明确选择的代价（D606）。
+- 打破 v1 的两条根基：**零中心服务**（至少要有 Gitea 常驻）与**零配置**（每台安装机要能访问 Gitea + 存 PAT）。这是为多人协作付出的、明确选择的代价（D609）。
 - bridge 依赖 git CLI：仓库已有封装（`bridge/src/git.ts` / `gitops.ts` / `gitremote.ts`），不是新负担。
 - 二进制负载（截图、模型）v2 不收：与 v1 zip 配额「不含大二进制」一致；真需要时走 sha256 sidecar 或 LFS，另行决定。
 

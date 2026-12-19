@@ -7,6 +7,7 @@
  */
 import { EventEmitter } from "node:events";
 import { connectControl, type ControlConn, type ControlMessage } from "./host/control.ts";
+import { parseSessionIdentity, type SessionIdentity } from "./session-identity.ts";
 
 /**
  * 壳没在规定时间内回一帧（`ask` 的超时）。带上稳定的 `code`：调用方按它认「超时」，别去匹配人话文案
@@ -137,6 +138,8 @@ export class BrainLink extends EventEmitter {
   private liveIds: string[] = [];
   /** 其中哪些这一轮还在跑 —— 接管时要据此把页面的「思考中」恢复出来。 */
   private turns = new Map<string, boolean>();
+  /** 每条被接管会话的身份（#1068）：新壳才有；旧壳的快照里没有 → 空表。 */
+  private identities = new Map<string, SessionIdentity>();
 
   constructor(conn: ControlConn) {
     super();
@@ -163,6 +166,18 @@ export class BrainLink extends EventEmitter {
   /** 壳说这个会话这一轮还在跑吗（snapshot 时刻的）。 */
   turnActive(sessionId: string): boolean {
     return Boolean(this.turns.get(sessionId));
+  }
+
+  /**
+   * 壳的快照带过来的会话身份（#1068）。旧壳没有这份 → null，调用方走盘上兜底。
+   */
+  identityOf(sessionId: string): SessionIdentity | null {
+    return this.identities.get(sessionId) ?? null;
+  }
+
+  /** 把会话身份推给壳，随下一代脑的 snapshot 传下去（#1068）。 */
+  sessionIdentity(sessionId: string, identity: SessionIdentity): void {
+    this.send({ t: "session-identity", sessionId, identity });
   }
 
   /** 握手；等壳的 welcome。壳先断开也要立刻失败，而不是等满 10 秒。 */
@@ -362,17 +377,25 @@ export class BrainLink extends EventEmitter {
         this.emit("reject", String(msg.reason ?? ""));
         return;
       case "snapshot": {
-        // 壳发的是 [{id, turnActive}]；旧形态是纯 id 数组，两种都认。
+        // 壳发的是 [{id, turnActive, identity?}]；旧形态是纯 id 数组，两种都认。
         this.hostStale = Boolean(msg.hostStale);
-        const list = (msg.sessions ?? []) as Array<string | { id?: string; turnActive?: boolean }>;
+        const list = (msg.sessions ?? []) as Array<string | { id?: string; turnActive?: boolean; identity?: unknown }>;
         this.liveIds = list.map((s) => (typeof s === "string" ? s : String(s?.id ?? ""))).filter(Boolean);
         this.turns = new Map(
           list
             .filter(
-              (s): s is { id: string; turnActive?: boolean } => typeof s === "object" && s !== null && Boolean(s.id),
+              (s): s is { id: string; turnActive?: boolean; identity?: unknown } =>
+                typeof s === "object" && s !== null && Boolean(s.id),
             )
             .map((s) => [String(s.id), Boolean(s.turnActive)]),
         );
+        this.identities = new Map();
+        for (const s of list) {
+          if (typeof s !== "object" || s === null) continue;
+          const id = String(s.id ?? "");
+          const identity = parseSessionIdentity(s.identity);
+          if (id && identity) this.identities.set(id, identity);
+        }
         this.emit("snapshot", msg);
         return;
       }

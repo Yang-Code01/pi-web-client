@@ -38,7 +38,7 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
   - `delete`：写墓碑，删本机对应 blob；**不动已安装**。
   - `mirror`：安装成功后登记「见过的 published 快照 + 该版本 zip 字节」为本节点可得字节。
 - peer 只校验帧长、`manifestLen` 合理、`sha256` 为 64 位 hex、`size` 与实际 `zipBytes` 长度一致；`publisher` 必须等于本机 `nodeId`（`peer/src/config.ts:98-111`）。
-- 手工 zip 与「已安装」一键发布共用同一份 `manifest.json`，发布者字段以 bridge 从本机 `/status` 读到的为准，手工 zip 里写死的值不采信。
+- 技能与插件页保留「从已安装发布」与「发布技能到 Git 载体」两种入口，已移除上传手工 zip 入口及 `POST /api/market/publish-zip`；`source.kind: "zip"` 仍在 bridge 内部保留，供回归用例包上传（`e2e.upload`）复用。发布者字段一律以 bridge 从本机 `/status` 读到的为准，不采信包里写死的值。
 
 ## 4. `GET /market/manifest` 响应
 
@@ -135,13 +135,13 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
 | type | delivery | zip 内容 | 安装动作 |
 | --- | --- | --- | --- |
 | `skill` | `archive` | `payload/**` 实体文件 | 解到技能目录 + 写 `.market-meta.json` |
-| `skill` | `git`（issue #1027 / D606，见下） | 空（无 zip 字节） | clone 仓库默认分支到技能目录 + 账本记 commit |
+| `skill` | `git`（issue #1027 / D609，见下） | 空（无 zip 字节） | clone 仓库默认分支到技能目录 + 账本记 commit |
 | `extension` | `archive` + `extensionKind:"loose"` | `payload/**` 文件 / 目录 | 放到 `.pi/extensions/<id>/` + 登记 settings |
 | `extension` | `source-ref` + `source:"npm:…"` + `requiresNetwork:true` | 空 | `piCli({op:"pkg.install", source, local})` |
 | `mcp` | `config-fragment` + `config:{mcpServers:{…}}` + `requiredVars:["JIRA_TOKEN"]` | 空 | 确认页填 `${VAR}` → `piCli({op:"mcp.add", …})` |
 | `e2e` | `archive` + `e2e:{…}` | `payload/<用例名>/CASE.md` + `case.json` + 脚本 | 解到**用例库自己的目录** `<state>/e2e/<组>/<用例>/`（`bridge/src/e2e/store.ts`），账本记全局一份 |
 
-### `delivery: "git"`：git 载体技能（issue #1027 / D606）
+### `delivery: "git"`：git 载体技能（issue #1027 / D609）
 
 设计稿 `docs/lan-market-git-skills.md`（issue #1026）：一个技能 = 一个 Gitea 仓库（仓库名 = 技能 id），市场元数据写在仓库根 `SKILL.md` 的 frontmatter 里、随内容同一 commit 演进。本节记协议形状、存储、安装更新、发布与仓库枚举。
 

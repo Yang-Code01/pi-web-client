@@ -28,7 +28,7 @@ const BUILTIN_COMMANDS: [string, string][] = [
   ["debug", tr("这个会话的 pi 日志")],
   ["hotkeys", tr("快捷键")],
   ["settings", tr("pi 设置（全局 / 项目）")],
-  ["sysmanage", tr("本机管理（信息 / DNS / 端口）")],
+  ["sysmanage", tr("本机管理（信息 / DNS）")],
   ["scoped-models", tr("循环切换的模型范围")],
   ["reload", tr("重启这个会话的 pi，读到最新设置 / 扩展 / 技能")],
   ["trust", tr("项目信任：要不要加载这个目录的 .pi 配置")],

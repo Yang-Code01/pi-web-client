@@ -6,7 +6,7 @@
  * 自带丢弃式 bridge（端口由系统分配），不碰 7864；只读本机数据，不真的改 DNS / 重启 WinNAT——
  * 两者都会弹 UAC 并动整机网络，留本机手验。截图落在 .scratch/shots/sysmanage-ui.png。
  * 末尾另开几个放大字号的上下文，验三套控制台都不会被 #app 的 zoom 顶出视口，
- * 本机管理六个分区及概况跳转也不会横向穿出面板。
+ * 本机管理五个分区及概况跳转也不会横向穿出面板。
  */
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -102,7 +102,7 @@ await page.waitForTimeout(800);
 
 // D225 之后「本机管理」不在右栏，在齿轮抽屉的「连接与设置」页：先开抽屉、再切页。
 await page.locator('[data-act="look"]').first().click();
-await page.locator('.set-tabs .chip[data-tab="conn"]').click();
+await page.locator('.st-tabs__btn[data-tab="conn"]').click();
 const connPage = page.locator('.set-page[data-page="conn"]');
 await connPage.waitFor({ timeout: 10_000 });
 const open = connPage.getByRole("button", { name: "本机管理", exact: true }).first();
@@ -111,8 +111,8 @@ await open.click();
 await page.locator(".sys-console").waitFor({ timeout: 10_000 });
 check("控制台打开", (await page.locator(".sys-console").count()) === 1);
 check(
-  "六个分区",
-  (await page.locator(".sys-nav__item").count()) === 6,
+  "五个分区",
+  (await page.locator(".sys-nav__item").count()) === 5,
   String(await page.locator(".sys-nav__item").count()),
 );
 
@@ -127,7 +127,7 @@ check(
   String(await page.locator(".sys-adapter").count()),
 );
 
-// 考勤（第六页，D289）：没配置时落在「还没配置」，但「设置」页必须能进去 ——
+// 考勤（D289）：没配置时落在「还没配置」，但「设置」页必须能进去 ——
 // 那是唯一的配置入口，点不开就等于这个功能装不上手。
 // 导航项按文字找，不写 nth(5)：分区顺序属于 sysmanage 自己的事，调了顺序不该断这条用例。
 async function enterAttendance() {
@@ -137,7 +137,7 @@ async function enterAttendance() {
 /** 从任意页面重新开回本机管理控制台（刷新之后要重走一遍抽屉）。 */
 async function reopenConsole() {
   await page.locator('[data-act="look"]').first().click();
-  await page.locator('.set-tabs .chip[data-tab="conn"]').click();
+  await page.locator('.st-tabs__btn[data-tab="conn"]').click();
   const back = page.locator('.set-page[data-page="conn"]');
   await back.waitFor({ timeout: 10_000 });
   await back.getByRole("button", { name: "本机管理", exact: true }).first().click();
@@ -343,7 +343,7 @@ const CONSOLE_KINDS = {
     foot: ".sys-foot",
     open: async (page) => {
       await page.locator('[data-act="look"]').first().click();
-      await page.locator('.set-tabs .chip[data-tab="conn"]').click();
+      await page.locator('.st-tabs__btn[data-tab="conn"]').click();
       await page.locator('.set-page[data-page="conn"]').waitFor({ timeout: 10_000 });
       await page.getByRole("button", { name: "本机管理", exact: true }).first().click();
       await page.locator(".sys-console").waitFor({ timeout: 10_000 });
@@ -358,7 +358,7 @@ const CONSOLE_KINDS = {
     foot: ".st-foot",
     open: async (page) => {
       await page.locator('[data-act="look"]').first().click();
-      await page.locator('.set-tabs .chip[data-tab="conn"]').click();
+      await page.locator('.st-tabs__btn[data-tab="conn"]').click();
       await page.locator('.set-page[data-page="conn"]').waitFor({ timeout: 10_000 });
       await page.getByRole("button", { name: "pi 设置", exact: true }).first().click();
       await page.locator(".st-console").waitFor({ timeout: 10_000 });
@@ -432,16 +432,15 @@ async function checkZoomLayout(scale, width, height) {
       JSON.stringify(g),
     );
     if (name === "本机管理") {
-      // 外壳没顶出视口还不够：六个分区各自有网格/表格，放大字号后布局 px 变少，
+      // 外壳没顶出视口还不够：五个分区各自有网格/表格，放大字号后布局 px 变少，
       // 原生 @media 看的是视口宽度（D158），不触发窄版折叠时内容会横向穿出 .sys-pane。
       const nav = zoomPage.locator(".sys-nav__item");
       const SECTIONS = [
         { wait: ".sys-card" },
         { wait: ".sys-dns" },
-        { wait: ".sys-table tbody tr" },
-        { wait: ".sys-table--services tbody tr" },
         { wait: ".sys-wk-hero" },
         { wait: ".at-page" },
+        { wait: ".sys-rms-state" },
       ];
       const paneGeometry = () =>
         zoomPage.evaluate(() => {
@@ -486,6 +485,12 @@ async function checkZoomLayout(scale, width, height) {
     }
     await zoomPage.keyboard.press("Escape");
     await zoomPage.waitForTimeout(150);
+    // 本机管理关掉后会回到设置控制台（onClose: back）；再按一次把设置也关掉，
+    // 下一轮 k.open 才点得到顶栏按钮。
+    if (await zoomPage.locator(".st-back").count()) {
+      await zoomPage.keyboard.press("Escape");
+      await zoomPage.waitForTimeout(150);
+    }
   }
   check(`字号 ${scale} 没有 pageerror`, zoomErrors.length === 0, zoomErrors.slice(0, 3).join(" | "));
   await zoomCtx.close();
@@ -525,21 +530,6 @@ await page.waitForTimeout(150);
 await checkLayout("网络与 DNS @1280×720");
 await page.setViewportSize({ width: 1440, height: 940 });
 
-await page
-  .getByRole("button", { name: /端口与服务/ })
-  .first()
-  .click();
-await page.locator(".sys-table tbody tr").first().waitFor({ timeout: 20_000 });
-check(
-  "端口表有行",
-  (await page.locator(".sys-table tbody tr").count()) > 0,
-  String(await page.locator(".sys-table tbody tr").count()),
-);
-check("防火墙三档", (await page.locator(".sys-firewall__chip").count()) === 3);
-
-await page.getByRole("button", { name: /^服务/ }).first().click();
-await page.locator(".sys-table--services tbody tr").first().waitFor({ timeout: 20_000 });
-check("服务表有行", (await page.locator(".sys-table--services tbody tr").count()) > 0);
 await page.screenshot({ path: path.join(OUT, "sysmanage-ui.png") });
 
 // 上下班：种的那条解锁在 3 小时前，默认 9 小时 → 倒计时该每秒往下走。

@@ -11,9 +11,46 @@
  *   CHATTY_PI_CONFIRM=1 收到 prompt 时顺带抛一条 confirm 审批
  */
 import fs from "node:fs";
+import path from "node:path";
 
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 const answers = process.env.CHATTY_PI_ANSWERS || "";
+// #1068：随手问的假 pi 会真的写一份会话文件（只在给了 `--session-dir` 时）——换脑接回同一条时
+// 新脑要能从中把对话读回来。
+const ARGV = process.argv.slice(2);
+const argOf = (name) => {
+  const i = ARGV.indexOf(name);
+  return i >= 0 ? ARGV[i + 1] ?? "" : "";
+};
+const SESSION_DIR = argOf("--session-dir");
+const RESUME_FILE = argOf("--session");
+const SESSION_ID = argOf("--session-id") || (RESUME_FILE ? path.basename(RESUME_FILE, ".jsonl") : `chatty-${process.pid}`);
+const FILE = RESUME_FILE || (SESSION_DIR ? path.join(SESSION_DIR, `${Date.now()}_${SESSION_ID}.jsonl`) : "");
+let entryNo = 0;
+if (FILE) {
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  if (!fs.existsSync(FILE)) {
+    fs.writeFileSync(
+      FILE,
+      `${JSON.stringify({ type: "session", version: 3, id: SESSION_ID, timestamp: new Date().toISOString(), cwd: process.cwd() })}\n`,
+    );
+  }
+  out({ type: "session_start", sessionFile: FILE });
+}
+const appendUser = (text) => {
+  if (!FILE) return;
+  try {
+    const entry = {
+      type: "message",
+      id: `u${++entryNo}`,
+      timestamp: new Date().toISOString(),
+      message: { role: "user", content: [{ type: "text", text: String(text ?? "") }] },
+    };
+    fs.appendFileSync(FILE, `${JSON.stringify(entry)}\n`);
+  } catch {
+    /* 记不下来不影响这一轮 */
+  }
+};
 let buf = "";
 let timer = null;
 let tick = 0;
@@ -49,8 +86,9 @@ process.stdin.on("data", (chunk) => {
       continue;
     }
     if (msg.type === "prompt") {
+      appendUser(msg.message ?? msg.text);
       out({ type: "event", name: "agent_start" });
-      if (process.env.CHATTY_PI_CONFIRM === "1") {
+      if (process.env.CHATTY_PI_CONFIRM === "1" && !SESSION_DIR) {
         out({
           type: "extension_ui_request",
           id: "u-confirm",

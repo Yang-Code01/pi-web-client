@@ -10,7 +10,7 @@ import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
 export interface LanPublishState {
-  kind: "installed" | "zip" | "git";
+  kind: "installed" | "git";
   source: string;
   id: string;
   name: string;
@@ -18,7 +18,6 @@ export interface LanPublishState {
   description: string;
   version: number;
   scope: "global" | "project";
-  file: File | null;
   /** kind=git 时勾选的载体 id；未给时默认全部有 PAT 的载体。 */
   carrierIds?: string[];
 }
@@ -49,18 +48,17 @@ export interface LanPublishOpts {
   submit: () => void;
 }
 
-/** 两种发布入口：从已安装一键发布 + 上传手工 zip（共用 manifest.json）。 */
+/** 从已安装一键发布到局域网市场 / 发布技能到 Git 载体。 */
 export function lanPublishForm(o: LanPublishOpts): HTMLElement {
   return new PublishForm(o).render();
 }
 
 function kindOf(value: string): LanPublishState["kind"] {
-  if (value === "zip") return "zip";
   if (value === "git") return "git";
   return "installed";
 }
 
-/** 表单本体：控件一次性建好，`render()` 只决定这一刻摆哪几行（切「发布方式」会整块重画）。 */
+/** 表单本体：控件一次性建好，渲染发布方式、来源下拉与元数据行。 */
 class PublishForm {
   private readonly o: LanPublishOpts;
   private kind = el("select", "ns-input");
@@ -70,8 +68,9 @@ class PublishForm {
   private category = el("input", "ns-input");
   private description = el("input", "ns-input");
   private version = el("input", "ns-input");
-  private file = el("input");
   private scope = el("select", "ns-input");
+  private sourceMap = new Map<string, LanMarketSource>();
+  private lastSource = "";
   private gitCarrierIds: string[] = [];
 
   constructor(o: LanPublishOpts) {
@@ -95,7 +94,6 @@ class PublishForm {
         description: "",
         version: 1,
         scope: this.o.scope,
-        file: null,
       }
     );
   }
@@ -112,11 +110,7 @@ class PublishForm {
         tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"),
       ),
     );
-    this.kind.append(
-      new Option(tr("从已安装发布"), "installed"),
-      new Option(tr("上传手工 zip"), "zip"),
-      new Option(tr("发布技能到 Git 载体"), "git"),
-    );
+    this.kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("发布技能到 Git 载体"), "git"));
     this.kind.value = this.saved.kind;
     this.kind.onchange = () => {
       this.sync();
@@ -126,8 +120,18 @@ class PublishForm {
     wrap.append(o.row(tr("发布方式"), this.kind));
     this.setupInputs();
     this.fillSources();
-    this.source.value = this.saved.source;
-    this.appendRows(wrap);
+    if (this.saved.source && this.sourceMap.has(this.saved.source)) this.source.value = this.saved.source;
+    this.lastSource = this.source.value;
+    this.applySourceDefaults("");
+    wrap.append(
+      o.row(tr("来源"), this.source),
+      o.row(tr("标识"), this.id),
+      o.row(tr("名称"), this.name),
+      o.row(tr("分类"), this.category),
+      o.row(tr("描述"), this.description),
+    );
+    if (this.kind.value === "git") wrap.append(this.gitCarrierPicker());
+    else wrap.append(o.row(tr("版本"), this.version), o.row(tr("装到"), this.scope));
     const submit = el("button", "btn primary", tr("发布"));
     submit.disabled = o.ro || o.busy;
     submit.onclick = () => {
@@ -140,7 +144,7 @@ class PublishForm {
     return wrap;
   }
 
-  /** 各个输入框的静态属性与初值（不含「这一刻摆哪几行」）。 */
+  /** 各个输入框的静态属性与初值。 */
   private setupInputs(): void {
     const o = this.o;
     const p = this.saved;
@@ -158,24 +162,24 @@ class PublishForm {
     this.version.type = "number";
     this.version.min = "1";
     this.version.value = String(p.version);
-    this.file.type = "file";
-    this.file.accept = ".zip,application/zip";
     this.id.value = p.id;
     this.name.value = p.name;
     this.category.value = p.category;
     this.description.value = p.description;
-    for (const input of [this.id, this.name, this.category, this.description, this.version, this.file, this.source]) {
+    for (const input of [this.id, this.name, this.category, this.description, this.version]) {
       input.onchange = () => this.sync();
     }
+    this.source.onchange = () => {
+      this.applySourceDefaults(this.lastSource);
+      this.lastSource = this.source.value;
+      this.sync();
+    };
   }
 
-  /** 「来源」下拉：已安装时列技能 / 扩展 / MCP，手工 zip 时只留一句说明。 */
+  /** 「来源」下拉：列已安装的技能 / 扩展 / MCP；Git 载体只发技能。 */
   private fillSources(): void {
     this.source.replaceChildren();
-    if (this.kind.value === "zip") {
-      this.source.append(new Option(tr("zip 根目录要有 manifest.json，文件放 payload/"), ""));
-      return;
-    }
+    this.sourceMap.clear();
     const groups: [string, LanMarketSource[]][] =
       this.kind.value === "git"
         ? [[tr("技能"), this.o.sources.skills]]
@@ -187,42 +191,23 @@ class PublishForm {
     for (const [label, list] of groups) {
       for (const s of list) {
         const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
-        this.source.append(new Option(label + " · " + s.name + suffix, label + ":" + s.path));
+        const value = label + ":" + s.path;
+        this.sourceMap.set(value, s);
+        this.source.append(new Option(label + " · " + s.name + suffix, value));
       }
     }
     if (!this.source.options.length) this.source.append(new Option(tr("没有找到"), ""));
   }
 
-  /** 按「发布方式」摆行：已安装填元数据，手工 zip 只选文件。 */
-  private appendRows(wrap: HTMLElement): void {
-    const o = this.o;
-    if (this.kind.value === "zip") {
-      wrap.append(
-        o.row(tr("zip 文件"), this.file),
-        el("div", "settings-hint", tr("手工 zip 的发布者、昵称、主机名、时间以本机为准。")),
-      );
-    } else if (this.kind.value === "git") {
-      this.prefillFromSource();
-      wrap.append(
-        o.row(tr("来源"), this.source),
-        o.row(tr("标识"), this.id),
-        o.row(tr("名称"), this.name),
-        o.row(tr("分类"), this.category),
-        o.row(tr("描述"), this.description),
-        this.gitCarrierPicker(),
-      );
-    } else {
-      this.prefillFromSource();
-      wrap.append(
-        o.row(tr("来源"), this.source),
-        o.row(tr("标识"), this.id),
-        o.row(tr("名称"), this.name),
-        o.row(tr("分类"), this.category),
-        o.row(tr("描述"), this.description),
-        o.row(tr("版本"), this.version),
-      );
-    }
-    if (this.kind.value !== "git") wrap.append(o.row(tr("装到"), this.scope));
+  /** 首次带出或切换来源时，若标识 / 名称为空或仍等于上一个来源的默认值，就更新为新来源。 */
+  private applySourceDefaults(prevSource: string): void {
+    const prev = this.sourceMap.get(prevSource);
+    const next = this.sourceMap.get(this.source.value);
+    if (!next) return;
+    const curName = this.name.value.trim();
+    const curId = this.id.value.trim();
+    if (!curName || curName === prev?.name) this.name.value = next.name;
+    if (!curId || curId === prev?.id) this.id.value = next.id;
   }
 
   /** git 发布要选载体：默认勾选全部已配 PAT 的；没有配置时给一句该去哪儿配。 */
@@ -252,20 +237,7 @@ class PublishForm {
     return box;
   }
 
-  /** 从已安装里选了来源、但还没填名字时，把名字与标识带出来。 */
-  private prefillFromSource(): void {
-    const p = this.saved;
-    if (p.name) return;
-    const chosen = this.o.sources.skills
-      .concat(this.o.sources.extensions, this.o.sources.mcp)
-      .find((s) => p.source.endsWith(s.path));
-    if (!chosen) return;
-    this.name.value = chosen.name;
-    this.id.value = chosen.id;
-  }
-
   private sync(): void {
-    const p = this.saved;
     const kind = kindOf(this.kind.value);
     this.o.onState({
       kind,
@@ -276,7 +248,6 @@ class PublishForm {
       description: this.description.value.trim(),
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
-      file: this.file.files?.[0] ?? p.file,
       ...(kind === "git" && (this.o.gitConfig?.carriers.length ?? 0) > 0
         ? { carrierIds: [...this.gitCarrierIds] }
         : {}),

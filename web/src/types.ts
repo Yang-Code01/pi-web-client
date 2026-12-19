@@ -181,15 +181,14 @@ export interface SessionState {
   origin?: "web" | "disk";
   /** #86：随手问。它不进列表、不受通用休眠时间管，也不会被自动压缩。 */
   scratch?: boolean;
+  /** #1068：身份不全的接管会话 —— 同样不进列表 / 「正在工作」。 */
+  hidden?: boolean;
   /** #367：用户主动暂停的随手问不能因打开或提问而唤醒。 */
   paused?: boolean;
   /** pi 子进程还在启动（扩展在它内部加载：本机实测约 8 秒）。此时 composer 不许发。 */
   starting?: boolean;
   running: boolean;
-  /**
-   * D162: 最后一轮已完成。打开会话不再清它（卡片一直显示「完成」）；下一轮运行、发消息，或终端
-   * 继续写会话文件才清。桥把它持久化，所以重启 / 换设备后仍然可见。
-   */
+  /** D162：最后一轮已完成（打开会话不清它；下一轮 / 发消息 / 终端续写才清）。桥持久化，重启后仍可见。 */
   done: boolean;
   model?: string;
   modelName?: string;

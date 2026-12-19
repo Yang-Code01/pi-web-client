@@ -200,7 +200,7 @@ try {
 
   // 2. 开一个真会话，发一轮对话
   const page = await connectWs(cookie);
-  await page.waitFor((m) => m.type === "hello", "ws hello");
+  const hello0 = await page.waitFor((m) => m.type === "hello", "ws hello");
   page.ws.send(JSON.stringify({ type: "create", cwd: CWD, name: "e2e 真脑会话" }));
   const created = await page.waitFor((m) => m.type === "session" || m.type === "session.state", "会话建好");
   const sessionId = created.session?.id ?? created.sessionId;
@@ -229,6 +229,25 @@ try {
   await until(() => answersSoFar().length === 1, "pi 收到一次回答");
   assert.deepEqual(answersSoFar(), ["u-confirm"], "回答应该原样带着 id 回到 pi");
 
+  // 3b. 随手问（#1068）：换脑前开一条、发一句；记下它的 pid
+  page.ws.send(JSON.stringify({ type: "scratch.open" }));
+  const scratchFrame = await page.waitFor((m) => m.type === "scratch", "随手问快照");
+  const scratchId = scratchFrame.sessionId;
+  assert.ok(scratchId && scratchId !== sessionId, "随手问应有自己的会话 id");
+  assert.equal(scratchFrame.state?.scratch, true, "随手问带着 scratch 标记");
+  page.ws.send(JSON.stringify({ type: "prompt", sessionId: scratchId, text: "随手问里的一句话" }));
+  const scratchPid = await until(async () => {
+    const st = await getJson("/api/host/status");
+    return st.sessions?.find((x) => x.id === scratchId)?.pid ?? null;
+  }, "随手问的 pi 起来");
+  const scratchDir = path.join(STATE, "scratch", "sessions");
+  await until(async () => {
+    const files = fs.existsSync(scratchDir) ? fs.readdirSync(scratchDir).filter((n) => n.includes(scratchId)) : [];
+    return files.length > 0 && fs.readFileSync(path.join(scratchDir, files[0]), "utf8").includes("随手问里的一句话");
+  }, "随手问的会话文件落下了那句话");
+  fs.writeFileSync(path.join(STATE, "scratch", "keep-across-swap.txt"), "x");
+  const listedBefore = (hello0.sessions ?? []).map((s) => s.id).sort();
+
   // 4. 换脑（跳过构建）：脑换了、pi 没换、这一轮还在跑
   const brainBefore = (await getJson("/api/host/status")).brain;
   const swapped = await post("/api/host/deploy?action=swap");
@@ -253,7 +272,19 @@ try {
     /* 已经断了 */
   }
   const page2 = await connectWs(cookie);
-  await page2.waitFor((m) => m.type === "hello", "重连后的 hello");
+  const hello2 = await page2.waitFor((m) => m.type === "hello", "重连后的 hello");
+  const listedAfter = (hello2.sessions ?? []).map((s) => s.id).sort();
+  assert.ok(listedAfter.includes(sessionId), "普通会话换脑后还在列表里");
+  assert.equal(
+    listedAfter.length,
+    listedBefore.length + 1,
+    "列表只多出测试新开的那一条普通会话（随手问不进列表，也没冒出「新会话」）",
+  );
+  assert.equal(
+    (hello2.sessions ?? []).some((s) => s.name === "新会话" || s.id === scratchId),
+    false,
+    "列表里不能出现「新会话」或随手问",
+  );
   // 固定 sleep 是在赌重放帧的到达时间：慢机器上可能晚到（假阴性），快机器上白等。
   // 订阅拿到的会话快照里就带着新一代脑当前挂着的审批，直接断言它没有这一张。
   page2.ws.send(JSON.stringify({ type: "subscribe", sessionId }));
@@ -270,6 +301,21 @@ try {
     "换脑后模型名回填（adopt 要补一次 get_state）",
   );
   assert.equal(adoptedModel.thinkingLevel, "low", "换脑后思考档位不能丢");
+
+  // 5c. 随手问跨换脑（#1068）：仍是同一条（同一 id / 同一段对话）、同一 pi，目录没被清空
+  page2.ws.send(JSON.stringify({ type: "scratch.open" }));
+  const scratchAfter = await page2.waitFor(
+    (m) => m.type === "scratch" && m.sessionId === scratchId,
+    "换脑后随手问回到同一条",
+  );
+  assert.equal(scratchAfter.state?.scratch, true, "接回来的仍标着随手问");
+  const said = (scratchAfter.items ?? []).some(
+    (it) => it.kind === "user" && String(it.text ?? "").includes("随手问里的一句话"),
+  );
+  assert.equal(said, true, "换脑后随手问的对话还在");
+  const scratchStatus = (await getJson("/api/host/status")).sessions?.find((x) => x.id === scratchId);
+  assert.equal(scratchStatus?.pid, scratchPid, "随手问的 pi 进程跨换脑不变");
+  assert.equal(fs.existsSync(path.join(STATE, "scratch", "keep-across-swap.txt")), true, "换脑没清空随手问临时目录");
 
   // 6. 脑被 kill -9：壳重拉一代，并叫它接管还在跑的会话（story 11）
   process.kill(brainAfter.pid, "SIGKILL");

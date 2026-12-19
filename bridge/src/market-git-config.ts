@@ -1,5 +1,5 @@
 /**
- * 局域网市场 · git 技能分发的本机配置（issue #1027 / D606）。
+ * 局域网市场 · git 技能分发的本机配置（issue #1027 / D609）。
  *
  * 载体列表与固定组织落 `<state>/market-git/config.json`；每个载体一把 Gitea PAT，
  * 存在 `<state>/market-git/pat/<carrierId>.secret`，走 dpapi.ts（Windows DPAPI，其余 0600 明文）。

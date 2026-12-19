@@ -1,5 +1,5 @@
 /**
- * git 技能仓库的 SKILL.md frontmatter 写入（issue #1027 / D606）。
+ * git 技能仓库的 SKILL.md frontmatter 写入（issue #1027 / D609）。
  *
  * 市场元数据随内容同一 commit 演进；发布时把表单里的 name / description / category / dependencies
  * 写进仓库根 SKILL.md 的顶层 frontmatter，其余键与正文原样保留。

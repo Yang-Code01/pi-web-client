@@ -5,7 +5,7 @@
  * 关注点，正适合独立成模块（market-lan.ts 已低于 800 行上限，由 ESLint `max-lines` 接管）。
  *
  * 与三套安装器隔离：自己写 market-installed.json 与 .market-meta.json，不碰 .pi-store.json / marker.local。
- * git 技能多一个 `git` 字段（url + commit，D606）；读取时过 `normalizeGitRef`，坏数据丢字段保行。
+ * git 技能多一个 `git` 字段（url + commit，D609）；读取时过 `normalizeGitRef`，坏数据丢字段保行。
  */
 import fs from "node:fs";
 import path from "node:path";

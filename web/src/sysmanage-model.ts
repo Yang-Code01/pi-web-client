@@ -1,6 +1,6 @@
 /** #266：本机管理面板的纯函数——预设、解析、过滤、格式化。DOM 不在这里，方便单测。 */
 import { tr } from "./i18n/index.ts";
-import type { NetStatus, SysPort, SysService } from "./sysmanage-types.ts";
+import type { NetStatus } from "./sysmanage-types.ts";
 
 export interface DnsPreset {
   id: string;
@@ -77,43 +77,6 @@ export function uptimeParts(seconds: number): UptimeParts {
     hours: Math.floor((total % 86_400) / 3_600),
     minutes: Math.floor((total % 3_600) / 60),
   };
-}
-
-export interface PortFilter {
-  showLoopback: boolean;
-  filter: "all" | "external" | "bridge";
-  bridgePid: number | null;
-  bridgePort: number | null;
-}
-
-export function visiblePorts(ports: SysPort[], opts: PortFilter): SysPort[] {
-  return ports.filter((p) => {
-    if (opts.filter === "bridge") {
-      return (
-        (opts.bridgePid !== null && p.pid === opts.bridgePid) ||
-        (opts.bridgePort !== null && p.port === opts.bridgePort)
-      );
-    }
-    if (!opts.showLoopback && p.scope === "loopback") return false;
-    if (opts.filter === "external") return p.scope !== "loopback";
-    return true;
-  });
-}
-
-export interface ServiceFilter {
-  showMicrosoft: boolean;
-  showStopped: boolean;
-  query: string;
-}
-
-export function filterServices(services: SysService[], opts: ServiceFilter): SysService[] {
-  const q = opts.query.trim().toLowerCase();
-  return services.filter((s) => {
-    if (!opts.showMicrosoft && s.microsoft) return false;
-    if (!opts.showStopped && s.state !== "Running") return false;
-    if (!q) return true;
-    return s.name.toLowerCase().includes(q) || s.display.toLowerCase().includes(q) || String(s.pid ?? "").includes(q);
-  });
 }
 
 /** Windows 服务状态 / 启动类型（PowerShell 枚举名）→ 界面文案；认不出就原样显示。 */

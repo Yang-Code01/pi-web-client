@@ -627,7 +627,7 @@ export class ExtManager {
           this.extScope = v;
         },
         repaint: () => this.paintExtIfOpen(),
-        submit: () => void this.submitLanPublish(),
+        submit: () => this.submitLanPublish(),
       },
     });
   }
@@ -664,9 +664,9 @@ export class ExtManager {
     });
   }
 
-  /** D248 三种发布入口（实现见 lan-market-publish-ops.ts）：v1 公告 / 手工 zip / git 载体。 */
-  private async submitLanPublish(): Promise<void> {
-    await runLanPublish({
+  /** D248 两种发布入口（实现见 lan-market-publish-ops.ts）：v1 公告 / git 载体。 */
+  private submitLanPublish(): void {
+    runLanPublish({
       state: this.lanPublish,
       busy: Boolean(this.lanBusy),
       extScope: this.extScope,
@@ -674,15 +674,6 @@ export class ExtManager {
       selfNodeId: this.lanMarket.self?.nodeId ?? null,
       lanOp: (req, key) => this.lanOp(req, key),
       flash: (text, bad) => this.host.flashSettings(text, bad),
-      setBusy: (id) => {
-        this.lanBusy = id;
-      },
-      newReqId: () => this.lanReqId(),
-      requestMarket: () => this.requestLanMarket(),
-      clearDraft: () => {
-        this.lanPublish = null;
-      },
-      paint: () => this.paintExtIfOpen(),
     });
   }
 

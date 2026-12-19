@@ -742,11 +742,6 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
-.sys-input--search {
-  width: min(280px, 100%);
-  font-family: var(--sans);
-}
-
 .sys-dns__actions {
   display: flex;
   justify-content: flex-end;
@@ -788,7 +783,7 @@
   }
 }
 
-/* ---------------------------------------------------------------- 端口 / 服务 */
+/* ---------------------------------------------------------------- 工具条 */
 
 .sys-toolbar {
   display: flex;
@@ -798,100 +793,12 @@
   margin-bottom: 10px;
 }
 
-.sys-segment {
-  display: inline-flex;
-  padding: 2px;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.sys-segment__btn {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dim);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.sys-segment__btn:hover {
-  color: var(--text);
-}
-
-.sys-segment__btn.on {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-}
-
-.sys-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--dim);
-  font-size: 11px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.sys-check input {
-  width: 13px;
-  height: 13px;
-  accent-color: var(--accent);
-}
-
 .sys-toolbar__meta {
   margin-left: auto;
   color: var(--dim);
   font-family: var(--mono);
   font-size: 10px;
   white-space: nowrap;
-}
-
-.sys-firewall {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.sys-firewall__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 24px;
-  padding: 0 8px 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--dim);
-  font-size: 11px;
-}
-
-.sys-firewall__chip::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--dot-idle);
-}
-
-.sys-firewall__chip.on::before {
-  background: var(--ok);
-}
-
-.sys-firewall__chip.off::before {
-  background: var(--danger);
-}
-
-.sys-firewall__label {
-  opacity: 0.8;
-}
-
-.sys-firewall__value {
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 10px;
 }
 
 .sys-table {
@@ -929,45 +836,6 @@
 .sys-table__mono {
   font-family: var(--mono);
   font-size: 11px;
-  white-space: nowrap;
-}
-
-.sys-table tr.is-bridge td {
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-
-.sys-table tr.is-bridge td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.sys-table tr.is-off td {
-  opacity: 0.55;
-}
-
-.sys-table--services td {
-  vertical-align: middle;
-}
-
-.sys-svc__name {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.sys-svc__id {
-  margin-top: 1px;
-  color: var(--dim);
-  font-family: var(--mono);
-  font-size: 10px;
-}
-
-.sys-svc__path {
-  max-width: 260px;
-  overflow: hidden;
-  color: var(--dim);
-  font-family: var(--mono);
-  font-size: 10px;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1488,10 +1356,6 @@
 
 :where(html[data-console-tight="true"]) .sys-toolbar__meta {
   margin-left: 0;
-}
-
-:where(html[data-console-tight="true"]) .sys-svc__path {
-  max-width: 120px;
 }
 
 /* ---------------------------------------------------------------- RMS 一键启动 */

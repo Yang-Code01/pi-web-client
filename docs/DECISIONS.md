@@ -11980,7 +11980,61 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/col-grip-zoom.mjs`（新探针：100 / 125 / 150% 三档字号，左右分隔条拖 100px 视觉位移也是 100px、落盘布局 px 等于当前列宽、双击复位；`pi.queueW=600` @125% 向右拖 80px 立刻缩 80px、拖回上限并夹住；修前 9 条红、修后 34 条全绿，假桥 + 真 Chromium，自动端口）。`probes/round1-ui.mjs` 的 Q-003 段改为按视觉尺寸断言（原按布局 px 写死 120px，在默认 125% 字号下早已假红），左 / 右 / 双击复位三组断言全绿。
 
-## D606 局域网市场的技能改走 git 载体分发：多人协作维护同一技能（issue #1027 / 用户 2026-12-13「有没有办法改成 git 类似的方式管理？……多人协作维护同一技能」）
+## D606 换脑接回同一条随手问：会话身份由脑推给壳、随 snapshot 跨代（#1068）
+
+**问题。** 用户每次热部署（只换脑、壳不换）结束后，台前调度「正在工作」与普通左栏都会多出一张叫「新会话」的卡，挂在 pi-web-client 工作区下面；同时随手问（顶栏「随手问」）里的对话没了，再打开是一条新的空会话。现场日志：换脑结束 14 秒后新脑逐条 adopt 壳里还活着的会话，其中随手问的那条被记成接管（`owned` 且名字回落默认名），再过 10 秒用户的随手问一边新建了一条会话。
+
+**根因。** 新脑 `activate` 时 `adoptLinked(link.liveSessionIds())` 逐条 `ensure(id)`；随手问的会话文件在 `scratch/sessions`（`--session-dir`，不在会话扫描根里），`metaFor(id)` 找不到它 → `new Session(cli, null, {id})` 退化成 `DEFAULT_NAME = "新会话"` + `cwd: process.cwd()`，且 `scratch` 标记只存在于创建那一刻的内存态。标记一丢，`list()` 的 `if (s.state.scratch) continue` 拦不住它，adopt 又把 `owned` 置真 → 它满足「正在工作」的判据（`owned && !locked && !archived`），于是缩略卡片里冒出「新会话」。同时「当前是哪条随手问」只住在脑内存里（`scratchId`），新脑再开随手问就新建。附带：`main()` 每次启动无条件 `resetScratchDir()`，换脑时旧随手问 pi 还活着（Windows 上 `scratch/cwd` 是它的 cwd），`rmSync` 抛 `EBUSY` 被 `catch` 吞掉，临时目录处于半截状态。
+
+**决定。**
+
+- **语义**：换脑也是 D407 的「跨代不断」——壳里活着的随手问 pi 被新脑认回**同一条**（同一会话 id、同一段对话、同一个 pi 进程）；不再出现「新会话」卡，也不再被悄悄新开一条。「随手问 = 空」只属于**整组停桥**与用户点「清空」。
+- **会话身份跨代**：壳的快照每条会话多带一份可选 `identity = { cwd, file, name, scratch }`（`brainlink.ts` 的 `SessionIdentity`）。上一代脑在会话创建 / 接管 / 改名 / 文件或随手问标记变化时经 `session-identity` 帧推给壳（`host/identity.ts` 的 `SessionIdentities`），`snapshotSessions` 带上它；`adopt` 用它重建 `Session`。壳只认形状对的字段，旧脑不推也没有关系。
+- **旧壳兜底**：快照没有身份时，新脑按盘上线索解析（`session-identity.ts` 的 `resolveAdoptIdentity`）：普通会话退回磁盘元数据；随手问认状态目录里新记的 `scratch/current.json`（`scratch-store.ts`）或按 id 在随手问临时会话目录里对到文件；**都认不出 → 隐藏**（`SessionState.hidden`，不进 `list()` /「正在工作」，页面 `mergeSession` 也跳过）—— pi 照旧被接管（不断那一轮），只是不伪装成「新会话」。随手问身份恢复时还补回 `scratch` 标记、固定名与中性 cwd、`readonly` 权限与当前随手问指针（`ScratchOps.noteAdopted`），`scratch.open` 复用这条。
+- **清理时机（`scratch-store.ts` 的 `planBootScratch` / `bootScratch` / `snapshotScratch`）**：无壳单进程启动即清、`shutdown()` 照清；有壳启动不在开机那一刻定 —— 等壳的 `snapshot` 到了，记录里那条随手问还在壳里活着（或 `paused: true`）就留临时目录（换脑接回），否则（上次硬杀留下的残留 / 坏记录）照「桥重启 = 清空」清掉。`resetScratchDir()` 改成逐项删并接受 `{ log, rm }`（`rm` 是测试接缝）：删不掉的那一项写日志、其余项照删（不再静默吞掉）。
+- **随手问逻辑外移**：`sessions.ts` 有行数棘轮（5711），生命周期搬去 `scratch-ops.ts`、来历（`originOf` / `setWebOrigin` / `forgetOrigin`）搬去 `web-origin.ts`，`sessions.ts` 只留转调；`host.ts` 的待答 UI 登记搬去 `host/pending-ui.ts` 腾出身份相关行数。`sessions.ts` 5707、`host.ts` 1124、`index.ts` 6432、`web/types.ts` 1091、`app.ts` 15528（不超预算）。
+
+**为什么不做「整组重启才能用」/ 为什么也留着盘上记录。** 这次壳的协议也变了，而热部署只换脑：没有兜底的话，修完第一次热部署仍然收到不带身份的旧快照，随手问会变成一条新开的空会话，得先整组重启才修好。`scratch/current.json` 住在随手问临时目录里，整组停桥时随目录一起清掉（不会跨整组重启复活旧会话），换脑不丢 —— 正好只兜那一档。
+
+**代价 / 可改。** ① 身份解析给每条被接管的会话多扫一次随手问临时目录（只在快照没带身份时才扫；目录里至多几条会话文件）。② 未知身份的接管会话先标 `hidden`（它不在 `list()` 里，页面 `mergeSession` 也跳过）：接管后 `get_state` 带回会话文件时按文件头补齐身份并解除隐藏（`revealedHiddenPatch`），仍拿不到身份就留在隐藏状态直到进程结束；照目前所有会话都会先有磁盘元数据或快照身份这条，走不到。③ 暂停中的随手问换脑后靠 `current.json.paused` + 临时目录里的文件重建为暂停态（不拉起 pi），恢复时照旧用原会话文件。④ 整组停桥若被硬杀，`resetScratchDir()` 没机会跑，临时目录要等下次无壳启动 / 正常停机才清（旧行为本来如此）。
+
+**验证。** `node bridge/tests/host-real-brain-e2e.mjs`（新增：开随手问发一句 → 换脑 → 同一 sessionId / 同一段历史回来、列表只多出普通会话且没有「新会话」或随手问、随手问 pi pid 不变、临时目录没被清；`fixtures/chatty-pi.mjs` 只在给 `--session-dir` 时写会话文件）；`node bridge/tests/session-identity-unit.mjs`（10 项：快照身份优先、缺文件/名字补齐、旧壳磁盘兜底、按记录/文件认随手问、精确相等、畸形身份不算、全无线索返回 null）；`node bridge/tests/scratch-dirs.mjs`（新增：单项删除失败要上报且其余照删、`current.json` 随目录清掉、启动清理计划六种情形）；`node bridge/tests/brainlink-unit.mjs`（新增：snapshot 带/不带身份两种帧、`sessionIdentity` 帧形状）；`npm run build:bridge`、`npm --prefix bridge exec tsc --noEmit` 等由 `npm run typecheck` 覆盖。`scratch-chat.mjs` 在本机 / 该 worktree 下原本有 6 项与本次无关的环境失败（模型目录探针的 argv 里有 `-e`，被它自己的 `sessionArgv()` 算成了会话进程），main 与改动分支结果一致。
+
+## D607 本机管理删掉「端口与服务」「服务」两个分区（用户 2026-12-18「在本机管理dialog 里面有服务和端口与服务，这两个，现在不需要了，删除」）
+
+**问题。** 本机管理左栏的「端口与服务」「服务」两个只读分区不再需要，但整条链路仍在：前端两页的绘制与筛选状态、`visiblePorts` / `filterServices` 纯函数、`SysPort*` / `SysService*` 类型、`api.sysPorts` / `sysServices`，桥端 `readPorts` / `readServices` 与 `/api/sys?section=ports|services` 路由，以及对应单测/UI 测试与 i18n 词条。
+
+**决定。** 整条链路一起删掉，不留死代码。
+
+- `web/src/sysmanage.ts` 从 `SECTIONS` 移除 `ports` / `services`，删掉两页的绘制（`paintPorts` / `paintServices`）与筛选状态；`web/src/sysmanage-model.ts` 删 `visiblePorts` / `filterServices`，`web/src/sysmanage-types.ts` 删 `SysSection` 的两个成员与 `SysPort*` / `SysService*` / `PortScope`，`web/src/api.ts` 删 `sysPorts` / `sysServices`。
+- `bridge/src/sysmanage.ts` 删 `parseNetstat` / `normalizeServices` / `readPorts` / `readServices` 及两个 section 路由（旧请求 `section=ports|services` 现在回 400 `sys_section`）。**WinNAT 重启卡片保留在「网络与 DNS」页**，`/api/sys/winnat/restart` 不动。
+- 提到这两页的文案一并改掉：设置里的工具描述改为「本机信息、网卡与 DNS」，命令面板提示改为「本机管理（信息 / DNS）」，公网横幅只说网卡 IP/MAC 打码，概况不支持提示改为「DNS 暂不支持」；`en.ts` / `ja.ts` 同步删旧键、加新译文。
+- 测试同步：`bridge/tests/sysmanage-unit.mjs`、`web/tests/sysmanage-unit.mjs` 删端口/服务用例，`bridge/tests/sysmanage-ui.mjs` 的分区数从六个改五个并去掉两页点击；文档 `docs/features/sysmanage.md`、`README.md`、`docs/TESTING.md` 同步。
+
+**为什么不是只隐藏左栏入口或保留桥端接口。** 两个分区已不再需要，留着绘制代码、类型、接口与词条只会成为没人用的死代码，而且仓库有行数与 lint 棘轮；完整删掉最省心。WinNAT 卡片本来就在「网络与 DNS」页右栏，与这两页无关，所以不跟着删。
+
+**代价 / 可改。** 旧客户端请求 `section=ports|services` 会收到 400 `sys_section`；以后若想恢复这两个列表，从本决定的提交历史里取回即可。
+
+**顺带修的测试入口。** `bridge/tests/sysmanage-ui.mjs` 里打开设置抽屉仍用旧的 `.set-tabs .chip[data-tab="conn"]`，现改成 `.st-tabs__btn[data-tab="conn"]`；并在每轮关掉本机管理后补按一次 Escape 关掉回开的设置控制台，否则下一轮 `k.open` 点不到顶栏按钮。用例末尾 Jira 控制台的缩放断言仍是既有失败（未动 Jira 代码），本机管理段全过。
+
+**验证。** `npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）、`npm run typecheck`（含文档守卫）、`npm run test:sysmanage`、`npm run lint` 全过；`npm run build` 后跑 `node bridge/tests/sysmanage-ui.mjs`（`PI_HOST_LINK=`、`PI_PEER_PORT=17865`、`PW_PATH=…`）：本机管理五个分区、五分区不横向溢出（含 RMS）、WinNAT 卡片与上下班倒计时全部通过。
+
+## D608 聊天气泡渲染 Mermaid + GitHub 风格美化与全屏缩放平移查看器（替代 D439 中「仅文档模式画」与「宽图不缩」两条）
+
+**问题。** D439 让预览面板能画 Mermaid，但留了两个用户痛点：① 聊天气泡里仍然是源码代码块，看不到图；② 内联渲染沿用默认主题配色且强写 `width=原始宽` 配横向滚动条，既挤又不清晰，也没有放大/平移/缩放查看能力，远不如 GitHub 的渲染效果。
+
+**决定。**
+
+- **范围**：`web/src/md.ts` 中只要 ```` ```mermaid ```` 围栏**已闭合**，文档预览与聊天气泡（含内网通）都调用 `mermaidBlock()` 画图；流式输出尚未闭合的围栏继续保持代码块，避免半截语法反复报错闪烁。
+- **SVG 缓存**：`web/src/mermaid-view.ts` 按 `(theme, source)` 缓存最近 64 条 SVG 字符串；聊天气泡流式刷其他段落时命中缓存同步出图，不闪动、不重排串行队列。
+- **GitHub 风格配色与布局**：改用 `theme: "base"` 配浅/深两套 `themeVariables`（浅色用柔和淡紫蓝 `#ececff` / `#9e95e2` 节点、深灰字 `#1f2328`、清爽灰线 `#57606a`、`edgeLabelBackground: "#ffffff"`；深色用低对比深紫蓝配亮字），`flowchart.curve: "basis"`、加大 `nodeSpacing` / `rankSpacing` 与 `padding`，节点加轻柔 `drop-shadow`、`labelBkg` 衬底。保留 D483 全部安全边界（`securityLevel: "strict"`、`dompurifyConfig` 禁外链/脚本、`selfCloseVoidTags` 兜底）。
+- **自适应内联卡片 + 全屏交互查看器**：样式拆为共享文件 `web/src/mermaid.css`（同时被 `styles.css` 与 `peer/peer.css` `@import`）。内联图卡默认自适应容器宽度（`max-width: 100%`），右上角悬停浮现 3 个线性 SVG 工具角标（放大查看 / 查看源码 / 复制源码）；点击图卡或放大角标打开独立模块 `web/src/mermaid-viewer.ts` 的全屏交互查看器（复用 `modal.ts` 的 `markSurface` / `mountOverlay` / `pushEscLayer` / `retireOverlay`），支持打开自适应 fit、右下角十字平移（↑↓←→）+ 重置（↻）+ 放大/缩小按钮、鼠标拖拽平移与滚轮缩放。
+
+**为什么不是改用 `@mermaid-js/layout-elk` 或把 `doc` 强行设 true。** ELK 需要额外引入大依赖包，现阶段 `mermaid` 内置 `dagre` + `basis` 曲线与配色调优已足够清晰；而把聊天气泡强行当 `doc: true` 会连带改变标题层级与 frontmatter 行为，只放宽已闭合的 `mermaid` 围栏影响最小。
+
+**验证。** `npm run test:mermaid`（Chromium：类图 / 时序图 / flowchart `<br>` 与 `<colgroup>` / D483 零外链请求 / 聊天气泡已闭合围栏出图 / 流式未闭合围栏保留 `<pre>` / 3 个工具角标 / 点击打开全屏查看器含 9+ 控件与关闭，顺带修好 D500 后遗留的 `:scope > .md-code > pre` 断言）。真 Chromium 截图对比核对过内联图与全屏查看器：边标签文字清晰不截断、右下角十字控件不遮挡节点。
+
+## D609 局域网市场的技能改走 git 载体分发：多人协作维护同一技能（issue #1027 / 用户 2026-12-13「有没有办法改成 git 类似的方式管理？……多人协作维护同一技能」）
 
 **背景。** v1（`pi-lan-market/1`）是「公告 + zip 字节」：同 `(publisher, id)` 只能原发布者线性推进（发布时 version 强制 `maxSeen+1`），冲突模型是「最新版赢、旧的丢」。别人想改一版只能另起 `(publisher', id)`，永远合不回来；没有历史、没有签名、没有分叉。用户要的是**多人协作维护同一技能**——分支、合并、回滚、可审计，这些是 git 的本职，自造不划算。
 

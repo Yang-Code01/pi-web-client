@@ -21,7 +21,7 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 export type MarketDelivery = "archive" | "source-ref" | "config-fragment" | "git";
 
 /**
- * git 载体元数据（issue #1027 / D606）：仓库 URL + 当时的 commit。
+ * git 载体元数据（issue #1027 / D609）：仓库 URL + 当时的 commit。
  * peer 不能 import bridge（依赖方向白名单），所以与 bridge/src/market-git.ts 各维一份，形状一致。
  */
 export interface MarketGitRef {
