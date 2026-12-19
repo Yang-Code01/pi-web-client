@@ -98,17 +98,26 @@ try {
     const chat = document.createElement("div");
     chat.append(globalThis.Md.renderMarkdown("```mermaid\ngraph TD\n A-->B\n```"));
     document.body.append(chat);
+    const chatOpen = document.createElement("div");
+    chatOpen.append(globalThis.Md.renderMarkdown("```mermaid\ngraph TD\n A-->B"));
+    document.body.append(chatOpen);
     const end = Date.now() + 20000;
-    while (Date.now() < end && doc.querySelector('.md-mermaid[data-state="pending"]'))
+    while (Date.now() < end && document.querySelector('.md-mermaid[data-state="pending"]'))
       await new Promise((r) => setTimeout(r, 100));
     const boxes = [...doc.querySelectorAll(".md-mermaid")];
+    const chatBox = chat.querySelector(".md-mermaid");
+    chatBox?.querySelector(".md-mermaid-fig")?.click();
+    const modal = document.querySelector(".md-mermaid-modal");
+    const modalControls = modal?.querySelectorAll(".md-mermaid-ctl").length ?? 0;
+    modal?.querySelector(".md-mermaid-close")?.click();
+    await new Promise((r) => setTimeout(r, 250));
     return {
       states: boxes.map((b) => b.dataset.state),
       pending: boxes.filter((b) => b.dataset.state === "pending").length,
-      svgs: boxes.map((b) => b.querySelectorAll("svg").length),
-      classText: boxes[0]?.textContent ?? "",
-      svgWidth: boxes[0]?.querySelector("svg")?.getAttribute("width") ?? null,
-      svgViewBox: boxes[0]?.querySelector("svg")?.viewBox?.baseVal?.width ?? null,
+      svgs: boxes.map((b) => b.querySelectorAll(".md-mermaid-fig > svg").length),
+      classText: boxes[0]?.querySelector(".md-mermaid-fig")?.textContent ?? "",
+      svgWidth: boxes[0]?.querySelector(".md-mermaid-fig > svg")?.getAttribute("width") ?? null,
+      svgViewBox: boxes[0]?.querySelector(".md-mermaid-fig > svg")?.viewBox?.baseVal?.width ?? null,
       seqHasImg: boxes[1]?.querySelectorAll("img").length ?? -1,
       seqHasOnerror: boxes[1]?.querySelectorAll("[onerror]").length ?? -1,
       seqText: boxes[1]?.textContent ?? "",
@@ -129,9 +138,14 @@ try {
           .length ?? -1,
       urlAnySrc: boxes[5]?.querySelectorAll("[src], [srcset], [poster], [data]").length ?? -1,
       urlText: boxes[5]?.textContent ?? "",
-      jsPre: doc.querySelectorAll(":scope > pre").length,
-      chatMermaid: chat.querySelectorAll(".md-mermaid").length,
-      chatPre: chat.querySelectorAll("pre").length,
+      jsPre: doc.querySelectorAll(":scope > .md-code > pre").length,
+      chatMermaid: chat.querySelectorAll('.md-mermaid[data-state="ok"] .md-mermaid-fig > svg').length,
+      chatTools: chatBox?.querySelectorAll(".md-mermaid-tool").length ?? 0,
+      chatOpenMermaid: chatOpen.querySelectorAll(".md-mermaid").length,
+      chatOpenPre: chatOpen.querySelectorAll("pre").length,
+      modalOpened: Boolean(modal),
+      modalControls,
+      modalClosedAfterClick: !document.querySelector(".md-mermaid-modal"),
       strayTemp: document.querySelectorAll('body > [id^="dmd-mermaid-"]').length,
       themes: [
         globalThis.Md.mermaidTheme("mac-light"),
@@ -177,8 +191,13 @@ assert.ok(
 );
 assert.deepEqual(requests, [], "整个渲染过程零外链请求（请求发生在 mermaid 量标签尺寸时，比 svgNode 早得多）");
 assert.equal(out.jsPre, 1, "普通代码块不受影响");
-assert.equal(out.chatMermaid, 0, "聊天模式不画图");
-assert.equal(out.chatPre, 1, "聊天模式照旧是代码块");
+assert.equal(out.chatMermaid, 1, "聊天模式里已闭合的 mermaid 围栏直接画成图");
+assert.equal(out.chatTools, 3, "图卡右上角有放大 / 源码 / 复制三个工具按钮");
+assert.equal(out.chatOpenMermaid, 0, "流式未闭合的 mermaid 围栏不提前渲染");
+assert.equal(out.chatOpenPre, 1, "流式未闭合的 mermaid 围栏保持代码块");
+assert.equal(out.modalOpened, true, "点击图卡打开全屏交互查看器");
+assert.ok(out.modalControls >= 9, "全屏查看器含复制/关闭/十字平移(5)/放大/缩小控件");
+assert.equal(out.modalClosedAfterClick, true, "点关闭按钮能退出全屏查看器");
 assert.equal(out.strayTemp, 0, "mermaid 的临时节点没有留在 body 里");
 assert.deepEqual(out.themes, ["default", "dark", "dark"], "浅色主题用 default，其余用 dark");
 console.log("mermaid-browser: ok", out.states);

@@ -16,6 +16,7 @@
 @import "../wingrip.css";
 /* 代码块 / 表格右上角的复制角标：跟主界面同一份（两个页面都渲染 markdown）。 */
 @import "../md-copy.css";
+@import "../mermaid.css";
 @import "./peer-mac.css";
 @import "./game.css";
 @import "./billiards.css";
