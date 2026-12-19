@@ -1,12 +1,17 @@
 /**
- * 局域网市场的「发布到局域网市场」表单（D248），从 `ext-manager.ts` 搬出来（D498 行数棘轮）。
+ * 局域网市场的「发布到局域网市场」双栏工作台对话框（D248 / Variant A），
+ * 从 `ext-manager.ts` 搬出来（D498 行数棘轮）。
  *
- * 这里只有 DOM：状态在 `ExtManager.lanPublish`，提交也在那边（`submitLanPublish`）。
- * 搬出来的理由与 `lan-market-filter.ts` 一样 —— `ext-manager.ts` 只许变小，而市场这一块还在长。
+ * 遮罩保持全屏居中；内层窗体接入 `attachWindowGeom("lan-publish")` 支持拖标题栏移动、
+ * 右下角抓手调整大小与双击复原；左侧为可检索来源列表（`lan-publish-picker.ts`），
+ * 右侧为元数据与 Git 载体配置/跳转引导。
  */
 import { createEl as el } from "./chat.ts";
+import { attachWindowGeom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { tr } from "./i18n/index.ts";
+import { icon } from "./icons.ts";
 import { pushEscLayer } from "./modal.ts";
+import { buildSourceEntries, isProjectSource, PublishSourcePicker, type SourceEntry } from "./lan-publish-picker.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
@@ -30,7 +35,7 @@ export interface LanPublishSources {
 }
 
 export interface LanPublishOpts {
-  /** 上一次填的内容（面板每次重画都从它恢复）。 */
+  /** 上一次填的内容（面板每次重画 / 跳转设置后从它恢复）。 */
   state: LanPublishState | null;
   sources: LanPublishSources;
   /** 设置页里配的 git 载体与固定组织；null = 还没读回来 / 没配。 */
@@ -41,84 +46,123 @@ export interface LanPublishOpts {
   hasCwd: boolean;
   ro: boolean;
   busy: boolean;
-  /** 一行「标签 + 控件」，由调用方给（`openLanInstall` 也在用同一套）。 */
-  row: (label: string, input: HTMLElement) => HTMLElement;
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
-  repaint: () => void;
+  onOpenGitSettings?: () => void;
   submit: () => boolean;
 }
 
-/** 从已安装一键发布到局域网市场 / 发布技能到 Git 载体。 */
-export function lanPublishForm(o: LanPublishOpts): HTMLElement {
-  return new PublishForm(o).render();
+export interface LanPublishModalHandle {
+  updateSources: (sources: LanPublishSources) => void;
+  updateGitConfig: (cfg: LanGitConfigView | null) => void;
+  close: () => void;
 }
 
-/** 按需弹出的「发布到局域网市场」对话框（Variant A：不再常驻占满面板底部）。 */
-export function openLanPublishModal(o: Omit<LanPublishOpts, "repaint">, overlay: (node: HTMLElement) => void): void {
-  if (o.ro) return;
-  if (document.querySelector(".modal.lan-publish-modal")) return;
+function gitMissingReason(cfg: LanGitConfigView | null | undefined): string | null {
+  if (!cfg?.carriers.length) return tr("还没配置 Git 载体与组织。");
+  if (!cfg.org) return tr("已添加载体，但还没有填写固定组织。");
+  if (!cfg.carriers.some((c) => c.hasToken)) return tr("已添加载体，但都还没有保存个人访问令牌（PAT）。");
+  return null;
+}
+
+function allowedCarrierIds(cfg: LanGitConfigView | null | undefined): string[] {
+  return (cfg?.carriers ?? []).filter((c) => c.hasToken).map((c) => c.id);
+}
+
+/** 按需弹出的「发布到局域网市场」双栏对话框（Variant A）。 */
+export function openLanPublishModal(
+  o: LanPublishOpts,
+  overlay: (node: HTMLElement) => void,
+  onClose?: () => void,
+): LanPublishModalHandle | null {
+  if (o.ro) return null;
+  if (document.querySelector(".modal.lan-publish-modal")) return null;
   const modal = el("div", "modal hi lan-publish-modal");
-  let curState = o.state;
-  const body = el("div", "lan-publish-body");
-  const paint = (): void => {
-    body.replaceChildren();
-    const form = new PublishForm({
-      ...o,
-      state: curState,
-      onState: (p) => {
-        curState = p;
-        o.onState(p);
-      },
-      repaint: () => paint(),
-      submit: () => {
-        if (o.submit()) {
-          modal.remove();
-          return true;
-        }
-        return false;
-      },
-    }).renderModal(() => modal.remove());
-    body.append(form);
+  const panel = el("section", "lan-publish-body");
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-label", tr("发布到局域网市场"));
+
+  let closed = false;
+  let popEsc: (() => void) | null = null;
+  let geom: WindowGeomHandle | null = null;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    popEsc?.();
+    geom?.dispose();
+    modal.remove();
+    onClose?.();
   };
-  paint();
-  modal.append(body);
-  // dialog-geom: 不装抓手 —— 发布表单对话框，与「上传用例包」同一形制。
+
+  const form = new PublishWorkbench(o, close);
+  panel.append(form.head(), form.body(), form.foot());
+  modal.append(panel);
   overlay(modal);
-  pushEscLayer({ el: modal, onEsc: () => modal.remove() });
+  geom = attachWindowGeom("lan-publish", {
+    back: modal,
+    panel,
+    min: [560, 400],
+  });
+  popEsc = pushEscLayer({ el: modal, onEsc: close });
+
+  return {
+    updateSources: (sources) => form.updateSources(sources),
+    updateGitConfig: (cfg) => form.updateGitConfig(cfg),
+    close,
+  };
 }
 
-function kindOf(value: string): LanPublishState["kind"] {
-  if (value === "git") return "git";
-  return "installed";
-}
-
-/** 表单本体：控件一次性建好，渲染发布方式、来源下拉与元数据行。 */
-class PublishForm {
+class PublishWorkbench {
   private readonly o: LanPublishOpts;
-  private kind = el("select", "ns-input");
-  private source = el("select", "ns-input");
-  private id = el("input", "ns-input");
-  private name = el("input", "ns-input");
-  private category = el("input", "ns-input");
-  private description = el("input", "ns-input");
-  private version = el("input", "ns-input");
-  private scope = el("select", "ns-input");
-  private sourceMap = new Map<string, LanMarketSource>();
-  private lastSource = "";
+  private readonly onClose: () => void;
+  private sources: LanPublishSources;
+  private gitConfig: LanGitConfigView | null;
+  private kind: LanPublishState["kind"];
+  private entries: SourceEntry[] = [];
+  private selectedValue = "";
+  private lastAutoId = "";
+  private lastAutoName = "";
   private gitCarrierIds: string[] = [];
 
-  constructor(o: LanPublishOpts) {
+  private readonly picker: PublishSourcePicker;
+  private readonly modeBar = el("div", "lan-pub-seg");
+  private readonly selCard = el("div", "lan-pub-sel-card");
+  private readonly extraSlot = el("div", "lan-pub-extra");
+  private readonly countHint = el("span", "lan-pub-foot-hint");
+  private readonly submitBtn = el("button", "btn primary", tr("发布"));
+  private readonly idInp = el("input", "ns-input mono");
+  private readonly nameInp = el("input", "ns-input");
+  private readonly categoryInp = el("input", "ns-input");
+  private readonly descInp = el("input", "ns-input");
+  private readonly versionInp = el("input", "ns-input");
+  private readonly scopeSel = el("select", "ns-input");
+
+  constructor(o: LanPublishOpts, onClose: () => void) {
     this.o = o;
-    const carriers = o.gitConfig?.carriers ?? [];
-    const allowed = new Set(carriers.filter((c) => c.hasToken).map((c) => c.id));
-    const saved = o.state?.carrierIds;
-    if (!carriers.length) this.gitCarrierIds = [];
-    else if (saved) this.gitCarrierIds = saved.filter((id) => allowed.has(id));
-    else this.gitCarrierIds = [...allowed];
+    this.onClose = onClose;
+    this.sources = o.sources;
+    this.gitConfig = o.gitConfig ?? null;
+    const saved = this.saved();
+    this.kind = saved.kind;
+    this.selectedValue = saved.source;
+    this.lastAutoId = saved.id;
+    this.lastAutoName = saved.name;
+    this.initCarrierIds(saved.carrierIds);
+    this.initInputs(saved);
+    this.picker = new PublishSourcePicker({
+      getEntries: () => this.entries,
+      isGitMode: () => this.kind === "git",
+      getSelectedValue: () => this.selectedValue,
+      onSelect: (entry) => this.selectEntry(entry, true),
+    });
+    this.rebuildEntries(true);
+    this.paintModeBar();
+    this.paintSelectionCard();
+    this.paintExtra();
   }
 
-  private get saved(): LanPublishState {
+  private saved(): LanPublishState {
     return (
       this.o.state ?? {
         kind: "installed",
@@ -133,159 +177,237 @@ class PublishForm {
     );
   }
 
-  render(): HTMLElement {
-    const wrap = el("details", "ext-form");
-    wrap.open = true;
-    wrap.append(el("summary", "", tr("发布到局域网市场")));
-    this.fillBody(wrap, () => {
-      this.sync();
-      this.o.submit();
-    });
-    return wrap;
+  private initCarrierIds(saved?: string[]): void {
+    const allowed = allowedCarrierIds(this.gitConfig);
+    if (!allowed.length) this.gitCarrierIds = [];
+    else if (saved) this.gitCarrierIds = saved.filter((id) => allowed.includes(id));
+    else this.gitCarrierIds = [...allowed];
   }
 
-  renderModal(onCancel: () => void): HTMLElement {
-    const wrap = el("form", "lan-publish-form");
-    wrap.append(el("h2", "lan-publish-title", tr("发布到局域网市场")));
-    const handleSubmit = (): void => {
+  private initInputs(p: LanPublishState): void {
+    this.idInp.placeholder = tr("标识（同一发布者内唯一）");
+    this.nameInp.placeholder = tr("名称");
+    this.categoryInp.placeholder = tr("分类（例：公司 / 项目 / 其他）");
+    this.descInp.placeholder = tr("描述（可选）");
+    this.versionInp.type = "number";
+    this.versionInp.min = "1";
+    this.versionInp.value = String(p.version);
+    this.idInp.value = p.id;
+    this.nameInp.value = p.name;
+    this.categoryInp.value = p.category;
+    this.descInp.value = p.description;
+    this.scopeSel.append(new Option(tr("装到全局"), "global"), new Option(tr("装到当前项目"), "project"));
+    this.scopeSel.value = p.scope;
+    this.scopeSel.disabled = !this.o.hasCwd;
+    this.scopeSel.onchange = () => {
       this.sync();
-      this.o.submit();
+      this.o.onScope(this.scopeSel.value === "project" ? "project" : "global");
     };
-    wrap.onsubmit = (ev) => {
+    for (const inp of [this.idInp, this.nameInp, this.categoryInp, this.descInp, this.versionInp]) {
+      inp.oninput = () => this.sync();
+      inp.onchange = () => this.sync();
+    }
+  }
+
+  head(): HTMLElement {
+    const head = el("header", "lan-publish-head");
+    head.title = tr("拖动移动位置 · 双击复原居中");
+    head.append(el("h2", "lan-publish-title", tr("发布到局域网市场")));
+    head.append(el("span", "spacer"));
+    head.append(el("span", "lan-pub-head-hint", tr("拖标题栏移动 · 右下角调大小 · 双击复原")));
+    const close = el("button", "lan-pub-close");
+    close.type = "button";
+    close.title = tr("关闭");
+    close.setAttribute("aria-label", tr("关闭"));
+    close.append(icon("close", { size: 14 }));
+    close.onclick = () => {
+      this.sync();
+      this.onClose();
+    };
+    head.append(close);
+    return head;
+  }
+
+  body(): HTMLElement {
+    const form = el("form", "lan-publish-form");
+    form.onsubmit = (ev) => {
       ev.preventDefault();
-      handleSubmit();
+      this.handleSubmit();
     };
-    this.fillBody(wrap, handleSubmit, onCancel, true);
-    return wrap;
+    const left = el("div", "lan-pub-left");
+    left.append(this.modeBar, this.picker.element());
+    const right = el("div", "lan-pub-right");
+    right.append(this.selCard, this.buildMetaGrid(), this.extraSlot);
+    form.append(left, right);
+    return form;
   }
 
-  private fillBody(wrap: HTMLElement, onSubmit: () => void, onCancel?: () => void, isForm = false): void {
-    const o = this.o;
-    wrap.append(
-      el(
-        "div",
-        "settings-hint",
-        tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"),
-      ),
+  foot(): HTMLElement {
+    const foot = el("footer", "lan-publish-foot");
+    const cancel = el("button", "btn ghost", tr("取消"));
+    cancel.type = "button";
+    cancel.onclick = () => {
+      this.sync();
+      this.onClose();
+    };
+    this.submitBtn.type = "button";
+    this.submitBtn.onclick = () => this.handleSubmit();
+    this.syncSubmitBtn();
+    foot.append(this.countHint, el("span", "spacer"), cancel, this.submitBtn);
+    return foot;
+  }
+
+  updateSources(sources: LanPublishSources): void {
+    this.sources = sources;
+    this.rebuildEntries(true);
+    this.picker.refresh();
+    this.paintSelectionCard();
+    this.paintCount();
+  }
+
+  updateGitConfig(cfg: LanGitConfigView | null): void {
+    this.gitConfig = cfg;
+    const prevIds = this.gitCarrierIds.length ? this.gitCarrierIds : undefined;
+    this.initCarrierIds(prevIds);
+    this.paintExtra();
+    this.syncSubmitBtn();
+  }
+
+  private paintModeBar(): void {
+    this.modeBar.replaceChildren();
+    const defs: [LanPublishState["kind"], string][] = [
+      ["git", tr("发布技能到 Git 载体")],
+      ["installed", tr("从已安装发布")],
+    ];
+    for (const [id, label] of defs) {
+      const btn = el("button", this.kind === id ? "on" : "", label);
+      btn.type = "button";
+      btn.onclick = () => {
+        if (this.kind === id) return;
+        this.kind = id;
+        this.rebuildEntries(true);
+        this.paintModeBar();
+        this.picker.refresh();
+        this.paintSelectionCard();
+        this.paintExtra();
+        this.syncSubmitBtn();
+        this.sync();
+      };
+      this.modeBar.append(btn);
+    }
+  }
+
+  private buildMetaGrid(): HTMLElement {
+    const grid = el("div", "lan-pub-field-grid");
+    const add = (label: string, node: HTMLElement): void => {
+      grid.append(el("span", "lan-pub-label", label), node);
+    };
+    add(tr("标识"), this.idInp);
+    add(tr("名称"), this.nameInp);
+    add(tr("分类"), this.categoryInp);
+    add(tr("描述"), this.descInp);
+    return grid;
+  }
+
+  private rebuildEntries(pickFallback: boolean): void {
+    this.entries = buildSourceEntries(this.kind, this.sources);
+    const hit = this.entries.find((e) => e.value === this.selectedValue);
+    if (hit) {
+      this.paintCount();
+      return;
+    }
+    if (pickFallback && this.entries.length) {
+      this.selectEntry(this.entries[0], false);
+    } else if (!this.entries.length) {
+      this.selectedValue = "";
+    }
+    this.paintCount();
+  }
+
+  private selectEntry(entry: SourceEntry, notify: boolean): void {
+    const curId = this.idInp.value.trim();
+    const curName = this.nameInp.value.trim();
+    this.selectedValue = entry.value;
+    if (!curName || curName === this.lastAutoName) this.nameInp.value = entry.item.name;
+    if (!curId || curId === this.lastAutoId) this.idInp.value = entry.item.id;
+    this.lastAutoId = entry.item.id;
+    this.lastAutoName = entry.item.name;
+    this.paintSelectionCard();
+    if (notify) this.sync();
+  }
+
+  private paintSelectionCard(): void {
+    this.selCard.replaceChildren();
+    const cur = this.entries.find((e) => e.value === this.selectedValue);
+    if (!cur) {
+      this.selCard.append(el("div", "lan-pub-sel-path", tr("请先从左侧选择一个来源")));
+      return;
+    }
+    const top = el("div", "lan-pub-sel-top");
+    const isProj = isProjectSource(cur.item);
+    top.append(
+      el("span", "lan-pub-row-name", cur.item.name),
+      el("span", `lan-pub-tag ${isProj ? "is-project" : "is-user"}`, isProj ? tr("当前项目") : tr("全局")),
     );
-    this.kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("发布技能到 Git 载体"), "git"));
-    this.kind.value = this.saved.kind;
-    this.kind.onchange = () => {
-      this.sync();
-      this.fillSources();
-      o.repaint();
-    };
-    wrap.append(o.row(tr("发布方式"), this.kind));
-    this.setupInputs();
-    this.fillSources();
-    if (this.saved.source && this.sourceMap.has(this.saved.source)) this.source.value = this.saved.source;
-    this.lastSource = this.source.value;
-    this.applySourceDefaults("");
-    wrap.append(
-      o.row(tr("来源"), this.source),
-      o.row(tr("标识"), this.id),
-      o.row(tr("名称"), this.name),
-      o.row(tr("分类"), this.category),
-      o.row(tr("描述"), this.description),
-    );
-    if (this.kind.value === "git") wrap.append(this.gitCarrierPicker());
-    else wrap.append(o.row(tr("版本"), this.version), o.row(tr("装到"), this.scope));
-    const submit = el("button", "btn primary", tr("发布"));
-    submit.type = isForm ? "submit" : "button";
-    submit.disabled = o.ro || o.busy;
-    if (!isForm) submit.onclick = onSubmit;
-    const foot = el("div", "settings-foot");
-    foot.append(el("span", "spacer"));
-    if (onCancel) {
-      const cancel = el("button", "btn ghost", tr("取消"));
-      cancel.type = "button";
-      cancel.onclick = onCancel;
-      foot.append(cancel);
+    if (cur.item.origin) top.append(el("span", "lan-pub-tag is-dir", cur.item.origin));
+    const pathEl = el("div", "lan-pub-sel-path", cur.item.path);
+    pathEl.title = cur.item.path;
+    this.selCard.append(top, pathEl);
+  }
+
+  private paintCount(): void {
+    this.countHint.textContent = tr("共 {p1} 个候选 · 同名副本全部保留", { p1: this.entries.length });
+  }
+
+  private paintExtra(): void {
+    this.extraSlot.replaceChildren();
+    if (this.kind === "git") {
+      this.extraSlot.append(this.buildGitBox());
+      return;
     }
-    foot.append(submit);
-    wrap.append(foot);
+    const box = el("div", "lan-pub-git-box");
+    box.append(el("div", "lan-pub-git-head", tr("v1 局域网公告参数")));
+    const grid = el("div", "lan-pub-field-grid");
+    grid.append(el("span", "lan-pub-label", tr("版本")), this.versionInp);
+    grid.append(el("span", "lan-pub-label", tr("装到")), this.scopeSel);
+    box.append(grid);
+    this.extraSlot.append(box);
   }
 
-  /** 各个输入框的静态属性与初值。 */
-  private setupInputs(): void {
-    const o = this.o;
-    const p = this.saved;
-    this.scope.append(new Option(tr("装到全局"), "global"), new Option(tr("装到当前项目"), "project"));
-    this.scope.value = p.scope;
-    this.scope.disabled = !o.hasCwd;
-    this.scope.onchange = () => {
-      this.sync();
-      o.onScope(this.scope.value === "project" ? "project" : "global");
-    };
-    this.id.placeholder = tr("标识（同一发布者内唯一）");
-    this.name.placeholder = tr("名称");
-    this.category.placeholder = tr("分类（例：公司 / 项目 / 其他）");
-    this.description.placeholder = tr("描述（可选）");
-    this.version.type = "number";
-    this.version.min = "1";
-    this.version.value = String(p.version);
-    this.id.value = p.id;
-    this.name.value = p.name;
-    this.category.value = p.category;
-    this.description.value = p.description;
-    for (const input of [this.id, this.name, this.category, this.description, this.version]) {
-      input.onchange = () => this.sync();
-    }
-    this.source.onchange = () => {
-      this.applySourceDefaults(this.lastSource);
-      this.lastSource = this.source.value;
-      this.sync();
-    };
+  private openGitSettings(): void {
+    this.sync();
+    this.onClose();
+    this.o.onOpenGitSettings?.();
   }
 
-  /** 「来源」下拉：列已安装的技能 / 扩展 / MCP；Git 载体只发技能。 */
-  private fillSources(): void {
-    this.source.replaceChildren();
-    this.sourceMap.clear();
-    const groups: [string, LanMarketSource[]][] =
-      this.kind.value === "git"
-        ? [[tr("技能"), this.o.sources.skills]]
-        : [
-            [tr("技能"), this.o.sources.skills],
-            [tr("扩展"), this.o.sources.extensions],
-            [tr("MCP 服务"), this.o.sources.mcp],
-          ];
-    for (const [label, list] of groups) {
-      for (const s of list) {
-        const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
-        const value = label + ":" + s.path;
-        this.sourceMap.set(value, s);
-        this.source.append(new Option(label + " · " + s.name + suffix, value));
-      }
-    }
-    if (!this.source.options.length) this.source.append(new Option(tr("没有找到"), ""));
-  }
-
-  /** 首次带出或切换来源时，若标识 / 名称为空或仍等于上一个来源的默认值，就更新为新来源。 */
-  private applySourceDefaults(prevSource: string): void {
-    const prev = this.sourceMap.get(prevSource);
-    const next = this.sourceMap.get(this.source.value);
-    if (!next) return;
-    const curName = this.name.value.trim();
-    const curId = this.id.value.trim();
-    if (!curName || curName === prev?.name) this.name.value = next.name;
-    if (!curId || curId === prev?.id) this.id.value = next.id;
-  }
-
-  /** git 发布要选载体：默认勾选全部已配 PAT 的；没有配置时给一句该去哪儿配。 */
-  private gitCarrierPicker(): HTMLElement {
-    const box = el("div", "git-carriers");
-    const cfg = this.o.gitConfig;
-    if (!cfg?.carriers.length) {
-      box.append(el("div", "settings-hint", tr("还没配置 Git 载体与组织（设置 → 插件与 MCP → Git 技能载体）。")));
+  private buildGitBox(): HTMLElement {
+    const reason = gitMissingReason(this.gitConfig);
+    if (reason) {
+      const box = el("div", "lan-pub-git-box is-warn");
+      const head = el("div", "lan-pub-git-head");
+      head.append(el("span", "", tr("需要先配置 Git 载体")));
+      const go = el("button", "btn lan-pub-warn-btn", tr("去设置 →"));
+      go.type = "button";
+      go.onclick = () => this.openGitSettings();
+      head.append(go);
+      const msg = el("div", "lan-pub-git-msg", tr("{p1} 跳转后当前已填草稿会自动保留。", { p1: reason }));
+      box.append(head, msg);
       return box;
     }
-    box.append(el("div", "settings-hint", tr("固定组织：{p1}", { p1: cfg.org || tr("未填写") })));
+    const cfg = this.gitConfig!;
+    const box = el("div", "lan-pub-git-box");
+    const head = el("div", "lan-pub-git-head");
+    head.append(el("span", "", tr("固定组织：{p1}", { p1: cfg.org })));
+    const mng = el("button", "lan-pub-link-btn", tr("管理载体"));
+    mng.type = "button";
+    mng.onclick = () => this.openGitSettings();
+    head.append(mng);
+    box.append(head);
     for (const c of cfg.carriers) {
-      const line = el("label", "git-carrier-row");
+      const line = el("label", `git-carrier-row lan-pub-carrier${c.hasToken ? "" : " is-off"}`);
       const cb = el("input");
       cb.type = "checkbox";
-      cb.checked = this.gitCarrierIds.includes(c.id);
+      cb.checked = c.hasToken && this.gitCarrierIds.includes(c.id);
       cb.disabled = !c.hasToken;
       cb.onchange = () => {
         if (cb.checked) {
@@ -299,18 +421,29 @@ class PublishForm {
     return box;
   }
 
+  private syncSubmitBtn(): void {
+    const missing = this.kind === "git" ? gitMissingReason(this.gitConfig) : null;
+    this.submitBtn.disabled = this.o.ro || this.o.busy || Boolean(missing);
+    this.submitBtn.title = missing ?? "";
+  }
+
+  private handleSubmit(): void {
+    this.sync();
+    if (this.kind === "git" && gitMissingReason(this.gitConfig)) return;
+    if (this.o.submit()) this.onClose();
+  }
+
   private sync(): void {
-    const kind = kindOf(this.kind.value);
     this.o.onState({
-      kind,
-      source: this.source.value,
-      id: this.id.value.trim(),
-      name: this.name.value.trim(),
-      category: this.category.value.trim(),
-      description: this.description.value.trim(),
-      version: Number(this.version.value) || 1,
-      scope: this.scope.value === "project" ? "project" : "global",
-      ...(this.o.gitConfig?.carriers.length ? { carrierIds: [...this.gitCarrierIds] } : {}),
+      kind: this.kind,
+      source: this.selectedValue,
+      id: this.idInp.value.trim(),
+      name: this.nameInp.value.trim(),
+      category: this.categoryInp.value.trim(),
+      description: this.descInp.value.trim(),
+      version: Number(this.versionInp.value) || 1,
+      scope: this.scopeSel.value === "project" ? "project" : "global",
+      ...(this.gitConfig?.carriers.length ? { carrierIds: [...this.gitCarrierIds] } : {}),
     });
   }
 }

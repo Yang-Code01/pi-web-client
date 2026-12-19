@@ -13,7 +13,6 @@ import { lanE2eBody, type LanE2eNotice, type LanE2eSelection } from "./lan-marke
 import { applyLanFilter, LAN_SUBTABS, type LanFilter, type LanRowActions, type LanSub } from "./lan-market-filter.ts";
 import { closeLanFilterPopover, lanMarketMaster } from "./lan-market-master.ts";
 import type { LanE2eFilter, LanMarketE2eGroup } from "./lan-market-query.ts";
-import { openLanPublishModal, type LanPublishState } from "./lan-publish-form.ts";
 import type { LanMarketItem, LanMarketPeer, LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
@@ -40,14 +39,17 @@ export interface LanMarketPageCtx {
     skills: LanMarketSource[];
     extensions: LanMarketSource[];
     mcp: LanMarketSource[];
+    cwd?: string | null;
     loaded?: boolean;
     inflight?: string | null;
   };
+  cwd: string | null;
   gitConfig?: LanGitConfigView | null;
   sub: LanSub;
   onSub: (v: LanSub) => void;
   onRefresh: () => void;
   onSources: () => void;
+  onOpenPublish: () => void;
   acts: LanRowActions;
   e2e: {
     filter: LanE2eFilter;
@@ -63,16 +65,6 @@ export interface LanMarketPageCtx {
   };
   plugin: LanPaneFilter<LanFilter>;
   libraryPage: () => HTMLElement;
-  publish: {
-    state: LanPublishState | null;
-    scope: "global" | "project";
-    hasCwd: boolean;
-    formRow: (label: string, input: HTMLElement) => HTMLElement;
-    onState: (p: LanPublishState) => void;
-    onScope: (v: "global" | "project") => void;
-    overlay: (node: HTMLElement) => void;
-    submit: () => boolean;
-  };
 }
 
 let peersOpen = false;
@@ -212,23 +204,7 @@ function buildTopBar(ctx: LanMarketPageCtx, pluginCount: number, e2eCount: numbe
       action.onclick = () => ctx.e2e.onUpload(e2eItems);
     } else {
       action.append(icon("arrowUp", { size: 14 }), el("span", "", tr("发布共享…")));
-      action.onclick = () =>
-        openLanPublishModal(
-          {
-            state: ctx.publish.state,
-            sources: ctx.sources,
-            gitConfig: ctx.gitConfig,
-            scope: ctx.publish.scope,
-            hasCwd: ctx.publish.hasCwd,
-            ro: ctx.acts.ro,
-            busy: Boolean(ctx.busy),
-            row: ctx.publish.formRow,
-            onState: ctx.publish.onState,
-            onScope: ctx.publish.onScope,
-            submit: ctx.publish.submit,
-          },
-          ctx.publish.overlay,
-        );
+      action.onclick = () => ctx.onOpenPublish();
     }
     bar.append(action);
   }
@@ -253,7 +229,8 @@ function appendBanners(host: HTMLElement, ctx: LanMarketPageCtx): void {
  */
 export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): void {
   ensureOutsidePopoverClose();
-  if (ctx.sub !== "library" && !ctx.sources.loaded && !ctx.sources.inflight) ctx.onSources();
+  const staleCwd = ctx.sources.loaded && ctx.sources.cwd !== ctx.cwd;
+  if (ctx.sub !== "library" && (!ctx.sources.loaded || staleCwd) && !ctx.sources.inflight) ctx.onSources();
   const pluginItems = ctx.state.items.filter((it) => it.type !== "e2e");
   const e2eItems = ctx.state.items.filter((it) => it.type === "e2e");
 

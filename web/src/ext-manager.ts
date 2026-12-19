@@ -36,22 +36,25 @@ import {
 import { readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-market-query.ts";
 import { showPublishErrors } from "./e2e/publish.ts";
 import { LanE2eMarketOps } from "./lan-market-e2e-ops.ts";
-import { type LanPublishState } from "./lan-publish-form.ts";
+import { type LanPublishModalHandle, type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
 import { openLanUploadFor } from "./lan-market-upload.ts";
 import { openLanInstallDialog } from "./lan-market-install-dialog.ts";
-import { submitLanPublish as runLanPublish } from "./lan-market-publish-ops.ts";
 import {
-  marketGitSettingsSection,
-  resetMarketGitSettingsDraft,
-  type LanGitCarrierInput,
-  type LanGitConfigView,
-} from "./market-git-settings.ts";
+  openLanPublishDialog,
+  parseMarketGitConfigFrame,
+  parseMarketSourcesFrame,
+  submitLanPublish as runLanPublish,
+  type LanMarketSource,
+} from "./lan-market-publish-ops.ts";
+export type { LanMarketSource };
+import { marketGitSettingsSection, type LanGitCarrierInput, type LanGitConfigView } from "./market-git-settings.ts";
 import { paintBusyButton } from "./busy-label.ts";
 import "./lan-market.css";
 import { type Me, type SessionState } from "./types.ts";
 import { type SheetKind } from "./sheet-host.ts";
 import { type ServerFrameType } from "./frames.ts";
+import { type SettingsTab } from "./settings-view.ts";
 
 /**
  * 扩展管理器：已安装的插件包 / 扩展 / MCP、插件市场与 MCP 市场（搜索、安装表单、导出日志）、
@@ -194,15 +197,6 @@ export interface LanMarketItem {
   };
 }
 
-export interface LanMarketSource {
-  id: string;
-  name: string;
-  description: string;
-  path: string;
-  scope: "global" | "project";
-  kind: string;
-}
-
 export interface StorePkg {
   name: string;
   version: string;
@@ -275,19 +269,8 @@ export interface ExtManagerHost {
   prefill: (text: string, name?: string) => void;
   readonly session: SessionState | null;
   setSheet: (back: HTMLElement) => void;
-  readonly settingsTab:
-    | "global"
-    | "project"
-    | "trust"
-    | "login"
-    | "passphrase"
-    | "ext"
-    | "subagents"
-    | "notify"
-    | "preview"
-    | "runtime"
-    | "changelog"
-    | "whatsnew";
+  openSettings: (tab: SettingsTab) => void;
+  readonly settingsTab: SettingsTab;
   readonly sheet: HTMLElement | null;
   /** D571：我的用例库这一页由 E2eLibrary 建，插件面板只负责挂进来。 */
   readonly e2e: {
@@ -421,11 +404,14 @@ export class ExtManager {
     skills: LanMarketSource[];
     extensions: LanMarketSource[];
     mcp: LanMarketSource[];
+    cwd?: string | null;
     loaded?: boolean;
     inflight?: string | null;
+    inflightCwd?: string | null;
   } = { skills: [], extensions: [], mcp: [] };
-
   private lanPublish: LanPublishState | null = null;
+  private publishModal: LanPublishModalHandle | null = null;
+  private focusGitSettings = false;
 
   /** D558：局域网市场的筛选与批次。筛选只存本机（`localStorage`），不进协议。 */
   private lanFilter: LanFilter = readLanFilter();
@@ -517,12 +503,36 @@ export class ExtManager {
 
   private requestLanSources(): void {
     const reqId = this.lanReqId();
+    const cwd = this.host.session?.cwd ?? null;
     this.lanSources.inflight = reqId;
-    this.host.send({
-      type: "market.sources",
-      reqId,
-      ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}),
+    this.lanSources.inflightCwd = cwd;
+    this.host.send({ type: "market.sources", reqId, ...(cwd ? { cwd } : {}) });
+  }
+
+  private openPublishDialog(): void {
+    this.requestLanSources();
+    this.publishModal = openLanPublishDialog({
+      state: this.lanPublish,
+      sources: this.lanSources,
+      gitConfig: this.gitConfig,
+      scope: this.extScope,
+      hasCwd: Boolean(this.host.session?.cwd),
+      ro: Boolean(this.host.me.public),
+      busy: Boolean(this.lanBusy),
+      onState: (p) => (this.lanPublish = p),
+      onScope: (v) => (this.extScope = v),
+      onOpenGitSettings: () => this.jumpToGitSettings(),
+      submit: () => this.submitLanPublish(),
+      // dialog-geom: 转发 —— 抓手在 lan-publish-form.ts 的 openLanPublishModal 里接
+      overlay: (n) => this.host.overlay(n),
+      onClose: () => (this.publishModal = null),
     });
+  }
+
+  private jumpToGitSettings(): void {
+    this.focusGitSettings = true;
+    if (this.host.sheetKind === "settings" && this.host.settingsTab === "ext") this.paintExtIfOpen();
+    else this.host.openSettings("ext");
   }
 
   private requestGitConfig(): void {
@@ -561,6 +571,7 @@ export class ExtManager {
       progress: this.lanProgress,
       state: this.lanMarket,
       sources: this.lanSources,
+      cwd: this.host.session?.cwd ?? null,
       gitConfig: this.gitConfig,
       sub: this.lanSub,
       onSub: (v) => {
@@ -570,6 +581,7 @@ export class ExtManager {
       },
       onRefresh: () => this.requestLanMarket(),
       onSources: () => this.requestLanSources(),
+      onOpenPublish: () => this.openPublishDialog(),
       acts: this.lanActions(ro),
       e2e: {
         filter: this.lanE2eFilter,
@@ -615,20 +627,6 @@ export class ExtManager {
         },
       },
       libraryPage: () => this.host.e2e.libraryPage(),
-      publish: {
-        state: this.lanPublish,
-        scope: this.extScope,
-        hasCwd: Boolean(this.host.session?.cwd),
-        formRow: (label, input) => this.formRow(label, input),
-        onState: (p) => {
-          this.lanPublish = p;
-        },
-        onScope: (v) => {
-          this.extScope = v;
-        },
-        overlay: (n) => this.host.overlay(n), // dialog-geom: 发布弹窗是 alert 形确认，不装抓手（弹窗本体在 lan-publish-form.ts）
-        submit: () => this.submitLanPublish(),
-      },
     });
   }
 
@@ -790,6 +788,10 @@ export class ExtManager {
           state: this.gitConfig,
           error: this.gitConfigError,
           busy: Boolean(this.gitConfigInflight),
+          focus: this.focusGitSettings,
+          onFocused: () => {
+            this.focusGitSettings = false;
+          },
           save: (input) => this.saveGitConfig(input),
         }),
       );
@@ -1531,14 +1533,12 @@ export class ExtManager {
         const m = msg as Record<string, unknown>;
         const rid = typeof m.reqId === "string" ? m.reqId : null;
         if (rid && this.gitConfigInflight && rid !== this.gitConfigInflight) break;
+        const parsed = parseMarketGitConfigFrame(m);
         this.gitConfigInflight = null;
-        this.gitConfigError = typeof m.error === "string" && m.error ? m.error : null;
-        if (typeof m.org === "string" || Array.isArray(m.carriers)) {
-          if (m.ok === true) resetMarketGitSettingsDraft();
-          this.gitConfig = {
-            org: typeof m.org === "string" ? m.org : "",
-            carriers: Array.isArray(m.carriers) ? (m.carriers as LanGitConfigView["carriers"]) : [],
-          };
+        this.gitConfigError = parsed.error;
+        if (parsed.config) {
+          this.gitConfig = parsed.config;
+          this.publishModal?.updateGitConfig(this.gitConfig);
         }
         this.paintExtIfOpen();
         break;
@@ -1568,12 +1568,8 @@ export class ExtManager {
       case "market.sources": {
         const rid = typeof msg.reqId === "string" ? msg.reqId : null;
         if (rid && this.lanSources.inflight !== rid) break;
-        this.lanSources = {
-          skills: Array.isArray(msg.skills) ? (msg.skills as LanMarketSource[]) : [],
-          extensions: Array.isArray(msg.extensions) ? (msg.extensions as LanMarketSource[]) : [],
-          mcp: Array.isArray(msg.mcp) ? (msg.mcp as LanMarketSource[]) : [],
-          loaded: true,
-        };
+        this.lanSources = parseMarketSourcesFrame(msg as Record<string, unknown>, this.lanSources.inflightCwd ?? null);
+        this.publishModal?.updateSources(this.lanSources);
         this.paintExtIfOpen();
         break;
       }

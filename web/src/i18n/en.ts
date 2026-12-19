@@ -3541,8 +3541,6 @@ export const en: Dict = {
   标识: "ID",
   "标识（同一发布者内唯一）": "ID (unique per publisher)",
   "正在连接局域网…": "Connecting to the LAN…",
-  "每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。":
-    "Anyone can publish skills, extensions and MCP servers. Categories are local labels, not membership checks.",
   "版本：{p1} · 类型：{p2} · 校验：{p3}": "Version: {p1} · Type: {p2} · Checksum: {p3}",
   确认安装: "Confirm install",
   "确认安装「{p1}」": "Confirm install of {p1}",
@@ -6908,7 +6906,6 @@ export const en: Dict = {
   "已安装版本来自镜像载体，可能陈旧；主载体恢复后更新即可。":
     "Installed from a mirror carrier; may be stale. Update once the primary is back.",
   "当前提交：{p1}": "Current commit: {p1}",
-  未填写: "Not set",
   "{p1}（未配置 PAT）": "{p1} (no PAT configured)",
   添加载体: "Add carrier",
   "清除已保存的 PAT": "Clear saved PAT",
@@ -6918,10 +6915,42 @@ export const en: Dict = {
   "请先选一个技能来源。": "Pick a skill source first.",
   "还没有配置载体。至少加一个 Gitea 实例才能发技能。":
     "No carriers configured yet. Add at least one Gitea instance to publish skills.",
-  "还没配置 Git 载体与组织（设置 → 插件与 MCP → Git 技能载体）。":
-    "No Git carriers/org configured (Settings → Plugins & MCP → Git skill carriers).",
   从已安装发布: "Publish from installed",
-  发布方式: "Publish via",
+  "v1 局域网公告参数": "v1 LAN announcement options",
+  "{p1} 跳转后当前已填草稿会自动保留。": "{p1} Your current draft will be kept when you jump to settings.",
+  "共 {p1} 个候选 · 同名副本全部保留": "{p1} sources · all same-name copies kept",
+  "准备固定组织：": "Prepare organization:",
+  "去设置 →": "Open Settings →",
+  同名: "Duplicate",
+  "在 Gitea 上创建或确认团队组织（例如 {code}），市场只枚举该组织下的未归档仓库。":
+    "Create or confirm a team organization in Gitea (e.g. {code}); the market only lists non-archived repos under it.",
+  "填写实例地址：": "Enter instance URL:",
+  "填 Gitea 根地址（如 {code}），不要带组织路径或 .git 后缀。":
+    "Use the Gitea root URL (e.g. {code}) without an org path or .git suffix.",
+  "多载体同步（可选）：": "Multi-carrier sync (optional):",
+  "可添加多个 Gitea 实例；首个建仓的实例为主载体，其余勾选载体自动创建 {code} 并在发布后触发同步。":
+    "You can add multiple Gitea instances; the first to create the repo is primary, and others auto-create a {code} synced on publish.",
+  "安全保存：": "Save securely:",
+  "保存时会触发口令验证，PAT 通过 {code} 加密只存本机，页面只写不读。":
+    "Saving requires passphrase verification; PATs are encrypted locally via {code} and never read back to the page.",
+  "已添加载体，但还没有填写固定组织。": "Carriers are added, but the fixed organization is not set yet.",
+  "已添加载体，但都还没有保存个人访问令牌（PAT）。":
+    "Carriers are added, but none have a saved personal access token (PAT).",
+  "拖动移动位置 · 双击复原居中": "Drag to move · double-click to re-center",
+  "拖标题栏移动 · 右下角调大小 · 双击复原": "Drag header to move · resize bottom-right · double-click to reset",
+  "搜索技能、扩展或 MCP…": "Search skills, extensions, or MCP…",
+  "搜索技能名称、目录或描述…": "Search skill name, directory, or description…",
+  没有找到匹配的来源: "No matching sources found",
+  清空筛选: "Clear filters",
+  "生成访问令牌 PAT：": "Create personal access token (PAT):",
+  "在 Gitea「设置 → 应用 → 管理访问令牌」创建令牌，勾选 {code}。":
+    "In Gitea Settings → Applications → Manage Access Tokens, create a token with {code}.",
+  "第一次配置？按下面 5 步操作（一个技能 = 一个 Gitea 仓库，元数据保存在根 SKILL.md）":
+    "First time? Follow these 5 steps (one skill = one Gitea repo; metadata lives in root SKILL.md).",
+  管理载体: "Manage carriers",
+  请先从左侧选择一个来源: "Select a source on the left first",
+  "还没配置 Git 载体与组织。": "Git carriers and organization are not configured yet.",
+  "需要先配置 Git 载体": "Git carrier setup required",
   // Variant A 局域网市场主从详情与节点状态浮层。
   "Git 仓库": "Git repo",
   "Git 载体": "Git carrier",

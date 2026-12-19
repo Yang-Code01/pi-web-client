@@ -3,7 +3,60 @@
  * 两种入口共用：从已安装发布 v1 公告、发布技能到 git 载体（issue #1027 PR③）。
  */
 import { tr } from "./i18n/index.ts";
-import type { LanPublishState } from "./lan-publish-form.ts";
+import {
+  openLanPublishModal,
+  type LanPublishModalHandle,
+  type LanPublishSources,
+  type LanPublishState,
+} from "./lan-publish-form.ts";
+import type { LanGitConfigView } from "./market-git-settings.ts";
+import { resetMarketGitSettingsDraft } from "./market-git-settings.ts";
+
+export interface LanMarketSource {
+  id: string;
+  name: string;
+  description: string;
+  path: string;
+  scope: "global" | "project" | "user";
+  kind: string;
+  origin?: string;
+}
+
+export interface LanPublishDialogHost {
+  state: LanPublishState | null;
+  sources: LanPublishSources;
+  gitConfig: LanGitConfigView | null;
+  scope: "global" | "project";
+  hasCwd: boolean;
+  ro: boolean;
+  busy: boolean;
+  onState: (p: LanPublishState) => void;
+  onScope: (v: "global" | "project") => void;
+  onOpenGitSettings: () => void;
+  submit: () => boolean;
+  overlay: (node: HTMLElement) => void;
+  onClose: () => void;
+}
+
+export function openLanPublishDialog(h: LanPublishDialogHost): LanPublishModalHandle | null {
+  return openLanPublishModal(
+    {
+      state: h.state,
+      sources: h.sources,
+      gitConfig: h.gitConfig,
+      scope: h.scope,
+      hasCwd: h.hasCwd,
+      ro: h.ro,
+      busy: h.busy,
+      onState: h.onState,
+      onScope: h.onScope,
+      onOpenGitSettings: h.onOpenGitSettings,
+      submit: h.submit,
+    },
+    h.overlay,
+    h.onClose,
+  );
+}
 
 export interface LanPublishOpsHost {
   state: LanPublishState | null;
@@ -68,6 +121,35 @@ function submitV1(o: LanPublishOpsHost, p: LanPublishState): boolean {
     },
   });
   return true;
+}
+
+export function parseMarketSourcesFrame(
+  msg: Record<string, unknown>,
+  cwd: string | null,
+): LanPublishSources & { cwd: string | null; loaded: true } {
+  return {
+    skills: Array.isArray(msg.skills) ? (msg.skills as LanMarketSource[]) : [],
+    extensions: Array.isArray(msg.extensions) ? (msg.extensions as LanMarketSource[]) : [],
+    mcp: Array.isArray(msg.mcp) ? (msg.mcp as LanMarketSource[]) : [],
+    cwd,
+    loaded: true,
+  };
+}
+
+export function parseMarketGitConfigFrame(m: Record<string, unknown>): {
+  error: string | null;
+  config?: LanGitConfigView;
+} {
+  const error = typeof m.error === "string" && m.error ? m.error : null;
+  if (typeof m.org !== "string" && !Array.isArray(m.carriers)) return { error };
+  if (m.ok === true) resetMarketGitSettingsDraft();
+  return {
+    error,
+    config: {
+      org: typeof m.org === "string" ? m.org : "",
+      carriers: Array.isArray(m.carriers) ? (m.carriers as LanGitConfigView["carriers"]) : [],
+    },
+  };
 }
 
 export function submitLanPublish(o: LanPublishOpsHost): boolean {
