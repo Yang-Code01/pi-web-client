@@ -1121,7 +1121,7 @@ export class DisplaySheet {
       this.host.openSettingsSheet("global");
       this.host.sheetReturn = { kind: "settings", run: back };
     });
-    tool(tr("本机管理"), tr("本机信息、网卡与 DNS、端口与服务"), () => {
+    tool(tr("本机管理"), tr("本机信息、网卡与 DNS"), () => {
       this.host.sheet.close();
       openSysmanage({ onClose: back });
     });

@@ -76,7 +76,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[工作流](docs/features/workflow.md)** —— 右栏第五颗页签，只回答「现在在哪一步、下一步做什么」，四套内置流程带分叉。进度只活在浏览器里。
 - **[技能与插件](docs/features/skills-and-plugins.md)** —— 技能商店、插件市场、MCP 市场、局域网市场（含回归用例 / 我的用例库）与你已经装的东西；装 / 停 / 卸都在一处。公网隧道下只读。
 - **[设置与 pi](docs/features/settings-and-pi.md)** —— 设置、项目信任、登录、扩展、更新 pi、外观与三语界面。
-- **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、端口与服务、上下班，以及拉起 RMS。只有本机与局域网能用。
+- **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、上下班、考勤，以及拉起 RMS。只有本机与局域网能用。
 - **[SSH](docs/features/ssh.md)** —— 顶栏可点亮的 SSH 对话框：服务器清单、主机仪表盘与原始命令输出区、远程文件与在线编辑、三台 AI 服务器的实时监视。**主机密钥不校验**，只有本机与局域网能用；AI 工具默认关闭。
 - **[热部署](docs/features/hotdeploy.md)** —— 把这条桥换成某条分支上的构建，进度与失败原因都在面板上。按下去就写明会切断几个正在跑的会话。
 - **[邮箱](docs/features/mail.md)** —— 多账号收发、按邮件时间翻页。AI 的 `mail_*` 工具默认不挂，提到邮件才挂上。

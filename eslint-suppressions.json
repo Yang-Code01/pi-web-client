@@ -2030,9 +2030,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-lines": {
-      "count": 1
     }
   },
   "bridge/src/term-api.ts": {
@@ -4741,19 +4738,19 @@
   },
   "web/src/sysmanage.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
     },
     "complexity": {
-      "count": 5
+      "count": 4
     },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 4
+      "count": 2
     }
   },
   "web/src/term-dock.ts": {
