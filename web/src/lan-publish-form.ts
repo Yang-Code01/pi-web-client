@@ -56,6 +56,8 @@ class PublishForm {
   private description = el("input", "ns-input");
   private version = el("input", "ns-input");
   private scope = el("select", "ns-input");
+  private sourceMap = new Map<string, LanMarketSource>();
+  private lastSource = "";
 
   constructor(o: LanPublishOpts) {
     this.o = o;
@@ -89,8 +91,9 @@ class PublishForm {
     );
     this.setupInputs();
     this.fillSources();
-    this.source.value = this.saved.source;
-    this.prefillFromSource();
+    if (this.saved.source && this.sourceMap.has(this.saved.source)) this.source.value = this.saved.source;
+    this.lastSource = this.source.value;
+    this.applySourceDefaults("");
     wrap.append(
       o.row(tr("来源"), this.source),
       o.row(tr("标识"), this.id),
@@ -134,14 +137,20 @@ class PublishForm {
     this.name.value = p.name;
     this.category.value = p.category;
     this.description.value = p.description;
-    for (const input of [this.id, this.name, this.category, this.description, this.version, this.source]) {
+    for (const input of [this.id, this.name, this.category, this.description, this.version]) {
       input.onchange = () => this.sync();
     }
+    this.source.onchange = () => {
+      this.applySourceDefaults(this.lastSource);
+      this.lastSource = this.source.value;
+      this.sync();
+    };
   }
 
   /** 「来源」下拉：列已安装的技能 / 扩展 / MCP。 */
   private fillSources(): void {
     this.source.replaceChildren();
+    this.sourceMap.clear();
     const groups: [string, LanMarketSource[]][] = [
       [tr("技能"), this.o.sources.skills],
       [tr("扩展"), this.o.sources.extensions],
@@ -150,22 +159,23 @@ class PublishForm {
     for (const [label, list] of groups) {
       for (const s of list) {
         const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
-        this.source.append(new Option(label + " · " + s.name + suffix, label + ":" + s.path));
+        const value = label + ":" + s.path;
+        this.sourceMap.set(value, s);
+        this.source.append(new Option(label + " · " + s.name + suffix, value));
       }
     }
     if (!this.source.options.length) this.source.append(new Option(tr("没有找到"), ""));
   }
 
-  /** 从已安装里选了来源、但还没填名字时，把名字与标识带出来。 */
-  private prefillFromSource(): void {
-    const p = this.saved;
-    if (p.name) return;
-    const chosen = this.o.sources.skills
-      .concat(this.o.sources.extensions, this.o.sources.mcp)
-      .find((s) => p.source.endsWith(s.path));
-    if (!chosen) return;
-    this.name.value = chosen.name;
-    this.id.value = chosen.id;
+  /** 首次带出或切换来源时，若标识 / 名称为空或仍等于上一个来源的默认值，就更新为新来源。 */
+  private applySourceDefaults(prevSource: string): void {
+    const prev = this.sourceMap.get(prevSource);
+    const next = this.sourceMap.get(this.source.value);
+    if (!next) return;
+    const curName = this.name.value.trim();
+    const curId = this.id.value.trim();
+    if (!curName || curName === prev?.name) this.name.value = next.name;
+    if (!curId || curId === prev?.id) this.id.value = next.id;
   }
 
   private sync(): void {

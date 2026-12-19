@@ -339,8 +339,8 @@ const MAX_UPLOAD = 32 * 1024 * 1024;
 /**
  * 批量上传用例包（D566）：一次口令闸、一次回包，每一份坏包只让它自己失败。
  *
- * 上传的包**不先落库**：桥解包校验后按 `payload/<用例名>/` 重打，然后走与「上传手打 zip」
- * 同一条市场发布路（包根上带一份 `manifest.json`，本来就由桥生成）。
+ * 上传的包**不先落库**：桥解包校验后按 `payload/<用例名>/` 重打，然后走内部 `source.kind: "zip"`
+ * 的市场发布路（包根上带一份 `manifest.json`，本来就由桥生成）。
  */
 async function uploadCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   const publish = ctx.marketPublish;

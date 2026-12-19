@@ -583,7 +583,7 @@ export class ExtManager {
         onScope: (v) => {
           this.extScope = v;
         },
-        submit: () => void this.submitLanPublish(),
+        submit: () => this.submitLanPublish(),
       },
     });
   }
