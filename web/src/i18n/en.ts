@@ -2869,7 +2869,6 @@ export const en: Dict = {
   "bridge.err.dns_state": "The saved DNS state could not be read; refusing to overwrite it.",
   "bridge.err.sys_timeout": "Timed out reading system information.",
   "bridge.err.sys_network": "Could not read network adapters.",
-  "bridge.err.sys_services": "Could not read Windows services.",
   "bridge.err.sys_section": "Unknown system section.",
   "bridge.err.sys_method": "This endpoint does not support that method.",
   "bridge.err.sys_failed": "Could not read system information.",
@@ -3565,7 +3564,7 @@ export const en: Dict = {
   "风险：局域网内没有签名验证，包字节只用清单里的 sha256 与大小核对。只装你信得过的。":
     "Risk: no signatures on the LAN; bytes are checked only against the manifest sha256 and size. Install only what you trust.",
 
-  /* 上下班（本机管理 C 区第五页） */
+  /* 上下班（本机管理） */
   上下班: "Work clock",
   上班: "Started",
   下班: "Ended",

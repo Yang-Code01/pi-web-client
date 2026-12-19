@@ -12017,4 +12017,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **顺带修的测试入口。** `bridge/tests/sysmanage-ui.mjs` 里打开设置抽屉仍用旧的 `.set-tabs .chip[data-tab="conn"]`，现改成 `.st-tabs__btn[data-tab="conn"]`；并在每轮关掉本机管理后补按一次 Escape 关掉回开的设置控制台，否则下一轮 `k.open` 点不到顶栏按钮。用例末尾 Jira 控制台的缩放断言仍是既有失败（未动 Jira 代码），本机管理段全过。
 
-**验证。** `npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）、`npm run typecheck`（含文档守卫）、`npm run test:sysmanage`、`npm run lint` 全过；`npm run build` 后跑 `node bridge/tests/sysmanage-ui.mjs`（`PI_HOST_LINK=`、`PI_PEER_PORT=17865`、`PW_PATH=…`）：本机管理五个分区、四分区不横向溢出、WinNAT 卡片与上下班倒计时全部通过。
+**验证。** `npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）、`npm run typecheck`（含文档守卫）、`npm run test:sysmanage`、`npm run lint` 全过；`npm run build` 后跑 `node bridge/tests/sysmanage-ui.mjs`（`PI_HOST_LINK=`、`PI_PEER_PORT=17865`、`PW_PATH=…`）：本机管理五个分区、五分区不横向溢出（含 RMS）、WinNAT 卡片与上下班倒计时全部通过。

@@ -724,7 +724,7 @@ export const api = {
     }),
   /** 提权读 Security 日志回填历史：解锁看 4624 的 LogonType，锁屏看 4800/4801。一次 UAC。 */
   sysWorkclockBackfill: () => req<WorkclockBackfill>("/api/sys/workclock/backfill", { method: "POST" }),
-  // ---- 考勤（本机管理第六页）。隧道访客在桥端就 404，这里不用再判。）
+  // ---- 考勤（本机管理）。隧道访客在桥端就 404，这里不用再判。）
   attendanceState: () => req<AttendanceState>("/api/attendance/state"),
   attendanceRecords: (start: string, end: string) =>
     req<AttendanceRecords>(`/api/attendance/records?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),

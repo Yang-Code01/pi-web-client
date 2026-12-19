@@ -2868,7 +2868,6 @@ export const ja: Dict = {
   "bridge.err.dns_state": "保存された DNS 状態を読み取れませんでした。上書きを中止します。",
   "bridge.err.sys_timeout": "システム情報の読み取りがタイムアウトしました。",
   "bridge.err.sys_network": "ネットワークアダプターを読み取れませんでした。",
-  "bridge.err.sys_services": "Windows サービスを読み取れませんでした。",
   "bridge.err.sys_section": "不明なシステムセクションです。",
   "bridge.err.sys_method": "このエンドポイントはそのメソッドに対応していません。",
   "bridge.err.sys_failed": "システム情報を読み取れませんでした。",
@@ -3566,7 +3565,7 @@ export const ja: Dict = {
   "风险：局域网内没有签名验证，包字节只用清单里的 sha256 与大小核对。只装你信得过的。":
     "リスク：LAN 内に署名検証はありません。バイトは目録の sha256 とサイズだけで照合します。信頼できるものだけ入れてください。",
 
-  /* 上下班（本机管理 C 区第五页） */
+  /* 上下班（本机管理） */
   上下班: "勤怠",
   上班: "始業",
   下班: "終業",

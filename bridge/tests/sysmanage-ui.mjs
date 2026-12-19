@@ -127,7 +127,7 @@ check(
   String(await page.locator(".sys-adapter").count()),
 );
 
-// 考勤（第六页，D289）：没配置时落在「还没配置」，但「设置」页必须能进去 ——
+// 考勤（D289）：没配置时落在「还没配置」，但「设置」页必须能进去 ——
 // 那是唯一的配置入口，点不开就等于这个功能装不上手。
 // 导航项按文字找，不写 nth(5)：分区顺序属于 sysmanage 自己的事，调了顺序不该断这条用例。
 async function enterAttendance() {
@@ -432,10 +432,16 @@ async function checkZoomLayout(scale, width, height) {
       JSON.stringify(g),
     );
     if (name === "本机管理") {
-      // 外壳没顶出视口还不够：四个分区各自有网格/表格，放大字号后布局 px 变少，
+      // 外壳没顶出视口还不够：五个分区各自有网格/表格，放大字号后布局 px 变少，
       // 原生 @media 看的是视口宽度（D158），不触发窄版折叠时内容会横向穿出 .sys-pane。
       const nav = zoomPage.locator(".sys-nav__item");
-      const SECTIONS = [{ wait: ".sys-card" }, { wait: ".sys-dns" }, { wait: ".sys-wk-hero" }, { wait: ".at-page" }];
+      const SECTIONS = [
+        { wait: ".sys-card" },
+        { wait: ".sys-dns" },
+        { wait: ".sys-wk-hero" },
+        { wait: ".at-page" },
+        { wait: ".sys-rms-state" },
+      ];
       const paneGeometry = () =>
         zoomPage.evaluate(() => {
           const pane = document.querySelector(".sys-pane");
