@@ -1496,24 +1496,6 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    // 手工上传 zip：和 /api/peer/upload 一样走原始字节，不把 64 MB 塞进 base64 的 WS 帧。
-    if (url.pathname === "/api/market/publish-zip" && req.method === "POST") {
-      const raw = await readRawOr(res, req, MAX_UPLOAD_BYTES, "太大了（上限 64 MB）");
-      if (!raw) return;
-      if (!authorized(req.headers.cookie)) return json(res, 401, { error: "要登录" });
-      if (isTunnelRequest(req.headers)) return json(res, 403, { error: "通过公网访问时局域网市场只能查看" });
-      try {
-        const out = await marketPublish(peer, {
-          item: { type: "skill", delivery: "archive", category: "其他", description: "", name: "", version: 0 },
-          source: { kind: "zip", zipB64: raw.toString("base64") },
-          scope: "global",
-          cwd: null,
-        } as PublishInput);
-        return json(res, out.ok ? 200 : 400, out);
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
     // 转发一条文件消息：找到本机那份文件（收到的在收件目录，自己发的指向原路径），再发给另一个人。
     if (url.pathname === "/api/peer/forwardfile" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));

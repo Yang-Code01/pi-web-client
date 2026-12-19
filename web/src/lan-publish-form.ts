@@ -9,7 +9,6 @@ import { tr } from "./i18n/index.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 
 export interface LanPublishState {
-  kind: "installed" | "zip";
   source: string;
   id: string;
   name: string;
@@ -17,7 +16,6 @@ export interface LanPublishState {
   description: string;
   version: number;
   scope: "global" | "project";
-  file: File | null;
 }
 
 export interface LanPublishSources {
@@ -40,26 +38,23 @@ export interface LanPublishOpts {
   row: (label: string, input: HTMLElement) => HTMLElement;
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
-  repaint: () => void;
   submit: () => void;
 }
 
-/** 两种发布入口：从已安装一键发布 + 上传手工 zip（共用 manifest.json）。 */
+/** 从已安装一键发布到局域网市场。 */
 export function lanPublishForm(o: LanPublishOpts): HTMLElement {
   return new PublishForm(o).render();
 }
 
-/** 表单本体：控件一次性建好，`render()` 只决定这一刻摆哪几行（切「发布方式」会整块重画）。 */
+/** 表单本体：控件一次性建好，渲染来源下拉与元数据行。 */
 class PublishForm {
   private readonly o: LanPublishOpts;
-  private kind = el("select", "ns-input");
   private source = el("select", "ns-input");
   private id = el("input", "ns-input");
   private name = el("input", "ns-input");
   private category = el("input", "ns-input");
   private description = el("input", "ns-input");
   private version = el("input", "ns-input");
-  private file = el("input");
   private scope = el("select", "ns-input");
 
   constructor(o: LanPublishOpts) {
@@ -69,7 +64,6 @@ class PublishForm {
   private get saved(): LanPublishState {
     return (
       this.o.state ?? {
-        kind: "installed",
         source: "",
         id: "",
         name: "",
@@ -77,7 +71,6 @@ class PublishForm {
         description: "",
         version: 1,
         scope: this.o.scope,
-        file: null,
       }
     );
   }
@@ -94,18 +87,19 @@ class PublishForm {
         tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"),
       ),
     );
-    this.kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("上传手工 zip"), "zip"));
-    this.kind.value = this.saved.kind;
-    this.kind.onchange = () => {
-      this.sync();
-      this.fillSources();
-      o.repaint();
-    };
-    wrap.append(o.row(tr("发布方式"), this.kind));
     this.setupInputs();
     this.fillSources();
     this.source.value = this.saved.source;
-    this.appendRows(wrap);
+    this.prefillFromSource();
+    wrap.append(
+      o.row(tr("来源"), this.source),
+      o.row(tr("标识"), this.id),
+      o.row(tr("名称"), this.name),
+      o.row(tr("分类"), this.category),
+      o.row(tr("描述"), this.description),
+      o.row(tr("版本"), this.version),
+      o.row(tr("装到"), this.scope),
+    );
     const submit = el("button", "btn primary", tr("发布"));
     submit.disabled = o.ro || o.busy;
     submit.onclick = () => {
@@ -118,7 +112,7 @@ class PublishForm {
     return wrap;
   }
 
-  /** 各个输入框的静态属性与初值（不含「这一刻摆哪几行」）。 */
+  /** 各个输入框的静态属性与初值。 */
   private setupInputs(): void {
     const o = this.o;
     const p = this.saved;
@@ -136,24 +130,18 @@ class PublishForm {
     this.version.type = "number";
     this.version.min = "1";
     this.version.value = String(p.version);
-    this.file.type = "file";
-    this.file.accept = ".zip,application/zip";
     this.id.value = p.id;
     this.name.value = p.name;
     this.category.value = p.category;
     this.description.value = p.description;
-    for (const input of [this.id, this.name, this.category, this.description, this.version, this.file, this.source]) {
+    for (const input of [this.id, this.name, this.category, this.description, this.version, this.source]) {
       input.onchange = () => this.sync();
     }
   }
 
-  /** 「来源」下拉：已安装时列技能 / 扩展 / MCP，手工 zip 时只留一句说明。 */
+  /** 「来源」下拉：列已安装的技能 / 扩展 / MCP。 */
   private fillSources(): void {
     this.source.replaceChildren();
-    if (this.kind.value === "zip") {
-      this.source.append(new Option(tr("zip 根目录要有 manifest.json，文件放 payload/"), ""));
-      return;
-    }
     const groups: [string, LanMarketSource[]][] = [
       [tr("技能"), this.o.sources.skills],
       [tr("扩展"), this.o.sources.extensions],
@@ -166,28 +154,6 @@ class PublishForm {
       }
     }
     if (!this.source.options.length) this.source.append(new Option(tr("没有找到"), ""));
-  }
-
-  /** 按「发布方式」摆行：已安装填元数据，手工 zip 只选文件。 */
-  private appendRows(wrap: HTMLElement): void {
-    const o = this.o;
-    if (this.kind.value === "zip") {
-      wrap.append(
-        o.row(tr("zip 文件"), this.file),
-        el("div", "settings-hint", tr("手工 zip 的发布者、昵称、主机名、时间以本机为准。")),
-      );
-    } else {
-      this.prefillFromSource();
-      wrap.append(
-        o.row(tr("来源"), this.source),
-        o.row(tr("标识"), this.id),
-        o.row(tr("名称"), this.name),
-        o.row(tr("分类"), this.category),
-        o.row(tr("描述"), this.description),
-        o.row(tr("版本"), this.version),
-      );
-    }
-    wrap.append(o.row(tr("装到"), this.scope));
   }
 
   /** 从已安装里选了来源、但还没填名字时，把名字与标识带出来。 */
@@ -203,9 +169,7 @@ class PublishForm {
   }
 
   private sync(): void {
-    const p = this.saved;
     this.o.onState({
-      kind: this.kind.value === "zip" ? "zip" : "installed",
       source: this.source.value,
       id: this.id.value.trim(),
       name: this.name.value.trim(),
@@ -213,7 +177,6 @@ class PublishForm {
       description: this.description.value.trim(),
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
-      file: this.file.files?.[0] ?? p.file,
     });
   }
 }

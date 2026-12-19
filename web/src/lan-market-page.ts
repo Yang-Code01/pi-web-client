@@ -72,7 +72,6 @@ export interface LanMarketPageCtx {
     formRow: (label: string, input: HTMLElement) => HTMLElement;
     onState: (p: LanPublishState) => void;
     onScope: (v: "global" | "project") => void;
-    repaint: () => void;
     submit: () => void;
   };
 }
@@ -153,7 +152,6 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
       row: ctx.publish.formRow,
       onState: ctx.publish.onState,
       onScope: ctx.publish.onScope,
-      repaint: ctx.publish.repaint,
       submit: ctx.publish.submit,
     }),
   );

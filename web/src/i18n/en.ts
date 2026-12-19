@@ -3545,12 +3545,7 @@ export const en: Dict = {
     "Source on the left, edit the translation section by section on the right: don't remove or add heading lines. Ctrl+S saves",
   "第 {n} 节的译文": "Translation of section {n}",
   "MCP 服务": "MCP server",
-  "zip 文件": "Zip file",
-  "zip 根目录要有 manifest.json，文件放 payload/": "Zip root needs manifest.json; put files under payload/",
   "{p1}（只写进本机的配置）": "{p1} (written only into this machine's config)",
-  "上传手工 zip": "Upload a manual zip",
-  从已安装发布: "Publish from installed",
-  发布方式: "Publish from",
   "依赖：{p1}": "Dependencies: {p1}",
   "分类（例：公司 / 项目 / 其他）": "Category (e.g. Company / Project / Other)",
   "分类：{p1}": "Category: {p1}",
@@ -3568,8 +3563,6 @@ export const en: Dict = {
   "把这条用例发到局域网市场（别人装了会进他们自己的用例库）":
     "Publish this case to the LAN market (installing it lands in their own case library)",
   局域网市场: "LAN Market",
-  "手工 zip 的发布者、昵称、主机名、时间以本机为准。":
-    "For manual zips the publisher, nickname, hostname and time come from this machine.",
   "描述（可选）": "Description (optional)",
   "提供字节：{p1}": "Bytes from: {p1}",
   无实体包: "No archive bytes",
@@ -3585,7 +3578,6 @@ export const en: Dict = {
   确认安装: "Confirm install",
   "确认安装「{p1}」": "Confirm install of {p1}",
   装到: "Install to",
-  "请先选一个 zip 文件。": "Choose a zip file first.",
   "请先选一个来源。": "Choose a source first.",
   "请填完所有变量再安装。": "Fill in every variable before installing.",
   "这个条目要联网安装包，镜像不提供字节。":

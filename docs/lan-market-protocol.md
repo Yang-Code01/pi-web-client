@@ -38,7 +38,7 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
   - `delete`：写墓碑，删本机对应 blob；**不动已安装**。
   - `mirror`：安装成功后登记「见过的 published 快照 + 该版本 zip 字节」为本节点可得字节。
 - peer 只校验帧长、`manifestLen` 合理、`sha256` 为 64 位 hex、`size` 与实际 `zipBytes` 长度一致；`publisher` 必须等于本机 `nodeId`（`peer/src/config.ts:98-111`）。
-- 手工 zip 与「已安装」一键发布共用同一份 `manifest.json`，发布者字段以 bridge 从本机 `/status` 读到的为准，手工 zip 里写死的值不采信。
+- 技能与插件页仅保留「从已安装发布」，已移除上传手工 zip 入口及 `POST /api/market/publish-zip`；`source.kind: "zip"` 仍在 bridge 内部保留，供回归用例包上传（`e2e.upload`）复用。发布者字段一律以 bridge 从本机 `/status` 读到的为准，不采信包里写死的值。
 
 ## 4. `GET /market/manifest` 响应
 
