@@ -8,7 +8,7 @@ import { join } from "node:path";
 const hook = registerHooks({
   resolve(id, ctx, next) {
     if (id !== "@earendil-works/pi-ai/providers/all") return next(id, ctx);
-    const mock = `const models=[{id:'old',api:'openai-responses',type:'chat',contextWindow:100,maxTokens:60,compat:{old:true},thinkingLevelMap:{high:'high'}},{id:'gpt-6.2-astra',api:'openai-responses',type:'chat',contextWindow:1050000,maxTokens:128000}];
+    const mock = `const models=[{id:'old',api:'openai-responses',type:'chat',contextWindow:100,maxTokens:60,compat:{old:true},thinkingLevelMap:{high:'high'}},{id:'gpt-6.2-astra',api:'openai-responses',type:'chat',contextWindow:1050000,maxTokens:128000},{id:'native-disabled',api:'openai-responses',type:'chat',contextWindow:100000,maxTokens:1000},{id:'native-notool',api:'openai-responses',type:'chat',contextWindow:100000,maxTokens:1000}];
  const filter=(ms,c)=>ms.filter(m=>!c||c.availableModelIds.includes(m.id));
  export const builtinProviders=()=>[{id:'github-copilot',auth:{oauth:{toAuth:async()=>({baseUrl:'https://api.individual.githubcopilot.com',apiKey:'fixture'})}},getModels:()=>models,getAllModels:()=>models,filterModels:filter,filterAllModels:filter}];`;
     return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(mock) };
@@ -88,6 +88,17 @@ let data = [
   oldRow,
   familyRow,
   { ...familyRow, id: "gpt-6.2-astra", model_picker_enabled: false },
+  { ...row, id: "native-disabled", model_picker_enabled: false, policy: { state: "disabled" } },
+  {
+    ...row,
+    id: "native-notool",
+    model_picker_enabled: false,
+    capabilities: {
+      type: "chat",
+      limits: { max_context_window_tokens: 8000, max_output_tokens: 500 },
+      supports: { tool_calls: false },
+    },
+  },
   highRow,
   { ...row, id: "not-listed-picker-off", model_picker_enabled: false },
   { ...row, id: "unknown", supported_endpoints: ["/unsupported"] },
