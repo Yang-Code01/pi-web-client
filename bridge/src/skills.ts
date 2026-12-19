@@ -42,6 +42,29 @@ export interface SkillFrontmatter {
   category?: string;
   dependencies?: string;
 }
+function blockValue(lines: string[], at: number, marker: string): string {
+  const block: string[] = [];
+  for (let j = at + 1; j < lines.length; j++) {
+    const line = lines[j];
+    if (line.trim() && !/^\s/.test(line)) break; // dedent ends the block
+    block.push(line.trim());
+  }
+  while (block.length && !block[block.length - 1]) block.pop();
+  return marker.startsWith(">") ? block.join(" ").replace(/\s+/g, " ").trim() : block.join("\n").trim();
+}
+
+function unquoteInline(inline: string): string {
+  if (inline.length >= 2 && inline.startsWith('"') && inline.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(inline);
+      if (typeof parsed === "string") return parsed;
+    } catch {
+      /* 非法双引号就退回最小 reader 的剥引号结果 */
+    }
+  }
+  return inline.replace(/^["']|["']$/g, "");
+}
+
 export function frontmatter(text: string): SkillFrontmatter {
   // BOM 与开头空行是编辑器常见的手抖；它们不影响 frontmatter 的意思，却会把 startsWith 坑掉。
   const src = text.replace(/^\uFEFF/, "").replace(/^(?:[ \t]*\r?\n)+/, "");
@@ -56,19 +79,7 @@ export function frontmatter(text: string): SkillFrontmatter {
     if (!m) continue;
     const key = m[1] as keyof SkillFrontmatter;
     const inline = m[2].trim();
-    if (/^[>|][+-]?$/.test(inline)) {
-      const block: string[] = [];
-      for (let j = i + 1; j < lines.length; j++) {
-        const line = lines[j];
-        if (line.trim() && !/^\s/.test(line)) break; // dedent ends the block
-        block.push(line.trim());
-      }
-      while (block.length && !block[block.length - 1]) block.pop();
-      const value = inline.startsWith(">") ? block.join(" ").replace(/\s+/g, " ").trim() : block.join("\n").trim();
-      if (value) out[key] = value;
-      continue;
-    }
-    const value = inline.replace(/^["']|[\"']$/g, "");
+    const value = /^[>|][+-]?$/.test(inline) ? blockValue(lines, i, inline) : unquoteInline(inline);
     if (value) out[key] = value;
   }
   return out;

@@ -23,10 +23,6 @@ function yamlValue(key: string, raw: string): string[] {
   return [`${key}: ${JSON.stringify(value)}`];
 }
 
-function isBlockHead(line: string): boolean {
-  return /^[A-Za-z0-9_-]+:\s*[>|][+-]?\s*$/.test(line);
-}
-
 function findClose(lines: string[]): number {
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() === "---") return i;
@@ -51,8 +47,8 @@ function keepLines(lines: string[], closeIdx: number, wanted: Set<keyof SkillMar
     const m = /^([A-Za-z0-9_-]+):/.exec(line);
     const key = m?.[1] as keyof SkillMarketFields | undefined;
     if (key && wanted.has(key)) {
-      // 替换掉的键如果原来是块标量，连它的缩进正文一起跳过。
-      if (isBlockHead(line)) i = skipBlock(lines, i, closeIdx);
+      // 被替换的键连它的缩进续行（块标量 / 多行 plain / 嵌套映射）一起跳过，避免留下孤儿行损坏 YAML。
+      i = skipBlock(lines, i, closeIdx);
       continue;
     }
     kept.push(line);

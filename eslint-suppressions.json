@@ -1957,9 +1957,6 @@
   "bridge/src/skills.ts": {
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
-    },
-    "no-useless-escape": {
-      "count": 1
     }
   },
   "bridge/src/skillstore.ts": {

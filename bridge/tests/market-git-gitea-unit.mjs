@@ -68,13 +68,14 @@ function bodyOf(req) {
 }
 
 async function startFakeGitea(expectedToken) {
-  const state = { repos: new Map(), syncs: [], created: [], migrated: [] };
+  const state = { repos: new Map(), syncs: [], created: [], migrated: [], fail: false };
   const server = http.createServer(async (req, res) => {
     const send = (code, body) => {
       res.writeHead(code, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
     try {
+      if (state.fail) return send(500, { message: "gitea down" });
       if (req.headers.authorization !== `token ${expectedToken}`) return send(401, { message: "unauthorized" });
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const p = url.pathname.replace(/^\/api\/v1/, "");
@@ -363,6 +364,13 @@ test("listGitCatalog: 按组织枚举、archived 过滤、读 SKILL.md 元数据
     assert.equal(revived.records.length, 1);
     assert.ok(revived.records[0].version > tomb.version);
     assert.ok(revived.records[0].at > tomb.at);
+
+    // 枚举失败（瞬时不可达）不能把本机旧 manifest 记录当删仓清理。
+    const tombCount = manifestState.tombstones.length;
+    gitea.state.fail = true;
+    const failed = await listGitCatalog(host);
+    assert.ok(failed.errors.length > 0);
+    assert.equal(manifestState.tombstones.length, tombCount);
   } finally {
     await gitea.close();
   }

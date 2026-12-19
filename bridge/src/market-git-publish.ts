@@ -193,23 +193,23 @@ function buildFields(input: GitPublishInput, existingText: string, nameFallback:
 }
 
 async function syncMirrors(rest: CarrierState[], org: string, id: string, primaryCloneUrl: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const sec of rest) {
-    let repo = sec.repo;
-    if (repo && !repo.mirror) {
-      throw new Error(`载体 ${sec.carrier.url} 已有同名非镜像仓库「${id}」，不能挂成从载体`);
-    }
-    if (!repo) {
-      await giteaCreateMirror(sec.carrier, org, id, sec.token, primaryCloneUrl);
-      repo = await giteaGetRepo(sec.carrier, org, id, sec.token);
-    }
-    if (!repo?.mirror) {
-      throw new Error(`载体 ${sec.carrier.url} 上的「${id}」不是 mirror 仓库，无法触发同步`);
-    }
-    await giteaSyncMirror(sec.carrier, org, id, sec.token);
-    out.push(sec.carrier.url);
-  }
-  return out;
+  return Promise.all(
+    rest.map(async (sec) => {
+      let repo = sec.repo;
+      if (repo && !repo.mirror) {
+        throw new Error(`载体 ${sec.carrier.url} 已有同名非镜像仓库「${id}」，不能挂成从载体`);
+      }
+      if (!repo) {
+        await giteaCreateMirror(sec.carrier, org, id, sec.token, primaryCloneUrl);
+        repo = await giteaGetRepo(sec.carrier, org, id, sec.token);
+      }
+      if (!repo?.mirror) {
+        throw new Error(`载体 ${sec.carrier.url} 上的「${id}」不是 mirror 仓库，无法触发同步`);
+      }
+      await giteaSyncMirror(sec.carrier, org, id, sec.token);
+      return sec.carrier.url;
+    }),
+  );
 }
 
 async function publishInto(

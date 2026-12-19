@@ -125,6 +125,7 @@ export async function saveMarketGitConfig(input: MarketGitConfigInput): Promise<
     const url = normalizeCarrierUrl(raw.url);
     if (!url) continue;
     const id = carrierIdOf(url);
+    if (!kept.has(id)) continue;
     const token = typeof raw.token === "string" ? raw.token.trim() : "";
     if (token) {
       await writeSecret(patPath(id), token);

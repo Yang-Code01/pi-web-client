@@ -33,15 +33,20 @@ import {
   type LanRowActions,
   type LanSub,
 } from "./lan-market-filter.ts";
-import { lanE2eCategories, readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-market-query.ts";
+import { readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-market-query.ts";
 import { showPublishErrors } from "./e2e/publish.ts";
-import { openLanUpload } from "./lan-market-e2e.ts";
 import { LanE2eMarketOps } from "./lan-market-e2e-ops.ts";
 import { type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
+import { openLanUploadFor } from "./lan-market-upload.ts";
 import { openLanInstallDialog } from "./lan-market-install-dialog.ts";
 import { submitLanPublish as runLanPublish } from "./lan-market-publish-ops.ts";
-import { marketGitSettingsSection, type LanGitCarrierInput, type LanGitConfigView } from "./market-git-settings.ts";
+import {
+  marketGitSettingsSection,
+  resetMarketGitSettingsDraft,
+  type LanGitCarrierInput,
+  type LanGitConfigView,
+} from "./market-git-settings.ts";
 import { paintBusyButton } from "./busy-label.ts";
 import "./lan-market.css";
 import { type Me, type SessionState } from "./types.ts";
@@ -582,7 +587,17 @@ export class ExtManager {
           this.paintExtIfOpen();
         },
         onRepaint: () => this.paintExtIfOpen(),
-        onUpload: (items) => this.openLanUpload(items),
+        onUpload: (items) =>
+          openLanUploadFor(items, {
+            ro: Boolean(this.host.me.public),
+            overlay: (n) => this.host.overlay(n), // dialog-geom: 上传为 alert 确认，不装抓手
+            onStart: (text) => {
+              this.lanUploading = true;
+              this.lanProgress = text;
+              this.paintExtIfOpen();
+            },
+            send: (msg) => this.host.send(msg),
+          }),
         onInstallGroup: (group, items) => this.lanE2eOps.startGroup("install", group, items),
         onDeleteGroup: (group, items) => this.lanE2eOps.startGroup("delete", group, items),
       },
@@ -629,22 +644,6 @@ export class ExtManager {
         this.lanOp({ type: "market.uninstall", publisher: x.publisher, id: x.id }, `uninstall:${x.key}`),
       remove: (x) => this.lanOp({ type: "market.delete", publisher: x.publisher, id: x.id }, `remove:${x.key}`),
     };
-  }
-
-  /** D566：上传用例包 —— 分类候选就是市场上已经出现过的分类（含默认的 jira / 其他组）。 */
-  private openLanUpload(e2eItems: LanMarketItem[]): void {
-    openLanUpload({
-      categories: lanE2eCategories(e2eItems).map((c) => c.name),
-      ro: Boolean(this.host.me.public),
-      // dialog-geom: 上传对话框是 alert 形确认，不装抓手（与「确认安装」同一形制）。
-      overlay: (n) => this.host.overlay(n),
-      send: (zips, category) => {
-        this.lanUploading = true;
-        this.lanProgress = tr("正在上传 {p1} 个用例包…", { p1: zips.length });
-        this.paintExtIfOpen();
-        this.host.send({ type: "e2e.upload", zips, category });
-      },
-    });
   }
 
   /** D248 安装前明示：原发布者 / 镜像主机 / 风险 / MCP 要自己填的变量；git 技能另列仓库与 commit。 */
@@ -1544,6 +1543,7 @@ export class ExtManager {
         this.gitConfigInflight = null;
         this.gitConfigError = typeof m.error === "string" && m.error ? m.error : null;
         if (typeof m.org === "string" || Array.isArray(m.carriers)) {
+          if (m.ok === true) resetMarketGitSettingsDraft();
           this.gitConfig = {
             org: typeof m.org === "string" ? m.org : "",
             carriers: Array.isArray(m.carriers) ? (m.carriers as LanGitConfigView["carriers"]) : [],

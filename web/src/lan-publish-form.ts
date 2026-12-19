@@ -77,8 +77,9 @@ class PublishForm {
   constructor(o: LanPublishOpts) {
     this.o = o;
     const carriers = o.gitConfig?.carriers ?? [];
+    const allowed = new Set(carriers.filter((c) => c.hasToken).map((c) => c.id));
     const saved = o.state?.carrierIds;
-    this.gitCarrierIds = carriers.length ? (saved ?? carriers.filter((c) => c.hasToken).map((c) => c.id)) : [];
+    this.gitCarrierIds = carriers.length ? (saved ? saved.filter((id) => allowed.has(id)) : [...allowed]) : [];
   }
 
   private get saved(): LanPublishState {

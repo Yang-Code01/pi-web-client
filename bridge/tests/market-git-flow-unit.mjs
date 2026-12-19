@@ -24,7 +24,8 @@ const { marketInstall, marketList } = await import("../src/market-lan.ts");
 const { normalizeGitRef } = await import("../src/market-git.ts");
 const { installedAll } = await import("../src/market-store.ts");
 const { updateSkillFrontmatter } = await import("../src/market-git-skill.ts");
-const { saveMarketGitConfig, readMarketGitConfig, marketGitConfigView } = await import("../src/market-git-config.ts");
+const { saveMarketGitConfig, readMarketGitConfig, marketGitConfigView, carrierIdOf } =
+  await import("../src/market-git-config.ts");
 const { gitCandidates } = await import("../src/market-git-install.ts");
 const { frontmatter } = await import("../src/skills.ts");
 
@@ -168,6 +169,21 @@ test("updateSkillFrontmatter: frontmatter 缺少闭合 --- 时报错而不是重
   assert.throws(() => updateSkillFrontmatter("---\nname: 旧名\n", { name: "新名" }), /缺少闭合的 ---/);
 });
 
+test("updateSkillFrontmatter: 替换多行 plain 标量与嵌套映射时连缩进续行一起清掉", () => {
+  const text = "---\nname: 旧名\ndescription: 第一行\n  第二行\ncategory:\n  nested: x\n---\n\n# 正文\n";
+  const next = updateSkillFrontmatter(text, { name: "新名", description: "新描述", category: "新分类" });
+  assert.doesNotMatch(next, /第二行/);
+  assert.doesNotMatch(next, /nested: x/);
+  assert.equal(frontmatter(next).description, "新描述");
+  assert.match(next, /# 正文/);
+});
+
+test("frontmatter: 含双引号与反斜杠的值写出后再读回不丢转义", () => {
+  const raw = 'say "hi" \\ path';
+  const next = updateSkillFrontmatter("---\nname: x\n---\n", { description: raw });
+  assert.equal(frontmatter(next).description, raw);
+});
+
 test("git 载体配置：规范化 URL、按 id 去重、组织校验", async () => {
   const view = await saveMarketGitConfig({
     org: "pi-skills",
@@ -179,6 +195,14 @@ test("git 载体配置：规范化 URL、按 id 去重、组织校验", async ()
   assert.equal(view.carriers[0].hasToken, false);
   assert.equal(readMarketGitConfig().org, "pi-skills");
   assert.equal(marketGitConfigView().carriers[0].hasToken, false);
+  const many = Array.from({ length: 21 }, (_, i) => ({ url: `https://gitea${i + 1}.example.com` }));
+  const overflow = await saveMarketGitConfig({
+    org: "pi-skills",
+    carriers: [...many.slice(0, 20), { ...many[20], token: "overflow-pat" }],
+  });
+  assert.equal(overflow.carriers.length, 20);
+  const overflowPat = path.join(stateRoot, "market-git", "pat", `${carrierIdOf("https://gitea21.example.com")}.secret`);
+  assert.equal(fs.existsSync(overflowPat), false, "被截断的第 21 个载体不写 PAT");
   await assert.rejects(saveMarketGitConfig({ org: "bad/org", carriers: [{ url: "https://gitea.example.com" }] }));
   fs.rmSync(path.join(stateRoot, "market-git"), { recursive: true, force: true });
 });

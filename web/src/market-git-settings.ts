@@ -38,25 +38,52 @@ interface DraftCarrier {
   clearToken: boolean;
 }
 
-class GitSettingsPanel {
-  private readonly o: MarketGitSettingsOpts;
-  private org: string;
-  private rows: DraftCarrier[];
-  private readonly body = el("div", "git-carriers");
+interface DraftState {
+  org: string;
+  rows: DraftCarrier[];
+}
 
-  constructor(o: MarketGitSettingsOpts) {
-    this.o = o;
-    this.org = o.state?.org ?? "";
-    this.rows = (o.state?.carriers ?? []).map((c) => ({
+let cachedDraft: { key: string; draft: DraftState } | null = null;
+
+function draftKey(state: LanGitConfigView | null): string {
+  if (!state) return "";
+  return `${state.org}\u0000${state.carriers.map((c) => `${c.id}:${c.url}:${c.hasToken ? 1 : 0}`).join("\u0001")}`;
+}
+
+function draftFrom(state: LanGitConfigView | null): DraftState {
+  return {
+    org: state?.org ?? "",
+    rows: (state?.carriers ?? []).map((c) => ({
       url: c.url,
       token: "",
       hasToken: c.hasToken,
       clearToken: false,
-    }));
+    })),
+  };
+}
+
+export function resetMarketGitSettingsDraft(): void {
+  cachedDraft = null;
+}
+
+class GitSettingsPanel {
+  private readonly o: MarketGitSettingsOpts;
+  private readonly draft: DraftState;
+  private readonly body = el("div", "git-carriers");
+
+  constructor(o: MarketGitSettingsOpts) {
+    this.o = o;
+    const key = draftKey(o.state);
+    if (cachedDraft?.key === key) {
+      this.draft = cachedDraft.draft;
+    } else {
+      this.draft = draftFrom(o.state);
+      cachedDraft = { key, draft: this.draft };
+    }
   }
 
   private addRow(): void {
-    this.rows.push({ url: "", token: "", hasToken: false, clearToken: false });
+    this.draft.rows.push({ url: "", token: "", hasToken: false, clearToken: false });
     this.paintRows();
   }
 
@@ -80,7 +107,7 @@ class GitSettingsPanel {
     const remove = el("button", "btn ghost", tr("移除"));
     remove.type = "button";
     remove.onclick = () => {
-      this.rows.splice(idx, 1);
+      this.draft.rows.splice(idx, 1);
       this.paintRows();
     };
     box.append(url, token, remove);
@@ -97,8 +124,8 @@ class GitSettingsPanel {
   }
 
   private paintRows(): void {
-    this.body.replaceChildren(...this.rows.map((c, i) => this.row(c, i)));
-    if (!this.rows.length) {
+    this.body.replaceChildren(...this.draft.rows.map((c, i) => this.row(c, i)));
+    if (!this.draft.rows.length) {
       this.body.append(el("div", "settings-hint", tr("还没有配置载体。至少加一个 Gitea 实例才能发技能。")));
     }
   }
@@ -110,8 +137,8 @@ class GitSettingsPanel {
     wrap.append(
       el("div", "settings-hint", tr("一个技能 = 一个仓库；市场按固定组织枚举仓库，元数据读仓库根 SKILL.md。")),
     );
-    const org = this.input(this.org, tr("组织名（如 pi-skills）"));
-    org.oninput = () => (this.org = org.value.trim());
+    const org = this.input(this.draft.org, tr("组织名（如 pi-skills）"));
+    org.oninput = () => (this.draft.org = org.value.trim());
     const orgRow = el("label", "settings-row");
     orgRow.append(el("span", "settings-label", tr("固定组织")), org);
     wrap.append(
@@ -126,7 +153,7 @@ class GitSettingsPanel {
     save.type = "button";
     save.disabled = Boolean(this.o.busy);
     save.onclick = () => {
-      const carriers: LanGitCarrierInput[] = this.rows
+      const carriers: LanGitCarrierInput[] = this.draft.rows
         .filter((c) => c.url)
         .map((c) => {
           const row: LanGitCarrierInput = { url: c.url };
@@ -134,7 +161,7 @@ class GitSettingsPanel {
           else if (c.clearToken) row.clearToken = true;
           return row;
         });
-      this.o.save({ org: this.org, carriers });
+      this.o.save({ org: this.draft.org, carriers });
     };
     if (this.o.error) wrap.append(el("div", "err", this.o.error));
     const foot = el("div", "settings-foot");

@@ -288,7 +288,7 @@ async function cleanupStale(
  * - 仍在的仓库：写 mirror 记录；本地已有墓碑且压着它时把 version/at 抬到墓碑之上（unarchive / 改名复活）。
  * - 这次没枚举到的 git:<org> 旧记录：发 delete 墓碑，否则 archive / 删仓后市场页仍会从本机 manifest 读到它。
  */
-async function syncManifest(host: PeerHost, org: string, records: MarketRecord[]): Promise<void> {
+async function syncManifest(host: PeerHost, org: string, records: MarketRecord[], cleanup: boolean): Promise<void> {
   let raw: unknown = {};
   try {
     raw = await host.marketManifestLocal();
@@ -300,6 +300,7 @@ async function syncManifest(host: PeerHost, org: string, records: MarketRecord[]
   const tombByKey = tombMapOf(rowsOf(obj.tombstones));
   const toWrite = liftAboveTombstones(records, published, tombByKey);
   if (toWrite.length) await dualWrite(host, toWrite);
+  if (!cleanup) return;
   const present = new Set(records.map((r) => keyOfGit(r.publisher, r.id)));
   await cleanupStale(host, `git:${org}`.slice(0, 200), published, present, tombByKey);
 }
@@ -325,6 +326,7 @@ export async function listGitCatalog(host?: PeerHost): Promise<GitCatalogResult>
     }
   });
   const out = records.filter((r): r is MarketRecord => Boolean(r));
-  if (host) await syncManifest(host, cfg.org, out);
+  const complete = errors.length === 0;
+  if (host && (out.length || complete)) await syncManifest(host, cfg.org, out, complete);
   return { records: out, errors };
 }

@@ -228,6 +228,8 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       self: false,
     });
   }
+  // git 仓库枚举与逐节点拉清单互不依赖，同时跑；下面合并时再 await。
+  const gitCatalogPromise = listGitCatalog(host);
   // 8 并发，慢节点不拖住整张清单。
   const results: Awaited<ReturnType<typeof fetchManifest>>[] = [];
   for (let i = 0; i < nodes.length; i += MAX_CONCURRENCY) {
@@ -288,7 +290,7 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
     }
   }
 
-  const gitCatalog = await listGitCatalog(host);
+  const gitCatalog = await gitCatalogPromise;
   for (const rec of gitCatalog.records) consider(rec, false, rec, null);
   const installed = installedAll(cwd);
   const items: MarketItem[] = [];
