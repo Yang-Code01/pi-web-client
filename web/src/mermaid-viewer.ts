@@ -6,7 +6,7 @@
  */
 
 import { tr } from "./i18n/index.ts";
-import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
+import { appZoom, markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MIN_SCALE = 0.12;
@@ -20,7 +20,7 @@ interface ViewState {
   scale: number;
 }
 
-const ICONS = {
+export const MERMAID_ICONS = {
   close: "M6 6l12 12M18 6L6 18",
   zoomIn: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2M11 8v6M8 11h6",
   zoomOut: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2M8 11h6",
@@ -30,6 +30,8 @@ const ICONS = {
   left: "M15 6l-6 6 6 6",
   right: "M9 6l6 6-6 6",
   copy: "M9 9h10v10H9zM5 15V5h10",
+  expand: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
+  code: "M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14",
 } as const;
 
 export function mermaidIcon(pathD: string): SVGSVGElement {
@@ -47,7 +49,7 @@ export function mermaidIcon(pathD: string): SVGSVGElement {
   return svg;
 }
 
-function makeBtn(cls: string, iconPath: string, label: string, onClick: () => void): HTMLButtonElement {
+export function mermaidBtn(cls: string, iconPath: string, label: string, onClick: () => void): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = cls;
@@ -55,6 +57,7 @@ function makeBtn(cls: string, iconPath: string, label: string, onClick: () => vo
   btn.setAttribute("aria-label", label);
   btn.appendChild(mermaidIcon(iconPath));
   btn.onclick = (ev) => {
+    ev.preventDefault();
     ev.stopPropagation();
     onClick();
   };
@@ -83,17 +86,23 @@ function buildControls(
 
   const cross = document.createElement("div");
   cross.className = "md-mermaid-cross";
-  const up = makeBtn("md-mermaid-ctl md-mermaid-ctl-up", ICONS.up, tr("向上平移"), () => onPan(0, PAN_STEP));
-  const left = makeBtn("md-mermaid-ctl md-mermaid-ctl-left", ICONS.left, tr("向左平移"), () => onPan(PAN_STEP, 0));
-  const reset = makeBtn("md-mermaid-ctl md-mermaid-ctl-mid", ICONS.reset, tr("重置视图"), onReset);
-  const right = makeBtn("md-mermaid-ctl md-mermaid-ctl-right", ICONS.right, tr("向右平移"), () => onPan(-PAN_STEP, 0));
-  const down = makeBtn("md-mermaid-ctl md-mermaid-ctl-down", ICONS.down, tr("向下平移"), () => onPan(0, -PAN_STEP));
+  const up = mermaidBtn("md-mermaid-ctl md-mermaid-ctl-up", MERMAID_ICONS.up, tr("向上平移"), () => onPan(0, PAN_STEP));
+  const left = mermaidBtn("md-mermaid-ctl md-mermaid-ctl-left", MERMAID_ICONS.left, tr("向左平移"), () =>
+    onPan(PAN_STEP, 0),
+  );
+  const reset = mermaidBtn("md-mermaid-ctl md-mermaid-ctl-mid", MERMAID_ICONS.reset, tr("重置视图"), onReset);
+  const right = mermaidBtn("md-mermaid-ctl md-mermaid-ctl-right", MERMAID_ICONS.right, tr("向右平移"), () =>
+    onPan(-PAN_STEP, 0),
+  );
+  const down = mermaidBtn("md-mermaid-ctl md-mermaid-ctl-down", MERMAID_ICONS.down, tr("向下平移"), () =>
+    onPan(0, -PAN_STEP),
+  );
   cross.append(up, left, reset, right, down);
 
   const zoomCol = document.createElement("div");
   zoomCol.className = "md-mermaid-zoom-col";
-  const zin = makeBtn("md-mermaid-ctl", ICONS.zoomIn, tr("放大"), () => onZoom(ZOOM_STEP));
-  const zout = makeBtn("md-mermaid-ctl", ICONS.zoomOut, tr("缩小"), () => onZoom(1 / ZOOM_STEP));
+  const zin = mermaidBtn("md-mermaid-ctl", MERMAID_ICONS.zoomIn, tr("放大"), () => onZoom(ZOOM_STEP));
+  const zout = mermaidBtn("md-mermaid-ctl", MERMAID_ICONS.zoomOut, tr("缩小"), () => onZoom(1 / ZOOM_STEP));
   zoomCol.append(zin, zout);
 
   pad.append(cross, zoomCol);
@@ -117,8 +126,9 @@ function attachPanZoom(
   });
   stage.addEventListener("pointermove", (ev) => {
     if (drag?.id !== ev.pointerId) return;
-    state.tx = drag.tx + (ev.clientX - drag.x);
-    state.ty = drag.ty + (ev.clientY - drag.y);
+    const z = appZoom();
+    state.tx = drag.tx + (ev.clientX - drag.x) / z;
+    state.ty = drag.ty + (ev.clientY - drag.y) / z;
     apply();
   });
   const end = (ev: PointerEvent) => {
@@ -137,8 +147,9 @@ function attachPanZoom(
     (ev) => {
       ev.preventDefault();
       const rect = stage.getBoundingClientRect();
+      const z = appZoom();
       const factor = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
-      onZoomAt(factor, ev.clientX - rect.left, ev.clientY - rect.top);
+      onZoomAt(factor, (ev.clientX - rect.left) / z, (ev.clientY - rect.top) / z);
     },
     { passive: false },
   );
@@ -153,10 +164,10 @@ function buildHeader(
   const pct = document.createElement("span");
   pct.className = "md-mermaid-pct";
   pct.textContent = "100%";
-  const copy = makeBtn("md-mermaid-ctl", ICONS.copy, tr("复制源码"), () => {
+  const copy = mermaidBtn("md-mermaid-ctl", MERMAID_ICONS.copy, tr("复制源码"), () => {
     void navigator.clipboard?.writeText(source).catch(() => undefined);
   });
-  const close = makeBtn("md-mermaid-ctl md-mermaid-close", ICONS.close, tr("关闭"), onClose);
+  const close = mermaidBtn("md-mermaid-ctl md-mermaid-close", MERMAID_ICONS.close, tr("关闭"), onClose);
   bar.append(pct, copy, close);
   return { bar, pct, close };
 }

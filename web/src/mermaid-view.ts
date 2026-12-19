@@ -10,7 +10,7 @@
  */
 
 import { tr } from "./i18n/index.ts";
-import { mermaidIcon, openMermaidViewer } from "./mermaid-viewer.ts";
+import { MERMAID_ICONS, mermaidBtn, openMermaidViewer } from "./mermaid-viewer.ts";
 import { isTheme, themeInfo } from "./theme.ts";
 
 /** mermaid 自己的类型（不从包里抄一份，改了不会对不上）。 */
@@ -100,12 +100,6 @@ const DARK_VARS = {
   activationBkgColor: "#34305a",
   activationBorderColor: "#8c82d6",
 };
-
-const TOOLBAR_ICONS = {
-  expand: "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
-  code: "M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14",
-  copy: "M9 9h10v10H9zM5 15V5h10",
-} as const;
 
 function loadMermaid(): Promise<MermaidApi> {
   loader ??= import("mermaid")
@@ -229,23 +223,11 @@ function naturalWidth(node: SVGSVGElement): void {
 function buildToolbar(node: SVGSVGElement, source: string, pre: HTMLElement, fig: HTMLElement): HTMLElement {
   const tools = document.createElement("div");
   tools.className = "md-mermaid-tools";
-  const make = (icon: string, label: string, onClick: (ev: MouseEvent) => void): HTMLButtonElement => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "md-mermaid-tool";
-    btn.title = label;
-    btn.setAttribute("aria-label", label);
-    btn.appendChild(mermaidIcon(icon));
-    btn.onclick = (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      onClick(ev);
-    };
-    return btn;
-  };
   let showSource = false;
-  const expandBtn = make(TOOLBAR_ICONS.expand, tr("放大查看"), () => openMermaidViewer(node, source));
-  const codeBtn = make(TOOLBAR_ICONS.code, tr("查看源码"), () => {
+  const expandBtn = mermaidBtn("md-mermaid-tool", MERMAID_ICONS.expand, tr("放大查看"), () =>
+    openMermaidViewer(node, source),
+  );
+  const codeBtn = mermaidBtn("md-mermaid-tool", MERMAID_ICONS.code, tr("查看源码"), () => {
     showSource = !showSource;
     pre.hidden = !showSource;
     fig.hidden = showSource;
@@ -254,7 +236,7 @@ function buildToolbar(node: SVGSVGElement, source: string, pre: HTMLElement, fig
     codeBtn.title = label;
     codeBtn.setAttribute("aria-label", label);
   });
-  const copyBtn = make(TOOLBAR_ICONS.copy, tr("复制源码"), () => {
+  const copyBtn = mermaidBtn("md-mermaid-tool", MERMAID_ICONS.copy, tr("复制源码"), () => {
     void navigator.clipboard?.writeText(source).catch(() => undefined);
   });
   tools.append(expandBtn, codeBtn, copyBtn);
