@@ -6,6 +6,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
+import { pushEscLayer } from "./modal.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
@@ -45,12 +46,46 @@ export interface LanPublishOpts {
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
   repaint: () => void;
-  submit: () => void;
+  submit: () => boolean;
 }
 
 /** 从已安装一键发布到局域网市场 / 发布技能到 Git 载体。 */
 export function lanPublishForm(o: LanPublishOpts): HTMLElement {
   return new PublishForm(o).render();
+}
+
+/** 按需弹出的「发布到局域网市场」对话框（Variant A：不再常驻占满面板底部）。 */
+export function openLanPublishModal(o: Omit<LanPublishOpts, "repaint">, overlay: (node: HTMLElement) => void): void {
+  if (o.ro) return;
+  if (document.querySelector(".modal.lan-publish-modal")) return;
+  const modal = el("div", "modal hi lan-publish-modal");
+  let curState = o.state;
+  const body = el("div", "lan-publish-body");
+  const paint = (): void => {
+    body.replaceChildren();
+    const form = new PublishForm({
+      ...o,
+      state: curState,
+      onState: (p) => {
+        curState = p;
+        o.onState(p);
+      },
+      repaint: () => paint(),
+      submit: () => {
+        if (o.submit()) {
+          modal.remove();
+          return true;
+        }
+        return false;
+      },
+    }).renderModal(() => modal.remove());
+    body.append(form);
+  };
+  paint();
+  modal.append(body);
+  // dialog-geom: 不装抓手 —— 发布表单对话框，与「上传用例包」同一形制。
+  overlay(modal);
+  pushEscLayer({ el: modal, onEsc: () => modal.remove() });
 }
 
 function kindOf(value: string): LanPublishState["kind"] {
@@ -99,10 +134,33 @@ class PublishForm {
   }
 
   render(): HTMLElement {
-    const o = this.o;
     const wrap = el("details", "ext-form");
     wrap.open = true;
     wrap.append(el("summary", "", tr("发布到局域网市场")));
+    this.fillBody(wrap, () => {
+      this.sync();
+      this.o.submit();
+    });
+    return wrap;
+  }
+
+  renderModal(onCancel: () => void): HTMLElement {
+    const wrap = el("form", "lan-publish-form");
+    wrap.append(el("h2", "lan-publish-title", tr("发布到局域网市场")));
+    const handleSubmit = (): void => {
+      this.sync();
+      this.o.submit();
+    };
+    wrap.onsubmit = (ev) => {
+      ev.preventDefault();
+      handleSubmit();
+    };
+    this.fillBody(wrap, handleSubmit, onCancel, true);
+    return wrap;
+  }
+
+  private fillBody(wrap: HTMLElement, onSubmit: () => void, onCancel?: () => void, isForm = false): void {
+    const o = this.o;
     wrap.append(
       el(
         "div",
@@ -133,15 +191,19 @@ class PublishForm {
     if (this.kind.value === "git") wrap.append(this.gitCarrierPicker());
     else wrap.append(o.row(tr("版本"), this.version), o.row(tr("装到"), this.scope));
     const submit = el("button", "btn primary", tr("发布"));
+    submit.type = isForm ? "submit" : "button";
     submit.disabled = o.ro || o.busy;
-    submit.onclick = () => {
-      this.sync();
-      o.submit();
-    };
+    if (!isForm) submit.onclick = onSubmit;
     const foot = el("div", "settings-foot");
-    foot.append(el("span", "spacer"), submit);
+    foot.append(el("span", "spacer"));
+    if (onCancel) {
+      const cancel = el("button", "btn ghost", tr("取消"));
+      cancel.type = "button";
+      cancel.onclick = onCancel;
+      foot.append(cancel);
+    }
+    foot.append(submit);
     wrap.append(foot);
-    return wrap;
   }
 
   /** 各个输入框的静态属性与初值。 */
@@ -248,9 +310,7 @@ class PublishForm {
       description: this.description.value.trim(),
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
-      ...(kind === "git" && (this.o.gitConfig?.carriers.length ?? 0) > 0
-        ? { carrierIds: [...this.gitCarrierIds] }
-        : {}),
+      ...(this.o.gitConfig?.carriers.length ? { carrierIds: [...this.gitCarrierIds] } : {}),
     });
   }
 }

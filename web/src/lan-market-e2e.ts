@@ -215,14 +215,7 @@ function lanE2eToolbar(o: LanE2eBodyOpts): HTMLElement {
     f.sort = sort.value as LanSort;
     o.onChange();
   };
-  const upload = el("button", "btn", tr("上传用例包…"));
-  upload.type = "button";
-  upload.disabled = o.ro;
-  upload.title = o.ro
-    ? tr("通过公网访问时只能看")
-    : tr("选 .zip 传到市场：包里放 CASE.md 与 case.json，可以平铺，也可以套一层目录");
-  upload.onclick = () => o.onUpload();
-  tools.append(sort, upload);
+  tools.append(sort);
   bar.append(catsWrap, tools);
   return bar;
 }

@@ -315,7 +315,7 @@ export interface LanRowActions {
 /** 市场里的一行：左边是说明（名字 / 标签 / 描述 / 原发布者 / 依赖与备注），右边三个动作。 */
 export function lanMarketRow(it: LanMarketItem, a: LanRowActions): HTMLElement {
   const row = el("div", "login-row");
-  row.append(rowName(it), rowActs(it, a));
+  row.append(rowName(it), lanRowActs(it, a));
   return row;
 }
 
@@ -365,7 +365,7 @@ function rowName(it: LanMarketItem): HTMLElement {
   return name;
 }
 
-function rowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
+export function lanRowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   const acts = el("div", "login-acts");
   const updating = it.installed && it.hasUpdate;
   const installBusy = a.busyKey === `install:${it.key}` ? (updating ? tr("更新中…") : tr("安装中…")) : null;

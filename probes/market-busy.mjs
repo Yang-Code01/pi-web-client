@@ -580,11 +580,11 @@ try {
   world.ops.length = 0;
   await sleep(150);
 
-  // ---------------------------------------------------------------- 4) 局域网市场安装
+  // ---------------------------------------------------------------- 4) 局域网市场安装（Variant A 主从详情）
   await tab("局域网市场").click();
-  await until(async () => (await host.locator(".login-row").count()) >= 1, 6000, "lan row");
-  const lanInstall = () =>
-    host.locator(".login-row", { hasText: "演示技能" }).locator("button", { hasText: "安装" }).first();
+  await until(async () => (await host.locator(".lan-md-item").count()) >= 1, 6000, "lan item");
+  await host.locator(".lan-md-item", { hasText: "演示技能" }).first().click();
+  const lanInstall = () => host.locator(".lan-detail-acts button", { hasText: "安装" }).first();
   await until(async () => (await lanInstall().count()) === 1, 3000, "lan install btn");
   await lanInstall().click();
   await until(async () => (await page.locator(".modal").count()) === 1, 3000, "lan confirm modal");
@@ -593,8 +593,7 @@ try {
   await sleep(120);
   const lanLabel = (
     await host
-      .locator(".login-row", { hasText: "演示技能" })
-      .locator("button")
+      .locator(".lan-detail-acts button")
       .first()
       .innerText()
       .catch(() => "")
@@ -602,16 +601,14 @@ try {
     .replace(/\s+/g, " ")
     .trim();
   const lanDis = await host
-    .locator(".login-row", { hasText: "演示技能" })
-    .locator("button")
+    .locator(".lan-detail-acts button")
     .first()
     .isDisabled()
     .catch(() => false);
-  check(/安装中|排队中/.test(lanLabel), `4. 局域网市场安装中行按钮写「安装中…」（拿到「${lanLabel}」）`);
+  check(/安装中|排队中/.test(lanLabel), `4. 局域网市场安装中详情按钮写「安装中…」（拿到「${lanLabel}」）`);
   check(lanDis, "4. 局域网市场安装中按钮禁用");
   await host
-    .locator(".login-row", { hasText: "演示技能" })
-    .locator("button")
+    .locator(".lan-detail-acts button")
     .first()
     .click({ force: true })
     .catch(() => undefined);
