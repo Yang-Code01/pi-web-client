@@ -87,7 +87,9 @@ let data = [
   row,
   oldRow,
   familyRow,
+  { ...familyRow, id: "gpt-6.2-astra", model_picker_enabled: false },
   highRow,
+  { ...row, id: "not-listed-picker-off", model_picker_enabled: false },
   { ...row, id: "unknown", supported_endpoints: ["/unsupported"] },
   { ...row, id: "disabled", policy: { state: "disabled" } },
 ];
@@ -136,7 +138,7 @@ if (worker) {
       const ms = p.filterModels(p.getModels(), credential);
       assert.deepEqual(
         ms.map((m) => m.id),
-        ["new-vendor", "old", "gpt-6.3-astra", "gpt-6.4-astra"],
+        ["new-vendor", "old", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.4-astra"],
       );
       const byId = new Map(ms.map((m) => [m.id, m]));
       assert.equal(byId.get("new-vendor").contextWindow, 8000);

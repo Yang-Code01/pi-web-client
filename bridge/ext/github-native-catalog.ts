@@ -172,10 +172,13 @@ async function download(native: Provider, c: Credential, signal: AbortSignal): P
     )
   )
     throw Error("Invalid catalog");
+  const chat = native.getModels();
   const rows = data.flatMap(parseCatalogEntry);
   const fallback = auth.baseUrl.includes(".individual.") && !rows.some((r) => r.picker);
-  const entries = rows.filter((r) => (fallback ? r.enabled : r.picker));
-  const chat = native.getModels();
+  const nativeIds = new Set(chat.map((m) => m.id));
+  // picker 是 GitHub 的官方「可选」清单；账号下 picker=false 但服务端没禁用、且 pi 内置已有的模型
+  // （如 gpt-5.4-nano）仍可用，保留；服务端不认识、只在内置表里的模型（未开通/已废弃）不出现。
+  const entries = rows.filter((r) => (fallback ? r.enabled : r.picker || nativeIds.has(r.id)));
   const usable = entries.filter((r) => resolveModel(r, chat).length > 0);
   if (
     !usable.length &&
