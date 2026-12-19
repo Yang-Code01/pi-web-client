@@ -32,7 +32,7 @@ export function buildSourceEntries(kind: "installed" | "git", sources: LanPublis
   const out: SourceEntry[] = [];
   for (const [k, label, list] of groups) {
     for (const item of list) {
-      out.push({ kind: k, label, value: `${label}:${item.path}`, item });
+      out.push({ kind: k, label, value: `${k}:${item.path}`, item });
     }
   }
   return out;
@@ -97,7 +97,7 @@ export class PublishSourcePicker {
 
   private build(): void {
     const searchWrap = el("div", "lan-pub-search-wrap");
-    const searchIcon = icon("search", { size: 13 });
+    const searchIcon = icon("search", { size: 14 });
     searchIcon.classList.add("lan-pub-search-icon");
     this.searchInput.type = "text";
     this.searchInput.oninput = () => {
@@ -108,7 +108,7 @@ export class PublishSourcePicker {
     this.clearBtn.type = "button";
     this.clearBtn.title = tr("清空筛选");
     this.clearBtn.setAttribute("aria-label", tr("清空筛选"));
-    this.clearBtn.append(icon("close", { size: 12 }));
+    this.clearBtn.append(icon("close", { size: 14 }));
     this.clearBtn.hidden = true;
     this.clearBtn.onclick = () => {
       this.query = "";

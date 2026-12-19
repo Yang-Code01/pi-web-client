@@ -18,6 +18,8 @@ import type { LanGitConfigView } from "./market-git-settings.ts";
 export interface LanPublishState {
   kind: "installed" | "git";
   source: string;
+  sourceKind?: "skill" | "extension" | "mcp";
+  sourcePath?: string;
   id: string;
   name: string;
   category: string;
@@ -121,6 +123,9 @@ class PublishWorkbench {
   private kind: LanPublishState["kind"];
   private entries: SourceEntry[] = [];
   private selectedValue = "";
+  private selectedKind: "skill" | "extension" | "mcp" | undefined;
+  private selectedPath: string | undefined;
+  private draftDirty = false;
   private lastAutoId = "";
   private lastAutoName = "";
   private gitCarrierIds: string[] = [];
@@ -146,6 +151,9 @@ class PublishWorkbench {
     const saved = this.saved();
     this.kind = saved.kind;
     this.selectedValue = saved.source;
+    this.selectedKind = saved.sourceKind;
+    this.selectedPath = saved.sourcePath;
+    this.draftDirty = Boolean(saved.source || saved.id || saved.name || saved.description);
     this.lastAutoId = saved.id;
     this.lastAutoName = saved.name;
     this.initCarrierIds(saved.carrierIds);
@@ -156,7 +164,7 @@ class PublishWorkbench {
       getSelectedValue: () => this.selectedValue,
       onSelect: (entry) => this.selectEntry(entry, true),
     });
-    this.rebuildEntries(true);
+    this.rebuildEntries(true, false);
     this.paintModeBar();
     this.paintSelectionCard();
     this.paintExtra();
@@ -204,8 +212,14 @@ class PublishWorkbench {
       this.o.onScope(this.scopeSel.value === "project" ? "project" : "global");
     };
     for (const inp of [this.idInp, this.nameInp, this.categoryInp, this.descInp, this.versionInp]) {
-      inp.oninput = () => this.sync();
-      inp.onchange = () => this.sync();
+      inp.oninput = () => {
+        this.draftDirty = true;
+        this.sync();
+      };
+      inp.onchange = () => {
+        this.draftDirty = true;
+        this.sync();
+      };
     }
   }
 
@@ -259,7 +273,7 @@ class PublishWorkbench {
 
   updateSources(sources: LanPublishSources): void {
     this.sources = sources;
-    this.rebuildEntries(true);
+    this.rebuildEntries(true, true);
     this.picker.refresh();
     this.paintSelectionCard();
     this.paintCount();
@@ -285,7 +299,7 @@ class PublishWorkbench {
       btn.onclick = () => {
         if (this.kind === id) return;
         this.kind = id;
-        this.rebuildEntries(true);
+        this.rebuildEntries(true, false);
         this.paintModeBar();
         this.picker.refresh();
         this.paintSelectionCard();
@@ -309,25 +323,41 @@ class PublishWorkbench {
     return grid;
   }
 
-  private rebuildEntries(pickFallback: boolean): void {
+  private rebuildEntries(pickFallback: boolean, isLiveRefresh: boolean): void {
     this.entries = buildSourceEntries(this.kind, this.sources);
     const hit = this.entries.find((e) => e.value === this.selectedValue);
     if (hit) {
+      this.applySelectionMeta(hit);
       this.paintCount();
       return;
     }
     if (pickFallback && this.entries.length) {
-      this.selectEntry(this.entries[0], false);
+      if (isLiveRefresh && (this.draftDirty || this.selectedValue)) {
+        if (!this.selectedValue) {
+          this.applySelectionMeta(this.entries[0]);
+          this.sync();
+        }
+      } else {
+        this.selectEntry(this.entries[0], isLiveRefresh);
+      }
     } else if (!this.entries.length) {
       this.selectedValue = "";
+      this.selectedKind = undefined;
+      this.selectedPath = undefined;
     }
     this.paintCount();
+  }
+
+  private applySelectionMeta(entry: SourceEntry): void {
+    this.selectedValue = entry.value;
+    this.selectedKind = entry.kind;
+    this.selectedPath = entry.item.path;
   }
 
   private selectEntry(entry: SourceEntry, notify: boolean): void {
     const curId = this.idInp.value.trim();
     const curName = this.nameInp.value.trim();
-    this.selectedValue = entry.value;
+    this.applySelectionMeta(entry);
     if (!curName || curName === this.lastAutoName) this.nameInp.value = entry.item.name;
     if (!curId || curId === this.lastAutoId) this.idInp.value = entry.item.id;
     this.lastAutoId = entry.item.id;
@@ -437,6 +467,8 @@ class PublishWorkbench {
     this.o.onState({
       kind: this.kind,
       source: this.selectedValue,
+      sourceKind: this.selectedKind,
+      sourcePath: this.selectedPath,
       id: this.idInp.value.trim(),
       name: this.nameInp.value.trim(),
       category: this.categoryInp.value.trim(),

@@ -69,9 +69,8 @@ export interface LanPublishOpsHost {
 }
 
 function submitGit(o: LanPublishOpsHost, p: LanPublishState): boolean {
-  const [label, ...rest] = p.source.split(":");
-  const sourcePath = rest.join(":");
-  if (label !== tr("技能") || !sourcePath) {
+  const sourcePath = p.sourcePath ?? "";
+  if (p.sourceKind !== "skill" || !sourcePath) {
     o.flash(tr("请先选一个技能来源。"), true);
     return false;
   }
@@ -94,15 +93,12 @@ function submitGit(o: LanPublishOpsHost, p: LanPublishState): boolean {
 }
 
 function submitV1(o: LanPublishOpsHost, p: LanPublishState): boolean {
-  const [label, ...rest] = p.source.split(":");
-  const sourcePath = rest.join(":");
-  if (!sourcePath) {
+  const sourcePath = p.sourcePath ?? "";
+  const kind = p.sourceKind;
+  if (!kind || !sourcePath) {
     o.flash(tr("请先选一个来源。"), true);
     return false;
   }
-  let kind: "skill" | "mcp" | "extension" = "extension";
-  if (label === tr("技能")) kind = "skill";
-  else if (label === tr("MCP 服务")) kind = "mcp";
   o.lanOp({
     type: "market.publish",
     input: {

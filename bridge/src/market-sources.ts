@@ -89,7 +89,12 @@ export function marketSkillRoots(cwd: string | null, opts: MarketSourcesOpts = {
 }
 
 function pathKey(abs: string): string {
-  const resolved = path.resolve(abs);
+  let resolved: string;
+  try {
+    resolved = fs.realpathSync(abs);
+  } catch {
+    resolved = path.resolve(abs);
+  }
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 

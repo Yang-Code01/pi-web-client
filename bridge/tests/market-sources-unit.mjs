@@ -50,6 +50,14 @@ test("marketSources scans .claude/.codex skills, keeps same-name copies with ori
     const dups = skills.filter((s) => s.name === "dup-skill");
     assert.equal(dups.length, 2);
 
+    // 指向同一物理目录的 symlink/junction 必须去重，只留一条。
+    const linkTarget = path.join(sub, ".codex", "skills");
+    fs.mkdirSync(linkTarget, { recursive: true });
+    const linkPath = path.join(linkTarget, "linked-pi");
+    fs.symlinkSync(piDir, linkPath, process.platform === "win32" ? "junction" : "dir");
+    const afterLink = marketSources(sub, { home, agent }).skills;
+    assert.equal(afterLink.filter((s) => fs.realpathSync(s.path) === fs.realpathSync(piDir)).length, 1);
+
     // pi 原生 skillRoots() 不应被扩展成包含 .claude / .codex。
     const nativeDirs = skillRoots(sub).map((r) => r.dir);
     assert.equal(
