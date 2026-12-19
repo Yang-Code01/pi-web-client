@@ -323,7 +323,7 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       if (it.delivery !== "git" || !it.installed || !it.hasUpdate || !it.git) return;
       const mine = installed.find((r) => keyOf(r.publisher, r.id) === it.key);
       if (!mine?.git) return;
-      const ahead = await gitIsAncestor(cacheDirFor(mine.publisher, mine.id), mine.git.commit, it.git.commit);
+      const ahead = await gitIsAncestor(cacheDirFor(mine.publisher, mine.id.trim()), mine.git.commit, it.git.commit);
       if (ahead === false) it.hasUpdate = false;
     }),
   );

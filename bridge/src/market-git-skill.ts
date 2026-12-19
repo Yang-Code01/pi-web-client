@@ -25,7 +25,7 @@ function yamlValue(key: string, raw: string): string[] {
 
 function findClose(lines: string[]): number {
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === "---") return i;
+    if (/^---\s*$/.test(lines[i])) return i;
   }
   return -1;
 }

@@ -178,6 +178,16 @@ test("updateSkillFrontmatter: 替换多行 plain 标量与嵌套映射时连缩�
   assert.match(next, /# 正文/);
 });
 
+test("updateSkillFrontmatter: 块标量里的缩进 --- 不当成 frontmatter 闭合", () => {
+  const text = "---\nname: 旧名\ndescription: |\n  第一段\n  ---\n  第二段\ncategory: 旧分类\n---\n\n# 正文\n";
+  const next = updateSkillFrontmatter(text, { name: "新名", description: "新描述", category: "新分类" });
+  assert.equal(frontmatter(next).name, "新名");
+  assert.equal(frontmatter(next).category, "新分类");
+  assert.equal(frontmatter(next).description, "新描述");
+  assert.doesNotMatch(next, /第一段/);
+  assert.match(next, /# 正文/);
+});
+
 test("frontmatter: 含双引号与反斜杠的值写出后再读回不丢转义", () => {
   const raw = 'say "hi" \\ path';
   const next = updateSkillFrontmatter("---\nname: x\n---\n", { description: raw });

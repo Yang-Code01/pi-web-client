@@ -79,7 +79,9 @@ class PublishForm {
     const carriers = o.gitConfig?.carriers ?? [];
     const allowed = new Set(carriers.filter((c) => c.hasToken).map((c) => c.id));
     const saved = o.state?.carrierIds;
-    this.gitCarrierIds = carriers.length ? (saved ? saved.filter((id) => allowed.has(id)) : [...allowed]) : [];
+    if (!carriers.length) this.gitCarrierIds = [];
+    else if (saved) this.gitCarrierIds = saved.filter((id) => allowed.has(id));
+    else this.gitCarrierIds = [...allowed];
   }
 
   private get saved(): LanPublishState {
