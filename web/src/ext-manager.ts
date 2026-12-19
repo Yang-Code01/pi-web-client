@@ -626,7 +626,7 @@ export class ExtManager {
         onScope: (v) => {
           this.extScope = v;
         },
-        repaint: () => this.paintExtIfOpen(),
+        overlay: (n) => this.host.overlay(n), // dialog-geom: 发布弹窗是 alert 形确认，不装抓手（弹窗本体在 lan-publish-form.ts）
         submit: () => this.submitLanPublish(),
       },
     });
@@ -764,10 +764,10 @@ export class ExtManager {
     if (this.extTab === "installed") this.extTab = "ext";
     const fillHost = host.closest<HTMLElement>(".settings-body, .st-pane");
     const isMdFill = this.extTab === "ext" || this.extTab === "mcp";
-    const isE2eFill = this.extTab === "market" && (this.lanSub === "library" || this.lanSub === "e2e");
+    const isE2eFill = this.extTab === "market";
     fillHost?.classList.toggle("ext-lib-fill", isE2eFill);
     fillHost?.classList.toggle("ext-md-fill", isMdFill);
-    host.closest<HTMLElement>(".sheet.ext-sheet")?.classList.toggle("ext-md-sheet", isMdFill);
+    host.closest<HTMLElement>(".sheet.ext-sheet")?.classList.toggle("ext-md-sheet", isMdFill || isE2eFill);
     const def: ["ext" | "mcp" | "market", string][] = [
       ["ext", tr("插件市场")],
       ["mcp", tr("MCP 市场")],
