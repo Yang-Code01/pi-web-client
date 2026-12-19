@@ -518,7 +518,12 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       const body: string[] = [];
       i += 1;
       const close = new RegExp(`^\\s*${fence[1]}\\s*$`);
-      while (i < lines.length && !close.test(lines[i])) {
+      let closed = false;
+      while (i < lines.length) {
+        if (close.test(lines[i])) {
+          closed = true;
+          break;
+        }
         body.push(lines[i]);
         i += 1;
       }
@@ -527,8 +532,8 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       if (fence[2]) pre.dataset.lang = fence[2];
       const code = document.createElement("code");
       const text = body.join("\n");
-      // 文档模式里的 ```mermaid 下面会画成图（见 frag.appendChild），先判掉，别先跑一遍高亮查询。
-      const isMermaid = doc && fence[2].toLowerCase() === "mermaid";
+      // 已闭合的 ```mermaid 围栏在文档预览与聊天气泡里都画成图（流式未闭合时先显示源码，免得半截报错闪烁）。
+      const isMermaid = closed && fence[2].toLowerCase() === "mermaid";
       // Q-031: 围栏带语言且我们认识 → 上色；否则照旧纯文本。片段由高亮器的白名单构造，不经过
       // innerHTML（本文件的规矩：agent 输出永远是文本，不当标记解）。
       const hlFrag = !isMermaid && fence[2] ? highlightFragment(text, fence[2]) : null;
@@ -540,7 +545,6 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
         pre.classList.add("hl");
       }
       pre.appendChild(code);
-      // 文档模式（预览 .md 等）里 ```mermaid 画成图；聊天气泡里照旧是代码块。
       if (isMermaid) {
         frag.appendChild(mermaidBlock(text, pre));
         continue;

@@ -1,0 +1,256 @@
+/*
+ * Mermaid 图样式（主界面 styles.css 与内网通 peer.css 共用）。
+ *
+ * - 内联图卡：干净底色 + 1px 细边 + 自适应容器宽度（小图保持原生大小，大图等比收进容器，点图或角标全屏查看）。
+ * - 工具角标：右上角悬停浮现（放大 / 切换源码 / 复制源码），材质跟 `.md-copy` 同套玻璃风。
+ * - 全屏查看器：铺满视口、拖拽平移、滚轮缩放、右下角十字控件（缩放 / 平移 / 重置），复用 modal.ts 层带。
+ */
+
+:root {
+  --md-mermaid-shadow: var(--mac-shadow-menu, var(--mac-shadow-control));
+}
+
+.md-mermaid {
+  position: relative;
+  margin: 12px 0;
+}
+
+.md-mermaid-fig {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px 14px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: zoom-in;
+  transition: border-color var(--dur-1) var(--mac-ease);
+}
+
+.md-mermaid-fig:hover {
+  border-color: var(--line-strong);
+}
+
+.md-mermaid-fig > svg {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+}
+
+.md-mermaid-fig .node rect,
+.md-mermaid-fig .node polygon,
+.md-mermaid-fig .node circle,
+.md-mermaid-fig .node path,
+.md-mermaid-modal-canvas .node rect,
+.md-mermaid-modal-canvas .node polygon,
+.md-mermaid-modal-canvas .node circle,
+.md-mermaid-modal-canvas .node path {
+  stroke-width: 1px;
+  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--text) 10%, transparent));
+}
+
+.md-mermaid-fig .edgePath .path,
+.md-mermaid-modal-canvas .edgePath .path {
+  stroke-width: 1.25px;
+}
+
+.md-mermaid-fig .labelBkg,
+.md-mermaid-modal-canvas .labelBkg {
+  background: var(--panel);
+}
+
+.md-mermaid-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-1) var(--mac-ease);
+}
+
+.md-mermaid:hover .md-mermaid-tools,
+.md-mermaid:focus-within .md-mermaid-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-mermaid-tool,
+.md-mermaid-ctl {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text);
+  cursor: pointer;
+  background: var(--mac-glass-strong, var(--panel));
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 6px;
+  box-shadow: var(--mac-shadow-control);
+  -webkit-backdrop-filter: var(--mac-blur, none);
+  backdrop-filter: var(--mac-blur, none);
+  transition:
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease);
+}
+
+.md-mermaid-tool:hover,
+.md-mermaid-ctl:hover {
+  background: var(--panel-2);
+  border-color: var(--line-strong);
+}
+
+.md-mermaid-tool.is-active {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.md-mermaid-tool > svg,
+.md-mermaid-ctl > svg {
+  width: 15px;
+  height: 15px;
+}
+
+.md-mermaid-err {
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.md-mermaid-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--mac-scrim-strong, var(--bg));
+  -webkit-backdrop-filter: var(--mac-blur, none);
+  backdrop-filter: var(--mac-blur, none);
+}
+
+.md-mermaid-modal-panel {
+  position: relative;
+  width: calc(var(--vw1) * 96);
+  height: calc(var(--vh1) * 92);
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--mac-shadow-window);
+}
+
+.md-mermaid-modal-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: var(--panel);
+}
+
+.md-mermaid-modal-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.md-mermaid-modal-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.md-mermaid-modal-canvas > svg {
+  display: block;
+  max-width: none;
+}
+
+.md-mermaid-modal-bar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.md-mermaid-pct {
+  min-width: 44px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--faint);
+  text-align: center;
+  background: var(--mac-glass-strong, var(--panel));
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 6px;
+  box-shadow: var(--mac-shadow-control);
+  -webkit-backdrop-filter: var(--mac-blur, none);
+  backdrop-filter: var(--mac-blur, none);
+}
+
+.md-mermaid-pad {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.md-mermaid-cross {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  grid-template-rows: repeat(3, 28px);
+  gap: 4px;
+}
+
+.md-mermaid-ctl-up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.md-mermaid-ctl-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.md-mermaid-ctl-mid {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.md-mermaid-ctl-right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.md-mermaid-ctl-down {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.md-mermaid-zoom-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (hover: none) {
+  .md-mermaid-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
