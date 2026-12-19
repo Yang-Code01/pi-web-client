@@ -8,46 +8,9 @@
  * Node 22–25 上加不加都行。
  */
 import assert from "node:assert/strict";
-import {
-  normalizeAdapters,
-  normalizeNodeInterfaces,
-  normalizeServices,
-  normalizeWinnat,
-  parseNetstat,
-} from "../src/sysmanage.ts";
+import { normalizeAdapters, normalizeNodeInterfaces, normalizeWinnat } from "../src/sysmanage.ts";
 
-// ------------------------------------------------- ① netstat 解析
-
-const netstat = `
-活动连接
-
-  协议  本地地址          外部地址        状态           PID
-  TCP    0.0.0.0:135      0.0.0.0:0       LISTENING      1432
-  TCP    127.0.0.1:7864   0.0.0.0:0       LISTENING      5678
-  TCP    [::]:445         [::]:0          LISTENING      4
-  TCP    10.6.2.241:139   10.6.2.5:50000  ESTABLISHED    4
-  UDP    0.0.0.0:5353     *:*                            1234
-  UDP    127.0.0.1:1900   *:*                            999
-  UDP    [::]:3702        *:*                            4321
-  UDP    0.0.0.0:5353     *:*                            1234
-`;
-
-const ports = parseNetstat(netstat);
-assert.equal(ports.length, 6, "只收 TCP LISTENING 与 UDP；重复的 UDP 行去重");
-assert.deepEqual(
-  ports.map((p) => `${p.proto}:${p.local}:${p.port}:${p.pid}:${p.scope}`),
-  [
-    "tcp:0.0.0.0:135:1432:all",
-    "tcp:127.0.0.1:7864:5678:loopback",
-    "tcp::::445:4:all",
-    "udp:0.0.0.0:5353:1234:all",
-    "udp:127.0.0.1:1900:999:loopback",
-    "udp::::3702:4321:all",
-  ],
-  "地址/端口/PID/范围都要对；IPv6 的 [::] 去掉方括号",
-);
-
-// ------------------------------------------------- ② 网卡合并
+// ------------------------------------------------- ① 网卡合并
 
 const adapters = normalizeAdapters(
   [
@@ -102,56 +65,7 @@ assert.equal(adapters[0].status, "up");
 assert.equal(adapters[1].status, "disconnected");
 assert.equal(adapters[1].default, false, "断开的网卡即使 metric 更小也不能当默认路由");
 
-// ------------------------------------------------- ③ 服务归类
-
-const services = normalizeServices([
-  {
-    Name: "ClickToRunSvc",
-    DisplayName: "Microsoft Office Click-to-Run Service",
-    State: "Running",
-    StartMode: "Auto",
-    ProcessId: 100,
-    PathName: "C:\\Program Files\\Common Files\\microsoft shared\\ClickToRun\\OfficeClickToRun.exe",
-  },
-  {
-    Name: "DellClientManagementService",
-    DisplayName: "Dell Client Management Service",
-    State: "Running",
-    StartMode: "Auto",
-    ProcessId: 200,
-    PathName: "C:\\Program Files (x86)\\Dell\\UpdateService\\ServiceShell.exe",
-  },
-  {
-    Name: "Schedule",
-    DisplayName: "Task Scheduler",
-    State: "Running",
-    StartMode: "Auto",
-    ProcessId: 300,
-    PathName: "C:\\WINDOWS\\system32\\svchost.exe -k netsvcs",
-  },
-  {
-    Name: "EmptyPath",
-    DisplayName: "Mystery",
-    State: "Stopped",
-    StartMode: "Manual",
-    ProcessId: null,
-    PathName: null,
-  },
-]);
-
-const byName = new Map(services.map((s) => [s.name, s]));
-assert.equal(byName.get("ClickToRunSvc")?.microsoft, true, "Common Files\\microsoft shared 也算 Microsoft");
-assert.equal(byName.get("DellClientManagementService")?.microsoft, false, "Dell 是第三方");
-assert.equal(byName.get("Schedule")?.microsoft, true, "system32 算 Microsoft");
-assert.equal(byName.get("EmptyPath")?.microsoft, true, "没有路径的当成 Microsoft，默认列表不展示");
-assert.equal(byName.get("EmptyPath")?.pid, null, "PID 0 / 负数要归 null");
-assert.deepEqual(
-  services.map((s) => s.display),
-  ["Dell Client Management Service", "Microsoft Office Click-to-Run Service", "Mystery", "Task Scheduler"],
-  "按显示名排序",
-);
-
-// ------------------------------------------------- ⑤ 非 Windows 网卡
+// ------------------------------------------------- ② 非 Windows 网卡
 
 const nodeAdapters = normalizeNodeInterfaces([
   [
@@ -213,4 +127,4 @@ assert.deepEqual(normalizeWinnat({ status: "Stopped" }), { status: "Stopped", st
 assert.equal(normalizeWinnat(null), null, "没有 winnat 服务 → null");
 assert.equal(normalizeWinnat({ status: 4 }), null, "枚举数字不收（脚本必须转字符串）");
 
-console.log(`sysmanage-unit: ok — ${ports.length} 个端口 / ${adapters.length} 张网卡 / ${services.length} 个服务`);
+console.log(`sysmanage-unit: ok — ${adapters.length} 张网卡 / ${nodeAdapters.length} 张 Node 网卡`);

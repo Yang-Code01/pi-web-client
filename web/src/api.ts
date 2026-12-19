@@ -61,8 +61,6 @@ import type {
   SysNetwork,
   WinnatResult,
   SysOverview,
-  SysPorts,
-  SysServices,
   SysWorkclock,
   WorkclockAgentResult,
   WorkclockBackfill,
@@ -695,8 +693,6 @@ export const api = {
   /** #266：本机管理。读本机与局域网；公网拿到的已经由桥打码。 */
   sysOverview: () => req<SysOverview>("/api/sys?section=overview"),
   sysNetwork: () => req<SysNetwork>("/api/sys?section=network"),
-  sysPorts: () => req<SysPorts>("/api/sys?section=ports"),
-  sysServices: () => req<SysServices>("/api/sys?section=services"),
   /** 写只有 DNS；桥端本机/局域网预授权，公网 403。每次应用都会在主机桌面弹 UAC。 */
   sysDnsApply: (guid: string, servers: string[]) =>
     req<DnsResult>("/api/sys/dns", {

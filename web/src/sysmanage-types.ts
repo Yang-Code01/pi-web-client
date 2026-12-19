@@ -1,7 +1,6 @@
 /** #266：桥端 `/api/sys*` 的响应形状（与 bridge/src/sysmanage.ts 对齐）。 */
-export type SysSection = "overview" | "network" | "ports" | "services" | "workclock" | "attendance" | "rms";
+export type SysSection = "overview" | "network" | "workclock" | "attendance" | "rms";
 export type NetStatus = "up" | "disconnected" | "not_present" | "unknown";
-export type PortScope = "all" | "nic" | "loopback";
 
 /** RMS 一键启动（`bridge/src/rms.ts`）。 */
 export interface SysRmsConfig {
@@ -93,44 +92,6 @@ export interface WinnatResult {
   /** 被连带停掉、事后没拉起来的依赖服务名。 */
   depsFailed: string[];
   winnat: WinnatInfo;
-}
-
-export interface SysPort {
-  proto: "tcp" | "udp";
-  local: string;
-  port: number;
-  pid: number;
-  process: string;
-  scope: PortScope;
-}
-
-export interface SysPorts {
-  public: boolean;
-  platform: string;
-  supported: boolean;
-  ports: SysPort[];
-  firewall: { domain: boolean | null; private: boolean | null; public: boolean | null };
-  summary: { total: number; external: number; tcp: number; udp: number };
-  updatedAt: number;
-}
-
-export interface SysService {
-  name: string;
-  display: string;
-  state: string;
-  start: string;
-  pid: number | null;
-  path: string;
-  microsoft: boolean;
-}
-
-export interface SysServices {
-  public: boolean;
-  platform: string;
-  supported: boolean;
-  services: SysService[];
-  summary: { total: number; running: number; nonMicrosoft: number };
-  updatedAt: number;
 }
 
 export interface DnsResult {

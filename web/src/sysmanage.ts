@@ -1,7 +1,7 @@
 /**
  * #266 本机管理：C 双栏控制台。
  *
- * 左边四页：概况 / 网络与 DNS / 端口与服务 / 服务；右边是当前页。
+ * 左边五页：概况 / 网络与 DNS / 上下班 / 考勤 / RMS；右边是当前页。
  * 读是本机 + 局域网；公网只读且数据已在桥端打码。DNS 写永远要主机桌面点 UAC。
  */
 import { attachWindowGeom } from "./dialoggeom.ts";
@@ -15,7 +15,6 @@ import {
   DNS_PRESETS,
   clockText,
   dayClockText,
-  filterServices,
   formatBytes,
   formatCountdown,
   formatDuration,
@@ -28,7 +27,6 @@ import {
   statusTone,
   targetText,
   uptimeParts,
-  visiblePorts,
   weekdayOf,
   workdayName,
   workedPercent,
@@ -39,10 +37,7 @@ import type {
   SysAdapter,
   SysNetwork,
   SysOverview,
-  SysPort,
-  SysPorts,
   SysSection,
-  SysServices,
   SysWorkclock,
   WinnatInfo,
   WorkclockDay,
@@ -50,8 +45,6 @@ import type {
   WorkclockToday,
 } from "./sysmanage-types.ts";
 import "./sysmanage.css";
-
-type PortFilterId = "all" | "external" | "bridge";
 
 interface Notice {
   kind: "ok" | "bad";
@@ -62,8 +55,6 @@ interface State {
   section: SysSection;
   overview: SysOverview | null;
   network: SysNetwork | null;
-  ports: SysPorts | null;
-  services: SysServices | null;
   workclock: SysWorkclock | null;
   /** 考勤 / RMS 的数据在自己模块里（`data()` 靠这两个 null 提前返回）。 */ attendance: null;
   rms: null;
@@ -71,11 +62,6 @@ interface State {
   error: Record<SysSection, string>;
   selectedGuid: string;
   draft: string[] | null;
-  showLoopback: boolean;
-  portFilter: PortFilterId;
-  showMicrosoft: boolean;
-  showStopped: boolean;
-  serviceQuery: string;
   busyDns: boolean;
   busyWinnat: boolean;
   notice: Notice | null;
@@ -86,7 +72,7 @@ interface State {
 }
 
 /** 左欄的固定顺序：左欄照它画，`loading` / `error` 两张表也照它建。 */
-const SECTIONS: SysSection[] = ["overview", "network", "ports", "services", "workclock", "attendance", "rms"];
+const SECTIONS: SysSection[] = ["overview", "network", "workclock", "attendance", "rms"];
 /** 自己管自己那一片的分区：数据、画、清理都在各自模块里（考勤 / RMS）。 */
 const CUSTOM = new Set<SysSection>(["attendance", "rms"]);
 const EMPTY_LOADING = Object.fromEntries(SECTIONS.map((sec) => [sec, false])) as Record<SysSection, boolean>;
@@ -115,8 +101,6 @@ class SysPanel {
     section: "overview",
     overview: null,
     network: null,
-    ports: null,
-    services: null,
     workclock: null,
     attendance: null,
     rms: null,
@@ -124,11 +108,6 @@ class SysPanel {
     error: { ...EMPTY_ERROR },
     selectedGuid: "",
     draft: null,
-    showLoopback: false,
-    portFilter: "all",
-    showMicrosoft: false,
-    showStopped: false,
-    serviceQuery: "",
     busyDns: false,
     busyWinnat: false,
     notice: null,
@@ -237,7 +216,7 @@ class SysPanel {
 
   // ---------------------------------------------------------------- 数据
 
-  private data(section: SysSection): SysOverview | SysNetwork | SysPorts | SysServices | SysWorkclock | null {
+  private data(section: SysSection): SysOverview | SysNetwork | SysWorkclock | null {
     // 考勤 / RMS 的数据在它们自己的模块里，不归这张表管。
     if (CUSTOM.has(section)) return null;
     return this.state[section];
@@ -254,11 +233,9 @@ class SysPanel {
     this.state.error[section] = "";
     this.render();
     try {
-      let value: SysOverview | SysNetwork | SysPorts | SysServices | SysWorkclock;
+      let value: SysOverview | SysNetwork | SysWorkclock;
       if (section === "overview") value = await api.sysOverview();
       else if (section === "network") value = await api.sysNetwork();
-      else if (section === "ports") value = await api.sysPorts();
-      else if (section === "services") value = await api.sysServices();
       else value = await api.sysWorkclock();
       this.state[section] = value as never;
       if (section === "network") this.ensureSelection();
@@ -357,9 +334,7 @@ class SysPanel {
     const overview = this.state.overview;
     if (overview?.public) {
       const row = el("div", "sys-banner sys-banner--warn");
-      row.append(
-        el("span", "sys-banner__text", tr("公网访问：网卡 IP、MAC、端口和服务名已打码；DNS 改动请回本机操作。")),
-      );
+      row.append(el("span", "sys-banner__text", tr("公网访问：网卡 IP、MAC 已打码；DNS 改动请回本机操作。")));
       this.banner.append(row);
     }
     const notice = this.state.notice;
@@ -381,13 +356,9 @@ class SysPanel {
   private paintNav(): void {
     if (!this.nav) return;
     const net = this.state.network;
-    const ports = this.state.ports;
-    const services = this.state.services;
     const counts: Record<SysSection, string> = {
       overview: "",
       network: net ? String(net.adapters.length) : "",
-      ports: ports ? String(ports.summary.external) : "",
-      services: services ? String(services.summary.nonMicrosoft) : "",
       workclock: this.state.workclock ? `${this.state.workclock.settings.hours}h` : "",
       attendance: "",
       rms: "",
@@ -395,8 +366,6 @@ class SysPanel {
     const labels: Record<SysSection, string> = {
       overview: tr("概况"),
       network: tr("网络与 DNS"),
-      ports: tr("端口与服务"),
-      services: tr("服务"),
       workclock: tr("上下班"),
       attendance: tr("考勤"),
       rms: tr("RMS"),
@@ -434,10 +403,6 @@ class SysPanel {
       this.paintOverview();
     } else if (section === "network") {
       this.paintNetwork();
-    } else if (section === "ports") {
-      this.paintPorts();
-    } else if (section === "services") {
-      this.paintServices();
     } else if (section === "rms") {
       this.paintCustomPane();
     } else if (section === "attendance") {
@@ -462,7 +427,7 @@ class SysPanel {
     const data = this.state.overview;
     if (!data) return;
     if (!data.supported) {
-      pane.append(this.note(tr("这个系统只支持概况与网卡；DNS、端口和服务列表暂不支持。")));
+      pane.append(this.note(tr("这个系统只支持概况与网卡；DNS 暂不支持。")));
     }
     const grid = el("div", "sys-grid");
     const used = data.memory.total - data.memory.free;
@@ -829,219 +794,6 @@ class SysPanel {
       this.state.busyDns = false;
       this.render();
     }
-  }
-
-  // ---------------------------------------------------------------- 端口
-
-  private paintPorts(): void {
-    const pane = this.pane!;
-    const data = this.state.ports;
-    if (!data) return;
-    if (!data.supported) {
-      pane.append(this.note(tr("这个系统只支持概况与网卡；端口列表暂不支持。")));
-      return;
-    }
-    const toolbar = el("div", "sys-toolbar");
-    const filters: { id: PortFilterId; label: string }[] = [
-      { id: "all", label: tr("全部") },
-      { id: "external", label: tr("对外") },
-      { id: "bridge", label: tr("桥自身") },
-    ];
-    const segment = el("div", "sys-segment");
-    for (const filter of filters) {
-      const button = el("button", `sys-segment__btn${this.state.portFilter === filter.id ? " on" : ""}`, filter.label);
-      button.type = "button";
-      button.onclick = () => {
-        this.state.portFilter = filter.id;
-        this.render();
-      };
-      segment.append(button);
-    }
-    toolbar.append(segment);
-    const loop = el("label", "sys-check");
-    const loopInput = el("input") as HTMLInputElement;
-    loopInput.type = "checkbox";
-    loopInput.checked = this.state.showLoopback;
-    loopInput.onchange = () => {
-      this.state.showLoopback = loopInput.checked;
-      this.render();
-    };
-    loop.append(loopInput, el("span", "", tr("显示回环")));
-    toolbar.append(loop);
-    toolbar.append(
-      el(
-        "span",
-        "sys-toolbar__meta",
-        tr("{p1} 个对外 · {p2} 个 TCP · {p3} 个 UDP", {
-          p1: data.summary.external,
-          p2: data.summary.tcp,
-          p3: data.summary.udp,
-        }),
-      ),
-    );
-    pane.append(toolbar);
-
-    const firewall = el("div", "sys-firewall");
-    const labels: [keyof SysPorts["firewall"], string][] = [
-      ["domain", tr("域")],
-      ["private", tr("专用")],
-      ["public", tr("公用")],
-    ];
-    for (const [key, label] of labels) {
-      const value = data.firewall[key];
-      const chip = el("span", `sys-firewall__chip ${value === true ? "on" : value === false ? "off" : "unknown"}`);
-      chip.append(el("span", "sys-firewall__label", tr("防火墙 · {p1}", { p1: label })));
-      chip.append(
-        el("span", "sys-firewall__value", value === true ? tr("开") : value === false ? tr("关") : tr("未知")),
-      );
-      firewall.append(chip);
-    }
-    pane.append(firewall);
-
-    if (data.public) {
-      pane.append(this.note(tr("公网只显示数量；具体端口和进程已打码。")));
-      return;
-    }
-    const overview = this.state.overview;
-    const rows = visiblePorts(data.ports, {
-      showLoopback: this.state.showLoopback,
-      filter: this.state.portFilter,
-      bridgePid: overview?.bridge.pid ?? null,
-      bridgePort: overview?.bridge.port ?? null,
-    });
-    if (!rows.length) {
-      pane.append(el("div", "sys-empty", tr("没有匹配的端口")));
-      return;
-    }
-    const table = el("table", "sys-table");
-    const thead = el("thead");
-    const headRow = el("tr");
-    for (const label of [tr("协议"), tr("本地地址"), tr("端口"), tr("进程"), "PID", tr("范围")]) {
-      headRow.append(el("th", "", label));
-    }
-    thead.append(headRow);
-    const tbody = el("tbody");
-    for (const port of rows) {
-      const trNode = el("tr", this.isBridgePort(port) ? "is-bridge" : "");
-      trNode.append(el("td", "sys-table__mono", port.proto.toUpperCase()));
-      trNode.append(el("td", "sys-table__mono", port.local));
-      trNode.append(el("td", "sys-table__mono", String(port.port)));
-      trNode.append(el("td", "", port.process || "—"));
-      trNode.append(el("td", "sys-table__mono", String(port.pid || "—")));
-      trNode.append(el("td", "", this.scopeLabel(port.scope)));
-      tbody.append(trNode);
-    }
-    table.append(thead, tbody);
-    pane.append(table);
-  }
-
-  private isBridgePort(port: SysPort): boolean {
-    const bridge = this.state.overview?.bridge;
-    if (!bridge) return false;
-    return (bridge.pid !== null && port.pid === bridge.pid) || (bridge.port !== null && port.port === bridge.port);
-  }
-
-  private scopeLabel(scope: SysPort["scope"]): string {
-    if (scope === "all") return tr("所有网卡");
-    if (scope === "loopback") return tr("回环");
-    return tr("仅此网卡");
-  }
-
-  // ---------------------------------------------------------------- 服务
-
-  private paintServices(): void {
-    const pane = this.pane!;
-    const data = this.state.services;
-    if (!data) return;
-    if (!data.supported) {
-      pane.append(this.note(tr("这个系统只支持概况与网卡；服务列表暂不支持。")));
-      return;
-    }
-    const toolbar = el("div", "sys-toolbar");
-    const search = el("input", "sys-input sys-input--search") as HTMLInputElement;
-    search.type = "search";
-    search.placeholder = tr("搜索名称 / 显示名 / PID");
-    search.value = this.state.serviceQuery;
-    const checkMs = el("label", "sys-check");
-    const msInput = el("input") as HTMLInputElement;
-    msInput.type = "checkbox";
-    msInput.checked = this.state.showMicrosoft;
-    msInput.onchange = () => {
-      this.state.showMicrosoft = msInput.checked;
-      this.render();
-    };
-    checkMs.append(msInput, el("span", "", tr("显示 Microsoft")));
-    const checkStopped = el("label", "sys-check");
-    const stoppedInput = el("input") as HTMLInputElement;
-    stoppedInput.type = "checkbox";
-    stoppedInput.checked = this.state.showStopped;
-    stoppedInput.onchange = () => {
-      this.state.showStopped = stoppedInput.checked;
-      this.render();
-    };
-    checkStopped.append(stoppedInput, el("span", "", tr("含已停止")));
-    toolbar.append(search, checkMs, checkStopped);
-    toolbar.append(
-      el(
-        "span",
-        "sys-toolbar__meta",
-        tr("{p1} 个运行中 · {p2} 个非 Microsoft", {
-          p1: data.summary.running,
-          p2: data.summary.nonMicrosoft,
-        }),
-      ),
-    );
-    pane.append(toolbar);
-
-    if (data.public) {
-      pane.append(this.note(tr("公网只显示数量；服务名与路径已打码。")));
-      return;
-    }
-
-    const table = el("table", "sys-table sys-table--services");
-    const thead = el("thead");
-    const headRow = el("tr");
-    for (const label of [tr("服务"), tr("状态"), tr("启动"), "PID", tr("路径")]) {
-      headRow.append(el("th", "", label));
-    }
-    thead.append(headRow);
-    const tbody = el("tbody");
-    table.append(thead, tbody);
-    const paintRows = (): void => {
-      const rows = filterServices(data.services, {
-        showMicrosoft: this.state.showMicrosoft,
-        showStopped: this.state.showStopped,
-        query: this.state.serviceQuery,
-      });
-      tbody.replaceChildren();
-      for (const service of rows) {
-        const row = el("tr", service.state === "Running" ? "" : "is-off");
-        const name = el("td");
-        name.append(el("div", "sys-svc__name", service.display));
-        name.append(el("div", "sys-svc__id", service.name));
-        row.append(name);
-        row.append(el("td", "", service.state === "Running" ? tr("运行中") : service.state || "—"));
-        row.append(el("td", "", service.start || "—"));
-        row.append(el("td", "sys-table__mono", String(service.pid ?? "—")));
-        const path = el("td", "sys-svc__path", service.path || "—");
-        path.title = service.path;
-        row.append(path);
-        tbody.append(row);
-      }
-      if (!rows.length) {
-        const row = el("tr");
-        const cell = el("td", "sys-empty", tr("没有匹配的服务"));
-        cell.colSpan = 5;
-        row.append(cell);
-        tbody.append(row);
-      }
-    };
-    search.oninput = () => {
-      this.state.serviceQuery = search.value;
-      paintRows();
-    };
-    paintRows();
-    pane.append(table);
   }
 
   // ---------------------------------------------------------------- 上下班

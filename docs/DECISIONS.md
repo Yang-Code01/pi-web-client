@@ -11999,3 +11999,22 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** ① 身份解析给每条被接管的会话多扫一次随手问临时目录（只在快照没带身份时才扫；目录里至多几条会话文件）。② 未知身份的接管会话先标 `hidden`（它不在 `list()` 里，页面 `mergeSession` 也跳过）：接管后 `get_state` 带回会话文件时按文件头补齐身份并解除隐藏（`revealedHiddenPatch`），仍拿不到身份就留在隐藏状态直到进程结束；照目前所有会话都会先有磁盘元数据或快照身份这条，走不到。③ 暂停中的随手问换脑后靠 `current.json.paused` + 临时目录里的文件重建为暂停态（不拉起 pi），恢复时照旧用原会话文件。④ 整组停桥若被硬杀，`resetScratchDir()` 没机会跑，临时目录要等下次无壳启动 / 正常停机才清（旧行为本来如此）。
 
 **验证。** `node bridge/tests/host-real-brain-e2e.mjs`（新增：开随手问发一句 → 换脑 → 同一 sessionId / 同一段历史回来、列表只多出普通会话且没有「新会话」或随手问、随手问 pi pid 不变、临时目录没被清；`fixtures/chatty-pi.mjs` 只在给 `--session-dir` 时写会话文件）；`node bridge/tests/session-identity-unit.mjs`（10 项：快照身份优先、缺文件/名字补齐、旧壳磁盘兜底、按记录/文件认随手问、精确相等、畸形身份不算、全无线索返回 null）；`node bridge/tests/scratch-dirs.mjs`（新增：单项删除失败要上报且其余照删、`current.json` 随目录清掉、启动清理计划六种情形）；`node bridge/tests/brainlink-unit.mjs`（新增：snapshot 带/不带身份两种帧、`sessionIdentity` 帧形状）；`npm run build:bridge`、`npm --prefix bridge exec tsc --noEmit` 等由 `npm run typecheck` 覆盖。`scratch-chat.mjs` 在本机 / 该 worktree 下原本有 6 项与本次无关的环境失败（模型目录探针的 argv 里有 `-e`，被它自己的 `sessionArgv()` 算成了会话进程），main 与改动分支结果一致。
+
+## D607 本机管理删掉「端口与服务」「服务」两个分区（用户 2026-12-18「在本机管理dialog 里面有服务和端口与服务，这两个，现在不需要了，删除」）
+
+**问题。** 本机管理左栏的「端口与服务」「服务」两个只读分区不再需要，但整条链路仍在：前端两页的绘制与筛选状态、`visiblePorts` / `filterServices` 纯函数、`SysPort*` / `SysService*` 类型、`api.sysPorts` / `sysServices`，桥端 `readPorts` / `readServices` 与 `/api/sys?section=ports|services` 路由，以及对应单测/UI 测试与 i18n 词条。
+
+**决定。** 整条链路一起删掉，不留死代码。
+
+- `web/src/sysmanage.ts` 从 `SECTIONS` 移除 `ports` / `services`，删掉两页的绘制（`paintPorts` / `paintServices`）与筛选状态；`web/src/sysmanage-model.ts` 删 `visiblePorts` / `filterServices`，`web/src/sysmanage-types.ts` 删 `SysSection` 的两个成员与 `SysPort*` / `SysService*` / `PortScope`，`web/src/api.ts` 删 `sysPorts` / `sysServices`。
+- `bridge/src/sysmanage.ts` 删 `parseNetstat` / `normalizeServices` / `readPorts` / `readServices` 及两个 section 路由（旧请求 `section=ports|services` 现在回 400 `sys_section`）。**WinNAT 重启卡片保留在「网络与 DNS」页**，`/api/sys/winnat/restart` 不动。
+- 提到这两页的文案一并改掉：设置里的工具描述改为「本机信息、网卡与 DNS」，命令面板提示改为「本机管理（信息 / DNS）」，公网横幅只说网卡 IP/MAC 打码，概况不支持提示改为「DNS 暂不支持」；`en.ts` / `ja.ts` 同步删旧键、加新译文。
+- 测试同步：`bridge/tests/sysmanage-unit.mjs`、`web/tests/sysmanage-unit.mjs` 删端口/服务用例，`bridge/tests/sysmanage-ui.mjs` 的分区数从六个改五个并去掉两页点击；文档 `docs/features/sysmanage.md`、`README.md`、`docs/TESTING.md` 同步。
+
+**为什么不是只隐藏左栏入口或保留桥端接口。** 两个分区已不再需要，留着绘制代码、类型、接口与词条只会成为没人用的死代码，而且仓库有行数与 lint 棘轮；完整删掉最省心。WinNAT 卡片本来就在「网络与 DNS」页右栏，与这两页无关，所以不跟着删。
+
+**代价 / 可改。** 旧客户端请求 `section=ports|services` 会收到 400 `sys_section`；以后若想恢复这两个列表，从本决定的提交历史里取回即可。
+
+**顺带修的测试入口。** `bridge/tests/sysmanage-ui.mjs` 里打开设置抽屉仍用旧的 `.set-tabs .chip[data-tab="conn"]`，现改成 `.st-tabs__btn[data-tab="conn"]`；并在每轮关掉本机管理后补按一次 Escape 关掉回开的设置控制台，否则下一轮 `k.open` 点不到顶栏按钮。用例末尾 Jira 控制台的缩放断言仍是既有失败（未动 Jira 代码），本机管理段全过。
+
+**验证。** `npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）、`npm run typecheck`（含文档守卫）、`npm run test:sysmanage`、`npm run lint` 全过；`npm run build` 后跑 `node bridge/tests/sysmanage-ui.mjs`（`PI_HOST_LINK=`、`PI_PEER_PORT=17865`、`PW_PATH=…`）：本机管理五个分区、四分区不横向溢出、WinNAT 卡片与上下班倒计时全部通过。
