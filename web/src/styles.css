@@ -2,6 +2,8 @@
 @import "./wingrip.css";
 /* 代码块 / 表格右上角的复制角标（`docs/DECISIONS.md` D500）：内网通也渲染 markdown，两边共用这一份。 */
 @import "./md-copy.css";
+/* Mermaid 图（预览与聊天气泡共用 GitHub 风卡片 + 全屏缩放平移查看器）：主界面与内网通同一份。 */
+@import "./mermaid.css";
 
 /*
  * D110: 日文要自己的字体栈。Windows 上 "Segoe UI" 根本没有 CJK 字形，日文会一路落到 Microsoft YaHei，
@@ -10305,29 +10307,6 @@ video.md-media {
 .md-doc pre.md-front {
   color: var(--faint);
   border-style: dashed;
-}
-/* Mermaid 图（mermaid-view.ts）：图太宽就横向滚动，不缩到看不清；失败时源码留着，下面一行红字说原因。 */
-.md-mermaid {
-  margin: 12px 0;
-}
-.md-mermaid-fig {
-  overflow-x: auto;
-  padding: 12px;
-  background: var(--sunken);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  text-align: center;
-}
-.md-mermaid-fig > svg {
-  max-width: none;
-  height: auto;
-}
-.md-mermaid-err {
-  margin-top: 4px;
-  color: var(--danger);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
 }
 .md-doc a {
   color: var(--accent);

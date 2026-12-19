@@ -12018,3 +12018,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **顺带修的测试入口。** `bridge/tests/sysmanage-ui.mjs` 里打开设置抽屉仍用旧的 `.set-tabs .chip[data-tab="conn"]`，现改成 `.st-tabs__btn[data-tab="conn"]`；并在每轮关掉本机管理后补按一次 Escape 关掉回开的设置控制台，否则下一轮 `k.open` 点不到顶栏按钮。用例末尾 Jira 控制台的缩放断言仍是既有失败（未动 Jira 代码），本机管理段全过。
 
 **验证。** `npm --prefix web run typecheck`（含 i18n / UI 规范 / 体积守卫）、`npm run typecheck`（含文档守卫）、`npm run test:sysmanage`、`npm run lint` 全过；`npm run build` 后跑 `node bridge/tests/sysmanage-ui.mjs`（`PI_HOST_LINK=`、`PI_PEER_PORT=17865`、`PW_PATH=…`）：本机管理五个分区、五分区不横向溢出（含 RMS）、WinNAT 卡片与上下班倒计时全部通过。
+
+## D608 聊天气泡渲染 Mermaid + GitHub 风格美化与全屏缩放平移查看器（替代 D439 中「仅文档模式画」与「宽图不缩」两条）
+
+**问题。** D439 让预览面板能画 Mermaid，但留了两个用户痛点：① 聊天气泡里仍然是源码代码块，看不到图；② 内联渲染沿用默认主题配色且强写 `width=原始宽` 配横向滚动条，既挤又不清晰，也没有放大/平移/缩放查看能力，远不如 GitHub 的渲染效果。
+
+**决定。**
+
+- **范围**：`web/src/md.ts` 中只要 ```` ```mermaid ```` 围栏**已闭合**，文档预览与聊天气泡（含内网通）都调用 `mermaidBlock()` 画图；流式输出尚未闭合的围栏继续保持代码块，避免半截语法反复报错闪烁。
+- **SVG 缓存**：`web/src/mermaid-view.ts` 按 `(theme, source)` 缓存最近 64 条 SVG 字符串；聊天气泡流式刷其他段落时命中缓存同步出图，不闪动、不重排串行队列。
+- **GitHub 风格配色与布局**：改用 `theme: "base"` 配浅/深两套 `themeVariables`（浅色用柔和淡紫蓝 `#ececff` / `#9e95e2` 节点、深灰字 `#1f2328`、清爽灰线 `#57606a`、`edgeLabelBackground: "#ffffff"`；深色用低对比深紫蓝配亮字），`flowchart.curve: "basis"`、加大 `nodeSpacing` / `rankSpacing` 与 `padding`，节点加轻柔 `drop-shadow`、`labelBkg` 衬底。保留 D483 全部安全边界（`securityLevel: "strict"`、`dompurifyConfig` 禁外链/脚本、`selfCloseVoidTags` 兜底）。
+- **自适应内联卡片 + 全屏交互查看器**：样式拆为共享文件 `web/src/mermaid.css`（同时被 `styles.css` 与 `peer/peer.css` `@import`）。内联图卡默认自适应容器宽度（`max-width: 100%`），右上角悬停浮现 3 个线性 SVG 工具角标（放大查看 / 查看源码 / 复制源码）；点击图卡或放大角标打开独立模块 `web/src/mermaid-viewer.ts` 的全屏交互查看器（复用 `modal.ts` 的 `markSurface` / `mountOverlay` / `pushEscLayer` / `retireOverlay`），支持打开自适应 fit、右下角十字平移（↑↓←→）+ 重置（↻）+ 放大/缩小按钮、鼠标拖拽平移与滚轮缩放。
+
+**为什么不是改用 `@mermaid-js/layout-elk` 或把 `doc` 强行设 true。** ELK 需要额外引入大依赖包，现阶段 `mermaid` 内置 `dagre` + `basis` 曲线与配色调优已足够清晰；而把聊天气泡强行当 `doc: true` 会连带改变标题层级与 frontmatter 行为，只放宽已闭合的 `mermaid` 围栏影响最小。
+
+**验证。** `npm run test:mermaid`（Chromium：类图 / 时序图 / flowchart `<br>` 与 `<colgroup>` / D483 零外链请求 / 聊天气泡已闭合围栏出图 / 流式未闭合围栏保留 `<pre>` / 3 个工具角标 / 点击打开全屏查看器含 9+ 控件与关闭，顺带修好 D500 后遗留的 `:scope > .md-code > pre` 断言）。真 Chromium 截图对比核对过内联图与全屏查看器：边标签文字清晰不截断、右下角十字控件不遮挡节点。
