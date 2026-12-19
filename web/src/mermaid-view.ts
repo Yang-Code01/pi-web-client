@@ -10,7 +10,7 @@
  */
 
 import { tr } from "./i18n/index.ts";
-import { MERMAID_ICONS, mermaidBtn, openMermaidViewer } from "./mermaid-viewer.ts";
+import { copyMermaidSource, MERMAID_ICONS, mermaidBtn, openMermaidViewer } from "./mermaid-viewer.ts";
 import { isTheme, themeInfo } from "./theme.ts";
 
 /** mermaid 自己的类型（不从包里抄一份，改了不会对不上）。 */
@@ -22,9 +22,9 @@ let initedTheme: "default" | "dark" | null = null;
 let seq = 0;
 /** 串行渲染：mermaid 的 render 共用一份全局配置与临时节点，并发会互相踩。 */
 let queue: Promise<unknown> = Promise.resolve();
-/** SVG 缓存：键 = `${theme}\0${text}`，流式刷新时零闪烁。 */
+/** SVG 缓存：键 = `${theme}\0${text}`，连同生成时的 id 一起存，命中时替换为新 id 防重复。 */
 const MAX_CACHE = 64;
-const svgCache = new Map<string, string>();
+const svgCache = new Map<string, { id: string; svg: string }>();
 
 const FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif';
@@ -171,13 +171,18 @@ function ensureInit(mermaid: MermaidApi, theme: "default" | "dark"): void {
   initedTheme = theme;
 }
 
-function cachePut(key: string, svg: string): void {
+function cachePut(key: string, id: string, svg: string): void {
   if (svgCache.has(key)) svgCache.delete(key);
   else if (svgCache.size >= MAX_CACHE) {
     const oldest = svgCache.keys().next().value;
     if (oldest !== undefined) svgCache.delete(oldest);
   }
-  svgCache.set(key, svg);
+  svgCache.set(key, { id, svg });
+}
+
+function reidSvg(entry: { id: string; svg: string }, nextId: string): string {
+  const esc = entry.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return entry.svg.replace(new RegExp(`${esc}(?![0-9])`, "g"), nextId);
 }
 
 /**
@@ -209,8 +214,8 @@ export function svgNode(svg: string): SVGSVGElement | null {
 }
 
 /**
- * mermaid 默认给 SVG 写 `width="100%"` + `max-width`，宽图会被压进容器宽度（实测 3808px 的图缩成 600×11）。
- * 改成 viewBox 的原始像素宽，配 `.md-mermaid-fig` 的 `overflow-x: auto` 才是「太宽就滚动、不缩」。
+ * 把 `width` 属性设成 viewBox 的原始像素宽，保留原始比例与基准尺寸；
+ * 内联展示由 `.md-mermaid-fig > svg` 的 `max-width: 100%` 自适应收进容器，需要看细节时点开全屏查看器。
  */
 function naturalWidth(node: SVGSVGElement): void {
   const vb = node.viewBox?.baseVal;
@@ -237,7 +242,7 @@ function buildToolbar(node: SVGSVGElement, source: string, pre: HTMLElement, fig
     codeBtn.setAttribute("aria-label", label);
   });
   const copyBtn = mermaidBtn("md-mermaid-tool", MERMAID_ICONS.copy, tr("复制源码"), () => {
-    void navigator.clipboard?.writeText(source).catch(() => undefined);
+    copyMermaidSource(copyBtn, source);
   });
   tools.append(expandBtn, codeBtn, copyBtn);
   return tools;
@@ -284,18 +289,18 @@ export function mermaidBlock(text: string, pre: HTMLElement): HTMLElement {
   box.dataset.state = "pending";
   box.appendChild(pre);
 
+  const id = `md-mermaid-${++seq}`;
   const theme = mermaidTheme(document.documentElement.dataset.theme);
   const cacheKey = `${theme}\0${text}`;
   const cached = svgCache.get(cacheKey);
   if (cached) {
-    const node = svgNode(cached);
+    const node = svgNode(reidSvg(cached, id));
     if (node) {
       mountDiagram(box, node, text, pre);
       return box;
     }
   }
 
-  const id = `md-mermaid-${++seq}`;
   const job = async () => {
     // 预览切走 / 被重新渲染后，box 已经不在文档里：跳过 render，不占串行队列也不白做布局。
     if (!box.isConnected) return;
@@ -305,7 +310,7 @@ export function mermaidBlock(text: string, pre: HTMLElement): HTMLElement {
       const { svg } = await mermaid.render(id, text);
       const node = svgNode(svg);
       if (!node) throw new Error(tr("图的输出无法解析"));
-      cachePut(cacheKey, svg);
+      cachePut(cacheKey, id, svg);
       mountDiagram(box, node, text, pre);
     } catch (err) {
       showRenderError(box, id, err);

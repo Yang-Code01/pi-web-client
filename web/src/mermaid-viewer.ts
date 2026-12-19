@@ -7,6 +7,28 @@
 
 import { tr } from "./i18n/index.ts";
 import { appZoom, markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
+import { writePlain } from "./richcopy.ts";
+
+const copyTimers = new WeakMap<HTMLButtonElement, number>();
+
+/** 复制 Mermaid 源码：走 writePlain() 兼容 http:// 降级，仅切换 data-state 与 title，保留线性 SVG 图标。 */
+export function copyMermaidSource(btn: HTMLButtonElement, source: string): void {
+  const baseLabel = btn.dataset.label ?? btn.title;
+  btn.dataset.label = baseLabel;
+  void writePlain(source).then((ok) => {
+    window.clearTimeout(copyTimers.get(btn));
+    btn.dataset.state = ok ? "ok" : "fail";
+    btn.title = ok ? tr("已复制") : tr("复制失败：这个地址拿不到剪贴板");
+    const timer = window.setTimeout(
+      () => {
+        btn.dataset.state = "";
+        btn.title = btn.dataset.label ?? baseLabel;
+      },
+      ok ? 900 : 1600,
+    );
+    copyTimers.set(btn, timer);
+  });
+}
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MIN_SCALE = 0.12;
@@ -165,7 +187,7 @@ function buildHeader(
   pct.className = "md-mermaid-pct";
   pct.textContent = "100%";
   const copy = mermaidBtn("md-mermaid-ctl", MERMAID_ICONS.copy, tr("复制源码"), () => {
-    void navigator.clipboard?.writeText(source).catch(() => undefined);
+    copyMermaidSource(copy, source);
   });
   const close = mermaidBtn("md-mermaid-ctl md-mermaid-close", MERMAID_ICONS.close, tr("关闭"), onClose);
   bar.append(pct, copy, close);

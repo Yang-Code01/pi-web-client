@@ -6,6 +6,12 @@
  * - 全屏查看器：铺满视口、拖拽平移、滚轮缩放、右下角十字控件（缩放 / 平移 / 重置），复用 modal.ts 层带。
  */
 
+/* 兜底写在局部 token 里（UI-STYLE §3.7b）：内网通页首帧还没挂 data-theme 时 --mac-shadow-* 不存在。 */
+:root {
+  --md-mermaid-shadow-control: var(--mac-shadow-control, 0 0.5px 1.5px rgb(0 0 0 / 12%));
+  --md-mermaid-shadow-window: var(--mac-shadow-window, 0 12px 36px rgb(0 0 0 / 18%));
+}
+
 .md-mermaid {
   position: relative;
   margin: 12px 0;
@@ -91,7 +97,7 @@
   background: var(--mac-glass-strong, var(--panel));
   border: 0.5px solid var(--mac-glass-line, var(--line));
   border-radius: 6px;
-  box-shadow: var(--mac-shadow-control);
+  box-shadow: var(--md-mermaid-shadow-control);
   -webkit-backdrop-filter: var(--mac-blur, none);
   backdrop-filter: var(--mac-blur, none);
   transition:
@@ -104,6 +110,16 @@
 .md-mermaid-ctl:hover {
   background: var(--panel-2);
   border-color: var(--line-strong);
+}
+
+.md-mermaid-tool[data-state="ok"],
+.md-mermaid-ctl[data-state="ok"] {
+  color: var(--ok);
+}
+
+.md-mermaid-tool[data-state="fail"],
+.md-mermaid-ctl[data-state="fail"] {
+  color: var(--danger);
 }
 
 .md-mermaid-tool.is-active {
@@ -146,7 +162,7 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--md-mermaid-shadow-window);
 }
 
 .md-mermaid-modal-stage {
@@ -196,7 +212,7 @@
   background: var(--mac-glass-strong, var(--panel));
   border: 0.5px solid var(--mac-glass-line, var(--line));
   border-radius: 6px;
-  box-shadow: var(--mac-shadow-control);
+  box-shadow: var(--md-mermaid-shadow-control);
   -webkit-backdrop-filter: var(--mac-blur, none);
   backdrop-filter: var(--mac-blur, none);
 }
