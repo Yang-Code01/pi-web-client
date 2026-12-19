@@ -21,6 +21,7 @@ process.on("exit", () => {
 });
 
 const { marketInstall, marketList } = await import("../src/market-lan.ts");
+const { normalizeGitRef } = await import("../src/market-git.ts");
 const { installedAll } = await import("../src/market-store.ts");
 const { updateSkillFrontmatter } = await import("../src/market-git-skill.ts");
 const { saveMarketGitConfig, readMarketGitConfig, marketGitConfigView } = await import("../src/market-git-config.ts");
@@ -87,7 +88,9 @@ function fakeHost(manifest) {
   };
 }
 
-function gitRecord(repo, commit, at = 2000) {
+const HTTP_GIT_URL = "http://127.0.0.1:1/pi-skills/git-skill.git";
+
+function gitRecord(url, commit, at = 2000) {
   return {
     schema: "pi-lan-market/1",
     action: "publish",
@@ -106,9 +109,21 @@ function gitRecord(repo, commit, at = 2000) {
     sha256: "b".repeat(64),
     dependencies: "无",
     notes: "",
-    git: { url: repo.bare, commit },
+    git: { url, commit },
   };
 }
+
+test("normalizeGitRef: 只放行 http(s)/ssh/git 协议与 scp 形式，拒绝参数注入与 ext/file", () => {
+  const commit = "a".repeat(40);
+  assert.deepEqual(normalizeGitRef({ url: "https://gitea.example.com/o/r.git", commit }), {
+    url: "https://gitea.example.com/o/r.git",
+    commit,
+  });
+  assert.equal(normalizeGitRef({ url: "git@gitea.example.com:o/r.git", commit })?.url, "git@gitea.example.com:o/r.git");
+  for (const url of ["-u--help", "ext::sh -c id", "file:///tmp/r.git", "javascript:alert(1)", "http:///no-host"]) {
+    assert.equal(normalizeGitRef({ url, commit }), undefined, url);
+  }
+});
 
 function manifestOf(rec) {
   return {
@@ -181,55 +196,17 @@ test("gitCandidates: 主地址在前，其余配置载体按同名 mirror 追加
   assert.equal(list[1].kind, "mirror");
 });
 
-test("marketInstall: git 安装 / 更新检测 / 离线缓存回退", async () => {
+test("marketInstall: git 安装 / 更新检测 / 远端回滚 / 离线缓存回退", async () => {
   const repo = makeRepo(1);
-  const rec1 = gitRecord(repo, repo.sha, 2000);
-  const installed1 = await marketInstall(
-    fakeHost(manifestOf(rec1)),
-    { cli: "pi" },
-    stateRoot,
-    SELF,
-    "git-skill",
-    "global",
-    {},
-  );
-  assert.equal(installed1.ok, true, installed1.error);
-  const target = path.join(stateRoot, "market-home", "skills", "git-skill");
-  assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v1/);
-  const row1 = installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill");
-  assert.deepEqual(row1?.git, { url: repo.bare, commit: repo.sha });
-  assert.equal(row1?.gitSource, "primary");
-
-  const sha2 = repo.commitVersion(2);
-  const rec2 = gitRecord(repo, sha2, 3000);
-  const list = await marketList(fakeHost(manifestOf(rec2)), stateRoot);
-  const item = list.items.find((x) => x.id === "git-skill");
-  assert.equal(item?.installed, true);
-  assert.equal(item?.hasUpdate, true, "远端 commit 变了就是有新版本");
-  const updated = await marketInstall(
-    fakeHost(manifestOf(rec2)),
-    { cli: "pi" },
-    stateRoot,
-    SELF,
-    "git-skill",
-    "global",
-    {},
-  );
-  assert.equal(updated.ok, true, updated.error);
-  assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v2/);
-  assert.equal(installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill")?.git?.commit, sha2);
-
-  // 远端回滚到旧 commit：本地缓存里两个 commit 都在，不算「领先」，不提示更新。
-  const rolledBack = await marketList(fakeHost(manifestOf(gitRecord(repo, repo.sha, 3500))), stateRoot);
-  assert.equal(rolledBack.items.find((x) => x.id === "git-skill")?.hasUpdate, false);
-
-  // 远端整个目录移走：拉取失败，退回本地缓存里已装的 commit，标 offline。
-  const moved = `${repo.bare}.away`;
-  fs.renameSync(repo.bare, moved);
+  // 把合法的 https 地址在测试里重写到本机裸仓，走完整 manifest → gate → git fetch 链路。
+  const bareUrl = `file:///${repo.bare.replace(/\\/g, "/")}`;
+  process.env.GIT_CONFIG_COUNT = "1";
+  process.env.GIT_CONFIG_KEY_0 = `url.${bareUrl}.insteadOf`;
+  process.env.GIT_CONFIG_VALUE_0 = HTTP_GIT_URL;
   try {
-    const recOffline = gitRecord(repo, "d".repeat(40), 4000);
-    const offline = await marketInstall(
-      fakeHost(manifestOf(recOffline)),
+    const rec1 = gitRecord(HTTP_GIT_URL, repo.sha, 2000);
+    const installed1 = await marketInstall(
+      fakeHost(manifestOf(rec1)),
       { cli: "pi" },
       stateRoot,
       SELF,
@@ -237,13 +214,60 @@ test("marketInstall: git 安装 / 更新检测 / 离线缓存回退", async () =
       "global",
       {},
     );
-    assert.equal(offline.ok, true, offline.error);
-    assert.equal(offline.source, "offline");
-    assert.equal(offline.commit, sha2);
-    const row = installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill");
-    assert.equal(row?.gitSource, "offline");
-    assert.equal(row?.git?.commit, sha2);
+    assert.equal(installed1.ok, true, installed1.error);
+    const target = path.join(stateRoot, "market-home", "skills", "git-skill");
+    assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v1/);
+    const row1 = installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill");
+    assert.deepEqual(row1?.git, { url: HTTP_GIT_URL, commit: repo.sha });
+    assert.equal(row1?.gitSource, "primary");
+
+    const sha2 = repo.commitVersion(2);
+    const list = await marketList(fakeHost(manifestOf(gitRecord(HTTP_GIT_URL, sha2, 3000))), stateRoot);
+    const item = list.items.find((x) => x.id === "git-skill");
+    assert.equal(item?.installed, true);
+    assert.equal(item?.hasUpdate, true, "远端 commit 变了就是有新版本");
+    const updated = await marketInstall(
+      fakeHost(manifestOf(gitRecord(HTTP_GIT_URL, sha2, 3000))),
+      { cli: "pi" },
+      stateRoot,
+      SELF,
+      "git-skill",
+      "global",
+      {},
+    );
+    assert.equal(updated.ok, true, updated.error);
+    assert.match(fs.readFileSync(path.join(target, "note.txt"), "utf8"), /v2/);
+    assert.equal(installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill")?.git?.commit, sha2);
+
+    // 远端回滚到旧 commit：本地缓存里两个 commit 都在，不算「领先」，不提示更新。
+    const rolledBack = await marketList(fakeHost(manifestOf(gitRecord(HTTP_GIT_URL, repo.sha, 3500))), stateRoot);
+    assert.equal(rolledBack.items.find((x) => x.id === "git-skill")?.hasUpdate, false);
+
+    // 远端不可达：marketInstall 走本地缓存退回已装 commit，标 offline。
+    const moved = `${repo.bare}.away`;
+    fs.renameSync(repo.bare, moved);
+    try {
+      const offline = await marketInstall(
+        fakeHost(manifestOf(gitRecord(HTTP_GIT_URL, "d".repeat(40), 4000))),
+        { cli: "pi" },
+        stateRoot,
+        SELF,
+        "git-skill",
+        "global",
+        {},
+      );
+      assert.equal(offline.ok, true, offline.error);
+      assert.equal(offline.source, "offline");
+      assert.equal(offline.commit, sha2);
+      const row = installedAll(stateRoot).find((r) => r.publisher === SELF && r.id === "git-skill");
+      assert.equal(row?.gitSource, "offline");
+      assert.equal(row?.git?.commit, sha2);
+    } finally {
+      fs.renameSync(moved, repo.bare);
+    }
   } finally {
-    fs.renameSync(moved, repo.bare);
+    delete process.env.GIT_CONFIG_COUNT;
+    delete process.env.GIT_CONFIG_KEY_0;
+    delete process.env.GIT_CONFIG_VALUE_0;
   }
 });

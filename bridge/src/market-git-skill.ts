@@ -19,8 +19,7 @@ function yamlValue(key: string, raw: string): string[] {
   if (value.includes("\n")) {
     return [`${key}: |`, ...value.split(/\r?\n/).map((line) => `  ${line}`)];
   }
-  // 纯 ASCII 安全词用裸值；其余用双引号包起来，frontmatter() 会去掉外层引号。
-  if (/^[A-Za-z0-9_./-][A-Za-z0-9 _./()+-]*$/.test(value) && !value.includes(":")) return [`${key}: ${value}`];
+  // 一律双引号（JSON 字符串 = YAML double-quoted scalar）：避免 true/null/yes 改型或 "- foo" 被当成序列。
   return [`${key}: ${JSON.stringify(value)}`];
 }
 

@@ -54,6 +54,12 @@ export function lanPublishForm(o: LanPublishOpts): HTMLElement {
   return new PublishForm(o).render();
 }
 
+function kindOf(value: string): LanPublishState["kind"] {
+  if (value === "zip") return "zip";
+  if (value === "git") return "git";
+  return "installed";
+}
+
 /** 表单本体：控件一次性建好，`render()` 只决定这一刻摆哪几行（切「发布方式」会整块重画）。 */
 class PublishForm {
   private readonly o: LanPublishOpts;
@@ -72,7 +78,7 @@ class PublishForm {
     this.o = o;
     const carriers = o.gitConfig?.carriers ?? [];
     const saved = o.state?.carrierIds;
-    this.gitCarrierIds = saved ?? carriers.filter((c) => c.hasToken).map((c) => c.id);
+    this.gitCarrierIds = carriers.length ? (saved ?? carriers.filter((c) => c.hasToken).map((c) => c.id)) : [];
   }
 
   private get saved(): LanPublishState {
@@ -257,7 +263,7 @@ class PublishForm {
 
   private sync(): void {
     const p = this.saved;
-    const kind = this.kind.value === "zip" ? "zip" : this.kind.value === "git" ? "git" : "installed";
+    const kind = kindOf(this.kind.value);
     this.o.onState({
       kind,
       source: this.source.value,
@@ -268,7 +274,9 @@ class PublishForm {
       version: Number(this.version.value) || 1,
       scope: this.scope.value === "project" ? "project" : "global",
       file: this.file.files?.[0] ?? p.file,
-      ...(kind === "git" ? { carrierIds: [...this.gitCarrierIds] } : {}),
+      ...(kind === "git" && (this.o.gitConfig?.carriers.length ?? 0) > 0
+        ? { carrierIds: [...this.gitCarrierIds] }
+        : {}),
     });
   }
 }

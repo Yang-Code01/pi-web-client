@@ -63,19 +63,30 @@ async function collectRepos(
   errors: string[],
 ): Promise<Map<string, Candidate[]>> {
   const groups = new Map<string, Candidate[]>();
-  for (const carrier of carriers) {
-    const { token, error } = await tokenFor(carrier);
-    if (error) errors.push(error);
-    try {
-      const repos = await giteaListOrgRepos(carrier, org, token || undefined);
-      for (const repo of repos) {
-        if (repo.archived) continue;
-        const list = groups.get(repo.name) ?? [];
-        list.push({ carrier, token, repo });
-        groups.set(repo.name, list);
+  const results = await Promise.all(
+    carriers.map(async (carrier) => {
+      const { token, error } = await tokenFor(carrier);
+      try {
+        const repos = await giteaListOrgRepos(carrier, org, token || undefined);
+        return { carrier, token, repos, warn: error };
+      } catch (err) {
+        const repos: GiteaRepo[] = [];
+        return {
+          carrier,
+          token,
+          repos,
+          warn: error ?? `${carrier.url}：${String((err as Error)?.message ?? err)}`,
+        };
       }
-    } catch (err) {
-      errors.push(`${carrier.url}：${String((err as Error)?.message ?? err)}`);
+    }),
+  );
+  for (const result of results) {
+    if (result.warn) errors.push(result.warn);
+    for (const repo of result.repos) {
+      if (repo.archived) continue;
+      const list = groups.get(repo.name) ?? [];
+      list.push({ carrier: result.carrier, token: result.token, repo });
+      groups.set(repo.name, list);
     }
   }
   return groups;

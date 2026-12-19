@@ -48,6 +48,12 @@ interface Candidate {
 
 type Source = "primary" | "mirror" | "offline";
 
+const SOURCE_LABEL: Record<Source, string> = {
+  primary: "主载体",
+  mirror: "镜像载体（可能陈旧）",
+  offline: "离线缓存（可能不是最新）",
+};
+
 function urlKey(url: string): string {
   return normalizeCarrierUrl(url) || url.trim().replace(/\/+$/, "");
 }
@@ -209,12 +215,7 @@ export async function installGitSkill(
   };
   putLedger(scope, cwd, record);
   writeMeta(target, record);
-  const label =
-    resolved.source === "offline"
-      ? "离线缓存（可能不是最新）"
-      : resolved.source === "mirror"
-        ? "镜像载体（可能陈旧）"
-        : "主载体";
+  const label = SOURCE_LABEL[resolved.source];
   say(`已安装 git 技能（${label}，commit ${resolved.commit.slice(0, 12)}）`);
   return { ok: true, path: target, commit: resolved.commit, source: resolved.source, git };
 }

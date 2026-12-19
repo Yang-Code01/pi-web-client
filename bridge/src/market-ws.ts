@@ -77,11 +77,21 @@ async function handleGitConfig(ctx: MarketWsContext, msg: Frame): Promise<void> 
   const reqId = reqIdOf(msg);
   if (msg.type === "market.git.config.set") {
     if (ctx.publicReq) {
-      ctx.send({ type: "market.git.config", reqId, error: "通过公网访问时不能修改 git 载体配置" });
+      ctx.send({
+        type: "market.git.config",
+        reqId,
+        error: "通过公网访问时不能修改 git 载体配置",
+        ...marketGitConfigView(),
+      });
       return;
     }
     if (!(await ctx.requireStepUp())) {
-      ctx.send({ type: "market.git.config", reqId, error: "要重新输入口令才能改 git 载体配置" });
+      ctx.send({
+        type: "market.git.config",
+        reqId,
+        error: "要重新输入口令才能改 git 载体配置",
+        ...marketGitConfigView(),
+      });
       return;
     }
     try {

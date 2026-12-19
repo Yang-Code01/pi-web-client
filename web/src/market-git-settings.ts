@@ -72,8 +72,11 @@ class GitSettingsPanel {
     const box = el("div", "git-carrier-row");
     const url = this.input(c.url, tr("Gitea 实例地址（https://gitea.example.com）"));
     url.oninput = () => (c.url = url.value.trim());
-    const token = this.input("", c.hasToken ? tr("已保存 PAT（留空不改）") : tr("个人访问令牌 PAT"), "password");
-    token.oninput = () => (c.token = token.value.trim());
+    const token = this.input(c.token, c.hasToken ? tr("已保存 PAT（留空不改）") : tr("个人访问令牌 PAT"), "password");
+    token.oninput = () => {
+      c.token = token.value.trim();
+      if (c.token) c.clearToken = false;
+    };
     const remove = el("button", "btn ghost", tr("移除"));
     remove.type = "button";
     remove.onclick = () => {
@@ -123,13 +126,14 @@ class GitSettingsPanel {
     save.type = "button";
     save.disabled = Boolean(this.o.busy);
     save.onclick = () => {
-      const carriers = this.rows
+      const carriers: LanGitCarrierInput[] = this.rows
         .filter((c) => c.url)
-        .map((c) => ({
-          url: c.url,
-          ...(c.token ? { token: c.token } : {}),
-          ...(c.clearToken ? { clearToken: true } : {}),
-        }));
+        .map((c) => {
+          const row: LanGitCarrierInput = { url: c.url };
+          if (c.token) row.token = c.token;
+          else if (c.clearToken) row.clearToken = true;
+          return row;
+        });
       this.o.save({ org: this.org, carriers });
     };
     if (this.o.error) wrap.append(el("div", "err", this.o.error));

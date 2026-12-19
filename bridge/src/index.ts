@@ -4867,7 +4867,7 @@ async function main(): Promise<void> {
             await handleMarketFrame(String(msg.type ?? ""), msg as Record<string, unknown>, {
               send,
               broadcast,
-              publicReq: Boolean((ws as any).publicReq),
+              publicReq: Boolean((ws as unknown as { publicReq?: boolean }).publicReq),
               requireStepUp,
               peer,
               pi,

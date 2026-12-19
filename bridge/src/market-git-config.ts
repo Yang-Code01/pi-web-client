@@ -112,20 +112,25 @@ export function marketGitConfigView(cfg: MarketGitConfig = readMarketGitConfig()
 export async function saveMarketGitConfig(input: MarketGitConfigInput): Promise<MarketGitConfigView> {
   const org = sanitizeOrg(input.org);
   const rawList = Array.isArray(input.carriers) ? (input.carriers as RawCarrier[]) : [];
+  const previous = readMarketGitConfig();
   const carriers = sanitizeCarriers(rawList.map((c) => (c && typeof c === "object" ? c.url : c)));
   if (carriers.length && !org) throw new Error("配置了载体时组织不能为空");
   writeJson(configPath(), { org, carriers });
+  const kept = new Set(carriers.map((c) => c.id));
+  for (const old of previous.carriers) {
+    if (!kept.has(old.id)) removeSecret(patPath(old.id));
+  }
   for (const raw of rawList) {
     if (!raw || typeof raw !== "object") continue;
     const url = normalizeCarrierUrl(raw.url);
     if (!url) continue;
     const id = carrierIdOf(url);
-    if (raw.clearToken === true) {
-      removeSecret(patPath(id));
+    const token = typeof raw.token === "string" ? raw.token.trim() : "";
+    if (token) {
+      await writeSecret(patPath(id), token);
       continue;
     }
-    const token = typeof raw.token === "string" ? raw.token.trim() : "";
-    if (token) await writeSecret(patPath(id), token);
+    if (raw.clearToken === true) removeSecret(patPath(id));
   }
   return marketGitConfigView({ org, carriers });
 }
@@ -135,14 +140,6 @@ export async function carrierToken(id: string): Promise<string> {
   if (!fs.existsSync(file)) return "";
   const secret = await readSecret(file);
   return secret?.secret?.trim() ?? "";
-}
-
-export async function hasCarrierToken(id: string): Promise<boolean> {
-  try {
-    return Boolean(await carrierToken(id));
-  } catch {
-    return false;
-  }
 }
 
 /** 按候选 URL 找它属于哪个已配置载体（取最长前缀匹配）。 */
@@ -155,16 +152,4 @@ export function carrierMatching(carriers: MarketGitCarrier[], rawUrl: string): M
     }
   }
   return best;
-}
-
-/** 按候选 URL 找它属于哪个已配置载体（例如克隆 URL 的主机/前缀）。 */
-export function carrierForUrl(
-  cfg: MarketGitConfig,
-  rawUrl: string,
-): { carrier: MarketGitCarrier; relative: string } | null {
-  const best = carrierMatching(cfg.carriers, rawUrl);
-  if (!best) return null;
-  const target = rawUrl.trim();
-  const relative = target.startsWith(`${best.url}/`) ? target.slice(best.url.length + 1) : "";
-  return { carrier: best, relative };
 }

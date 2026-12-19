@@ -161,6 +161,7 @@ export async function materializeCommit(
   targetDir: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-git-"));
+  let staged = "";
   try {
     const clone = await runGit(["clone", "--quiet", "--no-checkout", cacheDir, tmp]);
     if (clone.code !== 0) return { ok: false, error: gitFailure(clone, "从本地缓存建工作树失败") };
@@ -169,16 +170,42 @@ export async function materializeCommit(
       return { ok: false, error: gitFailure(checkout, `检出 commit ${commit.slice(0, 12)} 失败`) };
     fs.rmSync(path.join(tmp, ".git"), { recursive: true, force: true });
     fs.mkdirSync(path.dirname(targetDir), { recursive: true });
-    const staged = `${targetDir}.new-${process.pid}-${Date.now()}`;
+    staged = `${targetDir}.new-${process.pid}-${Date.now()}`;
+    const backup = `${targetDir}.old-${process.pid}-${Date.now()}`;
     fs.rmSync(staged, { recursive: true, force: true });
+    fs.rmSync(backup, { recursive: true, force: true });
     fs.cpSync(tmp, staged, { recursive: true, filter: (src) => copyFilter(src, tmp) });
-    fs.rmSync(targetDir, { recursive: true, force: true });
-    fs.renameSync(staged, targetDir);
+    let movedOld = false;
+    try {
+      if (fs.existsSync(targetDir)) {
+        fs.renameSync(targetDir, backup);
+        movedOld = true;
+      }
+      fs.renameSync(staged, targetDir);
+    } catch (err) {
+      if (movedOld) {
+        try {
+          fs.renameSync(backup, targetDir);
+        } catch {
+          /* 旧目录回滚失败时也保留 backup，不丢用户文件 */
+        }
+      }
+      fs.rmSync(staged, { recursive: true, force: true });
+      return { ok: false, error: `替换技能目录失败：${String((err as Error)?.message ?? err)}` };
+    }
+    if (movedOld) {
+      try {
+        fs.rmSync(backup, { recursive: true, force: true });
+      } catch {
+        /* 旧目录备份删不掉不影响新目录生效 */
+      }
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String((err as Error)?.message ?? err) };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+    if (staged) fs.rmSync(staged, { recursive: true, force: true });
   }
 }
 
@@ -274,9 +301,4 @@ export async function gitPushBranch(
   });
   if (res.code !== 0) return { ok: false, error: gitFailure(res, `推送到 ${url} 失败`) };
   return { ok: true };
-}
-
-/** 测试 / 诊断用：给裸仓直接 fetch 到本地目录（不做检出）。 */
-export async function fetchLocalBare(cacheDir: string, url: string): Promise<{ ok: boolean; error?: string }> {
-  return fetchIntoCache(cacheDir, url, "");
 }

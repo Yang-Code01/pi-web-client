@@ -550,7 +550,7 @@ export class ExtManager {
   /** D248 第四 tab：公告与 blobs 解耦，确认页分列原发布者与提供字节的镜像。 */
   private paintLanMarket(host: HTMLElement): void {
     const ro = Boolean(this.host.me.public);
-    if (!this.gitConfig && !this.gitConfigInflight) this.requestGitConfig();
+    if (!this.gitConfig && !this.gitConfigInflight && !this.gitConfigError) this.requestGitConfig();
     paintLanMarketPage(host, {
       busy: this.lanBusy,
       progress: this.lanProgress,
@@ -794,7 +794,7 @@ export class ExtManager {
     }
     host.append(tabs);
     if (this.host.sheetKind === "settings") {
-      if (!this.gitConfig && !this.gitConfigInflight) this.requestGitConfig();
+      if (!this.gitConfig && !this.gitConfigInflight && !this.gitConfigError) this.requestGitConfig();
       host.append(
         marketGitSettingsSection({
           state: this.gitConfig,

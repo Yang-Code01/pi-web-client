@@ -1,5 +1,5 @@
 /**
- * 局域网市场「确认安装」弹窗（从 ext-manager.ts 搬出来给体积预算腾空间）。
+ * 局域网市场「确认安装」弹窗（从 ext-manager.ts 搬出来给体积预算腾空间；标题字号按 UI-STYLE 七档收为 15px）。
  *
  * v1 条目照旧列原发布者 / 镜像 / sha256；git 技能多列仓库 URL、当前 commit 与协作者设置入口。
  */
@@ -16,8 +16,14 @@ export interface LanInstallDialogOpts {
 }
 
 function gitCollaboratorUrl(cloneUrl: string): string {
-  const base = cloneUrl.replace(/\/+$/, "").replace(/\.git$/, "");
-  return `${base}/settings/collaboration`;
+  try {
+    const u = new URL(cloneUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    const base = `${u.origin}${u.pathname.replace(/\/+$/, "").replace(/\.git$/, "")}`;
+    return `${base}/settings/collaboration`;
+  } catch {
+    return "";
+  }
 }
 
 function factsOf(it: LanMarketItem): string[] {
@@ -70,11 +76,14 @@ export function openLanInstallDialog(o: LanInstallDialogOpts): void {
   title.style.fontSize = "15px";
   form.append(title, ...factsOf(it).map((t) => el("p", "settings-hint", t)));
   if (it.delivery === "git" && it.git) {
-    const link = el("a", "settings-hint", tr("在 Gitea 打开仓库与协作者设置"));
-    link.href = gitCollaboratorUrl(it.git.url);
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    form.append(link);
+    const web = gitCollaboratorUrl(it.git.url);
+    if (web) {
+      const link = el("a", "settings-hint", tr("在 Gitea 打开仓库与协作者设置"));
+      link.href = web;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      form.append(link);
+    }
   }
   for (const v of it.requiredVars ?? []) {
     const input = el("input");

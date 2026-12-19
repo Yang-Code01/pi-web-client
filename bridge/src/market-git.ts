@@ -18,10 +18,25 @@ export interface MarketGitRef {
  * git 字段的门禁（账本 / 清单共用）：url 非空字符串、commit 是 4~64 位十六进制。
  * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
  */
+function safeGitUrl(raw: unknown): string {
+  const url = typeof raw === "string" ? raw.trim().slice(0, 2000) : "";
+  if (!url || url.startsWith("-") || /\s/.test(url)) return "";
+  if (/^(https?|ssh|git):\/\//i.test(url)) {
+    if (!/^(https?|ssh|git):\/\/[^/\s]+/i.test(url)) return "";
+    try {
+      const u = new URL(url);
+      return u.hostname ? url : "";
+    } catch {
+      return "";
+    }
+  }
+  return /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$/.test(url) ? url : "";
+}
+
 export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const o = v as { url?: unknown; commit?: unknown };
-  const url = typeof o.url === "string" ? o.url.trim().slice(0, 2000) : "";
+  const url = safeGitUrl(o.url);
   const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
   if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
   return { url, commit };

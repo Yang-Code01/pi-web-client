@@ -186,10 +186,25 @@ function normalizeE2eIndex(raw: { e2e?: unknown } | null | undefined): MarketE2e
  * 畸形就丢字段保行——手改 / 半截的 market-installed.json 不该拖垮整本账。
  * 与 bridge/src/market-git.ts 同形状：依赖方向白名单不许 peer import bridge，两处改一处必须改两处。
  */
+function safeGitUrl(raw: unknown): string {
+  const url = typeof raw === "string" ? raw.trim().slice(0, 2000) : "";
+  if (!url || url.startsWith("-") || /\s/.test(url)) return "";
+  if (/^(https?|ssh|git):\/\//i.test(url)) {
+    if (!/^(https?|ssh|git):\/\/[^/\s]+/i.test(url)) return "";
+    try {
+      const u = new URL(url);
+      return u.hostname ? url : "";
+    } catch {
+      return "";
+    }
+  }
+  return /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$/.test(url) ? url : "";
+}
+
 export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const o = v as { url?: unknown; commit?: unknown };
-  const url = typeof o.url === "string" ? o.url.trim().slice(0, 2000) : "";
+  const url = safeGitUrl(o.url);
   const commit = typeof o.commit === "string" ? o.commit.trim().toLowerCase() : "";
   if (!url || !/^[0-9a-f]{4,64}$/.test(commit)) return undefined;
   return { url, commit };

@@ -106,20 +106,20 @@ function resolveInput(input: GitPublishInput, cfg: MarketGitConfig): ResolvedInp
 }
 
 async function loadStates(carriers: MarketGitCarrier[], org: string, id: string): Promise<CarrierState[]> {
-  const states: CarrierState[] = [];
-  for (const carrier of carriers) {
-    let token: string;
-    try {
-      token = await carrierToken(carrier.id);
-    } catch (err) {
-      throw new Error(`读取 ${carrier.url} 的 PAT 失败：${String((err as Error)?.message ?? err)}`, { cause: err });
-    }
-    if (!token) throw new Error(`载体 ${carrier.url} 还没配置 PAT（设置 → 插件与 MCP → Git 载体）`);
-    const auth = await gitAuthFor(carrier, token);
-    const repo = await giteaGetRepo(carrier, org, id, token);
-    states.push({ carrier, token, login: auth.username ?? "oauth2", repo });
-  }
-  return states;
+  return Promise.all(
+    carriers.map(async (carrier) => {
+      let token: string;
+      try {
+        token = await carrierToken(carrier.id);
+      } catch (err) {
+        throw new Error(`读取 ${carrier.url} 的 PAT 失败：${String((err as Error)?.message ?? err)}`, { cause: err });
+      }
+      if (!token) throw new Error(`载体 ${carrier.url} 还没配置 PAT（设置 → 插件与 MCP → Git 载体）`);
+      const auth = await gitAuthFor(carrier, token);
+      const repo = await giteaGetRepo(carrier, org, id, token);
+      return { carrier, token, login: auth.username ?? "oauth2", repo };
+    }),
+  );
 }
 
 function pickPrimary(states: CarrierState[], org: string, id: string): { primary: CarrierState; rest: CarrierState[] } {

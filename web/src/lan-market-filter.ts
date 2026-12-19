@@ -330,14 +330,16 @@ function rowTags(it: LanMarketItem): string[] {
   return tags;
 }
 
+function rowSize(it: LanMarketItem): string {
+  if (it.delivery === "archive") return formatBytes(it.size);
+  if (it.delivery === "git" && it.git) return tr("git 仓库 · commit {p1}", { p1: it.git.commit.slice(0, 12) });
+  return tr("无实体包");
+}
+
 function rowDetail(it: LanMarketItem): string {
-  const size =
-    it.delivery === "archive"
-      ? formatBytes(it.size)
-      : it.delivery === "git" && it.git
-        ? tr("git 仓库 · commit {p1}", { p1: it.git.commit.slice(0, 12) })
-        : tr("无实体包");
-  return [it.description, it.category ? tr("分类：{p1}", { p1: it.category }) : "", size].filter(Boolean).join(" · ");
+  return [it.description, it.category ? tr("分类：{p1}", { p1: it.category }) : "", rowSize(it)]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function rowSource(it: LanMarketItem): string {

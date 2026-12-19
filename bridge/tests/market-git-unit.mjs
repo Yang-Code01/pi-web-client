@@ -302,7 +302,7 @@ test("marketList: v1 节点（旧白名单）拿到同样清单时 git 条目可
 });
 
 test("marketInstall: git 载体不可达且无本地缓存时给出明确错误，不解空 zip", async () => {
-  const missing = { ...GIT_REC, git: { url: path.join(stateRoot, "no-such-git-repo.git"), commit: COMMIT } };
+  const missing = { ...GIT_REC, git: { url: "http://127.0.0.1:1/no-such-git-repo.git", commit: COMMIT } };
   const { host } = fakeHost({
     schema: "pi-lan-market/1",
     proto: 1,

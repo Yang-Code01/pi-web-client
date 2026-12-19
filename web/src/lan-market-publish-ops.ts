@@ -77,21 +77,22 @@ function submitV1(o: LanPublishOpsHost, p: LanPublishState): void {
     o.flash(tr("请先选一个来源。"), true);
     return;
   }
-  const sk = label === tr("技能");
-  const mcp = label === tr("MCP 服务");
+  let kind: "skill" | "mcp" | "extension" = "extension";
+  if (label === tr("技能")) kind = "skill";
+  else if (label === tr("MCP 服务")) kind = "mcp";
   o.lanOp({
     type: "market.publish",
     input: {
       item: {
         id: p.id || p.name,
         name: p.name,
-        type: sk ? "skill" : mcp ? "mcp" : "extension",
-        delivery: mcp ? "config-fragment" : "archive",
+        type: kind,
+        delivery: kind === "mcp" ? "config-fragment" : "archive",
         category: p.category,
         description: p.description,
         version: p.version,
       },
-      source: { kind: sk ? "skill" : mcp ? "mcp" : "extension", path: sourcePath, name: p.name },
+      source: { kind, path: sourcePath, name: p.name },
       scope: o.extScope,
       cwd: o.cwd,
     },

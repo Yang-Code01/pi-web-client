@@ -916,7 +916,7 @@
       "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 158
+      "count": 157
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
@@ -934,7 +934,7 @@
       "count": 34
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 910
+      "count": 909
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

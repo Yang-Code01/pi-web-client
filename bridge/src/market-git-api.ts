@@ -66,7 +66,9 @@ async function errorOf(res: Response): Promise<string> {
   if (text) {
     try {
       const body = JSON.parse(text) as { message?: unknown; error?: unknown };
-      const msg = typeof body.message === "string" ? body.message : typeof body.error === "string" ? body.error : "";
+      let msg = "";
+      if (typeof body.message === "string") msg = body.message;
+      else if (typeof body.error === "string") msg = body.error;
       if (msg) return msg;
     } catch {
       /* not json */

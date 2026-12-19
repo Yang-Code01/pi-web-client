@@ -316,13 +316,15 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       ...(gitStale ? { gitStale } : {}),
     });
   }
-  for (const it of items) {
-    if (it.delivery !== "git" || !it.installed || !it.hasUpdate || !it.git) continue;
-    const mine = installed.find((r) => keyOf(r.publisher, r.id) === it.key);
-    if (!mine?.git) continue;
-    const ahead = await gitIsAncestor(cacheDirFor(mine.publisher, mine.id), mine.git.commit, it.git.commit);
-    if (ahead === false) it.hasUpdate = false;
-  }
+  await Promise.all(
+    items.map(async (it) => {
+      if (it.delivery !== "git" || !it.installed || !it.hasUpdate || !it.git) return;
+      const mine = installed.find((r) => keyOf(r.publisher, r.id) === it.key);
+      if (!mine?.git) return;
+      const ahead = await gitIsAncestor(cacheDirFor(mine.publisher, mine.id), mine.git.commit, it.git.commit);
+      if (ahead === false) it.hasUpdate = false;
+    }),
+  );
   items.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 
   // R7：把在线节点清单里见过、本机还没有的墓碑回灌本机 peer。
