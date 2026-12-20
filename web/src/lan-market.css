@@ -1383,6 +1383,12 @@
   color: var(--faint);
 }
 
+.lan-pub-tag.is-other {
+  background: var(--accent-bg);
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
 .lan-pub-tag.is-dir {
   font-family: var(--mono);
   background: transparent;

@@ -18,9 +18,13 @@ export interface LanMarketSource {
   name: string;
   description: string;
   path: string;
-  scope: "global" | "project" | "user";
+  scope: "global" | "project" | "user" | "other";
   kind: string;
   origin?: string;
+  /** 其他项目的显示名（scope === "other" 时下发）。 */
+  project?: string;
+  /** 其他项目的工程根目录（scope === "other" 时下发）。 */
+  projectPath?: string;
 }
 
 export interface LanPublishDialogHost {

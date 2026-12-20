@@ -1646,6 +1646,7 @@ export const en: Dict = {
   加载: "load",
   已信任: "trusted",
   当前项目: "this project",
+  其他项目: "other projects",
   环境: "environment",
   "（pi 没给路径）": "(pi gave no path)",
   "（还没有这个文件，保存时创建）": "(this file does not exist yet — created on save)",

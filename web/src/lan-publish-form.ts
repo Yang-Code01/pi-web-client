@@ -11,7 +11,13 @@ import { attachWindowGeom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { pushEscLayer } from "./modal.ts";
-import { buildSourceEntries, isProjectSource, PublishSourcePicker, type SourceEntry } from "./lan-publish-picker.ts";
+import {
+  buildSourceEntries,
+  isOtherProjectSource,
+  PublishSourcePicker,
+  sourceScopeTag,
+  type SourceEntry,
+} from "./lan-publish-picker.ts";
 import { GitWorkbenchController, type GitPublishPayload } from "./lan-git-workbench.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
@@ -431,11 +437,10 @@ class PublishWorkbench {
       return;
     }
     const top = el("div", "lan-pub-sel-top");
-    const isProj = isProjectSource(cur.item);
-    top.append(
-      el("span", "lan-pub-row-name", cur.item.name),
-      el("span", `lan-pub-tag ${isProj ? "is-project" : "is-user"}`, isProj ? tr("当前项目") : tr("全局")),
-    );
+    const tag = sourceScopeTag(cur.item);
+    const tagEl = el("span", `lan-pub-tag ${tag.cls}`, tag.label);
+    if (isOtherProjectSource(cur.item) && cur.item.projectPath) tagEl.title = cur.item.projectPath;
+    top.append(el("span", "lan-pub-row-name", cur.item.name), tagEl);
     if (cur.item.origin) top.append(el("span", "lan-pub-tag is-dir", cur.item.origin));
     const pathEl = el("div", "lan-pub-sel-path", cur.item.path);
     pathEl.title = cur.item.path;

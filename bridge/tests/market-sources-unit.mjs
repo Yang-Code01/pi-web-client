@@ -32,7 +32,7 @@ test("marketSources scans .claude/.codex skills, keeps same-name copies with ori
     const userClaudeDir = putSkill(path.join(home, ".claude", "skills"), "u-claude", "u-claude", "from ~/.claude");
     const userCodexDir = putSkill(path.join(home, ".codex", "skills"), "u-codex", "u-codex", "from ~/.codex");
 
-    const { skills } = marketSources(sub, { home, agent });
+    const { skills } = marketSources(sub, { home, agent, projects: [] });
     const byPath = new Map(skills.map((s) => [s.path, s]));
 
     assert.equal(byPath.get(piDir)?.origin, ".pi/skills");
@@ -55,7 +55,7 @@ test("marketSources scans .claude/.codex skills, keeps same-name copies with ori
     fs.mkdirSync(linkTarget, { recursive: true });
     const linkPath = path.join(linkTarget, "linked-pi");
     fs.symlinkSync(piDir, linkPath, process.platform === "win32" ? "junction" : "dir");
-    const afterLink = marketSources(sub, { home, agent }).skills;
+    const afterLink = marketSources(sub, { home, agent, projects: [] }).skills;
     assert.equal(afterLink.filter((s) => fs.realpathSync(s.path) === fs.realpathSync(piDir)).length, 1);
 
     // pi 原生 skillRoots() 不应被扩展成包含 .claude / .codex。
@@ -64,6 +64,33 @@ test("marketSources scans .claude/.codex skills, keeps same-name copies with ori
       nativeDirs.some((d) => d.includes(".claude") || d.includes(".codex")),
       false,
     );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("marketSources scans known other projects as scope=other and skips current project and home", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-sources-other-"));
+  try {
+    const home = path.join(tmp, "home");
+    const agent = path.join(home, ".pi", "agent");
+    const repo = path.join(tmp, "current");
+    const other = path.join(tmp, "other-project");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    putSkill(path.join(repo, ".pi", "skills"), "current-skill", "current-skill", "from current");
+    putSkill(path.join(home, ".agents", "skills"), "home-skill", "home-skill", "from home");
+    const otherSkill = putSkill(path.join(other, ".claude", "skills"), "other-skill", "other-skill", "from other");
+
+    const { skills } = marketSources(repo, { home, agent, projects: [other, repo, home] });
+    const byName = new Map(skills.map((s) => [s.name, s]));
+    assert.equal(byName.get("current-skill")?.scope, "project");
+    assert.equal(byName.get("home-skill")?.scope, "user");
+    assert.equal(byName.get("other-skill")?.scope, "other");
+    assert.equal(byName.get("other-skill")?.project, "other-project");
+    assert.equal(byName.get("other-skill")?.projectPath, other);
+    assert.equal(byName.get("other-skill")?.origin, ".claude/skills");
+    assert.equal(byName.get("other-skill")?.path, otherSkill);
+    assert.equal(skills.filter((s) => s.name === "current-skill").length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
