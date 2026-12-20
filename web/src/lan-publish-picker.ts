@@ -2,7 +2,7 @@
  * 局域网市场发布弹窗 · 左侧可检索来源列表（Variant A）。
  *
  * 从 `lan-publish-form.ts` 拆出来保持单文件简短清晰；支持关键词过滤、范围胶囊
- * （全部 / 当前项目 / 全局）、来源目录标签（如 `.pi/skills` / `.claude/skills` / `.codex/skills`）
+ * （全部 / 当前项目 / 其他项目 / 全局）、来源目录标签（如 `.pi/skills` / `.claude/skills` / `.codex/skills`）
  * 以及跨目录同名副本提示。
  */
 import { createEl as el } from "./chat.ts";
@@ -11,7 +11,7 @@ import { icon } from "./icons.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanPublishSources } from "./lan-publish-form.ts";
 
-export type PublishScopeFilter = "all" | "project" | "user";
+export type PublishScopeFilter = "all" | "project" | "other" | "user";
 
 export interface SourceEntry {
   kind: "skill" | "extension" | "mcp";
@@ -42,6 +42,24 @@ export function isProjectSource(item: LanMarketSource): boolean {
   return item.scope === "project";
 }
 
+export function isOtherProjectSource(item: LanMarketSource): boolean {
+  return item.scope === "other";
+}
+
+/** 其他项目在标签里显示的短名字：优先桥下发的 project，退回 projectPath 的末级目录。 */
+export function otherProjectLabel(item: LanMarketSource): string {
+  const name = item.project?.trim();
+  if (name) return name;
+  const parts = (item.projectPath ?? "").split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? tr("其他项目");
+}
+
+export function sourceScopeTag(item: LanMarketSource): { label: string; cls: string } {
+  if (isProjectSource(item)) return { label: tr("当前项目"), cls: "is-project" };
+  if (isOtherProjectSource(item)) return { label: otherProjectLabel(item), cls: "is-other" };
+  return { label: tr("全局"), cls: "is-user" };
+}
+
 function duplicateNames(entries: SourceEntry[]): Set<string> {
   const counts = new Map<string, number>();
   for (const e of entries) {
@@ -58,7 +76,16 @@ function duplicateNames(entries: SourceEntry[]): Set<string> {
 function matchesQuery(entry: SourceEntry, query: string): boolean {
   if (!query) return true;
   const s = entry.item;
-  const haystack = [s.name, s.id, s.description, s.origin ?? "", s.path, entry.label];
+  const haystack = [
+    s.name,
+    s.id,
+    s.description,
+    s.origin ?? "",
+    s.path,
+    s.project ?? "",
+    s.projectPath ?? "",
+    entry.label,
+  ];
   return haystack.some((field) => field.toLowerCase().includes(query));
 }
 
@@ -125,10 +152,12 @@ export class PublishSourcePicker {
   private paintScopes(): void {
     const entries = this.o.getEntries();
     const projectCount = entries.filter((e) => isProjectSource(e.item)).length;
-    const userCount = entries.length - projectCount;
+    const otherCount = entries.filter((e) => isOtherProjectSource(e.item)).length;
+    const userCount = entries.length - projectCount - otherCount;
     const defs: [PublishScopeFilter, string, number][] = [
       ["all", tr("全部"), entries.length],
       ["project", tr("当前项目"), projectCount],
+      ["other", tr("其他项目"), otherCount],
       ["user", tr("全局"), userCount],
     ];
     this.scopeBar.replaceChildren();
@@ -149,7 +178,8 @@ export class PublishSourcePicker {
     const q = this.query.trim().toLowerCase();
     return entries.filter((e) => {
       if (this.scopeFilter === "project" && !isProjectSource(e.item)) return false;
-      if (this.scopeFilter === "user" && isProjectSource(e.item)) return false;
+      if (this.scopeFilter === "other" && !isOtherProjectSource(e.item)) return false;
+      if (this.scopeFilter === "user" && (isProjectSource(e.item) || isOtherProjectSource(e.item))) return false;
       return matchesQuery(e, q);
     });
   }
@@ -199,8 +229,10 @@ export class PublishSourcePicker {
     if (!this.o.isGitMode()) {
       top.append(el("span", "lan-pub-tag is-kind", entry.label));
     }
-    const isProj = isProjectSource(s);
-    top.append(el("span", `lan-pub-tag ${isProj ? "is-project" : "is-user"}`, isProj ? tr("当前项目") : tr("全局")));
+    const tag = sourceScopeTag(s);
+    const tagEl = el("span", `lan-pub-tag ${tag.cls}`, tag.label);
+    if (isOtherProjectSource(s) && s.projectPath) tagEl.title = s.projectPath;
+    top.append(tagEl);
     if (s.origin) {
       top.append(el("span", "lan-pub-tag is-dir", s.origin));
     }

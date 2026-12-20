@@ -12,7 +12,7 @@ import path from "node:path";
 import { frontmatter } from "./skills.ts";
 import { looseExtensions } from "./market.ts";
 import { mcpFiles } from "./extmgr.ts";
-import { agentDir, readJson } from "./paths.ts";
+import { agentDir, readJson, statePath } from "./paths.ts";
 import { marketRoot } from "./market-store.ts";
 
 export interface MarketSourceItem {
@@ -24,6 +24,10 @@ export interface MarketSourceItem {
   kind: string;
   /** 来源目录标签（如 `.pi/skills`、`.claude/skills`、`~/.codex/skills`）；旧桥不下发。 */
   origin?: string;
+  /** 其他项目的显示名（仅 scope === "other" 下发）。 */
+  project?: string;
+  /** 其他项目的工程根目录（仅 scope === "other" 下发）。 */
+  projectPath?: string;
 }
 export interface MarketSources {
   skills: MarketSourceItem[];
@@ -34,12 +38,16 @@ export interface MarketSources {
 export interface MarketSourcesOpts {
   home?: string;
   agent?: string;
+  /** 已知的其他项目根；缺省读本机工作区状态（workspaces.json），传 `[]` 可关掉跨项目扫描。 */
+  projects?: string[];
 }
 
 interface PublishSkillRoot {
-  scope: "user" | "project";
+  scope: "user" | "project" | "other";
   dir: string;
   origin: string;
+  project?: string;
+  projectPath?: string;
 }
 
 function projectAncestors(cwd: string): string[] {
@@ -63,6 +71,33 @@ function homeOrigin(target: string, home: string): string {
   return target.split(path.sep).join("/");
 }
 
+function otherProjectRoots(cwd: string | null, home: string, projects: string[] | undefined): PublishSkillRoot[] {
+  const skip = new Set<string>();
+  skip.add(pathKey(home));
+  if (cwd) {
+    skip.add(pathKey(cwd));
+    for (const dir of projectAncestors(cwd)) skip.add(pathKey(dir));
+  }
+  const seen = new Set<string>();
+  const out: PublishSkillRoot[] = [];
+  for (const raw of projects ?? []) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const abs = path.resolve(raw);
+    const key = pathKey(abs);
+    if (skip.has(key) || seen.has(key)) continue;
+    if (path.dirname(abs) === abs) continue;
+    seen.add(key);
+    const project = path.basename(abs) || abs;
+    out.push(
+      { scope: "other", dir: path.join(abs, ".pi", "skills"), origin: ".pi/skills", project, projectPath: abs },
+      { scope: "other", dir: path.join(abs, ".agents", "skills"), origin: ".agents/skills", project, projectPath: abs },
+      { scope: "other", dir: path.join(abs, ".claude", "skills"), origin: ".claude/skills", project, projectPath: abs },
+      { scope: "other", dir: path.join(abs, ".codex", "skills"), origin: ".codex/skills", project, projectPath: abs },
+    );
+  }
+  return out;
+}
+
 /** 发布候选技能目录：不动 `skills.ts` 的 `skillRoots()`，额外纳入 `.claude/skills` 与 `.codex/skills`。 */
 export function marketSkillRoots(cwd: string | null, opts: MarketSourcesOpts = {}): PublishSkillRoot[] {
   const home = opts.home ?? os.homedir();
@@ -78,6 +113,7 @@ export function marketSkillRoots(cwd: string | null, opts: MarketSourcesOpts = {
       );
     }
   }
+  roots.push(...otherProjectRoots(cwd, home, opts.projects));
   const agentSkills = path.join(agent, "skills");
   roots.push(
     { scope: "user", dir: agentSkills, origin: homeOrigin(agentSkills, home) },
@@ -130,16 +166,25 @@ function scanPublishSkills(cwd: string | null, opts: MarketSourcesOpts = {}): Ma
         scope: root.scope,
         kind: "skill",
         origin: root.origin,
+        ...(root.scope === "other" ? { project: root.project, projectPath: root.projectPath } : {}),
       });
     }
   }
   return out;
 }
 
+/** 本机工作区列表里的工程根（不含手动组）；只读状态文件，不跑 git。 */
+function workspaceProjectRoots(): string[] {
+  const data = readJson<{ groups?: { key?: unknown; manual?: unknown }[] }>(statePath("workspaces.json"), {});
+  return (data.groups ?? [])
+    .filter((g) => g && g.manual !== true && typeof g.key === "string" && g.key.trim())
+    .map((g) => g.key as string);
+}
+
 /** 「从已安装发布」的候选：技能目录、loose 扩展、mcp.json 里的服务。 */
 export function marketSources(cwd: string | null, opts: MarketSourcesOpts = {}): MarketSources {
   const home = opts.home ?? os.homedir();
-  const skills = scanPublishSkills(cwd, opts);
+  const skills = scanPublishSkills(cwd, { ...opts, projects: opts.projects ?? workspaceProjectRoots() });
   const extensions: MarketSourceItem[] = looseExtensions(cwd)
     .filter((x) => x.scope !== "builtin")
     .map((x) => {
