@@ -663,6 +663,10 @@ export const en: Dict = {
   "安装到{p1}": "Install to {p1}",
 
   "安装中…": "Installing…",
+  "发布中…": "Publishing…",
+  本地已有: "Present locally",
+  "本机已有同名技能（非本市场安装）；如需安装请先手动移除或重命名":
+    "A skill with the same name already exists locally (not installed from this market); remove or rename it first to install",
   "开启中…": "Turning on…",
   "启用中…": "Enabling…",
   "停用中…": "Disabling…",

@@ -164,6 +164,15 @@ const LAN_ITEM = {
   needsVars: false,
 };
 
+const LAN_LOCAL = {
+  ...LAN_ITEM,
+  key: "pub1:skill-local",
+  id: "skill-local",
+  name: "本地已有技能",
+  description: "本机已经有同名目录，市场里还没装。",
+  localExists: true,
+};
+
 const LAN_E2E = {
   key: "pub2:case-1",
   schema: 1,
@@ -298,7 +307,7 @@ wss.on("connection", (ws) => {
       send({
         type: "market.list",
         reqId: msg.reqId,
-        items: [LAN_ITEM, LAN_E2E],
+        items: [LAN_ITEM, LAN_E2E, LAN_LOCAL],
         peers: [],
         self: { nodeId: "self-node", nickname: "本机", hostname: "self-host" },
         generatedAt: Date.now(),
@@ -618,6 +627,16 @@ try {
   world.market[0].finish();
   world.market.length = 0;
   await sleep(150);
+
+  // 4b) 本地已有同名技能：安装按钮禁用并写「本地已有」，不弹确认也不发请求
+  await host.locator(".lan-md-item", { hasText: "本地已有技能" }).first().click();
+  const localBtn = host.locator(".lan-detail-acts button", { hasText: "本地已有" }).first();
+  await until(async () => (await localBtn.count()) === 1, 3000, "local-exists button");
+  check(await localBtn.isDisabled(), "4b. 本地已有同名技能时安装按钮禁用");
+  check(((await localBtn.getAttribute("title")) ?? "").includes("同名技能"), "4b. 禁用按钮 title 说明同名冲突");
+  await localBtn.click({ force: true }).catch(() => undefined);
+  await sleep(120);
+  check(world.market.length === 0, `4b. 本地已有同名技能点按钮不发 market.install（拿到 ${world.market.length} 个）`);
 
   // ---------------------------------------------------------------- 5) 局域网 · 回归用例市场的安装按钮
   await host.locator(".lan-subtabs .chip", { hasText: "回归用例" }).click();

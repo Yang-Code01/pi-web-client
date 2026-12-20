@@ -559,6 +559,10 @@
   background: var(--danger);
 }
 
+.lan-dot.lan-review {
+  background: var(--review);
+}
+
 .lan-badge {
   display: inline-flex;
   align-items: center;
@@ -589,7 +593,7 @@
   border-color: var(--danger-dim);
 }
 
-.lan-badge.review {
+.lan-badge.lan-review {
   background: var(--review-bg);
   color: var(--review);
   border-color: var(--review-dim);
@@ -1793,7 +1797,7 @@
   border-color: var(--ok-dim);
 }
 
-.gw-banner.review {
+.gw-banner.lan-review {
   background: var(--review-bg);
   border-color: var(--review-dim);
 }
@@ -1815,7 +1819,7 @@
   color: var(--ok);
 }
 
-.gw-banner.review .gw-banner-ico {
+.gw-banner.lan-review .gw-banner-ico {
   color: var(--review);
 }
 

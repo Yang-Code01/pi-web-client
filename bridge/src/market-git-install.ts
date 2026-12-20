@@ -17,7 +17,14 @@ import {
   materializeCommit,
   type GitAuth,
 } from "./market-git-remote.ts";
-import { installedAll, marketRoot, putLedger, writeMeta, type InstalledRecord } from "./market-store.ts";
+import {
+  installedAll,
+  localSkillConflict,
+  marketRoot,
+  putLedger,
+  writeMeta,
+  type InstalledRecord,
+} from "./market-store.ts";
 import type { MarketGitRef } from "./market-git.ts";
 import { safeName } from "./market-zip.ts";
 
@@ -191,12 +198,14 @@ export async function installGitSkill(
   const name = checked.name;
   const cfg = readMarketGitConfig();
   const cacheDir = cacheDirFor(item.publisher, name);
+  const target = path.join(marketRoot(scope, cwd), "skills", name);
+  const conflict = localSkillConflict(cwd, item.publisher, item.id, target);
+  if (conflict) return { ok: false, error: conflict };
   const installed = installedAll(cwd).find((r) => r.publisher === item.publisher && r.id === item.id);
   const resolved = await resolveSource(item, cfg, name, cacheDir, installed, say);
   if (!resolved.source || !resolved.commit) {
     return { ok: false, error: resolved.error ?? "没有可用的 git 来源" };
   }
-  const target = path.join(marketRoot(scope, cwd), "skills", name);
   const written = await materializeCommit(cacheDir, resolved.commit, target);
   if (!written.ok) return { ok: false, error: written.error ?? "检出技能文件失败" };
   const git: MarketGitRef = { url: item.git?.url ?? "", commit: resolved.commit };

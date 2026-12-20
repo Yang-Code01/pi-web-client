@@ -51,7 +51,7 @@ export interface GitWorkbenchHost {
   overlay: (node: HTMLElement) => void;
   flash: (text: string, bad?: boolean) => void;
   onOpenGitSettings: () => void;
-  onPublish: (payload: GitPublishPayload) => void;
+  onPublish: (payload: GitPublishPayload) => boolean;
   onChanged: () => void;
   onRepaint: () => void;
   onCloseModal: () => void;
@@ -133,6 +133,7 @@ export class GitWorkbenchController {
   private data: WorkbenchInspectData | null = null;
   private inspecting = false;
   private opInflight = false;
+  private publishInflight = false;
   private inspectReqId = "";
   private historyReqId = "";
   private diffReqId = "";
@@ -219,8 +220,9 @@ export class GitWorkbenchController {
   /** 接收 WS `market.git.res` 帧；认领了返回 true。 */
   handleMsg(msg: Record<string, unknown>): boolean {
     if (msg.type === "market.op" && msg.op === "market.git.publish") {
+      this.publishInflight = false;
       this.onPublishOp(msg);
-      return false;
+      this.host.onRepaint();
     }
     if (msg.type !== "market.git.res") return false;
     return this.onResFrame(strOf(msg.action), strOf(msg.reqId), msg);
@@ -340,6 +342,7 @@ export class GitWorkbenchController {
   }
 
   private submitPublish(forceOverwrite = false): void {
+    if (this.publishInflight) return;
     const d = this.data;
     if (!d?.ok) return;
     if (d.state === "archived") {
@@ -351,7 +354,8 @@ export class GitWorkbenchController {
       return;
     }
     const msg = this.message.trim() || this.autoCommitMsg();
-    this.host.onPublish({
+    this.publishInflight = true;
+    const sent = this.host.onPublish({
       sourcePath: this.sourcePath,
       id: this.skillId,
       name: this.meta.name.trim() || this.skillId,
@@ -369,6 +373,8 @@ export class GitWorkbenchController {
       forceOverwrite,
       ...(this.selectedCarrierIds.size ? { carrierIds: [...this.selectedCarrierIds] } : {}),
     });
+    if (!sent) this.publishInflight = false;
+    this.host.onRepaint();
   }
 
   /** 渲染右侧主体。 */
@@ -450,9 +456,16 @@ export class GitWorkbenchController {
 
   private buildPrimaryButton(d: WorkbenchInspectData | null, conf: number, blocked: boolean): HTMLButtonElement {
     const spec = primaryBtnSpec(d, conf, blocked, this.checked.size, Boolean(this.tag.trim()));
-    const btn = el("button", "btn primary", spec.label);
+    const btn = el("button", "btn primary", this.publishInflight ? tr("发布中…") : spec.label);
     btn.type = "button";
-    btn.disabled = spec.disabled || !d?.ok || this.host.ro || this.host.busy || this.opInflight || this.inspecting;
+    btn.disabled =
+      spec.disabled ||
+      !d?.ok ||
+      this.host.ro ||
+      this.host.busy ||
+      this.opInflight ||
+      this.inspecting ||
+      this.publishInflight;
     btn.onclick = () => this.submitPublish(false);
     return btn;
   }
@@ -480,7 +493,7 @@ export class GitWorkbenchController {
     for (const b of d.branches ?? [this.branch || "main"]) sel.append(new Option(b, b));
     sel.append(new Option(tr("+ 新建分支…"), "__new__"));
     sel.value = this.branch || (d.branch ?? "main");
-    sel.disabled = d.state === "untracked" || this.host.ro || this.opInflight;
+    sel.disabled = d.state === "untracked" || this.host.ro || this.opInflight || this.publishInflight;
     sel.onchange = () => {
       if (sel.value === "__new__") {
         sel.value = this.branch || "main";
@@ -510,7 +523,7 @@ export class GitWorkbenchController {
     const ctrls = el("div", "gw-skill-ctrls");
     const refresh = el("button", "btn gw-btn-sm");
     refresh.type = "button";
-    refresh.disabled = this.inspecting || this.opInflight;
+    refresh.disabled = this.inspecting || this.opInflight || this.publishInflight;
     refresh.append(icon("refresh", { size: 14 }), el("span", "", this.inspecting ? tr("预检中…") : tr("重新预检")));
     refresh.onclick = () => this.inspect();
     ctrls.append(icon("branch", { size: 14 }), this.buildBranchSelect(d), refresh);

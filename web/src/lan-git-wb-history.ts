@@ -38,7 +38,7 @@ function buildCommitRow(
   if (isHead) meta.append(makeBadge("HEAD", "accent", "gw-mini-badge"));
   if (c.isBase) meta.append(makeBadge(tr("本地基线"), "ok", "gw-mini-badge"));
   if (c.remoteOnly) meta.append(makeBadge(tr("远端新提交"), "warn", "gw-mini-badge"));
-  for (const t of c.tags) meta.append(makeBadge(t, "review", "mono gw-mini-badge"));
+  for (const t of c.tags) meta.append(makeBadge(t, "lan-review", "mono gw-mini-badge"));
   row.append(el("div", "gw-c-msg", c.msg), meta);
   row.onclick = () => onSelect(c.hash);
   return row;
@@ -53,7 +53,7 @@ function buildCommitDetail(ctx: HistoryTabCtx, sel: HistoryCommitItem): HTMLElem
     el("span", "", tr("· 作者 {p1}", { p1: sel.author })),
     el("span", "", sel.time ? `· ${fmtRelative(sel.time)}` : ""),
   );
-  for (const t of sel.tags) meta.append(makeBadge(t, "review", "mono gw-mini-badge"));
+  for (const t of sel.tags) meta.append(makeBadge(t, "lan-review", "mono gw-mini-badge"));
   const acts = el("div", "gw-c-acts");
   const rev = el("button", "btn primary gw-btn-sm", tr("回滚到此版本"));
   rev.type = "button";

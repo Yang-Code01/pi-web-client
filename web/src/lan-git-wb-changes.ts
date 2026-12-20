@@ -78,7 +78,7 @@ function buildBanner(ctx: ChangesTabCtx): HTMLElement | null {
   }
   if (st === "untracked") {
     return bannerShell(
-      "review",
+      "lan-review",
       tr("首发建仓：远端组织中尚无此仓库"),
       tr("提交后将自动在主载体创建仓库、推送首版，并在已勾选的从载体建 pull-mirror。"),
     );
@@ -223,7 +223,7 @@ function appendDiffHeadBadges(
   resolved: ConflictResolution | undefined,
 ): void {
   if (!cur) return;
-  if (cur.status === "S") head.append(makeBadge(tr("受保护"), "review"));
+  if (cur.status === "S") head.append(makeBadge(tr("受保护"), "lan-review"));
   if (cur.status === "I") head.append(makeBadge(tr("已忽略")));
   if (cur.status === "C" && !resolved) head.append(makeBadge(tr("冲突"), "danger"));
   if (resolved) head.append(makeBadge(tr("已解决"), "ok"));
@@ -337,7 +337,7 @@ function buildCommitArea(ctx: ChangesTabCtx): HTMLElement {
     let dot = "ok";
     if (c.status === "lag") dot = "warn";
     else if (c.status === "offline") dot = "danger";
-    else if (c.status === "missing") dot = "review";
+    else if (c.status === "missing") dot = "lan-review";
     lbl.append(
       cb,
       el("span", `lan-dot ${dot}`),

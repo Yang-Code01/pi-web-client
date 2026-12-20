@@ -325,6 +325,7 @@ function rowTags(it: LanMarketItem): string[] {
   if (it.needsNetwork && it.delivery !== "git") tags.push(tr("需联网"));
   if (it.needsVars) tags.push(tr("需填变量"));
   if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
+  if (!it.installed && it.localExists) tags.push(tr("本地已有"));
   if (it.gitStale === "mirror") tags.push(tr("可能陈旧"));
   if (it.gitStale === "offline") tags.push(tr("离线：可能不是最新"));
   return tags;
@@ -365,16 +366,28 @@ function rowName(it: LanMarketItem): HTMLElement {
   return name;
 }
 
+function localOnlyButton(): HTMLElement {
+  const b = el("button", "btn", tr("本地已有"));
+  b.type = "button";
+  b.disabled = true;
+  b.title = tr("本机已有同名技能（非本市场安装）；如需安装请先手动移除或重命名");
+  return b;
+}
+
 export function lanRowActs(it: LanMarketItem, a: LanRowActions): HTMLElement {
   const acts = el("div", "login-acts");
-  const updating = it.installed && it.hasUpdate;
-  const installBusy = a.busyKey === `install:${it.key}` ? (updating ? tr("更新中…") : tr("安装中…")) : null;
-  const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary");
-  install.type = "button";
-  paintBusyButton(install, installBusy ?? (updating ? tr("更新") : tr("安装")), Boolean(installBusy));
-  install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
-  install.onclick = () => a.install(it);
-  acts.append(install);
+  if (!it.installed && it.localExists) {
+    acts.append(localOnlyButton());
+  } else {
+    const updating = it.installed && it.hasUpdate;
+    const installBusy = a.busyKey === `install:${it.key}` ? (updating ? tr("更新中…") : tr("安装中…")) : null;
+    const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary");
+    install.type = "button";
+    paintBusyButton(install, installBusy ?? (updating ? tr("更新") : tr("安装")), Boolean(installBusy));
+    install.disabled = a.ro || a.busy || (it.delivery === "archive" && !it.providers.length);
+    install.onclick = () => a.install(it);
+    acts.append(install);
+  }
   if (it.installed)
     acts.append(
       actButton(tr("卸载"), tr("确认卸载？"), a, () => a.uninstall(it), `uninstall:${it.key}`, tr("卸载中…")),

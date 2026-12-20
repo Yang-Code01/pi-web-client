@@ -316,9 +316,10 @@ function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMa
 function detailBadges(it: LanMarketItem): HTMLElement | null {
   const badges: HTMLElement[] = [];
   if (it.installed) badges.push(makeBadge(it.hasUpdate ? tr("有新版本") : tr("已安装"), it.hasUpdate ? "warn" : "ok"));
+  if (!it.installed && it.localExists) badges.push(makeBadge(tr("本地已有"), "warn"));
   if (it.delivery === "git") badges.push(makeBadge(tr("git 载体"), "accent"));
   if (it.delivery === "archive" && !it.providers.length) badges.push(makeBadge(tr("无镜像"), "danger"));
-  if (it.needsNetwork && it.delivery !== "git") badges.push(makeBadge(tr("需联网"), "review"));
+  if (it.needsNetwork && it.delivery !== "git") badges.push(makeBadge(tr("需联网"), "lan-review"));
   if (it.needsVars) badges.push(makeBadge(tr("需填变量"), "warn"));
   if (it.gitStale === "mirror") badges.push(makeBadge(tr("可能陈旧"), "warn"));
   if (it.gitStale === "offline") badges.push(makeBadge(tr("离线：可能不是最新"), "warn"));
