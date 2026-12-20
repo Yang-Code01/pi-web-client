@@ -509,3 +509,64 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
     await mirror.close();
   }
 });
+
+test("CRLF 工作区与发布元数据回写：首发后与旧版遗留本地文件预检都应为 clean", async () => {
+  const primary = await startFakeGitea("pat-crlf");
+  try {
+    const cfg = await saveMarketGitConfig({
+      org: "pi-skills",
+      carriers: [{ url: primary.base, token: "pat-crlf" }],
+    });
+    const src = path.join(stateRoot, "crlf-skill");
+    fs.mkdirSync(src, { recursive: true });
+    const crlf = (s) => s.replace(/\n/g, "\r\n");
+    const original = "---\nname: crlf-test\ndescription: 说明\n---\n\n# Body\n";
+    fs.writeFileSync(path.join(src, "SKILL.md"), crlf(original));
+    fs.writeFileSync(path.join(src, "guide.md"), crlf("guide\nline2\n"));
+
+    const pub = await publishGitSkill({
+      sourcePath: src,
+      id: "crlf-test",
+      name: "crlf-test",
+      description: "说明",
+      category: "其他",
+      carrierIds: [cfg.carriers[0].id],
+    });
+    assert.equal(pub.ok, true, pub.error);
+    const repo = primary.state.repos.get("pi-skills/crlf-test");
+    assert.equal(git(["show", "main:SKILL.md"], repo.bare).includes("\r"), false);
+    const after = fs.readFileSync(path.join(src, "SKILL.md"), "utf8");
+    assert.match(after, /category: "其他"/);
+    assert.ok(after.includes("\r\n"), "回写本地 SKILL.md 应保留原 CRLF");
+
+    const clean = await inspectGitSkill({ sourcePath: src, id: "crlf-test" });
+    assert.equal(clean.state, "clean", JSON.stringify(clean.files));
+    assert.equal((clean.files ?? []).length, 0);
+
+    // 模拟旧版发布留下的本地状态：SKILL.md 仍是发布前的 frontmatter（无引号、无默认分类）。
+    fs.writeFileSync(path.join(src, "SKILL.md"), crlf(original));
+    const legacy = await inspectGitSkill({ sourcePath: src, id: "crlf-test" });
+    assert.equal(legacy.state, "clean", JSON.stringify(legacy.files));
+
+    // 旧状态直接再点一次发布：内容与基线等价时生成空提交，但本地 frontmatter 会被补齐。
+    const republish = await publishGitSkill({
+      sourcePath: src,
+      id: "crlf-test",
+      name: "crlf-test",
+      description: "说明",
+      category: "其他",
+      carrierIds: [cfg.carriers[0].id],
+    });
+    assert.equal(republish.ok, true, republish.error);
+    assert.equal(republish.commit, pub.commit);
+    assert.match(fs.readFileSync(path.join(src, "SKILL.md"), "utf8"), /category: "其他"/);
+
+    // 本地真正修改内容或元数据仍必须报 ahead。
+    fs.writeFileSync(path.join(src, "SKILL.md"), crlf(original.replace("说明", "改过的说明")));
+    assert.equal((await inspectGitSkill({ sourcePath: src, id: "crlf-test" })).state, "ahead");
+    fs.writeFileSync(path.join(src, "SKILL.md"), crlf(original).replace("# Body", "# Changed"));
+    assert.equal((await inspectGitSkill({ sourcePath: src, id: "crlf-test" })).state, "ahead");
+  } finally {
+    await primary.close();
+  }
+});

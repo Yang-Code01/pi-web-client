@@ -32,7 +32,7 @@ import {
   type GitAuth,
 } from "./market-git-remote.ts";
 import { snapshotDir } from "./market-git-sync.ts";
-import { type SkillMarketFields } from "./market-git-skill.ts";
+import { updateSkillFrontmatter, type SkillMarketFields } from "./market-git-skill.ts";
 import { frontmatter } from "./skills.ts";
 import { safeName } from "./market-zip.ts";
 
@@ -400,6 +400,20 @@ async function finishPublish(
   };
 }
 
+function persistLocalSkillFields(resolved: ResolvedInput, fields: SkillMarketFields, managedFiles: string[]): void {
+  if (!managedFiles.includes("SKILL.md")) return;
+  if (resolved.selectedPaths && !resolved.selectedPaths.has("SKILL.md")) return;
+  if (resolved.resolutionMap.get("SKILL.md") === "theirs") return;
+  const file = path.join(resolved.sourceDir, "SKILL.md");
+  try {
+    const cur = fs.readFileSync(file, "utf8");
+    const next = updateSkillFrontmatter(cur, fields);
+    if (next !== cur) fs.writeFileSync(file, next);
+  } catch {
+    /* 回写失败不撤销已成功的推送；下次预检/发布再对齐 */
+  }
+}
+
 async function publishInto(
   input: GitPublishInput,
   cfg: MarketGitConfig,
@@ -442,6 +456,7 @@ async function publishInto(
     if (!pushed.ok) return { ok: false, error: pushed.error ?? "推送主载体失败" };
   }
   const commit = (await gitHead(temp)).toLowerCase();
+  persistLocalSkillFields(resolved, fields, managedFiles);
   return finishPublish(
     primary,
     rest,
