@@ -159,22 +159,9 @@ import { cleanLaunch } from "./launch.ts";
 import { depsReport } from "./depsstatus.ts";
 import { isWriteOp, runPiCli } from "./picli.ts";
 import { reportBug, shareSession } from "./pishare.ts";
-import {
-  addShot,
-  deleteNote,
-  listNotes,
-  importNote,
-  purgeTrash,
-  removeShot,
-  saveNote,
-  setNoteLife,
-  setNoteStatus,
-  describeShots,
-  type NoteKind,
-  type NoteLife,
-  type NoteMode,
-  type NoteStatus,
-} from "./notes.ts";
+import { importNote, listFolders, listNotes } from "./notes.ts";
+import { handleNotesHttp } from "./notes/http.ts";
+import { handleNotesWs } from "./notes/ws.ts";
 import { decorateNotes, markAccepted, readAccepted, resolveNoteShots } from "./peer-notes.ts";
 import {
   actOnFailure,
@@ -1274,7 +1261,7 @@ async function main(): Promise<void> {
           warning = `记录已导入，但「已接受」没写进 sidecar：${(err as Error).message}`;
           log(warning);
         }
-        broadcast({ type: "notes", notes: listNotes() });
+        broadcast({ type: "notes", notes: listNotes(), folders: listFolders() });
         return json(res, 200, { ok: true, noteId: note.id, ...(warning ? { warning } : {}) });
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
@@ -2158,16 +2145,7 @@ async function main(): Promise<void> {
     }
 
     // An image picked in the file browser gets attached, not referenced by path.
-    // #509：提交记录包之前，桥侧算截图的 name / size / sha256（浏览器不读盘、也不该把整张图读进来算哈希）。
-    if (url.pathname === "/api/notes/measure" && req.method === "POST") {
-      const body = await readBody(req).catch(() => ({}));
-      const paths = Array.isArray(body?.paths) ? body.paths.map((x: unknown) => String(x)) : [];
-      try {
-        return json(res, 200, { shots: await describeShots(paths) });
-      } catch (err: any) {
-        return json(res, 400, { error: String(err?.message ?? err) });
-      }
-    }
+    if (await handleNotesHttp(url, req, res, { readBody, json, broadcast })) return;
     if (url.pathname === "/api/image" && req.method === "GET") {
       try {
         const img = readAttachableImage(url.searchParams.get("path") ?? "");
@@ -3691,6 +3669,7 @@ async function main(): Promise<void> {
       public: (ws as any).publicReq,
       ui: readUiPrefs(),
       notes: listNotes(),
+      noteFolders: listFolders(),
       // #278：页面据此决定 ＋ 是「挑目录建组」还是退回「空壳组 + 就地改名」（旧桥没有这项）；
       // `ws.resolve.dir` = 对话框能问「这个目录折回到哪个组」（子目录 / worktree）。
       // #499：`dirs.page` = /api/dirs 认 page/q/sort/sub（旧桥只会给截断过的整目录）。
@@ -5074,83 +5053,21 @@ async function main(): Promise<void> {
           }
           // ------------------------------------------------ 记录（bug / 变更 / 想法 / 杂事）
           // 用户自己的随手记，和 pi 的会话无关：不 step-up、不隧道拦截（登录进来的就是本人）。
-          case "notes.list": {
-            send({ type: "notes", notes: listNotes() });
-            return;
-          }
-          case "notes.save": {
-            try {
-              const note = saveNote({
-                id: typeof msg.id === "string" ? msg.id : undefined,
-                kind: msg.kind as NoteKind | undefined,
-                mode: msg.mode as NoteMode | undefined,
-                title: typeof msg.title === "string" ? msg.title : undefined,
-                body: typeof msg.body === "string" ? msg.body : undefined,
-              });
-              broadcast({ type: "notes", notes: listNotes() });
-              send({ type: "notes.saved", note });
-            } catch (err: any) {
-              send({ type: "notes.saved", error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "notes.status": {
-            try {
-              const note = setNoteStatus(String(msg.id ?? ""), msg.status as NoteStatus);
-              if (note) broadcast({ type: "notes", notes: listNotes() });
-              else send({ type: "notes.saved", error: "这条记录已经不在了" });
-            } catch (err: any) {
-              send({ type: "notes.saved", error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "notes.delete": {
-            const id = String(msg.id ?? "");
-            if (deleteNote(id)) {
-              log(`note deleted ${id}`);
-              broadcast({ type: "notes", notes: listNotes() });
-            } else send({ type: "notes.saved", error: "这条记录已经不在了" });
-            return;
-          }
-          case "notes.shot": {
-            const id = String(msg.id ?? "");
-            try {
-              const out = addShot(id, String(msg.dataUrl ?? msg.data ?? ""));
-              broadcast({ type: "notes", notes: listNotes() });
-              send({ type: "notes.shot", id, path: out.path, shots: out.shots });
-            } catch (err: any) {
-              send({ type: "notes.shot", id, error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "notes.shot.remove": {
-            try {
-              const shots = removeShot(String(msg.id ?? ""), String(msg.path ?? ""));
-              broadcast({ type: "notes", notes: listNotes() });
-              send({ type: "notes.shot", id: String(msg.id ?? ""), shots });
-            } catch (err: any) {
-              send({ type: "notes.shot", error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "notes.life": {
-            try {
-              const note = setNoteLife(String(msg.id ?? ""), String(msg.life ?? "") as NoteLife);
-              broadcast({ type: "notes", notes: listNotes() });
-              send({ type: "notes.saved", note });
-            } catch (err: any) {
-              send({ type: "notes.saved", error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "notes.purge": {
-            try {
-              const ids = typeof msg.id === "string" && msg.id ? [msg.id] : undefined;
-              purgeTrash(ids);
-              broadcast({ type: "notes", notes: listNotes() });
-            } catch (err: any) {
-              send({ type: "notes.saved", error: String(err?.message ?? err) });
-            }
+          case "notes.list":
+          case "notes.save":
+          case "notes.status":
+          case "notes.pin":
+          case "notes.move":
+          case "notes.tags":
+          case "notes.delete":
+          case "notes.shot":
+          case "notes.shot.remove":
+          case "notes.asset.remove":
+          case "notes.life":
+          case "notes.purge":
+          case "notes.folder.save":
+          case "notes.folder.delete": {
+            handleNotesWs(msg, { send, broadcast, log });
             return;
           }
           // ------------------------------------------------ 代码评审（#651）

@@ -1,34 +1,31 @@
 /**
- * 记录面板的两张菜单：「状态 ▾」和「交给 agent ▾」。
- *
- * 从 `notesheet.ts` 搬出来的（那个文件已经顶着体积预算）。搬的时候把这层的规矩也定死了：
- * **菜单先挂进 `#app` 再量再摆**（`placePop`），落位交给 `menuplace.ts` —— 贴锚点、下面放不下
- * 就翻上、`maxHeight` 封到该侧剩余空间、左右夹进窗口。以前是「挂之前先算 top = 锚点底 + 6」，
- * 面板底部那排按钮下面根本放不下，菜单整块戳到窗口外面（2026-12-05 的截图）。
- *
- * `anchor.getBoundingClientRect()` 是视觉 px，`#app` 上有 zoom（外观 → 字号），写进
- * `style.left/top` 的是布局 px —— `placePop` 用 `appZoom()` 把这一道换回来。
+ * 笔记面板的玻璃浮层菜单集合：状态、移动文件夹、排序、新建模板、更多与交给 Agent。
+ * 统一走 `placePop`（挂 `#app` + `stickMenu` + `appZoom()` 换算）和 `markSurface(..., "menu")`。
  */
 import { createEl as el } from "../chat.ts";
-import { face } from "../icons.ts";
+import { face, icon } from "../icons.ts";
 import { appZoom, markSurface, mountOverlay } from "../modal.ts";
 import { stickMenu } from "../menuplace.ts";
 import { tr } from "../i18n/index.ts";
-import type { NoteStatus } from "../types.ts";
+import type { NoteFolder, NoteStatus } from "../types.ts";
 import { HANDOFF_SKILL, handoffSkillOn, handoffWithSkill, rememberHandoffSkill } from "./handoff.ts";
+import { folderIconName, type NotesSort } from "./model.ts";
+import { noteTemplates, type NoteTemplate } from "./templates.ts";
 
-export const STATUS_KEY: Record<NoteStatus, string> = { pending: "待处理", done: "已处理", dropped: "已忽略" };
-export const STATUS_GLYPH: Record<NoteStatus, string> = { pending: "○", done: "✓", dropped: "−" };
+export const STATUS_KEY: Record<NoteStatus, string> = {
+  none: "无状态",
+  pending: "待处理",
+  done: "已处理",
+  dropped: "已忽略",
+};
+export const STATUS_GLYPH: Record<NoteStatus, string> = { none: "·", pending: "○", done: "✓", dropped: "−" };
 
-/** 面板交给菜单的那点能力：菜单不碰笔记本体，只把「用户点了什么」转回面板。 */
 export interface MenuHost {
-  /** 当前正文是哪条（新记录还没 id 时是 undefined）。 */
   editingId(): string | undefined;
   setStatus(status: NoteStatus): void;
   setLife(id: string, life: "archived" | "trashed"): void;
   prefill(text: string, name: string): void;
   newSessionWith(text: string, name: string): void;
-  /** 选完去处就收面板（跟以前一样：交出去之后不再占着屏幕）。 */
   close(): void;
 }
 
@@ -37,10 +34,8 @@ export function placePop(pop: HTMLElement, anchor: HTMLElement, align: "start" |
   stickMenu(pop, anchor.getBoundingClientRect(), { gap: 6, scale: appZoom(), align });
 }
 
-/** 每张菜单挂着的「点别处就关」监听；关菜单时要一起摘掉，不能靠 `{ once: true }`。 */
 const OUTSIDE = new WeakMap<HTMLElement, (ev: MouseEvent) => void>();
 
-/** 关掉这张菜单，连同它那条「点别处就关」的监听。 */
 export function shutPop(pop: HTMLElement): void {
   const off = OUTSIDE.get(pop);
   if (off) {
@@ -50,20 +45,12 @@ export function shutPop(pop: HTMLElement): void {
   pop.remove();
 }
 
-/** 关掉所有在开着的记录菜单，返回关没关（Esc 那一层靠它判断这一下该不该吃掉）。 */
 export function closeNoteMenus(): boolean {
   const pops = Array.from(document.querySelectorAll<HTMLElement>(".note-handoff"));
   for (const pop of pops) shutPop(pop);
   return pops.length > 0;
 }
 
-/**
- * 点别处就关：延后一拍注册，免得「打开菜单」的那一次点击立刻把它关掉。
- *
- * **不能用 `{ once: true }`**：`once` 是被那一次点击消耗的，不论点到哪儿 —— 而菜单里现在有
- * 「点它不关菜单」的控件（交给 agent 那行技能勾选），勾完之后菜单就再也关不掉了（只剩 Esc 或
- * 菜单项）。所以监听一直挂着，`shutPop` 关菜单时负责摘。
- */
 export function closeOnOutsideClick(pop: HTMLElement): void {
   const off = (ev: MouseEvent): void => {
     if (!pop.contains(ev.target as Node)) shutPop(pop);
@@ -72,41 +59,124 @@ export function closeOnOutsideClick(pop: HTMLElement): void {
   setTimeout(() => document.addEventListener("click", off), 0);
 }
 
-/** 状态按钮 → 三个状态 + 归档 / 删除（跟列表行上那两个图标同一个落点）。 */
-export function statusMenu(anchor: HTMLElement, host: MenuHost): void {
+function menuItem(
+  pop: HTMLElement,
+  label: string,
+  hint: string,
+  run: () => void,
+  opts?: { active?: boolean; glyph?: Node },
+): void {
+  const b = el("button", opts?.active ? "on" : "");
+  const labelBox = el("span", "handoff-label");
+  if (opts?.glyph) labelBox.append(opts.glyph, document.createTextNode(" "));
+  labelBox.append(document.createTextNode(label));
+  b.append(labelBox);
+  if (hint) b.append(el("span", "handoff-hint", hint));
+  b.onclick = () => {
+    shutPop(pop);
+    run();
+  };
+  pop.append(b);
+}
+
+/** 状态按钮 → 无状态 / 待处理 / 已处理 / 已忽略 + 归档 / 删除。 */
+export function statusMenu(anchor: HTMLElement, host: MenuHost, current: NoteStatus = "none"): void {
   closeNoteMenus();
   const pop = markSurface(el("div", "note-handoff"), "menu");
   const id = host.editingId();
-  const add = (label: string, hint: string, run: () => void, text?: string): void => {
-    const b = el("button");
-    const labelBox = el("span", "handoff-label");
-    labelBox.append(face(label, 13));
-    if (text) labelBox.append(document.createTextNode(` ${text}`));
-    b.append(labelBox, el("span", "handoff-hint", hint));
-    b.onclick = () => {
-      shutPop(pop);
-      run();
-    };
-    pop.append(b);
+  const hints: Record<NoteStatus, string> = {
+    none: tr("普通笔记，不计入待办红点"),
+    pending: tr("计入顶栏红点与待处理任务"),
+    done: tr("标记为已完成"),
+    dropped: tr("留档但不再跟进"),
   };
-  for (const status of ["pending", "done", "dropped"] as NoteStatus[]) {
-    add(`${STATUS_GLYPH[status]} ${tr(STATUS_KEY[status])}`, tr("点一下就落盘"), () => host.setStatus(status));
+  for (const status of ["none", "pending", "done", "dropped"] as NoteStatus[]) {
+    menuItem(pop, tr(STATUS_KEY[status]), hints[status], () => host.setStatus(status), {
+      active: current === status,
+      glyph: face(STATUS_GLYPH[status], 13),
+    });
   }
   if (id) {
-    add("archive", tr("不在列表里，复原才回来"), () => host.setLife(id, "archived"), tr("归档"));
-    add("trash", tr("放进垃圾箱，可复原"), () => host.setLife(id, "trashed"), tr("删除"));
+    pop.append(el("div", "note-menu-sep"));
+    menuItem(pop, tr("归档"), tr("不在列表里，可从归档恢复"), () => host.setLife(id, "archived"), {
+      glyph: face("archive", 13),
+    });
+    menuItem(pop, tr("移入垃圾箱"), tr("可从垃圾箱恢复"), () => host.setLife(id, "trashed"), {
+      glyph: face("trash", 13),
+    });
   }
+  placePop(pop, anchor, "end");
+  closeOnOutsideClick(pop);
+}
+
+export function folderMenu(
+  anchor: HTMLElement,
+  folders: NoteFolder[],
+  currentId: string,
+  onPick: (folderId: string) => void,
+): void {
+  closeNoteMenus();
+  const pop = markSurface(el("div", "note-handoff"), "menu");
+  const roots = folders.filter((f) => !f.parentId);
+  const addTree = (f: NoteFolder, depth: number): void => {
+    const label = depth > 0 ? `└ ${f.name}` : f.name;
+    menuItem(pop, label, "", () => onPick(f.id), {
+      active: f.id === currentId,
+      glyph: icon(folderIconName(f.icon), { size: 13 }),
+    });
+    for (const child of folders.filter((c) => c.parentId === f.id)) addTree(child, depth + 1);
+  };
+  for (const r of roots) addTree(r, 0);
   placePop(pop, anchor, "start");
   closeOnOutsideClick(pop);
 }
 
-/**
- * 交给 agent：预填当前会话 / 新开一个会话。
- *
- * `title` 只用来预填「新开一个会话」的名字框；不给就从正文首行取（AI 出错记录那条出口）。
- * 顶上那一行勾选是**两个出口共用**的：勾上正文以 `/skill:diagnosing-bugs` 开头，点它不关菜单 ——
- * 先勾、再选去处。
- */
+export function sortMenu(anchor: HTMLElement, current: NotesSort, onPick: (s: NotesSort) => void): void {
+  closeNoteMenus();
+  const pop = markSurface(el("div", "note-handoff"), "menu");
+  const items: [NotesSort, string][] = [
+    ["updated", tr("按最近更新")],
+    ["created", tr("按创建时间")],
+    ["title", tr("按标题排序")],
+  ];
+  for (const [id, label] of items) {
+    menuItem(pop, label, "", () => onPick(id), { active: current === id });
+  }
+  placePop(pop, anchor, "end");
+  closeOnOutsideClick(pop);
+}
+
+export function templateMenu(anchor: HTMLElement, onPick: (tpl: NoteTemplate) => void): void {
+  closeNoteMenus();
+  const pop = markSurface(el("div", "note-handoff"), "menu");
+  for (const tpl of noteTemplates()) {
+    menuItem(pop, tpl.label, tpl.hint, () => onPick(tpl), { glyph: icon(tpl.icon, { size: 13 }) });
+  }
+  placePop(pop, anchor, "end");
+  closeOnOutsideClick(pop);
+}
+
+export function moreMenu(
+  anchor: HTMLElement,
+  opts: { onCopyMd: () => void; onExportHtml?: () => void; onArchive?: () => void; onTrash?: () => void },
+): void {
+  closeNoteMenus();
+  const pop = markSurface(el("div", "note-handoff"), "menu");
+  menuItem(pop, tr("复制 Markdown"), tr("含待办、提示块与附件路径"), opts.onCopyMd, {
+    glyph: icon("fileText", { size: 13 }),
+  });
+  if (opts.onExportHtml) {
+    menuItem(pop, tr("导出 HTML"), tr("生成净化后的单篇网页文档"), opts.onExportHtml, {
+      glyph: icon("file", { size: 13 }),
+    });
+  }
+  if (opts.onArchive || opts.onTrash) pop.append(el("div", "note-menu-sep"));
+  if (opts.onArchive) menuItem(pop, tr("归档笔记"), "", opts.onArchive, { glyph: icon("archive", { size: 13 }) });
+  if (opts.onTrash) menuItem(pop, tr("移入垃圾箱"), "", opts.onTrash, { glyph: icon("trash", { size: 13 }) });
+  placePop(pop, anchor, "end");
+  closeOnOutsideClick(pop);
+}
+
 export function handoffMenu(
   anchor: HTMLElement,
   text: string,

@@ -153,9 +153,34 @@ html[data-ui="mac"] ::selection {
 /* 强调色实底的气泡（对话里的用户消息）里反过来用：底色块 + 强调色字，
    否则选中区与气泡底色是同一个颜色。内网通「我发的」气泡在它自己的 peer.css 里
    有同一条规则（那份文档不加载本文件）。 */
-html[data-ui="mac"] :is(.msg.user .body, .lan-va-bar .lan-subtabs .chip.on, .lan-qchip.on, .lan-pub-row.sel)::selection,
 html[data-ui="mac"]
-  :is(.msg.user .body, .lan-va-bar .lan-subtabs .chip.on, .lan-qchip.on, .lan-pub-row.sel)
+  :is(
+    .msg.user .body,
+    .lan-va-bar .lan-subtabs .chip.on,
+    .lan-qchip.on,
+    .lan-pub-row.sel,
+    .nc-tag-pill.on,
+    .nc-seg-btn.on,
+    .note-handoff button:hover,
+    .note-handoff button.on,
+    .nc-slash-item:hover,
+    .nc-slash-item.on,
+    .tb-tab.on
+  )::selection,
+html[data-ui="mac"]
+  :is(
+    .msg.user .body,
+    .lan-va-bar .lan-subtabs .chip.on,
+    .lan-qchip.on,
+    .lan-pub-row.sel,
+    .nc-tag-pill.on,
+    .nc-seg-btn.on,
+    .note-handoff button:hover,
+    .note-handoff button.on,
+    .nc-slash-item:hover,
+    .nc-slash-item.on,
+    .tb-tab.on
+  )
   ::selection {
   background: var(--accent-ink);
   color: var(--accent);

@@ -135,18 +135,18 @@ check("workspaces：没有文件（首次运行）照常写", () => {
   assert.equal(saved.groups.length, 1);
 });
 
-// 3. bug-notes.json -------------------------------------------------------
-check("notes：读失败时不回写，而且告诉调用方没存上", () => {
+// 3. notes (v2 独立目录 + 兼容迁移保护) -----------------------------------------
+check("notes：旧 bug-notes.json 读失败时不迁移不回写，而且告诉调用方没存上", () => {
   const file = put(notesFile(), BAD);
   assert.deepEqual(listNotes(), []);
   assert.throws(() => saveNote({ title: "一条新记录" }), /这次改动没有保存/);
   assert.equal(read(file), BAD);
 });
-check("notes：没有文件（首次运行）照常写", () => {
+check("notes：没有文件（首次运行）照常写进 v2 独立目录与索引", () => {
   fs.rmSync(notesFile(), { force: true });
-  saveNote({ title: "一条新记录" });
-  const saved = JSON.parse(read(notesFile()));
-  assert.equal(saved.notes.length, 1);
+  const saved = saveNote({ title: "一条新记录" });
+  assert.ok(saved.id);
+  assert.equal(listNotes().length, 1);
   assert.equal(listNotes()[0].title, "一条新记录");
 });
 

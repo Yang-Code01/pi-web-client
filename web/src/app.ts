@@ -61,7 +61,7 @@ import { MailPanel } from "./mail.ts";
 import { MailConfirmDialog } from "./mailconfirm.ts";
 import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
-import { paintNotesBadge } from "./notes-badge.ts";
+import { paintNotesBadge, parseNotesFrame } from "./notes-badge.ts";
 import { paintReclaimBanner } from "./session-reclaim-banner.ts";
 import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
@@ -167,6 +167,7 @@ import type {
   ManageState,
   Me,
   Note,
+  NoteFolder,
   ModelInfo,
   PermissionMode,
   PreviewInfo,
@@ -735,9 +736,7 @@ export class App {
   private failToast: HTMLElement | null = null;
   private failToastTimer = 0;
   private notes: Note[] = [];
-  /** 新会话建好后要填进输入框的文字（「交给 agent → 新开会话」，不自动发送）。
-   *  它只属于「我自己刚建的那个会话」：面板一关（取消 / ✕ / Esc）或建会话失败就丢掉，
-   *  否则下一次打开的任何会话都会莫名其妙带上上一个会话的笔记。 */
+  private noteFolders: NoteFolder[] = [];
   private prefillNext: string | null = null;
   private sheet: HTMLElement | null = null;
   /** `.sheet-back` 宿主留白的缓存（同一扇宿主 + 同一视口宽度有效）：拖滑杆时每帧都过这条路径。 */
@@ -1723,7 +1722,7 @@ export class App {
     this.els.fs = fs;
     // D108：记录不跟会话绑定，所以它跟终端一样常显；计数只在 title 里。
     const notes = this.wideBtn(TOPBAR_ICON.notes, "bug", "notes-btn");
-    notes.title = tr("记录 bug / 变更 / 想法 / 杂事");
+    notes.title = tr("笔记");
     notes.dataset.act = "notes";
     notes.onclick = () => this.openNotes();
     this.els.notes = notes;
@@ -2712,7 +2711,7 @@ export class App {
           this.extMgr.extReloadPending = false;
           this.extMgr.loadExtInventory();
         }
-        if (Array.isArray(msg.notes)) this.setNotes(msg.notes as Note[]);
+        this.setNotes(parseNotesFrame(msg));
         // #86：断线重连时桥可能重启过，随手问的对话可能已经没了——重新问一次桥，它说什么就是什么。
         this.scratch.reconnect();
         // Badge: whether anything installed has an update (bridge caches this for 6 hours).
@@ -3238,13 +3237,13 @@ export class App {
         break;
       }
       case "notes":
-        this.setNotes((msg.notes ?? []) as Note[]);
+        this.setNotes(parseNotesFrame(msg));
         break;
       case "notes.saved":
-        this.notesSheet?.saved(msg);
+        this.notesSheet?.saved(msg as { note?: Note; error?: string });
         break;
       case "notes.shot":
-        this.notesSheet?.shot(msg);
+        this.notesSheet?.shot(msg as { id?: string; path?: string; shots?: string[]; error?: string });
         break;
       case "picli.start":
         // The two listings run in the background; only a user's command takes over the console.
@@ -8028,13 +8027,12 @@ export class App {
       const notesHost: NotesHost = {
         send: (msg) => this.socket.send(msg),
         notes: () => this.notes,
+        folders: () => this.noteFolders,
         prefill: (text, name) => this.prefill(text, name),
         newSessionWith: (text, name) => this.newSessionWith(text, name),
       };
       const sheet = new NotesSheet(notesHost);
-      sheet.onClose = () => {
-        this.notesSheet = null;
-      };
+      sheet.onClose = () => (this.notesSheet = null);
       sheet.mount(document.getElementById("app") ?? document.body);
       this.notesSheet = sheet;
       sheet.setFailures(this.fails.failLedger);
@@ -8048,16 +8046,15 @@ export class App {
     this.notesSheet.focusComposer();
   }
 
-  private setNotes(notes: Note[]): void {
-    this.notes = notes;
-    this.notesSheet?.setNotes(notes);
+  private setNotes(p: { notes?: Note[]; folders?: NoteFolder[] }): void {
+    if (!p.notes) return;
+    this.notes = p.notes;
+    if (p.folders) this.noteFolders = p.folders;
+    if (p.folders) this.notesSheet?.setFolders(p.folders);
+    this.notesSheet?.setNotes(p.notes);
     paintNotesBadge(this.els.notes, this.notes);
   }
-
-  /**
-   * 「交给 agent → 预填到当前会话」：只填，不发送。
-   * #487：`name` 只在回退去建新会话时有用（没有当前会话），有会话就只填文字。
-   */
+  /** 交给 agent → 预填到当前会话（只填不发送；name 仅用于回退新建会话）。 */
   private prefill(text: string, name?: string): void {
     if (!this.textarea || !this.currentId) {
       this.newSessionWith(text, name);

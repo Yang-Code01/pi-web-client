@@ -9,7 +9,7 @@ export const TOPBAR_ICON = {
   artifacts: "layers",
   terminal: "terminal",
   files: "folder",
-  notes: "bug",
+  notes: "notebook",
   peer: "users",
   learning: "book",
   scratch: "bubble",

@@ -1,17 +1,21 @@
-import type { NoteKind, NotesLayout } from "../types.ts";
+/** 笔记面板的本地记忆：兼容读取旧 `notes.memory`（kind/view/sel）并扩展为 v2 导航/密度/排序/抽屉状态。 */
+import type { NotesLayout } from "../types.ts";
+import type { NotesDensity, NotesNavKey, NotesSort } from "./model.ts";
 
-/** 左栏在看哪一堆：在列表里 / 归档 / 垃圾箱 / AI 出错记录（只读，不算笔记）。 */
+/** 保留旧导出名以防别处引用。 */
 export type NotesView = "active" | "archived" | "trash" | "failures";
 
 export interface NotesMemory {
-  kind: NoteKind;
-  view: NotesView;
+  nav: NotesNavKey;
   sel: string | null;
+  sort: NotesSort;
+  density: NotesDensity;
+  infoOpen: boolean;
+  expanded: Record<string, boolean>;
 }
 
 const LAYOUT_KEY: Record<keyof NotesLayout, string> = { nav: "notes.nav", list: "notes.list" };
 const MEMORY_KEY = "notes.memory";
-const VIEWS: NotesView[] = ["active", "archived", "trash", "failures"];
 
 export function readLayout(): NotesLayout {
   const read = (key: string, ok: string[], fallback: string): string => {
@@ -28,7 +32,6 @@ export function readLayout(): NotesLayout {
   };
 }
 
-/** 保存布局；记住了就记住了，隐私模式下写不进去也不是错。 */
 export function writeLayout(layout: NotesLayout): void {
   try {
     localStorage.setItem(LAYOUT_KEY.nav, layout.nav);
@@ -38,22 +41,40 @@ export function writeLayout(layout: NotesLayout): void {
   }
 }
 
-/** 面板上次的样子（#510）：分区、去向、选中的记录。 */
-export function readMemory(kinds: readonly string[]): NotesMemory {
-  const fallback: NotesMemory = { kind: "bug", view: "active", sel: null };
+export function readMemory(): NotesMemory {
+  const fallback: NotesMemory = {
+    nav: "all",
+    sel: null,
+    sort: "updated",
+    density: "card",
+    infoOpen: false,
+    expanded: { bug: true },
+  };
   try {
     const raw = localStorage.getItem(MEMORY_KEY);
     if (!raw) return fallback;
-    const v = JSON.parse(raw) as Partial<Record<keyof NotesMemory, unknown>>;
-    const kind = kinds.includes(String(v.kind)) ? (v.kind as NoteKind) : fallback.kind;
-    const view = VIEWS.find((x) => x === v.view) ?? fallback.view;
-    return { kind, view, sel: typeof v.sel === "string" ? v.sel : null };
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    let nav: NotesNavKey = fallback.nav;
+    if (typeof v.nav === "string") nav = v.nav as NotesNavKey;
+    else if (v.view === "archived" || v.view === "trash" || v.view === "failures") nav = v.view;
+    else if (typeof v.kind === "string") nav = `folder:${v.kind}`;
+    const sort: NotesSort = v.sort === "created" || v.sort === "title" ? v.sort : "updated";
+    const density: NotesDensity = v.density === "compact" ? "compact" : "card";
+    const expanded =
+      v.expanded && typeof v.expanded === "object" ? (v.expanded as Record<string, boolean>) : { bug: true };
+    return {
+      nav,
+      sel: typeof v.sel === "string" ? v.sel : null,
+      sort,
+      density,
+      infoOpen: Boolean(v.infoOpen),
+      expanded,
+    };
   } catch {
     return fallback;
   }
 }
 
-/** 记住面板的样子；隐私模式下写不进去也不是错。 */
 export function writeMemory(memory: NotesMemory): void {
   try {
     localStorage.setItem(MEMORY_KEY, JSON.stringify(memory));

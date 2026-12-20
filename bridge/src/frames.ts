@@ -19,6 +19,9 @@ type E2eServerFrame = E2eName<
 >;
 /** 页面 → 桥：列表 / 读一条 / 存 / 删 / 改组名 / 跑 / 记结果 / 批量发布。 */
 type E2eClientFrame = E2eName<"delete" | "group.rename" | "list" | "publish" | "read" | "record" | "run" | "save">;
+type NoteName<S extends string> = `notes.${S}`;
+type NoteClientFrame = NoteName<"asset.remove" | "delete" | "folder.delete" | "folder.save" | "life" | "list" | "move">;
+type NoteClientFrame2 = NoteName<"pin" | "purge" | "save" | "shot" | "shot.remove" | "status" | "tags">;
 // ── 下行：桥 → 页面 ─────────────────────────────────────────────────────────────
 
 /** 桥能发给页面的全部帧。与 `bridge/src/index.ts`、`bridge/src/sessions.ts` 的 `emitWs` 对齐。 */
@@ -248,14 +251,8 @@ export type ClientFrameType =
   | "mkdir"
   | "mkfile"
   | "models"
-  | "notes.delete"
-  | "notes.life"
-  | "notes.list"
-  | "notes.purge"
-  | "notes.save"
-  | "notes.shot"
-  | "notes.shot.remove"
-  | "notes.status"
+  | NoteClientFrame
+  | NoteClientFrame2
   | "notify.set"
   | "open.script"
   | "passphrase.get"

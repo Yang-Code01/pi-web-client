@@ -14,28 +14,20 @@ import { matchBlock, matchInline, type BlockHit } from "../md-input.ts";
 import { fenceLanguage, hasAnyStructure, sanitizeRich, textToRich } from "./rich.ts";
 import { applyInlineStyle } from "./inline-style.ts";
 import { appZoom, markSurface, mountOverlay } from "../modal.ts";
-
-const SIZES: [string, string][] = [
-  ["1em", "正常"],
-  ["1.15em", "稍大"],
-  ["1.3em", "大"],
-  ["1.5em", "更大"],
-  ["1.75em", "很大"],
-  ["2em", "最大"],
-];
-
-const COLORS = [
-  "#e5484d",
-  "#f76b15",
-  "#ffb224",
-  "#30a46c",
-  "#0ea5e9",
-  "#3e63dd",
-  "#8e4ec6",
-  "#e93d82",
-  "#8b8d98",
-  "#f5f5f5",
-];
+import {
+  bindDropFiles,
+  calloutHtml,
+  canOpenSlashAt,
+  detailsHtml,
+  handleBlockClick,
+  handleTaskEnter,
+  todoListHtml,
+  tryConvertTaskBlock,
+} from "./editor-blocks.ts";
+import { EditorFloatBar } from "./editor-float.ts";
+import { rangeAtOffsets, textOffset } from "./editor-range.ts";
+import { SlashMenu } from "./editor-slash.ts";
+import { openColorPop, openMorePop, openSizePop, type ToolbarPopHost } from "./editor-toolbar.ts";
 
 export interface RichEditorOptions {
   /** `contenteditable` 的正文元素（已经在 DOM 里）。 */
@@ -52,6 +44,10 @@ export interface RichEditorOptions {
   tools?: string[];
   /** 普通段落里按回车：调用方接管（内网通用来发送）。列表 / 引用 / 代码块里仍续块。 */
   onEnter?: () => void;
+  /** 启用块扩展（待办 / Callout / 折叠块 / `/` 斜杠菜单 / 浮动格式条）。缺省在未限制 tools 时启用。 */
+  enableBlocks?: boolean;
+  /** `/` 菜单点「插入图片」时触发。 */
+  onInsertImage?: () => void;
 }
 
 export class RichEditor {
@@ -62,6 +58,9 @@ export class RichEditor {
   private readonly onFiles: ((files: File[]) => void) | null;
   private readonly tools: Set<string> | null;
   private readonly onEnter: (() => void) | null;
+  private readonly blocksOn: boolean;
+  private readonly slash: SlashMenu | null;
+  private readonly floatBar: EditorFloatBar | null;
   /** 块级替换的一次性撤销：原生撤销栈不认 `replaceWith`，转换后立刻 Ctrl+Z 由这里接管。 */
   private undo: { parent: Node; next: Node | null; original: Element; created: Element[] } | null = null;
   private savedRange: Range | null = null;
@@ -88,6 +87,17 @@ export class RichEditor {
     this.tools = opts.tools ? new Set(opts.tools) : null;
     this.onEnter = opts.onEnter ?? null;
     this.say = opts.say ?? (() => {});
+    this.blocksOn = opts.enableBlocks ?? !this.tools;
+    this.slash = this.blocksOn
+      ? new SlashMenu({ insertBlock: (html) => this.insertBlockHtml(html), onImage: opts.onInsertImage })
+      : null;
+    this.floatBar = this.blocksOn
+      ? new EditorFloatBar(this.body, {
+          exec: (cmd) => this.exec(cmd),
+          insertHtml: (html) => this.insertHtml(html),
+          changed: () => this.onChange(),
+        })
+      : null;
     this.body.setAttribute("contenteditable", "true");
     this.body.spellcheck = false;
     this.body.classList.add("rich");
@@ -96,10 +106,17 @@ export class RichEditor {
     // 不补这一下，最后上屏的那句永远不算「改过」，停手自动保存 / 关面板时就丢了。
     this.body.addEventListener("compositionend", () => this.afterInput());
     this.body.addEventListener("keydown", (ev) => this.onKeydown(ev));
-    this.body.addEventListener("keyup", () => this.saveRange());
+    this.body.addEventListener("keyup", (ev) => {
+      this.saveRange();
+      this.maybeOpenSlash(ev);
+    });
     this.body.addEventListener("mouseup", () => this.saveRange());
+    this.body.addEventListener("click", (ev) => {
+      if (this.blocksOn && handleBlockClick(ev, this.body)) this.onChange();
+    });
     this.body.addEventListener("blur", () => this.saveRange());
     this.body.addEventListener("paste", (ev) => this.onPaste(ev));
+    bindDropFiles(this.body, this.onFiles);
     this.buildToolbar();
     // 空正文也得有个段落：contenteditable 直接打字会落成裸文本节点，块级规则就找不到 block 了。
     this.ensureBlock();
@@ -124,7 +141,7 @@ export class RichEditor {
       let last = 0;
       for (let match = token.exec(text.data); match; match = token.exec(text.data)) {
         if (match.index > last) fragment.append(document.createTextNode(text.data.slice(last, match.index)));
-        fragment.append(this.atomicToken(match[1]!, tokenLabel?.(match[1]!) ?? tr("附件")));
+        fragment.append(this.atomicToken(match[1], tokenLabel?.(match[1]) ?? tr("附件")));
         last = match.index + match[0].length;
       }
       if (last < text.data.length) fragment.append(document.createTextNode(text.data.slice(last)));
@@ -191,7 +208,30 @@ export class RichEditor {
   destroy(): void {
     document.removeEventListener("mousedown", this.onOutside, true);
     document.removeEventListener("keydown", this.onDocKey, true);
+    this.slash?.close();
+    this.floatBar?.destroy();
     this.closePop();
+  }
+
+  /** 在当前光标块后插入一段块级 HTML（待办 / Callout / 折叠块 / 内嵌图）。 */
+  insertBlockHtml(html: string): void {
+    const frag = parseHtml(sanitizeRich(html));
+    const block = this.caretBlock();
+    if (block && block !== this.body && block.parentNode === this.body) block.after(frag);
+    else this.body.append(frag);
+    this.ensureBlock();
+    this.saveRange();
+    this.onChange();
+  }
+
+  private maybeOpenSlash(ev: KeyboardEvent): void {
+    if (!this.slash || ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const range = this.range();
+    const block = range?.collapsed ? this.caretBlock() : null;
+    if (!block || !range || block.tagName === "PRE" || this.body.contentEditable === "false") return;
+    const caret = textOffset(block, range.startContainer, range.startOffset);
+    const text = (block.textContent ?? "").replace(/\u00a0/g, " ");
+    if (caret !== null && canOpenSlashAt(text, caret)) this.slash.open(range.getBoundingClientRect(), true);
   }
 
   // ---------------------------------------------------------------- 选区
@@ -266,7 +306,7 @@ export class RichEditor {
 
   private tryBlock(): void {
     const range = this.range();
-    if (!range || !range.collapsed) return;
+    if (!range?.collapsed) return;
     const block = this.topBlock(range.startContainer);
     // 裸文本节点 / 整个 body 都不当 block：块级替换必须落在一个段落上。
     if (!block || block === this.body || !(block instanceof HTMLElement) || block.tagName === "PRE") return;
@@ -274,6 +314,7 @@ export class RichEditor {
     if (caret === null) return;
     // contenteditable 把行尾空格存成 &nbsp;：判定前统一回普通空格（长度不变，偏移还能用）。
     const text = (block.textContent ?? "").replace(/\u00a0/g, " ");
+    if (this.blocksOn && tryConvertTaskBlock(block, text, caret, (b, c) => this.dropPrefix(b, c))) return;
     const hit = matchBlock(text, caret);
     if (hit) this.replaceWithBlock(block, hit);
   }
@@ -317,7 +358,7 @@ export class RichEditor {
 
   private tryInline(): void {
     const range = this.range();
-    if (!range || !range.collapsed) return;
+    if (!range?.collapsed) return;
     const block = this.topBlock(range.startContainer);
     if (!block || !(block instanceof HTMLElement) || block.tagName === "PRE") return;
     if (this.inCode(range.startContainer, block)) return;
@@ -365,7 +406,7 @@ export class RichEditor {
   private restoreUndo(): void {
     const u = this.undo;
     this.undo = null;
-    if (!u || !u.created.every((n) => n.isConnected)) return;
+    if (!u?.created.every((n) => n.isConnected)) return;
     const clone = u.original.cloneNode(true) as Element;
     for (const n of u.created) n.remove();
     const anchor = u.next && u.next.parentNode === u.parent ? u.next : null;
@@ -377,7 +418,7 @@ export class RichEditor {
   /** 光标所在块如果整行就是 ``` / ```ts，返回语言（可能为空串）；否则 null。 */
   private fenceAtCaret(): string | null {
     const range = this.range();
-    if (!range || !range.collapsed) return null;
+    if (!range?.collapsed) return null;
     let node: Node | null = range.startContainer;
     while (node && node.parentNode !== this.body) node = node.parentNode;
     if (!node || !(node instanceof HTMLElement)) return null;
@@ -386,6 +427,11 @@ export class RichEditor {
   }
 
   private onKeydown(ev: KeyboardEvent): void {
+    if (this.slash?.handleKey(ev)) return;
+    if (this.blocksOn && handleTaskEnter(ev, this.body)) {
+      this.onChange();
+      return;
+    }
     const mod = ev.ctrlKey || ev.metaKey;
     // 块级转换那一步：`replaceWith` 不进原生撤销栈，转换后立刻 Ctrl+Z 由快照接管。
     if (mod && !ev.shiftKey && ev.key.toLowerCase() === "z" && this.undo) {
@@ -570,7 +616,7 @@ export class RichEditor {
       s.className = "tb-sep";
       return s;
     };
-    const parts: Array<HTMLElement | "sep"> = [];
+    const parts: (HTMLElement | "sep")[] = [];
     const add = (id: string, el: HTMLElement): void => {
       if (keep(id)) parts.push(el);
     };
@@ -629,6 +675,21 @@ export class RichEditor {
       "quote",
       btn("❝", tr("引用"), () => this.toggleBlock("blockquote"), "tb-wide"),
     );
+    if (this.blocksOn) {
+      gap();
+      add(
+        "todo",
+        btn("checklist", tr("待办事项"), () => this.insertBlockHtml(todoListHtml())),
+      );
+      add(
+        "callout",
+        btn("alert", tr("提示块 Callout"), () => this.insertBlockHtml(calloutHtml("info"))),
+      );
+      add(
+        "details",
+        btn("chevron", tr("折叠块"), () => this.insertBlockHtml(detailsHtml())),
+      );
+    }
 
     const grow = document.createElement("div");
     grow.className = "grow";
@@ -666,56 +727,24 @@ export class RichEditor {
     this.pop = null;
   }
 
+  private popHost(): ToolbarPopHost {
+    return {
+      openPop: (a, n) => this.openPop(a, n),
+      closePop: () => this.closePop(),
+      wrapInline: (p, v) => this.wrapInline(p, v),
+      exec: (cmd) => this.exec(cmd),
+      makeCode: () => this.makeCode(),
+      insertTable: () => this.insertHtml(this.tableHtml()),
+      toggleBlock: (tag) => this.toggleBlock(tag),
+    };
+  }
+
   private openSize(anchor: HTMLElement): void {
-    const pop = document.createElement("div");
-    for (const [value, label] of SIZES) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "tb-size";
-      b.textContent = tr(label);
-      b.style.fontSize = value;
-      b.onclick = () => {
-        this.closePop();
-        this.wrapInline("font-size", value);
-      };
-      pop.append(b);
-    }
-    this.openPop(anchor, pop);
+    openSizePop(anchor, this.popHost());
   }
 
   private openColor(anchor: HTMLElement): void {
-    const pop = document.createElement("div");
-    let prop: "color" | "background-color" = "color";
-    const tabs = document.createElement("div");
-    tabs.className = "tb-tabs";
-    const grid = document.createElement("div");
-    grid.className = "tb-colors";
-    const tab = (id: "color" | "background-color", label: string): HTMLButtonElement => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = `tb-tab${prop === id ? " on" : ""}`;
-      b.textContent = label;
-      b.onclick = () => {
-        prop = id;
-        for (const other of tabs.children) other.classList.toggle("on", other === b);
-      };
-      return b;
-    };
-    tabs.append(tab("color", tr("文字色")), tab("background-color", tr("底色")));
-    for (const color of COLORS) {
-      const sw = document.createElement("button");
-      sw.type = "button";
-      sw.className = "tb-swatch";
-      sw.style.background = color;
-      sw.title = color;
-      sw.onclick = () => {
-        this.closePop();
-        this.wrapInline(prop, color);
-      };
-      grid.append(sw);
-    }
-    pop.append(tabs, grid);
-    this.openPop(anchor, pop);
+    openColorPop(anchor, this.popHost());
   }
 
   /** 插一张两列空表：表头文字跟着界面语言走，所以在这里拼而不是模块常量。 */
@@ -725,79 +754,13 @@ export class RichEditor {
   }
 
   private openMore(anchor: HTMLElement): void {
-    const pop = document.createElement("div");
-    pop.className = "tb-pop tb-more";
-    const item = (label: string, run: () => void): HTMLElement => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "tb-more-item";
-      b.textContent = label;
-      b.onclick = () => {
-        this.closePop();
-        run();
-      };
-      return b;
-    };
-    pop.append(
-      item(tr("字号"), () => this.openSize(anchor)),
-      item(tr("文字颜色 / 底色"), () => this.openColor(anchor)),
-      item(tr("符号列表"), () => this.exec("insertUnorderedList")),
-      item(tr("编号列表"), () => this.exec("insertOrderedList")),
-      item(tr("代码块"), () => this.makeCode()),
-      item(tr("插入表格"), () => this.insertHtml(this.tableHtml())),
-      item(tr("分隔线"), () => this.exec("insertHorizontalRule")),
-      item(tr("引用"), () => this.toggleBlock("blockquote")),
-      item(tr("清除格式"), () => this.exec("removeFormat")),
-    );
-    this.openPop(anchor, pop);
+    openMorePop(anchor, this.popHost());
   }
 }
 
 /** 纯文本 → 段落；每行一个 `<p>`（编辑器里直接粘日志用）。 */
 function escapeLines(text: string): string {
   return textToRich(text);
-}
-
-/** 光标在块内的字符偏移（只看文字节点；光标在元素层时按子节点累计）。 */
-function textOffset(block: Element, node: Node, offset: number): number | null {
-  if (!block.contains(node)) return null;
-  if (node.nodeType === Node.TEXT_NODE) {
-    let total = 0;
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const t = walker.currentNode as Text;
-      if (t === node) return total + offset;
-      total += t.data.length;
-    }
-    return null;
-  }
-  if (node === block) {
-    let total = 0;
-    for (let i = 0; i < offset && i < block.childNodes.length; i++)
-      total += block.childNodes[i].textContent?.length ?? 0;
-    return total;
-  }
-  return null;
-}
-
-/** 把块内 [from, to) 的字符位置变成 DOM Range（跨多个文本节点也行）。 */
-function rangeAtOffsets(block: Element, range: Range, from: number, to: number): boolean {
-  let total = 0;
-  let start: { node: Text; offset: number } | null = null;
-  let end: { node: Text; offset: number } | null = null;
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const t = walker.currentNode as Text;
-    const next = total + t.data.length;
-    if (!start && from >= total && from <= next) start = { node: t, offset: from - total };
-    if (!end && to >= total && to <= next) end = { node: t, offset: to - total };
-    total = next;
-    if (start && end) break;
-  }
-  if (!start || !end) return false;
-  range.setStart(start.node, start.offset);
-  range.setEnd(end.node, end.offset);
-  return true;
 }
 
 /** 本文件不写 innerHTML（仓库规矩：见 web/src/md.ts 抬头）：解析完再挂节点。 */
