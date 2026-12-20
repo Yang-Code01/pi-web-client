@@ -18,7 +18,16 @@ import { runPiCli } from "./picli.ts";
 import type { PeerHost } from "./peer.ts";
 import { extractPayload, safeName, writePayload, zipDirectory } from "./market-zip.ts";
 import { normalizeGitRef, type MarketGitRef } from "./market-git.ts";
-import { dropLedger, installedAll, marketRoot, putLedger, writeMeta, type InstalledRecord } from "./market-store.ts";
+import {
+  dropLedger,
+  installedAll,
+  ledgerOwnsTarget,
+  marketRoot,
+  putLedger,
+  targetPresent,
+  writeMeta,
+  type InstalledRecord,
+} from "./market-store.ts";
 import { installE2eCase, normalizeE2e, packE2eCase, removeE2eCase, type MarketE2e } from "./market-e2e.ts";
 import { installGitSkill } from "./market-git-install.ts";
 import { listGitCatalog } from "./market-git-catalog.ts";
@@ -109,6 +118,8 @@ export interface MarketItem extends MarketRecord {
   needsVars: boolean;
   /** 已装 git 技能来自镜像（可能陈旧）或本地缓存（离线，可能不是最新）。 */
   gitStale?: "mirror" | "offline";
+  /** 本地已有同名技能目录（未必是市场装的那份），供页面阻止直接安装。 */
+  localExists?: boolean;
 }
 export interface MarketList {
   items: MarketItem[];
@@ -123,6 +134,16 @@ const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const sha = (buf: Buffer): string => crypto.createHash("sha256").update(buf).digest("hex");
 const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id}`;
+
+function skillExistsLocally(id: string, cwd: string | null): boolean {
+  try {
+    const name = safeName(id);
+    const roots = [marketRoot("global", cwd), ...(cwd ? [marketRoot("project", cwd)] : [])];
+    return roots.some((root) => targetPresent(path.join(root, "skills", name)));
+  } catch {
+    return false;
+  }
+}
 
 /** 比较 (version, at)，墓碑与公告共用一个单调序（D248 R7）。 */
 function rank(r: { version: number; at: number }): [number, number] {
@@ -316,6 +337,7 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       needsNetwork: rec.delivery === "source-ref" || isGit || rec.requiresNetwork === true,
       needsVars,
       ...(gitStale ? { gitStale } : {}),
+      localExists: rec.type === "skill" && skillExistsLocally(rec.id, cwd),
     });
   }
   await Promise.all(
@@ -654,6 +676,12 @@ export async function marketInstall(
     } else if (item.type === "skill") {
       const files = extractPayload(zip);
       if (!files.size) return { ok: false, error: "payload/ 里没有文件" };
+      if (targetPresent(installedPath) && !ledgerOwnsTarget(cwd, publisher, id, installedPath)) {
+        return {
+          ok: false,
+          error: `已经有同名技能：${installedPath}（不是本市场安装的；请先手动移除或重命名）`,
+        };
+      }
       fs.rmSync(installedPath, { recursive: true, force: true });
       writePayload(files, installedPath);
     } else if (item.type === "extension" && item.delivery === "source-ref") {
@@ -723,6 +751,7 @@ function itemToRecord(item: MarketItem): MarketRecord {
     needsNetwork: _n,
     needsVars: _nv,
     gitStale: _gs,
+    localExists: _le,
     ...rec
   } = item;
   return rec;

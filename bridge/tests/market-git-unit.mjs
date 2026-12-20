@@ -318,3 +318,35 @@ test("marketInstall: git 载体不可达且无本地缓存时给出明确错误�
   assert.equal(res.ok, false);
   assert.match(res.error ?? "", /git 载体都拉不到/);
 });
+
+test("marketList / marketInstall: 本地已有同名技能时标 localExists，且安装拒绝覆盖", async () => {
+  const localDir = path.join(stateRoot, "market-home", "skills", "git-skill");
+  fs.rmSync(localDir, { recursive: true, force: true });
+  fs.mkdirSync(localDir, { recursive: true });
+  const original = "手工放的技能\n";
+  fs.writeFileSync(path.join(localDir, "SKILL.md"), original);
+  try {
+    const rec = { ...GIT_REC, git: { url: "http://127.0.0.1:1/no-such-git-repo.git", commit: COMMIT } };
+    const { host } = fakeHost({
+      schema: "pi-lan-market/1",
+      proto: 1,
+      nodeId: SELF,
+      nickname: "小 A",
+      hostname: "host-a",
+      generatedAt: Date.now(),
+      published: [rec],
+      tombstones: [],
+      blobs: [],
+    });
+    const list = await marketList(host, stateRoot);
+    const item = list.items.find((x) => x.id === "git-skill");
+    assert.equal(item.localExists, true, "本地已有同名目录要标出来");
+    assert.equal(item.installed, false, "不在账本里不算市场已安装");
+    const res = await marketInstall(host, { cli: "pi" }, stateRoot, SELF, "git-skill", "global", {});
+    assert.equal(res.ok, false);
+    assert.match(res.error ?? "", /已经有同名技能/);
+    assert.equal(fs.readFileSync(path.join(localDir, "SKILL.md"), "utf8"), original, "本地文件不能被覆盖");
+  } finally {
+    fs.rmSync(localDir, { recursive: true, force: true });
+  }
+});

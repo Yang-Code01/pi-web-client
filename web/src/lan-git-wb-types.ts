@@ -98,14 +98,14 @@ export interface ProbeResult {
 export interface GitStateBadgeMeta {
   label: string;
   short: string;
-  tone: "" | "ok" | "warn" | "danger" | "review" | "accent";
+  tone: "" | "ok" | "warn" | "danger" | "lan-review" | "accent";
 }
 
 export function stateMeta(state: SyncState | undefined): GitStateBadgeMeta {
   if (state === "diverged") return { label: tr("存在分歧 · 已拦截"), short: tr("冲突"), tone: "danger" };
   if (state === "ahead") return { label: tr("有未发布变更"), short: tr("可发布"), tone: "accent" };
   if (state === "behind") return { label: tr("远端领先"), short: tr("需拉取"), tone: "warn" };
-  if (state === "untracked") return { label: tr("首发 · 待建仓"), short: tr("首发"), tone: "review" };
+  if (state === "untracked") return { label: tr("首发 · 待建仓"), short: tr("首发"), tone: "lan-review" };
   if (state === "clean") return { label: tr("已与远端同步"), short: tr("已同步"), tone: "ok" };
   if (state === "archived") return { label: tr("已归档下架"), short: tr("已归档"), tone: "" };
   return { label: tr("待预检"), short: tr("待检"), tone: "" };

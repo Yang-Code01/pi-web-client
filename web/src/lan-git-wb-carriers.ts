@@ -35,12 +35,12 @@ function kvRow(k: string, v: string): HTMLElement {
 function carrierDot(c: CarrierRepoStatus): string {
   if (c.status === "offline") return "danger";
   if (c.status === "lag") return "warn";
-  if (c.status === "missing") return "review";
+  if (c.status === "missing") return "lan-review";
   return "ok";
 }
 
 function buildMirrorMetaBadge(c: CarrierRepoStatus): HTMLElement {
-  if (c.status === "missing") return makeBadge(tr("未建 Mirror"), "review");
+  if (c.status === "missing") return makeBadge(tr("未建 Mirror"), "lan-review");
   if (c.status === "offline") return makeBadge(tr("离线"), "danger");
   if (c.lag > 0) return makeBadge(tr("滞后 {p1} commits", { p1: c.lag }), "warn");
   return makeBadge(tr("已一致"), "ok");
