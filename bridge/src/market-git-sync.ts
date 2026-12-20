@@ -12,6 +12,7 @@ import path from "node:path";
 import { isIgnoredSkillFile, isProtectedRepoFile, normalizeRelPath } from "./market-git-bindings.ts";
 import { runGit, runGitBuffer } from "./market-git-remote.ts";
 import { updateSkillFrontmatter, type SkillMarketFields } from "./market-git-skill.ts";
+import { frontmatter } from "./skills.ts";
 
 export type SyncState = "untracked" | "clean" | "ahead" | "behind" | "diverged" | "archived";
 export type FileChangeStatus = "A" | "M" | "D" | "C" | "S" | "I";
@@ -42,6 +43,18 @@ export interface DirSnapshot {
 const MAX_FILES = 1000;
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 const MAX_DIFF_LINES = 400;
+
+/** 文本快照统一成 LF，与 git 对象库的规范化形式对齐（Windows CRLF 工作区不再被误判为改动）。 */
+function canonicalText(buf: Buffer): Buffer {
+  if (isBinaryBuf(buf) || buf.indexOf(13) < 0) return buf;
+  const out = Buffer.allocUnsafe(buf.length);
+  let w = 0;
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 13 && buf[i + 1] === 10) continue;
+    out[w++] = buf[i]!;
+  }
+  return out.subarray(0, w);
+}
 
 function walkDir(rootDir: string, curDir: string, snap: DirSnapshot): void {
   let entries: fs.Dirent[];
@@ -77,7 +90,7 @@ function walkDir(rootDir: string, curDir: string, snap: DirSnapshot): void {
     }
     const norm = normalizeRelPath(rawRel);
     if (!norm) continue;
-    snap.included.set(norm, fs.readFileSync(abs));
+    snap.included.set(norm, canonicalText(fs.readFileSync(abs)));
   }
 }
 
@@ -118,9 +131,44 @@ export async function snapshotCommit(cacheDir: string, commit: string): Promise<
     if (!rel || objType !== "blob" || mode === "120000" || isIgnoredSkillFile(rel)) continue;
     const blob = await runGitBuffer(["-C", cacheDir, "cat-file", "-p", oid]);
     if (blob.code !== 0) continue;
-    if (blob.stdout.length <= MAX_FILE_BYTES) out.set(rel, blob.stdout);
+    if (blob.stdout.length <= MAX_FILE_BYTES) out.set(rel, canonicalText(blob.stdout));
   }
   return out;
+}
+
+const PUBLISH_KEYS: (keyof SkillMarketFields)[] = ["name", "description", "category", "dependencies", "notes"];
+
+function publishDefaultMatches(key: keyof SkillMarketFields, value: string, id: string): boolean {
+  if (key === "category") return value === "其他";
+  if (key === "name") return value === id;
+  return !value;
+}
+
+/**
+ * 兼容旧版发布留下的本地 SKILL.md：commit 里是发布表单写入的 frontmatter，本地仍是发布前的写法。
+ * 仅当两边内容与市场元数据语义一致、只差序列化格式或默认字段时才判为等价。
+ */
+export function publishedSkillEquivalent(localBuf: Buffer, baseBuf: Buffer, id: string): boolean {
+  if (isBinaryBuf(localBuf) || isBinaryBuf(baseBuf)) return false;
+  const localText = localBuf.toString("utf8");
+  const baseText = baseBuf.toString("utf8");
+  const localFm = frontmatter(localText);
+  const baseFm = frontmatter(baseText);
+  const fields: SkillMarketFields = {};
+  for (const key of PUBLISH_KEYS) {
+    const lv = localFm[key];
+    const bv = baseFm[key];
+    if (bv !== undefined) fields[key] = bv;
+    if (lv === bv) continue;
+    if (lv === undefined && bv !== undefined && publishDefaultMatches(key, bv, id)) continue;
+    return false;
+  }
+  try {
+    const expected = canonicalText(Buffer.from(updateSkillFrontmatter(localText, fields), "utf8"));
+    return expected.equals(canonicalText(baseBuf));
+  } catch {
+    return false;
+  }
 }
 
 function isBinaryBuf(buf: Buffer | undefined): boolean {
@@ -221,6 +269,7 @@ export interface ThreeWayInput {
   hasBase: boolean;
   repoExists: boolean;
   remoteMoved: boolean;
+  skillId?: string;
 }
 
 function countLines(buf: Buffer | undefined): number {
@@ -295,9 +344,19 @@ function isConflictCase(hasBase: boolean, localSame: boolean, remoteSame: boolea
   return hasBase && !localSame && !remoteSame && remoteMoved;
 }
 
+function equivalentLocal(
+  input: ThreeWayInput,
+  rel: string,
+  b: Buffer | undefined,
+  l: Buffer | undefined,
+): Buffer | undefined {
+  if (rel !== "SKILL.md" || !input.hasBase || !b || !l || bufEq(l, b)) return l;
+  return publishedSkillEquivalent(l, b, input.skillId ?? "") ? b : l;
+}
+
 async function classifyPath(rel: string, input: ThreeWayInput): Promise<FileChangeItem | null> {
   const b = input.base.get(rel);
-  const l = input.local.get(rel);
+  const l = equivalentLocal(input, rel, b, input.local.get(rel));
   const r = input.remote.get(rel);
   if (bufEq(l, r)) return null;
   if (shouldProtect(rel, b, l, r)) return classifyProtected(rel);

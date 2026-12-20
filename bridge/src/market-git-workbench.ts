@@ -293,6 +293,7 @@ function resolveInspectTarget(
 
 async function computeInspectFiles(
   sourceDir: string,
+  id: string,
   cacheDir: string,
   baseCommit: string,
   remoteHead: string,
@@ -314,6 +315,7 @@ async function computeInspectFiles(
     hasBase,
     repoExists: Boolean(repo),
     remoteMoved,
+    skillId: id,
   });
   const state = computeSyncState({
     repoExists: Boolean(repo),
@@ -339,7 +341,14 @@ export async function inspectGitSkill(input: Record<string, unknown>): Promise<W
   const cacheDir = cacheKeyOf(cfg.org, target.id);
   const remote = await syncRemoteMeta(primary, cfg.org, target.id, branch, cacheDir, warnings);
   const baseCommit = baseCommitOf(target.sourceDir);
-  const diff = await computeInspectFiles(target.sourceDir, cacheDir, baseCommit, remote.remoteHead, primary?.repo);
+  const diff = await computeInspectFiles(
+    target.sourceDir,
+    target.id,
+    cacheDir,
+    baseCommit,
+    remote.remoteHead,
+    primary?.repo,
+  );
   const carriers = await Promise.all(
     rows.map((r) => carrierStatusOne(r, r === primary, cfg.org, target.id, branch, remote.remoteHead, cacheDir)),
   );
@@ -537,6 +546,7 @@ export async function pullGitSkill(input: Record<string, unknown>): Promise<{
     hasBase,
     repoExists: true,
     remoteMoved: !hasBase || baseCommit !== head,
+    skillId: id,
   });
   const conflicts = threeWay.files.filter((f) => f.status === "C").map((f) => f.path);
   if (conflicts.length) {
