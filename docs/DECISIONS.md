@@ -12051,3 +12051,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么值得打破零中心。** v1 的两条根基是零中心服务与零配置。这个方案两条都破（要 Gitea 常驻、每台安装机要访问 Gitea + 存 PAT），换的是 git 全套协作能力与「冲突解决从分发时挪回开发时」。团队场景下 Gitea 单机部署成本低（`bridge/src/git.ts` / `gitops.ts` 已有 git CLI 封装，git 依赖不是新负担）；单人自用场景继续用 v1，两条路并存互不影响。
 
 **验证。** `npm run test:market-git`（协议/存储、安装更新与离线缓存、假 Gitea 发布/mirror/枚举双写）；`npm run typecheck`（bridge/peer/web + size-budget + docs:check + i18n）；`npm run lint`。
+
+## D610 记录（bug）面板升级为通用笔记系统 v2：嵌套文件夹 + 标签 + 置顶 + 独立目录存储 + 扩展块编辑
+
+**背景。** 原记录面板（D95 / #486）以 bug 为中心（瓢虫图标、单文件 `bug-notes.json`、固定四类、每条强制带 `pending/done/dropped`、截图只能在底部独立展示），无法作为日常通用笔记系统使用；且 `notes-badge.ts` 未过滤归档/垃圾箱导致旧 `pending` 仍把顶栏染红。
+
+**决定。**
+- **组织结构**：智能视图（全部 / 置顶 / 待处理任务）+ 嵌套文件夹（预置 `inbox / bug / change / idea / chore`，删除文件夹只把笔记移回 `inbox`）+ 自由 `#标签` + 置顶分组；任务状态新增 `"none"`（普通笔记默认无状态，顶栏红点仅统计未归档、未删除的 `pending`）。
+- **独立存储与迁移**：`bridge/src/notes/*` 改为 `folders.json` + `index.json` + `items/<id>/{meta.json,body.html,assets/}`；首次检测到 `bug-notes.json` 且无 `.migrated-v2` 时先备份至 `.backup/bug-notes.v1.json.bak` 并幂等迁移（保留原 `id` 与截图），读失败期间拒绝覆盖写入，`index.json` 缺失可从 `items/` 重建；`bridge/src/notes.ts` 保留兼容 re-export。
+- **块编辑与兼容性**：在 `rich.ts` 白名单新增 `details / summary / aside[data-callout] / figure / figcaption / img`（`img` 仅允许同源 `/api/notes/asset?...`）与任务清单 `ul[data-type="task-list"] > li[data-checked]`，拆出 `/` 斜杠菜单与选区浮动格式条，保留内网通现有 `RichEditor` 契约与 `peer/src/note.ts` 记录包映射；顶栏图标换为手绘线性 `notebook`。
+- **代码拆分**：原 `notesheet.ts`（1846L→1282L）与 `editor.ts`（809L→760L）大幅瘦身并收紧 `size-budget.json`，新增 `bridge/src/notes/*` 与 `web/src/notes/*` 子模块均控制在 800 行以内。
+
+**验证。** `bridge/tests/notes-v2-store.mjs`、`npm run test:stateguard`、`web/tests/notes-rich-unit.mjs`（25 项）、`web/tests/md-input-unit.mjs`、`web/tests/peer-guard-unit.mjs`、`web/tests/handoff-skill-unit.mjs`、`npm run typecheck`（含 i18n / ui-style / viewport / theme / size-budget / docs:check）与 `npm run build`。
+

@@ -41,9 +41,15 @@ const ALLOWED = new Set([
   "span",
   "mark",
   "a",
+  "details",
+  "summary",
+  "aside",
+  "figure",
+  "figcaption",
+  "img",
 ]);
 
-const VOID = new Set(["br", "hr"]);
+const VOID = new Set(["br", "hr", "img"]);
 
 /** 会单独占一行的标签：透明容器里只要有它们，就不能把容器升成段落。 */
 const BLOCK_LEVEL = new Set([
@@ -64,6 +70,11 @@ const BLOCK_LEVEL = new Set([
   "tr",
   "th",
   "td",
+  "details",
+  "summary",
+  "aside",
+  "figure",
+  "figcaption",
 ]);
 /** 白名单外但按行分块的标签（浏览器 Ctrl+C 网页常产出 `<div>一行</div>`）。 */
 const BLOCKISH = new Set([
@@ -85,8 +96,6 @@ const BLOCKISH = new Set([
   "form",
   "fieldset",
   "legend",
-  "details",
-  "summary",
   "h4",
   "h5",
   "h6",
@@ -106,12 +115,11 @@ const DROP_WITH_CONTENT = new Set([
   "textarea",
   "title",
   "head",
-  "img",
 ]);
 
 const STYLE_PROPS = new Set(["color", "background-color", "font-size"]);
 
-const BLOCK_TAG = /<(p|br|h[1-6]|ul|ol|li|pre|blockquote|hr|table|thead|tbody|tr|th|td)\b[^>]*>/i;
+const BLOCK_TAG = /<(p|br|h[1-6]|ul|ol|li|pre|blockquote|hr|table|thead|tbody|tr|th|td|details|aside|figure)\b[^>]*>/i;
 /** 白名单外的块容器的开/闭标签：它们也是结构，只是要降级成 `<p>`。 */
 const BLOCKISH_TAG = new RegExp(`</?(?:${[...BLOCKISH].join("|")})\\b`, "i");
 /** 老 body 里只要有这些行内标签，也说明它已经是 HTML 了（否则 `<b>x</b>` 会被再转义一遍）。 */
@@ -169,23 +177,55 @@ function cleanStyle(raw: string): string {
   return out.join("; ");
 }
 
+function readAttr(raw: string, name: string): string | null {
+  const re = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i");
+  const m = re.exec(raw);
+  return m ? decode(m[2] ?? m[3] ?? "") : null;
+}
+
+const SAFE_ASSET_SRC = /^\/api\/notes\/asset\?note=[a-zA-Z0-9_-]{1,80}&id=[a-zA-Z0-9_-]{1,80}$/;
+const SAFE_ID = /^[a-zA-Z0-9_-]{1,80}$/;
+
+function sanitizeBlockAttrs(tag: string, raw: string, attrs: Record<string, string>): void {
+  if (tag === "ul" && readAttr(raw, "data-type") === "task-list") attrs["data-type"] = "task-list";
+  else if (tag === "li") {
+    const checked = readAttr(raw, "data-checked");
+    if (checked === "true" || checked === "false") attrs["data-checked"] = checked;
+  } else if (tag === "aside") {
+    const tone = readAttr(raw, "data-callout");
+    if (tone === "info" || tone === "warn" || tone === "danger") attrs["data-callout"] = tone;
+  } else if (tag === "details") {
+    if (/\bopen(?:\s|=|$)/i.test(raw)) attrs.open = "open";
+  } else if (tag === "figure") {
+    const aid = readAttr(raw, "data-asset-id");
+    if (aid && SAFE_ID.test(aid)) attrs["data-asset-id"] = aid;
+  } else if (tag === "img") {
+    const src = (readAttr(raw, "src") ?? "").trim();
+    if (SAFE_ASSET_SRC.test(src)) attrs.src = src;
+    const alt = (readAttr(raw, "alt") ?? "").slice(0, 200);
+    if (alt) attrs.alt = alt;
+    const aid = readAttr(raw, "data-asset-id");
+    if (aid && SAFE_ID.test(aid)) attrs["data-asset-id"] = aid;
+  }
+}
+
 function sanitizeAttrs(tag: string, raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
   if (tag === "span") {
-    const m = /\bstyle\s*=\s*("([^"]*)"|'([^']*)')/i.exec(raw);
-    const style = m ? cleanStyle(decode(m[2] ?? m[3] ?? "")) : "";
+    const styleRaw = readAttr(raw, "style");
+    const style = styleRaw ? cleanStyle(styleRaw) : "";
     if (style) attrs.style = style;
   } else if (tag === "a") {
-    const m = /\bhref\s*=\s*("([^"]*)"|'([^']*)')/i.exec(raw);
-    const href = decode(m ? (m[2] ?? m[3] ?? "") : "").trim();
+    const href = (readAttr(raw, "href") ?? "").trim();
     // 绝对 http(s) 与站内 `/` 路径（#511：输入规则认这两种）；其余协议（javascript: 等）一律丢掉。
     if (/^(https?:\/\/[^\s]+|\/[^\s]*)$/i.test(href)) attrs.href = href;
   } else if (tag === "code") {
     // 代码块的语言挂在 `class="language-xx"`（编辑器 makeCode 写，导出 Markdown 用）。
-    const m = /\bclass\s*=\s*("([^"]*)"|'([^']*)')/i.exec(raw);
-    const cls = m ? decode(m[2] ?? m[3] ?? "") : "";
+    const cls = readAttr(raw, "class") ?? "";
     const lang = /(?:^|\s)language-([a-z0-9+#.-]{1,20})/i.exec(cls);
     if (lang) attrs.class = `language-${lang[1]}`;
+  } else {
+    sanitizeBlockAttrs(tag, raw, attrs);
   }
   return attrs;
 }
@@ -240,8 +280,7 @@ export function sanitizeRich(html: string): string {
     if (DROP_WITH_CONTENT.has(name)) {
       // 压栈时记下原始标签名：`</head>` / `</script>` 得能对上。漏了名字的话 #drop 永远弹不出去，
       // append 会把**后面全部内容**一起扔掉（浏览器 Ctrl+C 出来的 html 自带 <html><head>…）。
-      // img / embed 没有闭合标签，不压栈，否则之后的正文全丢。
-      if (!selfClose && name !== "img" && name !== "embed") stack.push({ tag: "#drop", name, attrs: {}, children: [] });
+      if (!selfClose && name !== "embed") stack.push({ tag: "#drop", name, attrs: {}, children: [] });
       continue;
     }
 
@@ -257,6 +296,7 @@ export function sanitizeRich(html: string): string {
     }
 
     const node: RichNode = { tag: name, attrs: sanitizeAttrs(name, rawAttrs), children: [] };
+    if (name === "img" && !node.attrs.src) continue;
     append(node);
     const transparent = (name === "span" && !node.attrs.style) || (name === "a" && !node.attrs.href);
     if (transparent) {
@@ -482,6 +522,32 @@ export function richToMarkdown(html: string): string {
         case "ol":
           out += `${listOf(node, node.tag === "ul" ? "-" : "1.")}\n`;
           break;
+        case "aside": {
+          const tone = node.attrs["data-callout"];
+          const tag = tone === "danger" ? "CAUTION" : tone === "warn" ? "WARNING" : "NOTE";
+          const inner = blocks(node.children).trim();
+          out += `> [!${tag}]\n${inner
+            .split("\n")
+            .map((line) => `> ${line}`.trimEnd())
+            .join("\n")}\n\n`;
+          break;
+        }
+        case "details": {
+          const sum = node.children.find((c) => c.tag === "summary");
+          const rest = node.children.filter((c) => c !== sum);
+          const title = sum ? inline(sum.children).trim() : "";
+          out += `<details>\n<summary>${title}</summary>\n\n${blocks(rest).trim()}\n</details>\n\n`;
+          break;
+        }
+        case "figure": {
+          const img = node.children.find((c) => c.tag === "img");
+          if (img?.attrs.src) out += `![${img.attrs.alt ?? ""}](${img.attrs.src})\n\n`;
+          else out += blocks(node.children, listStyle);
+          break;
+        }
+        case "img":
+          if (node.attrs.src) out += `![${node.attrs.alt ?? ""}](${node.attrs.src})\n\n`;
+          break;
         case "table":
           out += tableOf(node);
           break;
@@ -492,11 +558,19 @@ export function richToMarkdown(html: string): string {
     return out;
   };
 
-  const listOf = (node: RichNode, bullet: string): string =>
-    node.children
+  const listOf = (node: RichNode, bullet: string): string => {
+    const isTask = node.tag === "ul" && node.attrs["data-type"] === "task-list";
+    return node.children
       .filter((c) => c.tag === "li")
-      .map((li) => `${bullet} ${inline(li.children).trim()}`)
+      .map((li) => {
+        if (isTask) {
+          const mark = li.attrs["data-checked"] === "true" ? "[x]" : "[ ]";
+          return `- ${mark} ${inline(li.children).trim()}`;
+        }
+        return `${bullet} ${inline(li.children).trim()}`;
+      })
       .join("\n");
+  };
 
   const tableOf = (node: RichNode): string => {
     const rows: string[] = [];
@@ -546,4 +620,16 @@ export function richToMarkdown(html: string): string {
   const tail = clean.slice(last);
   if (tail) stack[stack.length - 1].children.push({ tag: null, attrs: {}, children: [], text: decode(tail) });
   return root.children;
+}
+
+/** 统计待办清单项（`<li data-checked="true|false">`）。 */
+export function countTodos(html: string): { done: number; total: number } {
+  const re = /<li\b[^>]*data-checked="(true|false)"[^>]*>/gi;
+  let total = 0;
+  let done = 0;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    total += 1;
+    if (m[1].toLowerCase() === "true") done += 1;
+  }
+  return { done, total };
 }

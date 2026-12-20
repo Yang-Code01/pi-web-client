@@ -1062,30 +1062,15 @@ export interface GitHistory {
   fetchedAt: number;
 }
 
-/** 记录（D95）：bridge/src/notes.ts 的 Note 镜像，落在状态目录，不属于任何会话。 */
-export type NoteKind = "bug" | "change" | "idea" | "chore";
-export type NoteStatus = "pending" | "done" | "dropped";
-/** 已废弃：新旧面板都用「标题 + 长文」。字段留着只为读老数据不报错，读路径忽略它。 */
-export type NoteMode = "quick" | "form" | "long";
-
-/** 记录面板的折叠布局（D154 后续）：左边分区栏、中间列表栏各自可收成 44px 导轨 / 完全收起。 */
-export interface NotesLayout {
-  nav: "open" | "rail";
-  list: "open" | "closed";
-}
-export interface Note {
-  id: string;
-  kind: NoteKind;
-  status: NoteStatus;
-  /** 新写入的条目不再设置它；老条目可能还有值。 */
-  mode?: NoteMode;
-  title: string;
-  body: string;
-  /** 桥那台机器上的绝对路径（`/api/image?path=` 直接读）。 */
-  shots: string[];
-  createdAt: number;
-  updatedAt: number;
-  /** 归档 / 丢进垃圾箱的时间；都没有就是正常在列表里。 */
-  archivedAt: number | null;
-  deletedAt: number | null;
-}
+/** 笔记系统（v2）：定义已拆至 `web/src/notes/types.ts`。 */
+export type {
+  FolderIcon,
+  Note,
+  NoteAsset,
+  NoteFolder,
+  NoteKind,
+  NoteMode,
+  NoteOrigin,
+  NoteStatus,
+  NotesLayout,
+} from "./notes/types.ts";

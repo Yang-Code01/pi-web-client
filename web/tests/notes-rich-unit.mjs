@@ -9,6 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  countTodos,
   escapeHtml,
   fenceLanguage,
   hasAnyStructure,
@@ -203,4 +204,28 @@ test("导出 Markdown：删除线、下划线、链接、引用", () => {
   assert.match(md, /<u>下<\/u>/);
   assert.match(md, /\[链\]\(https:\/\/x\.test\)/);
   assert.match(md, /> 引/);
+});
+
+test("笔记 v2 块标签：待办 / Callout / 折叠块 / 同源内嵌图净化与 Markdown 导出", () => {
+  const html =
+    '<ul data-type="task-list"><li data-checked="true">已完成</li><li data-checked="false">待做</li></ul>' +
+    '<aside data-callout="warn"><p>注意</p></aside>' +
+    '<details open="open"><summary>日志</summary><p>详情</p></details>' +
+    '<figure data-asset-id="a1"><img src="/api/notes/asset?note=n1&amp;id=a1" alt="图" data-asset-id="a1"><figcaption>图</figcaption></figure>' +
+    '<img src="https://evil.example/x.png" alt="外链"><img src="javascript:alert(1)">';
+  const clean = sanitizeRich(html);
+  assert.match(clean, /data-type="task-list"/);
+  assert.match(clean, /data-checked="true"/);
+  assert.match(clean, /data-callout="warn"/);
+  assert.match(clean, /<details open="open"><summary>日志<\/summary>/);
+  assert.match(clean, /src="\/api\/notes\/asset\?note=n1&amp;id=a1"/);
+  assert.ok(!clean.includes("evil.example"), "外链 img 必须剥离");
+  assert.ok(!clean.includes("javascript:"), "危险协议 img 必须剥离");
+  assert.deepEqual(countTodos(clean), { done: 1, total: 2 });
+  const md = richToMarkdown(clean);
+  assert.match(md, /- \[x\] 已完成/);
+  assert.match(md, /- \[ \] 待做/);
+  assert.match(md, /> \[!WARNING\]/);
+  assert.match(md, /<details>\n<summary>日志<\/summary>/);
+  assert.match(md, /!\[图\]\(\/api\/notes\/asset\?note=n1&id=a1\)/);
 });
