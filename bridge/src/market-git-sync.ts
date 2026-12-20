@@ -10,11 +10,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isIgnoredSkillFile, isProtectedRepoFile, normalizeRelPath } from "./market-git-bindings.ts";
-import { runGit } from "./market-git-remote.ts";
+import { runGit, runGitBuffer } from "./market-git-remote.ts";
 import { updateSkillFrontmatter, type SkillMarketFields } from "./market-git-skill.ts";
 
 export type SyncState = "untracked" | "clean" | "ahead" | "behind" | "diverged" | "archived";
 export type FileChangeStatus = "A" | "M" | "D" | "C" | "S" | "I";
+export const isChangedFileStatus = (status: FileChangeStatus): boolean =>
+  status === "A" || status === "M" || status === "D" || status === "C";
 
 export interface DiffLine {
   t: "hunk" | "ctx" | "add" | "del" | "conf";
@@ -114,10 +116,9 @@ export async function snapshotCommit(cacheDir: string, commit: string): Promise<
     const oid = meta[2];
     const rel = normalizeRelPath(row.slice(tab + 1));
     if (!rel || objType !== "blob" || mode === "120000" || isIgnoredSkillFile(rel)) continue;
-    const blob = await runGit(["-C", cacheDir, "cat-file", "-p", oid]);
+    const blob = await runGitBuffer(["-C", cacheDir, "cat-file", "-p", oid]);
     if (blob.code !== 0) continue;
-    const buf = Buffer.from(blob.stdout, "utf8");
-    if (buf.length <= MAX_FILE_BYTES) out.set(rel, buf);
+    if (blob.stdout.length <= MAX_FILE_BYTES) out.set(rel, blob.stdout);
   }
   return out;
 }
@@ -192,7 +193,7 @@ export async function diffBuffers(
   }
 }
 
-function bufEq(a: Buffer | undefined, b: Buffer | undefined): boolean {
+export function bufEq(a: Buffer | undefined, b: Buffer | undefined): boolean {
   if (!a && !b) return true;
   if (!a || !b) return false;
   return a.equals(b);
@@ -222,72 +223,55 @@ export interface ThreeWayInput {
   remoteMoved: boolean;
 }
 
-interface ClassifiedFile {
-  item: FileChangeItem | null;
-  remoteOnlyChanged: boolean;
-}
-
 function countLines(buf: Buffer | undefined): number {
   if (!buf) return 0;
   return buf.toString("utf8").split(/\r?\n/).length;
 }
 
-async function classifyUnbound(rel: string, l: Buffer | undefined, r: Buffer | undefined): Promise<ClassifiedFile> {
+async function classifyUnbound(rel: string, l: Buffer | undefined, r: Buffer | undefined): Promise<FileChangeItem> {
   if (r && !l) {
     return {
-      item: {
-        path: rel,
-        status: "S",
-        ins: 0,
-        del: 0,
-        reason: "远端已有文件且本地无基线：默认保留，勾选后才会随提交删除。",
-        diff: [],
-      },
-      remoteOnlyChanged: true,
-    };
-  }
-  if (r) {
-    return {
-      item: {
-        path: rel,
-        status: "C",
-        ins: countLines(l),
-        del: countLines(r),
-        reason: "本地尚无绑定基线，且远端已存在同名不同内容文件。",
-        diff: buildConflictDiff(l, r),
-      },
-      remoteOnlyChanged: true,
-    };
-  }
-  const d = await diffBuffers(undefined, l);
-  return { item: { path: rel, status: "A", ins: d.ins, del: d.del, diff: d.diff }, remoteOnlyChanged: false };
-}
-
-function classifyConflict(rel: string, l: Buffer | undefined, r: Buffer | undefined): ClassifiedFile {
-  return {
-    item: {
-      path: rel,
-      status: "C",
-      ins: countLines(l),
-      del: countLines(r),
-      reason: "本地与远端均相对基线修改了该文件。",
-      diff: buildConflictDiff(l, r),
-    },
-    remoteOnlyChanged: true,
-  };
-}
-
-function classifyProtected(rel: string): ClassifiedFile {
-  return {
-    item: {
       path: rel,
       status: "S",
       ins: 0,
       del: 0,
-      reason: "仓库自有保护文件：本地源目录缺少该文件，默认保留不被删除（可显式勾选删除）。",
+      reason: "远端已有文件且本地无基线：默认保留，勾选后才会随提交删除。",
       diff: [],
-    },
-    remoteOnlyChanged: false,
+    };
+  }
+  if (r) {
+    return {
+      path: rel,
+      status: "C",
+      ins: countLines(l),
+      del: countLines(r),
+      reason: "本地尚无绑定基线，且远端已存在同名不同内容文件。",
+      diff: buildConflictDiff(l, r),
+    };
+  }
+  const d = await diffBuffers(undefined, l);
+  return { path: rel, status: "A", ins: d.ins, del: d.del, diff: d.diff };
+}
+
+function classifyConflict(rel: string, l: Buffer | undefined, r: Buffer | undefined): FileChangeItem {
+  return {
+    path: rel,
+    status: "C",
+    ins: countLines(l),
+    del: countLines(r),
+    reason: "本地与远端均相对基线修改了该文件。",
+    diff: buildConflictDiff(l, r),
+  };
+}
+
+function classifyProtected(rel: string): FileChangeItem {
+  return {
+    path: rel,
+    status: "S",
+    ins: 0,
+    del: 0,
+    reason: "仓库自有保护文件：本地源目录缺少该文件，默认保留不被删除（可显式勾选删除）。",
+    diff: [],
   };
 }
 
@@ -295,12 +279,12 @@ async function classifyLocalChange(
   rel: string,
   baseOrRemote: Buffer | undefined,
   l: Buffer | undefined,
-): Promise<ClassifiedFile> {
+): Promise<FileChangeItem> {
   let status: FileChangeStatus = "M";
   if (!baseOrRemote && l) status = "A";
   else if (baseOrRemote && !l) status = "D";
   const d = await diffBuffers(baseOrRemote, l);
-  return { item: { path: rel, status, ins: d.ins, del: d.del, diff: d.diff }, remoteOnlyChanged: false };
+  return { path: rel, status, ins: d.ins, del: d.del, diff: d.diff };
 }
 
 function shouldProtect(rel: string, b: Buffer | undefined, l: Buffer | undefined, r: Buffer | undefined): boolean {
@@ -311,16 +295,16 @@ function isConflictCase(hasBase: boolean, localSame: boolean, remoteSame: boolea
   return hasBase && !localSame && !remoteSame && remoteMoved;
 }
 
-async function classifyPath(rel: string, input: ThreeWayInput): Promise<ClassifiedFile> {
+async function classifyPath(rel: string, input: ThreeWayInput): Promise<FileChangeItem | null> {
   const b = input.base.get(rel);
   const l = input.local.get(rel);
   const r = input.remote.get(rel);
-  if (bufEq(l, r)) return { item: null, remoteOnlyChanged: false };
+  if (bufEq(l, r)) return null;
   if (shouldProtect(rel, b, l, r)) return classifyProtected(rel);
   if (!input.hasBase && input.repoExists) return classifyUnbound(rel, l, r);
   const localSame = bufEq(b, l);
   const remoteSame = bufEq(b, r);
-  if (input.hasBase && localSame && !remoteSame) return { item: null, remoteOnlyChanged: true };
+  if (input.hasBase && localSame && !remoteSame) return null;
   if (isConflictCase(input.hasBase, localSame, remoteSame, input.remoteMoved)) return classifyConflict(rel, l, r);
   return classifyLocalChange(rel, input.hasBase ? b : r, l);
 }
@@ -335,13 +319,11 @@ export async function computeThreeWayFiles(
   let hasConflicts = false;
   let hasLocalChanges = false;
   for (const rel of sorted) {
-    const out = await classifyPath(rel, input);
-    if (!out.item) continue;
-    files.push(out.item);
-    if (out.item.status === "C") hasConflicts = true;
-    if (out.item.status === "A" || out.item.status === "M" || out.item.status === "D" || out.item.status === "C") {
-      hasLocalChanges = true;
-    }
+    const item = await classifyPath(rel, input);
+    if (!item) continue;
+    files.push(item);
+    if (item.status === "C") hasConflicts = true;
+    if (isChangedFileStatus(item.status)) hasLocalChanges = true;
   }
   for (const ig of input.ignored) {
     files.push({

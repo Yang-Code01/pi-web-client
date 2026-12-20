@@ -70,6 +70,45 @@ export async function runGit(
   }
 }
 
+export interface GitRunBufferResult {
+  code: number;
+  stdout: Buffer;
+  stderr: string;
+}
+
+/** 二进制安全的 git 调用（读取 blob 原字节时避免 UTF-8 解码损坏非文本文件）。 */
+export async function runGitBuffer(
+  args: string[],
+  opts: { cwd?: string; auth?: GitAuth; timeoutMs?: number } = {},
+): Promise<GitRunBufferResult> {
+  try {
+    const { stdout, stderr } = await exec("git", args, {
+      cwd: opts.cwd,
+      env: authEnv(opts.auth),
+      timeout: opts.timeoutMs ?? 60_000,
+      maxBuffer: 32 * 1024 * 1024,
+      windowsHide: true,
+      encoding: "buffer",
+    });
+    return {
+      code: 0,
+      stdout: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? ""),
+      stderr: Buffer.isBuffer(stderr) ? stderr.toString("utf8") : String(stderr ?? ""),
+    };
+  } catch (err) {
+    const e = err as { code?: number; stdout?: unknown; stderr?: unknown; message?: unknown };
+    let stderr = "";
+    if (Buffer.isBuffer(e.stderr)) stderr = e.stderr.toString("utf8");
+    else if (typeof e.stderr === "string") stderr = e.stderr;
+    else if (typeof e.message === "string") stderr = e.message;
+    return {
+      code: typeof e.code === "number" && e.code > 0 ? e.code : 1,
+      stdout: Buffer.isBuffer(e.stdout) ? e.stdout : Buffer.alloc(0),
+      stderr,
+    };
+  }
+}
+
 export function gitFailure(res: GitRunResult, fallback: string): string {
   const line = redactGitError(res.stderr) || redactGitError(res.stdout);
   return line || fallback;
@@ -239,10 +278,6 @@ export async function cloneWorkingTree(
   const remote = await runGit(["-C", dir, "remote", "set-url", "origin", url]);
   if (remote.code !== 0) return { ok: false, error: gitFailure(remote, "设置 origin 失败") };
   return { ok: true };
-}
-
-export function isGitCopyable(src: string, root: string): boolean {
-  return copyFilter(src, root);
 }
 
 /** 清掉工作树里除 .git 以外的文件，准备用本地技能目录整体覆盖再提交。 */

@@ -32,7 +32,7 @@ import {
   type GitAuth,
 } from "./market-git-remote.ts";
 import { snapshotDir } from "./market-git-sync.ts";
-import { updateSkillFrontmatter, type SkillMarketFields } from "./market-git-skill.ts";
+import { type SkillMarketFields } from "./market-git-skill.ts";
 import { frontmatter } from "./skills.ts";
 import { safeName } from "./market-zip.ts";
 
@@ -313,15 +313,8 @@ function buildFields(input: GitPublishInput, existingText: string, nameFallback:
     description: pick(input.description, old.description ?? ""),
     category: pick(input.category, old.category ?? ""),
     dependencies: pick(input.dependencies, old.dependencies ?? ""),
+    ...(input.notes !== undefined ? { notes: text(input.notes) } : old.notes ? { notes: old.notes } : {}),
   };
-}
-
-function ensureSkillFrontmatter(localFiles: Map<string, Buffer>, fields: SkillMarketFields): void {
-  const raw = localFiles.get("SKILL.md");
-  if (!raw) throw new Error("技能目录根要有 SKILL.md（市场元数据写在它的 frontmatter 里）");
-  const current = raw.toString("utf8");
-  const next = updateSkillFrontmatter(current, fields);
-  if (next !== current) localFiles.set("SKILL.md", Buffer.from(next, "utf8"));
 }
 
 async function syncMirrors(rest: CarrierState[], org: string, id: string, primaryCloneUrl: string): Promise<string[]> {
@@ -360,14 +353,15 @@ async function maybeCreateTag(
   }
 }
 
-function isRemoteMismatch(emptyRepo: boolean, resolved: ResolvedInput, remoteHead: string): boolean {
-  return (
-    !emptyRepo &&
-    Boolean(resolved.baseCommit) &&
-    !resolved.forceOverwrite &&
-    Boolean(remoteHead) &&
-    remoteHead !== resolved.baseCommit
-  );
+function checkRemoteBaseline(emptyRepo: boolean, resolved: ResolvedInput, remoteHead: string): string | null {
+  if (emptyRepo || resolved.forceOverwrite || !remoteHead) return null;
+  if (!resolved.baseCommit && resolved.selectedPaths !== null) {
+    return "远端仓库已有提交但缺少基线 commit，已拦截覆盖推送，请先重新预检后再发布";
+  }
+  if (resolved.baseCommit && remoteHead !== resolved.baseCommit) {
+    return `远端 ${resolved.branch || "main"} 已推进至 ${remoteHead.slice(0, 7)}（本地基线 ${resolved.baseCommit.slice(0, 7)}），已拦截覆盖推送，请重新预检并合并`;
+  }
+  return null;
 }
 
 async function finishPublish(
@@ -423,16 +417,19 @@ async function publishInto(
     temp,
   );
   const remoteHead = emptyRepo ? "" : (await gitHead(temp)).toLowerCase();
-  if (isRemoteMismatch(emptyRepo, resolved, remoteHead)) {
+  const mismatch = checkRemoteBaseline(emptyRepo, resolved, remoteHead);
+  if (mismatch) {
     return {
       ok: false,
       conflict: true,
       remoteHead,
-      error: `远端 ${branch} 已推进至 ${remoteHead.slice(0, 7)}（本地基线 ${resolved.baseCommit.slice(0, 7)}），已拦截覆盖推送，请重新预检并合并`,
+      error: mismatch,
     };
   }
-  const snap = snapshotDir(resolved.sourceDir);
-  ensureSkillFrontmatter(snap.included, fields);
+  const snap = snapshotDir(resolved.sourceDir, fields);
+  if (!snap.included.has("SKILL.md")) {
+    return { ok: false, error: "技能目录根要有 SKILL.md（市场元数据写在它的 frontmatter 里）" };
+  }
   const managedFiles = applyControlledSync(temp, snap.included, resolved);
   const authorName = primary.login || text(input.publisher) || "pi-web-client";
   const committed = await gitCommit(temp, resolved.message || `market: publish ${resolved.id}`, {

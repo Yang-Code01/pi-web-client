@@ -13,6 +13,7 @@ import { renderGitChangesTab, type ChangesMetaDraft, type FileFilter } from "./l
 import { renderGitHistoryTab } from "./lan-git-wb-history.ts";
 import {
   giteaWebUrl,
+  isChangedFileStatus,
   makeBadge,
   stateMeta,
   type ConflictResolution,
@@ -39,6 +40,7 @@ export interface GitPublishPayload {
   keepProtected: boolean;
   resolutionMap: Record<string, ConflictResolution>;
   forceOverwrite: boolean;
+  carrierIds?: string[];
 }
 
 export interface GitWorkbenchHost {
@@ -122,6 +124,7 @@ export class GitWorkbenchController {
   private fileFilter: FileFilter = "all";
   private selectedFile = "";
   private checked = new Set<string>();
+  private selectedCarrierIds = new Set<string>();
   private resolutions = new Map<string, ConflictResolution>();
   private meta: ChangesMetaDraft = { name: "", description: "", category: "", dependencies: "", notes: "" };
   private metaOpen = false;
@@ -235,6 +238,22 @@ export class GitWorkbenchController {
     this.host.onRepaint();
   }
 
+  private syncInspectMeta(d: WorkbenchInspectData): void {
+    const m = d.skillMeta;
+    if (!m) return;
+    this.meta.name = this.meta.name || m.name;
+    this.meta.description = this.meta.description || m.description;
+    this.meta.category = this.meta.category || m.category;
+    this.meta.dependencies = this.meta.dependencies || m.dependencies;
+    this.meta.notes = this.meta.notes || (m.notes ?? "");
+  }
+
+  private syncInspectCarriers(d: WorkbenchInspectData): void {
+    const avail = (d.carriers ?? []).filter((c) => c.hasToken).map((c) => c.id);
+    const kept = [...this.selectedCarrierIds].filter((id) => avail.includes(id));
+    this.selectedCarrierIds = new Set(kept.length ? kept : avail);
+  }
+
   private onInspectRes(msg: Record<string, unknown>): void {
     this.inspecting = false;
     const d = parseInspectMsg(msg, this.skillId);
@@ -242,18 +261,13 @@ export class GitWorkbenchController {
     if (d.branch) this.branch = d.branch;
     const files = d.files ?? [];
     this.checked.clear();
-    for (const f of files) if (["A", "M", "D", "C"].includes(f.status)) this.checked.add(f.path);
+    for (const f of files) if (isChangedFileStatus(f.status)) this.checked.add(f.path);
+    this.syncInspectCarriers(d);
     if (!files.some((f) => f.path === this.selectedFile)) {
-      const pick =
-        files.find((f) => f.status === "C") ?? files.find((f) => ["A", "M", "D"].includes(f.status)) ?? files[0];
+      const pick = files.find((f) => f.status === "C") ?? files.find((f) => isChangedFileStatus(f.status)) ?? files[0];
       this.selectedFile = pick?.path ?? "";
     }
-    if (d.skillMeta) {
-      this.meta.name = this.meta.name || d.skillMeta.name;
-      this.meta.description = this.meta.description || d.skillMeta.description;
-      this.meta.category = this.meta.category || d.skillMeta.category;
-      this.meta.dependencies = this.meta.dependencies || d.skillMeta.dependencies;
-    }
+    this.syncInspectMeta(d);
     this.host.onRepaint();
   }
 
@@ -346,13 +360,14 @@ export class GitWorkbenchController {
       dependencies: this.meta.dependencies.trim(),
       notes: this.meta.notes.trim(),
       branch: this.branch,
-      baseCommit: d.remoteHead ?? d.baseCommit ?? "",
+      baseCommit: strOf(d.remoteHead, strOf(d.baseCommit)),
       message: msg,
       tag: this.tag.trim(),
       selectedPaths: [...this.checked],
       keepProtected: true,
       resolutionMap: Object.fromEntries(this.resolutions),
       forceOverwrite,
+      ...(this.selectedCarrierIds.size ? { carrierIds: [...this.selectedCarrierIds] } : {}),
     });
   }
 
@@ -489,16 +504,16 @@ export class GitWorkbenchController {
     const sub = el("div", "gw-skill-sub");
     const baseShort = d.baseCommit ? d.baseCommit.slice(0, 7) : "—";
     const remoteShort = d.remoteHead ? d.remoteHead.slice(0, 7) : tr("未建仓");
-    sub.append(el("span", "gw-commit-flow mono", `${tr("基线")} ${baseShort} → ${tr("远端")} ${remoteShort}`));
+    sub.append(el("span", "gw-commit-flow mono", tr("基线 {p1} → 远端 {p2}", { p1: baseShort, p2: remoteShort })));
     main.append(top, sub);
 
     const ctrls = el("div", "gw-skill-ctrls");
     const refresh = el("button", "btn gw-btn-sm");
     refresh.type = "button";
     refresh.disabled = this.inspecting || this.opInflight;
-    refresh.append(icon("refresh", { size: 12 }), el("span", "", this.inspecting ? tr("预检中…") : tr("重新预检")));
+    refresh.append(icon("refresh", { size: 14 }), el("span", "", this.inspecting ? tr("预检中…") : tr("重新预检")));
     refresh.onclick = () => this.inspect();
-    ctrls.append(icon("branch", { size: 13 }), this.buildBranchSelect(d), refresh);
+    ctrls.append(icon("branch", { size: 14 }), this.buildBranchSelect(d), refresh);
     const web = giteaWebUrl(d.htmlUrl ?? d.repoUrl ?? "");
     if (web && d.state !== "untracked") {
       const link = el("a", "btn ghost gw-btn-sm");
@@ -506,7 +521,7 @@ export class GitWorkbenchController {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.title = tr("在 Gitea 打开仓库");
-      link.append(icon("link", { size: 12 }));
+      link.append(icon("link", { size: 14 }));
       ctrls.append(link);
     }
     bar.append(main, ctrls);
@@ -516,7 +531,7 @@ export class GitWorkbenchController {
   private buildTabs(d: WorkbenchInspectData): HTMLElement {
     const bar = el("div", "gw-tabs");
     const conf = this.unresolvedCount();
-    const chg = (d.files ?? []).filter((f) => ["A", "M", "D", "C"].includes(f.status)).length;
+    const chg = (d.files ?? []).filter((f) => isChangedFileStatus(f.status)).length;
     const opsBad = (d.carriers ?? []).filter((c) => c.role === "mirror" && c.status !== "ok").length;
     const defs: [WbTab, string, string, string][] = [
       ["changes", tr("变更与发布"), conf ? `${conf}` : chg ? `${chg}` : "", conf ? "danger" : ""],
@@ -549,6 +564,7 @@ export class GitWorkbenchController {
       metaOpen: this.metaOpen,
       message: this.message,
       tag: this.tag,
+      selectedCarrierIds: this.selectedCarrierIds,
       busy: this.host.busy || this.opInflight,
       ro: this.host.ro,
       onFileFilter: (f) => {
@@ -562,6 +578,11 @@ export class GitWorkbenchController {
       onToggleFile: (p, on) => {
         if (on) this.checked.add(p);
         else this.checked.delete(p);
+        this.host.onRepaint();
+      },
+      onToggleCarrier: (id, on) => {
+        if (on) this.selectedCarrierIds.add(id);
+        else this.selectedCarrierIds.delete(id);
         this.host.onRepaint();
       },
       onResolve: (p, mode) => {
@@ -581,7 +602,10 @@ export class GitWorkbenchController {
         this.host.onRepaint();
       },
       onUnarchive: () => this.sendOp("market.git.archive", { id: this.skillId, archived: false }),
-      onMetaChange: (k, v) => (this.meta[k] = v),
+      onMetaChange: (k, v) => {
+        this.meta[k] = v;
+        this.checked.add("SKILL.md");
+      },
       onMetaToggle: (open) => (this.metaOpen = open),
       onMessageChange: (v) => (this.message = v),
       onTagChange: (v) => {

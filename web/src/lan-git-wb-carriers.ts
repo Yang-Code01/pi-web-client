@@ -53,7 +53,7 @@ function buildPrimaryLink(ctx: CarriersTabCtx, c: CarrierRepoStatus): HTMLElemen
   a.href = web;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
-  a.append(icon("link", { size: 12 }), el("span", "", tr("打开仓库")));
+  a.append(icon("link", { size: 14 }), el("span", "", tr("打开仓库")));
   return a;
 }
 
@@ -142,7 +142,7 @@ function buildOpsGrid(ctx: CarriersTabCtx): HTMLElement {
     a.href = collab;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    a.append(icon("link", { size: 12 }), el("span", "", tr("管理协作者")));
+    a.append(icon("link", { size: 14 }), el("span", "", tr("管理协作者")));
     foot.append(a);
     perm.append(foot);
   }
@@ -192,7 +192,7 @@ function buildBindingCard(ctx: CarriersTabCtx): HTMLElement {
       `${ctx.data.baseCommit ? ctx.data.baseCommit.slice(0, 7) : "—"} @ ${ctx.data.branch ?? "main"}`,
     ),
     kvRow(tr("默认保护保留"), "README.md, LICENSE, .gitignore, .gitea/**, .github/**"),
-    kvRow(tr("默认忽略剔除"), ".git, .market-meta.json, node_modules, symlink"),
+    kvRow(tr("默认忽略剔除"), tr(".git, .market-meta.json, node_modules, 符号链接")),
   );
   return card;
 }

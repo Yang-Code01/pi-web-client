@@ -344,12 +344,13 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
       true,
     );
 
-    // 2. 首发建仓 + 自定义 commit message + Tag（先只选主载体，留 mirror 测试补建）
+    // 2. 首发建仓 + 自定义 commit message + notes + Tag（先只选主载体，留 mirror 测试补建）
     const pub1 = await publishGitSkill({
       sourcePath: src,
       id: "wb-skill",
       name: "工作台测试",
       description: "v1",
+      notes: "首发备注",
       message: "feat: initial wb-skill",
       tag: "v1.0.0",
       carrierIds: [cfg.carriers[0].id],
@@ -359,6 +360,7 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
     assert.equal(getBinding(src)?.baseCommit, pub1.commit);
     const repo = primary.state.repos.get("pi-skills/wb-skill");
     assert.match(git(["log", "-1", "--format=%s", "refs/heads/main"], repo.bare), /initial wb-skill/);
+    assert.match(git(["show", "main:SKILL.md"], repo.bare), /首发备注/);
 
     // 3. 模拟同事在远端添加受保护文件 README.md 与 .gitea/workflows/lint.yml 并修改 SKILL.md
     const peerWork = path.join(stateRoot, "peer-clone");
@@ -381,7 +383,7 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
     assert.equal(div.files?.find((f) => f.path === "README.md")?.status, "S");
     assert.equal(div.files?.find((f) => f.path === ".gitea/workflows/lint.yml")?.status, "S");
 
-    // 5. TOCTOU 护栏：带旧 baseCommit 发布必须被拒
+    // 5. TOCTOU 护栏：带旧 baseCommit 或空 baseCommit（带 selectedPaths）发布必须被拒
     const blocked = await publishGitSkill({
       sourcePath: src,
       id: "wb-skill",
@@ -392,6 +394,24 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
     assert.equal(blocked.ok, false);
     assert.equal(blocked.conflict, true);
     assert.equal(blocked.remoteHead, peerSha);
+
+    const blockedEmptyBase = await publishGitSkill({
+      sourcePath: src,
+      id: "wb-skill",
+      baseCommit: "",
+      selectedPaths: ["SKILL.md"],
+      message: "should block empty base",
+      carrierIds: [cfg.carriers[0].id],
+    });
+    assert.equal(blockedEmptyBase.ok, false);
+    assert.equal(blockedEmptyBase.conflict, true);
+
+    // 5b. pullGitSkill 遇冲突时不覆盖本地改动，返回 conflict: true + conflicts 列表
+    const pullConflict = await pullGitSkill({ sourcePath: src, id: "wb-skill", branch: "main" });
+    assert.equal(pullConflict.ok, false);
+    assert.equal(pullConflict.conflict, true);
+    assert.ok(pullConflict.conflicts?.includes("SKILL.md"));
+    assert.match(fs.readFileSync(path.join(src, "SKILL.md"), "utf8"), /local-v2/);
 
     // 6. forceOverwrite 仍生成新提交（保留历史）且不误删 README.md / CI
     const forced = await publishGitSkill({
@@ -424,7 +444,7 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
     assert.equal(git(["show", "main:README.md"], repo.bare), "# Keep Me");
     assert.equal(git(["show", "main:.gitea/workflows/lint.yml"], repo.bare), "name: lint");
 
-    // 9. 分支 / Tag / 探测 / 补建 Mirror / Pull / Archive / Unarchive / ResetBinding
+    // 9. 分支 / Tag / 探测 / 补建 Mirror / Pull / Binary 保真 / 本地回滚清理 / Archive / Unarchive / ResetBinding
     const br = await createGitBranch({ sourcePath: src, id: "wb-skill", newBranch: "feat/v2", fromRef: "main" });
     assert.equal(br.ok, true);
     const tg = await createGitTag({ sourcePath: src, id: "wb-skill", tag: "v1.1.0", commit: rev.commit });
@@ -437,9 +457,47 @@ test("工作台全链路：首发建仓、保护文件保留、冲突拦截、�
     assert.equal(synced.ok, true);
     assert.deepEqual(synced.synced, [mirror.base]);
     assert.ok(mirror.state.migrated.includes("pi-skills/wb-skill"));
+
+    // 先把本地 SKILL.md 恢复到基线内容再模拟远端推进，测试 3-way pull 无冲突合并与二进制原字节保真
+    const binBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe]);
+    fs.writeFileSync(
+      path.join(src, "SKILL.md"),
+      "---\nname: 工作台测试\ndescription: v1\nnotes: 首发备注\n---\n\n# V1\n",
+    );
+    putBinding({
+      sourcePath: src,
+      org: "pi-skills",
+      id: "wb-skill",
+      repoUrl: repo.clone_url,
+      branch: "main",
+      baseCommit: pub1.commit,
+      managedFiles: ["SKILL.md", "guide.md"],
+      updatedAt: Date.now(),
+    });
+    fs.writeFileSync(path.join(src, "extra-local.txt"), "remove on local revert\n");
+    git(["pull", "--quiet", "--rebase", "origin", "main"], peerWork);
+    fs.writeFileSync(path.join(peerWork, "icon.bin"), binBytes);
+    git(["add", "icon.bin"], peerWork);
+    git(["commit", "--quiet", "-m", "chore: add binary asset"], peerWork);
+    const binSha = git(["rev-parse", "HEAD"], peerWork);
+    git(["push", "--quiet", repo.bare, "HEAD:refs/heads/main"], peerWork);
+
     const pulled = await pullGitSkill({ sourcePath: src, id: "wb-skill", branch: "main" });
-    assert.equal(pulled.ok, true);
-    assert.equal(pulled.commit, rev.commit);
+    assert.equal(pulled.ok, true, pulled.error);
+    assert.equal(pulled.commit, binSha);
+    assert.equal(
+      fs.readFileSync(path.join(src, "icon.bin")).equals(binBytes),
+      true,
+      "二进制文件经 snapshotCommit 拉回必须原字节保真",
+    );
+
+    // 本地回滚到 pub1：应清理之后新增的未受保护文件 extra-local.txt 与 icon.bin，但保留 node_modules
+    const localRev = await revertGitSkill({ sourcePath: src, id: "wb-skill", commit: pub1.commit, mode: "local" });
+    assert.equal(localRev.ok, true, localRev.error);
+    assert.equal(fs.existsSync(path.join(src, "extra-local.txt")), false);
+    assert.equal(fs.existsSync(path.join(src, "icon.bin")), false);
+    assert.equal(fs.existsSync(path.join(src, "node_modules", "ignored.js")), true);
+
     const arch = await archiveGitSkill({ id: "wb-skill", archived: true });
     assert.equal(arch.archived, true);
     assert.equal((await inspectGitSkill({ sourcePath: src, id: "wb-skill" })).state, "archived");

@@ -7033,7 +7033,8 @@ export const en: Dict = {
   回滚到此版本: "Rollback to this commit",
   "在 Gitea 打开仓库": "Open repo in Gitea",
   "在 Gitea 查看": "View in Gitea",
-  基线: "Base",
+  "基线 {p1} → 远端 {p2}": (p) => `Base ${p.p1} → Remote ${p.p2}`,
+  ".git, .market-meta.json, node_modules, 符号链接": ".git, .market-meta.json, node_modules, symlinks",
   "存在分歧 · 已拦截": "Diverged · Blocked",
   "将以当前本地文件生成新的覆盖提交推送到主载体（不使用 force push，远端历史仍可找回）。输入仓库名 {p1} 确认：": (p) =>
     `Creates a new overwrite commit on the primary carrier from local files (no force push; history remains). Type repo name ${p.p1} to confirm:`,
@@ -7117,7 +7118,6 @@ export const en: Dict = {
   载体健康检查完成: "Carrier health check completed",
   "载体拓扑与 Mirror 同步状态": "Carrier topology & mirror sync",
   "还没有配置载体。": "No carriers configured yet.",
-  远端: "Remote",
   "远端已变更，已拦截覆盖推送": "Remote changed — overwrite blocked",
   远端新提交: "Remote only",
   "远端有 {p1} 个新提交，本地尚未修改": (p) => `Remote is ahead by ${p.p1} commit(s); local is clean`,

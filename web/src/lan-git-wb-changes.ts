@@ -5,6 +5,7 @@ import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import {
+  isChangedFileStatus,
   makeBadge,
   renderDiffCode,
   type CarrierRepoStatus,
@@ -34,11 +35,13 @@ export interface ChangesTabCtx {
   metaOpen: boolean;
   message: string;
   tag: string;
+  selectedCarrierIds: Set<string>;
   busy: boolean;
   ro: boolean;
   onFileFilter: (f: FileFilter) => void;
   onSelectFile: (p: string) => void;
   onToggleFile: (p: string, on: boolean) => void;
+  onToggleCarrier: (id: string, on: boolean) => void;
   onResolve: (p: string, mode: ConflictResolution | null) => void;
   onResolveAllRemote: () => void;
   onPull: () => void;
@@ -129,7 +132,7 @@ function buildDivergedBanner(ctx: ChangesTabCtx, conf: number): HTMLElement {
 
 function bannerShell(tone: string, title: string, desc: string): HTMLElement {
   const b = el("div", `gw-banner${tone ? ` ${tone}` : ""}`);
-  const ico = icon(tone === "danger" || tone === "warn" ? "alert" : "shield", { size: 15 });
+  const ico = icon(tone === "danger" || tone === "warn" ? "alert" : "shield", { size: 16 });
   ico.classList.add("gw-banner-ico");
   const main = el("div", "gw-banner-main");
   main.append(el("div", "gw-banner-title", title), el("div", "gw-banner-desc", desc));
@@ -138,7 +141,7 @@ function bannerShell(tone: string, title: string, desc: string): HTMLElement {
 }
 
 function filterFiles(files: FileChangeItem[], filter: FileFilter): FileChangeItem[] {
-  if (filter === "changed") return files.filter((f) => ["A", "M", "D", "C"].includes(f.status));
+  if (filter === "changed") return files.filter((f) => isChangedFileStatus(f.status));
   if (filter === "protected") return files.filter((f) => f.status === "S");
   if (filter === "ignored") return files.filter((f) => f.status === "I");
   return files;
@@ -260,7 +263,7 @@ function buildMetaFold(ctx: ChangesTabCtx): HTMLElement {
   det.ontoggle = () => ctx.onMetaToggle(det.open);
   const sum = el("summary", "");
   sum.append(
-    icon("book", { size: 13 }),
+    icon("book", { size: 14 }),
     el("span", "", tr("SKILL.md Frontmatter 元数据（随提交写入）")),
     el("span", "spacer"),
     el(
@@ -325,20 +328,28 @@ function buildCommitArea(ctx: ChangesTabCtx): HTMLElement {
   const chips = el("div", "gw-carrier-chips");
   chips.append(el("span", "", tr("目标载体：")));
   for (const c of ctx.data.carriers ?? []) {
-    const chip = el("button", "gw-carrier-chip");
-    chip.type = "button";
+    const lbl = el("label", "gw-carrier-chip");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = c.hasToken && ctx.selectedCarrierIds.has(c.id);
+    cb.disabled = !c.hasToken || ctx.ro;
+    cb.onchange = () => ctx.onToggleCarrier(c.id, cb.checked);
     let dot = "ok";
     if (c.status === "lag") dot = "warn";
     else if (c.status === "offline") dot = "danger";
     else if (c.status === "missing") dot = "review";
-    chip.append(
+    lbl.append(
+      cb,
       el("span", `lan-dot ${dot}`),
       el("span", "mono", c.url.replace(/^https?:\/\//, "")),
       el("span", "", `· ${carrierLabel(c)}`),
     );
-    chip.onclick = () => ctx.onGoCarriers();
-    chips.append(chip);
+    chips.append(lbl);
   }
+  const mng = el("button", "btn ghost gw-btn-sm", tr("载体与运维"));
+  mng.type = "button";
+  mng.onclick = () => ctx.onGoCarriers();
+  chips.append(mng);
   area.append(row, chips);
   return area;
 }

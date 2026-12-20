@@ -26,6 +26,7 @@ import {
 import {
   getBinding,
   initialBaseCommitOf,
+  isIgnoredSkillFile,
   isProtectedRepoFile,
   normalizeRelPath,
   putBinding,
@@ -43,6 +44,7 @@ import {
   runGit,
 } from "./market-git-remote.ts";
 import {
+  bufEq,
   computeSyncState,
   computeThreeWayFiles,
   parseUnifiedDiff,
@@ -84,7 +86,7 @@ export interface WorkbenchInspectResult {
   carriers?: CarrierRepoStatus[];
   currentUser?: { login: string; role: string };
   binding?: SkillGitBinding | null;
-  skillMeta?: { name: string; description: string; category: string; dependencies: string };
+  skillMeta?: { name: string; description: string; category: string; dependencies: string; notes: string };
   warnings?: string[];
 }
 
@@ -154,9 +156,10 @@ function readSkillMeta(sourceDir: string, id: string) {
       description: fm.description ?? "",
       category: fm.category ?? "",
       dependencies: fm.dependencies ?? "",
+      notes: fm.notes ?? "",
     };
   } catch {
-    return { name: id, description: "", category: "", dependencies: "" };
+    return { name: id, description: "", category: "", dependencies: "", notes: "" };
   }
 }
 
@@ -470,10 +473,43 @@ function writeSnapshotToDir(dir: string, files: Map<string, Buffer>): string[] {
   return managed;
 }
 
-/** 将远端分支的技能文件拉取到本地源目录并更新 bindings.json。 */
-export async function pullGitSkill(
-  input: Record<string, unknown>,
-): Promise<{ ok: boolean; error?: string; commit?: string }> {
+function applyThreeWayMerge(
+  sourceDir: string,
+  base: Map<string, Buffer>,
+  local: Map<string, Buffer>,
+  remote: Map<string, Buffer>,
+): string[] {
+  const all = new Set<string>([...base.keys(), ...local.keys(), ...remote.keys()]);
+  const managed: string[] = [];
+  for (const rel of all) {
+    const b = base.get(rel);
+    const l = local.get(rel);
+    const r = remote.get(rel);
+    if (isProtectedRepoFile(rel) && !l) continue;
+    if (r) {
+      if (!bufEq(b, r) && (bufEq(b, l) || bufEq(l, r) || !l)) {
+        const dest = path.join(sourceDir, rel);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, r);
+      }
+      managed.push(rel);
+    } else if (b && l && bufEq(b, l)) {
+      const dest = path.join(sourceDir, rel);
+      if (fs.existsSync(dest)) fs.rmSync(dest, { force: true });
+    }
+  }
+  return managed;
+}
+
+/** 将远端分支的技能文件 3-way 合并到本地源目录；有冲突时不覆盖本地并返回冲突文件列表。 */
+export async function pullGitSkill(input: Record<string, unknown>): Promise<{
+  ok: boolean;
+  error?: string;
+  conflict?: boolean;
+  conflicts?: string[];
+  remoteHead?: string;
+  commit?: string;
+}> {
   const cfg = readMarketGitConfig();
   const sourceDir = path.resolve(str(input.sourcePath));
   const id = safeIdOf(input.id, sourceDir);
@@ -486,7 +522,33 @@ export async function pullGitSkill(
   const rev = await runGit(["-C", cacheDir, "rev-parse", `refs/heads/${branch}`]);
   if (rev.code !== 0) return { ok: false, error: `远端找不到分支 ${branch}` };
   const head = rev.stdout.trim().toLowerCase();
-  const managed = writeSnapshotToDir(sourceDir, await snapshotCommit(cacheDir, head));
+  const baseCommit = baseCommitOf(sourceDir);
+  const hasBase = Boolean(baseCommit);
+  const [baseFiles, remoteFiles] = await Promise.all([
+    hasBase ? snapshotCommit(cacheDir, baseCommit) : Promise.resolve(new Map<string, Buffer>()),
+    snapshotCommit(cacheDir, head),
+  ]);
+  const localSnap = snapshotDir(sourceDir);
+  const threeWay = await computeThreeWayFiles({
+    base: baseFiles,
+    local: localSnap.included,
+    remote: remoteFiles,
+    ignored: localSnap.ignored,
+    hasBase,
+    repoExists: true,
+    remoteMoved: !hasBase || baseCommit !== head,
+  });
+  const conflicts = threeWay.files.filter((f) => f.status === "C").map((f) => f.path);
+  if (conflicts.length) {
+    return {
+      ok: false,
+      conflict: true,
+      conflicts,
+      remoteHead: head,
+      error: `本地与远端存在 ${conflicts.length} 个冲突文件（${conflicts.slice(0, 3).join(", ")}），已保留本地改动，请先解决冲突`,
+    };
+  }
+  const managed = applyThreeWayMerge(sourceDir, baseFiles, localSnap.included, remoteFiles);
   putBinding({
     sourcePath: sourceDir,
     org: cfg.org,
@@ -532,15 +594,15 @@ export async function createGitTag(
 
 function removeUnprotectedRecursive(root: string, dir: string, keep: Map<string, Buffer>): void {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (dir === root && entry.name === ".git") continue;
     const abs = path.join(dir, entry.name);
+    const rel = normalizeRelPath(path.relative(root, abs));
+    if (!rel || isIgnoredSkillFile(rel)) continue;
     if (entry.isDirectory()) {
       removeUnprotectedRecursive(root, abs, keep);
       if (!fs.readdirSync(abs).length) fs.rmdirSync(abs);
       continue;
     }
-    const rel = normalizeRelPath(path.relative(root, abs));
-    if (rel && isProtectedRepoFile(rel) && !keep.has(rel)) continue;
+    if (isProtectedRepoFile(rel) && !keep.has(rel)) continue;
     fs.rmSync(abs, { force: true });
   }
 }
@@ -604,6 +666,7 @@ export async function revertGitSkill(
   const targetFiles = await snapshotCommit(cacheKeyOf(cfg.org, id), targetCommit);
   if (!targetFiles.size) return { ok: false, error: "缓存里找不到目标提交内容，请先重新预检" };
   if (input.mode === "local") {
+    removeUnprotectedRecursive(sourceDir, sourceDir, targetFiles);
     writeSnapshotToDir(sourceDir, targetFiles);
     return { ok: true, mode: "local", commit: targetCommit };
   }

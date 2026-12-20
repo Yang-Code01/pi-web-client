@@ -60,7 +60,7 @@ v1（`pi-lan-market/1`）是「公告 + zip 字节」模型：每个节点发公
 - **旁侧基线账本**：`<state>/market-git/bindings.json` 按源目录物理路径记录 `{ org, id, repoUrl, branch, baseCommit, managedFiles[] }`，不往用户技能目录写额外 dotfile；已从市场安装的目录自动读取 `.market-meta.json` 里的 `git.commit` 当初始基线。
 - **受控同步与保护边界**：不再 `clearWorktree()` 盲目清空整仓覆盖。默认保护保留 `README.md`、`LICENSE`、`LICENSE.md`、`.gitignore`、`.gitattributes`、`.gitea/**`、`.github/**`；默认忽略 `.git`、`.market-meta.json`、`node_modules`、`.DS_Store`、`Thumbs.db` 与符号链接；支持 `selectedPaths` 勾选发布与 `resolutionMap` 冲突选择。
 - **6 态同步状态机与 TOCTOU 护栏**：`untracked` / `clean` / `ahead` / `behind` / `diverged` / `archived`。远端领先且本地有改动（或无基线且远端同名文件不同）时拦截直接覆盖；服务端发布再次校验 `remoteHead === baseCommit`，仅在显式 `forceOverwrite: true` 时在远端 HEAD 上生成新覆盖提交（不使用 `git push --force`）。
-- **WS 帧**：经 `market-ws.ts` 路由（统一回包 `market.git.res`）：只读 `market.git.inspect` / `history` / `diff` / `probe`；写操作（拒公网并过口令闸门）`market.git.pull` / `branch` / `tag` / `revert` / `sync` / `archive` / `binding.reset` 以及升级后的 `market.git.publish`。
+- **WS 帧**：经 `market-ws.ts` 路由（统一回包 `market.git.res`）：只读 `market.git.inspect` / `history` / `diff` / `probe`；写操作（拒公网并过口令闸门）`market.git.pull`（3-way 检查，有冲突保留本地并返回冲突文件列表） / `branch`（新建分支） / `tag` / `revert`（`mode: "local"` 会清理目标提交后新增的未受保护文件） / `sync` / `archive` / `binding.reset`（重置本地基线绑定）以及升级后的 `market.git.publish`（frontmatter 支持 `name / description / category / dependencies / notes`，未传基线且无 `forceOverwrite` 时拦截覆盖）。
 
 ## 实现拆分（建议的 PR 序列）
 

@@ -70,7 +70,7 @@ function buildCommitDetail(ctx: HistoryTabCtx, sel: HistoryCommitItem): HTMLElem
     link.href = url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.append(icon("link", { size: 12 }), el("span", "", tr("在 Gitea 查看")));
+    link.append(icon("link", { size: 14 }), el("span", "", tr("在 Gitea 查看")));
     acts.append(link);
   }
   head.append(el("div", "gw-c-detail-title", sel.msg), meta, acts);

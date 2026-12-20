@@ -9,9 +9,10 @@ export interface SkillMarketFields {
   description?: string;
   category?: string;
   dependencies?: string;
+  notes?: string;
 }
 
-const KEYS: (keyof SkillMarketFields)[] = ["name", "description", "category", "dependencies"];
+const KEYS: (keyof SkillMarketFields)[] = ["name", "description", "category", "dependencies", "notes"];
 
 function yamlValue(key: string, raw: string): string[] {
   const value = String(raw ?? "");

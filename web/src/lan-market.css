@@ -2224,7 +2224,7 @@
   font-size: 11px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
 }
 
@@ -2277,7 +2277,7 @@
 
 .gw-c-detail-head {
   flex: none;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel);
   display: flex;
@@ -2300,7 +2300,7 @@
 
 .gw-c-files {
   flex: none;
-  padding: 6px 14px;
+  padding: 6px 12px;
   border-bottom: 0.5px solid var(--line-soft);
   background: var(--panel-2);
 }
@@ -2309,7 +2309,7 @@
   border-radius: 10px;
   border: 0.5px solid var(--line);
   background: var(--panel);
-  padding: 12px 14px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;

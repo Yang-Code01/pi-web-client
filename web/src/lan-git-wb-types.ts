@@ -10,6 +10,9 @@ export type FileChangeStatus = "A" | "M" | "D" | "C" | "S" | "I";
 export type ConflictResolution = "ours" | "theirs" | "manual";
 export type WbTab = "changes" | "history" | "carriers";
 
+export const isChangedFileStatus = (status: FileChangeStatus): boolean =>
+  status === "A" || status === "M" || status === "D" || status === "C";
+
 export interface DiffLine {
   t: "hunk" | "ctx" | "add" | "del" | "conf";
   o?: number | "";
@@ -66,7 +69,7 @@ export interface WorkbenchInspectData {
   carriers?: CarrierRepoStatus[];
   currentUser?: { login: string; role: string };
   binding?: SkillGitBindingView | null;
-  skillMeta?: { name: string; description: string; category: string; dependencies: string };
+  skillMeta?: { name: string; description: string; category: string; dependencies: string; notes?: string };
   warnings?: string[];
 }
 

@@ -4,7 +4,6 @@
  * 绑定记录落在 `<state>/market-git/bindings.json`，不往 `.pi/skills`、`.claude/skills`、
  * `.codex/skills` 等本地源目录塞额外 dotfile，也不怕重新拷目录丢失历史基线。
  */
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readJson, statePath, writeJson } from "./paths.ts";
@@ -73,21 +72,12 @@ export function bindingKeyOf(sourcePath: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-/** 稳定仓库键（供 bindings.json 索引）。 */
-export function repoKeyOf(org: string, id: string): string {
-  return crypto.createHash("sha256").update(`git:${org}\u0000${id}`).digest("hex").slice(0, 20);
-}
-
 function readAll(): BindingsFile {
   const raw = readJson<unknown>(bindingsPath(), null);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { version: 1, items: {} };
   const obj = raw as { items?: unknown };
   if (!obj.items || typeof obj.items !== "object" || Array.isArray(obj.items)) return { version: 1, items: {} };
   return { version: 1, items: obj.items as Record<string, SkillGitBinding> };
-}
-
-export function listBindings(): SkillGitBinding[] {
-  return Object.values(readAll().items);
 }
 
 export function getBinding(sourcePath: string): SkillGitBinding | null {
