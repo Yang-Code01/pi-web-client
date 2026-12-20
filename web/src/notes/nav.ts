@@ -5,7 +5,7 @@
 import { createEl as el } from "../chat.ts";
 import { icon, type IconName } from "../icons.ts";
 import { tr } from "../i18n/index.ts";
-import { markSurface, mountOverlay } from "../modal.ts";
+import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "../modal.ts";
 import type { FolderIcon, Note, NoteFolder } from "../types.ts";
 import { activeNotesOf, collectTags, folderIconName, folderSubtreeIds, INBOX_ID, type NotesNavKey } from "./model.ts";
 
@@ -238,6 +238,31 @@ export function renderNav(container: HTMLElement, state: NavRenderState, actions
 
 const FOLDER_ICON_CHOICES: FolderIcon[] = ["folder", "book", "bug", "sparkle", "code", "change", "checklist"];
 
+function folderDepth(folders: NoteFolder[], id: string): number {
+  let depth = 0;
+  let cur = folders.find((x) => x.id === id);
+  while (cur?.parentId && depth < 10) {
+    depth += 1;
+    cur = folders.find((x) => x.id === cur?.parentId);
+  }
+  return depth;
+}
+
+function appendParentOptions(sel: HTMLSelectElement, folders: NoteFolder[], editing: NoteFolder | null): void {
+  const excluded = editing ? folderSubtreeIds(folders, editing.id) : new Set<string>();
+  const noneOpt = el("option", "", tr("（顶层文件夹）"));
+  noneOpt.value = "";
+  sel.append(noneOpt);
+  for (const f of folders) {
+    const depth = folderDepth(folders, f.id);
+    if (excluded.has(f.id) || depth >= 2) continue;
+    const o = el("option", "", `${"  ".repeat(depth)}${f.name}`);
+    o.value = f.id;
+    sel.append(o);
+  }
+  sel.value = editing?.parentId ?? "";
+}
+
 function openFolderDialog(folders: NoteFolder[], editing: NoteFolder | null, actions: NavActions): void {
   const back = el("div", "nc-modal-back");
   const card = markSurface(el("div", "nc-modal-card"), "window"); // dialog-geom: 小型单表单弹窗，尺寸固定无需拖动记忆
@@ -249,15 +274,7 @@ function openFolderDialog(folders: NoteFolder[], editing: NoteFolder | null, act
   nameInput.value = editing?.name ?? "";
 
   const parentSel = el("select", "nc-field");
-  const noneOpt = el("option", "", tr("（顶层文件夹）"));
-  noneOpt.value = "";
-  parentSel.append(noneOpt);
-  for (const f of folders.filter((x) => !x.parentId && x.id !== editing?.id)) {
-    const o = el("option", "", f.name);
-    o.value = f.id;
-    parentSel.append(o);
-  }
-  parentSel.value = editing?.parentId ?? "";
+  appendParentOptions(parentSel, folders, editing);
 
   let chosenIcon: FolderIcon = editing?.icon ?? "folder";
   const iconRow = el("div", "nc-icon-row");
@@ -286,7 +303,14 @@ function openFolderDialog(folders: NoteFolder[], editing: NoteFolder | null, act
   cancel.type = "button";
   const ok = el("button", "btn primary", editing ? tr("保存") : tr("创建"));
   ok.type = "button";
-  const close = (): void => back.remove();
+  let closed = false;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    dropEsc();
+    retireOverlay(back);
+  };
+  const dropEsc = pushEscLayer({ el: back, onEsc: close });
   cancel.onclick = close;
   ok.onclick = () => {
     const name = nameInput.value.trim();

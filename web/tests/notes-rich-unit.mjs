@@ -228,4 +228,6 @@ test("笔记 v2 块标签：待办 / Callout / 折叠块 / 同源内嵌图净化
   assert.match(md, /> \[!WARNING\]/);
   assert.match(md, /<details>\n<summary>日志<\/summary>/);
   assert.match(md, /!\[图\]\(\/api\/notes\/asset\?note=n1&id=a1\)/);
+  const mdAbs = richToMarkdown(clean, (aid, src) => (aid === "a1" ? "E:/state/notes/items/n1/assets/a1.png" : src));
+  assert.match(mdAbs, /!\[图\]\(E:\/state\/notes\/items\/n1\/assets\/a1\.png\)/);
 });

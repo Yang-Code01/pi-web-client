@@ -158,13 +158,18 @@ export function templateMenu(anchor: HTMLElement, onPick: (tpl: NoteTemplate) =>
 
 export function moreMenu(
   anchor: HTMLElement,
-  opts: { onCopyMd: () => void; onArchive?: () => void; onTrash?: () => void },
+  opts: { onCopyMd: () => void; onExportHtml?: () => void; onArchive?: () => void; onTrash?: () => void },
 ): void {
   closeNoteMenus();
   const pop = markSurface(el("div", "note-handoff"), "menu");
   menuItem(pop, tr("复制 Markdown"), tr("含待办、提示块与附件路径"), opts.onCopyMd, {
     glyph: icon("fileText", { size: 13 }),
   });
+  if (opts.onExportHtml) {
+    menuItem(pop, tr("导出 HTML"), tr("生成净化后的单篇网页文档"), opts.onExportHtml, {
+      glyph: icon("file", { size: 13 }),
+    });
+  }
   if (opts.onArchive || opts.onTrash) pop.append(el("div", "note-menu-sep"));
   if (opts.onArchive) menuItem(pop, tr("归档笔记"), "", opts.onArchive, { glyph: icon("archive", { size: 13 }) });
   if (opts.onTrash) menuItem(pop, tr("移入垃圾箱"), "", opts.onTrash, { glyph: icon("trash", { size: 13 }) });

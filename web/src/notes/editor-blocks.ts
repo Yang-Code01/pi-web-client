@@ -121,6 +121,7 @@ export function slashCommands(): SlashCommand[] {
  * 返回 true 表示已处理并修改了正文。
  */
 export function handleBlockClick(ev: MouseEvent, body: HTMLElement): boolean {
+  if (body.contentEditable === "false") return false;
   const target = ev.target;
   if (!(target instanceof HTMLElement)) return false;
 
@@ -188,4 +189,48 @@ function placeCaret(el: Element): void {
   const sel = window.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(r);
+}
+
+/** 行首 `[ ] ` / `- [ ] ` / `[x] ` 触发待办清单替换。 */
+export function tryConvertTaskBlock(
+  block: HTMLElement,
+  text: string,
+  caret: number,
+  dropPrefix: (b: Element, count: number) => void,
+): boolean {
+  const m = /^(?:-\s)?\[([\sxX]?)\]\s/.exec(text.slice(0, caret));
+  if (m?.[0].length !== caret) return false;
+  const ul = document.createElement("ul");
+  ul.dataset.type = "task-list";
+  const li = document.createElement("li");
+  li.dataset.checked = m[1]?.toLowerCase() === "x" ? "true" : "false";
+  dropPrefix(block, m[0].length);
+  while (block.firstChild) li.append(block.firstChild);
+  if (!li.firstChild) li.append(document.createElement("br"));
+  ul.append(li);
+  block.replaceWith(ul);
+  placeCaret(li);
+  return true;
+}
+
+/** 仅在空行或空白后敲 `/` 时允许弹出斜杠命令菜单。 */
+export function canOpenSlashAt(text: string, caret: number): boolean {
+  if (caret < 1 || text[caret - 1] !== "/") return false;
+  return caret < 2 || /\s/.test(text[caret - 2]);
+}
+
+/** 绑定拖入文件上传到正文。 */
+export function bindDropFiles(body: HTMLElement, onFiles: ((files: File[]) => void) | null): void {
+  if (!onFiles) return;
+  body.addEventListener("dragover", (ev) => {
+    if (ev.dataTransfer?.types.includes("Files")) ev.preventDefault();
+  });
+  body.addEventListener("drop", (ev) => {
+    if (body.contentEditable === "false") return;
+    const files = [...(ev.dataTransfer?.files ?? [])];
+    if (!files.length) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    onFiles(files);
+  });
 }

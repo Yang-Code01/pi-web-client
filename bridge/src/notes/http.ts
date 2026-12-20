@@ -1,11 +1,13 @@
 /**
- * 笔记 HTTP 接口（`/api/notes/measure`、`/api/notes/asset`）：
+ * 笔记 HTTP 接口（`/api/notes/{measure,asset,index,search,item}`）：
  * 从 `bridge/src/index.ts` 抽出来，避免继续撑大 6000 行入口文件。
  */
 import fs from "node:fs";
 import type http from "node:http";
 import { describeShots } from "./assets.ts";
-import { addNoteAsset, getNoteAsset, listFolders, listNotes } from "./store.ts";
+import { searchNotes, type NoteSearchQuery } from "./search.ts";
+import { addNoteAsset, getNote, getNoteAsset, listFolders, listIndex, listNotes } from "./store.ts";
+import { errMsg, NOTE_STATUSES, type NoteStatus } from "./types.ts";
 
 export interface NotesHttpDeps {
   readBody: (req: http.IncomingMessage) => Promise<unknown>;
@@ -15,10 +17,6 @@ export interface NotesHttpDeps {
 
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-}
-
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 async function handleMeasure(req: http.IncomingMessage, res: http.ServerResponse, deps: NotesHttpDeps): Promise<void> {
@@ -38,7 +36,14 @@ function handleGetAsset(url: URL, res: http.ServerResponse, deps: NotesHttpDeps)
     deps.json(res, 404, { error: "找不到这个附件" });
     return;
   }
-  const data = fs.readFileSync(found.abs);
+  let data: Buffer;
+  try {
+    data = fs.readFileSync(found.abs);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    deps.json(res, code === "ENOENT" ? 404 : 500, { error: code === "ENOENT" ? "附件已不存在" : errMsg(err) });
+    return;
+  }
   const headers: Record<string, string> = {
     "content-type": found.asset.mime || "application/octet-stream",
     "content-length": String(data.length),
@@ -72,6 +77,45 @@ async function handlePostAsset(
   }
 }
 
+function handleSearch(url: URL, res: http.ServerResponse, deps: NotesHttpDeps): void {
+  const statusRaw = url.searchParams.get("status") ?? "";
+  const status: NoteStatus | "all" | undefined = NOTE_STATUSES.includes(statusRaw as NoteStatus)
+    ? (statusRaw as NoteStatus)
+    : undefined;
+  const viewRaw = url.searchParams.get("view") ?? "";
+  const view: NoteSearchQuery["view"] =
+    viewRaw === "archived" || viewRaw === "trash" || viewRaw === "all" ? viewRaw : "active";
+  const notes = searchNotes({
+    q: url.searchParams.get("q") ?? undefined,
+    folderId: url.searchParams.get("folder") ?? undefined,
+    tag: url.searchParams.get("tag") ?? undefined,
+    status,
+    view,
+  });
+  deps.json(res, 200, { notes });
+}
+
+function handleNotesGet(url: URL, res: http.ServerResponse, deps: NotesHttpDeps): boolean {
+  if (url.pathname === "/api/notes/asset") {
+    handleGetAsset(url, res, deps);
+    return true;
+  }
+  if (url.pathname === "/api/notes/index") {
+    deps.json(res, 200, listIndex());
+    return true;
+  }
+  if (url.pathname === "/api/notes/search") {
+    handleSearch(url, res, deps);
+    return true;
+  }
+  if (url.pathname === "/api/notes/item") {
+    const note = getNote(url.searchParams.get("id") ?? "");
+    deps.json(res, note ? 200 : 404, note ? { note } : { error: "找不到这条笔记" });
+    return true;
+  }
+  return false;
+}
+
 /** 返回 true 表示已处理该请求。 */
 export async function handleNotesHttp(
   url: URL,
@@ -79,15 +123,14 @@ export async function handleNotesHttp(
   res: http.ServerResponse,
   deps: NotesHttpDeps,
 ): Promise<boolean> {
-  if (url.pathname === "/api/notes/measure" && req.method === "POST") {
+  if (!url.pathname.startsWith("/api/notes/")) return false;
+  if (req.method === "GET") return handleNotesGet(url, res, deps);
+  if (req.method !== "POST") return false;
+  if (url.pathname === "/api/notes/measure") {
     await handleMeasure(req, res, deps);
     return true;
   }
-  if (url.pathname === "/api/notes/asset" && req.method === "GET") {
-    handleGetAsset(url, res, deps);
-    return true;
-  }
-  if (url.pathname === "/api/notes/asset" && req.method === "POST") {
+  if (url.pathname === "/api/notes/asset") {
     await handlePostAsset(req, res, deps);
     return true;
   }

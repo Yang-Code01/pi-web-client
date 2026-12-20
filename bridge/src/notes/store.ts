@@ -400,19 +400,24 @@ export function deleteFolder(id: string): { deleted: boolean; movedNotes: number
 
   const entries = loadIndexInternal();
   let movedNotes = 0;
+  const movedAt = Date.now();
   for (const e of entries) {
     if (e.folderId !== id) continue;
     const loaded = readMetaAndBody(e.id);
     if (!loaded) continue;
     loaded.meta.folderId = INBOX_FOLDER_ID;
-    loaded.meta.updatedAt = Date.now();
+    loaded.meta.updatedAt = movedAt;
     ensureDir(itemDir(e.id));
     writeJson(itemMetaFile(e.id), loaded.meta);
     e.folderId = INBOX_FOLDER_ID;
     e.kind = folderIdToKind(INBOX_FOLDER_ID);
+    e.updatedAt = movedAt;
     movedNotes += 1;
   }
-  if (movedNotes > 0) writeJson(indexFile(), { version: 2, entries } satisfies IndexStore);
+  if (movedNotes > 0) {
+    entries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    writeJson(indexFile(), { version: 2, entries } satisfies IndexStore);
+  }
   return { deleted: true, movedNotes };
 }
 

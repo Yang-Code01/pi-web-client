@@ -4,14 +4,8 @@
  */
 import { tr } from "../i18n/index.ts";
 import { appZoom, markSurface, mountOverlay } from "../modal.ts";
+import { makeEl } from "./editor-dom.ts";
 import { escapeHtml } from "./rich.ts";
-
-function makeEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text) n.textContent = text;
-  return n;
-}
 
 export interface FloatBarHost {
   exec(cmd: string): void;

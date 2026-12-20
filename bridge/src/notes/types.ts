@@ -262,3 +262,11 @@ export function deriveTitle(title: unknown, body: string): string {
   const first = stripHtmlText(body).slice(0, 60).trim();
   return first || "未命名";
 }
+
+export function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export function oneOf<T extends string>(list: readonly T[], v: unknown, fallback: T): T {
+  return list.includes(v as T) ? (v as T) : fallback;
+}

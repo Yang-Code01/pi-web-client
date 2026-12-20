@@ -70,8 +70,8 @@ try {
           {
             id: "n_old2",
             kind: "idea",
-            status: "done",
-            mode: "long",
+            status: "broken_status",
+            mode: "broken_mode",
             title: "旧想法",
             body: "<p>灵感内容</p>",
             shots: [],
@@ -97,6 +97,8 @@ try {
     assert.ok(fs.existsSync(n1.shots[0]), "截图应迁入独立目录");
     const n2 = getNote("n_old2");
     assert.equal(n2.folderId, "idea");
+    assert.equal(n2.status, "pending", "坏旧 status 应回落默认值而非中断迁移");
+    assert.equal(n2.mode, "quick", "坏旧 mode 应回落默认值而非中断迁移");
     assert.equal(n2.archivedAt, 1600);
     // 再次读取幂等，不重复。
     assert.equal(listNotes().length, 2);
@@ -131,7 +133,11 @@ try {
     const res = deleteFolder(f.id);
     assert.equal(res.deleted, true);
     assert.equal(res.movedNotes, 1);
-    assert.equal(getNote(n.id).folderId, "inbox", "笔记应移回 inbox");
+    const moved = getNote(n.id);
+    assert.equal(moved.folderId, "inbox", "笔记应移回 inbox");
+    const idxEntry = listIndex().entries.find((e) => e.id === n.id);
+    assert.equal(idxEntry.updatedAt, moved.updatedAt, "删文件夹后索引 updatedAt 应同步更新");
+    assert.equal(listIndex().entries[0].id, n.id, "删文件夹后索引应按 updatedAt 降序重排");
     assert.equal(listFolders().find((x) => x.id === sub.id).parentId, null, "子文件夹上提一级");
   });
 

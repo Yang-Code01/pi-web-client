@@ -34,11 +34,10 @@ import {
   isSafeId,
   kindToFolderId,
   newId,
-  pick,
+  oneOf,
   readOrigin,
   type NoteAsset,
   type NoteIndexEntry,
-  type NoteKind,
   type NoteMeta,
 } from "./types.ts";
 
@@ -128,9 +127,9 @@ function finiteNum(v: unknown, fallback = 0): number {
 }
 
 function buildLegacyMeta(id: string, raw: Record<string, unknown>, body: string): NoteMeta {
-  const kind = NOTE_KINDS.includes(raw.kind as NoteKind) ? (raw.kind as NoteKind) : "bug";
-  const status = pick(NOTE_STATUSES, raw.status, "status", "pending");
-  const mode = pick(NOTE_MODES, raw.mode, "mode", "quick");
+  const kind = oneOf(NOTE_KINDS, raw.kind, "bug");
+  const status = oneOf(NOTE_STATUSES, raw.status, "pending");
+  const mode = oneOf(NOTE_MODES, raw.mode, "quick");
   const updatedAt = finiteNum(raw.updatedAt, Date.now());
   const createdAt = finiteNum(raw.createdAt, updatedAt);
   const origin = readOrigin(raw.origin);

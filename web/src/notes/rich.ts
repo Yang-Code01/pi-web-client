@@ -83,11 +83,8 @@ const BLOCKISH = new Set([
   "article",
   "header",
   "footer",
-  "aside",
   "nav",
   "main",
-  "figure",
-  "figcaption",
   "dl",
   "dt",
   "dd",
@@ -449,7 +446,12 @@ export function fenceLanguage(text: string): string | null {
 // ---------------------------------------------------------------- 导出 Markdown
 
 /** 正文 → Markdown。纯视觉的东西（颜色、底色、字号、mark）丢，结构尽量留着。 */
-export function richToMarkdown(html: string): string {
+export function richToMarkdown(html: string, resolveAsset?: (assetId: string, src: string) => string): string {
+  const imgTarget = (node: RichNode): string => {
+    const src = node.attrs.src ?? "";
+    const aid = node.attrs["data-asset-id"] ?? "";
+    return resolveAsset && src ? resolveAsset(aid, src) : src;
+  };
   const inline = (nodes: RichNode[]): string =>
     nodes
       .map((node) => {
@@ -541,12 +543,12 @@ export function richToMarkdown(html: string): string {
         }
         case "figure": {
           const img = node.children.find((c) => c.tag === "img");
-          if (img?.attrs.src) out += `![${img.attrs.alt ?? ""}](${img.attrs.src})\n\n`;
+          if (img?.attrs.src) out += `![${img.attrs.alt ?? ""}](${imgTarget(img)})\n\n`;
           else out += blocks(node.children, listStyle);
           break;
         }
         case "img":
-          if (node.attrs.src) out += `![${node.attrs.alt ?? ""}](${node.attrs.src})\n\n`;
+          if (node.attrs.src) out += `![${node.attrs.alt ?? ""}](${imgTarget(node)})\n\n`;
           break;
         case "table":
           out += tableOf(node);

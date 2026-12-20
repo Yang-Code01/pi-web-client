@@ -14,7 +14,16 @@ import { matchBlock, matchInline, type BlockHit } from "../md-input.ts";
 import { fenceLanguage, hasAnyStructure, sanitizeRich, textToRich } from "./rich.ts";
 import { applyInlineStyle } from "./inline-style.ts";
 import { appZoom, markSurface, mountOverlay } from "../modal.ts";
-import { calloutHtml, detailsHtml, handleBlockClick, handleTaskEnter, todoListHtml } from "./editor-blocks.ts";
+import {
+  bindDropFiles,
+  calloutHtml,
+  canOpenSlashAt,
+  detailsHtml,
+  handleBlockClick,
+  handleTaskEnter,
+  todoListHtml,
+  tryConvertTaskBlock,
+} from "./editor-blocks.ts";
 import { EditorFloatBar } from "./editor-float.ts";
 import { rangeAtOffsets, textOffset } from "./editor-range.ts";
 import { SlashMenu } from "./editor-slash.ts";
@@ -107,6 +116,7 @@ export class RichEditor {
     });
     this.body.addEventListener("blur", () => this.saveRange());
     this.body.addEventListener("paste", (ev) => this.onPaste(ev));
+    bindDropFiles(this.body, this.onFiles);
     this.buildToolbar();
     // 空正文也得有个段落：contenteditable 直接打字会落成裸文本节点，块级规则就找不到 block 了。
     this.ensureBlock();
@@ -217,10 +227,11 @@ export class RichEditor {
   private maybeOpenSlash(ev: KeyboardEvent): void {
     if (!this.slash || ev.key !== "/" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const range = this.range();
-    if (!range?.collapsed) return;
-    const block = this.caretBlock();
-    if (block && block.tagName === "PRE") return;
-    this.slash.open(range.getBoundingClientRect(), true);
+    const block = range?.collapsed ? this.caretBlock() : null;
+    if (!block || !range || block.tagName === "PRE" || this.body.contentEditable === "false") return;
+    const caret = textOffset(block, range.startContainer, range.startOffset);
+    const text = (block.textContent ?? "").replace(/\u00a0/g, " ");
+    if (caret !== null && canOpenSlashAt(text, caret)) this.slash.open(range.getBoundingClientRect(), true);
   }
 
   // ---------------------------------------------------------------- 选区
@@ -303,6 +314,7 @@ export class RichEditor {
     if (caret === null) return;
     // contenteditable 把行尾空格存成 &nbsp;：判定前统一回普通空格（长度不变，偏移还能用）。
     const text = (block.textContent ?? "").replace(/\u00a0/g, " ");
+    if (this.blocksOn && tryConvertTaskBlock(block, text, caret, (b, c) => this.dropPrefix(b, c))) return;
     const hit = matchBlock(text, caret);
     if (hit) this.replaceWithBlock(block, hit);
   }

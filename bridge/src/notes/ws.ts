@@ -19,7 +19,7 @@ import {
   setNoteStatus,
   setNoteTags,
 } from "./store.ts";
-import type { FolderIcon, NoteKind, NoteLife, NoteMode, NoteStatus } from "./types.ts";
+import { errMsg, type FolderIcon, type NoteKind, type NoteLife, type NoteMode, type NoteStatus } from "./types.ts";
 
 export interface NotesWsDeps {
   send: (msg: unknown) => void;
@@ -33,10 +33,6 @@ function asStr(v: unknown): string {
 
 function pushNotes(broadcast: (msg: unknown) => void): void {
   broadcast({ type: "notes", notes: listNotes(), folders: listFolders() });
-}
-
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function handleSave(msg: Record<string, unknown>, deps: NotesWsDeps): void {

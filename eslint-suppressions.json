@@ -4010,7 +4010,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1
@@ -4032,9 +4032,6 @@
   },
   "web/src/notesheet.ts": {
     "@typescript-eslint/array-type": {
-      "count": 1
-    },
-    "@typescript-eslint/no-base-to-string": {
       "count": 1
     },
     "@typescript-eslint/no-empty-function": {

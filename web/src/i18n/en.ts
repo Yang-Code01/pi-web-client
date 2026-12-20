@@ -7032,6 +7032,8 @@ export const en: Dict = {
   风险: "Risks",
   高亮: "Highlight",
   "（空白笔记）": "(Blank note)",
+  生成净化后的单篇网页文档: "Download a sanitized single-file HTML note",
+  "{p1} 张图片 · {p2} 个附件（非图片暂不同步）": (p) => `${p.p1} images · ${p.p2} files (non-images not synced)`,
   确认发送给好友: "Confirm send to peer",
   "（顶层文件夹）": "(Top-level folder)",
 };

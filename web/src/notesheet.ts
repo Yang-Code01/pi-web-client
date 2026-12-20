@@ -12,6 +12,7 @@ import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { openImageLightbox } from "./lightbox.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
+import { buildTagInput, downloadNoteHtml, readFileAsDataUrl } from "./notes/doc-helpers.ts";
 import { RichEditor } from "./notes/editor.ts";
 import { inlineImageHtml } from "./notes/editor-blocks.ts";
 import { handoffSessionName } from "./notes/handoff.ts";
@@ -428,6 +429,7 @@ export class NotesSheet {
       const id = this.editing?.note.id;
       moreMenu(more, {
         onCopyMd: () => this.copyMarkdown(),
+        onExportHtml: () => this.exportHtml(),
         onArchive: id && !this.isReadonly() ? () => this.setLife(id, "archived") : undefined,
         onTrash: id && !this.editing?.note.deletedAt ? () => this.setLife(id, "trashed") : undefined,
       });
@@ -761,19 +763,7 @@ export class NotesSheet {
       }
       this.tagsRowEl.append(chip);
     }
-    if (!ro) {
-      const inp = el("input", "nc-doc-tag-input");
-      inp.placeholder = tr("+ 添加标签");
-      inp.onkeydown = (ev) => {
-        if (ev.key === "Enter" || ev.key === ",") {
-          ev.preventDefault();
-          const v = inp.value.trim().replace(/^#+/, "");
-          if (v && !tags.includes(v)) this.updateTags([...tags, v]);
-          inp.value = "";
-        }
-      };
-      this.tagsRowEl.append(inp);
-    }
+    if (!ro) this.tagsRowEl.append(buildTagInput(tags, this.host.notes(), (next) => this.updateTags(next)));
   }
 
   private paintAttachments(): void {
@@ -913,7 +903,9 @@ export class NotesSheet {
     }
     if (!this.editing) return;
     const n = this.editing.note;
-    const hasContent = Boolean((n.title ?? "").trim() || !isRichEmpty(n.body ?? ""));
+    const hasContent = Boolean(
+      (n.title ?? "").trim() || !isRichEmpty(n.body ?? "") || this.editing.pendingShots.length > 0,
+    );
     if (!n.id && !hasContent) return;
     this.editing.dirty = false;
     this.host.send({
@@ -982,7 +974,7 @@ export class NotesSheet {
   private async addFiles(files: File[], inlineIfImage: boolean): Promise<void> {
     if (!this.editing || this.isReadonly()) return;
     for (const file of files) {
-      const dataUrl = await readDataUrl(file);
+      const dataUrl = await readFileAsDataUrl(file);
       const isImg = file.type.startsWith("image/");
       if (!this.editing.note.id) {
         this.editing.pendingShots.push({ dataUrl, name: file.name || "shot.png", inline: inlineIfImage && isImg });
@@ -1074,18 +1066,7 @@ export class NotesSheet {
 
   private exportHtml(): void {
     const n = this.fullNote();
-    if (!n) return;
-    const blob = new Blob(
-      [`<!doctype html><meta charset="utf-8"><title>${n.title}</title><h1>${n.title}</h1>${n.body}`],
-      {
-        type: "text/html;charset=utf-8",
-      },
-    );
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${(n.title || "note").replace(/[\\/:*?"<>|]/g, "_")}.html`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    if (n) downloadNoteHtml(n);
   }
 
   private peerMenu(anchor: HTMLElement): void {
@@ -1197,7 +1178,10 @@ export class NotesSheet {
       const body = el("div", "nc-modal-body");
       const fileCount = (note.assets ?? []).filter((a) => a.kind === "file").length;
       const summary = el("div", "nc-info-path");
-      summary.textContent = `${note.title}\n→ ${person.nickname || person.hostname}\n${kind} / ${status} · ${shotCount} img${fileCount ? ` · ${fileCount} file (not synced)` : ""}`;
+      const mediaLine = fileCount
+        ? tr("{p1} 张图片 · {p2} 个附件（非图片暂不同步）", { p1: shotCount, p2: fileCount })
+        : tr("{p1} 张图片", { p1: shotCount });
+      summary.textContent = `${note.title}\n→ ${person.nickname || person.hostname}\n${kind} / ${status} · ${mediaLine}`;
       body.append(summary);
       const foot = el("div", "nc-modal-foot");
       const cancel = el("button", "btn", tr("取消"));
@@ -1270,13 +1254,4 @@ export class NotesSheet {
     this.hintEl.textContent = text;
     this.hintEl.classList.toggle("bad", bad);
   }
-}
-
-function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result ?? ""));
-    r.onerror = () => reject(r.error ?? new Error("read failed"));
-    r.readAsDataURL(file);
-  });
 }

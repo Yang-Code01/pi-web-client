@@ -192,7 +192,17 @@ export function buildNoteMarkdown(note: Note, folderName?: string): string {
   const status = note.status === "none" ? "" : statusLabel(note.status);
   const tags = (note.tags ?? []).map((t) => `#${t}`).join(" ");
   const meta = [folderName, status, tags, formatStamp(note.updatedAt)].filter(Boolean).join(" · ");
-  const lines = [`## ${note.title}`, meta, "", richToMarkdown(note.body)];
+  const lines = [
+    `## ${note.title}`,
+    meta,
+    "",
+    richToMarkdown(note.body, (assetId, src) => {
+      const asset = (note.assets ?? []).find((a) => a.id === assetId);
+      if (!asset) return src;
+      const hit = note.shots.find((p) => p.endsWith(`/${asset.storedName}`) || p.endsWith(`\\${asset.storedName}`));
+      return hit ?? src;
+    }),
+  ];
   if (note.shots.length) {
     lines.push("", tr("截图："), ...note.shots.map((s) => `- ${s}`));
   }

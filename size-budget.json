@@ -43,7 +43,7 @@
     "web/src/ext-manager.ts": 1604,
     "web/src/jira.ts": 2502,
     "web/src/mail.ts": 1830,
-    "web/src/notesheet.ts": 1282,
+    "web/src/notesheet.ts": 1257,
     "web/src/peer/emoji-data.ts": 1023,
     "web/src/peer/main.ts": 5672,
     "web/src/review-panel.ts": 1763,
