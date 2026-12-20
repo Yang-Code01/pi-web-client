@@ -41,6 +41,7 @@ export interface SkillFrontmatter {
   description?: string;
   category?: string;
   dependencies?: string;
+  notes?: string;
 }
 function blockValue(lines: string[], at: number, marker: string): string {
   const block: string[] = [];
@@ -75,7 +76,7 @@ export function frontmatter(text: string): SkillFrontmatter {
   const out: SkillFrontmatter = {};
   for (let i = 0; i < lines.length; i++) {
     // Top-level keys only: a nested `name:` inside `metadata:` is not this skill's name.
-    const m = /^(name|description|category|dependencies):\s*(.*)$/.exec(lines[i]);
+    const m = /^(name|description|category|dependencies|notes):\s*(.*)$/.exec(lines[i]);
     if (!m) continue;
     const key = m[1] as keyof SkillFrontmatter;
     const inline = m[2].trim();

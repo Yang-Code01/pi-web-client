@@ -15,6 +15,19 @@ import {
   type PublishInput,
 } from "./market-lan.ts";
 import { marketGitConfigView, saveMarketGitConfig } from "./market-git-config.ts";
+import {
+  archiveGitSkill,
+  commitDiffGitSkill,
+  createGitBranch,
+  createGitTag,
+  historyGitSkill,
+  inspectGitSkill,
+  probeGitCarriers,
+  pullGitSkill,
+  resetGitBinding,
+  revertGitSkill,
+  syncGitMirrors,
+} from "./market-git-workbench.ts";
 import { publishGitSkill } from "./market-git-publish.ts";
 
 export interface MarketWsContext {
@@ -155,6 +168,50 @@ const OP_TYPES = new Set([
   "market.git.publish",
 ]);
 
+const WB_READ_OPS = new Set(["market.git.inspect", "market.git.history", "market.git.diff", "market.git.probe"]);
+
+const WB_WRITE_OPS = new Set([
+  "market.git.pull",
+  "market.git.branch",
+  "market.git.tag",
+  "market.git.revert",
+  "market.git.sync",
+  "market.git.archive",
+  "market.git.binding.reset",
+]);
+
+async function dispatchWorkbench(type: string, input: Frame): Promise<Record<string, unknown>> {
+  if (type === "market.git.inspect") return { ...(await inspectGitSkill(input)) };
+  if (type === "market.git.history") return await historyGitSkill(input);
+  if (type === "market.git.diff") return await commitDiffGitSkill(input);
+  if (type === "market.git.probe") return await probeGitCarriers();
+  if (type === "market.git.pull") return await pullGitSkill(input);
+  if (type === "market.git.branch") return await createGitBranch(input);
+  if (type === "market.git.tag") return await createGitTag(input);
+  if (type === "market.git.revert") return await revertGitSkill(input);
+  if (type === "market.git.sync") return await syncGitMirrors(input);
+  if (type === "market.git.archive") return await archiveGitSkill(input);
+  return resetGitBinding(input);
+}
+
+async function handleWorkbench(ctx: MarketWsContext, type: string, msg: Frame): Promise<void> {
+  const reqId = reqIdOf(msg);
+  const reply = (out: Record<string, unknown>): void =>
+    ctx.send({ type: "market.git.res", reqId, action: type, ...out });
+  if (WB_WRITE_OPS.has(type)) {
+    if (ctx.publicReq) return reply({ ok: false, error: "通过公网访问时局域网市场只能查看" });
+    if (!(await ctx.requireStepUp())) return reply({ ok: false, error: "要重新输入口令才能改局域网市场" });
+  }
+  const input = msg.input && typeof msg.input === "object" ? (msg.input as Frame) : msg;
+  try {
+    const out = await dispatchWorkbench(type, input);
+    reply(out);
+    if (out.ok === true && WB_WRITE_OPS.has(type)) ctx.broadcast({ type: "market.changed" });
+  } catch (err) {
+    reply({ ok: false, error: String((err as Error)?.message ?? err) });
+  }
+}
+
 /** 返回 true 表示这一帧属于市场模块；index.ts 只留一层转调。 */
 export async function handleMarketFrame(type: string, msg: Frame, ctx: MarketWsContext): Promise<boolean> {
   if (type === "market.list") {
@@ -167,6 +224,10 @@ export async function handleMarketFrame(type: string, msg: Frame, ctx: MarketWsC
   }
   if (type === "market.git.config" || type === "market.git.config.set") {
     await handleGitConfig(ctx, msg);
+    return true;
+  }
+  if (WB_READ_OPS.has(type) || WB_WRITE_OPS.has(type)) {
+    await handleWorkbench(ctx, type, msg);
     return true;
   }
   if (OP_TYPES.has(type)) {

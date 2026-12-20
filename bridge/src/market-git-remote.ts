@@ -45,7 +45,7 @@ function authEnv(auth?: GitAuth): NodeJS.ProcessEnv {
   return env;
 }
 
-async function runGit(
+export async function runGit(
   args: string[],
   opts: { cwd?: string; auth?: GitAuth; timeoutMs?: number } = {},
 ): Promise<GitRunResult> {
@@ -66,6 +66,45 @@ async function runGit(
       code: typeof e.code === "number" && e.code > 0 ? e.code : 1,
       stdout: textOf(e.stdout),
       stderr: textOf(e.stderr) || textOf(e.message),
+    };
+  }
+}
+
+export interface GitRunBufferResult {
+  code: number;
+  stdout: Buffer;
+  stderr: string;
+}
+
+/** 二进制安全的 git 调用（读取 blob 原字节时避免 UTF-8 解码损坏非文本文件）。 */
+export async function runGitBuffer(
+  args: string[],
+  opts: { cwd?: string; auth?: GitAuth; timeoutMs?: number } = {},
+): Promise<GitRunBufferResult> {
+  try {
+    const { stdout, stderr } = await exec("git", args, {
+      cwd: opts.cwd,
+      env: authEnv(opts.auth),
+      timeout: opts.timeoutMs ?? 60_000,
+      maxBuffer: 32 * 1024 * 1024,
+      windowsHide: true,
+      encoding: "buffer",
+    });
+    return {
+      code: 0,
+      stdout: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? ""),
+      stderr: Buffer.isBuffer(stderr) ? stderr.toString("utf8") : String(stderr ?? ""),
+    };
+  } catch (err) {
+    const e = err as { code?: number; stdout?: unknown; stderr?: unknown; message?: unknown };
+    let stderr = "";
+    if (Buffer.isBuffer(e.stderr)) stderr = e.stderr.toString("utf8");
+    else if (typeof e.stderr === "string") stderr = e.stderr;
+    else if (typeof e.message === "string") stderr = e.message;
+    return {
+      code: typeof e.code === "number" && e.code > 0 ? e.code : 1,
+      stdout: Buffer.isBuffer(e.stdout) ? e.stdout : Buffer.alloc(0),
+      stderr,
     };
   }
 }
@@ -129,10 +168,13 @@ export async function fetchIntoCache(
     const init = await runGit(["init", "--bare", "-q", cacheDir]);
     if (init.code !== 0) return { ok: false, error: gitFailure(init, "初始化本地 git 缓存失败") };
   }
-  const res = await runGit(["-C", cacheDir, "fetch", "--quiet", "--force", url, "+refs/heads/*:refs/heads/*"], {
-    auth,
-    timeoutMs: 90_000,
-  });
+  const res = await runGit(
+    ["-C", cacheDir, "fetch", "--quiet", "--force", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+    {
+      auth,
+      timeoutMs: 90_000,
+    },
+  );
   if (res.code !== 0) return { ok: false, error: gitFailure(res, `拉取 ${url} 失败`) };
   if (commit && !(await cacheHasCommit(cacheDir, commit))) {
     return { ok: false, error: `远端 ${url} 里没有 commit ${commit.slice(0, 12)}` };

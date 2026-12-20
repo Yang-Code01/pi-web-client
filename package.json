@@ -203,7 +203,7 @@
     "test:mcpstore": "node --experimental-strip-types web/tests/mcpstore-unit.mjs",
     "test:extmgr-names": "node --experimental-strip-types bridge/tests/extmgr-names-unit.mjs",
     "test:market": "node --experimental-strip-types bridge/tests/market-unit.mjs",
-    "test:market-git": "node --experimental-strip-types bridge/tests/market-git-unit.mjs && node --experimental-strip-types bridge/tests/market-git-flow-unit.mjs && node --experimental-strip-types bridge/tests/market-git-gitea-unit.mjs",
+    "test:market-git": "node --experimental-strip-types bridge/tests/market-git-unit.mjs && node --experimental-strip-types bridge/tests/market-git-flow-unit.mjs && node --experimental-strip-types bridge/tests/market-git-gitea-unit.mjs && node --experimental-strip-types bridge/tests/market-git-workbench-unit.mjs",
     "test:skill:ui": "node bridge/tests/skill-view-ui.mjs",
     "test:note": "node --experimental-strip-types --test bridge/tests/peer-note-unit.mjs && node --experimental-strip-types --test web/tests/message-shape-unit.mjs && npm run build:peer && node bridge/tests/peer-e2e.mjs && node bridge/tests/peer-ui.mjs",
     "test:audit-state": "npm run build:peer && npm run build:bridge && node bridge/tests/peer-state-corrupt.mjs && node bridge/tests/trash-corrupt.mjs && node bridge/tests/peer-tunnel-gate.mjs",

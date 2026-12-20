@@ -41,10 +41,10 @@ import { paintLanMarketPage } from "./lan-market-page.ts";
 import { openLanUploadFor } from "./lan-market-upload.ts";
 import { openLanInstallDialog } from "./lan-market-install-dialog.ts";
 import {
+  notifyPublishModal,
   openLanPublishDialog,
   parseMarketGitConfigFrame,
   parseMarketSourcesFrame,
-  submitLanPublish as runLanPublish,
   type LanMarketSource,
 } from "./lan-market-publish-ops.ts";
 export type { LanMarketSource };
@@ -512,19 +512,18 @@ export class ExtManager {
   private openPublishDialog(): void {
     this.requestLanSources();
     this.publishModal = openLanPublishDialog({
-      state: this.lanPublish,
+      ops: this.publishOps(),
       sources: this.lanSources,
       gitConfig: this.gitConfig,
       scope: this.extScope,
       hasCwd: Boolean(this.host.session?.cwd),
       ro: Boolean(this.host.me.public),
-      busy: Boolean(this.lanBusy),
       onState: (p) => (this.lanPublish = p),
       onScope: (v) => (this.extScope = v),
       onOpenGitSettings: () => this.jumpToGitSettings(),
-      submit: () => this.submitLanPublish(),
-      // dialog-geom: 转发 —— 抓手在 lan-publish-form.ts 的 openLanPublishModal 里接
-      overlay: (n) => this.host.overlay(n),
+      send: (f) => this.host.send(f),
+      onChanged: () => this.requestLanMarket(),
+      overlay: (n) => this.host.overlay(n), // dialog-geom: 转发 —— 抓手在 lan-publish-form.ts 的 openLanPublishModal 里接
       onClose: () => (this.publishModal = null),
     });
   }
@@ -662,17 +661,16 @@ export class ExtManager {
     });
   }
 
-  /** D248 两种发布入口（实现见 lan-market-publish-ops.ts）：v1 公告 / git 载体。 */
-  private submitLanPublish(): boolean {
-    return runLanPublish({
+  private publishOps() {
+    return {
       state: this.lanPublish,
       busy: Boolean(this.lanBusy),
       extScope: this.extScope,
       cwd: this.host.session?.cwd ?? null,
       selfNodeId: this.lanMarket.self?.nodeId ?? null,
-      lanOp: (req, key) => this.lanOp(req, key),
-      flash: (text, bad) => this.host.flashSettings(text, bad),
-    });
+      lanOp: (r: Record<string, unknown>, k?: string) => this.lanOp(r, k),
+      flash: (t: string, b?: boolean) => this.host.flashSettings(t, b),
+    };
   }
 
   /** The dialog the composer's 扩展 button opens. */
@@ -1482,6 +1480,7 @@ export class ExtManager {
   }
 
   handleMsg(msg: any): boolean {
+    if (notifyPublishModal(this.publishModal, msg)) return true;
     switch (msg.type as ServerFrameType) {
       case "ext.store":
         // #308: cleared before the guard — a reply for the previous query still ends that request.
