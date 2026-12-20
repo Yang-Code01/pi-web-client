@@ -3754,6 +3754,19 @@ async function main(): Promise<void> {
         };
         if (await handleE2eFrame(msg, e2eCtx)) return;
         if (handleSshFrame(msg, { ws: ws as unknown as { publicReq?: boolean }, sshMonitor, broadcast })) return;
+        const mType = String(msg.type ?? "");
+        if (
+          mType.startsWith("market.") &&
+          (await handleMarketFrame(mType, msg as Record<string, unknown>, {
+            send,
+            broadcast,
+            publicReq: Boolean((ws as unknown as { publicReq?: boolean }).publicReq),
+            requireStepUp,
+            peer,
+            pi,
+          }))
+        )
+          return;
         // `as ClientFrameType`：case 标签不在帧词表里（拼错、已删的帧）当场 TS2678，不用等收到那一帧
         // 才发现。臂里的 `msg.foo` 仍是 any —— 见 frames.ts 文件头「怎么用它」。
         switch (msg.type as ClientFrameType) {
@@ -4833,26 +4846,6 @@ async function main(): Promise<void> {
           case "ext.updates": {
             const cwd = msg.cwd ? String(msg.cwd) : null;
             send({ type: "ext.updates", count: await updateCount(pi.cli, cwd).catch(() => 0) });
-            return;
-          }
-          // D248：局域网市场 + git 载体配置 / 发布（实现见 market-ws.ts）。
-          case "market.list":
-          case "market.sources":
-          case "market.git.config":
-          case "market.git.config.set":
-          case "market.git.publish":
-          case "market.publish":
-          case "market.delete":
-          case "market.install":
-          case "market.uninstall": {
-            await handleMarketFrame(String(msg.type ?? ""), msg as Record<string, unknown>, {
-              send,
-              broadcast,
-              publicReq: Boolean((ws as unknown as { publicReq?: boolean }).publicReq),
-              requireStepUp,
-              peer,
-              pi,
-            });
             return;
           }
           case "ext.store": {

@@ -8,6 +8,7 @@
  * 不额外扩张 `ext-manager.ts`（受 size-budget 棘轮约束）。
  */
 import { formatBytes } from "./bytes.ts";
+import { giteaWebUrl } from "./lan-git-wb-types.ts";
 import { createEl as el } from "./chat.ts";
 import { fmtRelative, tr } from "./i18n/index.ts";
 import { icon, type IconName } from "./icons.ts";
@@ -353,6 +354,21 @@ function buildOverviewTab(it: LanMarketItem): HTMLElement {
   return box;
 }
 
+function gitLinkCard(label: string, text: string, href: string): HTMLElement {
+  const card = el("div", "lan-kv full");
+  card.append(el("div", "lan-kv-k", label));
+  if (!href) {
+    card.append(el("div", "lan-kv-v mono", text || "—"));
+    return card;
+  }
+  const a = el("a", "lan-kv-v mono gw-detail-link", text);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  card.append(a);
+  return card;
+}
+
 function buildNodesTab(it: LanMarketItem): HTMLElement {
   const box = el("div", "lan-detail-section");
   if (it.delivery === "git") {
@@ -361,8 +377,23 @@ function buildNodesTab(it: LanMarketItem): HTMLElement {
       return box;
     }
     const grid = el("div", "lan-kv-grid");
-    grid.append(kvCard(tr("仓库地址"), it.git.url, true, true), kvCard(tr("当前提交"), it.git.commit, true, true));
+    grid.append(
+      gitLinkCard(tr("仓库地址"), it.git.url, giteaWebUrl(it.git.url)),
+      gitLinkCard(
+        tr("当前提交"),
+        it.git.commit,
+        giteaWebUrl(it.git.url, `/commit/${encodeURIComponent(it.git.commit)}`),
+      ),
+    );
+    const collab = giteaWebUrl(it.git.url, "/settings/collaboration");
     box.append(grid);
+    if (collab) {
+      const a = el("a", "btn gw-btn-sm gw-collab-link", tr("管理协作者"));
+      a.href = collab;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      box.append(a);
+    }
     return box;
   }
   box.append(kvCard("SHA-256", it.sha256, true, true));

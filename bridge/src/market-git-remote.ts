@@ -45,7 +45,7 @@ function authEnv(auth?: GitAuth): NodeJS.ProcessEnv {
   return env;
 }
 
-async function runGit(
+export async function runGit(
   args: string[],
   opts: { cwd?: string; auth?: GitAuth; timeoutMs?: number } = {},
 ): Promise<GitRunResult> {
@@ -129,10 +129,13 @@ export async function fetchIntoCache(
     const init = await runGit(["init", "--bare", "-q", cacheDir]);
     if (init.code !== 0) return { ok: false, error: gitFailure(init, "初始化本地 git 缓存失败") };
   }
-  const res = await runGit(["-C", cacheDir, "fetch", "--quiet", "--force", url, "+refs/heads/*:refs/heads/*"], {
-    auth,
-    timeoutMs: 90_000,
-  });
+  const res = await runGit(
+    ["-C", cacheDir, "fetch", "--quiet", "--force", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+    {
+      auth,
+      timeoutMs: 90_000,
+    },
+  );
   if (res.code !== 0) return { ok: false, error: gitFailure(res, `拉取 ${url} 失败`) };
   if (commit && !(await cacheHasCommit(cacheDir, commit))) {
     return { ok: false, error: `远端 ${url} 里没有 commit ${commit.slice(0, 12)}` };
@@ -236,6 +239,10 @@ export async function cloneWorkingTree(
   const remote = await runGit(["-C", dir, "remote", "set-url", "origin", url]);
   if (remote.code !== 0) return { ok: false, error: gitFailure(remote, "设置 origin 失败") };
   return { ok: true };
+}
+
+export function isGitCopyable(src: string, root: string): boolean {
+  return copyFilter(src, root);
 }
 
 /** 清掉工作树里除 .git 以外的文件，准备用本地技能目录整体覆盖再提交。 */

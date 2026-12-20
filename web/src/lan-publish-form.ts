@@ -12,6 +12,7 @@ import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { pushEscLayer } from "./modal.ts";
 import { buildSourceEntries, isProjectSource, PublishSourcePicker, type SourceEntry } from "./lan-publish-picker.ts";
+import { GitWorkbenchController, type GitPublishPayload } from "./lan-git-workbench.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
@@ -51,12 +52,18 @@ export interface LanPublishOpts {
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
   onOpenGitSettings?: () => void;
+  send?: (frame: Record<string, unknown>) => void;
+  flash?: (text: string, bad?: boolean) => void;
+  onGitPublish?: (payload: GitPublishPayload) => void;
+  onChanged?: () => void;
+  overlay?: (node: HTMLElement) => void;
   submit: () => boolean;
 }
 
 export interface LanPublishModalHandle {
   updateSources: (sources: LanPublishSources) => void;
   updateGitConfig: (cfg: LanGitConfigView | null) => void;
+  handleMsg: (msg: Record<string, unknown>) => boolean;
   close: () => void;
 }
 
@@ -97,20 +104,21 @@ export function openLanPublishModal(
     onClose?.();
   };
 
-  const form = new PublishWorkbench(o, close);
+  const form = new PublishWorkbench(o, close, panel);
   panel.append(form.head(), form.body(), form.foot());
   modal.append(panel);
   overlay(modal);
   geom = attachWindowGeom("lan-publish", {
     back: modal,
     panel,
-    min: [560, 400],
+    min: [640, 440],
   });
   popEsc = pushEscLayer({ el: modal, onEsc: close });
 
   return {
     updateSources: (sources) => form.updateSources(sources),
     updateGitConfig: (cfg) => form.updateGitConfig(cfg),
+    handleMsg: (msg) => form.handleMsg(msg),
     close,
   };
 }
@@ -118,6 +126,7 @@ export function openLanPublishModal(
 class PublishWorkbench {
   private readonly o: LanPublishOpts;
   private readonly onClose: () => void;
+  private readonly panel: HTMLElement;
   private sources: LanPublishSources;
   private gitConfig: LanGitConfigView | null;
   private kind: LanPublishState["kind"];
@@ -131,7 +140,10 @@ class PublishWorkbench {
   private gitCarrierIds: string[] = [];
 
   private readonly picker: PublishSourcePicker;
+  private readonly gitWb: GitWorkbenchController;
   private readonly modeBar = el("div", "lan-pub-seg");
+  private readonly rightPane = el("div", "lan-pub-right");
+  private readonly footEl = el("footer", "lan-publish-foot");
   private readonly selCard = el("div", "lan-pub-sel-card");
   private readonly extraSlot = el("div", "lan-pub-extra");
   private readonly countHint = el("span", "lan-pub-foot-hint");
@@ -143,9 +155,10 @@ class PublishWorkbench {
   private readonly versionInp = el("input", "ns-input");
   private readonly scopeSel = el("select", "ns-input");
 
-  constructor(o: LanPublishOpts, onClose: () => void) {
+  constructor(o: LanPublishOpts, onClose: () => void, panel: HTMLElement) {
     this.o = o;
     this.onClose = onClose;
+    this.panel = panel;
     this.sources = o.sources;
     this.gitConfig = o.gitConfig ?? null;
     const saved = this.saved();
@@ -158,6 +171,22 @@ class PublishWorkbench {
     this.lastAutoName = saved.name;
     this.initCarrierIds(saved.carrierIds);
     this.initInputs(saved);
+    this.gitWb = new GitWorkbenchController({
+      ro: o.ro,
+      busy: o.busy,
+      hasGitConfig: !gitMissingReason(this.gitConfig),
+      send: (f) => this.o.send?.(f),
+      overlay: (n) => this.o.overlay?.(n),
+      flash: (t, bad) => this.o.flash?.(t, bad),
+      onOpenGitSettings: () => this.openGitSettings(),
+      onPublish: (payload) => this.o.onGitPublish?.(payload),
+      onChanged: () => this.o.onChanged?.(),
+      onRepaint: () => this.paintRightAndFoot(),
+      onCloseModal: () => {
+        this.sync();
+        this.onClose();
+      },
+    });
     this.picker = new PublishSourcePicker({
       getEntries: () => this.entries,
       isGitMode: () => this.kind === "git",
@@ -166,8 +195,7 @@ class PublishWorkbench {
     });
     this.rebuildEntries(true, false);
     this.paintModeBar();
-    this.paintSelectionCard();
-    this.paintExtra();
+    this.paintRightAndFoot();
   }
 
   private saved(): LanPublishState {
@@ -250,14 +278,33 @@ class PublishWorkbench {
     };
     const left = el("div", "lan-pub-left");
     left.append(this.modeBar, this.picker.element());
-    const right = el("div", "lan-pub-right");
-    right.append(this.selCard, this.buildMetaGrid(), this.extraSlot);
-    form.append(left, right);
+    form.append(left, this.rightPane);
     return form;
   }
 
   foot(): HTMLElement {
-    const foot = el("footer", "lan-publish-foot");
+    return this.footEl;
+  }
+
+  private useGitWb(): boolean {
+    return this.kind === "git" && Boolean(this.o.send) && !gitMissingReason(this.gitConfig);
+  }
+
+  private paintRightAndFoot(): void {
+    const gitWb = this.useGitWb();
+    this.panel.classList.toggle("is-git-wb", gitWb);
+    this.rightPane.classList.toggle("is-git-wb", gitWb);
+    this.rightPane.replaceChildren();
+    if (gitWb) {
+      this.syncGitTarget();
+      this.rightPane.append(this.gitWb.renderPane());
+      this.gitWb.renderFooter(this.footEl);
+      return;
+    }
+    this.paintSelectionCard();
+    this.paintExtra();
+    this.rightPane.append(this.selCard, this.buildMetaGrid(), this.extraSlot);
+    this.footEl.replaceChildren();
     const cancel = el("button", "btn ghost", tr("取消"));
     cancel.type = "button";
     cancel.onclick = () => {
@@ -267,24 +314,36 @@ class PublishWorkbench {
     this.submitBtn.type = "button";
     this.submitBtn.onclick = () => this.handleSubmit();
     this.syncSubmitBtn();
-    foot.append(this.countHint, el("span", "spacer"), cancel, this.submitBtn);
-    return foot;
+    this.footEl.append(this.countHint, el("span", "spacer"), cancel, this.submitBtn);
+  }
+
+  private syncGitTarget(): void {
+    const cur = this.entries.find((e) => e.value === this.selectedValue);
+    if (cur?.kind !== "skill") return;
+    this.gitWb.setTarget(cur.item.path, this.idInp.value.trim() || cur.item.id, {
+      name: this.nameInp.value.trim() || cur.item.name,
+      description: this.descInp.value.trim() || cur.item.description,
+      category: this.categoryInp.value.trim(),
+    });
+  }
+
+  handleMsg(msg: Record<string, unknown>): boolean {
+    return this.gitWb.handleMsg(msg);
   }
 
   updateSources(sources: LanPublishSources): void {
     this.sources = sources;
     this.rebuildEntries(true, true);
     this.picker.refresh();
-    this.paintSelectionCard();
     this.paintCount();
+    this.paintRightAndFoot();
   }
 
   updateGitConfig(cfg: LanGitConfigView | null): void {
     this.gitConfig = cfg;
     const prevIds = this.gitCarrierIds.length ? this.gitCarrierIds : undefined;
     this.initCarrierIds(prevIds);
-    this.paintExtra();
-    this.syncSubmitBtn();
+    this.paintRightAndFoot();
   }
 
   private paintModeBar(): void {
@@ -302,9 +361,7 @@ class PublishWorkbench {
         this.rebuildEntries(true, false);
         this.paintModeBar();
         this.picker.refresh();
-        this.paintSelectionCard();
-        this.paintExtra();
-        this.syncSubmitBtn();
+        this.paintRightAndFoot();
         this.sync();
       };
       this.modeBar.append(btn);
@@ -362,7 +419,7 @@ class PublishWorkbench {
     if (!curId || curId === this.lastAutoId) this.idInp.value = entry.item.id;
     this.lastAutoId = entry.item.id;
     this.lastAutoName = entry.item.name;
-    this.paintSelectionCard();
+    this.paintRightAndFoot();
     if (notify) this.sync();
   }
 

@@ -9,6 +9,7 @@ import {
   type LanPublishSources,
   type LanPublishState,
 } from "./lan-publish-form.ts";
+import type { GitPublishPayload } from "./lan-git-workbench.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 import { resetMarketGitSettingsDraft } from "./market-git-settings.ts";
 
@@ -23,35 +24,45 @@ export interface LanMarketSource {
 }
 
 export interface LanPublishDialogHost {
-  state: LanPublishState | null;
+  ops: LanPublishOpsHost;
   sources: LanPublishSources;
   gitConfig: LanGitConfigView | null;
   scope: "global" | "project";
   hasCwd: boolean;
   ro: boolean;
-  busy: boolean;
   onState: (p: LanPublishState) => void;
   onScope: (v: "global" | "project") => void;
   onOpenGitSettings: () => void;
-  submit: () => boolean;
+  send: (frame: Record<string, unknown>) => void;
+  onChanged: () => void;
   overlay: (node: HTMLElement) => void;
   onClose: () => void;
+}
+
+export function notifyPublishModal(modal: LanPublishModalHandle | null, msg: unknown): boolean {
+  if (!modal || !msg || typeof msg !== "object") return false;
+  return modal.handleMsg(msg as Record<string, unknown>);
 }
 
 export function openLanPublishDialog(h: LanPublishDialogHost): LanPublishModalHandle | null {
   return openLanPublishModal(
     {
-      state: h.state,
+      state: h.ops.state,
       sources: h.sources,
       gitConfig: h.gitConfig,
       scope: h.scope,
       hasCwd: h.hasCwd,
       ro: h.ro,
-      busy: h.busy,
+      busy: h.ops.busy,
       onState: h.onState,
       onScope: h.onScope,
       onOpenGitSettings: h.onOpenGitSettings,
-      submit: h.submit,
+      send: h.send,
+      flash: h.ops.flash,
+      onGitPublish: (p) => submitGitWorkbenchPublish(h.ops, p),
+      onChanged: h.onChanged,
+      overlay: h.overlay,
+      submit: () => submitLanPublish(h.ops),
     },
     h.overlay,
     h.onClose,
@@ -66,6 +77,16 @@ export interface LanPublishOpsHost {
   selfNodeId: string | null;
   lanOp: (req: Record<string, unknown>, key?: string) => void;
   flash: (text: string, bad?: boolean) => void;
+}
+
+export function submitGitWorkbenchPublish(o: LanPublishOpsHost, payload: GitPublishPayload): void {
+  o.lanOp(
+    {
+      type: "market.git.publish",
+      input: { ...payload, publisher: o.selfNodeId },
+    },
+    "publish:git",
+  );
 }
 
 function submitGit(o: LanPublishOpsHost, p: LanPublishState): boolean {

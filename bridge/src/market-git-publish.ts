@@ -1,10 +1,11 @@
 /**
- * 局域网市场 · git 技能发布链路（issue #1027 PR③，设计稿 docs/lan-market-git-skills.md）。
+ * 局域网市场 · git 技能发布链路（受控同步 + 基线校验 + Mirror 同步）。
  *
- * 首发：用主载体的 PAT 自动建仓（组织不存在直接回 Gitea 的错误）；把本地技能目录拷进仓库工作树，
- * 市场元数据写入根 SKILL.md 的 frontmatter，commit 后 push 默认分支。
- * 从载体：Gitea pull-mirror 指向主载体克隆地址，push 完调 mirror-sync 触发一次同步即一致。
- * 主载体 = 仓库在配置载体里唯一的那份非镜像仓库；都没有就是本次勾选的第一台。
+ * 相比旧版 `clearWorktree()` 盲目清空整仓覆盖：
+ * - 默认保护保留仓库自有文件（README.md / LICENSE / .gitignore / .gitea/** / .github/**）；
+ * - 可选 `selectedPaths`（只提交勾选文件）与 `resolutionMap`（冲突文件按 ours/theirs/manual 处理）；
+ * - 可选 `baseCommit`（TOCTOU 并发护栏：远端 HEAD 变了且非 forceOverwrite 时拒绝覆盖）；
+ * - 推送成功后更新旁侧 `<state>/market-git/bindings.json`，支持自定义 commit message 与可选 tag。
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -15,14 +16,14 @@ import {
   giteaCloneUrl,
   giteaCreateMirror,
   giteaCreateOrgRepo,
+  giteaCreateTag,
   giteaGetRepo,
   giteaSyncMirror,
   type GiteaRepo,
 } from "./market-git-api.ts";
+import { isProtectedRepoFile, normalizeRelPath, putBinding } from "./market-git-bindings.ts";
 import {
-  clearWorktree,
   cloneWorkingTree,
-  copySkillInto,
   gitAuthFor,
   gitCommit,
   gitHead,
@@ -30,9 +31,12 @@ import {
   initWorkingTree,
   type GitAuth,
 } from "./market-git-remote.ts";
+import { snapshotDir } from "./market-git-sync.ts";
 import { updateSkillFrontmatter, type SkillMarketFields } from "./market-git-skill.ts";
 import { frontmatter } from "./skills.ts";
 import { safeName } from "./market-zip.ts";
+
+export type ConflictResolution = "ours" | "theirs" | "manual";
 
 export interface GitPublishInput {
   publisher?: unknown;
@@ -45,15 +49,29 @@ export interface GitPublishInput {
   dependencies?: unknown;
   notes?: unknown;
   carrierIds?: unknown;
+  branch?: unknown;
+  baseCommit?: unknown;
+  message?: unknown;
+  tag?: unknown;
+  selectedPaths?: unknown;
+  keepProtected?: unknown;
+  resolutionMap?: unknown;
+  forceOverwrite?: unknown;
 }
 
 export interface GitPublishResult {
   ok: boolean;
   error?: string;
+  conflict?: boolean;
+  remoteHead?: string;
   id?: string;
+  branch?: string;
   commit?: string;
+  tag?: string;
+  tagWarning?: string;
   url?: string;
   mirrors?: string[];
+  empty?: boolean;
 }
 
 interface CarrierState {
@@ -68,6 +86,14 @@ interface ResolvedInput {
   sourceDir: string;
   selected: MarketGitCarrier[];
   skillText: string;
+  branch: string;
+  baseCommit: string;
+  message: string;
+  tag: string;
+  selectedPaths: Set<string> | null;
+  keepProtected: boolean;
+  resolutionMap: Map<string, ConflictResolution>;
+  forceOverwrite: boolean;
 }
 
 function text(v: unknown): string {
@@ -78,6 +104,28 @@ function selectCarriers(cfg: MarketGitConfig, rawIds: unknown): MarketGitCarrier
   if (!Array.isArray(rawIds)) return cfg.carriers;
   const wanted = new Set(rawIds.filter((x): x is string => typeof x === "string"));
   return cfg.carriers.filter((c) => wanted.has(c.id));
+}
+
+function parseSelectedPaths(raw: unknown): Set<string> | null {
+  if (!Array.isArray(raw)) return null;
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const norm = normalizeRelPath(item);
+    if (norm) out.add(norm);
+  }
+  return out;
+}
+
+function parseResolutions(raw: unknown): Map<string, ConflictResolution> {
+  const out = new Map<string, ConflictResolution>();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const norm = normalizeRelPath(k);
+    if (!norm) continue;
+    if (v === "ours" || v === "theirs" || v === "manual") out.set(norm, v);
+  }
+  return out;
 }
 
 function resolveInput(input: GitPublishInput, cfg: MarketGitConfig): ResolvedInput | { error: string } {
@@ -101,8 +149,20 @@ function resolveInput(input: GitPublishInput, cfg: MarketGitConfig): ResolvedInp
   if (!fs.existsSync(skillFile) || !fs.statSync(skillFile).isFile()) {
     return { error: "技能目录根要有 SKILL.md（市场元数据写在它的 frontmatter 里）" };
   }
-  const skillText = fs.readFileSync(skillFile, "utf8");
-  return { id, sourceDir, selected, skillText };
+  return {
+    id,
+    sourceDir,
+    selected,
+    skillText: fs.readFileSync(skillFile, "utf8"),
+    branch: text(input.branch),
+    baseCommit: text(input.baseCommit).toLowerCase(),
+    message: text(input.message),
+    tag: text(input.tag),
+    selectedPaths: parseSelectedPaths(input.selectedPaths),
+    keepProtected: input.keepProtected !== false,
+    resolutionMap: parseResolutions(input.resolutionMap),
+    forceOverwrite: input.forceOverwrite === true,
+  };
 }
 
 async function loadStates(carriers: MarketGitCarrier[], org: string, id: string): Promise<CarrierState[]> {
@@ -149,33 +209,97 @@ async function preparePrimary(
   primary: CarrierState,
   org: string,
   id: string,
+  branchReq: string,
   workDir: string,
-): Promise<{ branch: string; cloneUrl: string; auth: GitAuth }> {
+): Promise<{ branch: string; cloneUrl: string; auth: GitAuth; emptyRepo: boolean }> {
   let repo = primary.repo;
   const created = !repo;
   if (!repo) {
     repo = await giteaCreateOrgRepo(primary.carrier, org, id, primary.token);
     primary.repo = repo;
   }
-  const branch = repo.default_branch || "main";
+  if (repo.archived) {
+    throw new Error(`仓库「${org}/${id}」已归档下架，请先在「载体与运维」恢复上架后再发布`);
+  }
+  const branch = branchReq || repo.default_branch || "main";
   const cloneUrl = giteaCloneUrl(primary.carrier, org, id, repo.clone_url);
   const auth: GitAuth = { token: primary.token, username: primary.login };
-  const cloned =
-    created || repo.empty
-      ? await initWorkingTree(workDir, branch)
-      : await cloneWorkingTree(cloneUrl, workDir, branch, auth);
+  const emptyRepo = created || Boolean(repo.empty);
+  const cloned = emptyRepo
+    ? await initWorkingTree(workDir, branch)
+    : await cloneWorkingTree(cloneUrl, workDir, branch, auth);
   if (!cloned.ok) throw new Error(cloned.error ?? "准备仓库工作树失败");
-  return { branch, cloneUrl, auth };
+  return { branch, cloneUrl, auth, emptyRepo };
 }
 
-function writeSkillMd(workDir: string, sourceDir: string, fields: SkillMarketFields): { ok: boolean; error?: string } {
-  clearWorktree(workDir);
-  copySkillInto(sourceDir, workDir);
-  const targetFile = path.join(workDir, "SKILL.md");
-  const current = fs.readFileSync(targetFile, "utf8");
-  const next = updateSkillFrontmatter(current, fields);
-  if (next !== current) fs.writeFileSync(targetFile, next, "utf8");
-  return { ok: true };
+function writeFileAt(workDir: string, rel: string, buf: Buffer): void {
+  const dest = path.join(workDir, rel);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, buf);
+}
+
+function removeFileAt(workDir: string, rel: string): void {
+  const dest = path.join(workDir, rel);
+  if (fs.existsSync(dest)) fs.rmSync(dest, { force: true });
+}
+
+function removeEmptyParents(dir: string, root: string): void {
+  let cur = dir;
+  while (cur !== root && cur.startsWith(root)) {
+    try {
+      if (fs.readdirSync(cur).length) break;
+      fs.rmdirSync(cur);
+    } catch {
+      break;
+    }
+    cur = path.dirname(cur);
+  }
+}
+
+function listWorktreeFiles(workDir: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === ".git") continue;
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(abs);
+      else if (entry.isFile()) {
+        const rel = normalizeRelPath(path.relative(workDir, abs));
+        if (rel) out.push(rel);
+      }
+    }
+  };
+  walk(workDir);
+  return out;
+}
+
+/** 受控同步：按勾选集或全量（默认保留保护文件）把本地技能树写入仓库工作树。 */
+function applyControlledSync(workDir: string, localFiles: Map<string, Buffer>, resolved: ResolvedInput): string[] {
+  const remoteFiles = new Set(listWorktreeFiles(workDir));
+  if (resolved.selectedPaths) {
+    for (const rel of resolved.selectedPaths) {
+      if (resolved.resolutionMap.get(rel) === "theirs") continue;
+      const buf = localFiles.get(rel);
+      if (buf) writeFileAt(workDir, rel, buf);
+      else if (remoteFiles.has(rel)) {
+        removeFileAt(workDir, rel);
+        removeEmptyParents(path.dirname(path.join(workDir, rel)), workDir);
+      }
+    }
+    return listWorktreeFiles(workDir);
+  }
+  // 兼容未传 selectedPaths 的旧调用：保留远端保护文件不被删除。
+  for (const rel of remoteFiles) {
+    if (localFiles.has(rel)) continue;
+    if (resolved.keepProtected && isProtectedRepoFile(rel)) continue;
+    removeFileAt(workDir, rel);
+    removeEmptyParents(path.dirname(path.join(workDir, rel)), workDir);
+  }
+  for (const [rel, buf] of localFiles) {
+    if (resolved.resolutionMap.get(rel) === "theirs") continue;
+    writeFileAt(workDir, rel, buf);
+  }
+  return listWorktreeFiles(workDir);
 }
 
 function buildFields(input: GitPublishInput, existingText: string, nameFallback: string): SkillMarketFields {
@@ -190,6 +314,14 @@ function buildFields(input: GitPublishInput, existingText: string, nameFallback:
     category: pick(input.category, old.category ?? ""),
     dependencies: pick(input.dependencies, old.dependencies ?? ""),
   };
+}
+
+function ensureSkillFrontmatter(localFiles: Map<string, Buffer>, fields: SkillMarketFields): void {
+  const raw = localFiles.get("SKILL.md");
+  if (!raw) throw new Error("技能目录根要有 SKILL.md（市场元数据写在它的 frontmatter 里）");
+  const current = raw.toString("utf8");
+  const next = updateSkillFrontmatter(current, fields);
+  if (next !== current) localFiles.set("SKILL.md", Buffer.from(next, "utf8"));
 }
 
 async function syncMirrors(rest: CarrierState[], org: string, id: string, primaryCloneUrl: string): Promise<string[]> {
@@ -212,32 +344,121 @@ async function syncMirrors(rest: CarrierState[], org: string, id: string, primar
   );
 }
 
+async function maybeCreateTag(
+  primary: CarrierState,
+  org: string,
+  id: string,
+  tag: string,
+  commit: string,
+): Promise<string | undefined> {
+  if (!tag || !commit) return undefined;
+  try {
+    await giteaCreateTag(primary.carrier, org, id, primary.token, tag, commit);
+    return undefined;
+  } catch (err) {
+    return `推送成功，但创建 Tag「${tag}」失败：${String((err as Error)?.message ?? err)}`;
+  }
+}
+
+function isRemoteMismatch(emptyRepo: boolean, resolved: ResolvedInput, remoteHead: string): boolean {
+  return (
+    !emptyRepo &&
+    Boolean(resolved.baseCommit) &&
+    !resolved.forceOverwrite &&
+    Boolean(remoteHead) &&
+    remoteHead !== resolved.baseCommit
+  );
+}
+
+async function finishPublish(
+  primary: CarrierState,
+  rest: CarrierState[],
+  org: string,
+  resolved: ResolvedInput,
+  cloneUrl: string,
+  branch: string,
+  commit: string,
+  empty: boolean,
+  managedFiles: string[],
+): Promise<GitPublishResult> {
+  const tagWarning = await maybeCreateTag(primary, org, resolved.id, resolved.tag, commit);
+  const mirrors = empty ? [] : await syncMirrors(rest, org, resolved.id, cloneUrl);
+  putBinding({
+    sourcePath: resolved.sourceDir,
+    org,
+    id: resolved.id,
+    repoUrl: cloneUrl,
+    branch,
+    baseCommit: commit,
+    managedFiles,
+    updatedAt: Date.now(),
+  });
+  return {
+    ok: true,
+    id: resolved.id,
+    branch,
+    commit,
+    ...(resolved.tag && !tagWarning ? { tag: resolved.tag } : {}),
+    ...(tagWarning ? { tagWarning } : {}),
+    url: cloneUrl,
+    mirrors,
+    empty,
+  };
+}
+
 async function publishInto(
   input: GitPublishInput,
   cfg: MarketGitConfig,
   resolved: ResolvedInput,
   temp: string,
 ): Promise<GitPublishResult> {
-  const { id, sourceDir, selected, skillText } = resolved;
-  const states = await loadStates(selected, cfg.org, id);
-  const { primary, rest } = pickPrimary(states, cfg.org, id);
-  const fields = buildFields(input, skillText, id);
-  const { branch, cloneUrl, auth } = await preparePrimary(primary, cfg.org, id, temp);
-  const written = writeSkillMd(temp, sourceDir, fields);
-  if (!written.ok) return { ok: false, error: written.error ?? "写入 SKILL.md 失败" };
-  const committed = await gitCommit(temp, `market: publish ${id}`, {
-    name: primary.login || text(input.publisher) || "pi-web-client",
-    email: `${primary.login || "pi-web-client"}@users.noreply.local`,
+  const states = await loadStates(resolved.selected, cfg.org, resolved.id);
+  const { primary, rest } = pickPrimary(states, cfg.org, resolved.id);
+  const fields = buildFields(input, resolved.skillText, resolved.id);
+  const { branch, cloneUrl, auth, emptyRepo } = await preparePrimary(
+    primary,
+    cfg.org,
+    resolved.id,
+    resolved.branch,
+    temp,
+  );
+  const remoteHead = emptyRepo ? "" : (await gitHead(temp)).toLowerCase();
+  if (isRemoteMismatch(emptyRepo, resolved, remoteHead)) {
+    return {
+      ok: false,
+      conflict: true,
+      remoteHead,
+      error: `远端 ${branch} 已推进至 ${remoteHead.slice(0, 7)}（本地基线 ${resolved.baseCommit.slice(0, 7)}），已拦截覆盖推送，请重新预检并合并`,
+    };
+  }
+  const snap = snapshotDir(resolved.sourceDir);
+  ensureSkillFrontmatter(snap.included, fields);
+  const managedFiles = applyControlledSync(temp, snap.included, resolved);
+  const authorName = primary.login || text(input.publisher) || "pi-web-client";
+  const committed = await gitCommit(temp, resolved.message || `market: publish ${resolved.id}`, {
+    name: authorName,
+    email: `${authorName}@users.noreply.local`,
   });
   if (!committed.ok) return { ok: false, error: committed.error ?? "git commit 失败" };
-  const pushed = await gitPushBranch(temp, cloneUrl, branch, auth);
-  if (!pushed.ok) return { ok: false, error: pushed.error ?? "推送主载体失败" };
-  const commit = await gitHead(temp);
-  const mirrors = await syncMirrors(rest, cfg.org, id, cloneUrl);
-  return { ok: true, id, commit, url: cloneUrl, mirrors };
+  if (!committed.empty) {
+    const pushed = await gitPushBranch(temp, cloneUrl, branch, auth);
+    if (!pushed.ok) return { ok: false, error: pushed.error ?? "推送主载体失败" };
+  }
+  const commit = (await gitHead(temp)).toLowerCase();
+  return finishPublish(
+    primary,
+    rest,
+    cfg.org,
+    resolved,
+    cloneUrl,
+    branch,
+    commit,
+    Boolean(committed.empty),
+    managedFiles,
+  );
 }
 
-/** 发布一个本地技能目录到配置的 git 载体（首发建仓 / 已有仓库 push + 从载体 mirror 同步）。 */
+/** 发布一个本地技能目录到配置的 git 载体（首发建仓 / 受控同步 push + 从载体 mirror 同步）。 */
 export async function publishGitSkill(input: GitPublishInput): Promise<GitPublishResult> {
   const cfg = readMarketGitConfig();
   const resolved = resolveInput(input, cfg);

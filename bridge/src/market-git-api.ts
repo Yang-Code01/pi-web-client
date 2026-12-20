@@ -297,3 +297,157 @@ export async function giteaBranchCommit(
     throw err;
   }
 }
+
+export interface GiteaBranchInfo {
+  name: string;
+  commit: string;
+}
+
+export interface GiteaProbeResult {
+  id: string;
+  url: string;
+  ok: boolean;
+  latencyMs: number;
+  login?: string;
+  orgExists?: boolean;
+  error?: string;
+}
+
+/** 列仓库分支；空仓或 404/409 返回空数组。 */
+export async function giteaListBranches(
+  carrier: MarketGitCarrier | string,
+  org: string,
+  name: string,
+  token?: string,
+  opts: GiteaOptions = {},
+): Promise<GiteaBranchInfo[]> {
+  try {
+    const rows = await requestJson<unknown[]>(
+      carrier,
+      token,
+      "GET",
+      `/repos/${encodeURIComponent(org)}/${encodeURIComponent(name)}/branches?limit=50`,
+      undefined,
+      opts,
+    );
+    if (!Array.isArray(rows)) return [];
+    const out: GiteaBranchInfo[] = [];
+    for (const item of rows) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as { name?: unknown; commit?: { id?: unknown } };
+      if (typeof o.name !== "string" || !o.name) continue;
+      out.push({ name: o.name, commit: typeof o.commit?.id === "string" ? o.commit.id : "" });
+    }
+    return out;
+  } catch (err) {
+    if (err instanceof GiteaError && (err.status === 404 || err.status === 409)) return [];
+    throw err;
+  }
+}
+
+/** 基于已有 ref 创建新分支。 */
+export async function giteaCreateBranch(
+  carrier: MarketGitCarrier | string,
+  org: string,
+  name: string,
+  token: string,
+  newBranch: string,
+  oldRef: string,
+  opts: GiteaOptions = {},
+): Promise<GiteaBranchInfo> {
+  const raw = await requestJson<{ name?: unknown; commit?: { id?: unknown } }>(
+    carrier,
+    token,
+    "POST",
+    `/repos/${encodeURIComponent(org)}/${encodeURIComponent(name)}/branches`,
+    { new_branch_name: newBranch, old_ref_name: oldRef },
+    opts,
+  );
+  return {
+    name: typeof raw.name === "string" && raw.name ? raw.name : newBranch,
+    commit: typeof raw.commit?.id === "string" ? raw.commit.id : "",
+  };
+}
+
+/** 为指定 commit 创建轻量 tag。 */
+export async function giteaCreateTag(
+  carrier: MarketGitCarrier | string,
+  org: string,
+  name: string,
+  token: string,
+  tagName: string,
+  target: string,
+  message = "",
+  opts: GiteaOptions = {},
+): Promise<{ name: string; commit: string }> {
+  const raw = await requestJson<{ name?: unknown; commit?: { sha?: unknown; id?: unknown } }>(
+    carrier,
+    token,
+    "POST",
+    `/repos/${encodeURIComponent(org)}/${encodeURIComponent(name)}/tags`,
+    { tag_name: tagName, target, ...(message ? { message } : {}) },
+    opts,
+  );
+  const sha =
+    typeof raw.commit?.sha === "string" ? raw.commit.sha : typeof raw.commit?.id === "string" ? raw.commit.id : target;
+  return { name: typeof raw.name === "string" && raw.name ? raw.name : tagName, commit: sha };
+}
+
+/** 归档 / 取消归档仓库（可逆下架，历史全保留）。 */
+export async function giteaSetArchived(
+  carrier: MarketGitCarrier | string,
+  org: string,
+  name: string,
+  token: string,
+  archived: boolean,
+  opts: GiteaOptions = {},
+): Promise<GiteaRepo> {
+  const raw = await requestJson<unknown>(
+    carrier,
+    token,
+    "PATCH",
+    `/repos/${encodeURIComponent(org)}/${encodeURIComponent(name)}`,
+    { archived },
+    opts,
+  );
+  const repo = normalizeRepo(raw);
+  if (!repo) throw new Error("Gitea 更新归档状态回包缺少仓库名");
+  return repo;
+}
+
+/** 探测载体连通性、延迟、PAT 对应用户与固定组织是否存在。 */
+export async function giteaProbeCarrier(
+  carrier: MarketGitCarrier,
+  token: string | undefined,
+  org: string,
+  opts: GiteaOptions = {},
+): Promise<GiteaProbeResult> {
+  const started = Date.now();
+  try {
+    let login: string | undefined;
+    if (token) {
+      login = (await giteaCurrentUser(carrier, token, opts)).login;
+    } else {
+      await requestJson<unknown>(carrier, undefined, "GET", "/version", undefined, opts);
+    }
+    let orgExists: boolean | undefined;
+    if (org) {
+      try {
+        await requestJson<unknown>(carrier, token, "GET", `/orgs/${encodeURIComponent(org)}`, undefined, opts);
+        orgExists = true;
+      } catch (err) {
+        if (err instanceof GiteaError && err.status === 404) orgExists = false;
+        else throw err;
+      }
+    }
+    return { id: carrier.id, url: carrier.url, ok: true, latencyMs: Date.now() - started, login, orgExists };
+  } catch (err) {
+    return {
+      id: carrier.id,
+      url: carrier.url,
+      ok: false,
+      latencyMs: Date.now() - started,
+      error: String((err as Error)?.message ?? err),
+    };
+  }
+}
