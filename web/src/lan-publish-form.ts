@@ -54,7 +54,7 @@ export interface LanPublishOpts {
   onOpenGitSettings?: () => void;
   send?: (frame: Record<string, unknown>) => void;
   flash?: (text: string, bad?: boolean) => void;
-  onGitPublish?: (payload: GitPublishPayload) => void;
+  onGitPublish?: (payload: GitPublishPayload) => boolean;
   onChanged?: () => void;
   overlay?: (node: HTMLElement) => void;
   submit: () => boolean;
@@ -179,7 +179,7 @@ class PublishWorkbench {
       overlay: (n) => this.o.overlay?.(n),
       flash: (t, bad) => this.o.flash?.(t, bad),
       onOpenGitSettings: () => this.openGitSettings(),
-      onPublish: (payload) => this.o.onGitPublish?.(payload),
+      onPublish: (payload) => this.o.onGitPublish?.(payload) ?? false,
       onChanged: () => this.o.onChanged?.(),
       onRepaint: () => this.paintRightAndFoot(),
       onCloseModal: () => {

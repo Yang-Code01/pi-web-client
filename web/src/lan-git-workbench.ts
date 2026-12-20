@@ -51,7 +51,7 @@ export interface GitWorkbenchHost {
   overlay: (node: HTMLElement) => void;
   flash: (text: string, bad?: boolean) => void;
   onOpenGitSettings: () => void;
-  onPublish: (payload: GitPublishPayload) => void;
+  onPublish: (payload: GitPublishPayload) => boolean;
   onChanged: () => void;
   onRepaint: () => void;
   onCloseModal: () => void;
@@ -219,13 +219,10 @@ export class GitWorkbenchController {
 
   /** 接收 WS `market.git.res` 帧；认领了返回 true。 */
   handleMsg(msg: Record<string, unknown>): boolean {
-    if (msg.type === "market.op") {
-      const wasPublishing = this.publishInflight;
+    if (msg.type === "market.op" && msg.op === "market.git.publish") {
       this.publishInflight = false;
-      if (msg.op === "market.git.publish") {
-        this.onPublishOp(msg);
-        this.host.onRepaint();
-      } else if (wasPublishing) this.host.onRepaint();
+      this.onPublishOp(msg);
+      this.host.onRepaint();
     }
     if (msg.type !== "market.git.res") return false;
     return this.onResFrame(strOf(msg.action), strOf(msg.reqId), msg);
@@ -358,7 +355,7 @@ export class GitWorkbenchController {
     }
     const msg = this.message.trim() || this.autoCommitMsg();
     this.publishInflight = true;
-    this.host.onPublish({
+    const sent = this.host.onPublish({
       sourcePath: this.sourcePath,
       id: this.skillId,
       name: this.meta.name.trim() || this.skillId,
@@ -376,6 +373,7 @@ export class GitWorkbenchController {
       forceOverwrite,
       ...(this.selectedCarrierIds.size ? { carrierIds: [...this.selectedCarrierIds] } : {}),
     });
+    if (!sent) this.publishInflight = false;
     this.host.onRepaint();
   }
 

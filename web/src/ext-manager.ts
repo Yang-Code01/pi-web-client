@@ -549,8 +549,8 @@ export class ExtManager {
     this.paintExtIfOpen();
   }
 
-  private lanOp(req: Record<string, unknown>, key?: string): void {
-    if (this.lanBusy) return;
+  private lanOp(req: Record<string, unknown>, key?: string): boolean {
+    if (this.lanBusy) return false;
     const reqId = this.lanReqId();
     this.lanBusy = reqId;
     this.lanBusyKey = key ?? null;
@@ -559,8 +559,8 @@ export class ExtManager {
       this.host.send({ ...req, reqId, ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}) });
       this.paintExtIfOpen();
     });
+    return true;
   }
-
   /** D248 第四 tab：公告与 blobs 解耦，确认页分列原发布者与提供字节的镜像。 */
   private paintLanMarket(host: HTMLElement): void {
     const ro = Boolean(this.host.me.public);

@@ -62,7 +62,7 @@ v1（`pi-lan-market/1`）是「公告 + zip 字节」模型：每个节点发公
 - **6 态同步状态机与 TOCTOU 护栏**：`untracked` / `clean` / `ahead` / `behind` / `diverged` / `archived`。远端领先且本地有改动（或无基线且远端同名文件不同）时拦截直接覆盖；服务端发布再次校验 `remoteHead === baseCommit`，仅在显式 `forceOverwrite: true` 时在远端 HEAD 上生成新覆盖提交（不使用 `git push --force`）。
 - **WS 帧**：经 `market-ws.ts` 路由（统一回包 `market.git.res`）：只读 `market.git.inspect` / `history` / `diff` / `probe`；写操作（拒公网并过口令闸门）`market.git.pull`（3-way 检查，有冲突保留本地并返回冲突文件列表） / `branch`（新建分支） / `tag` / `revert`（`mode: "local"` 会清理目标提交后新增的未受保护文件） / `sync` / `archive` / `binding.reset`（重置本地基线绑定）以及升级后的 `market.git.publish`（frontmatter 支持 `name / description / category / dependencies / notes`，未传基线且无 `forceOverwrite` 时拦截覆盖）。
 - **发布按钮防重**：`market.git.publish` 回包（`market.op`）到达前按钮显示「发布中…」并禁用，防止连续点击重复发提交；失败回包后恢复可点。
-- **本地同名保护**：列表为技能条目计算 `localExists`（全局 / 项目技能目录下有同名目录即算，不管是否账本里的）；本地已有而非市场安装的条目按钮显示「本地已有」并禁用，直接调 `market.install` 也拒绝覆盖并提示先手动移除或重命名；只有账本里同一 `(publisher,id)` 记的就是该目标路径时才允许更新覆盖。
+- **本地同名保护**：列表为技能条目计算 `localExists`（复用 `marketSkillRoots` 扫市场根与项目/用户 `.pi` / `.agents` / `.claude` / `.codex` 技能目录，有同名目录即算，不管是否账本里的）；本地已有而非市场安装的条目按钮显示「本地已有」并禁用，直接调 `market.install` 也拒绝覆盖并提示先手动移除或重命名；只有账本里同一 `(publisher,id)` 记的就是该目标路径时才允许更新覆盖。
 
 ## 实现拆分（建议的 PR 序列）
 

@@ -21,10 +21,9 @@ import { normalizeGitRef, type MarketGitRef } from "./market-git.ts";
 import {
   dropLedger,
   installedAll,
-  ledgerOwnsTarget,
+  localSkillConflict,
   marketRoot,
   putLedger,
-  targetPresent,
   writeMeta,
   type InstalledRecord,
 } from "./market-store.ts";
@@ -33,6 +32,7 @@ import { installGitSkill } from "./market-git-install.ts";
 import { listGitCatalog } from "./market-git-catalog.ts";
 import { cacheDirFor, gitIsAncestor } from "./market-git-remote.ts";
 import { frameOf, recordDigest } from "./market-wire.ts";
+import { marketSkillRoots } from "./market-sources.ts";
 export { marketSources, type MarketSourceItem, type MarketSources } from "./market-sources.ts";
 
 export const MARKET_SCHEMA = "pi-lan-market/1";
@@ -138,8 +138,15 @@ const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id
 function skillExistsLocally(id: string, cwd: string | null): boolean {
   try {
     const name = safeName(id);
-    const roots = [marketRoot("global", cwd), ...(cwd ? [marketRoot("project", cwd)] : [])];
-    return roots.some((root) => targetPresent(path.join(root, "skills", name)));
+    const roots = marketSkillRoots(cwd, { agent: marketRoot("global", cwd) });
+    return roots.some((root) => {
+      try {
+        fs.lstatSync(path.join(root.dir, name));
+        return true;
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return false;
   }
@@ -676,12 +683,8 @@ export async function marketInstall(
     } else if (item.type === "skill") {
       const files = extractPayload(zip);
       if (!files.size) return { ok: false, error: "payload/ 里没有文件" };
-      if (targetPresent(installedPath) && !ledgerOwnsTarget(cwd, publisher, id, installedPath)) {
-        return {
-          ok: false,
-          error: `已经有同名技能：${installedPath}（不是本市场安装的；请先手动移除或重命名）`,
-        };
-      }
+      const conflict = localSkillConflict(cwd, publisher, id, installedPath);
+      if (conflict) return { ok: false, error: conflict };
       fs.rmSync(installedPath, { recursive: true, force: true });
       writePayload(files, installedPath);
     } else if (item.type === "extension" && item.delivery === "source-ref") {

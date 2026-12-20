@@ -71,6 +71,12 @@ export function ledgerOwnsTarget(cwd: string | null, publisher: string, id: stri
     return path.resolve(r.path) === abs;
   });
 }
+
+/** 安装前的本地同名检查：已有东西且不是本市场装的那份时返回错误文案，否则 null。 */
+export function localSkillConflict(cwd: string | null, publisher: string, id: string, target: string): string | null {
+  if (!targetPresent(target) || ledgerOwnsTarget(cwd, publisher, id, target)) return null;
+  return `已经有同名技能：${target}（不是本市场安装的；请先手动移除或重命名）`;
+}
 export function putLedger(scope: "global" | "project", cwd: string | null, rec: InstalledRecord): void {
   const file = ledgerPath(scope, cwd);
   const same = (r: InstalledRecord): boolean => r.publisher === rec.publisher && r.id === rec.id;

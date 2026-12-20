@@ -19,10 +19,9 @@ import {
 } from "./market-git-remote.ts";
 import {
   installedAll,
-  ledgerOwnsTarget,
+  localSkillConflict,
   marketRoot,
   putLedger,
-  targetPresent,
   writeMeta,
   type InstalledRecord,
 } from "./market-store.ts";
@@ -200,9 +199,8 @@ export async function installGitSkill(
   const cfg = readMarketGitConfig();
   const cacheDir = cacheDirFor(item.publisher, name);
   const target = path.join(marketRoot(scope, cwd), "skills", name);
-  if (targetPresent(target) && !ledgerOwnsTarget(cwd, item.publisher, item.id, target)) {
-    return { ok: false, error: `已经有同名技能：${target}（不是本市场安装的；请先手动移除或重命名）` };
-  }
+  const conflict = localSkillConflict(cwd, item.publisher, item.id, target);
+  if (conflict) return { ok: false, error: conflict };
   const installed = installedAll(cwd).find((r) => r.publisher === item.publisher && r.id === item.id);
   const resolved = await resolveSource(item, cfg, name, cacheDir, installed, say);
   if (!resolved.source || !resolved.commit) {

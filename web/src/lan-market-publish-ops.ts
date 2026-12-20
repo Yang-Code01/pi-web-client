@@ -75,12 +75,12 @@ export interface LanPublishOpsHost {
   extScope: "global" | "project";
   cwd: string | null;
   selfNodeId: string | null;
-  lanOp: (req: Record<string, unknown>, key?: string) => void;
+  lanOp: (req: Record<string, unknown>, key?: string) => boolean;
   flash: (text: string, bad?: boolean) => void;
 }
 
-export function submitGitWorkbenchPublish(o: LanPublishOpsHost, payload: GitPublishPayload): void {
-  o.lanOp(
+export function submitGitWorkbenchPublish(o: LanPublishOpsHost, payload: GitPublishPayload): boolean {
+  return o.lanOp(
     {
       type: "market.git.publish",
       input: { ...payload, publisher: o.selfNodeId },
