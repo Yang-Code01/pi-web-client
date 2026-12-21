@@ -12,6 +12,7 @@ import { carrierToken, readMarketGitConfig } from "./market-git-config.ts";
 import type { MarketGitCarrier } from "./market-git-config.ts";
 import { giteaBranchCommit, giteaListOrgRepos, giteaRawFile, type GiteaRepo } from "./market-git-api.ts";
 import type { MarketRecord } from "./market-lan.ts";
+import { canonicalGitPublisher, gitPublisherKey } from "./market-git.ts";
 
 const SCHEMA = "pi-lan-market/1";
 const MAX_CONCURRENCY = 4;
@@ -144,7 +145,7 @@ async function recordFor(org: string, name: string, rows: Candidate[]): Promise<
   const rec: MarketRecord = {
     schema: SCHEMA,
     action: "publish",
-    publisher: `git:${org}`.slice(0, 200),
+    publisher: canonicalGitPublisher(org),
     id: name,
     type: "skill",
     name: meta.name ?? name,
@@ -218,7 +219,7 @@ function rowsOf(raw: unknown): LocalRow[] {
 }
 
 function keyOfGit(publisher: string, id: string): string {
-  return `${publisher}\u0000${id}`;
+  return `${gitPublisherKey(publisher)}\u0000${id}`;
 }
 
 function tombMapOf(tombstones: LocalRow[]): Map<string, LocalRow> {
@@ -247,7 +248,11 @@ function liftAboveTombstones(
       rec.sha256 = recordDigest(rec);
     }
     const same = published.some(
-      (p) => p.publisher === rec.publisher && p.id === rec.id && p.version === rec.version && p.at === rec.at,
+      (p) =>
+        gitPublisherKey(p.publisher) === gitPublisherKey(rec.publisher) &&
+        p.id === rec.id &&
+        p.version === rec.version &&
+        p.at === rec.at,
     );
     if (!same) toWrite.push(rec);
   }
@@ -262,7 +267,7 @@ async function cleanupStale(
   tombByKey: Map<string, LocalRow>,
 ): Promise<void> {
   for (const old of published) {
-    if (old.publisher !== prefix || old.delivery !== "git") continue;
+    if (gitPublisherKey(old.publisher) !== gitPublisherKey(prefix) || old.delivery !== "git") continue;
     const k = keyOfGit(old.publisher, old.id);
     if (present.has(k)) continue;
     const tomb = tombByKey.get(k);
@@ -302,12 +307,16 @@ async function syncManifest(host: PeerHost, org: string, records: MarketRecord[]
   if (toWrite.length) await dualWrite(host, toWrite);
   if (!cleanup) return;
   const present = new Set(records.map((r) => keyOfGit(r.publisher, r.id)));
-  await cleanupStale(host, `git:${org}`.slice(0, 200), published, present, tombByKey);
+  await cleanupStale(host, canonicalGitPublisher(org), published, present, tombByKey);
 }
 
 export interface GitCatalogResult {
   records: MarketRecord[];
   errors: string[];
+  /** 配置里的组织（已配上载体时才有），供调用方按规范 publisher 过滤别的节点留下的旧记录。 */
+  org?: string;
+  /** 枚举完整成功时才有：这次在组织里看到的未归档仓库名。undefined = 枚举不全，别拿它判断删仓。 */
+  present?: string[];
 }
 
 /** 枚举配置里所有载体的组织仓库；没配置载体/组织时返回空列表。 */
@@ -328,5 +337,5 @@ export async function listGitCatalog(host?: PeerHost): Promise<GitCatalogResult>
   const out = records.filter((r): r is MarketRecord => Boolean(r));
   const complete = errors.length === 0;
   if (host && (out.length || complete)) await syncManifest(host, cfg.org, out, complete);
-  return { records: out, errors };
+  return { records: out, errors, org: cfg.org, ...(complete ? { present: names } : {}) };
 }

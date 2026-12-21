@@ -375,3 +375,91 @@ test("listGitCatalog: 按组织枚举、archived 过滤、读 SKILL.md 元数据
     await gitea.close();
   }
 });
+
+test("marketList: 组织枚举不到已删仓库时，别的节点的旧记录不显示，并写规范化 publisher 的墓碑", async () => {
+  const { marketList } = await import("../src/market-lan.ts");
+  const gitea = await startFakeGitea("pat-catalog");
+  try {
+    // 组织里已经没有 jira-helper（仓库被删）；本机配置写的是 CAS3，旧记录来自另一个配置成小写的节点。
+    await saveMarketGitConfig({ org: "CAS3", carriers: [{ url: gitea.base, token: "pat-catalog" }] });
+    const localManifest = {
+      schema: "pi-lan-market/1",
+      proto: 1,
+      nodeId: "node-a",
+      nickname: "小 A",
+      hostname: "host-a",
+      generatedAt: Date.now(),
+      published: [],
+      tombstones: [],
+      blobs: [],
+    };
+    const remoteManifest = {
+      ...localManifest,
+      nodeId: "node-b",
+      nickname: "小 B",
+      published: [
+        {
+          schema: "pi-lan-market/1",
+          action: "publish",
+          publisher: "git:cas3",
+          id: "jira-helper",
+          type: "skill",
+          name: "Jira 助手",
+          description: "生成用例",
+          version: 1,
+          category: "",
+          nickname: "cas3",
+          hostname: "host-b",
+          at: 5000,
+          delivery: "git",
+          size: 0,
+          sha256: "c".repeat(64),
+          dependencies: "",
+          notes: "",
+          git: { url: `${gitea.base}/CAS3/jira-helper.git`, commit: "a".repeat(40) },
+        },
+      ],
+      blobs: [],
+    };
+    const written = [];
+    const host = {
+      view: () => ({
+        enabled: true,
+        running: true,
+        reason: "",
+        status: {
+          nodeId: "node-a",
+          nickname: "小 A",
+          hostname: "host-a",
+          port: 7865,
+          online: [{ nodeId: "node-b", nickname: "小 B", hostname: "host-b", addr: "10.0.0.2", port: 7865 }],
+        },
+      }),
+      marketManifestLocal: async () => localManifest,
+      marketManifestRemote: async () => remoteManifest,
+      marketBlobRemote: async () => {
+        throw new Error("没有字节");
+      },
+      marketPublishLocal: async (frame) => {
+        const len = frame.readUInt32BE(0);
+        const body = JSON.parse(frame.subarray(4, 4 + len).toString("utf8"));
+        if (body.action === "delete") {
+          written.push(body);
+          localManifest.tombstones.push(body);
+        }
+        return {};
+      },
+    };
+    const list = await marketList(host, stateRoot);
+    assert.equal(
+      list.items.find((x) => x.id === "jira-helper"),
+      undefined,
+      "枚举不到的已删仓库不显示",
+    );
+    const tomb = written.find((t) => t.publisher === "git:cas3" && t.id === "jira-helper");
+    assert.ok(tomb, "把规范化 publisher 的墓碑写进本机 manifest，别个节点也会收敛");
+    assert.ok(tomb.version > 1);
+  } finally {
+    await gitea.close();
+  }
+});

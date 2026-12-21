@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentDir, readJson, writeJson } from "./paths.ts";
-import { normalizeGitRef, type MarketGitRef } from "./market-git.ts";
+import { gitPublisherKey, normalizeGitRef, type MarketGitRef } from "./market-git.ts";
 import type { MarketType } from "./market-lan.ts";
 
 export interface InstalledRecord {
@@ -67,7 +67,7 @@ export function targetPresent(target: string): boolean {
 export function ledgerOwnsTarget(cwd: string | null, publisher: string, id: string, target: string): boolean {
   const abs = path.resolve(target);
   return installedAll(cwd).some((r) => {
-    if (r.publisher !== publisher || r.id !== id || !r.path) return false;
+    if (gitPublisherKey(r.publisher) !== gitPublisherKey(publisher) || r.id !== id || !r.path) return false;
     return path.resolve(r.path) === abs;
   });
 }
@@ -79,7 +79,8 @@ export function localSkillConflict(cwd: string | null, publisher: string, id: st
 }
 export function putLedger(scope: "global" | "project", cwd: string | null, rec: InstalledRecord): void {
   const file = ledgerPath(scope, cwd);
-  const same = (r: InstalledRecord): boolean => r.publisher === rec.publisher && r.id === rec.id;
+  const same = (r: InstalledRecord): boolean =>
+    gitPublisherKey(r.publisher) === gitPublisherKey(rec.publisher) && r.id === rec.id;
   const rows = readLedger(file).filter((r) => !same(r));
   rows.push(rec);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -90,7 +91,7 @@ export function dropLedger(cwd: string | null, publisher: string, id: string): I
   for (const scope of ["global", "project"] as const) {
     const file = ledgerPath(scope, cwd);
     const rows = readLedger(file);
-    const found = rows.find((r) => r.publisher === publisher && r.id === id);
+    const found = rows.find((r) => gitPublisherKey(r.publisher) === gitPublisherKey(publisher) && r.id === id);
     if (found) {
       hit.push(found);
       writeJson(

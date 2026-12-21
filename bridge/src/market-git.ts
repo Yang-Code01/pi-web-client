@@ -33,6 +33,20 @@ function safeGitUrl(raw: unknown): string {
   return /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+$/.test(url) ? url : "";
 }
 
+/**
+ * `git:<org>` 发布者的规范键：Gitea 组织名不分大小写，但各节点配置可能写成 `CAS3` / `cas3`，
+ * 于是同一仓库会产出 `git:CAS3` 与 `git:cas3` 两条记录与两份墓碑。合并、清理、查账一律按
+ * 这个规范键比较，否则删仓墓碑压不住另一个节点的旧记录（市场里一直显示、点了装不上）。
+ */
+export function gitPublisherKey(publisher: string): string {
+  return /^git:/i.test(publisher) ? publisher.toLowerCase() : publisher;
+}
+
+/** 本机枚举组织对应的规范 publisher（小写的 `git:<org>`，长度上限同协议 200）。 */
+export function canonicalGitPublisher(org: string): string {
+  return `git:${org.trim().toLowerCase()}`.slice(0, 200);
+}
+
 export function normalizeGitRef(v: unknown): MarketGitRef | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const o = v as { url?: unknown; commit?: unknown };

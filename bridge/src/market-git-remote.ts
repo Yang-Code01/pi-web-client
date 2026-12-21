@@ -13,6 +13,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { redactGitError } from "./gitremote.ts";
 import { giteaCurrentUser } from "./market-git-api.ts";
+import { gitPublisherKey } from "./market-git.ts";
 import type { MarketGitCarrier } from "./market-git-config.ts";
 import { statePath } from "./paths.ts";
 
@@ -146,8 +147,20 @@ export async function gitIsAncestor(
 }
 
 export function cacheDirFor(publisher: string, id: string): string {
-  const key = crypto.createHash("sha1").update(`${publisher}\u0000${id}`).digest("hex").slice(0, 20);
-  return statePath("market-git", "cache", `${key}.git`);
+  const hash = (p: string): string => crypto.createHash("sha1").update(`${p}\u0000${id}`).digest("hex").slice(0, 20);
+  const canon = hash(gitPublisherKey(publisher));
+  const legacy = hash(publisher);
+  const dir = statePath("market-git", "cache", `${canon}.git`);
+  const old = statePath("market-git", "cache", `${legacy}.git`);
+  // git:<org> 发布者过去按配置原样大小写（git:CAS3 / git:cas3）各建一份缓存；规范成小写后把旧目录迁过来。
+  if (dir !== old && !fs.existsSync(dir) && fs.existsSync(old)) {
+    try {
+      fs.renameSync(old, dir);
+    } catch {
+      return old;
+    }
+  }
+  return dir;
 }
 
 export async function cacheHasCommit(cacheDir: string, commit: string): Promise<boolean> {

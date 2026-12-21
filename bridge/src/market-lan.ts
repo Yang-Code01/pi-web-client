@@ -17,7 +17,7 @@ import { mcpEntry } from "./market.ts";
 import { runPiCli } from "./picli.ts";
 import type { PeerHost } from "./peer.ts";
 import { extractPayload, safeName, writePayload, zipDirectory } from "./market-zip.ts";
-import { normalizeGitRef, type MarketGitRef } from "./market-git.ts";
+import { canonicalGitPublisher, gitPublisherKey, normalizeGitRef, type MarketGitRef } from "./market-git.ts";
 import {
   dropLedger,
   installedAll,
@@ -133,7 +133,7 @@ export interface MarketList {
 const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const sha = (buf: Buffer): string => crypto.createHash("sha256").update(buf).digest("hex");
-const keyOf = (publisher: string, id: string): string => `${publisher}\u0000${id}`;
+const keyOf = (publisher: string, id: string): string => `${gitPublisherKey(publisher)}\u0000${id}`;
 
 function skillExistsLocally(id: string, cwd: string | null): boolean {
   try {
@@ -321,10 +321,28 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
   const gitCatalog = await gitCatalogPromise;
   for (const rec of gitCatalog.records) consider(rec, false, rec, null);
   const installed = installedAll(cwd);
+  // 本机配了 git 载体且这次枚举完整：组织里已经不存在（被删 / 归档）的仓库不显示；
+  // 别的节点可能还留着它的旧镜像记录（甚至 org 大小写不同），补一条墓碑写进本机 manifest 收敛。
+  const orgPublisher = gitCatalog.org ? canonicalGitPublisher(gitCatalog.org) : "";
+  const presentRepos = gitCatalog.present ? new Set(gitCatalog.present.map((name) => name.trim().toLowerCase())) : null;
+  const staleGit: MarketRecord[] = [];
+  const localTombstones = (results.find((r) => r.node.self)?.manifest?.tombstones ?? []).map((raw) =>
+    normalizeTomb(raw),
+  );
   const items: MarketItem[] = [];
   for (const [key, w] of winners) {
     if (w.isTomb || !w.rec) continue;
     const rec = w.rec;
+    if (
+      presentRepos &&
+      orgPublisher &&
+      rec.delivery === "git" &&
+      gitPublisherKey(rec.publisher) === orgPublisher &&
+      !presentRepos.has(rec.id.trim().toLowerCase())
+    ) {
+      staleGit.push(rec);
+      continue;
+    }
     const blobKey = key + "\u0000" + rec.sha256;
     const providers = rec.delivery === "archive" && rec.size > 0 ? (blobs.get(blobKey)?.providers ?? []) : [];
     const mine = installed.find((r) => keyOf(r.publisher, r.id) === key);
@@ -333,6 +351,7 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
     const gitStale = mine?.gitSource === "mirror" || mine?.gitSource === "offline" ? mine.gitSource : undefined;
     items.push({
       ...rec,
+      publisher: gitPublisherKey(rec.publisher),
       key,
       providers,
       providerLabel: providers.length ? `${providers[0].nickname || providers[0].hostname || providers[0].addr}` : "—",
@@ -346,6 +365,24 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       ...(gitStale ? { gitStale } : {}),
       localExists: rec.type === "skill" && skillExistsLocally(rec.id, cwd),
     });
+  }
+  for (const rec of staleGit) {
+    const key = keyOf(rec.publisher, rec.id);
+    if (localTombstones.some((t) => keyOf(t.publisher, t.id) === key && newer(t, rec))) continue;
+    const tomb: MarketTombstone = {
+      schema: MARKET_SCHEMA,
+      action: "delete",
+      publisher: rec.publisher,
+      id: rec.id,
+      version: rec.version + 1,
+      at: Math.max(Date.now(), rec.at + 1),
+    };
+    localTombstones.push(tomb);
+    try {
+      await host.marketPublishLocal(frameOf(tomb, Buffer.alloc(0)));
+    } catch {
+      /* 本机 peer 不可用时只影响这次页面隐藏，下次浏览再补墓碑 */
+    }
   }
   await Promise.all(
     items.map(async (it) => {

@@ -403,3 +403,52 @@ test("localSkillConflict: 非账本同名目录拒绝，账本拥有该路径才
     fs.rmSync(owned, { recursive: true, force: true });
   }
 });
+
+/* ---------------------------------------------------------------- 接缝 4：git:<org> 发布者大小写 */
+
+test("marketList: git:<org> 发布者不分大小写——一个节点的墓碑压掉另一个节点的小写记录", async () => {
+  // 实测：A 节点配置 org=CAS3、C 节点配置 org=cas3，同一仓库各写一条镜像记录。
+  // 仓库删除后 A 的清理墓碑 publisher 是 git:CAS3，C 的旧记录 publisher 是 git:cas3——
+  // 按字符串精确比较就成了两个条目，C 的记录永远压不掉，市场里一直显示还能点安装。
+  const lower = { ...GIT_REC, publisher: "git:cas3", id: "git-skill", version: 1, at: 2000 };
+  const { host } = fakeHost({
+    schema: "pi-lan-market/1",
+    proto: 1,
+    nodeId: SELF,
+    nickname: "小 A",
+    hostname: "host-a",
+    generatedAt: Date.now(),
+    published: [lower],
+    tombstones: [
+      { schema: "pi-lan-market/1", action: "delete", publisher: "git:CAS3", id: "git-skill", version: 2, at: 3000 },
+    ],
+    blobs: [],
+  });
+  const list = await marketList(host, stateRoot);
+  assert.equal(
+    list.items.find((x) => x.id === "git-skill"),
+    undefined,
+    "删仓墓碑要压掉大小写不同的同一发布者记录",
+  );
+});
+
+test("marketList: git:<org> 发布者大小写不同不产生重复条目，条目 publisher 规范成小写", async () => {
+  const upper = { ...GIT_REC, publisher: "git:CAS3", id: "git-skill", version: 1, at: 2000 };
+  const lower = { ...GIT_REC, publisher: "git:cas3", id: "git-skill", version: 1, at: 2001 };
+  const { host } = fakeHost({
+    schema: "pi-lan-market/1",
+    proto: 1,
+    nodeId: SELF,
+    nickname: "小 A",
+    hostname: "host-a",
+    generatedAt: Date.now(),
+    published: [upper, lower],
+    tombstones: [],
+    blobs: [],
+  });
+  const list = await marketList(host, stateRoot);
+  const rows = list.items.filter((x) => x.id === "git-skill");
+  assert.equal(rows.length, 1, "同 (git:<org>, id) 只留一条");
+  assert.equal(rows[0].publisher, "git:cas3", "对外 publisher 统一成小写");
+  assert.equal(rows[0].at, 2001, "取 (version,at) 更大的那条");
+});

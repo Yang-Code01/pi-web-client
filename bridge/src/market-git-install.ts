@@ -26,6 +26,7 @@ import {
   type InstalledRecord,
 } from "./market-store.ts";
 import type { MarketGitRef } from "./market-git.ts";
+import { gitPublisherKey } from "./market-git.ts";
 import { safeName } from "./market-zip.ts";
 
 export interface GitInstallItem {
@@ -201,7 +202,9 @@ export async function installGitSkill(
   const target = path.join(marketRoot(scope, cwd), "skills", name);
   const conflict = localSkillConflict(cwd, item.publisher, item.id, target);
   if (conflict) return { ok: false, error: conflict };
-  const installed = installedAll(cwd).find((r) => r.publisher === item.publisher && r.id === item.id);
+  const installed = installedAll(cwd).find(
+    (r) => gitPublisherKey(r.publisher) === gitPublisherKey(item.publisher) && r.id === item.id,
+  );
   const resolved = await resolveSource(item, cfg, name, cacheDir, installed, say);
   if (!resolved.source || !resolved.commit) {
     return { ok: false, error: resolved.error ?? "没有可用的 git 来源" };
