@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { landingRow, neighborAfterArchive, pillChip, starredSessions } from "../src/pillbar.ts";
+import { landingOrder, landingRow, neighborAfterArchive, pillChip, starredSessions } from "../src/pillbar.ts";
 
 const time = (ts) => `t${ts}`;
 const session = { id: "st-1", name: "会话 01", cwd: "E:/demo", updatedAt: 7 };
@@ -110,6 +110,13 @@ test("落点序列：当前会话在序列里就用序列本身（不重排）",
 
 test("落点序列：当前会话不在序列里时补在第 1 格（不管传的是 ★ 行还是缩略条）", () => {
   assert.deepEqual(landingRow(["b", "c"], "cur"), ["cur", "b", "c"]);
+});
+
+test("落点序列来源：台前调度作用中用缩略条，其它时候用 ★ 行", () => {
+  const stage = { active: true, visibleIds: () => ["a", "b"] };
+  assert.deepEqual(landingOrder(stage, ["c", "d"]), ["a", "b"]);
+  assert.deepEqual(landingOrder({ ...stage, active: false }, ["c", "d"]), ["c", "d"]);
+  assert.deepEqual(landingOrder(null, ["c", "d"]), ["c", "d"]);
 });
 
 // #191：批量归档 —— 一次回声同时带走好几颗 ★ 时，邻居按「归档之后」的 ★ 行算。

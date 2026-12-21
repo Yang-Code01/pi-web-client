@@ -88,8 +88,19 @@ export function starredSessions<S extends PillSession>(
 }
 
 /**
+ * #188 落点序列的来源：普通布局是 ★ 行（`stars`），台前调度是眼前缩略条（`stage.visibleIds()`）——
+ * ★ 行里可能有条子上根本没有的会话（终端占用 / 非接管），拿它算邻居会切到用户看不见的会话。
+ * 归档 / 删除当前会话两条落点路径都只调这一处，别在调处再写三元式。
+ */
+export function landingOrder(
+  stage: { active: boolean; visibleIds(): readonly string[] } | null,
+  stars: readonly string[],
+): readonly string[] {
+  return stage?.active ? stage.visibleIds() : stars;
+}
+
+/**
  * #188 落点序列：当前会话已经在序列里就用它，不在就补在第 1 格（当前会话没点 ★ 的口径）。
- * 归档 / 删除当前会话时，台前调度传缩略条的顺序（`StageView.visibleIds()`），其它时候传 ★ 行。
  */
 export function landingRow(row: readonly string[], id: string): string[] {
   return row.includes(id) ? [...row] : [id, ...row];

@@ -12069,11 +12069,11 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **问题。** 台前调度缩略条铺的是 `tree.live`（`owned && !locked && !archived`）外加合成当前行；归档 / 删除当前会话的落点却沿用 `switchAfterArchive()` / `session.gone` 里的主页面 ★ 行 `rowIds`。★ 行是本区置顶会话，里面可能有终端占用（locked）、非接管等不在缩略条里的会话，于是 `neighborAfterArchive()` 会选中条子外的会话切成当前，`liveRows()` 再把它合成进缩略条——用户看到归档掉一张卡后莫名冒出一张别的会话。
 
 **决定。**
-- `StageView` 记下每次 `render()` 铺出来的缩略条顺序（含合成当前行），暴露 `visibleIds()`；`teardown()` / 非激活态清空。
-- 台前调度下 `switchAfterArchive()` 与 `session.gone` 的落点序列取 `stage.visibleIds()`，普通布局仍用 `rowIds`；序列里没有当前会话时由 `pillbar.ts` 的 `landingRow()` 补在第 1 格（#188 口径），邻居规则仍只在 `neighborAfterArchive()` 一处（右邻 → 左邻 → 空态）。
-- 不复制落点判断，也不改主页面 ★ 行的口径。
+- `StageView` 记下每次 `render()` 铺出来的缩略条顺序（含合成当前行）存在 `stripIds`，暴露 `visibleIds()` 返回副本；`teardown()` / 非激活态清空。
+- 台前调度下 `switchAfterArchive()` 与 `session.gone` 的落点序列取 `stage.visibleIds()`，普通布局仍用 `rowIds`；两者都只经 `pillbar.ts` 的 `landingOrder()` 选来源，再由 `landingRow()` 把不在序列里的当前会话补在第 1 格（#188 口径），邻居规则仍只在 `neighborAfterArchive()` 一处（右邻 → 左邻 → 空态）。
+- 不复制落点判断，也不改主页面 ★ 行的口径；#484 的 `handoffTo` 接棒者分支仍优先于邻居（即使在台前调度下为条子外的会话，也按交接规则打开）。
 
-**代价 / 可改。** 台前调度下「归档当前会话」的落点可能与主页面 ★ 行的邻居不同（按用户眼前那条缩略卡算）；终端占用等不在条子里的会话不再被当邻居，需要手动点开。
+**代价 / 可改。** 台前调度下「归档当前会话」的落点可能与主页面 ★ 行的邻居不同（按用户眼前那条缩略卡算）；终端占用等不在条子里的会话不再被当邻居，需要手动点开；但交接会话归档仍会跳到接棒者（已有规则，未改）。
 
-**验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
+**验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs`、`node probes/pin-delete-current.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条与 `landingOrder` 一条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
 
