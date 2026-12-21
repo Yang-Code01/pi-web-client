@@ -55,12 +55,17 @@ export interface LanPublishOpts {
   hasCwd: boolean;
   ro: boolean;
   busy: boolean;
+  /** 桥接端下发的收藏 key 集合（`kind:path`）。 */
+  favorites?: ReadonlySet<string>;
+  /** git 仓库目录里的仓名集合（小写）。 */
+  gitRepos?: ReadonlySet<string>;
   onState: (p: LanPublishState) => void;
   onScope: (s: "global" | "project") => void;
   onOpenGitSettings?: () => void;
   send?: (frame: Record<string, unknown>) => void;
   flash?: (text: string, bad?: boolean) => void;
   onGitPublish?: (payload: GitPublishPayload) => boolean;
+  onToggleFavorite?: (key: string) => void;
   onChanged?: () => void;
   overlay?: (node: HTMLElement) => void;
   submit: () => boolean;
@@ -69,6 +74,8 @@ export interface LanPublishOpts {
 export interface LanPublishModalHandle {
   updateSources: (sources: LanPublishSources) => void;
   updateGitConfig: (cfg: LanGitConfigView | null) => void;
+  updateFavorites: (keys: readonly string[]) => void;
+  updateGitRepos: (names: ReadonlySet<string>) => void;
   handleMsg: (msg: Record<string, unknown>) => boolean;
   close: () => void;
 }
@@ -124,6 +131,8 @@ export function openLanPublishModal(
   return {
     updateSources: (sources) => form.updateSources(sources),
     updateGitConfig: (cfg) => form.updateGitConfig(cfg),
+    updateFavorites: (keys) => form.updateFavorites(keys),
+    updateGitRepos: (names) => form.updateGitRepos(names),
     handleMsg: (msg) => form.handleMsg(msg),
     close,
   };
@@ -144,6 +153,8 @@ class PublishWorkbench {
   private lastAutoId = "";
   private lastAutoName = "";
   private gitCarrierIds: string[] = [];
+  private favorites: Set<string>;
+  private gitRepos: Set<string>;
 
   private readonly picker: PublishSourcePicker;
   private readonly gitWb: GitWorkbenchController;
@@ -167,6 +178,8 @@ class PublishWorkbench {
     this.panel = panel;
     this.sources = o.sources;
     this.gitConfig = o.gitConfig ?? null;
+    this.favorites = new Set(o.favorites ?? []);
+    this.gitRepos = new Set(o.gitRepos ?? []);
     const saved = this.saved();
     this.kind = saved.kind;
     this.selectedValue = saved.source;
@@ -197,6 +210,9 @@ class PublishWorkbench {
       getEntries: () => this.entries,
       isGitMode: () => this.kind === "git",
       getSelectedValue: () => this.selectedValue,
+      getFavorites: () => this.favorites,
+      getGitRepos: () => this.gitRepos,
+      onToggleFavorite: (key) => this.o.onToggleFavorite?.(key),
       onSelect: (entry) => this.selectEntry(entry, true),
     });
     this.rebuildEntries(true, false);
@@ -343,6 +359,16 @@ class PublishWorkbench {
     this.picker.refresh();
     this.paintCount();
     this.paintRightAndFoot();
+  }
+
+  updateFavorites(keys: readonly string[]): void {
+    this.favorites = new Set(keys);
+    this.picker.refresh();
+  }
+
+  updateGitRepos(names: ReadonlySet<string>): void {
+    this.gitRepos = new Set(names);
+    this.picker.refresh();
   }
 
   updateGitConfig(cfg: LanGitConfigView | null): void {

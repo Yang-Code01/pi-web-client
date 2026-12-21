@@ -44,9 +44,11 @@ import {
   notifyPublishModal,
   openLanPublishDialog,
   parseMarketGitConfigFrame,
+  parseMarketListFrame,
   parseMarketSourcesFrame,
   type LanMarketSource,
 } from "./lan-market-publish-ops.ts";
+import { LanPublishFavorites } from "./lan-publish-favorites.ts";
 export type { LanMarketSource };
 import { marketGitSettingsSection, type LanGitCarrierInput, type LanGitConfigView } from "./market-git-settings.ts";
 import { paintBusyButton } from "./busy-label.ts";
@@ -412,6 +414,11 @@ export class ExtManager {
   } = { skills: [], extensions: [], mcp: [] };
   private lanPublish: LanPublishState | null = null;
   private publishModal: LanPublishModalHandle | null = null;
+  private readonly lanFav = new LanPublishFavorites({
+    send: (f) => this.host.send(f),
+    reqId: () => this.lanReqId(),
+    modal: () => this.publishModal,
+  });
   private focusGitSettings = false;
 
   /** D558：局域网市场的筛选与批次。筛选只存本机（`localStorage`），不进协议。 */
@@ -512,6 +519,7 @@ export class ExtManager {
 
   private openPublishDialog(): void {
     this.requestLanSources();
+    this.lanFav.load();
     this.publishModal = openLanPublishDialog({
       ops: this.publishOps(),
       sources: this.lanSources,
@@ -519,6 +527,9 @@ export class ExtManager {
       scope: this.extScope,
       hasCwd: Boolean(this.host.session?.cwd),
       ro: Boolean(this.host.me.public),
+      favorites: this.lanFav.keySet(),
+      gitRepos: this.lanFav.gitRepos,
+      onToggleFavorite: (key) => this.lanFav.toggle(key),
       onState: (p) => (this.lanPublish = p),
       onScope: (v) => (this.extScope = v),
       onOpenGitSettings: () => this.jumpToGitSettings(),
@@ -1545,23 +1556,9 @@ export class ExtManager {
       case "market.list": {
         const rid = typeof msg.reqId === "string" ? msg.reqId : null;
         if (rid && this.lanMarket.inflight !== rid) break;
-        this.lanMarket = {
-          items: Array.isArray(msg.items) ? (msg.items as LanMarketItem[]) : [],
-          peers: Array.isArray(msg.peers) ? (msg.peers as LanMarketPeer[]) : [],
-          self:
-            msg.self && typeof msg.self === "object"
-              ? (msg.self as { nodeId: string; nickname: string; hostname: string })
-              : null,
-          generatedAt: Number(msg.generatedAt) || 0,
-          truncated: Boolean(msg.truncated),
-          error: msg.error ? String(msg.error) : undefined,
-          gitErrors: Array.isArray((msg as Record<string, unknown>).gitErrors)
-            ? ((msg as Record<string, unknown>).gitErrors as unknown[]).filter(
-                (x): x is string => typeof x === "string",
-              )
-            : undefined,
-        };
+        this.lanMarket = parseMarketListFrame(msg as Record<string, unknown>);
         this.paintExtIfOpen();
+        this.lanFav.refreshGitRepos(this.lanMarket.items);
         break;
       }
       case "market.sources": {
@@ -1572,6 +1569,9 @@ export class ExtManager {
         this.paintExtIfOpen();
         break;
       }
+      case "market.favorites":
+        this.lanFav.onFrame(msg as Record<string, unknown>);
+        break;
       case "market.progress":
         this.lanProgress = String(msg.text ?? "");
         this.paintExtIfOpen();

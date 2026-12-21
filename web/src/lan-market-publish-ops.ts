@@ -12,6 +12,7 @@ import {
 import type { GitPublishPayload } from "./lan-git-workbench.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 import { resetMarketGitSettingsDraft } from "./market-git-settings.ts";
+import type { LanMarketItem, LanMarketPeer } from "./ext-manager.ts";
 
 export interface LanMarketSource {
   id: string;
@@ -34,6 +35,9 @@ export interface LanPublishDialogHost {
   scope: "global" | "project";
   hasCwd: boolean;
   ro: boolean;
+  favorites?: ReadonlySet<string>;
+  gitRepos?: ReadonlySet<string>;
+  onToggleFavorite?: (key: string) => void;
   onState: (p: LanPublishState) => void;
   onScope: (v: "global" | "project") => void;
   onOpenGitSettings: () => void;
@@ -58,6 +62,9 @@ export function openLanPublishDialog(h: LanPublishDialogHost): LanPublishModalHa
       hasCwd: h.hasCwd,
       ro: h.ro,
       busy: h.ops.busy,
+      favorites: h.favorites,
+      gitRepos: h.gitRepos,
+      onToggleFavorite: h.onToggleFavorite,
       onState: h.onState,
       onScope: h.onScope,
       onOpenGitSettings: h.onOpenGitSettings,
@@ -142,6 +149,29 @@ function submitV1(o: LanPublishOpsHost, p: LanPublishState): boolean {
     },
   });
   return true;
+}
+
+export function parseMarketListFrame(msg: Record<string, unknown>): {
+  items: LanMarketItem[];
+  peers: LanMarketPeer[];
+  self: { nodeId: string; nickname: string; hostname: string } | null;
+  generatedAt: number;
+  truncated: boolean;
+  error?: string;
+  gitErrors?: string[];
+} {
+  const self = msg.self;
+  return {
+    items: Array.isArray(msg.items) ? (msg.items as LanMarketItem[]) : [],
+    peers: Array.isArray(msg.peers) ? (msg.peers as LanMarketPeer[]) : [],
+    self: self && typeof self === "object" ? (self as { nodeId: string; nickname: string; hostname: string }) : null,
+    generatedAt: Number(msg.generatedAt) || 0,
+    truncated: Boolean(msg.truncated),
+    error: typeof msg.error === "string" && msg.error ? msg.error : undefined,
+    gitErrors: Array.isArray(msg.gitErrors)
+      ? msg.gitErrors.filter((x): x is string => typeof x === "string")
+      : undefined,
+  };
 }
 
 export function parseMarketSourcesFrame(

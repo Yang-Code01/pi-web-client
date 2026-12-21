@@ -7195,4 +7195,5 @@ export const ja: Dict = {
   默认忽略剔除: "除外パターン",
   "默认忽略：.git / .market-meta.json / node_modules / 符号链接":
     "除外対象：.git / .market-meta.json / node_modules / シンボリックリンク",
+  "git 发布": "git 公開",
 };
