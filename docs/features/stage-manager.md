@@ -11,7 +11,7 @@
   - 右侧边缘常驻一条竖排页签条（需要你 / 执行 / 代码评审 / 工作流，默认折叠，`html[data-stage-right="off"]`）；点一颗展开该页的右侧栏（`data-stage-right="open"`），再点当前页签收起；
   - 窗口右上角贴边有一颗「⋯」按钮（`.stage-edge-btn`），点开后从右侧贴边处向左滑出一条浮在页面上的横向工具横条（`.stage-banner`，不在对话窗里），里面镜像主页面顶栏里的全部可见功能按钮（会话分享 / 产物 / 终端 / 记录 / 内网通 / 随手问 / Jira / 邮箱 / Everything / 设置 / 提醒铃 / 右侧面板开关等，只排除左栏折叠按钮，按当前可见与禁用状态同步）；点镜像按钮等同于点顶栏上的原按钮，顶栏状态变化时横条自动刷新；再次点击贴边按钮横条滑回右侧收起；
   - 点击缩略卡片主体直接切到对应会话，缩略卡片只在真实信息上做两行：第一行是会话名（过长省略），第二行左边是工作区名小字、右边是状态——「待回答 / 待确认」不论是不是当前卡都用文字徽标（「待回答 N」带份数）常显，其余状态是不带字的圆点（当前卡才补文字）；迷你窗格与骨架装饰已去掉；每张卡左缘有一条 4px 满高的工作区色条（颜色取该会话所属工作区的哈希色，同一工作区同色、不同工作区异色；「未分组」按同一规则取色），普通卡面保持中性面板底与中性描边；当前（选中）卡在原有放大尺寸、深投影与右移 4px 之上叠 18% 工作区色淡底 + 70% 同色描边，色条不变；色条是纯装饰（不占焦点、不改读屏文案）；卡片保留轻微倾角与当前卡略大的尺寸（168×86 / 当前 200×108）；缩略卡片按 id 复用 DOM，切换时尺寸与位置走 FLIP 补间（只动 `translate` / `scale`，在合成线程上跑），倾角与当前卡的深投影只淡入淡出，不重放入场动画；
-  - 每张缩略卡片带「重命名」「归档 / 取消归档」与「删除」三颗动作按钮，只在悬停、键盘聚焦或当前卡片上显示（平时不见、不占位、不改变卡片尺寸）；点动作不切换当前会话；点「重命名」后第一行会话名变成输入框（Enter / 失焦提交，Esc 取消，空白或未变不发 rename），编辑中点输入框或卡片其他位置不切会话；归档是开关，已归档的当前卡片显示取消归档；删除沿用主页面两步确认（4 秒内第二下才移入垃圾箱），被终端占用的会话删除按钮禁用并显示同样提示；归档 / 删除当前会话后的落点与主页面一致（邻居 / 左邻 / 空态）。
+  - 每张缩略卡片带「重命名」「归档 / 取消归档」与「删除」三颗动作按钮，只在悬停、键盘聚焦或当前卡片上显示（平时不见、不占位、不改变卡片尺寸）；点动作不切换当前会话；点「重命名」后第一行会话名变成输入框（Enter / 失焦提交，Esc 取消，空白或未变不发 rename），编辑中点输入框或卡片其他位置不切会话；归档是开关，已归档的当前卡片显示取消归档；删除沿用主页面两步确认（4 秒内第二下才移入垃圾箱），被终端占用的会话删除按钮禁用并显示同样提示；归档 / 删除当前会话后的落点按台前调度缩略条上看到的顺序算（右邻 → 左邻 → 空态），不拿主页面的 ★ 行（那里可能有条子上根本没有的会话，比如终端占用 / 非接管）。
 - 再点一次「台前调度」退出，恢复原来的三栏 / 顶栏布局。
 - 窗口窄过 900px（`html[data-compact="true"]`）时不启用台前调度：按钮收起，界面退回普通布局（左栏照常显示工作区与会话树）；重新拉宽后若 `pi.stage` 仍为 `1` 会自动回到台前调度。
 
@@ -19,7 +19,7 @@
 
 - `web/src/stage-view.ts` 负责按钮、缩略条与对话窗标题栏；`web/src/stage.css` 负责换壳样式（规则限定在 `html[data-stage="on"]:not([data-compact="true"])` 下；组件根节点在普通模式默认隐藏）。`StageView.active` 要求 `data-stage="on"` 且不在窄栏；窗口跨过窄栏断点时 `syncCompact()` 调用 `stage.syncActive()` 切换普通界面并触发重画。
 - 三颗窗口灯（`.stage-lights`）是真 `<button>`（`.stage-light.red` / `.yellow` / `.green`），`title` / `aria-label` 走 `tr()` 并补齐 en / ja。平台判定 `stageLightsSide()` 看浏览器所在系统（`navigator.userAgentData.platform` → `navigator.platform` → `navigator.userAgent`）：仅 macOS 桌面算左侧，Windows / Linux / iPad / Android / 未知归右侧；iPadOS 桌面 UA（`MacIntel` + 触摸点）不能误算成 macOS。结果落 `html[data-stage-lights="left|right"]` 供 CSS 摆放；右侧时 DOM 顺序与视觉顺序一起镜像成绿、黄、红。标题栏 `grid-template-columns: 52px minmax(0, 1fr) 52px` 两侧对称，灯在哪边标题都居中。
-- 红灯归档复用 `StageActions.archiveIds([currentId], true)`，落点交给现有 `switchAfterArchive`（右邻 → 左邻 → 空态），`StageView` 只保存当前会话 id 并在 `render()` 里同步 `setCurrent()`；空态禁用并显示「没有可归档的会话」。
+- 红灯归档复用 `StageActions.archiveIds([currentId], true)`，落点交给现有 `switchAfterArchive`（右邻 → 左邻 → 空态），`StageView` 只保存当前会话 id 并在 `render()` 里同步 `setCurrent()`；空态禁用并显示「没有可归档的会话」。台前调度下 `switchAfterArchive` 与 `session.gone` 的落点序列取 `StageView.visibleIds()`（最近一次铺出来的缩略条顺序，含合成当前行），普通布局仍用 ★ 行 `rowIds`；序列里没有当前会话时由 `landingRow()` 把它补在第 1 格（#188 口径）。
 - 黄灯拖柄 `setGrip()` 挂在 `.chat-pane` 右缘（`.stage-chat-grip`，9px 命中区），显隐只存在视图内存（`html[data-stage-grip]`），切会话 / 退出台前调度 / 刷新默认收起；点亮即显形（D595）：`::after` 1px 竖线默认用 `--accent` 45% 混合，`::before` 是中部 3×44px 强调色把手（圆角 999px、静态不位移，hover / 拖动只提亮），不再等 hover 才现形。`startDrag()` 计算宽度（向右拖变宽、向左变窄，折回布局 px），写 `html` 的 `--stage-chat-w`（台前调度作用域下 `.chat-pane` 的 `width: min(100%, var(--stage-chat-w, 940px))`），clamp 520px ~ `maxChatW()`（`.main` 网格第 2 轨），并持久化到 `localStorage` 的 `pi.stageChatW`；右栏展开时只视觉 clamp 不写记忆值，收起右栏 / teardown 时 `restoreChatW()` 恢复记住的宽度。
 - 绿灯不调用 Fullscreen API（网页脚本无权触发浏览器级 F11 全屏；`requestFullscreen` 进的是「标签页全屏」，鼠标到顶部会出浏览器自己的 X 退出按钮而不是标签栏，D595）：按钮 `title` / `aria-label` 为「全屏（按 F11）」，点击经 `StageHost.toast`（App 传入的 `flashToast` 出口）提示「浏览器不允许网页触发全屏，请按 F11」，不改变 `fullscreenElement`、不改布局；空态同样可用。
 - 缩略列表复用左栏的 `buildTree().live`（与「正在工作」同一套判定），`web/src/session-badge.ts` 的 `liveBadge()` 提供档位与文案。身份不全的接管会话标着 `hidden`（D606，#1068）—— 不进「正在工作」也不进列表，不会长出一张叫「新会话」的幽灵卡。卡片内容只有真信息（`.stage-thumb-name` / `.stage-thumb-ws` / `.stage-thumb-state` 与右侧徽标 / 圆点）：第二行的右侧元素由 `sessionBadge()` 判定——`pending`（待回答 / 待确认）时换成 `.stage-thumb-badge`（warn 色胶囊，文案「待回答」「待回答 N」「待确认」），不管是不是当前卡都常显；其余状态保持小圆点（`.stage-thumb-dot` + `liveBadge` 的 `cls`），只有当前卡在圆点旁补状态文字。
@@ -46,6 +46,7 @@ node --experimental-transform-types --test web/tests/tree-unit.mjs
 node probes/manage-ui.mjs
 node probes/stage-switch.mjs   # 切换动效：只动合成属性、不重放入场、不逐帧重排
 node probes/stage-lights.mjs   # 三颗窗口灯：平台摆放 + 归档 / 调宽（点亮即显拖动条）/ 绿灯提示按 F11 + 空态
+node probes/stage-archive-neighbor.mjs   # 归档 / 删除当前会话的落点按缩略条邻居算，不跳到 ★ 行里条子外的会话（假桥 + 真 Chromium）
 node probes/stage-thumb-badges.mjs   # 缩略卡内容、待回答 / 待确认常显徽标与就地重命名
 node probes/stage-right-panel.mjs    # 台前调度右栏：执行 / 工作流可滚到底；收起时点聊天计划卡会展开右栏并显示当前计划；历史轮次跳回当前轮
 node probes/workspace-color-bar.mjs  # 缩略卡与左栏「正在工作」行的工作区色条：4px 满高条、普通中性底、当前卡 18% 淡底 + 70% 同色描边、三套主题（#1061）

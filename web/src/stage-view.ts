@@ -101,6 +101,8 @@ export class StageView {
   private gripOn = false;
   /** 当前打开的会话 id：红灯的可用性与「切会话收拖柄」都以它为准。 */
   private currentId: string | null = null;
+  /** 最近一次铺出来的缩略条顺序（含合成当前行）：归档 / 删除当前会话时 App 按它算落点。 */
+  private rowIds: string[] = [];
   private topbar: HTMLElement | null = null;
   private topbarObs: MutationObserver | null = null;
   private readonly edgeBtn: HTMLButtonElement;
@@ -215,6 +217,11 @@ export class StageView {
     return this.rightOpen;
   }
 
+  /** 眼前缩略条里的会话顺序（与最后一次 render 一致）：落点只认这张条子上的邻居。 */
+  visibleIds(): readonly string[] {
+    return this.rowIds;
+  }
+
   /** 窗口跨过窄栏断点（或字号改到跨过）时由 App 调用，切换普通 / 台前调度两种界面。 */
   syncActive(): void {
     const now = this.active;
@@ -229,6 +236,7 @@ export class StageView {
   /** 退出台前调度 / 窄栏时把挂到页面上的栏与观察器收干净，普通模式不留隐藏的副作用。 */
   private teardown(): void {
     this.resetRename();
+    this.rowIds = [];
     if (this.bannerOpen) this.setBannerOpen(false);
     this.rightOpen = false;
     document.documentElement.dataset.stageRight = "off";
@@ -492,12 +500,14 @@ export class StageView {
   /** 每次左栏重画后调用：把正在工作的会话（外加当前打开的会话）铺成缩略图条。`currentGroupId` 是当前会话自己的归属（`wsIdOf()`），合成行也按它取色。 */
   render(tree: Tree<SessionState>, current: SessionState | null, currentGroupId = ""): void {
     if (!this.active) {
+      this.rowIds = [];
       if (this.rail || this.railObs || this.topbar || this.bannerOpen || this.rightOpen) this.teardown();
       return;
     }
     this.ensureRail();
     this.syncRail();
     const rows = this.liveRows(tree, current, currentGroupId);
+    this.rowIds = rows.map((r) => r.session.id);
     this.count.textContent = String(rows.length);
     this.dropStaleRename(rows);
     const currentId = current?.id ?? null;

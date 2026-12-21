@@ -88,6 +88,14 @@ export function starredSessions<S extends PillSession>(
 }
 
 /**
+ * #188 落点序列：当前会话已经在序列里就用它，不在就补在第 1 格（当前会话没点 ★ 的口径）。
+ * 归档 / 删除当前会话时，台前调度传缩略条的顺序（`StageView.visibleIds()`），其它时候传 ★ 行。
+ */
+export function landingRow(row: readonly string[], id: string): string[] {
+  return row.includes(id) ? [...row] : [id, ...row];
+}
+
+/**
  * #188：归档当前会话之后该把中栏切到谁。`row` 是 ★ 行从左到右的 id 序列
  * （当前会话没点 ★ 时它自己就是第 1 格），`archivedId` 是刚被归档的那一颗。
  *

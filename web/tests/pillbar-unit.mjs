@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { neighborAfterArchive, pillChip, starredSessions } from "../src/pillbar.ts";
+import { landingRow, neighborAfterArchive, pillChip, starredSessions } from "../src/pillbar.ts";
 
 const time = (ts) => `t${ts}`;
 const session = { id: "st-1", name: "会话 01", cwd: "E:/demo", updatedAt: 7 };
@@ -102,6 +102,14 @@ test("左右都没有邻居（序列里只剩它一颗）→ 无动作（中栏�
 
 test("当前会话没 ★、自己占第 1 格时，右邻就是右边第一颗 ★", () => {
   assert.equal(neighborAfterArchive(["cur", ...row], "cur"), "a");
+});
+
+test("落点序列：当前会话在序列里就用序列本身（不重排）", () => {
+  assert.deepEqual(landingRow(row, "c"), row);
+});
+
+test("落点序列：当前会话不在序列里时补在第 1 格（不管传的是 ★ 行还是缩略条）", () => {
+  assert.deepEqual(landingRow(["b", "c"], "cur"), ["cur", "b", "c"]);
 });
 
 // #191：批量归档 —— 一次回声同时带走好几颗 ★ 时，邻居按「归档之后」的 ★ 行算。
