@@ -758,7 +758,7 @@ export class ExtManager {
     host.replaceChildren();
     const tabs = el("div", "settings-tabs ext-tabs");
     if (this.extTab === "installed") this.extTab = "ext";
-    const fillHost = host.closest<HTMLElement>(".settings-body, .st-pane");
+    const fillHost = host.closest<HTMLElement>(".settings-body"); // 设置控制台 .st-pane 不撑满，像别的设置页一样能滚
     const isMdFill = this.extTab === "ext" || this.extTab === "mcp";
     const isE2eFill = this.extTab === "market";
     fillHost?.classList.toggle("ext-lib-fill", isE2eFill);

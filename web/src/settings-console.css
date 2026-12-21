@@ -278,6 +278,13 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   scrollbar-gutter: stable;
 }
 
+/* 设置 → 插件与 MCP：整页跟别的设置页一样由 .st-pane 滚动；市场主从区在这里给个定高，
+   内部列表照旧自己滚，不把上面的 Git 配置卡片挤扁、也不让页签被压成 0 高。 */
+.st-console.settings-sheet .st-pane .ext-host > :is(.md-root, .lan-va-page) {
+  height: min(620px, calc(var(--vh1) * 64));
+  min-height: 340px;
+}
+
 /* ---------------------------------------------------------------- 页内的分段与作用域条 */
 .st-scopebar {
   display: flex;
