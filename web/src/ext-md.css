@@ -874,9 +874,8 @@
   padding: 4px 0;
 }
 
-/* 对话框 / 设置页里把宿主撑满，让主从两栏各自滚动 */
-.settings-body.ext-md-fill,
-.st-pane.ext-md-fill {
+/* 对话框里把宿主撑满，让主从两栏各自滚动 */
+.settings-body.ext-md-fill {
   display: flex;
   flex-direction: column;
   min-height: 0;

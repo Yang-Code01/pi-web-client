@@ -9438,7 +9438,7 @@ export class App {
     if (!consoleNode) return;
     const pane = consoleNode.querySelector<HTMLElement>(".st-pane");
     if (!pane) return;
-    pane.classList.remove("ext-lib-fill");
+    pane.classList.remove("ext-lib-fill", "ext-md-fill");
     // 子代理那一页整段样式挂在 `.subagents-sheet` 下（styles.css 3826 起），类还是照旧 toggle 在根上。
     consoleNode.classList.toggle("subagents-sheet", this.settingsTab === "subagents");
     // 更新日志是阅读态：这一页自己排页头，左栏 / 头部 / 底栏都收起来（changelog.css 第一段）。
