@@ -31,11 +31,14 @@ export interface PublishFilterInput {
   gitRepos: ReadonlySet<string>;
 }
 
-/** 从市场清单（`market.list` 回包条目）里挑出 git 仓库目录的仓名集合：publisher 形如 `git:<org>`。 */
-export function gitRepoNamesFromItems(items: readonly { publisher?: unknown; id?: unknown }[]): Set<string> {
+/** 从市场清单（`market.list` 回包条目）里挑出 git 仓库目录的仓名集合：publisher 形如 `git:<org>` 且 type 必须是技能。 */
+export function gitRepoNamesFromItems(
+  items: readonly { type?: unknown; publisher?: unknown; id?: unknown }[],
+): Set<string> {
   const out = new Set<string>();
   for (const it of items) {
-    if (!it || typeof it.publisher !== "string" || !it.publisher.startsWith("git:")) continue;
+    if (it?.type !== "skill") continue;
+    if (typeof it.publisher !== "string" || !it.publisher.startsWith("git:")) continue;
     const name = typeof it.id === "string" ? it.id.trim().toLowerCase() : "";
     if (name) out.add(name);
   }
@@ -67,16 +70,20 @@ export function matchesSourceQuery(entry: PublishSourceLike, query: string): boo
   return haystack.some((field) => field.toLowerCase().includes(query));
 }
 
+function scopeBucketOf(scope: string): "project" | "other" | "user" {
+  if (scope === "project") return "project";
+  if (scope === "other") return "other";
+  return "user";
+}
+
 function inScope(entry: PublishSourceLike, input: PublishFilterInput): boolean {
   switch (input.scope) {
     case "all":
       return true;
     case "project":
-      return entry.item.scope === "project";
     case "other":
-      return entry.item.scope === "other";
     case "user":
-      return entry.item.scope !== "project" && entry.item.scope !== "other";
+      return scopeBucketOf(entry.item.scope) === input.scope;
     case "git":
       return isGitPublishedSource(entry, input.gitRepos);
     case "favorite":
@@ -106,9 +113,7 @@ export function countPublishSources(
     favorite: 0,
   };
   for (const e of entries) {
-    if (e.item.scope === "project") counts.project += 1;
-    else if (e.item.scope === "other") counts.other += 1;
-    else counts.user += 1;
+    counts[scopeBucketOf(e.item.scope)] += 1;
     if (isGitPublishedSource(e, gitRepos)) counts.git += 1;
     if (favorites.has(e.value)) counts.favorite += 1;
   }

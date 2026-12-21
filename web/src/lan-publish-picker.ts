@@ -1,8 +1,9 @@
 /**
  * 局域网市场发布弹窗 · 左侧可检索来源列表（Variant A）。
  *
- * 从 `lan-publish-form.ts` 拆出来保持单文件简短清晰；支持关键词过滤、范围胶囊
- * （全部 / 当前项目 / 其他项目 / 全局）、来源目录标签（如 `.pi/skills` / `.claude/skills` / `.codex/skills`）
+ * 从 `lan-publish-form.ts` 拆出来保持单文件简短清晰；支持关键词过滤、六颗互斥范围胶囊
+ * （全部 / 当前项目 / 其他项目 / 全局 / git 发布 / 收藏，判据在 `lan-publish-filter.ts`）、
+ * 每行右侧常显星标收藏、来源目录标签（如 `.pi/skills` / `.claude/skills` / `.codex/skills`）
  * 以及跨目录同名副本提示。
  */
 import { createEl as el } from "./chat.ts";

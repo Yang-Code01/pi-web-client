@@ -35,12 +35,14 @@ const input = (over = {}) => ({
   ...over,
 });
 
-test("gitRepoNamesFromItems 只收 git:<org> 发布者的仓名并转小写", () => {
+test("gitRepoNamesFromItems 只收 type=skill 且 publisher 为 git:<org> 的仓名并转小写", () => {
   const names = f.gitRepoNamesFromItems([
-    { publisher: "git:my-org", id: "Alpha" },
-    { publisher: "git:my-org", id: "  " },
-    { publisher: "node-1", id: "alpha" },
-    { publisher: "git:other", id: "beta" },
+    { type: "skill", publisher: "git:my-org", id: "Alpha" },
+    { type: "skill", publisher: "git:my-org", id: "  " },
+    { type: "skill", publisher: "node-1", id: "alpha" },
+    { type: "skill", publisher: "git:other", id: "beta" },
+    { type: "extension", publisher: "git:my-org", id: "alpha" },
+    { publisher: "git:my-org", id: "no-type" },
     null,
   ]);
   assert.deepEqual([...names].sort(), ["alpha", "beta"]);

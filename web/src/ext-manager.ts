@@ -1558,7 +1558,7 @@ export class ExtManager {
         if (rid && this.lanMarket.inflight !== rid) break;
         this.lanMarket = parseMarketListFrame(msg as Record<string, unknown>);
         this.paintExtIfOpen();
-        this.lanFav.setGitItems(this.lanMarket.items);
+        this.lanFav.refreshGitRepos(this.lanMarket.items);
         break;
       }
       case "market.sources": {

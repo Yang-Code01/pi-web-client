@@ -17,7 +17,6 @@ export interface LanPublishFavoritesHost {
 export class LanPublishFavorites {
   private readonly h: LanPublishFavoritesHost;
   private keys: string[] = [];
-  private inflight: string | null = null;
   /** git 仓库目录的仓名（小写），发布面板拿来判「git 发布」。 */
   gitRepos: ReadonlySet<string> = new Set();
 
@@ -31,9 +30,7 @@ export class LanPublishFavorites {
 
   /** 打开发布弹窗时拉一次桥端收藏名单。 */
   load(): void {
-    const reqId = this.h.reqId();
-    this.inflight = reqId;
-    this.h.send({ type: "market.favorites.get", reqId });
+    this.h.send({ type: "market.favorites.get", reqId: this.h.reqId() });
   }
 
   /** 点星标：先本地反转，再带 `on` 写给桥（幂等，连点不打架）。 */
@@ -47,15 +44,13 @@ export class LanPublishFavorites {
   }
 
   /** 市场清单刷新后重算 git 仓名并通知弹窗。 */
-  setGitItems(items: readonly { publisher?: unknown; id?: unknown }[]): void {
+  refreshGitRepos(items: readonly { type?: unknown; publisher?: unknown; id?: unknown }[]): void {
     this.gitRepos = gitRepoNamesFromItems(items);
     this.h.modal()?.updateGitRepos(this.gitRepos);
   }
 
   /** `market.favorites` 回包（读或切换的响应）：带 keys 且没报错就校准。 */
   onFrame(msg: Record<string, unknown>): void {
-    const rid = typeof msg.reqId === "string" ? msg.reqId : null;
-    if (this.inflight && rid === this.inflight) this.inflight = null;
     const keys = Array.isArray(msg.keys) ? msg.keys.filter((k): k is string => typeof k === "string") : null;
     if (keys && !msg.error) this.apply(keys);
   }
