@@ -7202,4 +7202,5 @@ export const en: Dict = {
   默认忽略剔除: "Ignored patterns",
   "默认忽略：.git / .market-meta.json / node_modules / 符号链接":
     "Ignored: .git / .market-meta.json / node_modules / symlinks",
+  "git 发布": "Published to git",
 };

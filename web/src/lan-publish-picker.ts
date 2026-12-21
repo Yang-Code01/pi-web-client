@@ -8,10 +8,11 @@
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
+import { countPublishSources, filterPublishSources, type PublishScopeFilter } from "./lan-publish-filter.ts";
 import type { LanMarketSource } from "./ext-manager.ts";
 import type { LanPublishSources } from "./lan-publish-form.ts";
 
-export type PublishScopeFilter = "all" | "project" | "other" | "user";
+export type { PublishScopeFilter };
 
 export interface SourceEntry {
   kind: "skill" | "extension" | "mcp";
@@ -73,26 +74,15 @@ function duplicateNames(entries: SourceEntry[]): Set<string> {
   return dups;
 }
 
-function matchesQuery(entry: SourceEntry, query: string): boolean {
-  if (!query) return true;
-  const s = entry.item;
-  const haystack = [
-    s.name,
-    s.id,
-    s.description,
-    s.origin ?? "",
-    s.path,
-    s.project ?? "",
-    s.projectPath ?? "",
-    entry.label,
-  ];
-  return haystack.some((field) => field.toLowerCase().includes(query));
-}
-
 export interface PublishPickerOpts {
   getEntries: () => SourceEntry[];
   isGitMode: () => boolean;
   getSelectedValue: () => string;
+  /** 桥接端下发的收藏 key 集合（`kind:path`）。 */
+  getFavorites: () => ReadonlySet<string>;
+  /** git 仓库目录里的仓名集合（小写）。 */
+  getGitRepos: () => ReadonlySet<string>;
+  onToggleFavorite: (key: string) => void;
   onSelect: (entry: SourceEntry) => void;
 }
 
@@ -151,14 +141,14 @@ export class PublishSourcePicker {
 
   private paintScopes(): void {
     const entries = this.o.getEntries();
-    const projectCount = entries.filter((e) => isProjectSource(e.item)).length;
-    const otherCount = entries.filter((e) => isOtherProjectSource(e.item)).length;
-    const userCount = entries.length - projectCount - otherCount;
+    const counts = countPublishSources(entries, this.o.getFavorites(), this.o.getGitRepos());
     const defs: [PublishScopeFilter, string, number][] = [
-      ["all", tr("全部"), entries.length],
-      ["project", tr("当前项目"), projectCount],
-      ["other", tr("其他项目"), otherCount],
-      ["user", tr("全局"), userCount],
+      ["all", tr("全部"), counts.all],
+      ["project", tr("当前项目"), counts.project],
+      ["other", tr("其他项目"), counts.other],
+      ["user", tr("全局"), counts.user],
+      ["git", tr("git 发布"), counts.git],
+      ["favorite", tr("收藏"), counts.favorite],
     ];
     this.scopeBar.replaceChildren();
     for (const [id, label, count] of defs) {
@@ -175,12 +165,11 @@ export class PublishSourcePicker {
   }
 
   private filtered(entries: SourceEntry[]): SourceEntry[] {
-    const q = this.query.trim().toLowerCase();
-    return entries.filter((e) => {
-      if (this.scopeFilter === "project" && !isProjectSource(e.item)) return false;
-      if (this.scopeFilter === "other" && !isOtherProjectSource(e.item)) return false;
-      if (this.scopeFilter === "user" && (isProjectSource(e.item) || isOtherProjectSource(e.item))) return false;
-      return matchesQuery(e, q);
+    return filterPublishSources(entries, {
+      scope: this.scopeFilter,
+      query: this.query,
+      favorites: this.o.getFavorites(),
+      gitRepos: this.o.getGitRepos(),
     });
   }
 
@@ -222,8 +211,21 @@ export class PublishSourcePicker {
   private buildRow(entry: SourceEntry, selected: string, dups: Set<string>): HTMLElement {
     const s = entry.item;
     const isSel = entry.value === selected;
-    const row = el("button", `lan-pub-row${isSel ? " sel" : ""}`);
-    row.type = "button";
+    const favOn = this.o.getFavorites().has(entry.value);
+    const row = el("div", `lan-pub-row${isSel ? " sel" : ""}`);
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    row.onclick = () => {
+      this.o.onSelect(entry);
+      this.paintList();
+    };
+    row.onkeydown = (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      this.o.onSelect(entry);
+      this.paintList();
+    };
+    const main = el("div", "lan-pub-row-main");
     const top = el("div", "lan-pub-row-top");
     top.append(el("span", "lan-pub-row-name", s.name));
     if (!this.o.isGitMode()) {
@@ -239,14 +241,23 @@ export class PublishSourcePicker {
     if (dups.has(`${entry.kind}:${s.name}`)) {
       top.append(el("span", "lan-pub-tag is-dup", tr("同名")));
     }
-    row.append(top);
+    main.append(top);
     if (s.description) {
-      row.append(el("div", "lan-pub-row-desc", s.description));
+      main.append(el("div", "lan-pub-row-desc", s.description));
     }
-    row.onclick = () => {
-      this.o.onSelect(entry);
-      this.paintList();
+    const fav = el("button", `lan-pub-fav${favOn ? " on" : ""}`);
+    fav.type = "button";
+    const favLabel = favOn ? tr("取消收藏") : tr("收藏");
+    fav.title = favLabel;
+    fav.setAttribute("aria-label", favLabel);
+    fav.setAttribute("aria-pressed", String(favOn));
+    fav.append(icon("star", { size: 14 }));
+    fav.onkeydown = (ev) => ev.stopPropagation();
+    fav.onclick = (ev) => {
+      ev.stopPropagation();
+      this.o.onToggleFavorite(entry.value);
     };
+    row.append(main, fav);
     return row;
   }
 }
