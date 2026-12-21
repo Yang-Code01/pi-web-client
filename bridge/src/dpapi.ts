@@ -23,12 +23,22 @@ export function dpapiSupported(platform: string = process.platform): boolean {
   return platform === "win32";
 }
 
+function defaultWindowsPowerShell(): string {
+  const root = [process.env.SystemRoot, process.env.WINDIR].find(Boolean);
+  if (root) {
+    const abs = path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    if (fs.existsSync(abs)) return abs;
+  }
+  return "powershell.exe";
+}
+
 /**
- * 跑一段 PowerShell，stdin 进、stdout 出。找不到 pwsh 就先试 powershell（5.1 也有 DPAPI，
- * 但要先 `Add-Type -AssemblyName System.Security`）。
+ * 跑一段 PowerShell，stdin 进、stdout 出。找不到 pwsh 就退回系统自带的 powershell.exe
+ *（5.1 也有 DPAPI，但要先 `Add-Type -AssemblyName System.Security`）。
  */
-function runPowerShell(script: string, input: string, timeoutMs = 15_000): Promise<string> {
-  const exe = process.env.PI_WEB_PWSH || "pwsh";
+function runPowerShell(script: string, input: string, timeoutMs = 15_000, exeOverride?: string): Promise<string> {
+  const envExe = process.env.PI_WEB_PWSH;
+  const exe = exeOverride ?? (envExe ? envExe : "pwsh");
   return new Promise<string>((resolve, reject) => {
     const child = spawn(exe, ["-NoProfile", "-NonInteractive", "-Command", script], {
       stdio: ["pipe", "pipe", "pipe"],
@@ -36,24 +46,35 @@ function runPowerShell(script: string, input: string, timeoutMs = 15_000): Promi
     });
     let out = "";
     let err = "";
+    let settled = false;
     const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       child.kill();
       reject(new Error("PowerShell 超时"));
     }, timeoutMs);
     child.stdout?.on("data", (b: Buffer) => (out += b.toString("utf8")));
     child.stderr?.on("data", (b: Buffer) => (err += b.toString("utf8")));
+    child.stdin?.on("error", () => {
+      /* 进程起不来或提前退出时管道断开，错误由 error / close 分支上报 */
+    });
     child.on("error", (e) => {
       clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       const code = (e as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" && exe !== "powershell") {
-        // 没装 pwsh 的机器上系统自带 powershell.exe。
-        runPowerShell(script, input, timeoutMs).then(resolve, reject);
+      const fallback = defaultWindowsPowerShell();
+      if (code === "ENOENT" && exeOverride === undefined && fallback !== exe) {
+        // 没装 pwsh 的机器上系统自带 powershell.exe；必须显式传 fallback，避免再次读回 pwsh 无限递归。
+        runPowerShell(script, input, timeoutMs, fallback).then(resolve, reject);
         return;
       }
       reject(e);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       if (code !== 0) {
         reject(new Error(err.trim() || `PowerShell 退出码 ${code}`));
         return;
