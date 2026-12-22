@@ -12089,3 +12089,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 台前调度下「归档当前会话」的落点可能与主页面 ★ 行的邻居不同（按用户眼前那条缩略卡算）；终端占用等不在条子里的会话不再被当邻居，需要手动点开；但交接会话归档仍会跳到接棒者（已有规则，未改）。
 
 **验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs`、`node probes/pin-delete-current.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条与 `landingOrder` 一条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
+
+## D613 模型弹层「全部模型」改为变体 C（供应商侧轨 + 单区聚焦），并支持按供应商刷新（#1096）
+
+**问题。** `github-copilot` 存在 5 分钟盘缓存（`cache/web-copilot-v2`）与 10 分钟内存缓存（`MODEL_TTL_MS`），且原生扩展滤掉了 `picker=false` 但 `policy="enabled"` 的模型（如 `claude-opus-5`）；`copilot` 本地代理 `/v1/models` 缺上下文/协议/推理等元数据且混入非聊天/老模型，只能等外部同步脚本改写 `models.json`；其余供应商也没有就地刷新入口。
+
+**决定。**（经三轮 grill + spec #1096 + UI 原型变体 A/B/C 选型定稿）
+
+- **界面布局（变体 C）**：`web/src/model-sheet-all.ts` 将「全部模型」页拆成左侧供应商导航轨（状态点、供应商名、模型数、独立线性 SVG 刷新按钮）+ 右侧固定标题条（标题、计数、结果/错误胶囊、来源说明、带文案「刷新 {provider}」按钮）+ 下方单供应商明细区。单供应商自动收起侧轨但保留固定头与刷新按钮；搜索态跨全部供应商匹配；普通与 `pick` 模式均提供；刷新中遵循 D316 不压暗不清空，仅对应按钮旋转禁用；重开保留当前页/搜索词/选中供应商/草稿。
+- **协议与权限**：新增 `models.refresh` / `models.refresh.result`（单播回发起端）；公网隧道请求先过 `requireStepUp()`；刷新成功后最新 `catalog` 广播给所有已连接页面。
+- **三类供应商策略**（`bridge/src/model-refresh.ts` + 共享纯模块 `bridge/ext/github-native-catalog-core.mjs`）：
+  - `github-copilot`：强制穿透 5 分钟盘缓存与 10 分钟内存缓存直拉官方 `/models` 并更新盘缓存，不改 `auth.json`、不中断运行中会话；原生过滤放宽为 `r.picker || nativeIds.has(r.id) || r.enabled`。
+  - `copilot`：从 `models.json` 读 `baseUrl` / `apiKey`（支持 `$ENV_VAR` / `${ENV_VAR}`），同时强拉官方 `/models` 与代理 `/models`；未登录、官方/代理失败或返回空时严格中止且不改动 `models.json` 与 `.bak`；保留代理与官方共有、未禁用、`tool_calls !== false` 且满足 `picker || inBuiltin || inExisting` 的条目（保留已有 `claude-opus-5`，新增 `claude-opus-5.6` / `claude-sonnet-5.6`，不引入未收录 `gpt-4.1*`）；合并沿用已有自定义字段与同系列继承（`anthropic-messages` 去掉 `/v1`）；变更时覆盖写入固定一份 `models.json.bak` 并原子写回，再调 `modelsWatch.sync()` 避免重复 `fetchModels`。
+  - 其它供应商：穿透 10 分钟缓存重跑完整 `fetchModels` 并回报增减计数。
+- **代码收口**：抽出 `createCatalogHub()` 接管 `index.ts` 中的目录推送与监听，`bridge/src/index.ts` 与 `web/src/app.ts` / `web/src/model-sheet.ts` 均变小。
+
+**验证。** `bridge/tests/github-native-catalog.mjs`、`bridge/tests/models-watch-unit.mjs`、`bridge/tests/model-refresh-unit.mjs`、`probes/model-sheet-ui.mjs`、`npm run typecheck`、`npm run lint`、`npm run format:check`。（注：`bridge/tests/models-unit.mjs` 的 2 条失败为 `origin/main` 提交 `21e50f31` 引入的既有差异，未在本 PR 改动。）

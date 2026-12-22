@@ -3,8 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { piAgentDir } from "./paths.ts";
 
-/** `<piAgentDir>/models.json` 改了就跑一次 `onChange`（返回值可以停掉监听）。 */
-export function watchAgentModels(onChange: () => void): () => void {
+/** 停止监听句柄；`sync()` 用于桥端自己写回文件后刷新内容基线，避免重复触发刷新。 */
+export type WatchHandle = (() => void) & { sync(): void };
+
+/** `<piAgentDir>/models.json` 改了就跑一次 `onChange`（返回值可调用停监听，`.sync()` 可同步自身写入）。 */
+export function watchAgentModels(onChange: () => void): WatchHandle {
   // 用 piAgentDir()（不吃 PI_AGENT_DIR）：要看的是 pi 子进程读的那份文件，不是探针的 fixture 树。
   return watchModelsFile(path.join(piAgentDir(), "models.json"), onChange);
 }
@@ -27,7 +30,7 @@ export function watchModelsFile(
   file: string,
   onChange: () => void,
   opts: { intervalMs?: number; debounceMs?: number } = {},
-): () => void {
+): WatchHandle {
   const interval = opts.intervalMs ?? 2000;
   const debounce = opts.debounceMs ?? 300;
   let lastHash = hashOf(file);
@@ -47,13 +50,21 @@ export function watchModelsFile(
   // `persistent: false`：这条轮询不该成为进程退不掉的最后一个理由。
   fs.watchFile(file, { interval, persistent: false }, listener);
 
-  return () => {
+  const stop = (() => {
     if (timer) {
       clearTimeout(timer);
       timer = null;
     }
     fs.unwatchFile(file, listener);
+  }) as WatchHandle;
+  stop.sync = () => {
+    lastHash = hashOf(file);
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
+  return stop;
 }
 
 function hashOf(file: string): string {

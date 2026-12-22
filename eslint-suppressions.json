@@ -955,7 +955,7 @@
       "count": 2
     },
     "complexity": {
-      "count": 7
+      "count": 6
     },
     "max-lines": {
       "count": 1
@@ -3954,7 +3954,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 7
+      "count": 6
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 3
