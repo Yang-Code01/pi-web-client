@@ -24,6 +24,7 @@ import {
 } from "./auth.ts";
 import { stateDir } from "./paths.ts";
 import { watchAgentModels } from "./models-watch.ts";
+import { createCatalogHub } from "./model-refresh.ts";
 import { entryPage } from "./subpages.ts";
 import { noticesText } from "./notices.ts";
 import { describeContextError } from "./context-policy.ts";
@@ -3396,56 +3397,16 @@ async function main(): Promise<void> {
    * 重画会把挑了一半的选项退回去。失败不再静默成空列表：记日志，并且只有一份都没拿到时才告诉
    * 前端 error（前端据此把「稍等一下」改成「没读出来，点这里重试」）。
    */
-  const catalogSigOf = (list: { provider: string; id: string }[]) =>
-    list.map((m) => `${m.provider}/${m.id}`).join("\n");
-  /**
-   * 每条连接各记一份「这条连接已经拿到哪一份目录」。用全局签名会踩一个坑：先连上来的那条（比如刚
-   * 建完会话就断开的标签页）把完整清单「吃掉」，之后进来的页面就永远只剩快清单（D150 现场踩到过）。
-   * 键必须是 socket 本身：广播时每条连接都会现造一个新的 send 闭包，挂在闭包上等于每次都是新的。
-   */
-  const sentCatalog = new WeakMap<WebSocket, { sig: string; full: boolean }>();
-  /** `resend` = 这条连接明确再要一次（忽略「没变」）；`bustCache` = 连缓存一起作废（用户点了重试）。 */
-  const pushCatalog = async (
-    socket: WebSocket,
-    opts: { resend?: boolean; bustCache?: boolean } = {},
-  ): Promise<void> => {
-    const target = (payload: unknown) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
-    };
-    const failed: string[] = [];
-    const take = (err: unknown) => {
-      const message = String((err as any)?.message ?? err);
-      failed.push(message);
-      log(`catalog: ${message}`);
-      return [] as Awaited<ReturnType<typeof sessions.models>>;
-    };
-    const seen = () => sentCatalog.get(socket);
-    const fast = await sessions.modelsFast(opts.bustCache).catch(take);
-    const fastSig = fast.length ? catalogSigOf(fast) : "";
-    // 已经拿到完整清单的连接别再降级补一份快清单：那会让面板把挑了一半的选项退回去。
-    if (fastSig && !seen()?.full && (opts.resend || seen()?.sig !== fastSig)) {
-      sentCatalog.set(socket, { sig: fastSig, full: false });
-      target({ type: "catalog", models: fast, phase: "fast" });
-    }
-    const full = await sessions.models(opts.bustCache).catch(take);
-    const fullSig = full.length ? catalogSigOf(full) : "";
-    if (fullSig) {
-      const changed = seen()?.sig !== fullSig;
-      sentCatalog.set(socket, { sig: fullSig, full: true });
-      if (changed) target({ type: "catalog", models: full, phase: "full" });
-    }
-    if (!fast.length && !full.length) {
-      // 两条都空才推空态。没有异常也必须给个理由，否则面板又只剩「还没加载好」那句。
-      target({ type: "catalog", models: [], error: failed[0] ?? "pi 没返回任何模型（可能还没登录任何 provider）" });
-    }
-    // 一行说清这趟拿到了什么：这次报障最贵的地方就是「界面空着、日志也空着」。
-    log(`catalog: fast ${fast.length} / full ${full.length}${failed.length ? ` / 失败 ${failed.join("；")}` : ""}`);
-  };
-  /** 广播一份新目录：逐条连接各自算「变了没」，否则一次广播只有第一条能收到。 */
-  const refreshCatalog = (bustCache: boolean): void => {
-    for (const client of wss.clients) void pushCatalog(client as WebSocket, { bustCache });
-  };
-  watchAgentModels(() => refreshCatalog(true)); // models.json 一变就整份重取并广播（见 models-watch.ts）
+  const catalogHub = createCatalogHub({
+    cli: pi.cli,
+    modelsFast: (force) => sessions.modelsFast(force),
+    models: (force) => sessions.models(force),
+    clients: () => wss.clients as Set<WebSocket>,
+    log,
+    watchModels: watchAgentModels,
+  });
+  const pushCatalog = catalogHub.push;
+  const refreshCatalog = catalogHub.broadcast;
 
   // Terminals live in the bridge, not in a connection: a page reload re-attaches and replays output.
   // 有壳时（#813 A）真正起 shell 的是壳：脑只留一个遥控器（RemoteTerminals），换脑不丢终端。
@@ -3805,8 +3766,18 @@ async function main(): Promise<void> {
             return;
           }
           case "models": {
-            // 面板打开时自己补问一次（只吃缓存）；点了「点这里重试」才带 force，把两段缓存一起作废。
             void pushCatalog(ws, { resend: true, bustCache: (msg as { force?: boolean }).force === true });
+            return;
+          }
+          case "models.refresh": {
+            if ((ws as any).publicReq && !(await requireStepUp())) return;
+            const req = msg as { provider?: unknown; reqId?: unknown };
+            void catalogHub
+              .refresh(
+                typeof req.provider === "string" ? req.provider : "",
+                typeof req.reqId === "string" ? req.reqId : undefined,
+              )
+              .then((res) => send(res));
             return;
           }
           // ---------------------------------------------------------------- terminals (Q-007/Q-008)

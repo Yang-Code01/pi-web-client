@@ -100,6 +100,7 @@ let data = [
     },
   },
   highRow,
+  { ...row, id: "enabled-picker-off", model_picker_enabled: false, policy: { state: "enabled" } },
   { ...row, id: "not-listed-picker-off", model_picker_enabled: false },
   { ...row, id: "unknown", supported_endpoints: ["/unsupported"] },
   { ...row, id: "disabled", policy: { state: "disabled" } },
@@ -149,7 +150,7 @@ if (worker) {
       const ms = p.filterModels(p.getModels(), credential);
       assert.deepEqual(
         ms.map((m) => m.id),
-        ["new-vendor", "old", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.4-astra"],
+        ["new-vendor", "old", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.4-astra", "enabled-picker-off"],
       );
       const byId = new Map(ms.map((m) => [m.id, m]));
       assert.equal(byId.get("new-vendor").contextWindow, 8000);

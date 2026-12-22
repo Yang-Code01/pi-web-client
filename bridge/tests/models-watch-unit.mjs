@@ -93,6 +93,17 @@ await check("长度不变、只改一个字符也要回调", async () => {
   await sleep(250);
 });
 
+await check("sync() 同步基线后不触发重复回调，随后外部修改仍回调", async () => {
+  const before = changes;
+  fs.writeFileSync(file, '{"providers":{"a":{"models":[1,4]}}}\n');
+  stop.sync();
+  await sleep(450);
+  assert.equal(changes, before, `sync 后不该回调，实际多了 ${changes - before} 次`);
+  fs.writeFileSync(file, '{"providers":{"a":{"models":[1,5]}}}\n');
+  assert.ok(await until(() => changes > before), "sync 后的外部改动没有回调");
+  await sleep(250);
+});
+
 await check("stop() 之后不再回调", async () => {
   stop();
   const before = changes;

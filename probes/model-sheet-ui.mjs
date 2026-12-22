@@ -129,8 +129,11 @@ const STATS = {
   cost: 0,
   context: { tokens: 12_000, contextWindow: 1_000_000 },
 };
-const seen = { setModel: [], setThinking: [], prompt: [] };
+const seen = { setModel: [], setThinking: [], prompt: [], refresh: [] };
 let sock = null;
+let singleProvider = false;
+let isPublic = false;
+let refreshMode = "delta";
 
 const MIME = {
   ".js": "text/javascript",
@@ -156,13 +159,19 @@ const server = http.createServer((req, res) => {
     SESSION.owned = url.searchParams.get("v") !== "0";
     return res.writeHead(200, { "content-type": "text/plain" }).end("ok");
   }
+  if (url.pathname === "/__mode") {
+    if (url.searchParams.has("single")) singleProvider = url.searchParams.get("single") === "1";
+    if (url.searchParams.has("public")) isPublic = url.searchParams.get("public") === "1";
+    if (url.searchParams.has("refresh")) refreshMode = url.searchParams.get("refresh") ?? "delta";
+    return res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+  }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(
       JSON.stringify({
         version: "probe",
         pi: "probe",
-        public: false,
+        public: isPublic,
         tunnel: TUNNEL,
         pushKey: null,
         pushCount: 0,
@@ -222,7 +231,47 @@ wss.on("connection", (ws) => {
       }, 300);
       ws.on("close", () => clearInterval(push));
     } else if (msg.type === "models") {
-      ws.send(JSON.stringify({ type: "catalog", models: MODELS.map((m) => ({ ...m })), error: "" }));
+      const list = singleProvider ? MODELS.filter((m) => m.provider === "wb2api") : MODELS;
+      ws.send(JSON.stringify({ type: "catalog", models: list.map((m) => ({ ...m })), error: "" }));
+    } else if (msg.type === "models.refresh") {
+      seen.refresh.push({ provider: msg.provider, reqId: msg.reqId });
+      setTimeout(() => {
+        if (ws.readyState !== 1) return;
+        if (refreshMode === "error") {
+          ws.send(
+            JSON.stringify({
+              type: "models.refresh.result",
+              provider: msg.provider,
+              reqId: msg.reqId,
+              ok: false,
+              error: "未登录 GitHub Copilot，请先登录后再刷新",
+            }),
+          );
+          return;
+        }
+        const next = MODELS.map((m) => ({ ...m }));
+        if (msg.provider === "openrouter" && !next.some((m) => m.id === "or:added-model")) {
+          next.push({
+            id: "or:added-model",
+            name: "Added Model",
+            provider: "openrouter",
+            contextWindow: 200_000,
+            levels: ["off", "high"],
+          });
+        }
+        ws.send(JSON.stringify({ type: "catalog", models: next, phase: "full" }));
+        ws.send(
+          JSON.stringify({
+            type: "models.refresh.result",
+            provider: msg.provider,
+            reqId: msg.reqId,
+            ok: true,
+            added: msg.provider === "openrouter" ? 1 : 0,
+            removed: 0,
+            count: next.filter((m) => m.provider === msg.provider).length,
+          }),
+        );
+      }, 280);
     } else if (msg.type === "setModel") {
       seen.setModel.push({ provider: msg.provider, modelId: msg.modelId, level: msg.level ?? null });
     } else if (msg.type === "setThinking") {
@@ -236,7 +285,7 @@ wss.on("connection", (ws) => {
     me: {
       version: "probe",
       pi: "probe",
-      public: false,
+      public: isPublic,
       tunnel: TUNNEL,
       pushKey: null,
       pushCount: 0,
@@ -316,47 +365,86 @@ try {
   const rowsBefore = await page
     .locator(".model-sheet .pm-row")
     .evaluateAll((els) => els.map((e) => e.dataset?.id ?? ""));
-  check("默认只展开当前来源（5 行）", rowsBefore.length === 5);
+  check("默认选中当前来源并渲染右侧 5 行", rowsBefore.length === 5);
 
-  // 多来源：每个来源一组，组头能折叠；当前模型所在组默认开，其余默认折（跟目录选择器共用 pi.modelGroups.open）。
-  const groupHeads = await page
-    .locator(".model-sheet .pm-group")
-    .evaluateAll((els) =>
-      els.map(
-        (e) => `${e.getAttribute("aria-expanded") === "true" ? "open" : "folded"}:${e.innerText.replace(/\s+/g, " ")}`,
-      ),
-    );
+  // 变体 C（#1096）：多供应商左侧导航轨 + 右侧固定标题条 + 独立刷新按钮（无嵌套 <button>）。
+  const railState = await page.evaluate(() => {
+    const items = [...document.querySelectorAll(".model-sheet .pm-rail__item")];
+    const nested = document.querySelectorAll(".model-sheet button button").length;
+    return {
+      nested,
+      items: items.map((el) => ({
+        provider: el.dataset.provider,
+        on: el.classList.contains("on"),
+        cnt: el.querySelector(".pm-rail__cnt")?.textContent?.trim(),
+        hasRf: !!el.querySelector(".pm-rail__rf"),
+      })),
+    };
+  });
   check(
-    "按来源分组、当前来源展开、其余折叠",
-    groupHeads.length === 3 &&
-      /^open:.*wb2api 5 个/.test(groupHeads[0]) &&
-      /^folded:.*openrouter 2 个/.test(groupHeads[1]) &&
-      /^folded:.*lmstudio 1 个/.test(groupHeads[2]),
-    groupHeads.join(" | "),
+    "变体 C：无嵌套按钮、三家供应商侧轨且当前供应商选中",
+    railState.nested === 0 &&
+      railState.items.length === 3 &&
+      railState.items[0].on &&
+      railState.items.every((x) => x.hasRf),
+    JSON.stringify(railState),
   );
   await page.screenshot({ path: path.join(OUT, "groups.png") });
-  // 当前来源默认展开，但用户得能把它折上：以前每次 paint 都又摊开，点一下等于没点。
-  await page.locator(".model-sheet .pm-group", { hasText: "wb2api" }).click();
-  await sleep(250);
-  check("当前来源也能折回去", (await page.locator(".model-sheet .pm-row").count()) === 0);
-  await page.locator(".model-sheet .pm-group", { hasText: "wb2api" }).click();
-  await sleep(250);
-  check("再展开又是 5 行", (await page.locator(".model-sheet .pm-row").count()) === 5);
-  await page.locator(".model-sheet .pm-group", { hasText: "openrouter" }).click();
-  await sleep(200);
-  check("点组头展开该来源", (await page.locator(".model-sheet .pm-row").count()) === 7);
-  await page.locator(".model-sheet .pm-group", { hasText: "openrouter" }).click();
-  await sleep(200);
-  check("再点一下折回去", (await page.locator(".model-sheet .pm-row").count()) === 5);
+
+  // 点侧轨「openrouter」刷新按钮：不切换当前供应商，且刷新中列表不压暗、不清空（D316）。
+  const d316Samples = [];
+  await page.locator('.model-sheet .pm-rail__item[data-provider="openrouter"] .pm-rail__rf').click();
+  const sampleEnd = Date.now() + 360;
+  while (Date.now() < sampleEnd) {
+    d316Samples.push(
+      await page.evaluate(() => {
+        const panel = document.querySelector(".model-sheet .pm-detail .settings-panel");
+        const rfBtn = document.querySelector('.model-sheet .pm-rail__item[data-provider="openrouter"] .pm-rail__rf');
+        return {
+          children: panel?.children.length ?? 0,
+          opacity: panel ? Number(getComputedStyle(panel).opacity) : 0,
+          busy: rfBtn?.disabled ?? false,
+          active: document.querySelector(".model-sheet .pm-rail__item.on")?.dataset.provider ?? "",
+        };
+      }),
+    );
+    await sleep(40);
+  }
+  await until(
+    async () =>
+      (await page.locator('.model-sheet .pm-rail__item[data-provider="openrouter"] .pm-rail__cnt').innerText()) === "3",
+    4000,
+    "openrouter 刷新结果更新计数",
+  );
+  check(
+    "刷新中按钮禁用且不切当前供应商",
+    d316Samples.some((s) => s.busy) && d316Samples.every((s) => s.active === "wb2api"),
+    JSON.stringify(d316Samples.slice(0, 3)),
+  );
+  check(
+    "刷新中列表每帧不压暗不清空（D316）",
+    d316Samples.every((s) => s.opacity >= 0.99 && s.children >= 5),
+    JSON.stringify(d316Samples.slice(0, 3)),
+  );
+  await page.locator('.model-sheet .pm-rail__item[data-provider="openrouter"] .pm-rail__sel').click();
+  await sleep(150);
+  check(
+    "切换到 openrouter 后胶囊显示 +1 且出现新模型",
+    /\+1/.test(await page.locator(".model-sheet .pm-dhead .pm-rf-pill").innerText()) &&
+      (await page.locator('.model-sheet .pm-row[data-id="or:added-model"]').count()) === 1,
+    await page.locator(".model-sheet .pm-dhead").innerText(),
+  );
+  await page.locator('.model-sheet .pm-rail__item[data-provider="wb2api"] .pm-rail__sel').click();
+  await sleep(150);
+
+  // 搜索跨全部供应商命中（不局限于当前选中供应商）
   await page.fill(".model-sheet .pm-search__input", "gpt");
   await sleep(250);
-  const gptHeads = await page.locator(".model-sheet .pm-group").allInnerTexts();
+  const gptMeta = await page.locator(".model-sheet .pm-dhead__count").innerText();
   check(
-    "搜索时折叠组自动展开、组头报命中数",
-    (await page.locator(".model-sheet .pm-row").count()) === 1 &&
-      gptHeads.length === 1 &&
-      /1 \/ 2 个/.test(gptHeads[0].replace(/\s+/g, " ")),
-    gptHeads.join(" | ").replace(/\n/g, " "),
+    "搜索跨供应商命中并更新计数",
+    (await page.locator(".model-sheet .pm-row").count()) === 1 && /1/.test(gptMeta),
+    gptMeta,
   );
   await page.fill(".model-sheet .pm-search__input", "");
   await sleep(200);
@@ -391,21 +479,27 @@ try {
     (await page.locator(".model-sheet .pm-lvbar .st-seg__btn").allInnerTexts()).join("/") === "off/low/high/max",
   );
 
-  // 模型多的时候列表要滚很久：档位条必须钉在滚动区外，滚到底也能直接改（用户报的第二个问题）。
-  // 先把所有来源展开，否则 5 行不够高、根本滚动不了。
-  while ((await page.locator(".model-sheet .pm-group.folded").count()) > 0) {
-    await page.locator(".model-sheet .pm-group.folded").first().click();
-    await sleep(150);
-  }
+  // 刷新失败：胶囊显示报错并保留旧列表
+  await page.request.get(`${BASE}/__mode?refresh=error`);
+  await page.locator(".model-sheet .pm-dhead__rf").click();
+  await until(async () => (await page.locator(".model-sheet .pm-rf-pill.err").count()) === 1, 4000, "错误胶囊");
+  check(
+    "失败显示错误胶囊且保留模型行",
+    (await page.locator(".model-sheet .pm-row").count()) === 5 &&
+      /登录/.test(await page.locator(".model-sheet .pm-rf-pill.err").innerText()),
+    await page.locator(".model-sheet .pm-rf-pill.err").innerText(),
+  );
+  await page.request.get(`${BASE}/__mode?refresh=delta`);
+
+  // 模型多的时候列表要滚很久：档位条必须钉在滚动区外，滚到底也能直接改。
+  await page.setViewportSize({ width: 1440, height: 500 });
   await sleep(300);
-  await page.setViewportSize({ width: 1440, height: 620 });
-  await sleep(300);
-  await page.locator(".model-sheet .pm-body").evaluate((b) => {
+  await page.locator(".model-sheet .pm-dbody").evaluate((b) => {
     b.scrollTop = b.scrollHeight;
   });
   await sleep(200);
   const barAtBottom = await page.evaluate(() => {
-    const body = document.querySelector(".model-sheet .pm-body");
+    const body = document.querySelector(".model-sheet .pm-dbody");
     const bar = document.querySelector(".model-sheet .pm-lvbar");
     const pane = document.querySelector(".model-sheet .st-pane");
     const b = bar?.getBoundingClientRect();
@@ -560,6 +654,40 @@ try {
   check("没接管时不给确认", readOnly.foot === true && readOnly.sent === 0, JSON.stringify(readOnly));
   check("没接管时底栏说清原因", /没有写入权/.test(readOnly.hint), readOnly.hint);
   check("没接管时全部模型页也有接管入口", readOnly.notice >= 1, JSON.stringify(readOnly));
+
+  // 单供应商：隐藏左侧导航轨，但右侧固定头与刷新按钮仍在。
+  await page.request.get(`${BASE}/__owned?v=1`);
+  await page.request.get(`${BASE}/__mode?single=1`);
+  await page.reload({ waitUntil: "networkidle" });
+  await until(async () => (await composer.count()) === 1, 8000, "composer(单供应商)");
+  await page.locator(".model-chip").click();
+  await until(async () => (await sheet.count()) === 1, 4000, "弹窗(单供应商)");
+  await page.locator(".model-sheet .st-nav__item", { hasText: "全部模型" }).first().click();
+  await sleep(200);
+  check(
+    "单供应商隐藏侧轨并保留右侧刷新按钮",
+    (await page.locator(".model-sheet .pm-rail").count()) === 0 &&
+      (await page.locator(".model-sheet .pm-dhead__rf").count()) === 1,
+  );
+  await page.request.get(`${BASE}/__mode?single=0`);
+
+  // 公网隧道：点刷新先弹 step-up 验证框，不直接发 models.refresh。
+  await page.request.get(`${BASE}/__mode?public=1`);
+  await page.reload({ waitUntil: "networkidle" });
+  await until(async () => (await composer.count()) === 1, 8000, "composer(公网)");
+  await page.locator(".model-chip").click();
+  await until(async () => (await sheet.count()) === 1, 4000, "弹窗(公网)");
+  await page.locator(".model-sheet .st-nav__item", { hasText: "全部模型" }).first().click();
+  await sleep(200);
+  const rfBeforePublic = seen.refresh.length;
+  await page.locator(".model-sheet .pm-dhead__rf").click();
+  await sleep(250);
+  check(
+    "公网隧道刷新先拦 step-up 且未发请求",
+    seen.refresh.length === rfBeforePublic && (await page.locator(".modal").count()) >= 1,
+    `sent=${seen.refresh.length - rfBeforePublic}`,
+  );
+  await page.request.get(`${BASE}/__mode?public=0`);
 
   check("页面没有 JS 异常", errors.length === 0, errors.slice(0, 3).join(" | "));
 } finally {

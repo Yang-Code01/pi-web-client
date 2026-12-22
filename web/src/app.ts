@@ -1617,7 +1617,7 @@ export class App {
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
-    this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg));
+    this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg) || this.modelSheet.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
@@ -4928,11 +4928,9 @@ export class App {
       });
     }
   }
-  /** 模型与思考弹层（model-sheet.ts）。 */
   private readonly modelSheet = new ModelSheet(this.modelSheetHost());
 
   private modelSheetHost(): ModelSheetHost {
-    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
     return {
       sheet: this.sheetHost(),
@@ -4947,6 +4945,7 @@ export class App {
       set session(v) {
         app.session = v;
       },
+      toast: (text, bad) => this.flashToast(text, Boolean(bad), 3600),
       get models() {
         return app.models;
       },
