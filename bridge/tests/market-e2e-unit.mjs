@@ -15,14 +15,13 @@ import { beforeEach, test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { unzipSync, Zip, ZipDeflate, zipSync } from "fflate";
+import { Zip, ZipDeflate, zipSync } from "fflate";
 
 const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-market-e2e-"));
 process.env.PI_WEB_STATE = stateRoot;
 
 const { normalizeRecord } = await import("../../peer/src/market.ts");
-const { installE2eCase, marketId, normalizeE2e, packUploadedZip, readE2eCase, removeE2eCase } =
-  await import("../src/market-e2e.ts");
+const { installE2eCase, marketId, normalizeE2e, readE2eCase, removeE2eCase } = await import("../src/market-e2e.ts");
 const { extractPayload, MAX_FILE, writePayload, zipDirectory } = await import("../src/market-zip.ts");
 const store = await import("../src/e2e/store.ts");
 const { e2eRoot, runsRoot } = store;
@@ -354,65 +353,6 @@ test("账本里的路径与名字都过期（用例被改名）时，按 (publis
   assert.ok(!fs.existsSync(path.join(runsRoot(), "MOVE-1")), "账本（e2e-runs）也收掉了");
 });
 
-// ---------------------------------------------------------------- D566 上传用例包
-
-/** 解开上传后被桥重打的那份包（键是 zip 里的相对路径）。 */
-function unzipText(buf) {
-  const out = {};
-  for (const [name, bytes] of Object.entries(unzipSync(new Uint8Array(buf)))) {
-    out[name] = Buffer.from(bytes).toString("utf8");
-  }
-  return out;
-}
-
-test("D566：平铺的用例包重打成 payload/<用例名>/，并在根上带 manifest.json", () => {
-  const raw = Buffer.from(
-    zipSync({
-      "CASE.md": new Uint8Array(Buffer.from("# 平铺\n")),
-      "case.json": new Uint8Array(
-        Buffer.from(JSON.stringify({ group: "ABC-1", name: "平铺用例", command: "echo hi", expect: "能跑" })),
-      ),
-    }),
-  );
-  const packed = packUploadedZip(raw, "jira");
-  const files = unzipText(packed.zip);
-  assert.ok(files["payload/平铺用例/CASE.md"], "正文要落到 payload/<用例名>/ 下");
-  assert.ok(files["payload/平铺用例/case.json"]);
-  assert.equal(packed.supplied.category, "jira");
-  assert.equal(packed.supplied.type, "e2e");
-  assert.equal(packed.supplied.name, "平铺用例");
-  assert.equal(packed.supplied.e2e.group, "ABC-1");
-  // 发布走「手打 zip」那条路时读的是包里这份 manifest，分类必须跟人选的走。
-  assert.equal(JSON.parse(files["manifest.json"]).category, "jira");
-});
-
-test("D566：套一层目录、没有 case.json 的包也认，名字退到目录名、分类退到其他组", () => {
-  const raw = Buffer.from(zipSync({ "登录冒烟/CASE.md": new Uint8Array(Buffer.from("# 登录\n")) }));
-  const packed = packUploadedZip(raw, "");
-  assert.equal(packed.supplied.name, "登录冒烟");
-  assert.equal(packed.supplied.category, "其他组");
-  assert.equal(packed.supplied.e2e.group, "其他组");
-});
-
-test("D566：没正文 / 坏 case.json / 多层目录都拒，不静默造一条空用例", () => {
-  const noBody = Buffer.from(zipSync({ "case.json": new Uint8Array(Buffer.from(JSON.stringify({ name: "x" }))) }));
-  assert.throws(() => packUploadedZip(noBody, "jira"), /CASE\.md/);
-  const badJson = Buffer.from(
-    zipSync({
-      "CASE.md": new Uint8Array(Buffer.from("# x\n")),
-      "case.json": new Uint8Array(Buffer.from("{不是 json")),
-    }),
-  );
-  assert.throws(() => packUploadedZip(badJson, "jira"), /JSON/);
-  const twoTops = Buffer.from(
-    zipSync({
-      "a/CASE.md": new Uint8Array(Buffer.from("# a\n")),
-      "b/CASE.md": new Uint8Array(Buffer.from("# b\n")),
-    }),
-  );
-  assert.throws(() => packUploadedZip(twoTops, "jira"), /多个顶层目录/);
-});
-
 test("Issue #1021：e2e 公告支持可选 suite 与 dependsOn，缺省向后兼容", () => {
   const rec = normalizeRecord({
     type: "e2e",
@@ -438,28 +378,6 @@ test("Issue #1021：e2e 公告支持可选 suite 与 dependsOn，缺省向后兼
   });
   assert.equal(bridgeE2e.suite, "订单主流程");
   assert.deepEqual(bridgeE2e.dependsOn, ["登录", "鉴权"]);
-
-  // 上传包透出 suite 与 dependsOn
-  const raw = Buffer.from(
-    zipSync({
-      "CASE.md": new Uint8Array(Buffer.from("# 下单\n")),
-      "case.json": new Uint8Array(
-        Buffer.from(
-          JSON.stringify({
-            group: "JIRA-1",
-            name: "下单",
-            suite: "订单主流程",
-            dependsOn: ["登录"],
-            command: "echo hi",
-            expect: "成功",
-          }),
-        ),
-      ),
-    }),
-  );
-  const packed = packUploadedZip(raw, "jira");
-  assert.equal(packed.supplied.e2e.suite, "订单主流程");
-  assert.deepEqual(packed.supplied.e2e.dependsOn, ["登录"]);
 
   // 本地用例 readE2eCase 透出 suite 与 dependsOn
   store.saveCase({

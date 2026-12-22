@@ -12141,3 +12141,22 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 - **HTTPS git 凭证对齐（可回退）**：在 `sessions.ts` 通过 `GIT_CONFIG_*` 追加临时 `credential.https://github.com.helper`，回环口一次一取令牌（不进环境变量）；设 `PI_WEB_GIT_CRED_ALIGN=0` 可退回仅 `gh` 壳与代码评审注入令牌。
 
 **验证。** `bridge/tests/github-accounts-unit.mjs`、`web/tests/gh-accounts-unit.mjs`、`git credential fill` 回环实测、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run size-budget`、`npm run docs:check`。
+
+## D616 回归用例市场删掉「上传用例包」，原位换成「流程说明」弹窗（用户 2026-12-23「用例市场里面上传用例包不需要了，因为有 mcp 服务，直接是让 ai 上传。2、需要做一个流程和说明，按钮放在现在的上传用例包这个位置。流程说明，就是这个用例市场是是如何使用的。」）
+
+**背景。** 回归用例市场的顶栏右端原有一颗绿色「上传用例包…」按钮（D566）：选几个 zip、选分类，桥解包重打后走内部 `source.kind: "zip"` 发布，包不落本机库。用例现在已有 MCP 服务 `e2e`（`save_case` / `record_run` 等，D562、D577），AI 写进「我的用例库」后再发布才是唯一该走的路；手工 zip 上传成了一条没人该用的旁路，也和「发布」的校验口径需要各维护一份。用户还要一页说清这个市场怎么用。
+
+**决定**（经 grilling 确认；形态三样张 A 居中模态对话框 / B 页内整页说明 / C 右侧抽屉 + 指令生成器，用户选 A，样张存 `.scratch/prototype-e2e-market-guide.html`，不进 main）。
+
+- **不加 MCP 发布工具**：AI 只经 `e2e_save_case` 把用例写进「我的用例库」；发布那一下仍由人在库里点「发布 / 发布整组」（库里的按钮保留不动）。
+- **上传用例包前后端一起删干净**：删前端顶栏按钮、`openLanUpload` 对话框、`web/src/lan-market-upload.ts`、`ExtManager` 的 `lanUploading` 与 `e2e.published` 上传分支；删桥的 `e2e.upload` 帧、`uploadCases` / `uploadOne`、`packUploadedZip`、`source.kind: "zip"`、`extractAnyZip` / `safeRelativeAny` 与相关单测、i18n 词条；`e2e.publish` 与 `marketPublish` 的其它来源不动。
+- **流程说明入口**：回归用例子页顶栏原「上传用例包…」位置放一颗普通 `.btn` + 书本图标，文案「流程说明」，只读（公网隧道）时也可点；「我的用例库」不画市场顶栏，不放。
+- **形态**：居中模态窗，复用 `openModalShell()`（Esc / 背景 inert / Tab / 抓手 / 几何记忆），新几何 id `lan-guide`；类名 `modal hi lan-guide` 压在「插件与 MCP」sheet 之上（z-index 84）；面板宽 `min(720px,100%)`、高 `min(calc(var(--vh1)*84), 780px)`，正文可滚且可聚焦（键盘 PageDown 能滚）。
+- **内容**（白话为主，技术细节放小字）：① 主线四步条：AI 写用例（MCP `e2e`）→ 发布到市场（库里「发布 / 发布整组」选分类）→ 同事安装 → 到「我的用例库」执行；②「让 AI 写用例，再发到市场」+ 可复制的固定模板指令（`<组名>`、`<分类>` 占位，复制走 `navigator.clipboard`，局域网 http 拿不到时选中正文提示按 Ctrl+C）+ 小字技术细节（`mcp({server:"e2e"})`、`e2e_save_case`、`bundle.environment`、`portable.ok`）；③ 同事浏览 / 安装；④ 在「我的用例库」执行（含 `cwd` 本机不存在的提示）；⑤ 两张卡：「组、子组与前置依赖」（`suite` / `dependsOn` / 整组安装 / 单条动作）与「为什么会被拒发」（本机绝对路径、旧 `profile`、`portable.ok=false`、信任提醒）。
+- **底栏**：提醒小字 +「去我的用例库」（关窗并切到「我的用例库」子页签）+「知道了」；新增文案三语（zh 键 / en / ja），说明窗里的标题「回归用例市场怎么用」。
+
+**为什么不是其它形态。** B 把市场三栏整块换掉，用户是边看市场边想下一步时点开的，换页会丢上下文；C 的指令生成器对一段固定模板来说是多余交互。模态窗和三栏同屏，读完就关。
+
+**代价 / 可改。** ①手工 zip 上传能力没了：外部同学只能走 MCP 或装进库再发；②MCP 不加发布工具意味着「AI 一句到市场」还差最后点一下；将来要加，沿用 `marketPublish` 与 D574 校验即可，说明窗的复制指令也要跟着改。③说明正文是 `tr()` 词条，很长，改动要同步三语。
+
+**验证。** `npm run typecheck`（含 i18n-check、`web/tests/dialog-geom-unit.mjs` 的 `lan-guide` 接线、docs-check、size-budget）、`npm run lint`、`npm run format:check`、`node --experimental-strip-types --test bridge/tests/market-e2e-unit.mjs`（删掉的上传例不再跑）；真 Chromium 探针确认：旧「上传用例包」入口消失、流程说明按钮在只读下可点、弹窗打开 / 滚动 / 复制 / Esc 与「知道了」关窗 /「去我的用例库」切子页签。

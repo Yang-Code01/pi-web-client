@@ -34,11 +34,9 @@ import {
   type LanSub,
 } from "./lan-market-filter.ts";
 import { readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-market-query.ts";
-import { showPublishErrors } from "./e2e/publish.ts";
 import { LanE2eMarketOps } from "./lan-market-e2e-ops.ts";
 import { type LanPublishModalHandle, type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
-import { openLanUploadFor } from "./lan-market-upload.ts";
 import { openLanInstallDialog } from "./lan-market-install-dialog.ts";
 import {
   notifyPublishModal,
@@ -395,8 +393,6 @@ export class ExtManager {
     repaint: () => this.paintExtIfOpen(),
   });
 
-  /** 正在上传用例包：回包 `e2e.published` 该由这一页接，而不是用例库面板。 */
-  private lanUploading = false;
   private lanBusy: string | null = null;
   /** 在飞的动作键（install:/uninstall:/remove:/publish / 整组）：行按钮据此写「安装中…」。 */
   private lanBusyKey: string | null = null;
@@ -564,17 +560,6 @@ export class ExtManager {
           this.paintExtIfOpen();
         },
         onRepaint: () => this.paintExtIfOpen(),
-        onUpload: (items) =>
-          openLanUploadFor(items, {
-            ro: Boolean(this.host.me.public),
-            overlay: (n) => this.host.overlay(n), // dialog-geom: 上传为 alert 确认，不装抓手
-            onStart: (text) => {
-              this.lanUploading = true;
-              this.lanProgress = text;
-              this.paintExtIfOpen();
-            },
-            send: (msg) => this.host.send(msg),
-          }),
         onInstallGroup: (group, items) => this.lanE2eOps.startGroup("install", group, items),
         onDeleteGroup: (group, items) => this.lanE2eOps.startGroup("delete", group, items),
       },
@@ -1539,19 +1524,6 @@ export class ExtManager {
       case "market.op":
         this.onMarketOp(msg as Record<string, unknown>);
         break;
-      case "e2e.published": {
-        // 面板自己发布的那一包由用例库面板提示；只有「这一页发起的上传」才归这里。
-        if (!this.lanUploading) return false;
-        this.lanUploading = false;
-        this.lanProgress = null;
-        // 回包是 `any`：先收成一块带类型的，后面的取值就不会踩 no-unsafe-member-access。
-        const up = msg as { failed?: { name?: string; error?: string }[]; total?: number };
-        if (up.failed?.length) showPublishErrors(up.failed, up.total);
-        else this.host.flashSettings(tr("已上传 {p1} 个用例包", { p1: up.total ?? 0 }), false);
-        this.requestLanMarket();
-        this.paintExtIfOpen();
-        break;
-      }
       case "market.changed":
         this.requestLanMarket();
         break;

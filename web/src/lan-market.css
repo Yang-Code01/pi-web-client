@@ -2746,3 +2746,211 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* D616：回归用例市场的「流程说明」弹窗（壳走 openModalShell，几何 id = lan-guide）。 */
+.argdialog-panel.lan-guide-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(720px, 100%);
+  max-height: min(calc(var(--vh1) * 84), 780px);
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.argdialog-body.lan-guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 18px 16px;
+}
+
+.argdialog-body.lan-guide-body:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.lan-guide-lead {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.lan-guide-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 8px;
+}
+
+.lan-guide-step {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.lan-guide-step-num {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lan-guide-step-t {
+  margin-bottom: 2px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lan-guide-step-d {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.lan-guide-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lan-guide-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lan-guide-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--panel-3);
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.lan-guide-sec p {
+  margin: 0;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.lan-guide-sec .lan-guide-tech,
+.lan-guide-sec p.lan-guide-tech {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.lan-guide-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+
+.lan-guide-sec .lan-guide-prompt-text {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.lan-guide-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lan-guide-kicker {
+  flex: 1;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lan-guide-status {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.lan-guide-prompt .btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.lan-guide-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.lan-guide-card {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.lan-guide-card h4 {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lan-guide-card ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.lan-guide-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.lan-guide-foot-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.lan-guide-foot .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}

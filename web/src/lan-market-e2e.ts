@@ -1,6 +1,6 @@
 /**
  * 局域网市场 →「回归用例」子页（D566 / Issue #1021）：
- * 顶部工具条（分类胶囊 + 搜索 + 排序 + 上传用例包）+ 下方与「我的用例库」同构的三栏分组视图
+ * 顶部工具条（分类胶囊 + 搜索 + 排序）+ 下方与「我的用例库」同构的三栏分组视图
  * （左栏按发布者+组名聚合与子组树 / 中栏按依赖排序的用例流 + 整组安装与删除 / 右栏详情与单条操作）。
  */
 import { formatBytes } from "./bytes.ts";
@@ -9,7 +9,6 @@ import { tr } from "./i18n/index.ts";
 import { paintBusyButton } from "./busy-label.ts";
 import {
   applyLanE2eFilter,
-  E2E_DEFAULT_CATS,
   e2eCatLabel,
   lanE2eCategories,
   lanE2eGroupCases,
@@ -21,7 +20,6 @@ import {
 } from "./lan-market-query.ts";
 import { lanSearchBox, type LanRowActions } from "./lan-market-filter.ts";
 import { dependentsMap } from "./e2e/order.ts";
-import { pushEscLayer } from "./modal.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
 export interface LanE2eSelection {
@@ -49,13 +47,11 @@ export interface LanE2eBodyOpts {
   /** 控件改过筛选或选中态：调用方负责存盘与重画。 */
   onChange: () => void;
   onRepaint: () => void;
-  /** 打开「上传用例包」对话框。 */
-  onUpload: () => void;
   /** 批量安装整组（或当前子组）。 */
   onInstallGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
   /** 批量删除自己发布的整组。 */
   onDeleteGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
-  /** 公网只读：上传与写动作禁掉。 */
+  /** 公网只读：写动作禁掉（安装等），查看不受影响。 */
   ro: boolean;
 }
 
@@ -482,116 +478,4 @@ function detailMeta(it: LanMarketItem): HTMLElement {
     grid.append(card);
   }
   return grid;
-}
-
-export interface LanUploadOpts {
-  /** 市场里已经出现过的分类（含默认两颗），给人当候选。 */
-  categories: string[];
-  /** 公网只读时整块不给开。 */
-  ro: boolean;
-  /** 挂到 App 的浮层上（与「确认安装」那扇同一套）。 */
-  overlay: (node: HTMLElement) => void;
-  /** 真正发出去：zips 是 `{ name, b64 }`，category 是选好的分类名。 */
-  send: (zips: { name: string; b64: string }[], category: string) => void;
-}
-
-/**
- * 「上传用例包」对话框（D566）：选几个 zip + 选分类（默认 jira，可以新建）。
- *
- * 页面只读文件字节、不做解析：组名 / 用例名 / id 全由桥从包里推导（与 D561「页面不传路径」同一条理由）。
- */
-export function openLanUpload(o: LanUploadOpts): void {
-  if (o.ro) return;
-  if (document.querySelector(".modal.lan-upload")) return;
-  const modal = el("div", "modal hi lan-upload");
-  const form = el("form");
-  const title = el("h2", "", tr("上传回归用例包"));
-  title.style.margin = "0";
-  title.style.fontSize = "15px";
-  const hint = el(
-    "div",
-    "settings-hint",
-    tr(
-      "选 .zip 传到市场：包里放 CASE.md 与 case.json（可以平铺，也可以套一层目录）。传上去的是市场条目，本机库里不会多一份。",
-    ),
-  );
-
-  const cats = [...new Set([...E2E_DEFAULT_CATS, ...o.categories.map((c) => c.trim()).filter(Boolean)])];
-  const cat = el("select", "ns-input");
-  for (const name of cats) cat.append(new Option(e2eCatLabel(name), name));
-  cat.value = cats.includes("jira") ? "jira" : cats[0];
-  const newCat = el("input", "ns-input");
-  newCat.placeholder = tr("新分类的名字");
-  newCat.style.display = "none";
-  cat.append(new Option(tr("＋ 新建分类…"), "__new"));
-  cat.onchange = () => {
-    const isNew = cat.value === "__new";
-    newCat.style.display = isNew ? "" : "none";
-    if (isNew) newCat.focus();
-  };
-
-  const file = el("input");
-  file.type = "file";
-  file.accept = ".zip";
-  file.multiple = true;
-
-  const row = (label: string, node: HTMLElement): HTMLElement => {
-    const line = el("div", "ext-form-row");
-    line.append(el("label", "", label), node);
-    return line;
-  };
-
-  const err = el("div", "settings-hint err");
-  const cancel = el("button", "btn", tr("取消"));
-  cancel.type = "button";
-  cancel.onclick = () => modal.remove();
-  const go = el("button", "btn primary", tr("上传"));
-  go.type = "submit";
-  const foot = el("div", "settings-foot");
-  foot.append(err, el("span", "spacer"), cancel, go);
-
-  form.append(title, hint, row(tr("分类"), cat), newCat, row(tr("用例包"), file), foot);
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const files = [...(file.files ?? [])];
-    if (!files.length) {
-      err.textContent = tr("先选一个 .zip");
-      return;
-    }
-    const category = cat.value === "__new" ? newCat.value.trim() : cat.value;
-    if (!category) {
-      err.textContent = tr("给新分类起个名字");
-      newCat.focus();
-      return;
-    }
-    go.disabled = true;
-    err.textContent = "";
-    try {
-      const zips = await Promise.all(files.map(async (f) => ({ name: f.name, b64: await base64Of(f) })));
-      modal.remove();
-      o.send(zips, category);
-    } catch (e) {
-      go.disabled = false;
-      err.textContent = (e as Error)?.message ?? tr("读不了这个文件");
-    }
-  };
-  modal.append(form);
-  // dialog-geom: 不装抓手 —— alert 形确认（选包 + 选分类），与「确认安装」同一形制。
-  o.overlay(modal);
-  pushEscLayer({ el: modal, onEsc: () => modal.remove() });
-}
-
-/** 文件 → base64（`readAsDataURL` 的逗号后面那截，省得自己分块转）。 */
-function base64Of(f: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error(tr("读不了这个文件")));
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result !== "string") return reject(new Error(tr("读不了这个文件")));
-      const comma = result.indexOf(",");
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.readAsDataURL(f);
-  });
 }
