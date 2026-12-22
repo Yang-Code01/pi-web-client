@@ -99,6 +99,7 @@ export type ServerFrameType =
   | "mcp.store"
   | "mkdir.result"
   | "mkfile.result"
+  | "models.refresh.result"
   | "need-stepup"
   | "notes"
   | "notes.saved"
@@ -254,6 +255,7 @@ export type ClientFrameType =
   | "mkdir"
   | "mkfile"
   | "models"
+  | "models.refresh"
   | NoteClientFrame
   | NoteClientFrame2
   | "notify.set"
