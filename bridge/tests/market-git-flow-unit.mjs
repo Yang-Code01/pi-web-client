@@ -259,6 +259,7 @@ test("marketInstall: git 安装 / 更新检测 / 远端回滚 / 离线缓存回�
     const list = await marketList(fakeHost(manifestOf(gitRecord(HTTP_GIT_URL, sha2, 3000))), stateRoot);
     const item = list.items.find((x) => x.id === "git-skill");
     assert.equal(item?.installed, true);
+    assert.equal(item?.installedPath, target, "marketList 暴露账本 installedPath 供工作台与收藏精确联动");
     assert.equal(item?.hasUpdate, true, "远端 commit 变了就是有新版本");
     const updated = await marketInstall(
       fakeHost(manifestOf(gitRecord(HTTP_GIT_URL, sha2, 3000))),

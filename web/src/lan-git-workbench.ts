@@ -46,6 +46,9 @@ export interface GitPublishPayload {
 export interface GitWorkbenchHost {
   ro: boolean;
   busy: boolean;
+  /** 动态读取最新只读/忙碌态（供常驻内嵌工作台随 lanBusy / 公网状态变化即时生效）。 */
+  isRo?: () => boolean;
+  isBusy?: () => boolean;
   hasGitConfig: boolean;
   send: (frame: Record<string, unknown>) => void;
   overlay: (node: HTMLElement) => void;
@@ -54,7 +57,8 @@ export interface GitWorkbenchHost {
   onPublish: (payload: GitPublishPayload) => boolean;
   onChanged: () => void;
   onRepaint: () => void;
-  onCloseModal: () => void;
+  onSwitchTab?: (tab: WbTab) => void;
+  onCloseModal?: () => void;
 }
 
 const strOf = (v: unknown, fallback = ""): string => (typeof v === "string" && v ? v : fallback);
@@ -150,8 +154,16 @@ export class GitWorkbenchController {
     this.host = host;
   }
 
-  /** 切换当前选中的技能源；路径或标识变化时自动触发只读预检。 */
-  setTarget(sourcePath: string, id: string, initialMeta: Partial<ChangesMetaDraft>): void {
+  private isRo(): boolean {
+    return this.host.isRo ? this.host.isRo() : this.host.ro;
+  }
+
+  private isBusy(): boolean {
+    return this.host.isBusy ? this.host.isBusy() : this.host.busy;
+  }
+
+  /** 切换当前选中的技能源；路径或标识变化时自动触发只读预检（`deferInspect` 避免渲染期同步重画）。 */
+  setTarget(sourcePath: string, id: string, initialMeta: Partial<ChangesMetaDraft>, deferInspect = false): void {
     if (this.sourcePath === sourcePath && this.skillId === id) return;
     this.sourcePath = sourcePath;
     this.skillId = id;
@@ -175,7 +187,10 @@ export class GitWorkbenchController {
     this.commits = [];
     this.selectedCommit = "";
     this.commitDiff = [];
-    if (sourcePath && id && this.host.hasGitConfig) this.inspect();
+    if (sourcePath && id && this.host.hasGitConfig) {
+      if (deferInspect) queueMicrotask(() => this.inspect());
+      else this.inspect();
+    }
   }
 
   private onPublishOp(msg: Record<string, unknown>): void {
@@ -219,7 +234,8 @@ export class GitWorkbenchController {
 
   /** 接收 WS `market.git.res` 帧；认领了返回 true。 */
   handleMsg(msg: Record<string, unknown>): boolean {
-    if (msg.type === "market.op" && msg.op === "market.git.publish") {
+    // 桥端与 ExtManager 通过 lanBusy 保证全局同时只有一个 market.op 在飞，只由发起方消费。
+    if (msg.type === "market.op" && msg.op === "market.git.publish" && this.publishInflight) {
       this.publishInflight = false;
       this.onPublishOp(msg);
       this.host.onRepaint();
@@ -321,8 +337,10 @@ export class GitWorkbenchController {
     if (action === "market.git.branch" && typeof msg.branch === "string") this.branch = msg.branch;
     if (action === "market.git.tag") this.requestHistory();
     if (action === "market.git.revert") {
-      if (msg.mode === "local") this.tab = "changes";
-      else this.requestHistory();
+      if (msg.mode === "local") {
+        this.tab = "changes";
+        this.host.onSwitchTab?.("changes");
+      } else this.requestHistory();
     }
     this.host.flash(opSuccessMessage(action, msg));
     this.host.onChanged();
@@ -377,21 +395,56 @@ export class GitWorkbenchController {
     this.host.onRepaint();
   }
 
-  /** 渲染右侧主体。 */
-  renderPane(): HTMLElement {
-    const wrap = el("div", "gw-pane");
-    if (!this.sourcePath) {
-      wrap.append(el("div", "gw-empty", tr("请先从左侧选择一个技能")));
+  /** 外部（如市场详情展平页签）切换当前页签并在需要时拉取历史。 */
+  openTab(tab: WbTab): void {
+    this.tab = tab;
+    if (tab === "history" && !this.commits.length && !this.historyLoading) this.requestHistory();
+  }
+
+  /** 供外层展平页签读取当前计数角标。 */
+  tabBadges(): { changes: string; changesTone: string; history: string; carriers: string; carriersTone: string } {
+    const conf = this.unresolvedCount();
+    const chg = (this.data?.files ?? []).filter((f) => isChangedFileStatus(f.status)).length;
+    const opsBad = (this.data?.carriers ?? []).filter((c) => c.role === "mirror" && c.status !== "ok").length;
+    return {
+      changes: conf ? `${conf}` : chg ? `${chg}` : "",
+      changesTone: conf ? "danger" : "",
+      history: this.commits.length ? `${this.commits.length}` : "",
+      carriers: opsBad ? `${opsBad}` : "",
+      carriersTone: opsBad ? "warn" : "",
+    };
+  }
+
+  private renderTabBody(d: WorkbenchInspectData, tab: WbTab): HTMLElement {
+    if (tab === "history") return this.buildHistoryPane(d);
+    if (tab === "carriers") return this.buildCarriersPane(d);
+    return this.buildChangesPane(d);
+  }
+
+  /** 内嵌模式渲染：复用工作台主体与自适应底栏，省略重复的内层页签条。 */
+  renderEmbeddedPane(tab: WbTab, extraBar?: HTMLElement | null): HTMLElement {
+    this.tab = tab;
+    const wrap = el("div", "gw-pane gw-embedded");
+    const status = this.renderStatusGate();
+    if (status) {
+      if (extraBar) wrap.append(extraBar);
+      wrap.append(status);
       return wrap;
     }
-    if (!this.host.hasGitConfig) {
-      wrap.append(this.buildNoConfigCard());
-      return wrap;
-    }
-    if (this.inspecting && !this.data) {
-      wrap.append(el("div", "gw-empty", tr("正在预检远端仓库与本地差异…")));
-      return wrap;
-    }
+    const d = this.data!;
+    wrap.append(this.buildHeader(d));
+    if (extraBar) wrap.append(extraBar);
+    wrap.append(this.renderTabBody(d, tab));
+    const foot = el("div", "gw-embedded-foot");
+    this.renderFooter(foot, true);
+    wrap.append(foot);
+    return wrap;
+  }
+
+  private renderStatusGate(): HTMLElement | null {
+    if (!this.sourcePath) return el("div", "gw-empty", tr("请先从左侧选择一个技能"));
+    if (!this.host.hasGitConfig) return this.buildNoConfigCard();
+    if (this.inspecting && !this.data) return el("div", "gw-empty", tr("正在预检远端仓库与本地差异…"));
     if (this.data && !this.data.ok) {
       const box = el("div", "gw-empty");
       box.append(el("div", "err", this.data.error ?? tr("预检失败")));
@@ -399,22 +452,27 @@ export class GitWorkbenchController {
       retry.type = "button";
       retry.onclick = () => this.inspect();
       box.append(retry);
-      wrap.append(box);
+      return box;
+    }
+    if (!this.data) return el("div", "gw-empty", tr("等待预检…"));
+    return null;
+  }
+
+  /** 渲染右侧主体。 */
+  renderPane(): HTMLElement {
+    const wrap = el("div", "gw-pane");
+    const gate = this.renderStatusGate();
+    if (gate) {
+      wrap.append(gate);
       return wrap;
     }
-    if (!this.data) {
-      wrap.append(el("div", "gw-empty", tr("等待预检…")));
-      return wrap;
-    }
-    wrap.append(this.buildHeader(this.data), this.buildTabs(this.data));
-    if (this.tab === "history") wrap.append(this.buildHistoryPane(this.data));
-    else if (this.tab === "carriers") wrap.append(this.buildCarriersPane(this.data));
-    else wrap.append(this.buildChangesPane(this.data));
+    const d = this.data!;
+    wrap.append(this.buildHeader(d), this.buildTabs(d), this.renderTabBody(d, this.tab));
     return wrap;
   }
 
   /** 渲染自适应底栏内容。 */
-  renderFooter(foot: HTMLElement): void {
+  renderFooter(foot: HTMLElement, embedded = false): void {
     foot.replaceChildren();
     const d = this.data;
     const popWrap = el("span", "gw-pop-anchor");
@@ -427,7 +485,7 @@ export class GitWorkbenchController {
     infoBtn.onclick = (ev) => {
       ev.stopPropagation();
       this.ignorePopOpen = !this.ignorePopOpen;
-      this.renderFooter(foot);
+      this.renderFooter(foot, embedded);
     };
     popWrap.append(infoBtn);
     if (this.ignorePopOpen) {
@@ -441,17 +499,20 @@ export class GitWorkbenchController {
     foot.append(popWrap, el("span", "spacer"));
     const conf = this.unresolvedCount();
     const blocked = d?.state === "diverged" && conf > 0;
-    if (blocked && !this.host.ro) {
+    if (blocked && !this.isRo()) {
       const force = el("button", "btn danger gw-btn-sm", tr("强制覆盖"));
       force.type = "button";
       force.onclick = () => this.openForceModal();
       foot.append(force);
     }
-    const cancel = el("button", "btn ghost", tr("关闭"));
-    cancel.type = "button";
-    cancel.onclick = () => this.host.onCloseModal();
+    if (!embedded) {
+      const cancel = el("button", "btn ghost", tr("关闭"));
+      cancel.type = "button";
+      cancel.onclick = () => this.host.onCloseModal?.();
+      foot.append(cancel);
+    }
     const go = this.buildPrimaryButton(d, conf, blocked);
-    foot.append(cancel, go);
+    foot.append(go);
   }
 
   private buildPrimaryButton(d: WorkbenchInspectData | null, conf: number, blocked: boolean): HTMLButtonElement {
@@ -461,8 +522,8 @@ export class GitWorkbenchController {
     btn.disabled =
       spec.disabled ||
       !d?.ok ||
-      this.host.ro ||
-      this.host.busy ||
+      this.isRo() ||
+      this.isBusy() ||
       this.opInflight ||
       this.inspecting ||
       this.publishInflight;
@@ -493,7 +554,7 @@ export class GitWorkbenchController {
     for (const b of d.branches ?? [this.branch || "main"]) sel.append(new Option(b, b));
     sel.append(new Option(tr("+ 新建分支…"), "__new__"));
     sel.value = this.branch || (d.branch ?? "main");
-    sel.disabled = d.state === "untracked" || this.host.ro || this.opInflight || this.publishInflight;
+    sel.disabled = d.state === "untracked" || this.isRo() || this.opInflight || this.publishInflight;
     sel.onchange = () => {
       if (sel.value === "__new__") {
         sel.value = this.branch || "main";
@@ -578,8 +639,8 @@ export class GitWorkbenchController {
       message: this.message,
       tag: this.tag,
       selectedCarrierIds: this.selectedCarrierIds,
-      busy: this.host.busy || this.opInflight,
-      ro: this.host.ro,
+      busy: this.isBusy() || this.opInflight,
+      ro: this.isRo(),
       onFileFilter: (f) => {
         this.fileFilter = f;
         this.host.onRepaint();
@@ -645,8 +706,8 @@ export class GitWorkbenchController {
       diffLoading: this.diffLoading,
       repoUrl: d.htmlUrl ?? d.repoUrl ?? "",
       archived: d.state === "archived",
-      ro: this.host.ro,
-      busy: this.host.busy || this.opInflight,
+      ro: this.isRo(),
+      busy: this.isBusy() || this.opInflight,
       onSelect: (h) => this.requestCommitDiff(h),
       onRevert: (c) => this.openRevertModal(c),
       onAddTag: (c) => this.openTagModal(c),
@@ -658,8 +719,8 @@ export class GitWorkbenchController {
       data: d,
       sourcePath: this.sourcePath,
       probes: this.probes,
-      busy: this.host.busy || this.opInflight,
-      ro: this.host.ro,
+      busy: this.isBusy() || this.opInflight,
+      ro: this.isRo(),
       onProbe: () => this.sendOp("market.git.probe", {}),
       onSyncAll: () => this.sendOp("market.git.sync", { id: this.skillId, createIfMissing: false }),
       onSyncOne: (carrierId, createIfMissing) =>
