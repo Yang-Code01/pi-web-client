@@ -95,6 +95,7 @@
 node bridge/tests/peer-e2e.mjs        # 两实例互见、组播不可达时手动地址、消息/回执/补投、好友、文件哈希、agent 工具
 node probes/peer-chat-extras.mjs      # 「⋯」动作、表情回应、引用、转发、固定
 node probes/peer-message-edit.mjs     # 编辑与撤回：追加行、原文仍在
+node probes/peer-scroll-pin.mjs       # 向上翻历史时图片加载完不把人拽回底部
 node probes/peer-github-cards.mjs     # 消息里的 PR 折成卡、右缘那颗「代码评审」交给主界面
 node probes/peer-review-new-session.mjs # 无同仓库会话时点「代码评审」→ 开新会话并预填 /skill:code-review（只填不发）
 node probes/peer-video-seek.mjs       # 视频拖进度：Range、越界 416

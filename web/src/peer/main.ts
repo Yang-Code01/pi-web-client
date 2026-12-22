@@ -55,6 +55,7 @@ import { callButton, callCard, callLabel, initCallHost, type CallSummary } from 
 import { groupCallButton } from "./group-call-modal.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { polls } from "./peer-polls.ts";
+import { atStreamBottom, repinStreamBottom, watchStreamBottom } from "./stream-pin.ts";
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
  *
@@ -1661,7 +1662,7 @@ function renderMain(): void {
   forceBottom = false;
   if (prev) {
     // 发出去的东西一定要看得见：`forceBottom` 优先于「刚才停在哪」。
-    stickBottom = forced || prev.scrollTop + prev.clientHeight >= prev.scrollHeight - 32;
+    stickBottom = forced || atStreamBottom(prev);
     prevScroll = prev.scrollTop;
   } else if (forced) {
     stickBottom = true;
@@ -1804,6 +1805,10 @@ function renderChat(): void {
   if (pins) mainEl.append(pins);
 
   const stream = h("div", "stream");
+  // 用户滚上去就把「贴底」清掉：`repinBottom`（图片 load）与「贴底才标已读」都读这个标记。
+  watchStreamBottom(stream, (atBottom) => {
+    stickBottom = atBottom;
+  });
   let lastDay = "";
   const q = S.search?.q.trim().toLowerCase() ?? "";
   const hits: HTMLElement[] = [];
@@ -3515,13 +3520,6 @@ async function recall(e: Entry, t: Thread): Promise<void> {
  * 画（不要边框、上限更小），大图按比例缩到气泡宽度以内。点一下看原图（D302 的弹窗），
  * 右键菜单（复制 / 引用 / 撤回）照旧在 `.msg` 上，不用另写。
  */
-/** 图片加载完会把列表顶高：只要人还贴着底就重新钉住（翻历史时不打扰）。 */
-function repinBottom(): void {
-  if (!stickBottom) return;
-  const stream = mainEl.querySelector<HTMLElement>(".stream");
-  if (stream) stream.scrollTop = stream.scrollHeight;
-}
-
 function picBubble(e: Entry, mine: boolean): HTMLElement {
   const f = e.file!;
   // 表情包：小、方、而且不是动图（QQ 里 `FaceMsgElem` 与 `GiphyMsgElem` 是两种元素）。
@@ -3544,11 +3542,11 @@ function picBubble(e: Entry, mine: boolean): HTMLElement {
   img.title = tr("点一下看原图");
   img.addEventListener("click", () => openViewer(e));
   // 图到了之后重新贴一次底（没有 w/h 的老消息加载前是 0 高）。
-  img.addEventListener("load", repinBottom);
+  img.addEventListener("load", () => repinStreamBottom(mainEl, stickBottom));
   // 取不到就退回文件卡片，别留一个破图标在那儿。
   img.addEventListener("error", () => {
     wrap.replaceChildren(fileCard(e, mine));
-    repinBottom();
+    repinStreamBottom(mainEl, stickBottom);
   });
   wrap.append(img);
   return wrap;
