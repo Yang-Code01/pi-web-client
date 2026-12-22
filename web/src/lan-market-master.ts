@@ -16,20 +16,30 @@ import { pushEscLayer } from "./modal.ts";
 import {
   filterExceptCats,
   lanCategories,
+  lanChipOf,
   LAN_PAGE,
   LAN_PLUGIN_TYPES,
   lanRowActs,
   lanSearchBox,
   lanTypeLabel,
+  setLanChip,
   SORTS,
   topCat,
   type LanFilter,
+  type LanQuickChip,
   type LanRowActions,
   type LanSort,
 } from "./lan-market-filter.ts";
+import {
+  isGitWorkbenchItem,
+  isOtherV1LocalItem,
+  isSelfV1LocalItem,
+  type LanMarketWorkbench,
+} from "./lan-market-workbench.ts";
+import type { LanPublishSources } from "./lan-publish-form.ts";
 import type { LanMarketItem } from "./ext-manager.ts";
 
-export type LanDetailTab = "overview" | "nodes" | "meta";
+export type LanDetailTab = "overview" | "changes" | "history" | "carriers" | "publish" | "nodes" | "meta";
 
 export interface LanMarketMasterOpts {
   items: LanMarketItem[];
@@ -38,6 +48,10 @@ export interface LanMarketMasterOpts {
   visible: number;
   loading: boolean;
   acts: LanRowActions;
+  sources: LanPublishSources;
+  workbench: LanMarketWorkbench;
+  isItemFav: (it: LanMarketItem) => boolean;
+  onToggleFav: (it: LanMarketItem) => void;
   onChange: () => void;
   onRepaint: () => void;
   onVisible: (n: number) => void;
@@ -68,26 +82,31 @@ function syncFilterEsc(det: HTMLDetailsElement): void {
   });
 }
 
-function typeIconName(type: LanMarketItem["type"]): IconName {
-  if (type === "extension") return "box";
-  if (type === "mcp") return "tool";
+function itemIconName(it: Pick<LanMarketItem, "type" | "delivery">): IconName {
+  if (it.delivery === "git") return "branch";
+  if (it.type === "extension") return "box";
+  if (it.type === "mcp") return "tool";
   return "layers";
 }
 
-function typeGlyph(type: LanMarketItem["type"], size: number, cls = ""): HTMLElement {
-  const box = el("div", `lan-type-ico ${type}${cls ? ` ${cls}` : ""}`);
-  box.append(icon(typeIconName(type), { size }));
+function typeGlyph(it: Pick<LanMarketItem, "type" | "delivery">, size: number, cls = ""): HTMLElement {
+  const box = el("div", `lan-type-ico ${it.type}${cls ? ` ${cls}` : ""}`);
+  box.title = it.delivery === "git" ? tr("git 载体") : tr("直接上传");
+  box.append(icon(itemIconName(it), { size }));
   return box;
 }
 
 function hasActiveFilter(f: LanFilter): boolean {
-  return Boolean(f.cats.length || f.type || f.installed || f.onlyUpdates);
+  return Boolean(f.cats.length || f.type);
 }
 
 function resolveSelected(list: LanMarketItem[]): LanMarketItem | null {
+  const prev = selectedKey;
   const hit = selectedKey ? list.find((it) => it.key === selectedKey) : undefined;
   const cur = hit ?? list[0] ?? null;
   selectedKey = cur?.key ?? null;
+  // 方案 A：切换条目时重置到「概览」，同一条目的后台重画保留当前页签。
+  if (selectedKey !== prev) detailTab = "overview";
   return cur;
 }
 
@@ -103,7 +122,7 @@ function deliveryText(it: LanMarketItem): string {
 
 function addFilterCats(menu: HTMLElement, o: LanMarketMasterOpts): void {
   const f = o.filter;
-  const scope = filterExceptCats(o.items, f);
+  const scope = filterExceptCats(o.items, f, o.isItemFav);
   const cats = lanCategories(scope);
   const seen = new Set(cats.map((c) => c.name));
   for (const name of f.cats) if (!seen.has(name)) cats.push({ name, n: 0 });
@@ -144,17 +163,7 @@ function addFilterTypes(menu: HTMLElement, o: LanMarketMasterOpts): void {
   menu.append(el("div", "lan-pop-h", tr("类型")), wrap);
 }
 
-function buildToggleRow(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
-  const row = el("label", "lan-only lan-pop-only");
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  cb.checked = checked;
-  cb.onchange = () => onChange(cb.checked);
-  row.append(cb, el("span", "", label));
-  return row;
-}
-
-function buildFilterPopover(o: LanMarketMasterOpts, updateCount: number): HTMLElement {
+function buildFilterPopover(o: LanMarketMasterOpts): HTMLElement {
   const f = o.filter;
   const det = document.createElement("details");
   det.className = "lan-filter-pop";
@@ -173,18 +182,6 @@ function buildFilterPopover(o: LanMarketMasterOpts, updateCount: number): HTMLEl
   const menu = el("div", "lan-popover");
   addFilterTypes(menu, o);
   addFilterCats(menu, o);
-  menu.append(
-    buildToggleRow(tr("只看已安装"), f.installed, (checked) => {
-      f.installed = checked;
-      if (checked) f.onlyUpdates = false;
-      o.onChange();
-    }),
-    buildToggleRow(tr("只看有更新 ({p1})", { p1: updateCount }), Boolean(f.onlyUpdates), (checked) => {
-      f.onlyUpdates = checked;
-      if (checked) f.installed = false;
-      o.onChange();
-    }),
-  );
   const sortRow = el("div", "lan-pop-sort");
   const sort = document.createElement("select");
   sort.className = "lan-sort";
@@ -203,33 +200,27 @@ function buildFilterPopover(o: LanMarketMasterOpts, updateCount: number): HTMLEl
 
 function buildQuickChips(o: LanMarketMasterOpts, updateCount: number): HTMLElement {
   const f = o.filter;
+  const cur = lanChipOf(f);
   const row = el("div", "lan-quick-chips");
-  const allOn = !f.installed && !f.onlyUpdates && !f.type;
-  const bAll = el("button", `lan-qchip${allOn ? " on" : ""}`, tr("全部"));
-  bAll.type = "button";
-  bAll.onclick = () => {
-    f.installed = false;
-    f.onlyUpdates = false;
-    f.type = "";
-    o.onChange();
-  };
-  const bInst = el("button", `lan-qchip${f.installed && !f.onlyUpdates ? " on" : ""}`, tr("已安装"));
-  bInst.type = "button";
-  bInst.onclick = () => {
-    f.installed = true;
-    f.onlyUpdates = false;
-    o.onChange();
-  };
-  row.append(bAll, bInst);
-  if (updateCount > 0 || f.onlyUpdates) {
-    const bUpd = el("button", `lan-qchip${f.onlyUpdates ? " on" : ""}`, tr("可更新 {p1}", { p1: updateCount }));
-    bUpd.type = "button";
-    bUpd.onclick = () => {
-      f.onlyUpdates = !f.onlyUpdates;
-      if (f.onlyUpdates) f.installed = false;
+  const installedCount = o.items.filter((it) => it.installed).length;
+  const gitCount = o.items.filter((it) => it.delivery === "git").length;
+  const favCount = o.items.filter((it) => o.isItemFav(it)).length;
+  const defs: [LanQuickChip, string, number][] = [
+    ["all", tr("全部"), o.items.length],
+    ["installed", tr("已安装"), installedCount],
+  ];
+  if (updateCount > 0 || cur === "updates") defs.push(["updates", tr("可更新"), updateCount]);
+  defs.push(["git", tr("git"), gitCount], ["fav", tr("收藏"), favCount]);
+  for (const [id, label, count] of defs) {
+    const b = el("button", `lan-qchip${cur === id ? " on" : ""}`);
+    b.type = "button";
+    b.dataset.chip = id;
+    b.append(el("span", "", label), el("span", "lan-qchip-cnt", String(count)));
+    b.onclick = () => {
+      setLanChip(f, id);
       o.onChange();
     };
-    row.append(bUpd);
+    row.append(b);
   }
   for (const c of f.cats) {
     const label = c || tr("未分类");
@@ -244,28 +235,64 @@ function buildQuickChips(o: LanMarketMasterOpts, updateCount: number): HTMLEleme
   return row;
 }
 
-function buildListItem(it: LanMarketItem, active: boolean, onRepaint: () => void): HTMLButtonElement {
-  const btn = document.createElement("button");
-  btn.className = `lan-md-item${active ? " on" : ""}`;
+function makeFavButton(
+  it: LanMarketItem,
+  favOn: boolean,
+  ro: boolean,
+  onToggle: (it: LanMarketItem) => void,
+): HTMLElement {
+  const btn = el("button", `lan-fav-btn${favOn ? " on" : ""}`);
   btn.type = "button";
+  const label = favOn ? tr("取消收藏") : tr("收藏");
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("aria-pressed", String(favOn));
+  btn.disabled = ro;
+  btn.append(icon("star", { size: 14 }));
+  btn.onkeydown = (ev) => ev.stopPropagation();
+  btn.onclick = (ev) => {
+    ev.stopPropagation();
+    onToggle(it);
+  };
+  return btn;
+}
+
+function buildListItem(it: LanMarketItem, active: boolean, o: LanMarketMasterOpts): HTMLElement {
+  const row = el("div", `lan-md-item${active ? " on" : ""}`);
+  row.setAttribute("role", "button");
+  row.tabIndex = 0;
+  row.dataset.key = it.key;
+  const pick = (): void => {
+    if (selectedKey !== it.key) detailTab = "overview";
+    selectedKey = it.key;
+    o.onRepaint();
+  };
+  row.onclick = pick;
+  row.onkeydown = (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    pick();
+  };
   const main = el("div", "lan-md-item-main");
   const top = el("div", "lan-md-item-top");
   top.append(el("span", "lan-md-item-name", it.name || it.id));
   if (it.installed) top.append(el("span", `lan-dot${it.hasUpdate ? " warn" : " ok"}`));
+  else if (it.localExists) top.append(el("span", "lan-dot warn"));
   else if (it.delivery === "archive" && !it.providers.length) top.append(el("span", "lan-dot danger"));
   const desc = it.description || (it.delivery === "git" && it.git ? it.git.url : it.category || tr("未分类"));
+  let deliveryShort = tr("直传");
+  if (it.delivery === "git") deliveryShort = tr("git");
+  else if (it.delivery === "config-fragment") deliveryShort = tr("配置");
   const meta = el(
     "div",
     "lan-md-item-meta",
-    [tr(lanTypeLabel(it.type)), `v${it.version}`, it.nickname || it.hostname].filter(Boolean).join(" · "),
+    [tr(lanTypeLabel(it.type)), deliveryShort, `v${it.version}`, it.nickname || it.hostname]
+      .filter(Boolean)
+      .join(" · "),
   );
   main.append(top, el("div", "lan-md-item-desc", desc), meta);
-  btn.append(typeGlyph(it.type, 14), main);
-  btn.onclick = () => {
-    selectedKey = it.key;
-    onRepaint();
-  };
-  return btn;
+  row.append(typeGlyph(it, 14), main, makeFavButton(it, o.isItemFav(it), o.acts.ro, o.onToggleFav));
+  return row;
 }
 
 function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMarketItem | null): HTMLElement {
@@ -281,7 +308,7 @@ function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMa
         o.onChange();
       },
     }),
-    buildFilterPopover(o, updateCount),
+    buildFilterPopover(o),
   );
   const sortLabel = SORTS.find((s) => s.id === o.filter.sort)?.label ?? SORTS[0].label;
   const meta = el("div", "lan-md-list-meta");
@@ -297,7 +324,7 @@ function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMa
     body.append(el("div", "lan-md-empty", o.loading ? tr("查询中…") : tr("没有符合筛选的条目")));
   } else {
     const shown = Math.min(o.visible, list.length);
-    for (const it of list.slice(0, shown)) body.append(buildListItem(it, cur?.key === it.key, o.onRepaint));
+    for (const it of list.slice(0, shown)) body.append(buildListItem(it, cur?.key === it.key, o));
     if (shown < list.length) {
       const more = el(
         "button",
@@ -335,8 +362,17 @@ function kvCard(label: string, value: string, mono = false, full = false): HTMLE
   return card;
 }
 
-function buildOverviewTab(it: LanMarketItem): HTMLElement {
+function buildOverviewTab(it: LanMarketItem, o: LanMarketMasterOpts): HTMLElement {
   const box = el("div", "lan-detail-section");
+  if (isOtherV1LocalItem(it, o.acts.selfNodeId)) {
+    box.append(
+      el(
+        "div",
+        "lan-detail-warn",
+        tr("此条目为他人发布的直接上传包（v1）；非原发布者不能提交覆盖，如需修改请回「发布共享…」以自己名义另发。"),
+      ),
+    );
+  }
   if (it.description) box.append(el("div", "lan-detail-desc", it.description));
   const grid = el("div", "lan-kv-grid");
   const who = `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`;
@@ -350,6 +386,7 @@ function buildOverviewTab(it: LanMarketItem): HTMLElement {
     kvCard(tr("原发布者"), who),
     kvCard(tr("分类"), it.category || tr("未分类")),
   );
+  if (it.installedPath) grid.append(kvCard(tr("本地路径"), it.installedPath, true, true));
   box.append(grid);
   if (it.notes) box.append(kvCard(tr("发布备注"), it.notes, false, true));
   return box;
@@ -434,7 +471,46 @@ function buildMetaTab(it: LanMarketItem): HTMLElement {
   return box;
 }
 
-function buildDetailPane(it: LanMarketItem | null, acts: LanRowActions, onRepaint: () => void): HTMLElement {
+interface TabDef {
+  id: LanDetailTab;
+  label: string;
+  cnt?: string;
+  tone?: string;
+}
+
+function detailTabsFor(it: LanMarketItem, o: LanMarketMasterOpts): TabDef[] {
+  if (isGitWorkbenchItem(it)) {
+    const cnt = o.workbench.tabBadges(it, o.sources);
+    return [
+      { id: "overview", label: tr("概览") },
+      { id: "changes", label: tr("变更与发布"), cnt: cnt.changes, tone: cnt.changesTone },
+      { id: "history", label: tr("历史与回滚"), cnt: cnt.history },
+      { id: "carriers", label: tr("载体与运维"), cnt: cnt.carriers, tone: cnt.carriersTone },
+      { id: "meta", label: tr("依赖与备注") },
+    ];
+  }
+  const tabs: TabDef[] = [{ id: "overview", label: tr("概览") }];
+  if (isSelfV1LocalItem(it, o.acts.selfNodeId)) tabs.push({ id: "publish", label: tr("提交更新") });
+  tabs.push({
+    id: "nodes",
+    label: it.delivery === "git" ? tr("Git 载体") : tr("节点与校验 ({p1})", { p1: it.providers.length }),
+  });
+  tabs.push({ id: "meta", label: tr("依赖与备注") });
+  return tabs;
+}
+
+function buildDetailBody(it: LanMarketItem, tab: LanDetailTab, o: LanMarketMasterOpts): HTMLElement {
+  const isGw = tab === "changes" || tab === "history" || tab === "carriers";
+  const body = el("div", `lan-detail-body${isGw || tab === "publish" ? " is-gw" : ""}`);
+  if (isGw) body.append(o.workbench.renderGitTab(tab, it, o.sources));
+  else if (tab === "publish") body.append(o.workbench.renderV1UpdateTab(it, o.sources));
+  else if (tab === "nodes") body.append(buildNodesTab(it));
+  else if (tab === "meta") body.append(buildMetaTab(it));
+  else body.append(buildOverviewTab(it, o));
+  return body;
+}
+
+function buildDetailPane(it: LanMarketItem | null, o: LanMarketMasterOpts): HTMLElement {
   const pane = el("section", "lan-md-detail");
   if (!it) {
     pane.append(el("div", "lan-md-empty is-center", tr("从左侧选择一个条目查看详情")));
@@ -455,33 +531,32 @@ function buildDetailPane(it: LanMarketItem | null, acts: LanRowActions, onRepain
     ].join(" · "),
   );
   info.append(titleRow, sub);
-  const actWrap = lanRowActs(it, acts);
+  const actWrap = lanRowActs(it, o.acts);
   actWrap.classList.add("lan-detail-acts");
-  top.append(typeGlyph(it.type, 20, "lg"), info, actWrap);
+  top.append(typeGlyph(it, 20, "lg"), info, makeFavButton(it, o.isItemFav(it), o.acts.ro, o.onToggleFav), actWrap);
   head.append(top);
   const badges = detailBadges(it);
   if (badges) head.append(badges);
 
+  const def = detailTabsFor(it, o);
+  if (!def.some((d) => d.id === detailTab)) detailTab = "overview";
   const tabs = el("div", "lan-detail-tabs");
-  const def: [LanDetailTab, string][] = [
-    ["overview", tr("概览")],
-    ["nodes", it.delivery === "git" ? tr("Git 载体") : tr("节点与校验 ({p1})", { p1: it.providers.length })],
-    ["meta", tr("依赖与备注")],
-  ];
-  for (const [id, label] of def) {
-    const b = el("button", `lan-dtab${detailTab === id ? " on" : ""}`, label);
+  for (const d of def) {
+    const b = el("button", `lan-dtab${detailTab === d.id ? " on" : ""}`);
     b.type = "button";
+    b.dataset.tab = d.id;
+    b.append(el("span", "", d.label));
+    if (d.cnt) b.append(el("span", `gw-tab-cnt${d.tone ? ` ${d.tone}` : ""}`, d.cnt));
     b.onclick = () => {
-      detailTab = id;
-      onRepaint();
+      detailTab = d.id;
+      if (d.id === "changes" || d.id === "history" || d.id === "carriers") {
+        o.workbench.openGitTab(d.id, it, o.sources);
+      }
+      o.onRepaint();
     };
     tabs.append(b);
   }
-  const body = el("div", "lan-detail-body");
-  if (detailTab === "nodes") body.append(buildNodesTab(it));
-  else if (detailTab === "meta") body.append(buildMetaTab(it));
-  else body.append(buildOverviewTab(it));
-  pane.append(head, tabs, body);
+  pane.append(head, tabs, buildDetailBody(it, detailTab, o));
   return pane;
 }
 
@@ -490,7 +565,7 @@ export function lanMarketMaster(o: LanMarketMasterOpts): HTMLElement {
   const cur = resolveSelected(o.filtered);
   const box = el("div", "lan-md-box");
   const root = el("div", "lan-md-root");
-  root.append(buildListPane(o, o.filtered, cur), buildDetailPane(cur, o.acts, o.onRepaint));
+  root.append(buildListPane(o, o.filtered, cur), buildDetailPane(cur, o));
   box.append(root);
   return box;
 }

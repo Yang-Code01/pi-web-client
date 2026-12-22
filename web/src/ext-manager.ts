@@ -46,10 +46,16 @@ import {
   parseMarketGitConfigFrame,
   parseMarketListFrame,
   parseMarketSourcesFrame,
+  submitGitWorkbenchPublish,
+  submitV1Update,
+  type LanMarketItem,
+  type LanMarketPeer,
+  type LanMarketProvider,
   type LanMarketSource,
 } from "./lan-market-publish-ops.ts";
+import { LanMarketWorkbench } from "./lan-market-workbench.ts";
 import { LanPublishFavorites } from "./lan-publish-favorites.ts";
-export type { LanMarketSource };
+export type { LanMarketItem, LanMarketPeer, LanMarketProvider, LanMarketSource };
 import { marketGitSettingsSection, type LanGitCarrierInput, type LanGitConfigView } from "./market-git-settings.ts";
 import { paintBusyButton } from "./busy-label.ts";
 import "./lan-market.css";
@@ -131,73 +137,6 @@ export interface ExtInventory {
   packagesChecked?: boolean;
   /** The npm / PyPI / git answers are in: `latest` and `update` are final. */
   versionsChecked: boolean;
-}
-
-/** D248：局域网共享市场。公告（published）与字节可得性（blobs）在 bridge 侧合并后发到页面。 */
-export interface LanMarketProvider {
-  nodeId: string;
-  nickname: string;
-  hostname: string;
-  addr: string;
-  port: number;
-}
-
-export interface LanMarketPeer extends LanMarketProvider {
-  ok: boolean;
-  self: boolean;
-  unsupported: boolean;
-  error?: string;
-}
-
-export interface LanMarketItem {
-  key: string;
-  schema: string;
-  action: "publish";
-  publisher: string;
-  id: string;
-  type: "skill" | "extension" | "mcp" | "e2e";
-  name: string;
-  description: string;
-  version: number;
-  category: string;
-  nickname: string;
-  hostname: string;
-  at: number;
-  delivery: "archive" | "source-ref" | "config-fragment" | "git";
-  size: number;
-  sha256: string;
-  dependencies?: string;
-  notes?: string;
-  source?: string;
-  requiresNetwork?: boolean;
-  config?: { mcpServers?: Record<string, Record<string, unknown>> };
-  requiredVars?: string[];
-  providers: LanMarketProvider[];
-  providerLabel: string;
-  installed: boolean;
-  installedVersion: number | null;
-  hasUpdate: boolean;
-  needsNetwork: boolean;
-  needsVars: boolean;
-  /** git 技能：仓库 URL + 清单里的 commit。 */
-  git?: { url: string; commit: string };
-  /** 已装 git 技能来自镜像 / 离线缓存时的陈旧标记。 */
-  gitStale?: "mirror" | "offline";
-  localExists?: boolean;
-  /**
-   * `type: "e2e"` 的公告子对象（D566 / Issue #1021）：供回归用例市场三栏按组/子组/依赖聚合展示。
-   * 只读展示用，写盘仍以包里的 `case.json` 为准（D561）。
-   */
-  e2e?: {
-    group?: string;
-    name?: string;
-    command?: string;
-    expect?: string;
-    cwd?: string;
-    jira?: string;
-    suite?: string;
-    dependsOn?: string[];
-  };
 }
 
 export interface StorePkg {
@@ -418,6 +357,22 @@ export class ExtManager {
     send: (f) => this.host.send(f),
     reqId: () => this.lanReqId(),
     modal: () => this.publishModal,
+    onChanged: () => this.paintExtIfOpen(),
+  });
+  private readonly lanMarketWb = new LanMarketWorkbench({
+    ro: () => Boolean(this.host.me.public),
+    busy: () => Boolean(this.lanBusy),
+    gitConfig: () => this.gitConfig,
+    selfNodeId: () => this.lanMarket.self?.nodeId ?? null,
+    scope: () => this.extScope,
+    send: (f) => this.host.send(f),
+    overlay: (n) => this.host.overlay(n), // dialog-geom: 转发 —— 确认子弹窗在 lan-git-workbench.ts 里处理
+    flash: (t, b) => this.host.flashSettings(t, b),
+    onOpenGitSettings: () => this.jumpToGitSettings(),
+    onGitPublish: (p) => submitGitWorkbenchPublish(this.publishOps(), p),
+    onV1Update: (p) => submitV1Update(this.publishOps(), p),
+    onChanged: () => this.requestLanMarket(),
+    onRepaint: () => this.paintExtIfOpen(),
   });
   private focusGitSettings = false;
 
@@ -636,6 +591,10 @@ export class ExtManager {
           this.paintExtIfOpen();
         },
       },
+      workbench: this.lanMarketWb,
+      isItemFav: (it) => this.lanFav.isItemFavorited(it, this.lanSources),
+      onToggleFav: (it) => this.lanFav.toggleItem(it, this.lanSources),
+      onEnsureFav: () => this.lanFav.ensureLoaded(),
       libraryPage: () => this.host.e2e.libraryPage(),
     });
   }
@@ -1492,6 +1451,7 @@ export class ExtManager {
 
   handleMsg(msg: any): boolean {
     if (notifyPublishModal(this.publishModal, msg)) return true;
+    if (msg && typeof msg === "object" && this.lanMarketWb.handleMsg(msg as Record<string, unknown>)) return true;
     switch (msg.type as ServerFrameType) {
       case "ext.store":
         // #308: cleared before the guard — a reply for the previous query still ends that request.

@@ -6871,7 +6871,6 @@ export const en: Dict = {
   依赖与备注: "Dependencies & notes",
   "发布共享…": "Publish…",
   发布备注: "Release notes",
-  "可更新 {p1}": (p) => `Updates ${p.p1}`,
   实体包: "Archive",
   已校验: "Verified",
   当前提交: "Current commit",
@@ -6886,7 +6885,6 @@ export const en: Dict = {
   环境变量: "Environment variables",
   筛选与排序: "Filter & sort",
   "节点与校验 ({p1})": (p) => `Peers & checksum (${p.p1})`,
-  "只看有更新 ({p1})": (p) => `Updates only (${p.p1})`,
   "缺少 Git 载体信息，暂无法读取仓库地址与提交。":
     "Git carrier metadata is missing; cannot read repository URL or commit.",
   "+ 添加标签": "+ Add tag",
@@ -7270,4 +7268,20 @@ export const en: Dict = {
   "还没有可用账号，点下方登录 gh 或添加 PAT。": "No accounts yet. Sign in with gh or add a PAT below.",
   "这台机器还没装 GitHub CLI（gh）": "GitHub CLI (gh) is not installed on this machine",
   项目配置: "Project config",
+  // 局域网市场「技能与插件」内嵌工作台、5 芯片筛选与收藏联动。
+  直接上传: "Direct upload",
+  直传: "Direct",
+  "此条目为他人发布的直接上传包（v1）；非原发布者不能提交覆盖，如需修改请回「发布共享…」以自己名义另发。":
+    "This item is a direct-upload package (v1) published by another node. Only the original publisher can push an update; use Publish… to share your own copy.",
+  本地路径: "Local path",
+  提交更新: "Submit update",
+  本地来源: "Local source",
+  "未找到该技能的本地目录，请先刷新候选来源或确认本地目录存在。":
+    "Local skill directory not found. Refresh candidate sources or check that the directory exists.",
+  "直接上传条目（自己发布）：提交后版本自动递增为 v{p1}，局域网节点自动收敛。": (p) =>
+    `Direct-upload item (published by you): submitting increments the version to v${p.p1} and syncs across LAN peers.`,
+  "未找到该条目的本地来源路径，暂时无法提交更新。":
+    "Local source path for this item was not found; cannot submit an update yet.",
+  "将发布为 v{p1}": (p) => `Will publish as v${p.p1}`,
+  "提交更新 (v{p1})": (p) => `Submit update (v${p.p1})`,
 };

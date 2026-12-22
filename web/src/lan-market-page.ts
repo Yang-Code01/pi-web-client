@@ -13,6 +13,7 @@ import { lanE2eBody, type LanE2eNotice, type LanE2eSelection } from "./lan-marke
 import { applyLanFilter, LAN_SUBTABS, type LanFilter, type LanRowActions, type LanSub } from "./lan-market-filter.ts";
 import { closeLanFilterPopover, lanMarketMaster } from "./lan-market-master.ts";
 import type { LanE2eFilter, LanMarketE2eGroup } from "./lan-market-query.ts";
+import type { LanMarketWorkbench } from "./lan-market-workbench.ts";
 import type { LanMarketItem, LanMarketPeer, LanMarketSource } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
@@ -64,6 +65,10 @@ export interface LanMarketPageCtx {
     onDeleteGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
   };
   plugin: LanPaneFilter<LanFilter>;
+  workbench: LanMarketWorkbench;
+  isItemFav: (it: LanMarketItem) => boolean;
+  onToggleFav: (it: LanMarketItem) => void;
+  onEnsureFav: () => void;
   libraryPage: () => HTMLElement;
 }
 
@@ -230,7 +235,10 @@ function appendBanners(host: HTMLElement, ctx: LanMarketPageCtx): void {
 export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): void {
   ensureOutsidePopoverClose();
   const staleCwd = ctx.sources.loaded && ctx.sources.cwd !== ctx.cwd;
-  if (ctx.sub !== "library" && (!ctx.sources.loaded || staleCwd) && !ctx.sources.inflight) ctx.onSources();
+  if (ctx.sub !== "library") {
+    if ((!ctx.sources.loaded || staleCwd) && !ctx.sources.inflight) ctx.onSources();
+    ctx.onEnsureFav();
+  }
   const pluginItems = ctx.state.items.filter((it) => it.type !== "e2e");
   const e2eItems = ctx.state.items.filter((it) => it.type === "e2e");
 
@@ -273,11 +281,15 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
     page.append(
       lanMarketMaster({
         items: pluginItems,
-        filtered: applyLanFilter(pluginItems, ctx.plugin.filter),
+        filtered: applyLanFilter(pluginItems, ctx.plugin.filter, ctx.isItemFav),
         filter: ctx.plugin.filter,
         visible: ctx.plugin.visible,
         loading: Boolean(ctx.state.loading),
         acts,
+        sources: ctx.sources,
+        workbench: ctx.workbench,
+        isItemFav: ctx.isItemFav,
+        onToggleFav: ctx.onToggleFav,
         onChange: ctx.plugin.onChange,
         onRepaint: () => ctx.e2e.onRepaint(),
         onVisible: ctx.plugin.onVisible,

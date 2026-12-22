@@ -99,7 +99,7 @@ function handleFavorites(ctx: MarketWsContext, msg: Frame, write: boolean): void
     });
     return;
   }
-  const keys = write ? toggleMarketFavorite(msg.key, msg.on) : readMarketFavorites();
+  const keys = write ? toggleMarketFavorite(msg.key, msg.on, msg.linkedKeys) : readMarketFavorites();
   ctx.send({ type: "market.favorites", reqId, keys });
 }
 
