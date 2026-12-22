@@ -11,6 +11,7 @@ import {
   insertBetween,
   makeDefaultNext,
   mergeWorkflows,
+  plainWorkflow,
   removeNext,
   removeStep,
   uniqueId,
@@ -106,6 +107,21 @@ test("改步骤 / 去向：加分叉、设默认、去掉", () => {
   assert.deepEqual(nexts(w)[a], [c, b]);
   w = removeNext(w, a, b);
   assert.deepEqual(nexts(w)[a], [c]);
+});
+
+test("技能说明：编辑保留、空白删字段、旧流程缺字段照旧", () => {
+  let w = copyWorkflow(workflowById("matt-bug"), "x", []);
+  const id = w.steps[0].id;
+  const note = w.steps[0].skillDesc;
+  assert.ok(note && note.length > 20, "复制带走内置的技能说明");
+  assert.equal(plainWorkflow(w).steps[0].skillDesc, note, "存盘那份保留技能说明");
+  w = updateStep(w, id, { skillDesc: "第一行\n第二行" });
+  assert.equal(w.steps[0].skillDesc, "第一行\n第二行", "多行说明原样保留");
+  w = updateStep(w, id, { skillDesc: "  \n  " });
+  assert.ok(!("skillDesc" in w.steps[0]), "只有空白就当没写，删掉字段");
+  const old = { id: "o", name: "o", summary: "", steps: [{ id: "a", label: "a", desc: "" }] };
+  assert.deepEqual(workflowProblems(old), []);
+  assert.equal(plainWorkflow(old).steps[0].skillDesc, undefined, "缺字段的旧流程原样通过");
 });
 
 test("保存前检查", () => {

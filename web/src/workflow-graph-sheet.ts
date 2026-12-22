@@ -36,6 +36,7 @@ import {
 import type { SkillInfo } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
+import { skillNoteCard, skillNoteTextarea, wfBadgeText, wfNodeState } from "./workflow-graph-parts.ts";
 import type { SheetHost } from "./sheet-host.ts";
 
 /** 桥对 `workflows.save` / `workflows.delete` 的回包（同一帧 `workflows` 里带的结果字段）。 */
@@ -59,28 +60,6 @@ export interface WorkflowGraphHost {
   workflowEvidence(state: WorkflowState): Map<string, number>;
   /** 重画右栏队列里的工作流面板。 */
   renderQueue(): void;
-}
-
-/** 弹窗标题旁的来源徽标文字。 */
-function wfBadgeText(current: SourcedWorkflow, fresh: boolean): string {
-  if (fresh) return tr("新流程 · 未保存");
-  if (current.overridesBuiltin)
-    return current.origin === "global" ? tr("内置 · 已改（全局）") : tr("内置 · 已改（项目）");
-  if (current.origin === "builtin") return tr("内置");
-  return current.origin === "global" ? tr("全局") : tr("项目");
-}
-
-/** 流程图节点在当前路线上的状态：不在路线上 / 做完 / 当前 / 可跳过 / 未开始。 */
-function wfNodeState(
-  row: { done: boolean; optional?: boolean } | undefined,
-  id: string,
-  currentId: string | undefined,
-): "off" | "done" | "cur" | "opt" | "todo" {
-  if (!row) return "off";
-  if (row.done) return "done";
-  if (id === currentId) return "cur";
-  if (row.optional) return "opt";
-  return "todo";
 }
 
 export class WorkflowGraphSheet {
@@ -530,6 +509,8 @@ export class WorkflowGraphSheet {
               : tr("终点"),
           );
           detail.append(el("div", "wf-g-name", t(step.label)), el("div", "wf-g-desc", t(step.desc)), info);
+          const noteCard = skillNoteCard(step, skills, t);
+          if (noteCard) detail.append(noteCard);
         }
         const forks = workflow.steps.filter((s) => stepNextIds(workflow, s).length > 1).map((s) => t(s.label));
         const about = el("div", "wf-g-about");
@@ -619,6 +600,10 @@ export class WorkflowGraphSheet {
       desc.value = step.desc;
       desc.oninput = () => mutate(updateStep(draft().draft, step.id, { desc: desc.value }), {});
 
+      const skillDesc = skillNoteTextarea(step, (value) =>
+        mutate(updateStep(draft().draft, step.id, { skillDesc: value }), {}),
+      );
+
       const opt = el("label", "wf-switch-row");
       const optInput = el("input", "wf-switch") as HTMLInputElement;
       optInput.type = "checkbox";
@@ -628,7 +613,13 @@ export class WorkflowGraphSheet {
         mutate(updateStep(draft().draft, step.id, { optional: optInput.checked }), { graph: true });
       opt.append(el("span", "", tr("可跳过（不算进步数）")), optInput);
 
-      stepBox.append(field(tr("步骤名"), label), field(tr("用哪个技能"), popup(skill)), field(tr("说明"), desc), opt);
+      stepBox.append(
+        field(tr("步骤名"), label),
+        field(tr("用哪个技能"), popup(skill)),
+        field(tr("说明"), desc),
+        field(tr("技能说明"), skillDesc, tr("留空就不显示")),
+        opt,
+      );
 
       // 去向：第一条是默认路线；点别的设为默认，× 去掉，下拉加一条分叉。
       const nexts = stepNextIds(d.draft, step);

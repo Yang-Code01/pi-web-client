@@ -18,6 +18,7 @@ export interface StoredStep {
   id: string;
   label: string;
   desc: string;
+  skillDesc?: string;
   skill?: string;
   skills?: string[];
   optional?: boolean;
@@ -66,6 +67,8 @@ export function sanitizeWorkflow(raw: unknown): StoredWorkflow | null {
     if (!sid || seen.has(sid)) continue;
     seen.add(sid);
     const step: StoredStep = { id: sid, label: str(s.label, 80).trim() || sid, desc: str(s.desc, 2000) };
+    const note = str(s.skillDesc, 2000).trim();
+    if (note) step.skillDesc = note;
     const skill = cleanSkill(s.skill);
     if (skill) step.skill = skill;
     const extra = Array.isArray(s.skills) ? s.skills.map(cleanSkill).filter((x): x is string => !!x) : [];
