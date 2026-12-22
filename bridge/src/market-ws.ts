@@ -29,6 +29,7 @@ import {
   syncGitMirrors,
 } from "./market-git-workbench.ts";
 import { publishGitSkill } from "./market-git-publish.ts";
+import { readMarketFavorites, toggleMarketFavorite } from "./market-favorites.ts";
 
 export interface MarketWsContext {
   send: (payload: Record<string, unknown>) => void;
@@ -84,6 +85,22 @@ function handleSources(ctx: MarketWsContext, msg: Frame): void {
       error: String(e?.message ?? err),
     });
   }
+}
+
+/** 发布弹窗来源收藏：读免口令，写拒公网隧道（本地页面点星标不该弹口令）。 */
+function handleFavorites(ctx: MarketWsContext, msg: Frame, write: boolean): void {
+  const reqId = reqIdOf(msg);
+  if (write && ctx.publicReq) {
+    ctx.send({
+      type: "market.favorites",
+      reqId,
+      keys: readMarketFavorites(),
+      error: "通过公网访问时局域网市场只能查看",
+    });
+    return;
+  }
+  const keys = write ? toggleMarketFavorite(msg.key, msg.on) : readMarketFavorites();
+  ctx.send({ type: "market.favorites", reqId, keys });
 }
 
 async function handleGitConfig(ctx: MarketWsContext, msg: Frame): Promise<void> {
@@ -220,6 +237,10 @@ export async function handleMarketFrame(type: string, msg: Frame, ctx: MarketWsC
   }
   if (type === "market.sources") {
     handleSources(ctx, msg);
+    return true;
+  }
+  if (type === "market.favorites.get" || type === "market.favorites.set") {
+    handleFavorites(ctx, msg, type === "market.favorites.set");
     return true;
   }
   if (type === "market.git.config" || type === "market.git.config.set") {

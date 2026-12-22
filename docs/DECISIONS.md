@@ -12064,7 +12064,20 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `bridge/tests/notes-v2-store.mjs`、`npm run test:stateguard`、`web/tests/notes-rich-unit.mjs`（25 项）、`web/tests/md-input-unit.mjs`、`web/tests/peer-guard-unit.mjs`、`web/tests/handoff-skill-unit.mjs`、`npm run typecheck`（含 i18n / ui-style / viewport / theme / size-budget / docs:check）与 `npm run build`。
 
-## D611 台前调度归档 / 删除当前会话的落点按缩略条邻居算，不再沿用主页面 ★ 行（#1092 / 用户 2026-12-21「台前调度画面，当归档到剩下2个的时候，归档其中一个，会莫名跳出来一个其他会话」）
+## D611 局域网市场发布弹窗的候选列表加「git 发布」「收藏」两颗筛选与行内收藏星标（#1093）
+
+**背景。** 用户 2026-12-21 要在这份发布弹窗的筛选里再加两项：「git 发布项目」与「收藏」，并给列表每行追加一个可收藏的按钮。当时候选只有「全部 / 当前项目 / 其他项目 / 全局」四颗互斥芯片，候选清单的 `market.sources` 回包不带「是否已发到 git」字段，全站也没有发布候选的收藏。
+
+**决定**（经四轮 grill 逐题敲定）。
+
+- **芯片**：仍是一组互斥单选，顺序保持现有四个在前、新增在后（全部 / 当前项目 / 其他项目 / 全局 / git 发布 / 收藏）；「发布技能到 Git 载体」与「从已安装发布」两个页签共用。
+- **「git 发布」判据**：复用局域网市场页已拉的 `market.list` 清单里 `publisher` 以 `git:` 开头的条目（`id` 即仓名），不为此新增网络请求；只命中 `kind === "skill"` 的候选，`item.name` / `item.id` 与仓名忽略大小写精确匹配，扩展与 MCP 永不算；清单无 git 仓或未配 Gitea 载体时照常可点、计数 0（空态走现有「没有找到匹配的来源」）。
+- **收藏存储与粒度**：新帧 `market.favorites.get` / `market.favorites.set`（回 `market.favorites`），落桥接端 `<state>/market/favorites.json`，key 为 `kind:path`（来源物理路径原样，不自动清理失效路径，同名副本各收各的）；读免口令、写拒公网隧道（本地点星标不该弹口令），不向其他窗口广播；页面点星标先本地反转再带 `on` 写给桥（幂等，连点不打架），回包全量校准。
+- **行 UI**：每行右侧常显线性星标（`icons.ts` 的 `star`，未收藏空心 / 已收藏实心强调色），点击只切收藏不改选中；行由 `<button>` 改成 `div[role=button]` 避免按钮嵌套；在「收藏」芯片下取消收藏，该行立即消失；收藏不改排序。只做发布弹窗两个页签的列表，局域网市场页不动。
+
+**验证。** `web/tests/lan-publish-filter-unit.mjs`（六芯片 / 计数 / git 只认技能 / 收藏 key）、`bridge/tests/market-favorites-unit.mjs`（增删 / 幂等 / 脏数据）、`npm run test:market`、`npm run typecheck`、`npm run lint`。
+
+## D612 台前调度归档 / 删除当前会话的落点按缩略条邻居算，不再沿用主页面 ★ 行（#1092 / 用户 2026-12-21「台前调度画面，当归档到剩下2个的时候，归档其中一个，会莫名跳出来一个其他会话」）
 
 **问题。** 台前调度缩略条铺的是 `tree.live`（`owned && !locked && !archived`）外加合成当前行；归档 / 删除当前会话的落点却沿用 `switchAfterArchive()` / `session.gone` 里的主页面 ★ 行 `rowIds`。★ 行是本区置顶会话，里面可能有终端占用（locked）、非接管等不在缩略条里的会话，于是 `neighborAfterArchive()` 会选中条子外的会话切成当前，`liveRows()` 再把它合成进缩略条——用户看到归档掉一张卡后莫名冒出一张别的会话。
 
@@ -12076,4 +12089,3 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 台前调度下「归档当前会话」的落点可能与主页面 ★ 行的邻居不同（按用户眼前那条缩略卡算）；终端占用等不在条子里的会话不再被当邻居，需要手动点开；但交接会话归档仍会跳到接棒者（已有规则，未改）。
 
 **验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs`、`node probes/pin-delete-current.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条与 `landingOrder` 一条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
-

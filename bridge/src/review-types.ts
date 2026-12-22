@@ -15,3 +15,34 @@ export interface ReviewPick {
   /** `worktree` 模式的本地检出（绝对路径，空 = 没选）。 */
   worktree: string;
 }
+
+export type ReviewSeverity = "critical" | "high" | "medium" | "low";
+export type ReviewCategory =
+  "bug" | "security" | "performance" | "maintainability" | "test" | "style" | "documentation" | "other";
+export type ReviewMark = "accept" | "ignore" | "false-positive";
+export type ReviewRunStatus = "running" | "done" | "stopped" | "failed" | "stale";
+
+/** 没评的文件与原因（太大 / 规则排除 / 超预算 / 模型没说）。 */
+export interface ReviewSkip {
+  path: string;
+  reason: string;
+}
+
+export interface ReviewFinding {
+  /** `path + 类别 + 命中的代码片段` 的哈希：跨轮次认「还是那一条」。 */
+  key: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+  category: ReviewCategory;
+  severity: ReviewSeverity;
+  content: string;
+  existingCode: string;
+  suggestionCode: string;
+  /** `start_line: 0` = 定位不到行。 */
+  anchored: boolean;
+  state: "new" | "persisting";
+  mark: ReviewMark | "";
+  /** 哪一组跑出来的（老记录没有这一项）。 */
+  group?: number;
+}

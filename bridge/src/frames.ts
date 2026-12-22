@@ -89,6 +89,7 @@ export type ServerFrameType =
   | "mail.confirm"
   | "manage"
   | "market.changed"
+  | "market.favorites"
   | "market.git.config"
   | "market.list"
   | "market.op"
@@ -236,6 +237,8 @@ export type ClientFrameType =
   | "mail.confirm.done"
   | "manage"
   | "market.delete"
+  | "market.favorites.get"
+  | "market.favorites.set"
   | "market.git.config"
   | "market.git.config.set"
   | "market.git.publish"
@@ -344,38 +347,26 @@ export type ClientFrameType =
 // 抄的那份已经在 `OcrStatus.error` 上漂过一次（一边必填、一边可选）。
 // ---------------------------------------------------------------------------
 
-import type { ReviewMode, ReviewPick } from "./review-types.ts";
-export type { ReviewMode, ReviewPick };
-export type ReviewSeverity = "critical" | "high" | "medium" | "low";
-export type ReviewCategory =
-  "bug" | "security" | "performance" | "maintainability" | "test" | "style" | "documentation" | "other";
-export type ReviewMark = "accept" | "ignore" | "false-positive";
-export type ReviewRunStatus = "running" | "done" | "stopped" | "failed" | "stale";
-
-/** 没评的文件与原因（太大 / 规则排除 / 超预算 / 模型没说）。 */
-export interface ReviewSkip {
-  path: string;
-  reason: string;
-}
-
-export interface ReviewFinding {
-  /** `path + 类别 + 命中的代码片段` 的哈希：跨轮次认「还是那一条」。 */
-  key: string;
-  path: string;
-  startLine: number;
-  endLine: number;
-  category: ReviewCategory;
-  severity: ReviewSeverity;
-  content: string;
-  existingCode: string;
-  suggestionCode: string;
-  /** `start_line: 0` = 定位不到行。 */
-  anchored: boolean;
-  state: "new" | "persisting";
-  mark: ReviewMark | "";
-  /** 哪一组跑出来的（老记录没有这一项）。 */
-  group?: number;
-}
+import type {
+  ReviewCategory,
+  ReviewFinding,
+  ReviewMark,
+  ReviewMode,
+  ReviewPick,
+  ReviewRunStatus,
+  ReviewSeverity,
+  ReviewSkip,
+} from "./review-types.ts";
+export type {
+  ReviewCategory,
+  ReviewFinding,
+  ReviewMark,
+  ReviewMode,
+  ReviewPick,
+  ReviewRunStatus,
+  ReviewSeverity,
+  ReviewSkip,
+};
 
 /** 两家同评时并意见（D477）：「同一处」的行号容差。桥端发修复提示词、页面画轮次详细窗共用。 */
 export const MERGE_LINES = 2;
