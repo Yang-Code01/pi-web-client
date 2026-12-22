@@ -72,7 +72,12 @@ export function frontmatter(text: string): SkillFrontmatter {
   if (!src.startsWith("---")) return {};
   const end = src.indexOf("\n---", 3);
   if (end < 0) return {};
-  const lines = src.slice(3, end).split(/\r?\n/);
+  // 闭合 --- 前的最后一个字段在 CRLF 文件里带一个 \r（indexOf 停在闭合行的 \n 上），
+  // 而正则的 `.` 不匹配 \r——不剥掉会把最后一行的字段（常见是 description）读丢。
+  const lines = src
+    .slice(3, end)
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\r$/, ""));
   const out: SkillFrontmatter = {};
   for (let i = 0; i < lines.length; i++) {
     // Top-level keys only: a nested `name:` inside `metadata:` is not this skill's name.
