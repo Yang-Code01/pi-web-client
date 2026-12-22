@@ -23,7 +23,6 @@ import {
 } from "./store.ts";
 import { allBatchSummaries, batchSummary, readBatches } from "./batch.ts";
 import { cleanAll, cleanStats } from "./clean.ts";
-import { packUploadedZip } from "../market-e2e.ts";
 import { prefix } from "./bundle.ts";
 import {
   abortBatch,
@@ -83,10 +82,8 @@ interface E2eFrame {
   names?: unknown;
   /** 批量执行范围：整组（group）或当前列表（list）。 */
   scope?: unknown;
-  /** `e2e.publish` / `e2e.upload` 的分到哪个分类（D566）：jira / 其他组 / 自建的。 */
+  /** `e2e.publish` 的分到哪个分类（D566）：jira / 其他组 / 自建的。 */
   category?: unknown;
-  /** `e2e.upload`：`[{ name, b64 }]`，每个元素是一个用例包。 */
-  zips?: unknown;
 }
 
 /** 这个帧归不归我们用（`index.ts` 里那一行判据）。 */
@@ -118,7 +115,6 @@ const WRITE_FRAMES = new Set([
   "e2e.run.agent",
   "e2e.record",
   "e2e.publish",
-  "e2e.upload",
   "e2e.clean",
 ]);
 
@@ -267,7 +263,6 @@ const HANDLERS: Record<string, Handler> = {
   },
   "e2e.run.agent": (msg, ctx) => runCaseByAgent(msg, ctx),
   "e2e.publish": (msg, ctx) => publishCases(msg, ctx),
-  "e2e.upload": (msg, ctx) => uploadCases(msg, ctx),
 };
 
 /**
@@ -331,62 +326,6 @@ async function publishCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
   }
   ctx.send({ type: "e2e.published", group, total: names.length, failed });
   ctx.log(`e2e.publish ${group} ×${names.length}（失败 ${failed.length}）`);
-}
-
-/** 一个上传包的上限：base64 解码后 32 MB（与市场单文件上限呼应，但不收 400 个文件那种巨包）。 */
-const MAX_UPLOAD = 32 * 1024 * 1024;
-
-/**
- * 批量上传用例包（D566）：一次口令闸、一次回包，每一份坏包只让它自己失败。
- *
- * 上传的包**不先落库**：桥解包校验后按 `payload/<用例名>/` 重打，然后走内部 `source.kind: "zip"`
- * 的市场发布路（包根上带一份 `manifest.json`，本来就由桥生成）。
- */
-async function uploadCases(msg: E2eFrame, ctx: E2eFrameCtx): Promise<void> {
-  const publish = ctx.marketPublish;
-  if (!publish) {
-    ctx.send({ type: "e2e.error", op: "upload", message: "这个版本的桥没有市场发布口" });
-    return;
-  }
-  const list = Array.isArray(msg.zips) ? msg.zips : [];
-  if (!list.length) {
-    ctx.send({ type: "e2e.error", op: "upload", message: "没选中要上传的包" });
-    return;
-  }
-  const category = str(msg.category, 200);
-  const failed: { name: string; error: string }[] = [];
-  for (const raw of list) {
-    const bad = await uploadOne(raw, category, publish);
-    if (bad) failed.push(bad);
-  }
-  ctx.send({ type: "e2e.published", group: category, total: list.length, failed });
-  ctx.log(`e2e.upload ×${list.length}（分类 ${category || "其他组"}，失败 ${failed.length}）`);
-}
-
-/** 传一份：成功回 `null`，失败回「包名 + 原因」（单独抽出来，别让循环那边堆分支）。 */
-async function uploadOne(
-  raw: unknown,
-  category: string,
-  publish: (input: unknown) => Promise<{ ok: boolean; error?: string }>,
-): Promise<{ name: string; error: string } | null> {
-  const one = (raw && typeof raw === "object" ? raw : {}) as { name?: unknown; b64?: unknown };
-  const label = str(one.name, 200) || "（没有名字的包）";
-  try {
-    const b64 = str(one.b64);
-    if (!b64) throw new Error("这个包没有内容");
-    const zip = Buffer.from(b64, "base64");
-    if (zip.length > MAX_UPLOAD) throw new Error(`包太大（上限 ${Math.round(MAX_UPLOAD / 1024 / 1024)} MB）`);
-    const packed = packUploadedZip(zip, category);
-    const out = await publish({
-      item: {},
-      source: { kind: "zip", zipB64: packed.zip.toString("base64") },
-      scope: "global",
-      cwd: null,
-    });
-    return out.ok ? null : { name: label, error: out.error ?? "发布失败" };
-  } catch (err) {
-    return { name: label, error: (err as Error)?.message ?? String(err) };
-  }
 }
 
 /** `e2e.run` 开出去的会话 → 它跑的是哪一条（`组\u0000用例`）：会话名只有用例名，拦重复得靠它。 */

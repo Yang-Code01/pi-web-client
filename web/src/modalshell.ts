@@ -64,7 +64,7 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
   const inerted: Element[] = [];
   let shut = false;
   // id 是变量（每一扇窗自己报上来）：按 D463 的约定用标记行声明这一处动态接线覆盖了谁。
-  // dialog-geom-ids: args thinking
+  // dialog-geom-ids: args thinking lan-guide
   const geom = attachWindowGeom(opts.geomId, { back: scrim, panel: opts.panel, min: opts.min });
   const grip = geom?.grip ?? null;
 

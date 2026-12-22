@@ -11,7 +11,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { unzipSync, strFromU8 } from "fflate";
 import { writeJson } from "./paths.ts";
 import { mcpEntry } from "./market.ts";
 import { runPiCli } from "./picli.ts";
@@ -442,12 +441,11 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
 export interface PublishInput {
   item: Partial<MarketRecord>;
   source: {
-    kind: "skill" | "extension" | "mcp" | "e2e" | "zip" | "none";
+    kind: "skill" | "extension" | "mcp" | "e2e" | "none";
     path?: string;
     name?: string;
     /** `kind: "e2e"` 的组名：用例由桥自己按名字定位，不接受页面传路径。 */
     group?: string;
-    zipB64?: string;
   };
   scope: "global" | "project";
   cwd: string | null;
@@ -499,19 +497,11 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
   return { config: { mcpServers: { [name]: cfg } }, requiredVars: [...vars] };
 }
 /**
- * 来源 → 「zip 字节 + 推导字段」。内部 zip 包（供 `e2e.upload` 复用）/ MCP 片段 / 用例目录 / 技能或扩展 / 无字节各一条。
+ * 来源 → 「zip 字节 + 推导字段」。MCP 片段 / 用例目录 / 技能或扩展 / 无字节各一条。
  * 提出来当独立函数是为了 marketPublish 的圈复杂度不再往上长（那个函数已经在限额外）。
  */
 function packSource(input: PublishInput): { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> } {
   const src = input.source;
-  if (src.kind === "zip") {
-    if (!src.zipB64) throw new Error("没选 zip 文件");
-    const buf = Buffer.from(src.zipB64, "base64");
-    const mf = unzipSync(new Uint8Array(buf))["manifest.json"];
-    if (!mf) throw new Error("zip 根目录缺 manifest.json");
-    // zip 包里的发布者字段一律以本机为准，不接受写死的值（协议 §6）。
-    return { zip: buf, supplied: JSON.parse(strFromU8(mf)) as Record<string, unknown> };
-  }
   if (src.kind === "mcp") {
     if (!src.path || !src.name) throw new Error("没选 MCP 服务");
     return { zip: Buffer.alloc(0), supplied: { ...mcpFragment(src.path, src.name), delivery: "config-fragment" } };
@@ -533,7 +523,6 @@ export async function marketPublish(
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
   const status = host.view().status;
   if (!status?.nodeId) return { ok: false, error: "内网通还没起来，稍后再试" };
-  const manual = String(input.source.kind) === "zip";
   let packed: { zip: Buffer<ArrayBufferLike>; supplied: Record<string, unknown> };
   try {
     packed = packSource(input);
@@ -543,9 +532,8 @@ export async function marketPublish(
   let zip = packed.zip;
   const supplied = packed.supplied;
 
-  // 内部 zip 包（`e2e.upload`）以包里的 manifest.json 为准，调用方参数只补缺；一键发布反过来让表单覆盖推导值。
-  // 发布者 / 昵称 / 主机名 / 时间 / 版本一律不采信包里写死的值（协议 §6）。
-  const merged: Record<string, unknown> = manual ? { ...input.item, ...supplied } : { ...supplied, ...input.item };
+  // 一键发布让表单覆盖推导值；发布者 / 昵称 / 主机名 / 时间 / 版本一律不采信包里写死的值（协议 §6）。
+  const merged: Record<string, unknown> = { ...supplied, ...input.item };
   const type = (MARKET_TYPES.includes(String(merged.type)) ? merged.type : "skill") as MarketType;
   // 发布白名单故意不含 "git"：git 条目走枚举 + 双写（PR③④），不从 zip 发布流进来。
   const delivery = (

@@ -40,19 +40,7 @@ function mb(bytes: number): string {
   return `${Math.round(bytes / 1024 / 1024)} MB`;
 }
 
-/**
- * 上传的那种用例包：文件名不限 `payload/`（人手做的包常常直接把 `CASE.md` 放在根上或一层目录里）。
- * 盘符、`..`、NUL、`node_modules` 仍一律拒，返回 "" 就是「这个条目不计」。
- */
-function safeRelativeAny(name: string): string {
-  const p = name.replace(/\\/g, "/");
-  if (!p || p.endsWith("/") || p.includes("\0")) return "";
-  if (p.startsWith("/") || /^[a-zA-Z]:/.test(p)) return "";
-  if (p.split("/").includes("..") || p.includes("node_modules/")) return "";
-  return p;
-}
-
-/** 流式解包 + 限额那一段（`extractPayload` 与 `extractAnyZip` 共用）：名字怎么算由 `mapName` 定。 */
+/** 流式解包 + 限额那一段（`extractPayload` 用）：名字怎么算由 `mapName` 定。 */
 function walkZip(zip: Buffer, mapName: (name: string) => string): Map<string, Uint8Array> {
   // 用流式解包，不先 `unzipSync`：限额要按条目声明的原始大小在**解压前**挡一道（压缩比高的包
   // 否则能把内存吃光），而每条真实解出多少字节也要能核对 —— `unzipSync` 会按声明大小预分配、
@@ -111,11 +99,6 @@ export function extractPayload(zip: Buffer): Map<string, Uint8Array> {
   return walkZip(zip, safeRelative);
 }
 
-/** 上传的用例包：什么形状都收，校验与归一在 `packUploadedZip` 里做（D566）。 */
-export function extractAnyZip(zip: Buffer): Map<string, Uint8Array> {
-  return walkZip(zip, safeRelativeAny);
-}
-
 /** 按已知总长拼起来（`Buffer.concat` 只吃 Buffer，这里拿到的是 Uint8Array 片段）。 */
 function concat(chunks: Uint8Array[], size: number): Uint8Array {
   const one = new Uint8Array(size);
@@ -128,15 +111,10 @@ function concat(chunks: Uint8Array[], size: number): Uint8Array {
 }
 
 /**
- * 把一份已经在内存里的文件表打成 zip（上传的用例包要换名字重打，D566）。
- * `extra` 是放在根上的附加文件（`manifest.json`）：安装时只认 `payload/**`，它不会跟着落进用例目录。
+ * 把一份已经在内存里的文件表打成 zip（e2e 用例发布时按便携值重打，D561）。
  */
-export function zipFromFiles(
-  files: Map<string, Uint8Array>,
-  prefix = "payload/",
-  extra: Record<string, Uint8Array> = {},
-): Buffer<ArrayBufferLike> {
-  const entries: Record<string, Uint8Array> = { ...extra };
+export function zipFromFiles(files: Map<string, Uint8Array>, prefix = "payload/"): Buffer<ArrayBufferLike> {
+  const entries: Record<string, Uint8Array> = {};
   let total = 0;
   if (files.size > MAX_FILES) throw new Error(`文件太多（上限 ${MAX_FILES}）`);
   for (const [rel, data] of files) {

@@ -38,7 +38,7 @@ bytes     zipBytes         // delivery:"archive" 时为 zip 原始字节；其�
   - `delete`：写墓碑，删本机对应 blob；**不动已安装**。
   - `mirror`：安装成功后登记「见过的 published 快照 + 该版本 zip 字节」为本节点可得字节。
 - peer 只校验帧长、`manifestLen` 合理、`sha256` 为 64 位 hex、`size` 与实际 `zipBytes` 长度一致；`publisher` 必须等于本机 `nodeId`（`peer/src/config.ts:98-111`）。
-- 技能与插件页保留「从已安装发布」与「发布技能到 Git 载体」两种入口，已移除上传手工 zip 入口及 `POST /api/market/publish-zip`；`source.kind: "zip"` 仍在 bridge 内部保留，供回归用例包上传（`e2e.upload`）复用。发布者字段一律以 bridge 从本机 `/status` 读到的为准，不采信包里写死的值。
+- 技能与插件页保留「从已安装发布」与「发布技能到 Git 载体」两种入口，已移除上传手工 zip 入口及 `POST /api/market/publish-zip`；回归用例包上传（`e2e.upload`）与 `source.kind: "zip"` 也已在 D616 一并删除（用例写进库里只走 MCP 服务 `e2e`，发布在「我的用例库」点按钮）。发布者字段一律以 bridge 从本机 `/status` 读到的为准，不采信包里写死的值。
 - `market.sources` 的发布候选技能除当前项目与全局目录外，还扫描本机工作区列表里的其他项目根（`scope: "other"`，带 `project` / `projectPath`），避免发布弹窗只能选当前项目和全局。
 
 ## 4. `GET /market/manifest` 响应

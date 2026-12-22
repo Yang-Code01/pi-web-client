@@ -6183,30 +6183,77 @@ export const en: Dict = {
   "期望：{p1}": "Expected: {p1}",
   "跑完把结果告诉我。": "Tell me the result when you're done.",
 
-  // D566 局域网市场 →「回归用例」子页：分类、上传用例包。
+  // D566 局域网市场 →「回归用例」子页：分类、发布。
   技能与插件: "Skills & plugins",
   我的用例库: "My case library",
   其他组: "Other groups",
   上传: "Upload",
-  上传回归用例包: "Upload regression case packages",
-  "上传用例包…": "Upload case packages…",
-  "先选一个 .zip": "Pick a .zip first",
   "搜索用例名、期望、发布者…": "Search case name, expectation, publisher…",
   新分类的名字: "New category name",
   给新分类起个名字: "Give the new category a name",
   这个分类下还没有回归用例: "No regression cases in this category yet",
-  用例包: "Case package",
   "＋ 新建分类…": "+ New category…",
   "发到哪个分类？": "Publish to which category?",
   "分类决定别人在「局域网市场 → 回归用例」里在哪一格看到它。默认 jira；不是票号就选其他组。":
     "The category decides where others find it under LAN market → Regression cases. jira by default; pick another group when the group name is not a ticket.",
-  通过公网访问时只能看: "Read-only when reached through the tunnel",
-  "正在上传 {p1} 个用例包…": (p) => `Uploading ${p.p1} case ${Number(p.p1) === 1 ? "package" : "packages"}…`,
-  "已上传 {p1} 个用例包": (p) => `Uploaded ${p.p1} case ${Number(p.p1) === 1 ? "package" : "packages"}`,
-  "选 .zip 传到市场：包里放 CASE.md 与 case.json，可以平铺，也可以套一层目录":
-    "Upload .zip files to the market: each holds CASE.md and case.json, flat or one folder deep",
-  "选 .zip 传到市场：包里放 CASE.md 与 case.json（可以平铺，也可以套一层目录）。传上去的是市场条目，本机库里不会多一份。":
-    "Pick .zip files to upload: each package holds CASE.md and case.json (flat or one folder deep). What lands in the market is a market entry — your local library stays untouched.",
+  // D616 回归用例市场的「流程说明」弹窗（上传用例包已删，用例由 AI 经 MCP 写入库里再发布）。
+  流程说明: "Guide",
+  "回归用例市场怎么用：AI 写用例 → 发布 → 同事安装 → 用例库执行":
+    "How the regression case market works: AI writes → publish → install → run in your library",
+  回归用例市场怎么用: "How the regression case market works",
+  "AI 写用例 → 发布 → 安装 → 到用例库执行": "AI writes → publish → install → run in the library",
+  流程说明正文: "Guide content",
+  "这一页只负责「看和装」：用例由 AI 经 MCP 服务 e2e 写进「我的用例库」，再由你发布到市场；同事点「安装」后，用例进他自己的「我的用例库」，在那里执行。":
+    'This page is only for browsing and installing: AI writes cases into "My case library" through MCP server e2e, then you publish them to the market; when a colleague clicks Install, the cases go into their own "My case library" and run there.',
+  "AI 写用例": "AI writes cases",
+  "经 MCP 服务 e2e 存进「我的用例库」": 'Saved to "My case library" via MCP server e2e',
+  发布到市场: "Publish to market",
+  "在「我的用例库」点「发布」或「发布整组」，选分类":
+    'Click Publish or Publish group in "My case library" and pick a category',
+  同事安装: "Colleagues install",
+  "在市场按分类浏览，点「安装」或「安装整组」": "Browse by category and click Install or Install group",
+  用例库执行: "Run in My case library",
+  "到「我的用例库」自动执行或交给 agent 做": 'Run automatically or hand it to the agent from "My case library"',
+  "让 AI 写用例，再发到市场": "Let AI write cases, then publish them to the market",
+  "在对话里对 AI 说一句话，它就会用 MCP 服务 e2e 把用例写进「我的用例库」。存好后回到「我的用例库」，点右栏的「发布」或中栏底部「发布整组」，选分类（默认 jira，可新建）。可以直接复制下面这段，把 <组名>、<分类> 换成你的：":
+    'Tell AI in the chat, and it writes the cases into "My case library" through MCP server e2e. Then open "My case library", click Publish in the right pane or Publish group at the bottom of the middle pane, and pick a category (jira by default; you can create one). You can copy the text below and replace <组名> and <分类> with your own:',
+  "用 e2e MCP 把这批回归用例存进我的用例库（组名：<组名>，分类：<分类>）。自动用例用 bundle 收齐脚本和测试环境。存好后告诉我，我去「插件 → 局域网市场 → 我的用例库」发布到回归用例市场。":
+    "Use the e2e MCP to save these regression cases to My case library (group: <组名>, category: <分类>). Bundle the scripts and test environment for automated cases. When done, tell me so I can publish them to the regression case market from Plugins → LAN market → My case library.",
+  复制指令: "Copy prompt",
+  可复制的指令: "Copyable prompt",
+  '技术细节：AI 先调 mcp({ server: "e2e" }) 发现工具，再用 e2e_save_case 保存；自动用例用 bundle 随包收齐脚本、框架、锁定依赖和 bundle.environment 测试环境；回包的 portable.ok 为 false 时按 hint 改完再存。':
+    'Details: AI first calls mcp({ server: "e2e" }) to discover tools, then saves with e2e_save_case; automated cases use a bundle to ship scripts, framework, locked dependencies and the bundle.environment test environment; if the reply has portable.ok=false, fix it per hint and save again.',
+  "同事在市场里浏览、安装": "Colleagues browse and install in the market",
+  "市场按顶部分类胶囊（全部 / jira / 其他组 / 自建分类）、关键字和排序筛选。左栏按发布者 + 组名聚合，中栏按前置依赖排好顺序，右栏看期望、命令与发布者。点右栏「安装」或中栏底部「安装整组（N 条）」，用例就进他的「我的用例库」，页面会提示一键跳过去执行。":
+    'Filter by category pills (All / jira / Other groups / custom categories), keyword and sort. The left pane groups by publisher + group name, the middle pane orders cases by prerequisites, and the right pane shows expectation, command and publisher. Click Install in the right pane or Install group (N) at the bottom of the middle pane; the cases enter their "My case library" and a one-click jump to run them appears.',
+  "在「我的用例库」执行": 'Run them in "My case library"',
+  "市场不提供直接执行入口。到「我的用例库」点「自动执行」或「交给 agent 做」，跑完自动记一笔结果（pass / fail / blocked）；执行记录、产物与批量记录都在库页对应弹窗里看。":
+    'The market has no direct run button. Open "My case library" and click Run or Hand to the agent; results are recorded automatically (pass / fail / blocked), and run records, artifacts and batch records are in the library dialogs.',
+  "安装来的用例如果 cwd 在你机器上不存在（那是发布者的路径），右栏会标「这台机器上没有」，执行时会落到当前会话目录。":
+    "If an installed case's cwd does not exist on your machine (it is the publisher's path), the right pane says \"Not on this machine\" and running falls back to the current session directory.",
+  "组、子组与前置依赖": "Groups, subgroups and prerequisites",
+  "组 = 发布者 + 组名：同名组从不同人发来是两组，互不覆盖。":
+    "Group = publisher + group name: same-named groups from different people are separate and do not overwrite each other.",
+  "子组：同一组里按 suite 字段再分子组。": "Subgroups: within a group, cases are split by the suite field.",
+  "前置依赖：中栏按 dependsOn 排顺序，行上标「前置 · N 条依赖」「依赖 #K」。":
+    'Prerequisites: the middle pane orders by dependsOn, marking rows with "Prerequisite · N dependents" and "Depends on #K".',
+  "「安装整组（N 条）」一次装齐全组；只有自己发布的组才有「删除整组」。":
+    '"Install group (N)" installs the whole group at once; only groups you published have "Delete group".',
+  "右栏单条动作：安装 / 更新 / 卸载 / 删除。":
+    "Single-case actions in the right pane: Install / Update / Uninstall / Delete.",
+  为什么会被拒发: "Why publishing can be rejected",
+  "命令或脚本里写了本机绝对路径（如 C:/…、/c/…）：发布前会换成 <cwd> / <case>，换不掉就拒发。":
+    "The command or script contains a local absolute path (such as C:/… or /c/…): before publishing these become <cwd> / <case>, and anything that cannot be rewritten is rejected.",
+  "旧包还带着 profile：不再支持，把账号、密码、数据库配置并进 bundle.environment 后再存。":
+    "Old packages still carrying profile are no longer supported; merge accounts, passwords and database settings into bundle.environment and save again.",
+  "e2e_save_case 回包 portable.ok=false：保存时就按 hint 改好，别等发布才被拒。":
+    "e2e_save_case replies with portable.ok=false: fix it per hint while saving instead of waiting for publishing to reject it.",
+  "市场装来的包不是沙箱，脚本以当前用户权限运行；只安装信任的来源。":
+    "Packages installed from the market are not sandboxes and scripts run with your user permissions; install only sources you trust.",
+  "只安装信任的来源：独立目录不是沙箱，脚本以当前用户权限运行。":
+    "Install only trusted sources: independent folders are not sandboxes and scripts run with your user permissions.",
+  "浏览器不给复制：已选中，按 Ctrl+C 拿走": "Browser blocked copying: text is selected — press Ctrl+C to copy",
+
   多选引用: "Select multiple",
   全选已加载的文件: "Select everything loaded",
   勾选: "Select",

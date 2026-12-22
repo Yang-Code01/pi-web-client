@@ -1,6 +1,6 @@
 /**
  * 局域网市场这一页的装配（D566 / D571 / Variant A 统一主从）：
- * 单行顶栏（分段子页签 + 在线节点气泡 + 刷新 + 按需发布/上传）+ 满高内容框。
+ * 单行顶栏（分段子页签 + 在线节点气泡 + 刷新 + 按需发布 / 流程说明）+ 满高内容框。
  *
  * 从 `ext-manager.ts` 搬出来（D498 行数棘轮）：那边只留 `paintLanMarket()` 的一层转调，
  * 状态、请求、安装动作仍在 `ExtManager`；这里只决定「这一刻画哪一块」。
@@ -10,6 +10,7 @@ import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { pushEscLayer } from "./modal.ts";
 import { lanE2eBody, type LanE2eNotice, type LanE2eSelection } from "./lan-market-e2e.ts";
+import { openLanGuide } from "./lan-market-guide.ts";
 import { applyLanFilter, LAN_SUBTABS, type LanFilter, type LanRowActions, type LanSub } from "./lan-market-filter.ts";
 import { closeLanFilterPopover, lanMarketMaster } from "./lan-market-master.ts";
 import type { LanE2eFilter, LanMarketE2eGroup } from "./lan-market-query.ts";
@@ -59,7 +60,6 @@ export interface LanMarketPageCtx {
     onGoLibrary: (group?: string, name?: string) => void;
     onChange: () => void;
     onRepaint: () => void;
-    onUpload: (items: LanMarketItem[]) => void;
     onInstallGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
     onDeleteGroup: (group: LanMarketE2eGroup, items: LanMarketItem[]) => void;
   };
@@ -192,21 +192,22 @@ function buildTopBar(ctx: LanMarketPageCtx, pluginCount: number, e2eCount: numbe
     refresh.onclick = () => ctx.onRefresh();
     bar.append(refresh);
 
-    const action = el("button", "btn primary");
-    action.type = "button";
-    action.disabled = ctx.acts.ro || Boolean(ctx.busy);
     if (ctx.sub === "e2e") {
-      const e2eItems = ctx.state.items.filter((it) => it.type === "e2e");
-      action.title = ctx.acts.ro
-        ? tr("通过公网访问时只能看")
-        : tr("选 .zip 传到市场：包里放 CASE.md 与 case.json，可以平铺，也可以套一层目录");
-      action.append(icon("arrowUp", { size: 14 }), el("span", "", tr("上传用例包…")));
-      action.onclick = () => ctx.e2e.onUpload(e2eItems);
+      // D616：上传用例包已删（用例由 AI 经 MCP 写进库里），位置换成「流程说明」。只读也能看。
+      const guide = el("button", "btn");
+      guide.type = "button";
+      guide.title = tr("回归用例市场怎么用：AI 写用例 → 发布 → 同事安装 → 用例库执行");
+      guide.append(icon("book", { size: 14 }), el("span", "", tr("流程说明")));
+      guide.onclick = () => openLanGuide({ onGoLibrary: () => ctx.e2e.onGoLibrary() });
+      bar.append(guide);
     } else {
+      const action = el("button", "btn primary");
+      action.type = "button";
+      action.disabled = ctx.acts.ro || Boolean(ctx.busy);
       action.append(icon("arrowUp", { size: 14 }), el("span", "", tr("发布共享…")));
       action.onclick = () => ctx.onOpenPublish();
+      bar.append(action);
     }
-    bar.append(action);
   }
   return bar;
 }
@@ -258,7 +259,6 @@ export function paintLanMarketPage(host: HTMLElement, ctx: LanMarketPageCtx): vo
         ro: acts.ro,
         onChange: ctx.e2e.onChange,
         onRepaint: ctx.e2e.onRepaint,
-        onUpload: () => ctx.e2e.onUpload(e2eItems),
         onInstallGroup: ctx.e2e.onInstallGroup,
         onDeleteGroup: ctx.e2e.onDeleteGroup,
       }),
