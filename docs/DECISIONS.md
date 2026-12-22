@@ -12089,3 +12089,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 台前调度下「归档当前会话」的落点可能与主页面 ★ 行的邻居不同（按用户眼前那条缩略卡算）；终端占用等不在条子里的会话不再被当邻居，需要手动点开；但交接会话归档仍会跳到接棒者（已有规则，未改）。
 
 **验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs`、`node probes/pin-delete-current.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条与 `landingOrder` 一条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
+
+## D613 gh 多账号工具 Dialog：合并入口、本机按仓库根绑定、AI 动态感知与 HTTPS git 凭证对齐（用户 2026-12-22）
+
+**问题。** 右侧代码评审里原有的 `gh` 状态条只显示 `gh auth status` 的第 1 个账号（`accounts[0]`），不支持查看全部账号/额度/权限、不能新增登录或登出；评审面板下拉只能做会话级临时切换；设工作区默认原本写 `<cwd>/.pi/settings.json`（容易误提交污染仓库），也没有通知会话里的 AI 账号已切换。
+
+**决定。**
+- **UI 形态（原型拍板 A dialog）**：合并评审面板里原有的 `gh` 状态条与 `跟随工作区` 下拉为唯一紧凑身份按钮（`renderGhIdentityButton`），点击打开居中模态 `GhAccountsDialog`；`GithubPanel` 顶部账号 chip 复用同一 dialog，不往主顶栏/输入栏加常驻入口。
+- **独立模块控制体积**：桥端新增 `bridge/src/github-accounts.ts` 与 `bridge/src/github-git-cred.ts`，前端新增 `web/src/gh-accounts-api.ts`、`web/src/gh-accounts-dialog.ts` / `.css`，让 `github.ts`、`sessions.ts`、`review.ts`、`review-panel.ts`、`api.ts` 保持在 `size-budget.json` 上限内。
+- **工作区默认不写仓库、按仓库根共享**：写入本机 `<state>/github/accounts.json` 的 `workspace` 表，键经 `git rev-parse --path-format=absolute --git-common-dir` 归一化（主检出与所有 worktree 共享，非 git 目录退回精确路径）；旧 `.pi/settings.json` 仍作只读兜底。评审仓 ≠ 会话目录时，面板提示并绑定评审仓库根。
+- **全局默认与系统 CLI 解耦**：「设全局默认」只写 `~/.pi/agent/settings.json` 的 `githubAccount`；「设为系统 gh active」独立按钮按需执行 `gh auth switch --user`。
+- **详情按需拉取与 AI 感知**：`GET /api/github/account-detail` 仅查当前生效账号（`x-oauth-scopes` + `rate_limit`），缓存 2 分钟；新增扩展 `bridge/ext/github-context.ts` 在每轮 `before_agent_start` 注入 `pi-web-github` 动态系统提示段（切换后注明「已从 A 切换为 B」）。
+- **HTTPS git 凭证对齐（可回退）**：在 `sessions.ts` 通过 `GIT_CONFIG_*` 追加临时 `credential.https://github.com.helper`，回环口一次一取令牌（不进环境变量）；设 `PI_WEB_GIT_CRED_ALIGN=0` 可退回仅 `gh` 壳与代码评审注入令牌。
+
+**验证。** `bridge/tests/github-accounts-unit.mjs`、`web/tests/gh-accounts-unit.mjs`、`git credential fill` 回环实测、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run size-budget`、`npm run docs:check`。

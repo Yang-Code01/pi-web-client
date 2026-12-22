@@ -55,6 +55,7 @@ import { e2eMcpInfo } from "./e2e/mcp.ts";
 import { forgetSession } from "./artifacts.ts";
 import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
+import { gitCredEnv } from "./github-accounts.ts";
 import {
   agentDir,
   ensureDir,
@@ -157,12 +158,11 @@ function askNudgePath(): string {
   return process.env.PI_WEB_ASK_NUDGE_EXT ?? path.join(EXT_DIR, "ask-nudge.ts");
 }
 
-/** 邮箱工具（`mail_*`）：和预览工具一样只挂网页会话 —— 终端里的 pi 没有邮箱面板可确认。 */
+/** 邮箱工具（`mail_*`）：仅挂网页会话。 */
 function mailToolPath(): string {
   return process.env.PI_WEB_MAIL_TOOL ?? path.join(EXT_DIR, "mail.ts");
 }
-
-/** 工作流合约：每轮把「现在在哪一步」注入系统提示词，并在收尾前做一次软纠偏。 */
+/** 工作流合约：每轮注入「现在在哪一步」并软纠偏。 */
 function workflowGuardPath(): string {
   return process.env.PI_WEB_WORKFLOW_GUARD ?? path.join(EXT_DIR, "workflow-guard.ts");
 }
@@ -203,7 +203,7 @@ function githubPathEnv(): Record<string, string> {
     return {};
   }
   const key = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
-  return { [key]: `${dir}${path.delimiter}${process.env[key] ?? ""}` };
+  return { [key]: `${dir}${path.delimiter}${process.env[key] ?? ""}`, ...gitCredEnv() };
 }
 
 export interface ApprovalRequest {
@@ -1665,7 +1665,7 @@ export class Session extends EventEmitter {
     // 邮箱：读、写、发用户的邮箱。发送前的确认由桥推给正在看这个会话的页面，不走审批弹窗。
     args.push("-e", mailToolPath());
     // 工作流合约：始终挂上；没有 hint 文件时它什么都不做（终端会话 / 没开工作流的网页会话）。
-    args.push("-e", workflowGuardPath());
+    args.push("-e", workflowGuardPath(), "-e", path.join(EXT_DIR, "github-context.ts"));
     args.push("-e", path.join(EXT_DIR, "rms.ts")); // 本机管理那颗「启动 RMS」的 agent 版
     const cwd = opts.cwd || this.state.cwd || process.cwd();
     // D370: RPC 里 ask 等同 never，网页又弹不了提示 —— 没保存决定的目录会被静默丢掉项目配置。

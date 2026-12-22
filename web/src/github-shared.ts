@@ -19,7 +19,30 @@ export interface GhSessionAccount {
   login: string;
   kind: "gh" | "pat";
   /** 这个账号是怎么选出来的（界面上说人话用）。 */
-  source: "session" | "project" | "global" | "active" | "pat-only" | "none";
+  source: "session" | "workspace" | "project" | "global" | "active" | "pat-only" | "none";
+}
+
+export interface GhAccountDetail {
+  login: string;
+  kind: "gh" | "pat";
+  name: string;
+  avatarUrl: string;
+  htmlUrl: string;
+  scopes: string[];
+  scopesKind: "classic" | "fine-grained" | "none";
+  rateLimit: { remaining: number; limit: number; resetAt: number } | null;
+  fetchedAt: number;
+  cached: boolean;
+}
+
+export function ghSourceLabel(source?: string): string {
+  if (source === "session") return tr("会话临时");
+  if (source === "workspace") return tr("工作区默认");
+  if (source === "project") return tr("项目配置");
+  if (source === "global") return tr("全局默认");
+  if (source === "active") return tr("gh active");
+  if (source === "pat-only") return tr("PAT");
+  return tr("未登录");
 }
 
 export interface GithubStateView {
@@ -28,9 +51,15 @@ export interface GithubStateView {
   gh: boolean;
   ghState: "no-gh" | "logged-out" | "ok";
   ghError: string;
+  ghVersion?: string;
+  ghPath?: string | null;
+  gitAlign?: boolean;
   accounts: GhAccountView[];
   /** 存过 PAT 的登录名（与 accounts 去重后仍单独给一份，界面据此打标）。 */
   pats: string[];
+  workspaceRoot?: string | null;
+  workspaceAccount?: string | null;
+  globalAccount?: string | null;
   session: GhSessionAccount | null;
   repo: string | null;
   readonly: boolean;

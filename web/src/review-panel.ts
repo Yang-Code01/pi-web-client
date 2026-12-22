@@ -46,6 +46,7 @@ import { pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { rememberReviewModel } from "./modelgroups.ts";
 import { BranchSheet } from "./branchsheet.ts";
 import { type GhCardActions, GhSetupStore } from "./gh-setup.ts";
+import { GhAccountsDialog } from "./gh-accounts-dialog.ts";
 import { GithubPanel } from "./github-panel.ts";
 import { type QueueTab } from "./ask-tab.ts";
 import { type ServerFrameType } from "./frames.ts";
@@ -96,6 +97,7 @@ export interface ReviewHost {
   readonly modelSheet: ModelSheet;
   newSessionWith: (text: string, name?: string) => void;
   openFromList: (id: string) => void;
+  openGithubPanel?: () => void;
   overlay: (node: HTMLElement, kind?: SurfaceKind, opts?: SurfaceOpts) => void;
   prefill: (text: string, name?: string) => void;
   readonly queueTab: "needs" | "exec" | "browser" | "review" | "workflow";
@@ -150,50 +152,25 @@ export class ReviewPanel {
    */
   private reviewMainCheckout = "";
 
-  /** 「重新核对」等着结果：那颗钮先灰着（每点一下都是一次绕开缓存的 `ls-remote`）。 */
   private reviewTipsBusy = false;
-
   private reviewTipsTimer: number | null = null;
-
-  /** 一个会话同时最多几条（桥发来的上限）；缺省 2，跟桥上的 MAX_RUNS_PER_SESSION 对齐。 */
   private reviewCap = 2;
-
   reviewOcr: ReviewOcr | null = null;
-
   private reviewInstalling = false;
-
   private reviewInstallLog: string[] = [];
-
   private reviewError = "";
-
   private reviewNotGit = false;
-
-  /** 默认「GitHub PR」：从 PR 里挑一个来评是主要用法。 */
   private reviewMode: ReviewMode = "pr";
-
-  /** `worktree` 模式选中的本地检出（绝对路径，空 = 还没选）。 */
   private reviewWorktree = "";
-
-  /** 本仓库在盘的检出（`gitRefs()` 带回的主检出 + worktree）。 */
   private reviewCheckouts: { path: string; branch: string }[] = [];
-
-  /** 分支名册给的主干（`origin/HEAD` / `origin/main`）：worktree 模式默认拿它当对照分支。 */
   private reviewDefaultBase = "main";
-
   private reviewBase = "main";
-
   private reviewTarget = "HEAD";
-
   private reviewCommit = "";
-
   private reviewPr = "";
-
   private reviewPrQuery = "";
-
   private reviewPrMenu = false;
-
   private reviewSheet: ReviewSheet | null = null;
-
   private reviewPrSheet: PrSheet | null = null;
 
   /** 「PR 信息」dialog 的数据（按号缓存一次；点开时才拉）。 */
@@ -209,25 +186,12 @@ export class ReviewPanel {
 
   private reviewPrsAt = 0;
 
-  /**
-   * 评审按哪个 gh 账号查 PR：多账号机器上「机器 gh 登的是谁」与「这个会话该用谁」常常不是
-   * 一个人，私有仓换个号就是 `Could not resolve to a Repository`（#17545）。
-   *
-   * 存的是**人显式选的那个**（`accounts.json` 的会话映射，空 = 跟随工作区）。实际查询用的是哪个
-   * 号在 `reviewAccountUsed` 里 —— 两者混用的话，下拉会永远停在具体账号上，「跟随工作区」选不中。
-   */
   private reviewAccount = "";
-
-  /** 按当前设置**实际**用的号（会话 → 工作区 → 全局 → gh active）：只用来把号写给人看。 */
   reviewAccountUsed = "";
-
-  /** 能切到的账号（`githubApi.state()` 那份，带「有没有存 PAT」）。 */
   reviewAccounts: { login: string; pat: boolean }[] = [];
-
-  /** 上面那份是按哪个会话/目录问的：面板重画很频繁，不能每次都打一遍桥。 */
   reviewAccountsFor = "";
-
-  /** 本仓库在 GitHub 上的 `owner/name`（桥从 origin 认出来的），用来比对粘贴的链接。 */
+  private reviewGhMeta = { source: "", ghVersion: "", ghInstalled: true, workspaceRoot: "" };
+  private ghDialog: GhAccountsDialog | null = null;
   private reviewRemoteRepo = "";
 
   /**
@@ -809,10 +773,15 @@ export class ReviewPanel {
         if (this.reviewAccountsFor !== key) return;
         const pats = state.pats ?? [];
         this.reviewAccounts = (state.accounts ?? []).map((a) => ({ login: a.login, pat: pats.includes(a.login) }));
-        // `state.session` 是**解析结果**（会话 → 工作区 → 全局 → gh active）：拆成「人选的」与「实际用的」。
         const pair = ghAccountPair(state.session ?? null);
         this.reviewAccount = pair.account;
         this.reviewAccountUsed = pair.accountUsed;
+        this.reviewGhMeta = {
+          source: state.session?.source ?? "",
+          ghVersion: state.ghVersion ?? "",
+          ghInstalled: Boolean(state.gh),
+          workspaceRoot: state.workspaceRoot ?? "",
+        };
         if (this.host.queueTab === "review") this.host.renderQueue();
       })
       .catch(() => {
@@ -821,15 +790,41 @@ export class ReviewPanel {
       });
   }
 
+  private reloadAfterGhAccount(): void {
+    this.reviewPrs = [];
+    this.reviewPrsAsked = "";
+    this.reviewPrsAt = 0;
+    this.reviewPrError = "";
+    this.reviewPrInfo = { number: 0, info: null, error: "" };
+    this.reviewAccountsFor = "";
+    this.loadReviewAccounts();
+    const dir = this.reviewRepoDir();
+    if (dir) this.loadPullRequests(dir);
+    void this.host.githubPanel?.reload();
+    this.host.renderQueue();
+  }
+  openGhDialog(): void {
+    this.ghDialog ??= new GhAccountsDialog({
+      sessionId: () => this.host.currentId ?? "",
+      targetCwd: () => this.reviewDir(),
+      sessionCwd: () => this.host.session?.cwd ?? "",
+      ghCard: () => this.host.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
+      ghActions: () => this.host.ghCardActions(),
+      toast: (msg, err) => this.host.flashToast(msg, Boolean(err), err ? 6000 : 2400),
+      onChanged: () => this.reloadAfterGhAccount(),
+      openGithubPanel: this.host.openGithubPanel,
+    });
+    this.ghDialog.open();
+  }
+  syncGhDialog(): void {
+    this.ghDialog?.syncSetup();
+  }
+
   renderReviewPanel(): HTMLElement {
     this.syncReviewSession();
-    // 装 gh / 登录 gh 的状态只问一次；之后靠 gh.setup.status 帧（桥在装完 / 登录完会广播）。
     this.host.ghSetup.ensure();
     const dir = this.reviewDir();
-    // 账号下拉要用它：评审按会话账号查 PR，不把号摆出来又只能猜（#17545）。
     this.loadReviewAccounts();
-    // 换过会话 / 第一次进这一页：问一次桥。放在这里是因为面板可能是「记住上次页签」直接打开的，
-    // 那一路不会走 selectQueueTab()。
     if (dir && !this.askReview(dir) && !this.reviewOcr && this.reviewRetryTimer === null) {
       // ocr 那一帧丢了（桥重启、页面重连、连接刚建就被打断）：面板会永远停在「正在读评审状态」。
       // 页面重连后不会有人再触发重画，所以这里挂一次定时补问，而不是等下一次 render。
@@ -940,13 +935,25 @@ export class ReviewPanel {
       installLog: this.reviewInstallLog,
       markLabels: { accept: tr("接受"), ignore: tr("忽略"), "false-positive": tr("误报") },
       severityLabels: { critical: tr("严重"), high: tr("高"), medium: tr("中"), low: tr("低") },
-      // 同一组动作直接给面板：不再在 ReviewActions 里再抄一份（评审 #33）。
       ghActions: this.host.ghCardActions(),
+      ghButton: {
+        accountUsed: this.reviewAccountUsed,
+        source: this.reviewGhMeta.source,
+        accountCount: this.reviewAccounts.length,
+        ghInstalled: this.reviewGhMeta.ghInstalled || Boolean(this.host.ghSetup.setup?.installed),
+        ghVersion: this.reviewGhMeta.ghVersion || (this.host.ghSetup.setup?.version ?? ""),
+        externalRepo: Boolean(
+          this.reviewPin &&
+          this.host.session?.cwd &&
+          this.reviewPin.toLowerCase() !== this.host.session.cwd.toLowerCase(),
+        ),
+        onClick: () => this.openGhDialog(),
+      },
       auto: autoPanelInput(
         this.reviewAuto,
         this.autoGate(),
         this.autoCanEdit(),
-        modeLabel(this.reviewAuto?.config.mode || this.reviewMode),
+        modeLabel(this.reviewAuto?.config.mode ?? this.reviewMode),
         this.host.currentId,
         (msg) => this.host.send(msg),
         () => this.openAutoSettings(),
@@ -1027,24 +1034,13 @@ export class ReviewPanel {
         if (dir) this.loadPullRequests(dir);
       },
       onAccount: (login) => {
-        const sessionId = this.host.currentId ?? "";
-        if (!sessionId) return;
-        // 存的是**会话级**映射（与 GitHub 面板同一份）：评审那边按它取令牌（`sessionGhAccount`）。
+        const sid = this.host.currentId ?? "";
+        if (!sid) return;
         void githubApi
-          .setAccount(sessionId, login)
-          .then(async () => {
+          .setAccount(sid, login)
+          .then(() => {
             this.reviewAccount = login;
-            // 换了号，旧列表与详情属于上一个账号：全部作废，按新号重拉一次。
-            this.reviewPrs = [];
-            this.reviewPrsAsked = "";
-            this.reviewPrsAt = 0;
-            this.reviewPrError = "";
-            this.reviewPrInfo = { number: 0, info: null, error: "" };
-            this.reviewAccountsFor = "";
-            this.loadReviewAccounts();
-            const dir = this.reviewRepoDir();
-            if (dir) this.loadPullRequests(dir);
-            this.host.renderQueue();
+            this.reloadAfterGhAccount();
           })
           .catch((err) => this.host.flashToast(errText(err), true, 8000));
       },
@@ -1121,7 +1117,7 @@ export class ReviewPanel {
     const run = this.reviewActiveRun();
     return {
       repo: this.reviewRemoteRepo || this.reviewRepo || this.reviewDir(),
-      pr: run?.pr || Number(this.reviewPr) || 0,
+      pr: run?.pr ?? (Number(this.reviewPr) || 0),
       prTitle: run?.prTitle ?? "",
       prHead: run?.prHead ?? "",
       prBase: run?.prBase ?? "",
@@ -1534,7 +1530,7 @@ export class ReviewPanel {
     const code = finding?.existingCode ?? "";
     // 工作区模式比的是「工作区 vs HEAD」，提交模式比的是「这条提交 vs 父提交」——
     // 都别拿对照分支硬套，否则 diff 是空的、跳过去只剩一句「两边没有差异」。
-    const base = run?.mode === "commit" || run?.mode === "workspace" ? "" : run?.mergeBase || this.reviewBase;
+    const base = run?.mode === "commit" || run?.mode === "workspace" ? "" : (run?.mergeBase ?? this.reviewBase);
     const commit = run?.mode === "commit" ? run.to : "";
     const worktree = run?.mode === "workspace";
     const open = (sheet: BranchSheet) => void sheet.openDiffAt({ base, commit, worktree, path, line, code });

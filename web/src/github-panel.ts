@@ -62,6 +62,8 @@ export interface GithubPanelHost {
   /** 「gh 没就绪」那张卡（D428）：数据和动作都由 app 的 store 给，面板不认识桥。 */
   ghCard?(): GhCardData | null;
   ghActions?: GhCardActions;
+  /** 点击顶部账号 chip 打开统一的居中 gh 工具 Dialog。 */
+  openGhAccounts?(): void;
   onClose?(): void;
 }
 
@@ -359,6 +361,10 @@ export class GithubPanel {
     chip.title = session ? tr("会话账号：{p1}", { p1: sourceLabel(session) }) : tr("还没有可用的 GitHub 账号");
     chip.onclick = (ev) => {
       ev.stopPropagation();
+      if (this.host.openGhAccounts) {
+        this.host.openGhAccounts();
+        return;
+      }
       this.toggleMenu(chip);
     };
     return chip;
