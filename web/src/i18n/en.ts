@@ -5704,6 +5704,35 @@ export const en: Dict = {
   "蓝色实线 = 当前路线；虚线 = 可选的另一条路。点节点看说明。":
     "Solid blue = current route; dashed = an alternative route. Click a node for details.",
   "说明 · 流程图": "About · Flow",
+  留空就不显示: "Leave empty to hide it",
+  "grill-with-docs 用一轮轮追问把想法逼到清楚：逐个敲定边界、取舍和失败情形，直到没有含糊的地方；过程中把定下来的术语与决定当场写进项目词汇表或决策记录，不等到最后再补文档。":
+    "grill-with-docs grills the idea until it is clear through round after round of questions: nail down boundaries, trade-offs, and failure cases until nothing is vague; terms and decisions settled along the way go straight into the project glossary or decision log instead of waiting for docs at the end.",
+  "prototype 做一个用完就扔的原型来回答一个具体问题：逻辑或状态模型拿不准就做可点的单页演示，界面观感拿不准就做几个结构差异明显的变体；不进正式代码，只留下验证过的结论。":
+    "prototype builds a throwaway prototype to answer one specific question: if the logic or state model is uncertain, build a clickable single-page demo; if the look is uncertain, build several structurally different variants; nothing lands in production code — only the validated conclusion stays.",
+  "to-spec 把当前对话里已经谈定的内容直接整理成规格：复述问题与方案，列出用户故事、实施决定、测试决定与不在范围内的事；不再访谈，只汇总已有结论，并发布到项目的 issue 追踪器。":
+    "to-spec turns what has already been settled in the conversation directly into a spec: restates the problem and solution, lists user stories, implementation decisions, testing decisions, and out-of-scope items; no new interview, just synthesis — and publishes it to the project issue tracker.",
+  "to-tickets 把计划、规格或对话拆成一组纵向切片的票：每张票独立可交付、可验证，并写明它被哪些票阻塞；发到配置好的 issue 追踪器，作为后续按任务图并行实现的入口。":
+    "to-tickets breaks a plan, spec, or conversation into a set of vertical-slice tickets: each ticket is independently deliverable and verifiable, and declares which tickets block it; published to the configured issue tracker as the entry point for parallel, task-graph implementation.",
+  "implement 按规格或票把工作做出来：先读清目标与测试接缝，用测试守住行为（红→绿循环），小步提交并在完成前核对验证结果；规格没写清的地方先确认再动手。":
+    "implement carries out the work in the spec or tickets: read the goal and testing seams first, guard behavior with tests (the red→green loop), commit in small steps, and verify before finishing; ask first wherever the spec is unclear.",
+  "implement-spec 把 to-spec 与 to-tickets 的产出整份实现：在一条集成分支上按票的阻塞关系排出前沿，逐票交给实现子代理（各自隔离 worktree）并合并回来，全部完成后统一做双轴 code-review、修复并收尾 PR。":
+    "implement-spec implements the full output of to-spec and to-tickets: on a single integration branch it orders the frontier by ticket dependencies, hands each ticket to an implementer sub-agent (each in its own isolated worktree), merges them back, then runs a two-axis code-review, fixes findings, and finishes the PR.",
+  "code-review 从固定基点开始做两轴评审：一轴对照仓库的编码规范（含异味基线），一轴对照原始规格或 issue；两轴由并行子代理分别跑完，再按 Standards / Spec 分开列出问题，不混在一起排序。":
+    "code-review reviews the changes since a fixed point along two axes: one against the repo's coding standards (including a smell baseline), one against the original spec or issue; parallel sub-agents run the two axes and findings are reported separately under Standards / Spec rather than re-ranked together.",
+  "pr 用来写一份简洁的 PR 正文：按模板给出 Summary（图、diff 草图或目录树）、Evidence（改前改后的截图或测试输出）与 Merge Danger（门与影响半径）；retro 则读这次会话的原始记录，从导航、自动检查、编码规范、工具开销等类别找改进工作环境的候选，交给你决定。":
+    "pr writes a concise PR body: following the template it gives Summary (a diagram, diff sketch, or tree), Evidence (before/after screenshots or test output), and Merge Danger (door and blast radius); retro reads the session's primary records to find candidate environment improvements across navigation, automated checks, coding standards, tool economy, and more, then presents them for you to decide.",
+  "grill-me 用一轮轮追问把计划和设计压到没有偷懒的假设：每轮问清边界与取舍，直到双方要实现的东西理解一致；只做访谈，不写文档也不开始实现。":
+    "grill-me grills the plan or design through round after round of questions until no lazy assumption survives: every round settles boundaries and trade-offs until both sides share the same understanding; it only interviews — it neither writes docs nor starts implementing.",
+  "diagnosing-bugs 是一套对付难 bug 与性能回退的诊断循环：先复现并保留证据，再按假设与实验逐步收窄范围，找到根因后才改代码；改完用回归测试与验证证明修好了。":
+    "diagnosing-bugs is a diagnosis loop for hard bugs and performance regressions: reproduce and keep evidence first, then narrow down through hypotheses and experiments, and only change code once the root cause is found; regression tests and verification prove the fix.",
+  "tdd 是红→绿循环的参考规范：先写一个在既定接缝上失败的测试，再写刚好让它变绿的最小实现；只测公开接口上的行为，一次一个纵向切片，重构留给评审阶段。":
+    "tdd is the reference for the red→green loop: write a failing test at an agreed seam first, then write the minimal implementation that turns it green; test only behavior through public interfaces, one vertical slice at a time, and leave refactoring to the review stage.",
+  "pr 用来写一份简洁的 PR 正文：按模板给出 Summary（图、diff 草图或目录树）、Evidence（改前改后的截图或测试输出）与 Merge Danger（门与影响半径），少写铺垫，术语用项目词汇表。":
+    "pr writes a concise PR body: following the template it gives Summary (a diagram, diff sketch, or tree), Evidence (before/after screenshots or test output), and Merge Danger (door and blast radius), with minimal preamble and terms from the project glossary.",
+  "improve-codebase-architecture 扫描代码库里的架构摩擦点，提出把浅模块加深的候选项并生成可视化报告；你选定一项后，它再用一轮追问把方案打磨清楚，目标是可测试性与 AI 可导航性。":
+    "improve-codebase-architecture scans the codebase for architectural friction and proposes deepening candidates that turn shallow modules deep, rendered as a visual report; once you pick one, it grills the plan in a round of questions, aiming for testability and AI-navigability.",
+  "codebase-design 提供设计深模块的共同词汇：围绕小接口背后的大量行为、干净的接缝与通过接口可测试来讨论模块设计；在需要定接口、找接缝或重构模块时当作参考词典使用。":
+    "codebase-design supplies shared vocabulary for designing deep modules: lots of behavior behind a small interface, at a clean seam, testable through that interface; use it as a reference dictionary when defining interfaces, finding seams, or restructuring modules.",
   "{p1} 副本": "{p1} copy",
   "不绑技能，自己写说明": "No skill — write your own description",
   保存位置: "Save location",

@@ -5283,6 +5283,36 @@ body.pin-dragging {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.wf-g-skill-desc {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 0.5px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.wf-g-skill-desc-cap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.wf-g-skill-desc-cap code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--sunken);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+.wf-g-skill-desc-body {
+  margin: 6px 0 0;
+  color: var(--muted, var(--text));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .wf-g-about {
   display: grid;
   gap: 6px;

@@ -364,6 +364,23 @@ try {
   await page.locator('.wf-graph-sheet .wf-g-node[data-step="review"]').click();
   const from = await page.locator(".wf-graph-sheet .wf-g-info").innerText();
   ok(from.includes("实现") && from.includes("并行实现"), `点汇合点：来自两条路 ${JSON.stringify(from)}`);
+  await page.locator('.wf-graph-sheet .wf-g-node[data-step="spec"]').click();
+  const skillCard = page.locator(".wf-graph-sheet .wf-g-skill-desc");
+  ok((await skillCard.count()) === 1, "有技能说明的步在右栏画出一张卡片");
+  const cardText = (await skillCard.count()) ? await skillCard.innerText() : "";
+  ok(
+    cardText.includes("to-spec") && cardText.includes("把当前对话里已经谈定"),
+    `卡片含技能名与说明：${JSON.stringify(cardText)}`,
+  );
+  const cardOrder = await page.locator(".wf-graph-sheet .wf-g-detail").evaluate((detail) => {
+    const info = detail.querySelector(".wf-g-info");
+    const card = detail.querySelector(".wf-g-skill-desc");
+    const about = detail.parentElement?.querySelector(".wf-g-about");
+    if (!info || !card || !about) return false;
+    const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return after(info, card) && after(card, about);
+  });
+  ok(cardOrder, "技能说明卡片在信息表下方、「关于流程」上方");
   const boxes = await page.$$eval(".wf-graph-sheet .wf-g-node", (nodes) =>
     nodes.map((n) => {
       const r = n.getBoundingClientRect();
@@ -402,6 +419,11 @@ try {
   ok(skillSel === "tdd", `新步选中、skill 是 tdd：${skillSel}`);
   await page.locator('.wf-graph-sheet [data-act="wf-ed-label"]').fill("测试先行");
   await page.locator('.wf-graph-sheet [data-act="wf-ed-label"]').blur();
+  const noteInput = page.locator('.wf-graph-sheet [data-act="wf-ed-skilldesc"]');
+  ok((await noteInput.count()) === 1, "编辑器有技能说明输入框");
+  const NOTE_TEXT = "测试先行的技能说明：先写失败的测试，再让它变绿。";
+  await noteInput.fill(NOTE_TEXT);
+  await noteInput.blur();
   ok((await page.locator('.wf-graph-sheet [data-act="wf-restore"]').count()) === 0, "内置还没存，不出现「还原内置」");
   await page.locator(".wf-graph-sheet").screenshot({ path: path.join(OUT, "workflow-edit.png") });
   const saveBtn = page.locator('.wf-graph-sheet [data-act="wf-save"]');
@@ -419,6 +441,7 @@ try {
     !!ins && ins.label === "测试先行" && ins.next?.[0] === "implement",
     `新步在拆成票与实现之间：${JSON.stringify(ins)}`,
   );
+  ok(ins?.skillDesc === NOTE_TEXT, `保存带上技能说明：${JSON.stringify(ins?.skillDesc)}`);
   ok(tk?.next?.includes(ins?.id) && !tk?.next?.includes("implement"), `拆成票改指向新步：${JSON.stringify(tk?.next)}`);
   await until(
     async () => (await page.locator('.wf-graph-sheet [data-act="wf-mode-view"][aria-checked="true"]').count()) === 1,
@@ -426,6 +449,10 @@ try {
     "back to view",
   );
   ok((await page.locator(".wf-graph-sheet .wf-g-badge").innerText()).includes("已改"), "徽标变成「内置·已改」");
+  await page.locator(`.wf-graph-sheet .wf-g-node[data-step="${ins?.id}"]`).click();
+  const savedCardCount = await page.locator(".wf-graph-sheet .wf-g-skill-desc").count();
+  const savedCard = savedCardCount ? await page.locator(".wf-graph-sheet .wf-g-skill-desc").innerText() : "";
+  ok(savedCard.includes("测试先行的技能说明"), `保存后查看态显示新技能说明：${JSON.stringify(savedCard)}`);
   await page.locator(".wf-graph-sheet .sheet-head .btn").click();
   await until(async () => (await page.locator(".wf-graph-sheet").count()) === 0, 8000, "graph sheet closed 2");
   ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 8, "面板按改过的流程画（多出一步）");
@@ -436,6 +463,26 @@ try {
 
   // 还原内置：删项目里的覆盖，回到 7 步
   await page.locator('[data-act="wf-edit"]').click();
+  await page.waitForSelector('.wf-graph-sheet [data-act="wf-restore"]');
+  // 空步骤（没写技能说明）：查看态不画技能说明卡片。
+  await page.locator('.wf-graph-sheet [data-act="wf-plus-spec>tickets"]').click();
+  await page.waitForSelector(".wf-skill-menu .wf-skill-item.blank");
+  await page.locator(".wf-skill-menu .wf-skill-item.blank").click();
+  await sleep(120);
+  const saveBtn2 = page.locator('.wf-graph-sheet [data-act="wf-save"]');
+  ok(!(await saveBtn2.isDisabled()), "插空步骤后保存可点");
+  await saveBtn2.click();
+  await until(async () => SAVES.length === 2, 8000, "save blank step");
+  const blank = SAVES[1].workflow.steps.find((s) => s.label === "新步骤");
+  ok(!!blank && !("skillDesc" in blank), `空步骤默认不带技能说明：${JSON.stringify(blank)}`);
+  await until(
+    async () => (await page.locator('.wf-graph-sheet [data-act="wf-mode-view"][aria-checked="true"]').count()) === 1,
+    8000,
+    "back to view after blank",
+  );
+  await page.locator(`.wf-graph-sheet .wf-g-node[data-step="${blank?.id}"]`).click();
+  ok((await page.locator(".wf-graph-sheet .wf-g-skill-desc").count()) === 0, "没写技能说明的步不画卡片");
+  await page.locator('.wf-graph-sheet [data-act="wf-mode-edit"]').click();
   await page.waitForSelector('.wf-graph-sheet [data-act="wf-restore"]');
   page.once("dialog", (d) => void d.accept());
   await page.locator('.wf-graph-sheet [data-act="wf-restore"]').click();

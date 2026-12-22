@@ -65,6 +65,24 @@ test("内置工作流与步骤顺序", () => {
   assert.equal(DEFAULT_WORKFLOW_ID, "matt-main");
 });
 
+test("内置流程每一步都有技能说明，同一组技能在不同流程里说法一致", () => {
+  const bySet = new Map();
+  for (const workflow of WORKFLOWS) {
+    for (const step of workflow.steps) {
+      const note = step.skillDesc?.trim() ?? "";
+      assert.ok(note, `${workflow.id}/${step.id} 缺技能说明`);
+      assert.ok(note.length > 20, `${workflow.id}/${step.id} 的技能说明太短`);
+      const skills = stepSkills(step);
+      for (const skill of skills) assert.ok(note.includes(skill), `${workflow.id}/${step.id} 没提到技能 ${skill}`);
+      if (!skills.length) continue;
+      const key = [...skills].sort().join("+");
+      const seen = bySet.get(key);
+      if (seen) assert.equal(note, seen, `${key} 在不同流程里说明不一致`);
+      else bySet.set(key, note);
+    }
+  }
+});
+
 test("分叉：默认走 next[0]，显式选择才换路", () => {
   assert.deepEqual(stepNextIds(main, main.steps[0]), ["prototype", "spec", "implement"]);
   assert.deepEqual(

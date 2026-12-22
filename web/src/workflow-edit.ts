@@ -171,6 +171,7 @@ export function updateStep(workflow: Workflow, id: string, patch: Partial<Omit<W
       const next = { ...s, ...patch };
       if (!next.skill) delete next.skill;
       if (!next.optional) delete next.optional;
+      if (!next.skillDesc?.trim()) delete next.skillDesc;
       return next;
     }),
   };

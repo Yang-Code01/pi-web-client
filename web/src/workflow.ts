@@ -14,6 +14,8 @@ export interface WorkflowStep {
   /** 中文原文即 i18n 键，渲染处包 `tr()`。 */
   label: string;
   desc: string;
+  /** 这一步的技能说明（多行中文）：右栏展开成一张小卡片，留空就不显示。 */
+  skillDesc?: string;
   /** 主动完成后要插进输入框的技能（`/skill:<name> `）。 */
   skill?: string;
   /** 任一技能跑过都算这一步有证据（收尾那种一步含两个技能的）。 */
@@ -45,6 +47,8 @@ export const WORKFLOWS: readonly Workflow[] = [
         label: "拷问需求",
         desc: "把想法和边界问清，决定当场写进文档",
         skill: "grill-with-docs",
+        skillDesc:
+          "grill-with-docs 用一轮轮追问把想法逼到清楚：逐个敲定边界、取舍和失败情形，直到没有含糊的地方；过程中把定下来的术语与决定当场写进项目词汇表或决策记录，不等到最后再补文档。",
         next: ["prototype", "spec", "implement"],
       },
       {
@@ -52,6 +56,8 @@ export const WORKFLOWS: readonly Workflow[] = [
         label: "可运行原型",
         desc: "需要看到或摸到答案时先做一版；可跳过",
         skill: "prototype",
+        skillDesc:
+          "prototype 做一个用完就扔的原型来回答一个具体问题：逻辑或状态模型拿不准就做可点的单页演示，界面观感拿不准就做几个结构差异明显的变体；不进正式代码，只留下验证过的结论。",
         optional: true,
         next: ["spec"],
       },
@@ -60,6 +66,8 @@ export const WORKFLOWS: readonly Workflow[] = [
         label: "写规格",
         desc: "PRD：目标、非目标、验收标准",
         skill: "to-spec",
+        skillDesc:
+          "to-spec 把当前对话里已经谈定的内容直接整理成规格：复述问题与方案，列出用户故事、实施决定、测试决定与不在范围内的事；不再访谈，只汇总已有结论，并发布到项目的 issue 追踪器。",
         next: ["tickets", "implement"],
       },
       {
@@ -67,14 +75,26 @@ export const WORKFLOWS: readonly Workflow[] = [
         label: "拆成票",
         desc: "每张票可独立交付、可独立验证",
         skill: "to-tickets",
+        skillDesc:
+          "to-tickets 把计划、规格或对话拆成一组纵向切片的票：每张票独立可交付、可验证，并写明它被哪些票阻塞；发到配置好的 issue 追踪器，作为后续按任务图并行实现的入口。",
         next: ["implement", "implement-spec"],
       },
-      { id: "implement", label: "实现", desc: "一轮一票：TDD → 自检 → 提交", skill: "implement", next: ["review"] },
+      {
+        id: "implement",
+        label: "实现",
+        desc: "一轮一票：TDD → 自检 → 提交",
+        skill: "implement",
+        skillDesc:
+          "implement 按规格或票把工作做出来：先读清目标与测试接缝，用测试守住行为（红→绿循环），小步提交并在完成前核对验证结果；规格没写清的地方先确认再动手。",
+        next: ["review"],
+      },
       {
         id: "implement-spec",
         label: "并行实现",
         desc: "票多时按任务图并行实现，再统一评审",
         skill: "implement-spec",
+        skillDesc:
+          "implement-spec 把 to-spec 与 to-tickets 的产出整份实现：在一条集成分支上按票的阻塞关系排出前沿，逐票交给实现子代理（各自隔离 worktree）并合并回来，全部完成后统一做双轴 code-review、修复并收尾 PR。",
         next: ["review"],
       },
       {
@@ -82,9 +102,18 @@ export const WORKFLOWS: readonly Workflow[] = [
         label: "评审与修复",
         desc: "实现会自动调 code-review；看结论并修掉问题",
         skill: "code-review",
+        skillDesc:
+          "code-review 从固定基点开始做两轴评审：一轴对照仓库的编码规范（含异味基线），一轴对照原始规格或 issue；两轴由并行子代理分别跑完，再按 Standards / Spec 分开列出问题，不混在一起排序。",
         next: ["ship"],
       },
-      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
+      {
+        id: "ship",
+        label: "PR + 复盘",
+        desc: "开 PR；合入后记下这次学到什么",
+        skills: ["pr", "retro"],
+        skillDesc:
+          "pr 用来写一份简洁的 PR 正文：按模板给出 Summary（图、diff 草图或目录树）、Evidence（改前改后的截图或测试输出）与 Merge Danger（门与影响半径）；retro 则读这次会话的原始记录，从导航、自动检查、编码规范、工具开销等类别找改进工作环境的候选，交给你决定。",
+      },
     ],
   },
   {
@@ -97,17 +126,36 @@ export const WORKFLOWS: readonly Workflow[] = [
         label: "快速拷问",
         desc: "把目标和边界问清，不再单独写规格",
         skill: "grill-me",
+        skillDesc:
+          "grill-me 用一轮轮追问把计划和设计压到没有偷懒的假设：每轮问清边界与取舍，直到双方要实现的东西理解一致；只做访谈，不写文档也不开始实现。",
         next: ["implement"],
       },
-      { id: "implement", label: "实现", desc: "直接做，过程中用测试守住", skill: "implement", next: ["review"] },
+      {
+        id: "implement",
+        label: "实现",
+        desc: "直接做，过程中用测试守住",
+        skill: "implement",
+        skillDesc:
+          "implement 按规格或票把工作做出来：先读清目标与测试接缝，用测试守住行为（红→绿循环），小步提交并在完成前核对验证结果；规格没写清的地方先确认再动手。",
+        next: ["review"],
+      },
       {
         id: "review",
         label: "评审与修复",
         desc: "实现会自动调 code-review；看结论并修掉问题",
         skill: "code-review",
+        skillDesc:
+          "code-review 从固定基点开始做两轴评审：一轴对照仓库的编码规范（含异味基线），一轴对照原始规格或 issue；两轴由并行子代理分别跑完，再按 Standards / Spec 分开列出问题，不混在一起排序。",
         next: ["ship"],
       },
-      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
+      {
+        id: "ship",
+        label: "PR + 复盘",
+        desc: "开 PR；合入后记下这次学到什么",
+        skills: ["pr", "retro"],
+        skillDesc:
+          "pr 用来写一份简洁的 PR 正文：按模板给出 Summary（图、diff 草图或目录树）、Evidence（改前改后的截图或测试输出）与 Merge Danger（门与影响半径）；retro 则读这次会话的原始记录，从导航、自动检查、编码规范、工具开销等类别找改进工作环境的候选，交给你决定。",
+      },
     ],
   },
   {
@@ -115,10 +163,38 @@ export const WORKFLOWS: readonly Workflow[] = [
     name: "Matt Pocock · 修 bug",
     summary: "先复现再改；测试先行，PR 说清根因。",
     steps: [
-      { id: "diagnose", label: "诊断", desc: "先复现、找证据，再改代码", skill: "diagnosing-bugs" },
-      { id: "tdd", label: "测试先行", desc: "先写会失败的测试，再让它变绿", skill: "tdd" },
-      { id: "review", label: "评审与修复", desc: "看回归风险与测试覆盖；有问题就修", skill: "code-review" },
-      { id: "ship", label: "PR", desc: "小步提交，说明根因与验证", skill: "pr" },
+      {
+        id: "diagnose",
+        label: "诊断",
+        desc: "先复现、找证据，再改代码",
+        skill: "diagnosing-bugs",
+        skillDesc:
+          "diagnosing-bugs 是一套对付难 bug 与性能回退的诊断循环：先复现并保留证据，再按假设与实验逐步收窄范围，找到根因后才改代码；改完用回归测试与验证证明修好了。",
+      },
+      {
+        id: "tdd",
+        label: "测试先行",
+        desc: "先写会失败的测试，再让它变绿",
+        skill: "tdd",
+        skillDesc:
+          "tdd 是红→绿循环的参考规范：先写一个在既定接缝上失败的测试，再写刚好让它变绿的最小实现；只测公开接口上的行为，一次一个纵向切片，重构留给评审阶段。",
+      },
+      {
+        id: "review",
+        label: "评审与修复",
+        desc: "看回归风险与测试覆盖；有问题就修",
+        skill: "code-review",
+        skillDesc:
+          "code-review 从固定基点开始做两轴评审：一轴对照仓库的编码规范（含异味基线），一轴对照原始规格或 issue；两轴由并行子代理分别跑完，再按 Standards / Spec 分开列出问题，不混在一起排序。",
+      },
+      {
+        id: "ship",
+        label: "PR",
+        desc: "小步提交，说明根因与验证",
+        skill: "pr",
+        skillDesc:
+          "pr 用来写一份简洁的 PR 正文：按模板给出 Summary（图、diff 草图或目录树）、Evidence（改前改后的截图或测试输出）与 Merge Danger（门与影响半径），少写铺垫，术语用项目词汇表。",
+      },
     ],
   },
   {
@@ -126,20 +202,71 @@ export const WORKFLOWS: readonly Workflow[] = [
     name: "Matt Pocock · 架构",
     summary: "先找该加深的模块，再定接口；实现按票推进。",
     steps: [
-      { id: "scan", label: "找深化点", desc: "从调用点看哪些模块该合并或加深", skill: "improve-codebase-architecture" },
-      { id: "design", label: "设计接口", desc: "先定接口与缝，再写实现", skill: "codebase-design" },
+      {
+        id: "scan",
+        label: "找深化点",
+        desc: "从调用点看哪些模块该合并或加深",
+        skill: "improve-codebase-architecture",
+        skillDesc:
+          "improve-codebase-architecture 扫描代码库里的架构摩擦点，提出把浅模块加深的候选项并生成可视化报告；你选定一项后，它再用一轮追问把方案打磨清楚，目标是可测试性与 AI 可导航性。",
+      },
+      {
+        id: "design",
+        label: "设计接口",
+        desc: "先定接口与缝，再写实现",
+        skill: "codebase-design",
+        skillDesc:
+          "codebase-design 提供设计深模块的共同词汇：围绕小接口背后的大量行为、干净的接缝与通过接口可测试来讨论模块设计；在需要定接口、找接缝或重构模块时当作参考词典使用。",
+      },
       {
         id: "prototype",
         label: "可运行原型",
         desc: "接口拿不准时先做一版；可跳过",
         skill: "prototype",
+        skillDesc:
+          "prototype 做一个用完就扔的原型来回答一个具体问题：逻辑或状态模型拿不准就做可点的单页演示，界面观感拿不准就做几个结构差异明显的变体；不进正式代码，只留下验证过的结论。",
         optional: true,
       },
-      { id: "spec", label: "写规格", desc: "把目标与非目标写清楚", skill: "to-spec" },
-      { id: "tickets", label: "拆成票", desc: "按可独立验证的切片拆", skill: "to-tickets" },
-      { id: "implement", label: "实现", desc: "一轮一票，保持可运行", skill: "implement" },
-      { id: "review", label: "评审与修复", desc: "看接口是否变浅、测试是否够；有问题就修", skill: "code-review" },
-      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后复盘设计债", skills: ["pr", "retro"] },
+      {
+        id: "spec",
+        label: "写规格",
+        desc: "把目标与非目标写清楚",
+        skill: "to-spec",
+        skillDesc:
+          "to-spec 把当前对话里已经谈定的内容直接整理成规格：复述问题与方案，列出用户故事、实施决定、测试决定与不在范围内的事；不再访谈，只汇总已有结论，并发布到项目的 issue 追踪器。",
+      },
+      {
+        id: "tickets",
+        label: "拆成票",
+        desc: "按可独立验证的切片拆",
+        skill: "to-tickets",
+        skillDesc:
+          "to-tickets 把计划、规格或对话拆成一组纵向切片的票：每张票独立可交付、可验证，并写明它被哪些票阻塞；发到配置好的 issue 追踪器，作为后续按任务图并行实现的入口。",
+      },
+      {
+        id: "implement",
+        label: "实现",
+        desc: "一轮一票，保持可运行",
+        skill: "implement",
+        skillDesc:
+          "implement 按规格或票把工作做出来：先读清目标与测试接缝，用测试守住行为（红→绿循环），小步提交并在完成前核对验证结果；规格没写清的地方先确认再动手。",
+      },
+      {
+        id: "review",
+        label: "评审与修复",
+        desc: "看接口是否变浅、测试是否够；有问题就修",
+        skill: "code-review",
+        skillDesc:
+          "code-review 从固定基点开始做两轴评审：一轴对照仓库的编码规范（含异味基线），一轴对照原始规格或 issue；两轴由并行子代理分别跑完，再按 Standards / Spec 分开列出问题，不混在一起排序。",
+      },
+      {
+        id: "ship",
+        label: "PR + 复盘",
+        desc: "开 PR；合入后复盘设计债",
+        skills: ["pr", "retro"],
+        skillDesc:
+          "pr 用来写一份简洁的 PR 正文：按模板给出 Summary（图、diff 草图或目录树）、Evidence（改前改后的截图或测试输出）与 Merge Danger（门与影响半径）；retro 则读这次会话的原始记录，从导航、自动检查、编码规范、工具开销等类别找改进工作环境的候选，交给你决定。",
+      },
     ],
   },
 ];
