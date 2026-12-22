@@ -8086,8 +8086,8 @@ export class App {
   }
 
   /**
-   * 「交给 agent → 新开会话」：会话建好之后才填（见 case "session"）。
-   * #487：`name` 直接落到面板的名字框里，面板一关就没，不需要额外的待填状态。
+   * 「交给 agent → 新开会话」与内网通 PR 卡交接：会话建好之后才填（见 case "session"）。
+   * #487：`name` / `cwd` 直接落进弹层名字框与默认目录，面板一关就没，不需要额外的待填状态。
    */
   private newSessionWith(text: string, name?: string, cwd?: string): void {
     // 先开面板再记待填文字：newSheet.open() 头一句 sheet.begin("new") 会调 closeSheet()，清掉上一次的

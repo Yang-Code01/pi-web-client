@@ -1,5 +1,7 @@
 import { tr } from "./i18n/index.ts";
 import { cleanReviewRequest, REVIEW_FRAME, takeReviewDeepLink, type ReviewRequest } from "./peer/review-handoff.ts";
+import { joinHeadline, pullHeadline, repoHeadline } from "./review-headline.ts";
+import { dirBaseName } from "./wsmanage.ts";
 
 /**
  * 主界面这一侧的跨页动作：内网通（`/peer` 那份文档）喊话，主界面接住。
@@ -12,14 +14,15 @@ import { cleanReviewRequest, REVIEW_FRAME, takeReviewDeepLink, type ReviewReques
  *
  * 「代码评审」在聊天里是同一页的右栏页签，跨页时得先找到**那个仓库**的会话：评审只在会话目录里跑
  * （桥的 `pr_foreign_repo` 会拒掉别仓的号，D399 记过同类错数据）。所以这里只按仓库名挑会话，
- * 挑不到就明说，不硬塞给当前会话 —— 评到别的仓库，比不评更难发现。
+ * 挑不到就弹标准新会话层（默认名 `RV-<分支>`、预填 `/skill:code-review`，只填不发），
+ * 不硬塞给当前会话 —— 评到别的仓库，比不评更难发现。
  *
  * 为什么单独成模块：`app.ts` 顶着 D498 的行数预算（`size-budget.json`），跨页这套逻辑搬进来就超。
  */
-/** 新会话弹层的预设：默认名、默认目录（空串 = 弹层原有默认）、建好后落进输入框的预填文案。 */
+/** 新会话弹层的预设：默认名、可选默认目录（缺省 / 空 = 弹层原有默认）、建好后落进输入框的预填文案。 */
 export interface ReviewSessionPreset {
   name: string;
-  cwd: string;
+  cwd?: string;
   prefill: string;
 }
 
@@ -59,6 +62,18 @@ export interface HandoffSession {
   scratch?: boolean;
 }
 
+/** 仓库名最后一段（小写）：`acme/Widgets` → `widgets`。 */
+function repoLeaf(repo: string): string {
+  return (
+    String(repo ?? "")
+      .trim()
+      .split("/")
+      .pop() ?? ""
+  )
+    .trim()
+    .toLowerCase();
+}
+
 /**
  * 挑一个能评这个 PR 的会话：目录名（`cwd` 的最后一节）跟仓库名对得上，`acme/widgets` → `…/widgets`。
  *
@@ -71,17 +86,9 @@ export function pickReviewSession(
   currentId: string,
   repo: string,
 ): HandoffSession | null {
-  const name = (repo.split("/").at(-1) ?? "").trim().toLowerCase();
+  const name = repoLeaf(repo);
   if (!name) return null;
-  const base = (cwd: string): string =>
-    (
-      cwd
-        .trim()
-        .replace(/[\\/]+$/, "")
-        .split(/[\\/]/)
-        .at(-1) ?? ""
-    ).toLowerCase();
-  const hits = sessions.filter((s) => s.cwd && !s.scratch && base(s.cwd) === name);
+  const hits = sessions.filter((s) => s.cwd && !s.scratch && dirBaseName(s.cwd).toLowerCase() === name);
   if (hits.length === 0) return null;
   const current = hits.find((s) => s.id === currentId);
   if (current) return current;
@@ -94,31 +101,25 @@ export function defaultReviewSessionName(branch: string, number: number): string
   return head ? `RV-${head}` : `RV-#${number}`;
 }
 
+export interface ReviewDirSources {
+  workspaces?: readonly string[];
+  recentCwds?: readonly string[];
+  sessions: readonly HandoffSession[];
+}
+
+/** 原始 head 分支：`branch` 优先（fork 也保留），旧帧没有它才退回 fork-safe 的 `head`。 */
+function rawBranch(req: Pick<ReviewRequest, "branch" | "head">): string {
+  return (req.branch || req.head || "").trim();
+}
+
 /**
  * 新会话弹层的默认工作目录：按仓库名最后一段找路径末节相同的目录（忽略大小写、尾分隔符）。
  * 优先级：工作区组目录 → 最近用过的目录 → 所有会话的 cwd（更新时间倒序，含已归档）。
  */
-export function pickReviewDir(
-  input: { workspaces?: readonly string[]; recentCwds?: readonly string[]; sessions: readonly HandoffSession[] },
-  repo: string,
-): string | null {
-  const want = (
-    String(repo ?? "")
-      .split("/")
-      .pop() ?? ""
-  )
-    .trim()
-    .toLowerCase();
+export function pickReviewDir(input: ReviewDirSources, repo: string): string | null {
+  const want = repoLeaf(repo);
   if (!want) return null;
-  const leaf = (p: string): string =>
-    (
-      String(p ?? "")
-        .trim()
-        .replace(/[\\/]+$/, "")
-        .split(/[\\/]/)
-        .pop() ?? ""
-    ).toLowerCase();
-  const hit = (dir: string | undefined): dir is string => Boolean(dir && leaf(dir) === want);
+  const hit = (dir: string | undefined): dir is string => Boolean(dir && dirBaseName(dir).toLowerCase() === want);
   for (const dir of input.workspaces ?? []) if (hit(dir)) return dir;
   for (const dir of input.recentCwds ?? []) if (hit(dir)) return dir;
   const byTime = [...input.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
@@ -128,19 +129,14 @@ export function pickReviewDir(
 
 /**
  * 建好新会话后预填进输入框的文案（只填不发）：`/skill:code-review` + 空行 + 评审抬头 + PR URL。
- * 抬头沿用右栏评审「交给 AI 修」那一套格式与 i18n 键；拿不到的字段按原规则省略或用 ? 占位。
+ * 抬头与右栏评审「交给 AI 修」共用同一套格式与 i18n 键；拿不到的字段按原规则省略或用 ? 占位。
  */
 export function reviewPrefillText(req: ReviewRequest): string {
-  const repo = req.repo;
-  const title = (req.title ?? "").trim() ? ` ${req.title.trim()}` : "";
-  const head = (req.branch || req.head || "").trim();
-  const base = (req.base ?? "").trim();
-  const refs = head || base ? tr("（{p1} → {p2}）", { p1: head || "?", p2: base || "?" }) : "";
-  const where = [
-    tr("仓库：{p1}", { p1: repo }),
-    tr("PR #{p1}{p2}{p3}", { p1: String(req.number), p2: title, p3: refs }),
-  ].join(tr("；"));
-  return `/skill:code-review\n\n${where}\nhttps://github.com/${repo}/pull/${req.number}`;
+  const where = joinHeadline([
+    repoHeadline(req.repo),
+    pullHeadline({ pr: req.number, title: req.title, head: rawBranch(req), base: req.base }),
+  ]);
+  return `/skill:code-review\n\n${where}\nhttps://github.com/${req.repo}/pull/${req.number}`;
 }
 
 /** 提示该挂多久：要人照着做的那句留久一点，成功回执短一点。 */
@@ -159,8 +155,8 @@ export function takeReviewRequest(host: PeerHandoffHost, raw: Partial<ReviewRequ
   if (!target) {
     const cwd = pickReviewDir({ workspaces: host.workspaceDirs(), recentCwds: host.recentCwds(), sessions }, req.repo);
     host.openReviewSession({
-      name: defaultReviewSessionName(req.branch || req.head, req.number),
-      cwd: cwd ?? "",
+      name: defaultReviewSessionName(rawBranch(req), req.number),
+      ...(cwd ? { cwd } : {}),
       prefill: reviewPrefillText(req),
     });
     return;
@@ -206,17 +202,11 @@ export function consumeReviewDeepLink(): Partial<ReviewRequest> | null {
 
 /**
  * 装上监听：记录包（#508）、交给评审（#961），以及独立标签页带来的深链。
- * 深链要等会话列表回来才能挑会话，所以是轮询，不是当场就做。
+ * 深链要等桥连上、首帧 hello（含会话列表）到达才接手，所以是轮询，不是当场就做。
  */
-interface PeerMessageData {
+interface PeerMessageData extends Partial<ReviewRequest> {
   t?: string;
   id?: string;
-  repo?: string;
-  number?: number;
-  head?: string;
-  title?: string;
-  base?: string;
-  branch?: string;
   peer?: string;
   cwd?: string;
 }
@@ -242,16 +232,7 @@ function handlePeerFrame(host: PeerHandoffHost, ev: MessageEvent): void {
   if (!d) return;
   if (takeNoteFrame(host, d)) return;
   if (takeShareFrame(host, ev, d)) return;
-  if (d.t === REVIEW_FRAME && fromPeerFrame(ev)) {
-    takeReviewRequest(host, {
-      repo: d.repo,
-      number: Number(d.number ?? 0),
-      head: d.head ?? "",
-      title: d.title ?? "",
-      base: d.base ?? "",
-      branch: d.branch ?? "",
-    });
-  }
+  if (d.t === REVIEW_FRAME && fromPeerFrame(ev)) takeReviewRequest(host, d);
 }
 
 export function installPeerHandoff(host: PeerHandoffHost): void {

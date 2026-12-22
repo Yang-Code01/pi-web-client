@@ -153,14 +153,13 @@ test("takeReviewRequest：没有同仓库会话 → 请宿主按预设开新会�
   ]);
 });
 
-test("takeReviewRequest：无会话且拿不到 PR 字段 → 名字回退 RV-#号，目录留空交给弹层默认，预填省略", () => {
+test("takeReviewRequest：无会话且拿不到 PR 字段 → 名字回退 RV-#号，目录缺省交给弹层默认，预填省略", () => {
   const host = fakeHost([session("p", "/e/yqm/pi-web-client")]);
   takeReviewRequest(host, { repo: "acme/widgets", number: 661, head: "" });
   assert.deepEqual(host.calls, ["openReviewSession"]);
   assert.deepEqual(host.presets, [
     {
       name: "RV-#661",
-      cwd: "",
       prefill: "/skill:code-review\n\n仓库：acme/widgets；PR #661\nhttps://github.com/acme/widgets/pull/661",
     },
   ]);
