@@ -1,8 +1,8 @@
 /**
  * 局域网市场「技能与插件」主从详情视图（Variant A，与插件市场 / MCP 市场同构）。
  *
- * 左栏：搜索 + 筛选弹出（类型 / 分类 / 只看已安装 / 只看有更新 / 排序）+ 快捷筛选芯片 + 紧凑条目清单。
- * 右栏：标题 / 状态徽标 / 操作区 + 概览 / 节点与校验（或 Git 载体） / 依赖与备注。
+ * 左栏：搜索 + 筛选弹出（类型 / 分类 / 排序）+ 5 颗互斥快捷筛选芯片（全部 / 已安装 / 可更新 / git / 收藏）+ 紧凑条目清单（按载体换图标 + 常显星标）。
+ * 右栏：标题 / 星标 / 状态徽标 / 操作区 + 展平顶层页签（方案 A，切换条目默认落回「概览」；本地条目直接内嵌 Git 工作台或 v1 提交更新）。
  *
  * 状态与安装逻辑仍在 `ExtManager`；选中键与详情页签放模块内存（与 `armedAt` 同一惯例），
  * 不额外扩张 `ext-manager.ts`（受 size-budget 棘轮约束）。
@@ -386,7 +386,7 @@ function buildOverviewTab(it: LanMarketItem, o: LanMarketMasterOpts): HTMLElemen
     kvCard(tr("原发布者"), who),
     kvCard(tr("分类"), it.category || tr("未分类")),
   );
-  if (it.installedPath) grid.append(kvCard(tr("本地路径"), it.installedPath, true, true));
+  if (it.installedPath && !o.acts.ro) grid.append(kvCard(tr("本地路径"), it.installedPath, true, true));
   box.append(grid);
   if (it.notes) box.append(kvCard(tr("发布备注"), it.notes, false, true));
   return box;
@@ -562,6 +562,9 @@ function buildDetailPane(it: LanMarketItem | null, o: LanMarketMasterOpts): HTML
 
 /** 渲染「技能与插件」主从双栏视图。 */
 export function lanMarketMaster(o: LanMarketMasterOpts): HTMLElement {
+  o.workbench.setTabSync((tab) => {
+    detailTab = tab;
+  });
   const cur = resolveSelected(o.filtered);
   const box = el("div", "lan-md-box");
   const root = el("div", "lan-md-root");

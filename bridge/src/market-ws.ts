@@ -62,7 +62,9 @@ async function handleList(ctx: MarketWsContext, msg: Frame): Promise<void> {
   const cwd = cwdOf(msg);
   const reqId = reqIdOf(msg);
   try {
-    ctx.send({ type: "market.list", reqId, ...(await marketList(ctx.peer, cwd)) });
+    const list = await marketList(ctx.peer, cwd);
+    const items = ctx.publicReq ? list.items.map((it) => ({ ...it, installedPath: null })) : list.items;
+    ctx.send({ type: "market.list", reqId, ...list, items });
   } catch (err) {
     const e = err as Error;
     ctx.send({ type: "market.list", reqId, items: [], peers: [], error: String(e?.message ?? err) });

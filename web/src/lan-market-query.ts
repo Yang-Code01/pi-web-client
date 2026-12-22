@@ -75,7 +75,7 @@ export function emptyLanFilter(): LanFilter {
 }
 
 /** 规范当前激活的互斥芯片；显式非 "all" 的 `chip` 优先，其次兼容旧 `onlyUpdates` / `installed`。 */
-export function lanChipOf(f: LanFilter): LanQuickChip {
+export function lanChipOf(f: Pick<LanFilter, "chip" | "installed" | "onlyUpdates">): LanQuickChip {
   if (f.chip && f.chip !== "all" && LAN_QUICK_CHIPS.includes(f.chip)) return f.chip;
   if (f.onlyUpdates) return "updates";
   if (f.installed) return "installed";
@@ -89,20 +89,17 @@ export function setLanChip(f: LanFilter, chip: LanQuickChip): void {
   f.onlyUpdates = chip === "updates";
 }
 
-function readChip(raw: Partial<LanFilter>): LanQuickChip {
-  if (raw.chip && LAN_QUICK_CHIPS.includes(raw.chip)) return raw.chip;
-  if (raw.onlyUpdates === true) return "updates";
-  if (raw.installed === true) return "installed";
-  return "all";
-}
-
 /** 读回上次的筛选；坏 JSON / 非本机写入的值一律退回默认，不让一个脏值把列表清空。 */
 export function readLanFilter(): LanFilter {
   const base = emptyLanFilter();
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<LanFilter> | null;
     if (!raw || typeof raw !== "object") return base;
-    const chip = readChip(raw);
+    const chip = lanChipOf({
+      chip: raw.chip,
+      installed: raw.installed === true,
+      onlyUpdates: raw.onlyUpdates === true,
+    });
     return {
       // 空串是「未分类」那一档：别当假值剔掉，否则刷新页面后筛选会静默变成「全部」。
       cats: Array.isArray(raw.cats) ? raw.cats.filter((x): x is string => typeof x === "string") : [],

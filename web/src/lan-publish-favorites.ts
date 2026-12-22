@@ -5,8 +5,7 @@
  * 这里只持页面这一份：点星标先本地反转生效（不等回包），桥回包再全量校准。
  * git 仓库目录的仓名集合跟着 `market.list` 回包刷新，供发布面板「git 发布」芯片用。
  */
-import type { LanMarketItem } from "./ext-manager.ts";
-import type { LanMarketSource } from "./lan-market-publish-ops.ts";
+import type { LanMarketItem, LanMarketSource } from "./lan-market-publish-ops.ts";
 import type { LanPublishModalHandle, LanPublishSources } from "./lan-publish-form.ts";
 import { gitRepoNamesFromItems } from "./lan-publish-filter.ts";
 

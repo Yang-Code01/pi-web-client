@@ -850,7 +850,7 @@
 }
 
 .gw-embedded .gw-skill-bar {
-  padding: 7px 14px;
+  padding: 8px 16px;
   gap: 8px;
 }
 
@@ -863,7 +863,7 @@
 .gw-embedded .gw-history-split {
   flex: none;
   min-height: 220px;
-  margin: 8px 14px 0;
+  margin: 8px 16px 0;
 }
 
 .gw-embedded .gw-commit-area {
@@ -880,7 +880,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel-2);
   font-size: 11px;
@@ -940,7 +940,7 @@
 }
 
 .lan-detail-info-banner {
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: 8px;
   font-size: 12px;
   background: var(--accent-bg);

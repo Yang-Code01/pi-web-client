@@ -10,11 +10,10 @@ import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import { GitWorkbenchController, type GitPublishPayload } from "./lan-git-workbench.ts";
 import type { WbTab } from "./lan-git-wb-types.ts";
-import type { LanMarketSource } from "./lan-market-publish-ops.ts";
+import type { LanMarketItem, LanMarketSource } from "./lan-market-publish-ops.ts";
 import type { LanPublishSources } from "./lan-publish-form.ts";
 import { resolveLocalSourcesForItem } from "./lan-publish-favorites.ts";
 import { otherProjectLabel, sourceScopeTag } from "./lan-publish-picker.ts";
-import type { LanMarketItem } from "./ext-manager.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 
 export interface LanV1UpdatePayload {
@@ -47,24 +46,25 @@ export function hasGitConfigReady(cfg: LanGitConfigView | null | undefined): boo
   return Boolean(cfg?.org && cfg.carriers.some((c) => c.hasToken));
 }
 
+function hasLocalCopy(it: LanMarketItem): boolean {
+  return it.installed || Boolean(it.localExists);
+}
+
 export function isGitWorkbenchItem(it: LanMarketItem): boolean {
-  return it.delivery === "git" && (it.installed || Boolean(it.localExists));
+  return it.delivery === "git" && hasLocalCopy(it);
+}
+
+function v1LocalOwner(it: LanMarketItem, selfNodeId: string | null): "self" | "other" | null {
+  if (it.delivery === "git" || !hasLocalCopy(it) || !selfNodeId) return null;
+  return selfNodeId === it.publisher ? "self" : "other";
 }
 
 export function isSelfV1LocalItem(it: LanMarketItem, selfNodeId: string | null): boolean {
-  return (
-    it.delivery !== "git" &&
-    (it.installed || Boolean(it.localExists)) &&
-    Boolean(selfNodeId && selfNodeId === it.publisher)
-  );
+  return v1LocalOwner(it, selfNodeId) === "self";
 }
 
 export function isOtherV1LocalItem(it: LanMarketItem, selfNodeId: string | null): boolean {
-  return (
-    it.delivery !== "git" &&
-    (it.installed || Boolean(it.localExists)) &&
-    Boolean(selfNodeId && selfNodeId !== it.publisher)
-  );
+  return v1LocalOwner(it, selfNodeId) === "other";
 }
 
 interface V1Draft {
@@ -84,11 +84,17 @@ export class LanMarketWorkbench {
   private gitWb: GitWorkbenchController | null = null;
   private gitWbCfgReady = false;
   private activeItemKey = "";
+  private onSwitchTab: ((tab: WbTab) => void) | null = null;
   private readonly copyByItem = new Map<string, string>();
   private readonly v1Drafts = new Map<string, V1Draft>();
 
   constructor(h: LanMarketWorkbenchHost) {
     this.h = h;
+  }
+
+  /** 由详情视图登记回写 `detailTab` 的入口（如安全回滚「仅恢复到本地目录预览」切回变更页签）。 */
+  setTabSync(fn: (tab: WbTab) => void): void {
+    this.onSwitchTab = fn;
   }
 
   private ensureGitWb(): GitWorkbenchController {
@@ -98,6 +104,8 @@ export class LanMarketWorkbench {
       this.gitWb = new GitWorkbenchController({
         ro: this.h.ro(),
         busy: this.h.busy(),
+        isRo: () => this.h.ro(),
+        isBusy: () => this.h.busy(),
         hasGitConfig: ready,
         send: (f) => this.h.send(f),
         overlay: (n) => this.h.overlay(n), // dialog-geom: 转发 —— 确认子弹窗在 lan-git-workbench.ts 里处理
@@ -106,6 +114,7 @@ export class LanMarketWorkbench {
         onPublish: (p) => this.h.onGitPublish(p),
         onChanged: () => this.h.onChanged(),
         onRepaint: () => this.h.onRepaint(),
+        onSwitchTab: (tab) => this.onSwitchTab?.(tab),
       });
       this.activeItemKey = "";
     }
@@ -125,23 +134,28 @@ export class LanMarketWorkbench {
     return copies.find((c) => c.path === saved) ?? copies[0];
   }
 
-  syncGitTarget(it: LanMarketItem, sources: LanPublishSources): void {
+  syncGitTarget(it: LanMarketItem, sources: LanPublishSources, deferInspect = false): void {
     if (!isGitWorkbenchItem(it)) return;
     const copy = this.selectedCopy(it, sources);
     if (!copy) return;
     const wb = this.ensureGitWb();
     this.activeItemKey = `${it.key}\u0000${copy.path}`;
-    wb.setTarget(copy.path, it.id, {
-      name: it.name || copy.name,
-      description: it.description || copy.description,
-      category: it.category || "",
-      dependencies: it.dependencies ?? "",
-      notes: it.notes ?? "",
-    });
+    wb.setTarget(
+      copy.path,
+      it.id,
+      {
+        name: it.name || copy.name,
+        description: it.description || copy.description,
+        category: it.category || "",
+        dependencies: it.dependencies ?? "",
+        notes: it.notes ?? "",
+      },
+      deferInspect,
+    );
   }
 
   openGitTab(tab: WbTab, it: LanMarketItem, sources: LanPublishSources): void {
-    this.syncGitTarget(it, sources);
+    this.syncGitTarget(it, sources, false);
     this.gitWb?.openTab(tab);
   }
 
@@ -162,7 +176,12 @@ export class LanMarketWorkbench {
     return this.gitWb.tabBadges();
   }
 
-  private buildCopyBar(it: LanMarketItem, copies: LanMarketSource[], cur: LanMarketSource): HTMLElement {
+  private buildCopyBar(
+    it: LanMarketItem,
+    copies: LanMarketSource[],
+    cur: LanMarketSource,
+    onSelect: (path: string) => void,
+  ): HTMLElement {
     const bar = el("div", "gw-embedded-bar");
     bar.append(el("span", "gw-embedded-label", tr("本地来源")));
     if (copies.length > 1) {
@@ -172,8 +191,7 @@ export class LanMarketWorkbench {
       sel.value = cur.path;
       sel.onchange = () => {
         this.copyByItem.set(it.key, sel.value);
-        this.syncGitTarget(it, { skills: copies, extensions: [], mcp: [] });
-        this.h.onRepaint();
+        onSelect(sel.value);
       };
       bar.append(sel);
     } else {
@@ -190,10 +208,16 @@ export class LanMarketWorkbench {
       return el("div", "gw-empty", tr("未找到该技能的本地目录，请先刷新候选来源或确认本地目录存在。"));
     }
     const cur = this.selectedCopy(it, sources)!;
-    this.syncGitTarget(it, sources);
+    this.syncGitTarget(it, sources, true);
     const wb = this.ensureGitWb();
     wb.openTab(tab);
-    return wb.renderEmbeddedPane(tab, this.buildCopyBar(it, copies, cur));
+    return wb.renderEmbeddedPane(
+      tab,
+      this.buildCopyBar(it, copies, cur, () => {
+        this.syncGitTarget(it, sources, false);
+        this.h.onRepaint();
+      }),
+    );
   }
 
   private draftFor(it: LanMarketItem): V1Draft {
@@ -223,7 +247,12 @@ export class LanMarketWorkbench {
         tr("直接上传条目（自己发布）：提交后版本自动递增为 v{p1}，局域网节点自动收敛。", { p1: nextVer }),
       ),
     );
-    if (copies.length && cur) body.append(this.buildCopyBar(it, copies, cur));
+    if (copies.length && cur)
+      body.append(
+        this.buildCopyBar(it, copies, cur, () => {
+          this.h.onRepaint();
+        }),
+      );
     else body.append(el("div", "lan-detail-warn", tr("未找到该条目的本地来源路径，暂时无法提交更新。")));
 
     const grid = el("div", "lan-pub-field-grid");
