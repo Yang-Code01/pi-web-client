@@ -179,6 +179,30 @@ export interface ModelInfo {
   supportsImages?: boolean;
 }
 
+export const COPILOT_PROVIDER = "github-copilot";
+
+/**
+ * D150 的两段式目录里，`fast` 那趟是 `-ne`（只加载 bridge 自己的 `-e` 扩展），`full` 那趟会把
+ * 用户装在 `~/.pi/agent/extensions/` 下的全部扩展一起加载 —— 家目录里若留着一份手写的旧
+ * `github-native-catalog.ts`，它后注册、会覆盖 bridge 的扩展，把 `github-copilot` 退回旧表
+ * （本机实测 fast 27 → full 23）。这里让 fast 当这一家的准绳：full 的 `github-copilot` 更少时
+ * 沿用它，并留一条日志让人知道该去跑 `npm run install-pi-ext` 对齐。
+ */
+export function guardCopilotCatalog(
+  fast: readonly ModelInfo[],
+  full: readonly ModelInfo[],
+  log?: (line: string) => void,
+): ModelInfo[] {
+  const fastCopilot = fast.filter((m) => m.provider === COPILOT_PROVIDER);
+  const fullCopilot = full.filter((m) => m.provider === COPILOT_PROVIDER);
+  if (!fastCopilot.length || fullCopilot.length >= fastCopilot.length) return [...full];
+  log?.(
+    `catalog: full 的 ${COPILOT_PROVIDER} 只有 ${fullCopilot.length} 条，少于 fast 的 ${fastCopilot.length} 条` +
+      `（家目录里可能有旧扩展覆盖了模型目录），沿用 fast；跑 npm run install-pi-ext 对齐`,
+  );
+  return [...full.filter((m) => m.provider !== COPILOT_PROVIDER), ...fastCopilot];
+}
+
 function levelsOf(model: any): string[] {
   const map = model?.thinkingLevelMap;
   if (!model?.reasoning) return ["off"];

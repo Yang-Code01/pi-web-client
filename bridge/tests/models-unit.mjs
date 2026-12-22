@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchModels } from "../src/pi.ts";
+import { fetchModels, nativeCatalogPath } from "../src/pi.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(HERE, "fixtures", "fake-pi.mjs");
@@ -41,11 +41,13 @@ const argvOf = (logPath) => {
 
 const LOG = path.join(tmp, "pi.jsonl");
 process.env.FAKE_PI_LOG = LOG;
+/** Both passes load bridge's Copilot catalog extension via `-e`; assert it as one unit. */
+const CATALOG_EXT = ["-e", nativeCatalogPath()];
 
 // 1. 完整那趟：不带 -ne ------------------------------------------------------
 const full = await fetchModels(FAKE);
 check("full pass keeps extensions on", () => {
-  assert.deepEqual(argvOf(LOG), ["--mode", "rpc"]);
+  assert.deepEqual(argvOf(LOG), ["--mode", "rpc", ...CATALOG_EXT]);
 });
 check("full pass maps the model list", () => {
   assert.equal(full.length, 2);
@@ -60,7 +62,7 @@ check("full pass maps the model list", () => {
 // 2. 快那趟：-ne --no-session ------------------------------------------------
 const fast = await fetchModels(FAKE, { fast: true });
 check("fast pass skips extensions and the session file", () => {
-  assert.deepEqual(argvOf(LOG), ["--mode", "rpc", "-ne", "--no-session"]);
+  assert.deepEqual(argvOf(LOG), ["--mode", "rpc", "-ne", "--no-session", ...CATALOG_EXT]);
   assert.equal(fast.length, 2);
 });
 

@@ -4,7 +4,11 @@
 
 ## GitHub Copilot 模型
 
-网页会话和模型探测内置 `github-native-catalog.ts`，无需另装。原生 `github-copilot` 登录后，会话启动时通过 pi 的 OAuth 接口向官方 Individual、Business 或 Enterprise 端点查询模型。按目录中的协议、上下文、输出、图片与推理能力注册；原生目录已有的模型保留自带上下文与输出上限，接口返回的当前档位窗口不会把模型上限压低；原生没有的新模型取接口值，上下文再与同系列（去掉版本号后同名）原生模型的上限取较大值；新模型需要已支持的协议和明确的上下文及输出限制，费用仅为模板估算。未登录时不请求目录，不改变 `copilot` 或独立 CLI。
+网页会话和模型探测内置 `github-native-catalog.ts`，无需另装。原生 `github-copilot` 登录后，会话启动时通过 pi 的 OAuth 接口向官方 Individual、Business 或 Enterprise 端点查询模型。按目录中的协议、上下文、输出、图片与推理能力注册；原生目录已有的模型保留自带上下文与输出上限，接口返回的当前档位窗口不会把模型上限压低；原生没有的新模型取接口值，上下文再与同系列（去掉版本号后同名）原生模型的上限取较大值；新模型需要已支持的协议和明确的上下文及输出限制，费用仅为模板估算。未登录时不请求目录，不改变 `copilot`。
+
+**独立 pi CLI 要在每台机器跑一次 `npm run install-pi-ext`**：它把这同一份 `bridge/ext/github-native-catalog.ts` 装进 pi 的 `extensions/`（`PI_CODING_AGENT_DIR` 或 `~/.pi/agent`），幂等；发现旧版或改过的同名文件先备份 `.bak-<时间戳>` 再覆盖；`--check` 只报告是否一致。CLI 自己不加载 bridge 的 `-e` 扩展，不装就只认 pi 内置表加登录时落盘的 `availableModelIds`，上游新增的模型要等 pi 升级或重新刷新 token 才出现。装了之后网页与 CLI 共用同一份联网目录和 `cache/web-copilot-v2`。
+
+家目录里的旧 `github-native-catalog.ts` 还会在网页的完整探测里后注册、覆盖 bridge 自己的那份（`full` 比 `fast` 少）；bridge 见到 full 的 `github-copilot` 少于 fast 就沿用 fast 并记一条日志，提示去跑 `npm run install-pi-ext`。不这样兜底，界面会把已经拿到的 27 条退回旧表的 23 条。
 
 同一登录凭据下的会话共享五分钟目录缓存，按需刷新，不轮询。网络失败或目录无法解析出任何可用模型时，优先沿用上次目录，无缓存则沿用原生清单。服务端明确禁用全部聊天模型时清空目录。新模型不继承其他模型专属的兼容开关或推理等级映射。缓存位于 agent 目录的 `cache/web-copilot-v2`，只存模型元数据，不存凭据。重新登录可能使用新的缓存。
 
