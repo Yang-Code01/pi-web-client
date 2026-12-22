@@ -327,12 +327,12 @@ try {
   await until(async () => (await thumb("zz-manage-ui-1").count()) === 0, 5000, "archived thumb gone");
   assert((await locked.getAttribute("class"))?.includes("active"), "archiving another card keeps current");
 
-  // Archive the current card (pinned 丙 is its neighbor), then delete a non-current card in two steps.
+  // Archive the current card (next card on the strip is 甲), then delete a non-current card in two steps.
   await locked.hover();
   await locked.locator(".stage-thumb-act.archive").click();
   await until(() => manage().archived.includes("zz-manage-ui-3"), 5000, "archived current");
   await until(
-    async () => (await thumb("zz-manage-ui-2").getAttribute("class"))?.includes("active"),
+    async () => (await thumb("zz-manage-ui-0").getAttribute("class"))?.includes("active"),
     5000,
     "neighbor current",
   );

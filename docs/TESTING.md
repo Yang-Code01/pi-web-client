@@ -19,6 +19,7 @@ node bridge/tests/manage-check.mjs                                     # 会话�
 node probes/manage-ui.mjs                                              # 会话管理 UI（含台前调度管理入口与缩略卡片归档/删除）：☆/拖拽/多选归档/两步删除/过滤（真 Chromium，7877）
 node probes/stage-switch.mjs                                           # 台前调度切会话动效（D593）：卡片不过渡尺寸/阴影，FLIP 只动 translate/scale、不重放入场，4x 降速下动画窗口不逐帧重排（7878；STAGE_SWITCH_BASE=<旧检出> 只量不判做对照）
 node probes/stage-lights.mjs                                           # 台前调度三颗窗口灯（#1050 / D595）：平台摆放（mac 左 / 其它右，绿黄红镜像）、红灯归档 / 黄灯调宽（点亮即显拖动条）/ 绿灯提示按 F11、空态（真 Chromium，7879）
+node probes/stage-archive-neighbor.mjs                                 # 台前调度归档 / 删除当前会话的落点按缩略条邻居算，不跳到 ★ 行里条子外的会话（假桥 + 真 Chromium，7963）
 node probes/stage-thumb-badges.mjs                                     # 台前调度左侧缩略卡：只剩真信息、非当前会话的待回答 / 待确认常显文字徽标、就地重命名（提交 / 取消 / 点击与重排边界）（假桥 + 真界面，7914）
 node probes/workspace-color-bar.mjs                                    # 缩略卡与左栏「正在工作」行的工作区色条（#1061 / D601）：同工作区 --ws-color 同色、未分组落黄、4px 满高色条、普通中性底、当前卡 / 行 18% 淡底 + 70% 同色描边、不在 live 的当前会话按真实工作区取色、急迫排序与徽标不变、三套主题（假桥 + 真界面，自动端口）
 node probes/stage-right-panel.mjs                                      # 台前调度右栏：执行 / 工作流面板可滚动到底，收起时点聊天计划卡会展开右栏并显示当前计划，历史轮次跳回当前轮（假 pi + 真 Chromium，自动端口）

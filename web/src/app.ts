@@ -40,7 +40,7 @@ import { renderMarkdown } from "./md.ts";
 import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
-import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
+import { PillBar, landingOrder, landingRow, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { localPending, shownPending, syncPending } from "./pending.ts";
 import { installPeerEsc, installPeerHandoff } from "./peer-handoff.ts";
 import { PeerFrameHost } from "./peer/peer-frame-host.ts";
@@ -3563,13 +3563,11 @@ export class App {
           this.renderSessions();
           break;
         }
-        // 当前会话被删掉了：落点与「归档当前会话」同一套（D176）—— ★ 行右邻 → 左邻 → 空态。
+        // 当前会话被删掉了：落点与「归档当前会话」同一套（D176）—— 右邻 → 左邻 → 空态。
         // 不落点的话 currentId 会是 null，而 ★ 行在没有当前会话时按 D210 一颗都不排：删掉自己那一颗，
         // 整条置顶跟着消失（只剩 ＋），要等点一次工作区标签（它会打开本区第一颗会话）才回来。
         // 同批被删掉的那几颗不能当邻居，所以整批 gone 都传进 `alsoArchived`。
-        const next = neighborAfterArchive(this.rowIds.includes(left) ? this.rowIds : [left, ...this.rowIds], left, [
-          ...gone,
-        ]);
+        const next = neighborAfterArchive(landingRow(landingOrder(this.stage, this.rowIds), left), left, [...gone]);
         if (next) {
           this.openSession(next);
           this.go(this.tab);
@@ -14216,8 +14214,7 @@ export class App {
       return;
     }
     const alsoArchived = this.manage.archived.filter((x) => !before.has(x));
-    // 当前会话没点 ★ 时它自己就是第 1 格（#188 的口径）：补上去，右邻不因这一格而变。
-    const next = neighborAfterArchive(this.rowIds.includes(id) ? this.rowIds : [id, ...this.rowIds], id, alsoArchived);
+    const next = neighborAfterArchive(landingRow(landingOrder(this.stage, this.rowIds), id), id, alsoArchived);
     // #190：左右都没有邻居 → 中栏回到现成的空态，不再把一颗归档会话留在中栏。
     // D374：这个空态归它**原来那个工作区**（横杠留在那）—— 刚离开的那一秒 `currentWsId()` 还答得出来。
     if (!next) {
