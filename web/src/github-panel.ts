@@ -19,6 +19,7 @@ import {
   ghIssueUrl,
   ghListUrl,
   ghPullUrl,
+  ghSourceLabel,
   issueMetaLine,
   tabFromStored,
   type GhSessionAccount,
@@ -62,6 +63,8 @@ export interface GithubPanelHost {
   /** 「gh 没就绪」那张卡（D428）：数据和动作都由 app 的 store 给，面板不认识桥。 */
   ghCard?(): GhCardData | null;
   ghActions?: GhCardActions;
+  /** 点击顶部账号 chip 打开统一的居中 gh 工具 Dialog。 */
+  openGhAccounts?(): void;
   onClose?(): void;
 }
 
@@ -359,6 +362,10 @@ export class GithubPanel {
     chip.title = session ? tr("会话账号：{p1}", { p1: sourceLabel(session) }) : tr("还没有可用的 GitHub 账号");
     chip.onclick = (ev) => {
       ev.stopPropagation();
+      if (this.host.openGhAccounts) {
+        this.host.openGhAccounts();
+        return;
+      }
       this.toggleMenu(chip);
     };
     return chip;
@@ -663,9 +670,5 @@ export class GithubPanel {
 }
 
 function sourceLabel(session: GhSessionAccount): string {
-  if (session.source === "session") return tr("这个会话临时选的");
-  if (session.source === "project") return tr("工作区设置里定的");
-  if (session.source === "global") return tr("全局设置里定的");
-  if (session.source === "active") return tr("gh 的 active 账号");
-  return tr("存过的那枚 PAT");
+  return ghSourceLabel(session.source);
 }

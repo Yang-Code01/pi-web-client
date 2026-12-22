@@ -656,6 +656,7 @@ export class App {
         return app.els;
       },
       flashToast: (...a) => this.flashToast(...a),
+      openGithubPanel: () => this.openGithubPanel(),
       ghCardActions: (...a) => this.ghCardActions(...a),
       get ghSetup() {
         return app.ghSetup;
@@ -1568,7 +1569,7 @@ export class App {
   /** GitHub 通道：右栏那块 dock（`web/src/github-panel.ts`）。懒建，关掉就丢。 */
   private githubPanel: GithubPanel | null = null;
   /** 装 gh / 登录 gh 的状态（D428）：评审与 GitHub 面板共用这一份，进度帧只在这份里。 */
-  private ghSetupReady = false;
+  private ghSetupAccountsKey = "";
   private ghSetup = new GhSetupStore(
     (frame) => this.socket.send(frame),
     () => this.onGhSetupChanged(),
@@ -7151,6 +7152,7 @@ export class App {
         ghCard: () =>
           this.ghSetup.card(Boolean(this.review.reviewAccountUsed) || this.review.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
+        openGhAccounts: () => this.review.openGhDialog(),
         onClose: () => {
           this.githubPanel = null;
         },
@@ -7162,18 +7164,15 @@ export class App {
   /** gh 状态一变（探测回来 / 安装登录有进展）：重画面板，刚登录上就重读账号与 PR 列表。 */
   private onGhSetupChanged(): void {
     if (this.queueTab === "review") this.renderQueue();
-    // 只在「从不可用变成可用」那一次重读账号：`gh.setup.status` 每次探测都会来，
-    // 每帧都重拉就等于点一次「重新检测」白跑两轮 `github.state`（评审 #31）。
-    const ready = Boolean(this.ghSetup.setup?.installed && this.ghSetup.setup.loggedIn);
-    if (ready && !this.ghSetupReady) {
+    const acctsKey = (this.ghSetup.setup?.accounts ?? []).map((a) => `${a.login}:${a.active ? 1 : 0}`).join(",");
+    const changed = Boolean(acctsKey) && acctsKey !== this.ghSetupAccountsKey;
+    if (changed) {
       this.review.reviewAccountsFor = "";
       this.review.loadReviewAccounts();
     }
-    this.ghSetupReady = ready;
-    // 逐行日志也会走到这里：跑着的时候不重拉面板，等 done / status 那次再刷。
-    // （到达顺序是 done 先、带新状态的 status 后：done 那次 reload 拿到的是旧状态，
-    //  紧接着的 status 帧会再刷一次，`reload()` 自带 seq 保护，不会让旧响应盖新的。）
+    this.ghSetupAccountsKey = acctsKey;
     if (!this.ghSetup.op) void this.githubPanel?.reload();
+    this.review.syncGhDialog(changed);
   }
 
   /** 两张卡（评审 PR 格、GitHub 面板顶部）共用同一组动作（D428）。 */

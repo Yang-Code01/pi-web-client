@@ -112,6 +112,7 @@
 | `PI_WEB_TERM_LOG_DIR` | 终端输出落盘目录 | 系统临时目录下的 `pi-web-term/` |
 | `PI_WEB_GH_JS` | 用现成的 gh 脚本顶掉真 `gh`（测试用） | 真 `gh` |
 | `PI_WEB_GITHUB_API` | GitHub API 基地址（GitHub Enterprise / 测试桩） | `api.github.com` |
+| `PI_WEB_GIT_CRED_ALIGN` | `0` = 关闭 pi 子进程的 HTTPS `git` 凭证自动对齐（只管 `gh` 壳与评审） | 开 |
 
 ## 测试与替换（别在生产里设）
 

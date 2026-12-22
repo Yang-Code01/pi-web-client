@@ -9,8 +9,8 @@
  *     留在 pi 子进程的 env 里，否则一次 `printenv` 就把它打进聊天记录）。
  *  3. 页面 —— 右栏面板（`web/src/github-panel.ts`）与链接卡。
  *
- * 账号解析顺序（第一条命中就停）：会话临时选定 → 工作区 `.pi/settings.json` 的 `githubAccount` →
- * 全局 settings.json 的 `githubAccount` → `gh auth status` 的 active。
+ * 账号解析顺序（第一条命中就停）：会话临时选定 → 本机工作区默认（`accounts.json` 按仓库根共享）→
+ * 旧项目 `.pi/settings.json`（只读兜底）→ 全局 settings.json 的 `githubAccount` → `gh auth status` 的 active。
  */
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
@@ -19,8 +19,20 @@ import type http from "node:http";
 import path from "node:path";
 import { pullRowOf } from "./github-pull.ts";
 import type { PullRow } from "./github-pull.ts";
+import {
+  findWorkspaceAccount,
+  handleGithubAccountRoute,
+  isGitCredAlignEnabled,
+  readGlobalGithubAccount,
+  removeDanglingLogin,
+  resetGithubAccountCaches,
+  workspaceRootOf,
+  writeGlobalGithubAccount,
+  type AccountSource,
+  type GithubAccountState,
+} from "./github-accounts.ts";
 import { readSecret, writeSecret } from "./dpapi.ts";
-import { agentDir, readJson, statePath, writeJson } from "./paths.ts";
+import { readJson, statePath, writeJson } from "./paths.ts";
 
 const API = "https://api.github.com";
 /** `gh auth status` / `gh auth token` 都是进程派生，结果各缓存一阵，别每次调用都付一次冷启动。 */
@@ -75,33 +87,18 @@ export interface GhAccount {
 
 // ---------------------------------------------------------------- 落盘（账号偏好 + PAT）
 
-interface GithubState {
-  /** 存过 PAT 的账号（令牌本体在 `<state>/github/pat/<login>.secret`，dpapi 加密）。 */
-  pats: Record<string, { addedAt: number }>;
-  /** 会话级临时选择：sessionId → login。落盘以后重启还在，代价为零。 */
-  session: Record<string, string>;
-}
-
-function stateFile(): string {
-  return statePath("github", "accounts.json");
-}
-
-/** 令牌本体落在 `<state>/github/pat/<login>.secret`，走 `dpapi.ts` 那套封装（非 Windows 是明文 + 0600）。 */
-function patFile(login: string): string {
-  return statePath("github", "pat", `${login.replace(/[^\w.-]/g, "_")}.secret`);
-}
-
+type GithubState = GithubAccountState;
+const stateFile = () => statePath("github", "accounts.json");
+const patFile = (login: string) => statePath("github", "pat", `${login.replace(/[^\w.-]/g, "_")}.secret`);
 function readState(): GithubState {
   const raw = readJson<Partial<GithubState>>(stateFile(), {});
   return {
     pats: raw.pats && typeof raw.pats === "object" ? raw.pats : {},
     session: raw.session && typeof raw.session === "object" ? raw.session : {},
+    workspace: raw.workspace && typeof raw.workspace === "object" ? raw.workspace : {},
   };
 }
-
-function writeState(state: GithubState): void {
-  writeJson(stateFile(), state);
-}
+const writeState = (state: GithubState) => writeJson(stateFile(), state);
 
 // ---------------------------------------------------------------- gh 的登录态（异步，绝不 spawnSync）
 
@@ -295,14 +292,21 @@ function settingAccount(file: string): string | null {
 export interface AccountPick {
   login: string;
   kind: "gh" | "pat";
-  /** 这个账号是怎么选出来的：`session` / `project` / `global` / `active` / `pat-only` / `none`。 */
-  source: "session" | "project" | "global" | "active" | "pat-only" | "none";
+  source: AccountSource;
+}
+function pickFromCandidates(
+  candidates: { login: string | null | undefined; source: AccountPick["source"] }[],
+  known: (login: string) => "gh" | "pat" | null,
+): AccountPick | null {
+  for (const c of candidates) {
+    if (!c.login) continue;
+    const kind = known(c.login);
+    if (kind) return { login: c.login, kind, source: c.source };
+  }
+  return null;
 }
 
-/**
- * 会话该用哪个账号。`cwd` 决定工作区偏好（与 pi 的 settings 一致：项目 `.pi/settings.json` 优先）。
- * 空 login = 一个都没有。
- */
+/** 会话该用哪个账号：会话临时 → 本机工作区默认（按仓库根共享）→ 旧项目 `.pi/settings.json` → 全局 → active → PAT。 */
 export async function pickAccount(
   cwd: string,
   sessionId: string,
@@ -311,26 +315,25 @@ export async function pickAccount(
   const gh = resolveGhBinary(ctx);
   const status = await ghStatus(gh);
   const ghLogins = new Set(status.state === "ok" ? status.accounts.map((a) => a.login) : []);
-  const pats = readState().pats;
-  const known = (login: string): "gh" | "pat" | null => (ghLogins.has(login) ? "gh" : pats[login] ? "pat" : null);
-
   const state = readState();
-  const session = sessionId ? state.session[sessionId] : undefined;
-  if (session && known(session)) return { login: session, kind: known(session)!, source: "session" };
-
-  const project = cwd ? settingAccount(path.join(cwd, ".pi", "settings.json")) : null;
-  if (project && known(project)) return { login: project, kind: known(project)!, source: "project" };
-
-  const global = settingAccount(path.join(agentDir(), "settings.json"));
-  if (global && known(global)) return { login: global, kind: known(global)!, source: "global" };
-
+  const known = (login: string): "gh" | "pat" | null => (ghLogins.has(login) ? "gh" : state.pats[login] ? "pat" : null);
+  const wsRoot = cwd ? await workspaceRootOf(cwd) : "";
+  const hit = pickFromCandidates(
+    [
+      { login: sessionId ? state.session[sessionId] : null, source: "session" },
+      { login: findWorkspaceAccount(state.workspace, cwd, wsRoot), source: "workspace" },
+      { login: cwd ? settingAccount(path.join(cwd, ".pi", "settings.json")) : null, source: "project" },
+      { login: readGlobalGithubAccount(), source: "global" },
+    ],
+    known,
+  );
+  if (hit) return hit;
   if (status.state === "ok") {
     const active = status.accounts.find((a) => a.active) ?? status.accounts[0];
     if (active) return { login: active.login, kind: "gh", source: "active" };
   }
-  const patLogin = Object.keys(pats)[0];
-  if (patLogin) return { login: patLogin, kind: "pat", source: "pat-only" };
-  return { login: "", kind: "pat", source: "none" };
+  const patLogin = Object.keys(state.pats)[0];
+  return patLogin ? { login: patLogin, kind: "pat", source: "pat-only" } : { login: "", kind: "pat", source: "none" };
 }
 
 /** 令牌本体。只在桥内流转：发给壳一次、给 REST 用一次，页面拿不到。 */
@@ -656,14 +659,16 @@ export interface PullComment {
  * 跑完了看 conclusion：success 是 success，其余（failure / timed_out / cancelled / neutral / skipped…）
  * **原样小写透传** —— 页面上「不是 success 就算没过」，多一种没见过的状态总比把它错归成通过好。
  */
+const asStr = (v: unknown): string => (typeof v === "string" ? v : "");
+
 function checkRunState(status: unknown, conclusion: unknown): string {
-  if (String(status ?? "").toLowerCase() !== "completed") return "pending";
-  return String(conclusion ?? "").toLowerCase() || "pending";
+  if (asStr(status).toLowerCase() !== "completed") return "pending";
+  return asStr(conclusion).toLowerCase() || "pending";
 }
 
 /** 老 commit status 的 state：success / failure / error / pending，小写原样。 */
 function commitStatusState(state: unknown): string {
-  return String(state ?? "").toLowerCase() || "pending";
+  return asStr(state).toLowerCase() || "pending";
 }
 
 /**
@@ -797,6 +802,15 @@ function cwdParam(url: URL): string {
 function cwdOf(url: URL, ctx: GithubCtx): string {
   const sessionId = url.searchParams.get("sessionId") ?? "";
   return (sessionId ? ctx.sessionCwd?.(sessionId) : null) || cwdParam(url);
+}
+
+/** 仅限本机请求：外部评审仓的 state/account-detail 允许显式传合法 cwd；隧道访客仍锁定会话目录。 */
+function accountCwdOf(url: URL, ctx: GithubCtx): string {
+  if (!ctx.publicReq) {
+    const explicit = cwdParam(url);
+    if (explicit) return explicit;
+  }
+  return cwdOf(url, ctx);
 }
 
 /**
@@ -1112,7 +1126,7 @@ function fail(res: http.ServerResponse, status: number, code: string, message: s
   json(res, status, { ok: false, code, error: message });
 }
 
-async function readBody(req: http.IncomingMessage): Promise<any> {
+async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -1123,7 +1137,8 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
   const text = Buffer.concat(chunks).toString("utf8").trim();
   if (!text) return {};
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
@@ -1131,27 +1146,36 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
 
 async function getState(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
-  const cwd = cwdOf(url, ctx);
+  const cwd = accountCwdOf(url, ctx);
   const gh = resolveGhBinary(ctx);
-  const status = await ghStatus(gh);
-  const pats = readState().pats;
+  const [status, pick, wsRoot, repo, ver] = await Promise.all([
+    ghStatus(gh),
+    pickAccount(cwd, sessionId, ctx),
+    cwd ? workspaceRootOf(cwd) : Promise.resolve(""),
+    cwd ? repoOf(cwd) : Promise.resolve(null),
+    gh ? ghVersion(gh) : Promise.resolve(""),
+  ]);
+  const st = readState();
   const accounts: GhAccount[] = [];
   if (status.state === "ok")
     for (const a of status.accounts) accounts.push({ login: a.login, kind: "gh", active: a.active });
-  for (const login of Object.keys(pats))
+  for (const login of Object.keys(st.pats))
     if (!accounts.some((a) => a.login === login)) accounts.push({ login, kind: "pat", active: false });
-  const pick = await pickAccount(cwd, sessionId, ctx);
   json(res, 200, {
     ok: true,
     gh: gh !== null,
     ghState: status.state,
     ghError: status.state === "logged-out" ? status.error : "",
+    ghVersion: ver,
+    ghPath: gh,
+    gitAlign: isGitCredAlignEnabled(),
     accounts,
-    // 同一个登录名既是 gh 账号又存了 PAT 时，账号表里只留一行（kind 取 gh），
-    // 另给这份名单让界面打「也存了 PAT」的标 —— 两行同名会让人以为能选两次。
-    pats: Object.keys(pats),
+    pats: Object.keys(st.pats),
+    workspaceRoot: wsRoot || null,
+    workspaceAccount: findWorkspaceAccount(st.workspace, cwd, wsRoot),
+    globalAccount: readGlobalGithubAccount(),
     session: pick.login ? { login: pick.login, kind: pick.kind, source: pick.source } : null,
-    repo: cwd ? await repoOf(cwd) : null,
+    repo,
     readonly: ctx.publicReq,
   });
 }
@@ -1162,7 +1186,7 @@ async function putPat(req: http.IncomingMessage, res: http.ServerResponse, ctx: 
     return;
   }
   const body = await readBody(req);
-  const token = String(body?.token ?? "").trim();
+  const token = asStr(body.token).trim();
   if (!token) {
     fail(res, 400, "bad_args", "令牌是空的");
     return;
@@ -1198,12 +1222,19 @@ async function deletePat(
   }
   const state = readState();
   delete state.pats[login];
+  const ghStatusNow = await ghStatus(resolveGhBinary(ctx));
+  const stillGh = ghStatusNow.state === "ok" && ghStatusNow.accounts.some((a) => a.login === login);
+  if (!stillGh) {
+    removeDanglingLogin(state, login);
+    if (readGlobalGithubAccount() === login) writeGlobalGithubAccount("");
+  }
   writeState(state);
   try {
     fs.rmSync(patFile(login));
   } catch {
     /* 文件不在就算了，accounts.json 里已经没了 */
   }
+  resetGithubCaches();
   json(res, 200, { ok: true });
 }
 
@@ -1247,10 +1278,10 @@ async function shimReport(req: http.IncomingMessage, res: http.ServerResponse, c
     return;
   }
   const body = await readBody(req);
-  const argv = Array.isArray(body?.argv) ? body.argv.map(String) : [];
-  const code = Number(body?.exit ?? 0);
-  const output = `${String(body?.stdout ?? "")}\n${String(body?.stderr ?? "")}`;
-  const login = body?.login ? String(body.login) : null;
+  const argv = Array.isArray(body.argv) ? body.argv.map(String) : [];
+  const code = Number(body.exit ?? 0);
+  const output = `${asStr(body.stdout)}\n${asStr(body.stderr)}`;
+  const login = asStr(body.login) || null;
   const links = code === 0 ? seenLinks(output) : [];
   const created = code === 0 && /^pr$/.test(argv[0] ?? "") && /create|new/.test(argv[1] ?? "");
   const pr = created ? links.find((l) => l.kind === "pull") : undefined;
@@ -1264,54 +1295,44 @@ async function shimReport(req: http.IncomingMessage, res: http.ServerResponse, c
 }
 
 /**
- * 把某个账号记成**这个工作区**的默认（写 `<cwd>/.pi/settings.json` 的 `githubAccount`）。
- * 与 `POST /api/github/account` 分开：那个只影响一个会话、只落桥的状态目录；这个写的是项目文件，
- * 会跟着仓库走，所以要单独一条、单独问一次。
- */
-async function setProjectAccount(req: http.IncomingMessage, res: http.ServerResponse, ctx: GithubCtx): Promise<void> {
-  if (ctx.publicReq) {
-    fail(res, 403, "tunnel_readonly", "改工作区设置只能在本机做");
-    return;
-  }
-  const body = await readBody(req);
-  const cwd = String(body?.cwd ?? "");
-  const login = String(body?.login ?? "");
-  if (!cwd || !fs.existsSync(cwd)) {
-    fail(res, 400, "bad_args", "缺一个存在的 cwd");
-    return;
-  }
-  const file = path.join(cwd, ".pi", "settings.json");
-  const raw = readJson<Record<string, unknown>>(file, {});
-  if (login) raw.githubAccount = login;
-  else delete raw.githubAccount;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeJson(file, raw);
-  json(res, 200, { ok: true, file });
-}
-
-async function setSessionAccount(req: http.IncomingMessage, res: http.ServerResponse, ctx: GithubCtx): Promise<void> {
-  if (ctx.publicReq) {
-    fail(res, 403, "tunnel_readonly", "换账号只能在本机做");
-    return;
-  }
-  const body = await readBody(req);
-  const sessionId = String(body?.sessionId ?? "");
-  const login = String(body?.login ?? "");
-  if (!sessionId) {
-    fail(res, 400, "bad_args", "缺 sessionId");
-    return;
-  }
-  const state = readState();
-  if (login) state.session[sessionId] = login;
-  else delete state.session[sessionId];
-  writeState(state);
-  json(res, 200, { ok: true });
-}
-
-/**
  * `/api/github/*`。返回 true 表示这个请求归它管。
  * 读（面板数据）对隧道访客照常；写（存 PAT、换账号）403 —— 与 Jira 面板同一套模式。
  */
+async function dispatchCoreRoute(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  ctx: GithubCtx,
+): Promise<boolean> {
+  const method = req.method ?? "GET";
+  const getMap: Record<string, () => Promise<void>> = {
+    "/api/github/state": () => getState(res, url, ctx),
+    "/api/github/pulls": () => getPulls(res, url, ctx),
+    "/api/github/pr": () => getPull(res, url, ctx),
+    "/api/github/issues": () => getIssues(res, url, ctx),
+    "/api/github/issue": () => getIssue(res, url, ctx),
+    "/api/github/card": () => getCard(res, url, ctx),
+  };
+  if (url.pathname in getMap) {
+    if (method !== "GET") fail(res, 405, "bad_method", "不支持这个请求方法");
+    else await getMap[url.pathname]();
+    return true;
+  }
+  if (url.pathname === "/api/github/pat") {
+    if (method === "PUT") await putPat(req, res, ctx);
+    else if (method === "DELETE") await deletePat(req, res, url, ctx);
+    else fail(res, 405, "bad_method", "不支持这个请求方法");
+    return true;
+  }
+  if (url.pathname === "/api/github/shim/identity" || url.pathname === "/api/github/shim/report") {
+    if (method !== "POST") fail(res, 405, "bad_method", "不支持这个请求方法");
+    else if (url.pathname.endsWith("/identity")) await shimIdentity(req, res, ctx);
+    else await shimReport(req, res, ctx);
+    return true;
+  }
+  return false;
+}
+
 export async function handleGithub(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -1319,79 +1340,39 @@ export async function handleGithub(
   ctx: GithubCtx,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/github/")) return false;
-  const method = req.method ?? "GET";
   try {
-    switch (url.pathname) {
-      case "/api/github/state":
-        if (method !== "GET") break;
-        await getState(res, url, ctx);
-        return true;
-      case "/api/github/pulls":
-        if (method !== "GET") break;
-        await getPulls(res, url, ctx);
-        return true;
-      case "/api/github/pr":
-        if (method !== "GET") break;
-        await getPull(res, url, ctx);
-        return true;
-      case "/api/github/issues":
-        if (method !== "GET") break;
-        await getIssues(res, url, ctx);
-        return true;
-      case "/api/github/issue":
-        if (method !== "GET") break;
-        await getIssue(res, url, ctx);
-        return true;
-      case "/api/github/card":
-        if (method !== "GET") break;
-        await getCard(res, url, ctx);
-        return true;
-      case "/api/github/pat":
-        if (method === "PUT") {
-          await putPat(req, res, ctx);
-          return true;
-        }
-        if (method === "DELETE") {
-          await deletePat(req, res, url, ctx);
-          return true;
-        }
-        break;
-      case "/api/github/shim/identity":
-        if (method !== "POST") break;
-        await shimIdentity(req, res, ctx);
-        return true;
-      case "/api/github/shim/report":
-        if (method !== "POST") break;
-        await shimReport(req, res, ctx);
-        return true;
-      case "/api/github/project-account":
-        if (method !== "POST") break;
-        await setProjectAccount(req, res, ctx);
-        return true;
-      case "/api/github/account":
-        if (method !== "POST") break;
-        await setSessionAccount(req, res, ctx);
-        return true;
-      default:
-        fail(res, 404, "not_found", "没有这个 GitHub 接口");
-        return true;
-    }
-    fail(res, 405, "bad_method", "不支持这个请求方法");
+    if (await dispatchCoreRoute(req, res, url, ctx)) return true;
+    const delegated = await handleGithubAccountRoute(req, res, url, {
+      publicReq: ctx.publicReq,
+      upstreamApi: ctx.upstreamApi,
+      cwdOf: (u) => accountCwdOf(u, ctx),
+      sessionOf: (r) => sessionOf(r, ctx),
+      readState,
+      writeState,
+      pickAccount: (c, s) => pickAccount(c, s, ctx),
+      tokenOf: (p) => tokenOf(p, ctx),
+      repoOf,
+      resolveGh: () => resolveGhBinary(ctx),
+      ghVersion,
+      runGh,
+      resetCaches: resetGithubCaches,
+      readBody,
+      json,
+      fail,
+    });
+    if (delegated) return true;
+    fail(res, 404, "not_found", "没有这个 GitHub 接口");
     return true;
   } catch (err) {
-    if (err instanceof GithubError) {
-      fail(res, err.status, err.code, err.message);
-      return true;
-    }
-    fail(res, 500, "unknown", String((err as Error)?.message ?? err));
+    if (err instanceof GithubError) fail(res, err.status, err.code, err.message);
+    else fail(res, 500, "unknown", String((err as Error)?.message ?? err));
     return true;
   }
 }
-
-/** 测试用：把缓存清掉（假 gh / 假 GitHub 换了一套之后不能让上一轮的结果留着）。 */
 export function resetGithubCaches(): void {
   statusCache = null;
   tokenCache.clear();
   repoCache.clear();
   cardCache.clear();
+  resetGithubAccountCaches();
 }

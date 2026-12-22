@@ -12,7 +12,8 @@ import { createEl as el } from "./chat.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
 import { reviewErrorText } from "./review-errors.ts";
 import { icon } from "./icons.ts";
-import { renderGhCard, type GhCardActions, type GhCardData } from "./gh-setup.ts";
+import { type GhCardActions, type GhCardData } from "./gh-setup.ts";
+import { renderGhIdentityButton, type GhIdentityButtonOpts } from "./gh-accounts-dialog.ts";
 import { modeBoardItems, renderWorktreeTarget, runTarget, tileValue } from "./review-modes.ts";
 import { renderAutoPanel, type AutoActions, type AutoPanelInput } from "./reviewauto.ts";
 import { joinHeadline, pullHeadline, repoHeadline } from "./review-headline.ts";
@@ -714,6 +715,8 @@ export interface ReviewPanelInput {
   severityLabels: Record<Severity, string>;
   /** gh 卡的八颗动作：宿主直接给 `ghCardActions()`，面板不再自己映射一遍（评审 #33）。 */
   ghActions: GhCardActions;
+  /** 合并后的 gh 身份按钮（点击打开居中 Dialog）。 */
+  ghButton?: GhIdentityButtonOpts;
   /**
    * 自动评审那一段（D462）：入口按钮 + 卡片，动作自带（与手动评审的动作分开）。
    * 可选：宿主没拼这一块（只画手动评审的调用方 / 测试）就不画那一段，面板照常出来。
@@ -786,6 +789,7 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
     tiles.append(tile);
   }
   form.append(tiles);
+  if (input.ghButton) form.append(renderGhIdentityButton(input.ghButton));
 
   const target = el("div", "rv-target");
   const opts = el("div", "rv-opts");
@@ -841,8 +845,6 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
     );
   } else if (view.mode === "pr") {
     const gh = view.gh;
-    if (gh) target.append(renderGhCard(gh, input.ghActions));
-    // 没装 gh 又没 PAT：这一格没有任何东西可输，整块换成安装卡（D428）。
     if (gh?.mode !== "full") {
       // 一个格子同时干三件事：输号、检索、从列表里点。分成「搜索框 + 下拉 + 号输入」三行
       // 在 300px 里又挤又丑（用户直接说了），所以合成一个 combobox。
@@ -978,52 +980,8 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
           target.append(el("div", "rv-hint", tr("{p1} 个 open PR，可搜号 / 标题 / 分支", { p1: view.prs.length })));
         }
       }
-
-      /**
-       * 查 PR 用的 gh 账号。
-       *
-       * 多账号机器上「机器 gh 登的是谁」与「这个会话该用谁」往往不是一个人：私有仓/组织仓
-       * 换个账号就是 `Could not resolve to a Repository`（#17545 就是这么失败的，而且提示指向代理）。
-       * 所以号要写出来、也要能就地换；换了立刻按新号重拉列表（`onAccount` 里做）。
-       */
-      if (view.accounts.length || view.account) {
-        const pick = el("select", "rv-acct-pick rv-ref") as HTMLSelectElement;
-        pick.disabled = view.running;
-        // 这一格在 `rv-opts` 里没有可见标签（旁边是模型 chip），读屏软件只能靠 aria-label 认出它是什么；
-        // title 只给鼠标悬停，不算无障碍名称。
-        pick.setAttribute("aria-label", tr("查 PR 用的账号"));
-        pick.title = view.account ? tr("现在按 {p1} 查 PR", { p1: view.account }) : tr("按会话默认的账号查 PR");
-        const follow = el(
-          "option",
-          "",
-          view.accountUsed && !view.account ? tr("跟随工作区（{p1}）", { p1: view.accountUsed }) : tr("跟随工作区"),
-        ) as HTMLOptionElement;
-        follow.value = "";
-        // 选中判断只能看「人显式选的那个」：`view.account` 在跟随工作区时是空的，
-        // 实际用的号在 `accountUsed` —— 拿它判断的活，这一项永远不会被选中（评审 #700）。
-        follow.selected = !view.account;
-        pick.append(follow);
-        let listed = false;
-        for (const account of view.accounts) {
-          const opt = el("option", "", `${account.login}${account.pat ? ` · ${tr("PAT")}` : ""}`) as HTMLOptionElement;
-          opt.value = account.login;
-          if (account.login === view.account) {
-            opt.selected = true;
-            listed = true;
-          }
-          pick.append(opt);
-        }
-        // 解析出来的号不在 gh 账号表里（PAT-only / active 那个被删了）：也得摆出来，
-        // 否则下拉停在「跟随工作区」上，人看不出现在到底按谁在查。
-        if (view.account && !listed) {
-          const opt = el("option", "", view.account) as HTMLOptionElement;
-          opt.value = view.account;
-          opt.selected = true;
-          pick.append(opt);
-        }
-        pick.onchange = () => actions.onAccount(pick.value);
-        opts.append(pick);
-      }
+    } else if (gh) {
+      target.append(el("div", "rv-hint", tr("点上方 gh 身份按钮安装、登录 gh 或添加 PAT。")));
     }
   } else {
     // 工作区改动没有要填的东西：一句话说清评的是什么，别留一块空白。

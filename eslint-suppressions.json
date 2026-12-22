@@ -716,26 +716,23 @@
     }
   },
   "bridge/src/github.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 3
-    },
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
+      "count": 19
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 16
-    },
-    "@typescript-eslint/no-unsafe-call": {
       "count": 2
     },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 11
+    },
+    "@typescript-eslint/no-unsafe-call": {
+      "count": 1
+    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 74
+      "count": 60
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -746,11 +743,8 @@
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3
     },
-    "@typescript-eslint/require-await": {
-      "count": 1
-    },
     "complexity": {
-      "count": 7
+      "count": 5
     },
     "max-lines": {
       "count": 1
@@ -4242,14 +4236,8 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 60
     },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 3
-    },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3
-    },
-    "@typescript-eslint/require-await": {
-      "count": 1
     },
     "complexity": {
       "count": 4
@@ -4277,7 +4265,7 @@
   },
   "web/src/review.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 24
+      "count": 20
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 7

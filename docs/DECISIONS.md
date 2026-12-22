@@ -12128,3 +12128,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **未验的。** 超时 2 秒后的弹层（单测覆盖缺省名/预填，浏览器探针未等满 2 秒）；多份同名目录的浏览器级优先级（由 `pickReviewDir` 单测覆盖）。
 
+## D615 gh 多账号工具 Dialog：合并入口、本机按仓库根绑定、AI 动态感知与 HTTPS git 凭证对齐（用户 2026-12-22）
+
+**问题。** 右侧代码评审里原有的 `gh` 状态条只显示 `gh auth status` 的第 1 个账号（`accounts[0]`），不支持查看全部账号/额度/权限、不能新增登录或登出；评审面板下拉只能做会话级临时切换；设工作区默认原本写 `<cwd>/.pi/settings.json`（容易误提交污染仓库），也没有通知会话里的 AI 账号已切换。
+
+**决定。**
+- **UI 形态（原型拍板 A dialog）**：合并评审面板里原有的 `gh` 状态条与 `跟随工作区` 下拉为唯一紧凑身份按钮（`renderGhIdentityButton`），点击打开居中模态 `GhAccountsDialog`；`GithubPanel` 顶部账号 chip 复用同一 dialog，不往主顶栏/输入栏加常驻入口。
+- **独立模块控制体积**：桥端新增 `bridge/src/github-accounts.ts` 与 `bridge/src/github-git-cred.ts`，前端新增 `web/src/gh-accounts-api.ts`、`web/src/gh-accounts-dialog.ts` / `.css`，让 `github.ts`、`sessions.ts`、`review.ts`、`review-panel.ts`、`api.ts` 保持在 `size-budget.json` 上限内。
+- **工作区默认不写仓库、按仓库根共享**：写入本机 `<state>/github/accounts.json` 的 `workspace` 表，键经 `git rev-parse --path-format=absolute --git-common-dir` 归一化（主检出与所有 worktree 共享，非 git 目录退回精确路径）；旧 `.pi/settings.json` 仍作只读兜底。旧接口 `POST /api/github/project-account` 仅保留兼容既有 `github-e2e.mjs` 与 `GithubPanel` 回退菜单，新 UI 只调 `/api/github/workspace-account`。评审仓 ≠ 会话目录时，本机 `state`/`account-detail` 按传入的合法评审仓 `cwd` 解析并提示，公网隧道请求仍强制锁定会话目录。
+- **全局默认与系统 CLI 解耦**：「设全局默认」只写 `~/.pi/agent/settings.json` 的 `githubAccount`；「设为系统 gh active」独立按钮按需执行 `gh auth switch --user`。
+- **详情按需拉取与 AI 感知**：`GET /api/github/account-detail` 仅查当前生效账号（`x-oauth-scopes` + `rate_limit`），缓存 2 分钟；新增扩展 `bridge/ext/github-context.ts` 在每轮 `before_agent_start` 注入 `pi-web-github` 动态系统提示段（切换后注明「已从 A 切换为 B」）。
+- **HTTPS git 凭证对齐（可回退）**：在 `sessions.ts` 通过 `GIT_CONFIG_*` 追加临时 `credential.https://github.com.helper`，回环口一次一取令牌（不进环境变量）；设 `PI_WEB_GIT_CRED_ALIGN=0` 可退回仅 `gh` 壳与代码评审注入令牌。
+
+**验证。** `bridge/tests/github-accounts-unit.mjs`、`web/tests/gh-accounts-unit.mjs`、`git credential fill` 回环实测、`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run size-budget`、`npm run docs:check`。
