@@ -33,7 +33,7 @@ import {
 import { issueDetailCells, pullDetailCells, type GhDetailActions } from "./gh-detail.ts";
 import { labelChips } from "./github-cards.ts";
 import { errText, tr } from "./i18n/index.ts";
-import { renderGhCard, type GhCardActions, type GhCardData } from "./gh-setup.ts";
+import { renderGhCard, showGhCardInPanel, type GhCardActions, type GhCardData } from "./gh-setup.ts";
 import { appZoom, markSurface, mountOverlay, pushEscLayer } from "./modal.ts";
 import "./github-panel.css";
 
@@ -509,7 +509,7 @@ export class GithubPanel {
     const cells: HTMLElement[] = [];
     // 装 gh / 登录 gh 不再是两句静态提示（D428）：走同一张卡，安装、设备码、PAT 都在里面。
     const card = this.host.ghCard?.() ?? null;
-    if (card && this.host.ghActions) cells.push(renderGhCard(card, this.host.ghActions));
+    if (card && this.host.ghActions && showGhCardInPanel(card)) cells.push(renderGhCard(card, this.host.ghActions));
     const state = this.state;
     if (!state) return cells;
     if (!state.session)
