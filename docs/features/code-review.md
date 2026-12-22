@@ -8,7 +8,7 @@
 
 - 右栏页签「代码评审」（设置 → 外观 → 界面元素 → 右栏面板 里可以关掉它）。
 - PR 卡右缘那颗「代码评审」：只填 PR 号、不自动开跑。issue 卡与 commit 卡没有这颗钮 —— 那里没有 diff 可评。
-- 内网通里的 PR 卡也有同一颗，按下去交给主界面的面板（内网通自己是 iframe，不另开一套评审）。
+- 内网通里的 PR 卡也有同一颗，按下去交给主界面的面板（内网通自己是 iframe，不另开一套评审）。**找不到同仓库会话时**不再只弹红字提示，而是弹标准「开新会话」弹层：默认名 `RV-<PR head 分支>`（拿不到分支回退 `RV-#<PR号>`，fork PR 也用它的 head 分支名），默认目录按仓库名在工作区组 → 最近用过的目录 → 会话 cwd 里预选（找不到沿用弹层默认）；建好后输入框预填 `/skill:code-review` + PR 信息（两轴自审技能，**只填不发**），不自动打开右栏评审页签。已有同仓库会话仍走原路。点在路上的 PR 信息时评审钮先显示「等 PR 信息…」（最多约 2 秒），超时按已有字段照常弹。
 
 ## 评什么
 
@@ -78,6 +78,7 @@ node probes/review-stale-prs.mjs     # 「有新提交」只标不改结论
 node probes/review-repo-picker.mjs   # 评审仓库：选一次就记住、回到会话目录
 node probes/review-session-leak.mjs  # 模型与设置不串会话
 node probes/github-card-review.mjs   # PR 卡那颗「代码评审」只填号不开跑
+node probes/peer-review-new-session.mjs # 内网通 PR 卡无会话 → 弹新会话层 → 预填 /skill:code-review（只填不发）
 node bridge/tests/review-unit.mjs        # 分片解析、提示词、只读工具面、意见归一、三态匹配
 node bridge/tests/reviewauto-unit.mjs    # 自动评审的状态机、轮次、签收、约定
 node bridge/tests/reviewgrant-unit.mjs   # 限时授权：同一个仓库的任意一份检出都认，复制品不认

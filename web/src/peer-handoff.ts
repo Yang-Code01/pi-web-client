@@ -16,6 +16,13 @@ import { cleanReviewRequest, REVIEW_FRAME, takeReviewDeepLink, type ReviewReques
  *
  * 为什么单独成模块：`app.ts` 顶着 D498 的行数预算（`size-budget.json`），跨页这套逻辑搬进来就超。
  */
+/** 新会话弹层的预设：默认名、默认目录（空串 = 弹层原有默认）、建好后落进输入框的预填文案。 */
+export interface ReviewSessionPreset {
+  name: string;
+  cwd: string;
+  prefill: string;
+}
+
 export interface PeerHandoffHost {
   /** 记录包里有没有这一条（#508）。 */
   hasNote(id: string): boolean;
@@ -30,6 +37,13 @@ export interface PeerHandoffHost {
   openSession(id: string): void;
   /** 右栏「代码评审」：填好仓库 / 号 / 分支，**不**自动开跑（`ReviewPanel.openReviewForPull`）。 */
   openReview(repo: string, number: number, head: string): void;
+  /** 主界面的工作区组目录（按组顺序；手动组没有目录）与最近用过的目录。 */
+  workspaceDirs(): readonly string[];
+  recentCwds(): readonly string[];
+  /** 桥已连上、首帧 hello（含会话列表）已到：深链接手不等「已有会话」。 */
+  ready(): boolean;
+  /** 没有同仓库会话：按预设打开标准新会话弹层，并把预填文案登记到新会话输入框（只填不发）。 */
+  openReviewSession(preset: ReviewSessionPreset): void;
   /** 关掉内网通那扇弹框（评审页签在它后面，不关就看不见）。 */
   closeSheet(): void;
   /** `bad` = 红色警示；`ms` 缺省交给主界面的默认时长。 */
@@ -74,24 +88,81 @@ export function pickReviewSession(
   return hits.reduce((a, b) => ((b.updatedAt ?? 0) > (a.updatedAt ?? 0) ? b : a));
 }
 
+/** 默认会话名：`RV-<原始 head 分支>`（原样保留 `/`，fork 也用它）；拿不到分支时回退 `RV-#<PR号>`。 */
+export function defaultReviewSessionName(branch: string, number: number): string {
+  const head = String(branch ?? "").trim();
+  return head ? `RV-${head}` : `RV-#${number}`;
+}
+
+/**
+ * 新会话弹层的默认工作目录：按仓库名最后一段找路径末节相同的目录（忽略大小写、尾分隔符）。
+ * 优先级：工作区组目录 → 最近用过的目录 → 所有会话的 cwd（更新时间倒序，含已归档）。
+ */
+export function pickReviewDir(
+  input: { workspaces?: readonly string[]; recentCwds?: readonly string[]; sessions: readonly HandoffSession[] },
+  repo: string,
+): string | null {
+  const want = (
+    String(repo ?? "")
+      .split("/")
+      .pop() ?? ""
+  )
+    .trim()
+    .toLowerCase();
+  if (!want) return null;
+  const leaf = (p: string): string =>
+    (
+      String(p ?? "")
+        .trim()
+        .replace(/[\\/]+$/, "")
+        .split(/[\\/]/)
+        .pop() ?? ""
+    ).toLowerCase();
+  const hit = (dir: string | undefined): dir is string => Boolean(dir && leaf(dir) === want);
+  for (const dir of input.workspaces ?? []) if (hit(dir)) return dir;
+  for (const dir of input.recentCwds ?? []) if (hit(dir)) return dir;
+  const byTime = [...input.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  for (const s of byTime) if (hit(s.cwd)) return s.cwd;
+  return null;
+}
+
+/**
+ * 建好新会话后预填进输入框的文案（只填不发）：`/skill:code-review` + 空行 + 评审抬头 + PR URL。
+ * 抬头沿用右栏评审「交给 AI 修」那一套格式与 i18n 键；拿不到的字段按原规则省略或用 ? 占位。
+ */
+export function reviewPrefillText(req: ReviewRequest): string {
+  const repo = req.repo;
+  const title = (req.title ?? "").trim() ? ` ${req.title.trim()}` : "";
+  const head = (req.branch || req.head || "").trim();
+  const base = (req.base ?? "").trim();
+  const refs = head || base ? tr("（{p1} → {p2}）", { p1: head || "?", p2: base || "?" }) : "";
+  const where = [
+    tr("仓库：{p1}", { p1: repo }),
+    tr("PR #{p1}{p2}{p3}", { p1: String(req.number), p2: title, p3: refs }),
+  ].join(tr("；"));
+  return `/skill:code-review\n\n${where}\nhttps://github.com/${repo}/pull/${req.number}`;
+}
+
 /** 提示该挂多久：要人照着做的那句留久一点，成功回执短一点。 */
 const TOAST_BAD_MS = 6000;
 const TOAST_OK_MS = 5000;
 
 /**
- * 接手一次「把这个 PR 交给评审」：关弹框 → 切到那个仓库的会话 → 开右栏「代码评审」并填好号。
- * 挑不到会话就只弹一句原因（要人自己去开一条），不硬塞给当前会话。
+ * 接手一次「把这个 PR 交给评审」：找到同仓库会话就关弹框 → 切过去 → 开右栏「代码评审」并填好号；
+ * 找不到就按预设打开标准新会话弹层（只预填，不自动发送），不硬塞给当前会话。
  */
 export function takeReviewRequest(host: PeerHandoffHost, raw: Partial<ReviewRequest> | null): void {
   const req = cleanReviewRequest(raw);
   if (!req) return;
-  const target = pickReviewSession(host.sessions(), host.currentId(), req.repo);
+  const sessions = host.sessions();
+  const target = pickReviewSession(sessions, host.currentId(), req.repo);
   if (!target) {
-    host.toast(
-      tr("没有 {p1} 的会话：在它的检出里开一个会话，才能把这张卡交给评审", { p1: req.repo }),
-      true,
-      TOAST_BAD_MS,
-    );
+    const cwd = pickReviewDir({ workspaces: host.workspaceDirs(), recentCwds: host.recentCwds(), sessions }, req.repo);
+    host.openReviewSession({
+      name: defaultReviewSessionName(req.branch || req.head, req.number),
+      cwd: cwd ?? "",
+      prefill: reviewPrefillText(req),
+    });
     return;
   }
   host.closeSheet();
@@ -143,8 +214,10 @@ interface PeerMessageData {
   repo?: string;
   number?: number;
   head?: string;
-  peer?: string;
   title?: string;
+  base?: string;
+  branch?: string;
+  peer?: string;
   cwd?: string;
 }
 
@@ -170,7 +243,14 @@ function handlePeerFrame(host: PeerHandoffHost, ev: MessageEvent): void {
   if (takeNoteFrame(host, d)) return;
   if (takeShareFrame(host, ev, d)) return;
   if (d.t === REVIEW_FRAME && fromPeerFrame(ev)) {
-    takeReviewRequest(host, { repo: d.repo, number: Number(d.number ?? 0), head: d.head ?? "" });
+    takeReviewRequest(host, {
+      repo: d.repo,
+      number: Number(d.number ?? 0),
+      head: d.head ?? "",
+      title: d.title ?? "",
+      base: d.base ?? "",
+      branch: d.branch ?? "",
+    });
   }
 }
 
@@ -181,7 +261,8 @@ export function installPeerHandoff(host: PeerHandoffHost): void {
   if (!pending) return;
   let tries = 0;
   const tick = (): void => {
-    if (host.sessions().length > 0) {
+    // 不再要求「已有会话」：桥连上、首帧 hello（含会话列表）到了就接手 —— 0 条会话也能弹窗。
+    if (host.ready()) {
       takeReviewRequest(host, pending);
       return;
     }
@@ -189,13 +270,8 @@ export function installPeerHandoff(host: PeerHandoffHost): void {
       window.setTimeout(tick, DEEP_LINK_POLL_MS);
       return;
     }
-    // 这 30 秒没等到会话列表（桥没连上、或者一条会话都没有）：这条请求已经从地址栏抹掉了，
-    // 再静默放弃就等于「点了没反应」，而且刷新也找不回来 —— 说清下一步。
-    host.toast(
-      tr("没等到会话列表：连上桥、在 {p1} 的检出里开一条会话，再回内网通点一次", { p1: String(pending.repo ?? "") }),
-      true,
-      TOAST_BAD_MS,
-    );
+    // 这 30 秒没等到桥连上 / 首帧：这条请求已经从地址栏抹掉了，再静默放弃就等于「点了没反应」。
+    host.toast(tr("没等到桥连上：检查连接后再回内网通点一次"), true, TOAST_BAD_MS);
   };
   tick();
 }

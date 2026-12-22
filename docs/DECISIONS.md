@@ -12089,3 +12089,25 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 台前调度下「归档当前会话」的落点可能与主页面 ★ 行的邻居不同（按用户眼前那条缩略卡算）；终端占用等不在条子里的会话不再被当邻居，需要手动点开；但交接会话归档仍会跳到接棒者（已有规则，未改）。
 
 **验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs`、`node probes/pin-delete-current.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条与 `landingOrder` 一条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
+
+## D613 内网通 PR 卡「代码评审」找不到同仓库会话时：弹「开新会话」并预填 `/skill:code-review`（只填不发，#1098 / 2026-12-22）
+
+**问题。** 内网通 PR 卡右缘那颗「代码评审」按 D551 把 PR 交给主界面；但本机没有这个仓库的会话时只弹一句红字「没有 {repo} 的会话：在它的检出里开一个会话，才能把这张卡交给评审」。用户想评这个 PR 恰恰差一条会话：还得自己点 ＋、起名、猜仓库检出目录、手敲 `/skill:code-review` 并拼 PR 信息；也容易混用右栏「代码评审」页签与全局 `code-review` 技能（两轴自审）。
+
+**决定**（经 6 轮 grill + 状态走查原型确认，原型存档在丢弃分支 `proto/peer-review-new-session` 的 `web/prototype/peer-review-new-session.html`）。
+
+- **分叉**：`takeReviewRequest` 能按现有 `pickReviewSession` 找到同仓库会话 → 老路完全不变（关内网通面板 → 切会话 → 右栏「代码评审」填好 PR → 回执 toast）；找不到 → 不再 `toast` 红字，改调宿主新增的 `openReviewSession` 按预设打开**标准**「开新会话」弹层（`{ name, cwd }`，不用会话分享那套 `source`，不加说明行）；此分支不切会话、不开右栏评审。内嵌 iframe 的 `pi-review-open` 帧与独立标签页的 `?review=` 深链共用这一处。
+- **默认名**：`RV-<PR 原始 head 分支>`（原样保留 `/`，fork PR 也用它的 head 分支名；不套用右栏检出判据的 fork 置空）；拿不到分支时回退 `RV-#<PR号>`；长度沿用弹层 120 字预算。
+- **默认目录**：按仓库名最后一段与候选目录末节比较（忽略大小写、末尾 `/` 或 `\`），优先级 **工作区组目录 → 最近用过的目录 → 所有会话 cwd（更新时间倒序，含归档）**；无命中传空串，由弹层沿用原有默认（当前会话 cwd → 上次目录）。不校验目录是否该仓库真实检出。
+- **预填**（只填不发）：建好会话后沿用 `prefillNext` 机制把文案写进新会话输入框、聚焦、记草稿，不调用发送、不开右栏评审页签；`/skill:code-review` + 空行 + 评审抬头（复用右栏评审 `whereText` 的格式与既有 i18n 键：`仓库：{p1}` / `PR #{p1}{p2}{p3}` / `（{p1} → {p2}）`）+ PR URL（`https://github.com/<repo>/pull/<号>`）。标题空则省略；head/base 两边都空则省略括号段；只缺一边用 `?` 占位。`branch` 优先于 fork-safe 的 `head`。
+- **等 PR 信息**：内网通卡片（`hosts.where === "dialog"`）点评审时若 PR 行尚未取回，先等该次 hydration（`waitAtMost` 上限 2 秒），期间评审钮文案变「等 PR 信息…」并禁用防连点、不弹窗；取回后按完整字段弹，超时/失败按已有字段照常弹（缺的省略、名字回退）。聊天右栏那条老路照旧立即送号，不等；卡片信息早缓存时也不等。
+- **跨页契约（向后兼容）**：`ReviewRequest` 在 `repo / number / head` 外新增可选 `title / base / branch`（`branch` 是原始 head 分支，fork 也保留，仅用于命名与预填）；`head` 语义不变（fork 时为空，供右栏找本地检出）。`cleanReviewRequest` 对三者去空白并截 200 字、缺省当空串；深链只在非空时写新键、取出时一并抹掉（保留其它 query / hash）；旧帧与旧深链没有这些键照常走。
+- **深链就绪**：`installPeerHandoff` 的接手条件从「轮询 `sessions().length > 0`」改为宿主 `ready()`（`sawHello && connected`，首帧 hello 含会话列表到达），**0 条会话也能弹窗**；30 秒超时文案改为只说没等到桥连上（不再叫用户去开会话）。
+- **文案与清理**：删除旧的红字「没有 {p1} 的会话…」与「没等到会话列表…」中/英/日词条；新增「等 PR 信息…」「没等到桥连上…」三语。`readRecentCwds()` 从新建会话弹层导出，弹层与内网通交接共用同一份 localStorage 列表。App 侧仅转调（`app.ts` 行数保持不变）。
+- **取代关系**：本条取代 D551 第 5 条里「挑不到就只弹一句提示」那半句，其余（跨页两条路、按目录名挑会话、当前优先/最近动过/随手问排除）保留；D401（聊天侧跨仓卡灰掉、不自动开跑）继续适用。
+
+**代价 / 可改。** 目录仍按目录名启发式匹配（检出目录名与仓库名不一致时找不到，交给用户在弹层里挑）；`branch`/`title`/`base` 多了三个可选深链键，URL 变长但空值不写；等 PR 信息最多多等 2 秒（已有缓存或标题已取回时零等待）。
+
+**验证。** `web/tests/peer-handoff-unit.mjs` 17 条（新增默认名、目录优先级/大小写反斜杠、预填完整/fork/缺字段、`cleanReviewRequest` 可选字段截断、深链往返/旧链接、`takeReviewRequest` 无会话走 `openReviewSession` 预设 / 无字段回退）；`probes/peer-review-new-session.mjs` 21 项（真桥 + 真 Chromium + 播种内网通：深链 0 会话弹窗/地址栏清理、等待态「等 PR 信息…」并禁用、取回后弹层默认名 RV-feat/gh-card 与同名目录、取消不建会话、新建后输入框预填且未发送、按 Enter 才出 `.msg.user`、已有会话老路不弹层且右栏代码评审填 #661、无页面报错）；
+
+**未验的。** 超时 2 秒后的弹层（单测覆盖缺省名/预填，浏览器探针未等满 2 秒）；多份同名目录的浏览器级优先级（由 `pickReviewDir` 单测覆盖）。

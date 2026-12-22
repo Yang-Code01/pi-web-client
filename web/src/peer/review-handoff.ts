@@ -15,7 +15,14 @@
 export interface ReviewRequest {
   repo: string;
   number: number;
+  /** fork-safe head 分支（fork PR 为空），只给右栏评审找本机检出用。 */
   head: string;
+  /** PR 标题（卡片还没取回来时为空）。 */
+  title: string;
+  /** PR 的 base 分支。 */
+  base: string;
+  /** PR 原始 head 分支（fork 也保留），只用于默认会话名与预填文案。 */
+  branch: string;
 }
 
 /** 主界面那边认的帧类型（`web/src/peer-handoff.ts` 里也写着同一个字面量，两边一起改）。 */
@@ -27,7 +34,19 @@ export const REVIEW_FRAME = "pi-review-open";
  * 改一边、另一边取到 `null`，号就变成 0 被 `cleanReviewRequest()` 静默丢掉 —— 整条「交给主界面评审」
  * 无声失效，还没有任何地方会报错。
  */
-const KEYS = { repo: "review", number: "number", head: "head" } as const;
+const KEYS = {
+  repo: "review",
+  number: "number",
+  head: "head",
+  title: "title",
+  base: "base",
+  branch: "branch",
+} as const;
+
+/** 剪掉首尾空白并限长：这些字段只做名字 / 预填，太长没必要还撑爆 URL。 */
+function clip(value: string | undefined): string {
+  return (value ?? "").trim().slice(0, 200);
+}
 
 /** `owner/name` 与正整数号：形状不对的一律不发（消息里的 href 是对方写的，不能闭着眼往外送）。 */
 export function cleanReviewRequest(raw: Partial<ReviewRequest> | null | undefined): ReviewRequest | null {
@@ -35,10 +54,14 @@ export function cleanReviewRequest(raw: Partial<ReviewRequest> | null | undefine
   const number = Math.trunc(Number(raw?.number ?? 0));
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return null;
   if (!Number.isFinite(number) || number <= 0) return null;
-  const head = String(raw?.head ?? "")
-    .trim()
-    .slice(0, 200);
-  return { repo, number, head };
+  return {
+    repo,
+    number,
+    head: clip(raw?.head),
+    title: clip(raw?.title),
+    base: clip(raw?.base),
+    branch: clip(raw?.branch),
+  };
 }
 
 /**
@@ -70,6 +93,9 @@ export function reviewDeepLinkHref(origin: string, req: ReviewRequest): string {
   url.searchParams.set(KEYS.repo, req.repo);
   url.searchParams.set(KEYS.number, String(req.number));
   if (req.head) url.searchParams.set(KEYS.head, req.head);
+  if (req.title) url.searchParams.set(KEYS.title, req.title);
+  if (req.base) url.searchParams.set(KEYS.base, req.base);
+  if (req.branch) url.searchParams.set(KEYS.branch, req.branch);
   return url.href;
 }
 
@@ -91,9 +117,10 @@ export function takeReviewDeepLink(href: string): { req: Partial<ReviewRequest>;
     repo,
     number: Number(url.searchParams.get(KEYS.number) ?? 0),
     head: url.searchParams.get(KEYS.head) ?? "",
+    title: url.searchParams.get(KEYS.title) ?? "",
+    base: url.searchParams.get(KEYS.base) ?? "",
+    branch: url.searchParams.get(KEYS.branch) ?? "",
   };
-  url.searchParams.delete(KEYS.repo);
-  url.searchParams.delete(KEYS.number);
-  url.searchParams.delete(KEYS.head);
+  for (const key of Object.values(KEYS)) url.searchParams.delete(key);
   return { req, rest: `${url.pathname}${url.search}${url.hash}` };
 }

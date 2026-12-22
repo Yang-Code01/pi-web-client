@@ -84,7 +84,7 @@ import {
   shortModelName,
   type ModelSheetHost,
 } from "./model-sheet.ts";
-import { NewSessionSheet, WS_CREATE_DIR_CAP, type NewSessionHost } from "./new-session-sheet.ts";
+import { NewSessionSheet, WS_CREATE_DIR_CAP, readRecentCwds, type NewSessionHost } from "./new-session-sheet.ts";
 import { policyErrorText } from "./policy-errors.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
 import { fmtSize } from "./fmtsize.ts";
@@ -2360,18 +2360,18 @@ export class App {
       },
       true,
     );
-    // 内网通（`/peer` 那份文档）喊话：#508 打开记录、#961 把 PR 交给评审（见 `peer-handoff.ts`）。
     installPeerHandoff({
       hasNote: (id) => this.notes.some((n) => n.id === id),
-      openNote: (id) => {
-        this.openNotes();
-        this.notesSheet?.openNote(id);
-      },
+      openNote: (id) => (this.openNotes(), this.notesSheet?.openNote(id)),
       openSessionShare: (peer, id, title, cwd) => this.sessionShare.openFromCard(peer, id, title, cwd),
       sessions: () => this.sessions,
       currentId: () => this.currentId ?? "",
       openSession: (id) => this.openSession(id),
       openReview: (repo, n, head) => void this.review.openReviewForPull(repo, n, head),
+      workspaceDirs: () => this.workspaces.groups.map((g) => g.key).filter(Boolean),
+      recentCwds: () => readRecentCwds(),
+      ready: () => this.sawHello && this.connected,
+      openReviewSession: (p) => this.newSessionWith(p.prefill, p.name, p.cwd),
       closeSheet: () => this.closeSheet(),
       toast: (text, bad, ms) => this.flashToast(text, bad ?? false, ms ?? 3000),
     });
@@ -8092,10 +8092,10 @@ export class App {
    * 「交给 agent → 新开会话」：会话建好之后才填（见 case "session"）。
    * #487：`name` 直接落到面板的名字框里，面板一关就没，不需要额外的待填状态。
    */
-  private newSessionWith(text: string, name?: string): void {
+  private newSessionWith(text: string, name?: string, cwd?: string): void {
     // 先开面板再记待填文字：newSheet.open() 头一句 sheet.begin("new") 会调 closeSheet()，清掉上一次的
     // prefillNext（上一扇新会话面板还开着的时候，那句清理会把刚记下的文字吞掉）。
-    this.newSheet.open(name?.trim() ? { name } : undefined);
+    this.newSheet.open({ name: name ?? "", cwd: cwd ?? "" });
     this.prefillNext = text;
   }
 
