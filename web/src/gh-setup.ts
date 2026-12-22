@@ -283,7 +283,8 @@ export class GhSetupStore {
     const setup = this.setup;
     if (!setup) return null;
     const usable = (setup.installed && setup.loggedIn) || patReady;
-    if (usable && this.dismissed(setup)) return null;
+    const activeFlow = Boolean(this.op || this.code || this.error);
+    if (usable && !activeFlow && this.dismissed(setup)) return null;
     return {
       mode: usable ? "line" : "full",
       installed: setup.installed,

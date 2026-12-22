@@ -26,6 +26,7 @@ const {
   readGlobalGithubAccount,
   resetGithubAccountCaches,
 } = await import("../src/github-accounts.ts");
+const { handleGithub } = await import("../src/github.ts");
 const { formatGithubContextSection } = await import("../ext/github-context.ts");
 
 test("normalizeWsKey 与 findWorkspaceAccount：Windows 大小写归一且优先仓库根", () => {
@@ -206,4 +207,79 @@ test("handleGithubAccountRoute：工作区默认只写状态对象不碰 .pi/set
   await handleGithubAccountRoute({ method: "POST" }, {}, new URL("http://x/api/github/global-account"), gl.deps);
   assert.equal(gl.out.status, 200);
   assert.equal(readGlobalGithubAccount(), "bob");
+});
+
+test("handleGithub：本机请求 /api/github/state 允许外部评审仓 cwd，隧道访客仍锁定会话 cwd", async () => {
+  const sessDir = path.join(tmp, "sess-repo");
+  const extDir = path.join(tmp, "ext-repo");
+  fs.mkdirSync(sessDir, { recursive: true });
+  fs.mkdirSync(extDir, { recursive: true });
+  const callState = async (publicReq) => {
+    let body = "";
+    let status = 0;
+    const res = {
+      writeHead: (s) => {
+        status = s;
+      },
+      end: (b) => {
+        body = String(b ?? "");
+      },
+    };
+    await handleGithub(
+      { method: "GET" },
+      res,
+      new URL(`http://x/api/github/state?sessionId=s1&cwd=${encodeURIComponent(extDir)}`),
+      {
+        publicReq,
+        send: () => {},
+        byLoopbackToken: () => null,
+        sessionCwd: () => sessDir,
+        ghPath: null,
+      },
+    );
+    return { status, data: JSON.parse(body) };
+  };
+  const local = await callState(false);
+  assert.equal(local.status, 200);
+  assert.equal(local.data.workspaceRoot, path.resolve(extDir));
+
+  const tunnel = await callState(true);
+  assert.equal(tunnel.status, 200);
+  assert.equal(tunnel.data.workspaceRoot, path.resolve(sessDir));
+});
+
+test("handleGithub：DELETE /api/github/pat 清理悬挂引用并刷新状态缓存", async () => {
+  const repoDir = path.join(tmp, "pat-repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const acctFile = path.join(process.env.PI_WEB_STATE, "github", "accounts.json");
+  fs.mkdirSync(path.dirname(acctFile), { recursive: true });
+  fs.writeFileSync(
+    acctFile,
+    JSON.stringify({
+      pats: { "temp-pat": { addedAt: Date.now() } },
+      session: { s9: "temp-pat" },
+      workspace: { [normalizeWsKey(repoDir)]: "temp-pat" },
+    }),
+  );
+  const callDel = async () => {
+    let status = 0;
+    const res = {
+      writeHead: (s) => {
+        status = s;
+      },
+      end: () => {},
+    };
+    await handleGithub({ method: "DELETE" }, res, new URL("http://x/api/github/pat?login=temp-pat"), {
+      publicReq: false,
+      send: () => {},
+      byLoopbackToken: () => null,
+      ghPath: null,
+    });
+    return status;
+  };
+  assert.equal(await callDel(), 200);
+  const saved = JSON.parse(fs.readFileSync(acctFile, "utf8"));
+  assert.equal(saved.pats["temp-pat"], undefined);
+  assert.equal(saved.session.s9, undefined);
+  assert.equal(saved.workspace[normalizeWsKey(repoDir)], undefined);
 });

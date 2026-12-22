@@ -1568,7 +1568,7 @@ export class App {
   /** GitHub 通道：右栏那块 dock（`web/src/github-panel.ts`）。懒建，关掉就丢。 */
   private githubPanel: GithubPanel | null = null;
   /** 装 gh / 登录 gh 的状态（D428）：评审与 GitHub 面板共用这一份，进度帧只在这份里。 */
-  private ghSetupReady = false;
+  private ghSetupAccountsKey = "";
   private ghSetup = new GhSetupStore(
     (frame) => this.socket.send(frame),
     () => this.onGhSetupChanged(),
@@ -7167,15 +7167,15 @@ export class App {
   /** gh 状态一变（探测回来 / 安装登录有进展）：重画面板，刚登录上就重读账号与 PR 列表。 */
   private onGhSetupChanged(): void {
     if (this.queueTab === "review") this.renderQueue();
-    // 只在「从不可用变成可用」时重读账号，避免每帧重拉 github.state。
-    const ready = Boolean(this.ghSetup.setup?.installed && this.ghSetup.setup.loggedIn);
-    if (ready && !this.ghSetupReady) {
+    const acctsKey = (this.ghSetup.setup?.accounts ?? []).map((a) => `${a.login}:${a.active ? 1 : 0}`).join(",");
+    const changed = Boolean(acctsKey) && acctsKey !== this.ghSetupAccountsKey;
+    if (changed) {
       this.review.reviewAccountsFor = "";
       this.review.loadReviewAccounts();
     }
-    this.ghSetupReady = ready;
+    this.ghSetupAccountsKey = acctsKey;
     if (!this.ghSetup.op) void this.githubPanel?.reload();
-    this.review.syncGhDialog();
+    this.review.syncGhDialog(changed);
   }
 
   /** 两张卡（评审 PR 格、GitHub 面板顶部）共用同一组动作（D428）。 */

@@ -19,6 +19,7 @@ import {
   ghIssueUrl,
   ghListUrl,
   ghPullUrl,
+  ghSourceLabel,
   issueMetaLine,
   tabFromStored,
   type GhSessionAccount,
@@ -669,9 +670,5 @@ export class GithubPanel {
 }
 
 function sourceLabel(session: GhSessionAccount): string {
-  if (session.source === "session") return tr("这个会话临时选的");
-  if (session.source === "project") return tr("工作区设置里定的");
-  if (session.source === "global") return tr("全局设置里定的");
-  if (session.source === "active") return tr("gh 的 active 账号");
-  return tr("存过的那枚 PAT");
+  return ghSourceLabel(session.source);
 }

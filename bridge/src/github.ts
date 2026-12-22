@@ -24,8 +24,10 @@ import {
   handleGithubAccountRoute,
   isGitCredAlignEnabled,
   readGlobalGithubAccount,
+  removeDanglingLogin,
   resetGithubAccountCaches,
   workspaceRootOf,
+  writeGlobalGithubAccount,
   type AccountSource,
   type GithubAccountState,
 } from "./github-accounts.ts";
@@ -802,6 +804,15 @@ function cwdOf(url: URL, ctx: GithubCtx): string {
   return (sessionId ? ctx.sessionCwd?.(sessionId) : null) || cwdParam(url);
 }
 
+/** 仅限本机请求：外部评审仓的 state/account-detail 允许显式传合法 cwd；隧道访客仍锁定会话目录。 */
+function accountCwdOf(url: URL, ctx: GithubCtx): string {
+  if (!ctx.publicReq) {
+    const explicit = cwdParam(url);
+    if (explicit) return explicit;
+  }
+  return cwdOf(url, ctx);
+}
+
 /**
  * 列表与详情共用的那段上下文：会话目录、仓库、账号、令牌。
  * 四份抄写会在改鉴权或仓库回退口径时漏掉一处，于是「列表能看到、详情打不开」。
@@ -1135,7 +1146,7 @@ async function readBody(req: http.IncomingMessage): Promise<Record<string, unkno
 
 async function getState(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
-  const cwd = cwdOf(url, ctx);
+  const cwd = accountCwdOf(url, ctx);
   const gh = resolveGhBinary(ctx);
   const [status, pick, wsRoot, repo, ver] = await Promise.all([
     ghStatus(gh),
@@ -1211,12 +1222,19 @@ async function deletePat(
   }
   const state = readState();
   delete state.pats[login];
+  const ghStatusNow = await ghStatus(resolveGhBinary(ctx));
+  const stillGh = ghStatusNow.state === "ok" && ghStatusNow.accounts.some((a) => a.login === login);
+  if (!stillGh) {
+    removeDanglingLogin(state, login);
+    if (readGlobalGithubAccount() === login) writeGlobalGithubAccount("");
+  }
   writeState(state);
   try {
     fs.rmSync(patFile(login));
   } catch {
     /* 文件不在就算了，accounts.json 里已经没了 */
   }
+  resetGithubCaches();
   json(res, 200, { ok: true });
 }
 
@@ -1327,7 +1345,7 @@ export async function handleGithub(
     const delegated = await handleGithubAccountRoute(req, res, url, {
       publicReq: ctx.publicReq,
       upstreamApi: ctx.upstreamApi,
-      cwdOf: (u) => cwdOf(u, ctx),
+      cwdOf: (u) => accountCwdOf(u, ctx),
       sessionOf: (r) => sessionOf(r, ctx),
       readState,
       writeState,

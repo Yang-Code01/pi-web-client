@@ -277,7 +277,7 @@ export async function fetchAccountDetail(opts: {
   return detail;
 }
 
-function removeDanglingLogin(state: GithubAccountState, login: string): void {
+export function removeDanglingLogin(state: GithubAccountState, login: string): void {
   for (const [sid, val] of Object.entries(state.session)) {
     if (val === login) delete state.session[sid];
   }
@@ -413,6 +413,7 @@ async function handleShimContext(
   });
 }
 
+/** 旧口保留仅兼容既有 github-e2e.mjs 与 GithubPanel 回退菜单；新 UI 只写本机 /api/github/workspace-account。 */
 async function handleSetProjectLegacy(
   req: http.IncomingMessage,
   res: http.ServerResponse,

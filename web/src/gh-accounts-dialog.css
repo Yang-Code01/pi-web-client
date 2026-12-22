@@ -4,7 +4,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -49,8 +49,8 @@
   object-fit: cover;
 }
 .ghid-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--ok);
@@ -97,12 +97,13 @@
   height: 14px;
   color: var(--faint);
   flex-shrink: 0;
+  rotate: 90deg;
 }
 
 .ghd-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 500;
@@ -210,8 +211,8 @@
   border-color: var(--line);
 }
 .ghd-icon-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .ghd-body {
   flex: 1 1 auto;
@@ -289,7 +290,7 @@
   gap: 4px;
 }
 .ghd-scope {
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 6px;
   font-size: 10px;
   font-family: var(--mono);
@@ -397,7 +398,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .ghd-acct-login {
   display: flex;
@@ -439,8 +440,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: 6px;
+  padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--panel-2);

@@ -6,33 +6,12 @@ import { createEl as el } from "./chat.ts";
 import { ghAccountsApi } from "./gh-accounts-api.ts";
 import type { GhCardActions, GhCardData } from "./gh-setup.ts";
 import { ghSourceLabel, type GhAccountDetail, type GithubStateView } from "./github-shared.ts";
-import { errText, tr } from "./i18n/index.ts";
+import { errText, fmtNum, fmtRelative, tr } from "./i18n/index.ts";
+import { icon } from "./icons.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
 import "./gh-accounts-dialog.css";
 
 const DEVICE_URL = "https://github.com/login/device";
-const ICO_REFRESH = "M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5";
-const ICO_CLOSE = "M18 6 6 18M6 6l12 12";
-const ICO_CHEV = "m6 9 6 6 6-6";
-const ICO_MORE = "M5 12h.01M12 12h.01M19 12h.01";
-const ICO_PLUS = "M12 5v14M5 12h14";
-const ICO_KEY = "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8Zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3";
-const ICO_EXT = "M14 4h6v6M10 14 20 4M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5";
-
-function svgIcon(pathD: string): SVGSVGElement {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  const p = document.createElementNS(ns, "path");
-  p.setAttribute("d", pathD);
-  svg.append(p);
-  return svg;
-}
 
 function mkBtn(cls: string, text = ""): HTMLButtonElement {
   const b = document.createElement("button");
@@ -55,13 +34,6 @@ function sourceBadgeCls(source?: string): string {
   if (source === "workspace" || source === "project" || source === "active") return "ok";
   if (source === "pat-only") return "review";
   return "";
-}
-
-function fmtAge(ts: number): string {
-  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (sec < 30) return tr("刚刚");
-  if (sec < 120) return tr("{p1} 秒前", { p1: sec });
-  return tr("{p1} 分钟前", { p1: Math.round(sec / 60) });
 }
 
 function fmtReset(resetAt: number): string {
@@ -111,7 +83,7 @@ function renderCurrentMeta(
   if (sess.kind === "pat") nameRow.append(el("span", "ghd-badge review", tr("PAT")));
   const metaParts = [`@${sess.login}`];
   if (loading) metaParts.push(tr("正在刷新详情…"));
-  else if (d) metaParts.push(d.cached ? tr("缓存 · {p1}", { p1: fmtAge(d.fetchedAt) }) : fmtAge(d.fetchedAt));
+  else if (d) metaParts.push(d.cached ? tr("缓存 · {p1}", { p1: fmtRelative(d.fetchedAt) }) : fmtRelative(d.fetchedAt));
   info.append(nameRow, el("div", "ghd-cur-meta", metaParts.join(" · ")));
   return info;
 }
@@ -136,8 +108,8 @@ function renderDetailQuota(d: GhAccountDetail): HTMLElement | null {
       "strong",
       "",
       tr("{p1} / {p2}（{p3}）", {
-        p1: d.rateLimit.remaining.toLocaleString(),
-        p2: d.rateLimit.limit.toLocaleString(),
+        p1: fmtNum(d.rateLimit.remaining),
+        p2: fmtNum(d.rateLimit.limit),
         p3: fmtReset(d.rateLimit.resetAt),
       }),
     ),
@@ -180,7 +152,7 @@ export function renderGhIdentityButton(opts: GhIdentityButtonOpts): HTMLButtonEl
   const parts = [ver, tr("{p1} 个账号", { p1: opts.accountCount })];
   if (opts.externalRepo) parts.push(tr("评审仓 ≠ 会话目录"));
   main.append(top, el("span", "ghid-sub", parts.join(" · ")));
-  const chev = svgIcon(ICO_CHEV);
+  const chev = icon("chevron", { size: 14 });
   chev.classList.add("ghid-chev");
   btn.append(av, main, chev);
   return btn;
@@ -244,11 +216,11 @@ export class GhAccountsDialog {
     const acts = el("div", "ghd-head-acts");
     const refBtn = mkBtn("ghd-icon-btn");
     refBtn.title = tr("刷新账号状态与详情");
-    refBtn.append(svgIcon(ICO_REFRESH));
+    refBtn.append(icon("refresh", { size: 14 }));
     refBtn.onclick = () => void this.refresh(true);
     const clsBtn = mkBtn("ghd-icon-btn");
     clsBtn.title = tr("关闭");
-    clsBtn.append(svgIcon(ICO_CLOSE));
+    clsBtn.append(icon("close", { size: 14 }));
     clsBtn.onclick = () => this.close();
     acts.append(refBtn, clsBtn);
     head.append(tw, acts);
@@ -279,8 +251,10 @@ export class GhAccountsDialog {
     retireOverlay(mask);
   }
 
-  syncSetup(): void {
-    if (this.mask) this.paint();
+  syncSetup(refreshAccounts = false): void {
+    if (!this.mask) return;
+    if (refreshAccounts) void this.refresh(false);
+    else this.paint();
   }
 
   async refresh(fresh = false): Promise<void> {
@@ -482,7 +456,8 @@ export class GhAccountsDialog {
     pick.append(el("span", "ghid-avatar", acc.login[0].toUpperCase()), meta);
     const more = mkBtn("ghd-icon-btn");
     more.title = tr("更多操作");
-    more.append(svgIcon(ICO_MORE));
+    more.disabled = Boolean(st.readonly) || this.busy;
+    more.append(icon("dots", { size: 14 }));
     more.onclick = () => {
       this.confirm = null;
       this.expanded = this.expanded === acc.login ? "" : acc.login;
@@ -626,11 +601,11 @@ export class GhAccountsDialog {
     const ro = Boolean(this.state?.readonly);
     const login = mkBtn("ghd-btn");
     login.disabled = ro || !this.state?.gh;
-    login.append(svgIcon(ICO_PLUS), el("span", "", tr("登录新账号")));
+    login.append(icon("plus", { size: 14 }), el("span", "", tr("登录新账号")));
     login.onclick = () => this.host.ghActions().login();
     const pat = mkBtn("ghd-btn");
     pat.disabled = ro;
-    pat.append(svgIcon(ICO_KEY), el("span", "", tr("存一枚 PAT")));
+    pat.append(icon("lock", { size: 14 }), el("span", "", tr("存一枚 PAT")));
     pat.onclick = () => {
       this.patOpen = !this.patOpen;
       this.paint();
@@ -638,7 +613,7 @@ export class GhAccountsDialog {
     row.append(login, pat);
     if (this.host.openGithubPanel) {
       const pr = mkBtn("ghd-btn main wide");
-      pr.append(svgIcon(ICO_EXT), el("span", "", tr("打开当前仓库 PR / Issue")));
+      pr.append(icon("link", { size: 14 }), el("span", "", tr("打开当前仓库 PR / Issue")));
       pr.onclick = () => {
         this.close();
         this.host.openGithubPanel?.();

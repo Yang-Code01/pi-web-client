@@ -816,8 +816,8 @@ export class ReviewPanel {
     });
     this.ghDialog.open();
   }
-  syncGhDialog(): void {
-    this.ghDialog?.syncSetup();
+  syncGhDialog(refresh = false): void {
+    this.ghDialog?.syncSetup(refresh);
   }
 
   renderReviewPanel(): HTMLElement {

@@ -5043,7 +5043,6 @@ export const en: Dict = {
   "只读 · 由「总结本轮错误」写入；规矩由「发到会话复盘」写回":
     "Read-only · written by “Summarize this run”; rules are written back by “Review in chat”",
   "文件管理器|顶栏按钮": "Files",
-  "gh 的 active 账号": "the active gh account",
   "GitHub CLI 还没就绪": "GitHub CLI is not ready yet",
   "gh {p1} · 已登录 {p2}": "gh {p1} · signed in as {p2}",
   "gh 没登录：评审用 PAT": "gh not signed in: reviews use a PAT",
@@ -5075,7 +5074,6 @@ export const en: Dict = {
   "需要管理员权限：复制到终端里执行。": "Needs administrator rights: copy it into a terminal.",
   "GitHub 链接变卡片": "Turn GitHub links into cards",
   草稿: "Draft",
-  "存过的那枚 PAT": "the PAT you stored",
   "存一枚 PAT…": "Store a PAT…",
   点开在右栏里看: "Click to view it in the right pane",
   "{p1}/{p2} checks 通过": "{p1}/{p2} checks passing",
@@ -5084,7 +5082,6 @@ export const en: Dict = {
   "评论没取到，去 GitHub 上看": "comments failed to load — read them on GitHub",
   "{p1}更新": "updated {p1}",
   "改了哪 {p1} 个文件": "Files changed ({p1})",
-  工作区设置里定的: "set in the workspace settings",
   "还没有可用的 GitHub 账号": "No GitHub account available yet",
   "还没有可用的 GitHub 账号：存一枚 PAT 就能看私有仓库、也能建 PR。":
     "No GitHub account yet: store a PAT to read private repositories and to create pull requests.",
@@ -5102,7 +5099,6 @@ export const en: Dict = {
   "默认开。关掉后聊天里的 PR / issue / commit 链接退回普通链接：不认、不挂卡、右栏也不会被推开":
     "On by default. When off, PR / issue / commit links stay plain links: nothing is recognised, no cards, and the right pane never opens by itself.",
   "评论 · {p1}": "Comments · {p1}",
-  全局设置里定的: "set in the global settings",
   // 只有 1 条时说 "1 comments" 是错的：函数条目（见 index.ts 的 Entry）专为这种复数留的。
   "{p1} 条评论": (p) => `${p.p1} ${Number(p.p1) === 1 ? "comment" : "comments"}`,
   交给当前会话: "Hand to this session",
@@ -5140,7 +5136,6 @@ export const en: Dict = {
   "这个仓库没有开着的 PR。": "No open pull requests in this repository.",
   "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。":
     "This session's folder has no GitHub remote (git remote get-url origin is empty).",
-  这个会话临时选的: "chosen for this session",
   "正在读 PR…": "Reading pull requests…",
   "删掉本机存的这枚 PAT": "Delete the PAT stored on this machine",
   设为这个工作区的默认: "Make this the workspace default",
@@ -7209,7 +7204,6 @@ export const en: Dict = {
   "{p1} / {p2}（{p3}）": (p) => `${p.p1} / ${p.p2} (${p.p3})`,
   "{p1} 个账号": (p) => `${p.p1} account(s)`,
   "{p1} 分钟后重置": (p) => `resets in ${p.p1} min`,
-  "{p1} 秒前": (p) => `${p.p1}s ago`,
   "不装也能用 PAT 走内置 REST 评审；装上后支持多账号登录与全部 gh 命令。":
     "Works with a PAT over built-in REST without installing; install for multi-account login and full gh CLI.",
   会话临时: "Session",
