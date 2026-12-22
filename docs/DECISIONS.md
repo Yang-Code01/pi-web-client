@@ -12090,7 +12090,45 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** 新增 `node probes/stage-archive-neighbor.mjs`（假桥 + 真 Chromium：条子上只有甲、乙，丙为终端占用但排在 ★ 行里；归档左端 / 右端当前卡分别落右邻 / 左邻、最后一张空态、两步删除落右邻，均不出现丙；修前红、修后绿）；`node probes/stage-lights.mjs`、`node probes/manage-ui.mjs`、`node probes/stage-thumb-badges.mjs`、`node probes/pin-delete-current.mjs` 全过；`web/tests/pillbar-unit.mjs`（带 css-stub）补 `landingRow` 两条与 `landingOrder` 一条；`npm run typecheck`、`eslint`、`prettier --check` 通过。
 
-## D613 gh 多账号工具 Dialog：合并入口、本机按仓库根绑定、AI 动态感知与 HTTPS git 凭证对齐（用户 2026-12-22）
+## D613 模型弹层「全部模型」改为变体 C（供应商侧轨 + 单区聚焦），并支持按供应商刷新（#1096）
+
+**问题。** `github-copilot` 存在 5 分钟盘缓存（`cache/web-copilot-v2`）与 10 分钟内存缓存（`MODEL_TTL_MS`），且原生扩展滤掉了 `picker=false` 但 `policy="enabled"` 的模型（如 `claude-opus-5`）；`copilot` 本地代理 `/v1/models` 缺上下文/协议/推理等元数据且混入非聊天/老模型，只能等外部同步脚本改写 `models.json`；其余供应商也没有就地刷新入口。
+
+**决定。**（经三轮 grill + spec #1096 + UI 原型变体 A/B/C 选型定稿）
+
+- **界面布局（变体 C）**：`web/src/model-sheet-all.ts` 将「全部模型」页拆成左侧供应商导航轨（状态点、供应商名、模型数、独立线性 SVG 刷新按钮）+ 右侧固定标题条（标题、计数、结果/错误胶囊、来源说明、带文案「刷新 {provider}」按钮）+ 下方单供应商明细区。单供应商自动收起侧轨但保留固定头与刷新按钮；搜索态跨全部供应商匹配；普通与 `pick` 模式均提供；刷新中遵循 D316 不压暗不清空，仅对应按钮旋转禁用；重开保留当前页/搜索词/选中供应商/草稿。
+- **协议与权限**：新增 `models.refresh` / `models.refresh.result`（单播回发起端）；公网隧道请求先过 `requireStepUp()`；刷新成功后最新 `catalog` 广播给所有已连接页面。
+- **三类供应商策略**（`bridge/src/model-refresh.ts` + 共享纯模块 `bridge/ext/github-native-catalog-core.mjs`）：
+  - `github-copilot`：强制穿透 5 分钟盘缓存与 10 分钟内存缓存直拉官方 `/models` 并更新盘缓存，不改 `auth.json`、不中断运行中会话；原生过滤放宽为 `r.picker || nativeIds.has(r.id) || r.enabled`。
+  - `copilot`：从 `models.json` 读 `baseUrl` / `apiKey`（支持 `$ENV_VAR` / `${ENV_VAR}`），同时强拉官方 `/models` 与代理 `/models`；未登录、官方/代理失败或返回空时严格中止且不改动 `models.json` 与 `.bak`；保留代理与官方共有、未禁用、`tool_calls !== false` 且满足 `picker || inBuiltin || inExisting` 的条目（保留已有 `claude-opus-5`，新增 `claude-opus-5.6` / `claude-sonnet-5.6`，不引入未收录 `gpt-4.1*`）；合并沿用已有自定义字段与同系列继承（`anthropic-messages` 去掉 `/v1`）；变更时覆盖写入固定一份 `models.json.bak` 并原子写回，再调 `modelsWatch.sync()` 避免重复 `fetchModels`。
+  - 其它供应商：穿透 10 分钟缓存重跑完整 `fetchModels` 并回报增减计数。
+- **代码收口**：抽出 `createCatalogHub()` 接管 `index.ts` 中的目录推送与监听，`bridge/src/index.ts` 与 `web/src/app.ts` / `web/src/model-sheet.ts` 均变小。
+
+**验证。** `bridge/tests/github-native-catalog.mjs`、`bridge/tests/models-watch-unit.mjs`、`bridge/tests/model-refresh-unit.mjs`、`probes/model-sheet-ui.mjs`、`npm run typecheck`、`npm run lint`、`npm run format:check`。（注：`bridge/tests/models-unit.mjs` 的 2 条失败为 `origin/main` 提交 `21e50f31` 引入的既有差异，未在本 PR 改动。）
+
+## D614 内网通 PR 卡「代码评审」找不到同仓库会话时：弹「开新会话」并预填 `/skill:code-review`（只填不发，#1098 / 2026-12-22）
+
+**问题。** 内网通 PR 卡右缘那颗「代码评审」按 D551 把 PR 交给主界面；但本机没有这个仓库的会话时只弹一句红字「没有 {repo} 的会话：在它的检出里开一个会话，才能把这张卡交给评审」。用户想评这个 PR 恰恰差一条会话：还得自己点 ＋、起名、猜仓库检出目录、手敲 `/skill:code-review` 并拼 PR 信息；也容易混用右栏「代码评审」页签与全局 `code-review` 技能（两轴自审）。
+
+**决定**（经 6 轮 grill + 状态走查原型确认，原型存档在丢弃分支 `proto/peer-review-new-session` 的 `web/prototype/peer-review-new-session.html`）。
+
+- **分叉**：`takeReviewRequest` 能按现有 `pickReviewSession` 找到同仓库会话 → 老路完全不变（关内网通面板 → 切会话 → 右栏「代码评审」填好 PR → 回执 toast）；找不到 → 不再 `toast` 红字，改调宿主新增的 `openReviewSession` 按预设打开**标准**「开新会话」弹层（`{ name, cwd }`，不用会话分享那套 `source`，不加说明行）；此分支不切会话、不开右栏评审。内嵌 iframe 的 `pi-review-open` 帧与独立标签页的 `?review=` 深链共用这一处。
+- **默认名**：`RV-<PR 原始 head 分支>`（原样保留 `/`，fork PR 也用它的 head 分支名；不套用右栏检出判据的 fork 置空）；拿不到分支时回退 `RV-#<PR号>`；长度沿用弹层 120 字预算。
+- **默认目录**：按仓库名最后一段与候选目录末节比较（忽略大小写、末尾 `/` 或 `\`），优先级 **工作区组目录 → 最近用过的目录 → 所有会话 cwd（更新时间倒序，含归档）**；无命中传空串，由弹层沿用原有默认（当前会话 cwd → 上次目录）。不校验目录是否该仓库真实检出。
+- **预填**（只填不发）：建好会话后沿用 `prefillNext` 机制把文案写进新会话输入框、聚焦、记草稿，不调用发送、不开右栏评审页签；`/skill:code-review` + 空行 + 评审抬头（与右栏评审「交给 AI 修」共用 `review-headline` 的格式与既有 i18n 键：`仓库：{p1}` / `PR #{p1}{p2}{p3}` / `（{p1} → {p2}）`）+ PR URL（直接由已校验的 repo/号拼 canonical 形式 `https://github.com/<repo>/pull/<号>`，与 GitHub API 的 `html_url` 一致，不另传 url）。标题空则省略；head/base 两边都空则省略括号段；只缺一边用 `?` 占位。`branch` 优先于 fork-safe 的 `head`。
+- **等 PR 信息**：内网通卡片（`hosts.where === "dialog"`）点评审时若 PR 行尚未取回，先等该次 hydration（`waitAtMost` 上限 2 秒），期间评审钮文案变「等 PR 信息…」并禁用防连点、不弹窗；取回后按完整字段弹，超时/失败按已有字段照常弹（缺的省略、名字回退）。聊天右栏那条老路照旧立即送号，不等；卡片信息早缓存时也不等。
+- **跨页契约（向后兼容）**：`ReviewRequest` 在 `repo / number / head` 外新增可选 `title / base / branch`（`branch` 是原始 head 分支，fork 也保留，仅用于命名与预填）；`head` 语义不变（fork 时为空，供右栏找本地检出）。`cleanReviewRequest` 对三者去空白并截 200 字、缺省当空串；深链只在非空时写新键、取出时一并抹掉（保留其它 query / hash）；旧帧与旧深链没有这些键照常走。
+- **深链就绪**：`installPeerHandoff` 的接手条件从「轮询 `sessions().length > 0`」改为宿主 `ready()`（`sawHello && connected`，首帧 hello 含会话列表到达），**0 条会话也能弹窗**；30 秒超时文案改为只说没等到桥连上（不再叫用户去开会话）。
+- **文案与清理**：删除旧的红字「没有 {p1} 的会话…」与「没等到会话列表…」中/英/日词条；新增「等 PR 信息…」「没等到桥连上…」三语。`readRecentCwds()` 从新建会话弹层导出，弹层与内网通交接共用同一份 localStorage 列表。App 侧仅转调（`app.ts` 行数保持不变）。
+- **取代关系**：本条取代 D551 第 5 条里「挑不到就只弹一句提示」那半句，其余（跨页两条路、按目录名挑会话、当前优先/最近动过/随手问排除）保留；D401（聊天侧跨仓卡灰掉、不自动开跑）继续适用。
+
+**代价 / 可改。** 目录仍按目录名启发式匹配（检出目录名与仓库名不一致时找不到，交给用户在弹层里挑）；`branch`/`title`/`base` 多了三个可选深链键，URL 变长但空值不写；等 PR 信息最多多等 2 秒（已有缓存或标题已取回时零等待）。
+
+**验证。** `web/tests/peer-handoff-unit.mjs` 17 条（新增默认名、目录优先级/大小写反斜杠、预填完整/fork/缺字段、`cleanReviewRequest` 可选字段截断、深链往返/旧链接、`takeReviewRequest` 无会话走 `openReviewSession` 预设 / 无字段回退）；`probes/peer-review-new-session.mjs` 21 项（真桥 + 真 Chromium + 播种内网通：深链 0 会话弹窗/地址栏清理、等待态「等 PR 信息…」并禁用、取回后弹层默认名 RV-feat/gh-card 与同名目录、取消不建会话、新建后输入框预填且未发送、按 Enter 才出 `.msg.user`、已有会话老路不弹层且右栏代码评审填 #661、无页面报错）；
+
+**未验的。** 超时 2 秒后的弹层（单测覆盖缺省名/预填，浏览器探针未等满 2 秒）；多份同名目录的浏览器级优先级（由 `pickReviewDir` 单测覆盖）。
+
+## D615 gh 多账号工具 Dialog：合并入口、本机按仓库根绑定、AI 动态感知与 HTTPS git 凭证对齐（用户 2026-12-22）
 
 **问题。** 右侧代码评审里原有的 `gh` 状态条只显示 `gh auth status` 的第 1 个账号（`accounts[0]`），不支持查看全部账号/额度/权限、不能新增登录或登出；评审面板下拉只能做会话级临时切换；设工作区默认原本写 `<cwd>/.pi/settings.json`（容易误提交污染仓库），也没有通知会话里的 AI 账号已切换。
 

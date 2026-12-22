@@ -8,7 +8,9 @@
 
 同一登录凭据下的会话共享五分钟目录缓存，按需刷新，不轮询。网络失败或目录无法解析出任何可用模型时，优先沿用上次目录，无缓存则沿用原生清单。服务端明确禁用全部聊天模型时清空目录。新模型不继承其他模型专属的兼容开关或推理等级映射。缓存位于 agent 目录的 `cache/web-copilot-v2`，只存模型元数据，不存凭据。重新登录可能使用新的缓存。
 
-目录只收 `model_picker_enabled=true` 的聊天模型（个人端点的目录里一个 picker 模型都没有时退回收全部 `enabled` 行）；`picker=false` 但服务端仍列出（未禁用、支持工具调用）且 pi 内置清单已有的模型（例如 `gpt-5.4-nano`）也保留——它们是能用的，只是 GitHub 没放进 picker。服务端不认识、只活在 pi 内置表里的模型（账号未开通或已废弃）不会出现。
+目录只收 `model_picker_enabled=true` 的聊天模型（个人端点的目录里一个 picker 模型都没有时退回收全部 `enabled` 行）；`picker=false` 但服务端明确启用（`policy.state="enabled"`，例如 `claude-opus-5`、`gpt-4.1`）或 pi 内置清单已有的模型（例如 `gpt-5.4-nano`）也一并保留——它们是能用的，只是 GitHub 没放进 picker。服务端不认识、只活在 pi 内置表里的模型（账号未开通或已废弃）不会出现。
+
+在模型面板点击刷新 `github-copilot` 会强制穿透 5 分钟 `cache/web-copilot-v2` 盘缓存与 10 分钟内存缓存并广播最新目录（不改写 `auth.json`、不中断运行中会话）；点击刷新 `copilot`（本地代理）会从 `models.json` 读取 `baseUrl` / `apiKey`（支持 `$ENV_VAR`）拉取 `/models` 并同时强制直拉官方 `/models` 补全元数据，严格过滤后覆盖写入固定一份 `models.json.bak` 并原子写回 `models.json`（未登录或任一上游失败/为空时严格中止且不改文件）。
 
 ## 列表
 

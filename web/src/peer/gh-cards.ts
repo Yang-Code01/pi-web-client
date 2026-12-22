@@ -21,7 +21,15 @@ import { handoffReview } from "./review-handoff.ts";
 export function peerCardHosts(sheet: GhSheetHost): GithubCardHosts {
   return {
     open: (repo, number, kind) => openGhDetail(sheet, kind ?? "pull", repo, number),
-    review: (repo, number, head) => handoffReview({ repo, number, head: head ?? "" }),
+    review: (repo, number, head, meta) =>
+      handoffReview({
+        repo,
+        number,
+        head: head ?? "",
+        title: meta?.title ?? "",
+        base: meta?.base ?? "",
+        branch: meta?.branch ?? "",
+      }),
     where: "dialog",
     // 内网通没有「本会话仓库」可补裸号：猜出来的卡不知道是哪仓，只能靠完整 URL。
     bareRefs: false,

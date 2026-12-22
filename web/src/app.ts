@@ -76,6 +76,7 @@ import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./s
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
 import { appendModelOptions } from "./modelgroups.ts";
+import { sameCatalog } from "./model-sheet-all.ts";
 import {
   compactSize,
   modelMultiplier,
@@ -84,7 +85,7 @@ import {
   shortModelName,
   type ModelSheetHost,
 } from "./model-sheet.ts";
-import { NewSessionSheet, WS_CREATE_DIR_CAP, type NewSessionHost } from "./new-session-sheet.ts";
+import { NewSessionSheet, WS_CREATE_DIR_CAP, readRecentCwds, type NewSessionHost } from "./new-session-sheet.ts";
 import { policyErrorText } from "./policy-errors.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
 import { fmtSize } from "./fmtsize.ts";
@@ -1618,7 +1619,7 @@ export class App {
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
-    this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg));
+    this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg) || this.modelSheet.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
@@ -2361,18 +2362,18 @@ export class App {
       },
       true,
     );
-    // 内网通（`/peer` 那份文档）喊话：#508 打开记录、#961 把 PR 交给评审（见 `peer-handoff.ts`）。
     installPeerHandoff({
       hasNote: (id) => this.notes.some((n) => n.id === id),
-      openNote: (id) => {
-        this.openNotes();
-        this.notesSheet?.openNote(id);
-      },
+      openNote: (id) => (this.openNotes(), this.notesSheet?.openNote(id)),
       openSessionShare: (peer, id, title, cwd) => this.sessionShare.openFromCard(peer, id, title, cwd),
       sessions: () => this.sessions,
       currentId: () => this.currentId ?? "",
       openSession: (id) => this.openSession(id),
       openReview: (repo, n, head) => void this.review.openReviewForPull(repo, n, head),
+      workspaceDirs: () => this.workspaces.groups.map((g) => g.key).filter(Boolean),
+      recentCwds: () => readRecentCwds(),
+      ready: () => this.sawHello && this.connected,
+      openReviewSession: (p) => this.newSessionWith(p.prefill, p.name, p.cwd),
       closeSheet: () => this.closeSheet(),
       toast: (text, bad, ms) => this.flashToast(text, bad ?? false, ms ?? 3000),
     });
@@ -2652,10 +2653,7 @@ export class App {
         const error = typeof msg.error === "string" ? msg.error.trim() : "";
         // 两段式目录：第二批往往就是同一份（没有扩展提供的模型），别为了它把已经展开的面板、
         // 以及用户挑了一半的选项重画掉（D150）。
-        const same =
-          next.length > 0 &&
-          next.length === this.models.length &&
-          next.every((m, i) => m.id === this.models[i]?.id && m.provider === this.models[i]?.provider);
+        const same = sameCatalog(next, this.models);
         this.models = next;
         this.modelsError = error;
         if (this.sheetKind === "model" && !(same && !error)) this.modelSheet.open();
@@ -4929,11 +4927,9 @@ export class App {
       });
     }
   }
-  /** 模型与思考弹层（model-sheet.ts）。 */
   private readonly modelSheet = new ModelSheet(this.modelSheetHost());
 
   private modelSheetHost(): ModelSheetHost {
-    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
     return {
       sheet: this.sheetHost(),
@@ -4948,6 +4944,7 @@ export class App {
       set session(v) {
         app.session = v;
       },
+      toast: (text, bad) => this.flashToast(text, Boolean(bad), 3600),
       get models() {
         return app.models;
       },
@@ -8088,13 +8085,13 @@ export class App {
   }
 
   /**
-   * 「交给 agent → 新开会话」：会话建好之后才填（见 case "session"）。
-   * #487：`name` 直接落到面板的名字框里，面板一关就没，不需要额外的待填状态。
+   * 「交给 agent → 新开会话」与内网通 PR 卡交接：会话建好之后才填（见 case "session"）。
+   * #487：`name` / `cwd` 直接落进弹层名字框与默认目录，面板一关就没，不需要额外的待填状态。
    */
-  private newSessionWith(text: string, name?: string): void {
+  private newSessionWith(text: string, name?: string, cwd?: string): void {
     // 先开面板再记待填文字：newSheet.open() 头一句 sheet.begin("new") 会调 closeSheet()，清掉上一次的
     // prefillNext（上一扇新会话面板还开着的时候，那句清理会把刚记下的文字吞掉）。
-    this.newSheet.open(name?.trim() ? { name } : undefined);
+    this.newSheet.open({ name: name ?? "", cwd: cwd ?? "" });
     this.prefillNext = text;
   }
 

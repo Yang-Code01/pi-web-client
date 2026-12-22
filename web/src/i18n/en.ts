@@ -4948,7 +4948,6 @@ export const en: Dict = {
   "读不到许可清单：{p1}": "Could not load the license list: {p1}",
   "1 个": "1",
   "{p1} 个": "{p1}",
-  "{p1} / {p2} 个": "{p1} / {p2}",
   "{p1} 个模型": "{p1} models",
   "{p1} 档可选": "{p1} levels available",
   上下文窗口: "Context window",
@@ -5125,10 +5124,9 @@ export const en: Dict = {
   "只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}":
     "Only PRs of this session's repository can be reviewed: this card is {p1}, the session is {p2}",
   "交给主界面的「代码评审」评这个 PR": "Hand this PR to the main window's Code review",
-  "没等到会话列表：连上桥、在 {p1} 的检出里开一条会话，再回内网通点一次":
-    "Timed out waiting for the session list: connect to the bridge, open a session in the {p1} checkout, then click the card again",
-  "没有 {p1} 的会话：在它的检出里开一个会话，才能把这张卡交给评审":
-    "No session for {p1}: open one in its checkout to hand this card to code review",
+  "等 PR 信息…": "Waiting for PR info…",
+  "没等到桥连上：检查连接后再回内网通点一次":
+    "Timed out waiting for the bridge: check the connection, then click again in Peer",
   "已切到「{p1}」，在右栏「代码评审」里评 {p2}#{p3}":
     "Switched to “{p1}”; review {p2}#{p3} in the right pane's Code review tab",
   "在右栏的「代码评审」里评这个 PR（不自动开跑）":
@@ -7193,6 +7191,18 @@ export const en: Dict = {
   "默认忽略：.git / .market-meta.json / node_modules / 符号链接":
     "Ignored: .git / .market-meta.json / node_modules / symlinks",
   "git 发布": "Published to git",
+  "+{p1} / -{p2}": "+{p1} / -{p2}",
+  "+{p1}": "+{p1}",
+  "-{p1}": "-{p1}",
+  "刷新中…": "Refreshing…",
+  刷新失败: "Refresh failed",
+  "原生 OAuth · 强制穿透 5 分钟缓存": "Native OAuth · bypasses 5-minute cache",
+  "本地代理 · 同步写回 models.json": "Local proxy · syncs back to models.json",
+  重读配置与扩展发现: "Re-read config and extension discovery",
+  "刷新 {p1}": "Refresh {p1}",
+  供应商列表: "Providers",
+  "供应商 · {p1}": "Providers · {p1}",
+  "匹配 {p1} 个": "{p1} matches",
   "API 额度剩余": "API quota left",
   "CLI 与凭证通道诊断": "CLI & credential diagnostics",
   "CLI 路径": "CLI path",

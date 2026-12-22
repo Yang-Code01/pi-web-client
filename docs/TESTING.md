@@ -6,7 +6,7 @@
 
 下面这些是单独的用例，按需单跑：
 
-- `node bridge/tests/github-native-catalog.mjs`：模拟 GitHub Copilot 目录，验证协议、能力、并发去重、下架与离线回退，不使用真实账号。
+- `node bridge/tests/github-native-catalog.mjs`：模拟 GitHub Copilot 目录，验证协议、能力、`policy=enabled` 放宽、并发去重、下架与离线回退，不使用真实账号。
 
 ```bash
 # 起一个隔离的桥（假状态目录，7867），e2e 会真发 prompt、真点审批
@@ -41,7 +41,7 @@ npm run test:start-check                                              # 启动�
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
 npm run test:session-stats                                            # 会话时间统计：过滤 / 排序 / 重复徽标 / 跨度 / 提示词与桥端转录折算（D600）
 npm run test:taskbar-badge                                            # 待答数字：全部会话问卷 + 审批合计、当前会话本地队列覆盖、标题 (n) 前缀、App Badge 写入（D604）
-npm run test:models                                                   # 模型目录：两段式抓取（快那趟 -ne / 完整那趟）的 argv 与两种失败；models.json 一变就重取并广播（D150、D580，假 pi，不调模型）
+npm run test:models                                                   # 模型目录：两段式抓取、`models.json` 监听与 `sync()` 基线同步、按供应商刷新（github-copilot / copilot / 通用重取）、原生目录扩展（D150、D580、D613，不调真实模型）
 node probes/context-panel.mjs                                         # 上下文面板：合成三段日志，量进度条、下拉、轮次高亮、组字（D271）
 node probes/hydrate-scroll.mjs                                        # 切长会话：不自动补页、首帧贴底、最后一条不抖；点载入更早才插一页（D582）
 node probes/rail-ghost-local.mjs                                      # 本机整段会话点刻度带早期 ghost 行：本地同步补块后仍能续页到目标轮次，不误报「没翻到」（D589）
@@ -95,6 +95,7 @@ node probes/skill-store.mjs                                           # 技能�
 node probes/bug-notes.mjs                                             # 记录：桥端整条链路（隔离桥 7899、真 WS、落盘断言，不花模型调用）（D108）
 node probes/bug-notes-ui.mjs                                          # 记录 UI：真 Chromium，归档/垃圾箱/贴图/复制 Markdown/交给 agent（D108）
 node probes/notes-handoff.mjs                                         # 「交给 agent」到底填进哪个会话：预填/新开会话/取消后不串会话（D127）
+node probes/peer-review-new-session.mjs                             # 内网通 PR 卡无同仓库会话 → 弹新会话层并预填 /skill:code-review（只填不发，D614）
 node bridge/tests/i18n-ui.mjs                                         # 三语：en-US 语境自动英文 → 切日文 → 切回中文 → 刷新后仍在（D110）
 node bridge/tests/peer-e2e.mjs                                        # 内网通：两实例互见、组播不可达时手动地址、消息/回执/补投、好友、文件哈希、agent 工具（D96–D107，先 build:peer）
 node --experimental-strip-types --test peer/test/billiards-*.test.ts    # 中八 3D：规则 / 物理 / AI / 服务（#1035）

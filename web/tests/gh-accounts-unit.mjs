@@ -1,5 +1,5 @@
 /**
- * gh 多账号前端纯函数单测（D613）。
+ * gh 多账号前端纯函数单测（D615）。
  *
  *   node --experimental-strip-types web/tests/gh-accounts-unit.mjs
  */

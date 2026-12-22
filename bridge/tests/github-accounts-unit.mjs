@@ -1,5 +1,5 @@
 /**
- * gh 多账号管理、凭证对齐与 AI 动态感知扩展单测（D613）。
+ * gh 多账号管理、凭证对齐与 AI 动态感知扩展单测（D615）。
  *
  *   node --experimental-strip-types bridge/tests/github-accounts-unit.mjs
  */

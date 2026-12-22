@@ -541,9 +541,9 @@ try {
   await hostPage.close();
 
   // ------------------------------------------------ 8b) 独立标签页那条路：深链交给主界面
-  // 本探针的状态里没有任何会话，所以只会走到「没有这个仓库的会话」那一句；这里验的是
-  // 「主界面认这条深链、取走了就不再留在地址栏、页面不报错」。真挑到会话那一段在
-  // `web/tests/peer-handoff-unit.mjs` 里测（`pickReviewSession` / `takeReviewRequest`）。
+  // 本探针的状态里没有任何会话：新流程下 0 条会话也直接弹「开新会话」层（默认名 RV-分支），不再只是
+  // 取走深链、也不弹红字；这里验「主界面认这条深链、取走了就不再留在地址栏、弹层名字对、页面不报错」。
+  // 真挑到会话那一段在 `web/tests/peer-handoff-unit.mjs` 里测（`pickReviewSession` / `takeReviewRequest`）。
   const appPage = await context.newPage();
   const appErrors = [];
   appPage.on("pageerror", (e) => appErrors.push(e.message));
@@ -554,6 +554,12 @@ try {
     !new URL(appPage.url()).searchParams.has("review"),
     appPage.url(),
   );
+  await appPage.waitForSelector(".sheet.new-sheet", { timeout: 30000 });
+  check("深链无同仓库会话 → 弹出新会话层", (await appPage.locator(".sheet.new-sheet").count()) === 1, "");
+  const deepName = await appPage.locator(".sheet.new-sheet input.ns-name").inputValue();
+  check("深链弹层默认名用旧深链的 head 回退 RV-分支名", deepName === "RV-feat/x", deepName);
+  await appPage.locator(".sheet.new-sheet .sheet-head .btn", { hasText: "关闭" }).click();
+  await until(async () => (await appPage.locator(".sheet.new-sheet").count()) === 0, 5000, "深链弹层关掉");
   check("带深链打开主界面不报错", appErrors.length === 0, appErrors.join(" / "));
   await appPage.close();
 

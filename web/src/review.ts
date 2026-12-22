@@ -16,6 +16,7 @@ import { type GhCardActions, type GhCardData } from "./gh-setup.ts";
 import { renderGhIdentityButton, type GhIdentityButtonOpts } from "./gh-accounts-dialog.ts";
 import { modeBoardItems, renderWorktreeTarget, runTarget, tileValue } from "./review-modes.ts";
 import { renderAutoPanel, type AutoActions, type AutoPanelInput } from "./reviewauto.ts";
+import { joinHeadline, pullHeadline, repoHeadline } from "./review-headline.ts";
 
 import { isRunOutdated, tipForRun } from "./frames.ts";
 import type {
@@ -1250,12 +1251,9 @@ const SEVERITY_NAME: Record<Severity, () => string> = {
 function whereText(ctx?: FixContext): string {
   if (!ctx) return "";
   const bits: string[] = [];
-  if (ctx.repo) bits.push(tr("仓库：{p1}", { p1: ctx.repo }));
+  if (ctx.repo) bits.push(repoHeadline(ctx.repo));
   if (ctx.pr) {
-    const title = ctx.prTitle ? ` ${ctx.prTitle}` : "";
-    const refs =
-      ctx.prHead || ctx.prBase ? tr("（{p1} → {p2}）", { p1: ctx.prHead || "?", p2: ctx.prBase || "?" }) : "";
-    bits.push(tr("PR #{p1}{p2}{p3}", { p1: ctx.pr, p2: title, p3: refs }));
+    bits.push(pullHeadline({ pr: ctx.pr, title: ctx.prTitle, head: ctx.prHead, base: ctx.prBase }));
   } else if (ctx.mode === "range") {
     bits.push(tr("分支：{p1} → {p2}", { p1: ctx.to || "HEAD", p2: ctx.from || "?" }));
   } else if (ctx.mode === "commit") {
@@ -1264,7 +1262,7 @@ function whereText(ctx?: FixContext): string {
     bits.push(tr("工作区改动（HEAD 之前）"));
   }
   if (ctx.from && ctx.to && ctx.mode === "pr" && !ctx.prHead) bits.push(`${ctx.from} → ${ctx.to}`);
-  return bits.join(tr("；"));
+  return joinHeadline(bits);
 }
 
 /**

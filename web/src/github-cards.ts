@@ -80,12 +80,20 @@ const rowCache = new Map<string, CardRow>();
 /** 正在飞的请求：同一条消息重绘两次时不要打两发。 */
 const inFlight = new Map<string, Promise<CardRow | null>>();
 
+/** 点评审钮时带给跨页交接的 PR 信息（卡片还没取回时为空串，主界面按缺省处理）。 */
+export interface ReviewCardMeta {
+  /** PR 原始 head 分支（fork 也保留），只用于默认会话名与预填文案。 */
+  branch: string;
+  title: string;
+  base: string;
+}
+
 /** 宿主给的两个入口（应用没接上评审入口时退化成 #661 那张纯链接卡）。 */
 export interface GithubCardHosts {
   /** 主区：打开这个 PR / issue 的详情（聊天里是右栏面板，内网通是弹层；`kind` 缺省当 PR）。 */
   open: (repo: string, number: number, kind?: "pull" | "issue") => void;
-  /** 右缘那颗「代码评审」：把号交给右栏的评审页签（**不**自动开跑）。`head` 是这张卡的 PR 分支。 */
-  review?: (repo: string, number: number, head?: string) => void;
+  /** 右缘那颗「代码评审」：把号交给右栏的评审页签（**不**自动开跑）。`head` 是这张卡的 PR 分支（fork 时为空）。 */
+  review?: (repo: string, number: number, head?: string, meta?: ReviewCardMeta) => void;
   /**
    * 本会话所在仓库（`owner/repo`）；还没问回来时返回空串。
    * 卡片每次重刷都问一遍，所以判据晚到也不用重画聊天。
@@ -313,30 +321,45 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     card.title = hint.open(link.repo, number);
   };
   paintTitle();
-  // 取过标题的卡手里就有 PR 分支：点评审时带给右栏，用来判断本机有没有它的 worktree。
+  // 取过标题的卡手里就有 PR 分支：点评审时带给右栏（fork-safe）与跨页预填（原始分支 / 标题 / base）。
   const cachedRow = rowCache.get(cacheKey());
+  let rowLoaded = cachedRow?.kind === "pull";
   let headBranch = cachedRow?.kind === "pull" ? (cachedRow.pull.head ?? "") : "";
   let headRepo = cachedRow?.kind === "pull" ? (cachedRow.pull.headRepo ?? "") : "";
-  // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
-  const affordance = reviewAffordance({
-    kind: link.kind,
-    cardRepo: link.repo,
-    sessionRepo: hosts.sessionRepo?.() ?? "",
-  });
-  const node = withReview(card, link, number, hosts, affordance, () => {
-    // fork 的 PR：同名分支在本仓里内容可能完全不同，别拿它当「本机有对应检出」。
-    const repoName = link.repo.trim().toLowerCase();
-    return repoName && headRepo.trim().toLowerCase() === repoName ? headBranch : "";
-  });
+  let titleText = cachedRow?.kind === "pull" ? (cachedRow.pull.title ?? "") : "";
+  let baseBranch = cachedRow?.kind === "pull" ? (cachedRow.pull.base ?? "") : "";
   const fillIt = (row: PullRow) => {
-    headBranch = row.head;
+    rowLoaded = true;
+    headBranch = row.head ?? "";
     headRepo = row.headRepo ?? "";
+    titleText = row.title ?? "";
+    baseBranch = row.base ?? "";
     if (row.title) title.textContent = row.title;
     const age = ghAge(row.updatedAt);
     meta.textContent = [row.author, ghChurn(row.additions, row.deletions), age ? ghAgeText(age) : ""]
       .filter(Boolean)
       .join(" · ");
   };
+  // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
+  const affordance = reviewAffordance({
+    kind: link.kind,
+    cardRepo: link.repo,
+    sessionRepo: hosts.sessionRepo?.() ?? "",
+  });
+  const node = withReview(card, link, number, hosts, affordance, {
+    head: () => {
+      // fork 的 PR：同名分支在本仓里内容可能完全不同，别拿它当「本机有对应检出」。
+      const repoName = link.repo.trim().toLowerCase();
+      return repoName && headRepo.trim().toLowerCase() === repoName ? headBranch : "";
+    },
+    meta: () => ({ branch: headBranch, title: titleText, base: baseBranch }),
+    ensureInfo: () => {
+      if (rowLoaded) return Promise.resolve();
+      return waitAtMost(hydratePull(cacheKey(), link.repo, number), REVIEW_INFO_WAIT_MS).then((row) => {
+        if (row) fillIt(row);
+      });
+    },
+  });
 
   let armed = false;
   const arm = () => {
@@ -419,13 +442,15 @@ interface ReviewSlot {
   link: GhLink;
   number: number;
   hosts: GithubCardHosts;
+  /** 正在等 PR 信息：期间保持禁用，避免连点出两层弹窗。 */
+  busy: boolean;
 }
 
 const reviewSlots = new Set<ReviewSlot>();
 
 function applyReview(slot: ReviewSlot, affordance: ReviewAffordance): void {
   const session = (slot.hosts.sessionRepo?.() ?? "").trim();
-  slot.button.disabled = affordance.disabled;
+  slot.button.disabled = affordance.disabled || slot.busy;
   slot.button.setAttribute("aria-label", tr("代码评审 {p1}#{p2}", { p1: slot.link.repo, p2: String(slot.number) }));
   if (affordance.reason === "foreign") {
     slot.button.title = tr("只能评本会话仓库的 PR：这张卡是 {p1}，本会话是 {p2}", {
@@ -449,6 +474,31 @@ function paintReview(slot: ReviewSlot): void {
   );
 }
 
+/** 等卡片 PR 信息（标题 / 分支 / base）的上限；超时就按已有字段照常弹窗。 */
+const REVIEW_INFO_WAIT_MS = 2000;
+
+function waitAtMost<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (v: T | null): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      resolve(v);
+    };
+    timer = setTimeout(() => finish(null), ms);
+    p.then(finish, () => finish(null));
+  });
+}
+
+/** 评审钮点下去要做的事：fork-safe head 给右栏找检出；meta 给跨页预填；dialog 那条路先等信息。 */
+interface ReviewAction {
+  head: () => string;
+  meta: () => ReviewCardMeta;
+  ensureInfo?: () => Promise<void>;
+}
+
 /** 把一张只剩主区的 PR 卡包成「主区 + 右缘评审钮」。宿主没接评审入口时原样返回。 */
 function withReview(
   card: HTMLButtonElement,
@@ -456,7 +506,7 @@ function withReview(
   number: number,
   hosts: GithubCardHosts,
   affordance: ReviewAffordance,
-  head: () => string,
+  action: ReviewAction,
 ): HTMLElement {
   if (!affordance.show || !hosts.review) return card;
   // 顺手清掉已经从页面上拿掉的卡：`refreshGithubCards()` 只在判据**第一次**到达时跑一次，
@@ -465,16 +515,33 @@ function withReview(
 
   const review = el("button", "ghlink-review", tr("代码评审")) as HTMLButtonElement;
   review.type = "button";
-  // 点开读 `link.repo` 的当时值：猜测卡的仓库要等会话判据到了才补上。
-  review.onclick = () => {
-    if (review.disabled) return;
-    hosts.review?.(link.repo, number, head());
-  };
-
   const box = el("div", "ghcard");
   box.append(card, review);
-  const slot: ReviewSlot = { card: box, button: review, link, number, hosts };
+  const slot: ReviewSlot = { card: box, button: review, link, number, hosts, busy: false };
   reviewSlots.add(slot);
+  // 点开读 `link.repo` 的当时值：猜测卡的仓库要等会话判据到了才补上。
+  review.onclick = () => {
+    if (review.disabled || slot.busy) return;
+    const send = (): void => {
+      hosts.review?.(link.repo, number, action.head(), action.meta());
+    };
+    // 只有内网通那扇弹层（跨页交给主界面）要等 PR 信息：它得用标题 / 分支 / base 算默认名与预填；
+    // 聊天右栏那条老路照旧立即送号，不因为标题请求慢而卡住。
+    if (hosts.where !== "dialog" || !action.ensureInfo) {
+      send();
+      return;
+    }
+    slot.busy = true;
+    review.textContent = tr("等 PR 信息…");
+    paintReview(slot);
+    void action.ensureInfo().finally(() => {
+      slot.busy = false;
+      if (!review.isConnected) return;
+      review.textContent = tr("代码评审");
+      paintReview(slot);
+      send();
+    });
+  };
   applyReview(slot, affordance);
   return box;
 }
