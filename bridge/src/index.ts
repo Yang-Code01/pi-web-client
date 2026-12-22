@@ -67,7 +67,7 @@ import { Notifier } from "./notify.ts";
 import { diskReminders, type Reminder, type ReminderSettings } from "./reminders.ts";
 import { anyPresent, dropClient, reportPresence } from "./presence.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
-import { resolvePi, readVersion } from "./pi.ts";
+import { guardCopilotCatalog, resolvePi, readVersion } from "./pi.ts";
 import { bootScratch, snapshotScratch } from "./scratch-store.ts";
 import {
   APP_NAME,
@@ -3427,7 +3427,7 @@ async function main(): Promise<void> {
       sentCatalog.set(socket, { sig: fastSig, full: false });
       target({ type: "catalog", models: fast, phase: "fast" });
     }
-    const full = await sessions.models(opts.bustCache).catch(take);
+    const full = guardCopilotCatalog(fast, await sessions.models(opts.bustCache).catch(take), log);
     const fullSig = full.length ? catalogSigOf(full) : "";
     if (fullSig) {
       const changed = seen()?.sig !== fullSig;
