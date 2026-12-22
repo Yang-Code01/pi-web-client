@@ -570,3 +570,48 @@ test("CRLF 工作区与发布元数据回写：首发后与旧版遗留本地文
     await primary.close();
   }
 });
+
+test("发布时表单未填 description：不吞掉本地 CRLF SKILL.md 里新增的 description，且产生真实提交", async () => {
+  const primary = await startFakeGitea("pat-crlf-desc");
+  try {
+    const cfg = await saveMarketGitConfig({
+      org: "pi-skills",
+      carriers: [{ url: primary.base, token: "pat-crlf-desc" }],
+    });
+    const src = path.join(stateRoot, "crlf-desc-skill");
+    fs.mkdirSync(src, { recursive: true });
+    const crlf = (s) => s.replace(/\n/g, "\r\n");
+    const withoutDesc = "---\nname: crlf-desc\ncategory: 其他\n---\n\n# Body\n";
+    fs.writeFileSync(path.join(src, "SKILL.md"), crlf(withoutDesc));
+    const first = await publishGitSkill({
+      sourcePath: src,
+      id: "crlf-desc",
+      name: "crlf-desc",
+      description: "",
+      category: "其他",
+      carrierIds: [cfg.carriers[0].id],
+    });
+    assert.equal(first.ok, true, first.error);
+
+    // 本地新增 description 作为 frontmatter 的最后一行；表单没填 description（dialog 元数据面板留空）。
+    const withDesc = "---\nname: crlf-desc\ncategory: 其他\ndescription: 本地新增的说明\n---\n\n# Body\n";
+    fs.writeFileSync(path.join(src, "SKILL.md"), crlf(withDesc));
+    const second = await publishGitSkill({
+      sourcePath: src,
+      id: "crlf-desc",
+      name: "crlf-desc",
+      description: "",
+      category: "其他",
+      carrierIds: [cfg.carriers[0].id],
+    });
+    assert.equal(second.ok, true, second.error);
+    assert.notEqual(second.commit, first.commit, "应当推送一个新提交，而不是空提交");
+    const repo = primary.state.repos.get("pi-skills/crlf-desc");
+    assert.match(git(["show", "main:SKILL.md"], repo.bare), /description: "本地新增的说明"/);
+    const local = fs.readFileSync(path.join(src, "SKILL.md"), "utf8");
+    assert.match(local, /description: "本地新增的说明"/);
+    assert.equal((await inspectGitSkill({ sourcePath: src, id: "crlf-desc" })).state, "clean");
+  } finally {
+    await primary.close();
+  }
+});

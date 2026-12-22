@@ -59,6 +59,22 @@ test("frontmatter: 块标量与引号对 category / dependencies 同样有效，
   assert.equal(fm.dependencies, "Node >= 22\npms 客户端");
 });
 
+test("frontmatter: CRLF 行尾时最后一行的字段不被吞（Windows 的 SKILL.md）", () => {
+  const text = [
+    "---",
+    'name: "e2e-report-template"',
+    'category: "其他"',
+    'description: "E2E 测试报告（結果ブック）的格式唯一来源"',
+    "---",
+    "",
+    "# 正文",
+  ].join("\r\n");
+  const fm = frontmatter(text);
+  assert.equal(fm.name, "e2e-report-template");
+  assert.equal(fm.category, "其他");
+  assert.equal(fm.description, "E2E 测试报告（結果ブック）的格式唯一来源");
+});
+
 /* ---------------------------------------------------------------- 接缝 2：安装账本的 git 字段 */
 
 import fs from "node:fs";
