@@ -65,21 +65,35 @@ test("内置工作流与步骤顺序", () => {
   assert.equal(DEFAULT_WORKFLOW_ID, "matt-main");
 });
 
-test("内置流程每一步都有技能说明，同一组技能在不同流程里说法一致", () => {
-  const bySet = new Map();
-  for (const workflow of WORKFLOWS) {
-    for (const step of workflow.steps) {
-      const note = step.skillDesc?.trim() ?? "";
-      assert.ok(note, `${workflow.id}/${step.id} 缺技能说明`);
-      assert.ok(note.length > 20, `${workflow.id}/${step.id} 的技能说明太短`);
-      const skills = stepSkills(step);
-      for (const skill of skills) assert.ok(note.includes(skill), `${workflow.id}/${step.id} 没提到技能 ${skill}`);
-      if (!skills.length) continue;
-      const key = [...skills].sort().join("+");
-      const seen = bySet.get(key);
-      if (seen) assert.equal(note, seen, `${key} 在不同流程里说明不一致`);
-      else bySet.set(key, note);
+test("内置流程每一步都有技能说明，同一技能在各流程里的说明一致", () => {
+  const steps = WORKFLOWS.flatMap((workflow) => workflow.steps.map((step) => ({ workflow, step })));
+  const single = new Map();
+  for (const { workflow, step } of steps) {
+    const note = step.skillDesc?.trim() ?? "";
+    assert.ok(note, `${workflow.id}/${step.id} 缺技能说明`);
+    assert.ok(note.length > 20, `${workflow.id}/${step.id} 的技能说明太短`);
+    const skills = stepSkills(step);
+    for (const skill of skills) assert.ok(note.includes(skill), `${workflow.id}/${step.id} 没提到技能 ${skill}`);
+    if (skills.length !== 1) continue;
+    const seen = single.get(skills[0]);
+    if (seen) assert.equal(note, seen, `${skills[0]} 在不同流程里的单技能说明不一致`);
+    else single.set(skills[0], note);
+  }
+  for (const { workflow, step } of steps) {
+    const note = step.skillDesc?.trim() ?? "";
+    for (const skill of stepSkills(step)) {
+      const canonical = single.get(skill);
+      if (canonical)
+        assert.ok(note.includes(canonical), `${workflow.id}/${step.id} 里 ${skill} 的措辞与单技能步不一致`);
     }
+  }
+  const multiOnly = new Set();
+  for (const { step } of steps) for (const skill of stepSkills(step)) if (!single.has(skill)) multiOnly.add(skill);
+  for (const skill of multiOnly) {
+    const notes = steps
+      .filter(({ step }) => stepSkills(step).includes(skill))
+      .map(({ step }) => step.skillDesc?.trim() ?? "");
+    assert.ok(notes.length > 0 && notes.every((note) => note === notes[0]), `${skill} 在组合步骤里的说明不一致`);
   }
 });
 

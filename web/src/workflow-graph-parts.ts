@@ -41,7 +41,7 @@ export function skillNoteCard(
   const card = el("div", "wf-g-skill-desc");
   const cap = el("div", "wf-g-skill-desc-cap");
   cap.append(el("span", "", tr("技能说明")));
-  for (const name of skills) cap.append(el("code", "", name));
+  if (skills.length) cap.append(el("code", "", skills.join(" · ")));
   card.append(cap, el("p", "wf-g-skill-desc-body", t(note)));
   return card;
 }

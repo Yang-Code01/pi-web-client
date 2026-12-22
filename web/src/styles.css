@@ -5286,9 +5286,9 @@ body.pin-dragging {
 .wf-g-skill-desc {
   margin: 12px 0 0;
   padding: 10px 12px;
-  border: 0.5px solid var(--line-soft);
+  border: 0.5px solid var(--line);
   border-radius: 10px;
-  background: var(--panel-2);
+  background: var(--panel);
 }
 .wf-g-skill-desc-cap {
   display: flex;
@@ -5299,7 +5299,7 @@ body.pin-dragging {
   font-size: 11px;
 }
 .wf-g-skill-desc-cap code {
-  padding: 1px 5px;
+  padding: 2px 6px;
   border-radius: 4px;
   background: var(--sunken);
   color: var(--text);
