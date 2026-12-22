@@ -249,7 +249,26 @@ wss.on("connection", (ws) => {
           );
           return;
         }
+        if (refreshMode === "same") {
+          ws.send(
+            JSON.stringify({
+              type: "models.refresh.result",
+              provider: msg.provider,
+              reqId: msg.reqId,
+              ok: true,
+              added: 0,
+              removed: 0,
+              upToDate: true,
+              count: MODELS.filter((m) => m.provider === msg.provider).length,
+            }),
+          );
+          return;
+        }
         const next = MODELS.map((m) => ({ ...m }));
+        if (msg.provider === "wb2api" && refreshMode === "meta") {
+          const hit = next.find((m) => m.id === "cn:glm-5.3");
+          if (hit) hit.contextWindow = 2_000_000;
+        }
         if (msg.provider === "openrouter" && !next.some((m) => m.id === "or:added-model")) {
           next.push({
             id: "or:added-model",
@@ -479,21 +498,46 @@ try {
     (await page.locator(".model-sheet .pm-lvbar .st-seg__btn").allInnerTexts()).join("/") === "off/low/high/max",
   );
 
-  // 刷新失败：胶囊显示报错并保留旧列表
+  // 刷新失败：胶囊显示报错、弹 Toast 且保留旧列表
   await page.request.get(`${BASE}/__mode?refresh=error`);
   await page.locator(".model-sheet .pm-dhead__rf").click();
   await until(async () => (await page.locator(".model-sheet .pm-rf-pill.err").count()) === 1, 4000, "错误胶囊");
   check(
-    "失败显示错误胶囊且保留模型行",
+    "失败显示错误胶囊、弹 Toast 且保留模型行",
     (await page.locator(".model-sheet .pm-row").count()) === 5 &&
-      /登录/.test(await page.locator(".model-sheet .pm-rf-pill.err").innerText()),
+      /登录/.test(await page.locator(".model-sheet .pm-rf-pill.err").innerText()) &&
+      (await page.locator(".fail-toast.bad").count()) >= 1,
     await page.locator(".model-sheet .pm-rf-pill.err").innerText(),
   );
+  // 「已是最新」胶囊
+  await page.request.get(`${BASE}/__mode?refresh=same`);
+  await page.locator(".model-sheet .pm-dhead__rf").click();
+  await until(async () => /已是最新/.test(await page.locator(".model-sheet .pm-dhead").innerText()), 4000, "已是最新");
+  check("无变更显示「已是最新」胶囊", /已是最新/.test(await page.locator(".model-sheet .pm-rf-pill.ok").innerText()));
   await page.request.get(`${BASE}/__mode?refresh=delta`);
 
-  // 模型多的时候列表要滚很久：档位条必须钉在滚动区外，滚到底也能直接改。
+  // 模型多的时候列表要滚很久：档位条必须钉在滚动区外，滚到底也能直接改；
+  // 且目录广播重开后滚动位置不重置（P1 回归）。
   await page.setViewportSize({ width: 1440, height: 500 });
   await sleep(300);
+  await page.locator(".model-sheet .pm-dbody").evaluate((b) => {
+    b.scrollTop = b.scrollHeight;
+  });
+  await sleep(200);
+  const scrolledBeforeBroadcast = await page.locator(".model-sheet .pm-dbody").evaluate((b) => b.scrollTop);
+  await page.request.get(`${BASE}/__mode?refresh=meta`);
+  await page.locator(".model-sheet .pm-dhead__rf").click();
+  await sleep(450);
+  const metaAfter = await page.evaluate(() => ({
+    scrollTop: document.querySelector(".model-sheet .pm-dbody")?.scrollTop ?? 0,
+    glmWin: document.querySelector('.model-sheet .pm-row[data-id="cn:glm-5.3"] .pm-win')?.textContent?.trim() ?? "",
+  }));
+  check(
+    "仅元数据变更广播后更新窗口且保留滚动位置",
+    scrolledBeforeBroadcast > 0 && metaAfter.scrollTop > 0 && metaAfter.glmWin === "2M",
+    JSON.stringify({ before: scrolledBeforeBroadcast, after: metaAfter }),
+  );
+  await page.request.get(`${BASE}/__mode?refresh=delta`);
   await page.locator(".model-sheet .pm-dbody").evaluate((b) => {
     b.scrollTop = b.scrollHeight;
   });
@@ -655,7 +699,7 @@ try {
   check("没接管时底栏说清原因", /没有写入权/.test(readOnly.hint), readOnly.hint);
   check("没接管时全部模型页也有接管入口", readOnly.notice >= 1, JSON.stringify(readOnly));
 
-  // 单供应商：隐藏左侧导航轨，但右侧固定头与刷新按钮仍在。
+  // 单供应商：隐藏左侧导航轨，但右侧固定头与刷新按钮仍在；窄屏 + 150% 缩放不溢出视口。
   await page.request.get(`${BASE}/__owned?v=1`);
   await page.request.get(`${BASE}/__mode?single=1`);
   await page.reload({ waitUntil: "networkidle" });
@@ -669,6 +713,26 @@ try {
     (await page.locator(".model-sheet .pm-rail").count()) === 0 &&
       (await page.locator(".model-sheet .pm-dhead__rf").count()) === 1,
   );
+  await page.setViewportSize({ width: 700, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--st-zoom", "1.5");
+  });
+  await sleep(250);
+  const fit = await page.evaluate(() => {
+    const r = document.querySelector(".model-sheet")?.getBoundingClientRect();
+    return r
+      ? { right: Math.round(r.right), bottom: Math.round(r.bottom), vw: window.innerWidth, vh: window.innerHeight }
+      : null;
+  });
+  check(
+    "窄屏与 150% 缩放下弹层不溢出视口",
+    !!fit && fit.right <= fit.vw + 2 && fit.bottom <= fit.vh + 2,
+    JSON.stringify(fit),
+  );
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--st-zoom");
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.request.get(`${BASE}/__mode?single=0`);
 
   // 公网隧道：点刷新先弹 step-up 验证框，不直接发 models.refresh。

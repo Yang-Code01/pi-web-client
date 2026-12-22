@@ -552,8 +552,13 @@ export class ModelSheet {
       activeProvider = rendered.activeProvider;
       bodyWrap.className = "pm-body pm-body--split";
       bodyWrap.replaceChildren(rendered.node);
-      const scroller = bodyWrap.querySelector(".pm-dbody");
-      if (scroller) scroller.scrollTop = prevScroll;
+      const scroller = bodyWrap.querySelector<HTMLElement>(".pm-dbody");
+      if (scroller) {
+        scroller.scrollTop = prevScroll;
+        scroller.onscroll = () => {
+          this.viewScroll = scroller.scrollTop;
+        };
+      }
     };
 
     const paint = (): void => {
@@ -622,12 +627,21 @@ export class ModelSheet {
       syncViewState(dirty());
     };
 
+    const savedScroll = reopening ? this.viewScroll : 0;
+    this.viewScroll = savedScroll;
     this.activePaint = paint;
     if (this.host.models.length === 0 && Date.now() - this.host.modelsAsked > MODEL_REASK_MS) this.host.requestModels();
     paint();
     back.append(sheet);
     attachWindowGeom("model", { back, panel: sheet, min: [560, 420] });
     this.host.sheet.mount(back, () => this.closePick(token));
+    this.restoreScroll(bodyWrap, savedScroll);
+  }
+
+  private restoreScroll(bodyWrap: HTMLElement, top: number): void {
+    if (top <= 0) return;
+    const mounted = bodyWrap.querySelector<HTMLElement>(".pm-dbody");
+    (mounted ?? bodyWrap).scrollTop = top;
   }
 
   private closePick(token: number): void {

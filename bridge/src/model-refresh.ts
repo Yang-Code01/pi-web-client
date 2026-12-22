@@ -14,7 +14,7 @@ export interface ModelRefreshResult {
   added?: number;
   removed?: number;
   count?: number;
-  message?: string;
+  upToDate?: boolean;
   error?: string;
 }
 
@@ -385,11 +385,9 @@ async function runCopilotSync(
   const apiKey = resolveApiKey(copilotCfg.apiKey, deps.env());
   const existingModels = Array.isArray(copilotCfg.models) ? (copilotCfg.models as ModelsJsonEntry[]) : [];
 
-  // 先确认原生 Copilot 登录与官方目录，任一失败严格中止且不改动 models.json。
-  const [{ core, native, official }, proxyModels] = await Promise.all([
-    refreshOfficialCache(deps, signal),
-    fetchProxyModels(copilotCfg.baseUrl, apiKey, deps.fetchImpl, signal),
-  ]);
+  // 先确认原生 Copilot 登录与官方目录，失败则立即中止，不向代理发带鉴权请求也不改动 models.json。
+  const { core, native, official } = await refreshOfficialCache(deps, signal);
+  const proxyModels = await fetchProxyModels(copilotCfg.baseUrl, apiKey, deps.fetchImpl, signal);
   const merged = mergeCopilotModels({
     proxyModels,
     officialRows: official.rawRows,
@@ -420,7 +418,7 @@ async function runCopilotSync(
     added: merged.added,
     removed: merged.removed,
     count: merged.models.length,
-    message: merged.changed ? undefined : "已是最新",
+    upToDate: !merged.changed,
   };
 }
 
@@ -497,7 +495,13 @@ export function createCatalogHub(opts: {
   log(line: string): void;
   watchModels(onChange: () => void): { sync(): void };
 }) {
-  const sigOf = (list: ModelInfo[]): string => list.map((m) => `${m.provider}/${m.id}`).join("\n");
+  const sigOf = (list: ModelInfo[]): string =>
+    list
+      .map(
+        (m) =>
+          `${m.provider}/${m.id}|${m.name}|${m.contextWindow ?? ""}|${(m.levels ?? []).join(",")}|${m.supportsImages ? 1 : 0}`,
+      )
+      .join("\n");
   const sent = new WeakMap<CatalogSocket, { sig: string; full: boolean }>();
   let latest: ModelInfo[] = [];
 

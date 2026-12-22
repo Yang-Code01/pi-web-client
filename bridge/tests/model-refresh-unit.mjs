@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createModelRefresher, resolveApiKey } from "../src/model-refresh.ts";
+import { createCatalogHub, createModelRefresher, resolveApiKey } from "../src/model-refresh.ts";
 
 let failures = 0;
 const check = async (name, fn) => {
@@ -241,7 +241,7 @@ await check(
       assert.equal(res2.ok, true);
       assert.equal(res2.added, 0);
       assert.equal(res2.removed, 0);
-      assert.equal(res2.message, "已是最新");
+      assert.equal(res2.upToDate, true);
       assert.equal(fs.statSync(`${fx.modelsFile}.bak`).mtimeMs, bakMtime);
     } finally {
       globalThis.fetch = prevFetch;
@@ -254,17 +254,22 @@ await check("copilot 未登录或代理异常时严格中止，不改 models.jso
   const fx = makeFixture();
   const original = fs.readFileSync(fx.modelsFile, "utf8");
   fs.rmSync(fx.authFile);
+  let proxyCalled = 0;
   try {
     const refresher = createModelRefresher({
       agentDir: () => fx.dir,
       env: () => ({ COPILOT_PROXY_TOKEN: "proxy-secret" }),
-      fetchImpl: async () => Response.json(proxyPayload()),
+      fetchImpl: async () => {
+        proxyCalled += 1;
+        return Response.json(proxyPayload());
+      },
       loadNative: async () => fakeNative,
       reloadCatalog: async () => [],
     });
     const res = await refresher.refresh("copilot");
     assert.equal(res.ok, false);
     assert.match(res.error ?? "", /登录/);
+    assert.equal(proxyCalled, 0, "未登录时不该再向代理发带鉴权请求");
     assert.equal(fs.readFileSync(fx.modelsFile, "utf8"), original);
     assert.equal(fs.existsSync(`${fx.modelsFile}.bak`), false);
   } finally {
@@ -292,6 +297,81 @@ await check("copilot 未登录或代理异常时严格中止，不改 models.jso
     globalThis.fetch = prevFetch;
     fx2.cleanup();
   }
+
+  const fx3 = makeFixture();
+  const original3 = fs.readFileSync(fx3.modelsFile, "utf8");
+  const prevFetch3 = globalThis.fetch;
+  globalThis.fetch = async () => new Response("boom", { status: 502 });
+  try {
+    const refresher = createModelRefresher({
+      agentDir: () => fx3.dir,
+      env: () => ({ COPILOT_PROXY_TOKEN: "proxy-secret" }),
+      fetchImpl: async () => Response.json(proxyPayload()),
+      loadNative: async () => fakeNative,
+      reloadCatalog: async () => [],
+    });
+    const res = await refresher.refresh("copilot");
+    assert.equal(res.ok, false);
+    assert.match(res.error ?? "", /502/);
+    assert.equal(fs.readFileSync(fx3.modelsFile, "utf8"), original3);
+    assert.equal(fs.existsSync(`${fx3.modelsFile}.bak`), false);
+  } finally {
+    globalThis.fetch = prevFetch3;
+    fx3.cleanup();
+  }
+
+  const fx4 = makeFixture();
+  const original4 = fs.readFileSync(fx4.modelsFile, "utf8");
+  const prevFetch4 = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(officialPayload());
+  try {
+    const refresher = createModelRefresher({
+      agentDir: () => fx4.dir,
+      env: () => ({ COPILOT_PROXY_TOKEN: "proxy-secret" }),
+      fetchImpl: async () => new Response("proxy down", { status: 500 }),
+      loadNative: async () => fakeNative,
+      reloadCatalog: async () => [],
+    });
+    const res = await refresher.refresh("copilot");
+    assert.equal(res.ok, false);
+    assert.match(res.error ?? "", /500/);
+    assert.equal(fs.readFileSync(fx4.modelsFile, "utf8"), original4);
+    assert.equal(fs.existsSync(`${fx4.modelsFile}.bak`), false);
+  } finally {
+    globalThis.fetch = prevFetch4;
+    fx4.cleanup();
+  }
+});
+
+await check("createCatalogHub：仅元数据变更（contextWindow/levels/name）仍广播新 catalog", async () => {
+  const sent = [];
+  const socket = { readyState: 1, send: (raw) => sent.push(JSON.parse(raw)) };
+  let version = 1;
+  const listOf = () => [
+    {
+      id: "claude-opus-5",
+      name: version === 1 ? "Claude Opus 5" : "Claude Opus 5 (Updated)",
+      provider: "copilot",
+      contextWindow: version === 1 ? 264000 : 1000000,
+      levels: version === 1 ? ["low", "high"] : ["low", "medium", "high", "max"],
+      supportsImages: true,
+    },
+  ];
+  const hub = createCatalogHub({
+    cli: "",
+    modelsFast: async () => [],
+    models: async () => listOf(),
+    clients: () => [socket],
+    log: () => undefined,
+    watchModels: () => ({ sync: () => undefined }),
+  });
+  await hub.push(socket, { resend: true });
+  assert.equal(sent.filter((m) => m.type === "catalog" && m.phase === "full").length, 1);
+  version = 2;
+  await hub.push(socket, { bustCache: true });
+  const fulls = sent.filter((m) => m.type === "catalog" && m.phase === "full");
+  assert.equal(fulls.length, 2, "仅元数据变更也应再次广播 full catalog");
+  assert.equal(fulls[1].models[0].contextWindow, 1000000);
 });
 
 await check("github-copilot 强拉官方目录写盘缓存并重载目录；失败不重载", async () => {

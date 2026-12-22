@@ -33,8 +33,7 @@ function successState(msg: Record<string, unknown>): ProviderRefreshState {
   const added = Number(msg.added) || 0;
   const removed = Number(msg.removed) || 0;
   if (added || removed) return { busy: false, kind: "ok", text: formatRefreshDelta(added, removed) };
-  const label = textOf(msg.message);
-  return { busy: false, kind: "ok", text: label ? tr(label) : tr("已是最新") };
+  return { busy: false, kind: "ok", text: tr("已是最新") };
 }
 
 function makeBtn(cls: string): HTMLButtonElement {
@@ -42,6 +41,21 @@ function makeBtn(cls: string): HTMLButtonElement {
   b.type = "button";
   b.className = cls;
   return b;
+}
+
+export function sameCatalog(a: readonly ModelInfo[], b: readonly ModelInfo[]): boolean {
+  if (!a.length || a.length !== b.length) return false;
+  return a.every((m, i) => {
+    const p = b[i];
+    return (
+      m.id === p?.id &&
+      m.provider === p?.provider &&
+      m.name === p?.name &&
+      m.contextWindow === p?.contextWindow &&
+      m.supportsImages === p?.supportsImages &&
+      (m.levels ?? []).join(",") === (p?.levels ?? []).join(",")
+    );
+  });
 }
 
 export class ProviderRefreshController {

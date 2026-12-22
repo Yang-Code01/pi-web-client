@@ -76,6 +76,7 @@ import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./s
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
 import { appendModelOptions } from "./modelgroups.ts";
+import { sameCatalog } from "./model-sheet-all.ts";
 import {
   compactSize,
   modelMultiplier,
@@ -2651,10 +2652,7 @@ export class App {
         const error = typeof msg.error === "string" ? msg.error.trim() : "";
         // 两段式目录：第二批往往就是同一份（没有扩展提供的模型），别为了它把已经展开的面板、
         // 以及用户挑了一半的选项重画掉（D150）。
-        const same =
-          next.length > 0 &&
-          next.length === this.models.length &&
-          next.every((m, i) => m.id === this.models[i]?.id && m.provider === this.models[i]?.provider);
+        const same = sameCatalog(next, this.models);
         this.models = next;
         this.modelsError = error;
         if (this.sheetKind === "model" && !(same && !error)) this.modelSheet.open();
