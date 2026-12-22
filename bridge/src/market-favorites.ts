@@ -35,14 +35,31 @@ export function readMarketFavorites(): string[] {
   return out;
 }
 
+function cleanLinkedKeys(raw: unknown, primary: string): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>([primary]);
+  for (const item of raw) {
+    const key = cleanKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
 /** 切换一条收藏并返回更新后的全量名单；`on` 给了就按它设定（幂等），没给就取反。 */
-export function toggleMarketFavorite(rawKey: unknown, on?: unknown): string[] {
+export function toggleMarketFavorite(rawKey: unknown, on?: unknown, rawLinkedKeys?: unknown): string[] {
   const key = cleanKey(rawKey);
   const cur = readMarketFavorites();
   if (!key) return cur;
+  const targets = [key, ...cleanLinkedKeys(rawLinkedKeys, key)];
   const has = cur.includes(key);
   const want = typeof on === "boolean" ? on : !has;
-  const next = want ? (has ? cur : [...cur, key].slice(-MAX_ITEMS)) : cur.filter((k) => k !== key);
+  const next = want
+    ? [...cur, ...targets.filter((t) => !cur.includes(t))].slice(-MAX_ITEMS)
+    : cur.filter((k) => !targets.includes(k));
   if (next.length !== cur.length || next.some((k, i) => k !== cur[i])) writeJson(favoritesPath(), next);
   return next;
 }

@@ -44,3 +44,22 @@ test("脏 key 不写、坏文件当空、重复项读时去重", () => {
   fs.writeFileSync(file, "{not json");
   assert.deepEqual(readMarketFavorites(), []);
 });
+
+test("market 键与 linkedKeys 精确路径双向联动：同写同删、去重、脏主健不落盘", () => {
+  const mKey = "market:git:hyron:code-review";
+  const pKey = "skill:/p/code-review";
+  // 主键无效时即使 linkedKeys 合法也不写盘。
+  assert.deepEqual(toggleMarketFavorite("bad\0key", true, [pKey]), []);
+  assert.deepEqual(readMarketFavorites(), []);
+
+  // 收藏市场条目时同步加入 linkedKeys（忽略其中的脏项并去重）。
+  assert.deepEqual(toggleMarketFavorite(mKey, true, [pKey, pKey, "", 42, "skill:/bad\0x"]), [mKey, pKey]);
+  // 幂等再开一次不重复。
+  assert.deepEqual(toggleMarketFavorite(mKey, true, [pKey]), [mKey, pKey]);
+  // 未传 on 时按主键存在与否取反：同时移除主键与联动路径。
+  assert.deepEqual(toggleMarketFavorite(mKey, undefined, [pKey]), []);
+  // 当仅通过发布共享收藏了本地路径时，再按市场条目显式开/关都能收敛一致。
+  assert.deepEqual(toggleMarketFavorite(pKey, true), [pKey]);
+  assert.deepEqual(toggleMarketFavorite(mKey, true, [pKey]), [pKey, mKey]);
+  assert.deepEqual(toggleMarketFavorite(mKey, false, [pKey]), []);
+});

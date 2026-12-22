@@ -112,6 +112,7 @@ export interface MarketItem extends MarketRecord {
   providerLabel: string;
   installed: boolean;
   installedVersion: number | null;
+  installedPath?: string | null;
   hasUpdate: boolean;
   needsNetwork: boolean;
   needsVars: boolean;
@@ -356,6 +357,7 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       providerLabel: providers.length ? `${providers[0].nickname || providers[0].hostname || providers[0].addr}` : "—",
       installed: Boolean(mine),
       installedVersion: mine?.version ?? null,
+      installedPath: mine?.path ?? null,
       hasUpdate: Boolean(
         mine && (isGit && rec.git && mine.git ? rec.git.commit !== mine.git.commit : rec.version > mine.version),
       ),

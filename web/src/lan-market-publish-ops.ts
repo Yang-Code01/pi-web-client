@@ -10,9 +10,75 @@ import {
   type LanPublishState,
 } from "./lan-publish-form.ts";
 import type { GitPublishPayload } from "./lan-git-workbench.ts";
+import type { LanV1UpdatePayload } from "./lan-market-workbench.ts";
 import type { LanGitConfigView } from "./market-git-settings.ts";
 import { resetMarketGitSettingsDraft } from "./market-git-settings.ts";
-import type { LanMarketItem, LanMarketPeer } from "./ext-manager.ts";
+export interface LanMarketProvider {
+  nodeId: string;
+  nickname: string;
+  hostname: string;
+  addr: string;
+  port: number;
+}
+
+export interface LanMarketPeer extends LanMarketProvider {
+  ok: boolean;
+  self: boolean;
+  unsupported: boolean;
+  error?: string;
+}
+
+export interface LanMarketItem {
+  key: string;
+  schema: string;
+  action: "publish";
+  publisher: string;
+  id: string;
+  type: "skill" | "extension" | "mcp" | "e2e";
+  name: string;
+  description: string;
+  version: number;
+  category: string;
+  nickname: string;
+  hostname: string;
+  at: number;
+  delivery: "archive" | "source-ref" | "config-fragment" | "git";
+  size: number;
+  sha256: string;
+  dependencies?: string;
+  notes?: string;
+  source?: string;
+  requiresNetwork?: boolean;
+  config?: { mcpServers?: Record<string, Record<string, unknown>> };
+  requiredVars?: string[];
+  providers: LanMarketProvider[];
+  providerLabel: string;
+  installed: boolean;
+  installedVersion: number | null;
+  installedPath?: string | null;
+  hasUpdate: boolean;
+  needsNetwork: boolean;
+  needsVars: boolean;
+  /** git 技能：仓库 URL + 清单里的 commit。 */
+  git?: { url: string; commit: string };
+  /** 已装 git 技能来自镜像 / 离线缓存时的陈旧标记。 */
+  gitStale?: "mirror" | "offline";
+  localExists?: boolean;
+  /**
+   * `type: "e2e"` 的公告子对象（D566 / Issue #1021）：供回归用例市场三栏按组/子组/依赖聚合展示。
+   * 只读展示用，写盘仍以包里的 `case.json` 为准（D561）。
+   */
+  e2e?: {
+    group?: string;
+    name?: string;
+    command?: string;
+    expect?: string;
+    cwd?: string;
+    jira?: string;
+    suite?: string;
+    dependsOn?: string[];
+  };
+}
 
 export interface LanMarketSource {
   id: string;
@@ -208,4 +274,26 @@ export function submitLanPublish(o: LanPublishOpsHost): boolean {
   if (!p || o.busy) return false;
   if (p.kind === "git") return submitGit(o, p);
   return submitV1(o, p);
+}
+
+/** 详情页「提交更新」直发 v1 下一版本（id 保持不变，version 自动递增）。 */
+export function submitV1Update(o: LanPublishOpsHost, p: LanV1UpdatePayload): boolean {
+  if (o.busy || !p.sourcePath) return false;
+  return o.lanOp({
+    type: "market.publish",
+    input: {
+      item: {
+        id: p.item.id,
+        name: p.name,
+        type: p.item.type,
+        delivery: p.item.type === "mcp" ? "config-fragment" : "archive",
+        category: p.category,
+        description: p.description,
+        version: p.version,
+      },
+      source: { kind: p.item.type, path: p.sourcePath, name: p.item.id },
+      scope: p.scope,
+      cwd: o.cwd,
+    },
+  });
 }

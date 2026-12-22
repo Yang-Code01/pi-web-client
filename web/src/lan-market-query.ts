@@ -22,14 +22,20 @@ export type LanSort = "at" | "name" | "size" | "publisher";
 
 export type LanMarketType = "skill" | "extension" | "mcp" | "e2e";
 
+export type LanQuickChip = "all" | "installed" | "updates" | "git" | "fav";
+
+export const LAN_QUICK_CHIPS: readonly LanQuickChip[] = ["all", "installed", "updates", "git", "fav"];
+
 export interface LanFilter {
   /** 选中的一级分类；空数组 = 全部。 */
   cats: string[];
   /** 类型单选；空串 = 全部。 */
   type: "" | LanMarketType;
   installed: boolean;
-  /** 可选：只看已安装且有新版本的条目（Variant A 筛选与快捷芯片共用）。 */
+  /** 可选：只看已安装且有新版本的条目（兼容旧字段与持久化迁移）。 */
   onlyUpdates?: boolean;
+  /** 互斥 5 颗快捷芯片：全部 / 已安装 / 可更新 / git / 收藏。 */
+  chip?: LanQuickChip;
   q: string;
   sort: LanSort;
 }
@@ -65,7 +71,22 @@ export const SORTS: { id: LanSort; label: string }[] = [
 ];
 
 export function emptyLanFilter(): LanFilter {
-  return { cats: [], type: "", installed: false, q: "", sort: "at" };
+  return { cats: [], type: "", installed: false, chip: "all", q: "", sort: "at" };
+}
+
+/** 规范当前激活的互斥芯片；显式非 "all" 的 `chip` 优先，其次兼容旧 `onlyUpdates` / `installed`。 */
+export function lanChipOf(f: Pick<LanFilter, "chip" | "installed" | "onlyUpdates">): LanQuickChip {
+  if (f.chip && f.chip !== "all" && LAN_QUICK_CHIPS.includes(f.chip)) return f.chip;
+  if (f.onlyUpdates) return "updates";
+  if (f.installed) return "installed";
+  return "all";
+}
+
+/** 切换互斥芯片并同步清理旧布尔字段，防止两套状态打架。 */
+export function setLanChip(f: LanFilter, chip: LanQuickChip): void {
+  f.chip = chip;
+  f.installed = chip === "installed";
+  f.onlyUpdates = chip === "updates";
 }
 
 /** 读回上次的筛选；坏 JSON / 非本机写入的值一律退回默认，不让一个脏值把列表清空。 */
@@ -74,12 +95,18 @@ export function readLanFilter(): LanFilter {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<LanFilter> | null;
     if (!raw || typeof raw !== "object") return base;
+    const chip = lanChipOf({
+      chip: raw.chip,
+      installed: raw.installed === true,
+      onlyUpdates: raw.onlyUpdates === true,
+    });
     return {
       // 空串是「未分类」那一档：别当假值剔掉，否则刷新页面后筛选会静默变成「全部」。
       cats: Array.isArray(raw.cats) ? raw.cats.filter((x): x is string => typeof x === "string") : [],
       type: LAN_TYPES.some((t) => t.id === raw.type) ? raw.type! : "",
-      installed: raw.installed === true,
-      ...(raw.onlyUpdates === true ? { onlyUpdates: true } : {}),
+      installed: chip === "installed",
+      ...(chip === "updates" ? { onlyUpdates: true } : {}),
+      chip,
       q: typeof raw.q === "string" ? raw.q : "",
       sort: SORTS.some((s) => s.id === raw.sort) ? raw.sort! : "at",
     };
@@ -128,24 +155,40 @@ function matches(it: LanMarketItem, q: string): boolean {
   return hay.includes(q);
 }
 
+function matchesChip(it: LanMarketItem, chip: LanQuickChip, isFav?: (it: LanMarketItem) => boolean): boolean {
+  if (chip === "installed") return it.installed;
+  if (chip === "updates") return it.installed && it.hasUpdate;
+  if (chip === "git") return it.delivery === "git";
+  if (chip === "fav") return Boolean(isFav?.(it));
+  return true;
+}
+
 /**
- * 只按「分类以外」的维度过滤（类型 / 只看已安装 / 关键字）。
- * 分类胶囊的条数要用它：把类型切到「回归用例」后，「公司 (12)」得变成「公司 (0)」，
+ * 只按「分类以外」的维度过滤（互斥芯片 / 类型 / 关键字）。
+ * 分类胶囊的条数要用它：把类型切到「回归用例」或切到「git」后，「公司 (12)」得跟着变，
  * 否则点下去列表直接空，用户以为数据丢了。
  */
-export function filterExceptCats(items: LanMarketItem[], f: LanFilter): LanMarketItem[] {
+export function filterExceptCats(
+  items: LanMarketItem[],
+  f: LanFilter,
+  isFav?: (it: LanMarketItem) => boolean,
+): LanMarketItem[] {
   const q = f.q.trim().toLowerCase();
+  const chip = lanChipOf(f);
   return items.filter((it) => {
-    if (f.installed && !it.installed) return false;
-    if (f.onlyUpdates && !(it.installed && it.hasUpdate)) return false;
+    if (!matchesChip(it, chip, isFav)) return false;
     if (f.type && it.type !== f.type) return false;
     return matches(it, q);
   });
 }
 
 /** 筛选 + 排序；返回新数组，调用方拿它做分批。 */
-export function applyLanFilter(items: LanMarketItem[], f: LanFilter): LanMarketItem[] {
-  const out = filterExceptCats(items, f).filter((it) => !f.cats.length || f.cats.includes(topCat(it.category)));
+export function applyLanFilter(
+  items: LanMarketItem[],
+  f: LanFilter,
+  isFav?: (it: LanMarketItem) => boolean,
+): LanMarketItem[] {
+  const out = filterExceptCats(items, f, isFav).filter((it) => !f.cats.length || f.cats.includes(topCat(it.category)));
   const byName = (a: LanMarketItem, b: LanMarketItem) => (a.name || a.id).localeCompare(b.name || b.id, "zh-Hans-CN");
   out.sort((a, b) => {
     if (f.sort === "name") return byName(a, b);

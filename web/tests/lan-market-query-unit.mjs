@@ -293,3 +293,79 @@ test("Issue #1021：回归用例市场按 (publisher, group) 聚合、子组拆�
   assert.equal(groups[1].isMine, false);
   assert.deepEqual(groups[1].suites, []);
 });
+
+test("互斥 5 芯片（全部 / 已安装 / 可更新 / git / 收藏）过滤与叠加", () => {
+  const items = [
+    item({ key: "g1", type: "skill", delivery: "git", category: "研发", installed: true, hasUpdate: false }),
+    item({ key: "g2", type: "skill", delivery: "git", category: "研发", installed: true, hasUpdate: true }),
+    item({ key: "g3", type: "skill", delivery: "git", category: "文档", installed: false }),
+    item({ key: "v1", type: "skill", delivery: "archive", category: "研发", installed: true }),
+    item({ key: "m1", type: "mcp", delivery: "config-fragment", category: "协作", installed: false }),
+  ];
+  const favs = new Set(["g3", "m1"]);
+  const isFav = (it) => favs.has(it.key);
+  const base = q.emptyLanFilter();
+
+  assert.equal(q.lanChipOf(base), "all");
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, chip: "git" }, isFav).map((i) => i.key),
+    ["g1", "g2", "g3"],
+  );
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, chip: "fav" }, isFav).map((i) => i.key),
+    ["g3", "m1"],
+  );
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, chip: "updates" }, isFav).map((i) => i.key),
+    ["g2"],
+  );
+  // 与类型 / 分类 / 关键字叠加
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, chip: "git", cats: ["研发"] }, isFav).map((i) => i.key),
+    ["g1", "g2"],
+  );
+  assert.deepEqual(
+    q.applyLanFilter(items, { ...base, chip: "fav", type: "mcp" }, isFav).map((i) => i.key),
+    ["m1"],
+  );
+  // setLanChip 互斥清理旧布尔字段
+  const mut = { ...base };
+  q.setLanChip(mut, "installed");
+  assert.equal(mut.chip, "installed");
+  assert.equal(mut.installed, true);
+  assert.equal(mut.onlyUpdates, false);
+  q.setLanChip(mut, "git");
+  assert.equal(mut.chip, "git");
+  assert.equal(mut.installed, false);
+  assert.equal(mut.onlyUpdates, false);
+  // 未传 isFav 时「收藏」芯片返回空，不抛错。
+  assert.deepEqual(q.applyLanFilter(items, { ...base, chip: "fav" }), []);
+});
+
+test("旧 localStorage 的 installed / onlyUpdates 迁移为 chip", () => {
+  const real = globalThis.localStorage;
+  try {
+    globalThis.localStorage = {
+      getItem: () => JSON.stringify({ cats: [], type: "", installed: true, q: "", sort: "at" }),
+      setItem: () => {},
+    };
+    assert.equal(q.readLanFilter().chip, "installed");
+    globalThis.localStorage = {
+      getItem: () => JSON.stringify({ cats: [], type: "", installed: false, onlyUpdates: true, q: "", sort: "at" }),
+      setItem: () => {},
+    };
+    assert.equal(q.readLanFilter().chip, "updates");
+    globalThis.localStorage = {
+      getItem: () => JSON.stringify({ cats: [], type: "", chip: "fav", installed: false, q: "", sort: "at" }),
+      setItem: () => {},
+    };
+    assert.equal(q.readLanFilter().chip, "fav");
+    globalThis.localStorage = {
+      getItem: () => JSON.stringify({ cats: [], type: "", chip: "bogus", installed: false, q: "", sort: "at" }),
+      setItem: () => {},
+    };
+    assert.equal(q.readLanFilter().chip, "all");
+  } finally {
+    globalThis.localStorage = real;
+  }
+});
