@@ -305,6 +305,17 @@ export class GhSetupStore {
   }
 }
 
+/**
+ * GitHub 面板要不要画那张 gh 卡：装好且登录之后它只剩一行「gh x.y · 已登录 z」，
+ * 而头部账号 chip 已经写着现在是谁 —— 再写一遍只是重复（两边不是同一个号时还会让人以为选错了人）。
+ * 没装 / 没登录 / 正在装或登录 / 设备码 / 报错 / PAT 表单这些东西还不在 chip 里，照旧要画。
+ */
+export function showGhCardInPanel(card: GhCardData): boolean {
+  if (card.mode !== "line") return true;
+  if (!card.installed || !card.loggedIn) return true;
+  return Boolean(card.op || card.code || card.error || card.patOpen);
+}
+
 // ---------------------------------------------------------------- 画
 
 function button(label: string, cls: string, onclick?: () => void): HTMLButtonElement {

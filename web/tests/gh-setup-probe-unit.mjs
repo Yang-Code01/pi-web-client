@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { GhSetupStore } = await import("../src/gh-setup.ts");
+const { GhSetupStore, showGhCardInPanel } = await import("../src/gh-setup.ts");
 
 const setup = {
   installed: true,
@@ -72,4 +72,32 @@ test("成功拿到 setup 后再 ensure 也不发", () => {
   store.ensure();
   store.ensure();
   assert.equal(statuses(), 1);
+});
+
+test("showGhCardInPanel：就绪的一行「gh x.y · 已登录 z」不再画，降级态与进行中的态照画", () => {
+  const base = {
+    mode: "line",
+    installed: true,
+    loggedIn: true,
+    version: "2.102.0",
+    plan: { manager: "winget", text: "", run: null, elevated: false, url: "" },
+    accounts: ["alice"],
+    log: [],
+    code: "",
+    url: "",
+    op: "",
+    error: "",
+    patOpen: false,
+    patBusy: false,
+    patError: "",
+    patDraft: "",
+  };
+  assert.equal(showGhCardInPanel(base), false, "装好且登录后头部已有账号 chip，一行卡是重复");
+  assert.equal(showGhCardInPanel({ ...base, mode: "full" }), true, "还不可用时整块卡要画");
+  assert.equal(showGhCardInPanel({ ...base, installed: false }), true, "没装 gh 的降级提示要画");
+  assert.equal(showGhCardInPanel({ ...base, loggedIn: false }), true, "没登录的降级提示要画");
+  assert.equal(showGhCardInPanel({ ...base, op: "login" }), true, "正在登录 / 安装的进度要画");
+  assert.equal(showGhCardInPanel({ ...base, code: "1234-ABCD" }), true, "设备码要画");
+  assert.equal(showGhCardInPanel({ ...base, error: "boom" }), true, "报错要画");
+  assert.equal(showGhCardInPanel({ ...base, patOpen: true }), true, "PAT 表单要画");
 });
