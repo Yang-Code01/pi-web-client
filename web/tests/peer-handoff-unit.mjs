@@ -9,7 +9,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pickReviewSession, takeReviewRequest } from "../src/peer-handoff.ts";
+import {
+  defaultReviewSessionName,
+  pickReviewDir,
+  pickReviewSession,
+  reviewPrefillText,
+  takeReviewRequest,
+} from "../src/peer-handoff.ts";
 import { cleanReviewRequest, reviewDeepLinkHref, takeReviewDeepLink } from "../src/peer/review-handoff.ts";
 
 const session = (id, cwd, extra = {}) => ({
@@ -49,6 +55,9 @@ test("cleanReviewRequest：只放形状对的请求过去", () => {
     repo: "acme/widgets",
     number: 661,
     head: "feat/x",
+    title: "",
+    base: "",
+    branch: "",
   });
   assert.equal(cleanReviewRequest({ repo: "acme/widgets", number: 0 }), null);
   assert.equal(cleanReviewRequest({ repo: "not a repo", number: 1 }), null);
@@ -60,11 +69,37 @@ test("cleanReviewRequest：只放形状对的请求过去", () => {
   assert.equal(long?.head.length, 200);
 });
 
+test("cleanReviewRequest：标题 / base / 原始分支去空白、截 200 字、缺省当空串", () => {
+  assert.deepEqual(
+    cleanReviewRequest({
+      repo: "acme/widgets",
+      number: 661,
+      head: " feat/x ",
+      title: "  加颗钮  ",
+      base: " main ",
+      branch: " feat/fork ",
+    }),
+    { repo: "acme/widgets", number: 661, head: "feat/x", title: "加颗钮", base: "main", branch: "feat/fork" },
+  );
+  const clipped = cleanReviewRequest({
+    repo: "acme/widgets",
+    number: 1,
+    title: "t".repeat(400),
+    base: "b".repeat(400),
+    branch: "f".repeat(400),
+  });
+  assert.equal(clipped?.title.length, 200);
+  assert.equal(clipped?.base.length, 200);
+  assert.equal(clipped?.branch.length, 200);
+});
+
 /** 记下所有调用的假宿主。 */
-function fakeHost(sessions, currentId = "") {
+function fakeHost(sessions, currentId = "", extras = {}) {
   const calls = [];
+  const presets = [];
   return {
     calls,
+    presets,
     hasNote: () => false,
     openNote: () => calls.push("openNote"),
     sessions: () => sessions,
@@ -73,6 +108,13 @@ function fakeHost(sessions, currentId = "") {
     openReview: (repo, number, head) => calls.push(`openReview:${repo}#${number}@${head}`),
     closeSheet: () => calls.push("closeSheet"),
     toast: (text, bad) => calls.push(`toast:${bad ? "bad" : "ok"}:${text}`),
+    workspaceDirs: () => extras.workspaceDirs ?? [],
+    recentCwds: () => extras.recentCwds ?? [],
+    ready: () => extras.ready ?? true,
+    openReviewSession: (preset) => {
+      presets.push(preset);
+      calls.push("openReviewSession");
+    },
   };
 }
 
@@ -88,11 +130,94 @@ test("takeReviewRequest：有会话 → 关弹框、切会话、开评审、回�
   ]);
 });
 
-test("takeReviewRequest：没有那个仓库的会话 → 只提示，不切会话、不开评审", () => {
+test("takeReviewRequest：没有同仓库会话 → 请宿主按预设开新会话并预填，不切会话、不开评审、不弹红字", () => {
+  const host = fakeHost([session("p", "/e/yqm/pi-web-client")], "", {
+    workspaceDirs: ["/d/other", "/d/widgets"],
+  });
+  takeReviewRequest(host, {
+    repo: "acme/widgets",
+    number: 661,
+    head: "feat/x",
+    branch: "feat/x",
+    title: "加颗钮",
+    base: "main",
+  });
+  assert.deepEqual(host.calls, ["openReviewSession"]);
+  assert.deepEqual(host.presets, [
+    {
+      name: "RV-feat/x",
+      cwd: "/d/widgets",
+      prefill:
+        "/skill:code-review\n\n仓库：acme/widgets；PR #661 加颗钮（feat/x → main）\nhttps://github.com/acme/widgets/pull/661",
+    },
+  ]);
+});
+
+test("takeReviewRequest：无会话且拿不到 PR 字段 → 名字回退 RV-#号，目录缺省交给弹层默认，预填省略", () => {
   const host = fakeHost([session("p", "/e/yqm/pi-web-client")]);
   takeReviewRequest(host, { repo: "acme/widgets", number: 661, head: "" });
-  assert.equal(host.calls.length, 1);
-  assert.match(host.calls[0], /^toast:bad:没有 acme\/widgets 的会话/);
+  assert.deepEqual(host.calls, ["openReviewSession"]);
+  assert.deepEqual(host.presets, [
+    {
+      name: "RV-#661",
+      prefill: "/skill:code-review\n\n仓库：acme/widgets；PR #661\nhttps://github.com/acme/widgets/pull/661",
+    },
+  ]);
+});
+
+test("defaultReviewSessionName：RV-分支名（保留斜杠 / fork 原始 head），拿不到分支回退 RV-#号", () => {
+  assert.equal(defaultReviewSessionName("feature/foo", 661), "RV-feature/foo");
+  assert.equal(defaultReviewSessionName("  feat/fork  ", 661), "RV-feat/fork");
+  assert.equal(defaultReviewSessionName("", 661), "RV-#661");
+  assert.equal(defaultReviewSessionName("   ", 7), "RV-#7");
+});
+
+test("pickReviewDir：工作区组 > 最近用过的目录 > 会话（含归档、按更新时间倒序）", () => {
+  const repo = "acme/widgets";
+  const sessions = [
+    session("old", "/z/widgets", { updatedAt: 10 }),
+    session("new", "/y/widgets", { updatedAt: 99, archived: true }),
+  ];
+  assert.equal(
+    pickReviewDir({ workspaces: ["/d/other", "/x/widgets"], recentCwds: ["/w/widgets"], sessions }, repo),
+    "/x/widgets",
+  );
+  assert.equal(pickReviewDir({ workspaces: ["/d/other"], recentCwds: ["/w/widgets"], sessions }, repo), "/w/widgets");
+  assert.equal(pickReviewDir({ workspaces: [], recentCwds: [], sessions }, repo), "/y/widgets");
+});
+
+test("pickReviewDir：大小写、末尾分隔符、Windows 反斜杠都算同一个；对不上 / 空仓库返回 null", () => {
+  const m = (workspaces, repo = "acme/widgets") => pickReviewDir({ workspaces, recentCwds: [], sessions: [] }, repo);
+  assert.equal(m(["E:\\yqm\\PI-WIDGETS\\"], "acme/pi-widgets"), "E:\\yqm\\PI-WIDGETS\\");
+  assert.equal(m(["/d/other"]), null);
+  assert.equal(m(["/d/widgets"], ""), null);
+  assert.equal(m([""]), null);
+});
+
+test("reviewPrefillText：完整版 + fork / 缺字段的省略规则（沿用评审抬头格式）", () => {
+  const base = { repo: "acme/widgets", number: 661, title: "加颗钮", head: "feat/x", branch: "feat/x", base: "main" };
+  assert.equal(
+    reviewPrefillText(base),
+    "/skill:code-review\n\n仓库：acme/widgets；PR #661 加颗钮（feat/x → main）\nhttps://github.com/acme/widgets/pull/661",
+  );
+  // fork PR：head 是空的（右栏检出判据不用 fork 分支），但 branch 带着原始分支名 → 预填仍写 branch
+  assert.match(reviewPrefillText({ ...base, head: "", branch: "feat/fork" }), /（feat\/fork → main）/);
+  assert.equal(
+    reviewPrefillText({ ...base, title: "" }),
+    "/skill:code-review\n\n仓库：acme/widgets；PR #661（feat/x → main）\nhttps://github.com/acme/widgets/pull/661",
+  );
+  assert.equal(
+    reviewPrefillText({ ...base, head: "", base: "" }),
+    "/skill:code-review\n\n仓库：acme/widgets；PR #661 加颗钮（feat/x → ?）\nhttps://github.com/acme/widgets/pull/661",
+  );
+  assert.equal(
+    reviewPrefillText({ ...base, head: "", branch: "", base: "" }),
+    "/skill:code-review\n\n仓库：acme/widgets；PR #661 加颗钮\nhttps://github.com/acme/widgets/pull/661",
+  );
+  assert.equal(
+    reviewPrefillText({ repo: "acme/widgets", number: 661, title: "", head: "", branch: "", base: "" }),
+    "/skill:code-review\n\n仓库：acme/widgets；PR #661\nhttps://github.com/acme/widgets/pull/661",
+  );
 });
 
 test("takeReviewRequest：形状不对的请求整条丢掉（连提示都不弹）", () => {
@@ -102,35 +227,62 @@ test("takeReviewRequest：形状不对的请求整条丢掉（连提示都不弹
   assert.deepEqual(host.calls, []);
 });
 
-test("reviewDeepLinkHref：形状是 `?review=…&number=…[&head=…]`", () => {
+test("reviewDeepLinkHref：形状是 `?review=…&number=…[&head=…][&title=…][&base=…][&branch=…]`", () => {
   const url = new URL(
-    reviewDeepLinkHref("http://127.0.0.1:7864", { repo: "acme/widgets", number: 661, head: "feat/x" }),
+    reviewDeepLinkHref("http://127.0.0.1:7864", {
+      repo: "acme/widgets",
+      number: 661,
+      head: "feat/x",
+      title: "加颗钮",
+      base: "main",
+      branch: "feat/fork",
+    }),
   );
   assert.equal(url.origin, "http://127.0.0.1:7864");
   assert.equal(url.pathname, "/");
   assert.equal(url.searchParams.get("review"), "acme/widgets");
   assert.equal(url.searchParams.get("number"), "661");
   assert.equal(url.searchParams.get("head"), "feat/x");
-  // 没有分支时不带这个键：空值的 head 看着像「有分支，只是叫空字符串」。
-  assert.equal(
-    new URL(
-      reviewDeepLinkHref("http://127.0.0.1:7864", { repo: "acme/widgets", number: 7, head: "" }),
-    ).searchParams.has("head"),
-    false,
+  assert.equal(url.searchParams.get("title"), "加颗钮");
+  assert.equal(url.searchParams.get("base"), "main");
+  assert.equal(url.searchParams.get("branch"), "feat/fork");
+  // 空的可选键不写进 URL：空值的键看着像「有这项，只是叫空字符串」。
+  const bare = new URL(
+    reviewDeepLinkHref("http://127.0.0.1:7864", {
+      repo: "acme/widgets",
+      number: 7,
+      head: "",
+      title: "",
+      base: "",
+      branch: "",
+    }),
   );
+  for (const k of ["head", "title", "base", "branch"]) assert.equal(bare.searchParams.has(k), false, k);
 });
 
 test("takeReviewDeepLink：读得到、抹得干净，别的 query 与 hash 不动", () => {
-  const got = takeReviewDeepLink("http://h/?settings=tools&review=acme%2Fwidgets&number=661&head=feat%2Fx#/s/abc");
-  assert.deepEqual(got?.req, { repo: "acme/widgets", number: 661, head: "feat/x" });
+  const got = takeReviewDeepLink(
+    "http://h/?settings=tools&review=acme%2Fwidgets&number=661&head=feat%2Fx&title=%E5%8A%A0%E9%A2%97%E9%92%AE&base=main&branch=feat%2Ffork#/s/abc",
+  );
+  assert.deepEqual(got?.req, {
+    repo: "acme/widgets",
+    number: 661,
+    head: "feat/x",
+    title: "加颗钮",
+    base: "main",
+    branch: "feat/fork",
+  });
   assert.equal(got?.rest, "/?settings=tools#/s/abc");
+  // 旧深链（没有新键）照样认，新字段当空串。
+  const old = takeReviewDeepLink("http://h/?review=acme%2Fwidgets&number=661&head=feat%2Fx");
+  assert.deepEqual(old?.req, { repo: "acme/widgets", number: 661, head: "feat/x", title: "", base: "", branch: "" });
   // 没带深链 / 地址本身就是坏的：当没有，不抛。
   assert.equal(takeReviewDeepLink("http://h/?settings=tools"), null);
   assert.equal(takeReviewDeepLink("not a url"), null);
 });
 
 test("深链往返：键名或形状漂了两边不再对得上，这条就会红", () => {
-  const req = { repo: "acme/widgets", number: 661, head: "feat/x" };
+  const req = { repo: "acme/widgets", number: 661, head: "feat/x", title: "加颗钮", base: "main", branch: "feat/x" };
   const back = takeReviewDeepLink(reviewDeepLinkHref("http://h", req));
   assert.deepEqual(back?.req, req);
   assert.equal(back?.rest, "/");

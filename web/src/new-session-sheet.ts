@@ -27,6 +27,16 @@ function firstPath(...values: (string | undefined)[]): string {
   return "";
 }
 
+/** 最近用过的工作目录（新建会话弹层与内网通新会话预选共用同一份 localStorage 列表）。 */
+export function readRecentCwds(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem("pi.recentCwds") ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface NewSessionSource {
   /** 「内网通兼容 mac 主题」——分享卡片的标题。 */
   title: string;
@@ -101,7 +111,7 @@ export class NewSessionSheet {
   /** 记住这次用的目录：接受一段分享和普通新建共用同一份「最近」。 */
   private rememberCwd(cwd: string): void {
     localStorage.setItem("pi.lastCwd", cwd);
-    const recent = this.recentCwds().filter((c) => c !== cwd);
+    const recent = readRecentCwds().filter((c) => c !== cwd);
     localStorage.setItem("pi.recentCwds", JSON.stringify([cwd, ...recent].slice(0, 12)));
   }
 
@@ -188,15 +198,6 @@ export class NewSessionSheet {
       return out;
     };
     return { node: box, read };
-  }
-
-  private recentCwds(): string[] {
-    try {
-      const raw = JSON.parse(localStorage.getItem("pi.recentCwds") ?? "[]");
-      return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
   }
 
   // eslint-disable-next-line complexity -- 来源预设只加一层分支；方法原本贴着上限，拆开会把目录状态抬出去
@@ -312,7 +313,7 @@ export class NewSessionSheet {
     const paintRecent = (): void => {
       const recentDirs: string[] = [];
       for (const dir of [
-        ...this.recentCwds(),
+        ...readRecentCwds(),
         ...[...this.host.sessions].sort((a, b) => b.updatedAt - a.updatedAt).map((s) => s.cwd),
       ]) {
         const abs = cleanDirPath(dir ?? "");

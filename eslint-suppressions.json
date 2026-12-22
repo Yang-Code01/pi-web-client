@@ -4280,13 +4280,13 @@
       "count": 24
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 9
+      "count": 7
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 2
     },
     "complexity": {
-      "count": 5
+      "count": 4
     },
     "max-lines": {
       "count": 1

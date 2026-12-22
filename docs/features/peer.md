@@ -96,6 +96,7 @@ node bridge/tests/peer-e2e.mjs        # 两实例互见、组播不可达时手�
 node probes/peer-chat-extras.mjs      # 「⋯」动作、表情回应、引用、转发、固定
 node probes/peer-message-edit.mjs     # 编辑与撤回：追加行、原文仍在
 node probes/peer-github-cards.mjs     # 消息里的 PR 折成卡、右缘那颗「代码评审」交给主界面
+node probes/peer-review-new-session.mjs # 无同仓库会话时点「代码评审」→ 开新会话并预填 /skill:code-review（只填不发）
 node probes/peer-video-seek.mjs       # 视频拖进度：Range、越界 416
 node probes/peer-preview-fullscreen.mjs  # 预览最大化是真·全屏
 node probes/peer-multicast.mjs        # 这台机器的网络栈放不放行组播（通过 ≠ 穿过交换机也通）
