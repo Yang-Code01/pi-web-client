@@ -19,30 +19,11 @@
  *
  * 局限：主检出被删/改名后这个绝对路径就失效，重新 `npm install` 再跑一次本脚本即可。
  */
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { gitRun, mainCheckout } from "./paths.mjs";
 
 const checkOnly = process.argv.includes("--check");
-
-function git(args, opts = {}) {
-  return execFileSync("git", args, { encoding: "utf8", windowsHide: true, ...opts }).trim();
-}
-
-/** 主检出根：`--git-common-dir` 是共享的 `.git`，它的父目录就是主检出（裸仓库没有工作树，直接报错）。 */
-function mainCheckout() {
-  let common;
-  try {
-    common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  } catch {
-    common = path.resolve(process.cwd(), git(["rev-parse", "--git-common-dir"]));
-  }
-  const root = path.dirname(common);
-  if (path.basename(common) !== ".git") {
-    throw new Error(`这不是一次常规检出（git-common-dir = ${common}），没有主检出可用`);
-  }
-  return root;
-}
 
 const samePath = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
@@ -52,7 +33,7 @@ const wanted = huskyDir.split(path.sep).join("/");
 
 let current;
 try {
-  current = git(["config", "--get", "core.hooksPath"]);
+  current = gitRun(["config", "--get", "core.hooksPath"]);
 } catch {
   current = "";
 }
@@ -84,5 +65,5 @@ if (!fs.existsSync(path.join(huskyDir, "pre-commit")) && !fs.existsSync(path.joi
   process.exit(1);
 }
 
-git(["config", "--local", "core.hooksPath", wanted]);
+gitRun(["config", "--local", "core.hooksPath", wanted]);
 console.log(`✓ core.hooksPath: ${current || "（空）"} → ${wanted}（共享配置，所有检出生效）`);

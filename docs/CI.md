@@ -72,6 +72,21 @@
    全绿才 `PUT /pulls/<n>/merge`。它替代 `gh pr merge`（后者会被 ruleset 误判 BLOCKED），
    也替代直接 `gh api -X PUT …/merge`（那条路不核对检查）。
 
+## 更快地过门禁（配套工具）
+
+工具用法、实测耗时与预计收益以 `docs/agents/efficiency.md` 为准（这里是门禁相关的速查；别处不再复述细节）：
+
+- **开 worktree：** `node tools/worktree-add.mjs <branch>`（默认从 `main` 建 `F:/pi-web-client-wt/<branch>`，自动跑
+  `hooks-path` 并连回 root / web / bridge / peer 四个 `node_modules`）；可选 `--base <ref>`、`--dir <路径>`、
+  `--no-deps`，`--detach <ref>` 给纯只读评审用。删除仍只走 `tools/worktree-remove.mjs`。
+- **并行 typecheck：** 根 `npm run typecheck` = `node tools/typecheck.mjs`（七项并行；失败项输出附在末尾，
+  超 120 行保留首 10 + 尾 110 行，中间省略）。实测冷缓存约 34s（最慢 web typecheck，原串行相加约 48s+）。
+- **lint 缓存 / PR 状态 / size-budget 基线：** `npm run lint` 带 `--cache`（异常用 `lint:no-cache`）；
+  `node tools/pr-status.mjs [PR 号] [--json]` 一条命令拿齐 PR 状态，`DIRTY` 时直接提示先解冲突；
+  size-budget 报错会带相对 `origin/main` 的 `+A/-D`。
+- **规矩文本：** 根 `AGENTS.md`「执行效率」段 + `docs/agents/efficiency.md`（耗时分析、预计节省）+
+  `.pi/skills/pr-review-fix/SKILL.md`（评审 + 修复流程）。
+
 ## 自检清单（改完 CI 相关东西后各跑一次）
 
 - 故意造一次错：在任一 worktree 里往某个 `.mjs` 写一行 `let x = 1; x = 2;` 并 `git commit`，
@@ -80,3 +95,6 @@
 - 拿一个 CI 红的 PR（或临时把某个测试改红推上去）跑 `node tools/merge-pr.mjs --dry-run <n>`，
   应退出 1 并列出红的那项。
 - ruleset 回读里有 `required_status_checks`，上下文是 `checks`。
+- `npm run typecheck` 全绿且耗时明显短于串行；故意把某处改红时，只有那项报 ✗，失败输出附在末尾（超 120 行保留首 10 + 尾 110 行）。
+- `node tools/pr-status.mjs <号>` 在一个 DIRTY 的 PR 上应直接给出「先解冲突」提示且不查检查；在正常 PR 上给出检查计数。
+- `node tools/worktree-add.mjs feat/smoke-test` 建出的目录里四个 `node_modules` 可解析、`node tools/hooks-path.mjs --check` 退出 0。
