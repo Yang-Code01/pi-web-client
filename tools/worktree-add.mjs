@@ -15,30 +15,16 @@
  * 手工连四个链接（或干脆忘了钩子，D539 那次 main 连红就是这么来的；又或者评审时把仓库
  * `git archive` 到 /tmp 重新装一遍依赖）。删除 worktree 仍走 `node tools/worktree-remove.mjs`。
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { gitRun, mainCheckout } from "./paths.mjs";
 
 const DEPS = ["node_modules", "web/node_modules", "bridge/node_modules", "peer/node_modules"];
-
-function git(args, opts = {}) {
-  return execFileSync("git", args, { encoding: "utf8", windowsHide: true, ...opts }).trim();
-}
 
 function fail(msg, code = 1) {
   console.error(`✗ ${msg}`);
   process.exit(code);
-}
-
-function mainCheckout() {
-  let common;
-  try {
-    common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  } catch {
-    common = path.resolve(process.cwd(), git(["rev-parse", "--git-common-dir"]));
-  }
-  if (path.basename(common) !== ".git") fail(`这不是一次常规检出（git-common-dir = ${common}），没有主检出可用`);
-  return path.dirname(common);
 }
 
 /** 解析参数：<branch|ref>、--base、--dir、--detach、--no-deps。 */
@@ -70,7 +56,7 @@ function branchExists(branch) {
 
 /** 已登记的 worktree 里谁占着这个分支（`worktree list --porcelain` 的 branch 行）。 */
 function branchCheckout(branch, main) {
-  const list = git(["-C", main, "worktree", "list", "--porcelain"]).split(/\r?\n/);
+  const list = gitRun(["-C", main, "worktree", "list", "--porcelain"]).split(/\r?\n/);
   let dir = null;
   for (const line of list) {
     if (line.startsWith("worktree ")) dir = path.resolve(line.slice(9));
@@ -84,7 +70,12 @@ if (opts.positional.length === 0)
   fail("用法: node tools/worktree-add.mjs <branch> [--base <ref>] [--dir <路径>] [--no-deps]", 64);
 if (opts.positional.length > 1) fail(`多余的参数：${opts.positional.slice(1).join(" ")}`);
 
-const main = mainCheckout();
+let main;
+try {
+  main = mainCheckout();
+} catch (e) {
+  fail(e.message);
+}
 const repoName = path.basename(main);
 const wtBase = path.join(path.dirname(main), `${repoName}-wt`);
 const arg = opts.positional[0];
@@ -96,7 +87,7 @@ let gitArgs;
 if (opts.detach) {
   let sha = arg;
   try {
-    sha = git(["-C", main, "rev-parse", "--short", arg]);
+    sha = gitRun(["-C", main, "rev-parse", "--short", arg]);
   } catch {
     fail(`认不出要检出的 ref：${arg}`);
   }

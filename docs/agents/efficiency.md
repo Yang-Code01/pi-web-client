@@ -50,7 +50,7 @@
 
 | 工具 / 规矩 | 位置 | 用途 |
 | --- | --- | --- |
-| `node tools/worktree-add.mjs <branch>` | `tools/worktree-add.mjs` | 建 worktree + 调 `hooks-path` + 连 root/web/bridge/peer 的 node_modules；`--detach <ref>` 给纯评审用 |
+| `node tools/worktree-add.mjs <branch>` | `tools/worktree-add.mjs` | 建 worktree + 调 `hooks-path` + 连 root/web/bridge/peer 的 node_modules；`--base <ref>` / `--dir <路径>` / `--no-deps` / `--detach <ref>`（纯评审用） |
 | 并行 typecheck | `tools/typecheck.mjs`（`npm run typecheck`） | notices / spawn-hidden / bridge·peer·web tsc / size-budget / docs-check 七项并行，约等于最慢那条 |
 | `eslint --cache` | `package.json` 的 `lint` | 二次全量 lint 快得多；`.eslintcache` 已进 `.gitignore`；缓存坏了用 `npm run lint:no-cache` |
 | `node tools/pr-status.mjs [n] [--json]` | `tools/pr-status.mjs` | 一次拿齐 mergeable / mergeStateStatus / reviewDecision / checks 计数；DIRTY 时直接提示「先解冲突，CI 不会跑」 |

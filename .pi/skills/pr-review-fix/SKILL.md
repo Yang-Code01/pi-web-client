@@ -57,7 +57,7 @@ npm run format:check
 
 - `npm run typecheck` 内部已并行；迭代期只改 1–2 个文件时不必反复跑全量，用定向 `tsc` / `eslint` 即可。
 - 未改 `web/` 时不必 `vite build`；要 build 就与检查放在同一轮并行。
-- `node tools/pr-status.mjs` 等 CI；`mergeStateStatus` 不是 `CLEAN` 时别指望 CI 绿。
+- 等 CI 用完成通知（不要轮询）；需要时跑一次 `node tools/pr-status.mjs` 看当前状态。`mergeStateStatus` 不是 `CLEAN` 时别指望 CI 绿。
 
 ## 5. 收尾
 

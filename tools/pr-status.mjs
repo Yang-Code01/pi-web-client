@@ -51,32 +51,32 @@ function fail(msg, code = 1) {
   process.exit(code);
 }
 
-let pr = prArg;
-if (!pr) {
-  const r = gh(["pr", "view", "--json", "number", "--jq", ".number"], { allowFail: true });
-  pr = (r.stdout || "").trim();
-  if (!pr) fail("当前分支没有 PR；给个号：node tools/pr-status.mjs <PR 号>", 64);
-}
-
 let pull;
-let repo;
 try {
-  repo = repoSlug();
   pull = JSON.parse(
     gh([
       "pr",
       "view",
-      pr,
+      ...(prArg ? [prArg] : []),
       "--json",
       "number,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,headRefName,headRefOid,baseRefName,url,statusCheckRollup",
     ]).stdout,
   );
 } catch (e) {
+  if (!prArg) fail(`${e.message}\n当前分支可能没有 PR；给个号：node tools/pr-status.mjs <PR 号>`, 64);
   fail(e.message);
 }
 
 const conflict = pull.mergeStateStatus === "DIRTY" || pull.mergeable === "CONFLICTING";
 const rollup = Array.isArray(pull.statusCheckRollup) ? pull.statusCheckRollup : [];
+
+/** CheckRun → success / pending / failure（rollup 与 check-runs API 共用）。 */
+function checkState(status, conclusion) {
+  const st = String(status || "").toUpperCase();
+  if (st && st !== "COMPLETED") return "pending";
+  const conc = String(conclusion || "").toLowerCase();
+  return OK.has(conc) ? "success" : conc === "" ? "pending" : "failure";
+}
 
 /** 把 rollup（CheckRun / StatusContext 混合）与 check-runs API 统一成 {name, state}。 */
 function normRollup(items) {
@@ -88,11 +88,7 @@ function normRollup(items) {
         state: st === "SUCCESS" ? "success" : st === "PENDING" || st === "EXPECTED" ? "pending" : "failure",
       };
     }
-    const name = it.name || it.context || "check";
-    const st = String(it.status || "").toUpperCase();
-    if (st && st !== "COMPLETED") return { name, state: "pending" };
-    const conc = String(it.conclusion || "").toLowerCase();
-    return { name, state: OK.has(conc) ? "success" : conc === "" ? "pending" : "failure" };
+    return { name: it.name || it.context || "check", state: checkState(it.status, it.conclusion) };
   });
 }
 
@@ -100,13 +96,12 @@ let checks = normRollup(rollup);
 let extraFetched = false;
 if (checks.length === 0 && !conflict && pull.headRefOid) {
   try {
+    const repo = repoSlug();
     const api = gh(["api", `repos/${repo}/commits/${pull.headRefOid}/check-runs?per_page=100&filter=latest`]);
-    const runs = (JSON.parse(api.stdout).check_runs ?? []).map((r) => ({
+    checks = (JSON.parse(api.stdout).check_runs ?? []).map((r) => ({
       name: r.name,
-      state:
-        r.status !== "completed" ? "pending" : OK.has(String(r.conclusion || "").toLowerCase()) ? "success" : "failure",
+      state: checkState(r.status, r.conclusion),
     }));
-    checks = runs;
     extraFetched = true;
   } catch {
     // 补查失败不致命：rollup 空就是真没有检查。

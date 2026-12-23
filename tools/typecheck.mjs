@@ -7,8 +7,8 @@
  *
  * 七项彼此独立、只读：notices --check、check-spawn-hidden、bridge / peer / web 三个 `tsc --noEmit`、
  * size-budget、docs-check。它们全都跑完再汇总（— 一次看到所有问题，而不是改一个再等一轮）；
- * 失败项的完整输出在末尾按名字分组打印，通过项只报耗时。npm 子命令直接走 `node npm-cli.js`，
- * 绕不开也不依赖 shell（与 scripts/bootstrap.mjs 一致），所有子进程带 `windowsHide: true`。
+ * 失败项输出附在末尾按名字分组打印（超 120 行保留首 10 + 尾 110 行，中间省略），通过项只报耗时。
+ * npm 子命令直接走 `node npm-cli.js`，绕不开也不依赖 shell（与 scripts/bootstrap.mjs 一致），所有子进程带 `windowsHide: true`。
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
