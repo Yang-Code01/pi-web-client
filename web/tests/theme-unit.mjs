@@ -375,7 +375,7 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
     ["web/src/reminders.ts", "remind-toast", "toast"],
     ["web/src/notes/menus.ts", "note-handoff", "menu"],
     ["web/src/notesheet.ts", "note-handoff note-peer-menu", "menu"],
-    ["web/src/notesheet.ts", "peer-pick", "window"],
+    ["web/src/notes/peer-pick.ts", "nc-modal-back", "window"],
     ["web/src/pinmenu.ts", "pin-menu", "menu"],
     ["web/src/pluginmarket-detail.ts", "mk-menu", "menu"],
     ["web/src/jira.ts", "jira-handoff-pop", "menu"],
@@ -405,7 +405,7 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
 
 test("浮层一律挂进 #app：笔记的浮层不再往 body 上塞", () => {
   // 两张菜单搬去了 `notes/menus.ts`，内网通那张还留在 notesheet.ts —— 两边都要扫。
-  for (const rel of ["web/src/notesheet.ts", "web/src/notes/menus.ts"]) {
+  for (const rel of ["web/src/notesheet.ts", "web/src/notes/menus.ts", "web/src/notes/peer-pick.ts"]) {
     const src = fs.readFileSync(path.join(REPO, rel), "utf8");
     assert.ok(!/document\.body\.append/.test(src), `${rel} 还在往 body 上挂浮层 —— 它们不会跟着字号缩放`);
   }

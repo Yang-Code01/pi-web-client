@@ -12797,7 +12797,7 @@ body.win-resizing-x .win-grip-x {
     .whatsnew-foot,
     .repopick-foot,
     .jira-picker-foot,
-    .peer-confirm-foot
+    .peer-pick-foot
   ) {
   padding-right: var(--win-grip-foot-pad);
 }
