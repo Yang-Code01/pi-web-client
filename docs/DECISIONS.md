@@ -12214,3 +12214,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 待发落盘会把暂停期间的截图 base64 写进桥状态目录（与配置同目录、明文，和随手问会话图片同级风险）；`PI_WEB_SCRATCH_SHOT_PLATFORM` / `PI_WEB_SCRATCH_SHOT_TOKEN` 只供测试与探针，已写进 `docs/ENV.md`。公网改热键被拒走普通 warn notice（未新开错误码）。
 
 **验证。** `npm run test:scratch-shot`（18 条纯规则 / 协调器单测 + A–L 段全过）、`probes/scratch-shot-win.mjs --rect 0,0,2400,1350`（桌面已解锁：真桥 + 真 PowerShell 常驻助手 running，压成 `2048×1152` JPEG 182506 字节，随手问收到且 SOF 尺寸与字节数一致）、`npm run lint`、`npm run typecheck`。
+
+## D621 截屏问顶栏改名「截屏自动提问」；小浮层样式加 `.scratch-sheet .scratch-shot-pop` 作用域治 `.ss-*` 撞类名（#1111 / PR #1113，用户实测反馈）
+
+**问题。** 用户实测提两点：①顶栏按钮叫「截屏」不够直白；②点开小浮层排版全乱——热键行「热…」竖排省略、Ctrl / Shift / U 拆成两行，提示词输入框被挤成半宽窄条、字数「21 字」竖成三行。
+
+**根因。** `web/src/session-stats.css` 里有未加作用域的裸 `.ss-row { display: grid; grid-template-columns: 22px 96px minmax(0,1fr) auto 62px; padding: 7px 4px; border-bottom: … }` 和 `.ss-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }`，与 `web/src/scratch-shot.css` 的单类名 `.ss-row` / `.ss-label` 同特异性且后加载生效：热键行 2 个子元素被塞进了 5 轨网格，提示词行 `.ss-row-col`（单类名特异性同样只有 0,1,0）的 `grid-template-columns: minmax(0,1fr)` 也被 `.ss-row` 5 轨覆盖。
+
+**决定。**
+- 顶栏按钮文字改 `tr("截屏自动提问")`（`en.ts` = `Screenshot & ask`、`ja.ts` = `スクショで自動質問`），`.scratch-shot-btn` 加 `white-space: nowrap`；顶栏 `.scratch-head` 里 `.grow` 显式 `flex:1; min-width:0`、标题与状态不收缩、模型 chip `flex:0 1 auto`（省略号收缩），保证 6 字按钮不挤掉「随手问」。
+- `scratch-shot.css` 内所有浮层子规则统一挂 `.scratch-sheet .scratch-shot-pop`（特异性 0,3,0 压过 `.ss-row:last-child` 等），`grid-template-columns` 的列变体写成 `.ss-row.ss-row-col`（0,4,0）并显式清 `padding:0; border-bottom:0`；`.ss-label` 显式 `overflow: visible; text-overflow: clip; white-space: nowrap`；键帽行 `.ss-keycaps` 改 `flex-wrap: nowrap` 防拆行。待发带内 `.ss-pending-*` 挂 `.scratch-shot-pending` 下。文件头注释写明禁止裸写 `.ss-*`。
+
+**代价 / 可改。** 作用域前缀变长（不影响体积棘轮），以后新增浮层子元素也必须带 `.scratch-sheet .scratch-shot-pop` 前缀，否则样式不生效；反过来 `session-stats.css` 与 `session-share-sheet` 的 `.ss-*` 暂不清理（前者本就污染全局，非本次范围）。
+
+**验证。** `bridge/tests/scratch-shot-ui.mjs` 新增 `checkPopLayout`（在关闭态浮层上量 DOM 盒模型）：按钮文案「截屏自动提问」且单行、`.scratch-head` 横向溢出 ≤ 2px、「热键」标签完整不截断且高度 ≤ 20px、三个键帽顶边差 < 4px、回退说明宽 ≥ 180px、提示词标题与「N 字」单行高度 ≤ 20px、输入框宽 ≥ 浮层宽 − 48px。

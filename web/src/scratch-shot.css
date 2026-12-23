@@ -1,16 +1,45 @@
-/* 截屏问的设置小 dialog（#1111，原型选 A 顶栏锚定浮层）与暂停时的待发带。 */
+/* 截屏问的设置小 dialog（#1111，原型选 A 顶栏锚定浮层）与暂停时的待发带。
+   注意：.ss-row / .ss-label / .ss-title / .ss-dot / .ss-hint / .ss-count / .ss-foot 与 session-stats.css、
+   session-share-sheet 的裸类名同前缀，所以本文件所有子选择器一律挂到 `.scratch-sheet .scratch-shot-pop`（或
+   `.scratch-shot-pending`）之下，且网格模板列用 `.ss-row.ss-row-col` 复合选择器压住外部单类名规则。 */
 
 .scratch-sheet {
   position: relative;
+}
+
+.scratch-head {
+  gap: 6px;
+}
+
+.scratch-head > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.scratch-head .sheet-title,
+.scratch-head .scratch-state {
+  flex: none;
+  white-space: nowrap;
+}
+
+.scratch-head .scratch-model-chip {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .scratch-shot-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: none;
   padding: 4px 8px;
   font-size: 11px;
   border-radius: 6px;
+  white-space: nowrap;
+}
+
+.scratch-shot-btn .ss-btn-label {
+  white-space: nowrap;
 }
 
 .scratch-shot-btn.on {
@@ -43,7 +72,7 @@
   display: none;
 }
 
-.ss-head {
+.scratch-sheet .scratch-shot-pop .ss-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -51,16 +80,17 @@
   border-bottom: 1px solid var(--line-soft);
 }
 
-.ss-title {
+.scratch-sheet .scratch-shot-pop .ss-title {
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
-.ss-grow {
+.scratch-sheet .scratch-shot-pop .ss-grow {
   flex: 1;
 }
 
-.ss-pill {
+.scratch-sheet .scratch-shot-pop .ss-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -72,42 +102,42 @@
   white-space: nowrap;
 }
 
-.ss-dot {
+.scratch-sheet .scratch-shot-pop .ss-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
 
-.ss-pill.ok {
+.scratch-sheet .scratch-shot-pop .ss-pill.ok {
   color: var(--ok);
   background: var(--ok-bg);
   border-color: var(--ok-dim);
 }
 
-.ss-pill.warn {
+.scratch-sheet .scratch-shot-pop .ss-pill.warn {
   color: var(--warn);
   background: var(--warn-bg);
   border-color: var(--warn-dim);
 }
 
-.ss-pill.danger {
+.scratch-sheet .scratch-shot-pop .ss-pill.danger {
   color: var(--danger);
   background: var(--danger-bg);
   border-color: var(--danger-dim);
 }
 
-.ss-pill.idle {
+.scratch-sheet .scratch-shot-pop .ss-pill.idle {
   color: var(--faint);
   background: var(--panel-2);
   border-color: var(--line-soft);
 }
 
-.ss-pill.idle .ss-dot {
+.scratch-sheet .scratch-shot-pop .ss-pill.idle .ss-dot {
   background: var(--dot-idle);
 }
 
-.ss-x {
+.scratch-sheet .scratch-shot-pop .ss-x {
   width: 24px;
   height: 24px;
   padding: 0;
@@ -122,25 +152,25 @@
   line-height: 1;
 }
 
-.ss-x:hover {
+.scratch-sheet .scratch-shot-pop .ss-x:hover {
   background: var(--panel-2);
   color: var(--text);
 }
 
-.ss-lead {
+.scratch-sheet .scratch-shot-pop .ss-lead {
   padding: 10px 16px 2px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--dim);
 }
 
-.ss-body {
+.scratch-sheet .scratch-shot-pop .ss-body {
   padding: 6px 16px 12px;
   display: grid;
   gap: 10px;
 }
 
-.ss-switch-row {
+.scratch-sheet .scratch-shot-pop .ss-switch-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -151,13 +181,13 @@
   background: var(--panel-2);
 }
 
-.ss-switch-text b {
+.scratch-sheet .scratch-shot-pop .ss-switch-text b {
   display: block;
   font-size: 12px;
   font-weight: 500;
 }
 
-.ss-switch-text small {
+.scratch-sheet .scratch-shot-pop .ss-switch-text small {
   display: block;
   margin-top: 2px;
   font-size: 11px;
@@ -165,7 +195,7 @@
 }
 
 /* 开关：照 UI-STYLE §8.5 的配方（--mac-track / --mac-knob / aria-checked 用 --ok）。 */
-.ss-switch {
+.scratch-sheet .scratch-shot-pop .ss-switch {
   position: relative;
   flex: none;
   width: 38px;
@@ -178,7 +208,7 @@
   transition: background var(--dur-1) var(--mac-ease);
 }
 
-.ss-knob {
+.scratch-sheet .scratch-shot-pop .ss-knob {
   position: absolute;
   top: 2px;
   left: 2px;
@@ -190,74 +220,81 @@
   transition: transform var(--dur-1) var(--mac-ease);
 }
 
-.ss-switch[aria-checked="true"] {
+.scratch-sheet .scratch-shot-pop .ss-switch[aria-checked="true"] {
   background: var(--ok);
 }
 
-.ss-switch[aria-checked="true"] .ss-knob {
+.scratch-sheet .scratch-shot-pop .ss-switch[aria-checked="true"] .ss-knob {
   transform: translateX(16px);
 }
 
-.ss-switch:disabled {
+.scratch-sheet .scratch-shot-pop .ss-switch:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.ss-row {
+.scratch-sheet .scratch-shot-pop .ss-row,
+.scratch-sheet .scratch-shot-pop .ss-row:last-child {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: 52px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
+  padding: 0;
+  border-bottom: 0;
 }
 
-.ss-row-col {
+.scratch-sheet .scratch-shot-pop .ss-row.ss-row-col {
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
-.ss-label-row {
+.scratch-sheet .scratch-shot-pop .ss-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.ss-label {
+.scratch-sheet .scratch-shot-pop .ss-label {
   font-size: 11px;
   color: var(--faint);
   padding-top: 4px;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
 }
 
-.ss-row-col .ss-label {
+.scratch-sheet .scratch-shot-pop .ss-row-col .ss-label {
   padding-top: 0;
 }
 
-.ss-count {
+.scratch-sheet .scratch-shot-pop .ss-count {
   font: 10px/1 var(--mono);
   color: var(--faint);
+  white-space: nowrap;
 }
 
-.ss-val {
+.scratch-sheet .scratch-shot-pop .ss-val {
   min-width: 0;
   display: grid;
   gap: 4px;
 }
 
-.ss-rec-line {
+.scratch-sheet .scratch-shot-pop .ss-rec-line {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.ss-keycaps {
+.scratch-sheet .scratch-shot-pop .ss-keycaps {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
-.ss-keycaps kbd {
+.scratch-sheet .scratch-shot-pop .ss-keycaps kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -270,14 +307,15 @@
   background: var(--panel-2);
   font: 11px/1 var(--mono);
   color: var(--text);
+  white-space: nowrap;
 }
 
-.ss-ksep {
+.scratch-sheet .scratch-shot-pop .ss-ksep {
   color: var(--faint);
   font: 11px/1 var(--mono);
 }
 
-.ss-rec-box {
+.scratch-sheet .scratch-shot-pop .ss-rec-box {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -289,28 +327,32 @@
   font-size: 11px;
 }
 
-.ss-rec-btn {
+.scratch-sheet .scratch-shot-pop .ss-rec-btn {
+  flex: none;
   padding: 4px 8px;
   font-size: 11px;
   border-radius: 6px;
+  white-space: nowrap;
 }
 
-.ss-hint {
+.scratch-sheet .scratch-shot-pop .ss-hint {
   font-size: 11px;
   line-height: 1.5;
   color: var(--faint);
 }
 
-.ss-hint.warn {
+.scratch-sheet .scratch-shot-pop .ss-hint.warn {
   color: var(--warn);
 }
 
-.ss-hint.danger {
+.scratch-sheet .scratch-shot-pop .ss-hint.danger {
   color: var(--danger);
 }
 
-.ss-prompt-input {
+.scratch-sheet .scratch-shot-pop .ss-prompt-input {
+  display: block;
   width: 100%;
+  min-width: 0;
   resize: none;
   padding: 6px 8px;
   border: 1px solid var(--line);
@@ -322,11 +364,11 @@
   line-height: 1.55;
 }
 
-.ss-prompt-input:disabled {
+.scratch-sheet .scratch-shot-pop .ss-prompt-input:disabled {
   opacity: 0.5;
 }
 
-.ss-notice {
+.scratch-sheet .scratch-shot-pop .ss-notice {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -336,19 +378,19 @@
   line-height: 1.55;
 }
 
-.ss-notice.warn {
+.scratch-sheet .scratch-shot-pop .ss-notice.warn {
   border-color: var(--warn-dim);
   background: var(--warn-bg);
   color: var(--warn);
 }
 
-.ss-notice.danger {
+.scratch-sheet .scratch-shot-pop .ss-notice.danger {
   border-color: var(--danger-dim);
   background: var(--danger-bg);
   color: var(--danger);
 }
 
-.ss-foot {
+.scratch-sheet .scratch-shot-pop .ss-foot {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -356,7 +398,12 @@
   border-top: 1px solid var(--line-soft);
 }
 
-.ss-try-msg {
+.scratch-sheet .scratch-shot-pop .ss-foot > .ss-hint:last-child {
+  flex: none;
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-try-msg {
   flex: 1;
   min-width: 0;
   font-size: 11px;
@@ -389,13 +436,13 @@
   line-height: 1.5;
 }
 
-.ss-pending-thumbs {
+.scratch-shot-pending .ss-pending-thumbs {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.ss-pending-thumb {
+.scratch-shot-pending .ss-pending-thumb {
   display: block;
   width: 44px;
   height: 44px;
@@ -405,7 +452,7 @@
   background: var(--panel);
 }
 
-.ss-pending-text {
+.scratch-shot-pending .ss-pending-text {
   flex: 1;
   min-width: 0;
 }

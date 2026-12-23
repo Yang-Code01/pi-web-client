@@ -1,7 +1,7 @@
 /**
  * 截屏问的设置小 dialog（#1111，原型选 A「顶栏锚定浮层」）。
  *
- * 住在随手问里：顶栏一颗「截屏」小按钮打开；内容是开启开关（默认关）、助手状态胶囊、
+ * 住在随手问里：顶栏一颗「截屏自动提问」小按钮打开；内容是开启开关（默认关）、助手状态胶囊、
  * 热键录制器、默认提示词与「试一下」。所有状态由桥的 `scratch.shot` 快照驱动，
  * 页面只负责呈现与把改动发回去；暂停时的待发截图在随手问输入区上方画一条待发带。
  *
@@ -199,7 +199,7 @@ export class ScratchShot {
 
   constructor(host: ScratchShotHost) {
     this.host = host;
-    this.labelEl = el("span", "ss-btn-label", tr("截屏"));
+    this.labelEl = el("span", "ss-btn-label", tr("截屏自动提问"));
     this.buttonEl = el("button", "btn ghost small scratch-shot-btn");
     this.buttonEl.type = "button";
     this.buttonEl.title = tr("截屏问设置");
@@ -291,7 +291,7 @@ export class ScratchShot {
   /** 语言切了：重写按钮字，对话框按新语言重建（状态仍取自快照）。 */
   refreshLang(): void {
     this.buttonEl.title = tr("截屏问设置");
-    this.labelEl.textContent = tr("截屏");
+    this.labelEl.textContent = tr("截屏自动提问");
     this.recording = false;
     this.recordError = "";
     this.recordLive = "";

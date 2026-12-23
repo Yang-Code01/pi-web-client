@@ -7363,7 +7363,7 @@ export const en: Dict = {
   "将发布为 v{p1}": (p) => `Will publish as v${p.p1}`,
   "提交更新 (v{p1})": (p) => `Submit update (v${p.p1})`,
   // 截屏问（#1111）：随手问里的截图设置小 dialog 与暂停待发带。
-  截屏: "Capture",
+  截屏自动提问: "Screenshot & ask",
   截屏问: "Screenshot ask",
   截屏问设置: "Screenshot ask settings",
   "在任意应用里按热键框选屏幕，自动带图发进随手问。":

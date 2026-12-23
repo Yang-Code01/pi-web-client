@@ -21,6 +21,84 @@ async function tryLoadChromium() {
   }
 }
 
+async function checkPopLayout(page, check) {
+  // #app 有 zoom（--ui-scale，默认 1.25），getBoundingClientRect() 是视觉 px；一律用 offsetWidth/offsetHeight
+  // 与 Range（文字真实排布，不受 grid stretch 干扰）量布局尺寸，避免把 zoom 当成排版错误。
+  const layout = await page.evaluate(() => {
+    const textBox = (el) => {
+      if (!el) return null;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 || r.height > 0.5);
+      const r = range.getBoundingClientRect();
+      return { count: rects.length, width: r.width, height: r.height };
+    };
+    const pop = document.querySelector(".scratch-shot-pop");
+    const head = document.querySelector(".scratch-head");
+    const btn = document.querySelector(".scratch-shot-btn");
+    const btnLabel = document.querySelector(".scratch-shot-btn .ss-btn-label");
+    const label = document.querySelector(".ss-row:not(.ss-row-col) .ss-label");
+    const keycaps = [...document.querySelectorAll(".ss-rec-line kbd")];
+    const info = [...document.querySelectorAll(".ss-val .ss-hint")].find((n) =>
+      (n.textContent ?? "").includes("撞键回退顺序"),
+    );
+    const prompt = document.querySelector(".ss-prompt-input");
+    const promptRow = prompt?.closest(".ss-row");
+    const promptLabel = promptRow?.querySelector(".ss-label");
+    const count = promptRow?.querySelector(".ss-count");
+    const tops = keycaps.map((k) => k.getBoundingClientRect().top);
+    const labelRow = promptLabel?.closest(".ss-label-row");
+    return {
+      btnText: (btn?.textContent ?? "").trim(),
+      btnHeight: btn?.offsetHeight ?? 999,
+      btnLabel: textBox(btnLabel),
+      headOverflow: head ? head.scrollWidth - head.clientWidth : 999,
+      popClientWidth: pop?.clientWidth ?? 0,
+      labelText: (label?.textContent ?? "").trim(),
+      labelTextBox: textBox(label),
+      labelClipped: label ? label.scrollWidth > label.clientWidth + 1 : true,
+      keycapsTopSpread: tops.length ? Math.max(...tops) - Math.min(...tops) : 999,
+      infoWidth: info?.offsetWidth ?? 0,
+      promptWidth: prompt?.offsetWidth ?? 0,
+      promptLabelBox: textBox(promptLabel),
+      countBox: textBox(count),
+      countTop: count ? count.getBoundingClientRect().top : 0,
+      labelRowTop: labelRow ? labelRow.getBoundingClientRect().top : 0,
+      rowHeight: labelRow?.offsetHeight ?? 999,
+    };
+  });
+  check(layout.btnText === "截屏自动提问", `顶栏按钮文案是「截屏自动提问」（实际 ${layout.btnText}）`);
+  check(
+    layout.btnLabel !== null && layout.btnLabel.count === 1 && layout.btnHeight <= 32,
+    `顶栏「截屏自动提问」按钮单行不折行（按钮高 ${layout.btnHeight}，文本 ${JSON.stringify(layout.btnLabel)}）`,
+  );
+  check(layout.headOverflow <= 2, `随手问顶栏不被按钮挤出横向滚动（超出 ${layout.headOverflow}px）`);
+  check(
+    layout.labelText === "热键" &&
+      layout.labelTextBox !== null &&
+      layout.labelTextBox.count === 1 &&
+      layout.labelTextBox.height <= 22 &&
+      layout.labelTextBox.width >= 16 &&
+      !layout.labelClipped,
+    `热键行标签完整单行显示不截断（文本 ${JSON.stringify(layout.labelTextBox)} clipped=${layout.labelClipped}）`,
+  );
+  check(layout.keycapsTopSpread < 4, "热键键帽 Ctrl + Shift + U 在同一行不拆行");
+  check(layout.infoWidth >= 180, `撞键回退说明有足够宽度（${Math.round(layout.infoWidth)}px）`);
+  check(
+    layout.promptLabelBox !== null &&
+      layout.promptLabelBox.count === 1 &&
+      layout.countBox !== null &&
+      layout.countBox.count === 1 &&
+      layout.countBox.height <= 18 &&
+      layout.rowHeight <= 24,
+    `提示词标题与字数统计单行横排、不竖排（label=${JSON.stringify(layout.promptLabelBox)} count=${JSON.stringify(layout.countBox)} rowH=${layout.rowHeight}）`,
+  );
+  check(
+    layout.promptWidth >= layout.popClientWidth - 40,
+    `提示词输入框占满浮层正文宽度（输入框 ${layout.promptWidth} / 浮层内宽 ${layout.popClientWidth}）`,
+  );
+}
+
 export async function runScratchShotUi(c) {
   const { check, sleep, until, expectUntil } = c;
   if (!fs.existsSync(path.join(REPO, "web", "dist", "index.html"))) {
@@ -47,10 +125,11 @@ export async function runScratchShotUi(c) {
     await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });
 
     const shotBtn = page.locator(".scratch-shot-btn");
-    check(await shotBtn.isVisible(), "随手问顶栏出现「截屏」小按钮");
+    check(await shotBtn.isVisible(), "随手问顶栏出现「截屏自动提问」小按钮");
     await shotBtn.click();
     await page.waitForSelector(".scratch-shot-pop", { state: "visible", timeout: 10000 });
     await expectUntil(async () => (await pillText(page)) === "已关闭", 10000, "默认关闭状态行", "小浮层默认显示已关闭");
+    await checkPopLayout(page, check);
     const switchOn = () => page.locator(".ss-switch").evaluate((node) => node.classList.contains("on"));
     check(!(await switchOn()), "开关默认关闭");
     check(await page.locator(".ss-prompt-input").isDisabled(), "关闭时提示词输入禁用");
