@@ -72,6 +72,26 @@
    全绿才 `PUT /pulls/<n>/merge`。它替代 `gh pr merge`（后者会被 ruleset 误判 BLOCKED），
    也替代直接 `gh api -X PUT …/merge`（那条路不核对检查）。
 
+## 更快地过门禁（配套工具）
+
+- **开 worktree：** `node tools/worktree-add.mjs <branch>`（默认从 `main` 建 `F:/pi-web-client-wt/<branch>`）会代跑
+  `node tools/hooks-path.mjs`，并把主检出的 root / web / bridge / peer 四个 `node_modules` 用 junction 连过去，
+  不用在临时目录重装一遍依赖；`--detach <ref>` 给纯只读评审用。删除仍然只走 `tools/worktree-remove.mjs`。
+- **并行的 typecheck：** 根 `npm run typecheck` 现在是 `node tools/typecheck.mjs`，把 notices / spawn-hidden /
+  bridge·peer·web 的 `tsc --noEmit` / size-budget / docs-check 七项并行跑完再按名字汇总（失败项完整输出在末尾），
+  耗时从串行约 40–47s 降到最慢那一项左右（冷缓存约 20–25s）。迭代期只改了几个文件时，用定向
+  `npx eslint <改过的文件> --cache` / `npx prettier --check <改过的文件>`，不要每次都跑全量。
+- **lint 缓存：** `npm run lint` = `eslint . --cache`（缓存文件 `.eslintcache` 已在 `.gitignore`）；缓存异常时用
+  `npm run lint:no-cache`。pre-commit 的 lint-staged 仍只盘暂存文件。
+- **PR 状态一条命令：** `node tools/pr-status.mjs [PR 号] [--json]` —— 一次 `gh pr view --json` 带回 mergeable /
+  mergeStateStatus / reviewDecision 与检查计数；`mergeStateStatus=DIRTY` 时直接提示「先解冲突，CI 不会跑」，
+  不用再逐条问 `ls-remote` / `check-runs` / `check-suites`。`gh pr view` 的 rollup 为空且不是 DIRTY 时才补查一次
+  `commits/<sha>/check-runs`。
+- **size-budget 报错带基线：** 超预算时多打一行「相对 `origin/main`：+A / -D 行」，告诉你该把新增的哪几行搬进独立模块，
+  而不是删空行/合并声明凑行数。
+- **规矩文本：** 根 `AGENTS.md`「执行效率」段 + `docs/agents/efficiency.md`（耗时分析、预计节省）+
+  `.pi/skills/pr-review-fix/SKILL.md`（评审 + 修复流程）。
+
 ## 自检清单（改完 CI 相关东西后各跑一次）
 
 - 故意造一次错：在任一 worktree 里往某个 `.mjs` 写一行 `let x = 1; x = 2;` 并 `git commit`，
@@ -80,3 +100,6 @@
 - 拿一个 CI 红的 PR（或临时把某个测试改红推上去）跑 `node tools/merge-pr.mjs --dry-run <n>`，
   应退出 1 并列出红的那项。
 - ruleset 回读里有 `required_status_checks`，上下文是 `checks`。
+- `npm run typecheck` 全绿且耗时明显短于串行；故意把某处改红时，只有那项报 ✗ 且完整输出在末尾。
+- `node tools/pr-status.mjs <号>` 在一个 DIRTY 的 PR 上应直接给出「先解冲突」提示且不查检查；在正常 PR 上给出检查计数。
+- `node tools/worktree-add.mjs feat/smoke-test` 建出的目录里四个 `node_modules` 可解析、`node tools/hooks-path.mjs --check` 退出 0。

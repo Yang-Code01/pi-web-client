@@ -10,6 +10,7 @@
 | [`PLAN-reminders.md`](PLAN-reminders.md) | 「提醒中心」（别的会话在等你时页面在前台也叫得到）的专项计划：数据模型、桥端接线、页面、测试、分步。词义见 GLOSSARY 的「提醒 / 提醒中心」，决定见 D389。 |
 | [`features/`](features/) | **每块能力一页**：入口在哪、怎么用、边界与代价。README 只留一行，细节都在这里（16 页）。 |
 | [`ENV.md`](ENV.md) | 全部 `PI_*` 环境变量（含 `PI_PEER_*` 与调试缝），每个都对着代码核过。 |
+| [`agents/efficiency.md`](agents/efficiency.md) | 让 AI 会话更快：codeReview 会话的耗时分解、根因与优化清单，以及配套脚本（`worktree-add` / 并行 `typecheck` / `pr-status`）。 |
 | [`TESTING.md`](TESTING.md) | 全部测试用例与跑法：并发与串行、端口约定、隔离实例、e2e 录像。 |
 | [`UI-STYLE.md`](UI-STYLE.md) | **改界面前先读。** Mac 风格的唯一真源：材质决策树、圆角/字号/间距/阴影/动效刻度、强调色规矩、可抄的控件配方、反例对照。机器守卫 `web/tests/ui-style-unit.mjs` 按它判违规。 |
 | [`DECISIONS.md`](DECISIONS.md) | 决策记录，约 50 KB。每条都是「决定了什么 + 为什么 + 怎么验证的」。踩过的坑基本都在这里，改代码前值得搜一下关键词。 |
