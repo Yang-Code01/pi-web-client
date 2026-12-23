@@ -6,7 +6,7 @@ pi 的网页客户端：`bridge/`（Node，WS 桥 + RPC 子进程 + 隧道）与
 
 **AI 不在 main 上改代码，也不在已检出的主工作区里编辑文件。每次变更都先开一个 worktree，在它自己的分支上改、提交，再合回来。**
 
-- **开：** 从主检出 `git worktree add ../pi-web-client-wt/<branch> -b <branch>`（本仓库 worktree 统一放 `F:/pi-web-client-wt/`），之后所有读写都在那个目录里做。`<branch>` 用 `feat/…`、`fix/…` 这类主题名。
+- **开：** `node tools/worktree-add.mjs <branch>`（本仓库 worktree 统一放 `F:/pi-web-client-wt/<branch>`：从 `main` 建分支，自动跑 `hooks-path` 并把 root/web/bridge/peer 的 `node_modules` 以 junction 连回主检出；纯只读评审加 `--detach <ref>`），之后所有读写都在那个目录里做。`<branch>` 用 `feat/…`、`fix/…` 这类主题名。等价的手工做法：`git worktree add ../pi-web-client-wt/<branch> -b <branch>`，之后仍需跑 `node tools/hooks-path.mjs` 并自己连依赖。
 - **钩子在 worktree 里默认不跑：** `core.hooksPath` 是相对路径 `.husky/_`，而 worktree 里没有这个目录，git 会静默跳过 pre-commit（2026-12-05 main CI 连红就是从这来的）。**在主检出跑一次 `node tools/hooks-path.mjs`**（改共享的绝对路径配置，之后所有检出自带；新克隆 `npm install` 的 prepare 会自动跑）。
 - **收：** 提交、推送分支、开好 PR（`gh pr create`）之后**停下**，等用户明确说合并才合并（`node tools/merge-pr.mjs <PR>` —— 它会先核对 check-runs 全绿再合，替代会被 ruleset 误判的 `gh pr merge`）。**「改完了」不等于「可以合 main」。** 合并之后才 `node tools/worktree-remove.mjs <目录>` + `git branch -d <branch>`，别留僵尸 worktree，手工删过目录就跑 `git worktree prune`。
 - **删 worktree 一律走 `tools/worktree-remove.mjs`，不直接 `git worktree remove`（更不加 `--force`）。** 条件：worktree 里只要有指向外面的链接（典型是 Windows 上用 junction 把 `node_modules` 连回主检出），git 删目录会顺着链接进去，把主检出的依赖一起删掉。脚本先只拆链接、再交给 git、最后核对链接目标还在；没有链接时它等同 `git worktree remove`，所以任何平台都照用，不用先判断。有未提交改动被 git 拒绝时，先确认改动可以丢，再加 `--force` 重跑脚本。
@@ -18,6 +18,20 @@ pi 的网页客户端：`bridge/`（Node，WS 桥 + RPC 子进程 + 隧道）与
 - **CI 门禁三层与排查见 `docs/CI.md`（D539）**：服务端 ruleset 必过 `checks`、worktree 钩子、合并前自检。
 - **唯一例外：用户当场明确要求在 main / 主检出上改**——照做，但在回复里点明绕过了这条规则。
 - **已登记的例外（D154）：** `.pi/skills/bridge-update/bin/restart.mjs` 可以在主检出上 `git fetch` + `git merge --ff-only origin/main`，只此一步，不 stash / 不 rebase / 不 reset；主检出 dirty 就停在 `merge-failed`。
+
+## 执行效率：省等待、省重复读、省无谓推理
+
+详细依据（codeReview 会话 46m 的耗时分解、每一项能省多少）见 `docs/agents/efficiency.md`；评审+修复的完整流程在 `.pi/skills/pr-review-fix/SKILL.md`。硬规矩：
+
+- **压缩摘要**：单块 ≤ 6,000 字符，只写事实、路径（带行号）、结论、待办；不贴代码块、不复述工具原文。一次超过 40 条消息就拆 2–3 块压，别攒一个巨型摘要（超长会整块失败、白烧一轮）。正在用的文件先 `grep -n` 定位再 `read offset`，不整文件重读。
+- **计划与汇报**：`.scratch/<feature>/PLAN.md` ≤ 150 行；`todo` 每项描述一行，开始前标 `in_progress`、做完立刻 `completed`。subagent / 评审报告只回结论 + 证据路径/行号（≤ 40 行），大报告落盘只传路径；主会话不重读整份 artifact，也不反复轮询 `action:"status"`（等完成通知）。长计划交给 subagent 落盘，主会话只收 ≤ 10 行摘要。
+- **回合粒度**：同一主题的 grep / sed / read / 校验合并进一个 `bash`（`echo "=== … ==="` 分隔），独立读取在同一条消息里并行发；别一次 grep 就交一回合。
+- **验证别串行**：根 `npm run typecheck` 已是 `tools/typecheck.mjs` 并行跑七项（notices / spawn-hidden / bridge·peer·web tsc / size-budget / docs-check）。迭代期只对改动文件跑 `npx eslint <files> --cache` 和 `npx prettier --check <files>`；全量 `npm run lint`（带 `--cache`，缓存坏了用 `npm run lint:no-cache`）留给提交前或 CI。定向检查与 build 能并行的放同一回；纯评审没改 `web/` 时不必 `vite build`。
+- **评审 / 修复**：用 `node tools/worktree-add.mjs <branch>` 开检出（自动钩子 + 四个依赖链接），别 `git archive` 到 `/tmp` 或临时目录再装一遍依赖；评审期间不删 worktree。按两轴派 subagent 出 ≤ 40 行结论；修别人 branch 时 `gh pr diff <n>` 一次拉全量 diff，不逐 commit 翻。
+- **PR / CI 查询**：`node tools/pr-status.mjs [PR 号] [--json]` 一次拿齐 mergeable / mergeStateStatus / reviewDecision / 检查计数；`mergeStateStatus=DIRTY` 就是有冲突、CI 根本不会跑，直接去解冲突，别 `ls-remote` / `check-runs` / `check-suites` 连问。`git ls-remote` / `git fetch` 前加 `timeout 10`，别等默认超时；同一条信息一轮里只查一次。
+- **体积棘轮**：改 `bridge/src/index.ts` 这类在 `size-budget.json` 里顶格的文件前先 `wc -l` + 看预算；超了就把新增的逻辑/接线搬进独立模块、`index.ts` 只留一行转调（`size-budget.mjs` 报错会带上相对 `origin/main` 的新增行数）。不删空行、不合并声明凑行数；`--tighten` 只降不升。
+- **桌面与补丁**：bash 里别跑会弹桌面窗口的命令（`Start-Process` 等，会卡到超时），要开窗口用 `term_run`；给现有文件打补丁前先 `grep -n` 确认锚点唯一，脚本失败先读报错、别连改三四版。
+- **推理档位**：结论型的长推理（评审判断、长计划）交给 subagent 或只留在「出计划」那一轮；机械核对（grep、校验、收尾）可在会话设置里临时把 thinking 调低。
 
 ## Agent skills
 
@@ -120,7 +134,7 @@ gh api -X PUT repos/Yang-Code01/pi-web-client/pulls/<n>/merge -f merge_method=me
 
 ### 代码规范：ESLint + Prettier + 行数棘轮（D498，细则见 `docs/CODING-STANDARDS.md`）
 
-- **提交前** `npm run lint`；提交时 husky 会对暂存文件自动 `prettier --write` + `eslint`，PR 上 CI 跑 `format:check` / `lint` / `size-budget` / `typecheck`。**别用 `--no-verify` 绕钩子**，CI 一样会拦。
+- **提交前** `npm run lint`（已带 `--cache`；缓存异常时 `npm run lint:no-cache`）；提交时 husky 会对暂存文件自动 `prettier --write` + `eslint`，PR 上 CI 跑 `format:check` / `lint` / `size-budget` / `typecheck`。**别用 `--no-verify` 绕钩子**，CI 一样会拦。迭代期只对改过的文件跑 `npx eslint <files> --cache` + `npx prettier --check <files>`，别每次全量。
 - 源码（`web/src` `bridge/src` `bridge/ext` `peer/src`）上限：**文件 800 行 / 函数 80 行 / 圈复杂度 15**。超了就拆，不要关规则。
 - **不许新增 `eslint-disable`**；非加不可时必须写 `-- 理由`。**不许手改** `eslint-suppressions.json` / `size-budget.json` 放宽，只能 `npm run lint:prune` / `npm run size-budget -- --tighten` 收紧；也不许重跑 `eslint --suppress-all`。
 - 依赖方向：`web` / `bridge` / `peer` 互不 import（共享协议白名单见 `eslint.config.mjs`）；不许循环依赖；只有 `main.ts` 能 import `app.ts`。

@@ -2,6 +2,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+.eslintcache
 
 # 本机工作目录：计划、样张、实测日志、截图、临时状态目录
 .scratch/

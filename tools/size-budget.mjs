@@ -16,6 +16,7 @@
  *   node tools/size-budget.mjs --tighten    把每项预算收紧到当前行数（只降不升），写回 size-budget.json
  *   node tools/size-budget.mjs --init       表不存在时，按当前超过 800 行的源码文件生成（表已存在则拒绝）
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,29 @@ const WHY =
 
 const countLines = (abs) => (fs.readFileSync(abs, "utf8").match(/\n/g) ?? []).length;
 const rel = (abs) => path.relative(ROOT, abs).split(path.sep).join("/");
+
+/**
+ * 工作区相对基线（origin/main 优先，没有就 main）的增/删行数；拿不到就返回 null，不影响判定。
+ * 报错里带上它，是为了让 agent 一眼看出「我新加了 40 行」而不是存量超了，直接去搬新增代码而不是删空行凑数。
+ */
+function diffVsBase(file) {
+  for (const base of ["origin/main", "main"]) {
+    try {
+      const out = execFileSync("git", ["-C", ROOT, "diff", "--numstat", base, "--", file], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 8000,
+      }).trim();
+      if (!out) return { base, add: 0, del: 0 };
+      const [add, del] = out.split("\n")[0].split("\t");
+      if (!/^\d+$/.test(add) || !/^\d+$/.test(del)) return { base, add: 0, del: 0 };
+      return { base, add: Number(add), del: Number(del) };
+    } catch {
+      /* 没有这个基线，试下一个 */
+    }
+  }
+  return null;
+}
 
 function* walk(dir) {
   let entries;
@@ -85,6 +109,17 @@ for (const [r, budget] of Object.entries(files)) {
     failed = true;
     console.error(`size-budget: ${r} 有 ${n} 行，超过预算 ${budget}（+${n - budget}）。`);
     console.error("  新代码请放进独立模块（Host 接口模式，见 docs/PLAN-app-split.md §3），这里只留转调。");
+    const d = diffVsBase(r);
+    if (d && d.add === 0) {
+      console.error(
+        `  相对 ${d.base} 没有新增行（+0/-${d.del}）：是存量超了 ${n - budget} 行，先 rebase 或搬旧代码，别删空行凑行数。`,
+      );
+    } else if (d) {
+      console.error(
+        `  相对 ${d.base}：+${d.add} / -${d.del} 行；把新增的至少 ${n - budget} 行（整块逻辑或接线）搬进独立模块，` +
+          "别删空行、别合并声明凑行数。",
+      );
+    }
   } else if (n < budget && arg !== "--tighten") {
     console.log(
       `size-budget: ${r} ${n} 行，比预算 ${budget} 少 ${budget - n}：跑 npm run size-budget -- --tighten 收紧。`,

@@ -126,7 +126,7 @@ node bridge/tests/hint-spawn.mjs                                      # 网页�
 node probes/preview-open.mjs                                          # open_preview 到 viewer：真 Chromium 里预览面板弹出、标题就是文件名（#224，桩桥 + 真 Chromium）
 ```
 
-`npm run typecheck` 分别跑 bridge、peer 和 web 的 `tsc --noEmit`。
+`npm run typecheck` 走 `tools/typecheck.mjs`，并行跑七项只读检查：notices、spawn-hidden、bridge / peer / web 的 `tsc --noEmit`、size-budget、docs-check（全部跑完再汇总，失败项输出附在末尾）。迭代期只改了几个文件时可以只对改动包跑 `npm --prefix <pkg> run typecheck` 或定向 `npx tsc` / `eslint`。
 
 **测试不写死端口**（D296）：`bridge/tests` 与 `web/tests` 统一用 `tools/free-port.mjs` 的 `freePort()` 让系统挑端口（要钉死就用各自的 `<X>_PORT` 环境变量），所以日志里每次的端口都不同、两份也能并行跑。为什不容许写死：Windows 的保留段会让 `listen` 报 **EACCES**（不是 EADDRINUSE），测试会先空转二十秒等 healthz 再抛一句 `fetch failed`，看起来像「慢」其实是永远过不了。守卫是 `npm run test:ports`。`probes/` 那批手工脚本还没改，仍用写死的默认端口（可用 `PI_WEB_PORT=` 覆盖）。
 
