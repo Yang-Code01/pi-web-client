@@ -1,5 +1,5 @@
 /**
- * Probe: 台前调度顶栏工具横幅（.stage-banner）的镜像稳定性与点击命中（#1109）。
+ * Probe: 台前调度顶栏工具横幅（.stage-banner）的镜像稳定性与点击命中（#1110）。
  *
  * 起一份 fixture 桥（临时 agent 目录 + 临时状态目录，不碰 ~/.pi/agent），2 个会话全标 owned，打开台前调度：
  *   ① 横幅镜像顶栏里的可见按钮（产物 / 终端 / 内网通 / 右侧面板…），不镜像左栏折叠那颗；
@@ -354,6 +354,26 @@ try {
       term?.querySelector(".term-ai-count")?.remove();
     });
     await sleep(250);
+  }
+
+  // ---- ③b 右侧面板开关镜像的 aria-pressed 跟着源按钮走（原地更新不能漏掉它）。
+  {
+    await page.evaluate(() => (window.__blockClicks = false));
+    await page.locator('.stage-banner button[data-act="queue"]').click();
+    await sleep(300);
+    const pressed = await page.evaluate(() => {
+      const src = document.querySelector('.topbar .side-toggle[data-side="right"]');
+      const mirror = document.querySelector('.stage-banner button[data-act="queue"]');
+      return { src: src?.getAttribute("aria-pressed"), mirror: mirror?.getAttribute("aria-pressed") };
+    });
+    check(
+      "③b 右侧面板镜像 aria-pressed 跟源按钮同步",
+      Boolean(pressed.src) && pressed.src === pressed.mirror,
+      JSON.stringify(pressed),
+    );
+    await page.locator('.stage-banner button[data-act="queue"]').click();
+    await sleep(300);
+    await page.evaluate(() => (window.__blockClicks = true));
   }
 
   // ---- ④ 慢点击（按下 → 期间顶栏发生一堆无关变动 → 120ms 后松开）照样触发。

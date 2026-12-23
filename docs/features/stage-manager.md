@@ -30,7 +30,7 @@
 - 卡片动作经由 `StageHost.actions`（App 实现的 `StageActions` 接口）复用已有流程：`archiveIds([id], on)`；删除走同一个 `deleteOne(id)` 与共享的 `cardDelArm` 4 秒待确认状态；已归档状态读 `manage.archived`，待确认状态读 `cardDelArm`；`SessionManager.deleteBlocked()` / `deleteWhy()` 提供终端占用禁用与提示。台前调度侧不另写落点、计时器或删除判定；切换会话调 `openFromList()`，重画调 `renderAll()`。
 - 右侧页签条由 `stage-view.ts` 挂在 `.main` 第 4 列，页签数据实时跟随右栏里的 `.exec-tabs button[data-exec-tab]`（MutationObserver 同步），点页签会代为切到对应 app 页签。展开后的右栏面板（`.pane[data-region="queue"]`）自己是滚动容器（`overflow-y: auto`）：执行、工作流等页在台前调度下照样能用滚轮滚到底，页签条仍贴顶。
 - 聊天里的计划折叠卡（`openExecPlanFromChat`）跳到执行面板时：先把回看的轮次拨回当前轮，台前调度下经 `stage.openRightTab("exec")` 展开右栏并切到执行页（普通布局下若右栏收起也会展开），再滚动并闪一下计划区。
-- 顶栏工具横幅由 `stage-view.ts` 从 `.topbar` 直接子级的可见按钮（排除 `.side-toggle[data-side="left"]`）加 `.ws-session-row .remind-bell`（默认壳里提醒铃挂在 ★ 行右端）克隆成镜像按钮，点击时转发给原按钮；镜像按源按钮缓存、**原地更新**（#1109 / D617）：横幅打开时挂 MutationObserver 监听顶栏与 ★ 行的隐藏、禁用、标题与标签变化，但只有源按钮的签名（禁用 / 标题 / aria-label / class / 子节点）真变了才刷新那一颗镜像，没变就不碰 DOM，顺序 / 成员变了才 `insertBefore` 对齐 —— 不再每次顶栏变动都 `banner.replaceChildren()` 全量重建（以前 `renderTop()` 每轮重写 title / sub 文本都会触发重建，按钮节点被换掉、右对齐的横幅宽度一变左边几颗就平移）；关闭或退出时断开观察器。
+- 顶栏工具横幅在 `web/src/stage-banner.ts`（`StageBanner`，`stage-view.ts` 只挂载并转调）：从 `.topbar` 直接子级的可见按钮（排除 `.side-toggle[data-side="left"]`）加 `.ws-session-row .remind-bell`（默认壳里提醒铃挂在 ★ 行右端）克隆成镜像按钮，点击时转发给原按钮；镜像按源按钮缓存、**原地更新**（#1110 / D617）：横幅打开时挂 MutationObserver 监听顶栏与 ★ 行的隐藏、禁用、标题与标签变化，但只有源按钮的签名（禁用 / 标题 / aria-label / aria-pressed / class / 子节点）真变了才刷新那一颗镜像，没变就不碰 DOM，顺序 / 成员变了才 `insertBefore` 对齐 —— 不再每次顶栏变动都 `banner.replaceChildren()` 全量重建（以前 `renderTop()` 每轮重写 title / sub 文本都会触发重建，按钮节点被换掉、右对齐的横幅宽度一变左边几颗就平移）；关闭或退出时断开观察器。
 - 台前调度下右栏折叠（默认）时 `hostAskDock()` 返回假，待回答 / 审批面板留在对话输入框上方；通过右侧页签条展开右栏后 `AskDock.askDock()` 把 `data-stage-right="open"` 视同右栏展开（即使 `app.collapsed.queue` 仍为真），提问面板移到右栏，输入框上方只留占位文案（同一份问题不会画两套），`syncAskDock()` 也不会为这道题去改正常右栏的折叠状态。展开 / 收起右栏时通过 `onToggle` 通知 App 重画（含 ask dock）。
 - 开关状态存 `localStorage` 的 `pi.stage`（`1` / `0`），刷新后保持台前调度模式；右栏展开状态不持久化，刷新回到折叠。
 - 退出台前调度或进入窄栏时 `stage-view.ts` 会拆掉右侧页签条、断开它的 MutationObserver，普通模式不残留隐藏 DOM 与观察器。
@@ -49,7 +49,7 @@ node probes/stage-lights.mjs   # 三颗窗口灯：平台摆放 + 归档 / 调�
 node probes/stage-archive-neighbor.mjs   # 归档 / 删除当前会话的落点按缩略条邻居算，不跳到 ★ 行里条子外的会话（假桥 + 真 Chromium）
 node probes/stage-thumb-badges.mjs   # 缩略卡内容、待回答 / 待确认常显徽标与就地重命名
 node probes/stage-right-panel.mjs    # 台前调度右栏：执行 / 工作流可滚到底；收起时点聊天计划卡会展开右栏并显示当前计划；历史轮次跳回当前轮
-node probes/stage-banner.mjs         # 台前调度顶栏工具横幅（#1109 / D617）：无关顶栏变动不重建横幅、源按钮变了只原地更新那一颗、慢点击不被顶栏噪声打断、点镜像能开终端 / 产物 / 内网通、update-bar 出现时横幅挪到它下面（125% / 150% 字号）
+node probes/stage-banner.mjs         # 台前调度顶栏工具横幅（#1110 / D617）：无关顶栏变动不重建横幅、源按钮变了只原地更新那一颗、慢点击不被顶栏噪声打断、点镜像能开终端 / 产物 / 内网通、update-bar 出现时横幅挪到它下面（125% / 150% 字号）
 node probes/workspace-color-bar.mjs  # 缩略卡与左栏「正在工作」行的工作区色条：4px 满高条、普通中性底、当前卡 18% 淡底 + 70% 同色描边、三套主题（#1061）
 ```
 
