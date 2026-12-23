@@ -38,7 +38,7 @@ npm run test:ssh:ui                                                   # SSH 对�
 npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
 npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
-npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）
+npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）；子包按各自目录安装、不带 --prefix（D618）
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
 npm run test:session-stats                                            # 会话时间统计：过滤 / 排序 / 重复徽标 / 跨度 / 提示词与桥端转录折算（D600）
 npm run test:taskbar-badge                                            # 待答数字：全部会话问卷 + 审批合计、当前会话本地队列覆盖、标题 (n) 前缀、App Badge 写入（D604）

@@ -12175,3 +12175,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 源按钮标签变长（如「终端」→「终端 2AI 1」）时横幅宽度仍会变、左边按钮仍会平移 —— 这是真实状态变化，只发生一次而不是每几秒；镜像节点保持不动，按下中的 click 不会丢。`mirrorSig` 每轮比一次 `innerHTML`（十几颗小按钮）开销可忽略。update-bar 高度写死 70px 余量，将来它改高要跟着改。
 
 **验证。** 新增 `node probes/stage-banner.mjs`（假桥 + 真 Chromium，1920×1000 / DPR 1.25，自动端口）：① 镜像顶栏可见按钮、不镜像左栏折叠；② 无关顶栏 / ★行 DOM 变动后横幅 childList 0 次、节点同一批、位置不动；③ 源按钮变长 / 隐藏 / 恢复只原地更新或摘掉对应镜像、其余节点不变，右侧面板开关镜像的 `aria-pressed` 跟着源按钮走；④ 慢点击（按下后顶栏噪声、120ms 后松开）仍点中 产物 / 终端 / 内网通；⑤ 点镜像能开终端 / 产物 / 内网通面板；⑥ 注入 `.update-bar` 后横幅挪到它下面且按钮中心点仍落在镜像上（125% / 150% 字号）；修前 ②④ 红、修后全绿。`npm run typecheck`、`npm run lint`、`npm run format:check`、`node probes/stage-lights.mjs`、`node probes/stage-right-panel.mjs`、`node probes/stage-switch.mjs` 通过。
+
+## D618 子包依赖改为进入各自目录安装：npm 10 的 `--prefix` 会把根包当 `file:..` 依赖递归触发 bootstrap（Node 22 / npm 10.9.x）
+
+**问题。** Node 22 自带的 npm 10.9.x 下，从仓库根执行 `npm install --prefix <子包>` 会把当前目录的包当成本地依赖写进子包的 `package.json`（`"pi-web-client": "file:.."`）并链到 `子包/node_modules`，同时再跑一遍根包的 `prepare` / `postinstall`。根包的 `postinstall` 是 `scripts/bootstrap.mjs`，它又去装 bridge / peer / web——于是形成 根 install → bootstrap → `npm --prefix bridge install` → 根 postinstall → bootstrap → … 的递归；`spawnSync` 又吞掉子进程输出，终端只看到一直停在 `→ bridge 的依赖…`（同事机器现场积了 34 个 `bootstrap.mjs`，`bridge` / `peer` 的 `package.json` 里留下了 `"pi-web-client": "file:.."`）。本机用 npm 10.9.4 与 10.9.9 都能直接复现：在 outer 包里执行 `npm install --prefix sub` 会把 outer 写进 sub 的依赖并触发 outer 的 postinstall（嵌套 13 层）；npm 11 没有这个行为（所以 npm 11 的机器一直没暴露）。
+
+**决定。** `scripts/bootstrap.mjs` 的 `installProjectDeps` 改成以子包目录为 `cwd` 执行 `npm install --no-audit --no-fund`，不再带 `--prefix`；`bridge/tests/start-check.mjs` 的桩 npm 记录每次调用的 cwd 与参数，断言三次安装分别在 bridge / peer / web 目录、参数不带 `--prefix`（先红后绿）。
+
+**代价 / 可改。** 子包目录缺失时仍按原逻辑跳过；不影响 `--deps-only` / CI / `npm start` 关卡。注意：以后子包安装别再改回从根目录带 `--prefix`。
+
+**验证。** `node bridge/tests/start-check.mjs`（修前在 bridge 那条断言上失败：cwd = 仓库根；修后 `start-check: ok`）；`npm run test:start-check`、`npm run test:deps`；本机 npm 10.9.4 / 10.9.9 最小复现（`--prefix` 递归、`cwd` 不递归）。
