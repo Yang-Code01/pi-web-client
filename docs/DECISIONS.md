@@ -12160,3 +12160,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** ①手工 zip 上传能力没了：外部同学只能走 MCP 或装进库再发；②MCP 不加发布工具意味着「AI 一句到市场」还差最后点一下；将来要加，沿用 `marketPublish` 与 D574 校验即可，说明窗的复制指令也要跟着改。③说明正文是 `tr()` 词条，很长，改动要同步三语。
 
 **验证。** `npm run typecheck`（含 i18n-check、`web/tests/dialog-geom-unit.mjs` 的 `lan-guide` 接线、docs-check、size-budget）、`npm run lint`、`npm run format:check`、`node --experimental-strip-types --test bridge/tests/market-e2e-unit.mjs`（删掉的上传例不再跑）；真 Chromium 探针确认：旧「上传用例包」入口消失、流程说明按钮在只读下可点、弹窗打开 / 滚动 / 复制 / Esc 与「知道了」关窗 /「去我的用例库」切子页签。
+
+## D617 台前调度顶栏工具横幅：镜像原地更新、不再每次顶栏变动全量重建；update-bar 出现时把横幅挪到它下面（#1109 / 用户 2026-12-23「台前调度画面里面的终端、产物、内网通按钮都不能点击了，查一下是哪次改动改出来的问题」）
+
+**问题。** 台前调度里顶栏收起，终端 / 产物 / 内网通这些按钮只在右上角「⋯」展开的 `.stage-banner` 里，用户反馈这三颗「识别范围不对，要挪到特别精准的位置才点得开」。两个原因叠在一起：
+1. **横幅每有顶栏 / ★行动静就全量重建**（`b7d964ae` 引入、`b2dffe8f` 改成 `position: fixed; right: 0` 右对齐、`8e55cbb3` 把观察范围扩到 `.ws-session-row`）：`syncBanner()` 用 MutationObserver 盯 `.topbar` 与 `.ws-session-row` 的 childList / hidden / disabled / title / class / aria-label，任何变动都 `banner.replaceChildren(...)` 重建全部镜像按钮。`renderTop()` 每轮都会重写 `.topbar` 里的 title / sub 文本节点和 dot 的 class（值没变也会产生 mutation），`mergeSession()` 每条 `session.state` 都调 `renderTop() + paintChrome()`，`paintTermButton()` 还 `replaceChildren` 终端按钮 —— 实测真桥 10 秒内顶栏 / ★行 130 次 DOM 变动、横幅重建 3 次，一次连续重建里横幅宽度 942→896→875→863（0.5 秒左缘平移 79px）。每次重建换掉按钮节点（按下到松开之间被换掉 click 直接丢），右对齐的横幅宽度一变，左边几颗（会话分享 / 产物 / 终端 / 笔记 / 内网通）整体平移，右边的（设置 / 右侧面板 / 提醒铃）基本不动。
+2. **顶部「服务已更新，刷新后生效」（`.update-bar`）压住横幅左半边**：`.update-bar` 挂在 `body` 上、`position: fixed; top: 10px; left: 50%; z-index: 80`（实测 261×52，bottom 62），横幅在 `#app` 里 `top: 18px`（1.25 字号下视觉 23px）、`z-index: 39` —— 横幅按钮纵向 33–68px，被 update-bar 盖住上半 29px，只露出底下 6px 一条缝；横向正好是 产物 / 终端 / 内网通（+ 笔记）那几颗。热部署 / 重建之后旧页面没刷新就会出现这条提示，直到点「刷新」或关掉。
+
+**决定。**
+- `StageView` 新增 `mirrors: Map<源按钮, { el, sig }>`：镜像按源按钮缓存、**节点只建一次**；`syncBanner()` 先算每颗源按钮的签名（`disabled / title / aria-label / class / innerHTML`，右侧面板开关那颗的 title 跟着 `rightOpen` 算），签名没变就不碰 DOM；变了只 `paintMirror()` 原地改属性、必要时才换子节点；源按钮消失才摘掉镜像；顺序 / 成员变了才 `insertBefore` 对齐（不再 `replaceChildren`）。`ensureTopbar()` 也不再每次 `syncBanner()` 都重连观察器（顶栏没换就复用）。
+- `stage.css` 加 `html[data-stage="on"]:not([data-compact="true"]) body:has(> .update-bar) .stage-banner { top: calc(70px / var(--ui-scale, 1)); }`：有 update-bar 时把横幅挪到它下面（bar 在 body 上不吃 zoom，70px 是视觉高度，除以 `--ui-scale` 折回 `#app` 里的布局 px）；update-bar 自己的「刷新 / ×」仍在上层可点。
+- 不改 update-bar 的层级（它该在最上面），也不改横幅的右对齐滑出形态。
+
+**代价 / 可改。** 源按钮标签变长（如「终端」→「终端 2AI 1」）时横幅宽度仍会变、左边按钮仍会平移 —— 这是真实状态变化，只发生一次而不是每几秒；镜像节点保持不动，按下中的 click 不会丢。`mirrorSig` 每轮比一次 `innerHTML`（十几颗小按钮）开销可忽略。update-bar 高度写死 70px 余量，将来它改高要跟着改。
+
+**验证。** 新增 `node probes/stage-banner.mjs`（假桥 + 真 Chromium，1920×1000 / DPR 1.25，自动端口）：① 镜像顶栏可见按钮、不镜像左栏折叠；② 无关顶栏 / ★行 DOM 变动后横幅 childList 0 次、节点同一批、位置不动；③ 源按钮变长 / 隐藏 / 恢复只原地更新或摘掉对应镜像、其余节点不变；④ 慢点击（按下后顶栏噪声、120ms 后松开）仍点中 产物 / 终端 / 内网通；⑤ 点镜像能开终端 / 产物 / 内网通面板；⑥ 注入 `.update-bar` 后横幅挪到它下面且按钮中心点仍落在镜像上（125% / 150% 字号）；修前 ②④ 红、修后全绿。`npm run typecheck`、`npm run lint`、`npm run format:check`、`node probes/stage-lights.mjs`、`node probes/stage-right-panel.mjs`、`node probes/stage-switch.mjs` 通过。

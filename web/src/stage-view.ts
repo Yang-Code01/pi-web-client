@@ -108,6 +108,8 @@ export class StageView {
   private readonly edgeBtn: HTMLButtonElement;
   private readonly banner: HTMLElement;
   private bannerOpen = false;
+  /** 横幅镜像按钮按源按钮缓存：顶栏反复重画时只原地更新变了的镜像，不整条重建（#1109）。 */
+  private readonly mirrors = new Map<HTMLButtonElement, { el: HTMLButtonElement; sig: string }>();
   private readonly thumbs = new Map<string, ThumbEls>();
   private rail: HTMLElement | null = null;
   private railObs: MutationObserver | null = null;
@@ -418,11 +420,8 @@ export class StageView {
     }
   }
 
-  /** 把主页面顶栏右侧的功能按钮镜像成一条横幅：点镜像等于点原按钮，状态跟原按钮同步。 */
-  private syncBanner(): void {
-    if (!this.bannerOpen) return;
-    const tb = this.ensureTopbar();
-    if (!tb) return;
+  /** 横幅要镜像的源按钮：顶栏里可见的按钮（排除左栏折叠那颗）+ ★ 行右端的提醒铃（同 #1109）。 */
+  private bannerSources(tb: HTMLElement): HTMLButtonElement[] {
     const sources = [...tb.children].filter(
       (n): n is HTMLButtonElement =>
         n instanceof HTMLButtonElement && !n.hidden && !n.matches('.side-toggle[data-side="left"]'),
@@ -431,50 +430,112 @@ export class StageView {
     const row = this.host.chatPane.closest(".app")?.querySelector<HTMLElement>(".ws-session-row") ?? null;
     const bell = row?.querySelector<HTMLButtonElement>(".remind-bell") ?? null;
     if (bell && !bell.hidden && !sources.includes(bell)) sources.push(bell);
-    this.banner.replaceChildren(
-      ...sources.map((src) => {
-        const mirror = src.cloneNode(true) as HTMLButtonElement;
-        mirror.classList.add("stage-banner-btn");
-        mirror.hidden = false;
-        mirror.removeAttribute("id");
-        mirror.type = "button";
-        mirror.disabled = src.disabled;
-        const rightToggle = src.matches('.side-toggle[data-side="right"]');
-        if (rightToggle) {
-          const title = this.rightOpen ? tr("收起右侧面板") : tr("展开右侧面板");
-          mirror.title = title;
-          mirror.setAttribute("aria-label", title);
-          mirror.onclick = () => this.toggleRight();
-        } else {
-          mirror.title = src.title;
-          mirror.onclick = () => src.click();
-        }
-        return mirror;
-      }),
-    );
+    return sources;
+  }
+
+  /** 取（没有就建）源按钮对应的镜像节点：节点只建一次，之后一直复用。 */
+  private ensureMirror(src: HTMLButtonElement): { el: HTMLButtonElement; sig: string } {
+    const hit = this.mirrors.get(src);
+    if (hit) return hit;
+    const mirror = src.cloneNode(true) as HTMLButtonElement;
+    mirror.classList.add("stage-banner-btn");
+    mirror.hidden = false;
+    mirror.removeAttribute("id");
+    mirror.type = "button";
+    const rightToggle = src.matches('.side-toggle[data-side="right"]');
+    mirror.onclick = rightToggle ? () => this.toggleRight() : () => src.click();
+    const entry = { el: mirror, sig: "" };
+    this.mirrors.set(src, entry);
+    return entry;
+  }
+
+  /**
+   * 把主页面顶栏右侧的功能按钮镜像成一条横幅：点镜像等于点原按钮，状态跟原按钮同步。
+   *
+   * 镜像按源按钮缓存、原地更新（#1109）：以前顶栏/★行一有 DOM 变动就 banner.replaceChildren(...) 全量重建，
+   * 而 renderTop() 每轮都会重写 title / sub 文本节点、now-chip 等也常改 title / class —— 横幅每几秒重建一次：
+   * 按钮节点被换掉（按下到松开之间被换掉 click 就丢），且横幅右对齐、宽度一变左边几颗（产物 / 终端 / 内网通…）
+   * 整体平移，点起来就像「识别范围不对、得挪到特别准的位置」。现在没变就不碰 DOM，真变了也只更新那一颗。
+   */
+  private syncBanner(): void {
+    if (!this.bannerOpen) return;
+    const tb = this.ensureTopbar();
+    if (!tb) return;
+    const sources = this.bannerSources(tb);
+    const want = sources.map((src) => {
+      const entry = this.ensureMirror(src);
+      const sig = this.mirrorSig(src);
+      if (entry.sig !== sig) {
+        entry.sig = sig;
+        this.paintMirror(entry.el, src);
+      }
+      return entry.el;
+    });
+    this.pruneMirrors(sources);
+    want.forEach((el, i) => {
+      if (this.banner.children[i] !== el) this.banner.insertBefore(el, this.banner.children[i] ?? null);
+    });
+  }
+
+  /** 源按钮已不在横幅里（隐藏 / 被移除）：把它的镜像摘掉。 */
+  private pruneMirrors(sources: readonly HTMLButtonElement[]): void {
+    const live = new Set(sources);
+    for (const [src, entry] of this.mirrors) {
+      if (live.has(src)) continue;
+      entry.el.remove();
+      this.mirrors.delete(src);
+    }
+  }
+
+  /** 镜像按钮的标题：右侧面板开关那颗跟着 rightOpen 换文案，其余照抄源按钮。 */
+  private mirrorTitle(src: HTMLButtonElement): string {
+    if (!src.matches('.side-toggle[data-side="right"]')) return src.title;
+    return this.rightOpen ? tr("收起右侧面板") : tr("展开右侧面板");
+  }
+
+  /** 源按钮「镜像出来长什么样」的签名：禁用 / 标题 / aria-label / 子节点（图标、徽标、文案）/ class（term-live 等状态类）。 */
+  private mirrorSig(src: HTMLButtonElement): string {
+    const rightToggle = src.matches('.side-toggle[data-side="right"]');
+    const title = this.mirrorTitle(src);
+    const aria = rightToggle ? title : (src.getAttribute("aria-label") ?? "");
+    return [src.disabled ? "1" : "0", title, aria, src.className, src.innerHTML].join("\u0001");
+  }
+
+  /** 原地刷新一颗镜像：节点不换（保住 hover / 按下中的 click），只同步属性与子节点。 */
+  private paintMirror(mirror: HTMLButtonElement, src: HTMLButtonElement): void {
+    const rightToggle = src.matches('.side-toggle[data-side="right"]');
+    const title = this.mirrorTitle(src);
+    mirror.className = `${src.className} stage-banner-btn`;
+    mirror.hidden = false;
+    mirror.disabled = src.disabled;
+    mirror.title = title;
+    if (rightToggle) mirror.setAttribute("aria-label", title);
+    else if (src.hasAttribute("aria-label")) mirror.setAttribute("aria-label", src.getAttribute("aria-label") ?? "");
+    else mirror.removeAttribute("aria-label");
+    if (mirror.innerHTML !== src.innerHTML)
+      mirror.replaceChildren(...[...src.childNodes].map((n) => n.cloneNode(true)));
   }
 
   /** 顶栏可能晚于本组件挂进页面：解析到之后盯住它，按钮可见性 / 标题 / 禁用一变镜像跟着更新。 */
   private ensureTopbar(): HTMLElement | null {
     const app = this.host.chatPane.closest(".app");
     const tb = app?.querySelector<HTMLElement>(".topbar") ?? null;
-    const row = app?.querySelector<HTMLElement>(".ws-session-row") ?? null;
-    if (tb !== this.topbar) {
-      this.topbar = tb;
-    }
+    if (tb === this.topbar && this.topbarObs) return tb;
     this.topbarObs?.disconnect();
     this.topbarObs = null;
-    if (tb) {
-      this.topbarObs = new MutationObserver(() => this.syncBanner());
-      const options: MutationObserverInit = {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["hidden", "disabled", "title", "class", "aria-label"],
-      };
-      this.topbarObs.observe(tb, options);
-      if (row) this.topbarObs.observe(row, options);
-    }
+    this.topbar = tb;
+    if (!tb) return null;
+    const obs = new MutationObserver(() => this.syncBanner());
+    const options: MutationObserverInit = {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "disabled", "title", "class", "aria-label"],
+    };
+    obs.observe(tb, options);
+    const row = app?.querySelector<HTMLElement>(".ws-session-row") ?? null;
+    if (row) obs.observe(row, options);
+    this.topbarObs = obs;
     return tb;
   }
 
