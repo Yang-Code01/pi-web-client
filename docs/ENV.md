@@ -114,7 +114,9 @@
 | `PI_WEB_GH_JS` | 用现成的 gh 脚本顶掉真 `gh`（测试用） | 真 `gh` |
 | `PI_WEB_GITHUB_API` | GitHub API 基地址（GitHub Enterprise / 测试桩） | `api.github.com` |
 | `PI_WEB_GIT_CRED_ALIGN` | `0` = 关闭 pi 子进程的 HTTPS `git` 凭证自动对齐（只管 `gh` 壳与评审） | 开 |
-| `PI_WEB_SCRATCH_SHOT_HELPER` | 用替身脚本顶掉 Windows PowerShell 截屏助手（测试用，走同一条助手协议） | 空（真 PowerShell 助手） |
+| `PI_WEB_SCRATCH_SHOT_HELPER` | 用替身脚本顶掉截屏助手（测试用，走同一条助手协议；非空时用 `node <脚本>` 拉起，Linux / macOS 也能跑） | 空（真 PowerShell 助手） |
+| `PI_WEB_SCRATCH_SHOT_PLATFORM` | 覆盖截屏问判定的平台（测试用，如 `win32` 让替身助手在非 Windows 平台也能开） | 空（按 `process.platform`） |
+| `PI_WEB_SCRATCH_SHOT_TOKEN` | 指定截屏问回环上传 token（探针直连接口用；不设则每次桥运行随机生成 32 位十六进制） | 随机生成 |
 
 ## 测试与替换（别在生产里设）
 

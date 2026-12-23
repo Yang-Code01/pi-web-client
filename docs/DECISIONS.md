@@ -12199,3 +12199,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 桌面助手需要解锁且有活动显示的交互桌面；浏览器同窗口激活别的标签时无法由网页/助手切换标签（只能把窗口提到前台）；真实 Windows 全局热键与遮罩交互需人工复核（本次环境锁屏，探针只验证了常驻就绪与脚本编译，`-Rect` 取图待解锁后重跑）。
 
 **验证。** `bridge/tests/scratch-shot-unit.mjs`（6 条纯规则）、`bridge/tests/scratch-shot.mjs`（真桥 + 桩 pi + 替身助手 + 真 Chromium，覆盖默认关闭/三闸/助手生命周期/校验/回退/排队/暂停待发/清空/试一下与重试/重启持久化/无页面深链/页面小浮层与深链）、`probes/scratch-shot-win.mjs`（真机 `-Rect` 探针）；`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:scratch-shot` 通过。
+
+## D620 截屏问评审收口：管道触发常驻助手、公网只读与待发落盘、录制器防抢键、替身测试挂 CI（#1111 / PR #1113）
+
+**问题。** 首版 PR #1113 经两轴评审（仓库规范 + Spec）发现几处真缺口：「试一下」另起一次性进程与常驻助手并存（叠加、脱管，父进程看门狗没覆盖一次性）；公网隧道页面能改热键 / 触发截屏且看得到待发原图；暂停待发只在内存，桥重启就丢、补发时新暂停停不住；热键录制器把 `Ctrl+,` 当成单键拒掉，还漏给了主界面「打开设置」全局快捷键（`Ctrl+,` 弹出设置窗口挡住录制器）；替身测试写死 Windows 没进 CI，真机探针只传自建 HTTP 桩没跑通随手问。
+
+**决定。**
+- 助手加命名管道 / Unix socket 监听（`PWC_SHOT_PIPE`）：桥「试一下」先发 `capture\n` 给常驻助手，不通才回退一次性进程；一次性进程统一进 `oneShotChildren` 跟踪、关开关 / 停机一起收，所有模式都起父进程看门狗。助手截屏失败 / 上传失败打 `PWC_SHOT_EVENT` 行回传给桥转成 `scratch.shot.error`（field `capture`），`PWC_SHOT_RESULT` 回传缩放后的 JPEG 宽高。
+- 公网只读：`ctx.publicReq` 的 `set` / `test` 回 `PUBLIC_FORBIDDEN_TEXT` notice；`snapshot(true)` 清空 `pending` 原图；推送帧只走 `isLocalOpen`（`readyState === OPEN && !publicReq`）。
+- 待发持久化在 `bridge/src/scratch-shot-pending.ts`（`scratch-shot-pending.json`）；`flushPending` 每轮检查暂停状态、逐条成功才 shift，失败保留剩余并记日志。配置里的 `enabled` 同时管热键与回环接收（`acceptCapture` 首尾复查）。
+- 热键录制器抽成纯状态机（`bridge/src/scratch-shot-protocol.ts` 的 `reduceHotkeyRecord` / `hotkeyRecordLive`，`PUNCT_KEYS` 支持标点主键，多主键报 `single-key`）；页面录制时用 `web/src/key-capture.ts` 的 `Set<symbol>` 标记挂起主界面快捷键，`shortcuts.ts` 的 window capture 监听开头检查 `keyCaptureActive()`，`onRecordKey` 里 `stopImmediatePropagation()` 双保险。
+- 端到端替身测试跨平台化（`PI_WEB_SCRATCH_SHOT_PLATFORM=win32` + `PI_WEB_SCRATCH_SHOT_HELPER` 用 node 脚本顶掉 PowerShell，管道在非 Windows 落 `/tmp` unix socket），`npm run test:scratch-shot` 自带 `build:bridge` 并挂进 `.github/workflows/ci.yml` 的 `checks` job；Playwright UI 段拆 `bridge/tests/scratch-shot-ui.mjs`，无 Playwright 环境自动 SKIP。真机探针改为起真桥（`--passphrase` + `fake-pi`）跑真 `-Rect` 全链。
+
+**代价 / 可改。** 待发落盘会把暂停期间的截图 base64 写进桥状态目录（与配置同目录、明文，和随手问会话图片同级风险）；`PI_WEB_SCRATCH_SHOT_PLATFORM` / `PI_WEB_SCRATCH_SHOT_TOKEN` 只供测试与探针，已写进 `docs/ENV.md`。公网改热键被拒走普通 warn notice（未新开错误码）。
+
+**验证。** `npm run test:scratch-shot`（18 条纯规则 / 协调器单测 + A–L 段全过）、`probes/scratch-shot-win.mjs --rect 0,0,2400,1350`（桌面已解锁：真桥 + 真 PowerShell 常驻助手 running，压成 `2048×1152` JPEG 182506 字节，随手问收到且 SOF 尺寸与字节数一致）、`npm run lint`、`npm run typecheck`。

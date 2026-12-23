@@ -322,13 +322,6 @@
   line-height: 1.55;
 }
 
-.ss-prompt-input:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: var(--panel);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
 .ss-prompt-input:disabled {
   opacity: 0.5;
 }

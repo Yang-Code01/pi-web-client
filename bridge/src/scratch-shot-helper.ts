@@ -6,8 +6,10 @@
  * - 常驻模式：RegisterHotKey 注册首选 + 回退链，往 stdout 回一行 `PWC_SHOT_STATUS {...}`；
  * - `-CaptureNow`：立刻弹 overlay 截一次（「试一下」按钮用）；
  * - `-Rect x,y,w,h`：非交互截固定区域（真机探针用）。
- * 截完按长边 ≤ 2048 / JPEG 0.86 压好，POST 回桥的回环口；桥回 `focus:true` 时把标题匹配的
- * pi 页面浏览器窗口拉到前台。
+ * 常驻模式下桥可通过命名管道（环境变量 `PWC_SHOT_PIPE`）发 `capture\n` 触发一次框选，不必另起进程。
+ * 截完按长边 ≤ 2048 / JPEG 0.86 压好，POST 回桥的回环口；桥回 `focus:true` 时优先把标题前缀为
+ * `PWC_SHOT_FOCUS_TITLE`（缺省 ` · pi`）的窗口拉到前台，找不到窗口则回调 `/api/scratch-shot/focus-miss` 让桥开深链。
+ * 父进程（`PWC_SHOT_PARENT`）消失时 1.5 秒内强杀自身进程，不留孤儿。
  */
 export const SCRATCH_SHOT_HELPER_SCRIPT = String.raw`param(
   [switch]$CaptureNow,
@@ -27,6 +29,8 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Net;
+using System.IO.Pipes;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -50,6 +54,7 @@ public static class PwcShot
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -58,17 +63,26 @@ public static class PwcShot
 
     static string port = "";
     static string token = "";
+    static string pipeName = "";
+    static string focusTitle = "";
+    static Form uiForm = null;
+    static int lastJpegW = 0;
+    static int lastJpegH = 0;
     static bool capturing = false;
     static bool oneShot = false;
     static int oneShotExit = 0;
     static List<OverlayForm> overlays = new List<OverlayForm>();
-    static System.Windows.Forms.Timer parentTimer = null;
+    static System.Threading.Timer parentWatchTimer = null;
+    static readonly string[] BrowserSuffixes = { " - Google Chrome", "- Google Chrome", " - Microsoft Edge", "- Microsoft Edge", " — Mozilla Firefox", " - Mozilla Firefox", "- Mozilla Firefox", " - Brave", "- Brave", " - Chromium", " - Vivaldi", " - Opera", " - Arc" };
 
     public static int Run(bool captureNow, string rect)
     {
         MakeDpiAware();
         port = Environment.GetEnvironmentVariable("PWC_SHOT_PORT") ?? "";
         token = Environment.GetEnvironmentVariable("PWC_SHOT_TOKEN") ?? "";
+        pipeName = Environment.GetEnvironmentVariable("PWC_SHOT_PIPE") ?? "";
+        focusTitle = Environment.GetEnvironmentVariable("PWC_SHOT_FOCUS_TITLE") ?? "";
+        StartParentWatch();
         if (rect != null && rect.Trim().Length > 0) return RunRect(rect.Trim());
         if (captureNow)
         {
@@ -116,27 +130,82 @@ public static class PwcShot
             listener.Close();
             return 1;
         }
-        StartParentWatch(listener);
+        uiForm = listener;
+        StartPipeServer();
         EmitStatus(true, actual);
         Application.Run(listener);
         try { UnregisterHotKey(listener.Handle, HOTKEY_ID); } catch { }
         return 0;
     }
 
-    static void StartParentWatch(Form listener)
+    // 用线程池 Timer 而非 WinForms Timer：即便 UI 线程卡在框选遮罩或 HTTP 上传里，父进程死了也照样自杀，不留孤儿。
+    static void StartParentWatch()
     {
         int parent = 0;
-        if (!int.TryParse(Environment.GetEnvironmentVariable("PWC_SHOT_PARENT") ?? "", out parent)) return;
-        if (parent <= 0) return;
-        parentTimer = new System.Windows.Forms.Timer();
-        parentTimer.Interval = 1500;
-        parentTimer.Tick += delegate {
+        if (!int.TryParse(Environment.GetEnvironmentVariable("PWC_SHOT_PARENT") ?? "", out parent) || parent <= 0) return;
+        parentWatchTimer = new System.Threading.Timer(delegate
+        {
             bool alive = false;
             try { Process p = Process.GetProcessById(parent); alive = !p.HasExited; } catch { alive = false; }
-            if (!alive) { parentTimer.Stop(); try { listener.Close(); } catch { } }
-        };
-        listener.FormClosed += delegate { if (parentTimer != null) parentTimer.Stop(); };
-        parentTimer.Start();
+            if (!alive)
+            {
+                try { if (parentWatchTimer != null) parentWatchTimer.Dispose(); } catch { }
+                try { Application.Exit(); } catch { }
+                try { Process.GetCurrentProcess().Kill(); } catch { }
+                Environment.Exit(0);
+            }
+        }, null, 1500, 1500);
+    }
+
+    // 命名管道服务跑在独立后台 STA 线程（不卡 UI 线程上的框选窗），收到 capture 用 BeginInvoke 切回 UI 线程。
+    static void StartPipeServer()
+    {
+        if (pipeName.Length == 0) return;
+        string pipeShort = pipeName.StartsWith(@"\\.\pipe\") ? pipeName.Substring(9) : pipeName;
+        Thread t = new Thread(delegate()
+        {
+            while (true)
+            {
+                try
+                {
+                    using (NamedPipeServerStream server = new NamedPipeServerStream(pipeShort, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.None))
+                    {
+                        server.WaitForConnection();
+                        byte[] buf = new byte[64];
+                        int n = 0;
+                        try { n = server.Read(buf, 0, buf.Length); } catch { }
+                        string text = n > 0 ? Encoding.UTF8.GetString(buf, 0, n) : "";
+                        bool ok = true;
+                        if (text.IndexOf("capture", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            Form f = uiForm;
+                            if (f == null || f.IsDisposed) ok = false;
+                            else
+                            {
+                                try
+                                {
+                                    f.BeginInvoke(new MethodInvoker(delegate
+                                    {
+                                        try { OnHotkeyPressed(); } catch (Exception ex) { Console.Error.WriteLine("截屏问助手：" + ex.Message); }
+                                    }));
+                                }
+                                catch { ok = false; }
+                            }
+                        }
+                        try
+                        {
+                            byte[] reply = Encoding.UTF8.GetBytes(ok ? "ok" : "err");
+                            if (server.IsConnected) { server.Write(reply, 0, reply.Length); server.Flush(); server.WaitForPipeDrain(); }
+                        }
+                        catch { }
+                    }
+                }
+                catch { Thread.Sleep(200); }
+            }
+        });
+        t.IsBackground = true;
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
     }
 
     static void OnHotkeyPressed()
@@ -163,6 +232,7 @@ public static class PwcShot
             capturing = false;
             Console.Error.WriteLine("截屏问助手：没有可截的屏幕");
             if (waitForExit) return 1;
+            EmitEvent("capture-error", "没有可截的屏幕（桌面可能已锁屏）");
             return 0;
         }
         foreach (OverlayForm f in overlays) f.Show();
@@ -198,12 +268,13 @@ public static class PwcShot
             {
                 byte[] jpeg = EncodeJpeg(cropped);
                 bool focus = Upload(jpeg);
-                if (focus) FocusBrowserWindow();
+                if (focus && !FocusBrowserWindow()) UploadFocusMiss();
             }
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine("截屏问助手：" + ex.Message);
+            EmitEvent("capture-error", ex.Message);
             oneShotExit = 1;
         }
         finally
@@ -244,19 +315,24 @@ public static class PwcShot
         }
         using (Bitmap bmp = CaptureScreen(new Rectangle(x, y, w, h)))
         {
-            if (bmp == null) return 1;
+            if (bmp == null)
+            {
+                EmitEvent("capture-error", "截取屏幕失败（桌面可能已锁屏）");
+                return 1;
+            }
             try
             {
                 byte[] jpeg = EncodeJpeg(bmp);
                 bool focus = Upload(jpeg);
-                if (focus) FocusBrowserWindow();
-                Console.WriteLine("PWC_SHOT_RESULT {\"ok\":true,\"width\":" + bmp.Width + ",\"height\":" + bmp.Height + ",\"bytes\":" + jpeg.Length + "}");
+                if (focus && !FocusBrowserWindow()) UploadFocusMiss();
+                Console.WriteLine("PWC_SHOT_RESULT {\"ok\":true,\"width\":" + lastJpegW + ",\"height\":" + lastJpegH + ",\"bytes\":" + jpeg.Length + "}");
                 Console.Out.Flush();
                 return 0;
             }
             catch (Exception ex)
             {
                 Console.Error.WriteLine("截屏问助手：" + ex.Message);
+                EmitEvent("capture-error", ex.Message);
                 return 1;
             }
         }
@@ -287,6 +363,8 @@ public static class PwcShot
         double scale = Math.Min(1.0, (double)MAX_EDGE / (double)Math.Max(w, h));
         int nw = Math.Max(1, (int)Math.Round(w * scale));
         int nh = Math.Max(1, (int)Math.Round(h * scale));
+        lastJpegW = nw;
+        lastJpegH = nh;
         if (nw == w && nh == h) return SaveJpeg(source);
         using (Bitmap resized = new Bitmap(nw, nh, PixelFormat.Format24bppRgb))
         {
@@ -330,13 +408,82 @@ public static class PwcShot
         byte[] body = Encoding.UTF8.GetBytes(payload);
         req.ContentLength = body.Length;
         using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
-        using (WebResponse resp = req.GetResponse())
-        using (StreamReader r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+        try
         {
-            string text = r.ReadToEnd();
-            if (text.IndexOf("\"ok\":true", StringComparison.Ordinal) < 0) throw new Exception("桥拒绝了截图");
-            return text.IndexOf("\"focus\":true", StringComparison.Ordinal) >= 0;
+            using (WebResponse resp = req.GetResponse())
+            using (StreamReader r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                string text = r.ReadToEnd();
+                if (!System.Text.RegularExpressions.Regex.IsMatch(text, "\"ok\"\\s*:\\s*true"))
+                {
+                    string msg = ExtractJsonText(text);
+                    throw new Exception("桥拒绝了截图" + (msg.Length > 0 ? "：" + msg : "：" + ShortBody(text)));
+                }
+                return System.Text.RegularExpressions.Regex.IsMatch(text, "\"focus\"\\s*:\\s*true");
+            }
         }
+        catch (WebException wex)
+        {
+            int statusCode = wex.Response is HttpWebResponse ? (int)((HttpWebResponse)wex.Response).StatusCode : 0;
+            string detail = ReadWebErrorDetail(wex);
+            throw new Exception("上传被拒绝（HTTP " + statusCode + "）" + (detail.Length > 0 ? "：" + detail : ""));
+        }
+    }
+
+    static bool UploadFocusMiss()
+    {
+        try
+        {
+            string url = "http://127.0.0.1:" + port + "/api/scratch-shot/focus-miss";
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST";
+            req.ContentLength = 0;
+            req.Timeout = 5000;
+            req.ReadWriteTimeout = 5000;
+            req.Proxy = null;
+            req.Headers["x-pwc-shot-token"] = token;
+            using (WebResponse resp = req.GetResponse()) { return true; }
+        }
+        catch { return false; }
+    }
+
+    static bool IsBrowserWindow(IntPtr hWnd)
+    {
+        try
+        {
+            uint pid = 0;
+            GetWindowThreadProcessId(hWnd, out pid);
+            string name = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant();
+            return name.IndexOf("chrome") >= 0 || name.IndexOf("msedge") >= 0 || name.IndexOf("firefox") >= 0
+                || name.IndexOf("brave") >= 0 || name.IndexOf("chromium") >= 0 || name.IndexOf("vivaldi") >= 0
+                || name.IndexOf("opera") >= 0 || name == "arc";
+        }
+        catch { return false; }
+    }
+
+    static string StripBrowserSuffix(string raw)
+    {
+        string t = raw.Trim();
+        foreach (string suffix in BrowserSuffixes)
+        {
+            if (t.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                t = t.Substring(0, t.Length - suffix.Length).TrimEnd();
+                break;
+            }
+        }
+        return t;
+    }
+
+    static bool IsPiPageWindow(IntPtr hWnd)
+    {
+        if (!IsWindowVisible(hWnd) || !IsBrowserWindow(hWnd)) return false;
+        StringBuilder sb = new StringBuilder(512);
+        GetWindowText(hWnd, sb, sb.Capacity);
+        string want = focusTitle.Trim();
+        string title = StripBrowserSuffix(sb.ToString());
+        if (want.Length > 0 && title.StartsWith(want, StringComparison.OrdinalIgnoreCase)) return true;
+        return title == "pi" || title.EndsWith(" · pi", StringComparison.Ordinal) || title.EndsWith("· pi", StringComparison.Ordinal);
     }
 
     static bool FocusBrowserWindow()
@@ -344,11 +491,7 @@ public static class PwcShot
         IntPtr found = IntPtr.Zero;
         EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
         {
-            if (!IsWindowVisible(hWnd)) return true;
-            StringBuilder sb = new StringBuilder(512);
-            GetWindowText(hWnd, sb, sb.Capacity);
-            string title = sb.ToString().Trim();
-            if (title == "pi" || title.EndsWith(" · pi", StringComparison.Ordinal) || title.EndsWith("· pi", StringComparison.Ordinal))
+            if (IsPiPageWindow(hWnd))
             {
                 found = hWnd;
                 return false;
@@ -356,6 +499,11 @@ public static class PwcShot
             return true;
         }, IntPtr.Zero);
         if (found == IntPtr.Zero) return false;
+        return BringToFront(found);
+    }
+
+    static bool BringToFront(IntPtr found)
+    {
         if (IsIconic(found)) ShowWindow(found, SW_RESTORE);
         BringWindowToTop(found);
         SetForegroundWindow(found);
@@ -407,6 +555,7 @@ public static class PwcShot
             if (c >= 'a' && c <= 'z') return (uint)(c - 'a' + 'A');
             if (c >= '0' && c <= '9') return (uint)c;
         }
+        if (p.Length == 1 && p[0] == (char)96) return 0xC0;
         if (p.Length >= 2 && p[0] == 'f')
         {
             int n;
@@ -425,6 +574,16 @@ public static class PwcShot
             case "pagedown": return 0x22;
             case "insert": return 0x2D;
             case "delete": return 0x2E;
+            case ",": return 0xBC;
+            case ".": return 0xBE;
+            case "/": return 0xBF;
+            case ";": return 0xBA;
+            case "'": return 0xDE;
+            case "[": return 0xDB;
+            case "]": return 0xDD;
+            case "\\": return 0xDC;
+            case "-": return 0xBD;
+            case "=": return 0xBB;
         }
         return 0;
     }
@@ -436,6 +595,46 @@ public static class PwcShot
             : "{\"ready\":false,\"error\":\"" + JsonEscape(text) + "\"}";
         Console.WriteLine("PWC_SHOT_STATUS " + json);
         Console.Out.Flush();
+    }
+
+    static void EmitEvent(string kind, string message)
+    {
+        Console.WriteLine("PWC_SHOT_EVENT {\"type\":\"" + JsonEscape(kind) + "\",\"message\":\"" + JsonEscape(message) + "\"}");
+        Console.Out.Flush();
+    }
+
+    static string ShortBody(string text)
+    {
+        string v = (text ?? "").Trim();
+        return v.Length > 160 ? v.Substring(0, 160) : v;
+    }
+
+    static string ExtractJsonText(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return "";
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+            json, "\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        if (!m.Success) return "";
+        return m.Groups[1].Value.Replace("\\\"", "\"").Replace("\\\\", "\\");
+    }
+
+    static string ReadWebErrorDetail(WebException wex)
+    {
+        try
+        {
+            if (wex.Response == null) return ShortBody(wex.Message);
+            using (Stream s = wex.Response.GetResponseStream())
+            {
+                if (s == null) return ShortBody(wex.Message);
+                using (StreamReader r = new StreamReader(s, Encoding.UTF8))
+                {
+                    string body = r.ReadToEnd();
+                    string extracted = ExtractJsonText(body);
+                    return extracted.Length > 0 ? extracted : ShortBody(body);
+                }
+            }
+        }
+        catch { return ShortBody(wex.Message); }
     }
 
     static string JsonEscape(string s)

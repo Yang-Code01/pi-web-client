@@ -74,8 +74,8 @@ node bridge/tests/session-sync.mjs                                    # 分支�
 node bridge/tests/composer-actions.mjs                                # 引导/排到之后与队列撤回、!cmd 卡片（D75，假 pi）
 node bridge/tests/branch-ops.mjs                                      # 会话树 / 分叉 / 复制 / 导入 / 导出 / @ 文件搜索（D77，真 pi，不调模型）
 npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受 / Copilot item state 洗掉后能继续聊（#994，真 pi，不调模型）
-npm run test:scratch-shot                                             # 截屏问（#1111）：热键/配置纯规则 + 真桥/桩 pi/替身助手/真 Chromium 端到端（需先 npm run build）
-node --experimental-strip-types probes/scratch-shot-win.mjs           # 截屏问 Windows 真机探针：-Rect 取图→上传（需解锁桌面，手动跑）
+npm run test:scratch-shot                                             # 截屏问（#1111）：热键/配置/协调器纯规则 + 真桥/桩 pi/替身助手端到端（自带 build:bridge，跨平台可跑，已挂 CI checks）
+node --experimental-strip-types probes/scratch-shot-win.mjs           # 截屏问 Windows 真机探针（需先 npm run build:bridge）：真桥 + 真 PowerShell -Rect → 随手问收到 JPEG 并核对长边 ≤2048（需解锁桌面，手动跑）
 node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
 node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
 node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）

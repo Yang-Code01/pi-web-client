@@ -1119,7 +1119,7 @@ async function main(): Promise<void> {
       }
     }
 
-    if (url.pathname === "/api/scratch-shot/capture" && req.method === "POST") return scratchShot.handleHttp(req, res);
+    if (url.pathname.startsWith("/api/scratch-shot/")) return scratchShot.handleHttp(req, res);
     if (url.pathname === "/api/login" && req.method === "POST") {
       const ip = clientIp(req.headers, req.socket.remoteAddress);
       if (!loginAllowed(ip)) return fail(res, 429, "too_many_attempts", "试太多次了，等一分钟再试");
@@ -3032,9 +3032,8 @@ async function main(): Promise<void> {
   const scratchShot = new ScratchShot({
     platform: process.platform,
     configFile: statePath("scratch-shot.json"),
-    broadcast,
+    clients: () => [...wss.clients],
     log,
-    hasPage: () => [...wss.clients].some((client) => client.readyState === WebSocket.OPEN),
     openPage,
     scratchSession: () => sessions.scratchSession(),
     isPaused: (id) => sessions.isPausedScratch(id),
@@ -3676,7 +3675,8 @@ async function main(): Promise<void> {
         if (await handleE2eFrame(msg, e2eCtx)) return;
         if (handleSshFrame(msg, { ws: ws as unknown as { publicReq?: boolean }, sshMonitor, broadcast })) return;
         const mType = String(msg.type ?? "");
-        if (await scratchShot.handleFrame(msg, { send, requireStepUp })) return;
+        const shotPub = Boolean((ws as ClientSocket).publicReq);
+        if (await scratchShot.handleFrame(msg, { send, requireStepUp, publicReq: shotPub })) return;
         if (
           mType.startsWith("market.") &&
           (await handleMarketFrame(mType, msg as Record<string, unknown>, {
@@ -6110,7 +6110,7 @@ async function main(): Promise<void> {
           log("host: 被换下，退出");
           try {
             tunnel.stop();
-            scratchShot.stop();
+            void scratchShot.stop();
             // **这里绝不能 sessions.shutdown()**（D407）：子进程的生死在壳手里，关一批会话就会把
             // 正在跑的那一轮杀掉 —— 那正是「热部署打断回话」本身。把锁交出去就好。
             sessions.releaseLocks();
@@ -6192,7 +6192,7 @@ async function main(): Promise<void> {
     try {
       fileIndex.close();
       terminals.closeAll();
-      scratchShot.stop();
+      await scratchShot.stop();
       tunnel.stop();
       // 整组停机才停评审：换脑（retire）不走这里；更新器会先显式请求 keepReviews=1，
       // 只有「真正停桥」（页面停止 / SIGTERM / SIGINT）才把 detached worker 收掉（D446）。

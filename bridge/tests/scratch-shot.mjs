@@ -1,18 +1,20 @@
 /**
- * 截屏问（随手问的截屏链路，#1111）端到端：真桥 + 桩 pi + 替身助手 + 真 Chromium。
+ * 截屏问（随手问的截屏链路，#1111）主缝端到端：真桥 + 桩 pi + 替身助手（+ 可选真 Chromium UI）。
  *
- * 只看外部行为：WS 帧、HTTP 回环口、桩 pi 收到的 prompt、替身助手日志、页面可见文字。
- * 不碰真实 ~/.pi/agent、不触发真实系统热键、不打开真实浏览器（PI_WEB_SCRATCH_SHOT_OPEN=0）。
+ * 跨平台可跑（CI Ubuntu 也跑）：替身助手是 Node 脚本，桥用 `PI_WEB_SCRATCH_SHOT_PLATFORM=win32` 声明平台；
+ * 真实系统热键、真实托盘与桌面遮罩不碰（`PI_WEB_SCRATCH_SHOT_OPEN=0`），也不碰真实 ~/.pi/agent。
+ * UI 段拆在 `bridge/tests/scratch-shot-ui.mjs`：有 Playwright（且 `web/dist` 已构建）才跑，没有则打印 SKIP 通过。
  *
- *   npm run build && node bridge/tests/scratch-shot.mjs
+ *   npm run build:bridge && node bridge/tests/scratch-shot.mjs
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { WebSocket } from "ws";
 import { REPO } from "../../tools/paths.mjs";
 import { freePort } from "../../tools/free-port.mjs";
-import { loadPlaywright } from "../../tools/playwright.mjs";
+import { runScratchShotUi } from "./scratch-shot-ui.mjs";
 
 const DIST = path.join(REPO, "bridge", "dist", "index.js");
 const FAKE_PI = path.join(REPO, "bridge", "tests", "fixtures", "fake-pi.mjs");
@@ -26,7 +28,6 @@ const PI_LOG = path.join(ROOT, "fake-pi.jsonl");
 const HELPER_LOG = path.join(ROOT, "fake-helper.jsonl");
 const FAIL_FILE = path.join(ROOT, "helper.fail");
 const CONTROL_FILE = path.join(ROOT, "helper.control");
-const PASS = "scratch-shot-pass";
 
 const DEFAULT_HOTKEY = "Ctrl+Shift+U";
 const DEFAULT_PROMPT = "识别截图内容，然后向用户提问下一步指定。";
@@ -34,6 +35,9 @@ const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const writeControl = (obj) => fs.writeFileSync(CONTROL_FILE, JSON.stringify(obj));
+const clearControl = () => fs.rmSync(CONTROL_FILE, { force: true });
+
 /** 测试桥不继承当前桥给 pi 的 PI_*（PI_HOST_LINK / loopback token / 模型等）—— 否则会连到真壳上。 */
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("PI_")));
 let failed = 0;
@@ -42,6 +46,17 @@ function check(ok, name, detail = "") {
   else {
     failed += 1;
     console.error(` FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+/** 把 `until` 的超时收敛成 `check(false, name)`，一段失败不吞掉后面的段落。 */
+async function expectUntil(fn, ms, what, name) {
+  try {
+    const v = await until(fn, ms, what);
+    check(Boolean(v), name ?? what);
+    return v;
+  } catch (err) {
+    check(false, name ?? what, String(err?.message ?? err));
+    return null;
   }
 }
 
@@ -78,49 +93,64 @@ function jsonLines(file) {
 const piLines = () => jsonLines(PI_LOG);
 const helperLines = () => jsonLines(HELPER_LOG);
 const helperStarts = () => helperLines().filter((l) => l.t === "start");
+const piHasPrompt = (fromIdx, text, mime = "image/png", behavior) =>
+  piLines()
+    .slice(fromIdx)
+    .find(
+      (l) =>
+        l.t === "prompt" &&
+        l.text === text &&
+        l.images?.includes(mime) &&
+        (behavior === undefined || l.behavior === behavior),
+    );
+
+function bridgeEnv({ host = "0.0.0.0" } = {}) {
+  return {
+    ...cleanEnv(),
+    PI_WEB_STATE: STATE,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_HOST: host,
+    PI_WEB_TUNNEL: "0",
+    PI_WEB_WHATS_NEW: "0",
+    PI_PEER: "0",
+    PI_WEB_ROOT: path.join(REPO, "web", "dist"),
+    PI_AGENT_DIR: AGENT,
+    PI_BIN: FAKE_PI,
+    FAKE_PI_LOG: PI_LOG,
+    PI_WEB_SCRATCH_SHOT_HELPER: FAKE_HELPER,
+    PI_WEB_SCRATCH_SHOT_OPEN: "0",
+    PI_WEB_SCRATCH_SHOT_PLATFORM: "win32",
+    FAKE_SHOT_LOG: HELPER_LOG,
+    FAKE_SHOT_FAIL_FILE: FAIL_FILE,
+    FAKE_SHOT_CONTROL: CONTROL_FILE,
+  };
+}
 
 let bridge = null;
 let bridgeLog = "";
 let cookie = "";
 let ws = null;
 let seen = [];
-let pwBrowser = null;
 
-async function startBridge() {
+function spawnBridgeProcess(env) {
   bridgeLog = "";
-  bridge = spawn(process.execPath, [DIST], {
-    cwd: REPO,
-    env: {
-      ...cleanEnv(),
-      PI_WEB_STATE: STATE,
-      PI_WEB_PORT: String(PORT),
-      PI_WEB_HOST: "127.0.0.1",
-      PI_WEB_TUNNEL: "0",
-      PI_WEB_WHATS_NEW: "0",
-      PI_PEER: "0",
-      PI_WEB_ROOT: path.join(REPO, "web", "dist"),
-      PI_AGENT_DIR: AGENT,
-      PI_BIN: FAKE_PI,
-      FAKE_PI_LOG: PI_LOG,
-      PI_WEB_SCRATCH_SHOT_HELPER: FAKE_HELPER,
-      PI_WEB_SCRATCH_SHOT_OPEN: "0",
-      FAKE_SHOT_LOG: HELPER_LOG,
-      FAKE_SHOT_FAIL_FILE: FAIL_FILE,
-      FAKE_SHOT_CONTROL: CONTROL_FILE,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  bridge = spawn(process.execPath, [DIST], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
   bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
   bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
+}
+
+async function loginCookie() {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
   const login = await fetch(`${BASE}/api/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ passphrase: pass || PASS }),
+    body: JSON.stringify({ passphrase: pass || "scratch-shot-pass" }),
   });
-  cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  return (login.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
+async function openMainWs() {
   seen = [];
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
   ws.on("message", (buf) => seen.push(JSON.parse(buf.toString())));
@@ -129,6 +159,13 @@ async function startBridge() {
     ws.once("error", (e) => reject(new Error(`ws: ${e.message}`)));
   });
   await waitNew((m) => m.type === "hello", 0, "hello");
+}
+
+async function startBridge(opts = {}) {
+  spawnBridgeProcess(bridgeEnv(opts));
+  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
+  cookie = await loginCookie();
+  await openMainWs();
 }
 
 async function stopBridge() {
@@ -182,9 +219,6 @@ async function postCapture(token, { tunnel = false, image = { data: TINY_PNG, mi
   return { status: res.status, body };
 }
 const helperToken = () => helperStarts().at(-1)?.token ?? "";
-async function waitPiPrompt(pred, what, ms = 30000) {
-  return until(() => piLines().find((l) => l.t === "prompt" && pred(l)), ms, what);
-}
 async function waitScratchIdle(sid, what = "随手问回到空闲") {
   await until(
     async () => {
@@ -198,11 +232,53 @@ async function waitScratchIdle(sid, what = "随手问回到空闲") {
   );
 }
 
+/** 切关再切开来强制重拉常驻助手（让启动时才读的替身控制项生效）。 */
+async function restartResident() {
+  let mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: false } });
+  await waitStatus((m) => m.config?.enabled === false && m.status?.state === "off", mark, "重拉前关闭", 15000);
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: true } });
+  await waitStatus((m) => m.config?.enabled === true && m.status?.state === "running", mark, "重拉后 running", 15000);
+}
+
+const uiCtx = {
+  check,
+  log,
+  sleep,
+  until,
+  expectUntil,
+  writeControl,
+  clearControl,
+  restartResident,
+  fetchSnapshot,
+  waitSnapshot,
+  helperStarts,
+  helperToken,
+  piLines,
+  piHasPrompt,
+  waitScratchIdle,
+  postCapture,
+  send: (obj) => send(obj),
+  waitNew: (pred, since, what, ms) => waitNew(pred, since, what, ms),
+  seenLength: () => seen.length,
+  BASE,
+  CONTROL_FILE,
+  FAIL_FILE,
+  cookie: () => cookie,
+  resetConfig: async () => {
+    await stopBridge();
+    fs.rmSync(path.join(STATE, "scratch-shot.json"), { force: true });
+    clearControl();
+    await startBridge({ host: "127.0.0.1" });
+  },
+};
+
 fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(path.join(AGENT, "sessions"), { recursive: true });
-if (process.platform !== "win32") {
-  console.error("截屏问端到端只在本机 Windows 跑（替身助手模拟 Windows 助手）。");
+if (!fs.existsSync(DIST)) {
+  console.error(`缺少 ${DIST}，先跑 npm run build:bridge（或 npm run test:scratch-shot）`);
   process.exit(1);
 }
 
@@ -213,7 +289,7 @@ try {
   check(s0.config?.enabled === false, "默认关闭");
   check(s0.config?.hotkey === DEFAULT_HOTKEY, "默认热键 Ctrl+Shift+U");
   check(s0.config?.prompt === DEFAULT_PROMPT, "默认提示词照搬 screenshot-ask");
-  check(s0.platformSupported === true, "Windows 上标为受支持");
+  check(s0.platformSupported === true, "受支持平台标记为 true");
   check(s0.status?.state === "off", "状态：off");
   check(Array.isArray(s0.pending) && s0.pending.length === 0, "待发区为空");
   check(helperStarts().length === 0, "关闭时不拉起桌面助手");
@@ -224,6 +300,22 @@ try {
   check(bogus.status === 403 && bogus.body?.reason === "bad-token", "错 token → 403 bad-token");
   const noToken = await postCapture("");
   check(noToken.status === 403 && noToken.body?.reason === "bad-token", "无 token → 403 bad-token");
+
+  // 非回环 peer：桥监听 0.0.0.0 时经本机局域网 IP 访问，socket.remoteAddress 是非回环地址。
+  const lanIp = Object.values(os.networkInterfaces())
+    .flat()
+    .find((n) => n && n.family === "IPv4" && !n.internal)?.address;
+  if (lanIp) {
+    const res = await fetch(`http://${lanIp}:${PORT}/api/scratch-shot/capture`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-pwc-shot-token": "wrong-token" },
+      body: JSON.stringify({ image: { data: TINY_PNG, mimeType: "image/png" } }),
+    });
+    const body = await res.json().catch(() => ({}));
+    check(res.status === 403 && body.reason === "non-loopback", `非回环来源 ${lanIp} → 403 non-loopback`, body.reason);
+  } else {
+    log("  --   本机没有非 internal IPv4，跳过真实 socket 的 non-loopback 实测（coordinator 单测已覆盖）");
+  }
 
   log("B. 开启：助手拉起、状态回传、配置校验");
   let mark = seen.length;
@@ -245,12 +337,42 @@ try {
   send({ type: "scratch.shot.set", patch: { hotkey: "U" } });
   const badKey = await waitNew((m) => m.type === "scratch.shot.error", badKeyMark, "非法热键报错");
   check(badKey.field === "hotkey" && badKey.code === "modifier", "缺修饰键被拒：hotkey / modifier");
+  const multiKeyMark = seen.length;
+  send({ type: "scratch.shot.set", patch: { hotkey: "Ctrl+U+V" } });
+  const multiKey = await waitNew((m) => m.type === "scratch.shot.error", multiKeyMark, "多主键报错");
+  check(multiKey.field === "hotkey" && multiKey.code === "single-key", "多主键被拒：hotkey / single-key");
+  const punctMark = seen.length;
+  send({ type: "scratch.shot.set", patch: { hotkey: "Ctrl+," } });
+  const punctFrame = await waitNew(
+    (m) => m.type === "scratch.shot" && m.config?.hotkey === "Ctrl+,",
+    punctMark,
+    "标点热键快照",
+  );
+  check(Boolean(punctFrame), "标点热键 Ctrl+, 合法并保存");
+  send({ type: "scratch.shot.set", patch: { hotkey: DEFAULT_HOTKEY } });
+  await waitStatus(
+    (m) => m.status?.state === "running" && m.config?.hotkey === DEFAULT_HOTKEY,
+    punctMark,
+    "恢复默认热键",
+  );
+
   const badPromptMark = seen.length;
   send({ type: "scratch.shot.set", patch: { prompt: "   " } });
   const badPrompt = await waitNew((m) => m.type === "scratch.shot.error", badPromptMark, "空提示词报错");
   check(badPrompt.field === "prompt" && badPrompt.code === "empty", "空提示词被拒：prompt / empty");
   const sAfterBad = await fetchSnapshot();
   check(sAfterBad.config.hotkey === DEFAULT_HOTKEY && sAfterBad.config.prompt === DEFAULT_PROMPT, "非法改动不落进配置");
+
+  // 关开关后：回环口带正确 token 也回 409 disabled（token 不泄漏给「已关闭」之后）
+  const tokenWhenOn = helperToken();
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: false } });
+  await waitStatus((m) => m.config?.enabled === false && m.status?.state === "off", mark, "关闭快照", 10000);
+  const disabledCap = await postCapture(tokenWhenOn);
+  check(disabledCap.status === 409 && disabledCap.body?.reason === "disabled", "关开关后截屏 HTTP 回 409 disabled");
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: true } });
+  await waitStatus((m) => m.config?.enabled === true && m.status?.state === "running", mark, "重新开启 running", 10000);
 
   log("C. 截图自动发送进随手问");
   mark = seen.length;
@@ -265,11 +387,12 @@ try {
   check(cap1.body?.focus === true, "有页面连着时回话里 focus=true");
   const ask1 = await waitNew((m) => m.type === "scratch.shot.ask" && m.sessionId === sid, mark, "截屏问推送帧");
   check(ask1.paused === false, "推送帧标着未暂停");
-  const p1 = await waitPiPrompt(
-    (p) => p.text === DEFAULT_PROMPT && p.images?.includes("image/png"),
+  await expectUntil(
+    () => piLines().find((l) => l.t === "prompt" && l.text === DEFAULT_PROMPT && l.images?.includes("image/png")),
+    30000,
     "桩 pi 收到默认提示词 + 图片",
+    "桩 pi 收到「默认提示词 + 图片」",
   );
-  check(Boolean(p1), "桩 pi 收到「默认提示词 + 图片」");
   const cap2 = await postCapture(helperToken());
   check(cap2.status === 200, "第二次截屏也被接受");
 
@@ -285,15 +408,12 @@ try {
   const piMark = piLines().length;
   const cap3 = await postCapture(helperToken());
   check(cap3.status === 200, "新提示词截屏被接受");
-  await until(
-    () =>
-      piLines()
-        .slice(piMark)
-        .some((l) => l.t === "prompt" && l.text === "看看这个报错是什么原因。" && l.images?.includes("image/png")),
+  await expectUntil(
+    () => piHasPrompt(piMark, "看看这个报错是什么原因。"),
     20000,
     "桩 pi 收到新提示词",
+    "新提示词只影响之后的截图",
   );
-  check(true, "新提示词只影响之后的截图");
 
   const hotMark = seen.length;
   const startsBeforeHotkey = helperStarts().length;
@@ -304,7 +424,7 @@ try {
     "热键保存后的快照",
   );
   check(Boolean(hotFrame), "热键规范化并保存为 Ctrl+Shift+S");
-  await until(() => helperStarts().length > startsBeforeHotkey, 10000, "新热键拉起新助手");
+  await expectUntil(() => helperStarts().length > startsBeforeHotkey, 10000, "新热键拉起新助手", "改热键后重启了助手");
   check(helperStarts().at(-1)?.hotkey === "Ctrl+Shift+S", "助手拿到新的首选热键");
   const rerun = await waitStatus(
     (m) => m.status?.state === "running" && m.status?.actualHotkey === "Ctrl+Shift+S",
@@ -313,8 +433,8 @@ try {
   );
   check(Boolean(rerun), "实际生效热键变成 Ctrl+Shift+S");
 
-  log("E. 撞键回退：首选保留，实际生效显示回退键");
-  fs.writeFileSync(CONTROL_FILE, JSON.stringify({ occupied: "Ctrl+Shift+S" }));
+  log("E. 撞键回退：首选保留，实际生效显示回退键；全部候选被占进入 error");
+  writeControl({ occupied: "Ctrl+Shift+S" });
   mark = seen.length;
   send({ type: "scratch.shot.set", patch: { enabled: false } });
   await waitStatus((m) => m.config?.enabled === false && m.status?.state === "off", mark, "关闭后的快照");
@@ -327,45 +447,58 @@ try {
   );
   check(Boolean(fallback), "首选被占 → 实际生效 Ctrl+Alt+U");
   check(fallback.config.hotkey === "Ctrl+Shift+S", "用户首选热键没有被覆盖");
-  fs.rmSync(CONTROL_FILE, { force: true });
+
+  writeControl({ occupiedAll: true });
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: false } });
+  await waitStatus((m) => m.status?.state === "off", mark, "全占测试前关闭");
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: true } });
+  const allOccSnap =
+    (await expectUntil(
+      () => fetchSnapshot().then((s) => (s.status?.state === "error" ? s : null)),
+      15000,
+      "全候选被占 error",
+      "所有候选热键都被占时状态进入 error",
+    )) || (await fetchSnapshot());
+  check(
+    allOccSnap.status?.state === "error" && String(allOccSnap.status?.error ?? "").includes("占用"),
+    `error 状态带「候选键被占用」原因（${allOccSnap.status?.error}）`,
+  );
+  clearControl();
+  await restartResident();
 
   log("F. 忙时排队：轮完自动发");
-  const stayMark = piLines().length;
   send({ type: "prompt", sessionId: sid, text: "STAY 先跑一会儿" });
-  await until(
-    () =>
-      piLines()
-        .slice(stayMark)
-        .some((l) => l.t === "run-start" && String(l.text).startsWith("STAY")),
+  await expectUntil(
+    () => piLines().find((l) => l.t === "run-start" && String(l.text).startsWith("STAY")),
     20000,
     "STAY 轮开始",
+    "STAY 忙轮已开始",
   );
-  const busyToken = helperToken();
   const piBeforeBusy = piLines().length;
-  const busyCap = await postCapture(busyToken);
+  const busyCap = await postCapture(helperToken());
   check(busyCap.status === 200, "忙时截屏被接受");
-  const queued = await until(
-    () =>
-      piLines()
-        .slice(piBeforeBusy)
-        .find((l) => l.t === "prompt" && l.text === "看看这个报错是什么原因。" && l.behavior === "followUp"),
+  const queued = await expectUntil(
+    () => piHasPrompt(piBeforeBusy, "看看这个报错是什么原因。", "image/png", "followUp"),
     15000,
     "忙时以 followUp 排队",
+    "忙时以 followUp 交给 pi 排队",
   );
-  check(queued?.behavior === "followUp", "忙时以 followUp 交给 pi 排队");
-  await until(
+  check(queued?.behavior === "followUp", "忙时 behavior 字段确为 followUp");
+  await expectUntil(
     () =>
       piLines()
         .slice(piBeforeBusy)
         .some((l) => l.t === "turn" && l.text === "看看这个报错是什么原因。"),
     20000,
     "轮完自动运行排队的那条",
+    "当前轮结束后自动发出排队的截图问",
   );
-  check(true, "当前轮结束后自动发出排队的截图问");
   await waitScratchIdle(sid, "STAY 回合收尾");
   await sleep(200);
 
-  log("G. 暂停时待发，开始后自动发");
+  log("G. 暂停时待发，开始后自动发（含 JPEG mimeType 透传）");
   mark = seen.length;
   send({ type: "scratch.pause" });
   await waitNew(
@@ -373,20 +506,28 @@ try {
     mark,
     "暂停广播",
   );
-  const piBeforePausedCap = piLines().length;
+  // 切到 JPEG 截一张再切回 PNG，验证待发区保留真实 mimeType
+  writeControl({ sendJpeg: true });
   const pausedMark = seen.length;
-  const pcap = await postCapture(helperToken());
-  check(pcap.status === 200, "暂停时截屏也被接受");
+  const jcap = await postCapture(helperToken(), { image: { data: "/9j/4AAQSkZJRg==", mimeType: "image/jpeg" } });
+  check(jcap.status === 200, "JPEG 截屏被接受");
   const pausedAsk = await waitNew(
     (m) => m.type === "scratch.shot.ask" && m.sessionId === sid && m.paused === true,
     pausedMark,
     "暂停状态的截屏问推送",
   );
   check(Boolean(pausedAsk), "推送帧标着 paused=true");
+  const pendingJpeg = await fetchSnapshot();
+  check(pendingJpeg.pending?.[0]?.images?.[0]?.mimeType === "image/jpeg", "待发区保留 image/jpeg mimeType");
+  clearControl();
+
+  const piBeforePausedCap = piLines().length;
+  const pcap = await postCapture(helperToken());
+  check(pcap.status === 200, "暂停时截屏也被接受");
+  await until(async () => (await fetchSnapshot()).pending?.length === 2, 10000, "待发区攒到 2 条");
   const pendingSnap = await fetchSnapshot();
-  check(pendingSnap.pending?.length === 1, "快照的待发区里挂着 1 条");
-  check(pendingSnap.pending?.[0]?.text === "看看这个报错是什么原因。", "待发区带着默认提示词");
-  check(pendingSnap.pending?.[0]?.images?.[0]?.mimeType === "image/png", "待发区带着图片");
+  check(pendingSnap.pending?.[1]?.text === "看看这个报错是什么原因。", "待发区带着默认提示词");
+  check(pendingSnap.pending?.[1]?.images?.[0]?.mimeType === "image/png", "待发区第二条带着 PNG 图片");
   await sleep(300);
   check(
     !piLines()
@@ -402,15 +543,18 @@ try {
     mark,
     "恢复后的随手问快照",
   );
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforePausedCap)
-        .some((l) => l.t === "prompt" && l.text === "看看这个报错是什么原因。" && l.images?.includes("image/png")),
+  await expectUntil(
+    () => piHasPrompt(piBeforePausedCap, "看看这个报错是什么原因。", "image/jpeg"),
     30000,
-    "恢复后自动发出待发截图",
+    "恢复后 JPEG 待发发出",
+    "点开始后 JPEG 待发截图自动发出",
   );
-  check(true, "点开始后待发截图自动发出");
+  await expectUntil(
+    () => piHasPrompt(piBeforePausedCap, "看看这个报错是什么原因。", "image/png"),
+    30000,
+    "恢复后 PNG 待发发出",
+    "点开始后 PNG 待发截图也自动发出",
+  );
   const flushedSnap = await fetchSnapshot();
   check(flushedSnap.pending?.length === 0, "发出后待发区清空");
   await waitScratchIdle(sid, "恢复后那轮收尾");
@@ -418,14 +562,7 @@ try {
 
   log("H. 清空随手问一并清掉待发截图");
   send({ type: "scratch.pause" });
-  await until(
-    async () => {
-      const snap = await fetchSnapshot();
-      return snap.status && snap.pending?.length === 0;
-    },
-    10000,
-    "清空前可读快照",
-  );
+  await until(async () => Boolean((await fetchSnapshot()).status), 10000, "清空前可读快照");
   mark = seen.length;
   send({ type: "scratch.shot.set", patch: { prompt: "清空前不该发出的句子" } });
   await waitNew((m) => m.type === "scratch.shot" && m.config?.prompt === "清空前不该发出的句子", mark, "新提示词快照");
@@ -455,7 +592,7 @@ try {
     "已清掉的待发截图不会被补发",
   );
 
-  log("I. 试一下按钮：真实走一遍助手 → 上传 → 随手问；失败后可重试");
+  log("I. 试一下：优先走常驻命名管道；回退一次性 -CaptureNow；失败事件与重试");
   mark = seen.length;
   send({ type: "scratch.shot.set", patch: { prompt: "试一下这条链路" } });
   await waitNew(
@@ -463,28 +600,97 @@ try {
     mark,
     "试一下前的提示词快照",
   );
+
+  // I1. 常驻助手开了管道 → 试一下经管道触发，不另起 capture-now 进程
+  writeControl({ pipeTrigger: true, sendJpeg: true });
+  await restartResident();
+  await until(() => helperLines().some((l) => l.t === "pipe-listening"), 10000, "替身管道开始监听");
+  const pipeMark = helperLines().length;
+  const startsBeforePipe = helperStarts().length;
+  const piBeforePipe = piLines().length;
+  send({ type: "scratch.shot.test" });
+  await expectUntil(
+    () =>
+      helperLines()
+        .slice(pipeMark)
+        .some((l) => l.t === "pipe-trigger" || l.t === "post"),
+    15000,
+    "常驻管道收到触发",
+    "试一下经常驻命名管道触发",
+  );
+  await expectUntil(
+    () => piHasPrompt(piBeforePipe, "试一下这条链路", "image/jpeg"),
+    20000,
+    "管道触发的 JPEG 截图进随手问",
+    "常驻助手上传的 JPEG（image/jpeg）进到随手问",
+  );
+  check(
+    !helperStarts()
+      .slice(startsBeforePipe)
+      .some((s) => s.mode === "capture-now"),
+    "管道触发没有再拉起一次性 -CaptureNow 进程",
+  );
+
+  // I2. 截屏/上传失败事件：PWC_SHOT_EVENT 经桥转给本机页面
+  writeControl({ pipeTrigger: true, captureFailMessage: "上传被拒绝（HTTP 403）：桥拒绝了截图" });
+  mark = seen.length;
+  const failBeforeCount = helperLines().filter((l) => l.t === "capture-fail-injected").length;
+  send({ type: "scratch.shot.test" });
+  const capErr = await expectUntil(
+    async () => {
+      const hit = seen.slice(mark).find((m) => m.type === "scratch.shot.error" && m.field === "capture");
+      if (hit) return hit;
+      void failBeforeCount;
+      return null;
+    },
+    15000,
+    "截屏失败事件推到本机页面",
+    "截屏失败推给本机页面 scratch.shot.error(field=capture)",
+  );
+  check(String(capErr?.code ?? "").includes("HTTP 403"), `失败原因带 HTTP 403（${capErr?.code}）`);
+  clearControl();
+  await restartResident();
+
+  // I3. 不支持管道（替身不开 pipeTrigger）→ 回退一次性 -CaptureNow
   const testMark = helperStarts().length;
   const piBeforeTry = piLines().length;
   send({ type: "scratch.shot.test" });
-  await until(
+  await expectUntil(
     () =>
       helperStarts()
         .slice(testMark)
         .some((s) => s.mode === "capture-now"),
     15000,
     "试一下拉起一次性助手",
+    "管道不可用时回退拉起一次性截屏助手",
   );
-  check(true, "试一下触发了一次性截屏助手");
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforeTry)
-        .some((l) => l.t === "prompt" && l.text === "试一下这条链路" && l.images?.includes("image/png")),
+  await expectUntil(
+    () => piHasPrompt(piBeforeTry, "试一下这条链路", "image/png"),
     20000,
     "试一下的截图进了随手问",
+    "试一下的截图走完整条链路",
   );
-  check(true, "试一下的截图走完整条链路");
 
+  // I4. 框选途中关开关：一次性 -CaptureNow 延迟上传期间关开关 → 子进程被杀、图不进 pi、已上传回 409
+  writeControl({ captureDelayMs: 1200 });
+  const piBeforeCancel = piLines().length;
+  send({ type: "scratch.shot.test" });
+  await until(
+    () => helperStarts().some((s) => s.mode === "capture-now" && s.at > Date.now() - 4000),
+    10000,
+    "框选途中的一次性子进程已起",
+  );
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: false } });
+  await waitStatus((m) => m.config?.enabled === false && m.status?.state === "off", mark, "框选途中关闭", 10000);
+  await sleep(1600);
+  check(!piHasPrompt(piBeforeCancel, "试一下这条链路"), "框选途中关开关后截图不进随手问");
+  clearControl();
+  mark = seen.length;
+  send({ type: "scratch.shot.set", patch: { enabled: true } });
+  await waitStatus((m) => m.config?.enabled === true && m.status?.state === "running", mark, "恢复开关 running", 10000);
+
+  // I5. 常驻启动失败与点试一下重试
   fs.writeFileSync(FAIL_FILE, "fail");
   mark = seen.length;
   send({ type: "scratch.shot.set", patch: { enabled: false } });
@@ -497,7 +703,7 @@ try {
   const retryMark = helperStarts().length;
   const piBeforeRetry = piLines().length;
   send({ type: "scratch.shot.test" });
-  await until(
+  await expectUntil(
     () =>
       helperStarts()
         .slice(retryMark)
@@ -507,13 +713,12 @@ try {
         .some((s) => s.mode === "capture-now"),
     20000,
     "试一下重试：重新拉起常驻助手 + 一次性截屏",
+    "失败后点试一下会重拉常驻并触发截屏",
   );
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforeRetry)
-        .some((l) => l.t === "prompt" && l.text === "试一下这条链路" && l.images?.includes("image/png")),
+  await expectUntil(
+    () => piHasPrompt(piBeforeRetry, "试一下这条链路", "image/png"),
     20000,
+    "重试后的截图进了随手问",
     "重试后的截图进了随手问",
   );
   const recovered = await waitSnapshot((s) => s.status?.state === "running", "重试后恢复运行", 10000).catch(() => null);
@@ -534,233 +739,59 @@ try {
   check(helperStarts().length > startsBeforeRestart, "桥启动时自动拉起助手");
   check(helperStarts().at(-1)?.hotkey === "Ctrl+Shift+S", "重启后助手仍拿保存的热键");
 
-  log("K. 没有页面连着：照样发进随手问，并走深链打开默认浏览器");
-  await stopBridge(); // 关掉唯一页面连接
-  // 为了继续验证，起桥但不要 WS：用 HTTP 登录拿 cookie 不需要页面连着
-  bridgeLog = "";
-  bridge = spawn(process.execPath, [DIST], {
-    cwd: REPO,
-    env: {
-      ...cleanEnv(),
-      PI_WEB_STATE: STATE,
-      PI_WEB_PORT: String(PORT),
-      PI_WEB_HOST: "127.0.0.1",
-      PI_WEB_TUNNEL: "0",
-      PI_WEB_WHATS_NEW: "0",
-      PI_PEER: "0",
-      PI_WEB_ROOT: path.join(REPO, "web", "dist"),
-      PI_AGENT_DIR: AGENT,
-      PI_BIN: FAKE_PI,
-      FAKE_PI_LOG: PI_LOG,
-      PI_WEB_SCRATCH_SHOT_HELPER: FAKE_HELPER,
-      PI_WEB_SCRATCH_SHOT_OPEN: "0",
-      FAKE_SHOT_LOG: HELPER_LOG,
-      FAKE_SHOT_FAIL_FILE: FAIL_FILE,
-      FAKE_SHOT_CONTROL: CONTROL_FILE,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
-  bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
+  log("K. 没有页面连着：照样发进随手问，并走 ?scratch=1 深链（OPEN=0 不真开浏览器）");
+  const startsBeforeNoPage = helperStarts().length;
+  await stopBridge();
+  spawnBridgeProcess(bridgeEnv({ host: "127.0.0.1" }));
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up (no page)");
-  await until(() => helperStarts().length > 0 && helperLines().some((l) => l.t === "ready"), 20000, "无页面时助手就绪");
+  await until(
+    () => {
+      const fresh = helperStarts().slice(startsBeforeNoPage);
+      return fresh.length > 0 && helperLines().some((l) => l.t === "ready" && fresh.some((f) => f.pid === l.pid));
+    },
+    20000,
+    "无页面时新助手就绪",
+  );
+  await sleep(200);
   const tokenNoPage = helperToken();
   const piBeforeNoPage = piLines().length;
   const noPageCap = await postCapture(tokenNoPage);
-  check(noPageCap.status === 200 && noPageCap.body?.ok === true, "无页面时截屏仍被接受");
+  check(noPageCap.status === 200 && noPageCap.body?.ok === true, "无页面时截屏仍被接受", JSON.stringify(noPageCap));
   check(noPageCap.body?.focus === false, "无页面时 focus=false（不尝试聚焦浏览器窗口）");
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforeNoPage)
-        .some((l) => l.t === "prompt" && l.text === "试一下这条链路" && l.images?.includes("image/png")),
+  await expectUntil(
+    () => piHasPrompt(piBeforeNoPage, "试一下这条链路", "image/png"),
     30000,
     "无页面时截图仍发进随手问",
+    "没有页面连着也照样把图发进随手问",
   );
-  check(true, "没有页面连着也照样把图发进随手问");
-  await until(() => /scratch=1|scratch-shot/i.test(bridgeLog), 5000, "桥日志记下深链动作").catch(() => {});
-  check(/scratch=1/.test(bridgeLog), "桥走了 ?scratch=1 深链（日志里可见）");
+  await expectUntil(
+    () => bridgeLog.includes(`http://127.0.0.1:${PORT}/?scratch=1`),
+    8000,
+    "桥日志记下完整 ?scratch=1 深链 URL",
+    `深链 URL 是 http://127.0.0.1:${PORT}/?scratch=1`,
+  );
+  // `/focus-miss` 端点同样走深链
+  bridgeLog = "";
+  const fm = await fetch(`${BASE}/api/scratch-shot/focus-miss`, {
+    method: "POST",
+    headers: { "x-pwc-shot-token": tokenNoPage },
+  });
+  check(fm.status === 200, "POST /api/scratch-shot/focus-miss 带 token 回 200");
+  await expectUntil(
+    () => bridgeLog.includes(`http://127.0.0.1:${PORT}/?scratch=1`),
+    5000,
+    "focus-miss 触发深链",
+    "focus-miss 也触发 ?scratch=1 深链",
+  );
 
   log("L. 页面：方案 A 设置小 dialog、录制器、试一下、待发带与 ?scratch=1 深链");
-  await stopBridge();
-  fs.rmSync(path.join(STATE, "scratch-shot.json"), { force: true });
-  await startBridge();
-  const { chromium } = await loadPlaywright();
-  pwBrowser = await chromium.launch();
-  const ctx = await pwBrowser.newContext({ viewport: { width: 1280, height: 860 }, locale: "zh-CN" });
-  const [ckName, ckValue] = cookie.split("=");
-  await ctx.addCookies([{ name: ckName ?? "", value: ckValue ?? "", domain: "127.0.0.1", path: "/" }]);
-  const page = await ctx.newPage();
-  const pageErrors = [];
-  page.on("pageerror", (e) => pageErrors.push(String(e)));
-  await page.goto(BASE, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".topbar", { timeout: 20000 });
-  await page.locator('[data-act="scratch"]').click();
-  await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });
-  const shotBtn = page.locator(".scratch-shot-btn");
-  check(await shotBtn.isVisible(), "随手问顶栏出现「截屏」小按钮");
-  await shotBtn.click();
-  await page.waitForSelector(".scratch-shot-pop", { state: "visible", timeout: 10000 });
-  const pillText = async () => (await page.locator(".ss-pill-text").textContent()) ?? "";
-  await until(async () => (await pillText()) === "已关闭", 10000, "默认关闭状态行");
-  check(true, "小 dialog 默认显示已关闭");
-  const switchOn = () => page.locator(".ss-switch").evaluate((node) => node.classList.contains("on"));
-  check(!(await switchOn()), "开关默认关闭");
-  check(await page.locator(".ss-prompt-input").isDisabled(), "关闭时提示词输入禁用");
-  check(await page.locator(".ss-try").isDisabled(), "关闭时试一下禁用");
-
-  const startsUi = helperStarts().length;
-  await page.locator(".ss-switch").click();
-  await until(async () => (await pillText()) === "运行中", 10000, "开启后的运行中状态");
-  check(helperStarts().length > startsUi, "页面开开关后桥拉起助手");
-  check(await page.locator(".ss-prompt-input").isEnabled(), "开启后提示词可编辑");
-
-  await page.locator(".ss-rec-btn").click();
-  await page.keyboard.press("a");
-  await until(
-    async () => ((await page.locator(".ss-val .ss-hint.danger").textContent()) ?? "").includes("至少一个修饰键"),
-    5000,
-    "无修饰键被拒",
-  );
-  check(true, "录制器拒绝缺修饰键");
-  const startsBeforeRec = helperStarts().length;
-  await page.keyboard.press("Control+Shift+S");
-  await until(
-    () => helperStarts().length > startsBeforeRec && helperStarts().at(-1)?.hotkey === "Ctrl+Shift+S",
-    10000,
-    "录新热键后助手重启",
-  );
-  await until(async () => (await pillText()) === "运行中", 10000, "新热键生效状态");
-  check((await page.locator(".scratch-shot-pop").innerText()).includes("Ctrl"), "界面显示新的热键键帽");
-
-  fs.writeFileSync(CONTROL_FILE, JSON.stringify({ occupied: "Ctrl+Shift+S" }));
-  await page.locator(".ss-switch").click();
-  await until(async () => (await pillText()) === "已关闭", 10000, "关闭状态");
-  await page.locator(".ss-switch").click();
-  await until(async () => (await pillText()) === "运行中 · 已回退", 10000, "撞键回退状态");
-  check((await page.locator(".ss-notice").innerText()).includes("Ctrl+Alt+U"), "撞键回退提示写明实际生效键");
-  fs.rmSync(CONTROL_FILE, { force: true });
-
-  const promptInput = page.locator(".ss-prompt-input");
-  await promptInput.fill("UI 改的提示词");
-  await waitSnapshot((s) => s.config?.prompt === "UI 改的提示词", "页面改提示词保存到桥", 10000);
-  check(true, "提示词改动保存到桥");
-
-  const tryStarts = helperStarts().length;
-  const piBeforeUiTry = piLines().length;
-  await page.locator(".ss-try").click();
-  await until(
-    () =>
-      helperStarts()
-        .slice(tryStarts)
-        .some((s) => s.mode === "capture-now"),
-    10000,
-    "试一下触发一次性助手",
-  );
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforeUiTry)
-        .some((l) => l.t === "prompt" && l.text === "UI 改的提示词" && l.images?.includes("image/png")),
-    20000,
-    "试一下从页面走完整条链路",
-  );
-  check(true, "试一下按钮走真实截图链路");
-
-  fs.writeFileSync(FAIL_FILE, "fail");
-  await page.locator(".ss-switch").click();
-  await until(async () => (await pillText()) === "已关闭", 10000, "失败前关闭");
-  await page.locator(".ss-switch").click();
-  await until(async () => (await pillText()) === "启动失败", 10000, "助手失败状态行");
-  check((await page.locator(".ss-notice.danger").innerText()).includes("启动失败"), "助手失败原因显示在提示条");
-  fs.rmSync(FAIL_FILE, { force: true });
-  const retryUiStarts = helperStarts().length;
-  const piBeforeUiRetry = piLines().length;
-  await page.locator(".ss-try").click();
-  await until(
-    () =>
-      helperStarts()
-        .slice(retryUiStarts)
-        .some((s) => s.mode === "capture-now"),
-    20000,
-    "页面试一下重试",
-  );
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforeUiRetry)
-        .some((l) => l.t === "prompt" && l.text === "UI 改的提示词" && l.images?.includes("image/png")),
-    20000,
-    "重试后页面收到截图问",
-  );
-  await until(async () => (await pillText()) === "运行中", 10000, "重试恢复运行中");
-  check(true, "失败后点试一下会重试并恢复运行");
-
-  const uiScratchMark = seen.length;
-  send({ type: "scratch.open" });
-  const uiScratch = await waitNew((m) => m.type === "scratch", uiScratchMark, "UI 测试的随手问快照", 20000);
-  const sidUi = uiScratch.sessionId;
-  await waitScratchIdle(sidUi, "页面回合空闲");
-  await page.locator(".scratch-pause").click();
-  await until(async () => (await page.locator(".scratch-state").textContent()) === "已暂停", 10000, "页面暂停随手问");
-  const piBeforeUiPaused = piLines().length;
-  const pausedCap = await postCapture(helperToken());
-  check(pausedCap.status === 200, "暂停时从页面截屏被接受");
-  await page.waitForSelector(".scratch-shot-pending", { state: "visible", timeout: 10000 });
-  const pendingText = (await page.locator(".scratch-shot-pending").innerText()).replace(/\s+/g, " ");
-  check(pendingText.includes("1 张截图待发"), `待发带说明待发数量（${pendingText}）`);
-  check((await page.locator(".ss-pending-thumb").count()) === 1, "待发带显示缩略图");
-  await page.locator(".scratch-pause").click();
-  await page.waitForSelector(".scratch-shot-pending", { state: "hidden", timeout: 15000 });
-  await until(
-    () =>
-      piLines()
-        .slice(piBeforeUiPaused)
-        .some((l) => l.t === "prompt" && l.text === "UI 改的提示词" && l.images?.includes("image/png")),
-    20000,
-    "点开始后待发截图发出",
-  );
-  check(true, "页面点开始后待发截图自动发出且待发带隐藏");
-
-  await waitScratchIdle(sidUi, "UI 排队测试前空闲");
-  const uiStayMark = piLines().length;
-  send({ type: "prompt", sessionId: sidUi, text: "STAY UI 忙时" });
-  await until(
-    () =>
-      piLines()
-        .slice(uiStayMark)
-        .some((l) => l.t === "run-start" && String(l.text).startsWith("STAY")),
-    20000,
-    "UI 测试的 STAY 轮开始",
-  );
-  const queuedCap = await postCapture(helperToken());
-  check(queuedCap.status === 200, "忙时从页面截屏被接受");
-  await page.waitForSelector(".scratch-shot-queued", { state: "visible", timeout: 10000 });
-  const queuedText = ((await page.locator(".scratch-shot-queued").innerText()) ?? "").replace(/\s+/g, " ");
-  check(queuedText.includes("已排队"), `排队提示写明已排队（${queuedText}）`);
-  await until(
-    () =>
-      piLines()
-        .slice(uiStayMark)
-        .some((l) => l.t === "prompt" && l.text === "UI 改的提示词" && l.images?.includes("image/png")),
-    30000,
-    "排队截图在 STAY 轮结束后发出",
-  );
-  check(true, "忙时页面显示排队提示，轮完自动发出");
-  await waitScratchIdle(sidUi, "UI 排队回合收尾");
-
-  await page.goto(`${BASE}/?scratch=1`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });
-  check(!page.url().includes("scratch="), "?scratch=1 应用后被从地址栏抹掉");
-  check(true, "深链 ?scratch=1 直接打开随手问抽屉");
-  check(pageErrors.length === 0, "页面无未捕获异常", pageErrors.slice(0, 2).join(" | "));
-  await ctx.close();
+  await runScratchShotUi(uiCtx);
 } catch (err) {
   failed += 1;
   console.error("FAIL:", err?.stack ?? err);
   if (bridgeLog) console.error("--- bridge log tail ---\n" + bridgeLog.slice(-2500));
 } finally {
-  await pwBrowser?.close().catch(() => {});
+  clearControl();
   await stopBridge().catch(() => {});
 }
 

@@ -1,0 +1,285 @@
+/**
+ * 截屏问（#1111）页面 UI 段（L 段）：真 Chromium 打开桥页面，验方案 A 设置小浮层、热键录制器、
+ * 试一下链路与失败回显、待发带、忙时排队提示和 `?scratch=1` 深链。
+ *
+ * 由 `bridge/tests/scratch-shot.mjs` 调用；没有 Playwright 或 `web/dist` 未构建时打印 SKIP 并正常返回。
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { REPO } from "../../tools/paths.mjs";
+import { loadPlaywright } from "../../tools/playwright.mjs";
+
+async function tryLoadChromium() {
+  try {
+    const { chromium } = await loadPlaywright();
+    return chromium;
+  } catch (err) {
+    console.log(
+      `  --   SKIP L 段：未找到可用的 Playwright / Chromium（${String(err?.message ?? err).split("\n")[0]}）`,
+    );
+    return null;
+  }
+}
+
+export async function runScratchShotUi(c) {
+  const { check, sleep, until, expectUntil } = c;
+  if (!fs.existsSync(path.join(REPO, "web", "dist", "index.html"))) {
+    console.log("  --   SKIP L 段：web/dist 尚未构建（先 npm run build:web 可启用 UI 段）");
+    return;
+  }
+  const chromium = await tryLoadChromium();
+  if (!chromium) return;
+
+  await c.resetConfig();
+  const pageErrors = [];
+  const pillText = async (page) => (await page.locator(".ss-pill-text").textContent()) ?? "";
+
+  const browser = await chromium.launch();
+  try {
+    const bctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "zh-CN" });
+    const [ckName, ckValue] = c.cookie().split("=");
+    await bctx.addCookies([{ name: ckName ?? "", value: ckValue ?? "", domain: "127.0.0.1", path: "/" }]);
+    const page = await bctx.newPage();
+    page.on("pageerror", (e) => pageErrors.push(String(e)));
+    await page.goto(c.BASE, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".topbar", { timeout: 20000 });
+    await page.locator('[data-act="scratch"]').click();
+    await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });
+
+    const shotBtn = page.locator(".scratch-shot-btn");
+    check(await shotBtn.isVisible(), "随手问顶栏出现「截屏」小按钮");
+    await shotBtn.click();
+    await page.waitForSelector(".scratch-shot-pop", { state: "visible", timeout: 10000 });
+    await expectUntil(async () => (await pillText(page)) === "已关闭", 10000, "默认关闭状态行", "小浮层默认显示已关闭");
+    const switchOn = () => page.locator(".ss-switch").evaluate((node) => node.classList.contains("on"));
+    check(!(await switchOn()), "开关默认关闭");
+    check(await page.locator(".ss-prompt-input").isDisabled(), "关闭时提示词输入禁用");
+    check(await page.locator(".ss-try").isDisabled(), "关闭时试一下禁用");
+
+    const startsUi = c.helperStarts().length;
+    await page.locator(".ss-switch").click();
+    await expectUntil(
+      async () => (await pillText(page)) === "运行中",
+      10000,
+      "开启后的运行中状态",
+      "页面开开关后进入运行中",
+    );
+    check(c.helperStarts().length > startsUi, "页面开开关后桥拉起助手");
+    check(await page.locator(".ss-prompt-input").isEnabled(), "开启后提示词可编辑");
+
+    // 录制器：缺修饰键、多主键都拒且不提交；标点热键可录
+    await page.locator(".ss-rec-btn").click();
+    await page.keyboard.press("a");
+    await expectUntil(
+      async () => ((await page.locator(".ss-val .ss-hint.danger").textContent()) ?? "").includes("至少一个修饰键"),
+      5000,
+      "无修饰键被拒",
+      "录制器拒绝缺修饰键",
+    );
+
+    // 录制器在「松开唯一主键」时就会提交合法组合，所以多主键必须两键同时按住（按 Ctrl+U 不松再按 I）
+    const startsBeforeMulti = c.helperStarts().length;
+    await page.keyboard.down("Control");
+    await page.keyboard.down("u");
+    await page.keyboard.press("i");
+    await sleep(150);
+    await page.keyboard.up("u");
+    await page.keyboard.up("Control");
+    const multiErr =
+      (await page
+        .locator(".ss-val .ss-hint.danger:visible")
+        .textContent()
+        .catch(() => "")) ?? "";
+    check(multiErr.includes("只能有一个主键"), `录制器拒绝多主键（${multiErr}）`);
+    check(c.helperStarts().length === startsBeforeMulti, "多主键被拒时不重启助手、不提交配置");
+
+    await page.keyboard.press("Control+Comma");
+    await expectUntil(
+      async () => (await c.fetchSnapshot()).config?.hotkey === "Ctrl+,",
+      10000,
+      "标点热键录制保存",
+      "录制器录下标点热键 Ctrl+, 并保存到桥",
+    );
+    check(
+      (await page.locator(".st-back:visible").count()) === 0,
+      "录制 Ctrl+, 不会误触主界面「打开设置」快捷键（stopImmediatePropagation）",
+    );
+
+    const startsBeforeRec = c.helperStarts().length;
+    await page.locator(".ss-rec-btn").click();
+    await page.keyboard.press("Control+Shift+S");
+    await expectUntil(
+      () => c.helperStarts().length > startsBeforeRec && c.helperStarts().at(-1)?.hotkey === "Ctrl+Shift+S",
+      10000,
+      "录新热键后助手重启",
+      "录 Ctrl+Shift+S 后助手以新热键重启",
+    );
+    await expectUntil(
+      async () => (await pillText(page)) === "运行中",
+      10000,
+      "新热键生效状态",
+      "新热键生效状态为运行中",
+    );
+    check((await page.locator(".scratch-shot-pop").innerText()).includes("Ctrl"), "界面显示新的热键键帽");
+
+    // 撞键回退文案
+    c.writeControl({ occupied: "Ctrl+Shift+S" });
+    await page.locator(".ss-switch").click();
+    await until(async () => (await pillText(page)) === "已关闭", 10000, "关闭状态");
+    await page.locator(".ss-switch").click();
+    await until(async () => (await pillText(page)) === "运行中 · 已回退", 10000, "撞键回退状态");
+    check((await page.locator(".ss-notice").innerText()).includes("Ctrl+Alt+U"), "撞键回退提示写明实际生效键");
+    c.clearControl();
+    await c.restartResident();
+
+    const promptInput = page.locator(".ss-prompt-input");
+    await promptInput.fill("UI 改的提示词");
+    await expectUntil(
+      () => c.waitSnapshot((s) => s.config?.prompt === "UI 改的提示词", "页面改提示词保存到桥", 10000),
+      10000,
+      "提示词保存",
+      "提示词改动保存到桥",
+    );
+
+    // 试一下：管道不可用走一次性，截图进 pi
+    const tryStarts = c.helperStarts().length;
+    const piBeforeUiTry = c.piLines().length;
+    await page.locator(".ss-try").click();
+    await expectUntil(
+      () =>
+        c
+          .helperStarts()
+          .slice(tryStarts)
+          .some((s) => s.mode === "capture-now"),
+      10000,
+      "试一下触发一次性助手",
+      "页面试一下触发一次性助手",
+    );
+    await expectUntil(
+      () => c.piHasPrompt(piBeforeUiTry, "UI 改的提示词", "image/png"),
+      20000,
+      "试一下从页面走完整条链路",
+      "试一下按钮走真实截图链路",
+    );
+
+    // 截屏失败事件在页面提示条显示，再次试一下成功即消
+    c.writeControl({ captureFailMessage: "上传被拒绝（HTTP 403）：模拟拒绝" });
+    await page.locator(".ss-try").click();
+    await expectUntil(
+      async () =>
+        (
+          (await page
+            .locator(".ss-notice.danger")
+            .innerText()
+            .catch(() => "")) || ""
+        ).includes("HTTP 403"),
+      15000,
+      "页面显示截屏失败原因",
+      "页面提示条显示截屏/上传失败原因（HTTP 403）",
+    );
+    c.clearControl();
+    const piBeforeUiTry2 = c.piLines().length;
+    await page.locator(".ss-try").click();
+    await expectUntil(
+      () => c.piHasPrompt(piBeforeUiTry2, "UI 改的提示词", "image/png"),
+      20000,
+      "失败后再试一次成功",
+      "失败后再次点试一下能成功发出",
+    );
+
+    // 常驻启动失败与页面试一下重试
+    fs.writeFileSync(c.FAIL_FILE, "fail");
+    await page.locator(".ss-switch").click();
+    await until(async () => (await pillText(page)) === "已关闭", 10000, "失败前关闭");
+    await page.locator(".ss-switch").click();
+    await until(async () => (await pillText(page)) === "启动失败", 10000, "助手失败状态行");
+    check((await page.locator(".ss-notice.danger").innerText()).includes("启动失败"), "助手失败原因显示在提示条");
+    fs.rmSync(c.FAIL_FILE, { force: true });
+    const retryUiStarts = c.helperStarts().length;
+    const piBeforeUiRetry = c.piLines().length;
+    await page.locator(".ss-try").click();
+    await expectUntil(
+      () =>
+        c
+          .helperStarts()
+          .slice(retryUiStarts)
+          .some((s) => s.mode === "capture-now"),
+      20000,
+      "页面试一下重试",
+      "失败后页面试一下会重试",
+    );
+    await expectUntil(
+      () => c.piHasPrompt(piBeforeUiRetry, "UI 改的提示词", "image/png"),
+      20000,
+      "重试后页面收到截图问",
+      "重试后页面收到截图问",
+    );
+    await expectUntil(async () => (await pillText(page)) === "运行中", 10000, "重试恢复运行中", "重试后恢复运行中");
+
+    // 待发带
+    const uiScratchMark = c.seenLength();
+    c.send({ type: "scratch.open" });
+    const uiScratch = await c.waitNew((m) => m.type === "scratch", uiScratchMark, "UI 测试的随手问快照", 20000);
+    const sidUi = uiScratch.sessionId;
+    await c.waitScratchIdle(sidUi, "页面回合空闲");
+    await page.locator(".scratch-pause").click();
+    await until(async () => (await page.locator(".scratch-state").textContent()) === "已暂停", 10000, "页面暂停随手问");
+    const piBeforeUiPaused = c.piLines().length;
+    const pausedCap = await c.postCapture(c.helperToken());
+    check(pausedCap.status === 200, "暂停时从页面截屏被接受");
+    await page.waitForSelector(".scratch-shot-pending", { state: "visible", timeout: 10000 });
+    const pendingText = (await page.locator(".scratch-shot-pending").innerText()).replace(/\s+/g, " ");
+    check(pendingText.includes("1 张截图待发"), `待发带说明待发数量（${pendingText}）`);
+    check((await page.locator(".ss-pending-thumb").count()) === 1, "待发带显示缩略图");
+    await page.locator(".scratch-pause").click();
+    await page.waitForSelector(".scratch-shot-pending", { state: "hidden", timeout: 15000 });
+    await expectUntil(
+      () => c.piHasPrompt(piBeforeUiPaused, "UI 改的提示词", "image/png"),
+      20000,
+      "点开始后待发截图发出",
+      "页面点开始后待发截图自动发出且待发带隐藏",
+    );
+
+    // 忙时排队提示
+    await c.waitScratchIdle(sidUi, "UI 排队测试前空闲");
+    const uiStayMark = c.piLines().length;
+    c.send({ type: "prompt", sessionId: sidUi, text: "STAY UI 忙时" });
+    await until(
+      () =>
+        c
+          .piLines()
+          .slice(uiStayMark)
+          .some((l) => l.t === "run-start" && String(l.text).startsWith("STAY")),
+      20000,
+      "UI 测试的 STAY 轮开始",
+    );
+    const queuedCap = await c.postCapture(c.helperToken());
+    check(queuedCap.status === 200, "忙时从页面截屏被接受");
+    await page.waitForSelector(".scratch-shot-queued", { state: "visible", timeout: 10000 });
+    const queuedText = ((await page.locator(".scratch-shot-queued").innerText()) ?? "").replace(/\s+/g, " ");
+    check(queuedText.includes("已排队"), `排队提示写明已排队（${queuedText}）`);
+    await expectUntil(
+      () => c.piHasPrompt(uiStayMark, "UI 改的提示词", "image/png"),
+      30000,
+      "排队截图在 STAY 轮结束后发出",
+      "忙时页面显示排队提示，轮完自动发出",
+    );
+    await c.waitScratchIdle(sidUi, "UI 排队回合收尾");
+
+    await page.goto(`${c.BASE}/?scratch=1`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });
+    check(!page.url().includes("scratch="), "?scratch=1 应用后被从地址栏抹掉");
+    check(await page.locator(".scratch-sheet").isVisible(), "深链 ?scratch=1 直接打开随手问抽屉");
+    check(pageErrors.length === 0, "页面无未捕获异常", pageErrors.slice(0, 2).join(" | "));
+  } catch (err) {
+    check(
+      false,
+      "L 段 UI 流程执行完成",
+      String(err?.message ?? err)
+        .replace(/\s+/g, " ")
+        .slice(0, 900),
+    );
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}

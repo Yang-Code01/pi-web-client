@@ -13,14 +13,19 @@ import "./scratch-shot.css";
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { pushEscLayer } from "./modal.ts";
+import { setKeyCaptureActive } from "./key-capture.ts";
 import { tr } from "./i18n/index.ts";
 import {
-  HOTKEY_FALLBACKS,
+  DEFAULT_HOTKEY,
   MAX_PROMPT_LENGTH,
-  keyFromKeyboardEvent,
-  normalizeHotkey,
+  hotkeyCandidates,
+  hotkeyRecordLive,
+  initialHotkeyRecord,
+  normalizePrompt,
   parseScratchShotConfig,
+  reduceHotkeyRecord,
   type HotkeyFailure,
+  type HotkeyRecordState,
   type PromptFailure,
   type ScratchShotImage,
   type ScratchShotPendingView,
@@ -180,13 +185,17 @@ export class ScratchShot {
   private pendingEl: HTMLElement | null = null;
   private queuedEl: HTMLElement | null = null;
   private recording = false;
+  private readonly recToken = Symbol("scratch-shot-rec");
   private recordLive = "";
   private recordError = "";
+  private recordState: HotkeyRecordState = initialHotkeyRecord();
   private fieldError: FieldError | null = null;
   private tryTimer = 0;
   private queuedTimer = 0;
   private promptTimer = 0;
   private promptDraft: string | null = null;
+  private sentPromptDraft: string | null = null;
+  private captureError = "";
 
   constructor(host: ScratchShotHost) {
     this.host = host;
@@ -196,7 +205,8 @@ export class ScratchShot {
     this.buttonEl.title = tr("截屏问设置");
     this.buttonEl.append(icon("shot", { size: 14 }), this.labelEl);
     this.buttonEl.onclick = () => this.toggleDialog();
-    window.addEventListener("keydown", (ev) => this.onRecordKey(ev), true);
+    window.addEventListener("keydown", (ev) => this.onRecordKey(ev, "down"), true);
+    window.addEventListener("keyup", (ev) => this.onRecordKey(ev, "up"), true);
   }
 
   /** 挂进随手问顶栏的那颗小按钮。 */
@@ -213,6 +223,8 @@ export class ScratchShot {
       return true;
     }
     if (type === "scratch.shot.ask") {
+      this.captureError = "";
+      if (this.dialog) this.dialog.tryMsg.textContent = "";
       this.host.openScratch();
       this.paintPending();
       if (msg.queued === true && msg.paused !== true) this.showQueuedHint();
@@ -224,6 +236,12 @@ export class ScratchShot {
         this.paint();
       } else if (msg.field === "prompt") {
         this.fieldError = { field: "prompt", code: toPromptFailure(msg.code) };
+        this.sentPromptDraft = null;
+        this.paint();
+      } else if (msg.field === "capture") {
+        this.captureError = typeof msg.code === "string" && msg.code.trim() ? msg.code.trim() : tr("未知原因");
+        window.clearTimeout(this.tryTimer);
+        if (this.dialog) this.dialog.tryMsg.textContent = "";
         this.paint();
       }
       return true;
@@ -238,7 +256,10 @@ export class ScratchShot {
     this.recording = false;
     this.recordLive = "";
     this.recordError = "";
+    this.recordState = initialHotkeyRecord();
     this.promptDraft = null;
+    this.sentPromptDraft = null;
+    this.captureError = "";
     window.clearTimeout(this.tryTimer);
     window.clearTimeout(this.queuedTimer);
     if (this.queuedEl) this.queuedEl.hidden = true;
@@ -274,6 +295,7 @@ export class ScratchShot {
     this.recording = false;
     this.recordError = "";
     this.recordLive = "";
+    this.recordState = initialHotkeyRecord();
     const wasOpen = this.open;
     this.escPop?.();
     this.escPop = null;
@@ -285,12 +307,10 @@ export class ScratchShot {
   }
 
   private applySnapshot(next: ScratchShotSnapshot): void {
-    const prevPrompt = this.snapshot?.config.prompt;
     this.snapshot = next;
-    this.fieldError = null;
-    if (this.promptDraft !== null) {
-      const trimmed = this.promptDraft.trim();
-      if (next.config.prompt === trimmed || next.config.prompt === prevPrompt) this.promptDraft = null;
+    if (this.promptDraft !== null && this.sentPromptDraft !== null && next.config.prompt === this.sentPromptDraft) {
+      this.promptDraft = null;
+      this.sentPromptDraft = null;
     }
     if (!next.platformSupported || !next.config.enabled) this.recording = false;
     this.paint();
@@ -317,6 +337,9 @@ export class ScratchShot {
     }
     if (snap.config.enabled && snap.status.state === "error") {
       return { tone: "danger", text: snap.status.error || tr("截屏助手启动失败") };
+    }
+    if (snap.config.enabled && this.captureError) {
+      return { tone: "danger", text: tr("截屏失败：{p1}", { p1: this.captureError }) };
     }
     if (isFallback(snap) && snap.status.actualHotkey) {
       return {
@@ -352,16 +375,20 @@ export class ScratchShot {
   }
 
   private closeDialog(): void {
-    if (this.promptDraft !== null) {
-      const draft = this.promptDraft;
-      this.promptDraft = null;
-      window.clearTimeout(this.promptTimer);
-      this.host.send({ type: "scratch.shot.set", patch: { prompt: draft } });
-    }
     window.clearTimeout(this.promptTimer);
+    if (this.promptDraft !== null) {
+      const checked = normalizePrompt(this.promptDraft);
+      this.promptDraft = null;
+      if (checked.ok && checked.prompt !== this.snapshot?.config.prompt) {
+        this.sentPromptDraft = checked.prompt;
+        this.host.send({ type: "scratch.shot.set", patch: { prompt: checked.prompt } });
+      }
+    }
     this.recording = false;
+    setKeyCaptureActive(this.recToken, false);
     this.recordError = "";
     this.recordLive = "";
+    this.recordState = initialHotkeyRecord();
     this.open = false;
     this.buttonEl.classList.remove("on");
     if (this.dialog) this.dialog.root.hidden = true;
@@ -370,6 +397,7 @@ export class ScratchShot {
   }
 
   private paint(): void {
+    setKeyCaptureActive(this.recToken, this.recording);
     const dlg = this.dialog;
     this.paintPending();
     if (!dlg) return;
@@ -385,7 +413,7 @@ export class ScratchShot {
     dlg.switchSub.textContent = supported ? tr("关闭时不启动助手、不注册热键") : tr("当前平台暂不支持");
     this.paintRecordLine(dlg);
     dlg.prompt.disabled = !enabled;
-    if (this.promptDraft === null) dlg.prompt.value = snap?.config.prompt ?? "";
+    dlg.prompt.value = this.promptDraft ?? snap?.config.prompt ?? "";
     dlg.promptCount.textContent = tr("{p1} 字", { p1: dlg.prompt.value.length });
     this.paintErrors(dlg);
     const notice = this.noticeModel();
@@ -434,9 +462,9 @@ export class ScratchShot {
 
   private paintErrors(dlg: DialogEls): void {
     this.paintHotkeyError(dlg);
-    dlg.hotkeyInfo.textContent = tr("撞键回退 {p1} → {p2} · 改完立即重注册", {
-      p1: HOTKEY_FALLBACKS[0] ?? "",
-      p2: HOTKEY_FALLBACKS[1] ?? "",
+    const fallbacks = hotkeyCandidates(this.snapshot?.config.hotkey ?? DEFAULT_HOTKEY).slice(1);
+    dlg.hotkeyInfo.textContent = tr("撞键回退顺序：{p1} · 改完立即重注册", {
+      p1: fallbacks.join(" → "),
     });
     const promptErr = this.fieldError?.field === "prompt" ? promptErrorText(this.fieldError.code) : "";
     dlg.promptErr.hidden = !promptErr;
@@ -555,6 +583,7 @@ export class ScratchShot {
     const snap = this.snapshot;
     if (!snap?.platformSupported) return;
     const next = !snap.config.enabled;
+    this.captureError = "";
     snap.config.enabled = next;
     this.fieldError = null;
     if (!next) this.recording = false;
@@ -567,6 +596,7 @@ export class ScratchShot {
     this.recording = true;
     this.recordError = "";
     this.recordLive = "";
+    this.recordState = initialHotkeyRecord();
     this.fieldError = null;
     this.paint();
   }
@@ -575,64 +605,71 @@ export class ScratchShot {
     this.recording = false;
     this.recordError = "";
     this.recordLive = "";
+    this.recordState = initialHotkeyRecord();
     this.paint();
   }
 
-  private onRecordKey(ev: KeyboardEvent): void {
+  private onRecordKey(ev: KeyboardEvent, kind: "down" | "up"): void {
     if (!this.recording) return;
     ev.preventDefault();
-    ev.stopPropagation();
-    if (ev.key === "Escape") {
+    // 监听挂在 window capture：主界面快捷键（Ctrl+, 设置、Ctrl+K 搜索…）也挂在 window capture，
+    // 同目标上的 stopPropagation 拦不住它们（会边录热键边弹出设置窗），必须用 stopImmediatePropagation。
+    ev.stopImmediatePropagation();
+    if (kind === "down" && ev.key === "Escape") {
       this.cancelRecording();
       return;
     }
-    const mods: string[] = [];
-    if (ev.ctrlKey) mods.push("Ctrl");
-    if (ev.altKey) mods.push("Alt");
-    if (ev.shiftKey) mods.push("Shift");
-    if (ev.metaKey) mods.push("Meta");
-    const main = keyFromKeyboardEvent(ev.key) ?? "";
-    if (!main) {
-      this.recordLive = mods.join("+");
-      this.paint();
-      return;
+    const step = reduceHotkeyRecord(this.recordState, {
+      kind,
+      key: ev.key,
+      id: ev.code || ev.key,
+      ctrlKey: ev.ctrlKey,
+      altKey: ev.altKey,
+      shiftKey: ev.shiftKey,
+      metaKey: ev.metaKey,
+      repeat: ev.repeat,
+    });
+    this.recordState = step.state;
+    if (step.submit) {
+      this.recording = false;
+      this.recordLive = "";
+      this.recordError = "";
+      this.fieldError = null;
+      if (this.snapshot) this.snapshot.config.hotkey = step.submit;
+      this.host.send({ type: "scratch.shot.set", patch: { hotkey: step.submit } });
+    } else {
+      this.recordLive = hotkeyRecordLive(step.state);
+      this.recordError = step.state.error ? hotkeyErrorText(step.state.error) : "";
     }
-    if (!mods.length) {
-      this.recordLive = main;
-      this.recordError = hotkeyErrorText("modifier");
-      this.paint();
-      return;
-    }
-    const combo = [...mods, main].join("+");
-    this.recordLive = combo;
-    const checked = normalizeHotkey(combo);
-    if (!checked.ok) {
-      this.recordError = hotkeyErrorText(checked.code);
-      this.paint();
-      return;
-    }
-    this.recording = false;
-    this.recordLive = "";
-    this.recordError = "";
-    this.fieldError = null;
-    if (this.snapshot) this.snapshot.config.hotkey = checked.hotkey;
-    this.host.send({ type: "scratch.shot.set", patch: { hotkey: checked.hotkey } });
     this.paint();
   }
 
   private onPromptInput(prompt: HTMLTextAreaElement): void {
     this.promptDraft = prompt.value;
-    if (this.dialog) this.dialog.promptCount.textContent = tr("{p1} 字", { p1: prompt.value.length });
+    if (this.fieldError?.field === "prompt") {
+      this.fieldError = null;
+      this.paint();
+    } else if (this.dialog) {
+      this.dialog.promptCount.textContent = tr("{p1} 字", { p1: prompt.value.length });
+    }
     window.clearTimeout(this.promptTimer);
     this.promptTimer = window.setTimeout(() => {
       const draft = this.promptDraft;
       if (draft === null) return;
+      const checked = normalizePrompt(draft);
+      if (!checked.ok) {
+        this.fieldError = { field: "prompt", code: checked.code };
+        this.paint();
+        return;
+      }
+      this.sentPromptDraft = checked.prompt;
       this.host.send({ type: "scratch.shot.set", patch: { prompt: draft } });
     }, 350);
   }
 
   private onTry(): void {
     if (!this.fieldsEnabled()) return;
+    this.captureError = "";
     this.host.send({ type: "scratch.shot.test" });
     const dlg = this.dialog;
     if (!dlg) return;
