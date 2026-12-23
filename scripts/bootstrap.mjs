@@ -300,7 +300,10 @@ function installProjectDeps(record) {
     if (!fs.existsSync(path.join(dir, "package.json"))) continue;
     if (CHECK) continue;
     step(`  → ${name} 的依赖…`);
-    const r = runNpm(["install", "--prefix", dir, "--no-audit", "--no-fund"], { timeout: 30 * 60_000 });
+    // 不要从仓库根用 `--prefix <子包>`：npm 10（Node 22 自带）会因此把根包当成子包的
+    // `file:..` 依赖写进去，并再跑一遍根包的 postinstall（bootstrap）→ 无限递归（D618）。
+    // 以子包为 cwd 执行则只装子包自己的依赖。
+    const r = runNpm(["install", "--no-audit", "--no-fund"], { cwd: dir, timeout: 30 * 60_000 });
     if (r.code !== 0) {
       const why = tail(r, 3);
       record.error ??= `${name} 的依赖装不上：${why}`;
