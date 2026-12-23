@@ -1,0 +1,2138 @@
+<!doctype html>
+<!--
+  ⚠️ 一次性原型（PROTOTYPE，用完丢，不进 main）。
+  问题：随手问里新增的「截图问」小入口点开后，设置小 dialog 应该长成什么样？
+  三个结构不同的方向放在同一页，?variant=A|B|C 切换，底部浮条 ‹ ›（或 ← →）换变体。
+  不是产品代码：不接线、不发请求、不落盘；所有状态只活在内存里。
+  材质 / 尺寸抄自 web/src/theme-tokens.css、mac-base.css、styles.css 的随手问那段。
+-->
+<html lang="zh-CN" data-theme="mac-light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>原型 · 随手问「截图问」设置小 dialog（三变体）</title>
+    <style>
+      /* ---------------------------------------------------------------- tokens（抄自 theme-tokens.css） */
+      :root {
+        --bg: #f5f5f7;
+        --sunken: #ececef;
+        --panel: #fff;
+        --panel-2: #f2f2f4;
+        --panel-3: #e8e8ed;
+        --line: #dedee3;
+        --line-soft: #ebebef;
+        --line-strong: #c7c7cc;
+        --line-lit: #aeaeb2;
+        --text: #1d1d1f;
+        --dim: #515154;
+        --faint: #636366;
+        --dot-idle: var(--faint);
+        --accent: #007aff;
+        --accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
+        --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff);
+        --accent-dim: #dbeaff;
+        --accent-ink: #fff;
+        --ok: #248a3d;
+        --ok-bg: #eaf7ee;
+        --ok-dim: #bfe6c9;
+        --warn: #b25000;
+        --warn-bg: #fff6e5;
+        --warn-dim: #f5d9a6;
+        --danger: #d70015;
+        --danger-bg: #fff0f1;
+        --danger-dim: #f7c6cb;
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+        --dur-1: 140ms;
+        --dur-2: 180ms;
+        --mac-scrim-strong: rgba(0, 0, 0, 0.22);
+        --mac-shadow-window: 0 18px 60px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.1);
+        --mac-shadow-menu: 0 8px 26px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
+        --mac-glass-strong: rgba(252, 252, 254, 0.86);
+        --mac-glass-line: rgba(0, 0, 0, 0.09);
+        --mac-blur: blur(22px) saturate(160%);
+        color-scheme: light;
+      }
+      :root[data-theme="mac-dark"] {
+        --bg: #1c1c1e;
+        --sunken: #161618;
+        --panel: #232325;
+        --panel-2: #2c2c2e;
+        --panel-3: #343436;
+        --line: #38383a;
+        --line-soft: #2e2e30;
+        --line-strong: #48484a;
+        --line-lit: #5a5a5e;
+        --text: #f5f5f7;
+        --dim: #b8b8bd;
+        --faint: #a1a1a6;
+        --dot-idle: var(--line-strong);
+        --accent: #0a84ff;
+        --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
+        --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
+        --accent-dim: #1d3a5c;
+        --accent-ink: #04202b;
+        --ok: #30d158;
+        --ok-bg: #102a18;
+        --ok-dim: #1f4a2c;
+        --warn: #ffd60a;
+        --warn-bg: #2b2508;
+        --warn-dim: #4a400f;
+        --danger: #ff453a;
+        --danger-bg: #33100f;
+        --danger-dim: #5e1f1b;
+        --mac-scrim-strong: rgba(0, 0, 0, 0.45);
+        --mac-shadow-window: 0 18px 60px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+        --mac-shadow-menu: 0 8px 26px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+        --mac-glass-strong: rgba(40, 40, 44, 0.86);
+        --mac-glass-line: rgba(255, 255, 255, 0.1);
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        font: 13px/1.5 var(--sans);
+        color: var(--text);
+        background: var(--bg);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      svg.ico {
+        width: 15px;
+        height: 15px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* ---------------------------------------------------------------- 假应用外壳（背景，被随手问的遮罩压暗） */
+      #app {
+        height: 100%;
+        display: grid;
+        grid-template-rows: auto 1fr;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 46px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .title {
+        font-size: 15px;
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      .tb-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 8px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--dim);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .tb-btn.on {
+        background: var(--accent-bg);
+        border-color: var(--accent-dim);
+        color: var(--accent);
+      }
+      .tb-grow {
+        flex: 1;
+      }
+      .app-main {
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 236px minmax(0, 1fr) 280px;
+      }
+      .sidebar {
+        border-right: 1px solid var(--line);
+        background: var(--panel-2);
+        padding: 10px;
+        overflow: hidden;
+      }
+      .side-new {
+        width: 100%;
+        padding: 7px 8px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        font-size: 12px;
+        text-align: left;
+      }
+      .side-sec {
+        margin: 14px 4px 4px;
+        font-size: 11px;
+        color: var(--faint);
+      }
+      .side-row {
+        padding: 7px 8px;
+        border-radius: 8px;
+        margin-bottom: 3px;
+        border: 1px solid transparent;
+      }
+      .side-row.active {
+        background: var(--panel);
+        border-color: var(--accent-dim);
+      }
+      .side-row b {
+        display: block;
+        font-weight: 500;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .side-row small {
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .chat-col {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+      }
+      .chat-head {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line-soft);
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .chat-head b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .chat-body {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        padding: 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .msg {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        max-width: 92%;
+      }
+      .msg .who {
+        font: 11px/1 var(--mono);
+        color: var(--faint);
+      }
+      .msg .bub {
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      .msg.user {
+        align-self: flex-end;
+      }
+      .msg.user .bub {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: transparent;
+      }
+      .msg.assistant .bub {
+        background: var(--panel);
+      }
+      .msg ul {
+        margin: 4px 0 0;
+        padding-left: 18px;
+      }
+      .composer {
+        margin: 0 20px 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel);
+        padding: 8px 10px;
+        color: var(--faint);
+        font-size: 12px;
+      }
+      .right-col {
+        border-left: 1px solid var(--line);
+        background: var(--panel-2);
+        padding: 10px;
+      }
+      .rp-tabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid var(--line-soft);
+        padding-bottom: 8px;
+      }
+      .rp-tab {
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .rp-tab.on {
+        background: var(--panel);
+        border: 1px solid var(--line-soft);
+        color: var(--text);
+      }
+      .rp-card {
+        margin-top: 10px;
+        padding: 10px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--panel);
+        font-size: 12px;
+      }
+
+      /* ---------------------------------------------------------------- 随手问（右侧满高抽屉，照 styles.css 那段） */
+      .scratch-back {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: var(--mac-scrim-strong);
+        backdrop-filter: blur(2px);
+        display: flex;
+        justify-content: flex-end;
+      }
+      .scratch-sheet {
+        position: relative;
+        width: min(620px, 100vw);
+        height: 100%;
+        max-height: 100%;
+        background: var(--panel);
+        border-left: 1px solid var(--line);
+        box-shadow: var(--mac-shadow-window);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .sheet-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 16px 8px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .sheet-title {
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .scratch-state {
+        font: 11px/1 var(--mono);
+        color: var(--faint);
+      }
+      .grow {
+        flex: 1;
+      }
+      .btn {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-size: 13px;
+        cursor: pointer;
+        transition:
+          background var(--dur-1),
+          border-color var(--dur-1),
+          transform var(--dur-1);
+      }
+      .btn:hover {
+        border-color: var(--line-strong);
+        background: var(--accent-bg);
+      }
+      .btn:active {
+        transform: translateY(1px);
+      }
+      .btn.primary {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: transparent;
+        font-weight: 500;
+      }
+      .btn.primary:hover {
+        background: var(--accent-hover);
+      }
+      .btn.ghost {
+        background: transparent;
+      }
+      .btn.small {
+        padding: 4px 9px;
+        font-size: 11px;
+        border-radius: 7px;
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .scratch-head .btn {
+        flex: none;
+      }
+      .scratch-model-chip {
+        padding: 4px 8px;
+        font-size: 11px;
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .scratch-close {
+        padding: 4px 8px;
+        min-width: 28px;
+      }
+      .shot-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 8px;
+        font-size: 11px;
+        border-radius: 7px;
+      }
+      .shot-btn.on {
+        background: var(--accent-bg);
+        border-color: var(--accent-dim);
+        color: var(--accent);
+      }
+      .scratch-hint {
+        padding: 4px 16px 8px;
+        font-size: 11px;
+        color: var(--faint);
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .scratch-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px 16px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        align-content: start;
+      }
+      .sc-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+      }
+      .sc-who {
+        font: 11px/1 var(--mono);
+        color: var(--faint);
+      }
+      .sc-text {
+        font-size: 13px;
+        line-height: 1.62;
+        color: var(--text);
+      }
+      .sc-user .sc-text {
+        background: var(--panel-2);
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        padding: 8px;
+      }
+      .sc-user .sc-text p {
+        margin: 0;
+        white-space: pre-wrap;
+      }
+      .msg-images {
+        margin-top: 6px;
+        display: flex;
+        gap: 6px;
+      }
+      .msg-image {
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+        background: var(--panel-2);
+      }
+      .msg-image svg {
+        display: block;
+        width: 104px;
+        height: 64px;
+      }
+      .sc-twoline {
+        font: 11px/1.5 var(--mono);
+        color: var(--faint);
+        padding-left: 2px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .sc-text.md p {
+        margin: 0 0 8px;
+      }
+      .sc-text.md p:last-child {
+        margin-bottom: 0;
+      }
+      .sc-text.md ul {
+        margin: 4px 0 8px;
+        padding-left: 18px;
+      }
+      .scratch-foot {
+        border-top: 1px solid var(--line);
+        padding: 8px 16px 12px;
+        display: grid;
+        gap: 8px;
+        justify-items: end;
+      }
+      .sc-input-wrap {
+        width: 100%;
+        display: flex;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .sc-input {
+        width: 100%;
+        min-height: 34px;
+        border: 0;
+        background: transparent;
+        padding: 8px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--faint);
+      }
+      .sc-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+      }
+      .sc-hint {
+        font-size: 11px;
+        color: var(--faint);
+        flex: 1;
+        text-align: right;
+      }
+
+      /* ---------------------------------------------------------------- dialog layer（三种变体共用外层） */
+      .dialog-layer {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        pointer-events: none;
+      }
+      .dialog-layer > * {
+        pointer-events: auto;
+      }
+      .dlg-scrim {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(620px, 100vw);
+        background: rgba(0, 0, 0, 0.16);
+        backdrop-filter: blur(1px);
+        pointer-events: auto;
+      }
+      .dlg-center-wrap {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        right: 0;
+        width: min(620px, 100vw);
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+      }
+      .dlg-center-wrap.top {
+        align-items: start;
+        justify-items: center;
+        padding-top: 62px;
+      }
+      .dlg-center-wrap > * {
+        pointer-events: auto;
+      }
+      .dlg {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--mac-shadow-menu);
+        overflow: hidden;
+        color: var(--text);
+      }
+      .dlg-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px 8px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .dlg-title {
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .dlg-x {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--faint);
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        font-size: 14px;
+      }
+      .dlg-x:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+      .dlg-x svg {
+        width: 13px;
+        height: 13px;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 7px 2px 6px;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.4;
+        white-space: nowrap;
+        border: 1px solid transparent;
+      }
+      .status-pill i.dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        display: inline-block;
+      }
+      .status-pill.ok {
+        color: var(--ok);
+        background: var(--ok-bg);
+        border-color: var(--ok-dim);
+      }
+      .status-pill.warn {
+        color: var(--warn);
+        background: var(--warn-bg);
+        border-color: var(--warn-dim);
+      }
+      .status-pill.danger {
+        color: var(--danger);
+        background: var(--danger-bg);
+        border-color: var(--danger-dim);
+      }
+      .status-pill.idle {
+        color: var(--faint);
+        background: var(--panel-2);
+        border-color: var(--line-soft);
+      }
+      .notice {
+        margin: 10px 14px 0;
+        padding: 7px 9px;
+        border-radius: 8px;
+        font-size: 11px;
+        line-height: 1.55;
+        border: 1px solid var(--warn-dim);
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .notice.danger {
+        border-color: var(--danger-dim);
+        background: var(--danger-bg);
+        color: var(--danger);
+      }
+      .notice.info {
+        border-color: var(--line);
+        background: var(--panel-2);
+        color: var(--dim);
+      }
+      .field-hint {
+        font-size: 11px;
+        color: var(--faint);
+        line-height: 1.5;
+      }
+      .field-hint.warn {
+        color: var(--warn);
+      }
+      .field-hint.danger {
+        color: var(--danger);
+      }
+      .field-hint.ok {
+        color: var(--ok);
+      }
+      .switch {
+        position: relative;
+        flex: none;
+        width: 38px;
+        height: 22px;
+        padding: 0;
+        border-radius: 999px;
+        border: 1px solid var(--line-strong);
+        background: var(--panel-3);
+        cursor: pointer;
+        transition:
+          background var(--dur-1),
+          border-color var(--dur-1);
+      }
+      .switch .knob {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--panel);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+        transition: transform var(--dur-1) var(--ease);
+      }
+      .switch.on {
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+      .switch.on .knob {
+        transform: translateX(16px);
+      }
+      .switch:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .switch.big {
+        width: 54px;
+        height: 32px;
+      }
+      .switch.big .knob {
+        top: 3px;
+        left: 3px;
+        width: 24px;
+        height: 24px;
+      }
+      .switch.big.on .knob {
+        transform: translateX(22px);
+      }
+      .switch:focus-visible,
+      .btn:focus-visible,
+      .dlg-x:focus-visible,
+      .pal-row-main:focus-visible {
+        outline: 2px solid var(--accent-dim);
+        outline-offset: 2px;
+      }
+      kbd,
+      .kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 6px;
+        border: 1px solid var(--line);
+        border-bottom-color: var(--line-strong);
+        border-radius: 5px;
+        background: var(--panel-2);
+        font: 11px/1 var(--mono);
+        color: var(--text);
+      }
+      .keycaps {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .ksep {
+        color: var(--faint);
+        font: 11px/1 var(--mono);
+      }
+      textarea.prompt-input {
+        width: 100%;
+        resize: none;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-2);
+        color: var(--text);
+        padding: 7px 8px;
+        font: 12px/1.55 var(--sans);
+        outline: none;
+      }
+      textarea.prompt-input:focus {
+        border-color: var(--accent-dim);
+        background: var(--panel);
+      }
+      textarea.prompt-input:disabled {
+        opacity: 0.5;
+      }
+      .disabled-zone {
+        opacity: 0.55;
+      }
+      .disabled-zone .btn,
+      .disabled-zone textarea {
+        cursor: not-allowed;
+      }
+
+      /* ---------------------------------------------------------------- A：顶栏锚定浮层 */
+      .dlg.popover {
+        position: fixed;
+        top: 54px;
+        right: 18px;
+        width: 372px;
+        max-width: calc(100vw - 28px);
+        box-shadow: var(--mac-shadow-menu);
+      }
+      .dlg.popover .dlg-head {
+        padding: 10px 12px 9px;
+      }
+      .pop-lead {
+        padding: 10px 14px 2px;
+        font-size: 12px;
+        color: var(--dim);
+        line-height: 1.5;
+      }
+      .pop-body {
+        padding: 6px 14px 12px;
+        display: grid;
+        gap: 10px;
+      }
+      .switch-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 10px;
+        border: 1px solid var(--line-soft);
+        border-radius: 9px;
+        background: var(--panel-2);
+      }
+      .switch-row b {
+        display: block;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .switch-row small {
+        display: block;
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--faint);
+      }
+      .field-row {
+        display: grid;
+        grid-template-columns: 64px minmax(0, 1fr);
+        gap: 8px;
+        align-items: start;
+      }
+      .field-row.col {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 5px;
+      }
+      .field-label {
+        font-size: 11px;
+        color: var(--faint);
+        padding-top: 4px;
+      }
+      .field-row.col .field-label {
+        padding-top: 0;
+      }
+      .rec-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .rec-box {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 7px;
+        border-radius: 7px;
+        border: 1px dashed var(--accent);
+        background: var(--accent-bg);
+        font-size: 11px;
+        color: var(--accent);
+      }
+      .rec-box .keycaps kbd {
+        background: var(--panel);
+      }
+      .pop-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 14px 11px;
+        border-top: 1px solid var(--line-soft);
+      }
+      .pop-foot .try-msg {
+        flex: 1;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--faint);
+        line-height: 1.35;
+      }
+      .pop-foot .try-msg.ok {
+        color: var(--ok);
+      }
+      .pop-foot .try-msg.warn {
+        color: var(--warn);
+      }
+      .pop-foot .try-msg.danger {
+        color: var(--danger);
+      }
+
+      /* ---------------------------------------------------------------- B：居中状态优先 modal */
+      .dlg.modal {
+        width: 404px;
+        max-width: calc(100vw - 28px);
+      }
+      .hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 20px 14px;
+      }
+      .hero-ico {
+        width: 38px;
+        height: 38px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        border: 1px solid var(--line-soft);
+        display: grid;
+        place-items: center;
+        color: var(--dim);
+      }
+      .hero-ico svg {
+        width: 19px;
+        height: 19px;
+      }
+      .hero-state {
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .hero-sub {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: var(--faint);
+        line-height: 1.45;
+        text-align: center;
+      }
+      .hero-sub .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--faint);
+        flex: none;
+      }
+      .hero-sub.ok {
+        color: var(--ok);
+      }
+      .hero-sub.ok .dot {
+        background: var(--ok);
+      }
+      .hero-sub.warn {
+        color: var(--warn);
+      }
+      .hero-sub.warn .dot {
+        background: var(--warn);
+      }
+      .hero-sub.danger {
+        color: var(--danger);
+      }
+      .hero-sub.danger .dot {
+        background: var(--danger);
+      }
+      .modal-cards {
+        padding: 0 16px 14px;
+        display: grid;
+        gap: 8px;
+      }
+      .modal-card {
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--panel-2);
+        padding: 10px 11px;
+        display: grid;
+        gap: 8px;
+      }
+      .modal-card-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .modal-lbl {
+        font-size: 11px;
+        color: var(--faint);
+      }
+      .modal-card .field-hint {
+        margin-top: -2px;
+      }
+      .modal-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px 12px;
+        border-top: 1px solid var(--line-soft);
+      }
+      .modal-foot .try-msg {
+        flex: 1;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--faint);
+        text-align: center;
+        line-height: 1.35;
+      }
+      .modal-foot .try-msg.ok {
+        color: var(--ok);
+      }
+      .modal-foot .try-msg.warn {
+        color: var(--warn);
+      }
+      .modal-foot .try-msg.danger {
+        color: var(--danger);
+      }
+
+      /* ---------------------------------------------------------------- C：命令面板式（list-first） */
+      .dlg.palette {
+        width: 384px;
+        max-width: calc(100vw - 28px);
+      }
+      .pal-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 12px 8px;
+      }
+      .pal-title {
+        font: 11px/1 var(--mono);
+        letter-spacing: 0.04em;
+        color: var(--faint);
+        text-transform: uppercase;
+      }
+      .pal-statusline {
+        padding: 0 14px 9px;
+        font-size: 11px;
+        color: var(--dim);
+        line-height: 1.45;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .pal-statusline.warn {
+        color: var(--warn);
+      }
+      .pal-statusline.danger {
+        color: var(--danger);
+      }
+      .pal-rows {
+        padding: 6px;
+        display: grid;
+        gap: 2px;
+      }
+      .pal-row {
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .pal-row.toggle {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 8px;
+      }
+      .pal-row.toggle:hover {
+        background: var(--panel-2);
+      }
+      .pal-row-main {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 8px;
+        border: 0;
+        background: transparent;
+        border-radius: 9px;
+        text-align: left;
+        cursor: pointer;
+      }
+      .pal-row-main:hover {
+        background: var(--panel-2);
+      }
+      .pal-row.expanded {
+        background: var(--panel-2);
+      }
+      .pal-row.expanded .pal-row-main {
+        background: transparent;
+      }
+      .pal-row.action {
+        display: flex;
+        flex-direction: row;
+      }
+      .pal-row.action .pal-row-main {
+        cursor: pointer;
+      }
+      .pal-row.action.disabled .pal-row-main {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .pal-ico {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        border: 1px solid var(--line-soft);
+        background: var(--panel);
+        display: grid;
+        place-items: center;
+        color: var(--dim);
+        flex: none;
+      }
+      .pal-txt {
+        flex: 1;
+        min-width: 0;
+      }
+      .pal-t {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text);
+      }
+      .pal-s {
+        font-size: 11px;
+        color: var(--faint);
+        line-height: 1.4;
+        margin-top: 1px;
+      }
+      .pal-val {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: none;
+      }
+      .pal-row.toggle .switch {
+        margin-left: auto;
+      }
+      .pal-expand {
+        padding: 0 10px 10px 46px;
+        display: grid;
+        gap: 7px;
+        border-top: 1px solid var(--line-soft);
+        padding-top: 8px;
+        margin: 0 8px 8px 8px;
+      }
+      .pal-expand .rec-line {
+        margin-top: 2px;
+      }
+      .pal-foot {
+        padding: 8px 14px 10px;
+        border-top: 1px solid var(--line-soft);
+        font-size: 11px;
+        color: var(--faint);
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .pal-foot .try-msg.ok {
+        color: var(--ok);
+      }
+      .pal-foot .try-msg.warn {
+        color: var(--warn);
+      }
+      .pal-foot .try-msg.danger {
+        color: var(--danger);
+      }
+
+      /* ---------------------------------------------------------------- 原型控件（明显不属于产品 UI） */
+      .proto-controls {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+        border-radius: 10px;
+        background: rgba(17, 17, 20, 0.88);
+        color: #f5f5f7;
+        border: 1px dashed rgba(255, 255, 255, 0.35);
+        font-size: 11px;
+        max-width: 340px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+      }
+      .proto-controls .pc-title {
+        font-family: var(--mono);
+        font-size: 10px;
+        opacity: 0.7;
+        letter-spacing: 0.04em;
+      }
+      .proto-controls .pc-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .proto-controls button {
+        padding: 3px 7px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.08);
+        color: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .proto-controls button.on {
+        background: var(--accent);
+        border-color: transparent;
+        color: #fff;
+      }
+      .proto-switcher {
+        position: fixed;
+        left: 50%;
+        bottom: 12px;
+        transform: translateX(-50%);
+        z-index: 100;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 7px;
+        border-radius: 999px;
+        background: rgba(17, 17, 20, 0.92);
+        color: #f5f5f7;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        font-size: 12px;
+      }
+      .proto-switcher button {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        border: 0;
+        background: rgba(255, 255, 255, 0.12);
+        color: #f5f5f7;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        font-size: 15px;
+        line-height: 1;
+      }
+      .proto-switcher button:hover {
+        background: rgba(255, 255, 255, 0.22);
+      }
+      .proto-switcher .sw-label {
+        padding: 0 4px;
+        white-space: nowrap;
+      }
+      .proto-switcher .sw-label b {
+        font-family: var(--mono);
+      }
+      .proto-switcher .sw-hint {
+        font-size: 10px;
+        opacity: 0.55;
+        padding-right: 4px;
+      }
+      @media (max-width: 760px) {
+        .app-main {
+          grid-template-columns: 1fr;
+        }
+        .sidebar,
+        .right-col {
+          display: none;
+        }
+        .dlg.popover {
+          right: 10px;
+          top: 50px;
+        }
+        .proto-controls {
+          max-width: calc(100vw - 24px);
+        }
+        .proto-switcher {
+          bottom: 64px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="topbar">
+        <span class="title">pi</span>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg
+          >文件管理器
+        </button>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="14" rx="2" />
+            <path d="M7 9l3 2.5L7 14M12 14h5" /></svg
+          >终端
+        </button>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h9" /></svg>记录
+        </button>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24">
+            <circle cx="9" cy="8" r="3" />
+            <path d="M3 19a6 6 0 0 1 12 0M16 6a3 3 0 0 1 0 6M18 19a5 5 0 0 0-3-4.6" /></svg
+          >内网通
+        </button>
+        <button class="tb-btn on">
+          <svg class="ico" viewBox="0 0 24 24">
+            <path d="M4 8h16v10H4zM8 12h8M8 15h5" />
+            <path d="M12 4v4" /></svg
+          >随手问
+        </button>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>Jira
+        </button>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M3 7l9 6 9-6" /></svg
+          >邮箱
+        </button>
+        <span class="tb-grow"></span>
+        <button class="tb-btn">
+          <svg class="ico" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="app-main">
+        <aside class="sidebar">
+          <button class="side-new">＋ 开新会话</button>
+          <div class="side-sec">pi-web-client</div>
+          <div class="side-row active"><b>截图链路并进随手问</b><small>运行中 · 刚刚</small></div>
+          <div class="side-row"><b>台前调度横幅重建</b><small>完成 · 2 小时前</small></div>
+          <div class="side-row"><b>热部署静默失败排查</b><small>完成 · 昨天</small></div>
+          <div class="side-sec">ai-study</div>
+          <div class="side-row"><b>screenshot-ask 评审</b><small>完成 · 昨天</small></div>
+          <div class="side-row"><b>日语短文生成流程</b><small>待命 · 周一</small></div>
+        </aside>
+
+        <main class="chat-col">
+          <div class="chat-head"><b>截图链路并进随手问</b><span>·</span><span>读 / 写</span></div>
+          <div class="chat-body">
+            <div class="msg user">
+              <div class="who">我</div>
+              <div class="bub">
+                把 screenshot-ask 的截屏链路并进随手问：全局热键框选 → 自动带图 + 默认提示词发进随手问。不要 Electron。
+              </div>
+            </div>
+            <div class="msg assistant">
+              <div class="who">pi · DeepSeek-V4.1-Flash</div>
+              <div class="bub">
+                可以，Windows 用 PowerShell 常驻小助手做 RegisterHotKey + WPF overlay 就够；macOS 先缓一缓。规格已经发到
+                issue #1111。
+                <ul>
+                  <li>配置存桥状态目录</li>
+                  <li>小 dialog 要能开关、录热键、改提示词、试一下</li>
+                  <li>忙时排队、暂停拦住</li>
+                </ul>
+              </div>
+            </div>
+            <div class="msg user">
+              <div class="who">我</div>
+              <div class="bub">先看看那个设置小 dialog 怎么摆最顺。</div>
+            </div>
+          </div>
+          <div class="composer">Enter 发送 · Shift+Enter 换行 · 粘贴图片或文件</div>
+        </main>
+
+        <aside class="right-col">
+          <div class="rp-tabs">
+            <span class="rp-tab on">需要你</span><span class="rp-tab">执行</span><span class="rp-tab">浏览器</span>
+          </div>
+          <div class="rp-card">
+            <b>需要你</b>
+            <div style="margin-top: 6px; color: var(--faint)">等待确认：把改动提交并开 PR</div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 随手问（现有 dialog，原型里一直开着用来做宿主） -->
+      <div class="scratch-back" role="presentation">
+        <div class="scratch-sheet" role="dialog" aria-label="随手问">
+          <div class="sheet-head scratch-head">
+            <span class="sheet-title">随手问</span>
+            <span class="scratch-state">就绪</span>
+            <span class="grow"></span>
+            <button class="btn ghost scratch-model-chip" type="button">DeepSeek-V4.1-Flash · high ▾</button>
+            <button class="btn ghost shot-btn" id="shotBtn" type="button" title="截图问设置">
+              <svg class="ico" viewBox="0 0 24 24">
+                <path
+                  d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"
+                />
+                <rect x="9" y="9" width="6" height="6" rx="1" /></svg
+              >截屏
+            </button>
+            <button class="btn ghost small" type="button">清空</button>
+            <button class="btn ghost small" type="button">暂停</button>
+            <button class="btn ghost small scratch-close" type="button" aria-label="关闭">×</button>
+          </div>
+          <div class="scratch-hint">
+            不进会话列表 · 不带上下文 · 不改本机（能读文件、能联网查） · 桥重启会清空随手问
+          </div>
+          <div class="scratch-list">
+            <div class="sc-row sc-user">
+              <div class="sc-who">我</div>
+              <div class="sc-text">
+                <p>识别截图内容，然后向用户提问下一步指定。</p>
+                <div class="msg-images">
+                  <button class="msg-image" type="button" title="点击查看大图" aria-label="消息里的图片 1">
+                    <svg viewBox="0 0 208 128">
+                      <rect width="208" height="128" fill="#eef2f8" />
+                      <rect x="18" y="18" width="172" height="92" rx="6" fill="#fff" stroke="#c9d1de" />
+                      <rect x="18" y="18" width="172" height="14" rx="6" fill="#f3f5f9" />
+                      <circle cx="28" cy="25" r="2.5" fill="#ff5f57" />
+                      <circle cx="36" cy="25" r="2.5" fill="#febc2e" />
+                      <circle cx="44" cy="25" r="2.5" fill="#28c840" />
+                      <rect x="30" y="42" width="70" height="7" rx="3" fill="#2f7cf6" opacity=".65" />
+                      <rect x="30" y="56" width="118" height="5" rx="2" fill="#9aa4b5" />
+                      <rect x="30" y="66" width="96" height="5" rx="2" fill="#c0c8d6" />
+                      <rect x="30" y="82" width="44" height="14" rx="4" fill="#ffe9e9" stroke="#f3b6b6" />
+                      <rect x="38" y="87" width="28" height="4" rx="2" fill="#d64a4a" />
+                      <rect x="150" y="42" width="24" height="7" rx="3" fill="#28c840" opacity=".55" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="sc-row sc-assistant">
+              <div class="sc-twoline">
+                <svg class="ico" viewBox="0 0 24 24" style="width: 13px; height: 13px">
+                  <path d="M14.5 5.5a4 4 0 0 0-5.6 5.6L4 16v4h4l4.9-4.9a4 4 0 0 0 5.6-5.6l-2.6 2.6-2.4-2.4z" /></svg
+                >read ×1
+              </div>
+              <div class="sc-who">随手问 · DeepSeek-V4.1-Flash</div>
+              <div class="sc-text md">
+                <p>这张截图里是一个带红色标记的报错条，上面还写着蓝色标题。你想让我先看哪一块？</p>
+                <ul>
+                  <li>先看上面蓝色标题对应的页面 / 模块；</li>
+                  <li>还是先看下面红色报错条里那句报错？</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="scratch-foot">
+            <div class="sc-input-wrap"><div class="sc-input">Enter 发送 · Shift+Enter 换行</div></div>
+            <div class="sc-actions">
+              <button class="btn ghost small" type="button" aria-label="添加图片">
+                <svg class="ico" viewBox="0 0 24 24">
+                  <path d="M20 11.5 11.5 20a5 5 0 0 1-7-7L13 4.5a3.5 3.5 0 0 1 5 5L9.5 18a2 2 0 0 1-3-3l8-8" />
+                </svg>
+              </button>
+              <span class="sc-hint"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 设置小 dialog 的挂载层 -->
+      <div id="dialogLayer" class="dialog-layer"></div>
+    </div>
+
+    <!-- 原型控制（明显不属于产品 UI） -->
+    <div class="proto-controls" aria-label="原型控制">
+      <div class="pc-title">原型控制 · 看不同状态（不是产品 UI）</div>
+      <div class="pc-row" id="scenarioChips"></div>
+      <div class="pc-row">
+        <button type="button" id="themeToggle">深色</button
+        ><span style="opacity: 0.65; padding: 3px 2px">点击按钮开关 / 录键 / 试一下也会真实改状态</span>
+      </div>
+    </div>
+
+    <!-- 变体切换浮条 -->
+    <div class="proto-switcher" aria-label="原型变体切换">
+      <button type="button" id="prevVariant" title="上一个变体 (←)">‹</button>
+      <span class="sw-label"><b id="variantKey">A</b> · <span id="variantName">顶栏锚定浮层</span></span>
+      <button type="button" id="nextVariant" title="下一个变体 (→)">›</button>
+      <span class="sw-hint">← →</span>
+    </div>
+
+    <script>
+      /* ------------------------------------------------------------------ 纯状态（原型用，内存里） */
+      const VARIANTS = {
+        A: "顶栏锚定浮层",
+        B: "居中状态优先 modal",
+        C: "命令面板式 list-first",
+      };
+      const HOTKEY_FALLBACKS = ["Ctrl+Alt+U", "Ctrl+Shift+Y"];
+      const DEFAULT_PROMPT = "识别截图内容，然后向用户提问下一步指定。";
+
+      const state = {
+        variant: "A",
+        open: true,
+        scenario: "off", // off | on | conflict | error | unsupported
+        enabled: false,
+        hotkey: "Ctrl+Shift+U",
+        prompt: DEFAULT_PROMPT,
+        recording: false,
+        recordError: "",
+        recordLive: "",
+        expandRow: null, // C 用：'hotkey' | 'prompt' | null
+        focusPrompt: false,
+        tryState: "", // '' | waiting | sent | failed | note
+        tryMsg: "",
+        flash: "",
+        flashTone: "",
+      };
+      let trySeq = 0;
+      let flashTimer = 0;
+
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const esc = (s) =>
+        String(s).replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+
+      function parseVariant() {
+        const v = new URLSearchParams(location.search).get("variant");
+        return v && VARIANTS[v] ? v : "A";
+      }
+      function writeVariantToUrl(variant) {
+        try {
+          const url = new URL(location.href);
+          url.searchParams.set("variant", variant);
+          history.replaceState(null, "", url);
+        } catch {
+          /* file:// 下某些浏览器不让换 query：ignore，浮条照样能切 */
+        }
+      }
+
+      /* ------------------------------------------------------------------ 状态派生 */
+      function statusInfo() {
+        if (state.scenario === "unsupported") {
+          return {
+            tone: "idle",
+            label: "仅 Windows",
+            detail: "这个功能首版只支持 Windows；macOS 暂缓，粘贴截图照旧可用。",
+          };
+        }
+        if (!state.enabled) {
+          return { tone: "idle", label: "已关闭", detail: "按热键截图的功能没有开启；不会启动助手，也不会注册热键。" };
+        }
+        if (state.scenario === "error") {
+          return { tone: "danger", label: "启动失败", detail: "PowerShell 助手启动失败：找不到脚本文件。" };
+        }
+        if (state.scenario === "conflict") {
+          return {
+            tone: "warn",
+            label: "运行中 · 已回退",
+            detail: "Ctrl+Shift+U 被占用，实际生效 Ctrl+Alt+U（回退候选：Ctrl+Alt+U → Ctrl+Shift+Y）。",
+          };
+        }
+        return { tone: "ok", label: "运行中", detail: `助手运行中 · 实际热键 ${state.hotkey}` };
+      }
+      function actualHotkey() {
+        if (state.scenario === "conflict") return "Ctrl+Alt+U";
+        return state.hotkey;
+      }
+      function fieldsEnabled() {
+        return state.enabled && state.scenario !== "unsupported";
+      }
+      function tryEnabled() {
+        return fieldsEnabled();
+      }
+      function pill(tone, label) {
+        return `<span class="status-pill ${tone}"><i class="dot"></i>${esc(label)}</span>`;
+      }
+      function keycaps(combo) {
+        return `<span class="keycaps">${String(combo)
+          .split("+")
+          .map((part) => `<kbd>${esc(part)}</kbd>`)
+          .join('<span class="ksep">+</span>')}</span>`;
+      }
+      const ICON = {
+        shot: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>',
+        key: '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 14h10"/></svg>',
+        text: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M12 7v10M9 17h6"/></svg>',
+        play: '<svg class="ico" viewBox="0 0 24 24"><path d="M8 5.5 18 12 8 18.5z"/></svg>',
+        close: '<svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+        gear: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>',
+      };
+      function tryLine(tone) {
+        if (!state.tryMsg) return "";
+        const t =
+          tone ||
+          (state.tryState === "sent"
+            ? "ok"
+            : state.tryState === "failed"
+              ? "danger"
+              : state.tryState === "note"
+                ? "warn"
+                : "");
+        return `<span class="try-msg ${t}">${esc(state.tryMsg)}</span>`;
+      }
+      function noticeHtml() {
+        if (state.flash) {
+          return `<div class="notice info">${esc(state.flash)}</div>`;
+        }
+        if (state.scenario === "conflict" && state.enabled) {
+          return `<div class="notice">Ctrl+Shift+U 被其他程序占用，已按回退链改用 <b>Ctrl+Alt+U</b>；点「试一下」可验证当前生效的键。</div>`;
+        }
+        if (state.scenario === "error") {
+          return `<div class="notice danger">PowerShell 助手启动失败：找不到脚本文件。开关关掉再打开，或点「试一下」重试。</div>`;
+        }
+        if (state.scenario === "unsupported") {
+          return `<div class="notice info">截图问首版只支持 Windows；macOS 先缓一缓，粘贴截图照旧可用。</div>`;
+        }
+        return "";
+      }
+
+      /* ------------------------------------------------------------------ 录制提示片段 */
+      function keycapsOrPlaceholder() {
+        if (state.recording) {
+          if (state.recordLive) return keycaps(state.recordLive);
+          return '<span class="field-hint">等你按下组合键…</span>';
+        }
+        return keycaps(state.hotkey);
+      }
+      /* ------------------------------------------------------------------ 变体 A：顶栏锚定浮层 */
+      function renderA() {
+        const st = statusInfo();
+        const en = fieldsEnabled();
+        return `
+    <div class="dlg popover" role="dialog" aria-label="截图问设置">
+      <div class="dlg-head">
+        <span class="dlg-title">截图问</span>
+        ${pill(st.tone, st.label)}
+        <span class="grow"></span>
+        <button class="dlg-x" type="button" data-act="close" aria-label="关闭">${ICON.close}</button>
+      </div>
+      <div class="pop-lead">在任意应用里按热键框选屏幕，自动带图发进随手问。</div>
+      <div class="pop-body">
+        <div class="switch-row">
+          <span><b>开启截图问</b><small>${state.scenario === "unsupported" ? "当前平台暂不支持" : "关闭时不启动助手、不注册热键"}</small></span>
+          <button class="switch ${state.enabled ? "on" : ""}" type="button" role="switch" aria-checked="${state.enabled}" data-act="toggle" ${state.scenario === "unsupported" ? "disabled" : ""}><span class="knob"></span></button>
+        </div>
+        <div class="${en ? "" : "disabled-zone"}">
+          <div class="field-row">
+            <span class="field-label">热键</span>
+            <div class="field-value">
+              <div class="rec-line">
+                ${keycapsOrPlaceholder()}
+                ${
+                  state.recording
+                    ? `<button class="btn small ghost" type="button" data-act="cancel-record">取消（Esc）</button>`
+                    : `<button class="btn small" type="button" data-act="record" ${en ? "" : "disabled"}>录制</button>`
+                }
+              </div>
+              ${state.recording && state.recordError ? `<div class="field-hint danger">${esc(state.recordError)}</div>` : ""}
+              <div class="field-hint ${state.scenario === "conflict" ? "warn" : ""}">${state.scenario === "conflict" ? "首选 Ctrl+Shift+U 被占用，实际生效 Ctrl+Alt+U<br>回退顺序 Ctrl+Alt+U → Ctrl+Shift+Y" : "撞键回退 Ctrl+Alt+U → Ctrl+Shift+Y<br>改完立即重新注册"}</div>
+            </div>
+          </div>
+          <div class="field-row col" style="margin-top:10px">
+            <span class="field-label">默认提示词 <span class="js-pcount" style="float:right;font-family:var(--mono);font-size:10px">${state.prompt.length} 字</span></span>
+            <textarea class="prompt-input js-prompt" rows="2" ${en ? "" : "disabled"} spellcheck="false">${esc(state.prompt)}</textarea>
+            <div class="field-hint">改后只影响之后的新截图</div>
+          </div>
+        </div>
+        ${noticeHtml()}
+      </div>
+      <div class="pop-foot">
+        <button class="btn small" type="button" data-act="try" ${tryEnabled() ? "" : "disabled"}>试一下</button>
+        ${tryLine()}
+        <span class="field-hint">Esc 关闭</span>
+      </div>
+    </div>`;
+      }
+
+      /* ------------------------------------------------------------------ 变体 B：居中状态优先 modal */
+      function renderB() {
+        const st = statusInfo();
+        const en = fieldsEnabled();
+        const isOn = state.enabled;
+        const heroSubTone =
+          st.tone === "ok" ? "ok" : st.tone === "warn" ? "warn" : st.tone === "danger" ? "danger" : "";
+        return `
+    <div class="dlg-scrim" data-act="close-scrim"></div>
+    <div class="dlg-center-wrap">
+      <div class="dlg modal" role="dialog" aria-label="截图问设置">
+        <div class="dlg-head">
+          <span class="dlg-title">截图问</span>
+          <span class="grow"></span>
+          <button class="dlg-x" type="button" data-act="close" aria-label="关闭">${ICON.close}</button>
+        </div>
+        <div class="hero">
+          <div class="hero-ico">${ICON.shot}</div>
+          <button class="switch big ${isOn ? "on" : ""}" type="button" role="switch" aria-checked="${isOn}" aria-label="开启截图问" data-act="toggle" ${state.scenario === "unsupported" ? "disabled" : ""}><span class="knob"></span></button>
+          <div class="hero-state">${isOn ? "已开启" : state.scenario === "unsupported" ? "仅 Windows" : "未开启"}</div>
+          <div class="hero-sub ${heroSubTone}"><i class="dot"></i><span>${esc(st.detail)}</span></div>
+        </div>
+        ${noticeHtml()}
+        <div class="modal-cards">
+          <div class="modal-card ${en ? "" : "disabled-zone"}">
+            <div class="modal-card-row">
+              <span class="modal-lbl">全局热键</span>
+              <button class="btn small" type="button" data-act="record" ${en && !state.recording ? "" : "disabled"}>${state.recording ? "录制中…" : "更改"}</button>
+            </div>
+            ${
+              state.recording
+                ? `<div class="rec-line"><span class="rec-box">按下新的组合键 ${keycapsOrPlaceholder()}</span><button class="btn small ghost" type="button" data-act="cancel-record">取消（Esc）</button></div>
+                 ${state.recordError ? `<div class="field-hint danger">${esc(state.recordError)}</div>` : ""}`
+                : `<div class="modal-card-row"><span>${keycaps(state.hotkey)}</span>${state.scenario === "conflict" ? `<span class="field-hint warn">实际 ${keycaps(actualHotkey())}</span>` : ""}</div>`
+            }
+            <div class="field-hint">默认 Ctrl+Shift+U；撞键回退 Ctrl+Alt+U → Ctrl+Shift+Y</div>
+          </div>
+          <div class="modal-card ${en ? "" : "disabled-zone"}">
+            <div class="modal-card-row">
+              <span class="modal-lbl">默认提示词</span>
+              <span class="field-hint"><span class="js-pcount">${state.prompt.length}</span> 字</span>
+            </div>
+            <textarea class="prompt-input js-prompt" rows="2" ${en ? "" : "disabled"} spellcheck="false">${esc(state.prompt)}</textarea>
+            <div class="field-hint">改后只影响之后的新截图</div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" type="button" data-act="try" ${tryEnabled() ? "" : "disabled"}>试一下</button>
+          ${tryLine()}
+          <button class="btn primary" type="button" data-act="finish">完成</button>
+        </div>
+      </div>
+    </div>`;
+      }
+
+      /* ------------------------------------------------------------------ 变体 C：命令面板式 */
+      function renderC() {
+        const st = statusInfo();
+        const en = fieldsEnabled();
+        const lineTone = st.tone === "warn" ? "warn" : st.tone === "danger" ? "danger" : "";
+        const hotOpen = state.expandRow === "hotkey" || state.recording;
+        const promptOpen = state.expandRow === "prompt";
+        return `
+    <div class="dlg-scrim" data-act="close-scrim"></div>
+    <div class="dlg-center-wrap top">
+      <div class="dlg palette" role="dialog" aria-label="截图问设置">
+        <div class="pal-head">
+          <span class="pal-title">截图问 · 设置</span>
+          ${pill(st.tone, st.label)}
+          <span class="grow"></span>
+          <button class="dlg-x" type="button" data-act="close" aria-label="关闭">${ICON.close}</button>
+        </div>
+        <div class="pal-statusline ${lineTone}">${esc(st.detail)}</div>
+        <div class="pal-rows">
+          <div class="pal-row toggle">
+            <div class="pal-ico">${ICON.gear}</div>
+            <div class="pal-txt">
+              <div class="pal-t">开启截图问</div>
+              <div class="pal-s">${state.scenario === "unsupported" ? "当前平台暂不支持" : "关闭时不启动助手、不注册热键"}</div>
+            </div>
+            <button class="switch ${state.enabled ? "on" : ""}" type="button" role="switch" aria-checked="${state.enabled}" data-act="toggle" ${state.scenario === "unsupported" ? "disabled" : ""}><span class="knob"></span></button>
+          </div>
+
+          <div class="pal-row ${hotOpen ? "expanded" : ""}">
+            <button class="pal-row-main" type="button" data-act="expand" data-row="hotkey" ${en ? "" : "disabled"}>
+              <div class="pal-ico">${ICON.key}</div>
+              <div class="pal-txt">
+                <div class="pal-t">热键</div>
+                <div class="pal-s">点开录制新键；撞键自动回退</div>
+              </div>
+              <span class="pal-val">${state.scenario === "conflict" ? keycaps(actualHotkey()) : keycaps(state.hotkey)}</span>
+            </button>
+            ${
+              hotOpen
+                ? `<div class="pal-expand">
+              ${
+                state.recording
+                  ? `<div class="rec-line"><span class="rec-box">请按下新的组合键 ${keycapsOrPlaceholder()}</span><button class="btn small ghost" type="button" data-act="cancel-record">取消（Esc）</button></div>
+                   ${state.recordError ? `<div class="field-hint danger">${esc(state.recordError)}</div>` : '<div class="field-hint">至少一个修饰键 + 一个单键；避开系统保留键。</div>'}`
+                  : `<div class="rec-line">${keycaps(state.hotkey)}<button class="btn small" type="button" data-act="record">重新录制</button></div>`
+              }
+              <div class="field-hint">回退链：Ctrl+Alt+U → Ctrl+Shift+Y</div>
+            </div>`
+                : ""
+            }
+            ${state.scenario === "conflict" ? `<div style="padding:0 10px 8px 46px"><div class="field-hint warn">Ctrl+Shift+U 被占用，实际生效 Ctrl+Alt+U</div></div>` : ""}
+          </div>
+
+          <div class="pal-row ${promptOpen ? "expanded" : ""}">
+            <button class="pal-row-main" type="button" data-act="expand" data-row="prompt" ${en ? "" : "disabled"}>
+              <div class="pal-ico">${ICON.text}</div>
+              <div class="pal-txt">
+                <div class="pal-t">默认提示词</div>
+                <div class="pal-s" id="palPromptPreview">${esc(state.prompt.length > 30 ? state.prompt.slice(0, 30) + "…" : state.prompt)}</div>
+              </div>
+              <span class="pal-val"><span class="field-hint">编辑</span></span>
+            </button>
+            ${
+              promptOpen
+                ? `<div class="pal-expand">
+              <textarea class="prompt-input js-prompt" rows="3" spellcheck="false">${esc(state.prompt)}</textarea>
+              <div class="field-hint">改后只影响之后的新截图 · <span class="js-pcount">${state.prompt.length}</span> 字</div>
+            </div>`
+                : ""
+            }
+          </div>
+
+          <div class="pal-row action ${tryEnabled() ? "" : "disabled"}">
+            <button class="pal-row-main" type="button" data-act="try" ${tryEnabled() ? "" : "disabled"}>
+              <div class="pal-ico">${ICON.play}</div>
+              <div class="pal-txt">
+                <div class="pal-t">试一下</div>
+                <div class="pal-s">${state.tryMsg ? esc(state.tryMsg) : "立刻跑一次真实截图链路，验证助手与热键"}</div>
+              </div>
+              <span class="pal-val field-hint">→</span>
+            </button>
+          </div>
+        </div>
+        ${noticeHtml()}
+        <div class="pal-foot">
+          <span>点击一行展开 / 开关；Esc 关闭</span>
+          <span>${state.flash ? esc(state.flash) : ""}</span>
+        </div>
+      </div>
+    </div>`;
+      }
+
+      /* ------------------------------------------------------------------ 渲染 + 交互 */
+      const dialogLayer = $("#dialogLayer");
+      const shotBtn = $("#shotBtn");
+
+      /** 模板字符串 → DOM 节点（不用 innerHTML，原型里的状态文字也一律先 esc）。 */
+      function nodesFromHtml(html) {
+        const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+        return Array.from(doc.body.childNodes);
+      }
+      function setHtml(el, html) {
+        el.replaceChildren(...nodesFromHtml(html));
+      }
+
+      function render() {
+        document.documentElement.dataset.theme = state.dark ? "mac-dark" : "mac-light";
+        shotBtn.classList.toggle("on", state.open && state.variant);
+        shotBtn.setAttribute("aria-expanded", String(state.open));
+        $("#variantKey").textContent = state.variant;
+        $("#variantName").textContent = VARIANTS[state.variant];
+        renderScenarioChips();
+
+        if (!state.open) {
+          dialogLayer.replaceChildren();
+          return;
+        }
+        setHtml(dialogLayer, state.variant === "A" ? renderA() : state.variant === "B" ? renderB() : renderC());
+
+        const ta = dialogLayer.querySelector("textarea.js-prompt");
+        if (ta) {
+          ta.addEventListener("input", () => {
+            state.prompt = ta.value;
+            dialogLayer.querySelectorAll(".js-pcount").forEach((n) => (n.textContent = String(state.prompt.length)));
+            const preview = $("#palPromptPreview");
+            if (preview)
+              preview.textContent = state.prompt.length > 30 ? state.prompt.slice(0, 30) + "…" : state.prompt;
+          });
+          if (state.focusPrompt) {
+            state.focusPrompt = false;
+            ta.focus();
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+          }
+        }
+      }
+
+      function setVariant(next) {
+        const keys = Object.keys(VARIANTS);
+        state.variant = keys.includes(next) ? next : "A";
+        state.expandRow = null;
+        state.focusPrompt = false;
+        writeVariantToUrl(state.variant);
+        render();
+      }
+      function switchVariant(delta) {
+        const keys = Object.keys(VARIANTS);
+        const i = keys.indexOf(state.variant);
+        setVariant(keys[(i + delta + keys.length) % keys.length]);
+      }
+      function setScenario(name) {
+        state.scenario = name;
+        state.enabled = name === "on" || name === "conflict" || name === "error";
+        state.recording = false;
+        state.recordError = "";
+        state.recordLive = "";
+        state.expandRow = null;
+        state.trySeq = ++trySeq;
+        state.tryState = "";
+        state.tryMsg = "";
+        state.flash = "";
+        render();
+      }
+      const SCENARIOS = [
+        ["off", "默认关闭"],
+        ["on", "已开启"],
+        ["conflict", "撞键回退"],
+        ["error", "助手失败"],
+        ["unsupported", "非 Windows"],
+      ];
+      function renderScenarioChips() {
+        const box = $("#scenarioChips");
+        setHtml(
+          box,
+          SCENARIOS.map(
+            ([k, label]) =>
+              `<button type="button" data-scenario="${k}" class="${state.scenario === k ? "on" : ""}">${label}</button>`,
+          ).join(""),
+        );
+      }
+      $("#scenarioChips").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-scenario]");
+        if (b) setScenario(b.dataset.scenario);
+      });
+      $("#themeToggle").addEventListener("click", () => {
+        state.dark = !state.dark;
+        $("#themeToggle").textContent = state.dark ? "浅色" : "深色";
+        render();
+      });
+
+      shotBtn.addEventListener("click", () => {
+        state.open = !state.open;
+        if (state.open) {
+          state.tryState = "";
+          state.tryMsg = "";
+        } else {
+          state.recording = false;
+          state.recordError = "";
+          state.expandRow = null;
+        }
+        render();
+      });
+
+      $("#prevVariant").addEventListener("click", () => switchVariant(-1));
+      $("#nextVariant").addEventListener("click", () => switchVariant(1));
+
+      function flashMsg(msg, tone = "") {
+        state.flash = msg;
+        state.flashTone = tone;
+        render();
+        window.clearTimeout(flashTimer);
+        flashTimer = window.setTimeout(() => {
+          if (state.flash === msg) {
+            state.flash = "";
+            render();
+          }
+        }, 2400);
+      }
+
+      function setTry(stateName, msg) {
+        state.tryState = stateName;
+        state.tryMsg = msg;
+        render();
+        const seq = trySeq;
+        if (stateName === "sent") {
+          window.setTimeout(() => {
+            if (seq === trySeq && state.tryState === "sent") {
+              state.tryState = "";
+              state.tryMsg = "";
+              render();
+            }
+          }, 2600);
+        }
+      }
+
+      function doTry() {
+        if (!tryEnabled()) return;
+        trySeq += 1;
+        const seq = trySeq;
+        const retry = state.scenario === "error";
+        state.tryState = "waiting";
+        state.tryMsg = retry ? "正在重新拉起助手…" : "正在等你框选屏幕区域…（Esc 取消）";
+        render();
+        window.setTimeout(() => {
+          if (seq !== trySeq) return;
+          if (retry) {
+            state.tryState = "failed";
+            state.tryMsg = "仍失败：找不到脚本文件；请关掉开关再打开重试";
+            render();
+            return;
+          }
+          state.tryState = "sent";
+          state.tryMsg = "已发送到随手问 ✓";
+          render();
+          window.setTimeout(() => {
+            if (seq === trySeq && state.tryState === "sent") {
+              state.tryState = "";
+              state.tryMsg = "";
+              render();
+            }
+          }, 2600);
+        }, 700);
+      }
+
+      function toggleEnabled() {
+        if (state.scenario === "unsupported") return;
+        trySeq += 1;
+        state.recording = false;
+        state.recordError = "";
+        state.expandRow = null;
+        state.tryState = "";
+        state.tryMsg = "";
+        if (state.enabled) {
+          state.enabled = false;
+          state.scenario = "off";
+        } else {
+          state.enabled = true;
+          state.scenario = "on";
+        }
+        render();
+      }
+
+      function openRecorder() {
+        if (!fieldsEnabled()) return;
+        state.recording = true;
+        state.recordError = "";
+        state.recordLive = "";
+        if (state.variant === "C") state.expandRow = "hotkey";
+        render();
+      }
+
+      function cancelRecorder() {
+        state.recording = false;
+        state.recordError = "";
+        state.recordLive = "";
+        if (state.variant === "C" && state.expandRow === "hotkey" && !state.hotkey) state.expandRow = null;
+        render();
+      }
+
+      const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta"]);
+      function comboFromEvent(e) {
+        const mods = [];
+        if (e.ctrlKey) mods.push("Ctrl");
+        if (e.altKey) mods.push("Alt");
+        if (e.shiftKey) mods.push("Shift");
+        if (e.metaKey) mods.push("Meta");
+        let key = e.key;
+        if (key === " ") key = "Space";
+        if (key.length === 1) key = key.toUpperCase();
+        if (!key || MODIFIER_KEYS.has(key) || key === "Dead" || key === "Process") {
+          return { mods, key: null };
+        }
+        return { mods, key };
+      }
+      function handleRecordKey(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          cancelRecorder();
+          return;
+        }
+        const { mods, key } = comboFromEvent(e);
+        if (!key) {
+          state.recordLive = mods.join("+");
+          render();
+          return;
+        }
+        if (mods.length === 0) {
+          state.recordError = "热键必须包含至少一个修饰键";
+          state.recordLive = key;
+          render();
+          return;
+        }
+        const combo = [...mods, key].join("+");
+        if (combo === "Meta+S" || key === "PrintScreen") {
+          state.recordError = "这个组合是系统保留键，换一个";
+          state.recordLive = combo;
+          render();
+          return;
+        }
+        state.hotkey = combo;
+        state.scenario = state.scenario === "conflict" ? "on" : state.scenario;
+        state.recording = false;
+        state.recordError = "";
+        state.recordLive = "";
+        state.tryState = "";
+        state.tryMsg = "";
+        state.expandRow = state.variant === "C" ? "hotkey" : null;
+        render();
+        flashMsg(`已保存热键 ${combo}，立即重新注册`);
+      }
+
+      window.addEventListener(
+        "keydown",
+        (e) => {
+          if (state.recording) {
+            handleRecordKey(e);
+            return;
+          }
+          const t = e.target;
+          const editable = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+          if (editable) return;
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            switchVariant(-1);
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            switchVariant(1);
+          } else if (e.key === "Escape" && state.open) {
+            e.preventDefault();
+            state.open = false;
+            render();
+          }
+        },
+        true,
+      );
+
+      dialogLayer.addEventListener("click", (e) => {
+        const actEl = e.target.closest("[data-act]");
+        if (!actEl) return;
+        const act = actEl.dataset.act;
+        if (act === "close") {
+          state.open = false;
+          state.recording = false;
+          state.recordError = "";
+          state.expandRow = null;
+          render();
+        } else if (act === "close-scrim") {
+          state.open = false;
+          state.recording = false;
+          state.recordError = "";
+          state.expandRow = null;
+          render();
+        } else if (act === "toggle") {
+          toggleEnabled();
+        } else if (act === "record") {
+          openRecorder();
+        } else if (act === "cancel-record") {
+          cancelRecorder();
+        } else if (act === "try") {
+          doTry();
+        } else if (act === "finish") {
+          state.open = false;
+          render();
+        } else if (act === "expand") {
+          const row = actEl.dataset.row;
+          if (row === "hotkey") {
+            if (!fieldsEnabled()) return;
+            state.expandRow = "hotkey";
+            state.recording = true;
+            state.recordError = "";
+            state.recordLive = "";
+            render();
+          } else if (row === "prompt") {
+            if (!fieldsEnabled()) return;
+            state.recording = false;
+            state.expandRow = state.expandRow === "prompt" ? null : "prompt";
+            state.focusPrompt = state.expandRow === "prompt";
+            render();
+          }
+        }
+      });
+
+      /* ------------------------------------------------------------------ 启动 */
+      state.variant = parseVariant();
+      state.dark = false;
+      render();
+    </script>
+  </body>
+</html>
