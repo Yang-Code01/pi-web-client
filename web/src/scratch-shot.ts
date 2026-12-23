@@ -17,8 +17,11 @@ import { tr } from "./i18n/index.ts";
 import {
   HOTKEY_FALLBACKS,
   MAX_PROMPT_LENGTH,
+  keyFromKeyboardEvent,
   normalizeHotkey,
   parseScratchShotConfig,
+  type HotkeyFailure,
+  type PromptFailure,
   type ScratchShotImage,
   type ScratchShotPendingView,
   type ScratchShotSnapshot,
@@ -41,7 +44,11 @@ interface ShotFrame {
   pending?: unknown;
   field?: unknown;
   code?: unknown;
+  queued?: unknown;
+  paused?: unknown;
 }
+
+type FieldError = { field: "hotkey"; code: HotkeyFailure } | { field: "prompt"; code: PromptFailure };
 
 interface DialogEls {
   root: HTMLDivElement;
@@ -63,26 +70,6 @@ interface DialogEls {
 interface NoticeModel {
   tone: "danger" | "warn" | "info";
   text: string;
-}
-
-const SPECIAL_KEYS: Record<string, string> = {
-  " ": "Space",
-  ArrowUp: "Up",
-  ArrowDown: "Down",
-  ArrowLeft: "Left",
-  ArrowRight: "Right",
-  Home: "Home",
-  End: "End",
-  PageUp: "PageUp",
-  PageDown: "PageDown",
-  Insert: "Insert",
-  Delete: "Delete",
-};
-
-function recordableKey(key: string): string {
-  if (key.length === 1 && /[a-z0-9]/i.test(key)) return key.toUpperCase();
-  if (/^F([1-9]|1[0-9]|2[0-4])$/i.test(key)) return key.toUpperCase();
-  return SPECIAL_KEYS[key] ?? "";
 }
 
 function asRecord(raw: unknown): Record<string, unknown> {
@@ -133,7 +120,17 @@ function snapshotFromFrame(frame: ShotFrame): ScratchShotSnapshot {
   };
 }
 
-function hotkeyErrorText(code: string): string {
+const HOTKEY_FAILURES: readonly HotkeyFailure[] = ["empty", "format", "modifier", "key", "single-key", "reserved"];
+
+function toHotkeyFailure(raw: unknown): HotkeyFailure {
+  return HOTKEY_FAILURES.find((code) => code === raw) ?? "format";
+}
+
+function toPromptFailure(raw: unknown): PromptFailure {
+  return raw === "too-long" ? "too-long" : "empty";
+}
+
+function hotkeyErrorText(code: HotkeyFailure): string {
   switch (code) {
     case "empty":
       return tr("热键不能为空");
@@ -150,9 +147,16 @@ function hotkeyErrorText(code: string): string {
   }
 }
 
-function promptErrorText(code: string): string {
+function promptErrorText(code: PromptFailure): string {
   if (code === "too-long") return tr("提示词太长（最多 {p1} 字）", { p1: MAX_PROMPT_LENGTH });
   return tr("提示词不能为空");
+}
+
+function isFallback(snap: ScratchShotSnapshot | null): boolean {
+  if (!snap || !snap.config.enabled || !snap.platformSupported) return false;
+  if (snap.status.state !== "running") return false;
+  const actual = snap.status.actualHotkey;
+  return Boolean(actual && actual !== snap.config.hotkey);
 }
 
 function keycaps(combo: string): HTMLElement {
@@ -174,11 +178,13 @@ export class ScratchShot {
   private open = false;
   private escPop: (() => void) | null = null;
   private pendingEl: HTMLElement | null = null;
+  private queuedEl: HTMLElement | null = null;
   private recording = false;
   private recordLive = "";
   private recordError = "";
-  private fieldError: { field: "hotkey" | "prompt"; code: string } | null = null;
+  private fieldError: FieldError | null = null;
   private tryTimer = 0;
+  private queuedTimer = 0;
   private promptTimer = 0;
   private promptDraft: string | null = null;
 
@@ -187,8 +193,8 @@ export class ScratchShot {
     this.labelEl = el("span", "ss-btn-label", tr("截屏"));
     this.buttonEl = el("button", "btn ghost small scratch-shot-btn");
     this.buttonEl.type = "button";
-    this.buttonEl.title = tr("截图问设置");
-    this.buttonEl.append(icon("shot", { size: 13 }), this.labelEl);
+    this.buttonEl.title = tr("截屏问设置");
+    this.buttonEl.append(icon("shot", { size: 14 }), this.labelEl);
     this.buttonEl.onclick = () => this.toggleDialog();
     window.addEventListener("keydown", (ev) => this.onRecordKey(ev), true);
   }
@@ -209,12 +215,15 @@ export class ScratchShot {
     if (type === "scratch.shot.ask") {
       this.host.openScratch();
       this.paintPending();
+      if (msg.queued === true && msg.paused !== true) this.showQueuedHint();
       return true;
     }
     if (type === "scratch.shot.error") {
-      const field = msg.field === "hotkey" ? "hotkey" : msg.field === "prompt" ? "prompt" : null;
-      if (field) {
-        this.fieldError = { field, code: typeof msg.code === "string" ? msg.code : "" };
+      if (msg.field === "hotkey") {
+        this.fieldError = { field: "hotkey", code: toHotkeyFailure(msg.code) };
+        this.paint();
+      } else if (msg.field === "prompt") {
+        this.fieldError = { field: "prompt", code: toPromptFailure(msg.code) };
         this.paint();
       }
       return true;
@@ -231,6 +240,8 @@ export class ScratchShot {
     this.recordError = "";
     this.promptDraft = null;
     window.clearTimeout(this.tryTimer);
+    window.clearTimeout(this.queuedTimer);
+    if (this.queuedEl) this.queuedEl.hidden = true;
     window.clearTimeout(this.promptTimer);
     this.host.send({ type: "scratch.shot.get" });
     this.paint();
@@ -258,7 +269,7 @@ export class ScratchShot {
 
   /** 语言切了：重写按钮字，对话框按新语言重建（状态仍取自快照）。 */
   refreshLang(): void {
-    this.buttonEl.title = tr("截图问设置");
+    this.buttonEl.title = tr("截屏问设置");
     this.labelEl.textContent = tr("截屏");
     this.recording = false;
     this.recordError = "";
@@ -292,8 +303,7 @@ export class ScratchShot {
     if (!snap.config.enabled) return { tone: "idle", label: tr("已关闭") };
     if (snap.status.state === "error") return { tone: "danger", label: tr("启动失败") };
     if (snap.status.state === "running") {
-      const fallback = Boolean(snap.status.actualHotkey && snap.status.actualHotkey !== snap.config.hotkey);
-      return fallback ? { tone: "warn", label: tr("运行中 · 已回退") } : { tone: "ok", label: tr("运行中") };
+      return isFallback(snap) ? { tone: "warn", label: tr("运行中 · 已回退") } : { tone: "ok", label: tr("运行中") };
     }
     if (snap.status.state === "starting") return { tone: "warn", label: tr("启动中") };
     return { tone: "idle", label: tr("已关闭") };
@@ -303,17 +313,12 @@ export class ScratchShot {
     const snap = this.snapshot;
     if (!snap) return null;
     if (!snap.platformSupported) {
-      return { tone: "info", text: tr("截图问首版只支持 Windows；macOS 暂缓，粘贴截图照旧可用。") };
+      return { tone: "info", text: tr("截屏问首版只支持 Windows；macOS 暂缓，粘贴截图照旧可用。") };
     }
     if (snap.config.enabled && snap.status.state === "error") {
       return { tone: "danger", text: snap.status.error || tr("截屏助手启动失败") };
     }
-    if (
-      snap.config.enabled &&
-      snap.status.state === "running" &&
-      snap.status.actualHotkey &&
-      snap.status.actualHotkey !== snap.config.hotkey
-    ) {
+    if (isFallback(snap) && snap.status.actualHotkey) {
       return {
         tone: "warn",
         text: tr("首选 {p1} 被占用，已回退到 {p2}", { p1: snap.config.hotkey, p2: snap.status.actualHotkey }),
@@ -387,7 +392,24 @@ export class ScratchShot {
     dlg.notice.hidden = !notice;
     dlg.notice.className = `ss-notice${notice ? ` ${notice.tone}` : ""}`;
     dlg.notice.textContent = notice?.text ?? "";
-    dlg.tryBtn.disabled = !enabled;
+    const disabledReason = this.tryDisabledReason();
+    dlg.tryBtn.disabled = Boolean(disabledReason);
+    dlg.tryBtn.title = disabledReason || this.tryStatusHint();
+  }
+
+  private tryDisabledReason(): string {
+    const snap = this.snapshot;
+    if (!snap) return tr("读取中");
+    if (!snap.platformSupported) return tr("当前平台暂不支持");
+    if (!snap.config.enabled) return tr("先开启截屏问");
+    return "";
+  }
+
+  private tryStatusHint(): string {
+    const state = this.snapshot?.status.state;
+    if (state === "error") return tr("助手启动失败，点「试一下」重试");
+    if (state === "starting") return tr("助手正在启动…");
+    return "";
   }
 
   private paintRecordLine(dlg: DialogEls): void {
@@ -426,14 +448,7 @@ export class ScratchShot {
     const fieldErr = this.fieldError?.field === "hotkey" ? hotkeyErrorText(this.fieldError.code) : "";
     const recError = fieldErr || this.recordError;
     const actual = snap?.status.actualHotkey;
-    const fallback = Boolean(
-      snap &&
-      snap.config.enabled &&
-      snap.platformSupported &&
-      snap.status.state === "running" &&
-      actual &&
-      actual !== snap.config.hotkey,
-    );
+    const fallback = isFallback(snap);
     if (!recError && !fallback) {
       dlg.hotkeyErr.hidden = true;
       dlg.hotkeyErr.textContent = "";
@@ -453,10 +468,10 @@ export class ScratchShot {
     const root = el("div", "scratch-shot-pop");
     root.hidden = true;
     root.setAttribute("role", "dialog");
-    root.setAttribute("aria-label", tr("截图问设置"));
+    root.setAttribute("aria-label", tr("截屏问设置"));
 
     const head = el("div", "ss-head");
-    const title = el("div", "ss-title", tr("截图问"));
+    const title = el("div", "ss-title", tr("截屏问"));
     const pill = el("span", "ss-pill idle");
     const pillText = el("span", "ss-pill-text", "");
     pill.append(el("i", "ss-dot"), pillText);
@@ -473,7 +488,7 @@ export class ScratchShot {
 
     const switchRow = el("div", "ss-switch-row");
     const switchText = el("span", "ss-switch-text");
-    switchText.append(el("b", "", tr("开启截图问")));
+    switchText.append(el("b", "", tr("开启截屏问")));
     const switchSub = el("small", "", tr("关闭时不启动助手、不注册热键"));
     switchText.append(switchSub);
     const switchBtn = el("button", "ss-switch");
@@ -576,7 +591,7 @@ export class ScratchShot {
     if (ev.altKey) mods.push("Alt");
     if (ev.shiftKey) mods.push("Shift");
     if (ev.metaKey) mods.push("Meta");
-    const main = recordableKey(ev.key);
+    const main = keyFromKeyboardEvent(ev.key) ?? "";
     if (!main) {
       this.recordLive = mods.join("+");
       this.paint();
@@ -626,6 +641,31 @@ export class ScratchShot {
     this.tryTimer = window.setTimeout(() => {
       if (this.dialog === dlg) dlg.tryMsg.textContent = "";
     }, 4000);
+  }
+
+  private ensureQueuedEl(): HTMLElement | null {
+    const sheet = this.host.sheet();
+    if (!sheet) return null;
+    if (this.queuedEl?.parentElement === sheet && this.queuedEl.isConnected) return this.queuedEl;
+    if (!this.queuedEl) {
+      this.queuedEl = el("div", "scratch-shot-queued");
+      this.queuedEl.hidden = true;
+    }
+    const before = this.pendingEl?.parentElement === sheet ? this.pendingEl : sheet.querySelector(".scratch-foot");
+    if (before?.parentElement === sheet) sheet.insertBefore(this.queuedEl, before);
+    else sheet.append(this.queuedEl);
+    return this.queuedEl;
+  }
+
+  private showQueuedHint(): void {
+    const box = this.ensureQueuedEl();
+    if (!box) return;
+    box.hidden = false;
+    box.textContent = tr("随手问正在回答上一轮，已排队，等这一轮结束自动发出。");
+    window.clearTimeout(this.queuedTimer);
+    this.queuedTimer = window.setTimeout(() => {
+      if (this.queuedEl === box) box.hidden = true;
+    }, 8000);
   }
 
   private ensurePendingEl(): HTMLElement | null {

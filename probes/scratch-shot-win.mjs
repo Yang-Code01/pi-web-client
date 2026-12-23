@@ -1,10 +1,10 @@
 /**
  * 截屏问 Windows 真机探针（#1111，不进自动化）。
  *
- *   node --experimental-strip-types probes/scratch-shot-win.mjs
+ *   node --experimental-strip-types probes/scratch-shot-win.mjs [--rect x,y,w,h]
  *
  * 只验「不点鼠标也能验」的那半条：把 `bridge/src/scratch-shot-helper.ts` 里的 PowerShell 助手写成
- * 带 BOM 的 .ps1，以 `-Rect x,y,w,h` 非交互截一块真屏 → 压缩 JPEG → POST 到本地桩桥，桩桥回
+ * 带 BOM 的 .ps1，以 `-Rect x,y,w,h`（默认 8,8,240,150，可用 `--rect` 改）非交互截一块真屏 → 压缩 JPEG → POST 到本地桩桥，桩桥回
  * `{ok:true,focus:false}`；核对收到的 base64 是 JPEG、长边 ≤2048、token 正确。
  * 全局热键注册、overlay 拖选 / Esc 取消、多屏 / 高 DPI、浏览器窗口拉到前台仍由人工按下面的提示复核。
  *
@@ -34,6 +34,12 @@ if (process.platform !== "win32") {
 
 const TOKEN = "scratch-shot-probe-token";
 const PORT = await freePort();
+const argv = process.argv.slice(2);
+const rectIdx = argv.indexOf("--rect");
+const rectArg =
+  rectIdx >= 0
+    ? (argv[rectIdx + 1] ?? "8,8,240,150")
+    : (argv.find((a) => a.startsWith("--rect="))?.slice(7) ?? "8,8,240,150");
 const OUT = path.join(REPO, ".scratch", "scratch-shot-win");
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -77,7 +83,7 @@ const baseEnv = { PWC_SHOT_PORT: String(PORT), PWC_SHOT_TOKEN: TOKEN };
 
 // 1) -Rect 非交互：真取一块屏 → 压缩 → 上传
 let locked = false;
-const cap = await run(["-Rect", "8,8,240,150"], baseEnv);
+const cap = await run(["-Rect", rectArg], baseEnv);
 if (cap.code !== 0 && /handle is invalid|句柄无效/i.test(`${cap.stderr}\n${cap.stdout}`)) {
   locked = true;
   console.log("SKIP 当前桌面锁屏或无活动显示（BitBlt: handle is invalid）—— 请在解锁的 Windows 桌面上重跑本探针");

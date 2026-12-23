@@ -68,6 +68,7 @@ const RESERVED_MODIFIERS = new Set(["win", "meta", "super", "cmd", "command"]);
 const MODIFIER_ORDER = ["Ctrl", "Alt", "Shift"] as const;
 
 const SPECIAL_KEYS: Record<string, string> = {
+  " ": "Space",
   space: "Space",
   up: "Up",
   arrowup: "Up",
@@ -96,6 +97,11 @@ function normalizeMainKey(token: string): string | null {
   const fn = /^f([1-9]|1[0-9]|2[0-4])$/.exec(lower);
   if (fn) return `F${fn[1]}`;
   return null;
+}
+
+/** 把 `KeyboardEvent.key` 映射成规范主键名；修饰键 / 不支持的键返回 null。 */
+export function keyFromKeyboardEvent(key: string): string | null {
+  return normalizeMainKey(key);
 }
 
 /**

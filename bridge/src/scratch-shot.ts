@@ -23,6 +23,8 @@ import {
   normalizeHotkey,
   normalizePrompt,
   parseScratchShotConfig,
+  type HotkeyFailure,
+  type PromptFailure,
   type ScratchShotConfig,
   type ScratchShotImage,
   type ScratchShotPendingView,
@@ -46,8 +48,10 @@ export interface ScratchShotHost {
   openPage: (url: string) => void;
   scratchSession: () => Promise<ScratchShotSession>;
   isPaused: (id: string) => boolean;
-  /** 桥实际监听的端口（有壳时是内部端口；直连时就是公网口）。 */
+  /** 桥实际监听的端口（有壳时是内部端口；直连时就是公网口）—— 给助手回环提交用。 */
   port: () => number;
+  /** 浏览器打开页面用的端口（有壳时是壳的公网口，不是脑的临时内部口）。 */
+  pagePort: () => number;
 }
 
 export interface ScratchShotFrame {
@@ -64,7 +68,10 @@ interface CaptureBody {
   image?: unknown;
 }
 
-type PatchResult = { ok: true } | { ok: false; field: "hotkey" | "prompt"; code: string };
+type PatchResult =
+  | { ok: true }
+  | { ok: false; field: "hotkey"; code: HotkeyFailure }
+  | { ok: false; field: "prompt"; code: PromptFailure };
 
 const MAX_CAPTURE_BODY = 16 * 1024 * 1024;
 const MAX_IMAGE_DATA = 12 * 1024 * 1024;
@@ -275,25 +282,21 @@ export class ScratchShot {
   }
 
   private spawnHelperProcess(mode: "resident" | "capture", rect?: string): ChildProcess {
+    const extra = mode === "capture" ? ["-CaptureNow"] : rect ? ["-Rect", rect] : [];
+    const env = helperEnv(this.config, this.host.port(), this.token);
     const override = helperOverride();
     if (override) {
-      const extra = mode === "capture" ? ["-CaptureNow"] : rect ? ["-Rect", rect] : [];
       return spawn(process.execPath, [override, ...extra], {
-        env: helperEnv(this.config, this.host.port(), this.token),
+        env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });
     }
     const script = this.helperScriptFile();
-    const extra = mode === "capture" ? ["-CaptureNow"] : rect ? ["-Rect", rect] : [];
     return spawn(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-STA", "-File", script, ...extra],
-      {
-        env: helperEnv(this.config, this.host.port(), this.token),
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
-      },
+      { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
     );
   }
 
@@ -442,7 +445,7 @@ export class ScratchShot {
   }
 
   private openDeepLink(): void {
-    const url = `http://127.0.0.1:${this.host.port()}/?scratch=1`;
+    const url = `http://127.0.0.1:${this.host.pagePort()}/?scratch=1`;
     const skip = process.env.PI_WEB_SCRATCH_SHOT_OPEN === "0";
     this.host.log(`scratch-shot: ${skip ? "跳过打开浏览器" : "打开浏览器"} ${url}`);
     if (!skip) this.host.openPage(url);

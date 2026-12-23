@@ -17,6 +17,7 @@ const {
   DEFAULT_PROMPT,
   HOTKEY_FALLBACKS,
   MAX_PROMPT_LENGTH,
+  keyFromKeyboardEvent,
   normalizeHotkey,
   normalizePrompt,
   hotkeyCandidates,
@@ -38,6 +39,22 @@ test("normalizeHotkey：别名、大小写与规范化顺序", () => {
   assert.deepEqual(normalizeHotkey("Ctrl+Space"), { ok: true, hotkey: "Ctrl+Space" });
   assert.deepEqual(normalizeHotkey("Ctrl+F12"), { ok: true, hotkey: "Ctrl+F12" });
   assert.deepEqual(normalizeHotkey("Alt+ArrowUp"), { ok: true, hotkey: "Alt+Up" });
+});
+
+test("keyFromKeyboardEvent：把 KeyboardEvent.key 映成规范主键名，修饰键 / 未知键返回 null", () => {
+  assert.equal(keyFromKeyboardEvent("u"), "U");
+  assert.equal(keyFromKeyboardEvent("7"), "7");
+  assert.equal(keyFromKeyboardEvent("f12"), "F12");
+  assert.equal(keyFromKeyboardEvent(" "), "Space");
+  assert.equal(keyFromKeyboardEvent("Space"), "Space");
+  assert.equal(keyFromKeyboardEvent("ArrowUp"), "Up");
+  assert.equal(keyFromKeyboardEvent("PageDown"), "PageDown");
+  assert.equal(keyFromKeyboardEvent("Delete"), "Delete");
+  assert.equal(keyFromKeyboardEvent("Control"), null);
+  assert.equal(keyFromKeyboardEvent("Shift"), null);
+  assert.equal(keyFromKeyboardEvent("Meta"), null);
+  assert.equal(keyFromKeyboardEvent("Escape"), null);
+  assert.equal(keyFromKeyboardEvent("F25"), null);
 });
 
 test("normalizeHotkey：非法形式逐条拒绝并给出原因码", () => {

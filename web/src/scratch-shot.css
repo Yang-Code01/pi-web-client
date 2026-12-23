@@ -7,7 +7,7 @@
 .scratch-shot-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 4px 8px;
   font-size: 11px;
   border-radius: 6px;
@@ -19,6 +19,7 @@
   color: var(--accent);
 }
 
+/* 浮在随手问内容上的菜单 / 弹出层：照 UI-STYLE §8.2 的玻璃菜单配方。 */
 .scratch-shot-pop {
   position: absolute;
   top: 46px;
@@ -28,15 +29,17 @@
   max-width: calc(100% - 24px);
   display: flex;
   flex-direction: column;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--mac-glass-strong);
+  backdrop-filter: var(--mac-blur);
+  border: 0.5px solid var(--mac-glass-line);
   border-radius: 12px;
   box-shadow: var(--mac-shadow-menu);
   color: var(--text);
 }
 
 .scratch-shot-pop[hidden],
-.scratch-shot-pending[hidden] {
+.scratch-shot-pending[hidden],
+.scratch-shot-queued[hidden] {
   display: none;
 }
 
@@ -44,7 +47,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px 9px;
+  padding: 10px 12px 8px;
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -60,8 +63,8 @@
 .ss-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 7px 2px 6px;
+  gap: 4px;
+  padding: 2px 6px;
   border-radius: 999px;
   border: 1px solid transparent;
   font-size: 11px;
@@ -100,6 +103,10 @@
   border-color: var(--line-soft);
 }
 
+.ss-pill.idle .ss-dot {
+  background: var(--dot-idle);
+}
+
 .ss-x {
   width: 24px;
   height: 24px;
@@ -121,14 +128,14 @@
 }
 
 .ss-lead {
-  padding: 10px 14px 2px;
+  padding: 10px 16px 2px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--dim);
 }
 
 .ss-body {
-  padding: 6px 14px 12px;
+  padding: 6px 16px 12px;
   display: grid;
   gap: 10px;
 }
@@ -138,7 +145,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 8px;
   background: var(--panel-2);
@@ -157,19 +164,18 @@
   color: var(--faint);
 }
 
+/* 开关：照 UI-STYLE §8.5 的配方（--mac-track / --mac-knob / aria-checked 用 --ok）。 */
 .ss-switch {
   position: relative;
   flex: none;
   width: 38px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--line-strong);
+  border: 0;
   border-radius: 999px;
-  background: var(--panel-3);
+  background: var(--mac-track);
   cursor: pointer;
-  transition:
-    background var(--dur-1) var(--mac-ease),
-    border-color var(--dur-1) var(--mac-ease);
+  transition: background var(--dur-1) var(--mac-ease);
 }
 
 .ss-knob {
@@ -179,17 +185,16 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--panel);
+  background: var(--mac-knob);
   box-shadow: var(--mac-shadow-control);
   transition: transform var(--dur-1) var(--mac-ease);
 }
 
-.ss-switch.on {
-  background: var(--accent);
-  border-color: var(--accent);
+.ss-switch[aria-checked="true"] {
+  background: var(--ok);
 }
 
-.ss-switch.on .ss-knob {
+.ss-switch[aria-checked="true"] .ss-knob {
   transform: translateX(16px);
 }
 
@@ -207,7 +212,7 @@
 
 .ss-row-col {
   grid-template-columns: minmax(0, 1fr);
-  gap: 5px;
+  gap: 4px;
 }
 
 .ss-label-row {
@@ -276,7 +281,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 7px;
+  padding: 4px 8px;
   border: 1px dashed var(--accent);
   border-radius: 6px;
   background: var(--accent-bg);
@@ -285,7 +290,7 @@
 }
 
 .ss-rec-btn {
-  padding: 4px 9px;
+  padding: 4px 8px;
   font-size: 11px;
   border-radius: 6px;
 }
@@ -307,7 +312,7 @@
 .ss-prompt-input {
   width: 100%;
   resize: none;
-  padding: 7px 8px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel-2);
@@ -319,8 +324,9 @@
 
 .ss-prompt-input:focus {
   outline: none;
-  border-color: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: var(--panel);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .ss-prompt-input:disabled {
@@ -328,7 +334,7 @@
 }
 
 .ss-notice {
-  padding: 7px 9px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel-2);
@@ -353,7 +359,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 14px 11px;
+  padding: 8px 16px 10px;
   border-top: 1px solid var(--line-soft);
 }
 
@@ -365,12 +371,16 @@
   color: var(--faint);
 }
 
-.ss-x:focus-visible,
-.ss-switch:focus-visible,
-.ss-rec-btn:focus-visible,
-.ss-prompt-input:focus-visible {
-  outline: 2px solid var(--accent-dim);
-  outline-offset: 2px;
+.scratch-shot-queued {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--accent-dim);
+  background: var(--accent-bg);
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .scratch-shot-pending {
@@ -389,7 +399,7 @@
 .ss-pending-thumbs {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ss-pending-thumb {

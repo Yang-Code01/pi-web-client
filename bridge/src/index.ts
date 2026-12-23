@@ -76,7 +76,6 @@ import {
   APP_NAME,
   VERSION,
   ensureStateDirs,
-  readJson,
   resetScratchDir,
   stateDirIsDefault,
   statePath,
@@ -307,13 +306,7 @@ import { claimRoute, watchPeerNotify } from "./peernotify.ts";
 import { rangeHeaders, streamPeerFile } from "./peer-file-proxy.ts";
 import { openPage, shouldOpenPage } from "./openbrowser.ts";
 import { injectWindowTitle, windowTitleFromEnv } from "./window-title.ts";
-interface Config {
-  port: number;
-  host: string;
-  tunnelAuto: boolean;
-  /** 局域网 peer 的 HTTP 端口（#45）；`PI_PEER=0` 关掉整块功能。 */
-  peerPort: number;
-}
+import { loadConfig } from "./bridge-config.ts";
 /** D186：公网写入窗口 1 天（原 D15 是 10 分钟）—— 手机上批准不该一轮对话就重输一次口令。 */
 const STEP_UP_MS = 24 * 60 * 60 * 1000;
 /** #455 与 MAX_UPLOAD_BYTES 同一个数：readRaw 被挡和 saveUpload 自查，回的是同一句话。 */
@@ -375,7 +368,7 @@ function childSessionStats(entries: SessionEntry[]): ChildSessionStats {
       sawCost = true;
     }
   }
-  const copilot = copilotFromEntries(entries as any[]);
+  const copilot = copilotFromEntries(entries);
   return {
     tokens: sawTokens ? tokens : null,
     cost: sawCost ? cost : null,
@@ -396,15 +389,6 @@ function registerMcpEndpoints(port: number, log: (line: string) => void): void {
  * 前半段是 `res.end` 的回调（数据已交给内核），剩下的留给 cloudflared 把回包转给 Cloudflare 边缘。
  */
 const TUNNEL_STOP_GRACE_MS = 400;
-function loadConfig(): Config {
-  const cfg = readJson<Partial<Config>>(statePath("config.json"), {});
-  return {
-    port: Number(process.env.PI_WEB_PORT || cfg.port || 7864),
-    host: process.env.PI_WEB_HOST || cfg.host || "127.0.0.1",
-    tunnelAuto: process.env.PI_WEB_TUNNEL === "1" || Boolean(cfg.tunnelAuto),
-    peerPort: Number(process.env.PI_PEER_PORT || 7865),
-  };
-}
 const WEB_ROOT = (() => {
   const found: string[] = [];
   if (process.env.PI_WEB_ROOT) found.push(process.env.PI_WEB_ROOT);
@@ -480,7 +464,7 @@ function readBody(req: http.IncomingMessage): Promise<any> {
       try {
         resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
       } catch (err) {
-        reject(err as Error);
+        reject(err instanceof Error ? err : new Error(String(err)));
       }
     });
     req.on("error", reject);
@@ -658,10 +642,10 @@ function normalizeAskQuestions(raw: unknown): AskQuestion[] {
   if (!Array.isArray(raw)) return [];
   const out: AskQuestion[] = [];
   for (const [i, q] of raw.entries()) {
-    const prompt = String((q as any)?.prompt ?? (q as any)?.question ?? "").trim();
+    const prompt = String(q?.prompt ?? q?.question ?? "").trim();
     if (!prompt) continue;
-    const options = Array.isArray((q as any)?.options)
-      ? ((q as any).options as any[])
+    const options = Array.isArray(q?.options)
+      ? (q.options as any[])
           .map((o: any) =>
             typeof o === "string"
               ? { value: o, label: o }
@@ -674,11 +658,11 @@ function normalizeAskQuestions(raw: unknown): AskQuestion[] {
           .filter((o) => o.label)
       : [];
     out.push({
-      id: String((q as any)?.id ?? `q${i + 1}`),
-      label: (q as any)?.label ? String((q as any).label) : `Q${i + 1}`,
+      id: String(q?.id ?? `q${i + 1}`),
+      label: q?.label ? String(q.label) : `Q${i + 1}`,
       prompt,
       options,
-      allowOther: (q as any)?.allowOther !== false,
+      allowOther: q?.allowOther !== false,
     });
   }
   return out;
@@ -1203,22 +1187,22 @@ async function main(): Promise<void> {
         if (done) return json(res, 200, { ok: true, noteId: done.noteId, dup: true });
         const data = (await peer.history(who, 500)) as { entries?: unknown[] };
         const entries = data.entries ?? [];
-        const entry = (entries as Array<Record<string, any>>).find((e) => e.id === id && e.kind === "note");
+        const entry = (entries as Record<string, any>[]).find((e) => e.id === id && e.kind === "note");
         if (!entry?.note) throw new Error("这条记录不在了（可能被对方撤回或历史被清理）");
         const meta = entry.note as {
           title?: string;
           body?: string;
           kind?: string;
-          shots?: Array<{ name?: string; size?: number; sha256?: string }>;
+          shots?: { name?: string; size?: number; sha256?: string }[];
         };
         const shots = Array.isArray(meta.shots) ? meta.shots : [];
         const slots = resolveNoteShots(entries, id);
         const missing = slots.filter((slot) => !slot).length;
         if (missing) throw new Error(`还缺 ${missing} 张图，等对方补发后再接受`);
-        const files: Array<{ name: string; data: Buffer }> = [];
+        const files: { name: string; data: Buffer }[] = [];
         for (let i = 0; i < shots.length; i += 1) {
           const shot = shots[i];
-          const upstream = await peer.fileStream(slots[i] as string);
+          const upstream = await peer.fileStream(slots[i]!);
           if (!upstream.ok || !upstream.body) throw new Error(`第 ${i + 1} 张图取不到`);
           const buf = Buffer.from(await upstream.arrayBuffer());
           if (buf.length !== Number(shot.size)) throw new Error(`第 ${i + 1} 张图大小对不上`);
@@ -3034,7 +3018,7 @@ async function main(): Promise<void> {
     const cache = new Map<"paged" | "full", string>();
     for (const client of wss.clients) {
       if (client.readyState !== WebSocket.OPEN) continue;
-      const shaped = frameFor(client as WebSocket, payload);
+      const shaped = frameFor(client, payload);
       const key = shaped === payload ? "paged" : "full";
       let data = cache.get(key);
       if (data === undefined) {
@@ -3044,6 +3028,7 @@ async function main(): Promise<void> {
       client.send(data);
     }
   };
+  let pagePort = cfg.port;
   const scratchShot = new ScratchShot({
     platform: process.platform,
     configFile: statePath("scratch-shot.json"),
@@ -3054,6 +3039,7 @@ async function main(): Promise<void> {
     scratchSession: () => sessions.scratchSession(),
     isPaused: (id) => sessions.isPausedScratch(id),
     port: () => (server.address() as { port?: number } | null)?.port ?? cfg.port,
+    pagePort: () => pagePort,
   });
   const sshMonitor = new SshMonitor({ onEvent: (snapshot) => broadcast({ type: "ssh.monitor", snapshot }) });
 
@@ -3396,7 +3382,7 @@ async function main(): Promise<void> {
     cli: pi.cli,
     modelsFast: (force) => sessions.modelsFast(force),
     models: (force) => sessions.models(force),
-    clients: () => wss.clients as Set<WebSocket>,
+    clients: () => wss.clients,
     log,
     watchModels: watchAgentModels,
   });
@@ -5725,7 +5711,7 @@ async function main(): Promise<void> {
                 type: "failures.reviewed",
                 sessionId: sid,
                 ok: false,
-                reason: !sess || !sess.live ? "offline" : "empty",
+                reason: !sess?.live ? "offline" : "empty",
               });
               return;
             }
@@ -6096,7 +6082,6 @@ async function main(): Promise<void> {
 
   // 有壳时脑只接受壳的转发，所以只绑回环；公网面那个口子由壳来听。
   server.listen(linkedPath ? 0 : cfg.port, linkedPath ? "127.0.0.1" : cfg.host, async () => {
-    let pagePort = cfg.port;
     if (linkedPath) {
       const addr = server.address();
       const internalPort = typeof addr === "object" && addr ? addr.port : 0;
@@ -6125,6 +6110,7 @@ async function main(): Promise<void> {
           log("host: 被换下，退出");
           try {
             tunnel.stop();
+            scratchShot.stop();
             // **这里绝不能 sessions.shutdown()**（D407）：子进程的生死在壳手里，关一批会话就会把
             // 正在跑的那一轮杀掉 —— 那正是「热部署打断回话」本身。把锁交出去就好。
             sessions.releaseLocks();

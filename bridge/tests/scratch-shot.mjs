@@ -37,7 +37,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** 测试桥不继承当前桥给 pi 的 PI_*（PI_HOST_LINK / loopback token / 模型等）—— 否则会连到真壳上。 */
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("PI_")));
 let failed = 0;
-function check(name, ok, detail = "") {
+function check(ok, name, detail = "") {
   if (ok) console.log(`  ok   ${name}${detail ? ` — ${detail}` : ""}`);
   else {
     failed += 1;
@@ -721,6 +721,33 @@ try {
     "点开始后待发截图发出",
   );
   check(true, "页面点开始后待发截图自动发出且待发带隐藏");
+
+  await waitScratchIdle(sidUi, "UI 排队测试前空闲");
+  const uiStayMark = piLines().length;
+  send({ type: "prompt", sessionId: sidUi, text: "STAY UI 忙时" });
+  await until(
+    () =>
+      piLines()
+        .slice(uiStayMark)
+        .some((l) => l.t === "run-start" && String(l.text).startsWith("STAY")),
+    20000,
+    "UI 测试的 STAY 轮开始",
+  );
+  const queuedCap = await postCapture(helperToken());
+  check(queuedCap.status === 200, "忙时从页面截屏被接受");
+  await page.waitForSelector(".scratch-shot-queued", { state: "visible", timeout: 10000 });
+  const queuedText = ((await page.locator(".scratch-shot-queued").innerText()) ?? "").replace(/\s+/g, " ");
+  check(queuedText.includes("已排队"), `排队提示写明已排队（${queuedText}）`);
+  await until(
+    () =>
+      piLines()
+        .slice(uiStayMark)
+        .some((l) => l.t === "prompt" && l.text === "UI 改的提示词" && l.images?.includes("image/png")),
+    30000,
+    "排队截图在 STAY 轮结束后发出",
+  );
+  check(true, "忙时页面显示排队提示，轮完自动发出");
+  await waitScratchIdle(sidUi, "UI 排队回合收尾");
 
   await page.goto(`${BASE}/?scratch=1`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });

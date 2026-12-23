@@ -164,7 +164,7 @@ export class ScratchChat {
     const start = field.selectionStart ?? base.length;
     const end = field.selectionEnd ?? start;
     // 引用块要自己成段：前面没在行首就空一行；块后也空一行，光标落在下面接着写。
-    const lead = start > 0 && !/\n$/.test(base.slice(0, start)) ? "\n\n" : "";
+    const lead = start > 0 && !base.slice(0, start).endsWith("\n") ? "\n\n" : "";
     const body = `${lead}${block}\n\n`;
     field.value = `${base.slice(0, start)}${body}${base.slice(end)}`;
     const caret = start + body.length;
@@ -310,7 +310,7 @@ export class ScratchChat {
           id: msg.code === "scratch_paused" ? `scratch-paused-${this.id}` : `n:${Date.now()}:${Math.random()}`,
           kind: "notice",
           text: msg.code === "scratch_paused" ? tr("已暂停") : String(msg.text ?? ""),
-        } as Item);
+        });
         return true;
       case "error":
         if (msg.code === "session_not_found" && mine) {

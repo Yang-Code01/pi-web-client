@@ -7364,11 +7364,12 @@ export const en: Dict = {
   "提交更新 (v{p1})": (p) => `Submit update (v${p.p1})`,
   // 截屏问（#1111）：随手问里的截图设置小 dialog 与暂停待发带。
   截屏: "Capture",
-  截图问: "Screenshot ask",
-  截图问设置: "Screenshot ask settings",
+  截屏问: "Screenshot ask",
+  截屏问设置: "Screenshot ask settings",
   "在任意应用里按热键框选屏幕，自动带图发进随手问。":
     "Press the hotkey in any app to pick a screen region; it lands in Quick ask with the image attached.",
-  开启截图问: "Enable screenshot ask",
+  开启截屏问: "Enable screenshot ask",
+  先开启截屏问: "Turn on Screenshot ask first",
   "关闭时不启动助手、不注册热键": "When off, no helper starts and no hotkey is registered",
   当前平台暂不支持: "Not supported on this platform",
   热键: "Hotkey",
@@ -7383,8 +7384,12 @@ export const en: Dict = {
   读取中: "Loading",
   "仅 Windows": "Windows only",
   "运行中 · 已回退": "Running · fallback",
-  "截图问首版只支持 Windows；macOS 暂缓，粘贴截图照旧可用。":
+  "截屏问首版只支持 Windows；macOS 暂缓，粘贴截图照旧可用。":
     "Screenshot ask supports Windows first; macOS is deferred — pasting screenshots still works.",
+  "助手启动失败，点「试一下」重试": "Helper failed to start; click Try it to retry",
+  "助手正在启动…": "Helper is starting…",
+  "随手问正在回答上一轮，已排队，等这一轮结束自动发出。":
+    "Quick ask is answering the previous turn; this screenshot is queued and will be sent when it finishes.",
   "首选 {p1} 被占用，已回退到 {p2}": "{p1} is taken; fell back to {p2}",
   截屏助手启动失败: "Capture helper failed to start",
   热键不能为空: "Hotkey cannot be empty",
