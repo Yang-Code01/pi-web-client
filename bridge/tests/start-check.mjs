@@ -6,7 +6,8 @@
  * 桩 pi（PI_BIN）只认 `list` / `install`：`list` 打印 FAKE_LIST 指定的包，并在 FAKE_COUNT
  * 文件里记一次调用（用来确认「齐了就记住，下次不再跑 18 秒的 pi list」）；`install` 把参数
  * 追加进 FAKE_INSTALL，什么也不装。桩 npm（`npm_execpath` 指向一个叫 `npm-cli.js` 的文件）
- * 只记一笔就退出 0，所以整备脚本的第三段（三个子包的依赖）不会真的去装东西。
+ * 只记下 cwd 与参数就退出 0，所以整备脚本的第三段（三个子包的依赖）不会真的去装东西；
+ * 记下的 cwd / 参数用来锁住「子包在自己目录里装」（D618）。
  *
  * 状态目录、pi 的 agent 目录都在临时目录里，不碰用户真实的 `~/.pi/agent`。
  */
@@ -51,7 +52,7 @@ const fakeNpm = path.join(tmp, "stub", "npm-cli.js");
 fs.mkdirSync(path.dirname(fakeNpm), { recursive: true });
 fs.writeFileSync(
   fakeNpm,
-  `import fs from "node:fs";\nif (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, process.argv.slice(2).join(" ") + "\\n");\n`,
+  `import fs from "node:fs";\nconst line = JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) });\nif (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, line + "\\n");\n`,
 );
 
 const pkgDir = (name, version) => {
@@ -88,6 +89,7 @@ function run({ installed = ALL.map(([name]) => name), env = {}, args = ["--start
   fs.writeFileSync(list, listText(installed));
   const count = path.join(tmp, `count-${n}.txt`);
   const instFile = path.join(tmp, `install-${n}.txt`);
+  const npmLog = path.join(tmp, `npm-${n}.txt`);
   const childEnv = {
     ...process.env,
     PI_BIN: FAKE_PI,
@@ -96,7 +98,7 @@ function run({ installed = ALL.map(([name]) => name), env = {}, args = ["--start
     FAKE_LIST: list,
     FAKE_COUNT: count,
     FAKE_INSTALL: instFile,
-    FAKE_NPM_LOG: path.join(tmp, `npm-${n}.txt`),
+    FAKE_NPM_LOG: npmLog,
     npm_execpath: npmEnv ?? fakeNpm,
     ...env,
   };
@@ -106,7 +108,15 @@ function run({ installed = ALL.map(([name]) => name), env = {}, args = ["--start
   const r = spawnSync(process.execPath, [BOOTSTRAP, ...args], { encoding: "utf8", env: childEnv, timeout: 120_000 });
   const calls = fs.existsSync(count) ? fs.readFileSync(count, "utf8").length : 0;
   const installs = fs.existsSync(instFile) ? fs.readFileSync(instFile, "utf8").trim().split("\n").filter(Boolean) : [];
-  return { code: r.status, out: `${r.stdout}${r.stderr}`, calls, installs, state, agent };
+  const npmCalls = fs.existsSync(npmLog)
+    ? fs
+        .readFileSync(npmLog, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : [];
+  return { code: r.status, out: `${r.stdout}${r.stderr}`, calls, installs, npmCalls, state, agent };
 }
 const start = (opts) => run({ ...opts, args: ["--start"] });
 const bootstrap = (opts) => run({ ...opts, args: [] });
@@ -243,6 +253,19 @@ const checkOld = run({
 assert.equal(checkOld.code, 1, checkOld.out);
 assert.deepEqual(checkOld.installs, [], "--check 不许装东西");
 assert.match(checkOld.out, /0\.90\.0/);
+
+// 9d. 三个子包的依赖安装：在各自目录里跑 `npm install`，不能从仓库根用 `--prefix`。
+//     npm 10（Node 22 自带）下 `npm install --prefix <子包>` 会把根包记成子包的 `file:..` 依赖、
+//     再触发根包 postinstall，bootstrap 因此无限递归（D618）。
+const subs = bootstrap();
+assert.equal(subs.code, 0, subs.out);
+assert.equal(subs.npmCalls.length, 3, `应该只装 bridge / peer / web 三次：${JSON.stringify(subs.npmCalls)}`);
+const samePath = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+["bridge", "peer", "web"].forEach((name, i) => {
+  const call = subs.npmCalls[i];
+  assert.equal(samePath(call.cwd, path.join(ROOT, name)), true, `${name} 要在自己目录里装，实际 cwd = ${call.cwd}`);
+  assert.deepEqual(call.args, ["install", "--no-audit", "--no-fund"], `${name} 的安装参数不该带 --prefix`);
+});
 
 // 10. pi 太旧：拦下（npm install 会升级 pi）。
 fs.writeFileSync(
