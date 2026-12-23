@@ -8,7 +8,8 @@ import { createEl as el } from "../chat.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { tr } from "../i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "../modal.ts";
-import type { Note } from "../types.ts";
+import type { Note, NoteKind, NoteStatus } from "../types.ts";
+import { fallbackFolders, statusLabel } from "./model.ts";
 import { fetchPeerPeople, readLastPeer, type PeerPerson } from "./peer-sync.ts";
 import "./peer-pick.css";
 
@@ -25,9 +26,9 @@ interface CardParts {
 }
 
 /** 两扇弹窗共用的外壳：遮罩 + 窗口卡片（标题 / 主体 / 底栏）。 */
-function openCard(title: string, extra: string): CardParts {
+function openCard(title: string, extra = ""): CardParts {
   const back = markSurface(el("div", "nc-modal-back"), "window");
-  const card = el("div", `peer-pick ${extra}`);
+  const card = el("div", extra ? `peer-pick ${extra}` : "peer-pick");
   const body = el("div", "nc-modal-body peer-pick-body");
   const foot = el("div", "nc-modal-foot peer-pick-foot");
   card.append(el("div", "nc-modal-head", title), body, foot);
@@ -35,29 +36,43 @@ function openCard(title: string, extra: string): CardParts {
   return { back, card, body, foot };
 }
 
-function pcRow(label: string, value: string): HTMLDivElement {
-  const row = el("div", "pc-row");
-  row.append(el("span", "pc-label", label), el("span", "pc-value", value));
+function fieldRow(label: string, value: string): HTMLDivElement {
+  const row = el("div", "pp-row");
+  row.append(el("span", "pp-label", label), el("span", "pp-value", value));
   return row;
 }
 
-function peerLine(p: PeerPerson): string {
-  if (p.nickname && p.hostname && p.nickname !== p.hostname) return `${p.nickname} · ${p.hostname}`;
+function nameOf(p: PeerPerson): string {
   return p.nickname || p.hostname;
 }
 
-function shotsLine(shotCount: number, fileCount: number): string {
-  return fileCount
-    ? tr("{p1} 张图片 · {p2} 个附件（非图片暂不同步）", { p1: shotCount, p2: fileCount })
-    : tr("{p1} 张图片", { p1: shotCount });
+function hostOf(p: PeerPerson): string {
+  return p.nickname ? p.hostname : "";
+}
+
+function peerLine(p: PeerPerson): string {
+  return [nameOf(p), hostOf(p)].filter(Boolean).join(" · ");
+}
+
+function kindLabel(kind: NoteKind): string {
+  return fallbackFolders().find((f) => f.id === kind)?.name ?? kind;
+}
+
+function shotsLine(shotCount: number): string {
+  return tr("{p1} 张图片", { p1: shotCount });
+}
+
+function closeModal(view: CardParts, drop: (() => void) | null): void {
+  drop?.();
+  retireOverlay(view.back);
 }
 
 /** 发送前的确认页：把要发出去的标题、收件人、分类、状态、截图与附件摊开。 */
 export function confirmPeerSubmit(
   note: Note,
   person: PeerPerson,
-  kind: string,
-  status: string,
+  kind: NoteKind,
+  status: NoteStatus,
   shotCount: number,
 ): Promise<boolean> {
   return new Promise((resolve) => {
@@ -65,16 +80,20 @@ export function confirmPeerSubmit(
     attachWindowGeom("notes-submit", { back: view.back, panel: view.card, min: [380, 260] });
     const fileCount = (note.assets ?? []).filter((a) => a.kind === "file").length;
     view.body.append(
-      pcRow(tr("标题"), note.title.trim() || tr("无标题笔记")),
-      pcRow(tr("接收人"), peerLine(person)),
-      pcRow(tr("分类"), kind),
-      pcRow(tr("状态"), status),
-      pcRow(tr("截图"), shotsLine(shotCount, fileCount)),
+      fieldRow(tr("标题"), note.title.trim() || tr("无标题笔记")),
+      fieldRow(tr("接收人"), peerLine(person)),
+      fieldRow(tr("分类"), kindLabel(kind)),
+      fieldRow(tr("状态"), statusLabel(status)),
+      fieldRow(tr("截图"), shotsLine(shotCount)),
     );
+    if (fileCount) view.body.append(fieldRow(tr("附件"), tr("{p1} 个附件（非图片暂不同步）", { p1: fileCount })));
     let drop: (() => void) | null = null;
+    let finished = false;
     const done = (v: boolean): void => {
-      drop?.();
-      retireOverlay(view.back);
+      if (finished) return;
+      finished = true;
+      closeModal(view, drop);
+      drop = null;
       resolve(v);
     };
     drop = pushEscLayer({ el: view.back, onEsc: () => done(false) });
@@ -98,13 +117,14 @@ class PeerPicker {
   private readonly last = readLastPeer();
   private people: PeerPerson[] = [];
   private rows: RowRef[] = [];
+  private loaded = false;
   private cursor = -1;
   private drop: (() => void) | null = null;
   private resolve: ((p: PeerPerson | null) => void) | null = null;
   private finished = false;
 
   constructor(title: string) {
-    this.view = openCard(title, "peer-pick-choose");
+    this.view = openCard(title);
     attachWindowGeom("notes-pick", { back: this.view.back, panel: this.view.card, min: [380, 280] });
     this.search = el("input", "nc-field peer-pick-search");
     this.search.type = "search";
@@ -143,6 +163,7 @@ class PeerPicker {
       const people = await fetchPeerPeople();
       if (!this.view.back.isConnected) return;
       this.people = people;
+      this.loaded = true;
       this.paint();
     } catch (err) {
       if (!this.view.back.isConnected) return;
@@ -164,6 +185,7 @@ class PeerPicker {
   }
 
   private paint(): void {
+    if (!this.loaded) return;
     const q = this.search.value.trim().toLowerCase();
     const shown = this.people.filter((p) => !q || `${p.nickname} ${p.hostname}`.toLowerCase().includes(q));
     this.rows = [];
@@ -179,18 +201,16 @@ class PeerPicker {
     }
     const online = shown.filter((p) => p.online);
     const offline = shown.filter((p) => !p.online);
-    const groups = [
-      this.renderGroup("online", tr("在线 ({p1})", { p1: String(online.length) }), online),
-      this.renderGroup("offline", tr("离线 ({p1})", { p1: String(offline.length) }), offline),
-    ];
-    for (const box of groups) if (box) this.list.append(box);
+    this.list.append(
+      this.renderGroup(tr("在线 ({p1})", { p1: String(online.length) }), online),
+      this.renderGroup(tr("离线 ({p1})", { p1: String(offline.length) }), offline),
+    );
     const first = this.rows.findIndex((r) => !r.node.disabled);
     if (first >= 0) this.highlight(first);
   }
 
-  private renderGroup(cls: string, label: string, people: PeerPerson[]): HTMLElement | null {
-    if (!people.length) return null;
-    const box = el("div", `pp-group ${cls}`);
+  private renderGroup(label: string, people: PeerPerson[]): HTMLElement {
+    const box = el("div", "pp-group");
     box.append(el("div", "pp-group-title", label));
     for (const p of people) {
       const row = this.makeRow(p);
@@ -206,8 +226,9 @@ class PeerPicker {
     node.disabled = !p.online;
     node.append(el("span", `pp-dot${p.online ? " on" : ""}`));
     const main = el("span", "pp-main");
-    main.append(el("span", "pp-name", p.nickname || p.hostname));
-    if (p.nickname && p.hostname && p.nickname !== p.hostname) main.append(el("span", "pp-host", p.hostname));
+    main.append(el("span", "pp-name", nameOf(p)));
+    const host = hostOf(p);
+    if (host) main.append(el("span", "pp-host", host));
     node.append(main);
     if (p.nodeId === this.last) node.append(el("span", "pp-tag", tr("上次")));
     node.onclick = () => {
@@ -252,9 +273,8 @@ class PeerPicker {
   private done(p: PeerPerson | null): void {
     if (this.finished) return;
     this.finished = true;
-    this.drop?.();
+    closeModal(this.view, this.drop);
     this.drop = null;
-    retireOverlay(this.view.back);
     this.resolve?.(p);
     this.resolve = null;
   }
