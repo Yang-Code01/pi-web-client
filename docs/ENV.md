@@ -107,12 +107,14 @@
 | `PI_WEB_FILEINDEX_VERBOSE` | `1` = 索引过程打日志 | 关 |
 | `PI_WEB_BROWSER_WATCH` | `0` = 不盯着浏览器类调用做「疑似卡住」的软判定 | 开 |
 | `PI_WEB_REVIEW_SILENCE_MS` | 见上（评审那一节） | 90 秒 |
+| `PI_WEB_SCRATCH_SHOT_OPEN` | `0` = 截屏问在没有页面连着时不自动打开系统默认浏览器（测试 / 探针用） | 开 |
 | `PI_WEB_PROCESS_TABLE_BIN` | 用一支 node 脚本顶掉进程表命令（测试用） | 平台命令 |
 | `PI_WEB_PWSH` | 调 PowerShell 时用哪个可执行文件 | `pwsh` |
 | `PI_WEB_TERM_LOG_DIR` | 终端输出落盘目录 | 系统临时目录下的 `pi-web-term/` |
 | `PI_WEB_GH_JS` | 用现成的 gh 脚本顶掉真 `gh`（测试用） | 真 `gh` |
 | `PI_WEB_GITHUB_API` | GitHub API 基地址（GitHub Enterprise / 测试桩） | `api.github.com` |
 | `PI_WEB_GIT_CRED_ALIGN` | `0` = 关闭 pi 子进程的 HTTPS `git` 凭证自动对齐（只管 `gh` 壳与评审） | 开 |
+| `PI_WEB_SCRATCH_SHOT_HELPER` | 用替身脚本顶掉 Windows PowerShell 截屏助手（测试用，走同一条助手协议） | 空（真 PowerShell 助手） |
 
 ## 测试与替换（别在生产里设）
 

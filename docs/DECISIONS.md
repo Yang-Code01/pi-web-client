@@ -12175,3 +12175,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 源按钮标签变长（如「终端」→「终端 2AI 1」）时横幅宽度仍会变、左边按钮仍会平移 —— 这是真实状态变化，只发生一次而不是每几秒；镜像节点保持不动，按下中的 click 不会丢。`mirrorSig` 每轮比一次 `innerHTML`（十几颗小按钮）开销可忽略。update-bar 高度写死 70px 余量，将来它改高要跟着改。
 
 **验证。** 新增 `node probes/stage-banner.mjs`（假桥 + 真 Chromium，1920×1000 / DPR 1.25，自动端口）：① 镜像顶栏可见按钮、不镜像左栏折叠；② 无关顶栏 / ★行 DOM 变动后横幅 childList 0 次、节点同一批、位置不动；③ 源按钮变长 / 隐藏 / 恢复只原地更新或摘掉对应镜像、其余节点不变，右侧面板开关镜像的 `aria-pressed` 跟着源按钮走；④ 慢点击（按下后顶栏噪声、120ms 后松开）仍点中 产物 / 终端 / 内网通；⑤ 点镜像能开终端 / 产物 / 内网通面板；⑥ 注入 `.update-bar` 后横幅挪到它下面且按钮中心点仍落在镜像上（125% / 150% 字号）；修前 ②④ 红、修后全绿。`npm run typecheck`、`npm run lint`、`npm run format:check`、`node probes/stage-lights.mjs`、`node probes/stage-right-panel.mjs`、`node probes/stage-switch.mjs` 通过。
+
+## D618 截屏问：把 screenshot-ask 的截屏链路并进随手问（Windows 首版、无 Electron；#1111）
+
+**问题。** 想在任意应用里指着屏幕问 pi，以前要走「系统截图 → 切回浏览器 → 开随手问 → 粘贴 → 打提示词」五步；screenshot-ask 能一键做，但它是另一个 Electron 应用，另有一套 provider / 履历 / 工具。
+
+**决定。**
+- 只搬截屏链路：随手问顶栏小按钮 → 设置小浮层（原型选 A 顶栏锚定浮层）里开关（默认关）、状态胶囊、热键录制器、默认提示词与「试一下」；模型 / 工具 / markdown / 会话仍用现有随手问。
+- Windows 用**无 Electron** 的隐藏 PowerShell 5.1 常驻助手（`bridge/src/scratch-shot-helper.ts`：Add-Type 的 WinForms 小件做 `RegisterHotKey` + 逐屏遮罩 + `CopyFromScreen`，长边 ≤ 2048 JPEG 0.86 压好 POST 回环）；`bridge/src/scratch-shot.ts` 管配置持久化（状态目录 `scratch-shot.json`）、助手启停 / 状态回传、回环接收端（隧道 / 非回环 / token 三闸）、忙时 followUp 排队、暂停进待发区、恢复补发、清空清待发、无页面时 `?scratch=1` 深链；协议与校验住 `scratch-shot-protocol.ts`（桥与页面共享，白名单加进 `eslint.config.mjs`），帧词表补在 `frames.ts`。
+- 页面 `web/src/scratch-shot.ts`：状态由桥快照驱动；录制器走共享热键校验（缺修饰键 / Win 系 / 保留键拒）；待发带挂在随手问输入区上方；`?scratch=1` 由 `ScratchShot.reconnect` 打开抽屉并抹掉参数。为了不动巨石预算，把随手问的行渲染拆到 `web/src/scratch-rows.ts`（`scratch.ts` 从 1140 降到 1062），`index.ts` 的 `notifyToken` 搬到 `notify-token.ts` 腾行数。
+- macOS 暂缓（客户端按 `platformSupported` 显示仅 Windows）；不做托盘 / 开机自启 / 悬浮置顶窗 / 截图前隐藏浏览器 / 标注 / 历史。
+
+**代价 / 可改。** 桌面助手需要解锁且有活动显示的交互桌面；浏览器同窗口激活别的标签时无法由网页/助手切换标签（只能把窗口提到前台）；真实 Windows 全局热键与遮罩交互需人工复核（本次环境锁屏，探针只验证了常驻就绪与脚本编译，`-Rect` 取图待解锁后重跑）。
+
+**验证。** `bridge/tests/scratch-shot-unit.mjs`（6 条纯规则）、`bridge/tests/scratch-shot.mjs`（真桥 + 桩 pi + 替身助手 + 真 Chromium，覆盖默认关闭/三闸/助手生命周期/校验/回退/排队/暂停待发/清空/试一下与重试/重启持久化/无页面深链/页面小浮层与深链）、`probes/scratch-shot-win.mjs`（真机 `-Rect` 探针）；`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:scratch-shot` 通过。

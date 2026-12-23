@@ -11,13 +11,14 @@
  *   （32k 窗口的模型上，固定 60% 已经晚了）。
  */
 import { attachWindowGeom, type WindowGeomHandle } from "./dialoggeom.ts";
-import { createEl as el, openImage } from "./chat.ts";
+import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
-import { fillUserBody } from "./skill.ts";
 import { markSurface, pushEscLayer } from "./modal.ts";
+import { row } from "./scratch-rows.ts";
+import { ScratchShot } from "./scratch-shot.ts";
 import { quoteBlock } from "./quoteblock.ts";
 import { tr } from "./i18n/index.ts";
 import { groupModels, modelGroupSection, rememberRecentModel } from "./modelgroups.ts";
@@ -49,98 +50,9 @@ function summarizeTools(names: string[]): string {
   return parts.join(" · ");
 }
 
-function textOf(item: Item): string {
-  if (item.kind === "user" || item.kind === "assistant") return item.text ?? "";
-  return "";
-}
-
-/**
- * 一条消息里的图：缩略图 + 点开大图，画法与聊天区一致（chat.ts 的 buildUserBody）。
- * 图读不到（老会话被裁过尾）就退成一行「附 N 张图片」，至少不是一块碎图。
- */
-function imageStrip(item: Item, src: (index: number) => string | null): HTMLElement | null {
-  const count = item.kind === "user" ? (item.images?.length ?? 0) : 0;
-  if (!count) return null;
-  const box = el("div", "msg-images");
-  const fallback = el("div", "sc-twoline", tr("附 {p1} 张图片", { p1: count }));
-  for (let index = 0; index < count; index += 1) {
-    const url = src(index);
-    if (!url) continue;
-    const thumb = el("img") as HTMLImageElement;
-    thumb.src = url;
-    thumb.alt = tr("消息里的图片 {p1}", { p1: index + 1 });
-    thumb.loading = "lazy";
-    thumb.decoding = "async";
-    const btn = el("button", "msg-image") as HTMLButtonElement;
-    btn.type = "button";
-    btn.title = tr("点击查看大图");
-    btn.append(thumb);
-    btn.onclick = () => openImage(url, thumb.alt);
-    thumb.addEventListener("error", () => {
-      btn.remove();
-      if (!box.querySelector(".msg-image")) fallback.hidden = false;
-    });
-    box.append(btn);
-  }
-  if (!box.children.length) return fallback;
-  fallback.hidden = true;
-  const shots = el("div", "sc-shots");
-  shots.append(box, fallback);
-  return shots;
-}
-
-/** One row in the transcript. Tools and notices get a one-liner; only prose is rendered as markdown. */
-function row(item: Item, src: (index: number) => string | null = () => null): HTMLElement {
-  const wrap = el("div", `sc-row sc-${item.kind}`);
-  if (item.kind === "user") {
-    // 与聊天区同一套画法：技能调用的命令是药丸，自己写的话跟在后面（skill.ts）。
-    const text = el("div", "sc-text");
-    fillUserBody(text, item);
-    const shots = imageStrip(item, src);
-    if (shots) text.append(shots);
-    wrap.append(el("div", "sc-who", tr("我")), text);
-    return wrap;
-  }
-  if (item.kind === "assistant") {
-    const text = textOf(item);
-    // pi 每调一次工具都会冒一条「文字为空、只有工具调用」的 assistant 消息：这类行不在
-    // 正文里占一行，但**要留在 DOM 里**——它决定了后面工具行和正文的先后顺序。
-    if (!text.trim()) wrap.classList.add("sc-step");
-    const who = el("div", "sc-who", tr("随手问"));
-    // 真正答这段话的模型（pi 记在这条消息上）。chip 显示的是「当前选的」，模型自己说的话
-    // 不算数 —— 它只会去读 settings.json 的默认值。这里把它钉在每段开头。
-    const model = (item as { model?: string }).model;
-    if (model) who.append(el("span", "sc-model", ` · ${model}`));
-    wrap.append(who);
-    const body = el("div", "sc-text md");
-    if (text.trim()) body.append(renderMarkdown(text));
-    wrap.append(body);
-    return wrap;
-  }
-  if (item.kind === "skill") {
-    // 随手问里的隐式技能：一行就够（这里没有卡片的位置，也不该为它拆条），名字与“自动加载”跟聊天区同一套叫法。
-    const line = el("div", "sc-twoline");
-    line.append(icon("sparkle", { size: 13 }), document.createTextNode(" "));
-    line.append(tr("技能"), " · ", item.name);
-    wrap.append(line);
-    return wrap;
-  }
-  if (item.kind === "tool") {
-    wrap.dataset.tool = item.name;
-    const toolLine = el("div", "sc-twoline");
-    toolLine.append(icon("tool", { size: 13 }), document.createTextNode(` ${item.name}`));
-    wrap.append(toolLine);
-    return wrap;
-  }
-  if (item.kind === "notice") {
-    wrap.append(el("div", "sc-twoline", String((item as { text?: string }).text ?? "")));
-    return wrap;
-  }
-  return wrap;
-}
-
 export class ScratchChat {
   private readonly host: ScratchHost;
+  private readonly shot: ScratchShot;
   private root: HTMLElement | null = null;
   /** 窗口几何句柄：`open()` 时要它把记忆里的尺寸重新铺一遍（面板是 `hidden` 收起、不摘 DOM）。 */
   private geom: WindowGeomHandle | null = null;
@@ -196,6 +108,11 @@ export class ScratchChat {
 
   constructor(host: ScratchHost) {
     this.host = host;
+    this.shot = new ScratchShot({
+      send: (msg) => host.send(msg),
+      openScratch: () => this.open(),
+      sheet: () => this.root?.querySelector<HTMLElement>(".scratch-sheet") ?? null,
+    });
   }
 
   /** The scratch session id, if it has been opened in this page's lifetime. */
@@ -206,6 +123,7 @@ export class ScratchChat {
   open(): void {
     if (!this.root) this.build();
     this.root!.hidden = false;
+    this.shot.onScratchOpened();
     // 上一次 `close()` 把几何句柄收摊了：重新接上。`root` 就是遮罩、面板是它的第一个子元素 ——
     // 挂上那一刻面板已可见，几何模块当场铺记忆尺寸、摆抓手（隐藏态它是跳过的，所以不能只在 build 时接一次）。
     // `edge: "left"`：它是贴右的满高抽屉，能拉的只有宽度 —— 左缘那条竖条（高度归样式表，
@@ -224,6 +142,7 @@ export class ScratchChat {
   }
 
   close(): void {
+    this.shot.onScratchClosed();
     if (this.root) this.root.hidden = true;
     // 收起期间面板是 hidden 的，几何模块的观察者在这段时间没有活可干：当场收摊；再打开时 `open()` 重新接。
     this.geom?.dispose();
@@ -287,10 +206,12 @@ export class ScratchChat {
       this.paintState();
     }
     if (this.isOpen) this.open();
+    this.shot.reconnect();
   }
 
   /** Consume one bridge frame; false means "not mine". */
   handle(msg: any): boolean {
+    if (this.shot.handle(msg)) return true;
     const mine = typeof msg?.sessionId === "string" && msg.sessionId === this.id;
     switch (msg?.type) {
       case "scratch": {
@@ -463,7 +384,7 @@ export class ScratchChat {
     this.closeBtn = el("button", "btn ghost scratch-close", "×") as HTMLButtonElement;
     this.closeBtn.title = tr("关闭");
     this.closeBtn.onclick = () => this.close();
-    head.append(this.clearBtn, this.pauseBtn, this.closeBtn);
+    head.append(this.shot.button(), this.clearBtn, this.pauseBtn, this.closeBtn);
     sheet.append(head);
 
     this.modelMenu = el("div", "scratch-models");
@@ -596,6 +517,7 @@ export class ScratchChat {
     this.paintStrip();
     this.paintState();
     this.repaint();
+    this.shot.refreshLang();
   }
 
   private staticHintText(): string {

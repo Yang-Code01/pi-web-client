@@ -1,0 +1,408 @@
+/* 截屏问的设置小 dialog（#1111，原型选 A 顶栏锚定浮层）与暂停时的待发带。 */
+
+.scratch-sheet {
+  position: relative;
+}
+
+.scratch-shot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.scratch-shot-btn.on {
+  background: var(--accent-bg);
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.scratch-shot-pop {
+  position: absolute;
+  top: 46px;
+  right: 12px;
+  z-index: 5;
+  width: 372px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--mac-shadow-menu);
+  color: var(--text);
+}
+
+.scratch-shot-pop[hidden],
+.scratch-shot-pending[hidden] {
+  display: none;
+}
+
+.ss-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ss-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ss-grow {
+  flex: 1;
+}
+
+.ss-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.ss-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ss-pill.ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-dim);
+}
+
+.ss-pill.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-dim);
+}
+
+.ss-pill.danger {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-dim);
+}
+
+.ss-pill.idle {
+  color: var(--faint);
+  background: var(--panel-2);
+  border-color: var(--line-soft);
+}
+
+.ss-x {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.ss-x:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.ss-lead {
+  padding: 10px 14px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.ss-body {
+  padding: 6px 14px 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.ss-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.ss-switch-text b {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ss-switch-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.ss-switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel-3);
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+
+.ss-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-control);
+  transition: transform var(--dur-1) var(--mac-ease);
+}
+
+.ss-switch.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ss-switch.on .ss-knob {
+  transform: translateX(16px);
+}
+
+.ss-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ss-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.ss-row-col {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
+.ss-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ss-label {
+  font-size: 11px;
+  color: var(--faint);
+  padding-top: 4px;
+}
+
+.ss-row-col .ss-label {
+  padding-top: 0;
+}
+
+.ss-count {
+  font: 10px/1 var(--mono);
+  color: var(--faint);
+}
+
+.ss-val {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.ss-rec-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ss-keycaps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ss-keycaps kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-bottom-color: var(--line-strong);
+  border-radius: 4px;
+  background: var(--panel-2);
+  font: 11px/1 var(--mono);
+  color: var(--text);
+}
+
+.ss-ksep {
+  color: var(--faint);
+  font: 11px/1 var(--mono);
+}
+
+.ss-rec-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.ss-rec-btn {
+  padding: 4px 9px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.ss-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+
+.ss-hint.warn {
+  color: var(--warn);
+}
+
+.ss-hint.danger {
+  color: var(--danger);
+}
+
+.ss-prompt-input {
+  width: 100%;
+  resize: none;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.ss-prompt-input:focus {
+  outline: none;
+  border-color: var(--accent-dim);
+  background: var(--panel);
+}
+
+.ss-prompt-input:disabled {
+  opacity: 0.5;
+}
+
+.ss-notice {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ss-notice.warn {
+  border-color: var(--warn-dim);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.ss-notice.danger {
+  border-color: var(--danger-dim);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.ss-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px 11px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.ss-try-msg {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--faint);
+}
+
+.ss-x:focus-visible,
+.ss-switch:focus-visible,
+.ss-rec-btn:focus-visible,
+.ss-prompt-input:focus-visible {
+  outline: 2px solid var(--accent-dim);
+  outline-offset: 2px;
+}
+
+.scratch-shot-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  border-top: 1px solid var(--warn-dim);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ss-pending-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ss-pending-thumb {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.ss-pending-text {
+  flex: 1;
+  min-width: 0;
+}

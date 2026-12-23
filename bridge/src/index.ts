@@ -70,6 +70,8 @@ import { anyPresent, dropClient, reportPresence } from "./presence.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
 import { bootScratch, snapshotScratch } from "./scratch-store.ts";
+import { ScratchShot } from "./scratch-shot.ts";
+import { notifyToken } from "./notify-token.ts";
 import {
   APP_NAME,
   VERSION,
@@ -455,25 +457,6 @@ function serveStatic(res: http.ServerResponse, rel: string): void {
   }
   fs.createReadStream(file).pipe(res);
 }
-/**
- * D389：`/api/notify` 的凭据。一个本机 token 文件（首次用到时生成、600），脚本可以
- * `curl -H "X-Notify-Token: $(cat <state>/notify-token)"`。它只证明「你有本机文件系统权限」，
- * 所以回环之外一律不认（路由那边还挡了隧道）。
- */
-function notifyToken(): string {
-  const file = statePath("notify-token");
-  try {
-    const existing = fs.readFileSync(file, "utf8").trim();
-    if (existing) return existing;
-  } catch {
-    /* 还没有：生成一份 */
-  }
-  const token = randomUUID().replace(/-/g, "");
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, token, { mode: 0o600 });
-  return token;
-}
-
 const MAX_BODY = 30 * 1024 * 1024;
 /**
  * 读 JSON 请求体。和 json / readRaw 不一样，它**留在 index.ts**：返回类型是 `any`，
@@ -1152,6 +1135,7 @@ async function main(): Promise<void> {
       }
     }
 
+    if (url.pathname === "/api/scratch-shot/capture" && req.method === "POST") return scratchShot.handleHttp(req, res);
     if (url.pathname === "/api/login" && req.method === "POST") {
       const ip = clientIp(req.headers, req.socket.remoteAddress);
       if (!loginAllowed(ip)) return fail(res, 429, "too_many_attempts", "试太多次了，等一分钟再试");
@@ -3060,6 +3044,17 @@ async function main(): Promise<void> {
       client.send(data);
     }
   };
+  const scratchShot = new ScratchShot({
+    platform: process.platform,
+    configFile: statePath("scratch-shot.json"),
+    broadcast,
+    log,
+    hasPage: () => [...wss.clients].some((client) => client.readyState === WebSocket.OPEN),
+    openPage,
+    scratchSession: () => sessions.scratchSession(),
+    isPaused: (id) => sessions.isPausedScratch(id),
+    port: () => (server.address() as { port?: number } | null)?.port ?? cfg.port,
+  });
   const sshMonitor = new SshMonitor({ onEvent: (snapshot) => broadcast({ type: "ssh.monitor", snapshot }) });
 
   // 评审状态帧只在这里拼：review.get、换脑接回后的 onState 都发同一份，字段不会漏一个。
@@ -3695,6 +3690,7 @@ async function main(): Promise<void> {
         if (await handleE2eFrame(msg, e2eCtx)) return;
         if (handleSshFrame(msg, { ws: ws as unknown as { publicReq?: boolean }, sshMonitor, broadcast })) return;
         const mType = String(msg.type ?? "");
+        if (await scratchShot.handleFrame(msg, { send, requireStepUp })) return;
         if (
           mType.startsWith("market.") &&
           (await handleMarketFrame(mType, msg as Record<string, unknown>, {
@@ -4088,6 +4084,7 @@ async function main(): Promise<void> {
           case "scratch.clear": {
             // Same process, fresh session: no cold start, and the token count starts over.
             const session = await sessions.clearScratch();
+            scratchShot.clearPending();
             (ws as any).watching = session.state.id;
             send({ type: "scratch", sessionId: session.state.id, ...session.snapshot(), trust: null });
             return;
@@ -4102,6 +4099,7 @@ async function main(): Promise<void> {
             const session = await sessions.resumeScratch();
             (ws as any).watching = session.state.id;
             send({ type: "scratch", sessionId: session.state.id, ...session.snapshot(), trust: null });
+            void scratchShot.flushPending();
             return;
           }
           case "create": {
@@ -6148,8 +6146,9 @@ async function main(): Promise<void> {
         process.exit(1);
       }
     }
-    // pid 文件：更新器靠它找到并重启「这一个」进程（见 pidfile.ts 的注释）。有壳时写的是壳的 pid。
+    // pid 文件：更新器靠它找到并重启「这一个」进程（见 pidfile.ts 的注释）。有壳时写的是壳的 pid。截屏问在此初始化。
     if (!linkedPath) writePidFile(cfg.port);
+    scratchShot.init();
     // #455：上传暂存区顺手清掉 30 天没动过的会话目录与残留临时文件；失败只当没看见。
     const prunedUploads = pruneUploads();
     if (prunedUploads) log(`uploads: cleaned ${prunedUploads} stale item(s)`);
@@ -6207,6 +6206,7 @@ async function main(): Promise<void> {
     try {
       fileIndex.close();
       terminals.closeAll();
+      scratchShot.stop();
       tunnel.stop();
       // 整组停机才停评审：换脑（retire）不走这里；更新器会先显式请求 keepReviews=1，
       // 只有「真正停桥」（页面停止 / SIGTERM / SIGINT）才把 detached worker 收掉（D446）。
