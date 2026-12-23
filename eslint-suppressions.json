@@ -897,9 +897,6 @@
     }
   },
   "bridge/src/index.ts": {
-    "@typescript-eslint/array-type": {
-      "count": 3
-    },
     "@typescript-eslint/await-thenable": {
       "count": 1
     },
@@ -910,16 +907,16 @@
       "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 150
+      "count": 141
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 13
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 83
+      "count": 82
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 173
@@ -933,14 +930,11 @@
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
     },
-    "@typescript-eslint/non-nullable-type-assertion-style": {
-      "count": 1
-    },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 18
+      "count": 13
     },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/require-await": {
       "count": 5
@@ -4319,7 +4313,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 16
+      "count": 13
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 2
@@ -4331,9 +4325,6 @@
       "count": 3
     },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-string-starts-ends-with": {
       "count": 1
     },
     "complexity": {

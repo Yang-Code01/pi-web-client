@@ -40,6 +40,10 @@ const notePrompt = (cmd, text) =>
     text,
     behavior: cmd.streamingBehavior ?? null,
     images: (Array.isArray(cmd.images) ? cmd.images : []).map((i) => String(i?.mimeType ?? "")),
+    // 真机探针（probes/scratch-shot-win.mjs）要复核随手问实际收到的 JPEG 尺寸；默认不记字节，其它测试零影响。
+    ...(process.env.FAKE_PI_IMAGE_BYTES === "1"
+      ? { imagesData: (Array.isArray(cmd.images) ? cmd.images : []).map((i) => String(i?.data ?? "")) }
+      : {}),
   });
 const ok = (id, command, data) => out({ type: "response", command, success: true, id, ...(data === undefined ? {} : { data }) });
 const fail = (id, command, error) => out({ type: "response", command, success: false, id, error });

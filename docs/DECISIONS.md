@@ -12185,3 +12185,46 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 子包目录缺失时仍按原逻辑跳过；不影响 `--deps-only` / CI / `npm start` 关卡。注意：以后子包安装别再改回从根目录带 `--prefix`。
 
 **验证。** `node bridge/tests/start-check.mjs`（修前在 bridge 那条断言上失败：cwd = 仓库根；修后 `start-check: ok`）；`npm run test:start-check`、`npm run test:deps`；本机 npm 10.9.4 / 10.9.9 最小复现（`--prefix` 递归、`cwd` 不递归）。
+
+## D619 截屏问：把 screenshot-ask 的截屏链路并进随手问（Windows 首版、无 Electron；#1111）
+
+**问题。** 想在任意应用里指着屏幕问 pi，以前要走「系统截图 → 切回浏览器 → 开随手问 → 粘贴 → 打提示词」五步；screenshot-ask 能一键做，但它是另一个 Electron 应用，另有一套 provider / 履历 / 工具。
+
+**决定。**
+- 只搬截屏链路：随手问顶栏小按钮 → 设置小浮层（原型选 A 顶栏锚定浮层）里开关（默认关）、状态胶囊、热键录制器、默认提示词与「试一下」；模型 / 工具 / markdown / 会话仍用现有随手问。
+- Windows 用**无 Electron** 的隐藏 PowerShell 5.1 常驻助手（`bridge/src/scratch-shot-helper.ts`：Add-Type 的 WinForms 小件做 `RegisterHotKey` + 逐屏遮罩 + `CopyFromScreen`，长边 ≤ 2048 JPEG 0.86 压好 POST 回环）；`bridge/src/scratch-shot.ts` 管配置持久化（状态目录 `scratch-shot.json`）、助手启停 / 状态回传、回环接收端（隧道 / 非回环 / token 三闸）、忙时 followUp 排队、暂停进待发区、恢复补发、清空清待发、无页面时 `?scratch=1` 深链；协议与校验住 `scratch-shot-protocol.ts`（桥与页面共享，白名单加进 `eslint.config.mjs`），帧词表补在 `frames.ts`。
+- 页面 `web/src/scratch-shot.ts`：状态由桥快照驱动；录制器走共享热键校验（缺修饰键 / Win 系 / 保留键拒）；待发带挂在随手问输入区上方；`?scratch=1` 由 `ScratchShot.reconnect` 打开抽屉并抹掉参数。为了不动巨石预算，把随手问的行渲染拆到 `web/src/scratch-rows.ts`（`scratch.ts` 从 1140 降到 1062），`index.ts` 的 `notifyToken` 搬到 `notify-token.ts` 腾行数。
+- macOS 暂缓（客户端按 `platformSupported` 显示仅 Windows）；不做托盘 / 开机自启 / 悬浮置顶窗 / 截图前隐藏浏览器 / 标注 / 历史。
+
+**代价 / 可改。** 桌面助手需要解锁且有活动显示的交互桌面；浏览器同窗口激活别的标签时无法由网页/助手切换标签（只能把窗口提到前台）；真实 Windows 全局热键与遮罩交互需人工复核（本次环境锁屏，探针只验证了常驻就绪与脚本编译，`-Rect` 取图待解锁后重跑）。
+
+**验证。** `bridge/tests/scratch-shot-unit.mjs`（6 条纯规则）、`bridge/tests/scratch-shot.mjs`（真桥 + 桩 pi + 替身助手 + 真 Chromium，覆盖默认关闭/三闸/助手生命周期/校验/回退/排队/暂停待发/清空/试一下与重试/重启持久化/无页面深链/页面小浮层与深链）、`probes/scratch-shot-win.mjs`（真机 `-Rect` 探针）；`npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run test:scratch-shot` 通过。
+
+## D620 截屏问评审收口：管道触发常驻助手、公网只读与待发落盘、录制器防抢键、替身测试挂 CI（#1111 / PR #1113）
+
+**问题。** 首版 PR #1113 经两轴评审（仓库规范 + Spec）发现几处真缺口：「试一下」另起一次性进程与常驻助手并存（叠加、脱管，父进程看门狗没覆盖一次性）；公网隧道页面能改热键 / 触发截屏且看得到待发原图；暂停待发只在内存，桥重启就丢、补发时新暂停停不住；热键录制器把 `Ctrl+,` 当成单键拒掉，还漏给了主界面「打开设置」全局快捷键（`Ctrl+,` 弹出设置窗口挡住录制器）；替身测试写死 Windows 没进 CI，真机探针只传自建 HTTP 桩没跑通随手问。
+
+**决定。**
+- 助手加命名管道 / Unix socket 监听（`PWC_SHOT_PIPE`）：桥「试一下」先发 `capture\n` 给常驻助手，不通才回退一次性进程；一次性进程统一进 `oneShotChildren` 跟踪、关开关 / 停机一起收，所有模式都起父进程看门狗。助手截屏失败 / 上传失败打 `PWC_SHOT_EVENT` 行回传给桥转成 `scratch.shot.error`（field `capture`），`PWC_SHOT_RESULT` 回传缩放后的 JPEG 宽高。
+- 公网只读：`ctx.publicReq` 的 `set` / `test` 回 `PUBLIC_FORBIDDEN_TEXT` notice；`snapshot(true)` 清空 `pending` 原图；推送帧只走 `isLocalOpen`（`readyState === OPEN && !publicReq`）。
+- 待发持久化在 `bridge/src/scratch-shot-pending.ts`（`scratch-shot-pending.json`）；`flushPending` 每轮检查暂停状态、逐条成功才 shift，失败保留剩余并记日志。配置里的 `enabled` 同时管热键与回环接收（`acceptCapture` 首尾复查）。
+- 热键录制器抽成纯状态机（`bridge/src/scratch-shot-protocol.ts` 的 `reduceHotkeyRecord` / `hotkeyRecordLive`，`PUNCT_KEYS` 支持标点主键，多主键报 `single-key`）；页面录制时用 `web/src/key-capture.ts` 的 `Set<symbol>` 标记挂起主界面快捷键，`shortcuts.ts` 的 window capture 监听开头检查 `keyCaptureActive()`，`onRecordKey` 里 `stopImmediatePropagation()` 双保险。
+- 端到端替身测试跨平台化（`PI_WEB_SCRATCH_SHOT_PLATFORM=win32` + `PI_WEB_SCRATCH_SHOT_HELPER` 用 node 脚本顶掉 PowerShell，管道在非 Windows 落 `/tmp` unix socket），`npm run test:scratch-shot` 自带 `build:bridge` 并挂进 `.github/workflows/ci.yml` 的 `checks` job；Playwright UI 段拆 `bridge/tests/scratch-shot-ui.mjs`，无 Playwright 环境自动 SKIP。真机探针改为起真桥（`--passphrase` + `fake-pi`）跑真 `-Rect` 全链。
+
+**代价 / 可改。** 待发落盘会把暂停期间的截图 base64 写进桥状态目录（与配置同目录、明文，和随手问会话图片同级风险）；`PI_WEB_SCRATCH_SHOT_PLATFORM` / `PI_WEB_SCRATCH_SHOT_TOKEN` 只供测试与探针，已写进 `docs/ENV.md`。公网改热键被拒走普通 warn notice（未新开错误码）。
+
+**验证。** `npm run test:scratch-shot`（18 条纯规则 / 协调器单测 + A–L 段全过）、`probes/scratch-shot-win.mjs --rect 0,0,2400,1350`（桌面已解锁：真桥 + 真 PowerShell 常驻助手 running，压成 `2048×1152` JPEG 182506 字节，随手问收到且 SOF 尺寸与字节数一致）、`npm run lint`、`npm run typecheck`。
+
+## D621 截屏问顶栏改名「截屏自动提问」；小浮层样式加 `.scratch-sheet .scratch-shot-pop` 作用域治 `.ss-*` 撞类名（#1111 / PR #1113，用户实测反馈）
+
+**问题。** 用户实测提两点：①顶栏按钮叫「截屏」不够直白；②点开小浮层排版全乱——热键行「热…」竖排省略、Ctrl / Shift / U 拆成两行，提示词输入框被挤成半宽窄条、字数「21 字」竖成三行。
+
+**根因。** `web/src/session-stats.css` 里有未加作用域的裸 `.ss-row { display: grid; grid-template-columns: 22px 96px minmax(0,1fr) auto 62px; padding: 7px 4px; border-bottom: … }` 和 `.ss-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }`，与 `web/src/scratch-shot.css` 的单类名 `.ss-row` / `.ss-label` 同特异性且后加载生效：热键行 2 个子元素被塞进了 5 轨网格，提示词行 `.ss-row-col`（单类名特异性同样只有 0,1,0）的 `grid-template-columns: minmax(0,1fr)` 也被 `.ss-row` 5 轨覆盖。
+
+**决定。**
+- 顶栏按钮文字改 `tr("截屏自动提问")`（`en.ts` = `Screenshot & ask`、`ja.ts` = `スクショで自動質問`），`.scratch-shot-btn` 加 `white-space: nowrap`；顶栏 `.scratch-head` 里 `.grow` 显式 `flex:1; min-width:0`、标题与状态不收缩、模型 chip `flex:0 1 auto`（省略号收缩），保证 6 字按钮不挤掉「随手问」。
+- `scratch-shot.css` 内所有浮层子规则统一挂 `.scratch-sheet .scratch-shot-pop`（特异性 0,3,0 压过 `.ss-row:last-child` 等），`grid-template-columns` 的列变体写成 `.ss-row.ss-row-col`（0,4,0）并显式清 `padding:0; border-bottom:0`；`.ss-label` 显式 `overflow: visible; text-overflow: clip; white-space: nowrap`；键帽行 `.ss-keycaps` 改 `flex-wrap: nowrap` 防拆行。待发带内 `.ss-pending-*` 挂 `.scratch-shot-pending` 下。文件头注释写明禁止裸写 `.ss-*`。
+
+**代价 / 可改。** 作用域前缀变长（不影响体积棘轮），以后新增浮层子元素也必须带 `.scratch-sheet .scratch-shot-pop` 前缀，否则样式不生效；反过来 `session-stats.css` 与 `session-share-sheet` 的 `.ss-*` 暂不清理（前者本就污染全局，非本次范围）。
+
+**验证。** `bridge/tests/scratch-shot-ui.mjs` 新增 `checkPopLayout`（在关闭态浮层上量 DOM 盒模型）：按钮文案「截屏自动提问」且单行、`.scratch-head` 横向溢出 ≤ 2px、「热键」标签完整不截断且高度 ≤ 20px、三个键帽顶边差 < 4px、回退说明宽 ≥ 180px、提示词标题与「N 字」单行高度 ≤ 20px、输入框宽 ≥ 浮层宽 − 48px。

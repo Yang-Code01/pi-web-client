@@ -1,0 +1,458 @@
+/* 截屏问的设置小 dialog（#1111，原型选 A 顶栏锚定浮层）与暂停时的待发带。
+   注意：.ss-row / .ss-label / .ss-title / .ss-dot / .ss-hint / .ss-count / .ss-foot 与 session-stats.css、
+   session-share-sheet 的裸类名同前缀，所以本文件所有子选择器一律挂到 `.scratch-sheet .scratch-shot-pop`（或
+   `.scratch-shot-pending`）之下，且网格模板列用 `.ss-row.ss-row-col` 复合选择器压住外部单类名规则。 */
+
+.scratch-sheet {
+  position: relative;
+}
+
+.scratch-head {
+  gap: 6px;
+}
+
+.scratch-head > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.scratch-head .sheet-title,
+.scratch-head .scratch-state {
+  flex: none;
+  white-space: nowrap;
+}
+
+.scratch-head .scratch-model-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.scratch-shot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.scratch-shot-btn .ss-btn-label {
+  white-space: nowrap;
+}
+
+.scratch-shot-btn.on {
+  background: var(--accent-bg);
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+/* 浮在随手问内容上的菜单 / 弹出层：照 UI-STYLE §8.2 的玻璃菜单配方。 */
+.scratch-shot-pop {
+  position: absolute;
+  top: 46px;
+  right: 12px;
+  z-index: 5;
+  width: 372px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--mac-glass-strong);
+  backdrop-filter: var(--mac-blur);
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 12px;
+  box-shadow: var(--mac-shadow-menu);
+  color: var(--text);
+}
+
+.scratch-shot-pop[hidden],
+.scratch-shot-pending[hidden],
+.scratch-shot-queued[hidden] {
+  display: none;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-grow {
+  flex: 1;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pill.ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-dim);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pill.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-dim);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pill.danger {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-dim);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pill.idle {
+  color: var(--faint);
+  background: var(--panel-2);
+  border-color: var(--line-soft);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pill.idle .ss-dot {
+  background: var(--dot-idle);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-x {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-x:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-lead {
+  padding: 10px 16px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-body {
+  padding: 6px 16px 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-switch-text b {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-switch-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* 开关：照 UI-STYLE §8.5 的配方（--mac-track / --mac-knob / aria-checked 用 --ok）。 */
+.scratch-sheet .scratch-shot-pop .ss-switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mac-track);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--mac-knob);
+  box-shadow: var(--mac-shadow-control);
+  transition: transform var(--dur-1) var(--mac-ease);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-switch[aria-checked="true"] {
+  background: var(--ok);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-switch[aria-checked="true"] .ss-knob {
+  transform: translateX(16px);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-row,
+.scratch-sheet .scratch-shot-pop .ss-row:last-child {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-row.ss-row-col {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-label {
+  font-size: 11px;
+  color: var(--faint);
+  padding-top: 4px;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-row-col .ss-label {
+  padding-top: 0;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-count {
+  font: 10px/1 var(--mono);
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-val {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-rec-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-keycaps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-keycaps kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-bottom-color: var(--line-strong);
+  border-radius: 4px;
+  background: var(--panel-2);
+  font: 11px/1 var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-ksep {
+  color: var(--faint);
+  font: 11px/1 var(--mono);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-rec-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-rec-btn {
+  flex: none;
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-hint.warn {
+  color: var(--warn);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-hint.danger {
+  color: var(--danger);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-prompt-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  resize: none;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-prompt-input:disabled {
+  opacity: 0.5;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-notice {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-notice.warn {
+  border-color: var(--warn-dim);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-notice.danger {
+  border-color: var(--danger-dim);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-foot > .ss-hint:last-child {
+  flex: none;
+  white-space: nowrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-try-msg {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--faint);
+}
+
+.scratch-shot-queued {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--accent-dim);
+  background: var(--accent-bg);
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scratch-shot-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  border-top: 1px solid var(--warn-dim);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scratch-shot-pending .ss-pending-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.scratch-shot-pending .ss-pending-thumb {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.scratch-shot-pending .ss-pending-text {
+  flex: 1;
+  min-width: 0;
+}

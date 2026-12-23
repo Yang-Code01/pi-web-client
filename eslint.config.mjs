@@ -26,6 +26,9 @@ const SHARED_BRIDGE = [
   "./src/git-refs.ts",
   // 会话时间统计的协议类型：桥端算、页面画，各写一份会让字段静默漂移（已踩过 truncated / waitMs）。
   "./src/session-stats-protocol.ts",
+  // 截屏问（#1111）：热键校验 / 回退链 / 默认提示词与快照形状必须前后端同一口径，
+  // 页面录键与桥拒绝时给出的原因码不能各写一份。
+  "./src/scratch-shot-protocol.ts",
 ];
 // 斗地主那几份都是纯函数 / 纯常量，两边必须是同一个定义：
 // - rules.ts：牌型与比大小，页面出牌前要预判（与服务端判罚一致）；

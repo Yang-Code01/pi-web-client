@@ -38,3 +38,6 @@ jobs:
         run: npm run size-budget
       - name: typecheck
         run: npm run typecheck
+      # 截屏问跨平台主缝测试（替身助手，不需要 Windows 或桌面热键；web/dist 不存在时自动跳过 UI 段）
+      - name: scratch-shot
+        run: npm run test:scratch-shot

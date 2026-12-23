@@ -9,6 +9,7 @@ import { tr } from "./i18n/index.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { type SheetKind } from "./sheet-host.ts";
+import { keyCaptureActive } from "./key-capture.ts";
 
 /** Everything a shortcut can fire, in the order the 快捷键 sheet lists it. */
 const SHORTCUTS: { id: string; label: string }[] = [
@@ -156,7 +157,7 @@ export class Shortcuts {
     window.addEventListener(
       "keydown",
       (ev) => {
-        if (this.capturing || ev.isComposing) return;
+        if (this.capturing || ev.isComposing || keyCaptureActive()) return;
         const combo = comboOf(ev);
         if (!combo || !shortcutAllowed(combo)) return;
         const act = Object.keys(this.keys).find((id) => this.keys[id] === combo) ?? this.macKeyAction(combo);
