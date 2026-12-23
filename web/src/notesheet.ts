@@ -11,12 +11,13 @@ import { ripeEntries, type FailLedger } from "./failures.ts";
 import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { openImageLightbox } from "./lightbox.ts";
-import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
+import { markSurface, pushEscLayer, retireOverlay } from "./modal.ts";
 import { buildTagInput, downloadNoteHtml, readFileAsDataUrl } from "./notes/doc-helpers.ts";
 import { RichEditor } from "./notes/editor.ts";
 import { inlineImageHtml } from "./notes/editor-blocks.ts";
 import { handoffSessionName } from "./notes/handoff.ts";
 import { renderInfoDrawer } from "./notes/info-drawer.ts";
+import { confirmPeerSubmit, pickPeer } from "./notes/peer-pick.ts";
 import { listViewTitle, renderNoteList, renderSegBar } from "./notes/list.ts";
 import { readLayout, readMemory, writeLayout, writeMemory } from "./notes/memory.ts";
 import {
@@ -53,16 +54,7 @@ import {
 } from "./notes/model.ts";
 import { renderNav } from "./notes/nav.ts";
 import { notePeerGuard } from "./notes/peer-guard.ts";
-import {
-  fetchPeerPeople,
-  peerGuardHint,
-  peerJson,
-  readLastPeer,
-  writeLastPeer,
-  type PeerPerson,
-  type PeerView,
-  type ShotMeta,
-} from "./notes/peer-sync.ts";
+import { peerGuardHint, peerJson, writeLastPeer, type PeerView, type ShotMeta } from "./notes/peer-sync.ts";
 import { isRichEmpty, plainText, textToRich } from "./notes/rich.ts";
 import type { NoteTemplate } from "./notes/templates.ts";
 import type { RuleBook } from "./rules.ts";
@@ -1108,7 +1100,7 @@ export class NotesSheet {
   private async submitToPeer(): Promise<void> {
     const saved = await this.saveAndWait();
     if (!saved) return;
-    const person = await this.pickPeer(tr("提交给好友"));
+    const person = await pickPeer(tr("提交给好友"));
     if (!person) return;
     const measured = saved.shots.length
       ? await peerJson<{ shots: ShotMeta[] }>("/api/notes/measure", {
@@ -1118,7 +1110,7 @@ export class NotesSheet {
       : { shots: [] };
     const mappedKind = folderIdToKind(noteFolderId(saved));
     const mappedStatus = saved.status === "none" ? "pending" : saved.status;
-    const ok = await this.confirmPeerSubmit(saved, person, mappedKind, mappedStatus, measured.shots.length);
+    const ok = await confirmPeerSubmit(saved, person, mappedKind, mappedStatus, measured.shots.length);
     if (!ok) return;
     writeLastPeer(person.nodeId);
     await peerJson("/api/peer/sendnote", {
@@ -1160,82 +1152,6 @@ export class NotesSheet {
           resolve(null);
         }
       }, 6000);
-    });
-  }
-
-  private confirmPeerSubmit(
-    note: Note,
-    person: PeerPerson,
-    kind: string,
-    status: string,
-    shotCount: number,
-  ): Promise<boolean> {
-    return new Promise((resolve) => {
-      const back = el("div", "nc-modal-back");
-      const card = markSurface(el("div", "peer-pick"), "window");
-      attachWindowGeom("notes-submit", { back, panel: card, min: [380, 260] });
-      const head = el("div", "nc-modal-head", tr("确认发送给好友"));
-      const body = el("div", "nc-modal-body");
-      const fileCount = (note.assets ?? []).filter((a) => a.kind === "file").length;
-      const summary = el("div", "nc-info-path");
-      const mediaLine = fileCount
-        ? tr("{p1} 张图片 · {p2} 个附件（非图片暂不同步）", { p1: shotCount, p2: fileCount })
-        : tr("{p1} 张图片", { p1: shotCount });
-      summary.textContent = `${note.title}\n→ ${person.nickname || person.hostname}\n${kind} / ${status} · ${mediaLine}`;
-      body.append(summary);
-      const foot = el("div", "nc-modal-foot");
-      const cancel = el("button", "btn", tr("取消"));
-      const send = el("button", "btn primary", tr("发送"));
-      const done = (v: boolean): void => {
-        drop();
-        retireOverlay(back);
-        resolve(v);
-      };
-      const drop = pushEscLayer({ el: back, onEsc: () => done(false) });
-      cancel.onclick = () => done(false);
-      send.onclick = () => done(true);
-      foot.append(cancel, send);
-      card.append(head, body, foot);
-      back.append(card);
-      mountOverlay(back);
-    });
-  }
-
-  private pickPeer(title: string): Promise<PeerPerson | null> {
-    return new Promise((resolve) => {
-      const back = el("div", "nc-modal-back");
-      const card = markSurface(el("div", "peer-pick"), "window");
-      attachWindowGeom("notes-pick", { back, panel: card, min: [380, 280] });
-      const head = el("div", "nc-modal-head", title);
-      const listEl = el("div", "nc-modal-body");
-      listEl.append(el("div", "handoff-hint", tr("正在读取好友列表…")));
-      const foot = el("div", "nc-modal-foot");
-      const cancel = el("button", "btn", tr("取消"));
-      cancel.type = "button";
-      const done = (p: PeerPerson | null): void => {
-        dropPickEsc();
-        retireOverlay(back);
-        resolve(p);
-      };
-      const dropPickEsc = pushEscLayer({ el: back, onEsc: () => done(null) });
-      cancel.onclick = () => done(null);
-      foot.append(cancel);
-      const last = readLastPeer();
-      void fetchPeerPeople().then((people) => {
-        listEl.replaceChildren();
-        if (!people.length) listEl.append(el("div", "handoff-hint", tr("暂无在线好友")));
-        for (const p of people) {
-          const b = el("button", "btn");
-          b.type = "button";
-          b.disabled = !p.online;
-          b.textContent = `${p.nickname || p.hostname}${p.nodeId === last ? ` (${tr("上次")})` : ""}${p.online ? "" : ` (${tr("离线")})`}`;
-          b.onclick = () => done(p);
-          listEl.append(b);
-        }
-      });
-      card.append(head, listEl, foot);
-      back.append(card);
-      mountOverlay(back);
     });
   }
 

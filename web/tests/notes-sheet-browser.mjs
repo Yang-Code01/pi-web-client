@@ -104,7 +104,7 @@ const out = await page.evaluate(async () => {
   result.titleValue = q(".nc-title").value;
   result.bodyHtml = q(".nc-body").innerHTML;
   result.metaLabels = qa(".nc-meta .nc-cell").map((c) => c.querySelector(".nc-cell-k")?.textContent ?? "");
-  result.saveBtnHidden = !qa(".nc-actions .btn").some((b) => b.textContent === "保存");
+  result.saveBtnHidden = !qa(".nc-doc-actions .btn").some((b) => b.textContent === "保存");
 
   // 5. 改标题 → 停手自动保存：发 notes.save，正文是净化的 HTML
   const title = q(".nc-title");
@@ -306,6 +306,7 @@ const out = await page.evaluate(async () => {
         contacts: [
           { nodeId: "me", nickname: "我自己", hostname: "pc-me", online: true },
           { nodeId: "f1", nickname: "小李", hostname: "pc-li", online: true },
+          { nodeId: "f3", nickname: "小张", hostname: "pc-zhang", online: true },
           { nodeId: "f2", nickname: "老王", hostname: "pc-wang", online: false },
         ],
       });
@@ -331,7 +332,7 @@ const out = await page.evaluate(async () => {
   host.notes = () => peerFeed;
   sheet4.setNotes(peerFeed);
   q('.nc-row[data-id="n9"]').click();
-  const linkBtn = qa(".nc-actions .btn").find((b) => b.textContent.startsWith("内网通连动"));
+  const linkBtn = qa(".nc-doc-actions .btn").find((b) => b.textContent.startsWith("内网通"));
   linkBtn.click();
   await waitFor(
     () =>
@@ -339,12 +340,6 @@ const out = await page.evaluate(async () => {
   );
   result.peerMenu = qa(".note-peer-menu .handoff-label").map((s) => s.textContent);
 
-  const pick = async (name) => {
-    await waitFor(() => qa(".peer-pick-row").some((r) => r.querySelector(".pp-name")?.textContent === name));
-    qa(".peer-pick-row")
-      .find((r) => r.querySelector(".pp-name")?.textContent === name)
-      .click();
-  };
   qa(".note-peer-menu button")[0].click();
   await waitFor(() => qa(".peer-pick-row").length);
   result.pickRows = qa(".peer-pick-row").map((r) => ({
@@ -352,9 +347,26 @@ const out = await page.evaluate(async () => {
     off: r.disabled,
   }));
   result.pickHasMe = qa(".peer-pick-row .pp-name").some((s) => s.textContent === "我自己");
-  await pick("小李");
+  result.pickGroups = qa(".pp-group-title").map((s) => s.textContent);
+  result.pickDefaultOn = q(".peer-pick-row.on .pp-name")?.textContent ?? null;
+  result.pickSearchFocused = document.activeElement === q(".peer-pick-search");
+  const searchBox = q(".peer-pick-search");
+  searchBox.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  result.pickAfterDown = q(".peer-pick-row.on .pp-name")?.textContent ?? null;
+  searchBox.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  result.pickAfterWrap = q(".peer-pick-row.on .pp-name")?.textContent ?? null;
+  searchBox.value = "PC-LI";
+  searchBox.dispatchEvent(new Event("input", { bubbles: true }));
+  result.pickFiltered = qa(".peer-pick-row .pp-name").map((s) => s.textContent);
+  result.pickFilteredGroups = qa(".pp-group-title").map((s) => s.textContent);
+  searchBox.value = "nomatch";
+  searchBox.dispatchEvent(new Event("input", { bubbles: true }));
+  result.pickNoMatch = q(".pp-empty")?.textContent ?? null;
+  searchBox.value = "";
+  searchBox.dispatchEvent(new Event("input", { bubbles: true }));
+  searchBox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await waitFor(() => q(".peer-confirm"));
-  result.confirm = qa(".peer-confirm .pc-row").map((r) => r.textContent);
+  result.confirm = qa(".peer-confirm .pp-row").map((r) => r.textContent);
   q(".peer-confirm .btn.primary").click();
   await waitFor(
     () => calls.some((c) => c.url === "/api/peer/sendnote") && calls.some((c) => c.url === "/api/peer/sendfile"),
@@ -369,9 +381,23 @@ const out = await page.evaluate(async () => {
   };
   result.peerLast = localStorage.getItem("notes.peerLast");
 
+  // Esc 关掉选人弹窗不算选中
+  qa(".nc-doc-actions .btn")
+    .find((b) => b.textContent.startsWith("内网通"))
+    .click();
+  await waitFor(
+    () =>
+      qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"),
+  );
+  qa(".note-peer-menu button")[0].click();
+  await waitFor(() => q(".peer-pick-row"));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  await waitFor(() => !q(".peer-pick"));
+  result.pickEscClosed = !q(".peer-pick");
+
   q(".notes-head-new").click();
-  qa(".nc-actions .btn")
-    .find((b) => b.textContent.startsWith("内网通连动"))
+  qa(".nc-doc-actions .btn")
+    .find((b) => b.textContent.startsWith("内网通"))
     .click();
   await waitFor(
     () =>
@@ -386,8 +412,8 @@ const out = await page.evaluate(async () => {
   peerFeed.push(note({ id: "n10", title: "超长这条", body: `<p>${"字".repeat(70_000)}</p>` }));
   sheet4.setNotes(peerFeed);
   q('.nc-row[data-id="n10"]').click();
-  qa(".nc-actions .btn")
-    .find((b) => b.textContent.startsWith("内网通连动"))
+  qa(".nc-doc-actions .btn")
+    .find((b) => b.textContent.startsWith("内网通"))
     .click();
   await waitFor(
     () =>
@@ -404,10 +430,10 @@ const out = await page.evaluate(async () => {
   host.prefill = (text, name) => handoff.prefill.push({ text, name });
   host.newSessionWith = (text, name) => handoff.fresh.push({ text, name });
   const openHandoff = () => {
-    const b = qa(".notes-sheet .nc-actions .btn").find((n) => n.textContent.startsWith("交给 agent"));
+    const b = qa(".notes-sheet .nc-doc-actions .btn").find((n) => n.textContent.startsWith("交给 agent"));
     if (!b)
       throw new Error(
-        `找不到「交给 agent」：${qa(".nc-actions .btn")
+        `找不到「交给 agent」：${qa(".nc-doc-actions .btn")
           .map((n) => n.textContent)
           .join(
             " / ",
@@ -574,11 +600,21 @@ assert.deepEqual(
   out.pickRows,
   [
     { name: "小李", off: false },
+    { name: "小张", off: false },
     { name: "老王", off: true },
   ],
   "选人：在线在前、离线置灰",
 );
 assert.equal(out.pickHasMe, false, "选人排除自己");
+assert.deepEqual(out.pickGroups, ["在线 (2)", "离线 (1)"], "按在线 / 离线分组计数");
+assert.equal(out.pickDefaultOn, "小李", "默认高亮第一行可选项");
+assert.equal(out.pickSearchFocused, true, "打开后搜索框自动聚焦");
+assert.equal(out.pickAfterDown, "小张", "↓ 移到下一条可选项");
+assert.equal(out.pickAfterWrap, "小李", "↓ 回绕时跳过离线行");
+assert.deepEqual(out.pickFiltered, ["小李"], "搜索按主机名子串过滤（大小写不敏感）");
+assert.deepEqual(out.pickFilteredGroups, ["在线 (1)", "离线 (0)"], "搜索时仍保留在线 / 离线分组标题");
+assert.equal(out.pickNoMatch, "没有匹配的人", "搜索无结果显示空态");
+assert.equal(out.pickEscClosed, true, "Esc 关闭选人弹窗");
 assert.equal(out.peerLast, "f1", "记住上次发给谁");
 assert.ok(
   out.confirm?.some((row) => row.includes("连动这条")),
@@ -587,6 +623,14 @@ assert.ok(
 assert.ok(
   out.confirm?.some((row) => row.includes("小李 · pc-li")),
   "确认页有收件人",
+);
+assert.ok(
+  out.confirm?.some((row) => row.includes("分类") && row.includes("Bug 追踪")),
+  "确认页分类显示中文标签而不是协议 id",
+);
+assert.ok(
+  out.confirm?.some((row) => row.includes("状态") && row.includes("待处理")),
+  "确认页状态显示中文标签而不是协议 id",
 );
 assert.ok(
   out.confirm?.some((row) => row.includes("截图") && row.includes("1 张")),

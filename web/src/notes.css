@@ -1314,8 +1314,7 @@
   background: var(--mac-scrim-strong);
   backdrop-filter: blur(3px);
 }
-.nc-modal-card,
-.peer-pick {
+.nc-modal-card {
   width: min(420px, calc(var(--vw1) * 92));
   border-radius: 12px;
   background: var(--panel);
