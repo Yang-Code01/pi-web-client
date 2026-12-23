@@ -599,6 +599,12 @@ html[data-stage="on"]:not([data-compact="true"]) .stage-banner.open {
   pointer-events: auto;
   transform: translateX(0);
 }
+/* #1110：顶部那条「服务已更新，刷新后生效」（.update-bar，挂 body、z-index 80、top 10px、高 52px）正好
+   压住横幅左半边的 产物 / 终端 / 内网通 几颗，只露出按钮底下一条缝，得点得特别准才中。有它在时把横幅
+   挤到它下面（bar 在 body 上不吃 zoom，70px 是视觉高度 → 除以 --ui-scale 折回 #app 里的布局 px）。 */
+html[data-stage="on"]:not([data-compact="true"]) body:has(> .update-bar) .stage-banner {
+  top: calc(70px / var(--ui-scale, 1));
+}
 html[data-stage="on"]:not([data-compact="true"]) .stage-banner::-webkit-scrollbar {
   display: none;
 }

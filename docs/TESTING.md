@@ -23,6 +23,7 @@ node probes/stage-archive-neighbor.mjs                                 # 台前�
 node probes/stage-thumb-badges.mjs                                     # 台前调度左侧缩略卡：只剩真信息、非当前会话的待回答 / 待确认常显文字徽标、就地重命名（提交 / 取消 / 点击与重排边界）（假桥 + 真界面，7914）
 node probes/workspace-color-bar.mjs                                    # 缩略卡与左栏「正在工作」行的工作区色条（#1061 / D601）：同工作区 --ws-color 同色、未分组落黄、4px 满高色条、普通中性底、当前卡 / 行 18% 淡底 + 70% 同色描边、不在 live 的当前会话按真实工作区取色、急迫排序与徽标不变、三套主题（假桥 + 真界面，自动端口）
 node probes/stage-right-panel.mjs                                      # 台前调度右栏：执行 / 工作流面板可滚动到底，收起时点聊天计划卡会展开右栏并显示当前计划，历史轮次跳回当前轮（假 pi + 真 Chromium，自动端口）
+node probes/stage-banner.mjs                                           # 台前调度顶栏工具横幅（#1110 / D617）：无关顶栏 / ★行变动不重建横幅（节点 / 位置不动）、源按钮真变了只原地更新那一颗镜像、慢点击不被顶栏噪声打断、点镜像能开终端 / 产物 / 内网通、update-bar 出现时横幅挪到它下面（125% / 150% 字号，假桥 + 真 Chromium，自动端口）
 node probes/pin-auto-open.mjs                                          # 打开不置顶（D146）+ 置顶横栏折成「＋N」（桩桥 + 真 Chromium）
 node probes/col-grip-zoom.mjs                                         # 左右栏分隔条：100 / 125 / 150% 字号下视觉 1:1 跟手、双击复位、pi.queueW 存满 600 后仍能拖动（D605，假桥 + 真 Chromium，自动端口）
 node probes/workspace-migrate.mjs                                      # 迁移预览：首次弹、数字与左栏一致、确认后不再弹（桩桥 + 真 Chromium，7907）
