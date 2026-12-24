@@ -316,6 +316,8 @@ export type ClientFrameType =
   | "scratch.shot.get"
   | "scratch.shot.set"
   | "scratch.shot.test"
+  | "auto.open.get"
+  | "auto.open.set"
   | "setModel"
   | "setPermission"
   | "setThinking"

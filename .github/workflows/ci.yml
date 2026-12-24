@@ -41,3 +41,6 @@ jobs:
       # 截屏问跨平台主缝测试（替身助手，不需要 Windows 或桌面热键；web/dist 不存在时自动跳过 UI 段）
       - name: scratch-shot
         run: npm run test:scratch-shot
+      # 待答自动呼出：协调器/置前单测 + 真桥 fake-pi 端到端（替身记录缝，不弹真浏览器）
+      - name: auto-open
+        run: npm run test:auto-open
