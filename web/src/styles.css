@@ -12686,6 +12686,98 @@ video.md-media {
   border-color: var(--accent);
   color: var(--accent);
 }
+/* 设置 →「快捷键」的分组键位板（B 方案）：三组两列卡片，一格一个动作。 */
+.keys-board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.keys-board__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.keys-board__rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+.keys-board__tip {
+  color: var(--faint);
+}
+.keys-board__gt {
+  margin: 0 0 6px 2px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.keys-board__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.keys-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.keys-tile:hover {
+  border-color: var(--line-strong);
+}
+.keys-tile__name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keys-tile__key {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.keys-tile.empty .keys-tile__key {
+  font-family: var(--sans);
+  color: var(--dim);
+}
+.keys-tile.capturing {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.keys-tile.capturing .keys-tile__key {
+  color: var(--accent);
+}
+.keys-tile.fixed {
+  cursor: default;
+  background: transparent;
+  border-style: dashed;
+}
+.keys-board__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+:where(html[data-st-tight="true"]) .keys-board__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
 .sheet-foot {
   display: flex;
   justify-content: flex-end;

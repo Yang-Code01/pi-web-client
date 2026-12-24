@@ -315,10 +315,32 @@ ok(JSON.stringify(s.demoBgs) === JSON.stringify(WANT_DEMO_BG), `三个小样各�
 const lights = await page.locator('.display-sheet .set-sub[data-sec="theme"] .theme-demo.mac .td-lights').count();
 ok(lights === 3, `每颗小样都画了红绿灯（${lights}）`);
 ok(
-  JSON.stringify(s.themeRows) === JSON.stringify(["外观主题", "强调色", "饱和度", "Mac 快捷键"]),
+  JSON.stringify(s.themeRows) === JSON.stringify(["外观主题", "强调色", "饱和度", "快捷键"]),
   `主题页四行按 chip → 强调色 → 饱和度 → 快捷键排（${s.themeRows.join(" / ")}）`,
 );
 ok(s.themeSwatches === 8 && s.accentSec === "theme", `八色块就在这一页里（${s.themeSwatches} 颗 / ${s.accentSec}）`);
+const boardInfo = await page.evaluate(() => {
+  const b = document.querySelector('.display-sheet .set-sub[data-sec="theme"] .keys-board');
+  if (!b) return null;
+  return {
+    groups: [...b.querySelectorAll(".keys-board__group")].map(
+      (g) => g.querySelector(".keys-board__gt")?.textContent?.trim() ?? "",
+    ),
+    tiles: b.querySelectorAll(".keys-tile[data-shortcut]").length,
+    fixed: b.querySelector(".keys-tile.fixed")?.textContent?.trim() ?? "",
+    status: b.querySelector(".keys-board__status")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+    foot: [...b.querySelectorAll(".keys-board__foot button")].map((n) => n.textContent?.trim() ?? ""),
+  };
+});
+ok(
+  JSON.stringify(boardInfo?.groups) === JSON.stringify(["会话与面板", "顶栏工具", "输入与设置"]) &&
+    boardInfo?.tiles === 20 &&
+    boardInfo?.fixed.includes("逐层关闭弹层") &&
+    boardInfo?.fixed.includes("Esc") &&
+    boardInfo?.status.includes("已绑") &&
+    JSON.stringify(boardInfo?.foot) === JSON.stringify(["恢复默认", "全部清空"]),
+  `快捷键区块是三组键位板、20 可绑 + Esc 固定格、已绑计数、底部恢复默认/全部清空（${JSON.stringify(boardInfo)}）`,
+);
 const sameScreen = await page.evaluate(() => {
   const pane = document.querySelector(".display-sheet .st-pane")?.getBoundingClientRect();
   const rows = [...document.querySelectorAll('.display-sheet .set-sub[data-sec="theme"] .settings-row')];

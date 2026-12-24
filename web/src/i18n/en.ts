@@ -1652,7 +1652,6 @@ export const en: Dict = {
   "（还没有这个文件，保存时创建）": "(this file does not exist yet — created on save)",
   "文件夹名里不能有 / 或 \\（一次只建一层）": "A folder name cannot contain / or \\ (one level at a time).",
   "名字里不能有 / 或 \\（一次只建一层）": "The name cannot contain / or \\ (one level at a time).",
-  "bug 记录": "bug notes",
   "交给 agent ▾": "Hand to agent ▾",
   "交给 agent 失败：{p1}": "Could not hand it to the agent: {p1}",
   没有可用的会话出口: "No session is available to hand it to",
@@ -4825,9 +4824,17 @@ export const en: Dict = {
   "Mac 午夜蓝": "Mac Midnight",
   "整套换成 macOS 的观感：毛玻璃、悬浮侧栏、圆角气泡、弹簧动效":
     "A full macOS look: frosted glass, floating sidebars, rounded bubbles and spring motion",
-  "Mac 快捷键": "Mac shortcuts",
-  "系统式快捷键，⌘ 与 Ctrl 都认；你在「快捷键」里绑过的组合优先":
-    "System shortcuts — both ⌘ and Ctrl work; your own bindings under Shortcuts take precedence",
+  会话与面板: "Sessions & panels",
+  顶栏工具: "Topbar tools",
+  输入与设置: "Input & settings",
+  "已绑 {p1} / {p2}": "{p1} / {p2} bound",
+  "正在为「{p1}」录制：按下组合键，Esc 取消": "Recording for “{p1}”: press a key combination, Esc cancels",
+  清除绑定: "Clear binding",
+  "点一格再按组合键；Delete 清除该动作的绑定":
+    "Click a tile then press a key combination; Delete clears that action's binding",
+  "点一格再按组合键；恢复默认回到当前平台的出厂键位，全部清空后什么都不绑":
+    "Click a tile then press a key combination; Reset restores this platform's defaults, Clear all leaves everything unbound",
+  "＋ 设键": "+ Set key",
   逐层关闭弹层: "Close overlays one by one",
   "照 macOS「系统设置 → 外观」的八色；默认系统蓝":
     "The eight colors from macOS System Settings → Appearance; defaults to system blue",

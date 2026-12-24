@@ -225,6 +225,7 @@ import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } fr
 import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { TermDock, type TermDockHost } from "./term-dock.ts";
 import { Shortcuts, type ShortcutsHost } from "./shortcuts.ts";
+import { runShortcutAction } from "./shortcut-actions.ts";
 import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
 import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
@@ -1443,6 +1444,7 @@ export class App {
         app.sheetReturn = v;
       },
       syncCompact: (...a) => this.syncCompact(...a),
+      shortcutBoard: () => this.shortcuts.createSettingsBoard(),
       syncGithubCards: (...a) => this.syncGithubCards(...a),
       syncLongCards: (...a) => this.syncLongCards(...a),
       get tunnel() {
@@ -13236,47 +13238,38 @@ export class App {
   }
 
   private runAction(id: string): void {
-    switch (id) {
-      case "new":
-        this.newSheet.open();
-        break;
-      case "manage":
-        void this.manager.open();
-        break;
-      case "sessions":
-        this.togglePane("sessions");
-        break;
-      case "queue":
-        this.togglePane("queue");
-        break;
-      case "artifacts":
-        void this.artifacts.openArtifactsSheet();
-        break;
-      case "files":
-        this.openFiles();
-        break;
-      case "filesearch":
-        this.openFileSearch();
-        break;
-      case "notes":
-        this.openNotes();
-        break;
-      case "look":
-        this.display.open();
-        break;
-      case "skills":
-        this.openSkillPalette();
-        break;
-      case "attach":
-        this.openFilePicker();
-        break;
-      case "terminal":
-        this.term.openTerminal();
-        break;
-      case "interrupt":
+    runShortcutAction(id, {
+      newSession: () => this.newSheet.open(),
+      manage: () => void this.manager.open(),
+      trash: () => this.manager.open("trash"),
+      togglePane: (side) => this.togglePane(side),
+      artifacts: () => void this.artifacts.openArtifactsSheet(),
+      files: () => this.openFiles(),
+      fileSearch: () => this.openFileSearch(),
+      notes: () => this.openNotes(),
+      scratch: () => this.scratch.open(),
+      peer: () => {
+        this.peerWatch.askPermission();
+        this.openPeerSheet();
+      },
+      jira: () => this.openJira(),
+      mail: () => this.openMail(),
+      ssh: () =>
+        openSshDialog({
+          send: (msg) => this.socket.send(msg),
+          preview: (p) => this.openPreview(p),
+          quote: (text) => this.insertPaths([text]),
+          onClose: () => this.syncViewerLayer(),
+        }),
+      hotdeploy: () => openHotdeploy(),
+      settings: () => this.display.open(),
+      skills: () => this.openSkillPalette(),
+      attach: () => this.openFilePicker(),
+      terminal: () => this.term.openTerminal(),
+      interrupt: () => {
         if (this.session?.running) this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-        break;
-    }
+      },
+    });
   }
 
   private renderPanes(): void {
