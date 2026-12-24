@@ -1460,3 +1460,8 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 :where(html[data-st-narrow="true"]) .st-console.display-sheet .st-cards {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* 设置 →「主题与强调色」→ 快捷键：紧版（≤640px 内容宽）键位板收成单列（D622）。 */
+:where(html[data-st-tight="true"]) .keys-board__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
