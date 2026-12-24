@@ -278,3 +278,25 @@ test("置前回调前复查：A 层被关则放弃；静音候选被跳过；foc
     env.cleanup();
   }
 });
+
+test("置前任务在途时本机客户端全断开，新 ask 合并进在途任务而不是立即开深链（避免双窗口）", async () => {
+  const resolvers = [];
+  const env = makeEnv({
+    focusWindow: () => new Promise((resolve) => resolvers.push(resolve)),
+  });
+  try {
+    env.ask("job-main", "s1");
+    assert.equal(resolvers.length, 1);
+    // 置前途中所有本机客户端断开
+    env.state.localClients = [];
+    env.ask("job-late", "s2");
+    assert.equal(env.opened.length, 0, "在途任务未结算前不应立即 openPage 开第一个深链");
+    // 置前失败（false）→ settleFocus 统一为首个存活目标只开一次深链
+    resolvers[0](false);
+    await tick();
+    assert.equal(env.opened.length, 1);
+    assert.ok(env.opened[0].includes("job-main"));
+  } finally {
+    env.cleanup();
+  }
+});

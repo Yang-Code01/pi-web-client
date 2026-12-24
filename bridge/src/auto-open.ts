@@ -175,13 +175,17 @@ export class AutoOpen {
       if (oldest !== undefined) this.seen.delete(oldest);
     }
 
-    const locals = this.localClients();
-    if (locals.length === 0) {
+    // 置前任务在途时新候选一律合并进去（即便本机客户端中途全断开，也交给 settleFocus 统一结算回退深链），
+    // 避免「trigger 立即开深链 + settleFocus 又为旧目标再开一次」连弹两个窗口。
+    if (this.focusJob) {
+      if (!this.focusJob.candidates.some((c) => c.itemId === cand.itemId)) this.focusJob.candidates.push(cand);
+      return;
+    }
+    if (this.localClients().length === 0) {
       this.openDeepLink(cand);
       return;
     }
-    if (!this.focusJob) this.startFocus(cand);
-    else if (!this.focusJob.candidates.some((c) => c.itemId === cand.itemId)) this.focusJob.candidates.push(cand);
+    this.startFocus(cand);
   }
 
   private localClients(): AutoOpenClient[] {

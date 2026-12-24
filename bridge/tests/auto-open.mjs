@@ -269,6 +269,15 @@ try {
     openD.url,
   );
 
+  // 先取消 sidD 上挂着的 ask（fake-pi 的 select 没应答前会话一直 running，直接再 prompt 会排进 steer），
+  // 等 ask.remove 后再关掉本机 c1。
+  const sidDAsks = c1.seen.filter((m) => m.type === "ask.add" && m.sessionId === sidD);
+  for (const f of sidDAsks) {
+    const aid = (f.ask ?? f).id;
+    c1.send({ type: "answer", sessionId: sidD, askId: aid, cancelled: true });
+  }
+  await until(() => c1.seen.some((m) => m.type === "ask.remove" && m.sessionId === sidD), 5000, "sidD ask removed");
+  await sleep(400);
   // 无本机页面连着的真实路径：关掉本机 c1（仅留隧道 t1 连着），由过了 stepup 的隧道客户端发 prompt 触发提问，
   // 此时 localClients() 为空，应直接走 openPage 深链，不发起 focusWindow。
   c1.ws.close();

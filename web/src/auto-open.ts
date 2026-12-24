@@ -70,7 +70,8 @@ function visibleCard(itemId: string, asks: readonly { id: string }[]): HTMLEleme
     if (node.dataset.reminderId === itemId && node.getClientRects().length > 0) return node;
   }
   if (asks[0]?.id === itemId) {
-    for (const slot of document.querySelectorAll<HTMLElement>(".ask-slot")) {
+    // 排除 .ask-lost（未答完关闭的草稿块，也带 .ask-slot 类且插在真实待答块之前）
+    for (const slot of document.querySelectorAll<HTMLElement>(".ask-slot:not(.ask-lost)")) {
       if (slot.getClientRects().length > 0) return slot;
     }
   }
