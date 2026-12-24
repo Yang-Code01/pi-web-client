@@ -86,6 +86,7 @@ node --experimental-transform-types bridge/tests/settings-defaults.mjs  # 设置
 node --experimental-transform-types bridge/tests/whatsnew-unit.mjs  # 「本项目更新日志」读检出根 `CHANGELOG.md`，按字节截断、缺文件不抛（D195）
 node bridge/tests/default-permission.mjs  # 默认权限：项目→全局→ask，会话首次被看见时钉住（D161）
 node bridge/tests/login-flow.mjs                                      # /login /logout：API key、取消、OAuth 授权链接转达、登出（D79，不联网）
+node --experimental-strip-types bridge/tests/custom-providers-unit.mjs # 本地/自定义 provider：脱敏、冲突校验、无损合并（含 origId 与显式 reasoning:false）、/models 拉取、step-up 与 llama.cpp 开关
 node bridge/tests/session-lock.mjs                                    # 终端会话锁扩展 + bridge 拒绝接管 + 安装 / 移除（D79）
 node bridge/tests/session-lifecycle.mjs                               # 会话生命周期：完成 + 空闲阈值到点就休眠，消息还在、下一条消息唤醒，在跑的一轮不动（D120，假 pi，tick 与阈值都注入成秒级，约 15 秒）
 node bridge/tests/create-fast.mjs                                    # 新建会话不等 pi 启动：桩 pi「启动」4 秒，create 应答仍要 1.5 秒内到、starting 之后翻回 false（D122）

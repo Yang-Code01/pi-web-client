@@ -907,7 +907,7 @@
       "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 141
+      "count": 137
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
@@ -916,16 +916,16 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 82
+      "count": 81
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 169
+      "count": 168
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 33
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 869
+      "count": 857
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -1376,24 +1376,6 @@
     }
   },
   "bridge/src/pilogin.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 14
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 12
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 35
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -4413,9 +4395,6 @@
   "web/src/settings-login.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 11
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3

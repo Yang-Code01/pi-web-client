@@ -10,6 +10,7 @@ import { stCards, stSection } from "./st-kit.ts";
 import { type SheetKind } from "./sheet-host.ts";
 import { type ServerFrameType } from "./frames.ts";
 import { type SettingsTab } from "./settings-view.ts";
+import { LocalModelSheet } from "./local-model-sheet.ts";
 
 interface AuthProvider {
   id: string;
@@ -19,6 +20,12 @@ interface AuthProvider {
   source: string | null;
   label: string | null;
   stored: "api_key" | "oauth" | null;
+  customDefined?: boolean;
+  modelCount?: number;
+  baseUrl?: string | null;
+  isDefault?: boolean;
+  extraKeys?: string[];
+  isLlama?: boolean;
 }
 
 type AuthEventView =
@@ -45,9 +52,19 @@ export interface LoginHost {
 
 export class LoginPage {
   private readonly host: LoginHost;
+  private readonly localSheet: LocalModelSheet;
+  private lastConsole: HTMLElement | null = null;
 
   constructor(host: LoginHost) {
     this.host = host;
+    this.localSheet = new LocalModelSheet({
+      send: (msg) => this.host.send(msg),
+      act: (run) => this.host.act(run),
+      flashSettings: (text, bad) => this.host.flashSettings(text, bad),
+      startLlamaLogin: () =>
+        this.host.act(() => this.host.send({ type: "auth.login", provider: "llama.cpp", method: "api_key" })),
+      mountTarget: () => this.lastConsole,
+    });
   }
 
   /** #27 the 登录 tab: providers as pi sees them, a filter, and the login running right now. */
@@ -71,6 +88,7 @@ export class LoginPage {
 
   /** #27: pi's providers with their login methods, and the login in progress (prompts / URLs / codes). */
   paint(body: HTMLElement): void {
+    this.lastConsole = body.closest<HTMLElement>(".st-console") ?? body;
     if (!this.authProviders) {
       body.append(el("div", "empty", tr("读取中…")));
       this.host.send({ type: "auth.list" });
@@ -89,14 +107,14 @@ export class LoginPage {
       for (const ev of run.events) {
         const line = el("div", "login-event");
         if (ev.type === "auth_url") {
-          const a = el("a", "", ev.url) as HTMLAnchorElement;
+          const a = el("a", "", ev.url);
           a.href = ev.url;
           a.target = "_blank";
           a.rel = "noopener";
           line.append(el("span", "", tr("在浏览器里打开：")), a);
           if (ev.instructions) line.append(el("div", "settings-hint", ev.instructions));
         } else if (ev.type === "device_code") {
-          const a = el("a", "", ev.verificationUri) as HTMLAnchorElement;
+          const a = el("a", "", ev.verificationUri);
           a.href = ev.verificationUri;
           a.target = "_blank";
           a.rel = "noopener";
@@ -109,7 +127,7 @@ export class LoginPage {
         } else {
           line.append(el("span", ev.type === "progress" ? "settings-hint" : "", ev.message));
           for (const l of ev.type === "info" ? (ev.links ?? []) : []) {
-            const a = el("a", "", l.label ?? l.url) as HTMLAnchorElement;
+            const a = el("a", "", l.label ?? l.url);
             a.href = l.url;
             a.target = "_blank";
             a.rel = "noopener";
@@ -125,20 +143,20 @@ export class LoginPage {
         if (p.prompt.type === "select") {
           const opts = el("div", "settings-trust-opts");
           for (const o of p.prompt.options ?? []) {
-            const b = el("button", "btn", o.label) as HTMLButtonElement;
+            const b = el("button", "btn", o.label);
             if (o.description) b.title = o.description;
             b.onclick = () => this.answer(o.id);
             opts.append(b);
           }
           form.append(opts);
         } else {
-          const input = el("input", "ns-input mono") as HTMLInputElement;
+          const input = el("input", "ns-input mono");
           input.type = p.prompt.type === "secret" ? "password" : "text";
           input.autocomplete = "off";
           input.placeholder =
             p.prompt.placeholder ??
             (p.prompt.type === "manual_code" ? tr("把浏览器最后跳转到的网址（或授权码）粘贴到这里") : "");
-          const go = el("button", "btn primary", tr("提交")) as HTMLButtonElement;
+          const go = el("button", "btn primary", tr("提交"));
           const submit = () => {
             if (!input.value.trim()) return;
             this.answer(input.value.trim());
@@ -157,13 +175,13 @@ export class LoginPage {
       if (run.result) box.append(el("div", `login-result${run.ok ? "" : " bad"}`, run.result));
       const foot = el("div", "settings-foot");
       if (!run.result) {
-        const cancel = el("button", "btn ghost", tr("取消登录")) as HTMLButtonElement;
+        const cancel = el("button", "btn ghost", tr("取消登录"));
         cancel.onclick = () => {
           if (run.loginId) this.host.send({ type: "auth.cancel", loginId: run.loginId });
         };
         foot.append(cancel);
       } else {
-        const back = el("button", "btn ghost", tr("返回列表")) as HTMLButtonElement;
+        const back = el("button", "btn ghost", tr("返回列表"));
         back.onclick = () => {
           this.login = null;
           this.host.paintSettings();
@@ -196,9 +214,14 @@ export class LoginPage {
         ),
       ),
     );
-    const filter = el("input", "ns-input") as HTMLInputElement;
+    const filter = el("input", "ns-input");
     filter.placeholder = tr("按名字筛选 provider…");
     filter.value = this.authFilter;
+    const addLocal = el("button", "btn primary", tr("添加本地模型"));
+    addLocal.type = "button";
+    addLocal.onclick = () => this.localSheet.openCreate("ollama");
+    const tools = el("div", "lm-login-tools");
+    tools.append(filter, addLocal);
     const list = el("div", "login-list");
     const paintList = () => {
       list.replaceChildren();
@@ -208,6 +231,11 @@ export class LoginPage {
         const row = el("div", `login-row${p.configured ? " on" : ""}`);
         const name = el("div", "login-name");
         name.append(el("span", "", p.name), el("span", "settings-hint", ` ${p.id}`));
+        if (p.customDefined) {
+          name.append(el("span", "lm-pill info", tr("models.json · {p1} 模型", { p1: p.modelCount ?? 0 })));
+        }
+        if (p.isLlama) name.append(el("span", "lm-pill info", "builtin:llama.cpp"));
+        if (p.isDefault) name.append(el("span", "lm-pill ok", tr("默认")));
         const where = p.stored
           ? tr("已登录（auth.json · {p1}）", { p1: p.stored === "oauth" ? "OAuth" : "API key" })
           : p.configured
@@ -216,19 +244,36 @@ export class LoginPage {
         row.append(name, el("span", `login-status${p.configured ? " ok" : ""}`, where));
         const acts = el("div", "login-acts");
         for (const m of p.methods) {
-          const b = el("button", "btn", m.type === "oauth" ? tr("OAuth 登录") : tr("填 API key")) as HTMLButtonElement;
+          const b = el("button", "btn", m.type === "oauth" ? tr("OAuth 登录") : tr("填 API key"));
           b.title = m.label;
           b.disabled = Boolean(this.login && !this.login.result);
           b.onclick = () => this.host.act(() => this.host.send({ type: "auth.login", provider: p.id, method: m.type }));
           acts.append(b);
         }
-        if (!p.methods.length) acts.append(el("span", "settings-hint", tr("只能用环境变量等方式配置")));
+        if (p.customDefined) {
+          const editBtn = el("button", "btn", tr("编辑"));
+          editBtn.type = "button";
+          editBtn.onclick = () => this.localSheet.openEdit(p.id);
+          const delBtn = el("button", "btn lm-danger-btn", tr("删除"));
+          delBtn.type = "button";
+          delBtn.onclick = () =>
+            this.localSheet.requestDelete({
+              id: p.id,
+              isDefault: p.isDefault,
+              hasAuth: Boolean(p.stored),
+              isCopilotProxy: p.id === "copilot",
+            });
+          acts.append(editBtn, delBtn);
+        }
+        if (!p.methods.length && !p.customDefined)
+          acts.append(el("span", "settings-hint", tr("只能用环境变量等方式配置")));
         if (p.stored) {
-          const out = el("button", "btn ghost", tr("登出")) as HTMLButtonElement;
+          const out = el("button", "btn ghost", tr("登出"));
           out.title = tr("从 auth.json 删掉这个 provider 的凭据（不会撤销 provider 那边的授权，也不动环境变量）");
           out.onclick = () => this.host.act(() => this.host.send({ type: "auth.logout", provider: p.id }));
           acts.append(out);
         }
+        if (p.baseUrl) acts.append(el("span", "settings-hint mono lm-row-url", p.baseUrl));
         row.append(acts);
         list.append(row);
       }
@@ -239,11 +284,8 @@ export class LoginPage {
       paintList();
     };
     paintList();
-    body.append(
-      stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })),
-      filter,
-      list,
-    );
+    body.append(stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), tools, list);
+    this.localSheet.render();
   }
 
   private answer(value: string): void {
@@ -255,8 +297,9 @@ export class LoginPage {
     this.paintIfOpen();
   }
 
-  /** `auth.*` 帧：提供方清单与正在进行的那次登录。 */
+  /** `auth.*` / `customProvider.*` 帧：提供方清单、登录流程与本地模型管理。 */
   handleMsg(msg: any): boolean {
+    if (this.localSheet.handleMsg(msg as Record<string, unknown>)) return true;
     switch (msg.type as ServerFrameType) {
       case "auth.providers":
         this.authProviders = Array.isArray(msg.providers) ? msg.providers : [];
