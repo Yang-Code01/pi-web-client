@@ -40,6 +40,7 @@
 - **首版只支持 Windows**（PowerShell 5.1 常驻助手：`RegisterHotKey` + WinForms 逐屏遮罩 + `CopyFromScreen`）。macOS 暂缓，粘贴 / 拖拽截图照旧可用；非 Windows 平台小浮层显示「仅 Windows」且开关禁用。桥与页面的助手协议已留成可替换的一层，以后接别的平台助手不用改界面。
 - 桌面助手随桥启停（无托盘、无开机自启）；桥退出 / 关掉开关就停（一次性助手也会一并收掉；常驻助手自己也盯着父进程 PID，桥意外没了会自退）。启动超时 15 秒报错，截屏失败（锁屏 BitBlt 失败、上传失败等）会回传并显示在状态提示里。它需要**有活动显示的交互桌面**：锁屏或无显示时会截不到（真机探针会提示重跑）。
 - 公网隧道连接只能读配置状态，改配置 / 「试一下」会被拒（提示需本机操作）；截屏推送帧只发给本机已登录页面。
+- 选词窗（`PromptPickerForm`）与遮罩（`OverlayForm`，覆盖一次性 `-CaptureNow`）的显示靠 `SetVisibleCore` 里补一次 `EnsureFormVisible(this)`（`!IsDisposed && Visible && IsHandleCreated && !IsWindowVisible(Handle)` 时显式 `ShowWindow(SW_SHOW)`）：桥用 `windowsHide: true` 拉起助手（隐藏控制台），Windows 会把进程**首次** `ShowWindow` 换成 `STARTUPINFO` 的 `SW_HIDE`，WinForms 的显示被吞掉后模态循环已跑起来、`promptPicking` 锁死 —— 表现为「截图呼不出来、选词选项也不弹、热键与『试一下』都没反应」。`ActivateExistingPicker` 也会先补显示并在句柄已创建时走 `BringToFront`（含 `SetForegroundWindow`）拉到前台（D626）。
 - 截屏问的内容只走当前随手问会话的 pi 模型与 provider（和粘贴图一样）；仍不进会话列表、不落额外历史，整组桥重启后按随手问规则清空。
 - 同一浏览器窗口里当前激活的是别的标签时，Windows 只能把窗口提到前面，浏览器不让网页 / 助手替你切标签 —— 最坏情况要手动切回 pi 标签。
 - 不做：截图标注、全屏 / 活动窗口模式、跨屏选区、截图历史 / 缩略图墙、托盘 / 开机自启。
@@ -49,8 +50,10 @@
 ```bash
 npm run test:scratch-shot   # 自带 build:bridge：纯规则/协调器单测 + 真桥/桩 pi/替身助手端到端（跨平台，已挂 CI checks；有 Playwright 时附带 Chromium UI 段）
 node --experimental-strip-types probes/scratch-shot-win.mjs [--rect x,y,w,h]  # Windows 真机探针（先 npm run build:bridge）：真桥 + 真 PowerShell -Rect → 随手问收到 JPEG（需解锁桌面）
+node --experimental-strip-types probes/scratch-shot-picker.mjs   # Windows 真机回归：windowsHide 拉起助手 → 真鼠标拖选 → 选词窗可见 → 回车带上所选提示词上传（需解锁桌面，会真实动一下鼠标）
 ```
 
 端到端覆盖：截图后选择提示词开关与附加列表增删持久化、助手拉列表与带自定义 prompt 上传、模板增删/恢复与公网只读、默认关闭、回环三道闸与请求体超限 413、开启拉起助手 / 状态回传、热键与提示词保存及校验错误、撞键回退、忙时排队、暂停待发与落盘恢复补发（含补发中途再暂停保留剩余）、清空清待发、试一下经管道触发常驻助手与失败重试、截屏失败事件上报、关开关杀掉在跑的一次性助手、公网连接只读与 `publicReq` 隔离、桥重启配置与待发持久化、无页面深链与 `focus-miss` 回退，以及页面侧方案 A 小浮层（开关 / 录制器多主键与标点与防抢主界面快捷键 / 提示词草稿不被快照冲掉 / 试一下 / 待发带 / 排队提示 / `?scratch=1`）。
 
 真机探针 `probes/scratch-shot-win.mjs` 起隔离临时状态目录的**真桥**（`--passphrase` 设口令、`fake-pi` 记消息、`FAKE_PI_IMAGE_BYTES=1` 留图字节）与**真 PowerShell 常驻助手**，再用桥写出的 `.ps1` 跑 `-Rect` 上传到真桥，核对 `PWC_SHOT_RESULT` 长边 ≤ 2048 且随手问实际收到的 JPEG 解码尺寸与字节数一致。锁屏时如实打印 SKIP（退出码 2）；桌面解锁时实测 `--rect 0,0,2400,1350` 压成 `2048×1152` 并全链收到。
+`probes/scratch-shot-picker.mjs` 不经过真桥：起回环假桥（`GET /prompts` 回 `pickPrompt: true`），跟桥一样以 `windowsHide: true` 拉起当前源码生成的 `.ps1` 常驻助手 → 命名管道发 `capture` → 按主屏 DPI 感知坐标拖选 → 断言「选择截图提示词」窗口 `IsWindowVisible=true` → 选词中再次触发验证不叠双窗 → 断言前台焦点后 Esc 取消不上传 → 再次拖选确认回车带上第 1 项提示词上传 → 一次性 `-CaptureNow`（`windowsHide: true`）遮罩可见并 Esc 退出；非 Windows / 热键被占 / 锁屏如实 SKIP（退出码 2）。修复前稳定返回 `FAIL …窗口已创建但不可见`。

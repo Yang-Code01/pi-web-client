@@ -12281,3 +12281,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 - UI 采用原型变体 A（三段式解释 modal，主按钮聚焦）+ 变体 D（外观 → 对话底部 `.ao-settings` 卡）；挂载走 `MutationObserver`（`web/src/auto-open-settings.ts`）不碰 `display-sheet.ts` 预算，`main.ts` 只接线 `registerAutoOpenSettingsRenderer`。
 
 **代价 / 可改。** 深链兜底在浏览器完全关掉时可能新开标签（规格不做浏览器扩展自定义协议，列 Out of Scope）；置前匹配依赖浏览器窗口标题含实例前缀，多窗口同标题时取 Z 序首个。
+
+## D626 截屏选词窗在 windowsHide 下不可见：模态循环锁死热键与「试一下」（用户实测反馈）
+
+**问题。** 打开「截图后选择提示词」后截图呼不出来、提示词选项也不弹。真机排查发现常驻助手（pid/窗口）里存在一个 `IsWindowVisible=false` 的「选择截图提示词」窗口：桥用 `windowsHide: true` 拉起 PowerShell 助手（隐藏控制台），Windows 会把进程**首次** `ShowWindow` 换成 `STARTUPINFO` 的 `SW_HIDE`，`PromptPickerForm.ShowDialog()` 里 WinForms 那次显示被吞掉 —— `Visible=true`（`VisibleChanged` / `Shown` 都触发）但窗口始终没有 `WS_VISIBLE`。模态循环已经在跑、`promptPicking` 一直为 true，此后热键走 `ActivateExistingPicker()`（对不可见窗无效）、「试一下」走管道也被同一把锁挡住，于是截屏与选词全都没反应；只能重启桥或关开开关换掉助手进程。
+
+**决定。**
+- 在 `PwcShot` 抽共享 `EnsureFormVisible(Form f)`：校验 `f != null && !f.IsDisposed && f.Visible && f.IsHandleCreated && !IsWindowVisible(f.Handle)` 后显式补一次 `ShowWindow(f.Handle, SW_SHOW)`（`helper` 补 `SW_SHOW = 5` 常量）。
+- `PromptPickerForm` 与 `OverlayForm`（覆盖一次性 `-CaptureNow` 首个窗口就是遮罩的路径）都覆写 `SetVisibleCore(bool value)`：`base.SetVisibleCore(value)` 后若 `value` 为真就调用 `EnsureFormVisible(this)`。
+- `ActivateExistingPicker()` 在提到前台前先调用 `EnsureFormVisible(f)`，并仅在 `f.IsHandleCreated` 时走 `BringToFront(f.Handle)`（复用 `SetForegroundWindow` 应对跨进程前台锁，且避免句柄未创建时提前建句柄）。
+- 回归缝：新增 Windows 真机探针 `probes/scratch-shot-picker.mjs`（`npm run probe:scratch-shot:picker`）：不经过真桥，起回环假桥回 `pickPrompt: true`，跟桥一样以 `windowsHide: true` 拉起当前源码生成的 `.ps1` 常驻助手 → 管道 `capture` → 按主屏 DPI 感知坐标拖选 → 断言选词窗 `IsWindowVisible=true` → 选词中再次触发验证不叠双窗 → 断言前台焦点后按 Esc 取消不上传 → 再次拖选确认回车带第 1 项提示词上传 → 一次性 `-CaptureNow`（`windowsHide: true`）遮罩可见并 Esc 正常退出。非 Windows / 探测热键被占 / 锁屏（检测 `PWC_SHOT_EVENT` 锁屏或无屏幕文案）如实 SKIP（退出码 2）。
+
+**代价 / 可改。** 探针会真实弹出遮罩并移动鼠标约 3 秒，只能手动在解锁的 Windows 桌面跑，不进 CI；WinForms 原生窗口在 `windowsHide` 进程里的首次显示被吞属于 Windows / WinForms 历史行为，不能靠改 `spawn` 选项（去掉 `windowsHide` 会闪 PowerShell 黑窗）解决。
+
+**验证。** `node probes/scratch-shot-picker.mjs` 修复前 FAIL、修复后 4 项全 ok；`npm run test:scratch-shot`；`npm run typecheck` / `npm run lint` / `npm run format:check`。

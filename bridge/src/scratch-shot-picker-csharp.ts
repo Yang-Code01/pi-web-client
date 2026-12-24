@@ -121,8 +121,9 @@ export const SCRATCH_PICKER_CSHARP = String.raw`
         try
         {
             if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal;
+            EnsureFormVisible(f);
             f.TopMost = true;
-            f.BringToFront();
+            if (f.IsHandleCreated) BringToFront(f.Handle);
             f.Activate();
         }
         catch { }
@@ -307,6 +308,12 @@ export const SCRATCH_PICKER_CSHARP = String.raw`
             ChosenPrompt = chosen;
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            base.SetVisibleCore(value);
+            if (value) EnsureFormVisible(this);
         }
 
         void OnDrawItem(object sender, DrawItemEventArgs e)

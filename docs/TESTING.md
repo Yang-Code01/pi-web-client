@@ -77,6 +77,7 @@ npm run test:session-share                                            # 会话�
 npm run test:scratch-shot                                             # 截屏问（#1111）：热键/配置/协调器纯规则 + 真桥/桩 pi/替身助手端到端（自带 build:bridge，跨平台可跑，已挂 CI checks）
 npm run test:auto-open                                               # 待答自动呼出（#1115）：配置/协调器/置前单测 + 真桥 fake-pi e2e（自带 build:bridge + build:web，测试缝不弹真窗）+ Playwright UI 段（无 Chromium 时自动 SKIP 退出 0）
 node --experimental-strip-types probes/scratch-shot-win.mjs           # 截屏问 Windows 真机探针（需先 npm run build:bridge）：真桥 + 真 PowerShell -Rect → 随手问收到 JPEG 并核对长边 ≤2048（需解锁桌面，手动跑）
+node --experimental-strip-types probes/scratch-shot-picker.mjs        # 截屏问选词窗 Windows 真机回归：windowsHide 拉起助手 + 真鼠标拖选 → 选词窗可见 + 回车带所选提示词上传（需解锁桌面，会动鼠标，手动跑）
 node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
 node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
 node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）

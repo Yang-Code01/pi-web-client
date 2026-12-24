@@ -41,6 +41,7 @@ public static class PwcShot
 {
     const int WM_HOTKEY = 0x0312;
     const int HOTKEY_ID = 0x5057;
+    const int SW_SHOW = 5;
     const int SW_RESTORE = 9;
     const uint MOD_ALT = 0x0001;
     const uint MOD_CONTROL = 0x0002;
@@ -98,6 +99,14 @@ public static class PwcShot
     {
         try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { }
         try { SetProcessDPIAware(); } catch { }
+    }
+
+    // 桥用 windowsHide 拉起助手（隐藏控制台）：Windows 会把进程的首次 ShowWindow 换成 STARTUPINFO 的
+    // SW_HIDE，WinForms 的那次显示可能被吞掉（Visible=true 却没有 WS_VISIBLE）。显示后若仍不可见，再显式 SW_SHOW 一次。
+    static void EnsureFormVisible(Form f)
+    {
+        if (f != null && !f.IsDisposed && f.Visible && f.IsHandleCreated && !IsWindowVisible(f.Handle))
+            ShowWindow(f.Handle, SW_SHOW);
     }
 
     static int RunResident()
@@ -760,6 +769,12 @@ public static class PwcShot
         protected override void OnKeyDown(KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Escape) { CancelCapture(); e.Handled = true; }
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            base.SetVisibleCore(value);
+            if (value) EnsureFormVisible(this);
         }
 
         protected override void Dispose(bool disposing)
