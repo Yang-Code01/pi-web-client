@@ -799,6 +799,16 @@
   line-height: 1.72;
   color: var(--text);
   word-break: break-word;
+  /* contenteditable 聚焦时浏览器会画一圈默认焦点环（深色主题下就是个大黑框）：正文靠光标就能看出在编辑 */
+  outline: none;
+}
+/* 空段落（只有 <br>）在 Chromium 里画不出闪烁的光标：Enter 新起的下一行看不到光标在哪。
+   `::before` 垫一个 1px 的 inline-block，空行就有可绘制的行盒，光标正常闪烁，又不改 DOM / 存盘。 */
+.nc-body p:has(> br:only-child)::before {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 1em;
 }
 .nc-body h1 {
   font-size: 17px;
