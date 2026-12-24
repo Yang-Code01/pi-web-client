@@ -166,16 +166,26 @@ try {
   c1.send({ type: "auto.open.set", action: "mute-today" });
   const stMute = await c1.waitFor((m) => m.type === "auto.open.state" && m.mutedDay === m.today, 5000, "muted today");
   check(stMute.effectiveEnabled === false && stMute.effectiveExplain === true, "今日临时关闭只关 A 层、B 层解释仍开");
+  const markResume = c1.seen.length;
   c1.send({ type: "auto.open.set", action: "resume-today" });
-  await c1.waitFor((m) => m.type === "auto.open.state" && m.mutedDay === null, 5000, "resume today");
+  await until(
+    () => c1.seen.slice(markResume).find((m) => m.type === "auto.open.state" && m.mutedDay === null),
+    5000,
+    "resume today",
+  );
 
   const t1 = await openClient({ tunnel: true });
   t1.send({ type: "auto.open.get" });
   await t1.waitFor((m) => m.type === "auto.open.state", 5000, "tunnel snapshot");
   t1.send({ type: "auto.open.set", enabled: false });
   await t1.waitFor((m) => m.type === "notice" && String(m.text).includes("本机"), 5000, "tunnel write refused notice");
+  const markStill = c1.seen.length;
   c1.send({ type: "auto.open.get" });
-  const stStill = await c1.waitFor((m) => m.type === "auto.open.state", 5000, "still enabled");
+  const stStill = await until(
+    () => c1.seen.slice(markStill).find((m) => m.type === "auto.open.state"),
+    5000,
+    "still enabled",
+  );
   check(stStill.enabled === true, "公网隧道写配置被拒，enabled 保持 true");
 
   console.log("2. 本机页面正被看着（presence active）时不呼出");

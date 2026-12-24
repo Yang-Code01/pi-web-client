@@ -293,7 +293,15 @@ class AutoOpenLandingController {
     const link = extractAutoOpenDeepLink(location.href);
     if (!link) return;
     history.replaceState(null, "", link.cleanHref);
-    const hashSession = location.hash.startsWith("#/s/") ? decodeURIComponent(location.hash.slice(4)) : "";
+    // link.sessionId 已在 extractAutoOpenDeepLink 里安全解码；缺失时从剩余 hash 带保护地兜底
+    let hashSession = "";
+    if (location.hash.startsWith("#/s/")) {
+      try {
+        hashSession = decodeURIComponent(location.hash.slice(4));
+      } catch {
+        hashSession = location.hash.slice(4);
+      }
+    }
     const sessionId = link.sessionId || hashSession;
     if (sessionId) this.startLanding({ sessionId, itemId: link.itemId, kind: "ask" });
   }

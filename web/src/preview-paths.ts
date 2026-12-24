@@ -18,8 +18,6 @@ export function resolveFrom(docAbs: string, p: string): string {
   return `${dir}${sep}${target.replace(/[\\/]/g, sep)}`;
 }
 
-/** 页面里的外链只认 http(s)：`javascript:` / `file:` / 自定义协议一律当没给。 */
-/** 同一个文件的两种写法（\\ 与 /）算同一份。 */
 /** D388：同一份文件的不同写法（分隔符、大小写、尾斜杠）归一成一个键。 */
 export function normPath(p: string | null | undefined): string {
   return (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();

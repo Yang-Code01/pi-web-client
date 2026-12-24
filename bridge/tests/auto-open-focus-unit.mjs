@@ -104,8 +104,11 @@ test("focusBrowserWindow：Windows 下写带 BOM 的 ps1，传对参数/env，�
         seenArgs = args;
         seenOpts = opts;
         setImmediate(() => {
-          child.stdout.emit("data", Buffer.from("OK\r\n"));
           child.emit("exit", 0, null);
+          setImmediate(() => {
+            child.stdout.emit("data", Buffer.from("OK\r\n"));
+            child.emit("close", 0, null);
+          });
         });
         return child;
       };
@@ -148,6 +151,7 @@ test("focusBrowserWindow：默认前缀取自 process.env.PI_WEB_WINDOW_TITLE，
       setImmediate(() => {
         child.stdout.emit("data", Buffer.from("NOT_FOREGROUND\n"));
         child.emit("exit", 2, null);
+        child.emit("close", 2, null);
       });
       return child;
     };

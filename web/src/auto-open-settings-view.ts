@@ -23,9 +23,16 @@ let publicPagePromise: Promise<boolean> | null = null;
 
 function isPublicPage(): Promise<boolean> {
   publicPagePromise ??= fetch("/api/me", { credentials: "same-origin" })
-    .then((r) => (r.ok ? r.json() : { public: false }))
+    .then((r) => {
+      if (!r.ok) throw new Error(`api/me ${r.status}`);
+      return r.json();
+    })
     .then((me: { public?: boolean }) => Boolean(me?.public))
-    .catch(() => false);
+    .catch((err) => {
+      // 首次请求失败不永久缓存 false（防公网页误判成本机页开放编辑控件）；下次打开设置时重试
+      publicPagePromise = null;
+      throw err;
+    });
   return publicPagePromise;
 }
 
@@ -159,11 +166,15 @@ export function renderAutoOpenSettingsPanel(root: HTMLElement, ctx: AutoOpenSett
   paintPanel(refs, ctx.getState(), pub);
   ctx.sendGet();
   let disposed = false;
-  void isPublicPage().then((isPub) => {
-    if (disposed || !root.isConnected) return;
-    pub = isPub;
-    paintPanel(refs, ctx.getState(), pub);
-  });
+  void isPublicPage()
+    .then((isPub) => {
+      if (disposed || !root.isConnected) return;
+      pub = isPub;
+      paintPanel(refs, ctx.getState(), pub);
+    })
+    .catch(() => {
+      /* 请求失败时 isPublicPage 已清缓存，下次打开设置会重试 */
+    });
 
   return () => {
     if (disposed) return;

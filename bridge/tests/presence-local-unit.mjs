@@ -69,3 +69,14 @@ test("dropClient 同步清理 localPresent；lastPresentAt 供优先选最近活
     cleanAll([a, b]);
   }
 });
+
+test("already absent 时重复 reportPresence(false) 不重置 absentFor 时钟", async () => {
+  const mod = await import(pathToFileURL(path.resolve(import.meta.dirname, "../src/presence.ts")).href);
+  const a = {};
+  cleanAll([a]);
+  reportPresence(a, false);
+  await new Promise((r) => setTimeout(r, 30));
+  const before = mod.absentFor();
+  reportPresence(a, false);
+  assert.ok(mod.absentFor() >= before, `absentFor 不应回退（${before} → ${mod.absentFor()}）`);
+});

@@ -11,7 +11,7 @@
  * #1117: alongside the original `present` set (unchanged semantics for push / approval expiry), also
  * track the subset that is on this machine (not a public tunnel connection) for auto-open.
  */
-type ClientRef = NonNullable<unknown>;
+type ClientRef = object;
 const present = new Set<ClientRef>();
 const localPresent = new Set<ClientRef>();
 const presentAt = new Map<ClientRef, number>();
@@ -22,18 +22,18 @@ let absentSince = Date.now();
 export function reportPresence(client: ClientRef, active: boolean, isLocal = true): void {
   const wasPresent = present.has(client);
   if (active) {
-    if (!wasPresent) {
-      present.add(client);
-      presentAt.set(client, Date.now());
-    }
+    // 只在 not-present → present 跳变时记录时刻，与原 absentSince 跳变语义保持一致
+    present.add(client);
+    if (!wasPresent) presentAt.set(client, Date.now());
     if (isLocal) localPresent.add(client);
     else localPresent.delete(client);
-  } else {
-    present.delete(client);
-    localPresent.delete(client);
-    presentAt.delete(client);
+    return;
   }
-  if (present.size === 0) absentSince = Date.now();
+  present.delete(client);
+  localPresent.delete(client);
+  presentAt.delete(client);
+  // 与原实现一致：只有原本在 present 集合里的客户端离场、导致集合清空时才更新 absentSince
+  if (wasPresent && present.size === 0) absentSince = Date.now();
 }
 
 /** The page's socket closed: whatever it last reported stops counting. */
@@ -53,7 +53,7 @@ export function anyLocalPresent(): boolean {
   return localPresent.size > 0;
 }
 
-/** Epoch ms when this client transitioned into present (or last reported active); 0 when not present. */
+/** Epoch ms when this client transitioned from not-present to present; 0 when not present. */
 export function lastPresentAt(client: ClientRef): number {
   return presentAt.get(client) ?? 0;
 }

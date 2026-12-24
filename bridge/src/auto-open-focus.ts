@@ -285,7 +285,8 @@ function runFocusScript(scriptFile: string, budgetMs: number, prefix: string, sp
       /* 丢弃错误流，避免管道缓冲写满卡住子进程 */
     });
     child.on("error", () => finish(false));
-    child.on("exit", (code) => finish(code === 0 && out.includes("OK")));
+    // 用 close 而非 exit：close 在 stdout/stderr 流关闭后才触发，保证 OK 已送达
+    child.on("close", (code) => finish(code === 0 && out.includes("OK")));
   });
 }
 

@@ -125,7 +125,7 @@ test("auto.open.get / set：原子落盘、重启保留、action 语义、开关
 
     const set1 = frameCtx(false, true);
     assert.equal(await env.ao.handleFrame({ type: "auto.open.set", action: "mute-today" }, set1.ctx), true);
-    assert.equal(set1.ctx.stepUpCalls !== undefined ? set1.stepUpCalls() : set1.stepUpCalls(), 1);
+    assert.equal(set1.stepUpCalls(), 1);
     assert.equal(env.ao.stateSnapshot().enabled, true);
     assert.equal(env.ao.stateSnapshot().mutedDay, env.localDayNow());
     assert.equal(env.ao.stateSnapshot().effectiveEnabled, false);

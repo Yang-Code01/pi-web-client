@@ -84,12 +84,15 @@ export interface AutoOpenHost {
   sessionName?: (sessionId: string) => string | undefined;
   /** `PI_WEB_AUTO_OPEN=0`：强制禁用本次桥进程的自动呼出。 */
   forceDisabled?: boolean;
-  /** 置前超时护栏（默认 3 秒，测试可调小）。 */
+  /** 置前超时护栏（默认 8 秒，须大于脚本编译+轮询最坏墙钟时间，测试可调小）。 */
   focusTimeoutMs?: number;
 }
 
 const PUBLIC_WRITE_NOTICE = "自动呼出设置需在本机修改";
-const DEFAULT_FOCUS_TIMEOUT_MS = 3000;
+// 默认预算须覆盖 PowerShell 冷启动 + Add-Type C# 编译（约 0.5–2s）+ 脚本内 2500ms 轮询 + spawn kill 宽限，避免协调器先回退深链、随后旧窗口又被拉前
+const DEFAULT_FOCUS_TIMEOUT_MS = 8_000;
+/** seen 去重集合容量上限（FIFO 淘汰最旧项，防桥长期驻留无限累积）。 */
+const SEEN_MAX = 5000;
 
 function previewText(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 140);
@@ -158,6 +161,10 @@ export class AutoOpen {
     if (this.seen.has(cand.itemId)) return;
     if (this.host.anyLocalPresent()) return;
     this.seen.add(cand.itemId);
+    if (this.seen.size > SEEN_MAX) {
+      const oldest = this.seen.values().next().value;
+      if (oldest !== undefined) this.seen.delete(oldest);
+    }
 
     const locals = this.localClients();
     if (locals.length === 0) {
