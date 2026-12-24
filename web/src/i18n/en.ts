@@ -7404,4 +7404,18 @@ export const en: Dict = {
   "提示词太长（最多 {p1} 字）": (p) => `Prompt is too long (max ${p.p1} chars)`,
   "待发截图 {p1}": (p) => `Pending screenshot ${p.p1}`,
   "已暂停：有 {p1} 张截图待发，点「开始」后发送": (p) => `Paused: ${p.p1} screenshot(s) waiting; click Resume to send`,
+  "关闭（同知道了）": "Close (same as Got it)",
+  "为什么自动打开了这个页面？": "Why did this page open automatically?",
+  "只少看这些解释，页面照样自动弹": "Just fewer explanations; pages still open",
+  今日不再提示: "Don’t explain today",
+  以后不再提示: "Never explain again",
+  连自动打开页面本身也关掉: "Turn off auto-opening pages itself",
+  今日不再打开: "Don’t open today",
+  永久关闭: "Turn off permanently",
+  "随时可在 设置 → 外观 → 对话 改回": "Change anytime in Settings → Appearance → Chat",
+  "知道了，去处理": "Got it, let’s handle it",
+  "因为你没在屏幕前，而会话「{p1}」有事情等你决定，所以自动把你带到了这里。": (p) =>
+    `Because you weren’t at the screen and “${p.p1}” has a decision waiting for you, pi brought you here automatically.`,
+  要打开的提问已不存在或会话不可访问: "The question you tried to open is gone or the session is unavailable",
+  审批: "Approval",
 };
