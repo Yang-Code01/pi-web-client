@@ -1,0 +1,2478 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="mac-light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>原型 · 随手问提示词选择与模板（A/B/C/D）</title>
+    <!--
+  原型问题：功能1（截图后选择提示词）与功能2（输入框旁提示词模板弹窗）的界面形态与操作流哪个最顺手？
+  4 个结构不同的方案通过 ?variant=A|B|C|D、底部浮动切换条或 ← / → 键切换（不刷新页面、内存状态保留）。
+  本文件是一次性原型（PROTOTYPE, throwaway），不连桥、不写盘，所有数据存内存。
+-->
+    <style>
+      :root {
+        --bg: #f5f5f7;
+        --sunken: #ececef;
+        --panel: #ffffff;
+        --panel-2: #f2f2f4;
+        --panel-3: #e8e8ed;
+        --line: #dedee3;
+        --line-soft: #ebebef;
+        --line-strong: #c7c7cc;
+        --text: #1d1d1f;
+        --dim: #515154;
+        --faint: #636366;
+        --accent: #007aff;
+        --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff);
+        --accent-dim: #dbeaff;
+        --accent-ink: #ffffff;
+        --ok: #248a3d;
+        --ok-bg: #eaf7ee;
+        --warn: #b25000;
+        --warn-bg: #fff6e5;
+        --danger: #d70015;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+        --glass: rgba(255, 255, 255, 0.62);
+        --glass-strong: rgba(252, 252, 254, 0.84);
+        --glass-line: rgba(0, 0, 0, 0.09);
+        --fill: rgba(0, 0, 0, 0.045);
+        --fill-2: rgba(0, 0, 0, 0.085);
+        --blur: saturate(180%) blur(20px);
+        --shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
+        --shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(40, 50, 90, 0.1);
+        --shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 12px 36px rgba(0, 0, 0, 0.18);
+        --shadow-window:
+          0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22), 0 4px 14px rgba(0, 0, 0, 0.08);
+        --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+        --wall:
+          radial-gradient(900px 600px at 10% 0%, rgba(110, 168, 255, 0.45), transparent 60%),
+          radial-gradient(900px 600px at 100% 20%, rgba(255, 150, 196, 0.38), transparent 60%),
+          linear-gradient(160deg, #dfe8f6, #ece6f2);
+      }
+      :root[data-theme="mac-dark"] {
+        --bg: #1c1c1e;
+        --sunken: #161618;
+        --panel: #232325;
+        --panel-2: #2c2c2e;
+        --panel-3: #343436;
+        --line: #38383a;
+        --line-soft: #2e2e30;
+        --line-strong: #48484a;
+        --text: #f5f5f7;
+        --dim: #b8b8bd;
+        --faint: #a1a1a6;
+        --accent: #0a84ff;
+        --accent-bg: color-mix(in srgb, var(--accent) 16%, #1c1c1e);
+        --accent-dim: #24588f;
+        --accent-ink: #ffffff;
+        --ok: #30d158;
+        --ok-bg: #102a18;
+        --warn: #ffd60a;
+        --warn-bg: #2b2508;
+        --danger: #ff453a;
+        --glass: rgba(38, 38, 42, 0.62);
+        --glass-strong: rgba(36, 36, 40, 0.86);
+        --glass-line: rgba(255, 255, 255, 0.12);
+        --fill: rgba(255, 255, 255, 0.06);
+        --fill-2: rgba(255, 255, 255, 0.12);
+        --shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.45);
+        --shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 10px 34px rgba(0, 0, 0, 0.35);
+        --shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.7), 0 14px 40px rgba(0, 0, 0, 0.5);
+        --shadow-window: 0 0 0 0.5px rgba(0, 0, 0, 0.7), 0 26px 80px rgba(0, 0, 0, 0.55);
+        --wall:
+          radial-gradient(900px 600px at 10% 0%, rgba(94, 92, 230, 0.35), transparent 60%),
+          linear-gradient(160deg, #15161d, #1e1c26);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        font-family: var(--sans);
+        color: var(--text);
+        background: var(--bg);
+        font-size: 13px;
+        overflow: hidden;
+      }
+      button,
+      input,
+      textarea {
+        font-family: inherit;
+        font-size: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      svg.ic {
+        width: 15px;
+        height: 15px;
+        flex: none;
+        vertical-align: -2px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* ---------------- 模拟桌面舞台 ---------------- */
+      .stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: var(--wall);
+        overflow: hidden;
+      }
+      .fake-app {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: calc(100% - 440px);
+        min-width: 360px;
+        height: calc(100% - 90px);
+        border-radius: 12px;
+        background: var(--panel);
+        box-shadow: var(--shadow-window);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .fake-app-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line-soft);
+        background: var(--panel-2);
+      }
+      .tl {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+      }
+      .fake-app-title {
+        font-size: 12px;
+        color: var(--dim);
+        margin-left: 8px;
+      }
+      .fake-app-body {
+        flex: 1;
+        overflow: auto;
+        padding: 18px 22px;
+        background: var(--panel);
+      }
+      .fake-app-body h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .fake-app-body p {
+        margin: 0 0 14px;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .code {
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.7;
+        background: #f6f8fa;
+        border-radius: 8px;
+        padding: 14px 16px;
+        border: 1px solid var(--line-soft);
+        color: #24292f;
+      }
+      :root[data-theme="mac-dark"] .code {
+        background: #161b22;
+        border-color: #30363d;
+        color: #c9d1d9;
+      }
+      .err-box {
+        margin-top: 14px;
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: rgba(215, 0, 21, 0.08);
+        border: 1px solid rgba(215, 0, 21, 0.28);
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.6;
+        color: #b42318;
+      }
+      .crop-rect {
+        position: absolute;
+        border: 1.5px dashed var(--accent);
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+        box-shadow: 0 0 0 9999px rgba(20, 24, 36, 0.28);
+        border-radius: 4px;
+        z-index: 3;
+        pointer-events: none;
+        display: flex;
+        align-items: flex-end;
+        justify-content: flex-end;
+      }
+      .crop-rect span {
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-size: 11px;
+        padding: 2px 6px;
+        margin: 6px;
+        border-radius: 4px;
+      }
+
+      /* 顶部原型操作台 */
+      .hud {
+        position: absolute;
+        left: 32px;
+        top: 32px;
+        z-index: 20;
+        width: 340px;
+        background: var(--glass-strong);
+        backdrop-filter: var(--blur);
+        border: 0.5px solid var(--glass-line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-menu);
+        padding: 12px 14px;
+      }
+      .hud-tag {
+        display: inline-block;
+        font-size: 10px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--warn-bg);
+        color: var(--warn);
+        font-weight: 600;
+        letter-spacing: 0.3px;
+      }
+      .hud h1 {
+        font-size: 14px;
+        margin: 6px 0 4px;
+        font-weight: 600;
+      }
+      .hud .desc {
+        font-size: 12px;
+        color: var(--dim);
+        line-height: 1.55;
+        margin-bottom: 10px;
+      }
+      .hud-btns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .hud-meta {
+        margin-top: 9px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: var(--faint);
+        flex-wrap: wrap;
+      }
+      .theme-btn {
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+      .theme-btn.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        font-size: 12px;
+        transition: background var(--dur-1, 140ms) var(--ease);
+      }
+      .btn:hover {
+        background: var(--panel-2);
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .btn.primary:hover {
+        filter: brightness(1.06);
+      }
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--dim);
+      }
+      .btn.ghost:hover {
+        background: var(--fill);
+        color: var(--text);
+      }
+      .btn.sm {
+        padding: 3px 8px;
+        font-size: 11px;
+        border-radius: 6px;
+      }
+
+      /* ---------------- 随手问抽屉 ---------------- */
+      .scratch {
+        position: absolute;
+        right: 16px;
+        top: 16px;
+        bottom: 76px;
+        width: 404px;
+        border-radius: 12px;
+        background: var(--panel);
+        box-shadow: var(--shadow-window);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        z-index: 6;
+      }
+      .sc-head {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--line-soft);
+        background: var(--panel);
+        z-index: 30;
+      }
+      .sheet-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 8px;
+        font-size: 11px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        white-space: nowrap;
+      }
+      .pill-btn.on {
+        background: var(--accent-bg);
+        border-color: var(--accent-dim);
+        color: var(--accent);
+      }
+      .sc-msgs {
+        flex: 1;
+        overflow: auto;
+        padding: 14px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .msg {
+        max-width: 92%;
+        padding: 8px 11px;
+        border-radius: 12px;
+        font-size: 12.5px;
+        line-height: 1.6;
+      }
+      .msg.user {
+        align-self: flex-end;
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-bottom-right-radius: 4px;
+      }
+      .msg.ai {
+        align-self: flex-start;
+        background: var(--panel-2);
+        color: var(--text);
+        border-bottom-left-radius: 4px;
+      }
+      .shot-thumb {
+        display: block;
+        width: 100%;
+        max-width: 230px;
+        border-radius: 6px;
+        margin-bottom: 6px;
+        background: #fff;
+      }
+      .empty-hint {
+        text-align: center;
+        color: var(--faint);
+        font-size: 12px;
+        margin-top: 40px;
+        line-height: 1.8;
+      }
+      .sc-foot {
+        position: relative;
+        padding: 8px 10px 10px;
+        border-top: 1px solid var(--line-soft);
+        background: var(--panel);
+        z-index: 25;
+      }
+      .sc-input {
+        width: 100%;
+        min-height: 68px;
+        max-height: 150px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 10px;
+        background: var(--bg);
+        outline: none;
+        line-height: 1.5;
+        font-size: 13px;
+      }
+      .sc-input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-bg);
+      }
+      .sc-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 26px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--dim);
+      }
+      .icon-btn:hover {
+        background: var(--fill);
+        color: var(--text);
+      }
+      .icon-btn.active {
+        background: var(--accent-bg);
+        color: var(--accent);
+      }
+      .sc-hint {
+        margin-left: 6px;
+        font-size: 11px;
+        color: var(--faint);
+      }
+
+      /* 设置小浮层（与现有 scratch-shot.css 一致） */
+      .ss-pop {
+        position: absolute;
+        top: 44px;
+        right: 10px;
+        width: 368px;
+        max-width: calc(100% - 20px);
+        max-height: calc(100% - 56px);
+        overflow: auto;
+        background: var(--glass-strong);
+        backdrop-filter: var(--blur);
+        border: 0.5px solid var(--glass-line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-menu);
+        z-index: 40;
+      }
+      .ss-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px 8px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .ss-title {
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .ss-body {
+        padding: 10px 12px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .ss-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .ss-label {
+        font-size: 12px;
+        color: var(--text);
+      }
+      .ss-hint {
+        font-size: 11px;
+        color: var(--faint);
+        line-height: 1.5;
+      }
+      .ss-textarea,
+      .ss-input {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        padding: 6px 8px;
+        font-size: 12px;
+        outline: none;
+      }
+      .ss-textarea:focus,
+      .ss-input:focus {
+        border-color: var(--accent);
+      }
+      .sw {
+        position: relative;
+        width: 32px;
+        height: 19px;
+        border-radius: 999px;
+        background: var(--line-strong);
+        border: none;
+        padding: 0;
+        flex: none;
+        transition: background 140ms;
+      }
+      .sw::after {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 2px;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: #fff;
+        transition: transform 160ms var(--ease);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+      }
+      .sw.on {
+        background: var(--accent);
+      }
+      .sw.on::after {
+        transform: translateX(13px);
+      }
+      .p-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: var(--panel);
+        margin-bottom: 5px;
+      }
+      .p-item-txt {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .x-btn {
+        border: none;
+        background: transparent;
+        color: var(--faint);
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        font-size: 13px;
+        line-height: 1;
+        flex: none;
+      }
+      .x-btn:hover {
+        background: var(--fill-2);
+        color: var(--danger);
+      }
+      .chip-wall {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .chip-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        padding: 3px 6px 3px 9px;
+        border-radius: 999px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        font-size: 11px;
+      }
+      .chip-tag span {
+        max-width: 130px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ---------------- 通用桌面选词窗外壳 ---------------- */
+      .overlay-root {
+        position: absolute;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(20, 24, 36, 0.26);
+      }
+      .overlay-root.no-dim {
+        background: transparent;
+        pointer-events: none;
+      }
+      .overlay-root.no-dim > * {
+        pointer-events: auto;
+      }
+      .glass-win {
+        background: var(--glass-strong);
+        backdrop-filter: var(--blur);
+        border: 0.5px solid var(--glass-line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-window);
+        color: var(--text);
+        overflow: hidden;
+      }
+      .win-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .win-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .win-body {
+        padding: 12px 14px;
+      }
+      kbd {
+        display: inline-block;
+        min-width: 18px;
+        text-align: center;
+        padding: 1px 5px;
+        font-family: var(--mono);
+        font-size: 10px;
+        border-radius: 4px;
+        background: var(--fill-2);
+        color: var(--dim);
+        border: 1px solid var(--line);
+      }
+
+      /* A：竖排按钮列表 */
+      .pick-a {
+        width: 392px;
+      }
+      .pick-a .shot-strip {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        background: var(--fill);
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .pick-a .shot-strip img {
+        width: 84px;
+        border-radius: 4px;
+        border: 1px solid var(--line);
+      }
+      .pick-a-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 300px;
+        overflow: auto;
+      }
+      .pick-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        text-align: left;
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line-soft);
+        background: var(--panel);
+      }
+      .pick-btn:hover {
+        background: var(--accent-bg);
+        border-color: var(--accent-dim);
+      }
+      .pick-btn .txt {
+        flex: 1;
+        min-width: 0;
+        font-size: 12.5px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pick-add {
+        display: flex;
+        gap: 6px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line-soft);
+      }
+
+      /* B：底部居中 2 列网格 + 数字直选 */
+      .pick-b {
+        position: absolute;
+        left: 50%;
+        bottom: 96px;
+        transform: translateX(-50%);
+        width: 580px;
+      }
+      .pick-b-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .grid-card {
+        position: relative;
+        text-align: left;
+        padding: 10px 12px 10px 34px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        min-height: 54px;
+      }
+      .grid-card:hover,
+      .grid-card.cursor {
+        background: var(--accent-bg);
+        border-color: var(--accent);
+      }
+      .grid-card kbd {
+        position: absolute;
+        left: 10px;
+        top: 10px;
+        background: var(--accent-bg);
+        color: var(--accent);
+        border-color: var(--accent-dim);
+        font-weight: 600;
+      }
+      .grid-card .t {
+        font-size: 12px;
+        line-height: 1.5;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      /* C：命令面板（搜索 / 新建合一） */
+      .pick-c {
+        width: 468px;
+      }
+      .cmd-input-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line-soft);
+        background: var(--panel);
+      }
+      .cmd-input {
+        flex: 1;
+        border: none;
+        outline: none;
+        background: transparent;
+        font-size: 14px;
+      }
+      .cmd-list {
+        max-height: 290px;
+        overflow: auto;
+        padding: 6px;
+      }
+      .cmd-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .cmd-row.sel,
+      .cmd-row:hover {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .cmd-row.sel kbd,
+      .cmd-row:hover kbd {
+        background: rgba(255, 255, 255, 0.2);
+        color: inherit;
+        border-color: transparent;
+      }
+      .cmd-row .txt {
+        flex: 1;
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cmd-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 12px;
+        font-size: 11px;
+        color: var(--faint);
+        border-top: 1px solid var(--line-soft);
+        background: var(--panel);
+      }
+
+      /* D：贴框选位置右下角的紧凑卡 */
+      .pick-d {
+        position: absolute;
+        left: 430px;
+        top: 300px;
+        width: 330px;
+      }
+      .pick-d-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .pick-d-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        text-align: left;
+        font-size: 12px;
+      }
+      .pick-d-row:hover {
+        background: var(--accent-bg);
+        color: var(--accent);
+      }
+      .pick-d-row span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* ---------------- 模板弹窗 4 种结构 ---------------- */
+      .tpl-modal-back {
+        position: absolute;
+        inset: 0;
+        z-index: 60;
+        background: rgba(20, 24, 36, 0.2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tpl-a {
+        width: 470px;
+        max-height: 82%;
+        display: flex;
+        flex-direction: column;
+      }
+      .tpl-a-list {
+        flex: 1;
+        overflow: auto;
+        padding: 8px 10px;
+        max-height: 300px;
+      }
+      .tpl-a-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 8px 9px;
+        border-radius: 8px;
+        cursor: pointer;
+        border: 1px solid transparent;
+      }
+      .tpl-a-row:hover {
+        background: var(--accent-bg);
+        border-color: var(--accent-dim);
+      }
+      .tpl-a-row .t {
+        font-size: 13px;
+        font-weight: 500;
+        margin-bottom: 2px;
+      }
+      .tpl-a-row .b {
+        font-size: 11.5px;
+        color: var(--dim);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 355px;
+      }
+      .tpl-form {
+        padding: 10px 12px;
+        border-top: 1px solid var(--line-soft);
+        background: var(--panel-2);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .tpl-b {
+        width: 560px;
+        height: 400px;
+        display: flex;
+        flex-direction: column;
+      }
+      .tpl-b-main {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+      }
+      .tpl-b-nav {
+        width: 156px;
+        border-right: 1px solid var(--line-soft);
+        overflow: auto;
+        padding: 6px;
+        background: var(--panel-2);
+      }
+      .tpl-b-nav button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 7px 9px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tpl-b-nav button.sel {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .tpl-b-detail {
+        flex: 1;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .tpl-b-preview {
+        flex: 1;
+        font-size: 13px;
+        line-height: 1.7;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--bg);
+        border: 1px solid var(--line-soft);
+        overflow: auto;
+      }
+
+      .tpl-c {
+        width: 500px;
+      }
+      .tpl-c-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .tpl-c-row.sel {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .tpl-c-row.sel .sub {
+        color: color-mix(in srgb, var(--accent-ink) 78%, transparent);
+      }
+      .tpl-c-row .name {
+        flex: none;
+        font-weight: 500;
+        font-size: 12.5px;
+      }
+      .tpl-c-row .sub {
+        flex: 1;
+        min-width: 0;
+        font-size: 11.5px;
+        color: var(--faint);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .tpl-d-anchor {
+        position: absolute;
+        right: 16px;
+        bottom: 76px;
+        width: 404px;
+        z-index: 55;
+        background: var(--glass-strong);
+        backdrop-filter: var(--blur);
+        border: 0.5px solid var(--glass-line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-menu);
+        overflow: hidden;
+      }
+      .tpl-d-chips {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 10px 12px 6px;
+      }
+      .tchip {
+        flex: none;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+      .tchip.sel {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .tpl-d-body {
+        padding: 8px 12px 12px;
+      }
+
+      /* 状态面板（底部状态条左侧小抽屉，点开展开） */
+      .state-pop {
+        position: absolute;
+        left: 20px;
+        bottom: 70px;
+        z-index: 80;
+        width: 560px;
+        max-height: 52%;
+        overflow: auto;
+        background: var(--glass-strong);
+        backdrop-filter: var(--blur);
+        border: 0.5px solid var(--glass-line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-menu);
+        padding: 12px 14px;
+        font-size: 12px;
+      }
+      .state-pop pre {
+        font-family: var(--mono);
+        font-size: 11px;
+        white-space: pre-wrap;
+        background: var(--panel);
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        padding: 8px 10px;
+        margin: 6px 0 10px;
+      }
+
+      /* 底部原型浮动切换条 */
+      .proto-bar {
+        position: absolute;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: #171b21;
+        color: #f5f5f7;
+        box-shadow: var(--shadow-window);
+        font-size: 12px;
+      }
+      .proto-bar button {
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+        border: none;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+      }
+      .proto-bar button:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      .proto-bar .plabel {
+        min-width: 210px;
+        text-align: center;
+        font-weight: 500;
+      }
+      .proto-toast {
+        position: absolute;
+        left: 50%;
+        top: 18px;
+        transform: translateX(-50%);
+        z-index: 120;
+        background: #171b21;
+        color: #fff;
+        font-size: 12px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        box-shadow: var(--shadow-menu);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stage">
+      <!-- 模拟的桌面应用（被截图对象） -->
+      <div class="fake-app" id="fakeApp">
+        <div class="fake-app-bar">
+          <span class="tl" style="background: #ff5f57"></span><span class="tl" style="background: #febc2e"></span
+          ><span class="tl" style="background: #28c840"></span>
+          <span class="fake-app-title">order-service — PaymentService.ts（模拟被截图的应用窗口）</span>
+        </div>
+        <div class="fake-app-body" id="codeArea">
+          <h2>支付回调处理</h2>
+          <p>下面是代码窗口里的一段报错堆栈，按「模拟截图」会把它框选成截图。</p>
+          <div class="code">
+            <div>async function handleCallback(event: PaymentEvent) {</div>
+            <div>const order = await db.orders.findById(event.orderId);</div>
+            <div>if (!order) throw new OrderNotFoundError(event.orderId);</div>
+            <div>const result = await gateway.confirm(order.token);</div>
+            <div>return ledger.commit(result.receipt);</div>
+            <div>}</div>
+          </div>
+          <div class="err-box">
+            Error: ECONNRESET: socket hang up at TLSSocket._handle.close<br />
+            &nbsp;&nbsp;at PaymentGateway.confirm (src/gateway.ts:142:19)<br />
+            &nbsp;&nbsp;at async handleCallback (src/payment.ts:38:18)<br />
+            提示：调用第三方支付网关超时，重试 3 次均失败。
+          </div>
+        </div>
+      </div>
+
+      <!-- 原型说明与快捷操作 -->
+      <div class="hud">
+        <span class="hud-tag">PROTOTYPE · 一次性原型</span>
+        <h1 id="hudTitle">方案 A</h1>
+        <div class="desc" id="hudDesc"></div>
+        <div class="hud-btns">
+          <button class="btn sm primary" id="btnShot">模拟截图框选完成</button>
+          <button class="btn sm" id="btnSettings">截屏自动提问 设置</button>
+          <button class="btn sm" id="btnTpl">输入框「提示词」模板</button>
+          <button class="btn sm ghost" id="btnState">当前状态</button>
+        </div>
+        <div class="hud-meta">
+          主题：
+          <button class="theme-btn active" data-th="mac-light">浅色</button>
+          <button class="theme-btn" data-th="mac-dark">深色</button>
+          <button class="theme-btn" data-th="mac-midnight" style="display: none">午夜蓝</button>
+          <button class="btn sm ghost" id="btnReset" style="margin-left: auto">重置内存数据</button>
+        </div>
+      </div>
+
+      <!-- 随手问抽屉 -->
+      <div class="scratch" id="scratch">
+        <div class="sc-head">
+          <span class="sheet-title">随手问</span>
+          <span class="grow"></span>
+          <button class="pill-btn" id="shotToggleBtn" title="打开截屏自动提问设置">
+            <svg class="ic" viewBox="0 0 24 24">
+              <path
+                d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"
+              />
+              <path d="M7 12h10" />
+            </svg>
+            <span>截屏自动提问</span>
+          </button>
+        </div>
+        <div class="ss-pop" id="ssPop" hidden></div>
+        <div class="sc-msgs" id="scMsgs"></div>
+        <div class="sc-foot" id="scFoot">
+          <textarea
+            class="sc-input"
+            id="scInput"
+            placeholder="输入问题，Enter 发送（原型里填入模板后由你按 Enter）…"
+          ></textarea>
+          <div class="sc-actions" id="scActions"></div>
+        </div>
+      </div>
+
+      <div id="overlayHost"></div>
+      <div id="tplHost"></div>
+      <div id="stateHost"></div>
+      <div id="toastHost"></div>
+
+      <!-- 原型方案切换浮动条 -->
+      <div class="proto-bar">
+        <button id="prevVar" title="上一个方案（←）">← 上一个</button>
+        <span class="plabel" id="plabel">A · 竖排列表 + 居中弹窗</span>
+        <button id="nextVar" title="下一个方案（→）">下一个 →</button>
+        <button
+          id="variantDots"
+          style="background: none; padding: 0 4px; color: #bbb"
+          title="按数字键 1/2/3/4 也可在面板关闭时切换"
+        >
+          A/B/C/D
+        </button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        // ---------------- 图标（手绘线性 SVG，24 网格 / 1.5 stroke） ----------------
+        var ICONS = {
+          clip: '<path d="M8 12l6.5-6.5a3 3 0 0 1 4.24 4.24l-8 8a4.5 4.5 0 0 1-6.36-6.36l7.5-7.5"/>',
+          spark:
+            '<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+          x: '<path d="M6 6l12 12M18 6L6 18"/>',
+          search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+          plus: '<path d="M12 5v14M5 12h14"/>',
+          send: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+          chevD: '<path d="M6 9l6 6 6-6"/>',
+        };
+        function icon(name) {
+          return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + "</svg>";
+        }
+        function esc(s) {
+          return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+        function short(s, n) {
+          s = s.trim();
+          return s.length > n ? s.slice(0, n) + "…" : s;
+        }
+
+        // ---------------- 内存初始数据（与规格一致） ----------------
+        var DEFAULT_SHOT_PROMPT = "识别截图内容，然后向用户提问下一步指定。";
+        var DEFAULT_SHOT_EXTRA = [
+          "把截图的内容翻译成中文，保留原有格式与代码不翻译。",
+          "提取截图中的所有文字，按原有段落和结构原样输出，不要遗漏或自行改写。",
+          "解释截图中的报错或异常信息：用直白的话说明原因，并给出按顺序可执行的解决步骤。",
+          "把截图里的数据、清单或对比项整理成 Markdown 表格输出；如果图里不是表格内容，就先说明再按要点归纳。",
+          "用 3–5 个要点总结截图的核心内容，并在最后给出 2–3 个我建议接下来可以问你的方向。",
+        ];
+        var DEFAULT_TEMPLATES = [
+          { title: "详细讲讲", text: "请详细讲讲：分步骤分析，把每一步用到的概念和依据讲清楚。" },
+          { title: "举个例子", text: "请举一个贴近生活的例子来说明上面的要点，帮助我理解。" },
+          { title: "一句话总结", text: "请用一句话总结上面的核心结论，控制在 40 字以内。" },
+          {
+            title: "用 ELI5 的方式回复",
+            text: "用 5 岁小孩也能听懂的话（ELI5）解释上面的内容，多用生活比方，不用专业术语。",
+          },
+          {
+            title: "用 ELI15 的方式回复",
+            text: "用 15 岁青少年能懂的方式（ELI15）重新解释上面的内容，语言直白、少用术语黑话。",
+          },
+          { title: "翻译成中文", text: "请把上面的内容准确翻译成中文，专业术语保留英文原词（或中英并列）。" },
+          { title: "用表格整理", text: "请把上面的要点整理成一张 Markdown 表格，列清楚关键维度，方便对比和速览。" },
+          { title: "优缺点与风险", text: "请客观列出上面方案或观点的主要优点、缺点和潜在风险，每类各不超过 3 条。" },
+          {
+            title: "出 3 道题考考我",
+            text: "根据上面的内容出 3 道由浅入深的小题考考我，先不要给答案，等我回答后再逐题点评。",
+          },
+          { title: "日语敬语翻译校对", text: "把上面的内容翻译成日语，要用敬语，检查一下有没有语法错" },
+        ];
+
+        var VARIANTS = [
+          {
+            key: "A",
+            name: "A · 竖排列表 + 居中弹窗",
+            title: "方案 A（共识基线）",
+            desc: "截图后弹居中小窗：上方截图缩略预览 + 竖排提示词按钮（显示前 20 字、悬停看全文）+ 底部独立「新追加」输入框。模板是居中模态弹窗：上列表（名称+一行预览+删除）、底部固定添加表单，单击即填入。",
+          },
+          {
+            key: "B",
+            name: "B · 底部网格数字直选 + 双栏模板",
+            title: "方案 B（效率向）",
+            desc: "截图选词窗像工具条一样浮在屏幕底部：2 列卡片完整显示 2 行正文，左上角数字键徽标，直接按键盘 1–9 秒选（不用鼠标点、不用悬停看全文）。模板弹窗是左右双栏：左边选名称，右边立刻看完整正文再点「填入」。",
+          },
+          {
+            key: "C",
+            name: "C · 搜索/新建合一命令面板",
+            title: "方案 C（键盘流 / Raycast 风）",
+            desc: "截图选词窗只有一个输入框：默认列表过滤；输入新句子没匹配项时按 Enter 就直接「追加新提示词并发送」，不用切到第二个输入框。↑↓ 选、Enter 发。模板弹窗同样是搜索式命令面板，输入未命中可按 Enter 当场新建并填入。",
+          },
+          {
+            key: "D",
+            name: "D · 贴框选处紧凑卡 + 输入框上沿抽屉",
+            title: "方案 D（轻打扰 · 不挡视线中心）",
+            desc: "截图选词窗不居中、而是贴在刚框选区域的右下角：窄卡默认只列前 3 个词 + 「更多」折叠 + 一个「本次直接用默认词发」跳过入口。模板不弹居中模态，而是从随手问输入框上沿长出抽屉：顶部横向胶囊名称、下面完整正文预览，填入/新建分离。",
+          },
+        ];
+
+        function initialState() {
+          var sp = new URLSearchParams(location.search).get("variant");
+          if (!sp || !/^[ABCD]$/i.test(sp)) sp = "A";
+          return {
+            variant: sp.toUpperCase(),
+            enabled: true,
+            pickPrompt: true,
+            shotPrompt: DEFAULT_SHOT_PROMPT,
+            shotExtra: DEFAULT_SHOT_EXTRA.slice(),
+            templates: DEFAULT_TEMPLATES.map(function (t) {
+              return { id: "t" + Math.random().toString(36).slice(2, 8), title: t.title, text: t.text };
+            }),
+            messages: [
+              {
+                role: "ai",
+                text: "这里是随手问（原型假会话）。点左上角「模拟截图框选完成」试试功能 1；点输入框下方的提示词图标试功能 2。",
+              },
+            ],
+            lastSent: null,
+            settingsOpen: false,
+            shotStage: null, // { phase: 'cropping' | 'pick' }
+            pickMore: false,
+            pickInline: false,
+            pickCursor: 0,
+            tplOpen: false,
+            tplSel: 0,
+            tplQuery: "",
+            tplNewOpen: false,
+            tplForm: { title: "", text: "" },
+            shotNewDraft: "",
+            cmdQuery: "",
+            cmdCursor: 0,
+            stateOpen: false,
+            cropShown: false,
+          };
+        }
+        var S = initialState();
+
+        function allShotPrompts() {
+          return [S.shotPrompt].concat(S.shotExtra);
+        }
+
+        // 预览面板是 sandbox iframe：replaceState 可能抛异常，包 try/catch，不刷新页面
+        function syncUrl() {
+          try {
+            var u = new URL(location.href);
+            u.searchParams.set("variant", S.variant);
+            history.replaceState(null, "", u.toString());
+          } catch (e) {}
+        }
+
+        function toast(text) {
+          var host = document.getElementById("toastHost");
+          host.innerHTML = '<div class="proto-toast">' + esc(text) + "</div>";
+          clearTimeout(toast._t);
+          toast._t = setTimeout(function () {
+            host.innerHTML = "";
+          }, 2200);
+        }
+
+        function fakeShotSvg() {
+          return (
+            '<svg class="shot-thumb" viewBox="0 0 320 120" xmlns="http://www.w3.org/2000/svg">' +
+            '<rect width="320" height="120" rx="6" fill="#f6f8fa"/>' +
+            '<text x="10" y="20" font-family="monospace" font-size="9" fill="#24292f">async function handleCallback(event) {</text>' +
+            '<text x="10" y="34" font-family="monospace" font-size="9" fill="#24292f">  const order = await db.find(event.id);</text>' +
+            '<text x="10" y="48" font-family="monospace" font-size="9" fill="#24292f">  const r = await gateway.confirm(order.token);</text>' +
+            '<rect x="8" y="60" width="304" height="50" rx="4" fill="#fff0f1"/>' +
+            '<text x="14" y="78" font-family="monospace" font-size="9" fill="#d70015">Error: ECONNRESET: socket hang up</text>' +
+            '<text x="14" y="94" font-family="monospace" font-size="9" fill="#d70015">  at PaymentGateway.confirm (gateway.ts:142)</text>' +
+            "</svg>"
+          );
+        }
+
+        function sendToScratch(promptText, fromShot) {
+          var input = document.getElementById("scInput");
+          if (!fromShot && input) {
+            input.value = promptText;
+            S.tplOpen = false;
+            input.focus();
+            render();
+            toast("已填入输入框，未自动发送（可直接改完按 Enter）");
+            return;
+          }
+          S.lastSent = { prompt: promptText, hasImage: !!fromShot, at: new Date().toLocaleTimeString() };
+          S.messages.push({ role: "user", text: promptText, shot: !!fromShot });
+          var reply;
+          if (fromShot) {
+            reply =
+              "【模拟随手问收到截图 + 提示词】\n提示词：" +
+              promptText +
+              "\n（真实链路里这里走 pi 模型回答；忙时按 followUp 排队、暂停时落盘待发，沿用现状。）";
+          } else {
+            reply = "【模拟随手问回复】已收到你按模板发出的内容：\n" + promptText;
+          }
+          S.messages.push({ role: "ai", text: reply });
+          render();
+          var box = document.getElementById("scMsgs");
+          box.scrollTop = box.scrollHeight;
+        }
+
+        function insertIntoInput(text) {
+          var input = document.getElementById("scInput");
+          var cur = input.value || "";
+          var next = cur.trim() ? cur.replace(/\s+$/, "") + "\n\n" + text : text;
+          // 用原型状态保存，重绘不丢
+          S._keepDraft = next;
+          input.value = next;
+          S.tplOpen = false;
+          render();
+          var after = document.getElementById("scInput");
+          after.value = next;
+          after.focus();
+          after.setSelectionRange(next.length, next.length);
+          toast("已填入输入框（未发送）");
+        }
+
+        // ---------------- 动作 ----------------
+        function triggerShot() {
+          S.settingsOpen = false;
+          S.shotStage = { phase: "cropping" };
+          S.cropShown = true;
+          S.cmdQuery = "";
+          S.cmdCursor = 0;
+          S.pickCursor = 0;
+          S.pickMore = false;
+          S.pickInline = false;
+          S.shotNewDraft = "";
+          render();
+          setTimeout(function () {
+            if (!S.shotStage) return;
+            if (!S.pickPrompt) {
+              S.cropShown = false;
+              S.shotStage = null;
+              sendToScratch(S.shotPrompt, true);
+              toast("开关「截图后选择提示词」关闭：直接用默认提示词发送");
+              return;
+            }
+            S.shotStage = { phase: "pick" };
+            render();
+            setTimeout(focusVariantInput, 30);
+          }, 320);
+        }
+
+        function closeShotPicker(cancelled) {
+          S.shotStage = null;
+          S.cropShown = false;
+          render();
+          if (cancelled) toast("已取消本次截图（未上传、未发空消息）");
+        }
+
+        function chooseShotPrompt(text) {
+          closeShotPicker(false);
+          sendToScratch(text, true);
+        }
+
+        function appendAndUseShot(text) {
+          text = (text || "").trim();
+          if (!text) {
+            toast("提示词不能为空");
+            return;
+          }
+          if (S.shotExtra.indexOf(text) === -1 && text !== S.shotPrompt) {
+            S.shotExtra.push(text);
+            toast("已追加进提示词列表并立即发送");
+          }
+          chooseShotPrompt(text);
+        }
+
+        function removeShotExtra(i) {
+          S.shotExtra.splice(i, 1);
+          render();
+        }
+
+        function addTpl(title, text) {
+          text = (text || "").trim();
+          if (!text) {
+            toast("模板内容不能为空");
+            return false;
+          }
+          title = (title || "").trim() || short(text, 12);
+          S.templates.push({ id: "u" + Date.now(), title: title, text: text });
+          return true;
+        }
+
+        function setVariant(k) {
+          S.variant = k;
+          S.shotStage = null;
+          S.cropShown = false;
+          S.tplOpen = false;
+          S.settingsOpen = false;
+          syncUrl();
+          render();
+        }
+
+        function focusVariantInput() {
+          var el = document.querySelector("[data-autofocus]");
+          if (el) el.focus();
+        }
+
+        // ---------------- 渲染 ----------------
+        function render() {
+          var v = S.variant;
+          var meta = VARIANTS.filter(function (x) {
+            return x.key === v;
+          })[0];
+          document.getElementById("hudTitle").textContent = meta.title;
+          document.getElementById("hudDesc").textContent = meta.desc;
+          document.getElementById("plabel").textContent = meta.name;
+          document.getElementById("shotToggleBtn").className = "pill-btn" + (S.enabled ? " on" : "");
+
+          // 框选动画框
+          var oldCrop = document.getElementById("cropRect");
+          if (oldCrop) oldCrop.remove();
+          if (S.cropShown) {
+            var r = document.createElement("div");
+            r.id = "cropRect";
+            r.className = "crop-rect";
+            r.style.left = "386px";
+            r.style.top = "310px";
+            r.style.width = "340px";
+            r.style.height = "150px";
+            r.innerHTML =
+              "<span>" +
+              (S.shotStage && S.shotStage.phase === "pick" ? "已框选 · 请选择提示词" : "正在框选…") +
+              "</span>";
+            document.getElementById("stage").appendChild(r);
+          }
+
+          // 消息列表
+          document.getElementById("scMsgs").innerHTML = S.messages
+            .map(function (m) {
+              return (
+                '<div class="msg ' +
+                (m.role === "user" ? "user" : "ai") +
+                '">' +
+                (m.shot ? fakeShotSvg() : "") +
+                '<div style="white-space:pre-wrap">' +
+                esc(m.text) +
+                "</div></div>"
+              );
+            })
+            .join("");
+
+          // 输入框下方按钮（📎 旁新增提示词按钮）
+          var keepVal = document.getElementById("scInput").value;
+          var act = document.getElementById("scActions");
+          act.innerHTML =
+            '<button class="icon-btn" id="iClip" title="添加图片">' +
+            icon("clip") +
+            "</button>" +
+            '<button class="icon-btn' +
+            (S.tplOpen ? " active" : "") +
+            '" id="iTpl" title="提示词模板">' +
+            icon("spark") +
+            "</button>" +
+            '<span class="sc-hint">发送只靠 Enter · 提示词按钮在旁边</span>';
+          document.getElementById("iTpl").onclick = function () {
+            toggleTpl();
+          };
+          document.getElementById("iClip").onclick = function () {
+            toast("原型里图片附件省略，点「模拟截图」测截图链路");
+          };
+          document.getElementById("scInput").value = S._keepDraft !== undefined ? S._keepDraft : keepVal;
+
+          renderSettings();
+          renderShotOverlay();
+          renderTpl();
+          renderState();
+        }
+
+        function renderSettings() {
+          var pop = document.getElementById("ssPop");
+          pop.hidden = !S.settingsOpen;
+          if (!S.settingsOpen) return;
+          var h =
+            '<div class="ss-head"><span class="ss-title">截屏自动提问</span><span class="grow"></span>' +
+            '<button class="x-btn" data-act="close-ss">×</button></div><div class="ss-body">';
+          h +=
+            '<div class="ss-row"><span class="ss-label grow">开启截屏自动提问</span><button class="sw' +
+            (S.enabled ? " on" : "") +
+            '" data-act="tog-enabled"></button></div>';
+          h +=
+            '<div style="display:flex;flex-direction:column;gap:5px"><div class="ss-row"><span class="ss-label">默认提示词</span><span class="grow"></span><span class="ss-hint">选词列表第 1 项</span></div>' +
+            '<textarea class="ss-textarea" rows="2" id="ssDefPrompt">' +
+            esc(S.shotPrompt) +
+            "</textarea></div>";
+          h +=
+            '<div class="ss-row" style="background:var(--fill);padding:7px 9px;border-radius:8px"><div class="grow"><div class="ss-label">截图后选择提示词</div>' +
+            '<div class="ss-hint">开启后，截图框选完先弹窗选提示词</div></div><button class="sw' +
+            (S.pickPrompt ? " on" : "") +
+            '" data-act="tog-pick"></button></div>';
+
+          if (S.pickPrompt) {
+            if (S.variant === "B") {
+              h +=
+                '<div><div class="ss-label" style="margin-bottom:6px">可选提示词（chip 墙管理）</div><div class="chip-wall">';
+              S.shotExtra.forEach(function (t, i) {
+                h +=
+                  '<span class="chip-tag" title="' +
+                  esc(t) +
+                  '"><span>' +
+                  esc(short(t, 12)) +
+                  '</span><button class="x-btn" data-del-extra="' +
+                  i +
+                  '">×</button></span>';
+              });
+              h +=
+                '<button class="chip-tag" data-act="ss-quick-add" style="border-style:dashed">+ 添加</button></div></div>';
+            } else {
+              h +=
+                '<div><div class="ss-row" style="margin-bottom:5px"><span class="ss-label">可选提示词（' +
+                S.shotExtra.length +
+                '）</span><span class="grow"></span>' +
+                '<button class="btn sm ghost" data-act="ss-reset">恢复默认</button></div>';
+              h += '<div style="max-height:128px;overflow:auto">';
+              S.shotExtra.forEach(function (t, i) {
+                h +=
+                  '<div class="p-item"><span class="p-item-txt" title="' +
+                  esc(t) +
+                  '">' +
+                  esc(t) +
+                  '</span><button class="x-btn" data-del-extra="' +
+                  i +
+                  '" title="删除">×</button></div>';
+              });
+              h +=
+                '</div><div style="display:flex;gap:5px;margin-top:5px"><input class="ss-input" id="ssNewExtra" placeholder="追加一条截图提示词…"/><button class="btn sm" data-act="ss-add-extra">添加</button></div></div>';
+            }
+            h += '<div class="ss-hint">提示：在桌面选词窗里「新追加」的词也会自动进这份列表。</div>';
+          }
+          h +=
+            '<div class="ss-row"><button class="btn sm grow" data-act="test-shot">试一下（走当前设置）</button></div>';
+          h += "</div>";
+          pop.innerHTML = h;
+
+          var dp = document.getElementById("ssDefPrompt");
+          if (dp)
+            dp.onchange = function () {
+              S.shotPrompt = dp.value.trim() || DEFAULT_SHOT_PROMPT;
+              render();
+            };
+          pop.querySelectorAll("[data-del-extra]").forEach(function (b) {
+            b.onclick = function (e) {
+              e.stopPropagation();
+              removeShotExtra(Number(b.getAttribute("data-del-extra")));
+            };
+          });
+          pop.querySelectorAll("[data-act]").forEach(function (b) {
+            b.onclick = function () {
+              var a = b.getAttribute("data-act");
+              if (a === "close-ss") S.settingsOpen = false;
+              else if (a === "tog-enabled") S.enabled = !S.enabled;
+              else if (a === "tog-pick") S.pickPrompt = !S.pickPrompt;
+              else if (a === "ss-reset") {
+                S.shotExtra = DEFAULT_SHOT_EXTRA.slice();
+                toast("已恢复默认可选提示词");
+              } else if (a === "ss-add-extra") {
+                var inp = document.getElementById("ssNewExtra");
+                var val = inp ? inp.value.trim() : "";
+                if (val) S.shotExtra.push(val);
+                else toast("请输入内容");
+              } else if (a === "ss-quick-add") {
+                var val2 = window.prompt("输入新的截图提示词：", "");
+                if (val2 && val2.trim()) S.shotExtra.push(val2.trim());
+              } else if (a === "test-shot") {
+                triggerShot();
+                return;
+              }
+              render();
+            };
+          });
+        }
+
+        function renderShotOverlay() {
+          var host = document.getElementById("overlayHost");
+          if (!S.shotStage || S.shotStage.phase !== "pick") {
+            host.innerHTML = "";
+            return;
+          }
+          var list = allShotPrompts();
+          var v = S.variant;
+
+          if (v === "A") {
+            host.innerHTML =
+              '<div class="overlay-root"><div class="glass-win pick-a">' +
+              '<div class="win-head"><span class="win-title">选择截图提示词</span><span class="grow"></span><span class="ss-hint">Esc 取消</span><button class="x-btn" data-pick-cancel>×</button></div>' +
+              '<div class="shot-strip">' +
+              fakeShotSvg() +
+              '<div><div style="font-size:12px;font-weight:500">截图已就绪</div><div class="ss-hint">选一个提示词立即发送；<br/>或底部新追加一条。</div></div></div>' +
+              '<div class="win-body"><div class="pick-a-list">' +
+              list
+                .map(function (t, i) {
+                  return (
+                    '<button class="pick-btn" title="' +
+                    esc(t) +
+                    '" data-pick-idx="' +
+                    i +
+                    '"><kbd>' +
+                    (i + 1) +
+                    '</kbd><span class="txt">' +
+                    esc(short(t, 20)) +
+                    "</span></button>"
+                  );
+                })
+                .join("") +
+              '</div><div class="pick-add"><input class="ss-input" id="pickNewA" data-autofocus placeholder="新追加一条提示词（自动存进列表）…" value="' +
+              esc(S.shotNewDraft) +
+              '"/><button class="btn primary" id="pickNewABtn">追加并使用</button></div>' +
+              '<div class="ss-hint" style="margin-top:8px">点右侧空白处 / 按 Esc 取消本次截图。</div></div></div></div>';
+            host.querySelectorAll("[data-pick-idx]").forEach(function (b) {
+              b.onclick = function () {
+                chooseShotPrompt(list[Number(b.getAttribute("data-pick-idx"))]);
+              };
+            });
+            host.querySelector("[data-pick-cancel]").onclick = function () {
+              closeShotPicker(true);
+            };
+            var inpA = document.getElementById("pickNewA");
+            inpA.oninput = function () {
+              S.shotNewDraft = inpA.value;
+            };
+            inpA.onkeydown = function (e) {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                appendAndUseShot(inpA.value);
+              }
+            };
+            document.getElementById("pickNewABtn").onclick = function () {
+              appendAndUseShot(inpA.value);
+            };
+            host.firstChild.addEventListener("mousedown", function (e) {
+              if (e.target === host.firstChild) closeShotPicker(true);
+            });
+          } else if (v === "B") {
+            host.innerHTML =
+              '<div class="overlay-root no-dim"><div class="glass-win pick-b">' +
+              '<div class="win-head"><span class="win-title">截图已就绪 · 按数字键直选</span><span class="grow"></span><span class="ss-hint">1–' +
+              list.length +
+              ' 直发 · Esc 取消</span><button class="x-btn" data-pick-cancel>×</button></div>' +
+              '<div class="win-body" style="padding:10px 12px"><div class="pick-b-grid">' +
+              list
+                .map(function (t, i) {
+                  return (
+                    '<button class="grid-card' +
+                    (i === S.pickCursor ? " cursor" : "") +
+                    '" title="' +
+                    esc(t) +
+                    '" data-pick-idx="' +
+                    i +
+                    '"><kbd>' +
+                    (i + 1) +
+                    '</kbd><div class="t">' +
+                    esc(t) +
+                    "</div></button>"
+                  );
+                })
+                .join("") +
+              '</div><div class="pick-add" style="margin-top:8px;padding-top:8px"><input class="ss-input" id="pickNewB" placeholder="新追加提示词，回车追加并发送…" value="' +
+              esc(S.shotNewDraft) +
+              '"/><button class="btn primary" id="pickNewBBtn">追加并使用</button></div>' +
+              "</div></div></div>";
+            host.querySelectorAll("[data-pick-idx]").forEach(function (b) {
+              b.onclick = function () {
+                chooseShotPrompt(list[Number(b.getAttribute("data-pick-idx"))]);
+              };
+            });
+            host.querySelector("[data-pick-cancel]").onclick = function () {
+              closeShotPicker(true);
+            };
+            var inpB = document.getElementById("pickNewB");
+            inpB.oninput = function () {
+              S.shotNewDraft = inpB.value;
+            };
+            inpB.onkeydown = function (e) {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                appendAndUseShot(inpB.value);
+              }
+            };
+            document.getElementById("pickNewBBtn").onclick = function () {
+              appendAndUseShot(inpB.value);
+            };
+          } else if (v === "C") {
+            var q = S.cmdQuery.trim();
+            var filtered = list
+              .map(function (t, i) {
+                return { t: t, idx: i };
+              })
+              .filter(function (x) {
+                return !q || x.t.toLowerCase().indexOf(q.toLowerCase()) !== -1;
+              });
+            var exact = filtered.some(function (x) {
+              return x.t === q;
+            });
+            var canCreate = q.length > 0 && !exact;
+            var total = filtered.length + (canCreate ? 1 : 0);
+            if (S.cmdCursor >= total) S.cmdCursor = Math.max(0, total - 1);
+            host.innerHTML =
+              '<div class="overlay-root"><div class="glass-win pick-c">' +
+              '<div class="cmd-input-wrap">' +
+              icon("search") +
+              '<input class="cmd-input" id="cmdInput" data-autofocus placeholder="搜索提示词，或直接输入新提示词回车发送…" value="' +
+              esc(S.cmdQuery) +
+              '"/><kbd>Esc</kbd></div>' +
+              '<div class="cmd-list">' +
+              filtered
+                .map(function (x, i) {
+                  return (
+                    '<div class="cmd-row' +
+                    (i === S.cmdCursor ? " sel" : "") +
+                    '" data-cmd-row="' +
+                    i +
+                    '"><span class="txt">' +
+                    esc(x.t) +
+                    "</span><kbd>" +
+                    (x.idx + 1) +
+                    "</kbd></div>"
+                  );
+                })
+                .join("") +
+              (canCreate
+                ? '<div class="cmd-row' +
+                  (filtered.length === S.cmdCursor ? " sel" : "") +
+                  '" data-cmd-create="1"><span class="txt">＋ 新追加并使用：「' +
+                  esc(short(q, 24)) +
+                  "」</span><kbd>Enter</kbd></div>"
+                : "") +
+              (!total
+                ? '<div class="ss-hint" style="padding:16px;text-align:center">输入要发送给截图的提示词，回车即追加并发送</div>'
+                : "") +
+              '</div><div class="cmd-foot"><span>↑↓ 选择 · Enter 执行 · 输入即新建</span><span>共 ' +
+              list.length +
+              " 条</span></div></div></div>";
+            var ci = document.getElementById("cmdInput");
+            ci.focus();
+            ci.setSelectionRange(ci.value.length, ci.value.length);
+            ci.oninput = function () {
+              S.cmdQuery = ci.value;
+              S.cmdCursor = 0;
+              renderShotOverlay();
+            };
+            host.querySelectorAll("[data-cmd-row]").forEach(function (el) {
+              el.onclick = function () {
+                var r = list
+                  .map(function (t, i) {
+                    return { t: t, i: i };
+                  })
+                  .filter(function (x) {
+                    return !q || x.t.toLowerCase().indexOf(q.toLowerCase()) !== -1;
+                  })[Number(el.getAttribute("data-cmd-row"))];
+                if (r) chooseShotPrompt(r.t);
+              };
+            });
+            var cr = host.querySelector("[data-cmd-create]");
+            if (cr)
+              cr.onclick = function () {
+                appendAndUseShot(q);
+              };
+            host.firstChild.addEventListener("mousedown", function (e) {
+              if (e.target === host.firstChild) closeShotPicker(true);
+            });
+            C_KEY = function (e) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                S.cmdCursor = Math.min(total - 1, S.cmdCursor + 1);
+                renderShotOverlay();
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                S.cmdCursor = Math.max(0, S.cmdCursor - 1);
+                renderShotOverlay();
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (S.cmdCursor < filtered.length) chooseShotPrompt(filtered[S.cmdCursor].t);
+                else if (canCreate) appendAndUseShot(q);
+              }
+            };
+            return;
+          } else if (v === "D") {
+            var shown = S.pickMore ? list : list.slice(0, 3);
+            host.innerHTML =
+              '<div class="overlay-root no-dim"><div class="glass-win pick-d">' +
+              '<div class="win-head" style="padding:8px 12px"><span class="win-title" style="font-size:12px">用什么提示词发这张截图？</span><span class="grow"></span><button class="x-btn" data-pick-cancel>×</button></div>' +
+              '<div class="win-body" style="padding:8px 10px 10px"><div class="pick-d-list">' +
+              shown
+                .map(function (t) {
+                  var idx = list.indexOf(t);
+                  return (
+                    '<button class="pick-d-row" title="' +
+                    esc(t) +
+                    '" data-pick-idx="' +
+                    idx +
+                    '">' +
+                    icon("send") +
+                    "<span>" +
+                    esc(t) +
+                    "</span></button>"
+                  );
+                })
+                .join("") +
+              "</div>";
+            if (!S.pickMore && list.length > 3) {
+              host.innerHTML = host.innerHTML; // noop
+            }
+            var extraRows =
+              !S.pickMore && list.length > 3
+                ? '<button class="pick-d-row" id="pickDMdMore" style="color:var(--accent)">' +
+                  icon("chevD") +
+                  "<span>展开其余 " +
+                  (list.length - 3) +
+                  " 条…</span></button>"
+                : "";
+            host.querySelector(".pick-d-list").innerHTML +=
+              extraRows +
+              '</div><div style="border-top:1px solid var(--line-soft);margin-top:6px;padding-top:7px;display:flex;flex-direction:column;gap:5px">' +
+              (S.pickInline
+                ? '<div style="display:flex;gap:5px"><input class="ss-input" id="pickNewD" data-autofocus placeholder="新提示词，回车追加并发送…" value="' +
+                  esc(S.shotNewDraft) +
+                  '"/><button class="btn sm primary" id="pickNewDBtn">发送</button></div>'
+                : '<button class="btn sm" id="pickDOpenInline" style="align-self:flex-start">' +
+                  icon("plus") +
+                  " 新写一条…</button>") +
+              '<button class="btn sm ghost" id="pickDSkip" style="align-self:flex-start;font-size:11px">本次不选了，直接用默认提示词发</button>' +
+              "</div></div></div>";
+            host.querySelectorAll("[data-pick-idx]").forEach(function (b) {
+              b.onclick = function () {
+                chooseShotPrompt(list[Number(b.getAttribute("data-pick-idx"))]);
+              };
+            });
+            host.querySelector("[data-pick-cancel]").onclick = function () {
+              closeShotPicker(true);
+            };
+            var moreBtn = document.getElementById("pickDMdMore");
+            if (moreBtn)
+              moreBtn.onclick = function () {
+                S.pickMore = true;
+                renderShotOverlay();
+              };
+            var openBtn = document.getElementById("pickDOpenInline");
+            if (openBtn)
+              openBtn.onclick = function () {
+                S.pickInline = true;
+                renderShotOverlay();
+                focusVariantInput();
+              };
+            var dInp = document.getElementById("pickNewD");
+            if (dInp) {
+              dInp.oninput = function () {
+                S.shotNewDraft = dInp.value;
+              };
+              dInp.onkeydown = function (e) {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  appendAndUseShot(dInp.value);
+                }
+              };
+            }
+            var dBtn = document.getElementById("pickNewDBtn");
+            if (dBtn)
+              dBtn.onclick = function () {
+                appendAndUseShot(dInp.value);
+              };
+            document.getElementById("pickDSkip").onclick = function () {
+              chooseShotPrompt(S.shotPrompt);
+            };
+            focusVariantInput();
+            return;
+          }
+          C_KEY = null;
+        }
+
+        function toggleTpl() {
+          S.tplOpen = !S.tplOpen;
+          S.tplQuery = "";
+          S.tplCursor = 0;
+          S.tplSel = Math.min(S.tplSel, Math.max(0, S.templates.length - 1));
+          render();
+        }
+
+        function renderTpl() {
+          var host = document.getElementById("tplHost");
+          if (!S.tplOpen) {
+            host.innerHTML = "";
+            TPL_KEY = null;
+            return;
+          }
+          var v = S.variant;
+          var tpls = S.templates;
+          if (!tpls.length) {
+            host.innerHTML =
+              '<div class="tpl-modal-back"><div class="glass-win tpl-a"><div class="win-head"><span class="win-title">提示词模板</span><span class="grow"></span><button class="x-btn" data-tpl-close>×</button></div><div class="win-body">列表为空。<button class="btn sm" data-tpl-reset>恢复默认</button></div></div></div>';
+            bindTplClose(host);
+            return;
+          }
+
+          if (v === "A") {
+            host.innerHTML =
+              '<div class="tpl-modal-back"><div class="glass-win tpl-a">' +
+              '<div class="win-head"><span class="win-title">提示词模板</span><span class="ss-hint">单击填入输入框，不自动发送</span><span class="grow"></span><button class="btn sm ghost" data-tpl-reset>恢复默认</button><button class="x-btn" data-tpl-close>×</button></div>' +
+              '<div class="tpl-a-list">' +
+              tpls
+                .map(function (t, i) {
+                  return (
+                    '<div class="tpl-a-row" data-tpl-pick="' +
+                    i +
+                    '"><div style="flex:1;min-width:0"><div class="t">' +
+                    esc(t.title) +
+                    '</div><div class="b">' +
+                    esc(t.text) +
+                    '</div></div><button class="x-btn" data-tpl-del="' +
+                    i +
+                    '" title="删除">×</button></div>'
+                  );
+                })
+                .join("") +
+              '</div><div class="tpl-form"><div class="ss-hint" style="font-weight:500;color:var(--dim)">新建模板（名称留空取正文前 12 字）</div>' +
+              '<input class="ss-input" id="tpTitle" placeholder="名称，如：详细讲讲" value="' +
+              esc(S.tplForm.title) +
+              '"/>' +
+              '<div style="display:flex;gap:6px"><input class="ss-input" id="tpText" placeholder="模板正文…" value="' +
+              esc(S.tplForm.text) +
+              '"/><button class="btn primary" id="tpAdd">添加</button></div></div></div></div>';
+            host.querySelectorAll("[data-tpl-pick]").forEach(function (row) {
+              row.onclick = function (e) {
+                if (e.target.closest("[data-tpl-del]")) return;
+                var t = tpls[Number(row.getAttribute("data-tpl-pick"))];
+                insertIntoInput(t.text);
+              };
+            });
+            host.querySelectorAll("[data-tpl-del]").forEach(function (b) {
+              b.onclick = function () {
+                tpls.splice(Number(b.getAttribute("data-tpl-del")), 1);
+                render();
+              };
+            });
+            bindTplInputs();
+            bindTplClose(host);
+            host.firstChild.addEventListener("mousedown", function (e) {
+              if (e.target === host.firstChild) {
+                S.tplOpen = false;
+                render();
+              }
+            });
+          } else if (v === "B") {
+            if (S.tplSel >= tpls.length) S.tplSel = 0;
+            var sel = tpls[S.tplSel] || tpls[0];
+            host.innerHTML =
+              '<div class="tpl-modal-back"><div class="glass-win tpl-b">' +
+              '<div class="win-head"><span class="win-title">提示词模板</span><span class="ss-hint">左边选名称，右边看全文再填入</span><span class="grow"></span><button class="btn sm ghost" data-tpl-reset>恢复默认</button><button class="x-btn" data-tpl-close>×</button></div>' +
+              '<div class="tpl-b-main"><div class="tpl-b-nav">' +
+              tpls
+                .map(function (t, i) {
+                  return (
+                    '<button class="' +
+                    (i === S.tplSel ? "sel" : "") +
+                    '" data-b-sel="' +
+                    i +
+                    '">' +
+                    esc(t.title) +
+                    "</button>"
+                  );
+                })
+                .join("") +
+              '</div><div class="tpl-b-detail">' +
+              '<div style="display:flex;align-items:center;gap:8px"><strong style="font-size:14px">' +
+              esc(sel.title) +
+              '</strong><span class="grow"></span><button class="btn sm ghost" id="bDelSel">删除这条</button></div>' +
+              '<div class="tpl-b-preview">' +
+              esc(sel.text) +
+              "</div>" +
+              '<div style="display:flex;justify-content:flex-end;gap:6px"><button class="btn primary" id="bFill">填入输入框（不发送）</button></div>' +
+              "</div></div>" +
+              '<div class="tpl-form" style="flex-direction:row;align-items:center"><input class="ss-input" id="tpTitle" style="width:150px" placeholder="名称（可空）" value="' +
+              esc(S.tplForm.title) +
+              '"/><input class="ss-input" id="tpText" style="flex:1" placeholder="新模板正文…" value="' +
+              esc(S.tplForm.text) +
+              '"/><button class="btn" id="tpAdd">添加</button></div>' +
+              "</div></div>";
+            host.querySelectorAll("[data-b-sel]").forEach(function (b) {
+              b.onclick = function () {
+                S.tplSel = Number(b.getAttribute("data-b-sel"));
+                render();
+              };
+            });
+            document.getElementById("bFill").onclick = function () {
+              insertIntoInput(sel.text);
+            };
+            document.getElementById("bDelSel").onclick = function () {
+              tpls.splice(S.tplSel, 1);
+              S.tplSel = 0;
+              render();
+            };
+            bindTplInputs();
+            bindTplClose(host);
+            host.firstChild.addEventListener("mousedown", function (e) {
+              if (e.target === host.firstChild) {
+                S.tplOpen = false;
+                render();
+              }
+            });
+          } else if (v === "C") {
+            var q = S.tplQuery.trim().toLowerCase();
+            var rows = tpls
+              .map(function (t, i) {
+                return { t: t, i: i };
+              })
+              .filter(function (x) {
+                return !q || x.t.title.toLowerCase().indexOf(q) !== -1 || x.t.text.toLowerCase().indexOf(q) !== -1;
+              });
+            var canCreate = S.tplQuery.trim().length > 0;
+            if (S.tplCursor >= rows.length + (canCreate ? 1 : 0)) S.tplCursor = 0;
+            host.innerHTML =
+              '<div class="tpl-modal-back" style="align-items:flex-start;padding-top:12%"><div class="glass-win tpl-c">' +
+              '<div class="cmd-input-wrap">' +
+              icon("spark") +
+              '<input class="cmd-input" id="tplCmdInput" data-autofocus placeholder="搜模板名称或正文；输入新内容可直接回车新建…" value="' +
+              esc(S.tplQuery) +
+              '"/><kbd>Esc</kbd></div>' +
+              '<div class="cmd-list">' +
+              rows
+                .map(function (x, i) {
+                  return (
+                    '<div class="tpl-c-row' +
+                    (i === S.tplCursor ? " sel" : "") +
+                    '" data-crow="' +
+                    i +
+                    '"><span class="name">' +
+                    esc(x.t.title) +
+                    '</span><span class="sub">' +
+                    esc(x.t.text) +
+                    '</span><button class="x-btn" data-cdel="' +
+                    x.i +
+                    '" style="color:inherit;opacity:.7">×</button></div>'
+                  );
+                })
+                .join("") +
+              (canCreate
+                ? '<div class="tpl-c-row' +
+                  (rows.length === S.tplCursor ? " sel" : "") +
+                  '" id="tplCCreate" style="font-size:12.5px">＋ 把输入内容新建为模板并填入输入框</div>'
+                : "") +
+              '</div><div class="cmd-foot"><span>↑↓ 选 · Enter 填入（不发送）· Esc 关</span><span><button class="btn sm ghost" data-tpl-reset style="font-size:11px;padding:1px 6px">恢复默认</button></span></div></div></div>';
+            host.querySelectorAll("[data-crow]").forEach(function (row) {
+              row.onclick = function (e) {
+                if (e.target.closest("[data-cdel]")) return;
+                insertIntoInput(rows[Number(row.getAttribute("data-crow"))].t.text);
+              };
+            });
+            host.querySelectorAll("[data-cdel]").forEach(function (b) {
+              b.onclick = function () {
+                tpls.splice(Number(b.getAttribute("data-cdel")), 1);
+                render();
+              };
+            });
+            var inp = document.getElementById("tplCmdInput");
+            inp.focus();
+            inp.setSelectionRange(inp.value.length, inp.value.length);
+            inp.oninput = function () {
+              S.tplQuery = inp.value;
+              S.tplCursor = 0;
+              render();
+            };
+            var cc = document.getElementById("tplCCreate");
+            if (cc)
+              cc.onclick = function () {
+                createFromQueryAndInsert(S.tplQuery.trim());
+              };
+            bindTplClose(host);
+            host.firstChild.addEventListener("mousedown", function (e) {
+              if (e.target === host.firstChild) {
+                S.tplOpen = false;
+                render();
+              }
+            });
+            TPL_KEY = function (e) {
+              var n = rows.length + (canCreate ? 1 : 0);
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                S.tplCursor = Math.min(n - 1, S.tplCursor + 1);
+                render();
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                S.tplCursor = Math.max(0, S.tplCursor - 1);
+                render();
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (S.tplCursor < rows.length) insertIntoInput(rows[S.tplCursor].t.text);
+                else if (canCreate) createFromQueryAndInsert(S.tplQuery.trim());
+              }
+            };
+            return;
+          } else if (v === "D") {
+            if (S.tplSel >= tpls.length) S.tplSel = 0;
+            var cur = tpls[S.tplSel] || tpls[0];
+            host.innerHTML =
+              '<div class="tpl-d-anchor"><div style="display:flex;align-items:center;padding:8px 12px 0;gap:6px"><span class="win-title" style="font-size:12px">提示词模板</span><span class="ss-hint">（贴着输入框的抽屉）</span><span class="grow"></span><button class="btn sm ghost" data-tpl-reset style="font-size:11px;padding:2px 6px">恢复默认</button><button class="x-btn" data-tpl-close>×</button></div>' +
+              '<div class="tpl-d-chips">' +
+              tpls
+                .map(function (t, i) {
+                  return (
+                    '<button class="tchip' +
+                    (i === S.tplSel ? " sel" : "") +
+                    '" data-d-chip="' +
+                    i +
+                    '">' +
+                    esc(t.title) +
+                    "</button>"
+                  );
+                })
+                .join("") +
+              "</div>" +
+              '<div class="tpl-d-body"><div style="font-size:12.5px;line-height:1.6;padding:9px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line-soft);min-height:56px">' +
+              esc(cur.text) +
+              "</div>" +
+              '<div style="display:flex;gap:6px;margin-top:8px;align-items:center"><button class="btn sm ghost" id="dDel">删除</button><span class="grow"></span><button class="btn sm" id="dNewTog">' +
+              (S.tplNewOpen ? "收起新建" : "+ 新建模板") +
+              '</button><button class="btn sm primary" id="dFill">填入输入框</button></div>' +
+              (S.tplNewOpen
+                ? '<div style="display:flex;flex-direction:column;gap:5px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line-soft)"><input class="ss-input" id="tpTitle" placeholder="名称（可空）" value="' +
+                  esc(S.tplForm.title) +
+                  '"/><div style="display:flex;gap:5px"><input class="ss-input" id="tpText" placeholder="正文…" value="' +
+                  esc(S.tplForm.text) +
+                  '"/><button class="btn sm" id="tpAdd">添加</button></div></div>'
+                : "") +
+              "</div></div>";
+            host.querySelectorAll("[data-d-chip]").forEach(function (b) {
+              b.onclick = function () {
+                S.tplSel = Number(b.getAttribute("data-d-chip"));
+                render();
+              };
+            });
+            document.getElementById("dFill").onclick = function () {
+              insertIntoInput(cur.text);
+            };
+            document.getElementById("dDel").onclick = function () {
+              tpls.splice(S.tplSel, 1);
+              S.tplSel = 0;
+              render();
+            };
+            document.getElementById("dNewTog").onclick = function () {
+              S.tplNewOpen = !S.tplNewOpen;
+              render();
+            };
+            bindTplInputs();
+            bindTplClose(host);
+            TPL_KEY = null;
+            return;
+          }
+        }
+
+        function createFromQueryAndInsert(raw) {
+          var firstLine = raw.split("\n")[0];
+          var item = { title: short(firstLine, 10), text: raw };
+          S.templates.push(item);
+          insertIntoInput(raw);
+        }
+
+        function bindTplInputs() {
+          var t = document.getElementById("tpTitle"),
+            x = document.getElementById("tpText");
+          if (t)
+            t.oninput = function () {
+              S.tplForm.title = t.value;
+            };
+          if (x)
+            x.oninput = function () {
+              S.tplForm.text = x.value;
+              x.onkeydown = function (e) {
+                if (e.key === "Enter") doAdd();
+              };
+            };
+          var btn = document.getElementById("tpAdd");
+          if (btn) btn.onclick = doAdd;
+          function doAdd() {
+            if (addTpl(S.tplForm.title, S.tplForm.text)) {
+              S.tplForm = { title: "", text: "" };
+              S.tplSel = S.templates.length - 1;
+              toast("已添加自定义模板");
+              render();
+            }
+          }
+        }
+        function bindTplClose(host) {
+          host.querySelectorAll("[data-tpl-close]").forEach(function (b) {
+            b.onclick = function () {
+              S.tplOpen = false;
+              render();
+            };
+          });
+          host.querySelectorAll("[data-tpl-reset]").forEach(function (b) {
+            b.onclick = function () {
+              S.templates = DEFAULT_TEMPLATES.map(function (t) {
+                return { id: "t" + Math.random().toString(36).slice(2, 8), title: t.title, text: t.text };
+              });
+              S.tplSel = 0;
+              S.tplCursor = 0;
+              toast("已恢复默认模板");
+              render();
+            };
+          });
+        }
+
+        function renderState() {
+          var host = document.getElementById("stateHost");
+          if (!S.stateOpen) {
+            host.innerHTML = "";
+            return;
+          }
+          host.innerHTML =
+            '<div class="state-pop"><div style="display:flex;align-items:center"><strong>当前内存状态（每次操作后实时更新）</strong><span class="grow"></span><button class="x-btn" id="closeState">×</button></div>' +
+            '<div class="ss-hint" style="margin-top:4px">开关「截图后选择提示词」：' +
+            (S.pickPrompt ? "开" : "关") +
+            " · 当前方案：" +
+            S.variant +
+            "</div>" +
+            "<pre>默认提示词: " +
+            esc(S.shotPrompt) +
+            "\n可选提示词(" +
+            S.shotExtra.length +
+            "): " +
+            esc(JSON.stringify(S.shotExtra, null, 1)) +
+            "\n模板(" +
+            S.templates.length +
+            "): " +
+            esc(
+              S.templates
+                .map(function (t) {
+                  return t.title;
+                })
+                .join(" / "),
+            ) +
+            "</pre>" +
+            '<div class="ss-hint" style="font-weight:600;color:var(--text)">最近一次真实发出的内容（发给模拟 pi）：</div>' +
+            "<pre>" +
+            esc(S.lastSent ? JSON.stringify(S.lastSent, null, 1) : "（还没发出过）") +
+            "</pre></div>";
+          document.getElementById("closeState").onclick = function () {
+            S.stateOpen = false;
+            render();
+          };
+        }
+
+        // ---------------- 键盘 ----------------
+        var C_KEY = null,
+          TPL_KEY = null;
+        document.addEventListener("keydown", function (e) {
+          var tag = (e.target && e.target.tagName) || "";
+          var typing = tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable);
+
+          if (e.key === "Escape") {
+            if (S.shotStage) {
+              e.preventDefault();
+              closeShotPicker(true);
+              return;
+            }
+            if (S.tplOpen) {
+              e.preventDefault();
+              S.tplOpen = false;
+              render();
+              return;
+            }
+            if (S.settingsOpen) {
+              e.preventDefault();
+              S.settingsOpen = false;
+              render();
+              return;
+            }
+          }
+
+          if (S.shotStage && S.shotStage.phase === "pick") {
+            if (S.variant === "C" && C_KEY) {
+              C_KEY(e);
+              return;
+            }
+            // B 方案：不在输入框打字时按 1–9 直接选
+            if (!typing && (S.variant === "A" || S.variant === "B") && /^[1-9]$/.test(e.key)) {
+              var list = allShotPrompts();
+              var idx = Number(e.key) - 1;
+              if (idx < list.length) {
+                e.preventDefault();
+                chooseShotPrompt(list[idx]);
+              }
+            } else if (
+              !typing &&
+              S.variant === "B" &&
+              (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowUp")
+            ) {
+              e.preventDefault();
+              var n = allShotPrompts().length;
+              if (e.key === "ArrowRight") S.pickCursor = (S.pickCursor + 1) % n;
+              if (e.key === "ArrowLeft") S.pickCursor = (S.pickCursor - 1 + n) % n;
+              if (e.key === "ArrowDown") S.pickCursor = Math.min(n - 1, S.pickCursor + 2);
+              if (e.key === "ArrowUp") S.pickCursor = Math.max(0, S.pickCursor - 2);
+              renderShotOverlay();
+            }
+            return;
+          }
+
+          if (S.tplOpen && S.variant === "C" && TPL_KEY) {
+            TPL_KEY(e);
+            return;
+          }
+
+          if (!typing && !S.shotStage && !S.tplOpen) {
+            if (e.key === "ArrowLeft") cycleVar(-1);
+            else if (e.key === "ArrowRight") cycleVar(1);
+          }
+        });
+
+        function cycleVar(dir) {
+          var i = VARIANTS.findIndex(function (v) {
+            return v.key === S.variant;
+          });
+          setVariant(VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length].key);
+        }
+
+        document.getElementById("prevVar").onclick = function () {
+          cycleVar(-1);
+        };
+        document.getElementById("nextVar").onclick = function () {
+          cycleVar(1);
+        };
+        document.getElementById("variantDots").onclick = function () {
+          var order = ["A", "B", "C", "D"];
+          var nxt = order[(order.indexOf(S.variant) + 1) % 4];
+          setVariant(nxt);
+        };
+        document.getElementById("btnShot").onclick = triggerShot;
+        document.getElementById("btnSettings").onclick = function () {
+          S.settingsOpen = !S.settingsOpen;
+          render();
+        };
+        document.getElementById("shotToggleBtn").onclick = function () {
+          S.settingsOpen = !S.settingsOpen;
+          render();
+        };
+        document.getElementById("btnTpl").onclick = function () {
+          S.tplOpen = !S.tplOpen;
+          render();
+        };
+        document.getElementById("btnState").onclick = function () {
+          S.stateOpen = !S.stateOpen;
+          render();
+        };
+        document.getElementById("btnReset").onclick = function () {
+          var keepVar = S.variant;
+          S = initialState();
+          S.variant = keepVar;
+          render();
+          toast("已恢复初始内存数据");
+        };
+        document.getElementById("scInput").addEventListener("keydown", function (e) {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            var v = e.target.value.trim();
+            if (v) {
+              e.target.value = "";
+              S._keepDraft = "";
+              sendToScratch(v, false);
+            }
+          }
+        });
+        document.getElementById("scInput").addEventListener("input", function (e) {
+          S._keepDraft = e.target.value;
+        });
+
+        document.querySelectorAll(".theme-btn").forEach(function (b) {
+          b.onclick = function () {
+            document.documentElement.setAttribute("data-theme", b.getAttribute("data-th"));
+            document.querySelectorAll(".theme-btn").forEach(function (x) {
+              x.classList.remove("active");
+            });
+            b.classList.add("active");
+          };
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>
