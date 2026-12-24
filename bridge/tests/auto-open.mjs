@@ -153,16 +153,36 @@ try {
   fs.mkdirSync(AGENT, { recursive: true });
   writeCtrl({ focusResult: true, focusDelayMs: 0 });
 
-  console.log("1. 默认开启、快照与配置读写、隧道只读隔离");
+  console.log("1. 默认关闭、快照与配置读写、隧道只读隔离");
   await startBridge();
   const c1 = await openClient();
   c1.send({ type: "auto.open.get" });
   const st0 = await c1.waitFor((m) => m.type === "auto.open.state", 5000, "auto.open.state");
   check(
-    st0.enabled === true && st0.effectiveEnabled === true && st0.effectiveExplain === true,
-    "默认开启自动呼出与解释提示",
+    st0.enabled === false && st0.effectiveEnabled === false && st0.effectiveExplain === true,
+    "默认关闭自动呼出、解释提示默认开启",
   );
 
+  const t1 = await openClient({ tunnel: true });
+  t1.send({ type: "auto.open.get" });
+  await t1.waitFor((m) => m.type === "auto.open.state", 5000, "tunnel snapshot");
+  t1.send({ type: "auto.open.set", enabled: true });
+  await t1.waitFor((m) => m.type === "notice" && String(m.text).includes("本机"), 5000, "tunnel write refused notice");
+  const markStill = c1.seen.length;
+  c1.send({ type: "auto.open.get" });
+  const stStill = await until(
+    () => c1.seen.slice(markStill).find((m) => m.type === "auto.open.state"),
+    5000,
+    "still disabled",
+  );
+  check(stStill.enabled === false, "公网隧道写配置被拒，enabled 保持 false");
+
+  c1.send({ type: "auto.open.set", enabled: true });
+  await c1.waitFor(
+    (m) => m.type === "auto.open.state" && m.enabled === true && m.effectiveEnabled === true,
+    5000,
+    "enabled true before trigger tests",
+  );
   c1.send({ type: "auto.open.set", action: "mute-today" });
   const stMute = await c1.waitFor((m) => m.type === "auto.open.state" && m.mutedDay === m.today, 5000, "muted today");
   check(stMute.effectiveEnabled === false && stMute.effectiveExplain === true, "今日临时关闭只关 A 层、B 层解释仍开");
@@ -173,20 +193,6 @@ try {
     5000,
     "resume today",
   );
-
-  const t1 = await openClient({ tunnel: true });
-  t1.send({ type: "auto.open.get" });
-  await t1.waitFor((m) => m.type === "auto.open.state", 5000, "tunnel snapshot");
-  t1.send({ type: "auto.open.set", enabled: false });
-  await t1.waitFor((m) => m.type === "notice" && String(m.text).includes("本机"), 5000, "tunnel write refused notice");
-  const markStill = c1.seen.length;
-  c1.send({ type: "auto.open.get" });
-  const stStill = await until(
-    () => c1.seen.slice(markStill).find((m) => m.type === "auto.open.state"),
-    5000,
-    "still enabled",
-  );
-  check(stStill.enabled === true, "公网隧道写配置被拒，enabled 保持 true");
 
   console.log("2. 本机页面正被看着（presence active）时不呼出");
   c1.send({ type: "presence", active: true });
