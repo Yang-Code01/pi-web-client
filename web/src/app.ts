@@ -66,9 +66,8 @@ import { paintNotesBadge, parseNotesFrame } from "./notes-badge.ts";
 import { paintReclaimBanner } from "./session-reclaim-banner.ts";
 import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
-import { handleSshFrame, openSshDialog } from "./ssh-dialog.ts";
+import { handleSshFrame } from "./ssh-dialog.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
-import { openHotdeploy } from "./hotdeploy.ts";
 import { BranchSheet } from "./branchsheet.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -226,7 +225,8 @@ import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } fr
 import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { TermDock, type TermDockHost } from "./term-dock.ts";
 import { Shortcuts, type ShortcutsHost } from "./shortcuts.ts";
-import { runShortcutAction } from "./shortcut-actions.ts";
+import { createShortcutActions, type ShortcutActionsHost } from "./shortcut-toggle.ts";
+import { readExecRoundStats, saveExecRoundStats } from "./exec-round-store.ts";
 import { isShortcutActionId, type ShortcutActionId } from "./shortcut-model.ts";
 import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
@@ -1482,40 +1482,8 @@ export class App {
   /** shortcuts.ts */
   private readonly shortcuts = new Shortcuts(this.hostShortcuts());
 
-  /** 快捷键与顶栏按钮共用的动作回调表：只建一次，id 来自 shortcut-model 的动作表。 */
-  private readonly shortcutHandlers: Record<ShortcutActionId, () => void> = {
-    new: () => this.newSheet.open(),
-    manage: () => void this.manager.open(),
-    trash: () => this.manager.open("trash"),
-    sessions: () => this.togglePane("sessions"),
-    queue: () => this.togglePane("queue"),
-    artifacts: () => void this.artifacts.openArtifactsSheet(),
-    interrupt: () => {
-      if (this.session?.running) this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-    },
-    scratch: () => this.scratch.open(),
-    notes: () => this.openNotes(),
-    peer: () => {
-      this.peerWatch.askPermission();
-      this.openPeerSheet();
-    },
-    jira: () => this.jiraMail.openJira(),
-    mail: () => this.jiraMail.openMail(),
-    ssh: () =>
-      openSshDialog({
-        send: (msg) => this.socket.send(msg),
-        preview: (p) => this.openPreview(p),
-        quote: (text) => this.insertPaths([text]),
-        onClose: () => this.syncViewerLayer(),
-      }),
-    terminal: () => this.term.openTerminal(),
-    files: () => this.openFiles(),
-    filesearch: () => this.openFileSearch(),
-    hotdeploy: () => openHotdeploy(),
-    skills: () => this.openSkillPalette(),
-    attach: () => this.openFilePicker(),
-    look: () => this.display.open(),
-  };
+  /** 快捷键与顶栏按钮的动作表（打开 / 开关逻辑都在 shortcut-toggle.ts）。 */
+  private readonly shortcutActions = createShortcutActions(this.shortcutActionsHost());
 
   private hostShortcuts(): ShortcutsHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
@@ -1525,7 +1493,7 @@ export class App {
         return app.chat;
       },
       closeSheet: (...a) => this.closeSheet(...a),
-      runAction: (...a) => this.runAction(...a),
+      runShortcut: (id) => this.shortcutActions.key(id),
       setSheet: (...a) => this.setSheet(...a),
       get sheetKind() {
         return app.sheetKind;
@@ -1537,6 +1505,49 @@ export class App {
     };
   }
 
+  private shortcutActionsHost(): ShortcutActionsHost {
+    return {
+      newSheet: () => this.newSheet,
+      manager: () => this.manager,
+      artifacts: () => this.artifacts,
+      scratch: () => this.scratch,
+      term: () => this.term,
+      display: () => this.display,
+      jiraMail: () => this.jiraMail,
+      sheet: () => this.sheet,
+      sheetKind: () => this.sheetKind,
+      closeSheet: () => this.closeSheet(),
+      togglePane: (side) => this.togglePane(side),
+      collapsed: (side) => this.collapsed[side],
+      openNotes: () => this.openNotes(),
+      notesSheet: () => this.notesSheet,
+      peerOpen: () => {
+        this.peerWatch.askPermission();
+        this.openPeerSheet();
+      },
+      openFiles: () => this.openFiles(),
+      openFileSearch: () => this.openFileSearch(),
+      openSkillPalette: () => this.openSkillPalette(),
+      openFilePicker: () => this.openFilePicker(),
+      abort: () => {
+        if (this.session?.running) this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
+      },
+      viewerPane: () => this.viewer?.pane ?? null,
+      viewerRoot: () => this.viewer?.root ?? null,
+      closeViewer: () => this.closeViewer(),
+      focusViewer: () => this.viewer?.root.focus(),
+      dockRoots: () => [this.sheetDock?.root, this.slidesDock?.root].filter((el): el is HTMLElement => Boolean(el)),
+      closeDock: (el) => {
+        if (this.sheetDock?.root === el) this.sheetDock.destroy();
+        else if (this.slidesDock?.root === el) this.slidesDock.destroy();
+      },
+      send: (msg) => this.socket.send(msg),
+      openPreview: (path) => this.openPreview(path),
+      insertPaths: (paths) => this.insertPaths(paths),
+      syncViewerLayer: () => this.syncViewerLayer(),
+      skillsOpen: () => Boolean(this.skillPop),
+    };
+  }
   /** D166: 表格浮窗与终端并列，不进 viewer 面板；同一时间只开一扇。 */
   private sheetDock: SheetDialog | null = null;
   /** D209：幻灯片浮窗（与表格浮窗并列，各自记住自己的几何）。 */
@@ -13259,7 +13270,7 @@ export class App {
   }
 
   private runAction(id: ShortcutActionId): void {
-    runShortcutAction(id, this.shortcutHandlers);
+    this.shortcutActions.run(id);
   }
 
   private renderPanes(): void {
@@ -14712,53 +14723,6 @@ function readFlag(key: string): boolean {
     return localStorage.getItem(key) === "1";
   } catch {
     return false;
-  }
-}
-
-function isExecStatsSnapshot(value: unknown): value is ExecStatsSnapshot {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const snapshot = value as Record<string, unknown>;
-  const finiteOrNull = (number: unknown) => number === null || (typeof number === "number" && Number.isFinite(number));
-  if (!finiteOrNull(snapshot.cost) || !finiteOrNull(snapshot.contextTokens) || !finiteOrNull(snapshot.contextWindow))
-    return false;
-  if (snapshot.tokens === null) return true;
-  if (!snapshot.tokens || typeof snapshot.tokens !== "object" || Array.isArray(snapshot.tokens)) return false;
-  return ["input", "output", "cacheRead", "cacheWrite", "total"].every((key) => {
-    const number = (snapshot.tokens as Record<string, unknown>)[key];
-    return number === undefined || (typeof number === "number" && Number.isFinite(number));
-  });
-}
-
-function readExecRoundStats(sessionId: string): Record<string, ExecRoundStats> {
-  try {
-    const raw = JSON.parse(
-      localStorage.getItem(`pi.execRoundStats.${encodeURIComponent(sessionId)}`) ?? "null",
-    ) as unknown;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    const records: Record<string, ExecRoundStats> = {};
-    for (const [id, value] of Object.entries(raw)) {
-      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
-      const record = value as Record<string, unknown>;
-      const baseline =
-        record.baseline === null || isExecStatsSnapshot(record.baseline)
-          ? (record.baseline as ExecStatsSnapshot | null)
-          : null;
-      const final =
-        record.final === null || isExecStatsSnapshot(record.final) ? (record.final as ExecStatsSnapshot | null) : null;
-      if ("baseline" in record || "final" in record) records[id] = { baseline, final };
-    }
-    return records;
-  } catch {
-    return {};
-  }
-}
-
-function saveExecRoundStats(sessionId: string, records: Record<string, ExecRoundStats>): void {
-  if (!sessionId) return;
-  try {
-    localStorage.setItem(`pi.execRoundStats.${encodeURIComponent(sessionId)}`, JSON.stringify(records));
-  } catch {
-    // Quota/private mode can disable persistence; in-memory metrics still work.
   }
 }
 

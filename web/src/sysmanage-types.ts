@@ -361,3 +361,13 @@ export interface AttendanceReminder {
   pushEnabled: boolean;
   pushSubscriptions: number;
 }
+
+/** 本机管理左栏的固定顺序：左栏照它画，`loading` / `error` 两张表也照它建。 */
+export const SYS_SECTIONS: SysSection[] = ["overview", "network", "workclock", "attendance", "rms"];
+/** 自己管自己那一片的分区：数据、画、清理都在各自模块里（考勤 / RMS）。 */
+export const SYS_CUSTOM = new Set<SysSection>(["attendance", "rms"]);
+export const SYS_EMPTY_LOADING = Object.fromEntries(SYS_SECTIONS.map((sec) => [sec, false])) as Record<
+  SysSection,
+  boolean
+>;
+export const SYS_EMPTY_ERROR = Object.fromEntries(SYS_SECTIONS.map((sec) => [sec, ""])) as Record<SysSection, string>;

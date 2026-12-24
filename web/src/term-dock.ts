@@ -340,8 +340,8 @@ export class TermDock {
     });
   }
 
-  /** D92「－」：收起，不是结束。桥里的 shell 与这里的 xterm 都还活着，再点顶栏就回到原样。 */
-  private minimizeTerm(): void {
+  /** D92「－」：收起，不是结束。桥里的 shell 与这里的 xterm 都还活着，再点顶栏就回到原样。快捷键开 ↔ 关也走这里。 */
+  collapse(): void {
     if (!this.termDock) return;
     this.termDock.hidden = true;
     this.termOpen = false;
@@ -432,7 +432,7 @@ export class TermDock {
     // D92: 收起 ≠ 关掉。这颗把视图藏起来，shell 继续跑；要真结束，用标签上的 × 或「关闭」。
     const min = el("button", "term-btn min-btn", tr("－")) as HTMLButtonElement;
     min.title = tr("最小化：收回顶栏的「终端」按钮，shell 继续在后台跑（标签上的 × 才结束它）");
-    min.onclick = () => this.minimizeTerm();
+    min.onclick = () => this.collapse();
     // D506：一颗「关闭全部」，点开先说清要关哪一边（人开的 / AI 开的 / 全关）。
     const close = el("button", "term-btn term-close-all", tr("关闭全部")) as HTMLButtonElement;
     close.title = tr("一次关掉多个终端（可以只关人开的，或只关 AI 开的）");
@@ -647,7 +647,7 @@ export class TermDock {
     for (const id of ids) this.closeTermTab(id, true);
     const left = this.termTabs.size;
     if (left > 0) {
-      this.minimizeTerm();
+      this.collapse();
       this.host.flashToast(tr("关掉了 {p1} 个终端，还剩 {p2} 个", { p1: ids.length, p2: left }), false, 4000);
     } else {
       this.host.flashToast(tr("关掉了 {p1} 个终端", { p1: ids.length }), false, 2500);

@@ -3072,7 +3072,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 127
+      "count": 125
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3102,7 +3102,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 37
+      "count": 36
     },
     "max-lines": {
       "count": 1

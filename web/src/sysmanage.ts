@@ -44,6 +44,7 @@ import type {
   WorkclockSource,
   WorkclockToday,
 } from "./sysmanage-types.ts";
+import { SYS_CUSTOM, SYS_EMPTY_ERROR, SYS_EMPTY_LOADING, SYS_SECTIONS } from "./sysmanage-types.ts";
 import "./sysmanage.css";
 
 interface Notice {
@@ -71,13 +72,6 @@ interface State {
   wkBusy: "" | "save" | "install" | "uninstall" | "backfill";
 }
 
-/** 左欄的固定顺序：左欄照它画，`loading` / `error` 两张表也照它建。 */
-const SECTIONS: SysSection[] = ["overview", "network", "workclock", "attendance", "rms"];
-/** 自己管自己那一片的分区：数据、画、清理都在各自模块里（考勤 / RMS）。 */
-const CUSTOM = new Set<SysSection>(["attendance", "rms"]);
-const EMPTY_LOADING = Object.fromEntries(SECTIONS.map((sec) => [sec, false])) as Record<SysSection, boolean>;
-const EMPTY_ERROR = Object.fromEntries(SECTIONS.map((sec) => [sec, ""])) as Record<SysSection, string>;
-
 let current: SysPanel | null = null;
 
 /**
@@ -94,6 +88,11 @@ export function openSysmanage(opts: { onClose?: () => void } = {}): void {
   current.mount();
 }
 
+/** 关掉开着的本机管理面板（没开就是 no-op）。 */
+export function closeSysmanage(): void {
+  current?.close();
+}
+
 class SysPanel {
   /** 关掉之后回到哪里（见 openSysmanage）。 */
   onClose: (() => void) | null = null;
@@ -104,8 +103,8 @@ class SysPanel {
     workclock: null,
     attendance: null,
     rms: null,
-    loading: { ...EMPTY_LOADING },
-    error: { ...EMPTY_ERROR },
+    loading: { ...SYS_EMPTY_LOADING },
+    error: { ...SYS_EMPTY_ERROR },
     selectedGuid: "",
     draft: null,
     busyDns: false,
@@ -218,12 +217,12 @@ class SysPanel {
 
   private data(section: SysSection): SysOverview | SysNetwork | SysWorkclock | null {
     // 考勤 / RMS 的数据在它们自己的模块里，不归这张表管。
-    if (CUSTOM.has(section)) return null;
+    if (SYS_CUSTOM.has(section)) return null;
     return this.state[section];
   }
 
   private async load(section: SysSection, force = false): Promise<void> {
-    if (CUSTOM.has(section)) return;
+    if (SYS_CUSTOM.has(section)) return;
     if (this.state.loading[section]) return;
     if (!force && this.data(section)) {
       this.render();
@@ -250,7 +249,7 @@ class SysPanel {
 
   private async refresh(): Promise<void> {
     const section = this.state.section;
-    if (CUSTOM.has(section)) {
+    if (SYS_CUSTOM.has(section)) {
       this.customRefresh?.();
       return;
     }
@@ -265,7 +264,7 @@ class SysPanel {
     this.state.draft = null;
     this.render();
     // 考勤页自己拉 /api/attendance/state，不走 sys 那批接口。
-    if (!CUSTOM.has(section) && !this.data(section)) void this.load(section);
+    if (!SYS_CUSTOM.has(section) && !this.data(section)) void this.load(section);
   }
 
   private ensureSelection(): void {
@@ -371,7 +370,7 @@ class SysPanel {
       rms: tr("RMS"),
     };
     this.nav.replaceChildren();
-    SECTIONS.forEach((section) => {
+    SYS_SECTIONS.forEach((section) => {
       const button = el("button", `sys-nav__item${this.state.section === section ? " on" : ""}`);
       button.type = "button";
       button.onclick = () => this.select(section);
@@ -387,7 +386,7 @@ class SysPanel {
     const section = this.state.section;
     // 考勤页的页签、表单、展开的那一行都住在它自己的闭包里：别的分区拉完数据显示时
     // 不能把它重画一遍，否则正在填的加班申请会凭空清空。它自己会刷。
-    if (CUSTOM.has(section) && this.renderedSection === section && this.customDispose) return;
+    if (SYS_CUSTOM.has(section) && this.renderedSection === section && this.customDispose) return;
     this.stopCountdown();
     if (this.renderedSection !== null) this.scrollBySection.set(this.renderedSection, this.pane.scrollTop);
     this.customDispose?.();

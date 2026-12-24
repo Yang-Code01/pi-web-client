@@ -12281,3 +12281,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 - UI 采用原型变体 A（三段式解释 modal，主按钮聚焦）+ 变体 D（外观 → 对话底部 `.ao-settings` 卡）；挂载走 `MutationObserver`（`web/src/auto-open-settings.ts`）不碰 `display-sheet.ts` 预算，`main.ts` 只接线 `registerAutoOpenSettingsRenderer`。
 
 **代价 / 可改。** 深链兜底在浏览器完全关掉时可能新开标签（规格不做浏览器扩展自定义协议，列 Out of Scope）；置前匹配依赖浏览器窗口标题含实例前缀，多窗口同标题时取 Z 序首个。
+
+## D626 快捷键改成「开 ↔ 关」切换（用户要求）
+
+**问题。** 快捷键原来只有「打开 / 聚焦」语义：会话管理、产物、笔记、内网通、终端、随手问等再按一次只会重开或什么也不变，要关掉还得去点关闭 / Esc。
+
+**决定。**
+- 键盘快捷键（`web/src/shortcut-toggle.ts` 的 `key()`）对 18 条打开类动作按「开 ↔ 关」切换；顶栏按钮与斜杠命令仍走 `run()`，保持原来的打开 / 聚焦。「中断当前回复」「附加文件」是一次性动作不切换；左栏 / 右栏 / 技能面板本来就是切换。
+- 判据：没开 → 现有打开路径；开着但停在别的子页（会话管理列表 ↔ 垃圾箱、设置台 ↔ 产物列表、查看器预览/编辑 ↔ 文件管理）→ 切过去不关；开着被别的全屏弹层压住 → 先关掉压住它的层（按 z-index + DOM 顺序比较，浮窗对浮窗不关对面、由打开路径置顶），终端 / 笔记 / 随手问 / 技能面板打开前也先收起压着页面的弹层；非模态面板（终端 / 查看器 / 笔记 / 随手问）开着可见但焦点不在它上面 → 先聚焦再按才关；否则走各面板自己的关闭 / 收起路径（终端最小化保留 shell、内网通通话中只藏、随手问 / 笔记保留现场）。
+- 设置快捷键固定落在「外观」页签：设置台停在「连接与设置」时先切回外观、再按才关；产物列表开着时按设置键切回设置台。顶栏齿轮仍记上次页签。
+- 开关逻辑放在新模块 `web/src/shortcut-toggle.ts`（`ShortcutActionsHost` + `createShortcutActions`），`shortcut-actions.ts` 只留旧的 `runShortcutAction` 分发入口（单测用）；`app.ts` 删掉原地动作表改调模块，并把执行轮次落盘函数搬进 `exec-round-store.ts` 抵消体积棘轮。`term-dock.ts` 的 `minimizeTerm` 公开为 `collapse()`；`ssh-dialog.ts` / `lightbox.ts` 导出根节点与关闭函数；`jira-mail-panels.ts` 加 `closeJira/closeMail`；`sysmanage.ts` 导出 `closeSysmanage`（常量搬进 `sysmanage-types.ts` 保持 1301 行预算）；`windowdrag.ts` 补 `.ts` 扩展名（`shortcut-model-unit` 现在会间接加载它）。
+
+**代价 / 可改。** 判层靠几处类名（`.jc-back` / `.mc-back` / `.notes-back` 等）认模块自管根节点；改这些面板类名时要同步 `shortcut-toggle.ts`。设置快捷键固定切回外观页，不沿用齿轮按钮「记上次页签」的行为。
+
+**验证。** `probes/round6-keys.mjs` 扩断言：新会话 / 设置 / 内网通三次按键开-关-开（设置在连接页先切回外观）、会话管理 ↔ 垃圾箱子页切换与关闭；`npm run typecheck`、`npm run lint`、`PW_PATH=E:/npm-global/node_modules/playwright/index.mjs node probes/round6-keys.mjs`（ALL OK）。

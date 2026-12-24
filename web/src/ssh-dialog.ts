@@ -111,6 +111,16 @@ export function openSshDialog(host: SshDialogHost = { send: () => undefined }): 
   current.mount();
 }
 
+/** 当前 SSH 对话框的根节点（没开是 null）；快捷键开关与遮层判断用。 */
+export function sshDialogRoot(): HTMLElement | null {
+  return current?.element ?? null;
+}
+
+/** 关掉开着的 SSH 对话框（没开就是 no-op）。 */
+export function closeSshDialog(): void {
+  current?.close();
+}
+
 /** 桥推来的 `ssh.monitor` 帧；对话框开着就更新快照，返回是否认领。 */
 export function handleSshFrame(msg: unknown): boolean {
   const m = msg && typeof msg === "object" ? (msg as { type?: unknown; snapshot?: unknown }) : null;
@@ -126,6 +136,10 @@ class SshDialog {
   private readonly host: SshDialogHost;
   private readonly files: SshFileController;
   private root: HTMLElement | null = null;
+  /** 根节点（快捷键的遮层判断 / 聚焦用）。 */
+  get element(): HTMLElement | null {
+    return this.root;
+  }
   private servers: SshServerView[] = [];
   private tabs: string[] = [];
   private active = "";
