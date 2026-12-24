@@ -12,7 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { openPage } from "./openbrowser.ts";
 import { focusBrowserWindow, parseWindowTitlePrefix } from "./auto-open-focus.ts";
-import type { AutoOpenFocusHint } from "./auto-open.ts";
+import type { AutoOpenClient, AutoOpenFocusHint, AutoOpenHost } from "./auto-open.ts";
+import { statePath } from "./paths.ts";
+import { anyLocalPresent, lastPresentAt } from "./presence.ts";
 
 interface TestControl {
   focusResult?: boolean;
@@ -58,4 +60,35 @@ export async function autoOpenFocusWindow(hint: AutoOpenFocusHint): Promise<bool
   const after = readControl(controlFile);
   appendJsonl(logFile, { t: "focus", itemId: hint.itemId, sessionId: hint.sessionId, delayMs });
   return after.focusResult === true;
+}
+
+/** 组装桥端 AutoOpenHost（放独立模块，避免 index.ts 超 size-budget）。 */
+export function createAutoOpenDesktopHost(deps: {
+  pagePort: () => number;
+  isMuted: (sid: string) => boolean;
+  canOpenSession: (sid: string) => boolean;
+  isItemStillPending: (sid: string, id: string) => boolean;
+  sessionName: (sid: string) => string | undefined;
+  clients: () => readonly AutoOpenClient[];
+  isLocalClient: (c: AutoOpenClient) => boolean;
+  send: (c: AutoOpenClient, frame: Record<string, unknown>) => void;
+  broadcast: (frame: Record<string, unknown>) => void;
+}): AutoOpenHost {
+  return {
+    configFile: statePath("auto-open.json"),
+    pagePort: deps.pagePort,
+    openPage: autoOpenPageUrl,
+    focusWindow: autoOpenFocusWindow,
+    isMuted: deps.isMuted,
+    canOpenSession: deps.canOpenSession,
+    isItemStillPending: deps.isItemStillPending,
+    sessionName: deps.sessionName,
+    clients: deps.clients,
+    isLocalClient: deps.isLocalClient,
+    anyLocalPresent,
+    lastPresentAt,
+    send: deps.send,
+    broadcast: deps.broadcast,
+    forceDisabled: process.env.PI_WEB_AUTO_OPEN === "0",
+  };
 }

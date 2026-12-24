@@ -66,9 +66,9 @@ import {
 } from "./skillstore.ts";
 import { Notifier } from "./notify.ts";
 import { diskReminders, type Reminder, type ReminderSettings } from "./reminders.ts";
-import { anyLocalPresent, anyPresent, dropClient, lastPresentAt, reportPresence } from "./presence.ts";
+import { anyPresent, dropClient, reportPresence } from "./presence.ts";
 import { AutoOpen } from "./auto-open.ts";
-import { autoOpenFocusWindow, autoOpenPageUrl } from "./auto-open-desktop.ts";
+import { createAutoOpenDesktopHost } from "./auto-open-desktop.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
 import { bootScratch, snapshotScratch } from "./scratch-store.ts";
@@ -2992,32 +2992,25 @@ async function main(): Promise<void> {
     port: () => (server.address() as { port?: number } | null)?.port ?? cfg.port,
     pagePort: () => pagePort,
   });
-  const autoOpen = new AutoOpen({
-    configFile: statePath("auto-open.json"),
-    pagePort: () => pagePort,
-    openPage: autoOpenPageUrl,
-    focusWindow: autoOpenFocusWindow,
-    isMuted: (sid) => reminders.muted(sid),
-    canOpenSession: (sid) => {
-      const s = sessions.get(sid);
-      return Boolean(s && s.state.owned && !s.state.scratch);
-    },
-    isItemStillPending: (sid, id) => {
-      const s = sessions.get(sid);
-      return Boolean(s && (s.approvals.has(id) || s.asks.has(id)));
-    },
-    sessionName: (sid) => sessions.get(sid)?.state.name,
-    // SAFETY: 升级时每个 wss 客户端都被写成 ClientSocket（带 publicReq / readyState / send）。
-    clients: () => [...wss.clients] as ClientSocket[],
-    isLocalClient: (c) => !c.publicReq,
-    anyLocalPresent,
-    lastPresentAt,
-    send: (c, f) => {
-      if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(f));
-    },
-    broadcast: (f) => broadcast(f),
-    forceDisabled: process.env.PI_WEB_AUTO_OPEN === "0",
-  });
+  const autoOpen = new AutoOpen(
+    createAutoOpenDesktopHost({
+      pagePort: () => pagePort,
+      isMuted: (sid) => reminders.muted(sid),
+      canOpenSession: (sid) => Boolean(sessions.get(sid)?.state.owned && !sessions.get(sid)?.state.scratch),
+      isItemStillPending: (sid, id) => {
+        const sess = sessions.get(sid);
+        return Boolean(sess && (sess.approvals.has(id) || sess.asks.has(id)));
+      },
+      sessionName: (sid) => sessions.get(sid)?.state.name,
+      // SAFETY: 升级时每个 wss 客户端都被写成 ClientSocket（带 publicReq / readyState / send）。
+      clients: () => [...wss.clients] as ClientSocket[],
+      isLocalClient: (c) => !c.publicReq,
+      send: (c, f) => {
+        if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(f));
+      },
+      broadcast: (f) => broadcast(f),
+    }),
+  );
   const sshMonitor = new SshMonitor({ onEvent: (snapshot) => broadcast({ type: "ssh.monitor", snapshot }) });
 
   // 评审状态帧只在这里拼：review.get、换脑接回后的 onState 都发同一份，字段不会漏一个。
