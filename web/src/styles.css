@@ -12710,6 +12710,15 @@ video.md-media {
 .keys-board__tip {
   color: var(--faint);
 }
+.keys-board__notice,
+.keys-notice {
+  color: var(--accent);
+}
+.keys-notice {
+  margin: 2px 0 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
 .keys-board__gt {
   margin: 0 0 6px 2px;
   font-size: 11px;

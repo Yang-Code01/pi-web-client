@@ -214,6 +214,8 @@ try {
   await page.keyboard.press("Control+W");
   await sleep(200);
   assert((await row("trash").innerText()).includes("未设置"), "Ctrl+W is refused");
+  const refuseNotice = await sheet.locator(".keys-notice").innerText();
+  assert(refuseNotice.includes("不能绑"), `refused key shows a notice (got ${refuseNotice})`);
   await row("trash").locator(".keys-chip").click();
 
   // Bind 收起/展开左栏 → Ctrl+Shift+U (it has a platform default, so first click clears it).
@@ -328,6 +330,22 @@ try {
   assert((await board.locator(".keys-board__status").innerText()).includes("已绑 0 / 20"), "clear all survives reload");
   assert((await tile("notes").innerText()).includes("设键"), "notes default not silently restored after clear all");
   await page.screenshot({ path: path.join(OUT, "4-cleared.png") });
+
+  // 冲突转移：把已属于「开新会话」的组合录给「收起 / 展开左栏」，旧动作变空并提示搬走。
+  await tile("new").click();
+  await until(async () => (await tile("new").innerText()).includes("按下组合键"), 3000, "new capture");
+  await page.keyboard.press("Control+Shift+Y");
+  await until(async () => (await tile("new").innerText()).includes("Ctrl+Shift+Y"), 3000, "new bound");
+  await tile("sessions").click();
+  await until(async () => (await tile("sessions").innerText()).includes("按下组合键"), 3000, "sessions capture");
+  await page.keyboard.press("Control+Shift+Y");
+  await until(async () => (await tile("sessions").innerText()).includes("Ctrl+Shift+Y"), 3000, "sessions stole combo");
+  assert((await tile("new").innerText()).includes("设键"), "conflict clears the old action");
+  await until(
+    async () => (await board.locator(".keys-board__notice").innerText()).includes("已移给"),
+    3000,
+    "conflict notice shown",
+  );
 
   log("ALL OK");
 } finally {

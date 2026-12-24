@@ -5,13 +5,14 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { SHORTCUT_ACTIONS, SHORTCUT_GROUPS, keyLabel } from "./shortcut-model.ts";
+import { SHORTCUT_ACTIONS, SHORTCUT_GROUPS, keyLabel, type ShortcutActionId } from "./shortcut-model.ts";
 
 export interface ShortcutBoardApi {
-  keyOf(id: string): string;
-  isCapturing(id: string): boolean;
-  startCapture(id: string): void;
-  clearKey(id: string): void;
+  keyOf(id: ShortcutActionId): string;
+  isCapturing(id: ShortcutActionId): boolean;
+  notice(): string;
+  startCapture(id: ShortcutActionId): void;
+  clearKey(id: ShortcutActionId): void;
   restoreDefaults(): void;
   clearAll(): void;
   subscribe(fn: () => void): () => void;
@@ -39,6 +40,8 @@ export function createShortcutBoard(api: ShortcutBoardApi): HTMLElement {
         line.append(clear);
       }
       status.append(line);
+    } else if (api.notice()) {
+      status.append(el("span", "keys-board__notice", api.notice()));
     } else {
       status.append(el("span", "keys-board__tip", tr("点一格再按组合键；Delete 清除该动作的绑定")));
     }

@@ -1,12 +1,16 @@
 /**
  * 快捷键动作 id → 具体动作（从 app.ts 的 runAction switch 搬出，保持 app.ts 体积棘轮）。
- * 每个分支与对应顶栏按钮 / 入口的既有处理一致；弹层已开再按只打开 / 聚焦，不做开关。
+ * 每个分支与对应顶栏按钮的既有处理一致（顶栏按钮现在也直接调 runAction，两处不会各长各的）；
+ * 弹层已开再按只打开 / 聚焦，不做开关。
  */
+import { isShortcutActionId, type ShortcutActionId } from "./shortcut-model.ts";
+
 export interface ShortcutActionHost {
   newSession(): void;
   manage(): void;
   trash(): void;
-  togglePane(side: "sessions" | "queue"): void;
+  toggleSessions(): void;
+  toggleQueue(): void;
   artifacts(): void;
   files(): void;
   fileSearch(): void;
@@ -24,29 +28,30 @@ export interface ShortcutActionHost {
   interrupt(): void;
 }
 
-const HANDLERS: Record<string, (host: ShortcutActionHost) => void> = {
-  new: (h) => h.newSession(),
-  manage: (h) => h.manage(),
-  sessions: (h) => h.togglePane("sessions"),
-  queue: (h) => h.togglePane("queue"),
-  artifacts: (h) => h.artifacts(),
-  files: (h) => h.files(),
-  filesearch: (h) => h.fileSearch(),
-  notes: (h) => h.notes(),
-  scratch: (h) => h.scratch(),
-  peer: (h) => h.peer(),
-  jira: (h) => h.jira(),
-  mail: (h) => h.mail(),
-  ssh: (h) => h.ssh(),
-  hotdeploy: (h) => h.hotdeploy(),
-  trash: (h) => h.trash(),
-  look: (h) => h.settings(),
-  skills: (h) => h.skills(),
-  attach: (h) => h.attach(),
-  terminal: (h) => h.terminal(),
-  interrupt: (h) => h.interrupt(),
+const HANDLER_METHOD: Record<ShortcutActionId, keyof ShortcutActionHost> = {
+  new: "newSession",
+  manage: "manage",
+  trash: "trash",
+  sessions: "toggleSessions",
+  queue: "toggleQueue",
+  artifacts: "artifacts",
+  interrupt: "interrupt",
+  scratch: "scratch",
+  notes: "notes",
+  peer: "peer",
+  jira: "jira",
+  mail: "mail",
+  ssh: "ssh",
+  terminal: "terminal",
+  files: "files",
+  filesearch: "fileSearch",
+  hotdeploy: "hotdeploy",
+  skills: "skills",
+  attach: "attach",
+  look: "settings",
 };
 
 export function runShortcutAction(id: string, host: ShortcutActionHost): void {
-  HANDLERS[id]?.(host);
+  if (!isShortcutActionId(id)) return;
+  host[HANDLER_METHOD[id]]();
 }

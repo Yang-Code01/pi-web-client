@@ -1680,7 +1680,7 @@ export class App {
     const collapseLeft = el("button", "icon-btn side-toggle");
     collapseLeft.dataset.side = "left";
     collapseLeft.dataset.act = "sessions";
-    collapseLeft.onclick = () => this.togglePane("sessions");
+    collapseLeft.onclick = () => this.runAction("sessions");
     const dot = el("span", "dot");
     // #98：当前会话那颗在 B/C/D 里挂在顶栏（brand 之后）。空槽 `display: contents`，A 里等于不存在。
     const nowSlotTop = el("div", "now-chip-slot now-chip-top");
@@ -1689,7 +1689,7 @@ export class App {
     const collapseRight = el("button", "icon-btn side-toggle");
     collapseRight.dataset.side = "right";
     collapseRight.dataset.act = "queue";
-    collapseRight.onclick = () => this.togglePane("queue");
+    collapseRight.onclick = () => this.runAction("queue");
     // 这颗以前是「Aa」：现在它是整个设置抽屉（外观 + 语言 + 通道 + 工具）的入口。
     // 图形用齿轮（用户定的）：八颗短齿 + 大轮毂，16px 下不会糊成一朵太阳花。
     const look = el("button", "icon-btn set-btn") as HTMLButtonElement;
@@ -1697,16 +1697,16 @@ export class App {
     look.title = tr("设置：外观 / 连接与设置");
     look.setAttribute("aria-label", look.title);
     look.dataset.act = "look";
-    look.onclick = () => this.display.open();
+    look.onclick = () => this.runAction("look");
     // 主检出停在非 main 分支时顶栏挂一枚提醒（agent 下次开 worktree 会从它拉），点开就是热部署。
     this.hotChip = el("button", "branch-chip") as HTMLButtonElement;
     this.hotChip.hidden = true;
     this.hotChip.dataset.act = "hotdeploy";
-    this.hotChip.onclick = () => openHotdeploy();
+    this.hotChip.onclick = () => this.runAction("hotdeploy");
     const files = this.wideBtn(TOPBAR_ICON.artifacts, tr("产物"));
     files.title = tr("本会话写过的文件（md / html / 图片…点开预览）");
     files.dataset.act = "artifacts";
-    files.onclick = () => void this.artifacts.openArtifactsSheet();
+    files.onclick = () => this.runAction("artifacts");
     files.hidden = true;
     // D92: the shell sits next to 产物 now — it is a dialog over the page, and this button is both
     // its opener and the place it minimizes back to. Not session-scoped, so it never hides.
@@ -1716,29 +1716,26 @@ export class App {
     // aria-label 永远跟 title 一致（paintTermButton 也是这么写的）：以前这里先写了个短名「终端」，
     // 在 `term.list` 回来之前读屏器听到的和悬停看到的不一样。
     term.setAttribute("aria-label", term.title);
-    term.onclick = () => this.term.openTerminal();
+    term.onclick = () => this.runAction("terminal");
     this.els.term = term;
     const fs = this.wideBtn(TOPBAR_ICON.files, tr("文件管理器|顶栏按钮"));
     fs.title = tr("文件资源管理器：浏览这台电脑的盘符与目录，打开或直接编辑文本文件");
     fs.dataset.act = "files";
-    fs.onclick = () => this.openFiles();
+    fs.onclick = () => this.runAction("files");
     fs.hidden = true;
     this.els.fs = fs;
     // D108：记录不跟会话绑定，所以它跟终端一样常显；计数只在 title 里。
     const notes = this.wideBtn(TOPBAR_ICON.notes, "bug", "notes-btn");
     notes.title = tr("笔记");
     notes.dataset.act = "notes";
-    notes.onclick = () => this.openNotes();
+    notes.onclick = () => this.runAction("notes");
     this.els.notes = notes;
     // #45: the peer is a dialog over the page, not a separate tab — same as 终端.
     const peer = this.wideBtn(TOPBAR_ICON.peer, tr("内网通"));
     peer.title = tr("内网通：发现同一内网里的人，直接对话、传文件");
     peer.dataset.act = "peer";
     // 点它是一次用户手势：顺手把通知权限问一次（没问过才问，问过就不再打扰）。
-    peer.onclick = () => {
-      this.peerWatch.askPermission();
-      this.openPeerSheet();
-    };
+    peer.onclick = () => this.runAction("peer");
     // 之前没登记进 els，`paintChrome()` 里那段 `if (peer)` 一直是死代码：切语言时这颗不动。
     this.els.peer = peer;
     // 未读件数挂在按钮右上角（`setWideLabel()` 会 replaceChildren，所以 paintChrome 里要重挂）。
@@ -1750,37 +1747,31 @@ export class App {
     const scratch = this.wideBtn(TOPBAR_ICON.scratch, tr("随手问"));
     scratch.title = tr("随手问：不进会话列表、不带上下文、不改本机的一个 dialog");
     scratch.dataset.act = "scratch";
-    scratch.onclick = () => this.scratch.open();
+    scratch.onclick = () => this.runAction("scratch");
     this.els.scratch = scratch;
     // #248：Jira 面板。跟「随手问」一样是顶栏常驻的 dialog 入口（窄屏只留 🔷）。
     const jira = this.wideBtn(TOPBAR_ICON.jira, "Jira");
     jira.title = tr("连上 Jira：看当前账号；读描述和评论要装 Jira MCP");
     jira.dataset.act = "jira";
-    jira.onclick = () => this.openJira();
+    jira.onclick = () => this.runAction("jira");
     this.els.jira = jira;
     // 邮箱：跟「随手问」一样是顶栏常驻的 dialog 入口（窄屏只留 📮）。
     const mail = this.wideBtn(TOPBAR_ICON.mail, tr("邮箱"));
     mail.title = tr("邮箱：读信、发信、存草稿；AI 能不能动手由设置里的权限管");
     mail.dataset.act = "mail";
-    mail.onclick = () => this.openMail();
+    mail.onclick = () => this.runAction("mail");
     this.els.mail = mail;
     // D321：整机文件搜索（名字就叫 Everything）。跟终端 / 记录一样常驻（不绑会话）；
     // 默认画在顶栏（D332，2026-11-19 用户要求与文件管理器对调），用户在「设置 → 外观」里可以关。
     const fsearch = this.wideBtn(TOPBAR_ICON.filesearch, tr("Everything|顶栏按钮"));
     fsearch.title = tr("在这台电脑上按名字 / 路径找文件（本机索引，毫秒级）");
     fsearch.dataset.act = "filesearch";
-    fsearch.onclick = () => this.openFileSearch();
+    fsearch.onclick = () => this.runAction("filesearch");
     this.els.fsearch = fsearch;
     const ssh = this.wideBtn(TOPBAR_ICON.ssh, "SSH");
     ssh.title = tr("SSH 服务器：常用动作、文件与 AI 监视");
     ssh.dataset.act = "ssh";
-    ssh.onclick = () =>
-      openSshDialog({
-        send: (msg) => this.socket.send(msg),
-        preview: (p) => this.openPreview(p),
-        quote: (text) => this.insertPaths([text]),
-        onClose: () => this.syncViewerLayer(),
-      });
+    ssh.onclick = () => this.runAction("ssh");
     this.els.ssh = ssh;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
     // 只要把它挪到别处）。A 里它在行 2 的最左，B/C/D 里挪进顶栏（见 `paintShell()`）。
@@ -1813,7 +1804,7 @@ export class App {
     const create = el("div", "new-session");
     const newBtn = el("button", "btn primary", tr("开新会话"));
     newBtn.dataset.act = "new";
-    newBtn.onclick = () => this.newSheet.open();
+    newBtn.onclick = () => this.runAction("new");
     create.append(newBtn);
     // The filter must not lose focus on every keystroke, so it lives outside the repainted list.
     const manageBar = el("div", "manage-bar");
@@ -1826,7 +1817,7 @@ export class App {
     const manageBtn = el("button", "tool-btn", tr("管理"));
     manageBtn.dataset.act = "manage";
     manageBtn.title = tr("管理全部会话：检索、筛选、排序、分组、批量操作");
-    manageBtn.onclick = () => this.manager.open();
+    manageBtn.onclick = () => this.runAction("manage");
     // Q-035: the pin chip's delete animation needs a bin on screen to fly into. Until now the trash
     // was two clicks away (管理 → 🗑); this opens the same view in one.
     const binBtn = el("button", "tool-btn bin-btn") as HTMLButtonElement;
@@ -1834,7 +1825,7 @@ export class App {
     // 文字而不是 🗑：这颗按钮只有 31px 高、左栏又窄，emoji 在这个尺寸下会糊成一小块，
     // 而它是删除动效的落点，得让人一眼认出那是「垃圾箱」。
     binBtn.append(el("span", "bin-label", tr("垃圾箱")));
-    binBtn.onclick = () => this.manager.open("trash");
+    binBtn.onclick = () => this.runAction("trash");
     manageBar.append(sessFilter, binBtn, manageBtn);
     const sessList = el("div", "session-cards");
     sessionsInner.append(create, manageBar, sessList);
@@ -8909,7 +8900,7 @@ export class App {
     const skillBtn = this.wideBtn(HINT_ICON.skills, tr("技能"));
     skillBtn.dataset.act = "skills";
     skillBtn.title = tr("搜索并插入技能命令（/skill:name）");
-    skillBtn.onclick = () => this.openSkillPalette();
+    skillBtn.onclick = () => this.runAction("skills");
     this.skillButton = skillBtn;
     const pathBtn = this.wideBtn(HINT_ICON.attach, tr("文件"));
     pathBtn.dataset.act = "attach";
@@ -8917,7 +8908,7 @@ export class App {
       "选文件：图片直接附加，其他文件插入完整路径（pi 会自己去读）。截图或资源管理器里复制的文件也可以 {p1}",
       { p1: PASTE_KEY },
     );
-    pathBtn.onclick = () => this.openFilePicker();
+    pathBtn.onclick = () => this.runAction("attach");
     this.attachButton = pathBtn;
     const chip = el("button", "model-chip");
     chip.onclick = () => this.modelSheet.open();
@@ -13242,7 +13233,8 @@ export class App {
       newSession: () => this.newSheet.open(),
       manage: () => void this.manager.open(),
       trash: () => this.manager.open("trash"),
-      togglePane: (side) => this.togglePane(side),
+      toggleSessions: () => this.togglePane("sessions"),
+      toggleQueue: () => this.togglePane("queue"),
       artifacts: () => void this.artifacts.openArtifactsSheet(),
       files: () => this.openFiles(),
       fileSearch: () => this.openFileSearch(),

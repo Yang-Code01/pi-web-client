@@ -13,17 +13,20 @@ import {
   bindCombo,
   clearBinding,
   comboFromEvent,
+  comboHasCommandModifier,
   defaultBindings,
   emptyBindings,
   isMacPlatform,
+  isShortcutActionId,
   keyLabel,
   parseBindings,
   serializeBindings,
   SHORTCUT_ACTIONS,
   shortcutAllowed,
   type ShortcutAction,
+  type ShortcutActionId,
 } from "./shortcut-model.ts";
-import { createShortcutBoard } from "./shortcut-board.ts";
+import { createShortcutBoard, type ShortcutBoardApi } from "./shortcut-board.ts";
 
 const PLATFORM: "mac" | "other" =
   typeof navigator !== "undefined" && isMacPlatform(navigator.platform || navigator.userAgent) ? "mac" : "other";
@@ -36,7 +39,7 @@ function readStored(): string | null {
   }
 }
 
-function saveStored(keys: Record<string, string>): void {
+function saveStored(keys: Record<ShortcutActionId, string>): void {
   try {
     localStorage.setItem("pi.keys", serializeBindings(keys));
   } catch {
@@ -53,7 +56,7 @@ export interface ShortcutsHost {
   withdrawBoot: () => void;
 }
 
-export class Shortcuts {
+export class Shortcuts implements ShortcutBoardApi {
   private readonly host: ShortcutsHost;
 
   constructor(host: ShortcutsHost) {
@@ -61,20 +64,39 @@ export class Shortcuts {
   }
 
   /** action id → key combo (“ctrl+shift+k”); 未绑是空串，完整映射。 */
-  private keys: Record<string, string> = parseBindings(readStored(), PLATFORM);
+  private keys: Record<ShortcutActionId, string> = parseBindings(readStored(), PLATFORM);
 
   /** action id whose row is waiting for the next key press. */
-  private capturing: string | null = null;
+  private capturing: ShortcutActionId | null = null;
 
   private readonly listeners = new Set<() => void>();
 
+  /** 录制被拒 / 抢键时的提示，显示在键位板状态行与弹层里，几秒后自动淡出。 */
+  private noticeValue = "";
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
   // ---------------------------------------------------------------- shared API
-  keyOf(id: string): string {
+  keyOf(id: ShortcutActionId): string {
     return this.keys[id] ?? "";
   }
 
-  isCapturing(id: string): boolean {
+  isCapturing(id: ShortcutActionId): boolean {
     return this.capturing === id;
+  }
+
+  notice(): string {
+    return this.noticeValue;
+  }
+
+  private setNotice(text: string): void {
+    this.noticeValue = text;
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      this.noticeValue = "";
+      this.noticeTimer = null;
+      this.notify();
+    }, 2800);
+    this.notify();
   }
 
   subscribe(fn: () => void): () => void {
@@ -102,7 +124,7 @@ export class Shortcuts {
         const typing =
           Boolean(target?.isContentEditable) || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
         // A bare F-key is fine anywhere, but a typed character must never turn into a command.
-        if (typing && !/^(ctrl|alt|meta)(\+|$)/.test(combo)) return;
+        if (typing && !comboHasCommandModifier(combo)) return;
         ev.preventDefault();
         ev.stopPropagation();
         this.host.runAction(act);
@@ -124,6 +146,7 @@ export class Shortcuts {
   private paintShortcutTitles(): void {
     for (const node of document.querySelectorAll<HTMLElement>("[data-act]")) {
       const id = node.dataset.act ?? "";
+      if (!isShortcutActionId(id)) continue;
       const base = node.dataset.baseTitle ?? node.title;
       node.dataset.baseTitle = base;
       const combo = this.keys[id];
@@ -134,14 +157,14 @@ export class Shortcuts {
   }
 
   /** 改绑定后统一落盘、刷 tooltip 并通知键位板 / 弹层。 */
-  private commitKeys(next: Record<string, string>): void {
+  private commitKeys(next: Record<ShortcutActionId, string>): void {
     this.keys = next;
     saveStored(this.keys);
     this.paintShortcutTitles();
     this.notify();
   }
 
-  clearKey(id: string): void {
+  clearKey(id: ShortcutActionId): void {
     if (this.capturing === id) this.endCapture();
     this.commitKeys(clearBinding(this.keys, id));
   }
@@ -174,12 +197,15 @@ export class Shortcuts {
         ),
       ),
     );
+    const noticeEl = el("div", "hint keys-notice");
     const list = el("div", "keys-list");
     const paint = (): void => {
       list.replaceChildren();
       for (const act of SHORTCUT_ACTIONS) {
         list.append(this.sheetRow(act, paint));
       }
+      noticeEl.textContent = this.noticeValue;
+      noticeEl.hidden = !this.noticeValue;
     };
     const unsub = this.subscribe(() => {
       if (!list.isConnected) {
@@ -188,7 +214,7 @@ export class Shortcuts {
       }
       paint();
     });
-    sheet.append(list);
+    sheet.append(noticeEl, list);
     paint();
     const foot = el("div", "sheet-foot");
     const restore = el("button", "btn ghost", tr("恢复默认"));
@@ -237,24 +263,17 @@ export class Shortcuts {
 
   /** 设置页的「快捷键」区块（分组键位板），与弹层共用同一份录制与存储。 */
   createSettingsBoard(): HTMLElement {
-    return createShortcutBoard({
-      keyOf: (id) => this.keyOf(id),
-      isCapturing: (id) => this.isCapturing(id),
-      startCapture: (id) => this.startCapture(id),
-      clearKey: (id) => this.clearKey(id),
-      restoreDefaults: () => this.restoreDefaults(),
-      clearAll: () => this.clearAll(),
-      subscribe: (fn) => this.subscribe(fn),
-    });
+    return createShortcutBoard(this);
   }
 
   /** Waits for one key press; Escape cancels, Delete clears, a taken combo moves to the new action. */
-  startCapture(id: string): void {
+  startCapture(id: ShortcutActionId): void {
     if (this.capturing === id) {
       this.endCapture();
       return;
     }
     this.stopCaptureListener?.();
+    this.noticeValue = "";
     this.capturing = id;
     this.notify();
     const stop = (ev: KeyboardEvent): void => {
@@ -281,8 +300,23 @@ export class Shortcuts {
       this.capturing = null;
       window.removeEventListener("keydown", stop, true);
       this.stopCaptureListener = null;
-      if (shortcutAllowed(combo)) this.commitKeys(bindCombo(this.keys, id, combo));
-      else this.notify();
+      if (shortcutAllowed(combo)) {
+        const holder = actionForCombo(this.keys, combo);
+        if (holder && holder !== id) {
+          const moved = SHORTCUT_ACTIONS.find((a) => a.id === holder);
+          const now = SHORTCUT_ACTIONS.find((a) => a.id === id);
+          this.setNotice(
+            tr("{p1} 原属「{p2}」，已移给「{p3}」", {
+              p1: keyLabel(combo),
+              p2: tr(moved?.label ?? holder),
+              p3: tr(now?.label ?? id),
+            }),
+          );
+        }
+        this.commitKeys(bindCombo(this.keys, id, combo));
+      } else {
+        this.setNotice(tr("浏览器占用的组合键不能绑：{p1}", { p1: keyLabel(combo) }));
+      }
     };
     this.stopCaptureListener = () => {
       window.removeEventListener("keydown", stop, true);

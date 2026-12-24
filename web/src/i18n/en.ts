@@ -4835,6 +4835,8 @@ export const en: Dict = {
   "点一格再按组合键；恢复默认回到当前平台的出厂键位，全部清空后什么都不绑":
     "Click a tile then press a key combination; Reset restores this platform's defaults, Clear all leaves everything unbound",
   "＋ 设键": "+ Set key",
+  "浏览器占用的组合键不能绑：{p1}": "This browser-owned shortcut cannot be bound: {p1}",
+  "{p1} 原属「{p2}」，已移给「{p3}」": "{p1} was bound to “{p2}” and has moved to “{p3}”",
   逐层关闭弹层: "Close overlays one by one",
   "照 macOS「系统设置 → 外观」的八色；默认系统蓝":
     "The eight colors from macOS System Settings → Appearance; defaults to system blue",

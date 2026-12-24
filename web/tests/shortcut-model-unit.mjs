@@ -13,6 +13,7 @@ import {
   shortcutAllowed,
   keyLabel,
   comboFromEvent,
+  comboHasCommandModifier,
   bindCombo,
   clearBinding,
   serializeBindings,
@@ -71,6 +72,15 @@ test("组合键合法性：要带 Ctrl/Alt/Meta 或裸 F2–F10；浏览器保�
   assert.equal(comboFromEvent({ key: "Control", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }), null);
 });
 
+test("输入框聚焦时的触发规则：带 Ctrl/Alt/元键 的组合算命令，裸 F 键或只有 Shift 不算", () => {
+  assert.equal(comboHasCommandModifier("ctrl+shift+k"), true);
+  assert.equal(comboHasCommandModifier("meta+k"), true);
+  assert.equal(comboHasCommandModifier("shift+meta+k"), true);
+  assert.equal(comboHasCommandModifier("alt+f2"), true);
+  assert.equal(comboHasCommandModifier("shift+f2"), false);
+  assert.equal(comboHasCommandModifier("f4"), false);
+});
+
 test("冲突转移：新动作抢走已被占用的组合，旧动作变空；清掉就是空", () => {
   const base = defaultBindings("other");
   const next = bindCombo(base, "scratch", "ctrl+k");
@@ -92,6 +102,8 @@ test("保存/读取：完整映射保存；旧版部分映射与默认合并；�
   // 没存过 → 全套默认
   assert.deepEqual(parseBindings(null, "mac"), defaultBindings("mac"));
   assert.deepEqual(parseBindings("{broken", "other"), other);
+  // 旧版「全部清空」留下的 {} 按全空迁移，默认键不复活
+  assert.deepEqual(parseBindings("{}", "other"), Object.fromEntries(Object.keys(other).map((k) => [k, ""])));
 
   // 新格式：完整映射（每个动作都有键，空串表示未绑）
   const cleared = Object.fromEntries(SHORTCUT_ACTIONS.map((a) => [a.id, ""]));
