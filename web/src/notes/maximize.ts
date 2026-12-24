@@ -2,6 +2,7 @@
 import type { WindowGeomHandle } from "../dialoggeom.ts";
 import { tr } from "../i18n/index.ts";
 import { icon } from "../icons.ts";
+import { onControl } from "../windowdrag.ts";
 
 const MAX_KEY = "pi-web.notes.max";
 
@@ -45,7 +46,7 @@ export function paintMaxState(t: MaxTarget, on: boolean): void {
   const tip = on ? tr("还原成弹框") : tr("铺满整个窗口（双击标题栏也行）");
   t.btn.title = tip;
   t.btn.setAttribute("aria-label", tip);
-  t.btn.replaceChildren(icon(on ? "collapse" : "expand", { size: 15 }));
+  t.btn.replaceChildren(icon(on ? "collapse" : "expand", { size: 14 }));
 }
 
 /**
@@ -54,8 +55,7 @@ export function paintMaxState(t: MaxTarget, on: boolean): void {
  */
 export function wireMaxDblclick(head: HTMLElement, toggle: () => void): void {
   head.addEventListener("dblclick", (ev) => {
-    const t = ev.target;
-    if (t instanceof Element && t.closest("button, a, input, textarea, select, [contenteditable='true']")) return;
+    if (onControl(ev.target)) return;
     ev.stopImmediatePropagation();
     toggle();
   });

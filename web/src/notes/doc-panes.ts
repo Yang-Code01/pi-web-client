@@ -41,7 +41,6 @@ export function buildDocPanes(h: DocPanesHandlers): DocPanes {
   const innerEl = el("div", "nc-doc-inner");
   const bodyHost = el("div", "nc-body");
   bodyHost.setAttribute("aria-label", tr("正文"));
-  bodyHost.dataset.ph = tr("输入 / 插入待办、提示块、折叠块或图片；截图直接粘进来");
   const attachEl = el("div", "nc-attach");
   innerEl.append(bodyHost, attachEl);
   scrollEl.append(emptyEl, innerEl);

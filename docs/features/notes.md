@@ -43,5 +43,5 @@
 ```bash
 node --experimental-strip-types bridge/tests/notes-v2-store.mjs  # v2 存储、v1 幂等迁移、文件夹、附件越界防护、索引重建
 npm run test:stateguard                                          # 坏文件拒写保护
-npm run test:notes                                               # 富文本单测 + 编辑器/面板浏览器测试
+npm run test:notes                                               # 富文本单测 + 编辑器 / 顶栏标签·固定滚动·最大化 / 面板浏览器测试
 ```

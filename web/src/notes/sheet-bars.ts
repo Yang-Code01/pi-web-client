@@ -3,7 +3,7 @@ import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
 import { icon } from "../icons.ts";
 
-export function buildReadonlyBanner(onRestore: () => void): { el: HTMLElement; textEl: HTMLElement } {
+export function makeReadonlyBanner(onRestore: () => void): { el: HTMLElement; textEl: HTMLElement } {
   const bar = el("div", "nc-readonly");
   bar.hidden = true;
   bar.append(icon("alert", { size: 14 }));

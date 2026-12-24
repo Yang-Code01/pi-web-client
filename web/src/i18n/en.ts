@@ -7096,8 +7096,6 @@ export const en: Dict = {
   计入顶栏红点与待处理任务: "Counts toward badge and Pending tasks",
   "议题 + 关键结论 + 行动项": "Agenda + decisions + actions",
   调研: "research",
-  "输入 / 插入待办、提示块、折叠块或图片；截图直接粘进来":
-    "Type / for tasks, callouts, toggles, or images; paste screenshots directly",
   还没有归档笔记: "No archived notes yet",
   "这里还没有笔记，点右上角「新建」开始记录": "No notes here yet. Click New note to start.",
   选择一篇笔记查看详情: "Select a note to inspect details",

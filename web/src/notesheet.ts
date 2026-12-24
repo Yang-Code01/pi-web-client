@@ -60,7 +60,7 @@ import { notePeerGuard } from "./notes/peer-guard.ts";
 import { peerGuardHint, peerJson, writeLastPeer, type PeerView, type ShotMeta } from "./notes/peer-sync.ts";
 import { isRichEmpty, plainText, textToRich } from "./notes/rich.ts";
 import { TagsBar } from "./notes/tags-bar.ts";
-import { buildFootBar, buildReadonlyBanner as makeReadonlyBanner } from "./notes/sheet-bars.ts";
+import { buildFootBar, makeReadonlyBanner } from "./notes/sheet-bars.ts";
 import type { NoteTemplate } from "./notes/templates.ts";
 import type { RuleBook } from "./rules.ts";
 import type { FolderIcon, Note, NoteAsset, NoteFolder, NoteStatus, NotesLayout } from "./types.ts";
