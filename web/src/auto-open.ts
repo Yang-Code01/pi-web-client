@@ -3,8 +3,8 @@
  *
  * 由 `main.ts` 在 App 创建后 `initAutoOpen(app.autoOpenHost)` 挂载：
  * - `msgRouter.add` 认领 `auto.open.show`，订阅 `auto.open.state`，观察 remove/gone/hello（返回 false 不拦截）；
- * - 处理 `?autoOpen=<itemId>#/s/<sessionId>` 深链：抹掉 query 参数 → 打开会话 → 8 秒宽限落地；
- * - 落地：切右栏「需要你」→ 找 `[data-reminder-id]`（问卷回退 `.ask-slot`）→ scrollIntoView + 2 秒 `.ao-highlight`
+ * - 处理 `?autoOpen=<itemId>#/s/<sessionId>` 深链：抹掉 query 参数 → 打开会话 → 落地宽限；
+ * - 落地：优先在当前 DOM 找可见 `[data-reminder-id]`（找不到且仍在队列才切「需要你」）→ scrollIntoView + 2 秒 `.ao-highlight`
  *   → 按 B 层 `effectiveExplain`（500ms 快照宽限）决定是否弹变体 A 解释弹窗。
  */
 import "./auto-open.css";
@@ -40,7 +40,7 @@ interface PendingTarget {
   sessionGone: boolean;
 }
 
-export type AutoOpenSettingsRenderer = (container: HTMLElement, ctx: AutoOpenSettingsContext) => void;
+export type AutoOpenSettingsRenderer = (container: HTMLElement, ctx: AutoOpenSettingsContext) => (() => void) | void;
 
 export interface AutoOpenSettingsContext {
   getState(): AutoOpenState | null;
@@ -85,6 +85,7 @@ class AutoOpenLandingController {
   private state: AutoOpenState | null = null;
   private pending: PendingTarget | null = null;
   private dialog: ExplainDialogHandle | null = null;
+  private lastHighlightedEl: HTMLElement | null = null;
   private disposed = false;
   private readonly stateListeners = new Set<(state: AutoOpenState | null) => void>();
   private readonly stateWaiters = new Set<() => void>();
@@ -152,6 +153,9 @@ class AutoOpenLandingController {
   }
 
   private flashCard(el: HTMLElement): void {
+    this.lastHighlightedEl = el;
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
     el.classList.add("ao-highlight");
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     const timer = setTimeout(() => {
@@ -167,9 +171,11 @@ class AutoOpenLandingController {
       this.dialog.update(summary, target.itemId);
       return;
     }
+    const returnFocus = this.lastHighlightedEl?.isConnected ? this.lastHighlightedEl : undefined;
     this.dialog = openExplainDialog({
       itemId: target.itemId,
       summary,
+      returnFocus,
       onAction: (choice) => {
         const msg = setActionForChoice(choice);
         if (msg) this.host.send(msg);
@@ -182,8 +188,12 @@ class AutoOpenLandingController {
   }
 
   private async landNow(target: PendingTarget): Promise<void> {
-    this.host.selectNeeds();
-    const card = visibleCard(target.itemId, this.host.asks());
+    let card = visibleCard(target.itemId, this.host.asks());
+    if (!card && queueIds(this.host).includes(target.itemId)) {
+      this.host.selectNeeds();
+      await new Promise((r) => setTimeout(r, 60));
+      card = visibleCard(target.itemId, this.host.asks());
+    }
     if (card) this.flashCard(card);
     if (this.dialog?.isOpen()) {
       this.dialog.update(this.summaryFor(target), target.itemId);
@@ -307,20 +317,13 @@ class AutoOpenLandingController {
   }
 }
 
-const activeControllers = new Set<AutoOpenController>();
-
 export function initAutoOpen(host: AutoOpenHost): AutoOpenController {
   const inner = new AutoOpenLandingController(host);
-  const controller: AutoOpenController = {
+  return {
     getState: () => inner.getState(),
     onState: (fn) => inner.onState(fn),
     send: (msg) => host.send(msg),
     settingsContext: () => inner.settingsContext(),
-    dispose: () => {
-      inner.dispose();
-      activeControllers.delete(controller);
-    },
+    dispose: () => inner.dispose(),
   };
-  activeControllers.add(controller);
-  return controller;
 }

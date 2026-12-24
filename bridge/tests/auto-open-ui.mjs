@@ -5,7 +5,7 @@
  * 桥端 `openPage` / `focusWindow` 通过 `PI_WEB_AUTO_OPEN_TEST_LOG` 记入 JSONL（绝不弹真实窗口）。
  * 无 Playwright / Chromium 或 `web/dist` 未构建时打印 SKIP 并以 0 退出（CI 门禁安全）。
  *
- *   npm run build && node bridge/tests/auto-open-ui.mjs
+ *   npm run build:web && npm run build:bridge && node bridge/tests/auto-open-ui.mjs
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -156,7 +156,7 @@ try {
     );
     const sid = createFrame.sessionId ?? createFrame.state?.id;
     const mark = driverSeen.length;
-    driver.send(JSON.stringify({ type: "prompt", sessionId: sid, text: "SILENT ask" }));
+    driver.send(JSON.stringify({ type: "prompt", sessionId: sid, text: "APPROVAL" }));
     const frame = await until(
       () => driverSeen.slice(mark).find((m) => m.type === "approval.add" && m.sessionId === sid),
       15000,
@@ -225,6 +225,45 @@ try {
     "变体 D 卡片挂在 chat settings-panel 且说明文案正确",
   );
 
+  // 条件行副行文案三态校验（设置 D 文案对齐）
+  driver.send(JSON.stringify({ type: "auto.open.set", enabled: true, action: "mute-today" }));
+  await until(
+    () => driverSeen.filter((m) => m.type === "auto.open.state").at(-1)?.mutedDay !== null,
+    5000,
+    "mutedDay set",
+  );
+  await until(
+    async () =>
+      (await page2.locator(`${panelSel} [data-ao-row='enabled'] .ao-set-sub`).innerText()) ===
+      "今日临时关闭中：今天不会自动呼出。",
+    5000,
+    "statusLine muted today",
+  );
+  driver.send(JSON.stringify({ type: "auto.open.set", enabled: false }));
+  await until(
+    async () =>
+      (await page2.locator(`${panelSel} [data-ao-row='enabled'] .ao-set-sub`).innerText()) ===
+      "已永久关闭；今日临时关闭也同时生效中。",
+    5000,
+    "statusLine enabled=false & muted",
+  );
+  driver.send(JSON.stringify({ type: "auto.open.set", action: "resume-today" }));
+  await until(
+    async () => (await page2.locator(`${panelSel} [data-ao-row='enabled'] .ao-set-sub`).innerText()) === "已永久关闭。",
+    5000,
+    "statusLine enabled=false only",
+  );
+  check(true, "设置 D 副行：今日临时关闭 / 永久+临时叠加 / 仅永久关闭三态文案正确");
+  driver.send(JSON.stringify({ type: "auto.open.set", enabled: true, action: "explain-reset" }));
+  await until(
+    () => {
+      const last = driverSeen.filter((m) => m.type === "auto.open.state").at(-1);
+      return last?.enabled === true && !last?.mutedDay;
+    },
+    5000,
+    "reset A layer",
+  );
+
   // 开关 1：enabled true -> false -> true
   const sw1 = page2.locator(`${panelSel} [data-ao-row='enabled'] .st-switch`);
   await sw1.click();
@@ -238,8 +277,8 @@ try {
   );
   check(
     st.enabled === false &&
-      (await page2.locator(`${panelSel} [data-ao-row='enabled'] .ao-set-sub`).innerText()) === "已关闭自动打开浏览器。",
-    "行 1 开关关闭后桥端 enabled=false 且副行显示已关闭",
+      (await page2.locator(`${panelSel} [data-ao-row='enabled'] .ao-set-sub`).innerText()) === "已永久关闭。",
+    "行 1 开关关闭后桥端 enabled=false 且副行显示已永久关闭",
   );
   await sw1.click();
   st = await until(
@@ -309,7 +348,143 @@ try {
     st.explainNever === false && st.explainMutedDay === null,
     "行 3「恢复首次说明提示」清 explainNever 与 explainMutedDay",
   );
+  await page2.keyboard.press("Escape").catch(() => {});
   await page2.close();
+
+  console.log("4. 深链弹窗：Esc / 今日不再打开 / 永久关闭 的配置语义");
+  driver.send(JSON.stringify({ type: "auto.open.set", enabled: true, action: "resume-today" }));
+  driver.send(JSON.stringify({ type: "auto.open.set", action: "explain-reset" }));
+  await until(
+    () => {
+      const last = driverSeen.filter((m) => m.type === "auto.open.state").at(-1);
+      return (
+        last?.enabled === true &&
+        last?.mutedDay === null &&
+        last?.explainNever === false &&
+        last?.explainMutedDay === null
+      );
+    },
+    5000,
+    "clean A/B state before section 4",
+  );
+  const t4 = await makeApproval("4");
+  const page4 = await openDeepLink(t4.itemId, t4.sessionId);
+  await page4.waitForSelector(".ao-box", { state: "visible", timeout: 15000 });
+  await page4.keyboard.press("Escape");
+  await page4.waitForSelector(".ao-box", { state: "detached", timeout: 5000 });
+  st = await getAutoOpenState(driver, driverSeen, driverSeen.length);
+  check(
+    st.enabled === true && st.explainNever === false && st.mutedDay === null && st.explainMutedDay === null,
+    "按 Esc 关闭弹窗后 enabled/explainNever/mutedDay/explainMutedDay 均不变",
+  );
+
+  // 再开一次同目标深链（itemId 仍挂着）测「今日不再打开」
+  await page4.goto(`${BASE}/?autoOpen=${encodeURIComponent(t4.itemId)}#/s/${encodeURIComponent(t4.sessionId)}`);
+  await page4.waitForSelector(".ao-box", { state: "visible", timeout: 15000 });
+  await page4.getByRole("button", { name: "今日不再打开", exact: true }).click();
+  await page4.waitForSelector(".ao-box", { state: "detached", timeout: 5000 });
+  st = await getAutoOpenState(driver, driverSeen, driverSeen.length);
+  check(
+    st.mutedDay === st.today && st.explainMutedDay === null,
+    "「今日不再打开」写 mutedDay=today 且不动 explainMutedDay",
+  );
+
+  // c. 设置里点「立即恢复今日自动打开」→ mutedDay 变回 null
+  await page4.locator("button.set-btn[data-act='look']").click();
+  await page4.waitForSelector(".display-sheet", { state: "visible", timeout: 10000 });
+  await page4.locator(".display-sheet .st-tabs__btn[data-tab='look']").click();
+  await page4.locator(".display-sheet .st-nav__item[data-sec='chat']").click();
+  await page4.locator(`${panelSel} [data-ao-action='resume-today']`).waitFor({ state: "visible", timeout: 5000 });
+  await page4.locator(`${panelSel} [data-ao-action='resume-today']`).click();
+  st = await until(
+    async () => {
+      const s = await getAutoOpenState(driver, driverSeen, driverSeen.length);
+      return s.mutedDay === null ? s : null;
+    },
+    5000,
+    "resume-today from settings",
+  );
+  check(st.mutedDay === null, "设置面板「立即恢复今日自动打开」把 mutedDay 恢复为 null");
+  await page4.keyboard.press("Escape");
+  await page4
+    .locator(".display-sheet")
+    .waitFor({ state: "hidden", timeout: 5000 })
+    .catch(() => {});
+
+  // d. 打开弹窗 → 点「永久关闭」→ enabled === false，随后恢复 enabled: true
+  await page4.goto(`${BASE}/?autoOpen=${encodeURIComponent(t4.itemId)}#/s/${encodeURIComponent(t4.sessionId)}`);
+  await page4.waitForSelector(".ao-box", { state: "visible", timeout: 15000 });
+  await page4.getByRole("button", { name: "永久关闭", exact: true }).click();
+  await page4.waitForSelector(".ao-box", { state: "detached", timeout: 5000 });
+  st = await getAutoOpenState(driver, driverSeen, driverSeen.length);
+  check(st.enabled === false, "「永久关闭」把 enabled 写为 false");
+  driver.send(JSON.stringify({ type: "auto.open.set", enabled: true }));
+  await until(
+    () => driverSeen.filter((m) => m.type === "auto.open.state").at(-1)?.enabled === true,
+    5000,
+    "enabled back true",
+  );
+
+  console.log("5. 待答移除自动关弹窗 + 420px / 1.5 倍字号下主按钮与底栏可见");
+  const t5 = await makeApproval("5");
+  const page5 = await openDeepLink(t5.itemId, t5.sessionId);
+  await page5.waitForSelector(".ao-box", { state: "visible", timeout: 15000 });
+  // 目标 approval 被应答移除 → 桥广播 approval.remove → 弹窗自动关闭（先 stepup 解锁敏感操作）
+  driver.send(
+    JSON.stringify({ type: "stepup", passphrase: fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim() }),
+  );
+  await until(() => driverSeen.some((m) => m.type === "stepup-ok"), 5000, "stepup-ok");
+  driver.send(JSON.stringify({ type: "approve", sessionId: t5.sessionId, approvalId: t5.itemId, decision: "reject" }));
+  await page5.waitForSelector(".ao-box", { state: "detached", timeout: 8000 });
+  check(true, "弹窗开着时目标 approval 被移除，弹窗自动关闭");
+
+  // f. 420px 窄视口 + --ui-scale 1.5：主按钮与底栏 boundingBox 在视口内
+  const narrowCtx = await browser.newContext({ viewport: { width: 420, height: 800 }, locale: "zh-CN" });
+  const [ckN, ckV] = cookie.split("=");
+  await narrowCtx.addCookies([{ name: ckN ?? "", value: ckV ?? "", domain: "127.0.0.1", path: "/" }]);
+  const narrowPage = await narrowCtx.newPage();
+  // 关掉自动解释以免干扰直接测弹窗可见性：先用 explainMutedDay 关掉弹窗，改用页面里手动检查样式布局？
+  // 直接深链真实弹窗测更真实：重新打开 B 层并造一个新 approval
+  driver.send(JSON.stringify({ type: "auto.open.set", action: "explain-reset" }));
+  await until(
+    () => driverSeen.filter((m) => m.type === "auto.open.state").at(-1)?.explainNever === false,
+    5000,
+    "explain on",
+  );
+  const t6 = await makeApproval("6");
+  await narrowPage.goto(`${BASE}/?autoOpen=${encodeURIComponent(t6.itemId)}#/s/${encodeURIComponent(t6.sessionId)}`);
+  await narrowPage.waitForSelector(".ao-box", { state: "visible", timeout: 15000 });
+  await narrowPage.waitForTimeout(300);
+  const checkBoxInViewport = async (p, label) => {
+    const boxes = await p.evaluate(() => {
+      const rect = (sel) => {
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        return r ? { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right } : null;
+      };
+      return {
+        box: rect(".ao-box"),
+        foot: rect(".ao-foot"),
+        primary: rect(".ao-primary"),
+        vw: innerWidth,
+        vh: innerHeight,
+      };
+    });
+    const ok =
+      boxes.primary &&
+      boxes.foot &&
+      boxes.primary.w > 0 &&
+      boxes.foot.h > 0 &&
+      boxes.primary.y >= 0 &&
+      boxes.primary.bottom <= boxes.vh &&
+      boxes.foot.bottom <= boxes.vh &&
+      boxes.primary.right <= boxes.vw + 1;
+    check(ok, label, JSON.stringify(boxes.primary));
+  };
+  await checkBoxInViewport(narrowPage, "420px 窄视口下 .ao-primary 与 .ao-foot 底栏完整在视口内");
+  await narrowPage.evaluate(() => document.documentElement.style.setProperty("--ui-scale", "1.5"));
+  await narrowPage.waitForTimeout(200);
+  await checkBoxInViewport(narrowPage, "420px 视口 + --ui-scale=1.5 下 .ao-primary 与底栏仍可见");
+  await narrowCtx.close();
 } catch (err) {
   failed += 1;
   console.error("FATAL", err, "\nbridge tail:\n", bridgeLog.slice(-2000));

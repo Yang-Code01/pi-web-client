@@ -34,8 +34,11 @@ export function registerAutoOpenSettingsRenderer(
       const root = document.createElement("section");
       root.className = "ao-settings";
       panel.append(root);
-      current(root, context);
-      mounted.set(panel, () => root.remove());
+      const cleanup = current(root, context);
+      mounted.set(panel, () => {
+        if (typeof cleanup === "function") cleanup();
+        root.remove();
+      });
     }
   };
 

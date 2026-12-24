@@ -276,11 +276,18 @@ try {
     () =>
       actions()
         .slice(markE)
-        .some((r) => r.t === "open"),
+        .some((r) => r.t === "open" || (r.t === "focus" && r.sessionId === sidE)),
     10000,
-    "openPage despite tunnel present",
+    "openPage or focus despite tunnel present",
   );
-  check(true, "只有隧道页面 presence active=true 不会阻止本机自动呼出");
+  const afterE = actions().slice(markE);
+  const newOpenE = afterE.filter((r) => r.t === "open" && typeof r.url === "string" && r.url.includes(sidE));
+  const newFocusE = afterE.filter((r) => r.t === "focus" && r.sessionId === sidE);
+  check(
+    newOpenE.length + newFocusE.length > 0,
+    "只有隧道页面 presence active=true 不会阻止本机自动呼出（有新增 focus/open 记录）",
+    `focus=${newFocusE.length} open=${newOpenE.length}`,
+  );
 
   console.log("6. 配置持久化重启保留 + PI_WEB_AUTO_OPEN=0 强制禁用");
   c1b.send({ type: "auto.open.set", action: "explain-never" });
@@ -299,6 +306,13 @@ try {
     stRestart.enabled === false && stRestart.explainNever === true,
     "重启后 enabled=false 与 explainNever=true 均保留",
   );
+  // 先把 enabled 恢复为 true 落盘，确保下一步测的是 PI_WEB_AUTO_OPEN=0 本身而非持久化的 false
+  c2.send({ type: "auto.open.set", enabled: true });
+  await c2.waitFor(
+    (m) => m.type === "auto.open.state" && m.enabled === true,
+    5000,
+    "restore enabled=true before forced test",
+  );
   c2.ws.close();
   await stopBridge();
 
@@ -307,8 +321,8 @@ try {
   c3.send({ type: "auto.open.get" });
   const stForced = await c3.waitFor((m) => m.type === "auto.open.state", 5000, "forced snapshot");
   check(
-    stForced.enabled === false && stForced.effectiveEnabled === false,
-    "PI_WEB_AUTO_OPEN=0 时 effectiveEnabled 强制 false",
+    stForced.enabled === true && stForced.effectiveEnabled === false,
+    "持久 enabled=true 时 PI_WEB_AUTO_OPEN=0 强制 effectiveEnabled=false",
   );
   c3.ws.close();
   await stopBridge();

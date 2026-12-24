@@ -27,6 +27,7 @@ export interface DialogOptions {
   summary: ExplainSummary;
   onAction: (choice: string) => void;
   onClose: () => void;
+  returnFocus?: HTMLElement | null;
 }
 
 export interface ExplainDialogHandle {
@@ -177,7 +178,8 @@ export function openExplainDialog(opts: DialogOptions): ExplainDialogHandle {
     offEsc();
     dom.scrim.remove();
     opts.onClose();
-    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    const target = opts.returnFocus ?? previousFocus;
+    if (target?.isConnected) target.focus({ preventScroll: true });
   };
   const offEsc = pushEscLayer({ el: dom.box, onEsc: close });
   const handle: ExplainDialogHandle = {

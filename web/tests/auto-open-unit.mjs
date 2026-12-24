@@ -9,7 +9,7 @@ import {
   parseAutoOpenState,
 } from "../src/auto-open-model.ts";
 
-test("parseAutoOpenState supports flat and nested config and computes effective flags", () => {
+test("parseAutoOpenState parses flat bridge snapshot and computes fallback effective flags", () => {
   const flat = parseAutoOpenState({
     type: "auto.open.state",
     enabled: true,
@@ -30,14 +30,17 @@ test("parseAutoOpenState supports flat and nested config and computes effective 
     today: "2026-03-01",
   });
 
-  const nested = parseAutoOpenState({
+  const computed = parseAutoOpenState({
     type: "auto.open.state",
-    config: { enabled: true, mutedDay: "2026-03-01", explainNever: false, explainMutedDay: "2026-02-28" },
+    enabled: true,
+    mutedDay: "2026-03-01",
+    explainNever: false,
+    explainMutedDay: "2026-02-28",
     today: "2026-03-01",
   });
-  assert.equal(nested?.effectiveEnabled, false);
-  assert.equal(nested?.effectiveExplain, true);
-  assert.equal(nested?.mutedDay, "2026-03-01");
+  assert.equal(computed?.effectiveEnabled, false);
+  assert.equal(computed?.effectiveExplain, true);
+  assert.equal(computed?.mutedDay, "2026-03-01");
 
   const explainOff = parseAutoOpenState({
     type: "auto.open.state",
@@ -162,17 +165,41 @@ test("evaluateLanding distinguishes found, quiet-answer, gone and timeout", () =
   };
   assert.deepEqual(evaluateLanding(base), { action: "land", itemId: "i1" });
 
+  // 目标已答（快照到了但 itemId 不在队列）：立即 quiet，不等 8 秒
+  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawItem: false, sawSnapshot: true, elapsedMs: 300 }), {
+    action: "quiet",
+  });
+  // sawItem=true 随后 itemId 从队列消失：quiet
   assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawItem: true, sawSnapshot: false }), { action: "quiet" });
-  assert.deepEqual(evaluateLanding({ ...base, queueIds: ["other"], sawSnapshot: true }), { action: "quiet" });
+  // sawItem=true 且用户中途切去别的会话：quiet 不打扰
+  assert.deepEqual(
+    evaluateLanding({ ...base, currentId: "other", queueIds: ["i1"], sawItem: true, sawSnapshot: true }),
+    { action: "quiet" },
+  );
+  // 还在去目标会话的路上（sawItem=false, currentId=other）：继续 wait
   assert.deepEqual(evaluateLanding({ ...base, currentId: "other", queueIds: ["i1"] }), { action: "wait" });
   assert.deepEqual(evaluateLanding({ ...base, sessionGone: true }), { action: "fallback" });
-  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: null, elapsedMs: 8100 }), {
+  // 从未进入目标会话（sawSnapshot=false）且超过 8 秒：fallback 回首页
+  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: null, elapsedMs: 9000 }), {
     action: "fallback",
   });
-  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: "s1", elapsedMs: 8100 }), {
-    action: "fallback",
-  });
-  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: "s1", elapsedMs: 1000 }), {
+  assert.deepEqual(
+    evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: "other", elapsedMs: 9000 }),
+    {
+      action: "fallback",
+    },
+  );
+  assert.deepEqual(
+    evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: "other", elapsedMs: 3000 }),
+    {
+      action: "wait",
+    },
+  );
+  // 深链首帧快照漏接：currentId 已到目标会话，1500ms 初始宽限内 wait，超过宽限 quiet（不回首页）
+  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: "s1", elapsedMs: 1200 }), {
     action: "wait",
+  });
+  assert.deepEqual(evaluateLanding({ ...base, queueIds: [], sawSnapshot: false, currentId: "s1", elapsedMs: 2000 }), {
+    action: "quiet",
   });
 });

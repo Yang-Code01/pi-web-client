@@ -2,16 +2,9 @@
  * 待答自动呼出（#1119 / #1115 M-AO5）前端纯逻辑：帧解析、深链清理、摘要与落地判定。
  * 不碰 DOM / WebSocket，便于 `node --experimental-strip-types` 直接单测。
  */
+import { localDay, type AutoOpenSetPatch, type AutoOpenStateSnapshot } from "../../bridge/src/auto-open-protocol.ts";
 
-export interface AutoOpenState {
-  enabled: boolean;
-  mutedDay: string | null;
-  explainNever: boolean;
-  explainMutedDay: string | null;
-  effectiveEnabled: boolean;
-  effectiveExplain: boolean;
-  today: string;
-}
+export type AutoOpenState = AutoOpenStateSnapshot;
 
 export interface AutoOpenShow {
   sessionId: string;
@@ -22,12 +15,7 @@ export interface AutoOpenShow {
   questionCount?: number;
 }
 
-export interface AutoOpenActionMsg {
-  type: "auto.open.set";
-  enabled?: boolean;
-  action?:
-    "mute-today" | "resume-today" | "explain-mute-today" | "explain-never" | "explain-resume-today" | "explain-reset";
-}
+export type AutoOpenActionMsg = { type: "auto.open.set" } & AutoOpenSetPatch;
 
 export interface DeepLinkTarget {
   itemId: string;
@@ -78,7 +66,8 @@ export interface LandingInput {
 export type LandingDecision =
   { action: "land"; itemId: string } | { action: "quiet" } | { action: "fallback" } | { action: "wait" };
 
-export const LANDING_TIMEOUT_MS = 8000;
+const LANDING_TIMEOUT_MS = 8000;
+const LANDING_INITIAL_GRACE_MS = 1500;
 
 export interface AutoOpenHost {
   send(msg: unknown): void;
@@ -96,59 +85,24 @@ function recordOf(raw: unknown): Record<string, unknown> | null {
   return raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
 }
 
-function pickBool(
-  primary: Record<string, unknown>,
-  fallback: Record<string, unknown>,
-  key: string,
-  def: boolean,
-): boolean {
-  if (typeof primary[key] === "boolean") return primary[key] === true;
-  return typeof fallback[key] === "boolean" ? fallback[key] === true : def;
-}
-
-function pickDay(cfg: Record<string, unknown>, top: Record<string, unknown>, key: string): string | null {
-  const c = cfg[key];
-  if (typeof c === "string" && c) return c;
-  const t = top[key];
-  return typeof t === "string" && t ? t : null;
-}
-
-function pickDerived(
-  top: Record<string, unknown>,
-  cfg: Record<string, unknown>,
-  key: string,
-  computed: boolean,
-): boolean {
-  if (typeof top[key] === "boolean") return top[key] === true;
-  if (typeof cfg[key] === "boolean") return cfg[key] === true;
-  return computed;
-}
-
-export function localDayString(now: Date): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** 兼容 `auto.open.state` 平铺与 `config` 嵌套两种快照形状。 */
+/** 按桥平铺的 `auto.open.state` 快照解析。 */
 export function parseAutoOpenState(raw: unknown): AutoOpenState | null {
   const top = recordOf(raw);
   if (top?.type !== "auto.open.state") return null;
-  const cfg = recordOf(top.config) ?? top;
-  const enabled = pickBool(cfg, top, "enabled", true);
-  const mutedDay = pickDay(cfg, top, "mutedDay");
-  const explainNever = pickBool(cfg, top, "explainNever", false);
-  const explainMutedDay = pickDay(cfg, top, "explainMutedDay");
-  const rawToday = typeof top.today === "string" && top.today ? top.today : cfg.today;
-  const today = typeof rawToday === "string" && rawToday ? rawToday : localDayString(new Date());
+  const enabled = top.enabled !== false;
+  const day = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  const mutedDay = day(top.mutedDay);
+  const explainNever = top.explainNever === true;
+  const explainMutedDay = day(top.explainMutedDay);
+  const today = typeof top.today === "string" && top.today ? top.today : localDay(Date.now());
   return {
     enabled,
     mutedDay,
     explainNever,
     explainMutedDay,
-    effectiveEnabled: pickDerived(top, cfg, "effectiveEnabled", enabled && mutedDay !== today),
-    effectiveExplain: pickDerived(top, cfg, "effectiveExplain", !explainNever && explainMutedDay !== today),
+    effectiveEnabled: typeof top.effectiveEnabled === "boolean" ? top.effectiveEnabled : enabled && mutedDay !== today,
+    effectiveExplain:
+      typeof top.effectiveExplain === "boolean" ? top.effectiveExplain : !explainNever && explainMutedDay !== today,
     today,
   };
 }
@@ -222,8 +176,14 @@ export function evaluateLanding(input: LandingInput): LandingDecision {
   if (input.sessionGone) return { action: "fallback" };
   const here = input.currentId === input.sessionId;
   if (here && input.queueIds.includes(input.itemId)) return { action: "land", itemId: input.itemId };
-  if (here && (input.sawItem || input.sawSnapshot)) return { action: "quiet" };
-  if (input.elapsedMs >= LANDING_TIMEOUT_MS) return { action: "fallback" };
+  // 已到目标会话且收到快照却不见 itemId：目标已被答掉或从未有过，立即安静留在当前会话（不等超时）。
+  if (here && (input.sawSnapshot || input.sawItem)) return { action: "quiet" };
+  // 见过目标后用户自己切到别的会话：不打扰。
+  if (!here && input.sawItem) return { action: "quiet" };
+  // 深链首帧快照可能先于 init 漏接：currentId 已在目标会话时给 1.5s 队列同步宽限，仍无 itemId 则安静留下。
+  if (here && input.elapsedMs >= LANDING_INITIAL_GRACE_MS) return { action: "quiet" };
+  // 8 秒超时回退只留给从未进入目标会话（currentId !== sessionId）。
+  if (!here && input.elapsedMs >= LANDING_TIMEOUT_MS) return { action: "fallback" };
   return { action: "wait" };
 }
 

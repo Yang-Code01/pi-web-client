@@ -7422,9 +7422,10 @@ export const en: Dict = {
   "当没有本机页面正被看着时，会话里出现问卷 / 审批就自动把浏览器带过来。":
     "When no local page is being watched, automatically brings the browser forward when a questionnaire or approval appears.",
   需要回答或批准时自动打开页面: "Open the page automatically when a question or approval needs you",
-  "已关闭自动打开浏览器。": "Automatic browser opening is off.",
+  "已永久关闭。": "Permanently off.",
+  "已永久关闭；今日临时关闭也同时生效中。": "Permanently off; today's temporary mute is also active.",
   "当前生效中：满足条件时会自动呼出。": "Active now: will call the browser forward when conditions are met.",
-  "今日临时关闭中。": "Temporarily off for today.",
+  "今日临时关闭中：今天不会自动呼出。": "Temporarily off today: will not call the page automatically today.",
   "今日临时关闭中：今天不会再自动打开浏览器，明天自动恢复。":
     "Temporarily off today: the browser will not open automatically again today and will resume tomorrow.",
   立即恢复今日自动打开: "Resume auto-opening today",

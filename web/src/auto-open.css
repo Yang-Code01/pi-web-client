@@ -14,8 +14,7 @@
 
 .ao-box {
   box-sizing: border-box;
-  width: 460px;
-  max-width: calc(var(--vw1) * 92);
+  width: min(460px, calc(var(--vw1) * 92));
   max-height: calc(var(--vh1) * 84);
   display: flex;
   flex-direction: column;
@@ -32,6 +31,7 @@
 .ao-body {
   padding: 20px 22px 16px;
   min-height: 0;
+  overflow: auto;
 }
 
 .ao-top {
@@ -202,13 +202,8 @@
   background: var(--panel-2);
 }
 
-.ao-btn:focus-visible,
-.ao-close:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .ao-foot {
+  flex: none;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -242,11 +237,6 @@
 
 .ao-primary:hover {
   background: var(--accent-hover);
-}
-
-.ao-primary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 @container (max-width: 430px) {

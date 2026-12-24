@@ -104,8 +104,8 @@ function paintPanel(refs: PanelRefs, s: ReturnType<AutoOpenSettingsContext["getS
 }
 
 function statusLine1(enabled: boolean, mutedToday: boolean): string {
-  if (!enabled) return tr("已关闭自动打开浏览器。");
-  if (mutedToday) return tr("今日临时关闭中。");
+  if (!enabled) return mutedToday ? tr("已永久关闭；今日临时关闭也同时生效中。") : tr("已永久关闭。");
+  if (mutedToday) return tr("今日临时关闭中：今天不会自动呼出。");
   return tr("当前生效中：满足条件时会自动呼出。");
 }
 
@@ -113,7 +113,7 @@ function statusLine2(explainNever: boolean): string {
   return explainNever ? tr("已关闭原因说明（自动打开仍开启）。") : tr("今日暂停原因说明（明天自动恢复）。");
 }
 
-export function renderAutoOpenSettingsPanel(root: HTMLElement, ctx: AutoOpenSettingsContext): void {
+export function renderAutoOpenSettingsPanel(root: HTMLElement, ctx: AutoOpenSettingsContext): () => void {
   root.replaceChildren();
   root.dataset.aoBound = "1";
   const send: SendSet = (msg) => ctx.send({ type: "auto.open.set", ...msg });
@@ -158,17 +158,16 @@ export function renderAutoOpenSettingsPanel(root: HTMLElement, ctx: AutoOpenSett
   const offState = ctx.onState((s) => paintPanel(refs, s, pub));
   paintPanel(refs, ctx.getState(), pub);
   ctx.sendGet();
+  let disposed = false;
   void isPublicPage().then((isPub) => {
-    if (!root.isConnected) return;
+    if (disposed || !root.isConnected) return;
     pub = isPub;
     paintPanel(refs, ctx.getState(), pub);
   });
 
-  const guard = new MutationObserver(() => {
-    if (!root.isConnected) {
-      offState();
-      guard.disconnect();
-    }
-  });
-  guard.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    offState();
+  };
 }
