@@ -7,11 +7,13 @@
  * - `-CaptureNow`：立刻弹 overlay 截一次（「试一下」按钮用）；
  * - `-Rect x,y,w,h`：非交互截固定区域（真机探针用）。
  * 常驻模式下桥可通过命名管道（环境变量 `PWC_SHOT_PIPE`）发 `capture\n` 触发一次框选，不必另起进程。
- * 截完按长边 ≤ 2048 / JPEG 0.86 压好，POST 回桥的回环口；桥回 `focus:true` 时优先把标题前缀为
- * `PWC_SHOT_FOCUS_TITLE`（缺省 ` · pi`）的窗口拉到前台，找不到窗口则回调 `/api/scratch-shot/focus-miss` 让桥开深链。
+ * 截完按长边 ≤ 2048 / JPEG 0.86 压好，POST 回桥的回环口；桥回 `focus:true` 时优先把标题匹配 pi 的浏览器窗口
+ * 拉到前台（`IsPiWindowTitle`：容忍 Edge 的 profile 名、零宽字符与 ` and N more pages` 后缀），找不到窗口则回调
+ * `/api/scratch-shot/focus-miss`——桥只会给它一个没连着本机页面时才开深链（有页面时推送帧已经打开随手问）。
  * 父进程（`PWC_SHOT_PARENT`）消失时 1.5 秒内强杀自身进程，不留孤儿。
  */
 import { SCRATCH_PICKER_CSHARP } from "./scratch-shot-picker-csharp.ts";
+import { SCRATCH_WINDOW_MATCH_CSHARP } from "./scratch-shot-window-match-csharp.ts";
 
 export const SCRATCH_SHOT_HELPER_SCRIPT = String.raw`param(
   [switch]$CaptureNow,
@@ -76,7 +78,6 @@ public static class PwcShot
     static int oneShotExit = 0;
     static List<OverlayForm> overlays = new List<OverlayForm>();
     static System.Threading.Timer parentWatchTimer = null;
-    static readonly string[] BrowserSuffixes = { " - Google Chrome", "- Google Chrome", " - Microsoft Edge", "- Microsoft Edge", " — Mozilla Firefox", " - Mozilla Firefox", "- Mozilla Firefox", " - Brave", "- Brave", " - Chromium", " - Vivaldi", " - Opera", " - Arc" };
 
     public static int Run(bool captureNow, string rect)
     {
@@ -491,29 +492,12 @@ public static class PwcShot
         catch { return false; }
     }
 
-    static string StripBrowserSuffix(string raw)
-    {
-        string t = raw.Trim();
-        foreach (string suffix in BrowserSuffixes)
-        {
-            if (t.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            {
-                t = t.Substring(0, t.Length - suffix.Length).TrimEnd();
-                break;
-            }
-        }
-        return t;
-    }
-
     static bool IsPiPageWindow(IntPtr hWnd)
     {
         if (!IsWindowVisible(hWnd) || !IsBrowserWindow(hWnd)) return false;
         StringBuilder sb = new StringBuilder(512);
         GetWindowText(hWnd, sb, sb.Capacity);
-        string want = focusTitle.Trim();
-        string title = StripBrowserSuffix(sb.ToString());
-        if (want.Length > 0 && title.StartsWith(want, StringComparison.OrdinalIgnoreCase)) return true;
-        return title == "pi" || title.EndsWith(" · pi", StringComparison.Ordinal) || title.EndsWith("· pi", StringComparison.Ordinal);
+        return IsPiWindowTitle(sb.ToString(), focusTitle);
     }
 
     static bool FocusBrowserWindow()
@@ -783,6 +767,7 @@ public static class PwcShot
             base.Dispose(disposing);
         }
     }
+${SCRATCH_WINDOW_MATCH_CSHARP}
 ${SCRATCH_PICKER_CSHARP}
 }
 '@
