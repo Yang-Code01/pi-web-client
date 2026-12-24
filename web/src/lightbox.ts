@@ -11,6 +11,13 @@ import { createEl as el } from "./chat.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
 import { tr } from "./i18n/index.ts";
 
+let activeClose: (() => void) | null = null;
+
+/** 关掉当前灯箱（没开是 no-op）：快捷键「先关掉压住它的层」用。 */
+export function closeImageLightbox(): void {
+  activeClose?.();
+}
+
 export function openImageLightbox(src: string, alt = ""): void {
   if (!src) return;
   const back = el("div", "image-view");
@@ -24,8 +31,10 @@ export function openImageLightbox(src: string, alt = ""): void {
   const popEsc = pushEscLayer({ onEsc: () => shut() });
   const shut = (): void => {
     popEsc();
+    if (activeClose === shut) activeClose = null;
     retireOverlay(back);
   };
+  activeClose = shut;
   close.onclick = shut;
   back.append(img, close);
   // 灯箱是「点遮罩不关」的唯一例外（D437）：看图点黑底退出最自然，误触也不丢东西。

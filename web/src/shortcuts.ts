@@ -51,7 +51,7 @@ function saveStored(keys: Record<ShortcutActionId, string>): void {
 export interface ShortcutsHost {
   readonly chat: ChatView;
   closeSheet: () => void;
-  runAction: (id: ShortcutActionId) => void;
+  runShortcut: (id: ShortcutActionId) => void;
   setSheet: (back: HTMLElement) => void;
   sheetKind: SheetKind | null;
   withdrawBoot: () => void;
@@ -133,7 +133,7 @@ export class Shortcuts implements ShortcutBoardApi {
         if (typing && !comboHasCommandModifier(combo)) return;
         ev.preventDefault();
         ev.stopPropagation();
-        this.host.runAction(act);
+        this.host.runShortcut(act);
       },
       true,
     );

@@ -9,7 +9,7 @@
  * 所以「量出来」和「写进去」都要过面板的那一份。
  */
 
-import { clampNum, dragFloat } from "./floatwin";
+import { clampNum, dragFloat } from "./floatwin.ts";
 import { tr } from "./i18n/index.ts";
 
 /** `pi.dialogGeom` 里一条记录（与 `dialoggeom.ts` 的 `Geom` 同形）。 */

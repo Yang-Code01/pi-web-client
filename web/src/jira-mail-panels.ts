@@ -48,6 +48,15 @@ export class JiraMailPanels {
     this.mail.open();
   }
 
+  /** 关掉开着的那扇（没开就是 no-op）：快捷键开 ↔ 关与「先关掉压住它的层」用。 */
+  closeJira(): void {
+    this.jira?.close();
+  }
+
+  closeMail(): void {
+    this.mail?.close();
+  }
+
   refreshLang(): void {
     this.jira?.refreshLang();
     this.mail?.refreshLang();

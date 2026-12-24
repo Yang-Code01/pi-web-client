@@ -255,14 +255,60 @@ try {
   );
   log("combo still fires after reload:", await page.locator(".sheet .sheet-title").first().innerText());
   await page.screenshot({ path: path.join(OUT, "2-fired.png") });
+  // 快捷键是开 ↔ 关：第二下关掉、第三下再打开。
+  await page.keyboard.press("Control+Shift+Y");
+  await until(
+    async () => (await page.locator(".new-sheet").count()) === 0,
+    4000,
+    "new-session sheet closed on 2nd press",
+  );
+  await page.keyboard.press("Control+Shift+Y");
+  await until(
+    async () => (await page.locator(".new-sheet").count()) > 0,
+    4000,
+    "new-session sheet reopened on 3rd press",
+  );
   await page.keyboard.press("Escape");
   await sleep(250);
+
+  // 设置（默认 Ctrl+,）：开 → 停在别的页签时先切回「外观」→ 再按关 → 再按开。
+  await page.keyboard.press("Control+Comma");
+  await until(async () => (await page.locator(".display-sheet").count()) > 0, 4000, "settings from shortcut");
+  await page.locator(".display-sheet .st-tabs__btn", { hasText: "连接与设置" }).click();
+  await sleep(200);
+  await page.keyboard.press("Control+Comma");
+  await sleep(250);
+  assert(
+    (await page.locator(".display-sheet").count()) > 0,
+    "settings stays open when the shortcut switches back to 外观",
+  );
+  const lookTab = await page.locator(".display-sheet .st-tabs__btn.on").getAttribute("data-tab");
+  assert(lookTab === "look", `look shortcut switched to 外观 tab (got ${lookTab})`);
+  const savedTab = await page.evaluate(() => JSON.parse(localStorage.getItem("pi.prefs") ?? "{}").settingsTab);
+  assert(savedTab === "conn", `shortcut switch must not overwrite the gear's remembered tab (got ${savedTab})`);
+  await page.keyboard.press("Control+Comma");
+  await until(async () => (await page.locator(".display-sheet").count()) === 0, 4000, "settings closed on 2nd press");
+  await page.keyboard.press("Control+Comma");
+  await until(async () => (await page.locator(".display-sheet").count()) > 0, 4000, "settings reopened on 3rd press");
+  await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
+  await until(async () => (await page.locator(".display-sheet").count()) === 0, 3000, "settings closed by button");
+  await page.locator('.icon-btn[data-act="look"]').click();
+  await until(async () => (await page.locator(".display-sheet").count()) > 0, 4000, "settings reopened by gear");
+  const gearTab = await page.locator(".display-sheet .st-tabs__btn.on").getAttribute("data-tab");
+  assert(gearTab === "conn", `gear still opens its remembered tab (got ${gearTab})`);
+  await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
+  await until(async () => (await page.locator(".display-sheet").count()) === 0, 3000, "settings closed by gear test");
 
   // ---- 设置 →「主题与强调色」的「快捷键」分组键位板 ----
   const openTheme = async () => {
     if (!(await page.locator(".display-sheet").count())) {
       await page.locator('.icon-btn[data-act="look"]').click();
       await page.waitForSelector(".display-sheet", { timeout: 5000 });
+    }
+    // 外观页签不一定已选中（齿轮记的是上次页签；上面的快捷键测试把它留在了「连接与设置」）。
+    if (!(await page.locator('.display-sheet .st-tabs__btn.on[data-tab="look"]').count())) {
+      await page.locator('.display-sheet .st-tabs__btn[data-tab="look"]').click();
+      await sleep(200);
     }
     const nav = page.locator(".display-sheet .st-nav__item", { hasText: "主题与强调色" });
     if (!(await page.locator(".display-sheet .st-nav__item.on", { hasText: "主题与强调色" }).count())) {
@@ -287,7 +333,7 @@ try {
   await tile("scratch").click();
   await until(async () => (await tile("scratch").innerText()).includes("按下组合键"), 3000, "scratch capture");
   await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
-  await sleep(200);
+  await until(async () => (await page.locator(".display-sheet").count()) === 0, 3000, "settings drawer closed");
   await page.keyboard.press("Control+Shift+Q");
   await openTheme();
   await until(async () => board.isVisible(), 3000, "board reopened");
@@ -338,17 +384,80 @@ try {
     3000,
     "sheet synced from board",
   );
+  const sheetRow = (id) => page.locator(`.keys-row[data-shortcut="${id}"]`);
+  for (const [id, combo] of [
+    ["manage", "Control+Shift+D"],
+    ["trash", "Control+Shift+E"],
+    ["scratch", "Control+Shift+W"],
+  ]) {
+    await sheetRow(id).locator(".keys-chip").click();
+    await until(async () => (await sheetRow(id).innerText()).includes("按下组合键"), 3000, `${id} capture`);
+    await page.keyboard.press(combo);
+    await until(
+      async () => (await sheetRow(id).innerText()).includes(combo.replace("Control", "Ctrl")),
+      3000,
+      `${id} bound`,
+    );
+  }
   await page.locator(".keys-sheet").getByRole("button", { name: "完成" }).click();
   await sleep(250);
 
-  // The new action's shortcut opens 内网通; pressing it again doesn't close it.
+  // 内网通：按一下开、再按关、第三下再开。
   await page.keyboard.press("Control+Shift+M");
   await until(async () => (await page.locator(".peer-sheet").count()) > 0, 4000, "peer sheet from shortcut");
   await page.keyboard.press("Control+Shift+M");
-  await sleep(300);
-  assert((await page.locator(".peer-sheet").count()) > 0, "peer sheet stays open on second press");
+  await until(async () => (await page.locator(".peer-sheet").count()) === 0, 4000, "peer sheet closed on 2nd press");
+  await page.keyboard.press("Control+Shift+M");
+  await until(async () => (await page.locator(".peer-sheet").count()) > 0, 4000, "peer sheet reopened on 3rd press");
   await page.keyboard.press("Escape");
   await sleep(250);
+
+  // 会话管理 / 垃圾箱共用一扇面板：停在列表按垃圾箱 = 切到垃圾箱（不关）；停在对应页再按才关。
+  await page.keyboard.press("Control+Shift+D");
+  await until(async () => (await page.locator(".mgr-sheet").count()) > 0, 4000, "manager from shortcut");
+  assert((await page.locator(".mgr-sheet .mgr-bin.on").count()) === 0, "manager opened on the list page");
+  await page.keyboard.press("Control+Shift+E");
+  await until(async () => (await page.locator(".mgr-sheet .mgr-bin.on").count()) > 0, 4000, "trash switches to bin");
+  assert((await page.locator(".mgr-sheet").count()) > 0, "manager stays open when switching to the bin");
+  await page.keyboard.press("Control+Shift+E");
+  await until(async () => (await page.locator(".mgr-sheet").count()) === 0, 4000, "trash closes on matching page");
+  await page.keyboard.press("Control+Shift+D");
+  await until(async () => (await page.locator(".mgr-sheet").count()) > 0, 4000, "manager reopened");
+  await page.keyboard.press("Control+Shift+D");
+  await until(async () => (await page.locator(".mgr-sheet").count()) === 0, 4000, "manager closed on 2nd press");
+
+  // 随手问（不挡页面的浮窗）：设置开着时按它先收掉压着的弹层再打开；再按关、第三下再开。
+  await page.keyboard.press("Control+Comma");
+  await until(async () => (await page.locator(".display-sheet").count()) > 0, 4000, "settings open before scratch");
+  await page.keyboard.press("Control+Shift+W");
+  await until(
+    async () => (await page.locator(".display-sheet").count()) === 0,
+    4000,
+    "settings closed by scratch open",
+  );
+  await until(
+    async () => (await page.locator(".scratch-back:not([hidden])").count()) > 0,
+    4000,
+    "scratch opened over settings",
+  );
+  await page.keyboard.press("Control+Shift+W");
+  await until(
+    async () => (await page.locator(".scratch-back:not([hidden])").count()) === 0,
+    4000,
+    "scratch closed on 2nd press",
+  );
+  await page.keyboard.press("Control+Shift+W");
+  await until(
+    async () => (await page.locator(".scratch-back:not([hidden])").count()) > 0,
+    4000,
+    "scratch reopened on 3rd press",
+  );
+  await page.keyboard.press("Control+Shift+W");
+  await until(
+    async () => (await page.locator(".scratch-back:not([hidden])").count()) === 0,
+    4000,
+    "scratch closed again",
+  );
 
   // 恢复默认 → 笔记 Ctrl+Shift+B、平台默认键回来，peer 变回未设置；全部清空 → 刷新后仍全空。
   await openTheme();
