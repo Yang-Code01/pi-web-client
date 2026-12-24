@@ -12282,7 +12282,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 深链兜底在浏览器完全关掉时可能新开标签（规格不做浏览器扩展自定义协议，列 Out of Scope）；置前匹配依赖浏览器窗口标题含实例前缀，多窗口同标题时取 Z 序首个。
 
-## D626 截屏选词窗在 windowsHide 下不可见：模态循环锁死热键与「试一下」（用户实测反馈）
+## D626 待答自动呼出改为默认关闭
+
+**决定。** 覆盖 D625 中「默认开启」的设定：将 `DEFAULT_AUTO_OPEN_CONFIG.enabled`（以及前端快照缺省值 `parseAutoOpenState` 与设置面板首次渲染回退值）从 `true` 改为 `false`，避免未主动开启的用户在问卷 / 审批出现时被突然拉回浏览器。B 层原因说明开关仍保持默认开启，用户手动打开 A 层后首次呼出仍会看到说明弹窗；已持久化到 `state/auto-open.json` 的用户选择不受影响。
+
+**验证。** `npm run test:auto-open`、`npm run typecheck` 及改动文件 eslint / prettier。
+
+## D627 截屏选词窗在 windowsHide 下不可见：模态循环锁死热键与「试一下」（用户实测反馈）
 
 **问题。** 打开「截图后选择提示词」后截图呼不出来、提示词选项也不弹。真机排查发现常驻助手（pid/窗口）里存在一个 `IsWindowVisible=false` 的「选择截图提示词」窗口：桥用 `windowsHide: true` 拉起 PowerShell 助手（隐藏控制台），Windows 会把进程**首次** `ShowWindow` 换成 `STARTUPINFO` 的 `SW_HIDE`，`PromptPickerForm.ShowDialog()` 里 WinForms 那次显示被吞掉 —— `Visible=true`（`VisibleChanged` / `Shown` 都触发）但窗口始终没有 `WS_VISIBLE`。模态循环已经在跑、`promptPicking` 一直为 true，此后热键走 `ActivateExistingPicker()`（对不可见窗无效）、「试一下」走管道也被同一把锁挡住，于是截屏与选词全都没反应；只能重启桥或关开开关换掉助手进程。
 
@@ -12294,4 +12300,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 探针会真实弹出遮罩并移动鼠标约 3 秒，只能手动在解锁的 Windows 桌面跑，不进 CI；WinForms 原生窗口在 `windowsHide` 进程里的首次显示被吞属于 Windows / WinForms 历史行为，不能靠改 `spawn` 选项（去掉 `windowsHide` 会闪 PowerShell 黑窗）解决。
 
-**验证。** `node probes/scratch-shot-picker.mjs` 修复前 FAIL、修复后 4 项全 ok；`npm run test:scratch-shot`；`npm run typecheck` / `npm run lint` / `npm run format:check`。
+**验证。** `node probes/scratch-shot-picker.mjs` 修复前 FAIL、修复后 9 项全 ok；`npm run test:scratch-shot`；`npm run typecheck` / `npm run lint` / `npm run format:check`。

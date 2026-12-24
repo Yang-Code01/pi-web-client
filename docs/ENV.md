@@ -108,7 +108,7 @@
 | `PI_WEB_BROWSER_WATCH` | `0` = 不盯着浏览器类调用做「疑似卡住」的软判定 | 开 |
 | `PI_WEB_REVIEW_SILENCE_MS` | 见上（评审那一节） | 90 秒 |
 | `PI_WEB_SCRATCH_SHOT_OPEN` | `0` = 截屏问在没有页面连着时不自动打开系统默认浏览器（测试 / 探针用） | 开 |
-| `PI_WEB_AUTO_OPEN` | `0` = 本次桥进程强制禁用「待答自动呼出浏览器」（问卷 / 审批出现时自动拉回页面） | 开 |
+| `PI_WEB_AUTO_OPEN` | `0` = 本次桥进程强制禁用「待答自动呼出浏览器」（功能开关本身默认关闭，开启后生效） | 不强制禁用 |
 | `PI_WEB_AUTO_OPEN_TEST_LOG` | 测试缝：非空时自动呼出的 `openPage` / `focusWindow` 不弹真窗口，只往该 JSONL 文件写记录（端到端测试用） | 空 |
 | `PI_WEB_AUTO_OPEN_TEST_CONTROL` | 测试缝：指向一个 JSON 控制文件（`{ focusResult?, focusDelayMs? }`），配合 `PI_WEB_AUTO_OPEN_TEST_LOG` 控制替身置前结果与延迟 | 空 |
 | `PI_WEB_PROCESS_TABLE_BIN` | 用一支 node 脚本顶掉进程表命令（测试用） | 平台命令 |

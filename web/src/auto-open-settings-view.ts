@@ -91,7 +91,7 @@ function buildCondRow(
 }
 
 function paintPanel(refs: PanelRefs, s: ReturnType<AutoOpenSettingsContext["getState"]>, publicOnly: boolean): void {
-  const enabled = s?.enabled ?? true;
+  const enabled = s?.enabled ?? false;
   const today = s?.today ?? "";
   const mutedToday = Boolean(s?.mutedDay && s.mutedDay === today);
   const explainNever = s?.explainNever ?? false;

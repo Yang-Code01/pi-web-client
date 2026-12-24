@@ -40,7 +40,7 @@
 - **首版只支持 Windows**（PowerShell 5.1 常驻助手：`RegisterHotKey` + WinForms 逐屏遮罩 + `CopyFromScreen`）。macOS 暂缓，粘贴 / 拖拽截图照旧可用；非 Windows 平台小浮层显示「仅 Windows」且开关禁用。桥与页面的助手协议已留成可替换的一层，以后接别的平台助手不用改界面。
 - 桌面助手随桥启停（无托盘、无开机自启）；桥退出 / 关掉开关就停（一次性助手也会一并收掉；常驻助手自己也盯着父进程 PID，桥意外没了会自退）。启动超时 15 秒报错，截屏失败（锁屏 BitBlt 失败、上传失败等）会回传并显示在状态提示里。它需要**有活动显示的交互桌面**：锁屏或无显示时会截不到（真机探针会提示重跑）。
 - 公网隧道连接只能读配置状态，改配置 / 「试一下」会被拒（提示需本机操作）；截屏推送帧只发给本机已登录页面。
-- 选词窗（`PromptPickerForm`）与遮罩（`OverlayForm`，覆盖一次性 `-CaptureNow`）的显示靠 `SetVisibleCore` 里补一次 `EnsureFormVisible(this)`（`!IsDisposed && Visible && IsHandleCreated && !IsWindowVisible(Handle)` 时显式 `ShowWindow(SW_SHOW)`）：桥用 `windowsHide: true` 拉起助手（隐藏控制台），Windows 会把进程**首次** `ShowWindow` 换成 `STARTUPINFO` 的 `SW_HIDE`，WinForms 的显示被吞掉后模态循环已跑起来、`promptPicking` 锁死 —— 表现为「截图呼不出来、选词选项也不弹、热键与『试一下』都没反应」。`ActivateExistingPicker` 也会先补显示并在句柄已创建时走 `BringToFront`（含 `SetForegroundWindow`）拉到前台（D626）。
+- 选词窗（`PromptPickerForm`）与遮罩（`OverlayForm`，覆盖一次性 `-CaptureNow`）的显示靠 `SetVisibleCore` 里补一次 `EnsureFormVisible(this)`（`!IsDisposed && Visible && IsHandleCreated && !IsWindowVisible(Handle)` 时显式 `ShowWindow(SW_SHOW)`）：桥用 `windowsHide: true` 拉起助手（隐藏控制台），Windows 会把进程**首次** `ShowWindow` 换成 `STARTUPINFO` 的 `SW_HIDE`，WinForms 的显示被吞掉后模态循环已跑起来、`promptPicking` 锁死 —— 表现为「截图呼不出来、选词选项也不弹、热键与『试一下』都没反应」。`ActivateExistingPicker` 也会先补显示并在句柄已创建时走 `BringToFront`（含 `SetForegroundWindow`）拉到前台（D627）。
 - 截屏问的内容只走当前随手问会话的 pi 模型与 provider（和粘贴图一样）；仍不进会话列表、不落额外历史，整组桥重启后按随手问规则清空。
 - 同一浏览器窗口里当前激活的是别的标签时，Windows 只能把窗口提到前面，浏览器不让网页 / 助手替你切标签 —— 最坏情况要手动切回 pi 标签。
 - 不做：截图标注、全屏 / 活动窗口模式、跨屏选区、截图历史 / 缩略图墙、托盘 / 开机自启。

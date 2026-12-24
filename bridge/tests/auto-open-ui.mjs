@@ -180,8 +180,8 @@ try {
   await page.waitForSelector(".ao-box", { state: "detached", timeout: 5000 });
   let st = await getAutoOpenState(driver, driverSeen, driverSeen.length);
   check(
-    st.enabled === true && st.explainNever === false && st.explainMutedDay === null,
-    "「知道了，去处理」不改任何配置",
+    st.enabled === false && st.explainNever === false && st.explainMutedDay === null,
+    "「知道了，去处理」不改任何配置（默认 enabled=false）",
   );
 
   console.log("2. 「今日不再提示」与「以后不再提示」写 B 层配置");
@@ -224,6 +224,9 @@ try {
     panelText.includes("待答自动呼出") && panelText.includes("当没有本机页面正被看着时"),
     "变体 D 卡片挂在 chat settings-panel 且说明文案正确",
   );
+  const initChecked = await page2.locator(`${panelSel} [data-ao-row='enabled'] input[type='checkbox']`).isChecked();
+  const initSub = await page2.locator(`${panelSel} [data-ao-row='enabled'] .ao-set-sub`).innerText();
+  check(!initChecked && initSub === "已永久关闭。", "默认打开设置面板时开关为关闭态");
 
   // 条件行副行文案三态校验（设置 D 文案对齐）
   driver.send(JSON.stringify({ type: "auto.open.set", enabled: true, action: "mute-today" }));

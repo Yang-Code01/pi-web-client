@@ -76,11 +76,11 @@ function frameCtx(publicReq = false, stepUpOk = true) {
 test("默认配置与坏 JSON / 非法字段逐个回退默认", () => {
   const env = makeEnv();
   try {
-    assert.deepEqual(env.ao.stateSnapshot().enabled, true);
+    assert.deepEqual(env.ao.stateSnapshot().enabled, false);
     assert.deepEqual(env.ao.stateSnapshot().explainNever, false);
     assert.deepEqual(env.ao.stateSnapshot().mutedDay, null);
     assert.deepEqual(env.ao.stateSnapshot().explainMutedDay, null);
-    assert.equal(env.ao.stateSnapshot().effectiveEnabled, true);
+    assert.equal(env.ao.stateSnapshot().effectiveEnabled, false);
     assert.equal(env.ao.stateSnapshot().effectiveExplain, true);
   } finally {
     env.cleanup();
@@ -90,7 +90,7 @@ test("默认配置与坏 JSON / 非法字段逐个回退默认", () => {
   try {
     fs.writeFileSync(env2.configFile, "{bad json");
     const aoBad = new AutoOpen(env2.host);
-    assert.equal(aoBad.stateSnapshot().enabled, true);
+    assert.equal(aoBad.stateSnapshot().enabled, false);
     assert.ok(
       fs.readdirSync(env2.tmp).some((f) => f.startsWith("auto-open.json.corrupt-")),
       "损坏的持久配置应留档为 .corrupt-* 副本再回退默认",
@@ -103,11 +103,11 @@ test("默认配置与坏 JSON / 非法字段逐个回退默认", () => {
     );
     const aoMixed = new AutoOpen(env2.host);
     assert.deepEqual(aoMixed.stateSnapshot(), {
-      enabled: true,
+      enabled: false,
       mutedDay: null,
       explainNever: true,
       explainMutedDay: "2026-12-10",
-      effectiveEnabled: true,
+      effectiveEnabled: false,
       effectiveExplain: false,
       today: env2.localDayNow(),
     });
@@ -125,12 +125,12 @@ test("auto.open.get / set：原子落盘、重启保留、action 语义、开关
     assert.equal(get.out.length, 1);
     assert.equal(get.out[0].type, "auto.open.state");
     assert.equal(get.out[0].today, env.localDayNow());
-    assert.equal(DEFAULT_AUTO_OPEN_CONFIG.enabled, true);
+    assert.equal(DEFAULT_AUTO_OPEN_CONFIG.enabled, false);
 
     const set1 = frameCtx(false, true);
     assert.equal(await env.ao.handleFrame({ type: "auto.open.set", action: "mute-today" }, set1.ctx), true);
     assert.equal(set1.stepUpCalls(), 1);
-    assert.equal(env.ao.stateSnapshot().enabled, true);
+    assert.equal(env.ao.stateSnapshot().enabled, false);
     assert.equal(env.ao.stateSnapshot().mutedDay, env.localDayNow());
     assert.equal(env.ao.stateSnapshot().effectiveEnabled, false);
     assert.ok(env.broadcast.some((f) => f.type === "auto.open.state" && f.effectiveEnabled === false));
@@ -139,15 +139,19 @@ test("auto.open.get / set：原子落盘、重启保留、action 语义、开关
 
     // 跨实例保留
     const ao2 = new AutoOpen(env.host);
+    assert.equal(ao2.stateSnapshot().mutedDay, env.localDayNow());
     assert.equal(ao2.stateSnapshot().effectiveEnabled, false);
     ao2.stop();
 
     // enabled 开关与 mutedDay 互不覆盖
+    await env.ao.handleFrame({ type: "auto.open.set", enabled: true }, frameCtx().ctx);
+    assert.equal(env.ao.stateSnapshot().enabled, true);
+    assert.equal(env.ao.stateSnapshot().mutedDay, env.localDayNow());
+    assert.equal(env.ao.stateSnapshot().effectiveEnabled, false); // mutedDay 仍压着
     await env.ao.handleFrame({ type: "auto.open.set", enabled: false }, frameCtx().ctx);
     assert.equal(env.ao.stateSnapshot().enabled, false);
     assert.equal(env.ao.stateSnapshot().mutedDay, env.localDayNow());
     await env.ao.handleFrame({ type: "auto.open.set", enabled: true }, frameCtx().ctx);
-    assert.equal(env.ao.stateSnapshot().effectiveEnabled, false); // mutedDay 仍压着
     await env.ao.handleFrame({ type: "auto.open.set", action: "resume-today" }, frameCtx().ctx);
     assert.equal(env.ao.stateSnapshot().effectiveEnabled, true);
 
@@ -174,6 +178,7 @@ test("auto.open.get / set：原子落盘、重启保留、action 语义、开关
 test("跨午夜 mutedDay / explainMutedDay 自动恢复；stepUp 失败不写；publicReq 写拒绝并回 warn notice", async () => {
   const env = makeEnv();
   try {
+    await env.ao.handleFrame({ type: "auto.open.set", enabled: true }, frameCtx().ctx);
     await env.ao.handleFrame({ type: "auto.open.set", action: "mute-today" }, frameCtx().ctx);
     await env.ao.handleFrame({ type: "auto.open.set", action: "explain-mute-today" }, frameCtx().ctx);
     assert.equal(env.ao.stateSnapshot().effectiveEnabled, false);
