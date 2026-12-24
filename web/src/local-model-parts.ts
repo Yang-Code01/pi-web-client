@@ -18,6 +18,8 @@ export interface PresetDef {
 
 export interface DraftModelRow {
   id: string;
+  /** 编辑前原有的模型 ID，供后端在改名时无损继承高级字段。 */
+  origId?: string;
   name: string;
   contextWindow: string;
   maxTokens: string;
@@ -86,7 +88,7 @@ export const PRESETS: readonly PresetDef[] = [
     name: "vLLM",
     baseUrl: "http://localhost:8000/v1",
     api: "openai-completions",
-    apiKey: "",
+    apiKey: "vllm",
     desc: "GPU 高吞吐 OpenAI 兼容服务",
   },
   {
@@ -97,7 +99,7 @@ export const PRESETS: readonly PresetDef[] = [
     name: "SGLang",
     baseUrl: "http://localhost:30000/v1",
     api: "openai-completions",
-    apiKey: "",
+    apiKey: "sglang",
     desc: "前缀缓存与结构化输出加速服务",
   },
   {
@@ -209,15 +211,17 @@ export function validateStep2(draft: DraftState, editingId: string | null): bool
 export function buildPreviewPayload(draft: DraftState, editingId: string | null): string {
   const id = (editingId ?? draft.id).trim();
   const keyIn = draft.apiKeyInput.trim();
-  const keyPreview = keyIn
-    ? /^(?:\$|!)/.test(keyIn)
-      ? keyIn
-      : tr("***（已填写，不回显）***")
-    : draft.clearApiKey
-      ? tr("（将清除原 apiKey）")
+  const keyPreview = draft.clearApiKey
+    ? tr("（将清除原 apiKey）")
+    : keyIn
+      ? /^(?:\$|!)/.test(keyIn)
+        ? keyIn
+        : tr("***（已填写，不回显）***")
       : draft.keyMeta.mode === "literal"
         ? tr("***（保留原明文密钥）***")
-        : tr("（不设置 apiKey）");
+        : draft.keyMeta.mode === "env" || draft.keyMeta.mode === "command"
+          ? draft.keyMeta.display
+          : tr("（不设置 apiKey）");
   const models = draft.models
     .filter((m) => m.id.trim())
     .map((m) => {
@@ -303,6 +307,7 @@ export function buildApiKeyField(draft: DraftState, editingId: string | null): H
   input.type = meta.mode === "env" || meta.mode === "command" ? "text" : "password";
   input.autocomplete = "off";
   input.value = draft.apiKeyInput;
+  input.disabled = draft.clearApiKey;
   input.placeholder =
     editingId && meta.mode === "literal"
       ? tr("留空则保留原密钥，输入新值才覆盖")
@@ -311,13 +316,14 @@ export function buildApiKeyField(draft: DraftState, editingId: string | null): H
     draft.apiKeyInput = input.value;
   };
   row.append(input);
-  if (editingId && meta.mode === "literal") {
+  if (editingId && meta.mode !== "none") {
     const wrapChk = el("label", "lm-chk");
     const chk = el("input");
     chk.type = "checkbox";
     chk.checked = draft.clearApiKey;
     chk.onchange = () => {
       draft.clearApiKey = chk.checked;
+      input.disabled = chk.checked;
     };
     wrapChk.append(chk, el("span", "", tr("清除")));
     row.append(wrapChk);

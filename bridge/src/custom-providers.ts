@@ -33,6 +33,8 @@ export interface ApiKeyMeta {
 
 export interface CustomModelInput {
   id: string;
+  /** 编辑前原有的模型 ID：用户原地修改 `id` 时据此无损继承高级字段。 */
+  origId?: string;
   name?: string;
   contextWindow?: number | string | null;
   maxTokens?: number | string | null;
@@ -196,7 +198,7 @@ function mergeOneModel(prev: Record<string, unknown> | undefined, row: CustomMod
   applyOptionalNumber(entry, "maxTokens", row.maxTokens);
 
   if (row.reasoning) entry.reasoning = true;
-  else if ("reasoning" in old) delete entry.reasoning;
+  else if (old.reasoning === true) delete entry.reasoning;
 
   applyModelInputFlags(entry, old, row.image);
   return entry;
@@ -243,7 +245,10 @@ export function mergeCustomProviderDoc(
 
   nextCfg.models = input.models
     .filter((m) => typeof m?.id === "string" && m.id.trim())
-    .map((m) => mergeOneModel(prevModels.get(m.id.trim()), m));
+    .map((m) => {
+      const lookupId = strOf(m.origId).trim() || m.id.trim();
+      return mergeOneModel(prevModels.get(lookupId), m);
+    });
 
   nextDoc.providers = { ...providers, [id]: nextCfg };
   const preservedKeys = Object.keys(prev).filter((k) => !KNOWN_PROVIDER_FIELDS.has(k));
@@ -259,12 +264,24 @@ export function computeDeleteImpact(id: string, authIds: ReadonlySet<string>, de
   };
 }
 
-function readJsonCheckedObject(file: string): { raw: string; doc: Record<string, unknown> } {
-  if (!fs.existsSync(file)) return { raw: "{}", doc: { providers: {} } };
+function readJsonCheckedObject(file: string): { exists: boolean; raw: string; doc: Record<string, unknown> } {
+  if (!fs.existsSync(file)) return { exists: false, raw: "{}", doc: { providers: {} } };
   const raw = fs.readFileSync(file, "utf8");
   const parsed: unknown = JSON.parse(raw);
   if (!isRecord(parsed)) throw new Error(`${path.basename(file)} 顶层必须是 JSON 对象`);
-  return { raw, doc: parsed };
+  return { exists: true, raw, doc: parsed };
+}
+
+function writeModelsNewFile(file: string, nextDoc: unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmpFile = `${file}.tmp.${Date.now().toString(36)}`;
+  try {
+    fs.writeFileSync(tmpFile, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
+    fs.renameSync(tmpFile, file);
+  } catch (err) {
+    fs.rmSync(tmpFile, { force: true });
+    throw err;
+  }
 }
 
 function readAuxMeta(dir: string): { authIds: Set<string>; defaultProvider: string } {
@@ -397,7 +414,7 @@ export async function saveCustomProviderToDisk(
   dir = agentDir(),
 ): Promise<{ ok: boolean; validation?: CustomProviderValidation; id?: string; preservedKeys?: string[] }> {
   const file = path.join(dir, "models.json");
-  const { raw, doc } = readJsonCheckedObject(file);
+  const { exists, raw, doc } = readJsonCheckedObject(file);
   const providers = isRecord(doc.providers) ? doc.providers : {};
   const builtinIds = await listBuiltinProviderIds(cli);
   const validation = validateCustomProviderInput(input, {
@@ -407,7 +424,8 @@ export async function saveCustomProviderToDisk(
   });
   if (!validation.ok) return { ok: false, validation };
   const merged = mergeCustomProviderDoc(doc, input, editingId);
-  writeModelsWithBackup(file, raw, merged.nextDoc);
+  if (exists) writeModelsWithBackup(file, raw, merged.nextDoc);
+  else writeModelsNewFile(file, merged.nextDoc);
   return { ok: true, id: merged.id, preservedKeys: merged.preservedKeys };
 }
 

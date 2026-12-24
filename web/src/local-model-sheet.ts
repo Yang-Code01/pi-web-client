@@ -549,12 +549,12 @@ export class LocalModelSheet {
   }
 
   private doFetch(): void {
-    const reqId = `cp-fetch-${++this.fetchSeq}`;
-    this.pendingFetchReq = reqId;
-    this.draft.fetchBusy = true;
-    this.draft.fetchError = "";
-    this.render();
     this.host.act(() => {
+      const reqId = `cp-fetch-${++this.fetchSeq}`;
+      this.pendingFetchReq = reqId;
+      this.draft.fetchBusy = true;
+      this.draft.fetchError = "";
+      this.render();
       this.host.send({
         type: "customProvider.fetchModels",
         reqId,
@@ -566,10 +566,10 @@ export class LocalModelSheet {
   }
 
   private doSave(): void {
-    this.draft.saving = true;
-    this.draft.saveError = "";
-    this.render();
     this.host.act(() => {
+      this.draft.saving = true;
+      this.draft.saveError = "";
+      this.render();
       this.host.send({
         type: "customProvider.save",
         editingId: this.editingId,
@@ -578,10 +578,11 @@ export class LocalModelSheet {
           name: this.draft.name,
           baseUrl: this.draft.baseUrl,
           api: this.draft.api,
-          apiKeyInput: this.draft.apiKeyInput,
+          apiKeyInput: this.draft.clearApiKey ? "" : this.draft.apiKeyInput,
           clearApiKey: this.draft.clearApiKey,
           models: this.draft.models.map((m) => ({
             id: m.id,
+            ...(m.origId ? { origId: m.origId } : {}),
             name: m.name,
             contextWindow: m.contextWindow,
             maxTokens: m.maxTokens,
@@ -594,6 +595,14 @@ export class LocalModelSheet {
   }
 
   handleMsg(msg: Record<string, unknown>): boolean {
+    if (msg.type === "need-stepup") {
+      if (this.draft.fetchBusy || this.draft.saving) {
+        this.draft.fetchBusy = false;
+        this.draft.saving = false;
+        this.render();
+      }
+      return false;
+    }
     switch (msg.type as ServerFrameType) {
       case "customProvider.get.result":
         this.onGetResult(msg);
@@ -637,8 +646,10 @@ export class LocalModelSheet {
       isCopilotProxy: Boolean(p.isCopilotProxy),
       models: models.map((row) => {
         const m = row as Record<string, unknown>;
+        const id = strOf(m.id);
         return {
-          id: strOf(m.id),
+          id,
+          origId: id,
           name: strOf(m.name),
           contextWindow: modelNumStr(m.contextWindow),
           maxTokens: modelNumStr(m.maxTokens),

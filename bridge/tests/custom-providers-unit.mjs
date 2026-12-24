@@ -139,6 +139,37 @@ check("mergeCustomProviderDoc 无损保留高级字段与明文密钥", () => {
   );
   assert.equal("apiKey" in cleared.nextDoc.providers.wb2api, false);
   assert.deepEqual(cleared.nextDoc.providers.wb2api.models[0].input, ["text"]);
+
+  // 改模型 id 时通过 origId 保留原高级字段；显式 reasoning: false 不被删掉
+  const renamed = mergeCustomProviderDoc(
+    {
+      providers: {
+        wb2api: {
+          baseUrl: "http://127.0.0.1:7863/v1",
+          api: "openai-completions",
+          models: [
+            {
+              id: "old-id",
+              reasoning: false,
+              compat: { supportsUsageInStreaming: false },
+              cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+            },
+          ],
+        },
+      },
+    },
+    {
+      id: "wb2api",
+      baseUrl: "http://127.0.0.1:7863/v1",
+      models: [{ id: "new-id", origId: "old-id", reasoning: false }],
+    },
+    "wb2api",
+  );
+  const renamedModel = renamed.nextDoc.providers.wb2api.models[0];
+  assert.equal(renamedModel.id, "new-id");
+  assert.equal(renamedModel.reasoning, false);
+  assert.deepEqual(renamedModel.compat, { supportsUsageInStreaming: false });
+  assert.deepEqual(renamedModel.cost, { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 });
 });
 
 check("computeDeleteImpact 正确标出默认模型、auth.json 与 copilot 代理", () => {
