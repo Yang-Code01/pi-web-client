@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PROTOTYPE · 设置里的快捷键区块</title>
+    <!--
+      PROTOTYPE — throwaway, in-memory only.
+      Question: "设置 → 主题与强调色" 里的「快捷键」区块应该长什么样？
+      Three structurally different variants of the same section, mounted inside a mock of the real
+      settings console, switchable via ?variant=A | B | C and the floating bar at the bottom.
+    -->
+    <style>
+      :root {
+        --accent: #0a84ff;
+        --accent-ink: #fff;
+        --text: #e8e8ed;
+        --muted: #9a9aa2;
+        --line: rgba(255, 255, 255, 0.12);
+        --line-strong: rgba(255, 255, 255, 0.22);
+        --panel: #1c1c1e;
+        --panel-2: #242427;
+        --panel-3: #2c2c30;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --mono: "SF Mono", Consolas, "Cascadia Mono", monospace;
+        --shadow-window: 0 24px 60px rgba(0, 0, 0, 0.55);
+        --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        font-family: var(--sans);
+        font-size: 13px;
+        color: var(--text);
+        background:
+          radial-gradient(900px 600px at 15% 10%, #2a3a52 0%, transparent 60%),
+          radial-gradient(800px 600px at 85% 85%, #4a2f52 0%, transparent 55%),
+          linear-gradient(160deg, #14161b, #1a1420 55%, #0f1116);
+        overflow: hidden;
+      }
+      kbd {
+        font-family: var(--mono);
+        font-size: 11px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid var(--line);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        padding: 1px 5px;
+        white-space: nowrap;
+      }
+
+      /* ---- mock settings console shell (copied shape from real app) ---- */
+      .st-back {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        background: rgba(0, 0, 0, 0.45);
+      }
+      .st-console {
+        width: min(1080px, 100%);
+        height: min(840px, 100%);
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        overflow: hidden;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-window);
+      }
+      .st-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 46px;
+        padding: 0 14px 0 18px;
+        border-bottom: 1px solid var(--line);
+        background: rgba(36, 36, 39, 0.85);
+      }
+      .st-head .st-title {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .st-head .btn {
+        margin-left: auto;
+      }
+      .st-body {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 1fr);
+        min-height: 0;
+      }
+      .st-nav {
+        border-right: 1px solid var(--line);
+        padding: 12px 8px;
+        background: rgba(28, 28, 30, 0.7);
+        overflow: auto;
+      }
+      .st-nav .nav-item {
+        display: flex;
+        align-items: center;
+        padding: 7px 10px;
+        border-radius: 6px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .st-nav .nav-item.on {
+        background: rgba(255, 255, 255, 0.1);
+        color: var(--text);
+        font-weight: 500;
+      }
+      .st-nav .nav-sub {
+        padding: 6px 10px 6px 22px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .st-nav .nav-sub.on {
+        color: var(--accent);
+      }
+      .st-pane {
+        overflow: auto;
+        padding: 18px 22px 60px;
+        scrollbar-width: thin;
+      }
+      .st-pane::-webkit-scrollbar {
+        width: 8px;
+      }
+      .st-pane::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 4px;
+      }
+      .page-title {
+        font-size: 17px;
+        font-weight: 600;
+        margin: 0 0 12px;
+      }
+      /* rows that exist above the shortcut section (real settings content) */
+      .sr-row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 16px;
+        padding: 12px 14px;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin-bottom: 10px;
+      }
+      .sr-name {
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .sr-hint {
+        margin-top: 3px;
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+      }
+      .chip {
+        font-family: var(--sans);
+        font-size: 12px;
+        color: var(--text);
+        background: var(--panel-3);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 5px 12px;
+        cursor: pointer;
+      }
+      .chip.on {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .swatches {
+        display: flex;
+        gap: 6px;
+      }
+      .swatch {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        cursor: pointer;
+      }
+      .swatch.on {
+        box-shadow:
+          0 0 0 2px var(--panel-2),
+          0 0 0 4px rgba(255, 255, 255, 0.35);
+      }
+
+      /* ---- section head shared ---- */
+      .sec-head {
+        margin: 22px 0 10px;
+      }
+      .sec-title {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .sec-hint {
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+
+      /* =============== VARIANT A: single-column form rows =============== */
+      .va-list {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .va-row {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .va-row:last-child {
+        border-bottom: none;
+      }
+      .va-label {
+        font-size: 13px;
+      }
+      .va-row.fixed .va-label {
+        color: var(--muted);
+      }
+      .va-key {
+        min-width: 128px;
+        justify-content: center;
+        display: inline-flex;
+        align-items: center;
+        height: 26px;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+        background: var(--panel-3);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 0 10px;
+        cursor: pointer;
+      }
+      .va-key.empty {
+        color: var(--muted);
+        border-style: dashed;
+      }
+      .va-key.capturing {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: rgba(10, 132, 255, 0.14);
+      }
+      .va-clear {
+        width: 44px;
+        height: 24px;
+        font-family: var(--sans);
+        font-size: 11px;
+        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .va-clear[hidden] {
+        visibility: hidden;
+        display: block !important;
+      }
+      .va-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .va-foot .spacer {
+        flex: 1;
+      }
+      .btn {
+        font-family: var(--sans);
+        font-size: 12px;
+        border-radius: 6px;
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        background: var(--panel-3);
+        color: var(--text);
+        cursor: pointer;
+      }
+      .btn.ghost {
+        background: transparent;
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      /* =============== VARIANT B: grouped two-column keycap board =============== */
+      .vb-status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      .vb-group {
+        margin-bottom: 12px;
+      }
+      .vb-group-title {
+        font-size: 11px;
+        color: var(--muted);
+        margin: 0 2px 6px;
+        letter-spacing: 0.02em;
+      }
+      .vb-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .vb-tile {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 12px;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        cursor: pointer;
+        text-align: left;
+        color: var(--text);
+      }
+      .vb-tile:hover {
+        border-color: var(--line-strong);
+      }
+      .vb-tile .vb-name {
+        font-size: 12px;
+        font-family: var(--sans);
+      }
+      .vb-tile .vb-key {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .vb-tile.empty .vb-key {
+        font-family: var(--sans);
+        opacity: 0.75;
+      }
+      .vb-tile.capturing {
+        border-color: var(--accent);
+        background: rgba(10, 132, 255, 0.14);
+      }
+      .vb-tile.capturing .vb-key {
+        color: var(--accent);
+      }
+      .vb-tile.fixed {
+        cursor: default;
+        background: transparent;
+        border-style: dashed;
+      }
+      .vb-foot {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+
+      /* =============== VARIANT C: searchable dense table + bottom recorder bar =============== */
+      .vc-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+      .vc-search {
+        flex: 1;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 12px;
+        outline: none;
+      }
+      .vc-search:focus {
+        border-color: var(--accent);
+      }
+      .vc-count {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .vc-table {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--panel-2);
+      }
+      .vc-tr {
+        display: grid;
+        grid-template-columns: 1fr 170px;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 12px;
+        border-bottom: 1px solid var(--line);
+        cursor: pointer;
+      }
+      .vc-tr:last-child {
+        border-bottom: none;
+      }
+      .vc-tr:hover {
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .vc-tr.selected {
+        background: rgba(10, 132, 255, 0.12);
+      }
+      .vc-tr .vc-name {
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .vc-tr .vc-grp {
+        font-size: 10px;
+        color: var(--muted);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 1px 5px;
+      }
+      .vc-tr .vc-key {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+        text-align: right;
+      }
+      .vc-tr .vc-key.unset {
+        color: var(--muted);
+      }
+      .vc-recbar {
+        position: sticky;
+        bottom: 0;
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: rgba(36, 36, 39, 0.94);
+        box-shadow: var(--shadow-menu);
+        font-size: 12px;
+      }
+      .vc-recbar.recording {
+        border-color: var(--accent);
+      }
+      .vc-recbar .vc-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .vc-recbar.recording .vc-dot {
+        background: var(--accent);
+      }
+      .vc-recbar .spacer {
+        flex: 1;
+      }
+      .vc-empty {
+        padding: 18px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      /* ---- toast / state readout ---- */
+      .proto-toast {
+        position: fixed;
+        top: 18px;
+        right: 18px;
+        z-index: 90;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: rgba(20, 20, 22, 0.92);
+        border: 1px solid var(--line-strong);
+        font-size: 11px;
+        color: var(--text);
+        box-shadow: var(--shadow-menu);
+        max-width: 360px;
+      }
+
+      /* ---- floating prototype switcher ---- */
+      .proto-switch {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 8px;
+        background: #f5f5f7;
+        color: #111;
+        border-radius: 999px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        font-size: 12px;
+        font-family: var(--sans);
+      }
+      .proto-switch button {
+        all: unset;
+        width: 24px;
+        height: 24px;
+        display: inline-grid;
+        place-items: center;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.07);
+        cursor: pointer;
+        font-size: 13px;
+        line-height: 1;
+      }
+      .proto-switch button:hover {
+        background: rgba(0, 0, 0, 0.14);
+      }
+      .proto-switch .label {
+        min-width: 150px;
+        text-align: center;
+        font-weight: 500;
+      }
+      .proto-switch .tag {
+        opacity: 0.55;
+        font-weight: 400;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="st-back">
+      <div class="st-console" role="dialog" aria-label="设置">
+        <div class="st-head">
+          <span class="st-title">设置</span>
+          <button class="btn ghost">关闭</button>
+        </div>
+        <div class="st-body">
+          <nav class="st-nav">
+            <div class="nav-item">外观</div>
+            <div class="nav-sub on">主题与强调色</div>
+            <div class="nav-item">布局</div>
+            <div class="nav-item">语言与字号</div>
+            <div class="nav-item">工具</div>
+            <div class="nav-item">连接与设置</div>
+            <div class="nav-item">关于</div>
+          </nav>
+          <main class="st-pane">
+            <h1 class="page-title">主题与强调色</h1>
+
+            <div class="sr-row">
+              <div>
+                <div class="sr-name">外观主题</div>
+                <div class="sr-hint">整套换成 macOS 的观感：毛玻璃、悬浮侧栏、圆角气泡、弹簧动效</div>
+              </div>
+              <div class="chips" id="themeChips">
+                <button class="chip on">午夜</button>
+                <button class="chip">深色</button>
+                <button class="chip">浅色</button>
+              </div>
+            </div>
+
+            <div class="sr-row">
+              <div>
+                <div class="sr-name">强调色</div>
+                <div class="sr-hint">照 macOS「系统设置 → 外观」的八色；默认系统蓝</div>
+              </div>
+              <div class="swatches" id="swatches"></div>
+            </div>
+
+            <!-- the shortcut section under test: rendered by JS per variant -->
+            <div id="shortcutRoot"></div>
+          </main>
+        </div>
+      </div>
+    </div>
+    <div class="proto-switch" id="switcher">
+      <button id="prevBtn" title="上一个 (←)">‹</button>
+      <span class="label" id="swLabel"></span>
+      <button id="nextBtn" title="下一个 (→)">›</button>
+    </div>
+    <div class="proto-toast" id="toast" hidden></div>
+
+    <script>
+      // PROTOTYPE state: in memory only (no localStorage).
+      const ACTIONS = [
+        { id: "new", label: "开新会话", group: "会话与面板", dflt: "" },
+        { id: "manage", label: "会话管理", group: "会话与面板", dflt: "" },
+        { id: "trash", label: "垃圾箱", group: "会话与面板", dflt: "" },
+        { id: "sessions", label: "收起 / 展开左栏", group: "会话与面板", dflt: "ctrl+alt+s" },
+        { id: "queue", label: "收起 / 展开右栏", group: "会话与面板", dflt: "" },
+        { id: "artifacts", label: "产物列表", group: "会话与面板", dflt: "" },
+        { id: "interrupt", label: "中断当前回复", group: "会话与面板", dflt: "ctrl+." },
+        { id: "scratch", label: "随手问", group: "顶栏工具", dflt: "" },
+        { id: "notes", label: "笔记", group: "顶栏工具", dflt: "ctrl+shift+b" },
+        { id: "peer", label: "内网通", group: "顶栏工具", dflt: "" },
+        { id: "jira", label: "Jira", group: "顶栏工具", dflt: "" },
+        { id: "mail", label: "邮箱", group: "顶栏工具", dflt: "" },
+        { id: "ssh", label: "SSH", group: "顶栏工具", dflt: "" },
+        { id: "terminal", label: "打开终端", group: "顶栏工具", dflt: "" },
+        { id: "files", label: "文件管理器", group: "顶栏工具", dflt: "" },
+        { id: "filesearch", label: "Everything 搜索", group: "顶栏工具", dflt: "ctrl+k" },
+        { id: "hotdeploy", label: "热部署", group: "顶栏工具", dflt: "" },
+        { id: "skills", label: "技能面板", group: "输入与设置", dflt: "" },
+        { id: "attach", label: "附加文件", group: "输入与设置", dflt: "" },
+        { id: "look", label: "设置：外观 / 连接与设置", group: "输入与设置", dflt: "ctrl+," },
+      ];
+      const FIXED = { label: "逐层关闭弹层", key: "Esc" };
+      const GROUPS = ["会话与面板", "顶栏工具", "输入与设置"];
+      const VARIANTS = {
+        A: "平铺清单",
+        B: "分组键位板",
+        C: "搜索表格 + 录制条",
+      };
+      const RESERVED = new Set([
+        "ctrl+w",
+        "ctrl+r",
+        "ctrl+t",
+        "ctrl+n",
+        "ctrl+l",
+        "ctrl+p",
+        "ctrl+s",
+        "ctrl+o",
+        "ctrl+shift+i",
+        "ctrl+shift+j",
+        "ctrl+shift+c",
+        "ctrl+shift+delete",
+        "meta+w",
+        "meta+r",
+        "meta+t",
+        "meta+n",
+        "meta+l",
+        "meta+q",
+        "alt+f4",
+        "alt+left",
+        "alt+right",
+        "f1",
+        "f5",
+        "f11",
+        "f12",
+      ]);
+      const MODS = new Set(["control", "shift", "alt", "meta", "os", "altgraph"]);
+
+      const state = {
+        keys: {},
+        capturing: null,
+        selected: "scratch", // variant C row selection
+        filter: "", // variant C search
+      };
+
+      for (const a of ACTIONS) state.keys[a.id] = a.dflt;
+
+      function comboOf(ev) {
+        const raw = ev.key;
+        if (!raw || MODS.has(raw.toLowerCase())) return null;
+        const parts = [];
+        if (ev.ctrlKey) parts.push("ctrl");
+        if (ev.altKey) parts.push("alt");
+        if (ev.shiftKey) parts.push("shift");
+        if (ev.metaKey) parts.push("meta");
+        parts.push(raw === " " ? "space" : raw.toLowerCase());
+        return parts.join("+");
+      }
+      function allowed(combo) {
+        if (RESERVED.has(combo)) return false;
+        const parts = combo.split("+");
+        if (parts.length > 1) return true;
+        return /^f([2-9]|10)$/.test(parts[0] || "");
+      }
+      function keyLabel(combo) {
+        return combo
+          .split("+")
+          .map((p) => (p.length === 1 ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1)))
+          .join("+");
+      }
+      function toast(text) {
+        const el = document.getElementById("toast");
+        el.textContent = text;
+        el.hidden = false;
+        clearTimeout(toast.t);
+        toast.t = setTimeout(() => (el.hidden = true), 1400);
+      }
+      function startCapture(id) {
+        if (state.capturing === id) {
+          state.capturing = null;
+          repaint();
+          return;
+        }
+        state.selected = id;
+        state.capturing = id;
+        repaint();
+      }
+      function clearKey(id) {
+        state.keys[id] = "";
+        state.capturing = null;
+        repaint();
+      }
+      function restoreDefaults() {
+        for (const a of ACTIONS) state.keys[a.id] = a.dflt;
+        state.capturing = null;
+        toast("已恢复出厂默认（笔记 Ctrl+Shift+B + 系统式组合键）");
+        repaint();
+      }
+      function clearAll() {
+        for (const a of ACTIONS) state.keys[a.id] = "";
+        state.capturing = null;
+        toast("已全部清空：所有动作都未绑定");
+        repaint();
+      }
+
+      window.addEventListener(
+        "keydown",
+        (ev) => {
+          if (state.capturing) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (ev.key === "Escape") {
+              state.capturing = null;
+              repaint();
+              return;
+            }
+            const combo = comboOf(ev);
+            if (!combo) return;
+            const id = state.capturing;
+            if (!allowed(combo)) {
+              toast(`"${keyLabel(combo)}" 浏览器自己占用，不能绑`);
+              return;
+            }
+            for (const other of Object.keys(state.keys)) {
+              if (other !== id && state.keys[other] === combo) {
+                state.keys[other] = "";
+                toast(`"${keyLabel(combo)}" 原来属于「${ACTIONS.find((a) => a.id === other).label}」，已移给合作`);
+              }
+            }
+            state.keys[id] = combo;
+            state.capturing = null;
+            repaint();
+            return;
+          }
+          // prototype switcher arrows (don't steal while typing/filtering)
+          const t = ev.target;
+          const typing =
+            t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+          if (!typing && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
+            ev.preventDefault();
+            cycle(ev.key === "ArrowRight" ? 1 : -1);
+          }
+        },
+        true,
+      );
+
+      // ------------------------------------------------------------ rendering
+      const root = document.getElementById("shortcutRoot");
+
+      function sectionHead(hint) {
+        return `
+          <div class="sec-head">
+            <div class="sec-title">快捷键</div>
+            <div class="sec-hint">${hint}</div>
+          </div>`;
+      }
+
+      function renderA() {
+        const rows = ACTIONS.map(
+          (a) => `
+            <div class="va-row">
+              <div class="va-label">${a.label}</div>
+              <button class="va-key ${state.keys[a.id] ? "" : "empty"} ${state.capturing === a.id ? "capturing" : ""}"
+                      data-cap="${a.id}">
+                ${state.capturing === a.id ? "按下组合键…" : state.keys[a.id] ? keyLabel(state.keys[a.id]) : "未设置"}
+              </button>
+              <button class="va-clear" data-clr="${a.id}" ${state.keys[a.id] ? "" : "hidden"} title="清除">清除</button>
+            </div>`,
+        ).join("");
+        root.innerHTML = `
+          ${sectionHead(
+            "点右边的键帽再按下组合键。组合要带 Ctrl / Alt / Shift，F2–F10 可以单独用；浏览器自己占的键（Ctrl+W、F5…）不收。点已设好的键帽可以清除。",
+          )}
+          <div class="va-list">
+            ${rows}
+            <div class="va-row fixed">
+              <div class="va-label">${FIXED.label}</div>
+              <span class="va-key" style="cursor:default">${FIXED.key}</span>
+              <span></span>
+            </div>
+          </div>
+          <div class="va-foot">
+            <button class="btn ghost" id="restoreBtn">恢复默认</button>
+            <button class="btn ghost" id="clearAllBtn">全部清空</button>
+            <span class="spacer"></span>
+            <span class="sec-hint">共 ${ACTIONS.length} 个可绑动作</span>
+          </div>`;
+      }
+
+      function renderB() {
+        const groups = GROUPS.map((g) => {
+          const items = ACTIONS.filter((a) => a.group === g)
+            .map(
+              (a) => `
+              <button class="vb-tile ${state.keys[a.id] ? "" : "empty"} ${state.capturing === a.id ? "capturing" : ""}"
+                      data-cap="${a.id}">
+                <span class="vb-name">${a.label}</span>
+                <span class="vb-key">${state.capturing === a.id ? "按下组合键…" : state.keys[a.id] ? keyLabel(state.keys[a.id]) : "＋ 设键"}</span>
+              </button>`,
+            )
+            .join("");
+          return `
+            <div class="vb-group">
+              <div class="vb-group-title">${g}</div>
+              <div class="vb-grid">
+                ${items}
+                ${g === "输入与设置" ? `<button class="vb-tile fixed"><span class="vb-name">${FIXED.label}</span><span class="vb-key">${FIXED.key}</span></button>` : ""}
+              </div>
+            </div>`;
+        }).join("");
+        root.innerHTML = `
+          ${sectionHead("点亮一块再按组合键；同一组合只能属于一个动作。清掉就是没绑，不会偷偷回落到系统默认。")}
+          <div class="vb-status">已绑 ${ACTIONS.filter((a) => state.keys[a.id]).length} / ${ACTIONS.length} · 恢复默认 = 笔记 Ctrl+Shift+B + 系统式组合键</div>
+          ${groups}
+          <div class="vb-foot">
+            <button class="btn ghost" id="restoreBtn">恢复默认</button>
+            <button class="btn ghost" id="clearAllBtn">全部清空</button>
+            <span class="sec-hint" style="margin-left:auto">${ACTIONS.length} 个可绑动作</span>
+          </div>`;
+      }
+
+      function renderC() {
+        const q = state.filter.trim().toLowerCase();
+        const shown = ACTIONS.filter(
+          (a) => !q || a.label.toLowerCase().includes(q) || a.group.toLowerCase().includes(q),
+        );
+        const sel = ACTIONS.find((a) => a.id === state.selected) || shown[0];
+        const rows = shown.length
+          ? shown
+              .map(
+                (a) => `
+              <div class="vc-tr ${sel && sel.id === a.id ? "selected" : ""}" data-row="${a.id}">
+                <span class="vc-name">${a.label}<span class="vc-grp">${a.group}</span></span>
+                <span class="vc-key ${state.keys[a.id] ? "" : "unset"}">${
+                  state.capturing === a.id ? "按下组合键…" : state.keys[a.id] ? keyLabel(state.keys[a.id]) : "未设置"
+                }</span>
+              </div>`,
+              )
+              .join("")
+          : `<div class="vc-empty">没有匹配「${state.filter}」的动作</div>`;
+        const recLine =
+          state.capturing !== null
+            ? `正在为「${ACTIONS.find((a) => a.id === state.capturing).label}」录制 — 按下组合键，Esc 取消`
+            : sel
+              ? `选中「${sel.label}」${state.keys[sel.id] ? `（${keyLabel(state.keys[sel.id])}）` : "（未设置）"} · 右键帽开始录制`
+              : "没有可录制的动作";
+        root.innerHTML = `
+          ${sectionHead("搜动作、选中一格、在底栏里录。Esc 逐层关闭弹层是固定行为，不参与绑定。")}
+          <div class="vc-toolbar">
+            <input class="vc-search" id="vcSearch" placeholder="搜索动作（名字 / 分组）…" value="${state.filter.replace(/"/g, "&quot;")}" />
+            <span class="vc-count">${shown.length} / ${ACTIONS.length}</span>
+          </div>
+          <div class="vc-table">
+            ${rows}
+            ${q ? "" : `<div class="vc-tr" style="cursor:default"><span class="vc-name" style="color:var(--muted)">${FIXED.label}<span class="vc-grp">固定</span></span><span class="vc-key">${FIXED.key}</span></div>`}
+          </div>
+          <div class="vc-recbar ${state.capturing !== null ? "recording" : ""}">
+            <span class="vc-dot"></span>
+            <span>${recLine}</span>
+            <span class="spacer"></span>
+            ${
+              state.capturing !== null
+                ? `<button class="btn ghost" id="cancelRec">取消</button>`
+                : sel
+                  ? `<button class="btn" id="vcCap">${state.keys[sel.id] ? "改键" : "设键"}…</button>
+                     ${state.keys[sel.id] ? `<button class="btn ghost" id="vcClr">清除</button>` : ""}`
+                  : ""
+            }
+          </div>
+          <div class="va-foot">
+            <button class="btn ghost" id="restoreBtn">恢复默认</button>
+            <button class="btn ghost" id="clearAllBtn">全部清空</button>
+          </div>`;
+      }
+
+      function repaint() {
+        const v = currentVariant();
+        if (v === "A") renderA();
+        else if (v === "B") renderB();
+        else renderC();
+        bindSection();
+      }
+
+      function bindSection() {
+        for (const btn of root.querySelectorAll("[data-cap]")) {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            startCapture(btn.dataset.cap);
+          };
+        }
+        for (const btn of root.querySelectorAll("[data-clr]")) {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            clearKey(btn.dataset.clr);
+          };
+        }
+        const restore = root.querySelector("#restoreBtn");
+        if (restore) restore.onclick = restoreDefaults;
+        const clearAll = root.querySelector("#clearAllBtn");
+        if (clearAll) clearAll.onclick = clearAll;
+
+        // variant C interactions
+        for (const row of root.querySelectorAll("[data-row]")) {
+          row.onclick = () => {
+            state.selected = row.dataset.row;
+            state.filter = root.querySelector("#vcSearch")?.value ?? state.filter;
+            repaint();
+          };
+        }
+        const search = root.querySelector("#vcSearch");
+        if (search) {
+          search.oninput = () => {
+            state.filter = search.value;
+            repaint();
+            const s = root.querySelector("#vcSearch");
+            if (s) {
+              s.focus();
+              s.setSelectionRange(s.value.length, s.value.length);
+            }
+          };
+        }
+        const cap = root.querySelector("#vcCap");
+        if (cap) cap.onclick = () => startCapture(state.selected);
+        const clr = root.querySelector("#vcClr");
+        if (clr) clr.onclick = () => clearKey(state.selected);
+        const cancel = root.querySelector("#cancelRec");
+        if (cancel)
+          cancel.onclick = () => {
+            state.capturing = null;
+            repaint();
+          };
+      }
+
+      // ------------------------------------------------------------ switcher
+      function currentVariant() {
+        const v = new URLSearchParams(location.search).get("variant");
+        return VARIANTS[v] ? v : "A";
+      }
+      function setVariant(v) {
+        const url = new URL(location.href);
+        url.searchParams.set("variant", v);
+        history.replaceState(null, "", url);
+        state.capturing = null;
+        paintShell();
+        repaint();
+      }
+      function cycle(d) {
+        const keys = Object.keys(VARIANTS);
+        const i = keys.indexOf(currentVariant());
+        setVariant(keys[(i + d + keys.length) % keys.length]);
+      }
+      function paintShell() {
+        const v = currentVariant();
+        document.getElementById("swLabel").innerHTML = `${v} · ${VARIANTS[v]}`;
+      }
+      document.getElementById("prevBtn").onclick = () => cycle(-1);
+      document.getElementById("nextBtn").onclick = () => cycle(1);
+
+      // mock swatches + theme chips (non-functional decoration)
+      const accents = ["#0a84ff", "#30d158", "#ff453a", "#bf5af2", "#ff9f0a", "#ffd60a", "#64d2ff", "#ff375f"];
+      const sw = document.getElementById("swatches");
+      accents.forEach((c, i) => {
+        const b = document.createElement("button");
+        b.className = "swatch" + (i === 0 ? " on" : "");
+        b.style.background = c;
+        b.onclick = () => {
+          document.documentElement.style.setProperty("--accent", c);
+          for (const x of sw.querySelectorAll(".swatch")) x.classList.toggle("on", x === b);
+        };
+        sw.append(b);
+      });
+      document.getElementById("themeChips").onclick = (e) => {
+        const t = e.target;
+        if (t.classList.contains("chip")) {
+          for (const c of document.querySelectorAll("#themeChips .chip")) c.classList.toggle("on", c === t);
+        }
+      };
+
+      paintShell();
+      repaint();
+    </script>
+  </body>
+</html>
