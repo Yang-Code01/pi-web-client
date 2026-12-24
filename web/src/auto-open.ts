@@ -229,7 +229,9 @@ class AutoOpenLandingController {
       fallbackPreview: show.preview ?? "",
       fallbackCount: show.questionCount ?? 1,
       startedAt: Date.now(),
-      sawSnapshot: this.host.currentId() === show.sessionId,
+      // 不能因为 currentId 已等于目标就把快照当成已到（深链首屏路由同步设了 currentId，
+      // 但 subscribe 快照还在路上），必须等 observeSessionFrame 收到 session 帧才置 true。
+      sawSnapshot: false,
       sawItem: false,
       sessionGone: false,
     };
