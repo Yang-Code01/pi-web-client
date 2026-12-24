@@ -130,13 +130,13 @@ export async function runScratchShotUi(c) {
     await page.waitForSelector(".scratch-shot-pop", { state: "visible", timeout: 10000 });
     await expectUntil(async () => (await pillText(page)) === "已关闭", 10000, "默认关闭状态行", "小浮层默认显示已关闭");
     await checkPopLayout(page, check);
-    const switchOn = () => page.locator(".ss-switch").evaluate((node) => node.classList.contains("on"));
+    const switchOn = () => page.locator(".ss-switch-row .ss-switch").evaluate((node) => node.classList.contains("on"));
     check(!(await switchOn()), "开关默认关闭");
     check(await page.locator(".ss-prompt-input").isDisabled(), "关闭时提示词输入禁用");
     check(await page.locator(".ss-try").isDisabled(), "关闭时试一下禁用");
 
     const startsUi = c.helperStarts().length;
-    await page.locator(".ss-switch").click();
+    await page.locator(".ss-switch-row .ss-switch").click();
     await expectUntil(
       async () => (await pillText(page)) === "运行中",
       10000,
@@ -203,9 +203,9 @@ export async function runScratchShotUi(c) {
 
     // 撞键回退文案
     c.writeControl({ occupied: "Ctrl+Shift+S" });
-    await page.locator(".ss-switch").click();
+    await page.locator(".ss-switch-row .ss-switch").click();
     await until(async () => (await pillText(page)) === "已关闭", 10000, "关闭状态");
-    await page.locator(".ss-switch").click();
+    await page.locator(".ss-switch-row .ss-switch").click();
     await until(async () => (await pillText(page)) === "运行中 · 已回退", 10000, "撞键回退状态");
     check((await page.locator(".ss-notice").innerText()).includes("Ctrl+Alt+U"), "撞键回退提示写明实际生效键");
     c.clearControl();
@@ -268,9 +268,9 @@ export async function runScratchShotUi(c) {
 
     // 常驻启动失败与页面试一下重试
     fs.writeFileSync(c.FAIL_FILE, "fail");
-    await page.locator(".ss-switch").click();
+    await page.locator(".ss-switch-row .ss-switch").click();
     await until(async () => (await pillText(page)) === "已关闭", 10000, "失败前关闭");
-    await page.locator(".ss-switch").click();
+    await page.locator(".ss-switch-row .ss-switch").click();
     await until(async () => (await pillText(page)) === "启动失败", 10000, "助手失败状态行");
     check((await page.locator(".ss-notice.danger").innerText()).includes("启动失败"), "助手失败原因显示在提示条");
     fs.rmSync(c.FAIL_FILE, { force: true });
@@ -349,6 +349,146 @@ export async function runScratchShotUi(c) {
     await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 20000 });
     check(!page.url().includes("scratch="), "?scratch=1 应用后被从地址栏抹掉");
     check(await page.locator(".scratch-sheet").isVisible(), "深链 ?scratch=1 直接打开随手问抽屉");
+    // #1123 功能1：「截图后选择提示词」开关与可选提示词列表管理
+    await page.locator(".scratch-shot-btn").click();
+    await page.waitForSelector(".scratch-shot-pop", { state: "visible", timeout: 10000 });
+    const pickSw = page.locator(".ss-pick-switch-row .ss-switch");
+    check(!(await pickSw.evaluate((n) => n.classList.contains("on"))), "「截图后选择提示词」默认关闭");
+    await pickSw.click();
+    await expectUntil(
+      () => c.waitSnapshot((sn) => sn.config?.pickPrompt === true, "pickPrompt 开启落桥", 10000),
+      10000,
+      "pickPrompt 开启",
+      "设置里打开「截图后选择提示词」保存到桥",
+    );
+    await expectUntil(
+      () =>
+        page
+          .locator(".ss-pick-item")
+          .first()
+          .isVisible()
+          .catch(() => false),
+      5000,
+      "可选提示词列表展示",
+      "开启后展示默认附加提示词列表",
+    );
+    const defCount = await page.locator(".ss-pick-item").count();
+    await page.locator(".ss-pick-input").fill("UI 自定义的截图提示词");
+    await page.locator(".ss-pick-add .btn").click();
+    await expectUntil(
+      () =>
+        c.waitSnapshot(
+          (sn) => (sn.config?.prompts || []).includes("UI 自定义的截图提示词"),
+          "附加提示词追加保存",
+          10000,
+        ),
+      10000,
+      "追加截图提示词",
+      "设置里追加一条提示词保存到桥",
+    );
+    await expectUntil(
+      async () => (await page.locator(".ss-pick-item").count()) === defCount + 1,
+      5000,
+      "附加列表条数 +1",
+      "设置列表显示新增的一条",
+    );
+    await page.locator(".ss-pick-item").last().locator(".ss-pick-del").click();
+    await expectUntil(
+      () =>
+        c.waitSnapshot(
+          (sn) => !(sn.config?.prompts || []).includes("UI 自定义的截图提示词"),
+          "附加提示词删除保存",
+          10000,
+        ),
+      10000,
+      "删除附加提示词",
+      "点 × 可删除刚追加的提示词",
+    );
+
+    // 评审回归：开关开启状态下追加一条提示词时，列表与输入框不能因本地 paint 丢 enabled 而闪没
+    const itemCountBeforeAdd = await page.locator(".ss-pick-item").count();
+    await page.locator(".ss-pick-input").fill("临时追加保持列表可见");
+    await page.locator(".ss-pick-add .btn").click();
+    check(await page.locator(".ss-pick-list").isVisible(), "追加提示词后可选列表保持可见（未被本地 paint 隐藏）");
+    await expectUntil(
+      async () => (await page.locator(".ss-pick-item").count()) === itemCountBeforeAdd + 1,
+      10000,
+      "列表项条数 +1",
+      "列表最终显示新增的提示词条数",
+    );
+    await expectUntil(
+      () => c.waitSnapshot((sn) => (sn.config?.prompts || []).includes("临时追加保持列表可见"), "临时追加落桥", 10000),
+      10000,
+      "临时追加保存",
+      "临时追加的提示词保存到桥",
+    );
+    // 输入法组字期间回车：不应提交追加
+    const countBeforeIme = await page.locator(".ss-pick-item").count();
+    await page.locator(".ss-pick-input").fill("组字拼音");
+    await page
+      .locator(".ss-pick-input")
+      .dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    await sleep(150);
+    check((await page.locator(".ss-pick-item").count()) === countBeforeIme, "中文输入法组字回车不触发追加");
+
+    await page.locator(".scratch-shot-pop .ss-x").click();
+
+    // #1123 功能2：输入框旁「提示词」按钮打开命令面板，选中填入输入框不自动发送
+    const piBeforeTpl = c.piLines().length;
+    await page.locator(".sc-prompts-btn").click();
+    await page.waitForSelector(".scp-panel", { state: "visible", timeout: 10000 });
+    await expectUntil(
+      async () => (await page.locator(".scp-row").count()) >= 10,
+      10000,
+      "模板默认 10 条",
+      "提示词面板默认列出 10 条内置模板",
+    );
+    const searchBox = page.locator(".scp-input");
+    await searchBox.fill("详细讲讲");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".scp-panel", { state: "detached", timeout: 5000 });
+    const filledVal = await page
+      .locator(".sc-input")
+      .inputValue()
+      .catch(() => "");
+    check(filledVal.includes("请详细讲讲"), "选中「详细讲讲」后正文填入输入框（不自动发送）", filledVal.slice(0, 40));
+    check(c.piLines().length === piBeforeTpl, "点选模板后没有自动发出 prompt 到 pi");
+
+    // 自定义新建：输入未命中词按 Enter → 存进桥并填入输入框
+    await page.locator(".sc-prompts-btn").click();
+    await page.waitForSelector(".scp-input", { state: "visible", timeout: 10000 });
+    await page.locator(".scp-input").fill("UI 新建模板：请用比喻解释");
+    await page.keyboard.press("Enter");
+    await expectUntil(
+      async () => {
+        const val = await page.locator(".sc-input").inputValue();
+        return val.includes("UI 新建模板：请用比喻解释");
+      },
+      5000,
+      "输入框包含新建模板正文",
+      "新建模板正文出现在输入框",
+    );
+    // 评审回归：每次重新打开模板弹窗都重新向桥拉最新列表
+    await page.locator(".sc-prompts-btn").click();
+    await page.waitForSelector(".scp-panel", { state: "visible", timeout: 5000 });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".scp-panel", { state: "detached", timeout: 5000 });
+    await page.locator(".sc-prompts-btn").click();
+    await page.waitForSelector(".scp-panel", { state: "visible", timeout: 5000 });
+    await expectUntil(
+      async () => (await page.locator(".scp-row").count()) >= 10,
+      5000,
+      "二次打开仍有完整模板列表",
+      "模板弹窗每次打开都重新拉取列表",
+    );
+    await page.locator(".scp-input").fill("组字测试模板");
+    await page
+      .locator(".scp-input")
+      .dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    await sleep(150);
+    check(await page.locator(".scp-panel").isVisible(), "输入法组字回车不会新建模板并关窗");
+    await page.keyboard.press("Escape");
+
     check(pageErrors.length === 0, "页面无未捕获异常", pageErrors.slice(0, 2).join(" | "));
   } catch (err) {
     check(

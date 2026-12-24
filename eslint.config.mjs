@@ -31,6 +31,9 @@ const SHARED_BRIDGE = [
   "./src/scratch-shot-protocol.ts",
   // 待答自动呼出（#1117）：快照字段 / action / 本地日期口径由桥算、页面弹窗与设置读同一份。
   "./src/auto-open-protocol.ts",
+
+  // 输入框提示词模板（#1123）：默认模板、标题兜底（前 12 字）与长度上限必须两侧同口径，否则桥存下的与页面预览不一致。
+  "./src/scratch-prompts-protocol.ts",
 ];
 // 斗地主那几份都是纯函数 / 纯常量，两边必须是同一个定义：
 // - rules.ts：牌型与比大小，页面出牌前要预判（与服务端判罚一致）；

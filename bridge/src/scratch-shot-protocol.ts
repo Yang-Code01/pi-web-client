@@ -9,6 +9,10 @@ export interface ScratchShotConfig {
   enabled: boolean;
   hotkey: string;
   prompt: string;
+  /** 「截图后选择提示词」开关（默认关）：开启后框选完先在桌面弹命令面板选提示词。 */
+  pickPrompt: boolean;
+  /** 可选附加提示词列表（只存正文；默认提示词 `prompt` 置顶，不在本数组里重复存）。 */
+  prompts: string[];
 }
 
 export interface ScratchShotImage {
@@ -43,18 +47,30 @@ export const DEFAULT_HOTKEY = "Ctrl+Shift+U";
 export const DEFAULT_PROMPT = "识别截图内容，然后向用户提问下一步指定。";
 export const HOTKEY_FALLBACKS: readonly string[] = ["Ctrl+Alt+U", "Ctrl+Shift+Y"];
 export const MAX_PROMPT_LENGTH = 4000;
+export const MAX_SHOT_PROMPTS = 50;
+
+/** 截图提示词默认附加项（不含置顶默认提示词 `DEFAULT_PROMPT`）。 */
+export const DEFAULT_EXTRA_PROMPTS: readonly string[] = [
+  "把截图的内容翻译成中文，保留原有格式与代码不翻译。",
+  "提取截图中的所有文字，按原有段落和结构原样输出，不要遗漏或自行改写。",
+  "解释截图中的报错或异常信息：用直白的话说明原因，并给出按顺序可执行的解决步骤。",
+  "把截图里的数据、清单或对比项整理成 Markdown 表格输出；如果图里不是表格内容，就先说明再按要点归纳。",
+  "用 3–5 个要点总结截图的核心内容，并在最后给出 2–3 个我建议接下来可以问你的方向。",
+];
 
 export const DEFAULT_CONFIG: ScratchShotConfig = {
   enabled: false,
   hotkey: DEFAULT_HOTKEY,
   prompt: DEFAULT_PROMPT,
+  pickPrompt: false,
+  prompts: [...DEFAULT_EXTRA_PROMPTS],
 };
 
 export type HotkeyFailure = "empty" | "format" | "modifier" | "key" | "single-key" | "reserved";
 
 export type HotkeyResult = { ok: true; hotkey: string } | { ok: false; code: HotkeyFailure };
 
-export type PromptFailure = "empty" | "too-long";
+export type PromptFailure = "empty" | "too-long" | "too-many";
 export type PromptResult = { ok: true; prompt: string } | { ok: false; code: PromptFailure };
 
 const MODIFIER_ALIASES: Record<string, "Ctrl" | "Alt" | "Shift"> = {
@@ -174,16 +190,38 @@ export function normalizePrompt(raw: unknown): PromptResult {
   return { ok: true, prompt };
 }
 
+/**
+ * 附加提示词列表校验（补丁用）：必须是字符串数组、逐条过 `normalizePrompt`、总条数不超上限。
+ * 去重保序（保留先出现的那条）；空数组合法（用户把可选项删光了）。
+ */
+export function normalizeShotPrompts(
+  raw: unknown,
+): { ok: true; prompts: string[] } | { ok: false; code: PromptFailure } {
+  if (!Array.isArray(raw)) return { ok: false, code: "empty" };
+  if (raw.length > MAX_SHOT_PROMPTS) return { ok: false, code: "too-many" };
+  const out: string[] = [];
+  for (const item of raw) {
+    const checked = normalizePrompt(item);
+    if (!checked.ok) return checked;
+    if (!out.some((p) => p.toLowerCase() === checked.prompt.toLowerCase())) out.push(checked.prompt);
+  }
+  return { ok: true, prompts: out };
+}
+
 /** 读盘 / 跨版本：坏形状与坏字段一律退回默认值，绝不抛。 */
 export function parseScratchShotConfig(raw: unknown): ScratchShotConfig {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...DEFAULT_CONFIG };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return { ...DEFAULT_CONFIG, prompts: [...DEFAULT_EXTRA_PROMPTS] };
   const rec = raw as Record<string, unknown>;
   const hotkey = normalizeHotkey(rec.hotkey);
   const prompt = normalizePrompt(rec.prompt);
+  const prompts = normalizeShotPrompts(rec.prompts);
   return {
     enabled: rec.enabled === true,
     hotkey: hotkey.ok ? hotkey.hotkey : DEFAULT_HOTKEY,
     prompt: prompt.ok ? prompt.prompt : DEFAULT_PROMPT,
+    pickPrompt: rec.pickPrompt === true,
+    prompts: prompts.ok ? prompts.prompts : [...DEFAULT_EXTRA_PROMPTS],
   };
 }
 

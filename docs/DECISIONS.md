@@ -12229,7 +12229,50 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `bridge/tests/scratch-shot-ui.mjs` 新增 `checkPopLayout`（在关闭态浮层上量 DOM 盒模型）：按钮文案「截屏自动提问」且单行、`.scratch-head` 横向溢出 ≤ 2px、「热键」标签完整不截断且高度 ≤ 20px、三个键帽顶边差 < 4px、回退说明宽 ≥ 180px、提示词标题与「N 字」单行高度 ≤ 20px、输入框宽 ≥ 浮层宽 − 48px。
 
-## D622 待答自动呼出（#1115）：置前优先深链兜底、A 层 / B 层双独立开关、UI 变体 A 弹窗 + 变体 D 设置卡
+
+## D622 快捷键收全顶栏按钮，设置 →「主题与强调色」的静态「Mac 快捷键」改成可自定义的「快捷键」分组键位板（#1116，反转 D277）
+
+**问题。** 顶栏的随手问、内网通、Jira、邮箱、SSH、热部署、垃圾箱都没有快捷键；笔记的动作名写成「bug 记录」，与界面标题「笔记」对不上。设置里的「Mac 快捷键」只是只读提示，唯一能改键的入口是 `/hotkeys`（D277 把设置里的入口删了）。四条系统式组合键（⌘, / ⌘K / ⌃⌘S / ⌘.）是写死的兜底，清掉后仍会回来。
+
+**决定。**
+- 快捷键策略抽成无 DOM 的纯模块 `web/src/shortcut-model.ts`：动作表 20 条按三组（会话与面板 / 顶栏工具 / 输入与设置）排列，`notes` 显示名改「笔记」，新增 `scratch` `peer` `jira` `mail` `ssh` `hotdeploy` `trash`；平台默认按 `navigator.platform`（Mac：`meta+,` `meta+k` `ctrl+meta+s` `meta+.`；其它：`ctrl+,` `ctrl+k` `ctrl+alt+s` `ctrl+.`；`notes` 恒为 `ctrl+shift+b`），新动作默认空。删掉 `MAC_KEYS` 硬编码兜底，一动作一组合，`bindCombo` 抢键时从旧动作搬走。
+- `pi.keys` 改存完整映射（每个动作 id 都有值，空串 = 未绑）：「全部清空」刷新后仍全空，「没改过」套平台默认；旧版部分映射读取时与默认合并迁移，旧版空对象（旧「全部清空」）按全空迁移不复活默认。非法 / 保留键读回丢弃。录制被浏览器保留键拒绝、或抢走别的动作已占的组合时，键位板状态行与 `/hotkeys` 弹层都会给出提示（`shortcuts.ts` 的 `notice`，几秒后淡出）。
+- 设置页原「Mac 快捷键」只读提示行改为「快捷键」宽行，内容是 `web/src/shortcut-board.ts` 画的三组两列键位板（B 方案）：点一格原地录制、显示「按下组合键…」、Esc 取消、`Delete` / 清除绑定清单项；状态行「已绑 x / 20」；底部「恢复默认」「全部清空」；Esc「逐层关闭弹层」作为只读固定格留在「输入与设置」组末尾。`shortcuts.ts` 通过订阅把改动同步到设置页与 `/hotkeys` 弹层，弹层保留并改用同一份动作表（20 行，底部也有恢复默认 / 全部清空）；未绑文案键位板按 B 方案写「＋ 设键」，弹层沿用「未设置」。录制绑定 / 选框锚点（键位板根节点或弹层列表）离开 DOM 或被藏起（关掉设置抽屉、切到别的设置子页）时自动结束录制，不会残留监听吞下一次按键；键盘焦点在重绘后回到原格子。
+- `runAction` 移到 `web/src/shortcut-actions.ts`（`ShortcutActionId` 联合类型 + id → host 方法名的表，无重复开关；顶栏按钮的 onclick 也改成调 `runAction`，与快捷键同一处接线），补 7 个新动作（随手问打开、内网通请求通知权限并打开、Jira / 邮箱 / SSH / 热部署 / 垃圾箱管理页打开）；弹层已开时再按只保持 / 聚焦，不做开关。`Shortcuts` 直接实现键位板的 `ShortcutBoardApi`，不再包一层闭包。
+- 测试缝：纯策略模块单测 `web/tests/shortcut-model-unit.mjs`（挂进 web typecheck）+ 扩现有 fake-bridge 浏览器探针 `probes/round6-keys.mjs` 与 `probes/theme-switcher.mjs`。不新增桥接接口，继续 localStorage。
+
+**代价 / 可改。** 一动作只支持一个组合（旧的 ⌘ / Ctrl 双份别名退役，换平台自动给出各自的一份默认）；绑定不跨设备同步。`mac.css` 的 `.mac-keys` 样式退役。设置里重新出现快捷键编辑入口，D277 的「设置抽屉不放快捷键入口」在本功能上被反转（快捷键面板与 `/hotkeys` 保留）。
+
+**验证。** `node --experimental-strip-types --test web/tests/shortcut-model-unit.mjs`；`probes/round6-keys.mjs`（弹层 20 动作、录制 / 拒绝保留键 / 冲突转移 / 刷新持久 / tooltip / 触发动作 / 恢复默认与全部清空）；`probes/theme-switcher.mjs`（主题页行名、三组键位板、设置与弹层同步、Esc 固定格、新动作触发）；web `typecheck`（含 i18n 与 ui-style 守卫）、根 `typecheck` / `lint` / `format:check`。
+
+## D623 随手问提示词扩展：截图后选词命令面板 + 输入框提示词模板命令面板（#1123）
+
+**问题。** 截屏问过去只能用唯一一份「默认提示词」直接发送；想在不同场景问不同问题，得手改设置或等截图发完再补一句。随手问输入框旁也只有 📎，缺少常用提示词模板入口。
+
+**决定。**
+- **原型先行**：做自包含 HTML 原型（4 种结构不同方案 A/B/C/D 切换）放一次性分支 `prototype/scratch-prompts`，用户两个弹窗都选 **C（搜索 / 新建合一命令面板）**。其余交互共识：截图选词 Esc/× 取消本次截图不超时、「试一下」也弹、默认提示词置顶、附加列表可删可恢复、新追加自动入列表并立即使用；模板点选只填入输入框不自动发送、存名称+正文、内置可删可恢复不可原地编辑。
+- **截图选词在桌面助手里弹（WinForms）**：不经过网页（避免截完图强行把浏览器拉到前台、或没网页在线时还要启动页面）。C# 片段拆在独立模块 `bridge/src/scratch-shot-picker-csharp.ts` 由 `scratch-shot-helper.ts` 拼进 `PwcShot`，防该文件超 800 行上限。助手每次截完通过回环 `GET /api/scratch-shot/prompts` 实时拉 `pickPrompt` 与列表（拉不到退回默认词直接发），新追加先 `POST /prompts/add` 写进 `scratch-shot.json` 的 `prompts` 再 `POST /capture` 带 `prompt` 上传。
+- **桥协调与模板存储**：`pickPrompt` / `prompts` 进 `ScratchShotConfig`（`scratch-shot.json`）；`acceptCapture` 收可选 `prompt` 覆盖默认词，忙时 followUp 排队与暂停落盘待发完全复用原链路（待发项存的就是选中的 `text`）。输入框模板由独立类 `ScratchPromptTemplates`（`bridge/src/scratch-prompts.ts` + 纯规则 `scratch-prompts-protocol.ts`）存 `scratch-prompts.json`，帧挂在 `ScratchShot.handleFrame` 转交，**顶格的 `bridge/src/index.ts` 零增量**（体积棘轮不动）。
+- **公网只读**：模板 `add` / `delete` / `reset` 对 `ctx.publicReq` 直接拒且不过 stepup，回 `scratch.prompts.error(code=public-forbidden)` 由面板显示；截图配置 `set` 沿用原有拒绝逻辑。公网仍可点选模板填入本页输入框。
+- **前端模块拆分**：设置浮层新块拆 `web/src/shot-prompt-list.ts`（+ 独立 CSS，选择器仍挂 `.scratch-sheet .scratch-shot-pop` 下），输入框模板弹窗独立 `web/src/scratch-prompts.ts`（挂 `#app` 内、`--vh1`/`--vw1`、`markSurface` + `trapEscape`、点遮罩不关）。`scratch.ts` 里 `quote` 与模板插入共用的「光标处插入块」抽到 `quoteblock.ts` 的 `insertAtCursor`，配合输入框 `input` 事件驱动自适应高度，使 `scratch.ts` 总行数降到 1057（净减 5 行，并用 `--tighten` 收紧预算）。共享协议白名单新增 `scratch-prompts-protocol.ts`（前后端默认模板 / 标题 12 字截断 / 长度上限必须同口径）。
+
+**代价 / 可改。** 桌面选词窗是 WinForms 原生控件样式（非 Mac 玻璃材质），跨屏多显示器取鼠标所在屏居中；助手 `FetchPrompts` 超时 3 秒，拉不到静默退回默认提示词直接发，不阻塞截图。模板搜索为子串包含匹配（不做拼音/模糊打分）。
+
+**验证。** `npm run test:scratch-shot`（协议与协调器单测 21 项 + A–L 段端到端；L 段含 `pickPrompt` 开关、附加词增删、模板面板 10 条默认与搜索填入不自动发送、自定义新建模板并填入）；C# 助手代码经 PowerShell 5.1 `Add-Type` 实际编译通过；`npm run typecheck` / `npm run lint` / `npm run size-budget`。
+
+## D624 截屏选词与提示词模板评审加固（PR #1124 review 回归）
+
+**问题。** 两轴评审发现：一次性「试一下」在选词窗 Esc/× 取消后因 `try` 内 `return` 跳过 `Application.ExitThread()` 残留卡死、吞掉后续所有「试一下」；`capturing=false` 到 `promptPicking=true` 之间存在拉列表重入空窗且选词窗不在任务栏；前端与 C# 未挡中文输入法组字回车（`isComposing` / 229）；设置列表本地无参 `paint()` 把 `enabled` 当成 `false` 导致列表闪没；手搓 JSON 解析遇到 `]` 截断。
+
+**决定。**
+- 一次性消息循环 `Application.ExitThread()` 收进 `CompleteCapture` 的 `finally`（含取消分支），彻底杜绝残留 `oneShotChildren`。选词期 `promptPicking` 在调 `FetchPrompts()` 前即置位、`finally` 复位；选词中再按热键调用 `ActivateExistingPicker()` 把已有选词窗提到前台而非静默丢弃；选词窗改 `ShowInTaskbar = true`。
+- C# 换用 `DataContractJsonSerializer`（`Add-Type` 引用补 `System.Runtime.Serialization, System.Xml`），不再手搓数组解析；列表与输入框都挂 `KeyDown` 处理 ↑↓/Enter；`IsImeEnter` 挡 `ProcessKey` 与 `229`；`createMode` 未命中与追加判重统一忽略大小写；保存新追加失败时弹 MessageBox 告知「已发送但未保存进列表」。
+- 前端：`shot-prompt-list.ts` 把 `enabled` 存为字段，不做乐观改 `pickPrompt`（等快照），附加词列表判重忽略大小写，输入框挡 `isComposing` / `keyCode === 229`；`scratch-prompts.ts` 复用共享 `parsePromptTemplatesFile`、每次 `open()` 都发 `scratch.prompts.get`、hover 在列表内容签名相同时只切 `.sel` 类不重建 DOM；新建模板若保存失败回 `scratch.prompts.error` 时明确提示「未能保存到模板库（已仅填入本次输入）」。未知 `scratch.prompts.*` 帧先走白名单判定再鉴权，避免误触发 step-up。
+- 样式按 `docs/UI-STYLE.md` 补正：图标 `size: 16`、间距偶数 `8px 10px`、删 `.ss-pick-input:focus` 的 `outline: none`。
+
+**验证。** 新增协调器回归单测（未知模板帧不触发 stepup、大小写去重）与 L 段 Playwright 回归断言（开启态追加列表不闪没、组字回车不追加/不建模板、模板弹窗二次打开重拉列表）。
+
+## D625 待答自动呼出（#1115）：置前优先深链兜底、A 层 / B 层双独立开关、UI 变体 A 弹窗 + 变体 D 设置卡
 
 **决定。**
 - 自动呼出默认开启，与默认关闭的截屏问完全解耦：不依赖常驻截屏助手，用一次性 PowerShell 置前脚本拉回本机浏览器窗口，置前失败 / 超时 / 非 Windows 回退 `openPage` 打开 `/?autoOpen=<itemId>#/s/<sessionId>` 深链。

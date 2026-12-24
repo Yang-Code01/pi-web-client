@@ -3090,7 +3090,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 23
+      "count": 21
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 21
@@ -3102,7 +3102,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 38
+      "count": 37
     },
     "max-lines": {
       "count": 1

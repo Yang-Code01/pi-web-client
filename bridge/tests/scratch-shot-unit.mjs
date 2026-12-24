@@ -31,7 +31,13 @@ test("默认值：关闭、Ctrl+Shift+U、screenshot-ask 那句话", () => {
   assert.equal(DEFAULT_HOTKEY, "Ctrl+Shift+U");
   assert.equal(DEFAULT_PROMPT, "识别截图内容，然后向用户提问下一步指定。");
   assert.deepEqual(HOTKEY_FALLBACKS, ["Ctrl+Alt+U", "Ctrl+Shift+Y"]);
-  assert.deepEqual(DEFAULT_CONFIG, { enabled: false, hotkey: DEFAULT_HOTKEY, prompt: DEFAULT_PROMPT });
+  assert.deepEqual(DEFAULT_CONFIG, {
+    enabled: false,
+    hotkey: DEFAULT_HOTKEY,
+    prompt: DEFAULT_PROMPT,
+    pickPrompt: false,
+    prompts: DEFAULT_CONFIG.prompts,
+  });
 });
 
 test("normalizeHotkey：别名、大小写与规范化顺序", () => {
@@ -117,12 +123,19 @@ test("parseScratchShotConfig：坏 JSON 形状与坏字段都退回默认值", (
     enabled: true,
     hotkey: "Ctrl+Shift+S",
     prompt: "看看这个",
+    pickPrompt: false,
+    prompts: DEFAULT_CONFIG.prompts,
   });
-  assert.deepEqual(parseScratchShotConfig({ enabled: true, hotkey: "Win+U", prompt: "" }), {
-    enabled: true,
-    hotkey: DEFAULT_HOTKEY,
-    prompt: DEFAULT_PROMPT,
-  });
+  assert.deepEqual(
+    parseScratchShotConfig({ enabled: true, hotkey: "Win+U", prompt: "", prompts: [" 翻译 ", "翻译"] }),
+    {
+      enabled: true,
+      hotkey: DEFAULT_HOTKEY,
+      prompt: DEFAULT_PROMPT,
+      pickPrompt: false,
+      prompts: ["翻译"],
+    },
+  );
 });
 
 function feedSeq(steps) {

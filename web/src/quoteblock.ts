@@ -32,3 +32,22 @@ export function quoteBlock(text: string, max = QUOTE_MAX): string {
   if (!lines.length) return "";
   return lines.map((line) => (line.trim() ? `> ${line}` : ">")).join("\n");
 }
+
+/**
+ * 把一段文字插进输入框光标处：光标前不是行首就先空一行隔开，段后再空一行、光标落在段尾。
+ * 引用块（`quote`）与提示词模板正文（`insertText`）共用同一拼法，只负责改值与光标、不发消息。
+ */
+export function insertAtCursor(field: HTMLTextAreaElement, text: string): boolean {
+  const block = text.trim();
+  if (!block) return false;
+  const base = field.value;
+  const start = field.selectionStart ?? base.length;
+  const end = field.selectionEnd ?? start;
+  const lead = start > 0 && !base.slice(0, start).endsWith("\n") ? "\n\n" : "";
+  const body = `${lead}${block}\n\n`;
+  field.value = `${base.slice(0, start)}${body}${base.slice(end)}`;
+  field.focus();
+  field.setSelectionRange(start + body.length, start + body.length);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}

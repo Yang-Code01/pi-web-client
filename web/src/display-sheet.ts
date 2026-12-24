@@ -62,15 +62,6 @@ export const PANEL_TABS: readonly { id: PanelTabId; label: string; help: string 
   { id: "workflow", label: "工作流", help: "方法流程与下一步" },
 ];
 
-/** 设置里「Mac 快捷键」那一行：按平台给出键帽。 */
-export const MAC_KEY_HINTS: [(mac: boolean) => string[], string][] = [
-  [(m) => (m ? ["⌘", ","] : ["Ctrl", ","]), "设置"],
-  [(m) => (m ? ["⌘", "K"] : ["Ctrl", "K"]), "搜索"],
-  [(m) => (m ? ["⌃", "⌘", "S"] : ["Ctrl", "Alt", "S"]), "收起 / 展开左栏"],
-  [(m) => (m ? ["⌘", "."] : ["Ctrl", "."]), "中断当前回复"],
-  [() => ["Esc"], "逐层关闭弹层"],
-];
-
 export const SIZE_STEP = 0.01;
 
 export const SIZE_STOPS = [0.9, 1, 1.12, DEFAULT_SCALE];
@@ -199,6 +190,7 @@ export interface DisplayHost {
   prefs: Prefs;
   renderChat(): void;
   renderPanes(): void;
+  shortcutBoard(): HTMLElement;
   renderTop(): void;
   resetTermGeom(): void;
   setPrefLang(next: Lang): void;
@@ -837,16 +829,6 @@ export class DisplaySheet {
     );
     themeRow.classList.add("wide");
     themePanel.append(themeRow);
-    // Mac 主题下多出来的几颗快捷键（installShortcuts 里的 MAC_KEYS）：Mac 上显示 ⌘，别处显示 Ctrl。
-    const onMac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-    const keys = el("ul", "mac-keys");
-    for (const [combo, label] of MAC_KEY_HINTS) {
-      const li = el("li", "");
-      for (const k of combo(onMac)) li.append(el("kbd", "", k));
-      li.append(tr(label));
-      keys.append(li);
-    }
-
     // 强调色只有 macOS 那一排八色（D353：六色表随「配色主题」一起删了）。
     // 紧跟在主题 chip 下面（D356）：点主题 chip 不会重建这一行，选中的那颗与 hover 都留在原地。
     const macSwatches = el("div", "swatches mac-swatches");
@@ -889,7 +871,11 @@ export class DisplaySheet {
     toneRow.dataset.role = "tone-row";
     themePanel.append(toneRow);
 
-    const keysRow = stRow(tr("Mac 快捷键"), tr("系统式快捷键，⌘ 与 Ctrl 都认；你在「快捷键」里绑过的组合优先"), keys);
+    const keysRow = stRow(
+      tr("快捷键"),
+      tr("点一格再按组合键；恢复默认回到当前平台的出厂键位，全部清空后什么都不绑"),
+      this.host.shortcutBoard(),
+    );
     keysRow.classList.add("wide");
     themePanel.append(keysRow);
 

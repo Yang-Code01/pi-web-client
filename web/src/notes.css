@@ -800,6 +800,16 @@
   color: var(--text);
   word-break: break-word;
 }
+/* 空段落（只有 <br>）在 Chromium 里画不出闪烁的光标：Enter 新起的下一行看不到光标在哪。
+   `::before` 垫一个 1px 的 inline-block，空行就有可绘制的行盒，光标正常闪烁，又不改 DOM / 存盘。
+   负边距抵掉这 1px：`:only-child` 不数文本节点，「文字 + <br>」的段落也会命中，别让首行缩进。 */
+.nc-body p:has(> br:only-child)::before {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  margin-right: -1px;
+  height: 1em;
+}
 .nc-body h1 {
   font-size: 17px;
   font-weight: 600;
