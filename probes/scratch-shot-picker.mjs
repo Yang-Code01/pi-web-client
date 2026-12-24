@@ -22,7 +22,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { SCRATCH_SHOT_HELPER_SCRIPT } from "../bridge/src/scratch-shot-helper.ts";
 
 if (process.platform !== "win32") {
@@ -33,6 +33,7 @@ if (process.platform !== "win32") {
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-shot-picker-"));
 const PS1 = path.join(OUT, "scratch-shot-helper.ps1");
 const WINPS1 = path.join(OUT, "win.ps1");
+const MATCHPS1 = path.join(OUT, "title-match.ps1");
 const TOKEN = "scratch-shot-picker-probe";
 const PIPE = `\\\\.\\pipe\\pwc-shot-${TOKEN}`;
 const PROMPTS = ["默认提示词", "把截图内容翻译成中文", "提取截图里的文字"];
@@ -48,6 +49,59 @@ const fail = (msg) => {
 };
 
 fs.writeFileSync(PS1, `\ufeff${SCRATCH_SHOT_HELPER_SCRIPT}`, "utf8");
+
+/** 窗口标题匹配（问题 2）：Edge 的 `pi - Personal - Microsoft(ZWSP) Edge` 等带了 profile 名与零宽字符，
+ *  不能只做 `EndsWith(" - Microsoft Edge")`。这里编译同一份助手 C#，直接断言 IsPiWindowTitle 的各种标题。 */
+function verifyTitleMatching() {
+  const raw = SCRATCH_SHOT_HELPER_SCRIPT;
+  const a = raw.indexOf("$code = @'");
+  const start = raw.indexOf("\n", a) + 1;
+  const end = raw.indexOf("\n'@", start);
+  if (a < 0 || end < 0) {
+    fail("无法从助手脚本里截出 C# 源码");
+    return;
+  }
+  const csPath = path.join(OUT, "helper-match.cs");
+  fs.writeFileSync(csPath, raw.slice(start, end), "utf8");
+  const ps = `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$cs = [System.IO.File]::ReadAllText('${csPath.replace(/\\/g, "\\\\").replace(/'/g, "''")}', [System.Text.Encoding]::UTF8)
+Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Runtime.Serialization, System.Xml
+$m = [PwcShot].GetMethod('IsPiWindowTitle', [System.Reflection.BindingFlags]'NonPublic,Static')
+$zw = [string][char]0x200B
+$samples = @(
+  @{ w=''; t='pi'; e=$true },
+  @{ w=''; t='pi - Google Chrome'; e=$true },
+  @{ w=''; t='会话 · pi - Google Chrome'; e=$true },
+  @{ w=''; t='pi - Personal - Microsoft{ZWSP} Edge'; e=$true },
+  @{ w=''; t='会话 · pi - Personal - Microsoft{ZWSP} Edge'; e=$true },
+  @{ w=''; t='(2) 会话 · pi - Personal - Microsoft{ZWSP} Edge'; e=$true },
+  @{ w=''; t='pi and 3 more pages - Personal - Microsoft{ZWSP} Edge'; e=$true },
+  @{ w=''; t='会话 · pi 和另外 2 个页面 - Google Chrome'; e=$true },
+  @{ w=''; t='pi — Mozilla Firefox'; e=$true },
+  @{ w=''; t='other app - Google Chrome'; e=$false },
+  @{ w=''; t='pipeline - Google Chrome'; e=$false },
+  @{ w=''; t='my - pi - Google Chrome'; e=$false },
+  @{ w='测试 实例'; t='测试 实例 · 会话 - Personal - Microsoft{ZWSP} Edge'; e=$true }
+)
+$bad = 0
+foreach ($s in $samples) {
+  $title = $s.t.Replace('{ZWSP}', $zw)
+  $got = $m.Invoke($null, @($title, $s.w))
+  if ($got -ne $s.e) { $bad++; Write-Output ('MISMATCH want=[' + $s.w + '] title=[' + $title + '] got=' + $got + ' exp=' + $s.e) }
+}
+if ($bad -gt 0) { exit 1 }
+Write-Output ('OK ' + $samples.Count)
+`;
+  fs.writeFileSync(MATCHPS1, `\ufeff${ps}`, "utf8");
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", MATCHPS1], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 40000,
+  });
+  if (r.status === 0) ok(`窗口标题匹配全部通过（${(r.stdout || "").trim()}）`);
+  else fail(`窗口标题匹配失败：${(r.stdout || "") + (r.stderr || r.error || "")}`.trim());
+}
 
 /** 常驻 Win32 小工具（一次 Add-Type，stdin/stdout 逐条响应，避免轮询反复启动 PowerShell 饿死假桥或超时）。 */
 fs.writeFileSync(
@@ -415,6 +469,7 @@ const wt = startWinTool();
 let resident = null;
 let exitCode = 0;
 try {
+  verifyTitleMatching();
   await wt.ready;
   resident = spawnHelper(env);
   try {

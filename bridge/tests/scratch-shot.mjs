@@ -396,6 +396,16 @@ try {
   const cap2 = await postCapture(helperToken());
   check(cap2.status === 200, "第二次截屏也被接受");
 
+  // 有页面连着时助手回调 /focus-miss 不应再开 ?scratch=1：原标签已经收到推送帧打开了随手问
+  const missLogMark = bridgeLog.length;
+  const missWithPage = await fetch(`${BASE}/api/scratch-shot/focus-miss`, {
+    method: "POST",
+    headers: { "x-pwc-shot-token": helperToken() },
+  });
+  check(missWithPage.status === 200, "有页面连着时 POST /focus-miss 仍回 200");
+  await sleep(300);
+  check(!bridgeLog.slice(missLogMark).includes("?scratch=1"), "有页面连着时 focus-miss 不再开 ?scratch=1 新 tab");
+
   log("D. 改提示词 / 改热键：即时生效");
   mark = seen.length;
   send({ type: "scratch.shot.set", patch: { prompt: "看看这个报错是什么原因。" } });

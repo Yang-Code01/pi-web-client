@@ -8,7 +8,8 @@
  * 3. 回环截屏接收端 —— 只认开关开启时 + 回环 + 一次运行一份的 token；收到图后直接驱动当前随手问会话，
  *    忙时排队、暂停时进待发区（落盘、逐项补发、失败保留剩余）；
  * 4. 页面联动 —— 快照只广播给本机页面、公网连接禁止改设置/触发；没有本机页面在线时走 `?scratch=1` 深链，
- *    助手找不到浏览器窗口时通过 `/api/scratch-shot/focus-miss` 也会走同一条深链兜底。
+ *    助手找不到浏览器窗口时通过 `/api/scratch-shot/focus-miss` 回调——只在没有本机页面连着时才开深链，
+ *    有页面时推送帧已经把随手问打开了，再开只会多弹一个新 tab。
  *
  * 不碰 DOM、不碰系统 UI（那是助手脚本的事），也不改随手问的会话语义。
  */
@@ -279,6 +280,10 @@ export class ScratchShot {
 
   private isLocalOpen(client: { readyState: number; publicReq?: boolean }): boolean {
     return client.readyState === 1 && !client.publicReq;
+  }
+
+  private hasLocalPage(): boolean {
+    return this.host.clients().some((c) => this.isLocalOpen(c));
   }
 
   private sendToLocal(payload: Record<string, unknown>): void {
@@ -724,7 +729,7 @@ export class ScratchShot {
     if (!this.config.enabled) return { focus: false };
     const sid = session.state.id;
     const paused = session.state.paused === true || this.host.isPaused(sid);
-    const focus = this.host.clients().some((c) => this.isLocalOpen(c));
+    const focus = this.hasLocalPage();
     if (!focus) this.openDeepLink();
     if (paused) {
       this.pending.push({ id: randomUUID(), text, images: [image] });
@@ -782,7 +787,9 @@ export class ScratchShot {
       return;
     }
     if (pathOnly.endsWith("/focus-miss")) {
-      this.openDeepLink();
+      // 有本机页面连着时推送帧已经把它那边的随手问打开了；助手只是没认出浏览器窗口（例如 Edge 标题带
+      // profile 名），这时再开 ?scratch=1 深链只会多弹一个新 tab。只在确实没有页面时才兜底开页面。
+      if (!this.hasLocalPage()) this.openDeepLink();
       replyJson(res, 200, { ok: true });
       return;
     }
