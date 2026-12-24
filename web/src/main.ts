@@ -9,6 +9,7 @@ import type { Me } from "./types.ts";
 import { bootTheme } from "./theme.ts";
 import { applyLang, bootLang, errText, tr } from "./i18n/index.ts";
 import { migrateOldGeom } from "./dialoggeom.ts";
+import { initAutoOpen } from "./auto-open.ts";
 
 // 登录页在 App 之前就画出来了，所以语言得在这时先定下来（D110）：`pi.prefs.lang`
 // 优先，没存过/非法就问浏览器。这份 `bootLang()` 与「内网通」（peer.html）共用。
@@ -79,6 +80,7 @@ async function boot(): Promise<void> {
 
 async function start(me: Me): Promise<void> {
   const app = new App(me);
+  initAutoOpen(app.autoOpenHost);
   // D451：`/?settings=tools` 这类深链等首屏 hello 回来再开（openSettingsFromUrl 内部等，评审 #25）。
   // 不吞 rejection：深链失败只影响这一跳，但要能在控制台看到原因（评审 #25）。
   void app.openSettingsFromUrl().catch((err) => console.warn("深链打开设置失败", err));
