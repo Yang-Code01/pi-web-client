@@ -54,13 +54,16 @@ export function registerAutoOpenSettingsRenderer(
   };
 
   let scheduled = false;
+  let pendingFull = false;
   const observer = new MutationObserver((records) => {
-    const needFull = hasPanelAdded(records);
+    pendingFull = hasPanelAdded(records) || pendingFull;
     if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
-      sync(needFull);
+      const full = pendingFull;
+      pendingFull = false;
+      sync(full);
     });
   });
   observer.observe(document.body, { childList: true, subtree: true });

@@ -91,6 +91,10 @@ test("默认配置与坏 JSON / 非法字段逐个回退默认", () => {
     fs.writeFileSync(env2.configFile, "{bad json");
     const aoBad = new AutoOpen(env2.host);
     assert.equal(aoBad.stateSnapshot().enabled, true);
+    assert.ok(
+      fs.readdirSync(env2.tmp).some((f) => f.startsWith("auto-open.json.corrupt-")),
+      "损坏的持久配置应留档为 .corrupt-* 副本再回退默认",
+    );
     aoBad.stop();
 
     fs.writeFileSync(

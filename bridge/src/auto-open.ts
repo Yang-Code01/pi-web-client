@@ -4,7 +4,7 @@
  * 纯逻辑与 IO 解耦：所有外部动作通过 `AutoOpenHost` 注入（`now` / `openPage` / `focusWindow` /
  * `clients` / `send` / `anyLocalPresent` 等），`focusWindow` 的真 Windows 置前脚本由 T2 提供。
  */
-import { readJson, writeJson } from "./paths.ts";
+import { quarantineStateFile, readJsonChecked, writeJson } from "./paths.ts";
 import {
   DEFAULT_AUTO_OPEN_CONFIG,
   applyAutoOpenSet,
@@ -108,12 +108,21 @@ export class AutoOpen {
   private config: AutoOpenConfig;
   private readonly host: AutoOpenHost;
   private readonly seen = new Set<string>();
+  private configReadBroken = false;
   private focusJob: FocusJob | null = null;
   private stopped = false;
 
   constructor(host: AutoOpenHost) {
     this.host = host;
-    this.config = parseAutoOpenConfig(readJson<unknown>(host.configFile, DEFAULT_AUTO_OPEN_CONFIG));
+    const read = readJsonChecked<unknown>(host.configFile, DEFAULT_AUTO_OPEN_CONFIG);
+    if (!read.ok) {
+      // 读失败先留档；只有留档成功才允许后续写入新配置（留档失败说明文件可能被锁，暂停写防覆盖真数据）
+      const bak = quarantineStateFile(host.configFile);
+      this.configReadBroken = bak === null;
+      this.config = { ...DEFAULT_AUTO_OPEN_CONFIG };
+      return;
+    }
+    this.config = parseAutoOpenConfig(read.value);
   }
 
   private nowMs(): number {
@@ -202,6 +211,7 @@ export class AutoOpen {
     if (this.focusJob === job) this.focusJob = null;
     if (this.stopped || !this.stateSnapshot().effectiveEnabled) return;
 
+    // 合并候选按设计只落到第一个存活目标（规格 M-AO2 / Story 28：不做连续跳题向导，其余靠待答角标，避免连弹刷屏）
     const pool = [job.main, ...job.candidates].filter((c) => candidateAlive(this.host, c));
     const target = pool[0];
     if (!target) return;
@@ -250,8 +260,18 @@ export class AutoOpen {
       ...(typeof msg.enabled === "boolean" ? { enabled: msg.enabled } : {}),
       ...(typeof msg.action === "string" ? { action: msg.action as AutoOpenSetPatch["action"] } : {}),
     };
-    this.config = applyAutoOpenSet(this.config, patch, this.nowMs());
-    writeJson(this.host.configFile, this.config);
+    if (this.configReadBroken) {
+      ctx.send({ type: "notice", level: "warn", text: "自动呼出配置文件暂不可写，已保留原文件未改动" });
+      return true;
+    }
+    const next = applyAutoOpenSet(this.config, patch, this.nowMs());
+    try {
+      writeJson(this.host.configFile, next);
+    } catch {
+      ctx.send({ type: "notice", level: "warn", text: "自动呼出配置写入失败，未生效" });
+      return true;
+    }
+    this.config = next;
     this.host.broadcast({ type: "auto.open.state", ...this.stateSnapshot() });
     return true;
   }

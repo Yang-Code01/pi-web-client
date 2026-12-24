@@ -269,16 +269,33 @@ try {
     openD.url,
   );
 
-  // 关掉本机 c1，只留隧道客户端 t1 连着 → 模拟只有公网隧道页面开着，本机没有页面连着
+  // 无本机页面连着的真实路径：关掉本机 c1（仅留隧道 t1 连着），由过了 stepup 的隧道客户端发 prompt 触发提问，
+  // 此时 localClients() 为空，应直接走 openPage 深链，不发起 focusWindow。
   c1.ws.close();
-  await sleep(300);
-  // 用一个独立 HTTP 内部触发不方便，重新连上立刻断？改为直接再开 c1b 但要求 focusResult=false 已验；无本机连着测法：
-  // 另起一个同桥进程内用环境变量没法中途改，用 c1 重连并立刻关闭触发排队不行。
-  // 直接用 c1 已断开的间隙里由 fake-pi 触发：在关 c1 前发起延迟 prompt 不行。
-  // 这里改为验证隧道 presence active 时本机（c1 已重连但未 active）仍呼出：
+  await sleep(400);
+  t1.send({ type: "stepup", passphrase: fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim() });
+  await t1.waitFor((m) => m.type === "stepup-ok", 5000, "tunnel stepup ok");
+  writeCtrl({ focusResult: true, focusDelayMs: 0 });
+  const markDirect = actions().length;
+  t1.send({ type: "prompt", sessionId: sidD, text: "ASKTAB_BADGE_DIRECT_DEEPLINK" });
+  await until(
+    () =>
+      actions()
+        .slice(markDirect)
+        .some((r) => r.t === "open"),
+    15000,
+    "direct deeplink without local client",
+  );
+  const afterDirect = actions().slice(markDirect);
+  check(
+    afterDirect.some((r) => r.t === "open") && !afterDirect.some((r) => r.t === "focus"),
+    "无本机页面连着（仅隧道连接）时直接 openPage 深链、不走置前",
+  );
+
+  // 隧道 presence active=true 不算本机有人看：重连本机 c1b（未报 active），隧道仍 active，照常在本机呼出
   const c1b = await openClient();
-  t1.send({ type: "presence", active: true }); // 隧道端在看着手机，不算本机 present
-  writeCtrl({ focusResult: false, focusDelayMs: 0 });
+  t1.send({ type: "presence", active: true });
+  writeCtrl({ focusResult: true, focusDelayMs: 0 });
   const sidE = await createSession(c1b, "隧道不算本机在场");
   const markE = actions().length;
   c1b.send({ type: "prompt", sessionId: sidE, text: "ASKTAB_BADGE_TUNNEL" });
@@ -286,17 +303,15 @@ try {
     () =>
       actions()
         .slice(markE)
-        .some((r) => r.t === "open" || (r.t === "focus" && r.sessionId === sidE)),
+        .some((r) => r.t === "focus" && r.sessionId === sidE),
     10000,
-    "openPage or focus despite tunnel present",
+    "focus despite tunnel present",
   );
-  const afterE = actions().slice(markE);
-  const newOpenE = afterE.filter((r) => r.t === "open" && typeof r.url === "string" && r.url.includes(sidE));
-  const newFocusE = afterE.filter((r) => r.t === "focus" && r.sessionId === sidE);
   check(
-    newOpenE.length + newFocusE.length > 0,
-    "只有隧道页面 presence active=true 不会阻止本机自动呼出（有新增 focus/open 记录）",
-    `focus=${newFocusE.length} open=${newOpenE.length}`,
+    actions()
+      .slice(markE)
+      .some((r) => r.t === "focus" && r.sessionId === sidE),
+    "只有隧道页面 presence active=true 不会阻止本机自动呼出",
   );
 
   console.log("6. 配置持久化重启保留 + PI_WEB_AUTO_OPEN=0 强制禁用");
