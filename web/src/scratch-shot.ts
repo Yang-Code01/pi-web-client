@@ -10,6 +10,8 @@
  * - 上行：`scratch.shot.get` / `scratch.shot.set` / `scratch.shot.test`。
  */
 import "./scratch-shot.css";
+import "./shot-prompt-list.css";
+import { ShotPromptListBlock } from "./shot-prompt-list.ts";
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { pushEscLayer } from "./modal.ts";
@@ -53,7 +55,7 @@ interface ShotFrame {
   paused?: unknown;
 }
 
-type FieldError = { field: "hotkey"; code: HotkeyFailure } | { field: "prompt"; code: PromptFailure };
+type FieldError = { field: "hotkey"; code: HotkeyFailure } | { field: "prompt" | "prompts"; code: PromptFailure };
 
 interface DialogEls {
   root: HTMLDivElement;
@@ -70,6 +72,7 @@ interface DialogEls {
   notice: HTMLElement;
   tryBtn: HTMLButtonElement;
   tryMsg: HTMLElement;
+  pickBlock: ShotPromptListBlock;
 }
 
 interface NoticeModel {
@@ -132,7 +135,8 @@ function toHotkeyFailure(raw: unknown): HotkeyFailure {
 }
 
 function toPromptFailure(raw: unknown): PromptFailure {
-  return raw === "too-long" ? "too-long" : "empty";
+  if (raw === "too-long") return "too-long";
+  return raw === "too-many" ? "too-many" : "empty";
 }
 
 function hotkeyErrorText(code: HotkeyFailure): string {
@@ -193,12 +197,16 @@ export class ScratchShot {
   private tryTimer = 0;
   private queuedTimer = 0;
   private promptTimer = 0;
+  private readonly pickBlock: ShotPromptListBlock;
   private promptDraft: string | null = null;
   private sentPromptDraft: string | null = null;
   private captureError = "";
 
   constructor(host: ScratchShotHost) {
     this.host = host;
+    this.pickBlock = new ShotPromptListBlock({
+      sendPatch: (patch) => this.host.send({ type: "scratch.shot.set", patch }),
+    });
     this.labelEl = el("span", "ss-btn-label", tr("截屏自动提问"));
     this.buttonEl = el("button", "btn ghost small scratch-shot-btn");
     this.buttonEl.type = "button";
@@ -231,22 +239,25 @@ export class ScratchShot {
       return true;
     }
     if (type === "scratch.shot.error") {
-      if (msg.field === "hotkey") {
-        this.fieldError = { field: "hotkey", code: toHotkeyFailure(msg.code) };
-        this.paint();
-      } else if (msg.field === "prompt") {
-        this.fieldError = { field: "prompt", code: toPromptFailure(msg.code) };
-        this.sentPromptDraft = null;
-        this.paint();
-      } else if (msg.field === "capture") {
-        this.captureError = typeof msg.code === "string" && msg.code.trim() ? msg.code.trim() : tr("未知原因");
-        window.clearTimeout(this.tryTimer);
-        if (this.dialog) this.dialog.tryMsg.textContent = "";
-        this.paint();
-      }
+      this.onShotError(msg);
       return true;
     }
     return false;
+  }
+
+  private onShotError(msg: ShotFrame): void {
+    if (msg.field === "hotkey") {
+      this.fieldError = { field: "hotkey", code: toHotkeyFailure(msg.code) };
+    } else if (msg.field === "prompt" || msg.field === "prompts") {
+      this.fieldError = { field: msg.field, code: toPromptFailure(msg.code) };
+      if (msg.field === "prompt") this.sentPromptDraft = null;
+      this.pickBlock.setError(msg.field === "prompts" && typeof msg.code === "string" ? msg.code : null);
+    } else if (msg.field === "capture") {
+      this.captureError = typeof msg.code === "string" && msg.code.trim() ? msg.code.trim() : tr("未知原因");
+      window.clearTimeout(this.tryTimer);
+      if (this.dialog) this.dialog.tryMsg.textContent = "";
+    }
+    this.paint();
   }
 
   /** 首次 hello / 重连：重新问桥一次，并处理 `?scratch=1` 深链。 */
@@ -412,6 +423,7 @@ export class ScratchShot {
     dlg.switchBtn.setAttribute("aria-checked", String(enabled));
     dlg.switchSub.textContent = supported ? tr("关闭时不启动助手、不注册热键") : tr("当前平台暂不支持");
     this.paintRecordLine(dlg);
+    dlg.pickBlock.paint(snap?.config, enabled);
     dlg.prompt.disabled = !enabled;
     dlg.prompt.value = this.promptDraft ?? snap?.config.prompt ?? "";
     dlg.promptCount.textContent = tr("{p1} 字", { p1: dlg.prompt.value.length });
@@ -548,7 +560,7 @@ export class ScratchShot {
     const promptErr = el("div", "ss-hint danger");
     promptErr.hidden = true;
     promptRow.append(labelRow, prompt, promptErr, el("div", "ss-hint", tr("改后只影响之后的新截图")));
-    body.append(promptRow);
+    body.append(promptRow, this.pickBlock.root);
 
     const notice = el("div", "ss-notice info");
     notice.hidden = true;
@@ -576,6 +588,7 @@ export class ScratchShot {
       notice,
       tryBtn,
       tryMsg,
+      pickBlock: this.pickBlock,
     };
   }
 

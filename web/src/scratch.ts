@@ -19,7 +19,8 @@ import { renderMarkdown } from "./md.ts";
 import { markSurface, pushEscLayer } from "./modal.ts";
 import { row } from "./scratch-rows.ts";
 import { ScratchShot } from "./scratch-shot.ts";
-import { quoteBlock } from "./quoteblock.ts";
+import { insertAtCursor, quoteBlock } from "./quoteblock.ts";
+import { ScratchPrompts } from "./scratch-prompts.ts";
 import { tr } from "./i18n/index.ts";
 import { groupModels, modelGroupSection, rememberRecentModel } from "./modelgroups.ts";
 import type { Item, ModelInfo, SessionState } from "./types.ts";
@@ -53,6 +54,7 @@ function summarizeTools(names: string[]): string {
 export class ScratchChat {
   private readonly host: ScratchHost;
   private readonly shot: ScratchShot;
+  private readonly prompts: ScratchPrompts;
   private root: HTMLElement | null = null;
   /** 窗口几何句柄：`open()` 时要它把记忆里的尺寸重新铺一遍（面板是 `hidden` 收起、不摘 DOM）。 */
   private geom: WindowGeomHandle | null = null;
@@ -108,6 +110,11 @@ export class ScratchChat {
 
   constructor(host: ScratchHost) {
     this.host = host;
+    this.prompts = new ScratchPrompts({
+      send: (m) => host.send(m),
+      insertText: (t) => insertAtCursor(this.inputEl, t),
+      notify: (t) => this.flash(t),
+    });
     this.shot = new ScratchShot({
       send: (msg) => host.send(msg),
       openScratch: () => this.open(),
@@ -156,21 +163,8 @@ export class ScratchChat {
    * 不覆盖已经写了一半的草稿（插在光标位置，块前后各留一个空行），插入后就等用户自己按 Enter。
    */
   quote(text: string): void {
-    const block = quoteBlock(text);
-    if (!block) return;
     this.open();
-    const field = this.inputEl;
-    const base = field.value;
-    const start = field.selectionStart ?? base.length;
-    const end = field.selectionEnd ?? start;
-    // 引用块要自己成段：前面没在行首就空一行；块后也空一行，光标落在下面接着写。
-    const lead = start > 0 && !base.slice(0, start).endsWith("\n") ? "\n\n" : "";
-    const body = `${lead}${block}\n\n`;
-    field.value = `${base.slice(0, start)}${body}${base.slice(end)}`;
-    const caret = start + body.length;
-    field.focus();
-    field.setSelectionRange(caret, caret);
-    this.fitInput();
+    insertAtCursor(this.inputEl, quoteBlock(text));
   }
 
   /** Esc 到了随手问这一层：模型菜单开着先关菜单，否则关面板。 */
@@ -211,7 +205,7 @@ export class ScratchChat {
 
   /** Consume one bridge frame; false means "not mine". */
   handle(msg: any): boolean {
-    if (this.shot.handle(msg)) return true;
+    if (this.shot.handle(msg) || this.prompts.handle(msg)) return true;
     const mine = typeof msg?.sessionId === "string" && msg.sessionId === this.id;
     switch (msg?.type) {
       case "scratch": {
@@ -470,8 +464,8 @@ export class ScratchChat {
       if (files.length) void this.attachFiles(files);
     };
     this.hintEl = el("div", "sc-hint", "");
-    // 发送只靠 Enter（与聊天区一致）：右侧不再留按钮，这一行只有 📎 与提示。
-    actions.append(this.attachBtn, this.fileEl, this.hintEl);
+    // 发送只靠 Enter（与聊天区一致）：右侧不留发送键，这一行只有 📎、提示词模板与提示。
+    actions.append(this.attachBtn, this.fileEl, this.prompts.button, this.hintEl);
     foot.append(box, actions);
     sheet.append(foot);
 
@@ -518,6 +512,7 @@ export class ScratchChat {
     this.paintState();
     this.repaint();
     this.shot.refreshLang();
+    this.prompts.refreshLang();
   }
 
   private staticHintText(): string {

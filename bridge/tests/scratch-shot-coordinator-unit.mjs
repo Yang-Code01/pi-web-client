@@ -465,3 +465,171 @@ test("重启助手顺序：改热键重启时先等旧助手退出（exit）再�
     delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
   }
 });
+
+test("功能1：pickPrompt 开关、可选提示词列表 CRUD 与持久化（公网只读拒绝）", async () => {
+  const env = makeEnv("unit-pick-token-1");
+  try {
+    assert.equal(env.shot.snapshot().config.pickPrompt, false, "截图后选择提示词默认关闭");
+    assert.ok(env.shot.snapshot().config.prompts.length >= 5, "默认带翻译等附加提示词");
+
+    // 公网连接改 pickPrompt / prompts 一律拒绝，不走 stepup
+    const pub = env.ctxFor(true);
+    const handled = await env.shot.handleFrame({ type: "scratch.shot.set", patch: { pickPrompt: true } }, pub.ctx);
+    assert.equal(handled, true);
+    assert.equal(pub.stepUpCalls(), 0);
+    assert.equal(env.shot.snapshot().config.pickPrompt, false);
+
+    // 本机开启 pickPrompt + 增删可选提示词
+    await env.shot.handleFrame(
+      { type: "scratch.shot.set", patch: { enabled: true, pickPrompt: true, prompts: ["翻译截图", "识别报错"] } },
+      env.ctxFor(false).ctx,
+    );
+    assert.equal(env.shot.snapshot().config.pickPrompt, true);
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["翻译截图", "识别报错"]);
+
+    // 坏列表（空字符串 / 超长 / 非数组）拒绝且广播回滚快照
+    const badCtx = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.shot.set", patch: { prompts: ["ok", "   "] } }, badCtx.ctx);
+    assert.ok(badCtx.out.some((m) => m.type === "scratch.shot.error" && m.field === "prompts"));
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["翻译截图", "识别报错"]);
+
+    // 落盘重开仍保留
+    const saved = JSON.parse(fs.readFileSync(path.join(env.tmp, "scratch-shot.json"), "utf8"));
+    assert.equal(saved.pickPrompt, true);
+    assert.deepEqual(saved.prompts, ["翻译截图", "识别报错"]);
+  } finally {
+    await env.cleanup();
+    delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
+  }
+});
+
+test("功能1：助手回环 /prompts 拉列表、/prompts/add 追加、上传自定义 prompt 与待发区使用同一提示词", async () => {
+  const env = makeEnv("unit-pick-http-tok");
+  try {
+    await env.shot.handleFrame(
+      { type: "scratch.shot.set", patch: { enabled: true, pickPrompt: true, prompt: "默认词", prompts: ["附加甲"] } },
+      env.ctxFor(false).ctx,
+    );
+    const hdr = { "x-pwc-shot-token": "unit-pick-http-tok" };
+
+    // 拉列表：默认词置顶 + 附加词
+    const lp = await callHttp(env.shot, fakeReq({ method: "GET", url: "/api/scratch-shot/prompts", headers: hdr }), []);
+    assert.equal(lp.status, 200);
+    assert.equal(lp.body.ok, true);
+    assert.equal(lp.body.pickPrompt, true);
+    assert.deepEqual(lp.body.prompts, ["默认词", "附加甲"]);
+
+    // 助手新追加：立即写进配置附加列表并落盘、广播快照
+    const add = await callHttp(env.shot, fakeReq({ url: "/api/scratch-shot/prompts/add", headers: hdr }), [
+      Buffer.from(JSON.stringify({ text: "  新追加的词  " })),
+    ]);
+    assert.equal(add.status, 200);
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["附加甲", "新追加的词"]);
+
+    // 上传带自定义 prompt 的截图：发进随手问的是选中词而不是 config.prompt
+    const cap = await callHttp(env.shot, fakeReq({ headers: hdr }), [
+      Buffer.from(JSON.stringify({ image: { data: TINY_PNG, mimeType: "image/png" }, prompt: "新追加的词" })),
+    ]);
+    assert.equal(cap.status, 200);
+    assert.ok(env.calls.prompt.some((args) => args[0] === "新追加的词"));
+
+    // 暂停时上传自定义 prompt 进待发区，文本也用选中词
+    env.session.state.paused = true;
+    const capPaused = await callHttp(env.shot, fakeReq({ headers: hdr }), [
+      Buffer.from(JSON.stringify({ image: { data: TINY_PNG, mimeType: "image/png" }, prompt: "附加甲" })),
+    ]);
+    assert.equal(capPaused.status, 200);
+    assert.ok(env.shot.snapshot().pending.some((p) => p.text === "附加甲"));
+    env.session.state.paused = false;
+
+    // 非法 prompt（空 / 非字符串）回 400 不发送
+    const badPrompt = await callHttp(env.shot, fakeReq({ headers: hdr }), [
+      Buffer.from(JSON.stringify({ image: { data: TINY_PNG, mimeType: "image/png" }, prompt: "   " })),
+    ]);
+    assert.equal(badPrompt.status, 400);
+  } finally {
+    await env.cleanup();
+    delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
+  }
+});
+
+test("功能2：提示词模板 scratch.prompts.* 默认 10 条、增删/恢复、持久化与公网只读", async () => {
+  const env = makeEnv("unit-tpl-token-123");
+  try {
+    const g = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.prompts.get" }, g.ctx);
+    const snap = g.out.find((m) => m.type === "scratch.prompts");
+    assert.ok(snap, "收到 scratch.prompts 快照");
+    assert.equal(snap.items.length, 10, "默认 10 条模板（含 ELI5 / ELI15 / 日语敬语）");
+    assert.ok(snap.items.some((t) => t.title === "详细讲讲"));
+    assert.ok(snap.items.some((t) => t.title === "日语敬语翻译校对"));
+
+    // 公网只能 get，增删恢复一律拒绝且不过 stepup
+    const pubAdd = env.ctxFor(true);
+    await env.shot.handleFrame({ type: "scratch.prompts.add", text: "公网加的" }, pubAdd.ctx);
+    assert.equal(pubAdd.stepUpCalls(), 0);
+    assert.ok(pubAdd.out.some((m) => m.type === "scratch.prompts.error" && m.code === "public-forbidden"));
+    const pubDel = env.ctxFor(true);
+    await env.shot.handleFrame({ type: "scratch.prompts.delete", id: snap.items[0].id }, pubDel.ctx);
+    assert.equal(pubDel.stepUpCalls(), 0);
+
+    // 添加：名称留空自动取正文前 12 字；落盘重开仍在
+    const addCtx = env.ctxFor(false);
+    await env.shot.handleFrame(
+      { type: "scratch.prompts.add", title: "  ", text: "这是一段很长的新自定义模板正文超过十二个字的部分" },
+      addCtx.ctx,
+    );
+    assert.equal(env.clientLocal.inbox.filter((m) => m.type === "scratch.prompts").at(-1).items.length, 11);
+    const afterAdd = JSON.parse(fs.readFileSync(path.join(env.tmp, "scratch-prompts.json"), "utf8"));
+    assert.equal(afterAdd.length, 11);
+    assert.equal(afterAdd[10].title, "这是一段很长的新自定义模");
+
+    // 空正文拒绝
+    const badAdd = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.prompts.add", title: "空", text: "  " }, badAdd.ctx);
+    assert.ok(badAdd.out.some((m) => m.type === "scratch.prompts.error" && m.code === "empty"));
+
+    // 删一条再恢复默认
+    await env.shot.handleFrame({ type: "scratch.prompts.delete", id: afterAdd[0].id }, env.ctxFor(false).ctx);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(env.tmp, "scratch-prompts.json"), "utf8")).length, 10);
+    const resetCtx = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.prompts.reset" }, resetCtx.ctx);
+    const resetSnap = resetCtx.out.find((m) => m.type === "scratch.prompts");
+    assert.equal(resetSnap.items.length, 10);
+    assert.equal(resetSnap.items[0].title, "详细讲讲");
+  } finally {
+    await env.cleanup();
+    delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
+  }
+});
+
+test("评审回归：未知 scratch.prompts.* 不触发 step-up；大小写不重复追加", async () => {
+  const env = makeEnv("unit-regress-token-99");
+  try {
+    const unknown = env.ctxFor(false);
+    const handled = await env.shot.handleFrame({ type: "scratch.prompts.unknown" }, unknown.ctx);
+    assert.equal(handled, false, "未知模板帧不认领");
+    assert.equal(unknown.stepUpCalls(), 0, "未知帧不弹二次确认");
+
+    await env.shot.handleFrame(
+      { type: "scratch.shot.set", patch: { enabled: true, pickPrompt: true, prompts: ["OCR 提取", "翻译"] } },
+      env.ctxFor(false).ctx,
+    );
+    // 桌面助手追加大小写不同的重复词：不再产生第二条
+    const res = await env.shot.appendPromptFromHelper("ocr 提取");
+    assert.equal(res.ok, true);
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["OCR 提取", "翻译"]);
+
+    // 追加与默认提示词忽略大小写相同的词也不入附加列表
+    await env.shot.handleFrame({ type: "scratch.shot.set", patch: { prompt: "Hello Shot" } }, env.ctxFor(false).ctx);
+    env.shot.appendPromptFromHelper("hello shot");
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["OCR 提取", "翻译"]);
+
+    // 未知 prompts 白名单校验忽略大小写去重
+    await env.shot.handleFrame({ type: "scratch.shot.set", patch: { prompts: ["Foo", "foo"] } }, env.ctxFor(false).ctx);
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["Foo"]);
+  } finally {
+    await env.cleanup();
+    delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
+  }
+});
