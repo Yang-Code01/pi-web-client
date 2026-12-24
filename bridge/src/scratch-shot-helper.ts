@@ -11,6 +11,8 @@
  * `PWC_SHOT_FOCUS_TITLE`（缺省 ` · pi`）的窗口拉到前台，找不到窗口则回调 `/api/scratch-shot/focus-miss` 让桥开深链。
  * 父进程（`PWC_SHOT_PARENT`）消失时 1.5 秒内强杀自身进程，不留孤儿。
  */
+import { SCRATCH_PICKER_CSHARP } from "./scratch-shot-picker-csharp.ts";
+
 export const SCRATCH_SHOT_HELPER_SCRIPT = String.raw`param(
   [switch]$CaptureNow,
   [string]$Rect = ""
@@ -210,7 +212,7 @@ public static class PwcShot
 
     static void OnHotkeyPressed()
     {
-        if (capturing) return;
+        if (capturing || promptPicking) return;
         RunInteractive(false);
     }
 
@@ -266,8 +268,15 @@ public static class PwcShot
         {
             if (cropped != null)
             {
+                PromptsReply pr = FetchPrompts();
+                string chosenPrompt = null;
+                if (pr.Ok && pr.PickPrompt)
+                {
+                    chosenPrompt = RunPromptPicker(pr.Prompts);
+                    if (chosenPrompt == null) return; // 用户在选词窗取消：不上传
+                }
                 byte[] jpeg = EncodeJpeg(cropped);
-                bool focus = Upload(jpeg);
+                bool focus = Upload(jpeg, chosenPrompt);
                 if (focus && !FocusBrowserWindow()) UploadFocusMiss();
             }
         }
@@ -394,10 +403,11 @@ public static class PwcShot
         }
     }
 
-    static bool Upload(byte[] jpeg)
+    static bool Upload(byte[] jpeg, string prompt = null)
     {
         string url = "http://127.0.0.1:" + port + "/api/scratch-shot/capture";
-        string payload = "{\"image\":{\"data\":\"" + Convert.ToBase64String(jpeg) + "\",\"mimeType\":\"image/jpeg\"}}";
+        string payload = "{\"image\":{\"data\":\"" + Convert.ToBase64String(jpeg) + "\",\"mimeType\":\"image/jpeg\"}" +
+            (prompt != null ? ",\"prompt\":\"" + JsonEscape(prompt) + "\"" : "") + "}";
         HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
         req.Method = "POST";
         req.ContentType = "application/json";
@@ -747,6 +757,7 @@ public static class PwcShot
             base.Dispose(disposing);
         }
     }
+${SCRATCH_PICKER_CSHARP}
 }
 '@
 try {

@@ -1,0 +1,101 @@
+/* 「截图后选择提示词」开关与可选提示词列表（#1123）：全部挂 .scratch-sheet .scratch-shot-pop 下，防 .ss-* 撞名。 */
+.scratch-sheet .scratch-shot-pop .ss-pick-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-del {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-del:hover {
+  background: var(--panel-3);
+  color: var(--danger);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-add {
+  display: flex;
+  gap: 6px;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.scratch-sheet .scratch-shot-pop .ss-pick-list[hidden],
+.scratch-sheet .scratch-shot-pop .ss-pick-add[hidden],
+.scratch-sheet .scratch-shot-pop .ss-pick-tools[hidden],
+.scratch-sheet .scratch-shot-pop .ss-hint[hidden] {
+  display: none;
+}

@@ -25,6 +25,7 @@ import {
   hotkeyCandidates,
   normalizeHotkey,
   normalizePrompt,
+  normalizeShotPrompts,
   parseScratchShotConfig,
   type HotkeyFailure,
   type PromptFailure,
@@ -35,6 +36,7 @@ import {
   type ScratchShotStatus,
 } from "./scratch-shot-protocol.ts";
 import { SCRATCH_SHOT_HELPER_SCRIPT } from "./scratch-shot-helper.ts";
+import { ScratchPromptTemplates } from "./scratch-prompts.ts";
 import { isScratchShotImage, readPendingFile, shotPipePath, writePendingFile } from "./scratch-shot-pending.ts";
 
 export interface ScratchShotSession {
@@ -72,12 +74,16 @@ export interface ScratchShotFrameCtx {
 
 interface CaptureBody {
   image?: unknown;
+  /** 选词弹窗选好后助手一并带上来的提示词；缺省仍用配置的默认提示词。 */
+  prompt?: unknown;
+  /** `/prompts/add` 里助手新追加的提示词正文。 */
+  text?: unknown;
 }
 
 type PatchResult =
   | { ok: true }
   | { ok: false; field: "hotkey"; code: HotkeyFailure }
-  | { ok: false; field: "prompt"; code: PromptFailure };
+  | { ok: false; field: "prompt" | "prompts"; code: PromptFailure };
 
 const MAX_CAPTURE_BODY = 16 * 1024 * 1024;
 const HELPER_STATUS_PREFIX = "PWC_SHOT_STATUS ";
@@ -191,6 +197,34 @@ function helperEnv(config: ScratchShotConfig, port: number, token: string, pipe:
   };
 }
 
+function applyConfigPatch(
+  current: ScratchShotConfig,
+  patch: unknown,
+): { ok: true; config: ScratchShotConfig } | Exclude<PatchResult, { ok: true }> {
+  const next: ScratchShotConfig = { ...current, prompts: [...current.prompts] };
+  if (patch && typeof patch === "object" && !Array.isArray(patch)) {
+    const rec = patch as Record<string, unknown>;
+    if ("hotkey" in rec) {
+      const res = normalizeHotkey(rec.hotkey);
+      if (!res.ok) return { ok: false, field: "hotkey", code: res.code };
+      next.hotkey = res.hotkey;
+    }
+    if ("prompt" in rec) {
+      const res = normalizePrompt(rec.prompt);
+      if (!res.ok) return { ok: false, field: "prompt", code: res.code };
+      next.prompt = res.prompt;
+    }
+    if (typeof rec.enabled === "boolean") next.enabled = rec.enabled;
+    if (typeof rec.pickPrompt === "boolean") next.pickPrompt = rec.pickPrompt;
+    if ("prompts" in rec) {
+      const res = normalizeShotPrompts(rec.prompts);
+      if (!res.ok) return { ok: false, field: "prompts", code: res.code };
+      next.prompts = res.prompts;
+    }
+  }
+  return { ok: true, config: next };
+}
+
 export class ScratchShot {
   private config: ScratchShotConfig = { ...DEFAULT_CONFIG };
   private status: ScratchShotStatus = { state: "off", actualHotkey: null, error: "" };
@@ -203,6 +237,7 @@ export class ScratchShot {
   private started = false;
   private flushing = false;
   private testInFlight: Promise<void> | null = null;
+  private readonly promptTemplates: ScratchPromptTemplates;
   private readonly oneShotChildren = new Set<ChildProcess>();
   /** 每次桥运行生成一次：只有带着它的回环请求才能把图塞进来（可用 `PI_WEB_SCRATCH_SHOT_TOKEN` 指定供探针直连）。 */
   private readonly token =
@@ -212,6 +247,11 @@ export class ScratchShot {
 
   constructor(host: ScratchShotHost) {
     this.host = host;
+    this.promptTemplates = new ScratchPromptTemplates({
+      file: path.join(path.dirname(host.configFile), "scratch-prompts.json"),
+      log: host.log,
+      broadcastLocal: (payload) => this.sendToLocal(payload),
+    });
   }
 
   platformSupported(): boolean {
@@ -279,21 +319,9 @@ export class ScratchShot {
 
   /** 页面改配置：校验 → 落盘 → 视情况重启 / 启停助手 → 广播快照。 */
   applyPatch(patch: unknown): PatchResult {
-    const next: ScratchShotConfig = { ...this.config };
-    if (patch && typeof patch === "object" && !Array.isArray(patch)) {
-      const rec = patch as Record<string, unknown>;
-      if ("hotkey" in rec) {
-        const res = normalizeHotkey(rec.hotkey);
-        if (!res.ok) return { ok: false, field: "hotkey", code: res.code };
-        next.hotkey = res.hotkey;
-      }
-      if ("prompt" in rec) {
-        const res = normalizePrompt(rec.prompt);
-        if (!res.ok) return { ok: false, field: "prompt", code: res.code };
-        next.prompt = res.prompt;
-      }
-      if (typeof rec.enabled === "boolean") next.enabled = rec.enabled;
-    }
+    const parsed = applyConfigPatch(this.config, patch);
+    if (!parsed.ok) return parsed;
+    const next = parsed.config;
     const prev = this.config;
     this.config = next;
     this.persist();
@@ -671,8 +699,24 @@ export class ScratchShot {
     if (!skip) this.host.openPage(url);
   }
 
-  private async acceptCapture(image: ScratchShotImage): Promise<{ focus: boolean }> {
+  /** 桌面选词窗里「新追加」：把新提示词存进附加列表（不占默认词位置）并立即广播给本机页面。 */
+  private appendPromptFromHelper(raw: unknown): { ok: boolean; status: number } {
+    const checked = normalizePrompt(raw);
+    if (!checked.ok) return { ok: false, status: 400 };
+    if (!this.config.prompts.includes(checked.prompt) && checked.prompt !== this.config.prompt) {
+      const next = [...this.config.prompts, checked.prompt];
+      const checkedAll = normalizeShotPrompts(next);
+      if (!checkedAll.ok) return { ok: false, status: 400 };
+      this.config = { ...this.config, prompts: checkedAll.prompts };
+      this.persist();
+      this.broadcastSnapshot();
+    }
+    return { ok: true, status: 200 };
+  }
+
+  private async acceptCapture(image: ScratchShotImage, prompt?: string): Promise<{ focus: boolean }> {
     if (!this.config.enabled || !this.platformSupported()) return { focus: false };
+    const text = prompt ?? this.config.prompt;
     const session = await this.host.scratchSession();
     if (!this.config.enabled) return { focus: false };
     const sid = session.state.id;
@@ -680,7 +724,7 @@ export class ScratchShot {
     const focus = this.host.clients().some((c) => this.isLocalOpen(c));
     if (!focus) this.openDeepLink();
     if (paused) {
-      this.pending.push({ id: randomUUID(), text: this.config.prompt, images: [image] });
+      this.pending.push({ id: randomUUID(), text, images: [image] });
       this.persistPending();
       this.broadcastSnapshot();
       this.sendToLocal({ type: "scratch.shot.ask", sessionId: sid, paused: true, queued: false });
@@ -692,7 +736,7 @@ export class ScratchShot {
       paused: false,
       queued: session.state.running === true,
     });
-    await session.prompt(this.config.prompt, [image], `scratch-shot:${randomUUID()}`, "followUp");
+    await session.prompt(text, [image], `scratch-shot:${randomUUID()}`, "followUp");
     return { focus };
   }
 
@@ -717,15 +761,46 @@ export class ScratchShot {
       });
       return;
     }
+    const pathOnly = (req.url ?? "").split("?")[0];
+    // 桌面选词命令面板在弹窗前拉一次最新开关与提示词列表：改配置不重启常驻助手即生效。
+    if (pathOnly.endsWith("/prompts") && req.method === "GET") {
+      replyJson(res, 200, {
+        ok: true,
+        pickPrompt: this.config.pickPrompt,
+        prompts: [this.config.prompt, ...this.config.prompts.filter((p) => p !== this.config.prompt)],
+      });
+      return;
+    }
     if (req.method !== "POST") {
       replyJson(res, 405, { ok: false, reason: "method" });
       return;
     }
-    if ((req.url ?? "").split("?")[0].endsWith("/focus-miss")) {
+    if (pathOnly.endsWith("/focus-miss")) {
       this.openDeepLink();
       replyJson(res, 200, { ok: true });
       return;
     }
+    if (pathOnly.endsWith("/prompts/add")) {
+      await this.handleAddPromptHttp(req, res);
+      return;
+    }
+    await this.handleCaptureHttp(req, res);
+  }
+
+  private async handleAddPromptHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const parsed = await readJsonBody(req).catch((): { body: CaptureBody; tooLarge: boolean } => ({
+      body: {},
+      tooLarge: false,
+    }));
+    if (parsed.tooLarge) {
+      replyJson(res, 413, { ok: false, reason: "too-large" });
+      return;
+    }
+    const result = this.appendPromptFromHelper(parsed.body.text);
+    replyJson(res, result.status, { ok: result.ok });
+  }
+
+  private async handleCaptureHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const parsed = await readJsonBody(req).catch((): { body: CaptureBody; tooLarge: boolean } => ({
       body: {},
       tooLarge: false,
@@ -739,8 +814,17 @@ export class ScratchShot {
       replyJson(res, 400, { ok: false, reason: "bad-image", text: "截图数据不可用。" });
       return;
     }
+    let promptOverride: string | undefined;
+    if (parsed.body.prompt !== undefined) {
+      const checked = normalizePrompt(parsed.body.prompt);
+      if (!checked.ok) {
+        replyJson(res, 400, { ok: false, reason: "bad-prompt", text: "截图提示词无效。" });
+        return;
+      }
+      promptOverride = checked.prompt;
+    }
     try {
-      const outcome = await this.acceptCapture(image);
+      const outcome = await this.acceptCapture(image, promptOverride);
       replyJson(res, 200, { ok: true, focus: outcome.focus });
     } catch (err) {
       this.host.log(`scratch-shot: 截图发进随手问失败：${reason(err)}`);
@@ -750,6 +834,7 @@ export class ScratchShot {
 
   /** 页面发来的 `scratch.shot.*` 帧；只认自己那三个，其余返回 false。 */
   async handleFrame(rawMsg: unknown, ctx: ScratchShotFrameCtx): Promise<boolean> {
+    if (await this.promptTemplates.handleFrame(rawMsg, ctx)) return true;
     const msg: ScratchShotFrame = rawMsg && typeof rawMsg === "object" && !Array.isArray(rawMsg) ? rawMsg : {};
     const type = typeof msg.type === "string" ? msg.type : "";
     if (type === "scratch.shot.get") {
@@ -763,7 +848,10 @@ export class ScratchShot {
       }
       if (!(await ctx.requireStepUp())) return true;
       const result = this.applyPatch(msg.patch);
-      if (!result.ok) ctx.send({ type: "scratch.shot.error", field: result.field, code: result.code });
+      if (!result.ok) {
+        ctx.send({ type: "scratch.shot.error", field: result.field, code: result.code });
+        this.broadcastSnapshot();
+      }
       return true;
     }
     if (type === "scratch.shot.test") {

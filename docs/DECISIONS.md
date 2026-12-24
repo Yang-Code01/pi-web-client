@@ -12228,3 +12228,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 作用域前缀变长（不影响体积棘轮），以后新增浮层子元素也必须带 `.scratch-sheet .scratch-shot-pop` 前缀，否则样式不生效；反过来 `session-stats.css` 与 `session-share-sheet` 的 `.ss-*` 暂不清理（前者本就污染全局，非本次范围）。
 
 **验证。** `bridge/tests/scratch-shot-ui.mjs` 新增 `checkPopLayout`（在关闭态浮层上量 DOM 盒模型）：按钮文案「截屏自动提问」且单行、`.scratch-head` 横向溢出 ≤ 2px、「热键」标签完整不截断且高度 ≤ 20px、三个键帽顶边差 < 4px、回退说明宽 ≥ 180px、提示词标题与「N 字」单行高度 ≤ 20px、输入框宽 ≥ 浮层宽 − 48px。
+
+## D622 随手问提示词扩展：截图后选词命令面板 + 输入框提示词模板命令面板（#1123）
+
+**问题。** 截屏问过去只能用唯一一份「默认提示词」直接发送；想在不同场景问不同问题，得手改设置或等截图发完再补一句。随手问输入框旁也只有 📎，缺少常用提示词模板入口。
+
+**决定。**
+- **原型先行**：做自包含 HTML 原型（4 种结构不同方案 A/B/C/D 切换）放一次性分支 `prototype/scratch-prompts`，用户两个弹窗都选 **C（搜索 / 新建合一命令面板）**。其余交互共识：截图选词 Esc/× 取消本次截图不超时、「试一下」也弹、默认提示词置顶、附加列表可删可恢复、新追加自动入列表并立即使用；模板点选只填入输入框不自动发送、存名称+正文、内置可删可恢复不可原地编辑。
+- **截图选词在桌面助手里弹（WinForms）**：不经过网页（避免截完图强行把浏览器拉到前台、或没网页在线时还要启动页面）。C# 片段拆在独立模块 `bridge/src/scratch-shot-picker-csharp.ts` 由 `scratch-shot-helper.ts` 拼进 `PwcShot`，防该文件超 800 行上限。助手每次截完通过回环 `GET /api/scratch-shot/prompts` 实时拉 `pickPrompt` 与列表（拉不到退回默认词直接发），新追加先 `POST /prompts/add` 写进 `scratch-shot.json` 的 `prompts` 再 `POST /capture` 带 `prompt` 上传。
+- **桥协调与模板存储**：`pickPrompt` / `prompts` 进 `ScratchShotConfig`（`scratch-shot.json`）；`acceptCapture` 收可选 `prompt` 覆盖默认词，忙时 followUp 排队与暂停落盘待发完全复用原链路（待发项存的就是选中的 `text`）。输入框模板由独立类 `ScratchPromptTemplates`（`bridge/src/scratch-prompts.ts` + 纯规则 `scratch-prompts-protocol.ts`）存 `scratch-prompts.json`，帧挂在 `ScratchShot.handleFrame` 转交，**顶格的 `bridge/src/index.ts` 零增量**（体积棘轮不动）。
+- **公网只读**：模板 `add` / `delete` / `reset` 对 `ctx.publicReq` 直接拒且不过 stepup，回 `scratch.prompts.error(code=public-forbidden)` 由面板显示；截图配置 `set` 沿用原有拒绝逻辑。公网仍可点选模板填入本页输入框。
+- **前端模块拆分**：设置浮层新块拆 `web/src/shot-prompt-list.ts`（+ 独立 CSS，选择器仍挂 `.scratch-sheet .scratch-shot-pop` 下），输入框模板弹窗独立 `web/src/scratch-prompts.ts`（挂 `#app` 内、`--vh1`/`--vw1`、`markSurface` + `trapEscape`、点遮罩不关）。`scratch.ts` 里 `quote` 与模板插入共用的「光标处插入块」抽到 `quoteblock.ts` 的 `insertAtCursor`，配合输入框 `input` 事件驱动自适应高度，使 `scratch.ts` 总行数降到 1057（净减 5 行，并用 `--tighten` 收紧预算）。共享协议白名单新增 `scratch-prompts-protocol.ts`（前后端默认模板 / 标题 12 字截断 / 长度上限必须同口径）。
+
+**代价 / 可改。** 桌面选词窗是 WinForms 原生控件样式（非 Mac 玻璃材质），跨屏多显示器取鼠标所在屏居中；助手 `FetchPrompts` 超时 3 秒，拉不到静默退回默认提示词直接发，不阻塞截图。模板搜索为子串包含匹配（不做拼音/模糊打分）。
+
+**验证。** `npm run test:scratch-shot`（协议与协调器单测 21 项 + A–L 段端到端；L 段含 `pickPrompt` 开关、附加词增删、模板面板 10 条默认与搜索填入不自动发送、自定义新建模板并填入）；C# 助手代码经 PowerShell 5.1 `Add-Type` 实际编译通过；`npm run typecheck` / `npm run lint` / `npm run size-budget`。
