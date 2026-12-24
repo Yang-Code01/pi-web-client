@@ -1,0 +1,1392 @@
+<!doctype html>
+<!--
+  ⚠️ 一次性原型（PROTOTYPE，用完丢，不进 main）。
+  要回答的问题：自动呼出浏览器后弹出的「为什么自动打开了这个页面？」解释 dialog 应该长什么样？
+  它要解释原因 + 展示问题摘要 + 容纳 5 个动作（知道了 / 今日不解释 / 永不解释 / 今日不自动打开 / 永久不自动打开），
+  怎么分层摆放既不让用户误点永久关闭，又不会 5 个按钮挤成一团？
+
+  4 个变体放在同一个假页面外壳里（对话区已模拟「切到目标会话 + 高亮第一张待答卡」）：
+  ?variant=A|B|C|D 或底部浮条 ‹ › / 键盘 ← → 切换。D 是「设置 → 外观 → 对话」面板预览（关闭弹窗后在宿主里看）。
+  所有状态只在内存，不发请求、不落盘。材质/圆角/字号/阴影均对齐 docs/UI-STYLE.md。
+-->
+<html lang="zh-CN" data-theme="mac-light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI 原型 · 待答自动呼出的解释 dialog（A/B/C/D）</title>
+    <style>
+      /* 抄自 theme-tokens.css / mac-base.css */
+      :root {
+        --bg: #f5f5f7;
+        --sunken: #ececef;
+        --panel: #fff;
+        --panel-2: #f2f2f4;
+        --panel-3: #e8e8ed;
+        --line: #dedee3;
+        --line-soft: #ebebef;
+        --line-strong: #c7c7cc;
+        --text: #1d1d1f;
+        --dim: #515154;
+        --faint: #636366;
+        --accent: #007aff;
+        --accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
+        --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff);
+        --accent-dim: #dbeaff;
+        --accent-ink: #fff;
+        --ok: #248a3d;
+        --ok-bg: #eaf7ee;
+        --warn: #b25000;
+        --warn-bg: #fff6e5;
+        --danger: #d70015;
+        --mac-wall:
+          radial-gradient(1100px 760px at 8% -6%, rgba(110, 168, 255, 0.5), transparent 62%),
+          radial-gradient(980px 720px at 104% 12%, rgba(255, 150, 196, 0.42), transparent 62%),
+          linear-gradient(180deg, #eef1f7, #f3eff5);
+        --mac-glass: rgba(255, 255, 255, 0.58);
+        --mac-glass-strong: rgba(252, 252, 254, 0.8);
+        --mac-glass-line: rgba(0, 0, 0, 0.09);
+        --mac-blur: blur(22px) saturate(160%);
+        --mac-scrim: rgba(0, 0, 0, 0.2);
+        --mac-shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(40, 50, 90, 0.1);
+        --mac-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 12px 36px rgba(0, 0, 0, 0.18);
+        --mac-shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
+        --mac-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+        --dur-1: 140ms;
+        --dur-2: 180ms;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+        color-scheme: light;
+      }
+      :root[data-theme="mac-dark"] {
+        --bg: #1c1c1e;
+        --sunken: #161618;
+        --panel: #232325;
+        --panel-2: #2c2c2e;
+        --panel-3: #343436;
+        --line: #38383a;
+        --line-soft: #2e2e30;
+        --line-strong: #48484a;
+        --text: #f5f5f7;
+        --dim: #b8b8bd;
+        --faint: #a1a1a6;
+        --accent: #0a84ff;
+        --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
+        --accent-dim: #1d3a5c;
+        --accent-ink: #04202b;
+        --ok: #30d158;
+        --ok-bg: #102a18;
+        --warn: #ffd60a;
+        --warn-bg: #2b2508;
+        --danger: #ff453a;
+        --mac-wall:
+          radial-gradient(1100px 760px at 6% -8%, rgba(94, 92, 230, 0.4), transparent 62%),
+          linear-gradient(180deg, #131316, #18171c);
+        --mac-glass: rgba(38, 38, 42, 0.56);
+        --mac-glass-strong: rgba(36, 36, 40, 0.8);
+        --mac-glass-line: rgba(255, 255, 255, 0.1);
+        --mac-scrim: rgba(0, 0, 0, 0.45);
+        --mac-shadow-menu: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 36px rgba(0, 0, 0, 0.5);
+        color-scheme: dark;
+      }
+      :root[data-theme="mac-midnight"] {
+        --bg: #171c26;
+        --sunken: #121722;
+        --panel: #1d2330;
+        --panel-2: #242b3a;
+        --panel-3: #2b3343;
+        --line: #333d52;
+        --line-soft: #2a3244;
+        --line-strong: #48566f;
+        --text: #eef1f7;
+        --dim: #b0b8c8;
+        --faint: #8d97aa;
+        --accent: #3b9eff;
+        --accent-bg: color-mix(in srgb, var(--accent) 16%, #171c26);
+        --accent-dim: #1d3c63;
+        --accent-ink: #04202b;
+        --mac-wall:
+          radial-gradient(1100px 760px at 4% -10%, rgba(40, 110, 230, 0.48), transparent 62%),
+          linear-gradient(180deg, #111624, #161d2b);
+        --mac-glass: rgba(30, 38, 58, 0.55);
+        --mac-glass-strong: rgba(28, 35, 54, 0.8);
+        --mac-glass-line: rgba(170, 195, 255, 0.13);
+        --mac-scrim: rgba(5, 10, 22, 0.45);
+        --mac-shadow-menu: 0 0 0 0.5px rgba(170, 195, 255, 0.16), 0 12px 36px rgba(0, 0, 0, 0.45);
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        font: 13px/1.5 var(--sans);
+        color: var(--text);
+        background: var(--mac-wall);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      /* ---------- 假宿主壳 ---------- */
+      #app {
+        height: calc(var(--vh1, 1vh) * 100);
+        display: flex;
+        flex-direction: column;
+        zoom: var(--ui-scale, 1);
+      }
+      :root {
+        --vh1: 1vh;
+        --vw1: 1vw;
+      }
+      .topbar {
+        height: 46px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px;
+        background: var(--mac-glass);
+        backdrop-filter: var(--mac-blur);
+        border-bottom: 0.5px solid var(--line);
+        flex: none;
+      }
+      .brand {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .ws-tab {
+        padding: 4px 12px;
+        border-radius: 8px;
+        background: var(--panel-2);
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .ws-tab.on {
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: var(--mac-shadow-control);
+      }
+      .top-sp {
+        flex: 1;
+      }
+      .tbtn {
+        border: 0.5px solid var(--line);
+        background: var(--panel);
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .shell {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 244px minmax(0, 1fr) 288px;
+        min-height: 0;
+      }
+      @media (max-width: 1000px) {
+        .shell {
+          grid-template-columns: 210px minmax(0, 1fr);
+        }
+        .rightbar {
+          display: none;
+        }
+      }
+      .side {
+        background: var(--mac-glass);
+        backdrop-filter: var(--mac-blur);
+        border-right: 0.5px solid var(--line);
+        padding: 12px 10px;
+        overflow: auto;
+      }
+      .side-sec {
+        font-size: 11px;
+        color: var(--faint);
+        padding: 8px 8px 4px;
+      }
+      .srow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 8px;
+        font-size: 13px;
+        margin-bottom: 2px;
+      }
+      .srow.on {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .srow .grow {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .badge {
+        font-size: 10px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--warn-bg);
+        color: var(--warn);
+        font-weight: 600;
+      }
+      .srow.on .badge {
+        background: color-mix(in srgb, var(--accent-ink) 20%, transparent);
+        color: var(--accent-ink);
+      }
+      .main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        background: var(--bg);
+      }
+      .chat-head {
+        padding: 12px 20px;
+        border-bottom: 0.5px solid var(--line);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .chat-head h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .chat-flow {
+        flex: 1;
+        overflow: auto;
+        padding: 18px 28px 120px;
+        max-width: 860px;
+        width: 100%;
+        margin: 0 auto;
+      }
+      .msg-user {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin: 0 0 18px auto;
+        max-width: 560px;
+        width: fit-content;
+      }
+      .msg-ai {
+        margin-bottom: 14px;
+        color: var(--text);
+        line-height: 1.65;
+      }
+      .ask-card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin-top: 12px;
+        transition:
+          background-color 180ms,
+          box-shadow 180ms;
+      }
+      .ask-card.highlight {
+        background: var(--accent-bg);
+        box-shadow: var(--mac-shadow-panel);
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+      }
+      .ask-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .tag {
+        font-size: 11px;
+        padding: 1px 7px;
+        border-radius: 6px;
+        font-weight: 500;
+      }
+      .tag.ask {
+        background: var(--accent-dim);
+        color: var(--text);
+      }
+      .tag.appr {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .opt {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        border: 0.5px solid var(--line);
+        border-radius: 8px;
+        margin-top: 6px;
+        font-size: 13px;
+      }
+      .opt.sel {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: var(--accent);
+      }
+      .rightbar {
+        background: var(--mac-glass);
+        backdrop-filter: var(--mac-blur);
+        border-left: 0.5px solid var(--line);
+        padding: 12px;
+      }
+      .need-card {
+        background: var(--panel);
+        border: 0.5px solid var(--line);
+        border-radius: 10px;
+        padding: 10px;
+        margin-top: 8px;
+        font-size: 12px;
+      }
+
+      /* ---------- Dialog 公共 ---------- */
+      .scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        background: var(--mac-scrim);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .scrim[hidden] {
+        display: none;
+      }
+      .modal {
+        background: var(--mac-glass-strong);
+        backdrop-filter: var(--mac-blur);
+        border: 0.5px solid var(--mac-glass-line);
+        box-shadow: var(--mac-shadow-menu);
+        border-radius: 12px;
+        color: var(--text);
+        max-width: calc(var(--vw1, 1vw) * 92);
+        max-height: calc(var(--vh1, 1vh) * 84);
+        overflow: auto;
+      }
+      .btn-p {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border: 0;
+        border-radius: 8px;
+        padding: 7px 16px;
+        font-weight: 600;
+        font-size: 13px;
+        box-shadow: var(--mac-shadow-control);
+      }
+      .btn-p:hover {
+        background: var(--accent-hover);
+      }
+      .btn-s {
+        background: var(--panel);
+        color: var(--text);
+        border: 0.5px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 12px;
+        box-shadow: var(--mac-shadow-control);
+      }
+      .btn-s:hover {
+        background: var(--panel-2);
+      }
+      .btn-link {
+        background: transparent;
+        border: 0;
+        color: var(--dim);
+        font-size: 12px;
+        padding: 4px 6px;
+        border-radius: 6px;
+      }
+      .btn-link:hover {
+        color: var(--text);
+        background: color-mix(in srgb, var(--text) 6%, transparent);
+      }
+      .btn-link.danger {
+        color: var(--danger);
+      }
+      .x-btn {
+        background: transparent;
+        border: 0;
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        color: var(--dim);
+        font-size: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .x-btn:hover {
+        background: var(--panel-2);
+      }
+      .sum-box {
+        background: var(--panel);
+        border: 0.5px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+      }
+
+      /* A：三段式经典 modal（主按钮独占底栏 + 两组说明化的小按钮） */
+      .va-box {
+        width: 460px;
+      }
+      .va-body {
+        padding: 20px 22px 16px;
+      }
+      .va-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: var(--accent-dim);
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 12px;
+      }
+      .va-title {
+        font-size: 17px;
+        font-weight: 600;
+        margin: 0 0 6px;
+      }
+      .va-p {
+        margin: 0 0 12px;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      .va-groups {
+        margin-top: 14px;
+        border-top: 0.5px solid var(--line-soft);
+        padding-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .va-grp {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .va-grp-label {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .va-grp-btns {
+        display: flex;
+        gap: 6px;
+      }
+      .va-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 22px;
+        border-top: 0.5px solid var(--line-soft);
+      }
+
+      /* B：列表行式（每一行是一个可点的开关动作，像 macOS 系统设置面板一样「动作即说明」） */
+      .vb-box {
+        width: 500px;
+      }
+      .vb-head {
+        padding: 18px 20px 12px;
+        border-bottom: 0.5px solid var(--line-soft);
+      }
+      .vb-title {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      .vb-sub {
+        font-size: 12px;
+        color: var(--dim);
+        margin: 0;
+      }
+      .vb-list {
+        padding: 8px 10px;
+      }
+      .vb-item {
+        width: 100%;
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        padding: 10px 12px;
+        border-radius: 8px;
+      }
+      .vb-item:hover {
+        background: var(--panel-2);
+      }
+      .vb-ico {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: var(--panel-2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--dim);
+        font-size: 14px;
+      }
+      .vb-item .t {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .vb-item .d {
+        font-size: 12px;
+        color: var(--faint);
+        margin-top: 1px;
+      }
+      .vb-item.warn .t {
+        color: var(--warn);
+      }
+      .vb-foot {
+        padding: 10px 20px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-top: 0.5px solid var(--line-soft);
+      }
+
+      /* C：右上角非阻塞横幅卡（不遮满屏 scrim！自动切到会话+高亮待答卡，人直接就能点问卷选项；解释卡缩在右上角浮着） */
+      .vc-float {
+        position: fixed;
+        top: 58px;
+        right: 300px;
+        z-index: 90;
+        width: 360px;
+        background: var(--mac-glass-strong);
+        backdrop-filter: var(--mac-blur);
+        border: 0.5px solid var(--mac-glass-line);
+        box-shadow: var(--mac-shadow-menu);
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+      @media (max-width: 1000px) {
+        .vc-float {
+          right: 16px;
+        }
+      }
+      .vc-title {
+        font-size: 13px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .vc-more {
+        margin-top: 8px;
+        border-top: 0.5px solid var(--line-soft);
+        padding-top: 8px;
+      }
+      .vc-more[hidden] {
+        display: none;
+      }
+      .vc-mrow {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+        padding: 3px 0;
+        color: var(--dim);
+      }
+
+      /* D：设置 → 外观 → 对话 面板 */
+      .vd-wrap {
+        position: fixed;
+        inset: 0;
+        z-index: 95;
+        background: var(--mac-scrim);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .vd-wrap[hidden] {
+        display: none;
+      }
+      .vd-sheet {
+        width: 840px;
+        height: 540px;
+        max-width: calc(var(--vw1) * 94);
+        max-height: calc(var(--vh1) * 86);
+        background: var(--panel);
+        border-radius: 12px;
+        box-shadow: var(--mac-shadow-menu);
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        overflow: hidden;
+      }
+      .vd-left {
+        background: var(--panel-2);
+        border-right: 0.5px solid var(--line);
+        padding: 14px 10px;
+      }
+      .vd-nav {
+        padding: 6px 10px;
+        border-radius: 8px;
+        font-size: 13px;
+        color: var(--dim);
+        margin-bottom: 2px;
+      }
+      .vd-nav.on {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .vd-right {
+        padding: 22px 26px;
+        overflow: auto;
+      }
+      .vd-sec {
+        border: 0.5px solid var(--line);
+        border-radius: 12px;
+        padding: 16px 18px;
+        margin-top: 14px;
+        background: var(--panel);
+      }
+      .vd-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 0;
+        border-bottom: 0.5px solid var(--line-soft);
+      }
+      .vd-row:last-child {
+        border-bottom: 0;
+      }
+      .switch {
+        width: 36px;
+        height: 22px;
+        border-radius: 999px;
+        background: var(--line-strong);
+        border: 0;
+        position: relative;
+        flex: none;
+      }
+      .switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--panel);
+        box-shadow: var(--mac-shadow-control);
+        transition: transform var(--dur-1) var(--mac-ease);
+      }
+      .switch.on {
+        background: var(--accent);
+      }
+      .switch.on::after {
+        transform: translateX(14px);
+      }
+
+      /* 底部原型切换器（高对比胶囊，一眼不是产品 UI） */
+      .proto-bar {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 200;
+        background: #111827;
+        color: #f9fafb;
+        border-radius: 999px;
+        padding: 6px 10px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+        font: 12px/1.4 var(--sans);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+      }
+      .proto-bar button {
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+        border: 0;
+        border-radius: 999px;
+        min-width: 28px;
+        height: 26px;
+        padding: 0 9px;
+      }
+      .proto-bar button:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      .proto-hud {
+        position: fixed;
+        left: 12px;
+        bottom: 16px;
+        z-index: 200;
+        max-width: 340px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 11.5px;
+        color: var(--dim);
+        box-shadow: var(--mac-shadow-panel);
+      }
+      .proto-hud summary {
+        cursor: pointer;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .proto-hud pre {
+        white-space: pre-wrap;
+        font: 11px/1.45 var(--mono);
+        margin: 6px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="topbar">
+        <span class="brand">pi</span>
+        <span class="ws-tab on">pi-web-client</span>
+        <span class="ws-tab">支付网关</span>
+        <div class="top-sp"></div>
+        <button class="tbtn" id="btn-open-settings">设置 → 外观 → 对话（变体 D）</button>
+        <button class="tbtn" id="btn-toggle-theme">切换深浅色</button>
+        <button class="tbtn" id="btn-reopen">重新触发自动呼出</button>
+      </div>
+      <div class="shell">
+        <aside class="side" id="sideTree"></aside>
+        <section class="main">
+          <div class="chat-head">
+            <h1 id="chatTitle">支付网关重构</h1>
+            <span class="tag ask">Kimi / GPT</span>
+            <span style="color: var(--faint); font-size: 12px">自动呼出已切到此会话</span>
+          </div>
+          <div class="chat-flow" id="chatFlow"></div>
+        </section>
+        <aside class="rightbar">
+          <div style="display: flex; gap: 6px; font-size: 12px">
+            <span class="tag ask">需要你</span><span style="color: var(--faint); padding: 1px 6px">执行</span>
+          </div>
+          <div class="need-card" id="needCard"></div>
+          <div style="margin-top: 12px; font-size: 11.5px; color: var(--faint); line-height: 1.6">
+            变体 C 故意<b>不遮罩全屏</b>：弹出的同时你已经能直接勾选下面的选项作答；解释只是右上角一张浮卡。<br /><br />
+            变体 A / B 是<b>居中模态</b>：必须先对解释表态（或点「知道了」/ Esc）才能作答。
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- A -->
+    <div class="scrim" id="overlayA" hidden>
+      <div class="modal va-box" role="dialog" aria-modal="true" aria-labelledby="vaTitle">
+        <div class="va-body">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start">
+            <div class="va-icon" id="vaIcon"></div>
+            <button class="x-btn" data-choice="ack" title="关闭（同知道了）">×</button>
+          </div>
+          <h2 class="va-title" id="vaTitle">为什么自动打开了这个页面？</h2>
+          <p class="va-p">因为你没在屏幕前，而会话「<b id="vaSession"></b>」有事情等你决定，所以自动把你带到了这里。</p>
+          <div class="sum-box" id="vaSummary"></div>
+          <div class="va-groups">
+            <div class="va-grp">
+              <span class="va-grp-label">只少看这些解释，页面照样自动弹</span>
+              <span class="va-grp-btns">
+                <button class="btn-s" data-choice="explain-today">今日不再提示</button>
+                <button class="btn-s" data-choice="explain-never">以后不再提示</button>
+              </span>
+            </div>
+            <div class="va-grp">
+              <span class="va-grp-label">连自动打开页面本身也关掉</span>
+              <span class="va-grp-btns">
+                <button class="btn-s" data-choice="mute-today">今日不再打开</button>
+                <button class="btn-s" data-choice="disable-forever">永久关闭</button>
+              </span>
+            </div>
+          </div>
+        </div>
+        <div class="va-foot">
+          <span style="font-size: 11px; color: var(--faint)">随时可在 设置 → 外观 → 对话 改回</span>
+          <button class="btn-p" data-choice="ack">知道了，去处理</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- B -->
+    <div class="scrim" id="overlayB" hidden>
+      <div class="modal vb-box" role="dialog" aria-modal="true" aria-labelledby="vbTitle">
+        <div class="vb-head">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h2 class="vb-title" id="vbTitle">浏览器为什么自己打开了？</h2>
+            <button class="x-btn" data-choice="ack" title="关闭（同知道了）">×</button>
+          </div>
+          <p class="vb-sub">
+            会话「<span id="vbSession"></span>」在等你决定。你可以现在处理，或顺便选一下以后怎么提醒：
+          </p>
+          <div class="sum-box" style="margin-top: 10px; font-size: 12.5px" id="vbSummary"></div>
+        </div>
+        <div class="vb-list">
+          <button class="vb-item" data-choice="ack">
+            <span class="vb-ico" style="background: var(--accent); color: var(--accent-ink)" data-ico="arrow"></span>
+            <span
+              ><div class="t">知道了，现在处理</div>
+              <div class="d">只关闭这张说明；以后遇到新提问仍会这样自动带你过来并解释</div></span
+            >
+          </button>
+          <button class="vb-item" data-choice="explain-today">
+            <span class="vb-ico" data-ico="sun"></span>
+            <span
+              ><div class="t">今天别再解释原因了</div>
+              <div class="d">浏览器仍会为你自动切过来，但今天内不再弹这张说明卡（明天恢复）</div></span
+            >
+          </button>
+          <button class="vb-item" data-choice="explain-never">
+            <span class="vb-ico" data-ico="eyeoff"></span>
+            <span
+              ><div class="t">以后都不用解释</div>
+              <div class="d">自动切会话功能保留，但这张说明卡以后彻底不弹</div></span
+            >
+          </button>
+          <button class="vb-item warn" data-choice="mute-today">
+            <span class="vb-ico" style="color: var(--warn)" data-ico="pause"></span>
+            <span
+              ><div class="t">今天别再自动打开浏览器</div>
+              <div class="d">今天剩下的时间完全不再自动弹窗/切页，明天 0 点自动恢复</div></span
+            >
+          </button>
+          <button class="vb-item" data-choice="disable-forever">
+            <span class="vb-ico" style="color: var(--danger)" data-ico="off"></span>
+            <span
+              ><div class="t" style="color: var(--danger)">永久关闭自动打开</div>
+              <div class="d">彻底关掉这个功能（之后可去「设置 → 外观 → 对话」重开）</div></span
+            >
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- C -->
+    <div class="vc-float" id="overlayC" hidden role="dialog" aria-labelledby="vcTitle">
+      <div class="vc-title">
+        <span id="vcTitle">自动带你到「<span id="vcSession"></span>」</span>
+        <button class="x-btn" data-choice="ack" title="知道了（Esc）">×</button>
+      </div>
+      <div style="font-size: 12px; color: var(--dim); margin-top: 4px">
+        因为这里的待答正等你处理。下方卡片已为你高亮，可以直接作答。
+      </div>
+      <div class="sum-box" style="margin-top: 8px; padding: 7px 9px; font-size: 12px" id="vcSummary"></div>
+      <div class="row" style="display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap">
+        <button class="btn-p" data-choice="ack" style="padding: 5px 12px; font-size: 12px">知道了</button>
+        <button class="btn-s" id="vcMoreBtn" style="padding: 5px 10px">调整提醒方式 ▾</button>
+      </div>
+      <div class="vc-more" id="vcMore" hidden>
+        <div class="vc-mrow">
+          <span>以后少看这张说明</span
+          ><span>
+            <button class="btn-link" data-choice="explain-today">今天不看</button>
+            <button class="btn-link" data-choice="explain-never">永远不看</button>
+          </span>
+        </div>
+        <div class="vc-mrow">
+          <span>不想被自动叫回来</span
+          ><span>
+            <button class="btn-link" data-choice="mute-today">今天别开</button>
+            <button class="btn-link danger" data-choice="disable-forever">永久关掉</button>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- D：设置面板 -->
+    <div class="vd-wrap" id="overlayD" hidden>
+      <div class="vd-sheet" role="dialog" aria-modal="true">
+        <div class="vd-left">
+          <div style="font-weight: 600; padding: 4px 10px 10px">外观</div>
+          <div class="vd-nav">语言与字号</div>
+          <div class="vd-nav on">对话</div>
+          <div class="vd-nav">主题与强调色</div>
+          <div class="vd-nav">工作区</div>
+          <div class="vd-nav">界面元素</div>
+          <div style="font-weight: 600; padding: 14px 10px 6px">连接与设置</div>
+          <div class="vd-nav">工具</div>
+          <div class="vd-nav">通道</div>
+        </div>
+        <div class="vd-right">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <div>
+              <h2 style="margin: 0; font-size: 17px">对话</h2>
+              <div style="color: var(--dim); font-size: 12px">「重讲」那一行、超长消息的卡片，以及待答提醒</div>
+            </div>
+            <button class="x-btn" id="vdClose">×</button>
+          </div>
+          <div class="vd-sec">
+            <div style="font-weight: 600; font-size: 14px">待答自动呼出</div>
+            <div style="color: var(--dim); font-size: 12px; margin-top: 2px">
+              当没有本机页面正被看着时，会话里出现问卷 / 审批就自动把浏览器带过来。
+            </div>
+            <div class="vd-row">
+              <div>
+                <div style="font-weight: 500">需要回答或批准时自动打开页面</div>
+                <div style="font-size: 12px; color: var(--faint)" id="stMuteHint"></div>
+              </div>
+              <button class="switch" id="swEnabled" title="切换 enabled"></button>
+            </div>
+            <div class="vd-row" id="rowResumeToday" style="display: none">
+              <div style="font-size: 12px; color: var(--warn)">
+                今日临时关闭中：今天不会再自动打开浏览器，明天自动恢复。
+              </div>
+              <button class="btn-s" id="btnResumeToday">立即恢复今日自动打开</button>
+            </div>
+            <div class="vd-row">
+              <div>
+                <div style="font-weight: 500">自动打开时弹出原因说明</div>
+                <div style="font-size: 12px; color: var(--faint)" id="stExplainHint"></div>
+              </div>
+              <button class="switch" id="swExplain" title="切换 explainNever"></button>
+            </div>
+            <div class="vd-row" id="rowResumeExplainToday" style="display: none">
+              <div style="font-size: 12px; color: var(--warn)">今日已选择不再显示原因说明。</div>
+              <button class="btn-s" id="btnResumeExplainToday">今日恢复说明</button>
+            </div>
+            <div class="vd-row">
+              <div style="font-size: 12px; color: var(--dim)">
+                之前选过「以后不再提示」？一键找回第一次的完整说明弹窗。
+              </div>
+              <button class="btn-s" id="btnResetExplain">恢复首次说明提示</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <details class="proto-hud">
+      <summary>原型状态（内存）· 点击查看</summary>
+      <pre id="hudState"></pre>
+    </details>
+
+    <div class="proto-bar">
+      <button id="prevBtn" title="上一个变体（←）">‹</button>
+      <span id="variantLabel">A（三段式分组 modal）</span>
+      <button id="nextBtn" title="下一个变体（→）">›</button>
+      <span style="opacity: 0.35">|</span>
+      <span style="opacity: 0.8; font-size: 11px">A/B 模态 · C 非阻塞浮卡 · D 设置页</span>
+    </div>
+
+    <script>
+      // 纯内联小 SVG（手绘线性 24 网格 / 1.5 stroke / currentColor），不用 emoji
+      function svgBell() {
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("width", "20");
+        svg.setAttribute("height", "20");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.5");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        for (const d of ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9", "M13.7 21a2 2 0 0 1-3.4 0"]) {
+          const p = document.createElementNS(ns, "path");
+          p.setAttribute("d", d);
+          svg.append(p);
+        }
+        return svg;
+      }
+      function el(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+      }
+      document.getElementById("vaIcon").replaceChildren(svgBell());
+      function iconSvg(kind) {
+        const paths =
+          {
+            arrow: ["M5 12h14", "M13 6l6 6-6 6"],
+            sun: [
+              "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+              "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+            ],
+            eyeoff: [
+              "M3 3l18 18",
+              "M10.6 10.6a2 2 0 0 0 2.8 2.8",
+              "M9.9 4.2A10.5 10.5 0 0 1 12 4c7 0 10 8 10 8a17 17 0 0 1-3.1 4.4M6.2 6.2C3.2 8.2 2 12 2 12s3 8 10 8c1.8 0 3.4-.5 4.8-1.3",
+            ],
+            pause: ["M9 5v14", "M15 5v14"],
+            off: ["M12 3v9", "M18.4 6.6a9 9 0 1 1-12.8 0"],
+          }[kind] || [];
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("width", "16");
+        svg.setAttribute("height", "16");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.5");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        paths.forEach((d) => {
+          const p = document.createElementNS(ns, "path");
+          p.setAttribute("d", d);
+          svg.append(p);
+        });
+        return svg;
+      }
+      document.querySelectorAll("[data-ico]").forEach((n) => n.replaceChildren(iconSvg(n.getAttribute("data-ico"))));
+
+      const VARIANTS = [
+        { key: "A", label: "A（三段式分组 modal）" },
+        { key: "B", label: "B（列表行说明选择器）" },
+        { key: "C", label: "C（右上角非阻塞解释浮卡）" },
+        { key: "D", label: "D（设置 → 外观 → 对话）" },
+      ];
+
+      let variant = new URLSearchParams(location.search).get("variant") || "A";
+      if (!VARIANTS.some((v) => v.key === variant)) variant = "A";
+
+      const state = {
+        today: "2026-12-08",
+        config: { enabled: true, mutedDay: null, explainNever: false, explainMutedDay: null },
+        overlayOpen: true,
+        triggerSource: "置前成功 → 单标签切入",
+        item: {
+          id: "ask-pay-01",
+          kind: "ask",
+          sessionId: "s1",
+          sessionName: "支付网关重构",
+          summary:
+            "回调接口的幂等键应该用「商户订单号 + 支付渠道流水号」还是只按「支付渠道流水号」做唯一约束？重试退避间隔取固定 5s 还是指数退避？",
+          questionCount: 2,
+        },
+        otherPending: [
+          { id: "app-02", kind: "approval", sessionId: "s1", summary: "运行命令：git push origin feat/pay-callback" },
+        ],
+        answeredIds: [],
+        lastActionText: "尚未点击解释弹窗上的任何选项（初始展示）",
+        toast: null,
+      };
+
+      function effectiveEnabled() {
+        return state.config.enabled && state.config.mutedDay !== state.today;
+      }
+      function effectiveExplain() {
+        return !state.config.explainNever && state.config.explainMutedDay !== state.today;
+      }
+
+      function renderShell() {
+        const openCount = state.item && !state.answeredIds.includes(state.item.id) ? 1 : 0;
+        const s1Total = openCount + state.otherPending.length;
+        const srow = (name, badge, on) => {
+          const r = el("div", "srow" + (on ? " on" : ""));
+          const g = el("span", "grow", name);
+          if (!on && name === "随手问") g.style.color = "var(--faint)";
+          r.append(g);
+          if (badge !== undefined) r.append(el("span", "badge", String(badge)));
+          return r;
+        };
+        document
+          .getElementById("sideTree")
+          .replaceChildren(
+            el("div", "side-sec", "pi-web-client"),
+            srow("支付网关重构", s1Total, true),
+            srow("#1115 规格评审"),
+            el("div", "side-sec", "订单服务"),
+            srow("库存超卖修复"),
+            el("div", "side-sec", "随手问"),
+            srow("随手问"),
+          );
+        const nodes = [
+          el("div", "msg-user", "把支付回调这块重构一下，注意幂等和重试。动手前先跟我对齐关键口径。"),
+          el(
+            "div",
+            "msg-ai",
+            "我先梳理了现有 PayCallbackService 的处理链：目前渠道流水号在表上没有唯一索引，重试是固定 3 秒间隔。在改表结构和重试策略之前，有两个口径需要你拍板：",
+          ),
+        ];
+        if (openCount) {
+          const card = el("div", "ask-card highlight");
+          card.id = "askCard";
+          const head = el("div", "ask-head");
+          head.append(el("span", "tag ask", "待回答 · 2 题"), el("span", "", "回调幂等与重试口径"));
+          card.append(
+            head,
+            el("div", "", "1. 幂等键的唯一约束粒度用哪一种？"),
+            el("div", "opt", "○ 商户订单号 + 支付渠道流水号 联合唯一"),
+            el("div", "opt", "○ 只按支付渠道流水号做唯一索引"),
+            el("div", "", "2. 重试退避策略选哪种？"),
+            el("div", "opt", "○ 固定 5 秒间隔，最多重试 5 次"),
+            el("div", "opt", "○ 指数退避（2s → 4s → 8s …），最多 5 次"),
+          );
+          card.children[1].style.fontWeight = "500";
+          card.children[1].style.marginTop = "4px";
+          card.children[4].style.fontWeight = "500";
+          card.children[4].style.marginTop = "10px";
+          nodes.push(card);
+        } else {
+          const done = el("div", "ask-card");
+          done.append(el("div", "ask-head", "已处理完毕"), el("div", "", "当前触发弹窗的那条提问已不在待答队列里。"));
+          done.children[1].style.color = "var(--dim)";
+          done.children[1].style.fontSize = "12px";
+          nodes.push(done);
+        }
+        const appr = el("div", "ask-card");
+        const ah = el("div", "ask-head");
+        ah.append(el("span", "tag appr", "审批"), el("span", "", "运行 git push"));
+        const cmd = el("div", "", "git push origin feat/pay-callback");
+        cmd.style.fontFamily = "var(--mono)";
+        cmd.style.fontSize = "12px";
+        cmd.style.color = "var(--dim)";
+        appr.append(ah, cmd);
+        nodes.push(appr);
+        document.getElementById("chatFlow").replaceChildren(...nodes);
+        const nc = document.getElementById("needCard");
+        const line = el(
+          "div",
+          "",
+          `${openCount ? "2 题问卷待回答" : ""}${openCount && state.otherPending.length ? " · " : ""}${state.otherPending.length} 项审批待确认`,
+        );
+        line.style.color = "var(--dim)";
+        line.style.margin = "4px 0";
+        const parts = [el("b", "", "支付网关重构"), line];
+        if (state.item) {
+          const t = el("div", "", `解释弹窗目标：${state.item.id}`);
+          t.style.fontSize = "11px";
+          t.style.color = "var(--faint)";
+          parts.push(t);
+        }
+        nc.replaceChildren(...parts);
+      }
+
+      function choiceText(c) {
+        const map = {
+          ack: "点了「知道了」/ Esc：只关闭本次解释，配置一字未改。",
+          "explain-today": `选了「今日不再提示解释」：写入 explainMutedDay=${state.today}。浏览器以后照样自动切，但今天不再弹解释！`,
+          "explain-never": "选了「以后不再提示解释」：写入 explainNever=true。解释永久关闭，自动呼出保留。",
+          "mute-today": `选了「今日临时关闭自动打开」：写入 mutedDay=${state.today}。今天不再自动打开页面，明天自动恢复。`,
+          "disable-forever": "选了「永久关闭自动打开」：写入 enabled=false。永久关闭，要去设置里重开。",
+        };
+        return map[c] || c;
+      }
+
+      function applyChoice(c) {
+        if (c === "ack") {
+          state.overlayOpen = false;
+          state.lastActionText = choiceText("ack");
+        } else if (c === "explain-today") {
+          state.config.explainMutedDay = state.today;
+          state.overlayOpen = false;
+          state.lastActionText = choiceText(c);
+        } else if (c === "explain-never") {
+          state.config.explainNever = true;
+          state.overlayOpen = false;
+          state.lastActionText = choiceText(c);
+        } else if (c === "mute-today") {
+          state.config.mutedDay = state.today;
+          state.overlayOpen = false;
+          state.lastActionText = choiceText(c);
+        } else if (c === "disable-forever") {
+          state.config.enabled = false;
+          state.overlayOpen = false;
+          state.lastActionText = choiceText(c);
+        }
+        if (variant === "D") state.overlayOpen = false;
+        render();
+      }
+
+      function reopen() {
+        // 模拟一次「重新触发自动呼出」：遵守两层开关与当前待答是否还在
+        if (!effectiveEnabled()) {
+          state.lastActionText = `想模拟自动呼出，但 A 层已关闭（${!state.config.enabled ? "enabled=false" : "mutedDay=今天"}），所以不会自动打开。请去变体 D 恢复开关。`;
+          state.overlayOpen = false;
+          render();
+          return;
+        }
+        const targetAlive = state.item && !state.answeredIds.includes(state.item.id);
+        if (!targetAlive) {
+          state.lastActionText = "原触发待答已被处理，没有可弹解释的目标（高亮逻辑同样跳过）。";
+          state.overlayOpen = false;
+          render();
+          return;
+        }
+        // 若选 D，重新触发应该展示「解释 dialog 按当前变体重新弹出」：为便于对比，切回 A 并弹
+        if (variant === "D") {
+          // 不强制切回，只弹当前对应 modal（A）方便看，或直接留在设置页提示
+          state.lastActionText = "当前在变体 D（设置页）。要模拟触发解释弹窗，请先切到 A/B/C，或点下方按钮强制预览。";
+        } else if (effectiveExplain()) {
+          state.overlayOpen = true;
+          state.lastActionText = `已按当前配置重新触发：自动切到「${state.item.sessionName}」、高亮待答卡，并弹出解释（来源：${state.triggerSource}）。`;
+        } else {
+          state.overlayOpen = false;
+          state.lastActionText =
+            "已重新触发自动切页与高亮，但 B 层解释开关处于关闭状态（今日或永久），所以只切页不弹解释。";
+        }
+        render();
+      }
+
+      function render() {
+        renderShell();
+        const url = new URL(location.href);
+        url.searchParams.set("variant", variant);
+        history.replaceState(null, "", url.pathname + url.search);
+
+        const v = VARIANTS.find((x) => x.key === variant);
+        document.getElementById("variantLabel").textContent = v.label;
+
+        const oA = document.getElementById("overlayA");
+        const oB = document.getElementById("overlayB");
+        const oC = document.getElementById("overlayC");
+        const oD = document.getElementById("overlayD");
+        oA.hidden = !(variant === "A" && state.overlayOpen);
+        oB.hidden = !(variant === "B" && state.overlayOpen);
+        oC.hidden = !(variant === "C" && state.overlayOpen);
+        oD.hidden = !(
+          variant === "D" ||
+          (variant !== "D" && document.getElementById("overlayD").dataset.force === "1")
+        );
+
+        // 填摘要
+        if (state.item) {
+          const makeSum = () => {
+            const f = document.createDocumentFragment();
+            const top = el("div");
+            top.style.display = "flex";
+            top.style.gap = "6px";
+            top.style.alignItems = "center";
+            top.style.marginBottom = "4px";
+            const meta = el("span", "", `会话：${state.item.sessionName}`);
+            meta.style.fontSize = "11px";
+            meta.style.color = "var(--faint)";
+            top.append(el("span", "tag ask", `问卷 · ${state.item.questionCount} 题`), meta);
+            const body = el("div", "", state.item.summary);
+            body.style.fontSize = "12.5px";
+            body.style.color = "var(--text)";
+            f.append(top, body);
+            return f;
+          };
+          document.getElementById("vaSummary").replaceChildren(makeSum());
+          document.getElementById("vbSummary").replaceChildren(makeSum());
+          document.getElementById("vcSummary").textContent = state.item.summary.slice(0, 72) + "…";
+          document.getElementById("vaSession").textContent = state.item.sessionName;
+          document.getElementById("vbSession").textContent = state.item.sessionName;
+          document.getElementById("vcSession").textContent = state.item.sessionName;
+        }
+
+        // 设置 D 状态
+        document.getElementById("swEnabled").classList.toggle("on", state.config.enabled);
+        document.getElementById("swExplain").classList.toggle("on", !state.config.explainNever);
+        document.getElementById("stMuteHint").textContent = effectiveEnabled()
+          ? "当前生效中：满足条件时会自动呼出。"
+          : "当前不会自动呼出。";
+        document.getElementById("rowResumeToday").style.display =
+          state.config.mutedDay === state.today ? "flex" : "none";
+        document.getElementById("stExplainHint").textContent = effectiveExplain()
+          ? "每次自动打开都会说明原因。"
+          : state.config.explainNever
+            ? "已永久关闭原因说明（自动打开仍开启）。配置了今日暂停的请看下方。"
+            : "今日暂停原因说明（明天自动恢复）。";
+        document.getElementById("rowResumeExplainToday").style.display =
+          state.config.explainMutedDay === state.today ? "flex" : "none";
+
+        document.getElementById("hudState").textContent = JSON.stringify(
+          {
+            variant,
+            config: state.config,
+            effective: { autoOpen: effectiveEnabled(), explain: effectiveExplain() },
+            overlayOpen: state.overlayOpen,
+            lastAction: state.lastActionText,
+          },
+          null,
+          2,
+        );
+      }
+
+      function cycle(dir) {
+        const i = VARIANTS.findIndex((v) => v.key === variant);
+        variant = VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length].key;
+        // 切到 D 时关掉 A/B/C 遮罩，只显示 D；切回 A/B/C 时把 overlayOpen 恢复为 true 方便看弹窗
+        if (variant !== "D") state.overlayOpen = true;
+        render();
+      }
+
+      document.getElementById("prevBtn").addEventListener("click", () => cycle(-1));
+      document.getElementById("nextBtn").addEventListener("click", () => cycle(1));
+      document.getElementById("btn-open-settings").addEventListener("click", () => {
+        variant = "D";
+        render();
+      });
+      document.getElementById("btn-toggle-theme").addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme");
+        const next = cur === "mac-light" ? "mac-dark" : cur === "mac-dark" ? "mac-midnight" : "mac-light";
+        document.documentElement.setAttribute("data-theme", next);
+      });
+      document.getElementById("btn-reopen").addEventListener("click", reopen);
+      document.getElementById("vcMoreBtn").addEventListener("click", () => {
+        const m = document.getElementById("vcMore");
+        m.hidden = !m.hidden;
+      });
+      document.getElementById("vdClose").addEventListener("click", () => {
+        document.getElementById("overlayD").dataset.force = "0";
+        variant = "A";
+        render();
+      });
+
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-choice]");
+        if (b) applyChoice(b.dataset.choice);
+      });
+      document.getElementById("swEnabled").addEventListener("click", () => {
+        state.config.enabled = !state.config.enabled;
+        state.lastActionText = `设置里切换 enabled = ${state.config.enabled}`;
+        render();
+      });
+      document.getElementById("swExplain").addEventListener("click", () => {
+        state.config.explainNever = !state.config.explainNever;
+        state.lastActionText = `设置里切换「弹出原因说明」→ explainNever = ${state.config.explainNever}`;
+        render();
+      });
+      document.getElementById("btnResumeToday").addEventListener("click", () => {
+        state.config.mutedDay = null;
+        state.lastActionText = "设置里点了「立即恢复今日自动打开」：mutedDay 清空。";
+        render();
+      });
+      document.getElementById("btnResumeExplainToday").addEventListener("click", () => {
+        state.config.explainMutedDay = null;
+        state.lastActionText = "清掉了 explainMutedDay：今天内恢复原因说明。";
+        render();
+      });
+      document.getElementById("btnResetExplain").addEventListener("click", () => {
+        state.config.explainNever = false;
+        state.config.explainMutedDay = null;
+        state.lastActionText = "恢复首次说明提示：explainNever=false 且 explainMutedDay=null。";
+        render();
+      });
+
+      // Esc 等价于「知道了」（变体 C 不拦截全局输入，其余走 Esc 关弹窗）
+      document.addEventListener("keydown", (e) => {
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        if (e.key === "Escape" && state.overlayOpen && variant !== "D") {
+          applyChoice("ack");
+          return;
+        }
+        if (e.key === "ArrowLeft") cycle(-1);
+        if (e.key === "ArrowRight") cycle(1);
+      });
+
+      render();
+    </script>
+  </body>
+</html>

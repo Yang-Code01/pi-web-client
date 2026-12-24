@@ -1,0 +1,944 @@
+<!doctype html>
+<!-- ⚠️ 一次性原型（PROTOTYPE，用完丢，不进 main）。由 build.mjs 合成 logic.html（内联 engine.js，单文件双击可开）。 -->
+<html lang="zh-CN" data-theme="mac-light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>逻辑原型 · 待答自动呼出浏览器（状态机推演）</title>
+    <style>
+      :root {
+        --bg: #f5f5f7;
+        --panel: #fff;
+        --panel-2: #f2f2f4;
+        --line: #dedee3;
+        --line-soft: #ebebef;
+        --text: #1d1d1f;
+        --dim: #515154;
+        --faint: #636366;
+        --accent: #007aff;
+        --accent-bg: color-mix(in srgb, var(--accent) 10%, #fff);
+        --accent-ink: #fff;
+        --ok: #248a3d;
+        --ok-bg: #eaf7ee;
+        --warn: #b25000;
+        --warn-bg: #fff6e5;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.55 var(--sans);
+        padding-bottom: 60px;
+      }
+      header {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 28px 24px 14px;
+      }
+      .proto-tag {
+        display: inline-block;
+        font: 11px/1.6 var(--mono);
+        background: var(--warn-bg);
+        color: var(--warn);
+        padding: 2px 8px;
+        border-radius: 6px;
+        margin-bottom: 8px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      .intro {
+        margin: 0;
+        max-width: 1000px;
+        color: var(--dim);
+      }
+      .intro b {
+        color: var(--text);
+      }
+      main {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 0 24px;
+        display: grid;
+        grid-template-columns: 360px minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      @media (max-width: 980px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line-soft);
+        border-radius: 12px;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.07);
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .card h2 {
+        margin: 0 0 10px;
+        font-size: 15px;
+      }
+      .card h3 {
+        margin: 14px 0 8px;
+        font-size: 13px;
+        color: var(--dim);
+        font-weight: 600;
+      }
+      button {
+        font: inherit;
+        color: var(--text);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 7px 11px;
+        cursor: pointer;
+        text-align: left;
+      }
+      button:hover {
+        background: var(--panel-2);
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+      button.small {
+        font-size: 12px;
+        padding: 5px 9px;
+      }
+      button.block {
+        display: block;
+        width: 100%;
+        margin-bottom: 6px;
+      }
+      .btn-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      .tabs button.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .scene-desc {
+        background: var(--panel-2);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      .steps {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .step-btn {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        width: 100%;
+      }
+      .step-btn .num {
+        flex: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--panel-2);
+        color: var(--dim);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .step-btn.done .num {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .step-btn.current {
+        border-color: var(--accent);
+        background: var(--accent-bg);
+      }
+      .step-btn.current .num {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 130px 1fr;
+        gap: 4px 10px;
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      .kv .k {
+        color: var(--faint);
+      }
+      .pill {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .pill.on {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .pill.off {
+        background: var(--panel-2);
+        color: var(--faint);
+      }
+      .pill.warn {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .outcome {
+        border-radius: 8px;
+        padding: 12px 14px;
+        margin-bottom: 16px;
+        font-size: 14px;
+      }
+      .outcome.act {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .outcome.skip {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .outcome.info {
+        background: var(--accent-bg);
+        color: var(--text);
+      }
+      .effects {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        font-size: 12.5px;
+      }
+      .effects li {
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: var(--panel-2);
+        margin-bottom: 5px;
+        font-family: var(--mono);
+        word-break: break-all;
+      }
+      .effects li b {
+        color: var(--accent);
+        font-weight: 600;
+        margin-right: 6px;
+      }
+      .empty {
+        color: var(--faint);
+        font-size: 12.5px;
+        padding: 4px 0;
+      }
+      .subcard {
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        padding: 10px;
+        margin-bottom: 8px;
+        background: var(--panel);
+      }
+      .subcard h4 {
+        margin: 0 0 6px;
+        font-size: 13px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .dialog-mock {
+        border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+        background: var(--accent-bg);
+        border-radius: 10px;
+        padding: 12px;
+        margin-top: 8px;
+      }
+      .dialog-mock .title {
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .dialog-mock .summary {
+        background: var(--panel);
+        border-radius: 6px;
+        padding: 6px 8px;
+        margin: 6px 0 8px;
+        font-size: 12.5px;
+      }
+      .muted-note {
+        font-size: 12px;
+        color: var(--faint);
+        margin-top: 6px;
+      }
+      .mono {
+        font-family: var(--mono);
+        font-size: 12px;
+        word-break: break-all;
+      }
+      .full-log {
+        font-size: 12px;
+        font-family: var(--mono);
+        margin: 0;
+        padding: 0 0 0 18px;
+        color: var(--dim);
+      }
+      .full-log li {
+        margin-bottom: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="proto-tag">PROTOTYPE · 一次性逻辑状态机原型 · 对应规格 issue #1115</div>
+      <h1>待答自动呼出浏览器：两层开关 + 置前/深链，推起来顺手吗？</h1>
+      <p class="intro">
+        <b>这份原型要回答的问题：</b>当「自动打开浏览器（今日/永久开关）」和「弹出解释
+        dialog（今日/永久开关）」是两层独立开关，再叠加「本机页面是否正被盯着看（visible+focused）」「同一待答只呼出一次」「拉回已有窗口要等约
+        3
+        秒，期间用户可能已在手机答掉或又来一个新待答」时，这个模型在每个边界上做出的决定是否符合直觉？有没有哪一步的结果让你觉得「诶？这里不应该这样」？<br />
+        所有状态只在内存里，刷新页面即重置；没有任何真实网络请求或浏览器弹窗，「打开浏览器 / 发 WS /
+        落盘」都画在右边的「本步副作用」里。
+      </p>
+    </header>
+
+    <main>
+      <div class="card">
+        <h2>自由操作（随时可点）</h2>
+        <h3>1. 会话里发生了一件事</h3>
+        <button class="block primary" data-free="ask">支付重构：agent 发来问卷（ask.add）</button>
+        <button class="block primary" data-free="approval">支付重构：agent 请求权限审批（approval.add）</button>
+        <div class="btn-grid">
+          <button class="small" data-free="s2ask">另一会话 s2 来提问</button>
+          <button class="small" data-free="scratch">随手问会话里审批</button>
+        </div>
+        <h3>2. 进行中的置前任务（模拟异步结果）</h3>
+        <div class="btn-grid">
+          <button class="small" data-free="focus-ok">模拟：置前成功（拉到前台）</button>
+          <button class="small" data-free="focus-fail">模拟：置前失败 / 被系统拦截</button>
+        </div>
+        <h3>3. 用户在别处 / 过了午夜</h3>
+        <button class="block small" data-free="answer-main">用户在手机 / 别的页面答掉了当前主目标</button>
+        <button class="block small" data-free="midnight">时钟走过午夜（日期 +1 天）</button>
+        <h3>4. 模拟本机浏览器窗口/标签的状态</h3>
+        <div id="clientControls"></div>
+        <h3>5. 会话静音 / 终端占用开关</h3>
+        <div class="row">
+          <button class="small" data-sflag="muted:1">静音「支付重构」</button>
+          <button class="small" data-sflag="muted:0">取消静音</button>
+          <button class="small" data-sflag="owned:0">终端占用 s1</button>
+          <button class="small" data-sflag="owned:1">网页接管 s1</button>
+        </div>
+        <h3>6. 设置面板里的操作（设置 → 外观 → 对话）</h3>
+        <button class="block small" data-set="enabled">切换「自动呼出总开关 enabled」</button>
+        <button class="block small" data-set="mutedToday">设置里点「今日临时关闭自动打开」</button>
+        <button class="block small" data-set="resumeToday">设置里点「立即恢复今日自动打开」</button>
+        <button class="block small" data-set="explainNever">切换「自动打开时弹出原因说明」</button>
+        <button class="block small" data-set="resetExplain">「恢复首次说明提示」（清两层解释标记）</button>
+        <h3>重置</h3>
+        <button class="block small" data-free="reset">全部恢复初始默认状态（默认开启、未弹过解释）</button>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>引导场景（点标签切换，再按顺序点步骤按钮）</h2>
+          <div class="tabs" id="scenarioTabs"></div>
+          <div id="scenarioBody"></div>
+        </div>
+        <div id="outcomeBox"></div>
+        <div class="card">
+          <h2>本步产生的外部副作用（桥真实会做的事）</h2>
+          <div id="effectsBox"></div>
+        </div>
+        <div class="card">
+          <h2>当前完整状态（每次点击后实时刷新）</h2>
+          <div class="kv" style="margin-bottom: 12px">
+            <div class="k">本地今天</div>
+            <div><b id="v-today"></b></div>
+            <div class="k">是否会自动呼出</div>
+            <div id="v-eff-enabled"></div>
+            <div class="k">是否还会弹解释</div>
+            <div id="v-eff-explain"></div>
+            <div class="k">本机有人盯着看？</div>
+            <div id="v-local-present"></div>
+            <div class="k">有本机页面连着？</div>
+            <div id="v-has-local"></div>
+            <div class="k">已呼出过的待答 id</div>
+            <div id="v-seen" class="mono"></div>
+            <div class="k">正在跑的置前任务</div>
+            <div id="v-focusjob"></div>
+          </div>
+          <h3 style="margin-top: 8px">配置文件内容（持久化在桥状态目录）</h3>
+          <div class="kv" id="configBox"></div>
+          <h3>浏览器页面看到的样子（模拟）</h3>
+          <div class="subcard" id="pageBox"></div>
+          <h3>各会话待答队列</h3>
+          <div id="sessionsBox"></div>
+          <h3>全部动作流水</h3>
+          <ol class="full-log" id="logBox"></ol>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      /*__ENGINE_INLINE__*/
+    </script>
+
+    <script>
+      const E = window.AutoOpenEngine;
+      function el(tag, className, text) {
+        const n = document.createElement(tag);
+        if (className) n.className = className;
+        if (text !== undefined) n.textContent = text;
+        return n;
+      }
+      function btn(text, cls, onClick) {
+        const b = el("button", cls || "", text);
+        b.addEventListener("click", onClick);
+        return b;
+      }
+      function kvRow(k, vNode) {
+        const frag = document.createDocumentFragment();
+        frag.append(el("div", "k", k));
+        if (typeof vNode === "string") frag.append(el("div", "", vNode));
+        else frag.append(vNode);
+        return frag;
+      }
+      function pill(on, yes, no, warnStyle) {
+        return el("span", "pill " + (on ? "on" : warnStyle ? "warn" : "off"), on ? yes : no);
+      }
+
+      const arriveQ1 = {
+        type: "arrive",
+        kind: "ask",
+        sessionId: "s1",
+        itemId: "ask-1",
+        summary: "回调接口用幂等键，重试间隔取 3s 还是 5s？",
+        questionCount: 2,
+      };
+      const arriveApprove2 = {
+        type: "arrive",
+        kind: "approval",
+        sessionId: "s1",
+        itemId: "app-2",
+        summary: "运行 bash: git push origin feat/pay",
+        questionCount: 1,
+      };
+      const arriveS2 = {
+        type: "arrive",
+        kind: "ask",
+        sessionId: "s2",
+        itemId: "ask-s2-1",
+        summary: "对账差异按原币金额还是人民币金额核销？",
+        questionCount: 1,
+      };
+
+      const scenarios = [
+        {
+          id: "happy",
+          label: "1. 最顺的一次",
+          desc: "起点：浏览器开着但窗口在 VS Code 后面（未聚焦）。agent 提问后，桥不新开标签，置前成功后只给一个本机客户端发切页帧，并弹出解释 dialog。",
+          init: {},
+          steps: [
+            { label: "agent 发来一份 2 题的问卷（ask-1）", action: arriveQ1 },
+            { label: "一次性置前脚本把浏览器窗口拉到了前台（返回成功）", action: { type: "focusResult", ok: true } },
+            {
+              label: "在解释 dialog 上点「知道了」（注意看：配置完全没变！）",
+              action: { type: "dialogChoice", choice: "ack" },
+            },
+            {
+              label: "又一个审批来了（app-2），让它也置前成功 → 解释 dialog 还会再弹（因为上次点了「知道了」）",
+              action: arriveApprove2,
+            },
+            { label: "审批置前成功回调", action: { type: "focusResult", ok: true } },
+          ],
+        },
+        {
+          id: "race-stale",
+          label: "2. 坑点：置前 3 秒里手机已答完",
+          desc: "最容易漏掉的竞态：桥开始跑置前脚本（要 2~3 秒）。就在这时用户在手机推送上把问题答了。等置前回调回来时，如果不复查一次待答是否还在，就会把窗口拉出来弹一个「已经不存在的问题」。",
+          init: {},
+          steps: [
+            { label: "agent 发来问卷 ask-1 → 进入置前中（focusJob 非空）", action: arriveQ1 },
+            {
+              label: "用户同时在手机推送上答完了 ask-1（问题被移除）",
+              action: { type: "answerItem", sessionId: "s1", itemId: "ask-1" },
+            },
+            { label: "置前脚本此时才跑完，返回成功 → 看会不会误拉窗口", action: { type: "focusResult", ok: true } },
+          ],
+        },
+        {
+          id: "multi-focus",
+          label: "3. 坑点：两会话同时提问",
+          desc: "s1 和 s2 在 1 秒内先后发问。这里演示的策略是「置前合并 + 不并行跑第二个置前脚本」。请重点感受：合并后只切到主目标 s1，s2 的待答留在左栏角标里——这样你接受吗？还是希望「一个都没答就接着切下一个」？",
+          init: {},
+          steps: [
+            { label: "会话 s1 发来 ask-1 → 开始置前", action: arriveQ1 },
+            { label: "置前还没完，会话 s2 又发来 ask-s2-1 → 观察被合并进同一任务", action: arriveS2 },
+            {
+              label: "置前返回成功：只切到 s1 并弹 1 个解释 dialog（s2 的待答仍在队列里）",
+              action: { type: "focusResult", ok: true },
+            },
+          ],
+        },
+        {
+          id: "two-layers",
+          label: "4. 两层开关互不串台",
+          desc: "验证 Q1 最核心的诉求：「今天不想看解释 dialog，但还是希望浏览器自动弹出来」。操作完第 5 步看效果，再走第 6 步看过午夜恢复。",
+          init: {},
+          steps: [
+            { label: "触发自动呼出（问卷 ask-1）", action: arriveQ1 },
+            { label: "置前成功 → 弹出解释 dialog", action: { type: "focusResult", ok: true } },
+            {
+              label: "在 dialog 上点「今日不再提示解释」→ 只有 B 层今天关掉，A 层没变",
+              action: { type: "dialogChoice", choice: "explain-today" },
+            },
+            { label: "新审批 app-2 来了（页面依旧未聚焦）→ 再次进入置前", action: arriveApprove2 },
+            { label: "置前成功 → 浏览器照样拉回来了，但没弹解释 dialog！", action: { type: "focusResult", ok: true } },
+            {
+              label: "时钟走过午夜 → 日期变成明天，explainMutedDay 自动失效（解释恢复）",
+              action: { type: "midnight" },
+            },
+          ],
+        },
+        {
+          id: "dedup-present",
+          label: "5. 已在看就不打扰 + 去重",
+          desc: "只要任一「本机」客户端 visible+focused（人在看屏幕），来提问都只更新角标。人切走后，同一 itemId 已呼出过一次也不会再弹第二次（防重放）。公网隧道端在看不等于本机桌面有人看。",
+          init: {
+            clients: { c1: { label: "浏览器窗口 A（本机）", channel: "local", connected: true, visibleFocused: true } },
+          },
+          steps: [
+            { label: "人正盯着本机页面 A 看 → 发来问卷 ask-1：不拉窗、不开标签", action: arriveQ1 },
+            {
+              label: "人切去 VS Code（本机页面 A 失去焦点，但还开着）",
+              action: { type: "client", id: "c1", patch: { visibleFocused: false } },
+            },
+            {
+              label: "现在虽然页面 A 连着但没被看，再次推送同一条 ask-1 → 居然呼出了？（因为它是第一次被呼出！）",
+              action: arriveQ1,
+            },
+            { label: "让它置前成功（ask-1 已进 seen 集合）", action: { type: "focusResult", ok: true } },
+            { label: "同一条 ask-1 第三次被推送（模拟重连重放）→ 这次被 seen 去重稳稳拦住", action: arriveQ1 },
+          ],
+        },
+        {
+          id: "openfail-deep",
+          label: "6. 置前失败回退深链 + 永久关",
+          desc: "Windows 前台锁拦截置前（返回失败/超时）后，桥用 openPage 打开深链兜底。注意 URL 参数 ?autoOpen 在 search 里、#/s/ 在 hash 里，落地后参数被抹掉。然后演示在 dialog 上点「永久关闭自动打开」。",
+          init: {},
+          steps: [
+            {
+              label: "本机窗口都在后台 → agent 发来审批 app-1",
+              action: {
+                type: "arrive",
+                kind: "approval",
+                sessionId: "s1",
+                itemId: "app-1",
+                summary: "运行 bash: rm -rf node_modules/.cache",
+                questionCount: 1,
+              },
+            },
+            {
+              label: "置前脚本超时未拿到前台焦点（返回失败）→ 自动 openPage 深链",
+              action: { type: "focusResult", ok: false },
+            },
+            {
+              label: "在 dialog 上点「永久关闭自动打开」→ enabled=false",
+              action: { type: "dialogChoice", choice: "disable-forever" },
+            },
+            {
+              label: "把本机页面也关掉（模拟浏览器没开）",
+              action: { type: "client", id: "c1", patch: { connected: false } },
+            },
+            {
+              label: "浏览器已关 + 永久关闭状态下来新审批 → 验证完全安静",
+              action: {
+                type: "arrive",
+                kind: "approval",
+                sessionId: "s1",
+                itemId: "app-99",
+                summary: "又一个新审批",
+                questionCount: 1,
+              },
+            },
+          ],
+        },
+        {
+          id: "mute-midnight",
+          label: "7. 静音 + 跨午夜 1 分钟恢复",
+          desc: "验证 Q10「静音会话不自动呼出」和 Q7「按本地自然日跨午夜恢复（23:59 点临时关闭，00:00 只过 1 分钟就恢复）」。",
+          init: {},
+          steps: [
+            { label: "先把「支付重构」设为静音会话", action: { type: "sessionFlag", sessionId: "s1", muted: true } },
+            {
+              label: "静音状态下来审批 app-m1 → 只更新角标，不拉窗",
+              action: {
+                type: "arrive",
+                kind: "approval",
+                sessionId: "s1",
+                itemId: "app-m1",
+                summary: "静音会话里的审批",
+                questionCount: 1,
+              },
+            },
+            { label: "取消静音", action: { type: "sessionFlag", sessionId: "s1", muted: false } },
+            {
+              label: "把当前时刻设成 23:59 并触发一次自动呼出 + 置前成功（弹出解释 dialog）",
+              action: { type: "__LATE_NIGHT__" },
+            },
+            {
+              label: "在 dialog 上点「今日临时关闭自动打开」→ mutedDay = 今天",
+              action: { type: "dialogChoice", choice: "mute-today" },
+            },
+            {
+              label: "走过午夜到第二天 00:00（只过了 1 分钟！）→ mutedDay ≠ 新 today，自动恢复",
+              action: { type: "midnight" },
+            },
+          ],
+        },
+      ];
+
+      let state = E.initialState();
+      let log = [];
+      let activeScenario = scenarios[0].id;
+      let stepIdx = 0;
+      let autoSeq = 10;
+
+      function applyAndLog(action, label) {
+        state = E.reduce(state, action);
+        log.push(label || action.type);
+      }
+
+      function runAction(action, label) {
+        if (action.itemId === "__AUTO__") action = Object.assign({}, action, { itemId: "item-" + ++autoSeq });
+        if (action.type === "__LATE_NIGHT__") {
+          state = E.reduce(state, {
+            type: "arrive",
+            kind: "approval",
+            sessionId: "s1",
+            itemId: "app-late",
+            summary: "深夜 23:59 的一个审批",
+            questionCount: 1,
+          });
+          state = E.reduce(state, { type: "focusResult", ok: true });
+          log.push("模拟 23:59：已触发自动呼出并置前成功，解释 dialog 已弹出");
+        } else {
+          applyAndLog(action, label);
+        }
+        render();
+      }
+
+      function selectScenario(id) {
+        const s = scenarios.find((x) => x.id === id);
+        activeScenario = id;
+        stepIdx = 0;
+        state = E.initialState(JSON.parse(JSON.stringify(s.init)));
+        log = ["进入引导场景「" + s.label + "」（已重置初始状态）"];
+        render();
+      }
+
+      function stepTo(idx) {
+        const s = scenarios.find((x) => x.id === activeScenario);
+        selectScenario(s.id);
+        for (let i = 0; i <= idx; i++) {
+          runSilent(s.steps[i].action, "步骤 " + (i + 1) + "：" + s.steps[i].label);
+        }
+        stepIdx = idx + 1;
+        render();
+      }
+
+      function runSilent(action, label) {
+        applyAndLog(JSON.parse(JSON.stringify(action)), label);
+      }
+
+      function renderScenario() {
+        const s = scenarios.find((x) => x.id === activeScenario);
+        const tabs = document.getElementById("scenarioTabs");
+        tabs.replaceChildren(
+          ...scenarios.map((x) => {
+            const b = btn(x.label, x.id === activeScenario ? "active" : "", () => selectScenario(x.id));
+            return b;
+          }),
+        );
+        const body = document.getElementById("scenarioBody");
+        const nodes = [el("div", "scene-desc", s.desc)];
+        const list = el("div", "steps");
+        s.steps.forEach((st, i) => {
+          const b = el("button", "step-btn " + (i < stepIdx ? "done" : "") + (i === stepIdx ? " current" : ""));
+          b.append(el("span", "num", i < stepIdx ? "✓" : String(i + 1)), el("span", "", st.label));
+          b.addEventListener("click", () => stepTo(i));
+          list.append(b);
+        });
+        nodes.push(list);
+        const foot = el("div", "row");
+        foot.style.marginTop = "10px";
+        foot.append(btn("↺ 从头重跑这个场景", "small", () => selectScenario(activeScenario)));
+        if (stepIdx >= s.steps.length) foot.append(pill(true, "这个场景已走完，可自由操作或换下一个场景", ""));
+        nodes.push(foot);
+        body.replaceChildren(...nodes);
+      }
+
+      function renderClients() {
+        const box = document.getElementById("clientControls");
+        const nodes = Object.entries(state.clients).map(([id, c]) => {
+          const card = el("div", "subcard");
+          const h = el("h4", "", c.label + " ");
+          h.append(pill(c.channel === "local", "本机", "公网隧道", true));
+          card.append(h);
+          const row = el("div", "row");
+          row.append(
+            btn(c.connected ? "断开连接" : "连上", "small", () =>
+              runAction({ type: "client", id, patch: { connected: !c.connected } }),
+            ),
+            btn(c.visibleFocused ? "改为未聚焦/被遮挡" : "改为可见+聚焦", "small", () =>
+              runAction({ type: "client", id, patch: { visibleFocused: !c.visibleFocused } }),
+            ),
+            btn(c.channel === "local" ? "改成公网隧道" : "改成本机", "small", () =>
+              runAction({ type: "client", id, patch: { channel: c.channel === "local" ? "tunnel" : "local" } }),
+            ),
+          );
+          card.append(row);
+          return card;
+        });
+        nodes.push(btn("+ 再开一个本机标签", "small", () => runAction({ type: "client", id: "new-local" })));
+        box.replaceChildren(...nodes);
+      }
+
+      function render() {
+        renderScenario();
+        document.getElementById("v-today").textContent = state.today;
+        document
+          .getElementById("v-eff-enabled")
+          .replaceChildren(pill(E.effectiveEnabled(state), "会呼出（enabled 且非今日关闭）", "不会呼出浏览器", true));
+        document
+          .getElementById("v-eff-explain")
+          .replaceChildren(
+            pill(
+              E.effectiveExplain(state),
+              "会弹解释 dialog",
+              "不弹解释（" + (E.explainSkipReason(state.config, state.today) || "") + "）",
+              true,
+            ),
+          );
+        document
+          .getElementById("v-local-present")
+          .replaceChildren(
+            pill(E.anyLocalPresent(state), "是：有本机页面 visible+focused", "否：没有本机页面在人眼前", true),
+          );
+        document
+          .getElementById("v-has-local")
+          .replaceChildren(pill(E.hasLocalClient(state), "有（可尝试拉回窗口）", "无（只能深链或不开）"));
+        document.getElementById("v-seen").textContent = state.seenItemIds.join(", ") || "（无）";
+        document.getElementById("v-focusjob").textContent = state.focusJob
+          ? JSON.stringify(state.focusJob) + "  ← 置前进行中！"
+          : "无";
+
+        const c = state.config;
+        const cbox = document.getElementById("configBox");
+        cbox.replaceChildren(
+          kvRow("enabled（永久总开关）", el("div", "mono", String(c.enabled))),
+          kvRow("mutedDay（今日临时关闭）", el("div", "mono", c.mutedDay || "null")),
+          kvRow("explainNever（永不解释）", el("div", "mono", String(c.explainNever))),
+          kvRow("explainMutedDay（今日不解释）", el("div", "mono", c.explainMutedDay || "null")),
+        );
+
+        const pg = state.page;
+        const pageNodes = [];
+        const pkv = el("div", "kv");
+        pkv.append(
+          kvRow(
+            "当前会话",
+            state.sessions[pg.currentSessionId] ? state.sessions[pg.currentSessionId].name : pg.currentSessionId,
+          ),
+          kvRow("浏览器地址栏", el("div", "mono", pg.url)),
+          kvRow("高亮的待答卡", pg.highlightedItemId || "无"),
+          kvRow("累计弹 dialog 次数", String(pg.dialogOpens)),
+        );
+        pageNodes.push(pkv);
+        if (pg.dialog) {
+          const d = pg.dialog;
+          const dm = el("div", "dialog-mock");
+          dm.append(
+            el("div", "title", "为什么自动打开了这个页面？"),
+            el(
+              "div",
+              "",
+              `会话「${d.sessionName}」有 ${d.kind === "ask" ? "问题" : "审批"}等你决定，所以自动打开了这里（触发方式：${d.source === "ws" ? "置前后 WS 通知" : "深链打开"}）。`,
+            ),
+            el("div", "summary", `[${d.kind === "ask" ? "问卷 · " + d.questionCount + " 题" : "审批"}] ${d.summary}`),
+          );
+          const r1 = el("div", "row");
+          r1.style.marginBottom = "6px";
+          r1.append(
+            btn("知道了", "small primary", () => runAction({ type: "dialogChoice", choice: "ack" })),
+            btn("Esc / × 关闭（同知道了）", "small", () => runAction({ type: "dialogChoice", choice: "esc" })),
+          );
+          const r2 = el("div", "row");
+          r2.append(
+            btn("今日不再提示解释", "small", () => runAction({ type: "dialogChoice", choice: "explain-today" })),
+            btn("以后不再提示解释", "small", () => runAction({ type: "dialogChoice", choice: "explain-never" })),
+          );
+          const r3 = el("div", "row");
+          r3.style.marginTop = "6px";
+          r3.append(
+            btn("今日临时关闭自动打开", "small", () => runAction({ type: "dialogChoice", choice: "mute-today" })),
+            btn("永久关闭自动打开", "small", () => runAction({ type: "dialogChoice", choice: "disable-forever" })),
+          );
+          dm.append(r1, r2, r3);
+          pageNodes.push(dm);
+        }
+        if (pg.notice) pageNodes.push(el("div", "muted-note", pg.notice));
+        document.getElementById("pageBox").replaceChildren(...pageNodes);
+
+        const sb = document.getElementById("sessionsBox");
+        sb.replaceChildren(
+          ...Object.values(state.sessions).map((s) => {
+            const card = el("div", "subcard");
+            const pend = Object.values(s.pending);
+            const flags = [s.muted ? "已静音" : "", s.isScratch ? "随手问" : "", !s.owned ? "终端占用" : ""]
+              .filter(Boolean)
+              .join(" · ");
+            const h = el("h4", "", `${s.name} ${flags ? "(" + flags + ") " : ""}`);
+            h.append(pill(pend.length > 0, `待答 ${pend.length}`, "待答 0", true));
+            card.append(h);
+            if (!pend.length) card.append(el("div", "empty", "暂无待答"));
+            pend.forEach((p) => {
+              const line = el("div", "", `${p.id}：${p.summary} `);
+              line.style.fontSize = "12.5px";
+              line.style.marginBottom = "4px";
+              line.append(
+                btn("模拟已答掉", "small", () => runAction({ type: "answerItem", sessionId: s.id, itemId: p.id })),
+              );
+              card.append(line);
+            });
+            return card;
+          }),
+        );
+
+        const out = document.getElementById("outcomeBox");
+        out.replaceChildren(
+          el(
+            "div",
+            "outcome " + (state.lastOutcome ? state.lastOutcome.tone : "info"),
+            state.lastOutcome ? state.lastOutcome.text : "还没操作：点左边自由按钮，或在上方选一个引导场景按步骤走。",
+          ),
+        );
+
+        const eb = document.getElementById("effectsBox");
+        if (!state.effects.length)
+          eb.replaceChildren(
+            el("div", "empty", "本步没有触发打开浏览器 / 切页通知 / 写配置等副作用（只改了页面本地状态）。"),
+          );
+        else {
+          const ul = el("ul", "effects");
+          state.effects.forEach((e) => {
+            const li = el("li");
+            li.append(el("b", "", e.kind), document.createTextNode(e.detail));
+            ul.append(li);
+          });
+          eb.replaceChildren(ul);
+        }
+
+        document.getElementById("logBox").replaceChildren(...log.map((l) => el("li", "", l)));
+      }
+
+      document.querySelectorAll("[data-free]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const k = b.dataset.free;
+          if (k === "ask")
+            runAction({
+              type: "arrive",
+              kind: "ask",
+              sessionId: "s1",
+              itemId: "__AUTO__",
+              summary: "回调接口用幂等键，重试间隔取 3s 还是 5s？",
+              questionCount: 2,
+            });
+          if (k === "approval")
+            runAction({
+              type: "arrive",
+              kind: "approval",
+              sessionId: "s1",
+              itemId: "__AUTO__",
+              summary: "运行 bash: git reset --hard HEAD~1（需要确认）",
+              questionCount: 1,
+            });
+          if (k === "s2ask")
+            runAction({
+              type: "arrive",
+              kind: "ask",
+              sessionId: "s2",
+              itemId: "__AUTO__",
+              summary: "对账差异按原币金额还是人民币金额核销？",
+              questionCount: 1,
+            });
+          if (k === "scratch")
+            runAction({
+              type: "arrive",
+              kind: "approval",
+              sessionId: "sScratch",
+              itemId: "__AUTO__",
+              summary: "随手问里确认执行一条命令",
+              questionCount: 1,
+            });
+          if (k === "focus-ok") runAction({ type: "focusResult", ok: true });
+          if (k === "focus-fail") runAction({ type: "focusResult", ok: false });
+          if (k === "midnight") runAction({ type: "midnight" });
+          if (k === "reset") selectScenario(activeScenario);
+          if (k === "answer-main") {
+            const target = state.focusJob
+              ? { sid: state.focusJob.sessionId, id: state.focusJob.itemId }
+              : state.page.dialog
+                ? { sid: state.page.dialog.sessionId, id: state.page.dialog.itemId }
+                : null;
+            if (target) runAction({ type: "answerItem", sessionId: target.sid, itemId: target.id });
+            else {
+              state.lastOutcome = {
+                tone: "info",
+                text: "当前没有可模拟答掉的目标（请在「置前中」或「解释 dialog 开着」时点）。",
+              };
+              render();
+            }
+          }
+        }),
+      );
+      document.querySelectorAll("[data-sflag]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const [k, v] = b.dataset.sflag.split(":");
+          runAction({ type: "sessionFlag", sessionId: "s1", [k]: v === "1" });
+        }),
+      );
+      document.querySelectorAll("[data-set]").forEach((b) =>
+        b.addEventListener("click", () => {
+          runAction({ type: "setting", key: b.dataset.set });
+        }),
+      );
+
+      render();
+    </script>
+  </body>
+</html>
