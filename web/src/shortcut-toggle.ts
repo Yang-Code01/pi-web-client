@@ -96,6 +96,7 @@ const NOTES_BACK = ".notes-back";
 const SCRATCH_BACK = ".scratch-back";
 const JIRA_BACK = ".jc-back";
 const MAIL_BACK = ".mc-back:not(.mc-back--confirm)";
+const SSH_BACK = ".ssh-back";
 const HOT_BACK = ".sys-back.hot-back";
 const SYS_BACK = ".sys-back:not(.fc-back):not(.fse-back):not(.hot-back)";
 const LIGHTBOX = ".image-view";
@@ -193,11 +194,11 @@ function sheetTargets(host: ShortcutActionsHost): Partial<Record<ShortcutActionI
       },
       open: () => {
         host.display().open();
-        host.display().setDisplayTab("look");
+        host.display().setDisplayTab("look", undefined, false);
       },
       switchPage: () => {
         if (isArtifactsSheet(host)) host.display().open();
-        host.display().setDisplayTab("look");
+        host.display().setDisplayTab("look", undefined, false);
       },
       close,
       root,
@@ -228,6 +229,11 @@ function paneTargets(host: ShortcutActionsHost): Partial<Record<ShortcutActionId
 
 function domRoot(selector: string): () => HTMLElement | null {
   return () => document.querySelector<HTMLElement>(selector);
+}
+
+function visibleRoot(selector: string): HTMLElement | null {
+  const el = document.querySelector<HTMLElement>(selector);
+  return el && visibleLayer(el) ? el : null;
 }
 
 function panelTargets(host: ShortcutActionsHost): Partial<Record<ShortcutActionId, ToggleTarget>> {
@@ -279,26 +285,26 @@ function panelTargets(host: ShortcutActionsHost): Partial<Record<ShortcutActionI
       layer: "float",
     },
     jira: {
-      state: () => (domRoot(JIRA_BACK)() ? "current" : "closed"),
-      root: domRoot(JIRA_BACK),
+      state: () => (visibleRoot(JIRA_BACK) ? "current" : "closed"),
+      root: () => visibleRoot(JIRA_BACK),
       open: () => host.jiraMail().openJira(),
       close: () => host.jiraMail().closeJira(),
     },
     mail: {
-      state: () => (domRoot(MAIL_BACK)() ? "current" : "closed"),
-      root: domRoot(MAIL_BACK),
+      state: () => (visibleRoot(MAIL_BACK) ? "current" : "closed"),
+      root: () => visibleRoot(MAIL_BACK),
       open: () => host.jiraMail().openMail(),
       close: () => host.jiraMail().closeMail(),
     },
     ssh: {
-      state: () => (sshDialogRoot() ? "current" : "closed"),
+      state: () => (visibleRoot(".ssh-back") ? "current" : "closed"),
       root: sshDialogRoot,
       open: () => openSsh(host),
       close: closeSshDialog,
     },
     hotdeploy: {
-      state: () => (domRoot(HOT_BACK)() ? "current" : "closed"),
-      root: domRoot(HOT_BACK),
+      state: () => (visibleRoot(HOT_BACK) ? "current" : "closed"),
+      root: () => visibleRoot(HOT_BACK),
       open: () => openHotdeploy(),
       close: closeHotdeploy,
     },
@@ -340,7 +346,7 @@ function layerList(host: ShortcutActionsHost): { el: HTMLElement; kind: LayerKin
   add(domRoot(SCRATCH_BACK)(), "window");
   add(domRoot(JIRA_BACK)(), "window");
   add(domRoot(MAIL_BACK)(), "window");
-  add(sshDialogRoot(), "window");
+  add(domRoot(SSH_BACK)(), "window");
   add(domRoot(HOT_BACK)(), "window");
   add(domRoot(SYS_BACK)(), "window");
   add(domRoot(LIGHTBOX)(), "window");
@@ -368,14 +374,21 @@ function closeLayer(host: ShortcutActionsHost, el: HTMLElement): void {
   if (el === host.viewerRoot()) return host.closeViewer();
   if (el === host.term().termDock) return host.term().collapse();
   if (host.dockRoots().includes(el)) return host.closeDock(el);
-  if (el.classList.contains("notes-back")) return host.notesSheet()?.close();
-  if (el.classList.contains("scratch-back")) return host.scratch().close();
-  if (el.classList.contains("jc-back")) return host.jiraMail().closeJira();
-  if (el.classList.contains("mc-back")) return host.jiraMail().closeMail();
-  if (el.classList.contains("hot-back")) return closeHotdeploy();
-  if (el.classList.contains("ssh-back")) return closeSshDialog();
-  if (el.classList.contains("image-view")) return closeImageLightbox();
-  if (el.classList.contains("sys-back")) return closeSysmanage();
+  if (el.matches(NOTES_BACK)) return host.notesSheet()?.close();
+  if (el.matches(SCRATCH_BACK)) return host.scratch().close();
+  if (el.matches(JIRA_BACK)) return host.jiraMail().closeJira();
+  if (el.matches(MAIL_BACK)) return host.jiraMail().closeMail();
+  if (el.matches(HOT_BACK)) return closeHotdeploy();
+  if (el.matches(SSH_BACK)) return closeSshDialog();
+  if (el.matches(LIGHTBOX)) return closeImageLightbox();
+  if (el.matches(SYS_BACK)) return closeSysmanage();
+}
+
+function floatsAbove(host: ShortcutActionsHost, root: HTMLElement): boolean {
+  return layerList(host).some(({ el, kind }) => {
+    if (kind !== "float" || el === root || root.contains(el) || el.contains(root)) return false;
+    return isAbove(el, root);
+  });
 }
 
 function focusFirst(target: ToggleTarget, root: HTMLElement | null): boolean {
@@ -402,6 +415,28 @@ function dismissOpenWindows(host: ShortcutActionsHost, keep: HTMLElement | null)
   }
 }
 
+function raiseFloatIfCovered(host: ShortcutActionsHost, target: ToggleTarget, root: HTMLElement | null): boolean {
+  if (!root || target.layer !== "float" || !floatsAbove(host, root)) return false;
+  target.focus?.();
+  return true;
+}
+
+function finishOpenToggle(
+  host: ShortcutActionsHost,
+  target: ToggleTarget,
+  state: ToggleState,
+  root: HTMLElement | null,
+): void {
+  if (state === "other") {
+    target.switchPage?.();
+    raiseFloatIfCovered(host, target, root);
+    return;
+  }
+  if (raiseFloatIfCovered(host, target, root)) return;
+  if (focusFirst(target, root)) return;
+  target.close();
+}
+
 function runToggle(host: ShortcutActionsHost, target: ToggleTarget): void {
   const state = target.state();
   if (state === "closed") {
@@ -415,17 +450,7 @@ function runToggle(host: ShortcutActionsHost, target: ToggleTarget): void {
     raiseOver(host, target, state, root, covering);
     return;
   }
-  if (state === "other") {
-    target.switchPage?.();
-    return;
-  }
-  if (focusFirst(target, root)) return;
-  target.close();
-}
-
-/** 旧的动作分发表入口（单测用）：按 id 调 handlers，未知 id 静默忽略。 */
-export function runShortcutAction(id: string, handlers: Record<ShortcutActionId, () => void>): void {
-  if (isShortcutActionId(id)) handlers[id]();
+  finishOpenToggle(host, target, state, root);
 }
 
 export function createShortcutActions(host: ShortcutActionsHost): ShortcutActions {

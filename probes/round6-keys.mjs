@@ -284,18 +284,31 @@ try {
   );
   const lookTab = await page.locator(".display-sheet .st-tabs__btn.on").getAttribute("data-tab");
   assert(lookTab === "look", `look shortcut switched to 外观 tab (got ${lookTab})`);
+  const savedTab = await page.evaluate(() => JSON.parse(localStorage.getItem("pi.prefs") ?? "{}").settingsTab);
+  assert(savedTab === "conn", `shortcut switch must not overwrite the gear's remembered tab (got ${savedTab})`);
   await page.keyboard.press("Control+Comma");
   await until(async () => (await page.locator(".display-sheet").count()) === 0, 4000, "settings closed on 2nd press");
   await page.keyboard.press("Control+Comma");
   await until(async () => (await page.locator(".display-sheet").count()) > 0, 4000, "settings reopened on 3rd press");
   await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
-  await sleep(250);
+  await until(async () => (await page.locator(".display-sheet").count()) === 0, 3000, "settings closed by button");
+  await page.locator('.icon-btn[data-act="look"]').click();
+  await until(async () => (await page.locator(".display-sheet").count()) > 0, 4000, "settings reopened by gear");
+  const gearTab = await page.locator(".display-sheet .st-tabs__btn.on").getAttribute("data-tab");
+  assert(gearTab === "conn", `gear still opens its remembered tab (got ${gearTab})`);
+  await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
+  await until(async () => (await page.locator(".display-sheet").count()) === 0, 3000, "settings closed by gear test");
 
   // ---- 设置 →「主题与强调色」的「快捷键」分组键位板 ----
   const openTheme = async () => {
     if (!(await page.locator(".display-sheet").count())) {
       await page.locator('.icon-btn[data-act="look"]').click();
       await page.waitForSelector(".display-sheet", { timeout: 5000 });
+    }
+    // 外观页签不一定已选中（齿轮记的是上次页签；上面的快捷键测试把它留在了「连接与设置」）。
+    if (!(await page.locator('.display-sheet .st-tabs__btn.on[data-tab="look"]').count())) {
+      await page.locator('.display-sheet .st-tabs__btn[data-tab="look"]').click();
+      await sleep(200);
     }
     const nav = page.locator(".display-sheet .st-nav__item", { hasText: "主题与强调色" });
     if (!(await page.locator(".display-sheet .st-nav__item.on", { hasText: "主题与强调色" }).count())) {
