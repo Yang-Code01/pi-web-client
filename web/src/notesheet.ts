@@ -12,13 +12,16 @@ import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import { openImageLightbox } from "./lightbox.ts";
 import { markSurface, pushEscLayer, retireOverlay } from "./modal.ts";
-import { buildTagInput, downloadNoteHtml, readFileAsDataUrl } from "./notes/doc-helpers.ts";
+import { downloadNoteHtml, readFileAsDataUrl } from "./notes/doc-helpers.ts";
+import { buildDocPanes } from "./notes/doc-panes.ts";
+import { buildDocTop } from "./notes/doc-top.ts";
 import { RichEditor } from "./notes/editor.ts";
 import { inlineImageHtml } from "./notes/editor-blocks.ts";
 import { handoffSessionName } from "./notes/handoff.ts";
 import { renderInfoDrawer } from "./notes/info-drawer.ts";
 import { confirmPeerSubmit, pickPeer } from "./notes/peer-pick.ts";
 import { listViewTitle, renderNoteList, renderSegBar } from "./notes/list.ts";
+import { makeMaxButton, paintMaxState, saveMax, storedMax, wireMaxDblclick } from "./notes/maximize.ts";
 import { readLayout, readMemory, writeLayout, writeMemory } from "./notes/memory.ts";
 import {
   closeNoteMenus,
@@ -56,6 +59,8 @@ import { renderNav } from "./notes/nav.ts";
 import { notePeerGuard } from "./notes/peer-guard.ts";
 import { peerGuardHint, peerJson, writeLastPeer, type PeerView, type ShotMeta } from "./notes/peer-sync.ts";
 import { isRichEmpty, plainText, textToRich } from "./notes/rich.ts";
+import { TagsBar } from "./notes/tags-bar.ts";
+import { buildFootBar, makeReadonlyBanner } from "./notes/sheet-bars.ts";
 import type { NoteTemplate } from "./notes/templates.ts";
 import type { RuleBook } from "./rules.ts";
 import type { FolderIcon, Note, NoteAsset, NoteFolder, NoteStatus, NotesLayout } from "./types.ts";
@@ -99,14 +104,17 @@ export class NotesSheet {
   private statusBtn!: HTMLButtonElement;
   private pinBtn!: HTMLButtonElement;
   private infoBtn!: HTMLButtonElement;
+  private tagsBar!: TagsBar;
+  private maxBtn!: HTMLButtonElement;
+  private sheetEl!: HTMLElement;
   private readonlyEl!: HTMLElement;
   private readonlyTextEl!: HTMLElement;
   private titleEl!: HTMLInputElement;
-  private tagsRowEl!: HTMLElement;
   private toolbarEl!: HTMLElement;
   private bodyHost!: HTMLElement;
   private attachEl!: HTMLElement;
   private docTopEl!: HTMLElement;
+  private docFixedEl!: HTMLElement;
   private docInnerEl!: HTMLElement;
   private docActionsEl!: HTMLElement;
   private emptyEl!: HTMLElement;
@@ -116,6 +124,8 @@ export class NotesSheet {
   private fileInput!: HTMLInputElement;
   private editor: RichEditor | null = null;
   private dropEsc: (() => void) | null = null;
+  private geom: ReturnType<typeof attachWindowGeom> = null;
+  private maxed = false;
 
   private folders: NoteFolder[] = [];
   private ledger: FailLedger | null = null;
@@ -168,6 +178,7 @@ export class NotesSheet {
     const back = markSurface(el("div", "sheet-back notes-back"), "window");
     const sheet = el("div", "sheet notes-sheet");
     sheet.dataset.geom = "notes";
+    this.sheetEl = sheet;
     const head = this.buildHead();
     this.buildConsole();
     this.failPanel = new FailPanel({
@@ -192,7 +203,9 @@ export class NotesSheet {
     sheet.append(head, this.consoleEl, this.buildFoot(), this.fileInput);
     back.append(sheet);
     this.back = back;
-    attachWindowGeom("notes", { back, panel: sheet, min: [560, 420] });
+    this.geom = attachWindowGeom("notes", { back, panel: sheet, min: [560, 420] });
+    this.maxed = storedMax();
+    this.paintMax();
     this.applyLayout();
   }
 
@@ -243,6 +256,9 @@ export class NotesSheet {
     caret.onclick = () => templateMenu(caret, (tpl) => this.newNote(tpl));
     split.append(nb, caret);
 
+    const maxBtn = makeMaxButton(() => this.toggleMax());
+    this.maxBtn = maxBtn;
+
     const closeBtn = el("button", "icon-btn");
     closeBtn.type = "button";
     closeBtn.title = tr("关闭");
@@ -250,7 +266,18 @@ export class NotesSheet {
     closeBtn.append(icon("close", { size: 15 }));
     closeBtn.onclick = () => this.close();
 
-    head.append(listToggle, title, this.headBadgeEl, this.headCountEl, el("div", "grow"), searchWrap, split, closeBtn);
+    head.append(
+      listToggle,
+      title,
+      this.headBadgeEl,
+      this.headCountEl,
+      el("div", "grow"),
+      searchWrap,
+      split,
+      maxBtn,
+      closeBtn,
+    );
+    wireMaxDblclick(head, () => this.toggleMax());
     return head;
   }
 
@@ -289,87 +316,21 @@ export class NotesSheet {
     this.rowListEl = el("div", "nc-items");
     list.append(listHead, this.rowListEl);
 
-    const doc = el("main", "nc-doc");
-    doc.append(this.buildDocTop(), this.buildReadonlyBanner(), this.buildDocScroll(), this.buildDocActions());
-
-    this.infoEl = el("aside", "nc-info");
-    this.consoleEl.append(this.navEl, list, doc, this.infoEl);
-  }
-
-  private buildDocTop(): HTMLElement {
-    const top = el("div", "nc-doc-top");
-    this.crumbBtn = el("button", "nc-crumb-btn");
-    this.crumbBtn.type = "button";
-    this.crumbBtn.onclick = () => {
-      if (!this.editing || this.isReadonly()) return;
-      folderMenu(this.crumbBtn, this.getFolders(), noteFolderId(this.editing.note), (fid) => this.moveCurrent(fid));
-    };
-    this.statusBtn = el("button", "nc-status-chip");
-    this.statusBtn.type = "button";
-    this.statusBtn.onclick = () => openStatusMenu(this.statusBtn, this.menuHost(), this.editing?.note.status ?? "none");
-    this.pinBtn = el("button", "icon-btn");
-    this.pinBtn.type = "button";
-    this.pinBtn.title = tr("置顶 / 取消置顶");
-    this.pinBtn.append(icon("pin", { size: 14 }));
-    this.pinBtn.onclick = () => {
-      if (!this.editing || this.isReadonly()) return;
-      this.togglePinCurrent();
-    };
-    this.infoBtn = el("button", "icon-btn");
-    this.infoBtn.type = "button";
-    this.infoBtn.title = tr("信息抽屉");
-    this.infoBtn.append(icon("info", { size: 14 }));
-    this.infoBtn.onclick = () => {
-      this.infoOpen = !this.infoOpen;
-      this.remember();
-      this.applyLayout();
-      this.paintInfo();
-    };
-    top.append(this.crumbBtn, el("div", "grow"), this.statusBtn, this.pinBtn, this.infoBtn);
-    this.docTopEl = top;
-    return top;
-  }
-
-  private buildReadonlyBanner(): HTMLElement {
-    const bar = el("div", "nc-readonly");
-    bar.hidden = true;
-    bar.append(icon("alert", { size: 14 }));
-    this.readonlyTextEl = el("span", "grow", "");
-    const restore = el("button", "btn sm", tr("恢复"));
-    restore.type = "button";
-    restore.onclick = () => {
-      const id = this.editing?.note.id;
-      if (id) this.setLife(id, "active");
-    };
-    bar.append(this.readonlyTextEl, restore);
-    this.readonlyEl = bar;
-    return bar;
-  }
-
-  private buildDocScroll(): HTMLElement {
-    const scroll = el("div", "nc-doc-scroll");
-    this.emptyEl = el("div", "nc-empty", tr("选择一篇笔记，或点击右上角「新建笔记」"));
-    const inner = el("div", "nc-doc-inner");
-
-    this.titleEl = el("input", "nc-title");
-    this.titleEl.placeholder = tr("无标题笔记");
-    this.titleEl.oninput = () => {
-      if (!this.editing || this.isReadonly()) return;
-      this.editing.note.title = this.titleEl.value;
-      this.markDirty();
-    };
-    this.titleEl.onkeydown = (ev) => {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        this.bodyHost.focus();
-      }
-    };
-
-    this.tagsRowEl = el("div", "nc-tags-row");
-    this.toolbarEl = el("div", "nc-toolbar");
-    this.bodyHost = el("div", "nc-body");
-    this.bodyHost.setAttribute("aria-label", tr("正文"));
-    this.bodyHost.dataset.ph = tr("输入 / 插入待办、提示块、折叠块或图片；截图直接粘进来");
+    const panes = buildDocPanes({
+      onTitleInput: (value) => {
+        if (!this.editing || this.isReadonly()) return;
+        this.editing.note.title = value;
+        this.markDirty();
+      },
+      onTitleEnter: () => this.bodyHost.focus(),
+    });
+    this.docFixedEl = panes.fixedEl;
+    this.titleEl = panes.titleEl;
+    this.toolbarEl = panes.toolbarEl;
+    this.emptyEl = panes.emptyEl;
+    this.bodyHost = panes.bodyHost;
+    this.attachEl = panes.attachEl;
+    this.docInnerEl = panes.innerEl;
     this.editor = new RichEditor({
       body: this.bodyHost,
       toolbar: this.toolbarEl,
@@ -383,12 +344,51 @@ export class NotesSheet {
       say: (text, bad) => this.say(text, bad),
       onFiles: (files) => void this.addFiles(files, true),
     });
+    const doc = el("main", "nc-doc");
+    doc.append(this.buildDocTop(), this.buildReadonlyBanner(), panes.fixedEl, panes.scrollEl, this.buildDocActions());
 
-    this.attachEl = el("div", "nc-attach");
-    inner.append(this.titleEl, this.tagsRowEl, this.toolbarEl, this.bodyHost, this.attachEl);
-    this.docInnerEl = inner;
-    scroll.append(this.emptyEl, inner);
-    return scroll;
+    this.infoEl = el("aside", "nc-info");
+    this.consoleEl.append(this.navEl, list, doc, this.infoEl);
+  }
+
+  private buildDocTop(): HTMLElement {
+    this.tagsBar = new TagsBar(
+      () => this.host.notes(),
+      (next) => this.updateTags(next),
+    );
+    const top = buildDocTop(this.tagsBar.el, {
+      onCrumb: (anchor) => {
+        if (!this.editing || this.isReadonly()) return;
+        folderMenu(anchor, this.getFolders(), noteFolderId(this.editing.note), (fid) => this.moveCurrent(fid));
+      },
+      onStatus: (anchor) => openStatusMenu(anchor, this.menuHost(), this.editing?.note.status ?? "none"),
+      onPin: () => {
+        if (!this.editing || this.isReadonly()) return;
+        this.togglePinCurrent();
+      },
+      onInfo: () => {
+        this.infoOpen = !this.infoOpen;
+        this.remember();
+        this.applyLayout();
+        this.paintInfo();
+      },
+    });
+    this.crumbBtn = top.crumbBtn;
+    this.statusBtn = top.statusBtn;
+    this.pinBtn = top.pinBtn;
+    this.infoBtn = top.infoBtn;
+    this.docTopEl = top.el;
+    return top.el;
+  }
+
+  private buildReadonlyBanner(): HTMLElement {
+    const bar = makeReadonlyBanner(() => {
+      const id = this.editing?.note.id;
+      if (id) this.setLife(id, "active");
+    });
+    this.readonlyEl = bar.el;
+    this.readonlyTextEl = bar.textEl;
+    return bar.el;
   }
 
   private buildDocActions(): HTMLElement {
@@ -432,15 +432,11 @@ export class NotesSheet {
   }
 
   private buildFoot(): HTMLElement {
-    const foot = el("div", "sheet-foot notes-foot");
-    this.hintEl = el("span", "notes-hint", tr("已保存 · 独立文件"));
-    this.statsEl = el("span", "notes-stats", "");
-    const clear = el("button", "btn danger sm", tr("清空垃圾箱"));
-    clear.type = "button";
-    clear.onclick = () => this.host.send({ type: "notes.purge" });
-    this.clearTrash = clear;
-    foot.append(this.hintEl, this.statsEl, el("div", "grow"), clear);
-    return foot;
+    const foot = buildFootBar(() => this.host.send({ type: "notes.purge" }));
+    this.hintEl = foot.hintEl;
+    this.statsEl = foot.statsEl;
+    this.clearTrash = foot.clear;
+    return foot.el;
   }
 
   // ---------------------------------------------------------------- 外部生命周期
@@ -581,6 +577,16 @@ export class NotesSheet {
     this.infoBtn.setAttribute("aria-pressed", String(this.infoOpen));
   }
 
+  private paintMax(): void {
+    paintMaxState({ back: this.back, sheet: this.sheetEl, btn: this.maxBtn, geom: this.geom }, this.maxed);
+  }
+
+  private toggleMax(): void {
+    this.maxed = !this.maxed;
+    saveMax(this.maxed);
+    this.paintMax();
+  }
+
   private paintAll(): void {
     this.applyLayout();
     const act = activeNotesOf(this.host.notes());
@@ -702,6 +708,7 @@ export class NotesSheet {
     this.emptyEl.hidden = has;
     this.docInnerEl.hidden = !has;
     this.docTopEl.hidden = !has;
+    this.docFixedEl.hidden = !has;
     this.docActionsEl.hidden = !has;
     if (!this.editing) {
       this.readonlyEl.hidden = true;
@@ -741,21 +748,7 @@ export class NotesSheet {
   private paintTags(): void {
     const n = this.editing?.note;
     if (!n) return;
-    const ro = this.isReadonly();
-    const tags = n.tags ?? [];
-    this.tagsRowEl.replaceChildren();
-    for (const t of tags) {
-      const chip = el("span", "nc-doc-tag", `#${t}`);
-      if (!ro) {
-        const rm = el("button", "nc-doc-tag-rm");
-        rm.type = "button";
-        rm.append(icon("close", { size: 10 }));
-        rm.onclick = () => this.updateTags(tags.filter((x) => x !== t));
-        chip.append(rm);
-      }
-      this.tagsRowEl.append(chip);
-    }
-    if (!ro) this.tagsRowEl.append(buildTagInput(tags, this.host.notes(), (next) => this.updateTags(next)));
+    this.tagsBar.paint(n.tags ?? [], this.isReadonly());
   }
 
   private paintAttachments(): void {

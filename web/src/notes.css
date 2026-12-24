@@ -23,6 +23,26 @@
   box-shadow: var(--mac-shadow-window);
 }
 
+/* 最大化：铺满整个浏览器窗口（与学习台 / 内网通同一套 `.sheet.max` 口径）。
+   宽高 / 圆角 / 边框 / 阴影共用 styles.css 里的 `.sheet.max` 组；这里补上 notes-sheet 自己的
+   宽度上限，以及 `@media (min-width: 760px)` 下 `.sheet-back` 的 24px 内边距（对方只有单类名）。 */
+.notes-back.sheet-max-on {
+  padding: 0;
+}
+.sheet.notes-sheet.max {
+  max-width: none;
+}
+/* mac 主题给窗口直子元素的那圈圆角 / 描边比 `.sheet.notes-sheet.max` 特定性高，这里压回来。 */
+.notes-back.sheet-max-on > .sheet.notes-sheet.max {
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+/* 最大化时正文列宽跟着变宽（上限 1100px 居中）；还原回 740px。 */
+.sheet.notes-sheet.max .nc-doc-inner {
+  max-width: 1100px;
+}
+
 .notes-sheet [hidden] {
   display: none;
 }
@@ -625,10 +645,20 @@
   padding: 0 16px;
   border-bottom: 0.5px solid var(--line-soft);
 }
+/* 固定头：标题 + 格式工具栏（不跟正文滚），和正文同一个 740 列宽，底部细分隔线。 */
+.nc-doc-fixed {
+  flex: none;
+  padding: 20px 32px 10px;
+  border-bottom: 0.5px solid var(--line-soft);
+}
 .nc-crumb-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   height: 26px;
   padding: 0 8px;
   border: 0;
@@ -638,6 +668,12 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+}
+.nc-crumb-btn span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nc-crumb-btn:hover {
   background: var(--mac-fill-2);
@@ -685,7 +721,9 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 32px 28px;
+  /* 滚动条出现 / 消失时正文列不左右偏移：坑位常驻两侧，与固定头保持同一中心线。 */
+  scrollbar-gutter: stable both-edges;
+  padding: 12px 32px 28px;
 }
 .nc-empty {
   padding: 64px 24px;
@@ -713,18 +751,39 @@
 .nc-title::placeholder {
   color: var(--faint);
 }
+/* 顶栏里的标签区（ⓘ 右边）：整块单行，chips 超出时横向滚动、不显示滚动条，输入框始终可见。 */
 .nc-tags-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 0.5px solid var(--line-soft);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(42%, 360px);
+}
+.nc-tag-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.nc-tag-chips::-webkit-scrollbar {
+  display: none;
+}
+.nc-tag-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
 }
 .nc-doc-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: none;
+  white-space: nowrap;
   padding: 2px 8px;
   border-radius: 999px;
   border: 0.5px solid var(--line);
@@ -747,6 +806,7 @@
 }
 .nc-doc-tag-input {
   width: 96px;
+  flex: none;
   border: 0;
   background: transparent;
   font-size: 12px;
