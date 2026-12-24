@@ -30,6 +30,7 @@ node probes/workspace-migrate.mjs                                      # 迁移�
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
 npm run test:mail:html                                                # 邮箱 HTML：真 Chromium 跑清理 / cid 映射 / srcset / 远程图片拦截（需 Playwright）
 npm run test:sheet                                                    # 表格：数字格式、215 个函数、样式与主题色、跨表引用（不花模型调用）
+npm run test:notes                                                    # 笔记：富文本单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化浏览器测试（需 Playwright）
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 上下班 / RMS 的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
@@ -77,6 +78,7 @@ npm run test:session-share                                            # 会话�
 npm run test:scratch-shot                                             # 截屏问（#1111）：热键/配置/协调器纯规则 + 真桥/桩 pi/替身助手端到端（自带 build:bridge，跨平台可跑，已挂 CI checks）
 npm run test:auto-open                                               # 待答自动呼出（#1115）：配置/协调器/置前单测 + 真桥 fake-pi e2e（自带 build:bridge + build:web，测试缝不弹真窗）+ Playwright UI 段（无 Chromium 时自动 SKIP 退出 0）
 node --experimental-strip-types probes/scratch-shot-win.mjs           # 截屏问 Windows 真机探针（需先 npm run build:bridge）：真桥 + 真 PowerShell -Rect → 随手问收到 JPEG 并核对长边 ≤2048（需解锁桌面，手动跑）
+node --experimental-strip-types probes/scratch-shot-picker.mjs        # 截屏问选词窗 Windows 真机回归：windowsHide 拉起助手 + 真鼠标拖选 → 选词窗可见 + 回车带所选提示词上传（需解锁桌面，会动鼠标，手动跑）
 node bridge/tests/shells.mjs                                          # 终端可选 shell（Windows / macOS / Linux，需先 build:bridge）
 node bridge/tests/settings-trust.mjs                                  # 设置读写 / 项目信任 / 启动参数 / 运行时设置 / 重新加载（D78，假 pi + 真 pi 模块）
 node bridge/tests/gate-modes.mjs                                      # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具（D78）

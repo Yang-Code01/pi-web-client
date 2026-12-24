@@ -89,7 +89,7 @@ function recordOf(raw: unknown): Record<string, unknown> | null {
 export function parseAutoOpenState(raw: unknown): AutoOpenState | null {
   const top = recordOf(raw);
   if (top?.type !== "auto.open.state") return null;
-  const enabled = top.enabled !== false;
+  const enabled = top.enabled === true;
   const day = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
   const mutedDay = day(top.mutedDay);
   const explainNever = top.explainNever === true;

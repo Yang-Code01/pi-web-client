@@ -6,7 +6,7 @@
  */
 
 export interface AutoOpenConfig {
-  /** A 层永久开关（默认 true）。 */
+  /** A 层永久开关（默认 false）。 */
   enabled: boolean;
   /** A 层「今日不再打开」当天日期（本地 yyyy-MM-dd），非当天即自动失效。 */
   mutedDay: string | null;
@@ -51,7 +51,7 @@ export interface AutoOpenStateFrame extends AutoOpenStateSnapshot {
 }
 
 export const DEFAULT_AUTO_OPEN_CONFIG: AutoOpenConfig = {
-  enabled: true,
+  enabled: false,
   mutedDay: null,
   explainNever: false,
   explainMutedDay: null,

@@ -14,6 +14,8 @@ const { AutoOpen } = await import(pathToFileURL(path.join(SRC, "auto-open.ts")).
 function makeEnv(overrides = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-ao-trig-"));
   const configFile = path.join(tmp, "auto-open.json");
+  const { initialConfig = { enabled: true }, ...hostOverrides } = typeof overrides === "function" ? {} : overrides;
+  if (initialConfig !== null) fs.writeFileSync(configFile, JSON.stringify(initialConfig));
   const opened = [];
   const sent = [];
   const focusCalls = [];
@@ -50,7 +52,7 @@ function makeEnv(overrides = {}) {
       focusCalls.push(hint);
       return false;
     },
-    ...(typeof overrides === "function" ? overrides({ focusCalls }) : overrides),
+    ...(typeof overrides === "function" ? overrides({ focusCalls }) : hostOverrides),
   };
   const ao = new AutoOpen(host);
   const ask = (id, sid = "s1", extra = {}) => {
@@ -75,6 +77,21 @@ function makeEnv(overrides = {}) {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
+
+test("默认配置（无 auto-open.json）下不自动呼出也不跑置前", async () => {
+  const env = makeEnv({ initialConfig: null });
+  try {
+    assert.equal(env.ao.stateSnapshot().enabled, false);
+    assert.equal(env.ao.stateSnapshot().effectiveEnabled, false);
+    env.ask("d1");
+    env.approval("d2");
+    await tick();
+    assert.equal(env.opened.length, 0);
+    assert.equal(env.focusCalls.length, 0);
+  } finally {
+    env.cleanup();
+  }
+});
 
 test("本机 anyLocalPresent 为 true 时不呼出且不记 seen；切走后同 id 仍能呼出；呼出后去重", async () => {
   const env = makeEnv();
