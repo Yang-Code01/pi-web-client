@@ -50,8 +50,8 @@ import { contextLogApi } from "./context-log.ts";
 import { sessionStatsApi } from "./session-stats.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
 import { entriesToItems, type Item } from "./items.ts";
-import { loadEntries, type SessionEntry } from "./sessionfile.ts";
-import { copilotFromEntries } from "./copilot-credits.ts";
+import { loadEntries } from "./sessionfile.ts";
+import { childSessionStats, type ChildSessionStats } from "./child-session-stats.ts";
 import { planReplayFromEntries, type PlanSnapshot } from "./execplan.ts";
 import { defaultPermission } from "./permissiondefault.ts";
 import { bumpSkillUsage } from "./skills.ts";
@@ -66,7 +66,9 @@ import {
 } from "./skillstore.ts";
 import { Notifier } from "./notify.ts";
 import { diskReminders, type Reminder, type ReminderSettings } from "./reminders.ts";
-import { anyPresent, dropClient, reportPresence } from "./presence.ts";
+import { anyLocalPresent, anyPresent, dropClient, lastPresentAt, reportPresence } from "./presence.ts";
+import { AutoOpen } from "./auto-open.ts";
+import { autoOpenFocusWindow, autoOpenPageUrl } from "./auto-open-desktop.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
 import { bootScratch, snapshotScratch } from "./scratch-store.ts";
@@ -328,56 +330,6 @@ interface ChildWatch {
   plan: PlanSnapshot | null;
   stats: ChildSessionStats | null;
   state: string;
-}
-interface ChildSessionStats {
-  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } | null;
-  cost: number | null;
-  /** Copilot 积分（真值）；会话里没有 copilot 记录时是 null。 */
-  credits: number | null;
-  /** 同一个会话里别的 provider 花的美元 —— 与 credits 分账，别混成一个数。 */
-  otherCost: number | null;
-  hasCopilot: boolean;
-  contextTokens: null;
-  contextWindow: null;
-}
-/** Child session files have no live RPC stats endpoint, so derive cumulative usage from saved assistant entries. */
-function childSessionStats(entries: SessionEntry[]): ChildSessionStats {
-  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-  let sawTokens = false;
-  let cost = 0;
-  let sawCost = false;
-  for (const entry of entries) {
-    if (entry.type !== "message" || entry.message?.role !== "assistant") continue;
-    const usage = entry.message.usage;
-    if (!usage || typeof usage !== "object") continue;
-    for (const key of ["input", "output", "cacheRead", "cacheWrite"] as const) {
-      const value = usage[key];
-      if (typeof value !== "number" || !Number.isFinite(value)) continue;
-      tokens[key] += value;
-      sawTokens = true;
-    }
-    const total =
-      typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)
-        ? usage.totalTokens
-        : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
-    if (typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)) sawTokens = true;
-    tokens.total += total;
-    const messageCost = usage.cost?.total;
-    if (typeof messageCost === "number" && Number.isFinite(messageCost)) {
-      cost += messageCost;
-      sawCost = true;
-    }
-  }
-  const copilot = copilotFromEntries(entries);
-  return {
-    tokens: sawTokens ? tokens : null,
-    cost: sawCost ? cost : null,
-    credits: copilot.hasCopilot ? copilot.credits : null,
-    otherCost: copilot.hasCopilot ? copilot.otherCost : null,
-    hasCopilot: copilot.hasCopilot,
-    contextTokens: null,
-    contextWindow: null,
-  };
 }
 function registerMcpEndpoints(port: number, log: (line: string) => void): void {
   if (!registerE2eMcp(port)) log("e2e: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
@@ -3040,6 +2992,32 @@ async function main(): Promise<void> {
     port: () => (server.address() as { port?: number } | null)?.port ?? cfg.port,
     pagePort: () => pagePort,
   });
+  const autoOpen = new AutoOpen({
+    configFile: statePath("auto-open.json"),
+    pagePort: () => pagePort,
+    openPage: autoOpenPageUrl,
+    focusWindow: autoOpenFocusWindow,
+    isMuted: (sid) => reminders.muted(sid),
+    canOpenSession: (sid) => {
+      const s = sessions.get(sid);
+      return Boolean(s && s.state.owned && !s.state.scratch);
+    },
+    isItemStillPending: (sid, id) => {
+      const s = sessions.get(sid);
+      return Boolean(s && (s.approvals.has(id) || s.asks.has(id)));
+    },
+    sessionName: (sid) => sessions.get(sid)?.state.name,
+    // SAFETY: 升级时每个 wss 客户端都被写成 ClientSocket（带 publicReq / readyState / send）。
+    clients: () => [...wss.clients] as ClientSocket[],
+    isLocalClient: (c) => !c.publicReq,
+    anyLocalPresent,
+    lastPresentAt,
+    send: (c, f) => {
+      if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(f));
+    },
+    broadcast: (f) => broadcast(f),
+    forceDisabled: process.env.PI_WEB_AUTO_OPEN === "0",
+  });
   const sshMonitor = new SshMonitor({ onEvent: (snapshot) => broadcast({ type: "ssh.monitor", snapshot }) });
 
   // 评审状态帧只在这里拼：review.get、换脑接回后的 onState 都发同一份，字段不会漏一个。
@@ -3434,6 +3412,8 @@ async function main(): Promise<void> {
     }
   };
   sessions.on("runtime", broadcastRuntime);
+  sessions.on("ask", (ask: Parameters<AutoOpen["onAsk"]>[0]) => autoOpen.onAsk(ask));
+  sessions.on("approval", (approval: Parameters<AutoOpen["onApproval"]>[0]) => autoOpen.onApproval(approval));
   /**
    * D91: no Windows / WeChat ping while somebody is looking at a page (visible tab in a focused
    * window); the page reports that over its socket. The service worker checks again on arrival.
@@ -3677,6 +3657,8 @@ async function main(): Promise<void> {
         const mType = String(msg.type ?? "");
         const shotPub = Boolean((ws as ClientSocket).publicReq);
         if (await scratchShot.handleFrame(msg, { send, requireStepUp, publicReq: shotPub })) return;
+        if (await autoOpen.handleFrame(msg as Record<string, unknown>, { send, requireStepUp, publicReq: shotPub }))
+          return;
         if (
           mType.startsWith("market.") &&
           (await handleMarketFrame(mType, msg as Record<string, unknown>, {
@@ -3693,7 +3675,7 @@ async function main(): Promise<void> {
         // 才发现。臂里的 `msg.foo` 仍是 any —— 见 frames.ts 文件头「怎么用它」。
         switch (msg.type as ClientFrameType) {
           case "presence": {
-            reportPresence(ws, msg.active === true);
+            reportPresence(ws, msg.active === true, !shotPub);
             return;
           }
           case "lang": {
@@ -6193,6 +6175,7 @@ async function main(): Promise<void> {
       fileIndex.close();
       terminals.closeAll();
       await scratchShot.stop();
+      autoOpen.stop();
       tunnel.stop();
       // 整组停机才停评审：换脑（retire）不走这里；更新器会先显式请求 keepReviews=1，
       // 只有「真正停桥」（页面停止 / SIGTERM / SIGINT）才把 detached worker 收掉（D446）。
