@@ -165,8 +165,8 @@ export class NotesSheet {
   }
 
   private build(): void {
-    const back = el("div", "sheet-back notes-back");
-    const sheet = markSurface(el("div", "sheet notes-sheet"), "window");
+    const back = markSurface(el("div", "sheet-back notes-back"), "window");
+    const sheet = el("div", "sheet notes-sheet");
     sheet.dataset.geom = "notes";
     const head = this.buildHead();
     this.buildConsole();

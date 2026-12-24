@@ -214,6 +214,10 @@ html[data-ui="mac"]
   outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent) !important;
   outline-offset: 1px !important;
 }
+/* 可编辑正文不画焦点环：编辑区靠闪烁光标表示焦点，UA 默认的 auto 环在深色主题下是一圈黑框。 */
+html[data-ui="mac"] [contenteditable="true"]:focus-visible {
+  outline: none;
+}
 
 /* ---------------------------------------------------------------- 3. 动效 */
 @keyframes mac-fade-in {
