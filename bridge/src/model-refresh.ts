@@ -308,7 +308,7 @@ export function mergeCopilotModels(params: {
   return { models: next, added, removed, changed };
 }
 
-function writeModelsWithBackup(modelsFile: string, originalRaw: string, nextDoc: unknown): void {
+export function writeModelsWithBackup(modelsFile: string, originalRaw: string, nextDoc: unknown): void {
   const backupFile = `${modelsFile}.bak`;
   const tmpFile = `${modelsFile}.tmp.${randomUUID()}`;
   fs.writeFileSync(backupFile, originalRaw, "utf8");
@@ -554,5 +554,10 @@ export function createCatalogHub(opts: {
     },
   });
 
-  return { push, broadcast, refresh: (provider: string, reqId?: string) => refresher.refresh(provider, reqId) };
+  return {
+    push,
+    broadcast,
+    syncWatch: () => watch.sync(),
+    refresh: (provider: string, reqId?: string) => refresher.refresh(provider, reqId),
+  };
 }

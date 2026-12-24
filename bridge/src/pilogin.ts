@@ -13,6 +13,7 @@
  * or code instead (pi docs/providers.md: "paste the final redirect URL").
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { agentDir } from "./paths.ts";
 import { piModule } from "./pimods.ts";
@@ -28,43 +29,210 @@ export interface ProviderAuthView {
   label: string | null;
   /** What auth.json holds for it, if anything (type only — never the value). */
   stored: "api_key" | "oauth" | null;
+  /** Whether `<agentDir>/models.json` defines this provider (enables Edit/Delete in web). */
+  customDefined?: boolean;
+  modelCount?: number;
+  baseUrl?: string | null;
+  isDefault?: boolean;
+  extraKeys?: string[];
+  isLlama?: boolean;
 }
 
-async function runtime(cli: string): Promise<any> {
-  const { ModelRuntime } = await piModule(cli, "core/model-runtime.js");
-  return ModelRuntime.create({
-    authPath: path.join(agentDir(), "auth.json"),
-    modelsPath: path.join(agentDir(), "models.json"),
+interface PiProviderLike {
+  id: string;
+  name?: string;
+  baseUrl?: string;
+  auth?: {
+    apiKey?: { name?: string; login?: unknown };
+    oauth?: { name?: string; loginLabel?: string };
+  };
+}
+
+interface PiPromptOptionLike {
+  id: string;
+  label?: string;
+  description?: string;
+}
+
+interface PiPromptLike {
+  type: string;
+  message?: string;
+  placeholder?: string;
+  options?: PiPromptOptionLike[];
+  signal?: AbortSignal;
+}
+
+interface PiInteractionLike {
+  signal: AbortSignal;
+  prompt: (prompt: PiPromptLike) => Promise<string>;
+  notify: (event: unknown) => void;
+}
+
+interface PiCredentialLike {
+  providerId: string;
+  type: "api_key" | "oauth";
+}
+
+interface PiAuthStatusLike {
+  configured?: boolean;
+  source?: string;
+  label?: string;
+}
+
+interface PiRuntimeLike {
+  registerNativeProvider?: (provider: unknown) => void;
+  getProviders: () => PiProviderLike[];
+  listCredentials: () => Promise<PiCredentialLike[]>;
+  getProviderAuthStatus: (id: string) => PiAuthStatusLike | undefined;
+  login: (
+    provider: string,
+    type: "api_key" | "oauth",
+    interaction: PiInteractionLike,
+    opts: { getDeviceId: () => string },
+  ) => Promise<void>;
+  logout: (provider: string) => Promise<void>;
+}
+
+interface PiModelRuntimeMod {
+  ModelRuntime: {
+    create: (opts: { authPath: string; modelsPath: string; allowModelNetwork: boolean }) => Promise<PiRuntimeLike>;
+  };
+}
+
+interface PiSettingsManagerMod {
+  SettingsManager: {
+    create: (cwd: string, dir: string) => { getOrCreateDeviceId: () => string; flush?: () => Promise<void> };
+  };
+}
+
+interface PiLlamaProviderMod {
+  createLlamaProvider?: () => { provider: unknown };
+}
+
+const KNOWN_PROVIDER_FIELDS = new Set(["name", "baseUrl", "api", "apiKey", "models"]);
+
+/** 按 pi 的 `extensions` 规则判断内置扩展 `builtin:llama.cpp` 是否启用（以最后一条匹配项为准）。 */
+export function isBuiltinLlamaEnabled(settings: Record<string, unknown> | null | undefined): boolean {
+  const list = Array.isArray(settings?.extensions) ? settings.extensions : [];
+  let enabled = true;
+  for (const raw of list) {
+    if (typeof raw !== "string") continue;
+    const item = raw.trim();
+    if (item === "-builtin:llama.cpp") enabled = false;
+    else if (item === "+builtin:llama.cpp" || item === "builtin:llama.cpp") enabled = true;
+  }
+  return enabled;
+}
+
+function readJsonFile(file: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+async function registerLlamaIfEnabled(
+  cli: string,
+  rt: PiRuntimeLike,
+  settings: Record<string, unknown>,
+): Promise<void> {
+  if (!isBuiltinLlamaEnabled(settings)) return;
+  try {
+    const mod = await piModule<PiLlamaProviderMod>(cli, "extensions/llama/provider.js");
+    if (typeof mod.createLlamaProvider === "function" && typeof rt.registerNativeProvider === "function") {
+      rt.registerNativeProvider(mod.createLlamaProvider().provider);
+    }
+  } catch {
+    /* 若未来 pi 调整内置 llama 扩展导出路径，降级跳过而不阻断整个登录列表 */
+  }
+}
+
+async function runtime(cli: string, includeModels = true): Promise<PiRuntimeLike> {
+  const { ModelRuntime } = await piModule<PiModelRuntimeMod>(cli, "core/model-runtime.js");
+  const dir = agentDir();
+  const modelsPath = includeModels ? path.join(dir, "models.json") : path.join(dir, ".__builtin_only_models__.json");
+  const rt = await ModelRuntime.create({
+    authPath: path.join(dir, "auth.json"),
+    modelsPath,
     allowModelNetwork: false,
   });
+  await registerLlamaIfEnabled(cli, rt, readJsonFile(path.join(dir, "settings.json")));
+  return rt;
+}
+
+/** 获取 pi 自带的内置 provider ID 集合（含未禁用的 `llama.cpp`）。 */
+export async function listBuiltinProviderIds(cli: string): Promise<Set<string>> {
+  const rt = await runtime(cli, false);
+  return new Set(rt.getProviders().map((p) => String(p.id)));
+}
+
+function readCustomMeta(dir: string): Map<string, { modelCount: number; baseUrl: string | null; extraKeys: string[] }> {
+  const doc = readJsonFile(path.join(dir, "models.json"));
+  const providers = isRecord(doc.providers) ? doc.providers : {};
+  const map = new Map<string, { modelCount: number; baseUrl: string | null; extraKeys: string[] }>();
+  for (const [id, raw] of Object.entries(providers)) {
+    if (!isRecord(raw)) continue;
+    const extraKeys = Object.keys(raw).filter((k) => !KNOWN_PROVIDER_FIELDS.has(k));
+    map.set(id, {
+      modelCount: Array.isArray(raw.models) ? raw.models.length : 0,
+      baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl : null,
+      extraKeys,
+    });
+  }
+  return map;
+}
+
+function toProviderView(
+  p: PiProviderLike,
+  rt: PiRuntimeLike,
+  stored: Map<string, "api_key" | "oauth">,
+  customMeta: Map<string, { modelCount: number; baseUrl: string | null; extraKeys: string[] }>,
+  defaultProvider: string,
+): ProviderAuthView {
+  const id = String(p.id);
+  const methods: ProviderAuthView["methods"] = [];
+  if (p.auth?.apiKey?.login) methods.push({ type: "api_key", label: p.auth.apiKey.name ?? "API key" });
+  if (p.auth?.oauth) methods.push({ type: "oauth", label: p.auth.oauth.loginLabel ?? p.auth.oauth.name ?? "OAuth" });
+  let status: PiAuthStatusLike = {};
+  try {
+    status = rt.getProviderAuthStatus(id) ?? {};
+  } catch {
+    /* a provider whose status throws is shown as not configured */
+  }
+  const meta = customMeta.get(id);
+  return {
+    id,
+    name: String(p.name ?? id),
+    methods,
+    configured: Boolean(status.configured),
+    source: status.source ?? null,
+    label: status.label ?? null,
+    stored: stored.get(id) ?? null,
+    ...(meta
+      ? { customDefined: true, modelCount: meta.modelCount, baseUrl: meta.baseUrl, extraKeys: meta.extraKeys }
+      : {}),
+    ...(defaultProvider && defaultProvider === id ? { isDefault: true } : {}),
+    ...(id === "llama.cpp"
+      ? { isLlama: true, baseUrl: meta?.baseUrl ?? (typeof p.baseUrl === "string" ? p.baseUrl : null) }
+      : {}),
+  };
 }
 
 export async function listProviders(cli: string): Promise<ProviderAuthView[]> {
-  const rt = await runtime(cli);
+  const dir = agentDir();
+  const rt = await runtime(cli, true);
+  const settings = readJsonFile(path.join(dir, "settings.json"));
+  const defaultProvider = typeof settings.defaultProvider === "string" ? settings.defaultProvider : "";
+  const customMeta = readCustomMeta(dir);
   const stored = new Map<string, "api_key" | "oauth">();
-  for (const c of (await rt.listCredentials()) as { providerId: string; type: "api_key" | "oauth" }[])
-    stored.set(c.providerId, c.type);
-  const out: ProviderAuthView[] = [];
-  for (const p of rt.getProviders() as any[]) {
-    const methods: ProviderAuthView["methods"] = [];
-    if (p.auth?.apiKey?.login) methods.push({ type: "api_key", label: p.auth.apiKey.name ?? "API key" });
-    if (p.auth?.oauth) methods.push({ type: "oauth", label: p.auth.oauth.loginLabel ?? p.auth.oauth.name ?? "OAuth" });
-    let status: { configured?: boolean; source?: string; label?: string } = {};
-    try {
-      status = rt.getProviderAuthStatus(p.id) ?? {};
-    } catch {
-      /* a provider whose status throws is shown as not configured */
-    }
-    out.push({
-      id: String(p.id),
-      name: String(p.name ?? p.id),
-      methods,
-      configured: Boolean(status.configured),
-      source: status.source ?? null,
-      label: status.label ?? null,
-      stored: stored.get(p.id) ?? null,
-    });
-  }
+  for (const c of await rt.listCredentials()) stored.set(c.providerId, c.type);
+  const out = rt.getProviders().map((p) => toProviderView(p, rt, stored, customMeta, defaultProvider));
   out.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name));
   return out;
 }
@@ -84,6 +252,39 @@ export interface LoginIo {
 
 const runs = new Map<string, LoginRun>();
 
+function sendLoginPrompt(run: LoginRun, prompt: PiPromptLike, io: LoginIo): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const promptId = `p${run.prompts.size + 1}_${Date.now().toString(36)}`;
+    run.prompts.set(promptId, { resolve, reject });
+    prompt.signal?.addEventListener(
+      "abort",
+      () => {
+        if (!run.prompts.delete(promptId)) return;
+        io.send({ type: "auth.prompt.cancel", loginId: run.id, promptId });
+        reject(new Error("Login cancelled"));
+      },
+      { once: true },
+    );
+    io.send({
+      type: "auth.prompt",
+      loginId: run.id,
+      promptId,
+      prompt: {
+        type: prompt.type,
+        message: String(prompt.message ?? ""),
+        placeholder: prompt.placeholder ?? null,
+        options: Array.isArray(prompt.options)
+          ? prompt.options.map((o) => ({
+              id: String(o.id),
+              label: String(o.label ?? o.id),
+              description: o.description ?? null,
+            }))
+          : null,
+      },
+    });
+  });
+}
+
 /**
  * Start `pi /login <provider>` with method `type`. Resolves when pi has stored the credential (or
  * rejects with the provider's error / "cancelled"). Prompts and events go out through `io.send`.
@@ -94,12 +295,12 @@ export async function login(
   type: "api_key" | "oauth",
   io: LoginIo,
 ): Promise<{ loginId: string; done: Promise<void> }> {
-  const rt = await runtime(cli);
-  const p = (rt.getProviders() as any[]).find((x) => x.id === provider);
+  const rt = await runtime(cli, true);
+  const p = rt.getProviders().find((x) => x.id === provider);
   if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
   if (type === "api_key" && !p.auth?.apiKey?.login)
-    throw new Error(`${p.name} 没有 API key 登录（只能用环境变量等方式）`);
-  if (type === "oauth" && !p.auth?.oauth) throw new Error(`${p.name} 不支持 OAuth 登录`);
+    throw new Error(`${p.name ?? provider} 没有 API key 登录（只能用环境变量等方式）`);
+  if (type === "oauth" && !p.auth?.oauth) throw new Error(`${p.name ?? provider} 不支持 OAuth 登录`);
   const run: LoginRun = {
     id: `login_${crypto.randomUUID().slice(0, 8)}`,
     provider,
@@ -107,8 +308,7 @@ export async function login(
     prompts: new Map(),
   };
   runs.set(run.id, run);
-  // Same device id the terminal's /login sends (some providers want it).
-  const { SettingsManager } = await piModule(cli, "core/settings-manager.js");
+  const { SettingsManager } = await piModule<PiSettingsManagerMod>(cli, "core/settings-manager.js");
   const settings = SettingsManager.create(process.cwd(), agentDir());
   const done = (async () => {
     try {
@@ -117,45 +317,14 @@ export async function login(
         type,
         {
           signal: run.abort.signal,
-          prompt: (prompt: any) =>
-            new Promise<string>((resolve, reject) => {
-              const promptId = `p${run.prompts.size + 1}_${Date.now().toString(36)}`;
-              run.prompts.set(promptId, { resolve, reject });
-              // A prompt the flow itself withdraws (callback won the race against manual_code).
-              prompt.signal?.addEventListener(
-                "abort",
-                () => {
-                  if (!run.prompts.delete(promptId)) return;
-                  io.send({ type: "auth.prompt.cancel", loginId: run.id, promptId });
-                  reject(new Error("Login cancelled"));
-                },
-                { once: true },
-              );
-              io.send({
-                type: "auth.prompt",
-                loginId: run.id,
-                promptId,
-                prompt: {
-                  type: prompt.type,
-                  message: String(prompt.message ?? ""),
-                  placeholder: prompt.placeholder ?? null,
-                  options: Array.isArray(prompt.options)
-                    ? prompt.options.map((o: any) => ({
-                        id: String(o.id),
-                        label: String(o.label ?? o.id),
-                        description: o.description ?? null,
-                      }))
-                    : null,
-                },
-              });
-            }),
-          notify: (event: any) => io.send({ type: "auth.event", loginId: run.id, event }),
+          prompt: (prompt) => sendLoginPrompt(run, prompt, io),
+          notify: (event) => io.send({ type: "auth.event", loginId: run.id, event }),
         },
         { getDeviceId: () => settings.getOrCreateDeviceId() },
       );
       await settings.flush?.();
     } finally {
-      for (const p of run.prompts.values()) p.reject(new Error("Login cancelled"));
+      for (const pending of run.prompts.values()) pending.reject(new Error("Login cancelled"));
       runs.delete(run.id);
     }
   })();
@@ -168,7 +337,6 @@ export function answer(loginId: string, promptId: string, value: string | null):
   if (!run || !p) return false;
   run.prompts.delete(promptId);
   if (value === null) {
-    // Cancelling one prompt cancels the login, like closing the terminal dialog.
     p.reject(new Error("Login cancelled"));
     run.abort.abort();
   } else p.resolve(value);
@@ -185,6 +353,6 @@ export function cancel(loginId: string): boolean {
 }
 
 export async function logout(cli: string, provider: string): Promise<void> {
-  const rt = await runtime(cli);
+  const rt = await runtime(cli, true);
   await rt.logout(provider);
 }

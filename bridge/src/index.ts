@@ -203,13 +203,8 @@ import { settingsScopeFor } from "./pkgs.ts";
 import { marketPublish, type PublishInput } from "./market-lan.ts";
 import { handleMarketFrame } from "./market-ws.ts";
 import { createWriteLock } from "./writelock.ts";
-import {
-  answer as answerLogin,
-  cancel as cancelLogin,
-  listProviders,
-  login as startLogin,
-  logout as logoutProvider,
-} from "./pilogin.ts";
+import { handleProviderFrame } from "./custom-providers.ts";
+import { cancel as cancelLogin } from "./pilogin.ts";
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
 import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
@@ -3653,6 +3648,20 @@ async function main(): Promise<void> {
         if (await autoOpen.handleFrame(msg as Record<string, unknown>, { send, requireStepUp, publicReq: shotPub }))
           return;
         if (
+          (mType.startsWith("auth.") || mType.startsWith("customProvider.")) &&
+          (await handleProviderFrame(mType, msg as Record<string, unknown>, {
+            cli: pi.cli,
+            // SAFETY: 连接对象在登录启动时动态挂载 logins 数组（ws 关闭时按同一属性取消未完成登录）。
+            ws: ws as unknown as { logins?: string[] },
+            send,
+            log,
+            requireStepUp,
+            refreshCatalog,
+            syncModelsWatch: () => catalogHub.syncWatch(),
+          }))
+        )
+          return;
+        if (
           mType.startsWith("market.") &&
           (await handleMarketFrame(mType, msg as Record<string, unknown>, {
             send,
@@ -5745,66 +5754,6 @@ async function main(): Promise<void> {
               : "cleared";
             log(`trust ${cwd} → ${where}`);
             send({ type: "trust", cwd, trust, saved: true });
-            return;
-          }
-          // ------------------------------------------------ /login /logout (#27)
-          case "auth.list": {
-            send({ type: "auth.providers", providers: await listProviders(pi.cli) });
-            return;
-          }
-          case "auth.login": {
-            if (!(await requireStepUp())) return;
-            const provider = String(msg.provider ?? "");
-            const method = msg.method === "oauth" ? "oauth" : "api_key";
-            try {
-              const { loginId, done } = await startLogin(pi.cli, provider, method, { send });
-              (ws as any).logins = [...((ws as any).logins ?? []), loginId];
-              send({ type: "auth.started", loginId, provider, method });
-              log(`login ${provider} (${method}) started`);
-              void done
-                .then(async () => {
-                  log(`login ${provider} ok`);
-                  send({ type: "auth.done", loginId, provider, ok: true });
-                  send({ type: "auth.providers", providers: await listProviders(pi.cli) });
-                  // New credentials can make new models available: refresh everyone's catalog.
-                  refreshCatalog(true);
-                })
-                .catch((err: any) => {
-                  const message = String(err?.message ?? err);
-                  log(`login ${provider} failed: ${message}`);
-                  send({
-                    type: "auth.done",
-                    loginId,
-                    provider,
-                    ok: false,
-                    error: /cancel|abort/i.test(message) ? "已取消" : message,
-                  });
-                });
-            } catch (err: any) {
-              send({ type: "auth.done", loginId: null, provider, ok: false, error: String(err?.message ?? err) });
-            }
-            return;
-          }
-          case "auth.answer": {
-            if (!(await requireStepUp())) return;
-            answerLogin(
-              String(msg.loginId ?? ""),
-              String(msg.promptId ?? ""),
-              typeof msg.value === "string" ? msg.value : null,
-            );
-            return;
-          }
-          case "auth.cancel": {
-            cancelLogin(String(msg.loginId ?? ""));
-            return;
-          }
-          case "auth.logout": {
-            if (!(await requireStepUp())) return;
-            const provider = String(msg.provider ?? "");
-            await logoutProvider(pi.cli, provider);
-            log(`logout ${provider}`);
-            send({ type: "auth.providers", providers: await listProviders(pi.cli) });
-            refreshCatalog(true);
             return;
           }
           case "commands": {
