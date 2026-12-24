@@ -1,0 +1,136 @@
+/* 待答自动呼出：变体 D 设置卡片（#1120）。挂在 .display-sheet .set-sub[data-sec="chat"] > .settings-panel。 */
+
+.ao-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 0.5px solid var(--line);
+  border-radius: 12px;
+}
+
+.ao-set-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 0.5px solid var(--line-soft);
+}
+
+.ao-set-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ao-set-desc {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+.ao-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ao-set-label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ao-set-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ao-set-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  line-height: 1.45;
+}
+
+.ao-set-ctl {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ao-set-cond {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border-radius: 8px;
+}
+
+.ao-set-cond[hidden],
+.ao-set-public[hidden] {
+  display: none;
+}
+
+.ao-set-reset {
+  background: transparent;
+  border-top: 0.5px solid var(--line-soft);
+  border-radius: 0;
+  padding: 10px 0 0;
+}
+
+.ao-set-cond-text {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.ao-set-btn {
+  appearance: none;
+  flex: none;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--mac-shadow-control);
+  transition:
+    background-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease);
+}
+
+.ao-set-btn:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+
+.ao-set-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ao-set-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ao-set-public {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
+}

@@ -7418,4 +7418,24 @@ export const en: Dict = {
     `Because you weren’t at the screen and “${p.p1}” has a decision waiting for you, pi brought you here automatically.`,
   要打开的提问已不存在或会话不可访问: "The question you tried to open is gone or the session is unavailable",
   审批: "Approval",
+  待答自动呼出: "Auto-open for pending answers",
+  "当没有本机页面正被看着时，会话里出现问卷 / 审批就自动把浏览器带过来。":
+    "When no local page is being watched, automatically brings the browser forward when a questionnaire or approval appears.",
+  需要回答或批准时自动打开页面: "Open the page automatically when a question or approval needs you",
+  "已关闭自动打开浏览器。": "Automatic browser opening is off.",
+  "当前生效中：满足条件时会自动呼出。": "Active now: will call the browser forward when conditions are met.",
+  "今日临时关闭中。": "Temporarily off for today.",
+  "今日临时关闭中：今天不会再自动打开浏览器，明天自动恢复。":
+    "Temporarily off today: the browser will not open automatically again today and will resume tomorrow.",
+  立即恢复今日自动打开: "Resume auto-opening today",
+  自动打开时弹出原因说明: "Show an explanation when opening automatically",
+  "已关闭原因说明（自动打开仍开启）。": "Explanations are off (auto-open is still on).",
+  "今日暂停原因说明（明天自动恢复）。": "Explanations paused today (auto-resumes tomorrow).",
+  "每次自动打开都会说明原因。": "Every automatic open includes an explanation.",
+  "今日已选择不再显示原因说明。": "You chose not to show explanations today.",
+  今日恢复说明: "Resume explanations today",
+  "之前选过『以后不再提示』？一键找回第一次的完整说明弹窗。":
+    "Picked ‘Never show again’ before? Bring back the full first-time explanation dialog in one click.",
+  恢复首次说明提示: "Restore first-time explanation",
+  自动呼出设置需在本机修改: "Auto-open settings must be changed on this machine",
 };

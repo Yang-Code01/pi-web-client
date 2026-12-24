@@ -86,7 +86,7 @@
     "test:scratch": "node bridge/tests/session-identity-unit.mjs && node bridge/tests/scratch-dirs.mjs && node bridge/tests/scratch-chat.mjs",
     "test:scratch:ui": "node bridge/tests/scratch-ui.mjs",
     "test:scratch-shot": "npm run build:bridge && node --experimental-strip-types --test bridge/tests/scratch-shot-unit.mjs bridge/tests/scratch-shot-coordinator-unit.mjs && node bridge/tests/scratch-shot.mjs",
-    "test:auto-open": "npm run build:bridge && node --experimental-strip-types --test bridge/tests/auto-open-config-unit.mjs bridge/tests/auto-open-coordinator-unit.mjs bridge/tests/presence-local-unit.mjs bridge/tests/auto-open-focus-unit.mjs && node bridge/tests/auto-open.mjs",
+    "test:auto-open": "npm run build:bridge && node --experimental-strip-types --test bridge/tests/auto-open-config-unit.mjs bridge/tests/auto-open-coordinator-unit.mjs bridge/tests/presence-local-unit.mjs bridge/tests/auto-open-focus-unit.mjs && node bridge/tests/auto-open.mjs && node bridge/tests/auto-open-ui.mjs",
     "probe:scratch-shot:win": "node --experimental-strip-types probes/scratch-shot-win.mjs",
     "test:pillbar": "node --experimental-strip-types web/tests/pillbar-unit.mjs",
     "test:dirpath": "node --experimental-strip-types web/tests/dirpath-unit.mjs",
