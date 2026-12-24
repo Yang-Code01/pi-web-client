@@ -165,7 +165,8 @@ html[data-ui="mac"]
     .note-handoff button.on,
     .nc-slash-item:hover,
     .nc-slash-item.on,
-    .tb-tab.on
+    .tb-tab.on,
+    .ao-primary
   )::selection,
 html[data-ui="mac"]
   :is(
@@ -179,7 +180,8 @@ html[data-ui="mac"]
     .note-handoff button.on,
     .nc-slash-item:hover,
     .nc-slash-item.on,
-    .tb-tab.on
+    .tb-tab.on,
+    .ao-primary
   )
   ::selection {
   background: var(--accent-ink);

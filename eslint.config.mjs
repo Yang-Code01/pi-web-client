@@ -29,6 +29,9 @@ const SHARED_BRIDGE = [
   // 截屏问（#1111）：热键校验 / 回退链 / 默认提示词与快照形状必须前后端同一口径，
   // 页面录键与桥拒绝时给出的原因码不能各写一份。
   "./src/scratch-shot-protocol.ts",
+  // 待答自动呼出（#1117）：快照字段 / action / 本地日期口径由桥算、页面弹窗与设置读同一份。
+  "./src/auto-open-protocol.ts",
+
   // 输入框提示词模板（#1123）：默认模板、标题兜底（前 12 字）与长度上限必须两侧同口径，否则桥存下的与页面预览不一致。
   "./src/scratch-prompts-protocol.ts",
 ];

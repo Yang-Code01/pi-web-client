@@ -1,5 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import "./settings-console.css";
+import { absFromRel, hostOf, normPath, rawUrl, resolveFrom, samePath } from "./preview-paths.ts";
+import type { AutoOpenHost } from "./auto-open-model.ts";
 import { api, githubApi } from "./api.ts";
 import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
@@ -2478,6 +2480,24 @@ export class App {
   }
 
   // ---------------------------------------------------------------- routing
+  /** 待答自动呼出（#1119）的薄只读宿主适配：实现放在 auto-open.ts，由 main.ts 挂载。 */
+  get autoOpenHost(): AutoOpenHost {
+    return {
+      send: (msg) => this.socket.send(msg),
+      router: this.msgRouter,
+      currentId: () => this.currentId,
+      asks: () => this.asks,
+      approvals: () => this.approvals,
+      sessions: () => this.sessions,
+      openSessionChat: (id) => {
+        this.openSession(id);
+        this.go("chat");
+      },
+      selectNeeds: () => this.selectQueueTab("needs"),
+      toast: (text) => this.flashToast(text, false, 4000),
+    };
+  }
+
   private routeFromHash(): void {
     const hash = location.hash.replace(/^#\/?/, "");
     if (hash.startsWith("s/")) {
@@ -15262,59 +15282,6 @@ function loadDrafts(): Map<string, Draft> {
     /* corrupt: start clean */
   }
   return map;
-}
-
-function rawUrl(info: PreviewInfo): string {
-  return `/raw/${info.token}/${info.rel}`;
-}
-
-/** A link inside a previewed document is relative to that document, not to the session cwd. */
-function resolveFrom(docAbs: string, p: string): string {
-  let target = p;
-  try {
-    target = decodeURIComponent(p);
-  } catch {
-    /* keep */
-  }
-  if (/^[A-Za-z]:[\\/]/.test(target) || target.startsWith("/") || target.startsWith("\\")) return target;
-  const sep = docAbs.includes("\\") ? "\\" : "/";
-  const dir = docAbs.slice(0, Math.max(docAbs.lastIndexOf("\\"), docAbs.lastIndexOf("/")));
-  return `${dir}${sep}${target.replace(/[\\/]/g, sep)}`;
-}
-
-/** 页面里的外链只认 http(s)：`javascript:` / `file:` / 自定义协议一律当没给。 */
-/** 同一个文件的两种写法（\\ 与 /）算同一份。 */
-/** D388：同一份文件的不同写法（分隔符、大小写、尾斜杠）归一成一个键。 */
-function normPath(p: string | null | undefined): string {
-  return (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-}
-
-function samePath(a: string | null | undefined, b: string | null | undefined): boolean {
-  const na = normPath(a);
-  return na !== "" && na === normPath(b);
-}
-
-function hostOf(raw: string): string {
-  try {
-    return new URL(raw).host || raw.slice(0, 80);
-  } catch {
-    return raw.slice(0, 80);
-  }
-}
-
-/** `/raw/<token>/<rel>` 里的 rel 换成绝对路径（root 来自 PreviewInfo，D63）。 */
-function absFromRel(root: string, rel: string): string {
-  const sep = root.includes("\\") ? "\\" : "/";
-  let out = root.replace(/[\\/]+$/, "");
-  for (const seg of rel.split("/")) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") {
-      out = out.replace(/[\\/][^\\/]+$/, "");
-      continue;
-    }
-    out += sep + seg;
-  }
-  return out;
 }
 
 /** D120 / #78：运行时阈值的两个单位。GB 与 `fmtSize` 同一套（1024 进制）。 */

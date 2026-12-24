@@ -919,13 +919,13 @@
       "count": 82
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 173
+      "count": 169
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 33
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 878
+      "count": 869
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -943,7 +943,7 @@
       "count": 2
     },
     "complexity": {
-      "count": 6
+      "count": 5
     },
     "max-lines": {
       "count": 1

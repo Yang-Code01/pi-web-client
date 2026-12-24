@@ -318,6 +318,8 @@ export type ClientFrameType =
   | "scratch.shot.get"
   | "scratch.shot.set"
   | "scratch.shot.test"
+  | "auto.open.get"
+  | "auto.open.set"
   | "scratch.prompts.get"
   | "scratch.prompts.add"
   | "scratch.prompts.delete"

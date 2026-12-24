@@ -12229,6 +12229,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `bridge/tests/scratch-shot-ui.mjs` 新增 `checkPopLayout`（在关闭态浮层上量 DOM 盒模型）：按钮文案「截屏自动提问」且单行、`.scratch-head` 横向溢出 ≤ 2px、「热键」标签完整不截断且高度 ≤ 20px、三个键帽顶边差 < 4px、回退说明宽 ≥ 180px、提示词标题与「N 字」单行高度 ≤ 20px、输入框宽 ≥ 浮层宽 − 48px。
 
+
 ## D622 快捷键收全顶栏按钮，设置 →「主题与强调色」的静态「Mac 快捷键」改成可自定义的「快捷键」分组键位板（#1116，反转 D277）
 
 **问题。** 顶栏的随手问、内网通、Jira、邮箱、SSH、热部署、垃圾箱都没有快捷键；笔记的动作名写成「bug 记录」，与界面标题「笔记」对不上。设置里的「Mac 快捷键」只是只读提示，唯一能改键的入口是 `/hotkeys`（D277 把设置里的入口删了）。四条系统式组合键（⌘, / ⌘K / ⌃⌘S / ⌘.）是写死的兜底，清掉后仍会回来。
@@ -12270,3 +12271,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 - 样式按 `docs/UI-STYLE.md` 补正：图标 `size: 16`、间距偶数 `8px 10px`、删 `.ss-pick-input:focus` 的 `outline: none`。
 
 **验证。** 新增协调器回归单测（未知模板帧不触发 stepup、大小写去重）与 L 段 Playwright 回归断言（开启态追加列表不闪没、组字回车不追加/不建模板、模板弹窗二次打开重拉列表）。
+
+## D625 待答自动呼出（#1115）：置前优先深链兜底、A 层 / B 层双独立开关、UI 变体 A 弹窗 + 变体 D 设置卡
+
+**决定。**
+- 自动呼出默认开启，与默认关闭的截屏问完全解耦：不依赖常驻截屏助手，用一次性 PowerShell 置前脚本拉回本机浏览器窗口，置前失败 / 超时 / 非 Windows 回退 `openPage` 打开 `/?autoOpen=<itemId>#/s/<sessionId>` 深链。
+- 「有本机页面正被看着」只算非隧道连接的 `visible + focused`（`anyLocalPresent()`），此时不呼出且不记 `seen`；真正呼出过的 `itemId` 进程内永久去重。置前并发合并、回调二次复查待答存活与 A 层开关。
+- 配置 `{ enabled, mutedDay, explainNever, explainMutedDay }` 持久化在 `state/auto-open.json`；今日标记按本地 `yyyy-MM-dd` 存日期跨午夜自然失效。B 层（解释弹窗）关闭绝不影响 A 层（自动呼出本身），隧道客户端只读快照且写配置被拒。
+- UI 采用原型变体 A（三段式解释 modal，主按钮聚焦）+ 变体 D（外观 → 对话底部 `.ao-settings` 卡）；挂载走 `MutationObserver`（`web/src/auto-open-settings.ts`）不碰 `display-sheet.ts` 预算，`main.ts` 只接线 `registerAutoOpenSettingsRenderer`。
+
+**代价 / 可改。** 深链兜底在浏览器完全关掉时可能新开标签（规格不做浏览器扩展自定义协议，列 Out of Scope）；置前匹配依赖浏览器窗口标题含实例前缀，多窗口同标题时取 Z 序首个。
