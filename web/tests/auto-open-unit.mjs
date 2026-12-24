@@ -49,6 +49,15 @@ test("parseAutoOpenState parses flat bridge snapshot and computes fallback effec
     explainMutedDay: null,
   });
   assert.equal(explainOff?.effectiveExplain, false);
+  const missingEnabled = parseAutoOpenState({
+    type: "auto.open.state",
+    mutedDay: null,
+    explainNever: false,
+    explainMutedDay: null,
+    today: "2026-03-01",
+  });
+  assert.equal(missingEnabled?.enabled, false);
+  assert.equal(missingEnabled?.effectiveEnabled, false);
   assert.equal(parseAutoOpenState({ type: "other" }), null);
   assert.equal(parseAutoOpenState(null), null);
 });
