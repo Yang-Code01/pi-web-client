@@ -12228,3 +12228,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 作用域前缀变长（不影响体积棘轮），以后新增浮层子元素也必须带 `.scratch-sheet .scratch-shot-pop` 前缀，否则样式不生效；反过来 `session-stats.css` 与 `session-share-sheet` 的 `.ss-*` 暂不清理（前者本就污染全局，非本次范围）。
 
 **验证。** `bridge/tests/scratch-shot-ui.mjs` 新增 `checkPopLayout`（在关闭态浮层上量 DOM 盒模型）：按钮文案「截屏自动提问」且单行、`.scratch-head` 横向溢出 ≤ 2px、「热键」标签完整不截断且高度 ≤ 20px、三个键帽顶边差 < 4px、回退说明宽 ≥ 180px、提示词标题与「N 字」单行高度 ≤ 20px、输入框宽 ≥ 浮层宽 − 48px。
+
+
+## D622 快捷键收全顶栏按钮，设置 →「主题与强调色」的静态「Mac 快捷键」改成可自定义的「快捷键」分组键位板（#1116，反转 D277）
+
+**问题。** 顶栏的随手问、内网通、Jira、邮箱、SSH、热部署、垃圾箱都没有快捷键；笔记的动作名写成「bug 记录」，与界面标题「笔记」对不上。设置里的「Mac 快捷键」只是只读提示，唯一能改键的入口是 `/hotkeys`（D277 把设置里的入口删了）。四条系统式组合键（⌘, / ⌘K / ⌃⌘S / ⌘.）是写死的兜底，清掉后仍会回来。
+
+**决定。**
+- 快捷键策略抽成无 DOM 的纯模块 `web/src/shortcut-model.ts`：动作表 20 条按三组（会话与面板 / 顶栏工具 / 输入与设置）排列，`notes` 显示名改「笔记」，新增 `scratch` `peer` `jira` `mail` `ssh` `hotdeploy` `trash`；平台默认按 `navigator.platform`（Mac：`meta+,` `meta+k` `ctrl+meta+s` `meta+.`；其它：`ctrl+,` `ctrl+k` `ctrl+alt+s` `ctrl+.`；`notes` 恒为 `ctrl+shift+b`），新动作默认空。删掉 `MAC_KEYS` 硬编码兜底，一动作一组合，`bindCombo` 抢键时从旧动作搬走。
+- `pi.keys` 改存完整映射（每个动作 id 都有值，空串 = 未绑）：「全部清空」刷新后仍全空，「没改过」套平台默认；旧版部分映射读取时与默认合并迁移，旧版空对象（旧「全部清空」）按全空迁移不复活默认。非法 / 保留键读回丢弃。录制被浏览器保留键拒绝、或抢走别的动作已占的组合时，键位板状态行与 `/hotkeys` 弹层都会给出提示（`shortcuts.ts` 的 `notice`，几秒后淡出）。
+- 设置页原「Mac 快捷键」只读提示行改为「快捷键」宽行，内容是 `web/src/shortcut-board.ts` 画的三组两列键位板（B 方案）：点一格原地录制、显示「按下组合键…」、Esc 取消、`Delete` / 清除绑定清单项；状态行「已绑 x / 20」；底部「恢复默认」「全部清空」；Esc「逐层关闭弹层」作为只读固定格留在「输入与设置」组末尾。`shortcuts.ts` 通过订阅把改动同步到设置页与 `/hotkeys` 弹层，弹层保留并改用同一份动作表（20 行，底部也有恢复默认 / 全部清空）；未绑文案键位板按 B 方案写「＋ 设键」，弹层沿用「未设置」。录制绑定 / 选框锚点（键位板根节点或弹层列表）离开 DOM 或被藏起（关掉设置抽屉、切到别的设置子页）时自动结束录制，不会残留监听吞下一次按键；键盘焦点在重绘后回到原格子。
+- `runAction` 移到 `web/src/shortcut-actions.ts`（`ShortcutActionId` 联合类型 + id → host 方法名的表，无重复开关；顶栏按钮的 onclick 也改成调 `runAction`，与快捷键同一处接线），补 7 个新动作（随手问打开、内网通请求通知权限并打开、Jira / 邮箱 / SSH / 热部署 / 垃圾箱管理页打开）；弹层已开时再按只保持 / 聚焦，不做开关。`Shortcuts` 直接实现键位板的 `ShortcutBoardApi`，不再包一层闭包。
+- 测试缝：纯策略模块单测 `web/tests/shortcut-model-unit.mjs`（挂进 web typecheck）+ 扩现有 fake-bridge 浏览器探针 `probes/round6-keys.mjs` 与 `probes/theme-switcher.mjs`。不新增桥接接口，继续 localStorage。
+
+**代价 / 可改。** 一动作只支持一个组合（旧的 ⌘ / Ctrl 双份别名退役，换平台自动给出各自的一份默认）；绑定不跨设备同步。`mac.css` 的 `.mac-keys` 样式退役。设置里重新出现快捷键编辑入口，D277 的「设置抽屉不放快捷键入口」在本功能上被反转（快捷键面板与 `/hotkeys` 保留）。
+
+**验证。** `node --experimental-strip-types --test web/tests/shortcut-model-unit.mjs`；`probes/round6-keys.mjs`（弹层 20 动作、录制 / 拒绝保留键 / 冲突转移 / 刷新持久 / tooltip / 触发动作 / 恢复默认与全部清空）；`probes/theme-switcher.mjs`（主题页行名、三组键位板、设置与弹层同步、Esc 固定格、新动作触发）；web `typecheck`（含 i18n 与 ui-style 守卫）、根 `typecheck` / `lint` / `format:check`。

@@ -6,7 +6,7 @@
  *
  * 这里量的是「换完以后整页真的换了」——不是某个变量改了：
  *  - 开箱是 Mac 浅色且 `data-ui=mac` 恒挂；设置 → 外观只剩五页，第三页叫「主题与强调色」；
- *  - 主题与强调色同住一页（#591）：三颗 chip、macOS 八色、两档饱和度、Mac 快捷键按这个顺序，顶上两张卡；
+ *  - 主题与强调色同住一页（#591）：三颗 chip、macOS 八色、两档饱和度、快捷键分组键位板按这个顺序，顶上两张卡；
  *    原先独立的「Mac 风格」「颜色」两页都不在了，点色块立即换 `--accent`、点 chip 不重建色块行；
  *  - 同一排八色再分两档饱和度（D438）：点「柔和」后 `--accent` / `--accent-dim` 与八颗色块一起换表，
  *    摘要卡写「蓝色 · 柔和」；切主题、刷新后仍留在柔和档，恢复默认回鲜艳；
@@ -315,10 +315,32 @@ ok(JSON.stringify(s.demoBgs) === JSON.stringify(WANT_DEMO_BG), `三个小样各�
 const lights = await page.locator('.display-sheet .set-sub[data-sec="theme"] .theme-demo.mac .td-lights').count();
 ok(lights === 3, `每颗小样都画了红绿灯（${lights}）`);
 ok(
-  JSON.stringify(s.themeRows) === JSON.stringify(["外观主题", "强调色", "饱和度", "Mac 快捷键"]),
+  JSON.stringify(s.themeRows) === JSON.stringify(["外观主题", "强调色", "饱和度", "快捷键"]),
   `主题页四行按 chip → 强调色 → 饱和度 → 快捷键排（${s.themeRows.join(" / ")}）`,
 );
 ok(s.themeSwatches === 8 && s.accentSec === "theme", `八色块就在这一页里（${s.themeSwatches} 颗 / ${s.accentSec}）`);
+const boardInfo = await page.evaluate(() => {
+  const b = document.querySelector('.display-sheet .set-sub[data-sec="theme"] .keys-board');
+  if (!b) return null;
+  return {
+    groups: [...b.querySelectorAll(".keys-board__group")].map(
+      (g) => g.querySelector(".keys-board__gt")?.textContent?.trim() ?? "",
+    ),
+    tiles: b.querySelectorAll(".keys-tile[data-shortcut]").length,
+    fixed: b.querySelector(".keys-tile.fixed")?.textContent?.trim() ?? "",
+    status: b.querySelector(".keys-board__status")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+    foot: [...b.querySelectorAll(".keys-board__foot button")].map((n) => n.textContent?.trim() ?? ""),
+  };
+});
+ok(
+  JSON.stringify(boardInfo?.groups) === JSON.stringify(["会话与面板", "顶栏工具", "输入与设置"]) &&
+    boardInfo?.tiles === 20 &&
+    boardInfo?.fixed.includes("逐层关闭弹层") &&
+    boardInfo?.fixed.includes("Esc") &&
+    boardInfo?.status.includes("已绑") &&
+    JSON.stringify(boardInfo?.foot) === JSON.stringify(["恢复默认", "全部清空"]),
+  `快捷键区块是三组键位板、20 可绑 + Esc 固定格、已绑计数、底部恢复默认/全部清空（${JSON.stringify(boardInfo)}）`,
+);
 const sameScreen = await page.evaluate(() => {
   const pane = document.querySelector(".display-sheet .st-pane")?.getBoundingClientRect();
   const rows = [...document.querySelectorAll('.display-sheet .set-sub[data-sec="theme"] .settings-row')];

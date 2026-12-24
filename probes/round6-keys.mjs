@@ -189,35 +189,47 @@ try {
   const sheet = page.locator(".keys-sheet");
   await until(async () => sheet.isVisible(), 4000, "keys sheet");
   const rows = sheet.locator(".keys-row");
-  assert((await rows.count()) === 12, `twelve actions are listed (got ${await rows.count()})`);
+  assert((await rows.count()) === 20, `twenty actions are listed (got ${await rows.count()})`);
+  for (const name of ["恢复默认", "全部清空", "完成"]) {
+    assert((await sheet.getByRole("button", { name }).count()) === 1, `sheet has ${name}`);
+  }
   log("sheet lists actions:", await rows.count());
 
+  const row = (id) => sheet.locator(`.keys-row[data-shortcut="${id}"]`);
+
   // Bind 开新会话 → Ctrl+Shift+Y.
-  await rows.nth(0).locator(".keys-chip").click();
-  await until(async () => (await rows.nth(0).innerText()).includes("按下组合键"), 3000, "capture mode");
-  await page.evaluate(() =>
-    window.addEventListener("keydown", (e) => console.log("seen", e.key, e.ctrlKey, e.shiftKey), true),
-  );
+  await row("new").locator(".keys-chip").click();
+  await until(async () => (await row("new").innerText()).includes("按下组合键"), 3000, "capture mode");
   await page.keyboard.press("Control+Shift+Y");
   await sleep(300);
   log("after press, stored:", await page.evaluate(() => localStorage.getItem("pi.keys")));
-  log("row text:", await rows.nth(0).innerText());
-  await until(async () => (await rows.nth(0).innerText()).includes("Ctrl+Shift+Y"), 3000, "combo shown");
+  log("row text:", await row("new").innerText());
+  await until(async () => (await row("new").innerText()).includes("Ctrl+Shift+Y"), 3000, "combo shown");
   const stored = await page.evaluate(() => localStorage.getItem("pi.keys"));
   assert(stored?.includes("ctrl+shift+y"), `binding persisted (got ${stored})`);
 
-  // A browser key is refused and the row stays empty.
-  await rows.nth(2).locator(".keys-chip").click();
-  await until(async () => (await rows.nth(2).innerText()).includes("按下组合键"), 3000, "capture mode 2");
+  // A bare key is refused with a modifier notice but keeps recording; a browser key is refused and ends.
+  await row("trash").locator(".keys-chip").click();
+  await until(async () => (await row("trash").innerText()).includes("按下组合键"), 3000, "capture mode 2");
+  await page.keyboard.press("a");
+  await sleep(150);
+  assert((await row("trash").innerText()).includes("按下组合键"), "bare key keeps capture active");
+  assert((await sheet.locator(".keys-notice").innerText()).includes("组合要带"), "bare key shows modifier notice");
   await page.keyboard.press("Control+W");
   await sleep(200);
-  assert((await rows.nth(2).innerText()).includes("未设置"), "Ctrl+W is refused");
-  await page.screenshot({ path: path.join(OUT, "1-keys.png") });
+  assert((await row("trash").innerText()).includes("未设置"), "Ctrl+W is refused");
+  const refuseNotice = await sheet.locator(".keys-notice").innerText();
+  assert(refuseNotice.includes("不能绑"), `refused key shows a notice (got ${refuseNotice})`);
+  await row("trash").locator(".keys-chip").click();
 
-  // Bind 收起/展开左栏 → Ctrl+Shift+U, so the tooltip check has something to look at.
-  await rows.nth(2).locator(".keys-chip").click();
+  // Bind 收起/展开左栏 → Ctrl+Shift+U (it has a platform default, so first click clears it).
+  await row("sessions").locator(".keys-chip").click();
+  await until(async () => (await row("sessions").innerText()).includes("未设置"), 3000, "sessions cleared");
+  await row("sessions").locator(".keys-chip").click();
+  await until(async () => (await row("sessions").innerText()).includes("按下组合键"), 3000, "sessions capture");
   await page.keyboard.press("Control+Shift+U");
-  await until(async () => (await rows.nth(2).innerText()).includes("Ctrl+Shift+U"), 3000, "combo 2 shown");
+  await until(async () => (await row("sessions").innerText()).includes("Ctrl+Shift+U"), 3000, "combo 2 shown");
+  await page.screenshot({ path: path.join(OUT, "1-keys.png") });
   await sheet.getByRole("button", { name: "完成" }).click();
   await until(async () => (await page.locator(".keys-sheet").count()) === 0, 3000, "sheet closed");
 
@@ -243,6 +255,151 @@ try {
   );
   log("combo still fires after reload:", await page.locator(".sheet .sheet-title").first().innerText());
   await page.screenshot({ path: path.join(OUT, "2-fired.png") });
+  await page.keyboard.press("Escape");
+  await sleep(250);
+
+  // ---- 设置 →「主题与强调色」的「快捷键」分组键位板 ----
+  const openTheme = async () => {
+    if (!(await page.locator(".display-sheet").count())) {
+      await page.locator('.icon-btn[data-act="look"]').click();
+      await page.waitForSelector(".display-sheet", { timeout: 5000 });
+    }
+    const nav = page.locator(".display-sheet .st-nav__item", { hasText: "主题与强调色" });
+    if (!(await page.locator(".display-sheet .st-nav__item.on", { hasText: "主题与强调色" }).count())) {
+      await nav.click();
+      await sleep(250);
+    }
+  };
+  await openTheme();
+  const board = page.locator(".display-sheet .keys-board");
+  await until(async () => board.isVisible(), 3000, "keys board");
+  assert((await board.locator(".keys-board__group").count()) === 3, "board has three groups");
+  assert((await board.locator(".keys-tile[data-shortcut]").count()) === 20, "board lists twenty actions");
+  const fixed = board.locator(".keys-tile.fixed");
+  assert((await fixed.count()) === 1 && (await fixed.innerText()).includes("Esc"), "Esc is a fixed read-only tile");
+  assert((await board.locator(".keys-board__status").innerText()).includes("已绑"), "board shows bound count");
+  const tile = (id) => board.locator(`.keys-tile[data-shortcut="${id}"]`);
+  assert((await tile("notes").innerText()).includes("Ctrl+Shift+B"), "notes defaults to Ctrl+Shift+B");
+  assert((await tile("sessions").innerText()).includes("Ctrl+Shift+U"), "board reflects sheet binding");
+  assert((await tile("scratch").innerText()).includes("设键"), "new actions default to unbound");
+
+  // Closing the settings drawer or switching pages cancels capture instead of swallowing the next key.
+  await tile("scratch").click();
+  await until(async () => (await tile("scratch").innerText()).includes("按下组合键"), 3000, "scratch capture");
+  await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
+  await sleep(200);
+  await page.keyboard.press("Control+Shift+Q");
+  await openTheme();
+  await until(async () => board.isVisible(), 3000, "board reopened");
+  assert((await tile("scratch").innerText()).includes("设键"), "capture cancelled on drawer close");
+  assert(
+    !(await page.evaluate(() => localStorage.getItem("pi.keys"))).includes("ctrl+shift+q"),
+    "closed drawer did not swallow key",
+  );
+
+  await tile("scratch").click();
+  await until(async () => (await tile("scratch").innerText()).includes("按下组合键"), 3000, "scratch capture 2");
+  await page.locator(".display-sheet .st-nav__item", { hasText: "语言与字号" }).click();
+  await sleep(200);
+  await page.keyboard.press("Control+Shift+Q");
+  await page.locator(".display-sheet .st-nav__item", { hasText: "主题与强调色" }).click();
+  await sleep(250);
+  await until(async () => board.isVisible(), 3000, "board after page switch");
+  assert((await tile("scratch").innerText()).includes("设键"), "capture cancelled on page switch");
+  assert(
+    !(await page.evaluate(() => localStorage.getItem("pi.keys"))).includes("ctrl+shift+q"),
+    "hidden page did not swallow key",
+  );
+
+  // Record from the settings board: 内网通 → Ctrl+Shift+M; focus stays on the tile, sheet shows it too.
+  await tile("peer").click();
+  await until(async () => (await tile("peer").innerText()).includes("按下组合键"), 3000, "board capture");
+  assert(
+    (await page.evaluate(() => document.activeElement?.getAttribute("data-shortcut"))) === "peer",
+    "focus stays on the tile while recording",
+  );
+  await page.keyboard.press("Control+Shift+M");
+  await until(async () => (await tile("peer").innerText()).includes("Ctrl+Shift+M"), 3000, "peer bound on board");
+  assert(
+    (await page.evaluate(() => document.activeElement?.getAttribute("data-shortcut"))) === "peer",
+    "focus returns to the tile after repaint",
+  );
+  await page.screenshot({ path: path.join(OUT, "3-board.png") });
+  await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
+  await sleep(250);
+
+  const composer2 = page.locator(".composer textarea");
+  await composer2.fill("/hotkeys");
+  await composer2.press("Enter");
+  await until(async () => (await composer2.inputValue()) === "", 3000, "command accepted");
+  await until(async () => await page.locator(".keys-sheet").isVisible(), 4000, "keys sheet 2");
+  await until(
+    async () => (await page.locator('.keys-row[data-shortcut="peer"]').innerText()).includes("Ctrl+Shift+M"),
+    3000,
+    "sheet synced from board",
+  );
+  await page.locator(".keys-sheet").getByRole("button", { name: "完成" }).click();
+  await sleep(250);
+
+  // The new action's shortcut opens 内网通; pressing it again doesn't close it.
+  await page.keyboard.press("Control+Shift+M");
+  await until(async () => (await page.locator(".peer-sheet").count()) > 0, 4000, "peer sheet from shortcut");
+  await page.keyboard.press("Control+Shift+M");
+  await sleep(300);
+  assert((await page.locator(".peer-sheet").count()) > 0, "peer sheet stays open on second press");
+  await page.keyboard.press("Escape");
+  await sleep(250);
+
+  // 恢复默认 → 笔记 Ctrl+Shift+B、平台默认键回来，peer 变回未设置；全部清空 → 刷新后仍全空。
+  await openTheme();
+  await page.locator('.keys-board [data-role="keys-restore"]').click();
+  await until(async () => (await tile("notes").innerText()).includes("Ctrl+Shift+B"), 3000, "restore defaults");
+  assert((await tile("peer").innerText()).includes("设键"), "restore clears peer");
+  assert((await tile("look").innerText()).includes("Ctrl+,"), "restore rewrites platform default");
+  await page.locator('.keys-board [data-role="keys-clear-all"]').click();
+  await until(
+    async () => (await board.locator(".keys-board__status").innerText()).includes("已绑 0 / 20"),
+    3000,
+    "clear all",
+  );
+  assert((await tile("notes").innerText()).includes("设键"), "clear all unbinds notes");
+  await page.reload({ waitUntil: "networkidle" });
+  await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card after clear reload");
+  await openTheme();
+  await until(async () => board.isVisible(), 3000, "board after reload");
+  assert((await board.locator(".keys-board__status").innerText()).includes("已绑 0 / 20"), "clear all survives reload");
+  assert((await tile("notes").innerText()).includes("设键"), "notes default not silently restored after clear all");
+  await page.screenshot({ path: path.join(OUT, "4-cleared.png") });
+
+  // 冲突转移：把已属于「开新会话」的组合录给「收起 / 展开左栏」，旧动作变空并提示搬走。
+  await tile("new").click();
+  await until(async () => (await tile("new").innerText()).includes("按下组合键"), 3000, "new capture");
+  await page.keyboard.press("Control+Shift+Y");
+  await until(async () => (await tile("new").innerText()).includes("Ctrl+Shift+Y"), 3000, "new bound");
+  await tile("sessions").click();
+  await until(async () => (await tile("sessions").innerText()).includes("按下组合键"), 3000, "sessions capture");
+  await page.keyboard.press("Control+Shift+Y");
+  await until(async () => (await tile("sessions").innerText()).includes("Ctrl+Shift+Y"), 3000, "sessions stole combo");
+  assert((await tile("new").innerText()).includes("设键"), "conflict clears the old action");
+  await until(
+    async () => (await board.locator(".keys-board__notice").innerText()).includes("已移给"),
+    3000,
+    "conflict notice shown",
+  );
+
+  // 紧版：内容宽 ≤ 640 时键位板收成单列，并留一张窄版截图。
+  await page.setViewportSize({ width: 600, height: 780 });
+  await sleep(400);
+  const narrow = await page.evaluate(() => {
+    const grid = document.querySelector(".keys-board__grid");
+    return {
+      tight: document.documentElement.dataset.stTight,
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length : null,
+    };
+  });
+  assert(narrow.tight === "true" && narrow.cols === 1, `narrow board is one column (${JSON.stringify(narrow)})`);
+  await page.screenshot({ path: path.join(OUT, "5-board-narrow.png") });
+  await page.setViewportSize({ width: 1180, height: 860 });
 
   log("ALL OK");
 } finally {
