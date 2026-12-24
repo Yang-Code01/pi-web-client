@@ -33,6 +33,7 @@ export class ShotPromptListBlock {
   private readonly addBtn: HTMLButtonElement;
   private readonly errEl: HTMLElement;
   private config: ScratchShotConfig | null = null;
+  private enabled = false;
   private error: string | null = null;
   private draft = "";
   private readonly host: ShotPromptListHost;
@@ -50,12 +51,10 @@ export class ShotPromptListBlock {
     this.toggleBtn.setAttribute("role", "switch");
     this.toggleBtn.append(el("span", "ss-knob"));
     this.toggleBtn.onclick = () => {
-      const next = !(this.config?.pickPrompt ?? false);
-      this.host.sendPatch({ pickPrompt: next });
-      if (this.config) {
-        this.config = { ...this.config, pickPrompt: next };
-        this.paint();
-      }
+      if (!this.enabled) return;
+      this.error = null;
+      // 不本地乐观改 pickPrompt，等桥快照回来统一刷新，避免被拒时卡在错误外观。
+      this.host.sendPatch({ pickPrompt: !(this.config?.pickPrompt ?? false) });
     };
     row.append(text, this.toggleBtn);
 
@@ -72,6 +71,7 @@ export class ShotPromptListBlock {
       this.draft = this.addInput.value;
     };
     this.addInput.onkeydown = (ev) => {
+      if (ev.isComposing || ev.keyCode === 229) return;
       if (ev.key === "Enter") {
         ev.preventDefault();
         ev.stopPropagation();
@@ -107,7 +107,8 @@ export class ShotPromptListBlock {
       return;
     }
     const cur = this.config?.prompts ?? [];
-    const next = cur.includes(checked.prompt) ? cur : [...cur, checked.prompt];
+    const dup = cur.some((p) => p.toLowerCase() === checked.prompt.toLowerCase());
+    const next = dup ? cur : [...cur, checked.prompt];
     if (next.length > MAX_SHOT_PROMPTS) {
       this.error = "too-many";
       this.paint();
@@ -122,7 +123,8 @@ export class ShotPromptListBlock {
 
   paint(config?: ScratchShotConfig, enabled?: boolean): void {
     if (config !== undefined) this.config = { ...config, prompts: [...config.prompts] };
-    const isEnabled = enabled ?? false;
+    if (enabled !== undefined) this.enabled = enabled;
+    const isEnabled = this.enabled;
     const on = isEnabled && Boolean(this.config?.pickPrompt);
     this.toggleBtn.classList.toggle("on", on);
     this.toggleBtn.disabled = !isEnabled;

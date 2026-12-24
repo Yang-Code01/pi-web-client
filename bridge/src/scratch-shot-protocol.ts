@@ -203,7 +203,7 @@ export function normalizeShotPrompts(
   for (const item of raw) {
     const checked = normalizePrompt(item);
     if (!checked.ok) return checked;
-    if (!out.includes(checked.prompt)) out.push(checked.prompt);
+    if (!out.some((p) => p.toLowerCase() === checked.prompt.toLowerCase())) out.push(checked.prompt);
   }
   return { ok: true, prompts: out };
 }

@@ -7425,4 +7425,6 @@ export const en: Dict = {
   "没有匹配的模板，直接输入内容回车即可新建。": "No matching template. Type new text and press Enter to create one.",
   "＋ 新建模板并填入：{p1}": (p) => `+ New template & insert: ${p.p1}`,
   "可选提示词最多 {p1} 条": (p) => `Up to ${p.p1} extra prompts allowed`,
+  "未能保存到模板库（已仅填入本次输入）：{p1}": (p) =>
+    `Not saved to template library (inserted into input only): ${p.p1}`,
 };

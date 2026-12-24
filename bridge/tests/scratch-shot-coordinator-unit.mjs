@@ -602,3 +602,34 @@ test("功能2：提示词模板 scratch.prompts.* 默认 10 条、增删/恢复�
     delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
   }
 });
+
+test("评审回归：未知 scratch.prompts.* 不触发 step-up；大小写不重复追加", async () => {
+  const env = makeEnv("unit-regress-token-99");
+  try {
+    const unknown = env.ctxFor(false);
+    const handled = await env.shot.handleFrame({ type: "scratch.prompts.unknown" }, unknown.ctx);
+    assert.equal(handled, false, "未知模板帧不认领");
+    assert.equal(unknown.stepUpCalls(), 0, "未知帧不弹二次确认");
+
+    await env.shot.handleFrame(
+      { type: "scratch.shot.set", patch: { enabled: true, pickPrompt: true, prompts: ["OCR 提取", "翻译"] } },
+      env.ctxFor(false).ctx,
+    );
+    // 桌面助手追加大小写不同的重复词：不再产生第二条
+    const res = await env.shot.appendPromptFromHelper("ocr 提取");
+    assert.equal(res.ok, true);
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["OCR 提取", "翻译"]);
+
+    // 追加与默认提示词忽略大小写相同的词也不入附加列表
+    await env.shot.handleFrame({ type: "scratch.shot.set", patch: { prompt: "Hello Shot" } }, env.ctxFor(false).ctx);
+    env.shot.appendPromptFromHelper("hello shot");
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["OCR 提取", "翻译"]);
+
+    // 未知 prompts 白名单校验忽略大小写去重
+    await env.shot.handleFrame({ type: "scratch.shot.set", patch: { prompts: ["Foo", "foo"] } }, env.ctxFor(false).ctx);
+    assert.deepEqual(env.shot.snapshot().config.prompts, ["Foo"]);
+  } finally {
+    await env.cleanup();
+    delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
+  }
+});

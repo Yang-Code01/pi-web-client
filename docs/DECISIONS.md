@@ -12243,3 +12243,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 桌面选词窗是 WinForms 原生控件样式（非 Mac 玻璃材质），跨屏多显示器取鼠标所在屏居中；助手 `FetchPrompts` 超时 3 秒，拉不到静默退回默认提示词直接发，不阻塞截图。模板搜索为子串包含匹配（不做拼音/模糊打分）。
 
 **验证。** `npm run test:scratch-shot`（协议与协调器单测 21 项 + A–L 段端到端；L 段含 `pickPrompt` 开关、附加词增删、模板面板 10 条默认与搜索填入不自动发送、自定义新建模板并填入）；C# 助手代码经 PowerShell 5.1 `Add-Type` 实际编译通过；`npm run typecheck` / `npm run lint` / `npm run size-budget`。
+
+## D623 截屏选词与提示词模板评审加固（PR #1124 review 回归）
+
+**问题。** 两轴评审发现：一次性「试一下」在选词窗 Esc/× 取消后因 `try` 内 `return` 跳过 `Application.ExitThread()` 残留卡死、吞掉后续所有「试一下」；`capturing=false` 到 `promptPicking=true` 之间存在拉列表重入空窗且选词窗不在任务栏；前端与 C# 未挡中文输入法组字回车（`isComposing` / 229）；设置列表本地无参 `paint()` 把 `enabled` 当成 `false` 导致列表闪没；手搓 JSON 解析遇到 `]` 截断。
+
+**决定。**
+- 一次性消息循环 `Application.ExitThread()` 收进 `CompleteCapture` 的 `finally`（含取消分支），彻底杜绝残留 `oneShotChildren`。选词期 `promptPicking` 在调 `FetchPrompts()` 前即置位、`finally` 复位；选词中再按热键调用 `ActivateExistingPicker()` 把已有选词窗提到前台而非静默丢弃；选词窗改 `ShowInTaskbar = true`。
+- C# 换用 `DataContractJsonSerializer`（`Add-Type` 引用补 `System.Runtime.Serialization, System.Xml`），不再手搓数组解析；列表与输入框都挂 `KeyDown` 处理 ↑↓/Enter；`IsImeEnter` 挡 `ProcessKey` 与 `229`；`createMode` 未命中与追加判重统一忽略大小写；保存新追加失败时弹 MessageBox 告知「已发送但未保存进列表」。
+- 前端：`shot-prompt-list.ts` 把 `enabled` 存为字段，不做乐观改 `pickPrompt`（等快照），附加词列表判重忽略大小写，输入框挡 `isComposing` / `keyCode === 229`；`scratch-prompts.ts` 复用共享 `parsePromptTemplatesFile`、每次 `open()` 都发 `scratch.prompts.get`、hover 在列表内容签名相同时只切 `.sel` 类不重建 DOM；新建模板若保存失败回 `scratch.prompts.error` 时明确提示「未能保存到模板库（已仅填入本次输入）」。未知 `scratch.prompts.*` 帧先走白名单判定再鉴权，避免误触发 step-up。
+- 样式按 `docs/UI-STYLE.md` 补正：图标 `size: 16`、间距偶数 `8px 10px`、删 `.ss-pick-input:focus` 的 `outline: none`。
+
+**验证。** 新增协调器回归单测（未知模板帧不触发 stepup、大小写去重）与 L 段 Playwright 回归断言（开启态追加列表不闪没、组字回车不追加/不建模板、模板弹窗二次打开重拉列表）。

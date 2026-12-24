@@ -212,7 +212,8 @@ public static class PwcShot
 
     static void OnHotkeyPressed()
     {
-        if (capturing || promptPicking) return;
+        if (capturing) return;
+        if (promptPicking) { ActivateExistingPicker(); return; }
         RunInteractive(false);
     }
 
@@ -268,16 +269,25 @@ public static class PwcShot
         {
             if (cropped != null)
             {
-                PromptsReply pr = FetchPrompts();
                 string chosenPrompt = null;
-                if (pr.Ok && pr.PickPrompt)
+                bool pickCancelled = false;
+                promptPicking = true;
+                try
                 {
-                    chosenPrompt = RunPromptPicker(pr.Prompts);
-                    if (chosenPrompt == null) return; // 用户在选词窗取消：不上传
+                    PromptsReply pr = FetchPrompts();
+                    if (pr.Ok && pr.PickPrompt)
+                    {
+                        chosenPrompt = RunPromptPicker(pr.Prompts);
+                        if (chosenPrompt == null) pickCancelled = true; // 用户在选词窗取消：不上传
+                    }
                 }
-                byte[] jpeg = EncodeJpeg(cropped);
-                bool focus = Upload(jpeg, chosenPrompt);
-                if (focus && !FocusBrowserWindow()) UploadFocusMiss();
+                finally { promptPicking = false; }
+                if (!pickCancelled)
+                {
+                    byte[] jpeg = EncodeJpeg(cropped);
+                    bool focus = Upload(jpeg, chosenPrompt);
+                    if (focus && !FocusBrowserWindow()) UploadFocusMiss();
+                }
             }
         }
         catch (Exception ex)
@@ -289,8 +299,9 @@ public static class PwcShot
         finally
         {
             if (cropped != null) cropped.Dispose();
+            // 无论上传成功还是选词取消都必须释放一次性消息循环，否则残留进程吞掉后续「试一下」。
+            if (oneShot) Application.ExitThread();
         }
-        if (oneShot) Application.ExitThread();
     }
 
     static void CancelCapture()
@@ -761,7 +772,7 @@ ${SCRATCH_PICKER_CSHARP}
 }
 '@
 try {
-  Add-Type -TypeDefinition $code -ReferencedAssemblies System.Windows.Forms, System.Drawing
+  Add-Type -TypeDefinition $code -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Runtime.Serialization, System.Xml
   $rc = [PwcShot]::Run([bool]$CaptureNow.IsPresent, $Rect)
   exit $rc
 } catch {

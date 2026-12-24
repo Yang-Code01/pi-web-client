@@ -11,7 +11,11 @@ import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { markSurface, mountOverlay, trapEscape } from "./modal.ts";
 import { tr } from "./i18n/index.ts";
-import { MAX_TEMPLATE_TEXT, type PromptTemplate } from "../../bridge/src/scratch-prompts-protocol.ts";
+import {
+  MAX_TEMPLATE_TEXT,
+  parsePromptTemplatesFile,
+  type PromptTemplate,
+} from "../../bridge/src/scratch-prompts-protocol.ts";
 
 export interface ScratchPromptsHost {
   send(msg: unknown): void;
@@ -19,19 +23,6 @@ export interface ScratchPromptsHost {
   insertText(text: string): void;
   /** 弹窗已关闭时收到的写错误，在随手问输入区闪一条提示。 */
   notify(text: string): void;
-}
-
-export function parsePromptTemplates(raw: unknown): PromptTemplate[] {
-  if (!Array.isArray(raw)) return [];
-  const out: PromptTemplate[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    if (typeof rec.id === "string" && typeof rec.text === "string" && typeof rec.title === "string") {
-      out.push({ id: rec.id, title: rec.title, text: rec.text });
-    }
-  }
-  return out;
 }
 
 interface RowEntry {
@@ -44,9 +35,10 @@ interface RowEntry {
 export class ScratchPrompts {
   readonly button: HTMLButtonElement;
   private templates: PromptTemplate[] = [];
-  private asked = false;
+  private pendingCreate = false;
   private modal: HTMLDivElement | null = null;
   private listEl: HTMLElement | null = null;
+  private renderedSig = "";
   private noticeEl: HTMLElement | null = null;
   private untrap: (() => void) | null = null;
   private query = "";
@@ -72,30 +64,34 @@ export class ScratchPrompts {
     if (!msg || typeof msg !== "object") return false;
     const rec = msg as Record<string, unknown>;
     if (rec.type === "scratch.prompts") {
-      this.templates = parsePromptTemplates(rec.items);
+      this.templates = parsePromptTemplatesFile(rec.items) ?? [];
+      this.pendingCreate = false;
       this.paintList();
       return true;
     }
     if (rec.type === "scratch.prompts.error") {
       const code = typeof rec.code === "string" ? rec.code : "error";
-      if (!this.modal) {
-        this.host.notify(this.errorText(code));
-        return true;
-      }
-      this.showNotice(this.errorText(code));
+      const failedCreate = this.pendingCreate;
+      this.pendingCreate = false;
+      const text = this.errorText(code, failedCreate);
+      if (!this.modal) this.host.notify(text);
+      else this.showNotice(text);
       return true;
     }
     return false;
   }
 
-  private errorText(code: string): string {
-    return code === "public-forbidden"
-      ? tr("公网连接不能修改提示词模板（仍可点选填入）")
-      : code === "too-long"
-        ? tr("提示词模板太长（正文最多 {p1} 字）", { p1: MAX_TEMPLATE_TEXT })
-        : code === "too-many"
-          ? tr("提示词模板数量已达上限")
-          : tr("模板内容不能为空");
+  private errorText(code: string, failedCreate = false): string {
+    const reason =
+      code === "public-forbidden"
+        ? tr("公网连接不能修改提示词模板（仍可点选填入）")
+        : code === "too-long"
+          ? tr("提示词模板太长（正文最多 {p1} 字）", { p1: MAX_TEMPLATE_TEXT })
+          : code === "too-many"
+            ? tr("提示词模板数量已达上限")
+            : tr("模板内容不能为空");
+    // 新建失败时正文已填入输入框（或本次未填入），在提示里把「没存进列表」说清楚。
+    return failedCreate ? tr("未能保存到模板库（已仅填入本次输入）：{p1}", { p1: reason }) : reason;
   }
 
   toggle(): void {
@@ -105,10 +101,8 @@ export class ScratchPrompts {
 
   open(): void {
     if (this.modal) return;
-    if (!this.asked) {
-      this.asked = true;
-      this.host.send({ type: "scratch.prompts.get" });
-    }
+    // 每次打开都拉最新列表：桥重启/热部署或他端改动后不留旧缓存。
+    this.host.send({ type: "scratch.prompts.get" });
     this.query = "";
     this.cursor = 0;
     // dialog-geom: 不装抓手 —— 命令面板居中固定宽（min(520px, 92vw)），与搜索/命令菜单形制一致
@@ -128,7 +122,7 @@ export class ScratchPrompts {
     head.append(title, grow, closeBtn);
 
     const searchWrap = el("div", "scp-search");
-    searchWrap.append(icon("search", { size: 15 }));
+    searchWrap.append(icon("search", { size: 16 }));
     const input = el("input", "scp-input");
     input.type = "text";
     input.maxLength = MAX_TEMPLATE_TEXT;
@@ -158,6 +152,7 @@ export class ScratchPrompts {
     mountOverlay(back);
     this.modal = back;
     this.listEl = listEl;
+    this.renderedSig = "";
     this.noticeEl = noticeEl;
     this.untrap = trapEscape(() => this.close());
     this.paintList();
@@ -175,6 +170,7 @@ export class ScratchPrompts {
   }
 
   private onInputKey(ev: KeyboardEvent): void {
+    if (ev.isComposing || ev.keyCode === 229) return;
     const entries = this.buildEntries();
     if (ev.key === "ArrowDown") {
       ev.preventDefault();
@@ -199,7 +195,8 @@ export class ScratchPrompts {
       }
     }
     const raw = this.query.trim();
-    const exact = this.templates.some((t) => t.title === raw || t.text === raw);
+    const lowerRaw = raw.toLowerCase();
+    const exact = this.templates.some((t) => t.title.toLowerCase() === lowerRaw || t.text.toLowerCase() === lowerRaw);
     if (raw && !exact) out.push({ kind: "create", title: raw, text: raw });
     return out;
   }
@@ -212,8 +209,9 @@ export class ScratchPrompts {
       return;
     }
     if (entry.kind === "create") {
+      // 立即填入输入框（不等网络回包卡顿打字），若桥保存失败会回 error 帧明确提示“未存进模板库”。
+      this.pendingCreate = true;
       this.host.send({ type: "scratch.prompts.add", title: "", text: entry.text });
-      // 立即把本次输入填进输入框；新桥快照回来后列表里自然多出这一条。
       this.host.insertText(entry.text);
       this.close();
       return;
@@ -233,6 +231,14 @@ export class ScratchPrompts {
     if (!listEl) return;
     const entries = this.buildEntries();
     if (this.cursor >= entries.length) this.cursor = Math.max(0, entries.length - 1);
+    // 列表项完全相同时只切选中类，避免鼠标扫过行间或纯上下键时全量重建 DOM。
+    const sig = JSON.stringify(entries);
+    const existing = listEl.querySelectorAll(".scp-row");
+    if (entries.length > 0 && sig === this.renderedSig && existing.length === entries.length) {
+      this.markCursor(existing);
+      return;
+    }
+    this.renderedSig = sig;
     listEl.replaceChildren();
     if (!entries.length) {
       listEl.append(el("div", "scp-empty", tr("没有匹配的模板，直接输入内容回车即可新建。")));
@@ -262,7 +268,7 @@ export class ScratchPrompts {
       rowEl.onmouseenter = () => {
         if (this.cursor !== idx) {
           this.cursor = idx;
-          this.paintList();
+          this.markCursor(listEl.querySelectorAll(".scp-row"));
         }
       };
       rowEl.onclick = (ev) => {
@@ -271,5 +277,9 @@ export class ScratchPrompts {
       };
       listEl.append(rowEl);
     });
+  }
+
+  private markCursor(rows: NodeListOf<Element>): void {
+    rows.forEach((row, i) => row.classList.toggle("sel", i === this.cursor));
   }
 }

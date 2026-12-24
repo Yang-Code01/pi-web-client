@@ -703,7 +703,10 @@ export class ScratchShot {
   private appendPromptFromHelper(raw: unknown): { ok: boolean; status: number } {
     const checked = normalizePrompt(raw);
     if (!checked.ok) return { ok: false, status: 400 };
-    if (!this.config.prompts.includes(checked.prompt) && checked.prompt !== this.config.prompt) {
+    const lower = checked.prompt.toLowerCase();
+    const exists =
+      this.config.prompts.some((p) => p.toLowerCase() === lower) || this.config.prompt.toLowerCase() === lower;
+    if (!exists) {
       const next = [...this.config.prompts, checked.prompt];
       const checkedAll = normalizeShotPrompts(next);
       if (!checkedAll.ok) return { ok: false, status: 400 };
@@ -767,7 +770,10 @@ export class ScratchShot {
       replyJson(res, 200, {
         ok: true,
         pickPrompt: this.config.pickPrompt,
-        prompts: [this.config.prompt, ...this.config.prompts.filter((p) => p !== this.config.prompt)],
+        prompts: [
+          this.config.prompt,
+          ...this.config.prompts.filter((p) => p.toLowerCase() !== this.config.prompt.toLowerCase()),
+        ],
       });
       return;
     }
@@ -844,6 +850,8 @@ export class ScratchShot {
     if (type === "scratch.shot.set") {
       if (ctx.publicReq) {
         ctx.send({ type: "notice", text: PUBLIC_FORBIDDEN_TEXT, level: "warn" });
+        // 补一份真实快照，让本端若做了乐观显示也能被纠正。
+        ctx.send({ type: "scratch.shot", ...this.snapshot(false) });
         return true;
       }
       if (!(await ctx.requireStepUp())) return true;

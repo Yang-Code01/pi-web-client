@@ -404,6 +404,33 @@ export async function runScratchShotUi(c) {
       "删除附加提示词",
       "点 × 可删除刚追加的提示词",
     );
+
+    // 评审回归：开关开启状态下追加一条提示词时，列表与输入框不能因本地 paint 丢 enabled 而闪没
+    const itemCountBeforeAdd = await page.locator(".ss-pick-item").count();
+    await page.locator(".ss-pick-input").fill("临时追加保持列表可见");
+    await page.locator(".ss-pick-add .btn").click();
+    check(await page.locator(".ss-pick-list").isVisible(), "追加提示词后可选列表保持可见（未被本地 paint 隐藏）");
+    await expectUntil(
+      async () => (await page.locator(".ss-pick-item").count()) === itemCountBeforeAdd + 1,
+      10000,
+      "列表项条数 +1",
+      "列表最终显示新增的提示词条数",
+    );
+    await expectUntil(
+      () => c.waitSnapshot((sn) => (sn.config?.prompts || []).includes("临时追加保持列表可见"), "临时追加落桥", 10000),
+      10000,
+      "临时追加保存",
+      "临时追加的提示词保存到桥",
+    );
+    // 输入法组字期间回车：不应提交追加
+    const countBeforeIme = await page.locator(".ss-pick-item").count();
+    await page.locator(".ss-pick-input").fill("组字拼音");
+    await page
+      .locator(".ss-pick-input")
+      .dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    await sleep(150);
+    check((await page.locator(".ss-pick-item").count()) === countBeforeIme, "中文输入法组字回车不触发追加");
+
     await page.locator(".scratch-shot-pop .ss-x").click();
 
     // #1123 功能2：输入框旁「提示词」按钮打开命令面板，选中填入输入框不自动发送
@@ -441,6 +468,26 @@ export async function runScratchShotUi(c) {
       "输入框包含新建模板正文",
       "新建模板正文出现在输入框",
     );
+    // 评审回归：每次重新打开模板弹窗都重新向桥拉最新列表
+    await page.locator(".sc-prompts-btn").click();
+    await page.waitForSelector(".scp-panel", { state: "visible", timeout: 5000 });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".scp-panel", { state: "detached", timeout: 5000 });
+    await page.locator(".sc-prompts-btn").click();
+    await page.waitForSelector(".scp-panel", { state: "visible", timeout: 5000 });
+    await expectUntil(
+      async () => (await page.locator(".scp-row").count()) >= 10,
+      5000,
+      "二次打开仍有完整模板列表",
+      "模板弹窗每次打开都重新拉取列表",
+    );
+    await page.locator(".scp-input").fill("组字测试模板");
+    await page
+      .locator(".scp-input")
+      .dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    await sleep(150);
+    check(await page.locator(".scp-panel").isVisible(), "输入法组字回车不会新建模板并关窗");
+    await page.keyboard.press("Escape");
 
     check(pageErrors.length === 0, "页面无未捕获异常", pageErrors.slice(0, 2).join(" | "));
   } catch (err) {

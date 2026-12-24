@@ -79,7 +79,10 @@ export class ScratchPromptTemplates {
   async handleFrame(rawMsg: unknown, ctx: PromptTemplatesFrameCtx): Promise<boolean> {
     const msg = rawMsg && typeof rawMsg === "object" ? (rawMsg as Record<string, unknown>) : {};
     const type = typeof msg.type === "string" ? msg.type : "";
-    if (!type.startsWith("scratch.prompts.")) return false;
+    // 先认白名单帧：未知的 scratch.prompts.* 直接放行给别的模块，不触发多余的 step-up 弹框。
+    const isWrite =
+      type === "scratch.prompts.add" || type === "scratch.prompts.delete" || type === "scratch.prompts.reset";
+    if (type !== "scratch.prompts.get" && !isWrite) return false;
 
     if (type === "scratch.prompts.get") {
       ctx.send(this.snapshot());
@@ -91,32 +94,33 @@ export class ScratchPromptTemplates {
     }
     if (!(await ctx.requireStepUp())) return true;
 
+    this.handleWrite(type, msg, ctx);
+    return true;
+  }
+
+  private handleWrite(type: string, msg: Record<string, unknown>, ctx: PromptTemplatesFrameCtx): void {
     const items = this.load();
     if (type === "scratch.prompts.add") {
       if (items.length >= MAX_TEMPLATES) {
         this.reject(ctx, "too-many", type);
-        return true;
+        return;
       }
       const checked = validateTemplateInput(msg.title, msg.text);
       if (!checked.ok) {
         this.reject(ctx, checked.code, type);
-        return true;
+        return;
       }
       items.push({ id: randomUUID(), title: checked.title, text: checked.text });
       this.commit(ctx);
-      return true;
+      return;
     }
     if (type === "scratch.prompts.delete") {
       const id = typeof msg.id === "string" ? msg.id : "";
       this.items = items.filter((item) => item.id !== id);
       this.commit(ctx);
-      return true;
+      return;
     }
-    if (type === "scratch.prompts.reset") {
-      this.items = defaultPromptTemplates((i) => `default-${i + 1}-${randomUUID()}`);
-      this.commit(ctx);
-      return true;
-    }
-    return false;
+    this.items = defaultPromptTemplates((i) => `default-${i + 1}-${randomUUID()}`);
+    this.commit(ctx);
   }
 }
