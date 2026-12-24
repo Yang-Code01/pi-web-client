@@ -208,9 +208,13 @@ try {
   const stored = await page.evaluate(() => localStorage.getItem("pi.keys"));
   assert(stored?.includes("ctrl+shift+y"), `binding persisted (got ${stored})`);
 
-  // A browser key is refused and the row stays empty.
+  // A bare key is refused with a modifier notice but keeps recording; a browser key is refused and ends.
   await row("trash").locator(".keys-chip").click();
   await until(async () => (await row("trash").innerText()).includes("按下组合键"), 3000, "capture mode 2");
+  await page.keyboard.press("a");
+  await sleep(150);
+  assert((await row("trash").innerText()).includes("按下组合键"), "bare key keeps capture active");
+  assert((await sheet.locator(".keys-notice").innerText()).includes("组合要带"), "bare key shows modifier notice");
   await page.keyboard.press("Control+W");
   await sleep(200);
   assert((await row("trash").innerText()).includes("未设置"), "Ctrl+W is refused");
@@ -279,11 +283,47 @@ try {
   assert((await tile("sessions").innerText()).includes("Ctrl+Shift+U"), "board reflects sheet binding");
   assert((await tile("scratch").innerText()).includes("设键"), "new actions default to unbound");
 
-  // Record from the settings board: 内网通 → Ctrl+Shift+M; the sheet must show it too.
+  // Closing the settings drawer or switching pages cancels capture instead of swallowing the next key.
+  await tile("scratch").click();
+  await until(async () => (await tile("scratch").innerText()).includes("按下组合键"), 3000, "scratch capture");
+  await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
+  await sleep(200);
+  await page.keyboard.press("Control+Shift+Q");
+  await openTheme();
+  await until(async () => board.isVisible(), 3000, "board reopened");
+  assert((await tile("scratch").innerText()).includes("设键"), "capture cancelled on drawer close");
+  assert(
+    !(await page.evaluate(() => localStorage.getItem("pi.keys"))).includes("ctrl+shift+q"),
+    "closed drawer did not swallow key",
+  );
+
+  await tile("scratch").click();
+  await until(async () => (await tile("scratch").innerText()).includes("按下组合键"), 3000, "scratch capture 2");
+  await page.locator(".display-sheet .st-nav__item", { hasText: "语言与字号" }).click();
+  await sleep(200);
+  await page.keyboard.press("Control+Shift+Q");
+  await page.locator(".display-sheet .st-nav__item", { hasText: "主题与强调色" }).click();
+  await sleep(250);
+  await until(async () => board.isVisible(), 3000, "board after page switch");
+  assert((await tile("scratch").innerText()).includes("设键"), "capture cancelled on page switch");
+  assert(
+    !(await page.evaluate(() => localStorage.getItem("pi.keys"))).includes("ctrl+shift+q"),
+    "hidden page did not swallow key",
+  );
+
+  // Record from the settings board: 内网通 → Ctrl+Shift+M; focus stays on the tile, sheet shows it too.
   await tile("peer").click();
   await until(async () => (await tile("peer").innerText()).includes("按下组合键"), 3000, "board capture");
+  assert(
+    (await page.evaluate(() => document.activeElement?.getAttribute("data-shortcut"))) === "peer",
+    "focus stays on the tile while recording",
+  );
   await page.keyboard.press("Control+Shift+M");
   await until(async () => (await tile("peer").innerText()).includes("Ctrl+Shift+M"), 3000, "peer bound on board");
+  assert(
+    (await page.evaluate(() => document.activeElement?.getAttribute("data-shortcut"))) === "peer",
+    "focus returns to the tile after repaint",
+  );
   await page.screenshot({ path: path.join(OUT, "3-board.png") });
   await page.locator(".display-sheet .st-head .btn", { hasText: "关闭" }).click();
   await sleep(250);
@@ -346,6 +386,20 @@ try {
     3000,
     "conflict notice shown",
   );
+
+  // 紧版：内容宽 ≤ 640 时键位板收成单列，并留一张窄版截图。
+  await page.setViewportSize({ width: 600, height: 780 });
+  await sleep(400);
+  const narrow = await page.evaluate(() => {
+    const grid = document.querySelector(".keys-board__grid");
+    return {
+      tight: document.documentElement.dataset.stTight,
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length : null,
+    };
+  });
+  assert(narrow.tight === "true" && narrow.cols === 1, `narrow board is one column (${JSON.stringify(narrow)})`);
+  await page.screenshot({ path: path.join(OUT, "5-board-narrow.png") });
+  await page.setViewportSize({ width: 1180, height: 860 });
 
   log("ALL OK");
 } finally {

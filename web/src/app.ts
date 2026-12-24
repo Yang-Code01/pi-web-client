@@ -56,8 +56,7 @@ import { liveBadge, sessionBadge, sessionName, type SessionBadge } from "./sessi
 import { StageView } from "./stage-view.ts";
 import { retellState } from "./retell-state.ts";
 import { paintTheme, THEMES, type ThemeId } from "./theme.ts";
-import { JiraPanel } from "./jira.ts";
-import { MailPanel } from "./mail.ts";
+import { JiraMailPanels } from "./jira-mail-panels.ts";
 import { MailConfirmDialog } from "./mailconfirm.ts";
 import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
@@ -226,6 +225,7 @@ import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { TermDock, type TermDockHost } from "./term-dock.ts";
 import { Shortcuts, type ShortcutsHost } from "./shortcuts.ts";
 import { runShortcutAction } from "./shortcut-actions.ts";
+import { isShortcutActionId, type ShortcutActionId } from "./shortcut-model.ts";
 import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
 import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
@@ -614,8 +614,13 @@ export class App {
   /** D416：聊天区拖选后那颗「问一下」。选区识别与落位在 `selask.ts` 里，这里只接「点了怎么办」。 */
   private selAsk: SelAsk | null = null;
   /** #248：Jira 面板。第一次点才建；关闭后整块移除，下次打开重新问桥。 */
-  private jira: JiraPanel | null = null;
-  private mail: MailPanel | null = null;
+  private readonly jiraMail = new JiraMailPanels({
+    settings: (tab) => this.openSettingsSheet(tab),
+    prefill: (text, name) => this.prefill(text, name),
+    newSessionWith: (text, name) => this.newSessionWith(text, name),
+    openFile: (path) => void this.openPreview(path),
+    onClose: () => this.syncViewerLayer(),
+  });
   /** D264：AI 发信前的确认框。跟 MailPanel 分开：没开邮箱面板也得能弹。 */
   private mailConfirm: MailConfirmDialog | null = null;
   /** review-panel.ts */
@@ -1474,6 +1479,41 @@ export class App {
   private trash: TrashItem[] = [];
   /** shortcuts.ts */
   private readonly shortcuts = new Shortcuts(this.hostShortcuts());
+
+  /** 快捷键与顶栏按钮共用的动作回调表：只建一次，id 来自 shortcut-model 的动作表。 */
+  private readonly shortcutHandlers: Record<ShortcutActionId, () => void> = {
+    new: () => this.newSheet.open(),
+    manage: () => void this.manager.open(),
+    trash: () => this.manager.open("trash"),
+    sessions: () => this.togglePane("sessions"),
+    queue: () => this.togglePane("queue"),
+    artifacts: () => void this.artifacts.openArtifactsSheet(),
+    interrupt: () => {
+      if (this.session?.running) this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
+    },
+    scratch: () => this.scratch.open(),
+    notes: () => this.openNotes(),
+    peer: () => {
+      this.peerWatch.askPermission();
+      this.openPeerSheet();
+    },
+    jira: () => this.jiraMail.openJira(),
+    mail: () => this.jiraMail.openMail(),
+    ssh: () =>
+      openSshDialog({
+        send: (msg) => this.socket.send(msg),
+        preview: (p) => this.openPreview(p),
+        quote: (text) => this.insertPaths([text]),
+        onClose: () => this.syncViewerLayer(),
+      }),
+    terminal: () => this.term.openTerminal(),
+    files: () => this.openFiles(),
+    filesearch: () => this.openFileSearch(),
+    hotdeploy: () => openHotdeploy(),
+    skills: () => this.openSkillPalette(),
+    attach: () => this.openFilePicker(),
+    look: () => this.display.open(),
+  };
 
   private hostShortcuts(): ShortcutsHost {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
@@ -4055,7 +4095,7 @@ export class App {
       case "terminal":
       case "files":
       case "artifacts":
-        this.runAction(name);
+        if (isShortcutActionId(name)) this.runAction(name);
         return done();
       case "reload":
         if (!owned) {
@@ -4601,10 +4641,8 @@ export class App {
     paintReclaimBanner(this.sessionReclaimEl, this.sessionReclaimTextEl);
     // #86：随手问是独立 dialog，不在 renderAll 的覆盖范围里。
     this.scratch.refreshLang();
-    // #248：Jira 面板同理。
-    this.jira?.refreshLang();
-    // 邮箱面板没有 canvas 要重画，但文案全在 render 里拼。
-    this.mail?.refreshLang();
+    // #248：Jira 面板同理；邮箱面板没有 canvas 要重画，但文案全在 render 里拼。
+    this.jiraMail.refreshLang();
     if (this.sheetKind === "display") this.display.open();
   }
 
@@ -7978,34 +8016,6 @@ export class App {
       box.remove();
       if (this.failToast === box) this.failToast = null;
     }, ms);
-  }
-
-  /** #248：顶栏 🔷。第一次打开才建面板；每次 `open()` 都会重新问桥，不信内存里的旧状态。 */
-  private openJira(): void {
-    if (!this.jira)
-      this.jira = new JiraPanel({
-        settings: (tab) => this.openSettingsSheet(tab),
-        // #252：交给 agent 的两个出口与笔记面板同一套实现（预填只填、新会话不自动发）。
-        // #487：两个出口都多带一个名字 —— 票号去掉前缀，填进新会话面板的名字框。
-        handoff: {
-          prefill: (text, name) => this.prefill(text, name),
-          newSessionWith: (text, name) => this.newSessionWith(text, name),
-        },
-        // D209：附件下载到本机后，点一行就在这次的预览里打开（没有会话时安静地什么都不做）。
-        openFile: (path) => void this.openPreview(path),
-        onClose: () => this.syncViewerLayer(),
-      });
-    this.jira.open();
-  }
-
-  /** 邮箱：顶栏 📮。与 Jira 同一套懒建 + 每次重问桥，不信内存里的旧状态。 */
-  private openMail(): void {
-    if (!this.mail)
-      this.mail = new MailPanel({
-        // #252：与笔记 / Jira 同一套出口（预填只填、新会话不自动发）。
-        handoff: { prefill: (text) => this.prefill(text), newSessionWith: (text) => this.newSessionWith(text) },
-      });
-    this.mail.open();
   }
 
   /** 顶栏 🐞：本地随手记，不跟会话走，所以没有 currentId 也能开。 */
@@ -13228,40 +13238,8 @@ export class App {
     this.els.queuePane.scrollTop = kept;
   }
 
-  private runAction(id: string): void {
-    runShortcutAction(id, {
-      newSession: () => this.newSheet.open(),
-      manage: () => void this.manager.open(),
-      trash: () => this.manager.open("trash"),
-      toggleSessions: () => this.togglePane("sessions"),
-      toggleQueue: () => this.togglePane("queue"),
-      artifacts: () => void this.artifacts.openArtifactsSheet(),
-      files: () => this.openFiles(),
-      fileSearch: () => this.openFileSearch(),
-      notes: () => this.openNotes(),
-      scratch: () => this.scratch.open(),
-      peer: () => {
-        this.peerWatch.askPermission();
-        this.openPeerSheet();
-      },
-      jira: () => this.openJira(),
-      mail: () => this.openMail(),
-      ssh: () =>
-        openSshDialog({
-          send: (msg) => this.socket.send(msg),
-          preview: (p) => this.openPreview(p),
-          quote: (text) => this.insertPaths([text]),
-          onClose: () => this.syncViewerLayer(),
-        }),
-      hotdeploy: () => openHotdeploy(),
-      settings: () => this.display.open(),
-      skills: () => this.openSkillPalette(),
-      attach: () => this.openFilePicker(),
-      terminal: () => this.term.openTerminal(),
-      interrupt: () => {
-        if (this.session?.running) this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-      },
-    });
+  private runAction(id: ShortcutActionId): void {
+    runShortcutAction(id, this.shortcutHandlers);
   }
 
   private renderPanes(): void {

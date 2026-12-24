@@ -174,6 +174,12 @@ export function shortcutAllowed(combo: string): boolean {
   return /^f([2-9]|10)$/.test(parts[0] ?? "");
 }
 
+/** 不合法组合被拒的原因：浏览器保留键、或少键（裸键 / 不带 Ctrl/Alt/Shift）；合法返回 null。 */
+export function comboRejection(combo: string): "reserved" | "key" | null {
+  if (shortcutAllowed(combo)) return null;
+  return RESERVED_KEYS.has(combo) ? "reserved" : "key";
+}
+
 /** 把 combo 绑给动作 id；同一 combo 若已被别的动作占用就搬过来。非法 combo 或未知动作原样返回。 */
 export function bindCombo(
   keys: Record<ShortcutActionId, string>,

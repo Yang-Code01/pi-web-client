@@ -12767,7 +12767,7 @@ video.md-media {
 }
 .keys-tile.capturing {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-bg);
 }
 .keys-tile.capturing .keys-tile__key {
   color: var(--accent);
@@ -12783,9 +12783,6 @@ video.md-media {
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line-soft);
-}
-:where(html[data-st-tight="true"]) .keys-board__grid {
-  grid-template-columns: minmax(0, 1fr);
 }
 .sheet-foot {
   display: flex;

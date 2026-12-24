@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { runShortcutAction } from "../src/shortcut-actions.ts";
 import {
   SHORTCUT_ACTIONS,
   SHORTCUT_GROUPS,
@@ -14,6 +15,8 @@ import {
   keyLabel,
   comboFromEvent,
   comboHasCommandModifier,
+  comboRejection,
+  isShortcutActionId,
   bindCombo,
   clearBinding,
   serializeBindings,
@@ -35,6 +38,9 @@ test("动作表：20 个动作按三组顺序排列，笔记改叫笔记，新�
   assert.deepEqual([...new Set(groups)], ["panel", "topbar", "input"]);
   assert.equal(ids.length, 20);
   assert.equal(new Set(ids).size, 20);
+  // Esc「逐层关闭弹层」是固定行为，不在可绑动作表里
+  assert.equal(isShortcutActionId("esc"), false);
+  assert.ok(!SHORTCUT_ACTIONS.some((a) => a.label.includes("逐层关闭弹层")));
 });
 
 test("平台默认：Mac 与其它平台各一份，新动作不绑键，笔记固定 Ctrl+Shift+B", () => {
@@ -70,6 +76,28 @@ test("组合键合法性：要带 Ctrl/Alt/Meta 或裸 F2–F10；浏览器保�
     "ctrl+shift+k",
   );
   assert.equal(comboFromEvent({ key: "Control", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }), null);
+});
+
+test("组合键被拒原因：保留键与少键分开，合法返回 null", () => {
+  assert.equal(comboRejection("ctrl+w"), "reserved");
+  assert.equal(comboRejection("f5"), "reserved");
+  assert.equal(comboRejection("a"), "key");
+  assert.equal(comboRejection("enter"), "key");
+  assert.equal(comboRejection("ctrl+shift+k"), null);
+  assert.equal(comboRejection("f4"), null);
+});
+
+test("动作分发表：20 个 id 各调自己的处理函数，未知 id 静默忽略", () => {
+  const calls = [];
+  const handlers = Object.fromEntries(SHORTCUT_ACTIONS.map((a) => [a.id, () => calls.push(a.id)]));
+  for (const a of SHORTCUT_ACTIONS) runShortcutAction(a.id, handlers);
+  assert.deepEqual(
+    calls,
+    SHORTCUT_ACTIONS.map((a) => a.id),
+  );
+  runShortcutAction("esc", handlers);
+  runShortcutAction("not-an-action", handlers);
+  assert.equal(calls.length, SHORTCUT_ACTIONS.length);
 });
 
 test("输入框聚焦时的触发规则：带 Ctrl/Alt/元键 的组合算命令，裸 F 键或只有 Shift 不算", () => {
