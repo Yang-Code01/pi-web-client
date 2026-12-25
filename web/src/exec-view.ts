@@ -395,12 +395,13 @@ function roundMetrics(
   selectedIsCurrent: boolean,
   phase: ExecPhase,
   now: number,
+  partialStartTs: number | null,
   stats: ExecStatsSnapshot | null,
   roundStats: ExecRoundStats | undefined,
   childRuns: ExecChildRunInput[],
 ): ExecMetricsView {
   const first = items.find((item) => item.kind === "user");
-  const start = first ? timeOf(first) : null;
+  const start = first ? timeOf(first) : partialStartTs;
   const end =
     selectedIsCurrent && phase !== "idle"
       ? now
@@ -462,7 +463,7 @@ function roundMetrics(
 function planAtRoundStart(rounds: LoadedRound[], selectedRound: LoadedRound | null): ExecPlanSnapshot | null {
   let plan: ExecPlanSnapshot | null = null;
   for (const round of rounds) {
-    if (round === selectedRound) return plan;
+    if (round.id === selectedRound?.id) return plan;
     for (const item of round.items) {
       if (item.kind === "tool" && item.name.toLowerCase() === "todo" && "plan" in item) plan = item.plan ?? null;
     }
@@ -488,13 +489,48 @@ function activeTools(items: Item[], now: number): ExecActiveTool[] {
   });
 }
 
+/**
+ * 按选中的轮次 id 切出它的已载入条目。当前轮以整段轮次索引（planRounds）的最后一轮为准：
+ * 长轮次首帧只同步画尾部 60 条（hydratedReset 的 tail），里面可能一条 user 起点都没有，
+ * 只看 loadedRounds 会把当前轮当成不存在的历史轮，把计划 / 步骤 / 工具数清空。
+ */
+function lastUserIndex(items: Item[]): number {
+  return items.reduce((last, item, index) => (item.kind === "user" ? index : last), -1);
+}
+
+function lastTurnId(planRounds: ExecRound[] | undefined, rounds: LoadedRound[]): string | null {
+  return planRounds?.at(-1)?.id ?? rounds.at(-1)?.id ?? null;
+}
+
+function selectRoundItems(
+  items: Item[],
+  planRounds: ExecRound[] | undefined,
+  requestedId: string | null,
+): { selected: LoadedRound | null; selectedIsCurrent: boolean; partialStartTs: number | null } {
+  const currentId = lastTurnId(planRounds, loadedRounds(items));
+  const selectedId = requestedId ?? currentId;
+  const selectedIsCurrent = selectedId !== null && selectedId === currentId;
+  const userIdx = selectedId === null ? -1 : items.findIndex((item) => item.kind === "user" && item.id === selectedId);
+  // userIdx < 0 且选的是当前轮：起点 user 还在未载入的 head 里，从最后一条已载入 user 之后取起。
+  const from = userIdx >= 0 ? userIdx : selectedIsCurrent ? lastUserIndex(items) + 1 : -1;
+  if (from < 0) return { selected: null, selectedIsCurrent: false, partialStartTs: null };
+  const nextUser = items.findIndex((item, index) => index > from && item.kind === "user");
+  const selectedItems = items.slice(from, nextUser >= 0 ? nextUser : undefined);
+  const partialStartTs = userIdx >= 0 ? null : (selectedItems.map(timeOf).find((at) => at !== null) ?? null);
+  return { selected: { id: selectedId ?? "", items: selectedItems }, selectedIsCurrent, partialStartTs };
+}
+
 /** Derive the now card and reverse-chronological steps from loaded transcript items only. */
 export function execView(input: ExecViewInput): ExecViewModel {
   const rounds = loadedRounds(input.items);
-  const roundOptions = rounds.map((round, index) => ({ id: round.id, ordinal: index + 1 }));
-  const currentRound = rounds.at(-1) ?? null;
-  const selected = rounds.find((round) => round.id === input.selectedRound) ?? currentRound;
-  const selectedIsCurrent = selected !== null && selected.id === currentRound?.id;
+  const roundOptions = (
+    input.planRounds?.length ? input.planRounds : rounds.map((round, index) => ({ id: round.id, ordinal: index + 1 }))
+  ).map((round) => ({ id: round.id, ordinal: round.ordinal }));
+  const { selected, selectedIsCurrent, partialStartTs } = selectRoundItems(
+    input.items,
+    input.planRounds,
+    input.selectedRound,
+  );
   const selectedItems = selected?.items ?? [];
   const planAtStart = planAtRoundStart(rounds, selected);
   const sawTodoSnapshot = rounds.some((round) =>
@@ -542,6 +578,7 @@ export function execView(input: ExecViewInput): ExecViewModel {
     selectedIsCurrent,
     input.phase,
     input.now,
+    partialStartTs,
     input.stats ?? null,
     selected ? input.roundStats?.[selected.id] : undefined,
     input.childRuns ?? [],

@@ -709,3 +709,72 @@ test("#357: an idle current plan with many tool calls since its last update is f
     null,
   );
 });
+
+test("current round tail without its user message still shows live plan, now card and steps", () => {
+  const livePlan = {
+    listedRound: "u9",
+    tasks: [
+      { id: 1, subject: "已完成", status: "completed" },
+      { id: 2, subject: "正在做", status: "in_progress" },
+    ],
+  };
+  // hydratedReset 只同步画最后 60 条：这一轮太长，tail 里一条 user 消息都没有，u9 还在未载入的 head 里。
+  const tailItems = [
+    assistant("a1", "2025-01-01T00:05:01Z"),
+    tool("t1", "2025-01-01T00:05:02Z", "ok"),
+    { ...tool("todo-tail", "2025-01-01T00:05:03Z", "ok"), name: "todo", plan: livePlan },
+    tool("t2", "2025-01-01T00:05:04Z", "ok"),
+  ];
+  const view = execView({
+    ...base,
+    items: tailItems,
+    phase: "waiting",
+    plan: livePlan,
+    planRounds: [
+      { id: "u8", ordinal: 1 },
+      { id: "u9", ordinal: 2 },
+    ],
+  });
+
+  assert.equal(view.selectedRound, "u9");
+  assert.equal(view.plan?.done, 1);
+  assert.equal(view.plan?.total, 2);
+  assert.equal(view.now.kind, "waiting");
+  assert.deepEqual(
+    view.timeline.map((row) => row.id),
+    ["t2", "t1"],
+  );
+  assert.equal(view.metrics.toolCount, 2);
+
+  // 显式回看已载入的历史轮 u8：仍只看 u8 自己的步骤；切回当前轮 u9（u9 的 user 在 tail 里）时只看 u9。
+  const mixedItems = [
+    user("u8", "2025-01-01T00:00:00Z"),
+    tool("u8-tool", "2025-01-01T00:01:00Z", "ok"),
+    user("u9", "2025-01-01T00:05:00Z"),
+    ...tailItems,
+  ];
+  const rounds = [
+    { id: "u8", ordinal: 1 },
+    { id: "u9", ordinal: 2 },
+  ];
+  const backToU8 = execView({
+    ...base,
+    items: mixedItems,
+    phase: "waiting",
+    selectedRound: "u8",
+    plan: livePlan,
+    planRounds: rounds,
+  });
+  assert.equal(backToU8.selectedRound, "u8");
+  assert.deepEqual(
+    backToU8.timeline.map((row) => row.id),
+    ["u8-tool"],
+  );
+
+  const backToCurrent = execView({ ...base, items: mixedItems, phase: "waiting", plan: livePlan, planRounds: rounds });
+  assert.equal(backToCurrent.selectedRound, "u9");
+  assert.deepEqual(
+    backToCurrent.timeline.map((row) => row.id),
+    ["t2", "t1"],
+  );
+});
