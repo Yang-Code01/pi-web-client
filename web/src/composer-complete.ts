@@ -4,7 +4,7 @@
  * 从 app.ts 拆出（docs/PLAN-app-split.md 第 3 阶段）。只搬代码不改逻辑：对 App 的依赖都在 `ComposerCompleteHost` 里。
  */
 import { tr } from "./i18n/index.ts";
-import { atSpan, type CommandItem, filterCommands, PANEL_COMMANDS, slashSpan } from "./commands.ts";
+import { atSpan, type CommandItem, fileCompleteItems, filterCommands, PANEL_COMMANDS, slashSpan } from "./commands.ts";
 import { markSurface } from "./modal.ts";
 import { createEl as el } from "./chat.ts";
 import { type SessionState } from "./types.ts";
@@ -121,7 +121,7 @@ export class ComposerComplete {
         .then((r) => r.json())
         .then((out: { files?: string[] }) => {
           if (seq !== this.fileQuerySeq || this.complete?.mode !== "file" || this.host.currentId !== sessionId) return;
-          const items = (out.files ?? []).map((f) => ({ insert: `@${f} `, label: f, tag: tr("文件") }));
+          const items = fileCompleteItems(out.files ?? [], tr("文件"));
           this.show("file", start, end, query, items);
         })
         .catch(() => {
@@ -222,9 +222,11 @@ export class ComposerComplete {
       return true;
     }
     if ((ev.key === "Enter" && !ev.shiftKey && !ev.altKey) || ev.key === "Tab") {
-      // Already typed out in full: Enter sends instead of completing to the same text.
+      // Already typed out in full: Enter sends instead of completing to the same text
+      // (`@src/a.ts` also counts as typed for file rows, whose insert omits the `@`).
       const typed = this.host.textarea?.value.slice(c.start, c.end).trim() ?? "";
-      if (ev.key === "Enter" && typed === c.items[c.sel]?.insert.trim()) {
+      const target = c.items[c.sel]?.insert.trim() ?? "";
+      if (ev.key === "Enter" && target && (typed === target || (c.mode === "file" && typed === `@${target}`))) {
         this.close();
         return false;
       }

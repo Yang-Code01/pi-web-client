@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan } from "../src/commands.ts";
+import { atSpan, fileCompleteItems, filterCommands, PANEL_COMMANDS, slashSpan } from "../src/commands.ts";
 
 const cmd = (name, desc = "", tag = "技能") => ({ insert: `/${name} `, label: `/${name}`, desc, tag });
 const labels = (items) => items.map((x) => x.label);
@@ -164,7 +164,18 @@ test("斜杠命令只认行首：正文中间的 / 不弹补全", () => {
 
 test("@ 文件同样只替换到光标：@ 后面已有的字不被吃掉", () => {
   assert.deepEqual(atSpan("@src/ap 后面", 7), { start: 0, end: 7, query: "src/ap" });
-  assert.equal(applyPick("@src/ap 后面", atSpan("@src/ap 后面", 7), "@src/app.ts "), "@src/app.ts 后面");
+  assert.equal(applyPick("@src/ap 后面", atSpan("@src/ap 后面", 7), "src/app.ts "), "src/app.ts 后面");
   assert.deepEqual(atSpan("看看 @src/ap", 10), { start: 3, end: 10, query: "src/ap" });
   assert.equal(atSpan("看看src/ap", 8), null);
+});
+
+test("@ 文件候选插入纯路径不带 @（pi 1.11 文件工具不再剥前导 @）", () => {
+  const items = fileCompleteItems(["src/app.ts", "@types/node/index.d.ts"], "文件");
+  assert.deepEqual(items, [
+    { insert: "src/app.ts ", label: "src/app.ts", tag: "文件" },
+    { insert: "@types/node/index.d.ts ", label: "@types/node/index.d.ts", tag: "文件" },
+  ]);
+  // 采纳时把触发用的 `@` 一起替换掉；本身叫 `@types/...` 的文件仍保留名字里的 `@`。
+  assert.equal(applyPick("看看 @src/ap", atSpan("看看 @src/ap", 10), items[0].insert), "看看 src/app.ts ");
+  assert.equal(applyPick("@typ", atSpan("@typ", 4), items[1].insert), "@types/node/index.d.ts ");
 });
