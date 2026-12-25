@@ -161,3 +161,8 @@ node .pi/skills/pi-web-client-test-dev/bin/env.mjs stop --id t1 # 或 --all
 ```
 
 技能在 `.pi/skills/pi-web-e2e-test/`，带 `disable-model-invocation: true`，只有这一个入口（不再配同名 `/` 命令，D383），手动敲 `/skill:pi-web-e2e-test` 后面跟 bug 描述或变更说明，可附额外要求。bug 产物是 `<描述>bug.html`（现象 / 原因 / 复现手顺 / 修改方案），change 产物是 `<描述>变更.html`（结论表 + 每条用例的改前/改后双视频 + 同步播放）。视频 H.264 + AAC，点击有红框、按键有键帽、瞬时 bug 自动慢放；产物默认写主检出的 `.scratch/e2e/`，跑完自动停隔离环境、删 before worktree。用法与用例 API 见该目录的 `SKILL.md`，写法见 `references/writing-cases.md`。
+
+## Copilot 多账号
+
+- `npm run test:copilot-accounts`：跑 `bridge/tests/copilot-accounts-unit.mjs`。
+- 端到端：`npm run build:bridge && npm run build:web && node probes/copilot-accounts.mjs`（隔离 bridge + 本地 mock GitHub API）。

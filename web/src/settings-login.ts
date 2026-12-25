@@ -12,6 +12,7 @@ import { type ServerFrameType } from "./frames.ts";
 import { type SettingsTab } from "./settings-view.ts";
 import { LocalModelSheet } from "./local-model-sheet.ts";
 import { ProviderShareSheet } from "./provider-share-sheet.ts";
+import { CopilotAccountsDialog } from "./copilot-accounts-dialog.ts";
 
 interface AuthProvider {
   id: string;
@@ -56,6 +57,7 @@ export class LoginPage {
   private readonly host: LoginHost;
   private readonly localSheet: LocalModelSheet;
   private readonly shareSheet: ProviderShareSheet;
+  readonly copilotAccounts: CopilotAccountsDialog;
   private lastConsole: HTMLElement | null = null;
 
   constructor(host: LoginHost) {
@@ -69,12 +71,23 @@ export class LoginPage {
       mountTarget: () => this.lastConsole,
     });
     this.shareSheet = new ProviderShareSheet({ mountTarget: () => this.lastConsole });
+    this.copilotAccounts = new CopilotAccountsDialog({
+      send: (msg) => this.host.send(msg),
+      act: (run) => this.host.act(run),
+      flash: (text, bad) => this.host.flashSettings(text, bad),
+      currentProvider: () => this.sessionProvider,
+      currentSessionId: () => this.sessionId,
+    });
   }
 
   /** #27 the 登录 tab: providers as pi sees them, a filter, and the login running right now. */
   authProviders: AuthProvider[] | null = null;
 
   authFilter = "";
+
+  /** 当前订阅会话的 provider（顺路从 session 帧观察，不改 App 的一行代码）。 */
+  private sessionProvider: string | null = null;
+  private sessionId: string | null = null;
 
   private login: {
     loginId: string | null;
@@ -225,7 +238,12 @@ export class LoginPage {
     addLocal.type = "button";
     addLocal.onclick = () => this.localSheet.openCreate("ollama");
     const tools = el("div", "lm-login-tools");
-    tools.append(filter, addLocal);
+    const copilotBtn = el("button", "btn", "GitHub Copilot");
+    copilotBtn.type = "button";
+    copilotBtn.dataset.testid = "open-copilot-accounts";
+    copilotBtn.title = tr("管理多个 GitHub Copilot 账号并查看额度");
+    copilotBtn.onclick = () => this.copilotAccounts.open();
+    tools.append(filter, addLocal, copilotBtn);
     const list = el("div", "login-list");
     const paintList = () => {
       list.replaceChildren();
@@ -299,6 +317,18 @@ export class LoginPage {
     this.shareSheet.render();
   }
 
+  private noteSessionFrame(msg: Record<string, unknown>): void {
+    const st = (msg.state ?? msg.session) as { id?: unknown; provider?: unknown } | undefined;
+    const id = typeof st?.id === "string" ? st.id : typeof msg.sessionId === "string" ? msg.sessionId : null;
+    if (msg.type === "session") {
+      this.sessionId = id;
+      this.sessionProvider = typeof st?.provider === "string" ? st.provider : null;
+    } else if (id && (this.sessionId === id || this.sessionId === null) && typeof st?.provider === "string") {
+      this.sessionId = id;
+      this.sessionProvider = st.provider;
+    }
+  }
+
   private answer(value: string): void {
     const run = this.login;
     const p = run?.prompt;
@@ -309,18 +339,25 @@ export class LoginPage {
   }
 
   /** `auth.*` / `customProvider.*` 帧：提供方清单、登录流程与本地模型管理。 */
-  handleMsg(msg: any): boolean {
-    if (this.localSheet.handleMsg(msg as Record<string, unknown>)) return true;
+  handleMsg(raw: unknown): boolean {
+    if (!raw || typeof raw !== "object") return false;
+    const msg = raw as Record<string, unknown>;
+    if (this.copilotAccounts.handleMsg(msg)) return true;
+    if (msg.type === "session" || msg.type === "session.state") {
+      this.noteSessionFrame(msg);
+      return false;
+    }
+    if (this.localSheet.handleMsg(msg)) return true;
     switch (msg.type as ServerFrameType) {
       case "auth.providers":
-        this.authProviders = Array.isArray(msg.providers) ? msg.providers : [];
+        this.authProviders = Array.isArray(msg.providers) ? (msg.providers as AuthProvider[]) : [];
         if (this.host.sheetKind === "settings" && this.host.settingsTab === "login") this.host.paintSettings();
         break;
       case "auth.started":
         this.login = {
-          loginId: String(msg.loginId),
-          provider: String(msg.provider),
-          method: String(msg.method),
+          loginId: typeof msg.loginId === "string" ? msg.loginId : "",
+          provider: typeof msg.provider === "string" ? msg.provider : "",
+          method: typeof msg.method === "string" ? msg.method : "",
           events: [],
           prompt: null,
           result: null,
@@ -348,10 +385,11 @@ export class LoginPage {
           this.login.ok = Boolean(msg.ok);
           this.login.result = msg.ok
             ? tr("已登录 {p1}，凭据由 pi 存进 auth.json。正在运行的会话「重新加载」后用上新凭据。", {
-                p1: msg.provider,
+                p1: typeof msg.provider === "string" ? msg.provider : "",
               })
-            : tr("没有登录成功：{p1}", { p1: msg.error ?? "未知原因" });
-        } else if (!msg.ok && msg.error) this.host.flashSettings(String(msg.error), true);
+            : tr("没有登录成功：{p1}", { p1: typeof msg.error === "string" ? msg.error : "未知原因" });
+        } else if (!msg.ok && msg.error)
+          this.host.flashSettings(typeof msg.error === "string" ? msg.error : "操作失败", true);
         this.paintIfOpen();
         break;
       default:

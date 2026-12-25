@@ -7643,4 +7643,74 @@ export const en: Dict = {
     "This configuration has headers that will be sent verbatim (they may contain other tokens).",
   "定义里的 headers 等额外字段会原样带出（headers 可能包含其他令牌），导入前请确认。":
     "Extra fields such as headers are carried over verbatim (headers may contain other tokens); review before importing.",
+
+  // 设置 → 登录 → GitHub Copilot 多账号管理
+  "GitHub Copilot 多账号管理": "GitHub Copilot Accounts",
+  "管理 pi 官方 github-copilot 凭据；切换后下一轮请求即生效（仅影响使用官方 Copilot 模型的会话）":
+    "Manage pi official github-copilot credentials; takes effect on the next request (only affects sessions using official Copilot models)",
+  全部刷新额度: "Refresh All Quotas",
+  "凭据只保存在本机 bridge 状态目录与 pi 的 auth.json，界面不回显 token。":
+    "Credentials are stored only in the local bridge state directory and pi auth.json. Tokens are never shown here.",
+  发起登录失败: "Failed to start sign-in",
+  "已更新 {p1} 的授权凭据": "Updated credentials for {p1}",
+  "已把 {p1} 加入账号池（尚未切换当前账号）": "Added {p1} to the account pool (current account unchanged)",
+  登录未完成: "Sign-in was not completed",
+  已从账号池移除: "Removed from the account pool",
+  "已导入当前 auth.json 凭据": "Imported current auth.json credentials",
+  "已导入 token": "Token imported",
+  "已切换为 {p1}，下一轮请求生效（对正在运行的官方 Copilot 会话也立即生效）":
+    "Switched to {p1}; takes effect on the next request (immediately for running official Copilot sessions too)",
+  "已把当前凭据切换为 {p1}。注意：当前会话用的模型不是官方 github-copilot（{p2}），不会走这份凭据。":
+    "Switched credential to {p1}. Note: the current session model is not official github-copilot ({p2}), so it won't use this credential.",
+  "当前 auth.json 里已登录一个 Copilot 账号，但还没收进多账号池。导入后可在此快速切回。":
+    "A Copilot account is signed in auth.json but is not in the pool yet. Import it to switch back quickly here.",
+  导入当前凭据: "Import Current Credentials",
+  "共 {p1} 个账号 · 当前生效：{p2}": "{p1} accounts · Active: {p2}",
+  未匹配池内账号: "No pool account matched",
+  "正在刷新…": "Refreshing…",
+  "正在读取账号池…": "Loading account pool…",
+  "还没有账号。可在上方通过 OAuth 登录、粘贴 token，或在登录官方 Copilot 后点「导入当前凭据」。":
+    'No accounts yet. Sign in via OAuth, paste a token above, or sign in to official Copilot first and click "Import Current Credentials".',
+  "OAuth 登录新账号": "Sign in via OAuth",
+  "正在获取设备码…": "Requesting device code…",
+  "收起粘贴 token": "Hide Token Paste",
+  "粘贴 token": "Paste Token",
+  收起企业版域名: "Hide Enterprise Domain",
+  "企业版域名（可选）": "Enterprise Domain (optional)",
+  "GitHub Enterprise 域名，留空 = github.com（如 company.ghe.com）":
+    "GitHub Enterprise domain; blank = github.com (e.g. company.ghe.com)",
+  "下次 OAuth 登录生效": "Used on the next OAuth sign-in",
+  导入: "Import",
+  "{p1} 重新授权中，设备码：": "Re-authorizing {p1}. Device code:",
+  "请打开验证页并输入设备码：": "Open the verification page and enter the device code:",
+  已复制设备码: "Device code copied",
+  "打开 GitHub 验证页": "Open GitHub Verification Page",
+  "{p1} 秒后过期": "Expires in {p1}s",
+  "套餐：{p1}": "Plan: {p1}",
+  "上次切换：{p1}": "Last switched: {p1}",
+  已加入账号池: "Added to pool",
+  刷新此账号额度: "Refresh this account's quota",
+  已在使用: "Active",
+  重新授权: "Re-authorize",
+  "通过 OAuth 重新给这个账号授权（覆盖这张卡的凭据）":
+    "Re-authorize this account via OAuth (overwrites credentials on this card)",
+  "换 token": "Change Token",
+  "粘贴新 token 覆盖这张卡": "Paste a new token to overwrite this card",
+  "粘贴新的 GitHub token 覆盖此卡": "Paste a new GitHub token to overwrite this card",
+  "{p1} 是当前正在生效的凭据。从池里移除并同时清掉 auth.json 中的 github-copilot 凭据？":
+    "{p1} is the active credential. Remove it from the pool and also clear github-copilot in auth.json?",
+  只从池移除: "Remove from Pool Only",
+  确认移除并登出: "Remove and Sign Out",
+  "正在查询额度…": "Checking quota…",
+  尚未查询额度: "Quota not queried yet",
+  额度不限: "Unlimited quota",
+  "剩余 {p1}%": "{p1}% remaining",
+  "超额已用 {p1}": "Overage used: {p1}",
+  允许超额: "Overage allowed",
+  "重置 {p1}": "Resets {p1}",
+  暂无额度信息: "No quota data",
+  "管理多个 GitHub Copilot 账号并查看额度": "Manage multiple GitHub Copilot accounts and view their quotas",
+  "口令验证已过期，刚才的操作没有执行，请重试":
+    "Passphrase verification expired. The action was not run; please try again.",
+  "操作超时或口令验证已取消，请重试": "Operation timed out or passphrase verification was cancelled. Please try again.",
 };

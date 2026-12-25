@@ -265,7 +265,7 @@ function thinkingFixBlock(view: AcpDelegateView, page: AcpDelegateSection, locke
   box.append(upstream);
 
   const value = view.neverPreserveRecentTools;
-  const applied = value !== null && value.length === 0;
+  const applied = value?.length === 0;
   const status =
     value === null
       ? tr("现在：未应用（用 billion-context 的默认）")

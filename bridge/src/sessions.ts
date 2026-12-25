@@ -1811,7 +1811,7 @@ export class Session extends EventEmitter {
    * 把 copilot 请求的 `usage.cost × 100` 加成积分；账号额度另由 `refreshCopilotAccount` 拉。
    * 其它 provider 的会话也走这里，`hasCopilot` 为 false 前端就不显示。
    */
-  async refreshCopilot(): Promise<void> {
+  async refreshCopilot(force = false): Promise<void> {
     const file = this.state.file;
     if (!file) return;
     try {
@@ -1825,7 +1825,7 @@ export class Session extends EventEmitter {
       const view: CopilotView = this.copilotTally.read(file);
       this.emitCopilot(view);
       // 30 秒内不重复问 GitHub（决策 23）；额度是装饰，拉不到就不拉。
-      if (view.hasCopilot && Date.now() - this.copilotAccountAt > 30_000) void this.refreshCopilotAccount();
+      if (view.hasCopilot && (force || Date.now() - this.copilotAccountAt > 30_000)) void this.refreshCopilotAccount();
     } catch {
       /* 积分是装饰：读不到就当没有，不要影响对话 */
     }

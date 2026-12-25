@@ -204,6 +204,7 @@ import { marketPublish, type PublishInput } from "./market-lan.ts";
 import { handleMarketFrame } from "./market-ws.ts";
 import { createWriteLock } from "./writelock.ts";
 import { handleProviderFrame } from "./custom-providers.ts";
+import { createCopilotAccountsBridge } from "./copilot-accounts.ts";
 import { cancel as cancelLogin } from "./pilogin.ts";
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
@@ -3626,8 +3627,17 @@ async function main(): Promise<void> {
      */
     void sessions.refreshWorkspaces();
 
+    const copilotAccounts = createCopilotAccountsBridge({
+      cli: pi.cli,
+      broadcast: (m) => broadcast(m),
+      log,
+      sessionRefresh: (id) => {
+        void sessions.get(id)?.refreshCopilot();
+      },
+    });
     // A login waiting on this page's answers (or an OAuth callback server) must not outlive it.
     ws.on("close", () => {
+      copilotAccounts.pool.cancelOAuthForOwner(ws);
       stopChildWatches();
       dropClient(ws);
       // 这条链接上还没回执的投递再也不会有人接：结算成 no-ack，别把 HTTP 请求挂到超时。
@@ -3675,6 +3685,11 @@ async function main(): Promise<void> {
             refreshCatalog,
             syncModelsWatch: () => catalogHub.syncWatch(),
           }))
+        )
+          return;
+        if (
+          mType.startsWith("copilotAccounts.") &&
+          (await copilotAccounts.handle(mType, msg as Record<string, unknown>, ws, send, requireStepUp))
         )
           return;
         if (
