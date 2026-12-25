@@ -77,6 +77,15 @@ export function atSpan(text: string, caret: number): CompleteSpan | null {
   return { start: caret - m[1].length - 1, end: caret, query: m[1] };
 }
 
+/**
+ * `@` 文件候选插入纯路径（不带 `@`），与 pi 1.11 编辑器一致（#12758）：
+ * pi 1.11 的文件工具不再剥路径开头的 `@`（`@src/a.ts` 会被当成真实文件名而 ENOENT），
+ * 所以采纳候选时要把 `@` 连同查询词一起换成路径本身。
+ */
+export function fileCompleteItems(files: readonly string[], tag: string): CommandItem[] {
+  return files.map((f) => ({ insert: `${f} `, label: f, tag }));
+}
+
 export function filterCommands(all: CommandItem[], query: string): CommandItem[] {
   const q = query.toLowerCase();
   if (!q) return all.slice(0, MAX_ITEMS);
