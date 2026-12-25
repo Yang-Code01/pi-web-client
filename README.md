@@ -97,6 +97,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[内网通](docs/features/peer.md)** —— 局域网里的人也在同一扇窗里：发现、通讯录、1:1 与群、传文件、@ 人与表情、给自己发东西、语音通话与共享屏幕，以及一张能坐下的牌桌。**明文 HTTP、没有签名**，是熟人之间的通道。
 - **[中八 3D](docs/features/billiards.md)** —— 内网通游戏页里与斗地主并列的 Three.js 中式八球：单机三档 AI / 自由练习台，也能在聊天里邀请好友联机；自研 3D 台球物理、完整中八规则、离线 CC0 贴图与音效。
 - **[铁幕黄昏](docs/features/iron-dusk.md)** —— 游戏页第三个页签：Three.js 第一人称射击，废弃工业小镇、四把枪械与手雷、波次敌人和连杀奖励；一局制，阵亡结算并记本地最佳，离线单文件页装在同源 iframe 里。
+- **[TK27 联机](docs/features/tk27.md)** —— 游戏页第四个页签：把 TK27 原版 FPS 网页客户端接进内网通，房主 peer 进程内跑原版物理与二进制快照协议的权威房间服务器（120Hz tick / 60Hz 快照），局域网好友直接进房联机。
 - **[会话分享](docs/features/session-share.md)** —— `/sent-chat-to-someone` 把当前分支打包成会话护照，发给内网通好友；对方可只读预览，再选自己的目录 fork 出一条带完整上下文的新会话。
 - **[GitHub Copilot 多账号](docs/features/copilot-accounts.md)** —— 设置 → 登录旁「GitHub Copilot」弹窗管理多个官方 `github-copilot` OAuth 凭据（OAuth 设备码 / 粘贴 token / 导入当前），一键切号下一轮请求即生效，查看各号 AI 积分额度。
 - **[模型配置分享](docs/features/provider-share.md)** —— 设置 → 登录·凭据里把某个 provider 模型配置（可选附带明文 API key）发给内网通好友或群；对方看摘要卡与明文预览，再一键导入自己的 `models.json` / `auth.json`（同名可改名或覆盖，不带 key 时保留本机原 key）。

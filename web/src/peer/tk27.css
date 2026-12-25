@@ -1,0 +1,235 @@
+/* TK27 联机：内网通游戏页第四个页签。
+   游戏本体来自房主 peer 提供的原版网页（iframe 隔离），这里只管大厅与固定层布局。 */
+
+.tk27-root {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.tk27-root[hidden],
+.tk27-root [hidden] {
+  display: none;
+}
+
+.tk27-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.tk27-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.tk27-status {
+  flex: 1;
+  font-size: 12px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk27-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+
+.tk27-btn:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.tk27-btn.pri {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.tk27-btn.pri:hover {
+  background: var(--accent);
+}
+
+.tk27-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tk27-lobby {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tk27-create {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tk27-create-head {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tk27-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tk27-select,
+.tk27-input {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.tk27-input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.tk27-create-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tk27-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 10px;
+}
+
+.tk27-empty {
+  grid-column: 1 / -1;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.tk27-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease);
+}
+
+.tk27-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--mac-shadow-panel);
+}
+
+.tk27-card-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tk27-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk27-card-sub {
+  font-size: 12px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk27-card-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tk27-badge {
+  font-size: 11px;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.tk27-badge.local {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+}
+
+.tk27-count {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tk27-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.6;
+}
+
+.tk27-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tk27-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: block;
+  border: 0;
+  background: var(--bg);
+}

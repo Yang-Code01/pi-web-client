@@ -12409,3 +12409,20 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `probes/win-zoom-from-source.mjs` 扩到 18 项（新增 svg/path 触发源、中途关开关不重播、`.mac-leaving` 面板触发源、体挂 body `.st-console` zoom 1.5 第 0 帧误差 0.18px、dock 源点动画、源点窗关开关后退场仍走 `mac-window-src-out`、`.win-moved` 窗保持原地淡入）全过；`node probes/dialog-zoom-switch.mjs`；`web/tests/win-motion-unit.mjs`；根 `npm run typecheck` / `npm run lint` / `npm run format:check` / `npm run size-budget`。
 
+
+## D637 TK27 接入内网通：原版网页客户端 + peer 进程内自研权威房间服务器
+
+**问题。** 用户想把 `https://rxnd.de/tk27/` 这款多人在线 FPS 接进内网通游戏页。调查结论：TK27 是纯原生 ES Module + Three.js 网页游戏，物理/弹道/骨骼命中（`src/sim`）与二进制快照协议（`src/net/proto.js`）都是纯 JS 可在 Node 运行，但其官方联机走 `rxnd` 账号票据（`welcome` 带 `rxnd` 字段会开启 `laneProof`）、公网房间服与 `?party` 强制合房；直接 iframe 官方站点无法让局域网同事互见，且跨源受限。
+
+**决定。**
+1. **客户端用原版网页 + 本机 peer 分发**：peer 在 `/tk27/` 下提供上游 `index.html` 与静态文件（磁盘缓存 + 首次回源 `rxnd.de`，剥离 `v-<hash>/` 前缀共享缓存），在 `<head>` 最前注入同步 `lan-boot.js`：包装 `WebSocket` 给 `/tk27/ws` 带 `?room=`，写 `localStorage['tk27']` 的昵称/模式/地图，自动点 `#menu button.go` 进房并收起菜单。`/hub/profiles/game.mjs` 本地桩返回 `null` 身份，`welcome` 不带 `rxnd`。
+2. **服务端自研但跑原版模拟与编码**：在 peer 进程内用零依赖 RFC6455 WS 服务端 + 动态 import 缓存目录里的原版 `src/sim/*` 与 `src/net/proto.js`，按 120Hz 固定步长跑 `playTick` 与 `fly` 弹道、60Hz 发 `encodeSnap` 快照（每条 lane 用自己的差分基线 `wire()`），支持 `hello`/`lane`/`bye`/`class`、门玻璃同步、回合重置与 15 秒断线重连宽限。
+3. **发现与流量路径**：本机 peer 用 `discovery.online()` 并发拉各在线 peer 的 `/tk27/api/rooms` 汇总成 `/tk27/api/discover`（远端房间的 host/port 取自 `discovery` 记录而非自报字段），桥只加 `/api/peer/tk27/*` 三个回环转发端点（discover/open/close）；浏览器 iframe 直连房主 peer 的 `http://<host>:<peerPort>/tk27/` 与 `ws://.../tk27/ws`。
+4. **前端挂法与切页签**：`Tk27Panel` 复用 `FpsPanel` 的 body 固定层模式（不放进 `tabBody`，切页签只 `hidden` 不销毁 iframe，避免重连重载），大厅用现有 `game.css` 同款 token 与 mac 规范（新增 `tk27.css`），文案走 `tr()`。
+5. **不引入新环境变量**：缓存目录固定为 peer `stateDir()/tk27-cache`，复用 peer 监听端口与既有鉴权边界（开房/关房仅回环）。
+
+**代价 / 可改。** 上游前端版本更新时已有缓存不会自动跟进（删 `tk27-cache` 立即刷新）；一期只开放 Switchyard / Monteluna 与 ffa/tdm/climb，不含爆破/大逃杀/载具交通；`#rxnd-party` 模式不用（它强制 `MLIST[0]` 与 ffa）。
+
+**实测修正。** 出生点不能从高空 40m 打 ray（会全落在屋顶），改按 `meta.top(z)` 上限 + `s.ground` 落地校验 + 8 向净空 ≥16m 筛地面点；指针锁定在 iframe canvas 期间外层页签收不到点击，`setActive(false)` / `leaveRoom` 主动 `exitPointerLock()` 并在大厅提示先按 Esc。
+
+**验证。** `peer/test/tk27.test.ts`（WS 帧、index 改写、120Hz 移动对账、双人击杀重生、真实 HTTP upgrade）；`probes/tk27.mjs` 在隔离测试环境用两个独立浏览器上下文实测同房间互见与切页签保持连接；根 `npm run typecheck` / eslint / prettier。
