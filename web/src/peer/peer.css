@@ -5267,3 +5267,118 @@ label.group-row {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+
+/* 模型配置分享卡（providerShare）：摘要卡 + 预览 / 导入弹层 */
+.pscard {
+  width: 340px;
+}
+.nchip.psc-ok {
+  color: var(--ok);
+  border-color: var(--ok-dim);
+}
+.nchip.psc-info {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+}
+.psc-id {
+  margin-left: 6px;
+  color: var(--dim);
+  font: 11px var(--mono);
+}
+.psc-url {
+  padding: 0 12px 3px;
+  color: var(--dim);
+  font-size: 11px;
+  word-break: break-all;
+}
+.psc-meta {
+  padding: 0 12px 9px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.modal.psc-peek,
+.modal.psc-import {
+  width: min(700px, calc(var(--vw1) * 92));
+}
+.modal.psc-peek footer .grow,
+.modal.psc-import footer .grow {
+  flex: 1;
+}
+.psc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.psc-kvs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.psc-kv {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12px;
+}
+.psc-kv__k {
+  color: var(--dim);
+}
+.psc-kv__v {
+  word-break: break-all;
+}
+.psc-sec {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.psc-json {
+  max-height: 300px;
+  padding: 10px;
+  margin: 0;
+  overflow: auto;
+  color: var(--text);
+  font: 11px/1.55 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--sunken);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+}
+.psc-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+.psc-warn {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--warn);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-dim);
+  border-radius: 8px;
+}
+.psc-warn[hidden] {
+  display: none;
+}
+.psc-field,
+.psc-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.psc-input {
+  width: 100%;
+}
+.psc-ow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+.psc-loading {
+  padding: 14px;
+  font-size: 12px;
+  color: var(--dim);
+  text-align: center;
+}

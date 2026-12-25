@@ -98,6 +98,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[中八 3D](docs/features/billiards.md)** —— 内网通游戏页里与斗地主并列的 Three.js 中式八球：单机三档 AI / 自由练习台，也能在聊天里邀请好友联机；自研 3D 台球物理、完整中八规则、离线 CC0 贴图与音效。
 - **[铁幕黄昏](docs/features/iron-dusk.md)** —— 游戏页第三个页签：Three.js 第一人称射击，废弃工业小镇、四把枪械与手雷、波次敌人和连杀奖励；一局制，阵亡结算并记本地最佳，离线单文件页装在同源 iframe 里。
 - **[会话分享](docs/features/session-share.md)** —— `/sent-chat-to-someone` 把当前分支打包成会话护照，发给内网通好友；对方可只读预览，再选自己的目录 fork 出一条带完整上下文的新会话。
+- **[模型配置分享](docs/features/provider-share.md)** —— 设置 → 登录·凭据里把某个 provider 模型配置（可选附带明文 API key）发给内网通好友或群；对方看摘要卡与明文预览，再一键导入自己的 `models.json` / `auth.json`（同名可改名或覆盖，不带 key 时保留本机原 key）。
 
 ## 边界与安全
 

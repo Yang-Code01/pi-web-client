@@ -39,11 +39,11 @@ import { peerFileUrl } from "./file-url.ts";
 import { sizeOf } from "../ui-util.ts";
 import {
   claimedByShare,
-  sessionShareCard,
-  sessionShareOf,
+  shareCard,
+  shareCardOf,
   type SessionShareCardHost,
   type SessionShareInfo,
-} from "./session-share-card.ts";
+} from "./share-card.ts";
 import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";
@@ -2685,7 +2685,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   }
   // #994：这张分享卡的文件消息由卡片认领，不再单独画一个文件气泡。
   if (e.kind === "file" && claimedByShare(e.id, S.msgs)) return h("div", "share-file-claimed");
-  const share = sessionShareOf(e);
+  const share = shareCardOf(e);
   const msg = h("div", `msg${mine ? " mine" : ""}${e.announce ? " announce" : ""}`);
   msg.dataset.id = e.id;
   const who = nameOf(e.from.nodeId, e.from.nickname);
@@ -2715,7 +2715,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (share) {
-    box.append(sessionShareCard(e, t, mine, sessionShareHost));
+    box.append(shareCard(e, t, mine, sessionShareHost));
   } else if (e.kind === "mixed" && e.parts) {
     box.append(mixedCardNode(e, mine, mixedHost));
   } else if (e.kind === "file" && e.file && picKind(e)) {

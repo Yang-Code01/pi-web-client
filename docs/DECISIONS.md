@@ -12327,19 +12327,34 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/scratch-shot-picker.mjs`（修复前 `FAIL …闪动：65/285 帧`、修复后 `ok 鼠标在提示词行间移动不闪动（61 帧采样）`）；`npm run test:scratch-shot`；`npm run typecheck`。
 
-## D630 Dialog「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，默认关 + 工作区开关）
+## D630 模型配置分享（内网通 `providerShare` 卡片）：可选附带 key 默认关、完整定义原样带、导入确认改名/覆盖、保留本机 key
 
-**问题。** 用户希望项目的弹出 Dialog 有统一、像 macOS 那样的「打开会弹一下的缩放」。做了 5 方案对比原型（`prototype/dialog-motion` 分支：线上现状下落回弹 / A 原地弹性缩放 / B Alert 紧弹 / C 贴顶舒展 / D 从按钮长出），用户选定 **D（从触发按钮长出）**，随后明确：**作为新增功能默认关闭，开关放在 设置 → 外观 → 工作区**。
+**问题。** 「设置 → 登录·凭据」里配了很多内部模型 provider，同事之间想直接复用一份配置，不想手抄 baseUrl / 模型清单 / key。需要一个分享按钮、内网通卡片、预览与一键导入；key 与 headers 都是敏感信息，不能默认送出去。
 
-**决定（默认关 + 工作区开关）。**
-- **偏好字段与开关**：`Prefs.dialogZoom`（boolean，**默认 `false`**，存 `pi.prefs`）。开关行「弹窗从触发按钮弹出」放在 设置 → 外观 → 工作区（`display-sheet.ts` 的 `layoutPanel`），该子页顶部卡片同步显示「弹窗缩放动效：开 / 关」。
-- **开关下发**：`paintDialogZoom(on)`（在 `theme.ts`）往 `<html>` 写 `data-dialog-zoom="1" | "0"`。`bootTheme()` 启动时读一次（主界面与内网通 iframe 都走它，跨标签页 `storage` 事件自动同步），`app.applyPrefs()` 里同步调用，改完立即生效、不用重启。
-- **关闭态（默认）= 原版行为**：CSS 默认走 `mac-window-fall-in` / `mac-window-fall-out`（即原版的下落 26px + `scale(.94)` 弹簧 460ms，把原关键帧挪到这两个名字）与 `alert` 的 `mac-menu-in`；`modal.ts` 与 `win-motion.ts` 在 `dialogZoom !== "1"` 时直接返回，不写变量、不加 prep 类、MutationObserver 零开销空转。
-- **开启态 = 源点缩放**：`html[data-dialog-zoom="1"]` 下的窗口与 `alert` 切到 `mac-window-in`（320ms `--mac-ease`）与 `mac-window-out`（200ms `--mac-ease`）关键帧（共用 `--win-tx/ty/s` 变量，`translate` 在 `transform` 外层合成）。
-- **源点计算**：`web/src/win-motion.ts` 模块加载即装好触发按钮捕获监听；`modal.ts` 的 MutationObserver 在**首次 paint 前 microtask** 写好变量。在 `.win-flip-prep`（`animation: none !important`）态临时写内联 `translate+scale` 实测一次中心偏差并扣回，兼容面板自带 `transform: translate(-50%,-50%)` 与 `#app` zoom。准备态必须用 `!important`：开启态的 `:not()` 链优先级高于普通类选择器。
-- **对称退场与特殊壳**：`startLeaving` 加 `.mac-leaving` 前调 `prepareLeaveZoom` 重算源按钮；`modalshell.ts` 的 `close()` 改走 `retireOverlay` 补对称缩回。内网通 `.modal` 挂载时调 `prepareInlineModalZoom`（仅开关打开时生效），关闭因 `closeLayer()` 常「关了立刻开下一层」保持即时清层。
-- **豁免与无障碍**：底部抽屉 `drawer`、右侧抽屉 `side`、`none`、暗场灯箱 `dim:dark`、`.mac-instant` 保持专属入场。开启态下找不到触发源 → 原地 `scale(0.92)` 小缩放降级；源按钮在关闭前消失 → 退场就地缩小；`prefers-reduced-motion` 不缩放、不播退场。
+**决定（原型选 B：居中弹窗向导）。**
+- **可分享范围**：`models.json` 自定义 provider（含未配置密钥的）与 `auth.json` 存了 API key 的 provider 显示分享按钮；OAuth 登录态（如 GitHub Copilot）和仅靠环境变量配置的行不显示。`ProviderAuthView.shareKey` 只暴露形状与 env/command 引用原文，永不回显明文 key。
+- **发送弹窗**：摘要 + 「同时发送 API key」开关（默认关）+ 搜索/多选好友与群聊 + 逐人发送结果。明文 key 只有勾选才附带；`$NAME` 只带变量名、`!command` 只带引用文本，都不在发送端执行；未配置 key 的卡片标「未配置密钥」。内置 provider 必须带明文 key 才能发（env/command 引用或未配置时禁用并说明）。
+- **载荷**：`providerShare` 挂在 `kind:"text"` 消息上（同 `sessionShare` 的加性扩展），旧客户端只看到 fallback 文字。provider 定义原样带 `name/baseUrl/api/models` 与 `compat`、`headers` 等额外字段（`headers` 可能含其他密钥，弹窗/预览有提示；内层 `apiKey` 剥离只走 key 开关）；整包上限 64 KB，纯 JSON 校验 + 剥危险键；内置 provider 载荷必须带明文 key。
+- **接收端**：摘要卡 → 预览弹层（明文显示完整载荷，含明文 key 与 headers 原文）→ 导入确认弹层。自定义 provider 写入 `~/.pi/agent/models.json`（带 `.bak` 备份）：id 可改，本机同名（`models.json` 或 pi 内置 id）默认建议 `<id>-2`，可选覆盖；覆盖时按卡片 key 规则（明文覆盖、env 引用写原文、无 key 或只有命令引用则保留本机原有 `apiKey`；`!command` 不写进接收方配置）。内置 provider 的 id 不可改，经 pi 自己的 `api_key` 登录通道写 `~/.pi/agent/auth.json`。
+- **导入后**：只落盘并提示（触发模型目录刷新），不自动设为默认 provider；不记导入历史，重复导入按同名冲突处理。好友 / 群与离线排队沿用内网通 outbox；端点遇公网 `publicReq` 一律 403。
+- **落点**：peer 载荷 `peer/src/provider-share.ts` + `message-extras.ts` + `history.ts`；桥 `bridge/src/provider-share.ts` / `provider-share-api.ts` / `peer-provider-share-router.ts`（由 `peer-session-share-router.ts` 一并分派），`pilogin.ts` 加 `saveApiKey()` 与 `shareKey`，`api-key-meta.ts` 抽出共用分类；页面主界面 `web/src/settings-login.ts` + `provider-share-sheet.ts` + `settings-console.css`，内网通 `web/src/peer/provider-share-card.ts` + `share-card.ts` 分发入口（`peer/main.ts` 只换 import 路径保持行数预算）。三套 UI 原型（A 行内展开 / B 居中弹窗 / C 右侧侧栏 + 气泡内展开）留在废分支 `proto/provider-share-ui`，主线只留 B。
 
-**代价 / 可改。** 开启态挂载与关闭时各做 1–2 次同步 `getBoundingClientRect()`（约几毫秒），换来首帧不闪与中心误差 <1px；默认关闭态完全不触发这些计算。
+**代价 / 可改。** 打开「同时发送 API key」后 key 以明文留在双方内网通历史里；`headers` 里的额外令牌也会随定义发出去（不做脱敏，靠预览与提示）。命令引用不自动写入意味着这类字段要对方自己补。导入的自定义 provider 不会改 `defaultProvider`，模型目录刷新后才在模型选择器出现（正在跑的会话可能要重载）。内置 provider 依赖 pi 自己的 `api_key` 登录通道，需要交互选择的 provider（会弹 select / 额外提示）会拒绝并报错。
 
-**验证。** `probes/win-zoom-from-source.mjs`（默认关闭时断言走 `mac-window-fall-in` / `mac-menu-in` 且无 `--win-tx`；开启 `data-dialog-zoom="1"` 后 12 项几何/退场/降级/reduced-motion 断言全过，中心误差 0.00px）；根 `npm run typecheck`（7 项）与 `web/tests/win-motion-unit.mjs`。
+**验证。** `npm run test:provider-share`（peer 载荷校验 / extras 收发 + 桥端组装、合并规则、发送好友与群、导入 models.json、保留 key、内置写 auth.json）；`npm run typecheck`、`npm run lint`、`npm run format:check`。
+
+## D631 Dialog「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，默认关 + 工作区开关）
+
+**问题。** 用户希望项目的弹出 Dialog 有统一、像 macOS 那样的缩放。做了 5 方案对比原型（`prototype/dialog-motion` 分支），用户选定 **D（从触发按钮长出）**，随后明确：**作为新增功能默认关闭，开关放在 设置 → 外观 → 工作区**。两轴评审（PR #1134）后修掉默认态副作用与源点记忆问题。
+
+**决定。**
+- **偏好与开关**：`Prefs.dialogZoom`（boolean，**默认 `false`**，存 `pi.prefs`）。开关行「弹窗从触发按钮弹出」在 设置 → 外观 → 工作区（`dialog-zoom-setting.ts` / `display-layout-pane.ts`），子页顶部卡片显示「弹窗缩放动效：开 / 关」。「恢复默认」不重置它。
+- **开关下发**：`paintDialogZoom(on)`（`theme.ts`）写 `<html data-dialog-zoom="1"|"0">` 并触发已注册的同步回调；`bootTheme()`（主界面与内网通页共用）和 `app.applyPrefs()` 都会调到。
+- **关闭态（默认）= 与 main 完全一致**：CSS 走原名 `mac-window-in` / `mac-window-out` 与 `alert` 的 `mac-menu-in`；`modalshell.close()` 仍立即移除（`retireScrim` 判开关）；`setSourceZoomEnabled(false)` 拆掉全部捕获监听与 MutationObserver，零开销。
+- **开启态 = 源点缩放**：切到新增关键帧 `mac-window-src-in`（320ms `--mac-ease`）与 `mac-window-src-out`（200ms `--mac-ease`）。触发器只认按钮类控件：pointerdown 记录鼠标/触控源；Tab 后 Enter/Space 记录键盘源；其它快捷键清空旧源（走原地 `scale(0.92)` 降级）。
+- **按窗记忆源点**：`WeakMap` 记下每扇窗打开时的源按钮；关闭前重算它的实时位置写回变量，关闭就缩回当初那颗按钮。源按钮已移除/滚出屏幕时退场就地缩小。
+- **特殊壳**：抽屉 `drawer`、右侧抽屉 `side`、`none`、暗场灯箱豁免。内网通仅 `.modal` 在开启态走源点入场（`.pbox` 不走；内网通关层保持即时清层）。`prefers-reduced-motion` 不缩放、不播退场。
+
+**代价 / 可改。** 开启态挂载与关闭各做 1–2 次同步 `getBoundingClientRect()`，换首帧不闪与中心误差 <1px；默认关闭态完全不触发。
+
+**验证。** `probes/win-zoom-from-source.mjs`（默认关闭走 `mac-window-in`/`mac-menu-in` 无变量写入；开启后 10 项几何/按窗源记忆/中途关开关/150% zoom/reduced-motion 断言全过）；根 `npm run typecheck`（7 项）与 `web/tests/win-motion-unit.mjs`。
