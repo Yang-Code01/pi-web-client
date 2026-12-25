@@ -82,7 +82,7 @@ const NEEDS_QUOTES =
   /\s|(?=\p{P})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Bopomofo}]|[，．：；！？（）［］｛｝“”‘’…—]/u;
 
 /**
- * 选中一个文件后写进输入框的文字：**纯路径，不带 `@`**（D636）。pi 1.11.0 起文件工具把开头的 `@`
+ * 选中一个文件后写进输入框的文字：**纯路径，不带 `@`**（D637）。pi 1.11.0 起文件工具把开头的 `@`
  * 当成路径的一部分，模型照抄 `@src/a.ts` 就读不到文件。`!` 开头的补 `./`，免得整条消息像 shell 命令。
  */
 export function fileInsert(path: string): string {

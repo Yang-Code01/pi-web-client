@@ -40,7 +40,7 @@ npm run test:sysmanage:ui                                             # 本机�
 npm run test:ssh                                                      # SSH：存储与凭据 / ssh 参数与 pty / 监视聚合 / HTTP / MCP+审批闸 / 日志易读 / 顶栏元素表
 npm run test:ssh:ui                                                   # SSH 对话框：真 Chromium，入口 + 监视 + 仪表盘/输出区 + 自定义命令 + 文件冲突 + 自动探测（需先 build:web）
 npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
-npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568 / D636）
+npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568 / D637）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）；子包按各自目录安装、不带 --prefix（D618）
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由

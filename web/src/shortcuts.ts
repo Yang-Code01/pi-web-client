@@ -6,6 +6,7 @@
 import { tr } from "./i18n/index.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
+import { markSurface } from "./modal.ts";
 import { type SheetKind } from "./sheet-host.ts";
 import { keyCaptureActive } from "./key-capture.ts";
 import {
@@ -186,7 +187,7 @@ export class Shortcuts implements ShortcutBoardApi {
   openKeysSheet(): void {
     this.host.closeSheet();
     this.host.sheetKind = "keys";
-    const back = el("div", "sheet-back");
+    const back = markSurface(el("div", "sheet-back"), "window");
     const sheet = el("div", "sheet keys-sheet");
     const head = el("div", "sheet-head");
     head.append(el("div", "sheet-title", tr("快捷键")));

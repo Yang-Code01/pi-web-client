@@ -15,7 +15,7 @@ const hook = registerHooks({
   },
 });
 const { default: install } = await import("../ext/github-native-catalog.ts");
-const { fetchOfficialCatalog, wrapCopilotOAuth } = await import("../ext/github-native-catalog-core.mjs");
+const { fetchOfficialCatalog, resolveModel, wrapCopilotOAuth } = await import("../ext/github-native-catalog-core.mjs");
 hook.deregister();
 function provider() {
   let result;
@@ -244,6 +244,137 @@ if (worker) {
     );
     assert.equal(refreshedHttp.authMode, "direct");
     globalThis.fetch = origFetch;
+
+    // 同系列更早内置版本继承 compat（剔除 allowedFallbackModels）与 thinkingLevelMap
+    const claudeChat = [
+      {
+        id: "claude-sonnet-4.6",
+        api: "anthropic-messages",
+        provider: "github-copilot",
+        baseUrl: "https://api.individual.githubcopilot.com",
+        type: "chat",
+        contextWindow: 1000000,
+        maxTokens: 32000,
+        reasoning: true,
+        compat: { supportsStrictTools: true, forceAdaptiveThinking: true },
+        thinkingLevelMap: { max: "max", minimal: "low" },
+      },
+      {
+        id: "claude-sonnet-5.5",
+        api: "anthropic-messages",
+        provider: "github-copilot",
+        baseUrl: "https://api.individual.githubcopilot.com",
+        type: "chat",
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        reasoning: true,
+        compat: {
+          supportsStrictTools: true,
+          forceAdaptiveThinking: true,
+          supportsTemperature: false,
+          supportsMidConvoEffort: true,
+          allowedFallbackModels: [{ provider: "github-copilot", model: "claude-sonnet-5" }],
+        },
+        thinkingLevelMap: { xhigh: "xhigh", max: "max", off: null },
+      },
+      {
+        id: "claude-opus-4.8",
+        api: "anthropic-messages",
+        provider: "github-copilot",
+        baseUrl: "https://api.individual.githubcopilot.com",
+        type: "chat",
+        contextWindow: 1000000,
+        maxTokens: 64000,
+        reasoning: true,
+        compat: { supportsStrictTools: true, forceAdaptiveThinking: true, supportsTemperature: false },
+        thinkingLevelMap: { xhigh: "xhigh", max: "max", minimal: "low" },
+      },
+      {
+        id: "claude-opus-5.5",
+        api: "anthropic-messages",
+        provider: "github-copilot",
+        baseUrl: "https://api.individual.githubcopilot.com",
+        type: "chat",
+        contextWindow: 1000000,
+        maxTokens: 128000,
+        reasoning: true,
+        compat: {
+          supportsStrictTools: true,
+          forceAdaptiveThinking: true,
+          supportsTemperature: false,
+          supportsMidConvoEffort: true,
+        },
+        thinkingLevelMap: {
+          minimal: null,
+          low: "low",
+          medium: "medium",
+          high: "high",
+          xhigh: "xhigh",
+          max: "max",
+          off: null,
+        },
+      },
+    ];
+    const mkClaudeRow = (id, overrides = {}) => ({
+      id,
+      endpoints: ["/v1/messages"],
+      context: 328000,
+      output: 128000,
+      vision: true,
+      reasoning: true,
+      picker: true,
+      enabled: true,
+      ...overrides,
+    });
+    const [sonnet56] = resolveModel(mkClaudeRow("claude-sonnet-5.6"), claudeChat);
+    assert.deepEqual(sonnet56.compat, {
+      supportsStrictTools: true,
+      forceAdaptiveThinking: true,
+      supportsTemperature: false,
+      supportsMidConvoEffort: true,
+    });
+    assert.deepEqual(sonnet56.thinkingLevelMap, { xhigh: "xhigh", max: "max", off: null });
+    assert.equal(sonnet56.contextWindow, 1000000);
+    // 深拷贝隔离，修改返回对象不污染内置表
+    sonnet56.compat.forceAdaptiveThinking = false;
+    sonnet56.thinkingLevelMap.max = "high";
+    assert.equal(claudeChat[1].compat.forceAdaptiveThinking, true);
+    assert.equal(claudeChat[1].thinkingLevelMap.max, "max");
+    // claude-opus-5 只从更早的 4.8 继承，不反向借用 5.5 的 supportsMidConvoEffort
+    const [opus5] = resolveModel(mkClaudeRow("claude-opus-5"), claudeChat);
+    assert.deepEqual(opus5.compat, {
+      supportsStrictTools: true,
+      forceAdaptiveThinking: true,
+      supportsTemperature: false,
+    });
+    assert.deepEqual(opus5.thinkingLevelMap, { xhigh: "xhigh", max: "max", minimal: "low" });
+    // 比所有内置版本都更早的模型不继承新版专属开关
+    const [sonnet45] = resolveModel(mkClaudeRow("claude-sonnet-4.5"), claudeChat);
+    assert.equal(sonnet45.compat, undefined);
+    assert.equal(sonnet45.thinkingLevelMap, undefined);
+    // 显式 non-reasoning 模型不继承推理开关
+    const [nonReasoning] = resolveModel(mkClaudeRow("claude-sonnet-5.6", { reasoning: false }), claudeChat);
+    assert.equal(nonReasoning.compat, undefined);
+    assert.equal(nonReasoning.thinkingLevelMap, undefined);
+    // 全新无版本系列不借用其他 Claude 系列的兼容开关
+    const [otherFamily] = resolveModel(mkClaudeRow("claude-nova-1.0"), claudeChat);
+    assert.equal(otherFamily.compat, undefined);
+    assert.equal(otherFamily.thinkingLevelMap, undefined);
+    // 现有内置模型若切换协议，从目标协议的同系列更早版本继承
+    const [switched] = resolveModel(mkClaudeRow("claude-sonnet-5.6"), [
+      ...claudeChat,
+      {
+        id: "claude-sonnet-5.6",
+        api: "openai-completions",
+        type: "chat",
+        contextWindow: 200000,
+        maxTokens: 64000,
+        reasoning: true,
+        compat: { supportsStore: false },
+      },
+    ]);
+    assert.equal(switched.compat.forceAdaptiveThinking, true);
+    assert.equal(switched.compat.supportsStore, undefined);
   } finally {
     globalThis.fetch = original;
     if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
