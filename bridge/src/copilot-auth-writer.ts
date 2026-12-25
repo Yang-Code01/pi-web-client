@@ -11,6 +11,14 @@ import { piModule } from "./pimods.ts";
 
 export const COPILOT_PROVIDER_ID = "github-copilot";
 
+export function str(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+export function errText(err: unknown): string {
+  return String((err as { message?: unknown } | undefined)?.message ?? err);
+}
+
 type LockFn = (current: string | undefined) => { result: undefined; next: string };
 interface BackendLike {
   withLockAsync(fn: LockFn): Promise<unknown>;
@@ -42,10 +50,6 @@ export class CopilotAuthWriter {
   constructor(cli: string, authFile?: string) {
     this.cli = cli;
     this.authFile = authFile ?? authJsonFile();
-  }
-
-  file(): string {
-    return this.authFile;
   }
 
   private backend(): Promise<BackendLike> {

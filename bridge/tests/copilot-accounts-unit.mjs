@@ -291,3 +291,79 @@ test("WS 门禁：写操作全过 requireStepUp，拒绝时不执行；视图不
   assert.equal(await handleCopilotAccountsFrame("copilotAccounts.other", {}, ctx), false);
   assert.equal(await handleCopilotAccountsFrame("auth.list", {}, ctx), false);
 });
+
+test("并发 importToken 串行化不丢卡；同 login 或同 refresh 去重合并", async () => {
+  const e = setupEnv();
+  await Promise.all([e.pool.importToken("gho_refresh_B"), e.pool.importToken("gho_refresh_A")]);
+  assert.equal(e.pool.state().accounts.length, 2);
+
+  // 用 refresh B 的 token 覆盖指定卡：若 login 与另一张卡相同则合并
+  const alice = e.pool.state().accounts.find((a) => a.login === "alice");
+  await e.pool.importToken("gho_refresh_B", alice.id);
+  assert.equal(e.pool.state().accounts.length, 1, "覆盖指定卡后同 refresh/login 不重复开卡");
+  assert.equal(e.pool.state().accounts[0].login, "bob");
+
+  // 文件 0600 权限（POSIX 上有效）
+  if (process.platform !== "win32") {
+    const mode = fs.statSync(e.poolFile).mode & 0o777;
+    assert.equal(mode, 0o600);
+  }
+});
+
+test("WS 切换把 sessionId 传给 sessionRefresh；enterprise token 走 GHES /api/v3/user 回退", async () => {
+  const e = setupEnv();
+  let refreshedSid = null;
+  const sent = [];
+  const ctx = {
+    pool: e.pool,
+    owner: {},
+    send: (m) => sent.push(m),
+    requireStepUp: async () => true,
+    sessionRefresh: (sid) => {
+      refreshedSid = sid;
+    },
+  };
+  await handleCopilotAccountsFrame("copilotAccounts.importToken", { token: "gho_refresh_A" }, ctx);
+  await handleCopilotAccountsFrame(
+    "copilotAccounts.switch",
+    { accountId: e.pool.state().accounts[0].id, sessionId: "sess-123" },
+    ctx,
+  );
+  assert.equal(refreshedSid, "sess-123");
+  assert.equal(sent.at(-1).ok, true);
+
+  // GHES 私有域名：api.<host> 不通，但 https://<host>/api/v3/user 通
+  const customFetch = async (url) => {
+    const u = String(url);
+    if (u === "https://ghe.internal.local/api/v3/user") return jsonRes({ login: "ghe-user" });
+    if (u.includes("/api/v3/copilot_internal/user")) return jsonRes({ message: "no" }, 404);
+    return jsonRes({ message: "not found" }, 404);
+  };
+  const pool2 = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, path.join(e.dir, "auth2.json")),
+    fetchImpl: customFetch,
+    poolFile: path.join(e.dir, "pool2.json"),
+  });
+  await pool2.importToken("gho_ghe_enterprise_tok", undefined, "ghe.internal.local");
+  assert.equal(pool2.state().accounts[0].login, "ghe-user");
+  assert.equal(pool2.state().accounts[0].enterpriseUrl, "ghe.internal.local");
+});
+
+test("取消进行中的 OAuth 下发 cancelled:true 且不触发错误横幅语义", async () => {
+  const e = setupEnv();
+  e.state.pollResults.length = 0;
+  // 模拟 authorization_pending 永远挂起
+  const events = [];
+  const owner = {};
+  await e.pool.startOAuth({
+    owner,
+    onEvent: (m) => events.push(m),
+  });
+  // 直接取消当前 run
+  e.pool.cancelOAuthForOwner(owner);
+  await new Promise((r) => setTimeout(r, 1800));
+  const done = events.find((m) => m.type === "copilotAccounts.oauth.done");
+  assert.ok(done, "取消后收到 oauth.done");
+  assert.equal(done.ok, false);
+  assert.equal(done.cancelled, true);
+});

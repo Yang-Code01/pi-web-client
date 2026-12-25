@@ -41,13 +41,7 @@ export function createCopilotAccountsBridge(opts: {
   };
 }
 
-function str(v: unknown): string {
-  return typeof v === "string" ? v.trim() : "";
-}
-
-function errText(err: unknown): string {
-  return String((err as { message?: unknown } | undefined)?.message ?? err);
-}
+import { errText, str } from "./copilot-auth-writer.ts";
 
 function sendAction(ctx: CopilotFrameCtx, ok: boolean, action: string, extra: Record<string, unknown> = {}): void {
   ctx.send({ type: "copilotAccounts.action.result", ok, action, ...extra });
@@ -76,7 +70,7 @@ const GUARDED_ACTIONS: Record<string, ActionRunner> = {
     return {};
   },
   "copilotAccounts.importToken": async (m, ctx) => {
-    await ctx.pool.importToken(str(m.token), str(m.accountId) || undefined);
+    await ctx.pool.importToken(str(m.token), str(m.accountId) || undefined, str(m.domain));
     return {};
   },
   "copilotAccounts.switch": async (m, ctx) => {
@@ -124,6 +118,9 @@ export async function handleCopilotAccountsFrame(
       return true;
     case "copilotAccounts.oauth.cancel":
       ctx.pool.cancelOAuth(str(msg.loginId));
+      return true;
+    case "copilotAccounts.oauth.cancelAll":
+      ctx.pool.cancelOAuthForOwner(ctx.owner);
       return true;
     default:
       return false;

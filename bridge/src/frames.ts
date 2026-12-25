@@ -211,6 +211,7 @@ export type ClientFrameType =
   | "copilotAccounts.usage"
   | "copilotAccounts.oauth.start"
   | "copilotAccounts.oauth.cancel"
+  | "copilotAccounts.oauth.cancelAll"
   | "copilotAccounts.importCurrent"
   | "copilotAccounts.importToken"
   | "copilotAccounts.switch"

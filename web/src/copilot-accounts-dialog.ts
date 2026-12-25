@@ -11,7 +11,7 @@
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { formatCredits } from "./copilot.ts";
-import { tr } from "./i18n/index.ts";
+import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
 import "./copilot-accounts-dialog.css";
 
@@ -58,8 +58,8 @@ export interface CopilotAccountsHost {
   send: (msg: unknown) => void;
   act: (run: () => void) => void;
   flash: (text: string, bad?: boolean) => void;
-  /** 当前会话正在使用的模型 provider（可带 modelId），用于切换后的轻提示。 */
   currentProvider?: () => string | null;
+  currentSessionId?: () => string | null;
 }
 
 function mkBtn(cls: string, text = ""): HTMLButtonElement {
@@ -74,43 +74,51 @@ function strOf(v: unknown): string {
   return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
 }
 
-function fmtReset(iso: string | null): string {
-  if (!iso) return "—";
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "—";
-  const d = new Date(t);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** 只允许 https 的 GitHub / GitHub Enterprise 验证地址，拦截非预期协议或钓鱼跳转。 */
+function trustedGithubUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return null;
+    if (u.hostname === "github.com" || u.hostname.endsWith(".github.com") || u.hostname.endsWith(".ghe.com")) {
+      return u.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
-function fmtTime(at: number): string {
-  const d = new Date(at);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+function fmtResetDate(iso: string | null): string {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? fmtDate(new Date(t)) : "—";
 }
+
+const ACTION_TIMEOUT_MS = 15_000;
 
 export class CopilotAccountsDialog {
   private readonly host: CopilotAccountsHost;
   private root: HTMLElement | null = null;
   private body: HTMLElement | null = null;
-  private footNote: HTMLElement | null = null;
   private esc: (() => void) | null = null;
   private accounts: PoolAccountView[] | null = null;
   private hasUnmanaged = false;
   private usage = new Map<string, UsageItem>();
   private refreshingIds = new Set<string>();
-  private refreshingAll = false;
   private busy = false;
+  private busyTimer: ReturnType<typeof setTimeout> | null = null;
   private oauth: OAuthPending | null = null;
   private oauthStarting = false;
+  private oauthCancelled = false;
+  private oauthCountdown: HTMLElement | null = null;
   private domainDraft = "";
   private showDomain = false;
   private showTokenForm = false;
-  private tokenDraft = "";
+  private showReauthToken: string | undefined;
   private confirmDelete: PoolAccountView | null = null;
   private banner = "";
   private bannerBad = false;
-  private tickTimer: number | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(host: CopilotAccountsHost) {
     this.host = host;
@@ -132,12 +140,13 @@ export class CopilotAccountsDialog {
     const head = el("header", "caa-head");
     const titleWrap = el("div", "caa-title-wrap");
     titleWrap.append(el("div", "caa-title", tr("GitHub Copilot 多账号管理")));
-    const sub = el(
-      "div",
-      "caa-sub",
-      tr("管理 pi 官方 github-copilot 凭据；切换后下一轮请求即生效（仅影响使用官方 Copilot 模型的会话）"),
+    titleWrap.append(
+      el(
+        "div",
+        "caa-sub",
+        tr("管理 pi 官方 github-copilot 凭据；切换后下一轮请求即生效（仅影响使用官方 Copilot 模型的会话）"),
+      ),
     );
-    titleWrap.append(sub);
     const headActs = el("div", "caa-head-acts");
     const refBtn = mkBtn("btn ghost caa-icon-btn");
     refBtn.title = tr("全部刷新额度");
@@ -152,97 +161,98 @@ export class CopilotAccountsDialog {
 
     this.body = el("div", "caa-body");
     const foot = el("footer", "caa-foot");
-    this.footNote = el(
-      "span",
-      "caa-foot-note",
-      tr("凭据只保存在本机 bridge 状态目录与 pi 的 auth.json，界面不回显 token。"),
+    foot.append(
+      el("span", "caa-foot-note", tr("凭据只保存在本机 bridge 状态目录与 pi 的 auth.json，界面不回显 token。")),
     );
-    foot.append(this.footNote);
-
     dlg.append(head, this.body, foot);
     root.append(dlg);
     mountOverlay(root);
     this.root = root;
-    this.esc = pushEscLayer({
-      el: root,
-      onEsc: () => {
-        if (this.confirmDelete) {
-          this.confirmDelete = null;
-          this.paintBody();
-        } else if (this.oauth) {
-          this.cancelOAuth();
-        } else {
-          this.close();
-        }
-      },
-    });
-    this.tickTimer = window.setInterval(() => {
-      if (this.oauth) this.paintBody();
-    }, 1000);
+    this.esc = pushEscLayer({ el: root, onEsc: () => this.onEscape() });
+    // 倒计时只更新文本节点（不重建整棵 DOM，避免输入框丢焦点），并顺带检测口令弹窗取消后的 busy 解锁
+    this.tickTimer = setInterval(() => this.tick(), 1000);
     this.paintBody();
     this.host.send({ type: "copilotAccounts.list" });
-    void this.refreshUsage(undefined, false);
+    // 两段式拉额度：先把 bridge 缓存（或本弹窗内存里的上次快照）画出来，再强制拉最新覆盖
+    this.refreshUsage(undefined, false);
+    setTimeout(() => {
+      if (this.root) this.refreshUsage(undefined, true);
+    }, 80);
   }
 
   close(): void {
     if (!this.root) return;
-    if (this.oauth)
-      this.host.act(() => this.host.send({ type: "copilotAccounts.oauth.cancel", loginId: this.oauth?.loginId }));
+    // 取消当前连接上所有在飞的 OAuth（包括 oauth.started 还没回来的 oauthStarting 阶段）
+    this.host.send({ type: "copilotAccounts.oauth.cancelAll" });
+    this.oauthCancelled = true;
     this.esc?.();
     this.esc = null;
-    if (this.tickTimer !== null) window.clearInterval(this.tickTimer);
+    if (this.tickTimer !== null) clearInterval(this.tickTimer);
+    this.clearBusyTimer();
     this.tickTimer = null;
     retireOverlay(this.root);
     this.root = null;
     this.body = null;
-    this.footNote = null;
+    this.oauthCountdown = null;
     this.oauth = null;
+    this.oauthStarting = false;
+    this.busy = false;
   }
+
+  private onEscape(): void {
+    if (this.confirmDelete) {
+      this.confirmDelete = null;
+      this.paintBody();
+    } else if (this.oauth || this.oauthStarting) {
+      this.cancelOAuth();
+    } else {
+      this.close();
+    }
+  }
+
+  private tick(): void {
+    if (this.oauthCountdown && this.oauth) {
+      const left = Math.max(0, Math.floor((this.oauth.expiresAt - Date.now()) / 1000));
+      this.oauthCountdown.textContent = `${tr("{p1} 秒后过期", { p1: String(left) })}`;
+    }
+  }
+
+  // ---------------------------------------------------------------- WS 帧处理
+
+  private readonly frameHandlers: Record<string, (msg: Record<string, unknown>) => void> = {
+    "copilotAccounts.state": (msg) => {
+      this.accounts = Array.isArray(msg.accounts) ? (msg.accounts as PoolAccountView[]) : [];
+      this.hasUnmanaged = Boolean(msg.hasUnmanagedCurrent);
+      if (this.root) this.paintBody();
+    },
+    "copilotAccounts.usage.result": (msg) => this.onUsageResult(msg),
+    "copilotAccounts.oauth.started": (msg) => this.onOAuthStarted(msg),
+    "copilotAccounts.oauth.start.error": (msg) => {
+      this.oauthStarting = false;
+      if (this.root) this.showBanner(strOf(msg.error) || tr("发起登录失败"), true);
+    },
+    "copilotAccounts.oauth.done": (msg) => this.onOAuthDone(msg),
+    "copilotAccounts.action.result": (msg) => this.onActionResult(msg),
+  };
 
   handleMsg(msg: Record<string, unknown>): boolean {
+    if (msg.type === "need-stepup") {
+      this.releaseBusy();
+      this.showBanner(tr("口令验证已过期，刚才的操作没有执行，请重试"), true);
+      return false;
+    }
     if (typeof msg.type !== "string" || !msg.type.startsWith("copilotAccounts.")) return false;
-    switch (msg.type) {
-      case "copilotAccounts.state":
-        this.onStateMsg(msg);
-        return true;
-      case "copilotAccounts.usage.result":
-        this.onUsageMsg(msg);
-        return true;
-      case "copilotAccounts.oauth.started":
-        this.onOAuthStarted(msg);
-        return true;
-      case "copilotAccounts.oauth.start.error":
-        this.oauthStarting = false;
-        this.showBanner(strOf(msg.error) || tr("发起登录失败"), true);
-        return true;
-      case "copilotAccounts.oauth.done":
-        this.onOAuthDone(msg);
-        return true;
-      case "copilotAccounts.action.result":
-        this.onActionResult(msg);
-        return true;
-      default:
-        return true;
-    }
-  }
-
-  private onStateMsg(msg: Record<string, unknown>): void {
-    this.accounts = Array.isArray(msg.accounts) ? (msg.accounts as PoolAccountView[]) : [];
-    this.hasUnmanaged = Boolean(msg.hasUnmanagedCurrent);
-    if (this.root && this.usage.size === 0 && this.accounts.length) this.refreshUsage(undefined, false);
-    this.paintBody();
-  }
-
-  private onUsageMsg(msg: Record<string, unknown>): void {
-    for (const item of Array.isArray(msg.items) ? (msg.items as UsageItem[]) : []) {
-      this.usage.set(item.accountId, item);
-      this.refreshingIds.delete(item.accountId);
-    }
-    this.refreshingAll = false;
-    this.paintBody();
+    const handler = this.frameHandlers[msg.type];
+    if (!handler) return false;
+    handler(msg);
+    return true;
   }
 
   private onOAuthStarted(msg: Record<string, unknown>): void {
+    if (!this.root || this.oauthCancelled) {
+      this.host.send({ type: "copilotAccounts.oauth.cancel", loginId: strOf(msg.loginId) });
+      return;
+    }
     this.oauthStarting = false;
     this.oauth = {
       loginId: strOf(msg.loginId),
@@ -254,11 +264,25 @@ export class CopilotAccountsDialog {
     this.paintBody();
   }
 
+  private onUsageResult(msg: Record<string, unknown>): void {
+    const items = Array.isArray(msg.items) ? (msg.items as UsageItem[]) : [];
+    for (const item of items) {
+      this.usage.set(item.accountId, item);
+      this.refreshingIds.delete(item.accountId);
+    }
+    if (this.root) this.paintBody();
+  }
+
   private onOAuthDone(msg: Record<string, unknown>): void {
     this.oauthStarting = false;
     if (this.oauth && strOf(msg.loginId) !== this.oauth.loginId) return;
     this.oauth = null;
+    this.oauthCountdown = null;
     this.oauthTargetLabel = undefined;
+    if (msg.cancelled) {
+      if (this.root) this.paintBody();
+      return;
+    }
     if (msg.ok) {
       const login = strOf(msg.login);
       this.showBanner(
@@ -268,36 +292,38 @@ export class CopilotAccountsDialog {
       );
       this.host.send({ type: "copilotAccounts.list" });
       this.refreshUsage(undefined, true);
-    } else {
+    } else if (this.root) {
       this.showBanner(strOf(msg.error) || tr("登录未完成"), true);
     }
-    this.paintBody();
   }
 
   private onActionResult(msg: Record<string, unknown>): void {
-    this.busy = false;
+    this.releaseBusy();
+    if (!this.root) return;
     this.confirmDelete = null;
+    this.showReauthToken = undefined;
     if (!msg.ok) {
       this.showBanner(strOf(msg.error) || tr("操作失败"), true);
       return;
     }
-    if (msg.action === "switch") {
-      const login = strOf(msg.login);
-      this.host.send({ type: "copilotAccounts.list" });
+    this.handleActionSuccess(strOf(msg.action), strOf(msg.login));
+  }
+
+  private handleActionSuccess(action: string, login: string): void {
+    this.host.send({ type: "copilotAccounts.list" });
+    if (action === "switch") {
       this.host.send({ type: "auth.list" });
       this.onSwitchDone(login);
       return;
     }
     this.showBanner(
-      msg.action === "remove"
+      action === "remove"
         ? tr("已从账号池移除")
-        : msg.action === "importCurrent"
+        : action === "importCurrent"
           ? tr("已导入当前 auth.json 凭据")
           : tr("已导入 token"),
     );
-    this.tokenDraft = "";
     this.showTokenForm = false;
-    this.host.send({ type: "copilotAccounts.list" });
     this.refreshUsage(undefined, false);
   }
 
@@ -307,41 +333,99 @@ export class CopilotAccountsDialog {
     this.banner = text;
     this.bannerBad = bad;
     this.host.flash(text, bad);
-    this.paintBody();
+    if (this.root) this.paintBody();
   }
 
   private onSwitchDone(login: string): void {
     const prov = this.host.currentProvider?.();
-    if (prov === "github-copilot") {
+    if (!prov || prov === "github-copilot") {
       this.showBanner(tr("已切换为 {p1}，下一轮请求生效（对正在运行的官方 Copilot 会话也立即生效）", { p1: login }));
     } else {
       this.showBanner(
         tr("已把当前凭据切换为 {p1}。注意：当前会话用的模型不是官方 github-copilot（{p2}），不会走这份凭据。", {
           p1: login,
-          p2: prov ?? "—",
+          p2: prov,
         }),
       );
     }
   }
 
-  private refreshUsage(accountIds?: string[], force = false): void {
-    if (force || !accountIds) {
-      if (!accountIds) {
-        this.refreshingAll = true;
-        if (this.accounts) for (const a of this.accounts) this.refreshingIds.add(a.id);
-      } else {
-        for (const id of accountIds) this.refreshingIds.add(id);
-      }
+  // ---------------------------------------------------------------- 统一守卫动作（防 busy 卡死）
+
+  private clearBusyTimer(): void {
+    if (this.busyTimer !== null) clearTimeout(this.busyTimer);
+    this.busyTimer = null;
+  }
+
+  private releaseBusy(): void {
+    this.clearBusyTimer();
+    this.busy = false;
+  }
+
+  /**
+   * 发一个需要 `act()` 包住的写操作：
+   * - 15s 无回包兜底解锁；
+   * - 若用户在公网口令框点了取消/按 Esc（`App.act` 把 pending 清空了），2 秒内弹窗消失且未收到回包时自动解锁。
+   */
+  private sendGuarded(build: () => Record<string, unknown>): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.banner = "";
+    let ran = false;
+    this.host.act(() => {
+      ran = true;
+      this.host.send(build());
+    });
+    if (ran) {
+      this.clearBusyTimer();
+      this.busyTimer = setTimeout(() => {
+        if (this.busy) {
+          this.releaseBusy();
+          if (this.root) this.showBanner(tr("操作超时或口令验证已取消，请重试"), true);
+          else this.paintBody();
+        }
+      }, ACTION_TIMEOUT_MS);
+    } else {
+      // 还在等公网口令框：口令框（.modal）一旦不在了就说明用户取消或已提交，给个短延时看回包有没有到
+      const started = Date.now();
+      const iv = setInterval(() => {
+        if (!this.busy || Date.now() - started > ACTION_TIMEOUT_MS) {
+          clearInterval(iv);
+          if (this.busy) {
+            this.releaseBusy();
+            if (this.root) this.paintBody();
+          }
+          return;
+        }
+        if (!document.querySelector(".modal")) {
+          clearInterval(iv);
+          setTimeout(() => {
+            if (this.busy) {
+              this.releaseBusy();
+              if (this.root) this.paintBody();
+            }
+          }, 500);
+        }
+      }, 300);
     }
+    this.paintBody();
+  }
+
+  private refreshUsage(accountIds?: string[], force = false): void {
+    if (!this.root) return;
+    const ids = accountIds ?? (this.accounts ?? []).map((a) => a.id);
+    for (const id of ids) this.refreshingIds.add(id);
     this.host.send({ type: "copilotAccounts.usage", accountIds, refresh: force });
     this.paintBody();
   }
 
   private cancelOAuth(): void {
-    if (this.oauth)
-      this.host.act(() => this.host.send({ type: "copilotAccounts.oauth.cancel", loginId: this.oauth?.loginId }));
-    this.oauth = null;
+    this.oauthCancelled = true;
     this.oauthStarting = false;
+    if (this.oauth) this.host.send({ type: "copilotAccounts.oauth.cancel", loginId: this.oauth.loginId });
+    else this.host.send({ type: "copilotAccounts.oauth.cancelAll" });
+    this.oauth = null;
+    this.oauthCountdown = null;
     this.oauthTargetLabel = undefined;
     this.paintBody();
   }
@@ -352,54 +436,11 @@ export class CopilotAccountsDialog {
     const body = this.body;
     if (!body) return;
     body.replaceChildren();
-
-    if (this.banner) {
-      const bar = el("div", `caa-banner${this.bannerBad ? " bad" : ""}`, this.banner);
-      const close = mkBtn("caa-link-btn", tr("关闭"));
-      close.onclick = () => {
-        this.banner = "";
-        this.paintBody();
-      };
-      bar.append(close);
-      body.append(bar);
-    }
-
+    this.oauthCountdown = null;
+    if (this.banner) body.append(this.renderBanner());
     body.append(this.renderAddPanel());
-
-    if (this.hasUnmanaged) {
-      const note = el("div", "caa-unmanaged");
-      const txt = el(
-        "div",
-        "caa-unmanaged-text",
-        tr("当前 auth.json 里已登录一个 Copilot 账号，但还没收进多账号池。导入后可在此快速切回。"),
-      );
-      const btn = mkBtn("btn", tr("导入当前凭据"));
-      btn.disabled = this.busy;
-      btn.onclick = () => {
-        this.busy = true;
-        this.host.act(() => this.host.send({ type: "copilotAccounts.importCurrent" }));
-        this.paintBody();
-      };
-      note.append(txt, btn);
-      body.append(note);
-    }
-
-    const listHead = el("div", "caa-list-head");
-    const countText =
-      this.accounts === null
-        ? tr("读取中…")
-        : tr("共 {p1} 个账号 · 当前生效：{p2}", {
-            p1: String(this.accounts.length),
-            p2: this.accounts.find((a) => a.isCurrent)?.login ?? tr("未匹配池内账号"),
-          });
-    listHead.append(el("span", "caa-list-title", countText));
-    const allRefresh = mkBtn("btn", tr("全部刷新额度"));
-    allRefresh.disabled = this.refreshingAll || this.accounts === null || this.accounts.length === 0;
-    if (this.refreshingAll) allRefresh.textContent = tr("正在刷新…");
-    allRefresh.onclick = () => this.refreshUsage(undefined, true);
-    listHead.append(allRefresh);
-    body.append(listHead);
-
+    if (this.hasUnmanaged) body.append(this.renderUnmanagedNote());
+    body.append(this.renderListHead());
     if (this.accounts === null) {
       body.append(el("div", "caa-empty", tr("正在读取账号池…")));
       return;
@@ -419,12 +460,57 @@ export class CopilotAccountsDialog {
     body.append(grid);
   }
 
+  private renderBanner(): HTMLElement {
+    const bar = el("div", `caa-banner${this.bannerBad ? " bad" : ""}`);
+    bar.append(el("span", "", this.banner));
+    const close = mkBtn("caa-link-btn", tr("关闭"));
+    close.onclick = () => {
+      this.banner = "";
+      this.paintBody();
+    };
+    bar.append(close);
+    return bar;
+  }
+
+  private renderUnmanagedNote(): HTMLElement {
+    const note = el("div", "caa-unmanaged");
+    note.append(
+      el(
+        "div",
+        "caa-unmanaged-text",
+        tr("当前 auth.json 里已登录一个 Copilot 账号，但还没收进多账号池。导入后可在此快速切回。"),
+      ),
+    );
+    const btn = mkBtn("btn", tr("导入当前凭据"));
+    btn.disabled = this.busy;
+    btn.onclick = () => this.sendGuarded(() => ({ type: "copilotAccounts.importCurrent" }));
+    note.append(btn);
+    return note;
+  }
+
+  private renderListHead(): HTMLElement {
+    const listHead = el("div", "caa-list-head");
+    const countText =
+      this.accounts === null
+        ? tr("读取中…")
+        : tr("共 {p1} 个账号 · 当前生效：{p2}", {
+            p1: String(this.accounts.length),
+            p2: this.accounts.find((a) => a.isCurrent)?.login ?? tr("未匹配池内账号"),
+          });
+    listHead.append(el("span", "caa-list-title", countText));
+    const anyRefreshing = (this.accounts ?? []).some((a) => this.refreshingIds.has(a.id));
+    const allRefresh = mkBtn("btn", anyRefreshing ? tr("正在刷新…") : tr("全部刷新额度"));
+    allRefresh.disabled = anyRefreshing || this.accounts === null || this.accounts.length === 0;
+    allRefresh.onclick = () => this.refreshUsage(undefined, true);
+    listHead.append(allRefresh);
+    return listHead;
+  }
+
   private renderAddPanel(): HTMLElement {
     const box = el("section", "caa-add");
     const row = el("div", "caa-add-row");
-    const oauthBtn = mkBtn("btn primary", tr("OAuth 登录新账号"));
+    const oauthBtn = mkBtn("btn primary", this.oauthStarting ? tr("正在获取设备码…") : tr("OAuth 登录新账号"));
     oauthBtn.disabled = this.oauthStarting || Boolean(this.oauth);
-    if (this.oauthStarting) oauthBtn.textContent = tr("正在获取设备码…");
     oauthBtn.onclick = () => this.startOAuth(undefined, undefined);
 
     const tokenToggle = mkBtn("btn", this.showTokenForm ? tr("收起粘贴 token") : tr("粘贴 token"));
@@ -432,62 +518,63 @@ export class CopilotAccountsDialog {
       this.showTokenForm = !this.showTokenForm;
       this.paintBody();
     };
-
     const domainBtn = mkBtn("caa-link-btn", this.showDomain ? tr("收起企业版域名") : tr("企业版域名（可选）"));
     domainBtn.onclick = () => {
       this.showDomain = !this.showDomain;
       this.paintBody();
     };
-
     row.append(oauthBtn, tokenToggle, domainBtn);
     box.append(row);
 
-    if (this.showDomain) {
-      const domRow = el("div", "caa-inline-row");
-      const input = document.createElement("input");
-      input.className = "ns-input";
-      input.placeholder = tr("GitHub Enterprise 域名，留空 = github.com（如 company.ghe.com）");
-      input.value = this.domainDraft;
-      input.oninput = () => {
-        this.domainDraft = input.value;
-      };
-      domRow.append(el("span", "settings-hint", tr("下次 OAuth 登录生效")), input);
-      box.append(domRow);
-    }
-
-    if (this.showTokenForm) {
-      const tokRow = el("div", "caa-inline-row");
-      const input = document.createElement("input");
-      input.className = "ns-input mono";
-      input.type = "password";
-      input.autocomplete = "new-password";
-      input.placeholder = "gho_… / github_pat_…";
-      input.value = this.tokenDraft;
-      const submit = mkBtn("btn primary", tr("导入"));
-      submit.disabled = this.busy || this.tokenDraft.trim().length < 8;
-      input.oninput = () => {
-        this.tokenDraft = input.value;
-        submit.disabled = this.busy || this.tokenDraft.trim().length < 8;
-      };
-      const doImport = () => {
-        const val = input.value.trim();
-        if (!val) return;
-        this.tokenDraft = "";
-        input.value = "";
-        this.busy = true;
-        this.host.act(() => this.host.send({ type: "copilotAccounts.importToken", token: val }));
-        this.paintBody();
-      };
-      submit.onclick = doImport;
-      input.onkeydown = (ev) => {
-        if (ev.key === "Enter" && !ev.isComposing) doImport();
-      };
-      tokRow.append(input, submit);
-      box.append(tokRow);
-    }
-
+    if (this.showDomain) box.append(this.renderDomainRow());
+    if (this.showTokenForm) box.append(this.renderTokenRow());
     if (this.oauth) box.append(this.renderOAuthBox(this.oauth));
     return box;
+  }
+
+  private renderDomainRow(): HTMLElement {
+    const domRow = el("div", "caa-inline-row");
+    const input = document.createElement("input");
+    input.className = "ns-input";
+    input.placeholder = tr("GitHub Enterprise 域名，留空 = github.com（如 company.ghe.com）");
+    input.value = this.domainDraft;
+    input.oninput = () => {
+      this.domainDraft = input.value;
+    };
+    domRow.append(el("span", "settings-hint", tr("下次 OAuth 登录生效")), input);
+    return domRow;
+  }
+
+  private renderTokenRow(): HTMLElement {
+    const tokRow = el("div", "caa-inline-row");
+    const input = document.createElement("input");
+    input.className = "ns-input mono";
+    input.type = "password";
+    input.autocomplete = "new-password";
+    input.placeholder = "gho_… / github_pat_…";
+    const submit = mkBtn("btn primary", tr("导入"));
+    submit.disabled = this.busy;
+    const doImport = () => {
+      const val = input.value.trim();
+      input.value = "";
+      if (!val) return;
+      this.sendGuarded(() => ({
+        type: "copilotAccounts.importToken",
+        token: val,
+        domain: this.showDomain ? this.domainDraft.trim() : "",
+      }));
+    };
+    const syncBtn = () => {
+      submit.disabled = this.busy || input.value.trim().length < 8;
+    };
+    syncBtn();
+    input.oninput = syncBtn;
+    submit.onclick = doImport;
+    input.onkeydown = (ev) => {
+      if (ev.key === "Enter" && !ev.isComposing && !submit.disabled) doImport();
+    };
+    tokRow.append(input, submit);
+    return tokRow;
   }
 
   private renderOAuthBox(p: OAuthPending): HTMLElement {
@@ -507,13 +594,24 @@ export class CopilotAccountsDialog {
       void navigator.clipboard?.writeText(p.userCode).catch(() => undefined);
       this.host.flash(tr("已复制设备码"));
     };
-    const openBtn = mkBtn("btn primary", tr("打开 GitHub 验证页"));
-    openBtn.onclick = () => window.open(p.verificationUri, "_blank", "noopener");
-    line1.append(copy, openBtn);
+    const link = el("a", "btn primary caa-oauth-link", tr("打开 GitHub 验证页"));
+    const safeUrl = trustedGithubUrl(p.verificationUri);
+    if (safeUrl) {
+      link.href = safeUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    } else {
+      link.setAttribute("aria-disabled", "true");
+    }
+    line1.append(copy, link);
 
     const line2 = el("div", "caa-oauth-sub");
-    const leftSec = Math.max(0, Math.floor((p.expiresAt - Date.now()) / 1000));
-    line2.append(el("span", "", `${p.verificationUri} · ${tr("{p1} 秒后过期", { p1: String(leftSec) })}`));
+    this.oauthCountdown = el(
+      "span",
+      "",
+      tr("{p1} 秒后过期", { p1: String(Math.max(0, Math.floor((p.expiresAt - Date.now()) / 1000))) }),
+    );
+    line2.append(el("span", "", `${p.verificationUri} · `), this.oauthCountdown);
     const cancel = mkBtn("btn ghost", tr("取消"));
     cancel.onclick = () => this.cancelOAuth();
     line2.append(cancel);
@@ -538,17 +636,12 @@ export class CopilotAccountsDialog {
     if (acc.enterpriseUrl) nameRow.append(el("span", "lm-pill info", "Enterprise"));
     nameBox.append(nameRow);
     const plan = this.usage.get(acc.id)?.quota?.plan;
-    nameBox.append(
-      el(
-        "div",
-        "caa-card-sub",
-        plan
-          ? tr("套餐：{p1}", { p1: plan })
-          : acc.lastUsedAt
-            ? tr("上次切换：{p1}", { p1: fmtTime(acc.lastUsedAt) })
-            : tr("已加入账号池"),
-      ),
-    );
+    const sub = plan
+      ? tr("套餐：{p1}", { p1: plan })
+      : acc.lastUsedAt
+        ? tr("上次切换：{p1}", { p1: fmtTime(acc.lastUsedAt) })
+        : tr("已加入账号池");
+    nameBox.append(el("div", "caa-card-sub", sub));
     head.append(nameBox);
     const ref = mkBtn("btn ghost caa-icon-btn");
     ref.title = tr("刷新此账号额度");
@@ -565,32 +658,29 @@ export class CopilotAccountsDialog {
     sw.disabled = acc.isCurrent || this.busy;
     sw.dataset.act = "switch";
     sw.onclick = () => {
-      this.busy = true;
-      this.host.act(() => this.host.send({ type: "copilotAccounts.switch", accountId: acc.id }));
-      this.paintBody();
+      const sessionId = this.host.currentSessionId?.() ?? "";
+      this.sendGuarded(() => ({ type: "copilotAccounts.switch", accountId: acc.id, sessionId }));
     };
     const relogin = mkBtn("btn", tr("重新授权"));
     relogin.disabled = this.oauthStarting || Boolean(this.oauth);
     relogin.title = tr("通过 OAuth 重新给这个账号授权（覆盖这张卡的凭据）");
     relogin.onclick = () => {
+      this.oauthCancelled = false;
       this.oauthTargetLabel = acc.login;
       this.startOAuth(acc.enterpriseUrl ?? "", acc.id);
     };
     const tokenBtn = mkBtn("btn ghost", tr("换 token"));
     tokenBtn.title = tr("粘贴新 token 覆盖这张卡");
     tokenBtn.onclick = () => {
-      this.reauthTokenFor = this.reauthTokenFor === acc.id ? undefined : acc.id;
+      this.showReauthToken = this.showReauthToken === acc.id ? undefined : acc.id;
       this.paintBody();
     };
     const del = mkBtn("btn ghost caa-danger-btn", tr("移除"));
     del.dataset.act = "remove";
+    del.disabled = this.busy;
     del.onclick = () => {
-      if (acc.isCurrent) {
-        this.confirmDelete = acc;
-      } else {
-        this.busy = true;
-        this.host.act(() => this.host.send({ type: "copilotAccounts.remove", accountId: acc.id, clearAuth: false }));
-      }
+      if (acc.isCurrent) this.confirmDelete = acc;
+      else this.removeAccount(acc, false);
       this.paintBody();
     };
     acts.append(sw, relogin, tokenBtn, del);
@@ -598,31 +688,7 @@ export class CopilotAccountsDialog {
   }
 
   private appendCardOverlays(card: HTMLElement, acc: PoolAccountView): void {
-    if (this.reauthTokenFor === acc.id) {
-      const row = el("div", "caa-inline-row");
-      const input = document.createElement("input");
-      input.className = "ns-input mono";
-      input.type = "password";
-      input.autocomplete = "new-password";
-      input.placeholder = tr("粘贴新的 GitHub token 覆盖此卡");
-      const ok = mkBtn("btn primary", tr("确定"));
-      ok.disabled = this.busy;
-      input.onkeydown = (ev) => {
-        if (ev.key === "Enter" && !ev.isComposing) ok.click();
-      };
-      ok.onclick = () => {
-        const val = input.value.trim();
-        input.value = "";
-        if (!val) return;
-        this.reauthTokenFor = undefined;
-        this.busy = true;
-        this.host.act(() => this.host.send({ type: "copilotAccounts.importToken", token: val, accountId: acc.id }));
-        this.paintBody();
-      };
-      row.append(input, ok);
-      card.append(row);
-    }
-
+    if (this.showReauthToken === acc.id) card.append(this.renderCardTokenRow(acc));
     if (this.confirmDelete?.id === acc.id) {
       const box = el("div", "caa-confirm");
       box.append(
@@ -648,17 +714,34 @@ export class CopilotAccountsDialog {
     }
   }
 
-  private removeAccount(acc: PoolAccountView, clearAuth: boolean): void {
-    this.confirmDelete = null;
-    this.busy = true;
-    this.host.act(() => this.host.send({ type: "copilotAccounts.remove", accountId: acc.id, clearAuth }));
-    this.paintBody();
+  private renderCardTokenRow(acc: PoolAccountView): HTMLElement {
+    const row = el("div", "caa-inline-row");
+    const input = document.createElement("input");
+    input.className = "ns-input mono";
+    input.type = "password";
+    input.autocomplete = "new-password";
+    input.placeholder = tr("粘贴新的 GitHub token 覆盖此卡");
+    const ok = mkBtn("btn primary", tr("确定"));
+    ok.onclick = () => {
+      const val = input.value.trim();
+      input.value = "";
+      if (!val) return;
+      this.sendGuarded(() => ({ type: "copilotAccounts.importToken", token: val, accountId: acc.id }));
+    };
+    input.onkeydown = (ev) => {
+      if (ev.key === "Enter" && !ev.isComposing) ok.click();
+    };
+    row.append(input, ok);
+    return row;
   }
 
-  private reauthTokenFor: string | undefined;
+  private removeAccount(acc: PoolAccountView, clearAuth: boolean): void {
+    this.sendGuarded(() => ({ type: "copilotAccounts.remove", accountId: acc.id, clearAuth }));
+  }
 
   private startOAuth(domain: string | undefined, accountId: string | undefined): void {
     this.oauthStarting = true;
+    this.oauthCancelled = false;
     this.oauth = null;
     const payload: Record<string, unknown> = { type: "copilotAccounts.oauth.start" };
     const d = (domain ?? this.domainDraft).trim();
@@ -671,10 +754,9 @@ export class CopilotAccountsDialog {
   private renderQuota(acc: PoolAccountView): HTMLElement {
     const wrap = el("div", "caa-quota");
     const item = this.usage.get(acc.id);
+    const busyHere = this.refreshingIds.has(acc.id);
     if (!item) {
-      wrap.append(
-        el("div", "caa-quota-placeholder", this.refreshingIds.has(acc.id) ? tr("正在查询额度…") : tr("尚未查询额度")),
-      );
+      wrap.append(el("div", "caa-quota-placeholder", busyHere ? tr("正在查询额度…") : tr("尚未查询额度")));
       return wrap;
     }
     if (item.quota) {
@@ -683,30 +765,20 @@ export class CopilotAccountsDialog {
       if (q.unlimited) {
         line.append(el("span", "caa-quota-num", tr("额度不限")));
       } else {
+        const pct = q.percentRemaining !== null ? String(Math.round(q.percentRemaining * 10) / 10) : "—";
         line.append(
           el("span", "caa-quota-num", `${formatCredits(q.used)} / ${formatCredits(q.entitlement)}`),
-          el(
-            "span",
-            "caa-quota-pct",
-            tr("剩余 {p1}%", {
-              p1: q.percentRemaining !== null ? String(Math.round(q.percentRemaining * 10) / 10) : "—",
-            }),
-          ),
+          el("span", "caa-quota-pct", tr("剩余 {p1}%", { p1: pct })),
         );
       }
       wrap.append(line);
       const bar = el("div", "caa-bar");
       const fill = el("div", `caa-bar-fill${(q.percentRemaining ?? 100) < 10 ? " low" : ""}`);
-      const pct = q.unlimited ? 100 : Math.max(0, Math.min(100, q.percentRemaining ?? 0));
-      fill.style.width = `${pct}%`;
+      fill.style.width = `${q.unlimited ? 100 : Math.max(0, Math.min(100, q.percentRemaining ?? 0))}%`;
       bar.append(fill);
       wrap.append(bar);
-      const meta = el(
-        "div",
-        "caa-quota-meta",
-        `${tr("超额已用 {p1}", { p1: formatCredits(item.overageCount ?? 0) })}${q.overagePermitted ? ` · ${tr("允许超额")}` : ""} · ${tr("重置 {p1}", { p1: fmtReset(q.resetUtc) })}`,
-      );
-      wrap.append(meta);
+      const overage = `${tr("超额已用 {p1}", { p1: formatCredits(item.overageCount ?? 0) })}${q.overagePermitted ? ` · ${tr("允许超额")}` : ""} · ${tr("重置 {p1}", { p1: fmtResetDate(q.resetUtc) })}`;
+      wrap.append(el("div", "caa-quota-meta", overage));
     } else if (item.error) {
       wrap.append(el("div", `caa-quota-err${item.invalidAuth ? " bad" : ""}`, item.error));
     } else {
@@ -716,7 +788,7 @@ export class CopilotAccountsDialog {
       el(
         "div",
         "caa-quota-at",
-        `${tr("更新于 {p1}", { p1: fmtTime(item.fetchedAt) })}${this.refreshingIds.has(acc.id) ? ` · ${tr("刷新中…")}` : ""}`,
+        `${tr("更新于 {p1}", { p1: fmtTime(item.fetchedAt) })}${busyHere ? ` · ${tr("刷新中…")}` : ""}`,
       ),
     );
     return wrap;

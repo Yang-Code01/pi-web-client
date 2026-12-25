@@ -7710,4 +7710,7 @@ export const en: Dict = {
   "重置 {p1}": "Resets {p1}",
   暂无额度信息: "No quota data",
   "管理多个 GitHub Copilot 账号并查看额度": "Manage multiple GitHub Copilot accounts and view their quotas",
+  "口令验证已过期，刚才的操作没有执行，请重试":
+    "Passphrase verification expired. The action was not run; please try again.",
+  "操作超时或口令验证已取消，请重试": "Operation timed out or passphrase verification was cancelled. Please try again.",
 };

@@ -76,6 +76,7 @@ export class LoginPage {
       act: (run) => this.host.act(run),
       flash: (text, bad) => this.host.flashSettings(text, bad),
       currentProvider: () => this.sessionProvider,
+      currentSessionId: () => this.sessionId,
     });
   }
 
@@ -86,6 +87,7 @@ export class LoginPage {
 
   /** 当前订阅会话的 provider（顺路从 session 帧观察，不改 App 的一行代码）。 */
   private sessionProvider: string | null = null;
+  private sessionId: string | null = null;
 
   private login: {
     loginId: string | null;
@@ -315,6 +317,18 @@ export class LoginPage {
     this.shareSheet.render();
   }
 
+  private noteSessionFrame(msg: Record<string, unknown>): void {
+    const st = (msg.state ?? msg.session) as { id?: unknown; provider?: unknown } | undefined;
+    const id = typeof st?.id === "string" ? st.id : typeof msg.sessionId === "string" ? msg.sessionId : null;
+    if (msg.type === "session") {
+      this.sessionId = id;
+      this.sessionProvider = typeof st?.provider === "string" ? st.provider : null;
+    } else if (id && (this.sessionId === id || this.sessionId === null) && typeof st?.provider === "string") {
+      this.sessionId = id;
+      this.sessionProvider = st.provider;
+    }
+  }
+
   private answer(value: string): void {
     const run = this.login;
     const p = run?.prompt;
@@ -329,9 +343,8 @@ export class LoginPage {
     if (!raw || typeof raw !== "object") return false;
     const msg = raw as Record<string, unknown>;
     if (this.copilotAccounts.handleMsg(msg)) return true;
-    if (msg.type === "session") {
-      const st = (msg.state ?? msg.session) as { provider?: unknown } | undefined;
-      if (typeof st?.provider === "string") this.sessionProvider = st.provider;
+    if (msg.type === "session" || msg.type === "session.state") {
+      this.noteSessionFrame(msg);
       return false;
     }
     if (this.localSheet.handleMsg(msg)) return true;
