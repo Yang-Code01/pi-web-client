@@ -79,6 +79,11 @@ export type Prefs = {
   consoleScale: number;
   /** 弹窗「从触发按钮缩放展开 / 关闭缩回按钮」动效（默认开）。开关放在 设置 → 外观 → 工作区。 */
   dialogZoom: boolean;
+  /**
+   * D635：`dialogZoom` 是不是用户自己动过的。老版本默认关时，保存任何设置都会把 `false` 顺手落盘，
+   * 没法跟「用户主动关掉」区分；没有这个标记的旧 `false` 一律按默认开处理。用户拨动开关后置 true。
+   */
+  dialogZoomSet: boolean;
 };
 
 /** 默认字号只在这里写一份：滑杆刻度 `SIZE_STOPS` 也引用它，改默认值不会漏掉刻度。 */
@@ -105,6 +110,7 @@ export const DEFAULT_PREFS: Prefs = {
   regionScale: regionScaleDefault(),
   consoleScale: 1,
   dialogZoom: true,
+  dialogZoomSet: false,
 };
 
 /**
@@ -177,6 +183,7 @@ export function readPrefs(): Prefs {
     const raw = localStorage.getItem("pi.prefs");
     if (!raw) return { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: detectLang() };
     const p = JSON.parse(raw);
+    const dz = p as { dialogZoom?: unknown; dialogZoomSet?: unknown } | null;
     // 中文色名（D110 前）→ 旧六色 id，剩下的一并交给纯函数（旧主题按明暗、旧强调色按最近色）。
     const legacyName = LEGACY_ACCENTS[String(p?.accent)];
     const next: Prefs = {
@@ -208,8 +215,10 @@ export function readPrefs(): Prefs {
       regionScale: prefRegionScale(p?.regionScale),
       // D457：控制台自己那层倍率，同上。
       consoleScale: prefConsoleScale(p?.consoleScale),
-      // 默认开：只有用户显式关过（存过 false）才停用源点缩放入场。
-      dialogZoom: (p as { dialogZoom?: unknown } | null)?.dialogZoom !== false,
+      // 默认开：只有用户在设置里拨过关（带 dialogZoomSet 标记）才认存下来的 false；
+      // 老版本默认关时顺手落盘的 false 没有标记，升级上来仍按默认开。
+      dialogZoom: dz?.dialogZoomSet === true ? dz?.dialogZoom === true : true,
+      dialogZoomSet: dz?.dialogZoomSet === true,
     };
     // 迁移过的老值当场写回：不然 `pi.prefs` 会永远停在旧 id 上，每开一次都要现算一次。
     if (

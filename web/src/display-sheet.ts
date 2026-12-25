@@ -534,6 +534,7 @@ export class DisplaySheet {
         wsExpanded: this.host.prefs.wsExpanded,
         wsLiveFolded: this.host.prefs.wsLiveFolded,
         dialogZoom: this.host.prefs.dialogZoom,
+        dialogZoomSet: this.host.prefs.dialogZoomSet,
       };
       savePrefs(this.host.prefs);
       this.host.applyPrefs();

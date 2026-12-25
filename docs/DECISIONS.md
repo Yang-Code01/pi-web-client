@@ -12389,3 +12389,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `probes/win-zoom-from-source.mjs` 改测空偏好下 `bootTheme()` 挂 `data-dialog-zoom="1"`，关闭开关后仍走原版 `mac-window-in` / `mac-menu-in`；根 `npm run typecheck`。
 
+## D635 弹窗缩放开关状态与宿主同步修复（`dialogZoomSet` 迁移）
+
+**问题。** 用户反馈：默认开的开关在设置里显示关闭；点开后动效确实生效，但重新打开设置仍显示关闭。两处原因：① `display-layout-pane.ts` 用 `{ ...host, paintLookCards }` 展开带 getter/setter 的 `DisplayHost`，`prefs` 被求值成普通字段，`mountDialogZoomRow` 里 `host.prefs = …` 只写到拷贝，App 的真 `prefs` 与卡片读到的值没变；② 老版本默认关时保存任意设置都会把 `dialogZoom: false` 顺手落盘，新的 `!== false` 无法区分「用户主动关」与旧默认值。
+
+**决定。** `mountDialogZoomRow` 直接接宿主（不再拷贝 host），`paintLookCards` 改由调用方传回调；拨动开关时同时写 `dialogZoom` 与 `dialogZoomSet: true`。`readPrefs()` / `bootDialogZoom()` 只在 `dialogZoomSet === true` 时认存下来的 `dialogZoom`，没有标记的旧 `false` 一律按默认开；「恢复默认」保留这两项。
+
+**代价 / 可改。** 老版本里真的手动关过（存了 `false`）的用户会先被当成默认开一次，再关会带上标记持久化。
+
+**验证。** 新增 `probes/dialog-zoom-switch.mjs`：默认开、旧隐式 `false` 迁移、显式关、首帧 `bootTheme`、点开关后宿主 `prefs` 同步与重开面板状态共 9 项断言。
+

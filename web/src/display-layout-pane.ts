@@ -80,6 +80,6 @@ export function mountDisplayLayoutPane(
   panel.append(wsRow);
   hooks.paintWsTabs();
 
-  mountDialogZoomRow(panel, { ...host, paintLookCards: hooks.paintLookCards });
+  mountDialogZoomRow(panel, host, hooks.paintLookCards);
   return wsPane;
 }

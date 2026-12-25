@@ -180,12 +180,16 @@ export function paintDialogZoom(on: boolean): void {
   zoomSyncHook?.(on);
 }
 
-/** 读 localStorage 里的 dialogZoom 开关（默认 true），供 bootTheme 在登录页前就挂上。 */
+/**
+ * 读 localStorage 里的 dialogZoom 开关（默认 true），供 bootTheme 在登录页前就挂上。
+ * 与 prefs.ts 的 `readPrefs` 同一口径：老版本隐式落盘的 false 没有 `dialogZoomSet` 标记，按默认开。
+ */
 function bootDialogZoom(): boolean {
   try {
     const raw = localStorage.getItem("pi.prefs");
     if (!raw) return true;
-    return (JSON.parse(raw) as { dialogZoom?: unknown } | null)?.dialogZoom !== false;
+    const p = JSON.parse(raw) as { dialogZoom?: unknown; dialogZoomSet?: unknown } | null;
+    return p?.dialogZoomSet === true ? p.dialogZoom === true : true;
   } catch {
     return true;
   }

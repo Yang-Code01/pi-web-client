@@ -13,20 +13,19 @@ import { createEl as el } from "./chat.ts";
 export interface DialogZoomSettingHost {
   prefs: Prefs;
   applyPrefs(): void;
-  paintLookCards(): void;
 }
 
 /** 拼好开关行挂进「外观 → 工作区」面板。 */
-export function mountDialogZoomRow(panel: HTMLElement, host: DialogZoomSettingHost): void {
+export function mountDialogZoomRow(panel: HTMLElement, host: DialogZoomSettingHost, paintLookCards: () => void): void {
   const box = el("input", "");
   box.dataset.setting = "dialogZoom";
   box.checked = host.prefs.dialogZoom;
   box.onchange = () => {
-    host.prefs = { ...host.prefs, dialogZoom: box.checked };
+    host.prefs = { ...host.prefs, dialogZoom: box.checked, dialogZoomSet: true };
     savePrefs(host.prefs);
     paintDialogZoom(box.checked);
     host.applyPrefs();
-    host.paintLookCards();
+    paintLookCards();
   };
   const row = stRow(
     tr("弹窗从触发按钮弹出"),
