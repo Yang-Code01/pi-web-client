@@ -365,6 +365,17 @@ export const SCRATCH_PICKER_CSHARP = String.raw`
             }
         }
 
+        // 原生 ListBox 没有双缓冲：hover 每次变化调 Invalidate 都会整块擦白再重画，
+        // 鼠标在行间移动时整个选词窗闪动。改成 WinForms 自绘（UserPaint + OptimizedDoubleBuffer），
+        // 绘制走 OnListPaint，原生 ListBox 的键盘 / 滚动 / 点选行为保持不变。
+        class PickerListBox : ListBox
+        {
+            public PickerListBox()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            }
+        }
+
         PickerPalette pal;
         float scale = 1f;
         Panel header;
@@ -459,7 +470,7 @@ export const SCRATCH_PICKER_CSHARP = String.raw`
             input.TextChanged += delegate { Refilter(); };
             input.KeyDown += OnInputKeyDown;
 
-            list = new ListBox
+            list = new PickerListBox
             {
                 BorderStyle = BorderStyle.None,
                 DrawMode = DrawMode.OwnerDrawFixed,
@@ -470,7 +481,7 @@ export const SCRATCH_PICKER_CSHARP = String.raw`
                 ForeColor = pal.Text,
                 Font = rowFont
             };
-            list.DrawItem += OnDrawItem;
+            list.Paint += OnListPaint;
             list.KeyDown += OnListKeyDown;
             list.MouseMove += delegate(object s2, MouseEventArgs e)
             {
@@ -661,23 +672,32 @@ export const SCRATCH_PICKER_CSHARP = String.raw`
                 e.Graphics.DrawPath(pen, path);
         }
 
-        void OnDrawItem(object sender, DrawItemEventArgs e)
+        void OnListPaint(object sender, PaintEventArgs e)
         {
-            if (e.Index < 0 || e.Index >= filtered.Count) return;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (SolidBrush bg = new SolidBrush(pal.Panel)) g.FillRectangle(bg, e.Bounds);
-            bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            bool hover = !selected && e.Index == hoverIndex;
-            bool isCreate = createMode && e.Index == filtered.Count - 1;
-            Rectangle row = new Rectangle(e.Bounds.X + S(6), e.Bounds.Y + S(2), e.Bounds.Width - S(12), e.Bounds.Height - S(4));
+            using (SolidBrush bg = new SolidBrush(pal.Panel)) g.FillRectangle(bg, list.ClientRectangle);
+            int count = Math.Min(list.Items.Count, filtered.Count);
+            for (int i = 0; i < count; i++)
+            {
+                Rectangle bounds = list.GetItemRectangle(i);
+                if (!bounds.IntersectsWith(e.ClipRectangle)) continue;
+                DrawRow(g, i, bounds, i == list.SelectedIndex);
+            }
+        }
+
+        void DrawRow(Graphics g, int index, Rectangle bounds, bool selected)
+        {
+            bool hover = !selected && index == hoverIndex;
+            bool isCreate = createMode && index == filtered.Count - 1;
+            Rectangle row = new Rectangle(bounds.X + S(6), bounds.Y + S(2), bounds.Width - S(12), bounds.Height - S(4));
             if (selected || hover)
             {
                 using (GraphicsPath path = RoundedRect(row, S(8)))
                 using (SolidBrush fill = new SolidBrush(selected ? pal.Accent : pal.Hover))
                     g.FillPath(fill, path);
             }
-            string text = isCreate ? "＋ 新追加并使用：" + filtered[e.Index] : filtered[e.Index];
+            string text = isCreate ? "＋ 新追加并使用：" + filtered[index] : filtered[index];
             Font f = isCreate ? rowBoldFont : rowFont;
             Color fg = selected ? pal.AccentInk : (isCreate ? pal.Accent : pal.Text);
             int textRight = row.Right - S(10);
