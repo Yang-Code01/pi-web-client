@@ -147,12 +147,15 @@ function hasValidCatalogShape(data) {
 }
 
 export const COPILOT_DIRECT_REFRESH_MS = 30 * 60_000;
-const COPILOT_DIRECT_HEADERS = {
+export const COPILOT_BASE_HEADERS = {
   accept: "application/json",
   "user-agent": "GitHubCopilotChat/0.35.0",
   "editor-version": "vscode/1.107.0",
   "editor-plugin-version": "copilot-chat/0.35.0",
   "copilot-integration-id": "vscode-chat",
+};
+const COPILOT_DIRECT_HEADERS = {
+  ...COPILOT_BASE_HEADERS,
   "x-github-api-version": "2026-06-01",
 };
 
@@ -216,9 +219,20 @@ function defaultCopilotApiBase(plan, enterpriseUrl) {
 /** @param {unknown} err */
 export function isDirectExchangeRejection(err) {
   const status = /** @type {{ status?: unknown } | null} */ (err && typeof err === "object" ? err : null)?.status;
-  if (status === 403 || status === 404) return true;
+  if (typeof status === "number") return status === 403 || status === 404;
   const msg = String(/** @type {{ message?: unknown } | null} */ (err)?.message ?? err ?? "");
-  return /^(?:403|404)(?:\b|\s|:)/.test(msg);
+  return /^(?:403|404)(?:\b|\s|:)|\b(?:HTTP|status)\s*:?\s*(?:403|404)\b/i.test(msg);
+}
+
+/**
+ * 解析官方 `/models` 列表并判断是否需要走 individual 兜底过滤（`picker` 全关时改看 `policy=enabled`）。
+ * @param {readonly unknown[]} data
+ * @param {string} apiBase
+ */
+function parseAndSelectCatalog(data, apiBase) {
+  const rows = data.flatMap(parseCatalogEntry);
+  const fallback = apiBase.includes(".individual.") && !rows.some((r) => r.picker);
+  return { rows, fallback };
 }
 
 /**
@@ -237,10 +251,10 @@ async function fetchDirectModelIds(apiBase, token, fetcher, signal) {
     if (!res.ok) return {};
     const data = record(await res.json()).data;
     if (!Array.isArray(data)) return {};
-    const rows = data.flatMap(parseCatalogEntry);
-    const picker = rows.filter((r) => r.picker).map((r) => r.id);
-    const fallback = apiBase.includes(".individual.") && picker.length === 0;
-    const availableModelIds = fallback ? rows.filter((r) => r.enabled).map((r) => r.id) : picker;
+    const { rows, fallback } = parseAndSelectCatalog(data, apiBase);
+    const availableModelIds = fallback
+      ? rows.filter((r) => r.enabled).map((r) => r.id)
+      : rows.filter((r) => r.picker).map((r) => r.id);
     const availableClassifierModelIds = data
       .filter((v) => {
         const item = record(v);
@@ -364,8 +378,7 @@ export async function fetchOfficialCatalog(native, credential, signal) {
   const data = record(await response.json()).data;
   if (!hasValidCatalogShape(data)) throw Error("Invalid catalog");
   const chat = native.getModels();
-  const rows = /** @type {unknown[]} */ (data).flatMap(parseCatalogEntry);
-  const fallback = safeBase.includes(".individual.") && !rows.some((r) => r.picker);
+  const { rows, fallback } = parseAndSelectCatalog(/** @type {unknown[]} */ (data), safeBase);
   const nativeIds = new Set(chat.map((m) => m.id));
   // picker 是官方可选清单；picker=false 但 policy=enabled、或 pi 内置已有的模型仍可用，一并保留；
   // 服务端不认识、只在内置表里的模型（未开通/已废弃）不出现。

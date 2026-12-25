@@ -60,7 +60,7 @@ export function appendAccountBadges(nameRow: HTMLElement, acc: PoolAccountView):
   if (acc.isCurrent) nameRow.append(el("span", "lm-pill ok", tr("当前使用")));
   if (acc.enterpriseUrl) nameRow.append(el("span", "lm-pill info", "Enterprise"));
   if (acc.authMode === "direct") {
-    const pill = el("span", "lm-pill info", tr("直连"));
+    const pill = el("span", "lm-pill info", tr("直连|authMode"));
     pill.title = tr("直连模式：直接使用原始 OAuth token 访问 Copilot API，无需换取短期 token");
     nameRow.append(pill);
   }

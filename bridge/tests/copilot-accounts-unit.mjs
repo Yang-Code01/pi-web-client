@@ -412,6 +412,13 @@ test("direct 模式：/v2/token 返回 403/404 时回落到 /copilot_internal/us
   const acc = pool.state().accounts[0];
   assert.equal(acc.login, "cli-user");
   assert.equal(acc.authMode, "direct");
+  // 首个账号为 direct 时自动激活应完整写入 access/expires/apiBase/availableModelIds
+  const autoDoc = JSON.parse(fs.readFileSync(authFile, "utf8"));
+  assert.equal(autoDoc["github-copilot"].authMode, "direct");
+  assert.equal(autoDoc["github-copilot"].access, "gho_direct_tok_123");
+  assert.equal(typeof autoDoc["github-copilot"].expires, "number");
+  assert.equal(autoDoc["github-copilot"].apiBase, "https://api.business.githubcopilot.com");
+  assert.deepEqual(autoDoc["github-copilot"].availableModelIds, ["gpt-direct-1"]);
   await pool.switchTo(acc.id);
   const doc = JSON.parse(fs.readFileSync(authFile, "utf8"));
   assert.equal(doc["github-copilot"].authMode, "direct");
@@ -476,7 +483,7 @@ test("Copilot CLI 同步：target 解析去重、保留已有同名账号、移�
       return jsonRes({ token: "cop-exch", expires_at: Math.floor(Date.now() / 1000) + 1800 });
     }
     if (u.endsWith("/copilot_internal/user")) {
-      const login = auth.includes("gho_cli_direct") ? "xliqing3" : "xyang-qingmin";
+      const login = auth.includes("gho_cli_direct") || auth.includes("gho_replaced_tok") ? "xliqing3" : "xyang-qingmin";
       return jsonRes({
         login,
         copilot_plan: "business",
@@ -493,7 +500,7 @@ test("Copilot CLI 同步：target 解析去重、保留已有同名账号、移�
   });
   await pool.importCurrent();
 
-  // 自动同步：新增 xliqing3（direct, source=cli），保留现有 xyang-qingmin（不覆盖 ghu_pool_existing）
+  // 自动同步（autoSync=true）：新增 xliqing3（direct, source=cli），保留现有 xyang-qingmin（不覆盖 ghu_pool_existing）
   const sent = [];
   let allowStep = false;
   const ctx = {
@@ -502,7 +509,7 @@ test("Copilot CLI 同步：target 解析去重、保留已有同名账号、移�
     send: (m) => sent.push(m),
     requireStepUp: async () => allowStep,
   };
-  await handleCopilotAccountsFrame("copilotAccounts.list", {}, ctx);
+  await handleCopilotAccountsFrame("copilotAccounts.list", { autoSync: true }, ctx);
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(pool.state().accounts.length, 2);
   assert.equal(pool.state().accounts.find((a) => a.login === "xyang-qingmin").isCurrent, true);
@@ -519,6 +526,17 @@ test("Copilot CLI 同步：target 解析去重、保留已有同名账号、移�
   assert.deepEqual(autoAgain.added, []);
   assert.equal(pool.state().accounts.length, 1);
 
+  // 手动同步若读取失败/超时（有 reason），不得清空 dismissedCliKeys
+  const failReadPool = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, authFile),
+    fetchImpl: fakeFetch,
+    poolFile,
+    readCliTokens: async () => ({ supported: true, accounts: [], reason: "读取 Windows 凭据管理器超时" }),
+  });
+  const failRes = await failReadPool.syncFromCli({ includeDismissed: true });
+  assert.equal(failRes.reason, "读取 Windows 凭据管理器超时");
+  assert.ok(pool.readPool().dismissedCliKeys.includes("github.com:xliqing3"));
+
   // 手动同步走 StepUp 门禁：拒绝时不拉回，通过后可重新拉回
   await handleCopilotAccountsFrame("copilotAccounts.syncCli", {}, ctx);
   assert.equal(pool.state().accounts.length, 1);
@@ -526,6 +544,59 @@ test("Copilot CLI 同步：target 解析去重、保留已有同名账号、移�
   await handleCopilotAccountsFrame("copilotAccounts.syncCli", {}, ctx);
   assert.equal(pool.state().accounts.length, 2);
   assert.ok(sent.at(-1).sync.added.includes("xliqing3"));
+
+  // 替换 CLI 卡片的凭据后，原 CLI key 仍记入 dismissedCliKeys，避免旧 CLI token 反弹
+  const reloadedCli = pool.state().accounts.find((a) => a.login === "xliqing3");
+  await pool.importToken("gho_replaced_tok", reloadedCli.id);
+  assert.equal(pool.state().accounts.find((a) => a.login === "xliqing3").source, undefined);
+  assert.ok(pool.readPool().dismissedCliKeys.includes("github.com:xliqing3"));
+
+  // 跨 host 同名账号（github.com:xliqing3 与 company.ghe.com:xliqing3）不得互相覆盖
+  const ghePool = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, path.join(dir, "auth-ghe.json")),
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes("ghe.com") && u.endsWith("/copilot_internal/user")) {
+        return jsonRes({
+          login: "xliqing3",
+          copilot_plan: "enterprise",
+          endpoints: { api: "https://copilot-api.company.ghe.com" },
+        });
+      }
+      if (u.endsWith("/copilot_internal/v2/token")) return jsonRes({ message: "Forbidden" }, 403);
+      return jsonRes({
+        login: "xliqing3",
+        copilot_plan: "business",
+        endpoints: { api: "https://api.business.githubcopilot.com" },
+      });
+    },
+    poolFile: path.join(dir, "pool-ghe.json"),
+    readCliTokens: async () => ({
+      supported: true,
+      accounts: [
+        { login: "xliqing3", host: "github.com", token: "gho_pub_tok" },
+        { login: "xliqing3", host: "company.ghe.com", enterpriseUrl: "company.ghe.com", token: "gho_ghe_tok" },
+      ],
+    }),
+  });
+  await ghePool.syncFromCli();
+  assert.equal(ghePool.state().accounts.length, 2, "不同 host 同 login 必须并存不覆盖");
+  assert.equal(fs.existsSync(path.join(dir, "auth-ghe.json")), false, "自动同步即使池空也不静默写入 auth.json");
+
+  // 普通 list（不带 autoSync）不应触发 CLI 扫描
+  let scanCalls = 0;
+  const noScanPool = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, path.join(dir, "auth-ns.json")),
+    fetchImpl: fakeFetch,
+    poolFile: path.join(dir, "pool-ns.json"),
+    readCliTokens: async () => {
+      scanCalls++;
+      return { supported: true, accounts: [] };
+    },
+  });
+  await handleCopilotAccountsFrame("copilotAccounts.list", {}, { ...ctx, pool: noScanPool });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(scanCalls, 0);
 
   // 不支持的平台诚实返回 supported: false
   const unsupportedPool = new CopilotAccountPoolCore({

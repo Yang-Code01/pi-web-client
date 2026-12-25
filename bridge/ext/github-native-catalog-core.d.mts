@@ -86,6 +86,7 @@ export function resolveModel(row: CatalogEntry, chat: readonly CatalogModel[]): 
 export function credentialCacheKey(c?: CatalogCredential): string | undefined;
 export function catalogCachePath(agentDir: string, key: string): string;
 export const COPILOT_DIRECT_REFRESH_MS: number;
+export const COPILOT_BASE_HEADERS: Record<string, string>;
 export function normalizeCopilotDomain(raw?: string): string;
 export function copilotUserApiBase(enterpriseUrl?: string): string;
 export function safeCopilotApiBase(rawUrl: unknown, enterpriseUrl?: string): string | undefined;

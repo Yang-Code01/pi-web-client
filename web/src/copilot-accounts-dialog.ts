@@ -63,6 +63,7 @@ export interface CopilotAccountsHost {
 }
 
 const ACTION_TIMEOUT_MS = 15_000;
+const SYNC_TIMEOUT_MS = 45_000;
 
 export class CopilotAccountsDialog {
   private readonly host: CopilotAccountsHost;
@@ -140,7 +141,7 @@ export class CopilotAccountsDialog {
     // 倒计时只更新文本节点（不重建整棵 DOM，避免输入框丢焦点），并顺带检测口令弹窗取消后的 busy 解锁
     this.tickTimer = setInterval(() => this.tick(), 1000);
     this.paintBody();
-    this.host.send({ type: "copilotAccounts.list" });
+    this.host.send({ type: "copilotAccounts.list", autoSync: true });
     // 两段式拉额度：先把 bridge 缓存（或本弹窗内存里的上次快照）画出来，再强制拉最新覆盖
     this.refreshUsage(undefined, false);
     setTimeout(() => {
@@ -350,7 +351,7 @@ export class CopilotAccountsDialog {
    * - 15s 无回包兜底解锁；
    * - 若用户在公网口令框点了取消/按 Esc（`App.act` 把 pending 清空了），2 秒内弹窗消失且未收到回包时自动解锁。
    */
-  private sendGuarded(build: () => Record<string, unknown>): void {
+  private sendGuarded(build: () => Record<string, unknown>, timeoutMs = ACTION_TIMEOUT_MS): void {
     if (this.busy) return;
     this.busy = true;
     this.banner = "";
@@ -367,12 +368,12 @@ export class CopilotAccountsDialog {
           if (this.root) this.showBanner(tr("操作超时或口令验证已取消，请重试"), true);
           else this.paintBody();
         }
-      }, ACTION_TIMEOUT_MS);
+      }, timeoutMs);
     } else {
       // 还在等公网口令框：口令框（.modal）一旦不在了就说明用户取消或已提交，给个短延时看回包有没有到
       const started = Date.now();
       const iv = setInterval(() => {
-        if (!this.busy || Date.now() - started > ACTION_TIMEOUT_MS) {
+        if (!this.busy || Date.now() - started > timeoutMs) {
           clearInterval(iv);
           if (this.busy) {
             this.releaseBusy();
@@ -504,7 +505,7 @@ export class CopilotAccountsDialog {
     const cliSyncBtn = mkBtn("btn", tr("同步 Copilot CLI"));
     cliSyncBtn.disabled = this.busy;
     cliSyncBtn.title = tr("扫描本机 Copilot CLI 已登录账号并补充到账号池（不覆盖已有凭据）");
-    cliSyncBtn.onclick = () => this.sendGuarded(() => ({ type: "copilotAccounts.syncCli" }));
+    cliSyncBtn.onclick = () => this.sendGuarded(() => ({ type: "copilotAccounts.syncCli" }), SYNC_TIMEOUT_MS);
 
     const domainBtn = mkBtn("caa-link-btn", this.showDomain ? tr("收起企业版域名") : tr("企业版域名（可选）"));
     domainBtn.onclick = () => {
@@ -713,7 +714,12 @@ export class CopilotAccountsDialog {
       const val = input.value.trim();
       input.value = "";
       if (!val) return;
-      this.sendGuarded(() => ({ type: "copilotAccounts.importToken", token: val, accountId: acc.id }));
+      this.sendGuarded(() => ({
+        type: "copilotAccounts.importToken",
+        token: val,
+        accountId: acc.id,
+        domain: acc.enterpriseUrl ?? "",
+      }));
     };
     input.onkeydown = (ev) => {
       if (ev.key === "Enter" && !ev.isComposing) ok.click();

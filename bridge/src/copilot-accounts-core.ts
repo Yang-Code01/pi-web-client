@@ -258,7 +258,7 @@ export class CopilotAccountPoolCore {
     };
   }
 
-  /** 按 `login`（不区分大小写）或 `refresh` 去重；若两个条件分别命中不同卡则合并成一条。 */
+  /** 按 `host:login`（不区分大小写）或 `refresh` 去重；若两个条件分别命中不同卡则合并成一条。 */
   private upsert(input: {
     login: string;
     refresh: string;
@@ -270,8 +270,9 @@ export class CopilotAccountPoolCore {
     source?: "cli";
   }): UpsertResult {
     const pool = this.readPool();
+    const inputKey = cliAccountKey(input.login, input.enterpriseUrl);
     const matches = pool.accounts.filter(
-      (a) => a.login.toLowerCase() === input.login.toLowerCase() || a.refresh === input.refresh,
+      (a) => cliAccountKey(a.login, a.enterpriseUrl) === inputKey || a.refresh === input.refresh,
     );
     const base = matches[0];
     const account: PoolAccount = {
@@ -296,10 +297,14 @@ export class CopilotAccountPoolCore {
     return { account, autoActivate: !this.deps.writer.readCurrent() && pool.accounts.length === 1 };
   }
 
-  private async autoActivateIfNeeded(autoActivate: boolean, account: PoolAccount): Promise<void> {
+  private async autoActivateIfNeeded(
+    autoActivate: boolean,
+    account: PoolAccount,
+    extraCred: Record<string, unknown> = {},
+  ): Promise<void> {
     if (!autoActivate || this.deps.writer.readCurrent()) return;
     try {
-      const credential: Record<string, unknown> = { type: "oauth", refresh: account.refresh };
+      const credential: Record<string, unknown> = { ...extraCred, type: "oauth", refresh: account.refresh };
       if (account.enterpriseUrl) credential.enterpriseUrl = account.enterpriseUrl;
       if (account.authMode) credential.authMode = account.authMode;
       if (account.apiBase) credential.apiBase = account.apiBase;
@@ -342,7 +347,7 @@ export class CopilotAccountPoolCore {
       const domainHint = normalizeDomain(enterpriseUrl);
       const login = await this.fetchTokenLogin(clean, domainHint).catch(() => null);
       if (!login) throw new Error("无法识别这个 GitHub token（无效、已过期或网络不通）");
-      const mode = await this.exchangeOrDirect(clean, domainHint || undefined).catch(() => null);
+      const mode = await exchangeOrDirectCopilotToken(clean, domainHint || undefined, this.fetcher).catch(() => null);
       if (targetAccountId) {
         this.replaceTokenForAccount(targetAccountId, clean, login, domainHint || undefined, mode ?? undefined);
       } else {
@@ -350,10 +355,12 @@ export class CopilotAccountPoolCore {
           login,
           refresh: clean,
           enterpriseUrl: domainHint || undefined,
+          access: mode?.access,
+          expires: mode?.expires,
           authMode: mode?.authMode,
           apiBase: mode?.apiBase,
         });
-        await this.autoActivateIfNeeded(res.autoActivate, res.account);
+        await this.autoActivateIfNeeded(res.autoActivate, res.account, mode?.extraCred);
       }
       this.deps.log?.(`copilot-accounts: import token ${login}`);
       this.notifyChanged();
@@ -364,7 +371,7 @@ export class CopilotAccountPoolCore {
     return this.serial(async () => {
       const account = this.readPool().accounts.find((a) => a.id === accountId);
       if (!account) throw new Error("账号不在池子里");
-      const resolved = await this.exchangeOrDirect(account.refresh, account.enterpriseUrl);
+      const resolved = await exchangeOrDirectCopilotToken(account.refresh, account.enterpriseUrl, this.fetcher);
       const credential: Record<string, unknown> = {
         ...resolved.extraCred,
         type: "oauth",
@@ -414,12 +421,14 @@ export class CopilotAccountPoolCore {
     });
   }
 
-  /** 从本机 Copilot CLI 同步未入池账号：绝不覆盖现有同名凭据；自动同步跳过已移除的 CLI 号。 */
+  /** 从本机 Copilot CLI 同步未入池账号：绝不覆盖现有同名凭据、不静默写 auth.json；自动同步跳过已移除的 CLI 号。 */
   syncFromCli(opts: { includeDismissed?: boolean } = {}): Promise<CliSyncSummary> {
     return this.serial(async () => {
       const reader = this.deps.readCliTokens ?? readCopilotCliTokens;
       const src = await reader();
       if (!src.supported) return { supported: false, added: [], skipped: 0, failed: 0, reason: src.reason };
+      // 读取失败/超时时不清空 dismissedCliKeys，避免已移除记录永久丢失
+      if (src.reason) return { supported: true, added: [], skipped: 0, failed: 0, reason: src.reason };
       const pool = this.readPool();
       const dismissed = new Set(opts.includeDismissed ? [] : (pool.dismissedCliKeys ?? []));
       if (opts.includeDismissed && pool.dismissedCliKeys?.length) {
@@ -438,7 +447,7 @@ export class CopilotAccountPoolCore {
         this.deps.log?.(`copilot-accounts: cli sync added ${added.join(", ")}`);
         this.notifyChanged();
       }
-      return { supported: true, added, skipped, failed, reason: src.reason };
+      return { supported: true, added, skipped, failed };
     });
   }
 
@@ -453,17 +462,17 @@ export class CopilotAccountPoolCore {
     );
     if (exists || dismissed.has(key)) return "skipped";
     try {
-      const resolved = await this.exchangeOrDirect(item.token, item.enterpriseUrl);
-      const login = item.login;
-      const res = this.upsert({
-        login,
+      const resolved = await exchangeOrDirectCopilotToken(item.token, item.enterpriseUrl, this.fetcher);
+      this.upsert({
+        login: item.login,
         refresh: item.token,
         enterpriseUrl: item.enterpriseUrl,
+        access: resolved.access,
+        expires: resolved.expires,
         authMode: resolved.authMode,
         apiBase: resolved.apiBase,
         source: "cli",
       });
-      await this.autoActivateIfNeeded(res.autoActivate, res.account);
       return "added";
     } catch {
       return "failed";
@@ -620,14 +629,18 @@ export class CopilotAccountPoolCore {
       apiBase: mode?.apiBase,
       source: undefined,
     };
-    // 若同一个 GitHub 账号（同 login 或同 refresh）已有另一张卡，合并掉那张重复卡
+    const updatedKey = cliAccountKey(updated.login, updated.enterpriseUrl);
+    // 若同一个 GitHub 账号（同 host:login 或同 refresh）已有另一张卡，合并掉那张重复卡
     const rest = pool.accounts.filter(
-      (a) => a.id !== accountId && a.login.toLowerCase() !== updated.login.toLowerCase() && a.refresh !== token,
+      (a) => a.id !== accountId && cliAccountKey(a.login, a.enterpriseUrl) !== updatedKey && a.refresh !== token,
     );
+    // 原卡来自 CLI 且被人工替换凭据后，记入 dismissedCliKeys，避免旧 CLI token 之后被自动同步拉回
+    const dismissed = new Set(pool.dismissedCliKeys ?? []);
+    if (target.source === "cli") dismissed.add(cliAccountKey(target.login, target.enterpriseUrl));
     this.writePool({
       version: 1,
       accounts: [...rest, updated],
-      ...(pool.dismissedCliKeys?.length ? { dismissedCliKeys: pool.dismissedCliKeys } : {}),
+      ...(dismissed.size ? { dismissedCliKeys: [...dismissed] } : {}),
     });
     this.usageCache.delete(accountId);
   }
@@ -696,10 +709,6 @@ export class CopilotAccountPoolCore {
     } finally {
       clearTimeout(timer);
     }
-  }
-
-  private exchangeOrDirect(refresh: string, enterpriseUrl?: string) {
-    return exchangeOrDirectCopilotToken(refresh, enterpriseUrl, this.fetcher);
   }
 
   async usage(accountIds?: string[], forceRefresh = false): Promise<CopilotUsageItem[]> {

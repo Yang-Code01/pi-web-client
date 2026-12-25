@@ -7,18 +7,13 @@
  */
 
 import {
+  COPILOT_BASE_HEADERS,
   copilotUserApiBase,
   normalizeCopilotDomain,
   resolveCopilotDirectAuth,
 } from "../ext/github-native-catalog-core.mjs";
 
-export const COPILOT_HEADERS: Record<string, string> = {
-  accept: "application/json",
-  "user-agent": "GitHubCopilotChat/0.35.0",
-  "editor-version": "vscode/1.107.0",
-  "editor-plugin-version": "copilot-chat/0.35.0",
-  "copilot-integration-id": "vscode-chat",
-};
+export const COPILOT_HEADERS: Record<string, string> = COPILOT_BASE_HEADERS;
 
 export const API_TIMEOUT_MS = 10_000;
 

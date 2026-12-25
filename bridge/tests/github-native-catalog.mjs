@@ -231,6 +231,18 @@ if (worker) {
     };
     const directCatalog = await fetchOfficialCatalog(nativeStub, refreshedDirect, new AbortController().signal);
     assert.equal(directCatalog.snapshot.entries[0].id, "new-vendor");
+    // 兼容 "HTTP 403" 形式文案触发 direct 回落
+    const wrappedHttpMsg = wrapCopilotOAuth({
+      refresh: async () => {
+        throw new Error("Copilot token exchange failed (HTTP 403)");
+      },
+      toAuth: async () => ({ apiKey: "native-key", baseUrl: "https://api.individual.githubcopilot.com" }),
+    });
+    const refreshedHttp = await wrappedHttpMsg.refresh(
+      { type: "oauth", refresh: "gho_direct" },
+      new AbortController().signal,
+    );
+    assert.equal(refreshedHttp.authMode, "direct");
     globalThis.fetch = origFetch;
   } finally {
     globalThis.fetch = original;

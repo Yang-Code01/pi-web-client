@@ -7713,6 +7713,7 @@ export const ja: Dict = {
   "同步 Copilot CLI": "Copilot CLI を同期",
   "扫描本机 Copilot CLI 已登录账号并补充到账号池（不覆盖已有凭据）":
     "ローカルの Copilot CLI 認証情報をスキャンして未登録アカウントを追加（既存の認証情報は上書きしません）",
+  "直连|authMode": "ダイレクト",
   "直连模式：直接使用原始 OAuth token 访问 Copilot API，无需换取短期 token":
     "ダイレクトモード：短期トークンに交換せず、元の OAuth トークンを直接 Copilot API に送信します",
   "来自本机 Copilot CLI 凭据": "ローカルの Copilot CLI 認証情報から取得",

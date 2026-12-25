@@ -101,12 +101,14 @@ export async function handleCopilotAccountsFrame(
   switch (mType) {
     case "copilotAccounts.list":
       ctx.send({ type: "copilotAccounts.state", ...ctx.pool.state() });
-      void ctx.pool
-        .syncFromCli({ includeDismissed: false })
-        .then((sync) => {
-          if (sync.added.length > 0) ctx.send({ type: "copilotAccounts.sync.result", auto: true, ...sync });
-        })
-        .catch(() => undefined);
+      if (msg.autoSync === true) {
+        void ctx.pool
+          .syncFromCli({ includeDismissed: false })
+          .then((sync) => {
+            if (sync.added.length > 0) ctx.send({ type: "copilotAccounts.sync.result", auto: true, ...sync });
+          })
+          .catch(() => undefined);
+      }
       return true;
     case "copilotAccounts.usage": {
       const ids = Array.isArray(msg.accountIds) ? msg.accountIds.map(String) : undefined;

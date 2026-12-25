@@ -7716,6 +7716,7 @@ export const en: Dict = {
   "同步 Copilot CLI": "Sync Copilot CLI",
   "扫描本机 Copilot CLI 已登录账号并补充到账号池（不覆盖已有凭据）":
     "Scan local Copilot CLI credentials and add missing accounts to the pool (never overwrites existing credentials)",
+  "直连|authMode": "Direct",
   "直连模式：直接使用原始 OAuth token 访问 Copilot API，无需换取短期 token":
     "Direct mode: sends the raw OAuth token directly to the Copilot API without exchanging for a short-lived token",
   "来自本机 Copilot CLI 凭据": "Synced from local Copilot CLI credentials",
