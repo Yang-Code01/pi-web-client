@@ -4,7 +4,7 @@
  * 从 app.ts 拆出（docs/PLAN-app-split.md 第 3 阶段）。只搬代码不改逻辑：对 App 的依赖都在 `ComposerCompleteHost` 里。
  */
 import { tr } from "./i18n/index.ts";
-import { atSpan, type CommandItem, filterCommands, PANEL_COMMANDS, slashSpan } from "./commands.ts";
+import { atSpan, type CommandItem, fileInsert, filterCommands, PANEL_COMMANDS, slashSpan } from "./commands.ts";
 import { markSurface } from "./modal.ts";
 import { createEl as el } from "./chat.ts";
 import { type SessionState } from "./types.ts";
@@ -121,7 +121,7 @@ export class ComposerComplete {
         .then((r) => r.json())
         .then((out: { files?: string[] }) => {
           if (seq !== this.fileQuerySeq || this.complete?.mode !== "file" || this.host.currentId !== sessionId) return;
-          const items = (out.files ?? []).map((f) => ({ insert: `@${f} `, label: f, tag: tr("文件") }));
+          const items = (out.files ?? []).map((f) => ({ insert: fileInsert(f), label: f, tag: tr("文件") }));
           this.show("file", start, end, query, items);
         })
         .catch(() => {

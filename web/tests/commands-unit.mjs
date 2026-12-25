@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan } from "../src/commands.ts";
+import { atSpan, fileInsert, filterCommands, PANEL_COMMANDS, slashSpan } from "../src/commands.ts";
 
 const cmd = (name, desc = "", tag = "技能") => ({ insert: `/${name} `, label: `/${name}`, desc, tag });
 const labels = (items) => items.map((x) => x.label);
@@ -164,7 +164,17 @@ test("斜杠命令只认行首：正文中间的 / 不弹补全", () => {
 
 test("@ 文件同样只替换到光标：@ 后面已有的字不被吃掉", () => {
   assert.deepEqual(atSpan("@src/ap 后面", 7), { start: 0, end: 7, query: "src/ap" });
-  assert.equal(applyPick("@src/ap 后面", atSpan("@src/ap 后面", 7), "@src/app.ts "), "@src/app.ts 后面");
+  assert.equal(applyPick("@src/ap 后面", atSpan("@src/ap 后面", 7), fileInsert("src/app.ts")), "src/app.ts 后面");
   assert.deepEqual(atSpan("看看 @src/ap", 10), { start: 3, end: 10, query: "src/ap" });
   assert.equal(atSpan("看看src/ap", 8), null);
+});
+
+test("选中文件插纯路径、不带 @（pi 1.11.0 起开头的 @ 算路径的一部分）", () => {
+  assert.equal(fileInsert("src/app.ts"), "src/app.ts ");
+  assert.equal(fileInsert("@types/global.d.ts"), "@types/global.d.ts ", "文件名本来就带 @ 的照原样");
+  assert.equal(fileInsert("文档/会议纪要.md"), "文档/会议纪要.md ", "汉字本身不用引号");
+  assert.equal(fileInsert("my docs/a.md"), '"my docs/a.md" ');
+  assert.equal(fileInsert("会议　メモ.md"), '"会议　メモ.md" ', "全角空格");
+  assert.equal(fileInsert("资料（旧）/a.md"), '"资料（旧）/a.md" ', "全角括号");
+  assert.equal(fileInsert("!date"), "./!date ");
 });

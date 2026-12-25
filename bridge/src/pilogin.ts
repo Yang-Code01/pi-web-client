@@ -94,6 +94,8 @@ interface PiRuntimeLike {
     opts: { getDeviceId: () => string },
   ) => Promise<void>;
   logout: (provider: string) => Promise<void>;
+  /** pi 1.11.0+：停掉刷新与 auth 解析，并等进行中的凭据写盘完成。 */
+  dispose?: () => Promise<void> | void;
 }
 
 interface PiModelRuntimeMod {
@@ -169,10 +171,22 @@ async function runtime(cli: string, includeModels = true): Promise<PiRuntimeLike
   return rt;
 }
 
+async function withRuntime<T>(
+  cli: string,
+  includeModels: boolean,
+  fn: (rt: PiRuntimeLike) => Promise<T> | T,
+): Promise<T> {
+  const rt = await runtime(cli, includeModels);
+  try {
+    return await fn(rt);
+  } finally {
+    await rt.dispose?.();
+  }
+}
+
 /** 获取 pi 自带的内置 provider ID 集合（含未禁用的 `llama.cpp`）。 */
 export async function listBuiltinProviderIds(cli: string): Promise<Set<string>> {
-  const rt = await runtime(cli, false);
-  return new Set(rt.getProviders().map((p) => String(p.id)));
+  return withRuntime(cli, false, (rt) => new Set(rt.getProviders().map((p) => String(p.id))));
 }
 
 interface CustomMeta {
@@ -265,16 +279,17 @@ function toProviderView(
 
 export async function listProviders(cli: string): Promise<ProviderAuthView[]> {
   const dir = agentDir();
-  const rt = await runtime(cli, true);
-  const settings = readJsonFile(path.join(dir, "settings.json"));
-  const defaultProvider = typeof settings.defaultProvider === "string" ? settings.defaultProvider : "";
-  const customMeta = readCustomMeta(dir);
-  const authKeyMeta = readAuthKeyMeta(dir);
-  const stored = new Map<string, "api_key" | "oauth">();
-  for (const c of await rt.listCredentials()) stored.set(c.providerId, c.type);
-  const out = rt.getProviders().map((p) => toProviderView(p, rt, stored, customMeta, authKeyMeta, defaultProvider));
-  out.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name));
-  return out;
+  return withRuntime(cli, true, async (rt) => {
+    const settings = readJsonFile(path.join(dir, "settings.json"));
+    const defaultProvider = typeof settings.defaultProvider === "string" ? settings.defaultProvider : "";
+    const customMeta = readCustomMeta(dir);
+    const authKeyMeta = readAuthKeyMeta(dir);
+    const stored = new Map<string, "api_key" | "oauth">();
+    for (const c of await rt.listCredentials()) stored.set(c.providerId, c.type);
+    const out = rt.getProviders().map((p) => toProviderView(p, rt, stored, customMeta, authKeyMeta, defaultProvider));
+    out.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name));
+    return out;
+  });
 }
 
 /** One running login: the page answers its prompts, or cancels it. */
@@ -336,20 +351,27 @@ export async function login(
   io: LoginIo,
 ): Promise<{ loginId: string; done: Promise<void> }> {
   const rt = await runtime(cli, true);
-  const p = rt.getProviders().find((x) => x.id === provider);
-  if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
-  if (type === "api_key" && !p.auth?.apiKey?.login)
-    throw new Error(`${p.name ?? provider} 没有 API key 登录（只能用环境变量等方式）`);
-  if (type === "oauth" && !p.auth?.oauth) throw new Error(`${p.name ?? provider} 不支持 OAuth 登录`);
-  const run: LoginRun = {
-    id: `login_${crypto.randomUUID().slice(0, 8)}`,
-    provider,
-    abort: new AbortController(),
-    prompts: new Map(),
-  };
-  runs.set(run.id, run);
-  const { SettingsManager } = await piModule<PiSettingsManagerMod>(cli, "core/settings-manager.js");
-  const settings = SettingsManager.create(process.cwd(), agentDir());
+  let run: LoginRun;
+  let settings: ReturnType<PiSettingsManagerMod["SettingsManager"]["create"]>;
+  try {
+    const p = rt.getProviders().find((x) => x.id === provider);
+    if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
+    if (type === "api_key" && !p.auth?.apiKey?.login)
+      throw new Error(`${p.name ?? provider} 没有 API key 登录（只能用环境变量等方式）`);
+    if (type === "oauth" && !p.auth?.oauth) throw new Error(`${p.name ?? provider} 不支持 OAuth 登录`);
+    run = {
+      id: `login_${crypto.randomUUID().slice(0, 8)}`,
+      provider,
+      abort: new AbortController(),
+      prompts: new Map(),
+    };
+    const { SettingsManager } = await piModule<PiSettingsManagerMod>(cli, "core/settings-manager.js");
+    settings = SettingsManager.create(process.cwd(), agentDir());
+    runs.set(run.id, run);
+  } catch (err) {
+    await rt.dispose?.();
+    throw err;
+  }
   const done = (async () => {
     try {
       await rt.login(
@@ -366,6 +388,7 @@ export async function login(
     } finally {
       for (const pending of run.prompts.values()) pending.reject(new Error("Login cancelled"));
       runs.delete(run.id);
+      await rt.dispose?.();
     }
   })();
   return { loginId: run.id, done };
@@ -396,29 +419,31 @@ export function cancel(loginId: string): boolean {
 export async function saveApiKey(cli: string, provider: string, apiKey: string): Promise<void> {
   const key = apiKey.trim();
   if (!key) throw new Error("API key 不能为空");
-  const rt = await runtime(cli, true);
-  const p = rt.getProviders().find((x) => x.id === provider);
-  if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
-  if (!p.auth?.apiKey?.login) throw new Error(`${p.name ?? provider} 不能通过 API key 登录`);
-  const { SettingsManager } = await piModule<PiSettingsManagerMod>(cli, "core/settings-manager.js");
-  const settings = SettingsManager.create(process.cwd(), agentDir());
-  await rt.login(
-    provider,
-    "api_key",
-    {
-      signal: new AbortController().signal,
-      prompt: (prompt) => {
-        if (prompt.type === "secret" || prompt.type === "text") return Promise.resolve(key);
-        return Promise.reject(new Error("这个 provider 的登录需要交互选择，不能直接写入 API key"));
+  await withRuntime(cli, true, async (rt) => {
+    const p = rt.getProviders().find((x) => x.id === provider);
+    if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
+    if (!p.auth?.apiKey?.login) throw new Error(`${p.name ?? provider} 不能通过 API key 登录`);
+    const { SettingsManager } = await piModule<PiSettingsManagerMod>(cli, "core/settings-manager.js");
+    const settings = SettingsManager.create(process.cwd(), agentDir());
+    await rt.login(
+      provider,
+      "api_key",
+      {
+        signal: new AbortController().signal,
+        prompt: (prompt) => {
+          if (prompt.type === "secret" || prompt.type === "text") return Promise.resolve(key);
+          return Promise.reject(new Error("这个 provider 的登录需要交互选择，不能直接写入 API key"));
+        },
+        notify: () => undefined,
       },
-      notify: () => undefined,
-    },
-    { getDeviceId: () => settings.getOrCreateDeviceId() },
-  );
-  await settings.flush?.();
+      { getDeviceId: () => settings.getOrCreateDeviceId() },
+    );
+    await settings.flush?.();
+  });
 }
 
 export async function logout(cli: string, provider: string): Promise<void> {
-  const rt = await runtime(cli, true);
-  await rt.logout(provider);
+  await withRuntime(cli, true, async (rt) => {
+    await rt.logout(provider);
+  });
 }

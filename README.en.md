@@ -39,7 +39,7 @@ npm install   # postinstall runs scripts/bootstrap.mjs: pi, the extensions, the 
 npm start     # tsc for the bridge + bundles for peer and web/dist, then starts the bridge (~2 s)
 ```
 
-- **Node ≥ 22.19** (`.nvmrc` pins 24); **pi ≥ 1.9.0** is not an npm dependency of this repo — `npm install` installs it if missing and leaves a 1.9.0+ alone.
+- **Node ≥ 22.19** (`.nvmrc` pins 24); **pi ≥ 1.11.0** is not an npm dependency of this repo — `npm install` installs it if missing and leaves a 1.11.0+ alone.
 - **Ship `bridge/ext/` along with `dist/`**: the approval gate lives in `approval-gate.ts` (the three LAN agent tools are registered there too). Copying only `dist/` silently loses every approval interception.
 - The first start prints a passphrase once (also stored in the state directory as `passphrase.txt`). On the same WiFi, open `http://<your LAN IP>:7864` and type it in; to listen on `0.0.0.0` use `PI_WEB_HOST=0.0.0.0 npm start`.
 - If a bridge already owns the port, `npm start` identifies the owner first: for this project's bridge it asks whether to replace it, for anything else it only prints pid and command line and never touches it.

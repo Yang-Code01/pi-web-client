@@ -3862,6 +3862,8 @@ D
 > **D393 修订（2026-11-23）：** 第 2、3 点与「代价 / 可改」里那条「已装就不动、不升级不降级、页面上只说『比 x 旧，能用』」都已作废。清单里的版本现在是**下限**：没装就装它，低于它就升到它，等于或高于它一动不动；低于下限的包在启动关卡里跟「缺」同等对待。`pi-subagents` 从 0.86.0 推到 0.90.0，`MIN_PI_VERSION` 从 1.5.0 推到 1.6.0。下文其余部分（先查再动、按包名对、共用同一个判据、缺了要看得见、能关掉）不变。
 >
 > **D568 修订（2026-12-10）：** 上面那个 `MIN_PI_VERSION` 的 **1.6.0 已作废，现在是 1.9.0**（依据从「与 `pi-subagents` 同期」改成「我们真跑过的那一版」）；两个 `@juicesharp` 的下限也从 2.15.0 推到 2.16.0。清单里其余包与本节机制不变，细节见 D568。
+>
+> **D637 修订（2026-12-26）：** `MIN_PI_VERSION` 从 **1.9.0 推到 1.11.0**，并在临时 `ModelRuntime` 用完后兼容调用 `dispose()`；扩展下限不变，细节见 D637。
 
 **问题：** 这个网页有三块能力不在仓库里：设置→子代理直接读 `pi-subagents` 的会话目录（`bridge/src/subagents.ts`、`bridge/src/bgruns.ts`），网页问卷按 `@juicesharp/rpiv-ask-user-question` 的 rpc-fallback 对话框格式回填（`bridge/src/questionnaire.ts`），随手问的联网工具由 `pi-web-access` 提供。它们住在 pi 自己的全局目录（`~/.pi/agent`），clone 下来 `npm install` 拿不到 —— 于是同一份代码在两个人的机器上表现不同，而缺的那块通常只是**静默少一个工具**，不报错，也不在界面上说。
 
@@ -11366,6 +11368,8 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 ## D568 依赖清单跟到 pi 1.9.0 与 `@juicesharp` 2.16.0（顺带发现 `test:deps` 早就红了）
 
+> **D637 修订（2026-12-26）：** `MIN_PI_VERSION` 的 **1.9.0 已作废，现在是 1.11.0**；两个 `@juicesharp`（2.16.0）与 `pi-subagents`（0.90.0）下限不变，细节见 D637。
+
 **背景。** `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 停在 `1.6.0`，注释写的理由是「钉的 `pi-subagents` 是跟 1.6 同期的」（D393）。2026-12-10 查证这条理由已经两边都不成立：
 
 - `pi-subagents` 的 registry `dist-tags.latest` 仍是 **0.90.0**（2026-11-22 发布），也正是清单里钉的和本机装着的版本 —— 没有更新可用，它的 `peerDependencies` 对 pi 是 `*`。
@@ -12408,4 +12412,26 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 源点入场首帧仍做一次同步测量；dock 首次显示多一次 `getBoundingClientRect`。`retireSheetNode` 的 `live()` 读的是调用方当前 sheet 状态，若以后有其他面板层复用需要注意传对应状态。
 
 **验证。** `probes/win-zoom-from-source.mjs` 扩到 18 项（新增 svg/path 触发源、中途关开关不重播、`.mac-leaving` 面板触发源、体挂 body `.st-console` zoom 1.5 第 0 帧误差 0.18px、dock 源点动画、源点窗关开关后退场仍走 `mac-window-src-out`、`.win-moved` 窗保持原地淡入）全过；`node probes/dialog-zoom-switch.mjs`；`web/tests/win-motion-unit.mjs`；根 `npm run typecheck` / `npm run lint` / `npm run format:check` / `npm run size-budget`。
+
+## D637 pi 最低版本跟到 1.11.0，并补齐临时 `ModelRuntime.dispose()`
+
+**背景。** 本机已升级到 `@earendil-works/pi-coding-agent@1.11.0`，而 `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 仍停在 `1.9.0`（D568）。逐条核对 `1.9.1` / `1.10.0` / `1.11.0` 的 `CHANGELOG.md`、实际 `dist/` 导出与 `schemas/settings.schema.json`：
+
+- 本项目经 `piModule()` 引用的全部 13 个内部模块及导出均保留且可用；`codemode.reachesTools` breaking change（1.10.0）、`read` 图片结果带文件名、`directCallError`、`markdown.showLinkUrls`、`thinking` 去固定 token 预算、`--export` 统计修复（1.9.1）均无需本项目改代码或自动生效。
+- **要改代码的一项**：1.11.0 起文件工具把开头的 `@` 当路径的一部分（pi 自己的补全同时改成插纯路径）。网页的 `@` 补全插的是 `@src/a.ts`，实测 1.9.0 解析到 `src/a.ts`，1.11.0 找字面的 `@src/a.ts`，模型照抄就读不到。
+- 1.11.0 新增 `ModelRuntime.dispose()`：停止目录刷新与 auth 解析，并等待进行中的凭据写盘结束（修复切换/退出时 OAuth 刷新丢失）。`bridge/src/pishare.ts` 与 `bridge/src/pilogin.ts` 每次操作都会创建临时 `ModelRuntime`，但从未调用 `dispose()`（其中 `pishare.ts` 的 `radiusToken()` 还会触发 `rt.getAuth("radius", { minOAuthValidityMs: 5 * 60_000 })`）。
+
+**决定。**
+
+1. `MIN_PI_VERSION` `1.9.0` → **`1.11.0`**，同步更新 `bridge/tests/deps-unit.mjs` 与三份 `README`（`README.md` / `README.en.md` / `README.ja.md`），并在 D220 / D568 原文下补前向注记；扩展下限不变（`pi-subagents` 0.90.0、`@juicesharp/*` 2.16.0、`pi-web-access` latest）。
+2. `bridge/src/pishare.ts` 与 `bridge/src/pilogin.ts` 在所有临时 `ModelRuntime` 用完后的 `finally`（及 `login()` 启动前早退分支）兼容调用 `await rt.dispose?.()`，确保兼容旧版 pi 的同时在 1.11.0+ 等完凭据写盘并释放刷新信号。
+3. 网页 `@` 补全改插纯路径（`web/src/commands.ts` 的 `fileInsert`）：含空白或中文标点时加引号，`!` 开头补 `./`，规则照抄 pi-tui。
+4. 顺带修一个既有偏差（不是这次升级引起的）：`bridge/src/pi.ts` 的 `levelsOf` 把 `thinkingLevelMap` 里没写的档当成不支持，内置 1747 个模型里 812 个跟 pi 算的不一样。改成照抄 pi-ai 的 `getSupportedThinkingLevels`，改后 0 个不一致。
+5. 暂不纳入本条的项：1.7.0 移除的 `enableInstallTelemetry`（`web/src/app.ts` 遗留）、1.6.1 拆分的 `notices.*`、Radius `(sub)` / `(payg)` 计费提示、`models.json` 的 `classifier` / `image` 编辑表单与 `label` / `rank` / `type` 目录透传。
+
+**已知未解（读代码与上游更新日志得出，未复现）。** `pi-subagents` 0.90.0 在 pi 1.10+ 下有三个上游在 0.91.0 修掉的问题，但 0.91.0 把 `subagent` 一个工具拆成九个，`bgruns.ts` / `session-stats.ts` 只认旧名字，升级要单独适配；`pi-mcp-adapter` 7.0.1 靠 `codemode` 的 `reachesTools` 惰性连服务器，1.10 起它返回空（仅开了 `codemode` 时相关）。
+
+**代价 / 可改。** 仍停在 `1.9.x` / `1.10.x` 的机器 `npm start` 会被启动关卡拦一次，跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 即可。
+
+**验证。** `npm run test:deps`、`npm run test:start-check`、`node bridge/tests/share-bug.mjs`、`npm run test:commands`、改动文件 eslint/prettier、根 `npm run typecheck`。`npm run test:models` 里新增的档位断言通过；两条 argv 断言在 `main` 上同样失败（提交 21e50f31 起多带了 `-e`）。`node bridge/tests/login-flow.mjs` **没有整条跑过**：API key 登录与写入通过后卡在既有的 `catalog refresh` 超时（`main` 上同样如此）；临时去掉那一步等待后，取消登录、取消 OAuth、登出三段通过。
 
