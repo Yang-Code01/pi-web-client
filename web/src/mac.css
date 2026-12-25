@@ -576,13 +576,12 @@ html[data-ui="mac"] [data-mac-surface="window"] > :first-child {
   border: 0.5px solid var(--mac-glass-line);
   border-radius: 12px;
   box-shadow: var(--mac-shadow-window);
-  animation: mac-window-in 320ms var(--mac-ease) backwards;
-  transform-origin: 50% 50%;
+  animation: mac-window-fall-in 460ms var(--mac-spring) backwards;
+  transform-origin: 50% 0;
 }
-/* 入场换档：底部抽屉（手机上非居中的 sheet）/ 右侧抽屉（随手问）保持各自方向性动画；
-   alert（两三选项的小弹窗）与其它窗口一样吃源点缩放。 */
+/* 入场换档：底部抽屉 / 右侧抽屉 / alert（小确认框）默认各走原动画。 */
 html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="drawer"] > :first-child {
-  animation: mac-drawer-in 380ms var(--mac-spring) backwards;
+  animation-name: mac-drawer-in;
   transform-origin: 50% 100%;
   border-radius: 12px 12px 0 0;
 }
@@ -591,13 +590,27 @@ html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="side"] > :first-
   transform-origin: 100% 50%;
   border-radius: 12px 0 0 12px;
 }
+html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="alert"] > :first-child {
+  animation: mac-menu-in 300ms var(--mac-spring) backwards;
+  transform-origin: 50% 50%;
+}
+/* 弹窗「从触发处缩放展开」开关（默认关）：只在 设置 → 外观 → 工作区 打开后挂 data-dialog-zoom="1"。
+   开启时窗口与 alert 改走源点缩放关键帧；抽屉 / 侧边推进 / 暗场灯箱规则在后面或同优先级保持原样。 */
+html[data-ui="mac"][data-dialog-zoom="1"]
+  [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
+    [data-mac-enter="none"]
+  ):not([data-mac-dim="dark"])
+  > :first-child {
+  animation: mac-window-in 320ms var(--mac-ease) backwards;
+  transform-origin: 50% 50%;
+}
 html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="none"] > :first-child {
   animation: none !important;
 }
 /* 源点缩放的准备态：modal.ts 在首帧前写好 --win-tx/ty/s 前先摘掉动画，写完再放开，不闪不跳。
    放在上面几条 enter 规则之后、类选择器多一级，不加 !important 就能盖住。 */
 html[data-ui="mac"] [data-mac-surface="window"].win-flip-prep > :first-child {
-  animation: none;
+  animation: none !important;
 }
 /* 拖过顶栏的窗（D536）打开在记住的位置上，这时再播「从顶上下落 / 从边上推进」就自相矛盾了 ——
    换成就地淡入。`:has()` 的特定性与参数同分，加起来压过上面那几条 `[data-mac-enter]`；
@@ -766,11 +779,17 @@ html[data-ui="mac"] .mac-leaving {
   animation: mac-fade-out 200ms var(--mac-ease) forwards !important;
 }
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > :first-child {
+  animation: mac-window-fall-out 200ms var(--mac-ease) forwards !important;
+}
+html[data-ui="mac"][data-dialog-zoom="1"]
+  [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
+    [data-mac-enter="none"]
+  ):not([data-mac-dim="dark"]):not(.win-flip-prep).mac-leaving
+  > :first-child {
   animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
-/* 小弹窗 alert 退场也走 mac-window-out（上面那条已覆盖），灯箱的根自己就是 `.mac-leaving`，图跟着一起收。 */
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > .image-view-img {
-  animation: mac-window-out 200ms var(--mac-ease) forwards !important;
+  animation: mac-window-fall-out 200ms var(--mac-ease) forwards !important;
 }
 /* 同一个面板被重画（换页、恢复默认）：新的那份不再演一遍入场。 */
 html[data-ui="mac"] .mac-instant,

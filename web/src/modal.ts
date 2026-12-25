@@ -213,6 +213,7 @@ const zoomPrepared = new WeakSet<HTMLElement>();
 let zoomObserverInstalled = false;
 
 function shouldZoomWindow(node: HTMLElement): boolean {
+  if (document.documentElement.dataset.dialogZoom !== "1") return false;
   if (node.dataset.macSurface === "window") {
     const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
     return usesSourceZoom(node, enter);

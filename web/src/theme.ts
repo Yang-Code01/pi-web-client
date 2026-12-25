@@ -169,6 +169,21 @@ export function accentInk(theme: ThemeId, accent: string, tone: AccentTone): str
  * （`meta[name=theme-color]`）。
  * 登录页在 App 之前画，`main.ts` 用 `bootTheme()` 先跑一次，别让浅色用户第一眼闪一下黑。
  */
+export function paintDialogZoom(on: boolean): void {
+  document.documentElement.dataset.dialogZoom = on ? "1" : "0";
+}
+
+/** 读 localStorage 里的 dialogZoom 开关（默认 false），供 bootTheme 在登录页前就挂上。 */
+function bootDialogZoom(): boolean {
+  try {
+    return (
+      (JSON.parse(localStorage.getItem("pi.prefs") ?? "null") as { dialogZoom?: unknown } | null)?.dialogZoom === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function paintTheme(theme: ThemeId, accent: string, tone: AccentTone): void {
   const html = document.documentElement;
   html.dataset.theme = theme;
@@ -186,6 +201,7 @@ export function paintTheme(theme: ThemeId, accent: string, tone: AccentTone): vo
   html.style.setProperty("--accent-ink", accentInk(theme, accent, tone));
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) meta.content = themeInfo(theme).demo.bg;
+  paintDialogZoom(bootDialogZoom());
 }
 
 /**
@@ -202,6 +218,7 @@ export function bootTheme(): void {
   }
   const { theme, macAccent, accentTone } = migrateThemePrefs(raw);
   paintTheme(theme, macAccent, accentTone);
+  paintDialogZoom(bootDialogZoom());
 }
 
 /**

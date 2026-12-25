@@ -177,7 +177,12 @@ function applyVarsCalibrated(root: HTMLElement, panel: HTMLElement, vars: ZoomVa
  * 挂载后同步执行：写入 `--win-tx / --win-ty / --win-s` 并校准第 0 帧中心对准源按钮。
  * 非 Mac 主题直接返回（CSS 动画也不会启动）。
  */
+export function sourceZoomEnabled(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.dialogZoom === "1";
+}
+
 export function prepareWindowZoom(root: HTMLElement, opts?: { enter?: SurfaceOpts["enter"] }): void {
+  if (!sourceZoomEnabled()) return;
   ensureTriggerTracker();
   const panel = panelOf(root);
   if (!panel || document.documentElement.dataset.ui !== "mac") return;
@@ -201,6 +206,7 @@ export function prepareWindowZoom(root: HTMLElement, opts?: { enter?: SurfaceOpt
  * 关闭时内网通 `closeLayer()` 是整层 `replaceChildren()`（经常关完马上开下一层），不强插延迟退场。
  */
 export function prepareInlineModalZoom(modal: HTMLElement): void {
+  if (!sourceZoomEnabled()) return;
   ensureTriggerTracker();
   if (document.documentElement.dataset.ui !== "mac") return;
   modal.classList.add("win-flip-prep-self");

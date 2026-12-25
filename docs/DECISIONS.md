@@ -12327,16 +12327,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node probes/scratch-shot-picker.mjs`（修复前 `FAIL …闪动：65/285 帧`、修复后 `ok 鼠标在提示词行间移动不闪动（61 帧采样）`）；`npm run test:scratch-shot`；`npm run typecheck`。
 
-## D630 Dialog 统一「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，原型对比选定 D）
+## D630 Dialog「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，默认关 + 工作区开关）
 
-**问题。** 用户希望项目的弹出 Dialog 有统一、像 macOS 那样的「打开会弹一下的缩放」。做了 5 方案对比原型（`prototype/dialog-motion` 分支：线上现状下落回弹 / A 原地弹性缩放 / B Alert 紧弹 / C 贴顶舒展 / D 从按钮长出），用户选定 **D（从触发按钮长出）**。这也正好对应 `docs/UI-STYLE.md` §3.7「动效在解释空间关系（从哪来、到哪去）时用 --mac-ease」。
+**问题。** 用户希望项目的弹出 Dialog 有统一、像 macOS 那样的「打开会弹一下的缩放」。做了 5 方案对比原型（`prototype/dialog-motion` 分支：线上现状下落回弹 / A 原地弹性缩放 / B Alert 紧弹 / C 贴顶舒展 / D 从按钮长出），用户选定 **D（从触发按钮长出）**，随后明确：**作为新增功能默认关闭，开关放在 设置 → 外观 → 工作区**。
 
-**决定。**
-- 直接改造 `mac-base.css` 的 `mac-window-in` / `mac-window-out` 这对现有关键帧本身（不另起动画名，老探针按名字断言继续绿）：`from`（入场）与 `to`（退场）共同读 `--win-tx / --win-ty / --win-s` 三个变量，`translate` + `scale` 为独立属性、在 `transform` 外层合成，不动面板自带 `transform`。
-- 新模块 `web/src/win-motion.ts`：捕获阶段全局记录最近点击/键盘激活的按钮（模块加载即装监听）；挂载时通过 `modal.ts` 的 MutationObserver 在**首次 paint 前 microtask** 写好变量（覆盖走与不走 `mountOverlay` 的所有 `window` 浮层，含 `data-mac-enter="alert"` 小确认框）。面板带 `transform: translate(-50%,-50%)` 时在 prep（无动画）态用内联 `translate+scale` 实测中心偏差做一次同步精修。入场 320ms `--mac-ease`，退场仍 200ms `--mac-ease`、`LEAVE_MS` 210ms。
-- `modalshell.ts` 的 `close()` 原来直接 `scrim.remove()`（无退场），改走 `retireOverlay` 使参数/思考窗也能缩回按钮。内网通 `.modal` 在 `openPeerDialog` 挂载时调 `prepareInlineModalZoom`，因 `closeLayer()` 常「关了立刻开下一层」而保持即时清层、不加延迟退场。
-- 豁免：底部抽屉 `drawer`、右侧抽屉 `side`、`none`、暗场灯箱 `dim:dark`、`.mac-instant` 保持专属入场。无触发源或源按钮移出视口 → 原地 `scale(0.92)` 小缩放降级（不再从顶下落）；`prefers-reduced-motion` 不缩放、`startLeaving` 返回 false。
+**决定（默认关 + 工作区开关）。**
+- **偏好字段与开关**：`Prefs.dialogZoom`（boolean，**默认 `false`**，存 `pi.prefs`）。开关行「弹窗从触发按钮弹出」放在 设置 → 外观 → 工作区（`display-sheet.ts` 的 `layoutPanel`），该子页顶部卡片同步显示「弹窗缩放动效：开 / 关」。
+- **开关下发**：`paintDialogZoom(on)`（在 `theme.ts`）往 `<html>` 写 `data-dialog-zoom="1" | "0"`。`bootTheme()` 启动时读一次（主界面与内网通 iframe 都走它，跨标签页 `storage` 事件自动同步），`app.applyPrefs()` 里同步调用，改完立即生效、不用重启。
+- **关闭态（默认）= 原版行为**：CSS 默认走 `mac-window-fall-in` / `mac-window-fall-out`（即原版的下落 26px + `scale(.94)` 弹簧 460ms，把原关键帧挪到这两个名字）与 `alert` 的 `mac-menu-in`；`modal.ts` 与 `win-motion.ts` 在 `dialogZoom !== "1"` 时直接返回，不写变量、不加 prep 类、MutationObserver 零开销空转。
+- **开启态 = 源点缩放**：`html[data-dialog-zoom="1"]` 下的窗口与 `alert` 切到 `mac-window-in`（320ms `--mac-ease`）与 `mac-window-out`（200ms `--mac-ease`）关键帧（共用 `--win-tx/ty/s` 变量，`translate` 在 `transform` 外层合成）。
+- **源点计算**：`web/src/win-motion.ts` 模块加载即装好触发按钮捕获监听；`modal.ts` 的 MutationObserver 在**首次 paint 前 microtask** 写好变量。在 `.win-flip-prep`（`animation: none !important`）态临时写内联 `translate+scale` 实测一次中心偏差并扣回，兼容面板自带 `transform: translate(-50%,-50%)` 与 `#app` zoom。准备态必须用 `!important`：开启态的 `:not()` 链优先级高于普通类选择器。
+- **对称退场与特殊壳**：`startLeaving` 加 `.mac-leaving` 前调 `prepareLeaveZoom` 重算源按钮；`modalshell.ts` 的 `close()` 改走 `retireOverlay` 补对称缩回。内网通 `.modal` 挂载时调 `prepareInlineModalZoom`（仅开关打开时生效），关闭因 `closeLayer()` 常「关了立刻开下一层」保持即时清层。
+- **豁免与无障碍**：底部抽屉 `drawer`、右侧抽屉 `side`、`none`、暗场灯箱 `dim:dark`、`.mac-instant` 保持专属入场。开启态下找不到触发源 → 原地 `scale(0.92)` 小缩放降级；源按钮在关闭前消失 → 退场就地缩小；`prefers-reduced-motion` 不缩放、不播退场。
 
-**代价 / 可改。** `win-motion.ts` 在挂载与关闭时各做 1–2 次同步 `getBoundingClientRect()`（约几毫秒），换来首帧不闪与中心误差 <1px；`mac-dialogs.mjs` 的 `alert` 期望同步改为 `mac-window-in`（该探针在 main 上原有 26 条「圆角 12px ≠ 旧期望 14px」失败，不在本次范围内改）。
+**代价 / 可改。** 开启态挂载与关闭时各做 1–2 次同步 `getBoundingClientRect()`（约几毫秒），换来首帧不闪与中心误差 <1px；默认关闭态完全不触发这些计算。
 
-**验证。** `web/tests/win-motion-unit.mjs`；`probes/win-zoom-from-source.mjs`（12 项几何/退场/降级/reduced-motion 断言全过，误差 0.00px）；真打包 `web/dist` 上点「设置」实测第 0 帧 scale 0.275、中心误差 0.01px；`npm --prefix web run typecheck`。
+**验证。** `probes/win-zoom-from-source.mjs`（默认关闭时断言走 `mac-window-fall-in` / `mac-menu-in` 且无 `--win-tx`；开启 `data-dialog-zoom="1"` 后 12 项几何/退场/降级/reduced-motion 断言全过，中心误差 0.00px）；根 `npm run typecheck`（7 项）与 `web/tests/win-motion-unit.mjs`。

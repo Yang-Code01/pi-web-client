@@ -232,9 +232,23 @@ html[data-ui="mac"] [contenteditable="true"]:focus-visible {
     opacity: 0;
   }
 }
-/* 窗口 / 弹窗：从触发它的按钮处缩放展开（Zoom from source），关闭再缩回那颗按钮。
-   `--win-tx/ty/s` 由 modal.ts 在挂载与退场前写入（源按钮中心对准面板中心、按源宽 / 窗宽算缩放）；
-   未写变量时退回小幅度原地缩放（translate 0 0 + scale .92），不再从上方下落。 */
+/* 默认（开关关闭）：原版「从上方落下 26px + scale .94」与原版退场。 */
+@keyframes mac-window-fall-in {
+  from {
+    opacity: 0;
+    translate: 0 -26px;
+    scale: 0.94;
+  }
+}
+@keyframes mac-window-fall-out {
+  to {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+}
+/* 开关打开（html[data-dialog-zoom="1"]）：从触发按钮处缩放展开（Zoom from source），关闭缩回按钮。
+   `--win-tx/ty/s` 由 win-motion.ts 在挂载与退场前写入。 */
 @keyframes mac-window-in {
   from {
     opacity: 0;

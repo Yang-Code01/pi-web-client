@@ -62,6 +62,44 @@ try {
     <body style="margin:0"><div id="app" style="position:fixed;inset:0"></div></body></html>`);
   await page.addScriptTag({ content: js });
 
+  // ---- 0. 开关默认关：不设 data-dialog-zoom 时，弹窗走原版下落动画，JS 不写源点变量
+  const r0 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    const btn = document.createElement("button");
+    btn.style.cssText = "position:fixed;left:50px;top:50px;width:90px;height:32px";
+    document.getElementById("app").append(btn);
+    btn.click();
+    const mk = (opts) => {
+      const b = markSurface(document.createElement("div"), "window", opts);
+      const p = document.createElement("div");
+      p.style.cssText = "width:300px;height:200px";
+      b.append(p);
+      mountOverlay(b);
+      return b;
+    };
+    const normal = mk();
+    const alertWin = mk({ enter: "alert" });
+    await new Promise((r) => setTimeout(r, 0));
+    const res = {
+      dialogZoomAttr: document.documentElement.dataset.dialogZoom,
+      winMode: normal.dataset.winZoom,
+      winTx: normal.style.getPropertyValue("--win-tx"),
+      normalAnim: getComputedStyle(normal.firstElementChild).animationName,
+      alertAnim: getComputedStyle(alertWin.firstElementChild).animationName,
+    };
+    normal.remove();
+    alertWin.remove();
+    btn.remove();
+    // 打开开关
+    document.documentElement.dataset.dialogZoom = "1";
+    return res;
+  });
+  check(
+    r0.normalAnim === "mac-window-fall-in" && r0.alertAnim === "mac-menu-in" && r0.winTx === "",
+    "开关默认关闭：窗口与 alert 走原版下落 / menu-in 动画，JS 不写源点变量",
+    JSON.stringify(r0),
+  );
+
   // ---- 1. 点击按钮 → mountOverlay → 第 0 帧中心对准按钮中心
   const r1 = await page.evaluate(async () => {
     const { markSurface, mountOverlay } = globalThis.ModalMod;

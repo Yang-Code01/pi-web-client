@@ -361,12 +361,15 @@ html[data-ui="mac"] :is(.modal, .pbox, .emoji-panel) {
 }
 html[data-ui="mac"] :is(.modal, .pbox) {
   border-radius: 12px;
+  animation: mac-window-fall-in 460ms var(--mac-spring) backwards;
+}
+/* 源点缩放开关打开时：内网通弹窗也从触发按钮展开（变量直接写在 .modal 自己身上）。 */
+html[data-ui="mac"][data-dialog-zoom="1"] :is(.modal, .pbox) {
   transform-origin: 50% 50%;
   animation: mac-window-in 320ms var(--mac-ease) backwards;
 }
-/* 准备源点变量期间暂禁动画（首帧 paint 前就会摘掉，不会闪） */
 html[data-ui="mac"] :is(.modal, .pbox).win-flip-prep-self {
-  animation: none;
+  animation: none !important;
 }
 html[data-ui="mac"] .emoji-panel {
   border-radius: 12px;
