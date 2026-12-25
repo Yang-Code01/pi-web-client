@@ -12,7 +12,7 @@
  * （`markSurface` + `mountOverlay`）。`.st-console` 那种自己管缩放的外壳不会走这扇窗。
  */
 import { attachWindowGeom, type DialogId } from "./dialoggeom.ts";
-import { markSurface, mountOverlay, alertOnTop } from "./modal.ts";
+import { markSurface, mountOverlay, alertOnTop, retireOverlay } from "./modal.ts";
 
 export interface ModalShellOpts {
   /** 遮罩上的附加类（`.argdialog` / `.thinkdialog`）：探针按它认是哪一扇窗。 */
@@ -74,7 +74,7 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
     window.removeEventListener("keydown", onKey, true);
     geom?.dispose();
     for (const node of inerted) node.removeAttribute("inert");
-    scrim.remove();
+    retireOverlay(scrim);
     // 原来的那颗还在就还给它；已经被重画掉了就问调用方要「现在那颗」，别把焦点丢给 body
     //（面板每秒重画，「思考中」那一行正是这种情况）。
     const ret = back?.isConnected ? back : (opts.restoreFocus?.() ?? null);

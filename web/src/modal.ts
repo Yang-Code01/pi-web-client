@@ -29,11 +29,13 @@
  * 页面上的小块，`dock` 是贴边的窗（预览右栏 / 终端），`paper` 是「登记在案、故意不套 Mac 材质」
  * （表格与幻灯片浮窗永远是浅色纸）。CSS 侧的取值集合必须与这张表一致（`theme-unit.mjs` 会红）。
  */
+import { prepareLeaveZoom, prepareWindowZoom, usesSourceZoom } from "./win-motion.ts";
+
 export type SurfaceKind = "window" | "menu" | "toast" | "dock" | "paper";
 export const SURFACE_KINDS: readonly SurfaceKind[] = ["window", "menu", "toast", "dock", "paper"];
 
 export interface SurfaceOpts {
-  /** `window` 的入场：底部抽屉 / 贴右边推进 / alert 形缩放 / 不演。不写就是窗口从上方落下。 */
+  /** `window` 的入场：底部抽屉 / 贴右边推进 / 不演。不写就是「从触发按钮缩放展开」（抽屉与暗场灯箱除外）。 */
   enter?: "drawer" | "side" | "alert" | "none";
   /** 灯箱那种更暗的遮罩（`mac.css` 里 `--mac-scrim` 之外的一档）。 */
   dim?: "dark";
@@ -99,6 +101,7 @@ export function markSurface<T extends HTMLElement>(node: T, kind: SurfaceKind, o
   if (kind === "window") {
     if (opts.dismiss) backdropDismiss.set(node, opts.dismiss);
     installBackdrop();
+    ensureWindowZoomObserver();
   }
   return node;
 }
@@ -206,6 +209,45 @@ export function mountOverlay(root: HTMLElement): void {
   overlayHost(root).append(root);
 }
 
+const zoomPrepared = new WeakSet<HTMLElement>();
+let zoomObserverInstalled = false;
+
+function shouldZoomWindow(node: HTMLElement): boolean {
+  if (node.dataset.macSurface === "window") {
+    const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
+    return usesSourceZoom(node, enter);
+  }
+  return node.classList.contains("win-flip-modal");
+}
+
+function prepareOverlayZoom(root: HTMLElement): void {
+  if (zoomPrepared.has(root) || !shouldZoomWindow(root)) return;
+  zoomPrepared.add(root);
+  prepareWindowZoom(root, { enter: root.dataset.macEnter as SurfaceOpts["enter"] | undefined });
+}
+
+/**
+ * 兜底接管没走 `mountOverlay` 的窗口（例如 notesheet / shortcuts 直接 `append` 到宿主）：
+ * MutationObserver 在浏览器**首次 paint 之前的 microtask** 里同步跑，写完 CSS 变量再放开
+ * CSS 入场动画，用户不会看到任何一帧错位。
+ */
+function ensureWindowZoomObserver(): void {
+  if (zoomObserverInstalled || typeof MutationObserver === "undefined") return;
+  zoomObserverInstalled = true;
+  const obs = new MutationObserver((records) => {
+    for (const rec of records) {
+      for (const added of rec.addedNodes) {
+        if (!(added instanceof HTMLElement)) continue;
+        prepareOverlayZoom(added);
+        for (const sub of added.querySelectorAll<HTMLElement>('[data-mac-surface="window"], .win-flip-modal')) {
+          prepareOverlayZoom(sub);
+        }
+      }
+    }
+  });
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+}
+
 /**
  * `#app` 上挂着 `zoom: var(--ui-scale)`（外观「字号」）：`getBoundingClientRect()` 量到的是**视觉** px，
  * 而写进 `style.left/top` 的是布局 px，中间差一个缩放。挂进 `#app` 的浮层贴锚点时先除一次。
@@ -222,10 +264,12 @@ export function appZoom(): number {
  *
  * 判断主题看 `html[data-ui]` 而不是传给各模块的 prefs：动画是 CSS 按这个属性挑的，
  * 两边用同一个开关才不会出现「JS 以为在演、CSS 不认」的一帧空白。
+ * 加 `.mac-leaving` 之前先重算一次源点（按钮还在原位就缩回按钮，已消失则就地缩小淡出）。
  */
 export function startLeaving(node: HTMLElement): boolean {
   if (document.documentElement.dataset.ui !== "mac") return false;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (shouldZoomWindow(node)) prepareLeaveZoom(node);
   node.classList.add("mac-leaving");
   node.inert = true;
   return true;

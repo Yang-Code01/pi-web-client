@@ -14,6 +14,7 @@
  * 会扫源码，除本文件外再出现「造 `.modal`」或「自己调 `makeModalMovable`」就直接红。
  */
 import { tr } from "../i18n/index.ts";
+import { prepareInlineModalZoom } from "../win-motion.ts";
 import { h, iconBtn } from "./dom.ts";
 import { makeModalMovable, type ModalMove } from "./modal-move.ts";
 
@@ -107,6 +108,7 @@ export function openPeerDialog(opts: PeerDialogOpts): PeerDialog {
         min: opts.min,
       });
       live.add(dialog);
+      prepareInlineModalZoom(modal);
     },
     close: opts.close,
     dispose: () => {

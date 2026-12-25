@@ -687,7 +687,7 @@ try {
   const ENTER = {
     drawer: { anim: "mac-drawer-in", radius: "16px 16px 0px 0px" },
     side: { anim: "mac-side-in", radius: "14px 0px 0px 14px" },
-    alert: { anim: "mac-menu-in", radius: "14px" },
+    alert: { anim: "mac-window-in", radius: "14px" },
     none: { anim: "none", radius: "14px" },
   };
   // 只写「它确实不同、而且应该不同」的两条：灯箱的图圆角小一档；预览右栏有自己的入场（D111 那扇窗）。

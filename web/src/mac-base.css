@@ -232,19 +232,21 @@ html[data-ui="mac"] [contenteditable="true"]:focus-visible {
     opacity: 0;
   }
 }
-/* 窗口 / 设置台：从上方落下来，带一点回弹（macOS 的 sheet 从标题栏滑出）。 */
+/* 窗口 / 弹窗：从触发它的按钮处缩放展开（Zoom from source），关闭再缩回那颗按钮。
+   `--win-tx/ty/s` 由 modal.ts 在挂载与退场前写入（源按钮中心对准面板中心、按源宽 / 窗宽算缩放）；
+   未写变量时退回小幅度原地缩放（translate 0 0 + scale .92），不再从上方下落。 */
 @keyframes mac-window-in {
   from {
     opacity: 0;
-    translate: 0 -26px;
-    scale: 0.94;
+    translate: var(--win-tx, 0px) var(--win-ty, 0px);
+    scale: var(--win-s, 0.92);
   }
 }
 @keyframes mac-window-out {
   to {
     opacity: 0;
-    translate: 0 -14px;
-    scale: 0.96;
+    translate: var(--win-tx, 0px) var(--win-ty, 0px);
+    scale: var(--win-s, 0.96);
   }
 }
 @keyframes mac-drawer-in {
