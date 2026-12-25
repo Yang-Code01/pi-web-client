@@ -246,7 +246,7 @@ try {
     `fork point off the resumed branch (${res.error ?? JSON.stringify(newFile && userTexts(newFile))})`,
   );
 
-  // A live bubble has a bridge id ("user:N"): the bridge finds it by position + text.
+  // A live bubble has a bridge id ("user:<随机 id>"): the bridge finds it by position + text.
   mark = seen.length;
   send({ type: "fork", sessionId: ID, entryId: "user:9", index: 1, text: "second question" });
   res = await waitFor((m) => m.type === "branch.result" && m.from === ID, 60000, "fork by index", mark);

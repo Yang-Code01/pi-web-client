@@ -12343,7 +12343,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `npm run test:provider-share`（peer 载荷校验 / extras 收发 + 桥端组装、合并规则、发送好友与群、导入 models.json、保留 key、内置写 auth.json）；`npm run typecheck`、`npm run lint`、`npm run format:check`。
 
-## D631 Dialog「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，默认关 + 工作区开关）
+## D631 换脑后新发图片「发的是上次的屏幕」：实时用户消息 id 改为随机，别复用 `user:1`（用户实测反馈）
+
+**问题。** 随手问刚截的图（或任何刚发出的图片）在聊天里显示成上一轮/上一次提问的屏幕，模型回复说的却是新截图。真机排查：桥换脑（brain 进程重起，同一会话 id）后 `Session.userCounter` 从 1 重数，新气泡拿回 `user:1`；图片接口 `/api/session/image?...&item=user%3A1` 带 `cache-control: private, max-age=31536000, immutable`，浏览器按旧 URL 直接命中上一代换脑前缓存的旧图（实测 Edge Cache 里 `user:1`/`user:2` 命中旧响应，05:44 两张新图从未向桥发请求）。
+
+**决定。** 实时用户消息 id 改为 `user:${crypto.randomUUID()}`（删除 `userCounter`），URL 每次换脑自然换键，旧 `immutable` 缓存不会再被命中，也不用清用户浏览器缓存。改自 D3710 里「刚发出的 `user:N` 气泡」那句；D3710 其余读图路径不变。文件落盘后的条目 id 与 `cache-control: immutable` 语义不变（条目本身不可变）。
+
+**代价 / 可改。** 实时气泡 id 变长（不再是递增 `user:N`）；按位置/文字 fork 的逻辑仍不依赖 id 格式。以后如果要按 id 前缀（如 `user:`）判断实时/落盘，仍保持 `user:` 前缀即可。每发一张图就产生一条新的 `immutable` URL，浏览器图片缓存键随发送数增长；若以后在意可改回稳定 id + 对内存兜底响应加 `no-store`。升级前已打开的页面里旧 `user:N` 气泡仍按旧缓存显示，刷新后恢复，但新截屏拿新键不受影响。
+
+**验证。** `bridge/tests/session-image-ui.mjs` 新增「桥换代后新发图片 URL 不复用上一代缓存键 / 画的是新图（29px 宽）」（修复前 `FAIL …渲染 1px`、修复后 ok）；重跑 `PW_PATH=E:/npm-global/node_modules/playwright/index.mjs node bridge/tests/session-image-ui.mjs` 全部通过；另跑 `session-image.mjs` / `session-image-unit.mjs` / `typecheck`。
+
+## D632 Dialog「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，默认关 + 工作区开关）
 
 **问题。** 用户希望项目的弹出 Dialog 有统一、像 macOS 那样的缩放。做了 5 方案对比原型（`prototype/dialog-motion` 分支），用户选定 **D（从触发按钮长出）**，随后明确：**作为新增功能默认关闭，开关放在 设置 → 外观 → 工作区**。两轴评审（PR #1134）后修掉默认态副作用与源点记忆问题。
 

@@ -2731,7 +2731,7 @@ async function main(): Promise<void> {
     }
     if (url.pathname === "/api/session/stats" && req.method === "GET") return sessionStatsApi(res, url, sessions);
     // 会话里的一枚图片（点开缩略图）。条目正文里只有 mimeType，字节按条目 id 从会话文件流式读；
-    // 刚发出、还没落盘的 `user:N` 气泡由桥内存里那份兜底。
+    // 刚发出、还没落盘的 `user:<随机 id>` 气泡由桥内存里那份兜底。
     if (url.pathname === "/api/session/image" && req.method === "GET") {
       const id = url.searchParams.get("id") ?? "";
       const item = url.searchParams.get("item") ?? "";

@@ -25,7 +25,7 @@
 
 ## 原型与决策
 
-五个候选方案的交互对比原型留档在分支 pprototype/dialog motionp（pweb/prototypes/dialog motion.htmlp），最终选定 D 方案（Zoom from source），决策记录见 pdocs/DECISIONS.mdp D631。
+五个候选方案的交互对比原型留档在分支 pprototype/dialog motionp（pweb/prototypes/dialog motion.htmlp），最终选定 D 方案（Zoom from source），决策记录见 pdocs/DECISIONS.mdp D632。
 
 ## 怎么验
 
