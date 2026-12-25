@@ -390,18 +390,24 @@ function delta(current: number | null, baseline: number | null): number | null {
   return Math.max(0, current - baseline);
 }
 
+function roundStartTs(items: Item[], selectedIsCurrent: boolean): number | null {
+  const first = items.find((item) => item.kind === "user");
+  if (first) return timeOf(first);
+  // 起点 user 在未载入 head 的尾部片段：从已载入第一条算起，不把上一轮时间算进来。
+  return selectedIsCurrent ? (items.map(timeOf).find((at) => at !== null) ?? null) : null;
+}
+
 function roundMetrics(
   items: Item[],
   selectedIsCurrent: boolean,
   phase: ExecPhase,
   now: number,
-  partialStartTs: number | null,
   stats: ExecStatsSnapshot | null,
   roundStats: ExecRoundStats | undefined,
   childRuns: ExecChildRunInput[],
 ): ExecMetricsView {
   const first = items.find((item) => item.kind === "user");
-  const start = first ? timeOf(first) : partialStartTs;
+  const start = roundStartTs(items, selectedIsCurrent);
   const end =
     selectedIsCurrent && phase !== "idle"
       ? now
@@ -498,39 +504,42 @@ function lastUserIndex(items: Item[]): number {
   return items.reduce((last, item, index) => (item.kind === "user" ? index : last), -1);
 }
 
-function lastTurnId(planRounds: ExecRound[] | undefined, rounds: LoadedRound[]): string | null {
-  return planRounds?.at(-1)?.id ?? rounds.at(-1)?.id ?? null;
+const HEADLESS_ROUND_ID = "__headless__";
+
+function lastTurnId(planRounds: ExecRound[] | undefined, rounds: LoadedRound[], hasItems: boolean): string | null {
+  return planRounds?.at(-1)?.id ?? rounds.at(-1)?.id ?? (hasItems ? HEADLESS_ROUND_ID : null);
 }
 
 function selectRoundItems(
   items: Item[],
   planRounds: ExecRound[] | undefined,
   requestedId: string | null,
-): { selected: LoadedRound | null; selectedIsCurrent: boolean; partialStartTs: number | null } {
-  const currentId = lastTurnId(planRounds, loadedRounds(items));
-  const selectedId = requestedId ?? currentId;
+): { selected: LoadedRound | null; selectedIsCurrent: boolean } {
+  const rounds = loadedRounds(items);
+  const currentId = lastTurnId(planRounds, rounds, items.length > 0);
+  // 只认真实存在（planRounds 索引或已载入轮）的 requestedId；上一帧片段态留下的旧 id 一律回落当前轮。
+  const known = requestedId !== null && (requestedId === currentId || rounds.some((r) => r.id === requestedId));
+  const selectedId = known ? requestedId : currentId;
   const selectedIsCurrent = selectedId !== null && selectedId === currentId;
   const userIdx = selectedId === null ? -1 : items.findIndex((item) => item.kind === "user" && item.id === selectedId);
   // userIdx < 0 且选的是当前轮：起点 user 还在未载入的 head 里，从最后一条已载入 user 之后取起。
   const from = userIdx >= 0 ? userIdx : selectedIsCurrent ? lastUserIndex(items) + 1 : -1;
-  if (from < 0) return { selected: null, selectedIsCurrent: false, partialStartTs: null };
+  if (from < 0) return { selected: null, selectedIsCurrent: false };
   const nextUser = items.findIndex((item, index) => index > from && item.kind === "user");
   const selectedItems = items.slice(from, nextUser >= 0 ? nextUser : undefined);
-  const partialStartTs = userIdx >= 0 ? null : (selectedItems.map(timeOf).find((at) => at !== null) ?? null);
-  return { selected: { id: selectedId ?? "", items: selectedItems }, selectedIsCurrent, partialStartTs };
+  return { selected: { id: selectedId ?? "", items: selectedItems }, selectedIsCurrent };
 }
 
 /** Derive the now card and reverse-chronological steps from loaded transcript items only. */
 export function execView(input: ExecViewInput): ExecViewModel {
   const rounds = loadedRounds(input.items);
-  const roundOptions = (
-    input.planRounds?.length ? input.planRounds : rounds.map((round, index) => ({ id: round.id, ordinal: index + 1 }))
-  ).map((round) => ({ id: round.id, ordinal: round.ordinal }));
-  const { selected, selectedIsCurrent, partialStartTs } = selectRoundItems(
-    input.items,
-    input.planRounds,
-    input.selectedRound,
-  );
+  // 下拉只列已载入、能真看到步骤的轮次（未载入的更早轮由聊天刻度带 ghost 翻页），轮次编号对齐整段索引。
+  const ordinalById = new Map((input.planRounds ?? []).map((round) => [round.id, round.ordinal]));
+  const roundOptions = rounds.map((round, index) => ({
+    id: round.id,
+    ordinal: ordinalById.get(round.id) ?? index + 1,
+  }));
+  const { selected, selectedIsCurrent } = selectRoundItems(input.items, input.planRounds, input.selectedRound);
   const selectedItems = selected?.items ?? [];
   const planAtStart = planAtRoundStart(rounds, selected);
   const sawTodoSnapshot = rounds.some((round) =>
@@ -578,7 +587,6 @@ export function execView(input: ExecViewInput): ExecViewModel {
     selectedIsCurrent,
     input.phase,
     input.now,
-    partialStartTs,
     input.stats ?? null,
     selected ? input.roundStats?.[selected.id] : undefined,
     input.childRuns ?? [],
