@@ -15,6 +15,7 @@ const hook = registerHooks({
   },
 });
 const { default: install } = await import("../ext/github-native-catalog.ts");
+const { fetchOfficialCatalog, wrapCopilotOAuth } = await import("../ext/github-native-catalog-core.mjs");
 hook.deregister();
 function provider() {
   let result;
@@ -182,6 +183,67 @@ if (worker) {
     data = [{ ...row, policy: { state: "disabled" } }];
     await a.refreshModels({ ...ctx, force: true });
     assert.deepEqual(a.getModels(), []);
+
+    // direct 模式：refresh 遇 403/404 自动回落到 /copilot_internal/user；401 不回落；toAuth 直接返回 apiBase
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.endsWith("/copilot_internal/user")) {
+        return Response.json({
+          login: "direct-u",
+          copilot_plan: "business",
+          endpoints: { api: "https://api.business.githubcopilot.com" },
+        });
+      }
+      if (u === "https://api.business.githubcopilot.com/models") {
+        return Response.json({ data: [row] });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    const wrapped = wrapCopilotOAuth({
+      refresh: async (c) => {
+        if (c.refresh === "revoked") throw new Error("401 Unauthorized: bad token");
+        throw new Error("403 Forbidden: cannot exchange");
+      },
+      toAuth: async () => ({ apiKey: "native-key", baseUrl: "https://api.individual.githubcopilot.com" }),
+    });
+    const refreshedDirect = await wrapped.refresh(
+      { type: "oauth", refresh: "gho_direct" },
+      new AbortController().signal,
+    );
+    assert.equal(refreshedDirect.authMode, "direct");
+    assert.equal(refreshedDirect.apiBase, "https://api.business.githubcopilot.com");
+    assert.deepEqual(refreshedDirect.availableModelIds, ["new-vendor"]);
+    assert.deepEqual(await wrapped.toAuth(refreshedDirect), {
+      apiKey: "gho_direct",
+      baseUrl: "https://api.business.githubcopilot.com",
+    });
+    await assert.rejects(
+      () => wrapped.refresh({ type: "oauth", refresh: "revoked" }, new AbortController().signal),
+      /401/,
+    );
+    const nativeStub = {
+      id: "github-copilot",
+      auth: {
+        oauth: { toAuth: async () => ({ apiKey: "wrong", baseUrl: "https://api.individual.githubcopilot.com" }) },
+      },
+      getModels: () => [{ id: "old", api: "openai-responses", type: "chat", contextWindow: 100, maxTokens: 60 }],
+    };
+    const directCatalog = await fetchOfficialCatalog(nativeStub, refreshedDirect, new AbortController().signal);
+    assert.equal(directCatalog.snapshot.entries[0].id, "new-vendor");
+    // 兼容 "HTTP 403" 形式文案触发 direct 回落
+    const wrappedHttpMsg = wrapCopilotOAuth({
+      refresh: async () => {
+        throw new Error("Copilot token exchange failed (HTTP 403)");
+      },
+      toAuth: async () => ({ apiKey: "native-key", baseUrl: "https://api.individual.githubcopilot.com" }),
+    });
+    const refreshedHttp = await wrappedHttpMsg.refresh(
+      { type: "oauth", refresh: "gho_direct" },
+      new AbortController().signal,
+    );
+    assert.equal(refreshedHttp.authMode, "direct");
+    globalThis.fetch = origFetch;
   } finally {
     globalThis.fetch = original;
     if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

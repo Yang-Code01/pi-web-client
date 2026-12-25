@@ -146,16 +146,230 @@ function hasValidCatalogShape(data) {
   );
 }
 
+export const COPILOT_DIRECT_REFRESH_MS = 30 * 60_000;
+export const COPILOT_BASE_HEADERS = {
+  accept: "application/json",
+  "user-agent": "GitHubCopilotChat/0.35.0",
+  "editor-version": "vscode/1.107.0",
+  "editor-plugin-version": "copilot-chat/0.35.0",
+  "copilot-integration-id": "vscode-chat",
+};
+const COPILOT_DIRECT_HEADERS = {
+  ...COPILOT_BASE_HEADERS,
+  "x-github-api-version": "2026-06-01",
+};
+
+/** @param {string | undefined} raw */
+export function normalizeCopilotDomain(raw) {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return "";
+  try {
+    const u = new URL(s.includes("://") ? s : `https://${s}`);
+    return u.hostname === "github.com" ? "" : u.hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** @param {string | undefined} enterpriseUrl */
+export function copilotUserApiBase(enterpriseUrl) {
+  const override = process.env.PI_COPILOT_GITHUB_API_BASE?.trim().replace(/\/+$/, "");
+  if (override) return override;
+  const domain = normalizeCopilotDomain(enterpriseUrl);
+  if (!domain) return "https://api.github.com";
+  if (domain.endsWith(".ghe.com") || domain.endsWith(".github.com")) return `https://api.${domain}`;
+  return `https://${domain}/api/v3`;
+}
+
 /**
- * @param {{ auth?: { oauth?: { toAuth(c: { type: string; refresh?: string }): Promise<{ apiKey: string; baseUrl: string }> } }; getModels(): readonly any[] }} native
- * @param {{ type: string; refresh?: string }} credential
+ * 校验 Copilot API 基地址：仅允许官方 individual/business/enterprise 端点、匹配的 enterpriseUrl 端点，
+ * 以及测试桩 `PI_COPILOT_GITHUB_API_BASE` 指定的源。
+ * @param {unknown} rawUrl
+ * @param {string | undefined} [enterpriseUrl]
+ */
+export function safeCopilotApiBase(rawUrl, enterpriseUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
+  const clean = rawUrl.trim().replace(/\/+$/, "");
+  const override = process.env.PI_COPILOT_GITHUB_API_BASE?.trim().replace(/\/+$/, "");
+  if (override) {
+    try {
+      if (new URL(clean).origin === new URL(override).origin) return clean;
+    } catch {
+      /* fall through to standard allowlist */
+    }
+  }
+  if (/^https:\/\/api\.(individual|business|enterprise)\.githubcopilot\.com$/i.test(clean)) return clean;
+  const domain = normalizeCopilotDomain(enterpriseUrl);
+  if (domain && clean.toLowerCase() === `https://copilot-api.${domain.toLowerCase()}`) return clean;
+  return undefined;
+}
+
+/**
+ * @param {unknown} plan
+ * @param {string | undefined} enterpriseUrl
+ */
+function defaultCopilotApiBase(plan, enterpriseUrl) {
+  const domain = normalizeCopilotDomain(enterpriseUrl);
+  if (domain) return `https://copilot-api.${domain}`;
+  if (plan === "business") return "https://api.business.githubcopilot.com";
+  if (plan === "enterprise") return "https://api.enterprise.githubcopilot.com";
+  return "https://api.individual.githubcopilot.com";
+}
+
+/** @param {unknown} err */
+export function isDirectExchangeRejection(err) {
+  const status = /** @type {{ status?: unknown } | null} */ (err && typeof err === "object" ? err : null)?.status;
+  if (typeof status === "number") return status === 403 || status === 404;
+  const msg = String(/** @type {{ message?: unknown } | null} */ (err)?.message ?? err ?? "");
+  return /^(?:403|404)(?:\b|\s|:)|\b(?:HTTP|status)\s*:?\s*(?:403|404)\b/i.test(msg);
+}
+
+/**
+ * 解析官方 `/models` 列表并判断是否需要走 individual 兜底过滤（`picker` 全关时改看 `policy=enabled`）。
+ * @param {readonly unknown[]} data
+ * @param {string} apiBase
+ */
+function parseAndSelectCatalog(data, apiBase) {
+  const rows = data.flatMap(parseCatalogEntry);
+  const fallback = apiBase.includes(".individual.") && !rows.some((r) => r.picker);
+  return { rows, fallback };
+}
+
+/**
+ * @param {string} apiBase
+ * @param {string} token
+ * @param {typeof fetch} fetcher
+ * @param {AbortSignal} signal
+ */
+async function fetchDirectModelIds(apiBase, token, fetcher, signal) {
+  try {
+    const res = await fetcher(new URL("/models", apiBase), {
+      headers: { ...COPILOT_DIRECT_HEADERS, authorization: `Bearer ${token}` },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      redirect: "error",
+    });
+    if (!res.ok) return {};
+    const data = record(await res.json()).data;
+    if (!Array.isArray(data)) return {};
+    const { rows, fallback } = parseAndSelectCatalog(data, apiBase);
+    const availableModelIds = fallback
+      ? rows.filter((r) => r.enabled).map((r) => r.id)
+      : rows.filter((r) => r.picker).map((r) => r.id);
+    const availableClassifierModelIds = data
+      .filter((v) => {
+        const item = record(v);
+        return (
+          typeof item.id === "string" &&
+          record(item.capabilities).type === "decisions" &&
+          record(item.policy).state !== "disabled"
+        );
+      })
+      .map((v) => String(record(v).id));
+    return { availableModelIds, availableClassifierModelIds };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * direct 模式校验与续期：调 `/copilot_internal/user` 确认 Copilot 权限并取得 `endpoints.api`，
+ * 直接把原始 GitHub OAuth token 作为 `access`（每 30 分钟复检）。
+ * @param {{ type: string; refresh: string; access?: string; expires?: number; enterpriseUrl?: string; availableModelIds?: string[]; availableClassifierModelIds?: string[] }} credential
+ * @param {{ signal?: AbortSignal; fetchImpl?: typeof fetch; now?: number }} [opts]
+ */
+export async function resolveCopilotDirectAuth(credential, opts = {}) {
+  const fetcher = opts.fetchImpl ?? globalThis.fetch;
+  const signal = opts.signal ?? new AbortController().signal;
+  const now = opts.now ?? Date.now();
+  const domain = normalizeCopilotDomain(credential.enterpriseUrl);
+  const api = copilotUserApiBase(domain || undefined);
+  const res = await fetcher(`${api}/copilot_internal/user`, {
+    headers: { ...COPILOT_DIRECT_HEADERS, authorization: `Bearer ${credential.refresh}` },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error("该账号凭据已失效或没有 Copilot 权限，请重新 OAuth 授权或粘贴新 token");
+  }
+  if (!res.ok) throw new Error(`验证 Copilot 直连凭据失败（HTTP ${res.status}）`);
+  const body = record(await res.json().catch(() => null));
+  const endpoints = record(body.endpoints);
+  if (!body.copilot_plan && !endpoints.api) {
+    throw new Error("该 GitHub 账号没有可用的 Copilot 权限");
+  }
+  const apiBase =
+    safeCopilotApiBase(endpoints.api, domain || undefined) ??
+    defaultCopilotApiBase(body.copilot_plan, domain || undefined);
+  const models = await fetchDirectModelIds(apiBase, credential.refresh, fetcher, signal);
+  const login = typeof body.login === "string" && body.login ? body.login : undefined;
+  /** @type {Record<string, unknown>} */
+  const next = {
+    type: "oauth",
+    refresh: credential.refresh,
+    access: credential.refresh,
+    expires: now + COPILOT_DIRECT_REFRESH_MS,
+    authMode: "direct",
+    apiBase,
+  };
+  if (domain) next.enterpriseUrl = domain;
+  const availableModelIds = models.availableModelIds ?? credential.availableModelIds;
+  const availableClassifierModelIds = models.availableClassifierModelIds ?? credential.availableClassifierModelIds;
+  if (availableModelIds) next.availableModelIds = availableModelIds;
+  if (availableClassifierModelIds) next.availableClassifierModelIds = availableClassifierModelIds;
+  return { credential: next, apiBase, login, body };
+}
+
+/**
+ * 包装 pi 内置 `github-copilot` OAuth：
+ * - `refresh`：对 `direct` 凭据走 `/copilot_internal/user` 复检；对普通凭据遇到 403/404 自动回落到 `direct`（401 仍报错）。
+ * - `toAuth`：对 `direct` 凭据直接返回 `apiBase` 与原始 token，不依赖短期 token 的 `proxy-ep`。
+ * @param {{ name?: string; isSubscription?: boolean; login?: Function; refresh?: Function; toAuth: Function }} nativeOAuth
+ * @param {{ fetchImpl?: typeof fetch }} [opts]
+ */
+export function wrapCopilotOAuth(nativeOAuth, opts = {}) {
+  return {
+    ...nativeOAuth,
+    async refresh(credential, signal) {
+      if (credential?.authMode === "direct") {
+        const res = await resolveCopilotDirectAuth(credential, { signal, fetchImpl: opts.fetchImpl });
+        return res.credential;
+      }
+      if (typeof nativeOAuth.refresh !== "function") {
+        const res = await resolveCopilotDirectAuth(credential, { signal, fetchImpl: opts.fetchImpl });
+        return res.credential;
+      }
+      try {
+        return await nativeOAuth.refresh(credential, signal);
+      } catch (err) {
+        if (!isDirectExchangeRejection(err)) throw err;
+        const res = await resolveCopilotDirectAuth(credential, { signal, fetchImpl: opts.fetchImpl });
+        return res.credential;
+      }
+    },
+    async toAuth(credential) {
+      const apiBase = safeCopilotApiBase(credential?.apiBase, credential?.enterpriseUrl);
+      const token = credential?.access || credential?.refresh;
+      if (credential?.authMode === "direct" && apiBase && typeof token === "string" && token) {
+        return { apiKey: token, baseUrl: apiBase };
+      }
+      return nativeOAuth.toAuth(credential);
+    },
+  };
+}
+
+/**
+ * @param {{ auth?: { oauth?: { toAuth(c: Record<string, unknown>): Promise<{ apiKey: string; baseUrl: string }> } }; getModels(): readonly any[] }} native
+ * @param {Record<string, unknown>} credential
  * @param {AbortSignal} signal
  */
 export async function fetchOfficialCatalog(native, credential, signal) {
-  const auth = await native.auth?.oauth?.toAuth(credential);
-  if (!auth?.apiKey || !/^https:\/\/api\.(individual|business|enterprise)\.githubcopilot\.com\/?$/.test(auth.baseUrl))
-    throw Error("Unsupported Copilot endpoint");
-  const response = await fetch(new URL("/models", auth.baseUrl), {
+  const oauth = native.auth?.oauth ? wrapCopilotOAuth(native.auth.oauth) : undefined;
+  const auth = await oauth?.toAuth(credential);
+  const safeBase = safeCopilotApiBase(
+    auth?.baseUrl,
+    typeof credential.enterpriseUrl === "string" ? credential.enterpriseUrl : undefined,
+  );
+  if (!auth?.apiKey || !safeBase) throw Error("Unsupported Copilot endpoint");
+  const response = await fetch(new URL("/models", safeBase), {
     headers: { ...native.getModels()[0]?.headers, Authorization: `Bearer ${auth.apiKey}` },
     signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
     redirect: "error",
@@ -164,8 +378,7 @@ export async function fetchOfficialCatalog(native, credential, signal) {
   const data = record(await response.json()).data;
   if (!hasValidCatalogShape(data)) throw Error("Invalid catalog");
   const chat = native.getModels();
-  const rows = /** @type {unknown[]} */ (data).flatMap(parseCatalogEntry);
-  const fallback = auth.baseUrl.includes(".individual.") && !rows.some((r) => r.picker);
+  const { rows, fallback } = parseAndSelectCatalog(/** @type {unknown[]} */ (data), safeBase);
   const nativeIds = new Set(chat.map((m) => m.id));
   // picker 是官方可选清单；picker=false 但 policy=enabled、或 pi 内置已有的模型仍可用，一并保留；
   // 服务端不认识、只在内置表里的模型（未开通/已废弃）不出现。

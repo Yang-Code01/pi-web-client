@@ -14,18 +14,26 @@ import path from "node:path";
 import { statePath } from "./paths.ts";
 import { accountFrom, type CopilotAccountView } from "./copilot-credits.ts";
 import { CopilotAuthWriter, errText, str } from "./copilot-auth-writer.ts";
+import {
+  cliAccountKey,
+  readCopilotCliTokens,
+  type CliAccountToken,
+  type CliSyncSourceResult,
+  type CliSyncSummary,
+} from "./copilot-cli-sync.ts";
+import {
+  API_TIMEOUT_MS,
+  COPILOT_HEADERS,
+  exchangeOrDirectCopilotToken,
+  isRecord,
+  oauthUrls,
+} from "./copilot-token-exchange.ts";
+import { normalizeCopilotDomain } from "../ext/github-native-catalog-core.mjs";
 
 export { errText, str };
+export type { CliSyncSummary };
 
 const CLIENT_ID = Buffer.from("SXYxLmI1MDdhMDhjODdlY2ZlOTg=", "base64").toString("utf8");
-const COPILOT_HEADERS: Record<string, string> = {
-  accept: "application/json",
-  "user-agent": "GitHubCopilotChat/0.35.0",
-  "editor-version": "vscode/1.107.0",
-  "editor-plugin-version": "copilot-chat/0.35.0",
-  "copilot-integration-id": "vscode-chat",
-};
-const API_TIMEOUT_MS = 10_000;
 const USAGE_TTL_MS = 60_000;
 const USAGE_CONCURRENCY = 3;
 
@@ -36,6 +44,9 @@ export interface PoolAccount {
   refresh: string;
   access?: string;
   expires?: number;
+  authMode?: "exchange" | "direct";
+  apiBase?: string;
+  source?: "cli";
   addedAt: number;
   lastUsedAt?: number;
 }
@@ -43,6 +54,7 @@ export interface PoolAccount {
 interface StoredPool {
   version: 1;
   accounts: PoolAccount[];
+  dismissedCliKeys?: string[];
 }
 
 /** 下发给前端的账号视图：绝不包含 refresh / access。 */
@@ -50,6 +62,8 @@ export interface PoolAccountView {
   id: string;
   login: string;
   enterpriseUrl?: string;
+  authMode?: "exchange" | "direct";
+  source?: "cli";
   addedAt: number;
   lastUsedAt?: number;
   isCurrent: boolean;
@@ -85,6 +99,7 @@ export interface CopilotCoreDeps {
   writer: CopilotAuthWriter;
   fetchImpl?: typeof fetch;
   poolFile?: string;
+  readCliTokens?: () => Promise<CliSyncSourceResult>;
   broadcast?: (msg: Record<string, unknown>) => void;
   log?: (line: string) => void;
 }
@@ -116,37 +131,8 @@ interface UpsertResult {
   autoActivate: boolean;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
 export function normalizeDomain(raw: string | undefined): string {
-  const s = str(raw);
-  if (!s) return "";
-  try {
-    const u = new URL(s.includes("://") ? s : `https://${s}`);
-    return u.hostname === "github.com" ? "" : u.hostname;
-  } catch {
-    return "";
-  }
-}
-
-/** GitHub Enterprise Server 的 API 域名规则：仅 `*.ghe.com` 这类托管域名是 `api.<d>`，自建域是 `https://<d>/api/v3`。 */
-function apiBaseForDomain(domain: string): string {
-  if (!domain || domain === "github.com") return "https://api.github.com";
-  if (domain.endsWith(".ghe.com") || domain.endsWith(".github.com")) return `https://api.${domain}`;
-  return `https://${domain}/api/v3`;
-}
-
-function oauthUrls(enterpriseUrl?: string): { web: string; api: string; token: string } {
-  const apiOverride = process.env.PI_COPILOT_GITHUB_API_BASE?.trim().replace(/\/+$/, "");
-  const d = normalizeDomain(enterpriseUrl) || "github.com";
-  if (apiOverride) return { web: apiOverride, api: apiOverride, token: `${apiOverride}/copilot_internal/v2/token` };
-  return {
-    web: `https://${d}`,
-    api: apiBaseForDomain(d),
-    token: `https://api.${d}/copilot_internal/v2/token`,
-  };
+  return normalizeCopilotDomain(raw);
 }
 
 export async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -232,7 +218,9 @@ export class CopilotAccountPoolCore {
         (a): a is PoolAccount =>
           isRecord(a) && typeof a.id === "string" && typeof a.login === "string" && typeof a.refresh === "string",
       );
-      return { version: 1, accounts: valid };
+      const rawDismissed = isRecord(raw) && Array.isArray(raw.dismissedCliKeys) ? raw.dismissedCliKeys : [];
+      const dismissedCliKeys = rawDismissed.filter((k): k is string => typeof k === "string" && k.length > 0);
+      return { version: 1, accounts: valid, ...(dismissedCliKeys.length ? { dismissedCliKeys } : {}) };
     } catch {
       return { version: 1, accounts: [] };
     }
@@ -259,6 +247,8 @@ export class CopilotAccountPoolCore {
         id: a.id,
         login: a.login,
         enterpriseUrl: a.enterpriseUrl,
+        authMode: a.authMode,
+        source: a.source,
         addedAt: a.addedAt,
         lastUsedAt: a.lastUsedAt,
         isCurrent: Boolean(cur?.refresh && a.refresh === cur.refresh),
@@ -268,17 +258,21 @@ export class CopilotAccountPoolCore {
     };
   }
 
-  /** 按 `login`（不区分大小写）或 `refresh` 去重；若两个条件分别命中不同卡则合并成一条。 */
+  /** 按 `host:login`（不区分大小写）或 `refresh` 去重；若两个条件分别命中不同卡则合并成一条。 */
   private upsert(input: {
     login: string;
     refresh: string;
     access?: string;
     expires?: number;
     enterpriseUrl?: string;
+    authMode?: "exchange" | "direct";
+    apiBase?: string;
+    source?: "cli";
   }): UpsertResult {
     const pool = this.readPool();
+    const inputKey = cliAccountKey(input.login, input.enterpriseUrl);
     const matches = pool.accounts.filter(
-      (a) => a.login.toLowerCase() === input.login.toLowerCase() || a.refresh === input.refresh,
+      (a) => cliAccountKey(a.login, a.enterpriseUrl) === inputKey || a.refresh === input.refresh,
     );
     const base = matches[0];
     const account: PoolAccount = {
@@ -288,6 +282,9 @@ export class CopilotAccountPoolCore {
       refresh: input.refresh,
       access: input.access,
       expires: input.expires,
+      authMode: input.authMode,
+      apiBase: input.apiBase,
+      source: input.source,
       addedAt: base?.addedAt ?? Date.now(),
       lastUsedAt: base?.lastUsedAt,
     };
@@ -300,11 +297,17 @@ export class CopilotAccountPoolCore {
     return { account, autoActivate: !this.deps.writer.readCurrent() && pool.accounts.length === 1 };
   }
 
-  private async autoActivateIfNeeded(autoActivate: boolean, account: PoolAccount): Promise<void> {
+  private async autoActivateIfNeeded(
+    autoActivate: boolean,
+    account: PoolAccount,
+    extraCred: Record<string, unknown> = {},
+  ): Promise<void> {
     if (!autoActivate || this.deps.writer.readCurrent()) return;
     try {
-      const credential: Record<string, unknown> = { type: "oauth", refresh: account.refresh };
+      const credential: Record<string, unknown> = { ...extraCred, type: "oauth", refresh: account.refresh };
       if (account.enterpriseUrl) credential.enterpriseUrl = account.enterpriseUrl;
+      if (account.authMode) credential.authMode = account.authMode;
+      if (account.apiBase) credential.apiBase = account.apiBase;
       if (account.access && account.expires) {
         credential.access = account.access;
         credential.expires = account.expires;
@@ -329,6 +332,8 @@ export class CopilotAccountPoolCore {
         access: cur.access,
         expires: cur.expires,
         enterpriseUrl: cur.enterpriseUrl,
+        authMode: cur.authMode,
+        apiBase: cur.apiBase,
       });
       this.deps.log?.(`copilot-accounts: import current ${login}`);
       this.notifyChanged();
@@ -342,11 +347,20 @@ export class CopilotAccountPoolCore {
       const domainHint = normalizeDomain(enterpriseUrl);
       const login = await this.fetchTokenLogin(clean, domainHint).catch(() => null);
       if (!login) throw new Error("无法识别这个 GitHub token（无效、已过期或网络不通）");
+      const mode = await exchangeOrDirectCopilotToken(clean, domainHint || undefined, this.fetcher).catch(() => null);
       if (targetAccountId) {
-        this.replaceTokenForAccount(targetAccountId, clean, login, domainHint || undefined);
+        this.replaceTokenForAccount(targetAccountId, clean, login, domainHint || undefined, mode ?? undefined);
       } else {
-        const res = this.upsert({ login, refresh: clean, enterpriseUrl: domainHint || undefined });
-        await this.autoActivateIfNeeded(res.autoActivate, res.account);
+        const res = this.upsert({
+          login,
+          refresh: clean,
+          enterpriseUrl: domainHint || undefined,
+          access: mode?.access,
+          expires: mode?.expires,
+          authMode: mode?.authMode,
+          apiBase: mode?.apiBase,
+        });
+        await this.autoActivateIfNeeded(res.autoActivate, res.account, mode?.extraCred);
       }
       this.deps.log?.(`copilot-accounts: import token ${login}`);
       this.notifyChanged();
@@ -357,23 +371,31 @@ export class CopilotAccountPoolCore {
     return this.serial(async () => {
       const account = this.readPool().accounts.find((a) => a.id === accountId);
       if (!account) throw new Error("账号不在池子里");
-      const refreshed = await this.exchangeCopilotToken(account.refresh, account.enterpriseUrl);
+      const resolved = await exchangeOrDirectCopilotToken(account.refresh, account.enterpriseUrl, this.fetcher);
       const credential: Record<string, unknown> = {
+        ...resolved.extraCred,
         type: "oauth",
         refresh: account.refresh,
-        access: refreshed.access,
-        expires: refreshed.expires,
+        access: resolved.access,
+        expires: resolved.expires,
       };
       if (account.enterpriseUrl) credential.enterpriseUrl = account.enterpriseUrl;
       await this.deps.writer.setCredential(credential);
       const next = this.readPool();
       next.accounts = next.accounts.map((a) =>
         a.id === account.id
-          ? { ...a, access: refreshed.access, expires: refreshed.expires, lastUsedAt: Date.now() }
+          ? {
+              ...a,
+              access: resolved.access,
+              expires: resolved.expires,
+              authMode: resolved.authMode,
+              apiBase: resolved.apiBase,
+              lastUsedAt: Date.now(),
+            }
           : a,
       );
       this.writePool(next);
-      this.deps.log?.(`copilot-accounts: switch to ${account.login}`);
+      this.deps.log?.(`copilot-accounts: switch to ${account.login} (${resolved.authMode})`);
       this.notifyChanged();
       return account.login;
     });
@@ -384,13 +406,77 @@ export class CopilotAccountPoolCore {
       const pool = this.readPool();
       const target = pool.accounts.find((a) => a.id === accountId);
       if (!target) return;
-      this.writePool({ version: 1, accounts: pool.accounts.filter((a) => a.id !== accountId) });
+      const dismissed = new Set(pool.dismissedCliKeys ?? []);
+      if (target.source === "cli") dismissed.add(cliAccountKey(target.login, target.enterpriseUrl));
+      this.writePool({
+        version: 1,
+        accounts: pool.accounts.filter((a) => a.id !== accountId),
+        ...(dismissed.size ? { dismissedCliKeys: [...dismissed] } : {}),
+      });
       this.usageCache.delete(accountId);
       const cur = this.deps.writer.readCurrent();
       if (clearAuth && cur?.refresh === target.refresh) await this.deps.writer.clearCredential();
       this.deps.log?.(`copilot-accounts: remove ${target.login}`);
       this.notifyChanged();
     });
+  }
+
+  /** 从本机 Copilot CLI 同步未入池账号：绝不覆盖现有同名凭据、不静默写 auth.json；自动同步跳过已移除的 CLI 号。 */
+  syncFromCli(opts: { includeDismissed?: boolean } = {}): Promise<CliSyncSummary> {
+    return this.serial(async () => {
+      const reader = this.deps.readCliTokens ?? readCopilotCliTokens;
+      const src = await reader();
+      if (!src.supported) return { supported: false, added: [], skipped: 0, failed: 0, reason: src.reason };
+      // 读取失败/超时时不清空 dismissedCliKeys，避免已移除记录永久丢失
+      if (src.reason) return { supported: true, added: [], skipped: 0, failed: 0, reason: src.reason };
+      const pool = this.readPool();
+      const dismissed = new Set(opts.includeDismissed ? [] : (pool.dismissedCliKeys ?? []));
+      if (opts.includeDismissed && pool.dismissedCliKeys?.length) {
+        this.writePool({ version: 1, accounts: pool.accounts });
+      }
+      const added: string[] = [];
+      let skipped = 0;
+      let failed = 0;
+      for (const item of src.accounts) {
+        const res = await this.tryImportCliAccount(item, dismissed);
+        if (res === "added") added.push(item.login);
+        else if (res === "skipped") skipped++;
+        else failed++;
+      }
+      if (added.length) {
+        this.deps.log?.(`copilot-accounts: cli sync added ${added.join(", ")}`);
+        this.notifyChanged();
+      }
+      return { supported: true, added, skipped, failed };
+    });
+  }
+
+  private async tryImportCliAccount(
+    item: CliAccountToken,
+    dismissed: Set<string>,
+  ): Promise<"added" | "skipped" | "failed"> {
+    const key = cliAccountKey(item.login, item.enterpriseUrl);
+    const pool = this.readPool();
+    const exists = pool.accounts.some(
+      (a) => cliAccountKey(a.login, a.enterpriseUrl) === key || a.refresh === item.token,
+    );
+    if (exists || dismissed.has(key)) return "skipped";
+    try {
+      const resolved = await exchangeOrDirectCopilotToken(item.token, item.enterpriseUrl, this.fetcher);
+      this.upsert({
+        login: item.login,
+        refresh: item.token,
+        enterpriseUrl: item.enterpriseUrl,
+        access: resolved.access,
+        expires: resolved.expires,
+        authMode: resolved.authMode,
+        apiBase: resolved.apiBase,
+        source: "cli",
+      });
+      return "added";
+    } catch {
+      return "failed";
+    }
   }
 
   // ---------------------------------------------------------------- OAuth 设备码
@@ -522,7 +608,13 @@ export class CopilotAccountPoolCore {
     finish({ loginId: run.id, ok: true, login, accountId, replaced: false });
   }
 
-  private replaceTokenForAccount(accountId: string, token: string, loginHint: string, domain?: string): void {
+  private replaceTokenForAccount(
+    accountId: string,
+    token: string,
+    loginHint: string,
+    domain?: string,
+    mode?: { authMode: "exchange" | "direct"; apiBase?: string },
+  ): void {
     const pool = this.readPool();
     const target = pool.accounts.find((a) => a.id === accountId);
     if (!target) throw new Error("要覆盖的账号不存在");
@@ -533,12 +625,23 @@ export class CopilotAccountPoolCore {
       refresh: token,
       access: undefined,
       expires: undefined,
+      authMode: mode?.authMode,
+      apiBase: mode?.apiBase,
+      source: undefined,
     };
-    // 若同一个 GitHub 账号（同 login 或同 refresh）已有另一张卡，合并掉那张重复卡
+    const updatedKey = cliAccountKey(updated.login, updated.enterpriseUrl);
+    // 若同一个 GitHub 账号（同 host:login 或同 refresh）已有另一张卡，合并掉那张重复卡
     const rest = pool.accounts.filter(
-      (a) => a.id !== accountId && a.login.toLowerCase() !== updated.login.toLowerCase() && a.refresh !== token,
+      (a) => a.id !== accountId && cliAccountKey(a.login, a.enterpriseUrl) !== updatedKey && a.refresh !== token,
     );
-    this.writePool({ version: 1, accounts: [...rest, updated] });
+    // 原卡来自 CLI 且被人工替换凭据后，记入 dismissedCliKeys，避免旧 CLI token 之后被自动同步拉回
+    const dismissed = new Set(pool.dismissedCliKeys ?? []);
+    if (target.source === "cli") dismissed.add(cliAccountKey(target.login, target.enterpriseUrl));
+    this.writePool({
+      version: 1,
+      accounts: [...rest, updated],
+      ...(dismissed.size ? { dismissedCliKeys: [...dismissed] } : {}),
+    });
     this.usageCache.delete(accountId);
   }
 
@@ -603,36 +706,6 @@ export class CopilotAccountPoolCore {
       if (!isRecord(raw)) return null;
       const login = typeof raw.login === "string" && raw.login ? raw.login : "";
       return { login, body: raw };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private async exchangeCopilotToken(
-    refresh: string,
-    enterpriseUrl?: string,
-  ): Promise<{ access: string; expires: number }> {
-    const { token } = oauthUrls(enterpriseUrl);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
-    try {
-      const res = await this.fetcher(token, {
-        headers: { ...COPILOT_HEADERS, authorization: `Bearer ${refresh}` },
-        signal: ctrl.signal,
-      });
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403)
-          throw new Error("该账号凭据已失效，请重新 OAuth 授权或粘贴新 token");
-        throw new Error(`换取 Copilot token 失败（HTTP ${res.status}）`);
-      }
-      const raw: unknown = await res.json().catch(() => null);
-      if (!isRecord(raw) || typeof raw.token !== "string" || typeof raw.expires_at !== "number") {
-        throw new Error("Copilot token 响应格式不正确");
-      }
-      return { access: raw.token, expires: raw.expires_at * 1000 - 60_000 };
-    } catch (err) {
-      if ((err as { name?: string })?.name === "AbortError") throw new Error("换取 Copilot token 超时", { cause: err });
-      throw err;
     } finally {
       clearTimeout(timer);
     }

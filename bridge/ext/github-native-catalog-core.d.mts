@@ -16,7 +16,13 @@ export interface CatalogModel {
 export interface CatalogCredential {
   type: string;
   refresh?: string;
+  access?: string;
+  expires?: number;
+  authMode?: "exchange" | "direct";
+  apiBase?: string;
+  enterpriseUrl?: string;
   availableModelIds?: string[];
+  availableClassifierModelIds?: string[];
 }
 
 export interface CatalogEntry {
@@ -37,7 +43,15 @@ export interface CatalogSnapshot {
 
 export interface CatalogProvider {
   id: string;
-  auth?: { oauth?: { toAuth(c: CatalogCredential): Promise<{ apiKey: string; baseUrl: string }> } };
+  auth?: {
+    oauth?: {
+      name?: string;
+      isSubscription?: boolean;
+      login?: (...args: unknown[]) => Promise<unknown>;
+      refresh?: (c: CatalogCredential, signal: AbortSignal) => Promise<CatalogCredential>;
+      toAuth(c: CatalogCredential): Promise<{ apiKey: string; baseUrl: string }>;
+    };
+  };
   getModels(): readonly CatalogModel[];
   getAllModels?(): readonly CatalogModel[];
   filterModels?: (models: readonly CatalogModel[], credential?: CatalogCredential) => readonly CatalogModel[];
@@ -71,6 +85,19 @@ export function familyContext(
 export function resolveModel(row: CatalogEntry, chat: readonly CatalogModel[]): CatalogModel[];
 export function credentialCacheKey(c?: CatalogCredential): string | undefined;
 export function catalogCachePath(agentDir: string, key: string): string;
+export const COPILOT_DIRECT_REFRESH_MS: number;
+export const COPILOT_BASE_HEADERS: Record<string, string>;
+export function normalizeCopilotDomain(raw?: string): string;
+export function copilotUserApiBase(enterpriseUrl?: string): string;
+export function safeCopilotApiBase(rawUrl: unknown, enterpriseUrl?: string): string | undefined;
+export function isDirectExchangeRejection(err: unknown): boolean;
+export function resolveCopilotDirectAuth(
+  credential: CatalogCredential & { refresh: string },
+  opts?: { signal?: AbortSignal; fetchImpl?: typeof fetch; now?: number },
+): Promise<{ credential: CatalogCredential; apiBase: string; login?: string; body: Record<string, unknown> }>;
+export function wrapCopilotOAuth<
+  T extends { toAuth(c: CatalogCredential): Promise<{ apiKey: string; baseUrl: string }> },
+>(nativeOAuth: T, opts?: { fetchImpl?: typeof fetch }): T;
 export function fetchOfficialCatalog(
   native: CatalogProvider,
   credential: CatalogCredential,
