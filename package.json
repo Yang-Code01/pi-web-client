@@ -223,7 +223,8 @@
     "probe:peer-compose": "node probes/peer-compose-files.mjs",
     "hooks:path": "node tools/hooks-path.mjs",
     "merge-pr": "node tools/merge-pr.mjs",
-    "test:provider-share": "node --experimental-strip-types --test peer/test/provider-share.test.ts bridge/tests/provider-share-unit.mjs"
+    "test:provider-share": "node --experimental-strip-types --test peer/test/provider-share.test.ts bridge/tests/provider-share-unit.mjs",
+    "test:copilot-accounts": "node --experimental-strip-types --test bridge/tests/copilot-accounts-unit.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -1,0 +1,385 @@
+/* GitHub Copilot 多账号管理弹窗（严格按 docs/UI-STYLE.md 刻度与 token） */
+
+.caa-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 920;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--mac-scrim-strong);
+}
+
+.caa-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, calc(var(--vw1) * 94));
+  max-height: min(calc(var(--vh1) * 88), 760px);
+  overflow: hidden;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--mac-shadow-window);
+}
+
+.caa-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.caa-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.caa-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.caa-sub {
+  font-size: 11px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+.caa-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.caa-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.caa-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 16px;
+}
+
+.caa-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--panel-2) 50%, transparent);
+}
+
+.caa-foot-note {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.caa-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+
+.caa-banner.bad {
+  background: var(--warn-bg);
+  border-color: var(--warn-dim);
+}
+
+.caa-link-btn {
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.caa-link-btn:hover {
+  background: var(--panel-2);
+}
+
+.caa-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.caa-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.caa-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.caa-inline-row .ns-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.caa-oauth-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+
+.caa-oauth-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.caa-code {
+  padding: 3px 8px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  background: var(--panel-2);
+  border-radius: 6px;
+  user-select: all;
+}
+
+.caa-oauth-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.caa-unmanaged {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.caa-unmanaged-text {
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.caa-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.caa-list-title {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.caa-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.caa-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  transition:
+    border-color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease);
+}
+
+.caa-card.current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.caa-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.caa-card-namebox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.caa-card-namerow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.caa-card-login {
+  font-size: 14px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.caa-card-sub {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.caa-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 66px;
+}
+
+.caa-quota-placeholder {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.caa-quota-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.caa-quota-num {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.caa-quota-pct {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.caa-bar {
+  height: 6px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border-radius: 999px;
+}
+
+.caa-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.caa-bar-fill.low {
+  background: var(--danger, var(--warn));
+}
+
+.caa-quota-meta {
+  font-size: 11px;
+  color: var(--dim);
+  line-height: 1.4;
+}
+
+.caa-quota-err {
+  font-size: 11px;
+  color: var(--dim);
+  line-height: 1.4;
+}
+
+.caa-quota-err.bad {
+  color: var(--danger, var(--warn));
+}
+
+.caa-quota-at {
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.caa-card-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.caa-danger-btn {
+  color: var(--danger, var(--text));
+}
+
+.caa-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-dim);
+  border-radius: 8px;
+}
+
+.caa-confirm-text {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.caa-confirm-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.caa-empty {
+  padding: 24px 12px;
+  font-size: 12px;
+  color: var(--faint);
+  text-align: center;
+}

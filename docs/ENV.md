@@ -38,6 +38,7 @@
 | --- | --- | --- |
 | `PI_BIN` | 指定 pi 的 `cli.js` 路径 | 按顺序自动找 |
 | `PI_CODING_AGENT_DIR` | 与 pi 同名同义：pi 的 agent 目录 | `~/.pi/agent` |
+| `PI_COPILOT_GITHUB_API_BASE` | 重定向 Copilot 多账号池调用的 GitHub API / 换 token 基地址（仅测试桩用） | `https://api.github.com`（企业版为 `https://api.<domain>`） |
 | `PI_CODING_AGENT_SESSION_DIR` | 与 pi 同名同义：会话目录；优先级在全局 `settings.json` 的 `sessionDir` 之上 | 跟随 pi |
 | `PI_WEB_NO_EXT` | `1` = 不加载审批门禁扩展（`-ne`） | 关 |
 | `PI_WEB_PI_PKG` | 覆盖「pi 本体是哪个 npm 包」 | 正式包名 |
