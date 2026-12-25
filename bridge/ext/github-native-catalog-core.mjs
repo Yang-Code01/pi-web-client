@@ -80,9 +80,58 @@ export function familyContext(row, models, api) {
   );
 }
 
+/** @param {string} id */
+function parseVersionParts(id) {
+  return [...id.matchAll(/\d+(?:\.\d+)*/g)].flatMap((m) => m[0].split(".").map(Number));
+}
+
 /**
- * @param {{ id: string; api: string; provider?: string; baseUrl?: string; type?: string; headers?: Record<string, string>; cost?: unknown; reasoning?: boolean; input?: string[]; contextWindow?: number; maxTokens?: number; name?: string }} base
- * @param {{ id: string; api: string; provider?: string; baseUrl?: string; type?: string; headers?: Record<string, string>; cost?: unknown; reasoning?: boolean; input?: string[]; contextWindow?: number; maxTokens?: number; name?: string } | undefined} existing
+ * @param {readonly number[]} a
+ * @param {readonly number[]} b
+ */
+function compareVersions(a, b) {
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * @param {{ id: string }} row
+ * @param {readonly { id: string; api?: string; compat?: Record<string, unknown>; thinkingLevelMap?: Record<string, unknown> }[]} models
+ * @param {string} api
+ */
+function familyPredecessor(row, models, api) {
+  const targetVersion = parseVersionParts(row.id);
+  if (targetVersion.length === 0) return undefined;
+  const key = stripModelVersions(row.id);
+  let best;
+  let bestVersion;
+  for (const m of models) {
+    if (m.id === row.id || m.api !== api || stripModelVersions(m.id) !== key) continue;
+    const version = parseVersionParts(m.id);
+    if (version.length === 0 || compareVersions(version, targetVersion) > 0) continue;
+    if (!bestVersion || compareVersions(version, bestVersion) > 0) {
+      best = m;
+      bestVersion = version;
+    }
+  }
+  return best;
+}
+
+/** @param {Record<string, unknown> | undefined} compat */
+function inheritCompat(compat) {
+  if (!compat || typeof compat !== "object") return undefined;
+  const copy = structuredClone(compat);
+  delete copy.allowedFallbackModels;
+  return Object.keys(copy).length > 0 ? copy : undefined;
+}
+
+/**
+ * @param {{ id: string; api: string; provider?: string; baseUrl?: string; type?: string; headers?: Record<string, string>; cost?: unknown; reasoning?: boolean; input?: string[]; contextWindow?: number; maxTokens?: number; name?: string; compat?: Record<string, unknown>; thinkingLevelMap?: Record<string, unknown> }} base
+ * @param {{ id: string; api: string; provider?: string; baseUrl?: string; type?: string; headers?: Record<string, string>; cost?: unknown; reasoning?: boolean; input?: string[]; contextWindow?: number; maxTokens?: number; name?: string; compat?: Record<string, unknown>; thinkingLevelMap?: Record<string, unknown> } | undefined} existing
  */
 function protocolDefaults(base, existing) {
   return existing?.api === base.api
@@ -99,7 +148,7 @@ function protocolDefaults(base, existing) {
 
 /**
  * @param {{ id: string; endpoints: string[]; context?: number; output?: number; vision?: boolean; reasoning?: boolean; picker: boolean; enabled: boolean }} row
- * @param {readonly { id: string; api: string; provider?: string; baseUrl?: string; type?: string; headers?: Record<string, string>; cost?: unknown; reasoning?: boolean; input?: string[]; contextWindow?: number; maxTokens?: number; name?: string }[]} chat
+ * @param {readonly { id: string; api: string; provider?: string; baseUrl?: string; type?: string; headers?: Record<string, string>; cost?: unknown; reasoning?: boolean; input?: string[]; contextWindow?: number; maxTokens?: number; name?: string; compat?: Record<string, unknown>; thinkingLevelMap?: Record<string, unknown> }[]} chat
  */
 export function resolveModel(row, chat) {
   const existing = chat.find((m) => m.id === row.id);
@@ -110,14 +159,22 @@ export function resolveModel(row, chat) {
   if (!base) return [];
   if (!existing && (!row.context || !row.output)) return [];
   const family = existing ? undefined : familyContext(row, chat, api);
+  const reasoning = row.reasoning ?? existing?.reasoning ?? false;
+  /** @type {Record<string, unknown>} */
   const model = {
     ...protocolDefaults(base, existing),
     id: row.id,
     name: existing?.name ?? `${row.id} (estimated cost)`,
     contextWindow: largest(existing?.contextWindow, row.context, family),
     maxTokens: largest(existing?.maxTokens, row.output),
-    reasoning: row.reasoning ?? existing?.reasoning ?? false,
+    reasoning,
   };
+  if (existing?.api !== api && reasoning) {
+    const predecessor = familyPredecessor(row, chat, api);
+    const compat = inheritCompat(predecessor?.compat);
+    if (compat) model.compat = compat;
+    if (predecessor?.thinkingLevelMap) model.thinkingLevelMap = structuredClone(predecessor.thinkingLevelMap);
+  }
   if (row.vision !== undefined || !existing) model.input = row.vision ? ["text", "image"] : ["text"];
   return [model];
 }
