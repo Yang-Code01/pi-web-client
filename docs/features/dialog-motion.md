@@ -35,3 +35,11 @@ pppbash
 node   experimental strip types web/tests/win motion unit.mjs   # 纯函数：位移/缩放比/偏差修正
 PW_PATH=<playwright 路径> node probes/win zoom from source.mjs  # 真 Chromium 几何与退场探针（不需 build、不起 bridge）
 ppp
+
+## 源点识别与壳层细节（D636）
+
+- **触发源**：`pointerdown` 的目标可以是按钮里的子元素（如 `<svg>/<path>` 图标），用 `closest(TRIGGER_SELECTOR)` 向上找按钮；正在退场（`.mac-leaving`）的旧面板里的按钮仍算有效的触发源，连点两个面板时新面板从刚点的那颗展开。
+- **开关只认 `data-win-zoom`**：入场源点动画的 CSS 条件看 `[data-win-zoom]`（`win-motion` 首帧前写），不是 `html[data-dialog-zoom="1"]`；中途拨开关不会把已经打开的窗的 `animation-name` 换掉重播一遍。
+- **挂 body 的设置控制台**：`.st-back > .st-console`（`--st-zoom` 可能 1.5）也走源点缩放；`prepareWindowZoom` 在量 `rect0` 前先加 `win-flip-prep` 摘掉原版入场动画（`mac-window-in` 带 `scale(.94)` + `transform-origin: 50% 0` 会把量到的盒子和中心算歪）。
+- **贴边 dock**：`data-mac-surface="dock"`（终端 dock 等）也接源点缩放，根节点自身播 `mac-window-src-in`；终端 dock 首次从隐藏显示时由 `showTermDock()` 调 `prepareWindowZoom(dock)`，隐藏/零尺寸时不接，之后 raise 不重播。
+- **同帧换面板**：`retireSheetNode` 只在**同一种面板**同帧换新（重画）时给新面板挂 `mac-instant` 跳过入场；换到别的面板（设置 → 展示等）旧面板自己演完退场、新面板正常演入场。

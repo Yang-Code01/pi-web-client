@@ -217,7 +217,11 @@ export function sourceZoomSettingOn(): boolean {
 }
 
 function shouldZoomWindow(node: HTMLElement): boolean {
-  if (!sourceZoomSettingOn() || node.dataset.macSurface !== "window") return false;
+  if (!sourceZoomSettingOn()) return false;
+  const surface = node.dataset.macSurface;
+  if (surface !== "window" && surface !== "dock") return false;
+  // 隐藏着 / 还没布局的 dock（终端 dock 建的时候 hidden，首次显示由它自己调 prepareWindowZoom）先不接。
+  if (surface === "dock" && (node.hidden || node.getClientRects().length === 0)) return false;
   const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
   return usesSourceZoom(node, enter);
 }

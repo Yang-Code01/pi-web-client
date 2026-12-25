@@ -594,10 +594,11 @@ html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="alert"] > :first
   animation: mac-menu-in 300ms var(--mac-spring) backwards;
   transform-origin: 50% 50%;
 }
-/* 弹窗「从触发处缩放展开」开关（默认关）：只在 设置 → 外观 → 工作区 打开后挂 data-dialog-zoom="1"。
-   开启时窗口与 alert 改走源点缩放关键帧；抽屉 / 侧边推进 / 暗场灯箱规则在后面或同优先级保持原样。 */
-html[data-ui="mac"][data-dialog-zoom="1"]
-  [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
+/* 弹窗「从触发处缩放展开」开关：`html[data-dialog-zoom="1"]` 决定装不装 win-motion 的源点逻辑，
+   但入场动画本身只认 `data-win-zoom`（win-motion 首帧前写）——
+   这样中途拨开关不会把已经打开的窗的 animation-name 换掉重播一遍（闪一下）。 */
+html[data-ui="mac"]
+  [data-mac-surface="window"][data-win-zoom]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
     [data-mac-enter="none"]
   ):not([data-mac-dim="dark"])
   > :first-child {
@@ -618,8 +619,8 @@ html[data-ui="mac"] [data-mac-surface="window"].win-flip-prep > :first-child {
 html[data-ui="mac"] [data-mac-surface="window"]:has(> .win-moved.win-enter) > :first-child {
   animation: win-fade-in 240ms var(--mac-ease) backwards;
 }
-/* 贴边的窗：预览右栏 / 终端。材质在面板自己身上，没有遮罩、没有入场（跟着窗口一起出现的东西，
-   弹一下反而怪）；圆角与底由各面自己定 —— `.viewer` 是纸、`.term-dock` 是玻璃。 */
+/* 贴边的窗：预览右栏 / 终端 / GitHub 面板。材质在面板自己身上，圆角与底由各面自己定 ——
+   `.viewer` 是纸、`.term-dock` 是玻璃。开关打开时它们也从触发按钮展开（根节点自己就是面板）。 */
 html[data-ui="mac"] [data-mac-surface="dock"] {
   background: var(--mac-glass-strong);
   -webkit-backdrop-filter: var(--mac-blur-strong);
@@ -627,6 +628,13 @@ html[data-ui="mac"] [data-mac-surface="dock"] {
   border: 0.5px solid var(--mac-glass-line);
   border-radius: 12px;
   box-shadow: var(--mac-shadow-window);
+}
+html[data-ui="mac"] [data-mac-surface="dock"][data-win-zoom] {
+  animation: mac-window-src-in 320ms var(--mac-ease) backwards;
+  transform-origin: 50% 50%;
+}
+html[data-ui="mac"] [data-mac-surface="dock"].win-flip-prep {
+  animation: none !important;
 }
 /* 手机上仓库面板铺满整屏（styles.css 里那条 `@media (max-width: 720px)` 就是干这个的），
    14px 圆角 + 发丝线必须让位，否则整屏四周浮出一圈边。这里判的是视口而不是卡片宽度：
@@ -782,7 +790,7 @@ html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > :first-child {
   animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
 html[data-ui="mac"][data-dialog-zoom="1"]
-  [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
+  [data-mac-surface="window"][data-win-zoom]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
     [data-mac-enter="none"]
   ):not([data-mac-dim="dark"]):not(.win-flip-prep).mac-leaving
   > :first-child {

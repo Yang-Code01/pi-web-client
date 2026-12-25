@@ -55,7 +55,7 @@ const cssOf = async (rel) =>
     .map((f) => f.text)
     .join("\n");
 const js = `${jsOut.outputFiles[0].text}\n${themeOut.outputFiles[0].text}`;
-const css = `${await cssOf("../web/src/mac-base.css")}\n${await cssOf("../web/src/mac.css")}`;
+const css = `${await cssOf("../web/src/mac-base.css")}\n${await cssOf("../web/src/mac.css")}\n${await cssOf("../web/src/settings-console.css")}`;
 
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
@@ -68,7 +68,7 @@ const check = (cond, msg, detail = "") => {
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
   page.on("pageerror", (e) => fails.push(`页面异常：${e.message}`));
-  await page.setContent(`<!doctype html><html data-ui="mac" data-theme="mac-light"><head><style>${css}</style></head>
+  await page.setContent(`<!doctype html><html data-ui="mac" data-theme="mac-light" style="--st-zoom:1.5;--ui-scale:1"><head><style>${css}</style></head>
     <body style="margin:0"><div id="app" style="position:fixed;inset:0"></div></body></html>`);
   await page.addScriptTag({ content: js });
 
@@ -293,6 +293,156 @@ try {
     return { err };
   });
   check(r5.err <= 2, `外观字号 150%（zoom=1.5）下第 0 帧中心对准误差 ${r5.err.toFixed(2)}px ≤ 2px`);
+
+  // ---- 7. 触发源是图标按钮的子元素（svg/path）也能记住 ----
+  const r7 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    const btn = document.createElement("button");
+    btn.style.cssText = "position:fixed;left:200px;top:120px;width:120px;height:36px";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M0 0h10v10H0z");
+    svg.append(path);
+    btn.append(svg);
+    document.getElementById("app").append(btn);
+    path.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+    const root = markSurface(document.createElement("div"), "window");
+    root.style.cssText = "position:fixed;inset:0";
+    const panel = document.createElement("section");
+    panel.style.cssText = "width:480px;height:300px";
+    root.append(panel);
+    mountOverlay(root);
+    await new Promise((res) => setTimeout(res, 0));
+    const out = { winZoom: root.dataset.winZoom };
+    root.remove();
+    btn.remove();
+    return out;
+  });
+  check(r7.winZoom === "source", "点图标按钮（svg/path 子元素）也能记住触发源", JSON.stringify(r7));
+
+  // ---- 8. 已打开的窗口中途切 data-dialog-zoom：不改 animation-name（不重播入场闪一下） ----
+  const r8 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    globalThis.ThemeMod.paintDialogZoom(false);
+    globalThis.ModalMod.syncWindowZoomObserver();
+    const root = markSurface(document.createElement("div"), "window");
+    root.style.cssText = "position:fixed;inset:0";
+    const panel = document.createElement("section");
+    panel.style.cssText = "width:480px;height:300px";
+    root.append(panel);
+    mountOverlay(root);
+    await new Promise((res) => setTimeout(res, 0));
+    const before = getComputedStyle(panel).animationName;
+    globalThis.ThemeMod.paintDialogZoom(true);
+    globalThis.ModalMod.syncWindowZoomObserver();
+    const afterOn = getComputedStyle(panel).animationName;
+    globalThis.ThemeMod.paintDialogZoom(false);
+    globalThis.ModalMod.syncWindowZoomObserver();
+    const afterOff = getComputedStyle(panel).animationName;
+    root.remove();
+    return { before, afterOn, afterOff };
+  });
+  check(
+    r8.before === r8.afterOn && r8.afterOn === r8.afterOff,
+    "中途切开关不改变已开窗口的入场动画（不重播）",
+    JSON.stringify(r8),
+  );
+
+  // ---- 9. 触发源在正在退场的面板（.mac-leaving）里，仍能找到并作为源点 ----
+  await enableZoom();
+  const r9 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    const oldRoot = markSurface(document.createElement("div"), "window");
+    oldRoot.style.cssText = "position:fixed;inset:0;display:grid;place-items:center";
+    const oldPanel = document.createElement("section");
+    const btn = document.createElement("button");
+    btn.style.cssText = "width:120px;height:32px";
+    oldPanel.append(btn);
+    oldRoot.append(oldPanel);
+    mountOverlay(oldRoot);
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    oldRoot.classList.add("mac-leaving");
+    const newRoot = markSurface(document.createElement("div"), "window");
+    newRoot.style.cssText = "position:fixed;inset:0;display:grid;place-items:center";
+    const newPanel = document.createElement("section");
+    newPanel.style.cssText = "width:300px;height:200px";
+    newRoot.append(newPanel);
+    mountOverlay(newRoot);
+    await new Promise((res) => setTimeout(res, 0));
+    const out = { winZoom: newRoot.dataset.winZoom };
+    newRoot.remove();
+    oldRoot.remove();
+    return out;
+  });
+  check(r9.winZoom === "source", "从正在关闭的面板里点按钮打开新窗口，源点仍可用", JSON.stringify(r9));
+
+  // ---- 10. 挂 body 的 .st-back > .st-console（--st-zoom 1.5）：第 0 帧视觉中心对准按钮 ----
+  const r10 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    const btn = document.createElement("button");
+    btn.style.cssText = "position:fixed;left:40px;top:40px;width:100px;height:32px";
+    document.getElementById("app").append(btn);
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    const root = markSurface(document.createElement("div"), "window");
+    root.className = "st-back";
+    const panel = document.createElement("section");
+    panel.className = "st-console";
+    root.append(panel);
+    mountOverlay(root);
+    await new Promise((res) => setTimeout(res, 0));
+    const a = panel.getAnimations().find((x) => x.animationName === "mac-window-src-in");
+    let fromErr = 999;
+    if (a) {
+      a.pause();
+      a.currentTime = 0;
+      const p0 = panel.getBoundingClientRect();
+      const b0 = btn.getBoundingClientRect();
+      fromErr = Math.hypot(
+        p0.left + p0.width / 2 - (b0.left + b0.width / 2),
+        p0.top + p0.height / 2 - (b0.top + b0.height / 2),
+      );
+      a.cancel();
+    }
+    const out = {
+      parent: root.parentElement === document.body ? "body" : root.parentElement?.id,
+      anim: getComputedStyle(panel).animationName,
+      winZoom: root.dataset.winZoom,
+      fromErr: Number(fromErr.toFixed(2)),
+    };
+    root.remove();
+    btn.remove();
+    return out;
+  });
+  check(
+    r10.parent === "body" && r10.anim === "mac-window-src-in" && r10.winZoom === "source" && r10.fromErr <= 3,
+    `挂 body 的 .st-console 设置窗也走源点缩放且第 0 帧对准（zoom 1.5，误差 ${r10.fromErr}px）`,
+    JSON.stringify(r10),
+  );
+
+  // ---- 11. 终端 dock：从按钮源点缩放展开 ----
+  const r11 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    const btn = document.createElement("button");
+    btn.style.cssText = "position:fixed;left:300px;top:20px;width:80px;height:30px";
+    document.getElementById("app").append(btn);
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    const dock = markSurface(document.createElement("section"), "dock");
+    dock.className = "term-dock";
+    dock.style.cssText = "position:fixed;left:100px;top:600px;width:600px;height:280px";
+    mountOverlay(dock);
+    await new Promise((res) => setTimeout(res, 0));
+    const out = { anim: getComputedStyle(dock).animationName, winZoom: dock.dataset.winZoom };
+    dock.remove();
+    btn.remove();
+    return out;
+  });
+  check(
+    r11.anim === "mac-window-src-in" && r11.winZoom === "source",
+    "dock 终端窗从按钮源点缩放展开",
+    JSON.stringify(r11),
+  );
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   const r6 = await page.evaluate(() => {

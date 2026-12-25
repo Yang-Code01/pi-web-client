@@ -79,7 +79,8 @@ export function refineZoomVars(vars: ZoomVars, measuredCenter: { cx: number; cy:
 }
 
 function isTriggerUsable(el: HTMLElement | null): el is HTMLElement {
-  if (!el || !el.isConnected || el.closest(".mac-leaving")) return false;
+  // 正在退场（`.mac-leaving`）的旧面板里的按钮也算：连点两个按钮时新弹窗仍从刚点的那颗展开。
+  if (!el?.isConnected) return false;
   if (el.matches(":disabled, [aria-disabled='true'], input, select, textarea")) return false;
   const r = el.getBoundingClientRect();
   if (r.width < 8 || r.height < 8) return false;
@@ -128,7 +129,8 @@ function installListeners(): void {
 
   const onPointerDown = (ev: Event) => {
     lastKeyboardNav = false;
-    if (!(ev.target instanceof HTMLElement)) return;
+    // 图标按钮里点到的是 svg / path（SVGElement，不是 HTMLElement）：按 Element 判，再 closest 回按钮。
+    if (!(ev.target instanceof Element)) return;
     const hit = ev.target.closest<HTMLElement>(TRIGGER_SELECTOR);
     if (isTriggerUsable(hit)) lastTrigger = hit;
   };
@@ -150,7 +152,10 @@ function teardownListeners(): void {
 }
 
 function panelOf(root: HTMLElement): HTMLElement | null {
-  if (root.dataset.macSurface !== "window") return null;
+  const surface = root.dataset.macSurface;
+  // dock（终端 / 预览 / GitHub 面板）：根节点自己就是面板。隐藏着的不算（附录入时它会走回原位）。
+  if (surface === "dock") return root.hidden || root.getClientRects().length === 0 ? null : root;
+  if (surface !== "window") return null;
   const child = root.firstElementChild;
   return child instanceof HTMLElement && !child.hidden ? child : null;
 }
@@ -207,31 +212,63 @@ function writeVarsOn(el: HTMLElement): WriteVars {
   };
 }
 
+/** 清掉源点缩放留下的标记与变量（开关关掉后重开的 dock 要退回它自己的入场动画）。 */
+function clearWindowZoom(root: HTMLElement): void {
+  delete root.dataset.winZoom;
+  root.style.removeProperty("--win-tx");
+  root.style.removeProperty("--win-ty");
+  root.style.removeProperty("--win-s");
+  sourceWindows.delete(root);
+  openSource.delete(root);
+}
+
 export function prepareWindowZoom(root: HTMLElement, opts?: { enter?: SurfaceOpts["enter"] }): void {
-  if (!sourceZoomEnabled()) return;
+  if (!sourceZoomEnabled() || document.documentElement.dataset.ui !== "mac") {
+    clearWindowZoom(root);
+    return;
+  }
   const panel = panelOf(root);
-  if (!panel || document.documentElement.dataset.ui !== "mac") return;
+  if (!panel) {
+    // 隐藏中的 dock 先清掉旧变量，等它显示时再按当时的触发按钮重算。
+    if (root.dataset.macSurface === "dock") clearWindowZoom(root);
+    return;
+  }
 
   const local = !usesSourceZoom(root, opts?.enter);
   const srcEl = local ? null : currentTrigger();
   if (srcEl) openSource.set(root, srcEl);
-  const rect0 = panel.getBoundingClientRect();
-  const vars = computeZoomVars(rect0, srcEl ? sourceFromElement(srcEl) : null);
-  const finalVars = writeCalibrated(root, panel, vars, writeVarsOn(root), PREP_CLASS);
-  if (finalVars.sourceCx !== null) sourceWindows.add(root);
-  else sourceWindows.delete(root);
-  root.dataset.winZoom = finalVars.sourceCx !== null ? "source" : "local";
+  else openSource.delete(root);
+  // 首帧前先摘掉原版入场动画（mac-window-in 带 scale/.94 与 transform-origin 50% 0），
+  // 否则量到的 rect0 是被动画变形过的，源点中心会算偏。
+  root.classList.add(PREP_CLASS);
+  try {
+    const rect0 = panel.getBoundingClientRect();
+    const vars = computeZoomVars(rect0, srcEl ? sourceFromElement(srcEl) : null);
+    // 先挂 data-win-zoom 再跑 writeCalibrated：它最后摘 prep 类时动画立刻按最终变量入场。
+    root.dataset.winZoom = srcEl ? "source" : "local";
+    const finalVars = writeCalibrated(root, panel, vars, writeVarsOn(root), PREP_CLASS);
+    if (finalVars.sourceCx !== null) sourceWindows.add(root);
+    else sourceWindows.delete(root);
+  } finally {
+    root.classList.remove(PREP_CLASS);
+  }
 }
 
 /** 内网通 `.modal`（自己就是面板、变量写在自己身上）的入场源点准备。 */
 export function prepareInlineModalZoom(modal: HTMLElement): void {
   if (!sourceZoomEnabled() || document.documentElement.dataset.ui !== "mac") return;
-  const rect0 = modal.getBoundingClientRect();
   const srcEl = currentTrigger();
   if (srcEl) openSource.set(modal, srcEl);
-  const vars = computeZoomVars(rect0, srcEl ? sourceFromElement(srcEl) : null);
-  const finalVars = writeCalibrated(modal, modal, vars, writeVarsOn(modal), "win-flip-prep-self");
-  modal.dataset.winZoom = finalVars.sourceCx !== null ? "source" : "local";
+  modal.classList.add("win-flip-prep-self");
+  try {
+    const rect0 = modal.getBoundingClientRect();
+    const vars = computeZoomVars(rect0, srcEl ? sourceFromElement(srcEl) : null);
+    modal.dataset.winZoom = srcEl ? "source" : "local";
+    const finalVars = writeCalibrated(modal, modal, vars, writeVarsOn(modal), "win-flip-prep-self");
+    modal.dataset.winZoom = finalVars.sourceCx !== null ? "source" : "local";
+  } finally {
+    modal.classList.remove("win-flip-prep-self");
+  }
 }
 
 /** 退场前同步执行：重算「这扇窗当初从哪颗按钮打开」的实时位置缩回去；按钮不在了就就地缩小。 */
