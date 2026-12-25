@@ -24,8 +24,24 @@ export function buildDocPanes(h: DocPanesHandlers): DocPanes {
   const fixedInner = el("div", "nc-doc-inner");
   const titleEl = el("input", "nc-title");
   titleEl.placeholder = tr("无标题笔记");
-  titleEl.oninput = () => h.onTitleInput(titleEl.value);
+  titleEl.oninput = (ev) => {
+    // 组字中的拼音是输入法还没上屏的中间态：别写进笔记，也别起自动保存。
+    if ((ev as InputEvent).isComposing) return;
+    h.onTitleInput(titleEl.value);
+  };
+  // Chrome 上屏的最后一个 input 仍带着 isComposing=true，之后只有 compositionend，
+  // 不在 compositionend 补一次，选完候选的最后那个字会进不了模型。
+  // 记下组字前的值：Esc 取消组字后值没变，别再多发一次保存。
+  let composeBase = titleEl.value;
+  titleEl.addEventListener("compositionstart", () => {
+    composeBase = titleEl.value;
+  });
+  titleEl.addEventListener("compositionend", () => {
+    if (titleEl.value !== composeBase) h.onTitleInput(titleEl.value);
+  });
   titleEl.onkeydown = (ev) => {
+    // 输入法组字期间的回车（选候选）归输入法，不能抢来当「下到正文」。
+    if (ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Enter") {
       ev.preventDefault();
       h.onTitleEnter();

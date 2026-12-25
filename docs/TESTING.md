@@ -30,7 +30,7 @@ node probes/workspace-migrate.mjs                                      # 迁移�
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
 npm run test:mail:html                                                # 邮箱 HTML：真 Chromium 跑清理 / cid 映射 / srcset / 远程图片拦截（需 Playwright）
 npm run test:sheet                                                    # 表格：数字格式、215 个函数、样式与主题色、跨表引用（不花模型调用）
-npm run test:notes                                                    # 笔记：富文本单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化浏览器测试（需 Playwright）
+npm run test:notes                                                    # 笔记：富文本单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化、标题组字回车浏览器测试（需 Playwright）
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 上下班 / RMS 的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，五个分区与上下班卡片
