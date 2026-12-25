@@ -113,7 +113,7 @@ function accountOf(data: any): CopilotAccountView | null {
 function applyAccount(view: CopilotView, prevCredits: number, account: CopilotAccountView): number {
   const prev = view.account;
   view.account = account;
-  if (!prev || prev.used === null || account.used === null || prev.at === account.at) return prevCredits;
+  if (prev?.used == null || account.used === null || prev.at === account.at) return prevCredits;
   const accountDelta = account.used - prev.used;
   if (!(accountDelta >= 10)) {
     view.reconcile = null;
