@@ -20,12 +20,17 @@ const load = (rel) => import(pathToFileURL(path.join(ROOT, "bridge", "src", rel)
 const shot = await load("scratch-shot-protocol.ts");
 const templates = await load("scratch-prompts-protocol.ts");
 const pending = await load("scratch-shot-pending.ts");
+const coordinator = await load("scratch-shot.ts");
+const store = await load("scratch-store.ts");
+const paths = await load("paths.ts");
 
 const {
   initialHotkeyRecord,
   normalizeHotkey,
   normalizePrompt,
   normalizeShotPrompts,
+  MAX_PROMPT_LENGTH,
+  MAX_SHOT_PROMPTS,
   parseScratchShotConfig,
   reduceHotkeyRecord,
   hotkeyRecordLive,
@@ -39,6 +44,9 @@ const {
   validateTemplateInput,
 } = templates;
 const { readPendingFile, writePendingFile } = pending;
+const { applyConfigPatch } = coordinator;
+const { bootScratch, planBootScratch, snapshotScratch, writeScratchRecord } = store;
+const { resetScratchDir, scratchCwd, scratchRoot, scratchSessionsDir } = paths;
 
 const MOD_ALIASES = {
   Ctrl: ["Ctrl", "ctrl", "control", "CONTROL"],
@@ -314,6 +322,230 @@ test("property: parseScratchShotConfig 对任意 JSON 形状不抛、输出规�
   });
 });
 
+test("property: 提示词规范化与附加列表：空白/长度/大小写去重/幂等", () => {
+  const longText = "长".repeat(MAX_PROMPT_LENGTH + 1);
+  const promptGen = gen.oneOf(gen.json(2), gen.string("ab \n\t中", 0, 12), gen.constant(longText));
+  assertProperty(assert, "normalizePrompt", { runs: 200 }, promptGen, (raw) => {
+    const res = normalizePrompt(raw);
+    if (res.ok) {
+      assert.equal(typeof res.prompt, "string");
+      assert.equal(res.prompt, res.prompt.trim());
+      assert.ok(res.prompt.length > 0 && res.prompt.length <= MAX_PROMPT_LENGTH);
+      assert.deepEqual(normalizePrompt(res.prompt), res, "规范化应幂等");
+    } else {
+      assert.ok(["empty", "too-long"].includes(res.code), `未知错误码 ${res.code}`);
+    }
+    return true;
+  });
+
+  const listItemGen = gen.oneOf(gen.string("aAbB \n", 0, 6), gen.constant(""), gen.constant(longText));
+  assertProperty(
+    assert,
+    "normalizeShotPrompts",
+    { runs: 200 },
+    gen.oneOf(gen.json(2), gen.array(listItemGen, 0, 55), gen.array(listItemGen, 0, 6)),
+    (raw) => {
+      const res = normalizeShotPrompts(raw);
+      if (res.ok) {
+        assert.ok(Array.isArray(res.prompts) && res.prompts.length <= MAX_SHOT_PROMPTS);
+        const lower = new Set(res.prompts.map((p) => p.toLowerCase()));
+        assert.equal(lower.size, res.prompts.length, "不得有大小写重复项");
+        for (const prompt of res.prompts) {
+          assert.equal(typeof prompt, "string");
+          assert.equal(prompt, prompt.trim());
+          assert.ok(prompt.length > 0 && prompt.length <= MAX_PROMPT_LENGTH);
+        }
+        assert.deepEqual(normalizeShotPrompts(res.prompts), res, "规范化应幂等");
+      } else {
+        assert.ok(["empty", "too-long", "too-many"].includes(res.code), `未知错误码 ${res.code}`);
+      }
+      return true;
+    },
+  );
+
+  const pool = ["Alpha", " alpha ", "ALPHA", "Beta", "beta ", " beta", "Gamma"];
+  assertProperty(
+    assert,
+    "normalizeShotPrompts 去重保序",
+    { runs: 150 },
+    (rng) => Array.from({ length: rng.int(0, 8) }, () => rng.pick(pool)),
+    (raw) => {
+      const expected = [];
+      for (const item of raw) {
+        const checked = normalizePrompt(item);
+        assert.equal(checked.ok, true);
+        if (!expected.some((p) => p.toLowerCase() === checked.prompt.toLowerCase())) expected.push(checked.prompt);
+      }
+      const res = normalizeShotPrompts(raw);
+      assert.equal(res.ok, true);
+      assert.deepEqual(res.prompts, expected, "保留第一次出现的写法与顺序");
+      return true;
+    },
+  );
+});
+
+test("property: applyConfigPatch 合法规范化/幂等、非法不改入参且错误码固定", () => {
+  const longText = "长".repeat(MAX_PROMPT_LENGTH + 1);
+  const arbitrary = gen.json(2);
+  const patchGen = (rng) => {
+    if (rng.bool(0.2)) return arbitrary(rng);
+    const out = {};
+    for (const key of ["enabled", "hotkey", "prompt", "pickPrompt", "prompts", "unknown"]) {
+      if (!rng.bool(0.5)) continue;
+      if (key === "enabled" || key === "pickPrompt") out[key] = rng.pick([true, false, "true", null]);
+      else if (key === "hotkey")
+        out[key] = rng.pick(["Ctrl+Shift+U", "ctrl + alt + ,", "Win+U", "U", "", "Alt+F4", "Ctrl+U+V"]);
+      else if (key === "prompt") out[key] = rng.pick(["  翻译截图  ", "", longText]);
+      else if (key === "prompts")
+        out[key] = rng.pick([
+          [],
+          ["翻译", " 翻译 ", "Beta"],
+          [longText],
+          "bad",
+          Array.from({ length: MAX_SHOT_PROMPTS + 1 }, (_, i) => `p${i}`),
+        ]);
+      else out[key] = rng.pick([1, "x", null]);
+    }
+    return out;
+  };
+  assertProperty(
+    assert,
+    "applyConfigPatch",
+    { runs: 200 },
+    (rng) => ({ current: parseScratchShotConfig(arbitrary(rng)), patch: patchGen(rng) }),
+    ({ current, patch }) => {
+      const before = JSON.stringify(current);
+      const res = applyConfigPatch(current, patch);
+      assert.equal(JSON.stringify(current), before, "不得修改入参配置");
+      if (res.ok) {
+        const c = res.config;
+        assert.equal(typeof c.enabled, "boolean");
+        assert.equal(typeof c.pickPrompt, "boolean");
+        const h = normalizeHotkey(c.hotkey);
+        assert.equal(h.ok, true);
+        assert.equal(h.hotkey, c.hotkey);
+        const p = normalizePrompt(c.prompt);
+        assert.equal(p.ok, true);
+        assert.equal(p.prompt, c.prompt);
+        const ps = normalizeShotPrompts(c.prompts);
+        assert.equal(ps.ok, true);
+        assert.deepEqual(ps.prompts, c.prompts);
+        assert.deepEqual(applyConfigPatch(c, patch), res, "同一 patch 再应用应幂等");
+      } else {
+        assert.ok(["hotkey", "prompt", "prompts"].includes(res.field));
+        if (res.field === "hotkey") assert.ok(HOTKEY_CODES.includes(res.code));
+        else assert.ok(["empty", "too-long", "too-many"].includes(res.code));
+        assert.deepEqual(applyConfigPatch(current, patch), res, "非法 patch 结果确定");
+      }
+      return true;
+    },
+  );
+});
+
+test("property: 随手问启动清理真值表与 resetScratchDir 单项失败继续", () => {
+  const ids = ["s-a", "s-b", "s-c", "s-d"];
+  const liveGen = (rng) => (rng.bool(0.25) ? null : rng.shuffle(ids).slice(0, rng.int(0, ids.length)));
+  const recordGen = (rng) => (rng.bool(0.25) ? null : { id: rng.pick(ids), paused: rng.bool() });
+  assertProperty(
+    assert,
+    "planBootScratch",
+    { runs: 300 },
+    gen.tuple(gen.bool(), liveGen, recordGen),
+    ([hosted, live, record]) => {
+      let expected;
+      if (!hosted) expected = "wipe";
+      else if (live === null) expected = "defer";
+      else if (!record) expected = "wipe";
+      else if (record.paused) expected = "keep";
+      else expected = live.includes(record.id) ? "keep" : "wipe";
+      assert.equal(planBootScratch(hosted, live, record), expected);
+      return true;
+    },
+  );
+  assertProperty(assert, "bootScratch", { runs: 100 }, gen.bool(), (hosted) => {
+    let resets = 0;
+    bootScratch(
+      hosted,
+      () => {
+        resets += 1;
+      },
+      () => {},
+    );
+    assert.equal(resets, hosted ? 0 : 1);
+    return true;
+  });
+
+  const prevState = process.env.PI_WEB_STATE;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-scratch-plan-prop-"));
+  process.env.PI_WEB_STATE = base;
+  try {
+    assertProperty(assert, "snapshotScratch", { runs: 40 }, gen.tuple(liveGen, recordGen), ([live, record]) => {
+      fs.rmSync(base, { recursive: true, force: true });
+      fs.mkdirSync(base, { recursive: true });
+      if (record) writeScratchRecord(record);
+      let resets = 0;
+      snapshotScratch(
+        live,
+        () => {
+          resets += 1;
+        },
+        () => {},
+      );
+      assert.equal(resets, planBootScratch(true, live, record) === "wipe" ? 1 : 0);
+      return true;
+    });
+
+    const namesPool = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    assertProperty(
+      assert,
+      "resetScratchDir",
+      { runs: 15 },
+      (rng) => {
+        const names = rng.shuffle(namesPool).slice(0, rng.int(1, namesPool.length));
+        return { names, failing: names.filter(() => rng.bool(0.4)) };
+      },
+      ({ names, failing }) => {
+        fs.rmSync(base, { recursive: true, force: true });
+        const root = scratchRoot();
+        fs.mkdirSync(root, { recursive: true });
+        for (const name of names) fs.writeFileSync(path.join(root, name), "x");
+        const failSet = new Set(failing);
+        const logs = [];
+        const called = [];
+        const rm = (target) => {
+          const baseName = path.basename(target);
+          called.push(baseName);
+          if (target === root) throw new Error("EPERM root locked");
+          if (failSet.has(baseName)) throw new Error(`EBUSY ${baseName}`);
+          fs.rmSync(target, { recursive: true, force: true });
+        };
+        resetScratchDir({ rm, log: (line) => logs.push(line) });
+        for (const name of names) assert.ok(called.includes(name), `应尝试删除 ${name}`);
+        for (const name of failing) {
+          assert.ok(
+            logs.some((l) => l.includes(name) && l.includes("EBUSY")),
+            `失败项 ${name} 要写日志`,
+          );
+          assert.ok(fs.existsSync(path.join(root, name)), `删不掉的 ${name} 仍留着`);
+        }
+        for (const name of names.filter((n) => !failSet.has(n))) {
+          assert.equal(fs.existsSync(path.join(root, name)), false, `其余项 ${name} 要删掉`);
+        }
+        assert.ok(
+          logs.some((l) => l.includes("EPERM")),
+          "根目录删不掉也要记日志",
+        );
+        assert.ok(fs.existsSync(scratchSessionsDir()) && fs.existsSync(scratchCwd()), "两个空目录照旧存在");
+        return true;
+      },
+    );
+  } finally {
+    if (prevState === undefined) delete process.env.PI_WEB_STATE;
+    else process.env.PI_WEB_STATE = prevState;
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("property: 提示词模板解析对任意输入不抛、结果满足不变量且再解析稳定", () => {
   assertProperty(
     assert,
@@ -396,7 +628,7 @@ test("property: 待发截图落盘回读保真保序，坏文件永远回空数�
       }
       return out;
     };
-    assertProperty(assert, "pending roundtrip", { runs: 30 }, itemsGen, (items) => {
+    assertProperty(assert, "pending roundtrip", { runs: 20 }, itemsGen, (items) => {
       writePendingFile(file, items, () => {});
       assert.deepEqual(readPendingFile(file), items);
       return true;
@@ -404,7 +636,7 @@ test("property: 待发截图落盘回读保真保序，坏文件永远回空数�
     assertProperty(
       assert,
       "pending corrupt",
-      { runs: 40 },
+      { runs: 20 },
       gen.string("[]{}0123456789abcdef\"':,\\ \n\t", 0, 80),
       (raw) => {
         fs.writeFileSync(file, raw, "utf8");

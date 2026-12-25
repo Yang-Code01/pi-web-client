@@ -12368,3 +12368,14 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 开启态挂载与关闭各做 1–2 次同步 `getBoundingClientRect()`，换首帧不闪与中心误差 <1px；默认关闭态完全不触发。
 
 **验证。** `probes/win-zoom-from-source.mjs`（默认关闭走 `mac-window-in`/`mac-menu-in` 无变量写入；开启后 10 项几何/按窗源记忆/中途关开关/150% zoom/reduced-motion 断言全过）；根 `npm run typecheck`（7 项）与 `web/tests/win-motion-unit.mjs`。
+
+## D633 截屏/随手问历史 bug 的 property 测试：零依赖种子生成器与清单
+
+**问题。** 用户要求把截屏/随手问相关历史已修 bug 都变成 property test，且不引新依赖；旧用例只钉单个值，回归时容易只改 fixture 漏掉同类输入。
+
+**决定。** 新增 `tools/property.mjs`（mulberry32 + 最小组合子 + 固定 seed，失败带 `seed/run/value`）与 `bridge/tests/scratch-shot-property.mjs` 试点，并写 `docs/PLAN-scratch-property-tests.md` 分层清单（P1 纯规则 / P2 桥协调 / P3 浏览器与 Windows 夹具）。本次完成 P1 可纯 JS 部分：热键规范化与录制器、配置解析/补丁、提示词与模板协议、待发落盘、启动清理真值表与单项失败重置；Windows C#（窗口标题、助手回环解析）归 P3 探针。新测试挂进 `npm run test:scratch-shot`。
+
+**代价 / 可改。** 零依赖没有自动 shrinking，失败值原样打印；固定 seed 只覆盖生成器能表达的输入，P3 硬件/DOM 行为仍靠真机/浏览器夹具。后续 Phase 2/3 按清单继续补。
+
+**验证。** `node --experimental-strip-types --test bridge/tests/scratch-shot-property.mjs` 11/11 通过；`npm run test:scratch-shot` 通过；`npm run docs:check`、改动文件 prettier/eslint 通过。
+

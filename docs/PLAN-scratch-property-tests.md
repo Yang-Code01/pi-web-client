@@ -8,11 +8,12 @@
 - **P2 桥协调 / 会话状态**（真桥 + 桩 pi / 假助手 / 临时状态目录，进 CI）：生成事件顺序/暂停恢复失败换代，断言恰好一次、保序、不泄露、不丢待发。
 - **P3 浏览器 / Windows 桌面**（Playwright 或真机探针）：DOM 不溢出、层不叠、可见性/帧采样稳定；真桌面硬件行为不进 CI。
 - 模板：`tools/property.mjs`（mulberry32 + `gen.int/bool/string/array/oneOf/option/tuple/json` + `forAll/assertProperty/describeFailure`；固定 3 seed × 150 runs，失败带 `seed/run/value`）。
-- 首批试点：`bridge/tests/scratch-shot-property.mjs`（8 条，已接入 `npm run test:scratch-shot`，`docs/TESTING.md` 已记）：
+- 首批试点：`bridge/tests/scratch-shot-property.mjs`（11 条，已接入 `npm run test:scratch-shot`，`docs/TESTING.md` 已记）：
   ① 合法热键经别名/大小写/空白/乱序仍同一规范键且幂等；② 任意字符串不抛、成功可再规范、失败码白名单；
   ③ 录制器任意松键顺序恰好提交一次并复位；④ 多主键阻塞不提交、随机事件流不抛且提交必规范；
-  ⑤ 配置解析任意 JSON 兜底/规范化/幂等；⑥ 模板校验/兜底标题/坏文件不抛且不变量稳定；
-  ⑦ 待发落盘回读保真保序、坏/截断文件回空；⑧ harness 固定 seed 可复现、失败带 seed/run/value。
+  ⑤ 配置解析任意 JSON 兜底/规范化/幂等；⑥ 配置补丁合法规范化/幂等、非法不改入参；⑦ 提示词规范化/附加列表去重保序/上限；
+  ⑧ 模板校验/兜底标题/坏文件不抛且不变量稳定；⑨ 待发落盘回读保真保序/坏文件回空；
+  ⑩ 启动清理真值表与 `resetScratchDir` 单项失败继续删其余；⑪ harness 固定 seed 可复现、失败带 seed/run/value。
 
 ## 可勾选 bug 清单
 
@@ -25,10 +26,8 @@
 - [x] **D620 配置解析**（`parseScratchShotConfig`）：任意 JSON 形状不抛、输出规范化且幂等；坏字段退回默认。
 - [x] **D624 模板协议**（`scratch-prompts-protocol.ts`）：任意标题/正文校验、空标题取正文前 12 字、长度 ≤4000/80、模板 ≤100；解析文件任意输入不抛、坏项剔除、id 唯一、再解析稳定。
 - [x] **D620 待发落盘**（`scratch-shot-pending.ts`）：合法待发数组写读完全等（序/id/text/图字节/mime）；坏 JSON、坏项、超 50 条安全过滤或忽略。
-- [ ] **D620 配置补丁 / 提示词列表**（`applyConfigPatch` / `normalizePrompt` / `normalizeShotPrompts`）：任意 patch 形状不抛；合法只改目标字段；非法回 `{ok:false,field,code}` 且配置不变；列表 ≤50、逐条 ≤4000、大小写不敏感去重保序、中段换行保留。
-- [ ] **D620 助手回环解析**：`FetchPrompts` / `prompts/add` 的 JSON 解析对截断/坏形状不炸；追加去重大小写不敏感；上传失败保留已发送、不误报已保存。
-- [ ] **D606 启动清理计划**（`planBootScratch`）：hosted × liveIds(null/[]/含当前) × record(null/暂停/不在 live) 全布尔组合真值表；`resetScratchDir` 单项失败继续删其余、失败有日志不静默吞。
-- [ ] **D606 / 8e864cb8 窗口标题匹配**：生成 Chrome/Edge 标题变体（profile 名、U+200B 零宽、中文/英文 `and N more pages / 和另外 N 个页面`、待答数字 `(n) `）→ pi 页标题全命中、无关标题全拒绝。
+- [x] **D620 配置补丁 / 提示词列表**（`applyConfigPatch` / `normalizePrompt` / `normalizeShotPrompts`）：任意 patch 形状不抛；合法只改目标字段；非法回 `{ok:false,field,code}` 且配置不变；列表 ≤50、逐条 ≤4000、大小写不敏感去重保序、中段换行保留。
+- [x] **D606 启动清理计划**（`planBootScratch`）：hosted × liveIds(null/[]/含当前) × record(null/暂停/不在 live) 全布尔组合真值表；`resetScratchDir` 单项失败继续删其余、失败有日志不静默吞。
 
 ### Phase 2：桥协调 / 会话状态（P2，跨平台真桥）
 
@@ -48,6 +47,8 @@
 - [ ] **D624 选词残留/重入/IME/设置闪退**：任意取消/确认/失败序列后 `promptPicking`/`capturing`/一次性循环正确复位；重复热键不叠第二窗；IME 组字回车不选中/不新建；保存失败不误报；未知模板帧不 stepup。
 - [ ] **D624 列表稳定/重绘**：pickPrompt 开关与附加词增删时列表不闪没；hover 内容签名不变时复用节点；悬停只切 `.sel` 不重建 DOM。
 - [ ] **D627 windowsHide 可见性锁死**（Windows 探针）：任意首次显示路径（常驻遮罩/一次性遮罩/选词窗）`IsWindowVisible=true`；选词中重复触发热键只激活已有窗；Esc 取消不上传也不锁后续。
+- [ ] **D620 助手回环解析**（C# `FetchPrompts` / `prompts/add`，Windows 探针）：JSON 解析对截断/坏形状不炸；追加去重大小写不敏感；上传失败保留已发送、不误报已保存。
+- [ ] **D606 / 8e864cb8 窗口标题匹配**（C# `IsPiWindowTitle`，Windows 探针）：生成 Chrome/Edge 标题变体（profile 名、U+200B 零宽、中文/英文 `and N more pages / 和另外 N 个页面`、待答数字 `(n) `）→ pi 页标题全命中、无关标题全拒绝。
 - [ ] **D629 选词窗闪动**（Windows 探针）：任意鼠标跨行移动序列下连续采样帧里选中条始终存在；行索引不越界、hover/选中不叠错。
 - [ ] **D621-B / 8e864cb8 Edge 标题误开新 tab**（Windows 探针）：标题语料全命中 pi 窗、不误认无关窗；有本机页面时 `focus-miss` 不开 `?scratch=1` 深链，无页面时只开一次。
 - [ ] **D465/605 抽屉拖拽几何**：任意拖拽向量（纯纵向/斜线/超界/字号缩放）抽屉 inline 高度永远为空、高度不变、只存 `{w}`；双击复原；拖动不覆盖被视口夹小的旧记忆。
