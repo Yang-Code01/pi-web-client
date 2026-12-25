@@ -1,0 +1,2989 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>原型 · 模型配置分享（provider share）</title>
+    <!--
+  原型（throwaway）：模型配置分享的三种结构方案，?variant=A|B|C 切换。
+  问题：分享入口 / 选人面板 / 内网通卡片 / 预览 / 导入确认，哪种结构最顺手？
+  不接真后端，状态全在内存；故意没有测试和错误处理。
+-->
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: radial-gradient(1200px 620px at 72% -12%, #16283a 0%, #0c141c 62%);
+        color: #e2ecf4;
+        font:
+          13px/1.5 -apple-system,
+          "Segoe UI",
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        padding: 14px 16px 86px;
+        min-height: 100vh;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      input {
+        font: inherit;
+      }
+      .grow {
+        flex: 1;
+      }
+      .chips-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      }
+      .proto-head {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        margin: 0 0 6px;
+        flex-wrap: wrap;
+      }
+      .proto-head h1 {
+        font-size: 15px;
+        margin: 0;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+      .proto-head .q {
+        color: #8298ab;
+        font-size: 12px;
+      }
+      .proto-desc {
+        margin: 0 0 10px;
+        color: #9fb4c6;
+        font-size: 12px;
+        min-height: 18px;
+      }
+      .proto-desc b {
+        color: #35d05e;
+        font-weight: 600;
+      }
+      .mock-app {
+        display: grid;
+        grid-template-columns: minmax(330px, 400px) minmax(0, 1fr);
+        gap: 12px;
+        height: calc(100vh - 190px);
+        min-height: 520px;
+      }
+      @media (max-width: 860px) {
+        .mock-app {
+          grid-template-columns: 1fr;
+          height: auto;
+        }
+        .mock-app > section {
+          min-height: 400px;
+        }
+      }
+      .pane {
+        background: linear-gradient(180deg, #16222d, #131e27);
+        border: 1px solid #243544;
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        position: relative;
+      }
+      .pane-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid #22323f;
+        background: #14202a;
+        flex: 0 0 auto;
+      }
+      .pane-title {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .pane-sub {
+        color: #7d93a6;
+        font-size: 11px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: 1px solid #2d4152;
+        background: #223343;
+        color: #dfeaf3;
+        border-radius: 7px;
+        padding: 4px 9px;
+        font-size: 12px;
+        line-height: 1.4;
+        white-space: nowrap;
+        transition:
+          background 0.12s,
+          border-color 0.12s;
+      }
+      .btn:hover {
+        background: #2b4257;
+      }
+      .btn.primary {
+        background: #35d05e;
+        border-color: #35d05e;
+        color: #05230f;
+        font-weight: 600;
+      }
+      .btn.primary:hover {
+        background: #43db6c;
+      }
+      .btn.ghost {
+        background: transparent;
+      }
+      .btn.danger {
+        color: #ff8585;
+        border-color: #4a2a2f;
+      }
+      .btn[disabled] {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn.sm {
+        padding: 2px 7px;
+        font-size: 11px;
+        border-radius: 6px;
+      }
+      .pill {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 5px;
+        font-size: 10.5px;
+        line-height: 1.5;
+      }
+      .pill.info {
+        background: #173347;
+        color: #7cc4ff;
+        border: 1px solid #234a63;
+      }
+      .pill.ok {
+        background: #123223;
+        color: #63e08a;
+        border: 1px solid #1f4b33;
+      }
+      .pill.dim {
+        background: #1c2a36;
+        color: #8ea3b4;
+        border: 1px solid #2a3b4a;
+      }
+      .pill.warn {
+        background: #3a2c14;
+        color: #f6b543;
+        border: 1px solid #57431f;
+      }
+      .json {
+        background: #0b131b;
+        border: 1px solid #1f3040;
+        border-radius: 8px;
+        padding: 10px;
+        font:
+          11px/1.55 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        color: #cfe3f2;
+        white-space: pre-wrap;
+        word-break: break-all;
+        overflow: auto;
+        margin: 0;
+      }
+      .sc-badge {
+        display: inline-block;
+        font-size: 10.5px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .sc-badge.ok {
+        background: #123724;
+        border-color: #1f5736;
+        color: #56e07f;
+      }
+      .sc-badge.info {
+        background: #13354a;
+        border-color: #21516d;
+        color: #7cc4ff;
+      }
+      .sc-badge.dim {
+        background: #1d2a36;
+        border-color: #2c3d4c;
+        color: #8ea3b4;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        gap: 4px 8px;
+        font-size: 12px;
+      }
+      .kv-k {
+        color: #7f95a8;
+      }
+      .kv-v {
+        word-break: break-all;
+      }
+      .toasts {
+        position: fixed;
+        right: 14px;
+        bottom: 64px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        z-index: 10000;
+        pointer-events: none;
+      }
+      .toast {
+        background: #1d2e3d;
+        border: 1px solid #35506a;
+        border-radius: 9px;
+        padding: 7px 11px;
+        font-size: 12px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        max-width: 340px;
+      }
+      .toast.bad {
+        border-color: #6a3340;
+        background: #2c1c22;
+        color: #ffb3b3;
+      }
+      .proto-switch {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: #0c141c;
+        border: 1px solid #3d5a72;
+        border-radius: 999px;
+        padding: 6px 10px;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+        z-index: 10001;
+      }
+      .proto-switch button {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        border: 1px solid #35506a;
+        background: #1a2a3a;
+        color: #cfe3f2;
+        font-size: 14px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .proto-switch .lbl {
+        font-size: 12px;
+        color: #dfeaf3;
+        min-width: 230px;
+        text-align: center;
+      }
+      .proto-switch .lbl b {
+        color: #35d05e;
+      }
+
+      /* ---------- Variant A: 行内展开 + 检查器侧栏 ---------- */
+      .va-list {
+        overflow: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .va-row {
+        border: 1px solid #22343f;
+        border-left: 2px solid #2b3e4d;
+        border-radius: 9px;
+        padding: 9px 10px;
+        background: #16222c;
+      }
+      .va-row.on {
+        border-left-color: #35d05e;
+      }
+      .va-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .va-name {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .va-nm {
+        font-size: 13px;
+        font-weight: 600;
+        color: #e9f2f9;
+      }
+      .va-id {
+        color: #8297aa;
+        font-size: 11px;
+      }
+      .va-status {
+        font-size: 11px;
+        color: #7f93a5;
+        white-space: nowrap;
+        padding-top: 2px;
+      }
+      .va-status.ok {
+        color: #3ed469;
+      }
+      .va-acts {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 7px;
+      }
+      .va-url {
+        color: #7f95a8;
+        font-size: 11px;
+        margin-left: auto;
+      }
+      .va-hint {
+        color: #7f95a8;
+        font-size: 11px;
+      }
+      .va-share {
+        margin-top: 9px;
+        border-top: 1px dashed #2d4050;
+        padding-top: 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .va-share-sum {
+        background: #111b24;
+        border: 1px solid #22323f;
+        border-radius: 8px;
+        padding: 7px 9px;
+      }
+      .va-share-sub {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 2px;
+      }
+      .va-key {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: #dce7f0;
+      }
+      .va-key-hint {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .va-key-hint.warn {
+        color: #f6b543;
+      }
+      .va-sec {
+        font-size: 11px;
+        color: #9fb5c7;
+        margin-top: 2px;
+        font-weight: 600;
+      }
+      .va-sec-sub {
+        font-size: 10.5px;
+        color: #7e93a5;
+        margin-top: 2px;
+      }
+      .va-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border: 1px solid #2c4051;
+        border-radius: 999px;
+        background: #1a2936;
+        color: #cfe0ed;
+        font-size: 12px;
+      }
+      .va-chip.on {
+        border-color: #35d05e;
+        background: #123222;
+        color: #c8ffd8;
+      }
+      .va-chip-sub {
+        color: #7d94a7;
+        font-size: 10.5px;
+      }
+      .va-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #5b6f80;
+        display: inline-block;
+      }
+      .va-dot.on {
+        background: #35d05e;
+      }
+      .va-share-foot {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 3px;
+      }
+      .va-selcount {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .va-results {
+        margin-top: 5px;
+        background: #111b24;
+        border: 1px solid #22323f;
+        border-radius: 8px;
+        padding: 7px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .va-result {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+      }
+      .va-result .ok {
+        color: #3ed469;
+      }
+      .va-result .warn {
+        color: #f6b543;
+      }
+      .va-result-hint {
+        font-size: 10.5px;
+        color: #7e93a5;
+      }
+      .va-msgs {
+        flex: 1;
+        overflow: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .va-msg {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        max-width: 78%;
+      }
+      .va-msg.mine {
+        align-self: flex-end;
+        align-items: flex-end;
+      }
+      .va-meta {
+        display: flex;
+        gap: 6px;
+        font-size: 11px;
+        color: #8297aa;
+        margin-bottom: 3px;
+      }
+      .va-to {
+        color: #5fb2e8;
+      }
+      .va-card {
+        display: flex;
+        gap: 9px;
+        align-items: flex-start;
+        background: #172530;
+        border: 1px solid #2a3e4f;
+        border-radius: 11px;
+        padding: 9px 10px;
+        min-width: 280px;
+        max-width: 100%;
+      }
+      .va-msg.mine .va-card {
+        border-color: #26573a;
+        background: #14261e;
+      }
+      .va-ico {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: #1e3344;
+        color: #7cc4ff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+      }
+      .va-card-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .va-card-title {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .va-card-name {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .va-card-id {
+        color: #8297aa;
+        font-size: 11px;
+      }
+      .va-card-url {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 2px;
+        word-break: break-all;
+      }
+      .va-card-models {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 1px;
+      }
+      .va-card-foot {
+        display: flex;
+        gap: 6px;
+        margin-top: 7px;
+      }
+      .va-insp-shell {
+        display: none;
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(440px, 88%);
+        background: #121d26;
+        border-left: 1px solid #2b3f50;
+        box-shadow: -14px 0 34px rgba(0, 0, 0, 0.4);
+        z-index: 5;
+      }
+      .va-insp {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+      .va-insp-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 11px;
+        border-bottom: 1px solid #243544;
+      }
+      .va-insp-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .va-insp-body {
+        flex: 1;
+        overflow: auto;
+        padding: 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .va-insp-foot {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 4px;
+      }
+      .va-input {
+        width: 100%;
+        background: #0f1a23;
+        border: 1px solid #2e4355;
+        border-radius: 7px;
+        color: #e2ecf4;
+        padding: 6px 8px;
+        font-size: 12px;
+        outline: none;
+      }
+      .va-input:focus {
+        border-color: #35d05e;
+      }
+      .va-warn {
+        font-size: 12px;
+        color: #f6b543;
+        background: #2d2413;
+        border: 1px solid #55421f;
+        border-radius: 7px;
+        padding: 6px 8px;
+      }
+      .va-warn.info {
+        color: #8fc7f5;
+        background: #122434;
+        border-color: #254a66;
+      }
+      .va-note {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .va-ow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: #dbe7f0;
+        margin-top: 5px;
+      }
+      .va-done-ic {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: #123724;
+        border: 1px solid #1f5736;
+        color: #56e07f;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        align-self: center;
+        margin-top: 24px;
+      }
+      .va-done-t {
+        text-align: center;
+        font-weight: 600;
+        font-size: 13px;
+      }
+
+      /* ---------- Variant B: 居中弹窗向导 ---------- */
+      .vb-list {
+        overflow: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .vb-row {
+        border: 1px solid #22343f;
+        border-left: 2px solid #2b3e4d;
+        border-radius: 9px;
+        padding: 8px 10px;
+        background: #16222c;
+      }
+      .vb-row.on {
+        border-left-color: #35d05e;
+      }
+      .vb-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .vb-name {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .vb-nm {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .vb-id {
+        color: #8297aa;
+        font-size: 11px;
+      }
+      .vb-status {
+        font-size: 11px;
+        color: #7f93a5;
+        white-space: nowrap;
+        padding-top: 2px;
+      }
+      .vb-status.ok {
+        color: #3ed469;
+      }
+      .vb-acts {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+      }
+      .vb-url {
+        color: #7f95a8;
+        font-size: 11px;
+        margin-left: auto;
+      }
+      .vb-msgs {
+        flex: 1;
+        overflow: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .vb-msg {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        max-width: 78%;
+      }
+      .vb-msg.mine {
+        align-self: flex-end;
+        align-items: flex-end;
+      }
+      .vb-meta {
+        display: flex;
+        gap: 6px;
+        font-size: 11px;
+        color: #8297aa;
+        margin-bottom: 3px;
+      }
+      .vb-to {
+        color: #5fb2e8;
+      }
+      .vb-card {
+        background: #172530;
+        border: 1px solid #2a3e4f;
+        border-radius: 11px;
+        padding: 10px 11px;
+        min-width: 280px;
+        max-width: 100%;
+      }
+      .vb-msg.mine .vb-card {
+        border-color: #26573a;
+        background: #14261e;
+      }
+      .vb-card-title {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .vb-card-name {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .vb-card-id {
+        color: #8297aa;
+        font-size: 11px;
+      }
+      .vb-card-url {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 3px;
+        word-break: break-all;
+      }
+      .vb-card-models {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 1px;
+      }
+      .vb-card-foot {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .vb-modal-layer {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(4, 9, 14, 0.62);
+        z-index: 9000;
+        padding: 22px;
+      }
+      .vb-modal {
+        width: min(640px, 96vw);
+        max-height: 88vh;
+        display: flex;
+        flex-direction: column;
+        background: #15212b;
+        border: 1px solid #2c4051;
+        border-radius: 13px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
+      }
+      .vb-modal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 13px;
+        border-bottom: 1px solid #243544;
+        flex: 0 0 auto;
+      }
+      .vb-modal-title {
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .vb-modal-body {
+        padding: 12px 13px;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        flex: 1;
+        min-height: 0;
+      }
+      .vb-modal-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 13px;
+        border-top: 1px solid #243544;
+        background: #131e27;
+        flex: 0 0 auto;
+      }
+      .vb-sum {
+        border: 1px solid #263a4b;
+        background: #111b24;
+        border-radius: 9px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .vb-sum-title {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+        font-weight: 600;
+      }
+      .vb-sum-sub {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .vb-keyrow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+      }
+      .vb-keyhint {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .vb-keyhint.warn {
+        color: #f6b543;
+      }
+      .vb-search {
+        width: 100%;
+        background: #0f1a23;
+        border: 1px solid #2e4355;
+        border-radius: 7px;
+        color: #e2ecf4;
+        padding: 6px 8px;
+        font-size: 12px;
+        outline: none;
+      }
+      .vb-search:focus {
+        border-color: #35d05e;
+      }
+      .vb-people {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .vb-sec {
+        font-size: 10.5px;
+        color: #7e93a5;
+        margin: 6px 0 2px;
+        font-weight: 600;
+      }
+      .vb-person {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        text-align: left;
+        border: 1px solid #263a4b;
+        border-radius: 8px;
+        background: #15232e;
+        padding: 6px 8px;
+        color: #dbe7f0;
+      }
+      .vb-person.on {
+        border-color: #35d05e;
+        background: #13281d;
+      }
+      .vb-check {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 1px solid #3a5369;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        color: #0a2212;
+        background: #12202b;
+        flex: 0 0 auto;
+      }
+      .vb-person.on .vb-check {
+        background: #35d05e;
+        border-color: #35d05e;
+      }
+      .vb-person-main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        line-height: 1.3;
+      }
+      .vb-pname {
+        font-size: 12.5px;
+      }
+      .vb-phost {
+        font-size: 10.5px;
+        color: #7f95a8;
+      }
+      .vb-ptag {
+        font-size: 10.5px;
+        color: #8297aa;
+      }
+      .vb-res {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12.5px;
+        border: 1px solid #263a4b;
+        border-radius: 8px;
+        padding: 6px 9px;
+        background: #111b24;
+      }
+      .vb-res .ok {
+        color: #3ed469;
+      }
+      .vb-res .warn {
+        color: #f6b543;
+      }
+      .vb-input {
+        width: 100%;
+        background: #0f1a23;
+        border: 1px solid #2e4355;
+        border-radius: 7px;
+        color: #e2ecf4;
+        padding: 6px 8px;
+        font-size: 12px;
+        outline: none;
+      }
+      .vb-input:focus {
+        border-color: #35d05e;
+      }
+      .vb-warn {
+        font-size: 12px;
+        color: #f6b543;
+        background: #2d2413;
+        border: 1px solid #55421f;
+        border-radius: 7px;
+        padding: 6px 8px;
+      }
+      .vb-warn.info {
+        color: #8fc7f5;
+        background: #122434;
+        border-color: #254a66;
+      }
+      .vb-note {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .vb-ow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: #dbe7f0;
+        margin-top: 5px;
+      }
+
+      /* ---------- Variant C: 右侧固定侧栏 + 气泡内展开 ---------- */
+      .vc-list {
+        overflow: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .vc-row {
+        border: 1px solid #22343f;
+        border-left: 2px solid #2b3e4d;
+        border-radius: 9px;
+        padding: 9px 10px;
+        background: #16222c;
+      }
+      .vc-row.on {
+        border-left-color: #35d05e;
+      }
+      .vc-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .vc-name {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .vc-nm {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .vc-id {
+        color: #8297aa;
+        font-size: 11px;
+      }
+      .vc-status {
+        font-size: 11px;
+        color: #7f93a5;
+        white-space: nowrap;
+        padding-top: 2px;
+      }
+      .vc-status.ok {
+        color: #3ed469;
+      }
+      .vc-acts {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 7px;
+      }
+      .vc-url {
+        color: #7f95a8;
+        font-size: 11px;
+        margin-left: auto;
+      }
+      .vc-msgs {
+        flex: 1;
+        overflow: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .vc-msg {
+        max-width: 86%;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .vc-msg.mine {
+        align-self: flex-end;
+        align-items: flex-end;
+      }
+      .vc-meta {
+        display: flex;
+        gap: 6px;
+        font-size: 11px;
+        color: #8297aa;
+        margin-bottom: 3px;
+      }
+      .vc-to {
+        color: #5fb2e8;
+      }
+      .vc-card {
+        background: #172530;
+        border: 1px solid #2a3e4f;
+        border-radius: 12px;
+        padding: 10px 11px;
+        min-width: 300px;
+        max-width: 100%;
+      }
+      .vc-msg.mine .vc-card {
+        border-color: #26573a;
+        background: #14261e;
+      }
+      .vc-card-title {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .vc-card-name {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .vc-card-id {
+        color: #8297aa;
+        font-size: 11px;
+      }
+      .vc-card-url {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 3px;
+        word-break: break-all;
+      }
+      .vc-card-models {
+        color: #8aa0b3;
+        font-size: 11px;
+        margin-top: 1px;
+      }
+      .vc-card-foot {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .vc-done {
+        font-size: 11px;
+        color: #56e07f;
+        margin-top: 6px;
+      }
+      .vc-fold {
+        margin-top: 9px;
+        border-top: 1px dashed #2d4050;
+        padding-top: 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .vc-fold-head {
+        font-size: 10.5px;
+        color: #7e93a5;
+        font-weight: 600;
+      }
+      .vc-json {
+        max-height: 230px;
+      }
+      .vc-fold-foot {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .vc-input {
+        width: 100%;
+        background: #0f1a23;
+        border: 1px solid #2e4355;
+        border-radius: 7px;
+        color: #e2ecf4;
+        padding: 6px 8px;
+        font-size: 12px;
+        outline: none;
+      }
+      .vc-input:focus {
+        border-color: #35d05e;
+      }
+      .vc-warn {
+        font-size: 12px;
+        color: #f6b543;
+        background: #2d2413;
+        border: 1px solid #55421f;
+        border-radius: 7px;
+        padding: 6px 8px;
+      }
+      .vc-warn.info {
+        color: #8fc7f5;
+        background: #122434;
+        border-color: #254a66;
+      }
+      .vc-note {
+        font-size: 11px;
+        color: #8aa0b3;
+      }
+      .vc-note.warn {
+        color: #f6b543;
+      }
+      .vc-ow {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: #dbe7f0;
+        margin-top: 4px;
+      }
+      .vc-dock {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 380px;
+        max-width: 94vw;
+        background: linear-gradient(180deg, #17242f, #121c25);
+        border-left: 1px solid #2a3d4e;
+        box-shadow: -16px 0 40px rgba(0, 0, 0, 0.45);
+        z-index: 800;
+        display: flex;
+        flex-direction: column;
+      }
+      .vc-dock-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 11px 13px;
+        border-bottom: 1px solid #243544;
+        flex: 0 0 auto;
+      }
+      .vc-dock-title {
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .vc-dock-body {
+        flex: 1;
+        overflow: auto;
+        padding: 12px 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .vc-dock-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 13px;
+        border-top: 1px solid #243544;
+        background: #131e27;
+        flex: 0 0 auto;
+      }
+      .vc-sum {
+        border: 1px solid #263a4b;
+        background: #111b24;
+        border-radius: 9px;
+        padding: 8px 10px;
+      }
+      .vc-sec {
+        font-size: 10.5px;
+        color: #7e93a5;
+        margin: 4px 0 0;
+        font-weight: 600;
+      }
+      .vc-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .vc-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border: 1px solid #2c4051;
+        border-radius: 999px;
+        background: #1a2936;
+        color: #cfe0ed;
+        font-size: 12px;
+      }
+      .vc-chip.on {
+        border-color: #35d05e;
+        background: #123222;
+        color: #c8ffd8;
+      }
+      .vc-chip-sub {
+        color: #7d94a7;
+        font-size: 10.5px;
+      }
+      .vc-results {
+        border: 1px solid #263a4b;
+        background: #111b24;
+        border-radius: 9px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .vc-res {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+      }
+      .vc-res .ok {
+        color: #3ed469;
+      }
+      .vc-res .warn {
+        color: #f6b543;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="proto-head">
+      <h1>原型 · 模型配置分享</h1>
+      <span class="q"
+        >问题：分享入口 / 选人面板 / 内网通卡片 / 预览 / 导入确认，哪种结构最顺手？（假数据，不连真后端）</span
+      >
+    </div>
+    <div class="proto-desc" id="protoDesc"></div>
+    <div id="root"></div>
+    <div class="toasts" id="toasts"></div>
+    <div class="proto-switch" id="switcher">
+      <button id="prevV" type="button" title="上一个（←）">‹</button>
+      <span class="lbl" id="switchLbl"></span>
+      <button id="nextV" type="button" title="下一个（→）">›</button>
+    </div>
+    <script>
+      "use strict";
+
+      /* ============================ 共享数据（mock） ============================ */
+
+      function clone(o) {
+        return JSON.parse(JSON.stringify(o));
+      }
+      function h(tag, cls, ...kids) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        for (const k of kids.flat()) {
+          if (k == null || k === false) continue;
+          n.append(k && k.nodeType ? k : document.createTextNode(String(k)));
+        }
+        return n;
+      }
+      function btn(label, cls, fn) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = cls || "btn";
+        b.textContent = label;
+        if (fn) b.onclick = fn;
+        return b;
+      }
+      function toast(text, bad) {
+        const host = document.getElementById("toasts");
+        if (!host) return;
+        const t = h("div", "toast" + (bad ? " bad" : ""), text);
+        host.append(t);
+        setTimeout(() => t.remove(), 3200);
+      }
+      function nowHM() {
+        const d = new Date();
+        return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      }
+      function kvBox(pairs) {
+        const box = h("div", "kv");
+        for (const [k, v] of pairs) box.append(h("span", "kv-k", k), h("span", "kv-v", v));
+        return box;
+      }
+
+      const COPILOT_MODELS = Array.from({ length: 28 }, (_, i) => ({
+        id: ["gpt-5", "claude-sonnet-4", "gemini-2.5-pro", "o4-mini"][i % 4] + (i > 3 ? "-" + i : ""),
+        name: "Copilot 模型 " + (i + 1),
+      }));
+
+      function initialProviders() {
+        return [
+          {
+            id: "73_test",
+            name: "73_test",
+            kind: "custom",
+            pill: "models.json · 1 模型",
+            configured: true,
+            baseUrl: "http://172.28.1.73:8000/v1",
+            api: "openai-completions",
+            models: [{ id: "qwen3-32b", name: "Qwen3 32B", contextWindow: 32768 }],
+            extra: { compat: { supportsDeveloperRole: false } },
+            keyMode: "literal",
+            keyValue: "sk-73test-9f2a4c7d",
+            statusText: "已配置（models_json_key）",
+          },
+          {
+            id: "copilot-api-panel",
+            name: "Copilot (copilot-api-panel)",
+            kind: "custom",
+            pill: "models.json · 28 模型",
+            configured: true,
+            baseUrl: "http://localhost:4141/v1",
+            api: "openai-completions",
+            models: COPILOT_MODELS,
+            keyMode: "env",
+            keyRef: "COPILOT_PANEL_KEY",
+            statusText: "已配置（COPILOT_PANEL_KEY）",
+          },
+          {
+            id: "github-copilot",
+            name: "GitHub Copilot",
+            kind: "oauth",
+            pill: "",
+            configured: true,
+            baseUrl: "",
+            api: "",
+            models: [],
+            keyMode: "oauth",
+            statusText: "已登录（auth.json · OAuth）",
+          },
+          {
+            id: "internal",
+            name: "internal",
+            kind: "custom",
+            pill: "models.json · 1 模型",
+            configured: true,
+            baseUrl: "http://10.6.2.192:8000/v1",
+            api: "openai-completions",
+            models: [{ id: "deepseek-v3", name: "DeepSeek V3", contextWindow: 65536 }],
+            keyMode: "literal",
+            keyValue: "sk-internal-4c1f88aa",
+            statusText: "已配置（models_json_key）",
+          },
+          {
+            id: "internal-new-machine",
+            name: "internal-new-machine",
+            kind: "custom",
+            pill: "models.json · 1 模型",
+            configured: true,
+            baseUrl: "http://172.28.1.73:8000/v1",
+            api: "openai-completions",
+            models: [{ id: "qwen3-max", name: "Qwen3 Max", contextWindow: 131072 }],
+            keyMode: "literal",
+            keyValue: "sk-newmachine-77d0e1",
+            statusText: "已配置（models_json_key）",
+          },
+          {
+            id: "litellm",
+            name: "litellm",
+            kind: "custom",
+            pill: "models.json · 3 模型",
+            configured: true,
+            baseUrl: "http://10.6.2.192:4000/v1",
+            api: "openai-completions",
+            models: [
+              { id: "claude-sonnet-4", name: "Claude Sonnet 4", contextWindow: 200000 },
+              { id: "gpt-4.1", name: "GPT-4.1", contextWindow: 128000 },
+              { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", contextWindow: 1000000 },
+            ],
+            extra: { headers: { "X-Team": "infra", Authorization: "Bearer gw-token-xyz" } },
+            keyMode: "literal",
+            keyValue: "sk-litellm-0b7e-secret",
+            statusText: "已配置（models_json_key）",
+          },
+          {
+            id: "deepseek",
+            name: "DeepSeek（内置）",
+            kind: "builtin",
+            pill: "",
+            configured: true,
+            baseUrl: "https://api.deepseek.com/v1",
+            api: "",
+            models: [],
+            keyMode: "literal",
+            keyValue: "sk-ds-2f9a-secret",
+            statusText: "已配置（auth.json · API key）",
+          },
+          {
+            id: "local-test",
+            name: "local-test",
+            kind: "custom",
+            pill: "models.json · 2 模型",
+            configured: false,
+            baseUrl: "http://127.0.0.1:11434/v1",
+            api: "openai-completions",
+            models: [
+              { id: "llama3.1:8b", name: "Llama 3.1 8B" },
+              { id: "qwen2.5:7b", name: "Qwen2.5 7B" },
+            ],
+            keyMode: "none",
+            statusText: "未配置",
+          },
+          {
+            id: "openai",
+            name: "OpenAI",
+            kind: "env",
+            pill: "",
+            configured: true,
+            baseUrl: "",
+            api: "",
+            models: [],
+            keyMode: "env",
+            keyRef: "OPENAI_API_KEY",
+            statusText: "已配置（OPENAI_API_KEY）",
+          },
+        ];
+      }
+
+      const FRIENDS = [
+        { id: "f1", name: "李工", host: "LI-PC", online: true },
+        { id: "f2", name: "王敏", host: "WM-LAPTOP", online: true },
+        { id: "f3", name: "张强", host: "ZQ-DESKTOP", online: false },
+      ];
+      const GROUPS = [
+        { id: "g1", name: "研发群", host: "6 人", online: true },
+        { id: "g2", name: "运维值班群", host: "4 人", online: true },
+      ];
+      function allRecipients() {
+        return [...FRIENDS.map((x) => ({ ...x, kind: "friend" })), ...GROUPS.map((x) => ({ ...x, kind: "group" }))];
+      }
+      function rcpt(id) {
+        return allRecipients().find((r) => r.id === id);
+      }
+      function rcptLabel(id) {
+        const r = rcpt(id);
+        return r ? (r.kind === "group" ? "群 · " + r.name : r.name) : id;
+      }
+
+      function payloadFor(p, includeKey) {
+        const def = { id: p.id, name: p.name, baseUrl: p.baseUrl };
+        if (p.api) def.api = p.api;
+        if (p.kind === "builtin") def.builtin = true;
+        def.models = clone(p.models || []);
+        if (p.extra) Object.assign(def, clone(p.extra));
+        let key;
+        if (p.keyMode === "env") key = { mode: "env", included: false, refName: p.keyRef };
+        else if (includeKey && p.keyValue) key = { mode: "literal", included: true, value: p.keyValue };
+        else key = { mode: p.keyMode === "none" ? "none" : "literal", included: false };
+        return {
+          v: 1,
+          provider: def,
+          source: { kind: p.kind === "builtin" ? "builtin" : "custom" },
+          key,
+          createdAt: Date.now(),
+        };
+      }
+
+      const INITIAL = initialProviders();
+      const state = {
+        variant: "A",
+        providers: clone(INITIAL),
+        chat: [
+          {
+            id: "c1",
+            mine: false,
+            from: "李工",
+            at: "10:24",
+            toLabel: "私聊",
+            payload: payloadFor(
+              INITIAL.find((p) => p.id === "litellm"),
+              true,
+            ),
+          },
+          {
+            id: "c2",
+            mine: false,
+            from: "王敏",
+            at: "10:26",
+            toLabel: "私聊",
+            payload: payloadFor(
+              INITIAL.find((p) => p.id === "deepseek"),
+              true,
+            ),
+          },
+          {
+            id: "c3",
+            mine: false,
+            from: "张强",
+            at: "10:28",
+            toLabel: "私聊",
+            payload: payloadFor(
+              INITIAL.find((p) => p.id === "internal-new-machine"),
+              false,
+            ),
+          },
+        ],
+      };
+
+      function canShare(p) {
+        return p.kind === "custom" || p.kind === "builtin";
+      }
+      function isConflict(id) {
+        return state.providers.some((p) => p.id === id);
+      }
+
+      function keyControls(p) {
+        if (p.kind === "builtin") {
+          return {
+            enabled: true,
+            required: true,
+            label: "同时发送 API key",
+            hintOff: "内置 provider：打开此开关才能发送（对方导入时写入 auth.json）",
+            hintOn: "将明文附带本机 auth.json 里的 API key（" + p.keyValue + "）",
+          };
+        }
+        if (p.keyMode === "env") {
+          return {
+            enabled: false,
+            required: false,
+            label: "同时发送 API key",
+            hint: "apiKey 是环境变量引用（" + p.keyRef + "）：只带变量名，不读取也不发送它的值",
+          };
+        }
+        if (p.keyMode === "none") {
+          return {
+            enabled: false,
+            required: false,
+            label: "同时发送 API key",
+            hint: "未配置密钥：只分享定义，对方导入后自己填",
+          };
+        }
+        return {
+          enabled: true,
+          required: false,
+          label: "同时发送 API key",
+          hintOff: "默认不带；打开后明文附带 API key（会留在双方聊天记录里）",
+          hintOn: "将明文附带 API key：" + p.keyValue,
+        };
+      }
+
+      function cardInfo(payload) {
+        const def = payload.provider || {};
+        const models = Array.isArray(def.models) ? def.models : [];
+        let badge;
+        if (payload.key && payload.key.included) badge = { cls: "ok", text: "含 API key" };
+        else if (payload.key && payload.key.mode === "env")
+          badge = { cls: "info", text: "仅带变量名 " + payload.key.refName };
+        else if (payload.key && payload.key.mode === "none") badge = { cls: "dim", text: "未配置密钥" };
+        else badge = { cls: "dim", text: "不含密钥" };
+        return {
+          name: def.name || def.id,
+          id: def.id,
+          baseUrl: def.baseUrl || "",
+          count: models.length,
+          modelLine: models.length
+            ? models
+                .slice(0, 2)
+                .map((m) => m.id)
+                .join("、") + (models.length > 2 ? " 等" : "")
+            : "模型定义由 pi 自带",
+          builtin: payload.source && payload.source.kind === "builtin",
+          badge,
+        };
+      }
+
+      function defaultImportId(payload) {
+        const id = payload.provider.id;
+        if (payload.source.kind === "builtin") return id;
+        return state.providers.some((p) => p.id === id) ? id + "-2" : id;
+      }
+      function conflictState(payload, id, overwrite) {
+        const builtin = payload.source.kind === "builtin";
+        const origId = payload.provider.id;
+        const exists = state.providers.some((p) => p.id === id);
+        return { builtin, origId, exists, ok: !!id && (builtin || !exists || overwrite) };
+      }
+
+      function applyImport(payload, finalId, overwrite) {
+        const def = payload.provider;
+        if (payload.source.kind === "builtin") {
+          const id = def.id;
+          const ex = state.providers.find((p) => p.id === id);
+          if (ex) {
+            if (payload.key && payload.key.value) ex.keyValue = payload.key.value;
+            ex.statusText = "已配置（auth.json · API key）";
+          } else {
+            state.providers.push({
+              id,
+              name: def.name || id,
+              kind: "builtin",
+              pill: "",
+              configured: true,
+              baseUrl: def.baseUrl || "",
+              api: def.api || "",
+              models: [],
+              keyMode: "literal",
+              keyValue: (payload.key && payload.key.value) || "",
+              statusText: "已配置（auth.json · API key）",
+            });
+          }
+          return { id, target: "auth.json", overwrote: !!ex };
+        }
+        const ex = state.providers.find((p) => p.id === finalId);
+        let keyMode, keyValue, keyRef;
+        if (payload.key && payload.key.included) {
+          keyMode = "literal";
+          keyValue = payload.key.value;
+        } else if (payload.key && payload.key.mode === "env") {
+          keyMode = "env";
+          keyRef = payload.key.refName;
+        } else if (ex && ex.kind === "custom" && ex.keyMode && ex.keyMode !== "none") {
+          keyMode = ex.keyMode;
+          keyValue = ex.keyValue;
+          keyRef = ex.keyRef; // 覆盖时保留本机原有 key
+        } else {
+          keyMode = "none";
+        }
+        const extra = {};
+        for (const k of Object.keys(def)) {
+          if (!["id", "name", "baseUrl", "api", "models", "builtin"].includes(k)) extra[k] = clone(def[k]);
+        }
+        const statusText =
+          keyMode === "literal" && keyValue
+            ? "已配置（models_json_key）"
+            : keyMode === "env"
+              ? "已配置（" + keyRef + "）"
+              : "未配置";
+        const np = {
+          id: finalId,
+          name: def.name || finalId,
+          kind: "custom",
+          pill: "models.json · " + ((def.models && def.models.length) || 0) + " 模型",
+          configured: keyMode !== "none",
+          baseUrl: def.baseUrl,
+          api: def.api || "openai-completions",
+          models: clone(def.models || []),
+          keyMode,
+          keyValue,
+          keyRef,
+          statusText,
+        };
+        if (Object.keys(extra).length) np.extra = extra;
+        if (ex && overwrite) {
+          const idx = state.providers.indexOf(ex);
+          state.providers[idx] = np;
+        } else {
+          state.providers.push(np);
+        }
+        return { id: finalId, target: "models.json", overwrote: !!(ex && overwrite) };
+      }
+
+      function pushSent(p, includeKey, ids) {
+        const payload = payloadFor(p, includeKey);
+        state.chat.push({
+          id: "m" + Date.now() + Math.random().toString(36).slice(2, 6),
+          mine: true,
+          from: "我",
+          at: nowHM(),
+          toLabel: ids.map(rcptLabel).join("、"),
+          payload,
+        });
+        return ids.map((id) => {
+          const r = rcpt(id);
+          return {
+            id,
+            name: rcptLabel(id),
+            ok: !r || r.online !== false,
+            text: r && r.online === false ? "离线，已排队" : "已发送",
+          };
+        });
+      }
+
+      /* ============================ Variant A：行内展开 + 检查器侧栏 ============================ */
+
+      function mountA(root) {
+        const ui = { shareId: null, sel: new Set(), toggle: false, results: null, inspector: null };
+        const wrap = h("div", "mock-app");
+        const left = h("section", "pane va-left");
+        const right = h("section", "pane va-right");
+        wrap.append(left, right);
+        root.append(wrap);
+
+        const chatHead = h("div", "pane-head");
+        chatHead.append(
+          h("div", "", h("div", "pane-title", "内网通"), h("div", "pane-sub", "李工 / 王敏 / 张强 · 模拟对话")),
+          h("span", "pane-sub", "点卡片「预览」在右侧检查器打开"),
+        );
+        const msgsBox = h("div", "va-msgs");
+        const inspBox = h("div", "va-insp-shell");
+        right.append(chatHead, msgsBox, inspBox);
+
+        function paintLeft() {
+          left.replaceChildren();
+          const head = h("div", "pane-head");
+          head.append(
+            h("div", "", h("div", "pane-title", "登录·凭据"), h("div", "pane-sub", "PI 设置 · 全局与项目")),
+            h("span", "pane-sub", "bridge 已连接 · " + state.providers.length + " 项"),
+          );
+          left.append(head);
+          const list = h("div", "va-list");
+          for (const p of state.providers) {
+            const row = h("div", "va-row" + (p.configured ? " on" : ""));
+            const top = h("div", "va-top");
+            const name = h("div", "va-name");
+            name.append(h("span", "va-nm", p.name));
+            if (p.id && p.id !== p.name) name.append(h("span", "va-id", p.id));
+            if (p.pill) name.append(h("span", "pill info", p.pill));
+            if (p.kind === "builtin") name.append(h("span", "pill dim", "内置 provider"));
+            if (p.kind === "oauth") name.append(h("span", "pill dim", "OAuth"));
+            if (p.kind === "env") name.append(h("span", "pill dim", "环境变量"));
+            top.append(name, h("span", "va-status" + (p.configured ? " ok" : ""), p.statusText || "未配置"));
+            row.append(top);
+
+            const acts = h("div", "va-acts");
+            if (canShare(p)) {
+              acts.append(
+                btn("分享", "btn sm" + (ui.shareId === p.id ? " primary" : ""), () => {
+                  if (ui.shareId === p.id) {
+                    ui.shareId = null;
+                    ui.results = null;
+                  } else {
+                    ui.shareId = p.id;
+                    ui.sel = new Set();
+                    ui.toggle = false;
+                    ui.results = null;
+                  }
+                  paintLeft();
+                }),
+              );
+            }
+            if (p.kind === "custom") {
+              acts.append(btn("编辑", "btn sm ghost", () => toast("原型：打开本地模型表单（略）")));
+              acts.append(btn("删除", "btn sm danger", () => toast("原型：删除确认弹窗（略）")));
+            } else if (p.kind === "builtin") {
+              acts.append(btn("填 API key", "btn sm ghost", () => toast("原型：填 API key 流程（略）")));
+              acts.append(btn("登出", "btn sm ghost", () => toast("原型：登出 auth.json 凭据（略）")));
+            } else if (p.kind === "oauth") {
+              acts.append(btn("OAuth 登录", "btn sm", () => toast("原型：OAuth 登录（略）")));
+              acts.append(btn("登出", "btn sm ghost", () => toast("原型：登出 OAuth（略）")));
+            } else if (p.kind === "env") {
+              acts.append(h("span", "va-hint", "仅环境变量，不可分享"));
+            }
+            if (p.baseUrl) acts.append(h("span", "va-url mono", p.baseUrl));
+            row.append(acts);
+            if (canShare(p) && ui.shareId === p.id) row.append(shareFormA(p));
+            list.append(row);
+          }
+          left.append(list);
+        }
+
+        function shareFormA(p) {
+          const kc = keyControls(p);
+          const toggleOn = kc.enabled && ui.toggle;
+          const box = h("div", "va-share");
+          const sum = h("div", "va-share-sum");
+          sum.append(h("b", "", "分享 · " + p.name), h("div", "va-share-sub mono", p.baseUrl || "（无 baseUrl）"));
+          sum.append(
+            h(
+              "div",
+              "va-share-sub",
+              p.kind === "builtin" ? "内置 provider · 模型定义由 pi 自带" : (p.models || []).length + " 个模型",
+            ),
+          );
+          box.append(sum);
+
+          const keyRow = h("label", "va-key");
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = toggleOn;
+          cb.disabled = !kc.enabled;
+          cb.onchange = () => {
+            ui.toggle = cb.checked;
+            paintLeft();
+          };
+          keyRow.append(cb, h("span", "", kc.label));
+          box.append(keyRow);
+          box.append(
+            h(
+              "div",
+              "va-key-hint" + (kc.required && !toggleOn ? " warn" : ""),
+              !kc.enabled ? kc.hint : toggleOn ? kc.hintOn : kc.hintOff,
+            ),
+          );
+
+          box.append(h("div", "va-sec", "发给谁"));
+          box.append(h("div", "va-sec-sub", "好友"));
+          const fr = h("div", "chips-row");
+          for (const f of FRIENDS) {
+            const on = ui.sel.has(f.id);
+            const c = h("button", "va-chip" + (on ? " on" : ""));
+            c.type = "button";
+            c.append(
+              h("span", "va-dot" + (f.online ? " on" : "")),
+              h("span", "", f.name),
+              f.online ? null : h("span", "va-chip-sub", "离线"),
+            );
+            c.onclick = () => {
+              if (on) ui.sel.delete(f.id);
+              else ui.sel.add(f.id);
+              paintLeft();
+            };
+            fr.append(c);
+          }
+          box.append(fr);
+          box.append(h("div", "va-sec-sub", "群聊"));
+          const gr = h("div", "chips-row");
+          for (const g of GROUPS) {
+            const on = ui.sel.has(g.id);
+            const c = h("button", "va-chip" + (on ? " on" : ""));
+            c.type = "button";
+            c.append(h("span", "", g.name), h("span", "va-chip-sub", g.host));
+            c.onclick = () => {
+              if (on) ui.sel.delete(g.id);
+              else ui.sel.add(g.id);
+              paintLeft();
+            };
+            gr.append(c);
+          }
+          box.append(gr);
+
+          const foot = h("div", "va-share-foot");
+          foot.append(h("span", "va-selcount", ui.sel.size ? "已选 " + ui.sel.size + " 个接收人" : "还没选接收人"));
+          foot.append(h("span", "grow"));
+          foot.append(
+            btn("取消", "btn sm ghost", () => {
+              ui.shareId = null;
+              ui.results = null;
+              paintLeft();
+            }),
+          );
+          const sendDisabled = ui.sel.size === 0 || (p.kind === "builtin" && !toggleOn);
+          const send = btn("发送", "btn sm primary", () => {
+            if (sendDisabled) return;
+            ui.results = pushSent(p, toggleOn, [...ui.sel]);
+            ui.sel = new Set();
+            toast("已发出模型配置卡片");
+            paintMsgs();
+            paintInspector();
+            paintLeft();
+          });
+          send.disabled = sendDisabled;
+          foot.append(send);
+          box.append(foot);
+
+          if (ui.results) {
+            const res = h("div", "va-results");
+            res.append(h("div", "va-sec-sub", "发送结果"));
+            for (const r of ui.results) {
+              res.append(h("div", "va-result", h("span", "", r.name), h("span", r.ok ? "ok" : "warn", r.text)));
+            }
+            res.append(h("div", "va-result-hint", "卡片已出现在右侧会话里（可点预览 / 导入对方发来的卡）"));
+            box.append(res);
+          }
+          return box;
+        }
+
+        function msgA(e) {
+          const info = cardInfo(e.payload);
+          const wrapEl = h("div", "va-msg" + (e.mine ? " mine" : ""));
+          const meta = h("div", "va-meta");
+          meta.append(h("span", "", e.from), h("span", "", e.at));
+          if (e.mine && e.toLabel) meta.append(h("span", "va-to", "→ " + e.toLabel));
+          wrapEl.append(meta);
+
+          const card = h("div", "va-card");
+          const ic = h("div", "va-ico");
+          ic.innerHTML =
+            '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>';
+          const main = h("div", "va-card-main");
+          const title = h("div", "va-card-title");
+          title.append(h("span", "va-card-name", info.name));
+          if (info.id !== info.name) title.append(h("span", "va-card-id mono", info.id));
+          if (info.builtin) title.append(h("span", "pill dim", "内置"));
+          title.append(h("span", "sc-badge " + info.badge.cls, info.badge.text));
+          main.append(title);
+          main.append(h("div", "va-card-url mono", info.baseUrl || "（无 baseUrl）"));
+          main.append(h("div", "va-card-models", info.count + " 个模型 · " + info.modelLine));
+          const foot = h("div", "va-card-foot");
+          foot.append(
+            btn("预览", "btn sm", () => {
+              ui.inspector = { entryId: e.id, step: "preview" };
+              paintInspector();
+            }),
+          );
+          main.append(foot);
+          card.append(ic, main);
+          wrapEl.append(card);
+          return wrapEl;
+        }
+
+        function paintMsgs() {
+          msgsBox.replaceChildren();
+          for (const e of state.chat) msgsBox.append(msgA(e));
+        }
+
+        function paintInspector() {
+          inspBox.replaceChildren();
+          const ins = ui.inspector;
+          if (!ins) {
+            inspBox.style.display = "none";
+            return;
+          }
+          const entry = state.chat.find((x) => x.id === ins.entryId);
+          if (!entry) {
+            ui.inspector = null;
+            inspBox.style.display = "none";
+            return;
+          }
+          inspBox.style.display = "block";
+          const payload = entry.payload;
+          const info = cardInfo(payload);
+          const close = () => {
+            ui.inspector = null;
+            paintInspector();
+          };
+
+          const panel = h("div", "va-insp");
+          const head = h("div", "va-insp-head");
+          head.append(
+            h(
+              "div",
+              "va-insp-title",
+              (ins.step === "preview" ? "预览 · " : ins.step === "import" ? "导入配置 · " : "已导入 · ") + info.name,
+            ),
+          );
+          head.append(btn("关闭", "btn sm ghost", close));
+          panel.append(head);
+          const body = h("div", "va-insp-body");
+          panel.append(body);
+
+          if (ins.step === "preview") {
+            body.append(
+              kvBox([
+                ["名称", info.name],
+                ["provider id", info.id],
+                ["来源", info.builtin ? "pi 内置 provider" : "models.json 自定义"],
+                ["baseUrl", info.baseUrl || "（无）"],
+                ["模型", info.count ? info.count + " 个（" + info.modelLine + "）" : "内置模型定义"],
+                ["密钥", info.badge.text],
+              ]),
+            );
+            if (info.builtin)
+              body.append(
+                h("div", "va-note", "内置 provider：模型定义由 pi 自带，导入只会把 API key 写进 auth.json。"),
+              );
+            body.append(h("div", "va-sec-sub", "卡片载荷（明文预览）"));
+            body.append(h("pre", "json", JSON.stringify(payload, null, 2)));
+            const foot = h("div", "va-insp-foot");
+            foot.append(h("span", "grow"));
+            if (!entry.mine) {
+              foot.append(
+                btn("导入配置", "btn primary", () => {
+                  ui.inspector = {
+                    entryId: entry.id,
+                    step: "import",
+                    importId: defaultImportId(payload),
+                    overwrite: false,
+                  };
+                  paintInspector();
+                }),
+              );
+            } else {
+              foot.append(h("span", "va-note", "这是你发出的卡片（只能预览）"));
+            }
+            body.append(foot);
+          } else if (ins.step === "import") {
+            const builtin = payload.source.kind === "builtin";
+            const origId = payload.provider.id;
+            const field = h("div", "");
+            field.append(
+              h("div", "va-sec-sub", "写入的 provider id" + (builtin ? "（内置 provider，不可改）" : "（可改）")),
+            );
+            const input = document.createElement("input");
+            input.className = "va-input mono";
+            input.value = ins.importId;
+            input.readOnly = builtin;
+            input.oninput = () => {
+              ins.importId = input.value;
+              refresh();
+            };
+            field.append(input);
+            body.append(field);
+
+            const conflictSlot = h("div", "");
+            body.append(conflictSlot);
+            const confirmBtn = btn(builtin ? "写入 auth.json" : "确认导入", "btn primary", () => {
+              const finalId = builtin ? origId : input.value.trim();
+              if (!finalId) return;
+              const res = applyImport(payload, finalId, builtin ? true : ins.overwrite);
+              ui.inspector = { entryId: entry.id, step: "done", finalId: res.id, target: res.target };
+              toast("已导入 " + res.id + " → " + res.target);
+              paintLeft();
+              paintInspector();
+            });
+            function refresh() {
+              const id = input.value.trim();
+              const st = conflictState(payload, id, ins.overwrite);
+              conflictSlot.replaceChildren();
+              if (builtin) {
+                conflictSlot.append(
+                  h(
+                    "div",
+                    "va-warn info",
+                    "内置 provider：id 不可改，导入将写入本机 auth.json" +
+                      (st.exists ? "；本机已存该 provider 的 API key，会被覆盖。" : "。"),
+                  ),
+                );
+              } else if (!id) {
+                conflictSlot.append(h("div", "va-warn", "provider id 不能为空"));
+              } else if (st.exists) {
+                if (ins.overwrite) {
+                  conflictSlot.append(h("div", "va-warn", "将覆盖本机已有的「" + id + "」配置。"));
+                  if (!payload.key.included && payload.key.mode !== "env") {
+                    conflictSlot.append(h("div", "va-note", "卡片没附带 API key：覆盖时保留本机原有的 key。"));
+                  } else if (payload.key.included) {
+                    conflictSlot.append(h("div", "va-note", "卡片附带明文 key：本机原来的 API key 会被卡片里的覆盖。"));
+                  }
+                } else {
+                  conflictSlot.append(
+                    h("div", "va-warn", "本机已有同名 provider「" + id + "」：改个 id，或勾选覆盖。"),
+                  );
+                }
+                const ow = h("label", "va-ow");
+                const ocb = document.createElement("input");
+                ocb.type = "checkbox";
+                ocb.checked = ins.overwrite;
+                ocb.onchange = () => {
+                  ins.overwrite = ocb.checked;
+                  refresh();
+                };
+                ow.append(ocb, h("span", "", "覆盖本机的「" + id + "」配置"));
+                conflictSlot.append(ow);
+              } else {
+                ins.overwrite = false;
+                conflictSlot.append(h("div", "va-note", "将新增到本机 ~/.pi/agent/models.json。"));
+              }
+              confirmBtn.disabled = !id || (!builtin && st.exists && !ins.overwrite);
+            }
+            const foot = h("div", "va-insp-foot");
+            foot.append(h("span", "grow"));
+            foot.append(
+              btn("返回预览", "btn sm ghost", () => {
+                ui.inspector.step = "preview";
+                paintInspector();
+              }),
+            );
+            foot.append(confirmBtn);
+            body.append(foot);
+            refresh();
+          } else {
+            body.append(h("div", "va-done-ic", "✓"));
+            body.append(h("div", "va-done-t", "已导入「" + ins.finalId + "」"));
+            body.append(
+              h(
+                "div",
+                "va-note",
+                "目标：" +
+                  (ins.target === "auth.json"
+                    ? "~/.pi/agent/auth.json（写入 pi 的凭据）"
+                    : "~/.pi/agent/models.json（新增 provider）"),
+              ),
+            );
+            body.append(h("div", "va-note", "不自动设为默认 provider；左侧列表已刷新。"));
+            const foot = h("div", "va-insp-foot");
+            foot.append(h("span", "grow"));
+            foot.append(btn("完成", "btn primary", close));
+            body.append(foot);
+          }
+          inspBox.append(panel);
+        }
+
+        paintLeft();
+        paintMsgs();
+        paintInspector();
+      }
+
+      /* ============================ Variant B：居中弹窗向导 ============================ */
+
+      function mountB(root) {
+        const ui = { modal: null };
+        const wrap = h("div", "mock-app");
+        const left = h("section", "pane vb-left");
+        const right = h("section", "pane vb-right");
+        wrap.append(left, right);
+        root.append(wrap);
+        const modalLayer = h("div", "vb-modal-layer");
+        wrap.append(modalLayer);
+
+        function paintLeft() {
+          left.replaceChildren();
+          const head = h("div", "pane-head");
+          head.append(
+            h("div", "", h("div", "pane-title", "登录·凭据"), h("div", "pane-sub", "PI 设置 · 全局与项目")),
+            h("span", "pane-sub", state.providers.length + " 项"),
+          );
+          left.append(head);
+          const list = h("div", "vb-list");
+          for (const p of state.providers) {
+            const row = h("div", "vb-row" + (p.configured ? " on" : ""));
+            const top = h("div", "vb-top");
+            const name = h("div", "vb-name");
+            name.append(h("span", "vb-nm", p.name));
+            if (p.id && p.id !== p.name) name.append(h("span", "vb-id", p.id));
+            if (p.pill) name.append(h("span", "pill info", p.pill));
+            if (p.kind === "builtin") name.append(h("span", "pill dim", "内置"));
+            if (p.kind === "oauth") name.append(h("span", "pill dim", "OAuth"));
+            if (p.kind === "env") name.append(h("span", "pill dim", "环境变量"));
+            top.append(name, h("span", "vb-status" + (p.configured ? " ok" : ""), p.statusText || "未配置"));
+            row.append(top);
+            const acts = h("div", "vb-acts");
+            if (canShare(p)) {
+              acts.append(btn("分享", "btn sm", () => openShareB(p)));
+            }
+            if (p.kind === "custom") {
+              acts.append(btn("编辑", "btn sm ghost", () => toast("原型：编辑（略）")));
+              acts.append(btn("删除", "btn sm danger", () => toast("原型：删除（略）")));
+            } else if (p.kind === "builtin") {
+              acts.append(btn("填 API key", "btn sm ghost", () => toast("原型：填 API key（略）")));
+              acts.append(btn("登出", "btn sm ghost", () => toast("原型：登出（略）")));
+            } else if (p.kind === "oauth") {
+              acts.append(btn("OAuth 登录", "btn sm", () => toast("原型：OAuth 登录（略）")));
+              acts.append(btn("登出", "btn sm ghost", () => toast("原型：登出（略）")));
+            } else if (p.kind === "env") {
+              acts.append(h("span", "pane-sub", "仅环境变量，不可分享"));
+            }
+            if (p.baseUrl) acts.append(h("span", "vb-url mono", p.baseUrl));
+            row.append(acts);
+            list.append(row);
+          }
+          left.append(list);
+        }
+
+        const chatHead = h("div", "pane-head");
+        chatHead.append(
+          h("div", "", h("div", "pane-title", "内网通"), h("div", "pane-sub", "李工 / 王敏 / 张强 · 模拟对话")),
+          h("span", "pane-sub", "卡片 → 预览弹窗 → 导入确认弹窗"),
+        );
+        const msgsBox = h("div", "vb-msgs");
+        right.append(chatHead, msgsBox);
+
+        function paintChat() {
+          msgsBox.replaceChildren();
+          for (const e of state.chat) msgsBox.append(msgB(e));
+        }
+
+        function openShareB(p) {
+          ui.modal = { type: "share", providerId: p.id, sel: new Set(), toggle: false, results: null };
+          renderModal();
+        }
+
+        function msgB(e) {
+          const info = cardInfo(e.payload);
+          const wrapEl = h("div", "vb-msg" + (e.mine ? " mine" : ""));
+          const meta = h("div", "vb-meta");
+          meta.append(h("span", "", e.from), h("span", "", e.at));
+          if (e.mine && e.toLabel) meta.append(h("span", "vb-to", "→ " + e.toLabel));
+          wrapEl.append(meta);
+          const card = h("div", "vb-card");
+          const title = h("div", "vb-card-title");
+          title.append(h("span", "vb-card-name", info.name));
+          if (info.id !== info.name) title.append(h("span", "vb-card-id mono", info.id));
+          if (info.builtin) title.append(h("span", "pill dim", "内置"));
+          title.append(h("span", "sc-badge " + info.badge.cls, info.badge.text));
+          card.append(title);
+          card.append(h("div", "vb-card-url mono", info.baseUrl || "（无 baseUrl）"));
+          card.append(h("div", "vb-card-models", info.count + " 个模型 · " + info.modelLine));
+          const foot = h("div", "vb-card-foot");
+          foot.append(
+            btn("预览", "btn sm", () => {
+              ui.modal = { type: "preview", entryId: e.id };
+              renderModal();
+            }),
+          );
+          card.append(foot);
+          wrapEl.append(card);
+          return wrapEl;
+        }
+
+        function renderModal() {
+          modalLayer.replaceChildren();
+          modalLayer.onclick = null;
+          const m = ui.modal;
+          if (!m) {
+            modalLayer.style.display = "none";
+            return;
+          }
+          modalLayer.style.display = "flex";
+          modalLayer.onclick = (ev) => {
+            if (ev.target === modalLayer) {
+              ui.modal = null;
+              renderModal();
+            }
+          };
+          if (m.type === "share") modalLayer.append(shareModalB(m));
+          else if (m.type === "preview") modalLayer.append(previewModalB(m));
+          else if (m.type === "import") modalLayer.append(importModalB(m));
+        }
+
+        function shareModalB(m) {
+          const p = state.providers.find((x) => x.id === m.providerId);
+          if (!p) {
+            ui.modal = null;
+            return h("div");
+          }
+          const kc = keyControls(p);
+          const modal = h("div", "vb-modal");
+          const close = () => {
+            ui.modal = null;
+            renderModal();
+          };
+
+          if (m.results) {
+            const head = h("div", "vb-modal-head");
+            head.append(h("div", "vb-modal-title", "发送结果"), btn("关闭", "btn sm ghost", close));
+            const body = h("div", "vb-modal-body");
+            for (const r of m.results) {
+              body.append(h("div", "vb-res", h("span", "", r.name), h("span", r.ok ? "ok" : "warn", r.text)));
+            }
+            body.append(h("div", "vb-note", "卡片已出现在右侧会话里。"));
+            const foot = h("div", "vb-modal-foot");
+            foot.append(h("span", "grow"), btn("完成", "btn primary", close));
+            modal.append(head, body, foot);
+            return modal;
+          }
+
+          const toggleOn = kc.enabled && m.toggle;
+          const head = h("div", "vb-modal-head");
+          head.append(h("div", "vb-modal-title", "分享模型配置"), btn("关闭", "btn sm ghost", close));
+          const body = h("div", "vb-modal-body");
+
+          const sum = h("div", "vb-sum");
+          const sumTitle = h("div", "vb-sum-title");
+          sumTitle.append(h("span", "", p.name));
+          if (p.id !== p.name) sumTitle.append(h("span", "vb-id mono", p.id));
+          if (p.kind === "builtin") sumTitle.append(h("span", "pill dim", "内置 provider"));
+          sum.append(sumTitle);
+          sum.append(h("div", "vb-sum-sub mono", p.baseUrl || "（无 baseUrl）"));
+          sum.append(
+            h(
+              "div",
+              "vb-sum-sub",
+              p.kind === "builtin" ? "模型定义由 pi 自带 · 导入只写 auth.json" : (p.models || []).length + " 个模型",
+            ),
+          );
+          body.append(sum);
+
+          const keyRow = h("label", "vb-keyrow");
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = toggleOn;
+          cb.disabled = !kc.enabled;
+          cb.onchange = () => {
+            m.toggle = cb.checked;
+            renderModal();
+          };
+          keyRow.append(cb, h("span", "", kc.label));
+          body.append(keyRow);
+          body.append(
+            h(
+              "div",
+              "vb-keyhint" + (kc.required && !toggleOn ? " warn" : ""),
+              !kc.enabled ? kc.hint : toggleOn ? kc.hintOn : kc.hintOff,
+            ),
+          );
+
+          body.append(h("div", "vb-sec", "发给谁（好友可多选，群聊也可选）"));
+          const search = document.createElement("input");
+          search.className = "vb-search";
+          search.placeholder = "按昵称或主机名搜索…";
+          body.append(search);
+          const people = h("div", "vb-people");
+          body.append(people);
+
+          let sendBtn, countEl;
+          function paintPeople() {
+            people.replaceChildren();
+            const q = search.value.trim().toLowerCase();
+            const list = allRecipients().filter((r) => !q || (r.name + " " + r.host).toLowerCase().includes(q));
+            const friends = list.filter((r) => r.kind === "friend");
+            const groups = list.filter((r) => r.kind === "group");
+            if (!list.length) {
+              people.append(h("div", "empty", h("span", "vb-note", "没有匹配的人 / 群")));
+              return;
+            }
+            if (friends.length) {
+              people.append(h("div", "vb-sec", "好友"));
+              for (const r of friends) people.append(personRow(r));
+            }
+            if (groups.length) {
+              people.append(h("div", "vb-sec", "群聊"));
+              for (const r of groups) people.append(personRow(r));
+            }
+          }
+          function personRow(r) {
+            const on = m.sel.has(r.id);
+            const row = h("button", "vb-person" + (on ? " on" : ""));
+            row.type = "button";
+            row.append(
+              h("span", "vb-check", on ? "✓" : ""),
+              h("span", "vb-person-main", h("span", "vb-pname", r.name), h("span", "vb-phost", r.host)),
+              h("span", "vb-ptag", r.kind === "group" ? "群聊" : r.online ? "在线" : "离线"),
+            );
+            row.onclick = () => {
+              if (m.sel.has(r.id)) m.sel.delete(r.id);
+              else m.sel.add(r.id);
+              paintPeople();
+              syncFoot();
+            };
+            return row;
+          }
+          function syncFoot() {
+            countEl.textContent = m.sel.size ? "已选 " + m.sel.size + " 个" : "还没选接收人";
+            sendBtn.disabled = m.sel.size === 0 || (p.kind === "builtin" && !toggleOn);
+          }
+          search.oninput = paintPeople;
+
+          const foot = h("div", "vb-modal-foot");
+          countEl = h("span", "vb-note", "还没选接收人");
+          foot.append(countEl, h("span", "grow"), btn("取消", "btn sm ghost", close));
+          sendBtn = btn("发送", "btn primary", () => {
+            if (sendBtn.disabled) return;
+            m.results = pushSent(p, toggleOn, [...m.sel]);
+            toast("已发出模型配置卡片");
+            paintChat();
+            renderModal();
+          });
+          foot.append(sendBtn);
+          modal.append(head, body, foot);
+          paintPeople();
+          syncFoot();
+          return modal;
+        }
+
+        function previewModalB(m) {
+          const entry = state.chat.find((x) => x.id === m.entryId);
+          if (!entry) {
+            ui.modal = null;
+            return h("div");
+          }
+          const payload = entry.payload;
+          const info = cardInfo(payload);
+          const close = () => {
+            ui.modal = null;
+            renderModal();
+          };
+          const modal = h("div", "vb-modal");
+          const head = h("div", "vb-modal-head");
+          head.append(h("div", "vb-modal-title", "预览 · " + info.name), btn("关闭", "btn sm ghost", close));
+          const body = h("div", "vb-modal-body");
+          body.append(
+            kvBox([
+              ["名称", info.name],
+              ["provider id", info.id],
+              ["来源", info.builtin ? "pi 内置 provider" : "models.json 自定义"],
+              ["baseUrl", info.baseUrl || "（无）"],
+              ["模型", info.count ? info.count + " 个（" + info.modelLine + "）" : "内置模型定义"],
+              ["密钥", info.badge.text],
+            ]),
+          );
+          if (info.builtin)
+            body.append(h("div", "vb-note", "内置 provider：模型定义由 pi 自带，导入只会把 API key 写进 auth.json。"));
+          body.append(h("div", "vb-note", "卡片载荷（明文预览）"));
+          body.append(h("pre", "json", JSON.stringify(payload, null, 2)));
+          const foot = h("div", "vb-modal-foot");
+          if (entry.mine) {
+            foot.append(h("span", "vb-note", "这是你发出的卡片（只能预览）"), h("span", "grow"));
+            foot.append(btn("关闭", "btn primary", close));
+          } else {
+            foot.append(h("span", "grow"), btn("关闭", "btn sm ghost", close));
+            foot.append(
+              btn("导入配置", "btn primary", () => {
+                ui.modal = { type: "import", entryId: entry.id, importId: defaultImportId(payload), overwrite: false };
+                renderModal();
+              }),
+            );
+          }
+          modal.append(head, body, foot);
+          return modal;
+        }
+
+        function importModalB(m) {
+          const entry = state.chat.find((x) => x.id === m.entryId);
+          if (!entry) {
+            ui.modal = null;
+            return h("div");
+          }
+          const payload = entry.payload;
+          const info = cardInfo(payload);
+          const builtin = payload.source.kind === "builtin";
+          const origId = payload.provider.id;
+          const close = () => {
+            ui.modal = null;
+            renderModal();
+          };
+          const modal = h("div", "vb-modal");
+          const head = h("div", "vb-modal-head");
+          head.append(h("div", "vb-modal-title", "导入配置 · " + info.name), btn("关闭", "btn sm ghost", close));
+          const body = h("div", "vb-modal-body");
+          body.append(
+            kvBox([
+              ["来源", info.builtin ? "pi 内置 provider" : "models.json 自定义"],
+              ["baseUrl", info.baseUrl || "（无）"],
+              ["模型", info.count ? info.count + " 个" : "内置模型定义"],
+              ["密钥", info.badge.text],
+            ]),
+          );
+          body.append(h("div", "vb-sec", "写入的 provider id" + (builtin ? "（内置 provider，不可改）" : "（可改）")));
+          const input = document.createElement("input");
+          input.className = "vb-input mono";
+          input.value = m.importId;
+          input.readOnly = builtin;
+          input.oninput = () => {
+            m.importId = input.value;
+            refresh();
+          };
+          body.append(input);
+          const slot = h("div", "");
+          body.append(slot);
+
+          const confirmBtn = btn(builtin ? "写入 auth.json" : "确认导入", "btn primary", () => {
+            const finalId = builtin ? origId : input.value.trim();
+            if (!finalId) return;
+            const res = applyImport(payload, finalId, builtin ? true : m.overwrite);
+            ui.modal = null;
+            toast("已导入 " + res.id + " → " + res.target);
+            paintLeft();
+            paintChat();
+            renderModal();
+          });
+          function refresh() {
+            const id = input.value.trim();
+            const st = conflictState(payload, id, m.overwrite);
+            slot.replaceChildren();
+            if (builtin) {
+              slot.append(
+                h(
+                  "div",
+                  "vb-warn info",
+                  "内置 provider：id 不可改，导入将写入本机 auth.json" +
+                    (st.exists ? "；本机已存该 provider 的 API key，会被覆盖。" : "。"),
+                ),
+              );
+            } else if (!id) {
+              slot.append(h("div", "vb-warn", "provider id 不能为空"));
+            } else if (st.exists) {
+              if (m.overwrite) {
+                slot.append(h("div", "vb-warn", "将覆盖本机已有的「" + id + "」配置。"));
+                if (!payload.key.included && payload.key.mode !== "env") {
+                  slot.append(h("div", "vb-note", "卡片没附带 API key：覆盖时保留本机原有的 key。"));
+                } else if (payload.key.included) {
+                  slot.append(h("div", "vb-note", "卡片附带明文 key：本机原来的 API key 会被卡片里的覆盖。"));
+                }
+              } else {
+                slot.append(h("div", "vb-warn", "本机已有同名 provider「" + id + "」：改个 id，或勾选覆盖。"));
+              }
+              const ow = h("label", "vb-ow");
+              const ocb = document.createElement("input");
+              ocb.type = "checkbox";
+              ocb.checked = m.overwrite;
+              ocb.onchange = () => {
+                m.overwrite = ocb.checked;
+                refresh();
+              };
+              ow.append(ocb, h("span", "", "覆盖本机的「" + id + "」配置"));
+              slot.append(ow);
+            } else {
+              m.overwrite = false;
+              slot.append(h("div", "vb-note", "将新增到本机 ~/.pi/agent/models.json。"));
+            }
+            confirmBtn.disabled = !id || (!builtin && st.exists && !m.overwrite);
+          }
+          const foot = h("div", "vb-modal-foot");
+          foot.append(h("span", "grow"), btn("取消", "btn sm ghost", close), confirmBtn);
+          modal.append(head, body, foot);
+          refresh();
+          return modal;
+        }
+
+        paintLeft();
+        paintChat();
+      }
+
+      /* ============================ Variant C：右侧固定侧栏 + 气泡内展开 ============================ */
+
+      function mountC(root) {
+        const ui = {
+          dockId: null,
+          dockSel: new Set(),
+          dockToggle: false,
+          dockResults: null,
+          openEntry: null,
+          openStage: "preview",
+          importId: "",
+          overwrite: false,
+          done: {},
+        };
+        const wrap = h("div", "mock-app");
+        const left = h("section", "pane vc-left");
+        const right = h("section", "pane vc-right");
+        wrap.append(left, right);
+        root.append(wrap);
+
+        function paintLeft() {
+          left.replaceChildren();
+          const head = h("div", "pane-head");
+          head.append(
+            h("div", "", h("div", "pane-title", "登录·凭据"), h("div", "pane-sub", "PI 设置 · 全局与项目")),
+            h("span", "pane-sub", state.providers.length + " 项"),
+          );
+          left.append(head);
+          const list = h("div", "vc-list");
+          for (const p of state.providers) {
+            const row = h("div", "vc-row" + (p.configured ? " on" : ""));
+            const top = h("div", "vc-top");
+            const name = h("div", "vc-name");
+            name.append(h("span", "vc-nm", p.name));
+            if (p.id && p.id !== p.name) name.append(h("span", "vc-id", p.id));
+            if (p.pill) name.append(h("span", "pill info", p.pill));
+            if (p.kind === "builtin") name.append(h("span", "pill dim", "内置"));
+            if (p.kind === "oauth") name.append(h("span", "pill dim", "OAuth"));
+            if (p.kind === "env") name.append(h("span", "pill dim", "环境变量"));
+            top.append(name, h("span", "vc-status" + (p.configured ? " ok" : ""), p.statusText || "未配置"));
+            row.append(top);
+            const acts = h("div", "vc-acts");
+            if (canShare(p)) {
+              acts.append(
+                btn("分享", "btn sm", () => {
+                  if (ui.dockId === p.id) {
+                    ui.dockId = null;
+                  } else {
+                    ui.dockId = p.id;
+                    ui.dockSel = new Set();
+                    ui.dockToggle = false;
+                    ui.dockResults = null;
+                  }
+                  paintDock();
+                }),
+              );
+            }
+            if (p.kind === "custom") {
+              acts.append(btn("编辑", "btn sm ghost", () => toast("原型：编辑（略）")));
+              acts.append(btn("删除", "btn sm danger", () => toast("原型：删除（略）")));
+            } else if (p.kind === "builtin") {
+              acts.append(btn("填 API key", "btn sm ghost", () => toast("原型：填 API key（略）")));
+              acts.append(btn("登出", "btn sm ghost", () => toast("原型：登出（略）")));
+            } else if (p.kind === "oauth") {
+              acts.append(btn("OAuth 登录", "btn sm", () => toast("原型：OAuth 登录（略）")));
+              acts.append(btn("登出", "btn sm ghost", () => toast("原型：登出（略）")));
+            } else if (p.kind === "env") {
+              acts.append(h("span", "pane-sub", "仅环境变量，不可分享"));
+            }
+            if (p.baseUrl) acts.append(h("span", "vc-url mono", p.baseUrl));
+            row.append(acts);
+            list.append(row);
+          }
+          left.append(list);
+        }
+
+        const chatHead = h("div", "pane-head");
+        chatHead.append(
+          h("div", "", h("div", "pane-title", "内网通"), h("div", "pane-sub", "李工 / 王敏 / 张强 · 模拟对话")),
+          h("span", "pane-sub", "点「预览」在气泡内展开；再点「导入」气泡内确认"),
+        );
+        const msgsBox = h("div", "vc-msgs");
+        right.append(chatHead, msgsBox);
+
+        function paintChat() {
+          msgsBox.replaceChildren();
+          for (const e of state.chat) msgsBox.append(msgC(e));
+        }
+
+        function msgC(e) {
+          const info = cardInfo(e.payload);
+          const wrapEl = h("div", "vc-msg" + (e.mine ? " mine" : ""));
+          const meta = h("div", "vc-meta");
+          meta.append(h("span", "", e.from), h("span", "", e.at));
+          if (e.mine && e.toLabel) meta.append(h("span", "vc-to", "→ " + e.toLabel));
+          wrapEl.append(meta);
+          const card = h("div", "vc-card");
+          const title = h("div", "vc-card-title");
+          title.append(h("span", "vc-card-name", info.name));
+          if (info.id !== info.name) title.append(h("span", "vc-card-id mono", info.id));
+          if (info.builtin) title.append(h("span", "pill dim", "内置"));
+          title.append(h("span", "sc-badge " + info.badge.cls, info.badge.text));
+          card.append(title);
+          card.append(h("div", "vc-card-url mono", info.baseUrl || "（无 baseUrl）"));
+          card.append(h("div", "vc-card-models", info.count + " 个模型 · " + info.modelLine));
+
+          const open = ui.openEntry === e.id;
+          const foot = h("div", "vc-card-foot");
+          foot.append(
+            btn(open ? "收起" : "预览", "btn sm", () => {
+              if (open) {
+                ui.openEntry = null;
+                paintChat();
+                return;
+              }
+              ui.openEntry = e.id;
+              ui.openStage = "preview";
+              paintChat();
+            }),
+          );
+          card.append(foot);
+          if (ui.done[e.id]) {
+            card.append(h("div", "vc-done", "已导入为「" + ui.done[e.id].id + "」→ " + ui.done[e.id].target));
+          }
+          if (open) {
+            const fold = h("div", "vc-fold");
+            if (ui.openStage === "preview") {
+              fold.append(h("div", "vc-fold-head", "卡片载荷（明文预览）"));
+              fold.append(h("pre", "json vc-json", JSON.stringify(e.payload, null, 2)));
+              const f = h("div", "vc-fold-foot");
+              f.append(h("span", "grow"));
+              if (!e.mine) {
+                f.append(
+                  btn("导入此配置", "btn sm primary", () => {
+                    ui.openStage = "import";
+                    ui.importId = defaultImportId(e.payload);
+                    ui.overwrite = false;
+                    paintChat();
+                  }),
+                );
+              } else {
+                f.append(h("span", "vc-note", "你发出的卡片（只能预览）"));
+              }
+              fold.append(f);
+            } else {
+              fold.append(buildInlineImportC(e));
+            }
+            card.append(fold);
+          }
+          wrapEl.append(card);
+          return wrapEl;
+        }
+
+        function buildInlineImportC(e) {
+          const payload = e.payload;
+          const builtin = payload.source.kind === "builtin";
+          const origId = payload.provider.id;
+          const box = h("div", "");
+          box.append(h("div", "vc-fold-head", "导入确认 · 写入的 provider id" + (builtin ? "（不可改）" : "（可改）")));
+          const input = document.createElement("input");
+          input.className = "vc-input mono";
+          input.value = ui.importId;
+          input.readOnly = builtin;
+          input.oninput = () => {
+            ui.importId = input.value;
+            refresh();
+          };
+          box.append(input);
+          const slot = h("div", "");
+          box.append(slot);
+          const row = h("div", "vc-fold-foot");
+          const confirmBtn = btn(builtin ? "写入 auth.json" : "确认导入", "btn sm primary", () => {
+            const finalId = builtin ? origId : input.value.trim();
+            if (!finalId) return;
+            const res = applyImport(payload, finalId, builtin ? true : ui.overwrite);
+            ui.done[e.id] = { id: res.id, target: res.target };
+            ui.openEntry = null;
+            toast("已导入 " + res.id + " → " + res.target);
+            paintLeft();
+            paintChat();
+          });
+          function refresh() {
+            const id = input.value.trim();
+            const st = conflictState(payload, id, ui.overwrite);
+            slot.replaceChildren();
+            if (builtin) {
+              slot.append(
+                h(
+                  "div",
+                  "vc-warn info",
+                  "内置 provider：id 不可改，导入写入本机 auth.json" +
+                    (st.exists ? "；本机已存 API key，会被覆盖。" : "。"),
+                ),
+              );
+            } else if (!id) {
+              slot.append(h("div", "vc-warn", "provider id 不能为空"));
+            } else if (st.exists) {
+              if (ui.overwrite) {
+                slot.append(h("div", "vc-warn", "将覆盖本机已有的「" + id + "」配置。"));
+                if (!payload.key.included && payload.key.mode !== "env") {
+                  slot.append(h("div", "vc-note", "卡片没附带 API key：覆盖时保留本机原有的 key。"));
+                } else if (payload.key.included) {
+                  slot.append(h("div", "vc-note", "卡片附带明文 key：本机原来的 key 会被卡片里的覆盖。"));
+                }
+              } else {
+                slot.append(h("div", "vc-warn", "本机已有同名 provider「" + id + "」：改个 id，或勾选覆盖。"));
+              }
+              const ow = h("label", "vc-ow");
+              const ocb = document.createElement("input");
+              ocb.type = "checkbox";
+              ocb.checked = ui.overwrite;
+              ocb.onchange = () => {
+                ui.overwrite = ocb.checked;
+                refresh();
+              };
+              ow.append(ocb, h("span", "", "覆盖本机的「" + id + "」配置"));
+              slot.append(ow);
+            } else {
+              ui.overwrite = false;
+              slot.append(h("div", "vc-note", "将新增到本机 ~/.pi/agent/models.json。"));
+            }
+            confirmBtn.disabled = !id || (!builtin && st.exists && !ui.overwrite);
+          }
+          row.append(
+            h("span", "grow"),
+            btn("返回预览", "btn sm ghost", () => {
+              ui.openStage = "preview";
+              paintChat();
+            }),
+            confirmBtn,
+          );
+          box.append(row);
+          refresh();
+          return box;
+        }
+
+        function paintDock() {
+          const old = document.querySelector(".vc-dock");
+          if (old) old.remove();
+          if (!ui.dockId) return;
+          const p = state.providers.find((x) => x.id === ui.dockId);
+          if (!p) {
+            ui.dockId = null;
+            return;
+          }
+          const kc = keyControls(p);
+          const toggleOn = kc.enabled && ui.dockToggle;
+          const dock = h("aside", "vc-dock");
+          const head = h("div", "vc-dock-head");
+          head.append(
+            h("div", "vc-dock-title", "分享配置"),
+            btn("关闭", "btn sm ghost", () => {
+              ui.dockId = null;
+              paintDock();
+            }),
+          );
+          const body = h("div", "vc-dock-body");
+          const sum = h("div", "vc-sum");
+          sum.append(h("b", "", p.name), h("div", "vc-note mono", p.baseUrl || "（无 baseUrl）"));
+          sum.append(
+            h(
+              "div",
+              "vc-note",
+              p.kind === "builtin" ? "内置 provider · 导入只写 auth.json" : (p.models || []).length + " 个模型",
+            ),
+          );
+          body.append(sum);
+
+          const keyRow = h("label", "vc-ow");
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = toggleOn;
+          cb.disabled = !kc.enabled;
+          cb.onchange = () => {
+            ui.dockToggle = cb.checked;
+            paintDock();
+          };
+          keyRow.append(cb, h("span", "", kc.label));
+          body.append(keyRow);
+          body.append(
+            h(
+              "div",
+              "vc-note" + (kc.required && !toggleOn ? " warn" : ""),
+              !kc.enabled ? kc.hint : toggleOn ? kc.hintOn : kc.hintOff,
+            ),
+          );
+
+          body.append(h("div", "vc-sec", "好友"));
+          const fr = h("div", "vc-chips");
+          for (const f of FRIENDS) {
+            const on = ui.dockSel.has(f.id);
+            const c = h("button", "vc-chip" + (on ? " on" : ""));
+            c.type = "button";
+            c.append(h("span", "", f.name), f.online ? null : h("span", "vc-chip-sub", "离线"));
+            c.onclick = () => {
+              if (on) ui.dockSel.delete(f.id);
+              else ui.dockSel.add(f.id);
+              paintDock();
+            };
+            fr.append(c);
+          }
+          body.append(fr);
+          body.append(h("div", "vc-sec", "群聊"));
+          const gr = h("div", "vc-chips");
+          for (const g of GROUPS) {
+            const on = ui.dockSel.has(g.id);
+            const c = h("button", "vc-chip" + (on ? " on" : ""));
+            c.type = "button";
+            c.append(h("span", "", g.name), h("span", "vc-chip-sub", g.host));
+            c.onclick = () => {
+              if (on) ui.dockSel.delete(g.id);
+              else ui.dockSel.add(g.id);
+              paintDock();
+            };
+            gr.append(c);
+          }
+          body.append(gr);
+
+          if (ui.dockResults) {
+            const res = h("div", "vc-results");
+            res.append(h("div", "vc-sec", "发送结果"));
+            for (const r of ui.dockResults) {
+              res.append(h("div", "vc-res", h("span", "", r.name), h("span", r.ok ? "ok" : "warn", r.text)));
+            }
+            body.append(res);
+          }
+
+          const foot = h("div", "vc-dock-foot");
+          foot.append(h("span", "vc-note", ui.dockSel.size ? "已选 " + ui.dockSel.size + " 个" : "还没选接收人"));
+          foot.append(h("span", "grow"));
+          const sendDisabled = ui.dockSel.size === 0 || (p.kind === "builtin" && !toggleOn);
+          const send = btn("发送", "btn primary", () => {
+            if (sendDisabled) return;
+            ui.dockResults = pushSent(p, toggleOn, [...ui.dockSel]);
+            ui.dockSel = new Set();
+            toast("已发出模型配置卡片");
+            paintChat();
+            paintDock();
+          });
+          send.disabled = sendDisabled;
+          foot.append(send);
+          dock.append(head, body, foot);
+          root.append(dock);
+        }
+
+        paintLeft();
+        paintChat();
+      }
+
+      /* ============================ 切换器 ============================ */
+
+      const VARIANTS = {
+        A: {
+          short: "行内展开 + 检查器侧栏",
+          desc: "选人在 provider 行下方就地展开（不弹窗）；卡片预览与导入在聊天右侧的检查器侧栏里完成。",
+        },
+        B: {
+          short: "居中弹窗向导",
+          desc: "选人面板、预览、导入确认都是居中的弹窗 / 向导，贴近现有「分享会话」的弹层。",
+        },
+        C: {
+          short: "右侧固定侧栏 + 气泡内展开",
+          desc: "分享走固定右侧栏；卡片在聊天气泡内就地展开明文预览与导入确认，不弹窗、不跳层。",
+        },
+      };
+
+      function pickVariant() {
+        try {
+          const v = new URLSearchParams(location.search).get("variant");
+          if (v && VARIANTS[v.toUpperCase()]) return v.toUpperCase();
+        } catch (e) {}
+        const hsh = (location.hash || "").replace(/^#/, "").toUpperCase();
+        if (VARIANTS[hsh]) return hsh;
+        return "A";
+      }
+
+      function setVariant(v) {
+        state.variant = v;
+        try {
+          history.replaceState(null, "", location.pathname + "?variant=" + v + location.hash);
+        } catch (e) {}
+        mountVariant();
+      }
+
+      function mountVariant() {
+        const root = document.getElementById("root");
+        root.replaceChildren();
+        const v = state.variant;
+        const desc = document.getElementById("protoDesc");
+        desc.replaceChildren();
+        desc.append(
+          h("b", "", "方案 " + v),
+          document.createTextNode(" — " + VARIANTS[v].short + "：" + VARIANTS[v].desc),
+        );
+        const lbl = document.getElementById("switchLbl");
+        lbl.replaceChildren(h("b", "", v), document.createTextNode(" · " + VARIANTS[v].short));
+        if (v === "A") mountA(root);
+        else if (v === "B") mountB(root);
+        else mountC(root);
+      }
+
+      function cycleVariant(dir) {
+        const keys = ["A", "B", "C"];
+        const i = keys.indexOf(state.variant);
+        setVariant(keys[(i + dir + keys.length) % keys.length]);
+      }
+
+      document.getElementById("prevV").onclick = () => cycleVariant(-1);
+      document.getElementById("nextV").onclick = () => cycleVariant(1);
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+        const t = ev.target;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        ev.preventDefault();
+        cycleVariant(ev.key === "ArrowRight" ? 1 : -1);
+      });
+
+      state.variant = pickVariant();
+      try {
+        history.replaceState(null, "", location.pathname + "?variant=" + state.variant);
+      } catch (e) {}
+      mountVariant();
+    </script>
+  </body>
+</html>
