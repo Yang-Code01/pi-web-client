@@ -363,6 +363,14 @@ html[data-ui="mac"] :is(.modal, .pbox) {
   border-radius: 12px;
   animation: mac-window-in 460ms var(--mac-spring) backwards;
 }
+/* 源点缩放开关打开时：内网通 .modal 也从触发按钮展开（变量直接写在 .modal 自己身上；.pbox 保持原版）。 */
+html[data-ui="mac"][data-dialog-zoom="1"] .modal {
+  transform-origin: 50% 50%;
+  animation: mac-window-src-in 320ms var(--mac-ease) backwards;
+}
+html[data-ui="mac"] .modal.win-flip-prep-self {
+  animation: none !important;
+}
 html[data-ui="mac"] .emoji-panel {
   border-radius: 12px;
   animation: mac-menu-in 260ms var(--mac-spring) backwards;

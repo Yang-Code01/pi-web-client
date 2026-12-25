@@ -4695,6 +4695,12 @@ export const en: Dict = {
   "项目设置有 {p1} 处未保存": "{p1} unsaved project change(s)",
   "：{p1}": ": {p1}",
   上次出错: "Last attempt failed",
+  弹窗从触发按钮弹出: "Open dialogs from the trigger button",
+  "默认关。开启后打开弹窗从点击的按钮处缩放展开、关闭缩回按钮；关闭时保持从上方落下的原版动效":
+    "Off by default. When on, dialogs scale open from the button you clicked and shrink back to it on close. When off, dialogs keep the original drop-down motion.",
+  弹窗缩放动效: "Dialog zoom motion",
+  从触发按钮弹出与缩回: "Scale out from and back into the trigger",
+  原版下落入场: "Original drop-down entrance",
   会话与侧栏的摆法: "How sessions and sidebars are arranged",
   "会话列表、对话与侧栏怎么摆；灰的几种还没做好":
     "How the session list, chat and sidebars are arranged; greyed ones aren't ready yet",

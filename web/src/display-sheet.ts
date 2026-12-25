@@ -22,12 +22,14 @@ import {
   SIZE_MAX,
   SIZE_MIN,
 } from "./prefs.ts";
-import { activeLayout, type LayoutId, LAYOUTS, layoutSupported } from "./layout.ts";
+import { activeLayout, LAYOUTS } from "./layout.ts";
 import { createEl as el } from "./chat.ts";
 import { errText, type Lang, LANGS, tr } from "./i18n/index.ts";
 import { accentFor, type AccentTone, type ThemeId, themeInfo, type ThemeInfo, THEMES } from "./theme.ts";
 import { type ConsolePeek, PEEK_MIN_PX, peekFor } from "./console-peek.ts";
 import { stCards, stRow, stSection, stSwitch } from "./st-kit.ts";
+import { dialogZoomCard } from "./dialog-zoom-setting.ts";
+import { mountDisplayLayoutPane } from "./display-layout-pane.ts";
 import { githubFeature } from "./github-settings.ts";
 import { attachWindowGeom, resetAllWindowGeom, resetOpenWindowGeom } from "./dialoggeom.ts";
 import { openSysmanage } from "./sysmanage.ts";
@@ -79,38 +81,6 @@ export const SIZE_SNAP = 0.012;
 
 /** 值 → 轨道位置 0..1（两端夹住，浮点误差不会把填充画到轨外）。 */
 export const sizePct = (v: number): number => Math.min(1, Math.max(0, (v - SIZE_MIN) / (SIZE_MAX - SIZE_MIN)));
-
-/**
- * 设置里每颗布局 chip 的那张小示意图（46×30，纯 CSS 画的块）。不引图片：设置面板要能离线
- * 打开，也不想为四张缩略图多一条资源路径。画的是「行 / 列怎么摆」，不追求像素级复刻。
- */
-export function layoutDemo(id: LayoutId): HTMLElement {
-  const box = el("span", `layout-demo layout-${id}`);
-  box.setAttribute("aria-hidden", "true");
-  const bar = (cls: string, cells = 0): HTMLElement => {
-    const node = el("span", cls);
-    for (let i = 0; i < cells; i += 1) node.append(el("span", "ld-cell"));
-    box.append(node);
-    return node;
-  };
-  bar("ld-top");
-  if (id === "a") {
-    bar("ld-row ld-row-tabs", 3);
-    bar("ld-row ld-row-chips", 4);
-    bar("ld-body");
-  } else if (id === "b") {
-    bar("ld-row ld-row-one", 4);
-    bar("ld-body");
-  } else if (id === "c") {
-    bar("ld-rail", 3);
-    bar("ld-body-wide");
-  } else {
-    bar("ld-icons", 4);
-    for (let i = 0; i < 3; i += 1) box.append(el("span", "ld-line"));
-    bar("ld-body-wide");
-  }
-  return box;
-}
 
 /**
  * 强调色只有 macOS 那一排八色（palette.ts，D353）：keys 是稳定 id，持久化在 `pi.prefs.macAccent` 里，
@@ -563,6 +533,7 @@ export class DisplaySheet {
         settingsTab: this.host.prefs.settingsTab,
         wsExpanded: this.host.prefs.wsExpanded,
         wsLiveFolded: this.host.prefs.wsLiveFolded,
+        dialogZoom: this.host.prefs.dialogZoom,
       };
       savePrefs(this.host.prefs);
       this.host.applyPrefs();
@@ -879,45 +850,11 @@ export class DisplaySheet {
     keysRow.classList.add("wide");
     themePanel.append(keysRow);
 
-    // #97：工作区布局。四颗 chip 各带一张 CSS 画的小示意图（不引图片：设置面板要能离线打开，
-    // 一张 png 就得多一条资源路径）。这一票只点亮 A，其余三颗置灰 + 悬停说明「下一步补上」——
-    // 画不出来的壳让人点进去只会看到「什么都没变」，那比置灰更让人困惑。
     const layoutPanel = section("layout");
-    const layoutChips = el("div", "chips layout-chips");
-    const shown = activeLayout(this.host.prefs);
-    for (const { id, label } of LAYOUTS) {
-      const supported = layoutSupported(id);
-      const chip = el("button", `chip layout-chip${shown === id ? " on" : ""}${supported ? "" : " off"}`);
-      chip.dataset.layout = id;
-      chip.append(layoutDemo(id), el("span", "layout-chip-label", tr(label)));
-      if (supported) {
-        chip.title = tr(label);
-        chip.onclick = () => {
-          this.host.prefs = { ...this.host.prefs, layout: id };
-          savePrefs(this.host.prefs);
-          // #98：applyPrefs → paintLayout → paintShell，浮层 / 竖列 / 色点条 / 横栏一次全摆好。
-          this.host.applyPrefs();
-          for (const other of layoutChips.querySelectorAll(".chip")) other.classList.toggle("on", other === chip);
-        };
-      } else {
-        // 真 disabled（不只是 aria-disabled）：键盘也进不去、点了不冒事件，省得在半成品上留个洞。
-        chip.disabled = true;
-        chip.title = tr("{p1}：下一步补上", { p1: tr(label) });
-        chip.setAttribute("aria-label", chip.title);
-      }
-      layoutChips.append(chip);
-    }
-    const layoutRow = stRow(tr("工作区布局"), tr("会话列表、对话与侧栏怎么摆；灰的几种还没做好"), layoutChips);
-    layoutRow.classList.add("wide");
-    layoutPanel.append(layoutRow);
-
-    // #123：标签行的名额。名额存在桥端（`ws.tabs`），不进 `pi.prefs` ——
-    // 换浏览器打开还是同一个 N。改完即发，不等「确定」。
-    this.wsPane = el("div", "ws-tabs-pane");
-    const wsRow = stRow(tr("标签行"), tr("存在桥上：换浏览器打开还是同一套"), this.wsPane);
-    wsRow.classList.add("wide");
-    layoutPanel.append(wsRow);
-    this.paintWsTabsPane();
+    this.wsPane = mountDisplayLayoutPane(layoutPanel, this.host, {
+      paintWsTabs: () => this.paintWsTabsPane(),
+      paintLookCards: () => this.paintLookCards(),
+    });
 
     // #291：预览 + 开关墙。预览是「点一下就能关掉」的那张画，开关墙是找不到按钮时的兜底；
     // 两处写的是同一份 `chrome`，都走 `ui.set`，等桥的广播回来再重画。
@@ -1013,7 +950,10 @@ export class DisplaySheet {
               { label: tr("强调色"), value: `${tr(accent)} · ${tr(tone)}`, sub: tr("按钮与选中项") },
             ]
           : sec === "layout"
-            ? [{ label: tr("工作区布局"), value: tr(layout), sub: tr("会话与侧栏的摆法") }]
+            ? [
+                { label: tr("工作区布局"), value: tr(layout), sub: tr("会话与侧栏的摆法") },
+                dialogZoomCard(this.host.prefs),
+              ]
             : [];
     const cards = stCards(items);
     cards.dataset.role = "look-cards";

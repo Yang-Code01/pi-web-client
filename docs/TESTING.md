@@ -6,6 +6,8 @@
 
 下面这些是单独的用例，按需单跑：
 
+- `node --experimental-strip-types web/tests/win-motion-unit.mjs`：弹窗源点缩放的位移 / 缩放比 / 偏差修正纯函数单测。
+- `node probes/win-zoom-from-source.mjs`（需 Playwright）：Dialog 从触发按钮缩放展开与关闭缩回的探针（esbuild 打真 `modal.ts` + 真 CSS 在真 Chromium 里量第 0 帧中心、退场 to 帧、150% 字号、reduced-motion，不需 build 也不起 bridge）。
 - `node bridge/tests/github-native-catalog.mjs`：模拟 GitHub Copilot 目录，验证协议、能力、`policy=enabled` 放宽、并发去重、下架与离线回退，不使用真实账号。
 
 ```bash

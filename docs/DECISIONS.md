@@ -12353,3 +12353,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `bridge/tests/session-image-ui.mjs` 新增「桥换代后新发图片 URL 不复用上一代缓存键 / 画的是新图（29px 宽）」（修复前 `FAIL …渲染 1px`、修复后 ok）；重跑 `PW_PATH=E:/npm-global/node_modules/playwright/index.mjs node bridge/tests/session-image-ui.mjs` 全部通过；另跑 `session-image.mjs` / `session-image-unit.mjs` / `typecheck`。
 
+## D632 Dialog「从触发按钮缩放展开 / 关闭缩回按钮」（Zoom from source，默认关 + 工作区开关）
+
+**问题。** 用户希望项目的弹出 Dialog 有统一、像 macOS 那样的缩放。做了 5 方案对比原型（`prototype/dialog-motion` 分支），用户选定 **D（从触发按钮长出）**，随后明确：**作为新增功能默认关闭，开关放在 设置 → 外观 → 工作区**。两轴评审（PR #1134）后修掉默认态副作用与源点记忆问题。
+
+**决定。**
+- **偏好与开关**：`Prefs.dialogZoom`（boolean，**默认 `false`**，存 `pi.prefs`）。开关行「弹窗从触发按钮弹出」在 设置 → 外观 → 工作区（`dialog-zoom-setting.ts` / `display-layout-pane.ts`），子页顶部卡片显示「弹窗缩放动效：开 / 关」。「恢复默认」不重置它。
+- **开关下发**：`paintDialogZoom(on)`（`theme.ts`）写 `<html data-dialog-zoom="1"|"0">` 并触发已注册的同步回调；`bootTheme()`（主界面与内网通页共用）和 `app.applyPrefs()` 都会调到。
+- **关闭态（默认）= 与 main 完全一致**：CSS 走原名 `mac-window-in` / `mac-window-out` 与 `alert` 的 `mac-menu-in`；`modalshell.close()` 仍立即移除（`retireScrim` 判开关）；`setSourceZoomEnabled(false)` 拆掉全部捕获监听与 MutationObserver，零开销。
+- **开启态 = 源点缩放**：切到新增关键帧 `mac-window-src-in`（320ms `--mac-ease`）与 `mac-window-src-out`（200ms `--mac-ease`）。触发器只认按钮类控件：pointerdown 记录鼠标/触控源；Tab 后 Enter/Space 记录键盘源；其它快捷键清空旧源（走原地 `scale(0.92)` 降级）。
+- **按窗记忆源点**：`WeakMap` 记下每扇窗打开时的源按钮；关闭前重算它的实时位置写回变量，关闭就缩回当初那颗按钮。源按钮已移除/滚出屏幕时退场就地缩小。
+- **特殊壳**：抽屉 `drawer`、右侧抽屉 `side`、`none`、暗场灯箱豁免。内网通仅 `.modal` 在开启态走源点入场（`.pbox` 不走；内网通关层保持即时清层）。`prefers-reduced-motion` 不缩放、不播退场。
+
+**代价 / 可改。** 开启态挂载与关闭各做 1–2 次同步 `getBoundingClientRect()`，换首帧不闪与中心误差 <1px；默认关闭态完全不触发。
+
+**验证。** `probes/win-zoom-from-source.mjs`（默认关闭走 `mac-window-in`/`mac-menu-in` 无变量写入；开启后 10 项几何/按窗源记忆/中途关开关/150% zoom/reduced-motion 断言全过）；根 `npm run typecheck`（7 项）与 `web/tests/win-motion-unit.mjs`。

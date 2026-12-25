@@ -77,6 +77,8 @@ export type Prefs = {
    * `paintRegionScales()` / settings-console.css 那条 `--st-frame`）。没存过＝1.0。
    */
   consoleScale: number;
+  /** 弹窗「从触发按钮缩放展开 / 关闭缩回按钮」动效（默认关）。开关放在 设置 → 外观 → 工作区。 */
+  dialogZoom: boolean;
 };
 
 /** 默认字号只在这里写一份：滑杆刻度 `SIZE_STOPS` 也引用它，改默认值不会漏掉刻度。 */
@@ -102,6 +104,7 @@ export const DEFAULT_PREFS: Prefs = {
   longCardTool: false,
   regionScale: regionScaleDefault(),
   consoleScale: 1,
+  dialogZoom: false,
 };
 
 /**
@@ -205,6 +208,8 @@ export function readPrefs(): Prefs {
       regionScale: prefRegionScale(p?.regionScale),
       // D457：控制台自己那层倍率，同上。
       consoleScale: prefConsoleScale(p?.consoleScale),
+      // 默认关：只有用户显式开过（存过 true）才启用源点缩放入场。
+      dialogZoom: (p as { dialogZoom?: unknown } | null)?.dialogZoom === true,
     };
     // 迁移过的老值当场写回：不然 `pi.prefs` 会永远停在旧 id 上，每开一次都要现算一次。
     if (

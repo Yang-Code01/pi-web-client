@@ -29,11 +29,14 @@
  * 页面上的小块，`dock` 是贴边的窗（预览右栏 / 终端），`paper` 是「登记在案、故意不套 Mac 材质」
  * （表格与幻灯片浮窗永远是浅色纸）。CSS 侧的取值集合必须与这张表一致（`theme-unit.mjs` 会红）。
  */
+import { prepareLeaveZoom, prepareWindowZoom, setSourceZoomEnabled, usesSourceZoom } from "./win-motion.ts";
+import { onDialogZoomChange } from "./theme.ts";
+
 export type SurfaceKind = "window" | "menu" | "toast" | "dock" | "paper";
 export const SURFACE_KINDS: readonly SurfaceKind[] = ["window", "menu", "toast", "dock", "paper"];
 
 export interface SurfaceOpts {
-  /** `window` 的入场：底部抽屉 / 贴右边推进 / alert 形缩放 / 不演。不写就是窗口从上方落下。 */
+  /** `window` 的入场：底部抽屉 / 贴右边推进 / 不演。不写就是「从触发按钮缩放展开」（抽屉与暗场灯箱除外）。 */
   enter?: "drawer" | "side" | "alert" | "none";
   /** 灯箱那种更暗的遮罩（`mac.css` 里 `--mac-scrim` 之外的一档）。 */
   dim?: "dark";
@@ -99,6 +102,7 @@ export function markSurface<T extends HTMLElement>(node: T, kind: SurfaceKind, o
   if (kind === "window") {
     if (opts.dismiss) backdropDismiss.set(node, opts.dismiss);
     installBackdrop();
+    if (sourceZoomSettingOn()) syncWindowZoomObserver();
   }
   return node;
 }
@@ -206,6 +210,36 @@ export function mountOverlay(root: HTMLElement): void {
   overlayHost(root).append(root);
 }
 
+const zoomPrepared = new WeakSet<HTMLElement>();
+
+export function sourceZoomSettingOn(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.dialogZoom === "1";
+}
+
+function shouldZoomWindow(node: HTMLElement): boolean {
+  if (!sourceZoomSettingOn() || node.dataset.macSurface !== "window") return false;
+  const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
+  return usesSourceZoom(node, enter);
+}
+
+function prepareOverlayZoom(root: HTMLElement): void {
+  if (zoomPrepared.has(root) || !shouldZoomWindow(root)) return;
+  zoomPrepared.add(root);
+  prepareWindowZoom(root, { enter: root.dataset.macEnter as SurfaceOpts["enter"] | undefined });
+}
+
+/**
+ * 同步源点缩放开关：只在开关打开时让 win-motion 装上触发器监听与 MutationObserver
+ * （覆盖不走 mountOverlay 直接 append 的窗，在首帧 paint 前的 microtask 里写变量）；
+ * 关闭开关时拆掉全部监听与 Observer，默认关闭态零开销。
+ */
+export function syncWindowZoomObserver(): void {
+  setSourceZoomEnabled(sourceZoomSettingOn(), prepareOverlayZoom);
+}
+
+// 由 theme.ts 的 paintDialogZoom 回调触发（开关切换、bootTheme、跨标签页同步），纯同步无异步 import。
+onDialogZoomChange((on) => setSourceZoomEnabled(on, prepareOverlayZoom));
+
 /**
  * `#app` 上挂着 `zoom: var(--ui-scale)`（外观「字号」）：`getBoundingClientRect()` 量到的是**视觉** px，
  * 而写进 `style.left/top` 的是布局 px，中间差一个缩放。挂进 `#app` 的浮层贴锚点时先除一次。
@@ -222,10 +256,12 @@ export function appZoom(): number {
  *
  * 判断主题看 `html[data-ui]` 而不是传给各模块的 prefs：动画是 CSS 按这个属性挑的，
  * 两边用同一个开关才不会出现「JS 以为在演、CSS 不认」的一帧空白。
+ * 加 `.mac-leaving` 之前先重算一次源点（按钮还在原位就缩回按钮，已消失则就地缩小淡出）。
  */
 export function startLeaving(node: HTMLElement): boolean {
   if (document.documentElement.dataset.ui !== "mac") return false;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (shouldZoomWindow(node)) prepareLeaveZoom(node);
   node.classList.add("mac-leaving");
   node.inert = true;
   return true;

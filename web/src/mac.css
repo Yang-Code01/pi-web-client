@@ -579,8 +579,7 @@ html[data-ui="mac"] [data-mac-surface="window"] > :first-child {
   animation: mac-window-in 460ms var(--mac-spring) backwards;
   transform-origin: 50% 0;
 }
-/* 入场换档：底部抽屉（手机上非居中的 sheet）/ 右侧抽屉（随手问）/ alert（两三选项的小弹窗：
-   缩放淡入才像「问一句」，但形体仍是 14px 的窗）。 */
+/* 入场换档：底部抽屉 / 右侧抽屉 / alert（小确认框）默认各走原动画。 */
 html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="drawer"] > :first-child {
   animation-name: mac-drawer-in;
   transform-origin: 50% 100%;
@@ -595,7 +594,22 @@ html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="alert"] > :first
   animation: mac-menu-in 300ms var(--mac-spring) backwards;
   transform-origin: 50% 50%;
 }
+/* 弹窗「从触发处缩放展开」开关（默认关）：只在 设置 → 外观 → 工作区 打开后挂 data-dialog-zoom="1"。
+   开启时窗口与 alert 改走源点缩放关键帧；抽屉 / 侧边推进 / 暗场灯箱规则在后面或同优先级保持原样。 */
+html[data-ui="mac"][data-dialog-zoom="1"]
+  [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
+    [data-mac-enter="none"]
+  ):not([data-mac-dim="dark"])
+  > :first-child {
+  animation: mac-window-src-in 320ms var(--mac-ease) backwards;
+  transform-origin: 50% 50%;
+}
 html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="none"] > :first-child {
+  animation: none !important;
+}
+/* 源点缩放的准备态：modal.ts 在首帧前写好 --win-tx/ty/s 前先摘掉动画，写完再放开，不闪不跳。
+   放在上面几条 enter 规则之后、类选择器多一级，不加 !important 就能盖住。 */
+html[data-ui="mac"] [data-mac-surface="window"].win-flip-prep > :first-child {
   animation: none !important;
 }
 /* 拖过顶栏的窗（D536）打开在记住的位置上，这时再播「从顶上下落 / 从边上推进」就自相矛盾了 ——
@@ -767,7 +781,13 @@ html[data-ui="mac"] .mac-leaving {
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > :first-child {
   animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
-/* 灯箱的根自己就是 `.mac-leaving`（它不套在别的遮罩里），图跟着一起收。 */
+html[data-ui="mac"][data-dialog-zoom="1"]
+  [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
+    [data-mac-enter="none"]
+  ):not([data-mac-dim="dark"]):not(.win-flip-prep).mac-leaving
+  > :first-child {
+  animation: mac-window-src-out 200ms var(--mac-ease) forwards !important;
+}
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > .image-view-img {
   animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
