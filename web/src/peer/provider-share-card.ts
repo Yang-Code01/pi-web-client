@@ -83,9 +83,18 @@ function keyBadge(payload: ProviderSharePayload): { cls: string; text: string } 
 }
 
 function metaLine(payload: ProviderSharePayload): string {
-  const count = payload.provider.models.length;
-  const models = payload.builtin ? tr("内置 provider · 模型定义由 pi 自带") : tr("{p1} 个模型", { p1: String(count) });
-  return `${models} · ${keyBadge(payload).text}`;
+  const models = payload.provider.models;
+  const modelText = payload.builtin
+    ? tr("内置 provider · 模型定义由 pi 自带")
+    : `${tr("{p1} 个模型", { p1: String(models.length) })}${
+        models.length
+          ? ` · ${models
+              .slice(0, 2)
+              .map((m) => m.id)
+              .join(tr("、"))}`
+          : ""
+      }`;
+  return `${modelText} · ${keyBadge(payload).text}`;
 }
 
 function kvRow(k: string, v: string): HTMLElement {
@@ -136,7 +145,9 @@ export function providerShareCard(
   const ico = h("div", "scard-ico");
   ico.append(ic("cards"));
   const main = h("div", "scard-main");
-  main.append(h("div", "scard-title", providerName(payload)));
+  const title = h("div", "scard-title");
+  title.append(providerName(payload), h("span", "psc-id", payload.provider.id));
+  main.append(title);
   const tags = h("div", "scard-tags");
   tags.append(
     h("span", "nchip", tr("模型配置")),
@@ -182,6 +193,10 @@ function showPreview(e: ProviderShareEntry, t: ProviderShareThread, mine: boolea
   if (payload.builtin) {
     dialog.body.append(
       h("div", "psc-note", tr("内置 provider：模型定义由 pi 自带，导入只会把 API key 写进 auth.json。")),
+    );
+  } else {
+    dialog.body.append(
+      h("div", "psc-note", tr("定义里的 headers 等额外字段会原样带出（headers 可能包含其他令牌），导入前请确认。")),
     );
   }
   dialog.body.append(

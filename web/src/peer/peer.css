@@ -5280,6 +5280,11 @@ label.group-row {
   color: var(--accent);
   border-color: var(--accent-dim);
 }
+.psc-id {
+  margin-left: 6px;
+  color: var(--dim);
+  font: 11px var(--mono);
+}
 .psc-url {
   padding: 0 12px 3px;
   color: var(--dim);
@@ -5295,7 +5300,8 @@ label.group-row {
 .modal.psc-import {
   width: min(700px, calc(var(--vw1) * 92));
 }
-.modal footer .grow {
+.modal.psc-peek footer .grow,
+.modal.psc-import footer .grow {
   flex: 1;
 }
 .psc-body {

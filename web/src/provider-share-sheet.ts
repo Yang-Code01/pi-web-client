@@ -7,6 +7,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
+import { mergePeerPeople, peerDisabledReason, peerJson, type PeerContact, type PeerView } from "./peer-directory.ts";
 
 export interface ProviderShareSource {
   id: string;
@@ -16,6 +17,7 @@ export interface ProviderShareSource {
   baseUrl?: string | null;
   modelCount?: number;
   shareKey?: { mode: "none" | "env" | "command" | "literal"; ref?: string; source: "models" | "auth" };
+  extraKeys?: string[];
 }
 
 export interface ProviderShareSheetHost {
@@ -36,78 +38,11 @@ interface SendRecipientResult {
   error?: string;
 }
 
-interface PeerView {
-  enabled: boolean;
-  running: boolean;
-  reason?: string;
-  status?: { nodeId?: string; online?: { nodeId: string; nickname?: string; hostname?: string }[] } | null;
-}
-
-interface PeerContact {
-  nodeId: string;
-  nickname?: string;
-  hostname?: string;
-  online?: boolean;
-}
-
 interface PeerGroupRow {
   id: string;
   name: string;
   members?: unknown[];
   left?: boolean;
-}
-
-async function httpJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-  return data;
-}
-
-function firstText(...values: (string | undefined | null)[]): string {
-  for (const v of values) if (typeof v === "string" && v) return v;
-  return "";
-}
-
-function addContactFriend(
-  people: Map<string, Recipient>,
-  c: PeerContact,
-  me: string | undefined,
-  online: Map<string, { nodeId: string; nickname?: string; hostname?: string }>,
-): void {
-  if (!c.nodeId || c.nodeId === me) return;
-  people.set(c.nodeId, {
-    id: c.nodeId,
-    name: firstText(c.nickname, c.hostname, c.nodeId),
-    host: c.hostname ?? "",
-    kind: "friend",
-    online: c.online === true || online.has(c.nodeId),
-  });
-}
-
-function addOnlineFriend(
-  people: Map<string, Recipient>,
-  id: string,
-  p: { nodeId: string; nickname?: string; hostname?: string },
-  me: string | undefined,
-): void {
-  if (id === me) return;
-  people.set(id, {
-    id,
-    name: firstText(p.nickname, p.hostname, id),
-    host: p.hostname ?? "",
-    kind: "friend",
-    online: true,
-  });
-}
-
-function mergeFriends(view: PeerView, contacts: PeerContact[]): Recipient[] {
-  const me = view.status?.nodeId;
-  const online = new Map((view.status?.online ?? []).map((p) => [p.nodeId, p]));
-  const people = new Map<string, Recipient>();
-  for (const c of contacts) addContactFriend(people, c, me, online);
-  for (const [id, p] of online) addOnlineFriend(people, id, p, me);
-  return [...people.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name, "zh"));
 }
 
 function mergeGroups(rows: PeerGroupRow[]): Recipient[] {
@@ -214,16 +149,21 @@ export class ProviderShareSheet {
     this.errorKind = "load";
     this.render();
     try {
-      const view = await httpJson<PeerView>("/api/peer");
-      if (!view.enabled) {
-        throw new Error(view.reason ?? (view.running ? tr("内网通正在重启，等它起来再试") : tr("内网通没启用")));
-      }
+      const view = await peerJson<PeerView>("/api/peer");
+      if (!view.enabled) throw new Error(peerDisabledReason(view));
       const [contacts, groups] = await Promise.all([
-        httpJson<{ contacts: PeerContact[] }>("/api/peer/contacts").catch(() => ({ contacts: [] })),
-        httpJson<{ ok: boolean; groups: PeerGroupRow[] }>("/api/peer/groups").catch(() => ({ ok: false, groups: [] })),
+        peerJson<{ contacts: PeerContact[] }>("/api/peer/contacts").catch(() => ({ contacts: [] })),
+        peerJson<{ ok: boolean; groups: PeerGroupRow[] }>("/api/peer/groups").catch(() => ({ ok: false, groups: [] })),
       ]);
       if (seq !== this.loadSeq || !this.open) return;
-      this.people = [...mergeFriends(view, contacts.contacts ?? []), ...mergeGroups(groups.groups ?? [])];
+      const friends: Recipient[] = mergePeerPeople(view, contacts.contacts ?? []).map((p) => ({
+        id: p.nodeId,
+        name: p.nickname,
+        host: p.hostname,
+        kind: "friend" as const,
+        online: p.online,
+      }));
+      this.people = [...friends, ...mergeGroups(groups.groups ?? [])];
       this.phase = "pick";
     } catch (err) {
       if (seq !== this.loadSeq || !this.open) return;
@@ -343,11 +283,14 @@ export class ProviderShareSheet {
       alert.append(el("span", "", msg));
       const retry = el("button", "btn", tr("重试"));
       retry.type = "button";
-      retry.onclick = () => void this.loadRecipients();
+      retry.onclick = () => void (this.errorKind === "send" ? this.send() : this.loadRecipients());
       alert.append(retry);
       box.append(alert);
     }
     box.append(this.buildSummary(p), this.buildKeyRow(p));
+    if (!this.isBuiltin(p) && p.extraKeys?.includes("headers")) {
+      box.append(el("div", "ps-hint warn", tr("这个配置带有 headers，会原样发给对方（可能包含其他令牌）。")));
+    }
     return box;
   }
 
@@ -357,11 +300,10 @@ export class ProviderShareSheet {
     row.type = "button";
     const main = el("span", "ps-person__main");
     main.append(el("span", "ps-pname", r.name), el("span", "ps-phost", r.host));
-    row.append(
-      el("span", "ps-check", on ? "✓" : ""),
-      main,
-      el("span", "ps-ptag", r.kind === "group" ? tr("群聊") : r.online ? tr("在线") : tr("离线")),
-    );
+    let tag = tr("离线");
+    if (r.kind === "group") tag = tr("群聊");
+    else if (r.online) tag = tr("在线");
+    row.append(el("span", "ps-check", on ? "✓" : ""), main, el("span", "ps-ptag", tag));
     row.onclick = () => {
       if (this.busy) return;
       if (this.sel.has(r.id)) this.sel.delete(r.id);
@@ -436,13 +378,12 @@ export class ProviderShareSheet {
     for (const r of this.results) {
       const who = this.people.find((x) => x.id === r.peer);
       const row = el("div", "ps-res");
-      row.append(el("span", "", who ? `${who.kind === "group" ? tr("群 · ") : ""}${who.name}` : r.peer));
-      const text =
-        r.status === "sent"
-          ? tr("已发送")
-          : r.status === "queued"
-            ? tr("离线，已排队")
-            : tr("失败：{p1}", { p1: r.error ?? tr("未知原因") });
+      let whoText = r.peer;
+      if (who) whoText = who.kind === "group" ? `${tr("群 · ")}${who.name}` : who.name;
+      row.append(el("span", "", whoText));
+      let text = tr("失败：{p1}", { p1: r.error ?? tr("未知原因") });
+      if (r.status === "sent") text = tr("已发送");
+      else if (r.status === "queued") text = tr("离线，已排队");
       row.append(el("span", `ps-res__${r.status}`, text));
       body.append(row);
     }
@@ -465,7 +406,7 @@ export class ProviderShareSheet {
     this.errorKind = "send";
     this.render();
     try {
-      const data = await httpJson<{ recipients: SendRecipientResult[] }>("/api/peer/provider-share/send", {
+      const data = await peerJson<{ recipients: SendRecipientResult[] }>("/api/peer/provider-share/send", {
         method: "POST",
         body: JSON.stringify({ providerId: p.id, includeKey: this.includeKey, recipients: [...this.sel] }),
       });

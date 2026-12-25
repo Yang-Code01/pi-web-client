@@ -18,16 +18,11 @@ import { providerShareCard, providerShareOf, type ProviderSharePayload } from ".
 export { claimedByShare };
 export type { SessionShareCardHost, SessionShareInfo };
 
-export function sessionShareOf(e: ShareEntry): SessionShareInfo | ProviderSharePayload | null {
+export function shareCardOf(e: ShareEntry): SessionShareInfo | ProviderSharePayload | null {
   return sessionShareOnly(e) ?? providerShareOf(e);
 }
 
-export function sessionShareCard(
-  e: ShareEntry,
-  t: ShareThread,
-  mine: boolean,
-  host: SessionShareCardHost,
-): HTMLElement {
+export function shareCard(e: ShareEntry, t: ShareThread, mine: boolean, host: SessionShareCardHost): HTMLElement {
   if (providerShareOf(e)) return providerShareCard(e, t, mine, host);
   return sessionShareCardOnly(e, t, mine, host);
 }

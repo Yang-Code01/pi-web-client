@@ -4,7 +4,7 @@
  * 与 `peer/src/provider-share.ts` 是同一份形状：两包互不 import，各自校验一次。
  * 这里额外负责：从本机 models.json / auth.json 组装载荷、把收到的卡片合并进 models.json。
  */
-import { classifyApiKey } from "./api-key-meta.ts";
+import { classifyApiKey, ENV_REF_RE } from "./api-key-meta.ts";
 
 export type ProviderShareJson = string | number | boolean | null | ProviderShareJson[] | Record<string, unknown>;
 
@@ -126,7 +126,7 @@ function readRefKey(mode: "env" | "command", raw: unknown): ProviderShareKey | n
   const ref = text(raw, PROVIDER_SHARE_LIMITS.ref);
   if (!ref) return null;
   if (mode === "command") return ref.startsWith("!") ? { included: false, mode, ref } : null;
-  return !ref.startsWith("!") && /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(ref) ? { included: false, mode, ref } : null;
+  return !ref.startsWith("!") && ENV_REF_RE.test(ref) ? { included: false, mode, ref } : null;
 }
 
 function readKey(raw: unknown, builtin: boolean): ProviderShareKey | null {
@@ -221,7 +221,8 @@ export function buildProviderSharePayload(opts: BuildProviderShareOpts): Provide
   else if (authCred?.type === "oauth") throw new Error("OAuth 登录凭据不能分享，请让对方自行登录");
   else throw new Error("这个 provider 没有可分享的配置");
   const payload = readProviderShare(raw);
-  if (!payload) throw new Error("provider 配置不完整或超出卡片大小上限，没法分享");
+  if (!payload)
+    throw new Error("provider 配置不符合分享要求（需要 http(s) baseUrl、JSON 可表达的 models、整包不超过 64 KB）");
   return payload;
 }
 

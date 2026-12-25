@@ -143,7 +143,6 @@ test("mergeProviderShareIntoModelsDoc：改名、覆盖、保留原 key / env �
   const added = mergeProviderShareIntoModelsDoc(doc, withKey, "litellm-2", false);
   assert.equal(added.nextDoc.providers["litellm-2"].apiKey, "sk-litellm-secret");
   assert.equal(added.nextDoc.providers["litellm-2"].headers["X-Team"], "infra");
-  assert.equal("litellm-2" === "id", false);
   assert.throws(() => mergeProviderShareIntoModelsDoc(doc, withKey, "litellm", false), /已有同名/);
   assert.throws(() => mergeProviderShareIntoModelsDoc(doc, withKey, "bad id!", true), /provider id/);
 
@@ -256,7 +255,7 @@ test("importProviderShare：内置 provider 附带 key 时写 auth.json", async 
   };
   const peer = fakePeer({ entries: [{ id: "c9", kind: "text", providerShare: payload }] });
   const result = await importProviderShare(cli, peer, { peer: "f1", id: "c9" });
-  assert.deepEqual(result, { id: "openai", target: "auth.json", overwrote: true });
+  assert.deepEqual(result, { id: "openai", target: "auth.json", overwrote: false });
   const auth = JSON.parse(fs.readFileSync(path.join(AGENT, "auth.json"), "utf8"));
   assert.equal(auth.openai.type, "api_key");
   assert.equal(auth.openai.key, "sk-share-openai");

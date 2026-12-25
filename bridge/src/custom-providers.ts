@@ -90,7 +90,7 @@ const VALID_ID_RE = /^[a-zA-Z0-9._-]+$/;
 const VALID_URL_RE = /^https?:\/\/.+/;
 const ALLOWED_APIS = new Set(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]);
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
@@ -250,15 +250,18 @@ export function computeDeleteImpact(id: string, authIds: ReadonlySet<string>, de
   };
 }
 
-function readJsonCheckedObject(file: string): { exists: boolean; raw: string; doc: Record<string, unknown> } {
-  if (!fs.existsSync(file)) return { exists: false, raw: "{}", doc: { providers: {} } };
+export function readJsonCheckedObject(
+  file: string,
+  empty: Record<string, unknown> = { providers: {} },
+): { exists: boolean; raw: string; doc: Record<string, unknown> } {
+  if (!fs.existsSync(file)) return { exists: false, raw: "{}", doc: empty };
   const raw = fs.readFileSync(file, "utf8");
   const parsed: unknown = JSON.parse(raw);
   if (!isRecord(parsed)) throw new Error(`${path.basename(file)} 顶层必须是 JSON 对象`);
   return { exists: true, raw, doc: parsed };
 }
 
-function writeModelsNewFile(file: string, nextDoc: unknown): void {
+export function writeModelsNewFile(file: string, nextDoc: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmpFile = `${file}.tmp.${Date.now().toString(36)}`;
   try {

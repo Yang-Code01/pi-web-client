@@ -7633,4 +7633,8 @@ export const en: Dict = {
   "写入 auth.json": "Write auth.json",
   确认导入: "Confirm import",
   "发送失败：{p1}": "Send failed: {p1}",
+  "这个配置带有 headers，会原样发给对方（可能包含其他令牌）。":
+    "This configuration has headers that will be sent verbatim (they may contain other tokens).",
+  "定义里的 headers 等额外字段会原样带出（headers 可能包含其他令牌），导入前请确认。":
+    "Extra fields such as headers are carried over verbatim (headers may contain other tokens); review before importing.",
 };

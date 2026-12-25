@@ -4,8 +4,8 @@
  * - 导入：从本机收到的那条卡片消息重新校验载荷，写入 models.json（自定义）或 auth.json（内置）。
  * - 本地上下文：给接收端导入确认弹层算同名冲突用（只回 id 名单，不回 key）。
  */
-import fs from "node:fs";
 import path from "node:path";
+import { isRecord, readJsonCheckedObject, writeModelsNewFile } from "./custom-providers.ts";
 import { writeModelsWithBackup } from "./model-refresh.ts";
 import { agentDir } from "./paths.ts";
 import type { PeerHost } from "./peer.ts";
@@ -33,40 +33,6 @@ interface CardEntry {
   providerShare?: unknown;
 }
 
-interface JsonDoc {
-  exists: boolean;
-  raw: string;
-  doc: Record<string, unknown>;
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
-function readJsonDoc(file: string, empty: Record<string, unknown>): JsonDoc {
-  if (!fs.existsSync(file)) return { exists: false, raw: "{}", doc: empty };
-  const raw = fs.readFileSync(file, "utf8");
-  const parsed: unknown = JSON.parse(raw);
-  if (!isRecord(parsed)) throw new Error(`${path.basename(file)} 顶层必须是 JSON 对象`);
-  return { exists: true, raw, doc: parsed };
-}
-
-function writeModelsFile(file: string, current: JsonDoc, nextDoc: Record<string, unknown>): void {
-  if (current.exists) {
-    writeModelsWithBackup(file, current.raw, nextDoc);
-    return;
-  }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp.${Date.now().toString(36)}`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(nextDoc, null, 2)}\n`, "utf8");
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
-}
-
 function stringField(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
@@ -79,8 +45,8 @@ function targetList(raw: unknown): string[] {
 
 async function buildLocalPayload(cli: string, providerId: string, includeKey: boolean): Promise<ProviderSharePayload> {
   const dir = agentDir();
-  const modelsDoc = readJsonDoc(path.join(dir, "models.json"), { providers: {} }).doc;
-  const authDoc = readJsonDoc(path.join(dir, "auth.json"), {}).doc;
+  const modelsDoc = readJsonCheckedObject(path.join(dir, "models.json")).doc;
+  const authDoc = readJsonCheckedObject(path.join(dir, "auth.json"), {}).doc;
   const providers = isRecord(modelsDoc.providers) ? modelsDoc.providers : {};
   if (isRecord(providers[providerId])) {
     return buildProviderSharePayload({ providerId, includeKey, modelsDoc, authDoc });
@@ -169,8 +135,10 @@ export async function importProviderShare(
   const payload = await findCard(peer, thread, cardId);
   if (payload.builtin) {
     if (!payload.key.included) throw new Error("内置 provider 的卡片没有附带 API key");
+    const authDoc = readJsonCheckedObject(path.join(agentDir(), "auth.json"), {}).doc;
+    const had = isRecord(authDoc[payload.provider.id]);
     await saveApiKey(cli, payload.provider.id, payload.key.value);
-    return { id: payload.provider.id, target: "auth.json", overwrote: true };
+    return { id: payload.provider.id, target: "auth.json", overwrote: had };
   }
   const wanted = stringField(body.providerId) || payload.provider.id;
   if (!wanted || wanted.length > PROVIDER_SHARE_LIMITS.id || !PROVIDER_ID_RE.test(wanted))
@@ -179,19 +147,19 @@ export async function importProviderShare(
   if (builtinIds.has(wanted)) throw new Error(`「${wanted}」是 pi 内置 provider，请换一个 id 再导入`);
   const dir = agentDir();
   const file = path.join(dir, "models.json");
-  const current = readJsonDoc(file, { providers: {} });
+  const current = readJsonCheckedObject(file);
   const overwrote = isRecord(current.doc.providers) && isRecord(current.doc.providers[wanted]);
   const overwrite = body.overwrite === true;
-  if (overwrote && !overwrite) throw new Error(`本机已有同名 provider：${wanted}`);
   const { nextDoc } = mergeProviderShareIntoModelsDoc(current.doc, payload, wanted, overwrite);
-  writeModelsFile(file, current, nextDoc);
+  if (current.exists) writeModelsWithBackup(file, current.raw, nextDoc);
+  else writeModelsNewFile(file, nextDoc);
   return { id: wanted, target: "models.json", overwrote };
 }
 
 /** 给导入确认弹层算同名冲突：models.json 里已有的自定义 id + pi 内置 id。 */
 export async function localShareContext(cli: string): Promise<{ ids: string[]; builtinIds: string[] }> {
   const dir = agentDir();
-  const doc = readJsonDoc(path.join(dir, "models.json"), { providers: {} }).doc;
+  const doc = readJsonCheckedObject(path.join(dir, "models.json")).doc;
   const ids = isRecord(doc.providers) ? Object.keys(doc.providers) : [];
   const builtinIds = [...(await listBuiltinProviderIds(cli))];
   return { ids, builtinIds };
