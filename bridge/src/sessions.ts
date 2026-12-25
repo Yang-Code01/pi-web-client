@@ -1163,9 +1163,8 @@ export class Session extends EventEmitter {
    * 刷新一次页面时间不许变（D309）。
    */
   private draftTs: string | null = null;
-  private userCounter = 0;
   /**
-   * 刚发出、pi 还没写进会话文件的用户图片（`user:N` → 原图）。文件里的 `user` 消息是 pi 展开过的
+   * 刚发出、pi 还没写进会话文件的用户图片（`user:<随机 id>` → 原图）。文件里的 `user` 消息是 pi 展开过的
    * 明文版，气泡要能立刻点开看原图，就只能在这儿留一份；只留最近 40 条。
    */
   private promptImages = new Map<string, { data: string; mimeType: string }[]>();
@@ -2635,7 +2634,7 @@ export class Session extends EventEmitter {
     clientId: string | undefined,
     booting: boolean,
   ): string {
-    const userId = `user:${++this.userCounter}`;
+    const userId = `user:${crypto.randomUUID()}`;
     // A `/skill:x` send is marked right away so the bubble does not swap styles when pi's expanded
     // copy lands in the file (~400 ms); the tooltip's path only comes with the file read.
     const typed = typedSkill(text);
@@ -2674,7 +2673,7 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * 一枚用户消息图片的字节（`itemId` 里第 `index` 张图片）。刚发出的气泡还在内存里（`user:N`，
+   * 一枚用户消息图片的字节（`itemId` 里第 `index` 张图片）。刚发出的气泡还在内存里（`user:<随机 id>`，
    * 文件里暂时只有 pi 的明文版），先查那份；老会话的条目 id 则直接流式读文件。
    */
   async imageOf(itemId: string, index: number): Promise<{ mimeType: string; data: Buffer } | null> {
