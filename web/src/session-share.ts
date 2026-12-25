@@ -9,35 +9,8 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { errText, tr } from "./i18n/index.ts";
 import type { SheetHost } from "./sheet-host.ts";
 import type { SessionState } from "./types.ts";
+import { loadPeerPeople, peerJson, type PeerPerson } from "./peer-directory.ts";
 import { sizeOf } from "./ui-util.ts";
-
-interface PeerOnline {
-  nodeId: string;
-  nickname: string;
-  hostname: string;
-  online?: boolean;
-}
-
-interface PeerView {
-  enabled: boolean;
-  running: boolean;
-  reason?: string;
-  status?: { nodeId?: string; online?: PeerOnline[] } | null;
-}
-
-interface PeerContact {
-  nodeId: string;
-  nickname: string;
-  hostname: string;
-  online?: boolean;
-}
-
-interface PeerPerson {
-  nodeId: string;
-  nickname: string;
-  hostname: string;
-  online: boolean;
-}
 
 interface ShareRecipient {
   peer: string;
@@ -60,52 +33,7 @@ export interface SessionShareHost {
   readonly session: SessionState | null;
 }
 
-async function json<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-  return data;
-}
-
 const LAST_KEY = "pi.sessionShareLast";
-
-function disabledReason(view: PeerView): string {
-  if (view.reason) return view.reason;
-  return view.running ? tr("内网通正在重启，等它起来再试") : tr("内网通没启用");
-}
-
-function addContact(
-  people: Map<string, PeerPerson>,
-  c: PeerContact,
-  me: string | undefined,
-  online: Map<string, PeerOnline>,
-): void {
-  if (!c.nodeId || c.nodeId === me) return;
-  people.set(c.nodeId, {
-    nodeId: c.nodeId,
-    nickname: c.nickname ? c.nickname : c.hostname,
-    hostname: c.hostname,
-    online: c.online === true || online.has(c.nodeId),
-  });
-}
-
-/** 与记录包选人同一套合并口径：通讯录 + 在线表，排除自己，在线优先。 */
-async function peerPeople(): Promise<PeerPerson[]> {
-  const view = await json<PeerView>("/api/peer");
-  if (!view.enabled) throw new Error(disabledReason(view));
-  const contacts = await json<{ contacts: PeerContact[] }>("/api/peer/contacts").catch(() => ({ contacts: [] }));
-  const me = view.status?.nodeId;
-  const online = new Map((view.status?.online ?? []).map((p) => [p.nodeId, p]));
-  const people = new Map<string, PeerPerson>();
-  for (const c of contacts.contacts ?? []) addContact(people, c, me, online);
-  for (const [id, p] of online) {
-    if (id === me) continue;
-    people.set(id, { nodeId: id, nickname: p.nickname ? p.nickname : p.hostname, hostname: p.hostname, online: true });
-  }
-  return [...people.values()].sort(
-    (a, b) => Number(b.online) - Number(a.online) || a.nickname.localeCompare(b.nickname, "zh"),
-  );
-}
 
 export class SessionShareSheet {
   private readonly host: SessionShareHost;
@@ -334,7 +262,7 @@ export class SessionShareSheet {
       results.hidden = true;
       peopleBox.hidden = false;
       try {
-        const data = await json<ShareResult>("/api/peer/session-share/send", {
+        const data = await peerJson<ShareResult>("/api/peer/session-share/send", {
           method: "POST",
           body: JSON.stringify({ sessionId: session.id, peers: targets.map((p) => p.nodeId) }),
         });
@@ -369,7 +297,7 @@ export class SessionShareSheet {
       if (targets.length) this.host.act(() => void run(targets));
     };
 
-    void peerPeople()
+    void loadPeerPeople()
       .then((people) => {
         if (!this.host.sheet.isCurrent(back)) return;
         for (const p of people) byId.set(p.nodeId, p);
@@ -381,7 +309,7 @@ export class SessionShareSheet {
         loading.classList.add("bad");
       });
 
-    void json<{ stats: { messages: number; tools: number; bytes: number } }>(
+    void peerJson<{ stats: { messages: number; tools: number; bytes: number } }>(
       `/api/peer/session-share/stats?id=${encodeURIComponent(session.id)}`,
     )
       .then((data) => {

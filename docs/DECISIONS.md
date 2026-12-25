@@ -12326,3 +12326,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 列表的绘制完全由 `OnListPaint` 负责，以后改行样式要同时看 `DrawRow` 与 `GetItemRectangle` 的可见性过滤；探针的强调色判定是写死的蓝色谓词（对应 `PickerPalette.Accent` 浅 / 深两色），换配色要同步。
 
 **验证。** `node probes/scratch-shot-picker.mjs`（修复前 `FAIL …闪动：65/285 帧`、修复后 `ok 鼠标在提示词行间移动不闪动（61 帧采样）`）；`npm run test:scratch-shot`；`npm run typecheck`。
+
+## D630 模型配置分享（内网通 `providerShare` 卡片）：可选附带 key 默认关、完整定义原样带、导入确认改名/覆盖、保留本机 key
+
+**问题。** 「设置 → 登录·凭据」里配了很多内部模型 provider，同事之间想直接复用一份配置，不想手抄 baseUrl / 模型清单 / key。需要一个分享按钮、内网通卡片、预览与一键导入；key 与 headers 都是敏感信息，不能默认送出去。
+
+**决定（原型选 B：居中弹窗向导）。**
+- **可分享范围**：`models.json` 自定义 provider（含未配置密钥的）与 `auth.json` 存了 API key 的 provider 显示分享按钮；OAuth 登录态（如 GitHub Copilot）和仅靠环境变量配置的行不显示。`ProviderAuthView.shareKey` 只暴露形状与 env/command 引用原文，永不回显明文 key。
+- **发送弹窗**：摘要 + 「同时发送 API key」开关（默认关）+ 搜索/多选好友与群聊 + 逐人发送结果。明文 key 只有勾选才附带；`$NAME` 只带变量名、`!command` 只带引用文本，都不在发送端执行；未配置 key 的卡片标「未配置密钥」。内置 provider 必须带明文 key 才能发（env/command 引用或未配置时禁用并说明）。
+- **载荷**：`providerShare` 挂在 `kind:"text"` 消息上（同 `sessionShare` 的加性扩展），旧客户端只看到 fallback 文字。provider 定义原样带 `name/baseUrl/api/models` 与 `compat`、`headers` 等额外字段（`headers` 可能含其他密钥，弹窗/预览有提示；内层 `apiKey` 剥离只走 key 开关）；整包上限 64 KB，纯 JSON 校验 + 剥危险键；内置 provider 载荷必须带明文 key。
+- **接收端**：摘要卡 → 预览弹层（明文显示完整载荷，含明文 key 与 headers 原文）→ 导入确认弹层。自定义 provider 写入 `~/.pi/agent/models.json`（带 `.bak` 备份）：id 可改，本机同名（`models.json` 或 pi 内置 id）默认建议 `<id>-2`，可选覆盖；覆盖时按卡片 key 规则（明文覆盖、env 引用写原文、无 key 或只有命令引用则保留本机原有 `apiKey`；`!command` 不写进接收方配置）。内置 provider 的 id 不可改，经 pi 自己的 `api_key` 登录通道写 `~/.pi/agent/auth.json`。
+- **导入后**：只落盘并提示（触发模型目录刷新），不自动设为默认 provider；不记导入历史，重复导入按同名冲突处理。好友 / 群与离线排队沿用内网通 outbox；端点遇公网 `publicReq` 一律 403。
+- **落点**：peer 载荷 `peer/src/provider-share.ts` + `message-extras.ts` + `history.ts`；桥 `bridge/src/provider-share.ts` / `provider-share-api.ts` / `peer-provider-share-router.ts`（由 `peer-session-share-router.ts` 一并分派），`pilogin.ts` 加 `saveApiKey()` 与 `shareKey`，`api-key-meta.ts` 抽出共用分类；页面主界面 `web/src/settings-login.ts` + `provider-share-sheet.ts` + `settings-console.css`，内网通 `web/src/peer/provider-share-card.ts` + `share-card.ts` 分发入口（`peer/main.ts` 只换 import 路径保持行数预算）。三套 UI 原型（A 行内展开 / B 居中弹窗 / C 右侧侧栏 + 气泡内展开）留在废分支 `proto/provider-share-ui`，主线只留 B。
+
+**代价 / 可改。** 打开「同时发送 API key」后 key 以明文留在双方内网通历史里；`headers` 里的额外令牌也会随定义发出去（不做脱敏，靠预览与提示）。命令引用不自动写入意味着这类字段要对方自己补。导入的自定义 provider 不会改 `defaultProvider`，模型目录刷新后才在模型选择器出现（正在跑的会话可能要重载）。内置 provider 依赖 pi 自己的 `api_key` 登录通道，需要交互选择的 provider（会弹 select / 额外提示）会拒绝并报错。
+
+**验证。** `npm run test:provider-share`（peer 载荷校验 / extras 收发 + 桥端组装、合并规则、发送好友与群、导入 models.json、保留 key、内置写 auth.json）；`npm run typecheck`、`npm run lint`、`npm run format:check`。

@@ -22,7 +22,7 @@
 
 ## 登录、扩展、升级 pi
 
-- **登录 / 凭据**：就是 `/login` `/logout` —— pi 自己跑登录流程（API key 或 OAuth），网页只转达它的提问、授权链接和设备码，凭据由 pi 写进 `auth.json`。页面顶部另设「添加本地模型」向导（3 步居中弹窗，预设 Ollama / LM Studio / vLLM / SGLang / `llama.cpp` 路由 / 自定义兼容）：`llama.cpp` 未被 `extensions: ["-builtin:llama.cpp"]` 禁用时会直接注册进列表并走 `auth.json`；其余兼容服务合并写入 `~/.pi/agent/models.json`（保留 `compat` / `thinkingLevelMap` / `headers` / `cost` 等未展示字段并自动生成 `.bak`，明文 `apiKey` 永不回显、留空保留原值）。支持点「拉取模型」探测 `/models`（编辑留空时服务端代取原 key，拒绝执行 `!command`），拉取失败仍可手填保存；禁止撞内置云端 ID，删除前二次确认并提示 `defaultProvider` / `auth.json` 关联影响；写盘、删除、拉取统一过 `requireStepUp()`。
+- **登录 / 凭据**：就是 `/login` `/logout` —— pi 自己跑登录流程（API key 或 OAuth），网页只转达它的提问、授权链接和设备码，凭据由 pi 写进 `auth.json`。（这一块还能把可分享的 provider 配置通过内网通发给同事，见[模型配置分享](provider-share.md)。）页面顶部另设「添加本地模型」向导（3 步居中弹窗，预设 Ollama / LM Studio / vLLM / SGLang / `llama.cpp` 路由 / 自定义兼容）：`llama.cpp` 未被 `extensions: ["-builtin:llama.cpp"]` 禁用时会直接注册进列表并走 `auth.json`；其余兼容服务合并写入 `~/.pi/agent/models.json`（保留 `compat` / `thinkingLevelMap` / `headers` / `cost` 等未展示字段并自动生成 `.bak`，明文 `apiKey` 永不回显、留空保留原值）。支持点「拉取模型」探测 `/models`（编辑留空时服务端代取原 key，拒绝执行 `!command`），拉取失败仍可手填保存；禁止撞内置云端 ID，删除前二次确认并提示 `defaultProvider` / `auth.json` 关联影响；写盘、删除、拉取统一过 `requireStepUp()`。
 - **插件与 MCP**：跑 pi 的 `install / remove / update` 和 `mcp add / list / remove / login / logout`。
 - **升级 pi 本体**（D112）：「插件与 MCP」页顶部一行「pi 本体」：当前版本、最新版本（带来源）、重新检查、更新 pi。检查是懒的、按来源缓存；装完桥自己重读磁盘上的版本并广播，页面上的版本号立刻变、不用重启桥 —— 但**已开着的会话仍是旧代码**，那里会给一颗「重启当前会话」。
 - **会话锁**：「全局」页底部可以把会话锁扩展装进 pi 的全局扩展，之后终端里的 pi 会登记自己开着的会话，网页不会去接管它（显示「终端占用」），终端打开网页正在写的会话前也会先提醒。

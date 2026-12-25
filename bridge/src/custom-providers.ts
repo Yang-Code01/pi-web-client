@@ -12,6 +12,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { classifyApiKey, ENV_REF_RE, type ApiKeyMeta, type ApiKeyMode } from "./api-key-meta.ts";
 import { writeModelsWithBackup } from "./model-refresh.ts";
 import { agentDir } from "./paths.ts";
 import {
@@ -23,13 +24,7 @@ import {
   logout as logoutProvider,
 } from "./pilogin.ts";
 
-export type ApiKeyMode = "none" | "env" | "command" | "literal";
-
-export interface ApiKeyMeta {
-  mode: ApiKeyMode;
-  /** 仅 env / command 模式返回原文；literal 与 none 恒为空串。 */
-  display: string;
-}
+export { classifyApiKey, type ApiKeyMeta, type ApiKeyMode };
 
 export interface CustomModelInput {
   id: string;
@@ -91,12 +86,11 @@ export interface FetchedModelItem {
 }
 
 const KNOWN_PROVIDER_FIELDS = new Set(["name", "baseUrl", "api", "apiKey", "models"]);
-const ENV_REF_RE = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/;
 const VALID_ID_RE = /^[a-zA-Z0-9._-]+$/;
 const VALID_URL_RE = /^https?:\/\/.+/;
 const ALLOWED_APIS = new Set(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]);
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
@@ -110,14 +104,6 @@ function errMsg(err: unknown): string {
 
 function cloneJson<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
-}
-
-export function classifyApiKey(raw: unknown): ApiKeyMeta {
-  if (typeof raw !== "string" || !raw.trim()) return { mode: "none", display: "" };
-  const t = raw.trim();
-  if (t.startsWith("!")) return { mode: "command", display: t };
-  if (ENV_REF_RE.test(t)) return { mode: "env", display: t };
-  return { mode: "literal", display: "" };
 }
 
 function validateModelRows(models: CustomModelInput[]): string | null {
@@ -264,15 +250,18 @@ export function computeDeleteImpact(id: string, authIds: ReadonlySet<string>, de
   };
 }
 
-function readJsonCheckedObject(file: string): { exists: boolean; raw: string; doc: Record<string, unknown> } {
-  if (!fs.existsSync(file)) return { exists: false, raw: "{}", doc: { providers: {} } };
+export function readJsonCheckedObject(
+  file: string,
+  empty: Record<string, unknown> = { providers: {} },
+): { exists: boolean; raw: string; doc: Record<string, unknown> } {
+  if (!fs.existsSync(file)) return { exists: false, raw: "{}", doc: empty };
   const raw = fs.readFileSync(file, "utf8");
   const parsed: unknown = JSON.parse(raw);
   if (!isRecord(parsed)) throw new Error(`${path.basename(file)} 顶层必须是 JSON 对象`);
   return { exists: true, raw, doc: parsed };
 }
 
-function writeModelsNewFile(file: string, nextDoc: unknown): void {
+export function writeModelsNewFile(file: string, nextDoc: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmpFile = `${file}.tmp.${Date.now().toString(36)}`;
   try {

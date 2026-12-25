@@ -8,6 +8,7 @@ import {
   type BilliardsResultPayload,
 } from "./billiards/card.ts";
 import { normalizeInvite, normalizeResult, type GameInvite, type GameResultPayload } from "./game/card.ts";
+import { normalizeProviderShare, type ProviderSharePayload } from "./provider-share.ts";
 import { normalizeSessionShare, type SessionSharePayload } from "./session-share.ts";
 
 /**
@@ -24,6 +25,7 @@ export interface SendExtras {
   game?: unknown;
   gameResult?: unknown;
   sessionShare?: unknown;
+  providerShare?: unknown;
 }
 
 export interface MessageExtras {
@@ -31,6 +33,7 @@ export interface MessageExtras {
   game?: GameInvite | BilliardsInvite;
   gameResult?: GameResultPayload | BilliardsResultPayload;
   sessionShare?: SessionSharePayload;
+  providerShare?: ProviderSharePayload;
 }
 
 function normalizeGameInvite(raw: unknown): GameInvite | BilliardsInvite | null {
@@ -62,6 +65,7 @@ function compact(e: { [K in keyof MessageExtras]: MessageExtras[K] | null }): Me
     ...(e.game ? { game: e.game } : {}),
     ...(e.gameResult ? { gameResult: e.gameResult } : {}),
     ...(e.sessionShare ? { sessionShare: e.sessionShare } : {}),
+    ...(e.providerShare ? { providerShare: e.providerShare } : {}),
   };
 }
 
@@ -69,16 +73,20 @@ function compact(e: { [K in keyof MessageExtras]: MessageExtras[K] | null }): Me
  * 发出去时：调用方明确要发、形状却不对，就地报错 —— 不能静默退化成普通文本，
  * 否则发布者以为推了公告 / 邀请卡，对方只看到一句正文（评审 #9）。
  */
+function normalizeOutgoing<T>(raw: unknown, normalize: (value: unknown) => T | null, label: string): T | null {
+  if (!raw) return null;
+  const out = normalize(raw);
+  if (!out) throw new Error(`${label}格式不对，没发出去`);
+  return out;
+}
+
 export function outgoingExtras(opts: SendExtras): MessageExtras {
-  const announce = opts.announce ? normalizeAnnounce(opts.announce) : null;
-  if (opts.announce && !announce) throw new Error("公告格式不对，没发出去");
-  const game = opts.game ? normalizeGameInvite(opts.game) : null;
-  if (opts.game && !game) throw new Error("邀请卡格式不对，没发出去");
-  const gameResult = opts.gameResult ? normalizeGameResult(opts.gameResult) : null;
-  if (opts.gameResult && !gameResult) throw new Error("成绩格式不对，没发出去");
-  const sessionShare = opts.sessionShare ? normalizeSessionShare(opts.sessionShare) : null;
-  if (opts.sessionShare && !sessionShare) throw new Error("会话分享格式不对，没发出去");
-  return compact({ announce, game, gameResult, sessionShare });
+  const announce = normalizeOutgoing(opts.announce, normalizeAnnounce, "公告");
+  const game = normalizeOutgoing(opts.game, normalizeGameInvite, "邀请卡");
+  const gameResult = normalizeOutgoing(opts.gameResult, normalizeGameResult, "成绩");
+  const sessionShare = normalizeOutgoing(opts.sessionShare, normalizeSessionShare, "会话分享");
+  const providerShare = normalizeOutgoing(opts.providerShare, normalizeProviderShare, "模型配置分享");
+  return compact({ announce, game, gameResult, sessionShare, providerShare });
 }
 
 /**
@@ -118,6 +126,12 @@ function readShare(it: Record<string, unknown>, log: (message: string) => void):
   return out;
 }
 
+function readProviderShare(it: Record<string, unknown>, log: (message: string) => void): ProviderSharePayload | null {
+  const out = it.providerShare ? normalizeProviderShare(it.providerShare) : null;
+  if (it.providerShare && !out) log("收到的模型配置分享格式不对，已按普通文本落库");
+  return out;
+}
+
 export function incomingExtras(
   /** 对端发来的消息帧（外面是 `any`）：这里先收成 unknown，再逐个字段校验。 */
   raw: unknown,
@@ -131,11 +145,15 @@ export function incomingExtras(
   const game = readGame(it, log);
   const gameResult = readResult(it, log, onResult, from);
   const sessionShare = readShare(it, log);
-  return compact({ announce, game, gameResult, sessionShare });
+  const providerShare = readProviderShare(it, log);
+  return compact({ announce, game, gameResult, sessionShare, providerShare });
 }
 
-/** 会话分享卡：`/send` 的 body 里只认 `sessionShare`，与文字消息共用 file+extras 的通道。 */
-export function sessionShareExtra(body: unknown): { sessionShare?: unknown } {
-  const v = (body as Record<string, unknown> | undefined)?.sessionShare;
-  return v ? { sessionShare: v } : {};
+/** 分享卡：`/send` 的 body 里只认 `sessionShare` / `providerShare`，与文字消息共用 extras 通道。 */
+export function shareExtras(body: unknown): { sessionShare?: unknown; providerShare?: unknown } {
+  const it = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  return {
+    ...(it.sessionShare ? { sessionShare: it.sessionShare } : {}),
+    ...(it.providerShare ? { providerShare: it.providerShare } : {}),
+  };
 }

@@ -222,7 +222,8 @@
     "probe:learning": "node probes/learning-zero-trace.mjs && node probes/learning-list.mjs && node probes/learning-ask.mjs && node probes/learning-chain.mjs && node probes/learning-toc.mjs && node probes/learning-marks.mjs && node probes/learning-retell.mjs && node probes/learning-saved.mjs && node probes/learning-views.mjs",
     "probe:peer-compose": "node probes/peer-compose-files.mjs",
     "hooks:path": "node tools/hooks-path.mjs",
-    "merge-pr": "node tools/merge-pr.mjs"
+    "merge-pr": "node tools/merge-pr.mjs",
+    "test:provider-share": "node --experimental-strip-types --test peer/test/provider-share.test.ts bridge/tests/provider-share-unit.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -11,6 +11,7 @@ import { type SheetKind } from "./sheet-host.ts";
 import { type ServerFrameType } from "./frames.ts";
 import { type SettingsTab } from "./settings-view.ts";
 import { LocalModelSheet } from "./local-model-sheet.ts";
+import { ProviderShareSheet } from "./provider-share-sheet.ts";
 
 interface AuthProvider {
   id: string;
@@ -26,6 +27,7 @@ interface AuthProvider {
   isDefault?: boolean;
   extraKeys?: string[];
   isLlama?: boolean;
+  shareKey?: { mode: "none" | "env" | "command" | "literal"; ref?: string; source: "models" | "auth" };
 }
 
 type AuthEventView =
@@ -53,6 +55,7 @@ export interface LoginHost {
 export class LoginPage {
   private readonly host: LoginHost;
   private readonly localSheet: LocalModelSheet;
+  private readonly shareSheet: ProviderShareSheet;
   private lastConsole: HTMLElement | null = null;
 
   constructor(host: LoginHost) {
@@ -65,6 +68,7 @@ export class LoginPage {
         this.host.act(() => this.host.send({ type: "auth.login", provider: "llama.cpp", method: "api_key" })),
       mountTarget: () => this.lastConsole,
     });
+    this.shareSheet = new ProviderShareSheet({ mountTarget: () => this.lastConsole });
   }
 
   /** #27 the 登录 tab: providers as pi sees them, a filter, and the login running right now. */
@@ -243,6 +247,12 @@ export class LoginPage {
             : tr("未配置");
         row.append(name, el("span", `login-status${p.configured ? " ok" : ""}`, where));
         const acts = el("div", "login-acts");
+        if (p.customDefined || p.stored === "api_key") {
+          const shareBtn = el("button", "btn", tr("分享"));
+          shareBtn.type = "button";
+          shareBtn.onclick = () => this.shareSheet.openFor(p);
+          acts.append(shareBtn);
+        }
         for (const m of p.methods) {
           const b = el("button", "btn", m.type === "oauth" ? tr("OAuth 登录") : tr("填 API key"));
           b.title = m.label;
@@ -286,6 +296,7 @@ export class LoginPage {
     paintList();
     body.append(stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), tools, list);
     this.localSheet.render();
+    this.shareSheet.render();
   }
 
   private answer(value: string): void {

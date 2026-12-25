@@ -26,7 +26,7 @@ import { listDir } from "./fsbrowse.ts";
 import { MAX_STICKER_BYTES, addSticker, listStickers, removeSticker, stickerCopy, stickerPath } from "./stickers.ts";
 import { afterWatermark, type History } from "./history.ts";
 import { REPLAY_DEFAULT, REPLAY_MAX, type Messages } from "./messages.ts";
-import { sessionShareExtra } from "./message-extras.ts";
+import { shareExtras } from "./message-extras.ts";
 import type { Relations } from "./peers.ts";
 import { MAX_MARKET_FRAME, ingest, manifestResponse, parseFrame, touchBlob } from "./market.ts";
 import type { LocalActivity } from "./presence.ts";
@@ -723,7 +723,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
             priority: body?.priority,
             topic: body?.topic,
             ...(body?.announce ? { announce: body.announce } : {}),
-            ...sessionShareExtra(body),
+            ...shareExtras(body),
           });
           return json(res, 200, result);
         } catch (err) {
