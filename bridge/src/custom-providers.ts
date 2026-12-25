@@ -12,6 +12,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { classifyApiKey, ENV_REF_RE, type ApiKeyMeta, type ApiKeyMode } from "./api-key-meta.ts";
 import { writeModelsWithBackup } from "./model-refresh.ts";
 import { agentDir } from "./paths.ts";
 import {
@@ -23,13 +24,7 @@ import {
   logout as logoutProvider,
 } from "./pilogin.ts";
 
-export type ApiKeyMode = "none" | "env" | "command" | "literal";
-
-export interface ApiKeyMeta {
-  mode: ApiKeyMode;
-  /** 仅 env / command 模式返回原文；literal 与 none 恒为空串。 */
-  display: string;
-}
+export { classifyApiKey, type ApiKeyMeta, type ApiKeyMode };
 
 export interface CustomModelInput {
   id: string;
@@ -91,7 +86,6 @@ export interface FetchedModelItem {
 }
 
 const KNOWN_PROVIDER_FIELDS = new Set(["name", "baseUrl", "api", "apiKey", "models"]);
-const ENV_REF_RE = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/;
 const VALID_ID_RE = /^[a-zA-Z0-9._-]+$/;
 const VALID_URL_RE = /^https?:\/\/.+/;
 const ALLOWED_APIS = new Set(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]);
@@ -110,14 +104,6 @@ function errMsg(err: unknown): string {
 
 function cloneJson<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
-}
-
-export function classifyApiKey(raw: unknown): ApiKeyMeta {
-  if (typeof raw !== "string" || !raw.trim()) return { mode: "none", display: "" };
-  const t = raw.trim();
-  if (t.startsWith("!")) return { mode: "command", display: t };
-  if (ENV_REF_RE.test(t)) return { mode: "env", display: t };
-  return { mode: "literal", display: "" };
 }
 
 function validateModelRows(models: CustomModelInput[]): string | null {

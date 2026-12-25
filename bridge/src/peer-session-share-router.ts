@@ -6,6 +6,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { json } from "./http-io.ts";
+import { handleProviderShareRoutes } from "./peer-provider-share-router.ts";
 import {
   acceptSessionShare,
   previewSessionShare,
@@ -23,6 +24,8 @@ export interface SessionShareRouteCtx {
   peer: PeerHost;
   publicReq: boolean;
   readBody(req: IncomingMessage): Promise<unknown>;
+  cli: string;
+  onModelsChanged?: () => void;
 }
 
 async function handleSend(c: SessionShareRouteCtx): Promise<void> {
@@ -71,6 +74,7 @@ async function handleAccept(c: SessionShareRouteCtx): Promise<void> {
 }
 
 export async function handleSessionShareRoutes(c: SessionShareRouteCtx): Promise<boolean> {
+  if (await handleProviderShareRoutes(c)) return true;
   const { url, req, res } = c;
   if (!url.pathname.startsWith("/api/peer/session-share/")) return false;
   if (c.publicReq) {

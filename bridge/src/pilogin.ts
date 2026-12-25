@@ -15,6 +15,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { classifyApiKey, type ApiKeyMeta } from "./api-key-meta.ts";
 import { agentDir } from "./paths.ts";
 import { piModule } from "./pimods.ts";
 
@@ -36,6 +37,8 @@ export interface ProviderAuthView {
   isDefault?: boolean;
   extraKeys?: string[];
   isLlama?: boolean;
+  /** 分享面板用：这个 provider 的 key 是明文 / 引用 / 无，且 value 永不回显。 */
+  shareKey?: { mode: ApiKeyMeta["mode"]; ref?: string; source: "models" | "auth" };
 }
 
 interface PiProviderLike {
@@ -172,10 +175,17 @@ export async function listBuiltinProviderIds(cli: string): Promise<Set<string>> 
   return new Set(rt.getProviders().map((p) => String(p.id)));
 }
 
-function readCustomMeta(dir: string): Map<string, { modelCount: number; baseUrl: string | null; extraKeys: string[] }> {
+interface CustomMeta {
+  modelCount: number;
+  baseUrl: string | null;
+  extraKeys: string[];
+  keyMeta: ApiKeyMeta;
+}
+
+function readCustomMeta(dir: string): Map<string, CustomMeta> {
   const doc = readJsonFile(path.join(dir, "models.json"));
   const providers = isRecord(doc.providers) ? doc.providers : {};
-  const map = new Map<string, { modelCount: number; baseUrl: string | null; extraKeys: string[] }>();
+  const map = new Map<string, CustomMeta>();
   for (const [id, raw] of Object.entries(providers)) {
     if (!isRecord(raw)) continue;
     const extraKeys = Object.keys(raw).filter((k) => !KNOWN_PROVIDER_FIELDS.has(k));
@@ -183,16 +193,34 @@ function readCustomMeta(dir: string): Map<string, { modelCount: number; baseUrl:
       modelCount: Array.isArray(raw.models) ? raw.models.length : 0,
       baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl : null,
       extraKeys,
+      keyMeta: classifyApiKey(raw.apiKey),
     });
   }
   return map;
+}
+
+/** auth.json 里存的 api_key 凭据分类（不解析 env / 不执行 command，只判形状）。 */
+function readAuthKeyMeta(dir: string): Map<string, ApiKeyMeta> {
+  const auth = readJsonFile(path.join(dir, "auth.json"));
+  const map = new Map<string, ApiKeyMeta>();
+  for (const [id, raw] of Object.entries(auth)) {
+    if (!isRecord(raw) || raw.type !== "api_key") continue;
+    map.set(id, classifyApiKey(raw.key));
+  }
+  return map;
+}
+
+function shareKeyView(meta: ApiKeyMeta, source: "models" | "auth"): NonNullable<ProviderAuthView["shareKey"]> {
+  const withRef = meta.mode === "env" || meta.mode === "command";
+  return { mode: meta.mode, ...(withRef && meta.display ? { ref: meta.display } : {}), source };
 }
 
 function toProviderView(
   p: PiProviderLike,
   rt: PiRuntimeLike,
   stored: Map<string, "api_key" | "oauth">,
-  customMeta: Map<string, { modelCount: number; baseUrl: string | null; extraKeys: string[] }>,
+  customMeta: Map<string, CustomMeta>,
+  authKeyMeta: Map<string, ApiKeyMeta>,
   defaultProvider: string,
 ): ProviderAuthView {
   const id = String(p.id);
@@ -206,6 +234,16 @@ function toProviderView(
     /* a provider whose status throws is shown as not configured */
   }
   const meta = customMeta.get(id);
+  const storedType = stored.get(id) ?? null;
+  const authMeta = authKeyMeta.get(id);
+  let shareKey: ProviderAuthView["shareKey"];
+  if (meta) {
+    if (meta.keyMeta.mode !== "none") shareKey = shareKeyView(meta.keyMeta, "models");
+    else if (storedType === "api_key" && authMeta) shareKey = shareKeyView(authMeta, "auth");
+    else shareKey = { mode: "none", source: "models" };
+  } else if (storedType === "api_key") {
+    shareKey = shareKeyView(authMeta ?? { mode: "none", display: "" }, "auth");
+  }
   return {
     id,
     name: String(p.name ?? id),
@@ -213,7 +251,8 @@ function toProviderView(
     configured: Boolean(status.configured),
     source: status.source ?? null,
     label: status.label ?? null,
-    stored: stored.get(id) ?? null,
+    stored: storedType,
+    ...(shareKey ? { shareKey } : {}),
     ...(meta
       ? { customDefined: true, modelCount: meta.modelCount, baseUrl: meta.baseUrl, extraKeys: meta.extraKeys }
       : {}),
@@ -230,9 +269,10 @@ export async function listProviders(cli: string): Promise<ProviderAuthView[]> {
   const settings = readJsonFile(path.join(dir, "settings.json"));
   const defaultProvider = typeof settings.defaultProvider === "string" ? settings.defaultProvider : "";
   const customMeta = readCustomMeta(dir);
+  const authKeyMeta = readAuthKeyMeta(dir);
   const stored = new Map<string, "api_key" | "oauth">();
   for (const c of await rt.listCredentials()) stored.set(c.providerId, c.type);
-  const out = rt.getProviders().map((p) => toProviderView(p, rt, stored, customMeta, defaultProvider));
+  const out = rt.getProviders().map((p) => toProviderView(p, rt, stored, customMeta, authKeyMeta, defaultProvider));
   out.sort((a, b) => Number(b.configured) - Number(a.configured) || a.name.localeCompare(b.name));
   return out;
 }
@@ -350,6 +390,32 @@ export function cancel(loginId: string): boolean {
   for (const p of run.prompts.values()) p.reject(new Error("Login cancelled"));
   run.prompts.clear();
   return true;
+}
+
+/** 导入内置 provider 的分享卡片：沿用 pi 自己的 api_key 登录通道写入 auth.json。 */
+export async function saveApiKey(cli: string, provider: string, apiKey: string): Promise<void> {
+  const key = apiKey.trim();
+  if (!key) throw new Error("API key 不能为空");
+  const rt = await runtime(cli, true);
+  const p = rt.getProviders().find((x) => x.id === provider);
+  if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
+  if (!p.auth?.apiKey?.login) throw new Error(`${p.name ?? provider} 不能通过 API key 登录`);
+  const { SettingsManager } = await piModule<PiSettingsManagerMod>(cli, "core/settings-manager.js");
+  const settings = SettingsManager.create(process.cwd(), agentDir());
+  await rt.login(
+    provider,
+    "api_key",
+    {
+      signal: new AbortController().signal,
+      prompt: (prompt) => {
+        if (prompt.type === "secret" || prompt.type === "text") return Promise.resolve(key);
+        return Promise.reject(new Error("这个 provider 的登录需要交互选择，不能直接写入 API key"));
+      },
+      notify: () => undefined,
+    },
+    { getDeviceId: () => settings.getOrCreateDeviceId() },
+  );
+  await settings.flush?.();
 }
 
 export async function logout(cli: string, provider: string): Promise<void> {

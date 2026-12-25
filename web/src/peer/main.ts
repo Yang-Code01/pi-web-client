@@ -43,7 +43,7 @@ import {
   sessionShareOf,
   type SessionShareCardHost,
   type SessionShareInfo,
-} from "./session-share-card.ts";
+} from "./share-card.ts";
 import { bootThread, forgetThread, keepListScroll, useThread } from "./ui-memory.ts";
 import { LayerBand } from "./layer-band.ts";
 import { PreviewLayer } from "./preview-layer.ts";

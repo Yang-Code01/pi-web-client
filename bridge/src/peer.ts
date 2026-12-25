@@ -5,6 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionSharePayload } from "./peer-session-share.ts";
+import type { ProviderSharePayload } from "./provider-share.ts";
 
 export interface PeerView {
   nodeId: string;
@@ -111,9 +112,11 @@ function textOf(data: unknown, key: string, fallback: string): string {
  * 别让 SyntaxError 盖掉状态码。上传三处（upload / uploadMixed / addSticker）共用它 ——
  * 各自写一份的时候，响应形状一改就只改到其中一处，把成功当失败。
  */
-function parseBody(text: string, status: number): unknown {
+function parseBody(text: string, status: number): JsonValue {
   try {
-    return text ? JSON.parse(text) : null;
+    if (!text) return null;
+    // SAFETY: JSON.parse 的返回值就是 JSON 字面量；解析失败会走 catch。
+    return JSON.parse(text) as JsonValue;
   } catch {
     return { error: text.slice(0, 200) || `HTTP ${status}` };
   }
@@ -613,13 +616,20 @@ export class PeerHost {
     text: string,
     via?: "pi",
     replyTo?: { id: string; from: string; excerpt: string },
-    extra: { priority?: string; topic?: string; announce?: PeerAnnounce; sessionShare?: SessionSharePayload } = {},
+    extra: {
+      priority?: string;
+      topic?: string;
+      announce?: PeerAnnounce;
+      sessionShare?: SessionSharePayload;
+      providerShare?: ProviderSharePayload;
+    } = {},
   ): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
     const body: Record<string, unknown> = { peer, text };
     if (extra.priority) body.priority = extra.priority;
     if (extra.topic) body.topic = extra.topic;
     if (extra.announce) body.announce = extra.announce;
     if (extra.sessionShare) body.sessionShare = extra.sessionShare;
+    if (extra.providerShare) body.providerShare = extra.providerShare;
     if (via) body.via = via;
     if (replyTo) body.replyTo = replyTo;
     return this.request("POST", "/send", body);
