@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchModels } from "../src/pi.ts";
+import { fetchModels, levelsOf } from "../src/pi.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(HERE, "fixtures", "fake-pi.mjs");
@@ -55,6 +55,15 @@ check("full pass maps the model list", () => {
   assert.deepEqual(first.levels, ["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
   assert.equal(first.contextWindow, 200000);
   assert.equal(first.supportsImages, false);
+});
+
+check("thinking levels follow pi: unlisted levels stay, null drops, xhigh / max are opt-in", () => {
+  const of = (thinkingLevelMap) => levelsOf({ reasoning: true, thinkingLevelMap });
+  assert.deepEqual(of(undefined), ["off", "minimal", "low", "medium", "high"]);
+  assert.deepEqual(of({ xhigh: "xhigh", max: "max" }), ["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(of({ off: null }), ["minimal", "low", "medium", "high"]);
+  assert.deepEqual(of({ off: null, minimal: null, low: "low", max: null }), ["low", "medium", "high"]);
+  assert.deepEqual(levelsOf({ reasoning: false, thinkingLevelMap: { high: "high" } }), ["off"]);
 });
 
 // 2. 快那趟：-ne --no-session ------------------------------------------------

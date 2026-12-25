@@ -12407,16 +12407,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **背景。** 本机已升级到 `@earendil-works/pi-coding-agent@1.11.0`，而 `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 仍停在 `1.9.0`（D568）。逐条核对 `1.9.1` / `1.10.0` / `1.11.0` 的 `CHANGELOG.md`、实际 `dist/` 导出与 `schemas/settings.schema.json`：
 
-- 本项目经 `piModule()` 引用的全部 13 个内部模块及导出均保留且可用；`codemode.reachesTools` breaking change（1.10.0）、`read` 图片结果带文件名、`directCallError`、文件工具保留前导 `@` / Unicode 空格、`markdown.showLinkUrls`、`thinking` 去固定 token 预算、`--export` 统计修复（1.9.1）均无需本项目改代码或自动生效。
+- 本项目经 `piModule()` 引用的全部 13 个内部模块及导出均保留且可用；`codemode.reachesTools` breaking change（1.10.0）、`read` 图片结果带文件名、`directCallError`、`markdown.showLinkUrls`、`thinking` 去固定 token 预算、`--export` 统计修复（1.9.1）均无需本项目改代码或自动生效。
+- **要改代码的一项**：1.11.0 起文件工具把开头的 `@` 当路径的一部分（pi 自己的补全同时改成插纯路径）。网页的 `@` 补全插的是 `@src/a.ts`，实测 1.9.0 解析到 `src/a.ts`，1.11.0 找字面的 `@src/a.ts`，模型照抄就读不到。
 - 1.11.0 新增 `ModelRuntime.dispose()`：停止目录刷新与 auth 解析，并等待进行中的凭据写盘结束（修复切换/退出时 OAuth 刷新丢失）。`bridge/src/pishare.ts` 与 `bridge/src/pilogin.ts` 每次操作都会创建临时 `ModelRuntime`，但从未调用 `dispose()`（其中 `pishare.ts` 的 `radiusToken()` 还会触发 `rt.getAuth("radius", { minOAuthValidityMs: 5 * 60_000 })`）。
 
 **决定。**
 
 1. `MIN_PI_VERSION` `1.9.0` → **`1.11.0`**，同步更新 `bridge/tests/deps-unit.mjs` 与三份 `README`（`README.md` / `README.en.md` / `README.ja.md`），并在 D220 / D568 原文下补前向注记；扩展下限不变（`pi-subagents` 0.90.0、`@juicesharp/*` 2.16.0、`pi-web-access` latest）。
 2. `bridge/src/pishare.ts` 与 `bridge/src/pilogin.ts` 在所有临时 `ModelRuntime` 用完后的 `finally`（及 `login()` 启动前早退分支）兼容调用 `await rt.dispose?.()`，确保兼容旧版 pi 的同时在 1.11.0+ 等完凭据写盘并释放刷新信号。
-3. 暂不纳入本条的项：1.7.0 移除的 `enableInstallTelemetry`（`web/src/app.ts` 遗留）、1.6.1 拆分的 `notices.*`、Radius `(sub)` / `(payg)` 计费提示、`models.json` 的 `classifier` / `image` 编辑表单与 `label` / `rank` / `type` 目录透传。
+3. 网页 `@` 补全改插纯路径（`web/src/commands.ts` 的 `fileInsert`）：含空白或中文标点时加引号，`!` 开头补 `./`，规则照抄 pi-tui。
+4. 顺带修一个既有偏差（不是这次升级引起的）：`bridge/src/pi.ts` 的 `levelsOf` 把 `thinkingLevelMap` 里没写的档当成不支持，内置 1747 个模型里 812 个跟 pi 算的不一样。改成照抄 pi-ai 的 `getSupportedThinkingLevels`，改后 0 个不一致。
+5. 暂不纳入本条的项：1.7.0 移除的 `enableInstallTelemetry`（`web/src/app.ts` 遗留）、1.6.1 拆分的 `notices.*`、Radius `(sub)` / `(payg)` 计费提示、`models.json` 的 `classifier` / `image` 编辑表单与 `label` / `rank` / `type` 目录透传。
+
+**已知未解（读代码与上游更新日志得出，未复现）。** `pi-subagents` 0.90.0 在 pi 1.10+ 下有三个上游在 0.91.0 修掉的问题，但 0.91.0 把 `subagent` 一个工具拆成九个，`bgruns.ts` / `session-stats.ts` 只认旧名字，升级要单独适配；`pi-mcp-adapter` 7.0.1 靠 `codemode` 的 `reachesTools` 惰性连服务器，1.10 起它返回空（仅开了 `codemode` 时相关）。
 
 **代价 / 可改。** 仍停在 `1.9.x` / `1.10.x` 的机器 `npm start` 会被启动关卡拦一次，跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 即可。
 
-**验证。** `npm run test:deps`、`npm run test:start-check`、`node bridge/tests/share-bug.mjs`、改动文件 eslint/prettier、根 `npm run typecheck`。`node bridge/tests/login-flow.mjs` **没有整条跑过**：API key 登录与写入通过后卡在既有的 `catalog refresh` 超时（`main` 上同样如此）；临时去掉那一步等待后，取消登录、取消 OAuth、登出三段通过。
+**验证。** `npm run test:deps`、`npm run test:start-check`、`node bridge/tests/share-bug.mjs`、`npm run test:commands`、改动文件 eslint/prettier、根 `npm run typecheck`。`npm run test:models` 里新增的档位断言通过；两条 argv 断言在 `main` 上同样失败（提交 21e50f31 起多带了 `-e`）。`node bridge/tests/login-flow.mjs` **没有整条跑过**：API key 登录与写入通过后卡在既有的 `catalog refresh` 超时（`main` 上同样如此）；临时去掉那一步等待后，取消登录、取消 OAuth、登出三段通过。
 
