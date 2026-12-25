@@ -1,8 +1,9 @@
 /**
  * Dialog 的「从触发处缩放展开 / 缩回原处」（Zoom from source，D630）。
  *
- * **仅开关打开（`<html data-dialog-zoom="1">`）时生效**：`setSourceZoomEnabled(true)` 才装上
- * 触发器监听与弹窗插入观察器；关闭开关时全部拆掉，关闭态零监听、零 Observer、零写入。
+ * **开关控制接管**：`setSourceZoomEnabled(true)` 才装上触发器监听与弹窗插入观察器；关掉时拆掉监听与
+ * Observer，之后新开的窗不再写变量。已经写好 `data-win-zoom` 的窗不受中途拨开关影响（入场 / 退场动画
+ * 只认这个属性，避免换 animation-name 重播）。
  *
  * 原理（只用 CSS 独立变换属性 `translate` / `scale`，不碰面板自身的 `transform`）：
  * - 入场 `mac-window-src-in` 与退场 `mac-window-src-out` 都读 `--win-tx / --win-ty / --win-s`。
@@ -164,6 +165,10 @@ export function sourceZoomEnabled(): boolean {
   return typeof document !== "undefined" && document.documentElement.dataset.dialogZoom === "1";
 }
 
+export function hasVisibleZoomPanel(root: HTMLElement): boolean {
+  return panelOf(root) !== null;
+}
+
 /** 判断这扇窗是否走源点缩放；抽屉 / 侧边推进 / 显式 none / 暗场灯箱保持各自的专属入场。 */
 export function usesSourceZoom(root: HTMLElement, enter?: SurfaceOpts["enter"]): boolean {
   if (enter === "drawer" || enter === "side" || enter === "none") return false;
@@ -175,33 +180,19 @@ export function usesSourceZoom(root: HTMLElement, enter?: SurfaceOpts["enter"]):
  * 给根节点写变量，必要时在 prep（无动画）态用内联 `translate` + `scale` 实测一次中心偏差并扣回。
  * 全程同步完成，结束后撤掉内联值，不启动任何额外动画。
  */
-function writeCalibrated(
-  target: HTMLElement,
-  panel: HTMLElement,
-  vars: ZoomVars,
-  write: WriteVars,
-  prepClass: string,
-): ZoomVars {
-  target.classList.add(prepClass);
-  try {
-    write(vars);
-    if (vars.sourceCx === null) return vars;
-    const baseW = panel.getBoundingClientRect().width;
-    panel.style.translate = `${vars.tx}px ${vars.ty}px`;
-    panel.style.scale = String(vars.scale);
-    const r = panel.getBoundingClientRect();
-    panel.style.removeProperty("translate");
-    panel.style.removeProperty("scale");
-    const zoomK = panel.offsetWidth > 0 ? baseW / panel.offsetWidth : 1;
-    const refined = refineZoomVars(vars, { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }, zoomK);
-    write(refined);
-    return refined;
-  } finally {
-    panel.style.removeProperty("translate");
-    panel.style.removeProperty("scale");
-    target.classList.remove(prepClass);
-    void target.offsetWidth;
-  }
+function writeCalibrated(target: HTMLElement, panel: HTMLElement, vars: ZoomVars, write: WriteVars): ZoomVars {
+  write(vars);
+  if (vars.sourceCx === null) return vars;
+  const baseW = panel.getBoundingClientRect().width;
+  panel.style.translate = `${vars.tx}px ${vars.ty}px`;
+  panel.style.scale = String(vars.scale);
+  const r = panel.getBoundingClientRect();
+  panel.style.removeProperty("translate");
+  panel.style.removeProperty("scale");
+  const zoomK = panel.offsetWidth > 0 ? baseW / panel.offsetWidth : 1;
+  const refined = refineZoomVars(vars, { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }, zoomK);
+  write(refined);
+  return refined;
 }
 
 function writeVarsOn(el: HTMLElement): WriteVars {
@@ -234,6 +225,12 @@ export function prepareWindowZoom(root: HTMLElement, opts?: { enter?: SurfaceOpt
     return;
   }
 
+  // 拖过位置的窗（D536）打开在记住的位置上，保持 :has(> .win-moved.win-enter) 的原地淡入，
+  // 不能被源点规则压过；残留变量要在下一次打开时退回去。
+  if (panel.classList.contains("win-moved")) {
+    clearWindowZoom(root);
+    return;
+  }
   const local = !usesSourceZoom(root, opts?.enter);
   const srcEl = local ? null : currentTrigger();
   if (srcEl) openSource.set(root, srcEl);
@@ -244,13 +241,14 @@ export function prepareWindowZoom(root: HTMLElement, opts?: { enter?: SurfaceOpt
   try {
     const rect0 = panel.getBoundingClientRect();
     const vars = computeZoomVars(rect0, srcEl ? sourceFromElement(srcEl) : null);
-    // 先挂 data-win-zoom 再跑 writeCalibrated：它最后摘 prep 类时动画立刻按最终变量入场。
+    // 先挂 data-win-zoom 再写变量：摘 prep 类时动画立刻按最终变量入场。
     root.dataset.winZoom = srcEl ? "source" : "local";
-    const finalVars = writeCalibrated(root, panel, vars, writeVarsOn(root), PREP_CLASS);
+    const finalVars = writeCalibrated(root, panel, vars, writeVarsOn(root));
     if (finalVars.sourceCx !== null) sourceWindows.add(root);
     else sourceWindows.delete(root);
   } finally {
     root.classList.remove(PREP_CLASS);
+    void root.offsetWidth;
   }
 }
 
@@ -259,29 +257,37 @@ export function prepareInlineModalZoom(modal: HTMLElement): void {
   if (!sourceZoomEnabled() || document.documentElement.dataset.ui !== "mac") return;
   const srcEl = currentTrigger();
   if (srcEl) openSource.set(modal, srcEl);
+  else openSource.delete(modal);
   modal.classList.add("win-flip-prep-self");
   try {
     const rect0 = modal.getBoundingClientRect();
     const vars = computeZoomVars(rect0, srcEl ? sourceFromElement(srcEl) : null);
-    modal.dataset.winZoom = srcEl ? "source" : "local";
-    const finalVars = writeCalibrated(modal, modal, vars, writeVarsOn(modal), "win-flip-prep-self");
+    const finalVars = writeCalibrated(modal, modal, vars, writeVarsOn(modal));
     modal.dataset.winZoom = finalVars.sourceCx !== null ? "source" : "local";
+    if (finalVars.sourceCx !== null) sourceWindows.add(modal);
+    else sourceWindows.delete(modal);
   } finally {
     modal.classList.remove("win-flip-prep-self");
+    void modal.offsetWidth;
   }
 }
 
 /** 退场前同步执行：重算「这扇窗当初从哪颗按钮打开」的实时位置缩回去；按钮不在了就就地缩小。 */
 export function prepareLeaveZoom(root: HTMLElement): void {
-  if (!sourceZoomEnabled()) return;
   const panel = panelOf(root);
   if (!panel || !sourceWindows.has(root)) return;
 
   const srcEl = openSource.get(root) ?? null;
   const usable = isTriggerUsable(srcEl) ? srcEl : null;
-  const rect = panel.getBoundingClientRect();
-  const vars = computeZoomVars(rect, usable ? sourceFromElement(usable) : null);
-  writeCalibrated(root, panel, vars, writeVarsOn(root), PREP_CLASS);
+  root.classList.add(PREP_CLASS);
+  try {
+    const rect = panel.getBoundingClientRect();
+    const vars = computeZoomVars(rect, usable ? sourceFromElement(usable) : null);
+    writeCalibrated(root, panel, vars, writeVarsOn(root));
+  } finally {
+    root.classList.remove(PREP_CLASS);
+    void root.offsetWidth;
+  }
 }
 
 /** 开关切换总闸：开 → 装监听与 DOM 观察器；关 → 立刻全部拆干净。 */

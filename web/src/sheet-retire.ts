@@ -1,4 +1,5 @@
 import { LEAVE_MS, startLeaving } from "./modal.ts";
+import type { SheetKind } from "./sheet-host.ts";
 
 /**
  * 关掉面板层（`this.sheet`）并放退场动画。同一轮同步代码里又开了新面板时：
@@ -7,8 +8,8 @@ import { LEAVE_MS, startLeaving } from "./modal.ts";
  */
 export function retireSheetNode(
   node: HTMLElement | null,
-  kind: string | null,
-  live: () => { sheet: HTMLElement | null; sheetKind: string | null },
+  kind: SheetKind | null,
+  live: () => { sheet: HTMLElement | null; sheetKind: SheetKind | null },
 ): void {
   if (!node) return;
   if (!startLeaving(node)) {

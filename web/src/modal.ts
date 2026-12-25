@@ -29,7 +29,13 @@
  * 页面上的小块，`dock` 是贴边的窗（预览右栏 / 终端），`paper` 是「登记在案、故意不套 Mac 材质」
  * （表格与幻灯片浮窗永远是浅色纸）。CSS 侧的取值集合必须与这张表一致（`theme-unit.mjs` 会红）。
  */
-import { prepareLeaveZoom, prepareWindowZoom, setSourceZoomEnabled, usesSourceZoom } from "./win-motion.ts";
+import {
+  hasVisibleZoomPanel,
+  prepareLeaveZoom,
+  prepareWindowZoom,
+  setSourceZoomEnabled,
+  usesSourceZoom,
+} from "./win-motion.ts";
 import { onDialogZoomChange } from "./theme.ts";
 
 export type SurfaceKind = "window" | "menu" | "toast" | "dock" | "paper";
@@ -221,7 +227,7 @@ function shouldZoomWindow(node: HTMLElement): boolean {
   const surface = node.dataset.macSurface;
   if (surface !== "window" && surface !== "dock") return false;
   // 隐藏着 / 还没布局的 dock（终端 dock 建的时候 hidden，首次显示由它自己调 prepareWindowZoom）先不接。
-  if (surface === "dock" && (node.hidden || node.getClientRects().length === 0)) return false;
+  if (!hasVisibleZoomPanel(node)) return false;
   const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
   return usesSourceZoom(node, enter);
 }
@@ -265,7 +271,7 @@ export function appZoom(): number {
 export function startLeaving(node: HTMLElement): boolean {
   if (document.documentElement.dataset.ui !== "mac") return false;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-  if (shouldZoomWindow(node)) prepareLeaveZoom(node);
+  prepareLeaveZoom(node);
   node.classList.add("mac-leaving");
   node.inert = true;
   return true;

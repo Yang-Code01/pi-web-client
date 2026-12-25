@@ -12,6 +12,9 @@
  * 4. startLeaving 播 `mac-window-src-out` 收回原按钮中心，`retireOverlay` 在 LEAVE_MS 后移除；源按钮删除后退场就地缩小。
  * 5. 豁免：side / drawer / none 保持专属动画；开关中途关掉 → 监听/Observer 被拆掉（再开的窗回到原版下落）。
  * 6. 外观字号 150%（`#app zoom=1.5`）下中心误差 ≤ 2px；reduced-motion 下 `startLeaving` 返回 false。
+ * 7–11. 图标子元素触发源、中途开关不换动画名、退场中面板触发源、挂 body .st-console、dock 源点展开（D636）。
+ * 12. 源点窗打开后关掉开关：退场仍走 `mac-window-src-out`（入场退场都只认 `data-win-zoom`）。
+ * 13. 拖过位置的窗（`.win-moved.win-enter`）不吃源点缩放，保持原地淡入。
  *
  * Run: node probes/win-zoom-from-source.mjs
  */
@@ -442,6 +445,69 @@ try {
     r11.anim === "mac-window-src-in" && r11.winZoom === "source",
     "dock 终端窗从按钮源点缩放展开",
     JSON.stringify(r11),
+  );
+
+  // ---- 12. 源点窗打开后关掉开关：退场仍走 mac-window-src-out（只认 data-win-zoom） ----
+  await enableZoom();
+  const r12 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay, startLeaving } = globalThis.ModalMod;
+    const btn = document.createElement("button");
+    btn.style.cssText = "position:fixed;left:500px;top:80px;width:100px;height:32px";
+    document.getElementById("app").append(btn);
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    const root = markSurface(document.createElement("div"), "window");
+    root.style.cssText = "position:fixed;inset:0";
+    const panel = document.createElement("section");
+    panel.style.cssText = "width:360px;height:240px";
+    root.append(panel);
+    mountOverlay(root);
+    await new Promise((res) => setTimeout(res, 0));
+    const before = root.dataset.winZoom;
+    const enterAnim = getComputedStyle(panel).animationName;
+    globalThis.ThemeMod.paintDialogZoom(false);
+    globalThis.ModalMod.syncWindowZoomObserver();
+    const afterOff = getComputedStyle(panel).animationName;
+    const okLeave = startLeaving(root);
+    const leaveAnim = getComputedStyle(panel).animationName;
+    root.remove();
+    btn.remove();
+    return { before, enterAnim, afterOff, okLeave, leaveAnim };
+  });
+  check(
+    r12.before === "source" &&
+      r12.enterAnim === "mac-window-src-in" &&
+      r12.afterOff === "mac-window-src-in" &&
+      r12.okLeave &&
+      r12.leaveAnim === "mac-window-src-out",
+    "源点窗打开后关掉开关，入场与退场仍走源点动画（不换成 mac-window-out）",
+    JSON.stringify(r12),
+  );
+
+  // ---- 13. 拖过位置的窗保持原地淡入，不被源点规则压过 ----
+  await enableZoom();
+  const r13 = await page.evaluate(async () => {
+    const { markSurface, mountOverlay } = globalThis.ModalMod;
+    const btn = document.createElement("button");
+    btn.style.cssText = "position:fixed;left:620px;top:120px;width:100px;height:32px";
+    document.getElementById("app").append(btn);
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    const root = markSurface(document.createElement("div"), "window");
+    root.style.cssText = "position:fixed;inset:0";
+    const panel = document.createElement("section");
+    panel.className = "win-moved win-enter";
+    panel.style.cssText = "width:360px;height:240px";
+    root.append(panel);
+    mountOverlay(root);
+    await new Promise((res) => setTimeout(res, 0));
+    const out = { winZoom: root.dataset.winZoom, anim: getComputedStyle(panel).animationName };
+    root.remove();
+    btn.remove();
+    return out;
+  });
+  check(
+    r13.winZoom === undefined && r13.anim === "win-fade-in",
+    "拖过位置的窗不吃源点缩放，保持原地淡入",
+    JSON.stringify(r13),
   );
 
   await page.emulateMedia({ reducedMotion: "reduce" });

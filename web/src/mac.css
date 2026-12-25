@@ -789,7 +789,7 @@ html[data-ui="mac"] .mac-leaving {
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > :first-child {
   animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
-html[data-ui="mac"][data-dialog-zoom="1"]
+html[data-ui="mac"]
   [data-mac-surface="window"][data-win-zoom]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
     [data-mac-enter="none"]
   ):not([data-mac-dim="dark"]):not(.win-flip-prep).mac-leaving
