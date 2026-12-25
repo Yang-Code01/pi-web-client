@@ -12418,5 +12418,5 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 仍停在 `1.9.x` / `1.10.x` 的机器 `npm start` 会被启动关卡拦一次，跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 即可。
 
-**验证。** `npm run test:deps`、`npm run test:start-check`、`node bridge/tests/login-flow.mjs`、`node bridge/tests/share-bug.mjs`、改动文件 eslint/prettier、根 `npm run typecheck`。
+**验证。** `npm run test:deps`、`npm run test:start-check`、`node bridge/tests/share-bug.mjs`、改动文件 eslint/prettier、根 `npm run typecheck`。`node bridge/tests/login-flow.mjs` **没有整条跑过**：API key 登录与写入通过后卡在既有的 `catalog refresh` 超时（`main` 上同样如此）；临时去掉那一步等待后，取消登录、取消 OAuth、登出三段通过。
 
