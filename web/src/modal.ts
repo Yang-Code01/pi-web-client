@@ -29,7 +29,8 @@
  * 页面上的小块，`dock` 是贴边的窗（预览右栏 / 终端），`paper` 是「登记在案、故意不套 Mac 材质」
  * （表格与幻灯片浮窗永远是浅色纸）。CSS 侧的取值集合必须与这张表一致（`theme-unit.mjs` 会红）。
  */
-import { prepareLeaveZoom, prepareWindowZoom, usesSourceZoom } from "./win-motion.ts";
+import { prepareLeaveZoom, prepareWindowZoom, setSourceZoomEnabled, usesSourceZoom } from "./win-motion.ts";
+import { onDialogZoomChange } from "./theme.ts";
 
 export type SurfaceKind = "window" | "menu" | "toast" | "dock" | "paper";
 export const SURFACE_KINDS: readonly SurfaceKind[] = ["window", "menu", "toast", "dock", "paper"];
@@ -101,7 +102,7 @@ export function markSurface<T extends HTMLElement>(node: T, kind: SurfaceKind, o
   if (kind === "window") {
     if (opts.dismiss) backdropDismiss.set(node, opts.dismiss);
     installBackdrop();
-    ensureWindowZoomObserver();
+    if (sourceZoomSettingOn()) syncWindowZoomObserver();
   }
   return node;
 }
@@ -210,15 +211,15 @@ export function mountOverlay(root: HTMLElement): void {
 }
 
 const zoomPrepared = new WeakSet<HTMLElement>();
-let zoomObserverInstalled = false;
+
+export function sourceZoomSettingOn(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.dialogZoom === "1";
+}
 
 function shouldZoomWindow(node: HTMLElement): boolean {
-  if (document.documentElement.dataset.dialogZoom !== "1") return false;
-  if (node.dataset.macSurface === "window") {
-    const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
-    return usesSourceZoom(node, enter);
-  }
-  return node.classList.contains("win-flip-modal");
+  if (!sourceZoomSettingOn() || node.dataset.macSurface !== "window") return false;
+  const enter = node.dataset.macEnter as SurfaceOpts["enter"] | undefined;
+  return usesSourceZoom(node, enter);
 }
 
 function prepareOverlayZoom(root: HTMLElement): void {
@@ -228,26 +229,16 @@ function prepareOverlayZoom(root: HTMLElement): void {
 }
 
 /**
- * 兜底接管没走 `mountOverlay` 的窗口（例如 notesheet / shortcuts 直接 `append` 到宿主）：
- * MutationObserver 在浏览器**首次 paint 之前的 microtask** 里同步跑，写完 CSS 变量再放开
- * CSS 入场动画，用户不会看到任何一帧错位。
+ * 同步源点缩放开关：只在开关打开时让 win-motion 装上触发器监听与 MutationObserver
+ * （覆盖不走 mountOverlay 直接 append 的窗，在首帧 paint 前的 microtask 里写变量）；
+ * 关闭开关时拆掉全部监听与 Observer，默认关闭态零开销。
  */
-function ensureWindowZoomObserver(): void {
-  if (zoomObserverInstalled || typeof MutationObserver === "undefined") return;
-  zoomObserverInstalled = true;
-  const obs = new MutationObserver((records) => {
-    for (const rec of records) {
-      for (const added of rec.addedNodes) {
-        if (!(added instanceof HTMLElement)) continue;
-        prepareOverlayZoom(added);
-        for (const sub of added.querySelectorAll<HTMLElement>('[data-mac-surface="window"], .win-flip-modal')) {
-          prepareOverlayZoom(sub);
-        }
-      }
-    }
-  });
-  obs.observe(document.documentElement, { childList: true, subtree: true });
+export function syncWindowZoomObserver(): void {
+  setSourceZoomEnabled(sourceZoomSettingOn(), prepareOverlayZoom);
 }
+
+// 由 theme.ts 的 paintDialogZoom 回调触发（开关切换、bootTheme、跨标签页同步），纯同步无异步 import。
+onDialogZoomChange((on) => setSourceZoomEnabled(on, prepareOverlayZoom));
 
 /**
  * `#app` 上挂着 `zoom: var(--ui-scale)`（外观「字号」）：`getBoundingClientRect()` 量到的是**视觉** px，

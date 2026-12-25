@@ -169,8 +169,15 @@ export function accentInk(theme: ThemeId, accent: string, tone: AccentTone): str
  * （`meta[name=theme-color]`）。
  * 登录页在 App 之前画，`main.ts` 用 `bootTheme()` 先跑一次，别让浅色用户第一眼闪一下黑。
  */
+let zoomSyncHook: ((on: boolean) => void) | null = null;
+/** 由 modal.ts 注册：开关变化时同步启停监听与 MutationObserver（避免 theme.ts 反向 import modal.ts 成环）。 */
+export function onDialogZoomChange(fn: (on: boolean) => void): void {
+  zoomSyncHook = fn;
+}
+
 export function paintDialogZoom(on: boolean): void {
   document.documentElement.dataset.dialogZoom = on ? "1" : "0";
+  zoomSyncHook?.(on);
 }
 
 /** 读 localStorage 里的 dialogZoom 开关（默认 false），供 bootTheme 在登录页前就挂上。 */
@@ -218,7 +225,6 @@ export function bootTheme(): void {
   }
   const { theme, macAccent, accentTone } = migrateThemePrefs(raw);
   paintTheme(theme, macAccent, accentTone);
-  paintDialogZoom(bootDialogZoom());
 }
 
 /**

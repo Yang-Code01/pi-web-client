@@ -576,7 +576,7 @@ html[data-ui="mac"] [data-mac-surface="window"] > :first-child {
   border: 0.5px solid var(--mac-glass-line);
   border-radius: 12px;
   box-shadow: var(--mac-shadow-window);
-  animation: mac-window-fall-in 460ms var(--mac-spring) backwards;
+  animation: mac-window-in 460ms var(--mac-spring) backwards;
   transform-origin: 50% 0;
 }
 /* 入场换档：底部抽屉 / 右侧抽屉 / alert（小确认框）默认各走原动画。 */
@@ -601,7 +601,7 @@ html[data-ui="mac"][data-dialog-zoom="1"]
     [data-mac-enter="none"]
   ):not([data-mac-dim="dark"])
   > :first-child {
-  animation: mac-window-in 320ms var(--mac-ease) backwards;
+  animation: mac-window-src-in 320ms var(--mac-ease) backwards;
   transform-origin: 50% 50%;
 }
 html[data-ui="mac"] [data-mac-surface="window"][data-mac-enter="none"] > :first-child {
@@ -779,17 +779,17 @@ html[data-ui="mac"] .mac-leaving {
   animation: mac-fade-out 200ms var(--mac-ease) forwards !important;
 }
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > :first-child {
-  animation: mac-window-fall-out 200ms var(--mac-ease) forwards !important;
+  animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
 html[data-ui="mac"][data-dialog-zoom="1"]
   [data-mac-surface="window"]:not([data-mac-enter="drawer"]):not([data-mac-enter="side"]):not(
     [data-mac-enter="none"]
   ):not([data-mac-dim="dark"]):not(.win-flip-prep).mac-leaving
   > :first-child {
-  animation: mac-window-out 200ms var(--mac-ease) forwards !important;
+  animation: mac-window-src-out 200ms var(--mac-ease) forwards !important;
 }
 html[data-ui="mac"] [data-mac-surface="window"].mac-leaving > .image-view-img {
-  animation: mac-window-fall-out 200ms var(--mac-ease) forwards !important;
+  animation: mac-window-out 200ms var(--mac-ease) forwards !important;
 }
 /* 同一个面板被重画（换页、恢复默认）：新的那份不再演一遍入场。 */
 html[data-ui="mac"] .mac-instant,

@@ -233,14 +233,14 @@ html[data-ui="mac"] [contenteditable="true"]:focus-visible {
   }
 }
 /* 默认（开关关闭）：原版「从上方落下 26px + scale .94」与原版退场。 */
-@keyframes mac-window-fall-in {
+@keyframes mac-window-in {
   from {
     opacity: 0;
     translate: 0 -26px;
     scale: 0.94;
   }
 }
-@keyframes mac-window-fall-out {
+@keyframes mac-window-out {
   to {
     opacity: 0;
     translate: 0 -14px;
@@ -248,15 +248,15 @@ html[data-ui="mac"] [contenteditable="true"]:focus-visible {
   }
 }
 /* 开关打开（html[data-dialog-zoom="1"]）：从触发按钮处缩放展开（Zoom from source），关闭缩回按钮。
-   `--win-tx/ty/s` 由 win-motion.ts 在挂载与退场前写入。 */
-@keyframes mac-window-in {
+   `--win-tx/ty/s` 由 win-motion.ts 在挂载与退场前写入；默认关闭态不引用这对关键帧。 */
+@keyframes mac-window-src-in {
   from {
     opacity: 0;
     translate: var(--win-tx, 0px) var(--win-ty, 0px);
     scale: var(--win-s, 0.92);
   }
 }
-@keyframes mac-window-out {
+@keyframes mac-window-src-out {
   to {
     opacity: 0;
     translate: var(--win-tx, 0px) var(--win-ty, 0px);
