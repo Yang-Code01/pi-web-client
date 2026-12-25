@@ -78,7 +78,7 @@ node bridge/tests/composer-actions.mjs                                # 引导/�
 node bridge/tests/branch-ops.mjs                                      # 会话树 / 分叉 / 复制 / 导入 / 导出 / @ 文件搜索（D77，真 pi，不调模型）
 npm run test:session-share                                            # 会话分享：当前分支快照 / 图片 / forkFrom 新 id、cwd、parentSession / 重复接受 / Copilot item state 洗掉后能继续聊（#994，真 pi，不调模型）
 npm run test:provider-share                                           # 模型配置分享：payload 形状 / extras 收发 / 组装与合并规则 / 发好友与群 / 导入 models.json（改名、覆盖、保留 key）/ 内置 provider 写 auth.json
-npm run test:scratch-shot                                             # 截屏问（#1111）：热键/配置/协调器纯规则 + 真桥/桩 pi/替身助手端到端（自带 build:bridge，跨平台可跑，已挂 CI checks）
+npm run test:scratch-shot                                             # 截屏问（#1111）：热键/配置/协调器纯规则 + 固定 seed property 测试（tools/property.mjs）+ 真桥/桩 pi/替身助手端到端（自带 build:bridge，跨平台可跑，已挂 CI checks）
 npm run test:auto-open                                               # 待答自动呼出（#1115）：配置/协调器/置前单测 + 真桥 fake-pi e2e（自带 build:bridge + build:web，测试缝不弹真窗）+ Playwright UI 段（无 Chromium 时自动 SKIP 退出 0）
 node --experimental-strip-types probes/scratch-shot-win.mjs           # 截屏问 Windows 真机探针（需先 npm run build:bridge）：真桥 + 真 PowerShell -Rect → 随手问收到 JPEG 并核对长边 ≤2048（需解锁桌面，手动跑）
 node --experimental-strip-types probes/scratch-shot-picker.mjs        # 截屏问选词窗 Windows 真机回归：windowsHide 拉起助手 + 真鼠标拖选 → 选词窗可见 → 选词窗 hover 闪动进程内采样 + 回车带所选提示词上传（需解锁桌面，会动鼠标，手动跑）
