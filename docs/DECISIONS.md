@@ -3862,6 +3862,8 @@ D
 > **D393 修订（2026-11-23）：** 第 2、3 点与「代价 / 可改」里那条「已装就不动、不升级不降级、页面上只说『比 x 旧，能用』」都已作废。清单里的版本现在是**下限**：没装就装它，低于它就升到它，等于或高于它一动不动；低于下限的包在启动关卡里跟「缺」同等对待。`pi-subagents` 从 0.86.0 推到 0.90.0，`MIN_PI_VERSION` 从 1.5.0 推到 1.6.0。下文其余部分（先查再动、按包名对、共用同一个判据、缺了要看得见、能关掉）不变。
 >
 > **D568 修订（2026-12-10）：** 上面那个 `MIN_PI_VERSION` 的 **1.6.0 已作废，现在是 1.9.0**（依据从「与 `pi-subagents` 同期」改成「我们真跑过的那一版」）；两个 `@juicesharp` 的下限也从 2.15.0 推到 2.16.0。清单里其余包与本节机制不变，细节见 D568。
+>
+> **D637 修订（2026-12-26）：** `MIN_PI_VERSION` 从 **1.9.0 推到 1.11.0**，并在临时 `ModelRuntime` 用完后兼容调用 `dispose()`；扩展下限不变，细节见 D637。
 
 **问题：** 这个网页有三块能力不在仓库里：设置→子代理直接读 `pi-subagents` 的会话目录（`bridge/src/subagents.ts`、`bridge/src/bgruns.ts`），网页问卷按 `@juicesharp/rpiv-ask-user-question` 的 rpc-fallback 对话框格式回填（`bridge/src/questionnaire.ts`），随手问的联网工具由 `pi-web-access` 提供。它们住在 pi 自己的全局目录（`~/.pi/agent`），clone 下来 `npm install` 拿不到 —— 于是同一份代码在两个人的机器上表现不同，而缺的那块通常只是**静默少一个工具**，不报错，也不在界面上说。
 
@@ -11366,6 +11368,8 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 ## D568 依赖清单跟到 pi 1.9.0 与 `@juicesharp` 2.16.0（顺带发现 `test:deps` 早就红了）
 
+> **D637 修订（2026-12-26）：** `MIN_PI_VERSION` 的 **1.9.0 已作废，现在是 1.11.0**；两个 `@juicesharp`（2.16.0）与 `pi-subagents`（0.90.0）下限不变，细节见 D637。
+
 **背景。** `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 停在 `1.6.0`，注释写的理由是「钉的 `pi-subagents` 是跟 1.6 同期的」（D393）。2026-12-10 查证这条理由已经两边都不成立：
 
 - `pi-subagents` 的 registry `dist-tags.latest` 仍是 **0.90.0**（2026-11-22 发布），也正是清单里钉的和本机装着的版本 —— 没有更新可用，它的 `peerDependencies` 对 pi 是 `*`。
@@ -12410,19 +12414,41 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** `probes/win-zoom-from-source.mjs` 扩到 18 项（新增 svg/path 触发源、中途关开关不重播、`.mac-leaving` 面板触发源、体挂 body `.st-console` zoom 1.5 第 0 帧误差 0.18px、dock 源点动画、源点窗关开关后退场仍走 `mac-window-src-out`、`.win-moved` 窗保持原地淡入）全过；`node probes/dialog-zoom-switch.mjs`；`web/tests/win-motion-unit.mjs`；根 `npm run typecheck` / `npm run lint` / `npm run format:check` / `npm run size-budget`。
 
 
-## D637 TK27 接入内网通：原版网页客户端 + peer 进程内自研权威房间服务器
+## D637 pi 最低版本跟到 1.11.0，并补齐临时 `ModelRuntime.dispose()`
 
-**问题。** 用户想把 `https://rxnd.de/tk27/` 这款多人在线 FPS 接进内网通游戏页。调查结论：TK27 是纯原生 ES Module + Three.js 网页游戏，物理/弹道/骨骼命中（`src/sim`）与二进制快照协议（`src/net/proto.js`）都是纯 JS 可在 Node 运行，但其官方联机走 `rxnd` 账号票据（`welcome` 带 `rxnd` 字段会开启 `laneProof`）、公网房间服与 `?party` 强制合房；直接 iframe 官方站点无法让局域网同事互见，且跨源受限。
+**背景。** 本机已升级到 `@earendil-works/pi-coding-agent@1.11.0`，而 `bridge/src/deps.ts` 的 `MIN_PI_VERSION` 仍停在 `1.9.0`（D568）。逐条核对 `1.9.1` / `1.10.0` / `1.11.0` 的 `CHANGELOG.md`、实际 `dist/` 导出与 `schemas/settings.schema.json`：
+
+- 本项目经 `piModule()` 引用的全部 13 个内部模块及导出均保留且可用；`codemode.reachesTools` breaking change（1.10.0）、`read` 图片结果带文件名、`directCallError`、`markdown.showLinkUrls`、`thinking` 去固定 token 预算、`--export` 统计修复（1.9.1）均无需本项目改代码或自动生效。
+- **要改代码的一项**：1.11.0 起文件工具把开头的 `@` 当路径的一部分（pi 自己的补全同时改成插纯路径）。网页的 `@` 补全插的是 `@src/a.ts`，实测 1.9.0 解析到 `src/a.ts`，1.11.0 找字面的 `@src/a.ts`，模型照抄就读不到。
+- 1.11.0 新增 `ModelRuntime.dispose()`：停止目录刷新与 auth 解析，并等待进行中的凭据写盘结束（修复切换/退出时 OAuth 刷新丢失）。`bridge/src/pishare.ts` 与 `bridge/src/pilogin.ts` 每次操作都会创建临时 `ModelRuntime`，但从未调用 `dispose()`（其中 `pishare.ts` 的 `radiusToken()` 还会触发 `rt.getAuth("radius", { minOAuthValidityMs: 5 * 60_000 })`）。
 
 **决定。**
-1. **客户端用原版网页 + 本机 peer 分发**：peer 在 `/tk27/` 下提供上游 `index.html` 与静态文件（磁盘缓存 + 首次回源 `rxnd.de`，剥离 `v-<hash>/` 前缀共享缓存），在 `<head>` 最前注入同步 `lan-boot.js`：包装 `WebSocket` 给 `/tk27/ws` 带 `?room=`，写 `localStorage['tk27']` 的昵称/模式/地图，自动点 `#menu button.go` 进房并收起菜单。`/hub/profiles/game.mjs` 本地桩返回 `null` 身份，`welcome` 不带 `rxnd`。
-2. **服务端自研但跑原版模拟与编码**：在 peer 进程内用零依赖 RFC6455 WS 服务端 + 动态 import 缓存目录里的原版 `src/sim/*` 与 `src/net/proto.js`，按 120Hz 固定步长跑 `playTick` 与 `fly` 弹道、60Hz 发 `encodeSnap` 快照（每条 lane 用自己的差分基线 `wire()`），支持 `hello`/`lane`/`bye`/`class`、门玻璃同步、回合重置与 15 秒断线重连宽限。
-3. **发现与流量路径**：本机 peer 用 `discovery.online()` 并发拉各在线 peer 的 `/tk27/api/rooms` 汇总成 `/tk27/api/discover`（远端房间的 host/port 取自 `discovery` 记录而非自报字段），桥只加 `/api/peer/tk27/*` 三个回环转发端点（discover/open/close）；浏览器 iframe 直连房主 peer 的 `http://<host>:<peerPort>/tk27/` 与 `ws://.../tk27/ws`。
-4. **前端挂法与切页签**：`Tk27Panel` 复用 `FpsPanel` 的 body 固定层模式（不放进 `tabBody`，切页签只 `hidden` 不销毁 iframe，避免重连重载），大厅用现有 `game.css` 同款 token 与 mac 规范（新增 `tk27.css`），文案走 `tr()`。
-5. **不引入新环境变量**：缓存目录固定为 peer `stateDir()/tk27-cache`，复用 peer 监听端口与既有鉴权边界（开房/关房仅回环）。
 
-**代价 / 可改。** 上游前端版本更新时已有缓存不会自动跟进（删 `tk27-cache` 立即刷新）；一期只开放 Switchyard / Monteluna 与 ffa/tdm/climb，不含爆破/大逃杀/载具交通；`#rxnd-party` 模式不用（它强制 `MLIST[0]` 与 ffa）。
+1. `MIN_PI_VERSION` `1.9.0` → **`1.11.0`**，同步更新 `bridge/tests/deps-unit.mjs` 与三份 `README`（`README.md` / `README.en.md` / `README.ja.md`），并在 D220 / D568 原文下补前向注记；扩展下限不变（`pi-subagents` 0.90.0、`@juicesharp/*` 2.16.0、`pi-web-access` latest）。
+2. `bridge/src/pishare.ts` 与 `bridge/src/pilogin.ts` 在所有临时 `ModelRuntime` 用完后的 `finally`（及 `login()` 启动前早退分支）兼容调用 `await rt.dispose?.()`，确保兼容旧版 pi 的同时在 1.11.0+ 等完凭据写盘并释放刷新信号。
+3. 网页 `@` 补全改插纯路径（`web/src/commands.ts` 的 `fileInsert`）：含空白或中文标点时加引号，`!` 开头补 `./`，规则照抄 pi-tui。
+4. 顺带修一个既有偏差（不是这次升级引起的）：`bridge/src/pi.ts` 的 `levelsOf` 把 `thinkingLevelMap` 里没写的档当成不支持，内置 1747 个模型里 812 个跟 pi 算的不一样。改成照抄 pi-ai 的 `getSupportedThinkingLevels`，改后 0 个不一致。
+5. 暂不纳入本条的项：1.7.0 移除的 `enableInstallTelemetry`（`web/src/app.ts` 遗留）、1.6.1 拆分的 `notices.*`、Radius `(sub)` / `(payg)` 计费提示、`models.json` 的 `classifier` / `image` 编辑表单与 `label` / `rank` / `type` 目录透传。
 
-**实测修正。** 出生点不能从高空 40m 打 ray（会全落在屋顶），改按 `meta.top(z)` 上限 + `s.ground` 落地校验 + 8 向净空 ≥16m 筛地面点；指针锁定在 iframe canvas 期间外层页签收不到点击，`setActive(false)` / `leaveRoom` 主动 `exitPointerLock()` 并在大厅提示先按 Esc。
+**已知未解（读代码与上游更新日志得出，未复现）。** `pi-subagents` 0.90.0 在 pi 1.10+ 下有三个上游在 0.91.0 修掉的问题，但 0.91.0 把 `subagent` 一个工具拆成九个，`bgruns.ts` / `session-stats.ts` 只认旧名字，升级要单独适配；`pi-mcp-adapter` 7.0.1 靠 `codemode` 的 `reachesTools` 惰性连服务器，1.10 起它返回空（仅开了 `codemode` 时相关）。
 
-**验证。** `peer/test/tk27.test.ts`（WS 帧、index 改写、120Hz 移动对账、双人击杀重生、真实 HTTP upgrade）；`probes/tk27.mjs` 在隔离测试环境用两个独立浏览器上下文实测同房间互见与切页签保持连接；根 `npm run typecheck` / eslint / prettier。
+**代价 / 可改。** 仍停在 `1.9.x` / `1.10.x` 的机器 `npm start` 会被启动关卡拦一次，跑一次 `npm i -g @earendil-works/pi-coding-agent@latest` 即可。
+
+**验证。** `npm run test:deps`、`npm run test:start-check`、`node bridge/tests/share-bug.mjs`、`npm run test:commands`、改动文件 eslint/prettier、根 `npm run typecheck`。`npm run test:models` 里新增的档位断言通过；两条 argv 断言在 `main` 上同样失败（提交 21e50f31 起多带了 `-e`）。`node bridge/tests/login-flow.mjs` **没有整条跑过**：API key 登录与写入通过后卡在既有的 `catalog refresh` 超时（`main` 上同样如此）；临时去掉那一步等待后，取消登录、取消 OAuth、登出三段通过。
+
+## D638 TK27 接入内网通：原版网页客户端 + peer 进程内自研权威房间服务器
+
+**问题。** 用户想把 `https://rxnd.de/tk27/` 这款多人在线 FPS 接进内网通游戏页。调查结论：TK27 是纯原生 ES Module + Three.js 网页游戏，物理/弹道/骨骼命中（`src/sim`）与二进制快照协议（`src/net/proto.js`）都是纯 JS 可在 Node 运行，但其官方联机走 `rxnd` 账号票据（`welcome` 带 `rxnd` 字段会开启 `laneProof`）、公网房间服与 `#rxnd-party` 强制合房（强制 `MLIST[0]` 与 ffa）；直接 iframe 官方站点无法让局域网同事互见，且跨源受限。
+
+**决定。**
+
+1. **客户端用原版网页 + 本机 peer 分发**：peer 在 `/tk27/` 下提供上游 `index.html` 与静态文件（磁盘缓存 + 首次回源 `rxnd.de`，剥离 `v-<hash>/` 前缀共享缓存），在 `<head>` 最前注入同步 `lan-boot.js`：包装 `WebSocket` 给 `/tk27/ws` 带 `?room=`、把 `input.lock` 降级为 `input.begin()` 解决 iframe 指针锁问题、写 `localStorage['tk27']` 的昵称/模式/地图、等 `window.TK.world.map` 与当前 map 就绪后自动点 `#menu button.go` 进房并收起菜单（断线自动重连恢复菜单时不重复点）。`/hub/profiles/game.mjs` 本地桩返回 `null` 身份，`welcome` 不带 `rxnd`。
+2. **服务端自研但跑原版模拟与编码**：在 peer 进程内用零依赖 RFC6455 WS 服务端 + 动态 import 缓存目录里的原版 `src/sim/*` 与 `src/net/proto.js`，按 120Hz 固定步长跑 `playTick`（每次消费指令对齐 tick，与客户端每 tick 一指令严格一致）与 `fly` 弹道、`hitPlayer` 骨骼命中，60Hz 发 `encodeSnap` 快照（每条 lane 用自己的差分基线 `wire()`）；支持 `hello`/`lane`/`bye`/`class`、自动门/`F` 手动开门、普通玻璃块（`m.i`）与玻璃门（`m.d`）区分广播破碎、回合结束 8 秒自动重开与 15 秒断线重连宽限。
+3. **出生点从官方 `meta.start` 洪泛**：不做全图均匀网格撒点（会把出生点分散到互相隔离的高台/集装箱顶），而从 `sim/maps.js` 的官方路径图生长起点 `meta.start` 按 1m 格做 8 邻接 BFS 洪泛（原版 `playTick` 沉降 30 tick 验证站稳 + 台阶 ≤0.45m + 腰部/肩部净空射线 + `meta.bounds` 内缩 5m），最远点贪心挑 28 个出生点，保证全部落在主地面连通分量内。
+4. **发现与流量路径**：本机 peer 用 `discovery.online()` 并发拉各在线 peer 的 `/tk27/api/rooms` 汇总成 `/tk27/api/discover`（远端房间的 host/port 取自 `discovery` 记录而非自报字段），桥只加 `/api/peer/tk27/*` 三个回环转发端点（discover/open/close）；浏览器 iframe 直连房主 peer 的 `http://<host>:<peerPort>/tk27/` 与 `ws://.../tk27/ws`。
+5. **前端挂法与切页签**：`Tk27Panel` 复用 `FpsPanel` 的 body 固定层模式（不放进 `tabBody`，切页签只 `hidden` 不销毁 iframe，避免重连重载），返回大厅时先 `about:blank` 销毁 frame 导航避免原版菜单 exit 提示；大厅用 mac 规范 token（新增 `tk27.css`），文案走 `tr()`。
+6. **不引入新环境变量**：缓存目录固定为 peer `stateDir()/tk27-cache`，复用 peer 监听端口与既有边界（开房/关房仅回环，静态文件与 WS 与 `/contacts` 一样局域网可达）。
+
+**代价 / 可改。** 上游前端更新不会自动跟进已缓存模块（删 `tk27-cache` 刷新）；一期开放 Switchyard / Monteluna 与 ffa/tdm/climb，不含爆破/大逃杀/载具交通；`#rxnd-party` 模式不用。
+
+**验证。** `peer/test/tk27.test.ts` 3/3（WS 帧、index 改写、120Hz 移动对账、双人击杀重生、真实 HTTP upgrade，离线夹具 `peer/test/fixtures/tk27/`）；`probes/tk27.mjs` 在双 peer 隔离测试环境 **19/19 全过**（跨机开房聚合、跨 peer 加入互见、ffa 实弹击杀与自动重生、切页签再切回点 Resume 后键盘移动 Δ=9.65m、0 pageerror）；根 `npm run typecheck` / `npm run lint` / `npm run format:check`。

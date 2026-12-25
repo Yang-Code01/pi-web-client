@@ -40,7 +40,7 @@ npm install   # postinstall 跑 scripts/bootstrap.mjs：补齐 pi、扩展、三
 npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2 秒）
 ```
 
-- **Node ≥ 22.19**（本机 v24，`.nvmrc` 指 24）；**pi ≥ 1.9.0** 不是本项目的 npm 依赖，`npm install` 会顺手装，已经装着的 ≥1.9.0 一动不动。
+- **Node ≥ 22.19**（本机 v24，`.nvmrc` 指 24）；**pi ≥ 1.11.0** 不是本项目的 npm 依赖，`npm install` 会顺手装，已经装着的 ≥1.11.0 一动不动。
 - **部署时 `bridge/ext/` 要跟着走**：审批门禁在 `approval-gate.ts` 里（内网通的三个 agent 工具也注册在那儿），只拷 `dist/` 会静默失去全部审批拦截。
 - 首次启动打印一次口令（也落在状态目录的 `passphrase.txt`）。手机连同一个 WiFi，打开 `http://<本机 IP>:7864`，输口令进门；局域网要听 `0.0.0.0` 就 `PI_WEB_HOST=0.0.0.0 npm start`。
 - 端口上已经有一份桥时，`npm start` 会先认出占用者：是本项目的桥就问一句要不要换，是别人的程序只把 pid 印出来、绝不动手。

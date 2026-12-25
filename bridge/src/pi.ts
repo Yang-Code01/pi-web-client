@@ -179,11 +179,19 @@ export interface ModelInfo {
   supportsImages?: boolean;
 }
 
-function levelsOf(model: any): string[] {
-  const map = model?.thinkingLevelMap;
-  if (!model?.reasoning) return ["off"];
-  if (!map || typeof map !== "object") return ["off", "low", "medium", "high"];
-  const supported = THINKING_LEVELS.filter((lv) => map[lv] != null);
+/**
+ * 判据照抄 pi-ai 的 `getSupportedThinkingLevels`：`thinkingLevelMap` 只写特殊项 —— `null` 是不支持，
+ * **没写的档仍然支持**；只有 `xhigh` / `max` 要显式写了才算。原来把「没写」当不支持，
+ * 只写了 xhigh / max 的模型在网页上就只剩这两档。
+ */
+export function levelsOf(raw: unknown): string[] {
+  const model = (raw ?? {}) as { reasoning?: unknown; thinkingLevelMap?: Record<string, unknown> };
+  if (!model.reasoning) return ["off"];
+  const supported = THINKING_LEVELS.filter((lv) => {
+    const mapped = model.thinkingLevelMap?.[lv];
+    if (mapped === null) return false;
+    return mapped !== undefined || (lv !== "xhigh" && lv !== "max");
+  });
   return supported.length ? supported : ["off"];
 }
 

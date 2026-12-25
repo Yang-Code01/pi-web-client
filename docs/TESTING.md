@@ -40,7 +40,7 @@ npm run test:sysmanage:ui                                             # 本机�
 npm run test:ssh                                                      # SSH：存储与凭据 / ssh 参数与 pty / 监视聚合 / HTTP / MCP+审批闸 / 日志易读 / 顶栏元素表
 npm run test:ssh:ui                                                   # SSH 对话框：真 Chromium，入口 + 监视 + 仪表盘/输出区 + 自定义命令 + 文件冲突 + 自动探测（需先 build:web）
 npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
-npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568）
+npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568 / D637）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）；子包按各自目录安装、不带 --prefix（D618）
 npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
@@ -113,8 +113,8 @@ node bridge/tests/peer-e2e.mjs                                        # 内网�
 node --experimental-strip-types --test peer/test/billiards-*.test.ts    # 中八 3D：规则 / 物理 / AI / 服务（#1035）
 node probes/billiards3d.mjs                                              # 中八 3D 端到端：先起两份测试环境 pool3d / pool3d-b（#1035）
 node probes/iron-dusk.mjs --name fps1                                    # 铁幕黄昏端到端：先起命名 fps1 的测试环境（一局制结算 / 暂停 / 切页签 / 窄屏，D599）
-node --experimental-strip-types --test peer/test/tk27.test.ts              # TK27 联机：WS 帧、index 改写、hello/lane、移动对账与击杀重生（D637）
-node probes/tk27.mjs --name tk27                                         # TK27 联机端到端：先起 `env.mjs start --name tk27 --peers 1`（跨 peer 房间聚合 / 远端加入 / 互见与实弹结算 / 切页签保持，D637）
+node --experimental-strip-types --test peer/test/tk27.test.ts              # TK27 联机：WS 帧、index 改写、hello/lane、移动对账与击杀重生（D638）
+node probes/tk27.mjs --name tk27                                         # TK27 联机端到端：先起 `env.mjs start --name tk27 --peers 1`（跨 peer 房间聚合 / 远端加入 / 互见与实弹结算 / 切页签保持，D638）
 node probes/peer-multicast.mjs                                        # 组播快检：这台机器的网络栈放不放行 239.255.42.99（通过 ≠ 穿过交换机也通）
 node probes/peer-call-frame.mjs                                       # 通话面板保活：iframe 不重载、轮询暂停、150% 字号与三主题（#971）
 node probes/peer-call-1to1.mjs                                        # 1:1 语音：接听/拒接/忙线/勿扰/离线、浮条、刷新、多标签、共享（#972–#980）

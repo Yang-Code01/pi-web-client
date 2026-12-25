@@ -2,7 +2,7 @@
  * 「本项目需要」这份清单的判断逻辑（`bridge/src/deps.ts`）：版本比较、来源拆解、跟 `pi list`
  * 的结果配对。全是纯函数，这里只喂字符串与假行，不跑真 pi。
  *
- * 下面断言里的版本号（1.9.0 / 0.90.0 / 2.16.0）**抄自 `bridge/src/deps.ts`**；README「这个项目
+ * 下面断言里的版本号（1.11.0 / 0.90.0 / 2.16.0）**抄自 `bridge/src/deps.ts`**；README「这个项目
  * 需要什么」那张表也是抄的，最后一段把它和清单对一遍，改下限时三处一起改。
  *
  *   node bridge/tests/deps-unit.mjs
@@ -43,12 +43,12 @@ assert.equal(compareSemver("1.5.1", "1.5.0"), 1);
 assert.equal(compareSemver("2.0.0", "10.0.0"), -1, "按数字比，不按字符串");
 assert.equal(compareSemver("乱写的", "1.0.0"), -1, "解析不出来当 0：宁可说太旧，不静默放行");
 
-assert.equal(MIN_PI_VERSION, "1.9.0");
-assert.equal(piTooOld("1.8.9"), true, "1.6–1.8 那几组组合没验过：低于 1.9.0 一律算旧");
-assert.equal(piTooOld("1.9.0"), false);
-assert.equal(piTooOld("1.9.0-rc.1"), true, "预发布版比正式版旧（semver）：1.9.0-rc.1 不够 1.9.0");
-assert.equal(piTooOld("1.10.0-rc.1"), false, "下一版的预发布已经比 1.9.0 新");
-assert.equal(piTooOld("1.90.0"), false, "按数字比：1.90 > 1.9，不是字符串比较");
+assert.equal(MIN_PI_VERSION, "1.11.0");
+assert.equal(piTooOld("1.10.9"), true, "低于 1.11.0 一律算旧");
+assert.equal(piTooOld("1.11.0"), false);
+assert.equal(piTooOld("1.11.0-rc.1"), true, "预发布版比正式版旧（semver）：1.11.0-rc.1 不够 1.11.0");
+assert.equal(piTooOld("1.12.0-rc.1"), false, "下一版的预发布已经比 1.11.0 新");
+assert.equal(piTooOld("1.110.0"), false, "按数字比：1.110 > 1.11，不是字符串比较");
 assert.equal(compareSemver("1.5.0-rc.1", "1.5.0"), -1);
 assert.equal(compareSemver("1.5.0", "1.5.0-rc.1"), 1);
 assert.equal(compareSemver("1.5.0-rc.1", "1.5.0-rc.2"), 0, "预发布号之间不细分");
