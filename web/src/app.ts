@@ -2121,7 +2121,7 @@ export class App {
       onAsk: (text) => this.scratch.quote(text),
     });
     this.selAsk.start();
-    // 图片字节在会话文件里，只有 app 知道当前会话 id；刚发出、还没落盘的 `user:N` 气泡由桥内存兜底。
+    // 图片字节在会话文件里，只有 app 知道当前会话 id；刚发出、还没落盘的 `user:<随机 id>` 气泡由桥内存兜底。
     this.chat.setImageSource((itemId, index) => {
       const id = this.currentId;
       return id
