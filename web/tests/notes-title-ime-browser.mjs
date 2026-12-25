@@ -90,7 +90,7 @@ await page.evaluate(() => {
 
 // 1. 拼音组字中：输入框里只是未上屏的中间态，不能 360ms 自动保存成笔记标题
 await client.send("Input.imeSetComposition", { text: "jie", selectionStart: 3, selectionEnd: 3 });
-await page.waitForTimeout(450);
+await page.waitForTimeout(700);
 assert.equal(
   await page.evaluate(() => window.__sent.some((m) => m.type === "notes.save" && /jie/.test(m.title ?? ""))),
   false,
@@ -113,7 +113,21 @@ assert.equal(await page.inputValue(".nc-title"), "土豆姐", "上屏后的字�
 const saves = await page.evaluate(() => window.__sent.filter((m) => m.type === "notes.save"));
 assert.equal(saves.at(-1)?.title, "土豆姐", "上屏后的字要进标题并存盘");
 
-// 4. 不在组字时按 Enter：仍然下到正文
+// 4. 取消组字（值没变）的 compositionend 不再触发一次保存
+await page.evaluate(() => {
+  window.__sent.length = 0;
+  const title = document.querySelector(".nc-title");
+  title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  title.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+});
+await page.waitForTimeout(700);
+assert.equal(
+  await page.evaluate(() => window.__sent.filter((m) => m.type === "notes.save").length),
+  0,
+  "取消组字（值没变）不该再存一次",
+);
+
+// 5. 不在组字时按 Enter：仍然下到正文
 await pressEnter(client);
 await page.waitForTimeout(80);
 assert.equal(
