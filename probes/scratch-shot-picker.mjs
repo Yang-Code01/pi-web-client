@@ -7,16 +7,16 @@
  * ShowWindow 换成 STARTUPINFO 的 SW_HIDE，WinForms 的首次显示被吞掉：选词窗 `Visible=true` 却始终没有
  * WS_VISIBLE，模态循环已跑、`promptPicking` 锁死热键与「试一下」；一次性 `-CaptureNow` 下 `OverlayForm`
  * 也会是隐藏进程的首个窗口。另外选词窗用原生 owner-draw ListBox 时，hover 改 `hoverIndex` 调 `Invalidate()`
- * 每次都会整块擦白再重画，鼠标在行间移动会闪动；这里用真实鼠标扫过列表 + 连续截屏采样，断言选中条（强调色）
- * 不出现在任何采样帧里消失。
+ * 每次都会整块擦白再重画，鼠标在行间移动会闪动；这里把同一份助手 C# 编进临时进程，创建 PromptPickerForm →
+ * 模拟 WM_MOUSEMOVE 跨行 + 连续截屏采样，断言选中条（强调色）不在任何采样帧里消失。
  *
  * 验证链路（起回环假桥回 `pickPrompt: true`，跟桥一样以 `windowsHide: true` 拉起当前源码生成的 `.ps1`）：
+ *   0. 进程内编译助手 C#：窗口标题匹配断言 + 选词窗 hover 闪动采样断言；
  *   1. 常驻管道 `capture` → 遮罩出现 → 按主屏 DPI 感知坐标拖选 → 选词窗可见（`WS_VISIBLE`）；
  *   2. 选词中再发一次管道 `capture` → 不叠第二个选词窗、原选词窗仍可见（覆盖 `ActivateExistingPicker`）；
- *   3. 真实鼠标在列表行间上下扫过，同时连续截屏采样断言选中条不消失（不闪动）；
- *   4. 断言选词窗在前台后按 Esc → 选词窗消失且未上传（释放 `promptPicking`）；
- *   5. 再次 `capture` → 拖选 → 选词窗可见且在前台 → 回车 → 假桥收到带第 1 项提示词的 `/capture`；
- *   6. 一次性 `-CaptureNow`（`windowsHide: true`）→ 遮罩可见 → Esc 正常退出。
+ *   3. 断言选词窗在前台后按 Esc → 选词窗消失且未上传（释放 `promptPicking`）；
+ *   4. 再次 `capture` → 拖选 → 选词窗可见且在前台 → 回车 → 假桥收到带第 1 项提示词的 `/capture`；
+ *   5. 一次性 `-CaptureNow`（`windowsHide: true`）→ 遮罩可见 → Esc 正常退出。
  *
  * 非 Windows / 探测热键被占 / 锁屏或无活动显示时如实 SKIP（退出码 2）。
  */
@@ -37,6 +37,7 @@ const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-shot-picker-"));
 const PS1 = path.join(OUT, "scratch-shot-helper.ps1");
 const WINPS1 = path.join(OUT, "win.ps1");
 const MATCHPS1 = path.join(OUT, "title-match.ps1");
+const FLICKERPS1 = path.join(OUT, "flicker.ps1");
 const TOKEN = "scratch-shot-picker-probe";
 const PIPE = `\\\\.\\pipe\\pwc-shot-${TOKEN}`;
 const PROMPTS = ["默认提示词", "把截图内容翻译成中文", "提取截图里的文字"];
@@ -109,7 +110,7 @@ Write-Output ('OK ' + $samples.Count)
 /** 常驻 Win32 小工具（一次 Add-Type，stdin/stdout 逐条响应，避免轮询反复启动 PowerShell 饿死假桥或超时）。 */
 fs.writeFileSync(
   WINPS1,
-  `\ufeff$ErrorActionPreference = 'Stop'
+  `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $sig = @'
 using System;
@@ -128,10 +129,6 @@ public class PwcProbeWin {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr e);
   public static void MakeDpiAware() {
@@ -169,76 +166,6 @@ public class PwcProbeWin {
     keybd_event(vk, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60);
     keybd_event(vk, 0, 2, UIntPtr.Zero);
   }
-  static int CountAccent(Bitmap bmp) {
-    int count = 0;
-    for (int y = 0; y < bmp.Height; y += 2)
-      for (int x = 0; x < bmp.Width; x += 2) {
-        Color c = bmp.GetPixel(x, y);
-        if (c.B > 180 && c.B > c.R + 80 && c.G > 70 && c.G < 190) count++;
-      }
-    return count;
-  }
-  // 鼠标在选词窗列表区上下扫动，同时连续截屏统计选中条（强调色）像素：
-  // 原生 ListBox 无双重缓冲时 hover 重绘会先把整块擦白，采样帧里选中条会消失（闪动）。
-  public static string Flicker(uint pid) {
-    IntPtr target = IntPtr.Zero;
-    EnumWindows((h, l) => {
-      uint p; GetWindowThreadProcessId(h, out p);
-      if (p == pid && IsWindowVisible(h)) {
-        var sb = new StringBuilder(256); GetWindowText(h, sb, 256);
-        if (sb.ToString() == "选择截图提示词") target = h;
-      }
-      return true;
-    }, IntPtr.Zero);
-    if (target == IntPtr.Zero) return "flicker error=no-window";
-    RECT cr; GetClientRect(target, out cr);
-    POINT org = new POINT(); org.X = 0; org.Y = 0; ClientToScreen(target, ref org);
-    int x0 = org.X, y0 = org.Y, winW = cr.Right - cr.Left, winH = cr.Bottom - cr.Top;
-    if (winW <= 0 || winH <= 0) return "flicker error=bad-rect";
-
-    int baseline = 0;
-    using (Bitmap b = new Bitmap(winW, winH)) {
-      using (Graphics g = Graphics.FromImage(b)) {
-        for (int k = 0; k < 5; k++) {
-          g.CopyFromScreen(x0, y0, 0, 0, new Size(winW, winH));
-          baseline = Math.Max(baseline, CountAccent(b));
-          System.Threading.Thread.Sleep(40);
-        }
-      }
-    }
-    if (baseline <= 0) return "flicker error=no-accent w=" + winW + " h=" + winH;
-
-    bool stop = false;
-    int frames = 0, bad = 0, min = int.MaxValue;
-    object gate = new object();
-    System.Threading.Thread sampler = new System.Threading.Thread(delegate() {
-      using (Bitmap sb = new Bitmap(winW, winH)) {
-        using (Graphics sg = Graphics.FromImage(sb)) {
-          while (!stop) {
-            try {
-              sg.CopyFromScreen(x0, y0, 0, 0, new Size(winW, winH));
-              int a = CountAccent(sb);
-              lock (gate) { frames++; if (a < min) min = a; if (a < baseline / 2) bad++; }
-            } catch { }
-          }
-        }
-      }
-    });
-    sampler.IsBackground = true;
-    sampler.Start();
-    int cx = x0 + winW / 2;
-    int yA = y0 + (int)(winH * 0.30);
-    int yB = y0 + (int)(winH * 0.80);
-    for (int round = 0; round < 3; round++) {
-      for (int y = yA; y <= yB; y += 4) { SetCursorPos(cx, y); System.Threading.Thread.Sleep(8); }
-      for (int y = yB; y >= yA; y -= 4) { SetCursorPos(cx, y); System.Threading.Thread.Sleep(8); }
-    }
-    stop = true;
-    sampler.Join(2000);
-    lock (gate) {
-      return "flicker frames=" + frames + " bad=" + bad + " min=" + min + " baseline=" + baseline + " w=" + winW + " h=" + winH;
-    }
-  }
 }
 '@
 Add-Type -TypeDefinition $sig -ReferencedAssemblies System.Windows.Forms, System.Drawing
@@ -253,8 +180,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     foreach ($w in [PwcProbeWin]::Windows([uint32]$parts[1])) { [Console]::WriteLine($w) }
   } elseif ($cmd -eq 'drag') {
     [PwcProbeWin]::DragPrimary()
-  } elseif ($cmd -eq 'flicker' -and $parts.Length -ge 2) {
-    [Console]::WriteLine([PwcProbeWin]::Flicker([uint32]$parts[1]))
   } elseif ($cmd -eq 'enter') {
     [PwcProbeWin]::Key(0x0D)
   } elseif ($cmd -eq 'esc') {
@@ -461,10 +386,154 @@ async function waitPickerForeground(wt, pid) {
   ).catch(() => false);
 }
 
-async function verifyHoverFlicker(wt, pid) {
-  const line = (await wt.run(`flicker ${pid}`)).find((l) => l.startsWith("flicker "));
-  if (!line) {
-    fail("闪动检测没拿回结果");
+/** 选词窗 hover 闪动回归：hover 跨行 → hoverIndex 变 → list.Invalidate()；原生 ListBox 没双缓冲，
+ *  Invalidate 时先整块擦白再把整列表画回来，屏幕采样能抓到选中条消失的帧。这里把助手的同一份 C#
+ *  编进临时进程，创建 PromptPickerForm，模拟鼠标在行间来回移动 + 连续截屏采样，
+ *  断言选中条（强调色）像素不掉到基线一半以下（旧代码稳定几十帧，修复后 0）。 */
+function verifyHoverFlicker() {
+  const raw = SCRATCH_SHOT_HELPER_SCRIPT;
+  const a = raw.indexOf("$code = @'");
+  const start = raw.indexOf("\n", a) + 1;
+  const end = raw.indexOf("\n'@", start);
+  if (a < 0 || end < 0) {
+    fail("无法从助手脚本里截出 C# 源码");
+    return;
+  }
+  const runner = `
+public static class PwcPickerFlickerProbe
+{
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    // 选中条的强调色（PickerPalette.Accent：浅色 (0,122,255) / 深色 (10,132,255)）——蓝色通道拉满、明显偏蓝
+    static int CountAccent(Bitmap bmp)
+    {
+        int count = 0;
+        System.Drawing.Imaging.BitmapData d = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height),
+            System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = d.Stride;
+            byte[] buf = new byte[stride * bmp.Height];
+            System.Runtime.InteropServices.Marshal.Copy(d.Scan0, buf, 0, buf.Length);
+            for (int y = 0; y < bmp.Height; y += 2)
+                for (int x = 0; x < bmp.Width; x += 2)
+                {
+                    int o = y * stride + x * 4;
+                    int b = buf[o], g = buf[o + 1], r = buf[o + 2];
+                    if (b > 180 && b > r + 80 && g > 70 && g < 190) count++;
+                }
+        }
+        finally { bmp.UnlockBits(d); }
+        return count;
+    }
+
+    public static string Run()
+    {
+        Type t = typeof(PwcShot).GetNestedType("PromptPickerForm", System.Reflection.BindingFlags.NonPublic);
+        if (t == null) return "flicker error=type";
+        var prompts = new List<string>();
+        prompts.Add("识别截图内容，然后向用户提问下一步指定。");
+        prompts.Add("把截图的内容翻译成中文，保留原有格式与代码不翻译。");
+        prompts.Add("提取截图中的所有文字，按原有段落和结构原样输出，不要遗漏或自行改...");
+        prompts.Add("解释报错");
+        prompts.Add("整理成表格");
+        prompts.Add("总结要点");
+        var ctor = t.GetConstructor(new Type[] { typeof(List<string>) });
+        Form form = (Form)ctor.Invoke(new object[] { prompts });
+        form.Show();
+        Application.DoEvents();
+
+        ListBox list = (ListBox)t.GetField("list",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(form);
+        Point screenPt = list.PointToScreen(Point.Empty);
+        int w = list.ClientSize.Width, h = list.ClientSize.Height;
+
+        int baseline = 0;
+        using (Bitmap b = new Bitmap(w, h))
+        {
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                for (int k = 0; k < 5; k++)
+                {
+                    g.CopyFromScreen(screenPt, Point.Empty, new Size(w, h));
+                    baseline = Math.Max(baseline, CountAccent(b));
+                    System.Threading.Thread.Sleep(30);
+                }
+            }
+        }
+        if (baseline <= 0) { form.Close(); form.Dispose(); return "flicker error=no-accent w=" + w + " h=" + h; }
+
+        bool stop = false;
+        int frames = 0, bad = 0, min = int.MaxValue;
+        object gate = new object();
+        System.Threading.Thread sampler = new System.Threading.Thread(delegate()
+        {
+            using (Bitmap sb = new Bitmap(w, h))
+            {
+                using (Graphics sg = Graphics.FromImage(sb))
+                {
+                    while (!System.Threading.Volatile.Read(ref stop))
+                    {
+                        try
+                        {
+                            sg.CopyFromScreen(screenPt, Point.Empty, new Size(w, h));
+                            int ac = CountAccent(sb);
+                            lock (gate)
+                            {
+                                frames++;
+                                if (ac < min) min = ac;
+                                if (ac < baseline / 2) bad++;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+        });
+        sampler.IsBackground = true;
+        sampler.Start();
+
+        int[] ys = { 20, 60, 100, 140, 20, 60, 100, 140 };
+        for (int round = 0; round < 60; round++)
+        {
+            foreach (int y in ys)
+            {
+                int lparam = (y << 16) | 100;
+                SendMessage(list.Handle, 0x0200, IntPtr.Zero, (IntPtr)lparam);
+                Application.DoEvents();
+            }
+        }
+        System.Threading.Volatile.Write(ref stop, true);
+        sampler.Join(2000);
+        form.Close();
+        form.Dispose();
+        lock (gate)
+        {
+            return "flicker frames=" + frames + " bad=" + bad + " min=" + min + " baseline=" + baseline;
+        }
+    }
+}
+`;
+  const csPath = path.join(OUT, "helper-flicker.cs");
+  fs.writeFileSync(csPath, raw.slice(start, end) + "\n" + runner, "utf8");
+  const ps = `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$cs = [System.IO.File]::ReadAllText('${csPath.replace(/\\/g, "\\\\").replace(/'/g, "''")}', [System.Text.Encoding]::UTF8)
+Add-Type -TypeDefinition $cs -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Runtime.Serialization, System.Xml
+[PwcPickerFlickerProbe]::Run()
+`;
+  fs.writeFileSync(FLICKERPS1, `\ufeff${ps}`, "utf8");
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", FLICKERPS1], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 60000,
+  });
+  const line = (r.stdout || "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .find((s) => s.startsWith("flicker "));
+  if (r.status !== 0 || !line) {
+    fail(`闪动检测失败：${((r.stdout || "") + (r.stderr || "") + (r.error || "")).trim().slice(0, 500)}`);
     return;
   }
   const kv = Object.fromEntries(
@@ -497,7 +566,6 @@ async function verifyReopenAndCancel(wt, helper, captures) {
     fail("Esc 前选词窗未取得前台焦点，跳过按键以免误发");
     return false;
   }
-  await verifyHoverFlicker(wt, helper.proc.pid);
   await wt.run("esc");
   await until(
     async () => !(await listWins(wt, helper.proc.pid)).some((w) => w.title === PICKER_TITLE),
@@ -577,6 +645,7 @@ let resident = null;
 let exitCode = 0;
 try {
   verifyTitleMatching();
+  verifyHoverFlicker();
   await wt.ready;
   resident = spawnHelper(env);
   try {

@@ -12314,3 +12314,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 判层靠几处类名（`.jc-back` / `.mc-back` / `.notes-back` 等）认模块自管根节点；改这些面板类名时要同步 `shortcut-toggle.ts`（已把 `closeLayer` 的匹配统一到同一组常量）。设置快捷键固定切回外观页但不写回记忆，齿轮仍按上次页签打开。
 
 **验证。** `probes/round6-keys.mjs` 扩断言：新会话 / 设置 / 内网通三次按键开-关-开（设置在连接页先切回外观）、会话管理 ↔ 垃圾箱子页切换与关闭；`npm run typecheck`、`npm run lint`、`PW_PATH=E:/npm-global/node_modules/playwright/index.mjs node probes/round6-keys.mjs`（ALL OK）。
+
+## D629 选词窗 hover 重绘闪动：列表改自绘双缓冲（用户实测反馈）
+
+**问题。** 「截图后选择提示词」的选词窗里鼠标在提示词行间上下移动时窗口闪动。真机排查：`list.MouseMove` 每次 `hoverIndex` 变化调 `list.Invalidate()`，而 `ListBox` 是原生 owner-draw 控件没有双缓冲——Windows 先整块擦白（`WM_ERASEBKGND`）再重画整个列表，屏幕采样能抓到选中条（强调色）消失的中间帧（进程内采样：旧代码 65/285 帧）。给原生 ListBox 设 `SetStyle(OptimizedDoubleBuffer)` 无效（实测仍 240 次擦除 + 同量闪烁帧）。
+
+**决定。**
+- `PromptPickerForm` 的列表改用 `PickerListBox : ListBox` 自绘（`UserPaint | AllPaintingInWmPaint | OptimizedDoubleBuffer`）：`list.Paint += OnListPaint` → 逐项 `DrawRow`（沿用原 `OnDrawItem` 画法：圆角 hover 底、选中强调色实底反相字、「＋ 新追加并使用」行与 Enter 键帽）；原生 ListBox 的键盘 / 滚动 / 点选行为保持不变。
+- 回归缝：`probes/scratch-shot-picker.mjs` 里 `verifyHoverFlicker()` 把同一份助手 C# 编进临时进程：创建 `PromptPickerForm` → 模拟 WM_MOUSEMOVE 跨行 60 轮 + 后台线程连续 `CopyFromScreen` 采样选中条（强调色）像素，任何采样帧低于基线一半即 FAIL（旧代码 65/285 帧、修复后 0/61 帧）。
+
+**代价 / 可改。** 列表的绘制完全由 `OnListPaint` 负责，以后改行样式要同时看 `DrawRow` 与 `GetItemRectangle` 的可见性过滤；探针的强调色判定是写死的蓝色谓词（对应 `PickerPalette.Accent` 浅 / 深两色），换配色要同步。
+
+**验证。** `node probes/scratch-shot-picker.mjs`（修复前 `FAIL …闪动：65/285 帧`、修复后 `ok 鼠标在提示词行间移动不闪动（61 帧采样）`）；`npm run test:scratch-shot`；`npm run typecheck`。
