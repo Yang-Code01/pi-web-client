@@ -5,7 +5,7 @@
  * 不依赖 bridge、不占端口、不花模型调用。
  *
  * 覆盖：
- * 0. 默认关闭：窗口/alert 走原版 `mac-window-in` / `mac-menu-in`；startLeaving 对 modalshell 类壳无延迟摘除；无变量写入。
+ * 0. 默认开启：空偏好下 `bootTheme()` 挂 `data-dialog-zoom="1"`；关闭开关后窗口/alert 走原版 `mac-window-in` / `mac-menu-in`、无变量写入。
  * 1. 打开开关（paintDialogZoom(true)）：第 0 帧中心对准按钮（含面板自身 translate(-50%,-50%)），终态回到原位。
  * 2. 直接 append（不走 mountOverlay）的窗也被接管。
  * 3. **按窗记忆源按钮**：开窗后去点弹窗内部别的按钮，再关闭主窗仍缩回当初那颗入口按钮，而不是内部按钮。
@@ -72,12 +72,18 @@ try {
     <body style="margin:0"><div id="app" style="position:fixed;inset:0"></div></body></html>`);
   await page.addScriptTag({ content: js });
 
-  // ---- 0. 默认关闭：原版动画 + 开关真接线（注意：两个独立 IIFE bundle 各持一份 hook 列表，
+  // ---- 0. 默认开启（空偏好）→ 关掉后回到原版动画 + 开关真接线（注意：两个独立 IIFE bundle 各持一份 hook 列表，
   //     用 dispatchEvent storage / 手动触发 modal 里的回调或直接在页面里合并测试：这里用 modal 暴露的属性同步）。 ----
   // 两个 bundle 独立时 onDialogZoomChange 只存在各自闭包里，因此探针同时测：theme.ts 的 bootTheme 写属性 + 属性驱动 CSS，
   // 以及 modal.ts 的 syncWindowZoomObserver（与 onDialogZoomChange 回调调的是同一个函数）。
-  const r0 = await page.evaluate(async () => {
+  const defaultAttr = await page.evaluate(() => {
     globalThis.ThemeMod.bootTheme();
+    return document.documentElement.dataset.dialogZoom;
+  });
+  check(defaultAttr === "1", "空偏好下默认开启：bootTheme 挂 data-dialog-zoom=1", String(defaultAttr));
+
+  const r0 = await page.evaluate(async () => {
+    globalThis.ThemeMod.paintDialogZoom(false);
     globalThis.ModalMod.syncWindowZoomObserver(); // 与 onDialogZoomChange(false) 内部调用完全同一函数
     const { markSurface, mountOverlay } = globalThis.ModalMod;
     const btn = document.createElement("button");
@@ -110,7 +116,7 @@ try {
   });
   check(
     r0.normalAnim === "mac-window-in" && r0.alertAnim === "mac-menu-in" && r0.winTx === "" && r0.winMode === undefined,
-    "开关默认关闭：窗口与 alert 走原版 mac-window-in / mac-menu-in，JS 零变量写入",
+    "关闭开关后：窗口与 alert 走原版 mac-window-in / mac-menu-in，JS 零变量写入",
     JSON.stringify(r0),
   );
 
