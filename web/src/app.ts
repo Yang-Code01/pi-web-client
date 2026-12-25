@@ -12115,9 +12115,9 @@ export class App {
     const picked = this.execSelectedRound;
     let from = Math.max(0, items.length - 40);
     let to = items.length;
-    if (picked) {
-      from = items.findIndex((item) => item.id === picked);
-      if (from < 0) return "";
+    const pickedIdx = picked ? items.findIndex((item) => item.id === picked) : -1;
+    if (pickedIdx >= 0) {
+      from = pickedIdx;
       const next = items.findIndex((item, index) => index > from && item.kind === "user");
       if (next > 0) to = next;
     } else {

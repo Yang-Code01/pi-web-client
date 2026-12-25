@@ -709,3 +709,139 @@ test("#357: an idle current plan with many tool calls since its last update is f
     null,
   );
 });
+
+test("current round tail without its user message still shows live plan, now card and steps", () => {
+  const livePlan = {
+    listedRound: "u9",
+    tasks: [
+      { id: 1, subject: "已完成", status: "completed" },
+      { id: 2, subject: "正在做", status: "in_progress" },
+    ],
+  };
+  // hydratedReset 只同步画最后 60 条：这一轮太长，tail 里一条 user 消息都没有，u9 还在未载入的 head 里。
+  const tailItems = [
+    assistant("a1", "2025-01-01T00:05:01Z"),
+    tool("t1", "2025-01-01T00:05:02Z", "ok"),
+    { ...tool("todo-tail", "2025-01-01T00:05:03Z", "ok"), name: "todo", plan: livePlan },
+    tool("t2", "2025-01-01T00:05:04Z", "ok"),
+  ];
+  const view = execView({
+    ...base,
+    items: tailItems,
+    phase: "waiting",
+    plan: livePlan,
+    planRounds: [
+      { id: "u8", ordinal: 1 },
+      { id: "u9", ordinal: 2 },
+    ],
+  });
+
+  assert.equal(view.selectedRound, "u9");
+  assert.equal(view.plan?.done, 1);
+  assert.equal(view.plan?.total, 2);
+  assert.equal(view.now.kind, "waiting");
+  assert.deepEqual(
+    view.timeline.map((row) => row.id),
+    ["t2", "t1"],
+  );
+  assert.equal(view.metrics.toolCount, 2);
+
+  // 显式回看已载入的历史轮 u8：仍只看 u8 自己的步骤；切回当前轮 u9（u9 的 user 在 tail 里）时只看 u9。
+  const mixedItems = [
+    user("u8", "2025-01-01T00:00:00Z"),
+    tool("u8-tool", "2025-01-01T00:01:00Z", "ok"),
+    user("u9", "2025-01-01T00:05:00Z"),
+    ...tailItems,
+  ];
+  const rounds = [
+    { id: "u8", ordinal: 1 },
+    { id: "u9", ordinal: 2 },
+  ];
+  const backToU8 = execView({
+    ...base,
+    items: mixedItems,
+    phase: "waiting",
+    selectedRound: "u8",
+    plan: livePlan,
+    planRounds: rounds,
+  });
+  assert.equal(backToU8.selectedRound, "u8");
+  assert.deepEqual(
+    backToU8.timeline.map((row) => row.id),
+    ["u8-tool"],
+  );
+
+  const backToCurrent = execView({ ...base, items: mixedItems, phase: "waiting", plan: livePlan, planRounds: rounds });
+  assert.equal(backToCurrent.selectedRound, "u9");
+  assert.deepEqual(
+    backToCurrent.timeline.map((row) => row.id),
+    ["t2", "t1"],
+  );
+});
+
+test("legacy bridge without planRounds still treats a headless tail as the current round", () => {
+  const livePlan = {
+    listedRound: "u9",
+    tasks: [{ id: 1, subject: "正在做", status: "in_progress" }],
+  };
+  const tailItems = [assistant("a1", "2025-01-01T00:05:01Z"), tool("t1", "2025-01-01T00:05:02Z", "ok")];
+  const view = execView({ ...base, items: tailItems, phase: "waiting", plan: livePlan });
+  assert.equal(view.plan?.total, 1);
+  assert.equal(view.now.kind, "waiting");
+  assert.deepEqual(
+    view.timeline.map((row) => row.id),
+    ["t1"],
+  );
+  assert.equal(view.metrics.toolCount, 1);
+
+  // 新 user 到达后，过期的片段轮次 id 自动回退到新的当前轮，不卡在空白态
+  const nextRoundItems = [...tailItems, user("u10", "2025-01-01T00:06:00Z"), tool("t10", "2025-01-01T00:06:01Z", "ok")];
+  const afterNewUser = execView({
+    ...base,
+    items: nextRoundItems,
+    phase: "waiting",
+    selectedRound: view.selectedRound,
+    plan: livePlan,
+    planRounds: [{ id: "u10", ordinal: 1 }],
+  });
+  assert.equal(afterNewUser.selectedRound, "u10");
+  assert.deepEqual(
+    afterNewUser.timeline.map((row) => row.id),
+    ["t10"],
+  );
+});
+
+test("round picker lists only loaded rounds while keeping their full-index ordinal", () => {
+  // 从 u8 的中段开始载入：tail 里 u8 起点也在 head（比如 u8 也很长），而 u8 本身在 planRounds 里
+  const items = [tool("u8-tool", "2025-01-01T00:02:00Z", "ok")];
+  const view = execView({
+    ...base,
+    items,
+    planRounds: [
+      { id: "u1", ordinal: 1 },
+      { id: "u7", ordinal: 7 },
+      { id: "u8", ordinal: 8 },
+      { id: "u9", ordinal: 9 },
+    ],
+  });
+  // u9 起点未载入：下拉只给已载入可看的轮次，不把选了会弹回当前轮的 u9 放进选项
+  assert.deepEqual(view.rounds, []);
+  assert.equal(view.selectedRound, "u9");
+  assert.deepEqual(
+    view.timeline.map((row) => row.id),
+    ["u8-tool"],
+  );
+
+  // u8 起点已载入、u9 起点未载入：下拉只给 u8（不带选了会弹回的 u9），轮次编号对齐整段索引
+  const partial = execView({
+    ...base,
+    items: [user("u8", "2025-01-01T00:01:00Z"), ...items],
+    planRounds: [
+      { id: "u1", ordinal: 1 },
+      { id: "u8", ordinal: 8 },
+      { id: "u9", ordinal: 9 },
+    ],
+  });
+  assert.deepEqual(partial.rounds, [{ id: "u8", ordinal: 8 }]);
+  assert.equal(partial.selectedRound, "u9");
+});
