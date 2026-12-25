@@ -1415,7 +1415,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   margin-top: 10px;
 }
 
-.st-console.display-sheet .settings-row.wide > .settings-ctl > * {
+.st-console.display-sheet .settings-row.wide > .settings-ctl > :not(.st-switch) {
   flex: 1 1 auto;
   min-width: 0;
 }
