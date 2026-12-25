@@ -60,18 +60,28 @@ export class CopilotAuthWriter {
   }
 
   /** 读取当前 `github-copilot` OAuth 凭据；文件不存在/损坏或非 OAuth 返回 null。 */
-  readCurrent(): { refresh: string; access?: string; expires?: number; enterpriseUrl?: string } | null {
+  readCurrent(): {
+    refresh: string;
+    access?: string;
+    expires?: number;
+    enterpriseUrl?: string;
+    authMode?: "exchange" | "direct";
+    apiBase?: string;
+  } | null {
     try {
       const raw = fs.readFileSync(this.authFile, "utf8");
       const cred = parseDoc(raw)[COPILOT_PROVIDER_ID];
       if (!cred || typeof cred !== "object") return null;
       const rec = cred as Record<string, unknown>;
       if (rec.type !== "oauth" || typeof rec.refresh !== "string" || !rec.refresh) return null;
+      const authMode = rec.authMode === "direct" || rec.authMode === "exchange" ? rec.authMode : undefined;
       return {
         refresh: rec.refresh,
         access: typeof rec.access === "string" ? rec.access : undefined,
         expires: typeof rec.expires === "number" ? rec.expires : undefined,
         enterpriseUrl: typeof rec.enterpriseUrl === "string" ? rec.enterpriseUrl : undefined,
+        authMode,
+        apiBase: typeof rec.apiBase === "string" ? rec.apiBase : undefined,
       };
     } catch {
       return null;

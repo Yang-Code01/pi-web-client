@@ -21,6 +21,7 @@ const PI_PKG_RESOLVED = piPackageDir(resolvePi().cli);
 const { CopilotAccountPoolCore } = await import("../src/copilot-accounts-core.ts");
 const { CopilotAuthWriter } = await import("../src/copilot-auth-writer.ts");
 const { handleCopilotAccountsFrame } = await import("../src/copilot-accounts.ts");
+const { cliAccountKey, dedupeCliEntries, parseCliTarget } = await import("../src/copilot-cli-sync.ts");
 
 const PI_PKG = PI_PKG_RESOLVED;
 process.env.PI_WEB_PI_PKG = PI_PKG;
@@ -366,4 +367,174 @@ test("取消进行中的 OAuth 下发 cancelled:true 且不触发错误横幅语
   assert.ok(done, "取消后收到 oauth.done");
   assert.equal(done.ok, false);
   assert.equal(done.cancelled, true);
+});
+
+test("direct 模式：/v2/token 返回 403/404 时回落到 /copilot_internal/user 并写入 apiBase；401 不回落", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cop-direct-test-"));
+  const authFile = path.join(dir, "auth.json");
+  const poolFile = path.join(dir, "pool.json");
+  fs.writeFileSync(authFile, JSON.stringify({ other: { type: "api_key", key: "keep" } }, null, 2));
+  const fakeFetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/copilot_internal/v2/token")) return jsonRes({ message: "Forbidden" }, 403);
+    if (u.endsWith("/copilot_internal/user")) {
+      return jsonRes({
+        login: "cli-user",
+        copilot_plan: "business",
+        endpoints: { api: "https://api.business.githubcopilot.com" },
+      });
+    }
+    if (u === "https://api.business.githubcopilot.com/models") {
+      return jsonRes({
+        data: [
+          {
+            id: "gpt-direct-1",
+            model_picker_enabled: true,
+            supported_endpoints: ["/responses"],
+            capabilities: { type: "chat", limits: { max_context_window_tokens: 128000, max_output_tokens: 16384 } },
+          },
+          {
+            id: "dec-direct-1",
+            capabilities: { type: "decisions" },
+            policy: { state: "enabled" },
+          },
+        ],
+      });
+    }
+    return jsonRes({ message: "not found" }, 404);
+  };
+  const pool = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, authFile),
+    fetchImpl: fakeFetch,
+    poolFile,
+  });
+  await pool.importToken("gho_direct_tok_123");
+  const acc = pool.state().accounts[0];
+  assert.equal(acc.login, "cli-user");
+  assert.equal(acc.authMode, "direct");
+  await pool.switchTo(acc.id);
+  const doc = JSON.parse(fs.readFileSync(authFile, "utf8"));
+  assert.equal(doc["github-copilot"].authMode, "direct");
+  assert.equal(doc["github-copilot"].refresh, "gho_direct_tok_123");
+  assert.equal(doc["github-copilot"].access, "gho_direct_tok_123");
+  assert.equal(doc["github-copilot"].apiBase, "https://api.business.githubcopilot.com");
+  assert.deepEqual(doc["github-copilot"].availableModelIds, ["gpt-direct-1"]);
+  assert.deepEqual(doc["github-copilot"].availableClassifierModelIds, ["dec-direct-1"]);
+  assert.equal(doc.other.key, "keep");
+
+  // 401 绝不回落为 direct
+  const pool401 = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, path.join(dir, "auth401.json")),
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/copilot_internal/v2/token")) return jsonRes({ message: "Bad credentials" }, 401);
+      return jsonRes({ login: "bad-user", copilot_plan: "business" });
+    },
+    poolFile: path.join(dir, "pool401.json"),
+  });
+  await pool401.importToken("gho_revoked_tok");
+  await assert.rejects(() => pool401.switchTo(pool401.state().accounts[0].id), /凭据已失效/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("Copilot CLI 同步：target 解析去重、保留已有同名账号、移除后自动跳过且手动可拉回、StepUp 门禁", async () => {
+  assert.equal(parseCliTarget("ab30.copilot-mcp-oauth", ""), null);
+  assert.equal(parseCliTarget("copilot-keychain-chunk.abc", ""), null);
+  assert.deepEqual(parseCliTarget("https://github.com:Alice-1.copilot-cli", "https://github.com:Alice-1"), {
+    host: "github.com",
+    login: "Alice-1",
+    enterpriseUrl: undefined,
+  });
+  const deduped = dedupeCliEntries([
+    {
+      target: "https://github.com:xliqing3:github.copilot-cli",
+      user: "https://github.com:xliqing3:github",
+      token: "gho_dup_token",
+    },
+    { target: "https://github.com:xliqing3.copilot-cli", user: "https://github.com:xliqing3", token: "gho_cli_direct" },
+    {
+      target: "https://github.com:xyang-qingmin.copilot-cli",
+      user: "https://github.com:xyang-qingmin",
+      token: "gho_existing_other",
+    },
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped.find((d) => d.login === "xliqing3").token, "gho_cli_direct");
+  assert.equal(cliAccountKey("Alice"), "github.com:alice");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cop-cli-sync-"));
+  const authFile = path.join(dir, "auth.json");
+  const poolFile = path.join(dir, "pool.json");
+  fs.writeFileSync(
+    authFile,
+    JSON.stringify({ "github-copilot": { type: "oauth", refresh: "ghu_pool_existing" } }, null, 2),
+  );
+  const fakeFetch = async (url, init = {}) => {
+    const u = String(url);
+    const auth = new Headers(init.headers || {}).get("authorization") || "";
+    if (u.endsWith("/copilot_internal/v2/token")) {
+      if (auth.includes("gho_cli_direct")) return jsonRes({ message: "Forbidden" }, 403);
+      return jsonRes({ token: "cop-exch", expires_at: Math.floor(Date.now() / 1000) + 1800 });
+    }
+    if (u.endsWith("/copilot_internal/user")) {
+      const login = auth.includes("gho_cli_direct") ? "xliqing3" : "xyang-qingmin";
+      return jsonRes({
+        login,
+        copilot_plan: "business",
+        endpoints: { api: "https://api.business.githubcopilot.com" },
+      });
+    }
+    return jsonRes({ data: [] });
+  };
+  const pool = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, authFile),
+    fetchImpl: fakeFetch,
+    poolFile,
+    readCliTokens: async () => ({ supported: true, accounts: deduped }),
+  });
+  await pool.importCurrent();
+
+  // 自动同步：新增 xliqing3（direct, source=cli），保留现有 xyang-qingmin（不覆盖 ghu_pool_existing）
+  const sent = [];
+  let allowStep = false;
+  const ctx = {
+    pool,
+    owner: {},
+    send: (m) => sent.push(m),
+    requireStepUp: async () => allowStep,
+  };
+  await handleCopilotAccountsFrame("copilotAccounts.list", {}, ctx);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(pool.state().accounts.length, 2);
+  assert.equal(pool.state().accounts.find((a) => a.login === "xyang-qingmin").isCurrent, true);
+  const cliAcc = pool.state().accounts.find((a) => a.login === "xliqing3");
+  assert.equal(cliAcc.authMode, "direct");
+  assert.equal(cliAcc.source, "cli");
+  assert.ok(
+    sent.some((m) => m.type === "copilotAccounts.sync.result" && m.auto === true && m.added.includes("xliqing3")),
+  );
+
+  // 移除来自 CLI 的账号后，再次自动同步不会拉回
+  await pool.remove(cliAcc.id, false);
+  const autoAgain = await pool.syncFromCli({ includeDismissed: false });
+  assert.deepEqual(autoAgain.added, []);
+  assert.equal(pool.state().accounts.length, 1);
+
+  // 手动同步走 StepUp 门禁：拒绝时不拉回，通过后可重新拉回
+  await handleCopilotAccountsFrame("copilotAccounts.syncCli", {}, ctx);
+  assert.equal(pool.state().accounts.length, 1);
+  allowStep = true;
+  await handleCopilotAccountsFrame("copilotAccounts.syncCli", {}, ctx);
+  assert.equal(pool.state().accounts.length, 2);
+  assert.ok(sent.at(-1).sync.added.includes("xliqing3"));
+
+  // 不支持的平台诚实返回 supported: false
+  const unsupportedPool = new CopilotAccountPoolCore({
+    writer: new CopilotAuthWriter(PI_PKG, path.join(dir, "auth-u.json")),
+    fetchImpl: fakeFetch,
+    poolFile: path.join(dir, "pool-u.json"),
+    readCliTokens: async () => ({ supported: false, accounts: [], reason: "unsupported" }),
+  });
+  const resU = await unsupportedPool.syncFromCli();
+  assert.equal(resU.supported, false);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

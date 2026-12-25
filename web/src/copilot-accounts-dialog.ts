@@ -11,18 +11,18 @@
 import { createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 import { formatCredits } from "./copilot.ts";
-import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
+import { fmtTime, tr } from "./i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
+import {
+  appendAccountBadges,
+  fmtResetDate,
+  formatCliSyncBanner,
+  mkBtn,
+  strOf,
+  trustedGithubUrl,
+  type PoolAccountView,
+} from "./copilot-accounts-helpers.ts";
 import "./copilot-accounts-dialog.css";
-
-interface PoolAccountView {
-  id: string;
-  login: string;
-  enterpriseUrl?: string;
-  addedAt: number;
-  lastUsedAt?: number;
-  isCurrent: boolean;
-}
 
 interface QuotaView {
   entitlement: number | null;
@@ -60,38 +60,6 @@ export interface CopilotAccountsHost {
   flash: (text: string, bad?: boolean) => void;
   currentProvider?: () => string | null;
   currentSessionId?: () => string | null;
-}
-
-function mkBtn(cls: string, text = ""): HTMLButtonElement {
-  const b = document.createElement("button");
-  if (cls) b.className = cls;
-  b.type = "button";
-  if (text) b.textContent = text;
-  return b;
-}
-
-function strOf(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
-}
-
-/** 只允许 https 的 GitHub / GitHub Enterprise 验证地址，拦截非预期协议或钓鱼跳转。 */
-function trustedGithubUrl(raw: string): string | null {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:") return null;
-    if (u.hostname === "github.com" || u.hostname.endsWith(".github.com") || u.hostname.endsWith(".ghe.com")) {
-      return u.href;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function fmtResetDate(iso: string | null): string {
-  if (!iso) return "—";
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? fmtDate(new Date(t)) : "—";
 }
 
 const ACTION_TIMEOUT_MS = 15_000;
@@ -221,9 +189,18 @@ export class CopilotAccountsDialog {
 
   private readonly frameHandlers: Record<string, (msg: Record<string, unknown>) => void> = {
     "copilotAccounts.state": (msg) => {
-      this.accounts = Array.isArray(msg.accounts) ? (msg.accounts as PoolAccountView[]) : [];
+      const next = Array.isArray(msg.accounts) ? (msg.accounts as PoolAccountView[]) : [];
+      this.accounts = next;
       this.hasUnmanaged = Boolean(msg.hasUnmanagedCurrent);
-      if (this.root) this.paintBody();
+      if (!this.root) return;
+      const missing = next.filter((a) => !this.usage.has(a.id) && !this.refreshingIds.has(a.id)).map((a) => a.id);
+      if (missing.length) this.refreshUsage(missing, false);
+      else this.paintBody();
+    },
+    "copilotAccounts.sync.result": (msg) => {
+      if (!this.root) return;
+      const res = formatCliSyncBanner(msg, msg.auto === true);
+      this.showBanner(res.text, res.bad);
     },
     "copilotAccounts.usage.result": (msg) => this.onUsageResult(msg),
     "copilotAccounts.oauth.started": (msg) => this.onOAuthStarted(msg),
@@ -306,14 +283,20 @@ export class CopilotAccountsDialog {
       this.showBanner(strOf(msg.error) || tr("操作失败"), true);
       return;
     }
-    this.handleActionSuccess(strOf(msg.action), strOf(msg.login));
+    this.handleActionSuccess(strOf(msg.action), strOf(msg.login), msg);
   }
 
-  private handleActionSuccess(action: string, login: string): void {
+  private handleActionSuccess(action: string, login: string, msg: Record<string, unknown>): void {
     this.host.send({ type: "copilotAccounts.list" });
     if (action === "switch") {
       this.host.send({ type: "auth.list" });
       this.onSwitchDone(login);
+      return;
+    }
+    if (action === "syncCli") {
+      const res = formatCliSyncBanner(msg.sync, false);
+      this.showBanner(res.text, res.bad);
+      this.refreshUsage(undefined, false);
       return;
     }
     this.showBanner(
@@ -518,12 +501,17 @@ export class CopilotAccountsDialog {
       this.showTokenForm = !this.showTokenForm;
       this.paintBody();
     };
+    const cliSyncBtn = mkBtn("btn", tr("同步 Copilot CLI"));
+    cliSyncBtn.disabled = this.busy;
+    cliSyncBtn.title = tr("扫描本机 Copilot CLI 已登录账号并补充到账号池（不覆盖已有凭据）");
+    cliSyncBtn.onclick = () => this.sendGuarded(() => ({ type: "copilotAccounts.syncCli" }));
+
     const domainBtn = mkBtn("caa-link-btn", this.showDomain ? tr("收起企业版域名") : tr("企业版域名（可选）"));
     domainBtn.onclick = () => {
       this.showDomain = !this.showDomain;
       this.paintBody();
     };
-    row.append(oauthBtn, tokenToggle, domainBtn);
+    row.append(oauthBtn, tokenToggle, cliSyncBtn, domainBtn);
     box.append(row);
 
     if (this.showDomain) box.append(this.renderDomainRow());
@@ -632,8 +620,7 @@ export class CopilotAccountsDialog {
     const nameBox = el("div", "caa-card-namebox");
     const nameRow = el("div", "caa-card-namerow");
     nameRow.append(el("span", "caa-card-login", acc.login));
-    if (acc.isCurrent) nameRow.append(el("span", "lm-pill ok", tr("当前使用")));
-    if (acc.enterpriseUrl) nameRow.append(el("span", "lm-pill info", "Enterprise"));
+    appendAccountBadges(nameRow, acc);
     nameBox.append(nameRow);
     const plan = this.usage.get(acc.id)?.quota?.plan;
     const sub = plan

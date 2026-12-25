@@ -8,6 +8,7 @@ import {
   fetchOfficialCatalog,
   loadOrRefreshCatalog,
   resolveModel,
+  wrapCopilotOAuth,
   type CatalogCredential,
   type CatalogModel,
   type CatalogProvider,
@@ -50,8 +51,10 @@ export default function install(pi: ExtensionAPI) {
       .refresh({ providers: [native.id], allowNetwork: true, signal: AbortSignal.timeout(5500) })
       .catch(() => undefined);
   });
+  const wrappedAuth = native.auth?.oauth ? { ...native.auth, oauth: wrapCopilotOAuth(native.auth.oauth) } : native.auth;
   pi.registerProvider({
     ...native,
+    auth: wrappedAuth,
     getModels: () => active?.models ?? native.getModels(),
     getAllModels: () =>
       active

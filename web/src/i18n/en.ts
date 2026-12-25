@@ -7713,4 +7713,17 @@ export const en: Dict = {
   "口令验证已过期，刚才的操作没有执行，请重试":
     "Passphrase verification expired. The action was not run; please try again.",
   "操作超时或口令验证已取消，请重试": "Operation timed out or passphrase verification was cancelled. Please try again.",
+  "同步 Copilot CLI": "Sync Copilot CLI",
+  "扫描本机 Copilot CLI 已登录账号并补充到账号池（不覆盖已有凭据）":
+    "Scan local Copilot CLI credentials and add missing accounts to the pool (never overwrites existing credentials)",
+  "直连模式：直接使用原始 OAuth token 访问 Copilot API，无需换取短期 token":
+    "Direct mode: sends the raw OAuth token directly to the Copilot API without exchanging for a short-lived token",
+  "来自本机 Copilot CLI 凭据": "Synced from local Copilot CLI credentials",
+  "当前平台暂不支持自动读取 Copilot CLI 凭据":
+    "Automatic Copilot CLI credential reading is not supported on this platform yet",
+  "已从 Copilot CLI 自动同步 {p1} 个账号：{p2}": "Auto-synced {p1} account(s) from Copilot CLI: {p2}",
+  "已从 Copilot CLI 同步 {p1} 个新账号：{p2}": "Synced {p1} new account(s) from Copilot CLI: {p2}",
+  "Copilot CLI 同步失败：{p1} 个凭据无法验证": "Copilot CLI sync failed: {p1} credential(s) could not be verified",
+  "Copilot CLI 没有可新增的账号（已入池账号保持不变）":
+    "No new accounts found in Copilot CLI (existing pooled accounts were kept unchanged)",
 };

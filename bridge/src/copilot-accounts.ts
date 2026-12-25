@@ -82,6 +82,10 @@ const GUARDED_ACTIONS: Record<string, ActionRunner> = {
     await ctx.pool.remove(str(m.accountId), m.clearAuth === true);
     return {};
   },
+  "copilotAccounts.syncCli": async (_m, ctx) => {
+    const sync = await ctx.pool.syncFromCli({ includeDismissed: true });
+    return { sync };
+  },
 };
 
 /** 处理 `copilotAccounts.*` 帧；不是本功能帧返回 false。 */
@@ -97,6 +101,12 @@ export async function handleCopilotAccountsFrame(
   switch (mType) {
     case "copilotAccounts.list":
       ctx.send({ type: "copilotAccounts.state", ...ctx.pool.state() });
+      void ctx.pool
+        .syncFromCli({ includeDismissed: false })
+        .then((sync) => {
+          if (sync.added.length > 0) ctx.send({ type: "copilotAccounts.sync.result", auto: true, ...sync });
+        })
+        .catch(() => undefined);
       return true;
     case "copilotAccounts.usage": {
       const ids = Array.isArray(msg.accountIds) ? msg.accountIds.map(String) : undefined;

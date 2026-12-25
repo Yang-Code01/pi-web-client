@@ -135,7 +135,7 @@ async function defaultLoadNative(cli: string): Promise<NativeCopilotProvider> {
   throw new Error("找不到 pi 内置的 github-copilot 提供商定义");
 }
 
-function readGithubCredential(agentDir: string): { type: string; refresh: string } | null {
+function readGithubCredential(agentDir: string): (Record<string, unknown> & { type: string; refresh: string }) | null {
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(path.join(agentDir, "auth.json"), "utf8"));
     const cred = isRecord(raw) && isRecord(raw["github-copilot"]) ? raw["github-copilot"] : null;
