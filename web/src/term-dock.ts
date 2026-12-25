@@ -7,6 +7,7 @@ import { tr } from "./i18n/index.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
 import type { SurfaceKind, SurfaceOpts } from "./modal.ts";
+import { prepareWindowZoom } from "./win-motion.ts";
 import { openShellMenu } from "./term-shell-menu.ts";
 import { isBusy, TermHead, type TermRowInfo } from "./term-head.ts";
 import { icon } from "./icons.ts";
@@ -325,6 +326,9 @@ export class TermDock {
     const dock = this.ensureTermDock();
     const was = this.termOpen;
     dock.hidden = false;
+    // 首次显示：按刚才那颗触发按钮重算源点缩放（开关没开时这行会清掉旧变量、退回 term-pop）。
+    // 已经被顶栏 / 工具卡点开时只 raise + fit，不重播入场。
+    if (!was) prepareWindowZoom(dock);
     // 点顶栏「终端」= 激活它：盖过旁边开着的文件预览，然后才轮到预览里的下一次点击把它压回去。
     this.host.raiseWindow(dock);
     this.termOpen = true;

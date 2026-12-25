@@ -12399,3 +12399,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** 新增 `probes/dialog-zoom-switch.mjs`：默认开、旧隐式 `false` 迁移、显式关、首帧 `bootTheme`、点开关后宿主 `prefs` 同步与重开面板状态共 9 项断言。
 
+## D636 弹窗源点缩放补齐：图标子元素触发源、退场中面板触发源、开关切换不重播、body 设置控制台与终端 dock 接管（用户实测反馈）
+
+**问题。** 默认开启后仍有多处缺口：① 点按钮里的 `<svg>/<path>` 图标，`pointerdown` 的 target 是子元素，`closest` 前先 `instanceof Element` 判断再找按钮；② `isTriggerUsable` 排除了 `.mac-leaving` 旧面板里的按钮，连点两个面板时新窗退化成原地缩放；③ 源点入场 CSS 挂在 `html[data-dialog-zoom="1"]` 上，中途拨开关会换掉已开窗口的 `animation-name` 重播入场（闪一下）；④ 挂 body 的 `.st-back > .st-console`（`--st-zoom` 1.5）与 `data-mac-surface="dock"` 的终端 dock 没有源点动画；⑤ 同帧从设置换到展示等其他面板时，旧的退场微任务把新面板当成重画挂上 `mac-instant` 掐掉入场。
+
+**决定。** `win-motion.ts`：`onPointerDown` 用 `closest` 找按钮、`isTriggerUsable` 不再排除 `.mac-leaving`；`prepareWindowZoom` 在量 `rect0` 前先加 `win-flip-prep`（原版 `mac-window-in` 的 `scale(.94)` + `transform-origin: 50% 0` 会量歪，`--st-zoom` 1.5 下误差 328px），并在写变量前写 `data-win-zoom`；prep 类只由各入口函数管（`writeCalibrated` 只管测量）；`prepareInlineModalZoom` 同样先 prep。`clearWindowZoom` 在非 mac / 无面板 / 开关关闭时的新一轮 `prepareWindowZoom` 清残留变量（已开窗不清，避免动画换名重播）；开关关掉只拆监听与 Observer，开着的源点窗退场仍认 `data-win-zoom`。`mac.css` / `peer-mac.css` 入场与退场源点规则都改认 `[data-win-zoom]`（退场不再带 `[data-dialog-zoom="1"]` 前缀），补 `dock[data-win-zoom]` 规则与 `dock.win-flip-prep` 去动画。`prepareLeaveZoom` 不看开关、只看 `sourceWindows`；拖过位置的窗（`.win-moved`）不写 `data-win-zoom`，保持原地淡入。`modal.ts` 的 `shouldZoomWindow` 接 `dock` 并复用 `win-motion` 的可见性判据（不再重复一份）；`startLeaving` 直接调 `prepareLeaveZoom`。快捷键面板 `openKeysSheet` 用 `markSurface(back, "window")` 接上弹窗动效。`sheet-retire.ts` 的 `kind` / `sheetKind` 用 `SheetKind` 类型。`term-dock.ts` 首次显示时调 `prepareWindowZoom(dock)`。`app.ts` 的 `retireSheet` 逻辑搬进 `web/src/sheet-retire.ts`（`retireSheetNode`），仅 `sheetKind === 旧 kind`（同种面板重画）才挂 `mac-instant`；`web/src/app.ts` 只留转调以守住体积预算。
+
+**代价 / 可改。** 源点入场首帧仍做一次同步测量；dock 首次显示多一次 `getBoundingClientRect`。`retireSheetNode` 的 `live()` 读的是调用方当前 sheet 状态，若以后有其他面板层复用需要注意传对应状态。
+
+**验证。** `probes/win-zoom-from-source.mjs` 扩到 18 项（新增 svg/path 触发源、中途关开关不重播、`.mac-leaving` 面板触发源、体挂 body `.st-console` zoom 1.5 第 0 帧误差 0.18px、dock 源点动画、源点窗关开关后退场仍走 `mac-window-src-out`、`.win-moved` 窗保持原地淡入）全过；`node probes/dialog-zoom-switch.mjs`；`web/tests/win-motion-unit.mjs`；根 `npm run typecheck` / `npm run lint` / `npm run format:check` / `npm run size-budget`。
+

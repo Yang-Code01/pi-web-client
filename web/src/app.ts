@@ -188,7 +188,6 @@ import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
 import {
   escapeTopLayer,
-  LEAVE_MS,
   markSurface,
   mountOverlay,
   openAnchor,
@@ -197,10 +196,10 @@ import {
   pushEscLayer,
   retireOverlay,
   safeExternalUrl,
-  startLeaving,
   type SurfaceKind,
   type SurfaceOpts,
 } from "./modal.ts";
+import { retireSheetNode } from "./sheet-retire.ts";
 import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet } from "./workflow-graph-sheet.ts";
@@ -4218,20 +4217,8 @@ export class App {
    * 底下那张 sheet 本来就还在，走这里会被误判成「同帧重开」，动画被掐掉还得给 sheet 挂上
    * 一个永不摘掉的 `mac-instant`。
    */
-  private retireSheet(node: HTMLElement | null): void {
-    if (!node) return;
-    if (!startLeaving(node)) {
-      node.remove();
-      return;
-    }
-    queueMicrotask(() => {
-      if (this.sheet && this.sheet !== node) {
-        node.remove();
-        this.sheet.classList.add("mac-instant");
-        return;
-      }
-      window.setTimeout(() => node.remove(), LEAVE_MS);
-    });
+  private retireSheet(node: HTMLElement | null, kind: SheetKind | null): void {
+    retireSheetNode(node, kind, () => ({ sheet: this.sheet, sheetKind: this.sheetKind }));
   }
 
   /**
@@ -4952,7 +4939,7 @@ export class App {
     // Dismissing the question drawer must not make it pop open again on the next subscribe.
     // D308: 面板没了，从它里面开的预览 / 表格 / 幻灯片不再压着谁 —— 回到普通浮窗层带（46/47）。
     const peerAction = this.closePeerSheet();
-    if (peerAction !== "kept") this.retireSheet(this.sheet);
+    if (peerAction !== "kept") this.retireSheet(this.sheet, this.sheetKind);
     this.sheet = null;
     this.sheetKind = null;
     this.syncViewerLayer();
