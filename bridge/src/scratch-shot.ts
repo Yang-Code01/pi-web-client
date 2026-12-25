@@ -81,7 +81,7 @@ interface CaptureBody {
   text?: unknown;
 }
 
-type PatchResult =
+export type PatchResult =
   | { ok: true }
   | { ok: false; field: "hotkey"; code: HotkeyFailure }
   | { ok: false; field: "prompt" | "prompts"; code: PromptFailure };
@@ -198,7 +198,7 @@ function helperEnv(config: ScratchShotConfig, port: number, token: string, pipe:
   };
 }
 
-function applyConfigPatch(
+export function applyConfigPatch(
   current: ScratchShotConfig,
   patch: unknown,
 ): { ok: true; config: ScratchShotConfig } | Exclude<PatchResult, { ok: true }> {
