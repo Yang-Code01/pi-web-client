@@ -11,6 +11,8 @@ export interface CatalogModel {
   contextWindow?: number;
   maxTokens?: number;
   name?: string;
+  compat?: Record<string, unknown>;
+  thinkingLevelMap?: Record<string, unknown>;
 }
 
 export interface CatalogCredential {
