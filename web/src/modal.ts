@@ -231,7 +231,7 @@ function prepareOverlayZoom(root: HTMLElement): void {
 /**
  * 同步源点缩放开关：只在开关打开时让 win-motion 装上触发器监听与 MutationObserver
  * （覆盖不走 mountOverlay 直接 append 的窗，在首帧 paint 前的 microtask 里写变量）；
- * 关闭开关时拆掉全部监听与 Observer，默认关闭态零开销。
+ * 关闭开关时拆掉全部监听与 Observer，关闭态零开销。
  */
 export function syncWindowZoomObserver(): void {
   setSourceZoomEnabled(sourceZoomSettingOn(), prepareOverlayZoom);

@@ -12379,3 +12379,13 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node --experimental-strip-types --test bridge/tests/scratch-shot-property.mjs` 11/11 通过；`npm run test:scratch-shot` 通过；`npm run docs:check`、改动文件 prettier/eslint 通过。
 
+## D634 弹窗源点缩放改为默认开启（推翻 D632 的默认关）
+
+**问题。** 用户看设置页启用失败（宽行里的拨杆被拉成整行）后表示，希望这个开关默认就是开启状态。
+
+**决定。** `Prefs.dialogZoom` 默认 `true`（`DEFAULT_PREFS` 与 `bootDialogZoom()` 一致）；`readPrefs()` 里缺字段按默认开（`!== false`），只有用户显式存过 `false` 才保持关闭。开关文案「默认关…」改为「默认开…」（en / ja 同步）。D632 的其余行为不变。
+
+**代价 / 可改。** 升级上来的老用户（从未存过 `dialogZoom` 键）会直接看到源点缩放；存过 `false` 的保持关闭。想回到默认关只需改回 `DEFAULT_PREFS.dialogZoom` 与两处读取的 `!== false`。
+
+**验证。** `probes/win-zoom-from-source.mjs` 改测空偏好下 `bootTheme()` 挂 `data-dialog-zoom="1"`，关闭开关后仍走原版 `mac-window-in` / `mac-menu-in`；根 `npm run typecheck`。
+

@@ -180,14 +180,14 @@ export function paintDialogZoom(on: boolean): void {
   zoomSyncHook?.(on);
 }
 
-/** 读 localStorage 里的 dialogZoom 开关（默认 false），供 bootTheme 在登录页前就挂上。 */
+/** 读 localStorage 里的 dialogZoom 开关（默认 true），供 bootTheme 在登录页前就挂上。 */
 function bootDialogZoom(): boolean {
   try {
-    return (
-      (JSON.parse(localStorage.getItem("pi.prefs") ?? "null") as { dialogZoom?: unknown } | null)?.dialogZoom === true
-    );
+    const raw = localStorage.getItem("pi.prefs");
+    if (!raw) return true;
+    return (JSON.parse(raw) as { dialogZoom?: unknown } | null)?.dialogZoom !== false;
   } catch {
-    return false;
+    return true;
   }
 }
 

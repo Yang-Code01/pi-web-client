@@ -4696,8 +4696,8 @@ export const en: Dict = {
   "：{p1}": ": {p1}",
   上次出错: "Last attempt failed",
   弹窗从触发按钮弹出: "Open dialogs from the trigger button",
-  "默认关。开启后打开弹窗从点击的按钮处缩放展开、关闭缩回按钮；关闭时保持从上方落下的原版动效":
-    "Off by default. When on, dialogs scale open from the button you clicked and shrink back to it on close. When off, dialogs keep the original drop-down motion.",
+  "默认开。开启后打开弹窗从点击的按钮处缩放展开、关闭缩回按钮；关闭时保持从上方落下的原版动效":
+    "On by default. When on, dialogs scale open from the button you clicked and shrink back to it on close. When off, dialogs keep the original drop-down motion.",
   弹窗缩放动效: "Dialog zoom motion",
   从触发按钮弹出与缩回: "Scale out from and back into the trigger",
   原版下落入场: "Original drop-down entrance",

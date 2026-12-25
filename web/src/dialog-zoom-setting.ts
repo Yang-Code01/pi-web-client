@@ -1,7 +1,7 @@
 /**
  * 「弹窗从触发按钮缩放展开 / 关闭缩回按钮」的设置开关（D632）。
  *
- * 开关放在 设置 → 外观 → 工作区，写进 `pi.prefs.dialogZoom`（**默认关**），存在本地设备上。
+ * 开关放在 设置 → 外观 → 工作区，写进 `pi.prefs.dialogZoom`（**默认开**），存在本地设备上。
  * 开关开关切换时立即落盘、同步到 `<html data-dialog-zoom>` 并重画设置面板卡片，不动主界面其它结构。
  */
 import { tr } from "./i18n/index.ts";
@@ -30,7 +30,7 @@ export function mountDialogZoomRow(panel: HTMLElement, host: DialogZoomSettingHo
   };
   const row = stRow(
     tr("弹窗从触发按钮弹出"),
-    tr("默认关。开启后打开弹窗从点击的按钮处缩放展开、关闭缩回按钮；关闭时保持从上方落下的原版动效"),
+    tr("默认开。开启后打开弹窗从点击的按钮处缩放展开、关闭缩回按钮；关闭时保持从上方落下的原版动效"),
     stSwitch(box),
   );
   row.classList.add("wide");

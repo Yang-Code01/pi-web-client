@@ -2,7 +2,7 @@
  * Dialog 的「从触发处缩放展开 / 缩回原处」（Zoom from source，D630）。
  *
  * **仅开关打开（`<html data-dialog-zoom="1">`）时生效**：`setSourceZoomEnabled(true)` 才装上
- * 触发器监听与弹窗插入观察器；关闭开关时全部拆掉，默认关闭态零监听、零 Observer、零写入。
+ * 触发器监听与弹窗插入观察器；关闭开关时全部拆掉，关闭态零监听、零 Observer、零写入。
  *
  * 原理（只用 CSS 独立变换属性 `translate` / `scale`，不碰面板自身的 `transform`）：
  * - 入场 `mac-window-src-in` 与退场 `mac-window-src-out` 都读 `--win-tx / --win-ty / --win-s`。
