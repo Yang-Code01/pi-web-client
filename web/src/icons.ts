@@ -323,6 +323,12 @@ const ICONS = {
   "box-check": { paths: [SQUARE, "M5.4 8.2 7.2 10l3.4-3.8"] },
   "box-empty": { paths: [SQUARE] },
   "box-off": { paths: [SQUARE, "M2 2 14 14"] },
+  calendar: {
+    paths: [
+      "M3 3.6h10a1 1 0 0 1 1 1V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.6a1 1 0 0 1 1-1z",
+      "M2 6.6h12M5.2 2v2.6M10.8 2v2.6",
+    ],
+  },
   pie: { paths: ["M8 2.4V8h5.6"], rings: [[8, 8, 5.6]] },
   /** 重讲 / 刷新。 */
   refresh: { paths: ["M12.8 8a4.8 4.8 0 1 1-1.6-3.6", "M13 2.9v3.3h-3.3"] },

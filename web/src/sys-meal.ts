@@ -1,15 +1,19 @@
 /**
- * 本机管理 · 订餐分区：照着公司订餐系统的「我的订餐」页做。
+ * 本机管理 · 订餐分区（macOS 风重排）。
  *
- * 点日期只是**暂存**，「本月 / 本周全订」也是；「提交」弹框确认之后才逐天发出去。
+ * 版式：吸顶玻璃工具栏（周期切换分段控件 + 位置/截止胶囊 + 刷新/账号）→
+ * 概览条（订餐率进度 + 已订 / 未订数字 + 四色图例）→ 月历卡 → 底部玻璃批量与提交栏。
+ *
+ * 点日期只是**暂存**，「本月 / 本周全订」也是；「提交」弹 macOS 小窗确认之后才逐天发出去。
  * 登录、存密码、跟订餐系统说话都在桥那边（`bridge/src/meal.ts`），密码不会回到页面。
- * 改没改成一律以订餐系统的回话为准：提交完重新拉一遍，被拒的那天原样显示原因。
  */
 import { req } from "./api.ts";
 import { createEl as el } from "./chat.ts";
 import { askConfirm } from "./confirm.ts";
 import { errText, tr } from "./i18n/index.ts";
 import { icon, type IconName } from "./icons.ts";
+import { confirmMealSubmit, openMealSetupSheet } from "./sys-meal-sheet.ts";
+import { button, input, postMeal, type MealStatus } from "./sys-meal-setup.ts";
 import {
   allOrdered,
   cycleCells,
@@ -28,7 +32,6 @@ import {
   type MealDay,
   type Scope,
 } from "./sys-meal-model.ts";
-import { button, input, mealSetupForm, postMeal, type MealStatus } from "./sys-meal-setup.ts";
 import "./sys-meal.css";
 
 interface MealsReply {
@@ -48,8 +51,9 @@ export function paintMeal(pane: HTMLElement): { dispose: () => void; refresh: ()
 }
 
 class MealPage {
-  private readonly notice = el("div", "sys-hint sys-rms-notice meal-notice", "");
-  private readonly body = el("div", "meal");
+  private readonly root = el("div", "meal");
+  private readonly notice = el("div", "meal-banner");
+  private readonly body = el("div", "meal-body");
   private status: MealStatus | null = null;
   private meals: MealsReply | null = null;
   private readonly drafts: Drafts = new Map();
@@ -59,18 +63,26 @@ class MealPage {
   private setup = false;
   /** 提交进度文字；非空就是正在提交，期间什么都不许改。 */
   private sending = "";
+  private loading = false;
   private disposed = false;
   /** 连点翻页时只认最后一次的回包。 */
   private seq = 0;
 
   constructor(pane: HTMLElement) {
+    this.root.dataset.mealRoot = "1";
     this.notice.setAttribute("role", "status");
+    this.notice.hidden = true;
+    pane.append(this.root);
+    this.root.append(this.notice, this.body);
     this.say("", tr("读取中…"));
-    pane.append(this.notice, this.body);
   }
+
+  private closeSetupSheet: (() => void) | null = null;
 
   dispose(): void {
     this.disposed = true;
+    this.closeSetupSheet?.();
+    this.closeSetupSheet = null;
   }
 
   async start(): Promise<void> {
@@ -88,7 +100,7 @@ class MealPage {
   }
 
   private say(tone: "" | "ok" | "bad", text: string): void {
-    this.notice.dataset.tone = tone;
+    this.notice.dataset.tone = tone || "none";
     this.notice.textContent = text;
     this.notice.hidden = !text;
   }
@@ -97,6 +109,7 @@ class MealPage {
   private async load(): Promise<boolean> {
     const mine = ++this.seq;
     const cycle = this.cycle;
+    this.loading = true;
     let ok = false;
     try {
       const next = await req<MealsReply>(`/api/sys/meal/list?cycle=${cycle}`);
@@ -104,14 +117,15 @@ class MealPage {
       this.meals = next;
       this.shown = cycle;
       pruneDrafts(this.drafts, next.days);
-      this.say("", "");
+      if (!this.sending) this.say("", "");
       ok = true;
     } catch (err) {
       if (mine !== this.seq || this.disposed) return false;
       if (this.shown) this.cycle = this.shown;
       this.say("bad", errText(err));
+    } finally {
+      if (mine === this.seq) this.loading = false;
     }
-    // 表单正填到一半时别重画。
     if (!this.setup) this.paint();
     return ok;
   }
@@ -120,77 +134,87 @@ class MealPage {
     if (this.disposed) return;
     // 整块重画会丢焦点；键盘用户按完一天要能接着按下一天。
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : undefined;
-    this.body.replaceChildren(...(this.setup ? [this.setupForm()] : this.page()));
+    this.body.replaceChildren(...this.page());
     if (focused) this.body.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
   }
 
   // ---------------------------------------------------------------- 设置
 
   private openSetup(): void {
+    if (this.setup || this.disposed) return;
     this.setup = true;
-    this.say("", "");
-    this.paint();
-  }
-
-  private setupForm(): HTMLElement {
-    return mealSetupForm({
-      status: this.status,
-      saved: (status) => {
-        this.status = status;
-        // 可能换了人：旧数据和没提交的修改都不能留。
-        this.meals = null;
-        this.shown = "";
-        this.drafts.clear();
-        this.closeSetup();
-      },
-      cancel: () => this.closeSetup(),
-      fail: (text) => this.say("bad", text),
-    });
-  }
-
-  private closeSetup(): void {
-    this.setup = false;
-    this.say("", this.meals ? "" : tr("读取中…"));
-    this.paint();
-    if (!this.meals) void this.load();
+    const saved = (status: MealStatus): void => {
+      this.closeSetupSheet = null;
+      if (this.disposed) return;
+      this.setup = false;
+      this.status = status;
+      // 可能换了人：旧数据和没提交的修改都不能留。
+      this.meals = null;
+      this.shown = "";
+      this.drafts.clear();
+      this.say("", "");
+      void this.load();
+    };
+    const cancelled = (): void => {
+      this.closeSetupSheet = null;
+      if (this.disposed) return;
+      this.setup = false;
+      this.paint();
+      if (!this.meals && this.status?.userCode && this.status.hasPassword) void this.load();
+    };
+    this.closeSetupSheet = openMealSetupSheet({ status: this.status, saved, cancelled });
   }
 
   // ---------------------------------------------------------------- 页面
 
   private page(): HTMLElement[] {
     const { meals } = this;
-    if (!meals) return [this.header(null)];
-    if (!meals.days.length) return [this.header(meals), this.fallback(meals.text)];
-    return [this.header(meals), this.stats(meals.days), this.calendar(meals), this.footer(meals)];
+    if (!meals) return [this.topbar(null), this.placeholder()];
+    if (!meals.days.length) return [this.topbar(meals), this.fallback(meals.text)];
+    return [this.topbar(meals), this.overview(meals.days), this.calendar(meals), this.dock(meals)];
+  }
+
+  private placeholder(): HTMLElement {
+    const box = el("div", "meal-card meal-empty");
+    box.textContent = this.loading ? tr("正在读取订餐日历…") : tr("暂时没有订餐数据，点右上角刷新试试。");
+    return box;
   }
 
   private today(): string {
     return this.meals?.today ?? localToday();
   }
 
-  /** 位置、周期、翻页。 */
-  private header(meals: MealsReply | null): HTMLElement {
-    const bar = el("div", "meal-card meal-head");
-    const { first, last } = cycleRange(this.shown || this.cycle);
-    const slash = (d: string): string => d.replaceAll("-", "/");
-    if (meals && meals.room !== null) bar.append(info(tr("当前位置"), meals.room || tr("未分配房间")));
-    bar.append(info(tr("订餐周期"), `${slash(first)}-${slash(last)}`));
-    if (meals?.deadline) bar.append(info(tr("当天截止"), meals.deadline));
-
-    const nav = el("div", "meal-nav");
-    const add = (key: string, label: string, run: () => void, cls = "btn"): void => {
-      const b = button(cls, label);
+  /** 吸顶玻璃工具栏：分段翻页 + 位置 / 截止胶囊 + 刷新与账号设置。 */
+  private topbar(meals: MealsReply | null): HTMLElement {
+    const bar = el("div", "meal-topbar");
+    const seg = el("div", "meal-seg");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", tr("订餐周期"));
+    const addSeg = (key: string, label: string, run: () => void, current = false): void => {
+      const b = button("meal-seg__btn", label);
       b.dataset.key = key;
-      b.disabled = Boolean(this.sending);
+      b.setAttribute("aria-selected", String(current));
+      b.disabled = Boolean(this.sending) || !meals;
       b.onclick = run;
-      nav.append(b);
+      seg.append(b);
     };
-    add("prev", tr("上月"), () => void this.go(shiftCycle(this.cycle, -1)));
-    add("now", tr("本月"), () => void this.go(cycleOf(this.today())));
-    add("next", tr("下月"), () => void this.go(shiftCycle(this.cycle, 1)));
-    add("reload", tr("刷新"), () => void this.go(this.cycle));
-    add("account", tr("账号设置"), () => this.openSetup(), "btn ghost");
-    bar.append(nav);
+    addSeg("prev", tr("上月"), () => void this.go(shiftCycle(this.cycle, -1)));
+    addSeg("now", tr("本月"), () => void this.go(cycleOf(this.today())), this.cycle === cycleOf(this.today()));
+    addSeg("next", tr("下月"), () => void this.go(shiftCycle(this.cycle, 1)));
+
+    const meta = el("div", "meal-pills");
+    if (meals && meals.room !== null) meta.append(pill("pin", meals.room || tr("未分配房间"), tr("当前位置")));
+    if (meals?.deadline) meta.append(pill("clock", tr("截止 {p1}", { p1: meals.deadline }), tr("当天截止")));
+
+    const actions = el("div", "meal-topbar__actions");
+    const reload = iconButton("refresh", tr("刷新"), "reload", () => void this.go(this.cycle));
+    reload.classList.toggle("spinning", this.loading);
+    reload.disabled = Boolean(this.sending) || this.loading;
+    const account = iconButton("gear", tr("账号设置"), "account", () => this.openSetup());
+    account.disabled = Boolean(this.sending);
+    actions.append(reload, account);
+
+    bar.append(seg, meta, actions);
     return bar;
   }
 
@@ -211,33 +235,64 @@ class MealPage {
     await this.load();
   }
 
-  private stats(days: MealDay[]): HTMLElement {
+  /** 概览卡：左侧订餐率与大数字，右侧图例。 */
+  private overview(days: MealDay[]): HTMLElement {
     const { ordered, notOrdered, rate } = statsOf(days, this.drafts);
-    const row = el("div", "meal-stats");
-    row.append(
-      stat("ordered", "box-check", tr("本月已订餐"), tr("{p1} 天", { p1: ordered })),
-      stat("missing", "box-empty", tr("本月未订餐"), tr("{p1} 天", { p1: notOrdered })),
-      stat("rate", "pie", tr("本月订餐率"), `${rate}%`),
+    const card = el("div", "meal-card meal-overview");
+    const hero = el("div", "meal-rate");
+    const head = el("div", "meal-rate__head");
+    head.append(el("span", "meal-rate__label", tr("本月订餐率")), el("span", "meal-rate__value", `${rate}%`));
+    const bar = el("div", "meal-rate__track");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuenow", String(rate));
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    const fill = el("span", "meal-rate__fill");
+    fill.style.width = `${Math.min(100, Math.max(0, rate))}%`;
+    bar.append(fill);
+    const counts = el("div", "meal-counts");
+    const orderedNode = el("span", "meal-count");
+    orderedNode.dataset.tone = "ordered";
+    orderedNode.append(el("strong", "", String(ordered)), el("span", "", tr("已订")));
+    const missingNode = el("span", "meal-count");
+    missingNode.dataset.tone = "missing";
+    missingNode.append(el("strong", "", String(notOrdered)), el("span", "", tr("未订")));
+    counts.append(orderedNode, el("span", "meal-counts__sep", "·"), missingNode);
+    hero.append(head, bar, counts);
+
+    const legend = el("div", "meal-legend");
+    legend.append(
+      tag("ordered", tr("已订")),
+      tag("open", tr("未订")),
+      tag("off", tr("不可订餐")),
+      tag("locked", tr("已锁定")),
     );
-    return row;
+    card.append(hero, legend);
+    return card;
   }
 
   // ---------------------------------------------------------------- 日历
 
   private calendar(meals: MealsReply): HTMLElement {
-    const card = el("div", "meal-card");
-    const head = el("div", "meal-cal-head");
-    const legend = el("div", "meal-legend");
-    legend.append(
-      tag("ordered", "box-check", tr("已选择（可修改）")),
-      tag("missing", "box-empty", tr("未订餐（可修改）")),
-      tag("off", "box-off", tr("不可订餐")),
-      tag("locked", "lock", tr("已锁定")),
-    );
-    head.append(el("span", "meal-title", tr("订餐日历")), legend);
-
+    const card = el("div", "meal-card meal-cal");
     const [year, month] = this.shown.split("-").map(Number);
+    const { first, last } = cycleRange(this.shown);
+    const slash = (d: string): string => d.replaceAll("-", "/").slice(5);
+    const head = el("div", "meal-cal-head");
+    const titleBox = el("div", "meal-cal-title");
+    titleBox.append(
+      el("div", "meal-cal-title__main", tr("{p1} 年 {p2} 月", { p1: year, p2: month })),
+      el("div", "meal-cal-title__range", tr("周期 {p1} – {p2}", { p1: slash(first), p2: slash(last) })),
+    );
+    const badge = el(
+      "span",
+      "meal-cal-badge",
+      tr("可改 {p1} 天", { p1: scopeDays(meals.days, "cycle", this.today()).length }),
+    );
+    head.append(titleBox, badge);
+
     const grid = el("div", "meal-grid");
+    grid.setAttribute("role", "group");
     for (const name of [tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六"), tr("日")])
       grid.append(el("span", "meal-week", name));
     const byDate = new Map(meals.days.map((d) => [d.date, d]));
@@ -245,7 +300,7 @@ class MealPage {
       const day = inside ? byDate.get(date) : undefined;
       grid.append(day ? this.cell(day) : el("span", "meal-day outside", date.slice(8)));
     }
-    card.append(head, el("div", "meal-month", tr("{p1} 年 {p2} 月", { p1: year, p2: month })), grid);
+    card.append(head, grid);
     return card;
   }
 
@@ -259,8 +314,17 @@ class MealPage {
     cell.classList.toggle("on", on);
     cell.classList.toggle("changed", changed);
     cell.classList.toggle("today", day.date === this.today());
-    cell.append(el("span", "meal-day__date", day.date.slice(8)), icon(cellIcon(kind, on), { size: 18 }));
-    if (kind === "locked") cell.append(icon("lock", { size: 14, cls: "meal-day__lock" }));
+
+    const top = el("div", "meal-day__top");
+    top.append(el("span", "meal-day__date", day.date.slice(8)));
+    if (day.date === this.today()) top.append(el("span", "meal-day__today", tr("今天")));
+    cell.append(top);
+
+    const status = el("span", "meal-day__pill");
+    if (kind === "locked") status.append(icon("lock", { size: 14 }));
+    else status.append(icon(cellIcon(kind, on), { size: 14 }));
+    status.append(el("span", "", kindLabel(kind, on)));
+    cell.append(status);
 
     const state = [on ? tr("已订") : tr("未订"), changed ? tr("未提交") : "", day.reason].filter(Boolean).join(" · ");
     cell.setAttribute("aria-label", `${day.date} ${state}`);
@@ -288,15 +352,35 @@ class MealPage {
 
   // ---------------------------------------------------------------- 批量与提交
 
-  private footer(meals: MealsReply): HTMLElement {
-    const bar = el("div", "meal-card meal-foot");
-    bar.append(this.batchButton("cycle", meals.days), this.batchButton("week", meals.days));
-    const hint = this.sending || (this.drafts.size ? tr("订餐状态已修改，请提交！") : "");
-    const submit = button("btn primary", tr("提交"));
+  /** 底部玻璃条：左边批量菜单按钮，右边未提交计数 + 主按钮。 */
+  private dock(meals: MealsReply): HTMLElement {
+    const bar = el("div", "meal-dock");
+    const batch = el("div", "meal-batch");
+    batch.append(this.batchButton("week", meals.days), this.batchButton("cycle", meals.days));
+
+    const side = el("div", "meal-dock__side");
+    if (this.sending) {
+      const progress = el("div", "meal-progress");
+      progress.append(el("span", "meal-spinner"), el("span", "", this.sending));
+      side.append(progress);
+    } else if (this.drafts.size) {
+      const label = el("span", "meal-dock__hint", tr("{p1} 天待提交", { p1: this.drafts.size }));
+      const undo = button("btn ghost meal-undo", tr("撤销"));
+      undo.dataset.key = "undo";
+      undo.onclick = () => {
+        this.drafts.clear();
+        this.paint();
+      };
+      side.append(label, undo);
+    } else {
+      side.append(el("span", "meal-dock__clean", tr("已全部同步")));
+    }
+    const submit = button("btn primary meal-submit", this.sending || tr("提交"));
     submit.dataset.key = "submit";
     submit.disabled = !this.drafts.size || Boolean(this.sending);
     submit.onclick = () => void this.submit();
-    bar.append(el("span", "meal-foot__hint", hint), submit);
+    side.append(submit);
+    bar.append(batch, side);
     return bar;
   }
 
@@ -304,7 +388,7 @@ class MealPage {
     const days = scopeDays(all, scope, this.today());
     const order = !allOrdered(days, this.drafts);
     const text = batchText(scope, order);
-    const b = button(order ? "btn" : "btn danger", text.title);
+    const b = button("btn meal-batch-btn", text.title);
     b.dataset.key = scope;
     b.disabled = !days.length || Boolean(this.sending);
     b.onclick = async () => {
@@ -322,15 +406,7 @@ class MealPage {
     const jobs = [...this.drafts].sort(([a], [b]) => a.localeCompare(b));
     const add = jobs.filter(([, ordered]) => ordered).map(([date]) => date);
     const drop = jobs.filter(([, ordered]) => !ordered).map(([date]) => date);
-    const ok = await askConfirm({
-      title: tr("确认订餐"),
-      body: [
-        tr("本次提交，将产生下列的更新变化，请确认。"),
-        `${tr("新增订餐：{p1} 天", { p1: add.length })}${dateList(add)}`,
-        `${tr("取消订餐：{p1} 天", { p1: drop.length })}${dateList(drop)}`,
-      ].join("\n"),
-      ok: tr("确认提交"),
-    });
+    const ok = await confirmMealSubmit({ add, drop });
     if (!ok || this.disposed || this.frozen()) return;
     await this.send(jobs);
   }
@@ -372,8 +448,9 @@ class MealPage {
 
   /** 回包认不出每天的状态：原话照登，订 / 退仍然能用。 */
   private fallback(text: string): HTMLElement {
-    const wrap = el("div", "");
-    const bar = el("div", "sys-toolbar");
+    const wrap = el("div", "meal-card meal-fallback");
+    wrap.append(el("div", "meal-fallback__title", tr("订餐系统返回了未识别的格式，可手动按日期订 / 退：")));
+    const bar = el("div", "meal-fallback__bar");
     const date = input("date", this.today());
     date.classList.add("meal-date");
     const add = (cls: string, label: string, ordered: boolean): void => {
@@ -396,8 +473,38 @@ class MealPage {
 }
 
 function cellIcon(kind: DayKind, on: boolean): IconName {
-  if (kind === "rest") return "box-off";
+  if (kind === "rest" || kind === "closed") return "box-off";
   return on ? "box-check" : "box-empty";
+}
+
+function kindLabel(kind: DayKind, on: boolean): string {
+  if (kind === "locked") return tr("已锁定");
+  if (kind === "rest" || kind === "closed") return tr("不可订");
+  return on ? tr("已订") : tr("未订");
+}
+
+function iconButton(name: IconName, label: string, key: string, run: () => void): HTMLButtonElement {
+  const b = button("meal-icon-btn", "");
+  b.dataset.key = key;
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.append(icon(name, { size: 16 }));
+  b.onclick = run;
+  return b;
+}
+
+function pill(name: IconName, text: string, title: string): HTMLElement {
+  const node = el("span", "meal-pill");
+  node.title = title;
+  node.append(icon(name, { size: 14 }), el("span", "", text));
+  return node;
+}
+
+function tag(tone: string, label: string): HTMLElement {
+  const node = el("span", "meal-tag");
+  node.dataset.tone = tone;
+  node.append(el("span", "meal-tag__dot"), label);
+  return node;
 }
 
 function batchText(scope: Scope, order: boolean): { title: string; body: string } {
@@ -408,33 +515,4 @@ function batchText(scope: Scope, order: boolean): { title: string; body: string 
   return order
     ? { title: tr("本周全订"), body: tr("确定要将本周所有可订餐工作日设为订餐吗？") }
     : { title: tr("本周全不订"), body: tr("确定要取消本周所有可订餐工作日的订餐吗？") };
-}
-
-/** ` (12/28, 12/29)`；没有就空。 */
-function dateList(dates: string[]): string {
-  return dates.length ? ` (${dates.map((d) => d.slice(5).replace("-", "/")).join(", ")})` : "";
-}
-
-function info(label: string, value: string): HTMLElement {
-  const node = el("div", "meal-info");
-  node.append(el("span", "meal-info__label", label), el("span", "meal-info__value", value));
-  return node;
-}
-
-function stat(tone: string, name: IconName, label: string, value: string): HTMLElement {
-  const card = el("div", "meal-card meal-stat");
-  card.dataset.tone = tone;
-  const mark = el("span", "meal-stat__icon", "");
-  mark.append(icon(name, { size: 18 }));
-  const text = el("div", "");
-  text.append(el("div", "meal-stat__label", label), el("div", "meal-stat__value", value));
-  card.append(mark, text);
-  return card;
-}
-
-function tag(tone: string, name: IconName, label: string): HTMLElement {
-  const node = el("span", "meal-tag", "");
-  node.dataset.tone = tone;
-  node.append(icon(name, { size: 14 }), label);
-  return node;
 }
