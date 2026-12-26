@@ -72,7 +72,7 @@ class MainWindow : Form
         if (web != null) web.Visible = false;
         try
         {
-            service = await Task.Run(() => Service.Start());
+            service = await Task.Run(() => Service.Start(ShowProgress));
             if (web == null) await CreateWeb();
             else web.CoreWebView2.Navigate(service.Url);
             web.Visible = true;
@@ -89,6 +89,13 @@ class MainWindow : Form
             Process.Start(service.Url);
         }
         finally { starting = false; }
+    }
+
+    // 从读输出的线程上来，窗口可能已经关了。
+    void ShowProgress(string text)
+    {
+        try { BeginInvoke(new Action(() => status.Text = text)); }
+        catch (InvalidOperationException) { }
     }
 
     async Task CreateWeb()

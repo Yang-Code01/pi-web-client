@@ -91,8 +91,8 @@ static class Launcher
         return 0;
     }
 
-    /// <summary>跑 scripts 下的脚本，返回输出；失败时把输出当错误原因抛出来。</summary>
-    public static string RunNode(string script)
+    /// <summary>跑 scripts 下的脚本，返回输出；失败时把输出当错误原因抛出来。`@ ` 开头的行是进度，只交给 progress。</summary>
+    public static string RunNode(string script, Action<string> progress = null)
     {
         var info = new ProcessStartInfo("node.exe", "\"" + Path.Combine(Root, "scripts", script) + "\"");
         info.WorkingDirectory = Root;
@@ -106,12 +106,17 @@ static class Launcher
         using (var mutex = new Mutex(false, InstanceName("node")))
         using (var p = new Process())
         {
-            try { mutex.WaitOne(TimeSpan.FromSeconds(90)); }
+            try { mutex.WaitOne(TimeSpan.FromMinutes(30)); }
             catch (AbandonedMutexException) { }
             try
             {
                 var text = new StringBuilder();
-                DataReceivedEventHandler add = (s, e) => { if (e.Data != null) lock (text) text.AppendLine(e.Data); };
+                DataReceivedEventHandler add = (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    if (!e.Data.StartsWith("@ ")) lock (text) text.AppendLine(e.Data);
+                    else if (progress != null) progress(e.Data.Substring(2));
+                };
                 p.StartInfo = info;
                 p.OutputDataReceived += add;
                 p.ErrorDataReceived += add;

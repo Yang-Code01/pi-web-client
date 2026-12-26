@@ -11,11 +11,11 @@ class Service
     public string Url;
     public string StateDir;
 
-    /// <summary>没在跑就拉起来，等就绪（可能十几秒，别在界面线程上调）。</summary>
-    public static Service Start()
+    /// <summary>没在跑就拉起来，等就绪（要装依赖、编译时可能几分钟，别在界面线程上调）。</summary>
+    public static Service Start(Action<string> progress = null)
     {
         // launch.mjs 输出两行：网址、状态目录。
-        string[] lines = Launcher.RunNode("launch.mjs").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = Launcher.RunNode("launch.mjs", progress).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         return new Service { Url = lines[0], StateDir = lines[1] };
     }
 
