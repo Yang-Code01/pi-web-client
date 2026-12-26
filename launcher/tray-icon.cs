@@ -16,6 +16,7 @@ class TrayIcon : IDisposable
     readonly Dictionary<string, Icon> cache = new Dictionary<string, Icon>();
     readonly Icon app;
     bool blinkOff;
+    Action clicked;
 
     public bool Offline;
     public bool Running;
@@ -30,14 +31,15 @@ class TrayIcon : IDisposable
         this.app = app;
         icon.ContextMenuStrip = menu;
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) open(); };
-        icon.BalloonTipClicked += (s, e) => open();
+        icon.BalloonTipClicked += (s, e) => { open(); if (clicked != null) clicked(); };
         blink.Tick += (s, e) => { blinkOff = !blinkOff; Paint(); };
         Paint();
         icon.Visible = true;
     }
 
-    public void Notify(string title, string text)
+    public void Notify(string title, string text, Action clicked)
     {
+        this.clicked = clicked;
         icon.ShowBalloonTip(5000, Cut(title, 60), text == "" ? " " : Cut(text, 240), ToolTipIcon.None);
     }
 

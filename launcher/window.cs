@@ -26,7 +26,7 @@ class MainWindow : Form
     Service service;
     Dictionary<string, bool> turns = new Dictionary<string, bool>();
     int misses;
-    bool starting, polling, exiting;
+    bool starting, polling, exiting, pageReady;
 
     [DllImport("user32.dll")]
     static extern IntPtr GetForegroundWindow();
@@ -59,6 +59,7 @@ class MainWindow : Form
         poll.Tick += async (s, e) => await Poll();
         Load += async (s, e) => await Connect();
         Activated += (s, e) => Seen();
+        Resize += (s, e) => SyncPageVisible();
     }
 
     // ---------------------------------------------------------------- 起服务、装页面
@@ -69,13 +70,15 @@ class MainWindow : Form
         starting = true;
         status.Text = "正在启动服务…";
         status.Visible = true;
-        if (web != null) web.Visible = false;
+        pageReady = false;
+        SyncPageVisible();
         try
         {
             service = await Task.Run(() => Service.Start(ShowProgress));
             if (web == null) await CreateWeb();
             else web.CoreWebView2.Navigate(service.Url);
-            web.Visible = true;
+            pageReady = true;
+            SyncPageVisible();
             status.Visible = false;
             misses = 0;
             tray.Offline = false;
@@ -101,7 +104,9 @@ class MainWindow : Form
     async Task CreateWeb()
     {
         CoreWebView2Environment.SetLoaderDllFolderPath(Launcher.LibDir);
-        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(service.StateDir, "webview2"));
+        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(service.StateDir, "webview2"),
+            // 缩在托盘里页面算后台，默认几分钟后定时器降到一分钟一次，轮询类的提醒会迟到。
+            new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-features=IntensiveWakeUpThrottling"));
         var view = new WebView2 { Dock = DockStyle.Fill, Visible = false };
         Controls.Add(view);
         try { await view.EnsureCoreWebView2Async(env); }
@@ -115,7 +120,10 @@ class MainWindow : Form
         core.NotificationReceived += (s, e) =>
         {
             e.Handled = true;
-            Alert(e.Notification.Title, e.Notification.Body);
+            var note = e.Notification;
+            note.ReportShown();
+            // 转告网页「被点了」，由它自己打开对应的会话。
+            Alert(note.Title, note.Body, () => note.ReportClicked());
         };
         // 站外链接交给默认浏览器；自己的页面（内网通等）照旧开新窗口。
         core.NewWindowRequested += (s, e) => { if (IsExternal(e.Uri)) { e.Handled = true; Process.Start(e.Uri); } };
@@ -161,10 +169,10 @@ class MainWindow : Form
         if (more) Alert(count + " 件事等你处理", "有会话在等你回答或批准。");
     }
 
-    void Alert(string title, string body)
+    void Alert(string title, string body, Action clicked = null)
     {
         if (Watching) return;
-        tray.Notify(title, body);
+        tray.Notify(title, body, clicked);
         tray.StartBlink();
         if (Visible) FlashWindow(Handle, true);
     }
@@ -212,11 +220,28 @@ class MainWindow : Form
 
     // ---------------------------------------------------------------- 打开、关闭、退出
 
+    /// <summary>
+    /// 网页拿 document.hidden 判断人在不在看（内网通的已读与提醒都靠它），所以窗口看不见时
+    /// 必须把 WebView2 自己也设成不可见；只藏外层窗口它不知道，照样当成正在看。
+    /// </summary>
+    void SyncPageVisible()
+    {
+        if (web != null) web.Visible = pageReady && WindowState != FormWindowState.Minimized;
+    }
+
+    void HideToTray()
+    {
+        // 先藏里面的：外层先藏的话，WinForms 认为它已经不可见，不会再通知 WebView2。
+        if (web != null) web.Visible = false;
+        Hide();
+    }
+
     async void Open()
     {
         if (exiting) return;
         Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        SyncPageVisible();
         Activate();
         SetForegroundWindow(Handle);
         Seen();
@@ -238,7 +263,7 @@ class MainWindow : Form
                 if (ask.Remember) SaveCloseChoice(choice);
             }
         }
-        if (choice == "tray") Hide();
+        if (choice == "tray") HideToTray();
         // 在 FormClosing 里再 Close 会重入，等这次关闭取消完再退。
         else BeginInvoke(new Action(() => Quit(choice == "stop")));
     }
