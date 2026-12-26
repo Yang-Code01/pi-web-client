@@ -21,7 +21,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
@@ -47,7 +47,7 @@
   background: var(--panel);
   color: var(--text);
   border-radius: 8px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -57,18 +57,18 @@
 }
 
 .tk27-btn:hover {
-  background: var(--hover);
+  background: var(--panel-2);
   border-color: var(--line-strong);
 }
 
 .tk27-btn.pri {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--accent-bg);
+  border-color: var(--accent-dim);
+  color: var(--accent);
 }
 
 .tk27-btn.pri:hover {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--accent-bg));
 }
 
 .tk27-btn:disabled {
@@ -97,11 +97,10 @@
 }
 
 .tk27-solo {
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
-  box-shadow: var(--mac-shadow-panel);
-  padding: 14px 16px;
+  border: 1px solid var(--accent-dim);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -184,22 +183,22 @@
 
 .tk27-card {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--panel);
-  padding: 12px 14px;
+  padding: 12px 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   transition:
-    border-color var(--dur-1) var(--mac-ease),
-    box-shadow var(--dur-1) var(--mac-ease);
+    background var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
 }
 
 .tk27-card:hover {
   border-color: var(--line-strong);
-  box-shadow: var(--mac-shadow-panel);
+  background: var(--panel-2);
 }
 
 .tk27-card-main {

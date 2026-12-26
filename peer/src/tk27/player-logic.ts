@@ -29,7 +29,7 @@ export interface PlayerLogicHost {
 
 export function cleanName(raw: unknown, fallback: string): string {
   if (typeof raw !== "string") return fallback;
-  const s = raw.trim().slice(0, 18);
+  const s = raw.trim().slice(0, 40);
   let out = "";
   for (const ch of s) {
     const code = ch.codePointAt(0) ?? 32;

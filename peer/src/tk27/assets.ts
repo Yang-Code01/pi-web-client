@@ -345,7 +345,7 @@ export const LAN_BOOT_JS = `(function () {
     return nativeFetch.call(this, input, init);
   };
 
-  var name = (q.get('name') || '').slice(0, 18);
+  var name = (q.get('name') || '').slice(0, 40);
   var cls = q.get('cls') || 'vanguard';
   var mode = q.get('mode') || 'ffa';
   var targetMap = q.get('map') || 'switchyard';
@@ -362,8 +362,8 @@ export const LAN_BOOT_JS = `(function () {
     s.reflections = false;
     s.mirrors = false;
     s.gfxSmall = 0;
-    // 默认开启「开始游戏 / 继续游戏」时顺带进入全屏（原版 cfg.fullscreen，可在设置里关）
-    if (s.fullscreen === undefined || s.fullscreen === null) s.fullscreen = true;
+    // 不默认强开自动全屏：全屏只由用户主动点「进入全屏」触发，避免破坏用户设置与指针锁定
+    if (s.fullscreen === undefined || s.fullscreen === null) s.fullscreen = false;
     s.mode = mode;
     s.map = targetMap;
     s.sky = 'today';
@@ -384,11 +384,15 @@ export const LAN_BOOT_JS = `(function () {
   setInterval(brandTitle, 500);
   brandTitle();
 
-  // 外层大厅「进入全屏/返回大厅」跨源无法直接调 iframe 的 exitPointerLock，用 postMessage 释放
+  // 外层大厅「返回大厅 / 切页签」跨源无法直接调 iframe 的 exitPointerLock，用 postMessage 通知；校验来源 origin
   window.addEventListener('message', function (e) {
     try {
-      if (e.data && e.data.type === 'minicod:release-lock') {
+      if (e.origin !== location.origin && e.origin !== 'null') return;
+      if (!e.data || typeof e.data !== 'object') return;
+      if (e.data.type === 'minicod:release-lock') {
         if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      } else if (e.data.type === 'minicod:exit-fullscreen' && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(function () {});
       }
     } catch (err) {}
   });
@@ -490,27 +494,28 @@ export const LAN_BOOT_JS = `(function () {
     var TK = window.TK;
     if (!TK || !TK.input || TK.input.__tkLanPatched) return;
     TK.input.__tkLanPatched = true;
-    // 指针锁定 + 全屏：优先指针锁定；全屏放在同一次用户手势里顺带请求（全屏后 Edge 鼠标手势也不会触发）
+    // 关键：requestPointerLock 必须在用户手势的同步栈里第一个发出，不能先 await requestFullscreen
+    //（await 会跨过任务边界消耗 transient user activation，导致指针锁定被拒退化为 free 鼠标拖动）。
+    // 若已在浏览器全屏中（用户点过「进入全屏」），则鼠标天然被锁定在全屏画面内，Edge 手势不会触发；
+    // 若不在全屏，也照常先锁指针，全屏交给用户显式点「进入全屏」。
     TK.input.lock = async function () {
       try {
-        if (this.cfg && this.cfg.fullscreen !== false && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-          try {
-            var fp = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-            if (fp && fp.catch) await fp.catch(function () {});
-          } catch (e) {}
-        }
         if (this.canvas.requestPointerLock) {
           var p = this.canvas.requestPointerLock();
           if (p && p.catch) await p.catch(function () {});
         }
       } catch (e) {}
-      if (!this.locked) this.begin();
+      if (!this.caught && !this.locked) {
+        // 锁定失败：提示点击画面重试，不静默降级成 free 鼠标拖动（free 下右键拖鼠标正是触发手势的动作）
+        if (window.__TK_LAN) window.__TK_LAN.lockFailed = true;
+      }
     };
     document.addEventListener('mousedown', function (e) {
       try {
         var tk = window.TK;
         if (!tk || !tk.input || !tk.link || !tk.link.key || tk.menu.isOpen) return;
-        if (e.target === tk.input.canvas && !tk.input.locked) tk.input.begin();
+        // 点击画布优先尝试真正锁定鼠标；只有锁定 API 不可用（如触屏/受限 iframe）才退回 free
+        if (e.target === tk.input.canvas && !tk.input.caught) tk.input.lock();
       } catch (e) {}
     }, true);
   }
@@ -539,9 +544,9 @@ export const LAN_BOOT_JS = `(function () {
           if (!window.__TK_LAN.joined) {
             window.__TK_LAN.joined = true;
             try { if (TK.menu && TK.menu.isOpen) TK.menu.open(false); } catch (e) {}
-            try { if (TK.input && !TK.input.locked) TK.input.begin(); } catch (e) {}
+            // 不自动 begin() 成 free 模式：保持鼠标未锁定状态，由玩家点画面锁定开打，避免未锁定时的右键拖动
             tip.style.display = '';
-            tip.textContent = '内网通房间已连接 · 点击画面锁定鼠标开打 · Esc 打开菜单';
+            tip.textContent = '内网通房间已连接 · 点击画面开打（锁定鼠标后右键开镜不会触发浏览器手势）· Esc 打开菜单';
             hideTipAt = now + 6000;
           }
           return;

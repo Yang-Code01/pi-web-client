@@ -70,63 +70,116 @@ export function createBotBrain(): BotBrain {
   };
 }
 
-/** 在地图上均匀撒点、验证能站稳，再滤掉重叠点，得到可寻路的格子集合。 */
+/** 相邻格可通行：水平距离 ≤ 2.4m、落差合理、腰肩射线畅通。 */
+function canStep(world: SimWorld, a: BotNavCell, b: BotNavCell): boolean {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05 || len > 2.4) return false;
+  const dy = b.y - a.y;
+  if (dy > 0.55 || dy < -2.4) return false;
+  const ux = dx / len;
+  const uz = dz / len;
+  return (
+    world.ray(a.x, a.y + 0.45, a.z, ux, 0, uz, len) >= len - 0.15 &&
+    world.ray(a.x, a.y + 1.35, a.z, ux, 0, uz, len) >= len - 0.15
+  );
+}
+
+interface NavBucket {
+  add(c: BotNavCell): void;
+  near(x: number, z: number): { idx: number; cell: BotNavCell }[];
+}
+
+function makeNavBucket(): NavBucket {
+  const cells: { cell: BotNavCell; idx: number }[] = [];
+  const map = new Map<string, number[]>();
+  return {
+    add(c: BotNavCell): void {
+      const k = `${Math.floor(c.x / 4)},${Math.floor(c.z / 4)}`;
+      const arr = map.get(k);
+      const idx = cells.length;
+      cells.push({ cell: c, idx });
+      if (arr) arr.push(idx);
+      else map.set(k, [idx]);
+    },
+    near(x: number, z: number): { idx: number; cell: BotNavCell }[] {
+      const bx = Math.floor(x / 4);
+      const bz = Math.floor(z / 4);
+      const out: { idx: number; cell: BotNavCell }[] = [];
+      for (let ix = bx - 1; ix <= bx + 1; ix++) {
+        for (let iz = bz - 1; iz <= bz + 1; iz++) {
+          for (const idx of map.get(`${ix},${iz}`) ?? []) out.push(cells[idx]);
+        }
+      }
+      return out;
+    },
+  };
+}
+
+function probeCell(sim: SimApi, world: SimWorld, x: number, z: number, hintY: number): BotNavCell | null {
+  const cls = sim.rules.CLASSES.vanguard;
+  const top = Math.min(hintY + 2.4, 30);
+  const d = world.ray(x, top, z, 0, -1, 0, 6);
+  if (d >= 6) return null;
+  const y = top - d;
+  if (y - hintY > 0.6 || y - hintY < -1.8) return null;
+  for (const [ox, oz] of [
+    [0.3, 0],
+    [-0.3, 0],
+    [0, 0.3],
+    [0, -0.3],
+  ]) {
+    if (world.ray(x, y + 0.4, z, ox / 0.3, 0, oz / 0.3, 0.32) < 0.32) return null;
+  }
+  const st = sim.move.spawnState(x, y + 0.05, z);
+  const gg = sim.rules.newGun(cls);
+  for (let i = 0; i < 8; i++) sim.rules.playTick(st, gg, { b: 0, yaw: 0, pitch: 0 }, cls, world, [], null, 0);
+  return st.ground || Math.abs(st.vy) < 2.5 ? { x: st.x, y: st.y, z: st.z } : null;
+}
+
+function linkNeighbors(cells: BotNavCell[], bucket: NavBucket, world: SimWorld): void {
+  const rev = new Map<number, number[]>();
+  cells.forEach((a, i) => {
+    const adj: number[] = [];
+    for (const nb of bucket.near(a.x, a.z)) {
+      if (nb.idx === i || !canStep(world, a, nb.cell)) continue;
+      adj.push(nb.idx);
+      const list = rev.get(nb.idx);
+      if (list) list.push(i);
+      else rev.set(nb.idx, [i]);
+    }
+    a.adj = adj;
+  });
+  for (const [idx, prevs] of rev) {
+    cells[idx].adj = [...new Set([...(cells[idx].adj ?? []), ...prevs])];
+  }
+}
+
+/** 在地图上均匀撒点、验证能站稳，用空间哈希桶把去重与邻接构建降到近 O(N)。 */
 export function buildNavCells(
   sim: SimApi,
   world: SimWorld,
   bounds: { x0: number; x1: number; z0: number; z1: number },
   spawns: SpawnPoint[],
 ): BotNavCell[] {
-  const cls = sim.rules.CLASSES.vanguard;
   const cells: BotNavCell[] = [];
-  const probe = (x: number, z: number, hintY: number): BotNavCell | null => {
-    const top = Math.min(hintY + 2.4, 30);
-    const d = world.ray(x, top, z, 0, -1, 0, 6);
-    if (d >= 6) return null;
-    const y = top - d;
-    if (y - hintY > 0.6 || y - hintY < -1.8) return null;
-    for (const [ox, oz] of [
-      [0.3, 0],
-      [-0.3, 0],
-      [0, 0.3],
-      [0, -0.3],
-    ]) {
-      if (world.ray(x, y + 0.4, z, ox / 0.3, 0, oz / 0.3, 0.32) < 0.32) return null;
-    }
-    const st = sim.move.spawnState(x, y + 0.05, z);
-    const gg = sim.rules.newGun(cls);
-    for (let i = 0; i < 8; i++) sim.rules.playTick(st, gg, { b: 0, yaw: 0, pitch: 0 }, cls, world, [], null, 0);
-    return st.ground ? { x: st.x, y: st.y, z: st.z } : null;
+  const bucket = makeNavBucket();
+  const tryAdd = (c: BotNavCell | null): void => {
+    if (!c) return;
+    if (bucket.near(c.x, c.z).some((o) => Math.hypot(o.cell.x - c.x, o.cell.z - c.z) < 1.2)) return;
+    bucket.add(c);
+    cells.push(c);
   };
-  for (const sp of spawns) {
-    const c = probe(sp.x, sp.z, sp.y);
-    if (c) cells.push(c);
-  }
-  for (let x = Math.ceil(bounds.x0 + 4); x <= bounds.x1 - 4; x += GRID_SPACING) {
+  for (const sp of spawns) tryAdd(probeCell(sim, world, sp.x, sp.z, sp.y));
+  outer: for (let x = Math.ceil(bounds.x0 + 4); x <= bounds.x1 - 4; x += GRID_SPACING) {
     for (let z = Math.ceil(bounds.z0 + 4); z <= bounds.z1 - 4; z += GRID_SPACING) {
-      // 粗筛：地图中央 hintY 在 0.2 附近，两层楼也用附近格子高度尝试
-      const c = probe(x, z, 0.2) ?? probe(x, z, 3.6);
-      if (!c) continue;
-      if (cells.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 1.2 && Math.abs(o.y - c.y) < 1.5)) continue;
-      cells.push(c);
+      if (cells.length >= 2500) break outer;
+      tryAdd(probeCell(sim, world, x, z, 0.2));
     }
   }
-  const out = cells.slice(0, 6000);
-  for (let i = 0; i < out.length; i++) {
-    const a = out[i];
-    const adj: number[] = [];
-    for (let j = 0; j < out.length; j++) {
-      if (i === j) continue;
-      const b = out[j];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < 0.1 || d2 > 5.8 || Math.abs(b.y - a.y) > 2.5) continue;
-      if (canStep(world, a, b)) adj.push(j);
-    }
-    a.adj = adj;
-  }
-  return out;
+  linkNeighbors(cells, bucket, world);
+  return cells;
 }
 
 function nearestCell(nav: BotNavCell[], x: number, y: number, z: number): number {
@@ -143,22 +196,6 @@ function nearestCell(nav: BotNavCell[], x: number, y: number, z: number): number
     }
   }
   return best;
-}
-
-/** 相邻格可通行：水平距离 ≤ 2.4m、落差合理、腰肩射线畅通。 */
-function canStep(world: SimWorld, a: BotNavCell, b: BotNavCell): boolean {
-  const dx = b.x - a.x;
-  const dz = b.z - a.z;
-  const len = Math.hypot(dx, dz);
-  if (len < 0.05 || len > 2.4) return false;
-  const dy = b.y - a.y;
-  if (dy > 0.55 || dy < -2.4) return false;
-  const ux = dx / len;
-  const uz = dz / len;
-  return (
-    world.ray(a.x, a.y + 0.45, a.z, ux, 0, uz, len) >= len - 0.15 &&
-    world.ray(a.x, a.y + 1.35, a.z, ux, 0, uz, len) >= len - 0.15
-  );
 }
 
 function popBestOpen(open: number[], gScore: Map<number, number>, h: (i: number) => number): number {

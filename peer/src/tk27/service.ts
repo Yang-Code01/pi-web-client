@@ -139,7 +139,7 @@ class Tk27Service {
     const fallbackName = this.myName();
     const cleanOwner = typeof body.ownerName === "string" ? body.ownerName.trim() : "";
     const cleanTitle = typeof body.title === "string" ? body.title.trim() : "";
-    const ownerName = cleanOwner ? cleanOwner.slice(0, 18) : fallbackName;
+    const ownerName = cleanOwner ? cleanOwner.slice(0, 40) : fallbackName;
     const title = cleanTitle ? cleanTitle.slice(0, 28) : `${ownerName} 的房间`;
     const limit = boundedInt(body.limit, 5, 200, MODE_META[modeId].limits[2]);
     const bots = boundedInt(body.bots, 1, 12, 0);
@@ -149,16 +149,15 @@ class Tk27Service {
   async openRoom(body: Record<string, unknown>): Promise<RoomSummary> {
     this.requireInit();
     const opt = this.parseRoomOptions(body);
-    for (const r of this.rooms.values()) {
-      if (r.isClosed || r.map !== opt.map || r.modeId !== opt.modeId) continue;
-      if (opt.bots > 0) {
-        if (r.botTotal !== opt.bots) continue;
-        if (r.playerCount < 16) return r.summary;
-      } else if (r.botTotal === 0 && r.playerCount < 16) {
-        return r.summary;
-      }
-    }
     const isSolo = opt.bots > 0;
+    // 人机房是单人即时对抗：已有同配置人机房但有人在线时，若参数一致直接复用；
+    // 参数（limit/标题）不同则给旧房改 limit，避免改了击杀上限还进旧局。
+    // 如果同房已有真人在玩且 limit 不同，新开一间互不干扰。
+    for (const r of this.rooms.values()) {
+      if (r.isClosed || r.map !== opt.map || r.modeId !== opt.modeId || r.botTotal !== opt.bots) continue;
+      if (r.playerCount >= 16) continue;
+      if (!isSolo || r.summary.limit === opt.limit) return r.summary;
+    }
     const room = new Tk27Room(
       {
         id: "",
@@ -172,12 +171,13 @@ class Tk27Service {
       },
       (id) => this.removeRoom(id),
     );
-    this.rooms.set(room.id, room);
     this.creatingSet.add(room.id);
     try {
+      // 注意：房间 start 之后才放进 this.rooms，避免准备地图期间被空闲回收扫描到
       const sim = await loadSim();
       const pm = await prepareMap(opt.map);
       room.start(sim, pm);
+      this.rooms.set(room.id, room);
       this.opts.log?.(`[tk27] 开房 ${room.id} ${opt.map}/${opt.modeId}（${opt.ownerName}）`);
       return room.summary;
     } catch (err) {
@@ -397,11 +397,31 @@ async function handleApiGet(ctx: Tk27HttpCtx): Promise<boolean> {
   return false;
 }
 
+/** 防跨站伪造本机开房：非 GET 且存在 Origin 时必须是本机 peer 自己的 Origin；Sec-Fetch-Site=cross-site 一律拒绝。 */
+function isTrustedMutation(req: http.IncomingMessage, port: number): boolean {
+  if (req.headers["sec-fetch-site"] === "cross-site") return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    return (
+      (u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "::1") && Number(u.port) === port
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function handleApiPost(ctx: Tk27HttpCtx): Promise<boolean> {
   const { url, req, res, json, loopback, readBody } = ctx;
   if (url.pathname !== "/tk27/api/open" && url.pathname !== "/tk27/api/close") return false;
   if (!loopback) return (json(res, 403, { error: "仅限本机开房/关房" }), true);
-  const body: Record<string, unknown> = await readBody(req).catch(() => ({}));
+  // 桥 /api/peer/tk27/open 转发的请求体已带 JSON content-type；外部简单跨源表单/文本不带合法 JSON
+  const ct = String(req.headers["content-type"] ?? "").toLowerCase();
+  if (!isTrustedMutation(req, service.whoami().port)) return (json(res, 403, { error: "拒绝跨站请求" }), true);
+  if (!ct.includes("application/json")) return (json(res, 415, { error: "仅接受 application/json" }), true);
+  const body: Record<string, unknown> | null = await readBody(req).catch(() => null);
+  if (!body || typeof body !== "object") return (json(res, 400, { error: "请求体必须是 JSON 对象" }), true);
   if (url.pathname === "/tk27/api/close") {
     const id = typeof body.id === "string" ? body.id : "";
     const local = service.listLocalRooms();
@@ -462,7 +482,8 @@ export async function handleTk27Http(ctx: Tk27HttpCtx): Promise<boolean> {
   const p = ctx.url.pathname;
   if (!isTk27Path(p)) return false;
   if (!service.inited) {
-    service.init({ port: 0, nickname: "player", nodeId: "", stateDir: path.join(process.cwd(), ".tk27-state") });
+    ctx.json(ctx.res, 503, { error: "MiniCod 服务尚未就绪" });
+    return true;
   }
   try {
     if (p === "/hub/profiles/game.mjs") return (sendJs(ctx.res, HUB_STUB_JS), true);

@@ -27,9 +27,27 @@ export interface SoloCardLabels {
  * MiniCod 大厅顶部的「人机模式」独立入口卡片：选地图 / 模式 / 人机数量 / 击杀上限，一键开本机对战。
  * 与局域网开房卡片分开，不进入房间列表。
  */
+export function fillLimitOptions(
+  limitSel: HTMLSelectElement,
+  modes: SoloModeOption[],
+  modeId: string,
+  keepCur = true,
+): void {
+  const m = modes.find((x) => x.id === modeId) ?? modes[0];
+  const cur = keepCur ? Number(limitSel.value) : NaN;
+  limitSel.replaceChildren();
+  for (const lim of m.limits) {
+    const o = document.createElement("option");
+    o.value = String(lim);
+    o.textContent = `${lim} ${m.id === "climb" ? tr("分上限") : tr("杀上限")}`;
+    limitSel.append(o);
+  }
+  limitSel.value = String(m.limits.includes(cur) ? cur : (m.limits[2] ?? m.limits[1] ?? m.limits[0]));
+}
+
 export function buildSoloCard(opts: {
-  maps: SoloMapOption[];
-  modes: SoloModeOption[];
+  getMaps: () => SoloMapOption[];
+  getModes: () => SoloModeOption[];
   labels: SoloCardLabels;
   onStart: (req: SoloStartRequest) => void;
   makeSelect: (options: { value: string; label: string }[], cls: string) => HTMLSelectElement;
@@ -56,11 +74,11 @@ export function buildSoloCard(opts: {
   const row = document.createElement("div");
   row.className = "tk27-form-row";
   const mapSel = opts.makeSelect(
-    opts.maps.map((m) => ({ value: m.id, label: opts.labels.mapLabel(m) })),
+    opts.getMaps().map((m) => ({ value: m.id, label: opts.labels.mapLabel(m) })),
     "tk27-select tk27-solo-map",
   );
   const modeSel = opts.makeSelect(
-    opts.modes.map((m) => ({ value: m.id, label: opts.labels.modeLabel(m.id) })),
+    opts.getModes().map((m) => ({ value: m.id, label: opts.labels.modeLabel(m.id) })),
     "tk27-select tk27-solo-mode",
   );
   const botsSel = opts.makeSelect(
@@ -76,20 +94,9 @@ export function buildSoloCard(opts: {
   botsSel.value = "5";
   const limitSel = opts.makeSelect([], "tk27-select tk27-solo-limit");
 
-  const fillLimits = (): void => {
-    const m = opts.modes.find((x) => x.id === modeSel.value) ?? opts.modes[0];
-    const cur = Number(limitSel.value);
-    limitSel.replaceChildren();
-    for (const lim of m.limits) {
-      const o = document.createElement("option");
-      o.value = String(lim);
-      o.textContent = `${lim} ${m.id === "climb" ? tr("分上限") : tr("杀上限")}`;
-      limitSel.append(o);
-    }
-    limitSel.value = String(m.limits.includes(cur) ? cur : (m.limits[1] ?? m.limits[0]));
-  };
-  fillLimits();
-  modeSel.addEventListener("change", fillLimits);
+  const fillLimits = (keepCur = true): void => fillLimitOptions(limitSel, opts.getModes(), modeSel.value, keepCur);
+  fillLimits(false);
+  modeSel.addEventListener("change", () => fillLimits(true));
 
   row.append(mapSel, modeSel, botsSel, limitSel);
   const foot = document.createElement("div");

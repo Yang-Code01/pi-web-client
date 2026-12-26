@@ -7,7 +7,7 @@
  * 好友浏览器直接连房主机器的 `http://<ip>:<peerPort>/tk27/` 加载客户端并入房。
  */
 import { tr } from "../i18n/index.ts";
-import { buildSoloCard } from "./minicod-solo.ts";
+import { buildSoloCard, fillLimitOptions } from "./minicod-solo.ts";
 import type { SoloStartRequest } from "./minicod-solo.ts";
 
 interface Tk27RoomItem {
@@ -137,8 +137,8 @@ export class Tk27Panel {
     this.formCard.className = "tk27-create";
     this.buildForm();
     this.soloCard = buildSoloCard({
-      maps: this.meta.maps,
-      modes: this.meta.modes,
+      getMaps: () => this.meta.maps,
+      getModes: () => this.meta.modes,
       labels: { mapLabel, modeLabel },
       makeSelect: (options, cls) => this.select(options, cls),
       makeBtn: (label, cls, run) => this.btn(label, cls, run),
@@ -212,18 +212,7 @@ export class Tk27Panel {
 
   private fillLimits(): void {
     if (!this.limitSel || !this.modeSel) return;
-    const m = this.meta.modes.find((x) => x.id === this.modeSel?.value) ?? this.meta.modes[0];
-    const cur = this.limitSel.value;
-    this.limitSel.replaceChildren();
-    for (const lim of m.limits) {
-      const o = document.createElement("option");
-      o.value = String(lim);
-      const unit = m.id === "climb" ? tr("分上限") : tr("杀上限");
-      o.textContent = `${lim} ${unit}`;
-      this.limitSel.append(o);
-    }
-    if (m.limits.includes(Number(cur))) this.limitSel.value = cur;
-    else this.limitSel.value = String(m.limits[2]);
+    fillLimitOptions(this.limitSel, this.meta.modes, this.modeSel.value, true);
   }
 
   /** 记下要覆盖的区域（游戏页的 tabBody），并把固定层贴到它上面。 */
@@ -376,15 +365,7 @@ export class Tk27Panel {
     try {
       const map = this.mapSel?.value ?? "switchyard";
       const mode = this.modeSel?.value ?? "ffa";
-      // 点「创建并进入」时若本机已有同地图同模式的房间直接进（复用标题/上限），不再另开一间把列表越堆越多。
-      // 只复用非人机房间：人机房有独占电脑玩家，不应混进局域网房
-      const existing = this.rooms.find(
-        (r) => r.local && r.map === map && r.mode === mode && !r.title.startsWith("人机模式"),
-      );
-      if (existing) {
-        this.enterRoom(existing);
-        return;
-      }
+      // 直接交给服务端判重（服务端只复用非人机房，不会误进人机房）
       const data = await api<{ ok: boolean; room?: RoomSummaryLike }>("/api/peer/tk27/open", {
         map,
         mode,
@@ -498,6 +479,14 @@ export class Tk27Panel {
   }
 
   private async exitFsSafe(): Promise<void> {
+    try {
+      const f = this.frame;
+      if (f?.contentWindow && f.src && f.src !== "about:blank") {
+        f.contentWindow.postMessage({ type: "minicod:exit-fullscreen" }, new URL(f.src).origin);
+      }
+    } catch {
+      /* postMessage 发送失败时继续兜底 */
+    }
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
     } catch {

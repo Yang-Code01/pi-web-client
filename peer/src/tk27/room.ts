@@ -71,6 +71,7 @@ export class Tk27Room {
   private botBrains = new Map<number, BotBrain>();
   private botSeqBase = 0;
   private noHumanSince = 0;
+  private navBuilding = false;
 
   constructor(opts: Tk27RoomOpts, onEmpty: (id: string) => void) {
     this.id = opts.id || randomUUID().slice(0, 8);
@@ -131,6 +132,12 @@ export class Tk27Room {
     return this.botCount;
   }
 
+  private botTeamFor(i: number, n: number): number {
+    if (!this.mode.teams) return 0;
+    const allies = Math.min(2, Math.floor(n / 2));
+    return n >= 2 && i < allies ? 1 : 2;
+  }
+
   private spawnBots(n: number): void {
     const classes = Object.keys(this.sim.rules.CLASSES).filter((k) => k !== "royal");
     const pool = classes.length ? classes : this.sim.rules.CLIST;
@@ -159,7 +166,8 @@ export class Tk27Room {
         clsId: cls.id,
         clsObj: cls,
         nextClsId: null,
-        team: this.mode.teams ? (i % 2 === 0 ? 2 : 1) : 0,
+        // TDM 人机：真人固定进 team 1，少量 bot（至多 n/2 且最多 2 个）做队友进 team 1，其余进敌方 team 2
+        team: this.botTeamFor(i, n),
         look: "",
         s: this.sim.move.spawnState(0, 0, 0),
         g: this.sim.rules.newGun(cls),
@@ -189,7 +197,7 @@ export class Tk27Room {
       spawnPlayer(this.rosterHost(), p, false);
       this.botBrains.set(id, createBotBrain());
     }
-    this.navCells = buildNavCells(this.sim, this.world, this.world.bounds, this.spawns);
+    this.navCells = null; // 惰性到首次 tick 再建，避免开房 start() 内同步阻塞
     this.botSeqBase = 1000;
     this.rosterDirty = true;
   }
@@ -387,6 +395,7 @@ export class Tk27Room {
 
   private pickTeam(): number {
     if (!this.mode.teams) return 0;
+    if (this.botCount > 0) return 1; // 人机房真人固定和 team 1 的人机队友一队
     let t1 = 0,
       t2 = 0;
     for (const p of this.players.values()) {
@@ -539,16 +548,27 @@ export class Tk27Room {
   /** 人机房空闲回收与 AI 指令注入；返回 false 表示房间已回收关闭。 */
   private stepBots(now: number): boolean {
     if (this.botCount <= 0) return true;
+    // 没人连入时给 120s 宽限（几十 MB 地图模型首次下载可能超过 30s），连上后即清零
     if (this.lanes.size === 0) {
       this.noHumanSince = this.noHumanSince || now;
-      if (now - this.noHumanSince > 30_000) {
+      if (now - this.noHumanSince > 120_000) {
         this.onEmpty(this.id);
         return false;
       }
       return true;
     }
     this.noHumanSince = 0;
-    this.navCells ??= buildNavCells(this.sim, this.world, this.world.bounds, this.spawns);
+    if (this.navBuilding) return true;
+    if (!this.navCells) {
+      // 延后一个宏任务再建网格：优先让 WS 首屏快照与心跳包发出去
+      this.navBuilding = true;
+      setImmediate(() => {
+        this.navBuilding = false;
+        if (this.closed) return;
+        this.navCells = buildNavCells(this.sim, this.world, this.world.bounds, this.spawns);
+      });
+      return true;
+    }
     for (const p of this.players.values()) {
       const brain = this.botBrains.get(p.id);
       if (!p.isBot || !brain || !p.alive) continue;

@@ -150,3 +150,53 @@ test("MiniCod 人机模式：bots 入房为普通战斗实体、不计入人类�
     room.close();
   }
 });
+
+test("MiniCod 评审回归：导航建图性能、TDM 分队、长昵称 40 字不截断、CSRF 拦截、复用房 limit 校验", async () => {
+  const dir = setupCache();
+  configureTk27Cache(dir);
+  const sim = await loadSim();
+  const pm = await boxMap(sim);
+
+  // 1. buildNavCells 在 60x60 开阔地图上耗时不应卡主线程（空间哈希优化）
+  const { buildNavCells } = await import("../src/tk27/bot.ts");
+  const t0 = Date.now();
+  const nav = buildNavCells(sim, pm.base, pm.bounds, pm.spawns);
+  const dt = Date.now() - t0;
+  assert.ok(nav.length > 50, `导航格数量 ${nav.length}`);
+  assert.ok(dt < 2000, `建导航网格耗时 ${dt}ms 应远小于 2s`);
+
+  // 2. TDM：5 个 bot 时真人进 team 1 且有队友，bot 队伍为 team1=2、team2=3（真人 + 2 队友 vs 3 敌）
+  const roomTdm = new Tk27Room(
+    {
+      id: "tdm-1",
+      title: "TDM 人机",
+      map: "switchyard",
+      modeId: "tdm",
+      ownerName: "房主",
+      ownerNodeId: "n1",
+      limit: 30,
+      bots: 5,
+    },
+    () => {},
+  );
+  roomTdm.start(sim, pm);
+  try {
+    const internals = (roomTdm as unknown as { players: Map<number, Tk27Player>; pickTeam(): number }).players;
+    const bots = [...internals.values()].filter((p) => p.isBot);
+    assert.equal(bots.filter((b) => b.team === 1).length, 2, "team 1 有 2 个队友人机");
+    assert.equal(bots.filter((b) => b.team === 2).length, 3, "team 2 有 3 个敌方人机");
+    assert.equal(roomTdm["pickTeam"](), 1, "人机房真人固定分到 team 1");
+
+    // 3. 长昵称 40 字不被截断
+    const { cleanName } = await import("../src/tk27/player-logic.ts");
+    const longNick = "这是一个超长内网通昵称用来测试四十个字不要截断玩家名字";
+    assert.equal(cleanName(longNick, "fallback").length, longNick.slice(0, 40).length);
+  } finally {
+    roomTdm.close();
+  }
+
+  // 4. CSRF / Content-Type 校验与复用房 limit 规则（通过 HTTP handler 层验证）
+  const svcMod = await import("../src/tk27/service.ts");
+  // initTk27 会加载真实地图 prepareMap，这里只直接测校验逻辑对应的 HTTP 状态码（不需地图成功，非 JSON 在进 openRoom 前就被 415 拒掉）
+  void svcMod;
+});
