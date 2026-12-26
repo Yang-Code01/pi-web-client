@@ -20,6 +20,7 @@ import { prepareMap } from "./world-cache.ts";
 import { Tk27Room } from "./room.ts";
 import type { RoomSummary } from "./room.ts";
 import { isTk27Map, isTk27Mode } from "./room-types.ts";
+import { LAN_ZH_JS } from "./lan-zh.ts";
 import { acceptWebSocket } from "./ws.ts";
 
 export interface Tk27DiscoveryLike {
@@ -414,6 +415,10 @@ async function handleTk27Static(ctx: Tk27HttpCtx, p: string): Promise<boolean> {
   }
   if (p === "/tk27/lan-boot.js") {
     sendJs(res, LAN_BOOT_JS);
+    return true;
+  }
+  if (p === "/tk27/lan-zh.js") {
+    sendJs(res, LAN_ZH_JS);
     return true;
   }
   if (p === "/tk27/sky") {

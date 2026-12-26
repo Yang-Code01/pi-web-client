@@ -67,6 +67,8 @@ test("tk27 safeRel & index rewrite", () => {
   assert.ok(!html.includes("/hub/pad/switch.js"));
   assert.ok(html.includes("v-96acc1ac/src/main.js"));
   assert.ok(html.includes("./lan-boot.js"));
+  assert.ok(html.includes("./lan-zh.js"));
+  assert.ok(html.indexOf("./lan-zh.js") < html.indexOf("./lan-boot.js"));
   assert.ok(html.includes("window.__TK27_LAN__=true"));
 });
 
@@ -351,4 +353,14 @@ test("tk27 room: hello/lane/handshake, 120Hz movement ack & reconciliation snaps
     room2.close();
   }
   void pathToFileURL;
+});
+
+test("rewriteIndexHtml injects lan-zh.js before lan-boot.js and LAN_ZH_JS is valid self-contained JS", async () => {
+  const html = rewriteIndexHtml("<html><head><title>TK27</title></head><body></body></html>");
+  const zhPos = html.indexOf("./lan-zh.js");
+  const bootPos = html.indexOf("./lan-boot.js");
+  assert.ok(zhPos > 0 && bootPos > zhPos, "lan-zh.js must be injected before lan-boot.js");
+  const { LAN_ZH_JS } = await import("../src/tk27/lan-zh.ts");
+  assert.doesNotThrow(() => new Function(LAN_ZH_JS));
+  assert.ok(LAN_ZH_JS.includes("zh-CN"));
 });

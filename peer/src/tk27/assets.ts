@@ -163,7 +163,7 @@ const INDEX_CACHE_REL = "__tk27_index_upstream.html";
 export function rewriteIndexHtml(html: string): string {
   let out = html.replace(/<script[^>]*\/hub\/pad\/switch\.js[^>]*><\/script>/gi, "");
   // 同步脚本放 <head> 最前面：先包好 WebSocket（给 /tk27/ws 带上 ?room=），再等模块脚本跑起来
-  const injectHead = `<script>window.__TK27_LAN__=true;</script>\n<script src="./lan-boot.js"></script>`;
+  const injectHead = `<script>window.__TK27_LAN__=true;</script>\n<script src="./lan-zh.js"></script>\n<script src="./lan-boot.js"></script>`;
   if (out.includes("<head>")) out = out.replace("<head>", `<head>\n${injectHead}`);
   else out = injectHead + "\n" + out;
   return out;

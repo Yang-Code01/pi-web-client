@@ -12452,3 +12452,5 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 上游前端更新不会自动跟进已缓存模块（删 `tk27-cache` 刷新）；一期开放 Switchyard / Monteluna 与 ffa/tdm/climb，不含爆破/大逃杀/载具交通；`#rxnd-party` 模式不用。
 
 **验证。** `peer/test/tk27.test.ts` 3/3（WS 帧、index 改写、120Hz 移动对账、双人击杀重生、真实 HTTP upgrade，离线夹具 `peer/test/fixtures/tk27/`）；`probes/tk27.mjs` 在双 peer 隔离测试环境 **19/19 全过**（跨机开房聚合、跨 peer 加入互见、ffa 实弹击杀与自动重生、切页签再切回点 Resume 后键盘移动 Δ=9.65m、0 pageerror）；根 `npm run typecheck` / `npm run lint` / `npm run format:check`。
+
+**补充（D638 追加，TK27 默认中文界面）。** 原版 TK27 只有英文界面，新增 `peer/src/tk27/lan-zh.ts` 与 `lan-zh-dict.ts`：通过注入到 `<head>` 最前的 `./lan-zh.js`（先于 `lan-boot.js`）用 `MutationObserver` + 属性缓存做 DOM 文本层汉化，并设 `--font` 为 `"TK Barlow", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif`（拉丁/数字沿用 Barlow，中文回退系统无衬线字体）。不修改 `MODES` / `CLASSES` / `MAPS` 对象的运行时字符串（避免协议与 `mode.id` 逻辑分叉），不翻译枪型号与键位字母，键帽上的动作名按 `data-act` 翻成两字短词防溢出。
