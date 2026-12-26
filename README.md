@@ -73,6 +73,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[待答自动呼出浏览器](docs/features/auto-open-browser.md)** —— 问卷 / 审批出现时本机没人在看屏幕就自动置前浏览器或打开深链直达待答卡，弹解释框说明原因；两层独立开关在「设置 → 外观 → 对话」。
 
 - **[截屏问（随手问）](docs/features/scratch-shot.md)** —— 随手问与截图提问：全局热键框选屏幕带提示词发进随手问（可开启截图后弹窗选提示词），输入框旁带提示词模板命令面板；设置小浮层管开关 / 热键录制 / 提示词 / 试一下。Windows 首版，无 Electron。
+- **[双击启动与托盘](docs/features/launcher.md)** —— Windows 上的 `pi-web-client.exe`：后台拉起服务、独立窗口，关闭可缩进右下角，图标随状态变化、有事弹提醒；服务仍是本机 Node。
 - **[终端](docs/features/terminal.md)** —— 桥里的真 shell，浮窗可多开、可拖动缩放，最小化不停进程；人 / AI 两段主控。**走公网隧道时禁用**。
 - **[文件与预览](docs/features/files-and-preview.md)** —— 从盘符开始浏览、就地改文本；md / html / 图片 / 代码带高亮；`.xlsx` 点开就是一张能编辑的表格；顶栏放大镜的 Everything 按名字找全盘文件（索引建在本机，检索中有自己的提示）。**这台机器上能读写的很多，口令别给不信任的人**。
 - **[产物](docs/features/artifacts.md)** —— 本会话写 / 改过的文件清单，按工具调用推出来，点一下直接看。

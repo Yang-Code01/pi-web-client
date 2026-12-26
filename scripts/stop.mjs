@@ -29,7 +29,8 @@ async function up(base, ms = 700) {
 // 「stop 说没什么可停的、preflight 却还在同一个端口上找到一份」就会变成日常。
 // 通配地址（`0.0.0.0` / `::`）换成回环、v6 字面量加方括号，都由 `localBase()` 管。
 const base = localBase(readHost(), readPort());
-const health = await up(base, 1500);
+// 进程里第一次 fetch 可能要 1.6 秒（有的机器装了安全软件），1.5 秒会把在跑的服务认成没在跑。
+const health = await up(base, 5000);
 if (!health) {
   console.log(`${base} 上没有在跑的壳 / 桥：没什么可停的。`);
   process.exit(0);
