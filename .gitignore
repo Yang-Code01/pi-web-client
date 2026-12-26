@@ -40,3 +40,6 @@ desktop.ini
 web/public/fps/
 web/dist.next/
 web/dist.old/
+
+# npm run build:exe 的产物
+/pi-web-client.exe
