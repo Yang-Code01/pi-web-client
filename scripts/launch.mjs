@@ -43,7 +43,10 @@ function ready(health) {
 function fail(why) {
   let tail = "";
   try {
-    tail = fs.readFileSync(logFile, "utf8").trim().split(/\r?\n/).slice(-LOG_TAIL_LINES).join("\n");
+    const lines = fs.readFileSync(logFile, "utf8").trim().split(/\r?\n/);
+    // 三个包并行编译，真正的报错常被别的包的输出压在下面：有报错行就只给报错行。
+    const errors = lines.filter((l) => /\berror\b|^✗|\bERR!/i.test(l));
+    tail = (errors.length ? errors.slice(0, LOG_TAIL_LINES) : lines.slice(-LOG_TAIL_LINES)).join("\n");
   } catch {
     /* 还没写出日志 */
   }
@@ -70,8 +73,8 @@ function needsBuild() {
 }
 
 /** 跑一条命令，输出进日志；失败就报错退出。命令都是常量，`shell` 是为了 Windows 上的 npm.cmd。 */
-async function runStep(label, command, log) {
-  console.log(`@ ${label}`);
+async function runStep(what, note, command, log) {
+  console.log(`@ 正在${what}（${note}）…`);
   const child = spawn(command, {
     cwd: root,
     env: { ...process.env, NO_COLOR: "1" },
@@ -83,16 +86,16 @@ async function runStep(label, command, log) {
     child.on("error", () => done(-1));
     child.on("exit", done);
   });
-  if (code !== 0) fail(`${label.replace(/…$/, "")}失败（${command}，退出码 ${code}）。`);
+  if (code !== 0) fail(`${what}失败（${command}，退出码 ${code}）。`);
 }
 
 async function prepare(log) {
   // 头一次要连 pi 本体和扩展一起备齐，走完整的 npm install；之后只补子包依赖，不动用户的全局目录。
   const firstTime = PACKAGES.some((pkg) => !fs.existsSync(path.join(root, pkg, "node_modules")));
-  if (firstTime) await runStep("第一次使用，正在安装依赖（可能要几分钟）…", "npm install", log);
+  if (firstTime) await runStep("安装依赖", "第一次使用，可能要几分钟", "npm install", log);
   else if (PACKAGES.some((pkg) => staleDeps(root, pkg)))
-    await runStep("依赖有更新，正在安装…", "node scripts/bootstrap.mjs --deps-only", log);
-  if (needsBuild()) await runStep("源码有更新，正在编译（约一分钟）…", "node scripts/build.mjs", log);
+    await runStep("更新依赖", "可能要一两分钟", "node scripts/bootstrap.mjs --deps-only", log);
+  if (needsBuild()) await runStep("编译", "约一分钟", "node scripts/build.mjs", log);
   console.log("@ 正在启动服务…");
 }
 
