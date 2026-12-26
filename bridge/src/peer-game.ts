@@ -51,6 +51,7 @@ const ROUTES: Record<string, Route> = {
   "/api/peer/game/close": { method: "POST", run: (c) => c.peer.gameClose() },
   // 中八 3D：与斗地主平行的另一块。
   "/api/peer/tk27/discover": { method: "GET", run: (c) => c.peer.tk27("GET", "/api/discover") },
+  "/api/peer/tk27/me": { method: "GET", run: (c) => c.peer.tk27("GET", "/api/me") },
   "/api/peer/tk27/open": { method: "POST", run: (c) => c.peer.tk27("POST", "/api/open", c.body) },
   "/api/peer/tk27/close": { method: "POST", run: (c) => c.peer.tk27("POST", "/api/close", c.body) },
   "/api/peer/billiards/scores": { method: "GET", run: (c) => c.peer.billiardsScores() },

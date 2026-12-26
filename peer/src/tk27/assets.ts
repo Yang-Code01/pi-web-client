@@ -382,6 +382,15 @@ export const LAN_BOOT_JS = `(function () {
   setInterval(brandTitle, 500);
   brandTitle();
 
+  // 外层大厅「进入全屏/返回大厅」跨源无法直接调 iframe 的 exitPointerLock，用 postMessage 释放
+  window.addEventListener('message', function (e) {
+    try {
+      if (e.data && e.data.type === 'minicod:release-lock') {
+        if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      }
+    } catch (err) {}
+  });
+
   window.addEventListener('beforeunload', function (e) { e.stopImmediatePropagation(); }, true);
   window.__TK_LAN = { room: roomId, map: targetMap, mode: mode, joined: false, alive: false, id: 0 };
 

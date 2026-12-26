@@ -374,6 +374,12 @@ async function handleApiGet(ctx: Tk27HttpCtx): Promise<boolean> {
     json(res, 200, { ok: true, rooms: service.listLocalRooms() });
     return true;
   }
+  if (url.pathname === "/tk27/api/me") {
+    if (!loopback) return (json(res, 403, { error: "仅限本机访问" }), true);
+    // 每次请求现取最新内网通昵称（用户改昵称后不用重启游戏页）
+    json(res, 200, { ok: true, nickname: service.whoami().nickname });
+    return true;
+  }
   if (url.pathname === "/tk27/api/discover") {
     if (!loopback) return (json(res, 403, { error: "仅限本机访问" }), true);
     json(res, 200, {

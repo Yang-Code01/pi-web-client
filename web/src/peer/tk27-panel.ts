@@ -71,6 +71,7 @@ export class Tk27Panel {
   private readonly status = document.createElement("span");
   private readonly formCard = document.createElement("div");
   private readonly backBtn = document.createElement("button");
+  private readonly fsBtn = document.createElement("button");
   private readonly frameBox = document.createElement("div");
   private frame: HTMLIFrameElement | null = null;
   private host: HTMLElement | null = null;
@@ -102,6 +103,7 @@ export class Tk27Panel {
     this.toast = toast;
     this.el.className = "tk27-root";
     this.el.hidden = true;
+    document.addEventListener("fullscreenchange", () => this.syncFullscreenUi());
     window.addEventListener("resize", () => {
       if (this.active) this.syncRect();
     });
@@ -132,7 +134,10 @@ export class Tk27Panel {
     this.backBtn.textContent = tr("返回大厅");
     this.backBtn.hidden = true;
     this.backBtn.addEventListener("click", () => this.leaveRoom());
-    bar.append(title, this.status, createBtn, refresh, this.backBtn);
+    this.fsBtn.className = "tk27-btn tk27-fs";
+    this.fsBtn.textContent = tr("进入全屏");
+    this.fsBtn.addEventListener("click", () => void this.toggleFullscreen());
+    bar.append(title, this.status, createBtn, refresh, this.fsBtn, this.backBtn);
 
     this.formCard.className = "tk27-create";
     this.buildForm();
@@ -240,8 +245,10 @@ export class Tk27Panel {
   setActive(on: boolean): void {
     if (this.active === on) return;
     if (!on) {
-      this.frame?.contentDocument?.exitPointerLock?.();
+      this.releasePointerLock();
       window.focus?.();
+      // 切到别的游戏页签/页面时退出全屏，免得整块屏幕还留着 MiniCod
+      if (document.fullscreenElement === this.el) void this.exitFullscreen();
     }
     this.active = on;
     if (on) {
@@ -416,31 +423,112 @@ export class Tk27Panel {
     };
   }
 
+  private async myNickname(): Promise<string> {
+    try {
+      const me = await api<{ ok: boolean; nickname?: string }>("/api/peer/tk27/me");
+      const name = me.nickname?.trim();
+      if (name) return name;
+    } catch {
+      // 本地接口未就绪时用 discover 缓存的昵称兜底
+    }
+    return this.meta.self?.nickname?.trim() ?? "";
+  }
+
   private enterRoom(r: Tk27RoomItem): void {
     this.ensureFrame();
-    const u = new URL(r.gameUrl);
-    if (r.local && u.hostname === "127.0.0.1") u.hostname = location.hostname || u.hostname;
-    if (this.meta.self?.nickname) u.searchParams.set("name", this.meta.self.nickname);
-    else if (!u.searchParams.get("name")) u.searchParams.set("name", `玩家${Math.floor(1000 + Math.random() * 9000)}`);
-    if (u.searchParams.get("mode") === "climb") u.searchParams.set("cls", "vanguard");
-    this.status.textContent = tr("正在进入房间…");
-    if (this.frame) this.frame.src = u.toString();
+    if (this.frame) this.frame.src = "about:blank";
     this.lobby.hidden = true;
     this.formCard.hidden = true;
     this.frameBox.hidden = false;
     this.backBtn.hidden = false;
+    this.status.textContent = `${tr("正在进入")} MiniCod…`;
+    void this.loadRoomUrl(r);
+  }
+
+  private async loadRoomUrl(r: Tk27RoomItem): Promise<void> {
+    const u = new URL(r.gameUrl);
+    if (r.local && u.hostname === "127.0.0.1") u.hostname = location.hostname || u.hostname;
+    // 玩家名默认使用当前内网通昵称（每次进房实时拉，改昵称后立刻生效）
+    const nick = await this.myNickname();
+    if (nick) u.searchParams.set("name", nick);
+    else if (!u.searchParams.get("name")) u.searchParams.set("name", `玩家${Math.floor(1000 + Math.random() * 9000)}`);
+    if (u.searchParams.get("mode") === "climb") u.searchParams.set("cls", "vanguard");
+    // 若请求返回前用户已返回大厅，丢弃这次迟到赋值
+    if (this.frameBox.hidden || !this.frame) return;
+    this.frame.src = u.toString();
     this.status.textContent = `${tr("正在进入")} MiniCod`;
   }
 
   private leaveRoom(): void {
     // 进对局后 iframe 会锁定鼠标指针；切走前主动释放（相当于帮用户按了 Esc），让外层顶栏立刻可点。
-    const doc = this.frame?.contentDocument;
-    doc?.exitPointerLock?.();
+    if (document.fullscreenElement === this.el) void this.exitFullscreen();
+    this.releasePointerLock();
     if (this.frame) this.frame.src = "about:blank";
     this.frameBox.hidden = true;
     this.backBtn.hidden = true;
     this.lobby.hidden = false;
     void this.loadRooms(true);
+  }
+
+  private fsBusy = false;
+
+  private async toggleFullscreen(): Promise<void> {
+    if (this.fsBusy) return;
+    this.fsBusy = true;
+    const leaving = Boolean(document.fullscreenElement);
+    try {
+      this.releasePointerLock();
+      if (leaving) await document.exitFullscreen();
+      else await this.el.requestFullscreen();
+      // 等 fullscreenchange 落地后再刷新按钮文案（Chromium 异步派发）
+      await new Promise((r) => setTimeout(r, 80));
+    } catch {
+      this.toast(tr("当前浏览器或预览环境不支持全屏，可按 Esc 后使用系统最大化"));
+    } finally {
+      this.fsBusy = false;
+    }
+    this.syncFullscreenUi();
+  }
+
+  private async exitFullscreen(): Promise<void> {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        /* 忽略退出全屏异常 */
+      }
+    }
+    this.syncFullscreenUi();
+  }
+
+  private syncFullscreenUi(): void {
+    const fs = document.fullscreenElement === this.el;
+    this.el.classList.toggle("tk27-is-fs", fs);
+    this.fsBtn.textContent = fs ? tr("退出全屏") : tr("进入全屏");
+    // 通知 iframe 内 canvas 重排尺寸
+    this.syncRect();
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  /**
+   * 释放鼠标锁定：跨源 iframe 的 contentDocument 会抛 SecurityError，而指针锁定是锁在 iframe 文档上的
+   * （锁定时屏幕任何点击都会重定向给画布，点不到顶栏按钮），所以要 postMessage 让 iframe 自己解，
+   * 同时释放外层 document 的锁定兜底。
+   */
+  private releasePointerLock(): void {
+    try {
+      const f = this.frame;
+      if (f?.contentWindow && f.src && f.src !== "about:blank") {
+        f.contentWindow.postMessage({ type: "minicod:release-lock" }, new URL(f.src).origin);
+      }
+    } catch {
+      /* 跨源解析失败时继续走外层兜底 */
+    }
+    try {
+      document.exitPointerLock?.();
+    } catch {
+      /* 浏览器未锁定时为空操作 */
+    }
   }
 
   private ensureFrame(): void {

@@ -7742,6 +7742,9 @@ export const en: Dict = {
   "局域网里还没有 MiniCod 房间。可以在上面开房间，或直接进「人机模式」。":
     "No MiniCod rooms on LAN yet. Create one above or jump into Bot Match.",
   正在进入: "Joining",
+  进入全屏: "Enter Fullscreen",
+  "当前浏览器或预览环境不支持全屏，可按 Esc 后使用系统最大化":
+    "Fullscreen is unavailable in this browser or preview; press Esc and maximize the window instead",
   "正在查找房间…": "Looking for rooms…",
   开房间: "Host Room",
   分上限: "pt limit",
@@ -7750,7 +7753,6 @@ export const en: Dict = {
   创建并进入: "Create & Join",
   "首次进入需加载地图模型（几十 MB，之后会缓存）。操作：WASD 移动 · 左键射击 · 右键开镜 · Space 跳跃 · Shift 冲刺 · R 换弹 · F 开门 · Tab 计分板 · Esc 释放鼠标 / 菜单（切页签前请先按 Esc 释放鼠标）。":
     "First entry downloads map models (tens of MB, cached afterwards). Controls: WASD move · LMB shoot · RMB aim · Space jump · Shift sprint · R reload · F door · Tab scoreboard · Esc release mouse / menu (press Esc to release the mouse before switching tabs).",
-  "正在进入房间…": "Joining room…",
   "发现 {p1} 个房间": "{p1} room(s) found",
   当前没有房间: "No rooms right now",
   内网通服务未就绪: "Peer service is not ready",

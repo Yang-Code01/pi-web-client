@@ -198,6 +198,12 @@ try {
   await A.page.locator('.tk27-solo[data-role="minicod-solo"]').waitFor({ timeout: 5000 });
   const soloBtns = await A.page.locator(".tk27-solo-start").count();
   check("大厅提供「人机模式」入口与开始按钮", soloBtns === 1);
+  await A.page.locator(".tk27-fs").click();
+  await A.page.waitForTimeout(500);
+  const isFs = await A.page.evaluate(() => !!document.fullscreenElement);
+  check("点击「进入全屏」按钮进入浏览器全屏", isFs);
+  await A.page.evaluate(() => document.exitFullscreen());
+  await A.page.waitForTimeout(300);
 
   // 人机模式接口自检：开 bots 房不占局域网房间列表、花名册带 bot 标记
   const soloApi = await httpJson(`http://127.0.0.1:${PEER_A}`, "/tk27/api/open", {
