@@ -362,6 +362,8 @@ export const LAN_BOOT_JS = `(function () {
     s.reflections = false;
     s.mirrors = false;
     s.gfxSmall = 0;
+    // 默认开启「开始游戏 / 继续游戏」时顺带进入全屏（原版 cfg.fullscreen，可在设置里关）
+    if (s.fullscreen === undefined || s.fullscreen === null) s.fullscreen = true;
     s.mode = mode;
     s.map = targetMap;
     s.sky = 'today';
@@ -395,16 +397,108 @@ export const LAN_BOOT_JS = `(function () {
   window.__TK_LAN = { room: roomId, map: targetMap, mode: mode, joined: false, alive: false, id: 0 };
 
   var st = document.createElement('style');
-  st.textContent = '#menu .maps, #menu .modes, #menu .mapstrip, #menu .modestrip, #menu .swap { display: none !important; }';
+  st.textContent = '#menu .maps, #menu .modes, #menu .mapstrip, #menu .modestrip, #menu .swap { display: none !important; }' +
+    // 「进入全屏」按钮：样式贴合菜单底栏 .go 按钮（橙色块 + 斜切角），放在 .go 左边；对局中缩成右上角小胶囊
+    '#menu footer .mc-fs { align-self: stretch; width: 15rem; flex: none; background: #0b141d; color: #f6f2e8; border: 0; border-left: .35rem solid var(--acc); font: italic 700 2rem/1 var(--font); cursor: pointer; }' +
+    '#menu footer .mc-fs:hover { background: #162330; color: #ff9a57; }' +
+    '.mc-hud-fs { position: fixed; top: 1rem; right: 1rem; z-index: 40; padding: .42rem 1rem; border: 0; border-radius: .4rem; background: rgba(11,20,29,.78); color: #f6f2e8; font: 600 13px/1.2 "Microsoft YaHei",system-ui,sans-serif; cursor: pointer; opacity: .82; }' +
+    '.mc-hud-fs:hover { background: #ff7417; color: #1a0d05; opacity: 1; }' +
+    '.mc-hud-fs[hidden] { display: none !important; }';
   (document.head || document.documentElement).appendChild(st);
+
+  // 拦截浏览器手势（Edge 右键拖动返回/前进、鼠标中键自动滚动）：capture + preventDefault
+  var blockNavGesture = function (e) {
+    try { e.preventDefault(); } catch (err) {}
+  };
+  // 注意：不要在 pointerdown 上 preventDefault —— 按 W3C 规范它会抑制后续 mousedown 兼容事件，让游戏收不到右键开镜！
+  // 只拦 mousedown / contextmenu（仍能阻止浏览器默认手势/菜单），游戏照常收到 mousedown(button=2)。
+  window.addEventListener('contextmenu', blockNavGesture, true);
+  window.addEventListener('mousedown', function (e) { if (e.button === 2 || e.button === 1) blockNavGesture(e); }, true);
+  window.addEventListener('mouseup', function (e) { if (e.button === 2 || e.button === 1) blockNavGesture(e); }, true);
+  window.addEventListener('auxclick', function (e) { if (e.button === 1 || e.button === 3 || e.button === 4) blockNavGesture(e); }, true);
+  document.addEventListener('dragstart', blockNavGesture, true);
+
+  function toggleGameFullscreen(ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    try {
+      if (document.fullscreenElement) {
+        var p = document.exitFullscreen();
+        if (p && p.catch) p.catch(function () {});
+      } else {
+        var target = document.documentElement;
+        if (target && target.requestFullscreen) {
+          var p2 = target.requestFullscreen({ navigationUI: 'hide' });
+          if (p2 && p2.catch) p2.catch(function () {
+            try { target.requestFullscreen().catch(function () {}); } catch (e) {}
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  function syncFsButtons() {
+    var fs = !!document.fullscreenElement;
+    var txt = fs ? '退出全屏' : '进入全屏';
+    var b1 = document.querySelector('#menu footer .mc-fs');
+    if (b1) b1.textContent = txt;
+    var b2 = document.getElementById('mc-hud-fs');
+    if (b2) b2.textContent = txt;
+    // 菜单关闭（对局中）显示浮动小按钮，打开菜单（开始游戏/继续游戏底栏）由底栏按钮承担
+    if (b2) {
+      var menuOpen = !!(window.TK && window.TK.menu && window.TK.menu.isOpen) || !document.querySelector('#menu');
+      b2.hidden = menuOpen;
+    }
+  }
+  document.addEventListener('fullscreenchange', function () {
+    syncFsButtons();
+    setTimeout(syncFsButtons, 120);
+  });
+
+  function installFsButtons() {
+    var footer = document.querySelector('#menu footer');
+    var go = footer && footer.querySelector('.go');
+    if (footer && go && !footer.querySelector('.mc-fs')) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mc-fs';
+      btn.textContent = document.fullscreenElement ? '退出全屏' : '进入全屏';
+      btn.addEventListener('click', toggleGameFullscreen, true);
+      // mousedown 在捕获阶段拦掉，避免触发菜单外点击或指针锁定逻辑
+      btn.addEventListener('mousedown', function (e) { e.stopPropagation(); }, true);
+      footer.insertBefore(btn, go);
+    }
+    var hudBtn = document.getElementById('mc-hud-fs');
+    if (!hudBtn) {
+      hudBtn = document.createElement('button');
+      hudBtn.type = 'button';
+      hudBtn.id = 'mc-hud-fs';
+      hudBtn.className = 'mc-hud-fs';
+      hudBtn.textContent = document.fullscreenElement ? '退出全屏' : '进入全屏';
+      hudBtn.hidden = true;
+      hudBtn.addEventListener('click', toggleGameFullscreen, true);
+      hudBtn.addEventListener('mousedown', function (e) { e.stopPropagation(); }, true);
+      document.body.appendChild(hudBtn);
+    }
+    syncFsButtons();
+  }
+  // 菜单 DOM 重建/重绘时补装按钮并同步状态
+  setInterval(installFsButtons, 600);
+  if (document.body) installFsButtons();
+  else document.addEventListener('DOMContentLoaded', installFsButtons, { once: true });
 
   function installGameplay() {
     var TK = window.TK;
     if (!TK || !TK.input || TK.input.__tkLanPatched) return;
     TK.input.__tkLanPatched = true;
-    // 不强制开 Pointer Lock：浏览器拒绝锁定或测试无头环境时用 free 模式照样玩（键盘照样出指令），点击画面再尝试真正锁定
+    // 指针锁定 + 全屏：优先指针锁定；全屏放在同一次用户手势里顺带请求（全屏后 Edge 鼠标手势也不会触发）
     TK.input.lock = async function () {
       try {
+        if (this.cfg && this.cfg.fullscreen !== false && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+          try {
+            var fp = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+            if (fp && fp.catch) await fp.catch(function () {});
+          } catch (e) {}
+        }
         if (this.canvas.requestPointerLock) {
           var p = this.canvas.requestPointerLock();
           if (p && p.catch) await p.catch(function () {});

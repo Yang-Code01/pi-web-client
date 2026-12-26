@@ -7742,9 +7742,6 @@ export const en: Dict = {
   "局域网里还没有 MiniCod 房间。可以在上面开房间，或直接进「人机模式」。":
     "No MiniCod rooms on LAN yet. Create one above or jump into Bot Match.",
   正在进入: "Joining",
-  进入全屏: "Enter Fullscreen",
-  "当前浏览器或预览环境不支持全屏，可按 Esc 后使用系统最大化":
-    "Fullscreen is unavailable in this browser or preview; press Esc and maximize the window instead",
   "正在查找房间…": "Looking for rooms…",
   开房间: "Host Room",
   分上限: "pt limit",

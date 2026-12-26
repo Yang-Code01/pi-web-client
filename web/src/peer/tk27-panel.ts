@@ -71,7 +71,6 @@ export class Tk27Panel {
   private readonly status = document.createElement("span");
   private readonly formCard = document.createElement("div");
   private readonly backBtn = document.createElement("button");
-  private readonly fsBtn = document.createElement("button");
   private readonly frameBox = document.createElement("div");
   private frame: HTMLIFrameElement | null = null;
   private host: HTMLElement | null = null;
@@ -103,7 +102,6 @@ export class Tk27Panel {
     this.toast = toast;
     this.el.className = "tk27-root";
     this.el.hidden = true;
-    document.addEventListener("fullscreenchange", () => this.syncFullscreenUi());
     window.addEventListener("resize", () => {
       if (this.active) this.syncRect();
     });
@@ -134,10 +132,7 @@ export class Tk27Panel {
     this.backBtn.textContent = tr("返回大厅");
     this.backBtn.hidden = true;
     this.backBtn.addEventListener("click", () => this.leaveRoom());
-    this.fsBtn.className = "tk27-btn tk27-fs";
-    this.fsBtn.textContent = tr("进入全屏");
-    this.fsBtn.addEventListener("click", () => void this.toggleFullscreen());
-    bar.append(title, this.status, createBtn, refresh, this.fsBtn, this.backBtn);
+    bar.append(title, this.status, createBtn, refresh, this.backBtn);
 
     this.formCard.className = "tk27-create";
     this.buildForm();
@@ -247,8 +242,8 @@ export class Tk27Panel {
     if (!on) {
       this.releasePointerLock();
       window.focus?.();
-      // 切到别的游戏页签/页面时退出全屏，免得整块屏幕还留着 MiniCod
-      if (document.fullscreenElement === this.el) void this.exitFullscreen();
+      // 切到别的游戏页签/页面时退出全屏，免得整块屏幕还留着游戏画面
+      if (document.fullscreenElement) void this.exitFsSafe();
     }
     this.active = on;
     if (on) {
@@ -461,53 +456,13 @@ export class Tk27Panel {
 
   private leaveRoom(): void {
     // 进对局后 iframe 会锁定鼠标指针；切走前主动释放（相当于帮用户按了 Esc），让外层顶栏立刻可点。
-    if (document.fullscreenElement === this.el) void this.exitFullscreen();
+    if (document.fullscreenElement) void this.exitFsSafe();
     this.releasePointerLock();
     if (this.frame) this.frame.src = "about:blank";
     this.frameBox.hidden = true;
     this.backBtn.hidden = true;
     this.lobby.hidden = false;
     void this.loadRooms(true);
-  }
-
-  private fsBusy = false;
-
-  private async toggleFullscreen(): Promise<void> {
-    if (this.fsBusy) return;
-    this.fsBusy = true;
-    const leaving = Boolean(document.fullscreenElement);
-    try {
-      this.releasePointerLock();
-      if (leaving) await document.exitFullscreen();
-      else await this.el.requestFullscreen();
-      // 等 fullscreenchange 落地后再刷新按钮文案（Chromium 异步派发）
-      await new Promise((r) => setTimeout(r, 80));
-    } catch {
-      this.toast(tr("当前浏览器或预览环境不支持全屏，可按 Esc 后使用系统最大化"));
-    } finally {
-      this.fsBusy = false;
-    }
-    this.syncFullscreenUi();
-  }
-
-  private async exitFullscreen(): Promise<void> {
-    if (document.fullscreenElement) {
-      try {
-        await document.exitFullscreen();
-      } catch {
-        /* 忽略退出全屏异常 */
-      }
-    }
-    this.syncFullscreenUi();
-  }
-
-  private syncFullscreenUi(): void {
-    const fs = document.fullscreenElement === this.el;
-    this.el.classList.toggle("tk27-is-fs", fs);
-    this.fsBtn.textContent = fs ? tr("退出全屏") : tr("进入全屏");
-    // 通知 iframe 内 canvas 重排尺寸
-    this.syncRect();
-    window.dispatchEvent(new Event("resize"));
   }
 
   /**
@@ -540,6 +495,14 @@ export class Tk27Panel {
     f.setAttribute("allowfullscreen", "");
     this.frame = f;
     this.frameBox.append(f);
+  }
+
+  private async exitFsSafe(): Promise<void> {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    } catch {
+      // 未在锁定全屏态时忽略
+    }
   }
 
   /** 固定层对齐到 host 当前在视口里的矩形（侧栏展开/折叠、窗口缩放都会走这里）。 */
