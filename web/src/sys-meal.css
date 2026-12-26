@@ -1,0 +1,84 @@
+/* 本机管理 · 订餐分区的日历。表单、工具行、提示沿用 sysmanage.css。 */
+.meal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.meal-week {
+  color: var(--dim);
+  font-size: 11px;
+  text-align: center;
+}
+
+.meal-day {
+  display: grid;
+  gap: 4px;
+  padding: 10px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+
+.meal-day:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+
+.meal-day__date {
+  font-size: 13px;
+}
+
+.meal-day__state {
+  min-height: 14px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.meal-day.on {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+}
+
+.meal-day.on .meal-day__state {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.meal-day.today {
+  border-color: var(--accent);
+}
+
+.meal-day:disabled,
+.meal-day[aria-disabled="true"] {
+  color: var(--dim);
+  cursor: not-allowed;
+}
+
+.meal-day:not(.on):is(:disabled, [aria-disabled="true"]) {
+  background: transparent;
+}
+
+.meal-busy {
+  cursor: progress;
+}
+
+.meal-date {
+  width: auto;
+}
+
+.meal-raw {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}

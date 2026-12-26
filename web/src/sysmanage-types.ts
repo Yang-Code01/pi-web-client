@@ -1,5 +1,5 @@
 /** #266：桥端 `/api/sys*` 的响应形状（与 bridge/src/sysmanage.ts 对齐）。 */
-export type SysSection = "overview" | "network" | "workclock" | "attendance" | "rms";
+export type SysSection = "overview" | "network" | "workclock" | "attendance" | "meal" | "rms";
 export type NetStatus = "up" | "disconnected" | "not_present" | "unknown";
 
 /** RMS 一键启动（`bridge/src/rms.ts`）。 */
@@ -363,9 +363,9 @@ export interface AttendanceReminder {
 }
 
 /** 本机管理左栏的固定顺序：左栏照它画，`loading` / `error` 两张表也照它建。 */
-export const SYS_SECTIONS: SysSection[] = ["overview", "network", "workclock", "attendance", "rms"];
-/** 自己管自己那一片的分区：数据、画、清理都在各自模块里（考勤 / RMS）。 */
-export const SYS_CUSTOM = new Set<SysSection>(["attendance", "rms"]);
+export const SYS_SECTIONS: SysSection[] = ["overview", "network", "workclock", "attendance", "meal", "rms"];
+/** 自己管自己那一片的分区：数据、画、清理都在各自模块里（考勤 / 订餐 / RMS）。 */
+export const SYS_CUSTOM = new Set<SysSection>(["attendance", "meal", "rms"]);
 export const SYS_EMPTY_LOADING = Object.fromEntries(SYS_SECTIONS.map((sec) => [sec, false])) as Record<
   SysSection,
   boolean

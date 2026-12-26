@@ -7727,4 +7727,23 @@ export const en: Dict = {
   "Copilot CLI 同步失败：{p1} 个凭据无法验证": "Copilot CLI sync failed: {p1} credential(s) could not be verified",
   "Copilot CLI 没有可新增的账号（已入池账号保持不变）":
     "No new accounts found in Copilot CLI (existing pooled accounts were kept unchanged)",
+  订餐: "Meals",
+  "MCP 地址": "MCP URL",
+  保存并登录: "Save and sign in",
+  "密码只存在这台电脑上，只用来登录订餐系统。":
+    "The password stays on this computer and is only used to sign in to the meal system.",
+  上个周期: "Previous cycle",
+  下个周期: "Next cycle",
+  "{p1} 周期": "{p1} cycle",
+  "今天已订，点此退订": "Ordered today — click to cancel",
+  订今天: "Order today",
+  账号设置: "Account settings",
+  "已订 {p1} 天": "{p1} day(s) ordered",
+  已订: "Ordered",
+  未订: "Not ordered",
+  不可改: "Locked",
+  这天不能改: "This day can't be changed",
+  退餐: "Cancel meal",
+  "{p1} 已订餐": "Meal ordered for {p1}",
+  "{p1} 已退餐": "Meal cancelled for {p1}",
 };

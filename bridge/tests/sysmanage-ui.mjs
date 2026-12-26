@@ -6,7 +6,7 @@
  * 自带丢弃式 bridge（端口由系统分配），不碰 7864；只读本机数据，不真的改 DNS / 重启 WinNAT——
  * 两者都会弹 UAC 并动整机网络，留本机手验。截图落在 .scratch/shots/sysmanage-ui.png。
  * 末尾另开几个放大字号的上下文，验三套控制台都不会被 #app 的 zoom 顶出视口，
- * 本机管理五个分区及概况跳转也不会横向穿出面板。
+ * 本机管理六个分区及概况跳转也不会横向穿出面板。
  */
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -111,8 +111,8 @@ await open.click();
 await page.locator(".sys-console").waitFor({ timeout: 10_000 });
 check("控制台打开", (await page.locator(".sys-console").count()) === 1);
 check(
-  "五个分区",
-  (await page.locator(".sys-nav__item").count()) === 5,
+  "六个分区",
+  (await page.locator(".sys-nav__item").count()) === 6,
   String(await page.locator(".sys-nav__item").count()),
 );
 
@@ -432,7 +432,7 @@ async function checkZoomLayout(scale, width, height) {
       JSON.stringify(g),
     );
     if (name === "本机管理") {
-      // 外壳没顶出视口还不够：五个分区各自有网格/表格，放大字号后布局 px 变少，
+      // 外壳没顶出视口还不够：六个分区各自有网格/表格，放大字号后布局 px 变少，
       // 原生 @media 看的是视口宽度（D158），不触发窄版折叠时内容会横向穿出 .sys-pane。
       const nav = zoomPage.locator(".sys-nav__item");
       const SECTIONS = [
