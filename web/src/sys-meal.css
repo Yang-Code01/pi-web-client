@@ -1,71 +1,264 @@
-/* 本机管理 · 订餐分区的日历。表单、工具行、提示沿用 sysmanage.css。 */
+/* 本机管理 · 订餐分区，版式照公司订餐系统的「我的订餐」。表单与提示沿用 sysmanage.css。 */
+.meal {
+  display: grid;
+  gap: 10px;
+  container-type: inline-size;
+}
+
+.meal-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+/* 吸顶：提交按钮在最底下，结果得在滚到哪儿都看得见。 */
+.meal-notice {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+  white-space: pre-line;
+}
+
+/* ---- 位置 / 周期 / 翻页 */
+.meal-head,
+.meal-foot,
+.meal-nav,
+.meal-cal-head,
+.meal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.meal-head {
+  gap: 10px 20px;
+}
+
+.meal-nav {
+  margin-left: auto;
+}
+
+.meal-info {
+  display: grid;
+  gap: 2px;
+}
+
+.meal-info__label,
+.meal-stat__label {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.meal-info__value {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---- 三张统计卡 */
+.meal-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.meal-stat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meal-stat,
+.meal-tag {
+  --tone: var(--dim);
+}
+
+:is(.meal-stat, .meal-tag)[data-tone="ordered"] {
+  --tone: var(--ok);
+}
+
+.meal-stat[data-tone="missing"] {
+  --tone: var(--warn);
+}
+
+.meal-stat[data-tone="rate"],
+.meal-tag[data-tone="missing"] {
+  --tone: var(--accent);
+}
+
+.meal-tag[data-tone="locked"] {
+  --tone: var(--danger);
+}
+
+.meal-stat__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+  color: var(--tone);
+}
+
+.meal-stat__value {
+  color: var(--tone);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* ---- 日历 */
+.meal-cal-head {
+  justify-content: space-between;
+}
+
+.meal-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.meal-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  color: var(--tone);
+  font-size: 11px;
+}
+
+.meal-month {
+  margin: 10px 0 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .meal-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
 }
 
 .meal-week {
+  padding: 4px 0;
   color: var(--dim);
   font-size: 11px;
+  font-weight: 600;
   text-align: center;
 }
 
 .meal-day {
+  position: relative;
   display: grid;
   gap: 4px;
-  padding: 10px 4px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
+  justify-items: center;
+  align-content: center;
+  min-height: 56px;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent);
   font-family: inherit;
-  text-align: center;
   cursor: pointer;
   transition:
     background var(--dur-1) var(--mac-ease),
     border-color var(--dur-1) var(--mac-ease);
 }
 
-.meal-day:hover:not(:disabled, [aria-disabled="true"]) {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
-}
-
 .meal-day__date {
+  color: var(--text);
   font-size: 13px;
-}
-
-.meal-day__state {
-  min-height: 14px;
-  color: var(--dim);
-  font-size: 11px;
+  font-weight: 600;
 }
 
 .meal-day.on {
-  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  background: color-mix(in srgb, var(--ok) 26%, var(--panel));
+  color: var(--ok);
 }
 
-.meal-day.on .meal-day__state {
-  color: var(--accent);
-  font-weight: 600;
+.meal-day[data-kind="open"]:hover {
+  border-color: currentColor;
 }
 
 .meal-day.today {
   border-color: var(--accent);
 }
 
-.meal-day:disabled,
-.meal-day[aria-disabled="true"] {
+.meal-day[data-kind="rest"],
+.meal-day[data-kind="closed"] {
+  background: var(--panel-3);
   color: var(--dim);
+}
+
+.meal-day[data-kind="locked"] {
+  background: var(--danger-bg);
+  color: var(--dim);
+}
+
+.meal-day:is([data-kind="rest"], [data-kind="closed"], [data-kind="locked"]) {
   cursor: not-allowed;
 }
 
-.meal-day:not(.on):is(:disabled, [aria-disabled="true"]) {
-  background: transparent;
+.meal-day:is([data-kind="rest"], [data-kind="closed"]) .meal-day__date,
+.meal-day.outside {
+  color: var(--dim);
 }
 
-.meal-busy {
-  cursor: progress;
+.meal-day.outside {
+  background: transparent;
+  font-size: 13px;
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* 改了还没提交：右上角一个点。 */
+.meal-day.changed::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+  content: "";
+}
+
+.meal-day__lock {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+}
+
+/* ---- 批量与提交 */
+.meal-foot__hint {
+  margin-left: auto;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@container (max-width: 460px) {
+  .meal-nav {
+    margin-left: 0;
+  }
+
+  .meal-stat__icon {
+    display: none;
+  }
 }
 
 .meal-date {

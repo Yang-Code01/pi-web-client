@@ -13,7 +13,15 @@ import type http from "node:http";
 import path from "node:path";
 import { SecretError, readSecret, writeSecret } from "./dpapi.ts";
 import { json, readRaw } from "./http-io.ts";
-import { McpSession, MealError, SessionGone, parseMeals, type MealDay, type ToolReply } from "./meal-mcp.ts";
+import {
+  McpSession,
+  MealError,
+  SessionGone,
+  parseMeals,
+  replyObject,
+  type MealDay,
+  type ToolReply,
+} from "./meal-mcp.ts";
 import { readJsonChecked, statePath, writeJson } from "./paths.ts";
 
 const URL_DEFAULT = "http://172.28.1.90:8765/mcp";
@@ -28,6 +36,12 @@ export interface MealsReply {
   days: MealDay[];
   /** 对面的原话。`days` 解析不出来时页面直接显示它。 */
   text: string;
+  /** 办公室房间：null = 回包里没有这一项，"" = 没分配。 */
+  room: string | null;
+  /** 当天几点截止；没说就是空。 */
+  deadline: string;
+  /** 对面认为今天是哪天；没说就是 null。 */
+  today: string | null;
 }
 
 function configFile(): string {
@@ -160,7 +174,15 @@ async function meals(cycle: string): Promise<MealsReply> {
   if (cycle && !/^\d{4}-\d{2}$/.test(cycle)) throw new MealError("meal_cycle", 400, "周期要写成 YYYY-MM");
   const reply = await callTool("list_meals", cycle ? { cycle } : {});
   if (reply.isError) throw new MealError("meal_failed", 502, reply.text || "查不到订餐情况");
-  return { days: parseMeals(reply), text: reply.text };
+  const info = replyObject(reply) ?? {};
+  const text = (v: unknown): string => (typeof v === "string" ? v : "");
+  return {
+    days: parseMeals(reply),
+    text: reply.text,
+    room: "room" in info ? text(info.room) : null,
+    deadline: text(info.deadlineTime),
+    today: typeof info.currentDate === "string" ? info.currentDate : null,
+  };
 }
 
 async function setMeal(body: Record<string, unknown>): Promise<{ text: string }> {
@@ -170,6 +192,16 @@ async function setMeal(body: Record<string, unknown>): Promise<{ text: string }>
   const reply = await callTool("set_meal", { date, ordered });
   // 改不了的原因原样给人看，绝不当成功。
   if (reply.isError) throw new MealError("meal_refused", 409, reply.text || "订餐系统没有接受这次修改");
+  // 对面改完会回查一次，`ordered` 是查到的真实状态；跟要的不一样（或没查到）就不能说成功。
+  const result = replyObject(reply);
+  if (result && "ordered" in result && result.ordered !== ordered)
+    throw new MealError(
+      "meal_refused",
+      409,
+      typeof result.ordered === "boolean"
+        ? `${date} 没有改成，现在仍是${result.ordered ? "已订" : "未订"}`
+        : `${date} 改完后没查到状态，请到订餐系统核对`,
+    );
   return { text: reply.text };
 }
 

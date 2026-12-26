@@ -142,7 +142,7 @@ function dayFromObject(row: unknown): MealDay | null {
   const ordered = pick(r, ["ordered", "isOrdered", "hasOrdered", "booked"]);
   if (!date || typeof ordered !== "boolean") return null;
   const editable = pick(r, ["editable", "canEdit", "canModify", "modifiable", "canChange"]);
-  const reason = pick(r, ["reason", "lockReason", "lockedReason", "message", "note"]);
+  const reason = pick(r, ["whyNot", "reason", "lockReason", "lockedReason", "message", "note"]);
   return {
     date,
     ordered,
@@ -181,6 +181,19 @@ function dayFromLine(line: string): MealDay | null {
         .trim()
     : "";
   return { date, ordered: yes, editable: locked ? false : open ? true : null, reason };
+}
+
+/** 回包本身就是一个 JSON 对象时取出来；不是就 null。 */
+export function replyObject(reply: ToolReply): Record<string, unknown> | null {
+  let value: unknown = reply.data;
+  if (!value) {
+    try {
+      value = JSON.parse(reply.text);
+    } catch {
+      return null;
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 /** 先认结构化结果，再认文字里的 JSON，最后认一行一天；都不行返回空数组，页面改为显示原文。 */

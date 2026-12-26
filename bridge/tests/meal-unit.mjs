@@ -30,12 +30,19 @@ function tool(sid, name, args) {
   }
   if (!fake.sessions.get(sid)) return ["认证有问题：还没有登录。", true];
   if (name === "list_meals") {
-    const days = Object.entries(fake.days).map(([date, ordered]) => ({ date, ordered, editable: true }));
-    return [JSON.stringify({ cycle: args.cycle, days }), false];
+    // 字段名照真服务器（hyron-ordering-system 的 mcp-server/src/tools.ts）。
+    const days = Object.entries(fake.days).map(([date, ordered]) => ({ date, ordered, canModify: true }));
+    days.push({ date: "2026-12-27", ordered: false, canModify: false, whyNot: "休息日" });
+    return [
+      JSON.stringify({ cycle: args.cycle, deadlineTime: "15:00", currentDate: "2026-12-26", room: null, days }),
+      false,
+    ];
   }
   if (args.date === "2026-12-01") return ["2026-12-01 已截止，不能改", true];
+  if (args.date === "2026-12-30") return [JSON.stringify({ date: args.date, ordered: !args.ordered }), false];
+  if (args.date === "2026-12-31") return [JSON.stringify({ date: args.date, ordered: null }), false];
   fake.days[args.date] = args.ordered;
-  return ["改好了", false];
+  return [JSON.stringify({ date: args.date, ordered: args.ordered, applied: true }), false];
 }
 
 const listen = (srv) => new Promise((r) => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));
@@ -101,16 +108,29 @@ test("存好后能查能订，状态里没有密码，落盘不是明文（Windo
   assert.deepEqual(saved.body, { url: mcpUrl, userCode: "T1", hasPassword: true });
   if (process.platform === "win32")
     assert.ok(!fs.readFileSync(path.join(state, "meal", "password.secret")).includes("right"));
-  assert.equal((await call("/set", { date: "2026-12-28", ordered: true })).body.text, "改好了");
-  assert.deepEqual((await call("/list?cycle=2027-01")).body.days, [
-    { date: "2026-12-28", ordered: true, editable: true, reason: "" },
-  ]);
+  assert.equal((await call("/set", { date: "2026-12-28", ordered: true })).status, 200);
+  const { text, ...list } = (await call("/list?cycle=2027-01")).body;
+  assert.ok(text);
+  assert.deepEqual(list, {
+    days: [
+      { date: "2026-12-27", ordered: false, editable: false, reason: "休息日" },
+      { date: "2026-12-28", ordered: true, editable: true, reason: "" },
+    ],
+    room: "",
+    deadline: "15:00",
+    today: "2026-12-26",
+  });
 });
 
 test("订餐系统拒绝：是错误，原因原样带回", async () => {
   const r = await call("/set", { date: "2026-12-01", ordered: true });
   assert.equal(r.status, 409);
   assert.equal(r.body.error, "2026-12-01 已截止，不能改");
+  // 没报错、但回查出来不是要的状态：一样不算成功。
+  for (const date of ["2026-12-30", "2026-12-31"]) {
+    const skipped = await call("/set", { date, ordered: true });
+    assert.equal(skipped.body.code, "meal_refused", date);
+  }
 });
 
 test("对面重启、会话没了：自动重登；并发只登录一次", async () => {
