@@ -15,7 +15,7 @@ import { isIP } from "node:net";
 import os from "node:os";
 import { readJsonChecked, statePath, writeJson } from "./paths.ts";
 import { parseJson, psQuote, runElevated, runPowerShell } from "./ps.ts";
-import { handleRms } from "./rms.ts";
+import { handleSysApps } from "./sys-apps.ts";
 import { handleWorkclockAction, readWorkclock } from "./workclock.ts";
 
 const MAX_BODY = 8 * 1024;
@@ -747,7 +747,7 @@ export async function handleSysmanage(
   ctx: SysmanageCtx,
 ): Promise<boolean> {
   if (url.pathname !== "/api/sys" && !url.pathname.startsWith("/api/sys/")) return false;
-  if (await handleRms(req, res, url, ctx.publicReq)) return true;
+  if (await handleSysApps(req, res, url, ctx.publicReq)) return true;
   try {
     if (url.pathname === "/api/sys" && req.method === "GET") {
       const section = (url.searchParams.get("section") ?? "overview") as SysSection;
