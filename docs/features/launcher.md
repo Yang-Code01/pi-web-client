@@ -1,26 +1,44 @@
-# 双击启动（Windows exe）
+# 双击启动与托盘（Windows exe）
 
-`pi-web-client.exe` 是一层薄启动器：服务仍是本机的 Node 代码，exe 只负责拉起它、再开一个窗口。
+`pi-web-client.exe` 是网页的桌面外壳：自己开窗口（WebView2，Edge 内核）、关掉可缩进右下角、有事弹提醒。服务仍是本机的 Node 代码，桥与网页没有为它改动。
 
 ## 用法
 
 ```bash
 npm run build       # 没编译过、或更新过代码时
-npm run build:exe   # 编出仓库根目录的 pi-web-client.exe（用 Windows 自带的编译器，不用装东西）
+npm run build:exe   # 编出仓库根目录的 pi-web-client.exe
 ```
 
-- **双击**：服务已经在跑就直接开窗口；没在跑就在后台启动，就绪后再开。窗口用 Edge 的应用模式（没有地址栏和标签页），没有 Edge 就用默认浏览器。
-- **登录口令**：第一次开窗口前会弹框显示，点「确定」复制。以后再看用 `pi-web-client.exe --passphrase`，或打开状态目录（默认 `%LOCALAPPDATA%\pi-web-client`）的 `passphrase.txt`。
-- **`pi-web-client.exe --stop`**：整组停机，等同 `npm run bridge:stop`。
-- **`pi-web-client.exe --no-window`**：只启动服务，不开窗口。
+编译用 Windows 自带的 .NET Framework 编译器；首次会从 nuget.org 下载 WebView2 SDK（约 10 MB，版本与 sha256 钉死在 `tools/build-exe.mjs`）。重编前先从右下角退出程序，否则文件被占用。
+
+- **双击**：服务没在跑就在后台启动，就绪后显示页面。已经开着（包括缩在右下角）时，再双击就是把窗口叫出来。
+- **关闭窗口**：询问「最小化到右下角 / 退出程序，服务继续运行 / 退出并停止服务」，可以记住选择；右下角菜单的「关闭窗口时重新询问」清掉记住的选择。
+- **登录**：第一次打开时用状态目录里的 `passphrase.txt` 自动登录，不用抄口令。别的浏览器或手机要用口令时运行 `pi-web-client.exe --passphrase`。
+- `--stop`：整组停机，等同 `npm run bridge:stop`。`--no-window`：只启动服务。
+
+## 右下角图标
+
+| 图标 | 含义 |
+| --- | --- |
+| π | 空闲 |
+| 绿点 | 有会话正在跑 |
+| 橙点 | 有回复跑完了，还没看 |
+| 红色数字 | 待回答与待审批的件数 |
+| 灰色 | 服务没在运行，点「打开」会重新启动 |
+
+窗口不在最前面时，来了新的待处理、有回复跑完、或网页自己发了系统通知（如内网通消息），图标闪烁并弹一条提醒，点提醒就打开窗口。
+
+Windows 默认把新图标收进任务栏的「^」里，拖到外面就会一直显示。
 
 ## 边界
 
-- exe 要留在仓库目录里（它往上找 `scripts/launch.mjs`）；想从桌面启动就建快捷方式。本机仍需要 Node 与 pi。
-- **关窗口不停服务**，会话继续跑。要停用 `--stop` 或「设置 → 系统 → 运行」里的「全部停止」。
-- 双击不会重新编译。更新走[热部署](hotdeploy.md)或手动 `npm run build`。
-- 端口、地址、状态目录与 `npm start` 同一套规则。启动失败会弹框，完整输出在状态目录的 `launcher.log`。
+- 件数取自页面标题的 `(n)` 前缀，运行状态每 3 秒读一次 `/healthz`；所以很短的一轮可能来不及提醒「回复完成」。
+- exe 要留在仓库目录里（它往上找 `scripts/launch.mjs`，还要用 `launcher/lib/`）；想从桌面启动就建快捷方式。本机仍需要 Node 与 pi。
+- 双击不会重新编译网页与桥。更新走[热部署](hotdeploy.md)或手动 `npm run build`。
+- 站外链接用默认浏览器打开。电脑没有 WebView2 运行时的，改用默认浏览器打开页面，没有上面这些托盘提醒的保证。
+- 登录状态与界面偏好存在状态目录的 `webview2/`，与平时用的浏览器各是一份。
+- 端口、地址、状态目录与 `npm start` 同一套规则。启动失败的原因显示在窗口里，完整输出在状态目录的 `launcher.log`。
 
 ## 怎么验
 
-`npm run build:exe` 之后，设好 `PI_WEB_PORT` 与 `PI_WEB_STATE`（隔离端口和状态目录），依次跑 `--no-window`、`--stop`。
+`npm run build:exe` 之后，设好 `PI_WEB_PORT` 与 `PI_WEB_STATE`（隔离端口和状态目录）再双击或从终端运行；不同的端口 / 状态目录算不同实例，不会顶掉正在用的那份。

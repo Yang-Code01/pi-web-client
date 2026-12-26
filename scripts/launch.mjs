@@ -2,11 +2,8 @@
 /**
  * `pi-web-client.exe`（launcher/launcher.cs）背后真正干活的那个文件，也能单独跑。
  *
- * 桥没在跑就在后台拉起 `scripts/start.mjs`，等它就绪，然后把网址写到 stdout。开窗口留给 exe：
+ * 桥没在跑就在后台拉起 `scripts/start.mjs`，等它就绪，然后往 stdout 写两行：网址、状态目录。开窗口留给 exe：
  * 从这里 spawn 浏览器要么带 `windowsHide` 把窗口也藏了，要么违反 D387。
- *
- * 后台启动没有控制台，桥首次打印的登录口令没人看得见：第一次开窗口（或带 `--passphrase`）时把它写在
- * stdout 第二行，由 exe 弹框。口令不拼进网址 —— 那会留在浏览器历史和进程命令行里。
  *
  * 失败时原因写 stderr、退出码非 0，exe 拿它弹框。
  */
@@ -80,20 +77,6 @@ while (!ready(health)) {
   health = await healthz(port, host, PROBE_MS);
 }
 
-/** 要显示的口令；不用显示、或者明文文件没了（只剩 hash）就返回空串。 */
-function passphraseToShow() {
-  const marker = path.join(stateDir(), "launcher-passphrase-shown");
-  const firstWindow = !process.argv.includes("--no-window") && !fs.existsSync(marker);
-  if (!firstWindow && !process.argv.includes("--passphrase")) return "";
-  try {
-    const pass = fs.readFileSync(path.join(stateDir(), "passphrase.txt"), "utf8").trim();
-    if (pass) fs.writeFileSync(marker, "");
-    return pass;
-  } catch {
-    return "";
-  }
-}
-
+// 口令不在这里输出：exe 自己去状态目录读 passphrase.txt。
 console.log(url);
-const passphrase = passphraseToShow();
-if (passphrase) console.log(passphrase);
+console.log(stateDir());
