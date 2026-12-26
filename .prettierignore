@@ -11,6 +11,8 @@ probes/tmp/
 
 # 测试夹具：字节级比对，不许改
 bridge/tests/fixtures/
+# TK27 单测离线用的原版上游源码快照（字节原样，保持与上游模块字节一致）
+peer/test/fixtures/tk27/
 
 # 文档：不上格式化（CHANGELOG / DECISIONS 有手排版）
 *.md

@@ -2,6 +2,7 @@ import { tr } from "../i18n/index.ts";
 import { GamePanel } from "./game-panel.ts";
 import { BilliardsPanel } from "./billiards-panel.ts";
 import { FpsPanel } from "./fps-panel.ts";
+import { Tk27Panel } from "./tk27-panel.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
 import { isBilliardsInvite, type BilliardsInvite } from "./billiards-shared.ts";
@@ -101,13 +102,14 @@ const BASE_PAGES: { id: Page; icon: string; label: string; color: string }[] = [
 
 const GAME_PAGE = { id: "game" as Page, icon: "game", label: "游戏", color: "var(--c-game)" };
 
-type GameTab = "ddz" | "billiards" | "fps";
+type GameTab = "ddz" | "billiards" | "fps" | "tk27";
 
 export class GamePage {
   private readonly host: GamePageHost;
   private panel: GamePanel | null = null;
   private billiardsPanel: BilliardsPanel | null = null;
   private fpsPanel: FpsPanel | null = null;
+  private tk27Panel: Tk27Panel | null = null;
   private shell: HTMLElement | null = null;
   private tabBody: HTMLElement | null = null;
   private tabs: HTMLButtonElement[] = [];
@@ -151,6 +153,11 @@ export class GamePage {
     return this.fpsPanel;
   }
 
+  private tk27(): Tk27Panel {
+    this.tk27Panel ??= new Tk27Panel((msg) => this.host.toast(msg));
+    return this.tk27Panel;
+  }
+
   private openTab(tab: GameTab): void {
     this.tab = tab;
     this.paintTabs();
@@ -180,7 +187,12 @@ export class GamePage {
       bar.append(b);
       return b;
     };
-    this.tabs = [mk("ddz", tr("斗地主")), mk("billiards", tr("中八 3D")), mk("fps", tr("铁幕黄昏"))];
+    this.tabs = [
+      mk("ddz", tr("斗地主")),
+      mk("billiards", tr("中八 3D")),
+      mk("fps", tr("铁幕黄昏")),
+      mk("tk27", "MiniCod"),
+    ];
     const body = document.createElement("div");
     body.className = "peer-games-body";
     shell.append(bar, body);
@@ -238,12 +250,14 @@ export class GamePage {
     this.ui().setActive(on && this.tab === "ddz");
     this.billiards().setActive(on && this.tab === "billiards");
     this.fps().setActive(on && this.tab === "fps");
+    this.tk27().setActive(on && this.tab === "tk27");
     if (on) {
       if (!this.shell) this.buildShell();
       if (mainEl.firstElementChild !== this.shell) mainEl.replaceChildren(this.shell!);
       if (this.tab === "ddz") this.ui().mount(this.tabBody!);
       else if (this.tab === "billiards") this.billiards().mount(this.tabBody!);
-      else this.fps().mount(this.tabBody!);
+      else if (this.tab === "fps") this.fps().mount(this.tabBody!);
+      else this.tk27().mount(this.tabBody!);
     }
     return on;
   }

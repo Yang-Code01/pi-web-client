@@ -640,6 +640,11 @@ export class PeerHost {
     return this.request("GET", "/game/scores");
   }
 
+  /** TK27 联机：桥只把本机页面的开房/关房/查房间请求转给本机 peer（跨机发现在 peer 进程内做）。 */
+  async tk27(method: "GET" | "POST", sub: string, body?: unknown): Promise<unknown> {
+    return this.request(method, `/tk27${sub}`, body, { timeoutMs: 15000 });
+  }
+
   gameOpen(): Promise<unknown> {
     return this.call("/game/open");
   }
