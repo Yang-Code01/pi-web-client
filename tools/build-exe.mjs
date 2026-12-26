@@ -40,16 +40,23 @@ async function ensureSdk() {
   if (got !== SDK_SHA256) die(`WebView2 SDK 校验不符：期望 ${SDK_SHA256}，实际 ${got}`);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-webview2-"));
-  const zip = path.join(tmp, "sdk.zip");
-  fs.writeFileSync(zip, pkg);
-  // 系统自带的 bsdtar 认 zip；PATH 里可能先碰到 Git 的 GNU tar，它不认。
-  const tar = path.join(windir, "System32", "tar.exe");
-  const r = spawnSync(tar, ["-xf", zip, "-C", tmp, ...SDK_FILES], { stdio: "inherit", windowsHide: true });
-  if (r.status !== 0) die("解压 WebView2 SDK 失败");
-  fs.mkdirSync(lib, { recursive: true });
-  for (const f of SDK_FILES) fs.copyFileSync(path.join(tmp, f), path.join(lib, path.basename(f)));
-  fs.writeFileSync(stamp, SDK);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  try {
+    const zip = path.join(tmp, "sdk.zip");
+    fs.writeFileSync(zip, pkg);
+    // 系统自带的 bsdtar 认 zip；PATH 里可能先碰到 Git 的 GNU tar，它不认。
+    const tar = path.join(windir, "System32", "tar.exe");
+    const r = spawnSync(tar, ["-xf", zip, "-C", tmp, ...SDK_FILES], { stdio: "inherit", windowsHide: true });
+    if (r.status !== 0) {
+      // die() 直接 process.exit，不经过 finally，这里先清干净。
+      fs.rmSync(tmp, { recursive: true, force: true });
+      die("解压 WebView2 SDK 失败");
+    }
+    fs.mkdirSync(lib, { recursive: true });
+    for (const f of SDK_FILES) fs.copyFileSync(path.join(tmp, f), path.join(lib, path.basename(f)));
+    fs.writeFileSync(stamp, SDK);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 if (process.platform !== "win32" || !fs.existsSync(csc)) die(`只能在 64 位 Windows 上编译，需要 ${csc}`);

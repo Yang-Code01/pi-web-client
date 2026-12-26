@@ -15,8 +15,10 @@ class Service
     public static Service Start(Action<string> progress = null)
     {
         // launch.mjs 输出两行：网址、状态目录。
-        string[] lines = Launcher.RunNode("launch.mjs", progress).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-        return new Service { Url = lines[0], StateDir = lines[1] };
+        string output = Launcher.RunNode("launch.mjs", progress);
+        string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length < 2) throw new LaunchException("launch.mjs 输出不完整：\n" + output);
+        return new Service { Url = lines[0].Trim(), StateDir = lines[1].Trim() };
     }
 
     public string Passphrase

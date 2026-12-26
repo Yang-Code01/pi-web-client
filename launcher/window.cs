@@ -276,13 +276,18 @@ class MainWindow : Form
         Hide();
         try { if (stopService) await Task.Run(() => Launcher.RunNode("stop.mjs")); }
         catch (LaunchException e) { MessageBox.Show(e.Message, Launcher.Title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
-        showWait.Unregister(null);
         Close();
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) tray.Dispose();
+        if (disposing)
+        {
+            // 不论退出原因（含关机 / WindowsShutDown 等非 UserClosing 直接关闭）都取消等待回调、释放定时器。
+            showWait.Unregister(null);
+            poll.Dispose();
+            tray.Dispose();
+        }
         base.Dispose(disposing);
     }
 
