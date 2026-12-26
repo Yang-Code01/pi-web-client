@@ -23,7 +23,7 @@ export const ZH_MAP: Record<string, string> = {
   "Previous class": "上一个兵种",
   "Next class": "下一个兵种",
   "Game mode": "游戏模式",
-  "TK27 menu": "TK27 菜单",
+  "TK27 menu": "MiniCod 菜单",
 
   Vanguard: "先锋",
   Needle: "神针",

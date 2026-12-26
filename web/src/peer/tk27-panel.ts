@@ -1,5 +1,5 @@
 /**
- * 内网通「TK27 联机」面板：游戏页的第四个页签。
+ * 内网通「MiniCod」面板（原 TK27 联机）：游戏页的第四个页签，含局域网房间与人机模式入口。
  *
  * 与铁幕黄昏一样，游戏画面放在挂在 `document.body` 上的固定定位 iframe 里（位置跟随页签
  * 内容区 `mount(host)`），切走页签只切 `hidden` 不销毁 iframe，切回来接着打、不掉线。
@@ -7,6 +7,8 @@
  * 好友浏览器直接连房主机器的 `http://<ip>:<peerPort>/tk27/` 加载客户端并入房。
  */
 import { tr } from "../i18n/index.ts";
+import { buildSoloCard } from "./minicod-solo.ts";
+import type { SoloStartRequest } from "./minicod-solo.ts";
 
 interface Tk27RoomItem {
   id: string;
@@ -92,6 +94,7 @@ export class Tk27Panel {
   private modeSel: HTMLSelectElement | null = null;
   private limitSel: HTMLSelectElement | null = null;
   private titleInput: HTMLInputElement | null = null;
+  private soloCard: HTMLElement | null = null;
 
   private readonly toast: (msg: string) => void;
 
@@ -117,7 +120,7 @@ export class Tk27Panel {
     bar.className = "tk27-bar";
     const title = document.createElement("div");
     title.className = "tk27-title";
-    title.textContent = "TK27";
+    title.textContent = "MiniCod";
     this.status.className = "tk27-status";
     this.status.textContent = tr("正在查找房间…");
 
@@ -133,6 +136,14 @@ export class Tk27Panel {
 
     this.formCard.className = "tk27-create";
     this.buildForm();
+    this.soloCard = buildSoloCard({
+      maps: this.meta.maps,
+      modes: this.meta.modes,
+      labels: { mapLabel, modeLabel },
+      makeSelect: (options, cls) => this.select(options, cls),
+      makeBtn: (label, cls, run) => this.btn(label, cls, run),
+      onStart: (req) => void this.startSolo(req),
+    });
     this.lobby.className = "tk27-lobby";
     this.list.className = "tk27-list";
     const hint = document.createElement("p");
@@ -140,7 +151,7 @@ export class Tk27Panel {
     hint.textContent = tr(
       "首次进入需加载地图模型（几十 MB，之后会缓存）。操作：WASD 移动 · 左键射击 · 右键开镜 · Space 跳跃 · Shift 冲刺 · R 换弹 · F 开门 · Tab 计分板 · Esc 释放鼠标 / 菜单（切页签前请先按 Esc 释放鼠标）。",
     );
-    this.lobby.append(this.formCard, this.list, hint);
+    this.lobby.append(this.soloCard, this.formCard, this.list, hint);
 
     this.frameBox.className = "tk27-stage";
     this.frameBox.hidden = true;
@@ -169,9 +180,10 @@ export class Tk27Panel {
   }
 
   private buildForm(): void {
+    this.formCard.classList.add("tk27-lan-create");
     const head = document.createElement("div");
     head.className = "tk27-create-head";
-    head.textContent = tr("创建一个局域网房间，同事在大厅里点「加入」即可进来");
+    head.textContent = tr("局域网联机：创建房间与同事对战，或从下方房间列表加入");
 
     this.mapSel = this.select(
       this.meta.maps.map((m) => ({ value: m.id, label: mapLabel(m) })),
@@ -295,7 +307,7 @@ export class Tk27Panel {
     if (!this.rooms.length) {
       const empty = document.createElement("div");
       empty.className = "tk27-empty";
-      empty.textContent = tr("局域网里还没有 TK27 房间。在上面创建一个，或等同事开房后点「刷新」。");
+      empty.textContent = tr("局域网里还没有 MiniCod 房间。可以在上面开房间，或直接进「人机模式」。");
       this.list.append(empty);
       return;
     }
@@ -342,12 +354,31 @@ export class Tk27Panel {
     return card;
   }
 
+  private async startSolo(req: SoloStartRequest): Promise<void> {
+    try {
+      const data = await api<{ ok: boolean; room?: RoomSummaryLike }>("/api/peer/tk27/open", {
+        map: req.map,
+        mode: req.mode,
+        limit: req.limit,
+        bots: req.bots,
+        title: `${tr("人机模式")} · ${req.bots} bots`,
+      });
+      if (!data.room) throw new Error(tr("开房失败"));
+      this.enterRoom(this.localRoomItem(data.room));
+    } catch (err) {
+      this.toast(tr("开房失败") + ": " + (err as Error).message);
+    }
+  }
+
   private async createRoom(): Promise<void> {
     try {
       const map = this.mapSel?.value ?? "switchyard";
       const mode = this.modeSel?.value ?? "ffa";
       // 点「创建并进入」时若本机已有同地图同模式的房间直接进（复用标题/上限），不再另开一间把列表越堆越多。
-      const existing = this.rooms.find((r) => r.local && r.map === map && r.mode === mode);
+      // 只复用非人机房间：人机房有独占电脑玩家，不应混进局域网房
+      const existing = this.rooms.find(
+        (r) => r.local && r.map === map && r.mode === mode && !r.title.startsWith("人机模式"),
+      );
       if (existing) {
         this.enterRoom(existing);
         return;
@@ -398,6 +429,7 @@ export class Tk27Panel {
     this.formCard.hidden = true;
     this.frameBox.hidden = false;
     this.backBtn.hidden = false;
+    this.status.textContent = `${tr("正在进入")} MiniCod`;
   }
 
   private leaveRoom(): void {
@@ -415,7 +447,7 @@ export class Tk27Panel {
     if (this.frame) return;
     const f = document.createElement("iframe");
     f.className = "tk27-frame";
-    f.title = tr("TK27 联机");
+    f.title = "MiniCod";
     f.allow = "pointer-lock; fullscreen; autoplay";
     f.setAttribute("allowfullscreen", "");
     this.frame = f;

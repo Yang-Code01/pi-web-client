@@ -7,7 +7,7 @@
  *   node probes/tk27.mjs --name tk27
  *
  * 覆盖：
- *   1. 第四个页签「TK27 联机」与大厅渲染、文案；
+ *   1. 第四个页签「MiniCod」与大厅渲染、人机模式入口卡片；
  *   2. 邻居 peer（peer-2）开 piazza 房并向房主 peer 单播 `/peer/hello`，桥 `/api/peer/tk27/discover` 聚合出远端房；
  *   3. B 从大厅点「加入」直连远端 peer iframe 自动进房；C 也进同一房，双方 id 不同、roster 互见、`net.remotes` 插值出远端角色；
  *   4. B 前进产生服务端物理真实位移；
@@ -27,14 +27,15 @@ const opt = (name, fallback) => {
 };
 const NAME = opt("name", "tk27");
 const HOME = process.env.HOME ?? process.env.USERPROFILE ?? "";
-const REG = JSON.parse(fs.readFileSync(path.join(HOME, ".pi/agent/state/pi-web-test-dev/instances.json"), "utf8"));
+const STATE_BASE = process.env.PI_TEST_STATE_DIR || path.join(HOME, ".pi/agent/state/pi-web-test-dev");
+const REG = JSON.parse(fs.readFileSync(path.join(STATE_BASE, "instances.json"), "utf8"));
 const inst = REG.instances.find((x) => x.id === NAME);
 if (!inst) throw new Error(`找不到测试实例 ${NAME}（先 env.mjs start --name ${NAME}）`);
 const BRIDGE = inst.ports.bridge;
 const PEER_A = inst.ports.peer;
 const PEER_B = inst.ports.extra?.[0]?.http ?? inst.ports.extra?.[0];
 if (!PEER_B) throw new Error(`实例 ${NAME} 没有额外 peer，请加 --peers 1`);
-const STATE_DIR = path.join(HOME, ".pi/agent/state/pi-web-test-dev", NAME);
+const STATE_DIR = path.join(STATE_BASE, NAME);
 const peerBCfg = JSON.parse(fs.readFileSync(path.join(STATE_DIR, "peer-2", "config.json"), "utf8"));
 let peerBNodeId = peerBCfg.nodeId || "";
 try {
@@ -192,7 +193,26 @@ try {
   );
 
   A = await makeCtx("A");
-  check("第四个页签「TK27 联机」与大厅渲染", true);
+  const tabText = await A.page.locator('.peer-games-tab[data-gtab="tk27"]').textContent();
+  check("第四个页签名为「MiniCod」", (tabText || "").trim() === "MiniCod", tabText);
+  await A.page.locator('.tk27-solo[data-role="minicod-solo"]').waitFor({ timeout: 5000 });
+  const soloBtns = await A.page.locator(".tk27-solo-start").count();
+  check("大厅提供「人机模式」入口与开始按钮", soloBtns === 1);
+
+  // 人机模式接口自检：开 bots 房不占局域网房间列表、花名册带 bot 标记
+  const soloApi = await httpJson(`http://127.0.0.1:${PEER_A}`, "/tk27/api/open", {
+    map: "switchyard",
+    mode: "ffa",
+    limit: 20,
+    bots: 2,
+    title: "探针人机房",
+  });
+  check("人机模式开房 API 返回房间", !!soloApi.data?.room?.id, JSON.stringify(soloApi.data).slice(0, 200));
+  if (soloApi.data?.room?.id) {
+    const pubRooms = await httpJson(`http://127.0.0.1:${PEER_A}`, "/tk27/api/rooms");
+    check("人机房不出现在局域网公开房间列表", !(pubRooms.data?.rooms || []).some((r) => r.id === soloApi.data.room.id));
+    await httpJson(`http://127.0.0.1:${PEER_A}`, "/tk27/api/close", { id: soloApi.data.room.id });
+  }
 
   let disc = null;
   for (let i = 0; i < 12; i++) {

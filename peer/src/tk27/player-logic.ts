@@ -97,7 +97,7 @@ function drainQueue(p: Tk27Player): CmdItem[] {
 }
 
 export function stepPlayerLogic(host: PlayerLogicHost, p: Tk27Player, now: number): void {
-  if (p.offlineAt) return;
+  if (p.offlineAt && !p.isBot) return;
   if (!p.alive) {
     if (!p.respawnAt || now >= p.respawnAt) spawnPlayer(host.roster(), p, false);
     else p.queue.length = 0;

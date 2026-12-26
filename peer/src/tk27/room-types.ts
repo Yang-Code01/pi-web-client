@@ -1,5 +1,6 @@
 import type { WsPeer } from "./ws.ts";
 import type { Bullet, ClassInfo, GunState, MoveState } from "./simmod.ts";
+import type { BotBrain } from "./bot.ts";
 
 export interface Tk27Lane {
   ws: WsPeer;
@@ -47,6 +48,9 @@ export interface Tk27Player {
   events: Record<string, unknown>[];
   lanes: Set<Tk27Lane>;
   offlineAt: number;
+  /** MiniCod 人机：不走 WS，由房间 tick 直接驱动 botBrain。 */
+  isBot?: boolean;
+  botBrain?: BotBrain | null;
 }
 
 export interface FlyingBullet {
@@ -69,6 +73,8 @@ export interface Tk27RoomOpts {
   ownerNodeId: string;
   limit?: number;
   time?: number;
+  /** MiniCod 人机数量（0–12），人机房不进跨机大厅发现列表。 */
+  bots?: number;
 }
 
 export const TK27_MAPS = ["switchyard", "piazza"] as const;

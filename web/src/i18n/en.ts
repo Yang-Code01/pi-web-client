@@ -7727,10 +7727,23 @@ export const en: Dict = {
   "Copilot CLI 同步失败：{p1} 个凭据无法验证": "Copilot CLI sync failed: {p1} credential(s) could not be verified",
   "Copilot CLI 没有可新增的账号（已入池账号保持不变）":
     "No new accounts found in Copilot CLI (existing pooled accounts were kept unchanged)",
-  "TK27 联机": "TK27 Online",
+  人机模式: "Bot Match",
+  "单人 · 人机对战": "Solo · vs Bots",
+  "不用等人开房，马上和电脑人机房对战。人机由服务器驱动，会巡逻找掩体、瞄准射击并计入比分。":
+    "Jump straight into a match against computer bots without waiting for a lobby. Bots run on the server: they patrol, take cover, aim and score.",
+  "1 个人机": "1 bot",
+  "3 个人机": "3 bots",
+  "5 个人机": "5 bots",
+  "8 个人机": "8 bots",
+  "11 个人机": "11 bots",
+  开始人机对战: "Start Bot Match",
+  "局域网联机：创建房间与同事对战，或从下方房间列表加入":
+    "LAN multiplayer: create a room for colleagues or join from the list below",
+  "局域网里还没有 MiniCod 房间。可以在上面开房间，或直接进「人机模式」。":
+    "No MiniCod rooms on LAN yet. Create one above or jump into Bot Match.",
+  正在进入: "Joining",
   "正在查找房间…": "Looking for rooms…",
   开房间: "Host Room",
-  "创建一个局域网房间，同事在大厅里点「加入」即可进来": "Host a LAN room; colleagues join from the lobby.",
   分上限: "pt limit",
   杀上限: "kill limit",
   "房间名（可留空）": "Room name (optional)",
@@ -7742,8 +7755,6 @@ export const en: Dict = {
   当前没有房间: "No rooms right now",
   内网通服务未就绪: "Peer service is not ready",
   获取房间失败: "Failed to fetch rooms",
-  "局域网里还没有 TK27 房间。在上面创建一个，或等同事开房后点「刷新」。":
-    "No TK27 rooms on LAN yet. Create one above or click Refresh after a colleague hosts.",
   加入: "Join",
   已满: "Full",
   开房失败: "Failed to create room",

@@ -16,7 +16,7 @@ export const LAN_ZH_JS = `(function () {
   window.__TK_ZH_READY__ = true;
   document.documentElement.lang = 'zh-CN';
   document.documentElement.style.setProperty('--font', '"TK Barlow", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif');
-  try { document.title = 'TK27 · 内网通联机'; } catch (e) {}
+  try { document.title = 'MiniCod'; } catch (e) {}
   var st = document.createElement('style');
   st.textContent = '#load, #load * { font-family: "TK Mono", "Microsoft YaHei", "PingFang SC", sans-serif; }' +
     '#menu .how { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .8rem; row-gap: .35rem; align-items: center; } #menu .how span { white-space: nowrap; } #menu .help { grid-template-columns: 1.6fr 1fr; } #menu .help span, #menu .kb span { white-space: nowrap; } #menu .kb { overflow-y: auto; } #menu [data-row] { line-height: 1.1; }' +

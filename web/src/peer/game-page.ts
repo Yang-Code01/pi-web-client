@@ -191,7 +191,7 @@ export class GamePage {
       mk("ddz", tr("斗地主")),
       mk("billiards", tr("中八 3D")),
       mk("fps", tr("铁幕黄昏")),
-      mk("tk27", tr("TK27 联机")),
+      mk("tk27", "MiniCod"),
     ];
     const body = document.createElement("div");
     body.className = "peer-games-body";

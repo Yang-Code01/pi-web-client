@@ -15,6 +15,8 @@ import { doBoom, doMelee, spawnShot, stepBullets } from "./combat.ts";
 import type { CombatHost } from "./combat.ts";
 import { cleanName, hurtPlayerLogic, stepPlayerLogic } from "./player-logic.ts";
 import type { PlayerLogicHost } from "./player-logic.ts";
+import { buildNavCells, createBotBrain, stepBotBrain } from "./bot.ts";
+import type { BotBrain, BotNavCell } from "./bot.ts";
 
 export interface RoomSummary {
   id: string;
@@ -64,6 +66,11 @@ export class Tk27Room {
   private rosterDirty = true;
   private lastRosterSent = 0;
   private onEmpty: (id: string) => void;
+  private readonly botCount: number;
+  private navCells: BotNavCell[] | null = null;
+  private botBrains = new Map<number, BotBrain>();
+  private botSeqBase = 0;
+  private noHumanSince = 0;
 
   constructor(opts: Tk27RoomOpts, onEmpty: (id: string) => void) {
     this.id = opts.id || randomUUID().slice(0, 8);
@@ -73,6 +80,7 @@ export class Tk27Room {
     this.ownerName = cleanName(opts.ownerName, "内网玩家");
     this.ownerNodeId = opts.ownerNodeId;
     this.limit = opts.limit ?? 0;
+    this.botCount = Math.max(0, Math.min(12, Math.round(opts.bots ?? 0)));
     const t = (opts.time ?? 0) > 10 ? (opts.time ?? 300) * 1000 : 300_000;
     this.roundEndsAt = t;
     this.endsAtMs = Date.now() + t;
@@ -90,12 +98,13 @@ export class Tk27Room {
     if (!this.limit) this.limit = this.mode.limit || 30;
     if (this.mode.time) this.roundEndsAt = this.mode.time * 1000;
     this.endsAtMs = Date.now() + this.roundEndsAt;
+    if (this.botCount > 0) this.spawnBots(this.botCount);
     this.timer = setInterval(() => this.pump(), 4);
     this.timer.unref?.();
   }
 
   get summary(): RoomSummary {
-    const count = [...this.players.values()].filter((p) => !p.offlineAt).length;
+    const count = [...this.players.values()].filter((p) => !p.offlineAt && !p.isBot).length;
     return {
       id: this.id,
       title: this.title,
@@ -116,6 +125,73 @@ export class Tk27Room {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  get botTotal(): number {
+    return this.botCount;
+  }
+
+  private spawnBots(n: number): void {
+    const classes = Object.keys(this.sim.rules.CLASSES).filter((k) => k !== "royal");
+    const pool = classes.length ? classes : this.sim.rules.CLIST;
+    const names = [
+      "MiniCod-阿尔法",
+      "MiniCod-铁壁",
+      "MiniCod-幽灵",
+      "MiniCod-猎鹰",
+      "MiniCod-霜刃",
+      "MiniCod-雷霆",
+      "MiniCod-沙暴",
+      "MiniCod-夜莺",
+      "MiniCod-磐石",
+      "MiniCod-疾风",
+      "MiniCod-北极星",
+      "MiniCod-赤焰",
+    ];
+    for (let i = 0; i < n; i++) {
+      const id = this.allocId();
+      const clsId = pool[(i * 3) % pool.length] ?? "vanguard";
+      const cls = this.sim.rules.CLASSES[clsId] ?? this.sim.rules.CLASSES.vanguard;
+      const p: Tk27Player = {
+        id,
+        key: `bot-${randomBytes(8).toString("hex")}`,
+        name: names[i % names.length] || `MiniCod 人机 ${i + 1}`,
+        clsId: cls.id,
+        clsObj: cls,
+        nextClsId: null,
+        team: this.mode.teams ? (i % 2 === 0 ? 2 : 1) : 0,
+        look: "",
+        s: this.sim.move.spawnState(0, 0, 0),
+        g: this.sim.rules.newGun(cls),
+        simGait: 0,
+        hp: cls.hp,
+        alive: false,
+        life: 0,
+        score: 0,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        yaw: 0,
+        pitch: 0,
+        lastCmdSeq: 0,
+        queue: [],
+        lastB: 0,
+        useWas: false,
+        lastHurtAt: Date.now(),
+        shieldUntil: 0,
+        respawnAt: 0,
+        events: [],
+        lanes: new Set(),
+        offlineAt: 0,
+        isBot: true,
+      };
+      this.players.set(id, p);
+      spawnPlayer(this.rosterHost(), p, false);
+      this.botBrains.set(id, createBotBrain());
+    }
+    this.navCells = buildNavCells(this.sim, this.world, this.world.bounds, this.spawns);
+    this.botSeqBase = 1000;
+    this.rosterDirty = true;
   }
 
   close(): void {
@@ -460,6 +536,43 @@ export class Tk27Room {
     }
   }
 
+  /** 人机房空闲回收与 AI 指令注入；返回 false 表示房间已回收关闭。 */
+  private stepBots(now: number): boolean {
+    if (this.botCount <= 0) return true;
+    if (this.lanes.size === 0) {
+      this.noHumanSince = this.noHumanSince || now;
+      if (now - this.noHumanSince > 30_000) {
+        this.onEmpty(this.id);
+        return false;
+      }
+      return true;
+    }
+    this.noHumanSince = 0;
+    this.navCells ??= buildNavCells(this.sim, this.world, this.world.bounds, this.spawns);
+    for (const p of this.players.values()) {
+      const brain = this.botBrains.get(p.id);
+      if (!p.isBot || !brain || !p.alive) continue;
+      p.queue.length = 0;
+      const cmd = stepBotBrain(
+        {
+          sim: this.sim,
+          world: this.world,
+          players: this.players,
+          nav: this.navCells,
+          spawns: this.spawns,
+          modeTeams: !!this.mode.teams,
+          tick: this.tick,
+          isMate: (a, bId) => this.isMate(a, bId),
+        },
+        p,
+        brain,
+      );
+      cmd.seq = this.botSeqBase += 1;
+      p.queue.push(cmd);
+    }
+    return true;
+  }
+
   private tickOnce(now: number): void {
     for (const [id, p] of this.players) {
       if (p.offlineAt && now - p.offlineAt > 15_000) {
@@ -469,7 +582,7 @@ export class Tk27Room {
     }
     if (this.over) {
       if (now >= this.overUntil) this.resetRound();
-    } else {
+    } else if (this.stepBots(now)) {
       const lh = this.logicHost();
       for (const p of this.players.values()) stepPlayerLogic(lh, p, now);
       stepBullets(this.combatHost());

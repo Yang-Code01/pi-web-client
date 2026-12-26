@@ -111,7 +111,8 @@ class Tk27Service {
   }
 
   listLocalRooms(): RoomSummary[] {
-    return [...this.rooms.values()].filter((r) => !r.isClosed).map((r) => r.summary);
+    // 人机房只对开它的本机入口开放，不进局域网房间列表（避免邻居误入打电脑的房间）
+    return [...this.rooms.values()].filter((r) => !r.isClosed && r.botTotal === 0).map((r) => r.summary);
   }
 
   closeRoom(id: string): boolean {
@@ -136,31 +137,38 @@ class Tk27Service {
     const map = typeof body.map === "string" && isTk27Map(body.map) ? body.map : "switchyard";
     const modeId = typeof body.mode === "string" && isTk27Mode(body.mode) && MODE_META[body.mode] ? body.mode : "ffa";
     const fallbackName = this.myName();
-    const ownerName =
-      typeof body.ownerName === "string" && body.ownerName.trim() ? body.ownerName.trim().slice(0, 18) : fallbackName;
-    const title =
-      typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 28) : `${ownerName} 的房间`;
-    const limitRaw = Number(body.limit);
-    const limits = MODE_META[modeId].limits;
-    const limit = Number.isFinite(limitRaw) && limitRaw >= 5 && limitRaw <= 200 ? Math.round(limitRaw) : limits[2];
-    return { map, modeId, ownerName, title, limit };
+    const cleanOwner = typeof body.ownerName === "string" ? body.ownerName.trim() : "";
+    const cleanTitle = typeof body.title === "string" ? body.title.trim() : "";
+    const ownerName = cleanOwner ? cleanOwner.slice(0, 18) : fallbackName;
+    const title = cleanTitle ? cleanTitle.slice(0, 28) : `${ownerName} 的房间`;
+    const limit = boundedInt(body.limit, 5, 200, MODE_META[modeId].limits[2]);
+    const bots = boundedInt(body.bots, 1, 12, 0);
+    return { map, modeId, ownerName, title, limit, bots };
   }
 
   async openRoom(body: Record<string, unknown>): Promise<RoomSummary> {
     this.requireInit();
     const opt = this.parseRoomOptions(body);
     for (const r of this.rooms.values()) {
-      if (!r.isClosed && r.map === opt.map && r.modeId === opt.modeId && r.playerCount < 16) return r.summary;
+      if (r.isClosed || r.map !== opt.map || r.modeId !== opt.modeId) continue;
+      if (opt.bots > 0) {
+        if (r.botTotal !== opt.bots) continue;
+        if (r.playerCount < 16) return r.summary;
+      } else if (r.botTotal === 0 && r.playerCount < 16) {
+        return r.summary;
+      }
     }
+    const isSolo = opt.bots > 0;
     const room = new Tk27Room(
       {
         id: "",
-        title: opt.title,
+        title: isSolo ? `${opt.ownerName} 的人机对战` : opt.title,
         map: opt.map,
         modeId: opt.modeId,
         ownerName: opt.ownerName,
         ownerNodeId: this.opts.nodeId,
         limit: opt.limit,
+        bots: opt.bots,
       },
       (id) => this.removeRoom(id),
     );
@@ -280,6 +288,11 @@ class Tk27Service {
     for (const r of this.rooms.values()) r.close();
     this.rooms.clear();
   }
+}
+
+function boundedInt(raw: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : fallback;
 }
 
 function strField(v: unknown, fallback: string, max: number): string {

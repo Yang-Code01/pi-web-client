@@ -117,6 +117,7 @@ export function playerRow(host: RosterHost, p: Tk27Player): Record<string, unkno
     deaths: p.deaths,
     assists: p.assists,
     look: p.look || "",
+    bot: !!p.isBot,
   };
 }
 

@@ -96,6 +96,45 @@
   gap: 10px;
 }
 
+.tk27-solo {
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  box-shadow: var(--mac-shadow-panel);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tk27-solo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tk27-solo-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tk27-solo-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.tk27-solo-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.6;
+}
+
 .tk27-create-head {
   font-size: 13px;
   font-weight: 600;

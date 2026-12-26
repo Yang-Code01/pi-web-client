@@ -163,6 +163,9 @@ const INDEX_CACHE_REL = "__tk27_index_upstream.html";
 export function rewriteIndexHtml(html: string): string {
   let out = html.replace(/<script[^>]*\/hub\/pad\/switch\.js[^>]*><\/script>/gi, "");
   // 同步脚本放 <head> 最前面：先包好 WebSocket（给 /tk27/ws 带上 ?room=），再等模块脚本跑起来
+  const brandHead = `<title>MiniCod</title>`;
+  if (/<title>[^<]*<\/title>/i.test(out)) out = out.replace(/<title>[^<]*<\/title>/i, brandHead);
+  else out = brandHead + out;
   const injectHead = `<script>window.__TK27_LAN__=true;</script>\n<script src="./lan-zh.js"></script>\n<script src="./lan-boot.js"></script>`;
   if (out.includes("<head>")) out = out.replace("<head>", `<head>\n${injectHead}`);
   else out = injectHead + "\n" + out;
@@ -364,6 +367,20 @@ export const LAN_BOOT_JS = `(function () {
     s.sky = 'today';
     localStorage.setItem('tk27', JSON.stringify(s));
   } catch (e) {}
+
+  // 游戏内标题与加载页品牌统一显示 MiniCod（上游轮询重写 document.title / logo 时持续覆盖）
+  function brandTitle() {
+    try {
+      if (document.title !== 'MiniCod') document.title = 'MiniCod';
+      var logos = document.querySelectorAll('#load .name, #load .logo, #menu header h1');
+      for (var i = 0; i < logos.length; i++) {
+        var el = logos[i];
+        if (el.textContent !== 'MiniCod' && !(el.closest && el.closest('#load.failed'))) el.textContent = 'MiniCod';
+      }
+    } catch (e) {}
+  }
+  setInterval(brandTitle, 500);
+  brandTitle();
 
   window.addEventListener('beforeunload', function (e) { e.stopImmediatePropagation(); }, true);
   window.__TK_LAN = { room: roomId, map: targetMap, mode: mode, joined: false, alive: false, id: 0 };
