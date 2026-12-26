@@ -28,9 +28,15 @@ static class Launcher
                 if (root == null)
                     return Fail("找不到 scripts\\launch.mjs。\n\n这个 exe 要放在 pi-web-client 仓库目录里；想从桌面启动，请建快捷方式。");
                 string output;
-                int code = RunNode(root, stop ? "stop.mjs" : "launch.mjs", out output);
+                int code = RunNode(root, stop ? "stop.mjs" : "launch.mjs", args, out output);
                 if (code != 0) return Fail(output);
-                if (!stop && Array.IndexOf(args, "--no-window") < 0) OpenWindow(output);
+                if (stop) return 0;
+                // 第一行是网址，第二行（可能没有）是要给人看的口令。
+                string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length > 1) ShowPassphrase(lines[1]);
+                else if (Array.IndexOf(args, "--passphrase") >= 0)
+                    return Fail("状态目录里没有 passphrase.txt，读不到口令。");
+                if (Array.IndexOf(args, "--no-window") < 0) OpenWindow(lines[0]);
                 return 0;
             }
             catch (Win32Exception)
@@ -46,6 +52,15 @@ static class Launcher
         return 1;
     }
 
+    // 先弹框再开窗口：反过来的话框会被浏览器盖住。
+    static void ShowPassphrase(string pass)
+    {
+        var answer = MessageBox.Show(
+            "登录口令：\n\n" + pass + "\n\n点「确定」复制，然后在登录页粘贴。\n以后想再看：pi-web-client.exe --passphrase",
+            Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+        if (answer == DialogResult.OK) Clipboard.SetText(pass);
+    }
+
     static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory); dir != null; dir = dir.Parent)
@@ -53,9 +68,9 @@ static class Launcher
         return null;
     }
 
-    static int RunNode(string root, string script, out string output)
+    static int RunNode(string root, string script, string[] args, out string output)
     {
-        var info = new ProcessStartInfo("node.exe", "\"" + Path.Combine(root, "scripts", script) + "\"");
+        var info = new ProcessStartInfo("node.exe", "\"" + Path.Combine(root, "scripts", script) + "\" " + string.Join(" ", args));
         info.WorkingDirectory = root;
         info.UseShellExecute = false;
         info.CreateNoWindow = true;

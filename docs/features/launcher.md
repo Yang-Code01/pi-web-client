@@ -10,6 +10,7 @@ npm run build:exe   # 编出仓库根目录的 pi-web-client.exe（用 Windows �
 ```
 
 - **双击**：服务已经在跑就直接开窗口；没在跑就在后台启动，就绪后再开。窗口用 Edge 的应用模式（没有地址栏和标签页），没有 Edge 就用默认浏览器。
+- **登录口令**：第一次开窗口前会弹框显示，点「确定」复制。以后再看用 `pi-web-client.exe --passphrase`，或打开状态目录（默认 `%LOCALAPPDATA%\pi-web-client`）的 `passphrase.txt`。
 - **`pi-web-client.exe --stop`**：整组停机，等同 `npm run bridge:stop`。
 - **`pi-web-client.exe --no-window`**：只启动服务，不开窗口。
 
