@@ -350,6 +350,21 @@ if (linked) {
     "peer ask confirms symlink pointing outside allowed root",
   );
 }
+expect(
+  await call("mcp__peer__peer_friend", { action: "remove ", peer: "n1" }),
+  { blocked: true, asked: true },
+  "peer ask trims action whitespace before risk check (remove )",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add ", path: outsideFile }),
+  { blocked: true, asked: true },
+  "peer ask trims sticker action whitespace (add )",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add ", path: envCred }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies credential on trimmed sticker action (add )",
+);
 fs.rmSync(realSecret, { force: true });
 fs.rmSync(realOutside, { force: true });
 

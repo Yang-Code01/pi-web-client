@@ -36,7 +36,7 @@ const PEER_FILE_TOOLS = new Set([
 ]);
 
 function isStickerAdd(lower: string, input: Record<string, unknown>): boolean {
-  return lower === "mcp__peer__peer_sticker_manage" && input.action === "add";
+  return lower === "mcp__peer__peer_sticker_manage" && asStr(input.action).trim() === "add";
 }
 
 const asStr = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -250,7 +250,7 @@ function classifyWriteRisk(
   input: Record<string, unknown>,
   roots: string[],
 ): { high: boolean; why: string } {
-  const action = asStr(input.action);
+  const action = asStr(input.action).trim();
   const short = lower.replace("mcp__peer__", "");
   if (PEER_FILE_TOOLS.has(lower)) {
     const outside = extractPeerFilePaths(lower, input).find((p) => !isInsideAnyRoot(p, roots));
@@ -282,7 +282,7 @@ export function peerGateDecision(
     return {
       kind: "confirm",
       why,
-      detail: formatDetail(lower, input, asStr(input.action)) || JSON.stringify(input).slice(0, 300),
+      detail: formatDetail(lower, input, asStr(input.action).trim()) || JSON.stringify(input).slice(0, 300),
     };
   }
   return { kind: "allow" };
