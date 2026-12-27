@@ -107,7 +107,7 @@ export const PRESETS: readonly PresetDef[] = [
     label: "硅基流动",
     kind: "models_json",
     defaultId: "siliconflow",
-    name: "硅基流动",
+    name: "SiliconFlow",
     baseUrl: "https://api.siliconflow.cn/v1",
     api: "openai-completions",
     apiKey: "",
@@ -322,9 +322,20 @@ export function buildApiKeyField(draft: DraftState, editingId: string | null): H
   input.placeholder =
     editingId && meta.mode === "literal"
       ? tr("留空则保留原密钥，输入新值才覆盖")
-      : tr("占位值（如 ollama）、$ENV_VAR 或 !command");
+      : tr("API Key（本地服务可填占位值）、$ENV_VAR 或 !command");
+  const missingKeyWarn = el(
+    "div",
+    "lm-alert warn",
+    tr("尚未填写 API Key：云端服务保存后调用会失败（No API key），可稍后在「编辑」里补填。"),
+  );
+  const syncKeyWarn = () => {
+    missingKeyWarn.hidden =
+      Boolean(editingId) || draft.kind !== "models_json" || draft.clearApiKey || Boolean(draft.apiKeyInput.trim());
+  };
+  syncKeyWarn();
   input.oninput = () => {
     draft.apiKeyInput = input.value;
+    syncKeyWarn();
   };
   row.append(input);
   if (editingId && meta.mode !== "none") {
@@ -349,5 +360,6 @@ export function buildApiKeyField(draft: DraftState, editingId: string | null): H
         : tr("支持明文、$ENV_VAR、${ENV_VAR} 或 !command。"),
     ),
   );
+  field.append(missingKeyWarn);
   return field;
 }
