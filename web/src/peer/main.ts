@@ -176,6 +176,7 @@ interface Entry extends GameEntryFields {
   file?: { name: string; size: number; mime: string; sha256?: string; w?: number; h?: number };
   parts?: ({ kind: "text"; text: string } | { kind: "file"; fileId: string; file: NonNullable<Entry["file"]> })[];
   via?: "pi";
+  recalledVia?: "pi";
   /** P2：会话内序号，同毫秒时当排序第二键。 */
   seq?: number;
   /** P3：引用。 */
@@ -2682,7 +2683,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   const mine = e.from.nodeId === myId();
   // 撤回（P3）：原气泡换成一整行灰条，原文不再显示（文件里还在，见 D299）。
   if (e.kind === "sys") return sysTip(e);
-  if (e.recalled) return renderRecallTip(mine, nameOf(e.from.nodeId, e.from.nickname), e.via);
+  if (e.recalled) return renderRecallTip(mine, nameOf(e.from.nodeId, e.from.nickname), e.recalledVia);
   // #994：这张分享卡的文件消息由卡片认领，不再单独画一个文件气泡。
   if (e.kind === "file" && claimedByShare(e.id, S.msgs)) return h("div", "share-file-claimed");
   const share = shareCardOf(e);

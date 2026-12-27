@@ -15,7 +15,7 @@ export function buildSessionRpcEnv(opts: {
   return {
     PI_WEB_ALLOW_FILE: opts.allowFile,
     PI_WEB_SESSION_ID: opts.id,
-    PI_WEB_STATE: stateDir(),
+    PI_WEB_GATE_STATE_DIR: stateDir(),
     PI_WEB_SETTINGS_FILE: path.join(agentDir(), "settings.json"),
     PI_WEB_WORKFLOW_FILE: workflowHintFile(opts.id),
     ...(opts.loopbackUrl && opts.loopbackToken

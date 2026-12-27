@@ -161,6 +161,7 @@ export interface Reaction {
  */
 export interface ViewEntry extends Entry {
   recalled?: boolean;
+  recalledVia?: "pi";
   reactions?: Reaction[];
   state?: "sending" | "delivered" | "failed";
   /** 还在排队时试过几次（送达到了就不带）。 */
@@ -322,7 +323,10 @@ export function foldEntries(
     }
     if (entry.kind === "recall" && entry.ref) {
       const target = byId.get(entry.ref);
-      if (target) target.recalled = true;
+      if (target) {
+        target.recalled = true;
+        if (entry.via === "pi") target.recalledVia = "pi";
+      }
     }
     if (entry.kind === "react" && entry.ref && entry.emoji) {
       const target = byId.get(entry.ref);

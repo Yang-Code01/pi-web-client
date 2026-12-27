@@ -38,10 +38,17 @@ export interface SearchHttpCtx {
 
 const VALID_KINDS = new Set<SearchKind>(["all", "text", "file", "mixed", "note", "sessionShare", "link"]);
 
-function parseTime(raw: string | null): number | undefined {
+function parseTime(raw: string | null, isEnd: boolean): number | undefined {
   if (!raw) return undefined;
   const n = Number(raw);
   if (Number.isFinite(n)) return n;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly;
+    return isEnd
+      ? new Date(Number(y), Number(m) - 1, Number(d), 23, 59, 59, 999).getTime()
+      : new Date(Number(y), Number(m) - 1, Number(d), 0, 0, 0, 0).getTime();
+  }
   const parsed = Date.parse(raw);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
@@ -91,8 +98,8 @@ export function handleSearchHttp(ctx: SearchHttpCtx, url: URL, res: http.ServerR
     from: url.searchParams.get("from") ?? "",
     peer: url.searchParams.get("peer") ?? "",
     direction: rawDir === "in" || rawDir === "out" ? rawDir : "all",
-    since: parseTime(url.searchParams.get("since")),
-    until: parseTime(url.searchParams.get("until")),
+    since: parseTime(url.searchParams.get("since"), false),
+    until: parseTime(url.searchParams.get("until"), true),
     limit: url.searchParams.get("limit") ? Number(url.searchParams.get("limit")) : undefined,
     offset: url.searchParams.get("offset") ? Number(url.searchParams.get("offset")) : undefined,
   };

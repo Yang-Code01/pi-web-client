@@ -525,7 +525,11 @@ html[data-ui="mac"] .pill.pi.ai-pill-solid,
   background: var(--panel);
   padding: 8px 10px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+}
+.ai-receipt-body > * {
+  min-width: 0;
 }
 .graytip.with-ai {
   display: flex;

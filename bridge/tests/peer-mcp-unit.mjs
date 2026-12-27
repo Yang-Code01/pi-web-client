@@ -257,7 +257,9 @@ test("双 peer 端到端：护栏、via 透传、凭据硬拒发、只读更新�
   assert.equal(updWrite.isError, true);
   assert.match(updWrite.content[0].text, /只读更新组/);
 
-  // 8. peer_friend rename / favorite 字段契约（name / on）
+  // 8. peer_friend rename / favorite 字段契约（name / on）及缺少 favorite 报错
+  const badFav = await callTool("peer_friend", { action: "favorite", peer: sb.nodeId });
+  assert.equal(badFav.isError, true);
   const fav = await callTool("peer_friend", { action: "favorite", peer: sb.nodeId, favorite: true });
   assert.notEqual(fav.isError, true);
   assert.equal(JSON.parse(fav.content[0].text.split("\n\n")[1]).contact.favorite, true);
@@ -270,9 +272,15 @@ test("双 peer 端到端：护栏、via 透传、凭据硬拒发、只读更新�
   assert.equal(relCred.isError, true);
   assert.match(relCred.content[0].text, /凭据硬拒发/);
 
-  // 10. 撤回消息带 via: "pi"，且搜索不再露原文
+  // 10. 撤回消息独立记录 recalledVia: "pi"，且搜索不再露原文
   const rec = await callTool("peer_message_action", { action: "recall", peer: sb.nodeId, id: sentId });
   assert.notEqual(rec.isError, true);
+  const afterRecMsgs = JSON.parse(
+    (await callTool("peer_messages", { peer: sb.nodeId })).content[0].text.split("\n\n")[1],
+  ).entries;
+  const recalledEntry = afterRecMsgs.find((e) => e.id === sentId);
+  assert.equal(recalledEntry.recalled, true);
+  assert.equal(recalledEntry.recalledVia, "pi");
   assert.equal(
     JSON.parse((await callTool("peer_search", { q: "预算 正式" })).content[0].text.split("\n\n")[1]).total,
     0,

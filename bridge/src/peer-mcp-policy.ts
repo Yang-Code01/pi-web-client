@@ -41,6 +41,12 @@ function isStickerAdd(lower: string, input: Record<string, unknown>): boolean {
 const asStr = (v: unknown): string => (typeof v === "string" ? v : "");
 const nonEmpty = (v: string | undefined, fallback: string): string => (v && v.length > 0 ? v : fallback);
 
+/** 剥离 Windows NTFS 备用数据流后缀（如 `auth.json::$DATA`）及尾部点/空格。 */
+function stripWinAds(seg: string): string {
+  const noStream = seg.includes(":") ? seg.slice(0, seg.indexOf(":")) : seg;
+  return noStream.replace(/[. ]+$/g, "");
+}
+
 /** 归一化路径（支持 Windows 盘符与 POSIX，折叠 `.` / `..`），杜绝 `/work2` 冒充 `/work`。 */
 export function normalizeAbsolutePath(raw: string): string {
   const text = raw.trim().replace(/\\/g, "/");
@@ -66,11 +72,12 @@ export function isInsideRoot(filePath: string, rootPath: string): boolean {
   return f === r || f.startsWith(r.endsWith("/") ? r : `${r}/`);
 }
 
-/** 命中明显凭据路径即返回拒绝理由（全模式硬拒发，置于 `auto` 短路之前；相对路径也照判）。 */
+/** 命中明显凭据路径即返回拒绝理由（全模式硬拒发，置于 `auto` 短路之前；兼容相对路径与 Windows 数据流）。 */
 export function matchCredentialReason(raw: string): string | null {
   const norm = normalizeAbsolutePath(raw) || raw.trim().replace(/\\/g, "/");
   if (!norm) return null;
-  const segs = norm.split("/").filter(Boolean);
+  const body = /^[a-zA-Z]:/.test(norm) ? norm.slice(2) : norm;
+  const segs = body.split("/").filter(Boolean).map(stripWinAds);
   const base = (segs[segs.length - 1] ?? "").toLowerCase();
   if (segs.some((s) => s.toLowerCase() === ".ssh")) return "路径位于 .ssh 密钥目录";
   if (base === "auth.json") return "命中 auth.json 认证凭据";
@@ -105,7 +112,7 @@ export function extractPeerFilePaths(toolName: string, input: Record<string, unk
 }
 
 function defaultWebStateDir(): string {
-  const envState = process.env.PI_WEB_STATE;
+  const envState = process.env.PI_WEB_GATE_STATE_DIR ?? process.env.PI_WEB_STATE;
   if (envState) return envState;
   if (process.platform === "win32") {
     return path.join(nonEmpty(process.env.LOCALAPPDATA, path.join(os.homedir(), "AppData", "Local")), "pi-web-client");
@@ -155,17 +162,42 @@ function credentialBlock(lower: string, input: Record<string, unknown>): PeerGat
   return null;
 }
 
-function formatDetail(input: Record<string, unknown>, action: string): string {
+function collectContentPreview(lower: string, input: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const files = extractPeerFilePaths(lower, input);
+  if (files.length) out.push(`文件：${files.join("、")}`);
+  const textParts: string[] = [];
+  if (typeof input.text === "string" && input.text) textParts.push(input.text);
+  if (Array.isArray(input.parts)) {
+    for (const p of input.parts) {
+      if (p && typeof p === "object" && (p as Record<string, unknown>).kind === "text") {
+        const t = asStr((p as Record<string, unknown>).text);
+        if (t) textParts.push(t);
+      }
+    }
+  }
+  const merged = textParts.join(" / ").replace(/\s+/g, " ").trim();
+  if (merged) out.push(`内容：${merged.slice(0, 240)}`);
+  return out;
+}
+
+function formatDetail(lower: string, input: Record<string, unknown>, action: string): string {
   const peers = Array.isArray(input.peers)
     ? input.peers
         .map((p) => asStr(p))
         .filter(Boolean)
         .join(", ")
     : "";
-  const target = asStr(input.peer) || asStr(input.group) || asStr(input.id) || (peers ? peers : "");
+  const target = asStr(input.peer) || asStr(input.group) || asStr(input.id) || peers;
   const sid = asStr(input.sessionId);
-  const file = asStr(input.path);
-  return [target && `接收方：${target}`, sid && `会话：${sid}`, action && `动作：${action}`, file && `路径：${file}`]
+  const name = asStr(input.name) || asStr(input.nickname);
+  return [
+    target && `接收方：${target}`,
+    sid && `会话：${sid}`,
+    action && `动作：${action}`,
+    name && `名称：${name}`,
+    ...collectContentPreview(lower, input),
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -209,7 +241,7 @@ export function peerGateDecision(
     return {
       kind: "confirm",
       why,
-      detail: formatDetail(input, asStr(input.action)) || JSON.stringify(input).slice(0, 300),
+      detail: formatDetail(lower, input, asStr(input.action)) || JSON.stringify(input).slice(0, 300),
     };
   }
   return { kind: "allow" };

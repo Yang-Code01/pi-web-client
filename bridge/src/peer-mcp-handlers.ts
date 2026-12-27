@@ -337,12 +337,15 @@ async function handleManageTool(name: string, args: PeerJson, fn: PeerFetchFn): 
   if (name === "peer_friend") {
     const action = str(args.action);
     const peer = str(args.peer);
+    if (action === "favorite" && typeof args.favorite !== "boolean") {
+      return fail("favorite 操作必须显式指定布尔值 favorite");
+    }
     await guardTarget(fn, peer, { allowGroup: false });
     const res = await postJson(fn, "/friend", {
       action,
       peer,
       ...(typeof args.nickname === "string" ? { name: args.nickname } : {}),
-      ...(args.favorite !== undefined ? { on: Boolean(args.favorite) } : {}),
+      ...(typeof args.favorite === "boolean" ? { on: args.favorite } : {}),
     });
     return ok(`关系操作 ${action} 已完成（AI 代办）。`, res);
   }

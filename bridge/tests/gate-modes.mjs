@@ -274,6 +274,32 @@ expect(
   { blocked: true, asked: false },
   "peer auto STILL hard-denies sticker add credential file",
 );
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: "C:\\work\\auth.json::$DATA" }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies Windows ADS auth.json::$DATA",
+);
+setMode("ask");
+expect(
+  await call("mcp__peer__peer_send_mixed", {
+    peer: "n1",
+    parts: [
+      { kind: "text", text: "请查收两份文件" },
+      { kind: "file", path: outsideFile },
+      { kind: "file", path: path.join(os.tmpdir(), "second-outside.txt") },
+    ],
+  }),
+  { blocked: true, asked: true },
+  "peer ask confirms mixed message with outside files",
+);
+expect(
+  {
+    blocked: !(asked[0]?.includes("second-outside.txt") && asked[0]?.includes("请查收两份文件")),
+    asked: false,
+  },
+  { blocked: false, asked: false },
+  "peer mixed confirm card lists ALL files and text preview",
+);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? "FAILED" : "PASS");
