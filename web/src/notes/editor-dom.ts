@@ -5,3 +5,12 @@ export function makeEl<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", 
   if (text) node.textContent = text;
   return node;
 }
+
+/** 事件目标是否在给出的浮层/正文范围之外（菜单、浮动条「点外部收起」共用）。 */
+export function isOutsideNodes(
+  target: EventTarget | null,
+  nodes: readonly (HTMLElement | null | undefined)[],
+): boolean {
+  if (!(target instanceof Node)) return false;
+  return !nodes.some((n) => n?.contains(target));
+}

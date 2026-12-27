@@ -7,13 +7,13 @@ import { appZoom, markSurface, mountOverlay } from "../modal.ts";
 import { tr } from "../i18n/index.ts";
 import { stickMenu } from "../menuplace.ts";
 import { slashCommands, type SlashCommand } from "./editor-blocks.ts";
-import { makeEl } from "./editor-dom.ts";
+import { isOutsideNodes, makeEl } from "./editor-dom.ts";
 
 export interface SlashMenuHost {
   insertBlock: (html: string) => void;
   onImage?: () => void;
   /** 菜单浮层挂在外面时，用来判断「焦点 / 点击是否离开了正文」。 */
-  body?: HTMLElement;
+  body: HTMLElement;
 }
 
 export class SlashMenu {
@@ -24,16 +24,12 @@ export class SlashMenu {
   private allItems: SlashCommand[] = [];
   private items: SlashCommand[] = [];
   private readonly onOutsideDown = (ev: MouseEvent): void => {
-    const t = ev.target;
-    if (!(t instanceof Node) || !this.pop) return;
-    if (this.pop.contains(t) || this.host.body?.contains(t)) return;
+    if (!this.pop || !isOutsideNodes(ev.target, [this.pop, this.host.body])) return;
     // 点到正文和菜单以外（其它面板、遮罩、标题栏）：收起菜单，别让它以 z-index 220 漂在上层面板上面。
     this.close();
   };
   private readonly onFocusIn = (ev: FocusEvent): void => {
-    const t = ev.target;
-    if (!this.pop || !(t instanceof Node)) return;
-    if (this.pop.contains(t) || this.host.body?.contains(t)) return;
+    if (!this.pop || !isOutsideNodes(ev.target, [this.pop, this.host.body])) return;
     this.close();
   };
 
@@ -125,7 +121,7 @@ export class SlashMenu {
   }
 
   handleKey(ev: KeyboardEvent): boolean {
-    if (!this.isOpen()) return false;
+    if (!this.isOpen() || ev.isComposing || ev.keyCode === 229) return false;
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
       const step = ev.key === "ArrowDown" ? 1 : -1;
