@@ -111,10 +111,11 @@ async function sendOne(
   sha256: string,
   fallback: string,
   online: Set<string>,
+  via?: "pi",
 ): Promise<ShareRecipient> {
   let fileEntryId: string | undefined;
   try {
-    const file = await peer.sendFile(target, snapshot, `${base}.jsonl`);
+    const file = await peer.sendFile(target, snapshot, `${base}.jsonl`, via);
     if (!file?.id) throw new Error("内网通没有返回文件 id");
     fileEntryId = file.id;
     const payload: SessionSharePayload = {
@@ -125,7 +126,7 @@ async function sendOne(
       file: { entryId: fileEntryId, name: `${base}.jsonl`, size: stats.bytes, sha256 },
       createdAt: Date.now(),
     };
-    const card = await peer.sendText(target, fallback, undefined, undefined, { sessionShare: payload });
+    const card = await peer.sendText(target, fallback, via, undefined, { sessionShare: payload });
     return {
       peer: target,
       status: online.has(target) ? "sent" : "queued",
@@ -172,9 +173,12 @@ export async function sendSessionShare(
   const fallback = sessionShareFallback(title, stats);
   const online = new Set((peer.view().status?.online ?? []).map((p) => p.nodeId));
   const sourceCwd = header.cwd ? header.cwd : where.cwd;
+  const via = body.via === "pi" ? "pi" : undefined;
   const recipients: ShareRecipient[] = [];
   for (const target of peers) {
-    recipients.push(await sendOne(peer, target, snapshot, base, title, sourceCwd, stats, sha256, fallback, online));
+    recipients.push(
+      await sendOne(peer, target, snapshot, base, title, sourceCwd, stats, sha256, fallback, online, via),
+    );
   }
   return { shareId, recipients };
 }

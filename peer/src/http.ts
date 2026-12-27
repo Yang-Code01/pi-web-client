@@ -23,7 +23,9 @@ import { isRepo } from "./repo.ts";
 import { CHUNK, SANDBOX_CSP, inlineType, isHtmlType, mimeOf, typeOf } from "./files.ts";
 import type { Files } from "./files.ts";
 import { listDir } from "./fsbrowse.ts";
-import { MAX_STICKER_BYTES, addSticker, listStickers, removeSticker, stickerCopy, stickerPath } from "./stickers.ts";
+import { handleStickersHttp } from "./stickers-http.ts";
+import { handleSearchHttp } from "./search.ts";
+import { viaFrom } from "./via.ts";
 import { afterWatermark, type History } from "./history.ts";
 import { REPLAY_DEFAULT, REPLAY_MAX, type Messages } from "./messages.ts";
 import { shareExtras } from "./message-extras.ts";
@@ -526,6 +528,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const body = await readBody(req).catch(() => ({}));
         const ids = Array.isArray(body?.members) ? body.members.map((x: unknown) => String(x)).filter(Boolean) : [];
         const id = String(body?.id ?? "");
+        const via = viaFrom(body).via;
         try {
           activity.touch();
           const action = String(body?.action ?? "");
@@ -535,14 +538,14 @@ export function createPeerServer(ctx: PeerContext): http.Server {
               group: messages.createGroup(String(body?.name ?? ""), ids, {
                 ...(id ? { id } : {}),
                 ...(body?.announceOnly === true ? { announceOnly: true } : {}),
-                // nodeId 的格式不在这里收紧（内网通其它地方也没要求 UUID）；是不是成员由 createGroup 校验（评审 #24）。
                 ...(typeof body?.publisher === "string" && body.publisher ? { publisher: body.publisher } : {}),
+                ...(via ? { via } : {}),
               }),
             });
           if (action === "rename")
-            return json(res, 200, { ok: true, group: messages.renameGroup(id, String(body?.name ?? "")) });
-          if (action === "invite") return json(res, 200, { ok: true, group: messages.inviteGroup(id, ids) });
-          if (action === "leave") return json(res, 200, { ok: true, group: messages.leaveGroup(id) });
+            return json(res, 200, { ok: true, group: messages.renameGroup(id, String(body?.name ?? ""), via) });
+          if (action === "invite") return json(res, 200, { ok: true, group: messages.inviteGroup(id, ids, via) });
+          if (action === "leave") return json(res, 200, { ok: true, group: messages.leaveGroup(id, via) });
           if (action === "rejoin") return json(res, 200, messages.rejoinGroup(id));
           if (action === "publisher") return json(res, 200, { ok: true, group: messages.claimPublisher(id) });
           return json(res, 400, { error: "action 只能是 create / rename / invite / leave / rejoin / publisher" });
@@ -556,7 +559,11 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         const body = await readBody(req).catch(() => ({}));
         try {
-          return json(res, 200, messages.pin(String(body?.peer ?? ""), String(body?.id ?? ""), body?.on !== false));
+          return json(
+            res,
+            200,
+            messages.pin(String(body?.peer ?? ""), String(body?.id ?? ""), body?.on !== false, viaFrom(body).via),
+          );
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -651,9 +658,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
 
       if (url.pathname === "/edit" && req.method === "POST") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        const { peer, id, patch } = editArgs(await readBody(req).catch(() => ({})));
+        const raw = await readBody(req).catch(() => ({}));
+        const { peer, id, patch } = editArgs(raw);
         try {
-          return json(res, 200, messages.edit(peer, id, patch));
+          return json(res, 200, messages.edit(peer, id, patch, viaFrom(raw).via));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -664,7 +672,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         const body = await readBody(req).catch(() => ({}));
         try {
-          return json(res, 200, messages.recall(String(body?.peer ?? ""), String(body?.id ?? "")));
+          return json(res, 200, messages.recall(String(body?.peer ?? ""), String(body?.id ?? ""), viaFrom(body).via));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -683,6 +691,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
               String(body?.id ?? ""),
               String(body?.emoji ?? ""),
               body?.on !== false,
+              viaFrom(body).via,
             ),
           );
         } catch (err) {
@@ -765,7 +774,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           return json(
             res,
             200,
-            messages.sendMixed(peerId, parts, normalizeReplyTo(body?.replyTo), { priority: body?.priority }),
+            messages.sendMixed(peerId, parts, normalizeReplyTo(body?.replyTo), {
+              priority: body?.priority,
+              ...viaFrom(body),
+            }),
           );
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
@@ -797,7 +809,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const body = await readBody(req).catch(() => ({}));
         try {
           activity.touch();
-          const result = messages.sendNote(String(body?.peer ?? ""), body?.note);
+          const result = messages.sendNote(String(body?.peer ?? ""), body?.note, viaFrom(body).via);
           return json(res, 200, result);
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
@@ -957,7 +969,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           const stat = fs.statSync(file);
           if (!stat.isFile()) return json(res, 400, { error: "这不是一个文件" });
           const name = String(body?.name ?? "") || path.basename(file);
-          return json(res, 200, await files.send(peerId, file, name));
+          return json(res, 200, await files.send(peerId, file, name, viaFrom(body)));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -988,50 +1000,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, 200, await files.send(peerId, tmp, name));
       }
 
-      // 「我的表情」：本机收藏的小图。列表 / 收藏（原始字节）/ 删除 / 取图 / 发给某人。
-      if (url.pathname === "/stickers" && req.method === "GET") {
-        if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        return json(res, 200, { ok: true, stickers: listStickers() });
-      }
-      if (url.pathname === "/stickers/add" && req.method === "POST") {
-        if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        const data = await readRaw(req, MAX_STICKER_BYTES).catch(() => null);
-        if (!data) return json(res, 413, { error: "表情太大了（上限 5 MB）" });
-        try {
-          return json(res, 200, { ok: true, sticker: addSticker(url.searchParams.get("name") ?? "表情.png", data) });
-        } catch (err) {
-          return json(res, 400, { error: (err as Error).message });
-        }
-      }
-      if (url.pathname === "/stickers/remove" && req.method === "POST") {
-        if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        const body = await readBody(req).catch(() => ({}));
-        return json(res, 200, { ok: removeSticker(String(body?.id ?? "")) });
-      }
-      if (url.pathname === "/stickers/raw" && req.method === "GET") {
-        if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        const file = stickerPath(url.searchParams.get("id") ?? "");
-        if (!file) return json(res, 404, { error: "没有这个表情" });
-        const stat = fs.statSync(file);
-        res.writeHead(200, {
-          "content-type": mimeOf(file),
-          "content-length": stat.size,
-          "cache-control": "private, max-age=86400",
-        });
-        return void fs.createReadStream(file).pipe(res);
-      }
-      if (url.pathname === "/stickers/send" && req.method === "POST") {
-        if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        const body = await readBody(req).catch(() => ({}));
-        const peerId = String(body?.peer ?? "");
-        if (!peerId) return json(res, 400, { error: "缺 peer" });
-        try {
-          const copy = stickerCopy(String(body?.id ?? ""));
-          return json(res, 200, await files.send(peerId, copy.path, copy.name));
-        } catch (err) {
-          return json(res, 400, { error: (err as Error).message });
-        }
-      }
+      if (await handleStickersHttp({ url, req, res, loopback, files, readBody })) return;
+      if (handleSearchHttp({ nodeId, history, groups, relations, discovery, files }, url, res, loopback)) return;
 
       if (url.pathname === "/files/retry-mixed" && req.method === "POST") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });

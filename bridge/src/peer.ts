@@ -786,8 +786,8 @@ export class PeerHost {
   }
 
   /** 发文件：只把**路径**交给 peer，字节由 peer 自己读盘（同机，省一次全量中转）。 */
-  sendFile(peer: string, file: string, name?: string): Promise<{ ok: boolean; id: string }> {
-    return this.request("POST", "/files/send", { peer, path: file, name });
+  sendFile(peer: string, file: string, name?: string, via?: "pi"): Promise<{ ok: boolean; id: string }> {
+    return this.request("POST", "/files/send", { peer, path: file, name, ...(via ? { via } : {}) });
   }
 
   /** 剪贴板里的图没有路径，只能把字节递过去。 */

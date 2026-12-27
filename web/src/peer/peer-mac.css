@@ -428,3 +428,108 @@ html[data-ui="mac"] .mobnav button.on {
   color: var(--accent);
   background: transparent;
 }
+
+/* 内网通 MCP（D639）：鹅卵石 AI 徽章与方案 C 连续操作折叠回执带 */
+.ai-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ai-pill-solid {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.ai-pebble {
+  display: inline-block;
+  flex: none;
+  color: var(--accent);
+  overflow: visible;
+}
+.ai-pebble-eye {
+  fill: var(--accent-ink);
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: ai-pebble-blink 4.8s var(--mac-ease) infinite;
+}
+.ai-pebble-dot {
+  transform-origin: center;
+  animation: ai-pebble-float 2.8s var(--mac-ease) infinite;
+}
+@keyframes ai-pebble-blink {
+  0%,
+  42%,
+  47%,
+  100% {
+    transform: scaleY(1);
+  }
+  44.5% {
+    transform: scaleY(0.14);
+  }
+}
+@keyframes ai-pebble-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-pebble-eye,
+  .ai-pebble-dot {
+    animation: none;
+  }
+}
+.ai-receipt-band {
+  margin: 6px 0;
+  border: 1px dashed color-mix(in srgb, var(--accent) 42%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  overflow: hidden;
+}
+.ai-receipt-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+.ai-receipt-head:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ai-receipt-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ai-receipt-sum,
+.ai-receipt-toggle {
+  font-size: 11px;
+  color: var(--dim);
+}
+.ai-receipt-body {
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--panel);
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+}
+.graytip.with-ai {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

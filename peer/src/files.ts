@@ -8,7 +8,9 @@ import type { PeerConfig } from "./config.ts";
 import { PROTO } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Entry, History, PeerIdentity } from "./history.ts";
-import { canWriteGroup, isGroupId, type GroupGate } from "./groups.ts";
+import { isGroupId, type GroupGate } from "./groups.ts";
+import { checkGroupFileRecv, checkGroupFileSend } from "./file-gate.ts";
+import { viaFrom, viaOf } from "./via.ts";
 import { uuidv7 } from "./ids.ts";
 import { imageSize, type ImageSize } from "./image.ts";
 import { validateMixedAttachmentSizes } from "./mixed-message.ts";
@@ -159,6 +161,7 @@ interface Waiting {
   mime: string;
   sha256: string;
   mixed?: boolean;
+  via?: "pi";
   part: string;
   received: number;
   at: number;
@@ -400,20 +403,12 @@ export class Files {
       if (check) return check;
       const thread = typeof body?.group === "string" && isGroupId(body.group) ? body.group : undefined;
       if (thread) {
-        const members = this.ctx.groupMembers?.(thread);
-        if (!members) return { status: 404, body: { error: "不认识这个群（或已退出）", retryable: false } };
-        if (!members.includes(from.nodeId)) return { status: 403, body: { error: "不是群成员", retryable: false } };
-        const gate = this.ctx.groupAnnounceOnly?.(thread);
-        // 成员校验已经在上一步 404 掉；这里只判写权限，规则与 messages / groups 共用（评审 #2/#21）。
-        if (
-          gate &&
-          !canWriteGroup(
-            { announceOnly: gate.announceOnly, publisher: gate.publisher, owner: gate.owner ?? "" },
-            from.nodeId,
-          )
-        ) {
-          return { status: 403, body: { error: "只读群：只有发布者能发消息", retryable: false } };
-        }
+        const denied = checkGroupFileRecv(
+          this.ctx.groupMembers?.(thread),
+          this.ctx.groupAnnounceOnly?.(thread),
+          from.nodeId,
+        );
+        if (denied) return { status: denied.status, body: { error: denied.error, retryable: false } };
       }
       if (this.ctx.cfg.pauseFiles) return { status: 503, body: { error: "我这边暂停收文件了", retryable: true } };
       const free = this.free();
@@ -444,6 +439,7 @@ export class Files {
         mime: mimeOf(name),
         sha256: String(body?.sha256 ?? ""),
         mixed: body?.mixed === true,
+        ...viaFrom(body),
         part,
         received: 0,
         at: Date.now(),
@@ -527,6 +523,7 @@ export class Files {
         from: waiting.thread && waiting.from ? waiting.from : { nodeId: waiting.peerId },
         to: waiting.thread ? { kind: "group", id: waiting.thread } : { kind: "node", id: this.ctx.nodeId },
         kind: "file",
+        ...(waiting.via ? { via: waiting.via } : {}),
         file: {
           name: path.basename(final),
           size: waiting.size,
@@ -593,17 +590,16 @@ export class Files {
     peerId: string,
     localPath: string,
     name: string,
-    options: { mixed?: boolean } = {},
+    options: { mixed?: boolean; via?: "pi" } = {},
   ): Promise<{ ok: true; id: string }> {
     const stat = fs.statSync(localPath);
     const id = uuidv7();
+    const via = viaOf(options.via);
     if (isSelfThread(this.ctx.nodeId, peerId)) {
-      // 自己那份不过网：复制进 out/ 并登记成已完成（见 self-files.ts）。
-      const args = { localPath, name, id, size: stat.size, mime: mimeOf(name) };
+      const args = { localPath, name, id, size: stat.size, mime: mimeOf(name), ...via };
       sendSelfFile(this.selfHost(), { ...args, card: !options.mixed });
       return { ok: true, id };
     }
-    // 自己发的也要能被「预览 / 打开」找到：索引里指向原路径（不是副本，用户挪了就是挪了）。
     this.stored[id] = { path: localPath, name, size: stat.size, mime: mimeOf(name) };
     saveFileIndex(this.stored, (message) => this.ctx.log(message));
     this.transfers.set(id, {
@@ -617,7 +613,7 @@ export class Files {
       status: "sending",
       at: Date.now(),
     });
-    void this.run(peerId, localPath, name, id, stat.size, options.mixed === true).catch((err: Error) => {
+    void this.run(peerId, localPath, name, id, stat.size, options.mixed === true, via.via).catch((err: Error) => {
       this.fail(id, err.message);
       this.ctx.log(`发 ${name} 失败：${err.message}`);
     });
@@ -706,22 +702,12 @@ export class Files {
     id: string,
     size: number,
     mixed = false,
+    via?: "pi",
   ): Promise<void> {
     const group = isGroupId(threadId);
     if (group) {
-      const gate = this.ctx.groupAnnounceOnly?.(threadId);
-      if (gate) {
-        // 与 messages.assertWritable 的口径对齐：先看名册，再判写权限（评审 #29）。
-        if (gate.members && !gate.members.includes(this.ctx.nodeId)) throw new Error("你不在这个群的名册里");
-        if (
-          !canWriteGroup(
-            { announceOnly: gate.announceOnly, publisher: gate.publisher, owner: gate.owner ?? "" },
-            this.ctx.nodeId,
-          )
-        ) {
-          throw new Error("这是只读的更新组：只有发布者能发文件");
-        }
-      }
+      const denied = checkGroupFileSend(this.ctx.groupAnnounceOnly?.(threadId), this.ctx.nodeId);
+      if (denied) throw new Error(denied);
     }
     const targets = group ? (this.ctx.groupMembers?.(threadId) ?? null) : [threadId];
     if (!targets) throw new Error("不在这个群里了");
@@ -740,7 +726,7 @@ export class Files {
         continue;
       }
       try {
-        endName = await this.push(peer, localPath, name, id, size, sha256, group ? threadId : undefined, mixed);
+        endName = await this.push(peer, localPath, name, id, size, sha256, group ? threadId : undefined, mixed, via);
         sent += 1;
       } catch (err) {
         if (!group) throw err;
@@ -774,6 +760,7 @@ export class Files {
         from: { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, port: this.ctx.cfg.port },
         to: group ? { kind: "group", id: threadId } : { kind: "node", id: threadId },
         kind: "file",
+        ...(via ? { via } : {}),
         file: { name: endName, size, mime, sha256, ...(dims ? { w: dims.w, h: dims.h } : {}) },
       });
     const transfer = this.transfers.get(id);
@@ -794,6 +781,7 @@ export class Files {
     sha256: string,
     group?: string,
     mixed = false,
+    via?: "pi",
   ): Promise<string> {
     const me = {
       nodeId: this.ctx.nodeId,
@@ -814,6 +802,7 @@ export class Files {
         from: me,
         ...(group ? { group } : {}),
         ...(mixed ? { mixed: true } : {}),
+        ...(via ? { via } : {}),
       }),
       signal: AbortSignal.timeout(8000),
     });

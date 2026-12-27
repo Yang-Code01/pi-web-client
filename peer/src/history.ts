@@ -400,7 +400,7 @@ export class History {
   /** 只读尾巴：2 GB 的对话文件也不该整份读进内存。 */
   read(nodeId: string, limit = 200): Entry[] {
     const file = this.file(nodeId);
-    let text = "";
+    let text: string;
     try {
       const size = fs.statSync(file).size;
       const start = Math.max(0, size - TAIL_BYTES);
@@ -433,6 +433,38 @@ export class History {
       if (tail[i].id === id) return tail[i];
     }
     return null;
+  }
+
+  /** 列出本机磁盘上全部对话 id（含 1:1、群与「自己」自聊）。 */
+  threadIds(): string[] {
+    try {
+      return fs
+        .readdirSync(statePath("history"))
+        .filter((f) => f.endsWith(".jsonl"))
+        .map((f) => f.slice(0, -".jsonl".length));
+    } catch {
+      return [];
+    }
+  }
+
+  /** 读取某个对话的完整 JSONL 历史（跨对话全量搜索专用，不受 200 KB 尾部窗口限制）。 */
+  readAll(nodeId: string): Entry[] {
+    let text: string;
+    try {
+      text = fs.readFileSync(this.file(nodeId), "utf8");
+    } catch {
+      return [];
+    }
+    const out: Entry[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        out.push(JSON.parse(line) as Entry);
+      } catch {
+        /* 跳过半行 */
+      }
+    }
+    return out;
   }
 
   /** 会话内下一个序号：只看尾巴，够用（消息只在会话里单调，不需要全局）。 */
@@ -475,7 +507,7 @@ export class History {
   }): ThreadSummary[] {
     const byId = new Map(input.online.map((peer) => [peer.nodeId, peer]));
     const byContact = new Map(input.contacts.map((contact) => [contact.nodeId, contact]));
-    let files: string[] = [];
+    let files: string[];
     try {
       files = fs.readdirSync(statePath("history")).filter((name) => name.endsWith(".jsonl"));
     } catch {

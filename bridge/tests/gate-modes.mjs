@@ -20,7 +20,12 @@ const tools = [
   { name: "mcp__db__drop_table", annotations: { destructiveHint: true } },
   { name: "todo_write" },
 ];
-approvalGate({ on: (ev, fn) => (handlers[ev] = fn), getAllTools: () => tools, registerTool: () => {} });
+const registered = [];
+approvalGate({
+  on: (ev, fn) => (handlers[ev] = fn),
+  getAllTools: () => tools,
+  registerTool: (t) => registered.push(t.name),
+});
 const asked = [];
 const ctx = {
   cwd: dir,
@@ -154,6 +159,91 @@ expect(
 expect(await call("bash", { command: "rm -rf x" }), { blocked: true, asked: true }, "ask: rm still asks");
 setMode("auto");
 expect(await call("bash", { command: "rm -rf x" }), { blocked: false, asked: false }, "auto: nothing asks");
+
+console.log("D639 peer MCP gate: old inline tools removed, 3 tiers + credential hard-deny");
+expect(
+  { blocked: registered.length > 0, asked: false },
+  { blocked: false, asked: false },
+  "old peer_find/history/send are no longer registered inline",
+);
+const insideFile = path.join(dir, "report.md");
+const outsideFile = path.join(os.tmpdir(), "desktop-outside.xlsx");
+const envCred = path.join(dir, ".env.local");
+setMode("readonly");
+expect(
+  await call("mcp__peer__peer_search", { q: "预算" }),
+  { blocked: false, asked: false },
+  "peer readonly allows read",
+);
+expect(
+  await call("mcp__peer__peer_send", { peer: "n1", text: "hi" }),
+  { blocked: true, asked: false },
+  "peer readonly blocks write",
+);
+setMode("ask");
+expect(
+  await call("mcp__peer__peer_send", { peer: "n1", text: "hi" }),
+  { blocked: false, asked: false },
+  "peer ask allows daily write",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: insideFile }),
+  { blocked: false, asked: false },
+  "peer ask allows inside cwd file",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: outsideFile }),
+  { blocked: true, asked: true },
+  "peer ask confirms outside file",
+);
+expect(
+  await call("mcp__peer__peer_friend", { action: "favorite", peer: "n1" }),
+  { blocked: false, asked: false },
+  "peer ask allows friend favorite",
+);
+expect(
+  await call("mcp__peer__peer_friend", { action: "remove", peer: "n1" }),
+  { blocked: true, asked: true },
+  "peer ask confirms friend remove",
+);
+expect(
+  await call("mcp__peer__peer_message_action", { action: "recall", peer: "n1", id: "m1" }),
+  { blocked: true, asked: true },
+  "peer ask confirms recall",
+);
+expect(
+  await call("mcp__peer__peer_group_manage", { action: "leave", id: "grp-1" }),
+  { blocked: true, asked: true },
+  "peer ask confirms group leave",
+);
+expect(
+  await call("mcp__peer__peer_send_session", { sessionId: "s1", peers: ["n1"] }),
+  { blocked: true, asked: true },
+  "peer ask confirms session share",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: envCred }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies .env.local",
+);
+setMode("strict");
+expect(await call("mcp__peer__peer_status", {}), { blocked: false, asked: false }, "peer strict allows read");
+expect(
+  await call("mcp__peer__peer_send", { peer: "n1", text: "hi" }),
+  { blocked: true, asked: true },
+  "peer strict confirms daily write",
+);
+setMode("auto");
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: outsideFile }),
+  { blocked: false, asked: false },
+  "peer auto allows outside normal file",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: envCred }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies .env.local",
+);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? "FAILED" : "PASS");

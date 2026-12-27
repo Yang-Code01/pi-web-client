@@ -131,7 +131,7 @@ function inferIntent(tool: string, cmd: string, out: string): string {
   if (tool === "bg_run") return tr("它想在后台跑一条命令");
   if (tool === "ask_user_question" || tool === "question" || tool === "questionnaire") return tr("它想问你一件事");
   if (tool === "lens_diagnostics") return tr("它想跑语言检查");
-  if (tool === "peer_send" || tool === "peer_find") return tr("它想在内网通里找人");
+  if (tool.startsWith("mcp__peer__") || tool === "peer_send" || tool === "peer_find") return tr("它想操作内网通");
   void out;
   return tr("它在用 {p1} 做一步操作", { p1: tool });
 }
