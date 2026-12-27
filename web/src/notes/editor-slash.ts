@@ -12,6 +12,8 @@ import { makeEl } from "./editor-dom.ts";
 export interface SlashMenuHost {
   insertBlock: (html: string) => void;
   onImage?: () => void;
+  /** 菜单浮层挂在外面时，用来判断「焦点 / 点击是否离开了正文」。 */
+  body?: HTMLElement;
 }
 
 export class SlashMenu {
@@ -21,6 +23,19 @@ export class SlashMenu {
   private query = "";
   private allItems: SlashCommand[] = [];
   private items: SlashCommand[] = [];
+  private readonly onOutsideDown = (ev: MouseEvent): void => {
+    const t = ev.target;
+    if (!(t instanceof Node) || !this.pop) return;
+    if (this.pop.contains(t) || this.host.body?.contains(t)) return;
+    // 点到正文和菜单以外（其它面板、遮罩、标题栏）：收起菜单，别让它以 z-index 220 漂在上层面板上面。
+    this.close();
+  };
+  private readonly onFocusIn = (ev: FocusEvent): void => {
+    const t = ev.target;
+    if (!this.pop || !(t instanceof Node)) return;
+    if (this.pop.contains(t) || this.host.body?.contains(t)) return;
+    this.close();
+  };
 
   constructor(host: SlashMenuHost) {
     this.host = host;
@@ -54,6 +69,8 @@ export class SlashMenu {
     mountOverlay(pop);
     stickMenu(pop, anchorRect, { gap: 6, scale: appZoom(), align: "start" });
     this.pop = pop;
+    document.addEventListener("mousedown", this.onOutsideDown, true);
+    document.addEventListener("focusin", this.onFocusIn);
   }
 
   private applyFilter(): void {
@@ -146,5 +163,7 @@ export class SlashMenu {
     this.pop?.remove();
     this.pop = null;
     this.query = "";
+    document.removeEventListener("mousedown", this.onOutsideDown, true);
+    document.removeEventListener("focusin", this.onFocusIn);
   }
 }

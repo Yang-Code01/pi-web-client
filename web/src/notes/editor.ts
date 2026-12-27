@@ -89,7 +89,11 @@ export class RichEditor {
     this.say = opts.say ?? (() => {});
     this.blocksOn = opts.enableBlocks ?? !this.tools;
     this.slash = this.blocksOn
-      ? new SlashMenu({ insertBlock: (html) => this.insertBlockHtml(html), onImage: opts.onInsertImage })
+      ? new SlashMenu({
+          insertBlock: (html) => this.insertBlockHtml(html),
+          onImage: opts.onInsertImage,
+          body: this.body,
+        })
       : null;
     this.floatBar = this.blocksOn
       ? new EditorFloatBar(this.body, {
