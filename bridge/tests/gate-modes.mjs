@@ -365,6 +365,37 @@ expect(
   { blocked: true, asked: false },
   "peer ask hard-denies credential on trimmed sticker action (add )",
 );
+// 目录联接 + `..` 绕过回归（junction 在 Windows 非管理员下也可用）
+const extParent = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-junc-parent-"));
+const extChild = path.join(extParent, "sub");
+const extSsh = path.join(extParent, ".ssh");
+fs.mkdirSync(extChild, { recursive: true });
+fs.mkdirSync(extSsh, { recursive: true });
+fs.writeFileSync(path.join(extParent, "leak.txt"), "leak");
+fs.writeFileSync(path.join(extSsh, "config"), "Host secret");
+const dirLink = path.join(dir, "dir-link");
+let juncOk = false;
+try {
+  fs.symlinkSync(extChild, dirLink, process.platform === "win32" ? "junction" : "dir");
+  juncOk = true;
+} catch {
+  /* skip if environment disallows directory links */
+}
+if (juncOk) {
+  setMode("ask");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: `${dirLink}/../leak.txt` }),
+    { blocked: true, asked: true },
+    "peer ask confirms dir-link/../leak.txt escaping root",
+  );
+  setMode("auto");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: `${dirLink}/../.ssh/config` }),
+    { blocked: true, asked: false },
+    "peer auto hard-denies dir-link/../.ssh/config via real segment resolution",
+  );
+}
+fs.rmSync(extParent, { recursive: true, force: true });
 fs.rmSync(realSecret, { force: true });
 fs.rmSync(realOutside, { force: true });
 

@@ -149,10 +149,29 @@ export type PeerGateOutcome =
   | { kind: "block"; reason: string }
   | { kind: "confirm"; why: string; detail: string };
 
-/** 尝试解析真实路径（跟随符号链接与目录联接）；不存在或不可达时返回 null。 */
+function splitAbsoluteBase(raw: string): { base: string; rest: string } | null {
+  const normalized = raw.trim().replace(/\\/g, "/");
+  const winDrive = /^([a-zA-Z]:)(\/.*)?$/.exec(normalized);
+  if (winDrive) return { base: `${winDrive[1]}\\`, rest: winDrive[2] ?? "" };
+  if (normalized.startsWith("/")) return { base: "/", rest: normalized };
+  return null;
+}
+
+/** 逐段解析真实路径：先跟随符号链接/目录联接再处理 `..`，防止 `link/../x` 被词法折叠绕过。 */
 export function realPathOrNull(raw: string): string | null {
+  const start = splitAbsoluteBase(raw);
+  if (!start) return null;
+  let cur = start.base;
   try {
-    return fs.realpathSync(raw);
+    for (const seg of start.rest.split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") {
+        cur = path.dirname(cur);
+        continue;
+      }
+      cur = fs.realpathSync(path.join(cur, seg));
+    }
+    return cur;
   } catch {
     return null;
   }
@@ -166,12 +185,19 @@ export function matchCredentialOrReal(raw: string): string | null {
   return real ? matchCredentialReason(real) : null;
 }
 
+function hasDotDotSegment(raw: string): boolean {
+  return raw
+    .replace(/\\/g, "/")
+    .split("/")
+    .some((s) => s === "..");
+}
+
 /** 判断目标路径（及存在时的 realpath）是否同时落在某个允许根目录内（同样对 root 取 realpath）。 */
 export function isInsideAnyRoot(filePath: string, roots: string[]): boolean {
   if (!normalizeAbsolutePath(filePath)) return false;
-  const candidates = [filePath];
   const real = realPathOrNull(filePath);
-  if (real) candidates.push(real);
+  if (!real && hasDotDotSegment(filePath)) return false;
+  const candidates = real ? [filePath, real] : [filePath];
   const rootCandidates = roots.flatMap((r) => {
     const rr = realPathOrNull(r);
     return rr && rr !== r ? [r, rr] : [r];

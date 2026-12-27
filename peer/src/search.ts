@@ -55,14 +55,24 @@ function parseTime(raw: string | null, isEnd: boolean): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function personName(ctx: SearchHttpCtx, id: string, fallback?: string): string {
+  const rel = ctx.relations.get(id);
+  if (rel?.nickname) return rel.nickname;
+  const live = ctx.discovery.byId(id);
+  if (live?.nickname) return live.nickname;
+  return fallback && fallback.length > 0 ? fallback : id.slice(0, 8);
+}
+
 function buildThreadName(ctx: SearchHttpCtx): (id: string) => string {
   return (id: string) => {
     if (id === ctx.nodeId) return "自己";
     if (isGroupId(id)) return ctx.groups.get(id)?.name ?? id;
-    const rel = ctx.relations.get(id);
-    if (rel?.nickname) return rel.nickname;
-    return ctx.discovery.byId(id)?.nickname ?? id.slice(0, 8);
+    return personName(ctx, id);
   };
+}
+
+function buildSenderName(ctx: SearchHttpCtx): (id: string, fallback?: string) => string {
+  return (id: string, fallback?: string) => personName(ctx, id, fallback);
 }
 
 function buildFileResolver(files: Files): SearchDeps["resolveFile"] {
@@ -114,6 +124,7 @@ export function handleSearchHttp(ctx: SearchHttpCtx, url: URL, res: http.ServerR
   const deps: SearchDeps = {
     meId: ctx.nodeId,
     threadName: buildThreadName(ctx),
+    senderName: buildSenderName(ctx),
     resolveFile: buildFileResolver(ctx.files),
   };
   const hits: SearchHit[] = [];

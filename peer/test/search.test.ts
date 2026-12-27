@@ -26,6 +26,7 @@ const msg = (id: string, over: Partial<Entry> = {}): Entry => ({
 const deps = (existsMap: Record<string, boolean> = {}): SearchDeps => ({
   meId: ME,
   threadName: (id) => ({ [ME]: "自己", [ZHANG]: "张三", [LISI]: "李四", [GRP]: "研发群" })[id] ?? id,
+  senderName: (id, fallback) => ({ [ME]: "我", [ZHANG]: "张三", [LISI]: "李四" })[id] ?? fallback ?? id.slice(0, 8),
   resolveFile: (fileId, fallback) => ({
     fileId,
     ...fallback,
@@ -131,4 +132,23 @@ test("searchEntries：分页与上限封顶 100", () => {
   const page2 = searchEntries([{ threadId: ZHANG, entries }], { q: "资料", limit: 30, offset: 100 }, deps());
   assert.equal(page2.hits.length, 20);
   assert.equal(page2.hasMore, false);
+});
+
+test("searchEntries：1:1 收到的文件只有 nodeId 时经 senderName 解析出昵称", () => {
+  const threads = [
+    {
+      threadId: ZHANG,
+      entries: [
+        msg("recv-file", {
+          at: 500,
+          from: { nodeId: ZHANG },
+          kind: "file",
+          file: { name: "设计稿.png", size: 1024, mime: "image/png" },
+        }),
+      ],
+    },
+  ];
+  const res = searchEntries(threads, { q: "设计稿" }, deps({ "recv-file": true }));
+  assert.equal(res.total, 1);
+  assert.equal(res.hits[0].from.nickname, "张三");
 });

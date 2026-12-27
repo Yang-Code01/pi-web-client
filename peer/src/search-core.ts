@@ -54,6 +54,7 @@ export interface SearchResult {
 export interface SearchDeps {
   meId: string;
   threadName: (threadId: string) => string;
+  senderName?: (nodeId: string, fallback?: string) => string;
   resolveFile: (fileId: string, fallback: { name: string; size: number; mime: string }) => SearchFileMeta;
 }
 
@@ -190,7 +191,10 @@ function toHit(
     thread: threadId,
     threadName,
     kind: e.kind,
-    from: { nodeId: e.from.nodeId, nickname: e.from.nickname ?? e.from.nodeId.slice(0, 8) },
+    from: {
+      nodeId: e.from.nodeId,
+      nickname: deps.senderName?.(e.from.nodeId, e.from.nickname) ?? e.from.nickname ?? e.from.nodeId.slice(0, 8),
+    },
     direction: dir,
     at: e.at,
     excerpt: excerptOf(e),
