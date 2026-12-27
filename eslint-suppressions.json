@@ -82,7 +82,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 46
+      "count": 44
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1

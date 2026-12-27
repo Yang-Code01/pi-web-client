@@ -40,12 +40,21 @@ export const SETTING_KEY = "web.askNudge";
 /** 与 bridge/ext/approval-gate.ts 的 ASK_TOOLS 一致；旧名字也要认（历史会话 / 旧扩展）。 */
 const ASK_TOOLS = /^(question|questionnaire|ask_user_question|ask_user)$/;
 
+interface BranchEntry {
+  message?: { role?: string; toolName?: string; content?: unknown };
+}
+
 export interface PendingQuestion {
   /** 模型最后那条回复的正文。 */
   text: string;
   /** 命中的问句附近，用来给提醒引用，也用来算去重摘要。 */
   snippet: string;
   hash: string;
+}
+
+function isAskResult(message: unknown): boolean {
+  const msg = message as BranchEntry["message"];
+  return msg?.role === "toolResult" && ASK_TOOLS.test(String(msg.toolName ?? ""));
 }
 
 function textOf(message: any): string {
@@ -149,7 +158,7 @@ export function pendingQuestion(branch: any[]): PendingQuestion | null {
   for (let i = start; i < branch.length; i += 1) {
     const msg = branch[i]?.type === "message" ? branch[i].message : null;
     if (!msg) continue;
-    if (msg.role === "toolResult" && ASK_TOOLS.test(String(msg.toolName ?? ""))) return null;
+    if (isAskResult(msg)) return null;
     if (msg.role === "assistant" && Array.isArray(msg.content)) {
       const asked = msg.content.some(
         (part: any) =>
@@ -206,17 +215,13 @@ export function nudgeEnabled(file = process.env.PI_WEB_SETTINGS_FILE): boolean {
 
 // ---- 第二道兜底：问卷引用了「正文里的详情」，正文却是空的 ----
 
-interface BranchEntry {
-  message?: { role?: string; toolName?: string; content?: unknown };
-}
-
 export const DETAIL_GUARD_MARK = "[网页客户端 · 问卷引用核对]";
 /**
  * 题干 / 选项里指向「正文」的说法。只认明确指向回复正文的，「详见文档」之类不算。
- * 「看正文」「文件正文里」多半指文件 / 消息的内容，不算（D639）。
+ * 「看正文」和「文件 / 帖子 / PR …的正文里」指的是那份内容，不算（D639）。
  */
 const DETAIL_REF =
-  /详情(?:在|见)|(?<!可)见正文|(?:见|看)(?:上文|上面|前文|回复|下文|下面)|如上(?:所述)?|上面(?:列|说|提|写)|上述|(?:回复|上文)(?:里|中)|(?<![件档息章篇页])正文(?:里|中)|\b(?:see|details?)\s+(?:above|below)|\bas (?:listed|described|shown) above/i;
+  /详情(?:在|见)|见正文|(?:见|看)(?:上文|上面|前文|回复|下文|下面)|如上(?:所述)?|上面(?:列|说|提|写)|上述|(?:回复|上文)(?:里|中)|(?<!(?:文件|附件|邮件|文档|网页|帖子|响应|请求|PR|issue)的?\s?)正文(?:里|中)|\b(?:see|details?)\s+(?:above|below)|\bas (?:listed|described|shown) above/i;
 /** 当前这条助手消息正文少于这个字数，就算「没写详情」。 */
 export const DETAIL_MIN_CHARS = 40;
 /** 本轮（最后一条用户消息之后）所有助手正文加起来到这个数，就当详情写在了前一步里。 */
@@ -264,14 +269,14 @@ export function danglingDetail(input: any, toolCallId: string | undefined, branc
   }
   let current: any = null;
   let turnChars = 0;
-  const hash = hashOf(ref);
-  // 同一段引用在本会话里拦过一次就放行：用户插一句「继续」也不重新算（D639）。
-  const blocked = `${DETAIL_GUARD_MARK}#${hash}`;
-  const seen = (branch as BranchEntry[]).some(
-    ({ message: msg }) =>
-      msg?.role === "toolResult" && ASK_TOOLS.test(String(msg.toolName ?? "")) && textOf(msg).includes(blocked),
+  // 同一份问卷在本会话里拦过一次就放行：用户插一句「继续」也不重新算。
+  // 按整份问卷算，不按命中的那几个字，否则别的问卷带同样短语会跟着放行（D639）。
+  const hash = hashOf(askTexts(input).join("\n"));
+  const blockedMarker = `${DETAIL_GUARD_MARK}#${hash}`;
+  const alreadyBlocked = (branch as BranchEntry[]).some(
+    ({ message: msg }) => isAskResult(msg) && textOf(msg).includes(blockedMarker),
   );
-  if (seen) return null;
+  if (alreadyBlocked) return null;
 
   for (let i = start; i < branch.length; i += 1) {
     const msg = branch[i]?.type === "message" ? branch[i].message : null;
