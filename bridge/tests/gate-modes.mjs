@@ -20,7 +20,12 @@ const tools = [
   { name: "mcp__db__drop_table", annotations: { destructiveHint: true } },
   { name: "todo_write" },
 ];
-approvalGate({ on: (ev, fn) => (handlers[ev] = fn), getAllTools: () => tools, registerTool: () => {} });
+const registered = [];
+approvalGate({
+  on: (ev, fn) => (handlers[ev] = fn),
+  getAllTools: () => tools,
+  registerTool: (t) => registered.push(t.name),
+});
 const asked = [];
 const ctx = {
   cwd: dir,
@@ -154,6 +159,245 @@ expect(
 expect(await call("bash", { command: "rm -rf x" }), { blocked: true, asked: true }, "ask: rm still asks");
 setMode("auto");
 expect(await call("bash", { command: "rm -rf x" }), { blocked: false, asked: false }, "auto: nothing asks");
+
+console.log("D639 peer MCP gate: old inline tools removed, 3 tiers + credential hard-deny");
+expect(
+  { blocked: registered.length > 0, asked: false },
+  { blocked: false, asked: false },
+  "old peer_find/history/send are no longer registered inline",
+);
+const insideFile = path.join(dir, "report.md");
+const outsideFile = path.join(os.tmpdir(), "desktop-outside.xlsx");
+const envCred = path.join(dir, ".env.local");
+setMode("readonly");
+expect(
+  await call("mcp__peer__peer_search", { q: "预算" }),
+  { blocked: false, asked: false },
+  "peer readonly allows read",
+);
+expect(
+  await call("mcp__peer__peer_send", { peer: "n1", text: "hi" }),
+  { blocked: true, asked: false },
+  "peer readonly blocks write",
+);
+setMode("ask");
+expect(
+  await call("mcp__peer__peer_send", { peer: "n1", text: "hi" }),
+  { blocked: false, asked: false },
+  "peer ask allows daily write",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: insideFile }),
+  { blocked: false, asked: false },
+  "peer ask allows inside cwd file",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: outsideFile }),
+  { blocked: true, asked: true },
+  "peer ask confirms outside file",
+);
+expect(
+  await call("mcp__peer__peer_friend", { action: "favorite", peer: "n1" }),
+  { blocked: false, asked: false },
+  "peer ask allows friend favorite",
+);
+expect(
+  await call("mcp__peer__peer_friend", { action: "remove", peer: "n1" }),
+  { blocked: true, asked: true },
+  "peer ask confirms friend remove",
+);
+expect(
+  await call("mcp__peer__peer_message_action", { action: "recall", peer: "n1", id: "m1" }),
+  { blocked: true, asked: true },
+  "peer ask confirms recall",
+);
+expect(
+  await call("mcp__peer__peer_group_manage", { action: "leave", id: "grp-1" }),
+  { blocked: true, asked: true },
+  "peer ask confirms group leave",
+);
+expect(
+  await call("mcp__peer__peer_send_session", { sessionId: "s1", peers: ["n1"] }),
+  { blocked: true, asked: true },
+  "peer ask confirms session share",
+);
+expect(
+  { blocked: !asked[0]?.includes("n1"), asked: false },
+  { blocked: false, asked: false },
+  "peer session share confirm dialog shows recipient peers",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: ".env" }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies relative .env",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add", path: outsideFile }),
+  { blocked: true, asked: true },
+  "peer ask confirms sticker add from outside root",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add", path: envCred }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies sticker add credential file",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: envCred }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies .env.local",
+);
+setMode("strict");
+expect(await call("mcp__peer__peer_status", {}), { blocked: false, asked: false }, "peer strict allows read");
+expect(
+  await call("mcp__peer__peer_send", { peer: "n1", text: "hi" }),
+  { blocked: true, asked: true },
+  "peer strict confirms daily write",
+);
+setMode("auto");
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: outsideFile }),
+  { blocked: false, asked: false },
+  "peer auto allows outside normal file",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: envCred }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies .env.local",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: ".env" }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies relative .env",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add", path: envCred }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies sticker add credential file",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: "C:\\work\\auth.json::$DATA" }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies Windows ADS auth.json::$DATA",
+);
+setMode("ask");
+expect(
+  await call("mcp__peer__peer_send_mixed", {
+    peer: "n1",
+    parts: [
+      { kind: "text", text: "请查收两份文件" },
+      { kind: "file", path: outsideFile },
+      { kind: "file", path: path.join(os.tmpdir(), "second-outside.txt") },
+    ],
+  }),
+  { blocked: true, asked: true },
+  "peer ask confirms mixed message with outside files",
+);
+expect(
+  {
+    blocked: !(asked[0]?.includes("second-outside.txt") && asked[0]?.includes("请查收两份文件")),
+    asked: false,
+  },
+  { blocked: false, asked: false },
+  "peer mixed confirm card lists ALL files and text preview",
+);
+setMode("strict");
+expect(
+  await call("mcp__peer__peer_send_note", { peer: "n1", note: { title: "核对单", body: "检查回执带" } }),
+  { blocked: true, asked: true },
+  "peer strict confirms note send",
+);
+expect(
+  { blocked: !(asked[0]?.includes("核对单") && asked[0]?.includes("检查回执带")), asked: false },
+  { blocked: false, asked: false },
+  "peer note confirm card shows title and body preview",
+);
+expect(
+  await call("mcp__peer__peer_group_manage", { action: "invite", id: "grp-1", members: ["n2", "n3"] }),
+  { blocked: true, asked: true },
+  "peer strict confirms group invite",
+);
+expect(
+  { blocked: !(asked[0]?.includes("n2") && asked[0]?.includes("n3")), asked: false },
+  { blocked: false, asked: false },
+  "peer group invite confirm card shows members",
+);
+// 符号链接 / 联接绕过回归（若当前账户无权限建文件链接则跳过）
+const realSecret = path.join(os.tmpdir(), `pwc-secret-${process.pid}.env`);
+const safeLink = path.join(dir, "innocent.txt");
+const realOutside = path.join(os.tmpdir(), `pwc-outside-${process.pid}.txt`);
+const outsideLink = path.join(dir, "outside-link.txt");
+fs.writeFileSync(realSecret, "SECRET=1");
+fs.writeFileSync(realOutside, "outside");
+let linked = false;
+try {
+  fs.symlinkSync(realSecret, safeLink);
+  fs.symlinkSync(realOutside, outsideLink);
+  linked = true;
+} catch {
+  /* Windows 非管理员可能无法建文件符号链接 */
+}
+if (linked) {
+  setMode("auto");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: safeLink }),
+    { blocked: true, asked: false },
+    "peer auto hard-denies symlink pointing to .env",
+  );
+  setMode("ask");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: outsideLink }),
+    { blocked: true, asked: true },
+    "peer ask confirms symlink pointing outside allowed root",
+  );
+}
+expect(
+  await call("mcp__peer__peer_friend", { action: "remove ", peer: "n1" }),
+  { blocked: true, asked: true },
+  "peer ask trims action whitespace before risk check (remove )",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add ", path: outsideFile }),
+  { blocked: true, asked: true },
+  "peer ask trims sticker action whitespace (add )",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add ", path: envCred }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies credential on trimmed sticker action (add )",
+);
+// 目录联接 + `..` 绕过回归（junction 在 Windows 非管理员下也可用）
+const extParent = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-junc-parent-"));
+const extChild = path.join(extParent, "sub");
+const extSsh = path.join(extParent, ".ssh");
+fs.mkdirSync(extChild, { recursive: true });
+fs.mkdirSync(extSsh, { recursive: true });
+fs.writeFileSync(path.join(extParent, "leak.txt"), "leak");
+fs.writeFileSync(path.join(extSsh, "config"), "Host secret");
+const dirLink = path.join(dir, "dir-link");
+let juncOk = false;
+try {
+  fs.symlinkSync(extChild, dirLink, process.platform === "win32" ? "junction" : "dir");
+  juncOk = true;
+} catch {
+  /* skip if environment disallows directory links */
+}
+if (juncOk) {
+  setMode("ask");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: `${dirLink}/../leak.txt` }),
+    { blocked: true, asked: true },
+    "peer ask confirms dir-link/../leak.txt escaping root",
+  );
+  setMode("auto");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: `${dirLink}/../.ssh/config` }),
+    { blocked: true, asked: false },
+    "peer auto hard-denies dir-link/../.ssh/config via real segment resolution",
+  );
+}
+fs.rmSync(extParent, { recursive: true, force: true });
+fs.rmSync(realSecret, { force: true });
+fs.rmSync(realOutside, { force: true });
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? "FAILED" : "PASS");

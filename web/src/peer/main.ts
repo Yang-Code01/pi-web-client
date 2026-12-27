@@ -22,6 +22,7 @@ import { splitMixedComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, reportPeerRead, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
+import { aiBadge, aiThreadBadge, appendStreamEntries, renderRecallTip, renderSysTip } from "./ai-badge.ts";
 import { paintNav } from "./nav-rail.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
@@ -175,6 +176,8 @@ interface Entry extends GameEntryFields {
   file?: { name: string; size: number; mime: string; sha256?: string; w?: number; h?: number };
   parts?: ({ kind: "text"; text: string } | { kind: "file"; fileId: string; file: NonNullable<Entry["file"]> })[];
   via?: "pi";
+  recalledVia?: "pi";
+  editedVia?: "pi";
   /** P2：会话内序号，同毫秒时当排序第二键。 */
   seq?: number;
   /** P3：引用。 */
@@ -1436,7 +1439,7 @@ function threadRow(t: Thread): HTMLElement {
   // 变体 A：名字后面一个小胶囊，跟「pi」那个 pill 同一套，只是换成强调色。
   if (t.nodeId === myId()) name.append(h("span", "pill self", tr("自己")));
   if (t.pinned) name.append(ic("pin", "pin"));
-  if (t.last?.via === "pi") name.append(h("span", "pill pi", "pi"));
+  if (t.last?.via === "pi") name.append(aiThreadBadge());
   const sub = h("div", "s");
   // 正在传的时候这一行说进度：文件不走 outbox，`last` 要等传完才变成那张卡片，
   // 不然传输的几分钟里这一行一直是上一句旧话，看着像什么都没发生。
@@ -1809,33 +1812,34 @@ function renderChat(): void {
   watchStreamBottom(stream, (atBottom) => {
     stickBottom = atBottom;
   });
-  let lastDay = "";
   const q = S.search?.q.trim().toLowerCase() ?? "";
   const hits: HTMLElement[] = [];
-  // D351：每次轮询 / 发送都整段重画消息流。入场动画只给「这次才出现的」那几条，
-  // 不然每发一条，屏幕上所有气泡都跟着弹一下。换会话后第一次画不算新。
   const firstPaint = shownThread !== t.nodeId;
   if (firstPaint) {
     shownIds.clear();
     shownThread = t.nodeId;
   }
-  for (const e of streamEntries(S.msgs)) {
-    // 话题里的回复不进主消息流（Teams 的做法）：话题第一条下面挂「N 条回复」，点开在右边看。
-    if (inTopic(e)) continue;
-    const day = dayLabel(e.at);
-    if (day !== lastDay) {
-      stream.append(h("div", "day", day));
-      lastDay = day;
-    }
-    const node = entryNode(e, t, false, readonly);
-    if (!firstPaint && !shownIds.has(e.id)) node.classList.add("fresh");
-    shownIds.add(e.id);
-    if (q && !e.recalled && searchText(e).toLowerCase().includes(q)) {
-      node.classList.add("hit");
-      hits.push(node);
-    }
-    stream.append(node);
-  }
+  const visible = streamEntries(S.msgs).filter(
+    (e) => !inTopic(e) && !(e.kind === "file" && claimedByShare(e.id, S.msgs)),
+  );
+  appendStreamEntries(stream, visible, {
+    groupable: !q && !S.picked,
+    isFoldable: (e) => e.from.nodeId === myId() && e.via === "pi",
+    expanded: expandedAiBands,
+    dayOf: dayLabel,
+    renderOne: (e) => {
+      const node = entryNode(e, t, false, readonly);
+      if (!firstPaint && !shownIds.has(e.id)) node.classList.add("fresh");
+      shownIds.add(e.id);
+      return node;
+    },
+    onMatch: (e, node) => {
+      if (q && !e.recalled && searchText(e).toLowerCase().includes(q)) {
+        node.classList.add("hit");
+        hits.push(node);
+      }
+    },
+  });
   // 正在传的文件：历史里还没有它（peer 传完才写卡片），就按 /transfers 补在最后一条后面。
   // 多选转发时不画：那一屏是「挑一条历史」，一条还在传的东西挑不了。
   const sending = S.picked ? [] : liveTransfers(t.nodeId);
@@ -2426,6 +2430,11 @@ async function removeUpload(up: UploadRow): Promise<void> {
   }
 }
 
+function expandAiBandFor(node: HTMLElement): void {
+  const bandBody = node.closest<HTMLElement>(".ai-receipt-body[hidden]");
+  bandBody?.previousElementSibling?.dispatchEvent(new MouseEvent("click"));
+}
+
 function locate(id: string): void {
   closeLayer();
   const node = mainEl.querySelector<HTMLElement>(`.msg[data-id="${id}"]`);
@@ -2440,6 +2449,7 @@ function locate(id: string): void {
     });
     return;
   }
+  expandAiBandFor(node);
   stickBottom = false;
   node.scrollIntoView({ block: "center" });
   node.classList.add("flash");
@@ -2652,6 +2662,7 @@ function sendStateMeta(e: Entry): (HTMLElement | SVGSVGElement)[] {
 /** 消息流里已经画过的消息 id（只记当前会话），用来判断谁是新来的、该放入场动画。 */
 let shownThread = "";
 const shownIds = new Set<string>();
+const expandedAiBands = new Set<string>();
 
 /**
  * 混合消息的排版交给 `mixed-card.ts`（一体卡 / 摘要两种外观，用户 2026-12-02 ④）：
@@ -2676,13 +2687,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   const mine = e.from.nodeId === myId();
   // 撤回（P3）：原气泡换成一整行灰条，原文不再显示（文件里还在，见 D299）。
   if (e.kind === "sys") return sysTip(e);
-  if (e.recalled) {
-    return h(
-      "div",
-      "graytip",
-      mine ? tr("你撤回了一条消息") : tr("{p1} 撤回了一条消息", { p1: nameOf(e.from.nodeId, e.from.nickname) }),
-    );
-  }
+  if (e.recalled) return renderRecallTip(mine, nameOf(e.from.nodeId, e.from.nickname), e.recalledVia);
   // #994：这张分享卡的文件消息由卡片认领，不再单独画一个文件气泡。
   if (e.kind === "file" && claimedByShare(e.id, S.msgs)) return h("div", "share-file-claimed");
   const share = shareCardOf(e);
@@ -2753,9 +2758,10 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     box.append(bub);
   }
   const meta = h("div", "tm");
-  if (e.via === "pi") meta.append(h("span", "pill pi", tr("pi 代发")));
+  if (e.via === "pi") meta.append(aiBadge("send"));
   meta.append(h("span", "", clock(e.at)));
   if (e.edited) meta.append(h("span", "edited", tr("已编辑")));
+  if (e.editedVia === "pi") meta.append(aiBadge("act"));
   if (mine) meta.append(...readStateMeta(e, t));
   const rx = ro ? null : reactionRow(e, t);
   if (rx) box.append(rx);
@@ -2829,8 +2835,10 @@ function quoteBlock(ref: { id: string; from: string; excerpt: string }): HTMLEle
   box.addEventListener("click", (ev) => {
     ev.stopPropagation();
     const node = mainEl.querySelector<HTMLElement>(`.msg[data-id="${ref.id}"]`);
-    if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
-    else toast(tr("原消息不在这段历史里"));
+    if (node) {
+      expandAiBandFor(node);
+      node.scrollIntoView({ block: "center", behavior: "smooth" });
+    } else toast(tr("原消息不在这段历史里"));
   });
   return box;
 }
@@ -3197,17 +3205,7 @@ function groupOnline(t: Thread): number {
 
 /** 群灰条：「甲 创建了群聊」「乙 把群名改成 …」「甲 邀请 丙、丁 加入」「丙 退出了群聊」。 */
 function sysTip(e: Entry): HTMLElement {
-  const info = e.sys;
-  // sys.actor 是写入时的名字；from 才是做这件事的人 —— 先按 nodeId 走备注，查不到再用当时的名字。
-  const actor = info ? nameOf(e.from.nodeId, info.actor) : "";
-  const names = (info?.names ?? []).join(tr("、"));
-  let text = "";
-  if (info?.op === "create") text = tr("{p1} 创建了群聊「{p2}」", { p1: actor, p2: info.name ?? "" });
-  else if (info?.op === "rename") text = tr("{p1} 把群名改成「{p2}」", { p1: actor, p2: info.name ?? "" });
-  else if (info?.op === "invite") text = tr("{p1} 邀请 {p2} 加入了群聊", { p1: actor, p2: names });
-  else if (info?.op === "leave") text = tr("{p1} 退出了群聊", { p1: names || actor });
-  else if (info?.op === "publisher") text = tr("{p1} 成了新的发布者，之后的更新公告由它发", { p1: names || actor });
-  return h("div", "graytip", text || e.text || "");
+  return renderSysTip(e.sys, e.text, e.sys ? nameOf(e.from.nodeId, e.sys.actor) : "", e.via);
 }
 function leftBar(t: Thread): HTMLElement {
   const bar = h("div", "compose leftbar");

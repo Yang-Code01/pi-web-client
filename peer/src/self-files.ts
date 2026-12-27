@@ -30,6 +30,7 @@ export interface FileCard {
   from: { nodeId: string; nickname: string; port: number };
   to: { kind: "node" | "group"; id: string };
   kind: "file";
+  via?: "pi";
   file: { name: string; size: number; mime: string; w?: number; h?: number };
 }
 
@@ -79,7 +80,7 @@ function fileMeta(
  * 给自己发一个文件。`card` 为真时顺带记一张文件卡片（混合消息的附件不记：
  * 卡片由那条消息本体带着）。
  */
-export function sendSelfFile(host: SelfFileHost, args: SelfFileArgs & { card: boolean }): void {
+export function sendSelfFile(host: SelfFileHost, args: SelfFileArgs & { card: boolean; via?: "pi" }): void {
   const stored = keepCopy(host, args);
   if (!args.card) return;
   host.card(host.nodeId, {
@@ -88,6 +89,7 @@ export function sendSelfFile(host: SelfFileHost, args: SelfFileArgs & { card: bo
     from: { nodeId: host.nodeId, nickname: host.nickname, port: host.port },
     to: { kind: "node", id: host.nodeId },
     kind: "file",
+    ...(args.via === "pi" ? { via: "pi" } : {}),
     file: fileMeta(args.name, args.size, stored),
   });
 }

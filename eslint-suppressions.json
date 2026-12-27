@@ -24,33 +24,24 @@
   },
   "bridge/ext/approval-gate.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 6
     },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 14
-    },
-    "@typescript-eslint/no-unsafe-call": {
       "count": 8
     },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 51
+    "@typescript-eslint/no-unsafe-call": {
+      "count": 7
     },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 3
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 26
     },
     "@typescript-eslint/require-await": {
       "count": 1
     },
     "complexity": {
-      "count": 1
-    },
-    "no-useless-assignment": {
-      "count": 1
-    },
-    "preserve-caught-error": {
       "count": 1
     }
   },
@@ -2419,9 +2410,6 @@
     },
     "complexity": {
       "count": 3
-    },
-    "max-lines-per-function": {
-      "count": 1
     }
   },
   "peer/src/fsbrowse.ts": {
@@ -2446,9 +2434,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "no-useless-assignment": {
-      "count": 2
     }
   },
   "peer/src/http.ts": {
@@ -2465,13 +2450,13 @@
       "count": 10
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 28
+      "count": 27
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 98
+      "count": 95
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 5
@@ -2536,7 +2521,7 @@
       "count": 79
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 2
@@ -4054,7 +4039,7 @@
       "count": 22
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3
@@ -4063,7 +4048,7 @@
       "count": 5
     },
     "complexity": {
-      "count": 17
+      "count": 16
     },
     "max-lines": {
       "count": 1

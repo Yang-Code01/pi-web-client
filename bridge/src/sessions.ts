@@ -4,6 +4,7 @@ import { countRunning } from "./runningcount.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
+import { buildSessionRpcEnv } from "./session-env.ts";
 import { takeLockOrWait } from "./adopt-retry.ts";
 import { brainLink } from "./brainlink.ts";
 import {
@@ -53,11 +54,10 @@ import { lessonFile } from "./lessons.ts";
 import { webHintArgs } from "./delivery.ts";
 import { e2eMcpInfo } from "./e2e/mcp.ts";
 import { forgetSession } from "./artifacts.ts";
-import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
+import { clearWorkflowHint, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
 import { gitCredEnv } from "./github-accounts.ts";
 import {
-  agentDir,
   ensureDir,
   quarantineStateFile,
   scratchCwd,
@@ -1704,19 +1704,13 @@ export class Session extends EventEmitter {
       sessionId: id,
       link: brainLink(),
       logPath: statePath("logs", `${id}.log`),
-      env: {
-        PI_WEB_ALLOW_FILE: allowFile(id),
-        // #357：plan-nudge 扩展读这份全局设置看开关；桥和子进程对 agentDir 的认定以桥为准。
-        PI_WEB_SETTINGS_FILE: path.join(agentDir(), "settings.json"),
-        // 工作流页签写的「当前在哪一步」；扩展每轮重读，不靠 prompt 携带。
-        PI_WEB_WORKFLOW_FILE: workflowHintFile(id),
-        // The ask-user / preview extensions post here instead of opening a dialog (see PLAN-ask.md).
-        ...(this.loopbackUrl ? { PI_WEB_LOOPBACK: this.loopbackUrl, PI_WEB_LOOPBACK_TOKEN: this.loopbackToken } : {}),
-        // GitHub 通道：PATH 前面插一个只装着 `gh` 壳的目录 —— 模型照旧敲 `gh pr create`，壳去问桥
-        // 「这个会话是谁」，于是账号由会话决定，而不是机器上的 active 账号。只影响桥起的 pi 子进程，
-        // 用户的登录 shell 里没有这一层。
-        ...githubPathEnv(),
-      },
+      env: buildSessionRpcEnv({
+        id,
+        allowFile: allowFile(id),
+        loopbackUrl: this.loopbackUrl ?? undefined,
+        loopbackToken: this.loopbackToken ?? undefined,
+        extra: githubPathEnv(),
+      }),
     });
 
     this.wireRpc(this.rpc, id);

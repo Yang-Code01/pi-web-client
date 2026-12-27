@@ -8,8 +8,8 @@ import type { Entry, ViewEntry } from "./history.ts";
  * 这里只有两个类型（`import type` 会被擦掉）和一段纯逻辑。
  */
 export function applyEdit(
-  target: Pick<ViewEntry, "text" | "parts" | "file" | "note" | "edited">,
-  edit: Pick<Entry, "text" | "parts" | "name" | "note">,
+  target: Pick<ViewEntry, "text" | "parts" | "file" | "note" | "edited" | "editedVia">,
+  edit: Pick<Entry, "text" | "parts" | "name" | "note" | "via">,
 ): void {
   if (typeof edit.text === "string") target.text = edit.text;
   if (Array.isArray(edit.parts)) target.parts = edit.parts;
@@ -17,4 +17,6 @@ export function applyEdit(
   if (typeof edit.name === "string" && target.file) target.file = { ...target.file, name: edit.name };
   if (edit.note) target.note = edit.note;
   target.edited = true;
+  if (edit.via === "pi") target.editedVia = "pi";
+  else delete target.editedVia;
 }

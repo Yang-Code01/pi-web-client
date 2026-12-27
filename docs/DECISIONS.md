@@ -12464,3 +12464,26 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么。** 这些词后面的「正文」指那份东西的内容，不是回复正文；按词排除，不按单字，免得「本条消息正文里」跟着漏掉。放行范围扩到整个会话后，只按命中处的几个字算会让别的问卷跟着放行。
 
 **代价。** 真在回复正文里写详情、问卷只说「看正文」的会漏拦；漏拦只是少一次提醒，误拦则让问卷发不出去。
+
+## D640 内网通 MCP：迁入 bridge `/mcp/peer`（默认开）、23 颗读写分离工具、三档审批与凭据硬拒发、全写路径 `via: "pi"`
+
+**问题。** 此前 `bridge/ext/approval-gate.ts` 里只常驻挂着 `peer_find` / `peer_history` / `peer_send` 三个工具：只能找人、看单对话历史、发纯文字，无法发文件、发图文混合、建群/拉人/退群、编辑/撤回/回应/固定、管理好友与表情、发送记录包/会话分享，更没有跨对话搜索（「找别人发给我的某个资料」）。用户希望在 pi 聊天里完成内网通的全部日常协作，同时避免污染每轮 prompt、避免误发或外传本机凭据文件。
+
+**决定。**
+
+1. **宿主与迁移（对齐 `e2e` / `ssh` 范式，但默认开启）**：在 `bridge` 新增回环 Streamable HTTP 端点 `/mcp/peer`（一次性 token 文件 `peer-mcp-token`，权限 `0600`），启动时自动登记进 `~/.pi/agent/mcp.json`（服务名 `peer`、工具名 `mcp__peer__*`、`exposure: "deferred"`、**默认 enabled**，撞名不覆盖、`!stateDirIsDefault() && !process.env.PI_AGENT_DIR` 时跳过）。同时移除 `approval-gate.ts` 中常驻的旧 `peer_find` / `peer_history` / `peer_send` 三工具，保留单一真相源。之所以挂 bridge 而不是 peer：复用现有 token/回环/登记机制，也能直接调桥侧能力（如会话分享）；之所以默认开启（区别于 `ssh` 的默认关）：用于替代原有默认可用的 3 个工具，开箱即用，且已通过 `deferred` 与三档门禁控制成本和风险。
+2. **范围与 23 颗读写分离工具（11 读 + 12 写）**：覆盖完整日常协作面，排除语音通话（`/call/*`）、游戏/牌桌/TK27/铁幕黄昏、局域网市场（`/market/*`）、模型配置分享（`providerShare`，含明文 key）、头像上传/删除、修改全局配置（`/config`）、更新组 `publisher` 切换与 `acceptSessionShare`（fork 新会话留界面）。
+   - 只读（11 颗，全部标 `readOnlyHint: true`）：`peer_status`、`peer_find`、`peer_contacts`、`peer_ignored`、`peer_threads`、`peer_messages`、`peer_search`、`peer_groups`、`peer_files`、`peer_stickers`、`peer_preview_session`。
+   - 写（12 颗，不标 `readOnlyHint`）：`peer_discover_add`、`peer_friend`、`peer_ignored_clear`、`peer_send`、`peer_send_mixed`、`peer_send_file`、`peer_send_note`、`peer_send_session`、`peer_message_action`（含 `edit`/`recall`/`react`/`pin`/`retry`/`retry_mixed`）、`peer_thread_state`（`read`/`pin`/`mute`/`draft`）、`peer_group_manage`（`create`/`rename`/`invite`/`leave`/`rejoin`）、`peer_sticker_manage`（`send`/`add`/`remove`）。
+3. **三档审批分级 + 凭据硬拒发**：
+   - **读**：四模式（`readonly` / `strict` / `ask` / `auto`）全放行。
+   - **日常写**：`readonly` 拦，`ask` / `auto` 直发，`strict` 弹窗确认。
+   - **高风险写**（`peer_friend: remove`、`peer_ignored_clear`、`peer_message_action: recall`、`peer_group_manage: leave`、`peer_sticker_manage: remove`、`peer_send_session`，以及含**工作区 / `inbox` / `out` / 网页上传暂存区以外路径**的 `peer_send_file` / `peer_send_mixed`）：`readonly` 拦，`ask` 与 `strict` 弹窗确认，`auto` 放行。
+   - **凭据硬拒发**（所有模式一律拦截，含 `auto`，在审批短路前判定）：命中 `.ssh/`、`auth.json`、`.env`、`*.pem`、`*.key`、`*credential*`、`*-mcp-token` 等明显凭据路径时直接拒绝，提示用户在界面手动拖放。
+4. **目标与边界护栏**：写工具强制传精确 `nodeId` / `groupId`（拒按昵称猜人，防重名误发）；拒写 `announceOnly` 只读更新组与已退出群；允许发给非好友（D300）与「自己」（D540）；回执明确区分「已送达 / 离线排队 outbox / 失败」，`edit` / `recall` 提示离线或旧端可能仅本机生效。
+5. **跨对话搜索归 `peer` 拥有**：`peer` 新增回环 `GET /search`，全量扫 1:1 / 群 / 自聊历史 JSONL（基于折叠后最新文本，含编辑后内容、忽略撤回原文），做不区分大小写的多词 AND 子串匹配，支持类型 / 发送者 / 对话 / 方向 / 时间过滤与分页（默认 30、上限 100），只返回摘要、`fileId` 与本机路径元信息（看正文由 AI 调 `read`）；bridge 只透传，不跨进程读 peer 盘上格式。
+6. **全写路径扩展 `via?: "pi"`**：将现有仅在纯文字 `send()` 上的可选字段 `via?: "pi"` 扩展到 `mixed` / `file` / `note` / `sticker` / 群 `sys` 灰条 / `edit` / `recall` / `react` / `pin`，不升协议主版本号（旧端忽略未知字段）；界面文案统一为发送类「**AI 代发**」、变更与群操作类「**AI 代办**」，采用方案 C（连续 AI 操作收进可展开的回执折叠带）搭配鹅卵石小精灵状态动画（尊重 `prefers-reduced-motion`）。
+
+**代价 / 可改。** 迁移后旧工具名 `peer_find` / `peer_history` / `peer_send` 改为 `mcp__peer__peer_*`（相关提示词与用例需同步更新）；`peer /search` 初期全量扫 JSONL，单机历史极大时再考虑增量索引；`peer` 独跑（无 bridge）时仍不直接提供 MCP 端点；`via: "pi"` 对旧端不显示徽章但不影响收发。
+
+**验证。** `peer/test/search.test.ts`、`bridge/tests/peer-mcp-unit.mjs`、`bridge/tests/gate-modes.mjs`、根 `npm run typecheck` 及三端构建通过。

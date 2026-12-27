@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { statePath } from "./config.ts";
 import { applyEdit } from "./edit-fold.ts";
 import { isMessage, summarizeTail } from "./thread-tail.ts";
@@ -160,6 +161,7 @@ export interface Reaction {
  */
 export interface ViewEntry extends Entry {
   recalled?: boolean;
+  recalledVia?: "pi";
   reactions?: Reaction[];
   state?: "sending" | "delivered" | "failed";
   /** 还在排队时试过几次（送达到了就不带）。 */
@@ -174,6 +176,8 @@ export interface ViewEntry extends Entry {
   readBy?: string[];
   /** 被后面某条 `kind:"edit"` 改过（页面挂「已编辑」；旧版本还在 JSONL 里，D499）。 */
   edited?: boolean;
+  /** 最后一次编辑是否由 AI（`via: "pi"`）执行。 */
+  editedVia?: "pi";
 }
 
 /** 排队中的那条现在什么情况：重试过几次、上一次说了什么。 */
@@ -321,7 +325,10 @@ export function foldEntries(
     }
     if (entry.kind === "recall" && entry.ref) {
       const target = byId.get(entry.ref);
-      if (target) target.recalled = true;
+      if (target) {
+        target.recalled = true;
+        if (entry.via === "pi") target.recalledVia = "pi";
+      }
     }
     if (entry.kind === "react" && entry.ref && entry.emoji) {
       const target = byId.get(entry.ref);
@@ -400,7 +407,7 @@ export class History {
   /** 只读尾巴：2 GB 的对话文件也不该整份读进内存。 */
   read(nodeId: string, limit = 200): Entry[] {
     const file = this.file(nodeId);
-    let text = "";
+    let text: string;
     try {
       const size = fs.statSync(file).size;
       const start = Math.max(0, size - TAIL_BYTES);
@@ -433,6 +440,59 @@ export class History {
       if (tail[i].id === id) return tail[i];
     }
     return null;
+  }
+
+  /** 列出本机磁盘上全部对话 id（含 1:1、群与「自己」自聊）。 */
+  threadIds(): string[] {
+    try {
+      return fs
+        .readdirSync(statePath("history"))
+        .filter((f) => f.endsWith(".jsonl"))
+        .map((f) => f.slice(0, -".jsonl".length));
+    } catch {
+      return [];
+    }
+  }
+
+  /** 读取某个对话的完整 JSONL 历史（分块按行流式读，避免大文件整份进内存或超过字符串上限）。 */
+  readAll(nodeId: string): Entry[] {
+    const file = this.file(nodeId);
+    let fd: number;
+    try {
+      fd = fs.openSync(file, "r");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        this.log(`读完整历史失败（${nodeId}）：${(err as Error).message}`);
+      }
+      return [];
+    }
+    const out: Entry[] = [];
+    const buf = Buffer.alloc(64 * 1024);
+    const decoder = new StringDecoder("utf8");
+    let carry = "";
+    const pushLine = (line: string): void => {
+      if (!line.trim()) return;
+      try {
+        out.push(JSON.parse(line) as Entry);
+      } catch {
+        /* 跳过半行 */
+      }
+    };
+    try {
+      while (true) {
+        const bytes = fs.readSync(fd, buf, 0, buf.length, null);
+        if (bytes <= 0) break;
+        const lines = (carry + decoder.write(buf.subarray(0, bytes))).split("\n");
+        carry = lines.pop() ?? "";
+        for (const line of lines) pushLine(line);
+      }
+      pushLine(carry + decoder.end());
+    } catch (err) {
+      this.log(`读完整历史中断（${nodeId}）：${(err as Error).message}`);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return out;
   }
 
   /** 会话内下一个序号：只看尾巴，够用（消息只在会话里单调，不需要全局）。 */
@@ -475,7 +535,7 @@ export class History {
   }): ThreadSummary[] {
     const byId = new Map(input.online.map((peer) => [peer.nodeId, peer]));
     const byContact = new Map(input.contacts.map((contact) => [contact.nodeId, contact]));
-    let files: string[] = [];
+    let files: string[];
     try {
       files = fs.readdirSync(statePath("history")).filter((name) => name.endsWith(".jsonl"));
     } catch {

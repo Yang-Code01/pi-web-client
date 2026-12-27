@@ -289,10 +289,9 @@ import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handleSessionShareRoutes } from "./peer-session-share-router.ts";
 import { handleE2eFrame } from "./e2e/frames.ts";
 import { handleSsh } from "./ssh.ts";
-import { registerSshMcp, serveSshMcp } from "./ssh-mcp.ts";
 import { SshMonitor } from "./ssh-monitor.ts";
 import { handleSshFrame } from "./ssh-ws.ts";
-import { registerE2eMcp, serveE2eMcp } from "./e2e/mcp.ts";
+import { registerAllMcpEndpoints, serveAllMcpEndpoints } from "./mcp-endpoints.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
 import { LearningStore } from "./learning/store.ts";
@@ -327,11 +326,6 @@ interface ChildWatch {
   stats: ChildSessionStats | null;
   state: string;
 }
-function registerMcpEndpoints(port: number, log: (line: string) => void): void {
-  if (!registerE2eMcp(port)) log("e2e: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
-  if (!registerSshMcp(port)) log("ssh: MCP 端点没登记进 mcp.json（名字被占或写不进去）");
-}
-
 /**
  * 关隧道时给回包留的时间：先把响应写出去，再等这么久才杀 cloudflared。
  * 前半段是 `res.end` 的回调（数据已交给内核），剩下的留给 cloudflared 把回包转给 Cloudflare 边缘。
@@ -1088,9 +1082,8 @@ async function main(): Promise<void> {
     // 这里必须同时看 publicReq：cloudflared 由本进程本地起（tunnel.ts 的 --url 127.0.0.1），
     // 隧道请求的 remoteAddress 也是回环，只判 loopbackPeer 等于给公网开了后门。
     const loopbackPeer = isLoopbackPeer(peerOf(req));
-    // 回归用例库的 MCP 端点（D562）：自带 token，所以坐在 cookie 闸门前面；只认本机回环。
-    if (await serveE2eMcp(req, res, url, loopbackPeer && !publicReq)) return;
-    if (await serveSshMcp(req, res, url, loopbackPeer && !publicReq, { publicReq, monitor: sshMonitor })) return;
+    const mcpDeps = { publicReq, monitor: sshMonitor, peerPort: cfg.peerPort, peer, sessions };
+    if (await serveAllMcpEndpoints(req, res, url, loopbackPeer && !publicReq, mcpDeps)) return;
     if (url.pathname.startsWith("/api/peer") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
     }
@@ -6023,7 +6016,7 @@ async function main(): Promise<void> {
   // 有壳时（壳把 `PI_HOST_LINK` 塞进环境）：监听零号口，流量全由壳转进来；pid 文件、公网口、隧道都归壳。
   const linkedPath = process.env.PI_HOST_LINK ?? "";
   // D562：启动时把用例库与 SSH 的 MCP 端点登记进 pi 的全局 mcp.json（撞名先判后写）。
-  registerMcpEndpoints(cfg.port, log);
+  registerAllMcpEndpoints(cfg.port, log);
 
   process.on("exit", () => {
     peer.stop();

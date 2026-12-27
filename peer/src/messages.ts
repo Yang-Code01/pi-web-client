@@ -33,6 +33,9 @@ import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import { viewMessages } from "./view.ts";
 import { afterWatermark } from "./history.ts";
 import { covered } from "./reads.ts";
+import { diffGroupSys } from "./group-merge-sys.ts";
+import { claimUpdatePublisher, rejoinUpdateGroup, replayUpdateAnnouncements } from "./group-updates.ts";
+import { viaFrom, viaOf } from "./via.ts";
 import {
   MIXED_CAPABILITY,
   normalizeMixedParts,
@@ -170,7 +173,7 @@ export class Messages {
   }
 
   /** 发一条记录包：正文 + 截图清单走 inbox，截图本体随后逐张走文件通道（#507）。 */
-  sendNote(peerId: string, raw: unknown): { ok: true; id: string; at: number; seq: number } {
+  sendNote(peerId: string, raw: unknown, via?: "pi"): { ok: true; id: string; at: number; seq: number } {
     const note = normalizeNote(raw);
     if (isGroupId(peerId)) throw new Error("群里暂不支持发记录");
     // 自己那个会话：`targets()` 返回空，记录只落本机（截图随后由 files 的自分支复制进 out/）。
@@ -178,7 +181,7 @@ export class Messages {
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
-    const entry = this.entry(id, at, this.me(), peerId, "note", { note, seq });
+    const entry = this.entry(id, at, this.me(), peerId, "note", { note, seq, ...viaOf(via) });
     this.ctx.history.append(peerId, entry);
     if (targets.length) {
       const outbox = this.ctx.outbox;
@@ -203,7 +206,7 @@ export class Messages {
     peerId: string,
     rawParts: unknown,
     replyTo?: Entry["replyTo"],
-    opts: { priority?: unknown } = {},
+    opts: { priority?: unknown; via?: "pi" } = {},
   ): { ok: true; id: string; at: number; seq: number } {
     if (!Array.isArray(rawParts) || rawParts.length < 2) throw new Error("混合消息至少需要两个内容片段");
     const parts = normalizeMixedParts(rawParts);
@@ -220,6 +223,7 @@ export class Messages {
     const entry = this.entry(id, at, this.me(), peerId, "mixed", {
       parts,
       seq,
+      ...viaOf(opts.via),
       ...(replyTo ? { replyTo } : {}),
       ...(priority ? { priority } : {}),
     });
@@ -296,8 +300,7 @@ export class Messages {
    *
    * 对端离线时只在本机生效 —— 不做「等他上线再告诉他撤回」：那条消息他可能早就看过了。
    */
-  recall(peerId: string, id: string): { ok: true; at: number } {
-    // 先判能不能写，再判这条消息在不在：只读群里成员连「找不到」都不该问得出来。
+  recall(peerId: string, id: string, via?: "pi"): { ok: true; at: number } {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
@@ -306,10 +309,13 @@ export class Messages {
     if (this.isRecalled(peerId, id)) throw new Error("已经撤回过了");
     const at = Date.now();
     if (at - entry.at > RECALL_MS) throw new Error("超过撤回时间，不能被撤回");
-    this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "recall", { ref: id }));
+    this.ctx.history.append(
+      peerId,
+      this.entry(uuidv7(at), at, this.me(), peerId, "recall", { ref: id, ...viaOf(via) }),
+    );
     const targets = this.targets(peerId, false);
     if (targets.length) {
-      const control = { id: uuidv7(at), at, from: this.me(), target: id, ...this.groupField(peerId) };
+      const control = { id: uuidv7(at), at, from: this.me(), target: id, ...viaOf(via), ...this.groupField(peerId) };
       this.enqueue(peerId, control.id, "recall", control, at, targets);
     }
     this.ctx.log(`撤回 ${id.slice(0, 8)}${targets.length ? "" : "（对方不在线：只在本机生效）"}`);
@@ -325,7 +331,7 @@ export class Messages {
    * 表情回应：本机先落一条 `kind:"react"`（指向原消息、带 emoji 与 on），再通知对端。
    * 对端在线时走 outbox（失败会补投）；离线时只在本机生效。
    */
-  react(peerId: string, id: string, emoji: string, on: boolean): { ok: true; at: number } {
+  react(peerId: string, id: string, emoji: string, on: boolean, via?: "pi"): { ok: true; at: number } {
     const e = normEmoji(emoji);
     if (!e) throw new Error("表情不对");
     this.assertWritable(peerId);
@@ -334,11 +340,22 @@ export class Messages {
     if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note")
       throw new Error("这条不能回应");
     const at = Date.now();
-    this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on }));
-    // 对方不在线时只在本机生效（和撤回一样）：outbox 需要地址，离线的人没有。群里照样排队。
+    this.ctx.history.append(
+      peerId,
+      this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on, ...viaOf(via) }),
+    );
     const targets = this.targets(peerId, false);
     if (targets.length) {
-      const control = { id: uuidv7(at), at, from: this.me(), target: id, emoji: e, on, ...this.groupField(peerId) };
+      const control = {
+        id: uuidv7(at),
+        at,
+        from: this.me(),
+        target: id,
+        emoji: e,
+        on,
+        ...viaOf(via),
+        ...this.groupField(peerId),
+      };
       this.enqueue(peerId, control.id, "react", control, at, targets);
     }
     return { ok: true, at };
@@ -348,7 +365,7 @@ export class Messages {
    * 固定消息（像 Teams 的「固定」）：本机先落一条 `kind:"pin"`，再通知对端 / 群成员，
    * 大家会话顶上都多一条。同一条消息最后一次 pin / unpin 说了算。
    */
-  pin(peerId: string, id: string, on: boolean): { ok: true; at: number } {
+  pin(peerId: string, id: string, on: boolean, via?: "pi"): { ok: true; at: number } {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
@@ -356,10 +373,21 @@ export class Messages {
       throw new Error("这条不能固定");
     if (on && this.isRecalled(peerId, id)) throw new Error("撤回了的消息不能固定");
     const at = Date.now();
-    this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on }));
+    this.ctx.history.append(
+      peerId,
+      this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on, ...viaOf(via) }),
+    );
     const targets = this.targets(peerId, false);
     if (targets.length) {
-      const control = { id: uuidv7(at), at, from: this.me(), target: id, on, ...this.groupField(peerId) };
+      const control = {
+        id: uuidv7(at),
+        at,
+        from: this.me(),
+        target: id,
+        on,
+        ...viaOf(via),
+        ...this.groupField(peerId),
+      };
       this.enqueue(peerId, control.id, "pin", control, at, targets);
     }
     return { ok: true, at };
@@ -369,7 +397,7 @@ export class Messages {
    * 编辑一条自己发过的消息（D499）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
    * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效**（`local:true` 让界面说清「这次只在你这边」）。
    */
-  edit(threadId: string, id: string, patch: unknown): { ok: true; at: number; local: boolean } {
+  edit(threadId: string, id: string, patch: unknown, via?: "pi"): { ok: true; at: number; local: boolean } {
     this.assertWritable(threadId);
     const entry = this.ctx.history.find(threadId, id);
     if (!entry) throw new Error("找不到这条消息");
@@ -377,10 +405,21 @@ export class Messages {
     if (this.isRecalled(threadId, id)) throw new Error("撤回的消息不能编辑");
     const clean = normalizeEdit(entry, patch);
     const at = Date.now();
-    this.ctx.history.append(threadId, this.entry(uuidv7(at), at, this.me(), threadId, "edit", { ref: id, ...clean }));
+    this.ctx.history.append(
+      threadId,
+      this.entry(uuidv7(at), at, this.me(), threadId, "edit", { ref: id, ...clean, ...viaOf(via) }),
+    );
     const targets = this.supportsEdit(threadId) ? this.targets(threadId, false) : [];
     if (targets.length) {
-      const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
+      const control = {
+        id: uuidv7(at),
+        at,
+        from: this.me(),
+        target: id,
+        edit: clean,
+        ...viaOf(via),
+        ...this.groupField(threadId),
+      };
       this.enqueue(threadId, control.id, "edit", control, at, targets);
     }
     const self = isSelfThread(this.ctx.nodeId, threadId); // 自聊：本机就是全部，没有「未同步」这回事
@@ -556,14 +595,13 @@ export class Messages {
     };
   }
 
-  private appendSys(threadId: string, actor: PeerIdentity, sys: SysInfo, at = Date.now()): void {
-    this.ctx.history.append(threadId, this.entry(uuidv7(at), at, actor, threadId, "sys", { sys }));
+  private appendSys(threadId: string, actor: PeerIdentity, sys: SysInfo, at = Date.now(), via?: "pi"): void {
+    this.ctx.history.append(threadId, this.entry(uuidv7(at), at, actor, threadId, "sys", { sys, ...viaOf(via) }));
   }
 
-  /** 把新的名单告诉大家：按成员逐人排队，离线的人上线后补到。`extra` = 不在新名单里但也要通知的人。 */
-  private broadcastGroup(group: Group, extra: PeerIdentity[] = []): void {
+  private broadcastGroup(group: Group, extra: PeerIdentity[] = [], via?: "pi"): void {
     const at = Date.now();
-    const control = { id: uuidv7(at), at, from: this.me(), group: snapshot(group) };
+    const control = { id: uuidv7(at), at, from: this.me(), group: snapshot(group), ...viaOf(via) };
     const seen = new Set<string>();
     const all = [...group.members, ...extra].filter((m) => !seen.has(m.nodeId) && Boolean(seen.add(m.nodeId)));
     this.enqueue(group.id, control.id, "group", control, at, this.memberTargets(all));
@@ -576,7 +614,7 @@ export class Messages {
   createGroup(
     name: string,
     memberIds: string[],
-    opts: { id?: string; announceOnly?: boolean; publisher?: string } = {},
+    opts: { id?: string; announceOnly?: boolean; publisher?: string; via?: "pi" } = {},
   ): Group {
     const others = [...new Set(memberIds)].filter((id) => id && id !== this.ctx.nodeId && !isGroupId(id));
     // 更新组（D451）：发布者可能第一个上线，还没人可拉 —— announceOnly 允许只有自己。
@@ -622,8 +660,9 @@ export class Messages {
       this.me(),
       { op: "create", actor: this.nameOf(this.me()), name: title, names: members.slice(1).map((m) => this.nameOf(m)) },
       at,
+      opts.via,
     );
-    this.broadcastGroup(group);
+    this.broadcastGroup(group, [], opts.via);
     this.ctx.log(`建群「${title}」（${members.length} 人）`);
     return group;
   }
@@ -635,19 +674,19 @@ export class Messages {
     return group;
   }
 
-  renameGroup(groupId: string, name: string): Group {
+  renameGroup(groupId: string, name: string, via?: "pi"): Group {
     const group = this.mine(groupId);
     const title = name.trim().slice(0, 64);
     if (!title) throw new Error("群名不能空");
     if (title === group.name) return group;
     const next: Group = { ...group, name: title, v: group.v + 1, at: Date.now() };
     this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), { op: "rename", actor: this.nameOf(this.me()), name: title });
-    this.broadcastGroup(next);
+    this.appendSys(groupId, this.me(), { op: "rename", actor: this.nameOf(this.me()), name: title }, Date.now(), via);
+    this.broadcastGroup(next, [], via);
     return next;
   }
 
-  inviteGroup(groupId: string, memberIds: string[]): Group {
+  inviteGroup(groupId: string, memberIds: string[], via?: "pi"): Group {
     const group = this.mine(groupId);
     const have = new Set(group.members.map((m) => m.nodeId));
     const fresh = [...new Set(memberIds)].filter((id) => id && !have.has(id) && !isGroupId(id));
@@ -656,113 +695,66 @@ export class Messages {
     const added = fresh.map((id) => this.identity(id));
     const next: Group = { ...group, members: [...group.members, ...added], v: group.v + 1, at: Date.now() };
     this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), {
-      op: "invite",
-      actor: this.nameOf(this.me()),
-      names: added.map((m) => this.nameOf(m)),
-    });
-    this.broadcastGroup(next);
+    this.appendSys(
+      groupId,
+      this.me(),
+      { op: "invite", actor: this.nameOf(this.me()), names: added.map((m) => this.nameOf(m)) },
+      Date.now(),
+      via,
+    );
+    this.broadcastGroup(next, [], via);
     return next;
   }
 
-  /** 退群：名单里去掉自己、版本 +1，通知剩下的人；本机会话留着（能看历史），不能再发。 */
-  leaveGroup(groupId: string): Group {
+  leaveGroup(groupId: string, via?: "pi"): Group {
     const group = this.mine(groupId);
-    // 先写 opt-out：写不进去（磁盘满 / 权限）就抛错，本机还留在组里，不会出现「退了但没记住」（评审 #11）。
     if (group.announceOnly) setOptOut(groupId, true);
     const members = group.members.filter((m) => m.nodeId !== this.ctx.nodeId);
     const next: Group = { ...group, members, v: group.v + 1, at: Date.now() };
-    this.broadcastGroup(next);
+    this.broadcastGroup(next, [], via);
     const left: Group = { ...next, left: true };
     this.ctx.groups.put(left);
-    this.appendSys(groupId, this.me(), { op: "leave", actor: this.nameOf(this.me()) });
+    this.appendSys(groupId, this.me(), { op: "leave", actor: this.nameOf(this.me()) }, Date.now(), via);
     return left;
+  }
+
+  private updatesHost() {
+    return {
+      nodeId: this.ctx.nodeId,
+      groups: this.ctx.groups,
+      me: () => this.me(),
+      identity: (id: string) => this.identity(id),
+      nameOf: (m: PeerIdentity) => this.nameOf(m),
+      mine: (id: string) => this.mine(id),
+      appendSys: (id: string, actor: PeerIdentity, sys: SysInfo) => this.appendSys(id, actor, sys),
+      broadcastGroup: (group: Group) => this.broadcastGroup(group),
+    };
   }
 
   /** 重新加入更新组（D451）：清掉 opt-out，等发布者下一轮邀请把新快照送过来。 */
   rejoinGroup(groupId: string): { ok: true; pending?: boolean } {
-    if (!isGroupId(groupId)) throw new Error("不是合法的群 id");
-    const group = this.ctx.groups.get(groupId);
-    // 只允许本机确实认识、而且确实是只读更新组的群；否则任意 id 都会写进 opt-out 文件（评审 #4）。
-    if (!group) throw new Error("这个更新组还没同步到本机");
-    if (group.announceOnly !== true) throw new Error("这不是只读的更新组");
-    setOptOut(groupId, false);
-    // 只有在名册里才清 left：被发布者移出的人不能靠这个 API 假装自己还在组里（评审 #22）。
-    if (group.members.some((m) => m.nodeId === this.ctx.nodeId)) {
-      this.ctx.groups.put({ ...group, left: false });
-      return { ok: true };
-    }
-    return { ok: true, pending: true };
+    return rejoinUpdateGroup(this.updatesHost(), groupId);
   }
 
-  /**
-   * 换机器（D451）：新发布者接管这个更新组。
-   *
-   * 新机器要先被拉进组（拿到旧成员那份名册），再走这里 v+1 广播；旧成员按版本接受。
-   * `Groups.merge` 的 takeover 只给「publisher 还空着、owner 认领」这一种恢复路径用（见那里），
-   * 普通成员换发布者不靠它 —— 只靠 v 更大。
-   */
+  /** 换机器（D451）：新发布者接管这个更新组。 */
   claimPublisher(groupId: string): Group {
-    const group = this.mine(groupId);
-    if (!group.announceOnly) throw new Error("这不是只读的更新组");
-    if (group.publisher === this.ctx.nodeId) return group;
-    // 发布者必须在名册里：不在就补进来。满员时先保住**旧发布者**，再腾最后一席，
-    // 否则被挤掉的旧发布者收不到新快照、也不会知道自己已经不在名册里（评审 #3）。
-    let members = group.members;
-    if (!members.some((m) => m.nodeId === this.ctx.nodeId)) {
-      // publisher 为空时写权限回退 owner：满员先保 owner，否则他会被自己挤出去（评审 #14）。
-      const keepId = group.publisher || group.owner;
-      const kept = members.filter((m) => m.nodeId === keepId);
-      const others = members.filter((m) => m.nodeId !== keepId).slice(0, MAX_GROUP_MEMBERS - kept.length - 1);
-      members = [...kept, ...others, this.me()].slice(0, MAX_GROUP_MEMBERS);
-    }
-    // publisher 空着时写权限回退 owner：owner 若不在名册里，回退会让一个非成员继续能写（评审 #23）。
-    // owner 是空串 / 形状不对（收到过坏快照）时不能往名册里补一个 nodeId:"" 的幽灵：
-    // 那种成员投不出去、也过不了 admitGroup 的成员检查（评审 #9）。
-    if (!group.publisher && group.owner && !members.some((m) => m.nodeId === group.owner)) {
-      // 满员时截断不能把刚补进来的自己挤掉（评审 #8）：owner 放最前、自己放最后。
-      const rest = members.filter((m) => m.nodeId !== this.ctx.nodeId).slice(0, MAX_GROUP_MEMBERS - 2);
-      members = [this.identity(group.owner), ...rest, this.me()].slice(0, MAX_GROUP_MEMBERS);
-    }
-    const next: Group = { ...group, members, publisher: this.ctx.nodeId, v: group.v + 1, at: Date.now() };
-    this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), {
-      op: "publisher",
-      actor: this.nameOf(this.me()),
-      name: this.nameOf(this.me()),
-    });
-    this.broadcastGroup(next);
-    return next;
+    return claimUpdatePublisher(this.updatesHost(), groupId);
   }
 
   /** 收到新的名单：新于本机才收，差异写成灰条。 */
-  private mergeGroup(raw: unknown, actor: PeerIdentity): void {
+  private mergeGroup(raw: unknown, actor: PeerIdentity, rawVia?: unknown): void {
     const changed = this.ctx.groups.merge(raw, this.ctx.nodeId, actor.nodeId);
     if (!changed) return;
-    const { before, after } = changed;
-    const who = this.nameOf(actor);
-    if (!before) {
-      const others = after.members.filter((m) => m.nodeId !== after.owner).map((m) => this.nameOf(m));
-      if (after.v === 1) this.appendSys(after.id, actor, { op: "create", actor: who, name: after.name, names: others });
-      else this.appendSys(after.id, actor, { op: "invite", actor: who, names: [this.nameOf(this.me())] });
-      return;
-    }
-    if (before.name !== after.name) this.appendSys(after.id, actor, { op: "rename", actor: who, name: after.name });
-    // 发布者换了机器（D451）：接受，但要让组里的人看见，不能悄悄换掉。
-    if (before.publisher !== after.publisher && after.publisher) {
-      this.appendSys(after.id, actor, {
-        op: "publisher",
-        actor: who,
-        name: this.nameOf(this.identity(after.publisher)),
-      });
-    }
-    const had = new Set(before.members.map((m) => m.nodeId));
-    const has = new Set(after.members.map((m) => m.nodeId));
-    const added = after.members.filter((m) => !had.has(m.nodeId)).map((m) => this.nameOf(m));
-    if (added.length) this.appendSys(after.id, actor, { op: "invite", actor: who, names: added });
-    for (const m of before.members) {
-      if (!has.has(m.nodeId)) this.appendSys(after.id, m, { op: "leave", actor: this.nameOf(m) });
-    }
+    const items = diffGroupSys(
+      changed.before,
+      changed.after,
+      actor,
+      this.me(),
+      (m) => this.nameOf(m),
+      (id) => this.identity(id),
+      rawVia,
+    );
+    for (const item of items) this.appendSys(changed.after.id, item.actor, item.sys, Date.now(), item.via);
   }
 
   /**
@@ -807,49 +799,22 @@ export class Messages {
     throw new Error("这是只读的更新组：只有发布者能发消息");
   }
 
-  /**
-   * 给刚进组的人补最近几条公告（D451）：原 id / 原时间单播。
-   * 对方 `recentIds` 会把重复的丢掉，所以已经收到过的人不会多出气泡。
-   */
+  /** 给刚进组的人补最近几条公告（D451）：原 id / 原时间单播。 */
   replayAnnouncements(groupId: string, peerNodeId: string, limit = REPLAY_DEFAULT): { ok: true; sent: number } {
-    const group = this.ctx.groups.get(groupId);
-    if (!group?.announceOnly) throw new Error("不是更新组");
-    // 补发是发布者动作，目标必须是组员：回环 API 也不能拿它往任意节点塞历史（评审 #11）。
-    this.assertWritable(groupId);
-    if (!group.members.some((m) => m.nodeId === peerNodeId)) throw new Error("这个人不是更新组成员");
-    const want = Math.max(0, Math.floor(limit));
-    if (!want) return { ok: true, sent: 0 };
-    const peer = this.ctx.discovery.byId(peerNodeId);
-    if (!peer) throw new Error("这个人不在线");
-    // 500 条只够热闹的群；公告稀疏时最近 3 条可能落在更早的位置（评审 #8）。
-    // 注意 `history.read()` 读的是会话文件最后 512 KB：5000 只在这个尾巴里数，
-    // 比 512 KB 更早公告补不到（没有服务器、没有完整历史），这里也不会报错（评审 #9）。
-    const entries = this.ctx.history
-      .read(groupId, 5000)
-      .filter((entry) => entry.kind === "text" && entry.announce)
-      .slice(-want);
-    const replayKey = `${groupId}@${peerNodeId}`;
-    const sentBefore = this.replayed.get(replayKey) ?? new Set<string>();
-    let sent = 0;
-    for (const entry of entries) {
-      if (sentBefore.has(entry.id)) continue;
-      // outbox 按 id 去重：已经在重试队列里的那条不会再排一次，sent 也只数真正排进去的（评审 #5）。
-      if (this.ctx.outbox?.has(`${entry.id}@${peerNodeId}`)) continue;
-      // 入队时间必须用「现在」：outbox 按 item.at 判 24 小时过期，拿原公告时间会被立刻丢掉（评审 #3）。
-      // 气泡时间仍取 payload 里的 entry.at，新成员看到的是原公告的日期。
-      this.enqueue(groupId, entry.id, "text", entry, Date.now(), [
-        { peerId: peerNodeId, addr: peer.addr, port: peer.port },
-      ]);
-      sentBefore.add(entry.id);
-      sent++;
-    }
-    this.replayed.set(replayKey, sentBefore);
-    // 只留还在名册里的人：成员来来回回会让这个 Map 只增不减（评审 #8）。
-    // 删的是同一 groupId 下已不在名册里的 key，别的集群一条不动。
-    const live = new Set(group.members.map((m) => `${groupId}@${m.nodeId}`));
-    for (const key of this.replayed.keys())
-      if (key.startsWith(`${groupId}@`) && !live.has(key)) this.replayed.delete(key);
-    return { ok: true, sent };
+    return replayUpdateAnnouncements(
+      {
+        groups: this.ctx.groups,
+        discovery: this.ctx.discovery,
+        history: this.ctx.history,
+        outbox: this.ctx.outbox,
+        replayed: this.replayed,
+        assertWritable: (id) => this.assertWritable(id),
+        enqueue: (t, id, k, p, at, targets) => this.enqueue(t, id, k, p, at, targets),
+      },
+      groupId,
+      peerNodeId,
+      limit,
+    );
   }
 
   /** 收到名单变化（建群 / 改名 / 拉人 / 退群）。退群的人不在新名单里，所以看「旧名单里有没有他」。 */
@@ -863,7 +828,7 @@ export class Messages {
     const inNew = next.members.some((m) => m.nodeId === claimed.nodeId);
     const inOld = before?.members.some((m) => m.nodeId === claimed.nodeId) ?? false;
     if (!inNew && !inOld) return { status: 403, body: { error: "不是群成员", retryable: false } };
-    this.mergeGroup(next, claimed);
+    this.mergeGroup(next, claimed, viaFrom(control).via);
     return { status: 200, body: { ok: true } };
   }
 
@@ -946,7 +911,7 @@ export class Messages {
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
     this.ctx.history.append(
       where.thread,
-      this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false }),
+      this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false, ...viaFrom(control) }),
     );
     return { status: 200, body: { ok: true } };
   }
@@ -983,7 +948,10 @@ export class Messages {
     }
     const at = typeof control.at === "number" ? control.at : Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
-    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "edit", { ref: target, ...clean }));
+    this.ctx.history.append(
+      where.thread,
+      this.entry(id, at, claimed, to, "edit", { ref: target, ...clean, ...viaFrom(control) }),
+    );
     this.ctx.log(`${this.nameOf(claimed)} 编辑了一条消息`);
     return { status: 200, body: { ok: true } };
   }
@@ -1023,6 +991,7 @@ export class Messages {
       thread,
       this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
         parts,
+        ...viaFrom(message),
         ...(Number.isFinite(seq) ? { seq } : {}),
         ...(replyTo ? { replyTo } : {}),
         ...(priority ? { priority } : {}),
@@ -1097,7 +1066,11 @@ export class Messages {
     const seq = Number(control?.seq);
     this.ctx.history.append(
       claimed.nodeId,
-      this.entry(id, at, claimed, this.ctx.nodeId, "note", { note, ...(Number.isFinite(seq) ? { seq } : {}) }),
+      this.entry(id, at, claimed, this.ctx.nodeId, "note", {
+        note,
+        ...viaFrom(control),
+        ...(Number.isFinite(seq) ? { seq } : {}),
+      }),
     );
     this.ctx.log(`收到 ${claimed.nickname || claimed.nodeId.slice(0, 8)} 的一条记录（${note.shots.length} 张图）`);
     return { status: 200, body: { ok: true, id } };
@@ -1133,7 +1106,10 @@ export class Messages {
       return { status: 403, body: { error: "只能撤回自己发的", retryable: false } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
-    this.ctx.history.append(where.thread, this.entry(uuidv7(at), at, claimed, to, "recall", { ref: target }));
+    this.ctx.history.append(
+      where.thread,
+      this.entry(uuidv7(at), at, claimed, to, "recall", { ref: target, ...viaFrom(control) }),
+    );
     this.ctx.log(`${claimed.nickname || claimed.nodeId.slice(0, 8)} 撤回了一条消息`);
     return { status: 200, body: { ok: true } };
   }
@@ -1157,7 +1133,12 @@ export class Messages {
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
     this.ctx.history.append(
       where.thread,
-      this.entry(id, at, claimed, to, "react", { ref: target, emoji, on: control?.on !== false }),
+      this.entry(id, at, claimed, to, "react", {
+        ref: target,
+        emoji,
+        on: control?.on !== false,
+        ...viaFrom(control),
+      }),
     );
     return { status: 200, body: { ok: true } };
   }
