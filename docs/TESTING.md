@@ -33,7 +33,7 @@ node probes/workspace-migrate.mjs                                      # 迁移�
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
 npm run test:mail:html                                                # 邮箱 HTML：真 Chromium 跑清理 / cid 映射 / srcset / 远程图片拦截（需 Playwright）
 npm run test:sheet                                                    # 表格：数字格式、215 个函数、样式与主题色、跨表引用（不花模型调用）
-npm run test:notes                                                    # 笔记：富文本单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化、标题组字回车浏览器测试（需 Playwright）
+npm run test:notes                                                    # 笔记：富文本单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化、标题组字回车 / 浮动条与斜杠菜单层级·Esc·输入法浏览器测试（需 Playwright）
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 上下班 / 订餐 / RMS 的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，六个分区与上下班卡片
@@ -166,7 +166,7 @@ node .pi/skills/pi-web-client-test-dev/bin/env.mjs stop --id t1 # 或 --all
 
 技能在 `.pi/skills/pi-web-e2e-test/`，带 `disable-model-invocation: true`，只有这一个入口（不再配同名 `/` 命令，D383），手动敲 `/skill:pi-web-e2e-test` 后面跟 bug 描述或变更说明，可附额外要求。bug 产物是 `<描述>bug.html`（现象 / 原因 / 复现手顺 / 修改方案），change 产物是 `<描述>变更.html`（结论表 + 每条用例的改前/改后双视频 + 同步播放）。视频 H.264 + AAC，点击有红框、按键有键帽、瞬时 bug 自动慢放；产物默认写主检出的 `.scratch/e2e/`，跑完自动停隔离环境、删 before worktree。用法与用例 API 见该目录的 `SKILL.md`，写法见 `references/writing-cases.md`。
 
-## 内网通 MCP（D639）
+## 内网通 MCP（D640）
 
 - `node --experimental-strip-types --test peer/test/search.test.ts`：跨对话搜索纯函数（编辑覆盖、撤回排除、多词 AND、过滤与分页、文件在盘/缺失标记）。
 - `npm run build:peer && node --experimental-strip-types --test bridge/tests/peer-mcp-unit.mjs`：`/mcp/peer` 自动登记（默认开启、撞名不覆盖）、23 颗工具清单、双 peer 端到端（精确 ID 护栏、凭据硬拒发、`via: "pi"` 透传、只读更新组拒写、跨对话搜索）。

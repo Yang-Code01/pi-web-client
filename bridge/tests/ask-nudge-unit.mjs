@@ -266,6 +266,30 @@ check("没给设置路径 → 默认开，仍续跑", (await settle(ev(), ctx(pe
     "同一引用拦过一次 → 第二次放行",
     (await toolCall({ toolName: "ask_user_question", toolCallId: "c2", input: q }, ctx(blockedOnce))) === undefined,
   );
+  check(
+    "用户插话后同一引用仍放行",
+    (await toolCall(
+      { toolName: "ask_user_question", toolCallId: "c2", input: q },
+      ctx([...blockedOnce.slice(0, -1), user("继续"), callMsg("", "c2")]),
+    )) === undefined,
+  );
+  check(
+    "指文件内容的「看正文」不算引用",
+    detailReference({ question: "只返回摘要和本机文件路径，看正文再由 AI 调 read 读该路径。" }) === null,
+  );
+  check("「文件正文里」不算引用", detailReference({ question: "关键词匹配文件正文里的内容" }) === null);
+  check("「PR 正文中」「帖子正文里」不算引用", !detailReference({ question: "PR 正文中写明，帖子正文里也有" }));
+  check(
+    "别的问卷带同样短语 → 照拦",
+    (
+      await toolCall(
+        { toolName: "ask_user_question", toolCallId: "c2", input: { ...q, extra: "另一份问卷" } },
+        ctx(blockedOnce),
+      )
+    )?.block === true,
+  );
+  for (const t of ["原因见正文", "清单看上面", "正文里列了三项", "详情在正文", "清单在本条消息正文里", "详情可见正文"])
+    check(`仍认出「${t}」`, !!detailReference({ question: t }));
   process.env.PI_WEB_SETTINGS_FILE = file;
   check("开关关 → 不拦", (await tc(q, empty)) === undefined);
   delete process.env.PI_WEB_SETTINGS_FILE;

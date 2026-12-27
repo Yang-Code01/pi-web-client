@@ -1772,6 +1772,10 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   border-radius: 8px;
 }
 
+.lm-alert[hidden] {
+  display: none;
+}
+
 .lm-alert.info {
   background: var(--accent-bg);
   border-color: var(--accent-dim);

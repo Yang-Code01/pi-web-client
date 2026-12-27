@@ -12455,7 +12455,17 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **补充（D638 追加，TK27 默认中文界面）。** 原版 TK27 只有英文界面，新增 `peer/src/tk27/lan-zh.ts` 与 `lan-zh-dict.ts`：通过注入到 `<head>` 最前的 `./lan-zh.js`（先于 `lan-boot.js`）用 `MutationObserver` + 属性缓存做 DOM 文本层汉化，并设 `--font` 为 `"TK Barlow", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif`（拉丁/数字沿用 Barlow，中文回退系统无衬线字体）。不修改 `MODES` / `CLASSES` / `MAPS` 对象的运行时字符串（避免协议与 `mode.id` 逻辑分叉），不翻译枪型号与键位字母，键帽上的动作名按 `data-act` 翻成两字短词防溢出。
 
-## D639 内网通 MCP：迁入 bridge `/mcp/peer`（默认开）、23 颗读写分离工具、三档审批与凭据硬拒发、全写路径 `via: "pi"`
+## D639 问卷引用核对：指内容的「看正文」不拦，同一引用整会话只拦一次（用户报障 2026-12-27）
+
+**问题。** 「内网通 mcp服务」会话里，问卷选项写「返回本机文件路径，看正文再由 AI 调 read」，指的是文件内容，却命中 D336 的引用正则被拦。用户回「继续」后同一份问卷又被拦：放行判定只查最后一条用户消息之后的记录。
+
+**决定（修订 D336）。** 正则去掉「看正文」；「正文里 / 中」前面是文件、附件、邮件、文档、网页、帖子、响应、请求、PR、issue 时不算；「见正文」「看上面」「详情在正文」照旧拦。放行判定改为查整个会话分支，按整份问卷的文字算哈希。
+
+**为什么。** 这些词后面的「正文」指那份东西的内容，不是回复正文；按词排除，不按单字，免得「本条消息正文里」跟着漏掉。放行范围扩到整个会话后，只按命中处的几个字算会让别的问卷跟着放行。
+
+**代价。** 真在回复正文里写详情、问卷只说「看正文」的会漏拦；漏拦只是少一次提醒，误拦则让问卷发不出去。
+
+## D640 内网通 MCP：迁入 bridge `/mcp/peer`（默认开）、23 颗读写分离工具、三档审批与凭据硬拒发、全写路径 `via: "pi"`
 
 **问题。** 此前 `bridge/ext/approval-gate.ts` 里只常驻挂着 `peer_find` / `peer_history` / `peer_send` 三个工具：只能找人、看单对话历史、发纯文字，无法发文件、发图文混合、建群/拉人/退群、编辑/撤回/回应/固定、管理好友与表情、发送记录包/会话分享，更没有跨对话搜索（「找别人发给我的某个资料」）。用户希望在 pi 聊天里完成内网通的全部日常协作，同时避免污染每轮 prompt、避免误发或外传本机凭据文件。
 
@@ -12476,4 +12486,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 迁移后旧工具名 `peer_find` / `peer_history` / `peer_send` 改为 `mcp__peer__peer_*`（相关提示词与用例需同步更新）；`peer /search` 初期全量扫 JSONL，单机历史极大时再考虑增量索引；`peer` 独跑（无 bridge）时仍不直接提供 MCP 端点；`via: "pi"` 对旧端不显示徽章但不影响收发。
 
-**验证。** 本条当前为设计定稿（实施计划见 `.scratch/peer-mcp/PLAN.md`），代码落地后补齐 `bridge/tests/peer-mcp-unit.mjs`、`peer/test/search.test.ts`、`approval-gate` 三档与凭据硬拒发单测、以及 `bridge/tests/peer-e2e.mjs` 迁移验收。
+**验证。** `peer/test/search.test.ts`、`bridge/tests/peer-mcp-unit.mjs`、`bridge/tests/gate-modes.mjs`、根 `npm run typecheck` 及三端构建通过。

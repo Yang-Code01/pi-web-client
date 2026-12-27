@@ -3,7 +3,7 @@ import "./settings-console.css";
 import { absFromRel, hostOf, normPath, rawUrl, resolveFrom, samePath } from "./preview-paths.ts";
 import type { AutoOpenHost } from "./auto-open-model.ts";
 import { api, githubApi } from "./api.ts";
-import { icon, face, fileIcon, type IconName } from "./icons.ts";
+import { icon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { askChoice } from "./confirm.ts";
 import { BUILD_ID } from "./build.ts";
@@ -239,8 +239,8 @@ import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
 import { type Viewer, type ViewerPane } from "./viewer-state.ts";
 import { mountHtmlFrame, releaseHtmlFrameLoad, settleHtmlFrameLoad, showHtmlFrameLoad } from "./viewer-html.ts";
+import { paintViewerHeader } from "./viewer-header.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
-import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
 import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
 import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
@@ -7662,125 +7662,36 @@ export class App {
     const v = this.viewer;
     if (!v) return;
     v.codeView?.destroy();
-    const { root, head, body, info } = v;
+    const { root, body, info } = v;
     root.classList.toggle("full", v.full);
-    head.replaceChildren();
-    const title = el("div", "viewer-title");
-    const browsing = v.pane === "browse";
-    const name =
-      info?.name ??
-      (v.ext ? v.ext.label : browsing ? tr("浏览本机文件") : (v.path.split(/[\\/]/).filter(Boolean).pop() ?? v.path));
-    const viewerFace = el("span", "viewer-ico");
-    viewerFace.append(icon(browsing && !info ? "folder" : v.ext ? "link" : fileIcon(name), { size: 14 }));
-    title.append(viewerFace, el("span", "viewer-name", name));
-    const subText = info
-      ? `${info.abs} · ${fmtSize(info.size)}`
-      : v.ext
-        ? v.ext.url
-        : browsing
-          ? v.lastDir || this.session?.cwd || tr("此电脑")
-          : v.path;
-    const sub = el("div", "viewer-path", subText);
-    sub.title = info?.abs ?? subText;
-    const left = el("div", "viewer-titles");
-    left.append(title, sub);
-    // 返回 / 前进：历史是「这个会话看过哪些文件」，关预览不丢（D63）。
-    // 压在父弹层之上且已退到本次打开的入口步时，「←」仍可点 —— 点一下收起预览回到父弹层。
     const h = this.histOf(v.sessionId);
-    const nav = el("div", "viewer-nav");
-    const back = el("button", "viewer-btn", "←") as HTMLButtonElement;
     const atParentEntry = this.viewerOverParent() && (h.at <= 0 || (v.parentFloor >= 0 && h.at <= v.parentFloor));
-    back.title = atParentEntry ? tr("返回上一个面板（Esc）") : tr("后退（Alt+←）");
-    back.disabled = h.at <= 0 && !atParentEntry;
-    if (!back.disabled) back.onclick = () => this.goStep(-1);
-    const fwd = el("button", "viewer-btn", "→") as HTMLButtonElement;
-    fwd.title = tr("前进（Alt+→）");
-    fwd.disabled = h.at >= h.steps.length - 1;
-    if (!fwd.disabled) fwd.onclick = () => this.goStep(1);
-    nav.append(back, fwd);
-    const tools = el("div", "viewer-tools");
-    const tbtn = (f: IconName | string, tip: string, fn: () => void, on = false) => {
-      const b = el("button", `viewer-btn${on ? " on" : ""}`) as HTMLButtonElement;
-      b.append(face(f));
-      b.title = tip;
-      b.onclick = fn;
-      tools.append(b);
-      return b;
-    };
-    // 浏览 / 预览 / 编辑：同一个面板的三种状态（D50）
-    const panes = el("div", "viewer-seg pane-seg");
-    for (const [p, label] of [
-      ["browse", tr("浏览")],
-      ["preview", tr("预览")],
-      ["edit", tr("编辑")],
-      ["translate", tr("对照")],
-    ] as const) {
-      const b = el("button", v.pane === p ? "on" : "", label) as HTMLButtonElement;
-      if (p === "edit" && !this.editor.editable(v)) {
-        b.disabled = true;
-        b.title = !info
-          ? tr("先预览一个文本文件")
-          : info.kind === "binary"
-            ? tr("二进制文件改不了")
-            : info.size > MAX_EDIT_BYTES
-              ? tr("超过 2 MB，浏览器里改不了")
-              : tr("只有 md / text 能编辑");
-      }
-      if (p === "preview" && !info) b.disabled = true;
-      if (p === "translate" && !this.trPane.translatable(v)) {
-        b.disabled = true;
-        b.title = !info
-          ? tr("先预览一个文本文件")
-          : info.kind !== "markdown" && info.kind !== "text"
-            ? tr("只有 md / text 能翻译")
-            : tr("超过 512 KB，不在预览里翻");
-      }
-      b.onclick = () => void this.setPane(p);
-      panes.append(b);
-    }
-    tools.append(panes);
-    if (this.trPane.translatable(v)) {
-      tbtn(
-        tr("译"),
-        tr("翻译对照：翻成别的语言，左右对着看"),
-        () => {
-          if (v.tr?.doc || v.pane === "translate") void this.trPane.openTrPane(v);
-          else this.trPane.trPicker(v);
-        },
-        v.pane === "translate",
-      );
-    }
-    if (info && (info.kind === "markdown" || info.kind === "html") && v.pane === "preview") {
-      const seg = el("div", "viewer-seg");
-      for (const [m, label] of [
-        ["render", tr("渲染")],
-        ["source", tr("源码")],
-      ] as const) {
-        const b = el("button", v.mode === m ? "on" : "", label);
-        b.onclick = () => {
-          if (v.mode === m) return;
-          v.mode = m;
-          void this.loadViewerText();
-        };
-        seg.append(b);
-      }
-      tools.append(seg);
-    }
-    tbtn("refresh", tr("刷新（重新读取文件）"), () => void this.openPreview(v.path, v.sessionId, true));
-    if (info) {
-      // D209 的第一步出口在 binary 支线的提示框里；那里看不到的格式（现在的 pdf）在头部补一颗，
-      // 否则「用本机程序打开」对它们是句空话（D50 修订：pdf 不再落 binary）。
-      if (info.kind !== "binary" && DESKTOP_OPEN.test(info.name))
-        tbtn("monitor", tr("用默认程序打开"), () => void this.openInApp(info.token));
-      const open = tbtn("↗", tr("在新标签页打开"), () => this.openRawTab(rawUrl(info)));
-      open.classList.add("wide-only");
-      const copy = tbtn("⧉", tr("复制路径"), () => void navigator.clipboard?.writeText(info.abs));
-      copy.classList.add("wide-only");
-      tbtn("clip", tr("把这个路径引用到输入框"), () => this.insertPaths([info.abs]));
-    }
-    tbtn(v.full ? "collapse" : "expand", v.full ? tr("退出全屏") : tr("全屏"), () => this.viewerFull(!v.full), v.full);
-    tbtn("close", tr("关闭（Esc）"), () => this.closeViewer());
-    head.append(nav, left, tools);
+    paintViewerHeader(v, {
+      cwd: this.session?.cwd,
+      hist: h,
+      atParentEntry,
+      canEdit: this.editor.editable(v),
+      canTranslate: this.trPane.translatable(v),
+      desktopOpen: Boolean(info && DESKTOP_OPEN.test(info.name)),
+      onStep: (delta) => this.goStep(delta),
+      onPane: (pane) => void this.setPane(pane),
+      onTranslate: () => {
+        if (v.tr?.doc || v.pane === "translate") void this.trPane.openTrPane(v);
+        else this.trPane.trPicker(v);
+      },
+      onMode: (mode) => {
+        if (v.mode === mode) return;
+        v.mode = mode;
+        void this.loadViewerText();
+      },
+      onRefresh: () => void this.openPreview(v.path, v.sessionId, true),
+      onOpenInApp: (i) => void this.openInApp(i.token),
+      onOpenRaw: (i) => this.openRawTab(rawUrl(i)),
+      onCopyPath: (path) => void navigator.clipboard?.writeText(path),
+      onInsertPath: (path) => this.insertPaths([path]),
+      onFull: (full) => this.viewerFull(full),
+      onClose: () => this.closeViewer(),
+    });
 
     // 浏览态：列表挂上就保持状态（滚动、筛选、当前位置），重绘时不要拆掉（D50）。
     if (v.pane === "browse") {

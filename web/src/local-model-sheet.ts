@@ -1,7 +1,7 @@
 /**
  * 「添加 / 编辑本地模型」居中 3 步向导弹窗（从设置 → 登录·凭据打开，A 方案）。
  *
- * - 预设覆盖 Ollama / LM Studio / vLLM / SGLang / llama.cpp 路由 / 自定义兼容。
+ * - 预设覆盖 Ollama / LM Studio / vLLM / SGLang / 硅基流动 / llama.cpp 路由 / 自定义兼容。
  * - `llama.cpp 路由` 选中下一步后转调既有 `auth.login`（写 `~/.pi/agent/auth.json`）。
  * - 其余预设走 `customProvider.*` WS 帧（合并写入 `~/.pi/agent/models.json`，明文 `apiKey` 不回显、留空保留原值）。
  */
@@ -171,7 +171,13 @@ export class LocalModelSheet {
 
   private buildPresetStep(): HTMLElement {
     const wrap = el("div", "lm-stack");
-    wrap.append(el("div", "settings-hint", tr("选择本地或兼容服务类型，会自动填入默认地址、协议与占位密钥。")));
+    wrap.append(
+      el(
+        "div",
+        "settings-hint",
+        tr("选择本地或云端兼容服务类型，会自动填入默认地址与协议；本地服务预填占位密钥，云端需填写真实 API Key。"),
+      ),
+    );
     const grid = el("div", "lm-presets");
     for (const p of PRESETS) {
       const card = el("button", `lm-preset${this.draft.presetKey === p.key ? " on" : ""}`);
@@ -412,6 +418,15 @@ export class LocalModelSheet {
     const wrap = el("div", "lm-stack");
     wrap.append(el("div", "lm-alert ok", tr("确认后将合并写入 models.json、生成 .bak 备份，并自动刷新模型目录。")));
     if (this.draft.saveError) wrap.append(el("div", "lm-alert danger", this.draft.saveError));
+    if (!this.editingId && this.draft.kind === "models_json" && !this.draft.apiKeyInput.trim()) {
+      wrap.append(
+        el(
+          "div",
+          "lm-alert warn",
+          tr("尚未填写 API Key：云端服务保存后调用会失败（No API key），可稍后在「编辑」里补填。"),
+        ),
+      );
+    }
     wrap.append(el("pre", "lm-preview mono", buildPreviewPayload(this.draft, this.editingId)));
     return wrap;
   }
