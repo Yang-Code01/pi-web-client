@@ -7481,6 +7481,8 @@ export const en: Dict = {
   "桌面 GUI 本地 OpenAI 兼容服务": "Desktop GUI local OpenAI-compatible server",
   "GPU 高吞吐 OpenAI 兼容服务": "High-throughput GPU OpenAI-compatible server",
   前缀缓存与结构化输出加速服务: "Prefix-caching and structured-output server",
+  硅基流动: "SiliconFlow",
+  "OpenAI 兼容云端模型服务（DeepSeek / Qwen / GLM 等）": "OpenAI-compatible cloud API (DeepSeek / Qwen / GLM, etc.)",
   "llama.cpp 路由": "llama.cpp router",
   "pi 内置 /llama 路由（写 auth.json）": "Built-in pi /llama router (writes auth.json)",
   自定义兼容: "Custom compatible",
@@ -7503,8 +7505,8 @@ export const en: Dict = {
   选预设: "Preset",
   连接与模型: "Connection & models",
   核对并保存: "Review & save",
-  "选择本地或兼容服务类型，会自动填入默认地址、协议与占位密钥。":
-    "Pick a local or compatible backend to prefill default URL, API protocol, and placeholder key.",
+  "选择本地或云端兼容服务类型，会自动填入默认地址与协议；本地服务预填占位密钥，云端需填写真实 API Key。":
+    "Pick a local or cloud-compatible backend to prefill the default URL and protocol. Local presets prefill a placeholder key; cloud presets need a real API key.",
   "自定义 baseUrl": "Custom baseUrl",
   "保存时会无损保留高级字段：{p1}": (p) => `Advanced fields preserved on save: ${p.p1}`,
   "「{p1}」已存在于 models.json 中，不能重复新建。": (p) =>
@@ -7523,10 +7525,13 @@ export const en: Dict = {
   环境变量引用: "Env var reference",
   命令引用: "Command reference",
   "留空则保留原密钥，输入新值才覆盖": "Leave blank to keep existing key; enter a new value to replace",
-  "占位值（如 ollama）、$ENV_VAR 或 !command": "Placeholder (e.g. ollama), $ENV_VAR, or !command",
+  "API Key（本地服务可填占位值）、$ENV_VAR 或 !command":
+    "API key (placeholder is fine for local services), $ENV_VAR, or !command",
   "bridge 永不回显明文；留空点「拉取模型」由服务端代取原 key。":
     "The bridge never echoes plaintext keys; leaving it blank uses the stored key server-side when fetching models.",
   "支持明文、$ENV_VAR、${ENV_VAR} 或 !command。": "Supports literal key, $ENV_VAR, ${ENV_VAR}, or !command.",
+  "尚未填写 API Key：云端服务保存后调用会失败（No API key），可稍后在「编辑」里补填。":
+    'No API key entered: cloud providers will fail at call time ("No API key"). You can fill it in later via Edit.',
   "模型列表（{p1}）": (p) => `Models (${p.p1})`,
   手动添加一行: "Add row manually",
   "还没有模型，点「拉取模型」或「手动添加一行」": "No models yet. Click Fetch models or Add row manually.",
