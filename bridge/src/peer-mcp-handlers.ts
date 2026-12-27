@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { extractPeerFilePaths, matchCredentialReason, normalizeAbsolutePath } from "./peer-mcp-policy.ts";
+import { extractPeerFilePaths, matchCredentialOrReal, normalizeAbsolutePath } from "./peer-mcp-policy.ts";
 import type { PeerHost } from "./peer.ts";
 import { previewSessionShare, sendSessionShare } from "./peer-session-share-api.ts";
 import type { SessionManager } from "./sessions.ts";
@@ -102,7 +102,7 @@ async function guardTarget(
 
 function assertNoCredentialPaths(toolName: string, args: PeerJson): void {
   for (const p of extractPeerFilePaths(`mcp__peer__${toolName}`, args)) {
-    const cred = matchCredentialReason(p);
+    const cred = matchCredentialOrReal(p);
     if (cred) {
       throw new Error(`凭据硬拒发（含自动模式也拦截）：${cred}（${p}）。如确需发送，请用户在内网通界面手动拖放。`);
     }
@@ -153,7 +153,7 @@ async function readFiles(fn: PeerFetchFn, args: PeerJson): Promise<PeerMcpReply>
   const filter = str(args.peer);
   const list = asArr(tr.transfers)
     .map(asRec)
-    .filter((t) => !filter || t.thread === filter || t.peerId === filter);
+    .filter((t) => !filter || (t.thread ?? t.peerId) === filter);
   return ok(`传输记录 ${list.length} 条：`, { transfers: list });
 }
 
@@ -303,7 +303,7 @@ async function handleStickerManage(args: PeerJson, fn: PeerFetchFn): Promise<Pee
   }
   if (action === "add") {
     const filePath = str(args.path);
-    const cred = matchCredentialReason(filePath);
+    const cred = matchCredentialOrReal(filePath);
     if (cred) throw new Error(`凭据硬拒发：${cred}`);
     if (!normalizeAbsolutePath(filePath)) throw new Error(`只接受本机绝对路径（收到：${filePath}）`);
     const label = str(args.name) || path.basename(filePath);

@@ -10,9 +10,11 @@ import type { Relations } from "./peers.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Files } from "./files.ts";
 import {
-  searchEntries,
+  collectThreadHits,
+  paginateHits,
   type SearchDeps,
   type SearchDirection,
+  type SearchHit,
   type SearchKind,
   type SearchQuery,
 } from "./search-core.ts";
@@ -86,13 +88,10 @@ function buildFileResolver(files: Files): SearchDeps["resolveFile"] {
   };
 }
 
-/** 回环 `GET /search` 处理器（从 `http.ts` 拆出，守住行数预算）。 */
-export function handleSearchHttp(ctx: SearchHttpCtx, url: URL, res: http.ServerResponse, loopback: boolean): boolean {
-  if (url.pathname !== "/search") return false;
-  if (!loopback) return (json(res, 403, { error: "只对回环开放" }), true);
+function parseSearchQuery(url: URL): SearchQuery {
   const rawKind = (url.searchParams.get("kind") ?? "all") as SearchKind;
   const rawDir = (url.searchParams.get("direction") ?? "all") as SearchDirection;
-  const query: SearchQuery = {
+  return {
     q: url.searchParams.get("q") ?? "",
     kind: VALID_KINDS.has(rawKind) ? rawKind : "all",
     from: url.searchParams.get("from") ?? "",
@@ -103,14 +102,26 @@ export function handleSearchHttp(ctx: SearchHttpCtx, url: URL, res: http.ServerR
     limit: url.searchParams.get("limit") ? Number(url.searchParams.get("limit")) : undefined,
     offset: url.searchParams.get("offset") ? Number(url.searchParams.get("offset")) : undefined,
   };
+}
+
+/** 回环 `GET /search` 处理器（从 `http.ts` 拆出，守住行数预算）。 */
+export function handleSearchHttp(ctx: SearchHttpCtx, url: URL, res: http.ServerResponse, loopback: boolean): boolean {
+  if (url.pathname !== "/search") return false;
+  if (!loopback) return (json(res, 403, { error: "只对回环开放" }), true);
+  const query = parseSearchQuery(url);
   const peerFilter = (query.peer ?? "").trim();
   const ids = peerFilter ? [peerFilter] : ctx.history.threadIds();
-  const threads = ids.map((threadId) => ({ threadId, entries: ctx.history.readAll(threadId) }));
-  const result = searchEntries(threads, query, {
+  const deps: SearchDeps = {
     meId: ctx.nodeId,
     threadName: buildThreadName(ctx),
     resolveFile: buildFileResolver(ctx.files),
-  });
+  };
+  const hits: SearchHit[] = [];
+  for (const threadId of ids) {
+    const entries = ctx.history.readAll(threadId);
+    hits.push(...collectThreadHits(threadId, entries, query, deps));
+  }
+  const result = paginateHits(hits, query);
   json(res, 200, { ok: true, ...result });
   return true;
 }

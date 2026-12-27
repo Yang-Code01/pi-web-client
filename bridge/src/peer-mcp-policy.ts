@@ -2,6 +2,7 @@
  * 内网通 MCP（D639）共享纯策略：允许根目录、凭据硬拒发、以及 23 颗工具的风险分级判定。
  * 放在 `bridge/src/` 且零外部依赖，方便审批门禁扩展（独立子进程）与桥端 `/mcp/peer` 共用同一份判据。
  */
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -148,10 +149,40 @@ export type PeerGateOutcome =
   | { kind: "block"; reason: string }
   | { kind: "confirm"; why: string; detail: string };
 
+/** 尝试解析真实路径（跟随符号链接与目录联接）；不存在或不可达时返回 null。 */
+export function realPathOrNull(raw: string): string | null {
+  try {
+    return fs.realpathSync(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** 同时检查字面路径与真实路径（若存在）是否命中凭据规则，防符号链接/联接绕过。 */
+export function matchCredentialOrReal(raw: string): string | null {
+  const direct = matchCredentialReason(raw);
+  if (direct) return direct;
+  const real = realPathOrNull(raw);
+  return real ? matchCredentialReason(real) : null;
+}
+
+/** 判断目标路径（及存在时的 realpath）是否同时落在某个允许根目录内（同样对 root 取 realpath）。 */
+export function isInsideAnyRoot(filePath: string, roots: string[]): boolean {
+  if (!normalizeAbsolutePath(filePath)) return false;
+  const candidates = [filePath];
+  const real = realPathOrNull(filePath);
+  if (real) candidates.push(real);
+  const rootCandidates = roots.flatMap((r) => {
+    const rr = realPathOrNull(r);
+    return rr && rr !== r ? [r, rr] : [r];
+  });
+  return candidates.every((c) => rootCandidates.some((r) => isInsideRoot(c, r)));
+}
+
 function credentialBlock(lower: string, input: Record<string, unknown>): PeerGateOutcome | null {
   if (!PEER_FILE_TOOLS.has(lower)) return null;
   for (const p of extractPeerFilePaths(lower, input)) {
-    const cred = matchCredentialReason(p);
+    const cred = matchCredentialOrReal(p);
     if (cred) {
       return {
         kind: "block",
@@ -222,9 +253,7 @@ function classifyWriteRisk(
   const action = asStr(input.action);
   const short = lower.replace("mcp__peer__", "");
   if (PEER_FILE_TOOLS.has(lower)) {
-    const outside = extractPeerFilePaths(lower, input).find(
-      (p) => !normalizeAbsolutePath(p) || !roots.some((r) => isInsideRoot(p, r)),
-    );
+    const outside = extractPeerFilePaths(lower, input).find((p) => !isInsideAnyRoot(p, roots));
     if (outside) return { high: true, why: `内网通发送目录外文件：${outside}` };
   }
   const high = PEER_HIGH_RISK_TOOLS.has(lower) || Boolean(PEER_HIGH_RISK_ACTIONS[lower]?.has(action));

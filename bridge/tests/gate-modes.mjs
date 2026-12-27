@@ -321,6 +321,37 @@ expect(
   { blocked: false, asked: false },
   "peer group invite confirm card shows members",
 );
+// 符号链接 / 联接绕过回归（若当前账户无权限建文件链接则跳过）
+const realSecret = path.join(os.tmpdir(), `pwc-secret-${process.pid}.env`);
+const safeLink = path.join(dir, "innocent.txt");
+const realOutside = path.join(os.tmpdir(), `pwc-outside-${process.pid}.txt`);
+const outsideLink = path.join(dir, "outside-link.txt");
+fs.writeFileSync(realSecret, "SECRET=1");
+fs.writeFileSync(realOutside, "outside");
+let linked = false;
+try {
+  fs.symlinkSync(realSecret, safeLink);
+  fs.symlinkSync(realOutside, outsideLink);
+  linked = true;
+} catch {
+  /* Windows 非管理员可能无法建文件符号链接 */
+}
+if (linked) {
+  setMode("auto");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: safeLink }),
+    { blocked: true, asked: false },
+    "peer auto hard-denies symlink pointing to .env",
+  );
+  setMode("ask");
+  expect(
+    await call("mcp__peer__peer_send_file", { peer: "n1", path: outsideLink }),
+    { blocked: true, asked: true },
+    "peer ask confirms symlink pointing outside allowed root",
+  );
+}
+fs.rmSync(realSecret, { force: true });
+fs.rmSync(realOutside, { force: true });
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? "FAILED" : "PASS");

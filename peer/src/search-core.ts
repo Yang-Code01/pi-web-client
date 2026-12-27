@@ -200,32 +200,49 @@ function toHit(
   };
 }
 
-/** 纯函数：跨多个对话的历史条目执行折叠、过滤、排序与分页。 */
-export function searchEntries(
-  threads: { threadId: string; entries: Entry[] }[],
+/** 针对单个对话执行折叠与过滤，便于调用方逐对话释放原始条目内存。 */
+export function collectThreadHits(
+  threadId: string,
+  entries: Entry[],
   query: SearchQuery,
   deps: SearchDeps,
-): SearchResult {
+): SearchHit[] {
   const peerFilter = (query.peer ?? "").trim();
+  if (peerFilter && threadId !== peerFilter) return [];
   const normalized: SearchQuery = { ...query, from: (query.from ?? "").trim() };
   const terms = String(query.q ?? "")
     .trim()
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean);
-  const hits: SearchHit[] = [];
-  for (const { threadId, entries } of threads) {
-    if (peerFilter && threadId !== peerFilter) continue;
-    const folded = foldThread(entries);
-    const threadName = deps.threadName(threadId);
-    for (const e of folded.entries) {
-      const hit = toHit(e, threadId, threadName, folded, normalized, terms, deps);
-      if (hit) hits.push(hit);
-    }
+  const folded = foldThread(entries);
+  const threadName = deps.threadName(threadId);
+  const out: SearchHit[] = [];
+  for (const e of folded.entries) {
+    const hit = toHit(e, threadId, threadName, folded, normalized, terms, deps);
+    if (hit) out.push(hit);
   }
+  return out;
+}
+
+/** 排序并分页聚合后的命中结果。 */
+export function paginateHits(hits: SearchHit[], query: SearchQuery): SearchResult {
   hits.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
   const limit = clampLimit(query.limit);
   const offset = clampOffset(query.offset);
   const page = hits.slice(offset, offset + limit);
   return { total: hits.length, offset, limit, hasMore: offset + page.length < hits.length, hits: page };
+}
+
+/** 纯函数：跨多个对话的历史条目执行折叠、过滤、排序与分页。 */
+export function searchEntries(
+  threads: { threadId: string; entries: Entry[] }[],
+  query: SearchQuery,
+  deps: SearchDeps,
+): SearchResult {
+  const hits: SearchHit[] = [];
+  for (const { threadId, entries } of threads) {
+    hits.push(...collectThreadHits(threadId, entries, query, deps));
+  }
+  return paginateHits(hits, query);
 }
