@@ -71,10 +71,12 @@ async function guardGroup(fn: PeerFetchFn, targetId: string, allowLeft: boolean)
   return `群目标：${rawStr(grp.name)}（${rawStr(grp.id)}）。`;
 }
 
+type DeliveryMode = "outbox" | "file" | "local-if-offline";
+
 async function guardTarget(
   fn: PeerFetchFn,
   targetId: string,
-  opts: { allowLeft?: boolean; allowGroup?: boolean } = {},
+  opts: { allowLeft?: boolean; allowGroup?: boolean; delivery?: DeliveryMode } = {},
 ): Promise<string> {
   if (!targetId) throw new Error("缺少精确的 nodeId 或 groupId");
   if (/\s/.test(targetId) || !/^[A-Za-z0-9._:-]+$/.test(targetId)) {
@@ -87,9 +89,15 @@ async function guardTarget(
     return guardGroup(fn, targetId, opts.allowLeft === true);
   }
   const online = new Set(asArr(status.online).map((p) => rawStr(asRec(p).nodeId)));
-  return online.has(targetId)
-    ? "回执：对方当前在线，已交给内网通投递。"
-    : "回执：对方当前离线，已排队至 outbox，待上线后补投（24 小时内）。";
+  if (online.has(targetId)) return "回执：对方当前在线，已交给内网通投递。";
+  const delivery = opts.delivery ?? "outbox";
+  if (delivery === "file") {
+    return "回执：对方当前离线，文件/表情不走 outbox 补投（后台传输可能会失败），请确认对方上线后再发。";
+  }
+  if (delivery === "local-if-offline") {
+    return "回执：对方当前离线，该变更仅在本机生效，不会排队补投。";
+  }
+  return "回执：对方当前离线，已排队至 outbox，待上线后补投（24 小时内）。";
 }
 
 function assertNoCredentialPaths(toolName: string, args: PeerJson): void {
@@ -220,7 +228,7 @@ async function handleSendTool(
     assertNoCredentialPaths(name, args);
     const peer = str(args.peer);
     const filePath = str(args.path);
-    const note = await guardTarget(fn, peer);
+    const note = await guardTarget(fn, peer, { delivery: "file" });
     const res = await postJson(fn, "/files/send", {
       peer,
       path: filePath,
@@ -251,7 +259,8 @@ async function handleMessageAction(args: PeerJson, fn: PeerFetchFn): Promise<Pee
   const action = str(args.action);
   const peer = str(args.peer);
   const id = str(args.id);
-  const note = await guardTarget(fn, peer);
+  const delivery: DeliveryMode = action === "retry" ? "outbox" : action === "retry_mixed" ? "file" : "local-if-offline";
+  const note = await guardTarget(fn, peer, { delivery });
   if (action === "edit") {
     const edit: PeerJson = {};
     if (typeof args.text === "string") edit.text = args.text;
@@ -281,14 +290,17 @@ async function handleStickerManage(args: PeerJson, fn: PeerFetchFn): Promise<Pee
   const action = str(args.action);
   if (action === "send") {
     const peer = str(args.peer);
-    const note = await guardTarget(fn, peer);
+    const note = await guardTarget(fn, peer, { delivery: "file" });
     return ok(
       `表情已发送（AI 代发）。${note}`,
       await postJson(fn, "/stickers/send", { peer, id: str(args.id), via: "pi" }),
     );
   }
-  if (action === "remove")
-    return ok("已删除表情（AI 代办）。", await postJson(fn, "/stickers/remove", { id: str(args.id) }));
+  if (action === "remove") {
+    const res = await postJson(fn, "/stickers/remove", { id: str(args.id) });
+    if (!res.ok) return fail("没找到这个表情（可能已被删除或 id 为空）");
+    return ok("已删除表情（AI 代办）。", res);
+  }
   if (action === "add") {
     const filePath = str(args.path);
     const cred = matchCredentialReason(filePath);
@@ -315,8 +327,13 @@ async function handleThreadState(args: PeerJson, fn: PeerFetchFn): Promise<PeerM
     if (typeof args.draft !== "string") return fail("draft 操作必须显式指定字符串 draft（清空请传空串）");
     return ok("已更新对话状态（draft）。", await postJson(fn, "/threads/patch", { peer, draft: args.draft }));
   }
-  const patch = action === "pin" ? { pinned: args.on !== false } : { muted: args.on !== false };
-  return ok(`已更新对话状态（${action}）。`, await postJson(fn, "/threads/patch", { peer, ...patch }));
+  if (action === "pin") {
+    return ok("已更新对话状态（pin）。", await postJson(fn, "/threads/patch", { peer, pinned: args.on !== false }));
+  }
+  if (action === "mute") {
+    return ok("已更新对话状态（mute）。", await postJson(fn, "/threads/patch", { peer, muted: args.on !== false }));
+  }
+  return fail(`不支持的对话状态动作：${action}`);
 }
 
 async function handleGroupManage(args: PeerJson, fn: PeerFetchFn): Promise<PeerMcpReply> {

@@ -114,12 +114,14 @@ export function appendStreamEntries<T extends BandEntryLike>(
   entries: T[],
   opts: {
     groupable: boolean;
+    isFoldable?: (e: T) => boolean;
     expanded: Set<string>;
     dayOf: (at: number) => string;
     renderOne: (e: T) => HTMLElement;
     onMatch?: (e: T, node: HTMLElement) => void;
   },
 ): void {
+  const canFold = opts.isFoldable ?? ((e: T) => e.via === "pi");
   let lastDay = "";
   let i = 0;
   while (i < entries.length) {
@@ -129,11 +131,11 @@ export function appendStreamEntries<T extends BandEntryLike>(
       stream.append(h("div", "day", day));
       lastDay = day;
     }
-    if (opts.groupable && e.via === "pi") {
+    if (opts.groupable && canFold(e)) {
       const run: T[] = [e];
       while (i + run.length < entries.length) {
         const next = entries[i + run.length];
-        if (next.via !== "pi" || opts.dayOf(next.at) !== day) break;
+        if (!canFold(next) || opts.dayOf(next.at) !== day) break;
         run.push(next);
       }
       const hasUnsettled = run.some((x) => x.state === "failed" || x.state === "sending");

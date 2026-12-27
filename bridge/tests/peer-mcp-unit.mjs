@@ -285,4 +285,16 @@ test("双 peer 端到端：护栏、via 透传、凭据硬拒发、只读更新�
     JSON.parse((await callTool("peer_search", { q: "预算 正式" })).content[0].text.split("\n\n")[1]).total,
     0,
   );
+
+  // 11. 删除不存在的表情与未知 thread_state action 必须报错
+  const badSticker = await callTool("peer_sticker_manage", { action: "remove", id: "missing-id" });
+  assert.equal(badSticker.isError, true);
+  const badThreadAct = await callTool("peer_thread_state", { action: "bogus", peer: sb.nodeId });
+  assert.equal(badThreadAct.isError, true);
+
+  // 12. 离线发文件不误报 outbox 补投
+  const offFile = await callTool("peer_send_file", { peer: "node-offline-9999", path: report });
+  assert.notEqual(offFile.isError, true);
+  assert.match(offFile.content[0].text, /不走 outbox/);
+  assert.doesNotMatch(offFile.content[0].text, /已排队至 outbox/);
 });

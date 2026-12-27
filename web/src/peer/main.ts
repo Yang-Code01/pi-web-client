@@ -1819,9 +1819,12 @@ function renderChat(): void {
     shownIds.clear();
     shownThread = t.nodeId;
   }
-  const visible = streamEntries(S.msgs).filter((e) => !inTopic(e));
+  const visible = streamEntries(S.msgs).filter(
+    (e) => !inTopic(e) && !(e.kind === "file" && claimedByShare(e.id, S.msgs)),
+  );
   appendStreamEntries(stream, visible, {
     groupable: !q && !S.picked,
+    isFoldable: (e) => e.from.nodeId === myId() && e.via === "pi",
     expanded: expandedAiBands,
     dayOf: dayLabel,
     renderOne: (e) => {
