@@ -73,6 +73,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[待答自动呼出浏览器](docs/features/auto-open-browser.md)** —— 问卷 / 审批出现时本机没人在看屏幕就自动置前浏览器或打开深链直达待答卡，弹解释框说明原因；两层独立开关在「设置 → 外观 → 对话」。
 
 - **[截屏问（随手问）](docs/features/scratch-shot.md)** —— 随手问与截图提问：全局热键框选屏幕带提示词发进随手问（可开启截图后弹窗选提示词），输入框旁带提示词模板命令面板；设置小浮层管开关 / 热键录制 / 提示词 / 试一下。Windows 首版，无 Electron。
+- **[双击启动与托盘](docs/features/launcher.md)** —— Windows 上的 `pi-web-client.exe`：后台拉起服务、独立窗口，关闭可缩进右下角，图标随状态变化、有事弹提醒；服务仍是本机 Node。
 - **[终端](docs/features/terminal.md)** —— 桥里的真 shell，浮窗可多开、可拖动缩放，最小化不停进程；人 / AI 两段主控。**走公网隧道时禁用**。
 - **[文件与预览](docs/features/files-and-preview.md)** —— 从盘符开始浏览、就地改文本；md / html / 图片 / 代码带高亮；`.xlsx` 点开就是一张能编辑的表格；顶栏放大镜的 Everything 按名字找全盘文件（索引建在本机，检索中有自己的提示）。**这台机器上能读写的很多，口令别给不信任的人**。
 - **[产物](docs/features/artifacts.md)** —— 本会话写 / 改过的文件清单，按工具调用推出来，点一下直接看。
@@ -81,7 +82,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[技能与插件](docs/features/skills-and-plugins.md)** —— 技能商店、插件市场、MCP 市场、局域网市场（含回归用例 / 我的用例库）与你已经装的东西；装 / 停 / 卸都在一处。公网隧道下只读。
 - **[弹窗缩放动效](docs/features/dialog-motion.md)** —— 开关在「设置 → 外观 → 工作区」（**默认开**）：窗口、确认框与内网通弹窗从触发按钮缩放展开、关闭缩回原按钮；抽屉与灯箱保留专属动画，支持减少动态效果。
 - **[设置与 pi](docs/features/settings-and-pi.md)** —— 设置、项目信任、登录、扩展、更新 pi、外观与三语界面。
-- **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、上下班、考勤，以及拉起 RMS。只有本机与局域网能用。
+- **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、上下班、考勤、订餐，以及拉起 RMS。只有本机与局域网能用。
 - **[SSH](docs/features/ssh.md)** —— 顶栏可点亮的 SSH 对话框：服务器清单、主机仪表盘与原始命令输出区、远程文件与在线编辑、三台 AI 服务器的实时监视。**主机密钥不校验**，只有本机与局域网能用；AI 工具默认关闭。
 - **[热部署](docs/features/hotdeploy.md)** —— 把这条桥换成某条分支上的构建，进度与失败原因都在面板上。按下去就写明会切断几个正在跑的会话。
 - **[邮箱](docs/features/mail.md)** —— 多账号收发、按邮件时间翻页。AI 的 `mail_*` 工具默认不挂，提到邮件才挂上。

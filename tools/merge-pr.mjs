@@ -25,7 +25,7 @@ const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const methodIdx = args.indexOf("--method");
 const method = methodIdx >= 0 ? args[methodIdx + 1] : "merge";
-const prArg = args.find((a, i) => /^\d+$/.test(a) && i !== methodIdx + 1);
+const prArg = args.find((a, i) => /^\d+$/.test(a) && (methodIdx < 0 || i !== methodIdx + 1));
 
 if (!["merge", "squash", "rebase"].includes(method)) {
   console.error(`✗ --method 只能是 merge / squash / rebase，收到 ${method}`);

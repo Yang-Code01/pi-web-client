@@ -1,14 +1,13 @@
 /**
  * #266 本机管理：C 双栏控制台。
  *
- * 左边五页：概况 / 网络与 DNS / 上下班 / 考勤 / RMS；右边是当前页。
+ * 左边六页：概况 / 网络与 DNS / 上下班 / 考勤 / 订餐 / RMS；右边是当前页。
  * 读是本机 + 局域网；公网只读且数据已在桥端打码。DNS 写永远要主机桌面点 UAC。
  */
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { api } from "./api.ts";
 import { createEl as el } from "./chat.ts";
-import { paintAttendance } from "./attendance.ts";
-import { paintRms } from "./sys-rms.ts";
+import { paintCustom } from "./sys-custom.ts";
 import { errText, fmtTime, tr } from "./i18n/index.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
 import {
@@ -57,7 +56,8 @@ interface State {
   overview: SysOverview | null;
   network: SysNetwork | null;
   workclock: SysWorkclock | null;
-  /** 考勤 / RMS 的数据在自己模块里（`data()` 靠这两个 null 提前返回）。 */ attendance: null;
+  /** 考勤 / 订餐 / RMS 的数据在自己模块里（`data()` 提前返回）。 */ attendance: null;
+  meal: null;
   rms: null;
   loading: Record<SysSection, boolean>;
   error: Record<SysSection, string>;
@@ -102,6 +102,7 @@ class SysPanel {
     network: null,
     workclock: null,
     attendance: null,
+    meal: null,
     rms: null,
     loading: { ...SYS_EMPTY_LOADING },
     error: { ...SYS_EMPTY_ERROR },
@@ -216,7 +217,7 @@ class SysPanel {
   // ---------------------------------------------------------------- 数据
 
   private data(section: SysSection): SysOverview | SysNetwork | SysWorkclock | null {
-    // 考勤 / RMS 的数据在它们自己的模块里，不归这张表管。
+    // 考勤 / 订餐 / RMS 的数据在它们自己的模块里，不归这张表管。
     if (SYS_CUSTOM.has(section)) return null;
     return this.state[section];
   }
@@ -355,18 +356,16 @@ class SysPanel {
   private paintNav(): void {
     if (!this.nav) return;
     const net = this.state.network;
-    const counts: Record<SysSection, string> = {
-      overview: "",
+    const counts: Partial<Record<SysSection, string>> = {
       network: net ? String(net.adapters.length) : "",
       workclock: this.state.workclock ? `${this.state.workclock.settings.hours}h` : "",
-      attendance: "",
-      rms: "",
     };
     const labels: Record<SysSection, string> = {
       overview: tr("概况"),
       network: tr("网络与 DNS"),
       workclock: tr("上下班"),
       attendance: tr("考勤"),
+      meal: tr("订餐"),
       rms: tr("RMS"),
     };
     this.nav.replaceChildren();
@@ -376,7 +375,8 @@ class SysPanel {
       button.onclick = () => this.select(section);
       const label = el("span", "sys-nav__label", labels[section]);
       button.append(label);
-      if (counts[section]) button.append(el("span", "sys-nav__count", counts[section]));
+      const count = counts[section];
+      if (count) button.append(el("span", "sys-nav__count", count));
       this.nav!.append(button);
     });
   }
@@ -402,9 +402,7 @@ class SysPanel {
       this.paintOverview();
     } else if (section === "network") {
       this.paintNetwork();
-    } else if (section === "rms") {
-      this.paintCustomPane();
-    } else if (section === "attendance") {
+    } else if (SYS_CUSTOM.has(section)) {
       this.paintCustomPane();
     } else {
       this.paintWorkclock();
@@ -414,7 +412,7 @@ class SysPanel {
 
   private paintCustomPane(): void {
     if (!this.pane) return;
-    const page = this.state.section === "rms" ? paintRms(this.pane) : paintAttendance(this.pane);
+    const page = paintCustom(this.state.section, this.pane);
     this.customDispose = page.dispose;
     this.customRefresh = page.refresh;
   }
