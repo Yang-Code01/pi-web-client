@@ -110,7 +110,7 @@ export const PRESETS: readonly PresetDef[] = [
     name: "硅基流动",
     baseUrl: "https://api.siliconflow.cn/v1",
     api: "openai-completions",
-    apiKey: "$SILICONFLOW_API_KEY",
+    apiKey: "",
     desc: "OpenAI 兼容云端模型服务（DeepSeek / Qwen / GLM 等）",
   },
   {
