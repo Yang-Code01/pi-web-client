@@ -3041,14 +3041,11 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 4
     },
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
     "@typescript-eslint/no-this-alias": {
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 125
+      "count": 121
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3066,7 +3063,7 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 21
+      "count": 20
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 21

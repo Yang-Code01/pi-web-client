@@ -7818,4 +7818,9 @@ export const en: Dict = {
   "正在读取订餐日历…": "Loading meal calendar…",
   "订餐系统返回了未识别的格式，可手动按日期订 / 退：":
     "The meal system returned an unrecognized format. You can still order or cancel by date below:",
+  已收起的操作: "Collapsed actions",
+  翻译对照: "Translate",
+  引用到输入框: "Quote to input",
+  后退: "Back",
+  前进: "Forward",
 };

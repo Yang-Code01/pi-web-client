@@ -270,6 +270,24 @@ try {
   g = await geom();
   log("   面板宽度", g.w, "px（下限应保住）");
   check(g.w >= 320, `面板没有被拖没（${g.w}px ≥ 320）`);
+  const headInfo = await page.evaluate(() => {
+    const head = document.querySelector(".viewer-head");
+    const hr = head.getBoundingClientRect();
+    const center = head.querySelector(".viewer-center").getBoundingClientRect();
+    const right = head.querySelector(".viewer-right").getBoundingClientRect();
+    const title = head.querySelector(".viewer-title").getBoundingClientRect();
+    const more = head.querySelector(".viewer-more");
+    return {
+      h: Math.round(hr.height),
+      rowDelta: Math.round(Math.abs(center.top - right.top)),
+      titleW: Math.round(title.width),
+      more: Boolean(more && more.getBoundingClientRect().width > 0),
+    };
+  });
+  check(headInfo.h <= 56, `窄面板下头部仍是单行（高 ${headInfo.h}px）`);
+  check(headInfo.rowDelta <= 2, `中段与右侧工具同一水平线（高差 ${headInfo.rowDelta}px）`);
+  check(headInfo.titleW >= 30, `窄面板下文件名仍有可读宽度（${headInfo.titleW}px）`);
+  check(headInfo.more, "窄面板露出「更多操作」按钮");
   const btns = await headerButtons();
   const closeBtn = btns.find((b) => /关闭/.test(b.label));
   const fullBtn = btns.find((b) => /全屏/.test(b.label));
@@ -285,6 +303,18 @@ try {
     `没有按钮跑出视口（${escaped.length} 个越界：${escaped.map((b) => b.label).join(" / ") || "无"}）`,
   );
   await page.screenshot({ path: path.join(OUT, "1-narrowest.png") });
+
+  // 收起来的工具必须在「⋯」菜单里找得到，点开后再点掉。
+  await page.locator(".viewer-head .viewer-more").click();
+  await sleep(80);
+  const menu = page.locator(".viewer-menu");
+  const menuText = await menu.innerText();
+  check(await menu.isVisible(), "点 ⋯ 展开已收起的操作菜单");
+  check(/复制路径/.test(menuText) && /后退/.test(menuText), `菜单列回收起的操作（${menuText.replace(/\s+/g, " ")}）`);
+  await page.screenshot({ path: path.join(OUT, "1b-menu.png") });
+  await page.keyboard.press("Escape");
+  await sleep(80);
+  check(!(await menu.isVisible()), "Esc 关闭操作菜单");
 
   // ---------------------------------------------------------------- 2. 拖到覆盖聊天区：自动全屏
   log("2. 把分隔条往左拖，直到预览左缘越过聊天区左缘");
