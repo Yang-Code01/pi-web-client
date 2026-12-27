@@ -176,6 +176,8 @@ export interface ViewEntry extends Entry {
   readBy?: string[];
   /** 被后面某条 `kind:"edit"` 改过（页面挂「已编辑」；旧版本还在 JSONL 里，D499）。 */
   edited?: boolean;
+  /** 最后一次编辑是否由 AI（`via: "pi"`）执行。 */
+  editedVia?: "pi";
 }
 
 /** 排队中的那条现在什么情况：重试过几次、上一次说了什么。 */

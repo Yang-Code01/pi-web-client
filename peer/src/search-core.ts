@@ -132,7 +132,15 @@ function excerptOf(e: Entry): string {
 function matchesKind(e: Entry, kind: SearchKind): boolean {
   if (kind === "all") return true;
   if (kind === "sessionShare") return Boolean(e.sessionShare);
-  if (kind === "link") return URL_RE.test(e.kind === "mixed" ? partText(e.parts) : (e.text ?? ""));
+  if (kind === "link") {
+    const raw =
+      e.kind === "mixed"
+        ? partText(e.parts)
+        : e.kind === "note"
+          ? `${e.note?.title ?? ""} ${e.note?.body ?? ""}`
+          : (e.text ?? "");
+    return URL_RE.test(raw);
+  }
   return e.kind === kind;
 }
 

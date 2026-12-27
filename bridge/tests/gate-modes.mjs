@@ -300,6 +300,27 @@ expect(
   { blocked: false, asked: false },
   "peer mixed confirm card lists ALL files and text preview",
 );
+setMode("strict");
+expect(
+  await call("mcp__peer__peer_send_note", { peer: "n1", note: { title: "核对单", body: "检查回执带" } }),
+  { blocked: true, asked: true },
+  "peer strict confirms note send",
+);
+expect(
+  { blocked: !(asked[0]?.includes("核对单") && asked[0]?.includes("检查回执带")), asked: false },
+  { blocked: false, asked: false },
+  "peer note confirm card shows title and body preview",
+);
+expect(
+  await call("mcp__peer__peer_group_manage", { action: "invite", id: "grp-1", members: ["n2", "n3"] }),
+  { blocked: true, asked: true },
+  "peer strict confirms group invite",
+);
+expect(
+  { blocked: !(asked[0]?.includes("n2") && asked[0]?.includes("n3")), asked: false },
+  { blocked: false, asked: false },
+  "peer group invite confirm card shows members",
+);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? "FAILED" : "PASS");

@@ -1,5 +1,5 @@
 /**
- * 拼装 pi RPC 子进程环境变量（从 `sessions.ts` 拆出，守住行数预算并带上 `PI_WEB_SESSION_ID` / `PI_WEB_STATE`）。
+ * 拼装 pi RPC 子进程环境变量（从 `sessions.ts` 拆出，守住行数预算并带上 `PI_WEB_SESSION_ID` / `PI_WEB_GATE_STATE_DIR`）。
  */
 import path from "node:path";
 import { agentDir, stateDir } from "./paths.ts";

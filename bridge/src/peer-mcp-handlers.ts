@@ -38,7 +38,14 @@ const errMsg = (body: PeerJson, fallback: string): string => (typeof body.error 
 
 function defaultFetch(port: number): PeerFetchFn {
   return async (pathname, init) => {
-    const res = await fetch(`http://127.0.0.1:${port}${pathname}`, { ...init, signal: AbortSignal.timeout(15_000) });
+    let res: Response;
+    try {
+      res = await fetch(`http://127.0.0.1:${port}${pathname}`, { ...init, signal: AbortSignal.timeout(15_000) });
+    } catch (err) {
+      throw new Error(`连不上内网通 peer（${port}）：${(err as Error).message}。内网通没开时这些工具用不了，别重试。`, {
+        cause: err,
+      });
+    }
     const body = asRec(await res.json().catch(() => ({})));
     if (!res.ok) throw new Error(errMsg(body, `peer 返回 HTTP ${res.status}`));
     return body;
@@ -304,12 +311,11 @@ async function handleThreadState(args: PeerJson, fn: PeerFetchFn): Promise<PeerM
   if (action === "read") {
     return ok("已更新已读水位。", await postJson(fn, "/threads/read", { peer, at: Number(args.at), id: str(args.id) }));
   }
-  const patch =
-    action === "pin"
-      ? { pinned: args.on !== false }
-      : action === "mute"
-        ? { muted: args.on !== false }
-        : { draft: rawStr(args.draft) };
+  if (action === "draft") {
+    if (typeof args.draft !== "string") return fail("draft 操作必须显式指定字符串 draft（清空请传空串）");
+    return ok("已更新对话状态（draft）。", await postJson(fn, "/threads/patch", { peer, draft: args.draft }));
+  }
+  const patch = action === "pin" ? { pinned: args.on !== false } : { muted: args.on !== false };
   return ok(`已更新对话状态（${action}）。`, await postJson(fn, "/threads/patch", { peer, ...patch }));
 }
 

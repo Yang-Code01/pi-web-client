@@ -102,6 +102,7 @@ export interface BandEntryLike {
   kind: string;
   via?: "pi";
   recalled?: boolean;
+  state?: "sending" | "delivered" | "failed";
 }
 
 /**
@@ -135,7 +136,8 @@ export function appendStreamEntries<T extends BandEntryLike>(
         if (next.via !== "pi" || opts.dayOf(next.at) !== day) break;
         run.push(next);
       }
-      if (run.length >= 2) {
+      const hasUnsettled = run.some((x) => x.state === "failed" || x.state === "sending");
+      if (run.length >= 2 && !hasUnsettled) {
         stream.append(renderReceiptBand(run, opts.expanded, opts.renderOne, opts.onMatch));
         i += run.length;
         continue;

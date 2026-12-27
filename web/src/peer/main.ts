@@ -177,6 +177,7 @@ interface Entry extends GameEntryFields {
   parts?: ({ kind: "text"; text: string } | { kind: "file"; fileId: string; file: NonNullable<Entry["file"]> })[];
   via?: "pi";
   recalledVia?: "pi";
+  editedVia?: "pi";
   /** P2：会话内序号，同毫秒时当排序第二键。 */
   seq?: number;
   /** P3：引用。 */
@@ -2757,6 +2758,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (e.via === "pi") meta.append(aiBadge("send"));
   meta.append(h("span", "", clock(e.at)));
   if (e.edited) meta.append(h("span", "edited", tr("已编辑")));
+  if (e.editedVia === "pi") meta.append(aiBadge("act"));
   if (mine) meta.append(...readStateMeta(e, t));
   const rx = ro ? null : reactionRow(e, t);
   if (rx) box.append(rx);

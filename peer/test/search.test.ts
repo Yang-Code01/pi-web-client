@@ -87,7 +87,13 @@ test("searchEntries：类型 / 方向 / 对话 / 发送者 / 时间过滤与缺�
           at: 4000,
           from: from(LISI, "李四"),
           kind: "note",
-          note: { title: "核对清单", body: "检查凭据硬拒发", kind: "other", status: "open", shots: [] },
+          note: {
+            title: "核对清单",
+            body: "检查凭据硬拒发 https://example.com/note",
+            kind: "other",
+            status: "open",
+            shots: [],
+          },
         }),
       ],
     },
@@ -104,7 +110,10 @@ test("searchEntries：类型 / 方向 / 对话 / 发送者 / 时间过滤与缺�
   assert.equal(outOnly.hits[0].via, "pi");
   assert.equal(outOnly.hits[0].file?.exists, true);
 
-  assert.equal(searchEntries(threads, { kind: "link" }, deps()).hits[0].id, "l1");
+  assert.deepEqual(
+    searchEntries(threads, { kind: "link" }, deps()).hits.map((h) => h.id),
+    ["n1", "l1"],
+  );
   assert.equal(searchEntries(threads, { kind: "note", q: "凭据" }, deps()).hits[0].id, "n1");
   assert.equal(searchEntries(threads, { peer: ZHANG, since: 1500, until: 2500 }, deps()).total, 1);
   assert.equal(searchEntries(threads, { from: LISI }, deps()).total, 2);

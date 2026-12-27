@@ -162,10 +162,21 @@ function credentialBlock(lower: string, input: Record<string, unknown>): PeerGat
   return null;
 }
 
+function collectNotePreview(input: Record<string, unknown>, out: string[]): void {
+  if (!input.note || typeof input.note !== "object") return;
+  const note = input.note as Record<string, unknown>;
+  const title = asStr(note.title).trim();
+  const body = asStr(note.body).replace(/\s+/g, " ").trim();
+  const label = [title, body.slice(0, 180)].filter(Boolean).join("：");
+  if (label) out.push(`记录：${label.slice(0, 240)}`);
+}
+
 function collectContentPreview(lower: string, input: Record<string, unknown>): string[] {
   const out: string[] = [];
   const files = extractPeerFilePaths(lower, input);
   if (files.length) out.push(`文件：${files.join("、")}`);
+  const members = Array.isArray(input.members) ? input.members.map(asStr).filter(Boolean) : [];
+  if (members.length) out.push(`成员：${members.join(", ")}`);
   const textParts: string[] = [];
   if (typeof input.text === "string" && input.text) textParts.push(input.text);
   if (Array.isArray(input.parts)) {
@@ -178,6 +189,7 @@ function collectContentPreview(lower: string, input: Record<string, unknown>): s
   }
   const merged = textParts.join(" / ").replace(/\s+/g, " ").trim();
   if (merged) out.push(`内容：${merged.slice(0, 240)}`);
+  collectNotePreview(input, out);
   return out;
 }
 
