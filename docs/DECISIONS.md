@@ -12454,3 +12454,11 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **验证。** `peer/test/tk27.test.ts` 3/3（WS 帧、index 改写、120Hz 移动对账、双人击杀重生、真实 HTTP upgrade，离线夹具 `peer/test/fixtures/tk27/`）；`probes/tk27.mjs` 在双 peer 隔离测试环境 **19/19 全过**（跨机开房聚合、跨 peer 加入互见、ffa 实弹击杀与自动重生、切页签再切回点 Resume 后键盘移动 Δ=9.65m、0 pageerror）；根 `npm run typecheck` / `npm run lint` / `npm run format:check`。
 
 **补充（D638 追加，TK27 默认中文界面）。** 原版 TK27 只有英文界面，新增 `peer/src/tk27/lan-zh.ts` 与 `lan-zh-dict.ts`：通过注入到 `<head>` 最前的 `./lan-zh.js`（先于 `lan-boot.js`）用 `MutationObserver` + 属性缓存做 DOM 文本层汉化，并设 `--font` 为 `"TK Barlow", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif`（拉丁/数字沿用 Barlow，中文回退系统无衬线字体）。不修改 `MODES` / `CLASSES` / `MAPS` 对象的运行时字符串（避免协议与 `mode.id` 逻辑分叉），不翻译枪型号与键位字母，键帽上的动作名按 `data-act` 翻成两字短词防溢出。
+
+## D639 问卷引用核对：指内容的「看正文」不拦，同一引用整会话只拦一次（用户报障 2026-12-27）
+
+**问题。** 「内网通 mcp服务」会话里，问卷选项写「返回本机文件路径，看正文再由 AI 调 read」，指的是文件内容，却命中 D334 的引用正则被拦。用户回「继续」后同一份问卷又被拦：放行判定只查最后一条用户消息之后的记录。
+
+**决定。** 正则去掉「看正文」，「正文里 / 中」前面是「件档息章篇页」时不算；「见正文」「看上面」「详情在正文」照旧拦。同一引用的放行判定改为查整个会话分支。
+
+**代价。** 真在回复正文里写详情、问卷只说「看正文」的会漏拦；漏拦只是少一次提醒，误拦则让问卷发不出去。

@@ -206,10 +206,17 @@ export function nudgeEnabled(file = process.env.PI_WEB_SETTINGS_FILE): boolean {
 
 // ---- 第二道兜底：问卷引用了「正文里的详情」，正文却是空的 ----
 
+interface BranchEntry {
+  message?: { role?: string; toolName?: string; content?: unknown };
+}
+
 export const DETAIL_GUARD_MARK = "[网页客户端 · 问卷引用核对]";
-/** 题干 / 选项里指向「正文」的说法。只认明确指向回复正文的，「详见文档」之类不算。 */
+/**
+ * 题干 / 选项里指向「正文」的说法。只认明确指向回复正文的，「详见文档」之类不算。
+ * 「看正文」「文件正文里」多半指文件 / 消息的内容，不算（D639）。
+ */
 const DETAIL_REF =
-  /详情(?:在|见)|(?:见|看)(?:上文|上面|前文|正文|回复|下文|下面)|如上(?:所述)?|上面(?:列|说|提|写)|上述|(?:回复|正文|上文)(?:里|中)|\b(?:see|details?)\s+(?:above|below)|\bas (?:listed|described|shown) above/i;
+  /详情(?:在|见)|(?<!可)见正文|(?:见|看)(?:上文|上面|前文|回复|下文|下面)|如上(?:所述)?|上面(?:列|说|提|写)|上述|(?:回复|上文)(?:里|中)|(?<![件档息章篇页])正文(?:里|中)|\b(?:see|details?)\s+(?:above|below)|\bas (?:listed|described|shown) above/i;
 /** 当前这条助手消息正文少于这个字数，就算「没写详情」。 */
 export const DETAIL_MIN_CHARS = 40;
 /** 本轮（最后一条用户消息之后）所有助手正文加起来到这个数，就当详情写在了前一步里。 */
@@ -258,6 +265,14 @@ export function danglingDetail(input: any, toolCallId: string | undefined, branc
   let current: any = null;
   let turnChars = 0;
   const hash = hashOf(ref);
+  // 同一段引用在本会话里拦过一次就放行：用户插一句「继续」也不重新算（D639）。
+  const blocked = `${DETAIL_GUARD_MARK}#${hash}`;
+  const seen = (branch as BranchEntry[]).some(
+    ({ message: msg }) =>
+      msg?.role === "toolResult" && ASK_TOOLS.test(String(msg.toolName ?? "")) && textOf(msg).includes(blocked),
+  );
+  if (seen) return null;
+
   for (let i = start; i < branch.length; i += 1) {
     const msg = branch[i]?.type === "message" ? branch[i].message : null;
     if (!msg) continue;
@@ -265,14 +280,6 @@ export function danglingDetail(input: any, toolCallId: string | undefined, branc
       turnChars += visibleLength(msg);
       if (Array.isArray(msg.content) && msg.content.some((p: any) => p?.type === "toolCall" && p.id === toolCallId))
         current = msg;
-    }
-    // 同一段引用已经拦过一次：放行。
-    if (
-      msg.role === "toolResult" &&
-      ASK_TOOLS.test(String(msg.toolName ?? "")) &&
-      textOf(msg).includes(`${DETAIL_GUARD_MARK}#${hash}`)
-    ) {
-      return null;
     }
   }
   // 找不到所在消息（极少见）时退回看最后一条助手消息。
