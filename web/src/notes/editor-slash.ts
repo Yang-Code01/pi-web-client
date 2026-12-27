@@ -7,11 +7,13 @@ import { appZoom, markSurface, mountOverlay } from "../modal.ts";
 import { tr } from "../i18n/index.ts";
 import { stickMenu } from "../menuplace.ts";
 import { slashCommands, type SlashCommand } from "./editor-blocks.ts";
-import { makeEl } from "./editor-dom.ts";
+import { isOutsideNodes, makeEl } from "./editor-dom.ts";
 
 export interface SlashMenuHost {
   insertBlock: (html: string) => void;
   onImage?: () => void;
+  /** 菜单浮层挂在外面时，用来判断「焦点 / 点击是否离开了正文」。 */
+  body: HTMLElement;
 }
 
 export class SlashMenu {
@@ -21,6 +23,15 @@ export class SlashMenu {
   private query = "";
   private allItems: SlashCommand[] = [];
   private items: SlashCommand[] = [];
+  private readonly onOutsideDown = (ev: MouseEvent): void => {
+    if (!this.pop || !isOutsideNodes(ev.target, [this.pop, this.host.body])) return;
+    // 点到正文和菜单以外（其它面板、遮罩、标题栏）：收起菜单，别让它以 z-index 220 漂在上层面板上面。
+    this.close();
+  };
+  private readonly onFocusIn = (ev: FocusEvent): void => {
+    if (!this.pop || !isOutsideNodes(ev.target, [this.pop, this.host.body])) return;
+    this.close();
+  };
 
   constructor(host: SlashMenuHost) {
     this.host = host;
@@ -54,6 +65,8 @@ export class SlashMenu {
     mountOverlay(pop);
     stickMenu(pop, anchorRect, { gap: 6, scale: appZoom(), align: "start" });
     this.pop = pop;
+    document.addEventListener("mousedown", this.onOutsideDown, true);
+    document.addEventListener("focusin", this.onFocusIn);
   }
 
   private applyFilter(): void {
@@ -108,7 +121,7 @@ export class SlashMenu {
   }
 
   handleKey(ev: KeyboardEvent): boolean {
-    if (!this.isOpen()) return false;
+    if (!this.isOpen() || ev.isComposing || ev.keyCode === 229) return false;
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
       const step = ev.key === "ArrowDown" ? 1 : -1;
@@ -146,5 +159,7 @@ export class SlashMenu {
     this.pop?.remove();
     this.pop = null;
     this.query = "";
+    document.removeEventListener("mousedown", this.onOutsideDown, true);
+    document.removeEventListener("focusin", this.onFocusIn);
   }
 }
