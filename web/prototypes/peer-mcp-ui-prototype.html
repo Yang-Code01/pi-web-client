@@ -1,0 +1,1394 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>内网通 MCP · UI 原型（3 套结构方案 · #1152）</title>
+    <!--
+      PROTOTYPE ONLY — 一次性 UI 原型（非生产代码）。
+      Plan: Three structurally different UI variants of 内网通 MCP surfaces
+      ("pi 代发 / pi 代办" badges across list/bubbles/cards/sys bars + approval &
+      credential-deny cards + peer_search results), switchable via ?variant=A|B|C
+      and a floating bottom bar.
+    -->
+    <style>
+      :root {
+        --bg: #f1f3f6;
+        --wallpaper: radial-gradient(circle at 12% 10%, #e6eefc 0%, transparent 45%),
+          radial-gradient(circle at 88% 85%, #eaf5ef 0%, transparent 45%), #f2f4f7;
+        --panel: rgba(255, 255, 255, 0.86);
+        --panel-solid: #ffffff;
+        --panel-2: #f5f6f8;
+        --line: rgba(15, 23, 42, 0.1);
+        --line-strong: rgba(15, 23, 42, 0.18);
+        --text: #1b222c;
+        --muted: #647082;
+        --accent: #0071e3;
+        --accent-soft: rgba(0, 113, 227, 0.1);
+        --accent-ink: #ffffff;
+        --ok: #18794e;
+        --ok-soft: rgba(24, 121, 78, 0.11);
+        --warn: #a05a00;
+        --warn-soft: rgba(217, 130, 43, 0.14);
+        --danger: #c62828;
+        --danger-soft: rgba(198, 40, 40, 0.1);
+        --shadow-panel: 0 10px 30px rgba(15, 23, 42, 0.08);
+        --shadow-pill: 0 10px 28px rgba(15, 23, 42, 0.24);
+      }
+
+      html[data-theme="dark"] {
+        --bg: #14171d;
+        --wallpaper: radial-gradient(circle at 12% 10%, #1d2840 0%, transparent 45%),
+          radial-gradient(circle at 88% 85%, #162b26 0%, transparent 45%), #14171d;
+        --panel: rgba(30, 35, 44, 0.86);
+        --panel-solid: #232934;
+        --panel-2: #1c212b;
+        --line: rgba(255, 255, 255, 0.1);
+        --line-strong: rgba(255, 255, 255, 0.18);
+        --text: #e8ecf2;
+        --muted: #98a2b3;
+        --accent: #3d9bff;
+        --accent-soft: rgba(61, 155, 255, 0.16);
+        --accent-ink: #ffffff;
+        --ok: #3cc484;
+        --ok-soft: rgba(60, 196, 132, 0.16);
+        --warn: #f0ad4e;
+        --warn-soft: rgba(240, 173, 78, 0.18);
+        --danger: #ff6b6b;
+        --danger-soft: rgba(255, 107, 107, 0.16);
+        --shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.38);
+        --shadow-pill: 0 12px 30px rgba(0, 0, 0, 0.55);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--wallpaper);
+        color: var(--text);
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        padding: 20px 20px 92px;
+      }
+
+      .shell {
+        max-width: 1220px;
+        margin: 0 auto;
+      }
+
+      .proto-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+      }
+
+      .proto-title {
+        font-size: 17px;
+        font-weight: 600;
+        margin: 0;
+      }
+
+      .proto-sub {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 2px 0 0;
+      }
+
+      .proto-tag {
+        display: inline-block;
+        font-size: 10px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        margin-right: 8px;
+        vertical-align: middle;
+      }
+
+      .variant-summary {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 14px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--panel);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--line);
+      }
+
+      .variant-summary strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .ic {
+        width: 14px;
+        height: 14px;
+        flex: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .ic-sm {
+        width: 12px;
+        height: 12px;
+      }
+
+      .btn {
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--line-strong);
+        background: var(--panel-solid);
+        color: var(--text);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .btn:hover {
+        border-color: var(--accent);
+      }
+
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .btn.danger {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: #fff;
+      }
+
+      .btn.ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--muted);
+      }
+
+      .btn.ghost:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .pill.pi {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .pill.pi-solid {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .pill.pi-inv {
+        background: rgba(255, 255, 255, 0.22);
+        color: var(--accent-ink);
+      }
+
+      .pill.ok {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+
+      .pill.warn {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+
+      .pill.danger {
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .pill.muted {
+        background: var(--panel-2);
+        color: var(--muted);
+      }
+
+      /* 通用双板块舞台：左内网通、右 pi 对话侧 */
+      .stage {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 14px;
+        align-items: start;
+      }
+
+      @media (max-width: 980px) {
+        .stage {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .window {
+        background: var(--panel);
+        backdrop-filter: blur(22px);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-panel);
+        overflow: hidden;
+      }
+
+      .win-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        font-weight: 600;
+        font-size: 12px;
+        background: var(--panel-2);
+      }
+
+      .win-bar .sub {
+        font-weight: 400;
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .toast {
+        font-size: 11px;
+        color: var(--ok);
+        background: var(--ok-soft);
+        padding: 4px 10px;
+        border-radius: 6px;
+        margin-top: 8px;
+      }
+
+      /* ===========================================================
+         Variant A · 克制内联（Minimal Inline）
+         =========================================================== */
+      .a-peer-layout {
+        display: grid;
+        grid-template-columns: 185px 1fr;
+        min-height: 560px;
+      }
+
+      .a-threads {
+        border-right: 1px solid var(--line);
+        padding: 8px;
+        display: grid;
+        gap: 4px;
+        align-content: start;
+      }
+
+      .a-thread {
+        padding: 8px 9px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .a-thread.on {
+        background: var(--accent-soft);
+      }
+
+      .a-thread .t-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 4px;
+        font-weight: 500;
+        font-size: 12px;
+      }
+
+      .a-thread .t-last {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .a-stream {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .a-msg {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+      }
+
+      .a-msg.mine {
+        align-items: flex-end;
+      }
+
+      .a-bub {
+        max-width: 82%;
+        padding: 9px 12px;
+        border-radius: 18px 18px 18px 6px;
+        background: var(--panel-solid);
+        border: 1px solid var(--line);
+        font-size: 13px;
+      }
+
+      .a-msg.mine .a-bub {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: transparent;
+        border-radius: 18px 18px 6px 18px;
+      }
+
+      .a-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10px;
+        color: var(--muted);
+        padding: 0 4px;
+      }
+
+      .a-sys {
+        align-self: center;
+        font-size: 11px;
+        color: var(--muted);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 10px;
+        border-radius: 999px;
+        background: var(--panel-2);
+      }
+
+      .a-mixed {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 220px;
+      }
+
+      .a-file-card {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.16);
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        font-size: 12px;
+      }
+
+      .a-file-card.light {
+        background: var(--panel-2);
+        border-color: var(--line);
+      }
+
+      .a-chat-col {
+        padding: 12px;
+        display: grid;
+        gap: 10px;
+      }
+
+      .a-gate-card {
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--warn);
+        border-radius: 8px;
+        padding: 10px 12px;
+        background: var(--panel-solid);
+      }
+
+      .a-gate-card.deny {
+        border-left-color: var(--danger);
+        background: var(--danger-soft);
+      }
+
+      .a-gate-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+
+      .a-search-list {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        overflow: hidden;
+      }
+
+      .a-search-row {
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        gap: 2px;
+      }
+
+      .a-search-row:last-child {
+        border-bottom: 0;
+      }
+
+      .a-search-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+
+      .dot.ok {
+        background: var(--ok);
+      }
+
+      .dot.miss {
+        background: var(--muted);
+      }
+
+      /* ===========================================================
+         Variant B · 左缘署名条 + 分栏审校台（Editorial Rail）
+         =========================================================== */
+      .b-stream {
+        padding: 14px 16px;
+        display: grid;
+        gap: 12px;
+      }
+
+      .b-item {
+        padding: 9px 12px;
+        border-radius: 0 10px 10px 0;
+        border-left: 2px solid var(--line-strong);
+        background: var(--panel-solid);
+        border-top: 1px solid var(--line);
+        border-right: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .b-item.ai {
+        border-left: 2px solid var(--accent);
+        background: linear-gradient(to right, var(--accent-soft), var(--panel-solid) 32%);
+      }
+
+      .b-item.sys {
+        border-left: 2px solid var(--muted);
+        background: var(--panel-2);
+        font-size: 12px;
+      }
+
+      .b-byline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 5px;
+      }
+
+      .b-byline strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .b-text {
+        font-size: 13px;
+      }
+
+      .b-subcards {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .b-file {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 7px 9px;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        background: var(--panel-solid);
+      }
+
+      .b-split-confirm {
+        border: 1px solid var(--line-strong);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--panel-solid);
+      }
+
+      .b-split-head {
+        padding: 9px 12px;
+        background: var(--warn-soft);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-weight: 600;
+        font-size: 12px;
+      }
+
+      .b-split-head.deny {
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .b-split-body {
+        display: grid;
+        grid-template-columns: 0.95fr 1.05fr;
+        border-top: 1px solid var(--line);
+      }
+
+      .b-col {
+        padding: 10px 12px;
+        font-size: 12px;
+      }
+
+      .b-col + .b-col {
+        border-left: 1px solid var(--line);
+        background: var(--panel-2);
+      }
+
+      .b-kv {
+        display: grid;
+        grid-template-columns: 60px 1fr;
+        gap: 4px 8px;
+        margin-bottom: 5px;
+      }
+
+      .b-kv span:first-child {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .b-split-foot {
+        border-top: 1px solid var(--line);
+        padding: 8px 12px;
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      .b-search-group {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--panel-solid);
+      }
+
+      .b-group-head {
+        padding: 6px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--panel-2);
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .b-group-row {
+        padding: 8px 10px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .b-group-row:last-child {
+        border-bottom: 0;
+      }
+
+      /* ===========================================================
+         Variant C · 回执折叠带 + 底部决策浮条 + 检索表格（Timeline）
+         =========================================================== */
+      .c-stream {
+        padding: 14px;
+        display: grid;
+        gap: 10px;
+      }
+
+      .c-receipt-band {
+        border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+        background: var(--accent-soft);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+
+      .c-receipt-head {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+        padding: 9px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .c-receipt-body {
+        border-top: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+        padding: 8px 12px;
+        display: grid;
+        gap: 6px;
+        background: var(--panel-solid);
+        font-size: 12px;
+      }
+
+      .c-log-row {
+        display: grid;
+        grid-template-columns: 44px 56px 1fr;
+        gap: 8px;
+        align-items: baseline;
+      }
+
+      .c-log-row .time {
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .c-table-wrap {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-solid);
+        overflow: auto;
+      }
+
+      table.c-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+
+      table.c-table th,
+      table.c-table td {
+        padding: 7px 9px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        white-space: nowrap;
+      }
+
+      table.c-table th {
+        background: var(--panel-2);
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      table.c-table tr:last-child td {
+        border-bottom: 0;
+      }
+
+      .c-composer-area {
+        border-top: 1px solid var(--line);
+        background: var(--panel-2);
+        padding: 10px 12px;
+        display: grid;
+        gap: 8px;
+      }
+
+      .c-decision-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: var(--panel-solid);
+        border: 1px solid var(--warn);
+        box-shadow: var(--shadow-panel);
+      }
+
+      .c-fake-input {
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--panel-solid);
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+      }
+
+      mark {
+        background: var(--warn-soft);
+        color: var(--text);
+        border-radius: 4px;
+        padding: 0 2px;
+      }
+
+      /* Floating bottom switcher (UI.md) */
+      .proto-switcher {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        z-index: 90;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 999px;
+        background: #141820;
+        color: #fff;
+        box-shadow: var(--shadow-pill);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 12px;
+      }
+
+      .proto-switcher button {
+        border: 0;
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .proto-switcher button:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+
+      .proto-switcher .label {
+        padding: 0 10px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="proto-header">
+        <div>
+          <h1 class="proto-title">
+            <span class="proto-tag">UI 原型 · 非生产代码</span>
+            内网通 MCP（#1152）· 3 套结构方案对比
+          </h1>
+          <p class="proto-sub">
+            对比同一组数据在三种信息层级下的呈现：「pi 代发 / pi 代办」徽章、高风险审批与凭据硬拒发、跨对话搜索结果。按键盘 ← / → 或底部悬浮条切换，URL 会同步 ?variant=。
+          </p>
+        </div>
+      </header>
+
+      <div id="variant-summary" class="variant-summary"></div>
+      <main id="app"></main>
+    </div>
+
+    <!-- Floating Prototype Switcher -->
+    <nav class="proto-switcher" aria-label="原型方案切换">
+      <button id="sw-prev" aria-label="上一套方案">←</button>
+      <span id="sw-label" class="label">A</span>
+      <button id="sw-next" aria-label="下一套方案">→</button>
+      <button id="sw-theme" aria-label="切换浅色或深色主题">深色</button>
+    </nav>
+
+    <script>
+      const VARIANTS = [
+        {
+          id: "A",
+          name: "A · 克制内联（气泡尾标 + 紧凑横条）",
+          diff: "最贴近现有内网通观感：左对话列表 + 右气泡流，pi 代发/代办仅作为时间行轻量胶囊；审批是聊天流内紧凑横条，搜索是单行列表。",
+        },
+        {
+          id: "B",
+          name: "B · 左缘署名条 + 分栏审校台",
+          diff: "强调可审计性：所有 AI 动作取消气泡、改用左侧 2px 强调色竖轨 + 眉标署名；审批为左参数/右预览双栏卡；搜索按对话分组展示资料卡。",
+        },
+        {
+          id: "C",
+          name: "C · 回执折叠带 + 底部决策浮条 + 表格",
+          diff: "降噪高频操作：连续 AI 建群/拉人/发文件折叠为一条可展开「AI 代办回执」带；审批浮在输入区上方不打断滚动；搜索用可排序表格对比同名文件。",
+        },
+      ];
+
+      const ICONS = {
+        bot: '<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 4h6M9 13h.01M15 13h.01M9 17h6"/></svg>',
+        file: '<svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
+        note: '<svg class="ic" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+        shield: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M12 9v4M12 16h.01"/></svg>',
+        ban: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+        search: '<svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+        chev: '<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+      };
+
+      const SEARCH_HITS = [
+        {
+          id: "h1",
+          at: "2026-12-23 16:40",
+          thread: "研发讨论群",
+          from: "张三",
+          dir: "发来",
+          kind: "文件",
+          title: "需求清单.pdf",
+          excerpt: "含 v2 接口边界与验收清单",
+          size: "420 KB",
+          path: "C:\\Users\\me\\.pi-peer\\inbox\\需求清单.pdf",
+          exists: true,
+        },
+        {
+          id: "h2",
+          at: "2026-12-21 10:12",
+          thread: "李四",
+          from: "李四",
+          dir: "发来",
+          kind: "文件",
+          title: "报价单-2026.xlsx",
+          excerpt: "已归档到去年目录（磁盘已移走）",
+          size: "180 KB",
+          path: "C:\\Users\\me\\.pi-peer\\inbox\\报价单-2026.xlsx",
+          exists: false,
+        },
+        {
+          id: "h3",
+          at: "2026-12-24 11:00",
+          thread: "研发讨论群",
+          from: "我",
+          dir: "发出",
+          kind: "文字",
+          title: "Q4 预算正式版已定稿",
+          excerpt: "已编辑 · 关键词命中「预算」",
+          size: "—",
+          path: "",
+          exists: null,
+        },
+        {
+          id: "h4",
+          at: "2026-12-22 15:05",
+          thread: "自己",
+          from: "我",
+          dir: "发出",
+          kind: "记录包",
+          title: "内网通 MCP 核对清单",
+          excerpt: "23 颗工具与凭据硬拒发规则",
+          size: "—",
+          path: "",
+          exists: null,
+        },
+      ];
+
+      let state = {
+        variant: readInitialVariant(),
+        theme: "light",
+        decision: null,
+        receiptOpen: false,
+        detailOpen: false,
+        sortKey: "at",
+        sortAsc: false,
+        picked: "",
+      };
+
+      function readInitialVariant() {
+        try {
+          const v = new URLSearchParams(location.search).get("variant");
+          if (v && VARIANTS.some((x) => x.id === v.toUpperCase())) return v.toUpperCase();
+        } catch {
+          /* file:// 环境下无妨 */
+        }
+        return "A";
+      }
+
+      function setVariant(next) {
+        state.variant = next;
+        state.decision = null;
+        state.picked = "";
+        try {
+          const u = new URL(location.href);
+          u.searchParams.set("variant", next);
+          history.replaceState(null, "", u);
+        } catch {
+          /* file:// 或 sandboxed iframe */
+        }
+        render();
+      }
+
+      function cycle(step) {
+        const idx = VARIANTS.findIndex((x) => x.id === state.variant);
+        const next = VARIANTS[(idx + step + VARIANTS.length) % VARIANTS.length].id;
+        setVariant(next);
+      }
+
+      function decide(kind) {
+        state.decision = kind;
+        render();
+      }
+
+      function renderVariantA() {
+        return `
+        <div class="stage">
+          <section class="window">
+            <div class="win-bar">
+              <span>内网通 · 研发讨论群</span>
+              <span class="sub">3 人在线 · 普通群</span>
+            </div>
+            <div class="a-peer-layout">
+              <aside class="a-threads">
+                <div class="a-thread">
+                  <div class="t-top"><span>自己</span><span class="pill muted">本机</span></div>
+                  <div class="t-last"><span class="pill pi">${ICONS.bot}pi 代发</span>记录包：MCP 清单</div>
+                </div>
+                <div class="a-thread on">
+                  <div class="t-top"><span>研发讨论群</span><span class="sub">14:22</span></div>
+                  <div class="t-last"><span class="pill pi">${ICONS.bot}pi 代办</span>已拉李四进群</div>
+                </div>
+                <div class="a-thread">
+                  <div class="t-top"><span>张三</span><span class="sub">昨天</span></div>
+                  <div class="t-last">好的，明天评审</div>
+                </div>
+                <div class="a-thread">
+                  <div class="t-top"><span>更新公告组</span><span class="pill muted">只读</span></div>
+                  <div class="t-last">发布新批次 2026-12-26</div>
+                </div>
+              </aside>
+              <div class="a-stream">
+                <div class="a-sys">你创建了群「研发讨论群」 <span class="pill pi">${ICONS.bot}pi 代办</span></div>
+                <div class="a-sys">你邀请了 李四 加入群 <span class="pill pi">${ICONS.bot}pi 代办</span></div>
+
+                <div class="a-msg">
+                  <div class="a-bub">先把最新需求清单发到群里吧，顺带同步 Q4 预算。</div>
+                  <div class="a-meta">张三 · 14:18</div>
+                </div>
+
+                <div class="a-msg mine">
+                  <div class="a-bub">
+                    <div class="a-mixed">
+                      <div>Q4 预算正式版已整理好，附件如下：</div>
+                      <div class="a-file-card">${ICONS.file}<div><div>需求清单.pdf</div><div style="font-size:10px;opacity:.85">420 KB · 已送达</div></div></div>
+                    </div>
+                  </div>
+                  <div class="a-meta">14:20 · 已编辑 <span class="pill pi">${ICONS.bot}pi 代发</span> <span class="pill muted">pi 代办</span></div>
+                </div>
+
+                <div class="a-sys">你撤回了一条消息（对方离线时仅本机生效） <span class="pill pi">${ICONS.bot}pi 代办</span></div>
+
+                <div class="a-msg mine">
+                  <div class="a-bub">
+                    <div style="display:flex;align-items:center;gap:8px">${ICONS.note}<div><strong>记录包：</strong>内网通 MCP 核对清单</div></div>
+                  </div>
+                  <div class="a-meta">14:22 · 排队 outbox <span class="pill pi">${ICONS.bot}pi 代发</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="window">
+            <div class="win-bar">
+              <span>pi 会话 · 审批与搜索</span>
+              <span class="sub">询问模式 · 内网通 MCP</span>
+            </div>
+            <div class="a-chat-col">
+              <div class="a-gate-card">
+                <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px">
+                  ${ICONS.shield} 需要确认：发送目录外文件
+                  <span class="pill warn">高风险写</span>
+                </div>
+                <div style="font-size:12px;color:var(--muted);margin-top:4px">
+                  目标：<span class="mono">node-zhang-102</span>（张三） · 文件：<span class="mono">C:\\Users\\me\\Desktop\\月报.xlsx</span>
+                </div>
+                <div class="a-gate-row">
+                  <span style="font-size:11px;color:var(--muted)">位于允许根目录之外</span>
+                  <div style="display:flex;gap:6px">
+                    <button class="btn" data-act="deny">拒绝</button>
+                    <button class="btn primary" data-act="allow">允许发送</button>
+                  </div>
+                </div>
+                ${state.decision ? `<div class="toast">演示结果：已选择「${state.decision === "allow" ? "允许发送（气泡将标 pi 代发）" : "拒绝"}」</div>` : ""}
+              </div>
+
+              <div class="a-gate-card deny">
+                <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;color:var(--danger)">
+                  ${ICONS.ban} 已硬拦截：凭据文件不可通过 MCP 外传
+                  <span class="pill danger">全模式拦截</span>
+                </div>
+                <div style="font-size:12px;margin-top:4px">
+                  <span class="mono">E:\\work\\pi-web-client\\.env.local</span> 命中 <span class="mono">.env*</span> 规则。如确需发送，请在「内网通」界面手动拖放。
+                </div>
+              </div>
+
+              <div class="a-search-list">
+                <div style="padding:7px 10px;background:var(--panel-2);border-bottom:1px solid var(--line);font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px">
+                  ${ICONS.search} peer_search · 命中 4 条（按时间倒序）
+                </div>
+                ${SEARCH_HITS.map(
+                  (h) => `<div class="a-search-row">
+                    <div class="a-search-top">
+                      <strong>${h.title}</strong>
+                      <span class="pill muted">${h.thread} · ${h.kind}</span>
+                    </div>
+                    <div style="font-size:11px;color:var(--muted)">
+                      ${h.from} · ${h.at} · ${h.excerpt}
+                      ${
+                        h.exists === true
+                          ? ` · <span class="dot ok"></span> 在盘`
+                          : h.exists === false
+                            ? ` · <span class="dot miss"></span> 已移走 (exists:false)`
+                            : ""
+                      }
+                    </div>
+                  </div>`,
+                ).join("")}
+              </div>
+            </div>
+          </section>
+        </div>`;
+      }
+
+      function renderVariantB() {
+        const groups = [
+          { name: "研发讨论群", items: SEARCH_HITS.filter((x) => x.thread === "研发讨论群") },
+          { name: "李四 / 自己", items: SEARCH_HITS.filter((x) => x.thread !== "研发讨论群") },
+        ];
+        return `
+        <div class="stage">
+          <section class="window">
+            <div class="win-bar">
+              <span>内网通 · 左缘署名流（研发讨论群）</span>
+              <span class="sub">蓝色竖轨 = AI 参与 · 灰色竖轨 = 本人/同事</span>
+            </div>
+            <div class="b-stream">
+              <div class="b-item sys">
+                <div class="b-byline">
+                  <span><strong>群变更</strong> · 创建「研发讨论群」并邀请 李四</span>
+                  <span class="pill pi-solid">${ICONS.bot}pi 代办</span>
+                </div>
+                <div style="color:var(--muted);font-size:11px">14:16 · 由 pi MCP 执行（成员：我、张三、李四）</div>
+              </div>
+
+              <div class="b-item">
+                <div class="b-byline">
+                  <span><strong>张三</strong> · 人工消息</span>
+                  <span>14:18</span>
+                </div>
+                <div class="b-text">先把最新需求清单发到群里吧，顺带同步 <mark>预算</mark> 正式版。</div>
+              </div>
+
+              <div class="b-item ai">
+                <div class="b-byline">
+                  <span><strong>我</strong> <span class="pill pi">${ICONS.bot}pi 代发</span> <span class="pill muted">已编辑 · pi 代办</span></span>
+                  <span>14:20 · 已送达</span>
+                </div>
+                <div class="b-text">Q4 预算正式版已整理好，文字与附件按顺序竖排：</div>
+                <div class="b-subcards">
+                  <div class="b-file">${ICONS.file}<div><div><strong>需求清单.pdf</strong></div><div class="mono" style="color:var(--muted)">420 KB</div></div></div>
+                  <div class="b-file">${ICONS.note}<div><div><strong>记录包 · 核对清单</strong></div><div class="mono" style="color:var(--muted)">23 颗工具</div></div></div>
+                </div>
+              </div>
+
+              <div class="b-item sys">
+                <div class="b-byline">
+                  <span><strong>撤回</strong> · 撤回一条已发文字</span>
+                  <span class="pill pi-solid">${ICONS.bot}pi 代办</span>
+                </div>
+                <div style="color:var(--muted);font-size:11px">14:21 · 对方离线或旧版时可能仅在本机生效</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="window">
+            <div class="win-bar">
+              <span>pi 会话 · 双栏审校与分组资料板</span>
+              <span class="sub">高对比度审计视图</span>
+            </div>
+            <div class="b-stream">
+              <div class="b-split-confirm">
+                <div class="b-split-head">
+                  <span style="display:inline-flex;align-items:center;gap:6px">${ICONS.shield} 高风险写操作 · 等待人工放行</span>
+                  <span class="pill warn">peer_send_file</span>
+                </div>
+                <div class="b-split-body">
+                  <div class="b-col">
+                    <div class="b-kv"><span>目标</span><span class="mono">node-zhang-102</span></div>
+                    <div class="b-kv"><span>关系</span><span>好友 · 在线</span></div>
+                    <div class="b-kv"><span>目录判定</span><span style="color:var(--warn);font-weight:600">目录外（升档）</span></div>
+                    <div class="b-kv"><span>标识</span><span>发送后标 pi 代发</span></div>
+                  </div>
+                  <div class="b-col">
+                    <div style="font-size:11px;color:var(--muted);margin-bottom:4px">即将外传的本机路径</div>
+                    <div class="mono" style="word-break:break-all">C:\\Users\\me\\Desktop\\月报.xlsx</div>
+                    <div style="font-size:11px;color:var(--muted);margin-top:8px">未命中凭据黑名单，但不在会话 cwd、收件箱、发出目录或上传暂存区。</div>
+                  </div>
+                </div>
+                <div class="b-split-foot">
+                  <button class="btn" data-act="deny">拒绝</button>
+                  <button class="btn primary" data-act="allow">确认并发送</button>
+                </div>
+                ${state.decision ? `<div style="padding:0 12px 10px"><div class="toast">演示结果：已选择「${state.decision === "allow" ? "确认并发送" : "拒绝"}」</div></div>` : ""}
+              </div>
+
+              <div class="b-split-confirm">
+                <div class="b-split-head deny">
+                  <span style="display:inline-flex;align-items:center;gap:6px">${ICONS.ban} 凭据红线 · 已硬拒绝（自动模式同样拦截）</span>
+                  <span class="pill danger">BLOCK</span>
+                </div>
+                <div class="b-col" style="font-size:12px">
+                  命中规则：<span class="mono">.env*</span> · 路径：<span class="mono">E:\\work\\pi-web-client\\.env.local</span>（如需发送请人工拖放）。
+                </div>
+              </div>
+
+              ${groups
+                .map(
+                  (g) => `<div class="b-search-group">
+                    <div class="b-group-head"><span>${g.name}</span><span>${g.items.length} 条</span></div>
+                    ${g.items
+                      .map(
+                        (h) => `<div class="b-group-row">
+                          <div style="min-width:0">
+                            <div style="font-weight:600;font-size:12px">${h.title} <span class="pill muted">${h.kind}</span></div>
+                            <div style="font-size:11px;color:var(--muted)">${h.from} · ${h.at} · ${h.exists === false ? "磁盘已移走 (exists:false)" : h.excerpt}</div>
+                          </div>
+                          ${
+                            h.path
+                              ? `<button class="btn" data-pick="${h.title}">${h.exists ? "读取路径" : "已缺失"}</button>`
+                              : `<span class="pill muted">${h.dir}</span>`
+                          }
+                        </div>`,
+                      )
+                      .join("")}
+                  </div>`,
+                )
+                .join("")}
+              ${state.picked ? `<div class="toast">演示动作：将对「${state.picked}」发起只读文件读取</div>` : ""}
+            </div>
+          </section>
+        </div>`;
+      }
+
+      function renderVariantC() {
+        const sorted = [...SEARCH_HITS].sort((a, b) => {
+          const av = String(a[state.sortKey] ?? "");
+          const bv = String(b[state.sortKey] ?? "");
+          return state.sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+        });
+        return `
+        <div class="stage">
+          <section class="window" style="display:flex;flex-direction:column;min-height:560px">
+            <div class="win-bar">
+              <span>内网通 · 回执折叠时间线（研发讨论群）</span>
+              <span class="sub">连续 AI 操作合并降噪</span>
+            </div>
+            <div class="c-stream" style="flex:1">
+              <div class="a-msg">
+                <div class="a-bub">先把最新需求清单发到群里吧，顺带同步 Q4 预算。</div>
+                <div class="a-meta">张三 · 14:18</div>
+              </div>
+
+              <div class="c-receipt-band">
+                <button class="c-receipt-head" id="toggle-receipt">
+                  <span style="display:inline-flex;align-items:center;gap:6px">
+                    <span class="pill pi-solid">${ICONS.bot}pi 代办 · 4 步</span>
+                    已建群、邀请李四、发混合消息、撤回 1 条旧文字
+                  </span>
+                  <span style="display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:11px">
+                    ${state.receiptOpen ? "收起" : "展开明细"} ${ICONS.chev}
+                  </span>
+                </button>
+                ${
+                  state.receiptOpen
+                    ? `<div class="c-receipt-body">
+                        <div class="c-log-row"><span class="time">14:16</span><span class="pill pi">pi 代办</span><span>新建群「研发讨论群」并邀请 李四</span></div>
+                        <div class="c-log-row"><span class="time">14:20</span><span class="pill pi">pi 代发</span><span>发送图文混合（说明 + 需求清单.pdf）· 已送达</span></div>
+                        <div class="c-log-row"><span class="time">14:20</span><span class="pill pi">pi 代办</span><span>编辑说明文字为「Q4 预算正式版已定稿」</span></div>
+                        <div class="c-log-row"><span class="time">14:21</span><span class="pill pi">pi 代办</span><span>撤回旧消息（离线时仅本机生效）</span></div>
+                      </div>`
+                    : ""
+                }
+              </div>
+
+              <div class="a-msg mine">
+                <div class="a-bub">收到后帮我核对一下接口边界，有问题直接回复话题。</div>
+                <div class="a-meta">我（人工） · 14:23</div>
+              </div>
+            </div>
+
+            <div class="c-composer-area">
+              <div class="c-decision-bar">
+                <div style="min-width:220px">
+                  <div style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px">
+                    ${ICONS.shield} 待确认：给张三发桌面「月报.xlsx」
+                    <span class="pill warn">目录外</span>
+                  </div>
+                  ${
+                    state.detailOpen
+                      ? `<div class="mono" style="margin-top:4px;color:var(--muted)">目标：node-zhang-102 · 路径：C:\\Users\\me\\Desktop\\月报.xlsx</div>`
+                      : ""
+                  }
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <button class="btn ghost" id="toggle-detail">${state.detailOpen ? "收起路径" : "详情"}</button>
+                  <button class="btn" data-act="deny">拒绝</button>
+                  <button class="btn primary" data-act="allow">允许</button>
+                </div>
+              </div>
+              ${state.decision ? `<div class="toast">演示结果：浮条已处理为「${state.decision === "allow" ? "允许" : "拒绝"}」</div>` : ""}
+              <div class="c-fake-input">发消息给「研发讨论群」…（审批浮条停在这里，不打断上方消息滚动）</div>
+            </div>
+          </section>
+
+          <section class="window">
+            <div class="win-bar">
+              <span>pi 会话 · 搜索表格与硬拒发芯片</span>
+              <span class="sub">点表头排序，一眼对比同名文件</span>
+            </div>
+            <div class="c-stream">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:8px;background:var(--danger-soft);color:var(--danger);font-size:12px">
+                ${ICONS.ban}
+                <strong>peer_send_file 已拒绝：</strong>
+                <span class="mono">.env.local</span>（凭据硬拒发，自动模式也拦截）
+              </div>
+
+              <div class="c-table-wrap">
+                <table class="c-table">
+                  <thead>
+                    <tr>
+                      <th data-sort="at">时间 ${state.sortKey === "at" ? (state.sortAsc ? "↑" : "↓") : ""}</th>
+                      <th data-sort="thread">对话</th>
+                      <th data-sort="kind">类型</th>
+                      <th data-sort="title">内容 / 文件名</th>
+                      <th>在盘</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${sorted
+                      .map(
+                        (h) => `<tr>
+                          <td class="mono">${h.at.slice(5)}</td>
+                          <td>${h.thread}</td>
+                          <td><span class="pill muted">${h.kind}</span></td>
+                          <td><strong>${h.title}</strong></td>
+                          <td>${
+                            h.exists === true
+                              ? `<span class="pill ok">在盘</span>`
+                              : h.exists === false
+                                ? `<span class="pill danger">已移走</span>`
+                                : `<span style="color:var(--muted)">—</span>`
+                          }</td>
+                        </tr>`,
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+              <div style="font-size:11px;color:var(--muted)">
+                提示：点击左侧「AI 代办 · 4 步」回执带展开单条操作记录；点击「详情」查看完整本机文件路径；点击表头切换排序。
+              </div>
+            </div>
+          </section>
+        </div>`;
+      }
+
+      function render() {
+        document.documentElement.setAttribute("data-theme", state.theme);
+        const cur = VARIANTS.find((x) => x.id === state.variant) || VARIANTS[0];
+        document.getElementById("sw-label").textContent = cur.name.split("（")[0];
+        document.getElementById("sw-theme").textContent = state.theme === "light" ? "深色" : "浅色";
+        const summary = document.getElementById("variant-summary");
+        const strong = document.createElement("strong");
+        strong.textContent = cur.name;
+        summary.replaceChildren(strong, document.createTextNode(`：${cur.diff}`));
+
+        const app = document.getElementById("app");
+        const markup =
+          state.variant === "A" ? renderVariantA() : state.variant === "B" ? renderVariantB() : renderVariantC();
+        app.replaceChildren(...new DOMParser().parseFromString(markup, "text/html").body.childNodes);
+
+        app.querySelectorAll("[data-act]").forEach((btn) => {
+          btn.onclick = () => decide(btn.dataset.act);
+        });
+        app.querySelectorAll("[data-pick]").forEach((btn) => {
+          btn.onclick = () => {
+            state.picked = btn.dataset.pick;
+            render();
+          };
+        });
+        app.querySelectorAll("[data-sort]").forEach((th) => {
+          th.onclick = () => {
+            const k = th.dataset.sort;
+            if (state.sortKey === k) state.sortAsc = !state.sortAsc;
+            else {
+              state.sortKey = k;
+              state.sortAsc = true;
+            }
+            render();
+          };
+        });
+        const rec = document.getElementById("toggle-receipt");
+        if (rec)
+          rec.onclick = () => {
+            state.receiptOpen = !state.receiptOpen;
+            render();
+          };
+        const det = document.getElementById("toggle-detail");
+        if (det)
+          det.onclick = () => {
+            state.detailOpen = !state.detailOpen;
+            render();
+          };
+      }
+
+      document.getElementById("sw-prev").onclick = () => cycle(-1);
+      document.getElementById("sw-next").onclick = () => cycle(1);
+      document.getElementById("sw-theme").onclick = () => {
+        state.theme = state.theme === "light" ? "dark" : "light";
+        render();
+      };
+      document.addEventListener("keydown", (ev) => {
+        const tag = ev.target && ev.target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || (ev.target && ev.target.isContentEditable)) return;
+        if (ev.key === "ArrowLeft") cycle(-1);
+        else if (ev.key === "ArrowRight") cycle(1);
+      });
+
+      render();
+    </script>
+  </body>
+</html>

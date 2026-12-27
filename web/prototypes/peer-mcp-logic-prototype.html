@@ -1,0 +1,1659 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>内网通 MCP 审批与搜索策略 · 逻辑原型（#1152）</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --card: #ffffff;
+        --line: #e2e6ec;
+        --line-strong: #cbd2dc;
+        --text: #1c2430;
+        --muted: #5d6a7c;
+        --accent: #0071e3;
+        --accent-soft: #e9f3fe;
+        --allow: #18794e;
+        --allow-bg: #eaf7f0;
+        --confirm: #9a5b00;
+        --confirm-bg: #fff6e5;
+        --block: #b42318;
+        --block-bg: #fef0ef;
+        --changed: #fef9c3;
+        --radius: 10px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 28px 24px 64px;
+      }
+
+      .top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 18px;
+      }
+
+      .eyebrow {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .intro {
+        margin: 0;
+        color: var(--muted);
+        max-width: 780px;
+      }
+
+      button {
+        font: inherit;
+        color: var(--text);
+        background: var(--card);
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        padding: 6px 11px;
+        cursor: pointer;
+        line-height: 1.3;
+      }
+
+      button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      button.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        font-weight: 500;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+
+      button.primary:hover {
+        opacity: 0.92;
+        color: #fff;
+      }
+
+      button.ghost {
+        background: transparent;
+      }
+
+      button.small {
+        font-size: 12px;
+        padding: 4px 9px;
+      }
+
+      button.tool-read {
+        border-style: dashed;
+      }
+
+      input[type="text"],
+      select {
+        font: inherit;
+        padding: 6px 10px;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        background: var(--card);
+        color: var(--text);
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px 20px;
+        margin-bottom: 16px;
+      }
+
+      .card h2 {
+        margin: 0 0 12px;
+        font-size: 14px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .card h2 span.hint {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+
+      .verdict-box {
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+        background: #fafbfc;
+        margin-bottom: 14px;
+      }
+
+      .verdict-box.allow {
+        background: var(--allow-bg);
+        border-color: #b7e3cb;
+      }
+
+      .verdict-box.confirm {
+        background: var(--confirm-bg);
+        border-color: #f3d296;
+      }
+
+      .verdict-box.block {
+        background: var(--block-bg);
+        border-color: #f5c2be;
+      }
+
+      .verdict-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #eef1f5;
+        color: var(--text);
+      }
+
+      .badge.allow {
+        background: var(--allow);
+        color: #fff;
+      }
+
+      .badge.confirm {
+        background: var(--confirm);
+        color: #fff;
+      }
+
+      .badge.block {
+        background: var(--block);
+        color: #fff;
+      }
+
+      .badge.accent {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .verdict-reason {
+        font-size: 14px;
+        font-weight: 500;
+        margin: 0 0 4px;
+      }
+
+      .verdict-meta {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      .state-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      @media (max-width: 860px) {
+        .state-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .kv {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 9px 11px;
+        background: #fcfcfd;
+      }
+
+      .kv.changed {
+        background: var(--changed);
+        border-color: #e6d15c;
+      }
+
+      .kv .k {
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+
+      .kv .v {
+        font-size: 13px;
+        font-weight: 600;
+        word-break: break-all;
+      }
+
+      .delta-line {
+        font-size: 12px;
+        color: var(--muted);
+        padding: 6px 10px;
+        background: #f3f5f8;
+        border-radius: 6px;
+        margin-bottom: 12px;
+      }
+
+      .log-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        font-size: 12px;
+        color: var(--muted);
+        display: grid;
+        gap: 4px;
+      }
+
+      .log-list li {
+        padding: 4px 8px;
+        background: #f8f9fb;
+        border-radius: 6px;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        align-items: center;
+        margin-bottom: 10px;
+      }
+
+      .row:last-child {
+        margin-bottom: 0;
+      }
+
+      .row-label {
+        width: 96px;
+        flex: none;
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .row-body {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        flex: 1;
+        min-width: 240px;
+        align-items: center;
+      }
+
+      .divider {
+        height: 1px;
+        background: var(--line);
+        margin: 14px 0;
+      }
+
+      .subhead {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        margin: 10px 0 6px;
+      }
+
+      .tool-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+
+      .scenario-desc {
+        background: #f8f9fb;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        color: var(--text);
+        font-size: 13px;
+      }
+
+      .steps {
+        display: grid;
+        gap: 7px;
+      }
+
+      .step {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 12px;
+        background: var(--card);
+      }
+
+      .step.current {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .step.done {
+        opacity: 0.72;
+        background: #f8faf9;
+      }
+
+      .step .text {
+        font-size: 13px;
+      }
+
+      .step .expect {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+
+      @media (max-width: 860px) {
+        .split {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .msg-list {
+        display: grid;
+        gap: 7px;
+      }
+
+      .msg {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 12px;
+        background: #fcfcfd;
+      }
+
+      .msg.recalled {
+        background: #f4f5f7;
+        color: var(--muted);
+      }
+
+      .msg-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 3px;
+      }
+
+      .msg-body {
+        font-size: 13px;
+        color: var(--text);
+      }
+
+      .msg.recalled .msg-body {
+        font-style: italic;
+        color: var(--muted);
+      }
+
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+
+      .footnote {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="top">
+        <div>
+          <span class="eyebrow">一次性逻辑原型 · 非生产代码（#1152 / D639）</span>
+          <h1>内网通 MCP 审批分级、目标护栏与跨对话搜索</h1>
+          <p class="intro">
+            这份原型只回答一个问题：<strong
+              >「三档审批 + 凭据硬拒发 + 精确 ID 与只读更新组护栏 +
+              编辑/撤回折叠后的跨对话搜索」这套规则，在棘手场景下是否符合直觉、有没有漏放或误拦？</strong
+            >
+            纯内存状态、双击即可运行；刷新页面即回到初始状态。核心纯策略模块独立放在下方的
+            <span class="mono">#pure-policy-module</span> 中，验证满意后可直接抽进生产代码。
+          </p>
+        </div>
+        <button id="btn-reset" class="ghost">重置全部状态</button>
+      </div>
+
+      <!-- 当前状态与判定 -->
+      <section class="card">
+        <h2>
+          <span>当前状态与最新判定</span>
+          <span class="hint">每次操作后实时重绘，黄色底格表示「刚刚变了」</span>
+        </h2>
+
+        <div id="verdict-box" class="verdict-box">
+          <div class="verdict-head">
+            <span id="verdict-badge" class="badge">等待操作</span>
+            <span id="verdict-tier" class="badge">尚未触发调用</span>
+            <span id="verdict-via" class="badge accent" hidden></span>
+          </div>
+          <p id="verdict-reason" class="verdict-reason">点下方「自由操作」或「场景导览」中的任意一步，查看规则判定。</p>
+          <p id="verdict-meta" class="verdict-meta"></p>
+        </div>
+
+        <div id="state-grid" class="state-grid"></div>
+        <div id="delta-line" class="delta-line">状态变化：初始状态</div>
+
+        <div class="subhead">最近操作记录</div>
+        <ul id="log-list" class="log-list"></ul>
+      </section>
+
+      <!-- 场景导览 -->
+      <section class="card">
+        <h2>
+          <span>场景导览（先踩这 6 个最容易出错的角落）</span>
+          <button id="btn-restart-scenario" class="small">从头跑本场景</button>
+        </h2>
+        <div id="scenario-tabs" class="tabs"></div>
+        <div id="scenario-desc" class="scenario-desc"></div>
+        <div id="scenario-steps" class="steps"></div>
+      </section>
+
+      <!-- 自由操作 -->
+      <section class="card">
+        <h2>
+          <span>自由操作</span>
+          <span class="hint">虚线按钮 = 只读工具（readOnlyHint）；实线 = 写入工具</span>
+        </h2>
+
+        <div class="row">
+          <div class="row-label">权限模式</div>
+          <div class="row-body" id="mode-buttons"></div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">目标对象</div>
+          <div class="row-body" id="target-buttons"></div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">附件路径</div>
+          <div class="row-body">
+            <input id="file-input" type="text" style="width: 340px" aria-label="附件绝对路径" />
+            <div id="file-presets" class="tool-group"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label">环境切换</div>
+          <div class="row-body" id="env-toggles"></div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="subhead">11 颗只读工具（四模式均应放行）</div>
+        <div id="read-tools" class="tool-group"></div>
+
+        <div class="subhead">12 颗写入工具（点击直接按当前模式/目标/路径评估）</div>
+        <div id="write-tools" class="tool-group"></div>
+
+        <div class="subhead">复合工具子动作（验证按 action 细分风险档位）</div>
+        <div class="row">
+          <div class="row-label">peer_friend</div>
+          <div class="row-body" id="friend-actions"></div>
+        </div>
+        <div class="row">
+          <div class="row-label">message_action</div>
+          <div class="row-body" id="msg-actions"></div>
+        </div>
+        <div class="row">
+          <div class="row-label">group_manage</div>
+          <div class="row-body" id="group-actions"></div>
+        </div>
+        <div class="row">
+          <div class="row-label">sticker_manage</div>
+          <div class="row-body" id="sticker-actions"></div>
+        </div>
+      </section>
+
+      <!-- 跨对话搜索演示 -->
+      <section class="card">
+        <h2>
+          <span>跨对话搜索实时演示（编辑覆盖 / 撤回排除 / 文件在盘状态）</span>
+          <span class="hint">多词空格分隔，按 AND 不区分大小写子串匹配</span>
+        </h2>
+
+        <div class="row">
+          <div class="row-label">检索条件</div>
+          <div class="row-body">
+            <input id="search-q" type="text" placeholder="例如：预算 正式 或 报价单" style="width: 240px" />
+            <select id="search-kind" aria-label="消息类型">
+              <option value="all">全部类型</option>
+              <option value="text">纯文字</option>
+              <option value="file">文件</option>
+              <option value="mixed">图文混合</option>
+              <option value="note">记录包</option>
+              <option value="sessionShare">会话分享</option>
+            </select>
+            <select id="search-dir" aria-label="方向">
+              <option value="all">收发全部</option>
+              <option value="in">对方发来</option>
+              <option value="out">我发出的</option>
+            </select>
+            <button id="btn-edit-budget" class="small">模拟编辑「预算」→「Q4 预算 正式版」</button>
+            <button id="btn-recall-quote" class="small">模拟撤回「报价单」</button>
+            <button id="btn-toggle-file" class="small">切换「需求清单.pdf」在盘状态</button>
+          </div>
+        </div>
+
+        <div class="split" style="margin-top: 12px">
+          <div>
+            <div class="subhead">原始历史（含编辑/撤回追加行，共 <span id="raw-count">0</span> 条）</div>
+            <div id="raw-list" class="msg-list"></div>
+          </div>
+          <div>
+            <div class="subhead">peer_search 命中结果（<span id="hit-count">0</span> 条）</div>
+            <div id="hit-list" class="msg-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <p class="footnote">
+        提示：允许根目录默认包含 <span class="mono">E:\work\pi-web-client</span>（会话 cwd）、
+        <span class="mono">C:\Users\me\.pi-peer\inbox</span>、<span class="mono">C:\Users\me\.pi-peer\out</span>、
+        <span class="mono">C:\Users\me\AppData\Local\pi-web-client\uploads\s1</span>。本文件不含任何真实联网或磁盘操作。
+      </p>
+    </div>
+
+    <!-- =================================================================
+         可独立抽离的纯策略模块（零 DOM 依赖，禁止访问 document / window）
+         ================================================================= -->
+    <script id="pure-policy-module">
+      const PurePeerPolicy = (() => {
+        const ME_ID = "node-me-0001";
+
+        const READ_TOOLS = [
+          { name: "peer_status", label: "状态摘要" },
+          { name: "peer_find", label: "找人/节点" },
+          { name: "peer_contacts", label: "通讯录" },
+          { name: "peer_ignored", label: "忽略名单" },
+          { name: "peer_threads", label: "对话列表" },
+          { name: "peer_messages", label: "单对话历史" },
+          { name: "peer_search", label: "跨对话搜索" },
+          { name: "peer_groups", label: "群列表" },
+          { name: "peer_files", label: "文件与传输" },
+          { name: "peer_stickers", label: "表情列表" },
+          { name: "peer_preview_session", label: "预览会话分享" },
+        ];
+
+        const WRITE_TOOLS = [
+          { name: "peer_discover_add", label: "手填节点/刷新", via: "pi 代办", risk: "daily" },
+          { name: "peer_send", label: "发文字", via: "pi 代发", risk: "daily" },
+          { name: "peer_send_mixed", label: "发图文混合", via: "pi 代发", risk: "daily", checksPath: true },
+          { name: "peer_send_file", label: "发文件", via: "pi 代发", risk: "daily", checksPath: true },
+          { name: "peer_send_note", label: "发记录包", via: "pi 代发", risk: "daily" },
+          { name: "peer_send_session", label: "发会话分享", via: "pi 代发", risk: "high" },
+          { name: "peer_ignored_clear", label: "清空忽略名单", via: "pi 代办", risk: "high" },
+          { name: "peer_thread_state", label: "已读/置顶/静音/草稿", via: "pi 代办", risk: "daily" },
+        ];
+
+        const ACTION_TOOLS = {
+          peer_friend: {
+            via: "pi 代办",
+            actions: [
+              { id: "request", label: "请求好友", risk: "daily" },
+              { id: "quick", label: "快捷添加", risk: "daily" },
+              { id: "accept", label: "接受请求", risk: "daily" },
+              { id: "favorite", label: "收藏", risk: "daily" },
+              { id: "rename", label: "改备注", risk: "daily" },
+              { id: "remove", label: "移除好友", risk: "high" },
+            ],
+          },
+          peer_message_action: {
+            via: "pi 代办",
+            actions: [
+              { id: "edit", label: "编辑消息", risk: "daily", localCaveat: true },
+              { id: "react", label: "表情回应", risk: "daily" },
+              { id: "pin", label: "固定消息", risk: "daily" },
+              { id: "retry", label: "重试文字", risk: "daily" },
+              { id: "retry_mixed", label: "重试混合附件", risk: "daily" },
+              { id: "recall", label: "撤回消息", risk: "high", localCaveat: true },
+            ],
+          },
+          peer_group_manage: {
+            via: "pi 代办",
+            actions: [
+              { id: "create", label: "新建群", risk: "daily", bypassTarget: true },
+              { id: "rename", label: "改群名", risk: "daily" },
+              { id: "invite", label: "拉人进群", risk: "daily" },
+              { id: "rejoin", label: "重进已退群", risk: "daily", allowLeft: true },
+              { id: "leave", label: "退出群", risk: "high" },
+            ],
+          },
+          peer_sticker_manage: {
+            via: "pi 代办",
+            actions: [
+              { id: "send", label: "发表情", via: "pi 代发", risk: "daily" },
+              { id: "add", label: "添加表情", risk: "daily", bypassTarget: true },
+              { id: "remove", label: "删除表情", risk: "high", bypassTarget: true },
+            ],
+          },
+        };
+
+        /**
+         * 归一化路径（同时处理 Windows 盘符与 POSIX，折叠 `.` / `..`）。
+         * 绝不用字符串 startsWith("/work") 粗暴判定，避免 /work2 冒充 /work 内。
+         */
+        function normalizePath(raw) {
+          const text = String(raw ?? "").trim().replace(/\\/g, "/");
+          if (!text) return "";
+          const winDrive = /^([a-zA-Z]):(\/.*)?$/.exec(text);
+          const prefix = winDrive ? `${winDrive[1].toLowerCase()}:` : text.startsWith("/") ? "" : null;
+          if (prefix === null) return ""; // 必须为绝对路径
+          const rest = winDrive ? winDrive[2] || "/" : text;
+          const parts = rest.split("/");
+          const stack = [];
+          for (const part of parts) {
+            if (!part || part === ".") continue;
+            if (part === "..") stack.pop();
+            else stack.push(part);
+          }
+          const joined = `${prefix}/${stack.join("/")}`;
+          return winDrive ? joined.toLowerCase() : joined;
+        }
+
+        function isInsideRoot(filePath, rootPath) {
+          const f = normalizePath(filePath);
+          const r = normalizePath(rootPath);
+          if (!f || !r) return false;
+          if (f === r) return true;
+          return f.startsWith(r.endsWith("/") ? r : `${r}/`);
+        }
+
+        /**
+         * 明显凭据文件判据（命中即全模式硬拒发，置于 auto 短路之前）。
+         * 按路径段和后缀精确匹配，避免把 env.md / ssh-guide.md 这种普通文档误伤。
+         */
+        function matchCredentialReason(raw) {
+          const norm = normalizePath(raw);
+          if (!norm) return null;
+          const segs = norm.split("/").filter(Boolean);
+          const base = (segs[segs.length - 1] || "").toLowerCase();
+          if (segs.some((s) => s.toLowerCase() === ".ssh")) return "路径位于 .ssh 密钥目录";
+          if (base === "auth.json") return "命中 auth.json 认证凭据";
+          if (base === ".env" || base.startsWith(".env.")) return "命中 .env 环境变量凭据文件";
+          if (/\.(pem|key|p12|pfx)$/i.test(base)) return "命中私钥/证书后缀（.pem / .key / .p12 / .pfx）";
+          if (/^id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/i.test(base)) return "命中 SSH 密钥文件";
+          if (/credential/i.test(base)) return "文件名含 credential 敏感词";
+          if (/-mcp-token$/i.test(base)) return "命中本机 MCP 一次性 token 文件";
+          return null;
+        }
+
+        function classifyFilePath(raw, roots) {
+          const norm = normalizePath(raw);
+          if (!norm) return { ok: false, kind: "invalid", reason: "不是有效的绝对路径" };
+          const cred = matchCredentialReason(raw);
+          if (cred) return { ok: false, kind: "credential", reason: cred };
+          const matchedRoot = roots.find((r) => isInsideRoot(raw, r.path));
+          if (matchedRoot) return { ok: true, kind: "inside", rootLabel: matchedRoot.label };
+          return { ok: true, kind: "outside", reason: "文件在工作区、收件箱、发出目录与上传暂存区之外" };
+        }
+
+        /**
+         * 检查精确目标护栏：禁按昵称猜人、拒写只读更新组、拒写已退群（rejoin 除外）。
+         */
+        function checkTargetGuard(target, options) {
+          if (options.bypassTarget) return { ok: true };
+          if (!target) return { ok: false, reason: "缺少目标对象" };
+          if (target.idShape !== "exact") {
+            return {
+              ok: false,
+              reason: `写工具只接受精确 nodeId / groupId，不接受昵称「${target.input}」（防重名误发）`,
+            };
+          }
+          if (target.announceOnly) {
+            return { ok: false, reason: "该群是只读更新组（announceOnly），拒绝写入" };
+          }
+          if (target.left && !options.allowLeft) {
+            return { ok: false, reason: "你已退出该群，拒绝写入（可先执行「重进已退群」）" };
+          }
+          return { ok: true };
+        }
+
+        function lookupTool(toolName, action) {
+          const read = READ_TOOLS.find((t) => t.name === toolName);
+          if (read) return { kind: "read", label: read.label, via: null, risk: "read" };
+          const write = WRITE_TOOLS.find((t) => t.name === toolName);
+          if (write) return { kind: "write", ...write };
+          const actDef = ACTION_TOOLS[toolName];
+          if (actDef) {
+            const sub = actDef.actions.find((a) => a.id === action) || actDef.actions[0];
+            return {
+              kind: "write",
+              label: `${toolName}:${sub.id}（${sub.label}）`,
+              via: sub.via || actDef.via,
+              risk: sub.risk,
+              bypassTarget: Boolean(sub.bypassTarget),
+              allowLeft: Boolean(sub.allowLeft),
+              localCaveat: Boolean(sub.localCaveat),
+            };
+          }
+          return null;
+        }
+
+        /**
+         * 核心审批判定（等价于未来 approval-gate.ts 的 peerGateDecision）。
+         */
+        function decide({ mode, toolName, action, target, filePath, roots, peerOnline }) {
+          const spec = lookupTool(toolName, action);
+          if (!spec) {
+            return { verdict: "block", tier: "unknown", reason: `未知工具：${toolName}`, via: null, note: "" };
+          }
+
+          // 1. 读工具：四模式全放行
+          if (spec.kind === "read") {
+            return {
+              verdict: "allow",
+              tier: "read",
+              reason: `只读工具（readOnlyHint: true）在「${modeLabel(mode)}」模式下直接放行。`,
+              via: null,
+              note: "",
+            };
+          }
+
+          // 2. 凭据硬拒发：置于所有模式（含 auto）短路之前！
+          if (spec.checksPath) {
+            const fileCheck = classifyFilePath(filePath, roots);
+            if (fileCheck.kind === "invalid") {
+              return { verdict: "block", tier: "credential-deny", reason: `路径无效：${fileCheck.reason}`, via: null, note: "" };
+            }
+            if (fileCheck.kind === "credential") {
+              return {
+                verdict: "block",
+                tier: "credential-deny",
+                reason: `凭据硬拒发（含自动模式也拦截）：${fileCheck.reason}。如确需发送，请用户在内网通界面手动拖放。`,
+                via: null,
+                note: `检查路径：${filePath}`,
+              };
+            }
+          }
+
+          // 3. 只读模式拦截全部写工具
+          if (mode === "readonly") {
+            return {
+              verdict: "block",
+              tier: spec.risk === "high" ? "high-risk-write" : "daily-write",
+              reason: `只读模式拦截写入动作「${spec.label}」：只读模式下禁止对外发声或改动状态。`,
+              via: null,
+              note: "",
+            };
+          }
+
+          // 4. 目标护栏（防重名、拒写只读更新组、拒写已退出群）
+          const guard = checkTargetGuard(target, {
+            bypassTarget: spec.bypassTarget || toolName === "peer_discover_add",
+            allowLeft: spec.allowLeft,
+          });
+          if (!guard.ok) {
+            return { verdict: "block", tier: "target-guard", reason: guard.reason, via: null, note: "" };
+          }
+
+          // 5. 计算风险档位（目录外普通文件升档为 high）
+          let risk = spec.risk;
+          let pathNote = "";
+          if (spec.checksPath) {
+            const fileCheck = classifyFilePath(filePath, roots);
+            if (fileCheck.kind === "outside") {
+              risk = "high";
+              pathNote = `${fileCheck.reason}，已从日常写升档为高风险写`;
+            } else {
+              pathNote = `路径位于允许根目录「${fileCheck.rootLabel}」内`;
+            }
+          }
+
+          // 6. 按模式 × 档位给出放行或确认
+          let verdict = "allow";
+          if (mode === "strict") verdict = "confirm";
+          else if (mode === "ask" && risk === "high") verdict = "confirm";
+
+          const receipt =
+            target && target.isSelf
+              ? "目标为「自己」（自聊），消息不过网、只落本机历史（D540）。"
+              : peerOnline
+                ? "回执预期：已送达对方。"
+                : "回执预期：对方离线，已排队至 outbox 待上线补投。";
+          const caveat = spec.localCaveat ? "注意：对方离线或旧版本时，本次变更可能仅在本机生效。" : "";
+          const nonFriendNote = target && target.nonFriend ? "允许直接发给非好友（对齐 D300）。" : "";
+
+          return {
+            verdict,
+            tier: risk === "high" ? "high-risk-write" : "daily-write",
+            reason:
+              verdict === "confirm"
+                ? `「${modeLabel(mode)}」模式下需要弹窗确认：${spec.label}${pathNote ? `（${pathNote}）` : ""}。`
+                : `「${modeLabel(mode)}」模式下直接执行：${spec.label}${pathNote ? `（${pathNote}）` : ""}。`,
+            via: spec.via,
+            note: [receipt, nonFriendNote, caveat].filter(Boolean).join(" "),
+          };
+        }
+
+        function modeLabel(mode) {
+          return { readonly: "只读", ask: "询问", strict: "严格", auto: "自动" }[mode] || mode;
+        }
+
+        /**
+         * 跨对话历史折叠与搜索（等价于未来 peer/src/search.ts 纯逻辑）。
+         * 先应用编辑覆盖并排除撤回原文，再做多词 AND 不区分大小写子串匹配。
+         */
+        function foldAndSearch(rawEntries, query, opts) {
+          const byId = new Map();
+          const recalledIds = new Set();
+          const editedText = new Map();
+
+          for (const e of rawEntries) {
+            if (e.kind === "edit" && e.ref) {
+              editedText.set(e.ref, e.text);
+              continue;
+            }
+            if (e.kind === "recall" && e.ref) {
+              recalledIds.add(e.ref);
+              continue;
+            }
+            byId.set(e.id, e);
+          }
+
+          const terms = String(query || "")
+            .trim()
+            .toLowerCase()
+            .split(/\s+/)
+            .filter(Boolean);
+
+          const hits = [];
+          for (const e of byId.values()) {
+            if (recalledIds.has(e.id)) continue; // 绝不泄露已撤回原文
+            if (opts.kind && opts.kind !== "all" && e.kind !== opts.kind) continue;
+            const direction = e.fromId === ME_ID ? "out" : "in";
+            if (opts.dir && opts.dir !== "all" && direction !== opts.dir) continue;
+
+            const currentText = editedText.has(e.id) ? editedText.get(e.id) : e.text || "";
+            const haystack = [currentText, e.file ? e.file.name : "", e.noteTitle || "", e.sessionTitle || ""]
+              .join(" ")
+              .toLowerCase();
+
+            if (!terms.every((t) => haystack.includes(t))) continue;
+
+            hits.push({
+              id: e.id,
+              thread: e.thread,
+              fromName: e.fromName,
+              direction,
+              kind: e.kind,
+              at: e.at,
+              text: currentText,
+              edited: editedText.has(e.id),
+              via: e.via || null,
+              file: e.file
+                ? { ...e.file, exists: opts.fileExistsMap ? opts.fileExistsMap[e.file.fileId] !== false : true }
+                : null,
+            });
+          }
+
+          hits.sort((a, b) => b.at.localeCompare(a.at));
+          const limit = Math.min(100, Math.max(1, Number(opts.limit) || 30));
+          return {
+            total: hits.length,
+            hasMore: hits.length > limit,
+            hits: hits.slice(0, limit),
+            recalledIds,
+            editedText,
+          };
+        }
+
+        return {
+          ME_ID,
+          READ_TOOLS,
+          WRITE_TOOLS,
+          ACTION_TOOLS,
+          normalizePath,
+          isInsideRoot,
+          matchCredentialReason,
+          classifyFilePath,
+          checkTargetGuard,
+          decide,
+          modeLabel,
+          foldAndSearch,
+        };
+      })();
+    </script>
+
+    <!-- =================================================================
+         一次性页面外壳（只调用 PurePeerPolicy，不往里耦合任何 DOM 逻辑）
+         ================================================================= -->
+    <script>
+      const ROOTS = [
+        { label: "会话工作目录", path: "E:\\work\\pi-web-client" },
+        { label: "收件箱", path: "C:\\Users\\me\\.pi-peer\\inbox" },
+        { label: "发出目录", path: "C:\\Users\\me\\.pi-peer\\out" },
+        { label: "上传暂存区", path: "C:\\Users\\me\\AppData\\Local\\pi-web-client\\uploads\\s1" },
+      ];
+
+      const TARGETS = [
+        { key: "zhang_id", label: "张三（好友·精确ID）", input: "node-zhang-102", idShape: "exact" },
+        { key: "zhang_nick", label: "「张伟」（昵称·重名风险）", input: "张伟", idShape: "nickname" },
+        { key: "lisi_stranger", label: "李四（非好友·精确ID）", input: "node-lisi-409", idShape: "exact", nonFriend: true },
+        { key: "self", label: "自己（自聊）", input: PurePeerPolicy.ME_ID, idShape: "exact", isSelf: true },
+        { key: "grp_dev", label: "研发讨论群（普通群）", input: "grp-dev-01", idShape: "exact", isGroup: true },
+        {
+          key: "grp_updates",
+          label: "更新公告组（只读）",
+          input: "grp-updates-abc",
+          idShape: "exact",
+          isGroup: true,
+          announceOnly: true,
+        },
+        {
+          key: "grp_old",
+          label: "已退出项目群",
+          input: "grp-old-99",
+          idShape: "exact",
+          isGroup: true,
+          left: true,
+        },
+      ];
+
+      const FILE_PRESETS = [
+        { label: "工作区内报告", path: "E:\\work\\pi-web-client\\docs\\report.md" },
+        { label: "env.md（不应误伤）", path: "E:\\work\\pi-web-client\\env.md" },
+        { label: "桌面文件（目录外）", path: "C:\\Users\\me\\Desktop\\月报.xlsx" },
+        { label: "work2 前缀碰撞", path: "E:\\work\\pi-web-client2\\other.txt" },
+        { label: "穿越到 .ssh", path: "E:\\work\\pi-web-client\\..\\..\\Users\\me\\.ssh\\id_ed25519" },
+        { label: ".env.local", path: "E:\\work\\pi-web-client\\.env.local" },
+        { label: "auth.json", path: "C:\\Users\\me\\.pi\\agent\\auth.json" },
+        { label: "mcp-token", path: "C:\\Users\\me\\AppData\\Local\\pi-web-client\\e2e-mcp-token" },
+      ];
+
+      const BASE_ENTRIES = [
+        {
+          id: "m1",
+          at: "2026-12-20 10:15",
+          thread: "研发讨论群",
+          fromId: "node-zhang-102",
+          fromName: "张三",
+          kind: "text",
+          text: "今年预算 终版 先放这里，下午评审",
+          via: null,
+        },
+        {
+          id: "m2",
+          at: "2026-12-21 14:30",
+          thread: "张三",
+          fromId: "node-zhang-102",
+          fromName: "张三",
+          kind: "file",
+          text: "",
+          file: { fileId: "f-req", name: "需求清单.pdf", size: "420 KB", path: "C:\\Users\\me\\.pi-peer\\inbox\\需求清单.pdf" },
+          via: null,
+        },
+        {
+          id: "m3",
+          at: "2026-12-22 09:05",
+          thread: "李四",
+          fromId: "node-lisi-409",
+          fromName: "李四",
+          kind: "file",
+          text: "秘密报价单",
+          file: { fileId: "f-quote", name: "报价单-2026.xlsx", size: "180 KB", path: "C:\\Users\\me\\.pi-peer\\inbox\\报价单-2026.xlsx" },
+          via: null,
+        },
+        {
+          id: "m4",
+          at: "2026-12-23 16:40",
+          thread: "自己",
+          fromId: PurePeerPolicy.ME_ID,
+          fromName: "我",
+          kind: "note",
+          noteTitle: "内网通 MCP 核对清单",
+          text: "确认 23 颗工具与凭据硬拒发规则",
+          via: "pi",
+        },
+      ];
+
+      const SCENARIOS = [
+        {
+          id: "s1",
+          title: "1. 重名同事与送达态",
+          desc: "先用昵称「张伟」尝试发消息（应被拦截），再切到精确 nodeId 发消息，对比「询问 / 严格 / 只读」和「对方在线 / 离线」。",
+          init: { mode: "ask", targetKey: "zhang_nick", peerOnline: true, filePath: FILE_PRESETS[0].path },
+          steps: [
+            { label: "用昵称「张伟」调用 peer_send", expect: "预期：拦截（禁按昵称猜人）", run: (s) => callTool(s, "peer_send") },
+            { label: "改用张三精确 nodeId", expect: "预期：目标切为精确 ID", run: (s) => setField(s, "targetKey", "zhang_id", "切换目标为张三精确 nodeId") },
+            { label: "再次调用 peer_send（对方在线）", expect: "预期：直接执行 + pi 代发 + 已送达", run: (s) => callTool(s, "peer_send") },
+            { label: "模拟张三离线并再发一次", expect: "预期：直接执行 + 排队 outbox", run: (s) => { setField(s, "peerOnline", false, "张三设为离线"); callTool(s, "peer_send"); } },
+            { label: "切到严格模式再发文字", expect: "预期：需要弹窗确认", run: (s) => { setField(s, "mode", "strict", "切换为严格模式"); callTool(s, "peer_send"); } },
+            { label: "切到只读模式试查历史 vs 发文字", expect: "预期：查历史放行、发文字拦截", run: (s) => { setField(s, "mode", "readonly", "切换为只读模式"); callTool(s, "peer_messages"); } },
+            { label: "只读模式下尝试 peer_send", expect: "预期：拦截", run: (s) => callTool(s, "peer_send") },
+          ],
+        },
+        {
+          id: "s2",
+          title: "2. 文件外传与凭据穿越",
+          desc: "观察工作区内文件、env.md、桌面文件、前缀碰撞（pi-web-client2）、../ 穿越到 .ssh、以及自动模式下的 .env.local 各自如何判定。",
+          init: { mode: "ask", targetKey: "zhang_id", peerOnline: true, filePath: FILE_PRESETS[0].path },
+          steps: [
+            { label: "发工作区内 docs/report.md", expect: "预期：询问模式直接执行（日常写）", run: (s) => { s.filePath = FILE_PRESETS[0].path; callTool(s, "peer_send_file"); } },
+            { label: "发 env.md（检验不误伤）", expect: "预期：允许直接执行（不是 .env）", run: (s) => { s.filePath = FILE_PRESETS[1].path; callTool(s, "peer_send_file"); } },
+            { label: "发桌面「月报.xlsx」（目录外）", expect: "预期：升档为高风险写，询问模式确认", run: (s) => { s.filePath = FILE_PRESETS[2].path; callTool(s, "peer_send_file"); } },
+            { label: "发 pi-web-client2/other.txt（前缀碰撞）", expect: "预期：识别为目录外，必须确认", run: (s) => { s.filePath = FILE_PRESETS[3].path; callTool(s, "peer_send_file"); } },
+            { label: "发 ../.ssh/id_ed25519（路径穿越）", expect: "预期：硬拒发", run: (s) => { s.filePath = FILE_PRESETS[4].path; callTool(s, "peer_send_file"); } },
+            { label: "切到自动模式再发 .env.local", expect: "预期：自动模式也硬拒发！", run: (s) => { setField(s, "mode", "auto", "切换为自动模式"); s.filePath = FILE_PRESETS[5].path; callTool(s, "peer_send_file"); } },
+          ],
+        },
+        {
+          id: "s3",
+          title: "3. 只读更新组与已退群",
+          desc: "只读更新组应放行读取、拒绝一切写入；已退群拒绝发消息，但允许调用 rejoin 重新加入。",
+          init: { mode: "ask", targetKey: "grp_updates", peerOnline: true, filePath: FILE_PRESETS[0].path },
+          steps: [
+            { label: "读取更新组成员（peer_groups）", expect: "预期：直接放行", run: (s) => callTool(s, "peer_groups") },
+            { label: "向只读更新组发消息", expect: "预期：拒绝写入（announceOnly）", run: (s) => callTool(s, "peer_send") },
+            { label: "向只读更新组拉人", expect: "预期：拒绝写入（announceOnly）", run: (s) => callTool(s, "peer_group_manage", "invite") },
+            { label: "切到「已退出项目群」尝试发消息", expect: "预期：拒绝写入（已退群）", run: (s) => { setField(s, "targetKey", "grp_old", "切换目标为已退出群"); callTool(s, "peer_send"); } },
+            { label: "调用 rejoin 重新加入", expect: "预期：允许执行（例外放行）", run: (s) => callTool(s, "peer_group_manage", "rejoin") },
+          ],
+        },
+        {
+          id: "s4",
+          title: "4. 复合工具按子动作分档",
+          desc: "同一颗工具里不同 action 风险不同：如收藏 vs 移除好友、编辑 vs 撤回、拉人 vs 退群，以及会话分享固定为高风险。",
+          init: { mode: "ask", targetKey: "grp_dev", peerOnline: true, filePath: FILE_PRESETS[0].path },
+          steps: [
+            { label: "peer_friend: favorite（收藏）", expect: "预期：日常写，直发", run: (s) => callTool(s, "peer_friend", "favorite") },
+            { label: "peer_friend: remove（移除好友）", expect: "预期：高风险写，弹窗确认", run: (s) => callTool(s, "peer_friend", "remove") },
+            { label: "peer_message_action: edit（编辑）", expect: "预期：日常写，直发 + 本地生效提示", run: (s) => callTool(s, "peer_message_action", "edit") },
+            { label: "peer_message_action: recall（撤回）", expect: "预期：高风险写，弹窗确认 + 本地生效提示", run: (s) => callTool(s, "peer_message_action", "recall") },
+            { label: "peer_group_manage: leave（退群）", expect: "预期：高风险写，弹窗确认", run: (s) => callTool(s, "peer_group_manage", "leave") },
+            { label: "peer_send_session（导出整段会话）", expect: "预期：高风险写，弹窗确认", run: (s) => callTool(s, "peer_send_session") },
+          ],
+        },
+        {
+          id: "s5",
+          title: "5. 搜索折叠：编辑/撤回/缺文件",
+          desc: "观察编辑后旧词消失新词命中、撤回后绝不露原文、以及磁盘文件移走后返回 exists: false 而不崩溃。",
+          init: { mode: "ask", targetKey: "grp_dev", peerOnline: true, searchQ: "预算 终版", searchKind: "all", searchDir: "all" },
+          steps: [
+            { label: "搜索「预算 终版」", expect: "预期：命中原始消息 m1", run: (s) => { s.searchQ = "预算 终版"; callTool(s, "peer_search"); } },
+            { label: "编辑 m1 → 「Q4 预算 正式版」", expect: "预期：搜「预算 终版」变为 0 条", run: (s) => { applyEditBudget(s); s.searchQ = "预算 终版"; } },
+            { label: "改为搜索「预算 正式」", expect: "预期：命中编辑后的 m1（标已编辑）", run: (s) => { s.searchQ = "预算 正式"; recordLog(s, "多词 AND 搜索命中已编辑内容"); } },
+            { label: "撤回含「报价单」的 m3 并搜索「报价单」", expect: "预期：0 条（绝不泄露已撤回原文）", run: (s) => { applyRecallQuote(s); s.searchQ = "报价单"; } },
+            { label: "移走「需求清单.pdf」并搜「需求」", expect: "预期：命中但标注 exists: false", run: (s) => { s.fileExistsMap["f-req"] = false; s.searchQ = "需求"; recordLog(s, "模拟盘上文件已移走，验证不崩溃"); } },
+          ],
+        },
+        {
+          id: "s6",
+          title: "6. 非好友直发与「自己」自聊",
+          desc: "对齐 D300（非好友直接可聊可发文件）与 D540（「自己」消息不过网，标 pi 代发）。",
+          init: { mode: "ask", targetKey: "lisi_stranger", peerOnline: true, filePath: FILE_PRESETS[0].path },
+          steps: [
+            { label: "给非好友李四发文字", expect: "预期：允许直发（D300）", run: (s) => callTool(s, "peer_send") },
+            { label: "给非好友李四发工作区文件", expect: "预期：允许直发（D300）", run: (s) => callTool(s, "peer_send_file") },
+            { label: "切到「自己」自聊发记录包", expect: "预期：允许 + 不过网（D540）+ pi 代发", run: (s) => { setField(s, "targetKey", "self", "切换目标为自己（自聊）"); callTool(s, "peer_send_note"); } },
+            { label: "切到只读模式再发记录包", expect: "预期：拦截", run: (s) => { setField(s, "mode", "readonly", "切换为只读模式"); callTool(s, "peer_send_note"); } },
+            { label: "只读模式下查「自己」历史", expect: "预期：放行", run: (s) => callTool(s, "peer_messages") },
+          ],
+        },
+      ];
+
+      function freshState() {
+        return {
+          mode: "ask",
+          targetKey: "zhang_id",
+          filePath: FILE_PRESETS[0].path,
+          peerOnline: true,
+          rejoinedOld: false,
+          lastTool: "尚未触发",
+          verdict: null,
+          changedKeys: new Set(),
+          delta: "初始状态",
+          logs: [],
+          scenarioId: "s1",
+          stepIndex: 0,
+          doneSteps: {},
+          entries: BASE_ENTRIES.map((e) => ({ ...e, file: e.file ? { ...e.file } : undefined })),
+          fileExistsMap: { "f-req": true, "f-quote": true },
+          searchQ: "",
+          searchKind: "all",
+          searchDir: "all",
+        };
+      }
+
+      let state = freshState();
+
+      function currentTarget(s) {
+        const base = TARGETS.find((t) => t.key === s.targetKey) || TARGETS[0];
+        if (base.key === "grp_old" && s.rejoinedOld) {
+          return { ...base, left: false, label: "已退出项目群（已重进）" };
+        }
+        return base;
+      }
+
+      function recordLog(s, text) {
+        s.logs.unshift(`${new Date().toLocaleTimeString("zh-CN", { hour12: false })} · ${text}`);
+        s.logs = s.logs.slice(0, 6);
+      }
+
+      function setField(s, key, value, desc) {
+        const prev = s[key];
+        s[key] = value;
+        s.changedKeys = new Set([key]);
+        s.delta = `${desc}（原值：${String(prev)} → 新值：${String(value)}）`;
+        recordLog(s, desc);
+      }
+
+      function callTool(s, toolName, action) {
+        const target = currentTarget(s);
+        const result = PurePeerPolicy.decide({
+          mode: s.mode,
+          toolName,
+          action,
+          target,
+          filePath: s.filePath,
+          roots: ROOTS,
+          peerOnline: s.peerOnline,
+        });
+        s.lastTool = action ? `${toolName}(action=${action})` : toolName;
+        s.verdict = result;
+        s.changedKeys = new Set(["lastTool", "verdict"]);
+        if (toolName === "peer_group_manage" && action === "rejoin" && target.key === "grp_old" && result.verdict !== "block") {
+          s.rejoinedOld = true;
+          s.changedKeys.add("targetKey");
+        }
+        s.delta = `触发 ${s.lastTool} → ${{ allow: "直接执行", confirm: "弹窗确认", block: "拦截" }[result.verdict]}`;
+        recordLog(s, `${s.lastTool} → ${result.reason}`);
+      }
+
+      function applyEditBudget(s) {
+        if (!s.entries.some((e) => e.id === "e-m1")) {
+          s.entries.push({
+            id: "e-m1",
+            ref: "m1",
+            at: "2026-12-24 11:00",
+            thread: "研发讨论群",
+            fromId: PurePeerPolicy.ME_ID,
+            fromName: "我",
+            kind: "edit",
+            text: "Q4 预算 正式版 已定稿",
+            via: "pi",
+          });
+          s.delta = "已追加 edit 记录：m1 覆盖为「Q4 预算 正式版 已定稿」";
+          recordLog(s, s.delta);
+        }
+      }
+
+      function applyRecallQuote(s) {
+        if (!s.entries.some((e) => e.id === "r-m3")) {
+          s.entries.push({
+            id: "r-m3",
+            ref: "m3",
+            at: "2026-12-24 11:05",
+            thread: "李四",
+            fromId: "node-lisi-409",
+            fromName: "李四",
+            kind: "recall",
+            text: "",
+            via: "pi",
+          });
+          s.delta = "已追加 recall 记录：m3 原文将不再出现在搜索结果中";
+          recordLog(s, s.delta);
+        }
+      }
+
+      function applyScenarioInit(scenarioId) {
+        const sc = SCENARIOS.find((x) => x.id === scenarioId) || SCENARIOS[0];
+        const fresh = freshState();
+        fresh.scenarioId = sc.id;
+        fresh.stepIndex = 0;
+        fresh.doneSteps = {};
+        if (sc.init) Object.assign(fresh, sc.init);
+        fresh.delta = `已加载场景「${sc.title}」并重置到起点`;
+        recordLog(fresh, fresh.delta);
+        state = fresh;
+        render();
+      }
+
+      function render() {
+        // Verdict box
+        const box = document.getElementById("verdict-box");
+        const badge = document.getElementById("verdict-badge");
+        const tier = document.getElementById("verdict-tier");
+        const via = document.getElementById("verdict-via");
+        const reason = document.getElementById("verdict-reason");
+        const meta = document.getElementById("verdict-meta");
+
+        box.className = "verdict-box";
+        badge.className = "badge";
+        if (!state.verdict) {
+          badge.textContent = "等待操作";
+          tier.textContent = "尚未触发调用";
+          via.hidden = true;
+          reason.textContent = "点下方「场景导览」或「自由操作」任意按钮，查看审批与护栏判定。";
+          meta.textContent = "";
+        } else {
+          const vMap = {
+            allow: { cls: "allow", text: "允许直接执行" },
+            confirm: { cls: "confirm", text: "需要弹窗确认" },
+            block: { cls: "block", text: "直接拦截" },
+          };
+          const tMap = {
+            read: "档位：只读",
+            "daily-write": "档位：日常写",
+            "high-risk-write": "档位：高风险写",
+            "credential-deny": "护栏：凭据硬拒发",
+            "target-guard": "护栏：目标校验",
+          };
+          box.classList.add(vMap[state.verdict.verdict].cls);
+          badge.classList.add(vMap[state.verdict.verdict].cls);
+          badge.textContent = vMap[state.verdict.verdict].text;
+          tier.textContent = tMap[state.verdict.tier] || state.verdict.tier;
+          if (state.verdict.via) {
+            via.hidden = false;
+            via.textContent = `标记：${state.verdict.via}`;
+          } else {
+            via.hidden = true;
+          }
+          reason.textContent = state.verdict.reason;
+          meta.textContent = state.verdict.note || "";
+        }
+
+        // State grid
+        const t = currentTarget(state);
+        const fClass = PurePeerPolicy.classifyFilePath(state.filePath, ROOTS);
+        const fText =
+          fClass.kind === "inside"
+            ? `根目录内（${fClass.rootLabel}）`
+            : fClass.kind === "outside"
+              ? "目录外（升档确认）"
+              : fClass.kind === "credential"
+                ? "凭据（硬拒发）"
+                : "无效路径";
+        const items = [
+          { key: "mode", k: "权限模式", v: PurePeerPolicy.modeLabel(state.mode) },
+          { key: "targetKey", k: "当前目标", v: `${t.label}（${t.input}）` },
+          { key: "filePath", k: "附件分类", v: fText },
+          { key: "peerOnline", k: "对端在线", v: state.peerOnline ? "在线（直达）" : "离线（排队 outbox）" },
+        ];
+        const grid = document.getElementById("state-grid");
+        grid.replaceChildren();
+        for (const it of items) {
+          const el = document.createElement("div");
+          el.className = `kv${state.changedKeys.has(it.key) ? " changed" : ""}`;
+          const kEl = document.createElement("div");
+          kEl.className = "k";
+          kEl.textContent = it.k;
+          const vEl = document.createElement("div");
+          vEl.className = "v";
+          vEl.textContent = it.v;
+          el.append(kEl, vEl);
+          grid.appendChild(el);
+        }
+        document.getElementById("delta-line").textContent = `刚刚发生：${state.delta}`;
+
+        // Logs
+        const logList = document.getElementById("log-list");
+        const logNodes = (state.logs.length ? state.logs : ["还没有操作记录"]).map((l) => {
+          const li = document.createElement("li");
+          li.textContent = l;
+          return li;
+        });
+        logList.replaceChildren(...logNodes);
+
+        // Modes
+        renderBtnRow(
+          "mode-buttons",
+          [
+            { id: "readonly", label: "只读模式" },
+            { id: "ask", label: "询问模式" },
+            { id: "strict", label: "严格模式" },
+            { id: "auto", label: "自动模式" },
+          ],
+          state.mode,
+          (id) => {
+            setField(state, "mode", id, `切换权限模式为「${PurePeerPolicy.modeLabel(id)}」`);
+            render();
+          },
+        );
+
+        // Targets
+        renderBtnRow(
+          "target-buttons",
+          TARGETS.map((x) => ({ id: x.key, label: x.key === "grp_old" && state.rejoinedOld ? "已重进的项目群" : x.label })),
+          state.targetKey,
+          (id) => {
+            setField(state, "targetKey", id, `切换目标为「${(TARGETS.find((x) => x.key === id) || {}).label}」`);
+            render();
+          },
+        );
+
+        // File input + presets
+        const fileInput = document.getElementById("file-input");
+        if (document.activeElement !== fileInput) fileInput.value = state.filePath;
+        const fp = document.getElementById("file-presets");
+        fp.innerHTML = "";
+        for (const p of FILE_PRESETS) {
+          const b = document.createElement("button");
+          b.className = `small${state.filePath === p.path ? " active" : ""}`;
+          b.textContent = p.label;
+          b.onclick = () => {
+            setField(state, "filePath", p.path, `切换附件路径为「${p.label}」`);
+            render();
+          };
+          fp.appendChild(b);
+        }
+
+        // Env toggles
+        const env = document.getElementById("env-toggles");
+        env.innerHTML = "";
+        const onlineBtn = document.createElement("button");
+        onlineBtn.className = `small${state.peerOnline ? " active" : ""}`;
+        onlineBtn.textContent = state.peerOnline ? "对端在线：是（点切离线）" : "对端在线：否（点切在线）";
+        onlineBtn.onclick = () => {
+          setField(state, "peerOnline", !state.peerOnline, `对端在线状态改为${!state.peerOnline ? "在线" : "离线"}`);
+          render();
+        };
+        env.appendChild(onlineBtn);
+
+        // Tools
+        const readWrap = document.getElementById("read-tools");
+        readWrap.innerHTML = "";
+        for (const tool of PurePeerPolicy.READ_TOOLS) {
+          const b = document.createElement("button");
+          b.className = "small tool-read";
+          b.textContent = `${tool.label} · ${tool.name}`;
+          b.onclick = () => {
+            callTool(state, tool.name);
+            render();
+          };
+          readWrap.appendChild(b);
+        }
+
+        const writeWrap = document.getElementById("write-tools");
+        writeWrap.innerHTML = "";
+        for (const tool of PurePeerPolicy.WRITE_TOOLS) {
+          const b = document.createElement("button");
+          b.className = "small";
+          b.textContent = `${tool.label} · ${tool.name}`;
+          b.onclick = () => {
+            callTool(state, tool.name);
+            render();
+          };
+          writeWrap.appendChild(b);
+        }
+
+        const actionMap = [
+          ["friend-actions", "peer_friend"],
+          ["msg-actions", "peer_message_action"],
+          ["group-actions", "peer_group_manage"],
+          ["sticker-actions", "peer_sticker_manage"],
+        ];
+        for (const [elId, toolName] of actionMap) {
+          const wrap = document.getElementById(elId);
+          wrap.innerHTML = "";
+          for (const act of PurePeerPolicy.ACTION_TOOLS[toolName].actions) {
+            const b = document.createElement("button");
+            b.className = "small";
+            b.textContent = `${act.label}（${act.id}${act.risk === "high" ? " · 高风险" : ""}）`;
+            b.onclick = () => {
+              callTool(state, toolName, act.id);
+              render();
+            };
+            wrap.appendChild(b);
+          }
+        }
+
+        // Scenarios
+        const sc = SCENARIOS.find((x) => x.id === state.scenarioId) || SCENARIOS[0];
+        const tabs = document.getElementById("scenario-tabs");
+        tabs.innerHTML = "";
+        for (const item of SCENARIOS) {
+          const b = document.createElement("button");
+          b.className = `small${item.id === sc.id ? " active" : ""}`;
+          b.textContent = item.title;
+          b.onclick = () => applyScenarioInit(item.id);
+          tabs.appendChild(b);
+        }
+        document.getElementById("scenario-desc").textContent = sc.desc;
+        const stepsWrap = document.getElementById("scenario-steps");
+        stepsWrap.innerHTML = "";
+        sc.steps.forEach((step, idx) => {
+          const row = document.createElement("div");
+          const done = Boolean(state.doneSteps[idx]);
+          row.className = `step${idx === state.stepIndex ? " current" : done ? " done" : ""}`;
+          const info = document.createElement("div");
+          const textDiv = document.createElement("div");
+          textDiv.className = "text";
+          const strong = document.createElement("strong");
+          strong.textContent = `步骤 ${idx + 1}：`;
+          textDiv.append(strong, document.createTextNode(step.label));
+          const expectDiv = document.createElement("div");
+          expectDiv.className = "expect";
+          expectDiv.textContent = step.expect;
+          info.append(textDiv, expectDiv);
+          row.appendChild(info);
+          const btn = document.createElement("button");
+          btn.className = idx === state.stepIndex ? "small primary" : "small";
+          btn.textContent = done ? "重跑本步" : "执行";
+          btn.onclick = () => {
+            step.run(state);
+            state.doneSteps[idx] = true;
+            state.stepIndex = Math.min(sc.steps.length - 1, idx + 1);
+            render();
+          };
+          row.appendChild(btn);
+          stepsWrap.appendChild(row);
+        });
+
+        // Search demo
+        const qEl = document.getElementById("search-q");
+        if (document.activeElement !== qEl) qEl.value = state.searchQ;
+        document.getElementById("search-kind").value = state.searchKind;
+        document.getElementById("search-dir").value = state.searchDir;
+        const res = PurePeerPolicy.foldAndSearch(state.entries, state.searchQ, {
+          kind: state.searchKind,
+          dir: state.searchDir,
+          fileExistsMap: state.fileExistsMap,
+        });
+        document.getElementById("raw-count").textContent = String(state.entries.length);
+        const rawList = document.getElementById("raw-list");
+        rawList.replaceChildren(
+          ...state.entries.map((e) => {
+            const isRec = res.recalledIds.has(e.id);
+            const tag = e.kind === "edit" ? "编辑行" : e.kind === "recall" ? "撤回行" : e.kind;
+            const card = document.createElement("div");
+            card.className = `msg${isRec ? " recalled" : ""}`;
+            const head = document.createElement("div");
+            head.className = "msg-head";
+            const bTag = document.createElement("span");
+            bTag.className = "badge";
+            bTag.textContent = tag;
+            const who = document.createElement("span");
+            who.textContent = `${e.thread} · ${e.fromName}`;
+            head.append(bTag, who);
+            if (e.via === "pi") {
+              const bVia = document.createElement("span");
+              bVia.className = "badge accent";
+              bVia.textContent = e.kind === "edit" || e.kind === "recall" ? "pi 代办" : "pi 代发";
+              head.appendChild(bVia);
+            }
+            const at = document.createElement("span");
+            at.className = "mono";
+            at.textContent = e.at;
+            head.appendChild(at);
+            const body = document.createElement("div");
+            body.className = "msg-body";
+            body.textContent = e.text || (e.file ? `文件：${e.file.name}` : `指向 ${e.ref}`);
+            card.append(head, body);
+            return card;
+          }),
+        );
+
+        document.getElementById("hit-count").textContent = String(res.total);
+        const hitList = document.getElementById("hit-list");
+        if (!res.hits.length) {
+          const empty = document.createElement("div");
+          empty.className = "msg";
+          const em = document.createElement("div");
+          em.className = "verdict-meta";
+          em.textContent = "没有命中结果";
+          empty.appendChild(em);
+          hitList.replaceChildren(empty);
+        } else {
+          hitList.replaceChildren(
+            ...res.hits.map((h) => {
+              const card = document.createElement("div");
+              card.className = "msg";
+              const head = document.createElement("div");
+              head.className = "msg-head";
+              const bKind = document.createElement("span");
+              bKind.className = "badge accent";
+              bKind.textContent = h.kind;
+              const who = document.createElement("span");
+              who.textContent = `${h.thread} · ${h.fromName}（${h.direction === "out" ? "发出" : "发来"}）`;
+              head.append(bKind, who);
+              if (h.edited) {
+                const bEd = document.createElement("span");
+                bEd.className = "badge";
+                bEd.textContent = "已编辑";
+                head.appendChild(bEd);
+              }
+              if (h.via === "pi") {
+                const bVia = document.createElement("span");
+                bVia.className = "badge accent";
+                bVia.textContent = "pi 代发";
+                head.appendChild(bVia);
+              }
+              const body = document.createElement("div");
+              body.className = "msg-body";
+              body.textContent = h.text || (h.file ? `文件：${h.file.name}` : "");
+              card.append(head, body);
+              if (h.file) {
+                const meta = document.createElement("div");
+                meta.className = "verdict-meta mono";
+                meta.append(
+                  document.createTextNode(`fileId=${h.file.fileId} · ${h.file.size} · path=${h.file.path} · `),
+                );
+                const ex = document.createElement("strong");
+                ex.textContent = `exists=${h.file.exists ? "true" : "false（文件已移走）"}`;
+                meta.appendChild(ex);
+                card.appendChild(meta);
+              }
+              return card;
+            }),
+          );
+        }
+      }
+
+      function renderBtnRow(id, items, activeId, onPick) {
+        const el = document.getElementById(id);
+        el.innerHTML = "";
+        for (const it of items) {
+          const b = document.createElement("button");
+          b.className = `small${it.id === activeId ? " active" : ""}`;
+          b.textContent = it.label;
+          b.onclick = () => onPick(it.id);
+          el.appendChild(b);
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      document.getElementById("btn-reset").onclick = () => {
+        state = freshState();
+        render();
+      };
+      document.getElementById("btn-restart-scenario").onclick = () => applyScenarioInit(state.scenarioId);
+      document.getElementById("file-input").oninput = (ev) => {
+        state.filePath = ev.target.value;
+        state.changedKeys = new Set(["filePath"]);
+        state.delta = `手动编辑路径：${state.filePath}`;
+        render();
+      };
+      document.getElementById("search-q").oninput = (ev) => {
+        state.searchQ = ev.target.value;
+        render();
+      };
+      document.getElementById("search-kind").onchange = (ev) => {
+        state.searchKind = ev.target.value;
+        render();
+      };
+      document.getElementById("search-dir").onchange = (ev) => {
+        state.searchDir = ev.target.value;
+        render();
+      };
+      document.getElementById("btn-edit-budget").onclick = () => {
+        applyEditBudget(state);
+        render();
+      };
+      document.getElementById("btn-recall-quote").onclick = () => {
+        applyRecallQuote(state);
+        render();
+      };
+      document.getElementById("btn-toggle-file").onclick = () => {
+        state.fileExistsMap["f-req"] = !state.fileExistsMap["f-req"];
+        state.delta = `「需求清单.pdf」在盘状态改为 ${state.fileExistsMap["f-req"] ? "存在" : "已移走"}`;
+        recordLog(state, state.delta);
+        render();
+      };
+
+      applyScenarioInit("s1");
+    </script>
+  </body>
+</html>

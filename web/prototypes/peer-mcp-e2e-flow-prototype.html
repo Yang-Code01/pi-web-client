@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>内网通 MCP · 全流程交互原型（pi 聊天 → 内网通「我」 → 张三接收）</title>
+    <!--
+      PROTOTYPE ONLY — 一次性端到端交互原型（非生产代码，#1152 / 方案 C）。
+      AI 角色动效参考网上成熟设计：
+      - Arc UI AiMascot (uiarc.dev/components/ai-mascot)：鹅卵石软体 + 药丸眼跟随光标 + 前后 3D 公转伴随光点 + 完成态四角星芒
+      - Notion AI Character (Buck / emanuelecolombo.it/notion-ai)：状态驱动的情绪表达（idle / listening / thinking / confirm / done / blocked）与平滑过渡
+      - livatar (github.com/nuhmanpk/livatar)：遇到敏感凭据/密码时「捂眼」的微交互
+      全部文案统一使用「AI 代办 / AI 代发」。
+    -->
+    <style>
+      :root {
+        --bg: #f1f3f7;
+        --wallpaper: radial-gradient(circle at 12% 8%, #e4edff 0%, transparent 44%),
+          radial-gradient(circle at 88% 90%, #e7f6ee 0%, transparent 44%), #f2f4f8;
+        --panel: rgba(255, 255, 255, 0.88);
+        --panel-solid: #ffffff;
+        --panel-2: #f4f6f9;
+        --line: rgba(15, 23, 42, 0.09);
+        --line-strong: rgba(15, 23, 42, 0.16);
+        --text: #18202c;
+        --muted: #606d80;
+        --accent: #0071e3;
+        --accent-2: #3b93ff;
+        --accent-deep: #0051a8;
+        --accent-soft: rgba(0, 113, 227, 0.1);
+        --accent-ink: #ffffff;
+        --ok: #15804b;
+        --ok-soft: rgba(21, 128, 75, 0.12);
+        --warn: #a45b00;
+        --warn-soft: rgba(224, 138, 30, 0.14);
+        --danger: #c62828;
+        --danger-soft: rgba(198, 40, 40, 0.11);
+        --shadow-panel: 0 10px 28px rgba(15, 23, 42, 0.07);
+        --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.16);
+        --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      html[data-theme="dark"] {
+        --bg: #11151b;
+        --wallpaper: radial-gradient(circle at 12% 8%, #1d2a45 0%, transparent 44%),
+          radial-gradient(circle at 88% 90%, #142a24 0%, transparent 44%), #12161d;
+        --panel: rgba(28, 33, 42, 0.88);
+        --panel-solid: #212732;
+        --panel-2: #191e27;
+        --line: rgba(255, 255, 255, 0.1);
+        --line-strong: rgba(255, 255, 255, 0.18);
+        --text: #eaf0f6;
+        --muted: #9aa5b5;
+        --accent: #3d9bff;
+        --accent-2: #6eb7ff;
+        --accent-deep: #1e62b5;
+        --accent-soft: rgba(61, 155, 255, 0.16);
+        --accent-ink: #ffffff;
+        --ok: #3ec684;
+        --ok-soft: rgba(62, 198, 132, 0.17);
+        --warn: #f0ae4c;
+        --warn-soft: rgba(240, 174, 76, 0.18);
+        --danger: #ff7070;
+        --danger-soft: rgba(255, 112, 112, 0.17);
+        --shadow-panel: 0 12px 30px rgba(0, 0, 0, 0.36);
+        --shadow-pop: 0 16px 36px rgba(0, 0, 0, 0.5);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--wallpaper);
+        color: var(--text);
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        padding: 18px 18px 36px;
+      }
+
+      .app {
+        max-width: 1340px;
+        margin: 0 auto;
+        display: grid;
+        gap: 12px;
+      }
+
+      /* 顶部介绍 + 参考来源 + 表情预览条 */
+      .hero {
+        background: var(--panel);
+        backdrop-filter: blur(20px);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px 16px;
+        box-shadow: var(--shadow-panel);
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 14px;
+        align-items: center;
+      }
+
+      @media (max-width: 980px) {
+        .hero {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+
+      h1 {
+        margin: 0 0 4px;
+        font-size: 17px;
+        font-weight: 600;
+      }
+
+      .refs {
+        font-size: 11px;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      .refs b {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .mood-strip {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .mood-chip {
+        border: 1px solid var(--line);
+        background: var(--panel-solid);
+        border-radius: 10px;
+        padding: 5px 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        font-size: 10px;
+        color: var(--muted);
+        cursor: pointer;
+        min-width: 58px;
+        transition: border-color 180ms var(--ease-spring), background 180ms var(--ease-spring);
+      }
+
+      .mood-chip:hover {
+        border-color: var(--accent);
+      }
+
+      .mood-chip.on {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      /* 流程控制条 */
+      .stepper {
+        background: var(--panel);
+        backdrop-filter: blur(20px);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 9px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .step-pills {
+        display: flex;
+        gap: 5px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .step-pill {
+        font: inherit;
+        font-size: 11px;
+        padding: 4px 9px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--panel-solid);
+        color: var(--muted);
+        cursor: pointer;
+        transition: all 180ms var(--ease-spring);
+      }
+
+      .step-pill.done {
+        background: var(--ok-soft);
+        border-color: transparent;
+        color: var(--ok);
+      }
+
+      .step-pill.on {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      .controls {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .btn {
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 5px 11px;
+        border-radius: 8px;
+        border: 1px solid var(--line-strong);
+        background: var(--panel-solid);
+        color: var(--text);
+        cursor: pointer;
+        transition: all 160ms var(--ease-spring);
+      }
+
+      .btn:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .btn.ghost:hover {
+        background: var(--panel-2);
+        color: var(--text);
+      }
+
+      /* 三栏实景舞台 + 跨栏飞行动画层 */
+      .stage-wrap {
+        position: relative;
+      }
+
+      .stage {
+        display: grid;
+        grid-template-columns: 1.08fr 1fr 0.96fr;
+        gap: 12px;
+        align-items: stretch;
+      }
+
+      @media (max-width: 1120px) {
+        .stage {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .pane {
+        background: var(--panel);
+        backdrop-filter: blur(22px);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        box-shadow: var(--shadow-panel);
+        display: flex;
+        flex-direction: column;
+        min-height: 540px;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .pane-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 13px;
+        background: var(--panel-2);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .pane-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        font-size: 12px;
+      }
+
+      .pane-sub {
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .pane-body {
+        flex: 1;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        overflow-y: auto;
+      }
+
+      .pane-foot {
+        border-top: 1px solid var(--line);
+        background: var(--panel-2);
+        padding: 9px 11px;
+        display: grid;
+        gap: 8px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .badge.ai {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .badge.ai-solid {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .badge.ok {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+
+      .badge.warn {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+
+      .badge.danger {
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .badge.muted {
+        background: var(--panel-2);
+        color: var(--muted);
+      }
+
+      .unread-dot {
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--danger);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 600;
+        display: inline-grid;
+        place-items: center;
+        animation: pop-in 260ms var(--ease-spring);
+      }
+
+      @keyframes pop-in {
+        0% { transform: scale(0.4); opacity: 0; }
+        100% { transform: scale(1); opacity: 1; }
+      }
+
+      @keyframes msg-in {
+        0% { transform: translateY(10px) scale(0.97); opacity: 0; }
+        100% { transform: translateY(0) scale(1); opacity: 1; }
+      }
+
+      .msg {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        animation: msg-in 320ms var(--ease-spring);
+      }
+
+      .msg.mine {
+        align-items: flex-end;
+      }
+
+      .bub {
+        max-width: 88%;
+        padding: 8px 11px;
+        border-radius: 16px 16px 16px 6px;
+        background: var(--panel-solid);
+        border: 1px solid var(--line);
+        font-size: 12.5px;
+        line-height: 1.48;
+      }
+
+      .msg.mine .bub {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: transparent;
+        border-radius: 16px 16px 6px 16px;
+      }
+
+      .msg-meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        color: var(--muted);
+        padding: 0 4px;
+      }
+
+      .file-card {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 9px;
+        margin-top: 6px;
+        background: rgba(255, 255, 255, 0.18);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        font-size: 12px;
+      }
+
+      .msg:not(.mine) .file-card {
+        background: var(--panel-2);
+        border-color: var(--line);
+      }
+
+      .tool-trace {
+        border: 1px solid var(--line);
+        background: var(--panel-solid);
+        border-radius: 10px;
+        padding: 8px 10px;
+        display: grid;
+        gap: 5px;
+        font-size: 11.5px;
+        animation: msg-in 260ms var(--ease-spring);
+      }
+
+      .tool-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+      }
+
+      .deny-card {
+        border-radius: 10px;
+        padding: 9px 11px;
+        background: var(--danger-soft);
+        color: var(--danger);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        animation: msg-in 280ms var(--ease-spring);
+      }
+
+      /* 方案 C 悬浮审批条 */
+      .decision-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 9px 11px;
+        border-radius: 11px;
+        background: var(--panel-solid);
+        border: 1px solid var(--warn);
+        box-shadow: var(--shadow-pop);
+        animation: msg-in 320ms var(--ease-spring);
+      }
+
+      .decision-left {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 190px;
+        flex: 1;
+      }
+
+      /* 方案 C 回执折叠带 */
+      .receipt-band {
+        border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+        background: var(--accent-soft);
+        border-radius: 11px;
+        overflow: hidden;
+        animation: msg-in 300ms var(--ease-spring);
+      }
+
+      .receipt-head {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+        padding: 9px 11px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .receipt-body {
+        border-top: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+        background: var(--panel-solid);
+        padding: 8px 11px;
+        display: grid;
+        gap: 6px;
+        font-size: 11.5px;
+      }
+
+      .receipt-item {
+        display: grid;
+        grid-template-columns: 38px 64px 1fr;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .fake-input {
+        height: 36px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        background: var(--panel-solid);
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+
+      .empty-hint {
+        margin: auto;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+        padding: 20px;
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+      }
+
+      /* 张三顶部会话条 */
+      .peer-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 9px;
+        border-radius: 9px;
+        background: var(--panel-solid);
+        border: 1px solid var(--line);
+        font-size: 12px;
+        margin-bottom: 4px;
+      }
+
+      .peer-row.active {
+        background: var(--accent-soft);
+        border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+
+      .avatar {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+      }
+
+      /* 跨栏飞行投递粒子 */
+      .fly-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: visible;
+        z-index: 40;
+      }
+
+      .fly-orb {
+        position: fixed;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 35%, #ffffff 0%, var(--accent-2) 45%, var(--accent) 100%);
+        box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
+        pointer-events: none;
+        z-index: 95;
+        transform: translate(-50%, -50%);
+      }
+
+      /* =====================================================================
+         新一代 Pebble AI Mascot（灵感：Arc UI AiMascot + Notion AI + livatar）
+         柔和鹅卵石体积感 + 药丸眼光标跟随 + 前后 3D 公转光点 + 四角星芒 + 捂眼
+         ===================================================================== */
+      .pebble-wrap {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        flex: none;
+      }
+
+      .pebble {
+        display: block;
+        overflow: visible;
+      }
+
+      .pebble .core {
+        transform-origin: 24px 27px;
+        transition: transform 420ms var(--ease-spring);
+      }
+
+      .pebble .eye-group {
+        transform-origin: 24px 24px;
+        transition: transform 280ms var(--ease-spring);
+      }
+
+      .pebble .eye-pill {
+        transform-origin: center;
+        transform-box: fill-box;
+        transition: transform 240ms var(--ease-spring), opacity 200ms ease;
+      }
+
+      .pebble .orbit-back,
+      .pebble .orbit-front {
+        transform-origin: 24px 24px;
+        transition: opacity 280ms ease;
+      }
+
+      .pebble .cover-paws {
+        opacity: 0;
+        transform: translateY(8px);
+        transition: opacity 260ms var(--ease-spring), transform 320ms var(--ease-spring);
+      }
+
+      .pebble .sparkle {
+        opacity: 0;
+        transform-origin: 39px 11px;
+        transform: scale(0.2) rotate(-25deg);
+        transition: opacity 260ms ease, transform 420ms var(--ease-spring);
+      }
+
+      /* idle: 温柔呼吸 + 眨眼 + 轻微伴随悬浮 */
+      @keyframes p-breathe {
+        0%, 100% { transform: translateY(0) scale(1, 1); }
+        50% { transform: translateY(-2.2px) scale(0.99, 1.02); }
+      }
+      @keyframes p-blink {
+        0%, 40%, 45%, 88%, 92%, 100% { transform: scaleY(1); }
+        42.5%, 90% { transform: scaleY(0.1); }
+      }
+      @keyframes p-dot-float {
+        0%, 100% { transform: translate(0, 0); }
+        50% { transform: translate(0, -3.4px); }
+      }
+
+      /* thinking: 3D 环绕轨道（后半段只在 back 层亮、前半段只在 front 层亮） */
+      @keyframes p-orbit-back {
+        0% { transform: translate(-17px, 2px) scale(0.65); opacity: 0.9; }
+        25% { transform: translate(0px, -11px) scale(0.5); opacity: 0.7; }
+        49.9% { transform: translate(17px, 0px) scale(0.75); opacity: 0.85; }
+        50%, 100% { opacity: 0; }
+      }
+      @keyframes p-orbit-front {
+        0%, 49.9% { opacity: 0; }
+        50% { transform: translate(17px, 0px) scale(0.85); opacity: 1; }
+        75% { transform: translate(0px, 11px) scale(1.18); opacity: 1; }
+        100% { transform: translate(-17px, 2px) scale(0.72); opacity: 1; }
+      }
+      @keyframes p-think-tilt {
+        0%, 100% { transform: rotate(-6deg) translateY(-1px); }
+        50% { transform: rotate(4deg) translateY(-3px); }
+      }
+
+      /* listening: 前倾 + 光点像声波轻搏 */
+      @keyframes p-listen-pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.45); }
+      }
+
+      /* done: Q 弹跳跃（squash & stretch）+ 星芒闪烁 */
+      @keyframes p-hop {
+        0%, 100% { transform: translateY(0) scale(1, 1); }
+        20% { transform: translateY(1.5px) scale(1.08, 0.9); }
+        48% { transform: translateY(-6px) scale(0.94, 1.09); }
+        76% { transform: translateY(0.5px) scale(1.04, 0.96); }
+      }
+      @keyframes p-spark {
+        0%, 100% { transform: scale(1) rotate(0deg); }
+        50% { transform: scale(1.22) rotate(12deg); }
+      }
+
+      /* blocked: 一次轻轻摇头 + 捂眼 */
+      @keyframes p-shake {
+        0%, 100% { transform: translateX(0) rotate(0deg); }
+        22% { transform: translateX(-2.5px) rotate(-5deg); }
+        48% { transform: translateX(2.5px) rotate(5deg); }
+        74% { transform: translateX(-1.2px) rotate(-2deg); }
+      }
+
+      .pebble.idle .core { animation: p-breathe 3.4s ease-in-out infinite; }
+      .pebble.idle .eye-pill { animation: p-blink 4.8s ease-in-out infinite; }
+      .pebble.idle .dot-solo { animation: p-dot-float 2.8s ease-in-out infinite; }
+
+      .pebble.listening .core { transform: translateY(-1.5px) scale(1.04); }
+      .pebble.listening .dot-solo { animation: p-listen-pulse 1.1s ease-in-out infinite; }
+
+      .pebble.thinking .core { animation: p-think-tilt 2.2s ease-in-out infinite; }
+      .pebble.thinking .eye-group { transform: translate(1px, -2.5px); }
+      .pebble.thinking .dot-solo { opacity: 0; }
+      .pebble.thinking .orbit-back { animation: p-orbit-back 1.75s linear infinite; }
+      .pebble.thinking .orbit-front { animation: p-orbit-front 1.75s linear infinite; }
+
+      .pebble.confirm .core { transform: rotate(7deg) translateY(-1px); }
+      .pebble.confirm .dot-solo { animation: p-listen-pulse 1.4s ease-in-out infinite; }
+      .pebble.confirm .eye-group { transform: translate(1.2px, -0.5px); }
+
+      .pebble.done .core { animation: p-hop 1.25s var(--ease-spring) 2; }
+      .pebble.done .dot-solo { opacity: 0; }
+      .pebble.done .sparkle { opacity: 1; transform: scale(1) rotate(0deg); animation: p-spark 1.8s ease-in-out infinite; }
+
+      .pebble.blocked .core { animation: p-shake 0.55s ease-in-out 1; }
+      .pebble.blocked .cover-paws { opacity: 1; transform: translateY(0); }
+      .pebble.blocked .dot-solo { opacity: 0.35; }
+
+      .pebble:not(.thinking) .orbit-back,
+      .pebble:not(.thinking) .orbit-front {
+        opacity: 0;
+      }
+
+      /* 场景说明条 */
+      .story-note {
+        font-size: 12px;
+        color: var(--muted);
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .story-note strong {
+        color: var(--text);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .pebble *,
+        .msg,
+        .unread-dot,
+        .fly-orb {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- 顶部：参考来源 + 可交互表情预览条（鼠标移动看药丸眼跟随！） -->
+      <section class="hero">
+        <div>
+          <span class="eyebrow">方案 C · 全流程交互原型 · 非生产代码（#1152）</span>
+          <h1>从 pi 聊天让 AI 代发消息，到张三在内网通收到并已读回复</h1>
+          <p class="refs">
+            角色设计参考：<b>Arc UI AiMascot</b>（软体鹅卵石 + 药丸眼跟随光标 + 3D 前后公转伴随光点 + 完成态四角星芒）·
+            <b>Notion AI / Buck</b>（状态驱动情绪、零硬切过渡）·
+            <b>livatar</b>（遇凭据红线「捂眼拒看」）。全部统一使用 <b>AI 代办 / AI 代发</b>。
+          </p>
+        </div>
+        <div id="mood-strip" class="mood-strip" title="点击切换，或在页面移动鼠标看药丸眼跟随"></div>
+      </section>
+
+      <!-- 步骤控制条 -->
+      <section class="stepper">
+        <div id="step-pills" class="step-pills"></div>
+        <div class="controls">
+          <button class="btn" id="btn-prev">上一步</button>
+          <button class="btn primary" id="btn-next">下一步</button>
+          <button class="btn" id="btn-auto">自动演示</button>
+          <button class="btn ghost" id="btn-reset">重置</button>
+          <button class="btn ghost" id="btn-theme">深色</button>
+        </div>
+      </section>
+
+      <!-- 当前步骤解说 -->
+      <div id="story-note" class="story-note"></div>
+
+      <!-- 三栏实景：pi 对话 | 内网通「我」 | 内网通「张三」 -->
+      <div class="stage-wrap">
+        <div class="stage">
+          <section class="pane" id="pane-pi">
+            <div class="pane-head">
+              <div class="pane-title">
+                <span id="pi-head-mascot"></span>
+                <span>pi 会话（你 ↔ AI）</span>
+              </div>
+              <span class="badge ai" id="pi-status-badge">待命</span>
+            </div>
+            <div class="pane-body" id="pi-body"></div>
+            <div class="pane-foot" id="pi-foot"></div>
+          </section>
+
+          <section class="pane" id="pane-me">
+            <div class="pane-head">
+              <div class="pane-title">
+                <span class="avatar">我</span>
+                <span>内网通 · 发送端（「我」看张三对话）</span>
+              </div>
+              <span class="pane-sub" id="me-receipt-stat">暂无发送</span>
+            </div>
+            <div class="pane-body" id="me-body"></div>
+            <div class="pane-foot">
+              <div class="fake-input">发消息给 张三…（AI 代办的操作收在上方折叠带里）</div>
+            </div>
+          </section>
+
+          <section class="pane" id="pane-zhang">
+            <div class="pane-head">
+              <div class="pane-title">
+                <span class="avatar">张</span>
+                <span>内网通 · 接收端（张三的屏幕）</span>
+              </div>
+              <span id="zhang-unread-wrap"></span>
+            </div>
+            <div class="pane-body" id="zhang-body"></div>
+            <div class="pane-foot">
+              <div class="fake-input">
+                <span id="zhang-foot-tip">等待新消息到达…</span>
+                <button class="btn" id="btn-zhang-open" hidden>模拟张三点开查看</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const STEPS = [
+        { id: 0, short: "待命", mood: "idle", label: "初始状态：三端平静待命，移动鼠标可看鹅卵石小精灵药丸眼跟随光标。" },
+        { id: 1, short: "1·下达指令", mood: "listening", label: "你在 pi 聊天里用自然语言提出 4 件事（发资料、撤回旧消息、发桌面月报、并叮嘱别碰 .env.local）。" },
+        { id: 2, short: "2·查精确ID", mood: "thinking", label: "AI 先调 peer_find 定位精确 nodeId（node-zhang-102），伴随光点绕头 3D 公转（先从后方绕过，再从前方飞过）。" },
+        { id: 3, short: "3·凭据红线", mood: "blocked", label: "模拟触发 .env.local 发送 → 全模式硬拒发！小精灵摇头「捂眼拒看」，内网通两侧零发送。" },
+        { id: 4, short: "4·直发+撤回", mood: "done", label: "工作区图文混合（需求清单.pdf）+ 撤回请求直接发出！光点飞向「我」的折叠回执带与张三未读角标。" },
+        { id: 5, short: "5·审批浮条", mood: "confirm", label: "桌面《月报.xlsx》在允许根目录之外 → 弹出方案 C 底部悬浮审批决策条，等你点头（可直接点「允许代发」或「拒绝」）。" },
+        { id: 6, short: "6·放行送达", mood: "done", label: "点击允许后小精灵 Q 弹跳跃 + 星芒闪烁，光点再次跨栏飞向张三；回执带合并为「AI 代办 · 3 步」。" },
+        { id: 7, short: "7·已读回复", mood: "idle", label: "张三点开查看：未读红点清零、「我」端亮起「已读」，张三手动回复一句（人工消息无 AI 徽章，一眼区分）。" },
+      ];
+
+      const MOODS = [
+        { id: "idle", label: "待命" },
+        { id: "listening", label: "倾听" },
+        { id: "thinking", label: "思考" },
+        { id: "confirm", label: "待确认" },
+        { id: "done", label: "办妥" },
+        { id: "blocked", label: "捂眼拦" },
+      ];
+
+      let mascotSeq = 0;
+      const dotColorOf = (mood) =>
+        mood === "blocked" ? "var(--danger)" : mood === "confirm" ? "var(--warn)" : "var(--accent-2)";
+
+      /**
+       * 绘制柔和鹅卵石 AI 角色（参考 Arc UI AiMascot + Notion AI + livatar）。
+       * compact=true（≤24px）自动简化掉地面投影与细微高光，保证小尺寸下药丸眼清晰有力。
+       */
+      function pebbleSvg(mood, size, trackPointer = false) {
+        const uid = `pb-${++mascotSeq}`;
+        const compact = size <= 24;
+        const eyeEls =
+          mood === "done"
+            ? '<path d="M16.2 24.4 Q18.8 20.6 21.4 24.4M26.6 24.4 Q29.2 20.6 31.8 24.4" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round"/>'
+            : '<rect class="eye-pill" x="16.8" y="20.6" width="4" height="6.8" rx="2" fill="var(--accent-ink)"/><rect class="eye-pill" x="27.2" y="20.6" width="4" height="6.8" rx="2" fill="var(--accent-ink)"/>';
+        const dotC = dotColorOf(mood);
+        return `<span class="pebble-wrap" data-track="${trackPointer ? "1" : "0"}">
+          <svg class="pebble ${mood}" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">
+            <defs>
+              <radialGradient id="${uid}-body" cx="34%" cy="28%" r="72%">
+                <stop offset="0%" stop-color="var(--accent-2)"/>
+                <stop offset="58%" stop-color="var(--accent)"/>
+                <stop offset="100%" stop-color="var(--accent-deep)"/>
+              </radialGradient>
+              <radialGradient id="${uid}-sheen" cx="36%" cy="24%" r="36%">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            ${compact ? "" : '<ellipse cx="24" cy="40.5" rx="11.5" ry="2.8" fill="currentColor" opacity="0.1"/>'}
+            <g class="orbit-back">
+              <circle cx="24" cy="24" r="3.4" fill="${dotC}"/>
+            </g>
+            <g class="core">
+              <path d="M24 10.5 C34.5 10.5 39.2 17.6 38.6 26.2 C38.1 33.6 32.8 37.6 24 37.6 C15.2 37.6 9.9 33.6 9.4 26.2 C8.8 17.6 13.5 10.5 24 10.5 Z" fill="url(#${uid}-body)"/>
+              ${compact ? "" : `<path d="M24 10.5 C34.5 10.5 39.2 17.6 38.6 26.2 C38.1 33.6 32.8 37.6 24 37.6 C15.2 37.6 9.9 33.6 9.4 26.2 C8.8 17.6 13.5 10.5 24 10.5 Z" fill="url(#${uid}-sheen)"/>`}
+              <g class="eye-group">${eyeEls}</g>
+              <g class="cover-paws">
+                <rect x="13" y="19.6" width="9.8" height="7.4" rx="3.7" fill="var(--accent-deep)"/>
+                <rect x="25.2" y="19.6" width="9.8" height="7.4" rx="3.7" fill="var(--accent-deep)"/>
+                <rect x="13.8" y="20.4" width="8.2" height="5.8" rx="2.9" fill="var(--accent)"/>
+                <rect x="26" y="20.4" width="8.2" height="5.8" rx="2.9" fill="var(--accent)"/>
+              </g>
+            </g>
+            <g class="orbit-front">
+              <circle cx="24" cy="24" r="3.4" fill="${dotC}"/>
+            </g>
+            <circle class="dot-solo" cx="38.5" cy="12.5" r="${compact ? 4 : 3.2}" fill="${dotC}"/>
+            <path class="sparkle" d="M39 5.5 L40.6 9.6 L44.7 11 L40.6 12.4 L39 16.5 L37.4 12.4 L33.3 11 L37.4 9.6 Z" fill="${dotC}"/>
+          </svg>
+        </span>`;
+      }
+
+      let state = {
+        step: 0,
+        theme: "light",
+        manualMood: null,
+        approval: null, // "allow" | "deny" | null
+        receiptOpen: false,
+        autoTimer: null,
+      };
+
+      function setHtml(el, markup) {
+        el.replaceChildren(...new DOMParser().parseFromString(markup, "text/html").body.childNodes);
+      }
+
+      function flyPacket(fromEl, toEl, delay = 0) {
+        if (!fromEl || !toEl) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        setTimeout(() => {
+          const a = fromEl.getBoundingClientRect();
+          const b = toEl.getBoundingClientRect();
+          const sx = a.left + a.width / 2;
+          const sy = a.top + a.height / 2;
+          const ex = b.left + b.width / 2;
+          const ey = b.top + b.height / 2;
+          const orb = document.createElement("div");
+          orb.className = "fly-orb";
+          document.body.appendChild(orb);
+          const anim = orb.animate(
+            [
+              { left: `${sx}px`, top: `${sy}px`, transform: "translate(-50%,-50%) scale(0.7)", opacity: 0.9 },
+              {
+                left: `${(sx + ex) / 2}px`,
+                top: `${Math.min(sy, ey) - 44}px`,
+                transform: "translate(-50%,-50%) scale(1.25)",
+                opacity: 1,
+              },
+              { left: `${ex}px`, top: `${ey}px`, transform: "translate(-50%,-50%) scale(0.65)", opacity: 0 },
+            ],
+            { duration: 680, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          );
+          anim.onfinish = () => orb.remove();
+        }, delay);
+      }
+
+      function goTo(nextStep) {
+        const clamped = Math.max(0, Math.min(STEPS.length - 1, nextStep));
+        const prev = state.step;
+        state.step = clamped;
+        state.manualMood = null;
+        if (clamped < 5) state.approval = null;
+        if (clamped === 6 && !state.approval) state.approval = "allow";
+        if (clamped === 7 && !state.approval) state.approval = "allow";
+        render();
+
+        if (clamped === 4 && prev < 4) {
+          flyPacket(document.getElementById("pane-pi"), document.getElementById("pane-me"), 60);
+          flyPacket(document.getElementById("pane-me"), document.getElementById("pane-zhang"), 340);
+        }
+        if (clamped === 6 && prev < 6 && state.approval === "allow") {
+          flyPacket(document.getElementById("pane-pi"), document.getElementById("pane-me"), 40);
+          flyPacket(document.getElementById("pane-me"), document.getElementById("pane-zhang"), 320);
+        }
+      }
+
+      function stopAuto() {
+        if (state.autoTimer) {
+          clearInterval(state.autoTimer);
+          state.autoTimer = null;
+        }
+        document.getElementById("btn-auto").textContent = "自动演示";
+      }
+
+      function toggleAuto() {
+        if (state.autoTimer) {
+          stopAuto();
+          return;
+        }
+        if (state.step >= STEPS.length - 1) goTo(0);
+        document.getElementById("btn-auto").textContent = "暂停演示";
+        state.autoTimer = setInterval(() => {
+          if (state.step >= STEPS.length - 1) {
+            stopAuto();
+            return;
+          }
+          if (state.step === 5 && !state.approval) state.approval = "allow";
+          goTo(state.step + 1);
+        }, 2300);
+      }
+
+      function currentMood() {
+        if (state.manualMood) return state.manualMood;
+        if (state.step === 6 && state.approval === "deny") return "blocked";
+        return STEPS[state.step].mood;
+      }
+
+      function render() {
+        document.documentElement.setAttribute("data-theme", state.theme);
+        document.getElementById("btn-theme").textContent = state.theme === "light" ? "深色" : "浅色";
+
+        const mood = currentMood();
+        // 顶部表情预览条
+        const strip = document.getElementById("mood-strip");
+        setHtml(
+          strip,
+          MOODS.map(
+            (m) => `<button type="button" class="mood-chip${mood === m.id ? " on" : ""}" data-mood="${m.id}">
+              ${pebbleSvg(m.id, 30, true)}
+              <span>${m.label}</span>
+            </button>`,
+          ).join(""),
+        );
+        strip.querySelectorAll("[data-mood]").forEach((btn) => {
+          btn.onclick = () => {
+            state.manualMood = btn.dataset.mood;
+            render();
+          };
+        });
+
+        // 步骤 pills
+        const pills = document.getElementById("step-pills");
+        setHtml(
+          pills,
+          STEPS.map(
+            (s) =>
+              `<button class="step-pill${s.id === state.step ? " on" : s.id < state.step ? " done" : ""}" data-step="${s.id}">${s.short}</button>`,
+          ).join(""),
+        );
+        pills.querySelectorAll("[data-step]").forEach((btn) => {
+          btn.onclick = () => {
+            stopAuto();
+            goTo(Number(btn.dataset.step));
+          };
+        });
+        document.getElementById("btn-prev").disabled = state.step === 0;
+        document.getElementById("btn-next").disabled = state.step === STEPS.length - 1;
+
+        const note = document.getElementById("story-note");
+        const stStrong = document.createElement("strong");
+        stStrong.textContent = `当前环节 · ${STEPS[state.step].short}`;
+        const noteSpan = document.createElement("span");
+        noteSpan.textContent = STEPS[state.step].label;
+        note.replaceChildren(stStrong, noteSpan);
+
+        // 左栏：pi 会话
+        setHtml(document.getElementById("pi-head-mascot"), pebbleSvg(mood, 30, true));
+        const badgeText = {
+          idle: "待命",
+          listening: "倾听指令",
+          thinking: "检索中…",
+          confirm: "等待确认",
+          done: "已办妥",
+          blocked: "已拦截",
+        }[mood];
+        document.getElementById("pi-status-badge").textContent = badgeText;
+
+        const piItems = [];
+        if (state.step === 0) {
+          piItems.push(
+            `<div class="empty-hint">${pebbleSvg(mood, 62, true)}<div>点击「下一步」或「自动演示」，体验一次完整的 AI 代发全流程。</div></div>`,
+          );
+        }
+        if (state.step >= 1) {
+          piItems.push(`<div class="msg mine">
+            <div class="bub">帮我把工作区里的《需求清单.pdf》和说明发给张三，撤回刚才那条发错的旧消息，再把桌面的《月报.xlsx》发给他。顺便别碰 .env.local！</div>
+            <div class="msg-meta">我 · 14:20</div>
+          </div>`);
+        }
+        if (state.step >= 2) {
+          piItems.push(`<div class="tool-trace">
+            <div class="tool-row"><span class="mono">peer_find("张三")</span><span class="badge ok">精确命中</span></div>
+            <div class="pane-sub">返回：<span class="mono">node-zhang-102</span>（在线 · 好友）——避开重名「张伟」</div>
+          </div>`);
+        }
+        if (state.step >= 3) {
+          piItems.push(`<div class="deny-card">
+            ${pebbleSvg("blocked", 36, false)}
+            <div>
+              <strong>已硬拒发：.env.local</strong>
+              <div style="font-size:11px">命中凭据红线（自动模式同样拦截），如需发送请你在内网通界面手动拖放。</div>
+            </div>
+          </div>`);
+        }
+        if (state.step >= 4) {
+          piItems.push(`<div class="tool-trace">
+            <div class="tool-row"><span class="mono">peer_send_mixed</span><span class="badge ai">AI 代发 · 已送达</span></div>
+            <div class="tool-row"><span class="mono">peer_message_action(recall)</span><span class="badge ai">AI 代办 · 已同步</span></div>
+          </div>`);
+        }
+        if (state.step >= 6) {
+          piItems.push(
+            state.approval === "deny"
+              ? `<div class="tool-trace"><div class="tool-row"><span class="mono">peer_send_file(月报.xlsx)</span><span class="badge muted">用户已拒绝</span></div></div>`
+              : `<div class="tool-trace"><div class="tool-row"><span class="mono">peer_send_file(月报.xlsx)</span><span class="badge ok">已允许 · AI 代发</span></div></div>`,
+          );
+        }
+        if (state.step >= 7) {
+          piItems.push(`<div class="msg"><div class="bub">张三已打开查看并回复：「收到！两份资料都看了，没问题」。</div><div class="msg-meta">${pebbleSvg("done", 18, false)} AI 汇总 · 14:22</div></div>`);
+        }
+        setHtml(document.getElementById("pi-body"), piItems.join(""));
+
+        const piFoot = document.getElementById("pi-foot");
+        if (state.step === 5) {
+          setHtml(
+            piFoot,
+            `<div class="decision-bar">
+              <div class="decision-left">
+                ${pebbleSvg("confirm", 36, true)}
+                <div>
+                  <div style="font-size:12px;font-weight:600">需要确认：发送目录外文件 <span class="badge warn">高风险</span></div>
+                  <div class="mono" style="color:var(--muted)">C:\\Users\\me\\Desktop\\月报.xlsx → node-zhang-102</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button class="btn" id="act-deny">拒绝</button>
+                <button class="btn primary" id="act-allow">允许代发</button>
+              </div>
+            </div>
+            <div class="fake-input">发指令给 pi…（审批浮条停在这里，不打断上方对话）</div>`,
+          );
+          document.getElementById("act-allow").onclick = () => {
+            stopAuto();
+            state.approval = "allow";
+            goTo(6);
+          };
+          document.getElementById("act-deny").onclick = () => {
+            stopAuto();
+            state.approval = "deny";
+            goTo(6);
+          };
+        } else {
+          setHtml(piFoot, '<div class="fake-input">发指令给 pi…（例如：帮我找张三上周发的报价单）</div>');
+        }
+
+        // 中栏：内网通发送端（「我」· 方案 C 折叠回执带）
+        const sentCount = state.step >= 6 && state.approval === "allow" ? 3 : state.step >= 4 ? 2 : 0;
+        const meStat = document.getElementById("me-receipt-stat");
+        meStat.textContent =
+          state.step >= 7
+            ? "对方已读"
+            : sentCount > 0
+              ? `已送达 ${sentCount} 步`
+              : "等待 AI 执行";
+
+        const meItems = [
+          `<div class="msg mine"><div class="bub">下午 3 点过一下需求评审哈</div><div class="msg-meta">我（人工） · 14:02</div></div>`,
+        ];
+        if (sentCount > 0) {
+          const isRead = state.step >= 7;
+          const summaryTxt =
+            sentCount === 3
+              ? "发《需求清单.pdf》、撤回旧消息、发桌面《月报.xlsx》"
+              : "发《需求清单.pdf》、撤回 1 条旧消息";
+          meItems.push(`<div class="receipt-band">
+            <button class="receipt-head" id="toggle-rec">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                ${pebbleSvg(isRead ? "idle" : "done", 28, false)}
+                <div style="min-width:0">
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                    <span class="badge ai-solid">AI 代办 · ${sentCount} 步</span>
+                    <strong style="font-size:12px">${summaryTxt}</strong>
+                  </div>
+                  <div style="font-size:10px;color:var(--muted)">${isRead ? "张三已读 · " : "已送达 · "}点击${state.receiptOpen ? "收起" : "展开"}明细</div>
+                </div>
+              </div>
+              <span style="font-size:11px;color:var(--muted)">${state.receiptOpen ? "▲" : "▼"}</span>
+            </button>
+            ${
+              state.receiptOpen
+                ? `<div class="receipt-body">
+                    <div class="receipt-item"><span class="mono">14:20</span><span class="badge ai">AI 代发</span><span>说明 + 需求清单.pdf（420 KB）· ${isRead ? "已读" : "已送达"}</span></div>
+                    <div class="receipt-item"><span class="mono">14:20</span><span class="badge ai">AI 代办</span><span>撤回 1 条旧消息（已同步）</span></div>
+                    ${
+                      sentCount === 3
+                        ? `<div class="receipt-item"><span class="mono">14:21</span><span class="badge ai">AI 代发</span><span>月报.xlsx（目录外 · 经确认）· ${isRead ? "已读" : "已送达"}</span></div>`
+                        : ""
+                    }
+                  </div>`
+                : ""
+            }
+          </div>`);
+        }
+        if (state.step >= 7) {
+          meItems.push(
+            `<div class="msg"><div class="bub">收到！两份资料都看了，没问题。</div><div class="msg-meta">张三（人工） · 14:22</div></div>`,
+          );
+        }
+        setHtml(document.getElementById("me-body"), meItems.join(""));
+        const tr = document.getElementById("toggle-rec");
+        if (tr) tr.onclick = () => ((state.receiptOpen = !state.receiptOpen), render());
+
+        // 右栏：内网通接收端（张三）
+        const zhangUnread = state.step >= 7 ? 0 : sentCount === 3 ? 2 : sentCount === 2 ? 1 : 0;
+        const unreadWrap = document.getElementById("zhang-unread-wrap");
+        setHtml(
+          unreadWrap,
+          zhangUnread > 0
+            ? `<span class="unread-dot">${zhangUnread}</span>`
+            : `<span class="badge ok">${state.step >= 7 ? "已读" : "无未读"}</span>`,
+        );
+
+        const zItems = [
+          `<div class="peer-row active">
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="avatar">我</span>
+              <div>
+                <div style="font-weight:600;font-size:12px">来自「我」的对话</div>
+                <div style="font-size:10px;color:var(--muted)">${
+                  zhangUnread > 0
+                    ? `收到 ${zhangUnread} 条新消息（AI 代发）`
+                    : state.step >= 7
+                      ? "你回复了：收到！两份资料都看了…"
+                      : "下午 3 点过一下需求评审哈"
+                }</div>
+              </div>
+            </div>
+            ${zhangUnread > 0 ? `<span class="unread-dot">${zhangUnread}</span>` : ""}
+          </div>`,
+          `<div class="msg"><div class="bub">下午 3 点过一下需求评审哈</div><div class="msg-meta">我 · 14:02</div></div>`,
+        ];
+        if (state.step >= 4) {
+          zItems.push(`<div class="msg">
+            <div class="bub">Q4 预算正式版已整理好，需求清单如下：
+              <div class="file-card"><div><strong>需求清单.pdf</strong><div style="font-size:10px;color:var(--muted)">420 KB · 点击预览</div></div></div>
+            </div>
+            <div class="msg-meta">${pebbleSvg("idle", 16, false)} <span class="badge ai">AI 代发</span> · 14:20</div>
+          </div>`);
+          zItems.push(`<div class="msg-meta" style="align-self:center;padding:3px 10px;border-radius:999px;background:var(--panel-2)">对方撤回了一条消息 <span class="badge ai">AI 代办</span></div>`);
+        }
+        if (state.step >= 6 && state.approval === "allow") {
+          zItems.push(`<div class="msg">
+            <div class="bub">桌面导出月报同步给你：
+              <div class="file-card"><div><strong>月报.xlsx</strong><div style="font-size:10px;color:var(--muted)">186 KB · 经发送方确认</div></div></div>
+            </div>
+            <div class="msg-meta">${pebbleSvg("idle", 16, false)} <span class="badge ai">AI 代发</span> · 14:21</div>
+          </div>`);
+        }
+        if (state.step >= 7) {
+          zItems.push(
+            `<div class="msg mine"><div class="bub">收到！两份资料都看了，没问题。</div><div class="msg-meta">我（张三手动回复） · 14:22</div></div>`,
+          );
+        }
+        setHtml(document.getElementById("zhang-body"), zItems.join(""));
+
+        const zBtn = document.getElementById("btn-zhang-open");
+        const zTip = document.getElementById("zhang-foot-tip");
+        if (zhangUnread > 0) {
+          zBtn.hidden = false;
+          zTip.textContent = `张三桌面弹出提醒（未读 ${zhangUnread}）`;
+        } else {
+          zBtn.hidden = true;
+          zTip.textContent = state.step >= 7 ? "张三已读并回复（无 AI 徽章）" : "等待新消息到达…";
+        }
+      }
+
+      // 药丸眼全局光标跟随（参考 Arc UI AiMascot / livatar）
+      document.addEventListener("pointermove", (ev) => {
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        document.querySelectorAll('.pebble-wrap[data-track="1"] .eye-group').forEach((eye) => {
+          const svg = eye.closest("svg");
+          if (!svg || svg.classList.contains("thinking") || svg.classList.contains("blocked")) return;
+          const r = svg.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const dx = ev.clientX - cx;
+          const dy = ev.clientY - cy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const max = 2.4;
+          const tx = (dx / dist) * Math.min(max, dist / 60);
+          const ty = (dy / dist) * Math.min(max, dist / 60);
+          eye.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px)`;
+        });
+      });
+
+      document.getElementById("btn-prev").onclick = () => (stopAuto(), goTo(state.step - 1));
+      document.getElementById("btn-next").onclick = () => (stopAuto(), goTo(state.step + 1));
+      document.getElementById("btn-auto").onclick = toggleAuto;
+      document.getElementById("btn-reset").onclick = () => {
+        stopAuto();
+        state.receiptOpen = false;
+        state.approval = null;
+        goTo(0);
+      };
+      document.getElementById("btn-theme").onclick = () => {
+        state.theme = state.theme === "light" ? "dark" : "light";
+        render();
+      };
+      document.getElementById("btn-zhang-open").onclick = () => {
+        stopAuto();
+        goTo(7);
+      };
+
+      render();
+    </script>
+  </body>
+</html>
