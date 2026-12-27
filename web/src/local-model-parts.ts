@@ -103,6 +103,17 @@ export const PRESETS: readonly PresetDef[] = [
     desc: "前缀缓存与结构化输出加速服务",
   },
   {
+    key: "siliconflow",
+    label: "硅基流动",
+    kind: "models_json",
+    defaultId: "siliconflow",
+    name: "硅基流动",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    api: "openai-completions",
+    apiKey: "$SILICONFLOW_API_KEY",
+    desc: "OpenAI 兼容云端模型服务（DeepSeek / Qwen / GLM 等）",
+  },
+  {
     key: "llama.cpp",
     label: "llama.cpp 路由",
     kind: "llama_auth",

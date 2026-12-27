@@ -7481,6 +7481,8 @@ export const en: Dict = {
   "桌面 GUI 本地 OpenAI 兼容服务": "Desktop GUI local OpenAI-compatible server",
   "GPU 高吞吐 OpenAI 兼容服务": "High-throughput GPU OpenAI-compatible server",
   前缀缓存与结构化输出加速服务: "Prefix-caching and structured-output server",
+  硅基流动: "SiliconFlow",
+  "OpenAI 兼容云端模型服务（DeepSeek / Qwen / GLM 等）": "OpenAI-compatible cloud API (DeepSeek / Qwen / GLM, etc.)",
   "llama.cpp 路由": "llama.cpp router",
   "pi 内置 /llama 路由（写 auth.json）": "Built-in pi /llama router (writes auth.json)",
   自定义兼容: "Custom compatible",

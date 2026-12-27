@@ -7477,6 +7477,9 @@ export const ja: Dict = {
   "桌面 GUI 本地 OpenAI 兼容服务": "デスクトップ GUI ローカル OpenAI 互換サーバー",
   "GPU 高吞吐 OpenAI 兼容服务": "高スループット GPU OpenAI 互換サーバー",
   前缀缓存与结构化输出加速服务: "プレフィックスキャッシュ・構造化出力サーバー",
+  硅基流动: "SiliconFlow",
+  "OpenAI 兼容云端模型服务（DeepSeek / Qwen / GLM 等）":
+    "OpenAI 互換クラウドモデルサービス（DeepSeek / Qwen / GLM など）",
   "llama.cpp 路由": "llama.cpp ルーター",
   "pi 内置 /llama 路由（写 auth.json）": "pi 組み込み /llama ルーター（auth.json に保存）",
   自定义兼容: "カスタム互換",

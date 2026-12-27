@@ -1,7 +1,7 @@
 /**
  * 「添加 / 编辑本地模型」居中 3 步向导弹窗（从设置 → 登录·凭据打开，A 方案）。
  *
- * - 预设覆盖 Ollama / LM Studio / vLLM / SGLang / llama.cpp 路由 / 自定义兼容。
+ * - 预设覆盖 Ollama / LM Studio / vLLM / SGLang / 硅基流动 / llama.cpp 路由 / 自定义兼容。
  * - `llama.cpp 路由` 选中下一步后转调既有 `auth.login`（写 `~/.pi/agent/auth.json`）。
  * - 其余预设走 `customProvider.*` WS 帧（合并写入 `~/.pi/agent/models.json`，明文 `apiKey` 不回显、留空保留原值）。
  */
