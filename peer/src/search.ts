@@ -70,7 +70,7 @@ function buildFileResolver(files: Files): SearchDeps["resolveFile"] {
     }
     return {
       fileId,
-      name: stored?.name ?? fallback.name,
+      name: fallback.name || (stored?.name ?? ""),
       size: stored?.size ?? fallback.size,
       mime: stored?.mime ?? fallback.mime,
       path: filePath,
@@ -96,7 +96,9 @@ export function handleSearchHttp(ctx: SearchHttpCtx, url: URL, res: http.ServerR
     limit: url.searchParams.get("limit") ? Number(url.searchParams.get("limit")) : undefined,
     offset: url.searchParams.get("offset") ? Number(url.searchParams.get("offset")) : undefined,
   };
-  const threads = ctx.history.threadIds().map((threadId) => ({ threadId, entries: ctx.history.readAll(threadId) }));
+  const peerFilter = (query.peer ?? "").trim();
+  const ids = peerFilter ? [peerFilter] : ctx.history.threadIds();
+  const threads = ids.map((threadId) => ({ threadId, entries: ctx.history.readAll(threadId) }));
   const result = searchEntries(threads, query, {
     meId: ctx.nodeId,
     threadName: buildThreadName(ctx),

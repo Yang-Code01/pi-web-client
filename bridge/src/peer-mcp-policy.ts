@@ -28,7 +28,15 @@ const PEER_HIGH_RISK_ACTIONS: Record<string, Set<string>> = {
   mcp__peer__peer_sticker_manage: new Set(["remove"]),
 };
 
-const PEER_FILE_TOOLS = new Set(["mcp__peer__peer_send_file", "mcp__peer__peer_send_mixed"]);
+const PEER_FILE_TOOLS = new Set([
+  "mcp__peer__peer_send_file",
+  "mcp__peer__peer_send_mixed",
+  "mcp__peer__peer_sticker_manage",
+]);
+
+function isStickerAdd(lower: string, input: Record<string, unknown>): boolean {
+  return lower === "mcp__peer__peer_sticker_manage" && input.action === "add";
+}
 
 const asStr = (v: unknown): string => (typeof v === "string" ? v : "");
 const nonEmpty = (v: string | undefined, fallback: string): string => (v && v.length > 0 ? v : fallback);
@@ -58,9 +66,9 @@ export function isInsideRoot(filePath: string, rootPath: string): boolean {
   return f === r || f.startsWith(r.endsWith("/") ? r : `${r}/`);
 }
 
-/** 命中明显凭据路径即返回拒绝理由（全模式硬拒发，置于 `auto` 短路之前）。 */
+/** 命中明显凭据路径即返回拒绝理由（全模式硬拒发，置于 `auto` 短路之前；相对路径也照判）。 */
 export function matchCredentialReason(raw: string): string | null {
-  const norm = normalizeAbsolutePath(raw);
+  const norm = normalizeAbsolutePath(raw) || raw.trim().replace(/\\/g, "/");
   if (!norm) return null;
   const segs = norm.split("/").filter(Boolean);
   const base = (segs[segs.length - 1] ?? "").toLowerCase();
@@ -74,10 +82,10 @@ export function matchCredentialReason(raw: string): string | null {
   return null;
 }
 
-/** 从工具入参提取所有需要检查的本机绝对路径。 */
+/** 从工具入参提取所有需要检查的本机路径（含 `peer_sticker_manage` 的 `add`）。 */
 export function extractPeerFilePaths(toolName: string, input: Record<string, unknown>): string[] {
   const lower = toolName.toLowerCase();
-  if (lower === "mcp__peer__peer_send_file" || lower === "peer_send_file") {
+  if (lower === "mcp__peer__peer_send_file" || lower === "peer_send_file" || isStickerAdd(lower, input)) {
     const p = asStr(input.path).trim();
     return p ? [p] : [];
   }
@@ -148,9 +156,16 @@ function credentialBlock(lower: string, input: Record<string, unknown>): PeerGat
 }
 
 function formatDetail(input: Record<string, unknown>, action: string): string {
-  const target = asStr(input.peer) || asStr(input.group) || asStr(input.id) || asStr(input.sessionId);
+  const peers = Array.isArray(input.peers)
+    ? input.peers
+        .map((p) => asStr(p))
+        .filter(Boolean)
+        .join(", ")
+    : "";
+  const target = asStr(input.peer) || asStr(input.group) || asStr(input.id) || (peers ? peers : "");
+  const sid = asStr(input.sessionId);
   const file = asStr(input.path);
-  return [target && `目标：${target}`, action && `动作：${action}`, file && `路径：${file}`]
+  return [target && `接收方：${target}`, sid && `会话：${sid}`, action && `动作：${action}`, file && `路径：${file}`]
     .filter(Boolean)
     .join(" · ");
 }

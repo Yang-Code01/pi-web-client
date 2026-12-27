@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { extractPeerFilePaths, matchCredentialReason } from "./peer-mcp-policy.ts";
+import { extractPeerFilePaths, matchCredentialReason, normalizeAbsolutePath } from "./peer-mcp-policy.ts";
 import type { PeerHost } from "./peer.ts";
 import { previewSessionShare, sendSessionShare } from "./peer-session-share-api.ts";
 import type { SessionManager } from "./sessions.ts";
@@ -90,6 +90,9 @@ function assertNoCredentialPaths(toolName: string, args: PeerJson): void {
     const cred = matchCredentialReason(p);
     if (cred) {
       throw new Error(`凭据硬拒发（含自动模式也拦截）：${cred}（${p}）。如确需发送，请用户在内网通界面手动拖放。`);
+    }
+    if (!normalizeAbsolutePath(p)) {
+      throw new Error(`只接受本机绝对路径（收到：${p}）`);
     }
   }
 }
@@ -283,6 +286,7 @@ async function handleStickerManage(args: PeerJson, fn: PeerFetchFn): Promise<Pee
     const filePath = str(args.path);
     const cred = matchCredentialReason(filePath);
     if (cred) throw new Error(`凭据硬拒发：${cred}`);
+    if (!normalizeAbsolutePath(filePath)) throw new Error(`只接受本机绝对路径（收到：${filePath}）`);
     const label = str(args.name) || path.basename(filePath);
     const res = await fn(`/stickers/add?name=${encodeURIComponent(label)}`, {
       method: "POST",
@@ -337,8 +341,8 @@ async function handleManageTool(name: string, args: PeerJson, fn: PeerFetchFn): 
     const res = await postJson(fn, "/friend", {
       action,
       peer,
-      ...(typeof args.nickname === "string" ? { nickname: args.nickname } : {}),
-      ...(args.favorite !== undefined ? { favorite: Boolean(args.favorite) } : {}),
+      ...(typeof args.nickname === "string" ? { name: args.nickname } : {}),
+      ...(args.favorite !== undefined ? { on: Boolean(args.favorite) } : {}),
     });
     return ok(`关系操作 ${action} 已完成（AI 代办）。`, res);
   }

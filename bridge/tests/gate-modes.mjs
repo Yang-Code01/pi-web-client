@@ -222,6 +222,26 @@ expect(
   "peer ask confirms session share",
 );
 expect(
+  { blocked: !asked[0]?.includes("n1"), asked: false },
+  { blocked: false, asked: false },
+  "peer session share confirm dialog shows recipient peers",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: ".env" }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies relative .env",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add", path: outsideFile }),
+  { blocked: true, asked: true },
+  "peer ask confirms sticker add from outside root",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add", path: envCred }),
+  { blocked: true, asked: false },
+  "peer ask hard-denies sticker add credential file",
+);
+expect(
   await call("mcp__peer__peer_send_file", { peer: "n1", path: envCred }),
   { blocked: true, asked: false },
   "peer ask hard-denies .env.local",
@@ -243,6 +263,16 @@ expect(
   await call("mcp__peer__peer_send_file", { peer: "n1", path: envCred }),
   { blocked: true, asked: false },
   "peer auto STILL hard-denies .env.local",
+);
+expect(
+  await call("mcp__peer__peer_send_file", { peer: "n1", path: ".env" }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies relative .env",
+);
+expect(
+  await call("mcp__peer__peer_sticker_manage", { action: "add", path: envCred }),
+  { blocked: true, asked: false },
+  "peer auto STILL hard-denies sticker add credential file",
 );
 
 fs.rmSync(dir, { recursive: true, force: true });

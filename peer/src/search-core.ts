@@ -1,7 +1,8 @@
 /**
  * 跨对话全量搜索的纯逻辑核（零运行时依赖，兼容 Node strip-only 单测，D639）。
  */
-import type { Entry, MixedPart } from "./history.ts";
+import { applyEdit } from "./edit-fold.ts";
+import type { Entry, MixedPart, ViewEntry } from "./history.ts";
 
 export type SearchKind = "all" | "text" | "file" | "mixed" | "note" | "sessionShare" | "link";
 export type SearchDirection = "all" | "in" | "out";
@@ -79,17 +80,8 @@ interface FoldedThread {
   edited: Set<string>;
 }
 
-function applyEdit(base: Entry, edit: Entry): Entry {
-  const next: Entry = { ...base };
-  if (typeof edit.text === "string") next.text = edit.text;
-  if (Array.isArray(edit.parts)) next.parts = edit.parts;
-  if (typeof edit.name === "string") next.file = next.file ? { ...next.file, name: edit.name } : next.file;
-  if (edit.note) next.note = edit.note;
-  return next;
-}
-
 function foldThread(raw: Entry[]): FoldedThread {
-  const map = new Map<string, Entry>();
+  const map = new Map<string, ViewEntry>();
   const recalled = new Set<string>();
   const edited = new Set<string>();
   for (const e of raw) {
@@ -100,7 +92,9 @@ function foldThread(raw: Entry[]): FoldedThread {
     if (e.kind === "edit" && e.ref) {
       const prev = map.get(e.ref);
       if (prev) {
-        map.set(e.ref, applyEdit(prev, e));
+        const next: ViewEntry = { ...prev };
+        applyEdit(next, e);
+        map.set(e.ref, next);
         edited.add(e.ref);
       }
       continue;

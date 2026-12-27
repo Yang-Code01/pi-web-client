@@ -2425,6 +2425,11 @@ async function removeUpload(up: UploadRow): Promise<void> {
   }
 }
 
+function expandAiBandFor(node: HTMLElement): void {
+  const bandBody = node.closest<HTMLElement>(".ai-receipt-body[hidden]");
+  bandBody?.previousElementSibling?.dispatchEvent(new MouseEvent("click"));
+}
+
 function locate(id: string): void {
   closeLayer();
   const node = mainEl.querySelector<HTMLElement>(`.msg[data-id="${id}"]`);
@@ -2439,6 +2444,7 @@ function locate(id: string): void {
     });
     return;
   }
+  expandAiBandFor(node);
   stickBottom = false;
   node.scrollIntoView({ block: "center" });
   node.classList.add("flash");
@@ -2823,8 +2829,10 @@ function quoteBlock(ref: { id: string; from: string; excerpt: string }): HTMLEle
   box.addEventListener("click", (ev) => {
     ev.stopPropagation();
     const node = mainEl.querySelector<HTMLElement>(`.msg[data-id="${ref.id}"]`);
-    if (node) node.scrollIntoView({ block: "center", behavior: "smooth" });
-    else toast(tr("原消息不在这段历史里"));
+    if (node) {
+      expandAiBandFor(node);
+      node.scrollIntoView({ block: "center", behavior: "smooth" });
+    } else toast(tr("原消息不在这段历史里"));
   });
   return box;
 }

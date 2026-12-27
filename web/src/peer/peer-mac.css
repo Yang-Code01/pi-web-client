@@ -435,7 +435,8 @@ html[data-ui="mac"] .mobnav button.on {
   align-items: center;
   gap: 3px;
 }
-.ai-pill-solid {
+html[data-ui="mac"] .pill.pi.ai-pill-solid,
+.pill.pi.ai-pill-solid {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -519,7 +520,7 @@ html[data-ui="mac"] .mobnav button.on {
   font-size: 11px;
   color: var(--dim);
 }
-.ai-receipt-body {
+.ai-receipt-body:not([hidden]) {
   border-top: 1px dashed color-mix(in srgb, var(--accent) 28%, transparent);
   background: var(--panel);
   padding: 8px 10px;
@@ -527,7 +528,7 @@ html[data-ui="mac"] .mobnav button.on {
   gap: 6px;
 }
 .graytip.with-ai {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;

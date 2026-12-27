@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { statePath } from "./config.ts";
 import { applyEdit } from "./edit-fold.ts";
 import { isMessage, summarizeTail } from "./thread-tail.ts";
@@ -447,22 +448,43 @@ export class History {
     }
   }
 
-  /** 读取某个对话的完整 JSONL 历史（跨对话全量搜索专用，不受 200 KB 尾部窗口限制）。 */
+  /** 读取某个对话的完整 JSONL 历史（分块按行流式读，避免大文件整份进内存或超过字符串上限）。 */
   readAll(nodeId: string): Entry[] {
-    let text: string;
+    const file = this.file(nodeId);
+    let fd: number;
     try {
-      text = fs.readFileSync(this.file(nodeId), "utf8");
-    } catch {
+      fd = fs.openSync(file, "r");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        this.log(`读完整历史失败（${nodeId}）：${(err as Error).message}`);
+      }
       return [];
     }
     const out: Entry[] = [];
-    for (const line of text.split("\n")) {
-      if (!line.trim()) continue;
+    const buf = Buffer.alloc(64 * 1024);
+    const decoder = new StringDecoder("utf8");
+    let carry = "";
+    const pushLine = (line: string): void => {
+      if (!line.trim()) return;
       try {
         out.push(JSON.parse(line) as Entry);
       } catch {
         /* 跳过半行 */
       }
+    };
+    try {
+      while (true) {
+        const bytes = fs.readSync(fd, buf, 0, buf.length, null);
+        if (bytes <= 0) break;
+        const lines = (carry + decoder.write(buf.subarray(0, bytes))).split("\n");
+        carry = lines.pop() ?? "";
+        for (const line of lines) pushLine(line);
+      }
+      pushLine(carry + decoder.end());
+    } catch (err) {
+      this.log(`读完整历史中断（${nodeId}）：${(err as Error).message}`);
+    } finally {
+      fs.closeSync(fd);
     }
     return out;
   }

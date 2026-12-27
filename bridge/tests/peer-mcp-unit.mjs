@@ -116,16 +116,35 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const mcpPort = server.address().port;
 const mcpUrl = MCP.peerMcpUrl(mcpPort);
 
-after(() => {
+after(async () => {
   server.close();
-  for (const p of procs) {
-    try {
-      p.kill();
-    } catch {
-      /* already dead */
-    }
-  }
-  fs.rmSync(ROOT, { recursive: true, force: true });
+  await Promise.all(
+    procs.map(
+      (p) =>
+        new Promise((resolve) => {
+          if (p.exitCode !== null || p.killed) return resolve();
+          const timer = setTimeout(() => {
+            try {
+              p.kill("SIGKILL");
+            } catch {
+              /* already gone */
+            }
+            resolve();
+          }, 2000);
+          p.once("exit", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          try {
+            p.kill();
+          } catch {
+            clearTimeout(timer);
+            resolve();
+          }
+        }),
+    ),
+  );
+  fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 async function rpc(method, params, url = mcpUrl) {
@@ -238,7 +257,20 @@ test("双 peer 端到端：护栏、via 透传、凭据硬拒发、只读更新�
   assert.equal(updWrite.isError, true);
   assert.match(updWrite.content[0].text, /只读更新组/);
 
-  // 8. 撤回消息带 via: "pi"，且搜索不再露原文
+  // 8. peer_friend rename / favorite 字段契约（name / on）
+  const fav = await callTool("peer_friend", { action: "favorite", peer: sb.nodeId, favorite: true });
+  assert.notEqual(fav.isError, true);
+  assert.equal(JSON.parse(fav.content[0].text.split("\n\n")[1]).contact.favorite, true);
+  const ren = await callTool("peer_friend", { action: "rename", peer: sb.nodeId, nickname: "乙-备注" });
+  assert.notEqual(ren.isError, true);
+  assert.equal(JSON.parse(ren.content[0].text.split("\n\n")[1]).contact.nickname, "乙-备注");
+
+  // 9. 相对路径凭据也必须硬拒发
+  const relCred = await callTool("peer_send_file", { peer: sb.nodeId, path: ".env" });
+  assert.equal(relCred.isError, true);
+  assert.match(relCred.content[0].text, /凭据硬拒发/);
+
+  // 10. 撤回消息带 via: "pi"，且搜索不再露原文
   const rec = await callTool("peer_message_action", { action: "recall", peer: sb.nodeId, id: sentId });
   assert.notEqual(rec.isError, true);
   assert.equal(
