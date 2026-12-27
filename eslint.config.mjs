@@ -61,6 +61,8 @@ export default tseslint.config(
       "probes/out/**",
       "probes/tmp/**",
       "bridge/tests/fixtures/**",
+      // TK27 单测离线夹具：上游原版 ES Module 快照，不改写其内部未使用常量
+      "peer/test/fixtures/tk27/**",
       "web/prototypes/**",
       "web/public/**",
       // 铁幕黄昏（D599）：按顺序拼成一个作用域的单文件脚本，共享全局 G / 辅助函数，不按模块规则扫

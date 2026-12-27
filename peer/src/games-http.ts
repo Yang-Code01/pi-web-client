@@ -1,3 +1,4 @@
+import { handleTk27Http } from "./tk27/service.ts";
 import type { GameHttpCtx } from "./game/http.ts";
 import { handleGameHttp } from "./game/http.ts";
 import type { BilliardsHttpCtx } from "./billiards/http.ts";
@@ -7,6 +8,7 @@ import { handleBilliardsHttp } from "./billiards/http.ts";
 export async function handleGamesHttp(
   ctx: GameHttpCtx & { billiards: BilliardsHttpCtx["billiards"] },
 ): Promise<boolean> {
+  if (await handleTk27Http(ctx)) return true;
   if (await handleGameHttp(ctx)) return true;
   return handleBilliardsHttp({
     billiards: ctx.billiards,

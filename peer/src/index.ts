@@ -17,6 +17,7 @@ import { Groups } from "./groups.ts";
 import { GameService } from "./game/service.ts";
 import { BilliardsService } from "./billiards/service.ts";
 import { isBilliardsResult } from "./billiards/card.ts";
+import { handleTk27Upgrade, initTk27, stopTk27 } from "./tk27/service.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -189,6 +190,10 @@ server.on("error", (err: NodeJS.ErrnoException) => {
   process.exit(err.code === "EADDRINUSE" ? 2 : 1);
 });
 
+initTk27({ port: cfg.port, nickname: () => cfg.nickname, nodeId, stateDir: stateDir(), discovery, log });
+server.on("upgrade", (req, socket, head) => {
+  if (!handleTk27Upgrade(req, socket, head)) socket.destroy();
+});
 server.listen(cfg.port, cfg.bind, () => {
   log(`peer ${VERSION} (proto ${PROTO}) — ${cfg.nickname} — ${cfg.bind}:${cfg.port} — state ${stateDir()}`);
   log(`收件目录 ${cfg.inbox}`);
@@ -203,6 +208,7 @@ const shutdown = (sig: string): void => {
   log(`收到 ${sig}，退出`);
   game.stop();
   billiards.stop();
+  stopTk27();
   discovery.stop();
   outbox.stop();
   server.close(() => process.exit(0));

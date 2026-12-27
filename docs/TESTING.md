@@ -113,6 +113,9 @@ node bridge/tests/peer-e2e.mjs                                        # 内网�
 node --experimental-strip-types --test peer/test/billiards-*.test.ts    # 中八 3D：规则 / 物理 / AI / 服务（#1035）
 node probes/billiards3d.mjs                                              # 中八 3D 端到端：先起两份测试环境 pool3d / pool3d-b（#1035）
 node probes/iron-dusk.mjs --name fps1                                    # 铁幕黄昏端到端：先起命名 fps1 的测试环境（一局制结算 / 暂停 / 切页签 / 窄屏，D599）
+node --experimental-strip-types --test peer/test/tk27.test.ts              # MiniCod（原 TK27 联机）：WS 帧、index 改写、hello/lane、移动对账与击杀重生（D638）
+node --experimental-strip-types --test peer/test/minicod-bot.test.ts       # MiniCod 品牌改写与「人机模式」服务端 AI 行为
+node probes/tk27.mjs --name tk27                                         # TK27 联机端到端：先起 `env.mjs start --name tk27 --peers 1`（跨 peer 房间聚合 / 远端加入 / 互见与实弹结算 / 切页签保持，D638）
 node probes/peer-multicast.mjs                                        # 组播快检：这台机器的网络栈放不放行 239.255.42.99（通过 ≠ 穿过交换机也通）
 node probes/peer-call-frame.mjs                                       # 通话面板保活：iframe 不重载、轮询暂停、150% 字号与三主题（#971）
 node probes/peer-call-1to1.mjs                                        # 1:1 语音：接听/拒接/忙线/勿扰/离线、浮条、刷新、多标签、共享（#972–#980）
