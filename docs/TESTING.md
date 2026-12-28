@@ -35,7 +35,7 @@ npm run test:mail:html                                                # 邮箱 H
 npm run test:sheet                                                    # 表格：数字格式、215 个函数、样式与主题色、跨表引用（不花模型调用）
 npm run test:notes                                                    # 笔记：富文本单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化、标题组字回车 / 浮动条与斜杠菜单层级·Esc·输入法浏览器测试（需 Playwright）
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
-node probes/sheet-scroll-link.mjs                                      # 表格浮窗：深色主题下滚动条对比度、本机文件超链接交给预览打开（D641）
+node probes/sheet-scroll-link.mjs                                      # 表格浮窗：深色主题下滚动条对比度、本机文件超链接交给预览打开（D642）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 上下班 / 订餐 / RMS 的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，六个分区与上下班卡片
 npm run test:ssh                                                      # SSH：存储与凭据 / ssh 参数与 pty / 监视聚合 / HTTP / MCP+审批闸 / 日志易读 / 顶栏元素表

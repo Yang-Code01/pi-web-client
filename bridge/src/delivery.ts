@@ -65,11 +65,27 @@ export const E2E_HINT = [
   "- 发布自动用例用 `e2e_save_case` 的 `bundle`（不传 command/cwd），把测试、框架和公共模块的文本放入 files；声明 Python 版本和带哈希的 requirements，参数用 `<case>/…` / `<work>`。测试环境的站点、公司、账号、密码和数据库地址/账号/密码全部随包放入 bundle.environment，脚本从 E2E_ENVIRONMENT 或 E2E_PROFILE 读取 JSON 文件（不再支持 profile），确保保存后即可发布且新机器安装后免配置直接运行。旧格式运行目录用 `<cwd>`。回包 `portable.ok` 为 false 就按 `hint` 改完再存。",
 ].join("\n");
 
-/** spawn 时追加到系统提示词的几段（顺序：交付 → 计划 → 用例库），各自一个开关、互不顶掉。 */
-export function webHintArgs(e2eRegistered: boolean): string[] {
+/**
+ * 内网通 = MCP 服务 `peer`（D640）：同 D577 对 `e2e` 的处理，补的是叫法，不改 `deferred`。
+ *
+ * 为什么要有这段：`peer` 以 `exposure: "deferred"` 登记，23 颗工具的 schema 不进每轮提示词，
+ * 要先经 `mcp({ server: "peer" })` / tool_search 按需取。弱模型被要求「发给内网通的某某」时
+ * 只跑一次 bash 就断言「当前会话无法调用内网通的工具」（2026-12-28 实测），接着去 MCP 市场点
+ * 一下「登录…」（其实只是 `pi mcp login peer` 连了一下、打印 23 tools）就以为是要登录才能用。
+ * 只在 `peer` 真登记在 `mcp.json` 里时挂；`PI_WEB_PEER_HINT=0` 关掉。
+ */
+export const PEER_HINT = [
+  "## 「内网通」= MCP 服务 `peer`",
+  '用户说「内网通」「发给某人」「在群里说一声」，走的是 MCP 服务 `peer`（23 颗工具，deferred）：先 `mcp({ server: "peer" })` 看工具，再用 `peer_find` / `peer_contacts` / `peer_groups` 拿到精确 nodeId 或 groupId，发文字 `peer_send`、发文件 `peer_send_file`、图文混排 `peer_send_mixed`。',
+  "- 不要只跑一次 bash 就说「当前会话无法调用内网通的工具」——工具一直都在，只是按需取。发出去的内容带「AI 代发」标记；凭据类路径一律拒发。",
+].join("\n");
+
+/** spawn 时追加到系统提示词的几段（顺序：交付 → 计划 → 用例库 → 内网通），各自一个开关、互不顶掉。 */
+export function webHintArgs(e2eRegistered: boolean, peerRegistered = false): string[] {
   const out: string[] = [];
   if (process.env.PI_WEB_HINT !== "0") out.push("--append-system-prompt", DELIVERY_HINT);
   if (process.env.PI_WEB_PLAN_HINT !== "0") out.push("--append-system-prompt", PLAN_HINT);
   if (e2eRegistered && process.env.PI_WEB_E2E_HINT !== "0") out.push("--append-system-prompt", E2E_HINT);
+  if (peerRegistered && process.env.PI_WEB_PEER_HINT !== "0") out.push("--append-system-prompt", PEER_HINT);
   return out;
 }
