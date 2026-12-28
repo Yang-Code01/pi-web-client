@@ -59,7 +59,8 @@ export function mountDirCrumbs(onGo: (target: string) => void): DirCrumbs {
     } catch {
       /* 坏编码按原样显示 */
     }
-    where.append(el("span", "crumb-sep", "/"), crumb(distro, `wsl://${encoded}/`, true, true));
+    // 只有「此电脑」是 root 段；发行版名是 WSL 虚拟路径的第一段，标题直接给完整虚拟路径。
+    where.append(el("span", "crumb-sep", "/"), crumb(distro, `wsl://${encoded}/`, false, true));
     let acc = "";
     for (const part of segments) {
       acc += `/${part}`;

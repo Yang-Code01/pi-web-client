@@ -25,9 +25,14 @@ export function cleanPath(raw: string): string {
   return s;
 }
 
-/** 盘符、UNC、POSIX 根都算绝对路径；Windows 的「无盘符根路径」另算，见 resolveTyped。 */
+/** `wsl://<发行版>/…` 虚拟路径（#1164）：桥端把 WSL 根翻成宿主 UNC，前端只认这个前缀。 */
+export function isWslPath(p: string): boolean {
+  return /^wsl:\/\//i.test(p.trim());
+}
+
+/** 盘符、UNC、POSIX 根、WSL 虚拟路径（`wsl://<发行版>/…`）都算绝对路径；Windows 的「无盘符根路径」另算，见 resolveTyped。 */
 export function isAbsolutePath(p: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}[^\\/]/.test(p) || p.startsWith("/");
+  return isWslPath(p) || /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}[^\\/]/.test(p) || p.startsWith("/");
 }
 
 export function joinPath(base: string, name: string, rel?: string): string {
@@ -38,6 +43,15 @@ export function joinPath(base: string, name: string, rel?: string): string {
 }
 
 export function fileNameOf(p: string): string {
+  // WSL 根只有发行版这一段（名字是 URL 编码的）：悬停 / 最近目录用它当标签，解成可读名字。
+  const wslRoot = /^wsl:\/\/([^/]+)\/*$/i.exec(p.trim());
+  if (wslRoot) {
+    try {
+      return decodeURIComponent(wslRoot[1]);
+    } catch {
+      return wslRoot[1];
+    }
+  }
   return (
     p
       .split(/[\\/]+/)

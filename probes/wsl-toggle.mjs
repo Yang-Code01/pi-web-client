@@ -1,11 +1,15 @@
 /**
- * Probe #1165: 文件管理器 / 附件弹层「此电脑」页的 WSL 开关 + 发行版分组 + 进入根目录。
+ * Probe #1165 / #1166: 文件管理器 / 附件弹层「此电脑」页的 WSL 开关 + 发行版分组 + 逐层浏览与导航。
  *
  * 真桥 + fixture 宿主根（`PI_WSL_HOST_ROOT`）与假发行版列表（`PI_WSL_DISTROS`），不依赖本机装没装 WSL：
  *   1. 默认关：此电脑页没有 WSL 分组与发行版行，目录请求不带 `wsl=1`（零开销）；新会话「浏览」也不显示。
  *   2. 打开开关：盘符下方出现「WSL 发行版」分组与（过滤 docker-* 后的）发行版行，无容量条。
  *   3. 点发行版行进入 `wsl://<发行版>/` 根目录，面包屑显示「此电脑 / <发行版>」、行悬停是虚拟路径。
+ *   3b. 逐层进子目录 / 上一级 / 面包屑跳段 / 此电脑跳回盘符页；WSL 目录隐藏「包含子目录」且不带 `sub=1`；
+ *       筛选 / 排序带分页与 `wsl=1`；「最近」记住 `wsl://` 并能点回。
  *   4. 刷新后开关状态保持（localStorage）；附件弹层共用同一状态。
+ *   5. 附件弹层：进 WSL 深目录，「最近」记住 `wsl://` 点回去，关闭重开从记住的 WSL 目录开始。
+ *   6. 新会话「浏览」里没有 WSL 根。
  *
  * Run: npm run build && node probes/wsl-toggle.mjs
  */
@@ -33,11 +37,12 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 for (const d of [STATE, SESSIONS, WORK, HOST]) fs.mkdirSync(d, { recursive: true });
 
 // fixture：宿主根下的两个发行版根，Ubuntu 里有可浏览的目录、Debian 里有一个文件夹。
-fs.mkdirSync(path.join(HOST, "Ubuntu-24.04", "home", "me", "proj"), { recursive: true });
+fs.mkdirSync(path.join(HOST, "Ubuntu-24.04", "home", "me", "proj", "sub"), { recursive: true });
 fs.mkdirSync(path.join(HOST, "Ubuntu-24.04", "etc"), { recursive: true });
 fs.mkdirSync(path.join(HOST, "Debian 12", "root"), { recursive: true });
 fs.writeFileSync(path.join(HOST, "Ubuntu-24.04", "version.txt"), "24.04\n");
 fs.writeFileSync(path.join(HOST, "Ubuntu-24.04", "home", "me", "proj", "file.txt"), "hello wsl\n");
+fs.writeFileSync(path.join(HOST, "Ubuntu-24.04", "home", "me", "proj", "notes.md"), "notes\n");
 fs.writeFileSync(path.join(HOST, "Ubuntu-24.04", "etc", "hosts"), "127.0.0.1 localhost\n");
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -130,7 +135,7 @@ try {
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
 
   browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "zh-CN" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
   // 每次新会话上下文都干净；用 cookie 登录，不碰真实实例的存储。
   await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await context.newPage();
@@ -213,6 +218,17 @@ try {
   await page.locator('.topbar [data-act="files"]').click();
   await page.locator(".viewer-browse .dirpicker").waitFor({ timeout: 10000 });
   await waitDir((r) => r.body.path === path.join(WORK), "file manager starts at cwd", m0);
+  // 先把普通目录的「包含子目录」勾上（并记住）：进入 WSL 目录后要验它被隐藏且请求不再带 sub=1。
+  const subBox = page.locator(".viewer-browse .dir-sub input");
+  must(await subBox.isVisible(), "普通目录的「包含子目录」复选框可见");
+  const mSub = dirLog.length;
+  await subBox.check();
+  await waitDir(
+    (r) => r.body && r.url.includes("sub=1") && r.body.path === path.join(WORK),
+    "sub=1 request in work dir",
+    mSub,
+  );
+  ok(true, "普通目录可以勾「包含子目录」（WSL 下要禁用的对照）");
   const m1 = dirLog.length;
   await page.locator(".viewer-browse .crumb.root").first().click();
   await waitDir((r) => r.url.includes("path=&") || r.url.includes("path=%"), "computer page listed", m1);
@@ -298,6 +314,175 @@ try {
   ok(homeTitle === "wsl://Ubuntu-24.04/home", `目录行悬停是完整虚拟路径（${homeTitle}）`);
   log("3 enter root ok");
 
+  // ── 3b. 逐层进入 / 上一级 / 面包屑跳段 / 递归搜索不可用 / 最近跳回（#1166）
+  const wslCrumbs = () =>
+    page.$$eval(".viewer-browse .dir-path .crumb", (els) =>
+      els.map((e) => ({
+        text: (e.textContent ?? "").trim(),
+        title: e.getAttribute("title"),
+        root: e.classList.contains("root"),
+      })),
+    );
+  const clickDirRow = async (scope, name, want) => {
+    const from = dirLog.length;
+    const hit = waitDir((r) => r.body && r.body.path === want, `enter ${want}`, from);
+    await page.locator(`${scope} .dir-row .nm`, { hasText: name }).first().click();
+    await hit;
+    await sleep(200);
+  };
+  await clickDirRow(".viewer-browse", "home", "wsl://Ubuntu-24.04/home");
+  let c = await wslCrumbs();
+  ok(
+    c.length === 3 && c.map((x) => x.text).join("/") === "此电脑/Ubuntu-24.04/home",
+    `进入 home：面包屑是「此电脑 / Ubuntu-24.04 / home」（${c.map((x) => x.text).join("/")}）`,
+  );
+  ok(
+    c[1]?.title === "wsl://Ubuntu-24.04/" && c[2]?.title === "wsl://Ubuntu-24.04/home",
+    `面包屑每段悬停是完整 wsl:// 路径（${JSON.stringify(c.map((x) => x.title))}）`,
+  );
+  ok(c.filter((x) => x.root).length === 1 && c[0].root, "只有「此电脑」段是 root（发行版段不是）");
+  await clickDirRow(".viewer-browse", "me", "wsl://Ubuntu-24.04/home/me");
+  await clickDirRow(".viewer-browse", "proj", "wsl://Ubuntu-24.04/home/me/proj");
+  c = await wslCrumbs();
+  ok(
+    c.length === 5 && c.map((x) => x.text).join("/") === "此电脑/Ubuntu-24.04/home/me/proj",
+    `进到第 4 层：面包屑五段（${c.map((x) => x.text).join("/")}）`,
+  );
+  ok(c[4]?.title === "wsl://Ubuntu-24.04/home/me/proj", `末段悬停是完整虚拟路径（${c[4]?.title}）`);
+  const projRows = await page.$$eval(".viewer-browse .dir-row .nm, .viewer-browse .file-row .nm", (els) =>
+    els.map((e) => (e.textContent ?? "").trim()),
+  );
+  ok(
+    ["sub", "file.txt", "notes.md"].every((n) => projRows.includes(n)) && projRows.length === 3,
+    `proj 里列出 sub / file.txt / notes.md（${projRows.join(",")}）`,
+  );
+
+  // WSL 目录里「包含子目录」隐藏且不可勾，所有 WSL 路径请求都不带 sub=1（即便记忆里是开的）
+  must(!(await page.locator(".viewer-browse .dir-sub").isVisible()), "WSL 目录隐藏「包含子目录」");
+  must(await page.locator(".viewer-browse .dir-sub input").isDisabled(), "WSL 目录复选框不可勾");
+  const wslUrls = dirLog.filter((r) => r.url.includes("path=wsl"));
+  must(wslUrls.length >= 4, `WSL 目录请求已记录（${wslUrls.length} 次）`);
+  must(
+    wslUrls.every((r) => !r.url.includes("sub=1")),
+    `WSL 目录请求都不带 sub=1（${wslUrls.length} 次）`,
+  );
+
+  // 筛选 + 排序在 WSL 目录可用，请求同时带分页 / 筛选 / 排序 / wsl=1
+  const filterInput = page.locator(".viewer-browse .fc-filter");
+  const mF = dirLog.length;
+  const hitF = waitDir(
+    (r) =>
+      r.body &&
+      r.body.path === "wsl://Ubuntu-24.04/home/me/proj" &&
+      r.url.includes("q=file") &&
+      r.url.includes("wsl=1"),
+    "filter in wsl dir",
+    mF,
+  );
+  await filterInput.fill("file");
+  await hitF;
+  await until(async () => (await page.locator(".viewer-browse .file-row").count()) === 1, 6000, "filtered wsl rows");
+  ok(
+    (await page.locator(".viewer-browse .file-row .nm").allTextContents()).map((s) => s.trim()).join(",") ===
+      "file.txt",
+    `筛选在 WSL 目录生效（sub 目录与 notes.md 被筛掉，${await page.locator(".viewer-browse .file-row .nm").count()} 行）`,
+  );
+  ok((await page.locator(".viewer-browse .dir-row").count()) === 0, "筛选后目录行不匹配 sub");
+  const mS = dirLog.length;
+  const hitS = waitDir(
+    (r) =>
+      r.body &&
+      r.body.path === "wsl://Ubuntu-24.04/home/me/proj" &&
+      r.url.includes("sort=size") &&
+      r.url.includes("wsl=1") &&
+      r.url.includes("page=1"),
+    "sort in wsl dir",
+    mS,
+  );
+  await page.locator('.viewer-browse .fc-table th[data-sort="size"]').click();
+  const sortRec = await hitS;
+  ok(
+    /limit=\d+/.test(sortRec.url) && sortRec.url.includes("q=file") && !sortRec.url.includes("sub=1"),
+    `WSL 目录排序带 page/limit/q/wsl=1 且不带 sub（${sortRec.url.slice(0, 160)}）`,
+  );
+  const mC = dirLog.length;
+  const hitC = waitDir(
+    (r) =>
+      r.body &&
+      r.body.path === "wsl://Ubuntu-24.04/home/me/proj" &&
+      r.url.includes("q=&offset") &&
+      r.url.includes("wsl=1"),
+    "clear filter in wsl dir",
+    mC,
+  );
+  await filterInput.fill("");
+  await hitC;
+
+  // 上一级：回到父目录
+  const mUp = dirLog.length;
+  const hitUp = waitDir((r) => r.body && r.body.path === "wsl://Ubuntu-24.04/home/me", "up to me", mUp);
+  await page.locator(".viewer-browse .fc-up").click();
+  await hitUp;
+  await sleep(200);
+  c = await wslCrumbs();
+  ok(c.length === 4 && c[3]?.text === "me", `上一级回到 wsl://…/home/me（${c.map((x) => x.text).join("/")}）`);
+
+  // 面包屑每段可点：home → 发行版根 → 此电脑
+  const mCrumbHome = dirLog.length;
+  const hitCrumbHome = waitDir((r) => r.body && r.body.path === "wsl://Ubuntu-24.04/home", "crumb home", mCrumbHome);
+  await page.locator(".viewer-browse .dir-path .crumb", { hasText: "home" }).click();
+  await hitCrumbHome;
+  await sleep(200);
+  const mCrumbDistro = dirLog.length;
+  const hitCrumbDistro = waitDir(
+    (r) => r.body && r.body.path === "wsl://Ubuntu-24.04/",
+    "crumb distro root",
+    mCrumbDistro,
+  );
+  await page.locator(".viewer-browse .dir-path .crumb", { hasText: "Ubuntu-24.04" }).click();
+  await hitCrumbDistro;
+  await sleep(200);
+  const mCrumbRoot = dirLog.length;
+  const hitCrumbRoot = waitDir((r) => r.body && r.body.path === "", "crumb computer", mCrumbRoot);
+  await page.locator(".viewer-browse .dir-path .crumb.root").click();
+  await hitCrumbRoot;
+  await sleep(250);
+  ok(
+    (await page.locator(".viewer-browse .dir-path .crumb").count()) === 1,
+    "「此电脑」段跳回盘符页（面包屑只剩此电脑）",
+  );
+
+  // 「最近」记住 wsl:// 路径，一下点回去（浏览页默认 760px 宽不够立左栏，先全屏让最近目录可见）
+  await page.locator('.viewer .viewer-btn[title="全屏"]').click();
+  await until(
+    async () => (await page.locator(".viewer-browse .fc-console.fc-rail").count()) === 1,
+    6000,
+    "viewer fullscreen rail",
+  );
+  const recentSel = '.viewer-browse .fc-nav .fc-sub[title="wsl://Ubuntu-24.04/home/me/proj"]';
+  await until(async () => (await page.locator(recentSel).count()) === 1, 8000, "recent wsl item");
+  must(await page.locator(recentSel).isVisible(), "最近目录里的 WSL 项可见");
+  const recentLabel = (await page.locator(`${recentSel} .sys-nav__label`).textContent()) ?? "";
+  ok(recentLabel.trim() === "proj", `最近项标签取最后一段（${recentLabel.trim()}）`);
+  const mRec = dirLog.length;
+  const hitRec = waitDir((r) => r.body && r.body.path === "wsl://Ubuntu-24.04/home/me/proj", "recent jump back", mRec);
+  await page.locator(recentSel).click();
+  const recRec = await hitRec;
+  ok(recRec.url.includes("wsl=1") && !recRec.url.includes("sub=1"), "从最近跳回 WSL 目录仍带 wsl=1、不带 sub");
+  await sleep(200);
+  c = await wslCrumbs();
+  ok(c.length === 5 && c[4]?.text === "proj", `最近跳回后停在 proj（${c.map((x) => x.text).join("/")}）`);
+
+  // 回到普通目录：递归复选框恢复可见且仍勾着（WSL 下的禁用不改写记忆）
+  const mWork = dirLog.length;
+  const hitWork = waitDir((r) => r.body && r.body.path === path.join(WORK), "back to work dir via nav", mWork);
+  await page.locator(".viewer-browse .fc-nav .sys-nav__item", { hasText: "工作目录" }).click();
+  const workRec = await hitWork;
+  ok(workRec.url.includes("sub=1"), "回到普通目录后仍带 sub=1（记忆没被 WSL 改写）");
+  must(await page.locator(".viewer-browse .dir-sub").isVisible(), "普通目录恢复「包含子目录」可见");
+  must(await page.locator(".viewer-browse .dir-sub input").isChecked(), "普通目录里复选框仍是勾着的");
+  log("3b wsl browse/nav/sub/recents ok");
+
   // ── 4. 刷新后开关与分组都还在（localStorage 持久）
   await page.reload({ waitUntil: "networkidle" });
   await openSession();
@@ -332,6 +517,50 @@ try {
   must((await dialogSwitch.getAttribute("aria-checked")) === "true", "附件弹层共用「开」状态");
   await until(async () => (await page.locator(".fc-back .wsl-row").count()) === 2, 8000, "dialog distro rows");
   ok(true, "附件弹层也看到同一组发行版");
+  // 附件弹层：进入 WSL 深目录，「最近目录」记住 wsl:// 并能点回去；关闭重开从记住的 WSL 目录开始
+  const mD0 = dirLog.length;
+  const dEnter = waitDir((r) => r.body && r.body.path === "wsl://Ubuntu-24.04/", "dialog wsl root", mD0);
+  await page.locator(".fc-back .wsl-row", { hasText: "Ubuntu-24.04" }).click();
+  await dEnter;
+  await sleep(200);
+  await clickDirRow(".fc-back", "home", "wsl://Ubuntu-24.04/home");
+  await clickDirRow(".fc-back", "me", "wsl://Ubuntu-24.04/home/me");
+  await clickDirRow(".fc-back", "proj", "wsl://Ubuntu-24.04/home/me/proj");
+  const dRecentSel = '.fc-back .fc-nav .fc-sub[title="wsl://Ubuntu-24.04/home/me/proj"]';
+  const mDHome = dirLog.length;
+  const dHome = waitDir((r) => r.body && r.body.path === "", "dialog back to computer", mDHome);
+  await page.locator(".fc-back .dir-path .crumb.root").click();
+  await dHome;
+  await sleep(250);
+  await until(async () => (await page.locator(dRecentSel).count()) === 1, 8000, "dialog recent wsl item");
+  must(await page.locator(dRecentSel).isVisible(), "附件弹层「最近」里的 WSL 项可见");
+  const mDJump = dirLog.length;
+  const dJump = waitDir(
+    (r) => r.body && r.body.path === "wsl://Ubuntu-24.04/home/me/proj",
+    "dialog recent jump back",
+    mDJump,
+  );
+  await page.locator(dRecentSel).click();
+  await dJump;
+  await sleep(200);
+  ok(true, "附件弹层「最近」记住 wsl:// 并能点回去");
+  // 关闭弹层再打开：从记住的 WSL 目录直接进入
+  await page.locator(".fc-back .sys-head button", { hasText: "关闭" }).click();
+  await until(async () => (await page.locator(".fc-back").count()) === 0, 6000, "dialog closed");
+  const mDRe = dirLog.length;
+  const dRe = waitDir(
+    (r) => r.body && r.body.path === "wsl://Ubuntu-24.04/home/me/proj",
+    "dialog reopens at wsl dir",
+    mDRe,
+  );
+  await page.locator(".hint-tools button", { hasText: "文件" }).click();
+  await dRe;
+  await until(async () => (await page.locator(".fc-back .dirpicker").count()) === 1, 8000, "dialog reopened");
+  await sleep(200);
+  const dc = await page.$$eval(".fc-back .dir-path .crumb", (els) => els.map((e) => (e.textContent ?? "").trim()));
+  ok(dc.length === 5 && dc[4] === "proj", `重开附件弹层停在记住的 WSL 目录（${dc.join("/")}）`);
+  await page.locator(".fc-back .sys-head button", { hasText: "关闭" }).click();
+  await until(async () => (await page.locator(".fc-back").count()) === 0, 6000, "dialog closed again");
   log("5 dialog shares state ok");
 
   // ── 6. 新会话「浏览」等其它入口不显示 WSL 根（即便开关在 localStorage 里是开的）
