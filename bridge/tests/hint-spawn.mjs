@@ -83,8 +83,9 @@ async function bootCase(label, extra = {}) {
   delete env.PI_WEB_HINT;
   delete env.PI_WEB_LESSONS;
   delete env.PI_WEB_PLAN_HINT;
-  // A~D 只数前三段；用例库那段（D577）由 E 单独开着验。
+  // A~D 只数前三段；用例库那段（D577）与内网通那段（D640 延伸）由 E、F 单独开着验。
   env.PI_WEB_E2E_HINT = "0";
+  env.PI_WEB_PEER_HINT = "0";
   Object.assign(
     env,
     {
@@ -339,6 +340,22 @@ const countOf = (ps) => ps.length;
     e2e.slice(0, 120),
   );
   await e.stop();
+}
+
+// ---- F. D640 延伸：peer 登记了 + PI_WEB_PEER_HINT 不关 → 多一段内网通叫法 ----
+{
+  const f = await bootCase("peer-on", { PI_WEB_PEER_HINT: "1" });
+  const ps = prompts(f.argv);
+  check("peer 那段在：四段 --append-system-prompt", countOf(ps) === 4, JSON.stringify(ps.map((p) => p.slice(0, 40))));
+  const peerHint = ps.find((p) => p.includes("内网通")) ?? "";
+  check(
+    "内网通那段把叫法对上 MCP 服务 peer，并提醒工具是按需取的",
+    ["MCP 服务 `peer`", 'mcp({ server: "peer" })', "peer_send_file", "nodeId", "AI 代发", "按需取"].every((w) =>
+      peerHint.includes(w),
+    ),
+    peerHint.slice(0, 120),
+  );
+  await f.stop();
 }
 
 const failed = results.filter((r) => !r.ok).length;

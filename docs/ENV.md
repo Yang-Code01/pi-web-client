@@ -68,6 +68,7 @@
 | `PI_WEB_HINT` | `0` = 关掉交付提示词（「先问要不要在预览里打开」那一段） | 开 |
 | `PI_WEB_PLAN_HINT` | `0` = 关掉「计划维护」提示词；几段各自独立 | 开 |
 | `PI_WEB_E2E_HINT` | `0` = 关掉「我的用例库 = MCP 服务 e2e」那段提示词（只在 `e2e` 登记进 `mcp.json` 时才挂，D577） | 开 |
+| `PI_WEB_PEER_HINT` | `0` = 关掉「内网通 = MCP 服务 peer」那段提示词（只在 `peer` 登记进 `mcp.json` 时才挂；`peer` 是 deferred，补的是叫法，D641） | 开 |
 | `PI_WEB_PREVIEW_ACK_MS` | `open_preview` 等页面回执的窗口，超时就回 `no-ack` | 15 秒 |
 | `PI_WEB_MAIL_CONFIRM_MS` | AI 发信确认框等多久算「不发」 | 300 秒 |
 | `PI_WEB_WHATS_NEW` | `0` = 不读 `CHANGELOG.md`（测试临时目录用） | 开 |
