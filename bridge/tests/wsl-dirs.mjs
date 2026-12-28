@@ -20,7 +20,6 @@ import {
   filterDistros,
   formatWslPath,
   listWslDistros,
-  normalizeWslInput,
   parseWslOutput,
   parseWslPath,
   wslHostRoot,
@@ -72,13 +71,6 @@ await check("格式化 wsl://：根保留末尾斜杠，发行版名 URL 编码"
   assert.equal(formatWslPath("Ubuntu-24.04", "/"), "wsl://Ubuntu-24.04/");
   assert.equal(formatWslPath("Debian 12", "/home/me"), "wsl://Debian%2012/home/me");
   assert.equal(formatWslPath("Ubuntu-24.04", ""), "wsl://Ubuntu-24.04/");
-});
-
-await check("UNC → wsl:// 归一：wsl.localhost 与旧的 wsl$ 都认", async () => {
-  assert.equal(normalizeWslInput("\\\\wsl.localhost\\Ubuntu-24.04\\home\\me"), "wsl://Ubuntu-24.04/home/me");
-  assert.equal(normalizeWslInput("\\\\wsl$\\Ubuntu-24.04\\"), "wsl://Ubuntu-24.04/");
-  assert.equal(normalizeWslInput("wsl://Ubuntu-24.04/home/me"), "wsl://Ubuntu-24.04/home/me");
-  assert.equal(normalizeWslInput("C:\\work"), null);
 });
 
 await check("宿主路径翻译走 PI_WSL_HOST_ROOT，父级是虚拟路径、根回此电脑", async () => {

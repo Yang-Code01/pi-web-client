@@ -5,7 +5,9 @@
  * 点一行进入该发行版的根目录（虚拟路径 `wsl://<发行版>/`）。
  */
 import { createEl as el } from "./chat.ts";
+import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
+import { formatWslPath } from "../../bridge/src/wsl-path.ts";
 
 export interface WslGroupOpts {
   table: boolean;
@@ -20,11 +22,13 @@ export function appendWslGroup(host: HTMLElement, opts: WslGroupOpts): void {
   head.append(el("span", "", tr("WSL 发行版")), el("span", "grp-hint", tr("已过滤 docker-*")));
   appendLine(host, opts, head);
   for (const distro of opts.distros) {
-    const target = `wsl://${encodeURIComponent(distro)}/`;
+    const target = formatWslPath(distro, "/");
     const row = el("button", "model-row wsl-row");
     row.type = "button";
     row.title = target;
-    row.append(el("span", "ico wsl", "WSL"), el("span", "nm", distro), el("span", "sub", tr("Linux 文件系统")));
+    const badge = el("span", "ico wsl");
+    badge.append(icon("wsl", { size: 16 }));
+    row.append(badge, el("span", "nm", distro), el("span", "sub", tr("Linux 文件系统")));
     row.onclick = () => opts.onOpen(target);
     appendLine(host, opts, row);
   }

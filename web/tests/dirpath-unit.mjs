@@ -13,11 +13,13 @@ import {
   fileNameOf,
   hasPathToken,
   isAbsolutePath,
+  isWslInput,
   isWslPath,
   joinPath,
   normalizeWslInput,
   quotePathArg,
   resolveTyped,
+  showsWslSwitch,
   wslUncPath,
 } from "../src/paths.ts";
 
@@ -207,4 +209,31 @@ test("引用路径的引号规则按 UNC 结果判断（发行版名带空格也
   assert.equal(quotePathArg("wsl://Debian%2012/root/x"), '"\\\\wsl.localhost\\Debian 12\\root\\x"');
   assert.equal(quotePathArg("C:\\Program Files\\x"), '"C:\\Program Files\\x"');
   assert.equal(quotePathArg("C:\\work\\a.txt"), "C:\\work\\a.txt");
+});
+
+// ---------------------------------------------------------------- 非 WSL 入口拒收 / 开关露出的位置（#1170 review）
+
+test("isWslInput：wsl:// 虚拟路径与 wsl.localhost / wsl$ 的 UNC 都认，普通路径不认", () => {
+  assert.equal(isWslInput("wsl://Ubuntu-24.04/home/me"), true);
+  assert.equal(isWslInput("  WSL://Debian%2012/  "), true);
+  assert.equal(isWslInput("\\\\wsl.localhost\\Ubuntu-24.04\\home\\me"), true);
+  assert.equal(isWslInput("\\\\wsl$\\Ubuntu-24.04\\"), true);
+  assert.equal(isWslInput("C:\\work"), false);
+  assert.equal(isWslInput("\\\\srv\\share\\x"), false);
+  assert.equal(isWslInput("/home/me"), false);
+  assert.equal(isWslInput(""), false);
+});
+
+test("showsWslSwitch：只在「此电脑」（空串）与 WSL 目录露出，POSIX 根页 / 普通目录不露", () => {
+  assert.equal(showsWslSwitch(""), true);
+  assert.equal(showsWslSwitch("wsl://Ubuntu-24.04/"), true);
+  assert.equal(showsWslSwitch("wsl://Ubuntu-24.04/home/me"), true);
+  assert.equal(showsWslSwitch("/"), false);
+  assert.equal(showsWslSwitch("/home/me"), false);
+  assert.equal(showsWslSwitch("C:\\work"), false);
+});
+
+test("WSL 路径里的 .. 夹在发行版根内，不逃出发行版", () => {
+  assert.equal(normalizeWslInput("wsl://Ubuntu-24.04/../../../etc"), "wsl://Ubuntu-24.04/etc");
+  assert.equal(normalizeWslInput("\\\\wsl.localhost\\Ubuntu-24.04\\home\\..\\..\\..\\root"), "wsl://Ubuntu-24.04/root");
 });

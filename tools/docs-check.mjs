@@ -25,6 +25,8 @@ const README = path.join(ROOT, "README.md");
 const FEATURES = path.join(ROOT, "docs/features");
 const ENV_DOC = path.join(ROOT, "docs/ENV.md");
 const CODE_DIRS = ["bridge/src", "bridge/ext", "peer/src", "scripts", "web/scripts"];
+/** 少数测试缝 fixture 读的是 `docs/ENV.md` 公开登记的变量（不是脚本间内部缝），也纳入对账。 */
+const CODE_FILES = ["bridge/tests/fixtures/fake-wsl.mjs"];
 const WHY =
   "D 记录：README 是枢纽，细节在 docs/features/。改到某块功能就顺手改它那一页；" +
   "加一个 PI_* 环境变量就同时补 docs/ENV.md。";
@@ -72,12 +74,14 @@ function mentionedVars(text) {
 function codeVars() {
   const names = new Set();
   const re = /(?:\bprocess\.env|\benv|\bp\.env)\.(PI_[A-Z0-9_]+)/g;
-  for (const dir of CODE_DIRS) {
-    for (const file of walk(path.join(ROOT, dir), [".ts", ".mjs", ".js"])) {
-      const text = read(file);
-      let m;
-      while ((m = re.exec(text))) names.add(m[1]);
-    }
+  const files = [
+    ...CODE_DIRS.flatMap((dir) => walk(path.join(ROOT, dir), [".ts", ".mjs", ".js"])),
+    ...CODE_FILES.map((rel) => path.join(ROOT, rel)),
+  ];
+  for (const file of files) {
+    const text = read(file);
+    let m;
+    while ((m = re.exec(text))) names.add(m[1]);
   }
   return names;
 }

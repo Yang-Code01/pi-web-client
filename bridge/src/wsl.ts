@@ -6,17 +6,16 @@
  * - 发现发行版走 `wsl.exe -l -q`（UTF-16LE 输出），过滤 `docker-*` 并短时缓存 30 秒；
  *   `PI_WSL_DISTROS` 是测试缝：直接给一份逗号分隔的列表，跳过 wsl.exe。
  */
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import path from "node:path";
+import { formatWslPath, parseWslPath } from "./wsl-path.ts";
 
-export interface WslPath {
-  distro: string;
-  linuxPath: string;
-}
+export { formatWslPath, parseWslPath } from "./wsl-path.ts";
+export type { WslPath } from "./wsl-path.ts";
 
-const WSL_RE = /^wsl:\/\/([^/]+)(\/.*)?$/i;
-const UNC_RE = /^\\\\wsl(?:\$|\.localhost)\\([^\\/]+)(?:\\(.*))?$/i;
 const DISTRO_TTL_MS = 30_000;
+const WSL_TIMEOUT_MS = 5000;
+const WSL_MAX_BUFFER = 1024 * 1024;
 
 /** 测试缝：`PI_WSL_HOST_ROOT` 把默认宿主根换成 fixture 目录（POSIX 上用本地临时目录也能模拟）。 */
 export function wslHostRoot(): string {
@@ -24,30 +23,6 @@ export function wslHostRoot(): string {
   if (!raw) return "\\\\wsl.localhost";
   const trimmed = raw.replace(/[\\/]+$/, "");
   return /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed || raw;
-}
-
-/** 识别并归一 `wsl://` 路径；不是就返回 null。`..` 会被夹在根内，不会逃出该发行版。 */
-export function parseWslPath(raw: string): WslPath | null {
-  const m = WSL_RE.exec(raw.trim());
-  if (!m) return null;
-  let distro: string;
-  try {
-    distro = decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
-  if (!distro) return null;
-  let linuxPath = path.posix.normalize((m[2] ?? "/").replace(/\\/g, "/"));
-  if (!linuxPath.startsWith("/")) linuxPath = `/${linuxPath}`;
-  if (linuxPath.length > 1) linuxPath = linuxPath.replace(/\/+$/, "");
-  return { distro, linuxPath: linuxPath || "/" };
-}
-
-/** 虚拟路径的标准形状：根带末尾斜杠（`wsl://Ubuntu-24.04/`），发行版名 URL 编码。 */
-export function formatWslPath(distro: string, linuxPath = "/"): string {
-  const clean = (linuxPath || "/").replace(/\/+$/, "");
-  const tail = clean && clean !== "/" ? `/${clean.replace(/^\/+/, "")}` : "/";
-  return `wsl://${encodeURIComponent(distro)}${tail}`;
 }
 
 /** 虚拟路径 → 宿主路径（默认 UNC，`PI_WSL_HOST_ROOT` 可指向 fixture 目录）。 */
@@ -92,17 +67,6 @@ export function wslHostToVirtual(hostPath: string): string | null {
 export function wslParent(distro: string, linuxPath: string): string {
   if (linuxPath === "/") return "";
   return formatWslPath(distro, path.posix.dirname(linuxPath) || "/");
-}
-
-/** 粘贴进来的 WSL 路径归一：`wsl://...`、`\\wsl.localhost\...`、旧的 `\\wsl$\...` 都给标准虚拟路径。 */
-export function normalizeWslInput(raw: string): string | null {
-  const virtual = parseWslPath(raw);
-  if (virtual) return formatWslPath(virtual.distro, virtual.linuxPath);
-  const m = UNC_RE.exec(raw.trim());
-  if (!m) return null;
-  const rest = (m[2] ?? "").replace(/\\/g, "/");
-  const linuxPath = rest ? `/${rest}` : "/";
-  return formatWslPath(m[1], linuxPath);
 }
 
 /** `wsl.exe -l -q` 的输出是 UTF-16LE（可能带 BOM、CRLF、尾部 NUL）；按字节特征解码成一行一个名字。 */
@@ -165,24 +129,45 @@ function overrideDistros(): string[] | null {
   return filterDistros(raw.split(/[,\r\n]/));
 }
 
-function runWslList(): Promise<string[]> {
+/** 本机有没有可调的 `wsl.exe`（Windows 原生，或测试缝 `PI_WSL_EXEC_HELPER` 顶替）。 */
+export function canUseWsl(): boolean {
+  return hasWslExecHelper() || process.platform === "win32";
+}
+
+const wslRunOpts = {
+  encoding: "buffer",
+  timeout: WSL_TIMEOUT_MS,
+  windowsHide: true,
+  maxBuffer: WSL_MAX_BUFFER,
+} as const;
+
+/** 调一次 `wsl.exe`（参数经 `wslExecSpec`）：失败 / 超时 / 起不来返回 null，不抛。 */
+export function runWsl(args: string[]): Promise<Buffer | null> {
+  const spec = wslExecSpec(args);
   return new Promise((resolve) => {
     try {
-      const spec = wslExecSpec(["-l", "-q"]);
-      execFile(
-        spec.cmd,
-        spec.args,
-        { encoding: "buffer", timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024 },
-        (err, stdout) => {
-          if (err) return resolve([]);
-          const buf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ""), "utf8");
-          resolve(filterDistros(parseWslOutput(buf)));
-        },
-      );
+      execFile(spec.cmd, spec.args, wslRunOpts, (err, stdout) => {
+        if (err) return resolve(null);
+        resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ""), "utf8"));
+      });
     } catch {
-      resolve([]);
+      resolve(null);
     }
   });
+}
+
+/** `runWsl` 的阻塞版（老 `/api/dirs` 同步接口用）。 */
+export function runWslSync(args: string[]): Buffer | null {
+  const spec = wslExecSpec(args);
+  try {
+    return execFileSync(spec.cmd, spec.args, wslRunOpts);
+  } catch {
+    return null;
+  }
+}
+
+function runWslList(): Promise<string[]> {
+  return runWsl(["-l", "-q"]).then((buf) => (buf ? filterDistros(parseWslOutput(buf)) : []));
 }
 
 /**
@@ -193,7 +178,7 @@ function runWslList(): Promise<string[]> {
 export async function listWslDistros(): Promise<string[]> {
   const override = overrideDistros();
   if (override !== null) return override;
-  if (!hasWslExecHelper() && process.platform !== "win32") return [];
+  if (!canUseWsl()) return [];
   if (distroCache && Date.now() - distroCache.at < DISTRO_TTL_MS) return distroCache.list;
   const pending = (distroPending ??= runWslList().then((list) => {
     distroCache = { at: Date.now(), list };

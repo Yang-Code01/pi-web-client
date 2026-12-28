@@ -3,17 +3,18 @@
  *
  * `dirpicker` 只留「回车 → locate」与 /api/stat 之后的导航；这里管输入框那一层：
  * - 输入 / 粘贴 `\\wsl.localhost\<发行版>\…` 或旧的 `\\wsl$\…` 时归一并写回 `wsl://…`；
+ * - 非 WSL 入口（`opts.wsl === false`）不归一也不开提示条：把 WSL 输入报给调用方，由 dirpicker 拒收；
  * - WSL 开关关着时不交给 stat，而是在框下亮起「WSL 功能未开启」+「打开并进入」提示条，
  *   点一下打开开关并重试同一条路径；
  * - 输错时的红字、输入即清、Esc 有字先清这一格（空着再让面板自己收）。
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { cleanPath, normalizeWslInput } from "./paths.ts";
+import { cleanPath, isWslInput, normalizeWslInput } from "./paths.ts";
 import { isWslOn, setWslOn } from "./wsl-state.ts";
 
 export interface DirJumpOpts {
-  /** 只有文件弹层 / 文件管理器打开 WSL 归一路与关开关提示条；其它目录入口保持原样。 */
+  /** 只有文件弹层 / 文件管理器打开 WSL 归一路与关开关提示条；其它目录入口拒收 WSL 输入。 */
   wsl: boolean;
   /** 回车，或点提示条里的「打开并进入」之后，重新走一遍定位。 */
   onLocate: () => void;
@@ -26,10 +27,40 @@ export interface DirJump {
   input: HTMLInputElement;
   /** 设或清跳转错误（红字）；清空时也收起 WSL 提示条。 */
   showErr(text: string): void;
-  /** 读输入框：去首尾空白与引号；WSL 输入归一后写回 `wsl://…`，并报这是不是 WSL 路径。 */
+  /** 读输入框：去首尾空白与引号，顺手清掉旧错误；WSL 输入归一后写回 `wsl://…`。非 WSL 入口收到 WSL 输入时直接亮错并返回空串。 */
   read(): { typed: string; wsl: boolean };
   /** WSL 开关关着时亮起提示条并记下目标；返回 true 表示调用方先别去 stat。 */
   promptOff(target: string): boolean;
+}
+
+/**
+ * 读跳转框输入：去首尾空白与引号，顺手清掉旧错误；WSL 入口归一后写回 `wsl://…`；
+ * 非 WSL 入口（新会话 / 新建工作区 / jira 选根等）收到 WSL 输入直接亮错并返回空串（#1170）。
+ */
+function readJumpInput(
+  rawInput: string,
+  opts: DirJumpOpts,
+  input: HTMLInputElement,
+  showErr: (text: string) => void,
+): { typed: string; wsl: boolean } {
+  const raw = cleanPath(rawInput);
+  if (!raw) {
+    showErr("");
+    return { typed: "", wsl: false };
+  }
+  if (!opts.wsl) {
+    if (isWslInput(raw)) {
+      showErr(tr("这里不能选 WSL 目录，请在文件管理器里打开 WSL 开关后进入"));
+      return { typed: "", wsl: false };
+    }
+    showErr("");
+    return { typed: raw, wsl: false };
+  }
+  showErr("");
+  const normalized = normalizeWslInput(raw);
+  if (!normalized) return { typed: raw, wsl: false };
+  if (input.value !== normalized) input.value = normalized;
+  return { typed: normalized, wsl: true };
 }
 
 export function mountDirJump(opts: DirJumpOpts): DirJump {
@@ -64,14 +95,7 @@ export function mountDirJump(opts: DirJumpOpts): DirJump {
     if (text) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
   };
-  const read = (): { typed: string; wsl: boolean } => {
-    const raw = cleanPath(input.value);
-    if (!opts.wsl) return { typed: raw, wsl: false };
-    const normalized = normalizeWslInput(raw);
-    if (!normalized) return { typed: raw, wsl: false };
-    if (input.value !== normalized) input.value = normalized;
-    return { typed: normalized, wsl: true };
-  };
+  const read = (): { typed: string; wsl: boolean } => readJumpInput(input.value, opts, input, showErr);
   const promptOff = (target: string): boolean => {
     if (!opts.wsl || isWslOn()) return false;
     pending = target;

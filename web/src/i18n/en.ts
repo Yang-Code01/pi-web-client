@@ -7832,6 +7832,8 @@ export const en: Dict = {
   "WSL 开关": "WSL switch",
   "WSL 发行版": "WSL distributions",
   "WSL 功能未开启": "WSL support is off",
+  "这里不能选 WSL 目录，请在文件管理器里打开 WSL 开关后进入":
+    "WSL folders can't be picked here — turn on the WSL switch in the file manager to open them.",
   打开并进入: "Enable and open",
   "已过滤 docker-*": "docker-* filtered out",
   "Linux 文件系统": "Linux filesystem",

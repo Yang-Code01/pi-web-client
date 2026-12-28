@@ -390,8 +390,8 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 .sw::after {
   border-radius: 50%;
   background: var(--mac-knob);       /* 只有这里能用 --mac-knob：开关的圆点 */
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: translate var(--dur-1) var(--mac-ease);
+  box-shadow: var(--mac-shadow-control);
+  transition: transform var(--dur-2) var(--mac-ease);
 }
 .sw[aria-checked="true"] { background: var(--ok); }
 ```

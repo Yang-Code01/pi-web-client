@@ -816,7 +816,6 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   const locate = async (): Promise<void> => {
     if (locating || !jump) return;
     const { typed, wsl } = jump.read();
-    jump.showErr("");
     if (!typed) return;
     if (wsl && jump.promptOff(typed)) return;
     // 盘符页没有「当前目录」可拼，相对路径交给桥端会落到 bridge 自己的 cwd —— 那不是用户看的地方。

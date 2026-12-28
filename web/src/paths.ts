@@ -3,6 +3,10 @@
  * 单独一个模块是为了让 `dirpicker.ts` 不再背着这些与 UI 无关的字符串处理（D498 行数棘轮）。
  */
 
+import { isWslPath, parseWslPath, wslUncPathOf } from "../../bridge/src/wsl-path.ts";
+
+export { isWslInput, isWslPath, normalizeWslInput } from "../../bridge/src/wsl-path.ts";
+
 export const IMAGE_FILES = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 /** 只敲盘符（`C:`）—— 那颗盘的根，不是相对路径。 */
 export const BARE_DRIVE = /^[A-Za-z]:$/;
@@ -25,46 +29,9 @@ export function cleanPath(raw: string): string {
   return s;
 }
 
-/** `wsl://<发行版>/…` 虚拟路径（#1164）：桥端把 WSL 根翻成宿主 UNC，前端只认这个前缀。 */
-export function isWslPath(p: string): boolean {
-  return /^wsl:\/\//i.test(p.trim());
-}
-
-const WSL_VIRTUAL_RE = /^wsl:\/\/([^/]+)(\/.*)?$/i;
-const WSL_UNC_RE = /^\\\\wsl(?:\$|\.localhost)\\([^\\/]+)(?:\\(.*))?$/i;
-
-/** Linux 路径段归一：分隔符统一成 `/`、去空段、`.` 与 `..` 在根内解决（`..` 不逃出根）。 */
-function cleanLinuxPath(raw: string): string {
-  const parts: string[] = [];
-  for (const seg of raw.replace(/\\/g, "/").split("/")) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") parts.pop();
-    else parts.push(seg);
-  }
-  return parts.length ? `/${parts.join("/")}` : "/";
-}
-
-/**
- * 跳转框收到的 WSL 输入归一（#1167）：`wsl://…`、`\\wsl.localhost\<发行版>\…`、旧的 `\\wsl$\…`
- * 都变成标准虚拟路径 `wsl://<编码发行版>/<Linux 路径>`（根带末尾斜杠）；不是 WSL 路径返回 null。
- * 规则与桥端 `bridge/src/wsl.ts` 同源：对外只认虚拟路径，UNC 只在引用 / 复制出口出现。
- */
-export function normalizeWslInput(raw: string): string | null {
-  const text = raw.trim();
-  const virtual = WSL_VIRTUAL_RE.exec(text);
-  if (virtual) {
-    let distro: string;
-    try {
-      distro = decodeURIComponent(virtual[1]);
-    } catch {
-      return null;
-    }
-    if (!distro) return null;
-    return `wsl://${encodeURIComponent(distro)}${cleanLinuxPath(virtual[2] ?? "/")}`;
-  }
-  const unc = WSL_UNC_RE.exec(text);
-  if (!unc) return null;
-  return `wsl://${encodeURIComponent(unc[1])}${cleanLinuxPath(unc[2] ?? "/")}`;
+/** 只有「此电脑」（空串）与 WSL 目录露出 WSL 开关；macOS / Linux 的 `/` 根页不是 Windows 此电脑。 */
+export function showsWslSwitch(p: string): boolean {
+  return p === "" || isWslPath(p);
 }
 
 /**
@@ -72,18 +39,7 @@ export function normalizeWslInput(raw: string): string | null {
  * 非 WSL 路径原样返回：本机盘符与原生 UNC 的引用 / 复制行为不变。
  */
 export function wslUncPath(p: string): string {
-  const m = WSL_VIRTUAL_RE.exec(p.trim());
-  if (!m) return p;
-  let distro: string;
-  try {
-    distro = decodeURIComponent(m[1]);
-  } catch {
-    return p;
-  }
-  if (!distro) return p;
-  const linux = cleanLinuxPath(m[2] ?? "/");
-  const tail = linux === "/" ? "" : linux.split("/").filter(Boolean).join("\\");
-  return tail ? `\\\\wsl.localhost\\${distro}\\${tail}` : `\\\\wsl.localhost\\${distro}`;
+  return wslUncPathOf(p) ?? p;
 }
 
 /** 「引用 / 引用当前文件夹」拼进输入框的那段文本：WSL 转 UNC；结果里有空白才包引号。 */
@@ -106,13 +62,10 @@ export function joinPath(base: string, name: string, rel?: string): string {
 
 export function fileNameOf(p: string): string {
   // WSL 根只有发行版这一段（名字是 URL 编码的）：悬停 / 最近目录用它当标签，解成可读名字。
-  const wslRoot = /^wsl:\/\/([^/]+)\/*$/i.exec(p.trim());
-  if (wslRoot) {
-    try {
-      return decodeURIComponent(wslRoot[1]);
-    } catch {
-      return wslRoot[1];
-    }
+  const wsl = parseWslPath(p);
+  if (wsl) {
+    if (wsl.linuxPath === "/") return wsl.distro;
+    return wsl.linuxPath.split("/").filter(Boolean).pop() ?? wsl.distro;
   }
   return (
     p

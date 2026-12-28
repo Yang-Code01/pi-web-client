@@ -579,6 +579,34 @@ try {
   must((await page.locator(".new-sheet .wsl-switch").count()) === 0, "新会话入口没有 WSL 开关");
   must((await page.locator(".new-sheet .wsl-row").count()) === 0, "新会话入口没有发行版行");
   must(Array.isArray(newRec.body.wslDistros) === false, "新会话的目录请求没带 wsl=1、响应也没有 wslDistros");
+  // 6b. 非 WSL 入口手工敲 wsl:// 直接拒收：不进入、不请求、也不选成工作目录（#1170 review）
+  const jumpDenyFrom = dirLog.length;
+  const newJump = page.locator(".new-sheet .dir-jump-input");
+  await newJump.fill("wsl://Ubuntu-24.04/home/me");
+  await newJump.press("Enter");
+  await until(
+    async () => (await page.locator(".new-sheet .dir-jump-err").textContent()) !== "",
+    5000,
+    "wsl denied in new sheet",
+  );
+  const deniedText = (await page.locator(".new-sheet .dir-jump-err").textContent()) ?? "";
+  ok(deniedText.includes("不能选 WSL 目录"), `新会话跳转框拒收 wsl:// 并给出提示（${deniedText.trim()}）`);
+  await sleep(250);
+  ok(
+    dirLog.slice(jumpDenyFrom).every((r) => !r.url.includes("path=wsl") && !r.url.includes("wsl=1")),
+    "新会话拒收 wsl:// 后不发目录请求、不做 wsl=1 浏览",
+  );
+  const deniedCrumbs = await page.$$eval(".new-sheet .dir-path .crumb", (els) =>
+    els.map((e) => (e.textContent ?? "").trim()),
+  );
+  ok(
+    deniedCrumbs.length === 1 && deniedCrumbs[0] === "此电脑",
+    `新会话拒收后仍停在盘符页（${deniedCrumbs.join("/")}）`,
+  );
+  ok(
+    await page.locator(".new-sheet .sheet-foot .btn.primary").isDisabled(),
+    "拒收 wsl:// 后不会把它当成新会话工作目录（主按钮禁用）",
+  );
   log("6 new session hides WSL ok");
 
   // ── 7. 关开关回退（#1169）：停在 WSL 路径时关开关 → 自动回「此电脑」；关着时最近不列 / 不跳进 WSL；

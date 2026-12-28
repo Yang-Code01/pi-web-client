@@ -1,7 +1,7 @@
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
-import { fileNameOf, joinPath } from "./paths.ts";
+import { fileNameOf, isWslPath, joinPath, showsWslSwitch } from "./paths.ts";
 import { createWslSwitch, startWithoutDisabledWsl, syncWslSwitch, visibleRecent } from "./wsl-state.ts";
 import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
@@ -348,7 +348,7 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
   const actionGroup = el("div", "fc-actions");
   const wslSwitch = createWslSwitch((on) => {
     const here = picker?.path() ?? "";
-    if (!on && here.startsWith("wsl://")) void picker?.go("");
+    if (!on && isWslPath(here)) void picker?.go("");
     else if (on && (here === "" || here === "/")) void picker?.go("");
     else picker?.refresh();
   });
@@ -381,8 +381,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     footExtra: sel?.bar && !dialog ? [sel.bar] : [],
     onState: (state) => {
       current = state.path;
-      // 只在「此电脑」与 WSL 目录里露出开关；普通 Windows 目录不打扰。
-      wslSwitch.hidden = !(state.path === "" || state.path === "/" || state.path.startsWith("wsl://"));
+      // 只在「此电脑」（空串）与 WSL 目录里露出开关；普通目录与 POSIX 根页 `/` 不打扰。
+      wslSwitch.hidden = !showsWslSwitch(state.path);
       if (state.path) {
         noteRecent(state.path);
         opts.rememberDir?.(state.path);

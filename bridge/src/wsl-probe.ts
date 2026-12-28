@@ -5,9 +5,9 @@
  * 这里用 `wsl.exe -d <发行版> -- sh -c <脚本> sh <Linux 路径...>` 在 Linux 侧批量问一遍目标类型
  * （`d` 目录 / `e` 存在的非目录 / `-` 不存在）：一次目录列表只起一次子进程，没有链接就完全不调。
  * `PI_WSL_EXEC_HELPER` 是测试缝（见 `wsl.ts` 的 `wslExecSpec`）：用 node 替身顶掉 `wsl.exe`。
+ * 进程封装与「本机能不能调 wsl」共用 `wsl.ts` 的 `runWsl` / `canUseWsl`，不在这里再写一份。
  */
-import { execFile, execFileSync } from "node:child_process";
-import { hasWslExecHelper, wslExecSpec } from "./wsl.ts";
+import { canUseWsl, runWsl, runWslSync } from "./wsl.ts";
 
 export type WslProbeKind = "dir" | "file" | "missing";
 
@@ -39,48 +39,21 @@ export function parseWslProbeOutput(raw: Buffer | string | null | undefined, exp
   return out;
 }
 
-function canProbe(): boolean {
-  return hasWslExecHelper() || process.platform === "win32";
-}
-
 /**
  * 批量判定：与 `linuxPaths` 同序返回类型；没有输入返回 `[]` 且不起进程；
  * 本机没有可用的 `wsl.exe`（或它失败 / 输出不可解析）返回 null。
  */
 export function probeWslPaths(distro: string, linuxPaths: string[]): Promise<WslProbeKind[] | null> {
   if (!linuxPaths.length) return Promise.resolve([]);
-  if (!canProbe()) return Promise.resolve(null);
-  const spec = wslExecSpec(buildWslProbeArgs(distro, linuxPaths));
-  return new Promise((resolve) => {
-    try {
-      execFile(
-        spec.cmd,
-        spec.args,
-        { encoding: "utf8", timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024 },
-        (err, stdout) => resolve(err ? null : parseWslProbeOutput(stdout, linuxPaths.length)),
-      );
-    } catch {
-      resolve(null);
-    }
-  });
+  if (!canUseWsl()) return Promise.resolve(null);
+  return runWsl(buildWslProbeArgs(distro, linuxPaths)).then((buf) => parseWslProbeOutput(buf, linuxPaths.length));
 }
 
 /** 老 `/api/dirs` 是同步接口：同一套判定，阻塞版。只在有符号链接的 WSL 目录里才走到。 */
 export function probeWslPathsSync(distro: string, linuxPaths: string[]): WslProbeKind[] | null {
   if (!linuxPaths.length) return [];
-  if (!canProbe()) return null;
-  try {
-    const spec = wslExecSpec(buildWslProbeArgs(distro, linuxPaths));
-    const stdout = execFileSync(spec.cmd, spec.args, {
-      encoding: "utf8",
-      timeout: 5000,
-      windowsHide: true,
-      maxBuffer: 1024 * 1024,
-    });
-    return parseWslProbeOutput(stdout, linuxPaths.length);
-  } catch {
-    return null;
-  }
+  if (!canUseWsl()) return null;
+  return parseWslProbeOutput(runWslSync(buildWslProbeArgs(distro, linuxPaths)), linuxPaths.length);
 }
 
 /**
