@@ -195,7 +195,7 @@ export class NotesSheet {
       currentNoteMeta: () =>
         this.editing ? { title: this.editing.note.title ?? "", tags: this.editing.note.tags ?? [] } : null,
       findNote: (id) => this.host.notes().find((n) => n.id === id),
-      loadNote: (n) => this.load(n as Note | null, false),
+      loadNote: (n) => this.load(n as Note | null),
       filteredNotes: () => this.filtered(),
       ensureListOpen: () => this.ensureListOpenForSearch(),
       repaint: () => this.paintAll(),
@@ -806,17 +806,12 @@ export class NotesSheet {
     this.applyLayout();
   }
 
-  private load(note: Note | null, refreshSearch = true): void {
-    if (!note) {
-      this.editing = null;
-      this.editor?.setHtml("");
-      if (refreshSearch) this.noteSearch?.afterLoad();
-      return;
-    }
-    const body = note.body ? textToRich(note.body) : "";
-    this.editing = { note: { ...note, body }, dirty: false, pendingShots: [] };
+  private load(note: Note | null): void {
+    this.flush();
+    const body = note?.body ? textToRich(note.body) : "";
+    this.editing = note ? { note: { ...note, body }, dirty: false, pendingShots: [] } : null;
     this.editor?.setHtml(body);
-    if (refreshSearch) this.noteSearch?.afterLoad();
+    this.noteSearch?.afterLoad();
   }
 
   private newNote(tpl?: NoteTemplate): void {

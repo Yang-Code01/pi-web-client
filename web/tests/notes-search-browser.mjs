@@ -188,6 +188,17 @@ try {
       navHidden: q(".nc-search-nav")?.hidden ?? true,
     };
 
+    // 8.5 自动换篇前会 flush 当前脏笔记：先改标题触发 dirty 但不等自动保存，输入新词切到另一篇
+    const noteN1 = notes.find((n) => n.id === "s1");
+    if (noteN1) noteN1.title = "note";
+    const prevTitle = q(".nc-title").value;
+    q(".nc-title").value = "未存的新标题";
+    q(".nc-title").dispatchEvent(new Event("input", { bubbles: true }));
+    await typeSearch("dns"); // 当前 s6 标题「重叠」不含 dns，自动换到 s2/s3
+    const flushedSave = sent.filter((m) => m.type === "notes.save").at(-1);
+    const flushOk = Boolean(flushedSave && flushedSave.title === "未存的新标题");
+    q(".nc-title").value = prevTitle;
+
     // 9. 清搜索清高亮：直接清空 input 触发 oninput
     await typeSearch("陈");
     const beforeEsc = hlInfo().all.length;
@@ -224,6 +235,7 @@ try {
       afterEsc,
       afterDocEsc,
       dirtyAfterSearch: sheet.editing?.dirty,
+      flushOk,
       savedCount: sent.filter((m) => m.type === "notes.save").length,
     };
   });
@@ -263,7 +275,8 @@ try {
   assert.equal(result.afterDocEsc.gq, "", "Esc 后搜索框应清空");
   assert.deepEqual(result.afterDocEsc.hl, { all: [], cur: [] }, "Esc 后高亮应清空");
   assert.equal(result.dirtyAfterSearch, false, "高亮不能触发编辑脏标记");
-  assert.equal(result.savedCount, 0, "高亮不能触发自动保存");
+  assert.equal(result.flushOk, true, "自动换篇前应 flush 保存脏笔记");
+  assert.equal(result.savedCount, 1, "除 flush 外高亮本身不能触发自动保存");
   assert.deepEqual(errors, [], `页面不应报错：${errors.join("; ")}`);
 
   console.log("notes-search-browser: ok — 笔记搜索高亮 / 上下文摘要 / 逐个跳转 / 清理 全部通过");

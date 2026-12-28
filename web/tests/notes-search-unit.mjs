@@ -69,6 +69,11 @@ test("findTermRanges：相邻区间各自保留、重叠区间长词优先且同
     { start: 13, end: 17 },
   ]);
   assert.deepEqual(findTermRanges("正文", []), []);
+  // 小写化会变长的字符（İ → i̇，长度 1 → 2）：区间必须切原串位置，不偏移也不越界
+  assert.deepEqual(findTermRanges("İx陈", ["x", "陈"]), [
+    { start: 1, end: 2 },
+    { start: 2, end: 3 },
+  ]);
 });
 
 test("noteSearchExcerpt：命中在正文深处时围绕首个命中截取并带省略号，上下文里能搜到全部词", () => {

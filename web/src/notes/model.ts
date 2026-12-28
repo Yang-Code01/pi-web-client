@@ -121,16 +121,25 @@ export function parseNoteQuery(rawQ: string): NoteQuery {
  * 起点早的优先；同一起点长词优先。返回按起点升序的互不重叠区间。
  */
 export function findTermRanges(text: string, terms: readonly string[]): TextSpan[] {
-  const low = text.toLowerCase();
+  // 某些字符（如 İ → i̇）小写化后长度会变，建「小写串下标 → 原串码元下标」映射，避免区间切偏或越界。
+  let low = "";
+  const map: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const piece = text[i].toLowerCase();
+    low += piece;
+    map.push(...Array.from(piece, () => i));
+  }
+  map.push(text.length);
   const all: TextSpan[] = [];
   for (const term of terms) {
-    if (!term) continue;
+    const needle = term.toLowerCase();
+    if (!needle) continue;
     let at = 0;
     for (;;) {
-      const idx = low.indexOf(term, at);
+      const idx = low.indexOf(needle, at);
       if (idx < 0) break;
-      all.push({ start: idx, end: idx + term.length });
-      at = idx + term.length;
+      all.push({ start: map[idx], end: map[idx + needle.length] });
+      at = idx + needle.length;
     }
   }
   all.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));

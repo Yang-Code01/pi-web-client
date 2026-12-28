@@ -52,5 +52,5 @@
 ```bash
 node --experimental-strip-types bridge/tests/notes-v2-store.mjs  # v2 存储、v1 幂等迁移、文件夹、附件越界防护、索引重建
 npm run test:stateguard                                          # 坏文件拒写保护
-npm run test:notes                                               # 富文本与搜索模型单测 + 编辑器 / 顶栏标签·固定滚动·最大化·标题组字回车 / 浮动条·斜杠菜单层级与 Esc / 搜索高亮定位与面板浏览器测试
+npm run test:notes                                               # 富文本与搜索模型单测 + 编辑器 / 顶栏标签·固定滚动·最大化·标题组字回车 / 浮动条·斜杠菜单层级与 Esc / 搜索高亮定位与面板浏览器测试（末尾 notes-sheet-browser.mjs 在 main 上有存量陈旧断言失败）
 ```
