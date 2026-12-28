@@ -8,7 +8,15 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanPath, fileNameOf, hasPathToken, isAbsolutePath, joinPath, resolveTyped } from "../src/dirpicker.ts";
+import {
+  cleanPath,
+  fileNameOf,
+  hasPathToken,
+  isAbsolutePath,
+  isWslPath,
+  joinPath,
+  resolveTyped,
+} from "../src/paths.ts";
 
 // ---------------------------------------------------------------- 引号与空白
 
@@ -57,7 +65,8 @@ test("文件名取最后一段，尾部分隔符不算一段", () => {
 // ---------------------------------------------------------------- 相对路径落在「当前目录」
 
 test("相对路径按当前目录拼，不交给桥端的 cwd", () => {
-  assert.equal(resolveTyped("notes/today.md", "C:\\work"), "C:\\work\\notes/today.md");
+  // joinPath 把相对段里的分隔符统一成 base 的那一种（Windows base 用 \）。
+  assert.equal(resolveTyped("notes/today.md", "C:\\work"), "C:\\work\\notes\\today.md");
   assert.equal(resolveTyped("./a.txt", "F:/pi-web-client"), "F:/pi-web-client/a.txt");
 });
 
@@ -109,4 +118,44 @@ test("引号也算边界（含空格的路径是带着引号插进去的）", ()
 test("Windows 路径不区分大小写，POSIX 路径照旧", () => {
   assert.equal(hasPathToken("看下 f:\\A.txt", "F:\\a.TXT"), true);
   assert.equal(hasPathToken("/tmp/A.txt", "/tmp/a.txt"), false);
+});
+
+// ---------------------------------------------------------------- WSL 虚拟路径（#1166）
+
+test("wsl:// 本身算绝对路径，不是要按当前目录拼的相对路径", () => {
+  assert.equal(isWslPath("wsl://Ubuntu-24.04/home"), true);
+  assert.equal(isWslPath("WSL://Debian%2012/"), true);
+  assert.equal(isWslPath("C:\\work"), false);
+  assert.equal(isAbsolutePath("wsl://Ubuntu-24.04/"), true);
+  assert.equal(isAbsolutePath("wsl://Ubuntu-24.04/home/me"), true);
+  assert.equal(isAbsolutePath("WSL://Debian%2012/etc/hosts"), true);
+  assert.equal(isAbsolutePath("wsl:Ubuntu"), false);
+  assert.equal(resolveTyped("wsl://Ubuntu-24.04/home/me", "C:\\work"), "wsl://Ubuntu-24.04/home/me");
+  assert.equal(resolveTyped("wsl://Debian%2012/", ""), "wsl://Debian%2012/");
+});
+
+test("wsl:// 按 / 拼接，发行版根不留双斜杠、编码过的发行版名原样保留", () => {
+  assert.equal(joinPath("wsl://Ubuntu-24.04/", "home"), "wsl://Ubuntu-24.04/home");
+  assert.equal(joinPath("wsl://Ubuntu-24.04/home", "me"), "wsl://Ubuntu-24.04/home/me");
+  assert.equal(joinPath("wsl://Ubuntu-24.04/home", "sub/notes.md"), "wsl://Ubuntu-24.04/home/sub/notes.md");
+  assert.equal(joinPath("wsl://Debian%2012/", "etc"), "wsl://Debian%2012/etc");
+  assert.equal(joinPath("wsl://Ubuntu-24.04/home", ".bashrc"), "wsl://Ubuntu-24.04/home/.bashrc");
+});
+
+test("wsl:// 的文件名取最后一段；编码的发行版根解出可读名字", () => {
+  assert.equal(fileNameOf("wsl://Ubuntu-24.04/home/me/proj"), "proj");
+  assert.equal(fileNameOf("wsl://Ubuntu-24.04/home/me/proj/"), "proj");
+  assert.equal(fileNameOf("wsl://Ubuntu-24.04/"), "Ubuntu-24.04");
+  assert.equal(fileNameOf("wsl://Debian%2012/"), "Debian 12");
+  assert.equal(fileNameOf("wsl://Debian%2012"), "Debian 12");
+  assert.equal(fileNameOf("wsl://Debian%2012/home"), "home");
+});
+
+test("wsl:// 下的相对路径按当前 WSL 目录拼，编码的发行版名往返不变", () => {
+  assert.equal(resolveTyped("notes/today.md", "wsl://Ubuntu-24.04/home"), "wsl://Ubuntu-24.04/home/notes/today.md");
+  assert.equal(resolveTyped("./a.txt", "wsl://Debian%2012/"), "wsl://Debian%2012/a.txt");
+  // 根上拼一层：仍是绝对路径，再拼一层还认得发行版
+  const one = joinPath("wsl://Debian%2012/", "home");
+  assert.equal(isAbsolutePath(one), true);
+  assert.equal(joinPath(one, "me"), "wsl://Debian%2012/home/me");
 });

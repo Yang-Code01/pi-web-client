@@ -106,11 +106,32 @@ await check("PI_WSL_DISTROS 覆盖列表：跳过 wsl.exe，仍过滤 docker-* �
 // ---------------------------------------------------------------- 真桥 HTTP
 
 fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "proj", "sub"), { recursive: true });
+fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "proj", "sub", "deep", "deeper"), { recursive: true });
+fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "mix", "alpha"), { recursive: true });
+fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "mix", "zeta"), { recursive: true });
+fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "mix", ".git"), { recursive: true });
+fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "mix", "$RECYCLE.BIN"), { recursive: true });
+fs.mkdirSync(path.join(host, "Ubuntu-24.04", "home", "me", "mix", "System Volume Information"), {
+  recursive: true,
+});
 fs.mkdirSync(path.join(host, "Ubuntu-24.04", "etc"), { recursive: true });
 fs.mkdirSync(path.join(host, "Debian 12", "root"), { recursive: true });
 fs.writeFileSync(path.join(host, "Ubuntu-24.04", "version.txt"), "24.04\n");
 fs.writeFileSync(path.join(host, "Ubuntu-24.04", "home", "me", "proj", "file.txt"), "hello wsl\n");
+fs.writeFileSync(path.join(host, "Ubuntu-24.04", "home", "me", "proj", "sub", "deep", "deeper", "leaf.md"), "leaf\n");
 fs.writeFileSync(path.join(host, "Ubuntu-24.04", "etc", "hosts"), "127.0.0.1 localhost\n");
+fs.writeFileSync(path.join(host, "Debian 12", "root", ".bashrc"), "export X=1\n");
+// home/me/mix：排序 / 筛选 / 分页 / Windows 过滤名 / 隐藏文件 / 递归忽略都在这份 fixture 上验。
+const mixDir = path.join(host, "Ubuntu-24.04", "home", "me", "mix");
+fs.writeFileSync(path.join(mixDir, "a.txt"), "x");
+fs.writeFileSync(path.join(mixDir, "b.txt"), "xxxxx");
+fs.writeFileSync(path.join(mixDir, ".env"), "xxx");
+fs.writeFileSync(path.join(mixDir, "$notes.txt"), "xx");
+fs.writeFileSync(path.join(mixDir, "alpha", "nested-target.txt"), "xxxx");
+fs.utimesSync(path.join(mixDir, "a.txt"), 1000000, 1000000);
+fs.utimesSync(path.join(mixDir, "$notes.txt"), 1500000, 1500000);
+fs.utimesSync(path.join(mixDir, ".env"), 2000000, 2000000);
+fs.utimesSync(path.join(mixDir, "b.txt"), 3000000, 3000000);
 
 process.env.PI_WSL_DISTROS = "Ubuntu-24.04,docker-desktop,Debian 12,docker-desktop-data";
 
@@ -266,6 +287,157 @@ try {
     assert.equal(body.parent, "");
     assert.deepEqual(body.dirs.sort(), ["etc", "home"]);
     assert.deepEqual(body.files, ["version.txt"]);
+  });
+
+  // ------------------------------------------------------------ #1166：逐层浏览 / 导航语义
+
+  await check("多级目录：进到第 4 层，父级是上一级虚拟路径，/api/stat 也认得深层文件", async () => {
+    const deeper = "wsl://Ubuntu-24.04/home/me/proj/sub/deep/deeper";
+    const { status, body } = await get(`/api/dirs?page=1&path=${q(deeper)}&wsl=1`);
+    assert.equal(status, 200);
+    assert.equal(body.path, deeper);
+    assert.equal(body.parent, "wsl://Ubuntu-24.04/home/me/proj/sub/deep");
+    assert.equal("wslDistros" in body, false, "非根目录不该带 wslDistros");
+    assert.deepEqual(
+      body.entries.map((e) => e.name),
+      ["leaf.md"],
+    );
+    const stat = await get(`/api/stat?path=${q(`${deeper}/leaf.md`)}`);
+    assert.equal(stat.body.kind, "file");
+    assert.equal(stat.body.path, `${deeper}/leaf.md`);
+    assert.equal(stat.body.parent, deeper);
+    const mid = await get(`/api/stat?path=${q("wsl://Ubuntu-24.04/home/me/proj/sub/deep")}`);
+    assert.equal(mid.body.kind, "dir");
+    assert.equal(mid.body.parent, "wsl://Ubuntu-24.04/home/me/proj/sub");
+  });
+
+  await check("编码过的发行版名下的多级目录也能进（Debian 12 /root）", async () => {
+    const { status, body } = await get(`/api/dirs?page=1&path=${q("wsl://Debian 12/root")}&wsl=1`);
+    assert.equal(status, 200);
+    assert.equal(body.path, "wsl://Debian%2012/root");
+    assert.equal(body.parent, "wsl://Debian%2012/");
+    assert.deepEqual(
+      body.entries.map((e) => e.name),
+      [".bashrc"],
+    );
+    const legacy = await get(`/api/dirs?path=${q("wsl://Debian 12/root")}&files=1`);
+    assert.equal(legacy.body.path, "wsl://Debian%2012/root");
+    assert.deepEqual(legacy.body.files, [".bashrc"]);
+    assert.deepEqual(legacy.body.dirs, []);
+  });
+
+  await check("WSL 目录不套 Windows 的 $ / System Volume Information 过滤", async () => {
+    const mix = "wsl://Ubuntu-24.04/home/me/mix";
+    const { body } = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1`);
+    const names = body.entries.map((e) => e.name);
+    for (const keep of ["$RECYCLE.BIN", "System Volume Information", "$notes.txt", ".git", ".env"]) {
+      assert.ok(names.includes(keep), `${keep} 不该被过滤掉（${names.join(",")}）`);
+    }
+    assert.equal(body.total, 9);
+    const legacy = await get(`/api/dirs?path=${q(mix)}&files=1`);
+    assert.ok(legacy.body.dirs.includes("$RECYCLE.BIN"));
+    assert.ok(legacy.body.files.includes("$notes.txt"));
+  });
+
+  await check("WSL 目录按名字：点开头的隐藏文件排在后面（同现有规则）", async () => {
+    const mix = "wsl://Ubuntu-24.04/home/me/mix";
+    const { body } = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&sort=name&dir=asc`);
+    const dirs = body.entries.filter((e) => e.kind === "dir").map((e) => e.name);
+    const files = body.entries.filter((e) => e.kind === "file").map((e) => e.name);
+    assert.equal(dirs.at(-1), ".git", `隐藏目录排在目录组最后（${dirs.join(",")}）`);
+    assert.equal(files.at(-1), ".env", `隐藏文件排在文件组最后（${files.join(",")}）`);
+    assert.deepEqual(
+      body.entries.slice(0, dirs.length).map((e) => e.kind),
+      dirs.map(() => "dir"),
+      "文件夹恒在前",
+    );
+  });
+
+  await check("WSL 目录按大小 / 修改时间排序，带 size / mtime", async () => {
+    const mix = "wsl://Ubuntu-24.04/home/me/mix";
+    const size = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&sort=size&dir=desc`);
+    assert.deepEqual(
+      size.body.entries.filter((e) => e.kind === "file").map((e) => e.name),
+      ["b.txt", ".env", "$notes.txt", "a.txt"],
+    );
+    assert.equal(size.body.entries.find((e) => e.name === "b.txt").size, 5);
+    const mtime = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&sort=mtime&dir=desc`);
+    assert.deepEqual(
+      mtime.body.entries.filter((e) => e.kind === "file").map((e) => e.name),
+      ["b.txt", ".env", "$notes.txt", "a.txt"],
+    );
+    for (const e of mtime.body.entries) assert.equal(typeof e.mtime, "number", e.name);
+    assert.equal(mtime.body.statsPending, undefined);
+  });
+
+  await check("WSL 目录筛选 + 分页组合：total 是过滤后的总数，页不重叠", async () => {
+    const mix = "wsl://Ubuntu-24.04/home/me/mix";
+    const p1 = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&q=${q("txt")}&sort=size&dir=desc&limit=2&offset=0`);
+    assert.equal(p1.body.total, 3);
+    assert.deepEqual(
+      p1.body.entries.map((e) => e.name),
+      ["b.txt", "$notes.txt"],
+    );
+    const p2 = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&q=${q("txt")}&sort=size&dir=desc&limit=2&offset=2`);
+    assert.equal(p2.body.total, 3);
+    assert.deepEqual(
+      p2.body.entries.map((e) => e.name),
+      ["a.txt"],
+    );
+    const byName = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&q=${q("B.TXT")}`);
+    assert.equal(byName.body.total, 1);
+    assert.equal(byName.body.entries[0].name, "b.txt");
+  });
+
+  await check("WSL 路径忽略 sub=1：不递归翻子目录，也不带 rel", async () => {
+    const mix = "wsl://Ubuntu-24.04/home/me/mix";
+    const all = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&sub=1`);
+    assert.equal(all.body.total, 9, "sub=1 不该多出子目录里的文件");
+    assert.ok(
+      all.body.entries.every((e) => e.rel === undefined),
+      "不该带 rel",
+    );
+    const hit = await get(`/api/dirs?page=1&path=${q(mix)}&wsl=1&sub=1&q=${q("nested")}`);
+    assert.equal(hit.body.total, 0, "子目录里的 nested-target.txt 不该被递归找到");
+  });
+
+  await check("WSL 路径错误语义：文件当目录报 dirs_unreadable，跨文件 stat 报 missing", async () => {
+    const asDir = await get(`/api/dirs?page=1&path=${q("wsl://Ubuntu-24.04/version.txt")}&wsl=1`);
+    assert.equal(asDir.status, 200);
+    assert.equal(asDir.body.errCode, "dirs_unreadable");
+    assert.equal(asDir.body.path, "wsl://Ubuntu-24.04/version.txt");
+    assert.equal(asDir.body.parent, "wsl://Ubuntu-24.04/");
+    assert.ok(asDir.body.error, "带中文错误文案");
+    const legacy = await get(`/api/dirs?path=${q("wsl://Ubuntu-24.04/version.txt")}&files=1`);
+    assert.equal(legacy.body.errCode, "dirs_unreadable");
+    const throughFile = await get(`/api/stat?path=${q("wsl://Ubuntu-24.04/version.txt/child")}`);
+    assert.equal(throughFile.body.kind, "missing");
+    assert.equal(throughFile.body.path, "wsl://Ubuntu-24.04/version.txt/child");
+    assert.equal(throughFile.body.parent, "wsl://Ubuntu-24.04/version.txt");
+  });
+
+  if (process.platform !== "win32" && (typeof process.getuid !== "function" || process.getuid() !== 0)) {
+    await check("WSL 路径不可读：/api/dirs 报 dirs_unreadable，/api/stat 报 denied", async () => {
+      const denied = path.join(host, "Ubuntu-24.04", "home", "me", "denied");
+      fs.mkdirSync(denied, { recursive: true });
+      fs.chmodSync(denied, 0o000);
+      try {
+        const list = await get(`/api/dirs?page=1&path=${q("wsl://Ubuntu-24.04/home/me/denied")}&wsl=1`);
+        assert.equal(list.body.errCode, "dirs_unreadable");
+        const stat = await get(`/api/stat?path=${q("wsl://Ubuntu-24.04/home/me/denied")}`);
+        assert.equal(stat.body.kind, "denied");
+      } finally {
+        fs.chmodSync(denied, 0o755);
+      }
+    });
+  }
+
+  await check("/api/dirs?stats=1 也认 wsl://，给文件大小与时间", async () => {
+    const { body } = await get(`/api/dirs?path=${q("wsl://Ubuntu-24.04/home/me/mix")}&stats=1`);
+    const b = body.files.find((f) => f.name === "b.txt");
+    assert.ok(b, "b.txt 应该在文件大小清单里");
+    assert.equal(b.size, 5);
+    assert.equal(typeof b.mtime, "number");
   });
 } finally {
   bridge.kill();

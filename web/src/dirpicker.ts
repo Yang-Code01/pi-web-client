@@ -2,15 +2,8 @@ import { api, type DirEntry, type DirPage, type DirSortKey } from "./api.ts";
 import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
 import { icon, fileIcon } from "./icons.ts";
-import {
-  DEFAULT_SORT,
-  loadDirSort,
-  loadSubSearch,
-  nextDirSort,
-  saveDirSort,
-  saveSubSearch,
-  type DirSort,
-} from "./dirsort.ts";
+import { DEFAULT_SORT, loadDirSort, nextDirSort, saveDirSort, type DirSort } from "./dirsort.ts";
+import { mountDirSub } from "./dir-sub.ts";
 import { tr } from "./i18n/index.ts";
 
 /**
@@ -166,16 +159,8 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
 
   const filter = el("input", "ns-input dir-filter");
   filter.placeholder = tr("筛选当前目录…");
-  // #499：包含子目录是递归检索，默认关（大树上很贵），开关记一份。
-  let subSearch = loadSubSearch();
-  const subBox = el("input");
-  subBox.type = "checkbox";
-  subBox.checked = subSearch;
-  const subWrap = el("label", "dir-sub");
-  subWrap.title = tr("连子目录一起找（跳过 node_modules、dist 这类目录）");
-  subWrap.append(subBox, el("span", "", tr("包含子目录")));
-  // 只挑目录的入口（新会话弹层）里递归没有意义：桥端 sub 只找文件，勾上也不会多出一行。
-  subWrap.hidden = !listFiles;
+  // #499 / #1166：包含子目录是递归检索（WSL 目录下禁用），开关记忆由 dir-sub 管。
+  const sub = mountDirSub(() => void fetchInto(current, { keepQuery: true, quiet: true }), listFiles);
 
   // 表格版式的滚动容器：表头要跟着列表一起滚出去，所以滚动区包住 <table> 而不是 tbody。
   const list = table ? el("div", "fc-body dir-table-wrap") : el("div", "model-list dir-list");
@@ -262,7 +247,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   foot.append(count, pending, more, footPath, ...(opts.footExtra ?? []));
 
   const findRow = el("div", "dir-find");
-  if (showFilter) findRow.append(filter, subWrap);
+  if (showFilter) findRow.append(filter, sub.node);
   if (consoleLayout) {
     root.classList.add("console");
     dirHead.classList.add("fc-bar");
@@ -273,7 +258,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     filter.classList.add("fc-input", "fc-filter");
     const find = el("div", "fc-find");
     if (jump) find.append(jump);
-    if (showFilter) find.append(filter, subWrap);
+    if (showFilter) find.append(filter, sub.node);
     root.append(dirHead, ...(find.childElementCount ? [find] : []), ...(opts.beforeList ?? []), list, foot);
   } else {
     // 筛选与排序挤在同一行：两行各自的上下 padding 叠起来能吃掉近 90px 的列表高度（#499 之后
@@ -710,7 +695,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
         limit,
         sort: sort.key,
         dir: sort.dir,
-        sub: subSearch,
+        sub: sub.wants(target),
         files: listFiles,
         wsl: opts.wsl === true && isWslOn(),
       });
@@ -736,7 +721,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     // A path that does not exist (typed, or remembered from another machine): show drives instead.
     if (next.error && !append && target && opts.fallback && o.allowFallback !== false) return fetchInto("", o);
     paged = next.paged;
-    subWrap.hidden = !paged || !listFiles;
+    sub.sync(next.path, paged, listFiles);
     const before = entries.length;
     if (!append) entries = [];
     entries = entries.concat(next.entries);
@@ -815,7 +800,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
         limit,
         sort: sort.key,
         dir: sort.dir,
-        sub: subSearch,
+        sub: sub.wants(current),
         files: listFiles,
         wsl: opts.wsl === true && isWslOn(),
       });
@@ -950,11 +935,6 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
         query = filter.value.trim();
         void fetchInto(current, { keepQuery: true, quiet: true });
       }, 150);
-    };
-    subBox.onchange = () => {
-      subSearch = subBox.checked;
-      saveSubSearch(subSearch);
-      void fetchInto(current, { keepQuery: true, quiet: true });
     };
   }
   paintSort();

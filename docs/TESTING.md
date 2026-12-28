@@ -69,8 +69,8 @@ node probes/terminal-multi.mjs                                        # 终端�
 node probes/term-clipboard.mjs                                        # 终端剪贴板：Ctrl+V / Ctrl+Shift+V / 选区 Ctrl+C 与头部「正在输出」状态（真桥 + 真 PowerShell）
 node probes/term-dialog.mjs                                           # 终端浮窗：拖动 / 缩放 / 最小化 / 刷新后几何仍在（桩桥 + 真 Chromium）
 node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
-node bridge/tests/wsl-dirs.mjs                                        # WSL 虚拟路径 / 发行版发现：PI_WSL_* 测试缝、docker-* 过滤、根列表与 wsl:// 根目录（需 build:bridge）
-node probes/wsl-toggle.mjs                                            # WSL 开关（#1165）：默认关 → 开 → 分组与进入根目录、刷新保持、附件弹层共用、新会话入口不显示（需 build）
+node bridge/tests/wsl-dirs.mjs                                        # WSL 虚拟路径 / 发行版发现 / 逐层浏览（#1165 / #1166）：PI_WSL_* 测试缝、docker-* 过滤、根与多级目录、分页 / 筛选 / 排序、sub 忽略、$ 不过滤、错误语义（需 build:bridge）
+node probes/wsl-toggle.mjs                                            # WSL 开关与浏览（#1165 / #1166）：默认关 → 开 → 分组与进入根、逐层进入 / 上一级 / 面包屑、递归搜索不可用、最近目录跳回、附件弹层复用、新会话入口不显示（需 build）
 node probes/viewer-split.mjs                                         # 预览面板宽度：拖到最窄关闭/全屏仍在屏内、拖到盖住聊天区自动全屏、退出全屏回默认宽度（D121）
 node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、load 早出画晚不提前摘、≥4MB 靠宽限、iframe 内跳页重新挂（D597，桥的 openPreview/serveRaw + 真 Chromium）
 node probes/session-starting.mjs                                     # pi 正在启动：状态行说清楚、输入框禁用、起来后恢复（D122，桩桥 + 真 Chromium）
