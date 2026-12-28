@@ -22,7 +22,7 @@
     "bridge/src/sheet/xlsx.ts": 947,
     "bridge/src/skillstore.ts": 842,
     "bridge/src/sysmanage.ts": 815,
-    "bridge/src/terminal.ts": 949,
+    "bridge/src/terminal.ts": 868,
     "bridge/src/translate.ts": 977,
     "bridge/src/workclock.ts": 1044,
     "peer/src/files.ts": 845,

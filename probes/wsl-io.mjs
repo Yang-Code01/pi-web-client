@@ -360,13 +360,17 @@ try {
       const frame = page.frames().find((f) => f.url().includes("/raw/") && f.url().endsWith("/page.html"));
       if (!frame) return false;
       try {
-        return (await frame.evaluate(() => document.querySelector("h1")?.textContent ?? null)) === "WSL 页面";
+        return await frame.evaluate(
+          () =>
+            document.querySelector("h1")?.textContent === "WSL 页面" &&
+            getComputedStyle(document.body).backgroundColor === "rgb(1, 2, 3)",
+        );
       } catch {
         return false;
       }
     },
-    8000,
-    "html frame rendered",
+    10000,
+    "html frame rendered with relative css",
   );
   const htmlFrame = page.frames().find((f) => f.url().includes("/raw/") && f.url().endsWith("/page.html"));
   const bg = await htmlFrame.evaluate(() => getComputedStyle(document.body).backgroundColor);
