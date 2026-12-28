@@ -7,7 +7,7 @@
 import { createEl as el } from "../chat.ts";
 import { tr } from "../i18n/index.ts";
 import { icon } from "../icons.ts";
-import { findTermRanges, parseNoteQuery, type TextSpan } from "./model.ts";
+import { findTermRanges, hasTerm, parseNoteQuery, type TextSpan } from "./model.ts";
 
 export const NOTE_HL_ALL = "note-search";
 export const NOTE_HL_CURRENT = "note-search-current";
@@ -219,9 +219,9 @@ export class NoteSearchHighlight {
     if (parsed.kind !== "terms" || total > 0) return;
     const meta = this.deps.currentNoteMeta();
     if (!meta) return;
-    const titleLow = meta.title.toLowerCase();
-    const tagsLow = meta.tags.map((t) => t.toLowerCase());
-    const hitMeta = parsed.terms.some((term) => titleLow.includes(term) || tagsLow.some((t) => t.includes(term)));
+    const hitMeta = parsed.terms.some(
+      (term) => hasTerm(meta.title, term) || meta.tags.some((tag) => hasTerm(tag, term)),
+    );
     if (hitMeta) {
       hintEl.textContent = tr("本篇正文无命中（命中的是标题或标签）");
       hintEl.hidden = false;

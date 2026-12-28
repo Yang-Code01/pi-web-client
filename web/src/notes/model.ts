@@ -111,15 +111,24 @@ export interface TextSpan {
 export function parseNoteQuery(rawQ: string): NoteQuery {
   const q = rawQ.trim();
   if (!q) return { kind: "empty" };
-  if (q.startsWith("#")) return { kind: "tag", tagNeedle: q.slice(1).trim().toLowerCase() };
+  if (q.startsWith("#")) {
+    const tagNeedle = q.slice(1).trim().toLowerCase();
+    return tagNeedle ? { kind: "tag", tagNeedle } : { kind: "empty" };
+  }
   const terms = Array.from(new Set(q.toLowerCase().split(/\s+/).filter(Boolean)));
   return terms.length ? { kind: "terms", terms } : { kind: "empty" };
 }
 
-/**
- * 在 text 中找出 terms 的所有出现区间（不区分大小写），去重叠：
- * 起点早的优先；同一起点长词优先。返回按起点升序的互不重叠区间。
- */
+/** 判断 text 是否包含完整字符边界匹配的 term（与 findTermRanges 同口径，找到即返回、不分配区间数组）。 */
+export function hasTerm(text: string, term: string): boolean {
+  const needle = term.toLowerCase();
+  if (!needle) return false;
+  for (let i = 0; i < text.length; i++) {
+    if (lowerMatchEnd(text, i, needle) > i) return true;
+  }
+  return false;
+}
+
 /** 从原串 from 起逐字小写累加，恰好等于 needle 时返回原串结束边界 j+1，否则返回 -1。 */
 function lowerMatchEnd(text: string, from: number, needle: string): number {
   let acc = "";
@@ -130,6 +139,10 @@ function lowerMatchEnd(text: string, from: number, needle: string): number {
   return -1;
 }
 
+/**
+ * 在 text 中找出 terms 的所有出现区间（不区分大小写），去重叠：
+ * 起点早的优先；同一起点长词优先。返回按起点升序的互不重叠区间。
+ */
 export function findTermRanges(text: string, terms: readonly string[]): TextSpan[] {
   // 直接在原串字符边界上匹配（逐字小写累加），任何命中区间都是完整的原字符区间 [start, end)，不会切进半个字符。
   const all: TextSpan[] = [];
@@ -154,14 +167,12 @@ export function findTermRanges(text: string, terms: readonly string[]): TextSpan
 export function matchesSearch(note: Note, rawQ: string): boolean {
   const query = parseNoteQuery(rawQ);
   if (query.kind === "empty") return true;
-  const tags = (note.tags ?? []).map((t) => t.toLowerCase());
-  if (query.kind === "tag") return tags.some((t) => t.includes(query.tagNeedle));
-  // 复用 findTermRanges 的完整字符边界匹配，保证「列表搜得到」与「摘要/正文高亮算命中」口径一致。
+  if (query.kind === "tag") return (note.tags ?? []).some((t) => t.toLowerCase().includes(query.tagNeedle));
+  // 与 findTermRanges 同口径（完整字符边界），但走找到即停的 hasTerm，避免每次按键分配全部区间再排序。
+  const summary = noteSummary(note);
+  const tags = note.tags ?? [];
   return query.terms.some(
-    (term) =>
-      findTermRanges(note.title, [term]).length > 0 ||
-      findTermRanges(noteSummary(note), [term]).length > 0 ||
-      (note.tags ?? []).some((t) => findTermRanges(t, [term]).length > 0),
+    (term) => hasTerm(note.title, term) || hasTerm(summary, term) || tags.some((t) => hasTerm(t, term)),
   );
 }
 
