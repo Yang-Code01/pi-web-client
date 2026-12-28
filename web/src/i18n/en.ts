@@ -415,6 +415,7 @@ export const en: Dict = {
   "已保存（{p1} 格）": "Saved ({p1} cells)",
   "先保存改动，再改结构": "Save your edits first, then change the sheet",
   "先保存改动，再切换工作表": "Save your edits first, then switch worksheets",
+  "先保存改动，再打开其他表格": "Save your edits first, then open another spreadsheet",
   点击打开链接: "Click to open the link",
   "Ctrl/Cmd + 点击打开链接": "Ctrl/Cmd + click to open the link",
   这个超链接指向的位置打不开: "This hyperlink points somewhere that cannot be opened here",
@@ -7836,4 +7837,8 @@ export const en: Dict = {
   "Linux 文件系统": "Linux filesystem",
   "默认关闭；打开后才调用 wsl.exe 列出发行版":
     "Off by default; turns on wsl.exe to list distributions only after you enable it",
+  "上一处匹配（Shift+Enter）": "Previous match (Shift+Enter)",
+  "下一处匹配（Enter）": "Next match (Enter)",
+  "标签搜索：仅匹配标签": "Tag search: matches tags only",
+  "本篇正文无命中（命中的是标题或标签）": "No match in note body (matched title or tag)",
 };

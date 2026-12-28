@@ -56,11 +56,12 @@ import {
   type NotesSort,
 } from "./notes/model.ts";
 import { renderNav } from "./notes/nav.ts";
+import { NoteSearchController } from "./notes/search-highlight.ts";
 import { notePeerGuard } from "./notes/peer-guard.ts";
 import { peerGuardHint, peerJson, writeLastPeer, type PeerView, type ShotMeta } from "./notes/peer-sync.ts";
 import { isRichEmpty, plainText, textToRich } from "./notes/rich.ts";
 import { TagsBar } from "./notes/tags-bar.ts";
-import { buildFootBar, makeReadonlyBanner } from "./notes/sheet-bars.ts";
+import { buildFootBar, buildNotesHeadBar, makeReadonlyBanner } from "./notes/sheet-bars.ts";
 import type { NoteTemplate } from "./notes/templates.ts";
 import type { RuleBook } from "./rules.ts";
 import type { FolderIcon, Note, NoteAsset, NoteFolder, NoteStatus, NotesLayout } from "./types.ts";
@@ -99,7 +100,7 @@ export class NotesSheet {
   private listToggle!: HTMLButtonElement;
   private headBadgeEl!: HTMLElement;
   private headCountEl!: HTMLElement;
-  private gsearchEl!: HTMLInputElement;
+  private noteSearch!: NoteSearchController;
   private crumbBtn!: HTMLButtonElement;
   private statusBtn!: HTMLButtonElement;
   private pinBtn!: HTMLButtonElement;
@@ -115,6 +116,8 @@ export class NotesSheet {
   private attachEl!: HTMLElement;
   private docTopEl!: HTMLElement;
   private docFixedEl!: HTMLElement;
+  private scrollEl!: HTMLElement;
+  private searchHintEl!: HTMLElement;
   private docInnerEl!: HTMLElement;
   private docActionsEl!: HTMLElement;
   private emptyEl!: HTMLElement;
@@ -179,8 +182,26 @@ export class NotesSheet {
     const sheet = el("div", "sheet notes-sheet");
     sheet.dataset.geom = "notes";
     this.sheetEl = sheet;
-    const head = this.buildHead();
     this.buildConsole();
+    this.noteSearch = new NoteSearchController({
+      bodyEl: () => this.bodyHost,
+      scrollEl: () => this.scrollEl,
+      hintEl: () => this.searchHintEl,
+      getQuery: () => this.gq,
+      setQuery: (q) => {
+        this.gq = q;
+      },
+      currentNoteId: () => this.editing?.note.id ?? null,
+      currentNoteMeta: () =>
+        this.editing ? { title: this.editing.note.title ?? "", tags: this.editing.note.tags ?? [] } : null,
+      findNote: (id) => this.host.notes().find((n) => n.id === id),
+      loadNote: (n) => this.load(n as Note | null),
+      filteredNotes: () => this.filtered(),
+      ensureListOpen: () => this.ensureListOpenForSearch(),
+      repaint: () => this.paintAll(),
+      closeSheet: () => this.close(),
+    });
+    const head = this.buildHead();
     this.failPanel = new FailPanel({
       send: (msg) => this.host.send(msg),
       handoff: (anchor, text) => this.handoffMenu(anchor, text),
@@ -210,75 +231,25 @@ export class NotesSheet {
   }
 
   private buildHead(): HTMLElement {
-    const head = el("div", "sheet-head notes-head");
-    const listToggle = el("button", "icon-btn notes-list-toggle");
-    listToggle.type = "button";
-    listToggle.append(icon("sidebar", { size: 15 }));
-    listToggle.setAttribute("aria-controls", "notes-list");
-    listToggle.onclick = () => {
-      this.layout.list = this.layout.list === "closed" ? "open" : "closed";
-      writeLayout(this.layout);
-      this.applyLayout();
-    };
-    this.listToggle = listToggle;
-
-    const title = el("div", "notes-head-title");
-    title.append(icon("notebook", { size: 15 }), el("span", "", tr("笔记")));
-    this.headBadgeEl = el("span", "notes-head-badge", "");
-    this.headCountEl = el("span", "notes-head-sub", "");
-
-    const searchWrap = el("div", "notes-head-search-wrap");
-    searchWrap.append(icon("search", { size: 13 }));
-    const gsearch = el("input", "notes-head-search");
-    gsearch.type = "search";
-    gsearch.placeholder = tr("搜全部笔记、正文或 #标签");
-    gsearch.setAttribute("aria-label", gsearch.placeholder);
-    gsearch.oninput = () => {
-      this.gq = gsearch.value.trim();
-      if (this.gq && this.layout.list === "closed") {
-        this.layout.list = "open";
+    const bar = buildNotesHeadBar({
+      searchWrap: this.noteSearch.box.wrap,
+      onToggleList: () => {
+        this.layout.list = this.layout.list === "closed" ? "open" : "closed";
+        writeLayout(this.layout);
         this.applyLayout();
-      }
-      this.paintAll();
-    };
-    searchWrap.append(gsearch);
-    this.gsearchEl = gsearch;
-
-    const split = el("div", "nc-new-split");
-    const nb = el("button", "btn primary nc-new-main");
-    nb.type = "button";
-    nb.append(icon("plus", { size: 13 }), el("span", "", tr("新建笔记")));
-    nb.onclick = () => this.newNote();
-    const caret = el("button", "btn primary nc-new-caret");
-    caret.type = "button";
-    caret.title = tr("从模板新建");
-    caret.append(icon("chevron", { size: 12 }));
-    caret.onclick = () => templateMenu(caret, (tpl) => this.newNote(tpl));
-    split.append(nb, caret);
-
-    const maxBtn = makeMaxButton(() => this.toggleMax());
-    this.maxBtn = maxBtn;
-
-    const closeBtn = el("button", "icon-btn");
-    closeBtn.type = "button";
-    closeBtn.title = tr("关闭");
-    closeBtn.setAttribute("aria-label", tr("关闭"));
-    closeBtn.append(icon("close", { size: 15 }));
-    closeBtn.onclick = () => this.close();
-
-    head.append(
-      listToggle,
-      title,
-      this.headBadgeEl,
-      this.headCountEl,
-      el("div", "grow"),
-      searchWrap,
-      split,
-      maxBtn,
-      closeBtn,
-    );
-    wireMaxDblclick(head, () => this.toggleMax());
-    return head;
+      },
+      onNew: () => this.newNote(),
+      onTemplate: (anchor) => templateMenu(anchor, (tpl) => this.newNote(tpl)),
+      onToggleMax: () => this.toggleMax(),
+      onClose: () => this.close(),
+      onMaxDblclick: (head) => wireMaxDblclick(head, () => this.toggleMax()),
+      makeMaxButton: (run) => makeMaxButton(run),
+    });
+    this.listToggle = bar.listToggle;
+    this.headBadgeEl = bar.badgeEl;
+    this.headCountEl = bar.countEl;
+    this.maxBtn = bar.maxBtn;
+    return bar.el;
   }
 
   private buildConsole(): void {
@@ -325,6 +296,8 @@ export class NotesSheet {
       onTitleEnter: () => this.bodyHost.focus(),
     });
     this.docFixedEl = panes.fixedEl;
+    this.searchHintEl = panes.searchHintEl;
+    this.scrollEl = panes.scrollEl;
     this.titleEl = panes.titleEl;
     this.toolbarEl = panes.toolbarEl;
     this.emptyEl = panes.emptyEl;
@@ -340,6 +313,7 @@ export class NotesSheet {
         if (!this.editing || this.isReadonly()) return;
         this.editing.note.body = this.editor?.html() ?? "";
         this.markDirty();
+        this.noteSearch.scheduleRefresh();
       },
       say: (text, bad) => this.say(text, bad),
       onFiles: (files) => void this.addFiles(files, true),
@@ -452,6 +426,7 @@ export class NotesSheet {
     this.flush();
     closeNoteMenus();
     this.editor?.destroy();
+    this.noteSearch.destroy();
     document.removeEventListener("keydown", this.onKey);
     this.dropEsc?.();
     retireOverlay(this.back);
@@ -461,8 +436,7 @@ export class NotesSheet {
   openNote(id: string): void {
     const hit = this.host.notes().find((n) => n.id === id);
     if (!hit) return;
-    this.gq = "";
-    this.gsearchEl.value = "";
+    this.noteSearch.reset();
     this.tagFilter = null;
     this.nav = hit.deletedAt ? "trash" : hit.archivedAt ? "archived" : `folder:${noteFolderId(hit)}`;
     this.load(hit);
@@ -617,8 +591,7 @@ export class NotesSheet {
       {
         selectNav: (key) => {
           this.flush();
-          this.gq = "";
-          this.gsearchEl.value = "";
+          this.noteSearch.reset();
           this.nav = key;
           if (key === "archived" || key === "trash") this.seg = "all";
           if (this.layout.nav === "rail") {
@@ -679,6 +652,7 @@ export class NotesSheet {
         this.load(hit);
         this.remember();
         this.paintAll();
+        this.noteSearch.afterManualSelect();
       },
       setSeg: (seg: NotesSeg) => {
         this.seg = seg;
@@ -825,15 +799,19 @@ export class NotesSheet {
 
   // ---------------------------------------------------------------- 编辑 / 保存 / 上传
 
+  private ensureListOpenForSearch(): void {
+    if (!this.gq || this.layout.list !== "closed") return;
+    this.layout.list = "open";
+    writeLayout(this.layout);
+    this.applyLayout();
+  }
+
   private load(note: Note | null): void {
-    if (!note) {
-      this.editing = null;
-      this.editor?.setHtml("");
-      return;
-    }
-    const body = note.body ? textToRich(note.body) : "";
-    this.editing = { note: { ...note, body }, dirty: false, pendingShots: [] };
+    this.flush();
+    const body = note?.body ? textToRich(note.body) : "";
+    this.editing = note ? { note: { ...note, body }, dirty: false, pendingShots: [] } : null;
     this.editor?.setHtml(body);
+    this.noteSearch?.afterLoad();
   }
 
   private newNote(tpl?: NoteTemplate): void {
@@ -863,6 +841,7 @@ export class NotesSheet {
     };
     if (this.nav === "archived" || this.nav === "trash" || this.nav === "failures") this.nav = "all";
     this.editor?.setHtml(body);
+    this.noteSearch.afterLoad();
     this.paintAll();
     if (tpl?.title) this.save();
     setTimeout(() => this.titleEl.focus(), 0);
@@ -1150,13 +1129,7 @@ export class NotesSheet {
 
   private onEscape(): void {
     if (closeNoteMenus()) return;
-    if (this.gq) {
-      this.gq = "";
-      this.gsearchEl.value = "";
-      this.paintAll();
-      return;
-    }
-    this.close();
+    this.noteSearch.clearSearchOr(() => this.close());
   }
 
   private say(text: string, bad = false): void {

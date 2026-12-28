@@ -11,6 +11,7 @@ export interface DocPanes {
   fixedEl: HTMLElement;
   titleEl: HTMLInputElement;
   toolbarEl: HTMLElement;
+  searchHintEl: HTMLElement;
   scrollEl: HTMLElement;
   emptyEl: HTMLElement;
   bodyHost: HTMLElement;
@@ -48,7 +49,9 @@ export function buildDocPanes(h: DocPanesHandlers): DocPanes {
     }
   };
   const toolbarEl = el("div", "nc-toolbar");
-  fixedInner.append(titleEl, toolbarEl);
+  const searchHintEl = el("div", "nc-search-hint");
+  searchHintEl.hidden = true;
+  fixedInner.append(titleEl, toolbarEl, searchHintEl);
   fixedEl.append(fixedInner);
 
   // 滚动区：只有正文与附件区滚动。
@@ -61,5 +64,5 @@ export function buildDocPanes(h: DocPanesHandlers): DocPanes {
   innerEl.append(bodyHost, attachEl);
   scrollEl.append(emptyEl, innerEl);
 
-  return { fixedEl, titleEl, toolbarEl, scrollEl, emptyEl, bodyHost, attachEl, innerEl };
+  return { fixedEl, titleEl, toolbarEl, searchHintEl, scrollEl, emptyEl, bodyHost, attachEl, innerEl };
 }
