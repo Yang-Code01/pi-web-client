@@ -100,18 +100,77 @@ export function noteTodoCount(note: Partial<Note>): { done: number; total: numbe
   return { done: note.todoDone ?? 0, total: note.todoTotal ?? 0 };
 }
 
-export function matchesSearch(note: Note, rawQ: string): boolean {
-  const q = rawQ.trim().toLowerCase();
-  if (!q) return true;
-  if (q.startsWith("#")) {
-    const want = q.slice(1);
-    return (note.tags ?? []).some((t) => t.toLowerCase().includes(want));
+/** 搜索查询解析：空串 / #标签子串 / 空格分隔的多个小写关键词（OR）。 */
+export type NoteQuery = { kind: "empty" } | { kind: "tag"; tagNeedle: string } | { kind: "terms"; terms: string[] };
+
+export interface TextSpan {
+  start: number;
+  end: number;
+}
+
+export function parseNoteQuery(rawQ: string): NoteQuery {
+  const q = rawQ.trim();
+  if (!q) return { kind: "empty" };
+  if (q.startsWith("#")) return { kind: "tag", tagNeedle: q.slice(1).toLowerCase() };
+  const terms = Array.from(new Set(q.toLowerCase().split(/\s+/).filter(Boolean)));
+  return terms.length ? { kind: "terms", terms } : { kind: "empty" };
+}
+
+/**
+ * 在 text 中找出 terms 的所有出现区间（不区分大小写），去重叠：
+ * 起点早的优先；同一起点长词优先。返回按起点升序的互不重叠区间。
+ */
+export function findTermRanges(text: string, terms: readonly string[]): TextSpan[] {
+  const low = text.toLowerCase();
+  const all: TextSpan[] = [];
+  for (const term of terms) {
+    if (!term) continue;
+    let at = 0;
+    for (;;) {
+      const idx = low.indexOf(term, at);
+      if (idx < 0) break;
+      all.push({ start: idx, end: idx + term.length });
+      at = idx + term.length;
+    }
   }
-  return (
-    note.title.toLowerCase().includes(q) ||
-    (note.tags ?? []).some((t) => t.toLowerCase().includes(q)) ||
-    noteSummary(note).toLowerCase().includes(q)
+  all.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
+  const out: TextSpan[] = [];
+  for (const span of all) {
+    const prev = out.at(-1);
+    if (prev && span.start < prev.end) continue;
+    out.push(span);
+  }
+  return out;
+}
+
+export function matchesSearch(note: Note, rawQ: string): boolean {
+  const query = parseNoteQuery(rawQ);
+  if (query.kind === "empty") return true;
+  const tags = (note.tags ?? []).map((t) => t.toLowerCase());
+  if (query.kind === "tag") return tags.some((t) => t.includes(query.tagNeedle));
+  const summary = noteSummary(note).toLowerCase();
+  const title = note.title.toLowerCase();
+  return query.terms.some(
+    (term) => title.includes(term) || summary.includes(term) || tags.some((t) => t.includes(term)),
   );
+}
+
+/** 中栏摘要：正文有命中时围绕最靠前的命中词截取上下文（带省略号），否则取正文开头。 */
+export function noteSearchExcerpt(note: Partial<Note>, rawQ: string, maxLen = 100): string {
+  const text = noteSummary(note) || (note.excerpt ?? "");
+  if (!text) return "";
+  const query = parseNoteQuery(rawQ);
+  if (query.kind !== "terms") return text.slice(0, maxLen);
+  const low = text.toLowerCase();
+  let firstIdx = -1;
+  for (const term of query.terms) {
+    const idx = low.indexOf(term);
+    if (idx >= 0 && (firstIdx < 0 || idx < firstIdx)) firstIdx = idx;
+  }
+  if (firstIdx < 30) return text.slice(0, maxLen);
+  const start = Math.max(0, firstIdx - 28);
+  const end = Math.min(text.length, start + maxLen);
+  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }
 
 export interface FilterInput {

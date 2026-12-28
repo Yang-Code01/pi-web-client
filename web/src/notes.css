@@ -90,10 +90,13 @@
 }
 .notes-head-search-wrap {
   position: relative;
-  flex: 0 1 280px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
   min-width: 140px;
 }
-.notes-head-search-wrap .ico {
+.notes-head-search-wrap > .ico {
   position: absolute;
   left: 8px;
   top: 50%;
@@ -103,6 +106,9 @@
 }
 .notes-head-search {
   width: 100%;
+  max-width: 220px;
+  flex: 1 1 180px;
+  min-width: 110px;
   height: 28px;
   padding: 0 10px 0 28px;
   border-radius: 8px;
@@ -120,6 +126,62 @@
 .notes-head-search:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-dim);
+}
+.nc-search-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  border-radius: 6px;
+  border: 0.5px solid var(--line);
+  background: var(--sunken);
+  padding: 2px;
+}
+.nc-search-nav[hidden] {
+  display: none;
+}
+.nc-search-count {
+  min-width: 34px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.nc-search-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.nc-search-step:hover:not(:disabled) {
+  background: var(--mac-fill);
+}
+.nc-search-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.nc-search-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--warn);
+}
+.nc-search-hint[hidden] {
+  display: none;
+}
+/* 正文搜索高亮层（CSS Custom Highlight API，不改 contenteditable DOM） */
+::highlight(note-search) {
+  background-color: var(--warn-bg);
+  color: var(--warn);
+}
+::highlight(note-search-current) {
+  background-color: var(--accent);
+  color: var(--accent-ink);
 }
 .nc-new-split {
   display: inline-flex;

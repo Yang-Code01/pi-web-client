@@ -7828,4 +7828,8 @@ export const en: Dict = {
   引用到输入框: "Quote to input",
   后退: "Back",
   前进: "Forward",
+  "上一处匹配（Shift+Enter）": "Previous match (Shift+Enter)",
+  "下一处匹配（Enter）": "Next match (Enter)",
+  "标签搜索：仅匹配标签": "Tag search: matches tags only",
+  "本篇正文无命中（命中的是标题或标签）": "No match in note body (matched title or tag)",
 };
