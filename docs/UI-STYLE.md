@@ -467,6 +467,15 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 }
 ```
 
+### 8.9 搜索结果命中步进器（笔记顶栏搜索框右侧，#1161）
+
+与 `.nc-search-nav` / `.nc-search-step` / `.nc-search-count` 配套，显示 `n/m` 计数与上一处 / 下一处小图标按钮（图标尺寸只用 14px）：
+
+- 外框：`border-radius: 6px`、`border: 0.5px solid var(--line)`、`background: var(--sunken)`、`padding: 2px`、内部 `gap: 2px`。
+- 计数文字：`font-size: 11px`、`color: var(--faint)`、`font-variant-numeric: tabular-nums`。
+- 步进按钮：22×22 方形点击区、`border-radius: 4px`、透明底、`color: var(--text)`，hover 只改 `background: var(--mac-fill)`（不位移不放大），禁用态 `opacity: 0.35`。
+- 当前正文命中用 CSS Custom Highlight API 的 `::highlight(note-search-current)` 实底 `--accent` + `--accent-ink` 字（选区同类小面积高亮例外，与 `::selection` 同款），其余命中 `::highlight(note-search)` 用 `--warn-bg` / `--warn`；配套提示条 `.nc-search-hint` 用 `font-size: 12px` + `var(--warn)`。
+
 ---
 
 ## 9. 反例对照

@@ -8,10 +8,12 @@ import { tr } from "../i18n/index.ts";
 import type { Note, NoteFolder } from "../types.ts";
 import {
   findFolder,
+  findTermRanges,
   formatShortTime,
   noteFolderId,
-  noteSummary,
+  noteSearchExcerpt,
   noteTodoCount,
+  parseNoteQuery,
   statusLabel,
   type NotesDensity,
   type NotesNavKey,
@@ -40,20 +42,21 @@ export interface ListActions {
 }
 
 function appendHighlighted(target: HTMLElement, text: string, query: string): void {
-  const q = query.trim();
-  if (!q || q.startsWith("#")) {
+  const q = parseNoteQuery(query);
+  if (q.kind !== "terms") {
     target.textContent = text;
     return;
   }
-  const low = text.toLowerCase();
-  const needle = q.toLowerCase();
+  const spans = findTermRanges(text, q.terms);
+  if (!spans.length) {
+    target.textContent = text;
+    return;
+  }
   let at = 0;
-  for (;;) {
-    const idx = low.indexOf(needle, at);
-    if (idx < 0) break;
-    if (idx > at) target.append(document.createTextNode(text.slice(at, idx)));
-    target.append(el("mark", "nc-hl", text.slice(idx, idx + needle.length)));
-    at = idx + needle.length;
+  for (const span of spans) {
+    if (span.start > at) target.append(document.createTextNode(text.slice(at, span.start)));
+    target.append(el("mark", "nc-hl", text.slice(span.start, span.end)));
+    at = span.end;
   }
   if (at < text.length) target.append(document.createTextNode(text.slice(at)));
 }
@@ -157,7 +160,7 @@ function makeRow(n: Note, state: ListRenderState, actions: ListActions): HTMLEle
 
   if (state.density !== "compact") {
     const ex = el("div", "nc-row-excerpt");
-    appendHighlighted(ex, (noteSummary(n) || (n.excerpt ?? "")).slice(0, 100) || tr("（空白笔记）"), state.query);
+    appendHighlighted(ex, noteSearchExcerpt(n, state.query) || tr("（空白笔记）"), state.query);
     row.append(ex);
   }
   row.append(makeRowMeta(n, state), makeRowActs(n, actions));
