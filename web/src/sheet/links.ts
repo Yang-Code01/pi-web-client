@@ -11,6 +11,7 @@
  * 表名里可能有空格和单引号（Excel 用连续两个单引号转义），整条链接也可能被百分号
  * 转义过。这里只做纯字符串解析，不碰 DOM，方便单测。
  */
+import { resolveFrom } from "../preview-paths.ts";
 
 /** 一条能落到网格上的页内链接；`sheet` 为 null 表示当前表 / 命名区域没解析出来。 */
 export interface SheetLink {
@@ -102,4 +103,53 @@ export function matchSheetName(sheets: { name: string }[], wanted: string): stri
   if (exact) return exact.name;
   const lc = wanted.toLocaleLowerCase();
   return sheets.find((s) => s.name.toLocaleLowerCase() === lc)?.name ?? null;
+}
+
+/** 一条超链接该去哪儿：外链 / 本机文件 / 页内跳转 / 认不出。 */
+export type Hyperlink =
+  { kind: "url"; url: string } | { kind: "file"; path: string } | { kind: "sheet"; link: SheetLink } | { kind: "none" };
+
+/** `file:` 地址 → 本机路径；不是 file: 返回 null。 */
+export function fileUriToPath(raw: string): string | null {
+  const s = raw.trim();
+  if (!/^file:/i.test(s)) return null;
+  const rest = s.slice(5);
+  // file:///C:/a%20b.mp4 → C:/a b.mp4；file://localhost/… 同；file://server/share → \\server\share
+  const m = /^\/\/([^/]*)?(\/.*)?$/.exec(rest);
+  const host = m ? (m[1] ?? "") : "";
+  const pathPart = m ? (m[2] ?? "/") : rest.startsWith("/") ? rest : `/${rest}`;
+  let decoded = pathPart;
+  try {
+    decoded = decodeURIComponent(pathPart);
+  } catch {
+    /* 非法转义就按原文用 */
+  }
+  if (host && host.toLowerCase() !== "localhost") return `\\\\${host}${decoded.replace(/\//g, "\\")}`;
+  // /C:/dir/a.mp4 → C:/dir/a.mp4（Windows 盘符）；其余就是 POSIX 路径。
+  const drive = /^\/([A-Za-z]:[\\/].*)$/.exec(decoded)?.[1];
+  return drive ?? decoded;
+}
+
+function isDrivePath(s: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\");
+}
+
+/**
+ * 把一条超链接归到四类里：网页 / 邮件等外链、本机文件（相对文档目录、绝对路径或 `file:`）、
+ * 页内 `#表!A1`、认不出。相对路径按 xlsx 所在目录解析（和 Excel / markdown 预览一个口径）。
+ * 没有 docAbs 时相对路径解析不了，当认不出处理。
+ */
+export function parseHyperlink(raw: string, docAbs: string): Hyperlink {
+  const s = raw.trim();
+  if (!s) return { kind: "none" };
+  if (!isExternalLink(s)) {
+    const link = parseSheetLink(s);
+    if (link) return { kind: "sheet", link };
+  }
+  const viaUri = fileUriToPath(s);
+  if (viaUri) return { kind: "file", path: viaUri };
+  if (isDrivePath(s)) return { kind: "file", path: s };
+  if (isExternalLink(s)) return { kind: "url", url: s };
+  if (!docAbs) return { kind: "none" };
+  return { kind: "file", path: resolveFrom(docAbs, s) };
 }

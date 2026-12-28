@@ -12,7 +12,7 @@ import { clearGeom, loadGeom, saveDockGeom } from "../dialoggeom.ts";
 import { SheetGrid, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, type SheetGridState } from "./grid.ts";
 import { Ribbon } from "./ribbon.ts";
 import { SheetPage } from "./page.ts";
-import { isExternalLink, matchSheetName, parseSheetLink } from "./links.ts";
+import { followSheetLink } from "./link-action.ts";
 
 const SPLIT_KEY = "pi.sheetSplit";
 const MIN_W = 420;
@@ -133,7 +133,6 @@ export class SheetDialog {
   private ro: ResizeObserver | null = null;
   /** #432：编辑模式的开关、脏计数、保存按钮。 */
   private editOn = false;
-  private dirty = 0;
   private editBtn: HTMLButtonElement | null = null;
   private gridSave: HTMLButtonElement | null = null;
   /** #438：页内链接跳失败时底栏那条提示的定时器。 */
@@ -531,7 +530,6 @@ export class SheetDialog {
 
   /** 有改动才亮「保存」；数字挂在按钮上，用户一眼能看到改了几格。 */
   private setDirty(n: number): void {
-    this.dirty = n;
     const btn = this.gridSave;
     if (!btn) return;
     btn.hidden = n === 0;
@@ -683,30 +681,19 @@ export class SheetDialog {
     await this.grid.setSheet(name);
   }
 
-  /** #438：点超链接。外链交给浏览器，页内 `#表!A1` 切表并跳过去。 */
+  /** #438：点超链接。外链、本机文件、页内 `#表!A1` 的去处在 `link-action.ts`。 */
   private async followLink(lnk: string): Promise<void> {
-    if (isExternalLink(lnk)) {
-      window.open(lnk, "_blank", "noopener");
-      return;
-    }
-    const target = parseSheetLink(lnk);
-    if (!target) {
-      this.flashLink(tr("这个超链接指向的位置打不开"));
-      return;
-    }
-    const from = this.grid?.activeSheet ?? this.meta?.name ?? "";
-    const dest = target.sheet ? matchSheetName(this.sheets, target.sheet) : from;
-    if (!dest) {
-      this.flashLink(tr("找不到工作表「{p1}」", { p1: target.sheet ?? "" }));
-      return;
-    }
-    if (dest !== from) {
-      await this.pickSheet(dest);
-      // 有未保存改动会被 pickSheet 挡住，或者目标表太大只给清单：这时别跳一半。
-      if (!this.grid || this.grid.activeSheet !== dest) return;
-    }
-    this.grid?.jumpTo(target.ref);
-    this.grid?.focusView();
+    await followSheetLink(lnk, {
+      docAbs: this.opts.path,
+      sheets: this.sheets,
+      activeSheet: this.grid?.activeSheet ?? this.meta?.name ?? "",
+      root: this.root,
+      pickSheet: (name) => this.pickSheet(name),
+      arrived: (name) => !!this.grid && this.grid.activeSheet === name,
+      jump: (ref) => this.grid?.jumpTo(ref),
+      focus: () => this.grid?.focusView(),
+      flash: (text) => this.flashLink(text),
+    });
   }
 
   /** 底栏闪一条链接提示；几秒后回到「这张表是什么样」的原内容。 */
