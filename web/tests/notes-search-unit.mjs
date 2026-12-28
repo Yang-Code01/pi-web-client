@@ -74,6 +74,8 @@ test("findTermRanges：相邻区间各自保留、重叠区间长词优先且同
     { start: 1, end: 2 },
     { start: 2, end: 3 },
   ]);
+  // 命中扩长字符内部的子串：必须映射为完整原字符 [0,1)，不能产生 start===end 的零长度区间
+  assert.deepEqual(findTermRanges("İabc", ["i"]), [{ start: 0, end: 1 }]);
 });
 
 test("noteSearchExcerpt：命中在正文深处时围绕首个命中截取并带省略号，上下文里能搜到全部词", () => {
@@ -103,4 +105,9 @@ test("noteSearchExcerpt：命中靠近开头、只在标题/标签命中、tag �
   assert.ok(noteSearchExcerpt(n, "脚本", 100).startsWith("这是一段"));
   assert.ok(noteSearchExcerpt(n, "#调研", 100).startsWith("这是一段"));
   assert.equal(noteSearchExcerpt(note({ body: "" }), "陈"), "");
+  // 前缀含扩长字符 İ 且首命中超过 30 字时，裁剪起点仍落在原串坐标、能完整截到命中词
+  const padded = note({ body: `<p>İ${"常规前置说明文字填充段落".repeat(4)}关键词命中在此</p>` });
+  const ex = noteSearchExcerpt(padded, "关键词");
+  assert.ok(ex.includes("关键词命中在此"), `摘要必须包含完整命中词：${ex}`);
+  assert.ok(ex.startsWith("…"));
 });

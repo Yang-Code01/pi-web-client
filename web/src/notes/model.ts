@@ -121,13 +121,14 @@ export function parseNoteQuery(rawQ: string): NoteQuery {
  * 起点早的优先；同一起点长词优先。返回按起点升序的互不重叠区间。
  */
 export function findTermRanges(text: string, terms: readonly string[]): TextSpan[] {
-  // 某些字符（如 İ → i̇）小写化后长度会变，建「小写串下标 → 原串码元下标」映射，避免区间切偏或越界。
+  // 某些字符（如 İ → i̇）小写化后长度会变，建「小写串下标 → 原串码元边界」映射：
+  // 片段首码元映射原串起点 i，其余展开码元映射 i+1（原字符末尾边界），保证任何非空匹配区间 end > start。
   let low = "";
   const map: number[] = [];
   for (let i = 0; i < text.length; i++) {
     const piece = text[i].toLowerCase();
     low += piece;
-    map.push(...Array.from(piece, () => i));
+    for (let k = 0; k < piece.length; k++) map.push(k === 0 ? i : i + 1);
   }
   map.push(text.length);
   const all: TextSpan[] = [];
@@ -170,13 +171,9 @@ export function noteSearchExcerpt(note: Partial<Note>, rawQ: string, maxLen = 10
   if (!text) return "";
   const query = parseNoteQuery(rawQ);
   if (query.kind !== "terms") return text.slice(0, maxLen);
-  const low = text.toLowerCase();
-  let firstIdx = -1;
-  for (const term of query.terms) {
-    const idx = low.indexOf(term);
-    if (idx >= 0 && (firstIdx < 0 || idx < firstIdx)) firstIdx = idx;
-  }
-  if (firstIdx < 30) return text.slice(0, maxLen);
+  const first = findTermRanges(text, query.terms)[0];
+  const firstIdx = first?.start ?? -1;
+  if (firstIdx < 0 || firstIdx < 30) return text.slice(0, maxLen);
   const start = Math.max(0, firstIdx - 28);
   const end = Math.min(text.length, start + maxLen);
   return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
