@@ -2,7 +2,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { fileNameOf, joinPath } from "./paths.ts";
-import { createWslSwitch, syncWslSwitch } from "./wsl-state.ts";
+import { createWslSwitch, startWithoutDisabledWsl, syncWslSwitch, visibleRecent } from "./wsl-state.ts";
 import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
@@ -203,7 +203,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     nav.append(computer);
 
     // 「最近」是这一栏的开关，不是目录：点它折起 / 展开下面那串目录。
-    const recentHead = navItem({ icon: "clock", label: tr("最近"), count: recent.length });
+    const usable = visibleRecent(recent);
+    const recentHead = navItem({ icon: "clock", label: tr("最近"), count: usable.length });
     recentHead.title = recentOpen ? tr("折起最近打开过的目录") : tr("展开最近打开过的目录");
     recentHead.onclick = () => {
       recentOpen = !recentOpen;
@@ -212,14 +213,14 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     nav.append(recentHead);
 
     if (recentOpen) {
-      const others = recent.filter((p) => p !== current).slice(0, 5);
+      const others = usable.filter((p) => p !== current).slice(0, 5);
       for (const path of others) {
         const item = navItem({ icon: "folder", label: fileNameOf(path), title: path, sub: true });
         item.onclick = () => void picker?.go(path);
         nav.append(item);
       }
       if (!others.length)
-        nav.append(el("div", "fc-nav-empty", recent.length ? tr("就是当前目录") : tr("还没进过别的目录")));
+        nav.append(el("div", "fc-nav-empty", usable.length ? tr("就是当前目录") : tr("还没进过别的目录")));
     }
 
     if (current && state?.dirs.length) {
@@ -354,12 +355,14 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
   wslSwitch.hidden = true;
   actionGroup.append(...(dialog ? [device] : []), wslSwitch, ...(opts.head ?? []), refresh);
 
+  // #1169：WSL 开关关着时，记着的 WSL 路径（上次浏览 / 附件弹层记忆）不能静默落回去，退回「此电脑」。
+  const start = startWithoutDisabledWsl(opts.start);
   picker = mountDirPicker(pane, {
     wsl: true,
     // pane 壳里跳转框与筛选框并排，行内是四列表格；表格滚动区自己带表头。
     layout: "console",
     tableView: true,
-    start: opts.start,
+    start,
     files: true,
     fallback: true,
     pathBox: true,

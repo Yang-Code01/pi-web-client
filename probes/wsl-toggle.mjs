@@ -581,6 +581,111 @@ try {
   must(Array.isArray(newRec.body.wslDistros) === false, "新会话的目录请求没带 wsl=1、响应也没有 wslDistros");
   log("6 new session hides WSL ok");
 
+  // ── 7. 关开关回退（#1169）：停在 WSL 路径时关开关 → 自动回「此电脑」；关着时最近不列 / 不跳进 WSL；
+  //    记住的 WSL 起始目录（浏览页 pi.fsDir / 附件弹层记忆）在关着时不静默落回去
+  await page.reload({ waitUntil: "networkidle" });
+  await openSession();
+  const m7 = dirLog.length;
+  await page.locator('.topbar [data-act="files"]').click();
+  await page.locator(".viewer-browse .dirpicker").waitFor({ timeout: 10000 });
+  await waitDir((r) => r.body && r.body.path === path.join(WORK), "file manager at cwd before switch off", m7);
+  await page.locator(".viewer-browse .crumb.root").first().click();
+  await waitDir((r) => r.url.includes("wsl=1") && r.body.path === "", "root with wsl on", m7);
+  await until(
+    async () => (await page.locator(".viewer-browse .wsl-row").count()) === 2,
+    8000,
+    "wsl rows before switch off",
+  );
+  const m7Enter = dirLog.length;
+  const enter7 = waitDir((r) => r.body && r.body.path === "wsl://Ubuntu-24.04/", "enter wsl root 7", m7Enter);
+  await page.locator(".viewer-browse .wsl-row", { hasText: "Ubuntu-24.04" }).click();
+  await enter7;
+  await sleep(200);
+  await clickDirRow(".viewer-browse", "home", "wsl://Ubuntu-24.04/home");
+  await clickDirRow(".viewer-browse", "me", "wsl://Ubuntu-24.04/home/me");
+  await clickDirRow(".viewer-browse", "proj", "wsl://Ubuntu-24.04/home/me/proj");
+  // 回上一级（仍停在 WSL 路径里）：此时「最近」里能看到刚访问的 proj
+  const m7Up = dirLog.length;
+  const up7 = waitDir((r) => r.body && r.body.path === "wsl://Ubuntu-24.04/home/me", "up to me 7", m7Up);
+  await page.locator(".viewer-browse .fc-up").click();
+  await up7;
+  await sleep(250);
+  if ((await page.locator(".viewer-browse .fc-console.fc-rail").count()) === 0) {
+    await page.locator('.viewer .viewer-btn[title="全屏"]').click();
+  }
+  await until(
+    async () => (await page.locator(".viewer-browse .fc-console.fc-rail").count()) === 1,
+    6000,
+    "rail before switch off",
+  );
+  must(
+    (await page.locator('.viewer-browse .fc-nav .fc-sub[title="wsl://Ubuntu-24.04/home/me/proj"]').count()) >= 1 &&
+      (await page
+        .locator('.viewer-browse .fc-nav .fc-sub[title="wsl://Ubuntu-24.04/home/me/proj"]')
+        .first()
+        .isVisible()),
+    "开着时最近里有 WSL 项",
+  );
+  const mOff = dirLog.length;
+  const hitOff = waitDir((r) => r.body && r.body.path === "", "switch off back to computer", mOff);
+  await page.locator(".viewer-browse .wsl-switch").click();
+  const offRec = await hitOff;
+  await sleep(350);
+  ok(!offRec.url.includes("wsl=1"), "关开关回「此电脑」的请求不带 wsl=1");
+  const offCrumbs = await wslCrumbs();
+  ok(
+    offCrumbs.length === 1 && offCrumbs[0]?.root === true,
+    `关开关后自动回到「此电脑」（${offCrumbs.map((x) => x.text).join("/")}）`,
+  );
+  must((await page.locator(".viewer-browse .wsl-row").count()) === 0, "关开关后此电脑没有 WSL 发行版行");
+  must(
+    (await page.locator('.viewer-browse .fc-nav .fc-sub[title^="wsl://"]').count()) === 0,
+    "关着时「最近」不再列出 wsl:// 目录",
+  );
+  ok((await page.evaluate(() => localStorage.getItem("pi.web.wsl"))) === "0", "开关状态落进 localStorage 为关");
+  log("7a switch off from WSL falls back to computer ok");
+
+  // 7b. 记住的 WSL 起始目录（文件管理器 pi.fsDir）在开关关着时不静默进入
+  await page.reload({ waitUntil: "networkidle" });
+  await openSession();
+  const savedFsDir = (await page.evaluate(() => localStorage.getItem("pi.fsDir"))) ?? "";
+  ok(savedFsDir.startsWith("wsl://"), `pi.fsDir 记着 WSL 目录（${savedFsDir}）`);
+  const m7b = dirLog.length;
+  await page.locator('.topbar [data-act="files"]').click();
+  await page.locator(".viewer-browse .dirpicker").waitFor({ timeout: 10000 });
+  const first7b = await waitDir(
+    (r) => r.body && r.body.path === "",
+    "remembered wsl start falls back to computer",
+    m7b,
+  );
+  await sleep(400);
+  ok(!first7b.url.includes("wsl=1"), "回退后的根请求不带 wsl=1");
+  ok(!dirLog.slice(m7b).some((r) => r.url.includes("path=wsl")), "开关关着时不请求记住的 WSL 路径");
+  const c7b = await wslCrumbs();
+  ok(
+    c7b.length === 1 && c7b[0]?.root === true,
+    `重开文件管理器没落进已关闭的 WSL（${c7b.map((x) => x.text).join("/")}）`,
+  );
+  log("7b remembered wsl start falls back ok");
+
+  // 7c. 附件弹层记住的 WSL 目录在开关关着时也不静默进入（回退到会话 cwd）
+  await page.reload({ waitUntil: "networkidle" });
+  await openSession();
+  const savedAttachDir = (await page.evaluate(() => localStorage.getItem("pi.attachDir:zz-wsl-toggle"))) ?? "";
+  ok(savedAttachDir.startsWith("wsl://"), `附件弹层记忆记着 WSL 目录（${savedAttachDir}）`);
+  const m7c = dirLog.length;
+  await page.locator(".hint-tools button", { hasText: "文件" }).click();
+  await page.locator(".fc-back .dirpicker").waitFor({ timeout: 10000 });
+  await waitDir((r) => r.body && r.body.path === path.join(WORK), "dialog falls back to cwd", m7c);
+  await sleep(400);
+  ok(!dirLog.slice(m7c).some((r) => r.url.includes("path=wsl")), "附件弹层重开时不请求记住的 WSL 路径");
+  const d7 = await page.$$eval(".fc-back .dir-path .crumb", (els) => els.map((e) => (e.textContent ?? "").trim()));
+  ok(d7.length >= 2, `附件弹层回退到会话工作目录（${d7.join("/")}）`);
+  must((await page.locator('.fc-back .fc-nav .fc-sub[title^="wsl://"]').count()) === 0, "附件弹层「最近」不列 wsl://");
+  await page.locator(".fc-back .sys-head button", { hasText: "关闭" }).click();
+  await until(async () => (await page.locator(".fc-back").count()) === 0, 6000, "dialog closed 7c");
+  log("7c remembered attach dir falls back ok");
+
   ok(pageErrors.length === 0, `页面没有未捕获的错误（${JSON.stringify(pageErrors)}）`);
 } catch (err) {
   console.error("FAIL:", err?.message ?? err);

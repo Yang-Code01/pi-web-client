@@ -71,9 +71,11 @@ node probes/term-dialog.mjs                                           # 终端�
 node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
 node bridge/tests/wsl-dirs.mjs                                        # WSL 虚拟路径 / 发行版发现 / 逐层浏览（#1165 / #1166）：PI_WSL_* 测试缝、docker-* 过滤、根与多级目录、分页 / 筛选 / 排序、sub 忽略、$ 不过滤、错误语义（需 build:bridge）
 node bridge/tests/wsl-io.mjs                                          # WSL 读写出口（#1168）：预览 / raw（md / html 相对资源 / 图片 / 代码 / xlsx 表格端点）、保存写回 fixture、409 冲突与另存副本、二进制下载、reveal / open 翻译、/api/image、WS mkdir / mkfile（需 build:bridge）
-node probes/wsl-toggle.mjs                                            # WSL 开关与浏览（#1165 / #1166）：默认关 → 开 → 分组与进入根、逐层进入 / 上一级 / 面包屑、递归搜索不可用、最近目录跳回、附件弹层复用、新会话入口不显示（需 build）
+node bridge/tests/wsl-edge.mjs                                        # WSL 边界收尾（#1169）：符号链接判类走 wsl.exe 兜底（分页 / 老列表 / /api/stat，一次列表一个子进程、无链接不 spawn）、缺 wsl.exe / 无发行版时 200 降级、Everything 索引根不扫 WSL（需 build:bridge）
+node probes/wsl-toggle.mjs                                            # WSL 开关与浏览（#1165 / #1166 / #1169）：默认关 → 开 → 分组与进入根、逐层进入 / 上一级 / 面包屑、递归搜索不可用、最近目录跳回、附件弹层复用、新会话入口不显示、关开关回此电脑与最近 / 记忆不再进 WSL（需 build）
 node probes/wsl-quote.mjs                                             # WSL 引用 / 复制路径 / 跳转框（#1167）：引用与复制路径为 UNC（含预览头部）、粘 UNC / wsl:// 自动归一进入、关开关提示条 +「打开并进入」、不存在 WSL 路径报与 Windows 一致（需 build）
 node probes/wsl-io.mjs                                               # WSL 读写出口（#1168）：WSL 目录里点文件预览（md / html 相对 css / 图片 / 代码 / xlsx）、编辑 Ctrl+S 写回 fixture、冲突另存副本、二进制退路（下载 / 在文件夹中显示 / 用默认程序打开）、＋ 文件夹 / ＋ 文件停在原地高亮（需 build）
+node probes/wsl-degrade.mjs                                           # WSL 缺环境降级（#1169）：找不到 wsl.exe / 没有可用发行版时打开开关不出现分组、不报错，根请求 200 且 wslDistros 为空（需 build）
 node probes/viewer-split.mjs                                         # 预览面板宽度：拖到最窄关闭/全屏仍在屏内、拖到盖住聊天区自动全屏、退出全屏回默认宽度（D121）
 node probes/html-preview-loading.mjs                                 # html 预览加载占位：慢页 200ms 后可见、出画才摘、快页不闪、load 早出画晚不提前摘、≥4MB 靠宽限、iframe 内跳页重新挂（D597，桥的 openPreview/serveRaw + 真 Chromium）
 node probes/session-starting.mjs                                     # pi 正在启动：状态行说清楚、输入框禁用、起来后恢复（D122，桩桥 + 真 Chromium）

@@ -6,6 +6,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
+import { isWslPath } from "./paths.ts";
 
 export const WSL_ON_KEY = "pi.web.wsl";
 
@@ -23,6 +24,19 @@ export function setWslOn(on: boolean): void {
   } catch {
     // 隐私模式 / 沙箱里存不下：这一次照样生效，刷新后回到默认关。
   }
+}
+
+/** #1169：WSL 开关关着时，记着的 `wsl://` 目录不该被列进「最近」（列表过滤）。 */
+export function visibleRecent(paths: string[]): string[] {
+  return isWslOn() ? paths : paths.filter((p) => !isWslPath(p));
+}
+
+/**
+ * #1169：重开面板时记住的 WSL 起始目录（文件管理器 pi.fsDir / 附件弹层记忆）在开关关着时不静默进入，
+ * 退回「此电脑」；开着或不是 WSL 路径就原样返回。
+ */
+export function startWithoutDisabledWsl(start: string): string {
+  return !isWslOn() && isWslPath(start) ? "" : start;
 }
 
 /** 拨杆外观按当前 localStorage 状态重画：跳转框「打开并进入」直接改状态后用它同步。 */

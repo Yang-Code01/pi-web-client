@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { listFilesUnder } from "./filesearch.ts";
+import { probeWslLinks, probeWslLinksSync } from "./wsl-probe.ts";
 import { formatWslPath, listWslDistros, parseWslPath, wslParent, wslToHost } from "./wsl.ts";
 
 export type Volume = { root: string; total: number; free: number };
@@ -89,8 +90,23 @@ export function listDirs(raw: string, withFiles = false): Listing {
     const entries = fs
       .readdirSync(abs, { withFileTypes: true })
       .filter((d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name));
+    // #1169: WSL 目录里的符号链接（目标可能是 POSIX 绝对路径）经 UNC 的 stat 不跟随，
+    // 有链接时用一次 wsl.exe 批量判类；没有链接的目录不 spawn。
+    const links = w ? entries.filter((d) => d.isSymbolicLink()) : [];
+    const linkKinds =
+      w && links.length
+        ? probeWslLinksSync(
+            w.distro,
+            w.linuxPath,
+            links.map((d) => d.name),
+          )
+        : null;
+    const linkIsDir = (d: fs.Dirent): boolean => {
+      const kind = linkKinds?.get(d.name);
+      return kind ? kind === "dir" : isDir(path.join(abs, d.name));
+    };
     const dirs = entries
-      .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDir(path.join(abs, d.name))))
+      .filter((d) => d.isDirectory() || (d.isSymbolicLink() && linkIsDir(d)))
       .map((d) => d.name)
       .sort(order)
       .slice(0, 1000);
@@ -328,13 +344,26 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     const dirents = (await fs.promises.readdir(abs, { withFileTypes: true })).filter(
       (d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name),
     );
+    // #1169: WSL 路径上的符号链接批量问一次 wsl.exe；非 WSL / 没有链接时完全不起进程。
+    const links = w ? dirents.filter((d) => d.isSymbolicLink()) : [];
+    const linkKinds =
+      w && links.length
+        ? await probeWslLinks(
+            w.distro,
+            w.linuxPath,
+            links.map((d) => d.name),
+          )
+        : null;
     entries = [];
     for (const d of dirents) {
       if (d.isDirectory()) entries.push({ name: d.name, kind: "dir" });
       // #499：`files=0` 的入口（新会话弹层只挑工作目录）连总数都不该把文件算进去。
       else if (d.isFile() && withFiles) entries.push({ name: d.name, kind: "file" });
       // 符号链接按目标算：链到文件夹的那一行点进去才有意义。
-      else if (d.isSymbolicLink()) entries.push({ name: d.name, kind: isDir(path.join(abs, d.name)) ? "dir" : "file" });
+      else if (d.isSymbolicLink()) {
+        const kind = linkKinds?.get(d.name);
+        entries.push({ name: d.name, kind: (kind ? kind === "dir" : isDir(path.join(abs, d.name))) ? "dir" : "file" });
+      }
     }
   } catch (err: any) {
     return {
@@ -405,16 +434,7 @@ export type PathInfo = { path: string; kind: "dir" | "file" | "missing" | "denie
  */
 export async function statPath(raw: string): Promise<PathInfo> {
   const w = wslTarget(raw);
-  if (w) {
-    try {
-      const st = await fs.promises.stat(w.host);
-      return { path: w.virtual, kind: st.isDirectory() ? "dir" : "file", parent: w.parent };
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException | null)?.code;
-      const denied = code === "EACCES" || code === "EPERM";
-      return { path: w.virtual, kind: denied ? "denied" : "missing", parent: w.parent };
-    }
-  }
+  if (w) return statWslPath(w);
   const { target, abs, parent } = resolveTarget(raw);
   if (!target) return { path: "", kind: "missing", parent: null };
   try {
@@ -424,6 +444,37 @@ export async function statPath(raw: string): Promise<PathInfo> {
     // 「不让你看」和「不存在」是两条不同的错：别把权限问题说成路径写错了。
     const denied = err?.code === "EACCES" || err?.code === "EPERM";
     return { path: abs, kind: denied ? "denied" : "missing", parent };
+  }
+}
+
+const errnoDenied = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === "EACCES" || code === "EPERM";
+};
+
+/**
+ * WSL 路径的 stat：先 lstat 看是不是符号链接；是的话用 wsl.exe 兜底判目标类型（#1169，
+ * 经 UNC 的 stat 不跟随目标为 POSIX 绝对路径的链接）；判不了就退回本机 stat 的老语义。
+ */
+async function statWslPath(w: WslTarget): Promise<PathInfo> {
+  const info = (kind: PathInfo["kind"]): PathInfo => ({ path: w.virtual, kind, parent: w.parent });
+  let lst: fs.Stats;
+  try {
+    lst = await fs.promises.lstat(w.host);
+  } catch (err) {
+    return info(errnoDenied(err) ? "denied" : "missing");
+  }
+  if (lst.isSymbolicLink()) {
+    const kinds = await probeWslLinks(w.distro, path.posix.dirname(w.linuxPath), [path.posix.basename(w.linuxPath)]);
+    const kind = kinds?.get(path.posix.basename(w.linuxPath));
+    if (kind) return info(kind);
+  }
+  if (lst.isDirectory()) return info("dir");
+  try {
+    const st = await fs.promises.stat(w.host);
+    return info(st.isDirectory() ? "dir" : "file");
+  } catch (err) {
+    return info(errnoDenied(err) ? "denied" : "missing");
   }
 }
 
