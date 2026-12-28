@@ -15,7 +15,10 @@ import {
   isAbsolutePath,
   isWslPath,
   joinPath,
+  normalizeWslInput,
+  quotePathArg,
   resolveTyped,
+  wslUncPath,
 } from "../src/paths.ts";
 
 // ---------------------------------------------------------------- 引号与空白
@@ -158,4 +161,50 @@ test("wsl:// 下的相对路径按当前 WSL 目录拼，编码的发行版名�
   const one = joinPath("wsl://Debian%2012/", "home");
   assert.equal(isAbsolutePath(one), true);
   assert.equal(joinPath(one, "me"), "wsl://Debian%2012/home/me");
+});
+
+// ---------------------------------------------------------------- WSL 的 UNC 与跳转框归一（#1167）
+
+test("wsl:// 与 \\\\wsl.localhost / \\\\wsl$ 的 UNC 都归一成标准虚拟路径", () => {
+  assert.equal(normalizeWslInput("\\\\wsl.localhost\\Ubuntu-24.04\\home\\me"), "wsl://Ubuntu-24.04/home/me");
+  assert.equal(normalizeWslInput("\\\\wsl$\\Ubuntu-24.04\\home\\me\\"), "wsl://Ubuntu-24.04/home/me");
+  assert.equal(normalizeWslInput("\\\\wsl$\\Ubuntu-24.04\\"), "wsl://Ubuntu-24.04/");
+  assert.equal(normalizeWslInput("\\\\wsl.localhost\\Debian 12\\root"), "wsl://Debian%2012/root");
+  assert.equal(normalizeWslInput("\\\\WSL$\\Ubuntu-24.04\\etc\\hosts"), "wsl://Ubuntu-24.04/etc/hosts");
+  assert.equal(normalizeWslInput("wsl://Ubuntu-24.04"), "wsl://Ubuntu-24.04/");
+  assert.equal(normalizeWslInput("wsl://Debian%2012/"), "wsl://Debian%2012/");
+  assert.equal(normalizeWslInput("wsl://Debian%2012/home/me"), "wsl://Debian%2012/home/me");
+  assert.equal(normalizeWslInput("C:\\work"), null);
+  assert.equal(normalizeWslInput("\\\\srv\\share\\x"), null);
+  assert.equal(normalizeWslInput(""), null);
+});
+
+test("WSL 虚拟路径转 UNC：发行版解码、Linux 段用反斜杠、根不带尾巴", () => {
+  assert.equal(wslUncPath("wsl://Ubuntu-24.04/home/me/a.txt"), "\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\a.txt");
+  assert.equal(wslUncPath("wsl://Ubuntu-24.04/"), "\\\\wsl.localhost\\Ubuntu-24.04");
+  assert.equal(wslUncPath("wsl://Ubuntu-24.04"), "\\\\wsl.localhost\\Ubuntu-24.04");
+  assert.equal(wslUncPath("wsl://Debian%2012/root/x"), "\\\\wsl.localhost\\Debian 12\\root\\x");
+  // 非 WSL 路径原样通过（本机路径与 UNC 复制引用不变）
+  assert.equal(wslUncPath("C:\\work\\a.txt"), "C:\\work\\a.txt");
+  assert.equal(wslUncPath("\\\\srv\\share\\x"), "\\\\srv\\share\\x");
+  assert.equal(wslUncPath(""), "");
+});
+
+test("WSL 虚拟 ↔ UNC 往返：编码过的发行版名与目录层级保持不变", () => {
+  for (const v of [
+    "wsl://Ubuntu-24.04/",
+    "wsl://Ubuntu-24.04/home/me",
+    "wsl://Ubuntu-24.04/home/me/proj/a.txt",
+    "wsl://Debian%2012/",
+    "wsl://Debian%2012/root/x",
+  ]) {
+    assert.equal(normalizeWslInput(wslUncPath(v)), v);
+  }
+});
+
+test("引用路径的引号规则按 UNC 结果判断（发行版名带空格也要括起来）", () => {
+  assert.equal(quotePathArg("wsl://Ubuntu-24.04/home/me/a.txt"), "\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\a.txt");
+  assert.equal(quotePathArg("wsl://Debian%2012/root/x"), '"\\\\wsl.localhost\\Debian 12\\root\\x"');
+  assert.equal(quotePathArg("C:\\Program Files\\x"), '"C:\\Program Files\\x"');
+  assert.equal(quotePathArg("C:\\work\\a.txt"), "C:\\work\\a.txt");
 });

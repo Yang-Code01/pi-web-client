@@ -2,7 +2,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { fileNameOf, joinPath } from "./paths.ts";
-import { createWslSwitch } from "./wsl-state.ts";
+import { createWslSwitch, syncWslSwitch } from "./wsl-state.ts";
 import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
@@ -363,6 +363,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     files: true,
     fallback: true,
     pathBox: true,
+    // #1167：跳转框的「打开并进入」绕过拨杆点按直接改状态，这里把拨杆外观同步回来。
+    onWslEnabled: () => syncWslSwitch(wslSwitch),
     // #499：控制台也是文件入口 —— 默认按修改时间降序，和文件管理器一致。
     defaultSort: { key: "mtime", dir: "desc" },
     // 状态栏右侧那格写当前目录（弹层里已经在页脚写了一份，不再重复）。

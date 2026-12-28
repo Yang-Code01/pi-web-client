@@ -25,6 +25,13 @@ export function setWslOn(on: boolean): void {
   }
 }
 
+/** 拨杆外观按当前 localStorage 状态重画：跳转框「打开并进入」直接改状态后用它同步。 */
+export function syncWslSwitch(button: HTMLButtonElement): void {
+  const on = isWslOn();
+  button.setAttribute("aria-checked", String(on));
+  button.classList.toggle("on", on);
+}
+
 /** 工具条右侧的「WSL」拨杆（role=switch），点一下翻转状态并回调。 */
 export function createWslSwitch(onChange: (on: boolean) => void): HTMLButtonElement {
   const button = el("button", "wsl-switch");
@@ -33,17 +40,12 @@ export function createWslSwitch(onChange: (on: boolean) => void): HTMLButtonElem
   button.setAttribute("aria-label", tr("WSL 开关"));
   button.title = tr("默认关闭；打开后才调用 wsl.exe 列出发行版");
   button.append(el("span", "lab", "WSL"), el("span", "sw"));
-  const sync = (): void => {
-    const on = isWslOn();
-    button.setAttribute("aria-checked", String(on));
-    button.classList.toggle("on", on);
-  };
   button.onclick = () => {
     const next = !isWslOn();
     setWslOn(next);
-    sync();
+    syncWslSwitch(button);
     onChange(next);
   };
-  sync();
+  syncWslSwitch(button);
   return button;
 }
