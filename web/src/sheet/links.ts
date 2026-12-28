@@ -127,6 +127,8 @@ export function fileUriToPath(raw: string): string | null {
   // 远程主机一律不当本机路径：链接串来自不可信的 xlsx，桥端 openPreview 会先 fs.stat 它，
   // Windows 上就是向对方 SMB 发认证（泄露 NTLM）。`localhost` 仍是本机。
   if (host && host.toLowerCase() !== "localhost") return null;
+  // 解完仍是双分隔符开头（`file:////server/share`、`file:///%5C%5Cserver/…`）也是 UNC，不行。
+  if (/^[\\/]{2}/.test(decoded)) return null;
   // /C:/dir/a.mp4 → C:/dir/a.mp4（Windows 盘符）；其余就是 POSIX 路径。
   const drive = /^\/([A-Za-z]:[\\/].*)$/.exec(decoded)?.[1];
   return drive ?? decoded;
@@ -157,5 +159,7 @@ export function parseHyperlink(raw: string, docAbs: string): Hyperlink {
   if (isDrivePath(s)) return { kind: "file", path: s };
   if (isExternalLink(s)) return { kind: "url", url: s };
   if (!docAbs) return { kind: "none" };
-  return { kind: "file", path: resolveFrom(docAbs, s) };
+  const path = resolveFrom(docAbs, s);
+  // 相对路径也可能在解码 / 拼接之后才露出 UNC（`%5C%5Cserver…`、`/%2Fserver…`），最终路径再查一次。
+  return /^[\\/]{2}/.test(path) ? { kind: "none" } : { kind: "file", path };
 }

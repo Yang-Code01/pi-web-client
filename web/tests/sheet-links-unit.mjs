@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isExternalLink, matchSheetName, parseHyperlink, parseSheetLink } from "../src/sheet/links.ts";
+import { fileUriToPath, isExternalLink, matchSheetName, parseHyperlink, parseSheetLink } from "../src/sheet/links.ts";
 
 test("带引号的中文表名 + 单元格", () => {
   assert.deepEqual(parseSheetLink("#'01 基础格式'!A1"), { sheet: "01 基础格式", ref: "A1" });
@@ -85,6 +85,16 @@ test("远程主机路径（UNC / file://主机）一律不当本机文件打开"
   assert.deepEqual(parseHyperlink("file://192.168.1.9/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
   assert.deepEqual(parseHyperlink("\\\\server\\share\\a.mp4", "E:/work/x.xlsx"), { kind: "none" });
   assert.deepEqual(parseHyperlink("//server/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  // 编码 / file: 多一层分隔符 / 解完才露出的 UNC 也不能绕过。
+  assert.deepEqual(parseHyperlink("file:////server/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("file:///%5C%5Cserver/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("file:///%2F%2Fserver/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("%5C%5Cserver%5Cshare%5Ca.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("%2F%2Fserver/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("/%2Fserver/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  // fileUriToPath 自己也必须把解码后的 UNC 挡住了。
+  assert.equal(fileUriToPath("file:////server/share/a.mp4"), null);
+  assert.equal(fileUriToPath("file:///%5C%5Cserver/share/a.mp4"), null);
 });
 
 test("超链接归类：外链、页内跳转、认不出各归各的", () => {
