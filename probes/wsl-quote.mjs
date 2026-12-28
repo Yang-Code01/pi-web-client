@@ -342,7 +342,6 @@ try {
   previewStub = true;
   await openFiles();
   await jumpTo(".viewer-browse", "wsl://Ubuntu-24.04/home/me/proj", WSL_PROJ);
-  previewStub = true;
   await page.locator(".viewer-browse .fc-table tbody tr.file-row", { hasText: "file.txt" }).click();
   await page.locator('.viewer-head .viewer-btn[title="复制路径"]').waitFor({ timeout: 10000 });
   await page.locator('.viewer-head .viewer-btn[title="复制路径"]').click();

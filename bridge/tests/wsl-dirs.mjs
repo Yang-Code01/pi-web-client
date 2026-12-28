@@ -65,6 +65,11 @@ await check("解析 wsl://：根、深层目录、编码过的发行版名", asy
   assert.deepEqual(parseWslPath("wsl://Debian%2012/etc/hosts"), { distro: "Debian 12", linuxPath: "/etc/hosts" });
   assert.equal(parseWslPath("C:\\work"), null);
   assert.equal(parseWslPath(""), null);
+  // 发行版名不能带分隔符 / `..`：`..%2F..%2Fetc` 这类会经 wslToHost 逃出宿主根
+  assert.equal(parseWslPath("wsl://..%2F..%2Fetc/passwd"), null);
+  assert.equal(parseWslPath("wsl://..%5Cwin/x"), null);
+  assert.equal(parseWslPath("wsl://./x"), null);
+  assert.equal(parseWslPath("wsl://../x"), null);
 });
 
 await check("格式化 wsl://：根保留末尾斜杠，发行版名 URL 编码", async () => {

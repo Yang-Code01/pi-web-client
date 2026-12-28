@@ -5,7 +5,7 @@
 
 import { isWslPath, parseWslPath, wslUncPathOf } from "../../bridge/src/wsl-path.ts";
 
-export { isWslInput, isWslPath, normalizeWslInput } from "../../bridge/src/wsl-path.ts";
+export { formatWslPath, isWslInput, isWslPath, normalizeWslInput, parseWslPath } from "../../bridge/src/wsl-path.ts";
 
 export const IMAGE_FILES = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 /** 只敲盘符（`C:`）—— 那颗盘的根，不是相对路径。 */

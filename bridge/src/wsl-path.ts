@@ -35,6 +35,11 @@ function cleanLinuxPath(raw: string): string {
   return parts.length ? `/${parts.join("/")}` : "/";
 }
 
+/** 发行版名是宿主根下的一级目录名：不能为空 / `.` / `..`，也不能带路径分隔符或 NUL（`..%2F` 这类会逃出宿主根）。 */
+function validDistro(name: string): boolean {
+  return Boolean(name) && name !== "." && name !== ".." && !/[\\/\0]/.test(name);
+}
+
 /** 识别并归一 `wsl://` 路径；不是就返回 null。`..` 会被夹在根内，不会逃出该发行版。 */
 export function parseWslPath(raw: string): WslPath | null {
   const m = WSL_RE.exec(raw.trim());
@@ -45,7 +50,7 @@ export function parseWslPath(raw: string): WslPath | null {
   } catch {
     return null;
   }
-  if (!distro) return null;
+  if (!validDistro(distro)) return null;
   return { distro, linuxPath: cleanLinuxPath(m[2] ?? "/") };
 }
 
@@ -60,6 +65,7 @@ export function normalizeWslInput(raw: string): string | null {
   if (virtual) return formatWslPath(virtual.distro, virtual.linuxPath);
   const m = UNC_RE.exec(raw.trim());
   if (!m) return null;
+  if (!validDistro(m[1])) return null;
   return formatWslPath(m[1], `/${(m[2] ?? "").replace(/\\/g, "/")}`);
 }
 

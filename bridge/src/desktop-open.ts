@@ -67,6 +67,23 @@ export function revealPlan(file: string, platform: NodeJS.Platform = process.pla
   return { ok: true, cmd, args, message: `已在这台电脑的文件管理器里打开 ${isDir ? shown : shownDir(shown, host)}` };
 }
 
+/** 拉起程序：spawn 失败（找不到命令等）走异步 error 事件，必须挂处理器，不能只靠 try/catch 变成未捕获异常。 */
+function launchDesktop(cmd: string, args: string[], failPrefix: string): { ok: boolean; message: string } {
+  try {
+    // Not detached: on Windows a DETACHED_PROCESS has no desktop association, and Start-Process-style
+    // launchers silently do nothing. explorer hands the window to its own process and exits at once.
+    // spawn-visible-ok: 弹出的窗口就是这次操作的结果，藏起来等于没打开。
+    const child = spawn(cmd, args, { stdio: "ignore", windowsHide: false });
+    child.on("error", () => {
+      /* 异步失败（命令不存在等）：不崩桥，按已发起处理 */
+    });
+    child.unref();
+  } catch (err) {
+    return { ok: false, message: `${failPrefix}：${(err as Error).message}` };
+  }
+  return { ok: true, message: "" };
+}
+
 /**
  * Open a directory or the folder holding `file` in the desktop file manager. Fire-and-forget:
  * `explorer.exe` exits with code 1 even on success, so the only honest report is "the command was started".
@@ -74,14 +91,8 @@ export function revealPlan(file: string, platform: NodeJS.Platform = process.pla
 export function revealInFileManager(file: string): { ok: boolean; message: string } {
   const plan = revealPlan(file);
   if (!plan.ok) return { ok: false, message: plan.message };
-  try {
-    // Not detached: on Windows a DETACHED_PROCESS has no desktop association, and Start-Process-style
-    // launchers silently do nothing. explorer hands the window to its own process and exits at once.
-    // spawn-visible-ok: 弹出的文件管理器窗口就是这次操作的结果，藏起来等于没打开。
-    spawn(plan.cmd, plan.args, { stdio: "ignore", windowsHide: false }).unref();
-  } catch (err) {
-    return { ok: false, message: `打不开文件管理器：${(err as Error).message}` };
-  }
+  const launched = launchDesktop(plan.cmd, plan.args, "打不开文件管理器");
+  if (!launched.ok) return launched;
   return { ok: true, message: plan.message };
 }
 
@@ -118,11 +129,7 @@ export function openPlan(file: string, platform: NodeJS.Platform = process.platf
 export function openWithApp(file: string): { ok: boolean; message: string } {
   const plan = openPlan(file);
   if (!plan.ok) return { ok: false, message: plan.message };
-  try {
-    // spawn-visible-ok: 用本机程序打开文件，让程序自己的窗口出现是功能本身。
-    spawn(plan.cmd, plan.args, { stdio: "ignore", windowsHide: false }).unref();
-  } catch (err) {
-    return { ok: false, message: `打不开文件：${(err as Error).message}` };
-  }
+  const launched = launchDesktop(plan.cmd, plan.args, "打不开文件");
+  if (!launched.ok) return launched;
   return { ok: true, message: plan.message };
 }

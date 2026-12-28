@@ -231,7 +231,7 @@ try {
   ok(true, "普通目录可以勾「包含子目录」（WSL 下要禁用的对照）");
   const m1 = dirLog.length;
   await page.locator(".viewer-browse .crumb.root").first().click();
-  await waitDir((r) => r.url.includes("path=&") || r.url.includes("path=%"), "computer page listed", m1);
+  await waitDir((r) => r.body.path === "", "computer page listed", m1);
   await sleep(300);
 
   const sw = page.locator(".viewer-browse .wsl-switch");

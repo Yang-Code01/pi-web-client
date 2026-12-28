@@ -35,7 +35,7 @@ export function mountDirSub(onChange: () => void, listFiles: boolean): DirSubTog
   };
   return {
     node: wrap,
-    wants: (path) => on && !isWslPath(path),
+    wants: (path) => listFiles && on && !isWslPath(path),
     sync: (path, paged, files) => {
       const usable = files && paged && !isWslPath(path);
       wrap.hidden = !usable;

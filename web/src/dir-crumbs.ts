@@ -6,8 +6,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-
-const WSL_RE = /^wsl:\/\/([^/]+)(\/.*)?$/i;
+import { formatWslPath, parseWslPath } from "./paths.ts";
 
 export interface DirCrumbs {
   host: HTMLElement;
@@ -38,9 +37,9 @@ export function mountDirCrumbs(onGo: (target: string) => void): DirCrumbs {
     where.replaceChildren();
     where.append(crumb(tr("此电脑"), "", true));
     if (!current) return;
-    const wsl = WSL_RE.exec(current);
+    const wsl = parseWslPath(current);
     if (wsl) {
-      paintWsl(wsl[1], (wsl[2] ?? "").split("/").filter(Boolean));
+      paintWsl(wsl.distro, wsl.linuxPath.split("/").filter(Boolean));
     } else {
       paintPath(current);
     }
@@ -52,19 +51,13 @@ export function mountDirCrumbs(onGo: (target: string) => void): DirCrumbs {
     });
   };
 
-  const paintWsl = (encoded: string, segments: string[]): void => {
-    let distro = encoded;
-    try {
-      distro = decodeURIComponent(encoded);
-    } catch {
-      /* 坏编码按原样显示 */
-    }
+  const paintWsl = (distro: string, segments: string[]): void => {
     // 只有「此电脑」是 root 段；发行版名是 WSL 虚拟路径的第一段，标题直接给完整虚拟路径。
-    where.append(el("span", "crumb-sep", "/"), crumb(distro, `wsl://${encoded}/`, false, true));
+    where.append(el("span", "crumb-sep", "/"), crumb(distro, formatWslPath(distro, "/"), false, true));
     let acc = "";
     for (const part of segments) {
       acc += `/${part}`;
-      where.append(el("span", "crumb-sep", "/"), crumb(part, `wsl://${encoded}${acc}`, false, true));
+      where.append(el("span", "crumb-sep", "/"), crumb(part, formatWslPath(distro, acc), false, true));
     }
   };
 

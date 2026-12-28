@@ -615,9 +615,10 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     }
     const rows = shown();
     for (const entry of rows) renderEntry(entry);
-    if (wslDistros.length)
-      appendWslGroup(rowsHost, { table, cols, distros: wslDistros, onOpen: (target) => void go(target) });
-    if (!rows.length && !wslDistros.length) rowsHost.append(message(query ? tr("没有匹配项") : tr("空目录")));
+    // 筛选词只管当前目录的条目：没筛选词时才画 WSL 发行版分组，否则会被当成筛选结果。
+    const showWsl = !query && wslDistros.length > 0;
+    if (showWsl) appendWslGroup(rowsHost, { table, cols, distros: wslDistros, onOpen: (target) => void go(target) });
+    if (!rows.length && !showWsl) rowsHost.append(message(query ? tr("没有匹配项") : tr("空目录")));
     // 标过了就算用掉：之后再画（在筛选框里打字）不该又亮一遍 —— 高亮只说明「刚跳/刚建的是这一行」。
     pendingReveal = "";
     paintFoot();

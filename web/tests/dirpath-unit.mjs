@@ -237,3 +237,9 @@ test("WSL 路径里的 .. 夹在发行版根内，不逃出发行版", () => {
   assert.equal(normalizeWslInput("wsl://Ubuntu-24.04/../../../etc"), "wsl://Ubuntu-24.04/etc");
   assert.equal(normalizeWslInput("\\\\wsl.localhost\\Ubuntu-24.04\\home\\..\\..\\..\\root"), "wsl://Ubuntu-24.04/root");
 });
+
+test("发行版名带分隔符 / .. 的输入被拒收，不逃出宿主根", () => {
+  assert.equal(normalizeWslInput("wsl://..%2F..%2Fetc/passwd"), null);
+  assert.equal(normalizeWslInput("wsl://..%5Cwin/x"), null);
+  assert.equal(normalizeWslInput("\\\\wsl.localhost\\..\\etc"), null);
+});

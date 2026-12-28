@@ -103,15 +103,26 @@ async function startBridge(fixture, extraEnv) {
   const out = [];
   child.stdout.on("data", (b) => out.push(b.toString()));
   child.stderr.on("data", (b) => out.push(b.toString()));
-  await until(() => fs.existsSync(path.join(fixture.state, "passphrase.txt")), 15000, "passphrase");
-  await until(async () => (await fetch(`${base}/healthz`)).ok, 20000, "bridge up");
-  const pass = fs.readFileSync(path.join(fixture.state, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${base}/api/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ passphrase: pass }),
-  });
-  const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  let cookie;
+  try {
+    await until(() => fs.existsSync(path.join(fixture.state, "passphrase.txt")), 15000, "passphrase");
+    await until(async () => (await fetch(`${base}/healthz`)).ok, 20000, "bridge up");
+    const pass = fs.readFileSync(path.join(fixture.state, "passphrase.txt"), "utf8").trim();
+    const login = await fetch(`${base}/api/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passphrase: pass }),
+    });
+    cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  } catch (err) {
+    // 启动超时 / 登录失败也要收掉已 spawn 的子进程，否则探针进程会握着管道泄漏。
+    try {
+      child.kill();
+    } catch {
+      /* gone */
+    }
+    throw err;
+  }
   return {
     base,
     cookie,

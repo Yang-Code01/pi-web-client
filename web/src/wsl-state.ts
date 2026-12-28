@@ -10,19 +10,25 @@ import { isWslPath } from "./paths.ts";
 
 export const WSL_ON_KEY = "pi.web.wsl";
 
+/** 内存兜底：localStorage 写不进去（隐私模式 / 沙箱）时这一轮的开关状态仍要生效。 */
+let memOn: boolean | null = null;
+
 export function isWslOn(): boolean {
+  if (memOn !== null) return memOn;
   try {
-    return localStorage.getItem(WSL_ON_KEY) === "1";
+    memOn = localStorage.getItem(WSL_ON_KEY) === "1";
   } catch {
-    return false;
+    memOn = false;
   }
+  return memOn;
 }
 
 export function setWslOn(on: boolean): void {
+  memOn = on;
   try {
     localStorage.setItem(WSL_ON_KEY, on ? "1" : "0");
   } catch {
-    // 隐私模式 / 沙箱里存不下：这一次照样生效，刷新后回到默认关。
+    // 隐私模式 / 沙箱里存不下：内存值照样生效，刷新后回到默认关。
   }
 }
 

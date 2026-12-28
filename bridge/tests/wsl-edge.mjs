@@ -194,16 +194,26 @@ async function startBridge(name, extraEnv) {
     }
     throw new Error(`timeout waiting for ${label}: ${out.join("").slice(-1500)}`);
   };
-  let cookie = "";
-  await until(() => fs.existsSync(path.join(state, "passphrase.txt")), 15000, "passphrase");
-  await until(async () => (await fetch(`${base}/healthz`)).ok, 20000, "bridge up");
-  const pass = fs.readFileSync(path.join(state, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${base}/api/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ passphrase: pass }),
-  });
-  cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  let cookie;
+  try {
+    await until(() => fs.existsSync(path.join(state, "passphrase.txt")), 15000, "passphrase");
+    await until(async () => (await fetch(`${base}/healthz`)).ok, 20000, "bridge up");
+    const pass = fs.readFileSync(path.join(state, "passphrase.txt"), "utf8").trim();
+    const login = await fetch(`${base}/api/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passphrase: pass }),
+    });
+    cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  } catch (err) {
+    // 启动超时 / 登录失败也要收掉已 spawn 的子进程，否则测试进程会握着管道挂住。
+    try {
+      child.kill();
+    } catch {
+      /* already gone */
+    }
+    throw err;
+  }
   const get = async (p) => {
     const res = await fetch(`${base}${p}`, { headers: { cookie } });
     return { status: res.status, body: await res.json() };
