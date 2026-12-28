@@ -51,4 +51,5 @@ macOS 风版式：吸顶玻璃工具栏、订餐率进度与图例、月历卡�
 ```bash
 npm run test:sysmanage      # 概况 / DNS / 上下班 / 订餐 / RMS 的解析与记录器
 npm run test:sysmanage:ui   # 真 Chromium：五个分区与上下班卡片
+node probes/attendance-leave-form.mjs  # 考勤请假表单：逐档视口 + 150% 字号下日期/钟点控件都留在自己那格、不挤出卡片（D643）
 ```

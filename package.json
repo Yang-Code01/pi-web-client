@@ -167,6 +167,7 @@
     "test:peer-edit": "npm --prefix peer test",
     "probe:updates": "node probes/updates-group.mjs",
     "probe:sheet": "node probes/sheet-hit.mjs",
+    "probe:attendance-leave": "node probes/attendance-leave-form.mjs",
     "probe:jira-handoff": "node probes/jira-handoff-name.mjs",
     "probe:workspace": "node probes/run-all.mjs",
     "probe:chrome": "node probes/run-all.mjs --only chrome-topbar,chrome-bottom,chrome-sheet,chrome-narrow",

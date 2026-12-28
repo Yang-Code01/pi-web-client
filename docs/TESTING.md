@@ -38,6 +38,7 @@ node probes/sheet-hit.mjs                                             # 表格�
 node probes/sheet-scroll-link.mjs                                      # 表格浮窗：深色主题下滚动条对比度、本机文件超链接交给预览打开（D642）
 npm run test:sysmanage                                                # 本机管理：概况 / DNS / 上下班 / 订餐 / RMS 的解析与记录器
 npm run test:sysmanage:ui                                             # 本机管理 UI：真 Chromium，六个分区与上下班卡片
+node probes/attendance-leave-form.mjs                                  # 考勤请假表单：逐档视口 + 150% 字号下控件不出自己那格、不挤出卡片（D643，假桥 + 真 Chromium，自动端口）
 npm run test:ssh                                                      # SSH：存储与凭据 / ssh 参数与 pty / 监视聚合 / HTTP / MCP+审批闸 / 日志易读 / 顶栏元素表
 npm run test:ssh:ui                                                   # SSH 对话框：真 Chromium，入口 + 监视 + 仪表盘/输出区 + 自定义命令 + 文件冲突 + 自动探测（需先 build:web）
 npm run test:hotdeploy                                                # 热部署：按包构建、文档快路径、进度与耗时、暂存恢复及失败处理
