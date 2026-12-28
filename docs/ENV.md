@@ -136,6 +136,7 @@
 | `PI_POWERPOINT` | 指定 PowerPoint 的 exe（站内翻页用） | 自动找 |
 | `PI_WSL_DISTROS` | 覆盖 WSL 发行版列表（逗号分隔；跳过 `wsl.exe -l`，仍过滤 `docker-*`；测试 / 探针用） | 空 |
 | `PI_WSL_HOST_ROOT` | 把 WSL 宿主根 `\\wsl.localhost` 换成 fixture 目录（测试 / 探针用） | `\\wsl.localhost` |
+| `PI_WSL_EXEC_HELPER` | 用一支 node 脚本顶掉 `wsl.exe`（测试 / 探针用；同一条 argv 协议：`-l -q` 与 `-d <发行版> -- sh -c …`，非空时跨平台都走替身） | 空 |
 
 ## 内部缝：桥分派给子进程用
 

@@ -147,6 +147,18 @@ export function clearWslDistroCache(): void {
   distroPending = null;
 }
 
+/** `PI_WSL_EXEC_HELPER`：测试缝，用一支 node 脚本顶掉 `wsl.exe`（同一条 argv 协议）。 */
+export function hasWslExecHelper(): boolean {
+  return (process.env.PI_WSL_EXEC_HELPER ?? "").trim() !== "";
+}
+
+/** 调 `wsl.exe` 的命令与参数；设了 `PI_WSL_EXEC_HELPER` 时改为 `node <脚本>`。 */
+export function wslExecSpec(args: string[]): { cmd: string; args: string[] } {
+  const helper = (process.env.PI_WSL_EXEC_HELPER ?? "").trim();
+  if (helper) return { cmd: process.execPath, args: [helper, ...args] };
+  return { cmd: "wsl.exe", args };
+}
+
 function overrideDistros(): string[] | null {
   const raw = process.env.PI_WSL_DISTROS;
   if (raw === undefined) return null;
@@ -156,9 +168,10 @@ function overrideDistros(): string[] | null {
 function runWslList(): Promise<string[]> {
   return new Promise((resolve) => {
     try {
+      const spec = wslExecSpec(["-l", "-q"]);
       execFile(
-        "wsl.exe",
-        ["-l", "-q"],
+        spec.cmd,
+        spec.args,
         { encoding: "buffer", timeout: 5000, windowsHide: true, maxBuffer: 1024 * 1024 },
         (err, stdout) => {
           if (err) return resolve([]);
@@ -175,11 +188,12 @@ function runWslList(): Promise<string[]> {
 /**
  * 本机 WSL 发行版列表（已过滤 `docker-*`）。只在「启用 WSL」的目录请求里调用，所以开关关着时
  * 这个函数根本不会被走到（不 spawn wsl.exe、不碰 UNC）。结果缓存 30 秒；同时进来的多个请求共用一次发现。
+ * 找不到 `wsl.exe` / 它起不来 / 没有可用发行版都只是返回空数组，调用方据此不画分组、不报错。
  */
 export async function listWslDistros(): Promise<string[]> {
   const override = overrideDistros();
   if (override !== null) return override;
-  if (process.platform !== "win32") return [];
+  if (!hasWslExecHelper() && process.platform !== "win32") return [];
   if (distroCache && Date.now() - distroCache.at < DISTRO_TTL_MS) return distroCache.list;
   const pending = (distroPending ??= runWslList().then((list) => {
     distroCache = { at: Date.now(), list };
