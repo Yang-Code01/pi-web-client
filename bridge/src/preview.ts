@@ -5,6 +5,7 @@ import path from "node:path";
 import { registerFileGrant } from "./sheet/index.ts";
 import { gbkEncode, utf8Bytes } from "./sheet/gbk.ts";
 import { scanSkillEntries } from "./skills.ts";
+import { formatWslPath, parseWslPath, wslHostPathOf, wslHostToVirtual, wslToHost } from "./wsl.ts";
 
 /**
  * File preview for session artifacts (md / html / images / pdf / text).
@@ -151,16 +152,19 @@ const MAX_ATTACH_BYTES = 30 * 1024 * 1024;
 
 /** Raw bytes of an image chosen in the file picker, to attach it like a pasted image. */
 export function readAttachableImage(rawPath: string): { mime: string; data: Buffer } {
-  const abs = path.resolve(rawPath.trim());
+  const clean = rawPath.trim();
+  const wsl = parseWslPath(clean);
+  const abs = wsl ? wslToHost(wsl.distro, wsl.linuxPath) : path.resolve(clean);
+  const shown = wsl ? formatWslPath(wsl.distro, wsl.linuxPath) : abs;
   const ext = path.extname(abs).toLowerCase();
-  if (!path.isAbsolute(rawPath.trim()) || !ATTACHABLE.has(ext)) throw new Error("不是可以附加的图片");
+  if ((!wsl && !path.isAbsolute(clean)) || !ATTACHABLE.has(ext)) throw new Error("不是可以附加的图片");
   let st: fs.Stats;
   try {
     st = fs.statSync(abs);
   } catch {
-    throw new Error(`文件不存在：${abs}`);
+    throw new Error(`文件不存在：${shown}`);
   }
-  if (!st.isFile()) throw new Error(`不是文件：${abs}`);
+  if (!st.isFile()) throw new Error(`不是文件：${shown}`);
   if (st.size > MAX_ATTACH_BYTES) throw new Error(`图片太大（${Math.round(st.size / 1024 / 1024)} MB）`);
   return { mime: IMAGE[ext], data: fs.readFileSync(abs) };
 }
@@ -231,12 +235,16 @@ export function resolvePreviewPath(session: { cwd: string }, rawPath: string): s
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/^file:\/\/\/?/i, "");
   if (!raw) throw new Error("路径为空");
+  const wsl = parseWslPath(raw);
+  if (wsl) return wslToHost(wsl.distro, wsl.linuxPath);
   let decoded = raw;
   try {
     if (/%[0-9a-f]{2}/i.test(raw)) decoded = decodeURIComponent(raw);
   } catch {
     /* keep raw */
   }
+  const wslDecoded = parseWslPath(decoded);
+  if (wslDecoded) return wslToHost(wslDecoded.distro, wslDecoded.linuxPath);
   return path.isAbsolute(decoded) ? path.resolve(decoded) : path.resolve(session.cwd, decoded);
 }
 
@@ -286,7 +294,11 @@ export function isTrustedPreviewPath(
   if (extraRoots.some((root) => root && isUnder(abs, root))) return true;
   if (!session.file) return false;
   const tail = transcriptTail(session.file);
-  return tail !== null && mentionForm(tail).includes(mentionForm(abs));
+  if (tail === null) return false;
+  const hay = mentionForm(tail);
+  // 会话记录里可能写的是宿主 UNC，也可能是界面用的 `wsl://` 虚拟路径，两种写法都认（#1168）。
+  const virtual = wslHostToVirtual(abs);
+  return hay.includes(mentionForm(abs)) || (virtual !== null && hay.includes(mentionForm(virtual)));
 }
 
 /** 技能面板「查看」交给桥的是名字（`skill:<名字>`），不是路径 —— 公网那一侧因此拿不到技能目录。
@@ -331,13 +343,14 @@ export function openPreview(
   // Reads follow /api/dirs, which already lists any drive: a second, narrower rule here only made
   // the same path openable in one place and not the other (D50).
   const inCwd = isUnder(abs, session.cwd);
+  const shown = wslHostToVirtual(abs) ?? abs;
   let st: fs.Stats;
   try {
     st = fs.statSync(abs);
   } catch {
-    throw new Error(`文件不存在：${abs}`);
+    throw new Error(`文件不存在：${shown}`);
   }
-  if (!st.isFile()) throw new Error(`不是文件：${abs}`);
+  if (!st.isFile()) throw new Error(`不是文件：${shown}`);
   // Root = cwd when possible so `../assets/x.css` from a nested page still resolves. A caller that
   // names trusted roots (Jira attachment dir / peer inbox, D209) pins the token to the folder the
   // file actually sits in: the page gets no wider a read grant than the list it was clicked from.
@@ -351,7 +364,17 @@ export function openPreview(
   // opened in its desktop app (workbooks, decks, PDF/Word).
   const ext = path.extname(abs).toLowerCase();
   if (OPENS_ON_DESKTOP.has(ext)) registerFileGrant(token, abs, st.mtimeMs);
-  const info: PreviewInfo = { token, rel, root, name: path.basename(abs), abs, size: st.size, mtime: st.mtimeMs, kind };
+  // #1168: 对外字段（abs / root）给虚拟 `wsl://` 路径；token 仍是宿主根的内部凭据。
+  const info: PreviewInfo = {
+    token,
+    rel,
+    root: wslHostToVirtual(root) ?? root,
+    name: path.basename(abs),
+    abs: shown,
+    size: st.size,
+    mtime: st.mtimeMs,
+    kind,
+  };
   // 会被 /raw 注入 navScript 的 html 才带这个标记（D597 的加载占位靠它决定宽限）。
   if (kind === "html" && st.size < NAV_SCRIPT_MAX_BYTES) info.navScript = true;
   return info;
@@ -432,21 +455,29 @@ export function writeTextFile(file: string, text: string, enc: "utf8" | "gbk", b
 const canEdit = (info: PreviewInfo): boolean =>
   (info.kind === "markdown" || info.kind === "text") && info.size <= MAX_EDIT_BYTES;
 
+/** 对外路径（`wsl://` 或宿主机路径）→ 可编辑表的键：WSL 用规范虚拟路径，其它沿用 `norm()`。 */
+function editKey(raw: string): string {
+  const wsl = parseWslPath(raw);
+  if (wsl) return formatWslPath(wsl.distro, wsl.linuxPath);
+  return wslHostToVirtual(raw) ?? norm(raw);
+}
+
 /** Remember a file as writable for this session, so `/api/save` has something to check against. */
 export function rememberEditable(sessionId: string, info: PreviewInfo): void {
   if (!sessionId || !canEdit(info)) return;
+  const real = wslHostPathOf(info.abs);
   let m = editable.get(sessionId);
   if (!m) {
     m = new Map();
     editable.set(sessionId, m);
   }
   if (m.size >= 200) m.clear();
-  m.set(norm(info.abs), {
-    real: info.abs,
+  m.set(editKey(info.abs), {
+    real,
     size: info.size,
     mtime: info.mtime,
-    bom: hasBom(info.abs),
-    enc: sniffEncoding(info.abs),
+    bom: hasBom(real),
+    enc: sniffEncoding(real),
   });
 }
 
@@ -485,15 +516,16 @@ export function savePreviewFile(
   if (typeof input.text !== "string") fail(400, "内容必须是字符串");
   const text = input.text;
   if (Buffer.byteLength(text, "utf8") > MAX_EDIT_BYTES) fail(400, `内容超过 2 MB，浏览器里改不了这么大的文件`);
-  const grant = editable.get(sessionId)?.get(norm(rawPath));
+  const grant = editable.get(sessionId)?.get(editKey(rawPath));
   if (!grant) fail(403, "这个文件没有在本页打开过，不能直接保存");
+  const shown = wslHostToVirtual(grant.real) ?? grant.real;
   let st: fs.Stats;
   try {
     st = fs.statSync(grant.real);
   } catch {
-    fail(404, `文件不见了：${grant.real}`);
+    fail(404, `文件不见了：${shown}`);
   }
-  if (!st.isFile()) fail(400, `不是文件：${grant.real}`);
+  if (!st.isFile()) fail(400, `不是文件：${shown}`);
   const copy = input.copy === true;
   let target = grant.real;
   if (copy) {
@@ -508,14 +540,14 @@ export function savePreviewFile(
   // 编码与分隔符都保持原样：GBK 的表按 GBK 写回，BOM 只配 UTF-8（#113）。
   writeTextFile(target, text, grant.enc, grant.bom);
   const after = fs.statSync(target);
-  editable.get(sessionId)!.set(norm(target), {
+  editable.get(sessionId)!.set(editKey(target), {
     real: target,
     size: after.size,
     mtime: after.mtimeMs,
     bom: grant.bom,
     enc: grant.enc,
   });
-  return { path: target, mtime: after.mtimeMs, size: after.size };
+  return { path: wslHostToVirtual(target) ?? target, mtime: after.mtimeMs, size: after.size };
 }
 
 /**
