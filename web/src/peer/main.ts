@@ -15,7 +15,7 @@ import { pushReactRecent } from "./react-recent.ts";
 import { reactStrip, type ReactMenuHost } from "./react-menu.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
-import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
+import { GAME_ENTRY_OPEN, GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import { picKind, picRefs } from "./pics.ts";
 import { splitMixedComposeHtml } from "./mixed-compose.ts";
@@ -1060,6 +1060,7 @@ function setListCollapsed(on: boolean): void {
 }
 
 function go(page: Page): void {
+  if (!GAME_ENTRY_OPEN && page === "game") page = "msg";
   if (S.page !== page) {
     S.page = page;
     S.query = "";

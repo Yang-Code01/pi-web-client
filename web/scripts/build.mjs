@@ -12,7 +12,7 @@
  *
  * 直接调包里的二进制、不过 npm/npx：省一层 shell 与解析，Windows 上也不用碰 .cmd。
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { STAGE, discardStage, promoteDist } from "./promote-dist.mjs";
@@ -32,17 +32,8 @@ function run(label, script) {
   });
 }
 
-// 铁幕黄昏本体（web/fps → web/public/fps/iron-dusk.html）先打好，vite 才会把它拷进 dist 公共目录
-const fpsBuild = spawnSync(process.execPath, [path.join(web, "scripts", "fps-build.mjs")], {
-  cwd: web,
-  stdio: "inherit",
-  windowsHide: true,
-});
-if (fpsBuild.status !== 0) {
-  console.error("✗ 铁幕黄昏打包失败：web/dist 保持原样");
-  process.exit(fpsBuild.status ?? 1);
-}
-
+// 铁幕黄昏入口已关闭（2026-12）：不再打 `web/public/fps/iron-dusk.html`，桥对 `/fps/*` 回 404。
+// `scripts/fps-build.mjs` 与 `fps:build` 脚本保留，恢复时把这里接回即可。
 discardStage();
 const [tsc, vite] = await Promise.all([
   run("tsc", [pkgBin("typescript", "bin/tsc"), "--noEmit"]),

@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { GAME_ENTRY_OPEN } from "./game-entry.ts";
 import { TableView } from "./game-table.ts";
 import type { TableSnapshot } from "./game-types.ts";
 
@@ -341,7 +342,8 @@ export class GamePanel {
     card.append(meta);
     const join = h("button", "btn pri", tr("加入牌桌"));
     join.type = "button";
-    join.addEventListener("click", () => void this.join(invite));
+    if (GAME_ENTRY_OPEN) join.addEventListener("click", () => void this.join(invite));
+    else join.disabled = true;
     card.append(join);
     return card;
   }

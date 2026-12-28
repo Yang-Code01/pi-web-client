@@ -22,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { gameEntryClosed } from "./_game-closed.mjs";
 import { parseCombo } from "../peer/src/game/rules.ts";
 import { suggestMove } from "../peer/src/game/ai.ts";
 
@@ -388,6 +389,20 @@ if (!NO_UI) {
     await page.goto(`http://127.0.0.1:${id.bridge}/peer`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#rail button", { timeout: 15000 });
     pages.push({ id, page, ctx });
+  }
+
+  // 入口已关（game-entry.ts）：先断言关闭行为，原玩法段跳过；开关改回 true 时走回下面。
+  if (
+    await gameEntryClosed(pages[1].page, `http://127.0.0.1:${IDS[1].bridge}`, check, {
+      card: ".ddz-invite",
+      threadName: IDS[0].name,
+    })
+  ) {
+    check("页面没有脚本异常", fail.length === 0, fail.slice(0, 3).join(" | "));
+    for (const { ctx } of pages) await ctx.close();
+    await browser.close();
+    console.log(`\n${bad === 0 ? "全部通过" : `${bad} 条失败`}（游戏入口已关，跳过玩法段）  截图：${SHOTS}`);
+    process.exit(bad ? 1 : 0);
   }
 
   // 解锁后导航里应有第 5 页「游戏」

@@ -361,6 +361,12 @@ const MIME: Record<string, string> = {
 };
 function serveStatic(res: http.ServerResponse, rel: string): void {
   const clean = rel.split("?")[0];
+  const low = clean.toLowerCase();
+  if (low === "/fps" || low.startsWith("/fps/")) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not Found");
+    return;
+  }
   const wanted = entryPage(clean);
   const target = path.join(WEB_ROOT, path.normalize(wanted).replace(/^([/\\])+/, ""));
   const file =
