@@ -53,7 +53,7 @@ export function buildNoteSearchBox(handlers: {
     b.type = "button";
     b.title = label;
     b.setAttribute("aria-label", label);
-    b.append(icon(ic, { size: 12 }));
+    b.append(icon(ic, { size: 14 }));
     return b;
   };
   const prevBtn = makeBtn("prev", "arrowUp", tr("上一处匹配（Shift+Enter）"));
@@ -70,6 +70,8 @@ export interface NoteSearchHighlightDeps {
   countEl: HTMLElement;
   prevBtn: HTMLButtonElement;
   nextBtn: HTMLButtonElement;
+  /** 当前打开笔记的标题与标签（用于提示「命中的是标题或标签」前核实）。 */
+  currentNoteMeta: () => { title: string; tags: string[] } | null;
 }
 
 function highlightsRegistry(): HighlightRegistry | null {
@@ -207,7 +209,15 @@ export class NoteSearchHighlight {
     if (parsed.kind === "tag") {
       hintEl.textContent = tr("标签搜索：仅匹配标签");
       hintEl.hidden = false;
-    } else if (parsed.kind === "terms" && total === 0) {
+      return;
+    }
+    if (parsed.kind !== "terms" || total > 0) return;
+    const meta = this.deps.currentNoteMeta();
+    if (!meta) return;
+    const titleLow = meta.title.toLowerCase();
+    const tagsLow = meta.tags.map((t) => t.toLowerCase());
+    const hitMeta = parsed.terms.some((term) => titleLow.includes(term) || tagsLow.some((t) => t.includes(term)));
+    if (hitMeta) {
       hintEl.textContent = tr("本篇正文无命中（命中的是标题或标签）");
       hintEl.hidden = false;
     }
@@ -232,11 +242,13 @@ export interface NoteSearchSheetHost {
   getQuery(): string;
   setQuery(q: string): void;
   currentNoteId(): string | null;
-  loadById(id: string | null): void;
+  currentNoteMeta(): { title: string; tags: string[] } | null;
+  findNote(id: string): { id: string } | undefined;
+  loadNote(note: { id: string } | null): void;
   filteredNotes(): { id: string }[];
   ensureListOpen(): void;
   repaint(): void;
-  onEscapeRest(): void;
+  closeSheet(): void;
 }
 
 /** 笔记搜索总控：管理顶栏搜索框 + 计数按钮 + 正文高亮器，以及清空 / 换篇 / 逐个跳转的联动。 */
@@ -259,6 +271,7 @@ export class NoteSearchController {
       countEl: this.box.countEl,
       prevBtn: this.box.prevBtn,
       nextBtn: this.box.nextBtn,
+      currentNoteMeta: () => host.currentNoteMeta(),
     });
   }
 
@@ -272,7 +285,7 @@ export class NoteSearchController {
     let targetId = prevId;
     if (this.host.getQuery() && !(targetId && found.some((n) => n.id === targetId))) {
       targetId = found[0]?.id ?? null;
-      this.host.loadById(targetId);
+      this.host.loadNote(targetId ? (this.host.findNote(targetId) ?? null) : null);
     }
     this.host.repaint();
     this.hl.update(this.host.getQuery(), { scroll: targetId !== prevId });
@@ -296,15 +309,19 @@ export class NoteSearchController {
     this.hl.clear();
   }
 
-  /** Esc：搜索框非空则只清搜索与高亮并返回 true；为空则关闭面板并返回 true。 */
-  escape(): boolean {
+  /** 清空搜索并重绘（若搜索框非空）；搜索框已空时执行 `onEmpty`（关面板），返回是否处理了搜索分支。 */
+  clearSearchOr(onEmpty: () => void): boolean {
     if (this.host.getQuery()) {
       this.reset();
       this.host.repaint();
       return true;
     }
-    this.host.onEscapeRest();
-    return true;
+    onEmpty();
+    return false;
+  }
+
+  private escape(): void {
+    this.clearSearchOr(() => this.host.closeSheet());
   }
 
   scheduleRefresh(): void {
@@ -314,35 +331,4 @@ export class NoteSearchController {
   destroy(): void {
     this.hl.destroy();
   }
-}
-
-export interface NoteSearchSheetAdapter {
-  bodyEl(): HTMLElement;
-  scrollEl(): HTMLElement;
-  hintEl(): HTMLElement;
-  getQuery(): string;
-  setQuery(q: string): void;
-  currentNoteId(): string | null;
-  findNote(id: string): { id: string } | undefined;
-  loadNote(note: { id: string } | null): void;
-  filteredNotes(): { id: string }[];
-  ensureListOpen(): void;
-  repaint(): void;
-  closeSheet(): void;
-}
-
-export function createNoteSearchController(adapter: NoteSearchSheetAdapter): NoteSearchController {
-  return new NoteSearchController({
-    bodyEl: () => adapter.bodyEl(),
-    scrollEl: () => adapter.scrollEl(),
-    hintEl: () => adapter.hintEl(),
-    getQuery: () => adapter.getQuery(),
-    setQuery: (q) => adapter.setQuery(q),
-    currentNoteId: () => adapter.currentNoteId(),
-    loadById: (id) => adapter.loadNote(id ? (adapter.findNote(id) ?? null) : null),
-    filteredNotes: () => adapter.filteredNotes(),
-    ensureListOpen: () => adapter.ensureListOpen(),
-    repaint: () => adapter.repaint(),
-    onEscapeRest: () => adapter.closeSheet(),
-  });
 }

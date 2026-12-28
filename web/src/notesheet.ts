@@ -56,7 +56,7 @@ import {
   type NotesSort,
 } from "./notes/model.ts";
 import { renderNav } from "./notes/nav.ts";
-import { createNoteSearchController, type NoteSearchController } from "./notes/search-highlight.ts";
+import { NoteSearchController } from "./notes/search-highlight.ts";
 import { notePeerGuard } from "./notes/peer-guard.ts";
 import { peerGuardHint, peerJson, writeLastPeer, type PeerView, type ShotMeta } from "./notes/peer-sync.ts";
 import { isRichEmpty, plainText, textToRich } from "./notes/rich.ts";
@@ -183,7 +183,7 @@ export class NotesSheet {
     sheet.dataset.geom = "notes";
     this.sheetEl = sheet;
     this.buildConsole();
-    this.noteSearch = createNoteSearchController({
+    this.noteSearch = new NoteSearchController({
       bodyEl: () => this.bodyHost,
       scrollEl: () => this.scrollEl,
       hintEl: () => this.searchHintEl,
@@ -192,15 +192,12 @@ export class NotesSheet {
         this.gq = q;
       },
       currentNoteId: () => this.editing?.note.id ?? null,
+      currentNoteMeta: () =>
+        this.editing ? { title: this.editing.note.title ?? "", tags: this.editing.note.tags ?? [] } : null,
       findNote: (id) => this.host.notes().find((n) => n.id === id),
       loadNote: (n) => this.load(n as Note | null, false),
       filteredNotes: () => this.filtered(),
-      ensureListOpen: () => {
-        if (!this.gq || this.layout.list !== "closed") return;
-        this.layout.list = "open";
-        writeLayout(this.layout);
-        this.applyLayout();
-      },
+      ensureListOpen: () => this.ensureListOpenForSearch(),
       repaint: () => this.paintAll(),
       closeSheet: () => this.close(),
     });
@@ -802,6 +799,13 @@ export class NotesSheet {
 
   // ---------------------------------------------------------------- 编辑 / 保存 / 上传
 
+  private ensureListOpenForSearch(): void {
+    if (!this.gq || this.layout.list !== "closed") return;
+    this.layout.list = "open";
+    writeLayout(this.layout);
+    this.applyLayout();
+  }
+
   private load(note: Note | null, refreshSearch = true): void {
     if (!note) {
       this.editing = null;
@@ -842,6 +846,7 @@ export class NotesSheet {
     };
     if (this.nav === "archived" || this.nav === "trash" || this.nav === "failures") this.nav = "all";
     this.editor?.setHtml(body);
+    this.noteSearch.afterLoad();
     this.paintAll();
     if (tpl?.title) this.save();
     setTimeout(() => this.titleEl.focus(), 0);
@@ -1129,12 +1134,7 @@ export class NotesSheet {
 
   private onEscape(): void {
     if (closeNoteMenus()) return;
-    if (this.gq) {
-      this.noteSearch.reset();
-      this.paintAll();
-      return;
-    }
-    this.close();
+    this.noteSearch.clearSearchOr(() => this.close());
   }
 
   private say(text: string, bad = false): void {

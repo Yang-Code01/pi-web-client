@@ -111,7 +111,7 @@ export interface TextSpan {
 export function parseNoteQuery(rawQ: string): NoteQuery {
   const q = rawQ.trim();
   if (!q) return { kind: "empty" };
-  if (q.startsWith("#")) return { kind: "tag", tagNeedle: q.slice(1).toLowerCase() };
+  if (q.startsWith("#")) return { kind: "tag", tagNeedle: q.slice(1).trim().toLowerCase() };
   const terms = Array.from(new Set(q.toLowerCase().split(/\s+/).filter(Boolean)));
   return terms.length ? { kind: "terms", terms } : { kind: "empty" };
 }

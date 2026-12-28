@@ -29,7 +29,7 @@ function note(over) {
 test("parseNoteQuery：空串、#标签、多关键词拆分去重并转小写", () => {
   assert.deepEqual(parseNoteQuery("   "), { kind: "empty" });
   assert.deepEqual(parseNoteQuery("#调研"), { kind: "tag", tagNeedle: "调研" });
-  assert.deepEqual(parseNoteQuery("# 调研"), { kind: "tag", tagNeedle: " 调研" });
+  assert.deepEqual(parseNoteQuery("# 调研"), { kind: "tag", tagNeedle: "调研" });
   assert.deepEqual(parseNoteQuery(" 陈   DNS  陈 "), {
     kind: "terms",
     terms: ["陈", "dns"],
