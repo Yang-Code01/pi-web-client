@@ -19,7 +19,7 @@ import {
   usedPercent,
   type CopilotView,
 } from "./copilot.ts";
-import { fileNameOf, hasPathToken } from "./paths.ts";
+import { fileNameOf, hasPathToken, quotePathArg, wslUncPath } from "./paths.ts";
 import { mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
 import { browserFileActions as buildFileActions, browserFileMenu, deliverSelection } from "./filesel.ts";
@@ -7687,8 +7687,8 @@ export class App {
       onRefresh: () => void this.openPreview(v.path, v.sessionId, true),
       onOpenInApp: (i) => void this.openInApp(i.token),
       onOpenRaw: (i) => this.openRawTab(rawUrl(i)),
-      onCopyPath: (path) => void navigator.clipboard?.writeText(path),
-      onInsertPath: (path) => this.insertPaths([path]),
+      onCopyPath: (path) => void navigator.clipboard?.writeText(wslUncPath(path)),
+      onInsertPath: (path) => this.insertPaths([wslUncPath(path)]),
       onFull: (full) => this.viewerFull(full),
       onClose: () => this.closeViewer(),
     });
@@ -8105,7 +8105,7 @@ export class App {
         node.onclick = () => {
           const path = (getPath() || "").trim();
           if (!path) return;
-          const copy = navigator.clipboard?.writeText(path);
+          const copy = navigator.clipboard?.writeText(wslUncPath(path));
           if (!copy) {
             this.warn(tr("这个地址不是安全上下文（http 局域网），浏览器不允许读剪贴板"));
             return;
@@ -8153,7 +8153,7 @@ export class App {
         node.onclick = () => {
           const path = (getPath() || "").trim();
           if (!path) return;
-          const text = /\s/.test(path) ? `"${path}"` : path;
+          const text = quotePathArg(path);
           if (hasPathToken(this.composerText, text)) {
             flash(tr("已在输入框"));
             return;
@@ -8397,7 +8397,7 @@ export class App {
     browserFileMenu(name, {
       runScript: (admin) => this.act(() => this.socket.send({ type: "open.script", file: abs, cwd, admin })),
       open: () => void this.pickFromBrowser(v, abs),
-      copy: () => void navigator.clipboard?.writeText(abs),
+      copy: () => void navigator.clipboard?.writeText(wslUncPath(abs)),
       show: (items) => this.showMenu(ev.clientX, ev.clientY, items),
     });
   }
@@ -11339,7 +11339,7 @@ export class App {
     const after = value.slice(end);
     const pad = before && !/\s$/.test(before) ? " " : "";
     const tail = after && !/^\s/.test(after) ? " " : "";
-    const chunk = `${pad}${paths.join(" ")}${tail}`;
+    const chunk = `${pad}${paths.map(wslUncPath).join(" ")}${tail}`;
     this.composerText = before + chunk + after;
     this.noteDraft();
     if (input) {

@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { listFilesUnder } from "./filesearch.ts";
+import { probeWslLinks, probeWslLinksSync } from "./wsl-probe.ts";
+import { formatWslPath, listWslDistros, parseWslPath, wslParent, wslToHost } from "./wsl.ts";
 
 export type Volume = { root: string; total: number; free: number };
 export type FileStat = { name: string; size: number; mtime: number };
@@ -43,9 +45,31 @@ function resolveTarget(raw: string): { target: string; abs: string; parent: stri
   return { target, abs, parent };
 }
 
+interface WslTarget {
+  host: string;
+  virtual: string;
+  parent: string;
+  distro: string;
+  linuxPath: string;
+}
+
+/** `wsl://<发行版>/<Linux 路径>` → 宿主路径 + 对外虚拟路径 + 虚拟父级；不是 WSL 路径就 null。 */
+function wslTarget(raw: string): WslTarget | null {
+  const parsed = parseWslPath(raw);
+  if (!parsed) return null;
+  return {
+    host: wslToHost(parsed.distro, parsed.linuxPath),
+    virtual: formatWslPath(parsed.distro, parsed.linuxPath),
+    parent: wslParent(parsed.distro, parsed.linuxPath),
+    ...parsed,
+  };
+}
+
 /** One level of folders (and files when asked); an empty path lists the roots (drive letters on Windows). */
 export function listDirs(raw: string, withFiles = false): Listing {
-  const { target, abs, parent } = resolveTarget(raw);
+  const w = wslTarget(raw);
+  const { target, abs, parent } = w ? { target: w.host, abs: w.host, parent: w.parent } : resolveTarget(raw);
+  const shown = w ? w.virtual : abs;
   if (!target) {
     if (process.platform !== "win32") return listDirs("/", withFiles);
     const drives: string[] = [];
@@ -65,23 +89,38 @@ export function listDirs(raw: string, withFiles = false): Listing {
   try {
     const entries = fs
       .readdirSync(abs, { withFileTypes: true })
-      .filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+      .filter((d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name));
+    // #1169: WSL 目录里的符号链接（目标可能是 POSIX 绝对路径）经 UNC 的 stat 不跟随，
+    // 有链接时用一次 wsl.exe 批量判类；没有链接的目录不 spawn。
+    const links = w ? entries.filter((d) => d.isSymbolicLink()) : [];
+    const linkKinds =
+      w && links.length
+        ? probeWslLinksSync(
+            w.distro,
+            w.linuxPath,
+            links.map((d) => d.name),
+          )
+        : null;
+    const linkIsDir = (d: fs.Dirent): boolean => {
+      const kind = linkKinds?.get(d.name);
+      return kind ? kind === "dir" : isDir(path.join(abs, d.name));
+    };
     const dirs = entries
-      .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDir(path.join(abs, d.name))))
+      .filter((d) => d.isDirectory() || (d.isSymbolicLink() && linkIsDir(d)))
       .map((d) => d.name)
       .sort(order)
       .slice(0, 1000);
-    if (!withFiles) return { path: abs, parent, dirs };
+    if (!withFiles) return { path: shown, parent, dirs };
     const dirSet = new Set(dirs);
     const files = entries
       .filter((d) => (d.isFile() || d.isSymbolicLink()) && !dirSet.has(d.name))
       .map((d) => d.name)
       .sort(order)
       .slice(0, 2000);
-    return { path: abs, parent, dirs, files };
+    return { path: shown, parent, dirs, files };
   } catch (err: any) {
     return {
-      path: abs,
+      path: shown,
       parent,
       dirs: [],
       ...(withFiles ? { files: [] } : {}),
@@ -121,6 +160,8 @@ export type DirPageQuery = {
   sub?: boolean;
   /** 兼容老前端：false 时响应里不带 `files` 名字数组。 */
   files?: boolean;
+  /** 只有文件弹层 / 文件管理器传：根目录额外返回 `wslDistros`（默认关，不传就零开销）。 */
+  wsl?: boolean;
 };
 
 export type DirPage = {
@@ -135,6 +176,8 @@ export type DirPage = {
   dirs: string[];
   files?: string[];
   volumes?: Volume[];
+  /** 根目录上启用了 WSL 时才有：已过滤 `docker-*` 的发行版名。 */
+  wslDistros?: string[];
   error?: string;
   errCode?: string;
   /** 还有条目没量到大小/时间（大目录的 stat 超过预算）：先按名字显示，稍后再问一次。 */
@@ -263,8 +306,14 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
   const sort: DirSort = opts.sort === "size" || opts.sort === "mtime" ? opts.sort : "name";
   const dirOrder = opts.dir === "desc" ? "desc" : "asc";
   const withFiles = opts.files !== false;
-  const { target, abs, parent } = resolveTarget(raw);
-  if (!target && process.platform !== "win32") return listDirPage("/", { ...opts, limit, offset });
+  const w = wslTarget(raw);
+  const { target, abs, parent } = w ? { target: w.host, abs: w.host, parent: w.parent } : resolveTarget(raw);
+  const shown = w ? w.virtual : abs;
+  if (!target && process.platform !== "win32") {
+    const page = await listDirPage("/", { ...opts, limit, offset, wsl: false });
+    if (opts.wsl) page.wslDistros = await listWslDistros();
+    return page;
+  }
   if (!target) {
     const drives: string[] = [];
     const volumes: Volume[] = [];
@@ -286,25 +335,39 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
       dirs: page.map((e) => e.name),
       volumes,
       ...(withFiles ? { files: [] } : {}),
+      ...(opts.wsl ? { wslDistros: await listWslDistros() } : {}),
     };
   }
 
   let entries: DirEntry[];
   try {
     const dirents = (await fs.promises.readdir(abs, { withFileTypes: true })).filter(
-      (d) => !/^(\$|System Volume Information$)/i.test(d.name),
+      (d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name),
     );
+    // #1169: WSL 路径上的符号链接批量问一次 wsl.exe；非 WSL / 没有链接时完全不起进程。
+    const links = w ? dirents.filter((d) => d.isSymbolicLink()) : [];
+    const linkKinds =
+      w && links.length
+        ? await probeWslLinks(
+            w.distro,
+            w.linuxPath,
+            links.map((d) => d.name),
+          )
+        : null;
     entries = [];
     for (const d of dirents) {
       if (d.isDirectory()) entries.push({ name: d.name, kind: "dir" });
       // #499：`files=0` 的入口（新会话弹层只挑工作目录）连总数都不该把文件算进去。
       else if (d.isFile() && withFiles) entries.push({ name: d.name, kind: "file" });
       // 符号链接按目标算：链到文件夹的那一行点进去才有意义。
-      else if (d.isSymbolicLink()) entries.push({ name: d.name, kind: isDir(path.join(abs, d.name)) ? "dir" : "file" });
+      else if (d.isSymbolicLink()) {
+        const kind = linkKinds?.get(d.name);
+        entries.push({ name: d.name, kind: (kind ? kind === "dir" : isDir(path.join(abs, d.name))) ? "dir" : "file" });
+      }
     }
   } catch (err: any) {
     return {
-      path: abs,
+      path: shown,
       parent,
       total: 0,
       truncated: false,
@@ -321,7 +384,7 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     truncated = true;
   }
 
-  if (opts.sub) {
+  if (opts.sub && !w) {
     // 只补当前目录之外的文件：当前目录的条目已经从 readdir 拿到了，别弄出两份。
     const nested = await listFilesUnder(abs);
     const have = new Set(entries.map((e) => e.name.toLowerCase()));
@@ -349,7 +412,7 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     statsPending && sort !== "name" ? orderEntries(filtered, "name", "asc") : orderEntries(filtered, sort, dirOrder);
   const page = pageEntries(ordered, offset, limit);
   return {
-    path: abs,
+    path: shown,
     parent,
     total: filtered.length,
     truncated,
@@ -370,6 +433,8 @@ export type PathInfo = { path: string; kind: "dir" | "file" | "missing" | "denie
  * 异步：一个睡着的网络盘上 stat 能卡几秒，同步版会把整个 bridge 一起卡住。
  */
 export async function statPath(raw: string): Promise<PathInfo> {
+  const w = wslTarget(raw);
+  if (w) return statWslPath(w);
   const { target, abs, parent } = resolveTarget(raw);
   if (!target) return { path: "", kind: "missing", parent: null };
   try {
@@ -382,20 +447,52 @@ export async function statPath(raw: string): Promise<PathInfo> {
   }
 }
 
+const errnoDenied = (err: unknown): boolean => {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === "EACCES" || code === "EPERM";
+};
+
+/**
+ * WSL 路径的 stat：先 lstat 看是不是符号链接；是的话用 wsl.exe 兜底判目标类型（#1169，
+ * 经 UNC 的 stat 不跟随目标为 POSIX 绝对路径的链接）；判不了就退回本机 stat 的老语义。
+ */
+async function statWslPath(w: WslTarget): Promise<PathInfo> {
+  const info = (kind: PathInfo["kind"]): PathInfo => ({ path: w.virtual, kind, parent: w.parent });
+  let lst: fs.Stats;
+  try {
+    lst = await fs.promises.lstat(w.host);
+  } catch (err) {
+    return info(errnoDenied(err) ? "denied" : "missing");
+  }
+  if (lst.isSymbolicLink()) {
+    const kinds = await probeWslLinks(w.distro, path.posix.dirname(w.linuxPath), [path.posix.basename(w.linuxPath)]);
+    const kind = kinds?.get(path.posix.basename(w.linuxPath));
+    if (kind) return info(kind);
+  }
+  if (lst.isDirectory()) return info("dir");
+  try {
+    const st = await fs.promises.stat(w.host);
+    return info(st.isDirectory() ? "dir" : "file");
+  } catch (err) {
+    return info(errnoDenied(err) ? "denied" : "missing");
+  }
+}
+
 /**
  * Sizes and mtimes for the files directly inside `dir`. Deliberately a second request (D62): a
  * folder on a sleeping network drive answers `listDirs` in milliseconds but `stat` slowly, so the
  * names paint first and these cells fill in when they are ready.
  */
 export function statFiles(raw: string): FileStat[] {
-  const target = raw.trim();
+  const w = wslTarget(raw);
+  const target = w ? w.host : raw.trim();
   if (!target) return [];
-  const abs = path.resolve(target);
+  const abs = w ? w.host : path.resolve(target);
   let entries: fs.Dirent[];
   try {
     entries = fs
       .readdirSync(abs, { withFileTypes: true })
-      .filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+      .filter((d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name));
   } catch {
     return [];
   }
@@ -470,31 +567,50 @@ function checkEntryName(kind: EntryKind, rawName: string): string {
   return name;
 }
 
-/** `parent` 必须是一个已经存在、读得到的目录；返回绝对化的它。 */
-function resolveParent(parent: string, kind: EntryKind): string {
+/**
+ * 新建入口的父目录解析：`wsl://` 先在入口翻到宿主路径（#1168），对外显示仍是虚拟路径；
+ * 返回宿主目录、对外路径，以及 WSL 虚拟子路径拼装需要的信息。
+ */
+function resolveCreateParent(
+  parent: string,
+  kind: EntryKind,
+): { host: string; shown: string; distro: string | null; linuxPath: string } {
   if (!parent.trim()) throw new Error(`先进入一个目录再新建${kind}`);
-  const base = path.resolve(parent);
-  if (!isDir(base)) throw new Error(`上级目录不存在：${base}`);
-  return base;
+  const w = wslTarget(parent);
+  const host = w ? w.host : path.resolve(parent);
+  const shown = w ? w.virtual : host;
+  if (!isDir(host)) throw new Error(`上级目录不存在：${shown}`);
+  return { host, shown, distro: w?.distro ?? null, linuxPath: w?.linuxPath ?? "/" };
+}
+
+/** 新建出来的目标在对外路径里的写法：WSL 拼虚拟路径，其它用宿主绝对路径。 */
+function shownTarget(
+  base: { shown: string; distro: string | null; linuxPath: string },
+  name: string,
+  hostTarget: string,
+): string {
+  if (base.distro === null) return hostTarget;
+  return formatWslPath(base.distro, path.posix.join(base.linuxPath, name));
 }
 
 /** Creates one folder `name` directly inside `parent`; throws a user-facing (Chinese) message. */
 export function makeDir(parent: string, rawName: string): string {
   const name = checkEntryName("文件夹", rawName);
-  const base = resolveParent(parent, "文件夹");
-  const target = path.join(base, name);
+  const base = resolveCreateParent(parent, "文件夹");
+  const target = path.join(base.host, name);
+  const shown = shownTarget(base, name, target);
   try {
     // 不用先 existsSync：mkdir 自己就会对已存在的目标抛 EEXIST，一步到位也就没有「查完到建之间被人占了」的窗口。
     fs.mkdirSync(target);
   } catch (err: any) {
-    if (err?.code === "EEXIST") throw new Error(`已经存在：${target}`);
+    if (err?.code === "EEXIST") throw new Error(`已经存在：${shown}`);
     throw new Error(
       err?.code === "EACCES" || err?.code === "EPERM"
-        ? `没有权限在这里建文件夹：${base}`
+        ? `没有权限在这里建文件夹：${base.shown}`
         : `建不了：${err?.message ?? err}`,
     );
   }
-  return target;
+  return shown;
 }
 
 /**
@@ -504,16 +620,17 @@ export function makeDir(parent: string, rawName: string): string {
  */
 export function makeFile(parent: string, rawName: string): string {
   const name = checkEntryName("文件", rawName);
-  const base = resolveParent(parent, "文件");
-  const target = path.join(base, name);
+  const base = resolveCreateParent(parent, "文件");
+  const target = path.join(base.host, name);
+  const shown = shownTarget(base, name, target);
   try {
     fs.writeFileSync(target, "", { flag: "wx" });
   } catch (err: any) {
-    if (err?.code === "EEXIST") throw new Error(`已经存在：${target}`);
-    if (err?.code === "EACCES" || err?.code === "EPERM") throw new Error(`没有权限在这里建文件：${base}`);
+    if (err?.code === "EEXIST") throw new Error(`已经存在：${shown}`);
+    if (err?.code === "EACCES" || err?.code === "EPERM") throw new Error(`没有权限在这里建文件：${base.shown}`);
     throw new Error(`建不了：${err?.message ?? err}`);
   }
-  return target;
+  return shown;
 }
 
 function isDir(p: string): boolean {

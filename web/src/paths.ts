@@ -3,6 +3,10 @@
  * 单独一个模块是为了让 `dirpicker.ts` 不再背着这些与 UI 无关的字符串处理（D498 行数棘轮）。
  */
 
+import { isWslPath, parseWslPath, wslUncPathOf } from "../../bridge/src/wsl-path.ts";
+
+export { formatWslPath, isWslInput, isWslPath, normalizeWslInput, parseWslPath } from "../../bridge/src/wsl-path.ts";
+
 export const IMAGE_FILES = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 /** 只敲盘符（`C:`）—— 那颗盘的根，不是相对路径。 */
 export const BARE_DRIVE = /^[A-Za-z]:$/;
@@ -25,9 +29,28 @@ export function cleanPath(raw: string): string {
   return s;
 }
 
-/** 盘符、UNC、POSIX 根都算绝对路径；Windows 的「无盘符根路径」另算，见 resolveTyped。 */
+/** 只有「此电脑」（空串）与 WSL 目录露出 WSL 开关；macOS / Linux 的 `/` 根页不是 Windows 此电脑。 */
+export function showsWslSwitch(p: string): boolean {
+  return p === "" || isWslPath(p);
+}
+
+/**
+ * 引用 / 复制路径出口（#1167）：`wsl://…` → Windows 侧能直接读的 `\\wsl.localhost\<发行版>\…`。
+ * 非 WSL 路径原样返回：本机盘符与原生 UNC 的引用 / 复制行为不变。
+ */
+export function wslUncPath(p: string): string {
+  return wslUncPathOf(p) ?? p;
+}
+
+/** 「引用 / 引用当前文件夹」拼进输入框的那段文本：WSL 转 UNC；结果里有空白才包引号。 */
+export function quotePathArg(p: string): string {
+  const out = wslUncPath(p);
+  return /\s/.test(out) ? `"${out}"` : out;
+}
+
+/** 盘符、UNC、POSIX 根、WSL 虚拟路径（`wsl://<发行版>/…`）都算绝对路径；Windows 的「无盘符根路径」另算，见 resolveTyped。 */
 export function isAbsolutePath(p: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}[^\\/]/.test(p) || p.startsWith("/");
+  return isWslPath(p) || /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}[^\\/]/.test(p) || p.startsWith("/");
 }
 
 export function joinPath(base: string, name: string, rel?: string): string {
@@ -38,6 +61,12 @@ export function joinPath(base: string, name: string, rel?: string): string {
 }
 
 export function fileNameOf(p: string): string {
+  // WSL 根只有发行版这一段（名字是 URL 编码的）：悬停 / 最近目录用它当标签，解成可读名字。
+  const wsl = parseWslPath(p);
+  if (wsl) {
+    if (wsl.linuxPath === "/") return wsl.distro;
+    return wsl.linuxPath.split("/").filter(Boolean).pop() ?? wsl.distro;
+  }
   return (
     p
       .split(/[\\/]+/)

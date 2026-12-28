@@ -134,6 +134,13 @@
 | `PI_OFFLINE` | 与 pi 同名：离线时 `/share` 不允许上传 | 关 |
 | `PI_SOFFICE` | 指定 LibreOffice 的 `soffice`（表格 → PDF 用） | 自动找 |
 | `PI_POWERPOINT` | 指定 PowerPoint 的 exe（站内翻页用） | 自动找 |
+| `PI_WSL_DISTROS` | 覆盖 WSL 发行版列表（逗号分隔；跳过 `wsl.exe -l`，仍过滤 `docker-*`；测试 / 探针用） | 空 |
+| `PI_WSL_HOST_ROOT` | 把 WSL 宿主根 `\\wsl.localhost` 换成 fixture 目录（测试 / 探针用） | `\\wsl.localhost` |
+| `PI_WSL_EXEC_HELPER` | 用一支 node 脚本顶掉 `wsl.exe`（测试 / 探针用；同一条 argv 协议：`-l -q` 与 `-d <发行版> -- sh -c …`，非空时跨平台都走替身；软链接判类与缺环境降级回归必需的第三个测试缝） | 空 |
+| `PI_WSL_FAKE_DISTROS` | `PI_WSL_EXEC_HELPER` 指向 `bridge/tests/fixtures/fake-wsl.mjs` 时，`-l -q` 输出的发行版列表（逗号 / 换行分隔；不设则回退 `PI_WSL_DISTROS`） | 空 |
+| `PI_WSL_FAKE_MAP` | 假 `wsl.exe` 的 `-d … sh -c …` 判定表（JSON：`{ "<发行版>": { "/links/bin": "d" } }`；`d` 目录 / `e` 其他存在 / `-` 不存在，未写的回 `e`） | `{}` |
+| `PI_WSL_FAKE_FAIL` | `1` = 假 `wsl.exe` 直接以 1 退出（模拟本机 `wsl.exe` 起不来 / 没有可用发行版） | 关 |
+| `PI_WSL_FAKE_LOG` | 非空时假 `wsl.exe` 每次调用追加一行 argv JSON（测试用它数起了几次子进程） | 空 |
 
 ## 内部缝：桥分派给子进程用
 

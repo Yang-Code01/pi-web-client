@@ -1,7 +1,8 @@
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
-import { fileNameOf, joinPath } from "./paths.ts";
+import { fileNameOf, isWslPath, joinPath, showsWslSwitch } from "./paths.ts";
+import { createWslSwitch, startWithoutDisabledWsl, syncWslSwitch, visibleRecent } from "./wsl-state.ts";
 import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
@@ -202,7 +203,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     nav.append(computer);
 
     // 「最近」是这一栏的开关，不是目录：点它折起 / 展开下面那串目录。
-    const recentHead = navItem({ icon: "clock", label: tr("最近"), count: recent.length });
+    const usable = visibleRecent(recent);
+    const recentHead = navItem({ icon: "clock", label: tr("最近"), count: usable.length });
     recentHead.title = recentOpen ? tr("折起最近打开过的目录") : tr("展开最近打开过的目录");
     recentHead.onclick = () => {
       recentOpen = !recentOpen;
@@ -211,14 +213,14 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     nav.append(recentHead);
 
     if (recentOpen) {
-      const others = recent.filter((p) => p !== current).slice(0, 5);
+      const others = usable.filter((p) => p !== current).slice(0, 5);
       for (const path of others) {
         const item = navItem({ icon: "folder", label: fileNameOf(path), title: path, sub: true });
         item.onclick = () => void picker?.go(path);
         nav.append(item);
       }
       if (!others.length)
-        nav.append(el("div", "fc-nav-empty", recent.length ? tr("就是当前目录") : tr("还没进过别的目录")));
+        nav.append(el("div", "fc-nav-empty", usable.length ? tr("就是当前目录") : tr("还没进过别的目录")));
     }
 
     if (current && state?.dirs.length) {
@@ -344,16 +346,28 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
 
   // 工具条右侧的一组按钮：面包屑让位时它们整组换行，不会剩一颗 ⟳ 孤零零挂在下一行。
   const actionGroup = el("div", "fc-actions");
-  actionGroup.append(...(dialog ? [device] : []), ...(opts.head ?? []), refresh);
+  const wslSwitch = createWslSwitch((on) => {
+    const here = picker?.path() ?? "";
+    if (!on && isWslPath(here)) void picker?.go("");
+    else if (on && (here === "" || here === "/")) void picker?.go("");
+    else picker?.refresh();
+  });
+  wslSwitch.hidden = true;
+  actionGroup.append(...(dialog ? [device] : []), wslSwitch, ...(opts.head ?? []), refresh);
 
+  // #1169：WSL 开关关着时，记着的 WSL 路径（上次浏览 / 附件弹层记忆）不能静默落回去，退回「此电脑」。
+  const start = startWithoutDisabledWsl(opts.start);
   picker = mountDirPicker(pane, {
+    wsl: true,
     // pane 壳里跳转框与筛选框并排，行内是四列表格；表格滚动区自己带表头。
     layout: "console",
     tableView: true,
-    start: opts.start,
+    start,
     files: true,
     fallback: true,
     pathBox: true,
+    // #1167：跳转框的「打开并进入」绕过拨杆点按直接改状态，这里把拨杆外观同步回来。
+    onWslEnabled: () => syncWslSwitch(wslSwitch),
     // #499：控制台也是文件入口 —— 默认按修改时间降序，和文件管理器一致。
     defaultSort: { key: "mtime", dir: "desc" },
     // 状态栏右侧那格写当前目录（弹层里已经在页脚写了一份，不再重复）。
@@ -367,6 +381,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     footExtra: sel?.bar && !dialog ? [sel.bar] : [],
     onState: (state) => {
       current = state.path;
+      // 只在「此电脑」（空串）与 WSL 目录里露出开关；普通目录与 POSIX 根页 `/` 不打扰。
+      wslSwitch.hidden = !showsWslSwitch(state.path);
       if (state.path) {
         noteRecent(state.path);
         opts.rememberDir?.(state.path);
