@@ -516,31 +516,50 @@ function checkEntryName(kind: EntryKind, rawName: string): string {
   return name;
 }
 
-/** `parent` 必须是一个已经存在、读得到的目录；返回绝对化的它。 */
-function resolveParent(parent: string, kind: EntryKind): string {
+/**
+ * 新建入口的父目录解析：`wsl://` 先在入口翻到宿主路径（#1168），对外显示仍是虚拟路径；
+ * 返回宿主目录、对外路径，以及 WSL 虚拟子路径拼装需要的信息。
+ */
+function resolveCreateParent(
+  parent: string,
+  kind: EntryKind,
+): { host: string; shown: string; distro: string | null; linuxPath: string } {
   if (!parent.trim()) throw new Error(`先进入一个目录再新建${kind}`);
-  const base = path.resolve(parent);
-  if (!isDir(base)) throw new Error(`上级目录不存在：${base}`);
-  return base;
+  const w = wslTarget(parent);
+  const host = w ? w.host : path.resolve(parent);
+  const shown = w ? w.virtual : host;
+  if (!isDir(host)) throw new Error(`上级目录不存在：${shown}`);
+  return { host, shown, distro: w?.distro ?? null, linuxPath: w?.linuxPath ?? "/" };
+}
+
+/** 新建出来的目标在对外路径里的写法：WSL 拼虚拟路径，其它用宿主绝对路径。 */
+function shownTarget(
+  base: { shown: string; distro: string | null; linuxPath: string },
+  name: string,
+  hostTarget: string,
+): string {
+  if (base.distro === null) return hostTarget;
+  return formatWslPath(base.distro, path.posix.join(base.linuxPath, name));
 }
 
 /** Creates one folder `name` directly inside `parent`; throws a user-facing (Chinese) message. */
 export function makeDir(parent: string, rawName: string): string {
   const name = checkEntryName("文件夹", rawName);
-  const base = resolveParent(parent, "文件夹");
-  const target = path.join(base, name);
+  const base = resolveCreateParent(parent, "文件夹");
+  const target = path.join(base.host, name);
+  const shown = shownTarget(base, name, target);
   try {
     // 不用先 existsSync：mkdir 自己就会对已存在的目标抛 EEXIST，一步到位也就没有「查完到建之间被人占了」的窗口。
     fs.mkdirSync(target);
   } catch (err: any) {
-    if (err?.code === "EEXIST") throw new Error(`已经存在：${target}`);
+    if (err?.code === "EEXIST") throw new Error(`已经存在：${shown}`);
     throw new Error(
       err?.code === "EACCES" || err?.code === "EPERM"
-        ? `没有权限在这里建文件夹：${base}`
+        ? `没有权限在这里建文件夹：${base.shown}`
         : `建不了：${err?.message ?? err}`,
     );
   }
-  return target;
+  return shown;
 }
 
 /**
@@ -550,16 +569,17 @@ export function makeDir(parent: string, rawName: string): string {
  */
 export function makeFile(parent: string, rawName: string): string {
   const name = checkEntryName("文件", rawName);
-  const base = resolveParent(parent, "文件");
-  const target = path.join(base, name);
+  const base = resolveCreateParent(parent, "文件");
+  const target = path.join(base.host, name);
+  const shown = shownTarget(base, name, target);
   try {
     fs.writeFileSync(target, "", { flag: "wx" });
   } catch (err: any) {
-    if (err?.code === "EEXIST") throw new Error(`已经存在：${target}`);
-    if (err?.code === "EACCES" || err?.code === "EPERM") throw new Error(`没有权限在这里建文件：${base}`);
+    if (err?.code === "EEXIST") throw new Error(`已经存在：${shown}`);
+    if (err?.code === "EACCES" || err?.code === "EPERM") throw new Error(`没有权限在这里建文件：${base.shown}`);
     throw new Error(`建不了：${err?.message ?? err}`);
   }
-  return target;
+  return shown;
 }
 
 function isDir(p: string): boolean {

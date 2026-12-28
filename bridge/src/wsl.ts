@@ -57,6 +57,37 @@ export function wslToHost(distro: string, linuxPath = "/"): string {
   return parts.length ? path.join(root, distro, ...parts) : path.join(root, distro);
 }
 
+/** `wsl://…` → 宿主路径；其它（盘符 / UNC / POSIX）原样返回（#1168 入口翻译）。 */
+export function wslHostPathOf(raw: string): string {
+  const w = parseWslPath(raw);
+  return w ? wslToHost(w.distro, w.linuxPath) : raw;
+}
+
+/**
+ * 宿主路径 → 虚拟路径（`wslHostToVirtual`）；不在 WSL 宿主根下就返回 null。
+ * 用前缀比对而不是 `path.resolve`：默认根 `\\wsl.localhost` 没有共享名，Node 的 win32 `resolve`
+ * 会把它错当成驱动器相对路径。
+ */
+export function wslHostToVirtual(hostPath: string): string | null {
+  const root = wslHostRoot().replace(/[\\/]+$/, "");
+  const candidate = hostPath.replace(/[\\/]+$/, "");
+  const compare = (s: string): string => (process.platform === "win32" ? s.toLowerCase() : s);
+  const foldedRoot = compare(root);
+  const folded = compare(candidate);
+  if (!folded.startsWith(foldedRoot) || folded.length <= foldedRoot.length) return null;
+  const next = folded.charAt(foldedRoot.length);
+  if (next !== "/" && next !== "\\") return null;
+  const rest = hostPath
+    .slice(root.length + 1)
+    .replace(/\\/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+  const parts = rest.split("/").filter(Boolean);
+  if (!parts.length) return null;
+  const distro = parts[0];
+  const linuxPath = `/${parts.slice(1).join("/")}`;
+  return formatWslPath(distro, linuxPath);
+}
+
 /** 虚拟路径的上一级：发行版根之上是「此电脑」（空串）。 */
 export function wslParent(distro: string, linuxPath: string): string {
   if (linuxPath === "/") return "";
