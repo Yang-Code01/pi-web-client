@@ -12487,3 +12487,29 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 迁移后旧工具名 `peer_find` / `peer_history` / `peer_send` 改为 `mcp__peer__peer_*`（相关提示词与用例需同步更新）；`peer /search` 初期全量扫 JSONL，单机历史极大时再考虑增量索引；`peer` 独跑（无 bridge）时仍不直接提供 MCP 端点；`via: "pi"` 对旧端不显示徽章但不影响收发。
 
 **验证。** `peer/test/search.test.ts`、`bridge/tests/peer-mcp-unit.mjs`、`bridge/tests/gate-modes.mjs`、根 `npm run typecheck` 及三端构建通过。
+
+## D641 「内网通」= MCP 服务 `peer`：会话系统提示词补一段叫法对照（同 D577 对 `e2e` 的做法，用户报障 2026-12-28）
+
+**问题。** 新机器热部署后，弱模型被要求「把文件发给内网通的某某」时，只跑了一次 `bash` 就断言「当前会话无法调用内网通的文件发送工具」；用户接着去「插件 → MCP 市场 → peer」点了一下详情里的「登录…」才发现能用，并以为是「要登录才能用」。查代码：`peer` 按 D640 以 `exposure: "deferred"` 登记，23 颗工具的 schema 不进每轮提示词，要靠 `mcp({ server: "peer" })` / `tool_search` 按需取；而那颗「登录…」只是 `pi mcp login peer` 连了一下、打印 `Already signed in … (23 tools)`，不改 `mcp.json`、也不动会话，根本不可能“解锁”工具。这和 D577 记录过的 `e2e` 是同一个坑（「模型手里只有三个字母，用户说了五遍才调到它」）。
+
+**决定。** 照 `E2E_HINT` 的样子新增 `PEER_HINT`（`bridge/src/delivery.ts`）：写明「内网通 / 发给某人 / 在群里说一声 = MCP 服务 `peer`」，先 `mcp({ server: "peer" })` 看工具，再用 `peer_find` / `peer_contacts` / `peer_groups` 拿精确 nodeId / groupId，发文字 `peer_send`、发文件 `peer_send_file`、混排 `peer_send_mixed`；并点一句「别只跑一次 bash 就说调不了——工具一直都在，只是按需取」。**只在 `peer` 真登记在 `mcp.json` 里且没被停用时挂**（`peerMcpRegistered()`，撞名/没登记时说了反而误导）；`PI_WEB_PEER_HINT=0` 可关（独立开关，不顶掉前几段）。不改 `exposure`（deferred 仍按需取 schema）。
+
+**为什么。** ①「登录…」对免 OAuth 的本机回环端点无副作用，不可能当修复手段用；真正缺的是模型不知道中文叫法对应哪个 MCP 服务。②照 D577 的现成做法只补叫法不动 schema，成本最低；改成 `direct` 会让 23 颗工具的 schema 每轮进上下文（D562/D640 选 deferred 的初衷就没了）。③开关独立，与前几段互不顶掉（`bridge/tests/hint-spawn.mjs` 的 A~D）。
+
+**代价 / 可改。** 提示词多 3 行、常驻约 200 字；若将来模型已能稳定认出来，可以把这段关掉或删掉。
+
+**验证。** `node bridge/tests/hint-spawn.mjs`（新增 F 段：peer 登记 + `PI_WEB_PEER_HINT` 不关时多一段并命中叫法/工具名/nodeId/按需取；A~D 仍三段），`npm run typecheck`。
+
+## D642 表格浮窗：滚动条按浅色纸面配色 + 本机文件超链接交给预览打开（用户报障）
+
+**问题。** 用户报两处：① 深色主题下 Excel 预览下方和右侧的滚动条看不清 —— 表格纸张永远是白色，而 mac 主题的滚动条滑块在深色主题里是半透明白（`--mac-scroll: rgba(255,255,255,.3)` 再 mix 70%），落在纸上等于隐形；② 单元格里指向同目录视频的超链接点开会闪「这个超链接指向的位置打不开」。
+
+**决定。**
+
+- **表格浮窗自带滚动条配色，不跟主题。** `sheet/sheet.css` 给 `.sd` 下的滚动条写浅色纸面的一套：轨道 `#f2f4f7`、滑块 `#a6adb8`（hover `#7b8594`、active `#5b6472`）、2px 透明边框 + `background-clip: content-box` 的圆头；选择器前面并上 `html[data-ui="mac"]` 以压过 `mac-base.css` 权重更高的全局规则（打不过就还是白的）。
+- **单元格超链接分四类：外链 / 本机文件 / 页内跳转 / 认不出。** `web/src/sheet/links.ts` 新增 `parseHyperlink(raw, docAbs)` 与 `fileUriToPath()`：`file:` 地址解成盘符（`file:///C:/a%20b.mp4` → `C:/a b.mp4`）、盘符绝对路径原样认、其余非 scheme 的相对路径按 `resolveFrom(docAbs, raw)` 落到 xlsx 所在目录（百分号转义顺手还原）。**远程主机路径（`file://主机/…`、UNC `\\主机\共享`、`//主机/共享`）一律不当本机文件打开**：链接串来自不可信的 xlsx，桥端 `openPreview` 会先 `fs.stat` 它，Windows 上等于向对方 SMB 发认证（泄露 NTLM）。网页 / 邮件外链仍走真实 `<a target=_blank rel=noopener>`（只放 http(s) / mailto，别把 `javascript:` 递出去）。
+- **本机文件交给预览面板。** 点本机文件超链接时，主界面浮窗发全局 `pi-preview` 事件（和 md / 产物卡同一个出口，App 监听后走 `openPreview`，D642 不再往 app.ts 加接线）；视频 / 图片 / PDF 都按各自预览器看，读不到就由预览面板报错。目标是另一张表格（xlsx / xlsm / csv / tsv）时 `openPreview` 会拆掉当前浮窗，因此先过一遍 `guardDirty`：有未保存改动就只在底栏提示「先保存改动，再打开其他表格」，不静默丢掉格子。内网通那扇表格浮窗（挂在 body 上、不认 `pi-preview`）保持原来的底栏提示。
+
+**代价 / 可改。** 内网通里的表格本机文件链接仍打不开（没有 session 预览凭据）；表格滚动条样式固定浅色，与其他面板的 mac 滚动条不同 —— 这是「纸张永远浅色」的同一口径。
+
+**验证。** `probes/sheet-scroll-link.mjs`（真 Chromium + 隔离桥，`ignoreDefaultArgs: ["--hide-scrollbars"]`）：深色主题原本地截图实测右侧 / 底部滚动条最暗像素 255（全白），修后 172 ≤ 200；四类本地文件超链接（同目录百分号转义、子目录、`file:`、绝对 Windows 路径）点开后 `viewer` 打开对应文件、底栏不再报「打不开」，页内 `#表!A1` 照旧切到目标表。`web/tests/sheet-links-unit.mjs` 新增 3 组 `parseHyperlink` 断言（11 条全过）。

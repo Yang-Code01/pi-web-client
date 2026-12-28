@@ -415,6 +415,7 @@ export const en: Dict = {
   "已保存（{p1} 格）": "Saved ({p1} cells)",
   "先保存改动，再改结构": "Save your edits first, then change the sheet",
   "先保存改动，再切换工作表": "Save your edits first, then switch worksheets",
+  "先保存改动，再打开其他表格": "Save your edits first, then open another spreadsheet",
   点击打开链接: "Click to open the link",
   "Ctrl/Cmd + 点击打开链接": "Ctrl/Cmd + click to open the link",
   这个超链接指向的位置打不开: "This hyperlink points somewhere that cannot be opened here",

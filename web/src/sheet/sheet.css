@@ -1050,6 +1050,39 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* 表格浮窗的滚动条：纸张永远是浅色，不能跟着 mac 深色主题那条半透明白滑块一起白在纸上
+   （用户报障：Excel 预览下方和右侧的滚动条看不清）。带 `html[data-ui="mac"]` 是为了压过
+   mac-base.css 里更高权重的全局 ::-webkit-scrollbar-* 规则；底下的无前缀选择器给没有 mac 的页面。 */
+html[data-ui="mac"] .sd ::-webkit-scrollbar,
+.sd ::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+  background: transparent;
+}
+html[data-ui="mac"] .sd ::-webkit-scrollbar-track,
+.sd ::-webkit-scrollbar-track {
+  background: #f2f4f7;
+}
+html[data-ui="mac"] .sd ::-webkit-scrollbar-thumb,
+.sd ::-webkit-scrollbar-thumb {
+  background: #a6adb8;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+  min-height: 40px;
+}
+html[data-ui="mac"] .sd ::-webkit-scrollbar-thumb:hover,
+.sd ::-webkit-scrollbar-thumb:hover {
+  background-color: #7b8594;
+}
+html[data-ui="mac"] .sd ::-webkit-scrollbar-thumb:active,
+.sd ::-webkit-scrollbar-thumb:active {
+  background-color: #5b6472;
+}
+html[data-ui="mac"] .sd ::-webkit-scrollbar-corner,
+.sd ::-webkit-scrollbar-corner {
+  background: #f2f4f7;
+}
 /* #436 自动筛选：列头右侧的小箭头（和拖宽手柄分居两侧）。 */
 .sd-fbtn {
   position: absolute;

@@ -86,6 +86,17 @@ export function registerPeerMcp(port: number): boolean {
   }
 }
 
+/**
+ * `mcp.json` 里那份 `peer` 是不是我们自己登记的、而且没被停用（spawn 会话时决定要不要挂「内网通 = peer」那段叫法提示）。
+ * 撞名（别人占了 `peer` 指向别处）或写不进去时返回 false —— 没接上的时候提示词说了反而误导（同 `e2eMcpInfo().registered`）。
+ */
+export function peerMcpRegistered(): boolean {
+  const { ok, cfg } = readConfig();
+  const entry = ok ? cfg.mcpServers?.[PEER_MCP_NAME] : undefined;
+  if (!entry) return false;
+  return String(entry.url ?? "").includes(PEER_MCP_PATH) && entry.enabled !== false;
+}
+
 interface Rpc {
   id?: string | number | null;
   method?: string;
