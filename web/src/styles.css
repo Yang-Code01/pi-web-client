@@ -12475,6 +12475,33 @@ video.md-media {
 .dir-jump-err:empty {
   display: none;
 }
+/* 跳转框里的 WSL 开关关着提示条（#1167）：淡警告底 + 一颗「打开并进入」按钮。 */
+.dir-jump-wsl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--warn-dim);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.dir-jump-wsl[hidden] {
+  display: none;
+}
+.dir-jump-wsl__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dir-jump-wsl__go {
+  flex: none;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+}
 /* 附件弹层（控制台）里路径框和筛选框要同一行、同一个盒子：.dir-jump 的 6px 上边距、
    .dir-jump-input 的 10px/12px 内边距都会把两个框顶得一高一低（`查看 > 文件` 里看得很明显）。 */
 .dirpicker.console .dir-jump {

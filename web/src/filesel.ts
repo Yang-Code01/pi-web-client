@@ -7,7 +7,7 @@
 
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { hasPathToken, IMAGE_FILES } from "./paths.ts";
+import { hasPathToken, IMAGE_FILES, wslUncPath } from "./paths.ts";
 
 export interface SelItem {
   abs: string;
@@ -101,7 +101,8 @@ export interface SelDelivery {
 export function deliverSelection(sel: FileSelection, value: string, mixImages: boolean): SelDelivery {
   const items = sel.list();
   const images = mixImages ? items.filter((i) => i.image) : [];
-  const paths = items.filter((i) => !images.includes(i)).map((i) => i.abs);
+  // 引用插进输入框的是 UNC（#1167）：WSL 文件在 Windows 侧也能直接读；去重也按这份 UNC 判。
+  const paths = items.filter((i) => !images.includes(i)).map((i) => wslUncPath(i.abs));
   const fresh = paths.filter((p) => !hasPathToken(value, p));
   return { paths: fresh, images, skipped: paths.length - fresh.length };
 }

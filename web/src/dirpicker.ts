@@ -12,8 +12,9 @@ import { tr } from "./i18n/index.ts";
  * manager's jump box first asks `/api/stat` what a typed path actually is.
  */
 
-import { BARE_DRIVE, cleanPath, fileNameOf, formatTime, isAbsolutePath, joinPath, resolveTyped } from "./paths.ts";
+import { BARE_DRIVE, fileNameOf, formatTime, isAbsolutePath, joinPath, resolveTyped } from "./paths.ts";
 import { mountDirCrumbs } from "./dir-crumbs.ts";
+import { mountDirJump } from "./dir-jump.ts";
 import { isWslOn } from "./wsl-state.ts";
 import { appendWslGroup } from "./wsl-rows.ts";
 import {
@@ -121,6 +122,8 @@ export interface DirPickerOpts {
   pageSize?: number;
   /** 只有文件弹层 / 文件管理器打开：开关开着时目录请求带 `wsl=1`，根目录才回 `wslDistros`。 */
   wsl?: boolean;
+  /** 跳转框的「打开并进入」打开 WSL 开关后，通知外壳同步拨杆外观。 */
+  onWslEnabled?: () => void;
 }
 
 export interface DirPicker {
@@ -200,20 +203,10 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   }
   const rowsHost: HTMLElement = table ? tbody : list;
   /** 输入路径就跳（pathBox）：文件夹进去、文件跳到父目录并高亮那一行。 */
-  const jump = opts.pathBox === true ? el("div", "dir-jump") : null;
-  const jumpInput = el("input", "dir-jump-input");
-  const jumpErr = el("div", "dir-jump-err");
-  if (jump) {
-    jumpInput.type = "text";
-    jumpInput.spellcheck = false;
-    jumpInput.placeholder = tr("输入路径，回车定位到文件夹或文件");
-    jumpInput.title = tr(
-      "粘贴绝对路径跳过去（相对路径按当前目录算）：文件夹直接进入，文件跳到它所在的文件夹并标出那一行",
-    );
-    jumpInput.setAttribute("aria-label", tr("跳到路径"));
-    jumpErr.setAttribute("role", "status");
-    jump.append(jumpInput, jumpErr);
-  }
+  const jump =
+    opts.pathBox === true
+      ? mountDirJump({ wsl: opts.wsl === true, onLocate: () => void locate(), onWslEnabled: opts.onWslEnabled })
+      : null;
 
   // 列表版的排序也是一排「列名」，和表格版的表头同一个手势：点一下按它排，再点一下翻方向。
   // 文件行才有「大小」——只列目录的入口不给一个永远空的排序。
@@ -251,13 +244,13 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   if (consoleLayout) {
     root.classList.add("console");
     dirHead.classList.add("fc-bar");
-    jumpInput.classList.add("fc-input");
+    jump?.input.classList.add("fc-input");
     // fc-filter 自带 .fc-input 的尺寸；再把 .dir-filter 摘掉，否则会被 `.dirpicker .dir-filter`
     // 的 8px 外边距和 13px 字号顶得比左边的路径框高半头。
     filter.classList.remove("dir-filter");
     filter.classList.add("fc-input", "fc-filter");
     const find = el("div", "fc-find");
-    if (jump) find.append(jump);
+    if (jump) find.append(jump.root);
     if (showFilter) find.append(filter, sub.node);
     root.append(dirHead, ...(find.childElementCount ? [find] : []), ...(opts.beforeList ?? []), list, foot);
   } else {
@@ -268,7 +261,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     if (sortable && !table) tools.append(sortRow);
     root.append(
       dirHead,
-      ...(jump ? [jump] : []),
+      ...(jump ? [jump.root] : []),
       ...(tools.childElementCount ? [tools] : []),
       ...(opts.beforeList ?? []),
       list,
@@ -641,13 +634,6 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     syncSelRows();
   };
 
-  const showJump = (text: string): void => {
-    jumpErr.textContent = text;
-    jumpInput.classList.toggle("bad", text !== "");
-    if (text) jumpInput.setAttribute("aria-invalid", "true");
-    else jumpInput.removeAttribute("aria-invalid");
-  };
-
   let refetchStats: () => Promise<void> = async () => {};
 
   /**
@@ -765,7 +751,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       loaded: entries.length,
     });
     // 换到哪儿是哪儿了：上一跳留下的错路径红字不能再指着这个新目录。
-    showJump("");
+    jump?.showErr("");
     if (statsPending) setTimeout(() => void refetchStats(), 700);
     return errorText ? { ok: false, error: errorText } : { ok: true };
   };
@@ -828,13 +814,14 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
 
   let locating = false;
   const locate = async (): Promise<void> => {
-    if (locating) return;
-    const typed = cleanPath(jumpInput.value);
-    showJump("");
+    if (locating || !jump) return;
+    const { typed, wsl } = jump.read();
+    jump.showErr("");
     if (!typed) return;
+    if (wsl && jump.promptOff(typed)) return;
     // 盘符页没有「当前目录」可拼，相对路径交给桥端会落到 bridge 自己的 cwd —— 那不是用户看的地方。
     if (!current && !isAbsolutePath(typed) && !BARE_DRIVE.test(typed)) {
-      showJump(tr("在盘符列表里要写完整路径，例如 D:\\work"));
+      jump?.showErr(tr("在盘符列表里要写完整路径，例如 D:\\work"));
       return;
     }
     // 筛选框那 150ms 防抖还在排队时跳转：它一落地就会拿（旧）筛选词重取一页，把刚标出来的行冲掉。
@@ -843,27 +830,27 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       filterTimer = null;
     }
     locating = true;
-    jumpInput.readOnly = true;
+    jump.input.readOnly = true;
     root.classList.add("locating");
     try {
       const info = await api.statPath(resolveTyped(typed, current));
       if (!root.isConnected) return;
       if (info.kind === "denied") {
         // 存在但进不去，和「没有这个路径」是两回事。
-        showJump(tr("读不了这个路径：{p1}", { p1: info.path || typed }));
+        jump?.showErr(tr("读不了这个路径：{p1}", { p1: info.path || typed }));
         return;
       }
       if (info.kind === "missing") {
         // 上一次跳转留下的高亮跟这次的错路径没有关系，留着会像是它选中了那一行。
         pendingReveal = "";
         for (const row of list.querySelectorAll(".dir-row.hit")) row.classList.remove("hit");
-        showJump(tr("没有这个路径：{p1}", { p1: info.path || typed }));
+        jump?.showErr(tr("没有这个路径：{p1}", { p1: info.path || typed }));
         return;
       }
       if (info.kind === "dir") {
         const went = await fetchInto(info.path, { allowFallback: false });
-        if (went.ok) jumpInput.value = "";
-        else showJump(went.error);
+        if (went.ok) jump.input.value = "";
+        else jump?.showErr(went.error);
         return;
       }
       const name = fileNameOf(info.path);
@@ -871,7 +858,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       // 输入框下面也补同一句，不然 stat 说「是文件夹」、readdir 却说不行时，界面上没有解释。
       const went = await fetchInto(info.parent ?? "", { reveal: name, allowFallback: false });
       if (!went.ok) {
-        if (went.error) showJump(went.error);
+        if (went.error) jump?.showErr(went.error);
         return;
       }
       let row = list.querySelector<HTMLElement>(".file-row.hit");
@@ -885,45 +872,20 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       }
       if (!row) {
         // 这一页里没有它（筛选词、或者它排在后面的页里）：翻过去也找不到，说清楚，别留个「没反应」。
-        showJump(tr("这一页里没有 {p1}，试试清空筛选或再点一次「加载更多」", { p1: name }));
+        jump?.showErr(tr("这一页里没有 {p1}，试试清空筛选或再点一次「加载更多」", { p1: name }));
         return;
       }
-      jumpInput.value = "";
+      jump.input.value = "";
       row.scrollIntoView({ block: "center" });
       (row.querySelector<HTMLElement>(".fc-pick") ?? row).focus({ preventScroll: true });
     } catch (ex: any) {
-      if (root.isConnected) showJump(tr("定位失败：{p1}", { p1: ex?.message ?? ex }));
+      if (root.isConnected) jump?.showErr(tr("定位失败：{p1}", { p1: ex?.message ?? ex }));
     } finally {
       locating = false;
-      jumpInput.readOnly = false;
+      jump.input.readOnly = false;
       root.classList.remove("locating");
     }
   };
-
-  if (jump) {
-    jumpInput.oninput = () => showJump("");
-    jumpInput.onkeydown = (ev) => {
-      if (ev.key === "Enter") {
-        if (ev.isComposing) return;
-        ev.preventDefault();
-        void locate();
-      } else if (ev.key === "Escape") {
-        // 输入法里的 Esc 只取消组合，不该连带关掉整个浏览面板。
-        if (ev.isComposing) {
-          ev.stopPropagation();
-          return;
-        }
-        // 有字就只清这一格，别让 Esc 关掉面板；空着再按一次就把 Esc 交给面板（root 上那个监听
-        // 关面板，和第二下 blur 后再也关不掉相比，这样才收得住）。
-        if (jumpInput.value) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          jumpInput.value = "";
-          showJump("");
-        }
-      }
-    };
-  }
 
   if (showFilter) {
     filter.oninput = () => {

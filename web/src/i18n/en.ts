@@ -7830,6 +7830,8 @@ export const en: Dict = {
   前进: "Forward",
   "WSL 开关": "WSL switch",
   "WSL 发行版": "WSL distributions",
+  "WSL 功能未开启": "WSL support is off",
+  打开并进入: "Enable and open",
   "已过滤 docker-*": "docker-* filtered out",
   "Linux 文件系统": "Linux filesystem",
   "默认关闭；打开后才调用 wsl.exe 列出发行版":

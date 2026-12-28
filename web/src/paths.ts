@@ -30,6 +30,68 @@ export function isWslPath(p: string): boolean {
   return /^wsl:\/\//i.test(p.trim());
 }
 
+const WSL_VIRTUAL_RE = /^wsl:\/\/([^/]+)(\/.*)?$/i;
+const WSL_UNC_RE = /^\\\\wsl(?:\$|\.localhost)\\([^\\/]+)(?:\\(.*))?$/i;
+
+/** Linux 路径段归一：分隔符统一成 `/`、去空段、`.` 与 `..` 在根内解决（`..` 不逃出根）。 */
+function cleanLinuxPath(raw: string): string {
+  const parts: string[] = [];
+  for (const seg of raw.replace(/\\/g, "/").split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return parts.length ? `/${parts.join("/")}` : "/";
+}
+
+/**
+ * 跳转框收到的 WSL 输入归一（#1167）：`wsl://…`、`\\wsl.localhost\<发行版>\…`、旧的 `\\wsl$\…`
+ * 都变成标准虚拟路径 `wsl://<编码发行版>/<Linux 路径>`（根带末尾斜杠）；不是 WSL 路径返回 null。
+ * 规则与桥端 `bridge/src/wsl.ts` 同源：对外只认虚拟路径，UNC 只在引用 / 复制出口出现。
+ */
+export function normalizeWslInput(raw: string): string | null {
+  const text = raw.trim();
+  const virtual = WSL_VIRTUAL_RE.exec(text);
+  if (virtual) {
+    let distro: string;
+    try {
+      distro = decodeURIComponent(virtual[1]);
+    } catch {
+      return null;
+    }
+    if (!distro) return null;
+    return `wsl://${encodeURIComponent(distro)}${cleanLinuxPath(virtual[2] ?? "/")}`;
+  }
+  const unc = WSL_UNC_RE.exec(text);
+  if (!unc) return null;
+  return `wsl://${encodeURIComponent(unc[1])}${cleanLinuxPath(unc[2] ?? "/")}`;
+}
+
+/**
+ * 引用 / 复制路径出口（#1167）：`wsl://…` → Windows 侧能直接读的 `\\wsl.localhost\<发行版>\…`。
+ * 非 WSL 路径原样返回：本机盘符与原生 UNC 的引用 / 复制行为不变。
+ */
+export function wslUncPath(p: string): string {
+  const m = WSL_VIRTUAL_RE.exec(p.trim());
+  if (!m) return p;
+  let distro: string;
+  try {
+    distro = decodeURIComponent(m[1]);
+  } catch {
+    return p;
+  }
+  if (!distro) return p;
+  const linux = cleanLinuxPath(m[2] ?? "/");
+  const tail = linux === "/" ? "" : linux.split("/").filter(Boolean).join("\\");
+  return tail ? `\\\\wsl.localhost\\${distro}\\${tail}` : `\\\\wsl.localhost\\${distro}`;
+}
+
+/** 「引用 / 引用当前文件夹」拼进输入框的那段文本：WSL 转 UNC；结果里有空白才包引号。 */
+export function quotePathArg(p: string): string {
+  const out = wslUncPath(p);
+  return /\s/.test(out) ? `"${out}"` : out;
+}
+
 /** 盘符、UNC、POSIX 根、WSL 虚拟路径（`wsl://<发行版>/…`）都算绝对路径；Windows 的「无盘符根路径」另算，见 resolveTyped。 */
 export function isAbsolutePath(p: string): boolean {
   return isWslPath(p) || /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]{2}[^\\/]/.test(p) || p.startsWith("/");
