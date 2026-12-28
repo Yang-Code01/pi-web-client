@@ -150,6 +150,8 @@ export function parseHyperlink(raw: string, docAbs: string): Hyperlink {
     const link = parseSheetLink(s);
     if (link) return { kind: "sheet", link };
   }
+  // `#` 开头但认不出的页内目标（命名区域 `#MyName` 等）不是本机文件，别当相对路径去开。
+  if (s.startsWith("#")) return { kind: "none" };
   // 远程主机路径（UNC `\\主机\共享` 或 `//主机/共享`）一律不开：链接串来自文件本身，
   // 桥端 openPreview 会先 fs.stat 它，在 Windows 上等于向对方 SMB 发认证（泄露 NTLM）。
   if (/^[\\/]{2}/.test(s)) return { kind: "none" };

@@ -111,6 +111,9 @@ test("超链接归类：外链、页内跳转、认不出各归各的", () => {
     link: { sheet: "说明", ref: "A1" },
   });
   assert.deepEqual(parseHyperlink("", "E:/work/x.xlsx"), { kind: "none" });
+  // `#` 开头但认不出的页内目标（命名区域等）不能落到相对路径当本机文件打开。
+  assert.deepEqual(parseHyperlink("#MyName", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("#税率", "E:/work/x.xlsx"), { kind: "none" });
   // 没有文档目录就解析不了相对路径，交给调用方当「打不开」。
   assert.deepEqual(parseHyperlink("clip.mp4", ""), { kind: "none" });
 });
