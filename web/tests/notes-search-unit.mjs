@@ -45,6 +45,9 @@ test("matchesSearch：普通多关键词按 OR（包含任意一个词即命中�
   assert.equal(matchesSearch(n3, "陈 dns"), false);
   assert.equal(matchesSearch(note({ body: "<p>什么都没有</p>", tags: ["陈"] }), "陈 dns"), true);
   assert.equal(matchesSearch(note({ title: "chen" }), "CHEN"), true);
+  // 与 findTermRanges 口径一致："İ" 不含独立子串 "i"，列表搜索也不应命中而正文却高亮 0 处
+  assert.equal(matchesSearch(note({ body: "<p>İ 配置</p>" }), "i"), false);
+  assert.equal(matchesSearch(note({ body: "<p>İ 配置</p>" }), "i\u0307"), true);
 });
 
 test("matchesSearch：# 开头保持标签子串匹配语义，不查正文也不拆词", () => {

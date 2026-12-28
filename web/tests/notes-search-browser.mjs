@@ -106,6 +106,19 @@ try {
       return { all: texts(all), cur: texts(cur) };
     };
 
+    // 0. IME 组字期间的 input（isComposing=true）不触发搜索与换篇，compositionend 后才搜索
+    input.value = "chen";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    await tick(30);
+    const composingDidNotSearch = document.querySelector(".nc-search-nav").hidden === true;
+    input.value = "陈";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    await tick(60);
+    const compositionEndSearched = !document.querySelector(".nc-search-nav").hidden;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick(30);
+
     // 1. 初始无高亮、跳转控件隐藏
     const initial = {
       navHidden: q(".nc-search-nav").hidden,
@@ -221,6 +234,8 @@ try {
     const afterDocEsc = { gq: input.value, hl: hlInfo(), backAlive: !!document.querySelector(".notes-back") };
 
     return {
+      composingDidNotSearch,
+      compositionEndSearched,
       initial,
       row1Excerpt: row1?.textContent,
       row1Marks: row1 ? [...row1.querySelectorAll("mark.nc-hl")].map((m) => m.textContent) : [],
@@ -250,6 +265,8 @@ try {
     };
   });
 
+  assert.ok(result.composingDidNotSearch, "IME 组字中间态不应触发搜索");
+  assert.ok(result.compositionEndSearched, "IME compositionend 上屏后应触发搜索");
   assert.equal(result.initial.navHidden, true, "初始跳转控件应隐藏");
   assert.deepEqual(result.initial.hl, { all: [], cur: [] }, "初始不应有正文高亮");
   assert.ok(result.row1Excerpt.startsWith("…") && result.row1Excerpt.includes("陈"), "列表摘要应截到命中上下文");

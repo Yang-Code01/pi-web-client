@@ -156,10 +156,12 @@ export function matchesSearch(note: Note, rawQ: string): boolean {
   if (query.kind === "empty") return true;
   const tags = (note.tags ?? []).map((t) => t.toLowerCase());
   if (query.kind === "tag") return tags.some((t) => t.includes(query.tagNeedle));
-  const summary = noteSummary(note).toLowerCase();
-  const title = note.title.toLowerCase();
+  // 复用 findTermRanges 的完整字符边界匹配，保证「列表搜得到」与「摘要/正文高亮算命中」口径一致。
   return query.terms.some(
-    (term) => title.includes(term) || summary.includes(term) || tags.some((t) => t.includes(term)),
+    (term) =>
+      findTermRanges(note.title, [term]).length > 0 ||
+      findTermRanges(noteSummary(note), [term]).length > 0 ||
+      (note.tags ?? []).some((t) => findTermRanges(t, [term]).length > 0),
   );
 }
 

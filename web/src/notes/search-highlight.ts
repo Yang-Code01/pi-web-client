@@ -33,7 +33,12 @@ export function buildNoteSearchBox(handlers: {
   input.type = "search";
   input.placeholder = tr("搜全部笔记、正文或 #标签");
   input.setAttribute("aria-label", input.placeholder);
-  input.oninput = () => handlers.onInput(input.value);
+  input.oninput = (ev) => {
+    // 输入法组字期间的中间拼音不触发搜索与自动换篇（组字结束再上屏统一搜索）。
+    if ((ev as InputEvent).isComposing) return;
+    handlers.onInput(input.value);
+  };
+  input.addEventListener("compositionend", () => handlers.onInput(input.value));
   input.onkeydown = (ev) => {
     if (ev.isComposing) return;
     if (ev.key === "Enter") {
