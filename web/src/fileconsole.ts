@@ -2,6 +2,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { ATTACHABLE_IMAGE, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { fileNameOf, joinPath } from "./paths.ts";
+import { createWslSwitch } from "./wsl-state.ts";
 import { FileSelection, mountSelBar, openButton, quoteButton, selItem } from "./filesel.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
@@ -344,9 +345,17 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
 
   // 工具条右侧的一组按钮：面包屑让位时它们整组换行，不会剩一颗 ⟳ 孤零零挂在下一行。
   const actionGroup = el("div", "fc-actions");
-  actionGroup.append(...(dialog ? [device] : []), ...(opts.head ?? []), refresh);
+  const wslSwitch = createWslSwitch((on) => {
+    const here = picker?.path() ?? "";
+    if (!on && here.startsWith("wsl://")) void picker?.go("");
+    else if (on && (here === "" || here === "/")) void picker?.go("");
+    else picker?.refresh();
+  });
+  wslSwitch.hidden = true;
+  actionGroup.append(...(dialog ? [device] : []), wslSwitch, ...(opts.head ?? []), refresh);
 
   picker = mountDirPicker(pane, {
+    wsl: true,
     // pane 壳里跳转框与筛选框并排，行内是四列表格；表格滚动区自己带表头。
     layout: "console",
     tableView: true,
@@ -367,6 +376,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     footExtra: sel?.bar && !dialog ? [sel.bar] : [],
     onState: (state) => {
       current = state.path;
+      // 只在「此电脑」与 WSL 目录里露出开关；普通 Windows 目录不打扰。
+      wslSwitch.hidden = !(state.path === "" || state.path === "/" || state.path.startsWith("wsl://"));
       if (state.path) {
         noteRecent(state.path);
         opts.rememberDir?.(state.path);

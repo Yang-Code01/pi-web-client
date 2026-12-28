@@ -20,6 +20,9 @@ import { tr } from "./i18n/index.ts";
  */
 
 import { BARE_DRIVE, cleanPath, fileNameOf, formatTime, isAbsolutePath, joinPath, resolveTyped } from "./paths.ts";
+import { mountDirCrumbs } from "./dir-crumbs.ts";
+import { isWslOn } from "./wsl-state.ts";
+import { appendWslGroup } from "./wsl-rows.ts";
 import {
   emptySelCell,
   mountSelHead,
@@ -48,6 +51,8 @@ export interface DirPickerState {
   error: string;
   dirs: string[];
   files: string[];
+  /** 根目录启用了 WSL 时才有：发行版名（已过滤 docker-*）。 */
+  wslDistros?: string[];
   /** #499：这个目录一共多少条（不是这一页多少条），控制台的「N 项」要用它。 */
   total?: number;
   /** 已经取到客户端的有多少条。 */
@@ -121,6 +126,8 @@ export interface DirPickerOpts {
   defaultSort?: DirSort;
   /** 一页多少条。 */
   pageSize?: number;
+  /** 只有文件弹层 / 文件管理器打开：开关开着时目录请求带 `wsl=1`，根目录才回 `wslDistros`。 */
+  wsl?: boolean;
 }
 
 export interface DirPicker {
@@ -140,48 +147,8 @@ export interface DirPicker {
 
 export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicker {
   const root = el("div", "dirpicker");
-  const where = el("div", "dir-path");
-  /** Q-014: the path is a breadcrumb — every segment jumps back to that level. */
-  const crumb = (label: string, target: string, root = false): HTMLElement => {
-    const button = el("button", root ? "crumb root" : "crumb", label);
-    button.title = target ? tr("跳到 {p1}", { p1: target }) : tr("此电脑");
-    button.onclick = () => void go(target);
-    return button;
-  };
-  /**
-   * 面包屑只占一行：长路径（`此电脑 / var / folders / … / 项目`）以前会折成三行，把工具条顶成三层；
-   * 现在横向滚到尾巴（当前目录就在眼前），哪一侧还藏着内容就在那一侧渐隐。
-   */
-  const fitCrumbs = (): void => {
-    const hidden = where.scrollWidth - where.clientWidth;
-    // 左边藏了字（滚到尾巴后总有）：一层渐隐，别让人以为路径从「42z4…」开始。
-    where.classList.toggle("cut", where.scrollLeft > 2);
-    // 右边还藏着：同理再补一层（分页 / 长路径时才有）。
-    where.classList.toggle("cut-end", hidden - where.scrollLeft > 2);
-  };
-  where.onscroll = () => fitCrumbs();
-  const paintCrumbs = (): void => {
-    where.replaceChildren();
-    where.append(crumb(tr("此电脑"), "", true));
-    if (!current) return;
-    const sep = current.includes("\\") ? "\\" : "/";
-    const parts = current.split(sep).filter((part) => part !== "");
-    let acc = "";
-    for (const part of parts) {
-      const drive = part.endsWith(":");
-      if (acc === "") acc = drive ? part : `${sep}${part}`;
-      else acc = `${acc}${sep}${part}`;
-      // D163: 盘符那一段的目标得带上分隔符。`F:` 是**盘符相对路径**，桥端按它自己的 cwd 解析
-      // （盘符正好是 cwd 那个盘时，点一下就落回仓库目录 —— 看着像没反应）。显示仍然只写 `F:`。
-      where.append(el("span", "crumb-sep", sep), crumb(part, drive ? `${acc}${sep}` : acc, drive));
-    }
-    // 画完才知道有没有溢出：滚到尾巴，再决定左边要不要渐隐。
-    requestAnimationFrame(() => {
-      if (!where.isConnected) return;
-      where.scrollLeft = where.scrollWidth;
-      fitCrumbs();
-    });
-  };
+  const crumbs = mountDirCrumbs((target) => void go(target));
+  const where = crumbs.host;
   const dirHead = el("div", "dir-head");
   dirHead.append(where, ...(opts.head ?? []));
   const listFiles = opts.files === true;
@@ -331,6 +298,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
   let volumes: Volume[] = [];
   /** 已经拿到的条目（分页时是累加出来的）。 */
   let entries: DirEntry[] = [];
+  let wslDistros: string[] = [];
   let total = 0;
   let truncated = false;
   let statsPending = false;
@@ -669,7 +637,9 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     }
     const rows = shown();
     for (const entry of rows) renderEntry(entry);
-    if (!rows.length) rowsHost.append(message(query ? tr("没有匹配项") : tr("空目录")));
+    if (wslDistros.length)
+      appendWslGroup(rowsHost, { table, cols, distros: wslDistros, onOpen: (target) => void go(target) });
+    if (!rows.length && !wslDistros.length) rowsHost.append(message(query ? tr("没有匹配项") : tr("空目录")));
     // 标过了就算用掉：之后再画（在筛选框里打字）不该又亮一遍 —— 高亮只说明「刚跳/刚建的是这一行」。
     pendingReveal = "";
     paintFoot();
@@ -742,6 +712,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
         dir: sort.dir,
         sub: subSearch,
         files: listFiles,
+        wsl: opts.wsl === true && isWslOn(),
       });
     } catch (ex: any) {
       stopWait();
@@ -773,12 +744,13 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     parent = next.parent;
     errorText = next.error ?? "";
     volumes = next.volumes ?? [];
+    if (!append) wslDistros = next.wslDistros ?? [];
     total = next.total;
     truncated = next.truncated;
     statsPending = next.statsPending === true;
     // 高亮跟着列表一起换：列表没换成，旧的「行 ↔ 高亮」配对就原样留着。
     pendingReveal = errorText ? "" : (o.reveal ?? "");
-    paintCrumbs();
+    crumbs.paint(current);
     if (append) appendRange(before);
     else {
       if (showFilter && !o.keepQuery) {
@@ -803,6 +775,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
       error: errorText,
       dirs: entries.filter((e) => e.kind === "dir").map((e) => e.name),
       files: entries.filter((e) => e.kind === "file").map((e) => e.name),
+      wslDistros,
       total,
       loaded: entries.length,
     });
@@ -844,6 +817,7 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
         dir: sort.dir,
         sub: subSearch,
         files: listFiles,
+        wsl: opts.wsl === true && isWslOn(),
       });
     } catch {
       return;

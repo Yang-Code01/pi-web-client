@@ -2986,7 +2986,7 @@
   },
   "web/src/api.ts": {
     "@typescript-eslint/consistent-type-definitions": {
-      "count": 5
+      "count": 1
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 3
