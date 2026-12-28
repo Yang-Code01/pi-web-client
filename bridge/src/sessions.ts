@@ -52,6 +52,7 @@ import { forkSharedSession } from "./peer-session-share.ts";
 import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions } from "./launch.ts";
 import { lessonFile } from "./lessons.ts";
 import { webHintArgs } from "./delivery.ts";
+import { peerMcpRegistered } from "./peer-mcp.ts";
 import { e2eMcpInfo } from "./e2e/mcp.ts";
 import { forgetSession } from "./artifacts.ts";
 import { clearWorkflowHint, writeWorkflowHint } from "./workflowhint.ts";
@@ -1688,7 +1689,7 @@ export class Session extends EventEmitter {
     }
     // #226 / D191 交付礼仪、#339 / D229 计划提示、D577 用例库叫法：各自一个开关（`PI_WEB_HINT` /
     // `PI_WEB_PLAN_HINT` / `PI_WEB_E2E_HINT`），关一个只关它自己。顺序是「用户手填 → 工作区教训 → 这几段」：事实在前、规矩在后。
-    args.push(...webHintArgs(e2eMcpInfo().registered));
+    args.push(...webHintArgs(e2eMcpInfo().registered, peerMcpRegistered()));
     this.state.launch = describeLaunch(launch) || undefined;
     args.push(...sessionOpenArgs(opts.resume, this.state.file, id));
     // 随手问 (#86): pi writes into its own throwaway session dir, outside the root that every

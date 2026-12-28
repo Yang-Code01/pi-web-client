@@ -12487,3 +12487,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 迁移后旧工具名 `peer_find` / `peer_history` / `peer_send` 改为 `mcp__peer__peer_*`（相关提示词与用例需同步更新）；`peer /search` 初期全量扫 JSONL，单机历史极大时再考虑增量索引；`peer` 独跑（无 bridge）时仍不直接提供 MCP 端点；`via: "pi"` 对旧端不显示徽章但不影响收发。
 
 **验证。** `peer/test/search.test.ts`、`bridge/tests/peer-mcp-unit.mjs`、`bridge/tests/gate-modes.mjs`、根 `npm run typecheck` 及三端构建通过。
+
+## D641 「内网通」= MCP 服务 `peer`：会话系统提示词补一段叫法对照（同 D577 对 `e2e` 的做法，用户报障 2026-12-28）
+
+**问题。** 新机器热部署后，弱模型被要求「把文件发给内网通的某某」时，只跑了一次 `bash` 就断言「当前会话无法调用内网通的文件发送工具」；用户接着去「插件 → MCP 市场 → peer」点了一下详情里的「登录…」才发现能用，并以为是「要登录才能用」。查代码：`peer` 按 D640 以 `exposure: "deferred"` 登记，23 颗工具的 schema 不进每轮提示词，要靠 `mcp({ server: "peer" })` / `tool_search` 按需取；而那颗「登录…」只是 `pi mcp login peer` 连了一下、打印 `Already signed in … (23 tools)`，不改 `mcp.json`、也不动会话，根本不可能“解锁”工具。这和 D577 记录过的 `e2e` 是同一个坑（「模型手里只有三个字母，用户说了五遍才调到它」）。
+
+**决定。** 照 `E2E_HINT` 的样子新增 `PEER_HINT`（`bridge/src/delivery.ts`）：写明「内网通 / 发给某人 / 在群里说一声 = MCP 服务 `peer`」，先 `mcp({ server: "peer" })` 看工具，再用 `peer_find` / `peer_contacts` / `peer_groups` 拿精确 nodeId / groupId，发文字 `peer_send`、发文件 `peer_send_file`、混排 `peer_send_mixed`；并点一句「别只跑一次 bash 就说调不了——工具一直都在，只是按需取」。**只在 `peer` 真登记在 `mcp.json` 里且没被停用时挂**（`peerMcpRegistered()`，撞名/没登记时说了反而误导）；`PI_WEB_PEER_HINT=0` 可关（独立开关，不顶掉前几段）。不改 `exposure`（deferred 仍按需取 schema）。
+
+**为什么。** ①「登录…」对免 OAuth 的本机回环端点无副作用，不可能当修复手段用；真正缺的是模型不知道中文叫法对应哪个 MCP 服务。②照 D577 的现成做法只补叫法不动 schema，成本最低；改成 `direct` 会让 23 颗工具的 schema 每轮进上下文（D562/D640 选 deferred 的初衷就没了）。③开关独立，与前几段互不顶掉（`bridge/tests/hint-spawn.mjs` 的 A~D）。
+
+**代价 / 可改。** 提示词多 3 行、常驻约 200 字；若将来模型已能稳定认出来，可以把这段关掉或删掉。
+
+**验证。** `node bridge/tests/hint-spawn.mjs`（新增 F 段：peer 登记 + `PI_WEB_PEER_HINT` 不关时多一段并命中叫法/工具名/nodeId/按需取；A~D 仍三段），`npm run typecheck`。
