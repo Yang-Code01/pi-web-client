@@ -22,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { gameEntryClosed } from "./_game-closed.mjs";
 
 const OUT = path.join(REPO, ".scratch/iron-dusk-probe");
 fs.rmSync(OUT, { recursive: true, force: true });
@@ -133,6 +134,17 @@ await page.evaluate(() => {
   }
 });
 await page.waitForSelector("#rail button", { timeout: 20000 });
+// 入口已关（game-entry.ts）：先断言关闭行为，原玩法段跳过；开关改回 true 时走回下面。
+if (await gameEntryClosed(page, BASE, check)) {
+  check("页面没有脚本异常", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+  await browser.close();
+  const failed = results.filter((r) => !r.ok);
+  console.log(
+    `\n${results.length - failed.length}/${results.length} 通过（游戏入口已关，跳过玩法段）；截图 ${path.relative(REPO, OUT)}`,
+  );
+  process.exit(failed.length || errors.length ? 1 : 0);
+}
 await page.locator('#rail button[aria-label="游戏"]').click();
 await page.waitForSelector(".peer-games-tab", { timeout: 15000 });
 const tabs = await page.locator(".peer-games-tab").allInnerTexts();

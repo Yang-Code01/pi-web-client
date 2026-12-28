@@ -25,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { gameEntryClosed } from "./_game-closed.mjs";
 
 const OUT = path.join(REPO, ".scratch/billiards3d-probe");
 const SHOTS = OUT;
@@ -384,6 +385,18 @@ async function runUi() {
   // ------------------------------------------------------------ A：真解锁 → 游戏 → 中八大厅
   const A = await makeContext(IDS[0], { tag: "A" });
   const page = A.page;
+  // 入口已关（game-entry.ts）：先断言关闭行为，原玩法段跳过；开关改回 true 时走回下面。
+  if (
+    await gameEntryClosed(page, `http://127.0.0.1:${IDS[0].bridge}`, check, {
+      card: ".bl-invite",
+      threadName: IDS[1].name,
+    })
+  ) {
+    check("页面无未捕获异常", errors.length === 0, errors.slice(0, 3).join(" ; "));
+    await A.ctx.close();
+    console.log("（游戏入口已关，跳过玩法段）");
+    return;
+  }
   await page.locator('#rail button[aria-label="我"]').click();
   await page.waitForSelector(".me-tab", { timeout: 10000 });
   const updatesTab = page.locator(".me-tab", { hasText: "更新公告" }).first();

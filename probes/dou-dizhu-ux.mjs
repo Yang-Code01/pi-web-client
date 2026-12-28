@@ -22,6 +22,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO, DIST } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { gameEntryClosed } from "./_game-closed.mjs";
 
 const PORT = Number(process.env.PI_WEB_PORT ?? 7923);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -251,6 +252,15 @@ page.on("response", (r) => {
   httpBad.push(`${r.status()} ${r.url()}`);
 });
 await page.goto(`${BASE}/peer`, { waitUntil: "networkidle" });
+// 入口已关（game-entry.ts）：先断言关闭行为，原玩法段跳过；开关改回 true 时走回下面。
+if (await gameEntryClosed(page, BASE, check)) {
+  check("页面没报错", errors.length === 0, errors.slice(0, 3).join(" | "));
+  check("没有别的坏请求", httpBad.length === 0, httpBad.slice(0, 3).join(" | "));
+  await browser.close();
+  server.close();
+  console.log(`\n${bad ? `${bad} 条失败` : "全过"}（游戏入口已关，跳过玩法段）  截图：${OUT}`);
+  process.exit(bad ? 1 : 0);
+}
 await page.getByRole("button", { name: "游戏" }).first().click();
 await page.waitForSelector(".ddz-hall", { timeout: 5000 }).catch(async (err) => {
   await page.screenshot({ path: path.join(OUT, "00-boot.png") });

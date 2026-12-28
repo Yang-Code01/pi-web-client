@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { gameEntryClosed } from "./_game-closed.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -143,6 +144,28 @@ async function backToLobby(page) {
 }
 
 let A, B, C;
+// 入口已关（game-entry.ts）：先断言关闭行为，原玩法段跳过；开关改回 true 时走回下面。
+const probeCtx = await browser.newContext({ viewport: { width: 960, height: 640 }, locale: "zh-CN" });
+const probeLogin = await probeCtx.request.post(`http://127.0.0.1:${BRIDGE}/api/login`, {
+  data: { passphrase: "test" },
+});
+if (!probeLogin.ok()) throw new Error(`probe 登录失败 ${probeLogin.status()}`);
+await probeCtx.addInitScript(() => {
+  localStorage.setItem("peer.gameUnlocked", "1");
+});
+const probePage = await probeCtx.newPage();
+await probePage.goto(`http://127.0.0.1:${BRIDGE}/peer`, { waitUntil: "domcontentloaded" });
+await probePage.waitForSelector("#rail button", { timeout: 20000 });
+if (await gameEntryClosed(probePage, `http://127.0.0.1:${BRIDGE}`, check)) {
+  await probeCtx.close();
+  await browser.close();
+  const failedClosed = results.filter((r) => !r.ok);
+  console.log(
+    `\nTK27 探针：${results.length - failedClosed.length}/${results.length} 通过（游戏入口已关，跳过玩法段）`,
+  );
+  process.exit(failedClosed.length ? 1 : 0);
+}
+await probeCtx.close();
 try {
   const openB = await httpJson(`http://127.0.0.1:${PEER_B}`, "/tk27/api/open", {
     map: "piazza",

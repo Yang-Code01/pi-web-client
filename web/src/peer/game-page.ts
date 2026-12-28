@@ -1,4 +1,6 @@
 import { tr } from "../i18n/index.ts";
+import { GAME_ENTRY_OPEN } from "./game-entry.ts";
+export { GAME_ENTRY_OPEN } from "./game-entry.ts";
 import { GamePanel } from "./game-panel.ts";
 import { BilliardsPanel } from "./billiards-panel.ts";
 import { FpsPanel } from "./fps-panel.ts";
@@ -57,9 +59,9 @@ export interface GamePageHost {
   renderAll(): void;
 }
 
-/** 解锁开关自己管：口令页只看这一个 localStorage 位（D509）。 */
+/** 解锁开关自己管：口令页只看这一个 localStorage 位（D509）；入口关闭时一律算未解锁。 */
 function gameUnlocked(): boolean {
-  return readFlag("peer.gameUnlocked");
+  return GAME_ENTRY_OPEN && readFlag("peer.gameUnlocked");
 }
 
 function unlockGame(): void {
@@ -159,6 +161,7 @@ export class GamePage {
   }
 
   private openTab(tab: GameTab): void {
+    if (!GAME_ENTRY_OPEN) return;
     this.tab = tab;
     this.paintTabs();
     this.host.goGame();
@@ -209,8 +212,9 @@ export class GamePage {
     }
   }
 
-  /** 「我 → 更新公告」2 秒内连点 5 次：解锁游戏页，已经解锁就直接进。 */
+  /** 「我 → 更新公告」2 秒内连点 5 次：解锁游戏页，已经解锁就直接进。入口关闭时完全无反应。 */
   secretTap(): void {
+    if (!GAME_ENTRY_OPEN) return;
     const now = Date.now();
     this.taps = this.taps.filter((t) => now - t < 2000);
     this.taps.push(now);
@@ -245,7 +249,7 @@ export class GamePage {
 
   /** 主区交给它画。返回 true 表示这一页归游戏（主页面别再画别的）。 */
   paint(page: Page, mainEl: HTMLElement): boolean {
-    const on = page === "game";
+    const on = GAME_ENTRY_OPEN && page === "game";
     this.on = on;
     this.ui().setActive(on && this.tab === "ddz");
     this.billiards().setActive(on && this.tab === "billiards");

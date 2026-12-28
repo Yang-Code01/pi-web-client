@@ -3,6 +3,7 @@
  * 只管 DOM 与选择状态；接口调用由 BilliardsPanel 注入的回调完成。
  */
 import { tr } from "../i18n/index.ts";
+import { GAME_ENTRY_OPEN } from "./game-entry.ts";
 import { difficultyLabel, type BilliardsInvite, type BilliardsScoresView } from "./billiards-shared.ts";
 import { buildHelp, buildScoresSide, hallTemplate } from "./billiards-view.ts";
 import { h } from "./billiards-api.ts";
@@ -62,7 +63,8 @@ export class BilliardsHall {
     card.append(h("div", "bl-invite-m", tr("桌号 {p1}", { p1: invite.tableId })));
     const join = h("button", "bl-btn pri", tr("加入牌桌"));
     join.type = "button";
-    join.addEventListener("click", onJoin);
+    if (GAME_ENTRY_OPEN) join.addEventListener("click", onJoin);
+    else join.disabled = true;
     card.append(join);
     return card;
   }

@@ -2,13 +2,15 @@
 
 内网通隐藏第 5 页「游戏」里的第三个页签（斗地主 | 中八 3D | 铁幕黄昏）：**Three.js r170 的第一人称射击**，黄昏时分的废弃工业小镇，四把虚构枪械、手雷、波次敌人与连杀火力支援。一局制 —— 阵亡即结算，本地最佳成绩存 `localStorage`（键 `ironDusk.best`）。仅桌面键鼠。
 
+> **游戏入口已关闭（D641）**：游戏页不可达，`/fps/iron-dusk.html` 也不再构建且桥对 `/fps/*` 回 404。恢复方式见 [peer.md](peer.md#牌桌)（把 `GAME_ENTRY_OPEN` 改回 `true` 并接回 `web/scripts/build.mjs` 的 fps 构建）。
+
 ## 怎么进
 
-和斗地主同一个口令解锁游戏页（左栏「更新公告」连点 5 下，见 [peer.md](peer.md#牌桌)），顶栏多出「铁幕黄昏」页签。**第一次点到它才加载 iframe**，没点进来不下载、也不起 WebGL。窄屏 / 触屏（粗指针或窗口过窄）只显示「请使用电脑键鼠」卡片，游戏脚本停在 `boot` 不初始化渲染器。
+和斗地主同一个口令解锁游戏页（左栏「更新公告」连点 5 下，见 [peer.md](peer.md#牌桌)；**入口关闭期间不可用**），顶栏多出「铁幕黄昏」页签。**第一次点到它才加载 iframe**，没点进来不下载、也不起 WebGL。窄屏 / 触屏（粗指针或窗口过窄）只显示「请使用电脑键鼠」卡片，游戏脚本停在 `boot` 不初始化渲染器。
 
 ## 嵌入方式
 
-- 游戏本体是构建期打成的一张离线单文件页：源码在 `web/fps/src/NN-*.js`（工具 / 纹理 / 场景 / 碰撞 / 特效 / 音频 / 武器 / 玩家 / 敌人 / HUD / 主循环），`web/scripts/fps-build.mjs` 用 esbuild 把 `three@0.170.0` 与 `three/addons/*` 连同源码压成一个 IIFE，内联 CSS 与 HTML 模板，写出 `web/public/fps/iron-dusk.html`（已进 `.gitignore`）。`npm run dev` 与 `scripts/build.mjs` 都会先跑它，单跑用 `npm --prefix web run fps:build`。运行时零外网请求，贴图全是 Canvas / DataTexture 程序化生成，音效全是 Web Audio 实时合成。
+- 游戏本体是构建期打成的一张离线单文件页：源码在 `web/fps/src/NN-*.js`（工具 / 纹理 / 场景 / 碰撞 / 特效 / 音频 / 武器 / 玩家 / 敌人 / HUD / 主循环），`web/scripts/fps-build.mjs` 用 esbuild 把 `three@0.170.0` 与 `three/addons/*` 连同源码压成一个 IIFE，内联 CSS 与 HTML 模板，写出 `web/public/fps/iron-dusk.html`（已进 `.gitignore`）。**入口关闭期间 `web/package.json` 的 `dev` 与 `scripts/build.mjs` 都不再跑它**，恢复时要接回这两处（单跑仍是 `npm --prefix web run fps:build`）。运行时零外网请求，贴图全是 Canvas / DataTexture 程序化生成，音效全是 Web Audio 实时合成。
 - 宿主 `web/src/peer/fps-panel.ts` 用**同源 iframe** 装它（`allow="pointer-lock; fullscreen; autoplay"`）：游戏自带的 `:root` / 通配样式、键鼠与指针锁定都留在 iframe 里，不影响内网通。
 - 固定层挂在 `document.body` 上、对齐 `mount(host)` 量到的页签内容区。**不能放进 `tabBody`**：游戏页切页签时 `paint()` 会 `tabBody.replaceChildren()`，iframe 被摘下即销毁、回来从主菜单重载。现在切走只把层 `hidden` 并向 iframe `postMessage("iron-dusk:pause")`，切回来接着打、仍停在暂停。
 - 鼠标锁定不可用时（例如预览面板这类受限 iframe）游戏自己退回「自由瞄准」：鼠标在画面内移动照样转视角，不弹锁定失败提示。
@@ -30,9 +32,11 @@
 ## 测试
 
 ```bash
-npm --prefix web run build                                             # 先构建（含 web/public/fps/iron-dusk.html）
+npm --prefix web run build                                             # 先构建（入口关闭期间不再产出 web/public/fps/iron-dusk.html）
 node .pi/skills/pi-web-client-test-dev/bin/env.mjs start --dir <worktree> --name fps1 --no-open
 node probes/iron-dusk.mjs --name fps1                                  # 端到端（23 项 + 截图到 .scratch/iron-dusk-probe/）
 ```
 
-探针覆盖：游戏页三个页签、懒加载、iframe 铺满页签区；启动到主菜单（本地最佳暂无记录、操作说明含一局制）；开始 → 阵亡先倒地再弹结算（波次 / 击杀 / 得分 / 时间 / 爆头 / 连杀）、新纪录高亮 + `ironDusk.best` 写入、按钮「再来一局」；再来一局清零并恢复武器模型；宿主 `postMessage` 暂停、暂停按钮「继续游戏」、退出指针锁定自动暂停；切页签 iframe 隐藏且切回不重载；刷新后主菜单显示本地最佳、低分不覆盖；窄屏提示「请使用电脑键鼠」且不启动 WebGL。软件渲染（SwiftShader）下默认 High 档很慢，探针进入菜单后先切 Low 再开始。
+探针在入口关闭期间（`GAME_ENTRY_OPEN = false`）先断言入口已关（导航无游戏页、连点无口令框、`/fps/iron-dusk.html` 404），然后跳过下面的玩法段；开关改回 `true` 后照旧跑玩法段。
+
+玩法段覆盖：游戏页三个页签、懒加载、iframe 铺满页签区；启动到主菜单（本地最佳暂无记录、操作说明含一局制）；开始 → 阵亡先倒地再弹结算（波次 / 击杀 / 得分 / 时间 / 爆头 / 连杀）、新纪录高亮 + `ironDusk.best` 写入、按钮「再来一局」；再来一局清零并恢复武器模型；宿主 `postMessage` 暂停、暂停按钮「继续游戏」、退出指针锁定自动暂停；切页签 iframe 隐藏且切回不重载；刷新后主菜单显示本地最佳、低分不覆盖；窄屏提示「请使用电脑键鼠」且不启动 WebGL。软件渲染（SwiftShader）下默认 High 档很慢，探针进入菜单后先切 Low 再开始。

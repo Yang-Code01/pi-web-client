@@ -12487,3 +12487,18 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 迁移后旧工具名 `peer_find` / `peer_history` / `peer_send` 改为 `mcp__peer__peer_*`（相关提示词与用例需同步更新）；`peer /search` 初期全量扫 JSONL，单机历史极大时再考虑增量索引；`peer` 独跑（无 bridge）时仍不直接提供 MCP 端点；`via: "pi"` 对旧端不显示徽章但不影响收发。
 
 **验证。** `peer/test/search.test.ts`、`bridge/tests/peer-mcp-unit.mjs`、`bridge/tests/gate-modes.mjs`、根 `npm run typecheck` 及三端构建通过。
+
+## D641 关闭内网通游戏入口：只关前端入口、老的解锁标记也不生效、邀请卡保留但按钮置灰、铁幕黄昏静态页停构建且桥 404（用户 2026-12-28「关闭游戏入口」）
+
+**问题。** 用户要求关闭内网通里的游戏入口：导航不再出现「游戏」页，口令解锁（「我 → 更新公告」连点 5 次）不再出现；已经用口令解锁过的客户端也不该继续看到；同时不要把服务端游戏能力和代码删掉，以后改回来要容易。
+
+**决定。**
+
+1. **一个源码常量管全部前端入口**：`web/src/peer/game-entry.ts` 导出 `GAME_ENTRY_OPEN = false`。`game-page.ts` 的 `pages()`（`gameUnlocked()` 同时收口）、`secretTap()`、`openTab()`、`paint()` 与 `main.ts` 的 `go()` 都按它短路：导航只出消息 / 联系人 / 传输 / 我四页；连点「更新公告」完全无反应（不弹口令框、无 toast、不写解锁标记）；不再读取 localStorage `peer.gameUnlocked`（不主动清旧标记）；`go("game")` 落回消息页。四个游戏面板、桥与 peer 的游戏 HTTP 接口（`game` / `billiards` / `tk27`）全部保留。
+2. **聊天邀请卡保留但禁用**：斗地主（`game-panel.ts`）与中八（`billiards-hall.ts`）的 `inviteCard` 照旧画标题 / 文字 / 桌号，「加入牌桌」按钮置灰 `disabled` 且不挂点击事件；历史卡片与旧客户端发来的卡片同样处理，不新增文案。
+3. **铁幕黄昏静态页一并关掉**：`web/package.json` 的 `dev` 与 `web/scripts/build.mjs` 不再跑 `fps-build`（`scripts/fps-build.mjs` 与 `fps:build` 脚本保留）；`web/public/fps/iron-dusk.html` 与 `web/dist/fps/` 里的旧产物删除；桥 `serveStatic()` 对 `/fps` 与 `/fps/*`（大小写不敏感）直接回 404，避免非构建路径的残留文件还能被直接访问。
+4. **探针与文档同步**：五个游戏探针（`dou-dizhu` / `dou-dizhu-ux` / `billiards3d` / `iron-dusk` / `tk27`）共用 `probes/_game-closed.mjs`：先断言入口已关（导航 4 页、连点无口令框、邀请卡按钮 disabled、`/fps/iron-dusk.html` 404），原玩法段跳过；`GAME_ENTRY_OPEN` 改回 `true` 时自动走回玩法段。更新 `docs/features/peer.md`、`billiards.md`、`iron-dusk.md`、`tk27.md`、`docs/TESTING.md`、`README.md`、`GLOSSARY.md`。
+
+**代价 / 可改。** 关闭期间服务端接口仍在，知道端点的人仍可直连（本轮只要关入口，不动接口）；恢复要同时改 `GAME_ENTRY_OPEN = true`、接回 `web/scripts/build.mjs` 与 `web/package.json` 的 `fps-build`，再重跑游戏探针的玩法段。
+
+**验证。** `npm run typecheck`（含 `size-budget` / `docs:check` / `i18n-check` / `viewport`）、`npm run lint`、三端构建；五个游戏探针在入口关闭态下跑通关闭断言并跳过玩法段。
