@@ -343,7 +343,9 @@ input.at-input[type="date"] {
 
 .at-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  /* 最小列宽要装得下「88px 标签 + 10px 间隙 + 148px 日期框 + 6px + 钟点」≈ 320px：
+     220px 时三列只剩 170px 给内容，请假表单的钟点会被挤出卡片右沿。 */
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
   gap: 10px;
   min-width: 0;
 }
@@ -584,6 +586,7 @@ input.at-input[type="date"] {
 /* 请假：日期 + 钟点并排。 */
 .at-when {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
 }
