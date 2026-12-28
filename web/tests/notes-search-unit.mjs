@@ -74,8 +74,10 @@ test("findTermRanges：相邻区间各自保留、重叠区间长词优先且同
     { start: 1, end: 2 },
     { start: 2, end: 3 },
   ]);
-  // 命中扩长字符内部的子串：必须映射为完整原字符 [0,1)，不能产生 start===end 的零长度区间
-  assert.deepEqual(findTermRanges("İabc", ["i"]), [{ start: 0, end: 1 }]);
+  // 按完整原字符粒度匹配："İ" 的完整小写是 "i\u0307"，只命中整个字符区间 [0,1)，绝不产生零长度区间
+  assert.deepEqual(findTermRanges("İabc", ["i\u0307"]), [{ start: 0, end: 1 }]);
+  assert.deepEqual(findTermRanges("İabc", ["i"]), []);
+  assert.deepEqual(findTermRanges("İabc", ["\u0307"]), []);
 });
 
 test("noteSearchExcerpt：命中在正文深处时围绕首个命中截取并带省略号，上下文里能搜到全部词", () => {

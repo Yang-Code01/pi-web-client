@@ -170,6 +170,14 @@ try {
     await tick(40);
     const overlapForS6 = { all: hlInfo().all, count: q(".nc-search-count").textContent };
 
+    // 6b. 搜索无结果时保留当前打开的笔记不清空；清空搜索后正文仍然可读
+    q('.nc-row[data-id="s1"]').click();
+    await tick(30);
+    await typeSearch("绝对不存在的词xyz123");
+    const emptySearchKept = Boolean(q(".nc-body")?.textContent?.includes("sid-aws-root205"));
+    await typeSearch("");
+    const afterClearBodyKept = Boolean(q(".nc-body")?.textContent?.includes("sid-aws-root205"));
+
     // 7. 只命中标题/标签时正文无高亮且给出提示
     await typeSearch("陈旧");
     const hintEl = q(".nc-search-hint");
@@ -229,6 +237,8 @@ try {
       orRowIds,
       orHlCount,
       overlapForS6,
+      emptySearchKept,
+      afterClearBodyKept,
       titleOnly,
       tagSearch,
       beforeEsc,
@@ -271,6 +281,8 @@ try {
   assert.deepEqual(result.afterEsc.hl, { all: [], cur: [] }, "Esc 清空搜索后正文高亮必须清空");
   assert.equal(result.afterEsc.navHidden, true);
   assert.equal(result.overlapForS6.all.length, 2, `重叠词应合并为 2 处：${JSON.stringify(result.overlapForS6)}`);
+  assert.ok(result.emptySearchKept, "搜索无结果时应保留当前打开的笔记，不清成空白");
+  assert.ok(result.afterClearBodyKept, "清空搜索后正文应仍然可读");
   assert.ok(result.afterDocEsc.backAlive, "搜索框按 Esc 清搜索时不应关掉笔记面板");
   assert.equal(result.afterDocEsc.gq, "", "Esc 后搜索框应清空");
   assert.deepEqual(result.afterDocEsc.hl, { all: [], cur: [] }, "Esc 后高亮应清空");

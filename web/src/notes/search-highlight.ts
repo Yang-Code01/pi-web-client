@@ -283,8 +283,8 @@ export class NoteSearchController {
     this.host.ensureListOpen();
     const found = this.host.filteredNotes();
     let targetId = prevId;
-    if (this.host.getQuery() && !(targetId && found.some((n) => n.id === targetId))) {
-      targetId = found[0]?.id ?? null;
+    if (this.host.getQuery() && found.length > 0 && !(targetId && found.some((n) => n.id === targetId))) {
+      targetId = found[0]?.id ?? prevId;
       this.host.loadNote(targetId ? (this.host.findNote(targetId) ?? null) : null);
     }
     this.host.repaint();

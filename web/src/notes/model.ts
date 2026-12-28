@@ -120,27 +120,25 @@ export function parseNoteQuery(rawQ: string): NoteQuery {
  * 在 text 中找出 terms 的所有出现区间（不区分大小写），去重叠：
  * 起点早的优先；同一起点长词优先。返回按起点升序的互不重叠区间。
  */
-export function findTermRanges(text: string, terms: readonly string[]): TextSpan[] {
-  // 某些字符（如 İ → i̇）小写化后长度会变，建「小写串下标 → 原串码元边界」映射：
-  // 片段首码元映射原串起点 i，其余展开码元映射 i+1（原字符末尾边界），保证任何非空匹配区间 end > start。
-  let low = "";
-  const map: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const piece = text[i].toLowerCase();
-    low += piece;
-    for (let k = 0; k < piece.length; k++) map.push(k === 0 ? i : i + 1);
+/** 从原串 from 起逐字小写累加，恰好等于 needle 时返回原串结束边界 j+1，否则返回 -1。 */
+function lowerMatchEnd(text: string, from: number, needle: string): number {
+  let acc = "";
+  for (let j = from; j < text.length && acc.length < needle.length; j++) {
+    acc += text[j].toLowerCase();
+    if (acc === needle) return j + 1;
   }
-  map.push(text.length);
+  return -1;
+}
+
+export function findTermRanges(text: string, terms: readonly string[]): TextSpan[] {
+  // 直接在原串字符边界上匹配（逐字小写累加），任何命中区间都是完整的原字符区间 [start, end)，不会切进半个字符。
   const all: TextSpan[] = [];
   for (const term of terms) {
     const needle = term.toLowerCase();
     if (!needle) continue;
-    let at = 0;
-    for (;;) {
-      const idx = low.indexOf(needle, at);
-      if (idx < 0) break;
-      all.push({ start: map[idx], end: map[idx + needle.length] });
-      at = idx + needle.length;
+    for (let i = 0; i < text.length; i++) {
+      const end = lowerMatchEnd(text, i, needle);
+      if (end > i) all.push({ start: i, end });
     }
   }
   all.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
