@@ -690,6 +690,7 @@ export class SheetDialog {
       root: this.root,
       pickSheet: (name) => this.pickSheet(name),
       arrived: (name) => !!this.grid && this.grid.activeSheet === name,
+      guardLeave: () => this.guardDirty(tr("先保存改动，再打开其他表格")),
       jump: (ref) => this.grid?.jumpTo(ref),
       focus: () => this.grid?.focusView(),
       flash: (text) => this.flashLink(text),

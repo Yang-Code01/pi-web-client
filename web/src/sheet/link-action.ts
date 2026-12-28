@@ -17,6 +17,8 @@ export interface SheetLinkHost {
   pickSheet: (name: string) => Promise<void>;
   /** 切表后真的到了目标表（被未保存改动挡住 / 表太大只给清单时是 false）。 */
   arrived: (name: string) => boolean;
+  /** 有未保存改动时拦下会拆掉当前浮窗的动作（打开另一张表格）；返回 true 表示已拦住。 */
+  guardLeave?: (path: string) => boolean;
   jump: (ref: string) => void;
   focus: () => void;
   flash: (text: string) => void;
@@ -48,6 +50,8 @@ export async function followSheetLink(lnk: string, host: SheetLinkHost): Promise
       host.flash(tr("这个超链接指向的位置打不开"));
       return;
     }
+    // 指向另一张表格（xlsx / csv）时 openPreview 会直接拆掉当前浮窗：有未保存改动先拦住，别静默丢改动。
+    if (/\.(?:xlsx|xlsm|csv|tsv)$/i.test(target.path) && host.guardLeave?.(target.path)) return;
     window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: target.path } }));
     return;
   }

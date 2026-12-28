@@ -77,10 +77,14 @@ test("本地文件超链接：绝对路径与 file: 地址", () => {
     kind: "file",
     path: "E:/调查/a.mp4",
   });
-  assert.deepEqual(parseHyperlink("file://server/share/a.mp4", "E:/work/x.xlsx"), {
-    kind: "file",
-    path: "\\\\server\\share\\a.mp4",
-  });
+});
+
+test("远程主机路径（UNC / file://主机）一律不当本机文件打开", () => {
+  // 链接串来自不可信的 xlsx：桥端 openPreview 会先 fs.stat 它，Windows 上会向对方 SMB 发认证（NTLM）。
+  assert.deepEqual(parseHyperlink("file://server/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("file://192.168.1.9/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("\\\\server\\share\\a.mp4", "E:/work/x.xlsx"), { kind: "none" });
+  assert.deepEqual(parseHyperlink("//server/share/a.mp4", "E:/work/x.xlsx"), { kind: "none" });
 });
 
 test("超链接归类：外链、页内跳转、认不出各归各的", () => {

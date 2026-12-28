@@ -12495,8 +12495,8 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。**
 
 - **表格浮窗自带滚动条配色，不跟主题。** `sheet/sheet.css` 给 `.sd` 下的滚动条写浅色纸面的一套：轨道 `#f2f4f7`、滑块 `#a6adb8`（hover `#7b8594`、active `#5b6472`）、2px 透明边框 + `background-clip: content-box` 的圆头；选择器前面并上 `html[data-ui="mac"]` 以压过 `mac-base.css` 权重更高的全局规则（打不过就还是白的）。
-- **单元格超链接分四类：外链 / 本机文件 / 页内跳转 / 认不出。** `web/src/sheet/links.ts` 新增 `parseHyperlink(raw, docAbs)` 与 `fileUriToPath()`：`file:` 地址解成盘符或 UNC（`file:///C:/a%20b.mp4` → `C:/a b.mp4`、`file://server/share` → `\\server\share`）、盘符 / UNC 绝对路径原样认、其余非 scheme 的相对路径按 `resolveFrom(docAbs, raw)` 落到 xlsx 所在目录（百分号转义顺手还原）。网页 / 邮件外链仍走真实 `<a target=_blank rel=noopener>`（只放 http(s) / mailto，别把 `javascript:` 递出去）。
-- **本机文件交给预览面板。** 点本机文件超链接时，主界面浮窗发全局 `pi-preview` 事件（和 md / 产物卡同一个出口，App 监听后走 `openPreview`，D641 不再往 app.ts 加接线）；视频 / 图片 / PDF 都按各自预览器看，读不到就由预览面板报错。内网通那扇表格浮窗（挂在 body 上、不认 `pi-preview`）保持原来的底栏提示。
+- **单元格超链接分四类：外链 / 本机文件 / 页内跳转 / 认不出。** `web/src/sheet/links.ts` 新增 `parseHyperlink(raw, docAbs)` 与 `fileUriToPath()`：`file:` 地址解成盘符（`file:///C:/a%20b.mp4` → `C:/a b.mp4`）、盘符绝对路径原样认、其余非 scheme 的相对路径按 `resolveFrom(docAbs, raw)` 落到 xlsx 所在目录（百分号转义顺手还原）。**远程主机路径（`file://主机/…`、UNC `\\主机\共享`、`//主机/共享`）一律不当本机文件打开**：链接串来自不可信的 xlsx，桥端 `openPreview` 会先 `fs.stat` 它，Windows 上等于向对方 SMB 发认证（泄露 NTLM）。网页 / 邮件外链仍走真实 `<a target=_blank rel=noopener>`（只放 http(s) / mailto，别把 `javascript:` 递出去）。
+- **本机文件交给预览面板。** 点本机文件超链接时，主界面浮窗发全局 `pi-preview` 事件（和 md / 产物卡同一个出口，App 监听后走 `openPreview`，D641 不再往 app.ts 加接线）；视频 / 图片 / PDF 都按各自预览器看，读不到就由预览面板报错。目标是另一张表格（xlsx / xlsm / csv / tsv）时 `openPreview` 会拆掉当前浮窗，因此先过一遍 `guardDirty`：有未保存改动就只在底栏提示「先保存改动，再打开其他表格」，不静默丢掉格子。内网通那扇表格浮窗（挂在 body 上、不认 `pi-preview`）保持原来的底栏提示。
 
 **代价 / 可改。** 内网通里的表格本机文件链接仍打不开（没有 session 预览凭据）；表格滚动条样式固定浅色，与其他面板的 mac 滚动条不同 —— 这是「纸张永远浅色」的同一口径。
 

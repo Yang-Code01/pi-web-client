@@ -109,12 +109,12 @@ export function matchSheetName(sheets: { name: string }[], wanted: string): stri
 export type Hyperlink =
   { kind: "url"; url: string } | { kind: "file"; path: string } | { kind: "sheet"; link: SheetLink } | { kind: "none" };
 
-/** `file:` 地址 → 本机路径；不是 file: 返回 null。 */
+/** `file:` 地址 → 本机路径；不是 file: 或是远程主机地址（`file://server/…`）返回 null。 */
 export function fileUriToPath(raw: string): string | null {
   const s = raw.trim();
   if (!/^file:/i.test(s)) return null;
   const rest = s.slice(5);
-  // file:///C:/a%20b.mp4 → C:/a b.mp4；file://localhost/… 同；file://server/share → \\server\share
+  // file:///C:/a%20b.mp4 → C:/a b.mp4；file://localhost/… 同。
   const m = /^\/\/([^/]*)?(\/.*)?$/.exec(rest);
   const host = m ? (m[1] ?? "") : "";
   const pathPart = m ? (m[2] ?? "/") : rest.startsWith("/") ? rest : `/${rest}`;
@@ -124,14 +124,16 @@ export function fileUriToPath(raw: string): string | null {
   } catch {
     /* 非法转义就按原文用 */
   }
-  if (host && host.toLowerCase() !== "localhost") return `\\\\${host}${decoded.replace(/\//g, "\\")}`;
+  // 远程主机一律不当本机路径：链接串来自不可信的 xlsx，桥端 openPreview 会先 fs.stat 它，
+  // Windows 上就是向对方 SMB 发认证（泄露 NTLM）。`localhost` 仍是本机。
+  if (host && host.toLowerCase() !== "localhost") return null;
   // /C:/dir/a.mp4 → C:/dir/a.mp4（Windows 盘符）；其余就是 POSIX 路径。
   const drive = /^\/([A-Za-z]:[\\/].*)$/.exec(decoded)?.[1];
   return drive ?? decoded;
 }
 
 function isDrivePath(s: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\");
+  return /^[A-Za-z]:[\\/]/.test(s);
 }
 
 /**
@@ -146,8 +148,12 @@ export function parseHyperlink(raw: string, docAbs: string): Hyperlink {
     const link = parseSheetLink(s);
     if (link) return { kind: "sheet", link };
   }
+  // 远程主机路径（UNC `\\主机\共享` 或 `//主机/共享`）一律不开：链接串来自文件本身，
+  // 桥端 openPreview 会先 fs.stat 它，在 Windows 上等于向对方 SMB 发认证（泄露 NTLM）。
+  if (/^[\\/]{2}/.test(s)) return { kind: "none" };
   const viaUri = fileUriToPath(s);
   if (viaUri) return { kind: "file", path: viaUri };
+  if (/^file:/i.test(s)) return { kind: "none" };
   if (isDrivePath(s)) return { kind: "file", path: s };
   if (isExternalLink(s)) return { kind: "url", url: s };
   if (!docAbs) return { kind: "none" };

@@ -64,6 +64,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8"?>
 </styleSheet>`;
 
 const video3Abs = path.join(WORK, "clip three.mp4");
+const video4Abs = path.join(WORK, "clip four.mp4");
 const sheetCells = [
   ["A1", "相对路径（百分号转义）"],
   ["A2", "同目录"],
@@ -71,6 +72,7 @@ const sheetCells = [
   ["A4", "file: 绝对地址"],
   ["A5", "绝对 Windows 路径"],
   ["A6", "页内跳转"],
+  ["A7", "打开另一张表"],
 ].map(
   ([ref, text]) => `<row r="${Number(ref.slice(1))}"><c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c></row>`,
 );
@@ -85,6 +87,7 @@ const SHEET = `<?xml version="1.0" encoding="UTF-8"?>
 <hyperlink ref="A4" r:id="rId3"/>
 <hyperlink ref="A5" r:id="rId4"/>
 <hyperlink ref="A6" location="'目标'!A1"/>
+<hyperlink ref="A7" r:id="rId5"/>
 </hyperlinks>
 </worksheet>`;
 const SHEET2 = `<?xml version="1.0" encoding="UTF-8"?>
@@ -94,7 +97,8 @@ const SHEETRELS = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="clip%20one.mp4" TargetMode="External"/>
 <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="sub/clip%20two.mp4" TargetMode="External"/>
 <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${pathToFileURL(video3Abs).href}" TargetMode="External"/>
-<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${video3Abs}" TargetMode="External"/>
+<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${video4Abs}" TargetMode="External"/>
+<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="other.xlsx" TargetMode="External"/>
 </Relationships>`;
 fs.writeFileSync(
   path.join(WORK, "scrolllink.xlsx"),
@@ -110,9 +114,11 @@ fs.writeFileSync(
   }),
 );
 // 浏览器解不了的假 mp4 够了：我们只要看它被送进预览（落到 viewer 的兜底卡）而不是底栏报错。
-for (const rel of ["clip one.mp4", "sub/clip two.mp4", "clip three.mp4"]) {
+for (const rel of ["clip one.mp4", "sub/clip two.mp4", "clip three.mp4", "clip four.mp4"]) {
   fs.writeFileSync(path.join(WORK, rel), Buffer.from("not really a video ".repeat(32)));
 }
+// 另一张真存在的 xlsx（给「有未保存改动时点链接去开它」那条用）。
+fs.copyFileSync(path.join(WORK, "scrolllink.xlsx"), path.join(WORK, "other.xlsx"));
 
 const sessionDir = path.join(SESSIONS, `--${SID}--`);
 fs.mkdirSync(sessionDir, { recursive: true });
@@ -289,15 +295,17 @@ try {
     });
     check(`第 ${r + 1} 行：没有闪「打不开」`, !opener.includes("打不开"), opener.trim());
     check(`第 ${r + 1} 行：预览打开了 ${name}`, viewer?.name === name, JSON.stringify(viewer));
-    // 关掉预览回到表格，接着测下一条。
-    await page.keyboard.press("Escape");
-    await sleep(250);
+    // 关掉预览回到表格，接着测下一条；先确认预览真关上了，免得下一条靠上一条的残留蒙混过关。
+    // 焦点落在表格里时 Esc 不会关预览（非模态浮窗的 Esc 是 focusScoped 的），点标题栏的关闭按钮。
+    await page.locator('.viewer .viewer-btn[title^="关闭"]').first().click();
+    await sleep(300);
+    check(`第 ${r + 1} 行：关掉后预览已关闭`, (await page.locator(".viewer").count()) === 0);
   };
 
   await clickLink(1, "clip one.mp4");
   await clickLink(2, "clip two.mp4");
   await clickLink(3, "clip three.mp4");
-  await clickLink(4, "clip three.mp4");
+  await clickLink(4, "clip four.mp4");
   // 页内跳转仍要能切表（别被文件分支抢走）。
   const cellText = (r, c) =>
     page.evaluate(
@@ -313,6 +321,40 @@ try {
   );
   check("页内跳转切到「目标」表", activeTab === "目标", activeTab);
   check("目标表内容出来了", (await cellText(0, 0)) === "目标页", String(await cellText(0, 0)));
+
+  // ---------------------------------------------------------------- 3) 有未保存改动时，文件链接不能静默丢掉它
+  await page.locator(".sd-wstab", { hasText: "链接" }).first().click();
+  await sleep(500);
+  await page.locator(".sd-editbtn").first().click();
+  await sleep(300);
+  const b1 = page.locator('.sd-cell[data-r="0"][data-c="1"]').first();
+  const b1box = await b1.boundingBox();
+  if (b1box) await page.mouse.click(b1box.x + b1box.width / 2, b1box.y + b1box.height / 2);
+  await sleep(200);
+  await page.keyboard.type("dirty");
+  await page.keyboard.press("Enter");
+  await sleep(300);
+  check(
+    "改动账上有了未保存的格",
+    (await cellText(0, 1)) === "dirty",
+    `cell=${await cellText(0, 1)} editBtn=${await page.locator(".sd-editbtn").first().textContent()} status=${await page.locator(".sd-status").first().textContent()}`,
+  );
+  const otherLink = page.locator('.sd-cell[data-r="6"][data-c="0"]').first();
+  const obox = await otherLink.boundingBox();
+  if (obox) {
+    await page.keyboard.down("Control");
+    await page.mouse.click(obox.x + obox.width / 2, obox.y + obox.height / 2);
+    await page.keyboard.up("Control");
+  }
+  await sleep(600);
+  const statusNow = await page.evaluate(() => document.querySelector(".sd-status")?.textContent ?? "");
+  check("脏改动挡住了另一张表的文件链接", statusNow.includes("先保存改动"), statusNow.trim());
+  check(
+    "当前仍是 scrolllink.xlsx，改动没丢",
+    (await page.evaluate(() => document.querySelector(".sd-name")?.textContent?.trim() ?? "")) === "scrolllink.xlsx" &&
+      (await cellText(0, 1)) === "dirty",
+    await page.evaluate(() => document.querySelector(".sd-name")?.textContent ?? ""),
+  );
 } catch (err) {
   failures++;
   console.error("probe error:", err?.message ?? err);
