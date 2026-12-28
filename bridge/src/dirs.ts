@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { listFilesUnder } from "./filesearch.ts";
+import { formatWslPath, listWslDistros, parseWslPath, wslParent, wslToHost } from "./wsl.ts";
 
 export type Volume = { root: string; total: number; free: number };
 export type FileStat = { name: string; size: number; mtime: number };
@@ -43,9 +44,31 @@ function resolveTarget(raw: string): { target: string; abs: string; parent: stri
   return { target, abs, parent };
 }
 
+interface WslTarget {
+  host: string;
+  virtual: string;
+  parent: string;
+  distro: string;
+  linuxPath: string;
+}
+
+/** `wsl://<发行版>/<Linux 路径>` → 宿主路径 + 对外虚拟路径 + 虚拟父级；不是 WSL 路径就 null。 */
+function wslTarget(raw: string): WslTarget | null {
+  const parsed = parseWslPath(raw);
+  if (!parsed) return null;
+  return {
+    host: wslToHost(parsed.distro, parsed.linuxPath),
+    virtual: formatWslPath(parsed.distro, parsed.linuxPath),
+    parent: wslParent(parsed.distro, parsed.linuxPath),
+    ...parsed,
+  };
+}
+
 /** One level of folders (and files when asked); an empty path lists the roots (drive letters on Windows). */
 export function listDirs(raw: string, withFiles = false): Listing {
-  const { target, abs, parent } = resolveTarget(raw);
+  const w = wslTarget(raw);
+  const { target, abs, parent } = w ? { target: w.host, abs: w.host, parent: w.parent } : resolveTarget(raw);
+  const shown = w ? w.virtual : abs;
   if (!target) {
     if (process.platform !== "win32") return listDirs("/", withFiles);
     const drives: string[] = [];
@@ -65,23 +88,23 @@ export function listDirs(raw: string, withFiles = false): Listing {
   try {
     const entries = fs
       .readdirSync(abs, { withFileTypes: true })
-      .filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+      .filter((d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name));
     const dirs = entries
       .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDir(path.join(abs, d.name))))
       .map((d) => d.name)
       .sort(order)
       .slice(0, 1000);
-    if (!withFiles) return { path: abs, parent, dirs };
+    if (!withFiles) return { path: shown, parent, dirs };
     const dirSet = new Set(dirs);
     const files = entries
       .filter((d) => (d.isFile() || d.isSymbolicLink()) && !dirSet.has(d.name))
       .map((d) => d.name)
       .sort(order)
       .slice(0, 2000);
-    return { path: abs, parent, dirs, files };
+    return { path: shown, parent, dirs, files };
   } catch (err: any) {
     return {
-      path: abs,
+      path: shown,
       parent,
       dirs: [],
       ...(withFiles ? { files: [] } : {}),
@@ -121,6 +144,8 @@ export type DirPageQuery = {
   sub?: boolean;
   /** 兼容老前端：false 时响应里不带 `files` 名字数组。 */
   files?: boolean;
+  /** 只有文件弹层 / 文件管理器传：根目录额外返回 `wslDistros`（默认关，不传就零开销）。 */
+  wsl?: boolean;
 };
 
 export type DirPage = {
@@ -135,6 +160,8 @@ export type DirPage = {
   dirs: string[];
   files?: string[];
   volumes?: Volume[];
+  /** 根目录上启用了 WSL 时才有：已过滤 `docker-*` 的发行版名。 */
+  wslDistros?: string[];
   error?: string;
   errCode?: string;
   /** 还有条目没量到大小/时间（大目录的 stat 超过预算）：先按名字显示，稍后再问一次。 */
@@ -263,8 +290,14 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
   const sort: DirSort = opts.sort === "size" || opts.sort === "mtime" ? opts.sort : "name";
   const dirOrder = opts.dir === "desc" ? "desc" : "asc";
   const withFiles = opts.files !== false;
-  const { target, abs, parent } = resolveTarget(raw);
-  if (!target && process.platform !== "win32") return listDirPage("/", { ...opts, limit, offset });
+  const w = wslTarget(raw);
+  const { target, abs, parent } = w ? { target: w.host, abs: w.host, parent: w.parent } : resolveTarget(raw);
+  const shown = w ? w.virtual : abs;
+  if (!target && process.platform !== "win32") {
+    const page = await listDirPage("/", { ...opts, limit, offset, wsl: false });
+    if (opts.wsl) page.wslDistros = await listWslDistros();
+    return page;
+  }
   if (!target) {
     const drives: string[] = [];
     const volumes: Volume[] = [];
@@ -286,13 +319,14 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
       dirs: page.map((e) => e.name),
       volumes,
       ...(withFiles ? { files: [] } : {}),
+      ...(opts.wsl ? { wslDistros: await listWslDistros() } : {}),
     };
   }
 
   let entries: DirEntry[];
   try {
     const dirents = (await fs.promises.readdir(abs, { withFileTypes: true })).filter(
-      (d) => !/^(\$|System Volume Information$)/i.test(d.name),
+      (d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name),
     );
     entries = [];
     for (const d of dirents) {
@@ -304,7 +338,7 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     }
   } catch (err: any) {
     return {
-      path: abs,
+      path: shown,
       parent,
       total: 0,
       truncated: false,
@@ -321,7 +355,7 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     truncated = true;
   }
 
-  if (opts.sub) {
+  if (opts.sub && !w) {
     // 只补当前目录之外的文件：当前目录的条目已经从 readdir 拿到了，别弄出两份。
     const nested = await listFilesUnder(abs);
     const have = new Set(entries.map((e) => e.name.toLowerCase()));
@@ -349,7 +383,7 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     statsPending && sort !== "name" ? orderEntries(filtered, "name", "asc") : orderEntries(filtered, sort, dirOrder);
   const page = pageEntries(ordered, offset, limit);
   return {
-    path: abs,
+    path: shown,
     parent,
     total: filtered.length,
     truncated,
@@ -370,6 +404,17 @@ export type PathInfo = { path: string; kind: "dir" | "file" | "missing" | "denie
  * 异步：一个睡着的网络盘上 stat 能卡几秒，同步版会把整个 bridge 一起卡住。
  */
 export async function statPath(raw: string): Promise<PathInfo> {
+  const w = wslTarget(raw);
+  if (w) {
+    try {
+      const st = await fs.promises.stat(w.host);
+      return { path: w.virtual, kind: st.isDirectory() ? "dir" : "file", parent: w.parent };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      const denied = code === "EACCES" || code === "EPERM";
+      return { path: w.virtual, kind: denied ? "denied" : "missing", parent: w.parent };
+    }
+  }
   const { target, abs, parent } = resolveTarget(raw);
   if (!target) return { path: "", kind: "missing", parent: null };
   try {
@@ -388,14 +433,15 @@ export async function statPath(raw: string): Promise<PathInfo> {
  * names paint first and these cells fill in when they are ready.
  */
 export function statFiles(raw: string): FileStat[] {
-  const target = raw.trim();
+  const w = wslTarget(raw);
+  const target = w ? w.host : raw.trim();
   if (!target) return [];
-  const abs = path.resolve(target);
+  const abs = w ? w.host : path.resolve(target);
   let entries: fs.Dirent[];
   try {
     entries = fs
       .readdirSync(abs, { withFileTypes: true })
-      .filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+      .filter((d) => w !== null || !/^(\$|System Volume Information$)/i.test(d.name));
   } catch {
     return [];
   }

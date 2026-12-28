@@ -1894,6 +1894,7 @@ async function main(): Promise<void> {
             dir: dirOrder === "desc" ? "desc" : "asc",
             sub: url.searchParams.get("sub") === "1",
             files: url.searchParams.get("files") !== "0",
+            wsl: url.searchParams.get("wsl") === "1",
           }),
         );
       }

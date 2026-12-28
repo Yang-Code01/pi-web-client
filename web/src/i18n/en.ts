@@ -7828,4 +7828,10 @@ export const en: Dict = {
   引用到输入框: "Quote to input",
   后退: "Back",
   前进: "Forward",
+  "WSL 开关": "WSL switch",
+  "WSL 发行版": "WSL distributions",
+  "已过滤 docker-*": "docker-* filtered out",
+  "Linux 文件系统": "Linux filesystem",
+  "默认关闭；打开后才调用 wsl.exe 列出发行版":
+    "Off by default; turns on wsl.exe to list distributions only after you enable it",
 };

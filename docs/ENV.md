@@ -134,6 +134,8 @@
 | `PI_OFFLINE` | 与 pi 同名：离线时 `/share` 不允许上传 | 关 |
 | `PI_SOFFICE` | 指定 LibreOffice 的 `soffice`（表格 → PDF 用） | 自动找 |
 | `PI_POWERPOINT` | 指定 PowerPoint 的 exe（站内翻页用） | 自动找 |
+| `PI_WSL_DISTROS` | 覆盖 WSL 发行版列表（逗号分隔；跳过 `wsl.exe -l`，仍过滤 `docker-*`；测试 / 探针用） | 空 |
+| `PI_WSL_HOST_ROOT` | 把 WSL 宿主根 `\\wsl.localhost` 换成 fixture 目录（测试 / 探针用） | `\\wsl.localhost` |
 
 ## 内部缝：桥分派给子进程用
 
