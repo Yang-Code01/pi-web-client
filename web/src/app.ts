@@ -8736,7 +8736,7 @@ export class App {
     }
     const s = this.session;
 
-    // #21 / D648: the web trusts every project, so `effective` is always true and this bar never
+    // #21 / D649: the web trusts every project, so `effective` is always true and this bar never
     // shows. The code is kept on purpose (#1172).
     const t = this.trust;
     if (t && s && t.cwd === s.cwd && t.needed && !t.saved && !t.effective) {

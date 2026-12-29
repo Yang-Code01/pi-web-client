@@ -48,7 +48,7 @@ export async function defaultPermission(cli: string, cwd: string | null): Promis
     // An unreadable or broken file just doesn't answer: the next scope still gets a say.
     try {
       const view = await readSettings(cli, scope, cwd);
-      // The web loads every project (D648), but an explicit "do not trust" (trust.json) or global
+      // The web loads every project (D649), but an explicit "do not trust" (trust.json) or global
       // `never` still may not let a repo loosen its own approval gate.
       if (scope === "project" && cwd && !(await mayLoosen(cli, cwd))) continue;
       const mode = pick(view.json);

@@ -677,7 +677,7 @@ fs.rmSync(STATE, { recursive: true, force: true });
 
 const trArgs = translateArgs({ cli: "pi.js", cwd: "/r", lang: "zh", provider: "p", model: "m", fast: true });
 check(
-  "translateArgs 带 --no-approve（D648 例外）",
+  "translateArgs 带 --no-approve（D649 例外）",
   trArgs[0] === "pi.js" && trArgs.includes("--no-approve") && !trArgs.includes("--approve"),
   trArgs.join(" "),
 );

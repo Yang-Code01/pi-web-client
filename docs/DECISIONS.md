@@ -7109,7 +7109,7 @@ Esc 之后 dialog: 0
 
 ## D370 网页里未决定的项目默认按信任处理：spawn 时补 `--approve`，新用户不再静默丢掉 `.pi` 配置（#21 续，2026-11-21）
 
-> **被 D648 取代的部分（2026-12-29）：** 判定语义整体不再成立——网页里的 pi 一律自动信任（`effective` 恒 `true`，所有能带 `--approve` 的 pi 子进程一律带，不再看 `trust.json` / `defaultProjectTrust`，也不改写它）；`trustInfo` 其余字段与项目信任页保留。见 **D648**。
+> **被 D649 取代的部分（2026-12-29）：** 判定语义整体不再成立——网页里的 pi 一律自动信任（`effective` 恒 `true`，所有能带 `--approve` 的 pi 子进程一律带，不再看 `trust.json` / `defaultProjectTrust`，也不改写它）；`trustInfo` 其余字段与项目信任页保留。见 **D649**。
 
 **背景。** pi 的默认值是 `defaultProjectTrust: "ask"`（[chunk-62VOPMLK.js:43]），终端里第一次进入带 `.pi` 资源的目录会弹一次「是否信任」。桥走 `--mode rpc`，没有这个提示通道，所以网页以前把 `ask` 读成 `never`：目录没在 `~/.pi/agent/trust.json` 里保存过决定，`.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions|skills|prompts|themes`、`SYSTEM.md` 就全部静默不加载，用户也看不到任何解释。`AGENTS.md` / `CLAUDE.md` 本来就不受信任门管。用户的原话是「改这个没有用，新用户，咋办？」—— 只在机器上把全局默认改成 `always` 解决不了别人的新环境。
 
@@ -12554,7 +12554,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 决定：`bridge/ext/github-native-catalog.ts` 在 `session_start` 用 pi-subagents 的 `registerRequiredChildExtensions` 把自己登记为子进程必带扩展（会话 id 与会话文件两个键），`session_shutdown` 撤销；pi-subagents 没装就跳过。
 为什么：后台子代理是独立进程，只有环境里的扩展；直连账号拿不到 `apiBase` 改写就 401。前台子代理在进程内，不受影响。
 
-## D648 网页里 pi 一律自动信任项目：不再看 `trust.json` / `defaultProjectTrust`，`--approve` 落点理顺（#1172，2026-12-29）
+## D648 Copilot 动态目录在扩展装载时就读回缓存
+
+决定：`github-native-catalog` 装载时同步读 `auth.json` 与磁盘目录缓存，不等 `refreshModels`。
+
+为什么：pi 启动时注册 provider 触发一次离线刷新，紧接着自己又 `await` 一次；两次并发，偶尔后者被前者取消，`--model` 就在动态目录落地前解析。内置表里没有的模型（如 claude-sonnet-5.6）被套上默认模型的 Responses 协议，评审子进程报 400 `unsupported_api_for_model`，复现约三次一次。没有缓存的头一次启动仍靠刷新。
+
+同一事故的第二处：`child_no_output` 的标题原来写「长时间没有任何输出，被当成卡住中止」，但子进程自己报错（400、网关连不上）也走这个码。改成中性的「评审进程没有给出结论」，原因只由桥给的详情说（真静默时详情里本来就有时长）。
+
+## D649 网页里 pi 一律自动信任项目：不再看 `trust.json` / `defaultProjectTrust`，`--approve` 落点理顺（#1172，2026-12-29）
 
 **问题。** 网页里开发会话时，pi 的「项目信任」门槛仍会拦一道：终端里在 `~/.pi/agent/trust.json` 存过「不信任」、或全局 `defaultProjectTrust=never` 的目录，网页里的会话就不加载 `.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions` 等（D370 只把「未决定 + ask」当成信任）。用户希望网页里不再需要这道设置，直接自动信任。排查还发现：`bridge/src/picli.ts` 在 D370 里把 `--approve` 前置（`unshift`）到 pi 命令前，对 `pi mcp list` 等子命令会破坏分派（`args[0] !== "mcp"` 落入普通对话解析）；`pi mcp *` 本身也不认 `--approve`。
 

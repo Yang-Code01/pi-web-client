@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -190,6 +191,25 @@ export function credentialCacheKey(c) {
  */
 export function catalogCachePath(agentDir, key) {
   return join(agentDir, "cache", "web-copilot-v2", `${key}.json`);
+}
+
+/**
+ * 扩展装载时同步读回上次的目录。pi 启动时的离线刷新会并发两次、后起的取消先起的，
+ * `--model` 可能在 `refreshModels` 落地前就解析 (D648)。读不到就返回 undefined。
+ * @param {string} agentDir
+ * @param {Parameters<typeof resolveModel>[1]} chat
+ */
+export function restoreCachedCatalog(agentDir, chat) {
+  try {
+    const auth = JSON.parse(readFileSync(join(agentDir, "auth.json"), "utf8"));
+    const key = credentialCacheKey(auth["github-copilot"]);
+    if (!key) return undefined;
+    const snapshot = JSON.parse(readFileSync(catalogCachePath(agentDir, key), "utf8"));
+    const models = snapshot.entries.flatMap((r) => resolveModel(r, chat));
+    return models.length ? { key, models } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** @param {unknown} data */

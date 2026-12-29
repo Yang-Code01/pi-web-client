@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { mkdtemp, rm, mkdir, readdir, utimes } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
@@ -15,7 +15,8 @@ const hook = registerHooks({
   },
 });
 const { default: install } = await import("../ext/github-native-catalog.ts");
-const { fetchOfficialCatalog, resolveModel, wrapCopilotOAuth } = await import("../ext/github-native-catalog-core.mjs");
+const { catalogCachePath, credentialCacheKey, fetchOfficialCatalog, resolveModel, wrapCopilotOAuth } =
+  await import("../ext/github-native-catalog-core.mjs");
 hook.deregister();
 function provider() {
   let result;
@@ -375,6 +376,26 @@ if (worker) {
     ]);
     assert.equal(switched.compat.forceAdaptiveThinking, true);
     assert.equal(switched.compat.supportsStore, undefined);
+    // pi 可能在任何一次 refreshModels 落地前就解析 --model（并发的离线刷新互相取消），
+    // 所以装好扩展那一刻就得能拿到磁盘缓存里的动态模型 (D648)。
+    await writeFile(join(dir, "auth.json"), JSON.stringify({ "github-copilot": credential }));
+    await mkdir(join(dir, "cache", "web-copilot-v2"), { recursive: true });
+    await writeFile(
+      catalogCachePath(dir, credentialCacheKey(credential)),
+      JSON.stringify({
+        at: 1,
+        entries: [
+          { id: "old", endpoints: ["/responses"] },
+          { id: "new-on-disk", endpoints: ["/responses"], context: 8000, output: 500 },
+        ],
+      }),
+    );
+    assert.deepEqual(
+      provider()
+        .getModels()
+        .map((m) => m.id),
+      ["old", "new-on-disk"],
+    );
   } finally {
     globalThis.fetch = original;
     if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
