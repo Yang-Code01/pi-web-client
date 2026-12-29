@@ -6,6 +6,7 @@
  */
 import { type BgRunView, type SessionState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
+import { clockText } from "./clock-text.ts";
 import { bgBusy } from "./continue-state.ts";
 import { createEl as el } from "./chat.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
@@ -62,11 +63,7 @@ export interface BgRunNode {
 
 export function bgElapsedText(since: number, until = Date.now()): string {
   const secs = Math.max(0, Math.round((until - since) / 1000));
-  const m = Math.floor(secs / 60);
-  const s = String(secs % 60).padStart(2, "0");
-  // 跑过一小时的子代理很少，但真跑到了也不能显示成 90:04。
-  const clock = m < 60 ? `${m}:${s}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${s}`;
-  return tr("已跑 {p1}", { p1: clock });
+  return tr("已跑 {p1}", { p1: clockText(secs, 1) });
 }
 
 /**
@@ -83,11 +80,7 @@ export function bgChipState(running: number, failed: number): { label: string; s
 
 /** 跑完之后的同一个钟：报「一共跑了多久」，而不是「结束至今」（D170 评审）。 */
 export function bgTookText(ms: number): string {
-  const secs = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(secs / 60);
-  const s = String(secs % 60).padStart(2, "0");
-  const clock = m < 60 ? `${m}:${s}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${s}`;
-  return tr("用了 {p1}", { p1: clock });
+  return tr("用了 {p1}", { p1: clockText(Math.max(0, Math.round(ms / 1000)), 1) });
 }
 
 export interface BgRunsHost {

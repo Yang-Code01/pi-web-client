@@ -47,6 +47,8 @@ import {
   type UserItem,
 } from "./items.ts";
 import { assistantParts } from "./narration.ts";
+import { finishedToolItem, ToolClock, toolEndFrame, type ToolEndEvent } from "./tool-clock.ts";
+import { partialToolText, rpcContentText as contentText } from "./tool-output.ts";
 import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
 import { forkSharedSession } from "./peer-session-share.ts";
@@ -632,22 +634,6 @@ function releaseLock(id: string): void {
   }
 }
 
-function contentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  // rpc events come in two shapes: a bare content array, or a ToolResult wrapping one. Extension
-  // tools use the wrapped form, which used to render as an empty result in the transcript.
-  const list = Array.isArray(content)
-    ? content
-    : Array.isArray((content as any)?.content)
-      ? ((content as any).content as unknown[])
-      : null;
-  if (!list) return "";
-  return list
-    .map((c: any) => (c?.type === "text" ? String(c.text ?? "") : c?.type === "image" ? "[图片]" : ""))
-    .filter(Boolean)
-    .join("\n");
-}
-
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "apply_patch", "create_file", "str_replace"]);
 /** Chained / redirected / substituted commands are never remembered (the gate refuses them too). */
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
@@ -1084,6 +1070,12 @@ export class Session extends EventEmitter {
   private tailSig = "";
   /** 上一次读会话文件失败的原因；null = 上次读成功了。同一句错只通知一次。 */
   private readError: string | null = null;
+  /** #1183：工具开跑时刻；等审批时撤掉，页面跟着收起命令进度条那一行。 */
+  private readonly toolClock = new ToolClock(
+    () => this.items,
+    (phase, { toolCallId, name, args }) =>
+      this.emitWs({ type: "tool", phase, sessionId: this.state.id, toolCallId, name, args }),
+  );
   /** D170：后台子代理。变化只往 `state.bg` 写一小块摘要（see `publishBg`）。 */
   private readonly bgRuns = new BgRuns(() => this.publishBg());
   /** D330：工具在跑时看 pi 子进程底下有没有拉起浏览器 / 连上调试端口。 */
@@ -2072,6 +2064,7 @@ export class Session extends EventEmitter {
         // D187: 前台派活（`async:false`）的 run 不会出现在结果 details 里，卡片得在开始这刻立。
         this.bgRuns.noteToolStart(String(ev.toolName ?? ""), ev.args, String(ev.toolCallId ?? ""));
         this.browserWatch.start(String(ev.toolCallId ?? ""));
+        this.toolClock.start(String(ev.toolCallId ?? ""));
         this.emitWs({
           type: "tool",
           phase: "start",
@@ -2084,18 +2077,20 @@ export class Session extends EventEmitter {
         break;
       }
       case "tool_execution_update": {
+        this.toolClock.executing(String(ev.toolCallId ?? ""));
         this.emitWs({
           type: "tool",
           phase: "update",
           sessionId: this.state.id,
           toolCallId: ev.toolCallId,
-          partial: contentText(ev.partialResult).slice(0, 8000),
+          partial: partialToolText(ev.partialResult),
         });
         break;
       }
       case "tool_execution_end": {
         this.closeQuestionnaire(String(ev.toolCallId ?? ""));
         this.browserWatch.end(String(ev.toolCallId ?? ""));
+        this.toolClock.end(String(ev.toolCallId ?? ""));
         const at = this.items.findIndex((it) => it.kind === "tool" && it.toolCallId === String(ev.toolCallId));
         const seen = at >= 0 ? (this.items[at] as ToolItem) : undefined;
         const resultDetails = (ev.result as any)?.details;
@@ -2118,30 +2113,13 @@ export class Session extends EventEmitter {
           String(ev.toolCallId ?? ""),
           Boolean(ev.isError),
         );
-        {
-          if (at >= 0) {
-            const prev = this.items[at] as ToolItem;
-            const next: ToolItem = {
-              ...prev,
-              status: ev.isError ? "error" : "ok",
-              isError: Boolean(ev.isError),
-              result: contentText(ev.result).slice(0, 20000),
-              durationMs: ev.durationMs,
-              ...(prev.name === "todo" ? { plan: this.plan } : {}),
-            };
-            this.items[at] = next;
-            this.emitWs({ type: "item.replace", sessionId: this.state.id, id: prev.id, item: next });
-          }
+        if (seen) {
+          const next = finishedToolItem(this.items[at] as ToolItem, ev as ToolEndEvent);
+          if (next.name === "todo") next.plan = this.plan;
+          this.items[at] = next;
+          this.emitWs({ type: "item.replace", sessionId: this.state.id, id: next.id, item: next });
         }
-        this.emitWs({
-          type: "tool",
-          phase: "end",
-          sessionId: this.state.id,
-          toolCallId: ev.toolCallId,
-          isError: Boolean(ev.isError),
-          result: contentText(ev.result).slice(0, 20000),
-          durationMs: ev.durationMs,
-        });
+        this.emitWs(toolEndFrame(this.state.id, ev as ToolEndEvent));
         break;
       }
       case "queue_update": {
@@ -2251,6 +2229,7 @@ export class Session extends EventEmitter {
         deadline: typeof req.timeout === "number" ? Date.now() + req.timeout : undefined,
       };
       this.approvals.set(id, approval);
+      this.toolClock.hold();
       this.state.approvals = this.approvals.size;
       this.emitWs(approvalAddFrame(this.state.id, approval));
       this.emit("approval", approval);
@@ -2388,6 +2367,7 @@ export class Session extends EventEmitter {
       }
     }
     this.approvals.delete(id);
+    if (!this.approvals.size) this.toolClock.resume();
     this.state.approvals = this.approvals.size;
     if (decision === "approve" || decision === "always") this.rpc?.uiRespond({ id, confirmed: true });
     else if (decision === "reject") this.rpc?.uiRespond({ id, confirmed: false });

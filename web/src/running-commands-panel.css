@@ -1,0 +1,248 @@
+/* 命令进度条（#1183）：输入框上方一块玻璃面板，每条命令一行。 */
+.cmdbar {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  /* 装不下就自己滚；`--cmdbar-room` 是对话区还剩的高度（running-commands-panel.ts 量）。 */
+  max-height: min(calc(var(--vh1) * 40), var(--cmdbar-room, 9999px));
+  overflow-y: auto;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 12px;
+  background: var(--mac-glass-strong);
+  -webkit-backdrop-filter: var(--mac-blur);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-panel);
+  font-size: 12px;
+  color: var(--text);
+}
+.cmdbar > * {
+  flex: none;
+}
+.cmdbar [hidden],
+.cmdbar-list:empty {
+  display: none;
+}
+.cmdbar-row + .cmdbar-row,
+.cmdbar-list:not(:empty) ~ *,
+.cmdbar-more:not([hidden]) ~ .cmdbar-chip {
+  border-top: 0.5px solid var(--mac-glass-line);
+}
+
+.cmdbar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cmdbar-toggle {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /* 左 10：图标 14 + 间距 8 之后，文字起点落在 32，和下面的进度条 / 展开区对齐。 */
+  padding: 8px 12px 8px 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+.cmdbar-toggle:hover {
+  background: var(--mac-fill);
+}
+.cmdbar-ico {
+  display: flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+}
+.cmdbar-row[data-status="running"] .cmdbar-ico {
+  animation: cmdbar-spin 0.8s steps(8) infinite;
+}
+.cmdbar-row[data-status="done"] .cmdbar-ico {
+  color: var(--ok);
+}
+.cmdbar-row[data-status="failed"] .cmdbar-ico,
+.cmdbar-row[data-status="failed"] .cmdbar-num {
+  color: var(--danger);
+}
+@keyframes cmdbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmdbar-row[data-status="running"] .cmdbar-ico {
+    animation: none;
+  }
+}
+.cmdbar-cmd,
+.cmdbar-last {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+.cmdbar-cmd {
+  flex: 0 1 auto;
+  max-width: 45%;
+  font-weight: 500;
+}
+.cmdbar-last {
+  flex: 1 1 0;
+  font-size: 11px;
+  color: var(--dim);
+}
+.cmdbar-num {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.cmdbar-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mac-fill-2);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.cmdbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-right: 12px;
+}
+.cmdbar-btn,
+.cmdbar-link {
+  padding: 2px 8px;
+  border: 0.5px solid var(--mac-control-line);
+  border-radius: 6px;
+  background: var(--mac-control);
+  box-shadow: var(--mac-shadow-control);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    filter var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
+}
+.cmdbar-btn:hover {
+  filter: brightness(1.04);
+}
+.cmdbar-btn:active,
+.cmdbar-link:active {
+  scale: 0.96;
+  filter: brightness(0.94);
+}
+.cmdbar-link {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+}
+.cmdbar-btn.armed {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+.cmdbar-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mac-fill);
+  color: var(--faint);
+  cursor: pointer;
+  transition: scale var(--dur-spring) var(--mac-spring);
+}
+.cmdbar-x:active {
+  scale: 0.92;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmdbar-btn:active,
+  .cmdbar-link:active,
+  .cmdbar-x:active {
+    scale: 1;
+  }
+}
+.cmdbar-x:hover,
+.cmdbar-link:hover {
+  background: var(--mac-fill-2);
+  color: var(--text);
+}
+
+.cmdbar-bar {
+  height: 4px;
+  margin: 0 12px 8px 32px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--mac-fill-2);
+}
+.cmdbar-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width var(--dur-2) var(--mac-ease);
+}
+.cmdbar-out {
+  max-height: min(180px, calc(var(--vh1) * 18));
+  margin: 0 12px 10px 32px;
+  padding: 8px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--mac-fill);
+  font: 11px/1.6 var(--mono);
+  color: var(--dim);
+  white-space: pre;
+}
+
+.cmdbar-more {
+  padding: 6px 12px 6px 32px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.cmdbar-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--dim);
+  text-align: left;
+  cursor: pointer;
+}
+.cmdbar-chip:hover {
+  background: var(--mac-fill);
+}
+.cmdbar-chip[aria-expanded="true"] .ico {
+  transform: rotate(90deg);
+}
+
+@container (max-width: 420px) {
+  .cmdbar-last {
+    display: none;
+  }
+  .cmdbar-cmd {
+    flex: 1 1 0;
+    max-width: none;
+  }
+}

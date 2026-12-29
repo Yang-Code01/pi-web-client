@@ -36,6 +36,8 @@ const SHARED_BRIDGE = [
   "./src/scratch-prompts-protocol.ts",
   // WSL 虚拟路径语法（#1164 / #1165）：`wsl://`、UNC 归一、`..` 夹在发行版根内，桥与页面必须同一份规则（#1170 评审）。
   "./src/wsl-path.ts",
+  // 终端输出去控制码 / 回车重画（#1183）：`term_read` 与页面命令进度条必须清出同样的文字。
+  "./src/terminal-plain-text.ts",
 ];
 // 斗地主那几份都是纯函数 / 纯常量，两边必须是同一个定义：
 // - rules.ts：牌型与比大小，页面出牌前要预判（与服务端判罚一致）；
