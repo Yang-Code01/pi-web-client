@@ -9,12 +9,15 @@ import {
   fetchOfficialCatalog,
   loadOrRefreshCatalog,
   resolveModel,
+  restoreCachedCatalog,
   wrapCopilotOAuth,
   type CatalogCredential,
   type CatalogModel,
   type CatalogProvider,
 } from "./github-native-catalog-core.mjs";
 import { requireInSubagents, type SessionKeys } from "./require-in-subagents.mjs";
+
+const agentDirPath = () => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 
 // pi supplies the SDK at extension load time. Never persist request headers or credentials.
 export type Provider = CatalogProvider;
@@ -41,7 +44,10 @@ interface ExtensionAPI {
 export default function install(pi: ExtensionAPI) {
   const native = builtinProviders().find((p) => p.id === "github-copilot");
   if (native?.refreshModels || !native?.filterModels || !native.filterAllModels || !native.getAllModels) return;
-  let active: { key: string; models: CatalogModel[] } | undefined;
+  let active: { key: string; models: CatalogModel[] } | undefined = restoreCachedCatalog(
+    agentDirPath(),
+    native.getModels(),
+  );
   function filter(
     models: readonly CatalogModel[],
     credential: CatalogCredential | undefined,
@@ -83,8 +89,7 @@ export default function install(pi: ExtensionAPI) {
         });
         return;
       }
-      const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
-      const file = catalogCachePath(agentDir, key);
+      const file = catalogCachePath(agentDirPath(), key);
       await mkdir(dirname(file), { recursive: true, mode: 0o700 });
       const snapshot = await loadOrRefreshCatalog(file, ctx, async () => {
         const result = await fetchOfficialCatalog(native, c, ctx.signal);
