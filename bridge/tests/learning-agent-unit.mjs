@@ -272,6 +272,7 @@ test("每一条链都带 `--session-id`：闲置释放后重新拉起时上下�
   const running = agent.ask(KEY, { text: "第一句" });
   await Promise.resolve();
   assert.ok(spawns[0].args.includes("--session-id"), JSON.stringify(spawns[0].args));
+  assert.ok(spawns[0].args.includes("--approve"), "学习台带 --approve（D648）");
   assert.equal(spawns[0].args[spawns[0].args.indexOf("--session-id") + 1], "chain");
   assert.ok(spawns[0].args.includes("--session-dir"));
   spawned[0].emit("event", { type: "agent_settled" });

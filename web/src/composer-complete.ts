@@ -31,7 +31,7 @@ const BUILTIN_COMMANDS: [string, string][] = [
   ["sysmanage", tr("本机管理（信息 / DNS）")],
   ["scoped-models", tr("循环切换的模型范围")],
   ["reload", tr("重启这个会话的 pi，读到最新设置 / 扩展 / 技能")],
-  ["trust", tr("项目信任：要不要加载这个目录的 .pi 配置")],
+  ["trust", tr("项目信任：保存的决定只影响终端里的 pi")],
   ["changelog", tr("pi 更新日志")],
   ["whatsnew", tr("本项目的更新日志（不是 pi 的）")],
   ["share", tr("上传会话、生成查看链接（Radius 或私有 gist）")],

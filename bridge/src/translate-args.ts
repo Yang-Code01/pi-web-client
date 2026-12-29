@@ -64,8 +64,9 @@ export function translateArgs(o: TrRun, kind: "forward" | "reverse" = "forward")
     "--no-skills",
     "--no-prompt-templates",
     "--no-mcp",
-    // #1172: 网页起的 pi 一律自动信任项目。
-    "--approve",
+    // 评审/翻译只读别人的目录，不需要项目配置：信任它会在启动时执行项目指定的命令（npmCommand / packages）。
+    // 显式 --no-approve，连 trust.json 存过「信任」的目录也不加载（D648 的例外）。
+    "--no-approve",
     // fast 那路关了扩展、用户也可能停用了全局那份：Copilot 的 direct 凭据只有它认得（缺了就 401）。
     "-e",
     nativeCatalogPath(),

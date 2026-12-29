@@ -8736,8 +8736,8 @@ export class App {
     }
     const s = this.session;
 
-    // #21 / D370: RPC cannot show pi's trust prompt. The web reads "ask" as "trust", so the bar
-    // only appears when the folder really will not load (saved "do not trust" or global "never").
+    // #21 / D648: the web trusts every project, so `effective` is always true and this bar never
+    // shows. The code is kept on purpose (#1172).
     const t = this.trust;
     if (t && s && t.cwd === s.cwd && t.needed && !t.saved && !t.effective) {
       const bar = el("div", "takeover warn trust-bar");
@@ -8975,7 +8975,7 @@ export class App {
     const t = this.trust;
     if (t && s && t.cwd === s.cwd && t.needed) {
       const v = row(
-        tr("项目信任"),
+        t.saved ? tr("项目信任（仅终端）") : tr("项目信任"),
         t.saved
           ? tr("{p1}（{p2}）", { p1: t.saved.decision ? tr("已信任") : tr("不信任"), p2: t.saved.path })
           : tr("未决定 → {p1} .pi 配置", { p1: t.effective ? tr("加载") : tr("不加载") }),

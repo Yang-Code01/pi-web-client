@@ -159,7 +159,7 @@ export interface TrustInfo {
   needed: boolean;
   /** Saved decision that applies (closest folder up), or null. */
   saved: { path: string; decision: boolean } | null;
-  /** Global `defaultProjectTrust`. RPC cannot ask, so the web reads "ask" as "trust" (D370). */
+  /** Global `defaultProjectTrust`. The web ignores it (D648); terminal pi does not. */
   fallback: "ask" | "always" | "never";
   /** What the web's pi will do right now. Always true: the web trusts every project (#1172). */
   effective: boolean;
