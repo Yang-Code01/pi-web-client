@@ -781,8 +781,9 @@
 }
 
 .e2e-rd-step.selected {
-  border-color: var(--line-strong);
-  background: var(--panel-3);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .e2e-rd-step.active {
@@ -792,6 +793,12 @@
 
 .e2e-rd-step.error {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: var(--danger-bg);
+}
+
+/* 选中的失败 / 受阻条：保留 danger 底色，选中环（.selected 的 box-shadow）照旧生效 */
+.e2e-rd-step.selected.error {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
   background: var(--danger-bg);
 }
 

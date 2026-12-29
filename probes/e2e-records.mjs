@@ -147,6 +147,28 @@ const record2 = {
     { name: "case-b", status: "blocked", error: "已中止执行" },
   ],
 };
+const longItems = Array.from({ length: 12 }, (_, i) => {
+  const name = "case-" + String(i).padStart(2, "0");
+  const failed = i === 5 || i === 8;
+  return failed
+    ? {
+        name,
+        status: "fail",
+        error: "boom-05",
+        run: snap({ name, steps: [{ id: "run", status: "error", log: "log-05" }] }),
+      }
+    : { name, status: "pass", run: snap({ name }) };
+});
+const recordLong = {
+  id: "b3",
+  group: "G1",
+  suite: "S1",
+  scope: "group",
+  status: "done",
+  startedAt: 1797175500000,
+  endedAt: 1797175505000,
+  items: longItems,
+};
 window.__openRecord = (records = [record1, record2]) => {
   const dlg = new E2eBatchRecordDialog({
     onAgentFix: (g, n) => window.__hits.push("rec-fix:" + g + "/" + n),
@@ -155,6 +177,7 @@ window.__openRecord = (records = [record1, record2]) => {
   });
   dlg.open("G1", records);
 };
+window.__openRecordLong = () => window.__openRecord([recordLong]);
 
 window.__openGroupRecords = () => {
   const dlg = new E2eGroupRecordsDialog({ openPreview: (p) => window.__hits.push("grp-preview:" + p) });
@@ -307,6 +330,58 @@ try {
   hits = await page.evaluate(() => window.__hits);
   check("交给 Agent 修复派回失败用例", hits.includes("rec-fix:G1/case-b"), hits.join(","));
   check("点修复后重放弹窗关闭", (await page.locator(".e2e-record-dlg").count()) === 0);
+
+  // ── 重放弹窗：选择时滚动保持 / 双击不落到别的条 / 失败条选中可辨 ──
+  await page.evaluate(() => window.__openRecordLong());
+  const longDlg = page.locator(".e2e-record-dlg");
+  const longLeft = longDlg.locator(".e2e-rd-left");
+  const longStep = (name) => longLeft.locator(".e2e-rd-step", { hasText: name });
+  await longStep("case-10").scrollIntoViewIfNeeded();
+  const topBeforeClick = await longLeft.evaluate((el) => el.scrollTop);
+  await longStep("case-10").click();
+  const topAfterClick = await longLeft.evaluate((el) => el.scrollTop);
+  check(
+    "点用例后左栏滚动位置不跳",
+    topBeforeClick > 0 && topAfterClick === topBeforeClick,
+    `${topBeforeClick} → ${topAfterClick}`,
+  );
+  check(
+    "滚到底点用例切到该条日志",
+    ((await longDlg.locator(".e2e-rd-log-head span").first().textContent()) ?? "").includes("case-10"),
+  );
+
+  await longStep("case-05").scrollIntoViewIfNeeded();
+  await longStep("case-05").click();
+  const vis = await page.evaluate(() => {
+    const sel = document.querySelector(".e2e-rd-step.selected");
+    const other = [...document.querySelectorAll(".e2e-rd-step.error")].find((n) => !n.classList.contains("selected"));
+    const style = (n) =>
+      n
+        ? `${getComputedStyle(n).backgroundColor}|${getComputedStyle(n).borderColor}|${getComputedStyle(n).boxShadow}`
+        : "";
+    return { sel: style(sel), other: style(other), selText: sel?.textContent ?? "" };
+  });
+  check(
+    "选中的失败条与未选中的失败条样式不同",
+    vis.selText.includes("case-05") && vis.sel !== vis.other,
+    JSON.stringify(vis),
+  );
+
+  await longStep("case-11").scrollIntoViewIfNeeded();
+  const topForDblClick = await longLeft.evaluate((el) => el.scrollTop);
+  await longStep("case-11").dblclick();
+  const afterDblClick = await page.evaluate(() => ({
+    sel: document.querySelector(".e2e-rd-step.selected")?.textContent ?? "",
+    head: document.querySelector(".e2e-rd-log-head span")?.textContent ?? "",
+    top: document.querySelector(".e2e-rd-left").scrollTop,
+  }));
+  check(
+    "双击用例后仍停在它",
+    afterDblClick.sel.includes("case-11") && afterDblClick.head.includes("case-11"),
+    JSON.stringify(afterDblClick),
+  );
+  check("双击后左栏滚动位置仍保持", afterDblClick.top === topForDblClick, `${topForDblClick} → ${afterDblClick.top}`);
+  await longDlg.locator(".e2e-rec-close").click();
 
   // ── 组记录与产物弹窗 ──
   await page.evaluate(() => {
