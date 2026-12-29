@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { quarantineStateFile, readJsonChecked, statePath } from "./config.ts";
 import type { Entry } from "./history.ts";
+import { inheritStall } from "./stall.ts";
 
 /** 一条待投递的消息。落盘是为了「bridge 重启后还能补」——进程是会被父进程重启的。 */
 export interface Queued {
@@ -136,7 +137,8 @@ export class Outbox {
    * 自己卡在哪（真事：对端防火墙挡了 7865，气泡能显示一整天「发送中…」）。
    */
   pendingFor(threadId: string): Queued[] {
-    return this.items.filter((item) => (item.thread ?? item.peerId) === threadId);
+    const mine = this.items.filter((item) => (item.thread ?? item.peerId) === threadId);
+    return inheritStall(this.items, mine);
   }
 
   /**

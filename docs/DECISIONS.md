@@ -12539,3 +12539,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 媒体 / PDF / 带 Range 的响应每次新开一条 TCP 连接（不走 keep-alive），缩略图与普通小文件照旧复用；主界面 `/raw` 与内网通 `/files` 都套这一条。只治「慢读被 keepAliveTimeout 硬关」，浏览器取消导致的断流仍会在脑端真的中止上游（这是要的）。
 
 **验证。** **已入库的回归网：** `node bridge/tests/host-proxy-unit.mjs`（正常响应原样转 + 浏览器半路断 → 脑收到 res close；改前这条红）、`node --test peer/test/file-range.test.ts`（`sendFile` 连接头：媒体 / PDF / Range → close，图片不带）、`node bridge/tests/media-raw.mjs`（`/raw` 媒体 / Range 响应 `connection: close`，html 不带）、`node probes/peer-video-seek.mjs <端口>` 全绿（Range + `connection: close`）。**「点进度条卡住」本身没有入库的端到端回归：** 用真 `TwoCats_50s_v1.mp4` 的慢读 / 回拖差分是临时脚本（不随仓库提交）——临时把 `keepAliveTimeout` 调到 500 ms 时改前 2–3 轮必现 `terminated cause=other side closed`，改后 4 轮 trigger + 2 轮 20 次随机 seek 零 `文件流中断`、seek 全部继续播；这个复现依赖 Windows 回环缓冲与 undici 时序，没做成稳定可复跑的用例。`npm run typecheck` 全过。
+
+## D645 内网通：排队的消息借队头的重试次数和原因
+决定：`Outbox.pendingFor` 给排在队头后面的条目返回带队头 `tries` / `lastError` 的副本（`peer/src/stall.ts`），队头从整条队列里按收件人找；队列本身和退避不变。
+为什么：同一个人串行投递，后面的一次都没试过（`tries` 恒为 0），对端收不进连接时气泡一直「发送中…」、没有「立即重试」；队头常常是另一个会话里的群控制消息，按会话过滤后根本看不到它。
