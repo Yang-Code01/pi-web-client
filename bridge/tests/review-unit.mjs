@@ -67,6 +67,7 @@ import {
   remoteTips,
 } from "../src/review.ts";
 import { foldPath } from "../src/review-scope.ts";
+import { nativeCatalogPath } from "../src/pi.ts";
 import { Session } from "../src/sessions.ts";
 // 判据住在 frames.ts（两侧共用，叶子模块、不 import 任何东西）。
 import { isRunOutdated, tipForRun } from "../src/frames.ts";
@@ -342,6 +343,8 @@ check("reviewArgs 只给只读工具、不带 AGENTS.md、不存会话", () => {
   assert.equal(args[args.indexOf("--model") + 1], "wb2_mac/cn:deepseek-v4.1-flash");
   assert.equal(args[args.indexOf("--provider") + 1], "wb2_mac");
   assert.ok(args.includes("--no-mcp"));
+  // `-ne` 之后仍要认得 Copilot 的 direct 凭据，否则评审子进程直接 401。
+  assert.equal(args[args.indexOf("-e") + 1], nativeCatalogPath());
 });
 
 // ---------------------------------------------------------------- 模型输出归一

@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchArgs } from "../launch.ts";
+import { nativeCatalogPath } from "../pi.ts";
 import { RpcChild } from "../rpc.ts";
 import { wsDirOf } from "./store.ts";
 
@@ -230,6 +231,8 @@ ode.exe ENOENT`，
     // #893：工具面只声明这五个；写入范围由这一个扩展把住（`--no-extensions` 只留它，别把仓库里
     // 那些给网页会话用的扩展（审批卡、终端、内网通…）带进学习台）。
     args.push("--tools", LEARNING_TOOLS, "--no-extensions", "--extension", this.guardPath());
+    // Copilot 的 direct 凭据只有这个扩展认得：不带，这类账号在学习台一律 401。
+    args.push("--extension", nativeCatalogPath());
     const files = this.opts.filesDirOf?.(key) ?? "";
     const cwd = files ? path.dirname(files) : this.cwdOf(key.wsKey);
     if (files) fs.mkdirSync(files, { recursive: true });
