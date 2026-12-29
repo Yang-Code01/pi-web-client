@@ -12532,10 +12532,10 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **决定。**
 - peer 的 `sendFile`：`video/*`、`audio/*`、`application/pdf` 或带 `Range` 的请求，200/206 响应加 `connection: close`；图片等小响应保持 keep-alive。`/files` 与 `/fs/raw` 共用这一份。
-- 桥的 `streamPeerFile` 只把上游的 `connection: close` 照抄（hop-by-hop 不泛指透传）；主界面 `/raw/...` 的媒体 / PDF / Range 响应同样走 `connection: close`（`bridge/src/preview.ts`），并在 `res` 关闭时销毁读流。
+- 桥的 `streamPeerFile` 只把上游的 `connection: close` 照抄（hop-by-hop 不泛指透传）；主界面 `/raw/...` 的媒体 / PDF / Range 响应同样走 `connection: close`（`bridge/src/preview.ts`，谓词与读流收尾抽成 `closesAfterResponse` / `pipeFileRange`），并在 `res` 关闭时销毁读流。**只改了 `peer` 的 `/files`、`/fs/raw` 与桥的 `/raw` 这三条文件流出口**；`/api/sheet/pdf` / `/api/slides/pdf` 两条 PDF 内联流没改（没有证据表明 PDF 查看器会停在缓冲中间，不顺手扩面）。
 - 壳转发 `BrainProxy.forward` 接住断开：`res` 非正常 close / `res` error / `req` 未收完就 close / `req` error 时销毁上游 `up`；`up` 的响应流出错时销毁浏览器响应，已经回过头的流不再往里补写一段 JSON 错误。
-- 脑端 `peer.fileStream` 被客户端取消（`ctrl.signal.aborted`）不再以「peer 文件流中断」记日志；上游真的断才记。
+- 脑端 `peer.fileStream` 被客户端取消（`ctrl.signal.aborted`）不再以「peer 文件流中断」记日志；上游真的断才记（只看 `ctrl.signal.aborted`：极少数「上游真断刚好撞上用户取消」也会被吞，接受）。
 
 **代价 / 可改。** 媒体 / PDF / 带 Range 的响应每次新开一条 TCP 连接（不走 keep-alive），缩略图与普通小文件照旧复用；主界面 `/raw` 与内网通 `/files` 都套这一条。只治「慢读被 keepAliveTimeout 硬关」，浏览器取消导致的断流仍会在脑端真的中止上游（这是要的）。
 
-**验证。** `node bridge/tests/host-proxy-unit.mjs`：正常响应原样转 + 浏览器半路断 → 脑收到 res close（改前这条红）；`node --test peer/test/file-range.test.ts` 新增 `sendFile` 连接头断言（媒体 / PDF / Range → close，图片不带）；`node probes/peer-video-seek.mjs <端口>` 全绿（新增媒体 Range 响应 `connection: close` 一条）；隔离环境用真 `TwoCats_50s_v1.mp4` 的慢读 / 回拖脚本：改前 `keepAliveTimeout=500` 2–3 轮必现 `terminated cause=other side closed`，改后 4 轮 trigger + 2 轮 20 次随机 seek 零 `文件流中断`、seek 全部继续播；`npm run typecheck` 全过。
+**验证。** **已入库的回归网：** `node bridge/tests/host-proxy-unit.mjs`（正常响应原样转 + 浏览器半路断 → 脑收到 res close；改前这条红）、`node --test peer/test/file-range.test.ts`（`sendFile` 连接头：媒体 / PDF / Range → close，图片不带）、`node bridge/tests/media-raw.mjs`（`/raw` 媒体 / Range 响应 `connection: close`，html 不带）、`node probes/peer-video-seek.mjs <端口>` 全绿（Range + `connection: close`）。**「点进度条卡住」本身没有入库的端到端回归：** 用真 `TwoCats_50s_v1.mp4` 的慢读 / 回拖差分是临时脚本（不随仓库提交）——临时把 `keepAliveTimeout` 调到 500 ms 时改前 2–3 轮必现 `terminated cause=other side closed`，改后 4 轮 trigger + 2 轮 20 次随机 seek 零 `文件流中断`、seek 全部继续播；这个复现依赖 Windows 回环缓冲与 undici 时序，没做成稳定可复跑的用例。`npm run typecheck` 全过。
