@@ -342,6 +342,7 @@ check("reviewArgs 只给只读工具、不带 AGENTS.md、不存会话", () => {
   assert.equal(args[args.indexOf("--model") + 1], "wb2_mac/cn:deepseek-v4.1-flash");
   assert.equal(args[args.indexOf("--provider") + 1], "wb2_mac");
   assert.ok(args.includes("--no-mcp"));
+  assert.ok(args.includes("--approve"), "评审进程带 --approve（#1172）");
 });
 
 // ---------------------------------------------------------------- 模型输出归一

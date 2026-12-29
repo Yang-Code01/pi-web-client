@@ -2777,7 +2777,7 @@ async function main(): Promise<void> {
       }
       const out = statePath("exports", `${id}.html`);
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      const child = spawn(process.execPath, [pi.cli, "--export", where.file, out], {
+      const child = spawn(process.execPath, [pi.cli, "--approve", "--export", where.file, out], {
         cwd: os.homedir(),
         stdio: ["ignore", "ignore", "pipe"],
         windowsHide: true,
@@ -4688,7 +4688,7 @@ async function main(): Promise<void> {
             const exec = async (): Promise<{ code: number | null; data?: unknown; error?: string }> => {
               let run: Awaited<ReturnType<typeof runPiCli>>;
               try {
-                run = await runPiCli(pi.cli, msg, (chunk) => send({ type: "picli.out", runId, text: chunk }));
+                run = runPiCli(pi.cli, msg, (chunk) => send({ type: "picli.out", runId, text: chunk }));
               } catch (err: any) {
                 return { code: -1, error: String(err?.message ?? err) };
               }
@@ -4948,10 +4948,8 @@ async function main(): Promise<void> {
                       );
                     }
                     send({ type: "picli.start", reqId, runId, op: "mcp.add" });
-                    return (
-                      await runPiCli(pi.cli, { ...req, cwd: msg.cwd ? String(msg.cwd) : undefined }, (chunk) =>
-                        send({ type: "picli.out", runId, text: chunk }),
-                      )
+                    return runPiCli(pi.cli, { ...req, cwd: msg.cwd ? String(msg.cwd) : undefined }, (chunk) =>
+                      send({ type: "picli.out", runId, text: chunk }),
                     ).done;
                   }),
                 );

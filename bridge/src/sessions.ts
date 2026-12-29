@@ -97,7 +97,7 @@ import {
   type ContextPolicyView,
   type ContextSettings,
 } from "./context-policy.ts";
-import { readSettings, trustInfo } from "./pisettings.ts";
+import { readSettings } from "./pisettings.ts";
 import { forgetOrigin, originOf, setWebOrigin } from "./web-origin.ts";
 import {
   SCRATCH_NAME,
@@ -1634,7 +1634,7 @@ export class Session extends EventEmitter {
     return true;
   }
 
-  async startLive(opts: { resume: boolean; cwd?: string; name?: string; ws?: string }): Promise<void> {
+  startLive(opts: { resume: boolean; cwd?: string; name?: string; ws?: string }): void {
     if (this.live) return;
     // A pi we are just spawning counts as activity on this session's clock: the watermark's
     // protection window (#79) starts here, whether or not pi has said anything yet.
@@ -1668,15 +1668,9 @@ export class Session extends EventEmitter {
     args.push("-e", workflowGuardPath(), "-e", path.join(EXT_DIR, "github-context.ts"));
     args.push("-e", path.join(EXT_DIR, "rms.ts")); // 本机管理那颗「启动 RMS」的 agent 版
     const cwd = opts.cwd || this.state.cwd || process.cwd();
-    // D370: RPC 里 ask 等同 never，网页又弹不了提示 —— 没保存决定的目录会被静默丢掉项目配置。
-    // 这里把网页的语义统一成「未决定 = 信任」：只对这类目录补 --approve，显式保存的决定
-    // （信任/不信任）和全局 never 都不碰，子进程照旧自己读 trust.json。
-    const trust = await trustInfo(this.cli, cwd).catch((err) => {
-      // 回退成「不信任」安全，但不能静默：否则新 CLI 改了 trustInfo 形状就会重演 #21 的静默丢配置。
-      console.error(`[trust] 读不到 ${cwd} 的信任状态，按未信任处理：`, err);
-      return null;
-    });
-    if (trust && trust.needed && !trust.saved && trust.fallback === "ask") args.push("--approve");
+    // #1172: 网页里的 pi 一律自动信任项目——无视 trust.json 的「不信任」与 defaultProjectTrust=never。
+    // `--approve` 把 projectTrustOverride 置 true，pi 跳过信任解析直接加载项目的 .pi 资源。
+    args.push("--approve");
     // #28: the flags chosen at creation, every time this session's pi starts (resume included).
     const launch = readLaunch(id);
     args.push(...launchArgs(launch));
@@ -4162,7 +4156,7 @@ export class SessionManager extends EventEmitter {
     const hadGroup = Boolean(this.workspaces.lookup(id, cwd));
     const ws = this.workspaces.groupFor(id, cwd, this.place());
     if (!hadGroup) this.emit("ws", { type: "workspaces", workspace: this.workspaces.snapshot() });
-    await session.startLive({ resume: false, cwd, ws, name });
+    session.startLive({ resume: false, cwd, ws, name });
     // 随手问不是用户的会话（#86），不占置顶。
     if (!opts.scratch) this.pinNew(id);
     this.emitState(session.state);
@@ -4994,7 +4988,7 @@ export class SessionManager extends EventEmitter {
       }
     }
     await session.pinPermission();
-    await session.startLive({
+    session.startLive({
       resume: Boolean(session.state.file),
       ws: this.workspaces.groupFor(id, session.state.cwd ?? "", this.place()),
     });

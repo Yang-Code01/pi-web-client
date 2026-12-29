@@ -22,6 +22,7 @@ import {
   splitCode,
   splitSections,
   tableDiff,
+  translateArgs,
   translateDoc,
   trDefaultModel,
   writeDoc,
@@ -661,6 +662,11 @@ fs.rmSync(AGENT_DIR, { recursive: true, force: true });
 delete process.env.PI_AGENT_DIR;
 
 fs.rmSync(STATE, { recursive: true, force: true });
+
+/* ── #1172：翻译子进程自动信任项目 ─────────────────────────────────── */
+
+const trArgs = translateArgs({ cli: "pi.js", cwd: "/r", lang: "zh", provider: "p", model: "m", fast: true });
+check("translateArgs 带 --approve（#1172）", trArgs[0] === "pi.js" && trArgs.includes("--approve"), trArgs.join(" "));
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

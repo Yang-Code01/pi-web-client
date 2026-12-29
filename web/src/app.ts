@@ -10631,7 +10631,6 @@ export class App {
       body.append(el("div", "empty", cwd ? tr("读取中…") : tr("先打开一个会话")));
       return;
     }
-    const fallbackText = t.effective ? tr("按信任处理（会加载）") : tr("按不信任处理（不会加载）");
     const lines = [
       t.needed
         ? tr(
@@ -10640,10 +10639,7 @@ export class App {
         : tr("这个目录没有需要信任的 pi 资源，信任与否都不影响。"),
       t.saved
         ? tr("已保存的决定：{p1}（{p2}）", { p1: t.saved.decision ? tr("信任") : tr("不信任"), p2: t.saved.path })
-        : tr("没有保存的决定。全局 defaultProjectTrust = {p1}；网页里的 pi 不能弹提示，因此{p2}。", {
-            p1: t.fallback,
-            p2: fallbackText,
-          }),
+        : tr("没有保存的决定。全局 defaultProjectTrust = {p1}。", { p1: t.fallback }),
       tr("决定写在 ~/.pi/agent/trust.json，和终端里的 /trust 是同一份。"),
     ];
     body.append(
@@ -10656,12 +10652,12 @@ export class App {
         {
           label: tr("已保存的决定"),
           value: t.saved ? (t.saved.decision ? tr("信任") : tr("不信任")) : tr("没有"),
-          sub: t.saved ? t.saved.path : `defaultProjectTrust = ${t.fallback} · ${fallbackText}`,
+          sub: t.saved ? t.saved.path : `defaultProjectTrust = ${t.fallback}`,
         },
         {
           label: tr("现在"),
           value: t.effective ? tr("会加载") : tr("不会加载"),
-          sub: tr("项目的 .pi 资源"),
+          sub: tr("网页里一律自动信任"),
           cls: t.needed && !t.effective ? "warn" : "",
         },
       ]),
@@ -10687,10 +10683,7 @@ export class App {
       opts.append(b);
     });
     panel.append(opts);
-    if (this.session?.owned)
-      body.append(
-        el("div", "st-note", tr("改了之后，正在运行的会话要「重新加载」（/reload）才会按新的决定加载项目资源。")),
-      );
+    body.append(el("div", "st-note", tr("网页里的 pi 一律自动信任项目；这里保存的决定只影响终端里的 pi。")));
   }
 
   /** share-sheet.ts */
@@ -14972,7 +14965,7 @@ function settingFields(): SettingField[] {
       kind: "select",
       options: ["ask", "always", "never"],
       globalOnly: true,
-      hint: tr("网页里 ask 按信任处理（不能弹提示）"),
+      hint: tr("只影响终端里的 pi；网页里一律自动信任"),
     },
 
     {

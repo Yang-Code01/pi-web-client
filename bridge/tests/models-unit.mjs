@@ -17,6 +17,7 @@ import { fetchModels, levelsOf } from "../src/pi.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(HERE, "fixtures", "fake-pi.mjs");
+const CATALOG = path.join(HERE, "..", "ext", "github-native-catalog.ts");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-models-"));
 let failures = 0;
 const check = (name, fn) => {
@@ -45,7 +46,7 @@ process.env.FAKE_PI_LOG = LOG;
 // 1. 完整那趟：不带 -ne ------------------------------------------------------
 const full = await fetchModels(FAKE);
 check("full pass keeps extensions on", () => {
-  assert.deepEqual(argvOf(LOG), ["--mode", "rpc"]);
+  assert.deepEqual(argvOf(LOG), ["--mode", "rpc", "--approve", "-e", CATALOG]);
 });
 check("full pass maps the model list", () => {
   assert.equal(full.length, 2);
@@ -69,7 +70,7 @@ check("thinking levels follow pi: unlisted levels stay, null drops, xhigh / max 
 // 2. 快那趟：-ne --no-session ------------------------------------------------
 const fast = await fetchModels(FAKE, { fast: true });
 check("fast pass skips extensions and the session file", () => {
-  assert.deepEqual(argvOf(LOG), ["--mode", "rpc", "-ne", "--no-session"]);
+  assert.deepEqual(argvOf(LOG), ["--mode", "rpc", "-ne", "--no-session", "--approve", "-e", CATALOG]);
   assert.equal(fast.length, 2);
 });
 

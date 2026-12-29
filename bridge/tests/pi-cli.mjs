@@ -46,7 +46,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 log("A. argv is built, not passed through");
 check(
   JSON.stringify(buildArgs({ op: "pkg.install", source: "npm:foo", local: true }).args) ===
-    JSON.stringify(["install", "npm:foo", "--local"]),
+    JSON.stringify(["install", "npm:foo", "--local", "--approve"]),
   "install argv",
 );
 check(

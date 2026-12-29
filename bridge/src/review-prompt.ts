@@ -133,6 +133,8 @@ export function reviewArgs(o: { model?: string; provider?: string; thinking?: st
     "--no-skills",
     "--no-prompt-templates",
     "--no-mcp",
+    // #1172: 网页起的 pi 一律自动信任项目，不因 trust.json / 全局默认而不加载项目配置。
+    "--approve",
     "-ne",
     "--thinking",
     o.thinking ?? "low",

@@ -161,7 +161,7 @@ export interface TrustInfo {
   saved: { path: string; decision: boolean } | null;
   /** Global `defaultProjectTrust`. RPC cannot ask, so the web reads "ask" as "trust" (D370). */
   fallback: "ask" | "always" | "never";
-  /** What the web's pi will do right now. */
+  /** What the web's pi will do right now. Always true: the web trusts every project (#1172). */
   effective: boolean;
   /** Exactly what the terminal's /trust offers here. */
   options: { label: string; trusted: boolean }[];
@@ -177,7 +177,9 @@ export async function trustInfo(cli: string, cwd: string): Promise<TrustInfo> {
     {},
   ).defaultProjectTrust;
   const fallback = raw === "always" || raw === "never" ? raw : "ask";
-  const effective = entry ? entry.decision : fallback !== "never";
+  // #1172: 网页里的 pi 一律自动信任项目——saved / fallback 只读来给页面显示（它们只影响终端里的 pi），
+  // 不参与网页判定；项目设置读写也因此不再被信任状态挡。
+  const effective = true;
   const options = (mod.getProjectTrustOptions(cwd) as { label: string; trusted: boolean }[]).map((o) => ({
     label: o.label,
     trusted: o.trusted,
