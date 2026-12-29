@@ -1060,7 +1060,6 @@ function setListCollapsed(on: boolean): void {
 }
 
 function go(page: Page): void {
-  if (!GAME_ENTRY_OPEN && page === "game") page = "msg";
   if (S.page !== page) {
     S.page = page;
     S.query = "";
@@ -1195,7 +1194,7 @@ function gamePage(): GamePage {
     groups: () => gameGroups(S.threads),
     nameOf: (id) => nameOf(id),
     toast: (msg) => toast(msg),
-    goGame: () => go("game"),
+    goGame: () => go(GAME_ENTRY_OPEN ? "game" : "msg"),
     renderAll: () => renderAll(),
   }));
 }

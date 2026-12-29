@@ -1,10 +1,24 @@
+import fs from "node:fs";
+
 /**
  * 游戏入口已关闭的公共断言（`web/src/peer/game-entry.ts` 的 `GAME_ENTRY_OPEN = false`）。
  *
  * 五个游戏探针开头都调它，返回 `true` 表示入口确实关着（调用方断言完直接跳过玩法段）；
  * 返回 `false` 表示入口开着（开关被改回 `true`），探针照原来的玩法路径继续跑。
  */
+function entryOpenFromSource() {
+  try {
+    const src = fs.readFileSync(new URL("../web/src/peer/game-entry.ts", import.meta.url), "utf8");
+    const m = src.match(/export const GAME_ENTRY_OPEN\s*=\s*(true|false)/);
+    return m ? m[1] === "true" : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function gameEntryClosed(page, base, check, opts = {}) {
+  // 开关改回 true：入口开着。未解锁时导航还没有「游戏」按钮，不能只看按钮数（billiards3d 的 A 上下文就是真解锁流程）
+  if (entryOpenFromSource() === true) return false;
   if ((await page.locator('#rail button[aria-label="游戏"]').count()) > 0) return false;
 
   const labels = await page.$$eval("#rail button", (els) => els.map((e) => e.getAttribute("aria-label")));

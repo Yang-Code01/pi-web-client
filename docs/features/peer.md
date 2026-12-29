@@ -72,7 +72,7 @@
 
 ## 牌桌
 
-**游戏入口已关闭**（D641）：`web/src/peer/game-entry.ts` 的 `GAME_ENTRY_OPEN = false` 关掉了前端入口 —— 导航里不再出现「游戏」页，左栏「更新公告」连点 5 下完全无反应（不弹口令框、不写解锁标记），旧的 `peer.gameUnlocked` 也不再读；聊天里的邀请卡照旧显示，但「加入牌桌」按钮置灰不可点；铁幕黄昏的静态页 `/fps/iron-dusk.html` 不再构建，桥对 `/fps/*` 回 404。四个游戏面板、桥与 peer 的游戏 HTTP 接口都保留；把开关改回 `true` 并接回 `web/scripts/build.mjs` 的 fps 构建即可恢复（见各分册）。
+**游戏入口已关闭**（D641）：`web/src/peer/game-entry.ts` 的 `GAME_ENTRY_OPEN = false` 关掉了前端入口 —— 导航里不再出现「游戏」页，左栏「更新公告」连点 5 下完全无反应（不弹口令框、不写解锁标记），旧的 `peer.gameUnlocked` 也不再读；聊天里的邀请卡照旧显示，但「加入牌桌」按钮置灰不可点；铁幕黄昏的静态页 `/fps/iron-dusk.html` 不再构建，桥对 `/fps/*` 回 404。四个游戏面板、桥与 peer 的游戏 HTTP 接口都保留；把开关改回 `true`、接回 `web/scripts/build.mjs` 与 `web/package.json` 的 fps 构建，并删掉 `bridge/src/index.ts` `serveStatic()` 对 `/fps` 与 `/fps/*` 的 404 拦截即可恢复（见各分册）。
 
 开关打开时，游戏页里有两款游戏和两个内置 FPS，入口是同一个口令：左栏「更新公告」那几个字连点 5 下。
 

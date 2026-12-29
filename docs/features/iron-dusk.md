@@ -2,7 +2,7 @@
 
 内网通隐藏第 5 页「游戏」里的第三个页签（斗地主 | 中八 3D | 铁幕黄昏）：**Three.js r170 的第一人称射击**，黄昏时分的废弃工业小镇，四把虚构枪械、手雷、波次敌人与连杀火力支援。一局制 —— 阵亡即结算，本地最佳成绩存 `localStorage`（键 `ironDusk.best`）。仅桌面键鼠。
 
-> **游戏入口已关闭（D641）**：游戏页不可达，`/fps/iron-dusk.html` 也不再构建且桥对 `/fps/*` 回 404。恢复方式见 [peer.md](peer.md#牌桌)（把 `GAME_ENTRY_OPEN` 改回 `true` 并接回 `web/scripts/build.mjs` 的 fps 构建）。
+> **游戏入口已关闭（D641）**：游戏页不可达，`/fps/iron-dusk.html` 也不再构建且桥对 `/fps/*` 回 404。恢复方式见 [peer.md](peer.md#牌桌)（把 `GAME_ENTRY_OPEN` 改回 `true`、接回 fps 构建，并删掉桥 `bridge/src/index.ts` `serveStatic()` 的 `/fps` 404 拦截）。
 
 ## 怎么进
 
@@ -10,7 +10,7 @@
 
 ## 嵌入方式
 
-- 游戏本体是构建期打成的一张离线单文件页：源码在 `web/fps/src/NN-*.js`（工具 / 纹理 / 场景 / 碰撞 / 特效 / 音频 / 武器 / 玩家 / 敌人 / HUD / 主循环），`web/scripts/fps-build.mjs` 用 esbuild 把 `three@0.170.0` 与 `three/addons/*` 连同源码压成一个 IIFE，内联 CSS 与 HTML 模板，写出 `web/public/fps/iron-dusk.html`（已进 `.gitignore`）。**入口关闭期间 `web/package.json` 的 `dev` 与 `scripts/build.mjs` 都不再跑它**，恢复时要接回这两处（单跑仍是 `npm --prefix web run fps:build`）。运行时零外网请求，贴图全是 Canvas / DataTexture 程序化生成，音效全是 Web Audio 实时合成。
+- 游戏本体是构建期打成的一张离线单文件页：源码在 `web/fps/src/NN-*.js`（工具 / 纹理 / 场景 / 碰撞 / 特效 / 音频 / 武器 / 玩家 / 敌人 / HUD / 主循环），`web/scripts/fps-build.mjs` 用 esbuild 把 `three@0.170.0` 与 `three/addons/*` 连同源码压成一个 IIFE，内联 CSS 与 HTML 模板，写出 `web/public/fps/iron-dusk.html`（已进 `.gitignore`）。**入口关闭期间 `web/package.json` 的 `dev` 与 `scripts/build.mjs` 都不再跑它**，恢复时要接回这两处并删掉桥的 `/fps` 404 拦截（单跑仍是 `npm --prefix web run fps:build`）。运行时零外网请求，贴图全是 Canvas / DataTexture 程序化生成，音效全是 Web Audio 实时合成。
 - 宿主 `web/src/peer/fps-panel.ts` 用**同源 iframe** 装它（`allow="pointer-lock; fullscreen; autoplay"`）：游戏自带的 `:root` / 通配样式、键鼠与指针锁定都留在 iframe 里，不影响内网通。
 - 固定层挂在 `document.body` 上、对齐 `mount(host)` 量到的页签内容区。**不能放进 `tabBody`**：游戏页切页签时 `paint()` 会 `tabBody.replaceChildren()`，iframe 被摘下即销毁、回来从主菜单重载。现在切走只把层 `hidden` 并向 iframe `postMessage("iron-dusk:pause")`，切回来接着打、仍停在暂停。
 - 鼠标锁定不可用时（例如预览面板这类受限 iframe）游戏自己退回「自由瞄准」：鼠标在画面内移动照样转视角，不弹锁定失败提示。

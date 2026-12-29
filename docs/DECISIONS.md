@@ -12499,6 +12499,6 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 3. **铁幕黄昏静态页一并关掉**：`web/package.json` 的 `dev` 与 `web/scripts/build.mjs` 不再跑 `fps-build`（`scripts/fps-build.mjs` 与 `fps:build` 脚本保留）；`web/public/fps/iron-dusk.html` 与 `web/dist/fps/` 里的旧产物删除；桥 `serveStatic()` 对 `/fps` 与 `/fps/*`（大小写不敏感）直接回 404，避免非构建路径的残留文件还能被直接访问。
 4. **探针与文档同步**：五个游戏探针（`dou-dizhu` / `dou-dizhu-ux` / `billiards3d` / `iron-dusk` / `tk27`）共用 `probes/_game-closed.mjs`：先断言入口已关（导航 4 页、连点无口令框、邀请卡按钮 disabled、`/fps/iron-dusk.html` 404），原玩法段跳过；`GAME_ENTRY_OPEN` 改回 `true` 时自动走回玩法段。更新 `docs/features/peer.md`、`billiards.md`、`iron-dusk.md`、`tk27.md`、`docs/TESTING.md`、`README.md`、`GLOSSARY.md`。
 
-**代价 / 可改。** 关闭期间服务端接口仍在，知道端点的人仍可直连（本轮只要关入口，不动接口）；恢复要同时改 `GAME_ENTRY_OPEN = true`、接回 `web/scripts/build.mjs` 与 `web/package.json` 的 `fps-build`，再重跑游戏探针的玩法段。
+**代价 / 可改。** 关闭期间服务端接口仍在，知道端点的人仍可直连（本轮只要关入口，不动接口）；恢复要同时改 `GAME_ENTRY_OPEN = true`、接回 `web/scripts/build.mjs` 与 `web/package.json` 的 `fps-build`、删掉 `bridge/src/index.ts` `serveStatic()` 对 `/fps` 与 `/fps/*` 的 404 拦截，再重跑游戏探针的玩法段。
 
 **验证。** `npm run typecheck`（含 `size-budget` / `docs:check` / `i18n-check` / `viewport`）、`npm run lint`、三端构建；五个游戏探针在入口关闭态下跑通关闭断言并跳过玩法段。
