@@ -5,8 +5,8 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import type { WorkflowStep } from "./workflow.ts";
-import type { SourcedWorkflow } from "./workflow-edit.ts";
+import type { Workflow, WorkflowStep } from "./workflow.ts";
+import { plainWorkflow, type SourcedWorkflow } from "./workflow-edit.ts";
 
 /** 弹窗标题旁的来源徽标文字。 */
 export function wfBadgeText(current: SourcedWorkflow, fresh: boolean): string {
@@ -54,4 +54,16 @@ export function skillNoteTextarea(step: WorkflowStep, onChange: (value: string) 
   box.dataset.act = "wf-ed-skilldesc";
   box.oninput = () => onChange(box.value);
   return box;
+}
+
+/** 内置流程的文案走 i18n；项目/全局流程原样返回。 */
+export function localizeWorkflow(w: SourcedWorkflow): Workflow {
+  const plain = plainWorkflow(w);
+  if (w.origin !== "builtin") return plain;
+  return {
+    ...plain,
+    name: tr(w.name),
+    summary: tr(w.summary),
+    steps: plain.steps.map((s) => ({ ...s, label: tr(s.label), desc: tr(s.desc) })),
+  };
 }

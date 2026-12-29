@@ -22,7 +22,7 @@ export function stRow(
   controls: HTMLElement | HTMLElement[],
   tag: "div" | "label" = "div",
 ): HTMLElement {
-  const line = el(tag, "settings-row");
+  const line = el(tag, desc ? "settings-row" : "settings-row no-hint");
   const label = el("span", "settings-label");
   label.append(el("span", "settings-name", name));
   const ctl = el("span", "settings-ctl");

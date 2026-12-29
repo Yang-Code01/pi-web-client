@@ -63,6 +63,29 @@ export class RichEditor {
   private readonly floatBar: EditorFloatBar | null;
   /** 块级替换的一次性撤销：原生撤销栈不认 `replaceWith`，转换后立刻 Ctrl+Z 由这里接管。 */
   private undo: { parent: Node; next: Node | null; original: Element; created: Element[] } | null = null;
+  /**
+   * 空行是只有一个 `<br>` 的段落（见 notes.css 的 `.blank-line::before`）：
+   * contenteditable 会自己改 DOM，所以用观察器标类，不靠 CSS `:has()` 让对方每次重算。
+   */
+  private readonly blankLineObs = new MutationObserver((records) => {
+    const hit = new Set<HTMLElement>();
+    const consider = (node: Node): void => {
+      const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+      const p = el?.closest("p");
+      if (p && this.body.contains(p)) hit.add(p);
+    };
+    for (const rec of records) {
+      if (rec.type !== "childList") continue;
+      consider(rec.target);
+      for (const node of rec.addedNodes) {
+        consider(node);
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          for (const p of (node as HTMLElement).querySelectorAll("p")) hit.add(p);
+        }
+      }
+    }
+    for (const p of hit) this.markBlankLine(p);
+  });
   private savedRange: Range | null = null;
   private pop: HTMLElement | null = null;
   private readonly onOutside = (ev: MouseEvent): void => {
@@ -124,6 +147,7 @@ export class RichEditor {
     this.buildToolbar();
     // 空正文也得有个段落：contenteditable 直接打字会落成裸文本节点，块级规则就找不到 block 了。
     this.ensureBlock();
+    this.watchBlankLines();
     document.addEventListener("mousedown", this.onOutside, true);
     document.addEventListener("keydown", this.onDocKey, true);
   }
@@ -210,6 +234,7 @@ export class RichEditor {
   }
 
   destroy(): void {
+    this.blankLineObs.disconnect();
     document.removeEventListener("mousedown", this.onOutside, true);
     document.removeEventListener("keydown", this.onDocKey, true);
     this.slash?.close();
@@ -290,6 +315,15 @@ export class RichEditor {
     p.append(...(this.body.childNodes.length ? this.body.childNodes : [document.createElement("br")]));
     this.body.replaceChildren(p);
     if (this.body === document.activeElement) this.caretToEnd(p);
+  }
+
+  private markBlankLine(p: HTMLElement): void {
+    p.classList.toggle("blank-line", p.children.length === 1 && p.children[0].tagName === "BR");
+  }
+
+  private watchBlankLines(): void {
+    for (const p of this.body.querySelectorAll("p")) this.markBlankLine(p);
+    this.blankLineObs.observe(this.body, { childList: true, subtree: true });
   }
 
   /**

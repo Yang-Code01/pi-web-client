@@ -91,7 +91,7 @@ export class PassphrasePage {
     body.append(stSection(tr("口令"), view.dir));
     const panel = el("div", "settings-panel");
     body.append(panel);
-    const row = el("div", "settings-row");
+    const row = el("div", "settings-row no-hint");
     row.append(el("span", "settings-label", tr("当前口令")));
     const holder = el("div", "passphrase-now");
     const shown = el(
@@ -117,7 +117,7 @@ export class PassphrasePage {
     row.append(holder);
     panel.append(row);
 
-    const edit = el("label", "settings-row");
+    const edit = el("label", "settings-row no-hint");
     edit.append(el("span", "settings-label", tr("新口令")));
     const input = el("input", "ns-input mono") as HTMLInputElement;
     input.type = "password";
@@ -130,7 +130,7 @@ export class PassphrasePage {
 
     // 随机出来的值在输入框里是遮住的；这行让人先看清再决定保不保存。
     if (this.passphraseFresh) {
-      const fresh = el("div", "settings-row");
+      const fresh = el("div", "settings-row no-hint");
       fresh.append(el("span", "settings-label", tr("刚生成的")));
       const box = el("div", "passphrase-now");
       const code = el("code", "passphrase-value mono", this.passphraseFresh);

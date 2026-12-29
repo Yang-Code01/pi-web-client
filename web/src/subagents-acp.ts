@@ -124,7 +124,7 @@ export function paintAcpDelegateSection(box: HTMLElement, page: AcpDelegateSecti
 
   const form = el("div", "settings-form");
   const row = (label: string, control: HTMLElement, hint?: string | HTMLElement) => {
-    const line = el("div", "settings-row");
+    const line = el("div", hint ? "settings-row" : "settings-row no-hint");
     line.append(el("label", "settings-label", label), control);
     if (typeof hint === "string") line.append(el("div", "settings-hint", hint));
     else if (hint) line.append(hint);

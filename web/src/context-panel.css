@@ -1070,7 +1070,7 @@ button.cx-chip:hover {
   scrollbar-color: var(--line-strong) transparent;
 }
 /* 内滚已经把高度限制住了，手风琴那层 345px 上限再套一层会出两条滚动条 */
-.cx-acc:has(.cx-viz) {
+.cx-acc.has-viz {
   max-height: none;
 }
 
@@ -1285,7 +1285,7 @@ button.cx-chip:hover {
 }
 /* 注入段里「只有一条带链接的粗体路径」的段落 = 文件分界（见 context-viz.ts 的 ctxSectionMarkdown）。
    多一层 .file-link 限定：正文里整段加粗的句子不会被误当成分界行。 */
-.cx-md p:has(> strong:only-child > .file-link:only-child) {
+.cx-md p.ctx-sec {
   margin: 10px 0 5px;
   padding-top: 6px;
   border-top: 1px solid var(--line-soft);
@@ -1293,10 +1293,10 @@ button.cx-chip:hover {
   color: var(--muted);
   word-break: break-all;
 }
-.cx-md p:has(> strong:only-child > .file-link:only-child) a {
+.cx-md p.ctx-sec a {
   color: inherit;
 }
-.cx-md > p:has(> strong:only-child > .file-link:only-child):first-child {
+.cx-md > p.ctx-sec:first-child {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;

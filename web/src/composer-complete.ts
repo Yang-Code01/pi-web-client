@@ -188,7 +188,7 @@ export class ComposerComplete {
       return;
     }
     c.items.forEach((item, i) => {
-      const cls = `complete-row${i === c.sel ? " on" : ""}`;
+      const cls = `complete-row${i === c.sel ? " on" : ""}${item.desc ? " has-desc" : ""}`;
       // #462 的规矩沿用到 #799：技能行里放了一个真按钮，按钮不能嵌按钮 —— 这一行只能用 div。
       const row = item.skill ? el("div", cls) : (el("button", cls) as HTMLButtonElement);
       if (row instanceof HTMLButtonElement) row.type = "button";

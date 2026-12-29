@@ -488,7 +488,7 @@ button.ref {
 
 /* 「pi」那一侧：英文日志照旧按 markdown 排，行长收一收。 */
 /* 页头与正文要同一条中线：正文自己 max-width 居中时，页头还贴着面板左边，读起来像两栏。 */
-.cl-page:has(> .cl-markdown) {
+.cl-page.has-markdown {
   max-width: 872px; /* 820 正文 + 左右各 26 内边距 */
   margin: 0 auto;
 }

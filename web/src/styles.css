@@ -273,7 +273,7 @@ a {
 }
 /* 有会话时状态点已经在「当前在哪」那颗 chip 里（它自带同一套优先级的 live 点），
    顶栏再挂一颗就是两个并排的圆点，说同一件事。没有会话时这颗照旧。 */
-.topbar:has(.now-chip:not([hidden])) > .dot {
+.topbar.has-now-chip > .dot {
   display: none;
 }
 @keyframes pulse {
@@ -2131,14 +2131,14 @@ html[data-ui="mac"] .learning-frame {
   position: relative;
 }
 /* 「重新接管」横幅平时 hidden（display:none 不占网格格子）。三行模板只在它露出来时才用，
-   否则消息列表会掉进 auto 行、输入框掉进 1fr 行：新会话输入框飘到中间、长会话外层多出一条滚动条。 */
-.chat-pane:has(> .session-reclaim:not([hidden])) {
+   否则消息列表会掉进 auto 行、输入框掉进 1fr 行：新会话输入框飘到中间、长会话外层多出一条滚动条。
+   类由 view-shape.ts 的观察器维护（hidden 变化 / renderChat 重建后自动同步）。 */
+.chat-pane.has-reclaim,
+.chat-pane.has-handoff {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 /* 空对话也要看两条横幅：任一条露出来就不能再用单行居中模板（否则横幅把输入框挤出 1fr）。 */
-.chat-pane:has(> .composer > .chat-empty):not(:has(> .session-reclaim:not([hidden]))):not(
-    :has(> .handoff-banner:not([hidden]))
-  ) {
+.chat-pane.has-empty:not(.has-reclaim):not(.has-handoff) {
   grid-template-rows: 1fr;
   place-items: center;
 }
@@ -2194,10 +2194,7 @@ html[data-ui="mac"] .learning-frame {
   padding: 4px 9px;
   font-size: 11px;
 }
-.chat-pane:has(> .handoff-banner:not([hidden])):not(:has(> .session-reclaim:not([hidden]))) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.chat-pane:has(> .handoff-banner:not([hidden])):has(> .session-reclaim:not([hidden])) {
+.chat-pane.has-handoff.has-reclaim {
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 /* 「已交接」徽标：和源标签同一行，点一下跳到接棒的会话。 */
@@ -2212,10 +2209,10 @@ html[data-ui="mac"] .learning-frame {
 }
 /* 没打开会话时中栏原本整片空、那句提示贴在底边（它挂在 .composer 里）—— 看着像界面坏了。
    这一刻整块居中成一枚安静的空状态，输入框那块也不再假装可用。 */
-.chat-pane:has(> .composer > .chat-empty) > .chat-scroll {
+.chat-pane.has-empty > .chat-scroll {
   display: none;
 }
-.chat-pane:has(> .composer > .chat-empty) > .composer {
+.chat-pane.has-empty > .composer {
   border-top: 0;
   background: none;
   padding: 0;
@@ -5475,7 +5472,7 @@ body.pin-dragging {
   font-size: 12px;
   opacity: 0;
 }
-.wf-graph-stage:has(.wf-g-node:hover) .wf-g-del,
+.wf-graph-stage.wf-node-hover .wf-g-del,
 .wf-g-del:hover,
 .wf-g-del:focus-visible {
   opacity: 1;
@@ -7879,7 +7876,7 @@ button.exec-now-child:hover .exec-now-open {
    入场改成「就地淡入」：拖过的窗下次打开是在记住的位置出现的，这时再播 `sheet-up` 从底往上滑
    就自相矛盾了（D536）。下面这条的特定性压过 `.sheet` 自己的 `sheet-up`，所以拖过的窗在基线里
    只淡入不位移；mac 主题那档入场（`mac.css` 的 `[data-mac-enter=…]`）特定性更高，压得过它的
-   那一份同写在 `mac.css`（用 `:has(> .win-moved.win-enter)`）；`[data-mac-enter="none"]` 带
+   那一份同写在 `mac.css`（用 `.win-moved.win-enter`）；`[data-mac-enter="none"]` 带
    `!important`，本来就是「不要动画」，照常赢。 */
 .sheet-back > .sheet.win-moved,
 [data-mac-surface="window"] > :first-child.win-moved {
@@ -10210,7 +10207,7 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   padding: 16px;
   background: var(--media-back);
 }
-.viewer-body.media:has(> audio) {
+.viewer-body.media.audio {
   place-items: start center;
   background: var(--panel);
 }
@@ -14943,7 +14940,7 @@ body.row-resizing {
 /* 名字这一列不许为了给描述让位而收缩：描述天生比名字长一个数量级，flex-shrink 又按各自的基准宽度
    分摊负空间 —— 两列都能缩时，`/skill:code-review` 只剩 38px 的省略号，而描述那半行还空着大半。
    名字最多占 60%，剩下全交给描述去截。 */
-.composer .complete-row:has(.complete-desc) .complete-label {
+.composer .complete-row.has-desc .complete-label {
   flex: none;
 }
 .composer .complete-tag {
@@ -16165,14 +16162,14 @@ body.row-resizing {
 /* 行内锚点：顶上只要有条，它就并进条里（见 failures.ts 的 CTA_HOSTS），不再浮着 ——
    浮着时右端正好压住那条自己的按钮（接管会话 / 决定是否信任 / 撤回）。
    寄居的那条要允许换行：接管的说明文字挺长，窄屏下 ⚡ 按钮得有地方落。只给接管条加，
-   其它条（后台 / 队列）本来就短；用 `:has()` 判，省得 JS 给每个宿主挂类。
+   其它条（后台 / 队列）本来就短；`has-fail-cta` 由 fail-ledger-ui.ts 的 placeFailCta() 维护。
    （⚡ 按钮自己用 `margin-left: auto` 推右边，flex 的 auto 边距会取消 stretch，所以列方向的条也适用。） */
-.takeover:has(> .fail-cta:not([hidden])) {
+.takeover.has-fail-cta {
   flex-wrap: wrap;
   row-gap: 6px;
 }
 /* 文字列得有个下限，否则 `flex: 1` 的 basis 0 会把它压到 0，永远轮不到换行。 */
-.takeover:has(> .fail-cta:not([hidden])) > span {
+.takeover.has-fail-cta > span {
   min-width: 200px;
 }
 

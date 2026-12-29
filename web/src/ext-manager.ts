@@ -1411,7 +1411,7 @@ export class ExtManager {
   }
 
   private formRow(label: string, input: HTMLElement): HTMLElement {
-    const row = el("label", "settings-row");
+    const row = el("label", input.classList.contains("settings-hint") ? "settings-row" : "settings-row no-hint");
     row.append(el("span", "settings-label", label), input);
     return row;
   }

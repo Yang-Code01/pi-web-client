@@ -9,7 +9,7 @@
     "bridge/src/github.ts": 1378,
     "bridge/src/gitops.ts": 1127,
     "bridge/src/host.ts": 1124,
-    "bridge/src/index.ts": 6159,
+    "bridge/src/index.ts": 6157,
     "bridge/src/jira.ts": 1606,
     "bridge/src/mail.ts": 953,
     "bridge/src/market.ts": 1375,
@@ -28,13 +28,13 @@
     "peer/src/files.ts": 845,
     "peer/src/http.ts": 1089,
     "peer/src/messages.ts": 1249,
-    "web/src/app.ts": 15247,
+    "web/src/app.ts": 15243,
     "web/src/attendance.ts": 1733,
     "web/src/branchsheet.ts": 2002,
     "web/src/browser-ops.ts": 1919,
     "web/src/chat.ts": 2829,
     "web/src/context-insights.ts": 818,
-    "web/src/context-panel.ts": 1390,
+    "web/src/context-panel.ts": 1377,
     "web/src/context.ts": 1024,
     "web/src/dirpicker.ts": 936,
     "web/src/display-sheet.ts": 1526,
@@ -56,6 +56,6 @@
     "web/src/sysmanage.ts": 1298,
     "web/src/turns.ts": 881,
     "web/src/types.ts": 1076,
-    "web/src/workflow-graph-sheet.ts": 826
+    "web/src/workflow-graph-sheet.ts": 825
   }
 }

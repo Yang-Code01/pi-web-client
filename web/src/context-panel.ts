@@ -41,6 +41,7 @@ import { fmtTime, tr } from "./i18n/index.ts";
 import { face, icon as svgIcon, type IconName } from "./icons.ts";
 import { renderMarkdown } from "./md.ts";
 import { ctxSectionMarkdown, ctxSkillCatalog, type SkillCatalog, type SkillEntry } from "./context-viz.ts";
+import { markAccViz, markCtxSections, memo } from "./context-dom.ts";
 import "./context-panel.css";
 
 export interface ContextPanelData {
@@ -203,22 +204,6 @@ function empty(text: string): HTMLDivElement {
 
 /** 正文的可读化视图：`skills` = 技能目录表，`md` = Markdown，`null` = 原样 `<pre>`。 */
 type VizKind = "skills" | "md" | null;
-
-/**
- * 按内容缓存的小表：面板每来一行日志就整块重画，解析 XML / 建 Markdown DOM 不能每次都重来。
- * 同一 key 的 src 变了就地重算；超过上限整表清空（面板里活着的条目本来就有限）。
- */
-function memo<V>(cap: number) {
-  const map = new Map<string, { src: string; value: V }>();
-  return (key: string, src: string, make: (src: string) => V): V => {
-    const hit = map.get(key);
-    if (hit && hit.src === src) return hit.value;
-    if (map.size > cap) map.clear();
-    const value = make(src);
-    map.set(key, { src, value });
-    return value;
-  };
-}
 
 function shortPath(path: string): string {
   if (path.length <= 64) return path;
@@ -718,6 +703,7 @@ export class ContextPanel {
       if (!cat.count && !cat.tokens) continue;
       acc.append(this.browserCat(cat));
     }
+    markAccViz(acc);
     box.append(acc);
     if (view.omitted)
       box.append(
@@ -989,6 +975,7 @@ export class ContextPanel {
       Array.from(renderMarkdown(src, { doc: true }).childNodes),
     );
     box.append(...nodes);
+    markCtxSections(box);
     return box;
   }
 

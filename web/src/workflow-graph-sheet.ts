@@ -36,7 +36,13 @@ import {
 import type { SkillInfo } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
-import { skillNoteCard, skillNoteTextarea, wfBadgeText, wfNodeState } from "./workflow-graph-parts.ts";
+import {
+  localizeWorkflow,
+  skillNoteCard,
+  skillNoteTextarea,
+  wfBadgeText,
+  wfNodeState,
+} from "./workflow-graph-parts.ts";
 import type { SheetHost } from "./sheet-host.ts";
 
 /** 桥对 `workflows.save` / `workflows.delete` 的回包（同一帧 `workflows` 里带的结果字段）。 */
@@ -100,16 +106,6 @@ export class WorkflowGraphSheet {
     let pending: "save" | "delete" | null = null;
     let error = "";
 
-    const localized = (w: SourcedWorkflow): Workflow => {
-      const plain = plainWorkflow(w);
-      if (w.origin !== "builtin") return plain;
-      return {
-        ...plain,
-        name: tr(w.name),
-        summary: tr(w.summary),
-        steps: plain.steps.map((s) => ({ ...s, label: tr(s.label), desc: tr(s.desc) })),
-      };
-    };
     const defaultScope = (w: SourcedWorkflow): "global" | "project" => {
       if (w.origin === "global") return "global";
       if (w.origin === "project" || this.host.hasProjectStore()) return "project";
@@ -120,7 +116,7 @@ export class WorkflowGraphSheet {
       if (kept && kept.baseId === current.id) return kept;
       const made: Draft = {
         baseId: current.id,
-        draft: explicitNext(localized(current)),
+        draft: explicitNext(localizeWorkflow(current)),
         scope: defaultScope(current),
         dirty: false,
         fresh: false,
@@ -422,6 +418,9 @@ export class WorkflowGraphSheet {
           for (const [key, other] of buttons) other.classList.toggle("sel", key === node.id);
           paintSide();
         };
+        // 悬停节点时点亮它的删除按钮（CSS 不再用 `:has(.wf-g-node:hover)` 扫整张图画布）。
+        button.addEventListener("pointerenter", () => stage.classList.add("wf-node-hover"));
+        button.addEventListener("pointerleave", () => stage.classList.remove("wf-node-hover"));
         buttons.set(node.id, button);
         stage.append(button);
         if (editing && workflow.steps.length > 1) {
