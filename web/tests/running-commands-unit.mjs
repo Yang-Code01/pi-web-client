@@ -394,11 +394,15 @@ const toolItem = (id, command, seconds, { name = "bash", status = "running", ...
 
 test("刷新后从会话记录取回还在跑的命令，用时从命令开始算", () => {
   const model = new RunningCommands();
-  model.load("s1", [
-    { id: "u", kind: "user", text: "go", images: [] },
-    toolItem("c0", "done already", 0, { status: "ok" }),
-    toolItem("c1", "npm ci", 40),
-  ]);
+  model.load(
+    "s1",
+    [
+      { id: "u", kind: "user", text: "go", images: [] },
+      toolItem("c0", "done already", 0, { status: "ok" }),
+      toolItem("c1", "npm ci", 40),
+    ],
+    at(100),
+  );
   const row = oneRow(model, 100);
   assert.equal(row.command, "npm ci");
   assert.equal(row.elapsedMs, 60_000);
@@ -413,13 +417,13 @@ test("刷新后前台 term_run 与终端列表仍是一行，不论谁先到", (
   for (const listFirst of [true, false]) {
     const model = new RunningCommands();
     if (listFirst) model.term(list, at(10));
-    model.load("s1", [item]);
+    model.load("s1", [item], at(10));
     if (!listFirst) model.term(list, at(10));
     const row = oneRow(model, 10);
     assert.equal(row.termId, "t1", `listFirst=${listFirst}`);
     assert.equal(row.background, false, `listFirst=${listFirst}`);
     // 重复载入同一份记录不会多出一行。
-    model.load("s1", [item]);
+    model.load("s1", [item], at(10));
     assert.equal(oneRow(model, 11).termId, "t1");
   }
 });
@@ -430,11 +434,15 @@ test("切走期间结束的命令，切回来按会话记录收尾", () => {
   start(model, "bad", "broken", 1);
   start(model, "fg", "make", 2, { name: "term_run" });
   opened(model, "t1", "make", 2);
-  model.load("s1", [
-    toolItem("ok", "good", 0, { status: "ok", durationMs: 5000 }),
-    toolItem("bad", "broken", 1, { status: "error", isError: true, result: "nope", durationMs: 5000 }),
-    toolItem("fg", "make", 2, { name: "term_run", status: "ok" }),
-  ]);
+  model.load(
+    "s1",
+    [
+      toolItem("ok", "good", 0, { status: "ok", durationMs: 5000 }),
+      toolItem("bad", "broken", 1, { status: "error", isError: true, result: "nope", durationMs: 5000 }),
+      toolItem("fg", "make", 2, { name: "term_run", status: "ok" }),
+    ],
+    at(100),
+  );
   const view = model.view("s1", at(100));
   assert.deepEqual(commandsOf(view), ["broken", "make"]);
   assert.equal(view.rows[0].status, "failed");
