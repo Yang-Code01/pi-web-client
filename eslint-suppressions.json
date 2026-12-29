@@ -1639,7 +1639,7 @@
       "count": 6
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 57
+      "count": 54
     },
     "@typescript-eslint/no-floating-promises": {
       "count": 1
@@ -1657,7 +1657,7 @@
       "count": 16
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 226
+      "count": 221
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 2
@@ -1983,9 +1983,6 @@
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
-    },
-    "no-control-regex": {
-      "count": 5
     }
   },
   "bridge/src/terminal.ts": {

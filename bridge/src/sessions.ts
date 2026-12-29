@@ -47,6 +47,7 @@ import {
   type UserItem,
 } from "./items.ts";
 import { assistantParts } from "./narration.ts";
+import { partialToolText, rpcContentText as contentText } from "./tool-output.ts";
 import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
 import { forkSharedSession } from "./peer-session-share.ts";
@@ -630,22 +631,6 @@ function releaseLock(id: string): void {
   } catch {
     /* ignore */
   }
-}
-
-function contentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  // rpc events come in two shapes: a bare content array, or a ToolResult wrapping one. Extension
-  // tools use the wrapped form, which used to render as an empty result in the transcript.
-  const list = Array.isArray(content)
-    ? content
-    : Array.isArray((content as any)?.content)
-      ? ((content as any).content as unknown[])
-      : null;
-  if (!list) return "";
-  return list
-    .map((c: any) => (c?.type === "text" ? String(c.text ?? "") : c?.type === "image" ? "[图片]" : ""))
-    .filter(Boolean)
-    .join("\n");
 }
 
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "apply_patch", "create_file", "str_replace"]);
@@ -2089,7 +2074,7 @@ export class Session extends EventEmitter {
           phase: "update",
           sessionId: this.state.id,
           toolCallId: ev.toolCallId,
-          partial: contentText(ev.partialResult).slice(0, 8000),
+          partial: partialToolText(ev.partialResult),
         });
         break;
       }

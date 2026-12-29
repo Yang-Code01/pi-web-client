@@ -7,36 +7,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { plainTerminalText } from "./terminal-plain-text.ts";
+
+export { plainTerminalText };
 
 /** 超过这个大小就不在退出时整份转纯文本（一次读进内存不划算），留原样。 */
 const PLAIN_MAX_BYTES = 20 * 1024 * 1024;
 const KEEP_DAYS = 7;
-
-// 控制字符用字符串里的 \u 转义拼正则（字面正则里写控制字符会被 lint 拦）。
-const OSC = new RegExp("\u001b\\][^\u0007\u001b]*(?:\u0007|\u001b\\\\)", "g");
-const CSI = new RegExp("\u001b\\[[0-9;?]*[ -/]*[@-~]", "g");
-const CHARSET = new RegExp("\u001b[()][0-9A-Za-z]", "g");
-const SHORT_ESC = new RegExp("\u001b[=>78MDEc]", "g");
-const CONTROL = new RegExp("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]", "g");
-
-/**
- * 终端输出 → 给模型看的纯文本：去掉 CSI / OSC 控制序列，`\r\n` 归一，
- * 行内的 `\r`（进度条重画）只留最后一段。
- */
-export function plainTerminalText(raw: string): string {
-  const noEsc = raw.replace(OSC, "").replace(CSI, "").replace(CHARSET, "").replace(SHORT_ESC, "");
-  return noEsc
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => {
-      const parts = line.split("\r");
-      // 末尾的空段是「回车后还没写东西」，取最后一段有内容的。
-      for (let i = parts.length - 1; i >= 0; i--) if (parts[i]) return parts[i];
-      return "";
-    })
-    .join("\n")
-    .replace(CONTROL, "");
-}
 
 export function termLogDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.PI_WEB_TERM_LOG_DIR || path.join(os.tmpdir(), "pi-web-term");
