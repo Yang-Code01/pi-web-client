@@ -42,6 +42,9 @@ export function streamPeerFile(
     const value = upstream.headers.get(key);
     if (value) headers[key] = value;
   }
+  // 上游（peer）对媒体 / PDF / 带 Range 的响应说 `connection: close`（见 peer/src/file-response.ts）：
+  // 这一跳也照说，别让中间的 keepAliveTimeout 在客户端还没读完时把连接硬关掉。
+  if (upstream.headers.get("connection")?.toLowerCase() === "close") headers.connection = "close";
   res.writeHead(upstream.status, headers);
   if (!upstream.body) {
     res.end();

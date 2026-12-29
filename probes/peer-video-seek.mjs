@@ -91,6 +91,11 @@ const cr = part.headers.get("content-range") ?? "";
 check("带 Range 取 100 字节：回 206", part.status === 206, String(part.status));
 check("带 Range 取 100 字节：只回 100 字节", partBody.length === 100, String(partBody.length));
 check("带 Range 取 100 字节：回 content-range", cr === `bytes 0-99/${size}`, cr || "(无)");
+check(
+  "带 Range 的媒体响应走 connection: close（慢读时不被 keepAliveTimeout 硬关）",
+  part.headers.get("connection") === "close",
+  part.headers.get("connection") ?? "(无)",
+);
 check("切出来的字节和整份的前 100 字节一致", partBody.equals(fullBody.subarray(0, 100)));
 
 // 从中间读一段：能定位到「快进」的位置才是真本事。

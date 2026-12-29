@@ -143,10 +143,16 @@ try {
     full.h.get("accept-ranges") === "bytes",
     String(full.h.get("accept-ranges")),
   );
+  check(
+    "媒体响应 → connection: close（慢读时不被 keepAliveTimeout 硬关）",
+    full.h.get("connection") === "close",
+    String(full.h.get("connection")),
+  );
   check("无 Range → 整份字节", full.body.equals(BYTES), String(full.body.length));
 
   const ab = await get("bytes=10-19");
   check("bytes=10-19 → 206", ab.status === 206, String(ab.status));
+  check("带 Range → connection: close", ab.h.get("connection") === "close", String(ab.h.get("connection")));
   check(
     "bytes=10-19 → Content-Range",
     ab.h.get("content-range") === "bytes 10-19/100",
@@ -216,6 +222,11 @@ try {
     "html 仍整份返回（含注入脚本），不做 Range",
     html.status === 200 && text.includes("<p>hi</p>") && text.length > 50,
     `${html.status} ${text.length}`,
+  );
+  check(
+    "html 不跟 connection: close（小响应照旧 keep-alive）",
+    html.headers.get("connection") !== "close",
+    String(html.headers.get("connection")),
   );
 
   ws.close();
