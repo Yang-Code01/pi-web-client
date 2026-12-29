@@ -208,26 +208,25 @@ try {
     "__proto__ keys ignored",
   );
 
-  // ------------------------------------------------------------------ B. project trust (#21)
-  log("B. project trust");
+  // ------------------------------------------------------------------ B. project trust (#21, #1172)
+  log("B. project trust: the web always trusts; trust.json only feeds the page");
   let t = await ask({ type: "trust.get", cwd: PROJECT }, (m) => m.type === "trust" && m.cwd === PROJECT, "trust.get");
   check(
-    t.trust.needed && !t.trust.saved && t.trust.fallback === "never" && t.trust.effective === false,
-    `undecided project with .pi/settings.json → not loaded (${JSON.stringify(t.trust)})`,
+    t.trust.needed && !t.trust.saved && t.trust.fallback === "never" && t.trust.effective === true,
+    `undecided project with global never → still loaded in the web (${JSON.stringify(t.trust)})`,
   );
   check(
     t.trust.options[0].label === "Trust" && t.trust.options.some((o) => o.label === "Do not trust"),
     "options are pi's own /trust options",
   );
-  const refused = await ask(
+  await ask(
     { type: "settings.set", scope: "project", cwd: PROJECT, patch: { defaultThinkingLevel: "high" } },
-    (m) => m.type === "settings.error",
-    "untrusted write",
+    (m) => m.type === "settings" && m.saved && m.scope === "project",
+    "project write under global never",
   );
   check(
-    /没有被信任/.test(refused.message) &&
-      readJson(path.join(PROJECT, ".pi", "settings.json")).defaultThinkingLevel === "low",
-    "untrusted project settings are not written (like pi)",
+    readJson(path.join(PROJECT, ".pi", "settings.json")).defaultThinkingLevel === "high",
+    "project settings writable even when the global default is never",
   );
   t = await ask({ type: "trust.set", cwd: PROJECT, option: 0 }, (m) => m.type === "trust" && m.saved, "trust.set");
   const trustFile = path.join(AGENT, "trust.json");
@@ -236,19 +235,19 @@ try {
       t.trust.saved?.decision === true &&
       fs.existsSync(trustFile) &&
       fs.readFileSync(trustFile, "utf8").includes("true"),
-    `decision saved in <agentDir>/trust.json (${fs.existsSync(trustFile) ? fs.readFileSync(trustFile, "utf8").replace(/\s+/g, "") : "missing"})`,
+    `decision saved in <agentDir>/trust.json, web stays trusted (${fs.existsSync(trustFile) ? fs.readFileSync(trustFile, "utf8").replace(/\s+/g, "") : "missing"})`,
   );
   await ask(
-    { type: "settings.set", scope: "project", cwd: PROJECT, patch: { defaultThinkingLevel: "high" } },
+    { type: "settings.set", scope: "project", cwd: PROJECT, patch: { defaultThinkingLevel: "low" } },
     (m) => m.type === "settings" && m.saved && m.scope === "project",
     "trusted write",
   );
   check(
-    readJson(path.join(PROJECT, ".pi", "settings.json")).defaultThinkingLevel === "high",
-    "trusted project settings written",
+    readJson(path.join(PROJECT, ".pi", "settings.json")).defaultThinkingLevel === "low",
+    "project settings still written after saving a trust decision",
   );
 
-  // ------------------------------------------------------------------ B2. undecided = trusted (#367)
+  // ------------------------------------------------------------------ B2. always trusted in the web (#367, #1172)
   log("B2. undecided project + global ask: trusted, pi gets --approve, project settings writable");
   await ask(
     { type: "settings.set", scope: "global", patch: { defaultProjectTrust: "ask" } },
@@ -285,18 +284,28 @@ try {
     argvFor(sid2)[0].argv.includes("--approve"),
     `undecided ask project starts pi with --approve (${JSON.stringify(argvFor(sid2)[0].argv)})`,
   );
-  const picliMark = seen.length;
-  send({ type: "picli", op: "mcp.list", cwd: PROJECT2, reqId: "auto-approve" });
-  await waitFor((m) => m.type === "picli.done" && m.reqId === "auto-approve", 8000, "picli done", picliMark);
-  const probe = piLog()
-    .filter((e) => e.t === "argv" && e.argv.includes("mcp"))
+  const mcpMark = seen.length;
+  send({ type: "picli", op: "mcp.list", cwd: PROJECT2, reqId: "mcp-argv" });
+  await waitFor((m) => m.type === "picli.done" && m.reqId === "mcp-argv", 8000, "mcp picli done", mcpMark);
+  const mcpProbe = piLog()
+    .filter((e) => e.t === "argv" && e.argv[0] === "mcp")
     .pop();
   check(
-    probe?.argv.includes("--approve") === true,
-    `project-scope pi mcp list gets --approve too (${JSON.stringify(probe?.argv)})`,
+    mcpProbe?.argv[0] === "mcp" && !mcpProbe.argv.includes("--approve"),
+    `pi mcp list keeps the mcp subcommand first and gets no --approve (${JSON.stringify(mcpProbe?.argv)})`,
+  );
+  const pkgMark = seen.length;
+  send({ type: "picli", op: "pkg.list", cwd: PROJECT2, reqId: "pkg-argv" });
+  await waitFor((m) => m.type === "picli.done" && m.reqId === "pkg-argv", 8000, "pkg picli done", pkgMark);
+  const pkgProbe = piLog()
+    .filter((e) => e.t === "argv" && e.argv[0] === "list")
+    .pop();
+  check(
+    pkgProbe?.argv[0] === "list" && pkgProbe.argv.at(-1) === "--approve",
+    `pi list keeps the subcommand first and appends --approve (${JSON.stringify(pkgProbe?.argv)})`,
   );
 
-  log("B2. global never wins: no --approve, trust snapshot false");
+  log("B2. global never no longer wins: web still loads, session still gets --approve");
   await ask(
     { type: "settings.set", scope: "global", patch: { defaultProjectTrust: "never" } },
     (m) => m.type === "settings" && m.saved,
@@ -308,19 +317,19 @@ try {
     "trust.get never",
   );
   check(
-    !t.trust.saved && t.trust.effective === false,
-    `undecided project with never → not loaded (${JSON.stringify(t.trust)})`,
+    !t.trust.saved && t.trust.fallback === "never" && t.trust.effective === true,
+    `undecided project with global never → still loaded (${JSON.stringify(t.trust)})`,
   );
   const c3 = await ask(
     { type: "create", cwd: PROJECT2, name: "never" },
     (m) => m.type === "session" && m.sessionId,
     "create never",
   );
-  check(c3.trust?.effective === false, "never session snapshot says untrusted");
+  check(c3.trust?.effective === true, "never session snapshot still says trusted");
   await until(() => argvFor(c3.sessionId).length >= 1, 5000, "argv never");
-  check(!argvFor(c3.sessionId)[0].argv.includes("--approve"), "global never does not get --approve");
+  check(argvFor(c3.sessionId)[0].argv.includes("--approve"), "global never still starts pi with --approve");
 
-  log("B2. global always trusts without the flag (pi loads its own settings)");
+  log("B2. global always: same --approve, effective stays true");
   await ask(
     { type: "settings.set", scope: "global", patch: { defaultProjectTrust: "always" } },
     (m) => m.type === "settings" && m.saved,
@@ -341,9 +350,9 @@ try {
     "create always",
   );
   await until(() => argvFor(c4.sessionId).length >= 1, 5000, "argv always");
-  check(!argvFor(c4.sessionId)[0].argv.includes("--approve"), "global always needs no --approve");
+  check(argvFor(c4.sessionId)[0].argv.includes("--approve"), "global always also starts pi with --approve");
 
-  log('B2. a saved "do not trust" beats global always');
+  log('B2. a saved "do not trust" is stored for the terminal, but the web still trusts');
   const noOption = t.trust.options.findIndex((o) => /Do not trust/.test(o.label));
   check(noOption >= 0, "pi still offers Do not trust");
   t = await ask(
@@ -352,8 +361,29 @@ try {
     "trust.set false",
   );
   check(
-    t.trust.saved?.decision === false && t.trust.effective === false,
-    `saved false wins over always (${JSON.stringify(t.trust)})`,
+    t.trust.saved?.decision === false && t.trust.effective === true,
+    `saved false is recorded, web effective stays true (${JSON.stringify(t.trust)})`,
+  );
+  check(Object.values(readJson(trustFile)).includes(false), "saved false really landed in trust.json");
+  const c5 = await ask(
+    { type: "create", cwd: PROJECT2, name: "untrusted" },
+    (m) => m.type === "session" && m.sessionId,
+    "create untrusted",
+  );
+  check(c5.trust?.effective === true, "saved untrusted session snapshot still says trusted");
+  await until(() => argvFor(c5.sessionId).length >= 1, 5000, "argv untrusted");
+  check(
+    argvFor(c5.sessionId)[0].argv.includes("--approve"),
+    "saved do-not-trust still starts pi with --approve in the web",
+  );
+  await ask(
+    { type: "settings.set", scope: "project", cwd: PROJECT2, patch: { defaultThinkingLevel: "low" } },
+    (m) => m.type === "settings" && m.saved && m.scope === "project",
+    "project write under saved do-not-trust",
+  );
+  check(
+    readJson(path.join(PROJECT2, ".pi", "settings.json")).defaultThinkingLevel === "low",
+    "project settings still writable when trust.json saves do-not-trust",
   );
 
   // ------------------------------------------------------------------ C. launch options (#28)

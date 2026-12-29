@@ -1,13 +1,32 @@
-/** 翻译子进程的系统提示词与 argv（从 `translate.ts` 拆出：那个文件顶在体积棘轮上）。 */
+/** 翻译子进程的标量类型、系统提示词与 argv（从 `translate.ts` 拆出：那个文件顶在体积棘轮上）。 */
 import { nativeCatalogPath } from "./pi.ts";
-import type { TrLang, TrRun } from "./translate.ts";
 
+export type TrLang = "zh" | "en" | "ja" | "ko";
+export const TR_LANGS: TrLang[] = ["zh", "en", "ja", "ko"];
 export const TR_LANG_NAME = {
   zh: "简体中文",
   en: "英语",
   ja: "日语",
   ko: "韩语",
 } satisfies Record<TrLang, string>;
+
+export function isTrLang(v: unknown): v is TrLang {
+  return typeof v === "string" && (TR_LANGS as string[]).includes(v);
+}
+
+export interface TrRun {
+  /** `resolvePi().cli`：bundle 里 cli.js 的绝对路径。 */
+  cli: string;
+  cwd: string;
+  lang: TrLang;
+  provider: string;
+  model: string;
+  /** 模型出现在 fast 目录里 → 加 `-ne` 省掉扩展加载（实测快 12–15 秒）。 */
+  fast: boolean;
+  timeoutMs?: number;
+  /** 撞限流的退避基数（毫秒）。测试里传 0，别让用例真的睡。 */
+  backoffMs?: number;
+}
 
 const RULES = [
   "你是一个只做翻译的引擎，不做任何解释。",
@@ -45,6 +64,9 @@ export function translateArgs(o: TrRun, kind: "forward" | "reverse" = "forward")
     "--no-skills",
     "--no-prompt-templates",
     "--no-mcp",
+    // 评审/翻译只读别人的目录，不需要项目配置：信任它会在启动时执行项目指定的命令（npmCommand / packages）。
+    // 显式 --no-approve，连 trust.json 存过「信任」的目录也不加载（D649 的例外）。
+    "--no-approve",
     // fast 那路关了扩展、用户也可能停用了全局那份：Copilot 的 direct 凭据只有它认得（缺了就 401）。
     "-e",
     nativeCatalogPath(),

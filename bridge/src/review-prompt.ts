@@ -134,6 +134,9 @@ export function reviewArgs(o: { model?: string; provider?: string; thinking?: st
     "--no-skills",
     "--no-prompt-templates",
     "--no-mcp",
+    // 评审/翻译只读别人的目录，不需要项目配置：信任它会在启动时执行项目指定的命令（npmCommand / packages）。
+    // 显式 --no-approve，连 trust.json 存过「信任」的目录也不加载（D649 的例外）。
+    "--no-approve",
     "-ne",
     // `-ne` 把扩展全关了，Copilot 的 direct 凭据只有这个扩展认得（不带就 401）。
     "-e",

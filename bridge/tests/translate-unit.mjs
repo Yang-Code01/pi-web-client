@@ -22,13 +22,13 @@ import {
   splitCode,
   splitSections,
   tableDiff,
+  translateArgs,
   translateDoc,
   trDefaultModel,
   writeDoc,
   writeTrPrefs,
   Aborted,
   isRateLimit,
-  translateArgs,
 } from "../src/translate.ts";
 import { nativeCatalogPath } from "../src/pi.ts";
 import { TranslateJobs } from "../src/translatejob.ts";
@@ -672,6 +672,15 @@ fs.rmSync(AGENT_DIR, { recursive: true, force: true });
 delete process.env.PI_AGENT_DIR;
 
 fs.rmSync(STATE, { recursive: true, force: true });
+
+/* ── #1172：翻译子进程自动信任项目 ─────────────────────────────────── */
+
+const trArgs = translateArgs({ cli: "pi.js", cwd: "/r", lang: "zh", provider: "p", model: "m", fast: true });
+check(
+  "translateArgs 带 --no-approve（D649 例外）",
+  trArgs[0] === "pi.js" && trArgs.includes("--no-approve") && !trArgs.includes("--approve"),
+  trArgs.join(" "),
+);
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

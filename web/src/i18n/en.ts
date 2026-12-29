@@ -254,6 +254,7 @@ export const en: Dict = {
   "{p1}失败：{p2}": "{p1} failed: {p2}",
   "{p1}秒": "{p1}s",
   "{p1}（{p2}）": "{p1} ({p2})",
+  "项目信任（仅终端）": "Project trust (terminal only)",
   "{p1}（当前）": "{p1} (current)",
   "{p1}（打不开）": "{p1} (can't open)",
   "–（压缩后要等下一轮才有数）": "– (no data until the turn after compaction)",
@@ -913,8 +914,6 @@ export const en: Dict = {
   收起会话信息: "Collapse session info",
   "收进左栏「已归档」，不删任何东西": "Move to Archived in the left panel; nothing is deleted",
   改个名字: "Rename",
-  "改了之后，正在运行的会话要「重新加载」（/reload）才会按新的决定加载项目资源。":
-    "After a change, running sessions must reload (/reload) before they load project resources with the new decision.",
   "改动要「重新加载」后，正在运行的会话才看得到（新开的会话直接生效）。":
     "Changes reach running sessions only after Reload (new sessions get them right away).",
   放弃: "Discard",
@@ -1251,10 +1250,7 @@ export const en: Dict = {
   插件没说明原因: "the plugin gave no reason",
   "这段输出里没认出错误关键词，原文在最下面":
     "No recognizable error keyword in this output; the raw text is at the bottom",
-  "没有保存的决定。全局 defaultProjectTrust = {p1}；网页里的 pi 不能弹提示，因此{p2}。":
-    "No saved decision. Global defaultProjectTrust = {p1}. pi in the browser cannot prompt, so {p2}.",
-  "按信任处理（会加载）": "treated as trusted (loads)",
-  "按不信任处理（不会加载）": "treated as untrusted (does not load)",
+  "没有保存的决定。全局 defaultProjectTrust = {p1}。": "No saved decision. Global defaultProjectTrust = {p1}.",
   没有决定时的项目信任: "Project trust when there's no decision",
   "没有分享成功：{p1}": "Share failed: {p1}",
   "没有匹配「{p1}」的技能": "No skills match {p1}",
@@ -1456,7 +1452,11 @@ export const en: Dict = {
     "The web client owns this session. To continue in the terminal, hand it back here first.",
   "网页是这个会话的写者。释放后 pi 进程退出，历史留在磁盘；再发消息会自动重新接管。":
     "The web client owns this session. After release the pi process exits and history stays on disk; sending a message again takes over automatically.",
-  "网页里 ask 按信任处理（不能弹提示）": "In the web client, ask behaves like always (no prompt can appear)",
+  网页里一律自动信任: "Always trusted automatically in the web client",
+  "只影响终端里的 pi；网页里一律自动信任":
+    "Only affects pi in the terminal; the web client always trusts automatically",
+  "网页里的 pi 一律自动信任项目；这里保存的决定只影响终端里的 pi。":
+    "In the web client, pi always trusts projects automatically; decisions saved here only affect pi in the terminal.",
   "网页里不需要退出。要停掉这个会话的 pi 进程，点输入框下方的「释放会话 / 让回终端」。":
     "No need to exit in the web client. To stop this session's pi process, click Release session / Hand back to terminal below the input box.",
   置顶: "Pinned",
@@ -1602,7 +1602,7 @@ export const en: Dict = {
   需要你时发通知: "Notify when needed",
   项目: "Project",
   项目信任: "Project trust",
-  "项目信任：要不要加载这个目录的 .pi 配置": "Project trust: whether to load this directory's .pi config",
+  "项目信任：保存的决定只影响终端里的 pi": "Project trust: the saved decision only affects pi in the terminal",
   "项目（{p1}）": "Project ({p1})",
   预览: "Preview",
   "预览 {p1}": "Preview {p1}",
@@ -4696,7 +4696,6 @@ export const en: Dict = {
   闲够了就收: "Reclaimed when idle long enough",
   需要你时才发: "Only when you're needed",
   需要信任: "Needs trust",
-  "项目的 .pi 资源": "Project .pi resources",
   项目覆盖: "Project overrides",
   "项目设置有 {p1} 处未保存": "{p1} unsaved project change(s)",
   "：{p1}": ": {p1}",

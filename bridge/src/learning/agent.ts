@@ -226,7 +226,8 @@ ode.exe ENOENT`，
   }
 
   private open(key: AgentKey, input: AgentAsk): Slot {
-    const args = ["--mode", "rpc", "--session-dir", this.sessionDir(key), "--session-id", SESSION_ID];
+    // #1172: 学习台的 pi 子进程也一律自动信任项目。
+    const args = ["--mode", "rpc", "--approve", "--session-dir", this.sessionDir(key), "--session-id", SESSION_ID];
     args.push(...launchArgs({ model: input.model, thinking: input.thinking }));
     // #893：工具面只声明这五个；写入范围由这一个扩展把住（`--no-extensions` 只留它，别把仓库里
     // 那些给网页会话用的扩展（审批卡、终端、内网通…）带进学习台）。

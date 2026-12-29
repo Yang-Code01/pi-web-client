@@ -147,7 +147,8 @@ export async function shareSession(
     progress("导出 HTML…");
     const html = path.join(tmp, "session.html");
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [cli, "--export", file, html], {
+      // #1172: 网页起的 pi 一律自动信任项目。
+      const child = spawn(process.execPath, [cli, "--approve", "--export", file, html], {
         stdio: ["ignore", "ignore", "pipe"],
         windowsHide: true,
       });

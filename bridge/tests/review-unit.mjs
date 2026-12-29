@@ -343,6 +343,7 @@ check("reviewArgs 只给只读工具、不带 AGENTS.md、不存会话", () => {
   assert.equal(args[args.indexOf("--model") + 1], "wb2_mac/cn:deepseek-v4.1-flash");
   assert.equal(args[args.indexOf("--provider") + 1], "wb2_mac");
   assert.ok(args.includes("--no-mcp"));
+  assert.ok(args.includes("--no-approve") && !args.includes("--approve"), "评审进程不信任项目（D649 例外）");
   // `-ne` 之后仍要认得 Copilot 的 direct 凭据，否则评审子进程直接 401。
   assert.equal(args[args.indexOf("-e") + 1], nativeCatalogPath());
 });

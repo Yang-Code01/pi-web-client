@@ -207,7 +207,10 @@ export async function fetchModels(
   cli: string,
   opts: { fast?: boolean; timeoutMs?: number } = {},
 ): Promise<ModelInfo[]> {
-  const args = opts.fast ? [cli, "--mode", "rpc", "-ne", "--no-session"] : [cli, "--mode", "rpc"];
+  // #1172: 网页起的 pi 一律自动信任项目（两条路都带）。
+  const args = opts.fast
+    ? [cli, "--mode", "rpc", "-ne", "--no-session", "--approve"]
+    : [cli, "--mode", "rpc", "--approve"];
   args.push("-e", nativeCatalogPath());
   // 完整那趟要跑用户装的全部扩展，25 s 在这台机器上已经不够用了；快的那趟没有扩展可等。
   const timeoutMs = opts.timeoutMs ?? (opts.fast ? 15000 : 45000);

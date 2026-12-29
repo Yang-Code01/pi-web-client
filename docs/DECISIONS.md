@@ -7109,6 +7109,8 @@ Esc 之后 dialog: 0
 
 ## D370 网页里未决定的项目默认按信任处理：spawn 时补 `--approve`，新用户不再静默丢掉 `.pi` 配置（#21 续，2026-11-21）
 
+> **被 D649 取代的部分（2026-12-29）：** 判定语义整体不再成立——网页里的 pi 一律自动信任（`effective` 恒 `true`，所有能带 `--approve` 的 pi 子进程一律带，不再看 `trust.json` / `defaultProjectTrust`，也不改写它）；`trustInfo` 其余字段与项目信任页保留。见 **D649**。
+
 **背景。** pi 的默认值是 `defaultProjectTrust: "ask"`（[chunk-62VOPMLK.js:43]），终端里第一次进入带 `.pi` 资源的目录会弹一次「是否信任」。桥走 `--mode rpc`，没有这个提示通道，所以网页以前把 `ask` 读成 `never`：目录没在 `~/.pi/agent/trust.json` 里保存过决定，`.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions|skills|prompts|themes`、`SYSTEM.md` 就全部静默不加载，用户也看不到任何解释。`AGENTS.md` / `CLAUDE.md` 本来就不受信任门管。用户的原话是「改这个没有用，新用户，咋办？」—— 只在机器上把全局默认改成 `always` 解决不了别人的新环境。
 
 **决定。** 网页把「未决定」当成信任：`bridge/src/pisettings.ts` 的 effective 改成 `entry ? entry.decision : fallback !== "never"`；`bridge/src/sessions.ts` 在拉起 pi 前算一次 `trustInfo`，只有 `needed && !saved && fallback === "ask"` 时补 `--approve`。显式保存过的信任/不信任、全局 `never` 与 `always` 都不碰（`always` 下 pi 自己会加载，不需要旗标；`never` 下照旧不加载）。信任面板与设置提示同步改成「ask 按信任处理（不能弹提示）」，面板里写明未决定时是自动信任。项目设置在未决定时也可写（与「按信任处理」保持一致）。本决定取代 D78 第 3 条，并修订其第 2 条里「未信任的项目拒绝写入」的判据。
@@ -12559,3 +12561,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 为什么：pi 启动时注册 provider 触发一次离线刷新，紧接着自己又 `await` 一次；两次并发，偶尔后者被前者取消，`--model` 就在动态目录落地前解析。内置表里没有的模型（如 claude-sonnet-5.6）被套上默认模型的 Responses 协议，评审子进程报 400 `unsupported_api_for_model`，复现约三次一次。没有缓存的头一次启动仍靠刷新。
 
 同一事故的第二处：`child_no_output` 的标题原来写「长时间没有任何输出，被当成卡住中止」，但子进程自己报错（400、网关连不上）也走这个码。改成中性的「评审进程没有给出结论」，原因只由桥给的详情说（真静默时详情里本来就有时长）。
+
+## D649 网页里 pi 一律自动信任项目：不再看 `trust.json` / `defaultProjectTrust`，`--approve` 落点理顺（#1172，2026-12-29）
+
+**问题。** 网页里开发会话时，pi 的「项目信任」门槛仍会拦一道：终端里在 `~/.pi/agent/trust.json` 存过「不信任」、或全局 `defaultProjectTrust=never` 的目录，网页里的会话就不加载 `.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions` 等（D370 只把「未决定 + ask」当成信任）。用户希望网页里不再需要这道设置，直接自动信任。排查还发现：`bridge/src/picli.ts` 在 D370 里把 `--approve` 前置（`unshift`）到 pi 命令前，对 `pi mcp list` 等子命令会破坏分派（`args[0] !== "mcp"` 落入普通对话解析）；`pi mcp *` 本身也不认 `--approve`。
+
+**决定。**
+
+- **行为：网页里一律自动信任。** `trustInfo().effective` 恒 `true`（`needed`/`saved`/`fallback`/`options` 照实读，供页面显示与终端参考）；`setTrust` 仍写 `trust.json`（只影响终端里的 pi），网页不改写、不清理 `trust.json`。项目作用域设置随之恒可写（原写锁/黄条/输入框上方信任提示条/子代理提示因条件永不成立而不再出现，代码保留）。
+- **`--approve` 落点。** 会话 RPC、学习台 RPC、`fetchModels` 快/慢两趟、两处 `pi --export` 全部无条件带；**例外：评审 `reviewArgs` 与翻译 `translateArgs` 带 `--no-approve`**——它们常指向别人的代码，信任项目会让 pi 在启动时执行项目 `settings.json` 指定的命令（`npmCommand` + 缺失的 `packages`，实测复现），`-ne` / `--no-mcp` 挡不住；这一条取代 #1172 里「评审、翻译也带」的要求。`picli` 的包管理命令（`install`/`remove`/`update`/`list`）把 `--approve` **追加在子命令后**（放最前会让 `parsePackageCommand` 认不出命令、落入普通对话解析）；`pi mcp list/add/remove/login/logout` 作为唯一例外**不带**（pi 不认 `--approve`，且靠 `args[0] === "mcp"` 分派）。
+- **审批默认值不跟着放宽。** 项目 `web.defaultPermission` 仍按 `saved` / `fallback` 判定：存了「不信任」或全局 `never` 的目录，不能用自己的设置文件放宽新会话的审批（`permissiondefault.ts`）。
+- **UI 与协议保留。** 设置里的「项目信任」页、三张卡片、三个按钮、`trust.get`/`trust.set`、会话帧 `trust` 字段全部保留；文案改成新语义（网页里的 pi 一律自动信任项目；这里保存的决定只影响终端里的 pi），`defaultProjectTrust` 下拉提示同步改。
+- **实测依据（pi 1.11.0）。** `pi list --approve` 正常；`pi --approve list` 落入普通对话；`pi mcp list --approve` 报 `Unknown option --approve`；`pi --approve mcp list --json` 落入普通对话。`--approve` 把 `projectTrustOverride` 置 true、跳过信任解析（`shouldResolveProjectTrust=false`），不增加启动开销；唯一差异是此前被显式不信任的目录会按信任加载项目配置。
+
+**为什么不用别的。** ① 只删页面不改判定：显式「不信任」和全局 `never` 仍让网页静默丢项目配置，用户要的「直接自动信任」没做到；② 网页自动信任并写 `trust.json`：会悄悄改变终端里的 pi 的行为；③ 让 `pi mcp *` 也自动信任：只能写 `trust.json`（pi 的 mcp 子命令不认 `--approve`），与第 2 条冲突，接受这一处例外。
+
+**代价 / 可改。** 显式「不信任」对网页里的会话不再有保护作用（终端里的 pi 仍遵守）；`pi mcp` 子命令在没存过「信任」、全局默认又不是 `always` 的目录（含「未决定」）仍看不到项目 `.pi/mcp.json`，扩展页因此可能少列会话实际加载的项目 MCP（会话本身自动信任并加载）。要回到按 `trust.json` 判定，把 `trustInfo().effective` 的恒 `true` 改回 `entry ? entry.decision : fallback !== "never"` 并恢复各 spawn 的条件即可。
+
+**验证。** `node bridge/tests/settings-trust.mjs`（B/B2 段：三种情况 `effective === true`、会话 argv 总带 `--approve`、项目设置恒可写、`trust.set` 仍写 `trust.json`、`pi list` 末位 `--approve`、`pi mcp list` 不带且把 `mcp` 放在首位）；`pi-cli.mjs`（`pkg.install --local` args 末位 `--approve`）；`models-unit.mjs` / `learning-agent-unit.mjs`（argv 含 `--approve`）；`review-unit.mjs` / `translate-unit.mjs`（argv 含 `--no-approve`）；`default-permission.mjs`（「不信任」的项目不能放宽审批）；`settings-console-ui.mjs`（G4 改为项目作用域无未信任黄条、输入可用，并预置 `trust.json` 不信任）；`npm run typecheck`。

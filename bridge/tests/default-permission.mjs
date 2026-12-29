@@ -174,6 +174,9 @@ try {
     path.join(PROJECT, ".pi", "settings.json"),
     JSON.stringify({ web: { defaultPermission: "auto" } }, null, 2),
   );
+  const info = await ask({ type: "trust.get", cwd: PROJECT }, (m) => m.type === "trust", "trust options");
+  const deny = info.trust.options.findIndex((o) => !o.trusted);
+  await ask({ type: "trust.set", cwd: PROJECT, option: deny }, (m) => m.type === "trust" && m.saved, "distrust");
   const c1 = await ask(
     { type: "create", cwd: PROJECT, name: "untrusted-project" },
     (m) => m.type === "session" && m.sessionId,

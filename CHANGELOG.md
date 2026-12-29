@@ -6,6 +6,16 @@
 <!-- 写到 dfee34c4 · 2026-11-29 -->
 <!-- 下一批从这里往后读：git log --first-parent dfee34c4..origin/main；只读已合进 main 的，没合的不写。 -->
 
+## 未发布 · 网页里的 pi 一律自动信任项目（#1179 D649）
+
+### 设计决定
+
+- 网页里的 pi 对项目一律自动信任：会话、学习台、模型探测与导出启动时一律带 `--approve`（评审和翻译例外，带 `--no-approve`，不加载被打开目录的项目配置），不再看 `~/.pi/agent/trust.json` 的「不信任」和全局 `defaultProjectTrust`；项目设置恒可读写。网页不改写 `trust.json`，终端里的 pi 照旧按 `/trust` 判定；设置里的「项目信任」页保留（「现在」恒为「会加载」，页面写明这里保存的决定只影响终端里的 pi） #1179 D649
+
+### 修复
+
+- 顺手修了 `pi mcp list` 等 MCP 子命令因前置 `--approve` 被识别成普通对话的问题：包管理命令把 `--approve` 放在子命令后，MCP 子命令不带 #1179 D649
+
 ## 未发布 · 要求的 pi 版本升到 1.11.0（#1147 D637）
 
 > **这一批得先升 pi，别走热部署。** 这批要求 pi CLI 1.11.0（原先 1.9.0），扩展版本不变。热部署只换网页与桥的代码，不会换 pi。请先 `npm install`（低于下限的 pi 在这一步升到最新），再 `npm start`；也可以自己跑 `npm i -g @earendil-works/pi-coding-agent@latest`。低于 1.11.0 时 `npm start` 会拦下并给出提示。

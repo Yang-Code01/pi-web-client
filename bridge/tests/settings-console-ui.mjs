@@ -67,6 +67,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(path.dirname(PROJECT_FILE), { recursive: true });
 fs.writeFileSync(GLOBAL_FILE, JSON.stringify({ theme: "dark" }));
 fs.writeFileSync(PROJECT_FILE, JSON.stringify({ theme: "dark" }));
+// #1172: 项目在 trust.json 里存过「不信任」—— 网页里仍恒可写（G4 验证）。
+fs.writeFileSync(path.join(AGENT, "trust.json"), JSON.stringify({ [path.resolve(PROJECT)]: false }));
 
 const env = { ...process.env };
 for (const k of Object.keys(env)) if (/_API_KEY$|_TOKEN$/.test(k)) delete env[k];
@@ -110,11 +112,6 @@ try {
     ws.on("error", j);
   });
   await until(() => seen.some((m) => m.type === "hello"), 10000, "hello");
-  const ask = async (msg, pred, what, timeout = 20000) => {
-    const from = seen.length;
-    ws.send(JSON.stringify(msg));
-    return until(() => seen.slice(from).find(pred), timeout, what);
-  };
   ws.send(JSON.stringify({ type: "create", cwd: PROJECT, name: "settings-console-ui" }));
   const created = await until(() => seen.find((m) => m.type === "session" && m.sessionId), 20000, "create");
   check(Boolean(created), `会话（${created.sessionId}）`);
@@ -229,48 +226,41 @@ try {
   await until(async () => await saveBtn().isDisabled(), 15000, "save disabled after save");
   check(await saveBtn().isDisabled(), "保存成功后又回到 disabled");
 
-  log("G4. 项目未信任：黄条 + 保存/输入 disabled");
+  log("G4. 项目作用域：不需要信任就能写，没有「没有被信任」黄条");
   await page.locator('.st-head__scope .st-seg__btn[data-scope="project"]').click();
   await until(
     async () => (await page.locator(".st-title").innerText()).trim() === "设置 · pi-web-client",
     15000,
     "project title",
   );
-  const untrusted = page.locator(".takeover.warn", { hasText: "没有被信任" });
-  await untrusted.waitFor({ timeout: 15000 });
-  check((await untrusted.innerText()).includes("去项目信任"), "黄条带「去项目信任」");
-  check(await page.locator('[data-role="settings-save"]').isDisabled(), "未信任时保存 disabled");
+  check(
+    (await page.locator(".takeover.warn", { hasText: "没有被信任" }).count()) === 0,
+    "项目作用域没有「没有被信任」黄条",
+  );
   const projectInputs = page.locator(".settings-row input, .settings-row select");
   check(
-    (await projectInputs.count()) > 0 && (await projectInputs.evaluateAll((nodes) => nodes.every((n) => n.disabled))),
-    `未信任时输入 disabled（${await projectInputs.count()} 个）`,
+    (await projectInputs.count()) > 0 && (await projectInputs.evaluateAll((nodes) => nodes.every((n) => !n.disabled))),
+    `项目输入可用（${await projectInputs.count()} 个）`,
   );
-  log("G4b. 未信任也能看对照，回表单仍只读");
+  log("G4b. 项目作用域也能看对照，回表单仍可写");
   await page.locator('[data-role="settings-compare"]').click();
   await page.locator(".st-cmp").waitFor({ timeout: 15000 });
-  check((await page.locator(".st-cmp-row").count()) > 0, "未信任时对照表可看");
-  check((await page.locator(".st-cmp-cell.win").count()) > 0, "未信任时生效格仍标出");
+  check((await page.locator(".st-cmp-row").count()) > 0, "对照表可看");
+  check((await page.locator(".st-cmp-cell.win").count()) > 0, "生效格仍标出");
   await page.locator('.st-cmp-row[data-key="defaultModel"]').click();
-  await until(async () => (await page.locator(".st-cmp").count()) === 0, 15000, "compare closed untrusted");
-  check(await page.locator('[data-role="settings-save"]').isDisabled(), "回表单保存仍 disabled");
+  await until(async () => (await page.locator(".st-cmp").count()) === 0, 15000, "compare closed project");
+  check(await saveBtn().isDisabled(), "回表单没改动 → 保存仍 disabled");
   check(
     await page
       .locator(".settings-row input, .settings-row select")
-      .evaluateAll((nodes) => nodes.every((n) => n.disabled)),
-    "回表单输入仍 disabled",
+      .evaluateAll((nodes) => nodes.every((n) => !n.disabled)),
+    "回表单输入仍可写",
   );
-  await page.screenshot({ path: path.join(SHOTS, "settings-console-untrusted.png") });
+  await page.screenshot({ path: path.join(SHOTS, "settings-console-project.png") });
 
-  log("G2. 信任后切项目：继承 placeholder、模型写一对键");
-  await ask({ type: "trust.set", cwd: PROJECT, option: 0 }, (m) => m.type === "trust" && m.saved, "trust.set");
-  await page.locator(".st-head__actions button", { hasText: "刷新" }).click();
-  await until(
-    async () => (await page.locator(".takeover.warn", { hasText: "没有被信任" }).count()) === 0,
-    20000,
-    "trusted repaint",
-  );
+  log("G2. 项目作用域：继承 placeholder、模型写一对键");
   check((await saveBtn().innerText()).trim() === "保存·项目", "项目作用域按钮写「保存·项目」");
-  check(await saveBtn().isDisabled(), "信任后没有改动 → 保存仍 disabled");
+  check(await saveBtn().isDisabled(), "没有改动 → 保存仍 disabled");
   const projectThink = thinkRow();
   check((await projectThink.locator(".settings-src").innerText()).trim() === "未设置", "项目行 chip「未设置」");
   const inherited = (await projectThink.locator('select option[value=""]').textContent()).trim();

@@ -16,15 +16,10 @@ import path from "node:path";
 
 import { piChildEnv, readJson, statePath, writeJson } from "./paths.ts";
 import { defaultModelRef } from "./pisettings.ts";
-import { TR_LANG_NAME, translateArgs } from "./translate-args.ts";
+import { TR_LANGS, TR_LANG_NAME, isTrLang, translateArgs, type TrLang, type TrRun } from "./translate-args.ts";
 
-export type TrLang = "zh" | "en" | "ja" | "ko";
-export const TR_LANGS: TrLang[] = ["zh", "en", "ja", "ko"];
-export { TR_LANG_NAME, translateArgs };
-
-export function isTrLang(v: unknown): v is TrLang {
-  return typeof v === "string" && (TR_LANGS as string[]).includes(v);
-}
+export { TR_LANGS, TR_LANG_NAME, isTrLang, translateArgs };
+export type { TrLang, TrRun };
 
 /** 整篇上限：再大就不是「预览里顺手翻一下」的场景了。 */
 export const MAX_TRANSLATE_BYTES = 512 * 1024;
@@ -252,20 +247,6 @@ function looksUntranslated(lang: TrLang, src: string, out: string): string | nul
 }
 
 /* ── 调模型 ────────────────────────────────────────────────────────────── */
-
-export interface TrRun {
-  /** `resolvePi().cli`：bundle 里 cli.js 的绝对路径。 */
-  cli: string;
-  cwd: string;
-  lang: TrLang;
-  provider: string;
-  model: string;
-  /** 模型出现在 fast 目录里 → 加 `-ne` 省掉扩展加载（实测快 12–15 秒）。 */
-  fast: boolean;
-  timeoutMs?: number;
-  /** 撞限流的退避基数（毫秒）。测试里传 0，别让用例真的睡。 */
-  backoffMs?: number;
-}
 
 /** `signal`：取消时要立刻停手（杀子进程），别等这一块翻完。 */
 export type TrRunner = (chunk: string, o: TrRun, kind: "forward" | "reverse", signal?: CancelSignal) => Promise<string>;

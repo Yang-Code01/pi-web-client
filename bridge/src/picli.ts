@@ -8,7 +8,6 @@
  */
 import { spawn } from "node:child_process";
 import { piChildEnv } from "./paths.ts";
-import { trustInfo } from "./pisettings.ts";
 
 export type PiCliOp =
   | { op: "pkg.list"; cwd?: string }
@@ -46,12 +45,27 @@ function serverName(v: unknown): string {
   return s;
 }
 
-/** Page request → argv after `cli`, timeout, and whether the output is JSON / the package list. */
-export function buildArgs(req: Record<string, unknown>): {
+/**
+ * #1172: 网页里一律自动信任项目。包管理子命令（install / remove / update / list）只认写在子命令
+ * 后面的 `--approve`（放最前会让 parsePackageCommand 认不出命令、落入普通对话解析）；`pi mcp *`
+ * 不认 `--approve`（报 Unknown option），而且靠 `args[0] === "mcp"` 分派，所以它不带。
+ */
+interface BuiltArgs {
   args: string[];
   timeoutMs: number;
   parse: "packages" | "mcp" | null;
-} {
+}
+
+function withApprove(built: BuiltArgs): BuiltArgs {
+  return built.args[0] === "mcp" ? built : { ...built, args: [...built.args, "--approve"] };
+}
+
+/** Page request → argv after `cli`, timeout, and whether the output is JSON / the package list. */
+export function buildArgs(req: Record<string, unknown>): BuiltArgs {
+  return withApprove(argsFor(req));
+}
+
+function argsFor(req: Record<string, unknown>): BuiltArgs {
   const local = req.local === true ? ["--local"] : [];
   switch (req.op) {
     case "pkg.list":
@@ -150,24 +164,14 @@ export function parsePackages(out: string): PackageRow[] {
   return rows;
 }
 
-/** Run one op. `onOutput` gets stdout+stderr as it arrives; resolves with the exit code and parsed data. */
-export async function runPiCli(
+/** Run one op. `onOutput` gets stdout+stderr as it arrives; `done` resolves with the exit code and parsed data. */
+export function runPiCli(
   cli: string,
   req: Record<string, unknown>,
   onOutput: (chunk: string) => void,
-): Promise<{ done: Promise<{ code: number | null; data: unknown; output: string }>; kill: () => void }> {
+): { done: Promise<{ code: number | null; data: unknown; output: string }>; kill: () => void } {
   const { args, timeoutMs, parse } = buildArgs(req);
-  const projectCwd = typeof req.cwd === "string" && req.cwd ? req.cwd : null;
-  const cwd = projectCwd ?? process.cwd();
-  // D370: project-scope probes (`pi mcp list`, project installs) must see the project's `.pi` the
-  // same way sessions do — undecided + global ask is trusted, so ask pi for `--approve` too.
-  const trust = projectCwd
-    ? await trustInfo(cli, projectCwd).catch((err) => {
-        console.error(`[trust] 读不到 ${projectCwd} 的信任状态，按未信任处理：`, err);
-        return null;
-      })
-    : null;
-  if (trust && trust.needed && !trust.saved && trust.fallback === "ask") args.unshift("--approve");
+  const cwd = typeof req.cwd === "string" && req.cwd ? req.cwd : process.cwd();
   const env = piChildEnv();
   const child = spawn(process.execPath, [cli, ...args], {
     cwd,
