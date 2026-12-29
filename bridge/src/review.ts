@@ -63,6 +63,8 @@ export type RunStatus = ReviewRunStatus;
 /** 一个子进程最多评几个文件：31 个文件一次塞给模型，它会把 46 万 token 花在逛仓库上、最后什么都不答。 */
 export const GROUP_FILES = 8;
 
+import { ReviewCoverage, unaccounted, readReceipt } from "./review-coverage.ts";
+export { unaccounted };
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 const CATEGORIES: Category[] = [
   "bug",
@@ -222,11 +224,14 @@ export interface Finding {
 export interface ParsedFindings {
   findings: Finding[];
   skipped: PreviewSkip[];
+  reviewed: string[];
+  invalid?: boolean;
 }
 
-const pick = (o: any, ...keys: string[]): unknown => {
-  for (const key of keys) if (o?.[key] !== undefined && o?.[key] !== null) return o[key];
-  return undefined;
+const pick = (o: unknown, ...keys: string[]): string => {
+  if (!isRecord(o)) return "";
+  for (const key of keys) if (o[key] != null) return str(o[key]);
+  return "";
 };
 
 /**
@@ -234,14 +239,8 @@ const pick = (o: any, ...keys: string[]): unknown => {
  * 一条没有 path 或没有 content 的「意见」只会变成噪音。
  */
 export function toFindings(raw: string): ParsedFindings {
-  const body = sliceJson(raw ?? "");
-  if (!body.trim().startsWith("{")) return { findings: [], skipped: [] };
-  let parsed: any;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return { findings: [], skipped: [] };
-  }
+  const parsed = readReceipt(sliceJson(raw ?? ""));
+  if (!parsed) return { findings: [], skipped: [], reviewed: [], invalid: true };
 
   const findings: Finding[] = [];
   for (const item of arr(parsed?.findings)) {
@@ -272,7 +271,7 @@ export function toFindings(raw: string): ParsedFindings {
     skipped.push({ path: filePath, reason: str(pick(item, "reason")).trim() || "skipped" });
   }
 
-  return { findings, skipped };
+  return { findings, skipped, reviewed: parsed.reviewed };
 }
 
 // ---------------------------------------------------------------------------
@@ -668,6 +667,7 @@ export interface ReviewJobOpts {
   provider?: string;
   /** D519：这一组卡住时换的那一家（自动评审的孪生模型）。它只有 provider/model 名字，落盘不涉密钥。 */
   fallback?: ReviewFallback;
+  primaryRunId?: string;
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表、单独算留存预算）。 */
   auto?: boolean;
@@ -748,6 +748,7 @@ function readJobOpts(raw: unknown): ReviewJobOpts | null {
     model: str(raw.model) || undefined,
     provider: str(raw.provider) || undefined,
     ...(fallback ? { fallback } : {}),
+    ...(str(raw.primaryRunId) ? { primaryRunId: str(raw.primaryRunId) } : {}),
     ...(history.length ? { history } : {}),
   };
 }
@@ -1425,8 +1426,8 @@ export interface StartOptions {
   auto?: boolean;
   /** D476：前几轮判过的意见（自动评审用；手评不带）。 */
   history?: ReviewHistoryItem[];
-  /** D477：同一轮的第二家（两家并行评同一个 PR）—— 许可和同一份 diff 再开一条。 */
-  twin?: boolean;
+  /** D477：第二家带主评审 runId，同一份 diff 允许再开一条。 */
+  twin?: string;
 }
 
 /**
@@ -1530,6 +1531,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     provider: o.provider ?? "",
     lang: o.lang,
     ...(o.fallback?.model ? { fallback: o.fallback } : {}),
+    ...(o.twin ? { primaryRunId: o.twin } : {}),
     ...(Array.isArray(o.history) && o.history.length ? { history: sanitizeHistory(o.history) } : {}),
   };
   const job: ReviewJob = { runId, repo: root, session, startedAt, opts };
@@ -1590,27 +1592,6 @@ export function cancelReview(dir: string, session = "", runId = ""): boolean {
     stopped = true;
   }
   return stopped;
-}
-
-/**
- * 没被交代的文件也要列出来：`preview` 说可评、模型既没给意见也没说 skip 的那些，
- * 说明这一轮它没看到 —— 归到 `not_reported`，不许当「评过了没问题」。
- */
-export function unaccounted(
-  preview: Preview | null,
-  reported: PreviewSkip[],
-  findings: readonly Finding[],
-): PreviewSkip[] {
-  const out: PreviewSkip[] = [...(preview?.skipped ?? [])];
-  for (const item of reported) if (!out.some((x) => x.path === item.path)) out.push(item);
-  // 有意见的文件当然算交代过了 —— 只看 skipped 会把它们误报成「模型没说」。
-  const handled = new Set([...out.map((s) => s.path), ...findings.map((f) => f.path)]);
-  for (const file of preview?.files ?? []) {
-    if (handled.has(file.path)) continue;
-    handled.add(file.path);
-    out.push({ path: file.path, reason: "not_reported" });
-  }
-  return out;
 }
 
 interface ExecuteCtx {
@@ -1893,9 +1874,20 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     const emitPlan = () => emit({ plan: plan.map((p) => ({ ...p })) });
     emitPlan();
     note(`分 ${groups.length} 组跑，每组最多 ${GROUP_FILES} 个文件`);
-    const collected: Finding[] = [];
-    const lastSkipped: PreviewSkip[] = [];
-    const accountedPaths = new Set<string>();
+    const coverage = new ReviewCoverage({
+      preview,
+      groups,
+      lang: opts.lang,
+      rules,
+      history: opts.history,
+      signal,
+      fallback: opts.fallback,
+      primary: opts.twin ? () => readReviewState(root, session).runs.find((r) => r.id === opts.twin) : undefined,
+      note,
+      parse: toFindings,
+      child: runChild,
+    });
+    const { findings: collected, paths: accountedPaths } = coverage;
     let lastChildWhy = "";
     /** 有哪几组一个字都没交回来：有它就说明覆盖不全，这次不能记成 done（哪怕别的组给了意见）。 */
     const unresolvedGroups: { group: number; why: string }[] = [];
@@ -1972,16 +1964,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           continue;
         }
       }
-      const parsed = toFindings(res.text);
-      for (const f of parsed.findings) f.group = i + 1;
-      collected.push(...parsed.findings);
-      for (const f of parsed.findings) accountedPaths.add(f.path);
-      for (const sk of parsed.skipped) accountedPaths.add(sk.path);
-      lastSkipped.push(...parsed.skipped);
+      plan[i].findings = coverage.accept(res.text, groups[i], i + 1);
       plan[i].state = "done";
-      plan[i].findings = parsed.findings.length;
       plan[i].finishedAt = new Date().toISOString();
-      note(`第 ${i + 1} 组完成：${parsed.findings.length} 条`, i + 1);
+      note(`第 ${i + 1} 组完成：${plan[i].findings} 条`, i + 1);
       emitPlan();
       // 跑的过程中也要能看到意见：只发「已定形」的字段，key/三态等收尾时统一算。
       emit({
@@ -1990,6 +1976,13 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       });
     }
 
+    if (!failed && !unresolvedGroups.length)
+      await coverage.repair((group, added) => {
+        plan[group - 1].findings += added;
+        plan[group - 1].finishedAt = new Date().toISOString();
+        emit({ reviewedFiles: accountedPaths.size });
+        emitPlan();
+      });
     const stopped = signal.aborted;
     if (stopped) {
       for (const p of plan) if (p.state === "running") p.state = "pending";
@@ -2005,7 +1998,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       worktree: run.worktree,
     });
     const merged = mergeFindings(prevRun?.findings ?? [], collected, state.marks);
-    const skipped = unaccounted(preview, lastSkipped, collected);
+    const skipped = unaccounted(preview, [], collected, accountedPaths);
     const total = preview.files.length;
 
     if (!stopped && failed) {
@@ -2698,6 +2691,7 @@ export async function runReviewJob(jobFile: string): Promise<void> {
         provider: job.opts.provider,
         // D519：兜底那一家也得从 job 文件读回来 —— 否则换脑 / 重跑之后「卡住换家」就默默失效了。
         ...(job.opts.fallback?.model ? { fallback: job.opts.fallback } : {}),
+        twin: job.opts.primaryRunId,
         lang: job.opts.lang,
         ...(job.opts.history?.length ? { history: job.opts.history } : {}),
       },

@@ -244,8 +244,9 @@ const cfg = (over = {}) => ({
 });
 
 check("工作区模式：第一轮评工作区，之后升成 起点..HEAD", () => {
-  assert.deepEqual(scopeForRound(cfg(), 1), { mode: "workspace", base: "", target: "", commit: "", pr: 0 });
-  assert.deepEqual(scopeForRound(cfg(), 2), { mode: "range", base: "aaa", target: "HEAD", commit: "", pr: 0 });
+  const common = { commit: "", pr: 0, worktree: "" };
+  assert.deepEqual(scopeForRound(cfg(), 1), { mode: "workspace", base: "", target: "", ...common });
+  assert.deepEqual(scopeForRound(cfg(), 2), { mode: "range", base: "aaa", target: "HEAD", ...common });
 });
 
 check("PR / 分支 / 提交模式的范围不随轮次变", () => {
@@ -814,7 +815,15 @@ function makeHost(over = {}) {
     state: { running: false, last: "", err: "", head: "s0", dirty: false },
     async start({ scope, model, history, twin, fallback }) {
       const runId = `run-${this.runs.length + 1}`;
-      this.runs.push({ runId, scope, model, history, twin: Boolean(twin), fallback: fallback?.model || "" });
+      this.runs.push({
+        runId,
+        scope,
+        model,
+        history,
+        twin: Boolean(twin),
+        primaryRunId: twin,
+        fallback: fallback?.model || "",
+      });
       return { runId, repo: "/repo" };
     },
     progress(repo, session, runId) {
@@ -963,6 +972,7 @@ await checkAsync("状态机：两家同评 → 有意见就修一次 → 同评�
   assert.equal(host.runs.length, 2, "同一轮里起了两家");
   assert.equal(host.runs[0].twin, false);
   assert.equal(host.runs[1].twin, true);
+  assert.equal(host.runs[1].primaryRunId, host.runs[0].runId);
   assert.equal(runner.get(S).wait, "fix");
   assert.equal(runner.get(S).rounds[0].twin?.runId, "run-2");
   assert.match(host.prompts[0], /^\[pi-web:auto\] round=1 findings=1/, "两家提同一条，只修一次");

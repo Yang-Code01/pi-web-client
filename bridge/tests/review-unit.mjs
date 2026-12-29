@@ -67,6 +67,7 @@ import {
   remoteTips,
 } from "../src/review.ts";
 import { foldPath } from "../src/review-scope.ts";
+import { ReviewCoverage } from "../src/review-coverage.ts";
 import { nativeCatalogPath } from "../src/pi.ts";
 import { Session } from "../src/sessions.ts";
 // 判据住在 frames.ts（两侧共用，叶子模块、不 import 任何东西）。
@@ -349,6 +350,14 @@ check("reviewArgs 只给只读工具、不带 AGENTS.md、不存会话", () => {
 });
 
 // ---------------------------------------------------------------- 模型输出归一
+
+check("#1185：已评无问题不等于没交代，解析失败不等于空意见", () => {
+  const files = Array.from({ length: 5 }, (_, i) => ({ path: `web/${i}.ts` }));
+  const parsed = toFindings(JSON.stringify({ findings: [], reviewed: files.map((f) => f.path), skipped: [] }));
+  assert.deepEqual(unaccounted({ files, skipped: [] }, parsed.skipped, parsed.findings, parsed.reviewed), []);
+  assert.equal(toFindings('```json\n{"findings":[').invalid, true);
+  assert.ok(!toFindings('{"findings":[],"skipped":[]}').invalid);
+});
 
 check("toFindings 认得围栏 JSON 与裸 JSON，丢缺字段的", () => {
   const fenced = toFindings(
@@ -1364,9 +1373,82 @@ check("stallRetryable：只给「被沉默守卫杀掉」的那一种换家", ()
 });
 
 // D519：卡住的那一组换另一家再试一次 —— 真机上 deepseek 卡满 12 分钟，孪生 gemini 35 秒就交卷。
+function receiptFixture(replies, extra = {}) {
+  const files = Array.from({ length: 29 }, (_, i) => ({ path: `web/f${i}.ts` }));
+  const calls = [],
+    notes = [];
+  const groups = [files.slice(0, 8), files.slice(8, 16), files.slice(16, 24), files.slice(24)];
+  const coverage = new ReviewCoverage({
+    preview: { files, mode: "range", from: "base", to: "head", skipped: [] },
+    groups,
+    lang: "zh",
+    rules: "",
+    signal: new AbortController().signal,
+    parse: toFindings,
+    note: (text) => notes.push(text),
+    child: async (prompt, override) => {
+      calls.push([prompt.match(/web\/f\d+\.ts/g), override?.model]);
+      return { code: 0, text: replies.shift() };
+    },
+    ...extra,
+  });
+  return { coverage, calls, notes, files, groups };
+}
+
+await checkAsync("#1185：双模型 16+8，只补共同漏掉的 5 个，再换家补剩余 1 个", async () => {
+  const names = Array.from({ length: 29 }, (_, i) => `web/f${i}.ts`);
+  const { coverage, calls, groups } = receiptFixture(
+    [
+      JSON.stringify({ reviewed: names.slice(24, 28), findings: [{ path: names[0], content: "越组" }] }),
+      JSON.stringify({ findings: [{ path: names[28], content: "补评发现" }] }),
+    ],
+    {
+      fallback: { model: "A" },
+      primary: () => ({ status: "done", skipped: names.slice(16).map((path) => ({ path, reason: "not_reported" })) }),
+    },
+  );
+  groups.forEach((files, i) =>
+    coverage.accept(JSON.stringify({ reviewed: i === 2 ? names.slice(16, 24) : [] }), files, i + 1),
+  );
+  await coverage.repair(() => {});
+  assert.deepEqual(calls, [
+    [names.slice(24), undefined],
+    [[names[28]], "A"],
+  ]);
+  assert.equal(coverage.findings.length, 1);
+  assert.equal(coverage.findings[0].group, 4);
+  assert.equal(coverage.paths.size, 13);
+});
+
+await checkAsync("补评无法解析或明确跳过不签收，保留原意见，达到上限就停", async () => {
+  const { coverage, calls, notes, files } = receiptFixture(
+    ["bad json", '{"skipped":[{"path":"web/f1.ts","reason":"没看"}]}'],
+    {
+      fallback: { model: "A" },
+      primary: () => ({ status: "done", skipped: [{ path: "web/f1.ts", reason: "not_reported" }] }),
+    },
+  );
+  coverage.accept('{"findings":[{"path":"web/f0.ts","content":"原意见"}]}', files, 1);
+  await coverage.repair(() => {});
+  assert.equal(calls.length, 2);
+  assert.ok(notes.some((n) => n.includes("JSON")));
+  assert.equal(coverage.findings.length, 1);
+  assert.equal(coverage.paths.has("web/f1.ts"), false);
+});
+
+await checkAsync("主评审不抢补，已取消不补，单模型只补一次", async () => {
+  for (const extra of [{ fallback: { model: "B" } }, { signal: AbortSignal.abort() }, {}]) {
+    const { coverage, calls, files } = receiptFixture(["{}"], extra);
+    coverage.accept(JSON.stringify({ reviewed: files.slice(1) }), files, 1);
+    await coverage.repair(() => {});
+    assert.equal(calls.length, extra.signal || extra.fallback ? 0 : 1);
+  }
+});
+
 await checkAsync("runGroupChild：卡住就换另一家重试一次，答上了算这一组的", async () => {
   const calls = [];
   const child = (prompt, over) => {
+    assert.equal(prompt, "prompt");
     calls.push(over?.model ?? "primary");
     if (calls.length === 1) {
       return Promise.resolve({

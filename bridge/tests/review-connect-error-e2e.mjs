@@ -100,7 +100,10 @@ fs.writeFileSync(
     'if (process.env.FAKE_PI_ARGV) fs.appendFileSync(process.env.FAKE_PI_ARGV, process.argv.slice(2).join(" ") + "\\n");',
     "const mode = process.env.FAKE_PI_MODE || 'error';",
     "const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');",
-    "if (mode === 'error' || mode === 'error-exit') {",
+    "const answer = (reviewed=['f0.txt']) => out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], reviewed, skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "if (mode === 'coverage') {",
+    "  answer(list.length<3?[]:['f0.txt']);",
+    "} else if (mode === 'error' || mode === 'error-exit') {",
     "  out({ type: 'message_end', message: { role: 'assistant', content: [], usage: { totalTokens: 0 }, stopReason: 'error', errorMessage: 'Connection error.: connect EHOSTDOWN 192.168.31.36:7863 - Local (192.168.31.72:56888)' } });",
     "  if (mode === 'error-exit') { process.exit(1); }",
     "} else if (mode === 'silent') {",
@@ -108,11 +111,11 @@ fs.writeFileSync(
     "} else if (mode === 'split') {",
     "  // 第 1 组两次都超上下文（不重试也没用），第 2 组正常 —— 验「单组的错不许拖死后面的组」",
     "  if (list.length <= 2) out({ type: 'message_end', message: { role: 'assistant', content: [], usage: { totalTokens: 0 }, stopReason: 'error', errorMessage: 'maximum context length exceeded' } });",
-    "  else out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    `  else answer(['f${review.GROUP_FILES}.txt']);`,
     "} else if (mode === 'flaky') {",
     "  // 单次限流：第一次报 429，重试就恢复了 —— 验「非网络错照旧再问一次」",
     "  if (list.length === 1) out({ type: 'message_end', message: { role: 'assistant', content: [], usage: { totalTokens: 0 }, stopReason: 'error', errorMessage: '429 Too Many Requests: rate limit exceeded' } });",
-    "  else out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "  else answer();",
     "} else if (mode === 'tool-stall') {",
     "  // D484：工具在途、长时间一句话不说（真机那条全仓 grep 安静跑了 6 分 5 秒）。",
     "  out({ type: 'turn_start' });",
@@ -122,7 +125,7 @@ fs.writeFileSync(
     "  // 3 倍于压缩后的基础窗口（1 秒），低于工具窗口（8 秒）：跑完就是「没被杀」。",
     "  await new Promise((r) => setTimeout(r, 3000));",
     "  out({ type: 'tool_execution_end', toolCallId: 'call-stall', toolName: 'bash', isError: false, result: 'ok' });",
-    "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "  answer();",
     "} else if (mode === 'stall-then-ok') {",
     "  // D519：第一次卡在工具上（同 tool-stall），换一家重试的那一次正常交卷。",
     "  if (list.length === 1) {",
@@ -133,7 +136,7 @@ fs.writeFileSync(
     "    setInterval(() => {}, 1000);",
     "    await new Promise(() => {});",
     "  }",
-    "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "  answer();",
     "} else if (mode === 'idle-stall') {",
     "  // 没工具、就是一句话不说：基础窗口仍要杀（放宽的只是「工具在跑」那一档）。",
     "  out({ type: 'turn_start' });",
@@ -142,7 +145,7 @@ fs.writeFileSync(
     "  setInterval(() => {}, 1000);",
     "  await new Promise(() => {});",
     "} else {",
-    "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "  answer();",
     "}",
     "setTimeout(() => process.exit(0), 60);",
   ].join("\n"),
@@ -212,7 +215,7 @@ async function waitRun(session, runId, ms = 30000) {
   }
 }
 
-const start = (session, model = "cn:glm-5.4", fallback) => {
+const start = (session, model = "cn:glm-5.4", fallback, twin) => {
   const { runId } = review.startReview({
     dir: REPO,
     mode: "workspace",
@@ -220,6 +223,7 @@ const start = (session, model = "cn:glm-5.4", fallback) => {
     model,
     provider: "wb2api",
     lang: "zh",
+    twin,
     ...(fallback ? { fallback } : {}),
   });
   return runId;
@@ -399,6 +403,23 @@ try {
       const text = (run.log ?? []).map((l) => l.text).join("\n");
       assert.match(text, /卡在 bash: grep -rn x/, `实际：${text}`);
       assert.match(text, /换 Gemini 3\.8 Flash 重试一次/, `实际：${text}`);
+    });
+  });
+
+  await scenario("同轮共同漏报", async () => {
+    const session = "s-coverage";
+    const a = start(session, "model-a", { provider: "wb2api", model: "model-b" });
+    await runWorker(a, "coverage", "coverage-a");
+    const b = start(session, "model-b", { provider: "wb2api", model: "model-a" }, a);
+    await runWorker(b, "coverage", "coverage-b");
+    const run = await waitRun(session, b);
+    check("共同漏报：主评不抢补，第二家仅补一次再换家，回执落盘", () => {
+      assert.equal(callsOf("coverage-a").length, 1);
+      assert.equal(callsOf("coverage-b").length, 3);
+      assert.match(argvOf("coverage-b")[2], /model-a/);
+      assert.equal(run.status, "done");
+      assert.equal(run.reviewedFiles, 1);
+      assert.deepEqual(run.skipped, []);
     });
   });
 
