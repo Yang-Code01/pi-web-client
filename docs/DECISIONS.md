@@ -12579,3 +12579,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 显式「不信任」对网页里的会话不再有保护作用（终端里的 pi 仍遵守）；`pi mcp` 子命令在没存过「信任」、全局默认又不是 `always` 的目录（含「未决定」）仍看不到项目 `.pi/mcp.json`，扩展页因此可能少列会话实际加载的项目 MCP（会话本身自动信任并加载）。要回到按 `trust.json` 判定，把 `trustInfo().effective` 的恒 `true` 改回 `entry ? entry.decision : fallback !== "never"` 并恢复各 spawn 的条件即可。
 
 **验证。** `node bridge/tests/settings-trust.mjs`（B/B2 段：三种情况 `effective === true`、会话 argv 总带 `--approve`、项目设置恒可写、`trust.set` 仍写 `trust.json`、`pi list` 末位 `--approve`、`pi mcp list` 不带且把 `mcp` 放在首位）；`pi-cli.mjs`（`pkg.install --local` args 末位 `--approve`）；`models-unit.mjs` / `learning-agent-unit.mjs`（argv 含 `--approve`）；`review-unit.mjs` / `translate-unit.mjs`（argv 含 `--no-approve`）；`default-permission.mjs`（「不信任」的项目不能放宽审批）；`settings-console-ui.mjs`（G4 改为项目作用域无未信任黄条、输入可用，并预置 `trust.json` 不信任）；`npm run typecheck`。
+
+## D650 签名标 `narration` 的 thinking 块按正文显示
+
+**现象。** AI 问「这两个问题要修吗？」，主对话里却没有任何一句说明是哪两个问题。只在部分模型上出现。
+
+**根因。** `claude-opus-5.5` / `claude-sonnet-5.6` / `claude-fable-5.1` 经 anthropic-messages 时，工具调用之间写给用户的正文是以 `type: "thinking"` 返回的，只有签名里的类型标记是 `narration`（推理摘要是 `thinking`）。本机历史 231 个 narration 块全部紧挨工具调用、同消息没有 `text` 块。pi-ai（到 1.12.0）按块类型原样落盘。
+
+**决定。** 只在桥的显示层改归类（`bridge/src/narration.ts`）：实时 `message_end`、历史回放、分享副本三处。落盘消息不动——下一轮请求要把带签名的块原样发回。分享副本要删签名，所以删之前先落成 `text`。
+
+**为什么不按内容猜。** 「最后一个 thinking 块是中文」这类启发式会把真思考当正文；签名标记是服务端给的、没有例外。
+
+**代价 / 可改。** 签名在块末尾才到，流式期间这段仍记在「思考」里，整条消息收完才进主对话（工具参数很长时会晚一些）。签名格式是未公开的实现细节：认不出时退回老行为（当思考），不会多显示。上游 pi 处理了之后可以删掉这个模块。
+

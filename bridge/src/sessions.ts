@@ -46,6 +46,7 @@ import {
   type ToolItem,
   type UserItem,
 } from "./items.ts";
+import { assistantParts } from "./narration.ts";
 import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
 import { forkSharedSession } from "./peer-session-share.ts";
@@ -2006,15 +2007,7 @@ export class Session extends EventEmitter {
         }
         if (ev.message?.role !== "assistant") break;
         const msg = ev.message;
-        let text = "";
-        let thinking = "";
-        const calls: any[] = [];
-        for (const c of Array.isArray(msg.content) ? msg.content : []) {
-          if (!c) continue;
-          if (c.type === "text") text += String(c.text ?? "");
-          else if (c.type === "thinking") thinking += String(c.thinking ?? "");
-          else if (c.type === "toolCall") calls.push(c);
-        }
+        const { text, thinking, calls } = assistantParts(msg.content);
         const draft = this.draftId;
         // 这条消息是流式长出来的：时间仍取 message_start 那一下，刷新后和重放的历史对得上。
         const ts = this.draftTs ?? new Date().toISOString();

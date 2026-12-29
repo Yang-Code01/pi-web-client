@@ -5,6 +5,7 @@
 ## 发消息
 
 - 流式文本；思考过程可折叠；工具卡写着命令、耗时、输出，失败标红。
+- Claude 新模型（opus-5.5 / sonnet-5.6 / fable-5.1）把工具调用之间的正文装在 `thinking` 块里返回（签名标 `narration`），网页按正文显示；这段话在整条消息收完时才出现。验法：`node --experimental-strip-types bridge/tests/narration-unit.mjs`。
 - `!命令` / `!!命令` 在 pi 里执行，输出成卡片：`!` 的输出随下一条消息进上下文，`!!` 不进。
 - **排队**：跑着的时候继续发 —— Enter 引导当前任务（steer），Alt+Enter 等这轮做完再处理（followUp）。输入框上方的「排队中」条能把排队的消息撤回到输入框。
 - **中断**：挂起的审批会一起清掉（pi 的 `abort` 在 dialog 挂起时不会返回，所以先 `cancelled` 再 `abort`）。
