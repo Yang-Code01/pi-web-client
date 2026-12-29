@@ -12579,3 +12579,11 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 显式「不信任」对网页里的会话不再有保护作用（终端里的 pi 仍遵守）；`pi mcp` 子命令在没存过「信任」、全局默认又不是 `always` 的目录（含「未决定」）仍看不到项目 `.pi/mcp.json`，扩展页因此可能少列会话实际加载的项目 MCP（会话本身自动信任并加载）。要回到按 `trust.json` 判定，把 `trustInfo().effective` 的恒 `true` 改回 `entry ? entry.decision : fallback !== "never"` 并恢复各 spawn 的条件即可。
 
 **验证。** `node bridge/tests/settings-trust.mjs`（B/B2 段：三种情况 `effective === true`、会话 argv 总带 `--approve`、项目设置恒可写、`trust.set` 仍写 `trust.json`、`pi list` 末位 `--approve`、`pi mcp list` 不带且把 `mcp` 放在首位）；`pi-cli.mjs`（`pkg.install --local` args 末位 `--approve`）；`models-unit.mjs` / `learning-agent-unit.mjs`（argv 含 `--approve`）；`review-unit.mjs` / `translate-unit.mjs`（argv 含 `--no-approve`）；`default-permission.mjs`（「不信任」的项目不能放宽审批）；`settings-console-ui.mjs`（G4 改为项目作用域无未信任黄条、输入可用，并预置 `trust.json` 不信任）；`npm run typecheck`。
+
+## D650 换脑后 loopback 令牌按会话接回；直接调 gh.exe 的脚本用工作区默认账号（用户报障 2026-12-29）
+
+决定：起 pi 时把它拿到的 `PI_WEB_LOOPBACK_TOKEN` 按会话写进 `<state>/loopback/<id>`（0600），新脑 `adopt` 时读回来。`tools/merge-pr.mjs` / `pr-status.mjs` 经 `tools/gh-env.mjs` 向桥取工作区默认账号的 token。
+
+为什么：pi 进程跨换脑存活，环境里的令牌改不了；新脑的 `Session` 随机出新令牌，gh 壳 / git 凭证等回调全部 401，git 静默回落到全局账号。`gh.exe` 直调则一直用全局账号，合并回 404。
+
+代价 / 可改：令牌多了一份落盘（同一用户本来就读得到那个进程的环境）。修复前的脑起的会话没有这份文件，仍要重新加载一次。
