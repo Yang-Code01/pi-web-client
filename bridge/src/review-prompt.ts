@@ -4,6 +4,7 @@
  * 从 `review.ts` 拆出来的理由和 `review-stall.ts` 一样：那个文件在体积棘轮上（`size-budget.json`）。
  * 这里没有 IO、没有状态：同样的入参永远拼出同样的字符串，所以单测直接断言字面量。
  */
+import { nativeCatalogPath } from "./pi.ts";
 import type { Preview, PreviewTarget, ReviewHistoryItem } from "./review.ts";
 
 export type { PreviewTarget };
@@ -134,6 +135,9 @@ export function reviewArgs(o: { model?: string; provider?: string; thinking?: st
     "--no-prompt-templates",
     "--no-mcp",
     "-ne",
+    // `-ne` 把扩展全关了，Copilot 的 direct 凭据只有这个扩展认得（不带就 401）。
+    "-e",
+    nativeCatalogPath(),
     "--thinking",
     o.thinking ?? "low",
   ];
