@@ -5383,3 +5383,34 @@ label.group-row {
   color: var(--dim);
   text-align: center;
 }
+
+/* ------------------------------------------------------------------ 入站自检提示条（D646） */
+.reach {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: 40;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 90%;
+  padding: 10px 12px;
+  border: 0.5px solid var(--mac-glass-line);
+  border-radius: 12px;
+  background: var(--mac-glass-strong);
+  backdrop-filter: var(--mac-blur);
+  box-shadow: var(--mac-shadow-menu);
+  font-size: 12px;
+}
+.reach-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 240px;
+}
+.reach-text strong {
+  color: var(--warn);
+  font-weight: 600;
+}

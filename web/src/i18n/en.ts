@@ -7843,4 +7843,15 @@ export const en: Dict = {
   "下一处匹配（Enter）": "Next match (Enter)",
   "标签搜索：仅匹配标签": "Tag search: matches tags only",
   "本篇正文无命中（命中的是标题或标签）": "No match in note body (matched title or tag)",
+  别人可能给你发不了消息: "Others may be unable to message you",
+  "多半是本机防火墙没放行。点「一键开启」后，请在运行内网通的电脑上确认系统弹窗。":
+    "The firewall on this PC is probably blocking them. Click “Allow now”, then confirm the system prompt on the PC running LAN chat.",
+  "防火墙规则是放行的，可能是安全软件或网络隔离拦住了。":
+    "Firewall rules allow it; security software or network isolation may be blocking.",
+  "防火墙由公司组策略管理，请联系网管放行。": "The firewall is managed by group policy. Ask IT to allow it.",
+  "当前是「公用」网络，请改成「专用」后再检测。": "This network is “Public”. Change it to “Private” and check again.",
+  "请检查这台电脑的防火墙设置。": "Check the firewall settings on this PC.",
+  一键开启: "Allow now",
+  "等待确认…": "Waiting for confirmation…",
+  "检测中…": "Checking…",
 };

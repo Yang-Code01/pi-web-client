@@ -3,7 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { readJson, saveConfig, statePath, writeJson } from "./config.ts";
+import { saveConfig, statePath } from "./config.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION, MAX_AVATAR_HISTORY } from "./config.ts";
 import { avatarHash, customAvatarHash, customAvatarId, knownAvatar, randomAvatar } from "./avatars.ts";
@@ -44,6 +44,8 @@ import { selfRow, selfThreadRow } from "./self-endpoints.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGamesHttp } from "./games-http.ts";
 import { createCalls } from "./call-setup.ts";
+import { handleReachHttp } from "./reach.ts";
+import type { Ignored } from "./ignored.ts";
 export interface PeerContext {
   cfg: PeerConfig;
   nodeId: string;
@@ -70,53 +72,6 @@ export async function readBody(req: http.IncomingMessage): Promise<any> {
 }
 /** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
 const MAX_CHUNK = CHUNK + 64 * 1024;
-/**
- * 被移除的在线 nodeId。独立落盘，不进关系记录，也不进状态 / 找人接口：
- * 只用来挡住「下一次轮询又把在线的人合并回通讯录」（#383）。
- */
-export class Ignored {
-  private set = new Set<string>();
-
-  constructor(private readonly log: (msg: string) => void) {
-    const raw = readJson<{ nodeIds?: unknown }>(statePath("ignored.json"), {});
-    this.set = new Set(
-      Array.isArray(raw.nodeIds) ? raw.nodeIds.filter((id): id is string => typeof id === "string") : [],
-    );
-  }
-
-  private save(): void {
-    try {
-      writeJson(statePath("ignored.json"), { nodeIds: [...this.set] });
-    } catch (err) {
-      this.log(`忽略名单落盘失败：${(err as Error).message}`);
-    }
-  }
-
-  has(nodeId: string): boolean {
-    return this.set.has(nodeId);
-  }
-
-  add(nodeId: string): void {
-    if (!nodeId || this.set.has(nodeId)) return;
-    this.set.add(nodeId);
-    this.save();
-  }
-
-  clear(): void {
-    if (!this.set.size) return;
-    this.set.clear();
-    this.save();
-  }
-
-  size(): number {
-    return this.set.size;
-  }
-
-  list(): string[] {
-    return [...this.set];
-  }
-}
-
 /**
  * peer 的 HTTP 面。三条规矩：
  * - `/status`、`/peer/add`、`/peer/refresh` 只认回环（本机 bridge 用），局域网访问一律 403；
@@ -470,6 +425,9 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const result = await messages.accept(from, body);
         return json(res, result.status, result.body);
       }
+
+      // 入站自检（D646）：回连端点与本机查询。
+      if (await handleReachHttp(ctx, url, req, res)) return;
 
       // 游戏（D510）：端点各一块，这里只做一次转调（四个巨石文件的棘轮只许变小）。
       if (await handleGamesHttp({ game, billiards: ctx.billiards, url, req, res, loopback, readBody, json })) return;

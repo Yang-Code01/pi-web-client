@@ -388,7 +388,7 @@ export class PeerHost {
     };
   }
 
-  private async request(
+  async request(
     method: "GET" | "POST",
     pathname: string,
     body?: unknown,
