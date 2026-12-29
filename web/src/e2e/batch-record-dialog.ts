@@ -98,6 +98,9 @@ export class E2eBatchRecordDialog {
   private records: BatchRecord[] = [];
   private idx = 0;
   private selected = 0;
+  private stepEls: HTMLElement[] = [];
+  private rightEl: HTMLElement | null = null;
+  private footEl: HTMLElement | null = null;
 
   constructor(host: BatchRecordHost) {
     this.host = host;
@@ -119,6 +122,9 @@ export class E2eBatchRecordDialog {
     this.back = null;
     this.panel = null;
     this.records = [];
+    this.stepEls = [];
+    this.rightEl = null;
+    this.footEl = null;
   }
 
   private mount(): void {
@@ -144,7 +150,11 @@ export class E2eBatchRecordDialog {
     const record = this.record();
     if (!panel || !record) return;
     if (this.selected >= record.items.length) this.selected = 0;
-    panel.replaceChildren(this.paintHead(record), this.paintSplit(record), this.paintFoot(record));
+    const head = this.paintHead(record);
+    const split = this.paintSplit(record);
+    const foot = this.paintFoot(record);
+    this.footEl = foot;
+    panel.replaceChildren(head, split, foot);
   }
 
   private paintHead(record: BatchRecord): HTMLElement {
@@ -209,14 +219,34 @@ export class E2eBatchRecordDialog {
   private paintSplit(record: BatchRecord): HTMLElement {
     const split = el("div", "e2e-rd-split");
     const left = el("div", "e2e-rd-left");
-    record.items.forEach((it, i) => left.append(this.paintItem(it, i)));
+    this.stepEls = [];
+    record.items.forEach((it, i) => {
+      const row = this.paintItem(it, i);
+      this.stepEls.push(row);
+      left.append(row);
+    });
     const right = el("div", "e2e-rd-right");
     right.append(
       this.paintLog(record.items[this.selected], this.selected),
       this.paintArts(record.items[this.selected]),
     );
+    this.rightEl = right;
     split.append(left, right);
     return split;
+  }
+
+  /** 只切选中：不重建左栏（滚动位置与焦点都不跳），右栏与底栏就地换。 */
+  private select(idx: number): void {
+    const record = this.record();
+    if (!record || idx === this.selected || !record.items[idx]) return;
+    this.selected = idx;
+    this.stepEls.forEach((row, i) => row.classList.toggle("selected", i === idx));
+    this.rightEl?.replaceChildren(this.paintLog(record.items[idx], idx), this.paintArts(record.items[idx]));
+    if (this.footEl) {
+      const foot = this.paintFoot(record);
+      this.footEl.replaceWith(foot);
+      this.footEl = foot;
+    }
   }
 
   private paintItem(item: BatchItemRecord, idx: number): HTMLElement {
@@ -230,10 +260,7 @@ export class E2eBatchRecordDialog {
       el("span", "e2e-rd-step-main", item.name),
       el("span", `e2e-badge ${item.status}`, statusLabel(item.status)),
     );
-    row.onclick = () => {
-      this.selected = idx;
-      this.paint();
-    };
+    row.onclick = () => this.select(idx);
     return row;
   }
 
