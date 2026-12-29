@@ -1,4 +1,5 @@
 import path from "node:path";
+import { assistantParts } from "./narration.ts";
 import { skillOfRead, type SkillEntry } from "./skills.ts";
 import { extractText, skillExpansion, type SessionEntry } from "./sessionfile.ts";
 import type { PlanSnapshot } from "./execplan.ts";
@@ -313,15 +314,7 @@ export function entriesToItems(entries: SessionEntry[], todoSnapshots?: Map<stri
         ...(skill?.location ? { skillPath: skill.location } : {}),
       });
     } else if (msg.role === "assistant") {
-      let text = "";
-      let thinking = "";
-      const calls: any[] = [];
-      for (const c of Array.isArray(msg.content) ? msg.content : []) {
-        if (!c) continue;
-        if (c.type === "text") text += String(c.text ?? "");
-        else if (c.type === "thinking") thinking += String(c.thinking ?? "");
-        else if (c.type === "toolCall") calls.push(c);
-      }
+      const { text, thinking, calls } = assistantParts(msg.content);
       if (text.trim() || thinking.trim() || calls.length === 0) {
         const errorMessage = typeof msg.errorMessage === "string" && msg.errorMessage ? msg.errorMessage : undefined;
         items.push({
