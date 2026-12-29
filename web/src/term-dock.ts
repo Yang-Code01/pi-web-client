@@ -686,7 +686,11 @@ export class TermDock {
   closeTermTab(id: string, kill: boolean): void {
     const view = this.termTabs.get(id);
     if (!view) return;
-    if (kill) this.host.send({ type: "term.close", id });
+    if (kill) {
+      this.host.send({ type: "term.close", id });
+      // 桥关标签不广播任何帧：命令进度条靠这个事件撤掉那一行（#1183）。
+      window.dispatchEvent(new CustomEvent("pi-term-closed", { detail: { id } }));
+    }
     view.term.dispose();
     view.body.remove();
     this.termTabs.delete(id);
