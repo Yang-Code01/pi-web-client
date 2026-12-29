@@ -14,9 +14,10 @@
  * DIRTY 时才补查一次 check-runs（双保险，防 rollup 延迟）。`mergeStateStatus=DIRTY` 或
  * `mergeable=CONFLICTING` 直接在输出里标「先解冲突，CI 不会跑」，不查检查。
  *
- * 用 PATH 上的 `gh.exe`（与 tools/merge-pr.mjs 一致，不走桥的 gh 壳）。
+ * 用 PATH 上的 `gh.exe`（与 tools/merge-pr.mjs 一致，不走桥的 gh 壳；账号见 tools/gh-env.mjs）。
  */
 import { spawnSync } from "node:child_process";
+import { ghEnv } from "./gh-env.mjs";
 
 const OK = new Set(["success", "neutral", "skipped"]);
 const args = process.argv.slice(2);
@@ -28,9 +29,11 @@ if (args.includes("-h") || args.includes("--help")) {
   process.exit(0);
 }
 
+const env = await ghEnv();
+
 function gh(argv, { allowFail = false } = {}) {
   const bin = process.platform === "win32" ? "gh.exe" : "gh";
-  const r = spawnSync(bin, argv, { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+  const r = spawnSync(bin, argv, { encoding: "utf8", windowsHide: true, env, timeout: 30_000 });
   if (r.error) throw new Error(`跑不起来 gh：${r.error.message}`);
   if (r.status !== 0 && !allowFail) {
     throw new Error(`gh ${argv.join(" ")} 失败（${r.status}）：${(r.stderr || r.stdout || "").trim()}`);

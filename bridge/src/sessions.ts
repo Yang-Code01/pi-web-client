@@ -4,7 +4,7 @@ import { countRunning } from "./runningcount.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
-import { buildSessionRpcEnv } from "./session-env.ts";
+import { buildSessionRpcEnv, restoreLoopbackToken } from "./session-env.ts";
 import { takeLockOrWait } from "./adopt-retry.ts";
 import { brainLink } from "./brainlink.ts";
 import {
@@ -46,6 +46,9 @@ import {
   type ToolItem,
   type UserItem,
 } from "./items.ts";
+import { assistantParts } from "./narration.ts";
+import { finishedToolItem, ToolClock, toolEndFrame, type ToolEndEvent } from "./tool-clock.ts";
+import { partialToolText, rpcContentText as contentText } from "./tool-output.ts";
 import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
 import { forkSharedSession } from "./peer-session-share.ts";
@@ -631,22 +634,6 @@ function releaseLock(id: string): void {
   }
 }
 
-function contentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  // rpc events come in two shapes: a bare content array, or a ToolResult wrapping one. Extension
-  // tools use the wrapped form, which used to render as an empty result in the transcript.
-  const list = Array.isArray(content)
-    ? content
-    : Array.isArray((content as any)?.content)
-      ? ((content as any).content as unknown[])
-      : null;
-  if (!list) return "";
-  return list
-    .map((c: any) => (c?.type === "text" ? String(c.text ?? "") : c?.type === "image" ? "[图片]" : ""))
-    .filter(Boolean)
-    .join("\n");
-}
-
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "apply_patch", "create_file", "str_replace"]);
 /** Chained / redirected / substituted commands are never remembered (the gate refuses them too). */
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
@@ -1032,7 +1019,7 @@ export class Session extends EventEmitter {
   /** D90：还没结束的 `ask_user_question` 问卷，按 toolCallId。 */
   private questionnaires = new Map<string, OpenQuestionnaire>();
   /** Handed to the child in PI_WEB_LOOPBACK_TOKEN so only our own pi can call back into the bridge. */
-  readonly loopbackToken = crypto.randomUUID();
+  loopbackToken: string = crypto.randomUUID();
   /** Set by SessionManager: loopback origin the child posts to (asks, preview opens). */
   loopbackUrl: string | null = null;
 
@@ -1083,6 +1070,12 @@ export class Session extends EventEmitter {
   private tailSig = "";
   /** 上一次读会话文件失败的原因；null = 上次读成功了。同一句错只通知一次。 */
   private readError: string | null = null;
+  /** #1183：工具开跑时刻；等审批时撤掉，页面跟着收起命令进度条那一行。 */
+  private readonly toolClock = new ToolClock(
+    () => this.items,
+    (phase, { toolCallId, name, args }) =>
+      this.emitWs({ type: "tool", phase, sessionId: this.state.id, toolCallId, name, args }),
+  );
   /** D170：后台子代理。变化只往 `state.bg` 写一小块摘要（see `publishBg`）。 */
   private readonly bgRuns = new BgRuns(() => this.publishBg());
   /** D330：工具在跑时看 pi 子进程底下有没有拉起浏览器 / 连上调试端口。 */
@@ -1590,6 +1583,7 @@ export class Session extends EventEmitter {
     if (this.live) return true; // 等锁那几秒里 reclaim 已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别再挂 rpc
     this.stopTail();
     this.state.owned = true;
+    this.loopbackToken = restoreLoopbackToken(id, this.loopbackToken); // 活着的 pi 手里还是起它时那把
     const rpc = new RpcChild({
       cli: this.cli,
       args: [],
@@ -1668,8 +1662,7 @@ export class Session extends EventEmitter {
     args.push("-e", workflowGuardPath(), "-e", path.join(EXT_DIR, "github-context.ts"));
     args.push("-e", path.join(EXT_DIR, "rms.ts")); // 本机管理那颗「启动 RMS」的 agent 版
     const cwd = opts.cwd || this.state.cwd || process.cwd();
-    // #1172: 网页里的 pi 一律自动信任项目——无视 trust.json 的「不信任」与 defaultProjectTrust=never。
-    // `--approve` 把 projectTrustOverride 置 true，pi 跳过信任解析直接加载项目的 .pi 资源。
+    // #1172 / D649: 无视 trust.json 与 defaultProjectTrust，pi 直接加载项目的 .pi 资源。
     args.push("--approve");
     // #28: the flags chosen at creation, every time this session's pi starts (resume included).
     const launch = readLaunch(id);
@@ -2006,15 +1999,7 @@ export class Session extends EventEmitter {
         }
         if (ev.message?.role !== "assistant") break;
         const msg = ev.message;
-        let text = "";
-        let thinking = "";
-        const calls: any[] = [];
-        for (const c of Array.isArray(msg.content) ? msg.content : []) {
-          if (!c) continue;
-          if (c.type === "text") text += String(c.text ?? "");
-          else if (c.type === "thinking") thinking += String(c.thinking ?? "");
-          else if (c.type === "toolCall") calls.push(c);
-        }
+        const { text, thinking, calls } = assistantParts(msg.content);
         const draft = this.draftId;
         // 这条消息是流式长出来的：时间仍取 message_start 那一下，刷新后和重放的历史对得上。
         const ts = this.draftTs ?? new Date().toISOString();
@@ -2079,6 +2064,7 @@ export class Session extends EventEmitter {
         // D187: 前台派活（`async:false`）的 run 不会出现在结果 details 里，卡片得在开始这刻立。
         this.bgRuns.noteToolStart(String(ev.toolName ?? ""), ev.args, String(ev.toolCallId ?? ""));
         this.browserWatch.start(String(ev.toolCallId ?? ""));
+        this.toolClock.start(String(ev.toolCallId ?? ""));
         this.emitWs({
           type: "tool",
           phase: "start",
@@ -2091,18 +2077,20 @@ export class Session extends EventEmitter {
         break;
       }
       case "tool_execution_update": {
+        this.toolClock.executing(String(ev.toolCallId ?? ""));
         this.emitWs({
           type: "tool",
           phase: "update",
           sessionId: this.state.id,
           toolCallId: ev.toolCallId,
-          partial: contentText(ev.partialResult).slice(0, 8000),
+          partial: partialToolText(ev.partialResult),
         });
         break;
       }
       case "tool_execution_end": {
         this.closeQuestionnaire(String(ev.toolCallId ?? ""));
         this.browserWatch.end(String(ev.toolCallId ?? ""));
+        this.toolClock.end(String(ev.toolCallId ?? ""));
         const at = this.items.findIndex((it) => it.kind === "tool" && it.toolCallId === String(ev.toolCallId));
         const seen = at >= 0 ? (this.items[at] as ToolItem) : undefined;
         const resultDetails = (ev.result as any)?.details;
@@ -2125,30 +2113,13 @@ export class Session extends EventEmitter {
           String(ev.toolCallId ?? ""),
           Boolean(ev.isError),
         );
-        {
-          if (at >= 0) {
-            const prev = this.items[at] as ToolItem;
-            const next: ToolItem = {
-              ...prev,
-              status: ev.isError ? "error" : "ok",
-              isError: Boolean(ev.isError),
-              result: contentText(ev.result).slice(0, 20000),
-              durationMs: ev.durationMs,
-              ...(prev.name === "todo" ? { plan: this.plan } : {}),
-            };
-            this.items[at] = next;
-            this.emitWs({ type: "item.replace", sessionId: this.state.id, id: prev.id, item: next });
-          }
+        if (seen) {
+          const next = finishedToolItem(this.items[at] as ToolItem, ev as ToolEndEvent);
+          if (next.name === "todo") next.plan = this.plan;
+          this.items[at] = next;
+          this.emitWs({ type: "item.replace", sessionId: this.state.id, id: next.id, item: next });
         }
-        this.emitWs({
-          type: "tool",
-          phase: "end",
-          sessionId: this.state.id,
-          toolCallId: ev.toolCallId,
-          isError: Boolean(ev.isError),
-          result: contentText(ev.result).slice(0, 20000),
-          durationMs: ev.durationMs,
-        });
+        this.emitWs(toolEndFrame(this.state.id, ev as ToolEndEvent));
         break;
       }
       case "queue_update": {
@@ -2258,6 +2229,7 @@ export class Session extends EventEmitter {
         deadline: typeof req.timeout === "number" ? Date.now() + req.timeout : undefined,
       };
       this.approvals.set(id, approval);
+      this.toolClock.hold();
       this.state.approvals = this.approvals.size;
       this.emitWs(approvalAddFrame(this.state.id, approval));
       this.emit("approval", approval);
@@ -2395,6 +2367,7 @@ export class Session extends EventEmitter {
       }
     }
     this.approvals.delete(id);
+    if (!this.approvals.size) this.toolClock.resume();
     this.state.approvals = this.approvals.size;
     if (decision === "approve" || decision === "always") this.rpc?.uiRespond({ id, confirmed: true });
     else if (decision === "reject") this.rpc?.uiRespond({ id, confirmed: false });

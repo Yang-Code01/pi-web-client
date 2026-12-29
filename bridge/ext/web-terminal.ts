@@ -194,6 +194,14 @@ const termRun = {
     }
     const timeoutSec = Math.min(Math.max(Number(params?.timeoutSec) || 600, 1), 24 * 3600);
     const r = await waitFor(id, timeoutSec, signal, onUpdate);
+    // 标签是刚开出来的，查不到就只能是被关掉了：关标签会连命令一起停（#1183 进度条上的「停止」）。
+    if (!r.ok && r.reason === "not-found")
+      return textResult(`终端标签 ${id} 被关掉了（通常是用户点了停止或关闭），命令已经停止。要重跑先问用户。`, {
+        ok: false,
+        id,
+        running: false,
+        reason: r.reason,
+      });
     if (!r.ok)
       return textResult(`读结果失败：${r.text || r.reason}。命令可能还在跑，标签 id ${id}。`, {
         ok: false,

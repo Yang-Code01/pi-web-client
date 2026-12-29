@@ -2,6 +2,7 @@
  * 会话分享（#994）的桥端数据形状：文字卡片上的 `sessionShare`、当前分支快照、
  * 接收端 fork。页面 / 主界面只调用 index.ts 的三个端点，协议校验集中在这里。
  */
+import { isNarration } from "./narration.ts";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -123,8 +124,13 @@ function isPortablePart(value: unknown): value is PortablePart {
   return Boolean(value) && typeof value === "object";
 }
 
-function stripConnectionState(part: PortablePart): void {
-  if (part.type === "thinking") {
+function stripConnectionState(part: PortablePart & { thinking?: unknown; text?: unknown }): void {
+  if (isNarration(part)) {
+    // 签名一删就认不出这是正文了（见 narration.ts），先落成 text。
+    Object.assign(part, { type: "text", text: part.thinking });
+    delete part.thinking;
+    delete part.thinkingSignature;
+  } else if (part.type === "thinking") {
     delete part.thinkingSignature;
   } else if (part.type === "text") {
     delete part.textSignature;

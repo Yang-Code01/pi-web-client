@@ -240,6 +240,8 @@ import { weatherDockButton } from "./weather/dock.ts";
 import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
 import { markMediaBody, type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { mountRunningCommands } from "./running-commands-panel.ts";
+import { installViewerStepKeys } from "./viewer-step-keys.ts";
 import { mountHtmlFrame, releaseHtmlFrameLoad, settleHtmlFrameLoad, showHtmlFrameLoad } from "./viewer-html.ts";
 import { paintViewerHeader } from "./viewer-header.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
@@ -1674,6 +1676,13 @@ export class App {
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
+    mountRunningCommands(this.msgRouter, {
+      composer: () => this.els.composerHost,
+      currentId: () => this.currentId,
+      act: (run) => this.act(run),
+      send: (msg) => this.socket.send(msg),
+      showTerm: (id) => this.term.showAiTerm({ id }),
+    });
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
     this.msgRouter.add((msg) => this.e2e.handleMsg(msg) || handleSshFrame(msg) || this.modelSheet.handleMsg(msg));
     applyLang(this.prefs.lang);
@@ -2399,17 +2408,7 @@ export class App {
     });
 
     window.addEventListener("hashchange", () => this.routeFromHash());
-    // 预览的返回 / 前进（D63）：Alt+← / Alt+→ 顺手，但浏览器的默认后退要挡掉。
-    window.addEventListener(
-      "keydown",
-      (ev) => {
-        if (!this.viewer || !ev.altKey || ev.ctrlKey || ev.metaKey) return;
-        if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
-        ev.preventDefault();
-        this.goStep(ev.key === "ArrowLeft" ? -1 : 1);
-      },
-      true,
-    );
+    installViewerStepKeys({ isOpen: () => Boolean(this.viewer), step: (by) => this.goStep(by) });
     installPeerHandoff({
       hasNote: (id) => this.notes.some((n) => n.id === id),
       openNote: (id) => (this.openNotes(), this.notesSheet?.openNote(id)),

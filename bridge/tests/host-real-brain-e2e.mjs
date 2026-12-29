@@ -34,6 +34,8 @@ const STATE = path.join(TMP, "state");
 const ANSWERS = path.join(TMP, "answers.txt");
 const CWD = path.join(TMP, "work");
 fs.mkdirSync(CWD, { recursive: true });
+const TOKENS = path.join(TMP, "tokens");
+fs.mkdirSync(TOKENS);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -97,6 +99,7 @@ const host = spawn(process.execPath, [HOST], {
     PI_BIN: FAKE_PI,
     CHATTY_PI_ANSWERS: ANSWERS,
     CHATTY_PI_CONFIRM: "1",
+    CHATTY_PI_TOKEN_DIR: TOKENS,
     PI_HOST_OBSERVE_MS: "600",
     PI_WEB_OPEN: "0",
     PI_WEB_WHATS_NEW: "0",
@@ -152,6 +155,13 @@ async function connectWs(cookie) {
   };
   return { ws, seen, waitFor };
 }
+
+/** 拿会话里 pi 手上那把令牌敲壳认证接口（gh 壳走的就是它）；401 = 桥不认这个会话了。 */
+const loopbackStatus = async (sessionId) => {
+  const token = fs.readFileSync(path.join(TOKENS, sessionId), "utf8");
+  return (await post("/api/github/shim/context", { "content-type": "application/json", "x-pi-loopback": token }))
+    .status;
+};
 
 const answersSoFar = () => {
   try {
@@ -222,6 +232,7 @@ try {
   }, "会话在壳里跑起来（pid + turnActive）");
   const piPid = live.pid;
   assert.ok(piPid > 0, "shell 应该拿着 pi 的 pid");
+  assert.equal(await loopbackStatus(sessionId), 200, "换脑前令牌本来就该认");
 
   // 3. 换脑之前答掉那条审批，换脑之后它不能再问一遍
   const approval = await page.waitFor((m) => m.type === "approval.add" && m.approval?.id === "u-confirm", "审批到页面");
@@ -264,6 +275,8 @@ try {
   }, "新脑接管这个会话");
   assert.equal(afterSwap.pid, piPid, "会话的 pi pid 不能变");
   assert.equal(afterSwap.turnActive, true, "换脑之后这一轮还得算在跑");
+
+  assert.equal(await loopbackStatus(sessionId), 200, "换脑后活着的 pi 令牌仍要认（D650）");
 
   // 5. 换脑之后重连页面：那一轮还在，答过的审批不会再冒出来
   try {
@@ -330,6 +343,7 @@ try {
   }, "重拉的脑接管会话");
   assert.equal(adopted.pid, piPid, "重拉脑也不能换掉会话进程");
   assert.equal(adopted.turnActive, true, "重拉之后这一轮还要算在跑");
+  assert.equal(await loopbackStatus(sessionId), 200, "重拉的脑也要认这把令牌");
 
   // 6b. 重拉的脑同样是 adopt 接管：模型字段得重新问回来，不是从上一代脑继承来的。
   const page3 = await connectWs(cookie);
