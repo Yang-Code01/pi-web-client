@@ -1480,7 +1480,7 @@
       "count": 2
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 15
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 13
@@ -1489,10 +1489,10 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 46
+      "count": 41
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 8

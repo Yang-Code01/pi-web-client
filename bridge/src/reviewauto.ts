@@ -262,8 +262,8 @@ export interface AutoHost {
     fallback?: AutoModel;
     /** 前几轮判过的意见（D476）：拼进提示词，换一家模型时才不会把同一件事再提一遍。 */
     history?: ReviewHistoryItem[];
-    /** D477：这一条是同一轮的第二家（并行的两条评同一个 PR，不算重复开）。 */
-    twin?: boolean;
+    /** D477：第二家携带同轮主评审的 runId，便于按两家共同缺口补评。 */
+    twin?: string;
   }): Promise<{ runId: string; repo: string }>;
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
@@ -1658,7 +1658,7 @@ export class AutoRunner {
             model: twinModel,
             lang: state.config.lang,
             history: this.historyFor(state),
-            twin: true,
+            twin: out.runId,
             // 它自己卡住时换回主评审那一家（D519）。
             fallback: model,
           });

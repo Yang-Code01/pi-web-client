@@ -40,8 +40,9 @@ const PROTOCOL = `你是代码评审员。只按下面给的规则与文件清�
 输出协议（必须严格遵守）：
 - 最后**只输出一个 JSON 对象**，不要解释、不要寒暄；可以用一个 \`\`\`json 围栏包住。
 - 形状：
-  {"findings":[{"path":"相对路径","content":"一句话说清问题与影响","start_line":12,"end_line":14,"category":"bug|security|performance|maintainability|test|style|documentation|other","severity":"critical|high|medium|low","existing_code":"命中的原文片段（必须逐字来自文件）","suggestion_code":"可选的修改片段"}],"skipped":[{"path":"相对路径","reason":"为什么没评"}]}
-- 清单里的**每一个文件**都要交代：出现在 findings 里算 reviewed，没评的放 skipped 并写 reason，不许漏。
+  {"findings":[{"path":"相对路径","content":"一句话说清问题与影响","start_line":12,"end_line":14,"category":"bug|security|performance|maintainability|test|style|documentation|other","severity":"critical|high|medium|low","existing_code":"命中的原文片段（必须逐字来自文件）","suggestion_code":"可选的修改片段"}],"reviewed":["已评无问题的相对路径"],"skipped":[{"path":"相对路径","reason":"为什么没评"}]}
+- 清单里的**每一个文件**都要交代，路径逐字照抄：有问题写入 findings，已评无问题的路径写入 reviewed；确实未评的才放 skipped 并写 reason。
+- 例如只评 a.ts 和 b.ts 且都没发现问题，返回 {"findings":[],"reviewed":["a.ts","b.ts"],"skipped":[]}。不要用空数组代替已评文件清单。
 - 先看 diff（git --no-pager diff / git show）。只有光看 diff 判断不了时才读整个文件，**不要**在整个仓库里检索无关代码 —— 那些 token 不会让意见变准。
 - 定位必须指向改动的那几行；找不到确切行就给 start_line: 0，不要编行号。
 - 只报真问题：没有缺陷就别硬凑，findings 允许是空数组。
