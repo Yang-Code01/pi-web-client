@@ -51,6 +51,10 @@ const appendUser = (text) => {
     /* 记不下来不影响这一轮 */
   }
 };
+// D650：测试要拿这个进程手里的 loopback 令牌，换脑后验它还认不认。
+if (process.env.CHATTY_PI_TOKEN_DIR && process.env.PI_WEB_LOOPBACK_TOKEN) {
+  fs.writeFileSync(path.join(process.env.CHATTY_PI_TOKEN_DIR, SESSION_ID), process.env.PI_WEB_LOOPBACK_TOKEN);
+}
 let buf = "";
 let timer = null;
 let tick = 0;
