@@ -22,7 +22,7 @@ export function stRow(
   controls: HTMLElement | HTMLElement[],
   tag: "div" | "label" = "div",
 ): HTMLElement {
-  const line = el(tag, "settings-row");
+  const line = el(tag, desc ? "settings-row" : "settings-row no-hint");
   const label = el("span", "settings-label");
   label.append(el("span", "settings-name", name));
   const ctl = el("span", "settings-ctl");
@@ -30,6 +30,18 @@ export function stRow(
   line.append(label, ctl);
   if (desc) line.append(el("span", "settings-hint", desc));
   return line;
+}
+
+/** 设置行（`settings-row`）：左名字 + 右控件；默认不带 hint 占位，`hint` 为真时留给 `.settings-hint` 一行。 */
+export function stFieldRow(label: string, input: HTMLElement, hint = false): HTMLElement {
+  const row = el("label", hint ? "settings-row" : "settings-row no-hint");
+  row.append(el("span", "settings-label", label), input);
+  return row;
+}
+
+/** 带 `.settings-hint` 说明占位的设置行。 */
+export function stHintRow(label: string, input: HTMLElement): HTMLElement {
+  return stFieldRow(label, input, true);
 }
 
 /** 统计卡一排。 */

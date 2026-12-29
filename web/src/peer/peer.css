@@ -642,7 +642,7 @@ body.embedded .brand .nm {
   border-radius: 8px;
 }
 /* 气泡 + 头像 + 「⋯」得挤在一行：78% 的上限在窄版里让出按钮那一列（22px 按钮 + 8px 间距）。 */
-.stream:not(.picking) .msg:has(> .msg-more) .b {
+.stream:not(.picking) .msg.has-more .b {
   max-width: calc(78% - 30px);
 }
 .msg-more.icon-btn svg {
@@ -2239,7 +2239,7 @@ body.embedded .brand .nm {
   }
   /* 窄版特意放宽到 84%，带「⋯」的那行也得跟着放宽：上面那条 78% 的规则特异度更高，
      不在这里补一条的话，窄弹框里气泡会突然窄回 calc(78% - 30px)（评审 #854-14）。 */
-  .stream:not(.picking) .msg:has(> .msg-more) .b {
+  .stream:not(.picking) .msg.has-more .b {
     max-width: calc(84% - 30px);
   }
 }

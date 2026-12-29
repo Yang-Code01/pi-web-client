@@ -8,7 +8,8 @@
  * 两类规则：
  *  - **结构规则**（零容忍）：色值只能写在两个 token 文件；玻璃必须配 backdrop-filter；
  *    不许自写缓动曲线；`content:` 里不许 emoji；挪窗的顶栏不许出手形 / `move` 光标，
- *    也不许加 hover 提示（D544，清单在 `DRAG_HEAD_SELECTORS`）。这些没有基线，违规即失败。
+ *    也不许加 hover 提示（D544，清单在 `DRAG_HEAD_SELECTORS`）；CSS 选择器里不许用 `:has()`
+ *    （V8 会在 DOM 每次变动时对含 `:has` 的祖先整棵重算样式，流式输出时会卡死主线程）。这些没有基线，违规即失败。
  *  - **刻度规则**（棘轮）：圆角 / 字号 / 阴影 / 时长必须是刻度上的值。存量登记在
  *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
  *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
@@ -222,11 +223,24 @@ const SHADOW_EXEMPT = [/^\d+(?:\.\d+)?px 0 var\(--mac-traffic-/];
 
 for (const abs of FILES) {
   const rel = path.relative(SRC, abs).replaceAll(path.sep, "/");
-  // 整份豁免的文件连结构规则也不查：见文件头的 FULL_EXEMPT（§11 的登记表里有理由）。
-  if (FULL_EXEMPT.has(rel)) continue;
   const raw = fs.readFileSync(abs, "utf8");
   const text = stripComments(raw);
   const lineOf = lineIndex(text);
+
+  // ---- 结构规则 8：选择器里不许用 `:has()`（零容忍，整份豁免的文件也查）
+  // 浏览器为了算出「谁包含匹配的子元素」，DOM 每动一下都要把带 `:has` 的祖先整棵子树
+  // 重新算样式；流式输出 / 终端回放这种高频 DOM 更新下会把主线程吃满（整页「此页面没有响应」）。
+  // 改成在 JS 里按状态挂类（`has-…`），选择器只认类。
+  {
+    const HAS = /:has\s*\(/g;
+    let hm;
+    while ((hm = HAS.exec(text))) {
+      add("css-has", rel, lineOf(hm.index), "CSS 选择器用了 :has()（改成 JS 挂 has-… 类，见 docs/UI-STYLE.md §7）");
+    }
+  }
+
+  // 整份豁免的文件连结构规则也不查（上面 `:has()` 除外）：见文件头的 FULL_EXEMPT（§11 的登记表里有理由）。
+  if (FULL_EXEMPT.has(rel)) continue;
   const isTokenFile = TOKEN_FILES.has(rel);
   // ---- 结构规则 1：裸色值只在两个 token 文件里（下面按声明逐条判，自定义属性算局部 token）
   const checkColors = !isTokenFile && rel !== SHEET_FILE;
@@ -468,6 +482,7 @@ export const RULES = {
   "hover-motion": { label: "hover 改形体", ratchet: true },
   "self-ref": { label: "自引用兜底", ratchet: false },
   "drag-hand": { label: "拖顶栏出手", ratchet: false },
+  "css-has": { label: ":has() 选择器", ratchet: false },
 };
 
 /**

@@ -601,6 +601,7 @@ export class StageView {
 
   /** 名字行里的就地输入框：只在 renameId 指向本卡时存在；重画期间原地复用不丢焦点，退出时拆掉。 */
   private syncRenameInput(t: ThumbEls, s: SessionState, editing: boolean): void {
+    t.name.classList.toggle("renaming", editing);
     if (!editing) {
       if (t.input) {
         t.input.remove();

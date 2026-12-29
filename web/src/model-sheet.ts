@@ -359,7 +359,7 @@ export class ModelSheet {
     };
 
     const kvRow = (name: string, key: string, value: string): HTMLElement => {
-      const row = el("div", "settings-row");
+      const row = el("div", "settings-row no-hint");
       const label = el("span", "settings-label");
       label.append(el("span", "settings-name", name), el("code", "settings-key", key));
       row.append(label, el("span", "pm-kv", value));

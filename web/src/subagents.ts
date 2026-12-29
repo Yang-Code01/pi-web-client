@@ -359,7 +359,7 @@ export function paintSubagentsBasics(host: SubagentsBasicsHost, page: SubagentsP
   const editor: SubagentsEditor = { locked, mark };
 
   const row = (box: HTMLElement, label: string, control: HTMLElement, hint?: string): void => {
-    const line = el("label", "settings-row");
+    const line = el("label", hint ? "settings-row" : "settings-row no-hint");
     line.append(el("span", "settings-label", label), control);
     if (hint) line.append(el("span", "settings-hint", hint));
     box.append(line);

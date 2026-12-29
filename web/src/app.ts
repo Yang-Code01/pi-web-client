@@ -64,6 +64,8 @@ import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
 import { paintNotesBadge, parseNotesFrame } from "./notes-badge.ts";
 import { paintReclaimBanner } from "./session-reclaim-banner.ts";
+import { installViewShapeSync } from "./view-shape.ts";
+import { syncSideToggles } from "./side-toggle.ts";
 import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { handleSshFrame } from "./ssh-dialog.ts";
@@ -237,9 +239,9 @@ import { AskDock, type AskDockHost } from "./ask-dock.ts";
 import { weatherDockButton } from "./weather/dock.ts";
 import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
+import { markMediaBody, type Viewer, type ViewerPane } from "./viewer-state.ts";
 import { mountRunningCommands } from "./running-commands-panel.ts";
 import { installViewerStepKeys } from "./viewer-step-keys.ts";
-import { type Viewer, type ViewerPane } from "./viewer-state.ts";
 import { mountHtmlFrame, releaseHtmlFrameLoad, settleHtmlFrameLoad, showHtmlFrameLoad } from "./viewer-html.ts";
 import { paintViewerHeader } from "./viewer-header.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
@@ -1687,6 +1689,7 @@ export class App {
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
     this.build();
+    installViewShapeSync(this.els.topbar, this.els.chatPane, this.els.composerHost, this.els.queueInner);
     this.wire();
     // A pending question card in the transcript jumps to the composer panel; the card itself has
     // no reference to the app and must not gain one.
@@ -1914,7 +1917,7 @@ export class App {
     reclaim.append(this.sessionReclaimTextEl, reclaimAction, reclaimClose);
     this.sessionReclaimEl = reclaim;
     // #484：旧会话读历史时的「已交给新会话」横幅。跟 reclaim 同一个形状：平时 hidden，
-    // 模板多一行只在它露出来时才切（`.chat-pane:has()` 那两条规则），不靠固定 grid 行号。
+    // 模板多一行只在它露出来时才切（`.chat-pane.has-*` 那几条规则），不靠固定 grid 行号。
     const handoffBanner = el("div", "handoff-banner");
     handoffBanner.hidden = true;
     this.handoffBannerText = el("span", "handoff-banner-text");
@@ -5464,8 +5467,7 @@ export class App {
     this.paintHandoffBanner();
 
     this.paintHotChip();
-    setToggle(collapseLeft, this.collapsed.sessions, tr("会话列表"));
-    setToggle(collapseRight, this.collapsed.queue, tr("待办队列"));
+    syncSideToggles(collapseLeft, collapseRight, this.collapsed);
     collapseRight.classList.toggle(
       "alert",
       this.collapsed.queue && (this.approvals.length > 0 || this.asks.length > 0),
@@ -7395,7 +7397,7 @@ export class App {
   }
 
   private mediaFallback(body: HTMLElement, info: PreviewInfo, url: string): void {
-    body.classList.remove("media");
+    body.classList.remove("media", "audio");
     const msg =
       info.kind === "audio"
         ? tr("这个音频浏览器放不了（格式或编码不支持），用本机程序打开")
@@ -7811,7 +7813,7 @@ export class App {
         this.mediaFallback(body, info, url);
       };
       media.src = url;
-      body.classList.add("media");
+      markMediaBody(body, info.kind);
       body.append(media);
       return;
     }
@@ -8707,7 +8709,7 @@ export class App {
     this.closeSkillPalette();
     this.imageBadge = null;
     if (!this.currentId) {
-      // 没开会话时的空状态：整块居中（styles.css 用 `:has(> .composer > .chat-empty)` 把
+      // 没开会话时的空状态：整块居中（styles.css 用 `.chat-pane.has-empty` 把
       // 中栏从「滚动区 + 贴底输入框」改成一块空白），别让提示贴着底边像界面坏了。
       const box = el("div", "chat-empty");
       // D374：停在一个**选中的工作区**里时，标题认领它 —— 但只能说真话：组里一颗会话都没有
@@ -10301,6 +10303,7 @@ export class App {
       line.append(labelEl);
       if (onlyGlobal) {
         line.classList.add("only-global");
+        line.classList.toggle("no-hint", !f.hint);
         line.append(el("span", "settings-src", tr("仅全局")));
         if (f.hint) line.append(el("span", "settings-hint", f.hint));
         host.append(line);
@@ -10399,6 +10402,7 @@ export class App {
       line.append(input, sourceChip(row));
       const hint = hintFor(f, row);
       if (hint) line.append(el("span", "settings-hint", hint));
+      line.classList.toggle("no-hint", !hint);
       host.append(line);
     }
     closeGroup();
@@ -14598,14 +14602,6 @@ export class App {
         btn.append(el("span", "pip", String(this.approvals.length + this.asks.length)));
     }
   }
-}
-
-function setToggle(btn: HTMLElement, collapsed: boolean, label: string): void {
-  // 一颗「带侧栏的窗口」：右栏那颗由 CSS 镜像（`.side-toggle[data-side="right"] .ico`），
-  // 于是两边各指着自己要收的那一侧。折叠与否看 aria-pressed 与 title，不再靠箭头翻方向。
-  if (!btn.firstElementChild) btn.append(icon("sidebar", { size: 15 }));
-  btn.title = collapsed ? tr("展开{p1}", { p1: label }) : tr("收起{p1}", { p1: label });
-  btn.setAttribute("aria-pressed", String(collapsed));
 }
 
 function readFlag(key: string): boolean {

@@ -30,14 +30,15 @@ body > :is(.st-back, .sheet-back) > .st-console {
    否则它里面任何 `calc(var(--vh1) * N)` 都会被 `:root` 那份「除过缩放」的值拖累（D123 那一族坑）。
 
    判据必须**窄到宿主本身**（`.st-back` / `.sheet-back` 这类外壳，且控制台是它的直接子级）：
-   写成 `body > :has(.st-console)` 时，任何「肚子里装着控制台」的 body 子节点都会被重置 —— 包括
-   测试里那张假 `#app`（`web/tests/handoff-sheet-browser.mjs` 第 3 段就是拿它当反证的：字号 150%
-   下弹层当场顶出窗口）。宿主不在 body 下的（例如测试里显式 `mount(app)`）走不到这条，那时
-   `--vh1` 本来就该是除过缩放的那一份。
+   `st-host` 类由 `overlayHost()`（`modal.ts`）在宿主装控制台时亲手挂上，只挂在带直接子级
+   `.st-console` 的 `.st-back` / `.sheet-back` 外壳上，不靠 `:has()` 让样式引擎每次 DOM 变动
+   都重算整棵宿主子树。测试里那张假 `#app`（`web/tests/handoff-sheet-browser.mjs` 第 3 段就是拿它当
+   反证的：字号 150% 下弹层当场顶出窗口）没有这个类，不会被误重置。宿主不在 body 下的（例如测试里
+   显式 `mount(app)`）走不到这条，那时 `--vh1` 本来就该是除过缩放的那一份。
    **反过来说：把 `.st-console` 塞进 `#app` 是不受支持的挂法** —— 它按**面板自己的宽度**读
    `data-st-*` 折叠档位（D457），而在 `#app` 里可用宽度又被字号除了一遍，两套判据会打架。要挂控制台就走
    `overlayHost()` / `overlay()`（`modal.ts`），别自己 `append`。 */
-body > :is(.st-back, .sheet-back):has(> .st-console) {
+body > :is(.st-back, .sheet-back).st-host {
   --vh1: 1vh;
   --vw1: 1vw;
 }
@@ -1292,7 +1293,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 }
 
 /* 没有说明的行：名字跟控件垂直居中，不贴顶。 */
-.st-console.settings-sheet .settings-row:not(:has(> .settings-hint)) > .settings-label {
+.st-console.settings-sheet .settings-row.no-hint > .settings-label {
   grid-row: 1 / span 2;
   align-self: center;
 }

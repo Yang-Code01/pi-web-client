@@ -66,6 +66,8 @@ export class FailLedgerUi {
 
   /** 已经排了一次「下一拍再算 CTA」：一批失败连着来时只算一次。 */
   private failCtaQueued = false;
+  /** 当前收留 ⚡ 按钮的宿主（用来在挪窝 / 隐藏时摘掉 `has-fail-cta`）。 */
+  private failCtaHost: HTMLElement | null = null;
 
   /** 点开 CTA 的那张小卡（两个举动：记进账本 / 发到会话复盘）。 */
   private failMenu: HTMLElement | null = null;
@@ -243,6 +245,7 @@ export class FailLedgerUi {
     if (btn.hidden) {
       // 没东西可总结：别在条里占着位子（接管条会为它留着换行的空当）。
       btn.classList.remove("inline", "stacked");
+      this.setFailCtaHost(null);
       return;
     }
     const kids = ([...host.children] as HTMLElement[]).slice(0, [...host.children].indexOf(row));
@@ -265,9 +268,17 @@ export class FailLedgerUi {
       else target.append(btn);
     }
     // inline = 不再浮着；stacked = 卡片里自成一脚。两个类都由容器决定，见 failures.ts 的 CTA_HOSTS。
-    // 条自己的版式（接管条要换行）用 CSS `:has(> .fail-cta)`,不再额外挂类。
+    // 条自己的版式（接管条要换行）看宿主上的 `has-fail-cta`（这里夹带维护，不用 CSS `:has()`）。
     btn.classList.toggle("inline", where.kind !== "float");
     btn.classList.toggle("stacked", where.kind === "card");
+    this.setFailCtaHost(target);
+  }
+
+  private setFailCtaHost(next: HTMLElement | null): void {
+    if (this.failCtaHost === next) return;
+    this.failCtaHost?.classList.remove("has-fail-cta");
+    next?.classList.add("has-fail-cta");
+    this.failCtaHost = next;
   }
 
   failButton(): HTMLButtonElement {

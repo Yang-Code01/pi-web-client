@@ -225,7 +225,7 @@ export function prepareWindowZoom(root: HTMLElement, opts?: { enter?: SurfaceOpt
     return;
   }
 
-  // 拖过位置的窗（D536）打开在记住的位置上，保持 :has(> .win-moved.win-enter) 的原地淡入，
+  // 拖过位置的窗（D536）打开在记住的位置上，保持 `.win-moved.win-enter` 的原地淡入，
   // 不能被源点规则压过；残留变量要在下一次打开时退回去。
   if (panel.classList.contains("win-moved")) {
     clearWindowZoom(root);

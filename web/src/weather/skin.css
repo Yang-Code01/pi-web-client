@@ -558,7 +558,7 @@ html[data-ui="mac"] [data-mac-surface="window"] > .sheet.wx-window {
 
 /* 空栏时把按钮钉到栏底：只有这条空态才匹配（有问卷 / 审批时按钮根本不在）。中间那行 1fr
    把「没有等你的事。」留在页签下面，按钮落到整栏最底部 —— 页签本身仍在第一行。 */
-.queue:has(> .wx-dock-btn) {
+.queue.has-wx-dock {
   min-height: 100%;
   grid-template-rows: auto 1fr auto;
 }

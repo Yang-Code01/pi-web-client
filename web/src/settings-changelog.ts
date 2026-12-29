@@ -98,7 +98,7 @@ export class ChangelogPage {
 
     const prefix: Node[] = [back, seg, close];
     if (current === "changelog") {
-      const page = el("div", "cl-page");
+      const page = el("div", "cl-page has-markdown");
       const body = el("div", "cl-markdown");
       body.append(el("div", "empty", tr("读取中…")));
       page.append(
@@ -145,7 +145,7 @@ export class ChangelogPage {
         const log: SelfLog | undefined = out.log;
         if (!log || !log.batches.length) {
           // 桥不认（旧版）或检出里没有 CHANGELOG.md：退回 markdown，这一页不能空着。
-          const page = el("div", "cl-page");
+          const page = el("div", "cl-page has-markdown");
           const body = el("div", "cl-markdown");
           body.append(
             renderMarkdown(out.text || tr("（这个检出里还没有 CHANGELOG.md）"), {

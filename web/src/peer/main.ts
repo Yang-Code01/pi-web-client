@@ -2691,7 +2691,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   // #994：这张分享卡的文件消息由卡片认领，不再单独画一个文件气泡。
   if (e.kind === "file" && claimedByShare(e.id, S.msgs)) return h("div", "share-file-claimed");
   const share = shareCardOf(e);
-  const msg = h("div", `msg${mine ? " mine" : ""}${e.announce ? " announce" : ""}`);
+  const msg = h("div", `msg${mine ? " mine" : ""}${e.announce ? " announce" : ""}${ro ? "" : " has-more"}`);
   msg.dataset.id = e.id;
   const who = nameOf(e.from.nodeId, e.from.nickname);
   msg.append(avatar(who, e.from.nodeId));

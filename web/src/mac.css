@@ -614,9 +614,9 @@ html[data-ui="mac"] [data-mac-surface="window"].win-flip-prep > :first-child {
   animation: none !important;
 }
 /* 拖过顶栏的窗（D536）打开在记住的位置上，这时再播「从顶上下落 / 从边上推进」就自相矛盾了 ——
-   换成就地淡入。`:has()` 的特定性与参数同分，加起来压过上面那几条 `[data-mac-enter]`；
+   换成就地淡入。放在上面那几条 `[data-mac-enter]` 之后，选择器同分但更靠后，压得过它们；
    `none` 那条带 `!important`，仍然是它赢（那本来就是「不要动画」）。 */
-html[data-ui="mac"] [data-mac-surface="window"]:has(> .win-moved.win-enter) > :first-child {
+html[data-ui="mac"] [data-mac-surface="window"] > .win-moved.win-enter {
   animation: win-fade-in 240ms var(--mac-ease) backwards;
 }
 /* 贴边的窗：预览右栏 / 终端 / GitHub 面板。材质在面板自己身上，圆角与底由各面自己定 ——

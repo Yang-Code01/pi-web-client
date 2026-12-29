@@ -187,7 +187,7 @@ class GitSettingsPanel {
     );
     const org = this.input(this.draft.org, tr("组织名（如 pi-skills）"));
     org.oninput = () => (this.draft.org = org.value.trim());
-    const orgRow = el("label", "settings-row");
+    const orgRow = el("label", "settings-row no-hint");
     orgRow.append(el("span", "settings-label", tr("固定组织")), org);
     wrap.append(
       orgRow,

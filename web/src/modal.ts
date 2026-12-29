@@ -209,6 +209,10 @@ export function alertOnTop(): HTMLElement | null {
  */
 export function overlayHost(root: HTMLElement): HTMLElement {
   const isConsole = root.matches(".st-console") || Boolean(root.querySelector(":scope > .st-console"));
+  // settings-console.css 要按 `body > :is(.st-back, .sheet-back).st-host` 把 `--vh1/--vw1` 复位成 1:1；
+  // 类在这里挂，别让选择器用 `:has()` 去猜（宿主一动就整棵子树重算）。
+  if (root.matches(".st-back, .sheet-back"))
+    root.classList.toggle("st-host", Boolean(root.querySelector(":scope > .st-console")));
   return isConsole ? document.body : (document.getElementById("app") ?? document.body);
 }
 

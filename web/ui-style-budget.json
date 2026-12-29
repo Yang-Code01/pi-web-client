@@ -14,6 +14,7 @@
     "font-weight": 0,
     "hover-motion": 0,
     "self-ref": 0,
-    "drag-hand": 0
+    "drag-hand": 0,
+    "css-has": 0
   }
 }
