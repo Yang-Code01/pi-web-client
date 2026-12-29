@@ -2,6 +2,7 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   catalogCachePath,
   credentialCacheKey,
@@ -13,6 +14,7 @@ import {
   type CatalogModel,
   type CatalogProvider,
 } from "./github-native-catalog-core.mjs";
+import { requireInSubagents, type SessionKeys } from "./require-in-subagents.mjs";
 
 // pi supplies the SDK at extension load time. Never persist request headers or credentials.
 export type Provider = CatalogProvider;
@@ -28,7 +30,11 @@ interface Registry {
   refresh(options: { providers: string[]; allowNetwork: boolean; signal: AbortSignal }): Promise<unknown>;
 }
 interface ExtensionAPI {
-  on(event: "session_start", listener: (event: unknown, ctx: { modelRegistry: Registry }) => Promise<void>): void;
+  on(
+    event: "session_start",
+    listener: (event: unknown, ctx: { modelRegistry: Registry; sessionManager: SessionKeys }) => Promise<void>,
+  ): void;
+  on(event: "session_shutdown", listener: () => void): void;
   registerProvider(provider: Provider): void;
 }
 
@@ -46,7 +52,11 @@ export default function install(pi: ExtensionAPI) {
     if (credentialCacheKey(credential) !== active.key) return original(fallback(), credential);
     return original(models, { ...credential!, availableModelIds: active.models.map((m) => m.id) });
   }
+  let release: (() => void) | undefined;
+  pi.on("session_shutdown", () => release?.());
   pi.on("session_start", async (_, ctx) => {
+    release?.();
+    release = await requireInSubagents(ctx.sessionManager, "pi-web-copilot-catalog", fileURLToPath(import.meta.url));
     await ctx.modelRegistry
       .refresh({ providers: [native.id], allowNetwork: true, signal: AbortSignal.timeout(5500) })
       .catch(() => undefined);
