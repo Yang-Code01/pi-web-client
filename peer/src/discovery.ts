@@ -43,7 +43,9 @@ function normUpdates(raw: unknown): AnnounceUpdates | null {
  * 三处都读它，否则加一个能力漏改一处，同一台机器从两条路报出去的能力集就不一样了（评审 #847）。
  */
 export const CALL_CAPABILITY = "call-v1";
-export const PEER_CAPABILITIES = [MIXED_CAPABILITY, EDIT_CAPABILITY, CALL_CAPABILITY];
+/** 能帮别人回连测入站（`reach.ts`）。 */
+export const PROBE_CAPABILITY = "probe-back-v1";
+export const PEER_CAPABILITIES = [MIXED_CAPABILITY, EDIT_CAPABILITY, CALL_CAPABILITY, PROBE_CAPABILITY];
 
 const SUPPORTED_CAPABILITIES = new Set(PEER_CAPABILITIES);
 

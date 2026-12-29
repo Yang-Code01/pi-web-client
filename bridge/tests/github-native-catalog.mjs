@@ -21,7 +21,7 @@ function provider() {
   let result;
   install({
     on(event) {
-      assert.equal(event, "session_start");
+      assert.match(event, /^session_(start|shutdown)$/);
     },
     registerProvider(p) {
       result = p;

@@ -18,6 +18,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 const { LearningAgent, NO_WORKSPACE } = await import("../src/learning/agent.ts");
+const { nativeCatalogPath } = await import("../src/pi.ts");
 
 /** 假子进程：照 `RpcChild` 的接口来（event / request / kill / alive）。 */
 function fakeChild() {
@@ -287,6 +288,7 @@ test("工具面与写入线（#893）：只声明五个工具、只加载写入�
   assert.equal(at("--tools"), "read,grep,find,ls,write", "工具面就是这五个（不给 bash / codemode）");
   assert.ok(spawns[0].args.includes("--no-extensions"), "别把网页会话那些扩展带进学习台");
   assert.equal(at("--extension"), "/state/ext/learning-guard.ts", "写入线扩展要在 -e 里");
+  assert.ok(spawns[0].args.includes(nativeCatalogPath()), "Copilot direct 凭据靠它换端点，缺了就 401");
   assert.equal(spawns[0].cwd, path.dirname(files), "cwd 是这个学习台自己的目录（相对路径就落在这儿）");
   assert.equal(spawns[0].env?.PI_LEARNING_FILES, files, "扩展靠这个环境变量知道唯一可写根");
 

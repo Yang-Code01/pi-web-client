@@ -294,6 +294,7 @@ import { handleSshFrame } from "./ssh-ws.ts";
 import { registerAllMcpEndpoints, serveAllMcpEndpoints } from "./mcp-endpoints.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
 import { handlePeerStickersRoute } from "./peer-stickers.ts";
+import { handlePeerMiscRoutes } from "./peer-misc-routes.ts";
 import { LearningStore } from "./learning/store.ts";
 import { handleLearningRoute } from "./learning/http.ts";
 import { handlePeerCallRequest } from "./peer-call-routes.ts";
@@ -1347,22 +1348,8 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    if (url.pathname === "/api/peer/typing" && req.method === "POST") {
-      const body = await readBody(req).catch(() => ({}));
-      try {
-        return json(res, 200, await peer.typing(String(body?.peer ?? "")));
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
-    // P4：页面心跳（away 由 peer 按最后一次活动推）。
-    if (url.pathname === "/api/peer/presence" && req.method === "POST") {
-      try {
-        return json(res, 200, await peer.presence());
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
+    // 输入中 / 心跳 / 入站自检：peer-misc-routes.ts（给 size-budget 腾地方）。
+    if (await handlePeerMiscRoutes({ url, req, res, peer, publicReq, readBody })) return;
     if (url.pathname === "/api/peer/contacts" && req.method === "GET") {
       try {
         return json(res, 200, await peer.contacts());
@@ -1615,9 +1602,9 @@ async function main(): Promise<void> {
           return json(res, upstream.status, { error: "取不到这个文件" });
         }
         // CSP / nosniff 由 streamPeerFile 跟着透传：内网通的文件里网页要在沙箱里渲染（D302）。
-        return streamPeerFile(res, upstream, { "cache-control": "private, max-age=60" }, (err) =>
-          log(`peer 文件流中断：${err.message}`),
-        );
+        return streamPeerFile(res, upstream, { "cache-control": "private, max-age=60" }, (err) => {
+          if (!ctrl.signal.aborted) log(`peer 文件流中断：${err.message}`);
+        });
       } catch (err) {
         // 客户端先断了（ctrl 已 abort），这条错误没人收；再写就是往 destroyed socket 上写。
         if (res.destroyed || res.writableEnded) return;

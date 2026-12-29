@@ -7109,7 +7109,7 @@ Esc 之后 dialog: 0
 
 ## D370 网页里未决定的项目默认按信任处理：spawn 时补 `--approve`，新用户不再静默丢掉 `.pi` 配置（#21 续，2026-11-21）
 
-> **被 D644 取代的部分（2026-12-29）：** 判定语义整体不再成立——网页里的 pi 一律自动信任（`effective` 恒 `true`，所有能带 `--approve` 的 pi 子进程一律带，不再看 `trust.json` / `defaultProjectTrust`，也不改写它）；`trustInfo` 其余字段与项目信任页保留。见 **D644**。
+> **被 D648 取代的部分（2026-12-29）：** 判定语义整体不再成立——网页里的 pi 一律自动信任（`effective` 恒 `true`，所有能带 `--approve` 的 pi 子进程一律带，不再看 `trust.json` / `defaultProjectTrust`，也不改写它）；`trustInfo` 其余字段与项目信任页保留。见 **D648**。
 
 **背景。** pi 的默认值是 `defaultProjectTrust: "ask"`（[chunk-62VOPMLK.js:43]），终端里第一次进入带 `.pi` 资源的目录会弹一次「是否信任」。桥走 `--mode rpc`，没有这个提示通道，所以网页以前把 `ask` 读成 `never`：目录没在 `~/.pi/agent/trust.json` 里保存过决定，`.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions|skills|prompts|themes`、`SYSTEM.md` 就全部静默不加载，用户也看不到任何解释。`AGENTS.md` / `CLAUDE.md` 本来就不受信任门管。用户的原话是「改这个没有用，新用户，咋办？」—— 只在机器上把全局默认改成 `always` 解决不了别人的新环境。
 
@@ -12526,14 +12526,42 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** 新增 `probes/attendance-leave-form.mjs`（静态服务 `web/dist` + 假 API + 真 Chromium，自动端口）：1600 → 480px 逐档视口与字号 150% 量请假表单，每个控件须留在自己 `.at-field` 内、`.at-grid` 与 `.at-card` 不横向溢出，开始 / 结束同时保留日期框和钟点下拉；加班表单顺带量三档。改前用 `LEAVE_CSS` 把旧样式压回去时探针在 1600/1440/1280/1120/1024 档报红（「开始」的钟点越出字段 66px、卡片右沿 39px），改后 `ALL OK`（1600 档两列 407px）。
 
-## D644 网页里 pi 一律自动信任项目：不再看 `trust.json` / `defaultProjectTrust`，`--approve` 落点理顺（#1172，2026-12-29）
+## D644 内网通预览视频点进度条卡住：媒体 / Range 响应不再留在 keep-alive 上，壳转发也接住浏览器中途断开（用户报障 2026-12-29）
+
+**问题。** 内网通里预览 `TwoCats_50s_v1.mp4`（20 MB / 50 s），播放在 0:42 处用鼠标点进度条后视频卡住（截图：播放态、进度 0:42 / 0:50、缓冲只到约 90%）。同一个时间点的桥日志里有一条 `peer 文件流中断：terminated`。
+
+**查到的机制。** ① 媒体元素读一段时间就会停（缓冲够了），而 peer 的 `/files` 响应在 Windows 上会把整段字节很快写进内核缓冲并「写完」，连接回落成 keep-alive；`server.keepAliveTimeout`（默认 5 s）到期时 Node 直接销毁 socket，脑里 undici 的 fetch body 还没读完就报 `TypeError: terminated`（cause `UND_ERR_SOCKET` / `other side closed`）；`streamPeerFile` 的 error 处理随即 `res.destroy()`，浏览器那段 Range 少了一截就停在 0:42。把 peer 的 `keepAliveTimeout` 临时调到 500 ms 可以把复现从「偶尔」提到「2–3 次必现」；这类响应改成 `Connection: close` 后同一套压力脚本 8/8 次干净。② 壳的 `BrainProxy.forward` 转发普通 HTTP 只 `r.pipe(res)`、没接 `res` 的 close：浏览器关预览 / 拖进度条取消上一段 Range 后，脑的 `/api/peer/file` 永远收不到 `res` close，上游对 peer 的 fetch 与读流 paused 在那儿不退（实测每次取消留一条 ESTABLISHED 到 peer）。
+
+**决定。**
+- peer 的 `sendFile`：`video/*`、`audio/*`、`application/pdf` 或带 `Range` 的请求，200/206 响应加 `connection: close`；图片等小响应保持 keep-alive。`/files` 与 `/fs/raw` 共用这一份。
+- 桥的 `streamPeerFile` 只把上游的 `connection: close` 照抄（hop-by-hop 不泛指透传）；主界面 `/raw/...` 的媒体 / PDF / Range 响应同样走 `connection: close`（`bridge/src/preview.ts`，谓词与读流收尾抽成 `closesAfterResponse` / `pipeFileRange`），并在 `res` 关闭时销毁读流。**只改了 `peer` 的 `/files`、`/fs/raw` 与桥的 `/raw` 这三条文件流出口**；`/api/sheet/pdf` / `/api/slides/pdf` 两条 PDF 内联流没改（没有证据表明 PDF 查看器会停在缓冲中间，不顺手扩面）。
+- 壳转发 `BrainProxy.forward` 接住断开：`res` 非正常 close / `res` error / `req` 未收完就 close / `req` error 时销毁上游 `up`；`up` 的响应流出错时销毁浏览器响应，已经回过头的流不再往里补写一段 JSON 错误。
+- 脑端 `peer.fileStream` 被客户端取消（`ctrl.signal.aborted`）不再以「peer 文件流中断」记日志；上游真的断才记（只看 `ctrl.signal.aborted`：极少数「上游真断刚好撞上用户取消」也会被吞，接受）。
+
+**代价 / 可改。** 媒体 / PDF / 带 Range 的响应每次新开一条 TCP 连接（不走 keep-alive），缩略图与普通小文件照旧复用；主界面 `/raw` 与内网通 `/files` 都套这一条。只治「慢读被 keepAliveTimeout 硬关」，浏览器取消导致的断流仍会在脑端真的中止上游（这是要的）。
+
+**验证。** **已入库的回归网：** `node bridge/tests/host-proxy-unit.mjs`（正常响应原样转 + 浏览器半路断 → 脑收到 res close；改前这条红）、`node --test peer/test/file-range.test.ts`（`sendFile` 连接头：媒体 / PDF / Range → close，图片不带）、`node bridge/tests/media-raw.mjs`（`/raw` 媒体 / Range 响应 `connection: close`，html 不带）、`node probes/peer-video-seek.mjs <端口>` 全绿（Range + `connection: close`）。**「点进度条卡住」本身没有入库的端到端回归：** 用真 `TwoCats_50s_v1.mp4` 的慢读 / 回拖差分是临时脚本（不随仓库提交）——临时把 `keepAliveTimeout` 调到 500 ms 时改前 2–3 轮必现 `terminated cause=other side closed`，改后 4 轮 trigger + 2 轮 20 次随机 seek 零 `文件流中断`、seek 全部继续播；这个复现依赖 Windows 回环缓冲与 undici 时序，没做成稳定可复跑的用例。`npm run typecheck` 全过。
+
+## D645 内网通：排队的消息借队头的重试次数和原因
+决定：`Outbox.pendingFor` 给排在队头后面的条目返回带队头 `tries` / `lastError` 的副本（`peer/src/stall.ts`），队头从整条队列里按收件人找；队列本身和退避不变。
+为什么：同一个人串行投递，后面的一次都没试过（`tries` 恒为 0），对端收不进连接时气泡一直「发送中…」、没有「立即重试」；队头常常是另一个会话里的群控制消息，按会话过滤后根本看不到它。
+
+## D646 内网通：入站自检靠同事回连，一键放行走 UAC
+决定：`/peer/probe-back` 让对端连回请求方地址；全部失败才算 blocked，没有帮手时读本机规则（COM `HNetCfg.FwPolicy2`）。一键放行只开域 / 专用网络，参数只取本机 peer 报的，隧道请求拒绝。
+为什么：自己连自己不经过入站拦截；只读规则看不到安全软件和网络隔离。真事：对端收不进连接，双方都以为是发送方的问题。
+
+## D647 Copilot 扩展要登记给子代理
+决定：`bridge/ext/github-native-catalog.ts` 在 `session_start` 用 pi-subagents 的 `registerRequiredChildExtensions` 把自己登记为子进程必带扩展（会话 id 与会话文件两个键），`session_shutdown` 撤销；pi-subagents 没装就跳过。
+为什么：后台子代理是独立进程，只有环境里的扩展；直连账号拿不到 `apiBase` 改写就 401。前台子代理在进程内，不受影响。
+
+## D648 网页里 pi 一律自动信任项目：不再看 `trust.json` / `defaultProjectTrust`，`--approve` 落点理顺（#1172，2026-12-29）
 
 **问题。** 网页里开发会话时，pi 的「项目信任」门槛仍会拦一道：终端里在 `~/.pi/agent/trust.json` 存过「不信任」、或全局 `defaultProjectTrust=never` 的目录，网页里的会话就不加载 `.pi/settings.json`、`.pi/mcp.json`、`.pi/extensions` 等（D370 只把「未决定 + ask」当成信任）。用户希望网页里不再需要这道设置，直接自动信任。排查还发现：`bridge/src/picli.ts` 在 D370 里把 `--approve` 前置（`unshift`）到 pi 命令前，对 `pi mcp list` 等子命令会破坏分派（`args[0] !== "mcp"` 落入普通对话解析）；`pi mcp *` 本身也不认 `--approve`。
 
 **决定。**
 
 - **行为：网页里一律自动信任。** `trustInfo().effective` 恒 `true`（`needed`/`saved`/`fallback`/`options` 照实读，供页面显示与终端参考）；`setTrust` 仍写 `trust.json`（只影响终端里的 pi），网页不改写、不清理 `trust.json`。项目作用域设置随之恒可写（原写锁/黄条/输入框上方信任提示条/子代理提示因条件永不成立而不再出现，代码保留）。
-- **`--approve` 落点。** 会话 RPC、评审 `reviewArgs`、翻译 `translateArgs`、`fetchModels` 快/慢两趟、两处 `pi --export` 全部无条件带；`picli` 的包管理命令（`install`/`remove`/`update`/`list`）把 `--approve` **追加在子命令后**（放最前会让 `parsePackageCommand` 认不出命令、落入普通对话解析）；`pi mcp list/add/remove/login/logout` 作为唯一例外**不带**（pi 不认 `--approve`，且靠 `args[0] === "mcp"` 分派）。
+- **`--approve` 落点。** 会话 RPC、学习台 RPC、评审 `reviewArgs`、翻译 `translateArgs`、`fetchModels` 快/慢两趟、两处 `pi --export` 全部无条件带；`picli` 的包管理命令（`install`/`remove`/`update`/`list`）把 `--approve` **追加在子命令后**（放最前会让 `parsePackageCommand` 认不出命令、落入普通对话解析）；`pi mcp list/add/remove/login/logout` 作为唯一例外**不带**（pi 不认 `--approve`，且靠 `args[0] === "mcp"` 分派）。
 - **UI 与协议保留。** 设置里的「项目信任」页、三张卡片、三个按钮、`trust.get`/`trust.set`、会话帧 `trust` 字段全部保留；文案改成新语义（网页里的 pi 一律自动信任项目；这里保存的决定只影响终端里的 pi），`defaultProjectTrust` 下拉提示同步改。
 - **实测依据（pi 1.11.0）。** `pi list --approve` 正常；`pi --approve list` 落入普通对话；`pi mcp list --approve` 报 `Unknown option --approve`；`pi --approve mcp list --json` 落入普通对话。`--approve` 把 `projectTrustOverride` 置 true、跳过信任解析（`shouldResolveProjectTrust=false`），不增加启动开销；唯一差异是此前被显式不信任的目录会按信任加载项目配置。
 
@@ -12541,4 +12569,4 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **代价 / 可改。** 显式「不信任」对网页里的会话不再有保护作用（终端里的 pi 仍遵守）；`pi mcp` 子命令在显式不信任的目录仍看不到项目 `.pi/mcp.json`（会话本身自动信任并加载）。要回到按 `trust.json` 判定，把 `trustInfo().effective` 的恒 `true` 改回 `entry ? entry.decision : fallback !== "never"` 并恢复各 spawn 的条件即可。
 
-**验证。** `node bridge/tests/settings-trust.mjs`（B/B2 段：三种情况 `effective === true`、会话 argv 总带 `--approve`、项目设置恒可写、`trust.set` 仍写 `trust.json`、`pi list` 末位 `--approve`、`pi mcp list` 不带且把 `mcp` 放在首位）；`pi-cli.mjs`（`pkg.install --local` args 末位 `--approve`）；`review-unit.mjs` / `translate-unit.mjs` / `models-unit.mjs`（argv 含 `--approve`）；`settings-console-ui.mjs`（G4 改为项目作用域无未信任黄条、输入可用）；`npm run typecheck`。
+**验证。** `node bridge/tests/settings-trust.mjs`（B/B2 段：三种情况 `effective === true`、会话 argv 总带 `--approve`、项目设置恒可写、`trust.set` 仍写 `trust.json`、`pi list` 末位 `--approve`、`pi mcp list` 不带且把 `mcp` 放在首位）；`pi-cli.mjs`（`pkg.install --local` args 末位 `--approve`）；`review-unit.mjs` / `translate-unit.mjs` / `models-unit.mjs` / `learning-agent-unit.mjs`（argv 含 `--approve`）；`settings-console-ui.mjs`（G4 改为项目作用域无未信任黄条、输入可用，并预置 `trust.json` 不信任）；`npm run typecheck`。

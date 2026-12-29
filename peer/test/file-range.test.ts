@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Writable } from "node:stream";
 import { test } from "node:test";
 import { parseRange, sendFile } from "../src/file-response.ts";
 
@@ -58,4 +62,47 @@ test("sendFile：空文件回 content-length: 0，不能按区间算成 1", () =
   assert.equal(heads[0]?.headers["content-length"], 0);
   assert.equal(heads[0]?.headers["accept-ranges"], "bytes");
   assert.equal(ended, 1);
+});
+
+test("sendFile：媒体 / PDF / 带 Range 的响应走 connection: close，图片照旧 keep-alive", async () => {
+  // 媒体元素会读一段停一段：响应很快写完进内核缓冲后，keepAliveTimeout 到期会把 socket 硬关，
+  // 对面 undici 剩下没读完的 body 就报 `other side closed`（视频卡在 0:42）。这几类响应不留在
+  // keep-alive 上；给缩略图之类的小图片继续留着复用。
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "peer-file-response-"));
+  const file = path.join(dir, "clip.bin");
+  fs.writeFileSync(file, Buffer.alloc(16, 7));
+  const capture = () => {
+    const heads: { status: number; headers: Record<string, unknown> }[] = [];
+    const res = new Writable({
+      write(_chunk, _enc, cb) {
+        cb();
+      },
+    }) as Writable & { writeHead: (status: number, headers: Record<string, unknown>) => void };
+    res.writeHead = (status, headers) => {
+      heads.push({ status, headers });
+    };
+    return { res: res as unknown as Parameters<typeof sendFile>[0], heads };
+  };
+  try {
+    const cases: [{ "content-type": string }, string | undefined, boolean][] = [
+      [{ "content-type": "video/mp4" }, undefined, true],
+      [{ "content-type": "audio/mpeg" }, undefined, true],
+      [{ "content-type": "application/pdf" }, undefined, true],
+      [{ "content-type": "image/png" }, "bytes=0-7", true],
+      [{ "content-type": "image/png" }, undefined, false],
+    ];
+    for (const [headers, range, wantClose] of cases) {
+      const { res, heads } = capture();
+      sendFile(res, file, 16, headers, range);
+      assert.equal(heads.length, 1, JSON.stringify({ headers, range }));
+      assert.equal(
+        heads[0]?.headers.connection === "close",
+        wantClose,
+        JSON.stringify({ headers, range, connection: heads[0]?.headers.connection }),
+      );
+    }
+  } finally {
+    await new Promise((r) => setImmediate(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

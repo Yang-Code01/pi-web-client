@@ -907,13 +907,13 @@
       "count": 81
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 168
+      "count": 167
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 33
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 857
+      "count": 856
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

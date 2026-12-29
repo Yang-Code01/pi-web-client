@@ -125,13 +125,30 @@ export class BrainProxy {
       path: req.url,
       headers: forwardHeaders(req, peer),
     });
+    // 浏览器那头先断了（关预览、视频 seek 取消上一段 Range、关页面）就把上游请求也掐掉。
+    // 少了这一步，脑的 `/api/peer/file` 收不到 `res` 的 close，那一跳对 peer 的读取会一直挂着
+    // （浏览器已经走了，它还在 paused 的流上等背压）。
+    const abortUp = (): void => {
+      if (!up.destroyed) up.destroy();
+    };
+    res.on("close", () => {
+      if (!res.writableEnded) abortUp();
+    });
+    res.on("error", abortUp);
+    req.on("close", () => {
+      if (!req.complete) abortUp();
+    });
+    req.on("error", abortUp);
     up.on("response", (r) => {
+      r.on("error", () => res.destroy());
       res.writeHead(r.statusCode ?? 502, r.headers);
       r.pipe(res);
     });
     up.on("error", (err) => {
       this.opts.log(`proxy: ${req.method} ${req.url} → ${String((err as Error).message)}`);
-      if (!res.headersSent) res.writeHead(502, { "content-type": "application/json; charset=utf-8" });
+      // 已经回过头的流被上游打断：只能毁掉这一条，再写 JSON 只会接在半截 body 后面。
+      if (res.headersSent) return void res.destroy();
+      res.writeHead(502, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ ok: false, code: "brain-unreachable" }));
     });
     req.pipe(up);

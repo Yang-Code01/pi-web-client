@@ -30,6 +30,7 @@ import {
   Aborted,
   isRateLimit,
 } from "../src/translate.ts";
+import { nativeCatalogPath } from "../src/pi.ts";
 import { TranslateJobs } from "../src/translatejob.ts";
 import { piChildEnv } from "../src/paths.ts";
 
@@ -108,6 +109,15 @@ check("剥掉「译文：」", cleanOut("译文：\n# 标题") === "# 标题");
 /* ── 整篇翻译（假模型） ───────────────────────────────────────────────── */
 const run = { cli: "x.js", cwd: ".", lang: "zh", provider: "p", model: "m", fast: true };
 let calls = 0;
+
+for (const fast of [true, false]) {
+  const args = translateArgs({ ...run, fast });
+  check(
+    `翻译子进程带 Copilot 目录扩展（fast=${fast}；缺它 direct 凭据 401）`,
+    args[args.indexOf("-e") + 1] === nativeCatalogPath(),
+  );
+}
+
 /** 假模型：把每行原文加前缀「译:」，代码段不动（反正代码段不会送到这里）。
  *  表格行不能在行首加前缀 —— 桥按「行首是不是 |」数表格行，加了就成了一张没有表格的译文
  *  （tableDiff 判不合格 → 节标 failed → 缓存不复用，后面复用用例会假失败）。标记落在单元格尾巴上。 */

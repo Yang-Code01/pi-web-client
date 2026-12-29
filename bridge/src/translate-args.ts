@@ -1,8 +1,6 @@
-/**
- * 翻译子进程的参数与提示词（从 `translate.ts` 拆出，控制它别超体积预算，D498）。
- *
- * #1172：网页起的 pi 一律自动信任项目，所以 argv 无条件带 `--approve`（放根选项里）。
- */
+/** 翻译子进程的标量类型、系统提示词与 argv（从 `translate.ts` 拆出：那个文件顶在体积棘轮上）。 */
+import { nativeCatalogPath } from "./pi.ts";
+
 export type TrLang = "zh" | "en" | "ja" | "ko";
 export const TR_LANGS: TrLang[] = ["zh", "en", "ja", "ko"];
 export const TR_LANG_NAME = {
@@ -68,6 +66,9 @@ export function translateArgs(o: TrRun, kind: "forward" | "reverse" = "forward")
     "--no-mcp",
     // #1172: 网页起的 pi 一律自动信任项目。
     "--approve",
+    // fast 那路关了扩展、用户也可能停用了全局那份：Copilot 的 direct 凭据只有它认得（缺了就 401）。
+    "-e",
+    nativeCatalogPath(),
     "--thinking",
     "off",
     "--provider",
