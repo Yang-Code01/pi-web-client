@@ -36,6 +36,18 @@ export function parseRange(header: string | undefined, size: number): RangeSpec 
 }
 
 /**
+ * 这类响应走 `Connection: close`：媒体元素 / PDF 查看器会读一段停一段，服务端很快就把整段字节
+ * 写进了内核缓冲、响应先「写完」，可客户端还没读完。留在 keep-alive 上的话，keepAliveTimeout
+ * 到期 Node 会直接销毁 socket（Windows 上会丢未读字节），对面 undici fetch 报
+ * `UND_ERR_SOCKET other side closed`，视频在点进度条 / 缓冲刷新时就卡住。带 `Range` 的请求
+ * 同理（都是分段取、随时可能被暂停）。图片之类的小响应照旧 keep-alive。
+ */
+function closesAfterResponse(headers: Record<string, string | number>, rangeHeader?: string): boolean {
+  const type = String(headers["content-type"] ?? "").toLowerCase();
+  return rangeHeader !== undefined || /^(video|audio)\//.test(type) || type.startsWith("application/pdf");
+}
+
+/**
  * 把 `file` 的字节写进 `res`。`headers` 里不要再放 `content-length` / `accept-ranges` /
  * `content-range` —— 这三样由这里按区间算，否则头会和实际写的字节对不上。
  */
@@ -62,6 +74,7 @@ export function sendFile(
   const [start, end] = range ?? [0, size - 1];
   res.writeHead(range ? 206 : 200, {
     ...headers,
+    ...(closesAfterResponse(headers, rangeHeader) ? { connection: "close" } : {}),
     "accept-ranges": "bytes",
     "content-length": end - start + 1,
     ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),

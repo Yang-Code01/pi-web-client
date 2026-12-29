@@ -1615,9 +1615,9 @@ async function main(): Promise<void> {
           return json(res, upstream.status, { error: "取不到这个文件" });
         }
         // CSP / nosniff 由 streamPeerFile 跟着透传：内网通的文件里网页要在沙箱里渲染（D302）。
-        return streamPeerFile(res, upstream, { "cache-control": "private, max-age=60" }, (err) =>
-          log(`peer 文件流中断：${err.message}`),
-        );
+        return streamPeerFile(res, upstream, { "cache-control": "private, max-age=60" }, (err) => {
+          if (!ctrl.signal.aborted) log(`peer 文件流中断：${err.message}`);
+        });
       } catch (err) {
         // 客户端先断了（ctrl 已 abort），这条错误没人收；再写就是往 destroyed socket 上写。
         if (res.destroyed || res.writableEnded) return;

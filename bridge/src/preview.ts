@@ -656,8 +656,9 @@ export function serveRaw(req: http.IncomingMessage, res: http.ServerResponse, pa
     "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads",
     "referrer-policy": "no-referrer",
   };
+  const mime = mimeOf(abs);
   // html pages get the click reporter spliced in (D63). Everything else streams as-is.
-  if (mimeOf(abs).startsWith("text/html") && st.size < NAV_SCRIPT_MAX_BYTES) {
+  if (mime.startsWith("text/html") && st.size < NAV_SCRIPT_MAX_BYTES) {
     let buf: Buffer;
     try {
       buf = fs.readFileSync(abs);
@@ -673,7 +674,7 @@ export function serveRaw(req: http.IncomingMessage, res: http.ServerResponse, pa
     return true;
   }
   // #542: single-range requests so a <video> can seek and start before the whole file is down.
-  const head = { ...base, "content-type": mimeOf(abs), "accept-ranges": "bytes" };
+  const head = { ...base, "content-type": mime, "accept-ranges": "bytes" };
   const range = parseRange(req.headers.range, st.size);
   if (range === "unsatisfiable") {
     res.writeHead(416, { ...head, "content-range": `bytes */${st.size}` });
@@ -681,8 +682,14 @@ export function serveRaw(req: http.IncomingMessage, res: http.ServerResponse, pa
     return true;
   }
   const [start, end] = range ?? [0, st.size - 1];
+  // 媒体 / PDF / 带 Range 的响应不留在 keep-alive 上：播放器会读一段停一段，响应先写完、
+  // keepAliveTimeout 到期时 Node 会把 socket 直接销毁，客户端剩下没读完的 body 就断了
+  // （同 peer/src/file-response.ts）。
+  const closeConn =
+    req.headers.range !== undefined || /^(video|audio)\//.test(mime) || mime.startsWith("application/pdf");
   res.writeHead(range ? 206 : 200, {
     ...head,
+    ...(closeConn ? { connection: "close" } : {}),
     "content-length": String(Math.max(0, end - start + 1)),
     ...(range ? { "content-range": `bytes ${start}-${end}/${st.size}` } : {}),
   });
@@ -690,9 +697,10 @@ export function serveRaw(req: http.IncomingMessage, res: http.ServerResponse, pa
     res.end();
     return true;
   }
-  fs.createReadStream(abs, { start, end })
-    .on("error", () => res.destroy())
-    .pipe(res);
+  const stream = fs.createReadStream(abs, { start, end });
+  // 浏览器那头取消（视频 seek / 关预览）时把读流也关掉，别让它挂着。
+  res.on("close", () => stream.destroy());
+  stream.on("error", () => res.destroy()).pipe(res);
   return true;
 }
 

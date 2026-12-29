@@ -12523,3 +12523,19 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么不是别的改法。** ① 不把日期框 `min-width` 调更小：148px 是「看得见选日期按钮」的下限，调过 110px 仍然装不下（148+6+69 本身就是内容列的下限）；② 只给 `.at-when` 加 `flex-wrap` 而不改列宽：开始 / 结束会各折成两行、日期与钟点对不齐（试过，样张在 `.scratch/attendance-leave-form/`）；③ 不给请假表单单开一套网格：同页加班卡片有同样的日期时间组合，改共享规则一次收口。
 
 **验证。** 新增 `probes/attendance-leave-form.mjs`（静态服务 `web/dist` + 假 API + 真 Chromium，自动端口）：1600 → 480px 逐档视口与字号 150% 量请假表单，每个控件须留在自己 `.at-field` 内、`.at-grid` 与 `.at-card` 不横向溢出，开始 / 结束同时保留日期框和钟点下拉；加班表单顺带量三档。改前用 `LEAVE_CSS` 把旧样式压回去时探针在 1600/1440/1280/1120/1024 档报红（「开始」的钟点越出字段 66px、卡片右沿 39px），改后 `ALL OK`（1600 档两列 407px）。
+
+## D644 内网通预览视频点进度条卡住：媒体 / Range 响应不再留在 keep-alive 上，壳转发也接住浏览器中途断开（用户报障 2026-12-29）
+
+**问题。** 内网通里预览 `TwoCats_50s_v1.mp4`（20 MB / 50 s），播放在 0:42 处用鼠标点进度条后视频卡住（截图：播放态、进度 0:42 / 0:50、缓冲只到约 90%）。同一个时间点的桥日志里有一条 `peer 文件流中断：terminated`。
+
+**查到的机制。** ① 媒体元素读一段时间就会停（缓冲够了），而 peer 的 `/files` 响应在 Windows 上会把整段字节很快写进内核缓冲并「写完」，连接回落成 keep-alive；`server.keepAliveTimeout`（默认 5 s）到期时 Node 直接销毁 socket，脑里 undici 的 fetch body 还没读完就报 `TypeError: terminated`（cause `UND_ERR_SOCKET` / `other side closed`）；`streamPeerFile` 的 error 处理随即 `res.destroy()`，浏览器那段 Range 少了一截就停在 0:42。把 peer 的 `keepAliveTimeout` 临时调到 500 ms 可以把复现从「偶尔」提到「2–3 次必现」；这类响应改成 `Connection: close` 后同一套压力脚本 8/8 次干净。② 壳的 `BrainProxy.forward` 转发普通 HTTP 只 `r.pipe(res)`、没接 `res` 的 close：浏览器关预览 / 拖进度条取消上一段 Range 后，脑的 `/api/peer/file` 永远收不到 `res` close，上游对 peer 的 fetch 与读流 paused 在那儿不退（实测每次取消留一条 ESTABLISHED 到 peer）。
+
+**决定。**
+- peer 的 `sendFile`：`video/*`、`audio/*`、`application/pdf` 或带 `Range` 的请求，200/206 响应加 `connection: close`；图片等小响应保持 keep-alive。`/files` 与 `/fs/raw` 共用这一份。
+- 桥的 `streamPeerFile` 只把上游的 `connection: close` 照抄（hop-by-hop 不泛指透传）；主界面 `/raw/...` 的媒体 / PDF / Range 响应同样走 `connection: close`（`bridge/src/preview.ts`），并在 `res` 关闭时销毁读流。
+- 壳转发 `BrainProxy.forward` 接住断开：`res` 非正常 close / `res` error / `req` 未收完就 close / `req` error 时销毁上游 `up`；`up` 的响应流出错时销毁浏览器响应，已经回过头的流不再往里补写一段 JSON 错误。
+- 脑端 `peer.fileStream` 被客户端取消（`ctrl.signal.aborted`）不再以「peer 文件流中断」记日志；上游真的断才记。
+
+**代价 / 可改。** 媒体 / PDF / 带 Range 的响应每次新开一条 TCP 连接（不走 keep-alive），缩略图与普通小文件照旧复用；主界面 `/raw` 与内网通 `/files` 都套这一条。只治「慢读被 keepAliveTimeout 硬关」，浏览器取消导致的断流仍会在脑端真的中止上游（这是要的）。
+
+**验证。** `node bridge/tests/host-proxy-unit.mjs`：正常响应原样转 + 浏览器半路断 → 脑收到 res close（改前这条红）；`node --test peer/test/file-range.test.ts` 新增 `sendFile` 连接头断言（媒体 / PDF / Range → close，图片不带）；`node probes/peer-video-seek.mjs <端口>` 全绿（新增媒体 Range 响应 `connection: close` 一条）；隔离环境用真 `TwoCats_50s_v1.mp4` 的慢读 / 回拖脚本：改前 `keepAliveTimeout=500` 2–3 轮必现 `terminated cause=other side closed`，改后 4 轮 trigger + 2 轮 20 次随机 seek 零 `文件流中断`、seek 全部继续播；`npm run typecheck` 全过。
