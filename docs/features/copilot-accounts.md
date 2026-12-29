@@ -22,6 +22,10 @@
 - **移除**：从账号池删除卡片。如果删的是当前正在 `auth.json` 里生效的号，会先弹确认框，可选「只从池移除」或「确认移除并登出」（同时清掉 `auth.json` 里的 `github-copilot`）。`Esc` 会先关确认框，再按一次才关弹窗。
 - **多标签同步**：任一浏览器标签页切换或改动账号池后，bridge 广播 `copilotAccounts.state` 帧，所有打开中的弹窗同步刷新「当前使用」高亮。
 
+## 子代理
+
+直连账号的请求要靠内置扩展改写接口地址。后台子代理是另起的 `pi` 进程，不带桥的 `-e`，所以扩展会把自己登记成 pi-subagents 的「子进程必带扩展」（D647），否则子代理一律 `401 Unauthorized`。没装 pi-subagents 时什么都不做。
+
 ## 存储与安全
 
 - **账号池文件**：`<stateDir>/copilot-accounts.json`（目录权限 `0700`、文件 `0600`，先写临时文件再 `rename` 原子替换；Windows 上忽略 POSIX mode）。字段包含 `id`、`login`、`enterpriseUrl`、`refresh`、缓存的 `access` / `expires`、`authMode`、`apiBase`、`source`、`addedAt`、`lastUsedAt`，以及顶层 `dismissedCliKeys`（记住被手动移除的 CLI 账号）。

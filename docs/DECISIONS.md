@@ -12547,3 +12547,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 ## D646 内网通：入站自检靠同事回连，一键放行走 UAC
 决定：`/peer/probe-back` 让对端连回请求方地址；全部失败才算 blocked，没有帮手时读本机规则（COM `HNetCfg.FwPolicy2`）。一键放行只开域 / 专用网络，参数只取本机 peer 报的，隧道请求拒绝。
 为什么：自己连自己不经过入站拦截；只读规则看不到安全软件和网络隔离。真事：对端收不进连接，双方都以为是发送方的问题。
+
+## D647 Copilot 扩展要登记给子代理
+决定：`bridge/ext/github-native-catalog.ts` 在 `session_start` 用 pi-subagents 的 `registerRequiredChildExtensions` 把自己登记为子进程必带扩展（会话 id 与会话文件两个键），`session_shutdown` 撤销；pi-subagents 没装就跳过。
+为什么：后台子代理是独立进程，只有环境里的扩展；直连账号拿不到 `apiBase` 改写就 401。前台子代理在进程内，不受影响。
