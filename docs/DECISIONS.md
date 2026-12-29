@@ -12551,3 +12551,9 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 ## D647 Copilot 扩展要登记给子代理
 决定：`bridge/ext/github-native-catalog.ts` 在 `session_start` 用 pi-subagents 的 `registerRequiredChildExtensions` 把自己登记为子进程必带扩展（会话 id 与会话文件两个键），`session_shutdown` 撤销；pi-subagents 没装就跳过。
 为什么：后台子代理是独立进程，只有环境里的扩展；直连账号拿不到 `apiBase` 改写就 401。前台子代理在进程内，不受影响。
+
+## D648 Copilot 动态目录在扩展装载时就读回缓存
+
+决定：`github-native-catalog` 装载时同步读 `auth.json` 与磁盘目录缓存，不等 `refreshModels`。
+
+为什么：pi 启动时注册 provider 触发一次离线刷新，紧接着自己又 `await` 一次；两次并发，偶尔后者被前者取消，`--model` 就在动态目录落地前解析。内置表里没有的模型（如 claude-sonnet-5.6）被套上默认模型的 Responses 协议，评审子进程报 400 `unsupported_api_for_model`，复现约三次一次。没有缓存的头一次启动仍靠刷新。

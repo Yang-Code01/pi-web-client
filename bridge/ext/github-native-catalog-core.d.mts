@@ -87,6 +87,10 @@ export function familyContext(
 export function resolveModel(row: CatalogEntry, chat: readonly CatalogModel[]): CatalogModel[];
 export function credentialCacheKey(c?: CatalogCredential): string | undefined;
 export function catalogCachePath(agentDir: string, key: string): string;
+export function restoreCachedCatalog(
+  agentDir: string,
+  chat: readonly CatalogModel[],
+): { key: string; models: CatalogModel[] } | undefined;
 export const COPILOT_DIRECT_REFRESH_MS: number;
 export const COPILOT_BASE_HEADERS: Record<string, string>;
 export function normalizeCopilotDomain(raw?: string): string;
