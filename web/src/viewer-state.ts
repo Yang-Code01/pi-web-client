@@ -6,6 +6,12 @@ import { type PreviewInfo } from "./types.ts";
 import { type TrView } from "./translateview.ts";
 import { type CodeView } from "./code-view.ts";
 
+/** 查看器的媒体 body 挂类：`media` 给音视频，`audio` 只给音频（CSS 只写 `.viewer-body.media.audio`）。 */
+export function markMediaBody(body: HTMLElement, kind: "video" | "audio"): void {
+  body.classList.add("media");
+  body.classList.toggle("audio", kind === "audio");
+}
+
 export type ViewerPane = "browse" | "preview" | "edit" | "translate";
 
 export interface Viewer {

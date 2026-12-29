@@ -72,6 +72,7 @@
     "test:review:auto": "node --experimental-strip-types bridge/tests/lifecycle-unit.mjs && node --experimental-strip-types bridge/tests/autopr-unit.mjs && node --experimental-strip-types bridge/tests/reviewauto-unit.mjs && node --experimental-strip-types bridge/tests/reviewgrant-unit.mjs && node --experimental-strip-types bridge/tests/worktrees-unit.mjs && node --experimental-strip-types web/tests/reviewauto-unit.mjs && node --experimental-strip-types web/tests/receipt-unit.mjs",
     "test:review-swap": "npm run build:bridge && node bridge/tests/review-worker-e2e.mjs",
     "test:handoff-sheet": "node --experimental-strip-types web/tests/handoff-sheet-browser.mjs",
+    "test:has-replacement": "node web/tests/has-replacement-browser.mjs",
     "test:review:view": "node --experimental-strip-types --import ./tools/css-stub.mjs web/tests/review-unit.mjs",
     "probe:review": "node probes/code-review.mjs",
     "probe:review-model": "node probes/review-model-provider.mjs",

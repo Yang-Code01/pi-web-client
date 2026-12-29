@@ -64,7 +64,8 @@ import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
 import { paintNotesBadge, parseNotesFrame } from "./notes-badge.ts";
 import { paintReclaimBanner } from "./session-reclaim-banner.ts";
-import { installViewShapeSync, setToggle } from "./view-shape.ts";
+import { installViewShapeSync } from "./view-shape.ts";
+import { syncSideToggles } from "./side-toggle.ts";
 import { E2eLibrary, type E2eHost } from "./e2e/panel.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { handleSshFrame } from "./ssh-dialog.ts";
@@ -238,7 +239,7 @@ import { AskDock, type AskDockHost } from "./ask-dock.ts";
 import { weatherDockButton } from "./weather/dock.ts";
 import { openWeather } from "./weather/panel.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
-import { type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { markMediaBody, type Viewer, type ViewerPane } from "./viewer-state.ts";
 import { mountHtmlFrame, releaseHtmlFrameLoad, settleHtmlFrameLoad, showHtmlFrameLoad } from "./viewer-html.ts";
 import { paintViewerHeader } from "./viewer-header.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
@@ -1679,7 +1680,7 @@ export class App {
     this.applyPrefs();
     this.askDockUi.loadAskDrafts();
     this.build();
-    installViewShapeSync();
+    installViewShapeSync(this.els.topbar, this.els.chatPane, this.els.composerHost, this.els.queueInner);
     this.wire();
     // A pending question card in the transcript jumps to the composer panel; the card itself has
     // no reference to the app and must not gain one.
@@ -5467,8 +5468,7 @@ export class App {
     this.paintHandoffBanner();
 
     this.paintHotChip();
-    setToggle(collapseLeft, this.collapsed.sessions, tr("会话列表"));
-    setToggle(collapseRight, this.collapsed.queue, tr("待办队列"));
+    syncSideToggles(collapseLeft, collapseRight, this.collapsed);
     collapseRight.classList.toggle(
       "alert",
       this.collapsed.queue && (this.approvals.length > 0 || this.asks.length > 0),
@@ -7814,7 +7814,7 @@ export class App {
         this.mediaFallback(body, info, url);
       };
       media.src = url;
-      body.classList.add("media", info.kind);
+      markMediaBody(body, info.kind);
       body.append(media);
       return;
     }

@@ -61,6 +61,7 @@ import { type Me, type SessionState } from "./types.ts";
 import { type SheetKind } from "./sheet-host.ts";
 import { type ServerFrameType } from "./frames.ts";
 import { type SettingsTab } from "./settings-view.ts";
+import { stFieldRow, stHintRow } from "./st-kit.ts";
 
 /**
  * 扩展管理器：已安装的插件包 / 扩展 / MCP、插件市场与 MCP 市场（搜索、安装表单、导出日志）、
@@ -603,7 +604,7 @@ export class ExtManager {
     if (document.querySelector(".modal") || this.lanBusy) return;
     openLanInstallDialog({
       item: it,
-      row: (label, input) => this.formRow(label, input),
+      row: (label, input) => stFieldRow(label, input),
       // dialog-geom: 确认安装弹窗是 alert 形确认，不装抓手（弹窗本体在 lan-market-install-dialog.ts）。
       overlay: (node) => this.host.overlay(node),
       onConfirm: (item, vars) => {
@@ -1294,7 +1295,7 @@ export class ExtManager {
         // 已填的值不清：换一种运行方式（npm ↔ docker）问的往往是同一批 env，清空只会让人重填。
         this.paintExtIfOpen();
       };
-      box.append(this.formRow(tr("运行方式"), pick));
+      box.append(stFieldRow(tr("运行方式"), pick));
     }
     // #308: a reindex or a new search can replace the row under an open form; a stale index must not
     // make this throw on `opt.env` and take the whole manager down with it.
@@ -1305,13 +1306,13 @@ export class ExtManager {
     name.value = f.name;
     name.placeholder = tr("字母、数字、「-」和「_」");
     const nameHint = el("div", "ext-namehint");
-    box.append(this.formRow(tr("服务名"), name), nameHint);
+    box.append(stFieldRow(tr("服务名"), name), nameHint);
     const secretHints: { node: HTMLElement; field: McpFieldView; isHeader: boolean }[] = [];
     const field = (key: string, fd: McpFieldView) => {
       if (fd.secret) {
         const hintNode = el("span", "settings-hint");
         secretHints.push({ node: hintNode, field: fd, isHeader: !key.startsWith("env:") });
-        box.append(this.formRow(`${fd.name}${fd.required ? " *" : ""}`, hintNode));
+        box.append(stHintRow(`${fd.name}${fd.required ? " *" : ""}`, hintNode));
         return;
       }
       const input = el("input", "ns-input mono") as HTMLInputElement;
@@ -1319,14 +1320,14 @@ export class ExtManager {
       input.value = f.values[key] ?? fd.default ?? "";
       if (input.value) f.values[key] = input.value;
       input.oninput = () => (f.values[key] = input.value);
-      box.append(this.formRow(`${fd.name}${fd.required ? " *" : ""}`, input));
+      box.append(stFieldRow(`${fd.name}${fd.required ? " *" : ""}`, input));
     };
     for (const e of opt.env) field(`env:${e.name}`, e);
     for (const h of opt.headers) field(`header:${h.name}`, h);
-    if (opt.kind === "remote") box.append(this.formRow(tr("地址"), el("code", "settings-hint", opt.url ?? "")));
+    if (opt.kind === "remote") box.append(stHintRow(tr("地址"), el("code", "settings-hint", opt.url ?? "")));
     else
       box.append(
-        this.formRow(tr("包"), el("code", "settings-hint", `${opt.identifier}${opt.version ? ` ${opt.version}` : ""}`)),
+        stHintRow(tr("包"), el("code", "settings-hint", `${opt.identifier}${opt.version ? ` ${opt.version}` : ""}`)),
       );
     const adv = el("details", "ns-advanced");
     adv.append(el("summary", "", tr("高级")));
@@ -1346,7 +1347,7 @@ export class ExtManager {
     desc.value = f.description;
     desc.oninput = () => (f.description = desc.value);
     const advGrid = el("div", "ns-adv-grid");
-    advGrid.append(this.formRow(tr("MCP 暴露方式"), exp), this.formRow(tr("描述"), desc));
+    advGrid.append(stFieldRow(tr("MCP 暴露方式"), exp), stFieldRow(tr("描述"), desc));
     adv.append(advGrid);
     box.append(adv);
     const foot = el("div", "settings-foot");
@@ -1408,12 +1409,6 @@ export class ExtManager {
     // 撞名 / 空名的第一屏就要说清楚，别等点了按钮退回来才提示。
     syncName();
     return box;
-  }
-
-  private formRow(label: string, input: HTMLElement): HTMLElement {
-    const row = el("label", input.classList.contains("settings-hint") ? "settings-row" : "settings-row no-hint");
-    row.append(el("span", "settings-label", label), input);
-    return row;
   }
 
   /** 扩展管理器与市场的回包（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 3 阶段）；认领了返回 true，否则交回 App。
