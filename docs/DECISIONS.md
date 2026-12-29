@@ -12539,3 +12539,7 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **代价 / 可改。** 媒体 / PDF / 带 Range 的响应每次新开一条 TCP 连接（不走 keep-alive），缩略图与普通小文件照旧复用；主界面 `/raw` 与内网通 `/files` 都套这一条。只治「慢读被 keepAliveTimeout 硬关」，浏览器取消导致的断流仍会在脑端真的中止上游（这是要的）。
 
 **验证。** **已入库的回归网：** `node bridge/tests/host-proxy-unit.mjs`（正常响应原样转 + 浏览器半路断 → 脑收到 res close；改前这条红）、`node --test peer/test/file-range.test.ts`（`sendFile` 连接头：媒体 / PDF / Range → close，图片不带）、`node bridge/tests/media-raw.mjs`（`/raw` 媒体 / Range 响应 `connection: close`，html 不带）、`node probes/peer-video-seek.mjs <端口>` 全绿（Range + `connection: close`）。**「点进度条卡住」本身没有入库的端到端回归：** 用真 `TwoCats_50s_v1.mp4` 的慢读 / 回拖差分是临时脚本（不随仓库提交）——临时把 `keepAliveTimeout` 调到 500 ms 时改前 2–3 轮必现 `terminated cause=other side closed`，改后 4 轮 trigger + 2 轮 20 次随机 seek 零 `文件流中断`、seek 全部继续播；这个复现依赖 Windows 回环缓冲与 undici 时序，没做成稳定可复跑的用例。`npm run typecheck` 全过。
+
+## D646 内网通：入站自检靠同事回连，一键放行走 UAC
+决定：`/peer/probe-back` 让对端连回请求方地址；全部失败才算 blocked，没有帮手时读本机规则（COM `HNetCfg.FwPolicy2`）。一键放行只开域 / 专用网络，参数只取本机 peer 报的，隧道请求拒绝。
+为什么：自己连自己不经过入站拦截；只读规则看不到安全软件和网络隔离。真事：对端收不进连接，双方都以为是发送方的问题。
