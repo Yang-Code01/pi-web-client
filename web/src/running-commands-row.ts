@@ -1,5 +1,6 @@
 /** 命令进度条的一行（#1183）：节点只建一次，之后原地改字，展开区与滚动位置不随重绘丢失。 */
 import { createEl as el } from "./chat.ts";
+import { clockText } from "./clock-text.ts";
 import { tr } from "./i18n/index.ts";
 import { icon, type IconName } from "./icons.ts";
 import type { RunningCommandRow } from "./running-commands.ts";
@@ -23,17 +24,8 @@ const STATUS_ICON: Record<RunningCommandRow["status"], IconName> = {
   failed: "crossCircle",
 };
 
-/** `mm:ss`，超过一小时 `h:mm:ss`。 */
-export function commandClockText(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const two = (n: number): string => String(n).padStart(2, "0");
-  const hours = Math.floor(total / 3600);
-  const clock = `${two(Math.floor(total / 60) % 60)}:${two(total % 60)}`;
-  return hours ? `${hours}:${clock}` : clock;
-}
-
 function numberText(row: RunningCommandRow): string {
-  const clock = commandClockText(row.elapsedMs);
+  const clock = clockText(Math.floor(row.elapsedMs / 1000), 2);
   if (row.status === "done") return tr("完成 · {p1}", { p1: clock });
   if (row.status === "failed") return tr("失败 · {p1}", { p1: clock });
   return row.percent == null ? clock : `${row.percent}% · ${clock}`;
@@ -81,7 +73,7 @@ export class CommandRow {
     this.view.textContent = tr("在终端里看");
     this.stop = button("cmdbar-btn", () => actions.stop());
     this.close = button("cmdbar-x", () => actions.dismiss());
-    this.close.append(icon("close", { size: 12 }));
+    this.close.append(icon("close", { size: 14 }));
     const buttons = el("div", "cmdbar-actions");
     buttons.append(this.view, this.stop, this.close);
     const head = el("div", "cmdbar-head");
@@ -128,10 +120,5 @@ export class CommandRow {
     this.close.hidden = !row.dismissable;
     this.close.title = row.status === "failed" ? tr("关掉这一行") : tr("收起（不停止命令）");
     this.close.setAttribute("aria-label", this.close.title);
-  }
-
-  /** 节点被移动 / 重挂后浏览器会把展开区滚回开头。 */
-  restoreScroll(): void {
-    if (!this.output.hidden) this.output.scrollTop = this.follow ? this.output.scrollHeight : this.savedTop;
   }
 }

@@ -407,6 +407,9 @@ export type {
   ReviewSkip,
 };
 
+/** 工具结束帧与工具条目只带结果开头这么多字符；页面按它判断尾部被截掉了没有（#1183）。 */
+export const TOOL_RESULT_KEEP = 20_000;
+
 /** 两家同评时并意见（D477）：「同一处」的行号容差。桥端发修复提示词、页面画轮次详细窗共用。 */
 export const MERGE_LINES = 2;
 

@@ -21,14 +21,15 @@
 下载、安装这类长命令在输入框上方各占一行（与「子代理运行中」条并存）：命令、最新一行输出、用时，输出里认得出百分比时再画进度条（认不出只转圈，不编数值）。
 
 - **哪些命令**：AI 正在等结果的 `bash` / `powershell` / `term_run`（跑满 3 秒才出现），以及 `term_run` 放到后台、等超时后仍在跑的命令（标「后台」）。`bg_run` 与自己敲的 `!命令` 不在这里。
+- **用时**：从命令真正开跑算起。弹着审批卡时不出现、不计时，放行后从放行时起算。
 - **展开**：点一行就地看最后 10 行输出；往上翻过就停在原处，不跟着末尾走。
-- **停止**：两步确认，3 秒不点自动还原。终端里的命令是「停止」（关掉那个终端标签，只停这一条）；`bash` / `powershell` 没有单条停止，按钮写「中断回复」，中断整轮。公网隧道访问时按钮照常显示：桥对关标签本来就不设限。
-- **结束**：成功的行显示「完成 · 用时」几秒后消失；失败的行留着，点 × 或发下一条消息时清掉。
+- **停止**：两步确认，3 秒不点自动还原。终端里的命令是「停止」（关掉那个终端标签，只停这一条）；`bash` / `powershell` 没有单条停止，按钮写「中断回复」，中断整轮。公网隧道访问时按钮照常显示：桥对关标签本来就不设限。AI 正在等的 `term_run` 被停掉时，它拿到的结果会说明标签已关闭、命令已停止。
+- **结束**：成功的行显示「完成 · 用时」几秒后消失；失败的行留着，点 × 或发下一条消息时清掉。会话停下（含 pi 进程意外退出）时，AI 在等的行收掉，终端里还在跑的命令转为「后台」。
 - **后台命令**：× 只是收起这一行，命令照跑；超过 10 分钟的折成「后台运行中 N」，点一下展开。
 - 最多 3 行，其余记成「还有 N 个在运行」。切会话只看当前会话的；刷新后从会话记录与终端标签列表补回（普通命令在下一次输出前可能暂时没有最新一行）。
 - 面板只占对话区剩下的高度，窄屏或字号调大时自己滚，不挤走输入框。
 
-验法：`node --experimental-strip-types --test web/tests/running-commands-unit.mjs`、`node --experimental-strip-types bridge/tests/tool-output-unit.mjs`。
+验法：`node --experimental-strip-types --test web/tests/running-commands-unit.mjs`、`node --experimental-strip-types bridge/tests/tool-output-unit.mjs`、`node --experimental-strip-types bridge/tests/tool-clock-unit.mjs`、`node --experimental-strip-types bridge/tests/web-terminal-unit.mjs`。
 
 ## 审批
 

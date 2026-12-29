@@ -1,4 +1,5 @@
 /** 「运行中命令模型」（#1183）：命令进度条画什么、不画什么，全在这里判定；DOM 只负责画。 */
+import { TOOL_RESULT_KEEP } from "./frames.ts";
 import { outputTail, percentOf } from "./running-command-output.ts";
 import type { Item, ToolItem } from "./types.ts";
 
@@ -12,9 +13,6 @@ const FOLD_AFTER_MS = 10 * 60_000;
 const COMMAND_TOOLS = new Set(["bash", "powershell", "term_run"]);
 /** 每条命令只留这么多原始输出（字符），够画末尾几行。 */
 const OUTPUT_KEEP = 16_000;
-/** 桥的结束帧只带结果开头这么多字符（sessions.ts）；到顶说明尾部被截掉了。 */
-const RESULT_CUT_AT = 20_000;
-
 /** 会话的 `tool` 帧里模型用到的字段。 */
 export interface RunningToolFrame {
   type?: string;
@@ -28,6 +26,9 @@ export interface RunningToolFrame {
   result?: unknown;
   durationMs?: number;
 }
+
+/** 桥在工具条目上记的开跑时刻（`bridge/src/tool-clock.ts`）。 */
+type TimedToolItem = ToolItem & { startedAt?: number };
 
 /** `term.opened` / `list` / `replay` / `data` / `exit` / `gone` 帧里模型用到的字段。 */
 export interface RunningTermFrame {
@@ -121,6 +122,12 @@ const elapsedOf = (run: Run, now: number): number => Math.max((run.endedAt ?? no
 const isShown = (run: Run, now: number): boolean =>
   elapsedOf(run, now) >= SHOW_AFTER_MS && (run.endedAt == null || run.failed || now - run.endedAt < DONE_LINGER_MS);
 
+/** 点停止能停什么：有终端标签的只停那一条，工具调用只能中断整轮。 */
+function stopOf(run: Run, termId: string | null): RunningCommandRow["stop"] {
+  if (run.endedAt != null) return null;
+  return termId ? "terminal" : "turn";
+}
+
 function rowOf(id: string, run: Run, termId: string | null, now: number): RunningCommandRow {
   const status = statusOf(run);
   const running = status === "running";
@@ -136,7 +143,7 @@ function rowOf(id: string, run: Run, termId: string | null, now: number): Runnin
     tail,
     percent: percentOf(latestLine),
     termId,
-    stop: running ? (termId ? "terminal" : "turn") : null,
+    stop: stopOf(run, termId),
     dismissable: status === "failed" || (running && run.background && termId != null),
   };
 }
@@ -161,6 +168,18 @@ export class RunningCommands {
   private readonly dismissed = new Set<string>();
   /** 展开了「后台运行中 N」的会话。 */
   private readonly unfolded = new Set<string>();
+  /** 桥报过的会话运行状态；没报过的不在表里。 */
+  private readonly sessions = new Map<string, boolean>();
+
+  /**
+   * 会话的运行状态（`session` / `session.state` 帧）。停了（含 pi 进程退出）就收掉 AI 在等的行，
+   * 已经开出终端标签的命令还在跑，转成后台行。
+   */
+  sessionRunning(sessionId: string, running: boolean, now: number): void {
+    this.sessions.set(sessionId, running);
+    if (running) return;
+    for (const callId of this.waitingCallIds(sessionId)) this.drop(callId, now);
+  }
 
   /**
    * 用会话记录对齐（刷新页面、切会话、重连后）：还在跑的命令补回来，离开期间结束的收尾。
@@ -170,10 +189,11 @@ export class RunningCommands {
     const tools = new Map<string, ToolItem>();
     for (const item of items) if (item.kind === "tool") tools.set(item.toolCallId, item);
     for (const callId of this.waitingCallIds(sessionId)) this.settle(sessionId, callId, tools.get(callId), now);
+    if (this.sessions.get(sessionId) === false) return;
     const waiting = new Set(this.waitingCallIds(sessionId));
     for (const item of tools.values()) {
       if (item.status !== "running" || waiting.has(item.toolCallId)) continue;
-      this.restore(sessionId, item, now);
+      this.restore(sessionId, item);
     }
   }
 
@@ -192,14 +212,22 @@ export class RunningCommands {
       this.endCall({ phase: "end", sessionId, toolCallId, isError, result, durationMs }, now);
       return;
     }
-    // 记录里没有结局：不猜成败，只撤掉「AI 在等」。
+    // 记录里没有结局。会话还在跑（换脑后从文件重建的记录是 unknown）就不动。
+    if (this.sessions.get(sessionId) === true) return;
+    // 否则不猜成败，只撤掉「AI 在等」。
+    this.drop(toolCallId, now);
+  }
+
+  /** AI 不再等这个调用了：标签转后台，没有标签的行撤掉。 */
+  private drop(toolCallId: string, now: number): void {
     this.releaseTab(toolCallId, now);
     this.calls.delete(toolCallId);
   }
 
-  private restore(sessionId: string, item: ToolItem, now: number): void {
-    const startedAt = Date.parse(item.ts ?? "") || now;
-    const { toolCallId, name, args } = item;
+  /** 没有 `startedAt` 的条目还没开跑（或在等审批），等桥的帧。 */
+  private restore(sessionId: string, item: TimedToolItem): void {
+    const { toolCallId, name, args, startedAt } = item;
+    if (startedAt == null) return;
     this.startCall({ phase: "start", sessionId, toolCallId, name, args }, startedAt);
     const call = this.calls.get(toolCallId);
     if (!call) return;
@@ -215,6 +243,9 @@ export class RunningCommands {
 
   tool(frame: RunningToolFrame, now: number): void {
     if (frame.phase === "start") this.startCall(frame, now);
+    // 弹了审批卡：这条还没开跑，整行撤掉；放行后按放行时刻重开。
+    else if (frame.phase === "hold") this.calls.delete(frame.toolCallId);
+    else if (frame.phase === "resume") this.resumeCall(frame, now);
     else if (frame.phase === "update") this.updateCall(frame);
     else if (frame.phase === "end") this.endCall(frame, now);
   }
@@ -226,6 +257,11 @@ export class RunningCommands {
     const background = tool === "term_run" && (frame.args as { wait?: unknown } | null | undefined)?.wait === false;
     const run = newRun(frame.sessionId, commandOf(frame.args), now);
     this.calls.set(frame.toolCallId, { ...run, tool, background });
+  }
+
+  /** 会话停下时桥撤审批卡也会发放行帧，那一条不会再跑了。 */
+  private resumeCall(frame: RunningToolFrame, now: number): void {
+    if (this.sessions.get(frame.sessionId) !== false) this.startCall(frame, now);
   }
 
   private isTracked(callId: string): boolean {
@@ -245,7 +281,7 @@ export class RunningCommands {
     call.failed = frame.isError === true;
     const result = typeof frame.result === "string" ? frame.result : "";
     // 结果开头被留下、尾部被截掉时，最后一次运行中输出才是最新的。
-    if (result && !(result.length >= RESULT_CUT_AT && call.output)) call.output = result.slice(-OUTPUT_KEEP);
+    if (result && !(result.length >= TOOL_RESULT_KEEP && call.output)) call.output = result.slice(-OUTPUT_KEEP);
     // term_run 没见到标签又没报错：多半根本没起来，不能说它「完成」。
     const unknownOutcome = call.tool === "term_run" && !call.failed;
     if (unknownOutcome || elapsedOf(call, now) < SHOW_AFTER_MS) this.calls.delete(frame.toolCallId);
@@ -264,7 +300,9 @@ export class RunningCommands {
 
   term(frame: RunningTermFrame, now: number): void {
     const id = frame.id ?? "";
-    if (frame.type === "term.opened" || frame.type === "term.replay") this.seeTab(frame, now);
+    // 实时开标签按页面时间起算：桥与页面的时钟不一定对得上。
+    if (frame.type === "term.opened") this.seeTab({ ...frame, startedAt: now }, now);
+    else if (frame.type === "term.replay") this.seeTab(frame, now);
     else if (frame.type === "term.list") this.seeTabList(frame.items ?? [], now);
     else if (frame.type === "term.gone") this.tabs.delete(id);
     else {
@@ -296,7 +334,11 @@ export class RunningCommands {
     }
     // 回放带的是整段缓冲，替换而不是追加。
     if (typeof frame.data === "string") tab.output = frame.data.slice(-OUTPUT_KEEP);
-    if (frame.running === false) this.exitTab(tab, frame.exitCode, frame.endedAt ?? now);
+    if (frame.running === false) {
+      // 用时拿桥自己的起止差：`tab.startedAt` 可能是页面时钟。
+      const ran = frame.endedAt != null && frame.startedAt != null ? frame.endedAt - frame.startedAt : null;
+      this.exitTab(tab, frame.exitCode, ran == null ? now : tab.startedAt + ran);
+    }
   }
 
   /** 新开的标签找在等它的 `term_run`：同一会话、同一命令里最早的那个。 */
@@ -319,6 +361,13 @@ export class RunningCommands {
     if (tab.endedAt != null) return;
     tab.endedAt = endedAt;
     tab.failed = code !== 0;
+  }
+
+  /** 这一行现在点停止会停什么；界面据此决定发哪条消息。 */
+  stopKind(rowId: string): RunningCommandRow["stop"] {
+    const tab = this.tabs.get(rowId);
+    const run = tab ?? this.calls.get(rowId);
+    return run ? stopOf(run, tab ? rowId : null) : null;
   }
 
   /** × 按钮：关掉失败的行，或收起一条后台命令（命令照跑）。 */

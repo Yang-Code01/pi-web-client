@@ -39,7 +39,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 8px 12px;
+  /* 左 10：图标 14 + 间距 8 之后，文字起点落在 32，和下面的进度条 / 展开区对齐。 */
+  padding: 8px 12px 8px 10px;
   border: 0;
   background: none;
   font: inherit;
@@ -94,7 +95,7 @@
 .cmdbar-last {
   flex: 1 1 0;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--dim);
 }
 .cmdbar-num {
   flex: none;
@@ -133,6 +134,17 @@
   color: var(--text);
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    filter var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
+}
+.cmdbar-btn:hover {
+  filter: brightness(1.04);
+}
+.cmdbar-btn:active,
+.cmdbar-link:active {
+  scale: 0.96;
+  filter: brightness(0.94);
 }
 .cmdbar-link {
   border-color: transparent;
@@ -156,6 +168,17 @@
   background: var(--mac-fill);
   color: var(--faint);
   cursor: pointer;
+  transition: scale var(--dur-spring) var(--mac-spring);
+}
+.cmdbar-x:active {
+  scale: 0.92;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmdbar-btn:active,
+  .cmdbar-link:active,
+  .cmdbar-x:active {
+    scale: 1;
+  }
 }
 .cmdbar-x:hover,
 .cmdbar-link:hover {
@@ -165,7 +188,7 @@
 
 .cmdbar-bar {
   height: 4px;
-  margin: 0 12px 8px 34px;
+  margin: 0 12px 8px 32px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--mac-fill-2);
@@ -179,7 +202,7 @@
 }
 .cmdbar-out {
   max-height: min(180px, calc(var(--vh1) * 18));
-  margin: 0 12px 10px 34px;
+  margin: 0 12px 10px 32px;
   padding: 8px;
   overflow: auto;
   border-radius: 8px;
@@ -190,9 +213,9 @@
 }
 
 .cmdbar-more {
-  padding: 6px 12px 6px 34px;
+  padding: 6px 12px 6px 32px;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--dim);
 }
 .cmdbar-chip {
   display: flex;
@@ -203,7 +226,7 @@
   background: none;
   font: inherit;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--dim);
   text-align: left;
   cursor: pointer;
 }

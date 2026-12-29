@@ -379,13 +379,15 @@ test("断线期间退出或消失的标签，以重连后的终端列表为准",
 
 // ---- 刷新页面 / 切回会话 ----
 
+// `ts` 是那条助手消息开始生成的时刻，比命令真正开跑早；`startedAt` 是桥记的开跑时刻。
 const toolItem = (id, command, seconds, { name = "bash", status = "running", ...rest } = {}) => ({
   id: `i:${id}`,
   kind: "tool",
   toolCallId: id,
   name,
   args: { command },
-  ts: new Date(at(seconds)).toISOString(),
+  ts: new Date(at(seconds - 30)).toISOString(),
+  ...(status === "running" ? { startedAt: at(seconds) } : {}),
   status,
   ...rest,
 });
@@ -443,7 +445,87 @@ test("切走期间结束的命令，切回来按会话记录收尾", () => {
 test("载入记录之后又收到同一调用的开始帧，不会多出一行", () => {
   const model = new RunningCommands();
   model.load("s1", [toolItem("c1", "make", 0, { name: "term_run" })], at(5));
-  model.term({ type: "term.opened", ...tab("t1", "make", 0) }, at(5));
+  model.term({ type: "term.opened", ...tab("t1", "make", 0) }, at(0));
   termRun(model, "c1", "make", 6);
   assert.equal(oneRow(model, 10).elapsedMs, 10_000);
+});
+
+// ---- 审批 / 会话停下 / 热部署 / 时钟偏差 ----
+
+const phase = (model, kind, id, seconds, { command = "npm i", name = "bash" } = {}) =>
+  model.tool({ type: "tool", phase: kind, sessionId: "s1", toolCallId: id, name, args: { command } }, at(seconds));
+
+test("等审批期间不显示、不计时；放行后从放行时起算", () => {
+  const model = new RunningCommands();
+  start(model, "c1", "npm i");
+  phase(model, "hold", "c1", 0.1);
+  assert.deepEqual(model.view("s1", at(60)).rows, []);
+  assert.equal(model.view("s1", at(60)).needsTick, false);
+  phase(model, "resume", "c1", 100);
+  assert.deepEqual(model.view("s1", at(102)).rows, []);
+  assert.equal(oneRow(model, 105).elapsedMs, 5000);
+});
+
+test("还没开跑的工具条目（没有 startedAt）刷新后不取回", () => {
+  const model = new RunningCommands();
+  model.load("s1", [{ ...toolItem("c1", "npm i", 0), startedAt: undefined }], at(10));
+  assert.deepEqual(model.view("s1", at(60)).rows, []);
+});
+
+test("会话不再 running：AI 在等的行收掉，终端标签还在跑的转后台，失败行留着", () => {
+  const model = new RunningCommands();
+  model.sessionRunning("s1", true, at(0));
+  start(model, "bad", "broken");
+  end(model, "bad", 5, { isError: true });
+  start(model, "c1", "npm i");
+  termRun(model, "c2", "make", 0);
+  opened(model, "t1", "make", 0);
+  model.sessionRunning("s1", false, at(10));
+  const view = model.view("s1", at(60));
+  assert.deepEqual(commandsOf(view), ["broken", "make"]);
+  assert.equal(view.rows[1].background, true);
+});
+
+test("会话停下后迟到的放行帧与记录里的运行中条目都不再起行", () => {
+  const model = new RunningCommands();
+  model.sessionRunning("s1", false, at(0));
+  phase(model, "resume", "c1", 1);
+  model.load("s1", [toolItem("c2", "npm ci", 0)], at(1));
+  assert.deepEqual(model.view("s1", at(60)).rows, []);
+});
+
+test("热部署后记录里是 unknown 而会话仍在跑：行不撤", () => {
+  const model = new RunningCommands();
+  model.sessionRunning("s1", true, at(0));
+  start(model, "c1", "npm ci");
+  termRun(model, "c2", "make", 0);
+  opened(model, "t1", "make", 0);
+  model.load("s1", [toolItem("c1", "npm ci", 0, { status: "unknown" })], at(20));
+  const view = model.view("s1", at(20));
+  assert.deepEqual(commandsOf(view), ["npm ci", "make"]);
+  assert.equal(view.rows[1].background, false);
+});
+
+test("实时的 term.opened 按页面时间计时，不受桥与页面的时钟偏差影响", () => {
+  const model = new RunningCommands();
+  model.term({ type: "term.opened", ...tab("t1", "dev", -600) }, at(0));
+  assert.equal(oneRow(model, 5).elapsedMs, 5000);
+  // 断线期间退出：用时按桥自己的起止算。
+  model.term(
+    { type: "term.list", items: [tab("t1", "dev", -600, { running: false, exitCode: 1, endedAt: at(-590) })] },
+    at(20),
+  );
+  assert.equal(oneRow(model, 20).elapsedMs, 10_000);
+});
+
+test("停止按钮停的是什么：终端命令、整轮回复，或没有可停的", () => {
+  const model = new RunningCommands();
+  start(model, "c1", "a");
+  opened(model, "t1", "dev", 0);
+  start(model, "c2", "b");
+  end(model, "c2", 5, { isError: true });
+  assert.deepEqual(
+    ["c1", "t1", "c2", "nope"].map((id) => model.stopKind(id)),
+    ["turn", "terminal", null, null],
+  );
 });

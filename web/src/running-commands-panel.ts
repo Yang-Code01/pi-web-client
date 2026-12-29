@@ -31,6 +31,10 @@ interface WatchedFrame {
   sessionId?: string;
   items?: unknown;
   item?: { kind?: string };
+  phase?: string;
+  /** `session` 帧的快照状态 / `session.state` 帧的会话。 */
+  state?: { running?: boolean };
+  session?: { id?: string; running?: boolean };
 }
 
 export interface RunningCommandsHost {
@@ -46,7 +50,7 @@ export interface RunningCommandsHost {
 
 /**
  * 在帧路由上登记。要排在终端面板之前：`term.*` 由它认领，排后面就看不到了。
- * 本模块只旁听，从不认领。
+ * 除了只给进度条的 `tool` hold / resume 帧，本模块只旁听、不认领。
  */
 export function mountRunningCommands(router: MsgRouter, host: RunningCommandsHost): void {
   const panel = new RunningCommandsPanel(router, host);
@@ -94,10 +98,10 @@ class RunningCommandsPanel {
     this.root.append(this.list, this.more, this.chip);
   }
 
-  /** 喂一帧；永远不认领。 */
-  note(msg: WatchedFrame): false {
+  /** 喂一帧；返回是否认领。 */
+  note(msg: WatchedFrame): boolean {
     if (this.feed(msg, Date.now())) this.schedule();
-    return false;
+    return msg.type === "tool" && (msg.phase === "hold" || msg.phase === "resume");
   }
 
   /** 返回这帧与命令有没有关系。 */
@@ -105,12 +109,18 @@ class RunningCommandsPanel {
     const { type, sessionId = "" } = msg;
     if (type === "tool") this.model.tool(msg as RunningToolFrame, now);
     else if (type.startsWith("term.")) this.model.term(msg as RunningTermFrame, now);
+    else if (type === "session.state") this.noteRunning(msg.session?.id, msg.session?.running, now);
     // 只有这两种帧带着会话的真实记录；切会话途中页面上还是上一个会话的。
-    else if ((type === "session" || type === "items") && sessionId && Array.isArray(msg.items))
+    else if ((type === "session" || type === "items") && sessionId && Array.isArray(msg.items)) {
+      this.noteRunning(sessionId, msg.state?.running, now);
       this.model.load(sessionId, msg.items as Item[], now);
-    else if (type === "item.add" && msg.item?.kind === "user") this.model.userSent(sessionId);
+    } else if (type === "item.add" && msg.item?.kind === "user") this.model.userSent(sessionId);
     else return false;
     return true;
+  }
+
+  private noteRunning(sessionId: string | undefined, running: boolean | undefined, now: number): void {
+    if (sessionId && typeof running === "boolean") this.model.sessionRunning(sessionId, running, now);
   }
 
   /** 终端输出一秒能来几十帧：一个画面帧里只画一次；等帧之后 App 也已经换好了当前会话。 */
@@ -176,7 +186,7 @@ class RunningCommandsPanel {
     const { count, folded } = view.background;
     this.chip.hidden = count === 0;
     this.chip.setAttribute("aria-expanded", String(!folded));
-    this.chip.replaceChildren(el("span", "", tr("后台运行中 {p1}", { p1: count })), icon("chevron", { size: 12 }));
+    this.chip.replaceChildren(el("span", "", tr("后台运行中 {p1}", { p1: count })), icon("chevron", { size: 14 }));
   }
 
   private paintRows(rows: readonly RunningCommandRow[]): void {
@@ -227,12 +237,12 @@ class RunningCommandsPanel {
   private stopCommand(id: string): void {
     const sessionId = this.host.currentId();
     if (!sessionId) return;
-    const row = this.model.view(sessionId, Date.now()).rows.find((r) => r.id === id);
-    if (row?.stop === "terminal") {
+    const stop = this.model.stopKind(id);
+    if (stop === "terminal") {
       this.host.send({ type: "term.close", id });
       // 桥关标签不回帧：自己补一帧，终端面板和进度条一起撤掉它。
       this.router.dispatch({ type: "term.gone", id });
-    } else if (row?.stop === "turn") {
+    } else if (stop === "turn") {
       this.host.act(() => this.host.send({ type: "abort", sessionId }));
     }
   }

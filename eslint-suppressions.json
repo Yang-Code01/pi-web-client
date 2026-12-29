@@ -1651,13 +1651,13 @@
       "count": 9
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 70
+      "count": 67
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 16
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 221
+      "count": 216
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 2

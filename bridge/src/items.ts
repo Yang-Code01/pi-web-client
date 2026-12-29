@@ -1,4 +1,5 @@
 import path from "node:path";
+import { TOOL_RESULT_KEEP } from "./frames.ts";
 import { assistantParts } from "./narration.ts";
 import { skillOfRead, type SkillEntry } from "./skills.ts";
 import { extractText, skillExpansion, type SessionEntry } from "./sessionfile.ts";
@@ -46,6 +47,8 @@ export interface ToolItem extends ItemBase {
   result?: string;
   isError?: boolean;
   durationMs?: number;
+  /** 桥记的开跑时刻（`tool-clock.ts`）；还没开跑或在等审批时没有。只在本次进程里，重读文件即丢。 */
+  startedAt?: number;
   status: "running" | "ok" | "error" | "unknown";
   /** D330：桥在它跑的时候看到了浏览器（拉起 / 连上调试端口）。 */
   browser?: BrowserEvidence;
@@ -361,7 +364,7 @@ export function entriesToItems(entries: SessionEntry[], todoSnapshots?: Map<stri
     } else if (msg.role === "toolResult") {
       const target = toolIndex.get(String(msg.toolCallId ?? ""));
       if (target) {
-        target.result = contentText(msg.content).slice(0, 20000);
+        target.result = contentText(msg.content).slice(0, TOOL_RESULT_KEEP);
         if (target.name === "todo" && todoSnapshots?.has(target.toolCallId))
           target.plan = todoSnapshots.get(target.toolCallId) ?? null;
         target.isError = Boolean(msg.isError);
