@@ -15,10 +15,11 @@
  *   - check-runs（Actions 的 `checks` job 等）：全部 completed 且 conclusion ∈ {success, neutral, skipped}；
  *   - 老式 commit status：没有 status 时忽略，有就必须是 success。
  *
- * 用 PATH 上的 `gh`（Windows 是 `gh.exe`），不经过 pi-web-client 的 gh 壳 —— 那个壳要求「桥认识的会话」，
- * 在桥重启过的会话里会直接报错。
+ * 用 PATH 上的 `gh`（Windows 是 `gh.exe`），不经过 pi-web-client 的 gh 壳 —— 那个壳要求「桥认识的会话」。
+ * 账号经 `gh-env.mjs` 取工作区默认的那个，取不到才用 gh 的全局账号。
  */
 import { spawnSync } from "node:child_process";
+import { ghEnv } from "./gh-env.mjs";
 
 const OK = new Set(["success", "neutral", "skipped"]);
 const args = process.argv.slice(2);
@@ -32,9 +33,11 @@ if (!["merge", "squash", "rebase"].includes(method)) {
   process.exit(64);
 }
 
+const env = await ghEnv();
+
 function gh(argv, { allowFail = false } = {}) {
   const bin = process.platform === "win32" ? "gh.exe" : "gh";
-  const r = spawnSync(bin, argv, { encoding: "utf8", windowsHide: true });
+  const r = spawnSync(bin, argv, { encoding: "utf8", windowsHide: true, env });
   if (r.error) throw new Error(`跑不起来 gh：${r.error.message}`);
   if (r.status !== 0 && !allowFail) {
     throw new Error(`gh ${argv.join(" ")} 失败（${r.status}）：${(r.stderr || r.stdout || "").trim()}`);

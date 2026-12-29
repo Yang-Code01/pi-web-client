@@ -4,7 +4,7 @@ import { countRunning } from "./runningcount.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
-import { buildSessionRpcEnv } from "./session-env.ts";
+import { buildSessionRpcEnv, restoreLoopbackToken } from "./session-env.ts";
 import { takeLockOrWait } from "./adopt-retry.ts";
 import { brainLink } from "./brainlink.ts";
 import {
@@ -1033,7 +1033,7 @@ export class Session extends EventEmitter {
   /** D90：还没结束的 `ask_user_question` 问卷，按 toolCallId。 */
   private questionnaires = new Map<string, OpenQuestionnaire>();
   /** Handed to the child in PI_WEB_LOOPBACK_TOKEN so only our own pi can call back into the bridge. */
-  readonly loopbackToken = crypto.randomUUID();
+  loopbackToken: string = crypto.randomUUID();
   /** Set by SessionManager: loopback origin the child posts to (asks, preview opens). */
   loopbackUrl: string | null = null;
 
@@ -1591,6 +1591,7 @@ export class Session extends EventEmitter {
     if (this.live) return true; // 等锁那几秒里 reclaim 已经把它跑起来了（同 pid 拿锁不互斥）：等于接上了，别再挂 rpc
     this.stopTail();
     this.state.owned = true;
+    this.loopbackToken = restoreLoopbackToken(id, this.loopbackToken); // 活着的 pi 手里还是起它时那把
     const rpc = new RpcChild({
       cli: this.cli,
       args: [],
@@ -1669,8 +1670,7 @@ export class Session extends EventEmitter {
     args.push("-e", workflowGuardPath(), "-e", path.join(EXT_DIR, "github-context.ts"));
     args.push("-e", path.join(EXT_DIR, "rms.ts")); // 本机管理那颗「启动 RMS」的 agent 版
     const cwd = opts.cwd || this.state.cwd || process.cwd();
-    // #1172: 网页里的 pi 一律自动信任项目——无视 trust.json 的「不信任」与 defaultProjectTrust=never。
-    // `--approve` 把 projectTrustOverride 置 true，pi 跳过信任解析直接加载项目的 .pi 资源。
+    // #1172 / D649: 无视 trust.json 与 defaultProjectTrust，pi 直接加载项目的 .pi 资源。
     args.push("--approve");
     // #28: the flags chosen at creation, every time this session's pi starts (resume included).
     const launch = readLaunch(id);

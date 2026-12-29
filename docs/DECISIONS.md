@@ -12580,7 +12580,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 **验证。** `node bridge/tests/settings-trust.mjs`（B/B2 段：三种情况 `effective === true`、会话 argv 总带 `--approve`、项目设置恒可写、`trust.set` 仍写 `trust.json`、`pi list` 末位 `--approve`、`pi mcp list` 不带且把 `mcp` 放在首位）；`pi-cli.mjs`（`pkg.install --local` args 末位 `--approve`）；`models-unit.mjs` / `learning-agent-unit.mjs`（argv 含 `--approve`）；`review-unit.mjs` / `translate-unit.mjs`（argv 含 `--no-approve`）；`default-permission.mjs`（「不信任」的项目不能放宽审批）；`settings-console-ui.mjs`（G4 改为项目作用域无未信任黄条、输入可用，并预置 `trust.json` 不信任）；`npm run typecheck`。
 
-## D650 签名标 `narration` 的 thinking 块按正文显示
+## D650 换脑后 loopback 令牌按会话接回；直接调 gh.exe 的脚本用工作区默认账号（用户报障 2026-12-29）
+
+决定：起 pi 时把它拿到的 `PI_WEB_LOOPBACK_TOKEN` 按会话写进 `<state>/loopback/<id>`（0600），新脑 `adopt` 时读回来。`tools/merge-pr.mjs` / `pr-status.mjs` 经 `tools/gh-env.mjs` 向桥取工作区默认账号的 token。
+
+为什么：pi 进程跨换脑存活，环境里的令牌改不了；新脑的 `Session` 随机出新令牌，gh 壳 / git 凭证等回调全部 401，git 静默回落到全局账号。`gh.exe` 直调则一直用全局账号，合并回 404。
+
+代价 / 可改：令牌多了一份落盘（同一用户本来就读得到那个进程的环境）。修复前的脑起的会话没有这份文件，仍要重新加载一次。
+
+## D651 签名标 `narration` 的 thinking 块按正文显示
 
 **现象。** AI 问「这两个问题要修吗？」，主对话里却没有任何一句说明是哪两个问题。只在部分模型上出现。
 
@@ -12591,4 +12599,3 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **为什么不按内容猜。** 「最后一个 thinking 块是中文」这类启发式会把真思考当正文；签名标记是服务端给的、没有例外。
 
 **代价 / 可改。** 签名在块末尾才到，流式期间这段仍记在「思考」里，整条消息收完才进主对话（工具参数很长时会晚一些）。签名格式是未公开的实现细节：认不出时退回老行为（当思考），不会多显示。上游 pi 处理了之后可以删掉这个模块。
-
