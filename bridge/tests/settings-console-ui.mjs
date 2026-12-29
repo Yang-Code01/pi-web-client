@@ -67,6 +67,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(path.dirname(PROJECT_FILE), { recursive: true });
 fs.writeFileSync(GLOBAL_FILE, JSON.stringify({ theme: "dark" }));
 fs.writeFileSync(PROJECT_FILE, JSON.stringify({ theme: "dark" }));
+// #1172: 项目在 trust.json 里存过「不信任」—— 网页里仍恒可写（G4 验证）。
+fs.writeFileSync(path.join(AGENT, "trust.json"), JSON.stringify({ [path.resolve(PROJECT)]: false }));
 
 const env = { ...process.env };
 for (const k of Object.keys(env)) if (/_API_KEY$|_TOKEN$/.test(k)) delete env[k];

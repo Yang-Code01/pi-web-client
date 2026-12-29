@@ -376,6 +376,15 @@ try {
     argvFor(c5.sessionId)[0].argv.includes("--approve"),
     "saved do-not-trust still starts pi with --approve in the web",
   );
+  await ask(
+    { type: "settings.set", scope: "project", cwd: PROJECT2, patch: { defaultThinkingLevel: "low" } },
+    (m) => m.type === "settings" && m.saved && m.scope === "project",
+    "project write under saved do-not-trust",
+  );
+  check(
+    readJson(path.join(PROJECT2, ".pi", "settings.json")).defaultThinkingLevel === "low",
+    "project settings still writable when trust.json saves do-not-trust",
+  );
 
   // ------------------------------------------------------------------ C. launch options (#28)
   log("C. launch options reach pi's argv, survive /reload, bad ones are refused");

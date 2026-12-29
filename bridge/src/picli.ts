@@ -45,7 +45,6 @@ function serverName(v: unknown): string {
   return s;
 }
 
-/** Page request → argv after `cli`, timeout, and whether the output is JSON / the package list. */
 /**
  * #1172: 网页里一律自动信任项目。包管理子命令（install / remove / update / list）只认写在子命令
  * 后面的 `--approve`（放最前会让 parsePackageCommand 认不出命令、落入普通对话解析）；`pi mcp *`
