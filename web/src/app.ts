@@ -232,6 +232,8 @@ import { isShortcutActionId, type ShortcutActionId } from "./shortcut-model.ts";
 import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
 import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
+import { SkillPalette, type SkillPaletteHost } from "./skill-palette.ts";
+import { insertAtCursor } from "./quoteblock.ts";
 import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
 import { ExtManager, type ExtManagerHost, type ExtInventory } from "./ext-manager.ts";
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
@@ -815,12 +817,6 @@ export class App {
   /** Skill palette state (the popover above the composer). */
   private skills: SkillInfo[] = [];
   private skillsAt = 0;
-  private skillPop: HTMLElement | null = null;
-  /** Document-level "clicked outside" listener while the palette is open (removed on close). */
-  private skillAway: ((ev: Event) => void) | null = null;
-  private skillEscPop: (() => void) | null = null;
-  private skillQuery = "";
-  private skillSel = 0;
   /** Desktop only: hide the session column / the queue column to give the chat more room. */
   private collapsed: { sessions: boolean; queue: boolean } = {
     sessions: readFlag("pi.collapse.sessions"),
@@ -1150,7 +1146,7 @@ export class App {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
       closeSheet: (...a) => this.closeSheet(...a),
-      closeSkillPalette: (...a) => this.closeSkillPalette(...a),
+      closeSkillPalette: () => this.skillPalette.close(),
       get currentId() {
         return app.currentId;
       },
@@ -1528,7 +1524,9 @@ export class App {
       },
       openFiles: () => this.openFiles(),
       openFileSearch: () => this.openFileSearch(),
-      openSkillPalette: () => this.openSkillPalette(),
+      openSkillPalette: () => {
+        if (this.currentId) this.skillPalette.toggle();
+      },
       openFilePicker: () => this.openFilePicker(),
       abort: () => {
         if (this.session?.running) this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
@@ -1546,7 +1544,7 @@ export class App {
       openPreview: (path) => this.openPreview(path),
       insertPaths: (paths) => this.insertPaths(paths),
       syncViewerLayer: () => this.syncViewerLayer(),
-      skillsOpen: () => Boolean(this.skillPop),
+      skillsOpen: () => this.skillPalette.isOpen,
     };
   }
   /** D166: 表格浮窗与终端并列，不进 viewer 面板；同一时间只开一扇。 */
@@ -1649,7 +1647,7 @@ export class App {
     this.me = me;
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
-    this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.skillPalette.handleMsg(msg) || this.scratch.handle(msg));
     this.msgRouter.add((msg) => this.treeSheet.handleMsg(msg));
     this.msgRouter.add((msg) => this.shareSheets.handleMsg(msg));
     this.msgRouter.add((msg) => this.completer.handleMsg(msg));
@@ -2740,7 +2738,7 @@ export class App {
         if (msg.sessionId !== this.currentId) break;
         this.skills = (msg.commands ?? []) as SkillInfo[];
         this.skillsAt = Date.now();
-        if (this.skillPop) this.renderSkillList();
+        this.skillPalette.refresh();
         this.wfGraph.skillsChanged();
         break;
       case "hello":
@@ -5018,216 +5016,27 @@ export class App {
   }
 
   // ---------------------------------------------------------------- skill palette
-  private closeSkillPalette(): void {
-    this.skillPop?.remove();
-    this.skillPop = null;
-    this.skillEscPop?.();
-    this.skillEscPop = null;
-    if (this.skillAway) {
-      document.removeEventListener("pointerdown", this.skillAway, true);
-      this.skillAway = null;
-    }
-  }
+  private readonly skillPalette = new SkillPalette(this.skillPaletteHost());
 
-  /**
-   * Command-completion style popover: the six most used skills by default, live
-   * filtering as you type, numbered rows so a number key picks one outright.
-   */
-  private openSkillPalette(): void {
-    if (!this.currentId) return;
-    if (this.skillPop) {
-      this.closeSkillPalette();
-      return;
-    }
-    if (Date.now() - this.skillsAt > 60_000) this.socket.send({ type: "skills", sessionId: this.currentId });
-    const pop = el("div", "skill-pop");
-    const panel = markSurface(el("div", "skill-panel"), "menu");
-    const search = el("input", "skill-search") as HTMLInputElement;
-    search.placeholder = tr("搜索技能：名字或描述…");
-    search.spellcheck = false;
-    const list = el("div", "skill-list");
-    // D126: the footer carries the way into the 商店 — the palette itself stays a pure picker.
-    const foot = el("div", "skill-foot");
-    foot.append(el("span", "skill-foot-hint", tr("1–9 直接选 · ↑↓ 选 · Enter 确认 · Esc 关闭")));
-    const storeOpen = el("button", "btn ghost skill-store-open", tr("商店")) as HTMLButtonElement;
-    storeOpen.title = tr("安装 / 卸载技能");
-    storeOpen.onclick = () => {
-      this.closeSkillPalette();
-      this.skillShop.openSkillStore("store");
+  private skillPaletteHost(): SkillPaletteHost {
+    return {
+      skills: () => this.skills,
+      starting: () => Boolean(this.session?.starting),
+      refreshSkills: () => {
+        if (Date.now() - this.skillsAt > 60_000) this.socket.send({ type: "skills", sessionId: this.currentId });
+      },
+      anchor: () => this.skillButton,
+      send: (msg) => this.socket.send(msg),
+      insertSkill: (name) => this.insertComposerCommand(`/skill:${name} `),
+      insertTemplate: (text) => {
+        if (this.textarea) insertAtCursor(this.textarea, text);
+        else this.composerText = `${this.composerText}${text}`;
+      },
+      viewSkill: (name) => this.openSkillView({ name, viewable: true }),
+      openStore: () => this.skillShop.openSkillStore("store"),
+      focusComposer: () => this.textarea?.focus(),
+      toast: (text) => this.flashToast(text, true, 3600),
     };
-    foot.append(storeOpen);
-    panel.append(search, list, foot);
-    pop.append(panel);
-    this.els.composerHost.append(pop);
-    this.skillPop = pop;
-    this.skillQuery = "";
-    this.skillSel = 0;
-    this.renderSkillList();
-    search.focus();
-
-    search.oninput = () => {
-      this.skillQuery = search.value;
-      this.skillSel = 0;
-      this.renderSkillList();
-    };
-    search.onkeydown = (ev) => {
-      const items = this.filteredSkills();
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        this.closeSkillPalette();
-        this.textarea?.focus();
-        return;
-      }
-      if (ev.key === "ArrowDown") {
-        ev.preventDefault();
-        this.skillSel = Math.min(Math.max(0, items.length - 1), this.skillSel + 1);
-        this.renderSkillList();
-        return;
-      }
-      if (ev.key === "ArrowUp") {
-        ev.preventDefault();
-        this.skillSel = Math.max(0, this.skillSel - 1);
-        this.renderSkillList();
-        return;
-      }
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        const picked = items[this.skillSel] ?? items[0];
-        if (picked) this.pickSkill(picked);
-        return;
-      }
-      // A bare digit on an empty box means "row N", like a numbered menu.
-      if (!search.value && /^[1-9]$/.test(ev.key)) {
-        const picked = items[Number(ev.key) - 1];
-        if (picked) {
-          ev.preventDefault();
-          this.pickSkill(picked);
-        }
-      }
-    };
-    pop.onclick = (ev) => {
-      if (ev.target === pop) {
-        this.closeSkillPalette();
-        this.textarea?.focus();
-      }
-    };
-    // D115: like every other dialog, a click outside closes it. The 技能 button itself is skipped:
-    // its own click already toggles, and closing on pointerdown would make it reopen on the spot.
-    const away = (ev: Event): void => {
-      const target = ev.target as Node | null;
-      if (!target || pop.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-act="skills"]')) return;
-      this.closeSkillPalette();
-    };
-    this.skillAway = away;
-    document.addEventListener("pointerdown", away, true);
-    this.skillEscPop = pushEscLayer({ el: pop, onEsc: () => this.closeSkillPalette() });
-  }
-
-  /** Always ranked locally, so a use counted a moment ago reorders the list without a bridge trip. */
-  private filteredSkills(): SkillInfo[] {
-    const query = this.skillQuery.trim().toLowerCase();
-    const terms = query.split(/\s+/).filter(Boolean);
-    const scored: { skill: SkillInfo; score: number }[] = [];
-    for (const skill of this.skills) {
-      const name = skill.name.toLowerCase();
-      const desc = (skill.description ?? "").toLowerCase();
-      let score = 0;
-      let hit = true;
-      for (const term of terms) {
-        if (name.startsWith(term)) score += 100;
-        else if (name.includes(term)) score += 60;
-        else if (desc.includes(term)) score += 10;
-        else {
-          hit = false;
-          break;
-        }
-      }
-      if (hit) scored.push({ skill, score });
-    }
-    return scored
-      .sort(
-        (a, b) =>
-          b.score - a.score ||
-          b.skill.uses - a.skill.uses ||
-          b.skill.lastUsed - a.skill.lastUsed ||
-          a.skill.name.localeCompare(b.skill.name),
-      )
-      .slice(0, query ? 12 : 6)
-      .map((x) => x.skill);
-  }
-
-  private renderSkillList(): void {
-    const pop = this.skillPop;
-    if (!pop) return;
-    const list = pop.querySelector<HTMLElement>(".skill-list");
-    if (!list) return;
-    const items = this.filteredSkills();
-    list.replaceChildren();
-
-    if (!this.skills.length) {
-      // D357：pi 还在启动 —— 磁盘那份清单几十毫秒就到，真空着也只能说「还没到」，不能说「没有」。
-      list.append(
-        el(
-          "div",
-          "skill-empty",
-          this.session?.starting
-            ? tr("pi 正在启动（加载扩展，通常几秒）…技能表随后到")
-            : tr("技能列表还没到，稍等一下…"),
-        ),
-      );
-      return;
-    }
-    if (!items.length) {
-      list.append(el("div", "skill-empty", tr("没有匹配「{p1}」的技能", { p1: this.skillQuery })));
-      return;
-    }
-    this.skillSel = Math.min(this.skillSel, items.length - 1);
-    items.forEach((skill, index) => {
-      // 行是 div 而不是 button：它里面现在还要装两枚按钮，按钮不能嵌按钮（#462）。整行点击、
-      // 数字键、↑↓+Enter 的老行为都在，Tab 到行本身仍是 Enter / 空格「用」一下。
-      const row = el("div", `skill-row${index === this.skillSel ? " on" : ""}`);
-      row.tabIndex = 0;
-      row.append(el("span", "sk-num", String(index + 1)));
-      const body = el("span", "sk-body");
-      body.append(el("span", "sk-name", skill.name));
-      if (skill.description) body.append(el("span", "sk-desc", skill.description));
-      if (skill.viewable === false) body.append(el("span", "sk-note", tr("扩展提供的技能，本机没有它的 SKILL.md")));
-      row.append(body);
-      const acts = el("span", "sk-acts");
-      const use = el("button", "sk-use", tr("使用")) as HTMLButtonElement;
-      use.type = "button";
-      use.onclick = (ev) => {
-        ev.stopPropagation();
-        this.pickSkill(skill);
-      };
-      const view = el("button", "sk-view", tr("查看")) as HTMLButtonElement;
-      view.type = "button";
-      view.disabled = skill.viewable === false;
-      view.onclick = (ev) => {
-        ev.stopPropagation();
-        this.openSkillView(skill);
-      };
-      acts.append(use, view);
-      row.append(acts);
-      row.onclick = () => this.pickSkill(skill);
-      // 按钮上的回车会把 keydown 冒上来：只认落在行本身上的那一下，否则「查看」会窜成「使用」。
-      row.onkeydown = (ev) => {
-        if (ev.target !== row || (ev.key !== "Enter" && ev.key !== " ")) return;
-        ev.preventDefault();
-        this.pickSkill(skill);
-      };
-      row.onmouseenter = () => {
-        this.skillSel = index;
-        this.markSkillRows();
-      };
-      list.append(row);
-    });
-  }
-
-  private markSkillRows(): void {
-    const rows = this.skillPop?.querySelectorAll<HTMLElement>(".skill-row") ?? [];
-    rows.forEach((row, index) => row.classList.toggle("on", index === this.skillSel));
   }
 
   /**
@@ -5236,16 +5045,11 @@ export class App {
    */
   private openSkillView(skill: Pick<SkillInfo, "name" | "viewable">): void {
     if (skill.viewable === false) return;
-    this.closeSkillPalette();
+    this.skillPalette.close();
     void this.openPreview(`skill:${skill.name}`);
   }
 
   /** Drop `/skill:<name> ` where the caret is. A pick is not a use yet: `sendPrompt()` counts it. */
-  private pickSkill(skill: SkillInfo): void {
-    this.closeSkillPalette();
-    this.insertComposerCommand(`/skill:${skill.name} `);
-  }
-
   /** 把一条命令插到光标处（工作流的「插入命令」与技能面板共用）。 */
   private insertComposerCommand(command: string): void {
     const field = this.textarea;
@@ -8683,7 +8487,7 @@ export class App {
     this.retellBar = null;
     this.retellBtn = null;
     this.bgRuns.bgBar = null;
-    this.closeSkillPalette();
+    this.skillPalette.close();
     this.imageBadge = null;
     if (!this.currentId) {
       // 没开会话时的空状态：整块居中（styles.css 用 `.chat-pane.has-empty` 把

@@ -1,5 +1,5 @@
 /**
- * 技能面板（D115）：点面板以外的地方也能关；「用了几次」按真正发出去的 `/skill:` 算，
+ * 技能面板（D115 / D655）：点面板以外的地方也能关；「用了几次」按真正发出去的 `/skill:` 算，
  * 不管它是从面板里挑的、从 `/` 补全里选的，还是直接在输入框里敲的。只挑不发不算。
  *
  * 桩桥 + 真 Chromium，起的是 `web/dist` 的静态文件，不需要 pi，也不花模型调用。
@@ -72,6 +72,10 @@ const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const seen = { skills: [], skillUsed: [], prompts: [] };
 let sock = null;
 const reply = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
+let templates = [
+  { id: "t1", title: "详细讲讲", text: "请详细讲讲。" },
+  { id: "t2", title: "举个例子", text: "请举一个例子。" },
+];
 
 const MIME = {
   ".js": "text/javascript",
@@ -159,6 +163,10 @@ wss.on("connection", (ws) => {
       });
     } else if (msg.type === "skillUsed") {
       seen.skillUsed.push({ name: msg.name, sessionId: msg.sessionId });
+    } else if (msg.type.startsWith("scratch.prompts.")) {
+      if (msg.type === "scratch.prompts.add") templates.push({ id: "new", title: msg.text, text: msg.text });
+      if (msg.type === "scratch.prompts.delete") templates = templates.filter((t) => t.id !== msg.id);
+      reply({ type: "scratch.prompts", items: templates });
     } else if (msg.type === "prompt") {
       seen.prompts.push({ text: msg.text, sessionId: msg.sessionId });
     }
@@ -302,6 +310,67 @@ try {
   await until(async () => seen.prompts.some((p) => p.text === "use /skill:eta now"), 3000, "negative prompt sent");
   await sleep(400);
   check("不在开头的 /skill: 不计数", !seen.skillUsed.some((u) => u.name === "eta"), JSON.stringify(seen.skillUsed));
+
+  // ---- 9. 贴着「技能」按钮上方弹出（100% 与 150% 两档字号），不出视口
+  const placed = async (label) => {
+    await skillsBtn.click();
+    await until(async () => (await palette.count()) === 1, 2000, `palette ${label}`);
+    await sleep(500); // 等开场缩放动画走完再量
+    const pop = await page.locator(".skill-panel").boundingBox();
+    const btn = await skillsBtn.boundingBox();
+    const arrow = await page.locator(".skill-arrow").boundingBox();
+    const gap = btn.y - (pop.y + pop.height);
+    const off = Math.abs(arrow.x + arrow.width / 2 - (btn.x + btn.width / 2));
+    check(`${label}：底边在按钮上方`, gap > 0 && gap < 30, `gap=${gap}`);
+    check(`${label}：箭头对准按钮`, off < 3, `off=${off}`);
+    check(`${label}：整个在视口里`, pop.x >= 0 && pop.y >= 0 && pop.x + pop.width <= 1180, JSON.stringify(pop));
+    await page.screenshot({ path: path.join(OUT, `3-${label}.png`) });
+    await page.keyboard.press("Escape");
+  };
+  await textarea.fill("");
+  await placed("100");
+  await page.evaluate(() => document.getElementById("app").style.setProperty("--ui-scale", "1.5"));
+  await placed("150");
+  await page.evaluate(() => document.getElementById("app").style.removeProperty("--ui-scale"));
+
+  // ---- 10. 模板视图：切换、预览、填入不发送、新建、删除、记住视图
+  const mode = page.locator(".skill-mode");
+  await skillsBtn.click();
+  await sleep(500);
+  const before = await mode.boundingBox();
+  await mode.click();
+  await until(async () => (await rowNames()).length === 2, 2000, "template rows");
+  const after = await mode.boundingBox();
+  check("切换钮原地不动", Math.abs(after.x - before.x) < 2, `${before.x} → ${after.x}`);
+  check("按钮变成「技能」", (await mode.innerText()) === "技能", await mode.innerText());
+  check("右侧预览是正文", (await page.locator(".skill-side-text").innerText()) === "请详细讲讲。");
+  await sleep(600);
+  await page.screenshot({ path: path.join(OUT, "4-templates.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await sleep(400);
+  await page.screenshot({ path: path.join(OUT, "5-templates-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  const sent = seen.prompts.length;
+  await page.keyboard.press("2");
+  await until(async () => (await palette.count()) === 0, 2000, "closed by template pick");
+  check("模板填进输入框", (await textarea.inputValue()).startsWith("请举一个例子。"), await textarea.inputValue());
+  await sleep(300);
+  check("填入不发送", seen.prompts.length === sent);
+  await skillsBtn.click();
+  check("记住上次视图", (await mode.innerText()) === "技能", await mode.innerText());
+  await page.locator(".skill-search").fill("新模板内容");
+  await page.keyboard.press("Enter");
+  await until(async () => templates.length === 3, 2000, "template added");
+  check("新建并填入", (await textarea.inputValue()).includes("新模板内容"));
+  await skillsBtn.click();
+  await until(async () => (await rowNames()).length === 3, 2000, "three rows");
+  await page.locator(".skill-row").filter({ hasText: "新模板内容" }).locator(".sk-del").click();
+  await until(async () => (await rowNames()).length === 2, 2000, "template deleted");
+  check("删除模板", templates.length === 2 && (await palette.count()) === 1);
+  await mode.click();
+  await until(async () => (await rowNames()).length === 6, 2000, "back to skills");
+  check("能切回技能", (await mode.innerText()) === "模板", await mode.innerText());
+  await page.keyboard.press("Escape");
 
   check("页面没有 JS 异常", errors.length === 0, errors.join(" | "));
 } finally {
