@@ -1,6 +1,7 @@
 /** 「运行中命令模型」（#1183）：命令进度条画什么、不画什么，全在这里判定；DOM 只负责画。 */
 import { TOOL_RESULT_KEEP } from "./frames.ts";
-import { outputTail, percentOf } from "./running-command-output.ts";
+import { isLongTask } from "./running-command-kind.ts";
+import { hasPercent, outputTail, percentOf } from "./running-command-output.ts";
 import type { Item, ToolItem } from "./types.ts";
 
 /** 跑满这么久才出现一行：几秒内结束的命令不闪一下。 */
@@ -83,6 +84,8 @@ interface Run {
   failed: boolean;
   output: string;
   background: boolean;
+  /** 见过百分比就一直算进度类：之后的行没带百分比也不撤。 */
+  sawPercent?: boolean;
 }
 
 /** 还没有终端标签的命令工具调用。 */
@@ -101,6 +104,11 @@ interface Tab extends Run {
 function commandOf(args: unknown): string {
   const command = (args as { command?: unknown } | null | undefined)?.command;
   return typeof command === "string" ? command : "";
+}
+
+/** 输出写进来时就记：等到画的时候，带百分比的那行可能已经被盖过去了。 */
+function notePercent(run: Run, text: string): void {
+  run.sawPercent = run.sawPercent === true || hasPercent(text);
 }
 
 const newRun = (sessionId: string, command: string, startedAt: number): Run => ({
@@ -162,6 +170,18 @@ const isChanging = (run: Run, now: number): boolean =>
   run.endedAt == null || (!run.failed && now - run.endedAt < DONE_LINGER_MS);
 
 export class RunningCommands {
+  private readonly keep: (command: string) => boolean;
+
+  /** `keep`：哪些命令不看输出就占行。 */
+  constructor(keep: (command: string) => boolean = isLongTask) {
+    this.keep = keep;
+  }
+
+  /** 只画下载 / 安装类，和打印过百分比的。 */
+  private inScope(run: Run): boolean {
+    return run.sawPercent === true || this.keep(run.command);
+  }
+
   private readonly calls = new Map<string, Call>();
   private readonly tabs = new Map<string, Tab>();
   /** × 掉的行：终端列表再报一次也不回来。 */
@@ -270,7 +290,9 @@ export class RunningCommands {
 
   private updateCall(frame: RunningToolFrame): void {
     const call = this.calls.get(frame.toolCallId);
-    if (call && typeof frame.partial === "string") call.output = frame.partial.slice(-OUTPUT_KEEP);
+    if (!call || typeof frame.partial !== "string") return;
+    notePercent(call, frame.partial);
+    call.output = frame.partial.slice(-OUTPUT_KEEP);
   }
 
   private endCall(frame: RunningToolFrame, now: number): void {
@@ -280,6 +302,7 @@ export class RunningCommands {
     call.endedAt = frame.durationMs ? call.startedAt + frame.durationMs : now;
     call.failed = frame.isError === true;
     const result = typeof frame.result === "string" ? frame.result : "";
+    notePercent(call, result);
     // 结果开头被留下、尾部被截掉时，最后一次运行中输出才是最新的。
     if (result && !(result.length >= TOOL_RESULT_KEEP && call.output)) call.output = result.slice(-OUTPUT_KEEP);
     // term_run 没见到标签又没报错：多半根本没起来，不能说它「完成」。
@@ -308,8 +331,11 @@ export class RunningCommands {
     else {
       const tab = this.tabs.get(id);
       if (!tab) return;
-      if (frame.type === "term.data") tab.output = (tab.output + (frame.data ?? "")).slice(-OUTPUT_KEEP);
-      else if (frame.type === "term.exit") this.exitTab(tab, frame.code, now);
+      if (frame.type === "term.data") {
+        tab.output = (tab.output + (frame.data ?? "")).slice(-OUTPUT_KEEP);
+        // 扫整段缓冲：百分比可能被切在两帧之间。
+        notePercent(tab, tab.output);
+      } else if (frame.type === "term.exit") this.exitTab(tab, frame.code, now);
     }
   }
 
@@ -333,7 +359,10 @@ export class RunningCommands {
       this.bindTab(tab);
     }
     // 回放带的是整段缓冲，替换而不是追加。
-    if (typeof frame.data === "string") tab.output = frame.data.slice(-OUTPUT_KEEP);
+    if (typeof frame.data === "string") {
+      notePercent(tab, frame.data);
+      tab.output = frame.data.slice(-OUTPUT_KEEP);
+    }
     if (frame.running === false) {
       // 用时拿桥自己的起止差：`tab.startedAt` 可能是页面时钟。
       const ran = frame.endedAt != null && frame.startedAt != null ? frame.endedAt - frame.startedAt : null;
@@ -354,6 +383,7 @@ export class RunningCommands {
   private bind(callId: string, call: Call, tab: Tab): void {
     tab.callId = callId;
     tab.background = call.background;
+    if (call.sawPercent) tab.sawPercent = true;
     this.calls.delete(callId);
   }
 
@@ -389,7 +419,7 @@ export class RunningCommands {
   view(sessionId: string, now: number): RunningCommandsView {
     const mine = this.runsOf(sessionId);
     const shown = mine
-      .filter(([, run]) => isShown(run, now))
+      .filter(([, run]) => isShown(run, now) && this.inScope(run))
       .map(([id, run]) => {
         const tab = this.tabs.get(id);
         const stale = tab != null && isStaleBackground(tab, now);

@@ -30,7 +30,7 @@ import { type ConsolePeek, PEEK_MIN_PX, peekFor } from "./console-peek.ts";
 import { stCards, stRow, stSection, stSwitch } from "./st-kit.ts";
 import { dialogZoomCard } from "./dialog-zoom-setting.ts";
 import { mountDisplayLayoutPane } from "./display-layout-pane.ts";
-import { githubFeature } from "./github-settings.ts";
+import { mountChatSettingsRows } from "./chat-settings-rows.ts";
 import { attachWindowGeom, resetAllWindowGeom, resetOpenWindowGeom } from "./dialoggeom.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
@@ -638,37 +638,7 @@ export class DisplaySheet {
       ),
     );
 
-    // #661：GitHub 通道的两个开关。主开关关掉时第二条跟着灰掉 —— 自动弹面板建立在「有卡」之上，
-    // 允许「弹了面板但聊天里一张卡都没有」只会让人以为坏了。
-    const cardsBox = document.createElement("input");
-    cardsBox.checked = this.host.prefs.githubCards;
-    cardsBox.onchange = () => {
-      this.host.prefs = { ...this.host.prefs, githubCards: cardsBox.checked };
-      savePrefs(this.host.prefs);
-      // 灰不灰只看**主开关**：用 autoPanel 判会把「自动打开」自己关掉的人永久锁在关（它算出来的就是 false）。
-      autoBox.disabled = !githubFeature(this.host.prefs).cards;
-      this.host.syncGithubCards();
-      this.host.renderChat();
-    };
-    const autoBox = document.createElement("input");
-    autoBox.checked = this.host.prefs.githubAutoPanel;
-    autoBox.disabled = !githubFeature(this.host.prefs).cards;
-    autoBox.onchange = () => {
-      this.host.prefs = { ...this.host.prefs, githubAutoPanel: autoBox.checked };
-      savePrefs(this.host.prefs);
-    };
-    chatPanel.append(
-      stRow(
-        tr("GitHub 链接变卡片"),
-        tr("默认开。关掉后聊天里的 PR / issue / commit 链接退回普通链接：不认、不挂卡、右栏也不会被推开"),
-        stSwitch(cardsBox),
-      ),
-      stRow(
-        tr("建完 PR 自动打开面板"),
-        tr("默认关。打开后建完 PR 右栏自己推开面板；关着就只挂一张卡，等你点它 —— 不抢栏位"),
-        stSwitch(autoBox),
-      ),
-    );
+    mountChatSettingsRows(chatPanel, this.host);
 
     // D441：「字号」是整页的基准，下面那组是分区倍率 —— 两层 zoom 相乘。五块各一根，顺序照界面上
     // 从上到下、从左到右：顶栏 → 会话列表 → 对话正文 → 输入框 → 右栏面板。

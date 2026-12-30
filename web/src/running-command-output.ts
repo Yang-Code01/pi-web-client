@@ -13,6 +13,14 @@ export function outputTail(raw: string): string[] {
   return lines.filter((line) => line.trim()).slice(-TAIL_LINES);
 }
 
+// 颜色码紧贴数字时（`ESC[32m50%`）会挡住 PERCENT 的前置判断。
+const CSI = new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]`, "g");
+
+/** 这段输出里任何位置打印过百分比（含被回车刷掉的、被后续行盖过的）。 */
+export function hasPercent(raw: string): boolean {
+  return [...raw.replace(CSI, " ").matchAll(PERCENT)].some((found) => Number(found[1]) <= 100);
+}
+
 /** 只认最新一行里最后一个百分比；认不出返回 null，不编数值。 */
 export function percentOf(line: string): number | null {
   const found = [...line.matchAll(PERCENT)].at(-1);
