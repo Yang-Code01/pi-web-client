@@ -37,6 +37,7 @@ import { readLanE2eFilter, saveLanE2eFilter, type LanE2eFilter } from "./lan-mar
 import { LanE2eMarketOps } from "./lan-market-e2e-ops.ts";
 import { type LanPublishModalHandle, type LanPublishState } from "./lan-publish-form.ts";
 import { paintLanMarketPage } from "./lan-market-page.ts";
+import { repaintExtKeepingView } from "./ext-repaint-keep.ts";
 import { openLanInstallDialog } from "./lan-market-install-dialog.ts";
 import {
   notifyPublishModal,
@@ -405,35 +406,16 @@ export class ExtManager {
   paintExtIfOpen(): void {
     const dialog = this.host.sheetKind === "ext";
     if (!dialog && !(this.host.sheetKind === "settings" && this.host.settingsTab === "ext")) return;
-    // #308: both hosts are rebuilt from scratch below, so the scroll position, the focused search box
-    // and its caret are saved here and restored after the paint. The settings pane used to repaint
-    // bare — every inventory stage or search reply threw the page back to the top and dropped focus.
-    // `.ext-host` itself does not scroll: the dialog scrolls in `.settings-body`, the console in `.st-pane`.
     const host = this.host.sheet?.querySelector<HTMLElement>(".ext-host") ?? null;
-    const scrollerOf = () =>
-      dialog
-        ? (this.host.sheet?.querySelector<HTMLElement>(".ext-host")?.parentElement ?? null)
-        : (this.host.sheet?.querySelector<HTMLElement>(".st-pane") ?? null);
-    const before = scrollerOf();
-    const top = before?.scrollTop ?? 0;
-    const active = document.activeElement;
-    const focused = active instanceof HTMLInputElement && host?.contains(active) ? active : null;
-    const placeholder = focused?.placeholder ?? null;
-    const caret = focused?.selectionStart ?? null;
-    if (dialog) {
-      if (!host) return;
-      this.paintExtManager(host);
-    } else this.host.paintSettings();
-    const after = scrollerOf();
-    // Restore focus first: `focus()` scrolls the input into view, so the scroll must be re-applied after.
-    if (placeholder) {
-      const again = after
-        ? [...after.querySelectorAll<HTMLInputElement>("input")].find((i) => i.placeholder === placeholder)
-        : undefined;
-      again?.focus({ preventScroll: true });
-      if (again && caret !== null) again.setSelectionRange(caret, caret);
-    }
-    if (after) after.scrollTop = top;
+    if (dialog && !host) return;
+    repaintExtKeepingView({
+      sheet: this.host.sheet,
+      dialog,
+      paint: () => {
+        if (dialog && host) this.paintExtManager(host);
+        else this.host.paintSettings();
+      },
+    });
   }
 
   /** D113: 直接改文件的写操作（启停扩展 / MCP、bump 版本）；无控制台，回包走 `ext.op` running / done。 */
