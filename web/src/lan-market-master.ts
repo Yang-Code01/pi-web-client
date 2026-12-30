@@ -295,6 +295,10 @@ function buildListItem(it: LanMarketItem, active: boolean, o: LanMarketMasterOpt
   return row;
 }
 
+function lanListScrollKey(f: LanFilter): string {
+  return JSON.stringify([f.cats, f.type, f.installed, f.onlyUpdates ?? false, f.chip ?? "all", f.q, f.sort]);
+}
+
 function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMarketItem | null): HTMLElement {
   const pane = el("aside", "lan-md-list");
   const head = el("div", "lan-md-list-head");
@@ -320,6 +324,8 @@ function buildListPane(o: LanMarketMasterOpts, list: LanMarketItem[], cur: LanMa
   head.append(searchRow, buildQuickChips(o, updateCount), meta);
 
   const body = el("div", "lan-md-items");
+  // 整页重画（`paintExtIfOpen`）后按 key 还原滚动位置；换筛选 / 搜索时 key 变了，新结果从顶部看起。
+  body.dataset.keepScroll = `lan-md-list:${lanListScrollKey(o.filter)}`;
   if (!list.length) {
     body.append(el("div", "lan-md-empty", o.loading ? tr("查询中…") : tr("没有符合筛选的条目")));
   } else {
@@ -502,6 +508,8 @@ function detailTabsFor(it: LanMarketItem, o: LanMarketMasterOpts): TabDef[] {
 function buildDetailBody(it: LanMarketItem, tab: LanDetailTab, o: LanMarketMasterOpts): HTMLElement {
   const isGw = tab === "changes" || tab === "history" || tab === "carriers";
   const body = el("div", `lan-detail-body${isGw || tab === "publish" ? " is-gw" : ""}`);
+  // 同一条目 / 同一页签的后台重画保住滚动；切条目或切页签时 key 变了，从顶部看起。
+  body.dataset.keepScroll = `lan-md-detail:${it.key}:${tab}`;
   if (isGw) body.append(o.workbench.renderGitTab(tab, it, o.sources));
   else if (tab === "publish") body.append(o.workbench.renderV1UpdateTab(it, o.sources));
   else if (tab === "nodes") body.append(buildNodesTab(it));
