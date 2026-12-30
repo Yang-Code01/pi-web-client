@@ -2,7 +2,7 @@
  * Probe: 局域网市场「技能与插件」主从视图 —— 点击下方条目 / 切详情页签后，左栏滚动位置不许跳回顶部。
  *
  * 回归：点选列表下方的条目时，`paintExtIfOpen` 整页重画，`.lan-md-items` 被重建、scrollTop 归零，
- * 用户得重新滚回刚才点的位置。详见 `lan-market-page.ts` 的滚动恢复。
+ * 用户得重新滚回刚才点的位置。详见 `ext-repaint-keep.ts` 的滚动恢复（`data-keep-scroll`）。
  *
  * Run: npm run build:web && node probes/lan-market-scroll.mjs
  */

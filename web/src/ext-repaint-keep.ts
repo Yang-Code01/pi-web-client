@@ -3,11 +3,12 @@
  *
  * `paintExtIfOpen` 每次都把整个弹窗（设置页则是扩展分块）重建一遍。原先只记外层 `.settings-body` /
  * `.st-pane` 的 scrollTop，但主从市场（`ext-md-fill` / `ext-lib-fill`）外层不滚、滚的是内层清单
- * （`.lan-md-items` / `.md-list-body`）：新节点 scrollTop 天生是 0，点一下下方条目列表就弹回顶部。
+ * （如局域网市场的 `.lan-md-items`）：新节点 scrollTop 天生是 0，点一下下方条目列表就弹回顶部。
  *
- * 内层滚动面板由渲染方挂 `data-keep-scroll="<稳定 key>"`：清单的 key 带上当前筛选（换筛选 / 搜索就
- * 不还原，新结果从顶部看起）；详情的 key 带上当前条目与页签（换条目 / 页签从顶部看起）。同一 key
- * 重建前后位置一致。
+ * 内层滚动面板由渲染方挂 `data-keep-scroll="<稳定 key>"`（当前接在局域网市场的清单 `.lan-md-items`
+ * 与详情 `.lan-detail-body` 上；插件市场 / MCP 市场的 `.md-list-body` 等面板需要时可按同一约定接入）：
+ * 清单的 key 带上当前筛选（换筛选 / 搜索就不还原，新结果从顶部看起）；详情的 key 带上当前条目与页签
+ * （换条目 / 页签从顶部看起）。同一 key 重建前后位置一致。
  */
 
 function extHostOf(sheet: HTMLElement | null): HTMLElement | null {
