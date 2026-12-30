@@ -59,7 +59,17 @@ function posixCandidates(p: PiProbe): string[] {
 }
 
 /**
- * 启动器：Windows 是写死真路径的 `pi.cmd`，POSIX 是指向 cli.js 的 symlink。
+ * npm 生成的启动器不写绝对路径：`pi.cmd` 里是 `%dp0%\…`（旧版 `%~dp0\…`），sh 脚本里是
+ * `$basedir/…`，指的都是启动器自己的目录。原样当路径就永远不存在，装在自定义前缀的 pi 只能靠
+ * 又慢又可能超时的 `npm root -g` 找到。
+ */
+function fromLauncher(dir: string, target: string): string {
+  const rel = target.replace(/^(?:%~?dp0%?|\$basedir)[\\/]*/, "");
+  return rel === target ? target : path.join(dir, ...rel.split(/[\\/]+/));
+}
+
+/**
+ * 启动器：Windows 是 `pi.cmd`（npm 生成的或手写死真路径的），POSIX 是指向 cli.js 的 symlink。
  * symlink 直接跟着走 —— 原来按 `statSync` 的大小跳过，可 statSync 会跟 symlink，于是 POSIX 上
  * 这条候选永远被跳过（`bin/pi` 一看就是 40 MB 的 bundle）。
  */
@@ -80,7 +90,7 @@ function launcherCandidates(p: PiProbe): string[] {
         // 启动器脚本本身只有几行；真是一整块 bundle（> 1 MB）就别去读它。
         if (st.size > 1_000_000) continue;
         const text = fs.readFileSync(file, "utf8");
-        for (const m of text.matchAll(/"([^"]*pi-coding-agent[^"]*cli\.js)"/g)) out.push(m[1]);
+        for (const m of text.matchAll(/"([^"]*pi-coding-agent[^"]*cli\.js)"/g)) out.push(fromLauncher(dir, m[1]));
         for (const m of text.matchAll(/([A-Za-z]:\\[^\s"]*pi-coding-agent[^\s"]*cli\.js)/g)) out.push(m[1]);
       } catch {
         /* ignore unreadable launcher */
