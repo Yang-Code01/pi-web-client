@@ -383,7 +383,7 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
     ["web/src/branchsheet.ts", "go-cmp-menu", "menu"],
     ["web/src/app.ts", "ctx-menu", "menu"],
     ["web/src/app.ts", "ws-pop", "menu"],
-    ["web/src/app.ts", "skill-panel", "menu"],
+    ["web/src/skill-palette.ts", "skill-panel", "menu"],
     ["web/src/app.ts", "update-bar", "toast"],
     ["web/src/app.ts", "fail-toast", "toast"],
     ["web/src/ws-tree.ts", "ws-tab-rename-input", "paper"],

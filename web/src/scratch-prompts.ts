@@ -16,6 +16,7 @@ import {
   parsePromptTemplatesFile,
   type PromptTemplate,
 } from "../../bridge/src/scratch-prompts-protocol.ts";
+import { createEntryLabel, templateEntries, templateErrorText, type TemplateEntry } from "./prompt-templates.ts";
 
 export interface ScratchPromptsHost {
   send(msg: unknown): void;
@@ -23,13 +24,6 @@ export interface ScratchPromptsHost {
   insertText(text: string): void;
   /** 弹窗已关闭时收到的写错误，在随手问输入区闪一条提示。 */
   notify(text: string): void;
-}
-
-interface RowEntry {
-  kind: "item" | "create";
-  id?: string;
-  title: string;
-  text: string;
 }
 
 export class ScratchPrompts {
@@ -73,25 +67,12 @@ export class ScratchPrompts {
       const code = typeof rec.code === "string" ? rec.code : "error";
       const failedCreate = this.pendingCreate;
       this.pendingCreate = false;
-      const text = this.errorText(code, failedCreate);
+      const text = templateErrorText(code, failedCreate);
       if (!this.modal) this.host.notify(text);
       else this.showNotice(text);
       return true;
     }
     return false;
-  }
-
-  private errorText(code: string, failedCreate = false): string {
-    const reason =
-      code === "public-forbidden"
-        ? tr("公网连接不能修改提示词模板（仍可点选填入）")
-        : code === "too-long"
-          ? tr("提示词模板太长（正文最多 {p1} 字）", { p1: MAX_TEMPLATE_TEXT })
-          : code === "too-many"
-            ? tr("提示词模板数量已达上限")
-            : tr("模板内容不能为空");
-    // 新建失败时正文已填入输入框（或本次未填入），在提示里把「没存进列表」说清楚。
-    return failedCreate ? tr("未能保存到模板库（已仅填入本次输入）：{p1}", { p1: reason }) : reason;
   }
 
   toggle(): void {
@@ -171,7 +152,7 @@ export class ScratchPrompts {
 
   private onInputKey(ev: KeyboardEvent): void {
     if (ev.isComposing || ev.keyCode === 229) return;
-    const entries = this.buildEntries();
+    const entries = templateEntries(this.templates, this.query);
     if (ev.key === "ArrowDown") {
       ev.preventDefault();
       if (entries.length) this.cursor = (this.cursor + 1) % entries.length;
@@ -186,22 +167,7 @@ export class ScratchPrompts {
     }
   }
 
-  private buildEntries(): RowEntry[] {
-    const q = this.query.trim().toLowerCase();
-    const out: RowEntry[] = [];
-    for (const t of this.templates) {
-      if (!q || t.title.toLowerCase().includes(q) || t.text.toLowerCase().includes(q)) {
-        out.push({ kind: "item", id: t.id, title: t.title, text: t.text });
-      }
-    }
-    const raw = this.query.trim();
-    const lowerRaw = raw.toLowerCase();
-    const exact = this.templates.some((t) => t.title.toLowerCase() === lowerRaw || t.text.toLowerCase() === lowerRaw);
-    if (raw && !exact) out.push({ kind: "create", title: raw, text: raw });
-    return out;
-  }
-
-  private pick(entry: RowEntry | undefined): void {
+  private pick(entry: TemplateEntry | undefined): void {
     if (!entry) {
       if (this.query.trim()) {
         this.showNotice(tr("模板内容不能为空"));
@@ -229,7 +195,7 @@ export class ScratchPrompts {
   private paintList(): void {
     const listEl = this.listEl;
     if (!listEl) return;
-    const entries = this.buildEntries();
+    const entries = templateEntries(this.templates, this.query);
     if (this.cursor >= entries.length) this.cursor = Math.max(0, entries.length - 1);
     // 列表项完全相同时只切选中类，避免鼠标扫过行间或纯上下键时全量重建 DOM。
     const sig = JSON.stringify(entries);
@@ -249,9 +215,7 @@ export class ScratchPrompts {
       rowEl.setAttribute("role", "button");
       if (entry.kind === "create") {
         rowEl.classList.add("create");
-        rowEl.textContent = tr("＋ 新建模板并填入：{p1}", {
-          p1: entry.title.length > 28 ? `${entry.title.slice(0, 28)}…` : entry.title,
-        });
+        rowEl.textContent = createEntryLabel(entry.title);
       } else {
         const left = el("div", "scp-row-main");
         left.append(el("div", "scp-row-title", entry.title), el("div", "scp-row-text", entry.text));
