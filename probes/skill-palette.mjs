@@ -385,6 +385,17 @@ try {
   await sleep(600);
   await page.screenshot({ path: path.join(OUT, "6-scroll.png") });
   const list = page.locator(".skill-list");
+  // 鼠标停着不动、纯按 ↓：滚动把别的行带到指针下面，选中项不能被它抢走。
+  const box = await list.boundingBox();
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  for (let i = 0; i < 7; i++) {
+    await page.keyboard.press("ArrowDown");
+    await sleep(120);
+  }
+  await page.mouse.wheel(0, 0);
+  await sleep(200);
+  const selected = await list.evaluate((e) => [...e.children].findIndex((c) => c.classList.contains("on")));
+  check("指针停在列表上时 ↓ 不跳回", selected === 7, `selected=${selected}`);
   await list.evaluate((e) => (e.scrollTop = e.scrollHeight));
   await page.locator(".skill-search").fill("a"); // 结果仍超过一屏
   const top = await list.evaluate((e) => ({ top: e.scrollTop, over: e.scrollHeight - e.clientHeight }));

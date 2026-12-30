@@ -344,7 +344,10 @@ export class SkillPalette {
       ev.preventDefault();
       this.pick(row);
     };
-    node.onmouseenter = () => this.select(index);
+    // 只认鼠标真的动了：键盘滚动把行带到指针下面也会触发 mouseenter，会抢走选中项。
+    node.onmousemove = () => {
+      if (this.sel !== index) this.select(index);
+    };
     return node;
   }
 
