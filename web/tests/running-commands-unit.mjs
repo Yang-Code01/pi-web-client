@@ -591,7 +591,7 @@ test("范围外的命令跑再久、失败了也不占行；打印过百分比�
   assert.deepEqual(commandsOf(model.view("s1", at(24))), ["node build.mjs", "npm install"]);
 });
 
-test("放到后台的命令（启动的项目、服务）不论是什么命令都占行，崩了留红行（D654）", () => {
+test("后台仍在跑的命令（启动的项目、服务）不论是什么命令都占行，结束或失败就撤掉（D654）", () => {
   const model = new RunningCommands();
   termRun(model, "c1", ".\\scripts\\start.bat", 0, { wait: false });
   opened(model, "t1", ".\\scripts\\start.bat", 0);
@@ -603,7 +603,8 @@ test("放到后台的命令（启动的项目、服务）不论是什么命令�
   end(model, "c2", 10, { result: "命令还在跑（终端标签 t2）" });
   assert.deepEqual(commandsOf(model.view("s1", at(11))), [".\\scripts\\start.bat", "node server.mjs"]);
   exit(model, "t1", 1, 20);
-  assert.equal(model.view("s1", at(21)).rows.find((row) => row.termId === "t1").status, "failed");
+  exit(model, "t2", 0, 20);
+  assert.deepEqual(model.view("s1", at(20.5)).rows, []);
 });
 
 test("百分比在写入时就记下：3 秒前打印、随后被盖过也算", () => {

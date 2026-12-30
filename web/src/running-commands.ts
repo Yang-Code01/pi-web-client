@@ -177,9 +177,9 @@ export class RunningCommands {
     this.keep = keep;
   }
 
-  /** 只画放到后台的（替用户启动的项目、服务）、下载 / 安装类，和打印过百分比的。 */
+  /** 只画后台仍在跑的（替用户启动的项目、服务）、下载 / 安装类，和打印过百分比的。 */
   private inScope(run: Run): boolean {
-    return run.background || run.sawPercent === true || this.keep(run.command);
+    return (run.background && run.endedAt == null) || run.sawPercent === true || this.keep(run.command);
   }
 
   private readonly calls = new Map<string, Call>();
