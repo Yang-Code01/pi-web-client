@@ -44,7 +44,7 @@ function savedView(): View {
   return localStorage.getItem(VIEW_KEY) === "templates" ? "templates" : "skills";
 }
 
-/** 按名字与描述打分；同分按次数、最近使用、名字。没有搜索词只给前六个。 */
+/** 按名字与描述打分；同分按次数、最近使用、名字。全部列出，超出面板就滚动（D656）。 */
 export function rankSkills(skills: SkillInfo[], query: string): SkillInfo[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const scored: { skill: SkillInfo; score: number }[] = [];
@@ -72,7 +72,6 @@ export function rankSkills(skills: SkillInfo[], query: string): SkillInfo[] {
         b.skill.lastUsed - a.skill.lastUsed ||
         a.skill.name.localeCompare(b.skill.name),
     )
-    .slice(0, terms.length ? 12 : 6)
     .map((x) => x.skill);
 }
 
@@ -169,6 +168,8 @@ export class SkillPalette {
     search.oninput = () => {
       this.sel = 0;
       this.render();
+      // 选中项回到第一行，列表也要回顶：不然按 Enter 会选中看不见的那条。
+      list.scrollTop = 0;
     };
     search.onkeydown = (ev) => this.onKey(ev);
     const body = el("div", "skill-body");
@@ -246,6 +247,7 @@ export class SkillPalette {
     this.sel = 0;
     dom.search.value = "";
     this.render();
+    dom.list.scrollTop = 0;
     dom.search.focus();
   }
 
@@ -342,7 +344,10 @@ export class SkillPalette {
       ev.preventDefault();
       this.pick(row);
     };
-    node.onmouseenter = () => this.select(index);
+    // 只认鼠标真的动了：键盘滚动把行带到指针下面也会触发 mouseenter，会抢走选中项。
+    node.onmousemove = () => {
+      if (this.sel !== index) this.select(index);
+    };
     return node;
   }
 

@@ -196,7 +196,8 @@ console.log(`fake bridge on ${BASE}`);
 
 let browser;
 try {
-  browser = await chromium.launch();
+  // 无头默认带 --hide-scrollbars，第 11 段要量滚动条，关掉它。
+  browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
   const errors = [];
@@ -213,10 +214,11 @@ try {
   // ---- 1. 初始顺序就是桥给的顺序（uses 多的在前）
   await skillsBtn.click();
   await until(async () => (await palette.count()) === 1, 4000, "palette open");
-  await until(async () => (await rowNames()).length === 6, 4000, "six skill rows");
+  await until(async () => (await rowNames()).length === 8, 4000, "all skill rows");
   check(
-    "默认只列前六个（按次数）",
-    JSON.stringify(await rowNames()) === JSON.stringify(["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]),
+    "默认全部列出（按次数）",
+    JSON.stringify(await rowNames()) ===
+      JSON.stringify(["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"]),
     JSON.stringify(await rowNames()),
   );
   await page.screenshot({ path: path.join(OUT, "1-open.png") });
@@ -287,16 +289,15 @@ try {
     JSON.stringify(seen.skillUsed),
   );
 
-  // ---- 7. 下次打开：刚用过的 theta 进了前六，alpha 的次数涨到 6 排第一
+  // ---- 7. 下次打开：刚用过的 theta 排位上升，alpha 的次数涨到 6 排第一
   await until(async () => (await textarea.inputValue()) === "", 2000, "composer cleared 2");
   await skillsBtn.click();
-  await until(async () => (await rowNames()).length === 6, 2000, "palette rows after use");
+  await until(async () => (await rowNames()).length === 8, 2000, "palette rows after use");
   const ranked = await rowNames();
-  check("用过的 theta 挤进前六", ranked.includes("theta"), JSON.stringify(ranked));
   check("刚用过的 alpha 回到第一", ranked[0] === "alpha", JSON.stringify(ranked));
   check(
     "重排顺序 = 次数 → 最近 → 名字",
-    JSON.stringify(ranked) === JSON.stringify(["alpha", "beta", "gamma", "theta", "delta", "epsilon"]),
+    JSON.stringify(ranked) === JSON.stringify(["alpha", "beta", "gamma", "theta", "delta", "epsilon", "zeta", "eta"]),
     JSON.stringify(ranked),
   );
   await page.screenshot({ path: path.join(OUT, "2-ranked.png") });
@@ -368,8 +369,37 @@ try {
   await until(async () => (await rowNames()).length === 2, 2000, "template deleted");
   check("删除模板", templates.length === 2 && (await palette.count()) === 1);
   await mode.click();
-  await until(async () => (await rowNames()).length === 6, 2000, "back to skills");
+  await until(async () => (await rowNames()).length === 8, 2000, "back to skills");
   check("能切回技能", (await mode.innerText()) === "模板", await mode.innerText());
+  await page.keyboard.press("Escape");
+
+  // ---- 11. 装不下就滚动，滚动条占得出宽度
+  await page.setViewportSize({ width: 1180, height: 420 });
+  await skillsBtn.click();
+  await until(async () => (await palette.count()) === 1, 2000, "palette short");
+  await sleep(500);
+  const scroll = await page
+    .locator(".skill-list")
+    .evaluate((e) => ({ over: e.scrollHeight - e.clientHeight, bar: e.offsetWidth - e.clientWidth }));
+  check("装不下时可滚动且滚动条可见", scroll.over > 0 && scroll.bar > 0, JSON.stringify(scroll));
+  await sleep(600);
+  await page.screenshot({ path: path.join(OUT, "6-scroll.png") });
+  const list = page.locator(".skill-list");
+  // 鼠标停着不动、纯按 ↓：滚动把别的行带到指针下面，选中项不能被它抢走。
+  const box = await list.boundingBox();
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  for (let i = 0; i < 7; i++) {
+    await page.keyboard.press("ArrowDown");
+    await sleep(120);
+  }
+  await page.mouse.wheel(0, 0);
+  await sleep(200);
+  const selected = await list.evaluate((e) => [...e.children].findIndex((c) => c.classList.contains("on")));
+  check("指针停在列表上时 ↓ 不跳回", selected === 7, `selected=${selected}`);
+  await list.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await page.locator(".skill-search").fill("a"); // 结果仍超过一屏
+  const top = await list.evaluate((e) => ({ top: e.scrollTop, over: e.scrollHeight - e.clientHeight }));
+  check("改搜索词后列表回顶", top.over > 0 && top.top === 0, JSON.stringify(top));
   await page.keyboard.press("Escape");
 
   check("页面没有 JS 异常", errors.length === 0, errors.join(" | "));
