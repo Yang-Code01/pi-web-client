@@ -2588,8 +2588,7 @@ export class App {
     this.noteLastSession();
     this.resetSessionView();
     // D386：打开的是一颗**已归档**的会话，就把它请回来（取消归档 + 置顶到最前）。
-    // 别的会话照旧不动排列（D146）；不这么做的话 `starredRow()` 排掉归档会话、
-    // `renderSessionRow()` 藏掉当前胶囊，顶栏那一行里只剩别颗的名字，左栏也放不回所属工作区。
+    // 恢复旧地址时快照尚未到达；之后只在当前胶囊上标明归档，不补发恢复请求。
     if (this.manage.archived.includes(id)) this.reviveArchived(id);
     this.socket.send({ type: "subscribe", sessionId: id });
     this.renderAll();
@@ -5495,6 +5494,7 @@ export class App {
     this.nowChip.render(
       nowChipView({
         session: s,
+        archived: this.currentArchived(),
         group,
         connected: this.connected,
         running: Boolean(s.running),
@@ -14019,8 +14019,8 @@ export class App {
       return;
     }
     // #127：当前会话已经在 ★ 行里露脸（那颗带主题色填充），最左那颗就不再画。
-    // #189：它已经归档时也不画 —— 一颗收进「已归档」的会话不该占着行首。
-    this.setNowChipHidden(shown.some((s) => s.id === this.currentId) || this.currentArchived());
+    // 恢复旧地址时归档会话不在 ★ 行，仍需用当前胶囊标明消息发往哪里。
+    this.setNowChipHidden(shown.some((s) => s.id === this.currentId));
     this.pillBar.render(shown, this.currentId);
   }
 
