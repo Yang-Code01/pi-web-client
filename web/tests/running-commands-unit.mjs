@@ -591,6 +591,21 @@ test("范围外的命令跑再久、失败了也不占行；打印过百分比�
   assert.deepEqual(commandsOf(model.view("s1", at(24))), ["node build.mjs", "npm install"]);
 });
 
+test("放到后台的命令（启动的项目、服务）不论是什么命令都占行，崩了留红行（D654）", () => {
+  const model = new RunningCommands();
+  termRun(model, "c1", ".\\scripts\\start.bat", 0, { wait: false });
+  opened(model, "t1", ".\\scripts\\start.bat", 0);
+  end(model, "c1", 0.2);
+  termRun(model, "c2", "node server.mjs", 0);
+  opened(model, "t2", "node server.mjs", 0);
+  // AI 还在等的普通命令不占行，等超时转到后台才出现。
+  assert.deepEqual(commandsOf(model.view("s1", at(5))), [".\\scripts\\start.bat"]);
+  end(model, "c2", 10, { result: "命令还在跑（终端标签 t2）" });
+  assert.deepEqual(commandsOf(model.view("s1", at(11))), [".\\scripts\\start.bat", "node server.mjs"]);
+  exit(model, "t1", 1, 20);
+  assert.equal(model.view("s1", at(21)).rows.find((row) => row.termId === "t1").status, "failed");
+});
+
 test("百分比在写入时就记下：3 秒前打印、随后被盖过也算", () => {
   const model = new RunningCommands();
   start(model, "c1", "node build.mjs");
