@@ -125,6 +125,40 @@ const fake = (over = {}) => ({
   }
 }
 
+// npm 生成的启动器不写绝对路径：`pi.cmd` 用 `%dp0%`（旧版 `%~dp0`），sh 脚本用 `$basedir`，指的都是启动器
+// 自己的目录。不展开的话，装在自定义前缀（`npm config set prefix E:\npm-global`）的 pi 只剩 `npm root -g`
+// 能找到，而它超过 5 s 超时就被当成没装 —— 网页上点翻译报「找不到 pi 的 CLI」。
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-shim-"));
+  try {
+    const cli = path.join(tmp, "node_modules", PKG_IN_NM);
+    fs.mkdirSync(path.dirname(cli), { recursive: true });
+    fs.writeFileSync(cli, "//\n");
+    const parts = ["node_modules", ...PKG_IN_NM.split(path.sep)];
+    const win = parts.join("\\");
+    const shims = [
+      ["pi.cmd", `"%_prog%"  "%dp0%\\${win}" %*\r\n`],
+      ["pi.cmd", `@"%~dp0\\node.exe"  "%~dp0\\${win}" %*\r\n`],
+      ["pi", `exec node  "$basedir/${parts.join("/")}" "$@"\n`],
+    ];
+    // `npmRoot` 返回 null = 超时 / 失败时的样子。
+    const probe = fake({
+      platform: "win32",
+      execPath: path.join(tmp, "elsewhere", "node.exe"),
+      pathEnv: tmp,
+      npmRoot: () => null,
+    });
+    for (const [name, body] of shims) {
+      const file = path.join(tmp, name);
+      fs.writeFileSync(file, body);
+      assert.equal(resolvePi(probe).cli, cli, `启动器里的占位符要展开成它自己的目录：${body}`);
+      fs.rmSync(file);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 // ---------------------------------------------------------------- Windows nvm / APPDATA
 
 {
