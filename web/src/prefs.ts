@@ -206,8 +206,9 @@ export function readPrefs(): Prefs {
       themeIntroSeen: p?.themeIntroSeen !== false,
       // D365：只有明确写着 false 的才算关（老版本升上来没这个键＝开着）。
       retellHint: p?.retellHint !== false,
-      // #661：同上 —— 老版本升上来没有这个键，当作开着。
+      // D653：同上，没这个键＝开着。
       cmdProgress: dz?.cmdProgress !== false,
+      // #661：同上 —— 老版本升上来没有这个键，当作开着。
       githubCards: p?.githubCards !== false,
       // #666：这个反过来了 —— 老版本升上来没有这个键按**关**（默认值翻了，只有显式 true 才算开）。
       githubAutoPanel: p?.githubAutoPanel === true,

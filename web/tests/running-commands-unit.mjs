@@ -568,6 +568,10 @@ test("下载 / 安装类命令认得出，普通命令与引号里的字样不�
     "grep -rn 'npm install' docs",
     "npm run typecheck",
     "curl -s http://127.0.0.1:7864/health",
+    'curl -s -o /dev/null -w "%{http_code}" http://localhost/health',
+    "curl -so NUL http://x",
+    'curl --output="/dev/null" http://x',
+    "npm " + "--aa ".repeat(40) + "run x",
     "node --test tests/install-unit.mjs",
     "git -C x log --oneline",
   ])
@@ -585,4 +589,16 @@ test("范围外的命令跑再久、失败了也不占行；打印过百分比�
   assert.deepEqual(commandsOf(model.view("s1", at(22))), ["node build.mjs", "npm install"]);
   update(model, "c2", "bundling 40%\nwriting files", 23);
   assert.deepEqual(commandsOf(model.view("s1", at(24))), ["node build.mjs", "npm install"]);
+});
+
+test("百分比在写入时就记下：3 秒前打印、随后被盖过也算", () => {
+  const model = new RunningCommands();
+  start(model, "c1", "node build.mjs");
+  update(model, "c1", "bundling \u001b[32m100%", 1);
+  update(model, "c1", "bundling 100%\nwriting files", 2);
+  termRun(model, "c2", "node pack.mjs", 0);
+  opened(model, "t1", "node pack.mjs", 0);
+  data(model, "t1", "4", 1);
+  data(model, "t1", "0%\r\nwriting files", 2);
+  assert.deepEqual(commandsOf(model.view("s1", at(5))), ["node build.mjs", "node pack.mjs"]);
 });

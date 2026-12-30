@@ -3,7 +3,7 @@
 // 一段命令开头允许的前缀：环境变量赋值、sudo / time、timeout N、python -m、带路径的程序名。
 const PREFIX = String.raw`^\s*(?:\w+=\S*\s+|(?:sudo|time|nohup|env|&)\s+|timeout\s+\S+\s+|(?:python[\d.]*|py)\s+(?:-\S+\s+)*-m\s+)*(?:\S*[\\/])?`;
 // 子命令前允许的选项：`npm --prefix web ci`、`apt-get -y install`。
-const OPTS = String.raw`(?:\s+-{1,2}[\w-]+(?:[= ](?!-)[^\s-]\S*)??)*\s+`;
+const OPTS = String.raw`(?:\s+--?\w[\w-]*(?:[= ](?!-)[^\s-]\S*)??)*\s+`;
 
 const LONG_TASKS = [
   String.raw`(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?${OPTS}(?:install|i|ci|add|update|upgrade)\b`,
@@ -24,8 +24,11 @@ const LONG_TASKS = [
   String.raw`(?:Install-Module|Install-Package|Start-BitsTransfer)\b`,
 ].map((body) => new RegExp(PREFIX + body, "i"));
 
+// 丢弃式输出（`-o /dev/null`、`-o NUL`、`-o -`）是探测，不是下载。要在去引号之前摘掉；`-O` 区分大小写。
+const DISCARDED = /(?<=\s)(?:-[a-zA-Z]*o|--output)[= ]*(["']?)(?:\/dev\/null|NUL|nul|\$null|-)\1(?=\s|$|[;&|)])/g;
+
 export function isLongTask(command: string): boolean {
   // 引号里的内容不参与：`grep "npm install" .` 不是安装。
-  const bare = command.replace(/"[^"]*"|'[^']*'/g, "_");
+  const bare = command.replace(DISCARDED, "").replace(/"[^"]*"|'[^']*'/g, "_");
   return bare.split(/&&|\|\||[;|\n]/).some((part) => LONG_TASKS.some((task) => task.test(part)));
 }
