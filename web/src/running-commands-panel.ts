@@ -3,9 +3,11 @@
  * 这里只喂帧、画节点、把停止 / 查看转回给 App。
  */
 import { createEl as el } from "./chat.ts";
+import { CMD_PROGRESS_EVENT } from "./chat-settings-rows.ts";
 import { tr } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
 import type { MsgRouter } from "./msg-router.ts";
+import { readPrefs } from "./prefs.ts";
 import { CommandRow } from "./running-commands-row.ts";
 import {
   RunningCommands,
@@ -56,6 +58,7 @@ export function mountRunningCommands(router: MsgRouter, host: RunningCommandsHos
   const panel = new RunningCommandsPanel(router, host);
   router.add((msg) => panel.note(msg as WatchedFrame));
   // 终端面板关掉一个标签时桥不广播任何帧（term-dock.ts 发这个事件）。
+  window.addEventListener(CMD_PROGRESS_EVENT, () => panel.refresh());
   window.addEventListener("pi-term-closed", (ev) => {
     panel.note({ type: "term.gone", id: (ev as CustomEvent<{ id: string }>).detail.id });
   });
@@ -123,6 +126,10 @@ class RunningCommandsPanel {
     if (sessionId && typeof running === "boolean") this.model.sessionRunning(sessionId, running, now);
   }
 
+  refresh(): void {
+    this.schedule();
+  }
+
   /** 终端输出一秒能来几十帧：一个画面帧里只画一次；等帧之后 App 也已经换好了当前会话。 */
   private schedule(): void {
     this.frame ||= requestAnimationFrame(() => {
@@ -132,7 +139,8 @@ class RunningCommandsPanel {
   }
 
   private paint(): void {
-    const sessionId = this.host.currentId();
+    // 关掉时模型照样喂帧，打开就能看到正在跑的。
+    const sessionId = readPrefs().cmdProgress ? this.host.currentId() : null;
     const view = sessionId ? this.model.view(sessionId, Date.now()) : null;
     this.tick(view?.needsTick === true);
     const shown = view != null && view.rows.length + view.overflow + view.background.count > 0;

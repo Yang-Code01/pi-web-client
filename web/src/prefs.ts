@@ -55,6 +55,8 @@ export type Prefs = {
   themeIntroSeen: boolean;
   /** D365：输入框上方那一行「重讲」开着没有。默认开；关掉后整个不画（设置 → 对话里改）。 */
   retellHint: boolean;
+  /** D653：输入框上方的命令进度条。默认开。 */
+  cmdProgress: boolean;
   /** #661：聊天里的 GitHub 链接变卡片（主开关）。默认开；关掉后退回普通链接、右栏也不会被推开。 */
   githubCards: boolean;
   /** #666：AI 建完 PR 自动把右栏面板推开。默认关（只认显式 true）；主开关关掉时它跟着失效（`githubFeature()` 的连坐）。 */
@@ -102,6 +104,7 @@ export const DEFAULT_PREFS: Prefs = {
   wsIntroSeen: false,
   themeIntroSeen: false,
   retellHint: true,
+  cmdProgress: true,
   githubCards: true,
   githubAutoPanel: false,
   longCardUser: true,
@@ -183,7 +186,7 @@ export function readPrefs(): Prefs {
     const raw = localStorage.getItem("pi.prefs");
     if (!raw) return { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: detectLang() };
     const p = JSON.parse(raw);
-    const dz = p as { dialogZoom?: unknown; dialogZoomSet?: unknown } | null;
+    const dz = p as { dialogZoom?: unknown; dialogZoomSet?: unknown; cmdProgress?: unknown } | null;
     // 中文色名（D110 前）→ 旧六色 id，剩下的一并交给纯函数（旧主题按明暗、旧强调色按最近色）。
     const legacyName = LEGACY_ACCENTS[String(p?.accent)];
     const next: Prefs = {
@@ -204,6 +207,7 @@ export function readPrefs(): Prefs {
       // D365：只有明确写着 false 的才算关（老版本升上来没这个键＝开着）。
       retellHint: p?.retellHint !== false,
       // #661：同上 —— 老版本升上来没有这个键，当作开着。
+      cmdProgress: dz?.cmdProgress !== false,
       githubCards: p?.githubCards !== false,
       // #666：这个反过来了 —— 老版本升上来没有这个键按**关**（默认值翻了，只有显式 true 才算开）。
       githubAutoPanel: p?.githubAutoPanel === true,

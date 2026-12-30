@@ -6,6 +6,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RunningCommands } from "../src/running-commands.ts";
+import { isLongTask } from "../src/running-command-kind.ts";
+
+// 行为用例用短命令名：范围过滤在文件末尾单独测。
+const allCommands = () => new RunningCommands(() => true);
 
 const T0 = 1_000_000;
 const at = (seconds) => T0 + seconds * 1000;
@@ -20,7 +24,7 @@ const update = (model, id, partial, seconds, sessionId = "s1") =>
 const commandsOf = (view) => view.rows.map((row) => row.command);
 
 test("bash / powershell 运行超过 3 秒才出现一行，带命令与用时", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "npm install");
   start(model, "c2", "Get-ChildItem", 0, { name: "powershell" });
   assert.deepEqual(model.view("s1", at(2.9)).rows, []);
@@ -34,7 +38,7 @@ test("bash / powershell 运行超过 3 秒才出现一行，带命令与用时",
 });
 
 test("非命令类工具与别的会话的命令不出现", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "x", 0, { name: "read" });
   start(model, "c2", "bg", 0, { name: "bg_run" });
   start(model, "c3", "other", 0, { sessionId: "s2" });
@@ -43,7 +47,7 @@ test("非命令类工具与别的会话的命令不出现", () => {
 });
 
 test("最新一行与末尾 10 行随运行中输出更新；空行不算", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "npm install");
   assert.equal(model.view("s1", at(4)).rows[0].latestLine, "");
   update(model, "c1", `${Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n")}\n\n`, 4);
@@ -54,7 +58,7 @@ test("最新一行与末尾 10 行随运行中输出更新；空行不算", () =
 });
 
 test("回车刷新只显示最新状态，颜色码与光标控制码清掉", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "wget x");
   update(model, "c1", "\u001b[32m开始\u001b[0m\r\n 10% [=>   ]\r 45% [==>  ]\r", 4);
   assert.deepEqual(model.view("s1", at(5)).rows[0].tail, ["开始", " 45% [==>  ]"]);
@@ -64,7 +68,7 @@ test("回车刷新只显示最新状态，颜色码与光标控制码清掉", ()
 });
 
 test("百分比取最新一行里最后一个；认不出就是 null", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "dl");
   const percentAfter = (text) => {
     update(model, "c1", text, 4);
@@ -83,7 +87,7 @@ const end = (model, id, seconds, { isError = false, result = "", durationMs, ses
   model.tool({ type: "tool", phase: "end", sessionId, toolCallId: id, isError, result, durationMs }, at(seconds));
 
 test("成功的行显示完成与用时，几秒后自己消失", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "make");
   end(model, "c1", 12, { result: "done", durationMs: 11_500 });
   const [row] = model.view("s1", at(13)).rows;
@@ -96,7 +100,7 @@ test("成功的行显示完成与用时，几秒后自己消失", () => {
 });
 
 test("几秒内结束的命令，不论成败都不出现", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "ok", "ls");
   start(model, "bad", "false");
   end(model, "ok", 1);
@@ -106,7 +110,7 @@ test("几秒内结束的命令，不论成败都不出现", () => {
 });
 
 test("失败的行一直留着，× 关掉；发下一条消息时也清掉（只清本会话）", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "a");
   start(model, "c2", "b");
   start(model, "c3", "c", 0, { sessionId: "s2" });
@@ -128,7 +132,7 @@ test("失败的行一直留着，× 关掉；发下一条消息时也清掉（�
 });
 
 test("结束时的结果被桥截掉了尾部，仍显示最后一次运行中输出", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "build");
   update(model, "c1", "compiling\nerror: the real reason", 5);
   end(model, "c1", 6, { isError: true, result: "head ".repeat(4000) });
@@ -136,7 +140,7 @@ test("结束时的结果被桥截掉了尾部，仍显示最后一次运行中�
 });
 
 test("最多 3 行，其余计进「还有 N 个在运行」；AI 在等的优先于失败的", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "f", "failed", 0);
   end(model, "f", 4, { isError: true });
   for (const n of [1, 2]) start(model, `c${n}`, `cmd${n}`, n);
@@ -150,7 +154,7 @@ test("最多 3 行，其余计进「还有 N 个在运行」；AI 在等的优�
 });
 
 test("needsTick：有东西在跑（含还没到 3 秒的）或完成行等着消失时为真", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   assert.equal(model.view("s1", at(0)).needsTick, false);
   start(model, "c1", "make");
   assert.equal(model.view("s1", at(1)).needsTick, true);
@@ -187,7 +191,7 @@ const oneRow = (model, seconds) => {
 };
 
 test("放到后台的终端命令一行，带后台标记、可停可收起；只看本会话的 AI 标签", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   opened(model, "t1", "npm run dev", 0);
   opened(model, "t2", "other session", 0, { owner: "s2" });
   model.term({ type: "term.opened", id: "t3", shell: "pwsh", cwd: "/" }, at(0));
@@ -206,7 +210,7 @@ test("放到后台的终端命令一行，带后台标记、可停可收起；�
 });
 
 test("前台 term_run：工具调用与终端标签是同一条命令，只出一行", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   termRun(model, "c1", "npm install", 0);
   assert.equal(oneRow(model, 4).termId, null);
   assert.equal(oneRow(model, 4).stop, "turn");
@@ -227,7 +231,7 @@ test("前台 term_run 以非 0 退出是失败，0 是完成；工具结束帧�
     [1, "failed"],
     [0, "done"],
   ]) {
-    const model = new RunningCommands();
+    const model = allCommands();
     termRun(model, "c1", "make", 0);
     opened(model, "t1", "make", 0);
     exit(model, "t1", code, 10);
@@ -242,7 +246,7 @@ test("前台 term_run 以非 0 退出是失败，0 是完成；工具结束帧�
 });
 
 test("term_run 等待超时后命令仍在跑：转成后台行", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   termRun(model, "c1", "pip install torch", 0);
   opened(model, "t1", "pip install torch", 0);
   end(model, "c1", 600, { result: "命令还在跑（终端标签 t1）" });
@@ -259,7 +263,7 @@ test("term_run 等待超时后命令仍在跑：转成后台行", () => {
 });
 
 test("wait:false 从一开始就是后台行；相同命令的两个调用各绑各的标签", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   termRun(model, "bg", "watch", 0, { wait: false });
   opened(model, "t1", "watch", 0);
   end(model, "bg", 0.2, { result: "已启动（id t1）" });
@@ -277,7 +281,7 @@ test("wait:false 从一开始就是后台行；相同命令的两个调用各绑
 });
 
 test("刷新后用终端列表与回放取回仍在跑的标签；早已退出的不出现", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.term(
     { type: "term.list", items: [tab("t1", "dev", 0), tab("t2", "old", 0, { running: false, exitCode: 1 })] },
     at(100),
@@ -289,7 +293,7 @@ test("刷新后用终端列表与回放取回仍在跑的标签；早已退出�
 });
 
 test("标签被关掉（term.gone）后这一行消失；AI 还在等的工具调用也不再冒出来", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   opened(model, "t1", "dev", 0);
   termRun(model, "c1", "make", 0);
   opened(model, "t2", "make", 0);
@@ -301,7 +305,7 @@ test("标签被关掉（term.gone）后这一行消失；AI 还在等的工具�
 });
 
 test("没起来的 term_run：报错留红行，没有标签又没报错的不谎称完成", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   termRun(model, "c1", "denied", 0);
   termRun(model, "c2", "no-terminal", 0);
   end(model, "c1", 30, { isError: true, result: "blocked" });
@@ -312,7 +316,7 @@ test("没起来的 term_run：报错留红行，没有标签又没报错的不�
 });
 
 test("超过 3 行时 AI 在等的排在后台前面", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   for (const n of [1, 2, 3]) opened(model, `t${n}`, `bg${n}`, n);
   start(model, "c1", "waiting", 10);
   const view = model.view("s1", at(20));
@@ -321,7 +325,7 @@ test("超过 3 行时 AI 在等的排在后台前面", () => {
 });
 
 test("后台命令超过 10 分钟折成计数，可展开再收起；AI 在等的不折", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   opened(model, "t1", "dev", 0);
   opened(model, "t2", "watch", 0);
   start(model, "c1", "long build", 0);
@@ -345,7 +349,7 @@ test("后台命令超过 10 分钟折成计数，可展开再收起；AI 在等�
 });
 
 test("× 收起的后台命令不再出现，终端列表再报一次也不回来", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   opened(model, "t1", "dev", 0);
   model.dismiss("t1");
   model.term({ type: "term.list", items: [tab("t1", "dev", 0)] }, at(20));
@@ -356,7 +360,7 @@ test("× 收起的后台命令不再出现，终端列表再报一次也不回�
 });
 
 test("发下一条消息也清掉失败的终端行", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   opened(model, "t1", "dev", 0);
   exit(model, "t1", 1, 5);
   assert.equal(oneRow(model, 6).status, "failed");
@@ -365,7 +369,7 @@ test("发下一条消息也清掉失败的终端行", () => {
 });
 
 test("断线期间退出或消失的标签，以重连后的终端列表为准", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   opened(model, "t1", "a", 0);
   opened(model, "t2", "b", 0);
   model.term(
@@ -393,7 +397,7 @@ const toolItem = (id, command, seconds, { name = "bash", status = "running", ...
 });
 
 test("刷新后从会话记录取回还在跑的命令，用时从命令开始算", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.load(
     "s1",
     [
@@ -415,7 +419,7 @@ test("刷新后前台 term_run 与终端列表仍是一行，不论谁先到", (
   const item = toolItem("c1", "make", 0, { name: "term_run" });
   const list = { type: "term.list", items: [tab("t1", "make", 1)] };
   for (const listFirst of [true, false]) {
-    const model = new RunningCommands();
+    const model = allCommands();
     if (listFirst) model.term(list, at(10));
     model.load("s1", [item], at(10));
     if (!listFirst) model.term(list, at(10));
@@ -429,7 +433,7 @@ test("刷新后前台 term_run 与终端列表仍是一行，不论谁先到", (
 });
 
 test("切走期间结束的命令，切回来按会话记录收尾", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "ok", "good");
   start(model, "bad", "broken", 1);
   start(model, "fg", "make", 2, { name: "term_run" });
@@ -451,7 +455,7 @@ test("切走期间结束的命令，切回来按会话记录收尾", () => {
 });
 
 test("载入记录之后又收到同一调用的开始帧，不会多出一行", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.load("s1", [toolItem("c1", "make", 0, { name: "term_run" })], at(5));
   model.term({ type: "term.opened", ...tab("t1", "make", 0) }, at(0));
   termRun(model, "c1", "make", 6);
@@ -464,7 +468,7 @@ const phase = (model, kind, id, seconds, { command = "npm i", name = "bash" } = 
   model.tool({ type: "tool", phase: kind, sessionId: "s1", toolCallId: id, name, args: { command } }, at(seconds));
 
 test("等审批期间不显示、不计时；放行后从放行时起算", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "npm i");
   phase(model, "hold", "c1", 0.1);
   assert.deepEqual(model.view("s1", at(60)).rows, []);
@@ -475,13 +479,13 @@ test("等审批期间不显示、不计时；放行后从放行时起算", () =>
 });
 
 test("还没开跑的工具条目（没有 startedAt）刷新后不取回", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.load("s1", [{ ...toolItem("c1", "npm i", 0), startedAt: undefined }], at(10));
   assert.deepEqual(model.view("s1", at(60)).rows, []);
 });
 
 test("会话不再 running：AI 在等的行收掉，终端标签还在跑的转后台，失败行留着", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.sessionRunning("s1", true, at(0));
   start(model, "bad", "broken");
   end(model, "bad", 5, { isError: true });
@@ -495,7 +499,7 @@ test("会话不再 running：AI 在等的行收掉，终端标签还在跑的转
 });
 
 test("会话停下后迟到的放行帧与记录里的运行中条目都不再起行", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.sessionRunning("s1", false, at(0));
   phase(model, "resume", "c1", 1);
   model.load("s1", [toolItem("c2", "npm ci", 0)], at(1));
@@ -503,7 +507,7 @@ test("会话停下后迟到的放行帧与记录里的运行中条目都不再�
 });
 
 test("热部署后记录里是 unknown 而会话仍在跑：行不撤", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.sessionRunning("s1", true, at(0));
   start(model, "c1", "npm ci");
   termRun(model, "c2", "make", 0);
@@ -515,7 +519,7 @@ test("热部署后记录里是 unknown 而会话仍在跑：行不撤", () => {
 });
 
 test("实时的 term.opened 按页面时间计时，不受桥与页面的时钟偏差影响", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   model.term({ type: "term.opened", ...tab("t1", "dev", -600) }, at(0));
   assert.equal(oneRow(model, 5).elapsedMs, 5000);
   // 断线期间退出：用时按桥自己的起止算。
@@ -527,7 +531,7 @@ test("实时的 term.opened 按页面时间计时，不受桥与页面的时钟�
 });
 
 test("停止按钮停的是什么：终端命令、整轮回复，或没有可停的", () => {
-  const model = new RunningCommands();
+  const model = allCommands();
   start(model, "c1", "a");
   opened(model, "t1", "dev", 0);
   start(model, "c2", "b");
@@ -536,4 +540,49 @@ test("停止按钮停的是什么：终端命令、整轮回复，或没有可�
     ["c1", "t1", "c2", "nope"].map((id) => model.stopKind(id)),
     ["turn", "terminal", null, null],
   );
+});
+
+// ---- 范围：只画下载 / 安装类与有百分比的（D653） ----
+
+test("下载 / 安装类命令认得出，普通命令与引号里的字样不算", () => {
+  for (const command of [
+    "npm install",
+    "cd web && npm ci",
+    "npm --prefix web ci",
+    "pnpm add left-pad",
+    "python -m pip install torch",
+    "uv pip install -r requirements.txt",
+    "sudo apt-get -y install jq",
+    "winget install Git.Git",
+    "timeout 600 git clone https://x/y.git",
+    "curl -L -o a.zip https://x/a.zip",
+    "wget https://x/a.zip",
+    "Invoke-WebRequest https://x/a.zip -OutFile a.zip",
+    "docker compose pull",
+    "npx playwright install chromium",
+  ])
+    assert.equal(isLongTask(command), true, command);
+  for (const command of [
+    'cd "E:/repo" && git status',
+    "cd E:/repo && timeout 15 git fetch origin main; git log",
+    "grep -rn 'npm install' docs",
+    "npm run typecheck",
+    "curl -s http://127.0.0.1:7864/health",
+    "node --test tests/install-unit.mjs",
+    "git -C x log --oneline",
+  ])
+    assert.equal(isLongTask(command), false, command);
+});
+
+test("范围外的命令跑再久、失败了也不占行；打印过百分比后一直占行", () => {
+  const model = new RunningCommands();
+  start(model, "c1", "git fetch");
+  start(model, "c2", "node build.mjs");
+  start(model, "c3", "npm install");
+  end(model, "c1", 5, { isError: true });
+  assert.deepEqual(commandsOf(model.view("s1", at(20))), ["npm install"]);
+  update(model, "c2", "bundling 40%", 21);
+  assert.deepEqual(commandsOf(model.view("s1", at(22))), ["node build.mjs", "npm install"]);
+  update(model, "c2", "bundling 40%\nwriting files", 23);
+  assert.deepEqual(commandsOf(model.view("s1", at(24))), ["node build.mjs", "npm install"]);
 });

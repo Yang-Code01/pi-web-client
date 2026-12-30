@@ -1,5 +1,6 @@
 /** 「运行中命令模型」（#1183）：命令进度条画什么、不画什么，全在这里判定；DOM 只负责画。 */
 import { TOOL_RESULT_KEEP } from "./frames.ts";
+import { isLongTask } from "./running-command-kind.ts";
 import { outputTail, percentOf } from "./running-command-output.ts";
 import type { Item, ToolItem } from "./types.ts";
 
@@ -83,6 +84,8 @@ interface Run {
   failed: boolean;
   output: string;
   background: boolean;
+  /** 见过百分比就一直算进度类：之后的行没带百分比也不撤。 */
+  sawPercent?: boolean;
 }
 
 /** 还没有终端标签的命令工具调用。 */
@@ -162,6 +165,19 @@ const isChanging = (run: Run, now: number): boolean =>
   run.endedAt == null || (!run.failed && now - run.endedAt < DONE_LINGER_MS);
 
 export class RunningCommands {
+  private readonly keep: (command: string) => boolean;
+
+  /** `keep`：哪些命令不看输出就占行。 */
+  constructor(keep: (command: string) => boolean = isLongTask) {
+    this.keep = keep;
+  }
+
+  /** 只画下载 / 安装类，和打印过百分比的。 */
+  private inScope(run: Run): boolean {
+    run.sawPercent = run.sawPercent === true || percentOf(outputTail(run.output).at(-1) ?? "") != null;
+    return run.sawPercent || this.keep(run.command);
+  }
+
   private readonly calls = new Map<string, Call>();
   private readonly tabs = new Map<string, Tab>();
   /** × 掉的行：终端列表再报一次也不回来。 */
@@ -389,7 +405,7 @@ export class RunningCommands {
   view(sessionId: string, now: number): RunningCommandsView {
     const mine = this.runsOf(sessionId);
     const shown = mine
-      .filter(([, run]) => isShown(run, now))
+      .filter(([, run]) => isShown(run, now) && this.inScope(run))
       .map(([id, run]) => {
         const tab = this.tabs.get(id);
         const stale = tab != null && isStaleBackground(tab, now);
