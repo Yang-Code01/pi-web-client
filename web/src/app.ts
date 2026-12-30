@@ -1476,8 +1476,6 @@ export class App {
   private sheetReturn: { kind: SheetKind; run: () => void } | null = null;
   /** Sidebar arrangement owned by the user: pin / manual order / archive (D46). */
   manage: ManageState = { pin: [], order: [], archived: [] };
-  /** D386：正在请回来的那一颗（`revive` 已经发出，等桥的快照确认它出了归档）。 */
-  private reviving: string | null = null;
   private archivedOpen = false;
   private filter = "";
   /** The bin, as the bridge last reported it. Nothing here is visible in the session list. */
@@ -2794,8 +2792,7 @@ export class App {
         // 重连的 hello 带的是**连上那一刻**的隧道快照：它可能比手里那份还旧（正好在这时候关掉了隧道），
         // 盖回去会让按钮又变回「关掉公网隧道」。只认更新的（web/src/tunnel-snapshot.ts，D197）。
         this.tunnel = newerTunnel(this.tunnel, msg.tunnel);
-        // D386：首屏/重连的 hello 才第一次带来 `manage` —— 深链 `#/s/<归档 id>` 就是在这一步补请回来的。
-        this.maybeReviveCurrent();
+        // 恢复旧地址或重连只同步状态；不能把另一页已经归档的会话重新置顶。
         // D391：深链 `#/s/<id>` 与刷新都是在快照到达之前跑 `routeFromHash()` 的 —— 那时还不知道
         // 这颗会话属于哪个工作区。快照到了补记一次（同一组同一颗只写一次，便宜）。
         this.noteLastSession();
@@ -3499,9 +3496,6 @@ export class App {
         if (msg.manage) this.manage = msg.manage as ManageState;
         if (msg.workspace) this.workspaces = msg.workspace as WorkspaceState;
         this.switchAfterArchive(wasArchived);
-        // D386：刷新 `#/s/<归档 id>` 时 `routeFromHash()` 跑在快照前面（`this.manage` 还是空壳），
-        // 那一次 `openSession()` 等于没请回来。快照到了补这一次。
-        this.maybeReviveCurrent();
         this.renderSessions();
         this.renderNowChip();
         // D573：运行时那张列表的行尾也能归档 / 取消归档，快照回来时把标签与按钮刷一遍（只刷那一段）。
@@ -8534,21 +8528,6 @@ export class App {
    * 当前会话胶囊、左栏分组全都按 `manage` 现算，等桥的快照回来才改的话，画面上就会先闪一帧
    * 「打开了、可上面写着别人」；桥广播的快照随后把这里再抹一次，不会错。
    */
-  /**
-   * D386：快照（`hello` 或 `manage`）到了才发现当前会话在归档里 —— 补发一次请回来。
-   * 「同一颗只补一次」是防着不识 `revive` 的旧桥：它不回快照，页面就不会反复发；
-   * 一旦这颗出了归档，`reviving` 就清空，以后再归档还能再请一次。
-   */
-  private maybeReviveCurrent(): void {
-    const id = this.currentId;
-    if (!id || !this.manage.archived.includes(id)) {
-      this.reviving = null;
-      return;
-    }
-    if (this.reviving === id) return;
-    this.reviveArchived(id);
-  }
-
   private reviveArchived(id: string): void {
     this.manage = {
       ...this.manage,
@@ -8556,8 +8535,6 @@ export class App {
       pin: [id, ...this.manage.pin.filter((x) => x !== id)],
       order: this.manage.order.filter((x) => x !== id),
     };
-    // 快照到了才知道桥到底认不认这一手；在那之前别重复发（见 `case "manage"` 那一处）。
-    this.reviving = id;
     this.act(() => this.socket.send({ type: "manage", action: "revive", id }));
   }
 
