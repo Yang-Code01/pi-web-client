@@ -44,7 +44,7 @@ function savedView(): View {
   return localStorage.getItem(VIEW_KEY) === "templates" ? "templates" : "skills";
 }
 
-/** 按名字与描述打分；同分按次数、最近使用、名字。没有搜索词只给前六个。 */
+/** 按名字与描述打分；同分按次数、最近使用、名字。全部列出，超出面板就滚动（D656）。 */
 export function rankSkills(skills: SkillInfo[], query: string): SkillInfo[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const scored: { skill: SkillInfo; score: number }[] = [];
@@ -72,7 +72,6 @@ export function rankSkills(skills: SkillInfo[], query: string): SkillInfo[] {
         b.skill.lastUsed - a.skill.lastUsed ||
         a.skill.name.localeCompare(b.skill.name),
     )
-    .slice(0, terms.length ? 12 : 6)
     .map((x) => x.skill);
 }
 
