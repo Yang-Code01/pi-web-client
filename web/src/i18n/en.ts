@@ -5095,8 +5095,8 @@ export const en: Dict = {
   重新检测: "Check again",
   "需要管理员权限：复制到终端里执行。": "Needs administrator rights: copy it into a terminal.",
   命令进度条: "Command progress bar",
-  "默认开。下载、安装这类长命令在输入框上方显示进度；其他命令不显示":
-    "On by default. Shows progress above the input box for long commands such as downloads and installs; other commands are not shown",
+  "默认开。输入框上方显示下载、安装进度，和放到后台仍在跑的命令；其他命令不显示":
+    "On by default. Shows download and install progress, and commands still running in the background, above the input box; other commands are hidden",
   "GitHub 链接变卡片": "Turn GitHub links into cards",
   草稿: "Draft",
   "存一枚 PAT…": "Store a PAT…",

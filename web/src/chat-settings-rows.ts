@@ -46,7 +46,7 @@ export function mountChatSettingsRows(panel: HTMLElement, host: ChatSettingsHost
   panel.append(
     stRow(
       tr("命令进度条"),
-      tr("默认开。下载、安装这类长命令在输入框上方显示进度；其他命令不显示"),
+      tr("默认开。输入框上方显示下载、安装进度，和放到后台仍在跑的命令；其他命令不显示"),
       stSwitch(progressBox),
     ),
     stRow(
