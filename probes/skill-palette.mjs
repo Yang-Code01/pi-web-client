@@ -289,7 +289,7 @@ try {
     JSON.stringify(seen.skillUsed),
   );
 
-  // ---- 7. 下次打开：刚用过的 theta 进了前六，alpha 的次数涨到 6 排第一
+  // ---- 7. 下次打开：刚用过的 theta 排位上升，alpha 的次数涨到 6 排第一
   await until(async () => (await textarea.inputValue()) === "", 2000, "composer cleared 2");
   await skillsBtn.click();
   await until(async () => (await rowNames()).length === 8, 2000, "palette rows after use");
@@ -384,6 +384,11 @@ try {
   check("装不下时可滚动且滚动条可见", scroll.over > 0 && scroll.bar > 0, JSON.stringify(scroll));
   await sleep(600);
   await page.screenshot({ path: path.join(OUT, "6-scroll.png") });
+  const list = page.locator(".skill-list");
+  await list.evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await page.locator(".skill-search").fill("a"); // 结果仍超过一屏
+  const top = await list.evaluate((e) => ({ top: e.scrollTop, over: e.scrollHeight - e.clientHeight }));
+  check("改搜索词后列表回顶", top.over > 0 && top.top === 0, JSON.stringify(top));
   await page.keyboard.press("Escape");
 
   check("页面没有 JS 异常", errors.length === 0, errors.join(" | "));

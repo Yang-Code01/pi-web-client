@@ -168,6 +168,8 @@ export class SkillPalette {
     search.oninput = () => {
       this.sel = 0;
       this.render();
+      // 选中项回到第一行，列表也要回顶：不然按 Enter 会选中看不见的那条。
+      list.scrollTop = 0;
     };
     search.onkeydown = (ev) => this.onKey(ev);
     const body = el("div", "skill-body");
@@ -245,6 +247,7 @@ export class SkillPalette {
     this.sel = 0;
     dom.search.value = "";
     this.render();
+    dom.list.scrollTop = 0;
     dom.search.focus();
   }
 
