@@ -95,6 +95,23 @@ test("没有工作区也念得通（未分组），没有会话就整颗藏起�
   );
 });
 
+test("恢复归档地址时胶囊和读屏保留名称与归档标识，不覆盖待答徽标", () => {
+  const pending = { text: "待回答", title: "待回答" };
+  const view = nowChipView({
+    session: { id: "st-1", name: "追加开发" },
+    archived: true,
+    group: null,
+    connected: true,
+    running: false,
+    owned: true,
+    pending,
+  });
+  assert.equal(view.hidden, false);
+  assert.equal(view.name, "已归档 · 追加开发");
+  assert.equal(view.label, "已归档 · 追加开发，当前会话");
+  assert.equal(view.badge, pending);
+});
+
 test("会话名为空时退回 id，不显示一截空白", () => {
   const view = nowChipView({
     session: { id: "st-77", name: "" },

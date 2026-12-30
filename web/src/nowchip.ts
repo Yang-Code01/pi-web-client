@@ -94,6 +94,7 @@ export interface NowChipPending {
 
 export interface NowChipInput {
   session: NowSession | null;
+  archived?: boolean;
   group: WsGroup | null;
   connected: boolean;
   running: boolean;
@@ -120,7 +121,8 @@ export function nowChipView(input: NowChipInput): NowChipView {
   if (!s) {
     return { hidden: true, workspace: "", name: "", accent: null, live: "", badge: null, label: "", title: "" };
   }
-  const name = String(s.name ?? "").trim() || s.id;
+  const sessionName = String(s.name ?? "").trim() || s.id;
+  const name = input.archived ? `${tr("已归档")} · ${sessionName}` : sessionName;
   const workspace = wsTitle(input.group);
   const label = input.group
     ? tr("{p1}，{p2}，当前会话", { p1: workspace, p2: name })

@@ -58,9 +58,11 @@ const ok = (cond, what) => {
   if (!cond) bad += 1;
 };
 
-const CWD_A = path.join(REPO, ".scratch/probe-work/wsa");
-const CWD_B = path.join(REPO, ".scratch/probe-work/wsb");
-const CWD_G = path.join(REPO, ".scratch/probe-work/wsg");
+// Windows 反斜杠在 data-ws 选择器里会变成 CSS 转义。
+const work = REPO.replaceAll("\\", "/");
+const CWD_A = `${work}/.scratch/probe-work/wsa`;
+const CWD_B = `${work}/.scratch/probe-work/wsb`;
+const CWD_G = `${work}/.scratch/probe-work/wsg`;
 const A = CWD_A.toLowerCase();
 const B = CWD_B.toLowerCase();
 const G = CWD_G.toLowerCase();
@@ -157,6 +159,7 @@ const server = http.createServer((req, res) => {
 
 /** 第 11 段用：让下一次连接的 hello 不带 `workspace`（旧桥 / 桩桥的样子）。 */
 let legacyHello = false;
+const revivals = [];
 const wss = new WebSocketServer({ noServer: true });
 const cast = (msg) => {
   for (const client of wss.clients) if (client.readyState === 1) client.send(JSON.stringify(msg));
@@ -171,6 +174,7 @@ server.on("upgrade", (req, socket, head) => {
       } catch {
         return;
       }
+      if (msg.type === "manage" && msg.action === "revive") revivals.push(msg.id);
       if (msg.type === "subscribe") {
         const s = byId(msg.sessionId);
         if (!s) return;
@@ -404,6 +408,24 @@ ok(
 );
 legacyHello = false;
 await legacy.close();
+
+// 12. 浏览器恢复旧地址，首屏 hello 和后续 manage 都不能替用户取消归档。
+manage.pin = [];
+manage.archived = ["wm-a1"];
+await page.goto("about:blank");
+await boot("#/s/wm-a1");
+cast({ type: "manage", manage });
+await sleep(300);
+ok(!revivals.includes("wm-a1"), "12. 恢复旧地址不发 revive");
+revivals.length = 0;
+await page.evaluate(() => {
+  location.hash = "#/s/wm-a2";
+});
+await until(async () => (await last())[A]?.id === "wm-a2", 5000, "切走");
+await page.evaluate(() => {
+  location.hash = "#/s/wm-a1";
+});
+await until(() => revivals.includes("wm-a1"), 5000, "主动打开仍能恢复归档");
 
 // ---------------------------------------------------------------- 收尾
 const errors = await page.evaluate(() => document.querySelectorAll(".fail-toast").length);
