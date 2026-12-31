@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { bridgeEntry } from "./bridge-entry.mjs";
 import { EXIT_OK, forceRequested, preflight } from "./preflight.mjs";
 
@@ -41,6 +42,25 @@ try {
   process.exit(1);
 }
 if (preflightCode !== EXIT_OK) process.exit(preflightCode);
+
+/**
+ * 数据盘没接上就当场说清楚、不往下起（D658）：不然壳起来了、脑却反复退出，一分半钟后才停。
+ * 话术与判断在桥那边只有一份；还没编出这个文件的旧产物里也就没有搬过家的数据，直接跳过。
+ */
+async function storageProblem() {
+  const file = path.join(root, "bridge", "dist", "storage", "missing.js");
+  if (!fs.existsSync(file)) return "";
+  try {
+    return (await import(pathToFileURL(file).href)).missingText();
+  } catch (err) {
+    return `✗ ${String(err?.message ?? err)}`;
+  }
+}
+const problem = await storageProblem();
+if (problem) {
+  console.error(problem);
+  process.exit(1);
+}
 
 const child = spawn(process.execPath, [entry, ...bridgeArgs()], {
   cwd: root,

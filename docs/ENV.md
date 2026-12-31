@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | `PI_WEB_PORT` | 监听端口 | `7864` |
 | `PI_WEB_HOST` | 监听地址；局域网要连就 `0.0.0.0` | `127.0.0.1` |
-| `PI_WEB_STATE` | 状态目录：口令、锁、记录、评审历史、学习台、`bootstrap.json` | `%LOCALAPPDATA%\pi-web-client` |
+| `PI_WEB_STATE` | 状态目录：口令、锁、记录、评审历史、学习台、`bootstrap.json`。只想把大块数据放到别的盘，不用改它，在「设置 → 存储位置」里搬（见 `docs/features/storage-location.md`） | `%LOCALAPPDATA%\pi-web-client` |
 | `PI_WEB_ROOT` | 前端静态目录 | `web/dist` |
 | `PI_WEB_OPEN` | 启动后用系统默认浏览器打开页面；`1` / `0` 强制开或关，不写则只在终端里手动启动时开 | 自动 |
 | `PI_WEB_TUNNEL` | 启动时自动开 trycloudflare 隧道 | 关 |

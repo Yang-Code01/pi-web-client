@@ -1,0 +1,380 @@
+// 「存储位置」的核心：增量复制、逐目录切换、断电续做、不跟随链接的删除（D658）。
+// 跑法：node --experimental-strip-types --test bridge/tests/storage-switch-unit.mjs
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, beforeEach, test } from "node:test";
+
+const box = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-storage-"));
+process.env.PI_WEB_STATE = path.join(box, "unset");
+process.env.PI_PEER_STATE = path.join(box, "unset-peer");
+
+const { measureTree, placementOf, removeTree, syncTree } = await import("../src/storage/tree.ts");
+const { bulkPath, planJobs, strayDirs, deadLinks, BRIDGE_BULK, MARKER } = await import("../src/storage/layout.ts");
+const { halfDone, linkMissing, runSwitch, wrapUp } = await import("../src/storage/switch.ts");
+
+const WIN = process.platform === "win32";
+let n = 0;
+/** 每个用例一套新的「状态目录 / 内网通目录 / 两块盘」。 */
+let home, peer, diskA, diskB;
+
+beforeEach(() => {
+  const root = path.join(box, `case-${++n}`);
+  home = path.join(root, "state");
+  peer = path.join(root, "peer");
+  diskA = path.join(root, "disk-a", "pi-web-client");
+  diskB = path.join(root, "disk-b", "pi-web-client");
+  for (const dir of [home, peer, diskA, diskB]) fs.mkdirSync(dir, { recursive: true });
+  process.env.PI_WEB_STATE = home;
+  process.env.PI_PEER_STATE = peer;
+});
+
+after(async () => {
+  await removeTree(box);
+});
+
+const put = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+const read = (file) => fs.readFileSync(file, "utf8");
+const seed = () => {
+  put(path.join(home, "passphrase.txt"), "secret");
+  put(path.join(home, "ctxlog", "ab", "one.jsonl"), "1\n");
+  put(path.join(home, "notes", "items", "n1", "body.html"), "<p>hi</p>");
+  put(path.join(peer, "inbox", "file.bin"), "inbox");
+  put(path.join(peer, "config.json"), "{}");
+};
+const move = (target, id = "1", hooks = {}) => runSwitch(planJobs(target), target, id, { heldMs: 300, ...hooks });
+
+// ---------------------------------------------------------------- 增量复制
+
+test("第二遍只补差量：没变的不重写，变了 / 多了 / 少了的都跟上", async () => {
+  const src = path.join(home, "ctxlog");
+  const dst = path.join(diskA, "ctxlog");
+  put(path.join(src, "same.txt"), "same");
+  put(path.join(src, "sub", "grow.txt"), "a");
+  put(path.join(src, "gone.txt"), "x");
+  await syncTree(src, dst);
+  const before = fs.statSync(path.join(dst, "same.txt"));
+
+  fs.appendFileSync(path.join(src, "sub", "grow.txt"), "b");
+  fs.rmSync(path.join(src, "gone.txt"));
+  put(path.join(src, "new", "n.txt"), "n");
+  await syncTree(src, dst);
+
+  assert.equal(fs.statSync(path.join(dst, "same.txt")).ctimeMs, before.ctimeMs, "没变的文件不该再写一遍");
+  assert.equal(read(path.join(dst, "sub", "grow.txt")), "ab");
+  assert.equal(read(path.join(dst, "new", "n.txt")), "n");
+  assert.equal(fs.existsSync(path.join(dst, "gone.txt")), false);
+});
+
+test("大小没变、内容变了也认得出来（按修改时间）", async () => {
+  const src = path.join(home, "a");
+  const dst = path.join(diskA, "a");
+  put(path.join(src, "f"), "111");
+  await syncTree(src, dst);
+  fs.writeFileSync(path.join(src, "f"), "222");
+  fs.utimesSync(path.join(src, "f"), new Date(), new Date(Date.now() + 5000));
+  await syncTree(src, dst);
+  assert.equal(read(path.join(dst, "f")), "222");
+});
+
+test("复制途中被改的文件（大小不变），停机那一遍会重新补齐", async () => {
+  const src = path.join(home, "filesearch");
+  const dst = path.join(diskA, "filesearch");
+  fs.mkdirSync(src, { recursive: true });
+  const db = path.join(src, "db");
+  fs.writeFileSync(db, Buffer.alloc(40 * 1024 * 1024, 1));
+  let touched = false;
+  await syncTree(src, dst, {
+    lenient: true,
+    onBytes: () => {
+      if (touched) return;
+      touched = true; // 第一块已经读走了，这时索引库往开头写了一页：大小不变
+      const fd = fs.openSync(db, "r+");
+      fs.writeSync(fd, Buffer.alloc(4096, 9), 0, 4096, 0);
+      fs.closeSync(fd);
+    },
+  });
+  assert.ok(touched);
+  assert.notEqual(fs.readFileSync(path.join(dst, "db"))[0], 9, "前提：这一遍复制到的是旧内容");
+  await syncTree(src, dst);
+  assert.ok(fs.readFileSync(db).equals(fs.readFileSync(path.join(dst, "db"))), "停机那一遍必须补上");
+});
+
+test("只读文件能复制、能再盖一次、能删（git 的对象文件就是只读的）", async () => {
+  const src = path.join(home, "market");
+  const dst = path.join(diskA, "market");
+  put(path.join(src, "obj"), "v1");
+  fs.chmodSync(path.join(src, "obj"), 0o444);
+  await syncTree(src, dst);
+  fs.chmodSync(path.join(src, "obj"), 0o666);
+  fs.writeFileSync(path.join(src, "obj"), "v2-longer");
+  fs.chmodSync(path.join(src, "obj"), 0o444);
+  await syncTree(src, dst);
+  assert.equal(read(path.join(dst, "obj")), "v2-longer");
+  await removeTree(src);
+  assert.equal(fs.existsSync(src), false);
+});
+
+test("大文件分块复制，进度是连续的，内容一致", async () => {
+  const src = path.join(home, "filesearch");
+  const dst = path.join(diskA, "filesearch");
+  fs.mkdirSync(src, { recursive: true });
+  const big = Buffer.alloc(33 * 1024 * 1024 + 7, 7);
+  big.write("tail", big.length - 4);
+  fs.writeFileSync(path.join(src, "db"), big);
+  const steps = [];
+  await syncTree(src, dst, { onBytes: (b) => steps.push(b) });
+  assert.ok(steps.length > 5, "几十 MB 的文件不该只报一次进度");
+  assert.equal(
+    steps.reduce((a, b) => a + b, 0),
+    big.length,
+  );
+  assert.ok(fs.readFileSync(path.join(dst, "db")).equals(big));
+  const again = [];
+  const ctime = fs.statSync(path.join(dst, "db")).ctimeMs;
+  await syncTree(src, dst, { onBytes: (b) => again.push(b) });
+  assert.equal(fs.statSync(path.join(dst, "db")).ctimeMs, ctime, "第二遍不该重写大文件");
+});
+
+test("目录里的链接照原样重建，统计与删除都不进链接", async () => {
+  const real = path.join(home, "runtimes", "python", "cpython-3.12.13");
+  put(path.join(real, "python.exe"), "exe");
+  fs.symlinkSync(real, path.join(home, "runtimes", "python", "cpython-3.12"), "junction");
+  assert.equal((await measureTree(path.join(home, "runtimes"))).files, 1, "链接那一头不重复计");
+
+  const dst = path.join(diskA, "runtimes");
+  await syncTree(path.join(home, "runtimes"), dst);
+  const link = placementOf(path.join(dst, "python", "cpython-3.12"));
+  assert.equal(link.kind, "link");
+
+  await removeTree(path.join(dst, "python", "cpython-3.12"));
+  assert.equal(read(path.join(real, "python.exe")), "exe", "删链接不能动到那一头");
+});
+
+// ---------------------------------------------------------------- 切换
+
+test("搬走之后：逻辑路径读写照旧，实体在新盘，设置留在原处，旧数据还在", async () => {
+  seed();
+  const out = await move(diskA);
+  assert.deepEqual(out.stuck, []);
+
+  const legacy = path.join(home, "ctxlog", "ab", "one.jsonl"); // 历史会话里写死的就是这种路径
+  assert.equal(read(legacy), "1\n");
+  fs.appendFileSync(legacy, "2\n");
+  assert.equal(read(path.join(bulkPath(diskA, "bridge", "ctxlog"), "ab", "one.jsonl")), "1\n2\n");
+  assert.equal(read(path.join(peer, "inbox", "file.bin")), "inbox");
+  assert.equal(placementOf(path.join(peer, "inbox")).kind, "link");
+
+  assert.equal(fs.lstatSync(path.join(home, "passphrase.txt")).isFile(), true);
+  assert.equal(fs.existsSync(path.join(diskA, "bridge", "passphrase.txt")), false, "口令不能跟着搬出用户目录");
+  assert.equal(read(path.join(home, ".old-1", "ctxlog", "ab", "one.jsonl")), "1\n", "旧数据只改名不删");
+  assert.deepEqual(out.old.sort(), [path.join(home, ".old-1"), path.join(peer, ".old-1")].sort());
+  assert.deepEqual(strayDirs(diskA), []);
+});
+
+test("还没有过的目录也先链好：以后第一次用到时不会又长在默认位置", async () => {
+  seed();
+  await move(diskA);
+  const uploads = path.join(home, "uploads");
+  assert.equal(placementOf(uploads).kind, "link");
+  fs.mkdirSync(path.join(uploads, "s1"), { recursive: true });
+  assert.ok(fs.existsSync(path.join(diskA, "bridge", "uploads", "s1")));
+
+  fs.unlinkSync(uploads); // 换新版后多出来的目录：开机时补链接
+  assert.equal(linkMissing(diskA), 1);
+  assert.equal(linkMissing(diskA), 0);
+  assert.equal(placementOf(uploads).kind, "link");
+});
+
+test("复制时还没有、切换前刚长出来的目录：里面是真数据，要一起搬", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  assert.equal(jobs.find((job) => job.dir === "uploads").from, null);
+  put(path.join(home, "uploads", "s1", "a.png"), "png"); // 联机复制那几分钟里第一次传附件
+  await runSwitch(jobs, diskA, "1", { heldMs: 300 });
+  assert.equal(read(path.join(home, "uploads", "s1", "a.png")), "png");
+  assert.equal(read(path.join(diskA, "bridge", "uploads", "s1", "a.png")), "png");
+});
+
+test("断在「挪开」和「放链接」之间：重跑接着做完，数据一个不少", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  const job = jobs.find((one) => one.dir === "ctxlog");
+  await syncTree(job.from, job.staging);
+  fs.mkdirSync(path.join(home, ".old-1"));
+  fs.renameSync(job.from, path.join(home, ".old-1", "ctxlog"));
+  assert.equal(fs.existsSync(job.logical), false);
+  assert.deepEqual(
+    halfDone(jobs, diskA, "1").map((one) => one.dir),
+    ["ctxlog"],
+  );
+
+  const out = await runSwitch(jobs, diskA, "1", { heldMs: 300 });
+  assert.deepEqual(out.stuck, []);
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\n");
+  assert.deepEqual(halfDone(jobs, diskA, "1"), []);
+});
+
+test("反复起不完就放弃：以前搬成的也算数，旧数据都登记；没搬的留在原处", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  const pick = (dir) => jobs.filter((one) => one.dir === dir);
+  await runSwitch(pick("notes"), diskA, "1", { heldMs: 300 }); // 第一次搬完一个就死了
+  const [job] = pick("ctxlog"); // 第二次断在半路
+  await syncTree(job.from, job.staging);
+  fs.renameSync(job.from, path.join(home, ".old-1", "ctxlog"));
+
+  const out = await wrapUp(jobs, diskA, "1", { heldMs: 300 });
+  assert.equal(out.moved, 2);
+  assert.deepEqual(out.old, [path.join(home, ".old-1")]);
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\n");
+  assert.equal(placementOf(path.join(peer, "inbox")).kind, "dir", "没轮到的留在原处");
+  assert.deepEqual(strayDirs(diskA), ["inbox"]);
+});
+
+test("断电后原位被建了个空壳：不能拿空壳把完整的副本镜像成空的", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  const job = jobs.find((one) => one.dir === "ctxlog");
+  await syncTree(job.from, job.staging);
+  fs.mkdirSync(path.join(home, ".old-1"));
+  fs.renameSync(job.from, path.join(home, ".old-1", "ctxlog"));
+  fs.mkdirSync(job.logical); // 空壳
+
+  await runSwitch(jobs, diskA, "1", { heldMs: 300 });
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\n");
+  assert.equal(placementOf(path.join(home, "ctxlog")).kind, "link");
+});
+
+test("整个跑完再跑一遍什么都不变（切换完、记录还没写就断电）", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  await runSwitch(jobs, diskA, "1", { heldMs: 300 });
+  fs.appendFileSync(path.join(home, "ctxlog", "ab", "one.jsonl"), "after\n");
+  const out = await runSwitch(jobs, diskA, "1", { heldMs: 300 });
+  assert.deepEqual(out.stuck, []);
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\nafter\n", "不能拿旧数据盖回去");
+});
+
+test("有程序占着的目录留在原处，其余照搬；放开后再搬一次就好", { skip: !WIN && "只有 Windows 会拦" }, async () => {
+  seed();
+  const fd = fs.openSync(path.join(home, "ctxlog", "ab", "one.jsonl"), "a");
+  let out;
+  try {
+    out = await move(diskA);
+  } finally {
+    fs.closeSync(fd);
+  }
+  assert.deepEqual(
+    out.stuck.map((one) => one.dir),
+    ["ctxlog"],
+  );
+  assert.match(out.stuck[0].code, /EPERM|EBUSY|EACCES/);
+  assert.ok(
+    out.old.every((dir) => fs.readdirSync(dir).length),
+    "旧数据里不留空壳",
+  );
+  assert.equal(placementOf(path.join(home, "ctxlog")).kind, "dir");
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\n");
+  assert.equal(placementOf(path.join(home, "notes")).kind, "link");
+  assert.deepEqual(strayDirs(diskA), ["ctxlog"]);
+
+  const again = await move(diskA, "2");
+  assert.deepEqual(again.stuck, []);
+  assert.deepEqual(strayDirs(diskA), []);
+});
+
+test("再换一块盘：逻辑路径还是老样子，链接直接指过去，不经过第一块盘", async () => {
+  seed();
+  await move(diskA, "1");
+  put(path.join(home, "notes", "items", "n2", "body.html"), "second");
+  const out = await move(diskB, "2");
+  assert.deepEqual(out.stuck, []);
+  assert.equal(placementOf(path.join(home, "notes")).to, bulkPath(diskB, "bridge", "notes"));
+  assert.equal(read(path.join(home, "notes", "items", "n2", "body.html")), "second");
+  assert.deepEqual(out.old.sort(), [path.join(diskA, "bridge", ".old-2"), path.join(diskA, "peer", ".old-2")].sort());
+});
+
+test("搬回默认位置：变回真目录，不留链接和暂存目录", async () => {
+  seed();
+  await move(diskA, "1");
+  put(path.join(home, "notes", "items", "n2", "body.html"), "second");
+  const out = await move(null, "2");
+  assert.deepEqual(out.stuck, []);
+  assert.equal(placementOf(path.join(home, "notes")).kind, "dir");
+  assert.equal(read(path.join(home, "notes", "items", "n2", "body.html")), "second");
+  assert.equal(fs.existsSync(path.join(home, ".incoming")), false);
+  assert.equal(fs.existsSync(path.join(peer, ".incoming")), false);
+  assert.deepEqual(planJobs(null), []);
+});
+
+test("搬回默认位置断在最后一步：暂存目录还在，就不能当做完了", async () => {
+  seed();
+  await move(diskA, "1");
+  const jobs = planJobs(null);
+  const job = jobs.find((one) => one.dir === "notes");
+  await syncTree(job.from, job.staging);
+  const old = path.join(diskA, "bridge", ".old-2");
+  fs.mkdirSync(old);
+  fs.renameSync(job.from, path.join(old, "notes"));
+  fs.unlinkSync(job.logical);
+  fs.mkdirSync(job.logical); // 链接拆了、暂存还没改名过来，又有人建了空壳
+
+  await runSwitch(jobs, null, "2", { heldMs: 300 });
+  assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
+});
+
+test(
+  "最后一步没做成：挪开的放回去，老路径照样读得到，而且说得出它没搬成",
+  {
+    skip: !WIN && "只有 Windows 会拦",
+  },
+  async () => {
+    seed();
+    put(path.join(diskA, MARKER), "{}");
+    await move(diskA, "1");
+    const jobs = planJobs(null);
+    const job = jobs.find((one) => one.dir === "notes");
+    await syncTree(job.from, job.staging);
+    const fd = fs.openSync(path.join(job.staging, "items", "n1", "body.html"), "r"); // 暂存目录改不了名
+    let out;
+    try {
+      out = await runSwitch(jobs, null, "2", { heldMs: 300 });
+    } finally {
+      fs.closeSync(fd);
+    }
+    assert.deepEqual(
+      out.stuck.map((one) => one.dir),
+      ["notes"],
+    );
+    assert.equal(placementOf(path.join(home, "notes")).to, bulkPath(diskA, "bridge", "notes"), "链接要接回去");
+    assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
+    assert.deepEqual(strayDirs(null), ["notes"], "搬回默认位置时留下的也要报出来");
+
+    const again = await move(null, "3");
+    assert.deepEqual(again.stuck, []);
+    assert.deepEqual(strayDirs(null), []);
+    assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
+  },
+);
+
+test("用户自己用 mklink 挪走的目录，不当成「没搬过去」", () => {
+  const mine = path.join(home, "..", "my-disk", "logs");
+  fs.mkdirSync(mine, { recursive: true });
+  fs.symlinkSync(mine, path.join(home, "logs"), "junction");
+  assert.deepEqual(strayDirs(null), []);
+});
+
+test("数据盘没挂上：认得出是哪些链接断了", async () => {
+  seed();
+  await move(diskA, "1");
+  assert.deepEqual(deadLinks(), []);
+  fs.renameSync(diskA, `${diskA}-unplugged`);
+  const dead = deadLinks();
+  assert.ok(dead.length >= Object.keys(BRIDGE_BULK).length);
+  assert.ok(dead.every((one) => one.to.startsWith(diskA)));
+});

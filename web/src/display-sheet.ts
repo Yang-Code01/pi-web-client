@@ -29,7 +29,9 @@ import { accentFor, type AccentTone, type ThemeId, themeInfo, type ThemeInfo, TH
 import { type ConsolePeek, PEEK_MIN_PX, peekFor } from "./console-peek.ts";
 import { stCards, stRow, stSection, stSwitch } from "./st-kit.ts";
 import { dialogZoomCard } from "./dialog-zoom-setting.ts";
+import { displayGroups } from "./display-groups.ts";
 import { mountDisplayLayoutPane } from "./display-layout-pane.ts";
+import { StoragePane } from "./storage-pane.ts";
 import { mountChatSettingsRows } from "./chat-settings-rows.ts";
 import { attachWindowGeom, resetAllWindowGeom, resetOpenWindowGeom } from "./dialoggeom.ts";
 import { openSysmanage } from "./sysmanage.ts";
@@ -176,9 +178,11 @@ export interface DisplayHost {
 
 export class DisplaySheet {
   private readonly host: DisplayHost;
+  private readonly storage: StoragePane;
 
   constructor(host: DisplayHost) {
     this.host = host;
+    this.storage = new StoragePane(host);
   }
 
   /** #123 设置面板的「标签行」那块（名额步进器）；快照回来时只重画这一个小面。 */
@@ -189,6 +193,9 @@ export class DisplaySheet {
 
   /** 齿轮设置里每个大类上次停在哪个子类（只记这次打开的页面）。 */
   private displaySec: Partial<Record<Prefs["settingsTab"], string>> = {};
+
+  /** 「连接与设置」眼下露着哪一页。深链打开的也算 —— 它不进 `displaySec`，但重画时不能被换回「工具」。 */
+  private connShown = "tools";
 
   /**
    * #291 预览的观察档（桌面 / 手机 390）。它只是这张画的宽度，不是偏好：不写盘、不进 `chrome`，
@@ -508,7 +515,7 @@ export class DisplaySheet {
     headMain.append(el("div", "st-eyebrow", tr("设置")), title, sub);
     const tabs = el("div", "st-tabs");
     tabs.setAttribute("role", "tablist");
-    for (const g of this.displayGroups()) {
+    for (const g of displayGroups()) {
       const b = el("button", "st-tabs__btn", g.label) as HTMLButtonElement;
       b.type = "button";
       b.dataset.tab = g.tab;
@@ -847,36 +854,6 @@ export class DisplaySheet {
     this.setDisplayTab(this.host.prefs.settingsTab);
   }
 
-  /** 齿轮设置的两大类与各自的子类（顺序就是左栏顺序；「连接与设置」里工具排第一，最常用）。 */
-  private displayGroups(): {
-    tab: Prefs["settingsTab"];
-    label: string;
-    items: { sec: string; label: string; sub: string }[];
-  }[] {
-    return [
-      {
-        tab: "look",
-        label: tr("外观"),
-        items: [
-          { sec: "lang", label: tr("语言与字号"), sub: tr("界面语言与整页缩放；改了立即生效") },
-          { sec: "chat", label: tr("对话"), sub: tr("「重讲」那一行、超长消息的卡片") },
-          { sec: "theme", label: tr("主题与强调色"), sub: tr("三套 macOS 观感，加一组强调色") },
-          { sec: "layout", label: tr("工作区"), sub: tr("工作区布局与标签行") },
-          { sec: "chrome", label: tr("界面元素"), sub: tr("顶栏、输入框下沿与右栏页签；点预览里的按钮就收起 / 放回") },
-        ],
-      },
-      {
-        tab: "conn",
-        label: tr("连接与设置"),
-        items: [
-          { sec: "tools", label: tr("工具"), sub: tr("pi 设置、本机管理、热部署、上下文洞察") },
-          { sec: "chan", label: tr("通道"), sub: tr("Web Push 与公网隧道") },
-          { sec: "about", label: tr("关于"), sub: tr("版本与会话目录；点一下复制") },
-        ],
-      },
-    ];
-  }
-
   /**
    * 强调色块换表：浅底主题用亮色模式那一档（深饱和）、深底用深色模式那一档（亮粉彩）；
    * 饱和度（D438）再选一张表。只改色块自己的 `--sw`，不动选中的那颗、也不重建这一行 ——
@@ -944,12 +921,15 @@ export class DisplaySheet {
     }
     const sheet = this.host.currentSheet;
     if (!sheet) return;
-    const group = this.displayGroups().find((g) => g.tab === tab) ?? this.displayGroups()[0];
+    const group = displayGroups().find((g) => g.tab === tab) ?? displayGroups()[0];
     const item = group.items.find((i) => i.sec === (sec ?? this.displaySec[tab])) ?? group.items[0];
     // 深链（persist=false）不写用户上次停留的子页签（评审 #13）。
     if (persist) this.displaySec[tab] = item.sec;
     for (const page of sheet.querySelectorAll<HTMLElement>(".set-page")) page.hidden = page.dataset.page !== tab;
-    if (tab === "conn") this.paintConnPage();
+    if (tab === "conn") {
+      this.connShown = item.sec;
+      this.paintConnPage();
+    }
     for (const sub of sheet.querySelectorAll<HTMLElement>(`.set-page[data-page="${tab}"] .set-sub`))
       sub.hidden = sub.dataset.sec !== item.sec;
     if (tab === "look") this.paintLookCards();
@@ -983,7 +963,7 @@ export class DisplaySheet {
   }
 
   /**
-   * 「连接与设置」：工具、通道、关于三个子类，各自一页（.set-sub），由 setDisplayTab 切显隐。
+   * 「连接与设置」：工具、存储位置、通道、关于四个子类，各自一页（.set-sub），由 setDisplayTab 切显隐。
    *
    * 这三块以前在左栏底部，隧道一开一关会顺带重画整栏；搬进抽屉之后没有 `renderQueue()` 那条路了，
    * 所以隧道点完要自己重画（抽屉没开时 `paintConnPage` 直接返回）。
@@ -992,7 +972,7 @@ export class DisplaySheet {
     const page = this.host.currentSheet?.querySelector<HTMLElement>('.set-page[data-page="conn"]');
     if (!page) return;
     page.replaceChildren();
-    const active = this.displaySec.conn ?? "tools";
+    const active = this.connShown;
     const section = (sec: string, cards?: HTMLElement): HTMLElement => {
       const sub = el("div", "set-sub");
       sub.dataset.sec = sec;
@@ -1030,6 +1010,8 @@ export class DisplaySheet {
       this.host.openContextInsightSheet();
       this.host.sheetReturn = { kind: "context-insights", run: back };
     });
+
+    section("storage").parentElement?.replaceChildren(this.storage.show());
 
     const up = this.host.tunnel.status === "up";
     const chan = section(

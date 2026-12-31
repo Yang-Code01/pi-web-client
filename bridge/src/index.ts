@@ -217,6 +217,10 @@ import { handleMail, handleMailTool, type MailConfirmRequest } from "./mail.ts";
 import { handleAttendance } from "./attendance.ts";
 import { handleRmsTool } from "./rms.ts";
 import { handleSysmanage } from "./sysmanage.ts";
+import { storageRoute } from "./storage/http.ts";
+import { fileIndexDb } from "./storage/index-db.ts";
+import { storageGate } from "./storage/mover.ts";
+import { handleCliFlags } from "./cli-flags.ts";
 import { handleHotdeploy } from "./hotdeploy.ts";
 import { UpdatesLan } from "./updates-lan.ts";
 
@@ -611,25 +615,6 @@ function normalizeAskQuestions(raw: unknown): AskQuestion[] {
   return out;
 }
 
-/**
- * `node dist/index.js --passphrase <value>` rewrites the login passphrase and exits.
- * Cookies are signed with an unrelated secret, so devices already logged in stay in.
- */
-function handlePassphraseFlag(argv: string[]): boolean {
-  const at = argv.indexOf("--passphrase");
-  if (at < 0) return false;
-  const value = (argv[at + 1] ?? "").trim();
-  if (value.length < 4) {
-    console.log("口令至少 4 个字符");
-    process.exit(1);
-  }
-  ensureStateDirs();
-  setPassphrase(value);
-  console.log(`口令已改为：${value}`);
-  console.log(`状态目录：${stateDir()}`);
-  return true;
-}
-
 function autoModelSlots(raw: unknown): { a: AutoModel; b: AutoModel } {
   const models = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const pick = (slot: "a" | "b"): AutoModel => {
@@ -641,7 +626,8 @@ function autoModelSlots(raw: unknown): { a: AutoModel; b: AutoModel } {
 }
 
 async function main(): Promise<void> {
-  if (handlePassphraseFlag(process.argv.slice(2))) return;
+  if (await handleCliFlags(process.argv.slice(2))) return;
+  await storageGate(); // 必须最先：搬家要在任何东西打开状态目录之前做（D658）
   // #588：只有「这台机器以前跑过这个服务」才值得告知更新。全新的一份状态目录属于第一次装 ——
   // 「本服务变了什么」那时对他没有意义（顺手也让每份临时状态目录的测试不至于一开门就被弹窗盖住）。
   // 判据是口令文件：它由 `ensurePassphrase()` 在首次启动时写下，必须在 ensureStateDirs() 之前问。
@@ -1757,6 +1743,7 @@ async function main(): Promise<void> {
     // #266 本机管理：读本机信息；DNS 改动只有本机/局域网能发起，公网在模块里 403。
     if (await handleSysmanage(req, res, url, { publicReq, port: cfg.port, version: VERSION, log })) return;
     if (await handleSsh(req, res, url, { publicReq, monitor: sshMonitor, log })) return;
+    if (await handleStorage(req, res, url, publicReq)) return;
 
     // D451：局域网更新组。发布者开关会写 peer 的 `config.json`，所以公网一律 403。
     if (url.pathname === "/api/updates" && req.method === "GET") {
@@ -3007,6 +2994,8 @@ async function main(): Promise<void> {
     }),
   );
   const sshMonitor = new SshMonitor({ onEvent: (snapshot) => broadcast({ type: "ssh.monitor", snapshot }) });
+  const running = () => runningSessions(sessions);
+  const handleStorage = storageRoute({ log, running, readBody, restart: () => void shutdown() });
 
   // 评审状态帧只在这里拼：review.get、换脑接回后的 onState 都发同一份，字段不会漏一个。
   const reviewStateFrame = (repo: string, session: string, pinned: string) => ({
@@ -3330,7 +3319,7 @@ async function main(): Promise<void> {
   });
 
   // D321：文件搜索索引（node:sqlite）。一个进程一份，落盘在 state 目录；页面只发查询，不碰磁盘。
-  const fileIndex = new FileIndex({ dbFile: statePath("filesearch.db"), log });
+  const fileIndex = new FileIndex({ dbFile: fileIndexDb(), log });
   fileIndex.onChange((status) => broadcast({ type: "filesearch.status", status }));
 
   // D81/D171: the MCP store's ranked index is a walk over hundreds of registry pages. Tell the page

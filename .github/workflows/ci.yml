@@ -44,3 +44,6 @@ jobs:
       # 待答自动呼出：协调器/置前单测 + 真桥 fake-pi 端到端（替身记录缝，不弹真浏览器）
       - name: auto-open
         run: npm run test:auto-open
+      # 存储位置：搬的是用户数据，切换 / 断电续做 / 拔盘都要真跑一遍（真壳 + 真脑 + 真内网通 + 假 pi，只碰临时目录）
+      - name: storage
+        run: npm run test:storage
