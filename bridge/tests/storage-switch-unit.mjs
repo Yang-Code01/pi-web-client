@@ -122,6 +122,38 @@ test("同一个时钟节拍里又被改了一次：大小和时间都没变，�
   assert.equal(read(path.join(dst, "f")), "222");
 });
 
+for (const [disk, step] of [
+  ["exFAT（10 毫秒）", 10],
+  ["FAT32（2 秒）", 2000],
+]) {
+  test(`目标盘时间记得粗：${disk}，没变的不重拷，变了的照样认得出`, async (t) => {
+    const src = path.join(home, "a");
+    const dst = path.join(diskA, "a");
+    const hour = Date.now() / 1000 - 3600;
+    for (const [i, name] of ["x", "y", "z"].entries()) {
+      put(path.join(src, name), "111");
+      fs.utimesSync(path.join(src, name), hour, hour + i * 7 + 0.123_4);
+    }
+    const { utimes, copyFile } = fs.promises;
+    const copied = [];
+    const round = (s) => (Math.floor((s * 1000) / step) * step) / 1000;
+    t.mock.method(fs.promises, "utimes", (file, a, m) => utimes(file, round(a), round(m)));
+    t.mock.method(fs.promises, "copyFile", (from, to) => {
+      copied.push(path.basename(from));
+      return copyFile(from, to);
+    });
+
+    await syncTree(src, dst, { lenient: true });
+    assert.deepEqual(copied.sort(), ["x", "y", "z"]);
+    copied.length = 0;
+    fs.writeFileSync(path.join(src, "y"), "222"); // 大小没变
+    await syncTree(src, dst);
+    assert.deepEqual(copied, ["y"]);
+    assert.equal(read(path.join(dst, "y")), "222");
+    assert.deepEqual(fs.readdirSync(dst).sort(), ["x", "y", "z"], "试精度的文件不留下");
+  });
+}
+
 test("只读文件能复制、能再盖一次、能删（git 的对象文件就是只读的）", async () => {
   const src = path.join(home, "market");
   const dst = path.join(diskA, "market");

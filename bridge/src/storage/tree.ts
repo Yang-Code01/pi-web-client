@@ -96,13 +96,37 @@ export async function measureTree(dir: string): Promise<TreeSize> {
  * 联机复制时，离上次修改不到这么久的文件不算复制好。
  *
  * Windows 的修改时间按时钟节拍走，同一拍里再写一次，时间一点不变（本机实测一半的概率）：大小也没变的话，
- * 停机那一遍就认不出它改过。
+ * 停机那一遍就认不出它改过。要比 `timeSlack()` 最粗的那档（2 秒）长，不然放宽比较时会漏。
  */
-const FRESH_MS = 2_000;
+const FRESH_MS = 5_000;
+/** 盖在「不算复制好」的副本上的时间。不用 1970：FAT / exFAT 记不了 1980 年以前。 */
+const STALE_SECONDS = Date.UTC(1990, 0, 2) / 1000;
 
-/** 大小一样、修改时间差不到 1 毫秒 = 同一份。差不到 1 毫秒是给 `utimes` 的浮点误差留的，不是给粗精度文件系统的。 */
-function sameFile(a: fs.Stats, b: fs.Stats): boolean {
-  return a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 1;
+/**
+ * 这块盘记下来的修改时间最多差多少毫秒：真写一个文件试出来，不靠猜文件系统类型。
+ *
+ * NTFS / ext4 只差浮点误差；exFAT 按 10 毫秒记，FAT32 按 2 秒记。照 1 毫秒去比，那两种盘上几乎每个文件都会被
+ * 当成改过，停机那一遍就成了全量重拷。
+ */
+async function timeSlack(dir: string): Promise<number> {
+  const file = path.join(dir, `.time-probe-${process.pid}`);
+  const seconds = 1_000_000_001.987; // 单数秒、带零头：哪一档都会露馅
+  try {
+    await fsp.writeFile(file, "");
+    await fsp.utimes(file, seconds, seconds);
+    const off = Math.abs((await fsp.stat(file)).mtimeMs - seconds * 1000);
+    if (off < 1) return 1;
+    return off <= 10 ? 10.5 : 2_000;
+  } catch {
+    return 1;
+  } finally {
+    await fsp.unlink(file).catch(() => undefined);
+  }
+}
+
+/** 大小一样、修改时间差不到 `slack` 毫秒 = 同一份。 */
+function sameFile(a: fs.Stats, b: fs.Stats, slack: number): boolean {
+  return a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < slack;
 }
 
 async function copyChunked(
@@ -146,6 +170,8 @@ async function copyChunked(
  */
 async function copyFile(src: string, dst: string, st: fs.Stats, hooks: SyncHooks): Promise<void> {
   const { onBytes } = hooks;
+  // 要在复制之前判断：大文件复制好几秒，复制完再看时间，途中被改的就漏了。
+  const fresh = hooks.lenient && Date.now() - st.mtimeMs < FRESH_MS;
   const run = async (): Promise<void> => {
     if (st.size >= CHUNKED_FROM) await copyChunked(src, dst, st, onBytes);
     else await fsp.copyFile(src, dst);
@@ -159,9 +185,8 @@ async function copyFile(src: string, dst: string, st: fs.Stats, hooks: SyncHooks
     await run();
   }
   if (st.size < CHUNKED_FROM) onBytes?.(st.size);
-  // 刚被写过的：时间写成 1970，停机那一遍必定重新复制它。
-  const fresh = hooks.lenient && Date.now() - st.mtimeMs < FRESH_MS;
-  await fsp.utimes(dst, st.atimeMs / 1000, fresh ? 0 : st.mtimeMs / 1000);
+  // 刚被写过的盖一个很早的时间，停机那一遍必定重新复制它。
+  await fsp.utimes(dst, st.atimeMs / 1000, fresh ? STALE_SECONDS : st.mtimeMs / 1000);
 }
 
 /**
@@ -199,7 +224,7 @@ export async function syncTree(src: string, dst: string, hooks: SyncHooks = {}):
       const st = await fsp.lstat(from);
       if (known && !known.isFile()) await removeTree(to);
       const old = known?.isFile() ? await fsp.lstat(to).catch(() => null) : null;
-      if (old && sameFile(st, old)) hooks.onBytes?.(st.size);
+      if (old && sameFile(st, old, slack)) hooks.onBytes?.(st.size);
       else await copyFile(from, to, st, hooks);
     } catch (err) {
       forgive(err);
@@ -232,6 +257,8 @@ export async function syncTree(src: string, dst: string, hooks: SyncHooks = {}):
     }
   };
 
+  await fsp.mkdir(dst, { recursive: true });
+  const slack = await timeSlack(dst);
   await syncDir(src, dst);
 }
 
