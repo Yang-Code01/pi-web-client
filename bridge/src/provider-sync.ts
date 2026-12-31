@@ -6,6 +6,7 @@
  * 已有模型的模板字段（thinkingLevelMap / cost / compat / 缺失的上下文与输出上限）。
  */
 import { ENV_REF_RE } from "./api-key-meta.ts";
+import { stripModelVersions } from "../ext/github-native-catalog-core.mjs";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -130,13 +131,9 @@ export function resolveUpstreamKey(rawKey: unknown, env: NodeJS.ProcessEnv): str
   return val;
 }
 
-function familyKey(id: string): string {
-  return id.replace(/\d+(?:\.\d+)*/g, "#");
-}
-
 function templateFor(id: string, existing: readonly CustomCatalogEntry[]): CustomCatalogEntry | undefined {
-  const key = familyKey(id);
-  return existing.find((m) => m.id !== id && familyKey(m.id) === key);
+  const key = stripModelVersions(id);
+  return existing.find((m) => m.id !== id && stripModelVersions(m.id) === key);
 }
 
 function thinkingLevelMapFor(

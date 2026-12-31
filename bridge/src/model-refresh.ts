@@ -428,6 +428,36 @@ async function runCopilotSync(
   };
 }
 
+interface ModelsProviderSnapshot {
+  raw: string;
+  doc: Record<string, unknown>;
+  providers: Record<string, unknown>;
+  cfg: Record<string, unknown> & { baseUrl: string };
+  models: CustomCatalogEntry[];
+}
+
+/** models 里可能混入非对象 / 无 id 的无效元素：只取可用的条目参与合并与统计。 */
+function modelEntriesOf(raw: unknown): CustomCatalogEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((m): m is CustomCatalogEntry => isRecord(m) && typeof m.id === "string" && m.id.trim() !== "");
+}
+
+function readModelsProvider(file: string, provider: string): ModelsProviderSnapshot | null {
+  if (!fs.existsSync(file)) return null;
+  const raw = fs.readFileSync(file, "utf8");
+  let doc: unknown;
+  try {
+    doc = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(doc) || !isRecord(doc.providers)) return null;
+  const providers = doc.providers;
+  const cfg = providers[provider];
+  if (!isRecord(cfg) || typeof cfg.baseUrl !== "string" || !cfg.baseUrl.trim()) return null;
+  return { raw, doc, providers, cfg: { ...cfg, baseUrl: cfg.baseUrl }, models: modelEntriesOf(cfg.models) };
+}
+
 /**
  * 自定义 / 本地供应商（models.json 里带 baseUrl 的 provider）：向上游 `/models` 拉最新清单并同步
  * 回 models.json。返回 null 表示该供应商不在 models.json 里（或没有 baseUrl），交回旧的重读目录逻辑。
@@ -440,31 +470,23 @@ async function runCustomProviderSync(
   signal: AbortSignal,
 ): Promise<ModelRefreshResult | null> {
   const modelsFile = path.join(deps.agentDir(), "models.json");
-  if (!fs.existsSync(modelsFile)) return null;
-  const originalRaw = fs.readFileSync(modelsFile, "utf8");
-  let doc: unknown;
-  try {
-    doc = JSON.parse(originalRaw);
-  } catch {
-    return null;
-  }
-  if (!isRecord(doc) || !isRecord(doc.providers)) return null;
-  const providers = doc.providers;
-  const cfg = providers[provider];
-  if (!isRecord(cfg) || typeof cfg.baseUrl !== "string" || !cfg.baseUrl.trim()) return null;
-  const apiKey = resolveUpstreamKey(cfg.apiKey, deps.env());
-  const upstream = await fetchUpstreamModels(cfg.baseUrl, apiKey, deps.fetchImpl, signal);
-  const existingModels = Array.isArray(cfg.models) ? (cfg.models as CustomCatalogEntry[]) : [];
-  const merged = mergeUpstreamCatalog(existingModels, upstream);
+  const first = readModelsProvider(modelsFile, provider);
+  if (!first) return null;
+  const apiKey = resolveUpstreamKey(first.cfg.apiKey, deps.env());
+  const upstream = await fetchUpstreamModels(first.cfg.baseUrl, apiKey, deps.fetchImpl, signal);
+  // 请求期间 models.json 可能被其它供应商的刷新或外部改过：写回前重读，只替换本 provider 的 models 列表。
+  const latest = readModelsProvider(modelsFile, provider);
+  if (!latest) throw new Error("models.json 在刷新期间已变更，未写回");
+  const merged = mergeUpstreamCatalog(latest.models, upstream);
   if (merged.changed) {
     const nextDoc = {
-      ...doc,
+      ...latest.doc,
       providers: {
-        ...providers,
-        [provider]: { ...cfg, models: merged.models },
+        ...latest.providers,
+        [provider]: { ...latest.cfg, models: merged.models },
       },
     };
-    writeModelsWithBackup(modelsFile, originalRaw, nextDoc);
+    writeModelsWithBackup(modelsFile, latest.raw, nextDoc);
     deps.syncWatch();
   }
   await deps.reloadCatalog();

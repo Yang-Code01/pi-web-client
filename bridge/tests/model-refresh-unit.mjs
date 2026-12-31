@@ -606,36 +606,109 @@ await check("自定义供应商刷新：上游失败 / 密钥不安全时严格�
   assert.equal(res.ok, false);
   assert.match(res.error ?? "", /!command/);
   assert.equal(fs.readFileSync(fx2.modelsFile, "utf8"), original2);
+  assert.equal(calls.sync, 0, "失败不触发 syncWatch");
+  assert.equal(calls.reload, 0, "失败不重载目录");
   fx2.cleanup();
   fx.cleanup();
 });
 
+await check("自定义供应商刷新：请求期间 models.json 被改，写回不覆盖其它改动", async () => {
+  const fx = makeCustomFixture();
+  const initial = JSON.parse(fs.readFileSync(fx.modelsFile, "utf8"));
+  initial.providers.other = {
+    name: "Other",
+    baseUrl: "http://127.0.0.1:9000/v1",
+    models: [{ id: "old-other", name: "Old other" }],
+  };
+  fs.writeFileSync(fx.modelsFile, `${JSON.stringify(initial, null, 2)}\n`, "utf8");
+  const refresher = createModelRefresher({
+    agentDir: () => fx.dir,
+    env: () => ({ WB2_KEY: "sk-test" }),
+    fetchImpl: async () => {
+      // 等上游响应期间，另一个供应商的刷新写了 models.json
+      const mid = JSON.parse(fs.readFileSync(fx.modelsFile, "utf8"));
+      mid.providers.other.models = [{ id: "new-other", name: "New other" }];
+      fs.writeFileSync(fx.modelsFile, `${JSON.stringify(mid, null, 2)}\n`, "utf8");
+      return Response.json(upstreamPayload());
+    },
+    reloadCatalog: async () => [],
+  });
+  const res = await refresher.refresh("wb2_mac");
+  assert.equal(res.ok, true);
+  const saved = JSON.parse(fs.readFileSync(fx.modelsFile, "utf8"));
+  assert.deepEqual(
+    saved.providers.other.models.map((m) => m.id),
+    ["new-other"],
+    "其它供应商的并发改动不被覆盖",
+  );
+  assert.deepEqual(
+    saved.providers.wb2_mac.models.map((m) => m.id),
+    ["cn:glm-5.3-flash", "cn:kimi-k3.2-flash", "cn:glm-5.4-flash", "cn:hy4-preview-f"],
+  );
+  const bak = JSON.parse(fs.readFileSync(`${fx.modelsFile}.bak`, "utf8"));
+  assert.deepEqual(
+    bak.providers.other.models.map((m) => m.id),
+    ["new-other"],
+    ".bak 备份的是最新一份内容",
+  );
+  fx.cleanup();
+});
+
+await check("自定义供应商刷新：models 混入无效元素时过滤后合并与统计", async () => {
+  const fx = makeCustomFixture();
+  const doc = JSON.parse(fs.readFileSync(fx.modelsFile, "utf8"));
+  doc.providers.wb2_mac.models.push("garbage", 123, { name: "no-id" });
+  fs.writeFileSync(fx.modelsFile, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+  const refresher = createModelRefresher({
+    agentDir: () => fx.dir,
+    env: () => ({ WB2_KEY: "sk-test" }),
+    fetchImpl: async () => Response.json(upstreamPayload()),
+    reloadCatalog: async () => [],
+  });
+  const res = await refresher.refresh("wb2_mac");
+  assert.equal(res.ok, true);
+  assert.equal(res.added, 3);
+  assert.equal(res.removed, 1);
+  assert.equal(res.count, 4);
+  const saved = JSON.parse(fs.readFileSync(fx.modelsFile, "utf8"));
+  assert.deepEqual(
+    saved.providers.wb2_mac.models.map((m) => m.id),
+    ["cn:glm-5.3-flash", "cn:kimi-k3.2-flash", "cn:glm-5.4-flash", "cn:hy4-preview-f"],
+  );
+  fx.cleanup();
+});
+
 await check("其它供应商重载目录并算差异，且同供应商并发防重", async () => {
+  const emptyAgent = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-empty-agent-"));
   let release;
   const gate = new Promise((r) => {
     release = r;
   });
-  const refresher = createModelRefresher({
-    agentDir: () => fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-empty-agent-")),
-    currentModels: () => [{ id: "m1", name: "M1", provider: "demo-provider", levels: ["off"] }],
-    reloadCatalog: async () => {
-      await gate;
-      return [
-        { id: "m1", name: "M1", provider: "demo-provider", levels: ["off"] },
-        { id: "m2", name: "M2", provider: "demo-provider", levels: ["high"] },
-      ];
-    },
-  });
-  const first = refresher.refresh("demo-provider", "c1");
-  const dup = await refresher.refresh("demo-provider", "c2");
-  assert.equal(dup.ok, false);
-  assert.match(dup.error ?? "", /正在刷新/);
-  release();
-  const done = await first;
-  assert.equal(done.ok, true);
-  assert.equal(done.added, 1);
-  assert.equal(done.removed, 0);
-  assert.equal(done.count, 2);
+  try {
+    const refresher = createModelRefresher({
+      agentDir: () => emptyAgent,
+      currentModels: () => [{ id: "m1", name: "M1", provider: "demo-provider", levels: ["off"] }],
+      reloadCatalog: async () => {
+        await gate;
+        return [
+          { id: "m1", name: "M1", provider: "demo-provider", levels: ["off"] },
+          { id: "m2", name: "M2", provider: "demo-provider", levels: ["high"] },
+        ];
+      },
+    });
+    const first = refresher.refresh("demo-provider", "c1");
+    const dup = await refresher.refresh("demo-provider", "c2");
+    assert.equal(dup.ok, false);
+    assert.match(dup.error ?? "", /正在刷新/);
+    release();
+    const done = await first;
+    assert.equal(done.ok, true);
+    assert.equal(done.added, 1);
+    assert.equal(done.removed, 0);
+    assert.equal(done.count, 2);
+  } finally {
+    fs.rmSync(emptyAgent, { recursive: true, force: true });
+  }
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall ok");
