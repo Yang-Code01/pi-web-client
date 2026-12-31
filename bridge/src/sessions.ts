@@ -2140,8 +2140,8 @@ export class Session extends EventEmitter {
         this.emitWs({ type: "notice", sessionId: this.state.id, text: "开始压缩上下文…", level: "info" });
         break;
       case "compaction_end":
-        // A compaction that will be retried is still in progress for prompt()'s purposes.
-        if (!ev.willRetry) this.endCompaction();
+        // `willRetry` = pi retries the overflowed turn next; this compaction is over, no second end follows.
+        this.endCompaction();
         if (!ev.aborted && !ev.errorMessage && typeof ev.result?.summary === "string" && ev.result.summary.trim()) {
           // Same card the file view draws for a compaction entry (#31): the summary is what the model now sees.
           const before =

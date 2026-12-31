@@ -909,6 +909,11 @@ async function run(first) {
   // 一轮一行（`turn` 只说明哪句话被处理，`run-start` 才说明它们是不是同一轮 —— #198）。
   note({ t: "run-start", pid: process.pid, text: first });
   if (!HIDE_START) out({ type: "agent_start" });
+  // 超限自动压缩后重试：真 pi 只发这一对事件（`willRetry` 说的是这一轮要重试），不会再有第二个 end。
+  if (first.startsWith("OVERFLOW")) {
+    out({ type: "compaction_start", reason: "overflow" });
+    out({ type: "compaction_end", reason: "overflow", result: { summary: "…" }, aborted: false, willRetry: true });
+  }
   await turn(first);
   // Queued messages keep the same run going, unless it was aborted.
   while (!abortRequested && (steering.length || followUp.length)) {
