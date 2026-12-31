@@ -4,6 +4,7 @@
  * 拆出来既是单一职责，也让 `planHandoffLaunch` / `initialModelArgs` 能直接单测，不拉起整个 SessionManager。
  */
 import { THINKING_LEVELS, type LaunchOptions } from "./launch.ts";
+import { type ContextSettings } from "./context-policy.ts";
 import { readJson, statePath, writeJson } from "./paths.ts";
 
 export interface InitialModel {
@@ -95,6 +96,40 @@ export function initialModelStatePatch(m?: InitialModel | null): Partial<{
     ...(m.name ? { modelName: m.name } : {}),
     ...(m.thinking ? { thinkingLevel: m.thinking } : {}),
   };
+}
+
+/**
+ * #484: 一个会话自己的上下文阈值覆盖，`{compactPercent, handoffEnabled, handoffPercent}`，
+ * 缺键 = 跟随项目/全局。
+ */
+function contextFile(id: string): string {
+  return statePath("context", `${id}.json`);
+}
+
+export function readContextOverride(id: string): ContextSettings {
+  const raw = readJson<{ compactPercent?: unknown; handoffEnabled?: unknown; handoffPercent?: unknown }>(
+    contextFile(id),
+    {},
+  );
+  const out: ContextSettings = {};
+  const compact = Number(raw?.compactPercent);
+  if (Number.isFinite(compact) && compact !== 0) out.autoCompactPercent = Math.round(compact);
+  if (typeof raw?.handoffEnabled === "boolean") out.autoHandoffEnabled = raw.handoffEnabled;
+  const handoff = Number(raw?.handoffPercent);
+  if (Number.isFinite(handoff) && handoff !== 0) out.autoHandoffPercent = Math.round(handoff);
+  return out;
+}
+
+export function writeContextOverride(id: string, settings: ContextSettings): void {
+  try {
+    writeJson(contextFile(id), {
+      compactPercent: settings.autoCompactPercent ?? null,
+      handoffEnabled: settings.autoHandoffEnabled ?? null,
+      handoffPercent: settings.autoHandoffPercent ?? null,
+    });
+  } catch {
+    /* an unwritable state dir only costs persistence */
+  }
 }
 
 /** 旧会话 → 接棒会话。侧栏的「已交接」徽标与那条「已交给 …」靠它，桥重启后还在。 */

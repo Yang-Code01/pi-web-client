@@ -57,7 +57,9 @@ import {
   initialModelArgs,
   initialModelStatePatch,
   planHandoffLaunch,
+  readContextOverride,
   readHandoffTo,
+  writeContextOverride,
   writeHandoffPath,
   writeHandoffTo,
   type InitialModel,
@@ -718,41 +720,6 @@ function writePermission(id: string, mode: PermissionMode, from: "default" | nul
   if (from) next.from = from;
   else delete next.from;
   writeJson(file, next);
-}
-
-/**
- * #484: 一个会话自己的上下文阈值覆盖，`{compactPercent, handoffEnabled, handoffPercent}`，
- * 缺键 = 跟随项目/全局。旧的 `budget.json`（一个全局绝对 token 数）已删：100 万的预算在 200K 窗口上
- * 永远等不到，这正是「自动压缩从没生效」的原因。
- */
-function contextFile(id: string): string {
-  return statePath("context", `${id}.json`);
-}
-
-function readContextOverride(id: string): ContextSettings {
-  const raw = readJson<{ compactPercent?: unknown; handoffEnabled?: unknown; handoffPercent?: unknown }>(
-    contextFile(id),
-    {},
-  );
-  const out: ContextSettings = {};
-  const compact = Number(raw?.compactPercent);
-  if (Number.isFinite(compact) && compact !== 0) out.autoCompactPercent = Math.round(compact);
-  if (typeof raw?.handoffEnabled === "boolean") out.autoHandoffEnabled = raw.handoffEnabled;
-  const handoff = Number(raw?.handoffPercent);
-  if (Number.isFinite(handoff) && handoff !== 0) out.autoHandoffPercent = Math.round(handoff);
-  return out;
-}
-
-function writeContextOverride(id: string, settings: ContextSettings): void {
-  try {
-    writeJson(contextFile(id), {
-      compactPercent: settings.autoCompactPercent ?? null,
-      handoffEnabled: settings.autoHandoffEnabled ?? null,
-      handoffPercent: settings.autoHandoffPercent ?? null,
-    });
-  } catch {
-    /* an unwritable state dir only costs persistence */
-  }
 }
 
 /**
