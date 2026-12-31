@@ -1,13 +1,18 @@
 /**
- * 幻灯片的站内翻页（D209）：把 pptx/ppt 家族导出成 PDF，前端用 iframe 一页一页翻。
+ * 幻灯片的 PDF 纸面对照（D209 + D658）：把 pptx/ppt 家族导出成 PDF，前端用 iframe 对照原稿排版。
  *
- * 和表格的页面视图共用 `docpdf/service.ts`（排队 + 缓存 + 两阶段 + 失败记录），这里只提供
- * driver（PowerPoint COM）、页数粗筛和对外导出面。缓存目录与表格的分开（`slides-pdf`），
- * 并且**会清理**（保 50 份 / 7 天）——表格那份的历史缓存一直没人清，别再复制这个坑。
+ * D658 起引擎链改为两级（`slidesPdfEngineInfo()` 如实报告当前用哪一级）：
+ * 1. **PowerPoint COM**（Windows 且已装 PowerPoint）：排版最忠实，与 D209 完全一致；
+ * 2. **LibreOffice**（macOS / Linux，或 Windows 没装 PowerPoint 时）：若本机装了 `soffice` 则自动兜底。
+ * 两者都没有时 `slidesAvailable()` 为 `false`——前端仍然自绘 OOXML 画布，只把「纸面对照」页签提示不可用。
+ *
+ * 与表格的页面视图共用 `docpdf/service.ts`（排队 + 缓存 + 两阶段 + 失败记录）。缓存目录 `slides-pdf` 会清理
+ * （保 50 份 / 7 天）。
  */
 import { createPdfService, PdfConvertError, type PdfStatus } from "../docpdf/service.ts";
 import { countSlides } from "./pages.ts";
 import { convertWithPowerpoint, killPowerpoint, MAX_PAGES, probePowerpoint } from "./powerpoint.ts";
+import { convertWithSofficeSlides, killSoffice, probeSoffice } from "./libreoffice.ts";
 
 export type SlidesPdfStatus = PdfStatus;
 
@@ -20,22 +25,47 @@ export class SlidesPdfError extends PdfConvertError {
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
+function currentEngineKind(): "powerpoint" | "libreoffice" | "none" {
+  if (probePowerpoint().available) return "powerpoint";
+  if (probeSoffice().available) return "libreoffice";
+  return "none";
+}
+
+export function slidesPdfEngineInfo(): {
+  available: boolean;
+  label: string;
+  kind: "powerpoint" | "libreoffice" | "none";
+} {
+  const kind = currentEngineKind();
+  return {
+    kind,
+    available: kind !== "none",
+    label: kind === "powerpoint" ? "PowerPoint" : kind === "libreoffice" ? "LibreOffice" : "",
+  };
+}
+
 const service = createPdfService({
   dir: "slides-pdf",
   prefix: "slides_pdf",
   engine: {
-    label: "PowerPoint",
-    available: () => probePowerpoint().available,
+    label: "Office",
+    available: () => currentEngineKind() !== "none",
     missingMessage: () =>
       process.platform === "win32"
-        ? "这台机器没装 PowerPoint（或 COM 没注册），打不开站内翻页"
-        : "站内翻页需要 Windows 上的 PowerPoint",
-    convert: convertWithPowerpoint,
-    kill: killPowerpoint,
+        ? "这台机器既没装 PowerPoint，也没找到 LibreOffice，打不开纸面对照（可直接看左侧自绘页）"
+        : "这台机器没找到 PowerPoint 或 LibreOffice，打不开纸面对照（可直接看自绘页，或用本机 WPS 打开）",
+    convert: async (abs, workDir) => {
+      // 每次都按当前机器实况选：Windows 有 COM 优先 COM，否则 LibreOffice
+      if (probePowerpoint().available) return convertWithPowerpoint(abs, workDir);
+      return convertWithSofficeSlides(abs, workDir);
+    },
+    kill: () => {
+      killPowerpoint();
+      killSoffice();
+    },
   },
   timeoutMs: 180_000,
   maxBytes: MAX_BYTES,
-  // 页数上限先数包（几毫秒），别为了一个 500 页的稿子把 PowerPoint 转十分钟再拒。
   precheck: async (abs) => {
     const pages = await countSlides(abs);
     if (pages !== null && pages > MAX_PAGES) {
@@ -58,14 +88,16 @@ export function slidesPdfFile(id: string): Promise<{ file: string } | null> {
   return service.file(id);
 }
 
-/** 本机能不能站内翻页：没装 PowerPoint 就提前说，别让人卡在「正在生成」。 */
+/** 本机能不能站内转 PDF：有 PowerPoint（Windows）或 LibreOffice 就能。 */
 export function slidesAvailable(): boolean {
   return service.available();
 }
 
-/** 启动时探一次，把这个结果打进日志（排错时第一眼看的就是它）。 */
 export function slidesProbe(): { available: boolean; exe: string | null } {
-  return probePowerpoint(true);
+  const ppt = probePowerpoint(true);
+  if (ppt.available) return ppt;
+  const lo = probeSoffice(true);
+  return { available: lo.available, exe: lo.exe };
 }
 
 export { countSlides, MAX_PAGES };

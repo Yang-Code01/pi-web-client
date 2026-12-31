@@ -31,6 +31,8 @@ const SHARED_BRIDGE = [
   "./src/scratch-shot-protocol.ts",
   // 待答自动呼出（#1117）：快照字段 / action / 本地日期口径由桥算、页面弹窗与设置读同一份。
   "./src/auto-open-protocol.ts",
+  // 演示文稿舞台与写回协议（D658）：形状/文本 run/切换/节结构由桥解析、前端自绘，两边共用同一份定义。
+  "./src/slides/protocol.ts",
 
   // 输入框提示词模板（#1123）：默认模板、标题兜底（前 12 字）与长度上限必须两侧同口径，否则桥存下的与页面预览不一致。
   "./src/scratch-prompts-protocol.ts",

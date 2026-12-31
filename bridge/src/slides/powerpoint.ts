@@ -35,7 +35,7 @@ function registryExe(): string | null {
       ["query", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\POWERPNT.EXE", "/ve"],
       { encoding: "utf8", windowsHide: true, timeout: 5000 },
     );
-    const m = out.match(/REG_SZ\s+(.+?)\s*$/m);
+    const m = /REG_SZ\s+(.+?)\s*$/m.exec(out);
     if (m) {
       const exe = m[1].replace(/^"|"$/g, "").trim();
       if (exe && fs.existsSync(exe)) return exe;
@@ -44,13 +44,7 @@ function registryExe(): string | null {
     /* 没有这条键就是没装，或没权限 —— 交给固定路径。 */
   }
   const fixed = [
-    path.join(
-      process.env["ProgramFiles"] ?? "C:\\Program Files",
-      "Microsoft Office",
-      "Root",
-      "Office16",
-      "POWERPNT.EXE",
-    ),
+    path.join(process.env.ProgramFiles ?? "C:\\Program Files", "Microsoft Office", "Root", "Office16", "POWERPNT.EXE"),
     path.join(
       process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
       "Microsoft Office",
@@ -100,7 +94,7 @@ function powerpointPids(): Set<number> {
     });
     const pids = new Set<number>();
     for (const line of out.split(/\r?\n/)) {
-      const m = line.match(/^"POWERPNT\.EXE","(\d+)"/i);
+      const m = /^"POWERPNT\.EXE","(\d+)"/i.exec(line);
       if (m) pids.add(Number(m[1]));
     }
     return pids;
@@ -200,7 +194,7 @@ export async function convertWithPowerpoint(abs: string, workDir: string): Promi
           resolve();
           return;
         }
-        const tooMany = said.match(/SLIDES_TOO_MANY:(\d+)/);
+        const tooMany = /SLIDES_TOO_MANY:(\d+)/.exec(said);
         if (tooMany) {
           reject(new PdfConvertError("slides_pdf_pages", `这份演示文稿有 ${tooMany[1]} 页，超过 ${MAX_PAGES} 页上限`));
           return;
