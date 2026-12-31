@@ -278,6 +278,8 @@ const SOURCES = {
 };
 
 const favSet = new Set();
+/** 第 9 段切换：`noConfig` = 新用户没配过 Gitea；`emptyHistory` = 配了但远端没有任何提交。 */
+const mode = { noConfig: false, emptyHistory: false };
 const recorded = { favSets: [], inspects: [], publishes: [], histories: [] };
 
 const { WebSocketServer } = await import(pathToFileURL(wsWrapper()).href);
@@ -376,8 +378,8 @@ wss.on("connection", (ws) => {
       send({
         type: "market.git.config",
         reqId: msg.reqId,
-        org: "hyron",
-        carriers: [{ id: "c1", url: "https://git.example.com", hasToken: true }],
+        org: mode.noConfig ? "" : "hyron",
+        carriers: mode.noConfig ? [] : [{ id: "c1", url: "https://git.example.com", hasToken: true }],
       });
     } else if (msg.type === "market.git.inspect") {
       recorded.inspects.push(msg);
@@ -419,6 +421,12 @@ wss.on("connection", (ws) => {
       });
     } else if (msg.type === "market.git.history") {
       recorded.histories.push(msg);
+      if (mode.noConfig || mode.emptyHistory) {
+        const out = mode.noConfig ? { ok: false, error: "未配置 Git 载体" } : { ok: true, commits: [] };
+        // 真桥要走一趟网络往返；不延迟的话假桥会把页面顶到完全没有喘息。
+        setTimeout(() => send({ type: "market.git.res", reqId: msg.reqId, action: "market.git.history", ...out }), 15);
+        return;
+      }
       send({
         type: "market.git.res",
         reqId: msg.reqId,
@@ -584,6 +592,32 @@ try {
   );
   await page.locator(".lan-publish-modal .lan-pub-close").click();
   await until(async () => (await page.locator(".lan-publish-modal").count()) === 0, 3000, "publish modal closed");
+
+  // 9) 「历史与回滚」拿到空结果 / 没配 Gitea 时不许反复请求重画（整页一直重建 = 子页签点不动）
+  for (const scene of ["noConfig", "emptyHistory"]) {
+    mode.noConfig = scene === "noConfig";
+    mode.emptyHistory = scene === "emptyHistory";
+    await page.reload({ waitUntil: "networkidle" });
+    await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
+    await page.locator(".session-card").first().click();
+    await page.locator('.hint-tools [data-act="ext"]').click();
+    await host.locator(".ext-tabs .chip", { hasText: "局域网市场" }).click();
+    await host.locator('.lan-md-item[data-key*="code-review"]').click();
+    const before = recorded.histories.length;
+    await host.locator('.lan-dtab[data-tab="history"]').click();
+    await sleep(700);
+    const sent = recorded.histories.length - before;
+    const limit = scene === "noConfig" ? 0 : 1;
+    check(sent <= limit, `[${scene}] 历史请求次数 ${sent}（上限 ${limit}）`);
+    const clicked = await host
+      .locator(".lan-subtabs .chip", { hasText: "回归用例" })
+      .click({ timeout: 2000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    check(clicked, `[${scene}] 停在「历史与回滚」时仍能点「回归用例」`);
+  }
 
   // 8) 控制台无水平溢出与零 JS 错误
   const overflow = await page.evaluate(() => {

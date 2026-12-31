@@ -144,6 +144,8 @@ export class GitWorkbenchController {
   private opReqId = "";
   private commits: HistoryCommitItem[] = [];
   private historyLoading = false;
+  /** 本目标是否已拉过历史：空结果 / 失败也算。`openTab` 在渲染里被调，拿条数当判据会「回包→重画→再请求」死循环。 */
+  private historyAsked = false;
   private selectedCommit = "";
   private commitDiff: DiffLine[] = [];
   private diffLoading = false;
@@ -185,6 +187,7 @@ export class GitWorkbenchController {
     this.tag = "";
     this.data = null;
     this.commits = [];
+    this.historyAsked = this.historyLoading = false;
     this.selectedCommit = "";
     this.commitDiff = [];
     if (sourcePath && id && this.host.hasGitConfig) {
@@ -290,7 +293,8 @@ export class GitWorkbenchController {
   }
 
   private requestHistory(): void {
-    if (!this.sourcePath || !this.skillId) return;
+    if (!this.sourcePath || !this.skillId || !this.host.hasGitConfig) return;
+    this.historyAsked = true;
     this.historyReqId = nextReqId();
     this.historyLoading = true;
     this.host.send({
@@ -398,7 +402,7 @@ export class GitWorkbenchController {
   /** 外部（如市场详情展平页签）切换当前页签并在需要时拉取历史。 */
   openTab(tab: WbTab): void {
     this.tab = tab;
-    if (tab === "history" && !this.commits.length && !this.historyLoading) this.requestHistory();
+    if (tab === "history" && !this.historyAsked) this.requestHistory();
   }
 
   /** 供外层展平页签读取当前计数角标。 */
@@ -586,7 +590,10 @@ export class GitWorkbenchController {
     refresh.type = "button";
     refresh.disabled = this.inspecting || this.opInflight || this.publishInflight;
     refresh.append(icon("refresh", { size: 14 }), el("span", "", this.inspecting ? tr("预检中…") : tr("重新预检")));
-    refresh.onclick = () => this.inspect();
+    refresh.onclick = () => {
+      this.historyAsked = false; // 手动重新预检 = 允许再拉一次历史
+      this.inspect();
+    };
     ctrls.append(icon("branch", { size: 14 }), this.buildBranchSelect(d), refresh);
     const web = giteaWebUrl(d.htmlUrl ?? d.repoUrl ?? "");
     if (web && d.state !== "untracked") {
