@@ -57,9 +57,10 @@ const PDF = new Set([".pdf"]);
 // #106: workbooks we refuse to parse but can still open in Excel (the grant is what /api/open takes).
 const OPENABLE = new Set([".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"]);
 // D209: presentations get their own floating window (slides/Dialog), not the sheet grid.
-const SLIDES = new Set([".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".pps"]);
+const SLIDES = new Set([".pptx", ".pptm", ".ppsx", ".potx", ".potm", ".ppsm", ".pot", ".ppt", ".pps", ".dps", ".dpt"]);
 // OLE-format decks (.ppt/.pps, or any password-protected package): no zip index to count pages from.
-const LEGACY_SLIDES = new Set([".ppt", ".pps"]);
+// 老式 OLE 格式（.ppt/.pps/.pot 与 WPS 的 .dps/.dpt）没有 zip 目录，靠 CFB 解析器识别；其余要求 zip 包。
+const LEGACY_SLIDES = new Set([".ppt", ".pps", ".pot", ".dps", ".dpt"]);
 // D209: files that only make sense in a desktop app — we hand out a grant and a button, never parse.
 const DOCS = new Set([".pdf", ".doc", ".docx"]);
 // #542: video / audio play in the browser's own <video>/<audio>. avi/wmv/flv are listed too: the page

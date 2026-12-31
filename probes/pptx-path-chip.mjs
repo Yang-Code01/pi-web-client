@@ -8,8 +8,9 @@
  *      全角括号」的位置，`slidesPdfStatus()` 走到 ready，首字节 `%PDF-`、页数 3。没有 PowerPoint
  *      就打印 SKIP（退出码仍 0）。这一步先跑，是因为它决定了第 2 段的假桥能不能端出真字节。
  *   2. **渲染 + 点击**（假桥，只读 web/dist）：那块 chip 是 `a.file-link.code`，点下去
- *      `POST /api/preview` 带的就是这条带空格的路径，浮窗 `.sld` 弹出、`.sd-name` 是文件名、
- *      `iframe.sld-frame` 指向 `/api/slides/pdf`，桥真的被要了那一份 PDF 字节。
+ *      `POST /api/preview` 带的就是这条带空格的路径，浮窗 `.sld` 弹出、`.sd-name` 是文件名；
+ *      D658 起默认进自绘工作台，点「纸面对照」后 `iframe.sld-frame` 指向 `/api/slides/pdf`，
+ *      桥真的被要了那一份 PDF 字节。
  *
  * 为什么不断言像素：Playwright 自带的 Chromium 没有 PDF 插件，headless 里那个 iframe 永远是灰框
  * （D50 的 PDF 修订、D209 的验证记录）。所以断言停在「浮窗要了那份 PDF」这一层。
@@ -243,6 +244,81 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/api/slides/meta" && req.method === "POST") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(
+      JSON.stringify({
+        mtime: Date.now(),
+        meta: {
+          format: "pptx",
+          readOnly: false,
+          width: 12192000,
+          height: 6858000,
+          title: "",
+          theme: {
+            name: "Office",
+            colors: {
+              dk1: "#000000",
+              lt1: "#ffffff",
+              dk2: "#1f2937",
+              lt2: "#f3f4f6",
+              accent1: "#2563eb",
+              accent2: "#e86e25",
+            },
+            fonts: {},
+          },
+          masters: [],
+          layouts: [],
+          sections: [],
+          slides: [1, 2, 3].map((n) => ({
+            id: 255 + n,
+            part: `ppt/slides/slide${n}.xml`,
+            index: n - 1,
+            title: `Slide ${n}`,
+            hidden: false,
+            transition: { kind: "none", advClick: true },
+            notesPreview: "",
+            outline: [],
+            commentCount: 0,
+          })),
+          commentsEnabled: false,
+          hasNotes: false,
+          show: {},
+          firstSlideNumber: 1,
+          degraded: [],
+        },
+      }),
+    );
+  }
+  if (url.pathname === "/api/slides/page" && req.method === "POST") {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      let part = "ppt/slides/slide1.xml";
+      try {
+        part = JSON.parse(raw || "{}").part || part;
+      } catch {
+        /* default */
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          slide: {
+            id: 256,
+            part,
+            index: 0,
+            hidden: false,
+            transition: { kind: "none", advClick: true },
+            shapes: [],
+            notes: "",
+            comments: [],
+            anim: [],
+          },
+        }),
+      );
+    });
+    return;
+  }
   if (url.pathname === "/api/slides/pdf" && req.method === "POST") {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -364,8 +440,13 @@ try {
   check("浮窗标题是文件名", dlgName === NAME, JSON.stringify(dlgName));
   check("没有走 viewer 面板（slides 不在 .viewer 里）", (await page.locator(".viewer .viewer-name").count()) === 0);
 
+  // D658：默认进自绘工作台，切到「纸面对照」才挂 PDF iframe。
+  const modeTab = dialog.locator(".sls-modetab", { hasText: "纸面对照" });
+  const haveModeTab = await until(async () => (await modeTab.count()) > 0, 8000, "paper mode tab");
+  check("D658 默认自绘工作台（有「纸面对照」切换）", haveModeTab);
+  await modeTab.click();
   const framed = await until(async () => (await dialog.locator("iframe.sld-frame").count()) > 0, 15_000, "sld-frame");
-  check("浮动窗里挂上了 PDF iframe", framed);
+  check("切「纸面对照」后挂上了 PDF iframe", framed);
   const src = await dialog
     .locator("iframe.sld-frame")
     .getAttribute("src")

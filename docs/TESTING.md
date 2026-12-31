@@ -35,6 +35,9 @@ node probes/workspace-migrate.mjs                                      # 迁移�
 npm run test:mail                                                     # 邮箱：取数口径（按时间挑/未读/翻页）、地址口径、HTML/内嵌图、权限只管 AI、坏配置拒写、确认队列（不碰真邮箱）
 npm run test:mail:html                                                # 邮箱 HTML：真 Chromium 跑清理 / cid 映射 / srcset / 远程图片拦截（需 Playwright）
 npm run test:sheet                                                    # 表格：数字格式、215 个函数、样式与主题色、跨表引用（不花模型调用）
+npm run test:slides                                                   # 幻灯片：PDF 纸面对照基础 + D658 逆向批次单测（CFB/.ppt 解析、.pptx 解析与页级写回 round-trip、重用幻灯片、路由守卫）
+node probes/slides-wpp.mjs                                            # 演示文稿工作台（D658）：自绘画布、8 个页签、缩略图/浏览、复制/新建/拖拽/撤销重做/保存落盘、纸面对照、批注/查找/放映、150% 字号（假桥 + 真 Chromium，自动端口）
+node probes/pptx-path-chip.mjs                                        # .pptx 路径链接 → 浮窗 → 纸面对照 iframe（假桥；有 PowerPoint 时另验真转换）
 npm run test:notes                                                    # 笔记：富文本与搜索模型单测 + 编辑器 / 顶栏标签、固定头滚动、窗口最大化、标题组字回车 / 浮动条与斜杠菜单层级·Esc·输入法 / 搜索高亮与逐个跳转浏览器测试（需 Playwright；末尾 notes-sheet-browser.mjs 含 main 存量陈旧断言失败，尚未清理）
 node probes/sheet-hit.mjs                                             # 表格命中：125% / 200% 字号下点哪格就是哪格、冻结窗格与合并区（D269）
 node probes/sheet-scroll-link.mjs                                      # 表格浮窗：深色主题下滚动条对比度、本机文件超链接交给预览打开（D642）

@@ -12657,3 +12657,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 - 代码：纯逻辑（拉取 / 解析 / 合并 / 密钥解析）拆到 `bridge/src/provider-sync.ts`，`bridge/src/model-refresh.ts` 的 `runCustomProviderSync` 负责读文件、写回与重载；前端来源提示文案改为「自定义从上游 /models 同步 · 其它重读配置」（三语）。
 
 **验证。** `node --experimental-strip-types bridge/tests/model-refresh-unit.mjs`（新增自定义同步、已有字段保留、上游新增/移除、无变更幂等、上游失败与密钥安全中止）；真机预演 wb2_mac：+9 / -3（20 → 26）。
+
+## D658 演示文稿工作台：REA 逆向 WPS 演示 + OOXML 自绘 + MS-PPT 只读 + 页级写回（第一期）
+
+**问题。** 站内打开 `.pptx` 只有 D209 的「PowerPoint COM 转 PDF 塞 iframe」一条路：没装 PowerPoint 就只剩「用本机程序打开」，不能翻页 / 看形状，也不能做任何页管理；老 `.ppt` 与没有 Office 的机器更是空白。用户要求「用 REA 逆向 WPS 的 ppt / pptx 功能，1:1 复刻到本项目」。
+
+**决定（用户确认的第一期范围）。**
+1. **先做高保真预览 + 放映 + 页管理**：元素级字体 / 形状编辑不做，按钮一律 `disabled` + `title` 写原因，不摆假按钮；后续分期在 `docs/SLIDES-WPS.md`。
+2. **`.pptx` 家族页级全读写；老 `.ppt` 自写 CFB + MS-PPT 解析器只读**（页序、文本 run、形状、图片、母版背景、备注、切换）；`.dps / .dpt` 按 zip / OLE 魔数嗅探；加密 OOXML 给 `slides_encrypted`。
+3. **前端自绘 OOXML + 保留 PDF 纸面对照**。不用 WPS 的 `wpscli`（`ppt2pdf` / `ppt2photo` 需登录且 VIP，退出码 100/101）。PDF 引擎链改为两级：Windows PowerPoint COM 优先 → LibreOffice（`PI_SOFFICE` / 安装路径 / `PATH`）兜底，`slidesPdfEngineInfo()` 如实报告；两者都没有时自绘页照常可用，只把纸面对照页签提示不可用。
+4. **重新画而不是只贴 PDF**：`StageSurface` 统一用在缩略图 / 普通视图 / 浏览视图 / 备注页 / 全屏放映，保证四处画面一致；形状（preset / custGeom / 组合变换 / 裁剪 / 表格 / 原生柱折饼图矢量摘要）、富文本多 run、主题 / 母版 / 版式继承、节、备注、切换与入场动画都从 OOXML 解析。
+5. **页级写回**：`SlidesPageWriteOp`（`newSlide / dupSlide / delSlide / moveSlide / hideSlide / setNotes / addSection / renameSection / removeSection / moveSection / setSections`）；写回经 `.pi-slides-tmp` 原子重命名、首次留 `<文件>.bak`（不覆盖旧 `.bak`）、mtime 乐观锁不符回 `slides_stale`（409）。`newSlide / dupSlide` 支持 `refId`，同批次后续操作可用 `@refId` 指到还没落盘的新页；`setSections` 一次性重写节归属。节 `sldId` 是数字 slide id，写回后由 `sections-xml.ts` 同步 `p:sldIdLst` ↔ `p14:sectionLst`。
+6. **本地未保存队列 + 撤销重做**：`web/src/slides/store.ts` 以本地 `LocalState` 为唯一真源，`Ctrl+Z` / `Ctrl+Y` 零网络；点保存才把 diff 成 ops 一次性 POST `/api/slides/write`（撤销 / 重做用快照）。新增的 `@refId` 与 `setSections` 让「新建 / 复制页后再移动 / 隐藏 / 写备注 / 改节」也能在同一批里正确重放。
+7. **对照 WPS 界面排法，不搬素材**：只取功能清单、命令叫法、快捷键、版式 / 配色参数与 OOXML / MS-PPT 行为；图标全部手绘线性 SVG，界面文案走 `tr()` 三语，没有 WPS 的图标 / 皮肤 / 位图 / `.qm` 翻译文件 / 代码进仓库（`docs/SLIDES-WPS.md` 记录了 REA evidence 与选择原因）。
+8. **安全**：`/api/slides/{meta,page,media,write,reuse,reuse-list,pdf}` 只认 `fileGrant(token)` 对应文件；公网一律 403 `slides_public`；重用幻灯片的源文件要求目标凭据有效且本机可读。`bridge/src/index.ts` 的 `/api/slides/pdf` 路由与新增端点收进 `bridge/src/slides/http.ts` 一行转调（`index.ts` 6105 行 < 预算 6157）。
+
+**代价 / 可改。** ①自绘是近似渲染引擎，不是 WPS 的完整排版：SmartArt / OLE 退成近似卡片或回退图，动画只做入场近似（淡入 / 飞入 / 缩放 / 擦除），切换参数 / 动画 / 批注 / 母版编辑第一期只读，元素格式编辑不做；②老 `.ppt` 写回不支持（提示另存 `.pptx`）；③缩略图与浏览卡片各自创建 `StageSurface`，大页数时首屏会多几次 /api/slides/page 拉取（本地回环）；④最小化兼容改了 `masterPartList` 的 `sldMasterId` 解析（之前取成 `sldMaster` 导致 `meta.masters/layouts` 为空）与 `insertSlideIntoOrder` 新页节归属（继承前页而非下一页）。
+
+**验证。** `npm run test:slides`（D209 设施 30 项 + `bridge/tests/slides-wpp-unit.mjs` 59 项：三份真实 `.ppt` 样本、乱序 `sldIdLst` 页序、主题色、占位符 / 空占位、富文本、图片 / 表格 / 切换 / 动画、写回 round-trip、`@refId` + `setSections`、删除最后一页保护、重用保留源格式、mtime 乐观锁、HTTP 路由守卫）；`node --experimental-strip-types probes/slides-wpp.mjs`（32 项，假桥 + 真 Chromium：自绘工作台、8 页签、缩略图切页、浏览视图、复制 / 新建 / 拖拽 / 撤销重做 / 保存落盘、纸面对照 `iframe.sld-frame`、批注 / 查找 / F5 放映 Esc、150% 字号底栏贴底）；`probes/pptx-path-chip.mjs` 改成先点「纸面对照」再断言 `iframe.sld-frame`；`npm run typecheck`（含 i18n-check、ui-style-unit、test:viewport）、`npm run lint`、`npm run docs:check` 全绿；样张 `docs/examples/wps-slides-showcase.pptx`（10 页，3 节，表格 / 柱 / 饼 / 动画 / 备注）在工作台打开截图验证无页面错误（`docs/shots/slides-wpp.png`）。
