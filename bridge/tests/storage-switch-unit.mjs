@@ -11,8 +11,10 @@ process.env.PI_WEB_STATE = path.join(box, "unset");
 process.env.PI_PEER_STATE = path.join(box, "unset-peer");
 
 const { measureTree, placementOf, removeTree, syncTree } = await import("../src/storage/tree.ts");
-const { bulkPath, planJobs, strayDirs, deadLinks, BRIDGE_BULK, MARKER } = await import("../src/storage/layout.ts");
-const { halfDone, linkMissing, runSwitch, wrapUp } = await import("../src/storage/switch.ts");
+const { bulkPath, planJobs, strayDirs, deadLinks, writeRecord, BRIDGE_BULK, MARKER } =
+  await import("../src/storage/layout.ts");
+const { missingText } = await import("../src/storage/missing.ts");
+const { halfDone, linkMissing, runSwitch, undoHalf, wrapUp } = await import("../src/storage/switch.ts");
 
 const WIN = process.platform === "win32";
 let n = 0;
@@ -361,6 +363,46 @@ test(
     assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
   },
 );
+
+/** 从 A 盘往外搬，断在「旧的挪开」和「放上新的」之间：原位的旧链接这时指着空处。 */
+async function cutHalfway(target) {
+  seed();
+  await move(diskA, "1");
+  const jobs = planJobs(target);
+  const job = jobs.find((one) => one.dir === "notes");
+  await syncTree(job.from, job.staging);
+  fs.mkdirSync(path.join(diskA, "bridge", ".old-2"));
+  fs.renameSync(job.from, path.join(diskA, "bridge", ".old-2", "notes"));
+  const state = { id: "2", target, phase: "switching", jobs, startedAt: 1, attempts: 1, aclOk: true };
+  writeRecord({ base: diskA, aclOk: true, move: { ...state, total: { bytes: 0, files: 0 } }, old: [], last: null });
+  assert.deepEqual(
+    deadLinks().map((one) => one.logical),
+    [path.join(home, "notes")],
+  );
+  return jobs;
+}
+
+test("断电时原位的旧链接正好是断的：不能当成「盘没接上」拒绝启动，要放行接着做完", async () => {
+  const jobs = await cutHalfway(null);
+  assert.equal(missingText(), "");
+  await runSwitch(jobs, null, "2", { heldMs: 300 });
+  assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
+});
+
+test("断在半路、新位置那块盘又掉了：退回原样，照常用", async () => {
+  const jobs = await cutHalfway(diskB);
+  fs.renameSync(diskB, `${diskB}-unplugged`);
+  await undoHalf(jobs, diskB, "2", 300);
+  assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
+  assert.deepEqual(deadLinks(), []);
+});
+
+test("盘真的没接上：切换到一半也照样说", async () => {
+  await cutHalfway(null);
+  fs.renameSync(diskA, `${diskA}-unplugged`);
+  assert.match(missingText(), /读不到/);
+  assert.ok(missingText().includes(diskA));
+});
 
 test("用户自己用 mklink 挪走的目录，不当成「没搬过去」", () => {
   const mine = path.join(home, "..", "my-disk", "logs");

@@ -20,7 +20,7 @@ import { missingText } from "./missing.ts";
 import { moverPage } from "./mover-page.ts";
 import { freeBytes, targetAlive } from "./prepare.ts";
 import type { StorageFailure, StorageProgress, StorageSnapshot } from "./protocol.ts";
-import { linkMissing, runSwitch, wrapUp, type SwitchOutcome } from "./switch.ts";
+import { linkMissing, runSwitch, undoHalf, wrapUp, type SwitchOutcome } from "./switch.ts";
 import { removeTree } from "./tree.ts";
 
 /** 起过这么多次还没走完（每次都半路死掉）就放弃：宁可留在原处，也别让服务永远起不来。 */
@@ -160,6 +160,7 @@ async function carry(
     onFile: () => (progress.files += 1),
   };
   if (move.target && !targetAlive(move.target)) {
+    await undoHalf(move.jobs, move.target, move.id);
     const why = { code: "storage_missing", error: "新位置读不到，没有切换" };
     return { out: { moved: 0, stuck: [], old: [] }, why };
   }

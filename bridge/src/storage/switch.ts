@@ -149,6 +149,11 @@ export async function wrapUp(
   return { moved: jobs.filter((job) => settled(job, target)).length, stuck, old };
 }
 
+/** 新位置读不到、没法收尾时：断在半路的退回原样，等那块盘回来再说。 */
+export async function undoHalf(jobs: MoveJob[], target: string | null, id: string, heldMs = HELD_MS): Promise<void> {
+  for (const job of halfDone(jobs, target, id)) await putBack(job, id, heldMs);
+}
+
 /** 断在半路的那几个：旧的已经挪开，链接还没放。 */
 export function halfDone(jobs: MoveJob[], target: string | null, id: string): MoveJob[] {
   return jobs.filter((job) => !settled(job, target) && retired(job, id));

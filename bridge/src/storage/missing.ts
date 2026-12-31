@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { deadLinks, readRecord } from "./layout.ts";
+import { halfDone } from "./switch.ts";
 
 /**
  * 正常是空串；读不到就是给人看的几行。
@@ -14,10 +15,13 @@ import { deadLinks, readRecord } from "./layout.ts";
  * 每行都以 `✗` 开头：桌面版启动器从日志里只挑这种行弹给用户看（`scripts/launch.mjs` 的 `fail()`）。
  */
 export function missingText(): string {
-  const dead = deadLinks();
-  const base = readRecord().base;
+  const { base, move } = readRecord();
+  // 切换断在「旧的挪开」和「放上新的」之间时，原位的旧链接正好指着空处：那是没做完，不是盘丢了，要放行让它接着做。
+  const midway = move?.phase === "switching" ? halfDone(move.jobs, move.target, move.id).map((job) => job.logical) : [];
+  const dead = deadLinks().filter((one) => !midway.includes(one.logical));
   if (!dead.length && (!base || fs.existsSync(base))) return "";
-  const where = base ?? path.dirname(path.dirname(dead[0].to));
+  // 搬到一半时两块盘上都有数据：说断了的那一块，不一定是记录里的那块。
+  const where = dead.length ? path.dirname(path.dirname(dead[0].to)) : base;
   return [
     `✗ 数据在 ${where}，现在读不到这个位置（盘没接上 / 没解锁 / 盘符变了）。接好之后重新启动就行，数据没有丢。`,
     `✗ 那块盘确实没了的话，跑一次 node bridge/dist/index.js --storage-default：从空的开始，设置和口令都还在。`,
