@@ -7295,7 +7295,7 @@ export const en: Dict = {
   刷新失败: "Refresh failed",
   "原生 OAuth · 强制穿透 5 分钟缓存": "Native OAuth · bypasses 5-minute cache",
   "本地代理 · 同步写回 models.json": "Local proxy · syncs back to models.json",
-  重读配置与扩展发现: "Re-read config and extension discovery",
+  "自定义从上游 /models 同步 · 其它重读配置": "Custom providers sync from upstream /models · others re-read config",
   "刷新 {p1}": "Refresh {p1}",
   供应商列表: "Providers",
   "供应商 · {p1}": "Providers · {p1}",

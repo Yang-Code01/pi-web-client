@@ -121,7 +121,7 @@ export function createRefreshIcon(spinning: boolean): SVGSVGElement {
 export function providerSourceHint(provider: string): string {
   if (provider === "github-copilot") return tr("原生 OAuth · 强制穿透 5 分钟缓存");
   if (provider === "copilot") return tr("本地代理 · 同步写回 models.json");
-  return tr("重读配置与扩展发现");
+  return tr("自定义从上游 /models 同步 · 其它重读配置");
 }
 
 function buildPill(rf: ProviderRefreshState): HTMLElement | null {

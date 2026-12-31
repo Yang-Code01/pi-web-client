@@ -5,6 +5,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { piAgentDir } from "./paths.ts";
 import type { ModelInfo } from "./pi.ts";
+import {
+  fetchUpstreamModels,
+  mergeUpstreamCatalog,
+  resolveUpstreamKey,
+  type CustomCatalogEntry,
+} from "./provider-sync.ts";
 
 export interface ModelRefreshResult {
   type: "models.refresh.result";
@@ -422,6 +428,58 @@ async function runCopilotSync(
   };
 }
 
+/**
+ * 自定义 / 本地供应商（models.json 里带 baseUrl 的 provider）：向上游 `/models` 拉最新清单并同步
+ * 回 models.json。返回 null 表示该供应商不在 models.json 里（或没有 baseUrl），交回旧的重读目录逻辑。
+ * 上游失败时抛出，不改 models.json 与 .bak。
+ */
+async function runCustomProviderSync(
+  deps: ModelRefreshDepsInner,
+  provider: string,
+  reqId: string | undefined,
+  signal: AbortSignal,
+): Promise<ModelRefreshResult | null> {
+  const modelsFile = path.join(deps.agentDir(), "models.json");
+  if (!fs.existsSync(modelsFile)) return null;
+  const originalRaw = fs.readFileSync(modelsFile, "utf8");
+  let doc: unknown;
+  try {
+    doc = JSON.parse(originalRaw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(doc) || !isRecord(doc.providers)) return null;
+  const providers = doc.providers;
+  const cfg = providers[provider];
+  if (!isRecord(cfg) || typeof cfg.baseUrl !== "string" || !cfg.baseUrl.trim()) return null;
+  const apiKey = resolveUpstreamKey(cfg.apiKey, deps.env());
+  const upstream = await fetchUpstreamModels(cfg.baseUrl, apiKey, deps.fetchImpl, signal);
+  const existingModels = Array.isArray(cfg.models) ? (cfg.models as CustomCatalogEntry[]) : [];
+  const merged = mergeUpstreamCatalog(existingModels, upstream);
+  if (merged.changed) {
+    const nextDoc = {
+      ...doc,
+      providers: {
+        ...providers,
+        [provider]: { ...cfg, models: merged.models },
+      },
+    };
+    writeModelsWithBackup(modelsFile, originalRaw, nextDoc);
+    deps.syncWatch();
+  }
+  await deps.reloadCatalog();
+  return {
+    type: "models.refresh.result",
+    provider,
+    reqId,
+    ok: true,
+    added: merged.added,
+    removed: merged.removed,
+    count: merged.models.length,
+    upToDate: !merged.changed,
+  };
+}
+
 export function createModelRefresher(raw: ModelRefresherDeps) {
   const deps: ModelRefreshDepsInner = {
     agentDir: raw.agentDir ?? piAgentDir,
@@ -456,7 +514,12 @@ export function createModelRefresher(raw: ModelRefresherDeps) {
       try {
         if (target === "copilot") return await runCopilotSync(deps, reqId, signal);
         const before = deps.currentModels();
-        if (target === "github-copilot") await refreshOfficialCache(deps, signal);
+        if (target === "github-copilot") {
+          await refreshOfficialCache(deps, signal);
+        } else {
+          const synced = await runCustomProviderSync(deps, target, reqId, signal);
+          if (synced) return synced;
+        }
         const after = await deps.reloadCatalog();
         return deltaResult(target, reqId, before, after);
       } catch (err) {
