@@ -8,6 +8,8 @@
  *              comes back (queue.restore) and their bubbles leave the transcript.
  *  C. #11      A compaction longer than 20 s is not reported as a timeout, and a message sent
  *              during it is held and delivered afterwards instead of being bounced.
+ *  D.         After an overflow compaction (`compaction_end` with `willRetry`) later messages are
+ *              delivered at once, not held forever.
  *
  * Needs a built bridge: `npm run build:bridge && node bridge/tests/run-lifecycle.mjs` (~40 s).
  */
@@ -259,6 +261,20 @@ try {
   const sentAt = logC.find((e) => e.t === "prompt" && e.text === "after compact")?.at ?? 0;
   check(sentAt >= endAt, "held prompt reached pi only after compaction ended");
   check(!logC.some((e) => e.t === "prompt-rejected"), "pi rejected nothing in the whole run");
+
+  // ------------------------------------------------------------------ D. overflow compaction + retry
+  log("D. overflow compaction with willRetry does not hold later messages");
+  const markD = seen.length;
+  const answered = (text) => (m) =>
+    m.type === "item.replace" && m.sessionId === sid && m.item?.text === `echo: ${text}`;
+  send({ type: "prompt", sessionId: sid, text: "OVERFLOW please" });
+  await waitFor(answered("OVERFLOW please"), 10000, "retried turn answered");
+  send({ type: "prompt", sessionId: sid, text: "after overflow" });
+  await waitFor(answered("after overflow"), 10000, "message after overflow compaction answered");
+  check(
+    !seen.slice(markD).some((m) => m.type === "notice" && /压缩完成后发出/.test(m.text)),
+    "message after overflow compaction was not held",
+  );
 } catch (err) {
   failed = true;
   console.error("ERROR", err.message);
