@@ -54,6 +54,11 @@ body > :is(.st-back, .sheet-back).st-host {
   backdrop-filter: blur(2px);
 }
 
+/* 子层模式（设置 → 默认模型的模型窗）：压在父面板的遮罩（z 60）之上，跟 .sheet-sub-back 同一档。 */
+.st-back.st-back-sub {
+  z-index: 61;
+}
+
 .st-console {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -1053,6 +1058,20 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 .st-console.settings-sheet .settings-ctl .btn {
   padding: 5px 12px;
   font-size: 12px;
+}
+
+/* 设置 → 全局与项目「默认模型」行的挑模型按钮：长得像输入框，文字一行省略。 */
+.st-console.settings-sheet .settings-row > .settings-ctl > .settings-model-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-console.settings-sheet .settings-row.dirty > .settings-ctl > .settings-model-pick {
+  border-color: var(--warn-dim);
 }
 
 /* 只读的值（不是可点的路径，也不是键名）：等宽一档，长了省略，全文在 title 里。 */

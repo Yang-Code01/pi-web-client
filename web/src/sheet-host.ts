@@ -38,6 +38,9 @@ export type SheetKind =
   | "filesearch"
   | "weather";
 
+/** 盖在面板上的子弹窗种类（上下文那两扇 + 差分 + 设置→默认模型的模型窗）；只关子层，底下面板不动。 */
+export type SubSheetKind = "policy" | "handoff" | "diff" | "model-pick";
+
 export interface SheetHost {
   /** 关掉当前面板（连同子层与各面板的句柄），再把种类登记为 `kind`。开新面板前先调它。 */
   begin(kind: SheetKind | null): void;
@@ -54,4 +57,13 @@ export interface SheetHost {
   kind(): SheetKind | null;
   /** 挂不登记成面板的浮层（小菜单、alert 形弹窗），跟面板走同一套材质与缩放规则。 */
   overlay(node: HTMLElement, kind?: SurfaceKind, opts?: SurfaceOpts): void;
+  /**
+   * 把已挂上去（overlay）的 `back` 登记成**当前面板之上**的子层：Esc 先关它，底下面板原样留着。
+   * 面板需要再开一扇窗、又不想被拆掉时用（设置 → 默认模型的模型窗）；
+   * 登记前先收掉已有子层（与 openSubSheet 同一套替换语义）；关子层走 closeSubLayer，
+   * 父面板被拆时 closeSheet 也会顺手收掉它。
+   */
+  mountSubLayer(back: HTMLElement): void;
+  /** 关掉当前子层（没有就什么都不做）。 */
+  closeSubLayer(): void;
 }
