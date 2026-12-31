@@ -9,7 +9,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { compactSize } from "./model-sheet.ts";
 import { type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { type SessionState } from "./types.ts";
-import { type SheetKind } from "./sheet-host.ts";
+import { type SheetKind, type SubSheetKind } from "./sheet-host.ts";
 import { type IconName } from "./icons.ts";
 import { openSessionStatsSheet } from "./session-stats-sheet.ts";
 
@@ -63,7 +63,7 @@ export interface ContextHost {
     tokens: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number } | null;
     cost: number | null;
   };
-  readonly subSheetKind: "policy" | "handoff" | "diff" | null;
+  readonly subSheetKind: SubSheetKind | null;
   subSheetPaint: (() => void) | null;
   readonly usage: { contextTokens: number | null; contextWindow: number | null };
   wideBtn: (iconName: IconName, label: string, extra?: string) => HTMLButtonElement;

@@ -87,6 +87,7 @@ import {
   shortModelName,
   type ModelSheetHost,
 } from "./model-sheet.ts";
+import { SettingsModelPick } from "./settings-model-pick.ts";
 import { NewSessionSheet, WS_CREATE_DIR_CAP, readRecentCwds, type NewSessionHost } from "./new-session-sheet.ts";
 import { policyErrorText } from "./policy-errors.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
@@ -203,7 +204,7 @@ import {
 } from "./modal.ts";
 import { retireSheetNode } from "./sheet-retire.ts";
 import { MsgRouter } from "./msg-router.ts";
-import type { SheetHost, SheetKind } from "./sheet-host.ts";
+import type { SheetHost, SheetKind, SubSheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet } from "./workflow-graph-sheet.ts";
 import { attachWindowGeom, clearGeom, loadGeom, saveGeom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { patchSameShape } from "./dom-patch.ts";
@@ -4897,6 +4898,11 @@ export class App {
       kind: () => this.sheetKind,
       // dialog-geom: 转发 —— 小菜单 / alert 形弹窗的抓手由调用方决定
       overlay: (node, kind, opts) => this.overlay(node, kind, opts),
+      mountSubLayer: (back) => {
+        this.closeSubSheet();
+        this.mountSubSheet("model-pick", back);
+      },
+      closeSubLayer: () => this.closeSubSheet(),
     };
   }
   /** 关掉内网通那扇时决定：留着通话（藏起来）/ 该销毁 / 不是它。 */
@@ -4970,6 +4976,10 @@ export class App {
     }
   }
   private readonly modelSheet = new ModelSheet(this.modelSheetHost());
+  private readonly settingsModelPick = new SettingsModelPick({
+    openModelSheet: (opt) => this.modelSheet.open(false, opt, true),
+    repaintSettings: () => this.paintSettings(),
+  });
 
   private modelSheetHost(): ModelSheetHost {
     const app = this;
@@ -5101,7 +5111,7 @@ export class App {
   // ---------------------------------------------------------------- #484 上下文阈值 / 交接
 
   private subSheet: HTMLElement | null = null;
-  private subSheetKind: "policy" | "handoff" | "diff" | null = null;
+  private subSheetKind: SubSheetKind | null = null;
   private subSheetPaint: (() => void) | null = null;
   private subSheetEscPop: (() => void) | null = null;
 
@@ -5140,7 +5150,7 @@ export class App {
    * 把已经建好的 `back` 登记成当前子层：Esc 先退它，退掉之后底下那份面板还在。
    * 登记只此一处 —— 上下文那两个子弹窗和差分（`openDiffSheet`）都走它，别各写一份。
    */
-  private mountSubSheet(kind: "policy" | "handoff" | "diff", back: HTMLElement): void {
+  private mountSubSheet(kind: SubSheetKind, back: HTMLElement): void {
     this.subSheet = back;
     this.subSheetKind = kind;
     this.subSheetEscPop = pushEscLayer({ el: back, onEsc: () => this.closeSubSheet() });
@@ -9965,7 +9975,7 @@ export class App {
     line.scrollIntoView({ block: "center" });
     line.classList.add("flash");
     window.setTimeout(() => line.classList.remove("flash"), 1500);
-    line.querySelector<HTMLElement>("input, select")?.focus();
+    line.querySelector<HTMLElement>("input, select, button")?.focus();
   }
 
   /**
@@ -10097,7 +10107,7 @@ export class App {
             ? `${draft.defaultProvider}/${draft.defaultModel}`
             : ""
           : draft[f.key];
-      let input: HTMLInputElement | HTMLSelectElement;
+      let input: HTMLElement;
       if (f.kind === "bool") {
         const sel = el("select", "ns-input") as HTMLSelectElement;
         sel.append(
@@ -10113,28 +10123,18 @@ export class App {
               : String(current);
         sel.onchange = () => setDraft(f.key, sel.value === "" ? null : sel.value === "true");
         input = sel;
-      } else if (f.kind === "select" || f.kind === "model") {
+      } else if (f.kind === "model") {
+        input = this.settingsModelPick.row({ current, empty, locked, models: this.models, setDraft });
+      } else if (f.kind === "select") {
         const sel = el("select", "ns-input") as HTMLSelectElement;
         sel.append(new Option(empty || tr("（清空）"), ""));
         const cur = typeof current === "string" ? current : "";
-        if (f.kind === "model") {
-          const at = cur.indexOf("/");
-          const pin = at > 0 ? { provider: cur.slice(0, at), id: cur.slice(at + 1) } : undefined;
-          appendModelOptions(sel, this.models, pin, (m) => shortModelName(m.name), tr("当前使用"));
-        } else {
-          const opts = f.choices ? f.choices.map((c) => [c.value, c.label]) : (f.options ?? []).map((o) => [o, o]);
-          for (const [v, label] of opts) sel.append(new Option(label, v));
-        }
+        const opts = f.choices ? f.choices.map((c) => [c.value, c.label]) : (f.options ?? []).map((o) => [o, o]);
+        for (const [v, label] of opts) sel.append(new Option(label, v));
         if (cur && ![...sel.options].some((o) => o.value === cur))
           sel.append(new Option(tr("{p1}（当前）", { p1: cur }), cur));
         sel.value = cur;
-        sel.onchange = () => {
-          if (f.kind === "model") {
-            const at = sel.value.indexOf("/");
-            setDraft("defaultProvider", sel.value ? sel.value.slice(0, at) : null);
-            setDraft("defaultModel", sel.value ? sel.value.slice(at + 1) : null);
-          } else setDraft(f.key, sel.value || null);
-        };
+        sel.onchange = () => setDraft(f.key, sel.value || null);
         input = sel;
       } else {
         const inp = el("input", `ns-input${f.kind === "text" ? "" : " mono"}`) as HTMLInputElement;
@@ -10179,8 +10179,8 @@ export class App {
         };
         input = inp;
       }
-      input.disabled = locked;
-      line.append(input, sourceChip(row));
+      if (input instanceof HTMLInputElement || input instanceof HTMLSelectElement) input.disabled = locked;
+      line.append(input, ...(f.kind === "model" ? [] : [sourceChip(row)]));
       const hint = hintFor(f, row);
       if (hint) line.append(el("span", "settings-hint", hint));
       line.classList.toggle("no-hint", !hint);

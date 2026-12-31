@@ -92,6 +92,8 @@ export class ModelSheet {
   private pickToken = 0;
   private readonly refreshCtrl = new ProviderRefreshController();
   private activePaint: (() => void) | null = null;
+  /** 子层模式挂上去的遮罩：父面板被拆时它跟着走，isLive() 靠它判断窗是不是已经死了。 */
+  private subBack: HTMLElement | null = null;
   private viewTab: ModelTab = "now";
   private viewQuery = "";
   private viewProvider = "";
@@ -106,13 +108,28 @@ export class ModelSheet {
 
   /** 认领 `models.refresh.result` 帧，就地重绘不重建整个弹窗（D316）。 */
   handleMsg(msg: unknown): boolean {
+    // 目录到货时若窗正以子层开着（那会儿 sheet 种类不是 "model"，app 的 switch 也不会重画它），
+    // 就地重画。同一帧的 switch 先把目录写进 host.models，所以等它写完再画。
+    if ((msg as { type?: unknown } | null)?.type === "catalog" && this.isLive() && this.host.sheet.kind() !== "model") {
+      queueMicrotask(() => this.activePaint?.());
+    }
     return this.refreshCtrl.handleMsg(msg, this.host, () => {
-      if (this.host.sheet.kind() === "model") this.activePaint?.();
+      if (this.host.sheet.kind() === "model" || this.isLive()) this.activePaint?.();
     });
   }
 
-  /** 模型与思考弹层：草稿 + 确认；重开（目录到货 / 接管完成）保留当前页、搜索词、选中供应商与草稿。 */
-  open(expandSession = false, pickOpt?: ModelPick): void {
+  /** 窗还活着没有：面板模式看 paint 钩子；子层模式还要求遮罩仍在文档里（父面板被拆就算死）。 */
+  isLive(): boolean {
+    if (this.activePaint === null) return false;
+    return this.subBack === null || this.subBack.isConnected;
+  }
+
+  /**
+   * 模型与思考弹层：草稿 + 确认；重开（目录到货 / 接管完成）保留当前页、搜索词、选中供应商与草稿。
+   * `subLayer`：不以面板开，而是作为子层压在调用方面板（设置页）上 —— 底下面板不拆不重搭，
+   * Esc / 关闭只收子层（设置 → 默认模型用；主页面 chip / 评审 / 学习台照旧走面板模式）。
+   */
+  open(expandSession = false, pickOpt?: ModelPick, subLayer = false): void {
     const reopening = this.host.sheet.kind() === "model";
     const reopeningPick = reopening && !!this.modelPick;
     if (!this.host.currentId && !pickOpt && !reopeningPick) return;
@@ -123,7 +140,14 @@ export class ModelSheet {
     const pick = pickOpt ?? this.modelPick ?? undefined;
     const token = ++this.pickToken;
     this.sessionInfoOpen = expandSession || (reopening && this.sessionInfoOpen);
-    this.host.sheet.begin("model");
+    if (!subLayer) this.host.sheet.begin("model");
+    // 关窗的方式：子层模式只收子层（底下面板原样留着），面板模式关面板本身。
+    const dismiss = (): void => {
+      if (subLayer) {
+        this.closePick(token);
+        this.host.sheet.closeSubLayer();
+      } else this.host.sheet.close();
+    };
 
     const startModel = pick ? pick.start : this.host.session?.model;
     const startLevel = pick ? (pick.level ?? "") : (this.host.session?.thinkingLevel ?? "");
@@ -170,7 +194,7 @@ export class ModelSheet {
     const actions = el("div", "st-head__actions");
     const close = el("button", "btn ghost", tr("关闭")) as HTMLButtonElement;
     close.type = "button";
-    close.onclick = () => this.host.sheet.close();
+    close.onclick = dismiss;
     actions.append(close);
     head.append(headMain, actions);
 
@@ -200,7 +224,7 @@ export class ModelSheet {
     const footRight = el("span", "pm-foot-right");
     const cancel = el("button", "btn", tr("取消")) as HTMLButtonElement;
     cancel.type = "button";
-    cancel.onclick = () => this.host.sheet.close();
+    cancel.onclick = dismiss;
     const confirm = el("button", "btn primary", pick ? tr("用这个模型") : tr("确认")) as HTMLButtonElement;
     confirm.type = "button";
     const footActions = el("span", "pm-foot-actions");
@@ -215,11 +239,13 @@ export class ModelSheet {
     const draftInfo = (): ModelInfo | undefined => this.host.models.find(isDraft);
     const draftLevels = (): string[] => draftInfo()?.levels ?? [];
     const moved = (): boolean => draftModel !== startId || draftProvider !== startProviderId;
-    const dirty = (): boolean => moved() || draftLevel !== startLevel;
+    // 子层模式（设置→默认模型）只改模型：档位条藏着，也不让档位进 dirty/changes，
+    // 否则选行时的档位回退会被计进「未保存」提示却在确认时丢掉。
+    const dirty = (): boolean => moved() || (!subLayer && draftLevel !== startLevel);
     const changes = (): string[] => {
       const out: string[] = [];
       if (moved()) out.push(tr("模型 → {p1}", { p1: shortModelName(draftInfo()?.name ?? draftModel ?? "") }));
-      if (draftLevel !== startLevel) out.push(tr("思考 → {p1}", { p1: draftLevel }));
+      if (!subLayer && draftLevel !== startLevel) out.push(tr("思考 → {p1}", { p1: draftLevel }));
       return out;
     };
 
@@ -231,7 +257,7 @@ export class ModelSheet {
           this.pickSettled = true;
           pick.onPick(chosen, draftLevel);
         }
-        this.host.sheet.close();
+        dismiss();
         return;
       }
       const sessionId = this.host.currentId;
@@ -240,7 +266,7 @@ export class ModelSheet {
       const modelChanged = moved() && !!model;
       const levelChanged = draftLevel !== startLevel && !!draftLevel;
       if (!sessionId || (!modelChanged && !levelChanged)) {
-        this.host.sheet.close();
+        dismiss();
         return;
       }
       const level = draftLevel;
@@ -267,7 +293,7 @@ export class ModelSheet {
         this.host.fillModelChip();
         this.host.renderTop();
       });
-      this.host.sheet.close();
+      dismiss();
     };
     confirm.onclick = () => commit();
     sheet.addEventListener("keydown", (ev) => {
@@ -388,7 +414,7 @@ export class ModelSheet {
 
     const levelSection = (): void => {
       const m = draftInfo();
-      lvBar.hidden = tab === "session" || !m;
+      lvBar.hidden = tab === "session" || !m || subLayer;
       if (!m) {
         lvBar.replaceChildren();
         return;
@@ -633,8 +659,15 @@ export class ModelSheet {
     if (this.host.models.length === 0 && Date.now() - this.host.modelsAsked > MODEL_REASK_MS) this.host.requestModels();
     paint();
     back.append(sheet);
+    // 子层模式的遮罩要压在父面板（z 60）之上，跟 .sheet-sub-back 同一档。
+    if (subLayer) back.classList.add("st-back-sub");
     attachWindowGeom("model", { back, panel: sheet, min: [560, 420] });
-    this.host.sheet.mount(back, () => this.closePick(token));
+    this.subBack = subLayer ? back : null;
+    if (subLayer) {
+      // 子层不走 mount()：遮罩自己挂（overlay），mountSubLayer 只登记 Esc 与父面板联动。
+      this.host.sheet.overlay(back);
+      this.host.sheet.mountSubLayer(back);
+    } else this.host.sheet.mount(back, () => this.closePick(token));
     this.restoreScroll(bodyWrap, savedScroll);
   }
 

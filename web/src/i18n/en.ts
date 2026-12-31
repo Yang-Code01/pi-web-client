@@ -2354,6 +2354,8 @@ export const en: Dict = {
   "这个项目没有被信任：pi 不会读它的 .pi/settings.json，也拒绝写它。":
     "This project is not trusted: pi does not read its .pi/settings.json and refuses to write it.",
   "自动，挑一个能用的": "Automatic, pick one that works",
+  "挑一个模型…": "Pick a model…",
+  点开挑模型: "Click to pick a model",
   按平台自动找: "Found automatically for this platform",
   "继承全局 · {p1}": "Inherited from global · {p1}",
   "继承 pi 默认 · {p1}": "Inherited from pi default · {p1}",
