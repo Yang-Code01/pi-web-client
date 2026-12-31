@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { deadLinks, readRecord } from "./layout.ts";
-import { halfDone } from "./switch.ts";
+import { recoverable } from "./switch.ts";
 
 /**
  * 正常是空串；读不到就是给人看的几行。
@@ -16,8 +16,11 @@ import { halfDone } from "./switch.ts";
  */
 export function missingText(): string {
   const { base, move } = readRecord();
-  // 切换断在「旧的挪开」和「放上新的」之间时，原位的旧链接正好指着空处：那是没做完，不是盘丢了，要放行让它接着做。
-  const midway = move?.phase === "switching" ? halfDone(move.jobs, move.target, move.id).map((job) => job.logical) : [];
+  // 切换没做完时，断链可能只是还差一步，或者新盘坏了、旧数据还在：放行，让搬家模式接着做完或者退回去。
+  const midway =
+    move?.phase === "switching"
+      ? move.jobs.filter((job) => recoverable(job, move.target, move.id)).map((job) => job.logical)
+      : [];
   const dead = deadLinks().filter((one) => !midway.includes(one.logical));
   if (!dead.length && (!base || fs.existsSync(base))) return "";
   // 搬到一半时两块盘上都有数据：说断了的那一块，不一定是记录里的那块。

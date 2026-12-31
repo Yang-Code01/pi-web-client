@@ -30,6 +30,8 @@ interface Marker {
   /** 这份数据是哪个状态目录的；别的实例 / 别的用户的不能混用。 */
   home: string;
   note: string;
+  /** 权限收紧成功没有：记在这里，隔多久再选中它都知道别的账号读不读得到。 */
+  aclOk: boolean;
 }
 
 function readMarker(base: string): Marker | null {
@@ -232,16 +234,17 @@ function probeLink(base: string): void {
 }
 
 /**
- * 把新位置备好。返回权限有没有收紧成功；以前备过的返回 `null` —— `icacls` 会把权限一路传给已有的每个文件，
+ * 把新位置备好。返回权限有没有收紧成功；以前收紧过的不再来一遍 —— `icacls` 会把权限一路传给已有的每个文件，
  * 接着上次复制时那里可能已经有几万个了。
  */
-export function prepareTarget(base: string): boolean | null {
-  const known = readMarker(base) !== null;
+export function prepareTarget(base: string): boolean {
+  const known = readMarker(base)?.aclOk === true;
   fs.mkdirSync(base, { recursive: true });
-  const aclOk = known ? null : restrictAccess(base);
+  const aclOk = known || restrictAccess(base);
   const marker: Marker = {
     app: FOLDER,
     home: stateDir(),
+    aclOk,
     note: "pi-web-client 的数据目录。别直接删或挪走：在「设置 → 连接与设置 → 存储位置」里搬。 / Data folder of pi-web-client. Move it from Settings → Storage location, not by hand.",
   };
   writeJson(path.join(base, MARKER), marker);

@@ -6,6 +6,7 @@ import {
   diskOf,
   isBusy,
   leftText,
+  oldTitle,
   percentOf,
   secondsLeft,
   shapeOf,
@@ -79,6 +80,12 @@ test("一个目录都没切成：说出是谁挡着；切成了一部分就不�
     switchFailure({ ...last, stuck: [], failure: { code: "x", error: "新位置读不到，没有切换" } }),
     /没切成.*新位置读不到/,
   );
+});
+
+test("旧数据那一行：没量完说正在统计，量完是 0（盘没接上）就不提大小", () => {
+  assert.match(oldTitle(null), /正在统计/);
+  assert.match(oldTitle(2 * GB), /2(\.0)? GB/);
+  assert.equal(oldTitle(0), "旧数据还没删");
 });
 
 test("盘符", () => {

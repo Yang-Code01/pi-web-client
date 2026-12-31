@@ -11,6 +11,7 @@ import { stateDir } from "../paths.ts";
 import {
   deadLinks,
   groupOf,
+  livesIn,
   planJobs,
   readRecord,
   storageRoots,
@@ -28,6 +29,7 @@ import {
   retireTarget,
   StorageError,
   surelyGone,
+  targetAlive,
 } from "./prepare.ts";
 import {
   STORAGE_GROUPS,
@@ -109,7 +111,9 @@ export class StorageManager {
     if (!this.child && Date.now() - this.sizedAt > USAGE_TTL_MS) this.measure(record);
     const old = record.old.length
       ? {
-          bytes: record.old.reduce((sum, dir) => sum + (this.sizes.get(OLD_KEY + dir)?.bytes ?? 0), 0),
+          bytes: this.sizedAt
+            ? record.old.reduce((sum, dir) => sum + (this.sizes.get(OLD_KEY + dir)?.bytes ?? 0), 0)
+            : null,
           paths: record.old,
         }
       : null;
@@ -232,7 +236,9 @@ export class StorageManager {
 
   /** 接着上一次的复制、或者补搬没过去的目录时，那边本来就有东西；别的情况一律当成要保住的数据。 */
   private guardLeftover(record: StorageRecord, target: string | null): void {
-    const mine = [record.base, record.move?.target].some((one) => one && target && samePath(one, target));
+    const mine = [record.base, record.move?.target, ...record.dropped].some(
+      (one) => one && target && samePath(one, target),
+    );
     if (target && !mine) assertNoLeftover(target);
   }
 
@@ -259,7 +265,6 @@ export class StorageManager {
     const jobs = this.plan(record, target);
     this.guardLeftover(record, target);
     this.takeSeat();
-    const known = record.move?.aclOk ?? record.aclOk ?? true;
     updateRecord({
       move: {
         id: record.move?.id ?? String(Date.now()),
@@ -269,8 +274,9 @@ export class StorageManager {
         startedAt: Date.now(),
         total: { bytes: 0, files: 0 },
         attempts: 0,
-        aclOk: target === null || (prepareTarget(target) ?? known),
+        aclOk: target === null || prepareTarget(target),
       },
+      dropped: record.dropped.filter((dir) => target === null || !samePath(dir, target)),
     });
     this.deps.log(`storage: 开始复制到 ${target ?? "默认位置"}`);
     this.startProgress();
@@ -298,7 +304,10 @@ export class StorageManager {
     this.startProgress();
     const items = copies.map((job) => ({ key: job.dir, from: job.staging }));
     this.run({ cmd: "remove", items }, this.track, () => {
-      updateRecord({ move: null });
+      const { target } = move;
+      // 那块盘没接上：副本还在上面。记下来，等它回来再选同一个位置时，不会被当成「以前搬过去的数据」拦住。
+      const kept = target !== null && !targetAlive(target) && !livesIn(target);
+      updateRecord({ move: null, ...(kept ? { dropped: [...readRecord().dropped, target] } : {}) });
       if (move.target && !samePath(move.target, readRecord().base ?? "")) retireTarget(move.target);
     });
   }

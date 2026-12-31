@@ -42,6 +42,11 @@ function oldDirOf(job: MoveJob, id: string): string {
   return path.join(path.dirname(sourceOf(job)), `.old-${id}`);
 }
 
+/** 这批目录的旧数据会放在哪几处（每个来源一处，不一定都在默认位置：可能是从另一块盘搬走的）。 */
+export function oldDirs(jobs: MoveJob[], id: string): string[] {
+  return [...new Set(jobs.map((job) => oldDirOf(job, id)))];
+}
+
 /** 这个目录已经切过去了吗：逻辑位置上就是最终的样子。 */
 function settled(job: MoveJob, target: string | null): boolean {
   const now = placementOf(job.logical);
@@ -101,7 +106,9 @@ async function switchOne(job: MoveJob, target: string | null, id: string, hooks:
  */
 async function putBack(job: MoveJob, id: string, heldMs: number): Promise<void> {
   const src = sourceOf(job);
-  if (!retired(job, id) || placementOf(src).kind !== "none") return;
+  if (!retired(job, id)) return;
+  if (pointsNowhere(job)) fs.unlinkSync(job.logical);
+  if (placementOf(src).kind !== "none") return;
   await renameHeld(path.join(oldDirOf(job, id), job.dir), src, heldMs);
   if (!samePath(src, job.logical) && placementOf(job.logical).kind === "none") linkDir(src, job.logical);
 }
@@ -126,9 +133,9 @@ export async function runSwitch(
       out.stuck.push({ dir: job.dir, code });
     }
   }
-  const olds = new Set(jobs.map((job) => oldDirOf(job, id)));
+  const olds = oldDirs(jobs, id);
   for (const dir of olds) await dropIfEmpty(dir); // 没搬成的只留下一个空壳，别当旧数据报给人看
-  out.old = [...olds].filter((dir) => fs.existsSync(dir));
+  out.old = olds.filter((dir) => fs.existsSync(dir));
   if (!target) for (const root of storageRoots()) await dropIfEmpty(path.join(root.home, ".incoming"));
   return out;
 }
@@ -145,13 +152,36 @@ export async function wrapUp(
   hooks: SwitchHooks = {},
 ): Promise<SwitchOutcome> {
   const { stuck } = await runSwitch(halfDone(jobs, target, id), target, id, hooks);
-  const old = [...new Set(jobs.map((job) => oldDirOf(job, id)))].filter((dir) => fs.existsSync(dir));
+  const old = oldDirs(jobs, id).filter((dir) => fs.existsSync(dir));
   return { moved: jobs.filter((job) => settled(job, target)).length, stuck, old };
 }
 
-/** 新位置读不到、没法收尾时：断在半路的退回原样，等那块盘回来再说。 */
+/** 链接已经换成指向新位置，新位置却读不到了。 */
+function pointsNowhere(job: MoveJob): boolean {
+  const now = placementOf(job.logical);
+  return now.kind === "link" && !now.alive && samePath(now.to, job.staging);
+}
+
+/**
+ * 切换没做完时，这个目录的断链说得清来历，不用等哪块盘接回来：要么只差最后一步，要么旧数据还在、退得回去。
+ */
+export function recoverable(job: MoveJob, target: string | null, id: string): boolean {
+  if (retired(job, id)) return !settled(job, target);
+  return job.from === null && pointsNowhere(job); // 本来就没有的目录，只是先链了过去
+}
+
+/**
+ * 新位置读不到、没法收尾时：全部退回原样，等那块盘回来再说。
+ *
+ * 已经切过去的也一起退。切换期间没有别的东西在写，旧的那份就是完整的，退回去什么都不丢。
+ */
 export async function undoHalf(jobs: MoveJob[], target: string | null, id: string, heldMs = HELD_MS): Promise<void> {
-  for (const job of halfDone(jobs, target, id)) await putBack(job, id, heldMs);
+  for (const job of jobs) {
+    if (!recoverable(job, target, id)) continue;
+    await putBack(job, id, heldMs);
+    if (pointsNowhere(job)) fs.unlinkSync(job.logical);
+  }
+  for (const dir of oldDirs(jobs, id)) await dropIfEmpty(dir);
 }
 
 /** 断在半路的那几个：旧的已经挪开，链接还没放。 */

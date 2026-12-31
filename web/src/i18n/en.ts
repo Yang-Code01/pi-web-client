@@ -7914,6 +7914,7 @@ export const en: Dict = {
   "还有 {p1} 个目录没搬过去": "{p1} folder(s) not moved yet",
   "{p1}：搬的时候正被别的程序占着。关掉占用它的程序再试。":
     "{p1}: in use by another program at the time. Close it and try again.",
+  旧数据还没删: "Old data is still here",
   "旧数据还没删：{p1}": "Old data is still here: {p1}",
   "原来那份还留着，以防万一。用一阵没问题就可以删掉，空间这时才真的腾出来。":
     "The original copy is kept just in case. Once things look right, delete it; only then is the space freed.",

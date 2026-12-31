@@ -72,6 +72,12 @@ export function storageError(err: unknown): string {
   return errText(err);
 }
 
+/** 旧数据那一行的标题。盘没接上时量不出大小，就不写，别一直说「正在统计」。 */
+export function oldTitle(bytes: number | null): string {
+  if (bytes === null) return tr("旧数据还没删：{p1}", { p1: tr("正在统计…") });
+  return bytes ? tr("旧数据还没删：{p1}", { p1: formatBytes(bytes) }) : tr("旧数据还没删");
+}
+
 /** 上次切换一个目录都没切成时，说清楚是谁挡着；没有这回事就是空串。 */
 export function switchFailure(last: StorageSnapshot["last"]): string {
   if (!last || last.moved) return "";

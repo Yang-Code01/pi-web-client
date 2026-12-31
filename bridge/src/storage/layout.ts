@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { readJsonChecked, stateDir, stateDirIsDefault, writeJson } from "../paths.ts";
 import type { StorageGroup, StorageResult } from "./protocol.ts";
-import { placementOf, samePath, type TreeSize } from "./tree.ts";
+import { isInside, placementOf, samePath, type TreeSize } from "./tree.ts";
 
 type RootId = "bridge" | "peer";
 
@@ -154,10 +154,12 @@ export interface StorageRecord {
   move: MoveState | null;
   /** 切换后留在原处的旧数据目录。只记路径，大小由统计那一步去数。 */
   old: string[];
+  /** 放弃时那块盘没接上、没删成的副本在哪些位置：以后再选中它，可以直接盖掉。 */
+  dropped: string[];
   last: StorageResult | null;
 }
 
-const EMPTY: StorageRecord = { base: null, aclOk: null, move: null, old: [], last: null };
+const EMPTY: StorageRecord = { base: null, aclOk: null, move: null, old: [], dropped: [], last: null };
 
 /** 记录放在状态目录顶层：它决定去哪找数据，自己当然不能搬。 */
 export function recordFile(): string {
@@ -209,6 +211,16 @@ export function planJobs(target: string | null, roots: StorageRoot[] = storageRo
     }
   }
   return jobs;
+}
+
+/** 有没有目录的实体正放在 `base` 里（那就是活的数据，不是副本）。 */
+export function livesIn(base: string, roots: StorageRoot[] = storageRoots()): boolean {
+  return roots.some((root) =>
+    root.dirs.some((dir) => {
+      const now = placementOf(path.join(root.home, dir));
+      return now.kind === "link" && isInside(now.to, base);
+    }),
+  );
 }
 
 /** 位置已经换了、实体却还留在上一个位置的目录（切换时被占用）。 */

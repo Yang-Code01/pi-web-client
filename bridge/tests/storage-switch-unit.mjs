@@ -14,7 +14,7 @@ process.env.PI_PEER_STATE = path.join(box, "unset-peer");
 const { measureTree, placementOf, removeTree, renameHeld, syncTree } = await import("../src/storage/tree.ts");
 const { bulkPath, planJobs, strayDirs, deadLinks, readRecord, writeRecord, BRIDGE_BULK, MARKER } =
   await import("../src/storage/layout.ts");
-const { storageGate } = await import("../src/storage/mover.ts");
+const { abandonStorage, storageGate } = await import("../src/storage/mover.ts");
 const { StorageManager } = await import("../src/storage/manager.ts");
 const { missingText } = await import("../src/storage/missing.ts");
 const { halfDone, linkMissing, runSwitch, undoHalf, wrapUp } = await import("../src/storage/switch.ts");
@@ -501,6 +501,74 @@ test("放弃到一半脑没了：记录还在，能再放弃一次，删完才�
   assert.equal(readRecord().move, null);
   assert.equal(fs.existsSync(diskA), false, "副本和空壳都收掉了");
   assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\n");
+});
+
+test("放弃时那块盘没接上：放得掉；盘接回来再选同一个位置，不会被那份作废的副本拦住", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  for (const job of jobs) if (job.from) await syncTree(job.from, job.staging);
+  put(path.join(diskA, MARKER), JSON.stringify({ app: "pi-web-client", home, aclOk: true }));
+  const state = { id: "1", target: diskA, phase: "copying", jobs, startedAt: 1, attempts: 0, aclOk: true };
+  writeRecord({ base: null, aclOk: null, move: { ...state, total: { bytes: 0, files: 0 } }, old: [], last: null });
+  await renameHeld(diskA, `${diskA}-unplugged`, 5_000);
+
+  const manager = newManager();
+  manager.cancel();
+  assert.equal((await settle(manager)).phase, "idle");
+  assert.equal(readRecord().move, null);
+  assert.deepEqual(readRecord().dropped, [diskA]);
+
+  await renameHeld(`${diskA}-unplugged`, diskA, 5_000);
+  assert.equal(manager.check(path.dirname(diskA)).base, diskA);
+  manager.start(path.dirname(diskA));
+  assert.deepEqual(readRecord().dropped, [], "用上了就不再是作废的");
+  manager.dispose();
+});
+
+/** 切换做到一半（`notes` 已经切过去，还没放的目录也有链好的），新盘坏了。 */
+async function targetDies(base, phase) {
+  const jobs = planJobs(diskB);
+  await runSwitch(
+    jobs.filter((one) => ["notes", "exports"].includes(one.dir)),
+    diskB,
+    "2",
+    { heldMs: 300 },
+  );
+  const state = { id: "2", target: diskB, phase, jobs, startedAt: 1, attempts: 1, aclOk: true };
+  writeRecord({ base, aclOk: true, move: { ...state, total: { bytes: 0, files: 0 } }, old: [], last: null });
+  await renameHeld(diskB, `${diskB}-dead`, 5_000);
+}
+
+for (const from of ["默认位置", "另一块盘"]) {
+  test(`从${from}切换到一半，新盘坏了：不用等它回来，退回原来的位置照常用`, async () => {
+    seed();
+    if (from === "另一块盘") {
+      await move(diskA, "1");
+      put(path.join(diskA, MARKER), "{}");
+    }
+    const base = from === "另一块盘" ? diskA : null;
+    await targetDies(base, "switching");
+    assert.equal(missingText(), "");
+    delete process.env.PI_HOST_LINK;
+    process.env.PI_WEB_PORT = String(await freePort());
+    process.env.PI_WEB_HOST = "127.0.0.1";
+    await storageGate();
+    assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
+    assert.deepEqual(deadLinks(), []);
+    assert.equal(missingText(), "", "下次开机也不受影响");
+    assert.equal(readRecord().base, base);
+    assert.equal(readRecord().last.failure.code, "storage_missing");
+  });
+}
+
+test("盘坏了重来：旧数据在另一块盘上的，也说得出在哪、记得下来", async () => {
+  seed();
+  await move(diskA, "1");
+  await targetDies(diskA, "copied");
+  const kept = path.join(diskA, "bridge", ".old-2");
+  assert.ok((await abandonStorage()).includes(kept));
+  assert.deepEqual(readRecord().old, [kept]);
+  assert.equal(read(path.join(kept, "notes", "items", "n1", "body.html")), "<p>hi</p>");
 });
 
 test("删旧数据时有一块盘没接上：删得到的删掉，删不到的留着记录并说出来", async () => {

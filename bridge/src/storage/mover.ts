@@ -8,20 +8,19 @@
  */
 import fs from "node:fs";
 import http from "node:http";
-import path from "node:path";
 import { authorized } from "../auth.ts";
 import { loadConfig } from "../bridge-config.ts";
 import { BrainLink } from "../brainlink.ts";
 import { BUILD_ID } from "../build-id.ts";
 import { json } from "../http-io.ts";
 import { stateDir } from "../paths.ts";
-import { deadLinks, readRecord, storageRoots, strayDirs, updateRecord, writeRecord, type MoveState } from "./layout.ts";
+import { deadLinks, readRecord, strayDirs, updateRecord, writeRecord, type MoveState } from "./layout.ts";
 import { fileIndexDb } from "./index-db.ts";
 import { missingText } from "./missing.ts";
 import { moverPage } from "./mover-page.ts";
-import { freeBytes, targetAlive } from "./prepare.ts";
+import { freeBytes, surelyGone, targetAlive } from "./prepare.ts";
 import type { StorageFailure, StorageProgress, StorageSnapshot } from "./protocol.ts";
-import { linkMissing, runSwitch, undoHalf, wrapUp, type SwitchOutcome } from "./switch.ts";
+import { linkMissing, oldDirs, runSwitch, undoHalf, wrapUp, type SwitchOutcome } from "./switch.ts";
 import { removeTree } from "./tree.ts";
 
 /** 起过这么多次还没走完（每次都半路死掉）就放弃：宁可留在原处，也别让服务永远起不来。 */
@@ -198,6 +197,7 @@ function settle(move: MoveState, out: SwitchOutcome, why?: StorageFailure): void
     aclOk: move.target ? move.aclOk : null,
     move: null,
     old: [...new Set([...record.old, ...out.old])],
+    dropped: record.dropped,
     last,
   });
 }
@@ -239,8 +239,8 @@ export async function abandonStorage(): Promise<string> {
   for (const one of dead) await removeTree(one.logical);
   const record = readRecord();
   // 盘死在切换半路时，挪开的那几份还没登记；不记下来就没人知道它们在哪了。
-  const half = record.move ? storageRoots().map((root) => path.join(root.home, `.old-${record.move?.id}`)) : [];
-  const old = [...new Set([...record.old, ...half])].filter((dir) => fs.existsSync(dir));
+  const half = record.move ? oldDirs(record.move.jobs, record.move.id).filter((dir) => fs.existsSync(dir)) : [];
+  const old = [...new Set([...record.old.filter((dir) => !surelyGone(dir)), ...half])];
   writeRecord({ ...record, base: null, aclOk: null, move: null, old, last: null });
   const kept = old.length ? `\n搬走之前的旧数据还在，要找回东西先看这里，别急着删：\n${old.join("\n")}` : "";
   return `已经改回默认位置（拆掉 ${dead.length} 个断了的链接）：${stateDir()}。现在可以正常启动了。${kept}`;

@@ -94,9 +94,9 @@ test("选目录：在里面套一层自己的；自己以前建的能直接选�
   const base = path.join(disk, "pi-web-client");
   assert.equal(resolveTarget(disk), base);
   assert.equal(fs.existsSync(base), false, "校验不该写盘");
-  prepareTarget(base);
+  const aclOk = prepareTarget(base);
   assert.equal(targetAlive(base), true);
-  assert.equal(prepareTarget(base), null, "备过的不再重设权限");
+  assert.equal(prepareTarget(base), aclOk, "隔多久再选中，都记得权限收紧成功没有");
   fs.writeFileSync(path.join(base, "half-copied"), "x");
   assert.equal(resolveTarget(disk), base, "接着上次的：里面有东西也认");
   assert.equal(resolveTarget(base), base, "直接选中它本身也行");
@@ -121,6 +121,17 @@ test("那边已经有以前搬过去的数据：不许再往里复制（复制�
     codeOf(() => assertNoLeftover(base)),
     "storage_leftover",
   );
+});
+
+test("权限没收紧成功的目录再次选中：不能因为有标记就当成收紧过", () => {
+  const base = path.join(box, "acl", "pi-web-client");
+  prepareTarget(base);
+  const marker = path.join(base, ".pi-web-client.json");
+  const read = () => JSON.parse(fs.readFileSync(marker, "utf8"));
+  assert.equal(read().aclOk, true);
+  fs.writeFileSync(marker, JSON.stringify({ ...read(), aclOk: false }));
+  prepareTarget(base);
+  assert.equal(read().aclOk, true, "上次没成的这次重新试过，而不是沿用标记");
 });
 
 test("选在 git 仓库里、默认位置里面，都要拒绝", () => {

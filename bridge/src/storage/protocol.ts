@@ -75,8 +75,8 @@ export interface StorageSnapshot {
   measuring: boolean;
   /** 大块数据所在那块盘的剩余空间；问不到就是 `null`。 */
   free: number | null;
-  /** 切换后留在原处的旧数据，等用户点删除；大小还没统计完时是 0。 */
-  old: { bytes: number; paths: string[] } | null;
+  /** 切换后留在原处的旧数据，等用户点删除；`bytes` 是 `null` = 还没统计完，0 = 那块盘读不到（或里面是空的）。 */
+  old: { bytes: number | null; paths: string[] } | null;
   /** 位置已经换了、却还有目录留在上一个位置（被占用没搬成）；搬回默认位置时也可能有。 */
   stray: string[];
   last: StorageResult | null;

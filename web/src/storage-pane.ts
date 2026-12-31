@@ -18,6 +18,7 @@ import {
   groupName,
   isBusy,
   leftText,
+  oldTitle,
   percentOf,
   secondsLeft,
   shapeOf,
@@ -296,9 +297,8 @@ export class StoragePane {
       );
     }
     if (snap.old) {
-      const size = snap.old.bytes ? formatBytes(snap.old.bytes) : tr("正在统计…");
       const row = stRow(
-        tr("旧数据还没删：{p1}", { p1: size }),
+        oldTitle(snap.old.bytes),
         tr("原来那份还留着，以防万一。用一阵没问题就可以删掉，空间这时才真的腾出来。"),
         button(tr("删除旧数据"), () => void this.confirmPurge(snap), "danger"),
       );
