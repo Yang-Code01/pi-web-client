@@ -4,6 +4,7 @@
  * 它从不自己切换目录 —— 切换要在「没有任何东西开着状态目录」时做，那是下一个脑开机时的事（`mover.ts`）。
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { stateDir } from "../paths.ts";
@@ -26,6 +27,7 @@ import {
   resolveTarget,
   retireTarget,
   StorageError,
+  surelyGone,
 } from "./prepare.ts";
 import {
   STORAGE_GROUPS,
@@ -291,10 +293,12 @@ export class StorageManager {
       const now = placementOf(job.logical);
       return !(now.kind === "link" && samePath(now.to, job.staging)) && placementOf(job.staging).kind === "dir";
     });
-    updateRecord({ move: null });
+    // 删完才销记录：删到一半失败 / 换脑时，页面上还是「停在半路」，能再点一次放弃，或者接着复制。
+    updateRecord({ move: { ...move, phase: "copying" } });
     this.startProgress();
     const items = copies.map((job) => ({ key: job.dir, from: job.staging }));
     this.run({ cmd: "remove", items }, this.track, () => {
+      updateRecord({ move: null });
       if (move.target && !samePath(move.target, readRecord().base ?? "")) retireTarget(move.target);
     });
   }
@@ -318,11 +322,20 @@ export class StorageManager {
     if (deadLinks().length) throw new StorageError("storage_missing", "新位置现在读不到，旧数据先别删");
     // 记录是个能手改的 JSON：只删我们自己起的那种名字，写坏了也不会删错别的目录。
     const olds = record.old.filter((dir) => /^\.old-\d+$/.test(path.basename(dir)));
+    // 换过两次盘的话，旧数据可能在一块没接上的盘上：删得到的先删，删不到的留着记录。
+    const absent = olds.filter((dir) => !fs.existsSync(dir) && !surelyGone(dir));
+    if (olds.length && absent.length === olds.length)
+      throw new StorageError("storage_old_missing", `旧数据所在的盘读不到，接好再删：${absent[0]}`, { dir: absent[0] });
     this.takeSeat();
     this.startProgress();
     this.run({ cmd: "remove", items: olds.map((dir) => ({ key: path.basename(dir), from: dir })) }, this.track, () => {
-      updateRecord({ old: [] });
+      const left = olds.filter((dir) => !surelyGone(dir)); // 删的途中盘被拔了，也会走到这里
+      updateRecord({ old: left });
       this.sizedAt = 0;
+      if (left.length) {
+        const error = `旧数据所在的盘读不到，接好再删：${left[0]}`;
+        this.failure = { code: "storage_old_missing", error, params: { dir: left[0] } };
+      }
       // `<上一个位置>/bridge/.old-…`：那块盘上的都删完了，把空壳也收掉。
       for (const dir of olds)
         if (!samePath(path.dirname(path.dirname(dir)), readRecord().base ?? ""))

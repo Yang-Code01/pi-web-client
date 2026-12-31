@@ -7948,6 +7948,7 @@ export const en: Dict = {
     "{dir} still holds data from an earlier move, and copying would overwrite it. Move that data away or pick another folder",
   "bridge.err.storage_link": "Folder links do not work there: {why}",
   "bridge.err.storage_missing": "The disk holding the data cannot be read. Reconnect it first",
+  "bridge.err.storage_old_missing": "The disk holding the old data cannot be read. Reconnect it, then delete: {dir}",
   "bridge.err.storage_same": "The data is already there",
   "bridge.err.storage_pending": "Discard the unfinished move before choosing another place",
   "bridge.err.storage_busy": "The previous step is still running",

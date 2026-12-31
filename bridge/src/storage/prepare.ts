@@ -254,6 +254,12 @@ export function targetAlive(base: string): boolean {
   return fs.existsSync(path.join(base, MARKER));
 }
 
+/** 真的删掉了，而不是那块盘没接上：目录不在，但放它的地方还在。分不清就当没删。 */
+export function surelyGone(dir: string): boolean {
+  if (fs.existsSync(dir)) return false;
+  return fs.existsSync(path.dirname(dir)) || (process.platform === "win32" && fs.existsSync(path.parse(dir).root));
+}
+
 /** 数据都搬走之后，把空掉的目录和标记收掉；里面还有东西就原样留着。 */
 export function retireTarget(base: string): void {
   if (!readMarker(base)) return;

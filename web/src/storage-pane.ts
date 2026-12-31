@@ -207,7 +207,7 @@ export class StoragePane {
           title: tr("已经复制好了，还差最后一步"),
           note: tr("切换要停一下服务，一般十几秒。挑个空闲的时候再点；在这之前新产生的数据会自动补上。"),
           bad: switchFailure(snap.last),
-          buttons: [drop, button(tr("停下来切换"), () => void this.confirmSwitch(snap), "primary")],
+          buttons: [drop, button(tr("停下来切换"), () => void this.confirmSwitch(), "primary")],
         });
       case "switching":
         return this.job({
@@ -405,7 +405,16 @@ export class StoragePane {
 
   // ---------------------------------------------------------------- 确认
 
-  private async confirmSwitch(snap: StorageSnapshot): Promise<void> {
+  private async confirmSwitch(): Promise<void> {
+    // 等切换时页面不轮询，画面上的可能是很久以前的：现问一次，别对着刚跑起来的会话说「没有会话在跑」。
+    let snap: StorageSnapshot;
+    try {
+      snap = await req<StorageSnapshot>("/api/storage");
+    } catch (err) {
+      return this.say(storageError(err), true);
+    }
+    this.apply(snap);
+    if (snap.phase !== "copied") return;
     const lines = [
       snap.busy.running > 0
         ? tr("有 {p1} 个会话正在跑，这一轮会被打断；历史都在，切完接着说就行。", { p1: snap.busy.running })

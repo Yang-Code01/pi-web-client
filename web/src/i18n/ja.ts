@@ -7949,6 +7949,7 @@ export const ja: Dict = {
     "{dir} には以前移動したデータが残っています。コピーすると上書きされるため、先に退避するか、別のフォルダーを選んでください",
   "bridge.err.storage_link": "その場所ではフォルダーリンクを作れません：{why}",
   "bridge.err.storage_missing": "データのあるディスクを読み取れません。先に接続してください",
+  "bridge.err.storage_old_missing": "古いデータのあるディスクを読み取れません。接続してから削除してください：{dir}",
   "bridge.err.storage_same": "データはすでにその場所にあります",
   "bridge.err.storage_pending": "先に途中の移動を中止してから、別の場所を選んでください",
   "bridge.err.storage_busy": "前の操作がまだ終わっていません",

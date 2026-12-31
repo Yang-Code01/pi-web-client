@@ -12,9 +12,10 @@ process.env.PI_WEB_STATE = path.join(box, "unset");
 process.env.PI_PEER_STATE = path.join(box, "unset-peer");
 
 const { measureTree, placementOf, removeTree, renameHeld, syncTree } = await import("../src/storage/tree.ts");
-const { bulkPath, planJobs, strayDirs, deadLinks, writeRecord, BRIDGE_BULK, MARKER } =
+const { bulkPath, planJobs, strayDirs, deadLinks, readRecord, writeRecord, BRIDGE_BULK, MARKER } =
   await import("../src/storage/layout.ts");
 const { storageGate } = await import("../src/storage/mover.ts");
+const { StorageManager } = await import("../src/storage/manager.ts");
 const { missingText } = await import("../src/storage/missing.ts");
 const { halfDone, linkMissing, runSwitch, undoHalf, wrapUp } = await import("../src/storage/switch.ts");
 
@@ -461,6 +462,67 @@ test("索引库还躺在老位置时切换：先收进子目录，跟着一起�
   await storageGate();
   assert.equal(read(path.join(diskA, "bridge", "filesearch", "filesearch.db")), "index");
   assert.equal(fs.existsSync(path.join(home, "filesearch.db")), false);
+});
+
+const newManager = () =>
+  new StorageManager({
+    log: () => {},
+    busy: () => ({ running: 0, e2e: 0 }),
+    respawn: () => true,
+    deploying: () => false,
+  });
+async function settle(manager) {
+  for (let i = 0; i < 200; i += 1) {
+    const snap = manager.snapshot();
+    if (snap.phase !== "purging" && !snap.measuring) return snap;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("等太久");
+}
+
+test("放弃到一半脑没了：记录还在，能再放弃一次，删完才算完", async () => {
+  seed();
+  const jobs = planJobs(diskA);
+  for (const job of jobs) if (job.from) await syncTree(job.from, job.staging);
+  put(path.join(diskA, MARKER), JSON.stringify({ app: "pi-web-client", home }));
+  const state = { id: "1", target: diskA, phase: "copied", jobs, startedAt: 1, attempts: 0, aclOk: true };
+  writeRecord({ base: null, aclOk: null, move: { ...state, total: { bytes: 0, files: 0 } }, old: [], last: null });
+
+  const dying = newManager();
+  dying.cancel();
+  dying.dispose();
+  assert.equal(readRecord().move?.phase, "copying", "副本可能只剩一半，不能再说「复制好了」");
+
+  const next = newManager();
+  assert.equal((await settle(next)).phase, "interrupted");
+  next.cancel();
+  assert.equal((await settle(next)).phase, "idle");
+  next.dispose();
+  assert.equal(readRecord().move, null);
+  assert.equal(fs.existsSync(diskA), false, "副本和空壳都收掉了");
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\n");
+});
+
+test("删旧数据时有一块盘没接上：删得到的删掉，删不到的留着记录并说出来", async () => {
+  const here = path.join(home, ".old-1");
+  put(path.join(here, "ctxlog", "a"), "old");
+  const letter = [..."QRSTUVWXYZ"].find((one) => !fs.existsSync(`${one}:\\`));
+  const away = path.join(WIN ? `${letter}:\\` : path.join(diskB, "gone"), "pi-web-client", "bridge", ".old-2");
+  writeRecord({ base: null, aclOk: null, move: null, old: [here, away], last: null });
+
+  const manager = newManager();
+  manager.purge();
+  const snap = await settle(manager);
+  assert.equal(fs.existsSync(here), false);
+  assert.deepEqual(readRecord().old, [away]);
+  assert.equal(snap.failure?.code, "storage_old_missing");
+  assert.throws(() => manager.purge(), { code: "storage_old_missing" });
+
+  // 用户自己在资源管理器里删掉的：放它的地方还在，就不用再提了
+  writeRecord({ ...readRecord(), old: [here] });
+  manager.purge();
+  assert.equal((await settle(manager)).old, null);
+  manager.dispose();
 });
 
 test("用户自己用 mklink 挪走的目录，不当成「没搬过去」", () => {
