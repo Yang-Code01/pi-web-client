@@ -118,10 +118,14 @@ export class ModelSheet {
     });
   }
 
-  /** 窗还活着没有：面板模式看 paint 钩子；子层模式还要求遮罩仍在文档里（父面板被拆就算死）。 */
+  /**
+   * 窗还活着没有：面板模式看 paint 钩子；子层模式还要求遮罩仍在文档里且没在退场
+   * （retireOverlay 在 mac 主题下要 210ms 才移除节点，那段窗口里重画会打在 inert 的退场遮罩上）。
+   */
   isLive(): boolean {
     if (this.activePaint === null) return false;
-    return this.subBack === null || this.subBack.isConnected;
+    if (this.subBack === null) return true;
+    return this.subBack.isConnected && !this.subBack.classList.contains("mac-leaving");
   }
 
   /**

@@ -59,6 +59,8 @@ export class SettingsModelPick {
       clear.onclick = () => {
         setDraft("defaultProvider", null);
         setDraft("defaultModel", null);
+        // 与确认路径同一套：草稿改完就地重画，按钮文字跟着换成空态，不然看着像没清掉。
+        this.host.repaintSettings();
       };
       ctl.append(clear);
     }

@@ -4898,10 +4898,7 @@ export class App {
       kind: () => this.sheetKind,
       // dialog-geom: 转发 —— 小菜单 / alert 形弹窗的抓手由调用方决定
       overlay: (node, kind, opts) => this.overlay(node, kind, opts),
-      mountSubLayer: (back) => {
-        this.closeSubSheet();
-        this.mountSubSheet("model-pick", back);
-      },
+      mountSubLayer: (back) => this.mountSubSheet("model-pick", back),
       closeSubLayer: () => this.closeSubSheet(),
     };
   }
@@ -5151,6 +5148,8 @@ export class App {
    * 登记只此一处 —— 上下文那两个子弹窗和差分（`openDiffSheet`）都走它，别各写一份。
    */
   private mountSubSheet(kind: SubSheetKind, back: HTMLElement): void {
+    // 替换语义收在唯一登记处：新子层登记前先收掉旧的（openSubSheet 先收过一次，这里再收是幂等的）。
+    this.closeSubSheet();
     this.subSheet = back;
     this.subSheetKind = kind;
     this.subSheetEscPop = pushEscLayer({ el: back, onEsc: () => this.closeSubSheet() });
@@ -10085,7 +10084,8 @@ export class App {
         groupTotal++;
         if ((scope === "project" ? row.project : row.global) !== undefined) groupSet++;
       }
-      const line = el("label", "settings-row");
+      // 模型行的控件是 <button>（labelable）：行再用 <label> 会把字段名上的点击转发给按钮、意外弹窗，故用 div。
+      const line = el(f.kind === "model" ? "div" : "label", "settings-row");
       // #286: the compare table points back here by field key, not by DOM position.
       line.dataset.key = f.key;
       const labelEl = el("span", "settings-label");

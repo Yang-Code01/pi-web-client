@@ -6,7 +6,7 @@
  *   2. 点按钮开 .model-sheet，且只是子层 —— 设置面板原样还在（同一块 DOM，没被拆掉重搭）；
  *   3. 子层里档地位藏着、也不进「未保存」提示（设置只写 defaultProvider/defaultModel）；
  *   4. 挑别的供应商下的模型 → 「用这个模型」→ 子层收掉，设置页就地更新（dirty + 新名字）；
- *   5. 「放弃」复原；Esc 只收子层；
+ *   5. 「放弃」复原；Esc 只收子层；点字段名不弹窗（行不是 label）；「清空」就地变空态、放弃复原；
  *   6. 面板模式回归：关设置后点顶栏模型 chip，主页面那条路照旧开面板窗（档位条可见）。
  *
  * Run: npm run build:web && node probes/settings-model-pick.mjs
@@ -217,6 +217,11 @@ try {
   const firstText = (await pick.innerText()).trim();
   check(firstText.length > 0, `按钮有文字（「${firstText}」）`);
 
+  // 回归：行不是 <label> —— 点字段名/提示文字不会转发给「挑模型」按钮（否则意外弹窗）。
+  await row.locator(".settings-name").click();
+  await sleep(300);
+  check((await page.locator(".model-sheet").count()) === 0, "点字段名不弹模型窗（行不再是转发点击的 label）");
+
   // ---- 子层：开模型窗，设置面板原样还在 ----
   await pick.click();
   await until(async () => (await page.locator(".model-sheet").count()) === 1, 10000, "model sheet");
@@ -261,6 +266,21 @@ try {
   check(await settingsMarked(page), "Esc 只收子层，设置面板还是同一块 DOM");
   const afterEsc = (await pick.innerText()).trim();
   check(afterEsc === "Probe Alpha", `Esc 没动草稿（「${afterEsc}」）`);
+
+  // ---- 清空：按钮文字就地变空态（不再「看着像没清掉」），放弃后复原 ----
+  const clearBtn = row.locator(".btn.ghost", { hasText: "清空" });
+  check((await clearBtn.count()) === 1, "有值时旁边有「清空」钮");
+  await clearBtn.click();
+  await sleep(300);
+  const afterClear = (await pick.innerText()).trim();
+  check(afterClear === "挑一个模型…", `清空后按钮文字就地变空态（「${afterClear}」）`);
+  check((await clearBtn.count()) === 0, "清空后「清空」钮收起来");
+  const discard2 = page.locator(".st-dirty button", { hasText: "放弃" });
+  check((await discard2.count()) === 1, "清空后草稿脏了，有「放弃」");
+  await discard2.click();
+  await sleep(300);
+  const restored2 = (await pick.innerText()).trim();
+  check(restored2 === "Probe Alpha", `放弃后草稿复原（「${restored2}」）`);
 
   // ---- 面板模式回归：顶栏模型 chip 照旧开面板窗 ----
   // 会话要用哈希路由打开（同 chrome-sheet 探针）；open() 不关面板，设置页还在。
