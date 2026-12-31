@@ -73,6 +73,20 @@ test("超长单行整行丢弃：只说一次，后半截不当成新行漏出�
   assert.deepEqual(splitter.push(enc("aaa\nok\n")).lines, ["ok"]);
 });
 
+test("超限字节和换行在同一个 chunk 里到达，同样整行丢弃", () => {
+  const splitter = new LineSplitter(1024);
+  const whole = splitter.push(enc(`${"a".repeat(2000)}\nok\n`)).lines;
+  assert.equal(whole.length, 2);
+  assert.match(whole[0], /已丢弃整行/);
+  assert.equal(whole[1], "ok");
+  splitter.push(enc("a".repeat(600)));
+  const joined = splitter.push(enc(`${"a".repeat(600)}\nok\n`)).lines;
+  assert.equal(joined.length, 2);
+  assert.match(joined[0], /已丢弃整行/);
+  assert.equal(joined[1], "ok");
+  assert.equal(splitter.pendingBytes, 0);
+});
+
 test("带图片的事件行（几十 MB）能整行通过", () => {
   const splitter = new LineSplitter();
   const chunk = Buffer.alloc(1024 * 1024, 0x61);

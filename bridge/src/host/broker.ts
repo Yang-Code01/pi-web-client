@@ -51,7 +51,9 @@ export class LineSplitter {
       if (this.skipping) {
         this.skipping = false;
       } else {
-        lines.push(this.take(chunk.subarray(from, nl)));
+        // 换行和超限字节同一个 chunk 到达时，上限一样要算。
+        const over = this.size + (nl - from) > this.maxTail;
+        lines.push(over ? this.drop() : this.take(chunk.subarray(from, nl)));
         seqs.push(++this.n);
       }
       from = nl + 1;
@@ -61,10 +63,8 @@ export class LineSplitter {
       this.size += rest.length;
       if (this.size > this.maxTail) {
         // 整行作废并明说一嘴。只扔已攒的前半截的话，后半截会被当成新的一行漏出去。
-        this.parts = [];
-        this.size = 0;
         this.skipping = true;
-        lines.push(`[host] 单行超过 ${this.maxTail / 1024 / 1024} MiB，已丢弃整行`);
+        lines.push(this.drop());
         seqs.push(++this.n);
       } else {
         // 复制：subarray 会把整个原 chunk 吊在内存里。
@@ -72,6 +72,13 @@ export class LineSplitter {
       }
     }
     return { lines, seqs };
+  }
+
+  /** 扔掉攒着的分块，返回代替那一行发出去的提示。 */
+  private drop(): string {
+    this.parts = [];
+    this.size = 0;
+    return `[host] 单行超过 ${this.maxTail / 1024 / 1024} MiB，已丢弃整行`;
   }
 
   /** 把攒着的分块和收尾这一段拼成一行。 */
