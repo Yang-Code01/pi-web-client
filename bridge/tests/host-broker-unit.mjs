@@ -60,18 +60,41 @@ test("行尾的 CRLF 不当成内容", () => {
   );
 });
 
-test("一直没有换行的超长单行不会无限留在 tail 里", () => {
+test("超长单行整行丢弃：只说一次，后半截不当成新行漏出去", () => {
+  const splitter = new LineSplitter(1024);
+  const chunk = Buffer.alloc(600, 0x61);
+  assert.deepEqual(splitter.push(chunk).lines, []);
+  const over = splitter.push(chunk).lines;
+  assert.equal(over.length, 1);
+  assert.match(over[0], /已丢弃整行/);
+  assert.deepEqual(splitter.push(chunk).lines, []);
+  assert.equal(splitter.pendingBytes, 0, "丢弃期间不占内存");
+  // 超长行的尾巴和下一条正常行在同一个 chunk 里。
+  assert.deepEqual(splitter.push(enc("aaa\nok\n")).lines, ["ok"]);
+});
+
+test("超限字节和换行在同一个 chunk 里到达，同样整行丢弃", () => {
+  const splitter = new LineSplitter(1024);
+  const whole = splitter.push(enc(`${"a".repeat(2000)}\nok\n`)).lines;
+  assert.equal(whole.length, 2);
+  assert.match(whole[0], /已丢弃整行/);
+  assert.equal(whole[1], "ok");
+  splitter.push(enc("a".repeat(600)));
+  const joined = splitter.push(enc(`${"a".repeat(600)}\nok\n`)).lines;
+  assert.equal(joined.length, 2);
+  assert.match(joined[0], /已丢弃整行/);
+  assert.equal(joined[1], "ok");
+  assert.equal(splitter.pendingBytes, 0);
+});
+
+test("带图片的事件行（几十 MB）能整行通过", () => {
   const splitter = new LineSplitter();
   const chunk = Buffer.alloc(1024 * 1024, 0x61);
-  let lines = [];
-  // 8 MiB 是上限；第 9 MiB 时 tail 必须被丢掉，并给出一行说明。
-  for (let i = 0; i < 9; i++) lines = splitter.push(chunk).lines;
-  assert.equal(lines.length, 1, "超限时要明说，而不是静默占内存");
-  assert.match(lines[0], /超过 8 MiB 没有换行/);
-  // 丢弃之后，后面正常的一行仍然能完整解出来，不带着前面 8 MiB 的残尾。
-  const after = splitter.push(enc("ok\n"));
-  assert.deepEqual(after.lines, ["ok"]);
-  assert.ok(MAX_LINE_TAIL_BYTES <= 8 * 1024 * 1024);
+  for (let i = 0; i < 32; i++) assert.deepEqual(splitter.push(chunk).lines, []);
+  const { lines } = splitter.push(enc("\r\n"));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].length, 32 * 1024 * 1024);
+  assert.ok(MAX_LINE_TAIL_BYTES >= 128 * 1024 * 1024);
 });
 
 test("ack 之后 pending 只留未确认的", () => {
