@@ -87,8 +87,23 @@ const FAKE_MODELS = [
   { id: "fake-model", name: "Fake Model", provider: "stub" },
   { id: "fake-model-2", name: "Fake Model 2", provider: "stub" },
 ];
-let currentModel = FAKE_MODELS[0];
-let thinkingLevel = "off";
+function initialFakeModel() {
+  const argModel = argOf("--model");
+  if (!argModel) return FAKE_MODELS[0];
+  let provider = argOf("--provider");
+  let modelId = argModel;
+  if (!provider && argModel.includes("/")) {
+    const cut = argModel.indexOf("/");
+    provider = argModel.slice(0, cut);
+    modelId = argModel.slice(cut + 1);
+  }
+  provider ||= "stub";
+  const known =
+    FAKE_MODELS.find((m) => m.id === modelId && m.provider === provider) ?? FAKE_MODELS.find((m) => m.id === modelId);
+  return { id: modelId, name: known?.name ?? `Fake ${modelId}`, provider };
+}
+let currentModel = initialFakeModel();
+let thinkingLevel = argOf("--thinking") || "off";
 let sessionStats = { tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 }, cost: 0.01, contextUsage: { tokens: 1000, contextWindow: 200000, percent: 0.5 } };
 
 let running = false;
@@ -138,7 +153,7 @@ const queueUpdate = () => out({ type: "queue_update", steering: [...steering], f
 const assistant = (text, extra = {}) => ({
   role: "assistant",
   content: text ? [{ type: "text", text }] : [],
-  model: "fake-model",
+  model: currentModel.id,
   stopReason: "stop",
   usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15 },
   ...extra,
@@ -1016,6 +1031,23 @@ async function handle(cmd) {
       return ok(id, type);
     case "prompt": {
       const text = String(cmd.message ?? "");
+      // #484：假 pi 也能演「会话内通过 /model 切模型」（不经过网页的 setModel 帧），用来验证交接前 refreshState()。
+      const internalModel = /^INTERNAL_MODEL\s+(\S+)\s+(\S+)(?:\s+(\S+))?/.exec(text);
+      if (internalModel) {
+        currentModel = { id: internalModel[2], name: `Fake ${internalModel[2]}`, provider: internalModel[1] };
+        if (internalModel[3]) thinkingLevel = internalModel[3];
+      }
+      // #484：假 pi 也能演「自动交接」——收到 `FILL_CONTEXT <tokens>` 把上下文用量抬高到阈值以上，
+      // 这一轮 agent_end 后桥刷 stats 时就会自动触发交接。
+      const fillCtx = /^FILL_CONTEXT\s+(\d+)/.exec(text);
+      if (fillCtx) {
+        const tokens = Number(fillCtx[1]);
+        const win = sessionStats.contextUsage.contextWindow;
+        sessionStats = {
+          ...sessionStats,
+          contextUsage: { tokens, contextWindow: win, percent: Math.round((tokens / win) * 1000) / 10 },
+        };
+      }
       // #484：假 pi 也能演「交接」——把桥指定的绝对路径当成文档写出来（交接冒烟用）。
       // 只在 FAKE_PI_WRITE_HANDOFF=1 时生效，别的用例照旧不会碰文件。
       const handoffDoc = /交接文档写到这个绝对路径：([^\n]+)/.exec(text);

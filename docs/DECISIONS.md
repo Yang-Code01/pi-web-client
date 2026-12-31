@@ -12690,3 +12690,16 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。** 桥收到任何 `compaction_end` 都放行被扣住的消息。
 
 **为什么。** pi 的 `willRetry: true` 指超限压缩完成后重试刚才那一轮，之后不会再发第二个 `compaction_end`。旧代码把它当成“压缩还要重来”，超限自动压缩过的会话之后发的消息会一直停在“正在压缩上下文”，卡死看门狗也跟着停摆。
+
+## D661 自动 / 手动交接的新会话维持原会话当前模型与思考档位
+
+**问题。** `SessionManager.startHandoff` 建接棒会话时只把 `readLaunch(id)` 传给 `create()`，而 `state/launch/<id>.json` 只存创建会话时在高级选项里手填的启动参数：普通会话（或从终端接管的会话）没有这份文件，交接出的新会话会回落到 pi 全局默认模型；即便是带启动参数建的会话，中途切过模型后 `launch.json` 也不会更新，交接会退回旧模型。
+
+**决定。**
+- 交接前对原会话现跑一次 best-effort `refreshState()`（`get_state`，5 秒超时），同步哪怕经 `/model` 会话内命令切过的最新 `provider` / `model` / `thinkingLevel`。
+- `bridge/src/handoff.ts` 的 `planHandoffLaunch()` 把当前运行期模型拆成一次性的 `InitialModel`，在 `Session.startLive()` **未续接已有会话文件**（`sessionOpenArgs` 返回 `--session-id`）时以 `--provider` + `--model` + `--thinking` 传给 pi（拆开传避免同 id 跨 provider 或 id 自带 `/` / `:` 的歧义）；同时从接棒会话的 `launch.json` 剔除旧的 `model` / `thinking`，保留 `tools` / `extensions` / `offline` 等其余启动参数。原会话运行期模型缺失时退回原样保留 `launch`。
+
+**为什么。** 不把继承来的模型写进 `launch.json`，是因为 `startLive()` 每次续接都会重放 `launch.json`，写进去会把用户日后在接棒会话里新切的模型在休眠唤醒或 `/reload` 时覆回去；而 pi 在首次新建会话时会把 `--provider` / `--model` / `--thinking` 写入会话文件的 `model_change` / `thinking_level_change`，后续续接自然按会话文件恢复。也不采用创建后再走 `set_model` RPC，避免新 pi 冷启期间额外阻塞交接完成、首条提示词落到默认模型或冷启超时失败。
+
+**验证。** `npm run test:context`（含 `bridge/tests/handoff-model-unit.mjs` 8 条）、`node bridge/tests/handoff-model-e2e.mjs`（真编译桥 + `fake-pi`：普通会话切模型后自动交接 + `/reload` 续接不重传 `--model`、带旧 `launch.model` 会话切模型后自动交接保留非模型参数、会话内切模型经 `refreshState()` 继承）、`node bridge/tests/settings-trust.mjs`、`node bridge/tests/boot-slow-state.mjs`、`node bridge/tests/session-lifecycle.mjs`。
+

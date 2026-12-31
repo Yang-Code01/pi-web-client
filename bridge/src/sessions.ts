@@ -53,6 +53,15 @@ import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
 import { forkSharedSession } from "./peer-session-share.ts";
 import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions } from "./launch.ts";
+import {
+  initialModelArgs,
+  initialModelStatePatch,
+  planHandoffLaunch,
+  readHandoffTo,
+  writeHandoffPath,
+  writeHandoffTo,
+  type InitialModel,
+} from "./handoff.ts";
 import { lessonFile } from "./lessons.ts";
 import { webHintArgs } from "./delivery.ts";
 import { peerMcpRegistered } from "./peer-mcp.ts";
@@ -273,7 +282,11 @@ export interface AskOutcome {
 }
 
 /** pi `get_commands` 回包里我们用到的那几列。 */
-type PiCommand = { name: string; description: string; source: string };
+interface PiCommand {
+  name: string;
+  description: string;
+  source: string;
+}
 
 /** 推给页面的命令行：技能行额外带「这份 SKILL.md 在不在盘上」（#799）。 */
 type CommandRow = PiCommand & { viewable?: boolean };
@@ -742,50 +755,15 @@ function writeContextOverride(id: string, settings: ContextSettings): void {
   }
 }
 
-/** 旧会话 → 接棒会话。侧栏的「已交接」徽标与那条「已交给 …」靠它，桥重启后还在。 */
-function handoffFile(): string {
-  return statePath("handoff.json");
-}
-
-function readHandoffTo(id: string): string | null {
-  const raw = readJson<Record<string, unknown>>(handoffFile(), {});
-  const value = raw?.[id];
-  return typeof value === "string" && value ? value : null;
-}
-
-function writeHandoffTo(id: string, to: string): void {
-  try {
-    const raw = readJson<Record<string, unknown>>(handoffFile(), {});
-    raw[id] = to;
-    writeJson(handoffFile(), raw);
-  } catch {
-    /* persistence is a nicety: the in-memory state still carries it */
-  }
-}
-
-/**
- * #484: 交接文档是唯一允许在只读模式下写的文件。路径写进闸门每次工具调用都会重读的那份 allow
- * 文件里，所以只放行这一个目标，别的写入照旧拦。
- */
-function writeHandoffPath(id: string, file: string | null): void {
-  try {
-    const p = allowFile(id);
-    const data = readJson<Record<string, unknown>>(p, {});
-    const next: Record<string, unknown> = { ...(data && typeof data === "object" ? data : {}) };
-    if (file) next.handoffPath = file;
-    else delete next.handoffPath;
-    writeJson(p, next);
-  } catch {
-    /* the gate falls back to plain permissions: the handoff then fails loudly instead of writing anywhere */
-  }
-}
-
 /**
  * Sidebar names this bridge owns: `{"<sessionId>": {"name": "…", "at": 1699999999999}}`.
  * Only used when the session is not ours to rename through pi (read-only disk session) or as
  * a fallback when the pi process already died — the bridge never appends to a session file.
  */
-type NameOverride = { name: string; at: number };
+interface NameOverride {
+  name: string;
+  at: number;
+}
 
 function namesFile(): string {
   return statePath("names.json");
@@ -963,13 +941,13 @@ const SCRATCH_THINKING = "off";
  * `bootFailed`（重试会双发），而是带着这个记号留在 `bootQueue` 里，让撤回 / 退出 / 读回磁盘都还
  * 认得出它；泵走到它就停，等一个真信号（`resumeBootQueue`）再放下。
  */
-type BootEntry = {
+interface BootEntry {
   id: string;
   text: string;
   images?: { data: string; mimeType: string }[];
   behavior: "steer" | "followUp";
   unsure?: boolean;
-};
+}
 
 /** #200：失败的原因决定那句人话怎么说 —— 界面不出现 exit code 这类内部话术。 */
 type BootFailure = "boot" | "stopped" | "refused";
@@ -1217,14 +1195,22 @@ export class Session extends EventEmitter {
   private extTitle: string | null = null;
 
   private cli: string;
+  private initialModel: InitialModel | null = null;
 
   constructor(
     cli: string,
     meta: SessionFileMeta | null,
-    opts: { id?: string; name?: string; identity?: SessionIdentity; hidden?: boolean } = {},
+    opts: {
+      id?: string;
+      name?: string;
+      identity?: SessionIdentity;
+      hidden?: boolean;
+      initialModel?: InitialModel;
+    } = {},
   ) {
     super();
     this.cli = cli;
+    this.initialModel = opts.initialModel ?? null;
     const id = opts.id ?? meta?.id ?? "";
     const ident = opts.identity;
     const onDiskName = preferredName(id, meta?.name ?? null, meta?.nameAt ?? null);
@@ -1254,6 +1240,7 @@ export class Session extends EventEmitter {
       ...(ident?.scratch ? { scratch: true } : {}),
       ...(opts.hidden ? { hidden: true } : {}),
       ...(meta?.firstUserText ? { preview: meta.firstUserText } : {}),
+      ...initialModelStatePatch(opts.initialModel),
     };
     const launch = id ? describeLaunch(readLaunch(id)) : "";
     if (launch) this.state.launch = launch;
@@ -1678,7 +1665,10 @@ export class Session extends EventEmitter {
     // `PI_WEB_PLAN_HINT` / `PI_WEB_E2E_HINT`），关一个只关它自己。顺序是「用户手填 → 工作区教训 → 这几段」：事实在前、规矩在后。
     args.push(...webHintArgs(e2eMcpInfo().registered, peerMcpRegistered()));
     this.state.launch = describeLaunch(launch) || undefined;
-    args.push(...sessionOpenArgs(opts.resume, this.state.file, id));
+    const openArgs = sessionOpenArgs(opts.resume, this.state.file, id);
+    // 交接的初始模型只在首次新建（未续接已有会话文件）时传给 pi；落盘后按会话文件恢复，不覆写用户后续切过的模型。
+    if (openArgs[0] !== "--session") args.push(...initialModelArgs(this.initialModel));
+    args.push(...openArgs);
     // 随手问 (#86): pi writes into its own throwaway session dir, outside the root that every
     // listing scans — that is what makes "no record" a fact rather than a filtered display.
     if (this.state.scratch) args.push("--session-dir", scratchSessionsDir());
@@ -1849,8 +1839,20 @@ export class Session extends EventEmitter {
         if (this.rpc === rpc) this.absorbState(st, opts);
         return;
       } catch (err: any) {
-        if (!/^timeout after/.test(String(err?.message ?? ""))) return;
+        if (!String(err?.message ?? "").startsWith("timeout after")) return;
       }
+    }
+  }
+
+  /** 现问一次 pi 的最新状态（交接前防止 /model 之类会话内命令改过模型而桥缓存还没同步）。 */
+  async refreshState(): Promise<void> {
+    const rpc = this.rpc;
+    if (!rpc?.alive) return;
+    try {
+      const st = await rpc.request<unknown>("get_state", {}, 5_000);
+      if (this.rpc === rpc) this.absorbState(st, { touch: false });
+    } catch {
+      /* best effort: keep last known state */
     }
   }
 
@@ -2093,7 +2095,7 @@ export class Session extends EventEmitter {
         this.toolClock.end(String(ev.toolCallId ?? ""));
         const at = this.items.findIndex((it) => it.kind === "tool" && it.toolCallId === String(ev.toolCallId));
         const seen = at >= 0 ? (this.items[at] as ToolItem) : undefined;
-        const resultDetails = (ev.result as any)?.details;
+        const resultDetails = ev.result?.details;
         this.plan = planFromToolResult(
           this.plan,
           ev.toolName ?? seen?.name,
@@ -2107,7 +2109,7 @@ export class Session extends EventEmitter {
         // D172: `args` 里是模型写的那份原文（pi-subagents 落盘时把 task 打成 [prompt redacted]）。
         this.bgRuns.noteToolEnd(
           String(ev.toolName ?? ""),
-          (ev.result as any)?.details,
+          ev.result?.details,
           contentText(ev.result),
           seen?.args,
           String(ev.toolCallId ?? ""),
@@ -2539,7 +2541,7 @@ export class Session extends EventEmitter {
     } catch (err) {
       const said = String((err as Error)?.message ?? err);
       // 帧已经写进管道，pi 却没回执：这条可能已经在它队列里。重发就是两条，所以不在这里重发。
-      if (/^timeout after /.test(said)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
+      if (said.startsWith("timeout after ")) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
       if (!/already processing/i.test(said) || message.streamingBehavior) throw err;
       return await this.retryAsSteer(rpc, message, userId, text, behavior);
     }
@@ -2575,7 +2577,7 @@ export class Session extends EventEmitter {
       const why = String((again as Error)?.message ?? again);
       // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
       // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
-      if (/^timeout after /.test(why)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
+      if (why.startsWith("timeout after ")) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
       this.unqueueUser(userId);
       // 极少见：重发时 pi 又说还在跑。别把第二句英文丢给人。
       if (/already processing/i.test(why))
@@ -2729,7 +2731,7 @@ export class Session extends EventEmitter {
     while (this.bootQueue.length && rpc === this.rpc && rpc.alive) {
       // 命运未卜的那条压在队首（见下面的 `PromptUnconfirmed`）：后面几条这时送出去就是从它前头插队。
       if (this.bootQueue[0].unsure) return;
-      const next = this.bootQueue.shift() as BootEntry;
+      const next = this.bootQueue.shift()!;
       const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, next.text) };
       if (this.state.running) message.streamingBehavior = next.behavior === "followUp" ? "followUp" : "steer";
       if (next.images?.length)
@@ -3447,7 +3449,7 @@ export class Session extends EventEmitter {
   }
 
   async setThinking(level: string): Promise<void> {
-    await this.rpc?.request("set_thinking_level", { level } as any);
+    await this.rpc?.request("set_thinking_level", { level });
     this.setState({ thinkingLevel: level });
   }
 
@@ -4100,7 +4102,7 @@ export class SessionManager extends EventEmitter {
     cwd: string,
     name?: string,
     launch: LaunchOptions = {},
-    opts: { scratch?: boolean } = {},
+    opts: { scratch?: boolean; initialModel?: InitialModel } = {},
   ): Promise<Session> {
     let isDir = false;
     try {
@@ -4111,7 +4113,7 @@ export class SessionManager extends EventEmitter {
     if (!isDir) throw new Error(`工作目录不存在：${cwd}`);
     const id = crypto.randomUUID();
     writeLaunch(id, launch);
-    const session = new Session(this.cli, null, { id, name });
+    const session = new Session(this.cli, null, { id, name, initialModel: opts.initialModel });
     session.state.cwd = cwd;
     // Before startLive: the spawn reads these (--session-dir, and the gate's allow file).
     if (opts.scratch) {
@@ -4527,7 +4529,7 @@ export class SessionManager extends EventEmitter {
     const layers = await this.readContextSettings(scope === "project" ? cwd : null);
     const draft: ContextSettings = { ...(scope === "project" ? layers.project : layers.global) };
     const percent = (value: unknown): number | null =>
-      value === null || value === undefined ? null : parsePercent(value as any);
+      value === null || value === undefined ? null : parsePercent(value);
     if ("web.autoCompactPercent" in patch) {
       const value = percent(patch["web.autoCompactPercent"]);
       if (value === null) delete draft.autoCompactPercent;
@@ -4706,7 +4708,7 @@ export class SessionManager extends EventEmitter {
         why = `上下文到了自动交接线${percent}${window}`;
       }
       // 只读/需确认下唯一放行的写入：这一个文档。
-      writeHandoffPath(id, doc);
+      writeHandoffPath(allowFile(id), doc);
       emitPhase("writing");
       await session.prompt(
         `/skill:handoff 把当前会话的交接文档写到这个绝对路径：${doc}\n` +
@@ -4717,7 +4719,11 @@ export class SessionManager extends EventEmitter {
       const ready = await this.waitForDoc(session, doc, 5 * 60_000);
       if (!ready) throw new Error("5 分钟内没等到交接文档；这个会话还能继续用，什么也没改。");
       emitPhase("forking");
-      const next = await this.create(session.state.cwd, `${session.state.name ?? "会话"}（接棒）`, readLaunch(id));
+      await session.refreshState();
+      const inherited = planHandoffLaunch(readLaunch(id), session.state);
+      const next = await this.create(session.state.cwd, `${session.state.name ?? "会话"}（接棒）`, inherited.launch, {
+        initialModel: inherited.initialModel,
+      });
       created = next;
       const permission = readPermissionFile(id);
       if (permission) {
@@ -4769,7 +4775,7 @@ export class SessionManager extends EventEmitter {
     } finally {
       this.handoffs.delete(id);
       session.handoffPending = false;
-      writeHandoffPath(id, null);
+      writeHandoffPath(allowFile(id), null);
       this.emit("ws", { type: "context.policy", sessionId: id, policy: await this.contextPolicyFor(id) });
     }
   }
