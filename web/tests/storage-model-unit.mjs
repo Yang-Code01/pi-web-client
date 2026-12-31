@@ -24,6 +24,7 @@ const progress = (over = {}) => ({
   ...over,
 });
 const snap = (over = {}) => ({
+  now: 1,
   phase: "idle",
   home: "C:\\s",
   base: null,
@@ -87,7 +88,7 @@ test("盘符", () => {
 
 test("只有进度数字变了不整块重画（不然按钮的悬停会一直闪）；别的变了要重画", () => {
   const a = snap({ phase: "copying", progress: progress({ bytes: 1 }) });
-  assert.equal(shapeOf(a), shapeOf({ ...a, progress: progress({ bytes: 50 }), free: 999 }));
+  assert.equal(shapeOf(a), shapeOf({ ...a, progress: progress({ bytes: 50 }), free: 999, now: 2 }));
   assert.notEqual(shapeOf(a), shapeOf({ ...a, phase: "copied" }));
   assert.notEqual(shapeOf(a), shapeOf({ ...a, stray: ["ctxlog"] }));
   assert.notEqual(shapeOf(snap()), shapeOf(snap({ old: { bytes: 5, paths: ["x"] } })));

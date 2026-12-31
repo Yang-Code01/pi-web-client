@@ -92,12 +92,25 @@ export async function measureTree(dir: string): Promise<TreeSize> {
 
 // ---------------------------------------------------------------- 增量复制
 
+/**
+ * 联机复制时，离上次修改不到这么久的文件不算复制好。
+ *
+ * Windows 的修改时间按时钟节拍走，同一拍里再写一次，时间一点不变（本机实测一半的概率）：大小也没变的话，
+ * 停机那一遍就认不出它改过。
+ */
+const FRESH_MS = 2_000;
+
 /** 大小一样、修改时间差不到 1 毫秒 = 同一份。差不到 1 毫秒是给 `utimes` 的浮点误差留的，不是给粗精度文件系统的。 */
 function sameFile(a: fs.Stats, b: fs.Stats): boolean {
   return a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 1;
 }
 
-async function copyChunked(src: string, dst: string, size: number, onBytes?: (n: number) => void): Promise<void> {
+async function copyChunked(
+  src: string,
+  dst: string,
+  { size, mode }: fs.Stats,
+  onBytes?: (n: number) => void,
+): Promise<void> {
   const from = await fsp.open(src, "r");
   try {
     const to = await fsp.open(dst, "w");
@@ -115,6 +128,8 @@ async function copyChunked(src: string, dst: string, size: number, onBytes?: (n:
         // 复制途中文件变大了，多出来的不计进度（总数是开始时定的）。
         onBytes?.(Math.max(0, Math.min(done, size) - Math.min(done - bytesRead, size)));
       }
+      // `copyFile` 会带上权限，自己分块写的要补：不然大的可执行文件搬过去就跑不起来了。
+      if (process.platform !== "win32") await to.chmod(mode & 0o777);
     } finally {
       await to.close();
     }
@@ -129,9 +144,10 @@ async function copyChunked(src: string, dst: string, size: number, onBytes?: (n:
  * 顺序是刻意的：联机复制时源文件可能正被改。用复制之后的时间戳，就会把「内容是半旧半新、时间却是最新」的
  * 副本当成同一份，停机那一遍就不再补它了。
  */
-async function copyFile(src: string, dst: string, st: fs.Stats, onBytes?: (n: number) => void): Promise<void> {
+async function copyFile(src: string, dst: string, st: fs.Stats, hooks: SyncHooks): Promise<void> {
+  const { onBytes } = hooks;
   const run = async (): Promise<void> => {
-    if (st.size >= CHUNKED_FROM) await copyChunked(src, dst, st.size, onBytes);
+    if (st.size >= CHUNKED_FROM) await copyChunked(src, dst, st, onBytes);
     else await fsp.copyFile(src, dst);
   };
   try {
@@ -143,7 +159,21 @@ async function copyFile(src: string, dst: string, st: fs.Stats, onBytes?: (n: nu
     await run();
   }
   if (st.size < CHUNKED_FROM) onBytes?.(st.size);
-  await fsp.utimes(dst, st.atimeMs / 1000, st.mtimeMs / 1000);
+  // 刚被写过的：时间写成 1970，停机那一遍必定重新复制它。
+  const fresh = hooks.lenient && Date.now() - st.mtimeMs < FRESH_MS;
+  await fsp.utimes(dst, st.atimeMs / 1000, fresh ? 0 : st.mtimeMs / 1000);
+}
+
+/**
+ * 这个链接该按哪种重建（只有 Windows 分种类）。
+ *
+ * 能用目录链接（junction）就用它：不要管理员或开发者模式。但它只能指向目录、只能写绝对路径，指向文件的和
+ * 写相对路径的只好照原样建符号链接；没有权限就报错，那个目录会留在原处，不会搬过去一个打不开的链接。
+ */
+async function linkType(src: string, target: string): Promise<"file" | "dir" | "junction"> {
+  const st = await fsp.stat(src).catch(() => null);
+  if (st?.isFile()) return "file";
+  return path.isAbsolute(target) ? "junction" : "dir";
 }
 
 /** 目录里的链接照原样重建（目标字符串不改）：指向状态目录里面的那些，切换后经目录链接仍然走得通。 */
@@ -152,8 +182,7 @@ async function copyLink(src: string, dst: string): Promise<void> {
   const now = await fsp.readlink(dst).catch(() => null);
   if (now === target) return;
   await removeTree(dst);
-  // Windows 上建文件 / 目录符号链接要管理员或开发者模式，目录链接（junction）不用。
-  await fsp.symlink(target, dst, "junction");
+  await fsp.symlink(target, dst, await linkType(src, target));
 }
 
 /**
@@ -171,7 +200,7 @@ export async function syncTree(src: string, dst: string, hooks: SyncHooks = {}):
       if (known && !known.isFile()) await removeTree(to);
       const old = known?.isFile() ? await fsp.lstat(to).catch(() => null) : null;
       if (old && sameFile(st, old)) hooks.onBytes?.(st.size);
-      else await copyFile(from, to, st, hooks.onBytes);
+      else await copyFile(from, to, st, hooks);
     } catch (err) {
       forgive(err);
     }

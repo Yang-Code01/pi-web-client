@@ -5,14 +5,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { freePort } from "../../tools/free-port.mjs";
 
 const box = fs.mkdtempSync(path.join(os.tmpdir(), "pwc-storage-"));
 process.env.PI_WEB_STATE = path.join(box, "unset");
 process.env.PI_PEER_STATE = path.join(box, "unset-peer");
 
-const { measureTree, placementOf, removeTree, syncTree } = await import("../src/storage/tree.ts");
+const { measureTree, placementOf, removeTree, renameHeld, syncTree } = await import("../src/storage/tree.ts");
 const { bulkPath, planJobs, strayDirs, deadLinks, writeRecord, BRIDGE_BULK, MARKER } =
   await import("../src/storage/layout.ts");
+const { storageGate } = await import("../src/storage/mover.ts");
 const { missingText } = await import("../src/storage/missing.ts");
 const { halfDone, linkMissing, runSwitch, undoHalf, wrapUp } = await import("../src/storage/switch.ts");
 
@@ -106,6 +108,19 @@ test("复制途中被改的文件（大小不变），停机那一遍会重新�
   assert.ok(fs.readFileSync(db).equals(fs.readFileSync(path.join(dst, "db"))), "停机那一遍必须补上");
 });
 
+test("同一个时钟节拍里又被改了一次：大小和时间都没变，停机那一遍也要补上", async () => {
+  const src = path.join(home, "a");
+  const dst = path.join(diskA, "a");
+  const file = path.join(src, "f");
+  put(file, "111");
+  const { atime, mtime } = fs.statSync(file);
+  await syncTree(src, dst, { lenient: true });
+  fs.writeFileSync(file, "222");
+  fs.utimesSync(file, atime, mtime);
+  await syncTree(src, dst);
+  assert.equal(read(path.join(dst, "f")), "222");
+});
+
 test("只读文件能复制、能再盖一次、能删（git 的对象文件就是只读的）", async () => {
   const src = path.join(home, "market");
   const dst = path.join(diskA, "market");
@@ -155,6 +170,34 @@ test("目录里的链接照原样重建，统计与删除都不进链接", async
 
   await removeTree(path.join(dst, "python", "cpython-3.12"));
   assert.equal(read(path.join(real, "python.exe")), "exe", "删链接不能动到那一头");
+});
+
+test("大文件搬过去还带着执行位", { skip: WIN && "Windows 没有执行位" }, async () => {
+  const src = path.join(home, "runtimes");
+  const dst = path.join(diskA, "runtimes");
+  fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, "node"), Buffer.alloc(33 * 1024 * 1024, 1));
+  fs.chmodSync(path.join(src, "node"), 0o755);
+  await syncTree(src, dst);
+  assert.equal(fs.statSync(path.join(dst, "node")).mode & 0o777, 0o755);
+});
+
+test("指向文件的链接、写相对路径的目录链接，重建后都打得开", async (t) => {
+  const src = path.join(home, "market");
+  put(path.join(src, "real", "a.txt"), "a");
+  try {
+    fs.symlinkSync(path.join("real", "a.txt"), path.join(src, "file-link"), "file");
+    fs.symlinkSync("real", path.join(src, "dir-link"), "dir");
+  } catch (err) {
+    if (err.code === "EPERM") return t.skip("这台机器没有建符号链接的权限");
+    throw err;
+  }
+  const staging = path.join(diskA, "staging");
+  await syncTree(src, staging);
+  const dst = path.join(diskA, "market");
+  fs.renameSync(staging, dst); // 搬回默认位置就是这样改名过来的：写死绝对路径的会断
+  assert.equal(read(path.join(dst, "file-link")), "a");
+  assert.equal(read(path.join(dst, "dir-link", "a.txt")), "a");
 });
 
 // ---------------------------------------------------------------- 切换
@@ -391,7 +434,7 @@ test("断电时原位的旧链接正好是断的：不能当成「盘没接上�
 
 test("断在半路、新位置那块盘又掉了：退回原样，照常用", async () => {
   const jobs = await cutHalfway(diskB);
-  fs.renameSync(diskB, `${diskB}-unplugged`);
+  await renameHeld(diskB, `${diskB}-unplugged`, 5_000);
   await undoHalf(jobs, diskB, "2", 300);
   assert.equal(read(path.join(home, "notes", "items", "n1", "body.html")), "<p>hi</p>");
   assert.deepEqual(deadLinks(), []);
@@ -399,9 +442,25 @@ test("断在半路、新位置那块盘又掉了：退回原样，照常用", as
 
 test("盘真的没接上：切换到一半也照样说", async () => {
   await cutHalfway(null);
-  fs.renameSync(diskA, `${diskA}-unplugged`);
+  await renameHeld(diskA, `${diskA}-unplugged`, 5_000); // 杀软可能正扫着
   assert.match(missingText(), /读不到/);
   assert.ok(missingText().includes(diskA));
+});
+
+test("索引库还躺在老位置时切换：先收进子目录，跟着一起搬走", async () => {
+  seed();
+  put(path.join(home, "filesearch.db"), "index"); // 热部署那次上一个脑开着它，没挪成
+  const jobs = planJobs(diskA);
+  assert.equal(jobs.find((one) => one.dir === "filesearch").from, null);
+  put(path.join(diskA, MARKER), "{}");
+  const state = { id: "1", target: diskA, phase: "switching", jobs, startedAt: 1, attempts: 0, aclOk: true };
+  writeRecord({ base: null, aclOk: null, move: { ...state, total: { bytes: 0, files: 0 } }, old: [], last: null });
+  delete process.env.PI_HOST_LINK; // 没有壳：搬完接着往下走，不退出进程
+  process.env.PI_WEB_PORT = String(await freePort());
+  process.env.PI_WEB_HOST = "127.0.0.1";
+  await storageGate();
+  assert.equal(read(path.join(diskA, "bridge", "filesearch", "filesearch.db")), "index");
+  assert.equal(fs.existsSync(path.join(home, "filesearch.db")), false);
 });
 
 test("用户自己用 mklink 挪走的目录，不当成「没搬过去」", () => {
@@ -415,7 +474,7 @@ test("数据盘没挂上：认得出是哪些链接断了", async () => {
   seed();
   await move(diskA, "1");
   assert.deepEqual(deadLinks(), []);
-  fs.renameSync(diskA, `${diskA}-unplugged`);
+  await renameHeld(diskA, `${diskA}-unplugged`, 5_000); // 杀软可能正扫着
   const dead = deadLinks();
   assert.ok(dead.length >= Object.keys(BRIDGE_BULK).length);
   assert.ok(dead.every((one) => one.to.startsWith(diskA)));

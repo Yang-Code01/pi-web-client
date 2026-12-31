@@ -277,7 +277,7 @@ export class StoragePane {
       return;
     }
     const parts = [`${percent}%`, `${formatBytes(Math.min(p.bytes, p.totalBytes))} / ${formatBytes(p.totalBytes)}`];
-    const left = leftText(secondsLeft(p, Date.now()));
+    const left = leftText(secondsLeft(p, snap.now));
     if (left) parts.push(left);
     live.meta.textContent = parts.join(" · ");
   }
@@ -389,13 +389,16 @@ export class StoragePane {
   }
 
   private async begin(dir: string): Promise<void> {
-    if (!dir) return;
+    if (!dir || this.sending) return;
+    this.sending = true;
     try {
       const snap = await post<StorageSnapshot>("start", dir);
       this.chooser = null;
       this.apply(snap);
     } catch (err) {
       this.say(storageError(err), true);
+    } finally {
+      this.sending = false;
     }
     void this.refresh();
   }

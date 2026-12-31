@@ -16,6 +16,7 @@ import { BUILD_ID } from "../build-id.ts";
 import { json } from "../http-io.ts";
 import { stateDir } from "../paths.ts";
 import { deadLinks, readRecord, storageRoots, strayDirs, updateRecord, writeRecord, type MoveState } from "./layout.ts";
+import { fileIndexDb } from "./index-db.ts";
 import { missingText } from "./missing.ts";
 import { moverPage } from "./mover-page.ts";
 import { freeBytes, targetAlive } from "./prepare.ts";
@@ -47,7 +48,12 @@ export async function storageGate(): Promise<void> {
     process.exit(1);
   }
   const move = readRecord().move;
-  if (move?.phase === "switching") await runMover(move);
+  if (move?.phase === "switching") {
+    // 索引库可能还在老位置（热部署那次上一个脑开着它，没挪成）。现在没人开着，先收进子目录再搬；
+    // 等 `filesearch` 换成指向别的盘的链接，跨盘就改不了名，它会一直留在原来的盘上。
+    fileIndexDb();
+    await runMover(move);
+  }
   const base = readRecord().base;
   if (!base) return;
   const made = linkMissing(base);
@@ -112,6 +118,7 @@ async function stopChildren(link: BrainLink): Promise<void> {
 function moverSnapshot(move: MoveState, progress: StorageProgress): StorageSnapshot {
   const record = readRecord();
   return {
+    now: Date.now(),
     phase: "switching",
     home: stateDir(),
     base: record.base,

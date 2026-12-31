@@ -112,6 +112,7 @@ export class StorageManager {
         }
       : null;
     return {
+      now: Date.now(),
       phase: this.phase(record),
       home: stateDir(),
       base: record.base,
@@ -294,7 +295,7 @@ export class StorageManager {
     this.startProgress();
     const items = copies.map((job) => ({ key: job.dir, from: job.staging }));
     this.run({ cmd: "remove", items }, this.track, () => {
-      if (move.target && move.target !== readRecord().base) retireTarget(move.target);
+      if (move.target && !samePath(move.target, readRecord().base ?? "")) retireTarget(move.target);
     });
   }
 

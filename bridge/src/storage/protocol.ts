@@ -58,6 +58,8 @@ export interface StorageResult {
 }
 
 export interface StorageSnapshot {
+  /** 桥这边的现在。算用时要拿它减 `startedAt`：手机的时钟和桥不一定一致。 */
+  now: number;
   phase: StoragePhase;
   /** 桥的状态目录：设置与口令永远在这，也是大块数据的默认位置。 */
   home: string;

@@ -10,7 +10,7 @@ export function percentOf(progress: StorageProgress | null): number | null {
 }
 
 /**
- * 大约还要几秒；太早说不准就回 `null`。
+ * 大约还要几秒；太早说不准就回 `null`。`now` 要用快照里桥给的那个，不能用浏览器自己的时钟。
  *
  * 字节和文件数两条进度取慢的那条：几 GB 的索引库一下就过去了，拖时间的是后面那几万个小文件，
  * 只看字节会一路报「马上就好」。
