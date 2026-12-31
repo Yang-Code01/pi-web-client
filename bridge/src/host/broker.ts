@@ -17,15 +17,22 @@ export interface Line {
 /** 单条会话的未确认缓冲上限（字节）。超过就放弃这一轮的跨代重放，界面明说。 */
 export const MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 
-/** 一直没有换行的半行最多留这么多。超过就丢弃，否则超长单行能把壳的内存拖爆。 */
-export const MAX_LINE_TAIL_BYTES = 8 * 1024 * 1024;
+/**
+ * 单行上限。pi 的一个事件就是一行 JSON，`turn_end` / `agent_end` 把读过的图片整批带上，
+ * 几十 MB 是正常输出（实测单张 base64 就有 4 MB），上限只用来挡住永远不换行的失控输出。
+ */
+export const MAX_LINE_TAIL_BYTES = 128 * 1024 * 1024;
 
 /**
  * 字节流 → 行。只在拿到完整的 `\n` 之后解码，所以任意切法都不会把多字节字符切开。
  * 行尾的 `\r` 不进入内容（pi 的输出是 LF，但日志/转发层可能带 CRLF）。
  */
 export class LineSplitter {
-  private tail: Buffer = Buffer.alloc(0);
+  /** 还没等到换行的分块。攒着不拼，行成型时才 concat 一次：大行逐块重拼是二次方级拷贝。 */
+  private parts: Buffer[] = [];
+  private size = 0;
+  /** 当前这一行已经超限：直到下一个换行为止的字节全部扔掉。 */
+  private skipping = false;
   private n = 0;
 
   /** `maxTail`：半行最多攒多少字节。控制通道要比子进程输出放得宽，见 control.ts。 */
@@ -35,28 +42,45 @@ export class LineSplitter {
   }
 
   push(chunk: Buffer): { lines: string[]; seqs: number[] } {
-    const buf = this.tail.length ? Buffer.concat([this.tail, chunk]) : chunk;
     const lines: string[] = [];
     const seqs: number[] = [];
-    let start = 0;
+    let from = 0;
     for (;;) {
-      const nl = buf.indexOf(0x0a, start);
+      const nl = chunk.indexOf(0x0a, from);
       if (nl < 0) break;
-      let end = nl;
-      if (end > start && buf[end - 1] === 0x0d) end--;
-      lines.push(buf.toString("utf8", start, end));
-      seqs.push(++this.n);
-      start = nl + 1;
+      if (this.skipping) {
+        this.skipping = false;
+      } else {
+        lines.push(this.take(chunk.subarray(from, nl)));
+        seqs.push(++this.n);
+      }
+      from = nl + 1;
     }
-    this.tail = start < buf.length ? Buffer.from(buf.subarray(start)) : Buffer.alloc(0);
-    if (this.tail.length > this.maxTail) {
-      // 没有换行的单行输出不设上限的话，tail 会跟着子进程无限长，而且每次 push 都
-      // Buffer.concat 一遍 —— 内存与拷贝都是二次方级。这里丢掉残行并明说一嘴。
-      this.tail = Buffer.alloc(0);
-      lines.push(`[host] 单行超过 ${this.maxTail / 1024 / 1024} MiB 没有换行，已丢弃这段尾部`);
-      seqs.push(++this.n);
+    if (from < chunk.length && !this.skipping) {
+      const rest = chunk.subarray(from);
+      this.size += rest.length;
+      if (this.size > this.maxTail) {
+        // 整行作废并明说一嘴。只扔已攒的前半截的话，后半截会被当成新的一行漏出去。
+        this.parts = [];
+        this.size = 0;
+        this.skipping = true;
+        lines.push(`[host] 单行超过 ${this.maxTail / 1024 / 1024} MiB，已丢弃整行`);
+        seqs.push(++this.n);
+      } else {
+        // 复制：subarray 会把整个原 chunk 吊在内存里。
+        this.parts.push(Buffer.from(rest));
+      }
     }
     return { lines, seqs };
+  }
+
+  /** 把攒着的分块和收尾这一段拼成一行。 */
+  private take(end: Buffer): string {
+    const buf = this.parts.length ? Buffer.concat([...this.parts, end]) : end;
+    this.parts = [];
+    this.size = 0;
+    const len = buf.length && buf[buf.length - 1] === 0x0d ? buf.length - 1 : buf.length;
+    return buf.toString("utf8", 0, len);
   }
 
   /** 已经发出过的最后一条行的 seq。 */
@@ -66,7 +90,7 @@ export class LineSplitter {
 
   /** 还没等到换行的半个行（含被切碎的多字节残片）。 */
   get pendingBytes(): number {
-    return this.tail.length;
+    return this.size;
   }
 }
 
