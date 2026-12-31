@@ -377,6 +377,31 @@ test("再换一块盘：逻辑路径还是老样子，链接直接指过去，�
   assert.deepEqual(out.old.sort(), [path.join(diskA, "bridge", ".old-2"), path.join(diskA, "peer", ".old-2")].sort());
 });
 
+test("切换途中原来那块盘掉线：没搬完的不能拿旧副本冒充搬成了，已搬的旧数据照样登记", async () => {
+  seed();
+  await move(diskA, "1");
+  const jobs = planJobs(diskB);
+  for (const job of jobs) if (job.from) await syncTree(job.from, job.staging); // 联机复制
+  fs.appendFileSync(path.join(home, "ctxlog", "ab", "one.jsonl"), "late\n"); // 之后又写了东西
+  await runSwitch(
+    jobs.filter((one) => one.dir === "notes"),
+    diskB,
+    "2",
+    { heldMs: 300 },
+  );
+  await renameHeld(diskA, `${diskA}-unplugged`, 5_000);
+
+  const out = await runSwitch(jobs, diskB, "2", { heldMs: 300 });
+  assert.ok(out.stuck.some((one) => one.dir === "ctxlog"));
+  assert.equal(placementOf(path.join(home, "ctxlog")).to, bulkPath(diskA, "bridge", "ctxlog"), "还指着原来那块盘");
+  assert.deepEqual(out.old, [path.join(diskA, "bridge", ".old-2")]);
+
+  await renameHeld(`${diskA}-unplugged`, diskA, 5_000);
+  const again = await move(diskB, "3");
+  assert.deepEqual(again.stuck, []);
+  assert.equal(read(path.join(home, "ctxlog", "ab", "one.jsonl")), "1\nlate\n");
+});
+
 test("搬回默认位置：变回真目录，不留链接和暂存目录", async () => {
   seed();
   await move(diskA, "1");

@@ -88,6 +88,9 @@ async function switchOne(job: MoveJob, target: string | null, id: string, hooks:
       const old = oldDirOf(job, id);
       fs.mkdirSync(old, { recursive: true });
       await renameHeld(src, path.join(old, job.dir), heldMs);
+    } else if (job.from) {
+      // 列计划时还在、现在读不到：那块盘掉线了，不是「本来就没有」。拿联机复制的那份顶上，之后的改动就悄悄丢了。
+      throw Object.assign(new Error(`原来的位置读不到：${src}`), { code: "ENOENT" });
     } else fs.mkdirSync(job.staging, { recursive: true });
   }
   try {
@@ -135,7 +138,7 @@ export async function runSwitch(
   }
   const olds = oldDirs(jobs, id);
   for (const dir of olds) await dropIfEmpty(dir); // 没搬成的只留下一个空壳，别当旧数据报给人看
-  out.old = olds.filter((dir) => fs.existsSync(dir));
+  out.old = keptOlds(jobs, target, id);
   if (!target) for (const root of storageRoots()) await dropIfEmpty(path.join(root.home, ".incoming"));
   return out;
 }
@@ -152,8 +155,14 @@ export async function wrapUp(
   hooks: SwitchHooks = {},
 ): Promise<SwitchOutcome> {
   const { stuck } = await runSwitch(halfDone(jobs, target, id), target, id, hooks);
-  const old = oldDirs(jobs, id).filter((dir) => fs.existsSync(dir));
+  const old = keptOlds(jobs, target, id);
   return { moved: jobs.filter((job) => settled(job, target)).length, stuck, old };
+}
+
+/** 真有旧数据的那几处。搬完之后那块盘才掉线的也算：现在看不见，不等于没有。 */
+function keptOlds(jobs: MoveJob[], target: string | null, id: string): string[] {
+  const done = new Set(jobs.filter((job) => job.from && settled(job, target)).map((job) => oldDirOf(job, id)));
+  return oldDirs(jobs, id).filter((dir) => done.has(dir) || fs.existsSync(dir));
 }
 
 /** 链接已经换成指向新位置，新位置却读不到了。 */
