@@ -12645,3 +12645,15 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 
 为什么：用户要打开就能看到所有技能。
 
+
+## D657 自定义供应商刷新从上游 `/models` 同步 `models.json`（2026-12-31）
+
+**问题。** 「全部模型 → 刷新 {provider}」对非 `copilot` / `github-copilot` 供应商只是重跑 `fetchModels` 重读 `models.json`（界面写「重读配置与扩展发现」）；而 `wb2_mac` / `wb2api` 这类自定义 / 本地供应商的模型清单是手写或历史导入的静态列表，上游 `/v1/models` 更新后刷新永远回报「已是最新」，新模型进不了网页目录。
+
+**决定**（用户确认：所有自定义供应商都同步；以上游为准、保留已有字段）。
+- `models.json` 里带 `baseUrl` 的供应商（`wb2_mac`、`wb2api`、`sensenova-platform`、`runcrate` 等）点刷新时 `GET {baseUrl}/models`（`Authorization: Bearer` 用 `$ENV` / `${ENV}` 解析，`!command` 拒绝执行），按上游列表重写该 provider 的 `models`：上游新增的加入、上游已没有的删除、已有条目原样保留（名称、`thinkingLevelMap`、`compat` 等自定义字段不动）；新增条目由上游元数据（`name` / `credits` / `context_length` / `max_output_tokens` / `supports_images` / `supports_reasoning` / `only_reasoning` / `reasoning_supported_efforts`）生成 `name`（有 `credits` 拼 `（x0.xx）`）、`reasoning`、`input`、`contextWindow`、`maxTokens`、`cost`、`thinkingLevelMap`，缺失字段按同家族（`stripModelVersions` 同键）已有模型模板继承；条目不写模型级 `api`，沿用 provider 级配置。
+- 写回走 `writeModelsWithBackup`（`models.json.bak`）+ `syncWatch()`；变更时重载并广播 `catalog`、回带 `added` / `removed` / `count`；无变更不重写、不碰 `.bak`，回 `upToDate: true`。
+- 上游失败（连不上 / 非 2xx / 非 `{ data: [...] }` / 空列表）、缺环境变量或 `!command` 密钥严格中止：报错且不改 `models.json` 与 `.bak`。不在 `models.json` 的供应商（内置）仍走原「重读配置与扩展发现」；`copilot` 与 `github-copilot` 策略不变。
+- 代码：纯逻辑（拉取 / 解析 / 合并 / 密钥解析）拆到 `bridge/src/provider-sync.ts`，`bridge/src/model-refresh.ts` 的 `runCustomProviderSync` 负责读文件、写回与重载；前端来源提示文案改为「自定义从上游 /models 同步 · 其它重读配置」（三语）。
+
+**验证。** `node --experimental-strip-types bridge/tests/model-refresh-unit.mjs`（新增自定义同步、已有字段保留、上游新增/移除、无变更幂等、上游失败与密钥安全中止）；真机预演 wb2_mac：+9 / -3（20 → 26）。
