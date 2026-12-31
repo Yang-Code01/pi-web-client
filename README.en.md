@@ -75,6 +75,7 @@ Each area has its own page: where the entry is, how it works, what it costs. The
 - **[Skills and plugins](docs/features/skills-and-plugins.md)** — skill store, plugin market, MCP market and what you already have; install / disable / remove in one place. Read-only over the public tunnel.
 - **[Settings and pi](docs/features/settings-and-pi.md)** — settings, project trust, login, extensions, upgrading pi, appearance and the three-language UI.
 - **[Machine management](docs/features/sysmanage.md)** — overview, network and DNS, ports and services, timesheet, and launching RMS. LAN and loopback only.
+- **[Storage location](docs/features/storage-location.md)** — data lives on the system disk by default; check usage in settings and move it to another disk or back. Copying runs while you work, switching stops the service for some seconds, and you decide when the old copy is deleted.
 - **[Hot deploy](docs/features/hotdeploy.md)** — swap this bridge for a build of some branch; progress and failure reasons are on the panel. Pressing it tells you how many live sessions it will cut.
 - **[Mail](docs/features/mail.md)** — multiple accounts, paging by message time. The AI `mail_*` tools are not mounted by default; mention mail and they appear.
 - **[Notes](docs/features/notes.md)** — the ladybird in the top bar: bugs / changes / ideas / chores, with archive and trash as two independent axes; export as Markdown or hand to the agent.

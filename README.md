@@ -83,6 +83,7 @@ npm start     # tsc 编译 bridge + 打包 peer 与 web/dist，再起桥（约 2
 - **[弹窗缩放动效](docs/features/dialog-motion.md)** —— 开关在「设置 → 外观 → 工作区」（**默认开**）：窗口、确认框与内网通弹窗从触发按钮缩放展开、关闭缩回原按钮；抽屉与灯箱保留专属动画，支持减少动态效果。
 - **[设置与 pi](docs/features/settings-and-pi.md)** —— 设置、项目信任、登录、扩展、更新 pi、外观与三语界面。
 - **[本机管理](docs/features/sysmanage.md)** —— 概况、网络与 DNS、上下班、考勤、订餐，以及拉起 RMS。只有本机与局域网能用。
+- **[存储位置](docs/features/storage-location.md)** —— 数据默认在 C 盘；在设置里看占用、整批搬到别的盘或搬回来。复制时照常用，切换停十几秒，旧数据由你点删除。
 - **[SSH](docs/features/ssh.md)** —— 顶栏可点亮的 SSH 对话框：服务器清单、主机仪表盘与原始命令输出区、远程文件与在线编辑、三台 AI 服务器的实时监视。**主机密钥不校验**，只有本机与局域网能用；AI 工具默认关闭。
 - **[热部署](docs/features/hotdeploy.md)** —— 把这条桥换成某条分支上的构建，进度与失败原因都在面板上。按下去就写明会切断几个正在跑的会话。
 - **[邮箱](docs/features/mail.md)** —— 多账号收发、按邮件时间翻页。AI 的 `mail_*` 工具默认不挂，提到邮件才挂上。

@@ -89,6 +89,8 @@
     "test:scratch:ui": "node bridge/tests/scratch-ui.mjs",
     "test:scratch-shot": "npm run build:bridge && node --experimental-strip-types --test bridge/tests/scratch-shot-unit.mjs bridge/tests/scratch-shot-property.mjs bridge/tests/scratch-shot-coordinator-unit.mjs && node bridge/tests/scratch-shot.mjs",
     "test:auto-open": "npm run build:bridge && npm run build:web && node --experimental-strip-types --test bridge/tests/auto-open-config-unit.mjs bridge/tests/auto-open-coordinator-unit.mjs bridge/tests/presence-local-unit.mjs bridge/tests/auto-open-focus-unit.mjs && node bridge/tests/auto-open.mjs && node bridge/tests/auto-open-ui.mjs",
+    "test:storage": "npm run build:bridge && npm run build:peer && node --experimental-strip-types --test bridge/tests/storage-switch-unit.mjs bridge/tests/storage-layout-unit.mjs && node bridge/tests/storage-move-e2e.mjs",
+    "probe:storage": "node probes/storage-location.mjs",
     "probe:scratch-shot:win": "node --experimental-strip-types probes/scratch-shot-win.mjs",
     "probe:scratch-shot:picker": "node --experimental-strip-types probes/scratch-shot-picker.mjs",
     "test:pillbar": "node --experimental-strip-types web/tests/pillbar-unit.mjs",

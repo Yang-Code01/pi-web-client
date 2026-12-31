@@ -8961,10 +8961,10 @@ export class App {
       wipe();
       return;
     }
-    // 热部署不在「设置」页签里，它是外观面板的「连接与设置 → 工具」；D451 的公告卡就落在这里。
-    if (tab === "tools") {
+    // 热部署与存储位置不在「设置」页签里，在外观面板的「连接与设置」；D451 的公告卡就落在这里。
+    if (tab === "tools" || tab === "storage") {
       this.display.open();
-      this.display.setDisplayTab("conn", "tools", false);
+      this.display.setDisplayTab("conn", tab, false);
       wipe();
       return;
     }
