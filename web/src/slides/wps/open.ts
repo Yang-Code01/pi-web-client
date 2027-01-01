@@ -38,20 +38,25 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
   const { pages } = (await start.json()) as { pages: number };
   const slides: Deck["slides"] = [];
   const cx = 12192000;
+  // 各页字节互不依赖，并行拉（桥端 rasterPage 是纯缓存读取、无先后序）；第 1 页定画幅高
+  const bufs = await Promise.all(
+    Array.from({ length: pages }, (_, i) => i + 1).map(async (i) => {
+      const res = await fetch(`/api/slides/raster?token=${encodeURIComponent(info.token)}&page=${i}`);
+      if (!res.ok) throw new Error(tr("第 {p1} 页栅格取不到：{p2}", { p1: i, p2: res.status }));
+      return new Uint8Array(await res.arrayBuffer());
+    }),
+  );
   let cy = 6858000;
-  for (let i = 1; i <= pages; i++) {
-    const res = await fetch(`/api/slides/raster?token=${encodeURIComponent(info.token)}&page=${i}`);
-    if (!res.ok) throw new Error(tr("第 {p1} 页栅格取不到：{p2}", { p1: i, p2: res.status }));
-    const blob = new Uint8Array(await res.arrayBuffer());
-    if (i === 1) {
-      const bmp = await createImageBitmap(new Blob([blob]));
-      cy = Math.round((cx * bmp.height) / bmp.width);
-      bmp.close();
-    }
+  if (bufs[0]) {
+    const bmp = await createImageBitmap(new Blob([bufs[0]]));
+    cy = Math.round((cx * bmp.height) / bmp.width);
+    bmp.close();
+  }
+  for (const [i, blob] of bufs.entries()) {
     const shape: Shape = {
       kind: "pic",
-      id: i,
-      name: `page-${i}`,
+      id: i + 1,
+      name: `page-${i + 1}`,
       xfrm: { x: 0, y: 0, w: cx, h: cy },
       blob,
     };
@@ -66,22 +71,36 @@ let openGen = 0;
 
 /** 加载浮层：栅格转换最长达 120 秒，没提示界面毫无反应，用户会以为没点上。 */
 let loadOv: HTMLElement | null = null;
+let loadTimer: ReturnType<typeof setTimeout> | null = null;
+function clearLoadTimer(): void {
+  if (loadTimer !== null) {
+    clearTimeout(loadTimer);
+    loadTimer = null;
+  }
+}
 function hideLoad(): void {
+  // 未触发的定时器也要取消：先点慢速 .ppt、400ms 内又点秒开的 .pptx 时，
+  // 旧定时器仍会挂出胶囊盖在新放映上（直到旧栅格请求结束，最长约 120s）
+  clearLoadTimer();
   loadOv?.remove();
   loadOv = null;
 }
 function showLoad(): () => void {
   // 400ms 内就绪就不挂：秒开的 deck 不让胶囊一闪而过，也不留不可见挡点击层
+  clearLoadTimer();
   let ov: HTMLElement | null = null;
   const timer = setTimeout(() => {
+    loadTimer = null;
     ov = document.createElement("div");
     ov.className = "wps-load";
     ov.textContent = tr("正在准备放映…");
     document.body.append(ov);
     loadOv = ov;
   }, 400);
+  loadTimer = timer;
   return () => {
-    clearTimeout(timer);
+    // 只清自己的定时器：旧请求的 dismiss 不能误杀新请求刚挂的
+    if (loadTimer === timer) clearLoadTimer();
     ov?.remove();
     if (loadOv === ov) loadOv = null;
   };

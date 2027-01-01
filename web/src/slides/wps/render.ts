@@ -234,7 +234,10 @@ function drawRuns(
   ptPx: number,
   bulletW: number,
 ): number {
-  const szPt = para.runs[0]?.sz ?? 18;
+  // 行高按段内最大字号算：只取第一个 run 的话，同段后面有更大字号时会与上下行重叠
+  let szMax = 0;
+  for (const r of para.runs) szMax = Math.max(szMax, r.sz ?? 0);
+  const szPt = szMax || 18;
   const lineH = szPt * ptPx * 1.2;
   const ascent = szPt * ptPx * 0.8;
   const lines = splitLines(ctx, deck, para, maxW, ptPx);
@@ -452,6 +455,10 @@ function flattenChild(c: Shape, a: Aff): Shape {
     y: Math.min(y1, y2),
     w: Math.abs(a.sx) * x.w,
     h: Math.abs(a.sy) * x.h,
+    // 组的镜像要 XOR 进子形状自己的 flip：否则翻转组里的箭头/三角/图片朝向不变。
+    // 文字不受影响：drawSp 的文字层本来就不跟 flip 镜像（PPT/WPS 行为）
+    flipH: a.sx < 0 ? !x.flipH : x.flipH,
+    flipV: a.sy < 0 ? !x.flipV : x.flipV,
     chX: undefined,
     chY: undefined,
     chW: undefined,

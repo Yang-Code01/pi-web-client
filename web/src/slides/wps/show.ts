@@ -158,13 +158,15 @@ function menuItems(st: ShowState): MenuItem[] {
 
 /** 子菜单 fixed 定位 + 视口钳位：靠右/靠下右键时不超出屏幕（主菜单钳位管不到子菜单）。 */
 function placeSub(sub: HTMLElement, row: HTMLElement): void {
+  // 子菜单 absolute 在行内（.wps-menu-item 是 position:relative，即它的包含块）：
+  // 视口算好坐标后减行 rect 换算（行无边框，border 盒即参照系）
   const r = row.getBoundingClientRect();
   const mw = sub.offsetWidth || 180;
   const mh = sub.offsetHeight || 200;
   const left = r.right + mw > window.innerWidth - 8 ? Math.max(8, r.left - mw) : r.right;
   const top = Math.min(Math.max(8, r.top - 6), Math.max(8, window.innerHeight - mh - 8));
-  sub.style.left = `${left}px`;
-  sub.style.top = `${top}px`;
+  sub.style.left = `${left - r.left}px`;
+  sub.style.top = `${top - r.top}px`;
 }
 
 function buildRow(
@@ -387,9 +389,9 @@ function buildShowDom(dialogMode: boolean, name: string): ShowDom {
     tools.className = "wps-dlg-tools";
     tools.append(present, entry, revealBtn, systemBtn, closeBtn);
     head.append(tools);
-    root.append(head, row, menu);
+    root.append(head, row);
   } else {
-    root.append(row, menu, entry);
+    root.append(row, entry);
   }
   // 全屏档隐藏标题栏，浮条两颗委托标题栏同动作钮（钮本身还在）
   presBtn.addEventListener("click", () => entry.click());
@@ -505,6 +507,9 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   const root = dom.root;
   const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, thumbs } = dom;
   document.body.append(root);
+  // 右键菜单挂 body、不进 root：浮窗形态 root 有 backdrop-filter（成了 fixed 后代的包含块）
+  // 和 overflow:hidden，菜单进 root 会按浮窗偏移错位、还被裁掉；子菜单是 absolute 跟菜单走
+  document.body.append(menu);
   if (dialogMode) focusShow(root);
   let pres: { destroy(): void } | null = null;
   const { st, key } = createState(
@@ -643,6 +648,7 @@ function createState(
       document.removeEventListener("pointerdown", onDocDown, true);
       window.removeEventListener("keydown", keyFn, true);
       window.removeEventListener("resize", st.fit);
+      menu.remove();
       root.remove();
       onExit();
     },

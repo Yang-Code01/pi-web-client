@@ -109,7 +109,7 @@
 }
 
 .wps-menu-sub {
-  position: fixed; /* 位置由 placeSub 按视口钳位写入 */
+  position: absolute; /* 相对主菜单定位（菜单 fixed、自成包含块）；placeSub 按视口算好再换算写入 */
   z-index: 4200;
   min-width: 180px;
   max-height: 70vh;
@@ -443,15 +443,6 @@
 .wps-load {
   animation: wps-cap-in 160ms var(--mac-ease, ease) both;
 }
-
-/* harness 页不加载 mac.css，这里自己兜住减少动效 */
-@media (prefers-reduced-motion: reduce) {
-  .wps-show.wps-dlg,
-  .wps-load,
-  .wps-fail {
-    animation: none;
-  }
-}
 .wps-load {
   position: fixed;
   left: 50%;
@@ -592,4 +583,14 @@
 .wps-show-thumb.cur {
   border-color: var(--accent, #4c8dff);
   box-shadow: var(--mac-shadow-glow, 0 1px 4px transparent);
+}
+
+/* harness 页不加载 mac.css，这里自己兜住减少动效；放文件尾：
+   同优先级下后面的规则赢，放前面会被 .wps-fail 的 animation 盖掉 */
+@media (prefers-reduced-motion: reduce) {
+  .wps-show.wps-dlg,
+  .wps-load,
+  .wps-fail {
+    animation: none;
+  }
 }

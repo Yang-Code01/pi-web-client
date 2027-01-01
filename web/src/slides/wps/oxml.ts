@@ -172,8 +172,10 @@ function relsOf(zip: Map<string, Uint8Array>, part: string): Map<string, string>
 /** 占位符几何继承：slide 里的占位符常常不自带 a:xfrm（默认版式的标题/正文就是），
  *  不继承版式/母版就得到 0×0 框，文字被钳成竖排堆角落。 */
 interface PhBox {
-  type: string;
-  idx: string;
+  /** 原始属性值：未写就是 null。slide 侧也常省略 type/idx，两侧都 null 才按 type 匹配得上；
+   *  记默认值（"obj"/"0"）反而永远匹配不上。 */
+  type: string | null;
+  idx: string | null;
   x: Xfrm;
 }
 
@@ -184,7 +186,7 @@ function phBoxesOfDoc(doc: Document): PhBox[] {
     if (!ph) continue;
     const spPr = Array.from(sp.children).find((el) => el.localName === "spPr") ?? null;
     if (!spPr?.getElementsByTagNameNS(A, "xfrm").length) continue;
-    out.push({ type: ph.getAttribute("type") ?? "obj", idx: ph.getAttribute("idx") ?? "0", x: xfrmOf(spPr) });
+    out.push({ type: ph.getAttribute("type"), idx: ph.getAttribute("idx"), x: xfrmOf(spPr) });
   }
   return out;
 }
@@ -194,9 +196,10 @@ function inheritPh(boxes: PhBox[], ph: Element): Xfrm | undefined {
   const idx = ph.getAttribute("idx") ?? "0";
   // 与字号继承同套 ctrTitle→title、subTitle→body 族映射：版式没 xfrm 回落到母版时才匹配得到
   const fam = type === null ? "body" : (PH_FAM[type] ?? type);
+  // 先按 idx 相等匹配（两侧都写或都不写 type 时 null===null 也算相等），再按「版式未写 idx」的 type/fam 兜底
   const hit =
-    boxes.find((b) => b.idx !== undefined && b.idx === idx && (b.type === type || b.type === fam)) ??
-    boxes.find((b) => b.idx === undefined && (b.type === type || b.type === fam));
+    boxes.find((b) => b.idx === idx && (b.type === type || b.type === fam)) ??
+    boxes.find((b) => b.idx === null && (b.type === type || b.type === fam));
   return hit?.x;
 }
 

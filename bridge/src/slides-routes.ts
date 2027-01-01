@@ -129,7 +129,13 @@ async function rasterGet({ res, url, deps }: Ctx): Promise<boolean> {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
   });
-  fs.createReadStream(file).pipe(res);
+  const stream = fs.createReadStream(file);
+  // stat 之后文件可能被 pruneRasterCache 删掉或被占用：不挂 error 时异常落全局兜底，
+  // 已发 200 + content-length 的响应不会关，浏览器 fetch 挂住
+  stream.on("error", () => {
+    if (!res.writableEnded && !res.destroyed) res.destroy();
+  });
+  stream.pipe(res);
   return true;
 }
 
