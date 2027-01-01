@@ -64,6 +64,9 @@ interface ShowState {
   cur: number;
   closed: boolean;
   veilKind: "black" | "white" | null;
+  /** dialog 形态只认焦点/最近点击在浮窗内的按键；fullscreen 整体接管键盘。 */
+  dialog: boolean;
+  pointerIn: () => boolean;
   fit: () => void;
   goto: (i: number, t?: Trans) => void;
   next: () => void;
@@ -238,8 +241,16 @@ const KEY_ACTIONS: [string[], (st: ShowState) => void][] = [
   [["w", "W", ","], (st) => st.veilToggle("white")],
 ];
 
+/** dialog 浮窗非模态：焦点或最近一次点击在浮窗外时，按键归应用，放映不吞。 */
+function keyAllowed(st: ShowState): boolean {
+  if (!st.dialog) return true;
+  const ae = document.activeElement;
+  return (ae !== null && st.root.contains(ae)) || st.pointerIn();
+}
+
 function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   if (st.closed) return;
+  if (!keyAllowed(st)) return;
   // 浮窗是非模态的：修饰键（Ctrl+N/P/W 等）与应用输入框里的按键不归放映管，不能吞。
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (
@@ -417,7 +428,7 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, thumbs } = dom;
   document.body.append(root);
   let wheelAt = 0;
-  const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit);
+  const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit, dialogMode);
   const centerDialog = dialogMode ? wireDialogChrome(root, () => st.fit()) : () => undefined;
   thumbBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -503,8 +514,14 @@ function createState(
   deck: Deck,
   cache: RenderCache,
   onExit: () => void,
+  dialog: boolean,
 ): { st: ShowState; key: (ev: KeyboardEvent) => void } {
   const animBox: { id: number | null } = { id: null };
+  let pointerIn = false;
+  const onDocDown = (ev: MouseEvent) => {
+    pointerIn = root.contains(ev.target as Node);
+  };
+  document.addEventListener("mousedown", onDocDown, true);
   const st: ShowState = {
     deck,
     cache,
@@ -515,6 +532,8 @@ function createState(
     cur: 0,
     closed: false,
     veilKind: null,
+    dialog,
+    pointerIn: () => pointerIn,
     fit: () => {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(2, Math.round(canvas.clientWidth * dpr));
@@ -543,6 +562,7 @@ function createState(
       if (st.closed) return;
       st.closed = true;
       if (animBox.id) cancelAnimationFrame(animBox.id);
+      document.removeEventListener("mousedown", onDocDown, true);
       window.removeEventListener("keydown", keyFn, true);
       window.removeEventListener("resize", st.fit);
       root.remove();
@@ -570,22 +590,31 @@ function transitionTo(
   const g = st.canvas.getContext("2d")!;
   const W = st.canvas.width;
   const H = st.canvas.height;
+  const off = document.createElement("canvas");
+  off.width = W;
+  off.height = H;
+  const og = off.getContext("2d")!;
   const step = (now: number) => {
     if (st.closed) return;
     const k = Math.min(1, (now - t0) / dur);
     drawSlide(g, st.deck, from, W, H, st.cache);
-    g.save();
     if (t?.type === "push") {
+      g.save();
       // OOXML dir = 当前页被推走的方向：l 新页从右进 / u 从下进；缺省 l
       const dir = t.dir ?? "l";
       const dx = dir === "l" ? W * (1 - k) : dir === "r" ? -W * (1 - k) : 0;
       const dy = dir === "u" ? H * (1 - k) : dir === "d" ? -H * (1 - k) : 0;
       g.translate(dx, dy);
+      drawSlide(g, st.deck, next, W, H, st.cache);
+      g.restore();
     } else {
+      // fade：新页先完整画到离屏画布再整体按 alpha 叠；drawSlide 逐层半透明叠会闪灰
+      drawSlide(og, st.deck, next, W, H, st.cache);
+      g.save();
       g.globalAlpha = k;
+      g.drawImage(off, 0, 0);
+      g.restore();
     }
-    drawSlide(g, st.deck, next, W, H, st.cache);
-    g.restore();
     if (k < 1) box.id = requestAnimationFrame(step);
     else {
       box.id = null;

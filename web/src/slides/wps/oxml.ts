@@ -234,9 +234,8 @@ function gfXfrm(el: Element): Xfrm {
 
 /** 表格：gridCol 宽 + 每行高 + 每格文本/填充；gridSpan 累加宽，rowSpan 不支持（差异记清单）。 */
 function parseTbl(child: Element): Shape | null {
-  const gf = child
-    .getElementsByTagNameNS(P, "graphicData")[0]
-    ?.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/main", "tbl")[0];
+  // graphicData 在 drawingml 命名空间（<a:graphic><a:graphicData>）；presentationml 的在真实 pptx 里不存在
+  const gf = child.getElementsByTagNameNS(A, "graphicData")[0]?.getElementsByTagNameNS(A, "tbl")[0];
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
   if (!gf) return null;
   const cols = Array.from(gf.getElementsByTagNameNS(A, "gridCol")).map((c) => Number(c.getAttribute("w") ?? 0));

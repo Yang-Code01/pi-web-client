@@ -90,9 +90,9 @@ def tbl_shape(sid, x, y, colws, rows):
     return (f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{sid}" name="tbl{sid}"/>'
             '<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
             f'<p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{sum(colws)}" cy="{sum(r[0] for r in rows)}"/></p:xfrm>'
-            '<p:graphic><p:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
+            '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
             f'<a:tbl><a:tblPr/><a:tblGrid>{grid}</a:tblGrid>{trs}</a:tbl>'
-            '</p:graphicData></p:graphic></p:graphicFrame>')
+            '</a:graphicData></a:graphic></p:graphicFrame>')
 
 def deck(path, cx, cy, slides, image=None):
     n = len(slides)

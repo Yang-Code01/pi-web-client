@@ -5,7 +5,7 @@
  * junction 连回去的）。浏览器原生有 DecompressionStream('deflate-raw')，OOXML 包里的条目
  * 要么 stored（method 0）要么 deflate（method 8），手写中央目录 + local header 只要百来行。
  *
- * 只支持 ZIP64 以外的常规包（pptx 实际不会超 4GB 条目偏移；真遇到返回 null 让上层报错）。
+ * 只支持 ZIP64 以外的常规包（pptx 实际不会超 4GB 条目偏移；真遇到偏移失效，解析自然抛错，不做特判）。
  */
 
 const SIG_EOCD = 0x06054b50;

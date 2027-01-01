@@ -54,9 +54,9 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
   return { cx, cy, slides, theme: { colors: new Map(), majorFont: "", minorFont: "" } };
 }
 
-/** 同一文件去重：重复打开先关旧浮层再开新的（叠层会各挂一份 window keydown，一次按键翻所有放映）。 */
+/** 同一时刻只允许一份放映：开新的先关所有旧层；token 护「取字节期间又点了别的/又点同一份」的竞态，最后一次点击赢。 */
 const activeShows = new Map<string, ShowHandle>();
-const pendingShows = new Map<string, Promise<ShowHandle>>();
+let openGen = 0;
 
 export function openWpsShowFor(
   info: PreviewInfo,
@@ -64,29 +64,16 @@ export function openWpsShowFor(
   actions?: { reveal?: () => void; openSystem?: () => void },
 ): Promise<ShowHandle> {
   const key = info.abs || info.token;
-  const inflight = pendingShows.get(key);
-  if (inflight) return inflight;
-  const p = openShow(key, info, onExit, actions);
-  pendingShows.set(key, p);
-  // 清理挂平：派生 Promise 不能跟 reject 且无人接（unhandledRejection）
-  p.then(
-    () => pendingShows.delete(key),
-    () => pendingShows.delete(key),
-  );
-  return p;
+  return openShow(key, ++openGen, info, onExit, actions);
 }
-
-/** 同一时刻只允许一份放映：开新的先关所有旧层（跨文件叠层会各挂一份 window 捕获 keydown，
- *  一次按键翻两份、Esc 全关）；代际护住「取字节期间又开了另一份」的竞态。 */
-let openGen = 0;
 
 async function openShow(
   key: string,
+  token: number,
   info: PreviewInfo,
   onExit: () => void,
   actions?: { reveal?: () => void; openSystem?: () => void },
 ): Promise<ShowHandle> {
-  const gen = ++openGen;
   for (const h of activeShows.values()) h.close();
   activeShows.clear();
   const deck = /\.ppt$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
@@ -112,7 +99,7 @@ async function openShow(
       },
     },
   );
-  if (gen !== openGen) {
+  if (token !== openGen) {
     handle.close(); // 更新的一次打开请求已接管，这份即退
     return handle;
   }
