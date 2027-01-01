@@ -294,8 +294,14 @@ function paraOf(p: Element, rels: Map<string, string>, zip: Map<string, Uint8Arr
       if (c.localName === "r") {
         const r = runOf(c, rels, zip);
         if (r) runs.push(r);
-      } else if (c.localName === "hyperlink" || c.localName === "smartTag" || c.localName === "ins") {
-        // 超链接/智能标记/修订插入里的 run 同路收（P1 不做修订追踪）
+      } else if (
+        c.localName === "hyperlink" ||
+        c.localName === "smartTag" ||
+        c.localName === "ins" ||
+        c.localName === "sdt" ||
+        c.localName === "sdtContent"
+      ) {
+        // 超链接/智能标记/修订插入/run 级 sdt 里的 run 同路收（P1 不做修订追踪）；sdt 走 sdtContent 一层
         collect(c);
       }
     }
@@ -420,6 +426,36 @@ function numberingOf(zip: Map<string, Uint8Array>): WordDoc["numbering"] {
   return { nums, abstracts };
 }
 
+/** ST_ThemeColor 别名 → clrScheme 本地名（Word 两种命名都写；text1=dk1、background1=lt1 等）。 */
+const THEME_ALIASES: Record<string, string> = {
+  text1: "dk1",
+  background1: "lt1",
+  text2: "dk2",
+  background2: "lt2",
+  dark1: "dk1",
+  light1: "lt1",
+  dark2: "dk2",
+  light2: "lt2",
+  hyperlink: "hlink",
+  followedHyperlink: "folHlink",
+};
+
+/** clrScheme 子元素色值：val/lastClr 是无命名空间属性，plain getAttribute 才拿得到（getAttributeNS(A,…) 永远 null）。 */
+function clrOf(c: Element): string | undefined {
+  const srgb = child(c, A, "srgbClr");
+  if (srgb) return srgb.getAttribute("val") ?? undefined;
+  const sys = child(c, A, "sysClr");
+  return sys?.getAttribute("lastClr") ?? undefined;
+}
+
+/** 补 ST_ThemeColor 别名键，渲染层两种命名都查得到。 */
+function expandThemeAliases(colors: Map<string, string>): void {
+  for (const [alias, canon] of Object.entries(THEME_ALIASES)) {
+    const v = colors.get(canon);
+    if (v && !colors.has(alias)) colors.set(alias, v);
+  }
+}
+
 function themeOf(zip: Map<string, Uint8Array>): { colors: Map<string, string>; major: string; minor: string } {
   const colors = new Map<string, string>();
   let major = "";
@@ -431,11 +467,10 @@ function themeOf(zip: Map<string, Uint8Array>): { colors: Map<string, string>; m
   const scheme = doc.getElementsByTagNameNS(A, "clrScheme")[0];
   if (scheme) {
     for (const c of Array.from(scheme.children)) {
-      const srgb = child(c, A, "srgbClr");
-      const sys = child(c, A, "sysClr");
-      const v = srgb ? attr(srgb, A, "val") : sys ? attr(sys, A, "lastClr") : undefined;
+      const v = clrOf(c);
       if (v) colors.set(c.localName, v);
     }
+    expandThemeAliases(colors);
   }
   const fs = doc.getElementsByTagNameNS(A, "fontScheme")[0];
   major = child(child(fs, A, "majorFont"), A, "latin")?.getAttribute("typeface") ?? "";

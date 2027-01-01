@@ -32,15 +32,18 @@ $before = @(Get-Process -Name wps -ErrorAction SilentlyContinue | ForEach-Object
 $w = New-Object -ComObject KWPS.Application
 # 把激活出来的新 wps.exe pid 写进 pidfile：COM server 的父进程是 svchost、不在 powershell 进程树里，
 # 桥端超时 kill 不到它，只能按 pid 精确杀（别误伤用户开着的 WPS）
+Start-Sleep -Milliseconds 300
 $new = @(Get-Process -Name wps -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) | Where-Object { $before -notcontains $_ }
 if ($new -and $env:WORDCONV_PIDFILE) { Set-Content -Path $env:WORDCONV_PIDFILE -Value ($new -join ",") }
+# 只有本次激活真起了新 wps 进程才 Quit；附着到用户已开实例时只释放 COM 引用，别关用户窗口
+$own = @($new).Count -gt 0
 $w.Visible = $false
 try {
   $d = $w.Documents.Open($env:WORDCONV_SRC, $false, $true)
   $d.SaveAs2($env:WORDCONV_OUT, 16)
   $d.Close(0)
 } finally {
-  $w.Quit()
+  if ($own) { $w.Quit() }
   [System.Runtime.Interopservices.Marshal]::ReleaseComObject($w) | Out-Null
 }
 `;

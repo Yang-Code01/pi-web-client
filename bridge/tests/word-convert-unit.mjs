@@ -32,7 +32,7 @@ test(
 
 test(
   "ensureWordDocx：老格式 .doc 走 COM 转出非空 docx，二次调用命中缓存",
-  { skip: !findKwpsConvert() || !fs.existsSync(LEGACY) || !fs.existsSync(FIXTURE) },
+  { skip: !findKwpsConvert() || !fs.existsSync(LEGACY) },
   async () => {
     const mtime = fs.statSync(LEGACY).mtimeMs;
     const out = await ensureWordDocx(LEGACY, mtime);
