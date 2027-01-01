@@ -53,7 +53,11 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
   return { cx, cy, slides, theme: { colors: new Map(), majorFont: "", minorFont: "" } };
 }
 
-export async function openWpsShowFor(info: PreviewInfo, onExit: () => void): Promise<ShowHandle> {
+export async function openWpsShowFor(
+  info: PreviewInfo,
+  onExit: () => void,
+  actions?: { reveal?: () => void; openSystem?: () => void },
+): Promise<ShowHandle> {
   const deck = /\.ppt$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
   const cache: RenderCache = { images: new Map() };
   await primeImages(cache, deck);
@@ -68,6 +72,8 @@ export async function openWpsShowFor(info: PreviewInfo, onExit: () => void): Pro
     },
     {
       name: info.name,
+      onReveal: actions?.reveal,
+      onOpenSystem: actions?.openSystem,
       presenter: (host) => {
         presenter?.destroy();
         presenter = openPresenter(host);

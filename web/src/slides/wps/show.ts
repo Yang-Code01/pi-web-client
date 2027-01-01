@@ -8,6 +8,7 @@
  */
 import type { Deck } from "./oxml.ts";
 import { drawSlide, type RenderCache } from "./render.ts";
+import { clampNum, dragFloat } from "../../floatwin.ts";
 import { tr } from "../../i18n/index.ts";
 import "./wps.css";
 
@@ -37,6 +38,9 @@ export interface PresenterHost {
 
 export interface ShowOpts {
   presenter?: (host: PresenterHost) => void;
+  /** dialog 标题栏右两颗：在文件管理器中显示 / 使用默认程序打开。 */
+  onReveal?: () => void;
+  onOpenSystem?: () => void;
   /** 容器形态：默认 dialog（浮窗查看），fullscreen 为全屏接管。 */
   mode?: "dialog" | "fullscreen";
   /** dialog 标题栏显示的文件名。 */
@@ -242,12 +246,30 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   }
 }
 
-export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
-  const dialogMode = opts.mode !== "fullscreen";
+interface ShowDom {
+  root: HTMLElement;
+  canvas: HTMLCanvasElement;
+  menu: HTMLElement;
+  veil: HTMLElement;
+  entry: HTMLElement;
+  present: HTMLElement;
+  closeBtn: HTMLElement;
+  revealBtn: HTMLElement;
+  systemBtn: HTMLElement;
+}
+
+function hbtn(text: string): HTMLElement {
+  const b = document.createElement("button");
+  b.className = "wps-pres-hbtn";
+  b.textContent = text;
+  return b;
+}
+
+function buildShowDom(dialogMode: boolean, name: string): ShowDom {
   const root = document.createElement("div");
   root.className = dialogMode ? "wps-show wps-dlg" : "wps-show";
   root.setAttribute("role", "dialog");
-  root.setAttribute("aria-label", opts.name ?? tr("演示文稿"));
+  root.setAttribute("aria-label", name);
   const body = document.createElement("div");
   body.className = "wps-show-body";
   const canvas = document.createElement("canvas");
@@ -261,35 +283,108 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   const entry = document.createElement("button");
   entry.className = "wps-pres-entry";
   entry.textContent = tr("演讲者视图");
-  const present = document.createElement("button");
-  present.className = "wps-pres-hbtn";
-  present.textContent = tr("放映");
-  const closeBtn = document.createElement("button");
-  closeBtn.className = "wps-pres-hbtn";
-  closeBtn.textContent = tr("关闭");
+  const present = hbtn(tr("放映"));
+  const closeBtn = hbtn(tr("关闭"));
+  const revealBtn = hbtn(tr("在文件管理器中显示"));
+  const systemBtn = hbtn(tr("使用默认程序打开"));
   if (dialogMode) {
     const head = document.createElement("div");
     head.className = "wps-dlg-head";
-    const name = document.createElement("span");
-    name.className = "wps-dlg-name";
-    name.textContent = opts.name ?? tr("演示文稿");
-    head.append(name, present, entry, closeBtn);
+    const nameEl = document.createElement("span");
+    nameEl.className = "wps-dlg-name";
+    nameEl.textContent = name;
+    head.append(nameEl, present, entry, revealBtn, systemBtn, closeBtn);
     root.append(head, body, menu);
   } else {
     root.append(body, menu, entry);
   }
-  document.body.append(root);
+  return { root, canvas, menu, veil, entry, present, closeBtn, revealBtn, systemBtn };
+}
 
+/** dialog 形态：画面中央打开，可拖（标题栏空白处）、可缩（右下角抓手）；返回复原居中的回调。 */
+function wireDialogChrome(root: HTMLElement, fit: () => void): () => void {
+  const centerDialog = () => {
+    const w = Math.min(920, Math.round(window.innerWidth * 0.64));
+    const h = Math.min(600, Math.round(window.innerHeight * 0.66));
+    root.style.width = `${w}px`;
+    root.style.height = `${h}px`;
+    root.style.left = `${Math.round((window.innerWidth - w) / 2)}px`;
+    root.style.top = `${Math.round((window.innerHeight - h) / 2)}px`;
+    fit();
+  };
+  const dragOpts = { scale: () => 1, inset: () => 0, save: () => undefined };
+  const head = root.querySelector<HTMLElement>(".wps-dlg-head");
+  if (head) {
+    dragFloat(
+      head,
+      root,
+      "move",
+      (box, dx, dy, view) => {
+        root.style.left = `${clampNum(box.l + dx, 0, Math.max(0, view.vw - box.w))}px`;
+        root.style.top = `${clampNum(box.t + dy, 0, Math.max(0, view.vh - box.h))}px`;
+      },
+      dragOpts,
+    );
+    head.ondblclick = (ev: MouseEvent) => {
+      if ((ev.target as HTMLElement).closest("button")) return;
+      centerDialog();
+    };
+  }
+  const resize = document.createElement("div");
+  resize.className = "wps-dlg-resize";
+  resize.title = tr("拖动改大小（双击复原）");
+  root.append(resize);
+  dragFloat(
+    resize,
+    root,
+    "size",
+    (box, dx, dy, view) => {
+      root.style.width = `${clampNum(box.w + dx, 480, Math.max(480, view.vw - box.l))}px`;
+      root.style.height = `${clampNum(box.h + dy, 300, Math.max(300, view.vh - box.t))}px`;
+      fit();
+    },
+    dragOpts,
+  );
+  resize.ondblclick = centerDialog;
+  centerDialog();
+  return centerDialog;
+}
+
+export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
+  const dialogMode = opts.mode !== "fullscreen";
+  const dom = buildShowDom(dialogMode, opts.name ?? tr("演示文稿"));
+  const root = dom.root;
+  const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn } = dom;
+  document.body.append(root);
   let wheelAt = 0;
   const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit);
+  const centerDialog = dialogMode ? wireDialogChrome(root, () => st.fit()) : () => undefined;
+
   entry.addEventListener("click", (ev) => {
     ev.stopPropagation();
     opts.presenter?.({ deck, cache, cur: () => st.cur, goto: (i) => st.goto(i), closeShow: st.close });
   });
   present.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    root.classList.toggle("wps-full");
+    const full = root.classList.toggle("wps-full");
+    if (full) {
+      // 内联样式压过 CSS 的 inset:0，切全屏前清掉
+      root.style.left = "";
+      root.style.top = "";
+      root.style.width = "";
+      root.style.height = "";
+    } else {
+      centerDialog();
+    }
     st.fit();
+  });
+  revealBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    opts.onReveal?.();
+  });
+  systemBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    opts.onOpenSystem?.();
   });
   closeBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();

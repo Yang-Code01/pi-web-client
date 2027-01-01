@@ -308,8 +308,6 @@
 
 .wps-dlg {
   inset: auto;
-  right: 24px;
-  bottom: 24px;
   width: min(920px, 64vw);
   height: min(600px, 66vh);
   background: #101114;
@@ -356,4 +354,26 @@
 
 .wps-full .wps-dlg-head {
   display: none;
+}
+
+/* 右下角缩放手柄（dragFloat size 档） */
+.wps-dlg-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 6;
+}
+
+.wps-dlg-resize::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #6b7280;
+  border-bottom: 2px solid #6b7280;
 }

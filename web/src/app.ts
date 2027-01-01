@@ -4142,9 +4142,14 @@ export class App {
           say(tr("还没有可复制的回复。"), "warn");
           return true;
         }
-        const copied = navigator.clipboard?.writeText(text);
-        if (!copied) say(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给），可以用回复右上角的 ⧉。"), "warn");
-        else void copied.then(() => say(tr("已复制最后一条回复。")));
+        if (navigator.clipboard) {
+          void navigator.clipboard.writeText(text).then(
+            () => say(tr("已复制最后一条回复。")),
+            () => say(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给），可以用回复右上角的 ⧉。"), "warn"),
+          );
+        } else {
+          say(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给），可以用回复右上角的 ⧉。"), "warn");
+        }
         return done();
       }
       case "quit":
@@ -6828,7 +6833,14 @@ export class App {
 
   /** D209 + WPS 复刻（2026-12）：pptx 直接进站内放映；解包失败（老 .ppt 等）回落本机程序打开。 */
   private openSlides(info: PreviewInfo): void {
-    openWpsShowFor(info, () => undefined).catch(() => void this.openInApp(info.token));
+    openWpsShowFor(info, () => undefined, {
+      reveal: () => void this.reveal(info.abs),
+      openSystem: () => void this.openInApp(info.token),
+    }).catch((err) => {
+      // 不静默拉本机程序：站内放映失败就报出来，「用默认程序打开」是标题栏上用户自己的选择。
+      console.warn("WPS 放映打开失败：", err);
+      this.warn(tr("打不开站内放映：{p1}", { p1: errText(err) }));
+    });
   }
 
   /** md / text / html-source need the bytes; html and images load by url. */
@@ -7014,7 +7026,7 @@ export class App {
       closePat: () => this.ghSetup.closePat(),
       onPatInput: (token) => this.ghSetup.onPatInput(token),
       savePat: (token) => this.ghSetup.savePat(token),
-      openUrl: (url) => openExternal(url),
+      openUrl: (url) => void openExternal(url),
     };
   }
 
@@ -7879,12 +7891,11 @@ export class App {
         node.onclick = () => {
           const path = (getPath() || "").trim();
           if (!path) return;
-          const copy = navigator.clipboard?.writeText(wslUncPath(path));
-          if (!copy) {
+          if (!navigator.clipboard) {
             this.warn(tr("这个地址不是安全上下文（http 局域网），浏览器不允许读剪贴板"));
             return;
           }
-          void copy.then(() => {
+          void navigator.clipboard.writeText(wslUncPath(path)).then(() => {
             node.textContent = tr("已复制");
             setTimeout(() => {
               if (node.isConnected) node.textContent = tr("⧉ 复制路径");
@@ -8749,12 +8760,11 @@ export class App {
       path.title = s.file;
       const copy = el("button", "btn ghost", tr("⧉ 复制路径")) as HTMLButtonElement;
       copy.onclick = () => {
-        const done = navigator.clipboard?.writeText(s.file ?? "");
-        if (!done) {
+        if (!navigator.clipboard) {
           this.warn(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给）"));
           return;
         }
-        void done.then(() => {
+        void navigator.clipboard.writeText(s.file ?? "").then(() => {
           copy.textContent = tr("已复制");
           setTimeout(() => (copy.textContent = tr("⧉ 复制路径")), 1100);
         });
