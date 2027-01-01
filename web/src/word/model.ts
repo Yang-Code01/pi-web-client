@@ -15,6 +15,8 @@ export interface WordColor {
 
 export interface WordRun {
   t: string;
+  /** w:rStyle 字符样式 id（样式链解析用）。 */
+  styleId?: string;
   b?: boolean;
   i?: boolean;
   u?: boolean;

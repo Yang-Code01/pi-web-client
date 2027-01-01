@@ -74,6 +74,8 @@ function colorOf(el: Element | null): WordColor | undefined {
 function rPrOf(el: Element | null): WordRun {
   const out: WordRun = { t: "" };
   if (!el) return out;
+  const rStyle = attr(child(el, W, "rStyle"), W, "val");
+  if (rStyle) out.styleId = rStyle;
   const b = child(el, W, "b");
   if (boolAttr(b, W, "val")) out.b = true;
   if (boolAttr(child(el, W, "i"), W, "val")) out.i = true;

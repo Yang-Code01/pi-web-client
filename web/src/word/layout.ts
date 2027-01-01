@@ -1,0 +1,498 @@
+/**
+ * WPS 文字预览 · 排版引擎（P2）：流式排版 + 分页，与渲染后端无关。
+ * 单位一律 px@96dpi（twip·96/72/20；EMU·96/72/12700；w:sz 半磅 ÷2·96/72），
+ * 渲染层拿 zoom 自己乘；测量经 Measurer 注入（P3 用离屏 canvas 实现），排版不碰 DOM。
+ * 样式链：docDefaults ← 段落样式 basedOn 链（基在前、派生在后覆盖）← rStyle 链 ← run 直 Formatting。
+ * 已知近似（进差分校准清单）：禁则简化、widow/orphan 不查、tab 按 0.5" 制表位、
+ * 编号标签（numbering.xml）留桩、表格跨页整行推页、行高用 fontBoundingBox、
+ * justify 不撑、表格缩进（tblInd）不读、单元格边距固定 108twip 左右 / 0 上下。
+ */
+import type { WordColor, WordDoc, WordPara, WordParaProps, WordRun, WordSection, WordTable } from "./model.ts";
+
+const PX_PER_TWIP = 96 / 72 / 20;
+const PX_PER_EMU = 96 / 72 / 12700;
+const pxTwip = (twip: number | undefined): number => (twip === undefined ? 0 : twip * PX_PER_TWIP);
+const pxEmu = (emu: number): number => emu * PX_PER_EMU;
+const pxPt = (pt: number): number => (pt * 96) / 72;
+const TAB_PX = pxPt(36); // 默认制表位 0.5"
+const CELL_PAD = pxTwip(108); // Word 默认单元格左右边距
+
+export interface RunStyle {
+  family: string;
+  bold: boolean;
+  italic: boolean;
+  /** 字号 pt。 */
+  sizePt: number;
+  color?: WordColor;
+  highlight?: string;
+  underline?: boolean;
+  strike?: boolean;
+  vertAlign?: "superscript" | "subscript";
+}
+
+export interface MeasuredRun {
+  widthPx: number;
+  ascentPx: number;
+  descentPx: number;
+}
+
+/** 测量注入点：P3 用离屏 canvas 实现；单测可换桩。 */
+export interface Measurer {
+  measure(text: string, style: RunStyle): MeasuredRun;
+}
+
+export interface PlacedFrag {
+  text: string;
+  style: RunStyle;
+  image?: { blob: Uint8Array; wPx: number; hPx: number };
+}
+
+export interface PlacedLine {
+  xPx: number;
+  yPx: number;
+  widthPx: number;
+  heightPx: number;
+  align: WordParaProps["align"];
+  frags: PlacedFrag[];
+}
+
+export interface PlacedCell {
+  xPx: number;
+  yPx: number;
+  wPx: number;
+  hPx: number;
+  fill?: WordColor;
+  lines: PlacedLine[];
+}
+
+export interface PlacedRow {
+  yPx: number;
+  hPx: number;
+  cells: PlacedCell[];
+}
+
+export interface PlacedTable {
+  xPx: number;
+  yPx: number;
+  colWidthsPx: number[];
+  borders?: WordTable["borders"];
+  rows: PlacedRow[];
+}
+
+export type PlacedBlock =
+  | { kind: "para"; yPx: number; heightPx: number; lines: PlacedLine[] }
+  | { kind: "table"; yPx: number; heightPx: number; table: PlacedTable };
+
+export interface WordPage {
+  sectionIndex: number;
+  section: WordSection;
+  widthPx: number;
+  heightPx: number;
+  leftPx: number;
+  topPx: number;
+  rightPx: number;
+  bottomPx: number;
+  blocks: PlacedBlock[];
+}
+
+/** 断行禁则近似：行首不排这些 / 行尾不排这些（够覆盖中文常见标点）。 */
+// i18n-ignore-start 断行禁则字符集：排版决策数据（行首/行尾禁排标点），不是界面文案，不随语言变
+const NO_LINE_START = "。，、．；：！？］｝）】》〉」』…‥―—～·＝％§°〗〕〞”’、。";
+const NO_LINE_END = "（［｛〈《「『【〔〖〘〚“‘〔［｛";
+// i18n-ignore-end
+
+type TokKind = "cjk" | "latin" | "space" | "tab" | "newline";
+
+interface Tok {
+  text: string;
+  kind: TokKind;
+  /** 归属 run 的有效样式（tokenize 时附上，断行不再回查）。 */
+  style: RunStyle;
+  image?: { blob: Uint8Array; wPx: number; hPx: number };
+}
+
+const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF\u3040-\u30FF]/;
+const LATIN_RE = /[0-9A-Za-zÀ-ÖØ-öø-ÿ'’\-_.]/;
+
+function tokenizeRun(text: string, style: RunStyle): Tok[] {
+  const out: Tok[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "\n") out.push({ text: ch, kind: "newline", style });
+    else if (ch === "\t") out.push({ text: ch, kind: "tab", style });
+    else if (ch === " ") out.push({ text: ch, kind: "space", style });
+    else if (CJK_RE.test(ch)) out.push({ text: ch, kind: "cjk", style });
+    else {
+      let j = i;
+      while (j < text.length && LATIN_RE.test(text[j])) j++;
+      if (j === i) j = i + 1;
+      out.push({ text: text.slice(i, j), kind: "latin", style });
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+/** 段内 token 流（图片为原子 token）。 */
+function paraTokens(para: WordPara, styleOf: (run: WordRun) => RunStyle): Tok[] {
+  const flow: Tok[] = [];
+  for (const run of para.runs) {
+    const st = styleOf(run);
+    if (run.image) {
+      flow.push({
+        text: "",
+        kind: "latin",
+        style: st,
+        image: { blob: run.image.blob, wPx: pxEmu(run.image.cxEmu), hPx: pxEmu(run.image.cyEmu) },
+      });
+      continue;
+    }
+    flow.push(...tokenizeRun(run.t, st));
+  }
+  return flow;
+}
+
+interface LineBreak {
+  frags: PlacedFrag[];
+  widthPx: number;
+  naturalH: number;
+}
+
+/** 贪心断行 + 禁则回拉；同样式相邻 token 并成一个 frag。 */
+function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBreak[] {
+  const lines: LineBreak[] = [];
+  let frags: PlacedFrag[] = [];
+  let curToks: Tok[] = [];
+  let curW = 0;
+  let curNatural = 0;
+  const flush = () => {
+    if (frags.length) lines.push({ frags, widthPx: curW, naturalH: curNatural });
+    frags = [];
+    curToks = [];
+    curW = 0;
+    curNatural = 0;
+  };
+  const tokWidth = (tk: Tok): number => {
+    if (tk.image) return tk.image.wPx;
+    if (tk.kind === "tab") return TAB_PX - (curW % TAB_PX || TAB_PX);
+    return measurer.measure(tk.text, tk.style).widthPx;
+  };
+  for (const tk of toks) {
+    if (tk.kind === "newline") {
+      flush();
+      continue;
+    }
+    // 行首吞空格（Word 行为：换行后的前导空格不显示）
+    if (tk.kind === "space" && curToks.length === 0) continue;
+    const w = tokWidth(tk);
+    if (curToks.length && curW + w > maxWidthPx) {
+      const prev = curToks[curToks.length - 1];
+      const pull =
+        curToks.length > 1 &&
+        (NO_LINE_START.includes(tk.text[0]) || NO_LINE_END.includes(prev.text[prev.text.length - 1]));
+      if (pull) {
+        // 禁则回拉：把行尾 token 挪到下一行（appendTok 会把它写回 frags）
+        const moved = curToks.pop()!;
+        flush();
+        appendTok(moved);
+        appendTok(tk);
+        continue;
+      }
+      flush();
+    }
+    appendTok(tk);
+  }
+  flush();
+  return lines;
+
+  function appendTok(tk: Tok) {
+    const w = tokWidth(tk);
+    const last = frags[frags.length - 1];
+    if (tk.image) {
+      frags.push({ text: "", style: tk.style, image: tk.image });
+    } else if (last?.style === tk.style && last.text !== "" && !last.image) {
+      frags[frags.length - 1] = { text: last.text + tk.text, style: tk.style };
+    } else {
+      frags.push({ text: tk.text, style: tk.style });
+    }
+    curToks.push(tk);
+    curW += w;
+    const nat = tk.image ? tk.image.hPx : measureNat(tk);
+    curNatural = Math.max(curNatural, nat);
+  }
+  function measureNat(tk: Tok): number {
+    const m = measurer.measure(tk.text, tk.style);
+    return m.ascentPx + m.descentPx;
+  }
+}
+
+function styleChainOf(doc: WordDoc, styleId: string | undefined): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  let id = styleId;
+  for (let depth = 0; id && depth < 8; depth++) {
+    if (seen.has(id)) break;
+    seen.add(id);
+    ids.push(id);
+    id = doc.styles.get(id)?.basedOn;
+  }
+  return ids;
+}
+
+function mergeRun(base: WordRun, over: WordRun): WordRun {
+  const out: WordRun = { ...base };
+  for (const [k, v] of Object.entries(over)) if (v !== undefined) (out as unknown as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+function mergePPr(base: WordParaProps, over: WordParaProps): WordParaProps {
+  const out: WordParaProps = { ...base };
+  for (const [k, v] of Object.entries(over)) if (v !== undefined) (out as unknown as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+function resolvedParaProps(doc: WordDoc, para: WordPara): WordParaProps {
+  let props = doc.defaults.pPr ?? {};
+  // 样式链：基样式在前、派生在后（后者覆盖）
+  for (const id of [...styleChainOf(doc, para.styleId)].reverse()) {
+    const st = doc.styles.get(id);
+    if (st?.pPr) props = mergePPr(props, st.pPr);
+  }
+  return mergePPr(props, para);
+}
+
+/** run 有效样式：defaults ← 段样式链（基→派生）← rStyle 链（基→派生）← run 自身。 */
+function runStyleOf(doc: WordDoc, paraStyleIds: string[], run: WordRun) {
+  let r: WordRun = doc.defaults.rPr ?? { t: "" };
+  for (const id of [...paraStyleIds].reverse()) {
+    const st = doc.styles.get(id);
+    if (st?.rPr) r = mergeRun(r, st.rPr);
+  }
+  for (const id of [...styleChainOf(doc, run.styleId)].reverse()) {
+    const st = doc.styles.get(id);
+    if (st?.rPr) r = mergeRun(r, st.rPr);
+  }
+  r = mergeRun(r, run);
+  const sizePt = r.sz !== undefined ? r.sz / 2 : 10.5;
+  const family = [r.eastAsiaFont, r.font, doc.minorFont].find((f) => f !== undefined && f !== "") ?? "sans-serif";
+  return {
+    family,
+    bold: r.b === true,
+    italic: r.i === true,
+    sizePt,
+    color: r.color,
+    highlight: r.highlight,
+    underline: r.u === true,
+    strike: r.strike === true,
+    vertAlign: r.vertAlign,
+  } satisfies RunStyle;
+}
+
+export interface LaidPara {
+  lines: PlacedLine[];
+  heightPx: number;
+}
+
+/** 行高：lineRule auto=倍率（line/240）、exact=固定、atLeast=下限。 */
+function lineHeightPx(naturalH: number, spacing: WordParaProps["spacing"]): number {
+  const lineVal = spacing?.line;
+  const rule = spacing?.lineRule ?? "auto";
+  let h = naturalH * (rule === "auto" && lineVal !== undefined ? lineVal / 240 : 1);
+  if (rule === "exact" && lineVal !== undefined) h = pxTwip(lineVal);
+  else if (rule === "atLeast" && lineVal !== undefined) h = Math.max(h, pxTwip(lineVal));
+  return h;
+}
+
+function alignX(
+  align: WordParaProps["align"],
+  maxWidthPx: number,
+  lineWidthPx: number,
+  indentL: number,
+  indentR: number,
+): number {
+  let x = indentL;
+  if (align === "center") x += (maxWidthPx - lineWidthPx) / 2;
+  else if (align === "right") x += maxWidthPx - lineWidthPx - indentR;
+  return x;
+}
+
+/** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
+function layoutParagraph(
+  measurer: Measurer,
+  doc: WordDoc,
+  para: WordPara,
+  maxWidthPx: number,
+  originX: number,
+  originY: number,
+): LaidPara {
+  const props = resolvedParaProps(doc, para);
+  const paraStyleIds = styleChainOf(doc, para.styleId);
+  const indentL = pxTwip(props.indent?.left) + pxTwip(props.indent?.first);
+  const indentR = pxTwip(props.indent?.right);
+  const contentW = Math.max(20, maxWidthPx - indentL - indentR);
+  const toks = paraTokens(para, (run) => runStyleOf(doc, paraStyleIds, run));
+  const breaks = breakLines(measurer, toks, contentW);
+  // 空段（无 run）也要占一行高（Word 行为：空回车不塌）
+  if (!breaks.length) {
+    const st = runStyleOf(doc, paraStyleIds, { t: " " });
+    const m = measurer.measure(" ", st);
+    breaks.push({ frags: [], widthPx: 0, naturalH: m.ascentPx + m.descentPx });
+  }
+  const lines: PlacedLine[] = [];
+  let y = originY + pxTwip(props.spacing?.before);
+  for (const lb of breaks) {
+    const h = lineHeightPx(lb.naturalH, props.spacing);
+    lines.push({
+      xPx: originX + alignX(props.align ?? "left", maxWidthPx, lb.widthPx, indentL, indentR),
+      yPx: y,
+      widthPx: lb.widthPx,
+      heightPx: h,
+      align: props.align ?? "left",
+      frags: lb.frags,
+    });
+    y += h;
+  }
+  y += pxTwip(props.spacing?.after);
+  return { lines, heightPx: y - originY };
+}
+
+export const DEFAULT_SECTION: WordSection = {
+  pageWTwip: 12240,
+  pageHTwip: 15840,
+  marginTopTwip: 1440,
+  marginRightTwip: 1440,
+  marginBottomTwip: 1440,
+  marginLeftTwip: 1440,
+  orient: "portrait",
+};
+
+function sectionGeom(sec: WordSection) {
+  const w = pxTwip(sec.pageWTwip);
+  const h = pxTwip(sec.pageHTwip);
+  const l = pxTwip(sec.marginLeftTwip);
+  const t = pxTwip(sec.marginTopTwip);
+  const r = pxTwip(sec.marginRightTwip);
+  const b = pxTwip(sec.marginBottomTwip);
+  return { w, h, left: l, top: t, right: w - r, bottom: h - b };
+}
+
+function newPage(sectionIndex: number, sec: WordSection): WordPage {
+  const g = sectionGeom(sec);
+  return {
+    sectionIndex,
+    section: sec,
+    widthPx: g.w,
+    heightPx: g.h,
+    leftPx: g.left,
+    topPx: g.top,
+    rightPx: g.right,
+    bottomPx: g.bottom,
+    blocks: [],
+  };
+}
+
+/** 排表格：行高 = 单元格段排版最大值；跨页整行推（单行高过整页则照排溢出）。 */
+function layoutTable(
+  measurer: Measurer,
+  doc: WordDoc,
+  table: WordTable,
+  contentW: number,
+  originX: number,
+  originY: number,
+): { table: PlacedTable; heightPx: number } {
+  const n = Math.max(1, table.colWidthsTwip.length || Math.max(...table.rows.map((r) => r.length), 1));
+  let colW = table.colWidthsTwip.map((t) => pxTwip(t));
+  if (!colW.length || colW.every((w) => w === 0)) {
+    colW = Array.from({ length: n }, () => contentW / n);
+  }
+  const placedRows: PlacedRow[] = [];
+  let y = originY;
+  for (const row of table.rows) {
+    const cells: PlacedCell[] = [];
+    let rowH = 0;
+    let x = originX;
+    for (let ci = 0; ci < row.length; ci++) {
+      const cell = row[ci];
+      const span = Math.max(1, cell.gridSpan ?? 1);
+      let w = 0;
+      for (let s = 0; s < span && ci + s < colW.length; s++) w += colW[ci + s];
+      const innerW = Math.max(10, w - CELL_PAD * 2);
+      const cellLines: PlacedLine[] = [];
+      let cellH = 0;
+      for (const cp of cell.paras) {
+        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + cellH);
+        cellLines.push(...laid.lines);
+        cellH += laid.heightPx;
+      }
+      if (cell.vMerge !== "continue") rowH = Math.max(rowH, cellH);
+      cells.push({ xPx: x, yPx: y, wPx: w, hPx: Math.max(cellH, 1), fill: cell.fill, lines: cellLines });
+      x += w;
+    }
+    placedRows.push({ yPx: y, hPx: rowH, cells });
+    y += rowH;
+  }
+  return {
+    table: { xPx: originX, yPx: originY, colWidthsPx: colW, borders: table.borders, rows: placedRows },
+    heightPx: y - originY,
+  };
+}
+
+/** 整本文档 → 分页结果。分页只认「版心装不下」与分节符 / 段前分页。 */
+export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
+  const sections = doc.sections.length ? doc.sections : [DEFAULT_SECTION];
+  let sectionIndex = 0;
+  let page = newPage(sectionIndex, sections[0]);
+  let y = page.topPx;
+  const out: WordPage[] = [page];
+  const cutPage = () => {
+    const sec = sections[Math.min(sectionIndex, sections.length - 1)];
+    page = newPage(sectionIndex, sec);
+    y = page.topPx;
+    out.push(page);
+  };
+  const ensure = (h: number) => {
+    if (y + h > page.bottomPx && y > page.topPx) cutPage();
+  };
+  for (const block of doc.blocks) {
+    if (block.kind === "para") {
+      const para = block.para;
+      if (para.pageBreakBefore) cutPage();
+      const g = sectionGeom(page.section);
+      const contentW = g.right - g.left;
+      const laid = layoutParagraph(measurer, doc, para, contentW, g.left, y);
+      ensure(laid.heightPx);
+      // 换页后 y 变了：行坐标整体平移（重排一遍代价高且无益）
+      if (y !== laid.lines[0]?.yPx) {
+        const delta = y - (laid.lines[0]?.yPx ?? y);
+        for (const ln of laid.lines) ln.yPx += delta;
+      }
+      page.blocks.push({ kind: "para", yPx: y, heightPx: laid.heightPx, lines: laid.lines });
+      y += laid.heightPx;
+      if (para.sectBreak) {
+        sectionIndex++;
+        cutPage();
+      }
+    } else {
+      const g = sectionGeom(page.section);
+      const laid = layoutTable(measurer, doc, block.table, g.right - g.left, g.left, y);
+      ensure(laid.heightPx);
+      if (y !== laid.table.yPx) {
+        const delta = y - laid.table.yPx;
+        laid.table.yPx += delta;
+        for (const r of laid.table.rows) {
+          r.yPx += delta;
+          for (const c of r.cells) {
+            c.yPx += delta;
+            for (const ln of c.lines) ln.yPx += delta;
+          }
+        }
+      }
+      page.blocks.push({ kind: "table", yPx: y, heightPx: laid.heightPx, table: laid.table });
+      y += laid.heightPx;
+    }
+  }
+  return out;
+}
