@@ -895,7 +895,7 @@
       "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 137
+      "count": 135
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
@@ -907,13 +907,13 @@
       "count": 81
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 167
+      "count": 166
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 33
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 856
+      "count": 850
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

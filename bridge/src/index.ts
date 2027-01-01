@@ -281,14 +281,8 @@ import {
 import { saveBook as saveSheetBook, type EditOp } from "./sheet/write.ts";
 import { saveStruct as saveSheetStruct, type StructOp } from "./sheet/struct.ts";
 import { sheetPdfFile, sheetPdfKey, sheetPdfStatus } from "./sheet/pdf.ts";
-import {
-  countSlides,
-  slidesAvailable,
-  slidesPdfFile,
-  slidesPdfKey,
-  slidesPdfStatus,
-  slidesProbe,
-} from "./slides/index.ts";
+import { countSlides, slidesAvailable, slidesProbe } from "./slides/index.ts";
+import { handleSlidesRoutes } from "./slides-routes.ts";
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handleSessionShareRoutes } from "./peer-session-share-router.ts";
 import { handleE2eFrame } from "./e2e/frames.ts";
@@ -2319,53 +2313,16 @@ async function main(): Promise<void> {
       }
     }
 
-    // D209: 幻灯片翻页的 PDF（PowerPoint 无窗口导出）。和 /api/sheet/pdf 同一套两阶段契约
-    // （POST 起转换/查状态，GET 拿字节），也同样**不能**走 /raw —— 那里的 `content-security-policy:
-    // sandbox` 会让浏览器内建 PDF 查看器白屏（D166 踩过）。
-    if (url.pathname === "/api/slides/pdf" && req.method === "POST") {
-      if (publicReq) return fail(res, 403, "slides_public", "通过公网访问时不提供演示文稿内容，回本机操作");
-      const body = await readBody(req).catch(() => ({}));
-      const grant = await resolveSheetGrant(res, String(body.token ?? ""));
-      if (!grant) return;
-      try {
-        return json(res, 200, await slidesPdfStatus(grant.abs, grant.mtimeMs, body.retry === true));
-      } catch (err: any) {
-        const code = String(err?.code ?? "") || "slides_pdf_failed";
-        return fail(res, code === "slides_pdf_powerpoint" ? 503 : 502, code, String(err?.message ?? err));
-      }
-    }
-
-    if (url.pathname === "/api/slides/pdf" && req.method === "GET") {
-      if (publicReq) return fail(res, 403, "slides_public", "通过公网访问时不提供演示文稿内容，回本机操作");
-      const grant = await resolveSheetGrant(res, url.searchParams.get("token") ?? "");
-      if (!grant) return;
-      const id = url.searchParams.get("id") ?? "";
-      // 只有这张凭据能换出这个 id 对应的 PDF。
-      if (id !== slidesPdfKey(grant.abs, grant.mtimeMs)) {
-        return fail(res, 404, "slides_pdf_gone", "幻灯片视图已失效，请重新生成");
-      }
-      try {
-        const pdf = await slidesPdfFile(id);
-        if (!pdf) {
-          // 还在转：让前端继续轮询状态端点，不要挂住这条请求。
-          res.writeHead(202, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
-          res.end("幻灯片还在生成");
-          return;
-        }
-        const size = (await fs.promises.stat(pdf.file)).size;
-        res.writeHead(200, {
-          "content-type": "application/pdf",
-          "content-length": String(size),
-          "content-disposition": 'inline; filename="slides.pdf"',
-          "cache-control": "no-store",
-          "x-content-type-options": "nosniff",
-        });
-        fs.createReadStream(pdf.file).pipe(res);
-        return;
-      } catch (err: any) {
-        const code = String(err?.code ?? "") || "slides_pdf_failed";
-        return fail(res, code === "slides_pdf_powerpoint" ? 503 : 502, code, String(err?.message ?? err));
-      }
+    // D209 PDF 翻页 + 第二阶段 WPS 栅格：逻辑搬去 slides-routes.ts（给体积棘轮腾行数）。
+    if (url.pathname === "/api/slides/pdf" || url.pathname === "/api/slides/raster") {
+      await handleSlidesRoutes(req, res, url, {
+        publicReq,
+        resolveGrant: resolveSheetGrant,
+        fail,
+        json,
+        readBody,
+      });
+      return;
     }
 
     // The file explorer's save: only paths /api/preview handed out as text may be written.

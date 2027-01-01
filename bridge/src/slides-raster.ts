@@ -1,0 +1,124 @@
+/**
+ * .ppt 栅格化（第二阶段，2026-12）：WPS 自带 kwpsconvert.exe（wpscli）有 `ppt2photo`，
+ * 用 WPS 自己的引擎把 .ppt/.pptx/.wpp 逐页渲成 PNG —— 保真度就是 WPS 本尊。web 侧解不了
+ * MS-PPT 二进制（记录头对齐都因工具而异），栅格路是第一阶段放映 UX 的 .ppt 内容来源。
+ *
+ * 缓存：os.tmpdir()/pi-wps-raster/<abs+mtime 哈希>/page_N.png；同键复用，转换去重。
+ */
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const TMP_ROOT = path.join(os.tmpdir(), "pi-wps-raster");
+const TIMEOUT_MS = 120_000;
+const DPI = 144;
+
+let kwpsCache: string | null | undefined;
+
+/** 找 WPS 的 kwpsconvert.exe：用户级 AppData 优先（本机实测在这），再 Program Files。 */
+export function findKwpsConvert(): string | null {
+  if (kwpsCache !== undefined) return kwpsCache;
+  kwpsCache = null;
+  const roots = [
+    path.join(process.env.LOCALAPPDATA ?? "", "Kingsoft", "WPS Office"),
+    path.join(process.env.APPDATA ?? "", "Kingsoft", "WPS Office"),
+    "C:\\Program Files\\Kingsoft\\WPS Office",
+    "C:\\Program Files (x86)\\Kingsoft\\WPS Office",
+  ];
+  for (const root of roots) {
+    let vers: string[];
+    try {
+      vers = fs.readdirSync(root).filter((d) => /^\d+\.\d+/.test(d));
+    } catch {
+      vers = [];
+    }
+    vers.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const v of vers) {
+      const exe = path.join(root, v, "office6", "kwpsconvert.exe");
+      if (fs.existsSync(exe)) {
+        kwpsCache = exe;
+        return kwpsCache;
+      }
+    }
+  }
+  return kwpsCache;
+}
+
+function hashKey(abs: string, mtimeMs: number): string {
+  return createHash("sha1")
+    .update(abs + ":" + mtimeMs)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+function pageFiles(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && /^page_\d+\.png$/.test(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))
+      .map((f) => path.join(dir, f));
+  } catch {
+    return [];
+  }
+}
+
+/** kwpsconvert 会在 --output 下再建一层以文件名为名的子目录；找到真正放 page_*.png 的那层。 */
+function pagesDir(dir: string): string {
+  if (pageFiles(dir).length) return dir;
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) {
+        const sub = pagesDir(path.join(dir, e.name));
+        if (pageFiles(sub).length) return sub;
+      }
+    }
+  } catch {
+    /* 目录还没建 */
+  }
+  return dir;
+}
+
+const inflight = new Map<string, Promise<string[]>>();
+
+/** 确保栅格目录就绪，返回 page_N.png 路径列表。已转换过直接复用。 */
+export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
+  const dir = path.join(TMP_ROOT, hashKey(abs, mtimeMs));
+  const have = pageFiles(pagesDir(dir));
+  if (have.length) return Promise.resolve(have);
+  const existing = inflight.get(dir);
+  if (existing) return existing;
+  const exe = findKwpsConvert();
+  if (!exe) return Promise.reject(new Error("wps_missing: 这台机器没找到 WPS 的 kwpsconvert.exe"));
+  const run = new Promise<string[]>((resolve, reject) => {
+    fs.mkdirSync(dir, { recursive: true });
+    const child = spawn(exe, ["ppt2photo", abs, "--output", dir, "--dpi", String(DPI)], {
+      windowsHide: true,
+    });
+    let err = "";
+    const killer = setTimeout(() => child.kill(), TIMEOUT_MS);
+    child.stderr.on("data", (d) => (err += String(d).slice(0, 400)));
+    child.on("error", (e) => {
+      clearTimeout(killer);
+      reject(new Error("wps_spawn: " + e.message));
+    });
+    child.on("close", (code) => {
+      clearTimeout(killer);
+      const pages = pageFiles(pagesDir(dir));
+      if (code === 0 && pages.length) resolve(pages);
+      else reject(new Error("wps_convert: exit " + code + " " + err.trim()));
+    });
+  });
+  inflight.set(dir, run);
+  void run.finally(() => inflight.delete(dir));
+  return run;
+}
+
+/** 第 n 页（1 起）的文件路径；不存在返回 null。 */
+export function rasterPage(abs: string, mtimeMs: number, n: number): string | null {
+  const files = pageFiles(pagesDir(path.join(TMP_ROOT, hashKey(abs, mtimeMs))));
+  return files[n - 1] ?? null;
+}
