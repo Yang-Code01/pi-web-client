@@ -74,15 +74,38 @@ function showLoad(): () => void {
 }
 
 /** 站内放映入口（app.ts 只留转调）：先挂加载浮层，deck 就绪移除；失败 console.warn + 交 notice 回调。 */
-export function openSlidesFeedback(
-  info: PreviewInfo,
-  deps: { reveal?: () => void; openSystem?: () => void; notice?: (text: string) => void },
-): void {
+/** 失败兑底浮层：预览已关、放映窗没建，挂可操作入口（默认程序/文件管理器），不只留一条 toast。 */
+function showFail(err: unknown, deps: { reveal?: () => void; openSystem?: () => void }): void {
+  const ov = document.createElement("div");
+  ov.className = "wps-fail";
+  const msg = document.createElement("span");
+  msg.className = "wps-fail-msg";
+  msg.textContent = tr("打不开站内放映：{p1}", { p1: errText(err) });
+  const rev = document.createElement("button");
+  rev.className = "wps-pres-hbtn";
+  rev.textContent = tr("在文件管理器中显示");
+  rev.addEventListener("click", () => deps.reveal?.());
+  const sys = document.createElement("button");
+  sys.className = "wps-pres-hbtn";
+  sys.textContent = tr("使用默认程序打开");
+  sys.addEventListener("click", () => {
+    deps.openSystem?.();
+    ov.remove();
+  });
+  const x = document.createElement("button");
+  x.className = "wps-pres-hbtn";
+  x.textContent = "✕";
+  x.addEventListener("click", () => ov.remove());
+  ov.append(msg, rev, sys, x);
+  document.body.append(ov);
+}
+
+export function openSlidesFeedback(info: PreviewInfo, deps: { reveal?: () => void; openSystem?: () => void }): void {
   const dismiss = showLoad();
   openWpsShowFor(info, () => undefined, { reveal: deps.reveal, openSystem: deps.openSystem })
     .catch((err) => {
       console.warn("WPS 放映打开失败：", err);
-      deps.notice?.(tr("打不开站内放映：{p1}", { p1: errText(err) }));
+      showFail(err, deps);
     })
     .finally(() => dismiss());
 }

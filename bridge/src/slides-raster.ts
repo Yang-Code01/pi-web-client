@@ -26,11 +26,15 @@ export class RasterError extends Error {
   }
 }
 
-let kwpsCache: string | null | undefined;
+let kwpsCache: string | undefined;
 
 /** 找 WPS 的 kwpsconvert.exe：用户级 AppData 优先（本机实测在这），再 Program Files。 */
 export function findKwpsConvert(): string | null {
-  if (kwpsCache !== undefined) return kwpsCache;
+  if (kwpsCache !== undefined) {
+    // 命中也验存在：WPS 升级删掉旧版本目录后别一直报 wps_spawn 到重启
+    if (fs.existsSync(kwpsCache)) return kwpsCache;
+    kwpsCache = undefined;
+  }
   const roots = [
     path.join(process.env.LOCALAPPDATA ?? "", "Kingsoft", "WPS Office"),
     path.join(process.env.APPDATA ?? "", "Kingsoft", "WPS Office"),
@@ -95,6 +99,22 @@ function pagesDir(dir: string): string {
 
 const inflight = new Map<string, Promise<string[]>>();
 
+const RASTER_KEEP = 8;
+
+/** 清旧栅格缓存：同一 .ppt 每改一次留一整套 PNG，按 mtime 只留最近几套。 */
+function pruneRasterCache(): void {
+  try {
+    const dirs = fs
+      .readdirSync(TMP_ROOT, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => ({ name: e.name, m: fs.statSync(path.join(TMP_ROOT, e.name)).mtimeMs }))
+      .sort((a, b) => b.m - a.m);
+    for (const d of dirs.slice(RASTER_KEEP)) fs.rmSync(path.join(TMP_ROOT, d.name), { recursive: true, force: true });
+  } catch {
+    /* 清不掉不致命 */
+  }
+}
+
 /** 确保栅格目录就绪，返回 page_N.png 路径列表。已转换过直接复用。 */
 export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
   const dir = path.join(TMP_ROOT, hashKey(abs, mtimeMs));
@@ -102,6 +122,7 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
   const have = pageFiles(pd);
   // 命中缓存必须验 marker：半成品（上次被 kill / 非 0 退出）缺页也不当完整缓存。
   if (have.length && fs.existsSync(path.join(pd, DONE_MARKER))) return Promise.resolve(have);
+  pruneRasterCache();
   const existing = inflight.get(dir);
   if (existing) return existing;
   const exe = findKwpsConvert();

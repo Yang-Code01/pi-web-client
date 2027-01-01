@@ -6693,7 +6693,6 @@ export class App {
       openSlidesFeedback(info, {
         reveal: () => void this.reveal(info.abs),
         openSystem: () => void this.openInApp(info.token),
-        notice: (text) => this.warn(text),
       });
       return true;
     } // #113: CSV / TSV 也在浮窗里，但没有 xlsx 那种元数据——字节由页面自己解码、切格。

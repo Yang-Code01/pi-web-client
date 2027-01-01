@@ -369,6 +369,32 @@
     sans-serif;
 }
 
+/* 打开放映失败兑底浮层：居中胶囊带可操作钮（挂 body，不在 #app） */
+.wps-fail {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4300;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, 90vw);
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(16, 17, 20, 0.92);
+  color: #e8e8ea;
+  font:
+    13px/1.6 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+.wps-fail-msg {
+  flex: 1;
+  min-width: 0;
+}
+
 .wps-full .wps-dlg-head {
   display: none;
 }

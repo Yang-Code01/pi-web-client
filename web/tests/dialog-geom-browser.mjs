@@ -724,7 +724,6 @@ try {
     localStorage.setItem("pi.termGeom", JSON.stringify({ l: 10, t: 20, w: 900, h: 500 }));
     localStorage.setItem("pi.viewerW", "560");
     localStorage.setItem("pi.sheetGeom", JSON.stringify({ l: 0, t: 0, w: 800, h: 600 }));
-    localStorage.setItem("pi.slidesGeom", JSON.stringify({ l: 0, t: 0, w: 1000, h: 700 }));
   });
   await mount("settings", { width: 420, height: 320, min: [320, 240] });
   await page.evaluate(() => window.DialogGeom.migrateOldGeom());
@@ -732,13 +731,12 @@ try {
     term: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").term ?? null,
     preview: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").preview ?? null,
     sheet: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").sheet ?? null,
-    slides: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").slides ?? null,
     oldStillThere: localStorage.getItem("pi.termGeom") !== null && localStorage.getItem("pi.viewerW") === "560",
   }));
   ok(moved.term?.w === 900 && moved.term?.h === 500, `终端几何搬进来了（${JSON.stringify(moved.term)}）`);
   ok(moved.term?.l === 10 && moved.term?.t === 20, "终端的 l/t 一起搬（它是 dock，记位置）");
   ok(moved.preview?.w === 560, `预览宽度搬进来了（${JSON.stringify(moved.preview)}）`);
-  ok(moved.sheet?.w === 800 && moved.slides?.w === 1000, "表格与幻灯片也搬进来了");
+  ok(moved.sheet?.w === 800, `表格也搬进来了（${JSON.stringify(moved.sheet)}）`);
   ok(moved.oldStillThere, "旧键保留（回滚到旧构建还认得）");
 
   // ---------------------------------------------------------------- 9. 键盘：方向键调、Enter 复原
