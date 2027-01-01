@@ -20,6 +20,8 @@ const CELL_PAD = pxTwip(108); // Word 默认单元格左右边距
 // 单元格上下内边距：源文档行高==字高时（如 WPS COM 转换件 line=240/after=0、tblCellMar 上下 0），
 // 上下边框会贴字/切字；补一点上下留白让文字不贴不切边框（对齐 WPS 观感）。
 const CELL_PAD_V = 3;
+// 行高下限的额外留白：行高取 max(计算行高, 字形墨迹 + 此值)，保证字形站得住不切边框/相邻行。
+const CELL_LEADING = 4;
 
 export interface RunStyle {
   family: string;
@@ -38,6 +40,8 @@ export interface MeasuredRun {
   widthPx: number;
   /** 真实行盒高（浏览器 line-height:normal，含 lineGap）。canvas 的 fontBoundingBox 系统性偏小（西文字体尤甚），不能拿来当行高。 */
   lineH: number;
+  /** 字形墨迹高（actualBoundingBoxAscent+Descent），行高下限用。 */
+  inkH: number;
 }
 
 /** 测量注入点：P3 用离屏 canvas 实现；单测可换桩。 */
@@ -365,6 +369,22 @@ function prependListLabel(toks: Tok[], listLabel: string, doc: WordDoc): void {
   toks.unshift({ text: listLabel, kind, style: st });
 }
 
+/** 一行内字形墨迹的最大值（行高下限用）。 */
+function fragsInk(measurer: Measurer, frags: PlacedFrag[]): number {
+  let ink = 0;
+  for (const f of frags) ink = Math.max(ink, measurer.measure(f.text, f.style).inkH);
+  return ink;
+}
+
+/** justify：非末行拉满版心宽，末行保持左对齐（Word 行为）。 */
+function applyJustifyAlign(lines: PlacedLine[], contentW: number): void {
+  for (let i = 0; i < lines.length - 1; i++) {
+    lines[i].widthPx = contentW;
+    lines[i].align = "justify";
+  }
+  if (lines.length) lines[lines.length - 1].align = "left";
+}
+
 function layoutParagraph(
   measurer: Measurer,
   doc: WordDoc,
@@ -373,6 +393,7 @@ function layoutParagraph(
   originX: number,
   originY: number,
   listLabel?: string,
+  suppressSpacing = false,
 ): LaidPara {
   const props = resolvedParaProps(doc, para);
   const paraStyleIds = styleChainOf(doc, para.styleId);
@@ -389,9 +410,11 @@ function layoutParagraph(
     breaks.push({ frags: [], widthPx: 0, naturalH: m.lineH });
   }
   const lines: PlacedLine[] = [];
-  let y = originY + pxTwip(props.spacing?.before);
+  const sp = suppressSpacing ? undefined : props.spacing;
+  let y = originY + pxTwip(sp?.before);
   for (const lb of breaks) {
-    const h = lineHeightPx(lb.naturalH, props.spacing);
+    // 行高下限：字形墨迹 + CELL_LEADING，防单倍率/紧行距下行高小于字形、文字切边框。
+    const h = Math.max(lineHeightPx(lb.naturalH, props.spacing), fragsInk(measurer, lb.frags) + CELL_LEADING);
     lines.push({
       xPx: originX + alignX(props.align ?? "left", maxWidthPx, lb.widthPx, indentL, indentR),
       yPx: y,
@@ -402,15 +425,8 @@ function layoutParagraph(
     });
     y += h;
   }
-  y += pxTwip(props.spacing?.after);
-  // justify：非末行拉满版心宽（渲染层用 pre-wrap + text-align:justify 拉伸），末行保持左对齐（Word 行为）。
-  if (props.align === "justify") {
-    for (let i = 0; i < lines.length - 1; i++) {
-      lines[i].widthPx = contentW;
-      lines[i].align = "justify";
-    }
-    if (lines.length) lines[lines.length - 1].align = "left";
-  }
+  y += pxTwip(sp?.after);
+  if (props.align === "justify") applyJustifyAlign(lines, contentW);
   return { lines, heightPx: y - originY, border: props.border?.bottom };
 }
 
@@ -478,7 +494,7 @@ function layoutTable(
       const cellLines: PlacedLine[] = [];
       let cellH = 0;
       for (const cp of cell.paras) {
-        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH);
+        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH, undefined, true);
         cellLines.push(...laid.lines);
         cellH += laid.heightPx;
       }

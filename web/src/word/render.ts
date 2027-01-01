@@ -55,7 +55,11 @@ export function makeMeasurer(): Measurer {
         const css = fontCss(style);
         ctx.font = css;
         const tm = ctx.measureText(text);
-        m = { widthPx: tm.width, lineH: fontLineH(css, style.sizePt) };
+        m = {
+          widthPx: tm.width,
+          lineH: fontLineH(css, style.sizePt),
+          inkH: tm.actualBoundingBoxAscent + tm.actualBoundingBoxDescent,
+        };
         cache.set(key, m);
       }
       return m;
