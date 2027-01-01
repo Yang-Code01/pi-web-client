@@ -313,6 +313,20 @@ function paraOf(p: Element, rels: Map<string, string>, zip: Map<string, Uint8Arr
   return { ...pPr, runs };
 }
 
+/** 单元格内容段落收集：w:p 同路；嵌套 w:tbl 拍平进外层单元格（近似：边框不渲染，见 calibration.md）。 */
+function cellParasOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordPara[] {
+  const out: WordPara[] = [];
+  for (const c of contentChildren(tc)) {
+    if (c.localName === "p") out.push(...splitPageBreaks(paraOf(c, rels, zip)));
+    else if (c.localName === "tbl") {
+      for (const tr of children(c, W, "tr")) {
+        for (const tcell of children(tr, W, "tc")) out.push(...cellParasOf(tcell, rels, zip));
+      }
+    }
+  }
+  return out;
+}
+
 function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordCell {
   const tcPr = child(tc, W, "tcPr");
   const out: WordCell = { paras: [] };
@@ -325,9 +339,7 @@ function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Ar
     if (w !== undefined) out.widthTwip = w;
     out.fill = colorOf(child(tcPr, W, "shd"), "fill");
   }
-  for (const c of contentChildren(tc)) {
-    if (c.localName === "p") out.paras.push(...splitPageBreaks(paraOf(c, rels, zip)));
-  }
+  out.paras.push(...cellParasOf(tc, rels, zip));
   return out;
 }
 

@@ -79,6 +79,15 @@ function resolveColor(c: WordColor | undefined, doc: WordDoc): string {
   return "#000000";
 }
 
+/** 单元格填充色：解析不出（畸形/主题色缺）返回 undefined → 不设背景，而非整格涂黑。 */
+function fillCss(c: WordColor | undefined, doc: WordDoc): string | undefined {
+  if (!c) return undefined;
+  const scheme = c.scheme ? doc.themeColors.get(c.scheme) : undefined;
+  if (isHexColor(c.rgb)) return `#${c.rgb}`;
+  if (isHexColor(scheme)) return `#${scheme}`;
+  return undefined;
+}
+
 /** 安全 CSS 标识符（字母开头、字母/数字/连字符）；其余（CJK 字体名、带空格字体）必须加引号，
  *  否则整条 font 简写非法、浏览器静默忽略沿用旧字体。 */
 const SAFE_FONT = /^[A-Za-z][A-Za-z0-9-]*$/;
@@ -131,6 +140,11 @@ function lineDiv(ln: PlacedLine, doc: WordDoc, urls: string[]): HTMLElement {
       s.textContent = f.text;
       s.style.font = fontCss(f.style);
       s.style.color = resolveColor(f.style.color, doc);
+      // 上/下标：升降 + 缩小（Word vertAlign 含尺寸；CSS 用 smaller 近似）
+      if (f.style.vertAlign) {
+        s.style.verticalAlign = f.style.vertAlign === "superscript" ? "super" : "sub";
+        s.style.fontSize = "smaller";
+      }
       const hl = f.style.highlight ? HIGHLIGHT_COLORS[f.style.highlight] : undefined;
       if (hl) s.style.backgroundColor = `#${hl}`;
       const deco: string[] = [];
@@ -173,7 +187,8 @@ function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc, urls: string
     for (const cell of row.cells) {
       const cd = el("div", "word-cell");
       cd.style.cssText = `position:absolute;left:${cell.xPx}px;top:${cell.yPx}px;width:${cell.wPx}px;height:${cell.hPx}px;`;
-      if (cell.fill) cd.style.background = resolveColor(cell.fill, doc);
+      const bg = fillCss(cell.fill, doc);
+      if (bg) cd.style.background = bg;
       cellBorders(t.borders, cd, {
         // 跨页拆 block 后 block 内行下标 ≠ 整表行下标：用行级标记画边框
         firstRow: row.tableFirst ?? ri === 0,
@@ -187,29 +202,22 @@ function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc, urls: string
   }
 }
 
-/** blob URL 生命周期：按视图根登记；丢弃时（换视图 / 关查看器 = 节点移出 DOM）回收，防泄漏。 */
+/** blob URL 生命周期：按视图根登记；丢弃时回收，防泄漏。 */
 const viewUrls = new WeakMap<HTMLElement, string[]>();
 
-let removalWatcher: MutationObserver | null = null;
-
-/** 关查看器 = 整块节点移出 DOM：MutationObserver 兜底回收，否则 URL 留到页面卸载。 */
-function watchViewRemovals(): void {
-  if (removalWatcher) return;
-  removalWatcher = new MutationObserver((records) => {
-    for (const r of records) {
-      for (const n of Array.from(r.removedNodes)) {
-        if (!(n instanceof HTMLElement)) continue;
-        const view = n.classList.contains("word-pages") ? n : n.querySelector<HTMLElement>(".word-pages");
-        if (view) revokeWordViewUrls(view);
-      }
-    }
-  });
-  removalWatcher.observe(document.body, { childList: true, subtree: true });
-}
+/** GC 回收：视图根被收集（关查看器且无引用）时 revoke URL。
+ *  替代旧的 body 全子树 MutationObserver——没有常驻 DOM 删除开销。 */
+const urlRegistry =
+  typeof FinalizationRegistry === "undefined"
+    ? null
+    : new FinalizationRegistry<string[]>((urls) => {
+        for (const u of urls) URL.revokeObjectURL(u);
+      });
 
 export function revokeWordViewUrls(root: HTMLElement): void {
   const urls = viewUrls.get(root);
   if (!urls) return;
+  urlRegistry?.unregister(root);
   for (const u of urls) URL.revokeObjectURL(u);
   viewUrls.delete(root);
 }
@@ -240,6 +248,6 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
     root.append(pd);
   }
   viewUrls.set(root, urls);
-  watchViewRemovals();
+  urlRegistry?.register(root, urls);
   return root;
 }
