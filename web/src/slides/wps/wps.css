@@ -404,6 +404,21 @@
 .wps-dlg-head .wps-pres-entry {
   position: static;
   opacity: 1;
+  /* 基础样式是固定白字 + 14% 白底（给深色全屏画布的悬浮钮）；浮窗标题栏底色跟随主题，
+     换 --text / 主题 fill，同 .wps-dlg-head .wps-pres-hbtn 一套 */
+  color: var(--text, #e8e8ea);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+  padding: 4px 8px;
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
+}
+
+.wps-dlg-head .wps-pres-entry:hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
 }
 
 /* 「放映」切到的全屏档：盖满视口、藏标题栏。right/bottom 不能 auto：inset:0 四边归零 + 宽高 auto 才拉伸，auto 会收缩成内容大小 */

@@ -507,9 +507,10 @@ function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined, tex
   // spPr 有显式填充/描边子元素时用自带的，否则落 p:style 兑底
   const hasFillEl = hasChild(spPr, ["noFill", "solidFill", "gradFill", "blipFill", "pattFill"]);
   const hasLnEl = hasChild(spPr, ["ln"]);
-  const ownLn = hasLnEl ? lnOf(spPr) : { none: true };
-  // spPr 有 ln 但没描边色（只改线宽/虚线）：补 lnRef 的主题描边色
-  const ln = ownLn.none || ownLn.color ? ownLn : { ...ownLn, color: refs.ln.color };
+  const ownLn = hasLnEl ? lnOf(spPr) : undefined;
+  // spPr 没 a:ln：跟 p:style 的 lnRef 主题描边——默认形状靠主题样式上色，cxnSp 连接线/
+  // 箭头无填充只有描边，丢了会整条消失；spPr 有 ln 但没描边色（只改线宽/虚线）：补 lnRef 主题色
+  const ln = ownLn === undefined ? refs.ln : ownLn.none || ownLn.color ? ownLn : { ...ownLn, color: refs.ln.color };
   return {
     kind: "sp",
     id: Number(idEl?.getAttribute("id") ?? 0),
