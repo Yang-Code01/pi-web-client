@@ -10,6 +10,7 @@
  * 不取的（WPS 差异记录在差分校准清单）：图表、动画、SmartArt、GvmlFile（WMF/VMF）。
  */
 import { readZip, textOf } from "./zip.ts";
+import { chartOf, type ChartModel } from "./chart.ts";
 
 export interface Color {
   rgb?: string;
@@ -104,7 +105,8 @@ export type Shape =
       xfrm: Xfrm;
       cols: number[];
       rows: { h: number; cells: { paras: Para[]; fill: Fill; span: number }[] }[];
-    };
+    }
+  | { kind: "chart"; id: number; name: string; xfrm: Xfrm; chart: ChartModel };
 
 export interface Slide {
   shapes: Shape[];
@@ -376,13 +378,40 @@ function gfXfrm(el: Element): Xfrm {
 }
 
 /** 表格：gridCol 宽 + 每行高 + 每格文本/填充；gridSpan 累加宽，rowSpan 不支持（差异记清单）。 */
+/** PowerPoint 内置表格样式 Medium Style 2 – Accent 1（新建表格的默认样式）。tableStyles.xml 没登记它时，
+ *  WPS 仍按内置定义画：表头 accent1 实底 + 白粗字，数据行 accent1 tint 20%、奇数行 40% 隔行。 */
+const MEDIUM2_ACCENT1 = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
+
+type TblRows = Extract<Shape, { kind: "tbl" }>["rows"];
+
+/** 按内置样式补表头/隔行底色与表头字色；单元格自己写的填充与字色优先，不覆盖。 */
+function applyBuiltinTblStyle(rows: TblRows, firstRow: boolean, bandRow: boolean): void {
+  let body = 0;
+  rows.forEach((row, ri) => {
+    const header = firstRow && ri === 0;
+    const band = !header && bandRow && body++ % 2 === 0;
+    for (const cell of row.cells) {
+      if (cell.fill.kind === "none") {
+        const color = header ? { scheme: "accent1" } : { scheme: "accent1", tint: band ? 0.4 : 0.2 };
+        cell.fill = { kind: "solid", color };
+      }
+      if (!header) continue;
+      for (const p of cell.paras)
+        for (const r of p.runs) {
+          r.color ??= { scheme: "lt1" };
+          r.b ??= true;
+        }
+    }
+  });
+}
+
 function parseTbl(child: Element): Shape | null {
   // graphicData 在 drawingml 命名空间（<a:graphic><a:graphicData>）；presentationml 的在真实 pptx 里不存在
   const gf = child.getElementsByTagNameNS(A, "graphicData")[0]?.getElementsByTagNameNS(A, "tbl")[0];
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
   if (!gf) return null;
   const cols = Array.from(gf.getElementsByTagNameNS(A, "gridCol")).map((c) => Number(c.getAttribute("w") ?? 0));
-  const rows = Array.from(gf.getElementsByTagNameNS(A, "tr")).map((tr) => ({
+  const rows: TblRows = Array.from(gf.getElementsByTagNameNS(A, "tr")).map((tr) => ({
     h: Number(tr.getAttribute("h") ?? 0),
     cells: Array.from(tr.getElementsByTagNameNS(A, "tc"))
       .filter((tc) => tc.getAttribute("hMerge") !== "1") // gridSpan 起始格后的占位格，列宽已计过，再收就错位
@@ -392,6 +421,10 @@ function parseTbl(child: Element): Shape | null {
         span: Number(tc.getAttribute("gridSpan") ?? 1),
       })),
   }));
+  const tblPr = gf.getElementsByTagNameNS(A, "tblPr")[0];
+  if (tblPr?.getElementsByTagNameNS(A, "tableStyleId")[0]?.textContent === MEDIUM2_ACCENT1) {
+    applyBuiltinTblStyle(rows, tblPr.getAttribute("firstRow") === "1", tblPr.getAttribute("bandRow") === "1");
+  }
   return {
     kind: "tbl",
     id: Number(idEl?.getAttribute("id") ?? 0),
@@ -399,6 +432,25 @@ function parseTbl(child: Element): Shape | null {
     xfrm: gfXfrm(child),
     cols,
     rows,
+  };
+}
+
+const C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+
+/** graphicFrame 里的图表：c:chart r:id → 图表部件 XML → 中间模型；解析不出就返回 null（不画）。 */
+function parseChartFrame(child: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): Shape | null {
+  const ref = child.getElementsByTagNameNS(C, "chart")[0];
+  const target = rels.get(ref?.getAttributeNS(R, "id") ?? "");
+  if (!target || !zip.has(target)) return null;
+  const chart = chartOf(xml(textOf(zip, target)));
+  if (!chart) return null;
+  const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  return {
+    kind: "chart",
+    id: Number(idEl?.getAttribute("id") ?? 0),
+    name: idEl?.getAttribute("name") ?? "",
+    xfrm: gfXfrm(child),
+    chart,
   };
 }
 
@@ -630,7 +682,7 @@ function transitionOf(doc: Document): Slide["transition"] {
 /** 形状有没有可显示内容：Choice 里公式/墨迹产出的空壳靠它决定取不取 Fallback。 */
 function hasContent(s: Shape): boolean {
   if (s.kind === "pic") return s.blob !== null;
-  if (s.kind === "tbl") return true;
+  if (s.kind === "tbl" || s.kind === "chart") return true;
   if (s.kind === "grp") return s.children.some(hasContent);
   return s.paras.some((p) => p.runs.length > 0) || s.fill.kind !== "none";
 }
@@ -681,7 +733,7 @@ function parseSlide(
         const g = parseGrp(child, collect);
         into.push(g);
       } else if (child.localName === "graphicFrame") {
-        const t = parseTbl(child);
+        const t = parseTbl(child) ?? parseChartFrame(child, rels, zip);
         if (t) into.push(t);
       } else if (child.localName === "AlternateContent") {
         // mc:AlternateContent（公式/墨迹等）：Choice 全是我们读不懂的内容（a14:m 公式会
