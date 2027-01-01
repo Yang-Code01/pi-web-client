@@ -103,6 +103,8 @@ export interface WordStyle {
   name?: string;
   pPr?: WordParaProps;
   rPr?: WordRun;
+  /** 表格样式（type=table）的 tblPr/tblBorders；表内无内联边框时回退用。 */
+  tblBorders?: Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", string>>;
 }
 
 export interface WordDoc {

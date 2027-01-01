@@ -243,19 +243,32 @@ function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Ar
   return out;
 }
 
-function tableOf(tbl: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordTable {
+/** 读一个 tblPr 下的 tblBorders → 六边色值表；全 none/nil 或没有则 undefined。 */
+function tblBordersOf(tblPr: Element | null): WordTable["borders"] {
+  const borders = tblPr && child(tblPr, W, "tblBorders");
+  if (!borders) return undefined;
+  const out: NonNullable<WordTable["borders"]> = {};
+  for (const side of ["top", "left", "bottom", "right", "insideH", "insideV"] as const) {
+    const b = child(borders, W, side);
+    const val = attr(b, W, "val");
+    if (b && val && val !== "none" && val !== "nil") out[side] = attr(b, W, "color") ?? "000000";
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function tableOf(
+  tbl: Element,
+  rels: Map<string, string>,
+  zip: Map<string, Uint8Array>,
+  styles: Map<string, WordStyle>,
+): WordTable {
   const out: WordTable = { rows: [], colWidthsTwip: [] };
   const grid = child(tbl, W, "tblGrid");
   if (grid) out.colWidthsTwip = children(grid, W, "gridCol").map((g) => num(g, W, "w") ?? 0);
-  const borders = child(child(tbl, W, "tblPr"), W, "tblBorders");
-  if (borders) {
-    out.borders = {};
-    for (const side of ["top", "left", "bottom", "right", "insideH", "insideV"] as const) {
-      const b = child(borders, W, side);
-      const val = attr(b, W, "val");
-      if (b && val && val !== "none" && val !== "nil") out.borders[side] = attr(b, W, "color") ?? "000000";
-    }
-  }
+  const tblPr = child(tbl, W, "tblPr");
+  const styleId = attr(child(tblPr, W, "tblStyle"), W, "val");
+  // 边框：内联 tblBorders 优先；缺省回退表格样式（w:tblStyle → styles.xml 该样式的 tblPr/tblBorders）
+  out.borders = tblBordersOf(tblPr) ?? (styleId ? styles.get(styleId)?.tblBorders : undefined);
   for (const tr of children(tbl, W, "tr")) {
     out.rows.push(children(tr, W, "tc").map((tc) => cellOf(tc, rels, zip)));
   }
@@ -284,6 +297,8 @@ function stylesOf(doc: Document): { styles: Map<string, WordStyle>; defaults: Wo
     if (pPr) style.pPr = pPrOf(pPr);
     const rPr = child(st, W, "rPr");
     if (rPr) style.rPr = rPrOf(rPr);
+    const tblBorders = tblBordersOf(child(st, W, "tblPr"));
+    if (tblBorders) style.tblBorders = tblBorders;
     styles.set(id, style);
   }
   const dd = child(root, W, "docDefaults");
@@ -353,6 +368,7 @@ export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
   const body = doc.getElementsByTagNameNS(W, "body")[0];
   if (!body) throw new Error("docx 缺 w:body");
   const rels = relsOfDoc(zip);
+  const { styles, defaults } = stylesOf(zip.has("word/styles.xml") ? xml(textOf(zip, "word/styles.xml")) : doc);
   const blocks: WordBlock[] = [];
   const sections: WordSection[] = [];
   for (const c of Array.from(body.children)) {
@@ -361,12 +377,11 @@ export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
       blocks.push({ kind: "para", para });
       if (para.sectBreak) sections.push(para.sectBreak);
     } else if (c.localName === "tbl") {
-      blocks.push({ kind: "table", table: tableOf(c, rels, zip) });
+      blocks.push({ kind: "table", table: tableOf(c, rels, zip, styles) });
     }
   }
   const bodySect = child(body, W, "sectPr");
   if (bodySect) sections.push(sectionOf(bodySect));
-  const { styles, defaults } = stylesOf(zip.has("word/styles.xml") ? xml(textOf(zip, "word/styles.xml")) : doc);
   const theme = themeOf(zip);
   return {
     blocks,
