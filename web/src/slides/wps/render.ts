@@ -272,6 +272,45 @@ function placeSpText(
   for (const p of shape.paras) ty = drawPara(ctx, deck, p, lIns, ty, maxW, ptPx);
 }
 
+/** 表格：格填充 + 格文本 + 细网格线；表样式部件（tableStyles）不读，差异记清单。 */
+function drawTbl(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  shape: Extract<Shape, { kind: "tbl" }>,
+  k: number,
+  ptPx: number,
+): void {
+  const { x, y } = shape.xfrm;
+  const colW = shape.cols.map((c) => c * k);
+  ctx.save();
+  ctx.strokeStyle = "rgba(128,128,128,0.55)";
+  ctx.lineWidth = 1;
+  let cy = y * k;
+  for (const row of shape.rows) {
+    const rh = Math.max(1, (row.h || 300000) * k);
+    let cx = x * k;
+    let ci = 0;
+    for (const cell of row.cells) {
+      const cw = colW.slice(ci, ci + cell.span).reduce((a, b) => a + b, 0) || colW[ci] || 0;
+      ci += cell.span;
+      if (cell.fill.kind !== "none") {
+        ctx.beginPath();
+        ctx.rect(cx, cy, cw, rh);
+        paintFill(ctx, cell.fill, deck, cw, rh);
+      }
+      ctx.beginPath();
+      ctx.rect(cx, cy, cw, rh);
+      ctx.stroke();
+      const lIns = 91440 * k;
+      let ty = cy + 45720 * k;
+      for (const p of cell.paras) ty = drawPara(ctx, deck, p, cx + lIns, ty, cw - lIns * 2, ptPx);
+      cx += cw;
+    }
+    cy += rh;
+  }
+  ctx.restore();
+}
+
 function drawSp(
   ctx: CanvasRenderingContext2D,
   deck: Deck,
@@ -321,16 +360,25 @@ export function drawShape(
   cache: RenderCache,
 ): void {
   if (shape.kind === "grp") {
-    // 组内子形状用绝对坐标（样件无 chOff/chExt 映射需求），组级只支持绕中心旋转
-    const { x, y, w, h, rot } = shape.xfrm;
+    const { x, y, w, h, rot, chX, chY, chW, chH } = shape.xfrm;
     ctx.save();
     if (rot) {
       ctx.translate((x + w / 2) * k, (y + h / 2) * k);
       ctx.rotate((rot * Math.PI) / 180);
       ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
     }
+    // 组内子坐标空间映射：slide = off + (child - chOff) * ext/chExt
+    if (chW && chH) {
+      ctx.translate(x * k, y * k);
+      ctx.scale(w / chW, h / chH);
+      ctx.translate(-(chX ?? 0) * k, -(chY ?? 0) * k);
+    }
     for (const c of shape.children) drawShape(ctx, deck, c, k, ptPx, cache);
     ctx.restore();
+    return;
+  }
+  if (shape.kind === "tbl") {
+    drawTbl(ctx, deck, shape, k, ptPx);
     return;
   }
   if (shape.kind === "sp") drawSp(ctx, deck, shape, k, ptPx);
@@ -375,8 +423,13 @@ export function drawSlide(
   ctx.translate(ox, oy);
   const SW = deck.cx * k,
     SH = deck.cy * k;
-  ctx.fillStyle = slide?.bg?.kind === "solid" && slide.bg.color ? "#" + resolveColor(slide.bg.color, deck) : "#ffffff";
+  ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, SW, SH);
+  if (slide?.bg && slide.bg.kind !== "none") {
+    ctx.beginPath();
+    ctx.rect(0, 0, SW, SH);
+    paintFill(ctx, slide.bg, deck, SW, SH);
+  }
   const ptPx = EMU_PER_PT * k;
   if (slide) {
     slide.shapes.forEach((s, i) => {

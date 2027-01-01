@@ -51,6 +51,11 @@ export interface Xfrm {
   rot?: number;
   flipH?: boolean;
   flipV?: boolean;
+  /** 组内子坐标空间（a:chOff / a:chExt）：子形状坐标要经 off + (child - chOff) * ext/chExt 映射。 */
+  chX?: number;
+  chY?: number;
+  chW?: number;
+  chH?: number;
 }
 export interface SrcRect {
   l: number;
@@ -82,7 +87,15 @@ export type Shape =
       body?: BodyPr;
     }
   | { kind: "pic"; id: number; name: string; xfrm: Xfrm; blob: Uint8Array | null; src?: SrcRect }
-  | { kind: "grp"; id: number; name: string; xfrm: Xfrm; children: Shape[] };
+  | { kind: "grp"; id: number; name: string; xfrm: Xfrm; children: Shape[] }
+  | {
+      kind: "tbl";
+      id: number;
+      name: string;
+      xfrm: Xfrm;
+      cols: number[];
+      rows: { h: number; cells: { paras: Para[]; fill: Fill; span: number }[] }[];
+    };
 
 export interface Slide {
   shapes: Shape[];
@@ -178,19 +191,65 @@ function lnOf(spPr: Element | null): Ln {
   return { w: ln.getAttribute("w") ? Number(ln.getAttribute("w")) : undefined, color: colorOf(ln) };
 }
 
+function numAttr(xf: Element | undefined, tag: string, attr: string): number {
+  const el = xf?.getElementsByTagNameNS(A, tag)[0];
+  return Number(el?.getAttribute(attr) ?? 0);
+}
+
 function xfrmOf(spPr: Element | null): Xfrm {
   const xf = spPr?.getElementsByTagNameNS(A, "xfrm")[0];
   if (!xf) return { x: 0, y: 0, w: 0, h: 0 };
-  const off = xf.getElementsByTagNameNS(A, "off")[0];
-  const ext = xf.getElementsByTagNameNS(A, "ext")[0];
+  const rot = xf.getAttribute("rot");
   return {
-    x: Number(off?.getAttribute("x") ?? 0),
-    y: Number(off?.getAttribute("y") ?? 0),
-    w: Number(ext?.getAttribute("cx") ?? 0),
-    h: Number(ext?.getAttribute("cy") ?? 0),
-    rot: xf.getAttribute("rot") ? Number(xf.getAttribute("rot")) / 60000 : undefined,
+    x: numAttr(xf, "off", "x"),
+    y: numAttr(xf, "off", "y"),
+    w: numAttr(xf, "ext", "cx"),
+    h: numAttr(xf, "ext", "cy"),
+    rot: rot ? Number(rot) / 60000 : undefined,
     flipH: xf.getAttribute("flipH") === "1",
     flipV: xf.getAttribute("flipV") === "1",
+    chX: numAttr(xf, "chOff", "x") || undefined,
+    chY: numAttr(xf, "chOff", "y") || undefined,
+    chW: numAttr(xf, "chExt", "cx") || undefined,
+    chH: numAttr(xf, "chExt", "cy") || undefined,
+  };
+}
+
+/** graphicFrame 的 xfrm 在 p: 命名空间（表格/图表共用）。 */
+function gfXfrm(el: Element): Xfrm {
+  const xf = el.getElementsByTagNameNS(P, "xfrm")[0];
+  if (!xf) return { x: 0, y: 0, w: 0, h: 0 };
+  return {
+    x: numAttr(xf, "off", "x"),
+    y: numAttr(xf, "off", "y"),
+    w: numAttr(xf, "ext", "cx"),
+    h: numAttr(xf, "ext", "cy"),
+  };
+}
+
+/** 表格：gridCol 宽 + 每行高 + 每格文本/填充；gridSpan 累加宽，rowSpan 不支持（差异记清单）。 */
+function parseTbl(child: Element): Shape | null {
+  const gf = child
+    .getElementsByTagNameNS(P, "graphicData")[0]
+    ?.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/main", "tbl")[0];
+  const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  if (!gf) return null;
+  const cols = Array.from(gf.getElementsByTagNameNS(A, "gridCol")).map((c) => Number(c.getAttribute("w") ?? 0));
+  const rows = Array.from(gf.getElementsByTagNameNS(A, "tr")).map((tr) => ({
+    h: Number(tr.getAttribute("h") ?? 0),
+    cells: Array.from(tr.getElementsByTagNameNS(A, "tc")).map((tc) => ({
+      paras: parasOf(tc.getElementsByTagNameNS(A, "txBody")[0]),
+      fill: fillOf(tc.getElementsByTagNameNS(A, "tcPr")[0]),
+      span: Number(tc.getAttribute("gridSpan") ?? 1),
+    })),
+  }));
+  return {
+    kind: "tbl",
+    id: Number(idEl?.getAttribute("id") ?? 0),
+    name: idEl?.getAttribute("name") ?? "",
+    xfrm: gfXfrm(child),
+    cols,
+    rows,
   };
 }
 
@@ -301,7 +360,11 @@ function parsePic(child: Element, rels: Map<string, string>, zip: Map<string, Ui
 }
 
 function parseGrp(child: Element, collect: (node: Element, into: Shape[]) => void): Shape {
-  const spPr = child.getElementsByTagNameNS(P, "spPr")[0] ?? child.getElementsByTagNameNS(P, "grpSpPr")[0];
+  // 只看直接子：getElementsByTagNameNS 深度优先，会捞到组内第一个子形状的 spPr，把组的 xfrm 换掉。
+  const spPr =
+    Array.from(child.children).find(
+      (el) => el.namespaceURI === P && (el.localName === "grpSpPr" || el.localName === "spPr"),
+    ) ?? null;
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
   const g: Shape = {
     kind: "grp",
@@ -335,6 +398,9 @@ function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, U
       else if (child.localName === "grpSp") {
         const g = parseGrp(child, collect);
         into.push(g);
+      } else if (child.localName === "graphicFrame") {
+        const t = parseTbl(child);
+        if (t) into.push(t);
       }
     }
   };
