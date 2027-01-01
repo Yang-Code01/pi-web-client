@@ -12690,3 +12690,9 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。** 桥收到任何 `compaction_end` 都放行被扣住的消息。
 
 **为什么。** pi 的 `willRetry: true` 指超限压缩完成后重试刚才那一轮，之后不会再发第二个 `compaction_end`。旧代码把它当成“压缩还要重来”，超限自动压缩过的会话之后发的消息会一直停在“正在压缩上下文”，卡死看门狗也跟着停摆。
+
+## D661 WPS 演示复刻：pptx 直接进站内放映（2026-12）
+
+**决定。** 点 `.pptx` 走站内全屏放映（WPS 放映式复刻，第一阶段），字节走现成的 `/raw/<token>/<rel>`（桥端零改动），渲染用 Canvas 2D（WPS 自身用 Skia，office6/skia.dll），右键菜单 19 项照 WPS 实拍。`slides/wps/wps.css` 进 ui-style 整份豁免登记表（同 D517/D542 的「复刻真实程序画面」机制）。老 `.ppt`、演讲者视图、动画/表格留到第二阶段。
+
+**为什么。** 本机没有 PowerPoint，D209 的 PDF 翻页路在这台机器上根本转不出 PDF；WPS 12.1.0.30321 装着，REA 静态取证（pptxrw.dll 的 Part 模型、wppcore 的 SlideShow 接口面）+ 放映实拍给出了可校准的 ground truth（`.scratch/wps-ppt-preview/`）。`app.ts` 顶格 15023 行，旧 `openSlides` 的 29 行压成 3 行转调，净减 34 行过棘轮。

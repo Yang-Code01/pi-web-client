@@ -1,0 +1,140 @@
+/* WPS 放映复刻皮肤：全屏黑底画布、黑/白幕布、右键菜单、倒计时、帮助。
+   整份豁免登记见 web/tests/ui-style-unit.mjs（同 D517/D542 的「复刻真实程序画面」机制）。
+   浮层挂 body、不在 #app 里：裸 vw/vh 按仓库规矩带标记。 */
+
+.wps-show {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh; /* 不在 #app */
+  background: #000;
+  z-index: 4000;
+}
+
+.wps-show canvas {
+  display: block;
+}
+
+.wps-show-veil {
+  position: absolute;
+  inset: 0;
+}
+
+.wps-show-veil.black {
+  background: #000;
+}
+
+.wps-show-veil.white {
+  background: #fff;
+}
+
+/* 右键菜单：照 WPS 实拍 —— 浅灰底、深灰字、末页项置灰、红色叉「结束放映」 */
+.wps-show-menu {
+  position: fixed;
+  z-index: 4100;
+  min-width: 230px;
+  padding: 6px 0;
+  background: #f4f4f4;
+  border: 1px solid #c9c9c9;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  color: #222;
+  font:
+    400 13px/1.5 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+.wps-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wps-menu-item:hover {
+  background: #e2e6ea;
+}
+
+.wps-menu-item.disabled {
+  color: #9a9a9a;
+  cursor: default;
+}
+
+.wps-menu-item.disabled:hover {
+  background: transparent;
+}
+
+.wps-menu-ic {
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+  color: #555;
+}
+
+.wps-menu-item.disabled .wps-menu-ic {
+  color: #b5b5b5;
+}
+
+.wps-menu-ar {
+  margin-left: auto;
+  padding-left: 12px;
+  color: #666;
+}
+
+.wps-menu-sep {
+  height: 1px;
+  margin: 5px 10px;
+  background: #dcdcdc;
+}
+
+.wps-menu-sub {
+  position: absolute;
+  z-index: 4200;
+  min-width: 180px;
+  padding: 6px 0;
+  background: #f4f4f4;
+  border: 1px solid #c9c9c9;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+/* 结束放映的红色叉图标（照 WPS 实拍） */
+.wps-menu-item .wps-menu-ic.end {
+  color: #d23c3c;
+}
+
+.wps-count {
+  position: absolute;
+  right: 40px;
+  bottom: 40px;
+  z-index: 4050;
+  padding: 10px 22px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font:
+    600 28px/1.2 ui-monospace,
+    Consolas,
+    monospace;
+}
+
+.wps-help {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4050;
+  padding: 22px 30px;
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.92);
+  color: #eee;
+  font:
+    400 14px/2 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+  white-space: pre;
+}

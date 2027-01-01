@@ -1,0 +1,362 @@
+/**
+ * WPS 风格放映控制器（第一阶段）：全屏黑底、方向键/翻页/空格/点击翻页、右键菜单照
+ * WPS 实拍 19 项（.scratch/wps-ppt-preview/evidence/runtime/NOTES.md）、fade/push 转场
+ * （WPS 实测 med 档 <300ms）、黑/白幕布、倒计时、Esc 结束放映。
+ *
+ * 浮层挂 body（不在 #app 里）：放映按物理全屏走，不跟界面字号缩放 —— 裸 vw/vh 带
+ * 「不在 #app」标记，见 wps.css 与 docs/UI-STYLE.md。
+ */
+import type { Deck } from "./oxml.ts";
+import { drawSlide, type RenderCache } from "./render.ts";
+import { tr } from "../../i18n/index.ts";
+import "./wps.css";
+
+const SPD_MS: Record<string, number> = { slow: 700, med: 260, fast: 130 };
+
+interface MenuItem {
+  label: string;
+  icon?: string;
+  end?: boolean;
+  disabled?: boolean;
+  submenu?: () => MenuItem[];
+  run?: () => void;
+}
+
+export interface ShowHandle {
+  close: () => void;
+}
+
+interface Trans {
+  type?: string;
+  dir?: string;
+  spd?: string;
+}
+
+/** 放映会话的可变状态 + 动作；菜单 / 事件 / 转场都围着它转。成员一律函数属性，避免 unbound-method。 */
+interface ShowState {
+  deck: Deck;
+  cache: RenderCache;
+  root: HTMLElement;
+  canvas: HTMLCanvasElement;
+  veil: HTMLElement;
+  menu: HTMLElement;
+  cur: number;
+  closed: boolean;
+  veilKind: "black" | "white" | null;
+  fit: () => void;
+  goto: (i: number, t?: Trans) => void;
+  next: () => void;
+  prev: () => void;
+  first: () => void;
+  last: () => void;
+  veilToggle: (kind: "black" | "white") => void;
+  close: () => void;
+}
+
+const fmtClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function countdownShow(st: ShowState): void {
+  const ov = document.createElement("div");
+  ov.className = "wps-count";
+  let left = 5 * 60;
+  const tick = () => {
+    ov.textContent = fmtClock(left);
+    if (left > 0 && st.root.contains(ov)) {
+      left--;
+      setTimeout(tick, 1000);
+    }
+  };
+  st.root.append(ov);
+  tick();
+}
+
+function helpShow(): void {
+  const ov = document.createElement("div");
+  ov.className = "wps-help";
+  ov.textContent = [
+    tr("下一页：→ / ↓ / 空格 / PageDown / 单击"),
+    tr("上一页：← / ↑ / PageUp / Backspace"),
+    tr("第一页 / 最后一页：Home / End"),
+    tr("黑屏 / 白屏：B / W"),
+    tr("结束放映：Esc"),
+  ].join("\n");
+  document.body.append(ov);
+  const kill = () => ov.remove();
+  setTimeout(kill, 6000);
+  window.addEventListener("keydown", kill, { once: true });
+}
+
+function menuItems(st: ShowState): MenuItem[] {
+  const lastIdx = st.deck.slides.length - 1;
+  return [
+    { label: tr("下一页(N)"), icon: "›", run: st.next },
+    { label: tr("上一页(P)"), icon: "‹", run: st.prev },
+    { label: tr("第一页(F)"), icon: "|‹", disabled: st.cur === 0, run: st.first },
+    { label: tr("最后一页(L)"), icon: "›|", disabled: st.cur === lastIdx, run: st.last },
+    { label: "", disabled: true },
+    {
+      label: tr("定位(G)"),
+      icon: "»",
+      submenu: () => st.deck.slides.map((_, i) => ({ label: tr("第 {p1} 张", { p1: i + 1 }), run: () => st.goto(i) })),
+    },
+    { label: "", disabled: true },
+    { label: tr("图片预览(Q)"), disabled: true },
+    { label: "", disabled: true },
+    { label: tr("墨迹画笔(O)"), icon: "✎", disabled: true, submenu: () => [] },
+    { label: tr("演示焦点(S)"), icon: "◎", disabled: true, submenu: () => [] },
+    {
+      label: tr("屏幕(C)"),
+      icon: "▭",
+      submenu: () => [
+        { label: tr("黑屏"), run: () => st.veilToggle("black") },
+        { label: tr("白屏"), run: () => st.veilToggle("white") },
+      ],
+    },
+    { label: tr("放大幻灯片(U)"), disabled: true },
+    { label: tr("演讲备注(N)"), disabled: true },
+    { label: "", disabled: true },
+    { label: tr("倒计时"), icon: "⏱", run: () => countdownShow(st) },
+    { label: tr("幻灯片放映帮助(H)"), icon: "?", run: helpShow },
+    { label: "", disabled: true },
+    { label: tr("结束放映(E)"), icon: "⊗", end: true, run: st.close },
+  ];
+}
+
+function buildRow(
+  it: MenuItem,
+  into: HTMLElement,
+  closeMenu: () => void,
+  openSub: (l: MenuItem[]) => HTMLElement,
+): void {
+  const row = document.createElement("div");
+  row.className = "wps-menu-item" + (it.disabled ? " disabled" : "");
+  const ic = document.createElement("span");
+  ic.className = "wps-menu-ic" + (it.end ? " end" : "");
+  ic.textContent = it.icon ?? "";
+  const tx = document.createElement("span");
+  tx.textContent = it.label;
+  row.append(ic, tx);
+  if (it.submenu && !it.disabled) {
+    const ar = document.createElement("span");
+    ar.className = "wps-menu-ar";
+    ar.textContent = "›";
+    row.append(ar);
+    row.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      row.querySelectorAll(".wps-menu-sub").forEach((n) => n.remove());
+      row.append(openSub(it.submenu!()));
+    });
+  } else if (!it.disabled) {
+    row.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      it.run?.();
+      closeMenu();
+    });
+  }
+  into.append(row);
+}
+
+function buildList(
+  list: MenuItem[],
+  into: HTMLElement,
+  closeMenu: () => void,
+  openSub: (l: MenuItem[]) => HTMLElement,
+): void {
+  for (const it of list) {
+    if (!it.label) {
+      const sep = document.createElement("div");
+      sep.className = "wps-menu-sep";
+      into.append(sep);
+      continue;
+    }
+    buildRow(it, into, closeMenu, openSub);
+  }
+}
+
+function openMenuAt(st: ShowState, x: number, y: number): void {
+  const menu = st.menu;
+  menu.replaceChildren();
+  const closeMenu = () => {
+    menu.hidden = true;
+  };
+  const openSub = (list: MenuItem[]) => {
+    const sub = document.createElement("div");
+    sub.className = "wps-menu-sub";
+    buildList(list, sub, closeMenu, openSub);
+    return sub;
+  };
+  buildList(menuItems(st), menu, closeMenu, openSub);
+  menu.hidden = false;
+  const mw = menu.offsetWidth || 230;
+  const mh = menu.offsetHeight || 430;
+  menu.style.left = Math.min(x, window.innerWidth - mw - 8) + "px";
+  menu.style.top = Math.min(y, window.innerHeight - mh - 8) + "px";
+}
+
+/** 按键 → 动作查表（switch 摊平，复杂度可控）。 */
+const KEY_ACTIONS: [string[], (st: ShowState) => void][] = [
+  [["ArrowRight", "ArrowDown", " ", "PageDown", "n", "N"], (st) => st.next()],
+  [["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"], (st) => st.prev()],
+  [["Home"], (st) => st.first()],
+  [["End"], (st) => st.last()],
+  [["b", "B", "."], (st) => st.veilToggle("black")],
+  [["w", "W", ","], (st) => st.veilToggle("white")],
+];
+
+function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
+  if (st.closed) return;
+  if (!st.menu.hidden && ev.key === "Escape") {
+    st.menu.hidden = true;
+    ev.preventDefault();
+    return;
+  }
+  if (ev.key === "Escape") {
+    st.close();
+    return;
+  }
+  for (const [keys, act] of KEY_ACTIONS) {
+    if (keys.includes(ev.key)) {
+      act(st);
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+  }
+}
+
+export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void): ShowHandle {
+  const root = document.createElement("div");
+  root.className = "wps-show";
+  const canvas = document.createElement("canvas");
+  const menu = document.createElement("div");
+  menu.className = "wps-show-menu";
+  menu.hidden = true;
+  const veil = document.createElement("div");
+  veil.className = "wps-show-veil";
+  veil.hidden = true;
+  root.append(canvas, veil, menu);
+  document.body.append(root);
+
+  let wheelAt = 0;
+  const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit);
+
+  root.addEventListener("mousedown", (ev) => {
+    if (ev.button === 0) {
+      menu.hidden = true;
+      st.next();
+    }
+  });
+  root.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    openMenuAt(st, ev.clientX, ev.clientY);
+  });
+  root.addEventListener(
+    "wheel",
+    (ev) => {
+      const t = performance.now();
+      if (t - wheelAt < 250) return;
+      wheelAt = t;
+      if (ev.deltaY > 0) st.next();
+      else if (ev.deltaY < 0) st.prev();
+    },
+    { passive: true },
+  );
+  window.addEventListener("keydown", key, true);
+  window.addEventListener("resize", st.fit);
+  st.fit();
+  return { close: st.close };
+}
+
+function createState(
+  root: HTMLElement,
+  canvas: HTMLCanvasElement,
+  veil: HTMLElement,
+  menu: HTMLElement,
+  deck: Deck,
+  cache: RenderCache,
+  onExit: () => void,
+): { st: ShowState; key: (ev: KeyboardEvent) => void } {
+  let anim: number | null = null;
+  const st: ShowState = {
+    deck,
+    cache,
+    root,
+    canvas,
+    veil,
+    menu,
+    cur: 0,
+    closed: false,
+    veilKind: null,
+    fit: () => {
+      const w = window.innerWidth * (window.devicePixelRatio || 1);
+      const h = window.innerHeight * (window.devicePixelRatio || 1);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      canvas.style.width = window.innerWidth + "px";
+      canvas.style.height = window.innerHeight + "px";
+      drawSlide(canvas.getContext("2d")!, deck, st.cur, canvas.width, canvas.height, cache);
+    },
+    goto: (i, t) =>
+      transitionTo(st, i, t, () => {
+        anim = null;
+        st.fit();
+      }),
+    next: () => {
+      if (st.cur < deck.slides.length - 1) st.goto(st.cur + 1, deck.slides[st.cur + 1].transition);
+    },
+    prev: () => {
+      if (st.cur > 0) st.goto(st.cur - 1);
+    },
+    first: () => st.goto(0),
+    last: () => st.goto(deck.slides.length - 1),
+    veilToggle: (kind) => {
+      st.veilKind = st.veilKind === kind ? null : kind;
+      veil.hidden = st.veilKind === null;
+      veil.className = "wps-show-veil" + (st.veilKind ? " " + st.veilKind : "");
+    },
+    close: () => {
+      if (st.closed) return;
+      st.closed = true;
+      if (anim) cancelAnimationFrame(anim);
+      window.removeEventListener("keydown", keyFn);
+      window.removeEventListener("resize", st.fit);
+      root.remove();
+      onExit();
+    },
+  };
+  function keyFn(ev: KeyboardEvent) {
+    onKeyDown(ev, st);
+  }
+  return { st, key: keyFn };
+}
+
+/** 转场：fade = 新页淡入；push = 新页按方向推入。WPS 实测 med 档很快，这里同量级。 */
+function transitionTo(st: ShowState, next: number, t: Trans | undefined, done: () => void): void {
+  const dur = SPD_MS[t?.spd ?? "med"] ?? 260;
+  const from = st.cur;
+  st.cur = next;
+  const t0 = performance.now();
+  const g = st.canvas.getContext("2d")!;
+  const W = st.canvas.width;
+  const H = st.canvas.height;
+  const step = (now: number) => {
+    if (st.closed) return;
+    const k = Math.min(1, (now - t0) / dur);
+    drawSlide(g, st.deck, from, W, H, st.cache);
+    g.save();
+    if (t?.type === "push") {
+      const dx = t.dir === "l" ? -W * (1 - k) : t.dir === "r" ? W * (1 - k) : 0;
+      const dy = t.dir === "u" ? -H * (1 - k) : t.dir === "d" ? H * (1 - k) : 0;
+      g.translate(dx, dy);
+    } else {
+      g.globalAlpha = k;
+    }
+    drawSlide(g, st.deck, next, W, H, st.cache);
+    g.restore();
+    if (k < 1) requestAnimationFrame(step);
+    else done();
+  };
+  requestAnimationFrame(step);
+}

@@ -73,7 +73,7 @@ import { queueWhatsnew } from "./whatsnew.ts";
 import { BranchSheet } from "./branchsheet.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
-import { SlidesDialog } from "./slides/dialog.ts";
+import { openWpsShowFor } from "./slides/wps/open.ts";
 import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./sheet/csv.ts";
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
@@ -1536,10 +1536,9 @@ export class App {
       viewerRoot: () => this.viewer?.root ?? null,
       closeViewer: () => this.closeViewer(),
       focusViewer: () => this.viewer?.root.focus(),
-      dockRoots: () => [this.sheetDock?.root, this.slidesDock?.root].filter((el): el is HTMLElement => Boolean(el)),
+      dockRoots: () => [this.sheetDock?.root].filter((el): el is HTMLElement => Boolean(el)),
       closeDock: (el) => {
         if (this.sheetDock?.root === el) this.sheetDock.destroy();
-        else if (this.slidesDock?.root === el) this.slidesDock.destroy();
       },
       send: (msg) => this.socket.send(msg),
       openPreview: (path) => this.openPreview(path),
@@ -1550,9 +1549,7 @@ export class App {
   }
   /** D166: 表格浮窗与终端并列，不进 viewer 面板；同一时间只开一扇。 */
   private sheetDock: SheetDialog | null = null;
-  /** D209：幻灯片浮窗（与表格浮窗并列，各自记住自己的几何）。 */
-  private slidesDock: SlidesDialog | null = null;
-  /** D388：每扇浮窗（表格 / 幻灯片）里正在画的是哪份文件 —— 按浮窗对象记，两扇并存也不会串。 */
+  /** D388：每扇浮窗（表格）里正在画的是哪份文件 —— 按浮窗对象记，两扇并存也不会串。 */
   private dockFiles = new WeakMap<object, PreviewInfo>();
   /** D388：同一份文件正在打开的那一趟；同路径的重复投递复用它，不另发请求。 */
   private previewOpens = new Map<string, Promise<boolean>>();
@@ -6594,10 +6591,10 @@ export class App {
       this.raiseWindow(v.root);
       return true;
     }
-    // 浮窗按对象查自己那份 info：sheet 与 slides 可以并存，单槽会抬错窗。
-    for (const dock of [this.sheetDock, this.slidesDock]) {
-      const info = dock ? this.dockFiles.get(dock) : null;
-      if (dock && info && samePath(info.abs, path)) return this.sameFile(info, dock.root, path, sessionId);
+    // 浮窗按对象查自己那份 info（D388）；WPS 放映浮层不记 dock，重开即重映。
+    if (this.sheetDock) {
+      const info = this.dockFiles.get(this.sheetDock);
+      if (info && samePath(info.abs, path)) return this.sameFile(info, this.sheetDock.root, path, sessionId);
     }
     return false;
   }
@@ -6692,8 +6689,7 @@ export class App {
       this.closeViewer();
       this.openSlides(info);
       return true;
-    }
-    // #113: CSV / TSV 也在浮窗里，但没有 xlsx 那种元数据——字节由页面自己解码、切格。
+    } // #113: CSV / TSV 也在浮窗里，但没有 xlsx 那种元数据——字节由页面自己解码、切格。
     if (/\.(csv|tsv)$/i.test(v.info.name)) {
       const info = v.info;
       this.closeViewer();
@@ -6830,34 +6826,9 @@ export class App {
     dialog.open();
   }
 
-  /** D209：幻灯片浮窗（无遮罩、不抢焦点）。关掉旧的那扇再开新的。 */
+  /** D209 + WPS 复刻（2026-12）：pptx 直接进站内放映；解包失败（老 .ppt 等）回落本机程序打开。 */
   private openSlides(info: PreviewInfo): void {
-    this.slidesDock?.destroy();
-    this.slidesDock = null;
-    const dialog = new SlidesDialog({
-      token: info.token,
-      name: info.name,
-      path: info.abs,
-      pages: info.slides?.pages ?? null,
-      engine: info.slides?.engine ?? true,
-      scale: () => this.uiScale(),
-      onOpen: () => this.openInApp(info.token),
-      onReveal: () => this.reveal(info.abs),
-      onReopen: () => void this.openPreview(info.abs, this.currentId, true),
-      onClose: () => {
-        if (this.winFront === dialog.root) this.winFront = null;
-        if (this.slidesDock === dialog) this.slidesDock = null;
-        this.syncFloatLayers();
-      },
-      onRaise: () => this.raiseWindow(dialog.root),
-    });
-    this.slidesDock = dialog;
-    this.dockFiles.set(dialog, info);
-    dialog.root.classList.toggle("hi", this.viewerOverParent());
-    this.syncFloatLayers();
-    this.overlay(dialog.root, "paper");
-    this.raiseWindow(dialog.root);
-    dialog.open();
+    openWpsShowFor(info, () => undefined).catch(() => void this.openInApp(info.token));
   }
 
   /** md / text / html-source need the bytes; html and images load by url. */
@@ -6900,7 +6871,6 @@ export class App {
       if (!hi) this.viewer.parentFloor = -1;
     }
     this.sheetDock?.root.classList.toggle("hi", hi);
-    this.slidesDock?.root.classList.toggle("hi", hi);
     this.syncFloatLayers();
   }
 
@@ -6912,10 +6882,6 @@ export class App {
     if (this.viewer) floats.push([this.viewer.root, () => this.closeViewer()]);
     if (this.sheetDock) {
       const dock = this.sheetDock;
-      floats.push([dock.root, () => dock.destroy()]);
-    }
-    if (this.slidesDock) {
-      const dock = this.slidesDock;
       floats.push([dock.root, () => dock.destroy()]);
     }
     for (const [root, entry] of this.floatEscs) {

@@ -1,0 +1,304 @@
+/**
+ * 放映渲染器：中间模型 → Canvas 2D。WPS 自己用 Skia（office6/skia.dll，取证见 PLAN.md），
+ * Canvas 2D 是 Web 侧的对等选择。单位换算一次到底：k = px/EMU = min(W/cx, H/cy)；
+ * 1pt = 12700 EMU → ptPx = 12700 * k。整页居中、黑边补满（WPS 4:3 黑边颜色留差分校准）。
+ *
+ * 第一阶段覆盖：rect/roundRect/ellipse/rightArrow/triangle、solid/grad 填充、描边、
+ * 旋转/翻转、文本（段对齐/项目符号/主题色/主题字体）、图片（srcRect 裁剪 + 旋转）。
+ * 表格/图表/动画不画（与 WPS 的差异进差分校准清单）。
+ */
+import type { Color, Deck, Fill, Ln, Para, Shape } from "./oxml.ts";
+
+const EMU_PER_PT = 12700;
+
+export interface RenderCache {
+  images: Map<Uint8Array, ImageBitmap>;
+}
+
+export function resolveColor(c: Color | undefined, deck: Deck, fallback = "000000"): string {
+  if (!c) return fallback;
+  if (c.rgb) return c.rgb;
+  if (c.scheme) {
+    const hit = deck.theme.colors.get(c.scheme);
+    if (hit?.rgb) return hit.rgb;
+  }
+  return fallback;
+}
+
+function family(deck: Deck, font?: string): string {
+  return font ?? (deck.theme.minorFont ? deck.theme.minorFont : "sans-serif");
+}
+
+function fontString(fam: string, b: boolean, i: boolean, px: number): string {
+  return `${b ? "bold " : ""}${i ? "italic " : ""}${px}px ${JSON.stringify(fam)}, sans-serif`;
+}
+
+function paintFill(ctx: CanvasRenderingContext2D, fill: Fill, deck: Deck, w: number, h: number): void {
+  if (fill.kind === "solid" && fill.color) {
+    ctx.fillStyle = "#" + resolveColor(fill.color, deck);
+    ctx.fill();
+  } else if (fill.kind === "grad" && fill.stops?.length) {
+    const rad = ((fill.ang ?? 0) * Math.PI) / 180;
+    const cx = w / 2,
+      cy = h / 2;
+    const dx = Math.cos(rad) * Math.max(w, h) * 0.75;
+    const dy = Math.sin(rad) * Math.max(w, h) * 0.75;
+    const g = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+    for (const s of fill.stops) g.addColorStop(Math.min(1, Math.max(0, s.pos)), "#" + resolveColor(s.color, deck));
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+}
+
+function paintLn(ctx: CanvasRenderingContext2D, ln: Ln, deck: Deck, k: number): void {
+  if (ln.none || !ln.color) return;
+  ctx.strokeStyle = "#" + resolveColor(ln.color, deck);
+  ctx.lineWidth = Math.max(1, (ln.w ?? 9525) * k);
+  ctx.stroke();
+}
+
+function prstPath(
+  ctx: CanvasRenderingContext2D,
+  prst: string,
+  w: number,
+  h: number,
+  adj: Record<string, number>,
+): void {
+  ctx.beginPath();
+  switch (prst) {
+    case "ellipse":
+    case "oval":
+      ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      break;
+    case "roundRect": {
+      const r = (Math.min(adj.adj ?? 18, 50) / 100) * Math.min(w, h);
+      ctx.moveTo(r, 0);
+      ctx.arcTo(w, 0, w, h, r);
+      ctx.arcTo(w, h, 0, h, r);
+      ctx.arcTo(0, h, 0, 0, r);
+      ctx.arcTo(0, 0, w, 0, r);
+      ctx.closePath();
+      break;
+    }
+    case "rightArrow": {
+      const ah = (Math.min(adj.adj1 ?? 50, 100) / 100) * h * 0.5;
+      const aw = (Math.min(adj.adj2 ?? 50, 100) / 100) * w * 0.6;
+      ctx.moveTo(0, h / 2 - ah);
+      ctx.lineTo(w - aw, h / 2 - ah);
+      ctx.lineTo(w - aw, 0);
+      ctx.lineTo(w, h / 2);
+      ctx.lineTo(w - aw, h);
+      ctx.lineTo(w - aw, h / 2 + ah);
+      ctx.lineTo(0, h / 2 + ah);
+      ctx.closePath();
+      break;
+    }
+    case "triangle":
+      ctx.moveTo(w / 2, 0);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      break;
+    default: // rect 及未实现 prst 一律按矩形（差异进校准清单）
+      ctx.rect(0, 0, w, h);
+  }
+}
+
+/** 段内逐 run 排词换行（px 坐标已就位）。 */
+function drawRuns(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  para: Para,
+  x: number,
+  y: number,
+  maxW: number,
+  ptPx: number,
+  bulletW: number,
+): void {
+  const szPt = para.runs[0]?.sz ?? 18;
+  let cx = x + bulletW;
+  let lineW = 0;
+  const lineH = szPt * ptPx * 1.2;
+  for (const r of para.runs) {
+    const rpx = (r.sz ?? szPt) * ptPx;
+    ctx.font = fontString(family(deck, r.font), !!r.b, !!r.i, rpx);
+    ctx.fillStyle = r.color ? "#" + resolveColor(r.color, deck) : "#000000";
+    for (const wd of r.t.split(/(\s+)/)) {
+      if (!wd) continue;
+      const ww = ctx.measureText(wd).width;
+      if (lineW + ww > maxW && lineW > 0) {
+        y += lineH;
+        lineW = 0;
+        cx = x + bulletW;
+      }
+      ctx.fillText(wd, cx, y);
+      cx += ww;
+      lineW += ww;
+    }
+  }
+}
+
+/** 画一段，返回下一段的 y（px）。bullet 照 WPS 实拍：符号紧贴文字、悬挂缩进。 */
+function drawPara(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  para: Para,
+  x: number,
+  y: number,
+  width: number,
+  ptPx: number,
+): number {
+  const szPt = para.runs[0]?.sz ?? 18;
+  const px = szPt * ptPx;
+  const lineH = px * 1.2;
+  let bulletW = 0;
+  if (para.bullet) {
+    ctx.font = fontString(family(deck), false, false, px);
+    ctx.fillStyle = para.runs[0]?.color ? "#" + resolveColor(para.runs[0].color, deck) : "#000000";
+    bulletW = ctx.measureText(para.bullet + " ").width;
+    ctx.fillText(para.bullet + " ", x, y);
+  }
+  drawRuns(ctx, deck, para, x, y, Math.max(10, width - bulletW), ptPx, bulletW);
+  // 段对齐 ctr/r 的多行近似留差分校准（第一阶段不做整段重排）
+  return y + lineH;
+}
+
+function applyXfrm(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rot?: number,
+  flipH?: boolean,
+  flipV?: boolean,
+  k = 1,
+): void {
+  ctx.translate(x * k, y * k);
+  if (rot) {
+    ctx.translate((w * k) / 2, (h * k) / 2);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-(w * k) / 2, -(h * k) / 2);
+  }
+  if (flipH) {
+    ctx.translate(w * k, 0);
+    ctx.scale(-1, 1);
+  }
+  if (flipV) {
+    ctx.translate(0, h * k);
+    ctx.scale(1, -1);
+  }
+}
+
+function drawSp(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  shape: Extract<Shape, { kind: "sp" }>,
+  k: number,
+  ptPx: number,
+): void {
+  const { x, y, w, h, rot, flipH, flipV } = shape.xfrm;
+  ctx.save();
+  applyXfrm(ctx, x, y, w, h, rot, flipH, flipV, k);
+  const W = w * k,
+    H = h * k;
+  prstPath(ctx, shape.prst, W, H, shape.adj);
+  paintFill(ctx, shape.fill, deck, W, H);
+  paintLn(ctx, shape.ln, deck, k);
+  if (shape.paras.some((p) => p.runs.length)) {
+    let ty = 45720 * k + ptPx * 0.8;
+    for (const p of shape.paras) ty = drawPara(ctx, deck, p, 91440 * k, ty, W - 182880 * k, ptPx);
+  }
+  ctx.restore();
+}
+
+function drawPic(
+  ctx: CanvasRenderingContext2D,
+  shape: Extract<Shape, { kind: "pic" }>,
+  k: number,
+  cache: RenderCache,
+): void {
+  const { x, y, w, h, rot, flipH, flipV } = shape.xfrm;
+  ctx.save();
+  applyXfrm(ctx, x, y, w, h, rot, flipH, flipV, k);
+  const img = shape.blob ? cache.images.get(shape.blob) : undefined;
+  if (img) {
+    const s = shape.src;
+    const sx = img.width * (s?.l ?? 0);
+    const sy = img.height * (s?.t ?? 0);
+    const sw = img.width * (1 - (s?.l ?? 0) - (s?.r ?? 0));
+    const sh = img.height * (1 - (s?.t ?? 0) - (s?.b ?? 0));
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w * k, h * k);
+  }
+  ctx.restore();
+}
+
+export function drawShape(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  shape: Shape,
+  k: number,
+  ptPx: number,
+  cache: RenderCache,
+): void {
+  if (shape.kind === "grp") {
+    // 组内子形状用绝对坐标（样件无 chOff/chExt 映射需求），组级只支持绕中心旋转
+    const { x, y, w, h, rot } = shape.xfrm;
+    ctx.save();
+    if (rot) {
+      ctx.translate((x + w / 2) * k, (y + h / 2) * k);
+      ctx.rotate((rot * Math.PI) / 180);
+      ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
+    }
+    for (const c of shape.children) drawShape(ctx, deck, c, k, ptPx, cache);
+    ctx.restore();
+    return;
+  }
+  if (shape.kind === "sp") drawSp(ctx, deck, shape, k, ptPx);
+  else drawPic(ctx, shape, k, cache);
+}
+
+/** 预解码全部图片（进放映前 await 一次）。 */
+export async function primeImages(cache: RenderCache, deck: Deck): Promise<void> {
+  const seen = new Set<Uint8Array>();
+  const collect = async (shapes: Shape[]) => {
+    for (const s of shapes) {
+      if (s.kind === "grp") await collect(s.children);
+      else if (s.kind === "pic" && s.blob && !seen.has(s.blob)) {
+        seen.add(s.blob);
+        try {
+          cache.images.set(s.blob, await createImageBitmap(new Blob([s.blob as BlobPart])));
+        } catch {
+          /* 坏图留空 */
+        }
+      }
+    }
+  };
+  for (const sl of deck.slides) await collect(sl.shapes);
+}
+
+/** 画一页：index 为页号；W×H 画布像素。 */
+export function drawSlide(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  index: number,
+  W: number,
+  H: number,
+  cache: RenderCache,
+): void {
+  const slide = deck.slides[index];
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, W, H);
+  const k = Math.min(W / deck.cx, H / deck.cy);
+  const ox = (W - deck.cx * k) / 2;
+  const oy = (H - deck.cy * k) / 2;
+  ctx.save();
+  ctx.translate(ox, oy);
+  const SW = deck.cx * k,
+    SH = deck.cy * k;
+  ctx.fillStyle = slide?.bg?.kind === "solid" && slide.bg.color ? "#" + resolveColor(slide.bg.color, deck) : "#ffffff";
+  ctx.fillRect(0, 0, SW, SH);
+  const ptPx = EMU_PER_PT * k;
+  if (slide) for (const s of slide.shapes) drawShape(ctx, deck, s, k, ptPx, cache);
+  ctx.restore();
+}

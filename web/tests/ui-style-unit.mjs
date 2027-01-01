@@ -52,6 +52,10 @@ const FULL_EXEMPT = new Set([
   "weather/skin.css",
   "weather/cards.css",
   "weather/popover.css",
+  /* WPS 放映复刻（2026-12 立项）：照 WPS Office 演示放映实拍复刻的一张「放映画面」——
+     黑底画布、黑/白幕布、右键菜单的浅灰底与红叉「结束放映」都来自被复刻的程序本身，
+     不是本项目界面材质；让它跟 mac 主题走等于让放映幕布跟着主题变绿（同 D517/D542 机制）。 */
+  "slides/wps/wps.css",
 ]);
 
 const RADIUS_STEPS = [0, 4, 6, 8, 10, 12, 18];

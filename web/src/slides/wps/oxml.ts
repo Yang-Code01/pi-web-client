@@ -1,0 +1,352 @@
+/**
+ * OOXML（.pptx）→ 渲染中间模型。对齐 WPS pptxrw.dll 的 Part 体系（取证见
+ * .scratch/wps-ppt-preview/PLAN.md 与 evidence/）：presentation →
+ * slideMaster/slideLayout/slide/theme + rels 图；第一阶段只取「放映要画的东西」：
+ * 页面尺寸、形状（几何/填充/描边/旋转）、文本（段/ run/ 主题色）、图片（裁剪/旋转）、转场。
+ *
+ * 不取的（第一阶段明确不做，WPS 差异记录在差分校准清单）：占位符继承链、表格、图表、
+ * 动画、SmartArt、GvmlFile（WMF/VMF）。
+ */
+import { readZip, textOf } from "./zip.ts";
+
+export interface Color {
+  rgb?: string;
+  scheme?: string;
+}
+export interface FillStop {
+  pos: number;
+  color: Color;
+}
+export interface Fill {
+  kind: "none" | "solid" | "grad";
+  color?: Color;
+  stops?: FillStop[];
+  ang?: number;
+}
+export interface Ln {
+  w?: number;
+  color?: Color;
+  none?: boolean;
+}
+export interface Run {
+  t: string;
+  sz?: number;
+  b?: boolean;
+  i?: boolean;
+  color?: Color;
+  font?: string;
+}
+export interface Para {
+  align?: string;
+  lvl?: number;
+  bullet?: string | null;
+  runs: Run[];
+}
+export interface Xfrm {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+}
+export interface SrcRect {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+
+export type Shape =
+  | {
+      kind: "sp";
+      id: number;
+      name: string;
+      xfrm: Xfrm;
+      prst: string;
+      adj: Record<string, number>;
+      fill: Fill;
+      ln: Ln;
+      paras: Para[];
+    }
+  | { kind: "pic"; id: number; name: string; xfrm: Xfrm; blob: Uint8Array | null; src?: SrcRect }
+  | { kind: "grp"; id: number; name: string; xfrm: Xfrm; children: Shape[] };
+
+export interface Slide {
+  shapes: Shape[];
+  transition?: { type: string; spd?: string; dir?: string };
+  bg?: Fill;
+}
+export interface Theme {
+  colors: Map<string, Color>;
+  majorFont: string;
+  minorFont: string;
+}
+export interface Deck {
+  cx: number;
+  cy: number;
+  slides: Slide[];
+  theme: Theme;
+}
+
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+function xml(text: string): Document {
+  return new DOMParser().parseFromString(text, "application/xml");
+}
+
+/** rels 部件 → rId → 解析后的绝对 part 名。 */
+function relsOf(zip: Map<string, Uint8Array>, part: string): Map<string, string> {
+  const dir = part.slice(0, part.lastIndexOf("/") + 1);
+  const out = new Map<string, string>();
+  const doc = xml(textOf(zip, dir + "_rels/" + part.slice(part.lastIndexOf("/") + 1) + ".rels"));
+  for (const rel of Array.from(doc.getElementsByTagName("Relationship"))) {
+    let target = rel.getAttribute("Target") ?? "";
+    if (rel.getAttribute("TargetMode") !== "External") {
+      // 去掉 ../ 前缀，按 part 目录解析
+      const segs = (dir + target).split("/");
+      const stack: string[] = [];
+      for (const s of segs) {
+        if (!s || s === ".") continue;
+        if (s === "..") stack.pop();
+        else stack.push(s);
+      }
+      target = stack.join("/");
+    }
+    out.set(rel.getAttribute("Id") ?? "", target);
+  }
+  return out;
+}
+
+function colorOf(el: Element | null): Color | undefined {
+  if (!el) return undefined;
+  const srgb = el.getElementsByTagNameNS(A, "srgbClr")[0];
+  if (srgb) return { rgb: srgb.getAttribute("val") ?? undefined };
+  const scheme = el.getElementsByTagNameNS(A, "schemeClr")[0];
+  if (scheme) return { scheme: scheme.getAttribute("val") ?? undefined };
+  const sys = el.getElementsByTagNameNS(A, "sysClr")[0];
+  if (sys) return { rgb: sys.getAttribute("lastClr") ?? undefined };
+  return undefined;
+}
+
+function fillOf(spPr: Element | null): Fill {
+  if (!spPr) return { kind: "none" };
+  for (const tag of ["solidFill", "gradFill", "noFill", "blipFill", "pattFill"] as const) {
+    const el = spPr.getElementsByTagNameNS(A, tag)[0];
+    if (!el) continue;
+    if (tag === "noFill") return { kind: "none" };
+    if (tag === "solidFill") return { kind: "solid", color: colorOf(el) };
+    if (tag === "gradFill") return gradFillOf(el);
+    return { kind: "none" };
+  }
+  return { kind: "none" };
+}
+
+function gradFillOf(el: Element): Fill {
+  const stops: FillStop[] = [];
+  for (const gs of Array.from(el.getElementsByTagNameNS(A, "gs"))) {
+    stops.push({ pos: Number(gs.getAttribute("pos") ?? 0) / 1000, color: colorOf(gs) ?? { rgb: "000000" } });
+  }
+  const lin = el.getElementsByTagNameNS(A, "lin")[0];
+  return { kind: "grad", stops, ang: lin ? Number(lin.getAttribute("ang") ?? 0) / 60000 : 0 };
+}
+
+function lnOf(spPr: Element | null): Ln {
+  const ln = spPr?.getElementsByTagNameNS(A, "ln")[0];
+  if (!ln) return { none: true };
+  if (ln.getElementsByTagNameNS(A, "noFill").length) return { none: true };
+  return { w: ln.getAttribute("w") ? Number(ln.getAttribute("w")) : undefined, color: colorOf(ln) };
+}
+
+function xfrmOf(spPr: Element | null): Xfrm {
+  const xf = spPr?.getElementsByTagNameNS(A, "xfrm")[0];
+  if (!xf) return { x: 0, y: 0, w: 0, h: 0 };
+  const off = xf.getElementsByTagNameNS(A, "off")[0];
+  const ext = xf.getElementsByTagNameNS(A, "ext")[0];
+  return {
+    x: Number(off?.getAttribute("x") ?? 0),
+    y: Number(off?.getAttribute("y") ?? 0),
+    w: Number(ext?.getAttribute("cx") ?? 0),
+    h: Number(ext?.getAttribute("cy") ?? 0),
+    rot: xf.getAttribute("rot") ? Number(xf.getAttribute("rot")) / 60000 : undefined,
+    flipH: xf.getAttribute("flipH") === "1",
+    flipV: xf.getAttribute("flipV") === "1",
+  };
+}
+
+function pPrOf(pPr: Element | null): { align?: string; lvl?: number; bullet?: string | null } {
+  if (!pPr) return {};
+  let bullet: string | null | undefined;
+  const buChar = pPr.getElementsByTagNameNS(A, "buChar")[0];
+  if (buChar) bullet = buChar.getAttribute("char") ?? "•";
+  else if (pPr.getElementsByTagNameNS(A, "buNone").length) bullet = null;
+  return {
+    align: pPr.getAttribute("algn") ?? undefined,
+    lvl: pPr.getAttribute("lvl") ? Number(pPr.getAttribute("lvl")) : undefined,
+    bullet,
+  };
+}
+
+function runsOf(p: Element): Run[] {
+  const out: Run[] = [];
+  for (const r of Array.from(p.getElementsByTagNameNS(A, "r"))) {
+    const rPr = r.getElementsByTagNameNS(A, "rPr")[0];
+    const t = r.getElementsByTagNameNS(A, "t")[0]?.textContent ?? "";
+    if (!t) continue;
+    out.push({
+      t,
+      sz: rPr?.getAttribute("sz") ? Number(rPr.getAttribute("sz")) / 100 : undefined,
+      b: rPr?.getAttribute("b") === "1",
+      i: rPr?.getAttribute("i") === "1",
+      color: colorOf(rPr?.getElementsByTagNameNS(A, "solidFill")[0] ?? null),
+      font: rPr?.getElementsByTagNameNS(A, "latin")[0]?.getAttribute("typeface") ?? undefined,
+    });
+  }
+  return out;
+}
+
+function parasOf(txBody: Element | null): Para[] {
+  const out: Para[] = [];
+  if (!txBody) return out;
+  for (const p of Array.from(txBody.getElementsByTagNameNS(A, "p"))) {
+    out.push({ ...pPrOf(p.getElementsByTagNameNS(A, "pPr")[0]), runs: runsOf(p) });
+  }
+  return out;
+}
+
+function adjOf(geom: Element | undefined): Record<string, number> {
+  const adj: Record<string, number> = {};
+  for (const gd of Array.from(geom?.getElementsByTagNameNS(A, "gd") ?? [])) {
+    const m = /val\s+(\d+)/.exec(gd.getAttribute("fmla") ?? "");
+    if (m) adj[gd.getAttribute("name") ?? ""] = Number(m[1]) / 1000;
+  }
+  return adj;
+}
+
+function parseSp(child: Element): Shape {
+  const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
+  const geom = spPr?.getElementsByTagNameNS(A, "prstGeom")[0];
+  const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  return {
+    kind: "sp",
+    id: Number(idEl?.getAttribute("id") ?? 0),
+    name: idEl?.getAttribute("name") ?? "",
+    xfrm: xfrmOf(spPr),
+    prst: geom?.getAttribute("prst") ?? "rect",
+    adj: adjOf(geom),
+    fill: fillOf(spPr),
+    ln: lnOf(spPr),
+    paras: parasOf(child.getElementsByTagNameNS(P, "txBody")[0]),
+  };
+}
+
+function parsePic(child: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): Shape {
+  const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
+  const blip = child.getElementsByTagNameNS(A, "blip")[0];
+  const target = rels.get(blip?.getAttributeNS(R, "embed") ?? "");
+  const srcEl = child.getElementsByTagNameNS(A, "srcRect")[0];
+  let src: SrcRect | undefined;
+  if (srcEl) {
+    src = {
+      l: Number(srcEl.getAttribute("l") ?? 0) / 100000,
+      t: Number(srcEl.getAttribute("t") ?? 0) / 100000,
+      r: Number(srcEl.getAttribute("r") ?? 0) / 100000,
+      b: Number(srcEl.getAttribute("b") ?? 0) / 100000,
+    };
+  }
+  const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  return {
+    kind: "pic",
+    id: Number(idEl?.getAttribute("id") ?? 0),
+    name: idEl?.getAttribute("name") ?? "",
+    xfrm: xfrmOf(spPr),
+    blob: target ? (zip.get(target) ?? null) : null,
+    src,
+  };
+}
+
+function parseGrp(child: Element, collect: (node: Element, into: Shape[]) => void): Shape {
+  const spPr = child.getElementsByTagNameNS(P, "spPr")[0] ?? child.getElementsByTagNameNS(P, "grpSpPr")[0];
+  const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  const g: Shape = {
+    kind: "grp",
+    id: Number(idEl?.getAttribute("id") ?? 0),
+    name: idEl?.getAttribute("name") ?? "",
+    xfrm: xfrmOf(spPr),
+    children: [],
+  };
+  collect(child, g.children);
+  return g;
+}
+
+function transitionOf(doc: Document): Slide["transition"] {
+  const tr = doc.getElementsByTagNameNS(P, "transition")[0];
+  if (!tr) return undefined;
+  for (const c of Array.from(tr.children)) {
+    if (c.namespaceURI === P) {
+      return { type: c.localName, spd: tr.getAttribute("spd") ?? undefined, dir: tr.getAttribute("dir") ?? undefined };
+    }
+  }
+  return undefined;
+}
+
+function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, Uint8Array>): Slide {
+  const shapes: Shape[] = [];
+  const tree = doc.getElementsByTagNameNS(P, "spTree")[0];
+  const collect = (node: Element, into: Shape[]) => {
+    for (const child of Array.from(node.children)) {
+      if (child.localName === "sp") into.push(parseSp(child));
+      else if (child.localName === "pic") into.push(parsePic(child, rels, zip));
+      else if (child.localName === "grpSp") {
+        const g = parseGrp(child, collect);
+        into.push(g);
+      }
+    }
+  };
+  if (tree) collect(tree, shapes);
+  const bg = doc.getElementsByTagNameNS(P, "bg")[0];
+  return {
+    shapes,
+    transition: transitionOf(doc),
+    bg: bg ? fillOf(bg.getElementsByTagNameNS(P, "bgPr")[0]) : undefined,
+  };
+}
+
+function parseTheme(doc: Document): Theme {
+  const colors = new Map<string, Color>();
+  const scheme = doc.getElementsByTagNameNS(A, "clrScheme")[0];
+  if (scheme) {
+    for (const c of Array.from(scheme.children)) {
+      colors.set(c.localName, colorOf(c) ?? { rgb: "000000" });
+    }
+  }
+  const font = (tag: string): string => {
+    const fs = doc.getElementsByTagNameNS(A, "fontScheme")[0];
+    const part = fs?.getElementsByTagNameNS(A, tag)[0];
+    return part?.getElementsByTagNameNS(A, "latin")[0]?.getAttribute("typeface") ?? "";
+  };
+  return { colors, majorFont: font("majorFont"), minorFont: font("minorFont") };
+}
+
+/** 整包 → Deck。pptx 坏包会抛错。 */
+export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
+  const zip = await readZip(buf);
+  const pres = xml(textOf(zip, "ppt/presentation.xml"));
+  const presRels = relsOf(zip, "ppt/presentation.xml");
+  const sldSz = pres.getElementsByTagNameNS(P, "sldSz")[0];
+  const cx = Number(sldSz?.getAttribute("cx") ?? 9144000);
+  const cy = Number(sldSz?.getAttribute("cy") ?? 6858000);
+  const slides: Slide[] = [];
+  for (const sldId of Array.from(pres.getElementsByTagNameNS(P, "sldId"))) {
+    const part = presRels.get(sldId.getAttributeNS(R, "id") ?? "");
+    if (!part) continue;
+    const doc = xml(textOf(zip, part));
+    slides.push(parseSlide(doc, relsOf(zip, part), zip));
+  }
+  let theme: Theme = { colors: new Map(), majorFont: "", minorFont: "" };
+  if (zip.has("ppt/theme/theme1.xml")) theme = parseTheme(xml(textOf(zip, "ppt/theme/theme1.xml")));
+  return { cx, cy, slides, theme };
+}
