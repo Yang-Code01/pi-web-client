@@ -7,7 +7,8 @@ import { primeImages, type RenderCache } from "./slides/wps/render.ts";
 import { openWpsShow, type ShowHandle } from "./slides/wps/show.ts";
 import { openPresenter } from "./slides/wps/presenter.ts";
 
-const res = await fetch("/tests/fixtures/wps-sample-16x9.pptx");
+const deckName = new URLSearchParams(window.location.search).get("pptx") ?? "wps-sample-16x9.pptx";
+const res = await fetch(`/tests/fixtures/${encodeURIComponent(deckName)}`);
 const buf = await res.arrayBuffer();
 const deck = await parsePptx(buf);
 const cache: RenderCache = { images: new Map() };

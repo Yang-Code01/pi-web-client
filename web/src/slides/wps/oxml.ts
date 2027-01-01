@@ -134,13 +134,13 @@ function colorOf(el: Element | null): Color | undefined {
 
 function fillOf(spPr: Element | null): Fill {
   if (!spPr) return { kind: "none" };
-  for (const tag of ["solidFill", "gradFill", "noFill", "blipFill", "pattFill"] as const) {
-    const el = spPr.getElementsByTagNameNS(A, tag)[0];
-    if (!el) continue;
+  // 只看 spPr 的直接子：getElementsByTagNameNS 是深度优先，<a:ln> 里的 solidFill 会漏进来把描边画成色带。
+  for (const el of Array.from(spPr.children)) {
+    const tag = el.localName;
     if (tag === "noFill") return { kind: "none" };
     if (tag === "solidFill") return { kind: "solid", color: colorOf(el) };
     if (tag === "gradFill") return gradFillOf(el);
-    return { kind: "none" };
+    if (tag === "blipFill" || tag === "pattFill") return { kind: "none" };
   }
   return { kind: "none" };
 }

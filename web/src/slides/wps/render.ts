@@ -30,7 +30,8 @@ function family(deck: Deck, font?: string): string {
 }
 
 function fontString(fam: string, b: boolean, i: boolean, px: number): string {
-  return `${b ? "bold " : ""}${i ? "italic " : ""}${px}px ${JSON.stringify(fam)}, sans-serif`;
+  // CJK 兜底照 WPS：指定字体没有中文字形时落宋体（WPS 的默认 CJK 回退），再才到 sans-serif。
+  return `${b ? "bold " : ""}${i ? "italic " : ""}${px}px ${JSON.stringify(fam)}, "SimSun", sans-serif`;
 }
 
 function paintFill(ctx: CanvasRenderingContext2D, fill: Fill, deck: Deck, w: number, h: number): void {
@@ -119,6 +120,7 @@ function drawRuns(
   let cx = x + bulletW;
   let lineW = 0;
   const lineH = szPt * ptPx * 1.2;
+  const ascent = szPt * ptPx * 0.8;
   for (const r of para.runs) {
     const rpx = (r.sz ?? szPt) * ptPx;
     ctx.font = fontString(family(deck, r.font), !!r.b, !!r.i, rpx);
@@ -131,7 +133,7 @@ function drawRuns(
         lineW = 0;
         cx = x + bulletW;
       }
-      ctx.fillText(wd, cx, y);
+      ctx.fillText(wd, cx, y + ascent);
       cx += ww;
       lineW += ww;
     }
@@ -151,12 +153,13 @@ function drawPara(
   const szPt = para.runs[0]?.sz ?? 18;
   const px = szPt * ptPx;
   const lineH = px * 1.2;
+  const ascent = px * 0.8;
   let bulletW = 0;
   if (para.bullet) {
     ctx.font = fontString(family(deck), false, false, px);
     ctx.fillStyle = para.runs[0]?.color ? "#" + resolveColor(para.runs[0].color, deck) : "#000000";
     bulletW = ctx.measureText(para.bullet + " ").width;
-    ctx.fillText(para.bullet + " ", x, y);
+    ctx.fillText(para.bullet + " ", x, y + ascent);
   }
   drawRuns(ctx, deck, para, x, y, Math.max(10, width - bulletW), ptPx, bulletW);
   // 段对齐 ctr/r 的多行近似留差分校准（第一阶段不做整段重排）
@@ -206,7 +209,7 @@ function drawSp(
   paintFill(ctx, shape.fill, deck, W, H);
   paintLn(ctx, shape.ln, deck, k);
   if (shape.paras.some((p) => p.runs.length)) {
-    let ty = 45720 * k + ptPx * 0.8;
+    let ty = 45720 * k;
     for (const p of shape.paras) ty = drawPara(ctx, deck, p, 91440 * k, ty, W - 182880 * k, ptPx);
   }
   ctx.restore();
@@ -300,5 +303,12 @@ export function drawSlide(
   ctx.fillRect(0, 0, SW, SH);
   const ptPx = EMU_PER_PT * k;
   if (slide) for (const s of slide.shapes) drawShape(ctx, deck, s, k, ptPx, cache);
+  if ((window as unknown as Record<string, unknown>).__dbgBoxes) {
+    ctx.strokeStyle = "#ff0000";
+    ctx.lineWidth = 1;
+    for (const s of slide.shapes) {
+      if (s.kind === "sp") ctx.strokeRect(s.xfrm.x * k, s.xfrm.y * k, s.xfrm.w * k, s.xfrm.h * k);
+    }
+  }
   ctx.restore();
 }
