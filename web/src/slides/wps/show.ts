@@ -37,6 +37,10 @@ export interface PresenterHost {
 
 export interface ShowOpts {
   presenter?: (host: PresenterHost) => void;
+  /** 容器形态：默认 dialog（浮窗查看），fullscreen 为全屏接管。 */
+  mode?: "dialog" | "fullscreen";
+  /** dialog 标题栏显示的文件名。 */
+  name?: string;
 }
 
 interface Trans {
@@ -239,19 +243,41 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
 }
 
 export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
+  const dialogMode = opts.mode !== "fullscreen";
   const root = document.createElement("div");
-  root.className = "wps-show";
+  root.className = dialogMode ? "wps-show wps-dlg" : "wps-show";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", opts.name ?? tr("演示文稿"));
+  const body = document.createElement("div");
+  body.className = "wps-show-body";
   const canvas = document.createElement("canvas");
-  const menu = document.createElement("div");
-  menu.className = "wps-show-menu";
-  menu.hidden = true;
   const veil = document.createElement("div");
   veil.className = "wps-show-veil";
   veil.hidden = true;
+  body.append(canvas, veil);
+  const menu = document.createElement("div");
+  menu.className = "wps-show-menu";
+  menu.hidden = true;
   const entry = document.createElement("button");
   entry.className = "wps-pres-entry";
   entry.textContent = tr("演讲者视图");
-  root.append(canvas, veil, menu, entry);
+  const present = document.createElement("button");
+  present.className = "wps-pres-hbtn";
+  present.textContent = tr("放映");
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "wps-pres-hbtn";
+  closeBtn.textContent = tr("关闭");
+  if (dialogMode) {
+    const head = document.createElement("div");
+    head.className = "wps-dlg-head";
+    const name = document.createElement("span");
+    name.className = "wps-dlg-name";
+    name.textContent = opts.name ?? tr("演示文稿");
+    head.append(name, present, entry, closeBtn);
+    root.append(head, body, menu);
+  } else {
+    root.append(body, menu, entry);
+  }
   document.body.append(root);
 
   let wheelAt = 0;
@@ -260,9 +286,18 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
     ev.stopPropagation();
     opts.presenter?.({ deck, cache, cur: () => st.cur, goto: (i) => st.goto(i), closeShow: st.close });
   });
+  present.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    root.classList.toggle("wps-full");
+    st.fit();
+  });
+  closeBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    st.close();
+  });
 
   root.addEventListener("mousedown", (ev) => {
-    if (ev.button === 0) {
+    if (ev.button === 0 && !(ev.target instanceof Element && ev.target.closest(".wps-dlg-head"))) {
       menu.hidden = true;
       st.next();
     }
@@ -309,14 +344,13 @@ function createState(
     closed: false,
     veilKind: null,
     fit: () => {
-      const w = window.innerWidth * (window.devicePixelRatio || 1);
-      const h = window.innerHeight * (window.devicePixelRatio || 1);
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(2, Math.round(canvas.clientWidth * dpr));
+      const h = Math.max(2, Math.round(canvas.clientHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
-      canvas.style.width = window.innerWidth + "px";
-      canvas.style.height = window.innerHeight + "px";
       drawSlide(canvas.getContext("2d")!, deck, st.cur, canvas.width, canvas.height, cache);
     },
     goto: (i, t) => transitionTo(st, i, t, animBox, () => st.fit()),

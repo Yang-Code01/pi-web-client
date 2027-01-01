@@ -67,6 +67,7 @@ export async function openWpsShowFor(info: PreviewInfo, onExit: () => void): Pro
       onExit();
     },
     {
+      name: info.name,
       presenter: (host) => {
         presenter?.destroy();
         presenter = openPresenter(host);

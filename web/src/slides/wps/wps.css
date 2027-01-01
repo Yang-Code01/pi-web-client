@@ -287,3 +287,73 @@
 .wps-show:hover .wps-pres-entry {
   opacity: 1;
 }
+
+/* ---- dialog 容器（评审修复：查看容器是浮窗，全屏是切换档） ---- */
+.wps-show {
+  display: flex;
+  flex-direction: column;
+}
+
+.wps-show-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.wps-show canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wps-dlg {
+  inset: auto;
+  right: 24px;
+  bottom: 24px;
+  width: min(920px, 64vw);
+  height: min(600px, 66vh);
+  background: #101114;
+  border: 1px solid #2c2e34;
+  border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  z-index: 3950;
+  overflow: hidden;
+}
+
+.wps-dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #17181c;
+  border-bottom: 1px solid #2c2e34;
+  color: #e8e8ea;
+  font-size: 12px;
+}
+
+.wps-dlg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wps-dlg-head .wps-pres-entry {
+  position: static;
+  opacity: 1;
+  margin-left: auto;
+}
+
+/* 「放映」切到的全屏档：盖满视口、藏标题栏 */
+.wps-full {
+  inset: 0;
+  right: auto;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.wps-full .wps-dlg-head {
+  display: none;
+}
