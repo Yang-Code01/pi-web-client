@@ -52,3 +52,4 @@ web/tests/fixtures/probe-word-justify.docx
 web/tests/user-real*.docx
 web/tests/fixtures/probe-word-pagebr.docx
 web/tests/fixtures/probe-word-cellnum.docx
+web/tests/fixtures/probe-word-tblsplit.docx
