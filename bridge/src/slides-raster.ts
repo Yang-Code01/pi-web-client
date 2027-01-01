@@ -61,7 +61,7 @@ export function findKwpsConvert(): string | null {
   return null;
 }
 
-function hashKey(abs: string, mtimeMs: number): string {
+export function hashKey(abs: string, mtimeMs: number): string {
   return createHash("sha1")
     .update(abs + ":" + mtimeMs)
     .digest("hex")

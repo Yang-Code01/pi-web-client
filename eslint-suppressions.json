@@ -3015,7 +3015,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 117
+      "count": 116
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -4548,14 +4548,6 @@
       "count": 2
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "web/src/slides/dialog.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
     }
   },

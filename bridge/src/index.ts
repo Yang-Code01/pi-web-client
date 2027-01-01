@@ -283,6 +283,7 @@ import { saveStruct as saveSheetStruct, type StructOp } from "./sheet/struct.ts"
 import { sheetPdfFile, sheetPdfKey, sheetPdfStatus } from "./sheet/pdf.ts";
 import { countSlides, slidesAvailable, slidesProbe } from "./slides/index.ts";
 import { handleSlidesRoutes } from "./slides-routes.ts";
+import { handleWordRoutes } from "./word-routes.ts";
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handleSessionShareRoutes } from "./peer-session-share-router.ts";
 import { handleE2eFrame } from "./e2e/frames.ts";
@@ -2318,6 +2319,10 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/slides/pdf" || url.pathname === "/api/slides/raster") {
       if (await handleSlidesRoutes(req, res, url, { publicReq, resolveGrant: resolveSheetGrant, fail, json, readBody }))
         return;
+    }
+    // WPS 文字预览：老格式（.doc/.wps/.rtf…）COM 转 docx 的字节端点（word 路由自成一体）。
+    if (url.pathname === "/api/word/docx") {
+      if (await handleWordRoutes(req, res, url, { publicReq, resolveGrant: resolveSheetGrant, fail })) return;
     }
 
     // The file explorer's save: only paths /api/preview handed out as text may be written.
