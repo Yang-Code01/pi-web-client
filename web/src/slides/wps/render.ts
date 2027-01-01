@@ -3,11 +3,12 @@
  * Canvas 2D 是 Web 侧的对等选择。单位换算一次到底：k = px/EMU = min(W/cx, H/cy)；
  * 1pt = 12700 EMU → ptPx = 12700 * k。整页居中、黑边补满（WPS 4:3 黑边颜色留差分校准）。
  *
- * 第一阶段覆盖：rect/roundRect/ellipse/rightArrow/triangle、solid/grad 填充、描边、
- * 旋转/翻转、文本（段对齐/项目符号/主题色/主题字体）、图片（srcRect 裁剪 + 旋转）、表格。
- * 图表/动画不画（与 WPS 的差异进差分校准清单）。
+ * 第一阶段覆盖：rect/roundRect/ellipse/rightArrow/triangle/diamond/star5/hexagon/chevron、solid/grad 填充、描边、
+ * 旋转/翻转、文本（段对齐/项目符号/主题色/主题字体）、图片（srcRect 裁剪 + 旋转）、表格、图表（柱/线/饼，见 chart.ts）。
+ * 动画不画（与 WPS 的差异进差分校准清单）。
  */
 import type { Color, Deck, Fill, Ln, Para, Shape } from "./oxml.ts";
+import { drawChart } from "./chart.ts";
 
 const EMU_PER_PT = 12700;
 
@@ -17,6 +18,9 @@ export interface RenderCache {
 
 /** schemeClr → 主题色槽别名（clrMap 缺省时的默认映射兜底；clrMap 在时 resolveColor 优先读它）。 */
 const SCHEME_ALIAS: Record<string, string> = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
+
+/** 没写颜色的文字走主题文字色 tx1（经 clrMap 映射）：深色模板里是浅字，不能硬写成黑。 */
+const TX1: Color = { scheme: "tx1" };
 
 export function resolveColor(c: Color | undefined, deck: Deck, fallback = "000000"): string {
   if (!c) return fallback;
@@ -149,15 +153,74 @@ function prstPath(
       ctx.moveTo(0, 0);
       ctx.lineTo(w, h);
       break;
+    default:
+      // rect 及未实现 prst 一律按矩形（差异进校准清单）
+      if (!polyPath(ctx, prst, w, h, adj)) ctx.rect(0, 0, w, h);
+  }
+}
+
+/** 多边形类几何：三角 / 菱形 / 五角星 / 六边形 / 箭头段（chevron）；不认识返回 false。 */
+function polyPath(
+  ctx: CanvasRenderingContext2D,
+  prst: string,
+  w: number,
+  h: number,
+  adj: Record<string, number>,
+): boolean {
+  switch (prst) {
     case "triangle":
       ctx.moveTo(w / 2, 0);
       ctx.lineTo(w, h);
       ctx.lineTo(0, h);
       ctx.closePath();
       break;
-    default: // rect 及未实现 prst 一律按矩形（差异进校准清单）
-      ctx.rect(0, 0, w, h);
+    case "diamond":
+      ctx.moveTo(w / 2, 0);
+      ctx.lineTo(w, h / 2);
+      ctx.lineTo(w / 2, h);
+      ctx.lineTo(0, h / 2);
+      ctx.closePath();
+      break;
+    case "star5": {
+      // 五角星：外圈顶点在上、内圈半径 = adj/50000（默认 19098 ≈ 0.382，正五角星比例）；撑满包围盒
+      const inner = Math.min(Math.max(adj.adj ?? 19098, 0), 50000) / 50000;
+      for (let i = 0; i < 10; i++) {
+        const f = i % 2 === 0 ? 1 : inner;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const px = w / 2 + (w / 2) * f * Math.cos(a);
+        const py = h / 2 + (h / 2) * f * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      break;
+    }
+    case "hexagon": {
+      const a = Math.min(w, h) * ((adj.adj ?? 25000) / 100000);
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(a, 0);
+      ctx.lineTo(w - a, 0);
+      ctx.lineTo(w, h / 2);
+      ctx.lineTo(w - a, h);
+      ctx.lineTo(a, h);
+      ctx.closePath();
+      break;
+    }
+    case "chevron": {
+      const a = Math.min(w, h) * ((adj.adj ?? 50000) / 100000);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w - a, 0);
+      ctx.lineTo(w, h / 2);
+      ctx.lineTo(w - a, h);
+      ctx.lineTo(0, h);
+      ctx.lineTo(a, h / 2);
+      ctx.closePath();
+      break;
+    }
+    default:
+      return false;
   }
+  return true;
 }
 
 /** 换行机会：空格处 + CJK 逐字（中文没空格，整句当一个词就永远不换行）。 */
@@ -208,7 +271,7 @@ function splitLines(ctx: CanvasRenderingContext2D, deck: Deck, para: Para, maxW:
   for (const r of para.runs) {
     const rpx = (r.sz ?? szPt) * ptPx;
     const font = fontString(family(deck, r.font), !!r.b, !!r.i, rpx);
-    const color = r.color ? cssColor(r.color, deck) : "#000000";
+    const color = cssColor(r.color ?? TX1, deck);
     for (const wd of tokens(r.t)) {
       if (!wd) continue;
       if (wd === "\n") {
@@ -293,7 +356,7 @@ function drawPara(
   const bulletW = para.bullet && hasText ? bulletWidth(ctx, deck, para, ptPx) : 0;
   if (para.bullet && hasText) {
     ctx.font = fontString(family(deck), false, false, px);
-    ctx.fillStyle = para.bullet ? cssColor(para.runs[0]?.color, deck) : "#000000";
+    ctx.fillStyle = para.bullet ? cssColor(para.runs[0]?.color ?? TX1, deck) : "#000000";
     ctx.fillText(para.bullet + " ", x, y + ascent);
   }
   // 段对齐 ctr/r 多行逐行对齐（近似 WPS）；整段重排留差分校准
@@ -514,6 +577,40 @@ function flattenChild(c: Shape, a: Aff): Shape {
   };
 }
 
+/** 组：子形状按组的仿射（缩放/翻转）换算后逐个画。 */
+function drawGroup(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  shape: Extract<Shape, { kind: "grp" }>,
+  k: number,
+  ptPx: number,
+  cache: RenderCache,
+): void {
+  const { x, y, w, h, rot, flipH, flipV, chX, chY, chW, chH } = shape.xfrm;
+  ctx.save();
+  if (rot) {
+    ctx.translate((x + w / 2) * k, (y + h / 2) * k);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
+  }
+  // 组缩放与翻转都换算成子形状几何仿射，画布不缩不镜像：文字层永不被镜像，
+  // 字号/描边宽保持原比例（PPT/WPS 缩放组不改字号，翻组不镜像文字）
+  const sx = chW ? w / chW : 1;
+  const sy = chH ? h / chH : 1;
+  const a: Aff = { sx, sy, tx: x - (chX ?? 0) * sx, ty: y - (chY ?? 0) * sy };
+  if (flipH && !shape.flat) {
+    a.tx = 2 * (x + w / 2) - a.tx;
+    a.sx = -a.sx;
+  }
+  if (flipV && !shape.flat) {
+    a.ty = 2 * (y + h / 2) - a.ty;
+    a.sy = -a.sy;
+  }
+  // flat 的子组已被 flattenChild 换算到幻灯片坐标，再映射会多算一次偏移
+  for (const c of shape.children) drawShape(ctx, deck, shape.flat ? c : flattenChild(c, a), k, ptPx, cache);
+  ctx.restore();
+}
+
 export function drawShape(
   ctx: CanvasRenderingContext2D,
   deck: Deck,
@@ -523,33 +620,17 @@ export function drawShape(
   cache: RenderCache,
 ): void {
   if (shape.kind === "grp") {
-    const { x, y, w, h, rot, flipH, flipV, chX, chY, chW, chH } = shape.xfrm;
-    ctx.save();
-    if (rot) {
-      ctx.translate((x + w / 2) * k, (y + h / 2) * k);
-      ctx.rotate((rot * Math.PI) / 180);
-      ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
-    }
-    // 组缩放与翻转都换算成子形状几何仿射，画布不缩不镜像：文字层永不被镜像，
-    // 字号/描边宽保持原比例（PPT/WPS 缩放组不改字号，翻组不镜像文字）
-    const sx = chW ? w / chW : 1;
-    const sy = chH ? h / chH : 1;
-    const a: Aff = { sx, sy, tx: x - (chX ?? 0) * sx, ty: y - (chY ?? 0) * sy };
-    if (flipH && !shape.flat) {
-      a.tx = 2 * (x + w / 2) - a.tx;
-      a.sx = -a.sx;
-    }
-    if (flipV && !shape.flat) {
-      a.ty = 2 * (y + h / 2) - a.ty;
-      a.sy = -a.sy;
-    }
-    // flat 的子组已被 flattenChild 换算到幻灯片坐标，再映射会多算一次偏移
-    for (const c of shape.children) drawShape(ctx, deck, shape.flat ? c : flattenChild(c, a), k, ptPx, cache);
-    ctx.restore();
+    drawGroup(ctx, deck, shape, k, ptPx, cache);
     return;
   }
   if (shape.kind === "tbl") {
     drawTbl(ctx, deck, shape, k, ptPx);
+    return;
+  }
+  if (shape.kind === "chart") {
+    const { x, y, w, h } = shape.xfrm;
+    const box = { x: x * k, y: y * k, w: w * k, h: h * k };
+    drawChart(ctx, shape.chart, box, { color: (c) => cssColor(c, deck), font: family(deck) }, ptPx);
     return;
   }
   if (shape.kind === "sp") drawSp(ctx, deck, shape, k, ptPx);
