@@ -393,7 +393,75 @@ function alignX(
   return x;
 }
 
-/** 编号标签：按 (numId,ilvl) 计数；bullet 用 lvlText，其余替换 %N；升层时清掉深层计数。 */
+/** numFmt 编号标签输出（纯数字部分）：十进制/字母/罗马/中文计数；未知格式落十进制。 */
+function numFmtLabel(fmt: string, n: number): string {
+  if (fmt === "lowerLetter") return String.fromCharCode(97 + ((n - 1) % 26));
+  if (fmt === "upperLetter") return String.fromCharCode(65 + ((n - 1) % 26));
+  if (fmt === "lowerRoman") return romanNumeral(n);
+  if (fmt === "upperRoman") return romanNumeral(n).toUpperCase();
+  if (fmt === "chineseCounting" || fmt === "chineseCountingThousand") return chineseNumeral(n);
+  return String(n);
+}
+
+// i18n-ignore-start lvlText 缺省后缀：排版数据（numFmt 标签标点），不随语言变
+const NUM_SUFFIX: Record<string, string> = {
+  decimal: ".",
+  lowerLetter: ".",
+  upperLetter: ".",
+  lowerRoman: ".",
+  upperRoman: ".",
+  chineseCounting: "、",
+  chineseCountingThousand: "、",
+};
+// i18n-ignore-end
+
+const ROMAN: [number, string][] = [
+  [1000, "m"],
+  [900, "cm"],
+  [500, "d"],
+  [400, "cd"],
+  [100, "c"],
+  [90, "xc"],
+  [50, "l"],
+  [40, "xl"],
+  [10, "x"],
+  [9, "ix"],
+  [5, "v"],
+  [4, "iv"],
+  [1, "i"],
+];
+function romanNumeral(n: number): string {
+  let out = "";
+  let v = n;
+  for (const [val, sym] of ROMAN) {
+    while (v >= val) {
+      out += sym;
+      v -= val;
+    }
+  }
+  return out;
+}
+
+// i18n-ignore-start 数字字符集：排版数据（numFmt chineseCounting 标签生成），不随语言变
+const CN_DIGITS = "零一二三四五六七八九十";
+function chineseNumeral(n: number): string {
+  if (n <= 10) return n === 10 ? "十" : CN_DIGITS[n];
+  if (n < 20) return "十" + CN_DIGITS[n - 10];
+  if (n < 100) {
+    const t = Math.floor(n / 10);
+    const r = n % 10;
+    return CN_DIGITS[t] + "十" + (r ? CN_DIGITS[r] : "");
+  }
+  return String(n); // 百级以上文档罕见，暂落数字
+}
+// i18n-ignore-end
+
+/** 编号标签文本：lvlText 缺省用 numFmt 输出拼默认后缀。 */
+function listLabelTxt(lvl: { numFmt: string; lvlText: string }, cur: number): string {
+  return lvl.lvlText || `${numFmtLabel(lvl.numFmt, cur)}${NUM_SUFFIX[lvl.numFmt] ?? "."}`;
+}
+
+/** 编号标签：按 (numId,ilvl) 计数；bullet 用 lvlText，其余替换 %N（按 numFmt 格式化）；升层时清掉深层计数。 */
 function listLabelOf(
   doc: WordDoc,
   counters: Map<string, number>,
@@ -415,12 +483,12 @@ function listLabelOf(
     if (nid === num.numId && il > lvl.ilvl) counters.delete(k);
   }
   if (lvl.numFmt === "bullet") return lvl.lvlText || "•";
-  let txt = lvl.lvlText;
-  if (!txt) txt = `${cur}.`;
+  // %N 与 lvlText 缺省都按 numFmt 输出（lowerLetter/罗马/中文计数不是十进制）
+  const txt = listLabelTxt(lvl, cur);
   return txt.replace(/%(\d)/g, (_m, d) => {
     const n = Number(d);
     const k = `${num.numId}:${n - 1}`;
-    return String(counters.get(k) ?? (n - 1 === lvl.ilvl ? cur : 1));
+    return numFmtLabel(lvl.numFmt, counters.get(k) ?? (n - 1 === lvl.ilvl ? cur : 1));
   });
 }
 
@@ -441,7 +509,6 @@ function fragsInk(measurer: Measurer, frags: PlacedFrag[]): number {
   return ink;
 }
 
-/** justify：非末行拉满版心宽，末行保持左对齐（Word 行为）。 */
 /** justify：非末行拉满版心宽，末行保持左对齐（Word 行为）；手动换行（w:br）结束的行 Word 不拉伸。 */
 function applyJustifyAlign(lines: PlacedLine[], contentW: number, brEnded: boolean[]): void {
   for (let i = 0; i < lines.length - 1; i++) {

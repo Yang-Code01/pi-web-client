@@ -52,7 +52,6 @@ export interface WordParaProps {
   indent?: WordIndent;
   spacing?: WordSpacing;
   pageBreakBefore?: boolean;
-  keepNext?: boolean;
   /** 编号/项目符号原样记录（numId/ilvl），标签解析留给排版层。 */
   num?: { numId: number; ilvl: number };
   /** 段落边框 pBdr（当前只取底边色值，如 Title 样式下的横线）。 */

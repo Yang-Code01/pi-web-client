@@ -181,7 +181,6 @@ function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc, urls: string
   }
 }
 
-/** 分页结果 → 页面容器（每页一张白纸，纵向排列；外层负责滚动与 zoom）。 */
 /** blob URL 生命周期：按视图根登记；调用方丢弃旧视图时调 revokeWordViewUrls，防重复打开泄漏。 */
 const viewUrls = new WeakMap<HTMLElement, string[]>();
 
@@ -192,6 +191,7 @@ export function revokeWordViewUrls(root: HTMLElement): void {
   viewUrls.delete(root);
 }
 
+/** 分页结果 → 页面容器（每页一张白纸，纵向排列；外层负责滚动与 zoom）。 */
 export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
   const urls: string[] = [];
   const root = el("div", "word-pages");

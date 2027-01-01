@@ -160,7 +160,6 @@ function pPrOf(el: Element | null): PPr {
   const sp = child(el, W, "spacing");
   if (sp) out.spacing = spacingOf(sp);
   if (boolAttr(child(el, W, "pageBreakBefore"), W, "val")) out.pageBreakBefore = true;
-  if (boolAttr(child(el, W, "keepNext"), W, "val")) out.keepNext = true;
   const np = numPrOf(el);
   if (np) out.num = np;
   const borderBottom = pBdrBottomOf(el);

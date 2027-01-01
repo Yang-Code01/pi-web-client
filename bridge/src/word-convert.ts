@@ -58,15 +58,35 @@ function killTree(pid: number | undefined): void {
   if (pid) taskkill(pid, true);
 }
 
-/** 超时按 pidfile 里脚本记下的 WPS 进程 pid 杀；文件不在当作没有新进程。 */
+/** 超时按 pidfile 里脚本记下的 WPS 进程 pid 杀；只杀不可见的 COM server 进程——
+ *  超时那一刻用户手动开的 WPS 必然已有主窗口，按 MainWindowHandle 过滤避免误伤。 */
 function killPidFileRecord(file: string): void {
   fs.promises
     .readFile(file, "utf8")
     .then((s) => {
-      for (const pid of s.split(/[,\s]+/).map(Number)) {
-        if (Number.isInteger(pid) && pid > 0) taskkill(pid);
-      }
-      return fs.promises.rm(file, { force: true });
+      const pids = s
+        .split(/[,\s]+/)
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+      if (!pids.length) return undefined;
+      const ps = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          `Get-Process -Id ${pids.join(",")} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | ForEach-Object { $_.Id }`,
+        ],
+        { windowsHide: true },
+      );
+      let out = "";
+      ps.stdout.on("data", (d: Buffer) => (out += d.toString()));
+      ps.on("error", (err) => console.error("[word] WPS 进程过滤失败:", err));
+      ps.on("close", () => {
+        for (const pid of out.split(/\s+/).map(Number)) {
+          if (Number.isInteger(pid) && pid > 0) taskkill(pid);
+        }
+        fs.promises.rm(file, { force: true }).catch(() => undefined);
+      });
     })
     .catch(() => undefined);
 }
