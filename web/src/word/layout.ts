@@ -17,9 +17,9 @@ const pxEmu = (emu: number): number => emu * PX_PER_EMU;
 const pxPt = (pt: number): number => (pt * 96) / 72;
 const TAB_PX = pxPt(36); // 默认制表位 0.5"
 const CELL_PAD = pxTwip(108); // Word 默认单元格左右边距
-// 单元格上下内边距：WPS 真机基准（96dpi）表格单行行高≈25、2行≈49，即行高=行距、无额外上下边距；
-// 段前/段后距在单元格里也去掉（layoutParagraph suppressSpacing），行高才对得上 WPS。
-const CELL_PAD_V = 0;
+// 单元格上下内边距：源文档行高==字高时（如 WPS COM 转换件 line=240/after=0、tblCellMar 上下 0），
+// 上下边框会贴字/切字；补一点上下留白让文字不贴不切边框（对齐 WPS 观感）。
+const CELL_PAD_V = 3;
 
 export interface RunStyle {
   family: string;
@@ -365,15 +365,6 @@ function prependListLabel(toks: Tok[], listLabel: string, doc: WordDoc): void {
   toks.unshift({ text: listLabel, kind, style: st });
 }
 
-/** justify：非末行拉满版心宽，末行保持左对齐（Word 行为）。 */
-function applyJustifyAlign(lines: PlacedLine[], contentW: number): void {
-  for (let i = 0; i < lines.length - 1; i++) {
-    lines[i].widthPx = contentW;
-    lines[i].align = "justify";
-  }
-  if (lines.length) lines[lines.length - 1].align = "left";
-}
-
 function layoutParagraph(
   measurer: Measurer,
   doc: WordDoc,
@@ -382,7 +373,6 @@ function layoutParagraph(
   originX: number,
   originY: number,
   listLabel?: string,
-  suppressSpacing = false,
 ): LaidPara {
   const props = resolvedParaProps(doc, para);
   const paraStyleIds = styleChainOf(doc, para.styleId);
@@ -399,8 +389,7 @@ function layoutParagraph(
     breaks.push({ frags: [], widthPx: 0, naturalH: m.lineH });
   }
   const lines: PlacedLine[] = [];
-  const sp = suppressSpacing ? undefined : props.spacing;
-  let y = originY + pxTwip(sp?.before);
+  let y = originY + pxTwip(props.spacing?.before);
   for (const lb of breaks) {
     const h = lineHeightPx(lb.naturalH, props.spacing);
     lines.push({
@@ -413,8 +402,15 @@ function layoutParagraph(
     });
     y += h;
   }
-  y += pxTwip(sp?.after);
-  if (props.align === "justify") applyJustifyAlign(lines, contentW);
+  y += pxTwip(props.spacing?.after);
+  // justify：非末行拉满版心宽（渲染层用 pre-wrap + text-align:justify 拉伸），末行保持左对齐（Word 行为）。
+  if (props.align === "justify") {
+    for (let i = 0; i < lines.length - 1; i++) {
+      lines[i].widthPx = contentW;
+      lines[i].align = "justify";
+    }
+    if (lines.length) lines[lines.length - 1].align = "left";
+  }
   return { lines, heightPx: y - originY, border: props.border?.bottom };
 }
 
@@ -482,7 +478,7 @@ function layoutTable(
       const cellLines: PlacedLine[] = [];
       let cellH = 0;
       for (const cp of cell.paras) {
-        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH, undefined, true);
+        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH);
         cellLines.push(...laid.lines);
         cellH += laid.heightPx;
       }
