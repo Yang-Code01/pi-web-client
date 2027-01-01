@@ -3,7 +3,14 @@
  * 文本走行内 span（同页选词免费）；测量注入走离屏 canvas（px@96，与 layout 同空间）。
  * 页面尺寸/页边距来自 sectPr；zoom 由外层容器 transform 负责，这里不乘。
  */
-import { type Measurer, type PlacedLine, type PlacedTable, type RunStyle, type WordPage } from "./layout.ts";
+import {
+  type Measurer,
+  type MeasuredRun,
+  type PlacedLine,
+  type PlacedTable,
+  type RunStyle,
+  type WordPage,
+} from "./layout.ts";
 import type { WordColor, WordDoc } from "./model.ts";
 
 const PX_PER_PT = 96 / 72;
@@ -11,19 +18,44 @@ const PX_PER_PT = 96 / 72;
 export function makeMeasurer(): Measurer {
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d")!;
-  const cache = new Map<string, { widthPx: number; ascentPx: number; descentPx: number }>();
+  const cache = new Map<string, MeasuredRun>();
+  // 真实行盒（line-height:normal）canvas 测不到：TextMetrics 没有 lineGap，且 fontBoundingBoxAscent+descent
+  // 系统性小于真实行盒（宋体每行小 ~2px、西文小到 7px），多行单元格的行高就逐行累加偏小、文字溢出
+  // 单元格边框与相邻行。改用离屏 DOM 探针量，与渲染器 lineDiv 用同一份 fontCss（保证量的字体==渲染的
+  // 字体），每个字体配置量一次即缓存。
+  const lineHCache = new Map<string, number>();
+  const fontLineH = (css: string, sizePt: number): number => {
+    let h = lineHCache.get(css);
+    if (h === undefined) {
+      const s = document.createElement("div");
+      s.style.font = css;
+      s.style.lineHeight = "normal";
+      s.style.whiteSpace = "nowrap";
+      s.style.display = "inline-block";
+      s.style.position = "fixed";
+      s.style.left = "-99999px";
+      s.style.top = "0";
+      s.style.opacity = "0";
+      s.style.pointerEvents = "none";
+      // i18n-ignore-start 探针串是量行盒的字体度量代表字形（测量数据），非界面文案，不翻
+      s.textContent = "国Aqpg";
+      // i18n-ignore-end
+      document.body.appendChild(s);
+      h = s.getBoundingClientRect().height || sizePt * PX_PER_PT * 1.2;
+      s.remove();
+      lineHCache.set(css, h);
+    }
+    return h;
+  };
   return {
     measure(text, style: RunStyle) {
       const key = `${style.family}|${style.bold ? 1 : 0}|${style.italic ? 1 : 0}|${style.sizePt}|${text}`;
       let m = cache.get(key);
       if (!m) {
-        ctx.font = `${style.bold ? "bold " : ""}${style.italic ? "italic " : ""}${style.sizePt * PX_PER_PT}px ${style.family}`;
+        const css = fontCss(style);
+        ctx.font = css;
         const tm = ctx.measureText(text);
-        m = {
-          widthPx: tm.width,
-          ascentPx: tm.fontBoundingBoxAscent || tm.actualBoundingBoxAscent || style.sizePt * PX_PER_PT,
-          descentPx: tm.fontBoundingBoxDescent || tm.actualBoundingBoxDescent || style.sizePt * PX_PER_PT * 0.2,
-        };
+        m = { widthPx: tm.width, lineH: fontLineH(css, style.sizePt) };
         cache.set(key, m);
       }
       return m;

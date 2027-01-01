@@ -10032,6 +10032,12 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   overflow: auto;
   min-height: 0;
 }
+/* word 预览：body 自己当定位容器——word-scroll / loading / 兜底卡都是 absolute:inset:0，
+   body 不定位的话它们锚到 .viewer（fixed）上、连顶栏一起盖住；滚动归 word-scroll 自己。 */
+.viewer-body.word {
+  position: relative;
+  overflow: hidden;
+}
 .viewer-body.frame {
   overflow: hidden;
   position: relative;

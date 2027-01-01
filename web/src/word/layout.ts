@@ -32,8 +32,8 @@ export interface RunStyle {
 
 export interface MeasuredRun {
   widthPx: number;
-  ascentPx: number;
-  descentPx: number;
+  /** 真实行盒高（浏览器 line-height:normal，含 lineGap）。canvas 的 fontBoundingBox 系统性偏小（西文字体尤甚），不能拿来当行高。 */
+  lineH: number;
 }
 
 /** 测量注入点：P3 用离屏 canvas 实现；单测可换桩。 */
@@ -224,8 +224,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
     curNatural = Math.max(curNatural, nat);
   }
   function measureNat(tk: Tok): number {
-    const m = measurer.measure(tk.text, tk.style);
-    return m.ascentPx + m.descentPx;
+    return measurer.measure(tk.text, tk.style).lineH;
   }
 }
 
@@ -339,7 +338,7 @@ function layoutParagraph(
   if (!breaks.length) {
     const st = runStyleOf(doc, paraStyleIds, { t: " " });
     const m = measurer.measure(" ", st);
-    breaks.push({ frags: [], widthPx: 0, naturalH: m.ascentPx + m.descentPx });
+    breaks.push({ frags: [], widthPx: 0, naturalH: m.lineH });
   }
   const lines: PlacedLine[] = [];
   let y = originY + pxTwip(props.spacing?.before);
@@ -431,6 +430,9 @@ function layoutTable(
       cells.push({ xPx: x, yPx: y, wPx: w, hPx: Math.max(cellH, 1), fill: cell.fill, lines: cellLines });
       x += w;
     }
+    // Word/WPS 行为：一行里所有单元格拉伸到行高 rowH，边框才拼成整齐网格；
+    // 用各自 cellH 会让矮格（单行）的底边框悬在半空、与高格错位。
+    for (const c of cells) c.hPx = rowH;
     placedRows.push({ yPx: y, hPx: rowH, cells });
     y += rowH;
   }

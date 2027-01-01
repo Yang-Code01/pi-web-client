@@ -46,8 +46,11 @@ function failCard(body: HTMLElement, err: unknown, host: WordPreviewHost, info: 
   body.replaceChildren(box);
 }
 
-/** 挂进 viewer body：loading → 分页视图；失败兑底卡（默认程序 / 文件管理器）。 */
+/** 挂进 viewer body：loading → 分页视图；失败兑底卡（默认程序 / 文件管理器）。
+ *  body 先挂 `.word` 类（见 styles.css `.viewer-body.word`）：三个态的容器都是
+ *  absolute:inset:0，body 不定位就会锚到 .viewer（fixed）上、把顶栏一起盖住。 */
 export function mountWordPreview(body: HTMLElement, info: PreviewInfo, host: WordPreviewHost): void {
+  body.classList.add("word");
   const my = ++gen;
   const loading = el("div", "word-loading");
   loading.textContent = tr("正在准备预览…");
