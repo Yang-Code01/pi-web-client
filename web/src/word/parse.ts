@@ -269,12 +269,20 @@ export function splitPageBreaks(para: WordPara): WordPara[] {
       if (i > 0) {
         out.push(cur);
         // 续段不重新计数编号、不重复画底边框
-        cur = { ...para, runs: [], sectBreak: undefined, border: undefined, num: undefined, pageBreakBefore: true };
+        cur = {
+          ...para,
+          runs: [],
+          sectBreak: undefined,
+          border: undefined,
+          num: undefined,
+          splitCont: true,
+          pageBreakBefore: true,
+        };
       }
       if (p) cur.runs.push({ ...run, t: p });
     });
   }
-  out.push({ ...cur, sectBreak: para.sectBreak, border: para.border });
+  out.push({ ...cur, sectBreak: para.sectBreak, border: para.border, splitEnd: true });
   return out;
 }
 

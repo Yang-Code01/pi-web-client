@@ -542,6 +542,16 @@ function resolveIndent(props: WordParaProps, maxWidthPx: number): ParaIndent {
   return { firstL, indL, indR, contentW, tabStop: indHang > 0 ? indHang : undefined };
 }
 
+/** 列表标签：拆段续段不给标签（Word：标签每段只出现一次）；正文段与单元格段同路。 */
+function listLabelOfPara(doc: WordDoc, counters: Map<string, number>, para: WordPara): string | undefined {
+  return para.splitCont ? undefined : listLabelOf(doc, counters, resolvedParaProps(doc, para).num);
+}
+
+/** 拆段边框归属：续段（非末段）不画底边框（Word：边框每段只出现一次）；末段照画。 */
+function splitBorderOf(para: WordPara, border: string | undefined): string | undefined {
+  return para.splitCont && !para.splitEnd ? undefined : border;
+}
+
 /** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
 function layoutParagraph(
   measurer: Measurer,
@@ -592,7 +602,7 @@ function layoutParagraph(
       ind.contentW,
       breaks.map((lb) => !!lb.br),
     );
-  return { lines, heightPx: y - originY, border: props.border?.bottom };
+  return { lines, heightPx: y - originY, border: splitBorderOf(para, props.border?.bottom) };
 }
 
 export const DEFAULT_SECTION: WordSection = {
@@ -661,7 +671,7 @@ function layoutTable(
       let cellH = 0;
       for (const cp of cell.paras) {
         // 单元格内的编号/项目符号标签与正文段同路（counters 与正文共享）
-        const label = listLabelOf(doc, counters, resolvedParaProps(doc, cp).num);
+        const label = listLabelOfPara(doc, counters, cp);
         const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH, label, true);
         cellLines.push(...laid.lines);
         cellH += laid.heightPx;
@@ -714,7 +724,7 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
       if (para.pageBreakBefore && y > page.topPx) cutPage();
       const g = sectionGeom(page.section);
       const contentW = g.right - g.left;
-      const label = listLabelOf(doc, counters, resolvedParaProps(doc, para).num);
+      const label = listLabelOfPara(doc, counters, para);
       const origin = y;
       const laid = layoutParagraph(measurer, doc, para, contentW, g.left, origin, label);
       ensure(laid.heightPx);

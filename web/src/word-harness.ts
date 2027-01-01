@@ -12,7 +12,8 @@ w.__render = async (name: string) => {
   if (!res.ok) throw new Error(`fixture ${name}: ${res.status}`);
   const doc = await parseWordDoc(await res.arrayBuffer());
   const pages = layoutWord(doc, makeMeasurer());
-  const app = document.getElementById("app")!;
+  const app = document.getElementById("app");
+  if (!app) throw new Error("word-harness: 缺 #app 容器（word-harness.html 结构坏了？）");
   const prev = app.querySelector<HTMLElement>(".word-pages");
   if (prev) revokeWordViewUrls(prev);
   app.replaceChildren(buildWordView(doc, pages));
