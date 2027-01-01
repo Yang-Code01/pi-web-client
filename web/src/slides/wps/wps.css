@@ -377,3 +377,34 @@
   border-right: 2px solid #6b7280;
   border-bottom: 2px solid #6b7280;
 }
+
+/* ---- 缩略图栏（标题栏左按钮 toggle；WPS 编辑视图左窗格的放映版） ---- */
+.wps-show-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.wps-show-thumbs {
+  flex: 0 0 auto;
+  width: 116px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(10, 12, 16, 0.92);
+  border-right: 1px solid #2c2e34;
+}
+
+.wps-show-thumb {
+  width: 100%;
+  border: 1px solid #2c2e34;
+  border-radius: 4px;
+  background: #000;
+  cursor: pointer;
+}
+
+.wps-show-thumb.cur {
+  border-color: #4c8dff;
+}

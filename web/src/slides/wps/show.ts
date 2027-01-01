@@ -246,6 +246,20 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   }
 }
 
+/** 缩略图栏：每页一张小画布，点哪页跳哪页（WPS 编辑视图左窗格的放映版）。 */
+function renderThumbs(host: HTMLElement, deck: Deck, cache: RenderCache, goto: (i: number) => void): void {
+  const dpr = window.devicePixelRatio || 1;
+  deck.slides.forEach((_, i) => {
+    const c = document.createElement("canvas");
+    c.className = "wps-show-thumb";
+    c.width = Math.round(104 * dpr);
+    c.height = Math.round(59 * dpr);
+    drawSlide(c.getContext("2d")!, deck, i, c.width, c.height, cache);
+    c.addEventListener("click", () => goto(i));
+    host.append(c);
+  });
+}
+
 interface ShowDom {
   root: HTMLElement;
   canvas: HTMLCanvasElement;
@@ -256,6 +270,9 @@ interface ShowDom {
   closeBtn: HTMLElement;
   revealBtn: HTMLElement;
   systemBtn: HTMLElement;
+  thumbBtn: HTMLElement;
+  row: HTMLElement;
+  thumbs: HTMLElement;
 }
 
 function hbtn(text: string): HTMLElement {
@@ -287,18 +304,25 @@ function buildShowDom(dialogMode: boolean, name: string): ShowDom {
   const closeBtn = hbtn(tr("关闭"));
   const revealBtn = hbtn(tr("在文件管理器中显示"));
   const systemBtn = hbtn(tr("使用默认程序打开"));
+  const thumbBtn = hbtn(tr("缩略图"));
+  const row = document.createElement("div");
+  row.className = "wps-show-row";
+  const thumbs = document.createElement("div");
+  thumbs.className = "wps-show-thumbs";
+  thumbs.hidden = true;
+  row.append(thumbs, body);
   if (dialogMode) {
     const head = document.createElement("div");
     head.className = "wps-dlg-head";
     const nameEl = document.createElement("span");
     nameEl.className = "wps-dlg-name";
     nameEl.textContent = name;
-    head.append(nameEl, present, entry, revealBtn, systemBtn, closeBtn);
-    root.append(head, body, menu);
+    head.append(thumbBtn, nameEl, present, entry, revealBtn, systemBtn, closeBtn);
+    root.append(head, row, menu);
   } else {
-    root.append(body, menu, entry);
+    root.append(row, menu, entry);
   }
-  return { root, canvas, menu, veil, entry, present, closeBtn, revealBtn, systemBtn };
+  return { root, canvas, menu, veil, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, row, thumbs };
 }
 
 /** dialog 形态：画面中央打开，可拖（标题栏空白处）、可缩（右下角抓手）；返回复原居中的回调。 */
@@ -354,11 +378,26 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   const dialogMode = opts.mode !== "fullscreen";
   const dom = buildShowDom(dialogMode, opts.name ?? tr("演示文稿"));
   const root = dom.root;
-  const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn } = dom;
+  const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, thumbs } = dom;
   document.body.append(root);
   let wheelAt = 0;
   const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit);
   const centerDialog = dialogMode ? wireDialogChrome(root, () => st.fit()) : () => undefined;
+  thumbBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    thumbs.hidden = !thumbs.hidden;
+    if (!thumbs.hidden && !thumbs.childElementCount) {
+      renderThumbs(thumbs, deck, cache, (i) => st.goto(i));
+    }
+  });
+  // 当前页高亮：轮询比给 goto 加回调便宜，且转场动画期间也能跟
+  const hl = window.setInterval(() => {
+    if (st.closed || !root.isConnected) {
+      window.clearInterval(hl);
+      return;
+    }
+    Array.from(thumbs.children).forEach((c, i) => c.classList.toggle("cur", i === st.cur));
+  }, 300);
 
   entry.addEventListener("click", (ev) => {
     ev.stopPropagation();

@@ -5,6 +5,7 @@ import type { Dict } from "./index.ts";
  * 键里常有全角括号、空格、箭头，不加引号会语法报错。生成方式见 .scratch/i18n/merge.mjs。
  */
 export const en: Dict = {
+  缩略图: "Thumbnails",
   在文件管理器中显示: "Show in file manager",
   使用默认程序打开: "Open with default program",
   "打不开站内放映：{p1}": "Can't open the in-app slide show: {p1}",
