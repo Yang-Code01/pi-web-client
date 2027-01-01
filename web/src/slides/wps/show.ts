@@ -381,7 +381,12 @@ function buildShowDom(dialogMode: boolean, name: string): ShowDom {
     const nameEl = document.createElement("span");
     nameEl.className = "wps-dlg-name";
     nameEl.textContent = name;
-    head.append(thumbBtn, nameEl, present, entry, revealBtn, systemBtn, closeBtn);
+    head.append(thumbBtn, nameEl);
+    // 右侧动作钮包成分段控件容器（跟右栏「需要你 / 执行」同一套 macOS 分段样式）
+    const tools = document.createElement("div");
+    tools.className = "wps-dlg-tools";
+    tools.append(present, entry, revealBtn, systemBtn, closeBtn);
+    head.append(tools);
     root.append(head, row, menu);
   } else {
     root.append(row, menu, entry);
@@ -519,6 +524,7 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   thumbBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();
     thumbs.hidden = !thumbs.hidden;
+    thumbBtn.classList.toggle("on", !thumbs.hidden);
     if (!thumbs.hidden && !thumbs.childElementCount) {
       renderThumbs(thumbs, deck, cache, (i) => st.goto(i));
     }

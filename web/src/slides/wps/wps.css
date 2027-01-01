@@ -359,9 +359,37 @@
   color: var(--dim, #b9bcc4);
 }
 
-.wps-dlg-head .wps-pres-hbtn:hover {
+/* 标题栏按钮组：跟右栏「需要你 / 执行」分段控件同一套字体与圆角 */
+.wps-dlg-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
   background: var(--mac-fill-2, rgba(255, 255, 255, 0.11));
-  color: var(--text, #fff);
+}
+
+.wps-dlg-head .wps-pres-hbtn {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: var(--text, #e8e8ea);
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
+}
+
+.wps-dlg-head .wps-pres-hbtn:not(.on):hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
+}
+
+/* 缩略图 toggle 打开态：强调色实底 + 反相字（同右栏分段控件选中态 D456） */
+.wps-dlg-head .wps-pres-hbtn.on {
+  background: var(--accent, #007aff);
+  color: var(--accent-ink, #fff);
+  font-weight: 600;
+  box-shadow: var(--mac-shadow-glow, 0 1px 4px transparent);
 }
 
 .wps-dlg-name {
@@ -373,7 +401,6 @@
 .wps-dlg-head .wps-pres-entry {
   position: static;
   opacity: 1;
-  margin-left: auto;
 }
 
 /* 「放映」切到的全屏档：盖满视口、藏标题栏。right/bottom 不能 auto：inset:0 四边归零 + 宽高 auto 才拉伸，auto 会收缩成内容大小 */
@@ -385,7 +412,37 @@
   border-radius: 0;
 }
 
-/* 加载浮层：居中胶囊，挂 body（不在 #app），放映就绪即移除 */
+/* macOS 窗口入场：缩放 + 淡入（点击打开不再硬邦邦地闪现） */
+@keyframes wps-dlg-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.wps-show.wps-dlg {
+  animation: wps-dlg-in var(--dur-2, 300ms) var(--mac-ease, ease);
+}
+
+@keyframes wps-cap-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* 加载胶囊延迟 220ms 才淡入：秒开的 deck 不让它一闪而过 */
+.wps-load {
+  animation: wps-cap-in 160ms var(--mac-ease, ease) 220ms both;
+}
 .wps-load {
   position: fixed;
   left: 50%;
@@ -407,6 +464,7 @@
 
 /* 打开放映失败兑底浮层：居中胶囊带可操作钮（挂 body，不在 #app） */
 .wps-fail {
+  animation: wps-cap-in 160ms var(--mac-ease, ease) both;
   position: fixed;
   left: 50%;
   top: 50%;
@@ -432,6 +490,11 @@
 .wps-fail-msg {
   flex: 1;
   min-width: 0;
+}
+
+.wps-fail .wps-pres-hbtn {
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .wps-full .wps-dlg-head {
