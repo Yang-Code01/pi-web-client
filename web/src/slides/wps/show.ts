@@ -255,9 +255,12 @@ const KEY_ACTIONS: [string[], (st: ShowState) => void][] = [
   [["w", "W", ","], (st) => st.veilToggle("white")],
 ];
 
-/** 放映浮窗或演讲者视图（挂 body、不在 root 内）里的点击/焦点都算「在内」。 */
+/** 放映浮窗或演讲者视图（挂 body、不在 root 内）里的点击/焦点都算「在内」；
+ *  右键菜单也挂 body，同样算在内，否则用菜单翻页/黑幕后键盘失灵。 */
 function inShowEl(root: HTMLElement, el: Element | null): boolean {
-  return el !== null && (root.contains(el) || el.closest(".wps-pres") !== null);
+  return (
+    el !== null && (root.contains(el) || el.closest(".wps-pres") !== null || el.closest(".wps-show-menu") !== null)
+  );
 }
 
 function keyAllowed(st: ShowState): boolean {

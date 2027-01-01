@@ -223,6 +223,13 @@ function splitLines(ctx: CanvasRenderingContext2D, deck: Deck, para: Para, maxW:
   return lines;
 }
 
+/** 段字号：行高与文本块总高都按段内最大字号，两处必须同口径，否则垂直锚定偏下/溢出。 */
+function paraSzPt(para: Para): number {
+  let szMax = 0;
+  for (const r of para.runs) szMax = Math.max(szMax, r.sz ?? 0);
+  return szMax || 18;
+}
+
 /** 段内逐 run 排词换行（px 坐标已就位）；先分行再逐行对齐，返回下一段顶部 y。 */
 function drawRuns(
   ctx: CanvasRenderingContext2D,
@@ -234,10 +241,7 @@ function drawRuns(
   ptPx: number,
   bulletW: number,
 ): number {
-  // 行高按段内最大字号算：只取第一个 run 的话，同段后面有更大字号时会与上下行重叠
-  let szMax = 0;
-  for (const r of para.runs) szMax = Math.max(szMax, r.sz ?? 0);
-  const szPt = szMax || 18;
+  const szPt = paraSzPt(para);
   const lineH = szPt * ptPx * 1.2;
   const ascent = szPt * ptPx * 0.8;
   const lines = splitLines(ctx, deck, para, maxW, ptPx);
@@ -338,7 +342,7 @@ function placeSpText(
     let total = 0;
     for (const p of shape.paras) {
       const n = splitLines(ctx, deck, p, maxW, ptPx).length;
-      total += n * (p.runs[0]?.sz ?? 18) * ptPx * 1.2;
+      total += n * paraSzPt(p) * ptPx * 1.2;
     }
     const bIns = (shape.body?.bIns ?? 45720) * k;
     ty = anchor === "ctr" ? Math.max(tIns, (H - total) / 2) : Math.max(tIns, H - total - bIns);
@@ -444,6 +448,8 @@ interface Aff {
 
 function flattenChild(c: Shape, a: Aff): Shape {
   const x = c.xfrm;
+  const mirX = a.sx < 0;
+  const mirY = a.sy < 0;
   // 镜像后 nx(v.x) 可能是右边：x/y 取两条映射边的 min
   const x1 = a.sx * x.x + a.tx;
   const x2 = a.sx * (x.x + x.w) + a.tx;
@@ -457,8 +463,11 @@ function flattenChild(c: Shape, a: Aff): Shape {
     h: Math.abs(a.sy) * x.h,
     // 组的镜像要 XOR 进子形状自己的 flip：否则翻转组里的箭头/三角/图片朝向不变。
     // 文字不受影响：drawSp 的文字层本来就不跟 flip 镜像（PPT/WPS 行为）
-    flipH: a.sx < 0 ? !x.flipH : x.flipH,
-    flipV: a.sy < 0 ? !x.flipV : x.flipV,
+    flipH: mirX ? !x.flipH : x.flipH,
+    flipV: mirY ? !x.flipV : x.flipV,
+    // 单轴镜像还要把旋转角取反：M·R(θ) = R(-θ)·M，否则翻转组里带旋转的子形状角度错。
+    // 双轴镜像（-I）与旋转可交换，不动；rot 可能未写
+    rot: x.rot === undefined || mirX === mirY ? x.rot : -x.rot,
     chX: undefined,
     chY: undefined,
     chW: undefined,
