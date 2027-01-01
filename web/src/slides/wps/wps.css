@@ -398,7 +398,8 @@
 }
 
 .wps-show-thumb {
-  width: 100%;
+  flex: 0 0 auto;
+  width: 104px;
   border: 1px solid #2c2e34;
   border-radius: 4px;
   background: #000;

@@ -246,14 +246,19 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   }
 }
 
-/** 缩略图栏：每页一张小画布，点哪页跳哪页（WPS 编辑视图左窗格的放映版）。 */
+/** 缩略图栏：每页一张小画布，点哪页跳哪页（WPS 编辑视图左窗格的放映版）。
+ *  CSS 尺寸按稿面宽高比显式写死 + flex-shrink 0：之前高度缺省吃位图尺寸、又被 flex 列压缩，稿面比例就坏了。 */
 function renderThumbs(host: HTMLElement, deck: Deck, cache: RenderCache, goto: (i: number) => void): void {
   const dpr = window.devicePixelRatio || 1;
+  const thW = 104;
+  const thH = Math.max(2, Math.round((thW * deck.cy) / deck.cx));
   deck.slides.forEach((_, i) => {
     const c = document.createElement("canvas");
     c.className = "wps-show-thumb";
-    c.width = Math.round(104 * dpr);
-    c.height = Math.round(59 * dpr);
+    c.style.width = `${thW}px`;
+    c.style.height = `${thH}px`;
+    c.width = Math.round(thW * dpr);
+    c.height = Math.round(thH * dpr);
     drawSlide(c.getContext("2d")!, deck, i, c.width, c.height, cache);
     c.addEventListener("click", () => goto(i));
     host.append(c);
