@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mainCheckout } from "../../tools/paths.mjs";
@@ -31,7 +32,17 @@ test("ensureRaster 转出 5 页", async (t) => {
     t.skip("样件不在");
     return;
   }
-  const pages = await ensureRaster(SAMPLE, fs.statSync(SAMPLE).mtimeMs);
-  assert.equal(pages.length, 5);
-  assert.ok(rasterPage(SAMPLE, fs.statSync(SAMPLE).mtimeMs, 3)?.endsWith("page_3.png"));
+  // 样件拷一份到全新临时路径再转：缓存按 (abs, mtime) 键，固定路径第二次起命中旧缓存，
+  // kwpsconvert 不再跑，转换参数/输出目录处理回归时用例仍会通过
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wps-raster-unit-"));
+  const copy = path.join(dir, path.basename(SAMPLE));
+  fs.copyFileSync(SAMPLE, copy);
+  const mtime = fs.statSync(copy).mtimeMs;
+  try {
+    const pages = await ensureRaster(copy, mtime);
+    assert.equal(pages.length, 5);
+    assert.ok(rasterPage(copy, mtime, 3)?.endsWith("page_3.png"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

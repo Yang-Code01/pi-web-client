@@ -236,50 +236,58 @@ function bgOf(doc: Document): Fill | undefined {
   return c ? { kind: "solid", color: c } : undefined;
 }
 
-/** 占位符文本字号继承（一阶段近似）：母版 txStyles / 版式 lstStyle 的 lvl1 defRPr sz。 */
+/** 占位符文本继承（一阶段近似）：母版 txStyles / 版式 lstStyle 的 lvl1 defRPr sz/color。 */
 function textSzBoxes(doc: Document, master: boolean): TextSz[] {
   const out: TextSz[] = [];
   const szOf = (el: Element | undefined): number => {
-    const v = el?.getElementsByTagNameNS(A, "defRPr")[0]?.getAttribute("sz");
+    const v = el?.getElementsByTagNameNS(A, "lvl1pPr")[0]?.getElementsByTagNameNS(A, "defRPr")[0]?.getAttribute("sz");
     return v ? Number(v) / 100 : 0;
+  };
+  const clrOf = (el: Element | undefined): Color | undefined => {
+    const d = el?.getElementsByTagNameNS(A, "lvl1pPr")[0]?.getElementsByTagNameNS(A, "defRPr")[0];
+    return d ? colorOf(d) : undefined;
   };
   if (master) {
     for (const style of Array.from(doc.getElementsByTagNameNS(P, "txStyles")[0]?.children ?? [])) {
       if (style.namespaceURI !== P) continue;
       out.push({
         type: style.localName.replace(/Style$/, ""),
-        sz: szOf(style.getElementsByTagNameNS(A, "lvl1pPr")[0]),
+        sz: szOf(style),
+        color: clrOf(style),
       });
     }
   } else {
     for (const sp of Array.from(doc.getElementsByTagNameNS(P, "sp"))) {
       const ph = sp.getElementsByTagNameNS(P, "ph")[0];
       if (!ph) continue;
+      const l1 = sp.getElementsByTagNameNS(A, "lstStyle")[0];
       out.push({
         // 版式里省略 type 的正文占位符记 body 族，与幻灯片侧同族匹配（记 obj 永远匹不到）
         type: ph.getAttribute("type") ?? "body",
         idx: ph.getAttribute("idx") ?? undefined,
-        sz: szOf(sp.getElementsByTagNameNS(A, "lstStyle")[0]?.getElementsByTagNameNS(A, "lvl1pPr")[0]),
+        sz: szOf(l1),
+        color: clrOf(l1),
       });
     }
   }
-  return out.filter((b) => b.sz > 0);
+  return out.filter((b) => b.sz > 0 || b.color !== undefined);
 }
 
 /** 占位符 type → 母版 txStyles 族名。 */
 const PH_FAM: Record<string, string> = { ctrTitle: "title", subTitle: "body" };
 
-function inheritTextSz(boxes: TextSz[], ph: Element): number | undefined {
+/** 占位符文本字号/字色继承。 */
+function inheritTextSz(boxes: TextSz[], ph: Element): TextSz | undefined {
   const type = ph.getAttribute("type");
   const idx = ph.getAttribute("idx") ?? "0";
   // 默认「标题和内容」版式的正文占位符只写 idx 不写 type：落 body 族
   const fam = type === null ? "body" : (PH_FAM[type] ?? type);
   // 先族内按 idx 匹配（版式里多个正文占位符 idx 不同字号不同），再族，最后 other
-  const hit =
+  return (
     boxes.find((b) => b.idx !== undefined && b.idx === idx && (b.type === type || b.type === fam)) ??
     boxes.find((b) => b.idx === undefined && (b.type === type || b.type === fam)) ??
-    boxes.find((b) => b.type === "other");
-  return hit?.sz;
+    boxes.find((b) => b.type === "other")
+  );
 }
 
 /** <a:alpha val="12000"> = 12%；没有就当不透明。 */
@@ -449,9 +457,11 @@ interface TextSz {
   type: string;
   idx?: string;
   sz: number;
+  /** txStyles/lstStyle defRPr 的默认字色：深色模板靠这里给白字，不继承就黑底黑字 */
+  color?: Color;
 }
 
-/** 占位符字号 + p:style fontRef 回填：不写 sz/font 的 run 拿继承值。 */
+/** 占位符字号/字色 + p:style fontRef 回填：不写 sz/color 的 run 拿继承值。 */
 function tunePhText(
   paras: Para[],
   ph: Element | undefined,
@@ -461,7 +471,10 @@ function tunePhText(
   const tsz = ph ? inheritTextSz(textSz, ph) : undefined;
   for (const p of paras) {
     for (const r of p.runs) {
-      if (tsz !== undefined) r.sz ??= tsz;
+      if (tsz !== undefined) {
+        if (tsz.sz > 0) r.sz ??= tsz.sz;
+        if (tsz.color !== undefined) r.color ??= tsz.color;
+      }
       if (ref.font !== undefined) r.font ??= ref.font;
       // fontRef 的子元素是颜色时回填默认字色：蓝底形状上的白字不再按黑色画
       if (ref.color !== undefined) r.color ??= ref.color;
@@ -670,6 +683,13 @@ function parseTheme(doc: Document): Theme {
   return { colors, majorFont: font("majorFont"), minorFont: font("minorFont") };
 }
 
+/** 主题部件：优先母版 rels 指到的（写死 theme1.xml 时多母版/部件编号不同的文件会取错），兜底 theme1。 */
+function resolveTheme(zip: Map<string, Uint8Array>, themePart: string | undefined): Theme {
+  const themePath = themePart && zip.has(themePart) ? themePart : "ppt/theme/theme1.xml";
+  if (!zip.has(themePath)) return { colors: new Map(), majorFont: "", minorFont: "" };
+  return parseTheme(xml(textOf(zip, themePath)));
+}
+
 /** 整包 → Deck。pptx 坏包会抛错。 */
 export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
   const zip = await readZip(buf);
@@ -679,6 +699,7 @@ export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
   const cx = Number(sldSz?.getAttribute("cx") ?? 9144000);
   const cy = Number(sldSz?.getAttribute("cy") ?? 6858000);
   const slides: Slide[] = [];
+  let themePart: string | undefined;
   for (const sldId of Array.from(pres.getElementsByTagNameNS(P, "sldId"))) {
     const part = presRels.get(sldId.getAttributeNS(R, "id") ?? "");
     if (!part) continue;
@@ -701,11 +722,12 @@ export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
         boxes.push(...phBoxesOfDoc(mdoc));
         textSz.push(...textSzBoxes(mdoc, true));
         bgFallback ??= bgOf(mdoc);
+        // 主题跟母版 rels 走：写死 theme1.xml 时多母版/部件编号不同的文件会取错主题色与字体
+        themePart ??= partByType(zip, master, "theme");
       }
     }
     slides.push(parseSlide(doc, relsOf(zip, part), zip, boxes, textSz, bgFallback));
   }
-  let theme: Theme = { colors: new Map(), majorFont: "", minorFont: "" };
-  if (zip.has("ppt/theme/theme1.xml")) theme = parseTheme(xml(textOf(zip, "ppt/theme/theme1.xml")));
+  const theme = resolveTheme(zip, themePart);
   return { cx, cy, slides, theme };
 }

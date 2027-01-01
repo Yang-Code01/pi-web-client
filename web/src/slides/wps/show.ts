@@ -271,10 +271,12 @@ function keyAllowed(st: ShowState): boolean {
 
 function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   if (st.closed) return;
-  // 关菜单优先于 keyAllowed：焦点移到应用里时 Esc 也应能关掉右键菜单
+  // 关菜单优先于 keyAllowed：焦点移到应用里时 Esc 也应能关掉右键菜单；
+  // stopPropagation 同下面裸 Esc 的理由：不拦截会把同一次 Esc 继续传给应用其他 Esc 处理器（连带关下层弹窗）
   if (!st.menu.hidden && ev.key === "Escape") {
     st.menu.hidden = true;
     ev.preventDefault();
+    ev.stopPropagation();
     return;
   }
   if (!keyAllowed(st)) return;
