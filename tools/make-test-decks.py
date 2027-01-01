@@ -86,6 +86,9 @@ def tbl_shape(sid, x, y, colws, rows):
         for (cw_span, fill, paras) in cells:
             tcs += (f'<a:tc gridSpan="{cw_span}"><a:txBody><a:bodyPr/><a:lstStyle/>{paras}</a:txBody>'
                     f'<a:tcPr>{fill}</a:tcPr></a:tc>')
+            if cw_span > 1:
+                # OOXML：gridSpan 格后必须跟 hMerge 占位格，否则列数与 tblGrid 不符
+                tcs += '<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/></a:txBody><a:tcPr/></a:tc>'
         trs += f'<a:tr h="{h}">{tcs}</a:tr>'
     return (f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{sid}" name="tbl{sid}"/>'
             '<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>'
@@ -166,7 +169,7 @@ if __name__ == '__main__':
         + '</p:grpSp>',
         sp(5, 'g', I, int(5*I), 10*I, int(1.2*I), para('组内两椭圆按 chOff/chExt 放大 2 倍应等比', 1600, algn='ctr'), fill='<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="2563EB"/></a:gs><a:gs pos="100000"><a:srgbClr val="7C3AED"/></a:gs></a:gsLst><a:lin ang="5400000"/></a:gradFill>'),
     ], bg='<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="0F172A"/></a:gs><a:gs pos="100000"><a:srgbClr val="1E293B"/></a:gs></a:gsLst><a:lin ang="5400000"/></a:gradFill>')
-    deck(os.path.join(OUT, 'wps-t169.pptx'), int(12.19*I/1.0*1) if False else 12192000, 6858000, [s1, s2, s3, s4, s5], image=(3, img))
+    deck(os.path.join(OUT, 'wps-t169.pptx'), 12192000, 6858000, [s1, s2, s3, s4, s5], image=(3, img))
     # ---- 4:3 ----
     t1 = slide([sp(2, 't', I, I, 8*I, int(1.4*I), para('4:3 稿面', 3600, 1, '1F2937', algn='ctr'))])
     t2 = slide([

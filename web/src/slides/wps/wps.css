@@ -358,6 +358,16 @@
   display: none;
 }
 
+/* 全屏档只藏标题栏，缩放手柄也得藏：一拖就写内联宽高把全屏缩成异常尺寸 */
+.wps-full .wps-dlg-resize {
+  display: none;
+}
+
+/* 挂载主动 focus 的焦点环不要（键鼠都能用，环只脏画面） */
+.wps-dlg:focus {
+  outline: none;
+}
+
 /* 右下角缩放手柄（dragFloat size 档） */
 .wps-dlg-resize {
   position: absolute;

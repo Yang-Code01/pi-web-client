@@ -15,22 +15,14 @@ export interface RenderCache {
   images: Map<Uint8Array, ImageBitmap>;
 }
 
+/** schemeClr → 主题色槽别名（clrMap 默认映射同义），查表不嵌套三元。 */
+const SCHEME_ALIAS: Record<string, string> = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
+
 export function resolveColor(c: Color | undefined, deck: Deck, fallback = "000000"): string {
   if (!c) return fallback;
   if (c.rgb) return c.rgb;
   if (c.scheme) {
-    // clrMap 不读：tx1/bg1/tx2/bg2 固定映射到 dk1/lt1/dk2/lt2（PPT/WPS 默认映射同义），查不到才回落。
-    const key =
-      c.scheme === "tx1"
-        ? "dk1"
-        : c.scheme === "bg1"
-          ? "lt1"
-          : c.scheme === "tx2"
-            ? "dk2"
-            : c.scheme === "bg2"
-              ? "lt2"
-              : c.scheme;
-    const hit = deck.theme.colors.get(key);
+    const hit = deck.theme.colors.get(SCHEME_ALIAS[c.scheme] ?? c.scheme);
     if (hit?.rgb) return hit.rgb;
   }
   return fallback;

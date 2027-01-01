@@ -122,32 +122,72 @@ function xml(text: string): Document {
   return new DOMParser().parseFromString(text, "application/xml");
 }
 
-/** rels 部件 → rId → 解析后的绝对 part 名。 */
-function relsOf(zip: Map<string, Uint8Array>, part: string): Map<string, string> {
+function resolvePart(dir: string, target: string): string {
+  if (target.startsWith("/")) return target.slice(1); // OPC 包内绝对路径
+  const segs = (dir + target).split("/");
+  const stack: string[] = [];
+  for (const s of segs) {
+    if (!s || s === ".") continue;
+    if (s === "..") stack.pop();
+    else stack.push(s);
+  }
+  return stack.join("/");
+}
+
+/** rels 部件 → {id, type, target}；relsOf 与版式/母版查找共用。 */
+function relsTyped(zip: Map<string, Uint8Array>, part: string): { id: string; type: string; target: string }[] {
   const dir = part.slice(0, part.lastIndexOf("/") + 1);
-  const out = new Map<string, string>();
-  const doc = xml(textOf(zip, dir + "_rels/" + part.slice(part.lastIndexOf("/") + 1) + ".rels"));
+  const name = part.slice(part.lastIndexOf("/") + 1);
+  const doc = xml(textOf(zip, dir + "_rels/" + name + ".rels"));
+  const out: { id: string; type: string; target: string }[] = [];
   for (const rel of Array.from(doc.getElementsByTagName("Relationship"))) {
-    let target = rel.getAttribute("Target") ?? "";
-    if (rel.getAttribute("TargetMode") !== "External") {
-      if (target.startsWith("/")) {
-        // OPC 允许包内绝对路径：不能再拼当前部件目录
-        target = target.slice(1);
-      } else {
-        // 去掉 ../ 前缀，按 part 目录解析
-        const segs = (dir + target).split("/");
-        const stack: string[] = [];
-        for (const s of segs) {
-          if (!s || s === ".") continue;
-          if (s === "..") stack.pop();
-          else stack.push(s);
-        }
-        target = stack.join("/");
-      }
-    }
-    out.set(rel.getAttribute("Id") ?? "", target);
+    if (rel.getAttribute("TargetMode") === "External") continue;
+    out.push({
+      id: rel.getAttribute("Id") ?? "",
+      type: rel.getAttribute("Type") ?? "",
+      target: resolvePart(dir, rel.getAttribute("Target") ?? ""),
+    });
   }
   return out;
+}
+
+function partByType(zip: Map<string, Uint8Array>, part: string, typeEnd: string): string | undefined {
+  return relsTyped(zip, part).find((r) => r.type.endsWith(typeEnd))?.target;
+}
+
+/** rels 部件 → rId → 解析后的绝对 part 名。 */
+function relsOf(zip: Map<string, Uint8Array>, part: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of relsTyped(zip, part)) out.set(r.id, r.target);
+  return out;
+}
+
+/** 占位符几何继承：slide 里的占位符常常不自带 a:xfrm（默认版式的标题/正文就是），
+ *  不继承版式/母版就得到 0×0 框，文字被钳成竖排堆角落。 */
+interface PhBox {
+  type: string;
+  idx: string;
+  x: Xfrm;
+}
+
+function phBoxesOfDoc(doc: Document): PhBox[] {
+  const out: PhBox[] = [];
+  for (const sp of Array.from(doc.getElementsByTagNameNS(P, "sp"))) {
+    const ph = sp.getElementsByTagNameNS(P, "ph")[0];
+    if (!ph) continue;
+    const spPr = Array.from(sp.children).find((el) => el.localName === "spPr") ?? null;
+    if (!spPr?.getElementsByTagNameNS(A, "xfrm").length) continue;
+    out.push({ type: ph.getAttribute("type") ?? "obj", idx: ph.getAttribute("idx") ?? "0", x: xfrmOf(spPr) });
+  }
+  return out;
+}
+
+function inheritPh(boxes: PhBox[], ph: Element): Xfrm | undefined {
+  const type = ph.getAttribute("type") ?? "obj";
+  const idx = ph.getAttribute("idx");
+  const hit =
+    boxes.find((b) => b.type === type && (idx === null || b.idx === idx)) ?? boxes.find((b) => b.type === type);
+  return hit?.x;
 }
 
 function colorOf(el: Element | null): Color | undefined {
@@ -317,15 +357,17 @@ function adjOf(geom: Element | undefined): Record<string, number> {
   return adj;
 }
 
-function parseSp(child: Element): Shape {
+function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined): Shape {
   const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
   const geom = spPr?.getElementsByTagNameNS(A, "prstGeom")[0];
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  const ph = child.getElementsByTagNameNS(P, "ph")[0];
+  const hasXf = Boolean(spPr?.getElementsByTagNameNS(A, "xfrm").length);
   return {
     kind: "sp",
     id: Number(idEl?.getAttribute("id") ?? 0),
     name: idEl?.getAttribute("name") ?? "",
-    xfrm: xfrmOf(spPr),
+    xfrm: hasXf || !ph ? xfrmOf(spPr) : (inherit(ph) ?? xfrmOf(spPr)),
     prst: geom?.getAttribute("prst") ?? "rect",
     adj: adjOf(geom),
     fill: fillOf(spPr),
@@ -403,12 +445,13 @@ function transitionOf(doc: Document): Slide["transition"] {
   return undefined;
 }
 
-function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, Uint8Array>): Slide {
+function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, Uint8Array>, boxes: PhBox[]): Slide {
   const shapes: Shape[] = [];
   const tree = doc.getElementsByTagNameNS(P, "spTree")[0];
+  const inherit = (ph: Element) => inheritPh(boxes, ph);
   const collect = (node: Element, into: Shape[]) => {
     for (const child of Array.from(node.children)) {
-      if (child.localName === "sp") into.push(parseSp(child));
+      if (child.localName === "sp") into.push(parseSp(child, inherit));
       else if (child.localName === "pic") into.push(parsePic(child, rels, zip));
       else if (child.localName === "grpSp") {
         const g = parseGrp(child, collect);
@@ -457,7 +500,15 @@ export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
     const part = presRels.get(sldId.getAttributeNS(R, "id") ?? "");
     if (!part) continue;
     const doc = xml(textOf(zip, part));
-    slides.push(parseSlide(doc, relsOf(zip, part), zip));
+    // 占位符几何继承链：版式优先，母版兑底
+    const boxes: PhBox[] = [];
+    const layout = partByType(zip, part, "slideLayout");
+    if (layout) {
+      boxes.push(...phBoxesOfDoc(xml(textOf(zip, layout))));
+      const master = partByType(zip, layout, "slideMaster");
+      if (master) boxes.push(...phBoxesOfDoc(xml(textOf(zip, master))));
+    }
+    slides.push(parseSlide(doc, relsOf(zip, part), zip, boxes));
   }
   let theme: Theme = { colors: new Map(), majorFont: "", minorFont: "" };
   if (zip.has("ppt/theme/theme1.xml")) theme = parseTheme(xml(textOf(zip, "ppt/theme/theme1.xml")));

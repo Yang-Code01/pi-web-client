@@ -80,17 +80,23 @@ interface ShowState {
 export const fmtClock = (s: number) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
+/** 倒计时浮层：点一下取消、重复点替换（之前一旦打开取消不了、重复点会叠多个）。 */
+let countOv: HTMLElement | null = null;
 function countdownShow(st: ShowState): void {
+  countOv?.remove();
   const ov = document.createElement("div");
   ov.className = "wps-count";
+  ov.title = tr("点击取消");
+  ov.addEventListener("click", () => ov.remove());
   let left = 5 * 60;
   const tick = () => {
     ov.textContent = fmtClock(left);
-    if (left > 0 && st.root.contains(ov)) {
+    if (left > 0 && ov.isConnected) {
       left--;
       setTimeout(tick, 1000);
     }
   };
+  countOv = ov;
   st.root.append(ov);
   tick();
 }
@@ -179,7 +185,10 @@ function buildRow(
     row.append(ar);
     row.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      row.querySelectorAll(".wps-menu-sub").forEach((n) => n.remove());
+      row
+        .closest(".wps-show-menu")
+        ?.querySelectorAll(".wps-menu-sub")
+        .forEach((n) => n.remove());
       const sub = openSub(it.submenu!());
       row.append(sub);
       placeSub(sub, row);
@@ -241,11 +250,15 @@ const KEY_ACTIONS: [string[], (st: ShowState) => void][] = [
   [["w", "W", ","], (st) => st.veilToggle("white")],
 ];
 
-/** dialog 浮窗非模态：焦点或最近一次点击在浮窗外时，按键归应用，放映不吞。 */
+/** 放映浮窗或演讲者视图（挂 body、不在 root 内）里的点击/焦点都算「在内」。 */
+function inShowEl(root: HTMLElement, el: Element | null): boolean {
+  return el !== null && (root.contains(el) || el.closest(".wps-pres") !== null);
+}
+
 function keyAllowed(st: ShowState): boolean {
   if (!st.dialog) return true;
   const ae = document.activeElement;
-  return (ae !== null && st.root.contains(ae)) || st.pointerIn();
+  return inShowEl(st.root, ae instanceof Element ? ae : null) || st.pointerIn();
 }
 
 function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
@@ -421,12 +434,19 @@ function startThumbHighlight(st: ShowState, thumbs: HTMLElement, root: HTMLEleme
   }, 300);
 }
 
+/** 非模态浮窗：不主动拿焦点，keyAllowed 会判「在外」而按键全无效。 */
+function focusShow(root: HTMLElement): void {
+  root.tabIndex = -1;
+  root.focus();
+}
+
 export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
   const dialogMode = opts.mode !== "fullscreen";
   const dom = buildShowDom(dialogMode, opts.name ?? tr("演示文稿"));
   const root = dom.root;
   const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, thumbs } = dom;
   document.body.append(root);
+  if (dialogMode) focusShow(root);
   let wheelAt = 0;
   const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit, dialogMode);
   const centerDialog = dialogMode ? wireDialogChrome(root, () => st.fit()) : () => undefined;
@@ -519,7 +539,7 @@ function createState(
   const animBox: { id: number | null } = { id: null };
   let pointerIn = false;
   const onDocDown = (ev: MouseEvent) => {
-    pointerIn = root.contains(ev.target as Node);
+    pointerIn = ev.target instanceof Element && inShowEl(root, ev.target);
   };
   document.addEventListener("mousedown", onDocDown, true);
   const st: ShowState = {

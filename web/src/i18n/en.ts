@@ -30,6 +30,7 @@ export const en: Dict = {
   "放大幻灯片(U)": "Zoom (U)",
   "演讲备注(N)": "Speaker Notes (N)",
   倒计时: "Countdown",
+  点击取消: "Click to dismiss",
   "幻灯片放映帮助(H)": "Slide Show Help (H)",
   "结束放映(E)": "End Show (E)",
   "下一页：→ / ↓ / 空格 / PageDown / 单击": "Next: → / ↓ / Space / PageDown / click",

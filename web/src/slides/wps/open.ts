@@ -80,11 +80,13 @@ async function openShow(
   const cache: RenderCache = { images: new Map() };
   await primeImages(cache, deck);
   let presenter: PresenterHandle | null = null;
+  let self: ShowHandle | null = null;
   const handle = openWpsShow(
     deck,
     cache,
     () => {
-      activeShows.delete(key);
+      // 过期请求自杀时不能顺手删掉同 key 新放映的登记（否则之后开别的文件关不掉它）
+      if (self !== null && activeShows.get(key) === self) activeShows.delete(key);
       presenter?.destroy();
       presenter = null;
       onExit();
@@ -99,6 +101,7 @@ async function openShow(
       },
     },
   );
+  self = handle;
   if (token !== openGen) {
     handle.close(); // 更新的一次打开请求已接管，这份即退
     return handle;

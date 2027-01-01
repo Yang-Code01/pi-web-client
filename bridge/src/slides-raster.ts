@@ -129,7 +129,11 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
         }
         resolve(pages);
       } else {
-        fs.rmSync(dir, { recursive: true, force: true });
+        try {
+          fs.rmSync(dir, { recursive: true, force: true });
+        } catch {
+          /* Windows 占用（杀软扫描/句柄未释放）删不掉就留着；无 marker 下次会重转 */
+        }
         reject(new RasterError("wps_convert", `exit ${code} ${err.trim()}`));
       }
     });
