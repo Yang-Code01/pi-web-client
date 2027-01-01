@@ -5,6 +5,11 @@
  * 换算留给排版层，避免解析层丢精度。
  */
 
+/** CSS 色值白名单：6/8 位十六进制；其余值（url() / ; / 引号等注入形态与畸形值）一律视为无效。 */
+export function isHexColor(v: string | undefined): v is string {
+  return !!v && /^(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v);
+}
+
 /** 主题/方案色引用（渲染期解析成 hex；与 slides/wps 的 Color 同形但独立，word 不依赖 slides）。 */
 export interface WordColor {
   rgb?: string;

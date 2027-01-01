@@ -5,6 +5,7 @@
  */
 import { readZip, textOf } from "../slides/wps/zip.ts";
 import { DEFAULT_SECTION } from "./layout.ts";
+import { isHexColor } from "./model.ts";
 import type {
   WordBlock,
   WordCell,
@@ -143,9 +144,9 @@ function pBdrBottomOf(el: Element | null): string | undefined {
   if (!pb) return undefined;
   const val = attr(pb, W, "val");
   if (!val || val === "none" || val === "nil") return undefined;
-  // "auto" 是占位色值，拼 "#auto" 非法 CSS 会让底边框消失；回退黑
   const color = attr(pb, W, "color");
-  return color && color !== "auto" ? color : "000000";
+  // 只放行 6/8 位 hex；auto / 畸形值（url() 等注入形态）回退黑
+  return isHexColor(color) ? color : "000000";
 }
 
 function pPrOf(el: Element | null): PPr {
@@ -240,6 +241,17 @@ function inlineImageOf(
   return { blob, cxEmu: extentEmu(inline, "cx"), cyEmu: extentEmu(inline, "cy") };
 }
 
+/** 容器内容节点：剥 w:sdt 内容控件（目录/封面等）递归一层；嵌套同路。 */
+function contentChildren(el: Element): Element[] {
+  const out: Element[] = [];
+  for (const c of Array.from(el.children)) {
+    if (c.localName === "sdt") {
+      for (const inner of children(c, W, "sdtContent")) out.push(...contentChildren(inner));
+    } else out.push(c);
+  }
+  return out;
+}
+
 /** 段内分页符（w:br type=page/column）把段落拆成多段：后段带 pageBreakBefore；
  *  sectBreak 只留在末段。无标记时原样返回单段。 */
 function splitPageBreaks(para: WordPara): WordPara[] {
@@ -294,7 +306,7 @@ function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Ar
     if (w !== undefined) out.widthTwip = w;
     out.fill = colorOf(child(tcPr, W, "shd"), "fill");
   }
-  for (const c of Array.from(tc.children)) {
+  for (const c of contentChildren(tc)) {
     if (c.localName === "p") out.paras.push(...splitPageBreaks(paraOf(c, rels, zip)));
   }
   return out;
@@ -308,9 +320,9 @@ function tblBordersOf(tblPr: Element | null): WordTable["borders"] {
   for (const side of ["top", "left", "bottom", "right", "insideH", "insideV"] as const) {
     const b = child(borders, W, side);
     const val = attr(b, W, "val");
-    // "auto" 是占位色值，拼 "#auto" 非法 CSS 会让边框消失；回退黑
+    // 只放行 6/8 位 hex；auto / 畸形值（url() 等注入形态）回退黑
     const color = attr(b, W, "color");
-    if (b && val && val !== "none" && val !== "nil") out[side] = color && color !== "auto" ? color : "000000";
+    if (b && val && val !== "none" && val !== "nil") out[side] = isHexColor(color) ? color : "000000";
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -448,7 +460,7 @@ export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
   const { styles, defaults } = stylesOf(zip.has("word/styles.xml") ? xml(textOf(zip, "word/styles.xml")) : doc);
   const blocks: WordBlock[] = [];
   const sections: WordSection[] = [];
-  for (const c of Array.from(body.children)) {
+  for (const c of contentChildren(body)) {
     if (c.localName === "p") {
       const paras = splitPageBreaks(paraOf(c, rels, zip));
       for (const para of paras) {

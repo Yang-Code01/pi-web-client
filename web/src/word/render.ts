@@ -12,6 +12,7 @@ import {
   type WordPage,
 } from "./layout.ts";
 import type { WordColor, WordDoc } from "./model.ts";
+import { isHexColor } from "./model.ts";
 import { createEl as el } from "../chat.ts";
 
 const PX_PER_PT = 96 / 72;
@@ -70,8 +71,10 @@ export function makeMeasurer(): Measurer {
 
 function resolveColor(c: WordColor | undefined, doc: WordDoc): string {
   if (!c) return "#000000";
-  if (c.rgb) return "#" + c.rgb;
-  if (c.scheme) return "#" + (doc.themeColors.get(c.scheme) ?? "000000");
+  // 色值只放行 6/8 位 hex（url() 等注入形态与畸形值丢弃）；主题色值同样校验
+  const scheme = c.scheme ? doc.themeColors.get(c.scheme) : undefined;
+  if (isHexColor(c.rgb)) return `#${c.rgb}`;
+  if (isHexColor(scheme)) return `#${scheme}`;
   return "#000000";
 }
 
@@ -208,6 +211,7 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
         const last = block.lines[block.lines.length - 1];
         if (block.border && last) {
           const b = el("div", "word-pbdr");
+          // block.border 在 parse 层（pBdrBottomOf）已校验为 hex，这里直接拼安全
           b.style.cssText = `position:absolute;left:${page.leftPx}px;top:${last.yPx + last.heightPx + 4}px;width:${page.rightPx - page.leftPx}px;height:1px;background:#${block.border};`;
           pd.append(b);
         }
