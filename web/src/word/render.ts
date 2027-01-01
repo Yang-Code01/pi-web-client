@@ -75,8 +75,13 @@ function resolveColor(c: WordColor | undefined, doc: WordDoc): string {
   return "#000000";
 }
 
+/** 安全 CSS 标识符（字母开头、字母/数字/连字符）；其余（CJK 字体名、带空格字体）必须加引号，
+ *  否则整条 font 简写非法、浏览器静默忽略沿用旧字体。 */
+const SAFE_FONT = /^[A-Za-z][A-Za-z0-9-]*$/;
+
 function fontCss(style: RunStyle): string {
-  return `${style.bold ? "bold " : ""}${style.italic ? "italic " : ""}${style.sizePt * PX_PER_PT}px ${style.family}`;
+  const fam = SAFE_FONT.test(style.family) ? style.family : JSON.stringify(style.family);
+  return `${style.bold ? "bold " : ""}${style.italic ? "italic " : ""}${style.sizePt * PX_PER_PT}px ${fam}`;
 }
 
 /** w:highlight 的值是 ST_Highlight 色名（yellow 等），不是 CSS 色值："#" + 色名是非法 CSS、

@@ -9,8 +9,6 @@
 export interface WordColor {
   rgb?: string;
   scheme?: string;
-  /** 主题色引用（a:themeColor 的简写场景少，先留 scheme 覆盖）。 */
-  theme?: string;
 }
 
 export interface WordRun {

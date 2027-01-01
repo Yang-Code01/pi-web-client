@@ -174,6 +174,8 @@ interface LineBreak {
   frags: PlacedFrag[];
   widthPx: number;
   naturalH: number;
+  /** 手动换行（w:br）结束的行：justify 不拉伸该行。 */
+  br?: boolean;
 }
 
 /** 制表位宽：推到下一个 0.5" 刻度；curW 恰在刻度上（含行首 0）时推满一格，不是 0。 */
@@ -191,7 +193,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
   let curNatural = 0;
   const flush = (force = false) => {
     // force 给 w:br：frags 空也出行（连续/收尾软回车在 Word 里是空行）
-    if (frags.length || force) lines.push({ frags, widthPx: curW, naturalH: curNatural });
+    if (frags.length || force) lines.push({ frags, widthPx: curW, naturalH: curNatural, br: force });
     frags = [];
     curToks = [];
     curW = 0;
@@ -281,11 +283,30 @@ function styleChainOf(doc: WordDoc, styleId: string | undefined): string[] {
   return ids;
 }
 
-/** 样式链覆盖：浅拷贝后按非 undefined 覆盖（run 链与 pPr 链共用）。 */
+/** 样式链覆盖：浅拷贝后按非 undefined 覆盖；plain 对象值（spacing/indent/pBdr 等）
+ *  按属性合并（Word 按属性继承），色对象（rgb/scheme 互斥）保持整词覆盖。 */
 function mergeDefined<T extends object>(base: T, over: T): T {
   const out: T = { ...base };
-  for (const [k, v] of Object.entries(over)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+  for (const [k, v] of Object.entries(over)) {
+    if (v === undefined) continue;
+    (out as Record<string, unknown>)[k] = mergeValue((out as Record<string, unknown>)[k], v);
+  }
   return out;
+}
+
+function mergeValue(prev: unknown, over: unknown): unknown {
+  if (isPlainObj(prev) && isPlainObj(over) && !isColorLike(prev) && !isColorLike(over)) {
+    return { ...prev, ...over };
+  }
+  return over;
+}
+
+function isPlainObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isColorLike(v: Record<string, unknown>): boolean {
+  return "rgb" in v || "scheme" in v;
 }
 
 function resolvedParaProps(doc: WordDoc, para: WordPara): WordParaProps {
@@ -421,8 +442,10 @@ function fragsInk(measurer: Measurer, frags: PlacedFrag[]): number {
 }
 
 /** justify：非末行拉满版心宽，末行保持左对齐（Word 行为）。 */
-function applyJustifyAlign(lines: PlacedLine[], contentW: number): void {
+/** justify：非末行拉满版心宽，末行保持左对齐（Word 行为）；手动换行（w:br）结束的行 Word 不拉伸。 */
+function applyJustifyAlign(lines: PlacedLine[], contentW: number, brEnded: boolean[]): void {
   for (let i = 0; i < lines.length - 1; i++) {
+    if (brEnded[i]) continue;
     lines[i].widthPx = contentW;
     lines[i].align = "justify";
   }
@@ -493,7 +516,12 @@ function layoutParagraph(
     y += h;
   }
   y += pxTwip(sp?.after);
-  if (props.align === "justify") applyJustifyAlign(lines, ind.contentW);
+  if (props.align === "justify")
+    applyJustifyAlign(
+      lines,
+      ind.contentW,
+      breaks.map((lb) => !!lb.br),
+    );
   return { lines, heightPx: y - originY, border: props.border?.bottom };
 }
 
@@ -540,6 +568,7 @@ function layoutTable(
   contentW: number,
   originX: number,
   originY: number,
+  counters: Map<string, number>,
 ): { table: PlacedTable; heightPx: number } {
   const n = Math.max(1, table.colWidthsTwip.length || Math.max(...table.rows.map((r) => r.length), 1));
   let colW = table.colWidthsTwip.map((t) => pxTwip(t));
@@ -561,7 +590,9 @@ function layoutTable(
       const cellLines: PlacedLine[] = [];
       let cellH = 0;
       for (const cp of cell.paras) {
-        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH, undefined, true);
+        // 单元格内的编号/项目符号标签与正文段同路（counters 与正文共享）
+        const label = listLabelOf(doc, counters, resolvedParaProps(doc, cp).num);
+        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH, label, true);
         cellLines.push(...laid.lines);
         cellH += laid.heightPx;
       }
@@ -625,7 +656,7 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
       }
     } else {
       const g = sectionGeom(page.section);
-      const laid = layoutTable(measurer, doc, block.table, g.right - g.left, g.left, y);
+      const laid = layoutTable(measurer, doc, block.table, g.right - g.left, g.left, y, counters);
       // 逐行分页：装不下整行推新页（表格拆成多个 block，渲染器各页各画一段）；
       // 旧实现整表一推，高过一页的长表会溢出版心底边。
       let cur: Extract<PlacedBlock, { kind: "table" }> | null = null;

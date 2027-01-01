@@ -197,7 +197,9 @@ function runOf(r: Element, rels: Map<string, string>, zip: Map<string, Uint8Arra
     if (c.localName === "t" && c.namespaceURI === W) {
       out.t += c.textContent ?? "";
     } else if (c.localName === "br" || c.localName === "cr") {
-      out.t += "\n";
+      // page/column break：段内分页符，标 \x0c 由 splitPageBreaks 拆段（pageBreakBefore）；cr 恒为软回车
+      const t = attr(c, W, "type");
+      out.t += t === "page" || t === "column" ? "\x0c" : "\n";
     } else if (c.localName === "tab") {
       out.t += "\t";
     } else if (c.localName === "drawing") {
@@ -239,6 +241,30 @@ function inlineImageOf(
   return { blob, cxEmu: extentEmu(inline, "cx"), cyEmu: extentEmu(inline, "cy") };
 }
 
+/** 段内分页符（w:br type=page/column）把段落拆成多段：后段带 pageBreakBefore；
+ *  sectBreak 只留在末段。无标记时原样返回单段。 */
+function splitPageBreaks(para: WordPara): WordPara[] {
+  if (!para.runs.some((r) => r.t.includes("\x0c"))) return [para];
+  const out: WordPara[] = [];
+  let cur: WordPara = { ...para, runs: [], sectBreak: undefined };
+  for (const run of para.runs) {
+    if (!run.t.includes("\x0c")) {
+      cur.runs.push(run);
+      continue;
+    }
+    const parts = run.t.split("\x0c");
+    parts.forEach((p, i) => {
+      if (i > 0) {
+        out.push(cur);
+        cur = { ...para, runs: [], sectBreak: undefined, pageBreakBefore: true };
+      }
+      if (p) cur.runs.push({ ...run, t: p });
+    });
+  }
+  out.push({ ...cur, sectBreak: para.sectBreak });
+  return out;
+}
+
 function paraOf(p: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordPara {
   const pPr = pPrOf(child(p, W, "pPr"));
   const runs: WordRun[] = [];
@@ -270,7 +296,7 @@ function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Ar
     out.fill = colorOf(child(tcPr, W, "shd"), "fill");
   }
   for (const c of Array.from(tc.children)) {
-    if (c.localName === "p") out.paras.push(paraOf(c, rels, zip));
+    if (c.localName === "p") out.paras.push(...splitPageBreaks(paraOf(c, rels, zip)));
   }
   return out;
 }
@@ -425,9 +451,11 @@ export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
   const sections: WordSection[] = [];
   for (const c of Array.from(body.children)) {
     if (c.localName === "p") {
-      const para = paraOf(c, rels, zip);
-      blocks.push({ kind: "para", para });
-      if (para.sectBreak) sections.push(para.sectBreak);
+      const paras = splitPageBreaks(paraOf(c, rels, zip));
+      for (const para of paras) {
+        blocks.push({ kind: "para", para });
+        if (para.sectBreak) sections.push(para.sectBreak);
+      }
     } else if (c.localName === "tbl") {
       blocks.push({ kind: "table", table: tableOf(c, rels, zip, styles) });
     }
