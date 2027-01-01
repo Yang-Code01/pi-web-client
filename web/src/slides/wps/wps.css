@@ -312,8 +312,8 @@
   inset: auto;
   width: min(920px, 64vw);
   height: min(600px, 66vh);
-  background: #101114;
-  border: 1px solid #2c2e34;
+  background: var(--panel, #101114);
+  border: 1px solid var(--line, #2c2e34);
   border-radius: 10px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
   z-index: 3950;
@@ -325,10 +325,19 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: #17181c;
-  border-bottom: 1px solid #2c2e34;
-  color: #e8e8ea;
+  background: var(--panel-2, #17181c);
+  border-bottom: 1px solid var(--line, #2c2e34);
+  color: var(--text, #e8e8ea);
   font-size: 12px;
+}
+
+/* 标题栏按钮跟随主题（演讲者视图头那组按钮自管深色，不波及） */
+.wps-dlg-head .wps-pres-hbtn {
+  color: var(--dim, #b9bcc4);
+}
+
+.wps-dlg-head .wps-pres-hbtn:hover {
+  color: var(--text, #fff);
 }
 
 .wps-dlg-name {
@@ -464,19 +473,19 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: rgba(10, 12, 16, 0.92);
-  border-right: 1px solid #2c2e34;
+  background: var(--sunken, rgba(10, 12, 16, 0.92));
+  border-right: 1px solid var(--line, #2c2e34);
 }
 
 .wps-show-thumb {
   flex: 0 0 auto;
   width: 104px;
-  border: 1px solid #2c2e34;
+  border: 1px solid var(--line, #2c2e34);
   border-radius: 4px;
   background: #000;
   cursor: pointer;
 }
 
 .wps-show-thumb.cur {
-  border-color: #4c8dff;
+  border-color: var(--accent, #4c8dff);
 }
