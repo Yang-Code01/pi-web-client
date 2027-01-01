@@ -17,9 +17,9 @@ const pxEmu = (emu: number): number => emu * PX_PER_EMU;
 const pxPt = (pt: number): number => (pt * 96) / 72;
 const TAB_PX = pxPt(36); // 默认制表位 0.5"
 const CELL_PAD = pxTwip(108); // Word 默认单元格左右边距
-// 单元格上下内边距：源文档行高==字高时（如 WPS COM 转换件 line=240/after=0、tblCellMar 上下 0），
-// 上下边框会贴字/切字；补一点上下留白让文字不贴不切边框（对齐 WPS 观感）。
-const CELL_PAD_V = 3;
+// 单元格上下内边距：WPS 单元格 tblCellMar 上下为 0，行高=纯行距（单行 25px@96，实测对照见
+// evidence/calibration.md）。留 1px 只防边框压字；防切字的主力是行高墨迹下限（CELL_LEADING）。
+const CELL_PAD_V = 1;
 // 行高下限的额外留白：行高取 max(计算行高, 字形墨迹 + 此值)，保证字形站得住不切边框/相邻行。
 const CELL_LEADING = 4;
 
