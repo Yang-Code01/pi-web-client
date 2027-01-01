@@ -14,6 +14,17 @@ import path from "node:path";
 const TMP_ROOT = path.join(os.tmpdir(), "pi-wps-raster");
 const TIMEOUT_MS = 120_000;
 const DPI = 144;
+/** 转换成功的标记文件：半成品（被 kill / 非 0 退出）不留缓存假象。 */
+const DONE_MARKER = "done";
+
+export class RasterError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+    this.name = "RasterError";
+  }
+}
 
 let kwpsCache: string | null | undefined;
 
@@ -87,12 +98,14 @@ const inflight = new Map<string, Promise<string[]>>();
 /** 确保栅格目录就绪，返回 page_N.png 路径列表。已转换过直接复用。 */
 export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
   const dir = path.join(TMP_ROOT, hashKey(abs, mtimeMs));
-  const have = pageFiles(pagesDir(dir));
-  if (have.length) return Promise.resolve(have);
+  const pd = pagesDir(dir);
+  const have = pageFiles(pd);
+  // 命中缓存必须验 marker：半成品（上次被 kill / 非 0 退出）缺页也不当完整缓存。
+  if (have.length && fs.existsSync(path.join(pd, DONE_MARKER))) return Promise.resolve(have);
   const existing = inflight.get(dir);
   if (existing) return existing;
   const exe = findKwpsConvert();
-  if (!exe) return Promise.reject(new Error("wps_missing: 这台机器没找到 WPS 的 kwpsconvert.exe"));
+  if (!exe) return Promise.reject(new RasterError("wps_missing", "这台机器没找到 WPS 的 kwpsconvert.exe"));
   const run = new Promise<string[]>((resolve, reject) => {
     fs.mkdirSync(dir, { recursive: true });
     const child = spawn(exe, ["ppt2photo", abs, "--output", dir, "--dpi", String(DPI)], {
@@ -103,13 +116,22 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
     child.stderr.on("data", (d) => (err += String(d).slice(0, 400)));
     child.on("error", (e) => {
       clearTimeout(killer);
-      reject(new Error("wps_spawn: " + e.message));
+      reject(new RasterError("wps_spawn", e.message));
     });
     child.on("close", (code) => {
       clearTimeout(killer);
       const pages = pageFiles(pagesDir(dir));
-      if (code === 0 && pages.length) resolve(pages);
-      else reject(new Error("wps_convert: exit " + code + " " + err.trim()));
+      if (code === 0 && pages.length) {
+        try {
+          fs.writeFileSync(path.join(pagesDir(dir), DONE_MARKER), "");
+        } catch {
+          /* 标记写不进去下次重转，不致命 */
+        }
+        resolve(pages);
+      } else {
+        fs.rmSync(dir, { recursive: true, force: true });
+        reject(new RasterError("wps_convert", `exit ${code} ${err.trim()}`));
+      }
     });
   });
   inflight.set(dir, run);

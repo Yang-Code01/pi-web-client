@@ -27,7 +27,7 @@ export interface ShowHandle {
 }
 
 /** 演讲者视图入口回调（open.ts 接 presenter.ts；show.ts 不认识它，避免循环）。 */
-export interface PresenterRequestHost {
+export interface PresenterHost {
   deck: Deck;
   cache: RenderCache;
   cur: () => number;
@@ -36,7 +36,7 @@ export interface PresenterRequestHost {
 }
 
 export interface ShowOpts {
-  presenter?: (host: PresenterRequestHost) => void;
+  presenter?: (host: PresenterHost) => void;
 }
 
 interface Trans {
@@ -66,7 +66,8 @@ interface ShowState {
   close: () => void;
 }
 
-const fmtClock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+export const fmtClock = (s: number) =>
+  `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
 function countdownShow(st: ShowState): void {
   const ov = document.createElement("div");
@@ -296,7 +297,7 @@ function createState(
   cache: RenderCache,
   onExit: () => void,
 ): { st: ShowState; key: (ev: KeyboardEvent) => void } {
-  let anim: number | null = null;
+  const animBox: { id: number | null } = { id: null };
   const st: ShowState = {
     deck,
     cache,
@@ -318,11 +319,7 @@ function createState(
       canvas.style.height = window.innerHeight + "px";
       drawSlide(canvas.getContext("2d")!, deck, st.cur, canvas.width, canvas.height, cache);
     },
-    goto: (i, t) =>
-      transitionTo(st, i, t, () => {
-        anim = null;
-        st.fit();
-      }),
+    goto: (i, t) => transitionTo(st, i, t, animBox, () => st.fit()),
     next: () => {
       if (st.cur < deck.slides.length - 1) st.goto(st.cur + 1, deck.slides[st.cur + 1].transition);
     },
@@ -339,7 +336,7 @@ function createState(
     close: () => {
       if (st.closed) return;
       st.closed = true;
-      if (anim) cancelAnimationFrame(anim);
+      if (animBox.id) cancelAnimationFrame(animBox.id);
       window.removeEventListener("keydown", keyFn);
       window.removeEventListener("resize", st.fit);
       root.remove();
@@ -353,7 +350,13 @@ function createState(
 }
 
 /** 转场：fade = 新页淡入；push = 新页按方向推入。WPS 实测 med 档很快，这里同量级。 */
-function transitionTo(st: ShowState, next: number, t: Trans | undefined, done: () => void): void {
+function transitionTo(
+  st: ShowState,
+  next: number,
+  t: Trans | undefined,
+  box: { id: number | null },
+  done: () => void,
+): void {
   const dur = SPD_MS[t?.spd ?? "med"] ?? 260;
   const from = st.cur;
   st.cur = next;
@@ -375,8 +378,12 @@ function transitionTo(st: ShowState, next: number, t: Trans | undefined, done: (
     }
     drawSlide(g, st.deck, next, W, H, st.cache);
     g.restore();
-    if (k < 1) requestAnimationFrame(step);
-    else done();
+    if (k < 1) box.id = requestAnimationFrame(step);
+    else {
+      box.id = null;
+      done();
+    }
   };
-  requestAnimationFrame(step);
+  if (box.id) cancelAnimationFrame(box.id);
+  box.id = requestAnimationFrame(step);
 }

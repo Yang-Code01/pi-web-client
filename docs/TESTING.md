@@ -75,6 +75,8 @@ node probes/term-dialog.mjs                                           # 终端�
 node probes/dir-copy.mjs                                              # ⧉ 复制路径：切目录后剪贴板是当前目录，此电脑上禁用
 node bridge/tests/wsl-dirs.mjs                                        # WSL 虚拟路径 / 发行版发现 / 逐层浏览（#1165 / #1166）：PI_WSL_* 测试缝、docker-* 过滤、根与多级目录、分页 / 筛选 / 排序、sub 忽略、$ 不过滤、错误语义（需 build:bridge）
 node bridge/tests/wsl-io.mjs                                          # WSL 读写出口（#1168）：预览 / raw（md / html 相对资源 / 图片 / 代码 / xlsx 表格端点）、保存写回 fixture、409 冲突与另存副本、二进制下载、reveal / open 翻译、/api/image、WS mkdir / mkfile（需 build:bridge）
+node probes/wps-show.mjs                                               # WPS 放映 harness 探针（需 vite web dev 在跑，默认 5199）：逐页截图 / 右键菜单 / 演讲者视图 / Esc，截图写 .scratch/wps-ppt-preview/evidence/web/（D661）
+node bridge/tests/slides-raster-unit.mjs                               # .ppt 栅格路：WPS kwpsconvert 实测转出 5 页 PNG；无 WPS / 无样件时跳过（D662）
 node bridge/tests/wsl-edge.mjs                                        # WSL 边界收尾（#1169）：符号链接判类走 wsl.exe 兜底（分页 / 老列表 / /api/stat，一次列表一个子进程、无链接不 spawn）、缺 wsl.exe / 无发行版时 200 降级、Everything 索引根不扫 WSL（需 build:bridge）
 node probes/wsl-toggle.mjs                                            # WSL 开关与浏览（#1165 / #1166 / #1169）：默认关 → 开 → 分组与进入根、逐层进入 / 上一级 / 面包屑、递归搜索不可用、最近目录跳回、附件弹层复用、新会话入口不显示且拒收手敲 wsl://、关开关回此电脑与最近 / 记忆不再进 WSL（需 build）
 node probes/wsl-quote.mjs                                             # WSL 引用 / 复制路径 / 跳转框（#1167）：引用与复制路径为 UNC（含预览头部）、粘 UNC / wsl:// 自动归一进入、关开关提示条 +「打开并进入」、不存在 WSL 路径报与 Windows 一致（需 build）

@@ -99,9 +99,8 @@ async function rasterPost({ req, res, deps }: Ctx): Promise<boolean> {
     deps.json(res, 200, { pages: pages.length });
     return true;
   } catch (err) {
-    const msg = errMsg(err);
-    const code = msg.split(":")[0];
-    deps.fail(res, code === "wps_missing" ? 503 : 502, code, msg);
+    const code = errCode(err) || "slides_raster_failed";
+    deps.fail(res, code === "wps_missing" ? 503 : 502, code, errMsg(err));
     return true;
   }
 }

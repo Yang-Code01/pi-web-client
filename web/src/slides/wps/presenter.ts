@@ -4,23 +4,14 @@
  * 差异记录在 PLAN.md）。备注第一阶段不解析，照 WPS 实拍显示「无备注」。
  */
 import type { Deck } from "./oxml.ts";
-import { drawSlide, type RenderCache } from "./render.ts";
+import { drawSlide } from "./render.ts";
+import { fmtClock, type PresenterHost } from "./show.ts";
 import { tr } from "../../i18n/index.ts";
 import "./wps.css";
-
-export interface PresenterHost {
-  deck: Deck;
-  cache: RenderCache;
-  cur: () => number;
-  goto: (i: number) => void;
-  closeShow: () => void;
-}
 
 export interface PresenterHandle {
   destroy(): void;
 }
-
-const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
 function buildHead(timer: HTMLSpanElement, clock: HTMLSpanElement): HTMLElement {
   const head = document.createElement("div");
@@ -105,7 +96,7 @@ export function openPresenter(host: PresenterHost): PresenterHandle {
   let paused = false;
   const tick = window.setInterval(() => {
     if (!paused) sec++;
-    timer.textContent = fmt(sec);
+    timer.textContent = fmtClock(sec);
     const now = new Date();
     clock.textContent = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   }, 1000);
