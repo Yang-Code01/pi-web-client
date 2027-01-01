@@ -53,3 +53,4 @@ web/tests/user-real*.docx
 web/tests/fixtures/probe-word-pagebr.docx
 web/tests/fixtures/probe-word-cellnum.docx
 web/tests/fixtures/probe-word-tblsplit.docx
+web/tests/fixtures/probe-word-legacy.doc
