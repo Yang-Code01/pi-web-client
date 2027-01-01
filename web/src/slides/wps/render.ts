@@ -282,8 +282,10 @@ function drawPara(
   const szPt = para.runs[0]?.sz ?? 18;
   const px = szPt * ptPx;
   const ascent = px * 0.8;
-  const bulletW = bulletWidth(ctx, deck, para, ptPx);
-  if (para.bullet) {
+  // 空段落（正文里常用作空行：没 run 或只有空 run）不画项目符号：PowerPoint/WPS 空段也不显符号
+  const hasText = para.runs.some((r) => r.t !== "");
+  const bulletW = para.bullet && hasText ? bulletWidth(ctx, deck, para, ptPx) : 0;
+  if (para.bullet && hasText) {
     ctx.font = fontString(family(deck), false, false, px);
     ctx.fillStyle = para.bullet ? cssColor(para.runs[0]?.color, deck) : "#000000";
     ctx.fillText(para.bullet + " ", x, y + ascent);

@@ -539,6 +539,13 @@
   z-index: 4200;
   display: flex;
   gap: 8px;
+  /* 浮条叠在幻灯片上：幻灯片白底时浅灰字几乎看不见——垫一层深色玻璃底（同右键菜单材质） */
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.88));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, transparent);
+  box-shadow: var(--mac-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.28));
 }
 
 /* 全屏档只藏标题栏，缩放手柄也得藏：一拖就写内联宽高把全屏缩成异常尺寸 */
