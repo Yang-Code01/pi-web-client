@@ -15,6 +15,11 @@ export interface Color {
   rgb?: string;
   scheme?: string;
   alpha?: number;
+  /** 主题色深浅变体（0..1）：lumMod/lumOff/tint/shade，不读就丢层次。 */
+  lumMod?: number;
+  lumOff?: number;
+  tint?: number;
+  shade?: number;
 }
 export interface FillStop {
   pos: number;
@@ -197,12 +202,65 @@ function inheritPh(boxes: PhBox[], ph: Element): Xfrm | undefined {
 function colorOf(el: Element | null): Color | undefined {
   if (!el) return undefined;
   const srgb = el.getElementsByTagNameNS(A, "srgbClr")[0];
-  if (srgb) return { rgb: srgb.getAttribute("val") ?? undefined, alpha: alphaOf(srgb) };
+  if (srgb) return { rgb: srgb.getAttribute("val") ?? undefined, alpha: alphaOf(srgb), ...modsOf(srgb) };
   const scheme = el.getElementsByTagNameNS(A, "schemeClr")[0];
-  if (scheme) return { scheme: scheme.getAttribute("val") ?? undefined, alpha: alphaOf(scheme) };
+  if (scheme) return { scheme: scheme.getAttribute("val") ?? undefined, alpha: alphaOf(scheme), ...modsOf(scheme) };
   const sys = el.getElementsByTagNameNS(A, "sysClr")[0];
-  if (sys) return { rgb: sys.getAttribute("lastClr") ?? undefined, alpha: alphaOf(sys) };
+  if (sys) return { rgb: sys.getAttribute("lastClr") ?? undefined, alpha: alphaOf(sys), ...modsOf(sys) };
   return undefined;
+}
+
+/** lumMod/lumOff/tint/shade 变体（比例 0..1），没有就当 1/0。 */
+function modsOf(el: Element): Pick<Color, "lumMod" | "lumOff" | "tint" | "shade"> {
+  const g = (t: string): number | undefined => {
+    const v = el.getElementsByTagNameNS(A, t)[0]?.getAttribute("val");
+    return v ? Number(v) / 100000 : undefined;
+  };
+  return { lumMod: g("lumMod"), lumOff: g("lumOff"), tint: g("tint"), shade: g("shade") };
+}
+
+/** 版式/母版 p:bg 回退用。 */
+function bgOf(doc: Document): Fill | undefined {
+  const bg = doc.getElementsByTagNameNS(P, "bg")[0];
+  return bg ? fillOf(bg.getElementsByTagNameNS(P, "bgPr")[0]) : undefined;
+}
+
+/** 占位符文本字号继承（一阶段近似）：母版 txStyles / 版式 lstStyle 的 lvl1 defRPr sz。 */
+function textSzBoxes(doc: Document, master: boolean): { type: string; sz: number }[] {
+  const out: { type: string; sz: number }[] = [];
+  const szOf = (el: Element | undefined): number => {
+    const v = el?.getElementsByTagNameNS(A, "defRPr")[0]?.getAttribute("sz");
+    return v ? Number(v) / 100 : 0;
+  };
+  if (master) {
+    for (const style of Array.from(doc.getElementsByTagNameNS(P, "txStyles")[0]?.children ?? [])) {
+      if (style.namespaceURI !== P) continue;
+      out.push({
+        type: style.localName.replace(/Style$/, ""),
+        sz: szOf(style.getElementsByTagNameNS(A, "lvl1pPr")[0]),
+      });
+    }
+  } else {
+    for (const sp of Array.from(doc.getElementsByTagNameNS(P, "sp"))) {
+      const ph = sp.getElementsByTagNameNS(P, "ph")[0];
+      if (!ph) continue;
+      out.push({
+        type: ph.getAttribute("type") ?? "obj",
+        sz: szOf(sp.getElementsByTagNameNS(A, "lstStyle")[0]?.getElementsByTagNameNS(A, "lvl1pPr")[0]),
+      });
+    }
+  }
+  return out.filter((b) => b.sz > 0);
+}
+
+function inheritTextSz(boxes: { type: string; sz: number }[], ph: Element): number | undefined {
+  const type = ph.getAttribute("type");
+  const fam = type === "ctrTitle" ? "title" : type === "subTitle" ? "body" : type;
+  return (
+    boxes.find((b) => b.type === type)?.sz ??
+    boxes.find((b) => b.type === fam)?.sz ??
+    boxes.find((b) => b.type === "other")?.sz
+  );
 }
 
 /** <a:alpha val="12000"> = 12%；没有就当不透明。 */
@@ -368,11 +426,55 @@ function shapeXfrm(spPr: Element | null, ph: Element | undefined, inherit: (ph: 
   return hasXf ? xfrmOf(spPr) : (inherit(ph) ?? xfrmOf(spPr));
 }
 
-function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined): Shape {
+interface TextSz {
+  type: string;
+  sz: number;
+}
+
+/** 占位符字号 + p:style fontRef 回填：不写 sz/font 的 run 拿继承值。 */
+function tunePhText(paras: Para[], ph: Element | undefined, textSz: TextSz[], fontRef: string | undefined): void {
+  const tsz = ph ? inheritTextSz(textSz, ph) : undefined;
+  for (const p of paras) {
+    for (const r of p.runs) {
+      if (tsz !== undefined) r.sz ??= tsz;
+      if (fontRef !== undefined) r.font ??= fontRef;
+    }
+  }
+}
+
+/** p:style 的 fillRef/lnRef 兑底填充/描边（直接插入的默认形状靠它上色）。 */
+function styleRefs(st: Element | undefined): { fill: Fill; ln: Ln } {
+  const refFill = st ? colorOf(st.getElementsByTagNameNS(A, "fillRef")[0] ?? null) : undefined;
+  const refLn = st ? colorOf(st.getElementsByTagNameNS(A, "lnRef")[0] ?? null) : undefined;
+  return {
+    fill: refFill ? { kind: "solid", color: refFill } : { kind: "none" },
+    ln: refLn ? { w: undefined, color: refLn } : { none: true },
+  };
+}
+
+/** spPr 直接子有没有某类元素（fillOf/lnOf 看显式子元素用）。 */
+function hasChild(spPr: Element | null, tags: string[]): boolean {
+  return Boolean(spPr && Array.from(spPr.children).some((el) => tags.includes(el.localName)));
+}
+
+function fontRefOf(st: Element | undefined): string | undefined {
+  const latin = st?.getElementsByTagNameNS(A, "fontRef")[0]?.getElementsByTagNameNS(A, "latin")[0];
+  return latin?.getAttribute("typeface") ?? undefined;
+}
+
+function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined, textSz: TextSz[]): Shape {
   const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
   const geom = spPr?.getElementsByTagNameNS(A, "prstGeom")[0];
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
   const ph = child.getElementsByTagNameNS(P, "ph")[0];
+  const txBody = child.getElementsByTagNameNS(P, "txBody")[0];
+  const paras = parasOf(txBody);
+  const st = child.getElementsByTagNameNS(P, "style")[0];
+  tunePhText(paras, ph, textSz, fontRefOf(st));
+  const refs = styleRefs(st);
+  // spPr 有显式填充/描边子元素时用自带的，否则落 p:style 兑底
+  const hasFillEl = hasChild(spPr, ["noFill", "solidFill", "gradFill", "blipFill", "pattFill"]);
+  const hasLnEl = hasChild(spPr, ["ln"]);
   return {
     kind: "sp",
     id: Number(idEl?.getAttribute("id") ?? 0),
@@ -380,10 +482,10 @@ function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined): Sh
     xfrm: shapeXfrm(spPr, ph, inherit),
     prst: geom?.getAttribute("prst") ?? "rect",
     adj: adjOf(geom),
-    fill: fillOf(spPr),
-    ln: lnOf(spPr),
-    paras: parasOf(child.getElementsByTagNameNS(P, "txBody")[0]),
-    body: bodyPrOf(child.getElementsByTagNameNS(P, "txBody")[0]),
+    fill: hasFillEl ? fillOf(spPr) : refs.fill,
+    ln: hasLnEl ? lnOf(spPr) : refs.ln,
+    paras,
+    body: bodyPrOf(txBody),
   };
 }
 
@@ -462,13 +564,21 @@ function transitionOf(doc: Document): Slide["transition"] {
   return undefined;
 }
 
-function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, Uint8Array>, boxes: PhBox[]): Slide {
+function parseSlide(
+  doc: Document,
+  rels: Map<string, string>,
+  zip: Map<string, Uint8Array>,
+  boxes: PhBox[],
+  textSz: TextSz[],
+  bgFallback: Fill | undefined,
+): Slide {
   const shapes: Shape[] = [];
   const tree = doc.getElementsByTagNameNS(P, "spTree")[0];
   const inherit = (ph: Element) => inheritPh(boxes, ph);
   const collect = (node: Element, into: Shape[]) => {
     for (const child of Array.from(node.children)) {
-      if (child.localName === "sp") into.push(parseSp(child, inherit));
+      // cxnSp（连接线/箭头）与 sp 同路画：prst line 由渲染器补
+      if (child.localName === "sp" || child.localName === "cxnSp") into.push(parseSp(child, inherit, textSz));
       else if (child.localName === "pic") into.push(parsePic(child, rels, zip, inherit));
       else if (child.localName === "grpSp") {
         const g = parseGrp(child, collect);
@@ -480,11 +590,10 @@ function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, U
     }
   };
   if (tree) collect(tree, shapes);
-  const bg = doc.getElementsByTagNameNS(P, "bg")[0];
   return {
     shapes,
     transition: transitionOf(doc),
-    bg: bg ? fillOf(bg.getElementsByTagNameNS(P, "bgPr")[0]) : undefined,
+    bg: bgOf(doc) ?? bgFallback,
   };
 }
 
@@ -517,15 +626,27 @@ export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
     const part = presRels.get(sldId.getAttributeNS(R, "id") ?? "");
     if (!part) continue;
     const doc = xml(textOf(zip, part));
-    // 占位符几何继承链：版式优先，母版兑底
+    // show="0" 的隐藏页不进放映（与 WPS/PowerPoint 一致）
+    if (doc.documentElement.getAttribute("show") === "0") continue;
+    // 继承链（几何/字号/背景）：版式优先，母版兑底
     const boxes: PhBox[] = [];
+    const textSz: TextSz[] = [];
+    let bgFallback: Fill | undefined;
     const layout = partByType(zip, part, "slideLayout");
     if (layout) {
-      boxes.push(...phBoxesOfDoc(xml(textOf(zip, layout))));
+      const ldoc = xml(textOf(zip, layout));
+      boxes.push(...phBoxesOfDoc(ldoc));
+      textSz.push(...textSzBoxes(ldoc, false));
+      bgFallback = bgOf(ldoc);
       const master = partByType(zip, layout, "slideMaster");
-      if (master) boxes.push(...phBoxesOfDoc(xml(textOf(zip, master))));
+      if (master) {
+        const mdoc = xml(textOf(zip, master));
+        boxes.push(...phBoxesOfDoc(mdoc));
+        textSz.push(...textSzBoxes(mdoc, true));
+        bgFallback ??= bgOf(mdoc);
+      }
     }
-    slides.push(parseSlide(doc, relsOf(zip, part), zip, boxes));
+    slides.push(parseSlide(doc, relsOf(zip, part), zip, boxes, textSz, bgFallback));
   }
   let theme: Theme = { colors: new Map(), majorFont: "", minorFont: "" };
   if (zip.has("ppt/theme/theme1.xml")) theme = parseTheme(xml(textOf(zip, "ppt/theme/theme1.xml")));

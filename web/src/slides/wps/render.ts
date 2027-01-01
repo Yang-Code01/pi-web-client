@@ -20,12 +20,26 @@ const SCHEME_ALIAS: Record<string, string> = { tx1: "dk1", bg1: "lt1", tx2: "dk2
 
 export function resolveColor(c: Color | undefined, deck: Deck, fallback = "000000"): string {
   if (!c) return fallback;
-  if (c.rgb) return c.rgb;
-  if (c.scheme) {
-    const hit = deck.theme.colors.get(SCHEME_ALIAS[c.scheme] ?? c.scheme);
-    if (hit?.rgb) return hit.rgb;
-  }
-  return fallback;
+  const base =
+    c.rgb ?? (c.scheme ? deck.theme.colors.get(SCHEME_ALIAS[c.scheme] ?? c.scheme)?.rgb : undefined) ?? fallback;
+  return applyMods(base, c);
+}
+
+/** lumMod/lumOff/tint/shade 变体的近似变换：tint 往白混、shade/lumMod 缩放、lumOff 加白；精确公式留差分校准。 */
+function applyMods(hex: string, c: Color): string {
+  const { tint, shade, lumMod, lumOff } = c;
+  if (tint === undefined && shade === undefined && lumMod === undefined && lumOff === undefined) return hex;
+  return hexRgb(hex)
+    .map((v0) => {
+      let v = v0;
+      if (tint !== undefined) v = v * tint + 255 * (1 - tint);
+      if (shade !== undefined) v = v * shade;
+      if (lumMod !== undefined) v = v * lumMod;
+      if (lumOff !== undefined) v = v + lumOff * 255;
+      return Math.round(Math.min(255, Math.max(0, v)));
+    })
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function family(deck: Deck, font?: string): string {
@@ -123,6 +137,11 @@ function prstPath(
       ctx.closePath();
       break;
     }
+    case "line":
+    case "straightConnector1": // cxnSp 连接线/直线：水平线，翻转由 applyXfrm 处理
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      break;
     case "triangle":
       ctx.moveTo(w / 2, 0);
       ctx.lineTo(w, h);

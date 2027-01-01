@@ -501,11 +501,8 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
     ev.stopPropagation();
     const full = root.classList.toggle("wps-full");
     if (full) {
-      // 内联样式压过 CSS 的 inset:0，切全屏前清掉
-      root.style.left = "";
-      root.style.top = "";
-      root.style.width = "";
-      root.style.height = "";
+      // 内联样式压过 CSS 的 inset:0：dragFloat 的 pinFloat 还写过 bottom/transform，得一起清
+      for (const p of ["left", "top", "right", "bottom", "width", "height", "transform"] as const) root.style[p] = "";
     } else {
       centerDialog();
     }
