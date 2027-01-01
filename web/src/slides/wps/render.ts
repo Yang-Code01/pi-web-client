@@ -454,6 +454,7 @@ function flattenChild(c: Shape, ox: number, oy: number, cx: number, cy: number, 
   return {
     ...c,
     xfrm: xf,
+    flat: true,
     children: c.children.map((gc) =>
       flattenChild(gc, ox + (g.x - cx) * sx, oy + (g.y - cy) * sy, g.chX ?? 0, g.chY ?? 0, isx * sx, isy * sy),
     ),
@@ -489,8 +490,9 @@ export function drawShape(
     // PPT/WPS 缩放组不改字号，非等比也不拉扁字形
     const sx = chW ? w / chW : 1;
     const sy = chH ? h / chH : 1;
+    // flat 的子组已被 flattenChild 换算到幻灯片坐标，再映射会多算一次偏移
     for (const c of shape.children)
-      drawShape(ctx, deck, flattenChild(c, x, y, chX ?? 0, chY ?? 0, sx, sy), k, ptPx, cache);
+      drawShape(ctx, deck, shape.flat ? c : flattenChild(c, x, y, chX ?? 0, chY ?? 0, sx, sy), k, ptPx, cache);
     ctx.restore();
     return;
   }

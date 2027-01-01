@@ -94,7 +94,7 @@ export type Shape =
       body?: BodyPr;
     }
   | { kind: "pic"; id: number; name: string; xfrm: Xfrm; blob: Uint8Array | null; src?: SrcRect }
-  | { kind: "grp"; id: number; name: string; xfrm: Xfrm; children: Shape[] }
+  | { kind: "grp"; id: number; name: string; xfrm: Xfrm; children: Shape[]; flat?: boolean }
   | {
       kind: "tbl";
       id: number;

@@ -75,8 +75,11 @@ function showLoad(): () => void {
 
 /** 站内放映入口（app.ts 只留转调）：先挂加载浮层，deck 就绪移除；失败 console.warn + 交 notice 回调。 */
 /** 失败兑底浮层：预览已关、放映窗没建，挂可操作入口（默认程序/文件管理器），不只留一条 toast。 */
+let failOv: HTMLElement | null = null;
 function showFail(err: unknown, deps: { reveal?: () => void; openSystem?: () => void }): void {
+  failOv?.remove(); // 连续失败不层层叠加
   const ov = document.createElement("div");
+  failOv = ov;
   ov.className = "wps-fail";
   const msg = document.createElement("span");
   msg.className = "wps-fail-msg";
@@ -101,6 +104,9 @@ function showFail(err: unknown, deps: { reveal?: () => void; openSystem?: () => 
 }
 
 export function openSlidesFeedback(info: PreviewInfo, deps: { reveal?: () => void; openSystem?: () => void }): void {
+  // 上一次失败的浮层不能盖在这次放映画面上（z-index 4300 > 放映 4000）
+  failOv?.remove();
+  failOv = null;
   const dismiss = showLoad();
   openWpsShowFor(info, () => undefined, { reveal: deps.reveal, openSystem: deps.openSystem })
     .catch((err) => {
