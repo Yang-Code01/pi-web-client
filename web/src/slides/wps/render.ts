@@ -230,6 +230,15 @@ function paraSzPt(para: Para): number {
   return szMax || 18;
 }
 
+/** 项目符号宽：placeSpText 量行数与 drawPara 实际绘制必须同口径，
+ *  否则接近行宽的列表项绘制时多折行而量算没算，文字块偏下、底锚溢出。 */
+function bulletWidth(ctx: CanvasRenderingContext2D, deck: Deck, para: Para, ptPx: number): number {
+  if (!para.bullet) return 0;
+  const szPt = para.runs[0]?.sz ?? 18;
+  ctx.font = fontString(family(deck), false, false, szPt * ptPx);
+  return ctx.measureText(para.bullet + " ").width;
+}
+
 /** 段内逐 run 排词换行（px 坐标已就位）；先分行再逐行对齐，返回下一段顶部 y。 */
 function drawRuns(
   ctx: CanvasRenderingContext2D,
@@ -273,11 +282,10 @@ function drawPara(
   const szPt = para.runs[0]?.sz ?? 18;
   const px = szPt * ptPx;
   const ascent = px * 0.8;
-  let bulletW = 0;
+  const bulletW = bulletWidth(ctx, deck, para, ptPx);
   if (para.bullet) {
     ctx.font = fontString(family(deck), false, false, px);
     ctx.fillStyle = para.bullet ? cssColor(para.runs[0]?.color, deck) : "#000000";
-    bulletW = ctx.measureText(para.bullet + " ").width;
     ctx.fillText(para.bullet + " ", x, y + ascent);
   }
   // 段对齐 ctr/r 多行逐行对齐（近似 WPS）；整段重排留差分校准
@@ -341,7 +349,9 @@ function placeSpText(
     // 垂直锚定按文本块总高算：单段换行/软换行时按一行算会整体偏下
     let total = 0;
     for (const p of shape.paras) {
-      const n = splitLines(ctx, deck, p, maxW, ptPx).length;
+      // 与绘制同口径：带项目符号的段按 maxW - bulletW 换行（drawPara 给 drawRuns 的就是这个宽）
+      const effW = p.bullet ? Math.max(10, maxW - bulletWidth(ctx, deck, p, ptPx)) : maxW;
+      const n = splitLines(ctx, deck, p, effW, ptPx).length;
       total += n * paraSzPt(p) * ptPx * 1.2;
     }
     const bIns = (shape.body?.bIns ?? 45720) * k;

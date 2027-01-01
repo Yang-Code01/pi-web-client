@@ -271,6 +271,12 @@ function keyAllowed(st: ShowState): boolean {
 
 function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   if (st.closed) return;
+  // 关菜单优先于 keyAllowed：焦点移到应用里时 Esc 也应能关掉右键菜单
+  if (!st.menu.hidden && ev.key === "Escape") {
+    st.menu.hidden = true;
+    ev.preventDefault();
+    return;
+  }
   if (!keyAllowed(st)) return;
   // 浮窗是非模态的：修饰键（Ctrl+N/P/W 等）与应用输入框里的按键不归放映管，不能吞。
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -279,11 +285,6 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
     (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.target.isContentEditable)
   )
     return;
-  if (!st.menu.hidden && ev.key === "Escape") {
-    st.menu.hidden = true;
-    ev.preventDefault();
-    return;
-  }
   if (ev.key === "Escape") {
     // 监听挂 window 捕获：不拦截会把同一次 Esc 继续传给应用其他 Esc 处理器（连带关下层弹窗）
     ev.preventDefault();
@@ -604,7 +605,13 @@ function createState(
   const animBox: { id: number | null } = { id: null };
   let pointerIn = false;
   const onDocDown = (ev: MouseEvent) => {
-    pointerIn = ev.target instanceof Element && inShowEl(root, ev.target);
+    const el = ev.target instanceof Element ? ev.target : null;
+    pointerIn = el !== null && inShowEl(root, el);
+    // 菜单外（画面区除外——那归 root mousedown 管关菜单或翻页）的点击关菜单：
+    // 否则浮窗形态点标题栏/缩略图/应用别处菜单一直悬着，焦点移走后 Esc 也关不掉
+    if (el !== null && !menu.hidden && !el.closest(".wps-show-menu") && !el.closest(".wps-show-body")) {
+      menu.hidden = true;
+    }
   };
   // dragFloat 在 pointerdown 里 preventDefault，随后的 mousedown 不派发：听 pointerdown 标题栏点击也更新
   document.addEventListener("pointerdown", onDocDown, true);

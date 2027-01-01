@@ -498,6 +498,14 @@
 .wps-fail .wps-pres-hbtn {
   font-size: 12px;
   font-weight: 500;
+  /* 基础 .wps-pres-hbtn 的固定浅灰/悬停白字是给深色标题栏的；失败浮层底色跟随主题，
+     mac-light 下浅灰字配近白底看不见，改走 --text（浅深主题各得其所） */
+  color: var(--text, #e8e8ea);
+}
+
+.wps-fail .wps-pres-hbtn:hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
+  color: var(--text, #e8e8ea);
 }
 
 .wps-full .wps-dlg-head {
