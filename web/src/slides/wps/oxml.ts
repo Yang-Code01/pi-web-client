@@ -4,8 +4,10 @@
  * slideMaster/slideLayout/slide/theme + rels 图；第一阶段只取「放映要画的东西」：
  * 页面尺寸、形状（几何/填充/描边/旋转）、文本（段/ run/ 主题色）、图片（裁剪/旋转）、转场。
  *
- * 不取的（第一阶段明确不做，WPS 差异记录在差分校准清单）：占位符继承链、表格、图表、
- * 动画、SmartArt、GvmlFile（WMF/VMF）。
+ * 取的（第一阶段）：页面尺寸、形状（几何/填充/描边/旋转）、文本（段/ run/ 主题色）、图片（裁剪/旋转）、
+ * 转场、表格、占位符几何继承（版式/母版）。
+ *
+ * 不取的（WPS 差异记录在差分校准清单）：图表、动画、SmartArt、GvmlFile（WMF/VMF）。
  */
 import { readZip, textOf } from "./zip.ts";
 
@@ -359,17 +361,23 @@ function adjOf(geom: Element | undefined): Record<string, number> {
   return adj;
 }
 
+/** sp/pic 共用：自带 xfrm 用自带的；占位符缺自带时走版式/母版继承。 */
+function shapeXfrm(spPr: Element | null, ph: Element | undefined, inherit: (ph: Element) => Xfrm | undefined): Xfrm {
+  if (!ph) return xfrmOf(spPr);
+  const hasXf = Boolean(spPr?.getElementsByTagNameNS(A, "xfrm").length);
+  return hasXf ? xfrmOf(spPr) : (inherit(ph) ?? xfrmOf(spPr));
+}
+
 function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined): Shape {
   const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
   const geom = spPr?.getElementsByTagNameNS(A, "prstGeom")[0];
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
   const ph = child.getElementsByTagNameNS(P, "ph")[0];
-  const hasXf = Boolean(spPr?.getElementsByTagNameNS(A, "xfrm").length);
   return {
     kind: "sp",
     id: Number(idEl?.getAttribute("id") ?? 0),
     name: idEl?.getAttribute("name") ?? "",
-    xfrm: hasXf || !ph ? xfrmOf(spPr) : (inherit(ph) ?? xfrmOf(spPr)),
+    xfrm: shapeXfrm(spPr, ph, inherit),
     prst: geom?.getAttribute("prst") ?? "rect",
     adj: adjOf(geom),
     fill: fillOf(spPr),
@@ -393,7 +401,12 @@ function bodyPrOf(txBody: Element | undefined): BodyPr | undefined {
   };
 }
 
-function parsePic(child: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): Shape {
+function parsePic(
+  child: Element,
+  rels: Map<string, string>,
+  zip: Map<string, Uint8Array>,
+  inherit: (ph: Element) => Xfrm | undefined,
+): Shape {
   const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
   const blip = child.getElementsByTagNameNS(A, "blip")[0];
   const target = rels.get(blip?.getAttributeNS(R, "embed") ?? "");
@@ -408,11 +421,13 @@ function parsePic(child: Element, rels: Map<string, string>, zip: Map<string, Ui
     };
   }
   const idEl = child.getElementsByTagNameNS(P, "cNvPr")[0];
+  const ph = child.getElementsByTagNameNS(P, "ph")[0];
   return {
     kind: "pic",
     id: Number(idEl?.getAttribute("id") ?? 0),
     name: idEl?.getAttribute("name") ?? "",
-    xfrm: xfrmOf(spPr),
+    // 插进占位符里的图可能不自带 xfrm：同 sp 走继承
+    xfrm: shapeXfrm(spPr, ph, inherit),
     blob: target ? (zip.get(target) ?? null) : null,
     src,
   };
@@ -454,7 +469,7 @@ function parseSlide(doc: Document, rels: Map<string, string>, zip: Map<string, U
   const collect = (node: Element, into: Shape[]) => {
     for (const child of Array.from(node.children)) {
       if (child.localName === "sp") into.push(parseSp(child, inherit));
-      else if (child.localName === "pic") into.push(parsePic(child, rels, zip));
+      else if (child.localName === "pic") into.push(parsePic(child, rels, zip, inherit));
       else if (child.localName === "grpSp") {
         const g = parseGrp(child, collect);
         into.push(g);

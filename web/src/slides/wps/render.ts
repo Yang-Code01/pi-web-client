@@ -4,8 +4,8 @@
  * 1pt = 12700 EMU → ptPx = 12700 * k。整页居中、黑边补满（WPS 4:3 黑边颜色留差分校准）。
  *
  * 第一阶段覆盖：rect/roundRect/ellipse/rightArrow/triangle、solid/grad 填充、描边、
- * 旋转/翻转、文本（段对齐/项目符号/主题色/主题字体）、图片（srcRect 裁剪 + 旋转）。
- * 表格/图表/动画不画（与 WPS 的差异进差分校准清单）。
+ * 旋转/翻转、文本（段对齐/项目符号/主题色/主题字体）、图片（srcRect 裁剪 + 旋转）、表格。
+ * 图表/动画不画（与 WPS 的差异进差分校准清单）。
  */
 import type { Color, Deck, Fill, Ln, Para, Shape } from "./oxml.ts";
 
@@ -174,20 +174,9 @@ function alignOffset(align: string | undefined, lw: number, maxW: number): numbe
   return 0;
 }
 
-/** 段内逐 run 排词换行（px 坐标已就位）；先分行再逐行对齐，返回下一段顶部 y。 */
-function drawRuns(
-  ctx: CanvasRenderingContext2D,
-  deck: Deck,
-  para: Para,
-  x: number,
-  y: number,
-  maxW: number,
-  ptPx: number,
-  bulletW: number,
-): number {
+/** 排词分行（不画）：drawRuns 画与 anchor=ctr 量文本块高共用。 */
+function splitLines(ctx: CanvasRenderingContext2D, deck: Deck, para: Para, maxW: number, ptPx: number): Tok[][] {
   const szPt = para.runs[0]?.sz ?? 18;
-  const lineH = szPt * ptPx * 1.2;
-  const ascent = szPt * ptPx * 0.8;
   const lines: Tok[][] = [[]];
   let lineW = 0;
   for (const r of para.runs) {
@@ -211,6 +200,24 @@ function drawRuns(
       lineW += w;
     }
   }
+  return lines;
+}
+
+/** 段内逐 run 排词换行（px 坐标已就位）；先分行再逐行对齐，返回下一段顶部 y。 */
+function drawRuns(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  para: Para,
+  x: number,
+  y: number,
+  maxW: number,
+  ptPx: number,
+  bulletW: number,
+): number {
+  const szPt = para.runs[0]?.sz ?? 18;
+  const lineH = szPt * ptPx * 1.2;
+  const ascent = szPt * ptPx * 0.8;
+  const lines = splitLines(ctx, deck, para, maxW, ptPx);
   for (const line of lines) {
     const lw = line.reduce((a, t) => a + t.w, 0);
     let cx = x + bulletW;
@@ -302,9 +309,14 @@ function placeSpText(
   if (!shape.paras.some((p) => p.runs.length)) return;
   const { lIns, tIns, maxW } = textInsets(shape, k, W);
   let ty = tIns;
-  if (shape.body?.anchor === "ctr" && shape.paras.length === 1) {
-    const lineH = (shape.paras[0].runs[0]?.sz ?? 18) * ptPx * 1.2;
-    ty = Math.max(tIns, (H - lineH) / 2);
+  if (shape.body?.anchor === "ctr") {
+    // 垂直居中按文本块总高算：单段换行/软换行时按一行算会整体偏下
+    let total = 0;
+    for (const p of shape.paras) {
+      const n = splitLines(ctx, deck, p, maxW, ptPx).length;
+      total += n * (p.runs[0]?.sz ?? 18) * ptPx * 1.2;
+    }
+    ty = Math.max(tIns, (H - total) / 2);
   }
   for (const p of shape.paras) ty = drawPara(ctx, deck, p, lIns, ty, maxW, ptPx);
 }

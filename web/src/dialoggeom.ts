@@ -246,7 +246,6 @@ export function migrateOldGeom(): void {
   const viewerW = num("pi.viewerW");
   if (viewerW >= 320) put("preview", { w: viewerW });
   put("sheet", parse("pi.sheetGeom"));
-  put("slides", parse("pi.slidesGeom"));
 
   if (!dirty) {
     // 没有要搬的（第一次用、或者早搬过）：记一下「搬过了」，下次不用再翻旧键。

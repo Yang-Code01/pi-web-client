@@ -2877,16 +2877,6 @@ export const en: Dict = {
   "bridge.err.sys_section": "Unknown system section.",
   "bridge.err.sys_method": "This endpoint does not support that method.",
   "bridge.err.sys_failed": "Could not read system information.",
-  重新生成页面: "Rebuild the pages",
-  "这是放映格式：在这里翻页看；用本机程序打开会直接全屏放映":
-    "This is a slide show file: page through it here, or open it in a desktop app to start the show",
-  "{p1} 页": "{p1} slides",
-  "这台机器没装 PowerPoint，没法在这里翻页。用本机程序打开，或者换一台装了 Office 的机器。":
-    "This machine has no PowerPoint, so slides can't be paged here. Open it in a desktop app, or use a machine with Office.",
-  转换没有成功: "The conversion did not succeed",
-  "正在用 PowerPoint 把这份演示文稿转成页面…": "Turning this deck into pages with PowerPoint…",
-  "第一次打开要等几秒，之后直接读缓存": "The first open takes a few seconds; after that it comes from the cache",
-  "正在准备页面…": "Preparing the pages…",
   "没开会话，先不显示": "No session open, so this stays hidden",
   "新建工作区 · 选一个目录": "New workspace · pick a folder",
   已经在列表里: "Already in the list",

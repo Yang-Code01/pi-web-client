@@ -110,6 +110,8 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
     fs.mkdirSync(dir, { recursive: true });
     const child = spawn(exe, ["ppt2photo", abs, "--output", dir, "--dpi", String(DPI)], {
       windowsHide: true,
+      // stdout 不读就得忽略：写满管道缓冲区子进程会阻塞到超时被 kill
+      stdio: ["ignore", "ignore", "pipe"],
     });
     let err = "";
     const killer = setTimeout(() => child.kill(), TIMEOUT_MS);

@@ -343,11 +343,9 @@
   margin-left: auto;
 }
 
-/* 「放映」切到的全屏档：盖满视口、藏标题栏 */
+/* 「放映」切到的全屏档：盖满视口、藏标题栏。right/bottom 不能 auto：inset:0 四边归零 + 宽高 auto 才拉伸，auto 会收缩成内容大小 */
 .wps-full {
   inset: 0;
-  right: auto;
-  bottom: auto;
   width: auto;
   height: auto;
   border: 0;
@@ -409,6 +407,10 @@
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+.wps-show-thumbs[hidden] {
+  display: none; /* 作者态 display:flex 会盖 UA 的 [hidden]，harness 只加载本样式表 */
 }
 
 .wps-show-thumbs {

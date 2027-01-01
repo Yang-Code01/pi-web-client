@@ -101,7 +101,7 @@ function countdownShow(st: ShowState): void {
   tick();
 }
 
-function helpShow(): void {
+function helpShow(st: ShowState): void {
   const ov = document.createElement("div");
   ov.className = "wps-help";
   ov.textContent = [
@@ -111,10 +111,12 @@ function helpShow(): void {
     tr("黑屏 / 白屏：B / W"),
     tr("结束放映：Esc"),
   ].join("\n");
-  document.body.append(ov);
+  // 挂放映根上：close() 移除 root 时一并带走（之前挂 body，结束放映后还留 6 秒）；
+  // 捕获阶段监听：翻页键/Esc 被放映捕获监听 stopPropagation 后冒泡阶段收不到
+  st.root.append(ov);
   const kill = () => ov.remove();
   setTimeout(kill, 6000);
-  window.addEventListener("keydown", kill, { once: true });
+  window.addEventListener("keydown", kill, { capture: true, once: true });
 }
 
 function menuItems(st: ShowState): MenuItem[] {
@@ -147,7 +149,7 @@ function menuItems(st: ShowState): MenuItem[] {
     { label: tr("演讲备注(N)"), disabled: true },
     { label: "", disabled: true },
     { label: tr("倒计时"), icon: "⏱", run: () => countdownShow(st) },
-    { label: tr("幻灯片放映帮助(H)"), icon: "?", run: helpShow },
+    { label: tr("幻灯片放映帮助(H)"), icon: "?", run: () => helpShow(st) },
     { label: "", disabled: true },
     { label: tr("结束放映(E)"), icon: "⊗", end: true, run: st.close },
   ];
@@ -524,9 +526,11 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
 
   root.addEventListener("mousedown", (ev) => {
     // 只有按在画面区（body）才翻页：标题栏按钮 / 缩略图栏 / 右键菜单 / 演讲者视图钮都不算。
+    // 菜单开着时左键只是取消菜单，不翻页（否则取消菜单也丢当前页）。
     if (ev.button === 0 && ev.target instanceof Element && ev.target.closest(".wps-show-body")) {
+      const wasOpen = !menu.hidden;
       menu.hidden = true;
-      st.next();
+      if (!wasOpen) st.next();
     }
   });
   root.addEventListener("contextmenu", (ev) => {
