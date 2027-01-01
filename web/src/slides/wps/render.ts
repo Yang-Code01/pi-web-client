@@ -174,6 +174,14 @@ interface Tok {
   color: string;
 }
 
+function alignOffset(align: string | undefined, lw: number, maxW: number): number {
+  // wrap=none 的 maxW 是 Infinity：对齐偏移会算成 Infinity，fillText 画不出来
+  if (!Number.isFinite(maxW)) return 0;
+  if (align === "ctr") return Math.max(0, (maxW - lw) / 2);
+  if (align === "r") return Math.max(0, maxW - lw);
+  return 0;
+}
+
 /** 段内逐 run 排词换行（px 坐标已就位）；先分行再逐行对齐，返回下一段顶部 y。 */
 function drawRuns(
   ctx: CanvasRenderingContext2D,
@@ -214,8 +222,7 @@ function drawRuns(
   for (const line of lines) {
     const lw = line.reduce((a, t) => a + t.w, 0);
     let cx = x + bulletW;
-    if (para.align === "ctr") cx += Math.max(0, (maxW - lw) / 2);
-    else if (para.align === "r") cx += Math.max(0, maxW - lw);
+    cx += alignOffset(para.align, lw, maxW);
     for (const t of line) {
       ctx.font = t.font;
       ctx.fillStyle = t.color;
@@ -357,13 +364,17 @@ function drawSp(
   ptPx: number,
 ): void {
   const { x, y, w, h, rot, flipH, flipV } = shape.xfrm;
-  ctx.save();
-  applyXfrm(ctx, x, y, w, h, rot, flipH, flipV, k);
   const W = w * k,
     H = h * k;
+  ctx.save();
+  applyXfrm(ctx, x, y, w, h, rot, flipH, flipV, k);
   prstPath(ctx, shape.prst, W, H, shape.adj);
   paintFill(ctx, shape.fill, deck, W, H);
   paintLn(ctx, shape.ln, deck, k);
+  ctx.restore();
+  // 文字不跟 flip 镜像/倒置（PPT/WPS 行为）：文字层只平移 + 旋转
+  ctx.save();
+  applyXfrm(ctx, x, y, w, h, rot, false, false, k);
   placeSpText(ctx, deck, shape, k, ptPx, W, H);
   ctx.restore();
 }

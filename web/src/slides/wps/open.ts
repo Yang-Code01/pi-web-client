@@ -76,13 +76,19 @@ export function openWpsShowFor(
   return p;
 }
 
+/** 同一时刻只允许一份放映：开新的先关所有旧层（跨文件叠层会各挂一份 window 捕获 keydown，
+ *  一次按键翻两份、Esc 全关）；代际护住「取字节期间又开了另一份」的竞态。 */
+let openGen = 0;
+
 async function openShow(
   key: string,
   info: PreviewInfo,
   onExit: () => void,
   actions?: { reveal?: () => void; openSystem?: () => void },
 ): Promise<ShowHandle> {
-  activeShows.get(key)?.close();
+  const gen = ++openGen;
+  for (const h of activeShows.values()) h.close();
+  activeShows.clear();
   const deck = /\.ppt$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
   const cache: RenderCache = { images: new Map() };
   await primeImages(cache, deck);
@@ -106,6 +112,10 @@ async function openShow(
       },
     },
   );
+  if (gen !== openGen) {
+    handle.close(); // 更新的一次打开请求已接管，这份即退
+    return handle;
+  }
   activeShows.set(key, handle);
   return handle;
 }

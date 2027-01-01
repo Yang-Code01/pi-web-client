@@ -193,7 +193,7 @@ if __name__ == '__main__':
     ])
     e5 = slide([
         sp(2, 'ell', int(2*I), int(2*I), int(4*I), int(3*I), '', fill='<a:solidFill><a:schemeClr val="accent6"/></a:solidFill>', geom='<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'),
-        sp(3, 'rect', int(3*I), int(3*I), int(4*I), int(2*I), '', fill='<a:solidFill><a:srgbClr val="DC2626" alpha="60000"/></a:solidFill>'),
+        sp(3, 'rect', int(3*I), int(3*I), int(4*I), int(2*I), '', fill='<a:solidFill><a:srgbClr val="DC2626"><a:alpha val="60000"/></a:srgbClr></a:solidFill>'),
     ])
     e6 = slide([
         sp(2, 'z', I, I, int(5*I), int(1*I), scheme_para('主题字体 major + schemeClr', 2000, 'accent2', 1)),

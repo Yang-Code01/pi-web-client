@@ -12,7 +12,6 @@ const res = await fetch(`/tests/fixtures/${encodeURIComponent(deckName)}`);
 const buf = await res.arrayBuffer();
 const deck = await parsePptx(buf);
 const cache: RenderCache = { images: new Map() };
-(window as unknown as Record<string, unknown>).__dbg = new URLSearchParams(window.location.search).has("dbg");
 await primeImages(cache, deck);
 let handle: ShowHandle | null = openWpsShow(
   deck,

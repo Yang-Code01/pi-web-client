@@ -144,6 +144,17 @@ function menuItems(st: ShowState): MenuItem[] {
   ];
 }
 
+/** 子菜单 fixed 定位 + 视口钳位：靠右/靠下右键时不超出屏幕（主菜单钳位管不到子菜单）。 */
+function placeSub(sub: HTMLElement, row: HTMLElement): void {
+  const r = row.getBoundingClientRect();
+  const mw = sub.offsetWidth || 180;
+  const mh = sub.offsetHeight || 200;
+  const left = r.right + mw > window.innerWidth - 8 ? Math.max(8, r.left - mw) : r.right;
+  const top = Math.min(Math.max(8, r.top - 6), Math.max(8, window.innerHeight - mh - 8));
+  sub.style.left = `${left}px`;
+  sub.style.top = `${top}px`;
+}
+
 function buildRow(
   it: MenuItem,
   into: HTMLElement,
@@ -166,7 +177,9 @@ function buildRow(
     row.addEventListener("click", (ev) => {
       ev.stopPropagation();
       row.querySelectorAll(".wps-menu-sub").forEach((n) => n.remove());
-      row.append(openSub(it.submenu!()));
+      const sub = openSub(it.submenu!());
+      row.append(sub);
+      placeSub(sub, row);
     });
   } else if (!it.disabled) {
     row.addEventListener("click", (ev) => {
@@ -563,8 +576,10 @@ function transitionTo(
     drawSlide(g, st.deck, from, W, H, st.cache);
     g.save();
     if (t?.type === "push") {
-      const dx = t.dir === "l" ? -W * (1 - k) : t.dir === "r" ? W * (1 - k) : 0;
-      const dy = t.dir === "u" ? -H * (1 - k) : t.dir === "d" ? H * (1 - k) : 0;
+      // OOXML dir = 当前页被推走的方向：l 新页从右进 / u 从下进；缺省 l
+      const dir = t.dir ?? "l";
+      const dx = dir === "l" ? W * (1 - k) : dir === "r" ? -W * (1 - k) : 0;
+      const dy = dir === "u" ? H * (1 - k) : dir === "d" ? -H * (1 - k) : 0;
       g.translate(dx, dy);
     } else {
       g.globalAlpha = k;

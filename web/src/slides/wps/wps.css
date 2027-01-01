@@ -92,9 +92,7 @@
 }
 
 .wps-menu-sub {
-  position: absolute;
-  left: 100%;
-  top: -7px;
+  position: fixed; /* 位置由 placeSub 按视口钳位写入 */
   z-index: 4200;
   min-width: 180px;
   max-height: 70vh;

@@ -130,15 +130,20 @@ function relsOf(zip: Map<string, Uint8Array>, part: string): Map<string, string>
   for (const rel of Array.from(doc.getElementsByTagName("Relationship"))) {
     let target = rel.getAttribute("Target") ?? "";
     if (rel.getAttribute("TargetMode") !== "External") {
-      // 去掉 ../ 前缀，按 part 目录解析
-      const segs = (dir + target).split("/");
-      const stack: string[] = [];
-      for (const s of segs) {
-        if (!s || s === ".") continue;
-        if (s === "..") stack.pop();
-        else stack.push(s);
+      if (target.startsWith("/")) {
+        // OPC 允许包内绝对路径：不能再拼当前部件目录
+        target = target.slice(1);
+      } else {
+        // 去掉 ../ 前缀，按 part 目录解析
+        const segs = (dir + target).split("/");
+        const stack: string[] = [];
+        for (const s of segs) {
+          if (!s || s === ".") continue;
+          if (s === "..") stack.pop();
+          else stack.push(s);
+        }
+        target = stack.join("/");
       }
-      target = stack.join("/");
     }
     out.set(rel.getAttribute("Id") ?? "", target);
   }
@@ -393,7 +398,7 @@ function transitionOf(doc: Document): Slide["transition"] {
   if (!tr) return undefined;
   for (const c of Array.from(tr.children)) {
     if (c.namespaceURI === P) {
-      return { type: c.localName, spd: tr.getAttribute("spd") ?? undefined, dir: tr.getAttribute("dir") ?? undefined };
+      return { type: c.localName, spd: tr.getAttribute("spd") ?? undefined, dir: c.getAttribute("dir") ?? undefined };
     }
   }
   return undefined;
