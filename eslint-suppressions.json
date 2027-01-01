@@ -1629,9 +1629,6 @@
     }
   },
   "bridge/src/sessions.ts": {
-    "@typescript-eslint/consistent-type-definitions": {
-      "count": 3
-    },
     "@typescript-eslint/no-base-to-string": {
       "count": 1
     },
@@ -1639,16 +1636,13 @@
       "count": 6
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 54
+      "count": 50
     },
     "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
-    },
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 9
+      "count": 8
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 67
@@ -1657,21 +1651,15 @@
       "count": 16
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 215
+      "count": 213
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 2
-    },
-    "@typescript-eslint/non-nullable-type-assertion-style": {
-      "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 3
     },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 3
-    },
-    "@typescript-eslint/prefer-string-starts-ends-with": {
       "count": 3
     },
     "@typescript-eslint/require-await": {

@@ -47,7 +47,8 @@ npm run test:hotdeploy                                                # 热部�
 npm run test:deps                                                     # 依赖清单：pi 下限与扩展下限、三份 README 表逐包对齐 deps.ts（D220 / D223 / D568 / D637）
 npm run test:deps:ui                                                  # 设置 → 依赖面板：真 Chromium，期望值取自 /api/deps 不写死版本（需先 build）
 npm run test:start-check                                              # 启动关卡：齐了放行 / 缺了就拦 / 旧的算缺 / 缓存命中 / 手动安装文案（假 pi list，D224）；子包按各自目录安装、不带 --prefix（D618）
-npm run test:context                                                  # 上下文日志：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由
+npm run test:context                                                  # 上下文日志与交接：七类拆分、逐请求快照、旧日志不画崩（D271）；D556 的 meta 帧 / 基线 / 增量 / 路由；D661 交接模型继承单测
+node bridge/tests/handoff-model-e2e.mjs                               # 自动 / 手动交接继承原会话当前模型与思考档位、保留非模型启动参数、reload 续接不覆写（D661，需先 build:bridge）
 npm run test:session-stats                                            # 会话时间统计：过滤 / 排序 / 重复徽标 / 跨度 / 提示词与桥端转录折算（D600）
 npm run test:taskbar-badge                                            # 待答数字：全部会话问卷 + 审批合计、当前会话本地队列覆盖、标题 (n) 前缀、App Badge 写入（D604）
 npm run test:models                                                   # 模型目录：两段式抓取、`models.json` 监听与 `sync()` 基线同步、按供应商刷新（github-copilot / copilot / 通用重取）、原生目录扩展（D150、D580、D613，不调真实模型）
