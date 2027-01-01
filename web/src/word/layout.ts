@@ -118,6 +118,8 @@ interface Tok {
   /** 归属 run 的有效样式（tokenize 时附上，断行不再回查）。 */
   style: RunStyle;
   image?: { blob: Uint8Array; wPx: number; hPx: number };
+  /** 列表标签 tab 的固定制表位（行内相对）：直接跳到左缩进处；未给定时用默认 0.5" 制表位。 */
+  tabStop?: number;
 }
 
 const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF\u3040-\u30FF]/;
@@ -192,7 +194,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
   };
   const tokWidth = (tk: Tok): number => {
     if (tk.image) return tk.image.wPx;
-    if (tk.kind === "tab") return tabWidth(curW);
+    if (tk.kind === "tab") return tk.tabStop !== undefined && tk.tabStop > curW ? tk.tabStop - curW : tabWidth(curW);
     return measurer.measure(tk.text, tk.style).widthPx;
   };
   for (const tk of toks) {
@@ -390,12 +392,12 @@ function listLabelOf(
 }
 
 /** 把编号标签 + 制表位插到段首；bullet 的 PUA 字符换 Symbol 字体渲染。 */
-function prependListLabel(toks: Tok[], listLabel: string, doc: WordDoc): void {
+function prependListLabel(toks: Tok[], listLabel: string, doc: WordDoc, tabStop?: number): void {
   const base = toks[0]?.style ?? { family: doc.minorFont, bold: false, italic: false, sizePt: 10.5 };
   const cp = listLabel.codePointAt(0) ?? 0;
   const st = cp >= 0xf020 && cp <= 0xf0ff ? { ...base, family: "Symbol" } : base;
   const kind = CJK_RE.test(listLabel[0] ?? "") ? "cjk" : "latin";
-  toks.unshift({ text: "\t", kind: "tab", style: st });
+  toks.unshift({ text: "\t", kind: "tab", style: st, tabStop });
   toks.unshift({ text: listLabel, kind, style: st });
 }
 
@@ -415,6 +417,26 @@ function applyJustifyAlign(lines: PlacedLine[], contentW: number): void {
   if (lines.length) lines[lines.length - 1].align = "left";
 }
 
+interface ParaIndent {
+  firstL: number;
+  indL: number;
+  indR: number;
+  contentW: number;
+  tabStop: number | undefined;
+}
+
+/** 逐行缩进：首行 first=left+first、hanging=left−hanging（互斥，first 优先），其余行在 left；
+ *  断行宽取两行宽里窄的，首行与续行都不溢出版心；tabStop 给列表标签 tab 跳到左缩进处。 */
+function resolveIndent(props: WordParaProps, maxWidthPx: number): ParaIndent {
+  const indL = pxTwip(props.indent?.left);
+  const indR = pxTwip(props.indent?.right);
+  const indFirst = pxTwip(props.indent?.first);
+  const indHang = pxTwip(props.indent?.hanging);
+  const firstL = indFirst !== 0 ? indL + indFirst : indL - indHang;
+  const contentW = Math.min(Math.max(20, maxWidthPx - indL - indR), Math.max(20, maxWidthPx - firstL - indR));
+  return { firstL, indL, indR, contentW, tabStop: indHang > 0 ? indHang : undefined };
+}
+
 /** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
 function layoutParagraph(
   measurer: Measurer,
@@ -428,12 +450,11 @@ function layoutParagraph(
 ): LaidPara {
   const props = resolvedParaProps(doc, para);
   const paraStyleIds = styleChainOf(doc, para.styleId);
-  const indentL = pxTwip(props.indent?.left) + pxTwip(props.indent?.first);
-  const indentR = pxTwip(props.indent?.right);
-  const contentW = Math.max(20, maxWidthPx - indentL - indentR);
+  const ind = resolveIndent(props, maxWidthPx);
   const toks = paraTokens(para, (run) => runStyleOf(doc, paraStyleIds, run));
-  if (listLabel) prependListLabel(toks, listLabel, doc);
-  const breaks = breakLines(measurer, toks, contentW);
+  // 悬挂缩进：列表标签的 tab 直接跳到左缩进处（行内相对 = hanging），正文与续行对齐
+  if (listLabel) prependListLabel(toks, listLabel, doc, ind.tabStop);
+  const breaks = breakLines(measurer, toks, ind.contentW);
   // 空段（无 run）也要占一行高（Word 行为：空回车不塌）
   if (!breaks.length) {
     const st = runStyleOf(doc, paraStyleIds, { t: " " });
@@ -443,11 +464,12 @@ function layoutParagraph(
   const lines: PlacedLine[] = [];
   const sp = suppressSpacing ? undefined : props.spacing;
   let y = originY + pxTwip(sp?.before);
-  for (const lb of breaks) {
+  for (let li = 0; li < breaks.length; li++) {
+    const lb = breaks[li];
     // 行高下限：字形墨迹 + CELL_LEADING，防单倍率/紧行距下行高小于字形、文字切边框。
     const h = Math.max(lineHeightPx(lb.naturalH, props.spacing), fragsInk(measurer, lb.frags) + CELL_LEADING);
     lines.push({
-      xPx: originX + alignX(props.align ?? "left", maxWidthPx, lb.widthPx, indentL, indentR),
+      xPx: originX + alignX(props.align ?? "left", maxWidthPx, lb.widthPx, li === 0 ? ind.firstL : ind.indL, ind.indR),
       yPx: y,
       widthPx: lb.widthPx,
       heightPx: h,
@@ -457,7 +479,7 @@ function layoutParagraph(
     y += h;
   }
   y += pxTwip(sp?.after);
-  if (props.align === "justify") applyJustifyAlign(lines, contentW);
+  if (props.align === "justify") applyJustifyAlign(lines, ind.contentW);
   return { lines, heightPx: y - originY, border: props.border?.bottom };
 }
 

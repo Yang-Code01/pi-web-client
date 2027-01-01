@@ -143,7 +143,9 @@ function pBdrBottomOf(el: Element | null): string | undefined {
   if (!pb) return undefined;
   const val = attr(pb, W, "val");
   if (!val || val === "none" || val === "nil") return undefined;
-  return attr(pb, W, "color") ?? "000000";
+  // "auto" 是占位色值，拼 "#auto" 非法 CSS 会让底边框消失；回退黑
+  const color = attr(pb, W, "color");
+  return color && color !== "auto" ? color : "000000";
 }
 
 function pPrOf(el: Element | null): PPr {
@@ -280,7 +282,9 @@ function tblBordersOf(tblPr: Element | null): WordTable["borders"] {
   for (const side of ["top", "left", "bottom", "right", "insideH", "insideV"] as const) {
     const b = child(borders, W, side);
     const val = attr(b, W, "val");
-    if (b && val && val !== "none" && val !== "nil") out[side] = attr(b, W, "color") ?? "000000";
+    // "auto" 是占位色值，拼 "#auto" 非法 CSS 会让边框消失；回退黑
+    const color = attr(b, W, "color");
+    if (b && val && val !== "none" && val !== "nil") out[side] = color && color !== "auto" ? color : "000000";
   }
   return Object.keys(out).length ? out : undefined;
 }
