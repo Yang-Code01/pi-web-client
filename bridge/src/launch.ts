@@ -34,7 +34,7 @@ export interface LaunchOptions {
   offline?: boolean;
 }
 
-const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+export const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 function pathList(value: unknown, what: string): string[] | undefined {
   if (value == null || value === "") return undefined;
@@ -59,7 +59,7 @@ export function cleanLaunch(raw: unknown): LaunchOptions {
   }
   const thinking = typeof r.thinking === "string" ? r.thinking.trim() : "";
   if (thinking) {
-    if (!LEVELS.has(thinking)) throw new Error(`思考档位只能是 ${[...LEVELS].join(" / ")}`);
+    if (!THINKING_LEVELS.has(thinking)) throw new Error(`思考档位只能是 ${[...THINKING_LEVELS].join(" / ")}`);
     out.thinking = thinking;
   }
   const tools = typeof r.tools === "string" ? r.tools.replace(/\s+/g, "") : "";

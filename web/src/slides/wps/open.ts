@@ -4,7 +4,7 @@
  * - .ppt：MS-PPT 二进制 web 侧解不动，走桥端 /api/slides/raster（WPS 自己的 kwpsconvert
  *   ppt2photo 逐页栅格，2026-12 第二阶段）—— 内容保真度即 WPS 本尊。
  * 坏包 / 取字节失败抛错：调用方（app.ts）失败时报警告，用户可从标题栏选「使用默认程序
- * 打开」（老 D209 PDF 翻页浮层已在本 PR 移除，见 DECISIONS D661/D662）。
+ * 打开」（老 D209 PDF 翻页浮层已在本 PR 移除，见 DECISIONS D662/D663）。
  */
 import type { PreviewInfo } from "../../types.ts";
 import { errText, tr } from "../../i18n/index.ts";
