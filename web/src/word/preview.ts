@@ -69,13 +69,7 @@ export function mountWordPreview(body: HTMLElement, info: PreviewInfo, host: Wor
       scroll.style.cssText =
         "position:absolute;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:18px;background:var(--sunken, #17181c);";
       scroll.append(buildWordView(doc, pages));
-      // 「使用默认程序打开」常驻钮：顶栏那颗面板窄时会折进溢出菜单，这里补一颗悬浮在预览右上角的，
-      // 锚在 body（.word 已 position:relative）上不随滚动走。复用 failCard 的 i18n 键与 host.openInApp。
-      const openBtn = el("button", "btn word-open-in-app");
-      openBtn.textContent = tr("使用默认程序打开");
-      openBtn.style.cssText = "position:absolute;top:10px;right:12px;z-index:2;";
-      openBtn.addEventListener("click", () => host.openInApp(info.token));
-      body.replaceChildren(scroll, openBtn);
+      body.replaceChildren(scroll);
     } catch (err) {
       if (my !== gen || !body.isConnected) return;
       failCard(body, err, host, info);
