@@ -1,11 +1,13 @@
 // 验证矩阵：每个测试 deck 逐页截主画布，拼接触图存 evidence/web/sheet-<deck>.png
-import { loadPlaywright } from "file:///F:/pi-web-client-wt/feat/wps-ppt-preview/tools/playwright.mjs";
+import { loadPlaywright } from "./playwright.mjs";
+import { scratch } from "./paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
 const { chromium } = await loadPlaywright();
 const b = await chromium.launch();
-const OUT = "F:/pi-web-client-wt/feat/wps-ppt-preview/.scratch/wps-ppt-preview/evidence/web";
+const OUT = scratch("wps-ppt-preview", "evidence", "web");
+fs.mkdirSync(OUT, { recursive: true });
 const decks = [
   ["wps-t169.pptx", 5],
   ["wps-t43.pptx", 3],

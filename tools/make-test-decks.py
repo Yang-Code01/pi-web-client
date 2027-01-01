@@ -48,7 +48,13 @@ def sp(sid, name, x, y, w, h, body, fill=None, ln=None, geom='<a:prstGeom prst="
             f'<p:txBody><a:bodyPr wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720"/><a:lstStyle/>{body}</p:txBody></p:sp>')
 
 def para(text, sz=1800, b=0, color=None, algn=None, lvl=0, lnspc=None, italic=0):
-    ppr = f'<a:pPr{" algn=\"" + algn + "\"" if algn else ""}{" lvl=\"" + str(lvl) + "\"" if lvl else ""}>'
+    # f-string 表达式里不能有反斜杠（py<3.12 语法错误）：属性串先拼好再插值
+    attrs = ""
+    if algn:
+        attrs += ' algn="' + algn + '"'
+    if lvl:
+        attrs += ' lvl="' + str(lvl) + '"'
+    ppr = f'<a:pPr{attrs}>'
     if lnspc:
         ppr += f'<a:lnSpc><a:spcPts val="{lnspc}"/></a:lnSpc>'
     ppr += '<a:buChar char="•"/></a:pPr>' if lvl else '<a:buNone/></a:pPr>'
@@ -146,7 +152,7 @@ if __name__ == '__main__':
         tbl_shape(2, I, I, [int(3*I), int(3*I), int(3*I)], [
             (int(0.6*I), [(1, '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>', scheme_para('表头一', 1600, 'lt1', 1)), (1, '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>', scheme_para('表头二', 1600, 'lt1', 1)), (1, '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>', scheme_para('表头三', 1600, 'lt1', 1))]),
             (int(0.6*I), [(2, '<a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill>', para('跨两列单元格', 1600)), (1, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>', para('单列', 1600))]),
-            (int(0.6*I), [(1, '<a:noFill/>', para('无填充格', 1600)), (1, '<a:solidFill><a:schemeClr val="accent3" alpha="30000"/></a:solidFill>', para('半透明填充', 1600)), (1, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>', para('白底', 1600))]),
+            (int(0.6*I), [(1, '<a:noFill/>', para('无填充格', 1600)), (1, '<a:solidFill><a:schemeClr val="accent3"><a:alpha val="30000"/></a:schemeClr></a:solidFill>', para('半透明填充', 1600)), (1, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>', para('白底', 1600))]),
         ]),
     ])
     s4 = slide([

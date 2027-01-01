@@ -113,13 +113,16 @@ export function openPresenter(host: PresenterHost): PresenterHandle {
     host.closeShow();
   });
 
+  let lastCur = -1;
   const paint = () => {
     const cur = host.cur();
+    lastCur = cur;
     const total = host.deck.slides.length;
     const draw = (cv: HTMLCanvasElement, i: number) => {
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(2, cv.clientWidth * dpr);
-      const h = Math.max(2, cv.clientHeight * dpr);
+      // Math.round：非整数 DPR 下 cv.width（整数）与带小数的 w 永不相等，不取整每次重设画布把帧清掉
+      const w = Math.max(2, Math.round(cv.clientWidth * dpr));
+      const h = Math.max(2, Math.round(cv.clientHeight * dpr));
       if (cv.width !== w || cv.height !== h) {
         cv.width = w;
         cv.height = h;
@@ -127,8 +130,9 @@ export function openPresenter(host: PresenterHost): PresenterHandle {
       drawSlide(cv.getContext("2d")!, host.deck, i, cv.width, cv.height, host.cache);
     };
     draw(curCanvas, cur);
-    nextLabel.textContent = tr("第 {p1} 张幻灯片", { p1: cur + 1 });
-    draw(nextCanvas, Math.min(total - 1, cur + 1));
+    const ni = Math.min(total - 1, cur + 1);
+    nextLabel.textContent = tr("第 {p1} 张幻灯片", { p1: ni + 1 });
+    draw(nextCanvas, ni);
     thumbs.forEach((t, i) => {
       t.classList.toggle("cur", i === cur);
       draw(t, i);
@@ -138,7 +142,10 @@ export function openPresenter(host: PresenterHost): PresenterHandle {
   const onResize = () => paint();
   window.addEventListener("resize", onResize);
   paint();
-  const poll = window.setInterval(paint, 500);
+  // 轮询只在页号变化时重绘：每 500ms 无条件重绘全部缩略图在页数多时持续占主线程
+  const poll = window.setInterval(() => {
+    if (host.cur() !== lastCur) paint();
+  }, 500);
 
   const destroy = () => {
     window.clearInterval(tick);

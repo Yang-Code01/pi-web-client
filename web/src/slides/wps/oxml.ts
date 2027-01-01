@@ -178,7 +178,7 @@ function fillOf(spPr: Element | null): Fill {
 function gradFillOf(el: Element): Fill {
   const stops: FillStop[] = [];
   for (const gs of Array.from(el.getElementsByTagNameNS(A, "gs"))) {
-    stops.push({ pos: Number(gs.getAttribute("pos") ?? 0) / 1000, color: colorOf(gs) ?? { rgb: "000000" } });
+    stops.push({ pos: Number(gs.getAttribute("pos") ?? 0) / 100000, color: colorOf(gs) ?? { rgb: "000000" } });
   }
   const lin = el.getElementsByTagNameNS(A, "lin")[0];
   return { kind: "grad", stops, ang: lin ? Number(lin.getAttribute("ang") ?? 0) / 60000 : 0 };
@@ -237,11 +237,13 @@ function parseTbl(child: Element): Shape | null {
   const cols = Array.from(gf.getElementsByTagNameNS(A, "gridCol")).map((c) => Number(c.getAttribute("w") ?? 0));
   const rows = Array.from(gf.getElementsByTagNameNS(A, "tr")).map((tr) => ({
     h: Number(tr.getAttribute("h") ?? 0),
-    cells: Array.from(tr.getElementsByTagNameNS(A, "tc")).map((tc) => ({
-      paras: parasOf(tc.getElementsByTagNameNS(A, "txBody")[0]),
-      fill: fillOf(tc.getElementsByTagNameNS(A, "tcPr")[0]),
-      span: Number(tc.getAttribute("gridSpan") ?? 1),
-    })),
+    cells: Array.from(tr.getElementsByTagNameNS(A, "tc"))
+      .filter((tc) => tc.getAttribute("hMerge") !== "1") // gridSpan 起始格后的占位格，列宽已计过，再收就错位
+      .map((tc) => ({
+        paras: parasOf(tc.getElementsByTagNameNS(A, "txBody")[0]),
+        fill: fillOf(tc.getElementsByTagNameNS(A, "tcPr")[0]),
+        span: Number(tc.getAttribute("gridSpan") ?? 1),
+      })),
   }));
   return {
     kind: "tbl",
@@ -266,20 +268,29 @@ function pPrOf(pPr: Element | null): { align?: string; lvl?: number; bullet?: st
   };
 }
 
+function runOf(el: Element): Run | null {
+  const rPr = el.getElementsByTagNameNS(A, "rPr")[0];
+  const t = el.getElementsByTagNameNS(A, "t")[0]?.textContent ?? "";
+  if (!t) return null;
+  return {
+    t,
+    sz: rPr?.getAttribute("sz") ? Number(rPr.getAttribute("sz")) / 100 : undefined,
+    b: rPr?.getAttribute("b") === "1",
+    i: rPr?.getAttribute("i") === "1",
+    color: colorOf(rPr?.getElementsByTagNameNS(A, "solidFill")[0] ?? null),
+    font: rPr?.getElementsByTagNameNS(A, "latin")[0]?.getAttribute("typeface") ?? undefined,
+  };
+}
+
 function runsOf(p: Element): Run[] {
   const out: Run[] = [];
-  for (const r of Array.from(p.getElementsByTagNameNS(A, "r"))) {
-    const rPr = r.getElementsByTagNameNS(A, "rPr")[0];
-    const t = r.getElementsByTagNameNS(A, "t")[0]?.textContent ?? "";
-    if (!t) continue;
-    out.push({
-      t,
-      sz: rPr?.getAttribute("sz") ? Number(rPr.getAttribute("sz")) / 100 : undefined,
-      b: rPr?.getAttribute("b") === "1",
-      i: rPr?.getAttribute("i") === "1",
-      color: colorOf(rPr?.getElementsByTagNameNS(A, "solidFill")[0] ?? null),
-      font: rPr?.getElementsByTagNameNS(A, "latin")[0]?.getAttribute("typeface") ?? undefined,
-    });
+  // 按文档序扫直接子：a:r 文本、a:fld 字段（页码/日期）、a:br 软换行；只收 a:r 会把 br 两侧粘成一行、字段整个丢。
+  for (const el of Array.from(p.children)) {
+    if (el.localName === "br") out.push({ t: "\n" });
+    else if (el.localName === "r" || el.localName === "fld") {
+      const r = runOf(el);
+      if (r) out.push(r);
+    }
   }
   return out;
 }

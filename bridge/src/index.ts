@@ -2314,15 +2314,10 @@ async function main(): Promise<void> {
     }
 
     // D209 PDF 翻页 + 第二阶段 WPS 栅格：逻辑搬去 slides-routes.ts（给体积棘轮腾行数）。
+    // 返回值要接：非 GET/POST 的其它方法 handleSlidesRoutes 不写响应，落回后面的 404 路，不能挂起。
     if (url.pathname === "/api/slides/pdf" || url.pathname === "/api/slides/raster") {
-      await handleSlidesRoutes(req, res, url, {
-        publicReq,
-        resolveGrant: resolveSheetGrant,
-        fail,
-        json,
-        readBody,
-      });
-      return;
+      if (await handleSlidesRoutes(req, res, url, { publicReq, resolveGrant: resolveSheetGrant, fail, json, readBody }))
+        return;
     }
 
     // The file explorer's save: only paths /api/preview handed out as text may be written.

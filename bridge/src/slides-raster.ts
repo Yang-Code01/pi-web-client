@@ -70,7 +70,7 @@ function pageFiles(dir: string): string[] {
       .readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isFile() && /^page_\d+\.png$/.test(e.name))
       .map((e) => e.name)
-      .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))
+      .sort((a, b) => Number(a.slice(5, -4)) - Number(b.slice(5, -4)))
       .map((f) => path.join(dir, f));
   } catch {
     return [];
@@ -135,7 +135,11 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
     });
   });
   inflight.set(dir, run);
-  void run.finally(() => inflight.delete(dir));
+  // finally 派生的 Promise 跟 reject 且无人接会炸 unhandledRejection：清理用 then 双分支挂平。
+  void run.then(
+    () => inflight.delete(dir),
+    () => inflight.delete(dir),
+  );
   return run;
 }
 

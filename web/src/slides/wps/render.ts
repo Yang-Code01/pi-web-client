@@ -19,14 +19,29 @@ export function resolveColor(c: Color | undefined, deck: Deck, fallback = "00000
   if (!c) return fallback;
   if (c.rgb) return c.rgb;
   if (c.scheme) {
-    const hit = deck.theme.colors.get(c.scheme);
+    // clrMap 不读：tx1/bg1/tx2/bg2 固定映射到 dk1/lt1/dk2/lt2（PPT/WPS 默认映射同义），查不到才回落。
+    const key =
+      c.scheme === "tx1"
+        ? "dk1"
+        : c.scheme === "bg1"
+          ? "lt1"
+          : c.scheme === "tx2"
+            ? "dk2"
+            : c.scheme === "bg2"
+              ? "lt2"
+              : c.scheme;
+    const hit = deck.theme.colors.get(key);
     if (hit?.rgb) return hit.rgb;
   }
   return fallback;
 }
 
 function family(deck: Deck, font?: string): string {
-  return font ?? (deck.theme.minorFont ? deck.theme.minorFont : "sans-serif");
+  // +mj-lt / +mn-lt 是主题字体引用，要解成主题里的实际字族名，不能当字面字体用。
+  const f = font === "+mj-lt" ? deck.theme.majorFont : font === "+mn-lt" ? deck.theme.minorFont : font;
+  if (f !== undefined && f !== "") return f;
+  const minor = deck.theme.minorFont;
+  return minor !== "" ? minor : "sans-serif";
 }
 
 function fontString(fam: string, b: boolean, i: boolean, px: number): string {
@@ -152,7 +167,14 @@ function tokens(t: string): string[] {
   return out;
 }
 
-/** 段内逐 run 排词换行（px 坐标已就位）。 */
+interface Tok {
+  wd: string;
+  w: number;
+  font: string;
+  color: string;
+}
+
+/** 段内逐 run 排词换行（px 坐标已就位）；先分行再逐行对齐，返回下一段顶部 y。 */
 function drawRuns(
   ctx: CanvasRenderingContext2D,
   deck: Deck,
@@ -162,29 +184,47 @@ function drawRuns(
   maxW: number,
   ptPx: number,
   bulletW: number,
-): void {
+): number {
   const szPt = para.runs[0]?.sz ?? 18;
-  let cx = x + bulletW;
-  let lineW = 0;
   const lineH = szPt * ptPx * 1.2;
   const ascent = szPt * ptPx * 0.8;
+  const lines: Tok[][] = [[]];
+  let lineW = 0;
   for (const r of para.runs) {
     const rpx = (r.sz ?? szPt) * ptPx;
-    ctx.font = fontString(family(deck, r.font), !!r.b, !!r.i, rpx);
-    ctx.fillStyle = r.color ? cssColor(r.color, deck) : "#000000";
+    const font = fontString(family(deck, r.font), !!r.b, !!r.i, rpx);
+    const color = r.color ? cssColor(r.color, deck) : "#000000";
     for (const wd of tokens(r.t)) {
       if (!wd) continue;
-      const ww = ctx.measureText(wd).width;
-      if (lineW + ww > maxW && lineW > 0) {
-        y += lineH;
+      if (wd === "\n") {
+        lines.push([]);
         lineW = 0;
-        cx = x + bulletW;
+        continue;
       }
-      ctx.fillText(wd, cx, y + ascent);
-      cx += ww;
-      lineW += ww;
+      ctx.font = font;
+      const w = ctx.measureText(wd).width;
+      if (lineW + w > maxW && lineW > 0) {
+        lines.push([]);
+        lineW = 0;
+      }
+      lines[lines.length - 1].push({ wd, w, font, color });
+      lineW += w;
     }
   }
+  for (const line of lines) {
+    const lw = line.reduce((a, t) => a + t.w, 0);
+    let cx = x + bulletW;
+    if (para.align === "ctr") cx += Math.max(0, (maxW - lw) / 2);
+    else if (para.align === "r") cx += Math.max(0, maxW - lw);
+    for (const t of line) {
+      ctx.font = t.font;
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.wd, cx, y + ascent);
+      cx += t.w;
+    }
+    y += lineH;
+  }
+  return y;
 }
 
 /** 画一段，返回下一段的 y（px）。bullet 照 WPS 实拍：符号紧贴文字、悬挂缩进。 */
@@ -199,7 +239,6 @@ function drawPara(
 ): number {
   const szPt = para.runs[0]?.sz ?? 18;
   const px = szPt * ptPx;
-  const lineH = px * 1.2;
   const ascent = px * 0.8;
   let bulletW = 0;
   if (para.bullet) {
@@ -208,9 +247,8 @@ function drawPara(
     bulletW = ctx.measureText(para.bullet + " ").width;
     ctx.fillText(para.bullet + " ", x, y + ascent);
   }
-  drawRuns(ctx, deck, para, x, y, Math.max(10, width - bulletW), ptPx, bulletW);
-  // 段对齐 ctr/r 的多行近似留差分校准（第一阶段不做整段重排）
-  return y + lineH;
+  // 段对齐 ctr/r 多行逐行对齐（近似 WPS）；整段重排留差分校准
+  return drawRuns(ctx, deck, para, x, y, Math.max(10, width - bulletW), ptPx, bulletW);
 }
 
 function applyXfrm(
@@ -431,28 +469,6 @@ export function drawSlide(
     paintFill(ctx, slide.bg, deck, SW, SH);
   }
   const ptPx = EMU_PER_PT * k;
-  if (slide) {
-    slide.shapes.forEach((s, i) => {
-      drawShape(ctx, deck, s, k, ptPx, cache);
-      const dbg = (window as unknown as Record<string, unknown>).__dbg;
-      if (dbg) {
-        ctx.save();
-        ctx.strokeStyle = "#ff0000";
-        ctx.lineWidth = 1;
-        if (s.kind === "sp") ctx.strokeRect(s.xfrm.x * k, s.xfrm.y * k, s.xfrm.w * k, s.xfrm.h * k);
-        ctx.fillStyle = "#ff0000";
-        ctx.font = "10px monospace";
-        ctx.fillText(String(i), s.xfrm.x * k + 2, s.xfrm.y * k + 10);
-        ctx.restore();
-      }
-    });
-  }
-  if ((window as unknown as Record<string, unknown>).__dbgBoxes) {
-    ctx.strokeStyle = "#ff0000";
-    ctx.lineWidth = 1;
-    for (const s of slide.shapes) {
-      if (s.kind === "sp") ctx.strokeRect(s.xfrm.x * k, s.xfrm.y * k, s.xfrm.w * k, s.xfrm.h * k);
-    }
-  }
+  for (const s of slide?.shapes ?? []) drawShape(ctx, deck, s, k, ptPx, cache);
   ctx.restore();
 }

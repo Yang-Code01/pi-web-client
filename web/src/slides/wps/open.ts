@@ -3,7 +3,8 @@
  * - .pptx：桥端 /raw/<token>/<rel> 拿字节 → 解包 → 预解码 → 开放映（第一阶段）。
  * - .ppt：MS-PPT 二进制 web 侧解不动，走桥端 /api/slides/raster（WPS 自己的 kwpsconvert
  *   ppt2photo 逐页栅格，2026-12 第二阶段）—— 内容保真度即 WPS 本尊。
- * 坏包 / 取字节失败抛错，调用方（app.ts）负责回落到 D209 的 PDF 翻页路。
+ * 坏包 / 取字节失败抛错：调用方（app.ts）失败时报警告，用户可从标题栏选「使用默认程序
+ * 打开」（老 D209 PDF 翻页浮层已在本 PR 移除，见 DECISIONS D661/D662）。
  */
 import type { PreviewInfo } from "../../types.ts";
 import type { Deck, Shape } from "./oxml.ts";
@@ -53,19 +54,44 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
   return { cx, cy, slides, theme: { colors: new Map(), majorFont: "", minorFont: "" } };
 }
 
-export async function openWpsShowFor(
+/** 同一文件去重：重复打开先关旧浮层再开新的（叠层会各挂一份 window keydown，一次按键翻所有放映）。 */
+const activeShows = new Map<string, ShowHandle>();
+const pendingShows = new Map<string, Promise<ShowHandle>>();
+
+export function openWpsShowFor(
   info: PreviewInfo,
   onExit: () => void,
   actions?: { reveal?: () => void; openSystem?: () => void },
 ): Promise<ShowHandle> {
+  const key = info.abs || info.token;
+  const inflight = pendingShows.get(key);
+  if (inflight) return inflight;
+  const p = openShow(key, info, onExit, actions);
+  pendingShows.set(key, p);
+  // 清理挂平：派生 Promise 不能跟 reject 且无人接（unhandledRejection）
+  p.then(
+    () => pendingShows.delete(key),
+    () => pendingShows.delete(key),
+  );
+  return p;
+}
+
+async function openShow(
+  key: string,
+  info: PreviewInfo,
+  onExit: () => void,
+  actions?: { reveal?: () => void; openSystem?: () => void },
+): Promise<ShowHandle> {
+  activeShows.get(key)?.close();
   const deck = /\.ppt$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
   const cache: RenderCache = { images: new Map() };
   await primeImages(cache, deck);
   let presenter: PresenterHandle | null = null;
-  return openWpsShow(
+  const handle = openWpsShow(
     deck,
     cache,
     () => {
+      activeShows.delete(key);
       presenter?.destroy();
       presenter = null;
       onExit();
@@ -80,4 +106,6 @@ export async function openWpsShowFor(
       },
     },
   );
+  activeShows.set(key, handle);
+  return handle;
 }

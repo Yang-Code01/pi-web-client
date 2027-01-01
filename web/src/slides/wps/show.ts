@@ -227,6 +227,13 @@ const KEY_ACTIONS: [string[], (st: ShowState) => void][] = [
 
 function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   if (st.closed) return;
+  // 浮窗是非模态的：修饰键（Ctrl+N/P/W 等）与应用输入框里的按键不归放映管，不能吞。
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (
+    ev.target instanceof HTMLElement &&
+    (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.target.isContentEditable)
+  )
+    return;
   if (!st.menu.hidden && ev.key === "Escape") {
     st.menu.hidden = true;
     ev.preventDefault();
@@ -379,6 +386,17 @@ function wireDialogChrome(root: HTMLElement, fit: () => void): () => void {
   return centerDialog;
 }
 
+/** 当前页高亮：轮询比给 goto 加回调便宜，且转场动画期间也能跟。 */
+function startThumbHighlight(st: ShowState, thumbs: HTMLElement, root: HTMLElement): void {
+  const hl = window.setInterval(() => {
+    if (st.closed || !root.isConnected) {
+      window.clearInterval(hl);
+      return;
+    }
+    Array.from(thumbs.children).forEach((c, i) => c.classList.toggle("cur", i === st.cur));
+  }, 300);
+}
+
 export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
   const dialogMode = opts.mode !== "fullscreen";
   const dom = buildShowDom(dialogMode, opts.name ?? tr("演示文稿"));
@@ -394,15 +412,10 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
     if (!thumbs.hidden && !thumbs.childElementCount) {
       renderThumbs(thumbs, deck, cache, (i) => st.goto(i));
     }
+    // 开关缩略图栏改变画布显示宽：不重 fit 的话位图被 CSS 拉伸变形，直到下次翻页才恢复
+    st.fit();
   });
-  // 当前页高亮：轮询比给 goto 加回调便宜，且转场动画期间也能跟
-  const hl = window.setInterval(() => {
-    if (st.closed || !root.isConnected) {
-      window.clearInterval(hl);
-      return;
-    }
-    Array.from(thumbs.children).forEach((c, i) => c.classList.toggle("cur", i === st.cur));
-  }, 300);
+  startThumbHighlight(st, thumbs, root);
 
   entry.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -436,7 +449,8 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   });
 
   root.addEventListener("mousedown", (ev) => {
-    if (ev.button === 0 && !(ev.target instanceof Element && ev.target.closest(".wps-dlg-head"))) {
+    // 只有按在画面区（body）才翻页：标题栏按钮 / 缩略图栏 / 右键菜单 / 演讲者视图钮都不算。
+    if (ev.button === 0 && ev.target instanceof Element && ev.target.closest(".wps-show-body")) {
       menu.hidden = true;
       st.next();
     }
@@ -448,6 +462,12 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   root.addEventListener(
     "wheel",
     (ev) => {
+      // 缩略图栏 / 菜单自己的滚动不翻幻灯片
+      if (
+        ev.target instanceof Element &&
+        (ev.target.closest(".wps-show-thumbs") || ev.target.closest(".wps-show-menu"))
+      )
+        return;
       const t = performance.now();
       if (t - wheelAt < 250) return;
       wheelAt = t;
@@ -510,7 +530,7 @@ function createState(
       if (st.closed) return;
       st.closed = true;
       if (animBox.id) cancelAnimationFrame(animBox.id);
-      window.removeEventListener("keydown", keyFn);
+      window.removeEventListener("keydown", keyFn, true);
       window.removeEventListener("resize", st.fit);
       root.remove();
       onExit();
