@@ -254,10 +254,11 @@ function contentChildren(el: Element): Element[] {
 
 /** 段内分页符（w:br type=page/column）把段落拆成多段：后段带 pageBreakBefore；
  *  sectBreak 只留在末段。无标记时原样返回单段。 */
-function splitPageBreaks(para: WordPara): WordPara[] {
+export function splitPageBreaks(para: WordPara): WordPara[] {
   if (!para.runs.some((r) => r.t.includes("\x0c"))) return [para];
   const out: WordPara[] = [];
-  let cur: WordPara = { ...para, runs: [], sectBreak: undefined };
+  // 首段：编号标签在此；边框只归整段末段（Word：标签/底边框每段只出现一次）
+  let cur: WordPara = { ...para, runs: [], sectBreak: undefined, border: undefined };
   for (const run of para.runs) {
     if (!run.t.includes("\x0c")) {
       cur.runs.push(run);
@@ -267,12 +268,13 @@ function splitPageBreaks(para: WordPara): WordPara[] {
     parts.forEach((p, i) => {
       if (i > 0) {
         out.push(cur);
-        cur = { ...para, runs: [], sectBreak: undefined, pageBreakBefore: true };
+        // 续段不重新计数编号、不重复画底边框
+        cur = { ...para, runs: [], sectBreak: undefined, border: undefined, num: undefined, pageBreakBefore: true };
       }
       if (p) cur.runs.push({ ...run, t: p });
     });
   }
-  out.push({ ...cur, sectBreak: para.sectBreak });
+  out.push({ ...cur, sectBreak: para.sectBreak, border: para.border });
   return out;
 }
 
