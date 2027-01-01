@@ -113,7 +113,7 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
 function lineDiv(ln: PlacedLine, doc: WordDoc, urls: string[]): HTMLElement {
   const d = el("div", "word-line");
   const justify = ln.align === "justify";
-  d.style.cssText = `position:absolute;left:${ln.xPx}px;top:${ln.yPx}px;width:${Math.max(ln.widthPx, 1)}px;height:${ln.heightPx}px;line-height:${ln.heightPx}px;white-space:${justify ? "pre-wrap" : "pre"};${justify ? "text-align:justify;" : ""}`;
+  d.style.cssText = `position:absolute;left:${ln.xPx}px;top:${ln.yPx}px;width:${Math.max(ln.widthPx, 1)}px;height:${ln.heightPx}px;line-height:${ln.heightPx}px;white-space:${justify ? "pre-wrap" : "pre"};${justify ? "text-align:justify;text-align-last:justify;" : ""}`;
   for (const f of ln.frags) {
     if (f.image) {
       const img = document.createElement("img");
@@ -165,13 +165,15 @@ function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc, urls: string
   const totalW = t.colWidthsPx.reduce((a, b) => a + b, 0);
   const lastIdx = t.rows.length - 1;
   for (let ri = 0; ri < t.rows.length; ri++) {
-    for (const cell of t.rows[ri].cells) {
+    const row = t.rows[ri];
+    for (const cell of row.cells) {
       const cd = el("div", "word-cell");
       cd.style.cssText = `position:absolute;left:${cell.xPx}px;top:${cell.yPx}px;width:${cell.wPx}px;height:${cell.hPx}px;`;
       if (cell.fill) cd.style.background = resolveColor(cell.fill, doc);
       cellBorders(t.borders, cd, {
-        firstRow: ri === 0,
-        lastRow: ri === lastIdx,
+        // 跨页拆 block 后 block 内行下标 ≠ 整表行下标：用行级标记画边框
+        firstRow: row.tableFirst ?? ri === 0,
+        lastRow: row.tableLast ?? ri === lastIdx,
         firstCol: cell.xPx <= t.xPx + 0.5,
         lastCol: cell.xPx + cell.wPx >= t.xPx + totalW - 0.5,
       });

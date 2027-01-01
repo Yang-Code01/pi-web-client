@@ -80,6 +80,9 @@ export interface PlacedRow {
   yPx: number;
   hPx: number;
   cells: PlacedCell[];
+  /** 整表首/末行标记：跨页拆 block 后 block 内行下标不再等于整表行下标，渲染层靠它画边框。 */
+  tableFirst?: boolean;
+  tableLast?: boolean;
 }
 
 export interface PlacedTable {
@@ -681,6 +684,12 @@ function layoutTable(
   };
 }
 
+/** 整表首/末行的行级标记：跨页拆 block 后 block 内行下标不再等于整表行下标，渲染层靠它画边框。 */
+function markTableRows(row: PlacedRow, ri: number, n: number): void {
+  row.tableFirst = ri === 0;
+  row.tableLast = ri === n - 1;
+}
+
 /** 整本文档 → 分页结果。分页只认「版心装不下」与分节符 / 段前分页。 */
 export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
   const sections = doc.sections.length ? doc.sections : [DEFAULT_SECTION];
@@ -724,11 +733,12 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
     } else {
       const g = sectionGeom(page.section);
       const laid = layoutTable(measurer, doc, block.table, g.right - g.left, g.left, y, counters);
-      // 逐行分页：装不下整行推新页（表格拆成多个 block，渲染器各页各画一段）；
-      // 旧实现整表一推，高过一页的长表会溢出版心底边。
+      // 逐行分页：装不下整行推新页（表格拆多 block）；旧实现整表一推、长表会溢出版心
       let cur: Extract<PlacedBlock, { kind: "table" }> | null = null;
       let curPage: WordPage | null = null;
-      for (const row of laid.table.rows) {
+      for (let ri = 0, n = laid.table.rows.length; ri < n; ri++) {
+        const row = laid.table.rows[ri];
+        markTableRows(row, ri, n);
         ensure(row.hPx);
         if (y !== row.yPx) {
           const delta = y - row.yPx;
