@@ -595,6 +595,14 @@ function transitionOf(doc: Document): Slide["transition"] {
   return undefined;
 }
 
+/** 形状有没有可显示内容：Choice 里公式/墨迹产出的空壳靠它决定取不取 Fallback。 */
+function hasContent(s: Shape): boolean {
+  if (s.kind === "pic") return s.blob !== null;
+  if (s.kind === "tbl") return true;
+  if (s.kind === "grp") return s.children.some(hasContent);
+  return s.paras.some((p) => p.runs.length > 0) || s.fill.kind !== "none";
+}
+
 function parseSlide(
   doc: Document,
   rels: Map<string, string>,
@@ -618,11 +626,18 @@ function parseSlide(
         const t = parseTbl(child);
         if (t) into.push(t);
       } else if (child.localName === "AlternateContent") {
-        // mc:AlternateContent（公式等）：优先 Choice 的真实内容，否则 Fallback 的替代形状
+        // mc:AlternateContent（公式/墨迹等）：Choice 全是我们读不懂的内容（a14:m 公式会
+        // 产出空壳）时取 Fallback 里可显示的替代形状/图，不留空白
         const choice = Array.from(child.children).find((el) => el.localName === "Choice");
         const fallback = Array.from(child.children).find((el) => el.localName === "Fallback");
-        if (choice) collect(choice, into);
-        else if (fallback) collect(fallback, into);
+        const fromChoice: Shape[] = [];
+        if (choice) collect(choice, fromChoice);
+        if (fromChoice.length && fromChoice.some(hasContent)) into.push(...fromChoice);
+        else {
+          const fromFallback: Shape[] = [];
+          if (fallback) collect(fallback, fromFallback);
+          into.push(...(fromFallback.length ? fromFallback : fromChoice));
+        }
       }
     }
   };

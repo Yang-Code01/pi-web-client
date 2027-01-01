@@ -430,6 +430,36 @@ function drawPic(
   ctx.restore();
 }
 
+/** 组缩放：把子形状几何换算到幻灯片坐标（递归到嵌套），画布不缩放；字号/描边宽保持原比例。 */
+function flattenChild(c: Shape, ox: number, oy: number, cx: number, cy: number, sx: number, sy: number): Shape {
+  const x = c.xfrm;
+  const nx = ox + (x.x - cx) * sx;
+  const ny = oy + (x.y - cy) * sy;
+  const xf = {
+    ...x,
+    x: nx,
+    y: ny,
+    w: x.w * sx,
+    h: x.h * sy,
+    chX: undefined,
+    chY: undefined,
+    chW: undefined,
+    chH: undefined,
+  };
+  if (c.kind !== "grp") return { ...c, xfrm: xf };
+  // 嵌套组：内外映射复合一次，子坐标直接进幻灯片坐标，内组只剩 rot/flip
+  const g = c.xfrm;
+  const isx = g.chW ? g.w / g.chW : 1;
+  const isy = g.chH ? g.h / g.chH : 1;
+  return {
+    ...c,
+    xfrm: xf,
+    children: c.children.map((gc) =>
+      flattenChild(gc, ox + (g.x - cx) * sx, oy + (g.y - cy) * sy, g.chX ?? 0, g.chY ?? 0, isx * sx, isy * sy),
+    ),
+  };
+}
+
 export function drawShape(
   ctx: CanvasRenderingContext2D,
   deck: Deck,
@@ -446,20 +476,21 @@ export function drawShape(
       ctx.rotate((rot * Math.PI) / 180);
       ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
     }
-    ctx.translate(x * k, y * k);
-    // 整组翻转（PPT/WPS 翻组时子元素跟着翻）
+    // 整组翻转（PPT/WPS 翻组时子元素跟着翻）；镜像绕组框中线
     if (flipH) {
-      ctx.translate(w * k, 0);
+      ctx.translate((2 * x + w) * k, 0);
       ctx.scale(-1, 1);
     }
     if (flipV) {
-      ctx.translate(0, h * k);
+      ctx.translate(0, (2 * y + h) * k);
       ctx.scale(1, -1);
     }
-    // 组内子坐标空间映射：slide = off + (child - chOff) * ext/chExt；退化维（chExt 0）用 1，chOff 仍扣除
-    ctx.scale(chW ? w / chW : 1, chH ? h / chH : 1);
-    ctx.translate(-(chX ?? 0) * k, -(chY ?? 0) * k);
-    for (const c of shape.children) drawShape(ctx, deck, c, k, ptPx, cache);
+    // 组缩放只换算子形状几何（递归到嵌套），不缩放画布：字号/描边宽保持原比例，
+    // PPT/WPS 缩放组不改字号，非等比也不拉扁字形
+    const sx = chW ? w / chW : 1;
+    const sy = chH ? h / chH : 1;
+    for (const c of shape.children)
+      drawShape(ctx, deck, flattenChild(c, x, y, chX ?? 0, chY ?? 0, sx, sy), k, ptPx, cache);
     ctx.restore();
     return;
   }
