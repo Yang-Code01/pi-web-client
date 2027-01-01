@@ -138,6 +138,13 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
     for (const block of page.blocks) {
       if (block.kind === "para") {
         for (const ln of block.lines) pd.append(lineDiv(ln, doc));
+        // 段落底边框（pBdr bottom，如 Title 样式横线）：贴末行下方 space≈4px，横跨版心宽。
+        const last = block.lines[block.lines.length - 1];
+        if (block.border && last) {
+          const b = el("div", "word-pbdr");
+          b.style.cssText = `position:absolute;left:${page.leftPx}px;top:${last.yPx + last.heightPx + 4}px;width:${page.rightPx - page.leftPx}px;height:1px;background:#${block.border};`;
+          pd.append(b);
+        }
       } else {
         renderTable(pd, block.table, doc);
       }

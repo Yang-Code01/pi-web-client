@@ -58,16 +58,14 @@ function boolAttr(el: Element | null | undefined, ns: string, name: string): boo
   return v !== "0" && v !== "false";
 }
 
-function colorOf(el: Element | null): WordColor | undefined {
+/** w:color / w:shd 的色值：WordprocessingML 把色写在属性上（w:val / w:fill / w:themeColor），
+ *  不是 a:srgbClr 子元素；读属性，themeColor 回落到主题 scheme。 */
+function colorOf(el: Element | null, valAttr = "val"): WordColor | undefined {
   if (!el) return undefined;
-  const rgb = child(el, A, "srgbClr");
-  if (rgb) return { rgb: attr(rgb, A, "val") };
-  const sys = child(el, A, "sysClr");
-  if (sys) return { rgb: attr(sys, A, "lastClr") };
-  const scheme = child(el, A, "schemeClr");
-  if (scheme) return { scheme: attr(scheme, A, "val") };
-  const theme = child(el, A, "themeColor");
-  if (theme) return { theme: attr(theme, A, "val") };
+  const rgb = attr(el, W, valAttr);
+  if (rgb) return { rgb };
+  const scheme = attr(el, W, "themeColor");
+  if (scheme) return { scheme };
   return undefined;
 }
 
@@ -118,6 +116,27 @@ function spacingOf(sp: Element): WordSpacing {
   };
 }
 
+/** 段落 numPr（numId/ilvl）；无返回 undefined。 */
+function numPrOf(el: Element | null): { numId: number; ilvl: number } | undefined {
+  const numPr = child(el, W, "numPr");
+  if (!numPr) return undefined;
+  return {
+    ilvl: num(child(numPr, W, "ilvl"), W, "val") ?? 0,
+    numId: num(child(numPr, W, "numId"), W, "val") ?? 0,
+  };
+}
+
+/** 段落 pBdr 底边色值（无 / none / nil 返回 undefined）。 */
+function pBdrBottomOf(el: Element | null): string | undefined {
+  const pbdr = child(el, W, "pBdr");
+  if (!pbdr) return undefined;
+  const pb = child(pbdr, W, "bottom");
+  if (!pb) return undefined;
+  const val = attr(pb, W, "val");
+  if (!val || val === "none" || val === "nil") return undefined;
+  return attr(pb, W, "color") ?? "000000";
+}
+
 function pPrOf(el: Element | null): PPr {
   const out: PPr = {};
   if (!el) return out;
@@ -131,13 +150,10 @@ function pPrOf(el: Element | null): PPr {
   if (sp) out.spacing = spacingOf(sp);
   if (boolAttr(child(el, W, "pageBreakBefore"), W, "val")) out.pageBreakBefore = true;
   if (boolAttr(child(el, W, "keepNext"), W, "val")) out.keepNext = true;
-  const numPr = child(el, W, "numPr");
-  if (numPr) {
-    out.num = {
-      ilvl: num(child(numPr, W, "ilvl"), W, "val") ?? 0,
-      numId: num(child(numPr, W, "numId"), W, "val") ?? 0,
-    };
-  }
+  const np = numPrOf(el);
+  if (np) out.num = np;
+  const borderBottom = pBdrBottomOf(el);
+  if (borderBottom) out.border = { bottom: borderBottom };
   const sect = child(el, W, "sectPr");
   if (sect) out.sectBreak = sectionOf(sect);
   return out;
@@ -235,7 +251,7 @@ function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Ar
     if (vmEl) out.vMerge = attr(vmEl, W, "val") === "restart" ? "restart" : "continue";
     const w = num(child(tcPr, W, "tcW"), W, "w");
     if (w !== undefined) out.widthTwip = w;
-    out.fill = colorOf(child(tcPr, W, "shd"));
+    out.fill = colorOf(child(tcPr, W, "shd"), "fill");
   }
   for (const c of Array.from(tc.children)) {
     if (c.localName === "p") out.paras.push(paraOf(c, rels, zip));

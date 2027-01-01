@@ -83,7 +83,7 @@ export interface PlacedTable {
 }
 
 export type PlacedBlock =
-  | { kind: "para"; yPx: number; heightPx: number; lines: PlacedLine[] }
+  | { kind: "para"; yPx: number; heightPx: number; lines: PlacedLine[]; border?: string }
   | { kind: "table"; yPx: number; heightPx: number; table: PlacedTable };
 
 export interface WordPage {
@@ -296,6 +296,7 @@ function runStyleOf(doc: WordDoc, paraStyleIds: string[], run: WordRun) {
 export interface LaidPara {
   lines: PlacedLine[];
   heightPx: number;
+  border?: string;
 }
 
 /** 行高：lineRule auto=倍率（line/240）、exact=固定、atLeast=下限。 */
@@ -401,7 +402,7 @@ function layoutParagraph(
     y += h;
   }
   y += pxTwip(props.spacing?.after);
-  return { lines, heightPx: y - originY };
+  return { lines, heightPx: y - originY, border: props.border?.bottom };
 }
 
 export const DEFAULT_SECTION: WordSection = {
@@ -520,7 +521,7 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
         const delta = y - (laid.lines[0]?.yPx ?? y);
         for (const ln of laid.lines) ln.yPx += delta;
       }
-      page.blocks.push({ kind: "para", yPx: y, heightPx: laid.heightPx, lines: laid.lines });
+      page.blocks.push({ kind: "para", yPx: y, heightPx: laid.heightPx, lines: laid.lines, border: laid.border });
       y += laid.heightPx;
       if (para.sectBreak) {
         sectionIndex++;
