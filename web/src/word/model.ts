@@ -117,4 +117,9 @@ export interface WordDoc {
   themeColors: Map<string, string>;
   majorFont: string;
   minorFont: string;
+  /** numbering.xml：numId→abstractNumId；abstractNumId→各级 {ilvl,start,numFmt,lvlText}。排版层据此算标签。 */
+  numbering?: {
+    nums: Map<number, number>;
+    abstracts: Map<number, { ilvl: number; start: number; numFmt: string; lvlText: string }[]>;
+  };
 }

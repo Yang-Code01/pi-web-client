@@ -4,8 +4,8 @@
  * 渲染层拿 zoom 自己乘；测量经 Measurer 注入（P3 用离屏 canvas 实现），排版不碰 DOM。
  * 样式链：docDefaults ← 段落样式 basedOn 链（基在前、派生在后覆盖）← rStyle 链 ← run 直 Formatting。
  * 已知近似（进差分校准清单）：禁则简化、widow/orphan 不查、tab 按 0.5" 制表位、
- * 编号标签（numbering.xml）留桩、表格跨页整行推页、行高用 fontBoundingBox、
- * justify 不撑、表格缩进（tblInd）不读、单元格边距固定 108twip 左右 / 0 上下。
+ * 表格跨页整行推页、justify 不撑、表格缩进（tblInd）不读。
+ * 已做：编号标签（numbering.xml，bullet 的 PUA 字符换 Symbol 渲染）、行高用真实行盒、单元格上下留白。
  */
 import type { WordColor, WordDoc, WordPara, WordParaProps, WordRun, WordSection, WordTable } from "./model.ts";
 
@@ -322,6 +322,47 @@ function alignX(
 }
 
 /** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
+/** 编号标签：按 (numId,ilvl) 计数；bullet 用 lvlText，其余替换 %N；升层时清掉深层计数。 */
+function listLabelOf(
+  doc: WordDoc,
+  counters: Map<string, number>,
+  num: { numId: number; ilvl: number } | undefined,
+): string | undefined {
+  const nb = doc.numbering;
+  if (!num || !nb) return undefined;
+  const absId = nb.nums.get(num.numId);
+  if (absId === undefined) return undefined;
+  const lvls = nb.abstracts.get(absId);
+  if (!lvls?.length) return undefined;
+  const lvl = lvls.find((l) => l.ilvl === num.ilvl) ?? lvls[lvls.length - 1];
+  const start = lvl.start ?? 1;
+  const key = `${num.numId}:${lvl.ilvl}`;
+  const cur = (counters.get(key) ?? start - 1) + 1;
+  counters.set(key, cur);
+  for (const k of [...counters.keys()]) {
+    const [nid, il] = k.split(":").map(Number);
+    if (nid === num.numId && il > lvl.ilvl) counters.delete(k);
+  }
+  if (lvl.numFmt === "bullet") return lvl.lvlText || "•";
+  let txt = lvl.lvlText;
+  if (!txt) txt = `${cur}.`;
+  return txt.replace(/%(\d)/g, (_m, d) => {
+    const n = Number(d);
+    const k = `${num.numId}:${n - 1}`;
+    return String(counters.get(k) ?? (n - 1 === lvl.ilvl ? cur : 1));
+  });
+}
+
+/** 把编号标签 + 制表位插到段首；bullet 的 PUA 字符换 Symbol 字体渲染。 */
+function prependListLabel(toks: Tok[], listLabel: string, doc: WordDoc): void {
+  const base = toks[0]?.style ?? { family: doc.minorFont, bold: false, italic: false, sizePt: 10.5 };
+  const cp = listLabel.codePointAt(0) ?? 0;
+  const st = cp >= 0xf020 && cp <= 0xf0ff ? { ...base, family: "Symbol" } : base;
+  const kind = CJK_RE.test(listLabel[0] ?? "") ? "cjk" : "latin";
+  toks.unshift({ text: "\t", kind: "tab", style: st });
+  toks.unshift({ text: listLabel, kind, style: st });
+}
+
 function layoutParagraph(
   measurer: Measurer,
   doc: WordDoc,
@@ -329,6 +370,7 @@ function layoutParagraph(
   maxWidthPx: number,
   originX: number,
   originY: number,
+  listLabel?: string,
 ): LaidPara {
   const props = resolvedParaProps(doc, para);
   const paraStyleIds = styleChainOf(doc, para.styleId);
@@ -336,6 +378,7 @@ function layoutParagraph(
   const indentR = pxTwip(props.indent?.right);
   const contentW = Math.max(20, maxWidthPx - indentL - indentR);
   const toks = paraTokens(para, (run) => runStyleOf(doc, paraStyleIds, run));
+  if (listLabel) prependListLabel(toks, listLabel, doc);
   const breaks = breakLines(measurer, toks, contentW);
   // 空段（无 run）也要占一行高（Word 行为：空回车不塌）
   if (!breaks.length) {
@@ -453,6 +496,7 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
   let page = newPage(sectionIndex, sections[0]);
   let y = page.topPx;
   const out: WordPage[] = [page];
+  const counters = new Map<string, number>();
   const cutPage = () => {
     const sec = sections[Math.min(sectionIndex, sections.length - 1)];
     page = newPage(sectionIndex, sec);
@@ -468,7 +512,8 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
       if (para.pageBreakBefore) cutPage();
       const g = sectionGeom(page.section);
       const contentW = g.right - g.left;
-      const laid = layoutParagraph(measurer, doc, para, contentW, g.left, y);
+      const label = listLabelOf(doc, counters, resolvedParaProps(doc, para).num);
+      const laid = layoutParagraph(measurer, doc, para, contentW, g.left, y, label);
       ensure(laid.heightPx);
       // 换页后 y 变了：行坐标整体平移（重排一遍代价高且无益）
       if (y !== laid.lines[0]?.yPx) {

@@ -311,6 +311,34 @@ function stylesOf(doc: Document): { styles: Map<string, WordStyle>; defaults: Wo
   return { styles, defaults };
 }
 
+/** numbering.xml → num→abstract 与各级定义（ilvl/start/numFmt/lvlText）；无 numbering.xml 返回 undefined。 */
+function numberingOf(zip: Map<string, Uint8Array>): WordDoc["numbering"] {
+  if (!zip.has("word/numbering.xml")) return undefined;
+  const d = xml(textOf(zip, "word/numbering.xml"));
+  const root = child(d.documentElement, W, "numbering") ?? d.documentElement;
+  const nums = new Map<number, number>();
+  for (const n of children(root, W, "num")) {
+    const numId = num(n, W, "numId");
+    const absId = num(child(n, W, "abstractNumId"), W, "val");
+    if (numId !== undefined && absId !== undefined) nums.set(numId, absId);
+  }
+  const abstracts = new Map<number, { ilvl: number; start: number; numFmt: string; lvlText: string }[]>();
+  for (const ab of children(root, W, "abstractNum")) {
+    const id = num(ab, W, "abstractNumId");
+    if (id === undefined) continue;
+    abstracts.set(
+      id,
+      children(ab, W, "lvl").map((l) => ({
+        ilvl: num(child(l, W, "ilvl"), W, "val") ?? 0,
+        start: num(child(l, W, "start"), W, "val") ?? 1,
+        numFmt: attr(child(l, W, "numFmt"), W, "val") ?? "decimal",
+        lvlText: attr(child(l, W, "lvlText"), W, "val") ?? "",
+      })),
+    );
+  }
+  return { nums, abstracts };
+}
+
 function themeOf(zip: Map<string, Uint8Array>): { colors: Map<string, string>; major: string; minor: string } {
   const colors = new Map<string, string>();
   let major = "";
@@ -391,5 +419,6 @@ export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
     themeColors: theme.colors,
     majorFont: theme.major,
     minorFont: theme.minor,
+    numbering: numberingOf(zip),
   };
 }
