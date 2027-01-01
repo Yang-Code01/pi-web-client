@@ -365,9 +365,13 @@ function drawTbl(
       const cw = colW.slice(ci, ci + cell.span).reduce((a, b) => a + b, 0) || colW[ci] || 0;
       ci += cell.span;
       if (cell.fill.kind !== "none") {
+        // paintFill 的渐变坐标按原点算：先平移到格子左上再建路径，远离原点的格子不错位
+        ctx.save();
+        ctx.translate(cx, cy);
         ctx.beginPath();
-        ctx.rect(cx, cy, cw, rh);
+        ctx.rect(0, 0, cw, rh);
         paintFill(ctx, cell.fill, deck, cw, rh);
+        ctx.restore();
       }
       ctx.beginPath();
       ctx.rect(cx, cy, cw, rh);
@@ -435,16 +439,25 @@ export function drawShape(
   cache: RenderCache,
 ): void {
   if (shape.kind === "grp") {
-    const { x, y, w, h, rot, chX, chY, chW, chH } = shape.xfrm;
+    const { x, y, w, h, rot, flipH, flipV, chX, chY, chW, chH } = shape.xfrm;
     ctx.save();
     if (rot) {
       ctx.translate((x + w / 2) * k, (y + h / 2) * k);
       ctx.rotate((rot * Math.PI) / 180);
       ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
     }
+    ctx.translate(x * k, y * k);
+    // 整组翻转（PPT/WPS 翻组时子元素跟着翻）
+    if (flipH) {
+      ctx.translate(w * k, 0);
+      ctx.scale(-1, 1);
+    }
+    if (flipV) {
+      ctx.translate(0, h * k);
+      ctx.scale(1, -1);
+    }
     // 组内子坐标空间映射：slide = off + (child - chOff) * ext/chExt
     if (chW && chH) {
-      ctx.translate(x * k, y * k);
       ctx.scale(w / chW, h / chH);
       ctx.translate(-(chX ?? 0) * k, -(chY ?? 0) * k);
     }
@@ -498,6 +511,10 @@ export function drawSlide(
   ctx.translate(ox, oy);
   const SW = deck.cx * k,
     SH = deck.cy * k;
+  // 按页面矩形裁剪：页外暂存的形状/图不画进黑边区被观众看到
+  ctx.beginPath();
+  ctx.rect(0, 0, SW, SH);
+  ctx.clip();
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, SW, SH);
   if (slide?.bg && slide.bg.kind !== "none") {

@@ -74,6 +74,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
 import { openSlidesFeedback } from "./slides/wps/open.ts";
+import { copyClipboard } from "./clipboard.ts";
 import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./sheet/csv.ts";
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
@@ -4142,14 +4143,11 @@ export class App {
           say(tr("还没有可复制的回复。"), "warn");
           return true;
         }
-        if (navigator.clipboard) {
-          void navigator.clipboard.writeText(text).then(
-            () => say(tr("已复制最后一条回复。")),
-            () => say(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给），可以用回复右上角的 ⧉。"), "warn"),
-          );
-        } else {
-          say(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给），可以用回复右上角的 ⧉。"), "warn");
-        }
+        copyClipboard(
+          text,
+          () => say(tr("已复制最后一条回复。")),
+          () => say(tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给），可以用回复右上角的 ⧉。"), "warn"),
+        );
         return done();
       }
       case "quit":
@@ -6692,7 +6690,11 @@ export class App {
     if (v.info.kind === "slides") {
       const info = v.info;
       this.closeViewer();
-      this.openSlides(info);
+      openSlidesFeedback(info, {
+        reveal: () => void this.reveal(info.abs),
+        openSystem: () => void this.openInApp(info.token),
+        notice: (text) => this.warn(text),
+      });
       return true;
     } // #113: CSV / TSV 也在浮窗里，但没有 xlsx 那种元数据——字节由页面自己解码、切格。
     if (/\.(csv|tsv)$/i.test(v.info.name)) {
@@ -6829,15 +6831,6 @@ export class App {
     this.overlay(dialog.root, "paper");
     this.raiseWindow(dialog.root);
     dialog.open();
-  }
-
-  /** D209 + WPS 复刻（2026-12）：pptx 直接进站内放映；接线与加载提示在 open.ts。 */
-  private openSlides(info: PreviewInfo): void {
-    openSlidesFeedback(info, {
-      reveal: () => void this.reveal(info.abs),
-      openSystem: () => void this.openInApp(info.token),
-      notice: (text) => this.warn(text),
-    });
   }
 
   /** md / text / html-source need the bytes; html and images load by url. */

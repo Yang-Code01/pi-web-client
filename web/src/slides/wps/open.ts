@@ -30,9 +30,9 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
     body: JSON.stringify({ token: info.token }),
   });
   if (!start.ok) {
-    // 桥端 fail() 会带 code/message：读出来给用户，别只留状态码
+    // 桥端 fail() 会带 code/message：读出来给用户，别只留状态码；文案走 tr 不硬编码中文
     const body = (await start.json().catch(() => null)) as { message?: string; code?: string } | null;
-    throw new Error(`栅格启动失败：${body?.message ?? body?.code ?? start.status}`);
+    throw new Error(tr("栅格启动失败：{p1}", { p1: body?.message ?? body?.code ?? start.status }));
   }
   const { pages } = (await start.json()) as { pages: number };
   const slides: Deck["slides"] = [];
@@ -40,7 +40,7 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
   let cy = 6858000;
   for (let i = 1; i <= pages; i++) {
     const res = await fetch(`/api/slides/raster?token=${encodeURIComponent(info.token)}&page=${i}`);
-    if (!res.ok) throw new Error(`第 ${i} 页栅格取不到：${res.status}`);
+    if (!res.ok) throw new Error(tr("第 {p1} 页栅格取不到：{p2}", { p1: i, p2: res.status }));
     const blob = new Uint8Array(await res.arrayBuffer());
     if (i === 1) {
       const bmp = await createImageBitmap(new Blob([blob]));

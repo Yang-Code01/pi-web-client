@@ -233,8 +233,8 @@ function bgOf(doc: Document): Fill | undefined {
 }
 
 /** 占位符文本字号继承（一阶段近似）：母版 txStyles / 版式 lstStyle 的 lvl1 defRPr sz。 */
-function textSzBoxes(doc: Document, master: boolean): { type: string; sz: number }[] {
-  const out: { type: string; sz: number }[] = [];
+function textSzBoxes(doc: Document, master: boolean): TextSz[] {
+  const out: TextSz[] = [];
   const szOf = (el: Element | undefined): number => {
     const v = el?.getElementsByTagNameNS(A, "defRPr")[0]?.getAttribute("sz");
     return v ? Number(v) / 100 : 0;
@@ -253,6 +253,7 @@ function textSzBoxes(doc: Document, master: boolean): { type: string; sz: number
       if (!ph) continue;
       out.push({
         type: ph.getAttribute("type") ?? "obj",
+        idx: ph.getAttribute("idx") ?? undefined,
         sz: szOf(sp.getElementsByTagNameNS(A, "lstStyle")[0]?.getElementsByTagNameNS(A, "lvl1pPr")[0]),
       });
     }
@@ -265,13 +266,15 @@ const PH_FAM: Record<string, string> = { ctrTitle: "title", subTitle: "body" };
 
 function inheritTextSz(boxes: TextSz[], ph: Element): number | undefined {
   const type = ph.getAttribute("type");
-  // 默认「标题和内容」版式的正文占位符只写 idx 不写 type：落 bodyStyle 不是 otherStyle
+  const idx = ph.getAttribute("idx") ?? "0";
+  // 默认「标题和内容」版式的正文占位符只写 idx 不写 type：落 body 族
   const fam = type === null ? "body" : (PH_FAM[type] ?? type);
-  return (
-    boxes.find((b) => b.type === type)?.sz ??
-    boxes.find((b) => b.type === fam)?.sz ??
-    boxes.find((b) => b.type === "other")?.sz
-  );
+  // 先族内按 idx 匹配（版式里多个正文占位符 idx 不同字号不同），再族，最后 other
+  const hit =
+    boxes.find((b) => b.idx !== undefined && b.idx === idx && (b.type === type || b.type === fam)) ??
+    boxes.find((b) => b.idx === undefined && (b.type === type || b.type === fam)) ??
+    boxes.find((b) => b.type === "other");
+  return hit?.sz;
 }
 
 /** <a:alpha val="12000"> = 12%；没有就当不透明。 */
@@ -439,6 +442,7 @@ function shapeXfrm(spPr: Element | null, ph: Element | undefined, inherit: (ph: 
 
 interface TextSz {
   type: string;
+  idx?: string;
   sz: number;
 }
 
@@ -469,11 +473,14 @@ function styleText(st: Element | undefined): { font?: string; color?: Color } {
 
 /** p:style 的 fillRef/lnRef 兑底填充/描边（直接插入的默认形状靠它上色）。 */
 function styleRefs(st: Element | undefined): { fill: Fill; ln: Ln } {
-  const refFill = st ? colorOf(st.getElementsByTagNameNS(A, "fillRef")[0] ?? null) : undefined;
-  const refLn = st ? colorOf(st.getElementsByTagNameNS(A, "lnRef")[0] ?? null) : undefined;
+  const fillRef = st?.getElementsByTagNameNS(A, "fillRef")[0];
+  const lnRef = st?.getElementsByTagNameNS(A, "lnRef")[0];
+  // idx="0" 表示不填充/不描边：带了颜色子元素也不上色
+  const fill = fillRef && fillRef.getAttribute("idx") !== "0" ? colorOf(fillRef) : undefined;
+  const ln = lnRef && lnRef.getAttribute("idx") !== "0" ? colorOf(lnRef) : undefined;
   return {
-    fill: refFill ? { kind: "solid", color: refFill } : { kind: "none" },
-    ln: refLn ? { w: undefined, color: refLn } : { none: true },
+    fill: fill ? { kind: "solid", color: fill } : { kind: "none" },
+    ln: ln ? { w: undefined, color: ln } : { none: true },
   };
 }
 
@@ -495,6 +502,9 @@ function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined, tex
   // spPr 有显式填充/描边子元素时用自带的，否则落 p:style 兑底
   const hasFillEl = hasChild(spPr, ["noFill", "solidFill", "gradFill", "blipFill", "pattFill"]);
   const hasLnEl = hasChild(spPr, ["ln"]);
+  const ownLn = hasLnEl ? lnOf(spPr) : { none: true };
+  // spPr 有 ln 但没描边色（只改线宽/虚线）：补 lnRef 的主题描边色
+  const ln = ownLn.none || ownLn.color ? ownLn : { ...ownLn, color: refs.ln.color };
   return {
     kind: "sp",
     id: Number(idEl?.getAttribute("id") ?? 0),
@@ -503,7 +513,7 @@ function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined, tex
     prst: geom?.getAttribute("prst") ?? "rect",
     adj: adjOf(geom),
     fill: hasFillEl ? fillOf(spPr) : refs.fill,
-    ln: hasLnEl ? lnOf(spPr) : refs.ln,
+    ln,
     paras,
     body: bodyPrOf(txBody),
   };
@@ -606,6 +616,12 @@ function parseSlide(
       } else if (child.localName === "graphicFrame") {
         const t = parseTbl(child);
         if (t) into.push(t);
+      } else if (child.localName === "AlternateContent") {
+        // mc:AlternateContent（公式等）：优先 Choice 的真实内容，否则 Fallback 的替代形状
+        const choice = Array.from(child.children).find((el) => el.localName === "Choice");
+        const fallback = Array.from(child.children).find((el) => el.localName === "Fallback");
+        if (choice) collect(choice, into);
+        else if (fallback) collect(fallback, into);
       }
     }
   };

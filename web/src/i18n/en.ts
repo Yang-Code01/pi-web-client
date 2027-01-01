@@ -33,6 +33,8 @@ export const en: Dict = {
   点击取消: "Click to dismiss",
   返回窗口: "Back to window",
   "正在准备放映…": "Preparing the show…",
+  "栅格启动失败：{p1}": "Raster start failed: {p1}",
+  "第 {p1} 页栅格取不到：{p2}": "Page {p1} raster unavailable: {p2}",
   "幻灯片放映帮助(H)": "Slide Show Help (H)",
   "结束放映(E)": "End Show (E)",
   "下一页：→ / ↓ / 空格 / PageDown / 单击": "Next: → / ↓ / Space / PageDown / click",

@@ -590,7 +590,8 @@ function createState(
   const onDocDown = (ev: MouseEvent) => {
     pointerIn = ev.target instanceof Element && inShowEl(root, ev.target);
   };
-  document.addEventListener("mousedown", onDocDown, true);
+  // dragFloat 在 pointerdown 里 preventDefault，随后的 mousedown 不派发：听 pointerdown 标题栏点击也更新
+  document.addEventListener("pointerdown", onDocDown, true);
   const st: ShowState = {
     deck,
     cache,
@@ -631,7 +632,7 @@ function createState(
       if (st.closed) return;
       st.closed = true;
       if (animBox.id) cancelAnimationFrame(animBox.id);
-      document.removeEventListener("mousedown", onDocDown, true);
+      document.removeEventListener("pointerdown", onDocDown, true);
       window.removeEventListener("keydown", keyFn, true);
       window.removeEventListener("resize", st.fit);
       root.remove();
@@ -665,7 +666,7 @@ function transitionTo(
   const og = off.getContext("2d")!;
   const step = (now: number) => {
     if (st.closed) return;
-    const k = Math.min(1, (now - t0) / dur);
+    const k = Math.min(1, Math.max(0, (now - t0) / dur));
     drawSlide(g, st.deck, from, W, H, st.cache);
     if (t?.type === "push") {
       g.save();

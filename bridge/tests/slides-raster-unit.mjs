@@ -22,11 +22,7 @@ const SAMPLE = (() => {
   return here;
 })();
 
-test("找得到 WPS 的 kwpsconvert.exe", () => {
-  if (!fs.existsSync(SAMPLE)) {
-    console.log("样件不在，跳过（CI 无 WPS）");
-    return;
-  }
+test("找得到 WPS 的 kwpsconvert.exe", { skip: !fs.existsSync(SAMPLE) }, () => {
   assert.ok(findKwpsConvert(), "kwpsconvert.exe 应能被找到");
 });
 
