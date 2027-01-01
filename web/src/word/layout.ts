@@ -402,6 +402,14 @@ function layoutParagraph(
     y += h;
   }
   y += pxTwip(props.spacing?.after);
+  // justify：非末行拉满版心宽（渲染层用 pre-wrap + text-align:justify 拉伸），末行保持左对齐（Word 行为）。
+  if (props.align === "justify") {
+    for (let i = 0; i < lines.length - 1; i++) {
+      lines[i].widthPx = contentW;
+      lines[i].align = "justify";
+    }
+    if (lines.length) lines[lines.length - 1].align = "left";
+  }
   return { lines, heightPx: y - originY, border: props.border?.bottom };
 }
 

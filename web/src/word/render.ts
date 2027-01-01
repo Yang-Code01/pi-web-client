@@ -82,7 +82,8 @@ function el(tag: string, cls?: string): HTMLElement {
 
 function lineDiv(ln: PlacedLine, doc: WordDoc): HTMLElement {
   const d = el("div", "word-line");
-  d.style.cssText = `position:absolute;left:${ln.xPx}px;top:${ln.yPx}px;width:${Math.max(ln.widthPx, 1)}px;height:${ln.heightPx}px;line-height:${ln.heightPx}px;white-space:pre;`;
+  const justify = ln.align === "justify";
+  d.style.cssText = `position:absolute;left:${ln.xPx}px;top:${ln.yPx}px;width:${Math.max(ln.widthPx, 1)}px;height:${ln.heightPx}px;line-height:${ln.heightPx}px;white-space:${justify ? "pre-wrap" : "pre"};${justify ? "text-align:justify;" : ""}`;
   for (const f of ln.frags) {
     if (f.image) {
       const img = document.createElement("img");
