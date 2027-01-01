@@ -1666,7 +1666,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 19
+      "count": 18
     },
     "max-lines": {
       "count": 1
@@ -3045,7 +3045,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 35
+      "count": 34
     },
     "max-lines": {
       "count": 1
@@ -4548,14 +4548,6 @@
       "count": 2
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "web/src/slides/dialog.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
     }
   },

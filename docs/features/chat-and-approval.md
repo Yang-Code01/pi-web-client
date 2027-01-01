@@ -89,6 +89,8 @@
 npm test                              # WS 协议 + 审批 + 中断（要先起一份隔离桥）
 npm run test:ask                      # 提问通道：HTTP 三道闸 + 真模型作答 / 取消
 npm run test:ask:ui                   # 提问抽屉：刷新补发 / 多题 / 自己写 / 停止运行
+node --experimental-strip-types --test bridge/tests/ask-answers-unit.mjs   # 作答带图：清洗 + 附图落盘（纯函数）
+node probes/ask-image-answer.mjs      # 问卷开着时输入框「文字 + 图片」作答不漏进排队（丢弃式桥 + 假 pi + 真浏览器）
 node bridge/tests/composer-actions.mjs   # 引导 / 排到之后 / 队列撤回 / !cmd 卡片
 node bridge/tests/approval-expiry.mjs    # 审批与问卷过期：没人看就丢弃 + 休眠
 node bridge/tests/gate-modes.mjs         # 权限模式：只读白名单、逐个确认覆盖 MCP / 扩展工具

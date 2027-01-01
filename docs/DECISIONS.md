@@ -12714,3 +12714,21 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。** 老 `.ppt` 不在 web 侧解 MS-PPT 二进制，改走桥端新路由 `/api/slides/raster`：调 WPS 自带的 `kwpsconvert.exe ppt2photo`（wpscli，本机 12.1.0.30321 实测 2.2s 出 5 页 PNG）逐页栅格，内容保真度即 WPS 本尊；放映 UX（翻页/转场/菜单）仍由站内复刻。演讲者视图做成放映角落悬浮钮唤出的浮窗（五区照实拍），因为浏览器里没有 ribbon 可放「使用演讲者视图」勾选。
 
 **为什么。** MS-PPT 记录头对齐在自家工具里都两说（手写 CFB/记录walker 两度对不上字节序），硬解二进制是无底洞；WPS 自己装着、自己会转，用它的引擎是最短路径也最「1:1」。栅格缓存按 abs+mtime 哈希进 tmpdir，转换去重。`slides/pdf` 整块搬出 index.ts 给棘轮腾行数（净减 43）。
+
+## D664 问卷开着时，输入框里的图片与粘贴块随作答走，不再漏进排队（2026-12）
+
+**症状。** 问卷一题、用户在输入框打字并粘了一张图（或粘贴了一段文字块）回车：问卷不结束，整条消息被当成普通 prompt 发给 pi（pi 忙时就排进「排队中」）。纯文字作答则正常切题。
+
+**根因。** `web/src/app.ts` 的 `sendPrompt` 里，作答入口的门写成 `typed && !pasted.length && !this.images.length && answerFromComposer(typed)`：一带图片或粘贴块，就整条跳过作答。这道门是 2026-12-02 拆 `ask-dock.ts` 时沿用下来的，没有记下为什么要排除图片。作答协议（`AskAnswer`）本来就只有文字字段，所以门不是为了挡协议。
+
+**决定。** 有问卷时，输入框的文字（已并入粘贴块）、图片一律先作答这一题；图片随答案送到桥，桥把它们落盘到 `<agentDir>/ask-images/<会话>/<问卷>/<题id>-<序号>.<ext>`，路径以 `[附图] <路径>` 追加到答案文字里。模型用 `read` 就能看到。`answerFromComposer` 原地清空调用方的图片/粘贴数组，宿主只负责重画附件条。
+
+**为什么是路径，不是把图片塞进工具结果。** 工具结果由外部包 `@juicesharp/rpiv-ask-user-question` 生成，是纯文字，没有图片位置；改它不在本仓库里。落盘路径只动桥和网页，模型要多一步读图，代价写在这里。
+
+**为什么图片不进草稿的 localStorage。** 草稿存在 `pi.askDrafts`，base64 会撑爆配额；代价是多题问卷里带图的草稿刷新后图片丢了，文字与选项还在。
+
+**边界。** 选项被 `allowOther: false` 锁死的题，仍然不接受自由文字，门返回 false，输入照旧走发送（与改前一致）。
+
+**验证。** `node --experimental-strip-types --test bridge/tests/ask-answers-unit.mjs`（9 项，纯函数）；`node probes/ask-image-answer.mjs`（丢弃式桥 + 假 pi + 真 Chromium，9 项；修复前 main 上 4/9，问卷不结束、答案为 null；修复后 9/9）；`node probes/ask-preview.mjs`（多题回归，9/9）。
+
+**可改。** 若以后要让图片真正进入模型的图像输入，需要在 pi 侧扩展工具结果的图片位置，那时这条路径可以退役。

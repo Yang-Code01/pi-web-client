@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { countRunning } from "./runningcount.ts";
+import { cleanAskAnswers, stashAskImages } from "./ask-answers.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
@@ -266,6 +267,8 @@ export interface AskAnswer {
   picks?: number[];
   /** 多选题另外写的话。 */
   text?: string;
+  /** 作答时输入框里带的图片（base64）；落盘后只剩路径写进答案文字。 */
+  images?: { data: string; mimeType: string }[];
 }
 
 export interface AskRequest {
@@ -2375,42 +2378,18 @@ export class Session extends EventEmitter {
   answerAsk(id: string, answers: AskAnswer[]): void {
     const ask = this.asks.get(id);
     if (!ask) return;
-    const clean: AskAnswer[] = [];
-    for (const q of ask.questions) {
-      const got = answers.find((a) => a.id === q.id);
-      if (!got) continue;
-      if (q.multiSelect) {
-        const picks = [...new Set((got.picks ?? []).map(Number))]
-          .filter((n) => Number.isInteger(n) && n >= 1 && n <= q.options.length)
-          .sort((a, b) => a - b);
-        const text = q.allowOther === false ? "" : String(got.text ?? "").trim();
-        if (!picks.length && !text) continue;
-        const label = [...picks.map((n) => q.options[n - 1].label), ...(text ? [text] : [])].join("、");
-        clean.push({ id: q.id, value: label, label, picks, ...(text ? { text } : {}) });
-        continue;
-      }
-      // Values must come from the offered options unless the question allowed free text.
-      const known = q.options.find((o) => o.value === got.value);
-      if (known)
-        clean.push({
-          id: q.id,
-          value: known.value,
-          label: known.label,
-          wasCustom: false,
-          index: q.options.indexOf(known) + 1,
-        });
-      else if (q.allowOther !== false)
-        clean.push({ id: q.id, value: String(got.value), label: String(got.label ?? got.value), wasCustom: true });
-    }
-    if (clean.length !== ask.questions.length) {
+    const clean = cleanAskAnswers(ask.questions, answers);
+    if (!clean) {
       this.emitWs({ type: "notice", sessionId: this.state.id, text: "答案不完整，仍等你作答", level: "warn" });
       return;
     }
+    // 附图落盘后答案只剩路径（不带 base64）：WS 帧与工具结果都用这一份。
+    const final = stashAskImages(clean, { sessionId: this.state.id, askId: id });
     this.asks.delete(id);
     this.state.asks = this.asks.size;
-    this.emitWs(askRemoveFrame(this.state.id, id, { status: "answered", answers: clean }));
+    this.emitWs(askRemoveFrame(this.state.id, id, { status: "answered", answers: final }));
     this.emit("ask-resolved", this.state.id, id, "answered");
-    ask.resolve({ answers: clean, cancelled: false });
+    ask.resolve({ answers: final, cancelled: false });
   }
 
   cancelAsk(id: string, reason = "用户取消"): void {
