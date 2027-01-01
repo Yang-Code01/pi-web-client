@@ -26,10 +26,12 @@ export interface FillStop {
   color: Color;
 }
 export interface Fill {
-  kind: "none" | "solid" | "grad";
+  kind: "none" | "solid" | "grad" | "image";
   color?: Color;
   stops?: FillStop[];
   ang?: number;
+  /** kind==="image"：图片背景（blipFill 解出的字节，形状图片填充不在此列）。 */
+  blob?: Uint8Array;
 }
 export interface Ln {
   w?: number;
@@ -108,6 +110,8 @@ export interface Slide {
   shapes: Shape[];
   transition?: { type: string; spd?: string; dir?: string };
   bg?: Fill;
+  /** 解析期算好的有效 clrMap（幻灯片 clrMapOvr > 版式 clrMapOvr > 母版 clrMap）；无则走渲染器默认别名。 */
+  clrMap?: Record<string, string>;
 }
 export interface Theme {
   colors: Map<string, Color>;
@@ -119,6 +123,8 @@ export interface Deck {
   cy: number;
   slides: Slide[];
   theme: Theme;
+  /** 当前页的有效 clrMap：渲染调用链只带 deck，drawSlide 同步绘制每页前写入，resolveColor 读。 */
+  clrMap?: Record<string, string>;
 }
 
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -224,11 +230,16 @@ function modsOf(el: Element): Pick<Color, "lumMod" | "lumOff" | "tint" | "shade"
 }
 
 /** 版式/母版 p:bg 回退用；bgRef（主题背景引用）也读；拿不到东西返回 undefined，别挡住上级回退。 */
-function bgOf(doc: Document): Fill | undefined {
+function bgOf(doc: Document, zip?: Map<string, Uint8Array>, rels?: Map<string, string>): Fill | undefined {
   const bg = doc.getElementsByTagNameNS(P, "bg")[0];
   if (!bg) return undefined;
   const bgPr = bg.getElementsByTagNameNS(P, "bgPr")[0];
   if (bgPr) {
+    // 图片背景：fillOf 对 blipFill 一律 none（形状图片填充另说），这里单独认并解出图片字节；
+    // 不认就丢背景回落到母版或白底，「深色背景图配白字」的模板会变白底白字
+    const rid = bgPr.getElementsByTagNameNS(A, "blip")[0]?.getAttributeNS(R, "embed");
+    const blob = rid && rels ? zip?.get(rels.get(rid) ?? "") : undefined;
+    if (blob) return { kind: "image", blob };
     const f = fillOf(bgPr);
     return f.kind === "none" ? undefined : f;
   }
@@ -276,18 +287,21 @@ function textSzBoxes(doc: Document, master: boolean): TextSz[] {
 /** 占位符 type → 母版 txStyles 族名。 */
 const PH_FAM: Record<string, string> = { ctrTitle: "title", subTitle: "body" };
 
-/** 占位符文本字号/字色继承。 */
-function inheritTextSz(boxes: TextSz[], ph: Element): TextSz | undefined {
+/** 占位符文本字号/字色继承：按属性分别沿版式→母版合并，谁先定义谁说了算。
+ *  只取第一个匹配项会让「版式只写 sz」遮住母版字色、「只写 color」遮住母版字号。 */
+function inheritTextSz(boxes: TextSz[], ph: Element): { sz?: number; color?: Color } | undefined {
   const type = ph.getAttribute("type");
   const idx = ph.getAttribute("idx") ?? "0";
   // 默认「标题和内容」版式的正文占位符只写 idx 不写 type：落 body 族
   const fam = type === null ? "body" : (PH_FAM[type] ?? type);
-  // 先族内按 idx 匹配（版式里多个正文占位符 idx 不同字号不同），再族，最后 other
-  return (
-    boxes.find((b) => b.idx !== undefined && b.idx === idx && (b.type === type || b.type === fam)) ??
-    boxes.find((b) => b.idx === undefined && (b.type === type || b.type === fam)) ??
-    boxes.find((b) => b.type === "other")
-  );
+  // 命中集 = 原「先族内按 idx，再族」两档的并集（boxes 序即版式先于母版）；全空才落 other
+  const hits = boxes.filter((b) => (b.idx === idx || b.idx === undefined) && (b.type === type || b.type === fam));
+  const out: { sz?: number; color?: Color } = {};
+  for (const b of hits.length ? hits : boxes.filter((b) => b.type === "other")) {
+    if (out.sz === undefined && b.sz > 0) out.sz = b.sz;
+    if (out.color === undefined && b.color !== undefined) out.color = b.color;
+  }
+  return out.sz !== undefined || out.color !== undefined ? out : undefined;
 }
 
 /** <a:alpha val="12000"> = 12%；没有就当不透明。 */
@@ -472,7 +486,7 @@ function tunePhText(
   for (const p of paras) {
     for (const r of p.runs) {
       if (tsz !== undefined) {
-        if (tsz.sz > 0) r.sz ??= tsz.sz;
+        if (tsz.sz !== undefined && tsz.sz > 0) r.sz ??= tsz.sz;
         if (tsz.color !== undefined) r.color ??= tsz.color;
       }
       if (ref.font !== undefined) r.font ??= ref.font;
@@ -621,6 +635,31 @@ function hasContent(s: Shape): boolean {
   return s.paras.some((p) => p.runs.length > 0) || s.fill.kind !== "none";
 }
 
+/** p:clrMap / clrMapOvr 里的 a:clrMap → 属性映射（bg1→lt1 等）；空映射返回 undefined。 */
+function clrMapOf(el: Element | null | undefined): Record<string, string> | undefined {
+  if (!el) return undefined;
+  const out: Record<string, string> = {};
+  for (const a of Array.from(el.attributes)) if (a.name) out[a.name] = a.value;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** 版式/幻灯片里的 p:clrMapOvr > a:clrMap。 */
+function clrMapOvrOf(doc: Document): Record<string, string> | undefined {
+  return clrMapOf(doc.getElementsByTagNameNS(P, "clrMapOvr")[0]?.getElementsByTagNameNS(A, "clrMap")[0]);
+}
+
+/** 按优先级合并（后者覆盖前者）；全空返回 undefined，渲染器落默认别名。 */
+function clrMapMerged(sources: (Record<string, string> | undefined)[]): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const s of sources)
+    if (s) {
+      Object.assign(out, s);
+      n++;
+    }
+  return n ? out : undefined;
+}
+
 function parseSlide(
   doc: Document,
   rels: Map<string, string>,
@@ -628,6 +667,7 @@ function parseSlide(
   boxes: PhBox[],
   textSz: TextSz[],
   bgFallback: Fill | undefined,
+  clrMap?: Record<string, string>,
 ): Slide {
   const shapes: Shape[] = [];
   const tree = doc.getElementsByTagNameNS(P, "spTree")[0];
@@ -663,7 +703,8 @@ function parseSlide(
   return {
     shapes,
     transition: transitionOf(doc),
-    bg: bgOf(doc) ?? bgFallback,
+    bg: bgOf(doc, zip, rels) ?? bgFallback,
+    clrMap,
   };
 }
 
@@ -710,23 +751,29 @@ export async function parsePptx(buf: ArrayBuffer): Promise<Deck> {
     const boxes: PhBox[] = [];
     const textSz: TextSz[] = [];
     let bgFallback: Fill | undefined;
+    let layoutOvr: Record<string, string> | undefined;
+    let masterClr: Record<string, string> | undefined;
     const layout = partByType(zip, part, "slideLayout");
     if (layout) {
       const ldoc = xml(textOf(zip, layout));
       boxes.push(...phBoxesOfDoc(ldoc));
       textSz.push(...textSzBoxes(ldoc, false));
-      bgFallback = bgOf(ldoc);
+      bgFallback = bgOf(ldoc, zip, relsOf(zip, layout));
+      layoutOvr = clrMapOvrOf(ldoc);
       const master = partByType(zip, layout, "slideMaster");
       if (master) {
         const mdoc = xml(textOf(zip, master));
         boxes.push(...phBoxesOfDoc(mdoc));
         textSz.push(...textSzBoxes(mdoc, true));
-        bgFallback ??= bgOf(mdoc);
+        bgFallback ??= bgOf(mdoc, zip, relsOf(zip, master));
+        masterClr = clrMapOf(mdoc.getElementsByTagNameNS(P, "clrMap")[0]);
         // 主题跟母版 rels 走：写死 theme1.xml 时多母版/部件编号不同的文件会取错主题色与字体
         themePart ??= partByType(zip, master, "theme");
       }
     }
-    slides.push(parseSlide(doc, relsOf(zip, part), zip, boxes, textSz, bgFallback));
+    // clrMap：幻灯片 clrMapOvr > 版式 clrMapOvr > 母版 clrMap——反转映射的深色模板靠它才能白字深底
+    const cm = clrMapMerged([masterClr, layoutOvr, clrMapOvrOf(doc)]);
+    slides.push(parseSlide(doc, relsOf(zip, part), zip, boxes, textSz, bgFallback, cm));
   }
   const theme = resolveTheme(zip, themePart);
   return { cx, cy, slides, theme };

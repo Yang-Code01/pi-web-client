@@ -15,13 +15,19 @@ export interface RenderCache {
   images: Map<Uint8Array, ImageBitmap>;
 }
 
-/** schemeClr → 主题色槽别名（clrMap 默认映射同义），查表不嵌套三元。 */
+/** schemeClr → 主题色槽别名（clrMap 缺省时的默认映射兜底；clrMap 在时 resolveColor 优先读它）。 */
 const SCHEME_ALIAS: Record<string, string> = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
 
 export function resolveColor(c: Color | undefined, deck: Deck, fallback = "000000"): string {
   if (!c) return fallback;
+  // clrMap（幻灯片 clrMapOvr > 版式 clrMapOvr > 母版 clrMap，解析期算好）优先：
+  // 反转映射（bg1=dk1、tx1=lt1）的深色模板不读它会被画成浅底深字、与原稿配色相反
   const base =
-    c.rgb ?? (c.scheme ? deck.theme.colors.get(SCHEME_ALIAS[c.scheme] ?? c.scheme)?.rgb : undefined) ?? fallback;
+    c.rgb ??
+    (c.scheme
+      ? deck.theme.colors.get(deck.clrMap?.[c.scheme] ?? SCHEME_ALIAS[c.scheme] ?? c.scheme)?.rgb
+      : undefined) ??
+    fallback;
   return applyMods(base, c);
 }
 
@@ -566,7 +572,18 @@ export async function primeImages(cache: RenderCache, deck: Deck): Promise<void>
       }
     }
   };
-  for (const sl of deck.slides) await collect(sl.shapes);
+  for (const sl of deck.slides) {
+    // 图片背景也预解码：drawSlide 同步画，不能等 createImageBitmap
+    if (sl.bg?.kind === "image" && sl.bg.blob && !seen.has(sl.bg.blob)) {
+      seen.add(sl.bg.blob);
+      try {
+        cache.images.set(sl.bg.blob, await createImageBitmap(new Blob([sl.bg.blob as BlobPart])));
+      } catch {
+        /* 坏图留空 */
+      }
+    }
+    await collect(sl.shapes);
+  }
 }
 
 /** 画一页：index 为页号；W×H 画布像素。 */
@@ -579,6 +596,8 @@ export function drawSlide(
   cache: RenderCache,
 ): void {
   const slide = deck.slides[index];
+  // clrMap 按页在解析期算好：渲染调用链只带 deck，同步逐页绘制前写入当前页的映射给 resolveColor 读
+  deck.clrMap = slide?.clrMap;
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, W, H);
   const k = Math.min(W / deck.cx, H / deck.cy);
@@ -597,7 +616,12 @@ export function drawSlide(
   if (slide?.bg && slide.bg.kind !== "none") {
     ctx.beginPath();
     ctx.rect(0, 0, SW, SH);
-    paintFill(ctx, slide.bg, deck, SW, SH);
+    if (slide.bg.kind === "image") {
+      const img = slide.bg.blob ? cache.images.get(slide.bg.blob) : undefined;
+      if (img) ctx.drawImage(img, 0, 0, SW, SH);
+    } else {
+      paintFill(ctx, slide.bg, deck, SW, SH);
+    }
   }
   const ptPx = EMU_PER_PT * k;
   for (const s of slide?.shapes ?? []) drawShape(ctx, deck, s, k, ptPx, cache);
