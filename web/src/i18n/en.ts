@@ -35,6 +35,8 @@ export const en: Dict = {
   "正在准备放映…": "Preparing the show…",
   "栅格启动失败：{p1}": "Raster start failed: {p1}",
   "第 {p1} 页栅格取不到：{p2}": "Page {p1} raster unavailable: {p2}",
+  "/raw 取字节失败：{p1}": "Couldn't fetch the file bytes: {p1}",
+  包里一页幻灯片都没有: "The package has no slides at all",
   "幻灯片放映帮助(H)": "Slide Show Help (H)",
   "结束放映(E)": "End Show (E)",
   "下一页：→ / ↓ / 空格 / PageDown / 单击": "Next: → / ↓ / Space / PageDown / click",

@@ -252,7 +252,8 @@ function textSzBoxes(doc: Document, master: boolean): TextSz[] {
       const ph = sp.getElementsByTagNameNS(P, "ph")[0];
       if (!ph) continue;
       out.push({
-        type: ph.getAttribute("type") ?? "obj",
+        // 版式里省略 type 的正文占位符记 body 族，与幻灯片侧同族匹配（记 obj 永远匹不到）
+        type: ph.getAttribute("type") ?? "body",
         idx: ph.getAttribute("idx") ?? undefined,
         sz: szOf(sp.getElementsByTagNameNS(A, "lstStyle")[0]?.getElementsByTagNameNS(A, "lvl1pPr")[0]),
       });

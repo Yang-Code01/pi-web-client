@@ -115,7 +115,14 @@ async function rasterGet({ res, url, deps }: Ctx): Promise<boolean> {
     deps.fail(res, 404, "raster_gone", "这一页还没生成");
     return true;
   }
-  const size = (await fs.promises.stat(file)).size;
+  let size: number;
+  try {
+    size = (await fs.promises.stat(file)).size;
+  } catch {
+    // rasterPage 与 stat 之间文件被清理：走 404 不炸进程
+    deps.fail(res, 404, "raster_gone", "这一页还没生成");
+    return true;
+  }
   res.writeHead(200, {
     "content-type": "image/png",
     "content-length": String(size),

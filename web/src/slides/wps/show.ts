@@ -529,6 +529,8 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
 
   entry.addEventListener("click", (ev) => {
     ev.stopPropagation();
+    // 连点先销毁旧的：直接覆盖引用会泄旧 DOM/定时器/resize 监听
+    pres?.destroy();
     pres = opts.presenter?.({ deck, cache, cur: () => st.cur, goto: (i) => st.goto(i), closeShow: st.close }) ?? null;
   });
   present.addEventListener("click", (ev) => {

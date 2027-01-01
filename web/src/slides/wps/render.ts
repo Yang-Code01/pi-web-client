@@ -139,9 +139,9 @@ function prstPath(
       break;
     }
     case "line":
-    case "straightConnector1": // cxnSp 连接线/直线：水平线，翻转由 applyXfrm 处理
-      ctx.moveTo(0, h / 2);
-      ctx.lineTo(w, h / 2);
+    case "straightConnector1": // OOXML 是从左上到右下的对角线；宽 0 的竖线也有长度
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w, h);
       break;
     case "triangle":
       ctx.moveTo(w / 2, 0);
@@ -456,11 +456,9 @@ export function drawShape(
       ctx.translate(0, h * k);
       ctx.scale(1, -1);
     }
-    // 组内子坐标空间映射：slide = off + (child - chOff) * ext/chExt
-    if (chW && chH) {
-      ctx.scale(w / chW, h / chH);
-      ctx.translate(-(chX ?? 0) * k, -(chY ?? 0) * k);
-    }
+    // 组内子坐标空间映射：slide = off + (child - chOff) * ext/chExt；退化维（chExt 0）用 1，chOff 仍扣除
+    ctx.scale(chW ? w / chW : 1, chH ? h / chH : 1);
+    ctx.translate(-(chX ?? 0) * k, -(chY ?? 0) * k);
     for (const c of shape.children) drawShape(ctx, deck, c, k, ptPx, cache);
     ctx.restore();
     return;

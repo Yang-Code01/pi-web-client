@@ -31,7 +31,6 @@ let kwpsCache: string | null | undefined;
 /** 找 WPS 的 kwpsconvert.exe：用户级 AppData 优先（本机实测在这），再 Program Files。 */
 export function findKwpsConvert(): string | null {
   if (kwpsCache !== undefined) return kwpsCache;
-  kwpsCache = null;
   const roots = [
     path.join(process.env.LOCALAPPDATA ?? "", "Kingsoft", "WPS Office"),
     path.join(process.env.APPDATA ?? "", "Kingsoft", "WPS Office"),
@@ -50,11 +49,12 @@ export function findKwpsConvert(): string | null {
       const exe = path.join(root, v, "office6", "kwpsconvert.exe");
       if (fs.existsSync(exe)) {
         kwpsCache = exe;
-        return kwpsCache;
+        return exe;
       }
     }
   }
-  return kwpsCache;
+  // null 不缓存：bridge 起来后才装 WPS、或升级后下次调用就能找到
+  return null;
 }
 
 function hashKey(abs: string, mtimeMs: number): string {
@@ -115,7 +115,11 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
     });
     let err = "";
     const killer = setTimeout(() => child.kill(), TIMEOUT_MS);
-    child.stderr.on("data", (d) => (err += String(d).slice(0, 400)));
+    // 累积设上限：转换器持续喷错时内存不涨，回给客户端的消息也不至于巨大
+    child.stderr.on("data", (d) => {
+      err += String(d).slice(0, 400);
+      if (err.length > 4000) err = err.slice(-2000);
+    });
     child.on("error", (e) => {
       clearTimeout(killer);
       reject(new RasterError("wps_spawn", e.message));
@@ -149,8 +153,9 @@ export function ensureRaster(abs: string, mtimeMs: number): Promise<string[]> {
   return run;
 }
 
-/** 第 n 页（1 起）的文件路径；不存在返回 null。 */
+/** 第 n 页（1 起）的文件路径；不存在返回 null。与 ensureRaster 同约定：验 marker，半成品不当完整缓存。 */
 export function rasterPage(abs: string, mtimeMs: number, n: number): string | null {
-  const files = pageFiles(pagesDir(path.join(TMP_ROOT, hashKey(abs, mtimeMs))));
-  return files[n - 1] ?? null;
+  const pd = pagesDir(path.join(TMP_ROOT, hashKey(abs, mtimeMs)));
+  if (!fs.existsSync(path.join(pd, DONE_MARKER))) return null;
+  return pageFiles(pd)[n - 1] ?? null;
 }

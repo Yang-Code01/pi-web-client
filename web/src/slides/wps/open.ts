@@ -16,9 +16,9 @@ import { openPresenter, type PresenterHandle } from "./presenter.ts";
 
 async function nativeDeck(info: PreviewInfo): Promise<Deck> {
   const res = await fetch(`/raw/${info.token}/${info.rel}`);
-  if (!res.ok) throw new Error(`/raw 取字节失败：${res.status}`);
+  if (!res.ok) throw new Error(tr("/raw 取字节失败：{p1}", { p1: res.status }));
   const deck = await parsePptx(await res.arrayBuffer());
-  if (!deck.slides.length) throw new Error("包里一页幻灯片都没有");
+  if (!deck.slides.length) throw new Error(tr("包里一页幻灯片都没有"));
   return deck;
 }
 
@@ -31,8 +31,9 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
   });
   if (!start.ok) {
     // 桥端 fail() 会带 code/message：读出来给用户，别只留状态码；文案走 tr 不硬编码中文
-    const body = (await start.json().catch(() => null)) as { message?: string; code?: string } | null;
-    throw new Error(tr("栅格启动失败：{p1}", { p1: body?.message ?? body?.code ?? start.status }));
+    // 桥端 fail() 的体是 {error, code}：读 error 才是服务端给的原因
+    const body = (await start.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw new Error(tr("栅格启动失败：{p1}", { p1: body?.error ?? body?.code ?? start.status }));
   }
   const { pages } = (await start.json()) as { pages: number };
   const slides: Deck["slides"] = [];
@@ -90,7 +91,7 @@ export function openWpsShowFor(
   info: PreviewInfo,
   onExit: () => void,
   actions?: { reveal?: () => void; openSystem?: () => void },
-): Promise<ShowHandle> {
+): Promise<ShowHandle | null> {
   const key = info.abs || info.token;
   return openShow(key, ++openGen, info, onExit, actions);
 }
@@ -101,39 +102,43 @@ async function openShow(
   info: PreviewInfo,
   onExit: () => void,
   actions?: { reveal?: () => void; openSystem?: () => void },
-): Promise<ShowHandle> {
+): Promise<ShowHandle | null> {
   for (const h of activeShows.values()) h.close();
   activeShows.clear();
-  const deck = /\.(ppt|pps)$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
-  const cache: RenderCache = { images: new Map() };
-  await primeImages(cache, deck);
-  let presenter: PresenterHandle | null = null;
-  let self: ShowHandle | null = null;
-  const handle = openWpsShow(
-    deck,
-    cache,
-    () => {
-      // 过期请求自杀时不能顺手删掉同 key 新放映的登记（否则之后开别的文件关不掉它）
-      if (self !== null && activeShows.get(key) === self) activeShows.delete(key);
-      presenter?.destroy();
-      presenter = null;
-      onExit();
-    },
-    {
-      name: info.name,
-      onReveal: actions?.reveal,
-      onOpenSystem: actions?.openSystem,
-      presenter: (host) => {
+  try {
+    const deck = /\.(ppt|pps)$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
+    const cache: RenderCache = { images: new Map() };
+    await primeImages(cache, deck);
+    // 过期请求不挂窗：新请求接管，避免抢焦点再被拆、键盘翻页失灵
+    if (token !== openGen) return null;
+    let presenter: PresenterHandle | null = null;
+    let self: ShowHandle | null = null;
+    const handle = openWpsShow(
+      deck,
+      cache,
+      () => {
+        // 过期请求自杀时不能顺手删掉同 key 新放映的登记（否则之后开别的文件关不掉它）
+        if (self !== null && activeShows.get(key) === self) activeShows.delete(key);
         presenter?.destroy();
-        presenter = openPresenter(host);
+        presenter = null;
+        onExit();
       },
-    },
-  );
-  self = handle;
-  if (token !== openGen) {
-    handle.close(); // 更新的一次打开请求已接管，这份即退
+      {
+        name: info.name,
+        onReveal: actions?.reveal,
+        onOpenSystem: actions?.openSystem,
+        presenter: (host) => {
+          presenter?.destroy();
+          presenter = openPresenter(host);
+        },
+      },
+    );
+    self = handle;
+    activeShows.set(key, handle);
     return handle;
+  } catch (err) {
+    // 过期请求的失败不打扰用户（新请求有自己的报错）
+    if (token !== openGen) return null;
+    throw err;
   }
-  activeShows.set(key, handle);
-  return handle;
 }
