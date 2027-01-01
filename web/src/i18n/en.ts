@@ -921,6 +921,7 @@ export const en: Dict = {
   "项目未受信任：pi 不会读这里的 .pi/mcp.json，装在本项目的 MCP 不生效（在该项目里启动一次 pi 即可信任）。":
     "This project is not trusted: pi ignores its .pi/mcp.json, so MCP servers installed here do nothing. Start pi inside the project once to trust it.",
   "排队中 {p1} 条": "Queued: {p1}",
+  "附图 {p1} 张": "{p1} image(s) attached",
   "已排队 {p1}（桥按资源一个接一个跑）": "Queued: {p1} (the bridge runs one resource at a time)",
   "排队中…": "Queued…",
 

@@ -427,6 +427,7 @@ export class App {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
     return {
+      refreshAttachments: () => (app.updateImageBadge(), app.renderPastes()),
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
       get askAutoFolded() {
@@ -3936,7 +3937,7 @@ export class App {
     const pasted = this.pastes.map((p) => (p.text.trim() ? p.text : "")).filter(Boolean);
     const text = [...pasted, typed].filter(Boolean).join("\n\n");
     if (!text && !this.images.length) return;
-    if (typed && !pasted.length && !this.images.length && this.askDockUi.answerFromComposer(typed)) return;
+    if (this.askDockUi.answerFromComposer(text, this.images, this.pastes)) return;
     if (typed && !pasted.length && !this.images.length && this.runBuiltinCommand(typed)) return;
     // `/skill:<name>` at the head of what pi receives is exactly what pi expands (agent-session
     // `_expandSkillCommand`), no matter which entry point produced it: the palette, the `/` menu,

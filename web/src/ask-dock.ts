@@ -10,6 +10,10 @@ import { ChatView, createEl as el } from "./chat.ts";
 import { cardPieces } from "./ask-text.ts";
 import { type FrameView, lostAskHere } from "./frames.ts";
 import { type AskAnswer, type AskQuestion, type AskRequest } from "./types.ts";
+import type { PendingImage } from "./images.ts";
+
+/** 草稿里的一题作答；带的图片只留在内存里（不进 localStorage）。 */
+export type AskDraft = AskAnswer & { images?: PendingImage[] };
 import { tr } from "./i18n/index.ts";
 import { previewTargetOf } from "./ask-preview.ts";
 import { FailLedgerUi } from "./fail-ledger-ui.ts";
@@ -20,7 +24,7 @@ export interface AskDockHost {
   askAutoFolded: boolean;
   askAutoOpened: boolean;
   askDockMuted: boolean;
-  readonly askDrafts: Map<string, { active: number; drafts: Map<string, AskAnswer> }>;
+  readonly askDrafts: Map<string, { active: number; drafts: Map<string, AskDraft> }>;
   askFolded: boolean;
   askLost: { sessionId: string; id: string; title: string; reason: string; lines: string[] } | null;
   asks: AskRequest[];
@@ -43,6 +47,7 @@ export interface AskDockHost {
   renderQueue: () => void;
   renderTabs: () => void;
   renderTop: () => void;
+  refreshAttachments: () => void;
   syncWorkflowHint: () => void;
   readonly textarea: HTMLTextAreaElement | null;
   uiScale: () => number;
@@ -409,7 +414,12 @@ export class AskDock {
       const keep: unknown[] = [];
       for (const [id, st] of [...this.host.askDrafts].slice(-30)) {
         if (!st.drafts.size) continue;
-        keep.push({ id, active: st.active, answers: [...st.drafts.values()] });
+        // 图片是 base64，不进 localStorage（会撑爆配额）：刷新后附图丢了，文字与选项还在。
+        keep.push({
+          id,
+          active: st.active,
+          answers: [...st.drafts.values()].map((a) => ({ ...a, images: undefined })),
+        });
       }
       if (keep.length) localStorage.setItem("pi.askDrafts", JSON.stringify(keep));
       else localStorage.removeItem("pi.askDrafts");
@@ -425,7 +435,7 @@ export class AskDock {
       for (const row of raw) {
         const r = row as { id?: unknown; active?: unknown; answers?: unknown };
         if (typeof r?.id !== "string" || !Array.isArray(r.answers)) continue;
-        const drafts = new Map<string, AskAnswer>();
+        const drafts = new Map<string, AskDraft>();
         for (const a of r.answers as AskAnswer[]) if (a && typeof a.id === "string") drafts.set(a.id, a);
         if (drafts.size) this.host.askDrafts.set(r.id, { active: Number(r.active) || 0, drafts });
       }
@@ -434,7 +444,7 @@ export class AskDock {
     }
   }
 
-  private askState(ask: AskRequest): { active: number; drafts: Map<string, AskAnswer> } {
+  private askState(ask: AskRequest): { active: number; drafts: Map<string, AskDraft> } {
     let st = this.host.askDrafts.get(ask.id);
     if (!st) {
       st = { active: 0, drafts: new Map() };
@@ -444,7 +454,7 @@ export class AskDock {
   }
 
   /** One question answers at once; several collect drafts and wait for 提交. */
-  private pickAnswer(ask: AskRequest, answer: AskAnswer): void {
+  private pickAnswer(ask: AskRequest, answer: AskDraft): void {
     if (ask.questions.length === 1) {
       this.answerAsk(ask, [answer]);
       return;
@@ -473,27 +483,52 @@ export class AskDock {
       q,
       [...picks].sort((a, b) => a - b),
       prev?.text ?? "",
+      prev?.images ?? [],
     );
     this.saveAskDrafts();
     this.renderAsks();
   }
 
-  private setMultiDraft(ask: AskRequest, q: AskQuestion, picks: number[], text: string): void {
+  private setMultiDraft(
+    ask: AskRequest,
+    q: AskQuestion,
+    picks: number[],
+    text: string,
+    images: PendingImage[] = [],
+  ): void {
     const st = this.askState(ask);
-    if (!picks.length && !text) {
+    if (!picks.length && !text && !images.length) {
       st.drafts.delete(q.id);
       return;
     }
-    const label = [...picks.map((n) => q.options[n - 1]?.label ?? String(n)), ...(text ? [text] : [])].join(tr("、"));
-    st.drafts.set(q.id, { id: q.id, value: label, label, picks, ...(text ? { text } : {}) });
+    const label = [
+      ...picks.map((n) => q.options[n - 1]?.label ?? String(n)),
+      ...(text ? [text] : []),
+      ...(images.length ? [tr("附图 {p1} 张", { p1: images.length })] : []),
+    ].join(tr("、"));
+    st.drafts.set(q.id, {
+      id: q.id,
+      value: label,
+      label,
+      picks,
+      ...(text ? { text } : {}),
+      ...(images.length ? { images } : {}),
+    });
   }
 
-  /** Text typed in the composer while a question is open answers the active question. */
-  answerFromComposer(text: string): boolean {
+  /**
+   * 问卷开着时，输入框里的文字、粘贴块（已并进 `text`）、图片一律先答这一题，不漏进排队。图片随答案送达：
+   * 桥落盘后把路径写进答案文字。附件是调用方的数组，这里原地清空（`splice`）并让宿主重画附件条。
+   */
+  answerFromComposer(text: string, images: PendingImage[] = [], pastes: unknown[] = []): boolean {
     const ask = this.host.asks[0];
     if (!ask) return false;
     const q = ask.questions[this.askState(ask).active];
     if (!q || q.allowOther === false) return false;
+    if (!text && !images.length) return false;
+    const taken = images.splice(0);
+    pastes.length = 0;
+    this.host.refreshAttachments();
     this.host.composerText = "";
     this.host.noteDraft();
     if (this.host.textarea) {
@@ -502,14 +537,27 @@ export class AskDock {
     }
     this.host.askFolded = false;
     if (q.multiSelect) {
-      // The typed words join the ticked options; the question still waits for 提交.
-      this.setMultiDraft(ask, q, this.askState(ask).drafts.get(q.id)?.picks ?? [], text);
-      this.saveAskDrafts();
-      this.renderAsks();
+      this.draftTypedAnswer(ask, q, text, taken);
       return true;
     }
-    this.pickAnswer(ask, { id: q.id, value: text, label: text, wasCustom: true });
+    const label = text || tr("附图 {p1} 张", { p1: taken.length });
+    this.pickAnswer(ask, {
+      id: q.id,
+      value: text,
+      label,
+      wasCustom: true,
+      ...(taken.length ? { images: taken } : {}),
+    });
     return true;
+  }
+
+  /** 多选题：打的字与附图并进草稿，题仍等「提交」。 */
+  private draftTypedAnswer(ask: AskRequest, q: AskQuestion, text: string, images: PendingImage[]): void {
+    const prev = this.askState(ask).drafts.get(q.id);
+    const words = text ? text : (prev?.text ?? "");
+    this.setMultiDraft(ask, q, prev?.picks ?? [], words, [...(prev?.images ?? []), ...images]);
+    this.saveAskDrafts();
+    this.renderAsks();
   }
 
   focusAsk(): void {
