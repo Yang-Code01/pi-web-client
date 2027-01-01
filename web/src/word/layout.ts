@@ -252,7 +252,8 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
     if (tk.image) {
       frags.push({ text: "", style: tk.style, image: tk.image });
     } else if (last?.style === tk.style && last.text !== "" && !last.image) {
-      frags[frags.length - 1] = { text: last.text + tk.text, style: tk.style };
+      // 合并时带上 last.tabs：丢 tabs 会让渲染层退回浏览器 \t 展开（tab 对齐回归）
+      frags[frags.length - 1] = { text: last.text + tk.text, style: tk.style, tabs: last.tabs };
     } else {
       frags.push({ text: tk.text, style: tk.style });
     }
@@ -552,9 +553,9 @@ function listLabelOfPara(doc: WordDoc, counters: Map<string, number>, para: Word
   return para.splitCont ? undefined : listLabelOf(doc, counters, resolvedParaProps(doc, para).num);
 }
 
-/** 拆段边框归属：续段（非末段）不画底边框（Word：边框每段只出现一次）；末段照画。 */
+/** 拆段边框归属：首段/中间段不画底边框（Word：边框每段只出现一次，归末段）；末段照画。 */
 function splitBorderOf(para: WordPara, border: string | undefined): string | undefined {
-  return para.splitCont && !para.splitEnd ? undefined : border;
+  return para.splitPart && !para.splitEnd ? undefined : border;
 }
 
 /** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
@@ -743,8 +744,9 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
       y += laid.heightPx;
       if (para.sectBreak) {
         sectionIndex++;
-        // continuous 分节符不产生新页（Word：同页换版面）
-        if (para.sectBreak.type !== "continuous") cutPage();
+        // w:type 描述「该节如何开始」：是否推新页看下一节（sections[sectionIndex]）的类型；
+        // continuous = 同页换版面，不产生新页
+        if (sections[Math.min(sectionIndex, sections.length - 1)].type !== "continuous") cutPage();
       }
     } else {
       const g = sectionGeom(page.section);

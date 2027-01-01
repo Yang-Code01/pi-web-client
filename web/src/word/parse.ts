@@ -293,7 +293,7 @@ export function splitPageBreaks(para: WordPara): WordPara[] {
   if (!para.runs.some((r) => r.t.includes("\x0c"))) return [para];
   const out: WordPara[] = [];
   // 首段：编号标签在此；边框只归整段末段（Word：标签/底边框每段只出现一次）
-  let cur: WordPara = { ...para, runs: [], sectBreak: undefined, border: undefined };
+  let cur: WordPara = { ...para, runs: [], sectBreak: undefined, border: undefined, splitPart: true };
   for (const run of para.runs) {
     if (!run.t.includes("\x0c")) {
       cur.runs.push(run);
@@ -311,6 +311,7 @@ export function splitPageBreaks(para: WordPara): WordPara[] {
           border: undefined,
           num: undefined,
           splitCont: true,
+          splitPart: true,
           pageBreakBefore: true,
         };
       }

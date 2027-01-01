@@ -67,9 +67,10 @@ export interface WordParaProps {
 
 export interface WordPara extends WordParaProps {
   runs: WordRun[];
-  /** 段内分页拆段标记：续段（无列表标签）；splitEnd 标末段（底边框只归末段）。 */
+  /** 段内分页拆段标记：所有段带 splitPart；splitCont 标续段（无列表标签）；splitEnd 标末段（底边框只归末段）。 */
   splitCont?: boolean;
   splitEnd?: boolean;
+  splitPart?: boolean;
 }
 
 export interface WordCell {
