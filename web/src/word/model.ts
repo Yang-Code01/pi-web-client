@@ -1,0 +1,116 @@
+/**
+ * WPS 文字预览 · 中间模型（P1）。
+ * WordprocessingML（docx）→ 与渲染后端无关的文档模型；排版（P2）与渲染（P3）只读这里。
+ * 单位约定：OOXML 原生单位原样保留（twip=1/20pt 用于间距/缩进/页尺寸，EMU 用于图片），
+ * 换算留给排版层，避免解析层丢精度。
+ */
+
+/** 主题/方案色引用（渲染期解析成 hex；与 slides/wps 的 Color 同形但独立，word 不依赖 slides）。 */
+export interface WordColor {
+  rgb?: string;
+  scheme?: string;
+  /** 主题色引用（a:themeColor 的简写场景少，先留 scheme 覆盖）。 */
+  theme?: string;
+}
+
+export interface WordRun {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  strike?: boolean;
+  /** 半磅 ×100（w:sz 原样）。 */
+  sz?: number;
+  color?: WordColor;
+  /** w:rFonts 的 ascii/hAnsi/eastAsia（渲染期按 +mj-lt/+mn-lt 解析）。 */
+  font?: string;
+  eastAsiaFont?: string;
+  highlight?: string;
+  vertAlign?: "superscript" | "subscript";
+  /** 内联图片（w:drawing）：blob + EMU 尺寸；与文本同 run 序。 */
+  image?: { blob: Uint8Array; cxEmu: number; cyEmu: number };
+  /** w:br 软换行（run 内）。 */
+  breakBefore?: boolean;
+}
+
+export interface WordSpacing {
+  before?: number;
+  after?: number;
+  line?: number;
+  lineRule?: "auto" | "exact" | "atLeast";
+}
+
+export interface WordIndent {
+  left?: number;
+  right?: number;
+  first?: number;
+  hanging?: number;
+}
+
+/** 段属性（不含 run 流）：段落 / 样式表 pPr / docDefaults 共用。 */
+export interface WordParaProps {
+  styleId?: string;
+  align?: "left" | "center" | "right" | "justify";
+  indent?: WordIndent;
+  spacing?: WordSpacing;
+  pageBreakBefore?: boolean;
+  keepNext?: boolean;
+  /** 编号/项目符号原样记录（numId/ilvl），标签解析留给排版层。 */
+  num?: { numId: number; ilvl: number };
+  /** 段内 sectPr（分节符）：该段结束时开新节。 */
+  sectBreak?: WordSection;
+}
+
+export interface WordPara extends WordParaProps {
+  runs: WordRun[];
+}
+
+export interface WordCell {
+  paras: WordPara[];
+  gridSpan?: number;
+  vMerge?: "restart" | "continue";
+  /** tblW/gridCol 宽（twip）。 */
+  widthTwip?: number;
+  fill?: WordColor;
+}
+
+export interface WordTable {
+  rows: WordCell[][];
+  /** 列宽（twip，gridCol 序）。 */
+  colWidthsTwip: number[];
+  borders?: Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", string>>;
+}
+
+export type WordBlock = { kind: "para"; para: WordPara } | { kind: "table"; table: WordTable };
+
+export interface WordSection {
+  pageWTwip: number;
+  pageHTwip: number;
+  marginTopTwip: number;
+  marginRightTwip: number;
+  marginBottomTwip: number;
+  marginLeftTwip: number;
+  orient?: "portrait" | "landscape";
+}
+
+/** 样式表条目（styles.xml）：段落/字符/表格/编号样式 + basedOn 链。 */
+export interface WordStyle {
+  id: string;
+  type: "paragraph" | "character" | "table" | "numbering";
+  basedOn?: string;
+  name?: string;
+  pPr?: WordParaProps;
+  rPr?: WordRun;
+}
+
+export interface WordDoc {
+  blocks: WordBlock[];
+  styles: Map<string, WordStyle>;
+  /** docDefaults 的 rPr/pPr 基线（styles.xml 的 docDefaults）。 */
+  defaults: { rPr?: WordRun; pPr?: WordParaProps };
+  sections: WordSection[];
+  /** 主题色表（theme1.xml 的 clrScheme），渲染期 scheme→hex。 */
+  themeColors: Map<string, string>;
+  majorFont: string;
+  minorFont: string;
+}

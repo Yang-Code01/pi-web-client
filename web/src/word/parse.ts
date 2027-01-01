@@ -1,0 +1,378 @@
+/**
+ * WPS 文字预览 · 解析器（P1）：docx（zip+WordprocessingML）→ 中间模型。
+ * 只读结构、不排版本：样式链（basedOn/docDefaults）与排版留给 P2，这里原样记录 + 样式表。
+ * 复用 slides/wps/zip.ts 的 readZip/textOf（同包内复用，不跨包）。
+ */
+import { readZip, textOf } from "../slides/wps/zip.ts";
+import type {
+  WordBlock,
+  WordCell,
+  WordColor,
+  WordDoc,
+  WordPara,
+  WordParaProps,
+  WordRun,
+  WordSection,
+  WordSpacing,
+  WordStyle,
+  WordIndent,
+  WordTable,
+} from "./model.ts";
+
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+
+function xml(text: string): Document {
+  return new DOMParser().parseFromString(text, "application/xml");
+}
+
+/** 直接子元素里找某标签（getElementsByTagNameNS 是深度优先，表格/段嵌套会串）。 */
+function child(el: Element | null | undefined, ns: string, tag: string): Element | null {
+  if (!el) return null;
+  for (const c of Array.from(el.children)) if (c.localName === tag && c.namespaceURI === ns) return c;
+  return null;
+}
+
+function children(el: Element | null | undefined, ns: string, tag: string): Element[] {
+  if (!el) return [];
+  return Array.from(el.children).filter((c) => c.localName === tag && c.namespaceURI === ns);
+}
+
+function attr(el: Element | null | undefined, ns: string, name: string): string | undefined {
+  return el?.getAttributeNS(ns, name) ?? undefined;
+}
+
+function num(el: Element | null | undefined, ns: string, name: string): number | undefined {
+  const v = attr(el, ns, name);
+  return v === undefined ? undefined : Number(v);
+}
+
+/** w:val 缺省为 true 的布尔属性（w:b / w:pageBreakBefore 等）。 */
+function boolAttr(el: Element | null | undefined, ns: string, name: string): boolean | undefined {
+  if (!el) return undefined;
+  const v = el.getAttributeNS(ns, name);
+  if (v === null) return true;
+  return v !== "0" && v !== "false";
+}
+
+function colorOf(el: Element | null): WordColor | undefined {
+  if (!el) return undefined;
+  const rgb = child(el, A, "srgbClr");
+  if (rgb) return { rgb: attr(rgb, A, "val") };
+  const sys = child(el, A, "sysClr");
+  if (sys) return { rgb: attr(sys, A, "lastClr") };
+  const scheme = child(el, A, "schemeClr");
+  if (scheme) return { scheme: attr(scheme, A, "val") };
+  const theme = child(el, A, "themeColor");
+  if (theme) return { theme: attr(theme, A, "val") };
+  return undefined;
+}
+
+function rPrOf(el: Element | null): WordRun {
+  const out: WordRun = { t: "" };
+  if (!el) return out;
+  const b = child(el, W, "b");
+  if (boolAttr(b, W, "val")) out.b = true;
+  if (boolAttr(child(el, W, "i"), W, "val")) out.i = true;
+  if (boolAttr(child(el, W, "u"), W, "val")) out.u = true;
+  if (boolAttr(child(el, W, "strike"), W, "val")) out.strike = true;
+  const sz = num(child(el, W, "sz"), W, "val");
+  if (sz !== undefined) out.sz = sz;
+  out.color = colorOf(child(el, W, "color"));
+  const fonts = child(el, W, "rFonts");
+  if (fonts) {
+    const ascii = attr(fonts, W, "ascii") ?? attr(fonts, W, "hAnsi");
+    if (ascii) out.font = ascii;
+    const ea = attr(fonts, W, "eastAsia");
+    if (ea) out.eastAsiaFont = ea;
+  }
+  const hl = attr(child(el, W, "highlight"), W, "val");
+  if (hl) out.highlight = hl;
+  const va = attr(child(el, W, "vertAlign"), W, "val");
+  if (va === "superscript" || va === "subscript") out.vertAlign = va;
+  return out;
+}
+
+type PPr = WordParaProps;
+
+function indentOf(ind: Element): WordIndent {
+  return {
+    left: num(ind, W, "left") ?? num(ind, W, "start"),
+    right: num(ind, W, "right") ?? num(ind, W, "end"),
+    first: num(ind, W, "firstLine"),
+    hanging: num(ind, W, "hanging"),
+  };
+}
+
+function spacingOf(sp: Element): WordSpacing {
+  return {
+    before: num(sp, W, "before"),
+    after: num(sp, W, "after"),
+    line: num(sp, W, "line"),
+    lineRule: attr(sp, W, "lineRule") as "auto" | "exact" | "atLeast" | undefined,
+  };
+}
+
+function pPrOf(el: Element | null): PPr {
+  const out: PPr = {};
+  if (!el) return out;
+  const styleId = attr(child(el, W, "pStyle"), W, "val");
+  if (styleId) out.styleId = styleId;
+  const jc = attr(child(el, W, "jc"), W, "val");
+  if (jc === "center" || jc === "right" || jc === "both") out.align = jc === "both" ? "justify" : jc;
+  const ind = child(el, W, "ind");
+  if (ind) out.indent = indentOf(ind);
+  const sp = child(el, W, "spacing");
+  if (sp) out.spacing = spacingOf(sp);
+  if (boolAttr(child(el, W, "pageBreakBefore"), W, "val")) out.pageBreakBefore = true;
+  if (boolAttr(child(el, W, "keepNext"), W, "val")) out.keepNext = true;
+  const numPr = child(el, W, "numPr");
+  if (numPr) {
+    out.num = {
+      ilvl: num(child(numPr, W, "ilvl"), W, "val") ?? 0,
+      numId: num(child(numPr, W, "numId"), W, "val") ?? 0,
+    };
+  }
+  const sect = child(el, W, "sectPr");
+  if (sect) out.sectBreak = sectionOf(sect);
+  return out;
+}
+
+function sectionOf(sect: Element | null): WordSection {
+  const pg = child(sect, W, "pgSz");
+  const mar = child(sect, W, "pgMar");
+  const numAttr = (el: Element | null, name: string) => {
+    const v = el?.getAttributeNS(W, name);
+    return v === undefined || v === null ? undefined : Number(v);
+  };
+  const orient = attr(pg, W, "orient");
+  return {
+    pageWTwip: numAttr(pg, "w") ?? 12240,
+    pageHTwip: numAttr(pg, "h") ?? 15840,
+    marginTopTwip: numAttr(mar, "top") ?? 1440,
+    marginRightTwip: numAttr(mar, "right") ?? 1440,
+    marginBottomTwip: numAttr(mar, "bottom") ?? 1440,
+    marginLeftTwip: numAttr(mar, "left") ?? 1440,
+    orient: orient === "landscape" ? "landscape" : "portrait",
+  };
+}
+
+function runOf(r: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordRun | null {
+  const out: WordRun = { t: "" };
+  const rPr = child(r, W, "rPr");
+  if (rPr) Object.assign(out, rPrOf(rPr));
+  for (const c of Array.from(r.children)) {
+    if (c.localName === "t" && c.namespaceURI === W) {
+      out.t += c.textContent ?? "";
+    } else if (c.localName === "br" || c.localName === "cr") {
+      out.t += "\n";
+    } else if (c.localName === "tab") {
+      out.t += "\t";
+    } else if (c.localName === "drawing") {
+      const img = inlineImageOf(c, rels, zip);
+      if (img) out.image = img;
+    }
+  }
+  if (!out.t && !out.image) return null;
+  return out;
+}
+
+/** 内联图（w:drawing > wp:inline > a:graphic > pic:pic）：blob + EMU 尺寸；P1 只认 inline。 */
+function inlineImageOf(
+  drawing: Element,
+  rels: Map<string, string>,
+  zip: Map<string, Uint8Array>,
+): WordRun["image"] | null {
+  const inline = child(drawing, WP, "inline") ?? child(drawing, WP, "anchor");
+  if (!inline) return null;
+  const cx = num(inline, WP, "cx");
+  const cy = num(inline, WP, "cy");
+  let blip: Element | null = null;
+  const graphic = child(inline, A, "graphic");
+  for (const gd of graphic ? children(graphic, A, "graphicData") : []) {
+    const pic = child(gd, PIC, "pic");
+    blip = pic ? child(child(pic, PIC, "blipFill") ?? null, A, "blip") : null;
+    if (blip) break;
+  }
+  if (!blip) return null;
+  const rid = blip.getAttributeNS(R, "embed");
+  const target = rid ? rels.get(rid) : undefined;
+  const blob = target ? zip.get(target) : undefined;
+  if (!blob) return null;
+  return { blob, cxEmu: cx ?? 0, cyEmu: cy ?? 0 };
+}
+
+function paraOf(p: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordPara {
+  const pPr = pPrOf(child(p, W, "pPr"));
+  const runs: WordRun[] = [];
+  const collect = (node: Element) => {
+    for (const c of Array.from(node.children)) {
+      if (c.localName === "r") {
+        const r = runOf(c, rels, zip);
+        if (r) runs.push(r);
+      } else if (c.localName === "hyperlink" || c.localName === "smartTag" || c.localName === "ins") {
+        // 超链接/智能标记/修订插入里的 run 同路收（P1 不做修订追踪）
+        collect(c);
+      }
+    }
+  };
+  collect(p);
+  return { ...pPr, runs };
+}
+
+function cellOf(tc: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordCell {
+  const tcPr = child(tc, W, "tcPr");
+  const out: WordCell = { paras: [] };
+  if (tcPr) {
+    const span = num(child(tcPr, W, "gridSpan"), W, "val");
+    if (span) out.gridSpan = span;
+    const vmEl = child(tcPr, W, "vMerge");
+    if (vmEl) out.vMerge = attr(vmEl, W, "val") === "restart" ? "restart" : "continue";
+    const w = num(child(tcPr, W, "tcW"), W, "w");
+    if (w !== undefined) out.widthTwip = w;
+    out.fill = colorOf(child(tcPr, W, "shd"));
+  }
+  for (const c of Array.from(tc.children)) {
+    if (c.localName === "p") out.paras.push(paraOf(c, rels, zip));
+  }
+  return out;
+}
+
+function tableOf(tbl: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordTable {
+  const out: WordTable = { rows: [], colWidthsTwip: [] };
+  const grid = child(tbl, W, "tblGrid");
+  if (grid) out.colWidthsTwip = children(grid, W, "gridCol").map((g) => num(g, W, "w") ?? 0);
+  const borders = child(child(tbl, W, "tblPr"), W, "tblBorders");
+  if (borders) {
+    out.borders = {};
+    for (const side of ["top", "left", "bottom", "right", "insideH", "insideV"] as const) {
+      const b = child(borders, W, side);
+      const val = attr(b, W, "val");
+      if (b && val && val !== "none" && val !== "nil") out.borders[side] = attr(b, W, "color") ?? "000000";
+    }
+  }
+  for (const tr of children(tbl, W, "tr")) {
+    out.rows.push(children(tr, W, "tc").map((tc) => cellOf(tc, rels, zip)));
+  }
+  // 无 tblGrid（部分生成器省）：按行内最大格数推列数，宽取首行 tcW
+  if (!out.colWidthsTwip.length && out.rows.length) {
+    const n = Math.max(...out.rows.map((r) => r.length));
+    out.colWidthsTwip = Array.from({ length: n }, (_, i) => out.rows[0]?.[i]?.widthTwip ?? 0);
+  }
+  return out;
+}
+
+function stylesOf(doc: Document): { styles: Map<string, WordStyle>; defaults: WordDoc["defaults"] } {
+  const styles = new Map<string, WordStyle>();
+  const defaults: WordDoc["defaults"] = {};
+  const root = child(doc.documentElement, W, "styles") ?? doc.documentElement;
+  for (const st of children(root, W, "style")) {
+    const id = attr(st, W, "styleId");
+    if (!id) continue;
+    const type = (attr(st, W, "type") ?? "paragraph") as WordStyle["type"];
+    const style: WordStyle = { id, type };
+    const basedOn = attr(child(st, W, "basedOn"), W, "val");
+    if (basedOn) style.basedOn = basedOn;
+    const name = attr(child(st, W, "name"), W, "val");
+    if (name) style.name = name;
+    const pPr = child(st, W, "pPr");
+    if (pPr) style.pPr = pPrOf(pPr);
+    const rPr = child(st, W, "rPr");
+    if (rPr) style.rPr = rPrOf(rPr);
+    styles.set(id, style);
+  }
+  const dd = child(root, W, "docDefaults");
+  if (dd) {
+    const rPr = child(child(dd, W, "rPrDefault"), W, "rPr");
+    if (rPr) defaults.rPr = rPrOf(rPr);
+    const pPr = child(child(dd, W, "pPrDefault"), W, "pPr");
+    if (pPr) defaults.pPr = pPrOf(pPr);
+  }
+  return { styles, defaults };
+}
+
+function themeOf(zip: Map<string, Uint8Array>): { colors: Map<string, string>; major: string; minor: string } {
+  const colors = new Map<string, string>();
+  let major = "";
+  let minor = "";
+  let part: string | undefined;
+  for (const name of zip.keys()) if (/^word\/theme\/theme\d+\.xml$/.test(name)) part ??= name;
+  if (!part) return { colors, major, minor };
+  const doc = xml(textOf(zip, part));
+  const scheme = doc.getElementsByTagNameNS(A, "clrScheme")[0];
+  if (scheme) {
+    for (const c of Array.from(scheme.children)) {
+      const srgb = child(c, A, "srgbClr");
+      const sys = child(c, A, "sysClr");
+      const v = srgb ? attr(srgb, A, "val") : sys ? attr(sys, A, "lastClr") : undefined;
+      if (v) colors.set(c.localName, v);
+    }
+  }
+  const fs = doc.getElementsByTagNameNS(A, "fontScheme")[0];
+  major = child(child(fs, A, "majorFont"), A, "latin")?.getAttribute("typeface") ?? "";
+  minor = child(child(fs, A, "minorFont"), A, "latin")?.getAttribute("typeface") ?? "";
+  return { colors, major, minor };
+}
+
+/** rels：word/_rels/document.xml.rels → rId → 绝对 part 名（target 相对 word/）。 */
+function relsOfDoc(zip: Map<string, Uint8Array>): Map<string, string> {
+  const out = new Map<string, string>();
+  const text = textOf(zip, "word/_rels/document.xml.rels");
+  if (!text) return out;
+  const doc = xml(text);
+  for (const rel of Array.from(doc.documentElement.children)) {
+    const id = rel.getAttribute("Id");
+    const target = rel.getAttribute("Target");
+    if (!id || !target || rel.getAttribute("TargetMode") === "External") continue;
+    out.set(id, target.startsWith("/") ? target.slice(1) : "word/" + target.replace(/^\.\//, ""));
+  }
+  return out;
+}
+
+const DEFAULT_SECTION: WordSection = {
+  pageWTwip: 12240,
+  pageHTwip: 15840,
+  marginTopTwip: 1440,
+  marginRightTwip: 1440,
+  marginBottomTwip: 1440,
+  marginLeftTwip: 1440,
+  orient: "portrait",
+};
+
+/** docx 字节 → 中间模型。坏包抛错（调用方兑底「默认程序打开」）。 */
+export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
+  const zip = await readZip(buf);
+  const text = textOf(zip, "word/document.xml");
+  if (!text) throw new Error("docx 缺 word/document.xml");
+  const doc = xml(text);
+  const body = doc.getElementsByTagNameNS(W, "body")[0];
+  if (!body) throw new Error("docx 缺 w:body");
+  const rels = relsOfDoc(zip);
+  const blocks: WordBlock[] = [];
+  const sections: WordSection[] = [];
+  for (const c of Array.from(body.children)) {
+    if (c.localName === "p") {
+      const para = paraOf(c, rels, zip);
+      blocks.push({ kind: "para", para });
+      if (para.sectBreak) sections.push(para.sectBreak);
+    } else if (c.localName === "tbl") {
+      blocks.push({ kind: "table", table: tableOf(c, rels, zip) });
+    }
+  }
+  const bodySect = child(body, W, "sectPr");
+  if (bodySect) sections.push(sectionOf(bodySect));
+  const { styles, defaults } = stylesOf(zip.has("word/styles.xml") ? xml(textOf(zip, "word/styles.xml")) : doc);
+  const theme = themeOf(zip);
+  return {
+    blocks,
+    styles,
+    defaults,
+    sections: sections.length ? sections : [DEFAULT_SECTION],
+    themeColors: theme.colors,
+    majorFont: theme.major,
+    minorFont: theme.minor,
+  };
+}
