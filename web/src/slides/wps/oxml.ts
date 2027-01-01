@@ -12,6 +12,7 @@ import { readZip, textOf } from "./zip.ts";
 export interface Color {
   rgb?: string;
   scheme?: string;
+  alpha?: number;
 }
 export interface FillStop {
   pos: number;
@@ -58,6 +59,15 @@ export interface SrcRect {
   b: number;
 }
 
+export interface BodyPr {
+  wrap?: string;
+  anchor?: string;
+  lIns?: number;
+  tIns?: number;
+  rIns?: number;
+  bIns?: number;
+}
+
 export type Shape =
   | {
       kind: "sp";
@@ -69,6 +79,7 @@ export type Shape =
       fill: Fill;
       ln: Ln;
       paras: Para[];
+      body?: BodyPr;
     }
   | { kind: "pic"; id: number; name: string; xfrm: Xfrm; blob: Uint8Array | null; src?: SrcRect }
   | { kind: "grp"; id: number; name: string; xfrm: Xfrm; children: Shape[] };
@@ -124,12 +135,18 @@ function relsOf(zip: Map<string, Uint8Array>, part: string): Map<string, string>
 function colorOf(el: Element | null): Color | undefined {
   if (!el) return undefined;
   const srgb = el.getElementsByTagNameNS(A, "srgbClr")[0];
-  if (srgb) return { rgb: srgb.getAttribute("val") ?? undefined };
+  if (srgb) return { rgb: srgb.getAttribute("val") ?? undefined, alpha: alphaOf(srgb) };
   const scheme = el.getElementsByTagNameNS(A, "schemeClr")[0];
-  if (scheme) return { scheme: scheme.getAttribute("val") ?? undefined };
+  if (scheme) return { scheme: scheme.getAttribute("val") ?? undefined, alpha: alphaOf(scheme) };
   const sys = el.getElementsByTagNameNS(A, "sysClr")[0];
-  if (sys) return { rgb: sys.getAttribute("lastClr") ?? undefined };
+  if (sys) return { rgb: sys.getAttribute("lastClr") ?? undefined, alpha: alphaOf(sys) };
   return undefined;
+}
+
+/** <a:alpha val="12000"> = 12%；没有就当不透明。 */
+function alphaOf(el: Element): number | undefined {
+  const a = el.getElementsByTagNameNS(A, "alpha")[0];
+  return a ? Number(a.getAttribute("val") ?? 100000) / 100000 : undefined;
 }
 
 function fillOf(spPr: Element | null): Fill {
@@ -240,6 +257,21 @@ function parseSp(child: Element): Shape {
     fill: fillOf(spPr),
     ln: lnOf(spPr),
     paras: parasOf(child.getElementsByTagNameNS(P, "txBody")[0]),
+    body: bodyPrOf(child.getElementsByTagNameNS(P, "txBody")[0]),
+  };
+}
+
+function bodyPrOf(txBody: Element | undefined): BodyPr | undefined {
+  const b = txBody?.getElementsByTagNameNS(A, "bodyPr")[0];
+  if (!b) return undefined;
+  const num = (n: string) => (b.getAttribute(n) ? Number(b.getAttribute(n)) : undefined);
+  return {
+    wrap: b.getAttribute("wrap") ?? undefined,
+    anchor: b.getAttribute("anchor") ?? undefined,
+    lIns: num("lIns"),
+    tIns: num("tIns"),
+    rIns: num("rIns"),
+    bIns: num("bIns"),
   };
 }
 

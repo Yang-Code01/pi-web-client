@@ -34,9 +34,31 @@ function fontString(fam: string, b: boolean, i: boolean, px: number): string {
   return `${b ? "bold " : ""}${i ? "italic " : ""}${px}px ${JSON.stringify(fam)}, "SimSun", sans-serif`;
 }
 
+function hexRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  const full =
+    h.length === 3
+      ? h
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : h;
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** 带 alpha 的 CSS 色：<a:alpha val="12000"> 的半透明白不读就是白板。 */
+export function cssColor(c: Color | undefined, deck: Deck, fallback = "000000"): string {
+  const hex = resolveColor(c, deck, fallback);
+  const a = c?.alpha;
+  if (a == null || a >= 1) return "#" + hex;
+  const [r, g, b] = hexRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
 function paintFill(ctx: CanvasRenderingContext2D, fill: Fill, deck: Deck, w: number, h: number): void {
   if (fill.kind === "solid" && fill.color) {
-    ctx.fillStyle = "#" + resolveColor(fill.color, deck);
+    ctx.fillStyle = cssColor(fill.color, deck);
     ctx.fill();
   } else if (fill.kind === "grad" && fill.stops?.length) {
     const rad = ((fill.ang ?? 0) * Math.PI) / 180;
@@ -45,7 +67,7 @@ function paintFill(ctx: CanvasRenderingContext2D, fill: Fill, deck: Deck, w: num
     const dx = Math.cos(rad) * Math.max(w, h) * 0.75;
     const dy = Math.sin(rad) * Math.max(w, h) * 0.75;
     const g = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
-    for (const s of fill.stops) g.addColorStop(Math.min(1, Math.max(0, s.pos)), "#" + resolveColor(s.color, deck));
+    for (const s of fill.stops) g.addColorStop(Math.min(1, Math.max(0, s.pos)), cssColor(s.color, deck));
     ctx.fillStyle = g;
     ctx.fill();
   }
@@ -53,7 +75,7 @@ function paintFill(ctx: CanvasRenderingContext2D, fill: Fill, deck: Deck, w: num
 
 function paintLn(ctx: CanvasRenderingContext2D, ln: Ln, deck: Deck, k: number): void {
   if (ln.none || !ln.color) return;
-  ctx.strokeStyle = "#" + resolveColor(ln.color, deck);
+  ctx.strokeStyle = cssColor(ln.color, deck);
   ctx.lineWidth = Math.max(1, (ln.w ?? 9525) * k);
   ctx.stroke();
 }
@@ -105,6 +127,31 @@ function prstPath(
   }
 }
 
+/** 换行机会：空格处 + CJK 逐字（中文没空格，整句当一个词就永远不换行）。 */
+const CJK_RE = /[\u1100-\u11FF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+function tokens(t: string): string[] {
+  const out: string[] = [];
+  for (const part of t.split(/(\s+)/)) {
+    if (!part) continue;
+    if (/^\s+$/.test(part)) {
+      out.push(part);
+      continue;
+    }
+    let buf = "";
+    for (const ch of part) {
+      if (CJK_RE.test(ch)) {
+        if (buf) {
+          out.push(buf);
+          buf = "";
+        }
+        out.push(ch);
+      } else buf += ch;
+    }
+    if (buf) out.push(buf);
+  }
+  return out;
+}
+
 /** 段内逐 run 排词换行（px 坐标已就位）。 */
 function drawRuns(
   ctx: CanvasRenderingContext2D,
@@ -124,8 +171,8 @@ function drawRuns(
   for (const r of para.runs) {
     const rpx = (r.sz ?? szPt) * ptPx;
     ctx.font = fontString(family(deck, r.font), !!r.b, !!r.i, rpx);
-    ctx.fillStyle = r.color ? "#" + resolveColor(r.color, deck) : "#000000";
-    for (const wd of r.t.split(/(\s+)/)) {
+    ctx.fillStyle = r.color ? cssColor(r.color, deck) : "#000000";
+    for (const wd of tokens(r.t)) {
       if (!wd) continue;
       const ww = ctx.measureText(wd).width;
       if (lineW + ww > maxW && lineW > 0) {
@@ -157,7 +204,7 @@ function drawPara(
   let bulletW = 0;
   if (para.bullet) {
     ctx.font = fontString(family(deck), false, false, px);
-    ctx.fillStyle = para.runs[0]?.color ? "#" + resolveColor(para.runs[0].color, deck) : "#000000";
+    ctx.fillStyle = para.bullet ? cssColor(para.runs[0]?.color, deck) : "#000000";
     bulletW = ctx.measureText(para.bullet + " ").width;
     ctx.fillText(para.bullet + " ", x, y + ascent);
   }
@@ -193,6 +240,38 @@ function applyXfrm(
   }
 }
 
+function textInsets(
+  shape: Extract<Shape, { kind: "sp" }>,
+  k: number,
+  W: number,
+): { lIns: number; tIns: number; maxW: number } {
+  const body = shape.body;
+  return {
+    lIns: (body?.lIns ?? 91440) * k,
+    tIns: (body?.tIns ?? 45720) * k,
+    maxW: body?.wrap === "none" ? Number.POSITIVE_INFINITY : W - ((body?.lIns ?? 91440) + (body?.rIns ?? 91440)) * k,
+  };
+}
+
+function placeSpText(
+  ctx: CanvasRenderingContext2D,
+  deck: Deck,
+  shape: Extract<Shape, { kind: "sp" }>,
+  k: number,
+  ptPx: number,
+  W: number,
+  H: number,
+): void {
+  if (!shape.paras.some((p) => p.runs.length)) return;
+  const { lIns, tIns, maxW } = textInsets(shape, k, W);
+  let ty = tIns;
+  if (shape.body?.anchor === "ctr" && shape.paras.length === 1) {
+    const lineH = (shape.paras[0].runs[0]?.sz ?? 18) * ptPx * 1.2;
+    ty = Math.max(tIns, (H - lineH) / 2);
+  }
+  for (const p of shape.paras) ty = drawPara(ctx, deck, p, lIns, ty, maxW, ptPx);
+}
+
 function drawSp(
   ctx: CanvasRenderingContext2D,
   deck: Deck,
@@ -208,10 +287,7 @@ function drawSp(
   prstPath(ctx, shape.prst, W, H, shape.adj);
   paintFill(ctx, shape.fill, deck, W, H);
   paintLn(ctx, shape.ln, deck, k);
-  if (shape.paras.some((p) => p.runs.length)) {
-    let ty = 45720 * k;
-    for (const p of shape.paras) ty = drawPara(ctx, deck, p, 91440 * k, ty, W - 182880 * k, ptPx);
-  }
+  placeSpText(ctx, deck, shape, k, ptPx, W, H);
   ctx.restore();
 }
 
@@ -302,7 +378,22 @@ export function drawSlide(
   ctx.fillStyle = slide?.bg?.kind === "solid" && slide.bg.color ? "#" + resolveColor(slide.bg.color, deck) : "#ffffff";
   ctx.fillRect(0, 0, SW, SH);
   const ptPx = EMU_PER_PT * k;
-  if (slide) for (const s of slide.shapes) drawShape(ctx, deck, s, k, ptPx, cache);
+  if (slide) {
+    slide.shapes.forEach((s, i) => {
+      drawShape(ctx, deck, s, k, ptPx, cache);
+      const dbg = (window as unknown as Record<string, unknown>).__dbg;
+      if (dbg) {
+        ctx.save();
+        ctx.strokeStyle = "#ff0000";
+        ctx.lineWidth = 1;
+        if (s.kind === "sp") ctx.strokeRect(s.xfrm.x * k, s.xfrm.y * k, s.xfrm.w * k, s.xfrm.h * k);
+        ctx.fillStyle = "#ff0000";
+        ctx.font = "10px monospace";
+        ctx.fillText(String(i), s.xfrm.x * k + 2, s.xfrm.y * k + 10);
+        ctx.restore();
+      }
+    });
+  }
   if ((window as unknown as Record<string, unknown>).__dbgBoxes) {
     ctx.strokeStyle = "#ff0000";
     ctx.lineWidth = 1;
