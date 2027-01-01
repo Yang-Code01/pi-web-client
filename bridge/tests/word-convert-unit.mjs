@@ -16,8 +16,10 @@ test(
     const mtime = fs.statSync(FIXTURE).mtimeMs;
     const out = await ensureWordDocx(FIXTURE, mtime);
     assert.ok(fs.statSync(out).size > 0, "产物应非空");
-    // 缓存命中：同键二次调用直接返回同一路径（done 标记在）
+    // 缓存命中不重转：二次调用返回同一路径，且产物没被重写（重转会 SaveAs2 覆盖、mtime 必变）
+    const before = fs.statSync(out).mtimeMs;
     const again = await ensureWordDocx(FIXTURE, mtime);
     assert.equal(again, out);
+    assert.equal(fs.statSync(out).mtimeMs, before, "缓存命中不应重转覆盖产物");
   },
 );

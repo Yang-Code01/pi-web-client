@@ -40,6 +40,8 @@ export async function handleWordRoutes(
     stream.on("error", () => {
       if (!res.writableEnded && !res.destroyed) res.destroy();
     });
+    // 客户端中途断开时销毁读流，否则 fd 挂到 GC
+    res.on("close", () => stream.destroy());
     stream.pipe(res);
   } catch (err) {
     const e = err instanceof WordConvertError ? err : null;

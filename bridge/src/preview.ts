@@ -62,7 +62,8 @@ const SLIDES = new Set([".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".pps"]);
 const LEGACY_SLIDES = new Set([".ppt", ".pps"]);
 // WPS 文字预览：docx web 端直解；.doc/.wps/.rtf 等老格式桥端 WPS COM 转 docx 后同模型解析。
 const WORD = new Set([".doc", ".docx", ".dot", ".rtf", ".wps", ".wpt"]);
-// D209: files that only make sense in a desktop app — we hand out a grant and a button, never parse.
+// D209: desktop-openable files — /api/open grants a button. .pdf is never parsed in-app; .doc/.docx
+// also get the in-app word preview (kindOf → "word"), the desktop button stays as the fallback.
 const DOCS = new Set([".pdf", ".doc", ".docx"]);
 // #542: video / audio play in the browser's own <video>/<audio>. avi/wmv/flv are listed too: the page
 // tries, and when the element errors it falls back to "open with the desktop app" — one fallback path,

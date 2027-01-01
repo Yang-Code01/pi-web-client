@@ -48,7 +48,9 @@ try {
 /** taskkill /F /T：连 powershell 的子进程树一起结束（ps.kill() 杀不到子进程）。 */
 function killTree(pid: number | undefined): void {
   if (!pid) return;
-  spawn("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true });
+  // spawn 的 error 事件不挂监听会抛未捕获异常拉崩桥：taskkill 失败只记日志
+  const k = spawn("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true });
+  k.on("error", (err) => console.error("[word] taskkill 失败:", err));
 }
 
 /** 超时按 pidfile 里脚本记下的 WPS 进程 pid 杀；文件不在当作没有新进程。 */
@@ -57,7 +59,10 @@ function killPidFileRecord(file: string): void {
     .readFile(file, "utf8")
     .then((s) => {
       for (const pid of s.split(/[,\s]+/).map(Number)) {
-        if (Number.isInteger(pid) && pid > 0) spawn("taskkill.exe", ["/F", "/PID", String(pid)], { windowsHide: true });
+        if (Number.isInteger(pid) && pid > 0) {
+          const k = spawn("taskkill.exe", ["/F", "/PID", String(pid)], { windowsHide: true });
+          k.on("error", (err) => console.error("[word] taskkill 失败:", err));
+        }
       }
       return fs.promises.rm(file, { force: true });
     })
@@ -102,7 +107,11 @@ async function convert(abs: string, out: string, dir: string): Promise<string> {
     ps.on("close", (code) => {
       clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new WordConvertError("word_convert_failed", stderr.trim().slice(0, 300) || `exit ${code}`));
+      else {
+        // stderr 常带服务端绝对路径：细节只写日志，客户端给通用文案
+        console.error("[word] WPS 转换失败:", stderr.trim().slice(0, 300) || `exit ${code}`);
+        reject(new WordConvertError("word_convert_failed", "WPS 转换失败（细节见桥日志）"));
+      }
     });
   });
   // WPS 对坏文件也「成功」出 PDF（取证实测）——这里同样不能只看退出码：产物必须存在且非空

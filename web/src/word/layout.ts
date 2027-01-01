@@ -170,6 +170,12 @@ interface LineBreak {
   naturalH: number;
 }
 
+/** 制表位宽：推到下一个 0.5" 刻度；curW 恰在刻度上（含行首 0）时推满一格，不是 0。 */
+function tabWidth(curW: number): number {
+  const rem = curW % TAB_PX;
+  return rem === 0 ? TAB_PX : TAB_PX - rem;
+}
+
 /** 贪心断行 + 禁则回拉；同样式相邻 token 并成一个 frag。 */
 function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBreak[] {
   const lines: LineBreak[] = [];
@@ -186,7 +192,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
   };
   const tokWidth = (tk: Tok): number => {
     if (tk.image) return tk.image.wPx;
-    if (tk.kind === "tab") return TAB_PX - (curW % TAB_PX || TAB_PX);
+    if (tk.kind === "tab") return tabWidth(curW);
     return measurer.measure(tk.text, tk.style).widthPx;
   };
   for (const tk of toks) {
