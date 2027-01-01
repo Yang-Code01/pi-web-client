@@ -5,6 +5,10 @@ import type { Dict } from "./index.ts";
  * 键里常有全角括号、空格、箭头，不加引号会语法报错。生成方式见 .scratch/i18n/merge.mjs。
  */
 export const en: Dict = {
+  演讲者视图: "Presenter View",
+  无备注: "No notes",
+  "第 {p1} 张幻灯片": "Slide {p1}",
+  "第 {p1} 张 / 共 {p2} 张": "Slide {p1} of {p2}",
   "下一页(N)": "Next (N)",
   "上一页(P)": "Previous (P)",
   "第一页(F)": "First (F)",

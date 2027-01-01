@@ -48,6 +48,12 @@ await page.waitForTimeout(400);
 await shot("web-6-menu.png");
 await page.keyboard.press("Escape");
 await page.waitForTimeout(200);
+// 演讲者视图：点放映角落的悬浮钮
+await page.click(".wps-pres-entry");
+await page.waitForTimeout(600);
+await shot("web-8-pres.png");
+await page.keyboard.press("Escape");
+await page.waitForTimeout(200);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(400);
 await shot("web-7-after-esc.png");

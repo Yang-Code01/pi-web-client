@@ -26,6 +26,19 @@ export interface ShowHandle {
   close: () => void;
 }
 
+/** 演讲者视图入口回调（open.ts 接 presenter.ts；show.ts 不认识它，避免循环）。 */
+export interface PresenterRequestHost {
+  deck: Deck;
+  cache: RenderCache;
+  cur: () => number;
+  goto: (i: number) => void;
+  closeShow: () => void;
+}
+
+export interface ShowOpts {
+  presenter?: (host: PresenterRequestHost) => void;
+}
+
 interface Trans {
   type?: string;
   dir?: string;
@@ -224,7 +237,7 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
   }
 }
 
-export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void): ShowHandle {
+export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
   const root = document.createElement("div");
   root.className = "wps-show";
   const canvas = document.createElement("canvas");
@@ -234,11 +247,18 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void):
   const veil = document.createElement("div");
   veil.className = "wps-show-veil";
   veil.hidden = true;
-  root.append(canvas, veil, menu);
+  const entry = document.createElement("button");
+  entry.className = "wps-pres-entry";
+  entry.textContent = tr("演讲者视图");
+  root.append(canvas, veil, menu, entry);
   document.body.append(root);
 
   let wheelAt = 0;
   const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit);
+  entry.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    opts.presenter?.({ deck, cache, cur: () => st.cur, goto: (i) => st.goto(i), closeShow: st.close });
+  });
 
   root.addEventListener("mousedown", (ev) => {
     if (ev.button === 0) {

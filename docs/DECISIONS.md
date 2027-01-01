@@ -12696,3 +12696,9 @@ D561 说「用例库列表多选后可批量发布」，实现时有三处必须
 **决定。** 点 `.pptx` 走站内全屏放映（WPS 放映式复刻，第一阶段），字节走现成的 `/raw/<token>/<rel>`（桥端零改动），渲染用 Canvas 2D（WPS 自身用 Skia，office6/skia.dll），右键菜单 19 项照 WPS 实拍。`slides/wps/wps.css` 进 ui-style 整份豁免登记表（同 D517/D542 的「复刻真实程序画面」机制）。老 `.ppt`、演讲者视图、动画/表格留到第二阶段。
 
 **为什么。** 本机没有 PowerPoint，D209 的 PDF 翻页路在这台机器上根本转不出 PDF；WPS 12.1.0.30321 装着，REA 静态取证（pptxrw.dll 的 Part 模型、wppcore 的 SlideShow 接口面）+ 放映实拍给出了可校准的 ground truth（`.scratch/wps-ppt-preview/`）。`app.ts` 顶格 15023 行，旧 `openSlides` 的 29 行压成 3 行转调，净减 34 行过棘轮。
+
+## D662 WPS 演示复刻第二阶段：.ppt 走 WPS 自己的栅格，演讲者视图做浮窗（2026-12）
+
+**决定。** 老 `.ppt` 不在 web 侧解 MS-PPT 二进制，改走桥端新路由 `/api/slides/raster`：调 WPS 自带的 `kwpsconvert.exe ppt2photo`（wpscli，本机 12.1.0.30321 实测 2.2s 出 5 页 PNG）逐页栅格，内容保真度即 WPS 本尊；放映 UX（翻页/转场/菜单）仍由站内复刻。演讲者视图做成放映角落悬浮钮唤出的浮窗（五区照实拍），因为浏览器里没有 ribbon 可放「使用演讲者视图」勾选。
+
+**为什么。** MS-PPT 记录头对齐在自家工具里都两说（手写 CFB/记录walker 两度对不上字节序），硬解二进制是无底洞；WPS 自己装着、自己会转，用它的引擎是最短路径也最「1:1」。栅格缓存按 abs+mtime 哈希进 tmpdir，转换去重。`slides/pdf` 整块搬出 index.ts 给棘轮腾行数（净减 43）。

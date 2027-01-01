@@ -10,6 +10,7 @@ import type { Deck, Shape } from "./oxml.ts";
 import { parsePptx } from "./oxml.ts";
 import { primeImages, type RenderCache } from "./render.ts";
 import { openWpsShow, type ShowHandle } from "./show.ts";
+import { openPresenter, type PresenterHandle } from "./presenter.ts";
 
 async function nativeDeck(info: PreviewInfo): Promise<Deck> {
   const res = await fetch(`/raw/${info.token}/${info.rel}`);
@@ -56,5 +57,20 @@ export async function openWpsShowFor(info: PreviewInfo, onExit: () => void): Pro
   const deck = /\.ppt$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
   const cache: RenderCache = { images: new Map() };
   await primeImages(cache, deck);
-  return openWpsShow(deck, cache, onExit);
+  let presenter: PresenterHandle | null = null;
+  return openWpsShow(
+    deck,
+    cache,
+    () => {
+      presenter?.destroy();
+      presenter = null;
+      onExit();
+    },
+    {
+      presenter: (host) => {
+        presenter?.destroy();
+        presenter = openPresenter(host);
+      },
+    },
+  );
 }

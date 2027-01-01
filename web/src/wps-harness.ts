@@ -5,15 +5,23 @@
 import { parsePptx } from "./slides/wps/oxml.ts";
 import { primeImages, type RenderCache } from "./slides/wps/render.ts";
 import { openWpsShow, type ShowHandle } from "./slides/wps/show.ts";
+import { openPresenter } from "./slides/wps/presenter.ts";
 
 const res = await fetch("/tests/fixtures/wps-sample-16x9.pptx");
 const buf = await res.arrayBuffer();
 const deck = await parsePptx(buf);
 const cache: RenderCache = { images: new Map() };
 await primeImages(cache, deck);
-let handle: ShowHandle | null = openWpsShow(deck, cache, () => {
-  document.title = "wps-show-exited";
-});
+let handle: ShowHandle | null = openWpsShow(
+  deck,
+  cache,
+  () => {
+    document.title = "wps-show-exited";
+  },
+  {
+    presenter: (host) => openPresenter(host),
+  },
+);
 const w = window as unknown as Record<string, unknown>;
 w.__deck = deck;
 w.__show = () => handle;

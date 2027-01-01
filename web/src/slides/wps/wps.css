@@ -138,3 +138,152 @@
     sans-serif;
   white-space: pre;
 }
+
+/* ---- 演讲者视图（五区，照 WPS 实拍 runtime/NOTES.md） ---- */
+.wps-pres {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 4300;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  width: min(720px, 60vw);
+  height: min(460px, 60vh);
+  background: #17181c;
+  color: #e8e8ea;
+  border: 1px solid #2c2e34;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font:
+    400 13px/1.5 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+  overflow: hidden;
+}
+
+.wps-pres-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #2c2e34;
+}
+
+.wps-pres-timer {
+  font:
+    600 15px/1 ui-monospace,
+    Consolas,
+    monospace;
+  color: #fff;
+}
+
+.wps-pres-hbtn {
+  border: 0;
+  background: transparent;
+  color: #b9bcc4;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.wps-pres-hbtn:hover {
+  color: #fff;
+}
+
+.wps-pres-clock {
+  margin-left: auto;
+  color: #9aa0aa;
+  font:
+    400 13px/1 ui-monospace,
+    Consolas,
+    monospace;
+}
+
+.wps-pres-main {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 0;
+}
+
+.wps-pres-canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #000;
+  border-radius: 6px;
+}
+
+.wps-pres-side {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 6px;
+  min-height: 0;
+}
+
+.wps-pres-next-label {
+  color: #9aa0aa;
+}
+
+.wps-pres-notes {
+  background: #1e2026;
+  border-radius: 6px;
+  padding: 8px;
+  color: #b9bcc4;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.wps-pres-strip {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  border-top: 1px solid #2c2e34;
+}
+
+.wps-pres-thumb {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 54px;
+  background: #000;
+  border: 1px solid #2c2e34;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.wps-pres-thumb.cur {
+  border-color: #4c8dff;
+}
+
+.wps-pres-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px;
+  border-top: 1px solid #2c2e34;
+  color: #cfd2d8;
+}
+
+/* 放映角落的演讲者视图入口（浏览器里没有 ribbon，用悬浮钮代替；WPS 差异记录在 PLAN） */
+.wps-pres-entry {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 4060;
+  border: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.wps-show:hover .wps-pres-entry {
+  opacity: 1;
+}
