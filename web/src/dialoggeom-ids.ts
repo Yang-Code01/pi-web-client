@@ -78,7 +78,7 @@ export const WINDOW_IDS = [
  * 早就能拉的浮窗（`dock` / `paper`）。它们自己管位置，所以几何里多两个字段 `l` / `t`；
  * 这次只把存储键统一到 `pi.dialogGeom`，手势一个字不改。
  */
-export const DOCK_IDS = ["term", "preview", "sheet", "slides"] as const;
+export const DOCK_IDS = ["term", "preview", "sheet"] as const;
 
 /**
  * 拉了也没意义的窗：内容撑不开、拉大只是多留白或者多黑边。它们**不装抓手、不写盘**。

@@ -1,0 +1,639 @@
+/* WPS 放映复刻皮肤：全屏黑底画布、黑/白幕布、右键菜单、倒计时、帮助。
+   整份豁免登记见 web/tests/ui-style-unit.mjs（同 D517/D542 的「复刻真实程序画面」机制）。
+   浮层挂 body、不在 #app 里：裸 vw/vh 按仓库规矩带标记。 */
+
+.wps-show {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh; /* 不在 #app */
+  background: #000;
+  z-index: 4000;
+}
+
+.wps-show canvas {
+  display: block;
+}
+
+.wps-show-veil {
+  position: absolute;
+  inset: 0;
+}
+
+.wps-show-veil.black {
+  background: #000;
+}
+
+.wps-show-veil.white {
+  background: #fff;
+}
+
+/* 右键菜单：照 WPS 实拍 —— 浅灰底、深灰字、末页项置灰、红色叉「结束放映」 */
+.wps-show-menu {
+  position: fixed;
+  z-index: 4100;
+  min-width: 230px;
+  padding: 6px 0;
+  background: var(--mac-glass-strong, rgba(244, 244, 244, 0.96));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, #c9c9c9);
+  border-radius: 8px;
+  box-shadow: var(--mac-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.28));
+  color: var(--text, #222);
+  font:
+    400 13px/1.5 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+.wps-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
+}
+
+/* macOS 上下文菜单：悬停强调色实底 + 反相字。图标/箭头只认直接子元素：
+   子菜单挂在行内，后代选择器会把子菜单里的图标一起改色 */
+.wps-menu-item:hover {
+  background: var(--accent, #007aff);
+  color: var(--accent-ink, #fff);
+}
+
+.wps-menu-item:hover > .wps-menu-ic,
+.wps-menu-item:hover > .wps-menu-ar {
+  color: var(--accent-ink, #fff);
+}
+
+.wps-menu-item.disabled {
+  color: var(--faint, #9a9a9a);
+  cursor: default;
+}
+
+.wps-menu-item.disabled:hover {
+  background: transparent;
+  color: var(--faint, #9a9a9a);
+}
+
+.wps-menu-item.disabled:hover > .wps-menu-ic,
+.wps-menu-item.disabled:hover > .wps-menu-ar {
+  color: var(--faint, #b5b5b5);
+}
+
+.wps-menu-ic {
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+  color: var(--dim, #555);
+}
+
+.wps-menu-item.disabled .wps-menu-ic {
+  color: var(--faint, #b5b5b5);
+}
+
+.wps-menu-ar {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--faint, #666);
+}
+
+.wps-menu-sep {
+  height: 1px;
+  margin: 5px 10px;
+  background: var(--line-soft, #dcdcdc);
+}
+
+.wps-menu-sub {
+  position: absolute; /* 相对行定位（.wps-menu-item 是 position:relative，即包含块）；placeSub 按视口算好再换算写入 */
+  z-index: 4200;
+  min-width: 180px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 6px 0;
+  /* 自带字色：子菜单挂在父行内，父行 :hover 时不接 accent-ink，否则浅底白字看不见 */
+  color: var(--text, #222);
+  background: var(--mac-glass-strong, rgba(244, 244, 244, 0.96));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, #c9c9c9);
+  border-radius: 8px;
+  box-shadow: var(--mac-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.28));
+}
+
+/* 结束放映的红色叉图标（照 WPS 实拍） */
+.wps-menu-item .wps-menu-ic.end {
+  color: var(--danger, #d23c3c);
+}
+
+.wps-count {
+  position: absolute;
+  right: 40px;
+  bottom: 40px;
+  z-index: 4050;
+  padding: 10px 22px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font:
+    600 28px/1.2 ui-monospace,
+    Consolas,
+    monospace;
+}
+
+.wps-help {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4050;
+  padding: 22px 30px;
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.92);
+  color: #eee;
+  font:
+    400 14px/2 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+  white-space: pre;
+}
+
+/* ---- 演讲者视图（五区，照 WPS 实拍 runtime/NOTES.md） ---- */
+.wps-pres {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 4300;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  width: min(720px, 60vw);
+  height: min(460px, 60vh);
+  background: #17181c;
+  color: #e8e8ea;
+  border: 1px solid #2c2e34;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font:
+    400 13px/1.5 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+  overflow: hidden;
+}
+
+.wps-pres-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #2c2e34;
+}
+
+.wps-pres-timer {
+  font:
+    600 15px/1 ui-monospace,
+    Consolas,
+    monospace;
+  color: #fff;
+}
+
+.wps-pres-hbtn {
+  border: 0;
+  background: transparent;
+  color: #b9bcc4;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
+}
+
+.wps-pres-hbtn:hover {
+  color: #fff;
+}
+
+.wps-pres-clock {
+  margin-left: auto;
+  color: #9aa0aa;
+  font:
+    400 13px/1 ui-monospace,
+    Consolas,
+    monospace;
+}
+
+.wps-pres-main {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 0;
+}
+
+.wps-pres-canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #000;
+  border-radius: 6px;
+}
+
+.wps-pres-side {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 6px;
+  min-height: 0;
+}
+
+.wps-pres-next-label {
+  color: #9aa0aa;
+}
+
+.wps-pres-notes {
+  background: #1e2026;
+  border-radius: 6px;
+  padding: 8px;
+  color: #b9bcc4;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.wps-pres-strip {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  border-top: 1px solid #2c2e34;
+}
+
+.wps-pres-thumb {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 54px;
+  background: #000;
+  border: 1px solid #2c2e34;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.wps-pres-thumb.cur {
+  border-color: #4c8dff;
+}
+
+.wps-pres-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px;
+  border-top: 1px solid #2c2e34;
+  color: #cfd2d8;
+}
+
+/* 放映角落的演讲者视图入口（浏览器里没有 ribbon，用悬浮钮代替；WPS 差异记录在 PLAN） */
+.wps-pres-entry {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 4060;
+  border: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.wps-show:hover .wps-pres-entry {
+  opacity: 1;
+}
+
+/* ---- dialog 容器（评审修复：查看容器是浮窗，全屏是切换档） ---- */
+.wps-show {
+  display: flex;
+  flex-direction: column;
+}
+
+.wps-show-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.wps-show canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wps-dlg {
+  inset: auto;
+  width: min(920px, 64vw);
+  height: min(600px, 66vh);
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.92));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, #2c2e34);
+  border-radius: 10px;
+  box-shadow: var(--mac-shadow-window, 0 14px 40px rgba(0, 0, 0, 0.55));
+  z-index: 3950;
+  overflow: hidden;
+}
+
+.wps-dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  border-bottom: 0.5px solid var(--mac-glass-line, #2c2e34);
+  color: var(--text, #e8e8ea);
+  font-size: 12px;
+}
+
+/* 标题栏按钮跟随主题（演讲者视图头那组按钮自管深色，不波及） */
+.wps-dlg-head .wps-pres-hbtn {
+  color: var(--dim, #b9bcc4);
+}
+
+/* 标题栏按钮组：跟右栏「需要你 / 执行」分段控件同一套字体与圆角 */
+.wps-dlg-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--mac-fill-2, rgba(255, 255, 255, 0.11));
+}
+
+.wps-dlg-head .wps-pres-hbtn {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: var(--text, #e8e8ea);
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
+}
+
+.wps-dlg-head .wps-pres-hbtn:not(.on):hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
+}
+
+/* 缩略图 toggle 打开态：强调色实底 + 反相字（同右栏分段控件选中态 D456） */
+.wps-dlg-head .wps-pres-hbtn.on {
+  background: var(--accent, #007aff);
+  color: var(--accent-ink, #fff);
+  font-weight: 600;
+  box-shadow: var(--mac-shadow-glow, 0 1px 4px transparent);
+}
+
+.wps-dlg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wps-dlg-head .wps-pres-entry {
+  position: static;
+  opacity: 1;
+  /* 基础样式是固定白字 + 14% 白底（给深色全屏画布的悬浮钮）；浮窗标题栏底色跟随主题，
+     换 --text / 主题 fill，同 .wps-dlg-head .wps-pres-hbtn 一套 */
+  color: var(--text, #e8e8ea);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+  padding: 4px 8px;
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
+}
+
+.wps-dlg-head .wps-pres-entry:hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
+}
+
+/* 「放映」切到的全屏档：盖满视口、藏标题栏。right/bottom 不能 auto：inset:0 四边归零 + 宽高 auto 才拉伸，auto 会收缩成内容大小 */
+.wps-full {
+  inset: 0;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+/* macOS 窗口入场：缩放 + 淡入（点击打开不再硬邦邦地闪现） */
+@keyframes wps-dlg-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.wps-show.wps-dlg {
+  animation: wps-dlg-in var(--dur-2, 300ms) var(--mac-ease, ease);
+}
+
+@keyframes wps-cap-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* 胶囊挂载由 JS 门控（400ms 内就绪不挂），CSS 只留 160ms 淡入 */
+.wps-load {
+  animation: wps-cap-in 160ms var(--mac-ease, ease) both;
+}
+.wps-load {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4300;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.88));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, transparent);
+  box-shadow: var(--mac-shadow-panel, 0 8px 30px rgba(0, 0, 0, 0.4));
+  color: var(--text, #e8e8ea);
+  font:
+    13px/1.5 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+/* 打开放映失败兑底浮层：居中胶囊带可操作钮（挂 body，不在 #app） */
+.wps-fail {
+  animation: wps-cap-in 160ms var(--mac-ease, ease) both;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4300;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, 90vw);
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.92));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, transparent);
+  box-shadow: var(--mac-shadow-menu, 0 12px 36px rgba(0, 0, 0, 0.4));
+  color: var(--text, #e8e8ea);
+  font:
+    13px/1.6 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+.wps-fail-msg {
+  flex: 1;
+  min-width: 0;
+}
+
+.wps-fail .wps-pres-hbtn {
+  font-size: 12px;
+  font-weight: 500;
+  /* 基础 .wps-pres-hbtn 的固定浅灰/悬停白字是给深色标题栏的；失败浮层底色跟随主题，
+     mac-light 下浅灰字配近白底看不见，改走 --text（浅深主题各得其所） */
+  color: var(--text, #e8e8ea);
+}
+
+.wps-fail .wps-pres-hbtn:hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
+  color: var(--text, #e8e8ea);
+}
+
+.wps-full .wps-dlg-head {
+  display: none;
+}
+
+/* 全屏档：标题栏整条隐藏，浮条补「演讲者视图 / 返回窗口」两颗 */
+.wps-full-bar {
+  display: none;
+}
+
+.wps-full .wps-full-bar {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 4200;
+  display: flex;
+  gap: 8px;
+  /* 浮条叠在幻灯片上：幻灯片白底时浅灰字几乎看不见——垫一层深色玻璃底（同右键菜单材质） */
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.88));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, transparent);
+  box-shadow: var(--mac-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.28));
+}
+
+/* 浮条钮跟随主题：浮条底色是 --mac-glass-strong（mac-light 下近白），固定浅灰字会看不见 */
+.wps-full-bar .wps-pres-hbtn {
+  color: var(--text, #e8e8ea);
+}
+
+.wps-full-bar .wps-pres-hbtn:hover {
+  background: var(--mac-fill, rgba(255, 255, 255, 0.06));
+  color: var(--text, #e8e8ea);
+}
+
+/* 全屏档只藏标题栏，缩放手柄也得藏：一拖就写内联宽高把全屏缩成异常尺寸 */
+.wps-full .wps-dlg-resize {
+  display: none;
+}
+
+/* 挂载主动 focus 的焦点环不要（键鼠都能用，环只脏画面） */
+.wps-dlg:focus {
+  outline: none;
+}
+
+/* 右下角缩放手柄（dragFloat size 档） */
+.wps-dlg-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 6;
+}
+
+.wps-dlg-resize::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #6b7280;
+  border-bottom: 2px solid #6b7280;
+}
+
+/* ---- 缩略图栏（标题栏左按钮 toggle；WPS 编辑视图左窗格的放映版） ---- */
+.wps-show-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.wps-show-thumbs[hidden] {
+  display: none; /* 作者态 display:flex 会盖 UA 的 [hidden]，harness 只加载本样式表 */
+}
+
+.wps-show-thumbs {
+  flex: 0 0 auto;
+  width: 116px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--mac-glass, rgba(10, 12, 16, 0.92));
+  backdrop-filter: var(--mac-blur);
+  border-right: 0.5px solid var(--mac-glass-line, #2c2e34);
+}
+
+.wps-show-thumb {
+  flex: 0 0 auto;
+  width: 104px;
+  border: 0.5px solid var(--mac-glass-line, #2c2e34);
+  border-radius: 4px;
+  background: #000;
+  cursor: pointer;
+}
+
+.wps-show-thumb.cur {
+  border-color: var(--accent, #4c8dff);
+  box-shadow: var(--mac-shadow-glow, 0 1px 4px transparent);
+}
+
+/* harness 页不加载 mac.css，这里自己兜住减少动效；放文件尾：
+   同优先级下后面的规则赢，放前面会被 .wps-fail 的 animation 盖掉 */
+@media (prefers-reduced-motion: reduce) {
+  .wps-show.wps-dlg,
+  .wps-load,
+  .wps-fail {
+    animation: none;
+  }
+}
