@@ -31,8 +31,6 @@ export interface WordRun {
   vertAlign?: "superscript" | "subscript";
   /** 内联图片（w:drawing）：blob + EMU 尺寸；与文本同 run 序。 */
   image?: { blob: Uint8Array; cxEmu: number; cyEmu: number };
-  /** w:br 软换行（run 内）。 */
-  breakBefore?: boolean;
 }
 
 export interface WordSpacing {

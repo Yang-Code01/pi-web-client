@@ -45,12 +45,17 @@ try {
 }
 `;
 
-/** taskkill /F /T：连 powershell 的子进程树一起结束（ps.kill() 杀不到子进程）。 */
-function killTree(pid: number | undefined): void {
-  if (!pid) return;
-  // spawn 的 error 事件不挂监听会抛未捕获异常拉崩桥：taskkill 失败只记日志
-  const k = spawn("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true });
+/** taskkill /F（可选 /T 连子进程树）；spawn 挂 error 监听，启动失败只记日志不抛未捕获。 */
+function taskkill(pid: number, tree = false): void {
+  const k = spawn("taskkill.exe", tree ? ["/F", "/T", "/PID", String(pid)] : ["/F", "/PID", String(pid)], {
+    windowsHide: true,
+  });
   k.on("error", (err) => console.error("[word] taskkill 失败:", err));
+}
+
+/** 超时连 powershell 子进程树一起结束（ps.kill() 杀不到子进程）。 */
+function killTree(pid: number | undefined): void {
+  if (pid) taskkill(pid, true);
 }
 
 /** 超时按 pidfile 里脚本记下的 WPS 进程 pid 杀；文件不在当作没有新进程。 */
@@ -59,10 +64,7 @@ function killPidFileRecord(file: string): void {
     .readFile(file, "utf8")
     .then((s) => {
       for (const pid of s.split(/[,\s]+/).map(Number)) {
-        if (Number.isInteger(pid) && pid > 0) {
-          const k = spawn("taskkill.exe", ["/F", "/PID", String(pid)], { windowsHide: true });
-          k.on("error", (err) => console.error("[word] taskkill 失败:", err));
-        }
+        if (Number.isInteger(pid) && pid > 0) taskkill(pid);
       }
       return fs.promises.rm(file, { force: true });
     })

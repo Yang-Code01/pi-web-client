@@ -26,6 +26,8 @@ const CELL_LEADING = 4;
 
 export interface RunStyle {
   family: string;
+  /** 东亚字体（w:rFonts eastAsia）；缺省或与 family 相同时 undefined。CJK token 用它。 */
+  eaFamily?: string;
   bold: boolean;
   italic: boolean;
   /** 字号 pt。 */
@@ -161,7 +163,9 @@ function paraTokens(para: WordPara, styleOf: (run: WordRun) => RunStyle): Tok[] 
       });
       continue;
     }
-    flow.push(...tokenizeRun(run.t, st));
+    // 按字符脚本拆：CJK token 用 eastAsia 字体对象、其余用西文（同对象保持 frag 合并）
+    const ea = st.eaFamily ? { ...st, family: st.eaFamily } : st;
+    for (const tk of tokenizeRun(run.t, st)) flow.push(tk.kind === "cjk" ? { ...tk, style: ea } : tk);
   }
   return flow;
 }
@@ -185,8 +189,9 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
   let curToks: Tok[] = [];
   let curW = 0;
   let curNatural = 0;
-  const flush = () => {
-    if (frags.length) lines.push({ frags, widthPx: curW, naturalH: curNatural });
+  const flush = (force = false) => {
+    // force 给 w:br：frags 空也出行（连续/收尾软回车在 Word 里是空行）
+    if (frags.length || force) lines.push({ frags, widthPx: curW, naturalH: curNatural });
     frags = [];
     curToks = [];
     curW = 0;
@@ -199,7 +204,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
   };
   for (const tk of toks) {
     if (tk.kind === "newline") {
-      flush();
+      flush(true);
       continue;
     }
     // 行首吞空格（Word 行为：换行后的前导空格不显示）
@@ -227,7 +232,8 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
     }
     appendTok(tk);
   }
-  flush();
+  // 收尾软回车（段落以 w:br 结尾）：末 token 是 newline 时强制出一空行
+  flush(toks[toks.length - 1]?.kind === "newline");
   return lines;
 
   function appendTok(tk: Tok) {
@@ -292,6 +298,11 @@ function resolvedParaProps(doc: WordDoc, para: WordPara): WordParaProps {
   return mergeDefined(props, para);
 }
 
+/** 候选链里取第一个可用字体名（undefined/空串跳过）。 */
+function pickFamily(cands: (string | undefined)[]): string {
+  return cands.find((f) => f !== undefined && f !== "") ?? "sans-serif";
+}
+
 /** rFonts 主题占位（+mj-lt/+mj-ea/+mn-lt/+mn-ea）→ 主题字体名；其余原样透传。 */
 function resolveThemeFont(doc: WordDoc, f: string | undefined): string | undefined {
   if (f === "+mj-lt" || f === "+mj-ea") return doc.majorFont || undefined;
@@ -312,12 +323,13 @@ function runStyleOf(doc: WordDoc, paraStyleIds: string[], run: WordRun) {
   }
   r = mergeDefined(r, run);
   const sizePt = r.sz !== undefined ? r.sz / 2 : 10.5;
-  const family =
-    [resolveThemeFont(doc, r.eastAsiaFont), resolveThemeFont(doc, r.font), doc.minorFont].find(
-      (f) => f !== undefined && f !== "",
-    ) ?? "sans-serif";
+  // Word 按字符脚本选字体：西文用 ascii（w:rFonts ascii/hAnsi）、东亚用 eastAsia；
+  // ascii 缺失时 eastAsia 才是西文链的兜底。
+  const latin = pickFamily([resolveThemeFont(doc, r.font), resolveThemeFont(doc, r.eastAsiaFont), doc.minorFont]);
+  const eaRaw = resolveThemeFont(doc, r.eastAsiaFont);
   return {
-    family,
+    family: latin,
+    eaFamily: eaRaw && eaRaw !== latin ? eaRaw : undefined,
     bold: r.b === true,
     italic: r.i === true,
     sizePt,
@@ -451,23 +463,25 @@ function layoutParagraph(
   const props = resolvedParaProps(doc, para);
   const paraStyleIds = styleChainOf(doc, para.styleId);
   const ind = resolveIndent(props, maxWidthPx);
+  const st0 = runStyleOf(doc, paraStyleIds, { t: " " });
+  // 空行自然高（空段 / w:br 空行）：段默认行高，不是一细线
+  const emptyNat = measurer.measure(" ", st0).lineH;
   const toks = paraTokens(para, (run) => runStyleOf(doc, paraStyleIds, run));
   // 悬挂缩进：列表标签的 tab 直接跳到左缩进处（行内相对 = hanging），正文与续行对齐
   if (listLabel) prependListLabel(toks, listLabel, doc, ind.tabStop);
   const breaks = breakLines(measurer, toks, ind.contentW);
   // 空段（无 run）也要占一行高（Word 行为：空回车不塌）
-  if (!breaks.length) {
-    const st = runStyleOf(doc, paraStyleIds, { t: " " });
-    const m = measurer.measure(" ", st);
-    breaks.push({ frags: [], widthPx: 0, naturalH: m.lineH });
-  }
+  if (!breaks.length) breaks.push({ frags: [], widthPx: 0, naturalH: emptyNat });
   const lines: PlacedLine[] = [];
   const sp = suppressSpacing ? undefined : props.spacing;
   let y = originY + pxTwip(sp?.before);
   for (let li = 0; li < breaks.length; li++) {
     const lb = breaks[li];
     // 行高下限：字形墨迹 + CELL_LEADING，防单倍率/紧行距下行高小于字形、文字切边框。
-    const h = Math.max(lineHeightPx(lb.naturalH, props.spacing), fragsInk(measurer, lb.frags) + CELL_LEADING);
+    const h = Math.max(
+      lineHeightPx(lb.frags.length ? lb.naturalH : emptyNat, props.spacing),
+      fragsInk(measurer, lb.frags) + CELL_LEADING,
+    );
     lines.push({
       xPx: originX + alignX(props.align ?? "left", maxWidthPx, lb.widthPx, li === 0 ? ind.firstL : ind.indL, ind.indR),
       yPx: y,
@@ -589,7 +603,8 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
   for (const block of doc.blocks) {
     if (block.kind === "para") {
       const para = block.para;
-      if (para.pageBreakBefore) cutPage();
+      // Word：pageBreakBefore 在段落已处页顶时（文档首段 / 紧跟分节符）不产生新页
+      if (para.pageBreakBefore && y > page.topPx) cutPage();
       const g = sectionGeom(page.section);
       const contentW = g.right - g.left;
       const label = listLabelOf(doc, counters, resolvedParaProps(doc, para).num);

@@ -215,7 +215,8 @@ function extentEmu(inline: Element, name: "cx" | "cy"): number {
   return v ? Number(v) : 0;
 }
 
-/** 内联图（w:drawing > wp:inline > a:graphic > pic:pic）：blob + EMU 尺寸；P1 只认 inline。 */
+/** 内联图（w:drawing > wp:inline > a:graphic > pic:pic）：blob + EMU 尺寸。
+ *  wp:anchor（浮动图）暂也走此路、按文字流内联排（近似：浮动定位未做，见 calibration.md）。 */
 function inlineImageOf(
   drawing: Element,
   rels: Map<string, string>,
