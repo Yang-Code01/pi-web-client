@@ -26,6 +26,7 @@ const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 function xml(text: string): Document {
   return new DOMParser().parseFromString(text, "application/xml");
@@ -191,6 +192,36 @@ function sectionOf(sect: Element | null): WordSection {
   };
 }
 
+/** VML（w:pict）文本框文字：txbxContent 里全部 w:t 拍平（近似：文本框边框/版式不还原）。 */
+function pictText(pict: Element): string {
+  let out = "";
+  for (const t of Array.from(pict.getElementsByTagNameNS(W, "t"))) out += t.textContent ?? "";
+  return out;
+}
+
+/** run 内图形/媒体分发：w:drawing / mc:AlternateContent / VML w:pict（文本框拍平为近似）。 */
+function mediaOf(
+  c: Element,
+  rels: Map<string, string>,
+  zip: Map<string, Uint8Array>,
+): { img: WordRun["image"] | null; text: string } {
+  if (c.localName === "drawing") return { img: inlineImageOf(c, rels, zip), text: "" };
+  if (c.localName === "pict") return { img: null, text: pictText(c) };
+  if (c.localName === "AlternateContent") {
+    let img: WordRun["image"] | null = null;
+    let text = "";
+    for (const alt of children(c, MC, "Choice").concat(children(c, MC, "Fallback"))) {
+      const dr = child(alt, W, "drawing");
+      const got = dr ? inlineImageOf(dr, rels, zip) : null;
+      if (got) img = got;
+      const pict = child(alt, W, "pict");
+      if (pict) text += pictText(pict);
+    }
+    return { img, text };
+  }
+  return { img: null, text: "" };
+}
+
 function runOf(r: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordRun | null {
   const out: WordRun = { t: "" };
   const rPr = child(r, W, "rPr");
@@ -204,9 +235,11 @@ function runOf(r: Element, rels: Map<string, string>, zip: Map<string, Uint8Arra
       out.t += t === "page" || t === "column" ? "\x0c" : "\n";
     } else if (c.localName === "tab") {
       out.t += "\t";
-    } else if (c.localName === "drawing") {
-      const img = inlineImageOf(c, rels, zip);
-      if (img) out.image = img;
+    } else {
+      // drawing / AlternateContent / pict 统一走 mediaOf（runOf 复杂度顶格）
+      const extra = mediaOf(c, rels, zip);
+      if (extra.img) out.image = extra.img;
+      out.t += extra.text;
     }
   }
   if (!out.t && !out.image) return null;

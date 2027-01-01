@@ -56,6 +56,8 @@ export interface PlacedFrag {
   text: string;
   style: RunStyle;
   image?: { blob: Uint8Array; wPx: number; hPx: number };
+  /** text 里每个 tab 的排版口径宽度：渲染层画 spacer span，不用浏览器 \t 展开。 */
+  tabs?: number[];
 }
 
 export interface PlacedLine {
@@ -256,8 +258,8 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
     }
     curToks.push(tk);
     curW += w;
-    const nat = tk.image ? tk.image.hPx : measureNat(tk);
-    curNatural = Math.max(curNatural, nat);
+    if (tk.kind === "tab") frags[frags.length - 1].tabs = [...(frags[frags.length - 1].tabs ?? []), w];
+    curNatural = Math.max(curNatural, tk.image ? tk.image.hPx : measureNat(tk));
   }
   function measureNat(tk: Tok): number {
     return measurer.measure(tk.text, tk.style).lineH;

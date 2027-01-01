@@ -6,6 +6,7 @@
 import {
   type Measurer,
   type MeasuredRun,
+  type PlacedFrag,
   type PlacedLine,
   type PlacedTable,
   type RunStyle,
@@ -123,6 +124,22 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
   black: "000000",
 };
 
+/** span 文本：tab 画成 spacer span（宽 = 排版口径 tabs）；浏览器 \t 展开（默认 tab-size）与排版制表位不一致。 */
+function fillSpanText(s: HTMLElement, f: PlacedFrag): void {
+  if (!f.tabs?.length || !f.text.includes("\t")) {
+    s.textContent = f.text;
+    return;
+  }
+  f.text.split("\t").forEach((seg, i) => {
+    if (i > 0) {
+      const sp = el("span");
+      sp.style.cssText = `display:inline-block;width:${f.tabs?.[i - 1] ?? 0}px;`;
+      s.append(sp);
+    }
+    if (seg) s.append(document.createTextNode(seg));
+  });
+}
+
 function lineDiv(ln: PlacedLine, doc: WordDoc, urls: string[]): HTMLElement {
   const d = el("div", "word-line");
   const justify = ln.align === "justify";
@@ -137,7 +154,7 @@ function lineDiv(ln: PlacedLine, doc: WordDoc, urls: string[]): HTMLElement {
       d.append(img);
     } else {
       const s = el("span");
-      s.textContent = f.text;
+      fillSpanText(s, f);
       s.style.font = fontCss(f.style);
       s.style.color = resolveColor(f.style.color, doc);
       // 上/下标：升降 + 缩小（Word vertAlign 含尺寸；CSS 用 smaller 近似）
@@ -248,6 +265,6 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
     root.append(pd);
   }
   viewUrls.set(root, urls);
-  urlRegistry?.register(root, urls);
+  urlRegistry?.register(root, urls, root);
   return root;
 }
