@@ -70,6 +70,7 @@
 | `PI_WEB_E2E_HINT` | `0` = 关掉「我的用例库 = MCP 服务 e2e」那段提示词（只在 `e2e` 登记进 `mcp.json` 时才挂，D577） | 开 |
 | `PI_WEB_PEER_HINT` | `0` = 关掉「内网通 = MCP 服务 peer」那段提示词（只在 `peer` 登记进 `mcp.json` 时才挂；`peer` 是 deferred，补的是叫法，D641） | 开 |
 | `PI_WEB_PREVIEW_ACK_MS` | `open_preview` 等页面回执的窗口，超时就回 `no-ack` | 15 秒 |
+| `PI_WEB_CONTEXT_MAX_BYTES` | 发给模型前的会话消息体字节预算（`bridge/ext/context-image-budget.ts`）：含图片且超预算时从最旧图片块起替换为占位，避免上游 5 MiB 请求体 413 触发无效压缩死循环；`0` = 关闭守卫 | `4194304`（4 MiB） |
 | `PI_WEB_MAIL_CONFIRM_MS` | AI 发信确认框等多久算「不发」 | 300 秒 |
 | `PI_WEB_WHATS_NEW` | `0` = 不读 `CHANGELOG.md`（测试临时目录用） | 开 |
 

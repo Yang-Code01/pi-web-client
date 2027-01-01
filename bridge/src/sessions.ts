@@ -1660,7 +1660,7 @@ export class Session extends EventEmitter {
     args.push("-e", mailToolPath());
     // 工作流合约：始终挂上；没有 hint 文件时它什么都不做（终端会话 / 没开工作流的网页会话）。
     args.push("-e", workflowGuardPath(), "-e", path.join(EXT_DIR, "github-context.ts"));
-    args.push("-e", path.join(EXT_DIR, "rms.ts")); // 本机管理那颗「启动 RMS」的 agent 版
+    args.push("-e", path.join(EXT_DIR, "rms.ts"), "-e", path.join(EXT_DIR, "context-image-budget.ts")); // 本机管理那颗「启动 RMS」的 agent 版 + 上下文图片体积守卫
     const cwd = opts.cwd || this.state.cwd || process.cwd();
     // #1172 / D649: 无视 trust.json 与 defaultProjectTrust，pi 直接加载项目的 .pi 资源。
     args.push("--approve");
