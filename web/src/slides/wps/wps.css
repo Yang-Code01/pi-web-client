@@ -439,9 +439,18 @@
   }
 }
 
-/* 加载胶囊延迟 220ms 才淡入：秒开的 deck 不让它一闪而过 */
+/* 胶囊挂载由 JS 门控（400ms 内就绪不挂），CSS 只留 160ms 淡入 */
 .wps-load {
-  animation: wps-cap-in 160ms var(--mac-ease, ease) 220ms both;
+  animation: wps-cap-in 160ms var(--mac-ease, ease) both;
+}
+
+/* harness 页不加载 mac.css，这里自己兜住减少动效 */
+@media (prefers-reduced-motion: reduce) {
+  .wps-show.wps-dlg,
+  .wps-load,
+  .wps-fail {
+    animation: none;
+  }
 }
 .wps-load {
   position: fixed;

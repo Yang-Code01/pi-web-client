@@ -66,16 +66,23 @@ let openGen = 0;
 
 /** 加载浮层：栅格转换最长达 120 秒，没提示界面毫无反应，用户会以为没点上。 */
 let loadOv: HTMLElement | null = null;
-function showLoad(): () => void {
-  // 慢请求（.ppt 栅格最长约 120s）未返回时又打开另一份：旧加载浮层（z 4300）不能盖在新放映上
+function hideLoad(): void {
   loadOv?.remove();
-  const ov = document.createElement("div");
-  ov.className = "wps-load";
-  ov.textContent = tr("正在准备放映…");
-  document.body.append(ov);
-  loadOv = ov;
+  loadOv = null;
+}
+function showLoad(): () => void {
+  // 400ms 内就绪就不挂：秒开的 deck 不让胶囊一闪而过，也不留不可见挡点击层
+  let ov: HTMLElement | null = null;
+  const timer = setTimeout(() => {
+    ov = document.createElement("div");
+    ov.className = "wps-load";
+    ov.textContent = tr("正在准备放映…");
+    document.body.append(ov);
+    loadOv = ov;
+  }, 400);
   return () => {
-    ov.remove();
+    clearTimeout(timer);
+    ov?.remove();
     if (loadOv === ov) loadOv = null;
   };
 }
@@ -111,9 +118,10 @@ function showFail(err: unknown, deps: { reveal?: () => void; openSystem?: () => 
 }
 
 export function openSlidesFeedback(info: PreviewInfo, deps: { reveal?: () => void; openSystem?: () => void }): void {
-  // 上一次失败的浮层不能盖在这次放映画面上（z-index 4300 > 放映 4000）
+  // 上一次失败的浮层与旧加载胶囊不能盖在这次放映画面上（z-index 4300 > 放映 4000）
   failOv?.remove();
   failOv = null;
+  hideLoad();
   const dismiss = showLoad();
   openWpsShowFor(info, () => undefined, { reveal: deps.reveal, openSystem: deps.openSystem })
     .catch((err) => {
