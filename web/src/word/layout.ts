@@ -3,9 +3,10 @@
  * 单位一律 px@96dpi（twip·96/72/20；EMU·96/72/12700；w:sz 半磅 ÷2·96/72），
  * 渲染层拿 zoom 自己乘；测量经 Measurer 注入（P3 用离屏 canvas 实现），排版不碰 DOM。
  * 样式链：docDefaults ← 段落样式 basedOn 链（基在前、派生在后覆盖）← rStyle 链 ← run 直 Formatting。
- * 已知近似（进差分校准清单）：禁则简化、widow/orphan 不查、tab 按 0.5" 制表位、
- * 表格跨页整行推页、justify 不撑、表格缩进（tblInd）不读。
- * 已做：编号标签（numbering.xml，bullet 的 PUA 字符换 Symbol 渲染）、行高用真实行盒、单元格上下留白。
+ * 已知近似（清单见 .scratch/wps-doc-preview/evidence/calibration.md）：禁则简化、tab 按 0.5" 制表位、
+ * 表格跨页整行推页、表格缩进（tblInd）不读；段落/表格原子排版（不跨页拆分），故无 widow/orphan 问题。
+ * 已做：编号标签（numbering.xml，bullet PUA 换 Symbol）、justify 撑满、Title 段底边框、
+ * 行高用真实行盒、单元格上下留白、w:color/w:shd 按属性读色。
  */
 import type { WordColor, WordDoc, WordPara, WordParaProps, WordRun, WordSection, WordTable } from "./model.ts";
 
