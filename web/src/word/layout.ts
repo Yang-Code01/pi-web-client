@@ -4,7 +4,8 @@
  * 渲染层拿 zoom 自己乘；测量经 Measurer 注入（P3 用离屏 canvas 实现），排版不碰 DOM。
  * 样式链：docDefaults ← 段落样式 basedOn 链（基在前、派生在后覆盖）← rStyle 链 ← run 直 Formatting。
  * 已知近似（清单见 .scratch/wps-doc-preview/evidence/calibration.md）：禁则简化、tab 按 0.5" 制表位、
- * 表格跨页整行推页、表格缩进（tblInd）不读；段落/表格原子排版（不跨页拆分），故无 widow/orphan 问题。
+ * 表格缩进（tblInd）不读；段落原子排版（不跨页拆分），故无 widow/orphan 问题；表格跨页整行推
+ * （单行高过整页照原样溢出，与 Word 一致）。
  * 已做：编号标签（numbering.xml，bullet PUA 换 Symbol）、justify 撑满、Title 段底边框、
  * 行高用真实行盒、单元格上下留白、w:color/w:shd 按属性读色。
  */
@@ -572,20 +573,43 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
     } else {
       const g = sectionGeom(page.section);
       const laid = layoutTable(measurer, doc, block.table, g.right - g.left, g.left, y);
-      ensure(laid.heightPx);
-      if (y !== laid.table.yPx) {
-        const delta = y - laid.table.yPx;
-        laid.table.yPx += delta;
-        for (const r of laid.table.rows) {
-          r.yPx += delta;
-          for (const c of r.cells) {
+      // 逐行分页：装不下整行推新页（表格拆成多个 block，渲染器各页各画一段）；
+      // 旧实现整表一推，高过一页的长表会溢出版心底边。
+      let cur: Extract<PlacedBlock, { kind: "table" }> | null = null;
+      let curPage: WordPage | null = null;
+      for (const row of laid.table.rows) {
+        ensure(row.hPx);
+        if (y !== row.yPx) {
+          const delta = y - row.yPx;
+          row.yPx += delta;
+          for (const c of row.cells) {
             c.yPx += delta;
             for (const ln of c.lines) ln.yPx += delta;
           }
         }
+        let blk: Extract<PlacedBlock, { kind: "table" }> | null = cur;
+        if (curPage !== page || !blk) {
+          curPage = page;
+          const gg = sectionGeom(page.section);
+          blk = {
+            kind: "table",
+            yPx: row.yPx,
+            heightPx: 0,
+            table: {
+              xPx: gg.left,
+              yPx: row.yPx,
+              colWidthsPx: laid.table.colWidthsPx,
+              borders: laid.table.borders,
+              rows: [],
+            },
+          };
+          cur = blk;
+          page.blocks.push(blk);
+        }
+        blk.table.rows.push(row);
+        blk.heightPx += row.hPx;
+        y += row.hPx;
       }
-      page.blocks.push({ kind: "table", yPx: y, heightPx: laid.heightPx, table: laid.table });
-      y += laid.heightPx;
     }
   }
   return out;

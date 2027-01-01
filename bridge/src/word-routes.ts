@@ -43,11 +43,13 @@ export async function handleWordRoutes(
     stream.pipe(res);
   } catch (err) {
     const e = err instanceof WordConvertError ? err : null;
+    // 非 WordConvertError 的原始异常（带服务端绝对路径）不进客户端；细节只写日志
+    if (!e) console.error("[word] 转换失败:", err);
     deps.fail(
       res,
       e?.code === "word_convert_timeout" ? 504 : 502,
       e?.code ?? "word_convert_failed",
-      e?.message ?? String(err),
+      e?.message ?? "WPS 转换失败（细节见桥日志）",
     );
   }
   return true;

@@ -4,6 +4,7 @@
  * 复用 slides/wps/zip.ts 的 readZip/textOf（同包内复用，不跨包）。
  */
 import { readZip, textOf } from "../slides/wps/zip.ts";
+import { DEFAULT_SECTION } from "./layout.ts";
 import type {
   WordBlock,
   WordCell,
@@ -63,7 +64,8 @@ function boolAttr(el: Element | null | undefined, ns: string, name: string): boo
 function colorOf(el: Element | null, valAttr = "val"): WordColor | undefined {
   if (!el) return undefined;
   const rgb = attr(el, W, valAttr);
-  if (rgb) return { rgb };
+  // "auto" 是 OOXML 的「随默认色」占位值；返回它会拼出 "#auto" 非法 CSS 被浏览器丢弃
+  if (rgb && rgb !== "auto") return { rgb };
   const scheme = attr(el, W, "themeColor");
   if (scheme) return { scheme };
   return undefined;
@@ -396,16 +398,6 @@ function relsOfDoc(zip: Map<string, Uint8Array>): Map<string, string> {
   }
   return out;
 }
-
-const DEFAULT_SECTION: WordSection = {
-  pageWTwip: 12240,
-  pageHTwip: 15840,
-  marginTopTwip: 1440,
-  marginRightTwip: 1440,
-  marginBottomTwip: 1440,
-  marginLeftTwip: 1440,
-  orient: "portrait",
-};
 
 /** docx 字节 → 中间模型。坏包抛错（调用方兑底「默认程序打开」）。 */
 export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {

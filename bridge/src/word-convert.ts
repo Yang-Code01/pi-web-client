@@ -28,7 +28,12 @@ export class WordConvertError extends Error {
 // 脚本文本里怎么转义路径都可能被跳出；env 完全绕开解析。
 const PS_BODY = `
 $ErrorActionPreference = 'Stop'
+$before = @(Get-Process -Name wps -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 $w = New-Object -ComObject KWPS.Application
+# 把激活出来的新 wps.exe pid 写进 pidfile：COM server 的父进程是 svchost、不在 powershell 进程树里，
+# 桥端超时 kill 不到它，只能按 pid 精确杀（别误伤用户开着的 WPS）
+$new = @(Get-Process -Name wps -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) | Where-Object { $before -notcontains $_ }
+if ($new -and $env:WORDCONV_PIDFILE) { Set-Content -Path $env:WORDCONV_PIDFILE -Value ($new -join ",") }
 $w.Visible = $false
 try {
   $d = $w.Documents.Open($env:WORDCONV_SRC, $false, $true)
@@ -39,6 +44,25 @@ try {
   [System.Runtime.Interopservices.Marshal]::ReleaseComObject($w) | Out-Null
 }
 `;
+
+/** taskkill /F /T：连 powershell 的子进程树一起结束（ps.kill() 杀不到子进程）。 */
+function killTree(pid: number | undefined): void {
+  if (!pid) return;
+  spawn("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true });
+}
+
+/** 超时按 pidfile 里脚本记下的 WPS 进程 pid 杀；文件不在当作没有新进程。 */
+function killPidFileRecord(file: string): void {
+  fs.promises
+    .readFile(file, "utf8")
+    .then((s) => {
+      for (const pid of s.split(/[,\s]+/).map(Number)) {
+        if (Number.isInteger(pid) && pid > 0) spawn("taskkill.exe", ["/F", "/PID", String(pid)], { windowsHide: true });
+      }
+      return fs.promises.rm(file, { force: true });
+    })
+    .catch(() => undefined);
+}
 
 /** 转一份 docx 出来（缓存命中即返回）；并发同键去重，失败不缓存。 */
 export function ensureWordDocx(abs: string, mtimeMs: number): Promise<string> {
@@ -55,17 +79,20 @@ export function ensureWordDocx(abs: string, mtimeMs: number): Promise<string> {
 
 async function convert(abs: string, out: string, dir: string): Promise<string> {
   await fs.promises.mkdir(dir, { recursive: true });
+  const pidFile = path.join(dir, "wps.pid");
   await new Promise<void>((resolve, reject) => {
     const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", PS_BODY], {
       windowsHide: true,
-      env: { ...process.env, WORDCONV_SRC: abs, WORDCONV_OUT: out },
+      env: { ...process.env, WORDCONV_SRC: abs, WORDCONV_OUT: out, WORDCONV_PIDFILE: pidFile },
     });
     let stderr = "";
     ps.stderr.on("data", (d: Buffer) => {
       stderr += d.toString();
     });
     const timer = setTimeout(() => {
-      ps.kill();
+      // ps.kill() 只杀 powershell 自己：子进程树走 taskkill /T，COM server 走 pidfile 精确杀
+      killTree(ps.pid);
+      killPidFileRecord(pidFile);
       reject(new WordConvertError("word_convert_timeout", "WPS 转换超时"));
     }, TIMEOUT_MS);
     ps.on("error", (err) => {
