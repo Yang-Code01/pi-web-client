@@ -37,7 +37,8 @@ $new = @(Get-Process -Name wps -ErrorAction SilentlyContinue | ForEach-Object { 
 if ($new -and $env:WORDCONV_PIDFILE) { Set-Content -Path $env:WORDCONV_PIDFILE -Value ($new -join ",") }
 # 只有本次激活真起了新 wps 进程才 Quit；附着到用户已开实例时只释放 COM 引用，别关用户窗口
 $own = @($new).Count -gt 0
-$w.Visible = $false
+# 只在本次自己起的实例上设不可见：附着到用户已开实例时不动用户窗口可见性
+if ($own) { $w.Visible = $false }
 try {
   $d = $w.Documents.Open($env:WORDCONV_SRC, $false, $true)
   $d.SaveAs2($env:WORDCONV_OUT, 16)

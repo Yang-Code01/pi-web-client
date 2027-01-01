@@ -125,6 +125,8 @@ interface Tok {
   image?: { blob: Uint8Array; wPx: number; hPx: number };
   /** 列表标签 tab 的固定制表位（行内相对）：直接跳到左缩进处；未给定时用默认 0.5" 制表位。 */
   tabStop?: number;
+  /** 加入行时记下的宽度：tab 宽随位置变，禁则回拉用记录值避免漂移。 */
+  widthPx?: number;
 }
 
 const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF\u3040-\u30FF]/;
@@ -224,7 +226,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
         // 禁则回拉：把行尾 token 挪到下一行；先把它从当前行的 frags 与宽度里剥掉，
         // 否则 flush() 会把它推进上一行、appendTok 再写一遍，文本重复渲染。
         const moved = curToks[curToks.length - 1];
-        const wMoved = tokWidth(moved);
+        const wMoved = moved.widthPx ?? tokWidth(moved);
         detachTail(moved);
         curW -= wMoved;
         curToks.pop();
@@ -243,6 +245,7 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
 
   function appendTok(tk: Tok) {
     const w = tokWidth(tk);
+    tk.widthPx = w;
     const last = frags[frags.length - 1];
     if (tk.image) {
       frags.push({ text: "", style: tk.style, image: tk.image });
@@ -720,8 +723,8 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
   for (const block of doc.blocks) {
     if (block.kind === "para") {
       const para = block.para;
-      // Word：pageBreakBefore 在段落已处页顶时（文档首段 / 紧跟分节符）不产生新页
-      if (para.pageBreakBefore && y > page.topPx) cutPage();
+      // Word：pageBreakBefore（含样式链）在段落已处页顶时不产生新页
+      if (resolvedParaProps(doc, para).pageBreakBefore && y > page.topPx) cutPage();
       const g = sectionGeom(page.section);
       const contentW = g.right - g.left;
       const label = listLabelOfPara(doc, counters, para);
@@ -738,7 +741,8 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
       y += laid.heightPx;
       if (para.sectBreak) {
         sectionIndex++;
-        cutPage();
+        // continuous 分节符不产生新页（Word：同页换版面）
+        if (para.sectBreak.type !== "continuous") cutPage();
       }
     } else {
       const g = sectionGeom(page.section);
@@ -758,11 +762,10 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
             for (const ln of c.lines) ln.yPx += delta;
           }
         }
-        let blk: Extract<PlacedBlock, { kind: "table" }> | null = cur;
-        if (curPage !== page || !blk) {
+        if (curPage !== page) {
           curPage = page;
           const gg = sectionGeom(page.section);
-          blk = {
+          const nb: Extract<PlacedBlock, { kind: "table" }> = {
             kind: "table",
             yPx: row.yPx,
             heightPx: 0,
@@ -774,9 +777,11 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
               rows: [],
             },
           };
-          cur = blk;
-          page.blocks.push(blk);
+          cur = nb;
+          page.blocks.push(nb);
         }
+        // 不变量：curPage === page ⇒ cur 已在本轮 if 或前轮赋过；这里直接取
+        const blk = cur!;
         blk.table.rows.push(row);
         blk.heightPx += row.hPx;
         y += row.hPx;

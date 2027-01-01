@@ -178,7 +178,9 @@ function sectionOf(sect: Element | null): WordSection {
     return v === undefined || v === null ? undefined : Number(v);
   };
   const orient = attr(pg, W, "orient");
+  const sectType = attr(child(sect, W, "type"), W, "val");
   return {
+    type: sectType,
     pageWTwip: numAttr(pg, "w") ?? 12240,
     pageHTwip: numAttr(pg, "h") ?? 15840,
     marginTopTwip: numAttr(mar, "top") ?? 1440,
@@ -299,9 +301,10 @@ function paraOf(p: Element, rels: Map<string, string>, zip: Map<string, Uint8Arr
         c.localName === "smartTag" ||
         c.localName === "ins" ||
         c.localName === "sdt" ||
-        c.localName === "sdtContent"
+        c.localName === "sdtContent" ||
+        c.localName === "fldSimple"
       ) {
-        // 超链接/智能标记/修订插入/run 级 sdt 里的 run 同路收（P1 不做修订追踪）；sdt 走 sdtContent 一层
+        // 超链接/智能标记/修订插入/sdt/域结果（fldSimple）里的 run 同路收（P1 不做修订追踪）；sdt 走 sdtContent 一层
         collect(c);
       }
     }

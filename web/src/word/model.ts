@@ -98,6 +98,8 @@ export interface WordSection {
   marginBottomTwip: number;
   marginLeftTwip: number;
   orient?: "portrait" | "landscape";
+  /** 分节类型（w:sectPr/w:type）：continuous 同页换版面、不产生新页。 */
+  type?: string;
 }
 
 /** 样式表条目（styles.xml）：段落/字符/表格/编号样式 + basedOn 链。 */

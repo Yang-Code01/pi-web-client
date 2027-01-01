@@ -19,7 +19,8 @@ const PX_PER_PT = 96 / 72;
 
 export function makeMeasurer(): Measurer {
   const cv = document.createElement("canvas");
-  const ctx = cv.getContext("2d")!;
+  const ctx = cv.getContext("2d");
+  if (!ctx) throw new Error("word measurer: canvas 2d 上下文不可用");
   const cache = new Map<string, MeasuredRun>();
   // 真实行盒（line-height:normal）canvas 测不到：TextMetrics 没有 lineGap，且 fontBoundingBoxAscent+descent
   // 系统性小于真实行盒（宋体每行小 ~2px、西文小到 7px），多行单元格的行高就逐行累加偏小、文字溢出
@@ -186,8 +187,25 @@ function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc, urls: string
   }
 }
 
-/** blob URL 生命周期：按视图根登记；调用方丢弃旧视图时调 revokeWordViewUrls，防重复打开泄漏。 */
+/** blob URL 生命周期：按视图根登记；丢弃时（换视图 / 关查看器 = 节点移出 DOM）回收，防泄漏。 */
 const viewUrls = new WeakMap<HTMLElement, string[]>();
+
+let removalWatcher: MutationObserver | null = null;
+
+/** 关查看器 = 整块节点移出 DOM：MutationObserver 兜底回收，否则 URL 留到页面卸载。 */
+function watchViewRemovals(): void {
+  if (removalWatcher) return;
+  removalWatcher = new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of Array.from(r.removedNodes)) {
+        if (!(n instanceof HTMLElement)) continue;
+        const view = n.classList.contains("word-pages") ? n : n.querySelector<HTMLElement>(".word-pages");
+        if (view) revokeWordViewUrls(view);
+      }
+    }
+  });
+  removalWatcher.observe(document.body, { childList: true, subtree: true });
+}
 
 export function revokeWordViewUrls(root: HTMLElement): void {
   const urls = viewUrls.get(root);
@@ -222,5 +240,6 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
     root.append(pd);
   }
   viewUrls.set(root, urls);
+  watchViewRemovals();
   return root;
 }
