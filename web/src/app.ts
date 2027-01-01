@@ -7556,7 +7556,7 @@ export class App {
       return;
     }
     if (info.kind === "pdf") {
-      v.frame = mountPdfFrame(body, info, url);
+      v.frame = mountPdfFrame(body, url);
       v.framePath = info.abs;
       v.frameToken = info.token;
       return;

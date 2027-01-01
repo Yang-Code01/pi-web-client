@@ -4,6 +4,11 @@ export function rawUrl(info: PreviewInfo): string {
   return `/raw/${info.token}/${info.rel}`;
 }
 
+/** 桥端 WPS COM 转换端点：老格式 → docx 字节（桥路径在 web 侧的归口与 rawUrl 同处）。 */
+export function wordConvertUrl(info: PreviewInfo): string {
+  return `/api/word/docx?token=${encodeURIComponent(info.token)}`;
+}
+
 /** A link inside a previewed document is relative to that document, not to the session cwd. */
 export function resolveFrom(docAbs: string, p: string): string {
   let target = p;

@@ -84,14 +84,42 @@ function el(tag: string, cls?: string): HTMLElement {
   return d;
 }
 
-function lineDiv(ln: PlacedLine, doc: WordDoc): HTMLElement {
+/** w:highlight 的值是 ST_Highlight 色名（yellow 等），不是 CSS 色值："#" + 色名是非法 CSS、
+ *  浏览器丢弃。映射到 Word 荧光笔调色板；表里没有的名字不画高亮。 */
+const HIGHLIGHT_COLORS: Record<string, string> = {
+  yellow: "FFFF00",
+  green: "00FF00",
+  cyan: "00FFFF",
+  magenta: "FF00FF",
+  red: "FF0000",
+  blue: "0000FF",
+  darkBlue: "000080",
+  darkRed: "800000",
+  darkGreen: "008000",
+  darkCyan: "008080",
+  darkYellow: "808000",
+  brightGreen: "00FF00",
+  lime: "00FF00",
+  olive: "808000",
+  teal: "008080",
+  turquoise: "40E0D0",
+  silver: "C0C0C0",
+  orange: "FFA500",
+  pink: "FFC0CB",
+  white: "FFFFFF",
+  black: "000000",
+};
+
+function lineDiv(ln: PlacedLine, doc: WordDoc, urls: string[]): HTMLElement {
   const d = el("div", "word-line");
   const justify = ln.align === "justify";
   d.style.cssText = `position:absolute;left:${ln.xPx}px;top:${ln.yPx}px;width:${Math.max(ln.widthPx, 1)}px;height:${ln.heightPx}px;line-height:${ln.heightPx}px;white-space:${justify ? "pre-wrap" : "pre"};${justify ? "text-align:justify;" : ""}`;
   for (const f of ln.frags) {
     if (f.image) {
       const img = document.createElement("img");
-      img.src = URL.createObjectURL(new Blob([f.image.blob as BlobPart]));
+      const u = URL.createObjectURL(new Blob([f.image.blob as BlobPart]));
+      urls.push(u);
+      img.src = u;
       img.style.cssText = `width:${f.image.wPx}px;height:${f.image.hPx}px;vertical-align:top;`;
       d.append(img);
     } else {
@@ -99,7 +127,8 @@ function lineDiv(ln: PlacedLine, doc: WordDoc): HTMLElement {
       s.textContent = f.text;
       s.style.font = fontCss(f.style);
       s.style.color = resolveColor(f.style.color, doc);
-      if (f.style.highlight) s.style.backgroundColor = "#" + f.style.highlight;
+      const hl = f.style.highlight ? HIGHLIGHT_COLORS[f.style.highlight] : undefined;
+      if (hl) s.style.backgroundColor = `#${hl}`;
       const deco: string[] = [];
       if (f.style.underline) deco.push("underline");
       if (f.style.strike) deco.push("line-through");
@@ -110,31 +139,61 @@ function lineDiv(ln: PlacedLine, doc: WordDoc): HTMLElement {
   return d;
 }
 
-function cellBorders(b: PlacedTable["borders"], cd: HTMLElement): void {
-  if (!b) return;
-  // 逐边赋值：style.border shorthand 塞不进多条声明
-  if (b.top) cd.style.borderTop = `1px solid #${b.top}`;
-  if (b.bottom) cd.style.borderBottom = `1px solid #${b.bottom}`;
-  if (b.left) cd.style.borderLeft = `1px solid #${b.left}`;
-  if (b.right) cd.style.borderRight = `1px solid #${b.right}`;
-  if (b.insideH) cd.style.borderBottom = `1px solid #${b.insideH}`;
+interface CellEdgePos {
+  firstRow: boolean;
+  lastRow: boolean;
+  firstCol: boolean;
+  lastCol: boolean;
 }
 
-function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc): void {
-  for (const row of t.rows) {
-    for (const cell of row.cells) {
+function cellBorders(b: PlacedTable["borders"], cd: HTMLElement, pos: CellEdgePos): void {
+  if (!b) return;
+  // 逐边赋值：style.border shorthand 塞不进多条声明。
+  // OOXML 语义：外四边来自表的 top/bottom/left/right，内边来自 insideH/insideV，
+  // 由单元格网格位置定（旧代码 insideH 无条件盖 bottom，末行外底边色丢）。
+  const top = pos.firstRow ? b.top : b.insideH;
+  const bottom = pos.lastRow ? b.bottom : b.insideH;
+  const left = pos.firstCol ? b.left : b.insideV;
+  const right = pos.lastCol ? b.right : b.insideV;
+  if (top) cd.style.borderTop = `1px solid #${top}`;
+  if (bottom) cd.style.borderBottom = `1px solid #${bottom}`;
+  if (left) cd.style.borderLeft = `1px solid #${left}`;
+  if (right) cd.style.borderRight = `1px solid #${right}`;
+}
+
+function renderTable(pd: HTMLElement, t: PlacedTable, doc: WordDoc, urls: string[]): void {
+  const totalW = t.colWidthsPx.reduce((a, b) => a + b, 0);
+  const lastIdx = t.rows.length - 1;
+  for (let ri = 0; ri < t.rows.length; ri++) {
+    for (const cell of t.rows[ri].cells) {
       const cd = el("div", "word-cell");
       cd.style.cssText = `position:absolute;left:${cell.xPx}px;top:${cell.yPx}px;width:${cell.wPx}px;height:${cell.hPx}px;`;
       if (cell.fill) cd.style.background = resolveColor(cell.fill, doc);
-      cellBorders(t.borders, cd);
+      cellBorders(t.borders, cd, {
+        firstRow: ri === 0,
+        lastRow: ri === lastIdx,
+        firstCol: cell.xPx <= t.xPx + 0.5,
+        lastCol: cell.xPx + cell.wPx >= t.xPx + totalW - 0.5,
+      });
       pd.append(cd);
-      for (const ln of cell.lines) pd.append(lineDiv(ln, doc));
+      for (const ln of cell.lines) pd.append(lineDiv(ln, doc, urls));
     }
   }
 }
 
 /** 分页结果 → 页面容器（每页一张白纸，纵向排列；外层负责滚动与 zoom）。 */
+/** blob URL 生命周期：按视图根登记；调用方丢弃旧视图时调 revokeWordViewUrls，防重复打开泄漏。 */
+const viewUrls = new WeakMap<HTMLElement, string[]>();
+
+export function revokeWordViewUrls(root: HTMLElement): void {
+  const urls = viewUrls.get(root);
+  if (!urls) return;
+  for (const u of urls) URL.revokeObjectURL(u);
+  viewUrls.delete(root);
+}
+
 export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
+  const urls: string[] = [];
   const root = el("div", "word-pages");
   root.style.cssText = "display:flex;flex-direction:column;gap:18px;align-items:center;flex:0 0 auto;";
   for (const page of pages) {
@@ -142,7 +201,7 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
     pd.style.cssText = `position:relative;width:${page.widthPx}px;height:${page.heightPx}px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);flex:0 0 auto;`;
     for (const block of page.blocks) {
       if (block.kind === "para") {
-        for (const ln of block.lines) pd.append(lineDiv(ln, doc));
+        for (const ln of block.lines) pd.append(lineDiv(ln, doc, urls));
         // 段落底边框（pBdr bottom，如 Title 样式横线）：贴末行下方 space≈4px，横跨版心宽。
         const last = block.lines[block.lines.length - 1];
         if (block.border && last) {
@@ -151,10 +210,11 @@ export function buildWordView(doc: WordDoc, pages: WordPage[]): HTMLElement {
           pd.append(b);
         }
       } else {
-        renderTable(pd, block.table, doc);
+        renderTable(pd, block.table, doc, urls);
       }
     }
     root.append(pd);
   }
+  viewUrls.set(root, urls);
   return root;
 }

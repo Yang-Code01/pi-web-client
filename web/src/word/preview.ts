@@ -5,10 +5,10 @@
  */
 import { createEl as el } from "../chat.ts";
 import { errText, tr } from "../i18n/index.ts";
-import { rawUrl } from "../preview-paths.ts";
+import { rawUrl, wordConvertUrl } from "../preview-paths.ts";
 import { layoutWord } from "./layout.ts";
 import { parseWordDoc } from "./parse.ts";
-import { buildWordView, makeMeasurer } from "./render.ts";
+import { buildWordView, makeMeasurer, revokeWordViewUrls } from "./render.ts";
 import type { PreviewInfo } from "../types.ts";
 
 /** app.ts 传 this：只要这两颗兑底钮要的能力（结构兼容，不反向 import app）。 */
@@ -22,7 +22,7 @@ let gen = 0;
 
 function bytesUrl(info: PreviewInfo): string {
   // .docx 是 zip+OOXML，web 端直解（零桥延迟）；其余老格式走桥端 COM 转换端点
-  return /\.docx$/i.test(info.name) ? rawUrl(info) : `/api/word/docx?token=${encodeURIComponent(info.token)}`;
+  return /\.docx$/i.test(info.name) ? rawUrl(info) : wordConvertUrl(info);
 }
 
 function failCard(body: HTMLElement, err: unknown, host: WordPreviewHost, info: PreviewInfo): void {
@@ -51,6 +51,9 @@ function failCard(body: HTMLElement, err: unknown, host: WordPreviewHost, info: 
  *  absolute:inset:0，body 不定位就会锚到 .viewer（fixed）上、把顶栏一起盖住。 */
 export function mountWordPreview(body: HTMLElement, info: PreviewInfo, host: WordPreviewHost): void {
   body.classList.add("word");
+  // 重开同一个预览 body 时先收回旧视图的 blob URL
+  const prev = body.querySelector<HTMLElement>(".word-pages");
+  if (prev) revokeWordViewUrls(prev);
   const my = ++gen;
   const loading = el("div", "word-loading");
   loading.textContent = tr("正在准备预览…");

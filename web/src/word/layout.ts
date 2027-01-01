@@ -202,8 +202,13 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
         curToks.length > 1 &&
         (NO_LINE_START.includes(tk.text[0]) || NO_LINE_END.includes(prev.text[prev.text.length - 1]));
       if (pull) {
-        // 禁则回拉：把行尾 token 挪到下一行（appendTok 会把它写回 frags）
-        const moved = curToks.pop()!;
+        // 禁则回拉：把行尾 token 挪到下一行；先把它从当前行的 frags 与宽度里剥掉，
+        // 否则 flush() 会把它推进上一行、appendTok 再写一遍，文本重复渲染。
+        const moved = curToks[curToks.length - 1];
+        const wMoved = tokWidth(moved);
+        detachTail(moved);
+        curW -= wMoved;
+        curToks.pop();
         flush();
         appendTok(moved);
         appendTok(tk);
@@ -233,6 +238,18 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
   }
   function measureNat(tk: Tok): number {
     return measurer.measure(tk.text, tk.style).lineH;
+  }
+  function detachTail(tk: Tok) {
+    const last = frags[frags.length - 1];
+    if (!last) return;
+    if (tk.image) {
+      if (last.image) frags.pop();
+      return;
+    }
+    if (last.image || last.text.length < tk.text.length || !last.text.endsWith(tk.text)) return;
+    const rest = last.text.slice(0, last.text.length - tk.text.length);
+    if (rest) frags[frags.length - 1] = { text: rest, style: last.style };
+    else frags.pop();
   }
 }
 
@@ -485,11 +502,11 @@ function layoutTable(
     const cells: PlacedCell[] = [];
     let rowH = 0;
     let x = originX;
-    for (let ci = 0; ci < row.length; ci++) {
-      const cell = row[ci];
+    let gc = 0; // 网格列位置：合并单元格的行 cell 数比列数少，不能用 cell 下标当列下标
+    for (const cell of row) {
       const span = Math.max(1, cell.gridSpan ?? 1);
       let w = 0;
-      for (let s = 0; s < span && ci + s < colW.length; s++) w += colW[ci + s];
+      for (let s = 0; s < span && gc + s < colW.length; s++) w += colW[gc + s];
       const innerW = Math.max(10, w - CELL_PAD * 2);
       const cellLines: PlacedLine[] = [];
       let cellH = 0;
@@ -502,6 +519,7 @@ function layoutTable(
       if (cell.vMerge !== "continue") rowH = Math.max(rowH, cellH);
       cells.push({ xPx: x, yPx: y, wPx: w, hPx: Math.max(cellH, 1), fill: cell.fill, lines: cellLines });
       x += w;
+      gc += span;
     }
     // Word/WPS 行为：一行里所有单元格拉伸到行高 rowH，边框才拼成整齐网格；
     // 用各自 cellH 会让矮格（单行）的底边框悬在半空、与高格错位。
@@ -539,11 +557,13 @@ export function layoutWord(doc: WordDoc, measurer: Measurer): WordPage[] {
       const g = sectionGeom(page.section);
       const contentW = g.right - g.left;
       const label = listLabelOf(doc, counters, resolvedParaProps(doc, para).num);
-      const laid = layoutParagraph(measurer, doc, para, contentW, g.left, y, label);
+      const origin = y;
+      const laid = layoutParagraph(measurer, doc, para, contentW, g.left, origin, label);
       ensure(laid.heightPx);
-      // 换页后 y 变了：行坐标整体平移（重排一遍代价高且无益）
-      if (y !== laid.lines[0]?.yPx) {
-        const delta = y - (laid.lines[0]?.yPx ?? y);
+      // 换页后 y 变了：行坐标整体平移（重排一遍代价高且无益）。判据必须是 ensure 前后的 y：
+      // 拿首行 yPx 比会把 spacing.before 也当成换页，整体上移消除段前距。
+      if (y !== origin) {
+        const delta = y - origin;
         for (const ln of laid.lines) ln.yPx += delta;
       }
       page.blocks.push({ kind: "para", yPx: y, heightPx: laid.heightPx, lines: laid.lines, border: laid.border });

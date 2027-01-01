@@ -4,7 +4,7 @@
  */
 import { layoutWord } from "./word/layout.ts";
 import { parseWordDoc } from "./word/parse.ts";
-import { buildWordView, makeMeasurer } from "./word/render.ts";
+import { buildWordView, makeMeasurer, revokeWordViewUrls } from "./word/render.ts";
 
 const w = window as unknown as Record<string, unknown>;
 w.__render = async (name: string) => {
@@ -12,7 +12,10 @@ w.__render = async (name: string) => {
   if (!res.ok) throw new Error(`fixture ${name}: ${res.status}`);
   const doc = await parseWordDoc(await res.arrayBuffer());
   const pages = layoutWord(doc, makeMeasurer());
-  document.getElementById("app")!.replaceChildren(buildWordView(doc, pages));
+  const app = document.getElementById("app")!;
+  const prev = app.querySelector<HTMLElement>(".word-pages");
+  if (prev) revokeWordViewUrls(prev);
+  app.replaceChildren(buildWordView(doc, pages));
   return {
     pages: pages.length,
     perPage: pages.map((p) => p.blocks.map((b) => (b.kind === "para" ? b.lines.length : b.table.rows.length))),

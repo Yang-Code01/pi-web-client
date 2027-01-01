@@ -56,7 +56,8 @@ export function ensureWordDocx(abs: string, mtimeMs: number): Promise<string> {
 
 async function convert(abs: string, out: string, dir: string): Promise<string> {
   await fs.promises.mkdir(dir, { recursive: true });
-  const script = PS_BODY.replace("__SRC__", q(abs)).replace("__OUT__", q(out));
+  // replace 用回调形式：字符串形式会把替换串里的 $& / $' 等解析成替换模式，路径含这些就坏
+  const script = PS_BODY.replace("__SRC__", () => q(abs)).replace("__OUT__", () => q(out));
   await new Promise<void>((resolve, reject) => {
     const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], {
       windowsHide: true,

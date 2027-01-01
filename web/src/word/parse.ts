@@ -50,12 +50,12 @@ function num(el: Element | null | undefined, ns: string, name: string): number |
   return v === undefined ? undefined : Number(v);
 }
 
-/** w:val 缺省为 true 的布尔属性（w:b / w:pageBreakBefore 等）。 */
+/** w:val 缺省为 true 的布尔属性（w:b / w:pageBreakBefore 等）；ST_OnOff 的 off/false/0 皆假。 */
 function boolAttr(el: Element | null | undefined, ns: string, name: string): boolean | undefined {
   if (!el) return undefined;
   const v = el.getAttributeNS(ns, name);
   if (v === null) return true;
-  return v !== "0" && v !== "false";
+  return v !== "0" && v !== "false" && v !== "off";
 }
 
 /** w:color / w:shd 的色值：WordprocessingML 把色写在属性上（w:val / w:fill / w:themeColor），
@@ -345,7 +345,7 @@ function numberingOf(zip: Map<string, Uint8Array>): WordDoc["numbering"] {
     abstracts.set(
       id,
       children(ab, W, "lvl").map((l) => ({
-        ilvl: num(child(l, W, "ilvl"), W, "val") ?? 0,
+        ilvl: num(l, W, "ilvl") ?? 0, // w:ilvl 是 w:lvl 的属性而非子元素
         start: num(child(l, W, "start"), W, "val") ?? 1,
         numFmt: attr(child(l, W, "numFmt"), W, "val") ?? "decimal",
         lvlText: attr(child(l, W, "lvlText"), W, "val") ?? "",
