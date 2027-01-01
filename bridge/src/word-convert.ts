@@ -42,8 +42,9 @@ if ($own) { $w.Visible = $false }
 try {
   $d = $w.Documents.Open($env:WORDCONV_SRC, $false, $true)
   $d.SaveAs2($env:WORDCONV_OUT, 16)
-  $d.Close(0)
 } finally {
+  # Close 进 finally：SaveAs2 抛错时文档也要关，否则残留在用户实例里
+  if ($d) { $d.Close(0) }
   if ($own) { $w.Quit() }
   [System.Runtime.Interopservices.Marshal]::ReleaseComObject($w) | Out-Null
 }
@@ -124,12 +125,15 @@ async function convert(abs: string, out: string, dir: string): Promise<string> {
       // ps.kill() 只杀 powershell 自己：子进程树走 taskkill /T，COM server 走 pidfile 精确杀
       killTree(ps.pid);
       killPidFileRecord(pidFile);
+      // 失败路径清缓存目录，不留空 dir
+      fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
       reject(new WordConvertError("word_convert_timeout", "WPS 转换超时"));
     }, TIMEOUT_MS);
     ps.on("error", (err) => {
       clearTimeout(timer);
       // spawn 错误细节（errno 等）只写日志；客户端给通用文案，与 stderr 处理同一口径
       console.error("[word] WPS 转换进程启动失败:", err);
+      fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
       reject(new WordConvertError("word_convert_spawn", "WPS 转换环境不可用（细节见桥日志）"));
     });
     ps.on("close", (code) => {
@@ -138,6 +142,7 @@ async function convert(abs: string, out: string, dir: string): Promise<string> {
       else {
         // stderr 常带服务端绝对路径：细节只写日志，客户端给通用文案
         console.error("[word] WPS 转换失败:", stderr.trim().slice(0, 300) || `exit ${code}`);
+        fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
         reject(new WordConvertError("word_convert_failed", "WPS 转换失败（细节见桥日志）"));
       }
     });

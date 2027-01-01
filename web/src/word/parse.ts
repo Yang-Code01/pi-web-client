@@ -205,15 +205,25 @@ function mediaOf(
   rels: Map<string, string>,
   zip: Map<string, Uint8Array>,
 ): { img: WordRun["image"] | null; text: string } {
-  if (c.localName === "drawing") return { img: inlineImageOf(c, rels, zip), text: "" };
+  // drawing：图 + 文本框（DrawingML 文本框 txbxContent 拍平进 run）
+  if (c.localName === "drawing") return { img: inlineImageOf(c, rels, zip), text: pictText(c) };
   if (c.localName === "pict") return { img: null, text: pictText(c) };
   if (c.localName === "AlternateContent") {
     let img: WordRun["image"] | null = null;
     let text = "";
+    let yielded = false;
     for (const alt of children(c, MC, "Choice").concat(children(c, MC, "Fallback"))) {
       const dr = child(alt, W, "drawing");
-      const got = dr ? inlineImageOf(dr, rels, zip) : null;
-      if (got) img = got;
+      if (dr) {
+        const got = inlineImageOf(dr, rels, zip);
+        if (got) img = got;
+        const t = pictText(dr);
+        if (got || t) yielded = true;
+        text += t;
+        continue;
+      }
+      // Choice 已 yielded：Fallback 是同内容镜像副本，不再收（否则文本重复）
+      if (yielded) continue;
       const pict = child(alt, W, "pict");
       if (pict) text += pictText(pict);
     }

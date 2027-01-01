@@ -274,7 +274,9 @@ function breakLines(measurer: Measurer, toks: Tok[], maxWidthPx: number): LineBr
     }
     if (last.image || last.text.length < tk.text.length || !last.text.endsWith(tk.text)) return;
     const rest = last.text.slice(0, last.text.length - tk.text.length);
-    if (rest) frags[frags.length - 1] = { text: rest, style: last.style };
+    // tabs 随文本走：回拉的是 tab 则删它的宽度条目；rest 仍含 tab 则保留对应条目
+    const kept = tk.kind === "tab" ? (last.tabs ?? []).slice(0, -1) : last.tabs;
+    if (rest) frags[frags.length - 1] = { text: rest, style: last.style, tabs: kept };
     else frags.pop();
   }
 }

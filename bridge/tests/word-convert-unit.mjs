@@ -50,12 +50,15 @@ test(
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "word-conv-fail-"));
     // 不写文件：不存在的路径 COM Open 必报错（WPS 对垃圾内容反而宽容，会「成功」出产物）
     const bad = path.join(dir, "never-exists.doc");
-    await assert.rejects(ensureWordDocx(bad, 1), (err) => {
-      assert.ok(err instanceof WordConvertError);
-      assert.equal(err.code, "word_convert_failed");
-      assert.ok(!String(err.message).includes(dir), "message 不应含服务端路径");
-      return true;
-    });
-    fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      await assert.rejects(ensureWordDocx(bad, 1), (err) => {
+        assert.ok(err instanceof WordConvertError);
+        assert.equal(err.code, "word_convert_failed");
+        assert.ok(!String(err.message).includes(dir), "message 不应含服务端路径");
+        return true;
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   },
 );
