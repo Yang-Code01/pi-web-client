@@ -55,7 +55,8 @@ function cleanMulti(q: AskQuestion, got: AskAnswer, images: AskImage[]): AskAnsw
 
 /** 单选 / 自由题：值必须来自给出的选项，除非这题允许自己写。 */
 function cleanSingle(q: AskQuestion, got: AskAnswer, images: AskImage[]): AskAnswer | null {
-  const known = q.options.find((o) => o.value === got.value);
+  // 带了图就是在写话，不是点选：值恰好撞上选项 value 也按自写处理，否则图片会被静默丢掉。
+  const known = q.options.find((o) => o.value === got.value && !(images.length && q.allowOther !== false));
   if (known)
     return { id: q.id, value: known.value, label: known.label, wasCustom: false, index: q.options.indexOf(known) + 1 };
   if (q.allowOther === false) return null;

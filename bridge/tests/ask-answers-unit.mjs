@@ -54,6 +54,16 @@ test("只有图片、没有文字也算作答", () => {
   assert.equal(out[0].images?.length, 1);
 });
 
+test("单选：答案值恰好等于某选项 value，且带了图 → 按自写算，图片不丢", () => {
+  const out = cleanAskAnswers(single, [
+    { id: "q1", value: "a", label: "a", images: [{ data: PNG_B64, mimeType: "image/png" }] },
+  ]);
+  assert.ok(out);
+  assert.equal(out[0].wasCustom, true);
+  assert.equal(out[0].value, "a");
+  assert.equal(out[0].images?.length, 1);
+});
+
 test("多选题：只有图片也算答", () => {
   const out = cleanAskAnswers(multi, [
     { id: "q1", value: "", label: "", picks: [], images: [{ data: PNG_B64, mimeType: "image/png" }] },
