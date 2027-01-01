@@ -183,10 +183,12 @@ function phBoxesOfDoc(doc: Document): PhBox[] {
 }
 
 function inheritPh(boxes: PhBox[], ph: Element): Xfrm | undefined {
-  const type = ph.getAttribute("type") ?? "obj";
-  const idx = ph.getAttribute("idx");
+  const type = ph.getAttribute("type");
+  const idx = ph.getAttribute("idx") ?? "0";
+  // 默认「标题和内容」版式的正文在 slide/版式上只写 idx、type 只在母版出现：缺 type 时按 idx 匹配
   const hit =
-    boxes.find((b) => b.type === type && (idx === null || b.idx === idx)) ?? boxes.find((b) => b.type === type);
+    boxes.find((b) => b.idx === idx && (type === null || b.type === type)) ??
+    (type === null ? undefined : boxes.find((b) => b.type === type));
   return hit?.x;
 }
 

@@ -277,6 +277,9 @@ function onKeyDown(ev: KeyboardEvent, st: ShowState): void {
     return;
   }
   if (ev.key === "Escape") {
+    // 监听挂 window 捕获：不拦截会把同一次 Esc 继续传给应用其他 Esc 处理器（连带关下层弹窗）
+    ev.preventDefault();
+    ev.stopPropagation();
     st.close();
     return;
   }
@@ -322,6 +325,8 @@ interface ShowDom {
   thumbBtn: HTMLElement;
   row: HTMLElement;
   thumbs: HTMLElement;
+  backBtn: HTMLElement;
+  presBtn: HTMLElement;
 }
 
 function hbtn(text: string): HTMLElement {
@@ -354,6 +359,13 @@ function buildShowDom(dialogMode: boolean, name: string): ShowDom {
   const revealBtn = hbtn(tr("在文件管理器中显示"));
   const systemBtn = hbtn(tr("使用默认程序打开"));
   const thumbBtn = hbtn(tr("缩略图"));
+  // 全屏档隐藏整条标题栏（含「放映」回钮与演讲者入口），浮条补同动作两颗
+  const fullbar = document.createElement("div");
+  fullbar.className = "wps-full-bar";
+  const presBtn = hbtn(tr("演讲者视图"));
+  const backBtn = hbtn(tr("返回窗口"));
+  fullbar.append(presBtn, backBtn);
+  root.append(fullbar);
   const row = document.createElement("div");
   row.className = "wps-show-row";
   const thumbs = document.createElement("div");
@@ -371,7 +383,25 @@ function buildShowDom(dialogMode: boolean, name: string): ShowDom {
   } else {
     root.append(row, menu, entry);
   }
-  return { root, canvas, menu, veil, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, row, thumbs };
+  // 全屏档隐藏标题栏，浮条两颗委托标题栏同动作钮（钮本身还在）
+  presBtn.addEventListener("click", () => entry.click());
+  backBtn.addEventListener("click", () => present.click());
+  return {
+    root,
+    canvas,
+    menu,
+    veil,
+    entry,
+    present,
+    closeBtn,
+    revealBtn,
+    systemBtn,
+    thumbBtn,
+    row,
+    thumbs,
+    backBtn,
+    presBtn,
+  };
 }
 
 /** dialog 形态：画面中央打开，可拖（标题栏空白处）、可缩（右下角抓手）；返回复原居中的回调。 */

@@ -358,6 +358,20 @@
   display: none;
 }
 
+/* 全屏档：标题栏整条隐藏，浮条补「演讲者视图 / 返回窗口」两颗 */
+.wps-full-bar {
+  display: none;
+}
+
+.wps-full .wps-full-bar {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 4200;
+  display: flex;
+  gap: 8px;
+}
+
 /* 全屏档只藏标题栏，缩放手柄也得藏：一拖就写内联宽高把全屏缩成异常尺寸 */
 .wps-full .wps-dlg-resize {
   display: none;

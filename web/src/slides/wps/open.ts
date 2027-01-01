@@ -76,7 +76,7 @@ async function openShow(
 ): Promise<ShowHandle> {
   for (const h of activeShows.values()) h.close();
   activeShows.clear();
-  const deck = /\.ppt$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
+  const deck = /\.(ppt|pps)$/i.test(info.name) ? await rasterDeck(info) : await nativeDeck(info);
   const cache: RenderCache = { images: new Map() };
   await primeImages(cache, deck);
   let presenter: PresenterHandle | null = null;
