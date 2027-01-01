@@ -7,6 +7,7 @@
  * 打开」（老 D209 PDF 翻页浮层已在本 PR 移除，见 DECISIONS D661/D662）。
  */
 import type { PreviewInfo } from "../../types.ts";
+import { errText, tr } from "../../i18n/index.ts";
 import type { Deck, Shape } from "./oxml.ts";
 import { parsePptx } from "./oxml.ts";
 import { primeImages, type RenderCache } from "./render.ts";
@@ -28,7 +29,11 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token: info.token }),
   });
-  if (!start.ok) throw new Error(`栅格启动失败：${start.status}`);
+  if (!start.ok) {
+    // 桥端 fail() 会带 code/message：读出来给用户，别只留状态码
+    const body = (await start.json().catch(() => null)) as { message?: string; code?: string } | null;
+    throw new Error(`栅格启动失败：${body?.message ?? body?.code ?? start.status}`);
+  }
   const { pages } = (await start.json()) as { pages: number };
   const slides: Deck["slides"] = [];
   const cx = 12192000;
@@ -57,6 +62,29 @@ async function rasterDeck(info: PreviewInfo): Promise<Deck> {
 /** 同一时刻只允许一份放映：开新的先关所有旧层；token 护「取字节期间又点了别的/又点同一份」的竞态，最后一次点击赢。 */
 const activeShows = new Map<string, ShowHandle>();
 let openGen = 0;
+
+/** 加载浮层：栅格转换最长达 120 秒，没提示界面毫无反应，用户会以为没点上。 */
+function showLoad(): () => void {
+  const ov = document.createElement("div");
+  ov.className = "wps-load";
+  ov.textContent = tr("正在准备放映…");
+  document.body.append(ov);
+  return () => ov.remove();
+}
+
+/** 站内放映入口（app.ts 只留转调）：先挂加载浮层，deck 就绪移除；失败 console.warn + 交 notice 回调。 */
+export function openSlidesFeedback(
+  info: PreviewInfo,
+  deps: { reveal?: () => void; openSystem?: () => void; notice?: (text: string) => void },
+): void {
+  const dismiss = showLoad();
+  openWpsShowFor(info, () => undefined, { reveal: deps.reveal, openSystem: deps.openSystem })
+    .catch((err) => {
+      console.warn("WPS 放映打开失败：", err);
+      deps.notice?.(tr("打不开站内放映：{p1}", { p1: errText(err) }));
+    })
+    .finally(() => dismiss());
+}
 
 export function openWpsShowFor(
   info: PreviewInfo,

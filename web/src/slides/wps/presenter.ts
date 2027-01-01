@@ -24,7 +24,7 @@ function buildHead(timer: HTMLSpanElement, clock: HTMLSpanElement): HTMLElement 
     b.textContent = txt;
     return b;
   };
-  head.append(timer, mk("⏸"), mk("↺"), mk("⏻"), clock);
+  head.append(timer, mk("⏸"), mk("↺"), mk("⏻"), mk("✕"), clock);
   return head;
 }
 
@@ -111,6 +111,10 @@ export function openPresenter(host: PresenterHost): PresenterHandle {
   hbtns[2].addEventListener("click", () => {
     destroy();
     host.closeShow();
+  });
+  // ✕ 只关演讲者视图，不连放映一起结束
+  hbtns[3].addEventListener("click", () => {
+    destroy();
   });
 
   let lastCur = -1;

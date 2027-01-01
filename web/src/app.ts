@@ -73,7 +73,7 @@ import { queueWhatsnew } from "./whatsnew.ts";
 import { BranchSheet } from "./branchsheet.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
-import { openWpsShowFor } from "./slides/wps/open.ts";
+import { openSlidesFeedback } from "./slides/wps/open.ts";
 import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./sheet/csv.ts";
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
@@ -6831,15 +6831,12 @@ export class App {
     dialog.open();
   }
 
-  /** D209 + WPS 复刻（2026-12）：pptx 直接进站内放映；解包失败（老 .ppt 等）回落本机程序打开。 */
+  /** D209 + WPS 复刻（2026-12）：pptx 直接进站内放映；接线与加载提示在 open.ts。 */
   private openSlides(info: PreviewInfo): void {
-    openWpsShowFor(info, () => undefined, {
+    openSlidesFeedback(info, {
       reveal: () => void this.reveal(info.abs),
       openSystem: () => void this.openInApp(info.token),
-    }).catch((err) => {
-      // 不静默拉本机程序：站内放映失败就报出来，「用默认程序打开」是标题栏上用户自己的选择。
-      console.warn("WPS 放映打开失败：", err);
-      this.warn(tr("打不开站内放映：{p1}", { p1: errText(err) }));
+      notice: (text) => this.warn(text),
     });
   }
 

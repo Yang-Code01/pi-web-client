@@ -219,10 +219,17 @@ function modsOf(el: Element): Pick<Color, "lumMod" | "lumOff" | "tint" | "shade"
   return { lumMod: g("lumMod"), lumOff: g("lumOff"), tint: g("tint"), shade: g("shade") };
 }
 
-/** 版式/母版 p:bg 回退用。 */
+/** 版式/母版 p:bg 回退用；bgRef（主题背景引用）也读；拿不到东西返回 undefined，别挡住上级回退。 */
 function bgOf(doc: Document): Fill | undefined {
   const bg = doc.getElementsByTagNameNS(P, "bg")[0];
-  return bg ? fillOf(bg.getElementsByTagNameNS(P, "bgPr")[0]) : undefined;
+  if (!bg) return undefined;
+  const bgPr = bg.getElementsByTagNameNS(P, "bgPr")[0];
+  if (bgPr) {
+    const f = fillOf(bgPr);
+    return f.kind === "none" ? undefined : f;
+  }
+  const c = colorOf(bg.getElementsByTagNameNS(P, "bgRef")[0] ?? null);
+  return c ? { kind: "solid", color: c } : undefined;
 }
 
 /** 占位符文本字号继承（一阶段近似）：母版 txStyles / 版式 lstStyle 的 lvl1 defRPr sz。 */
@@ -253,9 +260,13 @@ function textSzBoxes(doc: Document, master: boolean): { type: string; sz: number
   return out.filter((b) => b.sz > 0);
 }
 
-function inheritTextSz(boxes: { type: string; sz: number }[], ph: Element): number | undefined {
+/** 占位符 type → 母版 txStyles 族名。 */
+const PH_FAM: Record<string, string> = { ctrTitle: "title", subTitle: "body" };
+
+function inheritTextSz(boxes: TextSz[], ph: Element): number | undefined {
   const type = ph.getAttribute("type");
-  const fam = type === "ctrTitle" ? "title" : type === "subTitle" ? "body" : type;
+  // 默认「标题和内容」版式的正文占位符只写 idx 不写 type：落 bodyStyle 不是 otherStyle
+  const fam = type === null ? "body" : (PH_FAM[type] ?? type);
   return (
     boxes.find((b) => b.type === type)?.sz ??
     boxes.find((b) => b.type === fam)?.sz ??
@@ -432,14 +443,28 @@ interface TextSz {
 }
 
 /** 占位符字号 + p:style fontRef 回填：不写 sz/font 的 run 拿继承值。 */
-function tunePhText(paras: Para[], ph: Element | undefined, textSz: TextSz[], fontRef: string | undefined): void {
+function tunePhText(
+  paras: Para[],
+  ph: Element | undefined,
+  textSz: TextSz[],
+  ref: { font?: string; color?: Color },
+): void {
   const tsz = ph ? inheritTextSz(textSz, ph) : undefined;
   for (const p of paras) {
     for (const r of p.runs) {
       if (tsz !== undefined) r.sz ??= tsz;
-      if (fontRef !== undefined) r.font ??= fontRef;
+      if (ref.font !== undefined) r.font ??= ref.font;
+      // fontRef 的子元素是颜色时回填默认字色：蓝底形状上的白字不再按黑色画
+      if (ref.color !== undefined) r.color ??= ref.color;
     }
   }
+}
+
+/** p:style 的字体/默认字色兑底：fontRef 的子元素可能是 latin（字族）也可能是颜色。 */
+function styleText(st: Element | undefined): { font?: string; color?: Color } {
+  const fr = st?.getElementsByTagNameNS(A, "fontRef")[0];
+  if (!fr) return {};
+  return { font: fr.getElementsByTagNameNS(A, "latin")[0]?.getAttribute("typeface") ?? undefined, color: colorOf(fr) };
 }
 
 /** p:style 的 fillRef/lnRef 兑底填充/描边（直接插入的默认形状靠它上色）。 */
@@ -457,11 +482,6 @@ function hasChild(spPr: Element | null, tags: string[]): boolean {
   return Boolean(spPr && Array.from(spPr.children).some((el) => tags.includes(el.localName)));
 }
 
-function fontRefOf(st: Element | undefined): string | undefined {
-  const latin = st?.getElementsByTagNameNS(A, "fontRef")[0]?.getElementsByTagNameNS(A, "latin")[0];
-  return latin?.getAttribute("typeface") ?? undefined;
-}
-
 function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined, textSz: TextSz[]): Shape {
   const spPr = child.getElementsByTagNameNS(P, "spPr")[0];
   const geom = spPr?.getElementsByTagNameNS(A, "prstGeom")[0];
@@ -470,7 +490,7 @@ function parseSp(child: Element, inherit: (ph: Element) => Xfrm | undefined, tex
   const txBody = child.getElementsByTagNameNS(P, "txBody")[0];
   const paras = parasOf(txBody);
   const st = child.getElementsByTagNameNS(P, "style")[0];
-  tunePhText(paras, ph, textSz, fontRefOf(st));
+  tunePhText(paras, ph, textSz, styleText(st));
   const refs = styleRefs(st);
   // spPr 有显式填充/描边子元素时用自带的，否则落 p:style 兑底
   const hasFillEl = hasChild(spPr, ["noFill", "solidFill", "gradFill", "blipFill", "pattFill"]);

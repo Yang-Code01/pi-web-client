@@ -37,7 +37,8 @@ export interface PresenterHost {
 }
 
 export interface ShowOpts {
-  presenter?: (host: PresenterHost) => void;
+  /** 返回演讲者视图句柄；放映关闭时 show 负责销毁（否则 tick/poll 定时器残留）。 */
+  presenter?: (host: PresenterHost) => { destroy(): void } | void;
   /** dialog 标题栏右两颗：在文件管理器中显示 / 使用默认程序打开。 */
   onReveal?: () => void;
   onOpenSystem?: () => void;
@@ -472,6 +473,27 @@ function focusShow(root: HTMLElement): void {
   root.focus();
 }
 
+/** 滚轮翻页：缩略图栏 / 菜单自己的滚动不翻幻灯片；250ms 节流。 */
+function wireWheel(root: HTMLElement, st: ShowState): void {
+  let wheelAt = 0;
+  root.addEventListener(
+    "wheel",
+    (ev) => {
+      if (
+        ev.target instanceof Element &&
+        (ev.target.closest(".wps-show-thumbs") || ev.target.closest(".wps-show-menu"))
+      )
+        return;
+      const t = performance.now();
+      if (t - wheelAt < 250) return;
+      wheelAt = t;
+      if (ev.deltaY > 0) st.next();
+      else if (ev.deltaY < 0) st.prev();
+    },
+    { passive: true },
+  );
+}
+
 export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, opts: ShowOpts = {}): ShowHandle {
   const dialogMode = opts.mode !== "fullscreen";
   const dom = buildShowDom(dialogMode, opts.name ?? tr("演示文稿"));
@@ -479,8 +501,20 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
   const { canvas, veil, menu, entry, present, closeBtn, revealBtn, systemBtn, thumbBtn, thumbs } = dom;
   document.body.append(root);
   if (dialogMode) focusShow(root);
-  let wheelAt = 0;
-  const { st, key } = createState(root, canvas, veil, menu, deck, cache, onExit, dialogMode);
+  let pres: { destroy(): void } | null = null;
+  const { st, key } = createState(
+    root,
+    canvas,
+    veil,
+    menu,
+    deck,
+    cache,
+    () => {
+      pres?.destroy();
+      onExit();
+    },
+    dialogMode,
+  );
   const centerDialog = dialogMode ? wireDialogChrome(root, () => st.fit()) : () => undefined;
   thumbBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -495,7 +529,7 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
 
   entry.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    opts.presenter?.({ deck, cache, cur: () => st.cur, goto: (i) => st.goto(i), closeShow: st.close });
+    pres = opts.presenter?.({ deck, cache, cur: () => st.cur, goto: (i) => st.goto(i), closeShow: st.close }) ?? null;
   });
   present.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -534,23 +568,7 @@ export function openWpsShow(deck: Deck, cache: RenderCache, onExit: () => void, 
     ev.preventDefault();
     openMenuAt(st, ev.clientX, ev.clientY);
   });
-  root.addEventListener(
-    "wheel",
-    (ev) => {
-      // 缩略图栏 / 菜单自己的滚动不翻幻灯片
-      if (
-        ev.target instanceof Element &&
-        (ev.target.closest(".wps-show-thumbs") || ev.target.closest(".wps-show-menu"))
-      )
-        return;
-      const t = performance.now();
-      if (t - wheelAt < 250) return;
-      wheelAt = t;
-      if (ev.deltaY > 0) st.next();
-      else if (ev.deltaY < 0) st.prev();
-    },
-    { passive: true },
-  );
+  wireWheel(root, st);
   window.addEventListener("keydown", key, true);
   window.addEventListener("resize", st.fit);
   st.fit();

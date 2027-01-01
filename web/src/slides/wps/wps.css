@@ -352,6 +352,23 @@
   border-radius: 0;
 }
 
+/* 加载浮层：居中胶囊，挂 body（不在 #app），放映就绪即移除 */
+.wps-load {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4300;
+  padding: 10px 22px;
+  border-radius: 8px;
+  background: rgba(16, 17, 20, 0.88);
+  color: #e8e8ea;
+  font:
+    13px/1.5 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+}
+
 .wps-full .wps-dlg-head {
   display: none;
 }

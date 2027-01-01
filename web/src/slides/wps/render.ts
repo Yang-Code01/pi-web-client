@@ -126,7 +126,8 @@ function prstPath(
     }
     case "rightArrow": {
       const ah = (Math.min(adj.adj1 ?? 50, 100) / 100) * h * 0.5;
-      const aw = (Math.min(adj.adj2 ?? 50, 100) / 100) * w * 0.6;
+      // OOXML：箭头长度按 adj2 × min(宽, 高)，细长箭头不致走样
+      const aw = (Math.min(adj.adj2 ?? 50, 100) / 100) * Math.min(w, h);
       ctx.moveTo(0, h / 2 - ah);
       ctx.lineTo(w - aw, h / 2 - ah);
       ctx.lineTo(w - aw, 0);
@@ -328,14 +329,16 @@ function placeSpText(
   if (!shape.paras.some((p) => p.runs.length)) return;
   const { lIns, tIns, maxW } = textInsets(shape, k, W);
   let ty = tIns;
-  if (shape.body?.anchor === "ctr") {
-    // 垂直居中按文本块总高算：单段换行/软换行时按一行算会整体偏下
+  const anchor = shape.body?.anchor;
+  if (anchor === "ctr" || anchor === "b") {
+    // 垂直锚定按文本块总高算：单段换行/软换行时按一行算会整体偏下
     let total = 0;
     for (const p of shape.paras) {
       const n = splitLines(ctx, deck, p, maxW, ptPx).length;
       total += n * (p.runs[0]?.sz ?? 18) * ptPx * 1.2;
     }
-    ty = Math.max(tIns, (H - total) / 2);
+    const bIns = (shape.body?.bIns ?? 45720) * k;
+    ty = anchor === "ctr" ? Math.max(tIns, (H - total) / 2) : Math.max(tIns, H - total - bIns);
   }
   for (const p of shape.paras) ty = drawPara(ctx, deck, p, lIns, ty, maxW, ptPx);
 }

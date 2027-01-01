@@ -32,6 +32,7 @@ export const en: Dict = {
   倒计时: "Countdown",
   点击取消: "Click to dismiss",
   返回窗口: "Back to window",
+  "正在准备放映…": "Preparing the show…",
   "幻灯片放映帮助(H)": "Slide Show Help (H)",
   "结束放映(E)": "End Show (E)",
   "下一页：→ / ↓ / 空格 / PageDown / 单击": "Next: → / ↓ / Space / PageDown / click",
