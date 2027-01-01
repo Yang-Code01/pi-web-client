@@ -266,15 +266,10 @@ function styleChainOf(doc: WordDoc, styleId: string | undefined): string[] {
   return ids;
 }
 
-function mergeRun(base: WordRun, over: WordRun): WordRun {
-  const out: WordRun = { ...base };
-  for (const [k, v] of Object.entries(over)) if (v !== undefined) (out as unknown as Record<string, unknown>)[k] = v;
-  return out;
-}
-
-function mergePPr(base: WordParaProps, over: WordParaProps): WordParaProps {
-  const out: WordParaProps = { ...base };
-  for (const [k, v] of Object.entries(over)) if (v !== undefined) (out as unknown as Record<string, unknown>)[k] = v;
+/** 样式链覆盖：浅拷贝后按非 undefined 覆盖（run 链与 pPr 链共用）。 */
+function mergeDefined<T extends object>(base: T, over: T): T {
+  const out: T = { ...base };
+  for (const [k, v] of Object.entries(over)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
   return out;
 }
 
@@ -283,9 +278,9 @@ function resolvedParaProps(doc: WordDoc, para: WordPara): WordParaProps {
   // 样式链：基样式在前、派生在后（后者覆盖）
   for (const id of [...styleChainOf(doc, para.styleId)].reverse()) {
     const st = doc.styles.get(id);
-    if (st?.pPr) props = mergePPr(props, st.pPr);
+    if (st?.pPr) props = mergeDefined(props, st.pPr);
   }
-  return mergePPr(props, para);
+  return mergeDefined(props, para);
 }
 
 /** run 有效样式：defaults ← 段样式链（基→派生）← rStyle 链（基→派生）← run 自身。 */
@@ -293,13 +288,13 @@ function runStyleOf(doc: WordDoc, paraStyleIds: string[], run: WordRun) {
   let r: WordRun = doc.defaults.rPr ?? { t: "" };
   for (const id of [...paraStyleIds].reverse()) {
     const st = doc.styles.get(id);
-    if (st?.rPr) r = mergeRun(r, st.rPr);
+    if (st?.rPr) r = mergeDefined(r, st.rPr);
   }
   for (const id of [...styleChainOf(doc, run.styleId)].reverse()) {
     const st = doc.styles.get(id);
-    if (st?.rPr) r = mergeRun(r, st.rPr);
+    if (st?.rPr) r = mergeDefined(r, st.rPr);
   }
-  r = mergeRun(r, run);
+  r = mergeDefined(r, run);
   const sizePt = r.sz !== undefined ? r.sz / 2 : 10.5;
   const family = [r.eastAsiaFont, r.font, doc.minorFont].find((f) => f !== undefined && f !== "") ?? "sans-serif";
   return {
@@ -338,13 +333,14 @@ function alignX(
   indentL: number,
   indentR: number,
 ): number {
+  // 对齐在缩进后的版心宽里算：右/中拿完整 maxWidthPx 会越右界 indentL / 右偏半个缩进
+  const contentW = maxWidthPx - indentL - indentR;
   let x = indentL;
-  if (align === "center") x += (maxWidthPx - lineWidthPx) / 2;
-  else if (align === "right") x += maxWidthPx - lineWidthPx - indentR;
+  if (align === "center") x += (contentW - lineWidthPx) / 2;
+  else if (align === "right") x += contentW - lineWidthPx;
   return x;
 }
 
-/** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
 /** 编号标签：按 (numId,ilvl) 计数；bullet 用 lvlText，其余替换 %N；升层时清掉深层计数。 */
 function listLabelOf(
   doc: WordDoc,
@@ -402,6 +398,7 @@ function applyJustifyAlign(lines: PlacedLine[], contentW: number): void {
   if (lines.length) lines[lines.length - 1].align = "left";
 }
 
+/** 排一段（不判分页）：originY 起；行距/段距/缩进/对齐都在这层算。 */
 function layoutParagraph(
   measurer: Measurer,
   doc: WordDoc,

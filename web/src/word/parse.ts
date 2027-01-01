@@ -198,6 +198,12 @@ function runOf(r: Element, rels: Map<string, string>, zip: Map<string, Uint8Arra
   return out;
 }
 
+/** wp:extent 的无命名空间 cx/cy 属性（wp:inline/anchor 本身没有尺寸）；缺省 0。 */
+function extentEmu(inline: Element, name: "cx" | "cy"): number {
+  const v = child(inline, WP, "extent")?.getAttribute(name);
+  return v ? Number(v) : 0;
+}
+
 /** 内联图（w:drawing > wp:inline > a:graphic > pic:pic）：blob + EMU 尺寸；P1 只认 inline。 */
 function inlineImageOf(
   drawing: Element,
@@ -206,8 +212,6 @@ function inlineImageOf(
 ): WordRun["image"] | null {
   const inline = child(drawing, WP, "inline") ?? child(drawing, WP, "anchor");
   if (!inline) return null;
-  const cx = num(inline, WP, "cx");
-  const cy = num(inline, WP, "cy");
   let blip: Element | null = null;
   const graphic = child(inline, A, "graphic");
   for (const gd of graphic ? children(graphic, A, "graphicData") : []) {
@@ -220,7 +224,7 @@ function inlineImageOf(
   const target = rid ? rels.get(rid) : undefined;
   const blob = target ? zip.get(target) : undefined;
   if (!blob) return null;
-  return { blob, cxEmu: cx ?? 0, cyEmu: cy ?? 0 };
+  return { blob, cxEmu: extentEmu(inline, "cx"), cyEmu: extentEmu(inline, "cy") };
 }
 
 function paraOf(p: Element, rels: Map<string, string>, zip: Map<string, Uint8Array>): WordPara {

@@ -24,16 +24,15 @@ export class WordConvertError extends Error {
   }
 }
 
-/** PS 单引号串转义（路径进脚本，避免 -Command 传参歧义）。 */
-const q = (s: string): string => "'" + s.replace(/'/g, "''") + "'";
-
+// 路径走环境变量传：PS 5.1 把智能单引号（’ ‚ ‛）也当字符串定界符（实测 'a’b' 在 ’ 处断串），
+// 脚本文本里怎么转义路径都可能被跳出；env 完全绕开解析。
 const PS_BODY = `
 $ErrorActionPreference = 'Stop'
 $w = New-Object -ComObject KWPS.Application
 $w.Visible = $false
 try {
-  $d = $w.Documents.Open(__SRC__, $false, $true)
-  $d.SaveAs2(__OUT__, 16)
+  $d = $w.Documents.Open($env:WORDCONV_SRC, $false, $true)
+  $d.SaveAs2($env:WORDCONV_OUT, 16)
   $d.Close(0)
 } finally {
   $w.Quit()
@@ -56,11 +55,10 @@ export function ensureWordDocx(abs: string, mtimeMs: number): Promise<string> {
 
 async function convert(abs: string, out: string, dir: string): Promise<string> {
   await fs.promises.mkdir(dir, { recursive: true });
-  // replace 用回调形式：字符串形式会把替换串里的 $& / $' 等解析成替换模式，路径含这些就坏
-  const script = PS_BODY.replace("__SRC__", () => q(abs)).replace("__OUT__", () => q(out));
   await new Promise<void>((resolve, reject) => {
-    const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], {
+    const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", PS_BODY], {
       windowsHide: true,
+      env: { ...process.env, WORDCONV_SRC: abs, WORDCONV_OUT: out },
     });
     let stderr = "";
     ps.stderr.on("data", (d: Buffer) => {

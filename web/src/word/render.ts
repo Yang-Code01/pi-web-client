@@ -12,6 +12,7 @@ import {
   type WordPage,
 } from "./layout.ts";
 import type { WordColor, WordDoc } from "./model.ts";
+import { createEl as el } from "../chat.ts";
 
 const PX_PER_PT = 96 / 72;
 
@@ -76,12 +77,6 @@ function resolveColor(c: WordColor | undefined, doc: WordDoc): string {
 
 function fontCss(style: RunStyle): string {
   return `${style.bold ? "bold " : ""}${style.italic ? "italic " : ""}${style.sizePt * PX_PER_PT}px ${style.family}`;
-}
-
-function el(tag: string, cls?: string): HTMLElement {
-  const d = document.createElement(tag);
-  if (cls) d.className = cls;
-  return d;
 }
 
 /** w:highlight 的值是 ST_Highlight 色名（yellow 等），不是 CSS 色值："#" + 色名是非法 CSS、
