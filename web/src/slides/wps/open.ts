@@ -65,12 +65,19 @@ const activeShows = new Map<string, ShowHandle>();
 let openGen = 0;
 
 /** 加载浮层：栅格转换最长达 120 秒，没提示界面毫无反应，用户会以为没点上。 */
+let loadOv: HTMLElement | null = null;
 function showLoad(): () => void {
+  // 慢请求（.ppt 栅格最长约 120s）未返回时又打开另一份：旧加载浮层（z 4300）不能盖在新放映上
+  loadOv?.remove();
   const ov = document.createElement("div");
   ov.className = "wps-load";
   ov.textContent = tr("正在准备放映…");
   document.body.append(ov);
-  return () => ov.remove();
+  loadOv = ov;
+  return () => {
+    ov.remove();
+    if (loadOv === ov) loadOv = null;
+  };
 }
 
 /** 站内放映入口（app.ts 只留转调）：先挂加载浮层，deck 就绪移除；失败 console.warn + 交 notice 回调。 */

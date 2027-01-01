@@ -431,33 +431,52 @@ function drawPic(
 }
 
 /** 组缩放：把子形状几何换算到幻灯片坐标（递归到嵌套），画布不缩放；字号/描边宽保持原比例。 */
-function flattenChild(c: Shape, ox: number, oy: number, cx: number, cy: number, sx: number, sy: number): Shape {
+/** 每轴仿射：幻灯片坐标 = s·v + t（s 负号表示该轴镜像）。 */
+interface Aff {
+  sx: number;
+  sy: number;
+  tx: number;
+  ty: number;
+}
+
+function flattenChild(c: Shape, a: Aff): Shape {
   const x = c.xfrm;
-  const nx = ox + (x.x - cx) * sx;
-  const ny = oy + (x.y - cy) * sy;
+  // 镜像后 nx(v.x) 可能是右边：x/y 取两条映射边的 min
+  const x1 = a.sx * x.x + a.tx;
+  const x2 = a.sx * (x.x + x.w) + a.tx;
+  const y1 = a.sy * x.y + a.ty;
+  const y2 = a.sy * (x.y + x.h) + a.ty;
   const xf = {
     ...x,
-    x: nx,
-    y: ny,
-    w: x.w * sx,
-    h: x.h * sy,
+    x: Math.min(x1, x2),
+    y: Math.min(y1, y2),
+    w: Math.abs(a.sx) * x.w,
+    h: Math.abs(a.sy) * x.h,
     chX: undefined,
     chY: undefined,
     chW: undefined,
     chH: undefined,
   };
   if (c.kind !== "grp") return { ...c, xfrm: xf };
-  // 嵌套组：内外映射复合一次，子坐标直接进幻灯片坐标，内组只剩 rot/flip
+  // 嵌套组：把它的内映射（和自身 flip）复合进传给子形状的仿射；内组只剩 rot
   const g = c.xfrm;
-  const isx = g.chW ? g.w / g.chW : 1;
-  const isy = g.chH ? g.h / g.chH : 1;
+  const gSx = g.chW ? g.w / g.chW : 1;
+  const gSy = g.chH ? g.h / g.chH : 1;
+  const agx = g.x + g.w / 2;
+  const agy = g.y + g.h / 2;
+  const gx = g.x;
+  const gy = g.y;
+  const gcx = g.chX ?? 0;
+  const gcy = g.chY ?? 0;
+  const sx = g.flipH ? -a.sx * gSx : a.sx * gSx;
+  const tx = a.sx * (g.flipH ? 2 * agx - gx + gcx * gSx : gx - gcx * gSx) + a.tx;
+  const sy = g.flipV ? -a.sy * gSy : a.sy * gSy;
+  const ty = a.sy * (g.flipV ? 2 * agy - gy + gcy * gSy : gy - gcy * gSy) + a.ty;
   return {
     ...c,
     xfrm: xf,
     flat: true,
-    children: c.children.map((gc) =>
-      flattenChild(gc, ox + (g.x - cx) * sx, oy + (g.y - cy) * sy, g.chX ?? 0, g.chY ?? 0, isx * sx, isy * sy),
-    ),
+    children: c.children.map((gc) => flattenChild(gc, { sx, sy, tx, ty })),
   };
 }
 
@@ -477,22 +496,21 @@ export function drawShape(
       ctx.rotate((rot * Math.PI) / 180);
       ctx.translate(-(x + w / 2) * k, -(y + h / 2) * k);
     }
-    // 整组翻转（PPT/WPS 翻组时子元素跟着翻）；镜像绕组框中线
-    if (flipH) {
-      ctx.translate((2 * x + w) * k, 0);
-      ctx.scale(-1, 1);
-    }
-    if (flipV) {
-      ctx.translate(0, (2 * y + h) * k);
-      ctx.scale(1, -1);
-    }
-    // 组缩放只换算子形状几何（递归到嵌套），不缩放画布：字号/描边宽保持原比例，
-    // PPT/WPS 缩放组不改字号，非等比也不拉扁字形
+    // 组缩放与翻转都换算成子形状几何仿射，画布不缩不镜像：文字层永不被镜像，
+    // 字号/描边宽保持原比例（PPT/WPS 缩放组不改字号，翻组不镜像文字）
     const sx = chW ? w / chW : 1;
     const sy = chH ? h / chH : 1;
+    const a: Aff = { sx, sy, tx: x - (chX ?? 0) * sx, ty: y - (chY ?? 0) * sy };
+    if (flipH && !shape.flat) {
+      a.tx = 2 * (x + w / 2) - a.tx;
+      a.sx = -a.sx;
+    }
+    if (flipV && !shape.flat) {
+      a.ty = 2 * (y + h / 2) - a.ty;
+      a.sy = -a.sy;
+    }
     // flat 的子组已被 flattenChild 换算到幻灯片坐标，再映射会多算一次偏移
-    for (const c of shape.children)
-      drawShape(ctx, deck, shape.flat ? c : flattenChild(c, x, y, chX ?? 0, chY ?? 0, sx, sy), k, ptPx, cache);
+    for (const c of shape.children) drawShape(ctx, deck, shape.flat ? c : flattenChild(c, a), k, ptPx, cache);
     ctx.restore();
     return;
   }
