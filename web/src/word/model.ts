@@ -24,7 +24,7 @@ export interface WordRun {
   /** 半磅 ×100（w:sz 原样）。 */
   sz?: number;
   color?: WordColor;
-  /** w:rFonts 的 ascii/hAnsi/eastAsia（渲染期按 +mj-lt/+mn-lt 解析）。 */
+  /** w:rFonts 的 ascii/hAnsi/eastAsia（+mj-lt/+mn-lt 占位由 layout 的 runStyleOf 解析成主题字体）。 */
   font?: string;
   eastAsiaFont?: string;
   highlight?: string;

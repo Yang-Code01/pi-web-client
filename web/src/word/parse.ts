@@ -71,16 +71,23 @@ function colorOf(el: Element | null, valAttr = "val"): WordColor | undefined {
   return undefined;
 }
 
+/** run 开关属性：元素不在 → undefined（继承）；在 → 记 true/false（显式 0 能取消继承）；
+ *  noneMeansFalse 给 w:u：val="none" 显式无下划线。 */
+function runBoolOf(el: Element | null | undefined, noneMeansFalse = false): boolean | undefined {
+  if (!el) return undefined;
+  if (noneMeansFalse && attr(el, W, "val") === "none") return false;
+  return boolAttr(el, W, "val");
+}
+
 function rPrOf(el: Element | null): WordRun {
   const out: WordRun = { t: "" };
   if (!el) return out;
   const rStyle = attr(child(el, W, "rStyle"), W, "val");
   if (rStyle) out.styleId = rStyle;
-  const b = child(el, W, "b");
-  if (boolAttr(b, W, "val")) out.b = true;
-  if (boolAttr(child(el, W, "i"), W, "val")) out.i = true;
-  if (boolAttr(child(el, W, "u"), W, "val")) out.u = true;
-  if (boolAttr(child(el, W, "strike"), W, "val")) out.strike = true;
+  out.b = runBoolOf(child(el, W, "b"));
+  out.i = runBoolOf(child(el, W, "i"));
+  out.u = runBoolOf(child(el, W, "u"), true);
+  out.strike = runBoolOf(child(el, W, "strike"));
   const sz = num(child(el, W, "sz"), W, "val");
   if (sz !== undefined) out.sz = sz;
   out.color = colorOf(child(el, W, "color"));

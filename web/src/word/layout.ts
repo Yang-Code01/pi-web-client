@@ -4,7 +4,7 @@
  * 渲染层拿 zoom 自己乘；测量经 Measurer 注入（P3 用离屏 canvas 实现），排版不碰 DOM。
  * 样式链：docDefaults ← 段落样式 basedOn 链（基在前、派生在后覆盖）← rStyle 链 ← run 直 Formatting。
  * 已知近似（清单见 .scratch/wps-doc-preview/evidence/calibration.md）：禁则简化、tab 按 0.5" 制表位、
- * 表格缩进（tblInd）不读；段落原子排版（不跨页拆分），故无 widow/orphan 问题；表格跨页整行推
+ * 表格缩进（tblInd）不读、垂直合并（vMerge）不渲染；段落原子排版（不跨页拆分），故无 widow/orphan 问题；表格跨页整行推
  * （单行高过整页照原样溢出，与 Word 一致）。
  * 已做：编号标签（numbering.xml，bullet PUA 换 Symbol）、justify 撑满、Title 段底边框、
  * 行高用真实行盒、单元格上下留白、w:color/w:shd 按属性读色。
@@ -290,6 +290,13 @@ function resolvedParaProps(doc: WordDoc, para: WordPara): WordParaProps {
   return mergeDefined(props, para);
 }
 
+/** rFonts 主题占位（+mj-lt/+mj-ea/+mn-lt/+mn-ea）→ 主题字体名；其余原样透传。 */
+function resolveThemeFont(doc: WordDoc, f: string | undefined): string | undefined {
+  if (f === "+mj-lt" || f === "+mj-ea") return doc.majorFont || undefined;
+  if (f === "+mn-lt" || f === "+mn-ea") return doc.minorFont || undefined;
+  return f;
+}
+
 /** run 有效样式：defaults ← 段样式链（基→派生）← rStyle 链（基→派生）← run 自身。 */
 function runStyleOf(doc: WordDoc, paraStyleIds: string[], run: WordRun) {
   let r: WordRun = doc.defaults.rPr ?? { t: "" };
@@ -303,7 +310,10 @@ function runStyleOf(doc: WordDoc, paraStyleIds: string[], run: WordRun) {
   }
   r = mergeDefined(r, run);
   const sizePt = r.sz !== undefined ? r.sz / 2 : 10.5;
-  const family = [r.eastAsiaFont, r.font, doc.minorFont].find((f) => f !== undefined && f !== "") ?? "sans-serif";
+  const family =
+    [resolveThemeFont(doc, r.eastAsiaFont), resolveThemeFont(doc, r.font), doc.minorFont].find(
+      (f) => f !== undefined && f !== "",
+    ) ?? "sans-serif";
   return {
     family,
     bold: r.b === true,

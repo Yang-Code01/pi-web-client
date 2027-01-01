@@ -102,7 +102,9 @@ async function convert(abs: string, out: string, dir: string): Promise<string> {
     }, TIMEOUT_MS);
     ps.on("error", (err) => {
       clearTimeout(timer);
-      reject(new WordConvertError("word_convert_spawn", String(err?.message ?? err)));
+      // spawn 错误细节（errno 等）只写日志；客户端给通用文案，与 stderr 处理同一口径
+      console.error("[word] WPS 转换进程启动失败:", err);
+      reject(new WordConvertError("word_convert_spawn", "WPS 转换环境不可用（细节见桥日志）"));
     });
     ps.on("close", (code) => {
       clearTimeout(timer);
