@@ -16,6 +16,9 @@ const pxEmu = (emu: number): number => emu * PX_PER_EMU;
 const pxPt = (pt: number): number => (pt * 96) / 72;
 const TAB_PX = pxPt(36); // 默认制表位 0.5"
 const CELL_PAD = pxTwip(108); // Word 默认单元格左右边距
+// 单元格上下内边距：源文档行高==字高时（如 WPS COM 转换件 line=240/after=0、tblCellMar 上下 0），
+// 上下边框会贴字/切字；补一点上下留白让文字不贴不切边框（对齐 WPS 观感）。
+const CELL_PAD_V = 3;
 
 export interface RunStyle {
   family: string;
@@ -422,10 +425,11 @@ function layoutTable(
       const cellLines: PlacedLine[] = [];
       let cellH = 0;
       for (const cp of cell.paras) {
-        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + cellH);
+        const laid = layoutParagraph(measurer, doc, cp, innerW, x + CELL_PAD, y + CELL_PAD_V + cellH);
         cellLines.push(...laid.lines);
         cellH += laid.heightPx;
       }
+      cellH += CELL_PAD_V * 2;
       if (cell.vMerge !== "continue") rowH = Math.max(rowH, cellH);
       cells.push({ xPx: x, yPx: y, wPx: w, hPx: Math.max(cellH, 1), fill: cell.fill, lines: cellLines });
       x += w;
