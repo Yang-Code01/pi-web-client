@@ -34,11 +34,12 @@
   z-index: 4100;
   min-width: 230px;
   padding: 6px 0;
-  background: #f4f4f4;
-  border: 1px solid #c9c9c9;
-  border-radius: 6px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-  color: #222;
+  background: var(--mac-glass-strong, rgba(244, 244, 244, 0.96));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, #c9c9c9);
+  border-radius: 8px;
+  box-shadow: var(--mac-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.28));
+  color: var(--text, #222);
   font:
     400 13px/1.5 system-ui,
     "Microsoft YaHei",
@@ -53,42 +54,58 @@
   padding: 5px 14px;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
 }
 
+/* macOS 上下文菜单：悬停强调色实底 + 反相字 */
 .wps-menu-item:hover {
-  background: #e2e6ea;
+  background: var(--accent, #007aff);
+  color: var(--accent-ink, #fff);
+}
+
+.wps-menu-item:hover .wps-menu-ic,
+.wps-menu-item:hover .wps-menu-ar {
+  color: var(--accent-ink, #fff);
 }
 
 .wps-menu-item.disabled {
-  color: #9a9a9a;
+  color: var(--faint, #9a9a9a);
   cursor: default;
 }
 
 .wps-menu-item.disabled:hover {
   background: transparent;
+  color: var(--faint, #9a9a9a);
+}
+
+.wps-menu-item.disabled:hover .wps-menu-ic,
+.wps-menu-item.disabled:hover .wps-menu-ar {
+  color: var(--faint, #b5b5b5);
 }
 
 .wps-menu-ic {
   display: inline-block;
   width: 16px;
   text-align: center;
-  color: #555;
+  color: var(--dim, #555);
 }
 
 .wps-menu-item.disabled .wps-menu-ic {
-  color: #b5b5b5;
+  color: var(--faint, #b5b5b5);
 }
 
 .wps-menu-ar {
   margin-left: auto;
   padding-left: 12px;
-  color: #666;
+  color: var(--faint, #666);
 }
 
 .wps-menu-sep {
   height: 1px;
   margin: 5px 10px;
-  background: #dcdcdc;
+  background: var(--line-soft, #dcdcdc);
 }
 
 .wps-menu-sub {
@@ -98,15 +115,16 @@
   max-height: 70vh;
   overflow-y: auto;
   padding: 6px 0;
-  background: #f4f4f4;
-  border: 1px solid #c9c9c9;
-  border-radius: 6px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  background: var(--mac-glass-strong, rgba(244, 244, 244, 0.96));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, #c9c9c9);
+  border-radius: 8px;
+  box-shadow: var(--mac-shadow-menu, 0 10px 28px rgba(0, 0, 0, 0.28));
 }
 
 /* 结束放映的红色叉图标（照 WPS 实拍） */
 .wps-menu-item .wps-menu-ic.end {
-  color: #d23c3c;
+  color: var(--danger, #d23c3c);
 }
 
 .wps-count {
@@ -186,6 +204,10 @@
   font-size: 14px;
   cursor: pointer;
   padding: 2px 6px;
+  border-radius: 6px;
+  transition:
+    background-color var(--dur-1, 160ms) var(--mac-ease, ease),
+    color var(--dur-1, 160ms) var(--mac-ease, ease);
 }
 
 .wps-pres-hbtn:hover {
@@ -312,10 +334,11 @@
   inset: auto;
   width: min(920px, 64vw);
   height: min(600px, 66vh);
-  background: var(--panel, #101114);
-  border: 1px solid var(--line, #2c2e34);
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.92));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, #2c2e34);
   border-radius: 10px;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--mac-shadow-window, 0 14px 40px rgba(0, 0, 0, 0.55));
   z-index: 3950;
   overflow: hidden;
 }
@@ -325,8 +348,8 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: var(--panel-2, #17181c);
-  border-bottom: 1px solid var(--line, #2c2e34);
+  background: transparent;
+  border-bottom: 0.5px solid var(--mac-glass-line, #2c2e34);
   color: var(--text, #e8e8ea);
   font-size: 12px;
 }
@@ -337,6 +360,7 @@
 }
 
 .wps-dlg-head .wps-pres-hbtn:hover {
+  background: var(--mac-fill-2, rgba(255, 255, 255, 0.11));
   color: var(--text, #fff);
 }
 
@@ -369,9 +393,12 @@
   transform: translate(-50%, -50%);
   z-index: 4300;
   padding: 10px 22px;
-  border-radius: 8px;
-  background: rgba(16, 17, 20, 0.88);
-  color: #e8e8ea;
+  border-radius: 999px;
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.88));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, transparent);
+  box-shadow: var(--mac-shadow-panel, 0 8px 30px rgba(0, 0, 0, 0.4));
+  color: var(--text, #e8e8ea);
   font:
     13px/1.5 system-ui,
     "Microsoft YaHei",
@@ -391,8 +418,11 @@
   max-width: min(560px, 90vw);
   padding: 12px 16px;
   border-radius: 10px;
-  background: rgba(16, 17, 20, 0.92);
-  color: #e8e8ea;
+  background: var(--mac-glass-strong, rgba(16, 17, 20, 0.92));
+  backdrop-filter: var(--mac-blur-strong);
+  border: 0.5px solid var(--mac-glass-line, transparent);
+  box-shadow: var(--mac-shadow-menu, 0 12px 36px rgba(0, 0, 0, 0.4));
+  color: var(--text, #e8e8ea);
   font:
     13px/1.6 system-ui,
     "Microsoft YaHei",
@@ -473,14 +503,15 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: var(--sunken, rgba(10, 12, 16, 0.92));
-  border-right: 1px solid var(--line, #2c2e34);
+  background: var(--mac-glass, rgba(10, 12, 16, 0.92));
+  backdrop-filter: var(--mac-blur);
+  border-right: 0.5px solid var(--mac-glass-line, #2c2e34);
 }
 
 .wps-show-thumb {
   flex: 0 0 auto;
   width: 104px;
-  border: 1px solid var(--line, #2c2e34);
+  border: 0.5px solid var(--mac-glass-line, #2c2e34);
   border-radius: 4px;
   background: #000;
   cursor: pointer;
@@ -488,4 +519,5 @@
 
 .wps-show-thumb.cur {
   border-color: var(--accent, #4c8dff);
+  box-shadow: var(--mac-shadow-glow, 0 1px 4px transparent);
 }
