@@ -515,13 +515,26 @@ function expandThemeAliases(colors: Map<string, string>): void {
   }
 }
 
-function themeOf(zip: Map<string, Uint8Array>): { colors: Map<string, string>; major: string; minor: string } {
+/** fontScheme/<group>/<tag> 的 typeface；主题缺部件时返回空串。 */
+function schemeTypeface(fs: Element | null | undefined, group: string, tag: string): string {
+  return child(child(fs, A, group), A, tag)?.getAttribute("typeface") ?? "";
+}
+
+function themeOf(zip: Map<string, Uint8Array>): {
+  colors: Map<string, string>;
+  major: string;
+  minor: string;
+  majorEa: string;
+  minorEa: string;
+} {
   const colors = new Map<string, string>();
   let major = "";
   let minor = "";
+  let majorEa = "";
+  let minorEa = "";
   let part: string | undefined;
   for (const name of zip.keys()) if (/^word\/theme\/theme\d+\.xml$/.test(name)) part ??= name;
-  if (!part) return { colors, major, minor };
+  if (!part) return { colors, major, minor, majorEa, minorEa };
   const doc = xml(textOf(zip, part));
   const scheme = doc.getElementsByTagNameNS(A, "clrScheme")[0];
   if (scheme) {
@@ -532,9 +545,12 @@ function themeOf(zip: Map<string, Uint8Array>): { colors: Map<string, string>; m
     expandThemeAliases(colors);
   }
   const fs = doc.getElementsByTagNameNS(A, "fontScheme")[0];
-  major = child(child(fs, A, "majorFont"), A, "latin")?.getAttribute("typeface") ?? "";
-  minor = child(child(fs, A, "minorFont"), A, "latin")?.getAttribute("typeface") ?? "";
-  return { colors, major, minor };
+  major = schemeTypeface(fs, "majorFont", "latin");
+  minor = schemeTypeface(fs, "minorFont", "latin");
+  // 东亚主题字体（+mj-ea/+mn-ea 的目标）：很多主题 a:ea 为空，消费方自行回退西文主题字体
+  majorEa = schemeTypeface(fs, "majorFont", "ea");
+  minorEa = schemeTypeface(fs, "minorFont", "ea");
+  return { colors, major, minor, majorEa, minorEa };
 }
 
 /** rels：word/_rels/document.xml.rels → rId → 绝对 part 名（target 相对 word/）。 */
@@ -586,6 +602,8 @@ export async function parseWordDoc(buf: ArrayBuffer): Promise<WordDoc> {
     themeColors: theme.colors,
     majorFont: theme.major,
     minorFont: theme.minor,
+    majorFontEa: theme.majorEa,
+    minorFontEa: theme.minorEa,
     numbering: numberingOf(zip),
   };
 }

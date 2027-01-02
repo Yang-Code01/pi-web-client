@@ -125,6 +125,9 @@ export interface WordDoc {
   themeColors: Map<string, string>;
   majorFont: string;
   minorFont: string;
+  /** 主题东亚字体（theme fontScheme 的 a:ea）：+mj-ea/+mn-ea 映射到这里，缺失/为空时消费方回退西文主题字体。 */
+  majorFontEa?: string;
+  minorFontEa?: string;
   /** numbering.xml：numId→abstractNumId；abstractNumId→各级 {ilvl,start,numFmt,lvlText}。排版层据此算标签。 */
   numbering?: {
     nums: Map<number, number>;

@@ -335,10 +335,13 @@ function pickFamily(cands: (string | undefined)[]): string {
   return cands.find((f) => f !== undefined && f !== "") ?? "sans-serif";
 }
 
-/** rFonts 主题占位（+mj-lt/+mj-ea/+mn-lt/+mn-ea）→ 主题字体名；其余原样透传。 */
+/** rFonts 主题占位（+mj-lt/+mj-ea/+mn-lt/+mn-ea）→ 主题字体名；其余原样透传。
+ *  ea 占位用主题东亚字体（a:ea），缺失时回退西文主题字体（多数主题 a:ea 为空）。 */
 function resolveThemeFont(doc: WordDoc, f: string | undefined): string | undefined {
-  if (f === "+mj-lt" || f === "+mj-ea") return doc.majorFont || undefined;
-  if (f === "+mn-lt" || f === "+mn-ea") return doc.minorFont || undefined;
+  if (f === "+mj-lt") return doc.majorFont || undefined;
+  if (f === "+mj-ea") return (doc.majorFontEa ?? "") || doc.majorFont || undefined;
+  if (f === "+mn-lt") return doc.minorFont || undefined;
+  if (f === "+mn-ea") return (doc.minorFontEa ?? "") || doc.minorFont || undefined;
   return f;
 }
 
