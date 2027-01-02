@@ -214,3 +214,97 @@
 .skill-pop > .skill-panel[data-mac-surface] {
   transform-origin: 50% 100%;
 }
+
+/* 模板「编辑 / 追加」弹层（#1209，样张 A：遮罩 + 实心面板 + 居中）。
+   遮罩照 UI-STYLE §8.2b，面板照 .choose 那套 alert 形（实心 --panel、12px、--mac-shadow-window）。 */
+.tpl-sheet-back {
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+  background: var(--mac-scrim-strong);
+  backdrop-filter: blur(3px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.tpl-sheet {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  width: min(560px, 100%);
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--mac-shadow-window);
+}
+
+.tpl-sheet-head {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tpl-sheet-body {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+}
+
+.tpl-sheet-field {
+  display: grid;
+  gap: 4px;
+  min-height: 0;
+}
+
+.tpl-sheet-label {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.tpl-sheet-input {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--text);
+  padding: 6px 10px;
+  outline: none;
+}
+
+.tpl-sheet-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.tpl-sheet-text {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+  padding: 6px 10px;
+  resize: none;
+  outline: none;
+}
+
+.tpl-sheet-text:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.tpl-sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tpl-sheet-count {
+  margin-right: auto;
+  font-size: 11px;
+  color: var(--faint);
+}

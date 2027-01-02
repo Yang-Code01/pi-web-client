@@ -81,7 +81,10 @@ export class ScratchPromptTemplates {
     const type = typeof msg.type === "string" ? msg.type : "";
     // 先认白名单帧：未知的 scratch.prompts.* 直接放行给别的模块，不触发多余的 step-up 弹框。
     const isWrite =
-      type === "scratch.prompts.add" || type === "scratch.prompts.delete" || type === "scratch.prompts.reset";
+      type === "scratch.prompts.add" ||
+      type === "scratch.prompts.update" ||
+      type === "scratch.prompts.delete" ||
+      type === "scratch.prompts.reset";
     if (type !== "scratch.prompts.get" && !isWrite) return false;
 
     if (type === "scratch.prompts.get") {
@@ -111,6 +114,21 @@ export class ScratchPromptTemplates {
         return;
       }
       items.push({ id: randomUUID(), title: checked.title, text: checked.text });
+      this.commit(ctx);
+      return;
+    }
+    if (type === "scratch.prompts.update") {
+      const id = typeof msg.id === "string" ? msg.id : "";
+      const target = items.find((item) => item.id === id);
+      // 未知 id 静默 no-op：与 delete 对未知 id 的宽容一致，不新增错误码。
+      if (!target) return;
+      const checked = validateTemplateInput(msg.title, msg.text);
+      if (!checked.ok) {
+        this.reject(ctx, checked.code, type);
+        return;
+      }
+      target.title = checked.title;
+      target.text = checked.text;
       this.commit(ctx);
       return;
     }

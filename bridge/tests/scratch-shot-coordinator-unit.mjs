@@ -603,6 +603,66 @@ test("功能2：提示词模板 scratch.prompts.* 默认 10 条、增删/恢复�
   }
 });
 
+test("功能2b：提示词模板 scratch.prompts.update 原地编辑、校验拒绝、公网只读、未知 id no-op", async () => {
+  const env = makeEnv("unit-tpl-update-123");
+  try {
+    const g = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.prompts.get" }, g.ctx);
+    const snap = g.out.find((m) => m.type === "scratch.prompts");
+    const first = snap.items[0];
+
+    // 编辑成功：名称 / 正文去空白后落盘，回包与本机广播都带新内容
+    const upCtx = env.ctxFor(false);
+    await env.shot.handleFrame(
+      { type: "scratch.prompts.update", id: first.id, title: "  详细讲讲（改）  ", text: " 新正文。 " },
+      upCtx.ctx,
+    );
+    const afterUp = JSON.parse(fs.readFileSync(path.join(env.tmp, "scratch-prompts.json"), "utf8"));
+    assert.equal(afterUp[0].title, "详细讲讲（改）");
+    assert.equal(afterUp[0].text, "新正文。");
+    assert.equal(upCtx.out.filter((m) => m.type === "scratch.prompts").at(-1).items[0].text, "新正文。");
+    assert.equal(env.clientLocal.inbox.filter((m) => m.type === "scratch.prompts").at(-1).items[0].text, "新正文。");
+
+    // 空正文拒绝，原内容不动
+    const badCtx = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.prompts.update", id: first.id, title: "x", text: "  " }, badCtx.ctx);
+    assert.ok(badCtx.out.some((m) => m.type === "scratch.prompts.error" && m.code === "empty"));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(env.tmp, "scratch-prompts.json"), "utf8"))[0].text, "新正文。");
+
+    // 超长正文拒绝（too-long）
+    const longCtx = env.ctxFor(false);
+    await env.shot.handleFrame(
+      { type: "scratch.prompts.update", id: first.id, title: "x", text: "a".repeat(4001) },
+      longCtx.ctx,
+    );
+    assert.ok(longCtx.out.some((m) => m.type === "scratch.prompts.error" && m.code === "too-long"));
+
+    // 名称留空：沿用「取正文前 12 字」兜底
+    const noTitle = env.ctxFor(false);
+    await env.shot.handleFrame(
+      { type: "scratch.prompts.update", id: first.id, title: "", text: "一二三四五六七八九十甲乙丙丁戊" },
+      noTitle.ctx,
+    );
+    const afterNoTitle = JSON.parse(fs.readFileSync(path.join(env.tmp, "scratch-prompts.json"), "utf8"));
+    assert.equal(afterNoTitle[0].title, "一二三四五六七八九十甲乙");
+
+    // 未知 id 静默 no-op：不落盘、不报错、不广播
+    const ghost = env.ctxFor(false);
+    await env.shot.handleFrame({ type: "scratch.prompts.update", id: "no-such-id", title: "t", text: "b" }, ghost.ctx);
+    assert.ok(!ghost.out.some((m) => m.type === "scratch.prompts.error"));
+    assert.ok(!ghost.out.some((m) => m.type === "scratch.prompts"));
+
+    // 公网连接拒绝 update 且不触发 stepup
+    const pub = env.ctxFor(true);
+    await env.shot.handleFrame({ type: "scratch.prompts.update", id: first.id, title: "t", text: "b" }, pub.ctx);
+    assert.equal(pub.stepUpCalls(), 0);
+    assert.ok(pub.out.some((m) => m.type === "scratch.prompts.error" && m.code === "public-forbidden"));
+  } finally {
+    await env.cleanup();
+    delete process.env.PI_WEB_SCRATCH_SHOT_TOKEN;
+  }
+});
+
 test("评审回归：未知 scratch.prompts.* 不触发 step-up；大小写不重复追加", async () => {
   const env = makeEnv("unit-regress-token-99");
   try {
