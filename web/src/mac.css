@@ -346,79 +346,309 @@ html[data-ui="mac"] .sel-ask:active {
   scale: 0.96;
 }
 
-/* ---------------------------------------------------------------- 2d. 控件：按钮 / 胶囊 / 分段 / 开关 */
+/* ---------------------------------------------------------------- 2d. 控件：按钮 / 胶囊 / 分段 / 开关（Capy 立体按压） */
 html[data-ui="mac"] .btn {
+  position: relative;
   border-radius: 8px;
   padding: 6px 14px;
-  border: 0.5px solid var(--mac-control-line);
-  background: var(--mac-control);
-  box-shadow: var(--mac-shadow-control);
+  border: 1px solid var(--capy-btn-border);
+  background: var(--capy-btn-bg);
+  color: var(--text);
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
   font-family: var(--sans);
   font-weight: 500;
   transition:
-    filter var(--dur-1) var(--mac-ease),
-    scale var(--dur-spring) var(--mac-spring),
-    background var(--dur-1) var(--mac-ease);
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
 }
-html[data-ui="mac"] .btn:hover {
-  filter: brightness(1.04);
-  border-color: var(--mac-control-line);
-  background: var(--mac-control);
+html[data-ui="mac"] .btn::before,
+html[data-ui="mac"] .icon-btn::before,
+html[data-ui="mac"] .composer .hint-tools .model-chip::before,
+html[data-ui="mac"] .composer .hint-tools .release-btn::before,
+html[data-ui="mac"] .continue-btn::before,
+html[data-ui="mac"] .perm-btn::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 10px;
+  translate: calc(var(--capy-half) * -1) var(--capy-half);
+  transition: translate var(--dur-1) var(--mac-ease);
+  pointer-events: auto;
 }
-html[data-ui="mac"] .btn:active {
+html[data-ui="mac"] .btn:hover:not(:disabled) {
+  border-color: var(--capy-btn-border);
+  background: var(--capy-btn-hover-bg);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] .btn:hover:not(:disabled)::before {
+  translate: 0 0;
+}
+html[data-ui="mac"] .btn:active:not(:disabled) {
   transform: none;
-  scale: 0.96;
-  filter: brightness(0.94);
+  scale: 0.98;
 }
 html[data-ui="mac"] .btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));
+  background: var(--accent);
   color: var(--accent-ink);
-  border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
-  box-shadow:
-    var(--mac-shadow-glow),
-    inset 0 0.5px 0 color-mix(in srgb, var(--mix-white) 30%, transparent);
+  border-color: var(--accent);
+  box-shadow: var(--capy-shadow-primary);
 }
-html[data-ui="mac"] .btn.primary:hover {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 80%, var(--mix-white)), var(--accent));
+html[data-ui="mac"] .btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--mix-black));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--mix-black));
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
 html[data-ui="mac"] .btn.ghost {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
+  translate: 0 0;
 }
-html[data-ui="mac"] .btn.ghost:hover {
+html[data-ui="mac"] .btn.ghost::before {
+  display: none;
+}
+html[data-ui="mac"] .btn.ghost:hover:not(:disabled) {
   background: var(--mac-fill-2);
+  border-color: transparent;
+  box-shadow: none;
 }
 html[data-ui="mac"] .btn.danger {
   color: var(--danger);
+  border-color: var(--danger);
+  box-shadow: var(--capy-shadow-danger);
+}
+html[data-ui="mac"] .btn.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
 html[data-ui="mac"] .btn.primary.danger {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 88%, var(--mix-white)), var(--danger));
+  background: var(--danger);
   color: var(--danger-ink);
-  border-color: color-mix(in srgb, var(--danger) 70%, var(--mix-black));
-  box-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--mix-white) 30%, transparent);
+  border-color: var(--danger);
+  box-shadow: var(--capy-shadow-danger);
 }
-html[data-ui="mac"] .btn.primary.danger:hover {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--danger) 80%, var(--mix-white)), var(--danger));
+html[data-ui="mac"] .btn.primary.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, var(--mix-black));
+  border-color: color-mix(in srgb, var(--danger) 88%, var(--mix-black));
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
 html[data-ui="mac"] .btn:disabled {
   scale: 1;
   filter: none;
+  translate: 0 0;
+  box-shadow: none;
+}
+html[data-ui="mac"] .btn:disabled::before {
+  display: none;
 }
 
 html[data-ui="mac"] .icon-btn {
+  position: relative;
   border-radius: 8px;
-  border-color: var(--mac-glass-line);
-  background: var(--mac-fill);
+  border: 1px solid var(--capy-btn-border);
+  background: var(--capy-btn-bg);
+  color: var(--text);
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
   transition:
-    background var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
     scale var(--dur-spring) var(--mac-spring);
 }
-html[data-ui="mac"] .icon-btn:hover {
-  background: var(--mac-fill-2);
+html[data-ui="mac"] .icon-btn:hover:not(:disabled) {
+  background: var(--capy-btn-hover-bg);
+  border-color: var(--capy-btn-border);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
-html[data-ui="mac"] .icon-btn:active {
-  scale: 0.92;
+html[data-ui="mac"] .icon-btn:hover:not(:disabled)::before {
+  translate: 0 0;
+}
+html[data-ui="mac"] .icon-btn:active:not(:disabled) {
+  scale: 0.98;
+}
+html[data-ui="mac"] .icon-btn:disabled {
+  translate: 0 0;
+  box-shadow: none;
+}
+html[data-ui="mac"] .icon-btn:disabled::before {
+  display: none;
+}
+
+/* Chat 输入框下方工具栏：拆掉大药丸底框，每颗按钮独立成 Capy 立体按压按钮 */
+html[data-ui="mac"] .composer .hint-tools {
+  gap: 8px;
+  row-gap: 8px;
+  padding: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-ui="mac"] .composer .hint-tools .icon-btn {
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--capy-btn-border);
+  background: var(--capy-btn-bg);
+  color: var(--text);
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+}
+html[data-ui="mac"] .composer .hint-tools .icon-btn:hover:not(:disabled) {
+  background: var(--capy-btn-hover-bg);
+  color: var(--text);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] .composer .hint-tools .icon-btn:not([hidden]) ~ .model-chip::before,
+html[data-ui="mac"] .composer .hint-tools .icon-btn:not([hidden]) ~ .release-btn::before {
+  position: absolute;
+  inset: -2px;
+  left: -2px;
+  top: -2px;
+  width: auto;
+  height: auto;
+  margin-top: 0;
+  background: transparent;
+}
+html[data-ui="mac"] .composer .hint-tools .model-chip {
+  position: relative;
+  height: 28px;
+  padding: 0 10px 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--capy-btn-border);
+  background: var(--capy-btn-bg);
+  color: var(--text);
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
+  transition:
+    background-color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
+}
+html[data-ui="mac"] .composer .hint-tools .model-chip:hover {
+  border-color: var(--capy-btn-border);
+  background: var(--capy-btn-hover-bg);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] .composer .hint-tools .model-chip:hover::before {
+  translate: 0 0;
+}
+html[data-ui="mac"] .composer .hint-tools .model-chip:active {
+  scale: 0.98;
+}
+html[data-ui="mac"] .composer .hint-tools .release-btn {
+  position: relative;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--capy-btn-bg);
+  color: var(--dim);
+  box-shadow: var(--capy-shadow-soft);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
+  transition:
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
+}
+html[data-ui="mac"] .composer .hint-tools .release-btn::before {
+  display: block;
+}
+html[data-ui="mac"] .composer .hint-tools .release-btn:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] .composer .hint-tools .release-btn:hover:not(:disabled)::before {
+  translate: 0 0;
+}
+html[data-ui="mac"] .composer .hint-tools .release-btn:active:not(:disabled) {
+  scale: 0.98;
+}
+
+/* Chat 输入框右侧：继续 & 权限按钮 */
+html[data-ui="mac"] .continue-btn,
+html[data-ui="mac"] .perm-btn {
+  position: relative;
+  border-radius: 8px;
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
+  transition:
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
+    scale var(--dur-spring) var(--mac-spring);
+}
+html[data-ui="mac"] .continue-btn {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--capy-shadow-primary);
+}
+html[data-ui="mac"] .continue-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--mix-black));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--mix-black));
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] .continue-btn:hover:not(:disabled)::before,
+html[data-ui="mac"] .perm-btn:hover:not(:disabled)::before {
+  translate: 0 0;
+}
+html[data-ui="mac"] .continue-btn:active:not(:disabled),
+html[data-ui="mac"] .perm-btn:active:not(:disabled) {
+  scale: 0.98;
+}
+html[data-ui="mac"] .continue-btn:disabled {
+  translate: 0 0;
+  box-shadow: none;
+}
+html[data-ui="mac"] .continue-btn:disabled::before {
+  display: none;
+}
+html[data-ui="mac"] .perm-btn.perm-strict {
+  border: 1px solid var(--ok);
+  box-shadow: var(--capy-shadow-ok);
+}
+html[data-ui="mac"] .perm-btn.perm-readonly {
+  border: 1px solid var(--warn);
+  box-shadow: var(--capy-shadow-warn);
+}
+html[data-ui="mac"] .perm-btn.perm-auto {
+  border: 1px solid var(--danger);
+  box-shadow: var(--capy-shadow-danger);
+}
+html[data-ui="mac"] .perm-btn:hover:not(:disabled) {
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
 
 html[data-ui="mac"] .chip {

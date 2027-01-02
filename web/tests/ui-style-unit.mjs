@@ -291,6 +291,14 @@ for (const abs of FILES) {
   for (const b of blocks(text)) {
     if (!/:hover/.test(b.selector)) continue;
     if (/swatch|chev|chip|dot|indicator/i.test(b.selector)) continue;
+    // Capy 立体按压按钮（mac.css / peer-mac.css）：hover 把硬阴影收归 0 并复位热区，按用户要求统一复刻。
+    if (
+      (rel === "mac.css" || rel === "peer/peer-mac.css") &&
+      (/var\(--capy-shadow-flat\)/.test(b.body) ||
+        (/:hover.*::before/.test(b.selector) && /translate:\s*0 0/.test(b.body)))
+    ) {
+      continue;
+    }
     const body = b.body.replace(/transform\s*:\s*none/gi, "");
     const motion = /(?:^|;)\s*(?:transform\s*:\s*(?!none\b)|scale\s*:|translate\s*:|rotate\s*:)/.test(body);
     if (motion) add("hover-motion", rel, lineOf(b.at), `${b.selector} 在 hover 里改形体`);

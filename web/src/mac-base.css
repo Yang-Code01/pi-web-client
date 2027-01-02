@@ -15,6 +15,14 @@
   --mac-traffic-close: #ff5f57;
   --mac-traffic-min: #febc2e;
   --mac-traffic-max: #28c840;
+  /* Capy 立体按压按钮尺寸与零阴影复位（主界面与内网通共用） */
+  --capy-offset: 2px;
+  --capy-half: 1px;
+  --capy-shadow-flat: 0 0 0 0 transparent;
+  --capy-shadow-ok: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--ok);
+  --capy-shadow-warn: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--warn);
+  --capy-shadow-danger: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--danger);
+  --capy-shadow-soft: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--line-strong);
 }
 :root[data-theme="mac-light"] {
   --mac-wall:
@@ -49,6 +57,14 @@
   --mac-scrim-strong: rgba(4, 6, 9, 0.62);
   --mac-scrim: rgba(40, 44, 60, 0.18);
   --mac-scroll: rgba(0, 0, 0, 0.28);
+  /* Capy 立体硬阴影按钮（浅色） */
+  --capy-btn-bg: #ffffff;
+  --capy-btn-hover-bg: #f6f6f6;
+  --capy-btn-border: #1d1d1f;
+  --capy-shadow-color: #1d1d1f;
+  --capy-shadow: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--capy-shadow-color);
+  --capy-shadow-primary: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0
+    color-mix(in srgb, var(--accent) 55%, var(--mix-black));
 }
 :root[data-theme="mac-dark"] {
   --mac-wall:
@@ -78,6 +94,14 @@
   --mac-scrim-strong: rgba(3, 5, 8, 0.78);
   --mac-scrim: rgba(0, 0, 0, 0.32);
   --mac-scroll: rgba(255, 255, 255, 0.3);
+  /* Capy 立体硬阴影按钮（深色） */
+  --capy-btn-bg: #2c2c2e;
+  --capy-btn-hover-bg: #363638;
+  --capy-btn-border: #5e5e62;
+  --capy-shadow-color: #000000;
+  --capy-shadow: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--capy-shadow-color);
+  --capy-shadow-primary: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0
+    color-mix(in srgb, var(--accent) 45%, var(--mix-black));
 }
 :root[data-theme="mac-midnight"] {
   --mac-wall:
@@ -107,6 +131,14 @@
   --mac-scrim-strong: rgba(2, 6, 16, 0.8);
   --mac-scrim: rgba(2, 6, 16, 0.34);
   --mac-scroll: rgba(200, 215, 255, 0.3);
+  /* Capy 立体硬阴影按钮（午夜蓝） */
+  --capy-btn-bg: #1b263d;
+  --capy-btn-hover-bg: #243250;
+  --capy-btn-border: #4a6391;
+  --capy-shadow-color: #05080f;
+  --capy-shadow: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0 var(--capy-shadow-color);
+  --capy-shadow-primary: calc(var(--capy-offset) * -1) var(--capy-offset) 0 0
+    color-mix(in srgb, var(--accent) 45%, var(--mix-black));
 }
 
 html[data-ui="mac"] {

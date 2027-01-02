@@ -223,44 +223,101 @@ html[data-ui="mac"] .stage-item {
   border: 0.5px solid var(--mac-glass-line);
 }
 
-/* ---------------------------------------------------------------- 控件 */
+/* ---------------------------------------------------------------- 控件（Capy 立体按压） */
 html[data-ui="mac"] :is(.btn, .send) {
+  position: relative;
   border-radius: 8px;
-  border: 0.5px solid var(--mac-control-line);
-  background: var(--mac-control);
+  border: 1px solid var(--capy-btn-border);
+  background: var(--capy-btn-bg);
   color: var(--text);
-  box-shadow: var(--mac-shadow-control);
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
   font-weight: 500;
   transition:
-    filter var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
+    color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
     scale var(--dur-spring) var(--mac-spring);
 }
+html[data-ui="mac"] :is(.btn, .send, .icon-btn)::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 10px;
+  translate: calc(var(--capy-half) * -1) var(--capy-half);
+  transition: translate var(--dur-1) var(--mac-ease);
+  pointer-events: auto;
+}
 html[data-ui="mac"] :is(.btn, .send):hover:not(:disabled) {
-  filter: brightness(1.04);
-  border-color: var(--mac-control-line);
+  background: var(--capy-btn-hover-bg);
+  border-color: var(--capy-btn-border);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] :is(.btn, .send, .icon-btn):hover:not(:disabled)::before {
+  translate: 0 0;
 }
 html[data-ui="mac"] :is(.btn, .send):active:not(:disabled) {
-  scale: 0.96;
-  filter: brightness(0.94);
+  scale: 0.98;
 }
-html[data-ui="mac"] :is(.btn.pri, .send),
-html[data-ui="mac"] .btn.pri:hover {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));
+html[data-ui="mac"] :is(.btn, .send):disabled {
+  translate: 0 0;
+  box-shadow: none;
+}
+html[data-ui="mac"] :is(.btn, .send, .icon-btn):disabled::before {
+  display: none;
+}
+html[data-ui="mac"] :is(.btn.pri, .send) {
+  background: var(--accent);
   color: var(--accent-ink);
-  border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
-  box-shadow:
-    var(--mac-shadow-glow),
-    inset 0 0.5px 0 color-mix(in srgb, var(--mix-white) 30%, transparent);
+  border-color: var(--accent);
+  box-shadow: var(--capy-shadow-primary);
+}
+html[data-ui="mac"] :is(.btn.pri, .send):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--mix-black));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--mix-black));
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
 html[data-ui="mac"] .btn.dng {
   color: var(--danger);
+  border-color: var(--danger);
+  box-shadow: var(--capy-shadow-danger);
+}
+html[data-ui="mac"] .btn.dng:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
 }
 
 html[data-ui="mac"] .icon-btn {
+  position: relative;
+  border-radius: 8px;
+  border: 1px solid var(--capy-btn-border);
+  background: var(--capy-btn-bg);
+  box-shadow: var(--capy-shadow);
+  translate: var(--capy-half) calc(var(--capy-half) * -1);
+  transform-origin: bottom;
   transition:
-    background var(--dur-1) var(--mac-ease),
+    background-color var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease),
     color var(--dur-1) var(--mac-ease),
+    box-shadow var(--dur-1) var(--mac-ease),
+    translate var(--dur-1) var(--mac-ease),
     scale var(--dur-spring) var(--mac-spring);
+}
+html[data-ui="mac"] .icon-btn:hover:not(:disabled) {
+  background: var(--capy-btn-hover-bg);
+  border-color: var(--capy-btn-border);
+  box-shadow: var(--capy-shadow-flat);
+  translate: 0 0;
+}
+html[data-ui="mac"] .icon-btn:active:not(:disabled) {
+  scale: 0.98;
 }
 html[data-ui="mac"] .icon-btn:hover {
   background: var(--mac-fill-2);
