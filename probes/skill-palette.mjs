@@ -164,14 +164,25 @@ wss.on("connection", (ws) => {
     } else if (msg.type === "skillUsed") {
       seen.skillUsed.push({ name: msg.name, sessionId: msg.sessionId });
     } else if (msg.type.startsWith("scratch.prompts.")) {
-      if (msg.type === "scratch.prompts.add")
+      // 与桥侧同款校验：超长拒绝，验「弹层不静默截断、保存被拒并提示」（#1209 Story 4）
+      const tooLong =
+        (msg.type === "scratch.prompts.add" || msg.type === "scratch.prompts.update") &&
+        (String(msg.text ?? "").length > 4000 || String(msg.title ?? "").length > 80);
+      if (tooLong) {
+        reply({ type: "scratch.prompts.error", code: "too-long", action: msg.type });
+      } else if (msg.type === "scratch.prompts.add") {
         templates.push({ id: "new", title: msg.title || msg.text, text: msg.text });
-      if (msg.type === "scratch.prompts.update") {
+        reply({ type: "scratch.prompts", items: templates });
+      } else if (msg.type === "scratch.prompts.update") {
         seen.updates.push({ id: msg.id, title: msg.title, text: msg.text });
         templates = templates.map((t) => (t.id === msg.id ? { ...t, title: msg.title, text: msg.text } : t));
+        reply({ type: "scratch.prompts", items: templates });
+      } else if (msg.type === "scratch.prompts.delete") {
+        templates = templates.filter((t) => t.id !== msg.id);
+        reply({ type: "scratch.prompts", items: templates });
+      } else if (msg.type === "scratch.prompts.get") {
+        reply({ type: "scratch.prompts", items: templates });
       }
-      if (msg.type === "scratch.prompts.delete") templates = templates.filter((t) => t.id !== msg.id);
-      reply({ type: "scratch.prompts", items: templates });
     } else if (msg.type === "prompt") {
       seen.prompts.push({ text: msg.text, sessionId: msg.sessionId });
     }
@@ -450,6 +461,19 @@ try {
   check("追加后列表多一行", (await rowNames()).includes("追加一"), JSON.stringify(await rowNames()));
   check("追加不填进输入框", (await textarea.inputValue()) === composerBefore, await textarea.inputValue());
   await page.screenshot({ path: path.join(OUT, "8-append-sheet.png") });
+
+  // 超长正文：弹层不静默截断，保存被拒并 toast「太长」（评审 P1：Story 4）
+  await page.locator(".skill-add").click();
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 1, 2000, "long sheet open");
+  await page.locator(".tpl-sheet-text").fill("a".repeat(4001));
+  const longLen = (await page.locator(".tpl-sheet-text").inputValue()).length;
+  check("正文没被输入框静默截断", longLen === 4001, String(longLen));
+  await page.locator(".tpl-sheet-foot .btn.primary").click();
+  await until(async () => (await page.locator(".fail-toast").count()) === 1, 2000, "too-long toast");
+  const toastText = await page.locator(".fail-toast").innerText();
+  check("超长被拒并提示", toastText.includes("太长"), toastText);
+  check("超长没入库", templates.length === 3 && seen.updates.length === 1);
+  await until(async () => (await page.locator(".fail-toast").count()) === 0, 5000, "toast dismissed");
 
   // 清场：删掉追加的那条，切回技能视图
   await page.locator(".skill-row").filter({ hasText: "追加一" }).locator(".sk-del").click();

@@ -3,7 +3,7 @@
  *
  * 存桥状态目录 `scratch-prompts.json`：重启 / 热部署不丢、跨浏览器一致。
  * 只接 `scratch.prompts.*` 帧，由 `ScratchShot.handleFrame` 转调（`index.ts` 不增行）。
- * 公网隧道连接（`ctx.publicReq`）：`get` 给列表，增 / 删 / 恢复一律拒绝且不触发 stepup。
+ * 公网隧道连接（`ctx.publicReq`）：`get` 给列表，增 / 改 / 删 / 恢复一律拒绝且不触发 stepup。
  */
 import fs from "node:fs";
 import path from "node:path";

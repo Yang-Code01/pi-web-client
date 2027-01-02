@@ -8,7 +8,7 @@
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import { markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
-import { MAX_TEMPLATE_TEXT, MAX_TEMPLATE_TITLE } from "../../bridge/src/scratch-prompts-protocol.ts";
+import { MAX_TEMPLATE_TEXT } from "../../bridge/src/scratch-prompts-protocol.ts";
 
 export interface TemplateSheetInput {
   mode: "edit" | "create";
@@ -41,12 +41,11 @@ export function openTemplateSheet(input: TemplateSheetInput): Promise<TemplateSh
 
     const titleInput = el("input", "tpl-sheet-input");
     titleInput.value = input.title;
-    titleInput.maxLength = MAX_TEMPLATE_TITLE;
     titleInput.spellcheck = false;
     const textInput = el("textarea", "tpl-sheet-text");
     textInput.value = input.text;
     textInput.rows = 8;
-    textInput.maxLength = MAX_TEMPLATE_TEXT;
+    // 不设 maxLength：超长不静默截断，交给保存时桥侧校验拒绝并提示（spec #1209 Story 4）。
     textInput.spellcheck = false;
     const counter = el("span", "tpl-sheet-count");
     const syncCount = (): void => {

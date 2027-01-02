@@ -102,8 +102,9 @@ export class SkillPalette {
   private view: View = "skills";
   private sel = 0;
   private templates: PromptTemplate[] = [];
-  /** 本面板发出、还没见到回包的写操作：面板关了，失败也要在这里说。 */
-  private pending: "create" | "write" | null = null;
+  /** 本面板发出、还没见到回包的写操作：面板关了，失败也要在这里说。
+   *  append 与 create 分开：追加失败时输入框里什么都没有，不能拿「已仅填入本次输入」的话术。 */
+  private pending: "create" | "append" | "write" | null = null;
   private dispose: (() => void) | null = null;
   private readonly host: SkillPaletteHost;
 
@@ -314,7 +315,8 @@ export class SkillPalette {
   private appendTemplate(): void {
     void openTemplateSheet({ mode: "create", title: "", text: "" }).then((result) => {
       if (!result) return;
-      this.write("add", { title: result.title, text: result.text });
+      this.pending = "append";
+      this.host.send({ type: "scratch.prompts.add", title: result.title, text: result.text });
     });
   }
 

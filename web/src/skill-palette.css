@@ -273,11 +273,6 @@
   outline: none;
 }
 
-.tpl-sheet-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
 .tpl-sheet-text {
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -291,6 +286,7 @@
   outline: none;
 }
 
+.tpl-sheet-input:focus,
 .tpl-sheet-text:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
