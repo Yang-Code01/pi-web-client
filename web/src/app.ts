@@ -5,6 +5,8 @@ import type { AutoOpenHost } from "./auto-open-model.ts";
 import { api, githubApi } from "./api.ts";
 import { icon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
+import { mountPdfFrame } from "./viewer/pdf-frame.ts";
+import { mountWordPreview } from "./word/preview.ts";
 import { askChoice } from "./confirm.ts";
 import { BUILD_ID } from "./build.ts";
 import { paintTaskbarTitle, syncTaskbarBadge, type TaskbarBadgeHost } from "./taskbar-badge.ts";
@@ -7555,19 +7557,16 @@ export class App {
       return;
     }
     if (info.kind === "pdf") {
-      // 浏览器内建查看器就是最好的阅读器：不解析、不转换，iframe 直接指向 /raw 的字节。
-      // 不加 sandbox 属性（查看器要自己的 origin）；/raw 的 CSP sandbox 在 Chrome / Edge 的 iframe 里
-      // 不影响 PDF 渲染（实测，D50 补记），所以不必像表格/幻灯片那样单开端点。
-      const f = el("iframe", "viewer-frame") as HTMLIFrameElement;
-      f.src = url;
-      f.dataset.src = url;
-      v.frame = f;
+      v.frame = mountPdfFrame(body, url);
       v.framePath = info.abs;
       v.frameToken = info.token;
-      body.classList.add("frame");
-      body.append(f);
       return;
     }
+    if (info.kind === "word")
+      return mountWordPreview(body, info, {
+        reveal: (p) => void this.reveal(p),
+        openInApp: (t) => void this.openInApp(t),
+      });
     if (info.kind === "video" || info.kind === "audio") {
       // #542: the browser's own player. No autoplay; metadata only, so duration shows without pulling
       // the file. /raw answers Range, so seeking and late-moov files work. Anything the browser cannot

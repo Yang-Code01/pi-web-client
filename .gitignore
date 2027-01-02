@@ -44,3 +44,13 @@ web/dist.old/
 # npm run build:exe 的产物
 /pi-web-client.exe
 /launcher/lib/
+
+# 本地专用 word 预览样件：用户真机文档副本与探针生成样件，不入库（交接文档决定，2027-01-02 用户确认）
+web/tests/fixtures/user-real*.docx
+web/tests/fixtures/probe-word-multiline.docx
+web/tests/fixtures/probe-word-justify.docx
+web/tests/user-real*.docx
+web/tests/fixtures/probe-word-pagebr.docx
+web/tests/fixtures/probe-word-cellnum.docx
+web/tests/fixtures/probe-word-tblsplit.docx
+web/tests/fixtures/probe-word-legacy.doc

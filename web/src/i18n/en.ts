@@ -7,6 +7,8 @@ import type { Dict } from "./index.ts";
 export const en: Dict = {
   缩略图: "Thumbnails",
   在文件管理器中显示: "Show in file manager",
+  "站内预览打不开：{p1}": "Can't preview in-app: {p1}",
+  "取文档字节失败：{p1}": "Failed to fetch document bytes: {p1}",
   使用默认程序打开: "Open with default program",
   "打不开站内放映：{p1}": "Can't open the in-app slide show: {p1}",
   放映: "Present",

@@ -19,7 +19,7 @@ import { formatWslPath, parseWslPath, wslHostPathOf, wslHostToVirtual, wslToHost
  */
 
 export type PreviewKind =
-  "markdown" | "html" | "image" | "pdf" | "text" | "sheet" | "slides" | "video" | "audio" | "binary";
+  "markdown" | "html" | "image" | "pdf" | "text" | "sheet" | "slides" | "video" | "audio" | "binary" | "word";
 
 export interface PreviewInfo {
   token: string;
@@ -60,7 +60,10 @@ const OPENABLE = new Set([".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"]);
 const SLIDES = new Set([".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".pps"]);
 // OLE-format decks (.ppt/.pps, or any password-protected package): no zip index to count pages from.
 const LEGACY_SLIDES = new Set([".ppt", ".pps"]);
-// D209: files that only make sense in a desktop app — we hand out a grant and a button, never parse.
+// WPS 文字预览：docx web 端直解；.doc/.wps/.rtf 等老格式桥端 WPS COM 转 docx 后同模型解析。
+const WORD = new Set([".doc", ".docx", ".dot", ".rtf", ".wps", ".wpt"]);
+// D209: desktop-openable files — /api/open grants a button. .pdf is never parsed in-app; .doc/.docx
+// also get the in-app word preview (kindOf → "word"), the desktop button stays as the fallback.
 const DOCS = new Set([".pdf", ".doc", ".docx"]);
 // #542: video / audio play in the browser's own <video>/<audio>. avi/wmv/flv are listed too: the page
 // tries, and when the element errors it falls back to "open with the desktop app" — one fallback path,
@@ -201,6 +204,7 @@ export function kindOf(file: string): PreviewKind {
   if (SHEET.has(ext)) return isZipPackage(file) ? "sheet" : "binary";
   // Legacy/OLE decks have no zip index, but PowerPoint still opens them — don't downgrade them.
   if (SLIDES.has(ext)) return LEGACY_SLIDES.has(ext) || isZipPackage(file) ? "slides" : "binary";
+  if (WORD.has(ext)) return "word";
   return looksText(file) ? "text" : "binary";
 }
 

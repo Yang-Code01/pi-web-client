@@ -2313,9 +2313,9 @@ async function main(): Promise<void> {
       }
     }
 
-    // D209 PDF 翻页 + 第二阶段 WPS 栅格：逻辑搬去 slides-routes.ts（给体积棘轮腾行数）。
-    // 返回值要接：非 GET/POST 的其它方法 handleSlidesRoutes 不写响应，落回后面的 404 路，不能挂起。
-    if (url.pathname === "/api/slides/pdf" || url.pathname === "/api/slides/raster") {
+    // D209 PDF 翻页 + WPS 栅格 + WPS 文字预览（/api/word/docx）都寄居 slides-routes.ts：
+    // index.ts 预算零余量，一行接线都加不了。返回值要接：非 GET/POST 的其它方法不写响应，落回 404 路。
+    if (url.pathname.startsWith("/api/slides/") || url.pathname.startsWith("/api/word/")) {
       if (await handleSlidesRoutes(req, res, url, { publicReq, resolveGrant: resolveSheetGrant, fail, json, readBody }))
         return;
     }
