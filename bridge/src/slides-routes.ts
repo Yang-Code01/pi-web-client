@@ -2,12 +2,14 @@
  * 幻灯片两扇路由（2026-12 第二阶段从 index.ts 搬出，给体积棘轮腾行数）：
  * - /api/slides/pdf    D209 的 PowerPoint PDF 翻页（原样搬，契约不变）
  * - /api/slides/raster WPS kwpsconvert ppt2photo 的逐页栅格（.ppt 的内容来源）
+ * - /api/word/docx     WPS 文字预览老格式转 docx（寄居在这里：index.ts 预算零余量，加不了接线）
  * 两条都走 /api/preview 同一张 grant token，公网一律拒（与 D209 同一条隐私口径）。
  */
 import fs from "node:fs";
 import http from "node:http";
 import { slidesPdfFile, slidesPdfKey, slidesPdfStatus } from "./slides/index.ts";
 import { ensureRaster, rasterPage } from "./slides-raster.ts";
+import { handleWordRoutes } from "./word-routes.ts";
 
 export interface SlidesRouteDeps {
   publicReq: boolean;
@@ -146,6 +148,13 @@ export async function handleSlidesRoutes(
   url: URL,
   deps: SlidesRouteDeps,
 ): Promise<boolean> {
+  // WPS 文字预览的字节端点搭这条入口（index.ts 预算零余量，接线只能寄居在这里）
+  if (url.pathname === "/api/word/docx")
+    return handleWordRoutes(req, res, url, {
+      publicReq: deps.publicReq,
+      resolveGrant: deps.resolveGrant,
+      fail: deps.fail,
+    });
   const ctx: Ctx = { req, res, url, deps };
   const key = url.pathname + req.method;
   if (key === "/api/slides/pdfPOST") return pdfPost(ctx);

@@ -283,7 +283,6 @@ import { saveStruct as saveSheetStruct, type StructOp } from "./sheet/struct.ts"
 import { sheetPdfFile, sheetPdfKey, sheetPdfStatus } from "./sheet/pdf.ts";
 import { countSlides, slidesAvailable, slidesProbe } from "./slides/index.ts";
 import { handleSlidesRoutes } from "./slides-routes.ts";
-import { handleWordRoutes } from "./word-routes.ts";
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handleSessionShareRoutes } from "./peer-session-share-router.ts";
 import { handleE2eFrame } from "./e2e/frames.ts";
@@ -2314,15 +2313,11 @@ async function main(): Promise<void> {
       }
     }
 
-    // D209 PDF 翻页 + 第二阶段 WPS 栅格：逻辑搬去 slides-routes.ts（给体积棘轮腾行数）。
-    // 返回值要接：非 GET/POST 的其它方法 handleSlidesRoutes 不写响应，落回后面的 404 路，不能挂起。
-    if (url.pathname === "/api/slides/pdf" || url.pathname === "/api/slides/raster") {
+    // D209 PDF 翻页 + WPS 栅格 + WPS 文字预览（/api/word/docx）都寄居 slides-routes.ts：
+    // index.ts 预算零余量，一行接线都加不了。返回值要接：非 GET/POST 的其它方法不写响应，落回 404 路。
+    if (url.pathname.startsWith("/api/slides/") || url.pathname.startsWith("/api/word/")) {
       if (await handleSlidesRoutes(req, res, url, { publicReq, resolveGrant: resolveSheetGrant, fail, json, readBody }))
         return;
-    }
-    // WPS 文字预览：老格式（.doc/.wps/.rtf…）COM 转 docx 的字节端点（word 路由自成一体）。
-    if (url.pathname === "/api/word/docx") {
-      if (await handleWordRoutes(req, res, url, { publicReq, resolveGrant: resolveSheetGrant, fail })) return;
     }
 
     // The file explorer's save: only paths /api/preview handed out as text may be written.
