@@ -7508,6 +7508,11 @@ export const en: Dict = {
   提示词模板数量已达上限: "Prompt template limit reached",
   模板内容不能为空: "Template content cannot be empty",
   删除模板: "Delete template",
+  编辑模板: "Edit template",
+  追加模板: "Add template",
+  "＋ 追加模板": "+ Add template",
+  "新建一条提示词模板（不填入输入框）": "Create a new prompt template (not inserted into the input)",
+  "正文 {p1} / {p2} 字": (p) => `Body ${p.p1} / ${p.p2} chars`,
   恢复默认模板: "Restore default templates",
   "搜模板名称或正文；输入新内容按 Enter 新建并填入…":
     "Search title or text; press Enter with new text to create and insert…",

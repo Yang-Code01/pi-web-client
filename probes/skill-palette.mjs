@@ -69,7 +69,7 @@ const SKILLS = [
 ];
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const seen = { skills: [], skillUsed: [], prompts: [] };
+const seen = { skills: [], skillUsed: [], prompts: [], updates: [] };
 let sock = null;
 const reply = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
 let templates = [
@@ -164,9 +164,25 @@ wss.on("connection", (ws) => {
     } else if (msg.type === "skillUsed") {
       seen.skillUsed.push({ name: msg.name, sessionId: msg.sessionId });
     } else if (msg.type.startsWith("scratch.prompts.")) {
-      if (msg.type === "scratch.prompts.add") templates.push({ id: "new", title: msg.text, text: msg.text });
-      if (msg.type === "scratch.prompts.delete") templates = templates.filter((t) => t.id !== msg.id);
-      reply({ type: "scratch.prompts", items: templates });
+      // 与桥侧同款校验：超长拒绝，验「弹层不静默截断、保存被拒并提示」（#1209 Story 4）
+      const tooLong =
+        (msg.type === "scratch.prompts.add" || msg.type === "scratch.prompts.update") &&
+        (String(msg.text ?? "").length > 4000 || String(msg.title ?? "").length > 80);
+      if (tooLong) {
+        reply({ type: "scratch.prompts.error", code: "too-long", action: msg.type });
+      } else if (msg.type === "scratch.prompts.add") {
+        templates.push({ id: "new", title: msg.title || msg.text, text: msg.text });
+        reply({ type: "scratch.prompts", items: templates });
+      } else if (msg.type === "scratch.prompts.update") {
+        seen.updates.push({ id: msg.id, title: msg.title, text: msg.text });
+        templates = templates.map((t) => (t.id === msg.id ? { ...t, title: msg.title, text: msg.text } : t));
+        reply({ type: "scratch.prompts", items: templates });
+      } else if (msg.type === "scratch.prompts.delete") {
+        templates = templates.filter((t) => t.id !== msg.id);
+        reply({ type: "scratch.prompts", items: templates });
+      } else if (msg.type === "scratch.prompts.get") {
+        reply({ type: "scratch.prompts", items: templates });
+      }
     } else if (msg.type === "prompt") {
       seen.prompts.push({ text: msg.text, sessionId: msg.sessionId });
     }
@@ -371,6 +387,99 @@ try {
   await mode.click();
   await until(async () => (await rowNames()).length === 8, 2000, "back to skills");
   check("能切回技能", (await mode.innerText()) === "模板", await mode.innerText());
+  await page.keyboard.press("Escape");
+
+  // ---- 10b. 模板「编辑 / 追加」（issue #1209，样张 A：居中弹层）
+  await skillsBtn.click();
+  await until(async () => (await palette.count()) === 1, 2000, "palette for tpl edit");
+  await mode.click();
+  await until(async () => (await rowNames()).length === 2, 2000, "template rows for edit");
+  check("每行有编辑按钮", (await page.locator(".skill-row .sk-edit").count()) === 2);
+  check(
+    "页脚有追加按钮",
+    (await page.locator(".skill-add").innerText()) === "＋ 追加模板",
+    await page.locator(".skill-add").innerText(),
+  );
+
+  // 编辑：弹层预填 → 改正文 → 保存发 update 帧，列表与预览同步刷新
+  await page.locator(".skill-row").filter({ hasText: "详细讲讲" }).locator(".sk-edit").click();
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 1, 2000, "sheet open");
+  check("弹层预填名称", (await page.locator(".tpl-sheet-input").inputValue()) === "详细讲讲");
+  check("弹层预填正文", (await page.locator(".tpl-sheet-text").inputValue()) === "请详细讲讲。");
+  check(
+    "字数计数在",
+    (await page.locator(".tpl-sheet-count").innerText()).includes("6 / 4000"),
+    await page.locator(".tpl-sheet-count").innerText(),
+  );
+  await page.screenshot({ path: path.join(OUT, "7-edit-sheet.png") });
+  await page.locator(".tpl-sheet-text").fill("改过的正文。");
+  await page.locator(".tpl-sheet-foot .btn.primary").click();
+  await until(async () => seen.updates.length === 1, 2000, "update frame sent");
+  check(
+    "update 帧字段对",
+    seen.updates[0].id === "t1" && seen.updates[0].text === "改过的正文。",
+    JSON.stringify(seen.updates[0]),
+  );
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 0, 2000, "sheet closed after save");
+  check(
+    "保存后列表刷新",
+    templates[0].text === "改过的正文." || templates[0].text === "改过的正文。",
+    templates[0].text,
+  );
+  check(
+    "保存后预览同步",
+    (await page.locator(".skill-side-text").innerText()).startsWith("改过的正文。"),
+    await page.locator(".skill-side-text").innerText(),
+  );
+
+  // 取消：Esc 关掉弹层，不发写帧、不改数据
+  await page.locator(".skill-row").filter({ hasText: "详细讲讲" }).locator(".sk-edit").click();
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 1, 2000, "sheet reopen");
+  await page.locator(".tpl-sheet-text").fill("不该生效。");
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 0, 2000, "sheet closed by Esc");
+  check("Esc 取消不改数据", seen.updates.length === 1 && templates[0].text === "改过的正文。", templates[0].text);
+  // 点遮罩：既不关底下弹窗，也不关弹层（表单误触不丢内容）
+  await page.locator(".skill-row").filter({ hasText: "详细讲讲" }).locator(".sk-edit").click();
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 1, 2000, "sheet for backdrop test");
+  await page.locator(".tpl-sheet-back").click({ position: { x: 10, y: 10 } });
+  await sleep(300);
+  check("点遮罩不关弹窗也不关弹层", (await palette.count()) === 1 && (await page.locator(".tpl-sheet").count()) === 1);
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 0, 2000, "sheet closed after backdrop test");
+
+  // 追加：空白弹层 → 保存只入库，不填进输入框
+  const composerBefore = await textarea.inputValue();
+  await page.locator(".skill-add").click();
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 1, 2000, "add sheet open");
+  check("追加弹层是空白新建态", (await page.locator(".tpl-sheet-input").inputValue()) === "");
+  await page.locator(".tpl-sheet-input").fill("追加一");
+  await page.locator(".tpl-sheet-text").fill("追加的正文。");
+  await page.locator(".tpl-sheet-foot .btn.primary").click();
+  await until(async () => templates.length === 3, 2000, "template appended");
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 0, 2000, "add sheet closed");
+  check("追加后列表多一行", (await rowNames()).includes("追加一"), JSON.stringify(await rowNames()));
+  check("追加不填进输入框", (await textarea.inputValue()) === composerBefore, await textarea.inputValue());
+  await page.screenshot({ path: path.join(OUT, "8-append-sheet.png") });
+
+  // 超长正文：弹层不静默截断，保存被拒并 toast「太长」（评审 P1：Story 4）
+  await page.locator(".skill-add").click();
+  await until(async () => (await page.locator(".tpl-sheet").count()) === 1, 2000, "long sheet open");
+  await page.locator(".tpl-sheet-text").fill("a".repeat(4001));
+  const longLen = (await page.locator(".tpl-sheet-text").inputValue()).length;
+  check("正文没被输入框静默截断", longLen === 4001, String(longLen));
+  await page.locator(".tpl-sheet-foot .btn.primary").click();
+  await until(async () => (await page.locator(".fail-toast").count()) === 1, 2000, "too-long toast");
+  const toastText = await page.locator(".fail-toast").innerText();
+  check("超长被拒并提示", toastText.includes("太长"), toastText);
+  check("超长没入库", templates.length === 3 && seen.updates.length === 1);
+  await until(async () => (await page.locator(".fail-toast").count()) === 0, 5000, "toast dismissed");
+
+  // 清场：删掉追加的那条，切回技能视图
+  await page.locator(".skill-row").filter({ hasText: "追加一" }).locator(".sk-del").click();
+  await until(async () => templates.length === 2, 2000, "appended removed");
+  await mode.click();
+  await until(async () => (await rowNames()).length === 8, 2000, "back to skills 2");
   await page.keyboard.press("Escape");
 
   // ---- 11. 装不下就滚动，滚动条占得出宽度

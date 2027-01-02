@@ -9,6 +9,7 @@ import { createEl as el } from "./chat.ts";
 import { appZoom, markSurface, pushEscLayer } from "./modal.ts";
 import { tr } from "./i18n/index.ts";
 import { createEntryLabel, templateEntries, templateErrorText, type TemplateEntry } from "./prompt-templates.ts";
+import { openTemplateSheet } from "./skill-tpl-sheet.ts";
 import {
   MAX_TEMPLATE_TEXT,
   parsePromptTemplatesFile,
@@ -92,6 +93,7 @@ interface Dom {
   side: HTMLElement;
   arrow: HTMLElement;
   reset: HTMLButtonElement;
+  add: HTMLButtonElement;
   mode: HTMLButtonElement;
 }
 
@@ -100,8 +102,9 @@ export class SkillPalette {
   private view: View = "skills";
   private sel = 0;
   private templates: PromptTemplate[] = [];
-  /** 本面板发出、还没见到回包的写操作：面板关了，失败也要在这里说。 */
-  private pending: "create" | "write" | null = null;
+  /** 本面板发出、还没见到回包的写操作：面板关了，失败也要在这里说。
+   *  append 与 create 分开：追加失败时输入框里什么都没有，不能拿「已仅填入本次输入」的话术。 */
+  private pending: "create" | "append" | "write" | null = null;
   private dispose: (() => void) | null = null;
   private readonly host: SkillPaletteHost;
 
@@ -179,6 +182,8 @@ export class SkillPalette {
     const foot = el("div", "skill-foot");
     foot.append(el("span", "skill-foot-hint", tr("1–9 直接选 · ↑↓ 选 · Enter 确认 · Esc 关闭")));
     const reset = button("btn ghost skill-foot-btn skill-reset", tr("恢复默认模板"), () => this.write("reset"));
+    const add = button("btn ghost skill-foot-btn skill-add", tr("＋ 追加模板"), () => this.appendTemplate());
+    add.title = tr("新建一条提示词模板（不填入输入框）");
     const mode = button("btn ghost skill-foot-btn skill-mode", "", () => this.switchView());
     // D126：进技能商店的路在页脚 —— 面板本身只管挑。
     const store = button("btn ghost skill-foot-btn skill-store-open", tr("商店"), () => {
@@ -187,11 +192,11 @@ export class SkillPalette {
     });
     store.title = tr("安装 / 卸载技能");
     // 「商店」两个视图都在：切换钮才能原地不动，不然「恢复默认」会滑到刚点过的位置上，连点两下就清掉了模板。
-    foot.append(reset, mode, store);
+    foot.append(add, reset, mode, store);
     panel.append(search, body, foot);
     const arrow = el("i", "skill-arrow");
     pop.append(panel, arrow);
-    return { pop, search, list, side, arrow, reset, mode };
+    return { pop, search, list, side, arrow, reset, add, mode };
   }
 
   /** D115：点外面就关。「技能」按钮自己跳过，它的点击本来就是开关。返回拆除函数。 */
@@ -200,6 +205,8 @@ export class SkillPalette {
       const target = ev.target as Node | null;
       if (!target || pop.contains(target)) return;
       if (target instanceof Element && target.closest('[data-act="skills"]')) return;
+      // 模板编辑弹层盖在弹窗上：点在弹层（含遮罩）上不关底下弹窗（#1209）。
+      if (target instanceof Element && target.closest(".tpl-sheet-back")) return;
       this.close();
     };
     const place = (): void => this.place();
@@ -291,9 +298,26 @@ export class SkillPalette {
     this.host.insertTemplate(row.entry.text);
   }
 
-  private write(op: "add" | "delete" | "reset", extra: Record<string, unknown> = {}): void {
+  private write(op: "add" | "update" | "delete" | "reset", extra: Record<string, unknown> = {}): void {
     this.pending = op === "add" ? "create" : "write";
     this.host.send({ type: `scratch.prompts.${op}`, ...extra });
+  }
+
+  /** 行内「编辑」：弹层改完发 update（#1209）。 */
+  private editTemplate(entry: TemplateEntry): void {
+    void openTemplateSheet({ mode: "edit", title: entry.title, text: entry.text }).then((result) => {
+      if (!result) return;
+      this.write("update", { id: entry.id, title: result.title, text: result.text });
+    });
+  }
+
+  /** 页脚「追加模板」：弹层新建，保存只入库、不填进输入框（与搜索框回车新建并填入并存）。 */
+  private appendTemplate(): void {
+    void openTemplateSheet({ mode: "create", title: "", text: "" }).then((result) => {
+      if (!result) return;
+      this.pending = "append";
+      this.host.send({ type: "scratch.prompts.add", title: result.title, text: result.text });
+    });
   }
 
   private viewSkill(skill: SkillInfo): void {
@@ -310,6 +334,7 @@ export class SkillPalette {
       : tr("搜模板名称或正文；输入新内容按 Enter 新建并填入…");
     dom.mode.textContent = skills ? tr("模板") : tr("技能");
     dom.reset.hidden = skills;
+    dom.add.hidden = skills;
     const rows = this.rows();
     this.sel = Math.max(0, Math.min(this.sel, rows.length - 1));
     if (rows.length) dom.list.replaceChildren(...rows.map((row, i) => this.rowNode(row, i)));
@@ -368,9 +393,11 @@ export class SkillPalette {
       return;
     }
     body.append(el("span", "sk-name", entry.title), el("span", "sk-desc", entry.text));
+    const edit = button("sk-edit", tr("编辑"), () => this.editTemplate(entry));
+    edit.title = tr("编辑模板");
     const del = button("sk-del", tr("删除"), () => this.write("delete", { id: entry.id }));
     del.title = tr("删除模板");
-    acts.append(del);
+    acts.append(edit, del);
   }
 
   /** 选中行 + 右侧预览。 */
